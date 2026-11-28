@@ -349,7 +349,7 @@ pub struct GameOverWatch {
 
 impl GameOverWatch {
     /// The check for engine frame `frame` (> 0). True on the frame the game becomes over.
-    pub fn frame(&mut self, frame: i32, game_end_id: u8) -> bool {
+    pub fn step(&mut self, frame: i32, game_end_id: u8) -> bool {
         if self.over {
             return false;
         }
@@ -443,19 +443,19 @@ mod tests {
     #[test]
     fn game_over_after_the_rollback_window() {
         let mut w = GameOverWatch::default();
-        assert!(!w.frame(100, 0));
+        assert!(!w.step(100, 0));
         // the end id appears at 101; a rollback that clears it resets the end frame
-        assert!(!w.frame(101, 2));
-        assert!(!w.frame(102, 0));
+        assert!(!w.step(101, 2));
+        assert!(!w.step(102, 0));
         assert_eq!(w.end_frame, 0);
-        assert!(!w.frame(103, 2));
+        assert!(!w.step(103, 2));
         for f in 104..=110 {
-            assert!(!w.frame(f, 2), "frame {f}");
+            assert!(!w.step(f, 2), "frame {f}");
         }
         // 111 - 103 = 8 > 7: over, once, and it stays over whatever the state says
-        assert!(w.frame(111, 2));
+        assert!(w.step(111, 2));
         assert!(w.over);
-        assert!(!w.frame(112, 0));
+        assert!(!w.step(112, 0));
         assert!(w.over);
     }
 

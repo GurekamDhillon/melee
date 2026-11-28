@@ -1221,8 +1221,9 @@ PASS.
 ### 19.2 Batch 3 on rust-port + the quit-out lane (2026-11-28, port/quitout2)
 
 The lane was resumed on `port/quitout2` (pub/rust-port 030a448c9 + the harness, the fix and the 19.1 notes, cherry-picked).
-The stopped lane's last WIP commit (2a95d3567) only renamed `GameOverWatch::frame` to `step`; it was dropped, as it changed no
-behaviour. The early-GAME! set death needs nothing beyond 19.1's game over (`GameOverWatch` / `RbSession::game_over`).
+The stopped lane's last WIP commit (2a95d3567) only renamed `GameOverWatch::frame` to `step`. That rename is landed: the gate's
+`lint_logic.py` takes a fn named `frame` for the C function of that name (R1 logic outside tu, R2 duplicate body). It changes
+no behaviour; the runs below used the exe from just before it. The early-GAME! set death needs nothing beyond 19.1's game over (`GameOverWatch` / `RbSession::game_over`).
 
 **Quit-out**, both ways, 60 / 10 ms, 3-game sets (`runs` in `_build/dolphinpeer/quitout2/`):
 

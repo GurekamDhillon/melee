@@ -413,7 +413,7 @@ impl RbGame for ModesGame {
             let id = melee_fighter::slippi_online::game_end_id();
             let _s = melee_engine::arena::SysScope::enter();
             let sl = self.slippi.as_mut().unwrap();
-            if sl.over.frame(of, id) {
+            if sl.over.step(of, id) {
                 log(&format!("netplay: Slippi: the game is over at online frame {of} (game end id {id} since frame {}): no more stalls or rollbacks", sl.over.end_frame));
             }
         }

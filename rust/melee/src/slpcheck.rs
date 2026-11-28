@@ -150,7 +150,7 @@ pub fn convert(s: &Slp) -> Result<Converted, String> {
     scn.pause = 0;
     scn.item_freq = if info.item_spawn() < 0 { -2 } else { info.item_spawn() as i32 };
     if info.item_spawn() >= 0 {
-        notes.push(format!("items on (frequency {}), item mask {:02x?}: item spawns are not driven by the file", info.item_spawn(), info.item_bits()));
+        notes.push(format!("items on (frequency {}), item mask {:02x?} applied (StartMeleeRules.x20)", info.item_spawn(), info.item_bits()));
     }
     if info.damage_ratio() != 1.0 {
         notes.push(format!("damage ratio {} not applied", info.damage_ratio()));
@@ -260,6 +260,8 @@ static mut RESEED_PRE: bool = false;
 /// The file's UCF 0.7x tumble code is on (set before the engine boot, applied after it).
 static mut UCF07_TUMBLE: bool = false;
 static mut SLP_SEED: u32 = 0;
+/// The Game Start's item-spawn mask (StartMeleeRules.x20), or None when items are off or the file has no Game Start.
+static mut SLP_ITEM_MASK: Option<u64> = None;
 static mut SEEDLOG_LAST: u32 = 0;
 /// Online replays: the console's forced frame seed minus the Frame Start event's (a multiple of 0x10000).
 static mut FS_OFFSET: u32 = 0;
@@ -501,7 +503,16 @@ pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
         // CSS-started .slp drift, notes/net.md); a direct `--match` start has the same RNG at creation as slpcheck's boot,
         // so it matched without the seed.
         // Replay_RecordMatch runs right after, before anything draws: load the seed there.
-        melee_modes::tu::gmvs::ext::hook::Replay_RecordMatch = Some(|_, _| unsafe { *melee_modes::tu::globals::HSD_RandSeedPtr = SLP_SEED });
+        // The item-spawn mask (StartMeleeRules.x20) the console played with: the random item spawner picks among the kinds
+        // it enables, so a non-full mask (rec_mario9-pikachu9_ps_pokeball: containers + Poke Ball) picked other kinds here
+        // (a Box where the console spawned a Capsule at slippi 77). Same point as the seed: before anything spawns.
+        SLP_ITEM_MASK = file.info.as_ref().filter(|g| g.item_spawn() >= 0).map(|g| g.item_mask());
+        melee_modes::tu::gmvs::ext::hook::Replay_RecordMatch = Some(|d, _| unsafe {
+            *melee_modes::tu::globals::HSD_RandSeedPtr = SLP_SEED;
+            if let Some(m) = SLP_ITEM_MASK {
+                (*(d as *mut melee_types::StartMeleeData)).rules.x20 = m;
+            }
+        });
     }
     // SAFETY: single-threaded start-up, before the engine reads them.
     unsafe {

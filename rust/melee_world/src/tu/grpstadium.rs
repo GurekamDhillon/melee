@@ -1367,7 +1367,9 @@ pub unsafe extern "C" fn grStadium_801D2D78() -> *mut HSD_GObj {
     melee_core::ct!("grStadium_801D2D78");
     let temp_r3 = ext::GObj_Create(0x11, 0x12, 0);
     ext::GObj_SetupGXLinkMax(temp_r3, Some(grStadium_801D2FD0), 3);
-    let wrapper = ext::HSD_MemAlloc(0x1C) as *mut ImageDescWrapper;
+    // The C allocates 0x1C (the GameCube size); natively HSD_ImageDesc holds an 8-byte pointer, so the wrapper is 0x28
+    // and set_flag wrote past the block (doldecomp 18a0aaad5 "Fix two stage allocation sizes"; grStadium_801D2E24 below).
+    let wrapper = ext::HSD_MemAlloc(core::mem::size_of::<ImageDescWrapper>() as i32) as *mut ImageDescWrapper;
     ext::GObj_InitUserData(temp_r3, 3, Some(ext::cb::HSD_Free), wrapper as *mut c_void);
     ext::memzero(&raw mut (*wrapper).desc as *mut c_void, core::mem::size_of::<HSD_ImageDesc>() as i32);
     ext::lb_800121FC(&raw mut (*wrapper).desc, 0x280, 0x196, 4, 0x7D3);

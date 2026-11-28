@@ -102,6 +102,7 @@ class Server:
         self.error, self.latest = "", ""
         self.port = port
         self.bind = LOOP
+        self.reach = {}
         self.capture = open(capture, "w") if capture else None
         self.queue = []
         self.lock = threading.Lock()
@@ -202,7 +203,10 @@ class Server:
 
     def pair(self, a, b):
         (ca, ma), (cb, mb) = a, b
-        pa, pb = (ma["_peer_ip"], int(ma["port"])), (mb["_peer_ip"], int(mb["port"]))
+        # --reach: a player whose netplay socket is bound at another loopback address than its WebSocket's (the
+        # real-net rematch check: the set's link off 127.0.0.1, where the spectator feed holds the netplay port)
+        reach = lambda m: self.reach.get(m.get("user", {}).get("connectCode", ""), m["_peer_ip"])
+        pa, pb = (reach(ma), int(ma["port"])), (reach(mb), int(mb["port"]))
         # relay sockets: rx is what A believes is B, ry what B believes is A
         rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         rx.bind((self.bind, 0))
@@ -277,7 +281,14 @@ def main():
     ap.add_argument("--bind", default=LOOP, help="listen/relay address (default loopback; a private address for --mm-lan peers)")
     ap.add_argument("--error", default="", help="answer every join with this server error (the outdated-client check)")
     ap.add_argument("--latest-version", default="", help="with --error: the reply's latestVersion")
+    ap.add_argument("--reach", action="append", default=[], help="CODE=IP: reach that player's netplay port at IP (loopback only)")
     a = ap.parse_args()
+    reach = {}
+    for r in a.reach:
+        code, _, rip = r.rpartition("=")
+        if not code or not ipaddress.ip_address(rip).is_loopback:
+            ap.error("--reach takes CODE=IP with a loopback IP")
+        reach[code] = rip
     ip = ipaddress.ip_address(a.bind)
     if not (ip.is_loopback or ip.is_private):
         ap.error("--bind must be a loopback or private address")
@@ -285,6 +296,7 @@ def main():
     srv = Server(a.port, a.capture, a.delay_ms, stages, a.lag_ms, a.loss_pct, a.extra_ab_ms, a.extra_ba_ms)
     srv.jitter = a.jitter_ms / 1000.0
     srv.bind = a.bind
+    srv.reach = reach
     srv.error, srv.latest = a.error, a.latest_version
     srv.serve()
 

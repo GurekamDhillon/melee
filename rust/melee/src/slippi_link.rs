@@ -25,8 +25,21 @@ static KEEPING: AtomicBool = AtomicBool::new(false);
 /// pairing ran in this process (the old behaviour).
 static BIND_IP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// Tests that set the process's bind address run one at a time.
+#[cfg(test)]
+pub static TEST_BIND_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// A pairing set [`BIND_IP`] in this process (its 0 is then "every interface", not "none yet").
+static BIND_IP_SET: AtomicBool = AtomicBool::new(false);
+
 pub fn set_bind_ip(ip: u32) {
     BIND_IP.store(ip, Ordering::SeqCst);
+    BIND_IP_SET.store(true, Ordering::SeqCst);
+}
+
+/// The address a pairing in this process chose ([`set_bind_ip`]), None before any.
+pub fn bind_ip_set() -> Option<u32> {
+    BIND_IP_SET.load(Ordering::SeqCst).then(|| BIND_IP.load(Ordering::SeqCst))
 }
 
 /// The address to bind a taken-over or handed-back link at ([`set_bind_ip`]; 0 when no pairing ran here).

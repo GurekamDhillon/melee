@@ -434,6 +434,7 @@ struct Hooked;
 unsafe impl std::alloc::GlobalAlloc for Hooked {
     #[inline]
     unsafe fn alloc(&self, l: std::alloc::Layout) -> *mut u8 {
+        melee_core::effprof::alloc(melee_engine::arena::active); // `--features effprof`: heap allocations per tick
         let p = DebugAlloc.alloc(l);
         if heapprof::enabled() {
             heapprof::on_alloc(p, l.size());
@@ -449,6 +450,7 @@ unsafe impl std::alloc::GlobalAlloc for Hooked {
     }
     #[inline]
     unsafe fn alloc_zeroed(&self, l: std::alloc::Layout) -> *mut u8 {
+        melee_core::effprof::alloc(melee_engine::arena::active);
         let p = DebugAlloc.alloc_zeroed(l);
         if heapprof::enabled() {
             heapprof::on_alloc(p, l.size());
@@ -457,6 +459,7 @@ unsafe impl std::alloc::GlobalAlloc for Hooked {
     }
     #[inline]
     unsafe fn realloc(&self, p: *mut u8, l: std::alloc::Layout, n: usize) -> *mut u8 {
+        melee_core::effprof::alloc(melee_engine::arena::active);
         let q = DebugAlloc.realloc(p, l, n);
         if heapprof::enabled() && !q.is_null() {
             heapprof::on_free(p);
@@ -518,7 +521,9 @@ fn arena_misuse(what: &str, p: usize, n: usize) {
     }
 }
 fn main() -> ExitCode {
+    melee_core::effprof::init(); // `--features effprof` + MELEE_EFFPROF=<report>: before any game scope (notes/efficiency.md)
     let code = main_inner();
+    melee_core::effprof::finish();
     melee_core::frameprof::finish(); // the profiler's last report (a no-op unless MELEE_PROFILE started it)
     // YouGame: the last saves go up before the process (and with it the bridge) ends.
     melee_platform::yougame_saves::finish(std::time::Duration::from_secs(3));

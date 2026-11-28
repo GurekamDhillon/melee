@@ -1032,7 +1032,7 @@ pub unsafe fn gm_801A4D34_tick(on_frame: Option<unsafe extern "C" fn()>, info: *
             }
             // mod host (melee_modhost, hooks-v1 `frame.run_procs`): pre = frame begin, post = frame end, before the NHV1 sample
             if let Some(m) = MOD_FRAME { m(false) }
-            { let _zh = melee_core::frameprof::SlowSpan::new(melee_core::frameprof::Kind::Note, 300, "frame: gobj procs"); ext::HSD_GObj_RunProcs(); }
+            { let _zh = melee_core::frameprof::SlowSpan::new(melee_core::frameprof::Kind::Note, 300, "frame: gobj procs"); melee_core::effprof::region_begin(melee_core::effprof::R_PROCS); ext::HSD_GObj_RunProcs(); melee_core::effprof::region_end(melee_core::effprof::R_PROCS); }
             if let Some(m) = MOD_FRAME { m(true) } else if crate::tu::petey::vs_selected() {
                 // a VS boss without any mod mounted: the actor still ticks at frame end (the mod host's post chain does it otherwise)
                 crate::tu::petey::tick();
@@ -1042,7 +1042,9 @@ pub unsafe fn gm_801A4D34_tick(on_frame: Option<unsafe extern "C" fn()>, info: *
             ext::Camera_RefreshViewingMtx();
             ext::ifMagnify_UpdateLogicOffscreen();
             ext::HSD_ObjAllocTopUp();
+            melee_core::effprof::region_begin(melee_core::effprof::R_FRAME_POST);
             ext::Script_FramePost();
+            melee_core::effprof::region_end(melee_core::effprof::R_FRAME_POST);
             ext::Geno_FxFramePost((*temp_r25).unk_0 as i32);
         }
         if (*temp_r25).unk_0 != 0xFFFF_FFFE {
@@ -1130,7 +1132,7 @@ pub unsafe fn gm_801A4D34_tick(on_frame: Option<unsafe extern "C" fn()>, info: *
     if hidden != 0 {
         ext::Gx_SuppressDraws(1);
     }
-    { let _zh = melee_core::frameprof::SlowSpan::new(melee_core::frameprof::Kind::Note, 300, "frame: render pass (display lists)"); ext::HSD_GObj_80390FC0(); }
+    { let _zh = melee_core::frameprof::SlowSpan::new(melee_core::frameprof::Kind::Note, 300, "frame: render pass (display lists)"); melee_core::effprof::region_begin(melee_core::effprof::R_RENDER); ext::HSD_GObj_80390FC0(); melee_core::effprof::region_end(melee_core::effprof::R_RENDER); }
     if hidden != 0 {
         ext::Gx_SuppressDraws(0);
     }

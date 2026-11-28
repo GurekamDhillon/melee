@@ -292,7 +292,7 @@ pub mod engine_game {
             if melee_core::slippi_online::state().is_some() {
                 let of = self.frame() + 1 - FIRST + 1;
                 let id = melee_fighter::slippi_online::game_end_id();
-                if self.slippi_over.frame(of, id) {
+                if self.slippi_over.step(of, id) {
                     eprintln!("melee: Slippi: the game is over at online frame {of} (game end id {id} since frame {}): no more stalls or rollbacks", self.slippi_over.end_frame);
                 }
             }

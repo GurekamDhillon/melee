@@ -141,6 +141,12 @@ pub fn start_rematch() -> Option<i32> {
     let max_s: u64 = std::env::var("MELEE_SLIPPI_NP_MAX_SECONDS").ok().and_then(|v| v.parse().ok()).unwrap_or(600);
     eprintln!("online css: rematch: game {} against {}, last game {}", game + 1, if opp.is_empty() { "?" } else { &opp }, ["none", "won", "lost"][winner.min(2) as usize]);
     std::thread::spawn(move || {
+        // test hook (menu_rematch_three.sh --start-early): the take-over waits, so the select's Start lands while the
+        // link is still connecting (connection 3), as a slow take-over on a real network can let it
+        if let Some(ms) = std::env::var("MELEE_SLIPPI_TEST_REMATCH_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
+            eprintln!("online css: rematch: the take-over waits {ms} ms (MELEE_SLIPPI_TEST_REMATCH_DELAY_MS)");
+            std::thread::sleep(Duration::from_millis(ms.min(10_000)));
+        }
         let mut a: Vec<String> = vec!["--peer".into(), peer, "--local-port".into(), local_port.to_string()];
         if decider {
             a.push("--host".into());
@@ -151,8 +157,7 @@ pub fn start_rematch() -> Option<i32> {
             match &kept {
                 Some(spec) => {
                     sc::with(|o| o.opp_code = p.opp_code.clone());
-                    let t = crate::slippi_link::take(spec, crate::slippi_link::bind_ip(), port, |udp| Box::new(udp))?;
-                    eprintln!("online css: rematch: the set's link taken over ({:?}), no new connection", t.cl.status);
+                    let t = take_kept(spec, &p, port)?;
                     lock_in(t.cl, &p, port, max_s).map(|_| ())
                 }
                 None => link(&p, port, max_s).map(|_| ()),
@@ -180,6 +185,15 @@ pub fn start_rematch() -> Option<i32> {
         }
     });
     Some(mode)
+}
+
+/// The set's kept link taken over for the next game's select, at the address the set's link was bound at (the
+/// rematch's `pair` keeps it: `slippi_np::direct_bind_ip`; Nov 28 its 127.0.0.1 met the spectator feed's socket on the
+/// netplay port, os error 10048).
+fn take_kept(spec: &str, p: &crate::slippi_np::Paired, port: u16) -> Result<crate::slippi_link::Taken, String> {
+    let t = crate::slippi_link::take(spec, p.bind_ip, port, |udp| Box::new(udp))?;
+    eprintln!("online css: rematch: the set's link taken over ({:?}) at {}:{port}, no new connection", t.cl.status, std::net::Ipv4Addr::from(p.bind_ip));
+    Ok(t)
 }
 
 /// The environment the match process takes back to the online select after its game (`start_rematch`): `None` when
@@ -433,4 +447,38 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64) 
         HANDOFF.with(|h| *h = Some(m));
     })?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use melee_net::transport::{Transport, UdpTransport};
+
+    /// Nov 28 (owner, Unranked, real network): game 1's link was bound on every interface; the spectator feed
+    /// (`slippi_spectate::serve`) held 127.0.0.1 on the same port; the rematch's `pair` (direct, `--peer`) moved the bind
+    /// address to 127.0.0.1 and the take-over failed with os error 10048 after its 5 s retry. Loopback only here: the
+    /// set's address is 127.0.0.2 (another address than the spectator's, as 0.0.0.0 is; no wildcard bind, so no
+    /// Firewall prompt), and the take-over must come back on it.
+    #[test]
+    fn rematch_takes_the_set_link_where_it_was_bound() {
+        let _g = crate::slippi_link::TEST_BIND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::slippi_link::set_inprocess(true);
+        // the spectator feed's socket on the netplay port
+        let spectator = UdpTransport::open(0x7F000001, 0).expect("spectator bind");
+        let port = spectator.local_port();
+        // game 1: the pairing chose the set's address, the match's link is on it
+        let set_ip = 0x7F000002;
+        crate::slippi_link::set_bind_ip(set_ip);
+        let udp = UdpTransport::open(set_ip, port).expect("the set's link bind");
+        let peer = melee_net::transport::Addr::new(0x7F000001, port.wrapping_add(1));
+        let cl = Client::new(Box::new(udp), 0, peer, 1);
+        let spec = crate::slippi_link::hand_back(cl).expect("hand back");
+        // game 2's select: start_rematch's pairing, then the take-over
+        let a: Vec<String> = ["--peer", "127.0.0.1:1", "--local-port", "0", "--host"].iter().map(|s| s.to_string()).collect();
+        let p = crate::slippi_np::pair(&a, 1).ok().expect("pair");
+        assert_eq!(p.bind_ip, set_ip, "the rematch keeps the set's bind address");
+        let t = take_kept(&spec, &p, port);
+        assert!(t.is_ok(), "take-over: {:?}", t.err());
+        drop(spectator);
+    }
 }

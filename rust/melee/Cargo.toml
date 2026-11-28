@@ -7,6 +7,8 @@ publish.workspace = true
 
 [features]
 calltrace = ["melee_core/calltrace"]
+# efficiency counters (docs/rust-port/notes/efficiency.md, tools/rust-port/perf/effprof.sh): MELEE_EFFPROF=<report>
+effprof = ["melee_core/effprof"]
 # covtest discrimination bits (melee_core/src/disc.rs): only build_cov.sh enables it
 disc = ["melee_core/disc"]
 # DOL referee capture (notes/referee.md): `--features referee`, a scratch build only

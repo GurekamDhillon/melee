@@ -221,7 +221,7 @@ Licensing (user decision, 2026-11-02): implement the codes from Slippi's own pub
 - notes/data.md: DAT reader, mex-import, saves/mods/replays.   notes/integration.md: integration nights, recounts, merges.
 - notes/render.md, notes/audio.md, notes/net.md, notes/script.md, notes/play.md, notes/platform.md, notes/menus.md.
 - notes/consolidation.md: plan to run matches on the real loop + tu/ dedupe.   notes/slpcheck.md: `melee slpcheck`, a .slp replay as a direct oracle (results over 125 tournament replays).
-- notes/settings, cosmetics, browser: module docs plus notes/play.md.   notes/lab-ui-spec.md, notes/wasm-ui-lab-api.md: LAB / UI mods.   notes/launcher-seam.md, notes/bench-unlocked.md: Melee Unlocked launcher and benchmark.   notes/geno.md, notes/mex.md, notes/modhost.md, notes/display.md, notes/controllers.md, notes/spectate-replay.md, notes/gameplay-codes.md.
+- notes/settings, cosmetics, browser: module docs plus notes/play.md.   notes/lab-ui-spec.md, notes/wasm-ui-lab-api.md: LAB / UI mods.   notes/launcher-seam.md, notes/bench-unlocked.md: Melee Unlocked launcher and benchmark.   notes/efficiency.md: instructions per fight tick (effguard.sh gate), per-step-slot costs, hotspots, allocations per tick.   notes/geno.md, notes/mex.md, notes/modhost.md, notes/display.md, notes/controllers.md, notes/spectate-replay.md, notes/gameplay-codes.md.
 - notes/traps.md: index of traps.   Other: docs/rust-port/inventory.md, neutral-hash.md, group-*.md, tools/rust-port/snap/README.md.
 
 

@@ -28,6 +28,10 @@ mod imp {
     const MAX_TICKS: usize = 1 << 17;
 
     pub static ON: AtomicBool = AtomicBool::new(false);
+    thread_local! {
+        /// True on the thread the counters opened on (const init: no allocation, no lazy registration).
+        static OWNER: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+    }
     static STATE: AtomicPtr<State> = AtomicPtr::new(core::ptr::null_mut());
 
     #[derive(Clone, Copy)]
@@ -194,13 +198,14 @@ mod imp {
         let Some(s) = st() else { return };
         if s.owner == 0 {
             s.owner = tid();
+            OWNER.with(|o| o.set(true));
             s.fd = open_group(s.ext);
             if s.fd < 0 {
                 eprintln!("effprof: perf_event_open failed (perf_event_paranoid? hybrid PMU?): counters off");
                 ON.store(false, Relaxed);
                 return;
             }
-        } else if tid() != s.owner {
+        } else if !OWNER.with(|o| o.get()) {
             s.foreign += 1;
             return;
         }
@@ -289,12 +294,12 @@ mod imp {
         s.cb_overflow += 1;
     }
 
-    /// A heap allocation (the global allocator: alloc, alloc_zeroed, realloc); counted while a tick runs. `arena`: true when
+    /// A heap allocation (the global allocator: alloc, alloc_zeroed, realloc) on the ticking thread, counted while a tick runs. `arena`: true when
     /// the game arena serves it (evaluated only when counting).
     #[inline(always)]
     pub fn alloc(arena: fn() -> bool) {
         let Some(s) = st() else { return };
-        if s.in_tick {
+        if s.in_tick && OWNER.try_with(|o| o.get()).unwrap_or(false) {
             if arena() {
                 s.cur_allocs_arena += 1;
             } else {

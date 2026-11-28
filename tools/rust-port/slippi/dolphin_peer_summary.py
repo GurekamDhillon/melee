@@ -37,10 +37,26 @@ def verdict(a, b):
 
 
 def dolphin_games(path):
-    """[{'tx': {cf: cs}, 'rx': {cf: cs}}] split where the pad frame restarts (a new game starts at frame 1)."""
-    games, cur, last = [], None, None
+    """[{'tx': {cf: cs}, 'rx': {cf: cs}}] split where the pad frame restarts (a new game starts at frame 1). Each
+    direction counts its own restarts: at a high round trip the old game's TX lines still come after the new game's
+    first RX lines, and one shared "last frame" split those into extra games."""
+    games = []
     if not os.path.exists(path):
         return games
+    gi, last = {"tx": -1, "rx": -1}, {"tx": None, "rx": None}
+    for ln in open(path, errors="replace"):
+        p = ln.split()
+        if len(p) < 8 or p[4] != "cf":
+            continue
+        d, frame, cf, cs = ("tx" if p[0] == "TX" else "rx"), int(p[3]), int(p[5]), int(p[7], 16)
+        if gi[d] < 0 or (last[d] is not None and frame < last[d] - 60):
+            gi[d] += 1
+            while len(games) <= gi[d]:
+                games.append({"tx": {}, "rx": {}})
+        last[d] = frame
+        if cf > 1:
+            games[gi[d]][d][cf] = cs
+    return games
     for ln in open(path, errors="replace"):
         p = ln.split()
         if len(p) < 8 or p[4] != "cf":

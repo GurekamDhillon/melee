@@ -1091,7 +1091,7 @@ generated pads change every frame (`rb_gen`'s per-frame hash), so its repeat-the
 driver holds a pad for 3-12 frames. Also run: a 2-game set (Young Link vs Falco, Battlefield, 60/10: 8519 frames equal) and
 the bind check (Marth vs Fox, Dream Land, 30/6, 2 games: 16526 equal).
 
-**Findings for triage (not fixed here):**
+**Findings for triage** (1 and 2 fixed in section 19.1):
 1. *A Slippi Dolphin player's quit-out (client pause, then L+R+A+Start) desyncs us.* Slippi's Unranked enables a client
    pause (`InitPause.asm`; not in ranked), and LRAS from it ends the game on both sides. Dolphin vs Dolphin control
    (scratch `dvd.sh`, the local-only build, FD, Falco vs Fox): both froze at online frame 1508 with the same checksum
@@ -1118,3 +1118,103 @@ the bind check (Marth vs Fox, Dream Land, 30/6, 2 games: 16526 equal).
 state-log build, only the installed 3.6.4, which this harness does not drive (no OS input; its pipes have fixed global names,
 section 13). This batch did not cover Direct mode, teams, Peach/Luigi/G&W seed bits or items. Packet capture was not
 possible (no admin), so the socket watch and the loopback-only binds are the evidence.
+
+### 19.1 The quit-out and the game over (2026-11-28, port/quitout)
+
+**Finding 1, the cause.** `InitPause.asm` (hook 0x8016E904, near the end of StartMelee, `fn_8016E730`): in an online
+match whose block disables pausing (byte 2 bit 0x8: every mode but Direct; never in Ranked) Slippi clears the bit and sets
+`ClientPause` as the pause check's pauser callback (`StartMeleeRules::check_for_pauser_override`, +0x40). The callback
+always returns -1, so the game never pauses. Non-Party modes:
+- for each human port with stocks, the held buttons of the synced pads (`HSD_PadMasterStatus[port].button`,
+  0x804C1FAC) with L 0x40, R 0x20, A 0x100 and Start 0x1000 all set end the game (`ClientPause_Paused_Disconnect`):
+  pauser = that port, exit type 7 (LRAS), GAME! think 0x1E, `Pause_HideHUD`, `Pause_HidePauseTextures`. Both sides
+  see the same pads on the same frame, so both end on it with no message. The pause does not have to be open first.
+- otherwise the local player's Start press toggles a pause of this side's view only (`OFST_R13_ISPAUSE`): HUD
+  hidden, the pause UI with the LRAS and stick hints (`gm_801A0FEC(port, 5)`), sound 5. Start again, or no stocks left,
+  takes it down.
+- `ODB_IS_LEAVING` (the "disconnect on the next send" flag, TXB_IS_LEAVING, Dolphin's `ForceDisconnect`) belongs to
+  Party mode only.
+Our engine had none of this: `pause=0` left the pause check off, so the peer's LRAS pads did nothing on our side.
+Dolphin froze in GAME! at 1815 and we played on, hence the stale skips and the Hard.
+
+**Fix.** `gmvs.rs` `slippi_client_pause`, installed at the same point when `slippi_online::state()` is on and the
+block disables pausing (Direct is unchanged). The local port comes from the pairing (`slippi_online::set_local_port`
+in `slippi_np::establish`; -1 in replays and `desync-replay`, which leaves only the quit-out). `OFST_R13_ISPAUSE` is a
+game static (a rollback rewinds it, as Dolphin's savestate rewinds the r13 byte). Party's path is not ported. The
+`.slp` Game End now carries the LRAS initiator (the match block's pauser when the exit type is 7). Test hook:
+`MELEE_NP_LRAS_AT=N` (Start on online frames N..N+3, L+R+A from N+30, Start with them N+40..N+100);
+`dolphin_peer.sh --ours-lras N`.
+
+**Finding 2, the cause.** Dolphin's GAME! was never shorter: its report frame was the same in the short games. It
+stopped sending pads. StartEngineLoop.asm "Check if game has ended": the first frame with a game end id (match block
++0x8) is `ODB_GAME_END_FRAME`, and more than `ROLLBACK_MAX_FRAME_COUNT` (7) frames later `ODB_IS_GAME_OVER` is set and the
+game is reported. From then on TriggerSendInput.asm ignores `SKIP_INPUT` (the frame runs anyway) and loads stale inputs
+(no rollbacks). But `CEXISlippi::handleOnlineInputs` sends no pad on a skipped frame. So at 60 ms, a rollback-limit skip
+during GAME! left a hole in Dolphin's pad stream: set 10 game 3's `dolphin.log` has "Halting for one frame due to rollback
+limit" for frames 1297 to 1326, every frame, while its game ran on to the scene's end. Its last TX was 1298. Our
+session needed that pad to go on, waited `SILENCE_S` and failed the match ("no pads from the peer"). Set 11's held next
+lock-in was a symptom: Dolphin was already on its CSS.
+
+**Fix.** `melee_core::slippi_online::GameOverWatch` (the same rule, per engine frame, resimulated ones too, kept
+outside the rolled-back state as the ODB is: `SlippiSim::over` in the rendered loop, `EngineGame::slippi_over` in
+`slippi-netplay`). Once it is over, `RbSession::game_over` runs every frame without the peer's inputs and never rolls
+back, so our GAME! ends on our own clock. After the game over, or with the peer's next lock-in held, silence and the
+peer leaving are the end of the match, not an error. Log lines: "the game is over at online frame F (game end id E since
+frame S)", "the peer left after the game was over", "the peer locked in for the next game before our game was over".
+
+**Tests.** Unit: `slippi_online` `lras_mask_is_client_pauses`, `game_over_after_the_rollback_window`; `melee_net/tests/
+session.rs` `game_over_runs_on_without_the_peer_and_never_rolls_back` (it stalls without the flag). Harness, build
+b2df9901c + the .slp initiator fix, both ways, then the next game of the set:
+
+| set | RTT / jitter | who quits | games | Dolphin report | ours | frames equal | soft/hard (ours, Dolphin) |
+|---|---|---|---|---|---|---|---|
+| Fox vs Falco, FD | 0 / 0 | Dolphin (port 0) | 2/2 | end 7, lras 0, frames 1514 / 1518 | quit-out by port 0, game over at 1514 / 1518 | 1513 + 1516 | 0/0, 0/0 |
+| Fox vs Falco, FD | 0 / 0 | ours (port 1) | 2/2 | end 7, lras 1, frames 1549 | same | 1548 + 1548 | 0/0, 0/0 |
+| ICs vs Young Link, BF | 60 / 10 | Dolphin (port 1) | 3/3 | end 7, lras 1, 1515 / 1519 / 1514 | same | 3523 | 0/0, 0/0 |
+| Young Link vs Falco, YS | 60 / 10 | ours (port 1) | 3/3 | end 7, lras 1, 1549 x3 | same | 3674 | 0/0, 0/0 |
+
+Dolphin vs Dolphin (`runs/dvd-lras`) recorded the same shape: end method 7, the quitter as LRAS initiator, the report
+9 frames after the freeze (game over = end frame + 8). Our `.slp` Game End is now Dolphin's byte for byte in all six
+60 ms games (`39 07 01 <placements>`; the 0 ms rows ran before that fix and wrote 0xFF). The last frame number is not
+always the same. In the 60 ms peer-quit set ours ended on Dolphin's last frame in all 3 games. In the 0 ms sets and the
+60 ms own-quit set, ours ended 1 or 2 frames before Dolphin's, and Dolphin's last frame varied (1416 / 1417) between games
+with the same report frame, so the tail depends on Dolphin's timing. That frame holds Dolphin's prediction of the remote
+pad, so it can differ from ours (1 pre-frame in 2 of the 3 60 ms peer-quit games). Post-frames are equal everywhere, and
+the GAME! freeze has started. The one-frame-short tail is in batch 1's stock ends too (`slp_inputs_diff.py` aligns with
+a shift of -1). It is not new and is not fixed here.
+
+**Batch 2** (`dolphin_peer_batch.sh`, the same 18 sets as batch 1, 3-game Unranked, Dolphin plays 1500 frames then runs
+off; build b2df9901c + the .slp initiator fix; "halts after game over" = Dolphin's "Halting for one frame due to rollback
+limit" lines in the 120 frames after a game's report frame, the trigger of finding 2; every row had 0 non-loopback
+sockets):
+
+| set | ours vs Dolphin | stage | RTT / jitter ms | decider | games | frames equal | ours soft/hard/stale | Dolphin soft/hard | .slp | rollbacks ours / Dolphin | halts after game over | disconnects |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 01 | Young Link vs Falco | FD | 0 / 4 | Dolphin | 3/3 | 18550 | 0/0/0 | 0/0 | equal | 0 / 0 | 0 | 0 |
+| 02 | Falco vs Young Link | Battlefield | 0 / 4 | engine | 3/3 | 9946 | 0/0/0 | 0/0 | equal | 0 / 0 | 0 | 0 |
+| 03 | Ice Climbers vs Fox | Yoshi's Story | 0 / 4 | Dolphin | 3/3 | 11464 | 0/0/0 | 0/0 | equal | 0 / 0 | 0 | 0 |
+| 04 | Fox vs Ice Climbers | Dream Land | 0 / 4 | engine | 3/3 | 12865 | 0/0/0 | 0/0 | equal | 0 / 1 | 0 | 0 |
+| 05 | Falco vs Ice Climbers | Fountain | 0 / 4 | Dolphin | 3/3 | 5516 | 0/0/0 | 0/0 | equal | 0 / 0 | 0 | 0 |
+| 06 | Ice Climbers vs Young Link | Stadium | 0 / 4 | engine | 3/3 | 26124 | 0/0/0 | 0/0 | equal | 0 / 15 | 0 | 0 |
+| 07 | Falco vs Young Link | FD | 60 / 10 | Dolphin | 3/3 | 6431 | 0/0/0 | 0/0 | equal | 477 / 5529 | 0 | 0 |
+| 08 | Ice Climbers vs Fox | Battlefield | 60 / 10 | engine | 3/3 | 11717 | 0/0/0 | 0/0 | equal | 514 / 10305 | 0 | 0 |
+| 09 | Fox vs Ice Climbers | Yoshi's Story | 60 / 10 | Dolphin | 3/3 | 7027 | 0/0/0 | 0/0 | equal | 572 / 5867 | 0 | 0 |
+| 10 | Falco vs Ice Climbers | Dream Land | 60 / 10 | engine | 3/3 | 3219 | 0/0/0 | 0/0 | equal | 435 / 2682 | 0 | 0 |
+| 11 | Ice Climbers vs Young Link | Fountain | 60 / 10 | Dolphin | 3/3 | 10593 | 0/0/0 | 0/0 | equal | 544 / 9104 | 0 | 0 |
+| 12 | Young Link vs Falco | Stadium | 60 / 10 | engine | 3/3 | 22186 | 0/0/0 | 0/0 | equal | 609 / 19297 | 0 | 0 |
+| 13 | Ice Climbers vs Fox | FD | 120 / 20 | Dolphin | 3/3 | 10656 | 0/0/0 | 0/0 | equal | 681 / 10352 | 0 | 0 |
+| 14 | Fox vs Ice Climbers | Battlefield | 120 / 20 | engine | 3/3 | 3606 | 0/0/0 | 0/0 | equal | 586 / 3294 | 0 | 0 |
+| 15 | Falco vs Ice Climbers | Yoshi's Story | 120 / 20 | Dolphin | 3/3 | 3948 | 0/0/0 | 0/0 | equal | 640 / 3616 | 56 | 0 |
+| 16 | Ice Climbers vs Young Link | Dream Land | 120 / 20 | engine | 3/3 | 9655 | 0/0/0 | 0/0 | equal | 657 / 9270 | 101 | 0 |
+| 17 | Young Link vs Falco | Fountain | 120 / 20 | Dolphin | 3/3 | 14793 | 0/0/0 | 0/0 | equal | 668 / 14374 | 142 | 0 |
+| 18 | Falco vs Young Link | Stadium | 120 / 20 | engine | 3/3 | 11774 | 0/0/0 | 0/0 | equal | 676 / 11461 | 0 | 0 |
+
+54 games, 200,070 frames compared: no desync on either side, no differing frame offline or in the `.slp` files, no
+disconnect, every set finished. Batch 1's lost games (sets 10 and 11) did not recur. In three 120 ms sets
+Dolphin did leave holes in its pad stream during GAME! (56, 101, 142 halted frames after its game over), and our side
+played out its GAME! with "the game is over at online frame F" (54 of 54 games) and went on to the next game. Set 17 first
+read as a FAIL: `dolphin_peer_summary.py` split Dolphin's checksum log into games where any frame number restarted, and at
+120 ms the old game's TX lines come after the new game's first RX lines. It now counts each direction's restarts
+separately (all 18 summaries rerun with it). Also run: `menu_rematch_three.sh` (Rust vs Rust, three games on one link):
+PASS.
+

@@ -5,7 +5,14 @@
 # Slippi Dolphin's order at a game's end is reproduced: its VSSceneDecide goes back to the CSS the frame the VS scene
 # ends and its player locks in with Start there, while our side still lingers in its match. Side A lingers 5 s
 # (MELEE_SLIPPI_TEST_LINGER_MS) so B is back on its select and locks in first, on the match's link, every game.
-# usage: menu_rematch_three.sh OUTDIR [--mm-port P] [--stocks N] [--linger-ms MS]
+# usage: menu_rematch_three.sh OUTDIR [--mm-port P] [--stocks N] [--linger-ms MS] [--realnet-bind] [--start-early]
+# --realnet-bind (Nov 28 owner bug, os error 10048 on game 2's select): side A's set link is bound off 127.0.0.1 (at
+#   127.0.0.2, MELEE_SLIPPI_TEST_BIND_IP; the mock reaches it there, --reach), as a real-net set's is on 0.0.0.0, and A
+#   records the match (--slp) so its spectator feed serves on 127.0.0.1 at A's netplay port, as the owner's did on 51441.
+#   Each rematch take-over must come back at 127.0.0.2. Loopback only: no wildcard bind, so no Firewall prompt.
+# --start-early: A's later selects press Start from their first frames, while the set's link is still being taken
+#   over (connection 3; the take-over waits 1.5 s, MELEE_SLIPPI_TEST_REMATCH_DELAY_MS); it must stay a lock-in on the
+#   kept link, never a search or a new connection.
 # Each game: GAME!, back to the online select linked (no new search, no new connection), pick, Start. After game 3
 # both are back on the select for game 4, still linked (MELEE_SLIPPI_SET_GAMES=4; no game-4 script: idle until the
 # frame cap ends the run).
@@ -13,25 +20,36 @@ set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; repo="$(cd "$here/../../.." && pwd)"
 ws="${GW_WORKSPACE:-E:/Projects/Melee Workspace}"; set -a; . "$ws/.env" >/dev/null 2>&1; set +a
 B="${EXE:-$repo/build/cargo/${PROFILE:-fast}/melee.exe}"; O=$1; shift; mkdir -p "$O"
-mmp=43370; stocks=1; linger=5000
-while [ $# -gt 0 ]; do case "$1" in --mm-port) mmp=$2; shift ;; --stocks) stocks=$2; shift ;; --linger-ms) linger=$2; shift ;; esac; shift; done
+mmp=43370; stocks=1; linger=5000; realnet=0; early=0
+while [ $# -gt 0 ]; do case "$1" in --mm-port) mmp=$2; shift ;; --stocks) stocks=$2; shift ;; --linger-ms) linger=$2; shift ;;
+  --realnet-bind) realnet=1 ;; --start-early) early=1 ;; esac; shift; done
+mmreach=(); a_env=(); a_args=()
+if [ $realnet = 1 ]; then
+  mmreach=(--reach "AAAA#001=127.0.0.2")
+  a_env=(MELEE_SLIPPI_TEST_BIND_IP=127.0.0.2 MELEE_SLIPPI_SPECTATOR_PORT=$((mmp + 100)))
+  a_args=(--slp "$O/a.slp")
+fi
+# --start-early: A's take-over of the set's link waits 1.5 s, so its Start lands on connection 3
+[ $early = 1 ] && a_env+=(MELEE_SLIPPI_TEST_REMATCH_DELAY_MS=1500)
 export MELEE_INPUT=n MELEE_VOLUME=3 MELEE_WINDOW_HIDDEN=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_KEYBOARD=0
 M="$repo/tools/rust-port/menus"
 rm -rf "$O"/*.csv "$O"/*.log "$O"/shots-a "$O"/shots-b; mkdir -p "$O/shots-a" "$O/shots-b"
-python -I "$here/mock_mm.py" --port $mmp > "$O/mm.log" 2>&1 < /dev/null & mm=$!
+python -I "$here/mock_mm.py" --port $mmp "${mmreach[@]}" > "$O/mm.log" 2>&1 < /dev/null & mm=$!
 Bw="$(cygpath -w "$B" 2>/dev/null || echo "$B")"
 games() { powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='melee.exe'\" | Where-Object { \$_.ExecutablePath -eq '$Bw' -and \$_.CommandLine -like '*--slippi-menus*' } | ForEach-Object { \$_.ProcessId }" 2>/dev/null | tr -d '\r'; }
 sleep 2
 side() { # side NAME CODE NPPORT SCRIPT BACKSCRIPT LINGER
   local s; s=$(echo $1 | tr AB ab)
-  ( cd "$repo/rust" && MELEE_WINDOW_TITLE="${TITLE_PREFIX:-rematch agent}: $1 three-game set" MELEE_RETAIL_FIRST=1 MELEE_CARD=0 MELEE_PAD_SCRIPT="$4" \
+  local xe=() xa=(); [ "$1" = A ] && { xe=("${a_env[@]}"); xa=("${a_args[@]}"); }
+  ( cd "$repo/rust" && env "${xe[@]}" MELEE_WINDOW_TITLE="${TITLE_PREFIX:-rematch agent}: $1 three-game set" MELEE_RETAIL_FIRST=1 MELEE_CARD=0 MELEE_PAD_SCRIPT="$4" \
     MELEE_SLIPPI_SET_PAD_SCRIPT_G2="$5" MELEE_SLIPPI_SET_PAD_SCRIPT_G3="$5" MELEE_SLIPPI_SET_GAMES=4 MELEE_SLIPPI_SET_MAX_FRAMES=1500 \
     MELEE_SLIPPI_TEST_STOCKS=$stocks MELEE_SLIPPI_TEST_LINGER_MS=$6 \
     MELEE_SLIPPI_MM_URL="ws://127.0.0.1:$mmp/v1/queue" MELEE_SLIPPI_NP_PORT=$3 MELEE_SLIPPI_TEST_CODE="$2" \
     MELEE_SLIPPI_NP_OUT="$O/$s.csv" MELEE_SLIPPI_NP_MAX_SECONDS=600 MELEE_SLIPPI_NP_PADGEN=7 \
-    timeout 600 "$B" play --skip-intro --max-frames 4800 --slippi-menus on --shot-dir "$O/shots-$s" --shot-ages 90,240 >> "$O/$s-menu.log" 2>&1 < /dev/null )
+    timeout 600 "$B" play --skip-intro --max-frames 4800 --slippi-menus on "${xa[@]}" --shot-dir "$O/shots-$s" --shot-ages 90,240 >> "$O/$s-menu.log" 2>&1 < /dev/null )
 }
-side A "AAAA#001" $((mmp + 100)) "$M/slippi_online_unranked_css_1start.txt" "$M/slippi_back_a.txt" "$linger" & pa=$!
+aback="$M/slippi_back_a.txt"; [ $early = 1 ] && aback="$M/slippi_back_a_start_early.txt"
+side A "AAAA#001" $((mmp + 100)) "$M/slippi_online_unranked_css_1start.txt" "$aback" "$linger" & pa=$!
 sleep 1
 side B "BBBB#002" $((mmp + 101)) "$M/slippi_online_b_unranked_css_1start.txt" "$M/slippi_back_b.txt" 1500 & pb=$!
 # below-normal priority for this run's game processes (other agents' sweeps share the machine)
@@ -65,6 +83,15 @@ done
 n=$(grep -c "locked in for the next game before this match was over" "$O/a-menu.log"); [ "$n" -ge 2 ] || bad "A: the peer's early lock-in seen $n times (want 2: the scenario did not happen)"
 n=$(grep -c "join from AAAA#001" "$O/mm.log"); [ "$n" -eq 1 ] || bad "A: $n joins (want 1: three games on one link)"
 n=$(grep -c "join from BBBB#002" "$O/mm.log"); [ "$n" -eq 1 ] || bad "B: $n joins (want 1: three games on one link)"
+for s in a b; do grep -q "bind: \|os error 10048" "$O/$s-menu.log" && bad "$s: a socket bind failed"; done
+if [ $realnet = 1 ]; then
+  grep -q "serving the game's Slippi feed on 127.0.0.1 port $((mmp + 100))" "$O/a-menu.log" || bad "A: the spectator feed did not hold the netplay port (the scenario did not happen)"
+  n=$(grep -c "the set's link taken over (Connected) at 127.0.0.2:" "$O/a-menu.log"); [ "$n" -eq 3 ] || bad "A: $n rematch take-overs at the set's address 127.0.0.2 (want 3)"
+fi
+if [ $early = 1 ]; then
+  n=$(grep -c "online css: Start (connection 3" "$O/a-menu.log"); [ "$n" -ge 1 ] || bad "A: no Start while the link was being taken over (the scenario did not happen)"
+  grep -q "session: Start with a fighter chosen: searching\|idle: Start, searching again" <(sed -n '/back to the select for game 2/,$p' "$O/a-menu.log") && bad "A: a Start on a later select searched"
+fi
 [ -z "$(games)" ] || bad "game processes still up"
 pids=$(awk '{for(i=2;i<=NF;i++) print $i}' "$O/pids.log" | sort -u)
 np=$(echo "$pids" | grep -c . ); echo "distinct game processes seen: $np (want 2)"; [ "$np" -le 2 ] || bad "a window closed and reopened ($np processes)"

@@ -441,6 +441,68 @@ fn code_text(s: &str, n: usize) -> String {
     printable(s, n).replace('#', "\u{FF03}")
 }
 
+/// A session error as the player reads it: an OS socket error's raw text (Windows' long sentences, its
+/// "(os error N)") becomes a short line; the raw error stays in the log (`online css: session: ...`).
+pub fn human_error(e: &str) -> std::string::String {
+    let os = e.rsplit_once("(os error ").and_then(|(_, n)| n.trim_end_matches(')').parse::<i32>().ok());
+    match os {
+        // WSAEADDRINUSE / EADDRINUSE: the netplay port is bound by something else
+        Some(10048) | Some(98) => "The network port is busy. Close other Slippi or Melee windows and try again".into(),
+        // WSAEACCES / EACCES on the bind: a firewall or another program's exclusive use
+        Some(10013) | Some(13) => "The network port is blocked. Check the firewall and try again".into(),
+        Some(_) => {
+            let head = e.split_once(": ").map_or("", |(h, _)| h);
+            if head == "bind" {
+                "The network port could not be opened. Try again".into()
+            } else {
+                "The connection failed. Try again".into()
+            }
+        }
+        None => e.into(),
+    }
+}
+
+/// The SIS font's bytes for a line: `HSD_SisLib_803A67EC` (the game's encoder, kept as the decomp has it) knows only
+/// space, letters, digits and `" ' , - . :`; any other byte it takes for a Shift-JIS lead byte and swallows the next
+/// one with it (Nov 28: "(protocol/network address/port)" showed as "rotocoletwork addressort"). The rest of ASCII's
+/// punctuation goes in as its Shift-JIS fullwidth pair, which the font has (`lbl_8040C8C0`); other bytes (UTF-8
+/// fullwidth forms, the encoder's own path) pass through.
+pub fn sis_text(s: &str) -> std::vec::Vec<u8> {
+    let mut out = std::vec::Vec::with_capacity(s.len() * 2);
+    for &b in s.as_bytes() {
+        match sjis_punct(b) {
+            Some(lo) => out.extend_from_slice(&[0x81, lo]),
+            None => out.push(b),
+        }
+    }
+    out
+}
+
+/// The Shift-JIS trail byte (lead 0x81) of an ASCII punctuation mark the game's encoder does not map itself.
+fn sjis_punct(b: u8) -> Option<u8> {
+    Some(match b {
+        b'!' => 0x49,
+        b'#' => 0x94,
+        b'$' => 0x90,
+        b'%' => 0x93,
+        b'&' => 0x95,
+        b'(' => 0x69,
+        b')' => 0x6A,
+        b'*' => 0x96,
+        b'+' => 0x7B,
+        b'/' => 0x5E,
+        b';' => 0x47,
+        b'<' => 0x83,
+        b'=' => 0x81,
+        b'>' => 0x84,
+        b'?' => 0x48,
+        b'@' => 0x97,
+        b'[' => 0x6D,
+        b']' => 0x6E,
+        _ => return None,
+    })
+}
+
 /// Hero's error wrap: at 30 letters on the last space, four lines at most, from the first 241 bytes. The session's
 /// own prefixes ("matchmaking: server error: ") are dropped, as Hero shows the service's words alone.
 pub fn wrap_error(e: &str) -> std::vec::Vec<String> {
@@ -448,7 +510,7 @@ pub fn wrap_error(e: &str) -> std::vec::Vec<String> {
     for p in ["matchmaking: ", "server error: "] {
         e = e.strip_prefix(p).unwrap_or(e);
     }
-    let e = if e.is_empty() { "The connection failed".to_string() } else { printable(e, 241) };
+    let e = if e.is_empty() { "The connection failed".to_string() } else { printable(&human_error(e), 241) };
     let mut out = std::vec::Vec::new();
     let mut rest = e.as_str().trim_start();
     while !rest.is_empty() && out.len() < 4 {
@@ -637,7 +699,7 @@ unsafe fn text_think() {
             };
             (sis::HSD_SisLib_803A6B98_bytes(t, x, y, Some(glyph)), col)
         } else {
-            (sis::HSD_SisLib_803A6B98(t, x, y, Some(s)), c)
+            (sis::HSD_SisLib_803A6B98_bytes(t, x, y, Some(&sis_text(s))), c)
         };
         sis::HSD_SisLib_803A7548(t, n, scale, scale);
         sis::HSD_SisLib_803A74F0(t, n, &c);
@@ -690,6 +752,26 @@ mod tests {
         let l = panel_lines(&gone, &none);
         assert_eq!((l[L_PLAYING].as_str(), l[L_STATUS + 1].as_str()), ("", "Searching for opponent"));
         assert!(stage_allowed(0x1F) && stage_allowed(0x02) && !stage_allowed(0x15) && !stage_allowed(0));
+    }
+
+    #[test]
+    fn os_errors_read_short_and_punctuation_keeps_its_glyphs() {
+        let raw = "bind: Only one usage of each socket address (protocol/network address/port) is normally permitted. (os error 10048)";
+        assert_eq!(human_error(raw), "The network port is busy. Close other Slippi or Melee windows and try again");
+        assert!(wrap_error(raw).iter().all(|l| l.len() <= 30));
+        assert_eq!(human_error("Your opponent disconnected"), "Your opponent disconnected");
+        assert_eq!(human_error("bind: x (os error 10049)"), "The network port could not be opened. Try again");
+        // every byte the encoder would misread as a lead byte goes in as a pair the SIS font has
+        let atlas = &melee_runtime::tu::hsd_3A76::lbl_8040C8C0;
+        let has = |lo: u8| atlas.chunks(2).any(|p| p == [0x81, lo]);
+        for b in 0x21u8..0x7F {
+            if b.is_ascii_alphanumeric() || b"\"',-.:".contains(&b) {
+                assert_eq!(sis_text(&(b as char).to_string()), [b], "{}", b as char);
+            } else if let Some(lo) = sjis_punct(b) {
+                assert!(has(lo), "{} -> 81 {lo:02X} not in the font", b as char);
+            }
+        }
+        assert_eq!(sis_text("a(b/c)"), [b'a', 0x81, 0x69, b'b', 0x81, 0x5E, b'c', 0x81, 0x6A]);
     }
 
     #[test]

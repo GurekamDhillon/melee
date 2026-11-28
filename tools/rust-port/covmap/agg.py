@@ -75,7 +75,7 @@ def symbols():
 
 def hooked_in_source():
     nat, cap = set(), set()
-    rx_n = re.compile(r"referee_native!\(\s*([A-Za-z0-9_]+)")
+    rx_n = re.compile(r"referee_(?:native|leaf)!\(\s*([A-Za-z0-9_]+)")
     rx_c = re.compile(r"referee_hook!\(\s*([A-Za-z0-9_]+)")
     for p in glob.glob(os.path.join(ROOT, "rust", "**", "*.rs"), recursive=True):
         if os.sep + "melee_core" + os.sep in p:

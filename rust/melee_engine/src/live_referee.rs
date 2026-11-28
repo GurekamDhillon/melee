@@ -23,7 +23,8 @@
 //! functions whose effect the sync table covers: HSD_Randi, HSD_Randf) runs as the engine's function instead.
 //!
 //! Env: `MELEE_REFEREE_NATIVE=<report file>` turns it on; `MELEE_REFEREE_FNS=a,b`; `MELEE_REFEREE_MAX` (checks per
-//! function, default 2000); `MELEE_REFEREE_GECKO=none|replay|ini:<path>` (default: replay when the replay has a list);
+//! function, default 2000); `MELEE_REFEREE_SPREAD=n` (about n checks per doubling of a function's call count, so the
+//! checks reach the whole match; default 0 = the first MAX calls); `MELEE_REFEREE_GECKO=none|replay|ini:<path>` (default: replay when the replay has a list);
 //! `MELEE_REFEREE_FROM`/`MELEE_REFEREE_TO` (frame window). The report holds engine values and addresses, no disc bytes.
 #![allow(static_mut_refs, clippy::type_complexity)]
 
@@ -72,6 +73,8 @@ struct FnStats {
     reasons: BTreeMap<String, (u64, i32)>,
     mismatches: Vec<String>,
     insns: u64,
+    /// calls offered (MELEE_REFEREE_SPREAD sampling), taken or not
+    seen: u64,
     data_reads: BTreeSet<String>,
     gecko_reads: BTreeSet<u32>,
     pad_stores: u64,
@@ -108,6 +111,9 @@ struct St {
     gecko_desc: String,
     only: Option<Vec<String>>,
     max: u64,
+    /// MELEE_REFEREE_SPREAD=n: take about n calls per doubling of a function's call count (calls 0..n, then every
+    /// 2nd up to 2n, every 4th up to 4n, ...), so a hot function's checks reach the whole match, not its first frames
+    spread: u64,
     from: i32,
     to: i32,
     boundary_names: Vec<&'static str>,
@@ -214,6 +220,7 @@ pub fn init(gecko: &[u8]) {
             gecko_desc,
             only,
             max: num("MELEE_REFEREE_MAX", 2000) as u64,
+            spread: num("MELEE_REFEREE_SPREAD", 0).max(0) as u64,
             from: num("MELEE_REFEREE_FROM", i32::MIN as i64) as i32,
             to: num("MELEE_REFEREE_TO", i32::MAX as i64) as i32,
             boundary_names,
@@ -965,7 +972,19 @@ fn wants(name: &'static str) -> bool {
             return false;
         }
     }
-    s.stats.get(name).is_none_or(|x| x.calls < s.max)
+    if s.spread == 0 {
+        return s.stats.get(name).is_none_or(|x| x.calls < s.max);
+    }
+    let (max, n) = (s.max, s.spread);
+    let e = s.stats.entry(name).or_default();
+    if e.calls >= max {
+        return false;
+    }
+    let k = e.seen;
+    e.seen += 1;
+    // step = 2^floor(log2(k / n)) once k >= n
+    let step = if k < n { 1 } else { 1u64 << (63 - (k / n).leading_zeros()) };
+    k % step == 0
 }
 
 /// Run the retail function on the live records, keep what it wrote, undo it.
@@ -1000,7 +1019,10 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
                 gi += 1;
             }
             Arg::F(v) => {
+                // a float argument comes out of a single-precision op, which fills both paired-single slots
+                // (Dolphin's `Fill`): retail PSMTX* code that reads ps1 of an argument register sees the value too
                 cpu.fpr[fi] = (v as f64).to_bits();
+                cpu.ps1[fi] = cpu.fpr[fi];
                 fi += 1;
             }
             Arg::R(p, rec) => {

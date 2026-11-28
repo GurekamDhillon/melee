@@ -146,7 +146,7 @@ pub unsafe fn lbVector_Len_xy_accurate(v: *const Vec) -> f32 {
 
 pub unsafe fn lbVector_Normalize(vec: *mut Vec) -> f32 {
     melee_core::ct!("lbVector_Normalize");
-    melee_core::referee_hook!(lbVector_Normalize, [P(vec, 12)], f, lbVector_Normalize(vec));
+    melee_core::referee_leaf!(lbVector_Normalize, [P(vec, 12)], f, lbVector_Normalize(vec));
     let len = lbVector_Len(vec);
     if len == 0.0 {
         return 0.0;
@@ -160,7 +160,7 @@ pub unsafe fn lbVector_Normalize(vec: *mut Vec) -> f32 {
 
 pub unsafe fn lbVector_NormalizeXY(a: *mut Vec) -> f32 {
     melee_core::ct!("lbVector_NormalizeXY");
-    melee_core::referee_hook!(lbVector_NormalizeXY, [P(a, 12)], f, lbVector_NormalizeXY(a));
+    melee_core::referee_leaf!(lbVector_NormalizeXY, [P(a, 12)], f, lbVector_NormalizeXY(a));
     let len = sqrtf_accurate(sq2_mem((*a).x, (*a).y));
     if len == 0.0 {
         return 0.0;
@@ -173,7 +173,7 @@ pub unsafe fn lbVector_NormalizeXY(a: *mut Vec) -> f32 {
 
 pub unsafe fn lbVector_Add(a: *mut Vec, b: *mut Vec) -> *mut Vec {
     melee_core::ct!("lbVector_Add");
-    melee_core::referee_hook!(lbVector_Add, [P(a, 12), P(b, 12)], p, lbVector_Add(a, b));
+    melee_core::referee_leaf!(lbVector_Add, [P(a, 12), P(b, 12)], p, lbVector_Add(a, b));
     (*a).x += (*b).x;
     (*a).y += (*b).y;
     (*a).z += (*b).z;
@@ -182,7 +182,7 @@ pub unsafe fn lbVector_Add(a: *mut Vec, b: *mut Vec) -> *mut Vec {
 
 pub unsafe fn lbVector_Add_xy(a: *mut Vec, b: *mut Vec) -> *mut Vec {
     melee_core::ct!("lbVector_Add_xy");
-    melee_core::referee_hook!(lbVector_Add_xy, [P(a, 12), P(b, 12)], p, lbVector_Add_xy(a, b));
+    melee_core::referee_leaf!(lbVector_Add_xy, [P(a, 12), P(b, 12)], p, lbVector_Add_xy(a, b));
     (*a).x += (*b).x;
     (*a).y += (*b).y;
     a
@@ -190,7 +190,7 @@ pub unsafe fn lbVector_Add_xy(a: *mut Vec, b: *mut Vec) -> *mut Vec {
 
 pub unsafe fn lbVector_Sub(a: *mut Vec, b: *mut Vec) -> *mut Vec {
     melee_core::ct!("lbVector_Sub");
-    melee_core::referee_hook!(lbVector_Sub, [P(a, 12), P(b, 12)], p, lbVector_Sub(a, b));
+    melee_core::referee_leaf!(lbVector_Sub, [P(a, 12), P(b, 12)], p, lbVector_Sub(a, b));
     (*a).x -= (*b).x;
     (*a).y -= (*b).y;
     (*a).z -= (*b).z;
@@ -199,7 +199,7 @@ pub unsafe fn lbVector_Sub(a: *mut Vec, b: *mut Vec) -> *mut Vec {
 
 pub unsafe fn lbVector_Diff(a: *mut Vec, b: *mut Vec, result: *mut Vec) -> *mut Vec {
     melee_core::ct!("lbVector_Diff");
-    melee_core::referee_hook!(lbVector_Diff, [P(a, 12), P(b, 12), P(result, 12)], p, lbVector_Diff(a, b, result));
+    melee_core::referee_leaf!(lbVector_Diff, [P(a, 12), P(b, 12), P(result, 12)], p, lbVector_Diff(a, b, result));
     (*result).x = (*a).x - (*b).x;
     (*result).y = (*a).y - (*b).y;
     (*result).z = (*a).z - (*b).z;
@@ -208,6 +208,7 @@ pub unsafe fn lbVector_Diff(a: *mut Vec, b: *mut Vec, result: *mut Vec) -> *mut 
 
 pub unsafe fn lbVector_CrossprodNormalized(a: *mut Vec, b: *mut Vec, result: *mut Vec) -> *mut Vec {
     melee_core::ct!("lbVector_CrossprodNormalized");
+    melee_core::referee_leaf!(lbVector_CrossprodNormalized, [P(a, 12), P(b, 12), P(result, 12)], p, lbVector_CrossprodNormalized(a, b, result));
     ext::PSVECCrossProduct(a, b, result);
     lbVector_Normalize(result);
     result
@@ -227,7 +228,7 @@ fn clamp_cos(c: f32) -> f32 {
 /// 8000D620: the angle between a and b.
 pub unsafe fn lbVector_Angle(a: *mut Vec, b: *mut Vec) -> f32 {
     melee_core::ct!("lbVector_Angle");
-    melee_core::referee_hook!(lbVector_Angle, [P(a, 12), P(b, 12)], f, lbVector_Angle(a, b));
+    melee_core::referee_leaf!(lbVector_Angle, [P(a, 12), P(b, 12)], f, lbVector_Angle(a, b));
     let lena_lenb = lbVector_Len(a) * lbVector_Len(b);
     if lena_lenb > 0.0000000001f32 {
         let cosine = dot3(&*a, &*b) / lena_lenb;
@@ -239,7 +240,7 @@ pub unsafe fn lbVector_Angle(a: *mut Vec, b: *mut Vec) -> f32 {
 /// 8000D790: the angle between a and b in the xy plane.
 pub unsafe fn lbVector_AngleXY(a: *mut Vec, b: *mut Vec) -> f32 {
     melee_core::ct!("lbVector_AngleXY");
-    melee_core::referee_hook!(lbVector_AngleXY, [P(a, 12), P(b, 12)], f, lbVector_AngleXY(a, b));
+    melee_core::referee_leaf!(lbVector_AngleXY, [P(a, 12), P(b, 12)], f, lbVector_AngleXY(a, b));
     let lena_lenb = lbVector_Len_xy_accurate(a) * lbVector_Len_xy_accurate(b);
     if lena_lenb != 0.0 {
         let cosine = dot2(&*a, &*b) / lena_lenb;
@@ -281,7 +282,7 @@ pub fn lbvector_cos(angle: f32) -> f32 {
 /// 8000D8F4: rotates v by angle about the unit axis.
 pub unsafe fn lbVector_RotateAboutUnitAxis(v: *mut Vec, axis: *mut Vec, angle: f32) {
     melee_core::ct!("lbVector_RotateAboutUnitAxis");
-    melee_core::referee_hook!(lbVector_RotateAboutUnitAxis, [P(v, 12), P(axis, 12), F(angle)], v, lbVector_RotateAboutUnitAxis(v, axis, angle));
+    melee_core::referee_leaf!(lbVector_RotateAboutUnitAxis, [P(v, 12), P(axis, 12), F(angle)], v, lbVector_RotateAboutUnitAxis(v, axis, angle));
     let (v, axis) = (&mut *v, &*axis);
     let len_yz = sqrtf(sq2_mem(axis.y, axis.z));
     let s = lbvector_sin(angle);
@@ -321,7 +322,7 @@ pub unsafe fn lbVector_RotateAboutUnitAxis(v: *mut Vec, axis: *mut Vec, angle: f
 /// build's `-ftrivial-auto-var-init=zero` makes 0).
 pub unsafe fn lbVector_Rotate(v: *mut Vec, axis: i32, angle: f32) {
     melee_core::ct!("lbVector_Rotate");
-    melee_core::referee_hook!(lbVector_Rotate, [P(v, 12), I(axis), F(angle)], v, lbVector_Rotate(v, axis, angle));
+    melee_core::referee_leaf!(lbVector_Rotate, [P(v, 12), I(axis), F(angle)], v, lbVector_Rotate(v, axis, angle));
     let s = lbvector_sin(angle);
     let c = lbvector_cos(angle);
     let vv = &mut *v;
@@ -339,7 +340,7 @@ pub unsafe fn lbVector_Rotate(v: *mut Vec, axis: i32, angle: f32) {
 /// 8000DC6C: a -= 2<a,b>b in xy.
 pub unsafe fn lbVector_Mirror(a: *mut Vec, unit_mirror_axis: *mut Vec) {
     melee_core::ct!("lbVector_Mirror");
-    melee_core::referee_hook!(lbVector_Mirror, [P(a, 12), P(unit_mirror_axis, 12)], v, lbVector_Mirror(a, unit_mirror_axis));
+    melee_core::referee_leaf!(lbVector_Mirror, [P(a, 12), P(unit_mirror_axis, 12)], v, lbVector_Mirror(a, unit_mirror_axis));
     let (a, m) = (&mut *a, &*unit_mirror_axis);
     let f = fmadds(m.x, a.x, m.y * a.y) * -2.0f32;
     a.x = fmadds(m.x, f, a.x);
@@ -349,14 +350,14 @@ pub unsafe fn lbVector_Mirror(a: *mut Vec, unit_mirror_axis: *mut Vec) {
 /// 8000DCA8
 pub unsafe fn lbVector_CosAngle(a: *mut Vec, b: *mut Vec) -> f32 {
     melee_core::ct!("lbVector_CosAngle");
-    melee_core::referee_hook!(lbVector_CosAngle, [P(a, 12), P(b, 12)], f, lbVector_CosAngle(a, b));
+    melee_core::referee_leaf!(lbVector_CosAngle, [P(a, 12), P(b, 12)], f, lbVector_CosAngle(a, b));
     dot2(&*a, &*b) / (sqrtf(sq2_mem((*a).x, (*a).y)) * sqrtf(sq2_mem((*b).x, (*b).y)))
 }
 
 /// 8000DDAC: a + f*(b-a).
 pub unsafe fn lbVector_Lerp(a: *mut Vec, b: *mut Vec, result: *mut Vec, f: f32) -> *mut Vec {
     melee_core::ct!("lbVector_Lerp");
-    melee_core::referee_hook!(lbVector_Lerp, [P(a, 12), P(b, 12), P(result, 12), F(f)], p, lbVector_Lerp(a, b, result, f));
+    melee_core::referee_leaf!(lbVector_Lerp, [P(a, 12), P(b, 12), P(result, 12), F(f)], p, lbVector_Lerp(a, b, result, f));
     lbVector_Diff(b, a, result);
     (*result).x *= f;
     (*result).y *= f;
@@ -368,7 +369,7 @@ pub unsafe fn lbVector_Lerp(a: *mut Vec, b: *mut Vec, result: *mut Vec, f: f32) 
 /// `Mtx m` is a `float[3][4]`.
 pub unsafe fn lbVector_8000DE38(m: *mut [f32; 4], v: *mut Vec, c: f32) -> *mut Vec {
     melee_core::ct!("lbVector_8000DE38");
-    melee_core::referee_hook!(lbVector_8000DE38, [P(m, 48), P(v, 12), F(c)], p, lbVector_8000DE38(m, v, c));
+    melee_core::referee_leaf!(lbVector_8000DE38, [P(m, 48), P(v, 12), F(c)], p, lbVector_8000DE38(m, v, c));
     let mut c = c;
     if c > 1.0 {
         c = 1.0;
@@ -390,7 +391,7 @@ pub unsafe fn lbVector_8000DE38(m: *mut [f32; 4], v: *mut Vec, c: f32) -> *mut V
 /// 8000DF0C
 pub unsafe fn lbVector_EulerAnglesFromONB(result_angles: *mut Vec, a: *mut Vec, b: *mut Vec, c: *mut Vec) -> *mut Vec {
     melee_core::ct!("lbVector_EulerAnglesFromONB");
-    melee_core::referee_hook!(lbVector_EulerAnglesFromONB, [P(result_angles, 12), P(a, 12), P(b, 12), P(c, 12)], p, lbVector_EulerAnglesFromONB(result_angles, a, b, c));
+    melee_core::referee_leaf!(lbVector_EulerAnglesFromONB, [P(result_angles, 12), P(a, 12), P(b, 12), P(c, 12)], p, lbVector_EulerAnglesFromONB(result_angles, a, b, c));
     let (a, b, c) = (&*a, &*b, &*c);
     let r = &mut *result_angles;
     if b.z == -1.0 || b.z == 1.0 {
@@ -413,6 +414,7 @@ pub unsafe fn lbVector_EulerAnglesFromONB(result_angles: *mut Vec, a: *mut Vec, 
 /// 8000DFF4
 pub unsafe fn lbVector_EulerAnglesFromPartialONB(result_angles: *mut Vec, a: *mut Vec, c: *mut Vec) -> *mut Vec {
     melee_core::ct!("lbVector_EulerAnglesFromPartialONB");
+    melee_core::referee_leaf!(lbVector_EulerAnglesFromPartialONB, [P(result_angles, 12), P(a, 12), P(c, 12)], p, lbVector_EulerAnglesFromPartialONB(result_angles, a, c));
     let mut b = Vec { x: 0.0, y: 0.0, z: 0.0 };
     ext::PSVECCrossProduct(c, a, &mut b);
     lbVector_Normalize(&mut b);
@@ -423,7 +425,7 @@ pub unsafe fn lbVector_EulerAnglesFromPartialONB(result_angles: *mut Vec, a: *mu
 /// 8000E138
 pub unsafe fn lbVector_ApplyEulerRotation(v: *mut Vec, angles: *mut Vec) -> *mut Vec {
     melee_core::ct!("lbVector_ApplyEulerRotation");
-    melee_core::referee_hook!(lbVector_ApplyEulerRotation, [P(v, 12), P(angles, 12)], p, lbVector_ApplyEulerRotation(v, angles));
+    melee_core::referee_leaf!(lbVector_ApplyEulerRotation, [P(v, 12), P(angles, 12)], p, lbVector_ApplyEulerRotation(v, angles));
     lbVector_Rotate(v, 1, (*angles).x);
     lbVector_Rotate(v, 2, (*angles).y);
     lbVector_Rotate(v, 4, (*angles).z);
@@ -433,7 +435,7 @@ pub unsafe fn lbVector_ApplyEulerRotation(v: *mut Vec, angles: *mut Vec) -> *mut
 /// 8000E19C
 pub fn lbVector_sqrtf_accurate(x: f32) -> f32 {
     melee_core::ct!("lbVector_sqrtf_accurate");
-    melee_core::referee_hook!(lbVector_sqrtf_accurate, [F(x)], f, lbVector_sqrtf_accurate(x));
+    melee_core::referee_leaf!(lbVector_sqrtf_accurate, [F(x)], f, lbVector_sqrtf_accurate(x));
     sqrtf_accurate(x)
 }
 
@@ -441,6 +443,7 @@ pub fn lbVector_sqrtf_accurate(x: f32) -> f32 {
 /// `C_MTXLookAt` instead of using the camera's).
 pub unsafe fn lbVector_WorldToScreen(cobj: *mut HSD_CObj, pos3d: *const Vec, screen_coords: *mut Vec, d: i32) -> *mut Vec {
     melee_core::ct!("lbVector_WorldToScreen");
+    melee_core::referee_native!(lbVector_WorldToScreen, [R(cobj, "HSD_CObj"), P(pos3d, 12), P(screen_coords, 12), I(d)], p, lbVector_WorldToScreen(cobj, pos3d, screen_coords, d));
     assert!(!pos3d.is_null(), "HSD_ASSERT 676 pos3d");
     assert!((*pos3d).x > -50000.0 && (*pos3d).x < 50000.0, "HSD_ASSERT 677");
     assert!((*pos3d).y > -50000.0 && (*pos3d).y < 50000.0, "HSD_ASSERT 678");
@@ -512,7 +515,7 @@ pub unsafe fn lbVector_WorldToScreen(cobj: *mut HSD_CObj, pos3d: *const Vec, scr
 /// 8000E530: the 3x3 euler matrix from angles.x/y/z (column 4 zero).
 pub unsafe fn lbVector_CreateEulerMatrix(m: *mut [f32; 4], angles: *mut Quaternion) {
     melee_core::ct!("lbVector_CreateEulerMatrix");
-    melee_core::referee_hook!(lbVector_CreateEulerMatrix, [P(m, 48), P(angles, 12)], v, lbVector_CreateEulerMatrix(m, angles));
+    melee_core::referee_leaf!(lbVector_CreateEulerMatrix, [P(m, 48), P(angles, 12)], v, lbVector_CreateEulerMatrix(m, angles));
     let m = core::slice::from_raw_parts_mut(m, 3);
     let a = &*angles;
     let sx = lbvector_sin(a.x);
@@ -540,7 +543,7 @@ pub unsafe fn lbVector_CreateEulerMatrix(m: *mut [f32; 4], angles: *mut Quaterni
 /// 8000E838: project c onto the line a->b into d; returns |c - d|.
 pub unsafe fn lbVector_8000E838(a: *mut Vec, b: *mut Vec, c: *mut Vec, d: *mut Vec) -> f32 {
     melee_core::ct!("lbVector_8000E838");
-    melee_core::referee_hook!(lbVector_8000E838, [P(a, 12), P(b, 12), P(c, 12), P(d, 12)], f, lbVector_8000E838(a, b, c, d));
+    melee_core::referee_leaf!(lbVector_8000E838, [P(a, 12), P(b, 12), P(c, 12), P(d, 12)], f, lbVector_8000E838(a, b, c, d));
     let mut b_a = Vec { x: 0.0, y: 0.0, z: 0.0 };
     let mut c_a = Vec { x: 0.0, y: 0.0, z: 0.0 };
     lbVector_Diff(b, a, &mut b_a);

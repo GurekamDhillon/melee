@@ -1152,7 +1152,7 @@ the GAME! freeze has started. The one-frame-short tail is in batch 1's stock end
 a shift of -1). It is not new and is not fixed here.
 
 **Batch 2** (`dolphin_peer_batch.sh`, the same 18 sets as batch 1, 3-game Unranked, Dolphin plays 1500 frames then runs
-off; build b2df9901c + the .slp initiator fix; "halts after game over" = Dolphin's "Halting for one frame due to rollback
+off; build b2df9901c; "halts after game over" = Dolphin's "Halting for one frame due to rollback
 limit" lines in the 120 frames after a game's report frame, the trigger of finding 2; every row had 0 non-loopback
 sockets):
 

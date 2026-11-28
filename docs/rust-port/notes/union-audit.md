@@ -1,4 +1,4 @@
-# Union audit: one GameCube word, several native offsets (2026-11-28, rust-port 7bee5148f)
+# Union audit: one GameCube word, several native offsets (2026-11-28, rust-port 7a9885d87)
 
 Tool: `tools/rust-port/unionaudit/unionaudit.py` (read only, static; no game run). Re-run:
 
@@ -13,7 +13,8 @@ Two leaves of different views that are one GameCube word can then be different n
 view and reads through the other, so the port does too, and the value is lost. Known cases:
 
 - Kongo barrel anim rate, Ground+0xE8: written as `u.kongo.xE8`, stepped as `u.kongo2.xE8`, read as `u.kongo3.xE8`.
-  Natively these are union +0x34 / +0x28 / +0x2C. Fixed on port/recfix (fcda141a3, not yet in rust-port).
+  Natively these are union +0x34 / +0x28 / +0x2C. Fixed by fcda141a3 (port/recfix, now in rust-port): every
+  access is `u.kongo3.xE8`, and the audit no longer reports it.
 - itPeachTurnip `xDE8_scl` vs itBombhei `xDE8` (rust-port c28807b1c, a `PATCHES` entry in
   `rust/melee_types/gen/native_unions.py`). The audit confirms the patch: both are now at native +0x14.
 
@@ -72,7 +73,7 @@ words, so a write through one view lands on another view's neighbour.
 | split words with both sides touched by the port | 344 |
 | live split words: high / medium / low | 21 / 215 / 80 |
 | live clobber words: high / medium / low | 20 / 249 / 104 |
-| tier A (high + same name), split | 9 words (Kongo 7, ftCommon 1, Pikachu 1) |
+| tier A (high + same name), split | 8 words (Kongo 6, ftCommon 1, Pikachu 1); 9 before fcda141a3 |
 
 Split words per union: ft_80459B88_t_anon_2323 127, Item_ItemVars 77, GroundVars 70, grBigBlue_GroundVars_x0 70,
 Fighter_FighterVars 60, ItemSpecialAttributes 44, Fighter_MotionVars 31, PolymorphicDesc 29, ftMasterHand_MotionVars
@@ -86,7 +87,6 @@ leaf with its native offset, then the reader leaf with its native offset. The ti
 
 | union | GC | tier | writer view @native → reader view @native | writers | readers |
 |---|---|---|---|---|---|
-| `GroundVars` | 0x24 | A | `kongo.xE8` @0x34 → `kongo3.xE8` @0x2c (and → `kongo2.xE8` @0x28; `kongo2.xE8` → `kongo3.xE8`) | grKongo_801D55D8, grKongo_801D577C | grKongo_801D577C |
 | `GroundVars` | 0x4 | A | `kongo2.xC8` @0x8 → `kongo.xC8` @0x4 | grKongo_801D651C | grKongo_801D77E0 |
 | `GroundVars` | 0x8 | A | `kongo.xCC` @0x8 ↔ `kongo2.xCC` @0xc | grKongo_801D6074, _801D637C, _801D651C, _801D6668 / grKongo_801D55D8, _801D577C | grKongo_801D577C / grKongo_801D6074, _801D637C, _801D651C, _801D6668 |
 | `GroundVars` | 0x10 | A | `kongo2.xD4` @0x14 → `kongo.xD4` @0x18, `kongo3.xD4` @0x18 | grKongo_801D6074 | grKongo_801D77E0, grKongo_801D577C |
@@ -100,23 +100,48 @@ leaf with its native offset, then the reader leaf with its native offset. The ti
 | `GroundVars` | 0x10 | B | `unk.text_gobj` @0x10 → `homerun.xD4` @0x20 | grHomeRun_8021CB20 | grHomeRun_8021D680 |
 | `GroundVars` | 0x14..0x44 | B | `bigblue.x0_u.{platform,road,car}.*` → `car.*` (11 words, e.g. `platform.xD8` @0x14 → `car.xD8.x` @0x28) | grBigBlueRoute_8020CD20, grBigBlue_801E8D64 / _801EB004… | grBigBlueRoute_8020C238, grBigBlueRoute_8020C85C |
 
-How sure each row is (code read only, nothing run):
+How sure each row is. These were checked by reading the code against the C (`src/melee/gr/grkongo.c`, the
+ft*.c files), on rust-port 7a9885d87. Nothing was run.
 
-- **Kongo 0x24:** confirmed. It is the known barrel-rate bug that fcda141a3 fixes. The audit runs on rust-port,
-  where that fix is not merged yet.
-- **The other Kongo words (0x4, 0x8, 0x10, 0x14, 0x18, 0x20):** plausible. The commit message for fcda141a3 says
-  "the other barrel fields … already coincide natively". That is true for kongo against kongo3 (`xD4`/`xD8` are
-  both at +0x18/+0x1C) but not for kongo2: grKongo_801D55D8 and _801D577C write the barrel's s16 timers as
-  `kongo2.xCC`, which is native +0xC, while `kongo.xCC` is +0x8. Two stage pieces also mix views on one `(*gp)`:
-  the spline-platform init grKongo_801D6074 writes kongo3.xC4..xCA, kongo2.xD0/xD4 and kongo.xCC, and the pendulum
-  stepper grKongo_801D77E0 (called by the 801D5490 piece and by grKongo_801D69B0) reads kongo.xC4..xD8 with
-  kongo3.xCC/xD0. Worth a read against the C, piece by piece.
-- **Pikachu specialhi.x4 → speciallw.x4, and ftCommon common/walk ↔ yoshiegg:** medium in practice. These are
-  per-state views of one fighter, so a value carries across only if the reading state reads before its own entry
-  writes the word. The audit does not order writes, so this needs a check of each Enter function.
+- **Kongo spline platforms, GC 0x14/0x18 (Ground+0xD8/+0xDC): REAL.** This is the piece grKongo_801D651C (init) /
+  grKongo_801D6668 (update). The C inits `u.kongo2.xD8 = -99999` and `u.kongo2.xDC = F32_MAX`, then tracks a
+  maximum y in `u.kongo.xD8` and a minimum z in `u.kongo2.xDC` (grkongo.c:725-808). On the GameCube `kongo.xD8` and
+  `kongo2.xD8` are one word. Natively `kongo.xD8` is +0x1C (after `kongo.u`, which holds the 8-byte `taru.keep`
+  pointer), which is the word of `kongo2.xDC`, while `kongo2.xD8` is +0x18. So the max-y starts at F32_MAX and
+  never moves, and the min-z store overwrites it. The `xD8 - y < 5 && xD8 - y > 5` test before Ground_801C5630
+  then reads a z value. Expected effect: the platform's Ground_801C5630 call fires at the wrong frames.
+- **The other Kongo rows:** not bugs. Each piece's init and update use the same views:
+  - The barrel's s16 timers are `kongo2.xCC/xCE` in both grKongo_801D55D8 and _801D577C. The `kongo.xCC` readers
+    are other pieces' float.
+  - `kongo3.xE4` (barrel, f32 1.0) is never read. `kongo.xE4` is the rope piece's s16 timer
+    (grKongo_801D5490 / 801D5340 / 801D7BBC).
+  - grKongo_801D6074's `kongo2.xD0/xD4` are written and never read.
+  - In the 801D651C piece, `kongo2.xC8 = 0` and `kongo.xCC = 0` land on the same native word, both 0. Only
+    `kongo.xCC` is read.
+  - grKongo_801D77E0 uses `kongo.xC4..xD8` only on the rope piece, which inits them as `kongo.*`.
+- **Pikachu specialhi.x4 → speciallw.x4:** handled. ftPk_SpecialLw_Enter and ftPk_SpecialAirLw_Enter write
+  `speciallw.x4 = 1` before any reader runs, and the Thunder's hit flag goes through `thunder_flag_set`, which picks
+  the view by motion state.
+- **ftCommon common.x14 / walk.fast_anim_frame / common.x4.z → yoshiegg.x14 / x10 / xC:** handled.
+  - ftCo_800BBED4 (the Yoshi egg entry) writes `yoshiegg.x10`, `x14` and `xC` before installing the
+    ftCo_800BBCC0 accessory callback that reads them.
+  - ftKb_SpecialNYs_8010AC78 (Kirby's egg) writes both views explicitly and then re-sets `yoshiegg.x8/xC/x10/x14`
+    and `scale` (its comment cites human_yoshi_jungle f978).
+- **Captain ca.specialhi.vel.y → co.yoshiegg.x8:** not a flow. ftCo_800BBCC0 copies the whole view
+  (`let ye = f.mv.co.yoshiegg`) but never uses `x8`. The audit counts a whole-view read as a read of every leaf (a
+  blind spot). The entry's `vel.y = 0` store lands in `yoshiegg.x0`'s high half and is overwritten by
+  `yoshiegg.x0 = arg1` on the next line.
 - **BigBlue, homerun/unk:** low in practice. These are tagged views whose writer mixes views on one base
   (grBigBlueRoute_8020CD20). homerun's pointer slots go through `ptr_slot_put` / `ptr_slot_get`, a deliberate
   pointer-slot shim.
+
+## Rerun on rust-port 7a9885d87 (after fcda141a3 and refbreadth)
+
+Nothing in `rust/melee_types` changed between 7bee5148f and 7a9885d87. refbreadth's build.rs change is in
+`tools/mex-import` (the m-ex guest layout table), not the Rust types. So the native layouts are identical, the
+probe still agrees with the model on 2039 records, and every count is unchanged except the Kongo barrel rate: its 3
+high flows at GC 0x24 (`kongo` / `kongo2` → `kongo3.xE8`) are gone. Tier A went from 9 words to 8. There are no
+new candidates.
 
 ## The rest, summarised
 
@@ -147,6 +172,7 @@ How sure each row is (code read only, nothing run):
   when the target is a distinctive view type. A TU-private overlay struct is not seen.
 - **Which object:** no alias analysis. Two `(*gp)` in one function are taken to be one object. Different bases are
   not proven different (they can alias), so a same-object flow through two names reads as cross-object (medium).
+- **Whole-view copies:** `let ye = f.mv.co.yoshiegg` counts as a read of every leaf, used or not.
 - **Write ordering:** a flow is "some function writes A, some function reads B". A state whose entry writes the word
   before reading it is still reported (the per-state rows above).
 - **Dual writes:** only exact writer-set inclusion is recognised. A dual write in a different function than the

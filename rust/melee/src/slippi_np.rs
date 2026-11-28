@@ -257,6 +257,22 @@ fn stun_and_hold(bind_ip: u32, port: u16, servers: &[std::net::SocketAddr], stop
 }
 
 /// The matchmaking half of [`establish`]: no netplay connection yet (the online CSS holds its own, `slippi_css`).
+/// The address a direct pairing (`--peer`, no `--mm`: a set's next game, `slippi_css_host::start_rematch`, or the
+/// `slippi-netplay --host/--join` tests) binds its link at. A peer off this machine needs every interface (0.0.0.0): a
+/// socket on 127.0.0.1 can never reach it. A loopback peer keeps the address a pairing earlier in this process chose
+/// (`prev`: the set's first game, matched through Slippi's server on 0.0.0.0), else 127.0.0.1 (no Firewall prompt).
+/// Nov 28 (owner, Unranked against a real player): this was always 127.0.0.1, so the rematch's `pair` moved a real-net
+/// set's link onto loopback, where the spectator feed (`slippi_spectate::serve`, 127.0.0.1:51441) already held the
+/// netplay port: the take-over's bind failed with os error 10048 and game 2 never started.
+pub fn direct_bind_ip(peer: &melee_net::transport::Addr, prev: Option<u32>) -> u32 {
+    let loopback_peer = peer.ip6 == 0 && peer.ip >> 24 == 127;
+    if !loopback_peer {
+        0
+    } else {
+        prev.unwrap_or(0x7F000001)
+    }
+}
+
 pub fn pair(args: &[String], max_s: u64) -> Result<Paired, LinkErr> {
     pair_with(args, max_s, None)
 }
@@ -272,8 +288,17 @@ fn pair_with(args: &[String], max_s: u64, stop: Option<&std::sync::atomic::Atomi
     // --mm-lan: the matchmaking mock (and so the peer) is on another machine of a private network (a WSL guest and its
     // Windows host, two LAN boxes): ws:// to a private literal IPv4, sockets bound to every interface
     let lan = !real && args.iter().any(|a| a == "--mm-lan");
-    let bind_ip: u32 = if real || lan { 0 } else { 0x7F000001 };
-    crate::slippi_link::set_bind_ip(bind_ip);
+    let mm_bind_ip: u32 = if real || lan { 0 } else { 0x7F000001 };
+    // test hook (loopback mock only): MELEE_SLIPPI_TEST_BIND_IP=127.0.0.2 binds the set's link at another loopback
+    // address than 127.0.0.1, as a real-net set's is on 0.0.0.0 (no wildcard bind: no Firewall prompt;
+    // menu_rematch_three.sh --realnet-bind, with mock_mm.py --reach)
+    let mm_bind_ip = match std::env::var("MELEE_SLIPPI_TEST_BIND_IP").ok().and_then(|v| v.parse::<std::net::Ipv4Addr>().ok()) {
+        Some(ip) if !real && !lan && ip.is_loopback() && arg(args, "--mm").is_some() => {
+            eprintln!("slippi: test bind address {ip} (MELEE_SLIPPI_TEST_BIND_IP)");
+            u32::from(ip)
+        }
+        _ => mm_bind_ip,
+    };
     let (decider, local_port, remote_port, peer, opp_code, fallback) = if let Some(url) = arg(args, "--mm") {
         let mut code = arg(args, "--code").unwrap_or_else(|| "RUST#001".into());
         let (mut uid, mut play_key, mut display) = (format!("local-test-{}", code.replace('#', "-")), String::new(), arg(args, "--name").unwrap_or_else(|| "Rust".into()));
@@ -320,7 +345,7 @@ fn pair_with(args: &[String], max_s: u64, stop: Option<&std::sync::atomic::Atomi
                 // Hero's local_address_string: this machine's address towards the (first) STUN server
                 lan_ip = servers.first().and_then(|s| melee_net::slippi_mm::local_ip_towards(*s)).map(|i| i.to_string()).unwrap_or_default();
             }
-            stun_and_hold(bind_ip, port0, &servers, &stopped)
+            stun_and_hold(mm_bind_ip, port0, &servers, &stopped)
         } else {
             (None, String::new())
         };
@@ -363,7 +388,7 @@ fn pair_with(args: &[String], max_s: u64, stop: Option<&std::sync::atomic::Atomi
         // enet://HOST[:PORT]: the ENet matchmaking service production Slippi Dolphin 3.x speaks (mm.slippi.gg:43113);
         // ws:// / wss://: the WebSocket service of the mainline client
         let res = if let Some(server) = url.strip_prefix("enet://") {
-            melee_net::slippi_mm::join_enet(server.trim_end_matches('/'), bind_ip, &req, Duration::from_secs(max_s), target, shown, leave)
+            melee_net::slippi_mm::join_enet(server.trim_end_matches('/'), mm_bind_ip, &req, Duration::from_secs(max_s), target, shown, leave)
         } else {
             melee_net::slippi_mm::join_to(&url, &req, Duration::from_secs(max_s), target, shown, leave)
         };
@@ -415,6 +440,8 @@ fn pair_with(args: &[String], max_s: u64, stop: Option<&std::sync::atomic::Atomi
         let lp: u8 = arg(args, "--local-port").and_then(|v| v.parse().ok()).filter(|&p: &u8| p < 2).unwrap_or(if host { 0 } else { 1 });
         (host, lp, 1 - lp, peer, String::new(), None)
     };
+    let bind_ip = if arg(args, "--mm").is_some() { mm_bind_ip } else { direct_bind_ip(&peer, crate::slippi_link::bind_ip_set()) };
+    crate::slippi_link::set_bind_ip(bind_ip);
     Ok(Paired { decider, local_port, remote_port, peer, fallback, bind_ip, opp_code })
 }
 
@@ -1095,4 +1122,39 @@ pub fn slippi_replay(args: &[String]) -> ExitCode {
         let _ = std::fs::write(p, t);
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod bind_tests {
+    use super::*;
+    use melee_net::transport::Addr;
+
+    #[test]
+    fn direct_bind_ip_follows_the_peer() {
+        let lo = Addr::new(0x7F000001, 51441);
+        let real = Addr::new(0xC0A80105, 51441);
+        // a real opponent: every interface, whatever a pairing before chose (Nov 28: the rematch moved it to loopback)
+        assert_eq!(direct_bind_ip(&real, Some(0x7F000001)), 0);
+        assert_eq!(direct_bind_ip(&real, None), 0);
+        // a loopback peer: the set's choice, else loopback (no Firewall prompt)
+        assert_eq!(direct_bind_ip(&lo, Some(0)), 0);
+        assert_eq!(direct_bind_ip(&lo, None), 0x7F000001);
+    }
+
+    /// The rematch's `pair` (direct branch, `slippi_css_host::start_rematch`) keeps the bind address the set's first
+    /// pairing set: a real-net set (0.0.0.0) must not be rebound on 127.0.0.1, where the spectator feed holds 51441.
+    #[test]
+    fn direct_pair_keeps_a_real_net_bind() {
+        let _g = crate::slippi_link::TEST_BIND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        crate::slippi_link::set_bind_ip(0);
+        let p = pair(&a(&["--peer", "127.0.0.1:51441", "--local-port", "0", "--host"]), 1).ok().unwrap();
+        assert_eq!(p.bind_ip, 0);
+        assert_eq!(crate::slippi_link::bind_ip(), 0);
+        let p = pair(&a(&["--peer", "203.0.113.7:51441", "--local-port", "1"]), 1).ok().unwrap();
+        assert_eq!((p.bind_ip, p.local_port), (0, 1));
+        crate::slippi_link::set_bind_ip(0x7F000001);
+        let p = pair(&a(&["--peer", "203.0.113.7:51441", "--local-port", "1"]), 1).ok().unwrap();
+        assert_eq!(p.bind_ip, 0, "a real peer is never bound on loopback");
+    }
 }

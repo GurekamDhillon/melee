@@ -1,0 +1,396 @@
+//! Efficiency counters (`--features effprof`, `MELEE_EFFPROF=<report.txt>`; docs/rust-port/notes/efficiency.md).
+//!
+//! What one sim tick costs in hardware counters (Linux `perf_event_open`, user space only: instructions, cycles,
+//! branches, branch misses, last-level cache misses, L1D read misses), split by the retail step slot (the GObj proc
+//! priority `HSD_GObj_RunProcs` walks, plus the gobj class), by the tick's parts (proc walk, render-pass callback walk,
+//! `Script_FramePost`, the rest), by proc callback, and the number of heap allocations made inside a tick.
+//!
+//! Off by default and absent when the feature is off: every entry point is an empty `#[inline(always)]` function.
+//! With the feature on but `MELEE_EFFPROF` unset, every point is one relaxed load and a branch.
+//!
+//! Simulation safety (net.md's statics rule, the same as frameprof): the statics only hold a flag and a pointer set once
+//! at start-up, before any game scope or snapshot base exists. The accumulators live behind the pointer on the system
+//! heap, allocated before the game arena is active and never resized, so the game thread allocates nothing here. The
+//! counters only read; they never write game memory. A hash or golden row cannot change.
+
+#[cfg(all(feature = "effprof", target_os = "linux"))]
+mod imp {
+    use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering::Relaxed};
+
+    pub const NEV: usize = 6;
+    pub const EV_NAMES: [&str; NEV] = ["instructions", "cycles", "branches", "branch_misses", "llc_misses", "l1d_read_misses"];
+    const SLOTS: usize = 32;
+    const CLASSES: usize = 64;
+    const CBS: usize = 2048;
+    /// Tick parts: 0 proc walk, 1 render-pass walk, 2 Script_FramePost (NHV1 row, harness), 3 the whole tick.
+    pub const NREG: usize = 4;
+    pub const REG_NAMES: [&str; NREG] = ["procs", "render", "frame_post", "tick"];
+    const MAX_TICKS: usize = 1 << 17;
+
+    pub static ON: AtomicBool = AtomicBool::new(false);
+    static STATE: AtomicPtr<State> = AtomicPtr::new(core::ptr::null_mut());
+
+    #[derive(Clone, Copy)]
+    struct Cb {
+        addr: usize,
+        slot: u8,
+        class: u8,
+        calls: u64,
+        ev: [u64; NEV],
+    }
+
+    struct State {
+        fd: i32,
+        out: String,
+        skip: u64,
+        ticks_seen: u64,
+        in_tick: bool,
+        counting: bool,
+        tick_start: [u64; NEV],
+        reg_start: [[u64; NEV]; NREG],
+        reg: [[u64; NEV]; NREG],
+        slot: Vec<[u64; NEV]>,      // SLOTS * CLASSES
+        slot_calls: Vec<u64>,       // SLOTS * CLASSES
+        cbs: Vec<Cb>,               // open addressing, CBS entries
+        cb_overflow: u64,
+        tick_instr: Vec<u64>,       // per measured tick, capacity MAX_TICKS (never grows)
+        tick_allocs: Vec<u32>,      // same
+        cur_allocs_arena: u32,
+        cur_allocs_sys: u32,
+        allocs_arena: u64,
+        allocs_sys: u64,
+        multiplexed: u64,
+        ticks: u64,
+    }
+
+    unsafe extern "C" {
+        fn syscall(n: i64, ...) -> i64;
+        fn read(fd: i32, buf: *mut core::ffi::c_void, n: usize) -> isize;
+    }
+
+    fn pmu_type() -> u64 {
+        // hybrid Intel (P + E cores): the counters are opened on the P-core PMU; run pinned to a P-core
+        std::fs::read_to_string("/sys/bus/event_source/devices/cpu_core/type").ok().and_then(|s| s.trim().parse::<u64>().ok()).unwrap_or(0)
+    }
+
+    fn open(kind: u32, config: u64, group: i32) -> i32 {
+        // perf_event_attr (136 bytes, PERF_ATTR_SIZE_VER8) as u64 words, little-endian
+        let mut a = [0u64; 17];
+        a[0] = kind as u64 | (136u64 << 32); // type, size
+        a[1] = config;
+        a[4] = 8 | 1 | 2; // read_format: GROUP | TOTAL_TIME_ENABLED | TOTAL_TIME_RUNNING
+        // flags: exclude_kernel(5), exclude_hv(6); the leader also disabled(0) and pinned(2)
+        let mut fl: u64 = (1 << 5) | (1 << 6);
+        if group < 0 {
+            fl |= (1 << 0) | (1 << 2);
+        }
+        a[5] = fl;
+        // perf_event_open(attr, pid 0 = this thread, cpu -1, group_fd, PERF_FLAG_FD_CLOEXEC)
+        unsafe { syscall(298, a.as_mut_ptr(), 0i64, -1i64, group as i64, 8u64) as i32 }
+    }
+
+    /// Opens the counters on the calling (game) thread. Called once from `main`, before the game arena exists.
+    pub fn init() {
+        let Ok(out) = std::env::var("MELEE_EFFPROF") else { return };
+        if !STATE.load(Relaxed).is_null() {
+            return;
+        }
+        let ext = pmu_type() << 32;
+        let evs: [(u32, u64); NEV] = [
+            (0, 1),       // PERF_COUNT_HW_INSTRUCTIONS (leader)
+            (0, 0),       // CPU_CYCLES
+            (0, 4),       // BRANCH_INSTRUCTIONS
+            (0, 5),       // BRANCH_MISSES
+            (0, 3),       // CACHE_MISSES (last level)
+            (3, 0x10000), // HW_CACHE L1D | OP_READ | RESULT_MISS
+        ];
+        let lead = open(evs[0].0, evs[0].1 | ext, -1);
+        if lead < 0 {
+            eprintln!("effprof: perf_event_open failed (perf_event_paranoid? hybrid PMU?): counters off");
+            return;
+        }
+        for &(k, c) in &evs[1..] {
+            if open(k, c | ext, lead) < 0 {
+                eprintln!("effprof: perf_event_open failed for a group member: counters off");
+                return;
+            }
+        }
+        // PERF_EVENT_IOC_ENABLE on the group
+        unsafe extern "C" {
+            fn ioctl(fd: i32, req: u64, ...) -> i32;
+        }
+        unsafe { ioctl(lead, 0x2400, 1u64) };
+        let skip = std::env::var("MELEE_EFFPROF_SKIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+        let s = Box::new(State {
+            fd: lead,
+            out,
+            skip,
+            ticks_seen: 0,
+            in_tick: false,
+            counting: false,
+            tick_start: [0; NEV],
+            reg_start: [[0; NEV]; NREG],
+            reg: [[0; NEV]; NREG],
+            slot: vec![[0; NEV]; SLOTS * CLASSES],
+            slot_calls: vec![0; SLOTS * CLASSES],
+            cbs: vec![Cb { addr: 0, slot: 0, class: 0, calls: 0, ev: [0; NEV] }; CBS],
+            cb_overflow: 0,
+            tick_instr: Vec::with_capacity(MAX_TICKS),
+            tick_allocs: Vec::with_capacity(MAX_TICKS),
+            cur_allocs_arena: 0,
+            cur_allocs_sys: 0,
+            allocs_arena: 0,
+            allocs_sys: 0,
+            multiplexed: 0,
+            ticks: 0,
+        });
+        STATE.store(Box::into_raw(s), Relaxed);
+        ON.store(true, Relaxed);
+    }
+
+    #[inline(always)]
+    fn st() -> Option<&'static mut State> {
+        if !ON.load(Relaxed) {
+            return None;
+        }
+        unsafe { STATE.load(Relaxed).as_mut() }
+    }
+
+    #[inline(always)]
+    fn sample(s: &mut State) -> [u64; NEV] {
+        let mut b = [0u64; 3 + NEV];
+        let n = unsafe { read(s.fd, b.as_mut_ptr() as *mut core::ffi::c_void, core::mem::size_of_val(&b)) };
+        if n <= 0 || b[1] != b[2] {
+            s.multiplexed += 1;
+        }
+        let mut v = [0u64; NEV];
+        v.copy_from_slice(&b[3..3 + NEV]);
+        v
+    }
+
+    #[inline(always)]
+    fn add(dst: &mut [u64; NEV], a: &[u64; NEV], b: &[u64; NEV]) {
+        for i in 0..NEV {
+            dst[i] += b[i].wrapping_sub(a[i]);
+        }
+    }
+
+    pub fn tick_begin() {
+        let Some(s) = st() else { return };
+        s.ticks_seen += 1;
+        s.counting = s.ticks_seen > s.skip && s.tick_instr.len() < MAX_TICKS;
+        s.in_tick = true;
+        s.cur_allocs_arena = 0;
+        s.cur_allocs_sys = 0;
+        if s.counting {
+            s.tick_start = sample(s);
+        }
+    }
+
+    pub fn tick_end() {
+        let Some(s) = st() else { return };
+        s.in_tick = false;
+        if !s.counting {
+            return;
+        }
+        let now = sample(s);
+        let t0 = s.tick_start;
+        let mut r = s.reg[3];
+        add(&mut r, &t0, &now);
+        s.reg[3] = r;
+        s.tick_instr.push(now[0].wrapping_sub(t0[0]));
+        s.tick_allocs.push(s.cur_allocs_arena + s.cur_allocs_sys);
+        s.allocs_arena += s.cur_allocs_arena as u64;
+        s.allocs_sys += s.cur_allocs_sys as u64;
+        s.ticks += 1;
+        s.counting = false;
+    }
+
+    pub fn region_begin(r: usize) {
+        let Some(s) = st() else { return };
+        if s.counting {
+            s.reg_start[r] = sample(s);
+        }
+    }
+
+    pub fn region_end(r: usize) {
+        let Some(s) = st() else { return };
+        if s.counting {
+            let now = sample(s);
+            let a = s.reg_start[r];
+            let mut d = s.reg[r];
+            add(&mut d, &a, &now);
+            s.reg[r] = d;
+        }
+    }
+
+    pub fn proc_begin() -> [u64; NEV] {
+        match st() {
+            Some(s) if s.counting => sample(s),
+            _ => [0; NEV],
+        }
+    }
+
+    pub fn proc_end(t0: [u64; NEV], slot: i32, class: u32, cb: usize) {
+        let Some(s) = st() else { return };
+        if !s.counting {
+            return;
+        }
+        let now = sample(s);
+        let sl = (slot.clamp(0, SLOTS as i32 - 1) as usize) * CLASSES + (class as usize).min(CLASSES - 1);
+        let mut d = s.slot[sl];
+        add(&mut d, &t0, &now);
+        s.slot[sl] = d;
+        s.slot_calls[sl] += 1;
+        let mut h = (cb >> 4).wrapping_mul(0x9E37_79B9_7F4A_7C15) % CBS;
+        for _ in 0..CBS {
+            let e = &mut s.cbs[h];
+            if e.addr == 0 {
+                e.addr = cb;
+                e.slot = slot.clamp(0, 255) as u8;
+                e.class = class.min(255) as u8;
+            }
+            if e.addr == cb {
+                e.calls += 1;
+                let mut d = e.ev;
+                add(&mut d, &t0, &now);
+                e.ev = d;
+                return;
+            }
+            h = (h + 1) % CBS;
+        }
+        s.cb_overflow += 1;
+    }
+
+    /// A heap allocation (the global allocator: alloc, alloc_zeroed, realloc); counted while a tick runs. `arena`: true when
+    /// the game arena serves it (evaluated only when counting).
+    #[inline(always)]
+    pub fn alloc(arena: fn() -> bool) {
+        let Some(s) = st() else { return };
+        if s.in_tick {
+            if arena() {
+                s.cur_allocs_arena += 1;
+            } else {
+                s.cur_allocs_sys += 1;
+            }
+        }
+    }
+
+    fn exe_base() -> usize {
+        let exe = std::fs::read_link("/proc/self/exe").ok();
+        let maps = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
+        for l in maps.lines() {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            if f.len() >= 6 && f[2] == "00000000" && exe.as_deref().map(|e| std::path::Path::new(f[5]) == e).unwrap_or(false) {
+                if let Some(a) = f[0].split('-').next() {
+                    return usize::from_str_radix(a, 16).unwrap_or(0);
+                }
+            }
+        }
+        0
+    }
+
+    /// Writes the report (plain TSV sections). Called once at exit.
+    pub fn finish() {
+        let Some(s) = st() else { return };
+        ON.store(false, Relaxed);
+        use std::fmt::Write;
+        let mut o = String::new();
+        let n = s.ticks.max(1);
+        let _ = writeln!(o, "# effprof report: user-space counters, {} measured ticks (first {} skipped), {} multiplexed/failed reads, {} cb-table overflows", s.ticks, s.skip, s.multiplexed, s.cb_overflow);
+        let _ = writeln!(o, "[events]\t{}", EV_NAMES.join("\t"));
+        let _ = writeln!(o, "[regions] per tick averages");
+        for r in 0..NREG {
+            let _ = write!(o, "region\t{}", REG_NAMES[r]);
+            for e in 0..NEV {
+                let _ = write!(o, "\t{:.1}", s.reg[r][e] as f64 / n as f64);
+            }
+            o.push('\n');
+        }
+        let _ = writeln!(o, "[slots] slot class calls_per_tick events_per_tick...");
+        for sl in 0..SLOTS {
+            for c in 0..CLASSES {
+                let i = sl * CLASSES + c;
+                if s.slot_calls[i] == 0 {
+                    continue;
+                }
+                let _ = write!(o, "slot\t{sl}\t{c}\t{:.3}", s.slot_calls[i] as f64 / n as f64);
+                for e in 0..NEV {
+                    let _ = write!(o, "\t{:.1}", s.slot[i][e] as f64 / n as f64);
+                }
+                o.push('\n');
+            }
+        }
+        let base = exe_base();
+        let _ = writeln!(o, "[cbs] exe_offset slot class calls_per_tick events_per_tick... (exe base {base:#x})");
+        let mut cbs: Vec<Cb> = s.cbs.iter().copied().filter(|c| c.addr != 0).collect();
+        cbs.sort_by(|a, b| b.ev[0].cmp(&a.ev[0]));
+        for c in &cbs {
+            let _ = write!(o, "cb\t{:#x}\t{}\t{}\t{:.3}", c.addr.wrapping_sub(base), c.slot, c.class, c.calls as f64 / n as f64);
+            for e in 0..NEV {
+                let _ = write!(o, "\t{:.1}", c.ev[e] as f64 / n as f64);
+            }
+            o.push('\n');
+        }
+        let mut ti = s.tick_instr.clone();
+        ti.sort_unstable();
+        let q = |p: f64| ti.get(((ti.len() as f64 - 1.0) * p).round() as usize).copied().unwrap_or(0);
+        let _ = writeln!(o, "[tick_instructions]\tmin {}\tp50 {}\tp99 {}\tmax {}\tmean {:.1}", q(0.0), q(0.5), q(0.99), q(1.0), s.reg[3][0] as f64 / n as f64);
+        let nz = s.tick_allocs.iter().filter(|&&a| a > 0).count();
+        let mx = s.tick_allocs.iter().copied().max().unwrap_or(0);
+        let _ = writeln!(o, "[allocs]\tarena_total {}\tsystem_total {}\tper_tick {:.3}\tticks_with_allocs {}\tmax_in_one_tick {}", s.allocs_arena, s.allocs_sys, (s.allocs_arena + s.allocs_sys) as f64 / n as f64, nz, mx);
+        let _ = write!(o, "[alloc_ticks] first ticks (index after skip) with allocations:");
+        for (i, a) in s.tick_allocs.iter().enumerate().filter(|(_, a)| **a > 0).take(40) {
+            let _ = write!(o, " {i}:{a}");
+        }
+        o.push('\n');
+        let _ = writeln!(o, "[per_tick_instructions] one per line");
+        for v in &s.tick_instr {
+            let _ = writeln!(o, "{v}");
+        }
+        if let Err(e) = std::fs::write(&s.out, o) {
+            eprintln!("effprof: cannot write {}: {e}", s.out);
+        } else {
+            eprintln!("effprof: report written ({} ticks)", s.ticks);
+        }
+    }
+}
+
+#[cfg(all(feature = "effprof", target_os = "linux"))]
+pub use imp::{alloc, finish, init, proc_begin, proc_end, region_begin, region_end, tick_begin, tick_end};
+
+/// Proc counter snapshot (opaque).
+#[cfg(all(feature = "effprof", target_os = "linux"))]
+pub type ProcMark = [u64; imp::NEV];
+
+#[cfg(not(all(feature = "effprof", target_os = "linux")))]
+mod off {
+    #[inline(always)]
+    pub fn init() {}
+    #[inline(always)]
+    pub fn finish() {}
+    #[inline(always)]
+    pub fn tick_begin() {}
+    #[inline(always)]
+    pub fn tick_end() {}
+    #[inline(always)]
+    pub fn region_begin(_r: usize) {}
+    #[inline(always)]
+    pub fn region_end(_r: usize) {}
+    #[inline(always)]
+    pub fn proc_begin() -> super::ProcMark {}
+    #[inline(always)]
+    pub fn proc_end(_t0: super::ProcMark, _slot: i32, _class: u32, _cb: usize) {}
+    #[inline(always)]
+    pub fn alloc(_arena: fn() -> bool) {}
+}
+#[cfg(not(all(feature = "effprof", target_os = "linux")))]
+pub use off::*;
+/// Proc counter snapshot (opaque; empty when the feature is off).
+#[cfg(not(all(feature = "effprof", target_os = "linux")))]
+pub type ProcMark = ();
+
+/// Tick part ids for [`region_begin`] / [`region_end`].
+pub const R_PROCS: usize = 0;
+pub const R_RENDER: usize = 1;
+pub const R_FRAME_POST: usize = 2;

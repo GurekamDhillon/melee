@@ -10,6 +10,8 @@ publish.workspace = true
 tracy-client = { version = "0.19", optional = true, default-features = false, features = ["enable", "system-tracing", "context-switch-tracing", "sampling", "code-transfer", "callstack-inlines", "only-localhost"] }
 
 [features]
+# Efficiency counters (effprof.rs, notes/efficiency.md): perf_event_open counters per tick / retail step slot. Off = no code.
+effprof = []
 # Per-call tracing (ct.rs, tools/rust-port/trace/insert_ct.py). Off in normal builds.
 calltrace = []
 # Discrimination bits at the fp/int helper call sites (disc.rs): the covtest build only (notes/coverage-testing.md).

@@ -596,6 +596,13 @@ unsafe fn sync(s: &mut St) {
             Ok(_) => s.synced.push((0x8045_2C68, sp.layouts.gc_size("Camera").unwrap_or(0x39C), "game_camera")),
             Err(e) => once(&format!("game_camera: {e}")),
         }
+        // mpIsland's list heads (mpIsland_80458E88, .bss 0x80458E88: mpIsland_8005B334 relinks the floor / ceiling
+        // islands when mpLib_80055E9C or grBigBlue_801EBAF8 moves a joint): the native record in place
+        let mi = core::ptr::addr_of_mut!(melee_world::tu::mpisland::mpIsland_80458E88) as *mut u8;
+        match sp.add_native(Some(0x8045_8E88), "mpIsland_80458E88_t", mi) {
+            Ok(_) => s.synced.push((0x8045_8E88, 0x24, "mpIsland_80458E88")),
+            Err(e) => once(&format!("mpIsland_80458E88: {e}")),
+        }
         // the magnifying-glass HUD state (ifMagnify, .bss 0x804A1DE0: Fighter_procAnim's offscreen check reads it
         // through ifMagnify_802FC998): the native record in place
         let im = core::ptr::addr_of_mut!(melee_world::tu::ifmagnify::ifMagnify_804A1DE0) as *mut u8;
@@ -713,6 +720,24 @@ unsafe fn sync(s: &mut St) {
         sp.add_bytes(0x804D_5F94, 0x804D_5F90u32.to_be_bytes().to_vec());
         s.ro.push((0x804D_5F94, 4, "HSD_RandSeedPtr"));
     }
+    // the map's collision arrays (groundCollVtx / Line / Joint): one guest span per array, sized by MapCollData's
+    // counts. With the default 64-element span, Big Blue's vertex writes past element 64 (mpLib_80055E9C's
+    // `vtx->pos`) landed in the line array's guest range: "CollLine+0x0" stores, faulted or off by one.
+    {
+        use melee_world::tu::mplib as m;
+        let d = m::mpLib_804D64B4;
+        if !d.is_null() {
+            for (p, rec, n) in [
+                (m::groundCollVtx as *mut u8, "CollVtx", (*d).vert_count),
+                (m::groundCollLine as *mut u8, "CollLine", (*d).line_count),
+                (m::groundCollJoint as *mut u8, "CollJoint", (*d).joint_count),
+            ] {
+                if !p.is_null() && n > 0 {
+                    let _ = sp.add_native_array(rec, p, n as u32);
+                }
+            }
+        }
+    }
     // pointer globals: guest words holding the native record's handle (read-only)
     use melee_world::tu::mplib as l;
     let ptrs: [(u32, usize, &'static str, &'static str); 13] = [
@@ -740,6 +765,20 @@ unsafe fn sync(s: &mut St) {
         };
         sp.add_bytes(a, h.to_be_bytes().to_vec());
         s.ro.push((a, 4, name));
+    }
+    // groundCollJoint as an array: every joint at handle(joint 0) + k * its GC size, so retail's `joint -
+    // groundCollJoint` (mpCheckFloor & co. filter by joint index; the joints are reached through joint->next) is the
+    // index. Registered one at a time, each joint got its own handle and grBigBlue_801EC58C's per-lane floor test
+    // (joint_id_only) never matched a line: retail returned -FLT_MAX on every call.
+    {
+        let (j0, d) = (melee_world::tu::mplib::groundCollJoint, melee_world::tu::mplib::mpLib_804D64B4);
+        if !j0.is_null() && !d.is_null() {
+            if let (Ok(h), Some(gs)) = (sp.handle(j0 as usize, Some("CollJoint")), sp.layouts.gc_size("CollJoint")) {
+                for k in 1..(*d).joint_count.max(0) as usize {
+                    let _ = sp.add_native(Some(h + k as u32 * gs), "CollJoint", j0.add(k) as *mut u8);
+                }
+            }
+        }
     }
     // Ground_804D6950 (the per-map "joints off" flags, a 64-byte heap buffer: ground.rs buffer_size): the buffer in
     // place (raw bytes, journaled), the pointer word read-only

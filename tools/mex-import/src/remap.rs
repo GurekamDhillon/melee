@@ -322,6 +322,9 @@ pub struct GuestSpace {
     /// the buffer's (start, length). The buffer maps as raw bytes at its own address, so a script cursor the guest
     /// advances is the native pointer it stands for.
     pub raw_pointee: Option<fn(&str, usize) -> Option<(usize, usize)>>,
+    /// Guest spans of native arrays registered with [`Self::add_native_array`] (by base), in place of the
+    /// ARRAY_REACH default: groundCollVtx has more than 64 vertices.
+    spans: HashMap<u32, u32>,
     /// Native objects the space made itself (`materialize`).
     owned: Vec<Box<[u64]>>,
     /// Undo journal (the DOL referee's native-records mode): every host byte a store changes, (native address, the
@@ -333,13 +336,14 @@ pub struct GuestSpace {
 
 impl GuestSpace {
     pub fn new() -> GuestSpace {
-        GuestSpace { layouts: Layouts::new(), regions: vec![], next: AUTO_BASE, trace: None, ptr_override: HashMap::new(), fn_native: None, fn_guest: None, void_pointee: None, ptr_native: None, raw_pointee: None, owned: Vec::new(), journal: None, pad_stores: 0 }
+        GuestSpace { layouts: Layouts::new(), regions: vec![], next: AUTO_BASE, trace: None, ptr_override: HashMap::new(), fn_native: None, fn_guest: None, void_pointee: None, ptr_native: None, raw_pointee: None, spans: HashMap::new(), owned: Vec::new(), journal: None, pad_stores: 0 }
     }
 
     /// Drop every region and override (the hooks and the layouts stay): a fresh space for the next run.
     pub fn clear(&mut self) {
         self.regions.clear();
         self.ptr_override.clear();
+        self.spans.clear();
         self.next = AUTO_BASE;
         self.owned.clear();
         self.journal = None;
@@ -387,6 +391,20 @@ impl GuestSpace {
         });
         self.regions.push(Region { base, size, backing: Backing::Native { rec, ptr, shadow: vec![0; size as usize] } });
         Ok(base)
+    }
+
+    /// A native array of `count` `rec`s at `ptr`: element 0 registered, the guest span sized for all of them (the
+    /// others register as the guest reaches them, at base + k * GC size).
+    ///
+    /// # Safety
+    /// As `add_native`, for every element.
+    pub unsafe fn add_native_array(&mut self, rec: &'static str, ptr: *mut u8, count: u32) -> Result<u32, String> {
+        let size = self.layouts.gc_size(rec).ok_or_else(|| format!("no GC record {rec}"))?;
+        let span = reach(size).max(size.saturating_mul(count));
+        let b = self.next;
+        self.next = self.next.wrapping_add((span + 0x1F) & !0xF);
+        self.spans.insert(b, span);
+        self.add_native(Some(b), rec, ptr)
     }
 
     /// Plain guest bytes the host owns: `len` bytes at native `ptr`, at guest address `base`.
@@ -486,7 +504,7 @@ impl GuestSpace {
             .regions
             .iter()
             .filter_map(|r| match &r.backing {
-                Backing::Native { rec, ptr, .. } if r.base >= AUTO_BASE && ea >= r.base && ea < r.base + reach(r.size) => Some((r.base, r.size, *rec, *ptr)),
+                Backing::Native { rec, ptr, .. } if r.base >= AUTO_BASE && ea >= r.base && ea < r.base + self.spans.get(&r.base).copied().unwrap_or_else(|| reach(r.size)) => Some((r.base, r.size, *rec, *ptr)),
                 _ => None,
             })
             .max_by_key(|h| h.0);

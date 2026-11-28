@@ -2885,7 +2885,7 @@ unsafe fn ftCo_800A648C_inline3(mut cur: *mut HSD_GObj) -> *mut HSD_GObj {
 }
 
 /// `ftCo_800A648C`
-pub unsafe fn ftCo_800A648C(mut fp: *mut Fighter) -> i32 {
+pub unsafe fn ftCo_800A648C(mut fp: *mut Fighter) -> *mut Item {
     melee_core::ct!("ftCo_800A648C");
     let mut ip: *mut Item = null_mut();
     let mut closest: *mut Item = null_mut();
@@ -2893,7 +2893,7 @@ pub unsafe fn ftCo_800A648C(mut fp: *mut Fighter) -> i32 {
     let mut best: f32 = 0.0;
     let mut dist: f32 = 0.0;
     if fp.is_null() {
-        return 0;
+        return null_mut();
     }
     closest = null_mut();
     {
@@ -2917,7 +2917,8 @@ pub unsafe fn ftCo_800A648C(mut fp: *mut Fighter) -> i32 {
             cur = ftCo_800A648C_inline3(cur);
         }
     }
-    return closest as usize as i32;
+    // retail returns the Item*; a 32-bit return truncated the native pointer (the cpu.x50 crash, notes/regress-set.md rec1128)
+    return closest;
 }
 
 /// `ftCo_800A6700_inline0`
@@ -5951,7 +5952,7 @@ unsafe fn ftCo_CpuUpdateCommonItemTarget(mut fp: *mut Fighter) {
 
 /// `ftCo_CpuUpdateSpecialItemTarget`
 unsafe fn ftCo_CpuUpdateSpecialItemTarget(mut fp: *mut Fighter) {
-    (*fp).cpu.x50 = ftCo_800A648C(fp) as usize as *mut Item;
+    (*fp).cpu.x50 = ftCo_800A648C(fp);
 }
 
 /// `ftCo_CpuDataShouldAct`

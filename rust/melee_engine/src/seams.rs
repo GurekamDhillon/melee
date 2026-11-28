@@ -239,10 +239,14 @@ pub fn install() {
                 // ftData_UnkMotionStates4 entry, as m-ex installs it (Dedede's sets the sixth ECB joint on every state change)
                 unsafe { melee_fighter::platform::Mex_GObjDispatch(melee_fighter::platform::MEX_EVENT_ON_ACTION_STATE_CHANGE, kind, g as _, d::ftData_UnkMotionStates4[kind as usize]) }
             }); }
-            // gw_Mex_OnReapplyAttrDispatch: the m-ex onReapplyAttr (slot 25) at ftCo_800D105C's ftKindCalcIndiviParamTable call;
-            // without an override the engine's seam stays as it was (seams_gen's no-op: the retail per-kind call is not made here)
+            // gw_Mex_OnReapplyAttrDispatch: the m-ex onReapplyAttr (slot 25) at ftCo_800D105C's ftKindCalcIndiviParamTable call.
+            // Without an override the retail per-kind entry runs (ftXx_Init_LoadSpecialAttrs: dat_attrs reloaded from the DAT),
+            // as gw_Mex_OnReapplyAttrDispatch does. Passing no vanilla here skipped it, so ftCo_800D0CBC's in-place x2D0->x14
+            // scale (Kirby / Jigglypuff multi-jump impulses, bunny hood / size / metal) compounded on every reapply:
+            // rec_marth9-jigglypuff9_ps_items, Bunny Hood, the jump at slippi 4196 got 2x the console's impulse.
             if std::env::var("MELEE_MEX_OFF").map_or(true, |v| !v.split(',').any(|x| x == "MEX_ON_REAPPLY_ATTR_DISPATCH")) { melee_fighter::tu::ftchangeparam::ext::Mex_OnReapplyAttrDispatch = Some(|kind, g| {
-                unsafe { melee_fighter::platform::Mex_GObjDispatch(melee_fighter::platform::MEX_EVENT_ON_REAPPLY_ATTR, kind, g as _, None) }
+                let vanilla = if kind >= 0 && (kind as usize) < d::ftKindCalcIndiviParamTable.len() { d::ftKindCalcIndiviParamTable[kind as usize] } else { None };
+                unsafe { melee_fighter::platform::Mex_GObjDispatch(melee_fighter::platform::MEX_EVENT_ON_REAPPLY_ATTR, kind, g as _, vanilla) }
             }); }
             if std::env::var("MELEE_MEX_OFF").map_or(true, |v| !v.split(',').any(|x| x == "MEX_ON_MODEL_RENDER")) { melee_fighter::tu::ftdrawcommon::ext::MEX_ON_MODEL_RENDER = Some(|kind, g, a, m| { if let Some(f) = d::ftData_UnkMtxFunc0[kind as usize] { f(g as _, a, m as _) } }); }
             let _ = k;

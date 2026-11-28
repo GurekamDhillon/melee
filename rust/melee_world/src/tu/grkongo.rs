@@ -576,7 +576,11 @@ pub unsafe extern "C" fn grKongo_801D55D8(arg0: *mut HSD_GObj) {
     ext::grAnime_801C8138(arg0, (*gp).map_id as enum_t, 0);
     ext::grMaterial_801C94D8(temp_r28);
     (*gp).u.kongo3.xE4 = 1.0;
-    (*gp).u.kongo.xE8 = 1.0;
+    // GC +0xE8 (the barrel's anim rate) is written here as `u.kongo.xE8`, stepped by grKongo_801D577C as `u.kongo2.xE8`
+    // and passed to grAnime_801C7A04 as `u.kongo3.xE8`. The three views widen their pointers differently, so natively
+    // those were three different words and the rate read 0: the barrel never moved (rec_fox9-falco9_kongo, slippi 2015).
+    // One view, kongo3 (the barrel's own), as the C's single word.
+    (*gp).u.kongo3.xE8 = 1.0;
     (*gp).u.kongo.xD4 = 0.0;
     (*gp).u.kongo.xD8 = 0.0;
     (*gp).u.kongo3.xC4 = 0;
@@ -585,7 +589,7 @@ pub unsafe extern "C" fn grKongo_801D55D8(arg0: *mut HSD_GObj) {
     (*gp).u.kongo.u.taru.keep = null_mut();
     (*gp).u.kongo3.xDC = 0.0;
     (*gp).u.kongo3.xE0 = 0.0;
-    (*gp).u.kongo.xE8 = (*yakumono_param).unk60;
+    (*gp).u.kongo3.xE8 = (*yakumono_param).unk60;
     (*gp).u.kongo2.xCC = rand_range(melee_core::ppc::fctiwz_f32((*yakumono_param).unk30), melee_core::ppc::fctiwz_f32((*yakumono_param).unk2C)) as i16;
     (*gp).u.kongo2.xCE = rand_range((*yakumono_param).unk68, (*yakumono_param).unk64) as i16;
     ext::lb_8000B1CC(ext::Ground_801C3FA4(arg0, 1), null_mut(), &mut sp14);
@@ -675,9 +679,9 @@ pub unsafe extern "C" fn grKongo_801D577C(arg0: *mut HSD_GObj) {
             }
         }
         1 => {
-            (*gp).u.kongo2.xE8 += (*yp).unk5C;
-            if (*gp).u.kongo2.xE8 > (*yp).unk60 {
-                (*gp).u.kongo2.xE8 = (*yp).unk60;
+            (*gp).u.kongo3.xE8 += (*yp).unk5C;
+            if (*gp).u.kongo3.xE8 > (*yp).unk60 {
+                (*gp).u.kongo3.xE8 = (*yp).unk60;
                 (*gp).u.kongo2.xCE = rand_range((*yp).unk68, (*yp).unk64) as i16;
                 (*gp).u.kongo3.xC8 = 2;
             }
@@ -690,9 +694,9 @@ pub unsafe extern "C" fn grKongo_801D577C(arg0: *mut HSD_GObj) {
             }
         }
         3 => {
-            (*gp).u.kongo2.xE8 -= (*yp).unk5C;
-            if (*gp).u.kongo2.xE8 < 0.0 {
-                (*gp).u.kongo2.xE8 = 0.0;
+            (*gp).u.kongo3.xE8 -= (*yp).unk5C;
+            if (*gp).u.kongo3.xE8 < 0.0 {
+                (*gp).u.kongo3.xE8 = 0.0;
                 (*gp).u.kongo2.xCE = rand_range((*yp).unk58.to_bits() as i32, (*yp).unk54.to_bits() as i32) as i16;
                 (*gp).u.kongo3.xC8 = 0;
             }

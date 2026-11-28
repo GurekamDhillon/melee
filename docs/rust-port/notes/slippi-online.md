@@ -1218,3 +1218,45 @@ read as a FAIL: `dolphin_peer_summary.py` split Dolphin's checksum log into game
 separately (all 18 summaries rerun with it). Also run: `menu_rematch_three.sh` (Rust vs Rust, three games on one link):
 PASS.
 
+### 19.2 Batch 3 on rust-port + the quit-out lane (2026-11-28, port/quitout2)
+
+The lane was resumed on `port/quitout2` (pub/rust-port 030a448c9 + the harness, the fix and the 19.1 notes, cherry-picked).
+The stopped lane's last WIP commit (2a95d3567) only renamed `GameOverWatch::frame` to `step`; it was dropped, as it changed no
+behaviour. The early-GAME! set death needs nothing beyond 19.1's game over (`GameOverWatch` / `RbSession::game_over`).
+
+**Quit-out**, both ways, 60 / 10 ms, 3-game sets (`runs` in `_build/dolphinpeer/quitout2/`):
+
+| set | who quits | games | Dolphin report | ours | frames equal | soft/hard (ours, Dolphin) | disconnects |
+|---|---|---|---|---|---|---|---|
+| ICs vs Young Link, BF | Dolphin (port 0, `--end lras`) | 3/3 | end 7, lras 0, 1514 / 1514 / 1516 | quit-out by port 0, game over at 1514 / 1514 / 1516 | 3580 | 0/0, 0/0 | 0 |
+| Young Link vs Falco, YS | ours (port 0, `--ours-lras 1500`) | 3/3 | end 7, lras 0, 1549 x3 | quit-out by port 0, game over at 1549 x3 | 3669 | 0/0, 0/0 | 0 |
+
+With 19.1's port-1 runs, the quit-out is now covered for each port both ways. `.slp` pre-frames 0 differing, post-frames equal.
+
+**Batch 3** (`dolphin_peer_batch.sh --game-frames 1500`, the 18 sets of batches 1 and 2; columns as batch 2; every set's
+3 games logged "the game is over at online frame F"; DNS cache: no Slippi / STUN / Google names before or after):
+
+| set | ours vs Dolphin | stage | RTT / jitter ms | decider | games | frames equal | ours soft/hard/stale | Dolphin soft/hard | .slp | rollbacks ours / Dolphin | disconnects | verdict |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 01 | Young Link vs Falco | FD | 0 / 4 | Dolphin | 3/3 | 17209 | 0/0/0 | 0/0 | equal | 0 / 3 | 0 | PASS |
+| 02 | Falco vs Young Link | Battlefield | 0 / 4 | engine | 3/3 | 10544 | 0/0/0 | 0/0 | equal | 0 / 0 | 0 | PASS |
+| 03 | Ice Climbers vs Fox | Yoshi's Story | 0 / 4 | Dolphin | 3/3 | 12213 | 0/0/0 | 0/0 | equal | 0 / 0 | 0 | PASS |
+| 04 | Fox vs Ice Climbers | Dream Land | 0 / 4 | engine | 3/3 | 10048 | 0/0/0 | 0/0 | equal | 0 / 3 | 0 | PASS |
+| 05 | Falco vs Ice Climbers | Fountain | 0 / 4 | Dolphin | 3/3 | 5783 | 0/0/0 | 0/0 | equal | 0 / 1 | 0 | PASS |
+| 06 | Ice Climbers vs Young Link | Stadium | 0 / 4 | engine | 3/3 | 34378 | 0/0/0 | 0/0 | equal | 0 / 0 | 0 | PASS |
+| 07 | Falco vs Young Link | FD | 60 / 10 | Dolphin | 3/3 | 6075 | 0/0/0 | 0/0 | equal | 548 / 5256 | 0 | PASS |
+| 08 | Ice Climbers vs Fox | Battlefield | 60 / 10 | engine | 3/3 | 13054 | 0/0/0 | 0/0 | equal | 548 / 11498 | 0 | PASS |
+| 09 | Fox vs Ice Climbers | Yoshi's Story | 60 / 10 | Dolphin | 3/3 | 6295 | 0/0/0 | 0/0 | equal | 535 / 5374 | 0 | PASS |
+| 10 | Falco vs Ice Climbers | Dream Land | 60 / 10 | engine | 3/3 | 3051 | 0/0/0 | 0/0 | equal | 448 / 2533 | 0 | PASS |
+| 11 | Ice Climbers vs Young Link | Fountain | 60 / 10 | Dolphin | 3/3 | 10392 | 0/0/0 | 0/0 | equal | 565 / 8813 | 0 | PASS |
+| 12 | Young Link vs Falco | Stadium | 60 / 10 | engine | 3/3 | 31805 | 0/0/0 | 0/0 | equal | 594 / 28080 | 0 | PASS |
+| 13 | Ice Climbers vs Fox | FD | 120 / 20 | Dolphin | 3/3 | 8572 | 0/0/0 | 0/0 | equal | 670 / 8292 | 0 | PASS |
+| 14 | Fox vs Ice Climbers | Battlefield | 120 / 20 | engine | 3/3 | 4050 | 0/0/0 | 0/0 | equal | 635 / 3796 | 0 | PASS |
+| 15 | Falco vs Ice Climbers | Yoshi's Story | 120 / 20 | Dolphin | 3/3 | 4215 | 0/0/0 | 0/0 | equal | 617 / 3974 | 0 | PASS |
+| 16 | Ice Climbers vs Young Link | Dream Land | 120 / 20 | engine | 3/3 | 7278 | 0/0/0 | 0/0 | equal | 684 / 7017 | 0 | PASS |
+| 17 | Young Link vs Falco | Fountain | 120 / 20 | Dolphin | 3/3 | 14311 | 0/0/0 | 0/0 | equal | 678 / 13995 | 0 | PASS |
+| 18 | Falco vs Young Link | Stadium | 120 / 20 | engine | 3/3 | 8340 | 0/0/0 | 0/0 | equal | 668 / 8073 | 0 | PASS |
+
+54 games, 207,613 frames compared: no desync either side, no differing frame offline or in the `.slp` files, no disconnect,
+every set finished, 0 non-loopback sockets. Dolphin's rollback-limit halts were rare this time (1-3 log lines per 120 ms
+set), so batch 2 remains the run where the holes after game over (56-142 frames) were played through.

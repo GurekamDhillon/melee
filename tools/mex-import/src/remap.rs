@@ -57,6 +57,12 @@ mod gen {
 /// Unions of per-owner variables kept as native 32-bit words (see [`Layouts::locate`]).
 /// Unions accessed natively through a GC-byte-order bitfield member (see [`Layouts::locate`]).
 const BYTE_UNIONS: [&str; 1] = ["Fighter_x2210"];
+/// Native offsets of the first CommandInfo slot (`event_return[0]`) in CommandInfo and in a ColorOverlay (x10_ptr2):
+/// the slots are u32 words from there (lbcommand.rs `er`; see [`Layouts::locate_at`]).
+const CI_SLOT0: usize = core::mem::offset_of!(melee_types::CommandInfo, event_return);
+const CO_SLOT0: usize = core::mem::offset_of!(melee_types::ColorOverlay, x10_ptr2);
+const _: () = assert!(CI_SLOT0 == CO_SLOT0 && CI_SLOT0 + 5 * 4 <= core::mem::size_of::<melee_types::CommandInfo>());
+const _: () = assert!(CO_SLOT0 + 6 * 4 <= core::mem::offset_of!(melee_types::ColorOverlay, x28_colanim));
 const WORD_UNIONS: [&str; 3] = ["Fighter_MotionVars", "Fighter_FighterVars", "Item_ItemVars"];
 
 /// Unions whose member is named by a tag in their owner: (union record, native bytes from the tag to the union,
@@ -176,7 +182,12 @@ impl Layouts {
                     let l = self.ty_locate(f.ty, off - f.gc, f.nat, obj);
                     // a kind's own vars lay out natively after their pointers (8 bytes each), so every field goes
                     // through the member (Popo's mv: retail stored at mv+0x14 what the word mapping put at +0x18)
-                    if matches!(l, Loc::Ptr(..)) || (m != "ftCommon_MotionVars" && matches!(l, Loc::Byte(_) | Loc::Bool(_))) {
+                    // ftCommon's members too when the host names the member as well (the DOL referee: the member
+                    // the running function's accesses name, referee_mv_views.rs); its default member is not the
+                    // live state's, so without a name the scalar words stay on the word mapping
+                    // SAFETY: `obj` is the union's native address (locate_at's contract); f.nat is inside it.
+                    let named = obj.is_some_and(|o| self.union_pick.and_then(|p| p(m, off - f.gc, unsafe { o.add(f.nat) })).is_some());
+                    if matches!(l, Loc::Ptr(..)) || ((m != "ftCommon_MotionVars" || named) && matches!(l, Loc::Byte(_) | Loc::Bool(_))) {
                         return l;
                     }
                 }
@@ -198,6 +209,22 @@ impl Layouts {
         // layout lists only the scalar member (native little-endian): byte k is native byte k. Fighter_x2210:
         // ftAction_80071974 sets x0.throw_flags_b0 (native byte 0), and through the u32 a guest read of GC byte 0 hit
         // native byte 3, so Liu Kang's SpecialN accessory callback never saw the flag and spawned no item.
+        // The CommandInfo loop / subroutine stack `event_return[k]` (lbcommand.rs `er`): GC slot k at 0x10 + 4k is
+        // native u32 word k from `event_return`, through loop_count_dup / unk_x18 (5 slots in the record). A
+        // ColorOverlay runs as a CommandInfo (lb_80014258 -> Command_Execute), so its words 0x10..0x27 (x10_ptr2,
+        // x14, x18_alloc, x1c, x20, x24: slots 0..5) are slots too. A slot holds a 32-bit cursor or count, so the
+        // guest's word maps as a little-endian word (a cursor is a raw archive address: raw_pointee).
+        let slots = match rec {
+            "CommandInfo" => Some((CI_SLOT0, 0x24)),
+            "ColorOverlay" => Some((CO_SLOT0, 0x28)),
+            _ => None,
+        };
+        if let Some((base, end)) = slots {
+            if (0x10..end).contains(&off) {
+                let w = base + (off as usize - 0x10) / 4 * 4 + 3 - (off & 3) as usize;
+                return if w < nsz { Loc::Byte(w) } else { Loc::Pad };
+            }
+        }
         if BYTE_UNIONS.contains(&rec) {
             return if (off as usize) < nsz { Loc::Byte(off as usize) } else { Loc::Pad };
         }
@@ -214,11 +241,37 @@ impl Layouts {
                 if let Some(i) = fields.iter().filter(|f| off >= f.gc && off < f.gc + f.ty.gc.max(1)).position(|f| matches!(f.ty.kind, Kind::Rec(r) if r == m)) {
                     pick = i;
                 }
+            } else if self.union_pick.is_some() {
+                // A union the host cannot name (a kind's per-state MotionVars, ftCaptain_MotionVars: specials.grav,
+                // a float, then specialhi.x0 / bitfield byte x2): the first member whose leaf at `off` is as wide as
+                // the guest's access. The native code accesses the field with the same width, so a byte store maps
+                // to the byte member (ftCa_SpecialHi's x2_b1 = GC 0x40 of byte 2), not to a slice of the first
+                // member's little-endian float (notes/referee.md 10.6). Only for a host with a pick (the DOL
+                // referee); the m-ex guest keeps the first member.
+                let n = self.access.get();
+                if n != 0 {
+                    if let Some(i) = fields.iter().filter(|f| off >= f.gc && off < f.gc + f.ty.gc.max(1)).position(|f| self.leaf_gc(f.ty, off - f.gc) == Some(n)) {
+                        pick = i;
+                    }
+                }
             }
         }
         match fields.iter().filter(|f| off >= f.gc && off < f.gc + f.ty.gc.max(1)).nth(pick) {
             Some(f) => self.ty_locate(f.ty, off - f.gc, f.nat, obj),
             None => Loc::Pad,
+        }
+    }
+
+    /// GC width of the scalar leaf at GC byte `rel` of `ty` (the first member of a nested union).
+    fn leaf_gc(&self, ty: &'static Ty, rel: u32) -> Option<u32> {
+        match ty.kind {
+            Kind::Scalar | Kind::Bool | Kind::Ptr | Kind::PtrTo(_) => Some(ty.gc),
+            Kind::Arr(e, _) => self.leaf_gc(e, rel % e.gc.max(1)),
+            Kind::Rec(r) => {
+                let &(_, fields) = self.by_name.get(r)?;
+                let f = fields.iter().find(|f| rel >= f.gc && rel < f.gc + f.ty.gc.max(1))?;
+                self.leaf_gc(f.ty, rel - f.gc)
+            }
         }
     }
 

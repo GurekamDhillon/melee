@@ -7526,6 +7526,11 @@ static GOBJ_FN: &[(&str, unsafe extern "C" fn(G))] = &[
     ("wrapper", { unsafe extern "C" fn f(g: G) { melee_fighter::tu::ftCo_AttackLw3::wrapper(g as _) } f }),
 ];
 
+/// The name of the gobj callback [`gobj_fn`] hands out at native address `p` (the inverse; linear, for reports).
+pub fn gobj_fn_name(p: usize) -> Option<&'static str> {
+    GOBJ_FN.iter().find(|e| e.1 as usize == p).map(|e| e.0)
+}
+
 pub fn gobj_fn(name: &str) -> Option<unsafe extern "C" fn(G)> {
     GOBJ_FN.binary_search_by(|(n, _)| (*n).cmp(name)).ok().map(|i| GOBJ_FN[i].1)
         .or_else(|| GOBJ_FN.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|e| e.1))

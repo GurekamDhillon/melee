@@ -1,3 +1,3 @@
-# scenario	game-thread instructions:u per fight tick (effprof mean over ticks 61..N of golden --frames N; min of 3 runs; 2026-11-28; base 7a9885d87; i7-1370P P-core)
-pad_falcon_fox_fd	2925909
-cpu_fox_falco_dl	4334655
+# scenario	game-thread instructions:u per fight tick (effprof mean over ticks 61..N of golden --frames N; min of 3 runs; 2026-11-28; port/effprof bcab0f27a on rust-port 7a9885d87; i7-1370P P-core 10)
+pad_falcon_fox_fd	2928521
+cpu_fox_falco_dl	4339102

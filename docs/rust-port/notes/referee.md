@@ -566,3 +566,16 @@ coverage-map.md. Full table: coverage-map.md section 7.
   - grDatFiles reads (grBigBlue_801EA05C);
   - Rust-only callback pointers (Fighter.take_dmg_cb / death1_cb), which have no retail address;
   - the read-only jointListEnd word (mpJointListAdd stores to it).
+
+**Regression check.** I ran `hard_desync_sweep.sh` with LIST=regress-pre1128.tsv and JOBS=4, using a fast build
+without the referee feature, and compared the result with `_build/agents/hardfix/regress/rows.csv`. Hard desyncs
+are counted only where `first_hard` is numeric.
+
+| | match | diverged | hard desyncs |
+|---|---:|---:|---:|
+| before (hardfix baseline) | 1,342 | 214 | 4 |
+| after (port/refbreadth) | 1,342 | 214 | 4 |
+
+All 1,556 rows are identical in status, first divergence and first_hard, so nothing regressed. That is the
+expected outcome: everything this lane added is either behind the referee feature (it compiles to nothing without
+it) or in the shared remap / layout code that the m-ex guest also uses.

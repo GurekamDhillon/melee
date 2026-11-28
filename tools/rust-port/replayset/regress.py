@@ -37,7 +37,8 @@ from slp_rollbacks import events  # noqa: E402
 W = "E:/Projects/Melee Workspace"
 DIRS = {"ext": W + "/scratch/replays-ext", "hero": W + "/_build/replays/hero-2026-11-06", "lunar": W + "/_build/slp",
         "gang": W + "/Gang-Steals", "lunar2": W + "/_build/replays/lunar-2026-11-20",
-        "v320": W + "/_build/replays/lunar-2026-11-27/v320"}
+        "v320": W + "/_build/replays/lunar-2026-11-27/v320",
+        "rec1128": W + "/_build/replays/recorded-2026-11-28"}
 LEGAL = {2, 3, 8, 28, 31, 32}  # FoD, Stadium, Yoshi's, Dream Land, Battlefield, FD (Slippi external stage ids)
 RNG_STAGES = {2: "fod", 3: "stadium", 8: "yoshis", 28: "dreamland", 24: "bigblue"}
 CHAR_TAGS = {14: "ics", 18: "zelda-sheik", 19: "zelda-sheik", 12: "peach", 3: "gnw", 7: "luigi", 6: "link",

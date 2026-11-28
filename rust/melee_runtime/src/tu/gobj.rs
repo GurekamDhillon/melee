@@ -184,7 +184,9 @@ pub unsafe fn HSD_GObj_RunProcs() {
                         if let Some(cb) = (*proc).on_invoke {
                             watch_proc(i, cb as usize, false);
                             let t0 = if melee_core::frameprof::on() { Some(std::time::Instant::now()) } else { None };
+                            let em = melee_core::effprof::proc_begin();
                             cb((*proc).gobj);
+                            melee_core::effprof::proc_end(em, i, (*gobj).classifier as u32, cb as usize);
                             if let Some(t0) = t0 {
                                 slow_proc(t0, i, gobj, cb as usize);
                             }

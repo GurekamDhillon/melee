@@ -691,7 +691,9 @@ impl Engine {
         crate::seams::fire_alarm(); // the periodic pad-sampling alarm (lb_80019628) fires once per frame
         crate::card::pump(); // gw_frame_tick pumps gw_defer: the card completions
         let t0 = std::time::Instant::now();
+        melee_core::effprof::tick_begin();
         let more = unsafe { gmscene::gm_801A4D34_tick(self.on_frame, self.info) };
+        melee_core::effprof::tick_end();
         if let Some(ms) = spike_ms() {
             let el = t0.elapsed();
             let pn = crate::archive::PARSE_NS.swap(0, core::sync::atomic::Ordering::Relaxed);

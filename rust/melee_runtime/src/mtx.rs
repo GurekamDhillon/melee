@@ -39,11 +39,19 @@ pub type Mtx44 = [[f32; 4]; 4];
 pub const IDENTITY: Mtx = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
 
 pub fn identity() -> Mtx {
+    #[cfg(feature = "referee")]
+    if let Some(r) = crate::referee_leaf::identity() {
+        return r;
+    }
     IDENTITY
 }
 
 /// `PSMTXConcat`: the retail paired-single dataflow (see mtx_pc.c).
 pub fn concat(a: &Mtx, b: &Mtx) -> Mtx {
+    #[cfg(feature = "referee")]
+    if let Some(r) = crate::referee_leaf::concat(a, b) {
+        return r;
+    }
     let mut m = [[0.0f32; 4]; 3];
     for i in 0..3 {
         for j in 0..4 {
@@ -63,6 +71,10 @@ pub fn concat(a: &Mtx, b: &Mtx) -> Mtx {
 
 /// `PSMTXTranspose`: 3x3 transposed, translation cleared.
 pub fn transpose(s: &Mtx) -> Mtx {
+    #[cfg(feature = "referee")]
+    if let Some(r) = crate::referee_leaf::transpose(s) {
+        return r;
+    }
     [
         [s[0][0], s[1][0], s[2][0], 0.0],
         [s[0][1], s[1][1], s[2][1], 0.0],
@@ -78,6 +90,10 @@ fn diff2(a: f32, b: f32, c: f32, d: f32) -> f32 {
 
 /// `PSMTXInverse`. `None` when singular (the C leaves `inv` untouched and returns 0).
 pub fn inverse(s: &Mtx) -> Option<Mtx> {
+    #[cfg(feature = "referee")]
+    if let Some(r) = crate::referee_leaf::inverse(s) {
+        return r;
+    }
     // The retail paired-single PSMTXInverse (libs/dolphin/src/dolphin/mtx/mtx.c), not the C_MTX
     // reference: cofactors as ps_mul + ps_msub (one rounding each), det by ps_mul + 2 ps_madd,
     // 1/det as fres plus one Newton step (-(det*r*r - 2r), ps_nmsub), the translation column by
@@ -117,16 +133,28 @@ pub fn inverse(s: &Mtx) -> Option<Mtx> {
 
 /// `PSMTXTrans`.
 pub fn trans(x: f32, y: f32, z: f32) -> Mtx {
+    #[cfg(feature = "referee")]
+    if let Some(r) = crate::referee_leaf::trans(x, y, z) {
+        return r;
+    }
     [[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, y], [0.0, 0.0, 1.0, z]]
 }
 
 /// `PSMTXScale`.
 pub fn scale(x: f32, y: f32, z: f32) -> Mtx {
+    #[cfg(feature = "referee")]
+    if let Some(r) = crate::referee_leaf::scale(x, y, z) {
+        return r;
+    }
     [[x, 0.0, 0.0, 0.0], [0.0, y, 0.0, 0.0], [0.0, 0.0, z, 0.0]]
 }
 
 /// `PSMTXRotAxisRad`.
 pub fn rot_axis_rad(axis: &Vec3, rad: f32) -> Mtx {
+    #[cfg(feature = "referee")]
+    if let Some(r) = crate::referee_leaf::rot_axis_rad(axis, rad) {
+        return r;
+    }
     let s = sinf(rad);
     let c = cosf(rad);
     let t = 1.0f32 - c;
@@ -173,6 +201,10 @@ pub fn rot_rad(m: &mut Mtx, axis: u8, rad: f32) {
 /// The C reference (2/n correctly rounded) is a few ULP off this: notes/fp-audit.md "PSMTXQuat".
 /// pc/gameworld/mtx_pc.c does the same, one statement per rounding.
 pub fn quat(q: &Quaternion) -> Mtx {
+    #[cfg(feature = "referee")]
+    if let Some(r) = crate::referee_leaf::quat(q) {
+        return r;
+    }
     let (x, y, z, w) = (q.x, q.y, q.z, q.w);
     let madd = |a: f32, c: f32, b: f32| (a as f64 * c as f64 + b as f64) as f32;
     let msub = |a: f32, c: f32, b: f32| (a as f64 * c as f64 - b as f64) as f32;
@@ -206,6 +238,10 @@ pub fn quat(q: &Quaternion) -> Mtx {
 /// `PSMTXMultVec`: x' = fma(m02, z, m00 x) + (m03 + m01 y), per row. Takes the first 3 rows of a
 /// `Mtx` or `Mtx44` alike.
 pub fn mult_vec(m: &[[f32; 4]], v: &Vec3) -> Vec3 {
+    #[cfg(feature = "referee")]
+    if let Some(r) = crate::referee_leaf::mult_vec(m, v) {
+        return r;
+    }
     let (x, y, z) = (v.x, v.y, v.z);
     let row = |r: usize| {
         let p0 = m[r][0] * x;
@@ -219,6 +255,10 @@ pub fn mult_vec(m: &[[f32; 4]], v: &Vec3) -> Vec3 {
 
 /// `PSMTXMultVecSR`: x' = fma(m02, z, m00 x + m01 y).
 pub fn mult_vec_sr(m: &[[f32; 4]], v: &Vec3) -> Vec3 {
+    #[cfg(feature = "referee")]
+    if let Some(r) = crate::referee_leaf::mult_vec_sr(m, v) {
+        return r;
+    }
     let (x, y, z) = (v.x, v.y, v.z);
     let row = |r: usize| {
         let s = m[r][0] * x + m[r][1] * y;
@@ -228,20 +268,36 @@ pub fn mult_vec_sr(m: &[[f32; 4]], v: &Vec3) -> Vec3 {
 }
 
 pub fn vec_add(a: &Vec3, b: &Vec3) -> Vec3 {
+    #[cfg(feature = "referee")]
+    if let Some(r) = crate::referee_leaf::vec_add(a, b) {
+        return r;
+    }
     Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }
 }
 
 pub fn vec_sub(a: &Vec3, b: &Vec3) -> Vec3 {
+    #[cfg(feature = "referee")]
+    if let Some(r) = crate::referee_leaf::vec_sub(a, b) {
+        return r;
+    }
     Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }
 }
 
 pub fn vec_scale(v: &Vec3, s: f32) -> Vec3 {
+    #[cfg(feature = "referee")]
+    if let Some(r) = crate::referee_leaf::vec_scale(v, s) {
+        return r;
+    }
     Vec3 { x: v.x * s, y: v.y * s, z: v.z * s }
 }
 
 /// `PSVECNormalize`: one Newton step on the hardware estimate; NOT correctly rounded, and a
 /// zero vector yields non-finite output exactly as on the console.
 pub fn vec_normalize(v: &Vec3) -> Vec3 {
+    #[cfg(feature = "referee")]
+    if let Some(r) = crate::referee_leaf::vec_normalize(v) {
+        return r;
+    }
     let (x, y, z) = (v.x, v.y, v.z);
     let xx = x * x;
     let yy = y * y;
@@ -260,6 +316,10 @@ pub fn vec_normalize(v: &Vec3) -> Vec3 {
 /// `PSVECMag`, the retail paired-single code: sqsum = (z*z + x*x) + y*y (ps_madd, ps_sum0), then
 /// sqsum * one Newton step of frsqrte (fsel keeps 0 for a zero vector). Not correctly rounded.
 pub fn vec_mag(v: &Vec3) -> f32 {
+    #[cfg(feature = "referee")]
+    if let Some(r) = crate::referee_leaf::vec_mag(v) {
+        return r;
+    }
     let xx = v.x * v.x;
     let yy = v.y * v.y;
     let xz = (v.z as f64 * v.z as f64 + xx as f64) as f32;
@@ -277,12 +337,20 @@ pub fn vec_mag(v: &Vec3) -> f32 {
 
 /// `PSVECDotProduct`, the retail paired-single code: fma(x1, x2, y1*y2) (ps_madd) + z1*z2 (ps_sum0).
 pub fn vec_dot(a: &Vec3, b: &Vec3) -> f32 {
+    #[cfg(feature = "referee")]
+    if let Some(r) = crate::referee_leaf::vec_dot(a, b) {
+        return r;
+    }
     fmadds(a.x, b.x, a.y * b.y) + a.z * b.z
 }
 
 /// `PSVECCrossProduct`, the retail paired-single code (ps_msub, then ps_neg for y and z): which
 /// product is rounded on its own differs from the C reference in y and z.
 pub fn vec_cross(a: &Vec3, b: &Vec3) -> Vec3 {
+    #[cfg(feature = "referee")]
+    if let Some(r) = crate::referee_leaf::vec_cross(a, b) {
+        return r;
+    }
     // a*c - p with the product p rounded first, written as a subtraction (as the C's mtx_msub) so a
     // NaN p keeps its sign the way the C build's subsd does.
     let msub = |a: f32, c: f32, p: f32| (a as f64 * c as f64 - p as f64) as f32;
@@ -295,6 +363,10 @@ pub fn vec_cross(a: &Vec3, b: &Vec3) -> Vec3 {
 
 /// `C_MTXLookAt`.
 pub fn look_at(cam_pos: &Vec3, cam_up: &Vec3, target: &Vec3) -> Mtx {
+    #[cfg(feature = "referee")]
+    if let Some(r) = crate::referee_leaf::look_at(cam_pos, cam_up, target) {
+        return r;
+    }
     let look = vec_normalize(&vec_sub(cam_pos, target));
     let right = vec_normalize(&vec_cross(cam_up, &look));
     let up = vec_cross(&look, &right);
@@ -327,6 +399,10 @@ pub fn light_frustum(
 pub fn light_perspective(
     fov_y: f32, aspect: f32, scale_s: f32, scale_t: f32, trans_s: f32, trans_t: f32,
 ) -> Mtx {
+    #[cfg(feature = "referee")]
+    if let Some(r) = crate::referee_leaf::light_perspective(fov_y, aspect, scale_s, scale_t, trans_s, trans_t) {
+        return r;
+    }
     let mut m = [[0.0f32; 4]; 3];
     let angle = (0.5f32 * fov_y) * 0.017453293f32;
     let cot = 1.0f32 / tanf(angle);
@@ -343,6 +419,10 @@ pub fn light_perspective(
 pub fn light_ortho(
     t: f32, b: f32, l: f32, r: f32, scale_s: f32, scale_t: f32, trans_s: f32, trans_t: f32,
 ) -> Mtx {
+    #[cfg(feature = "referee")]
+    if let Some(r) = crate::referee_leaf::light_ortho(t, b, l, r, scale_s, scale_t, trans_s, trans_t) {
+        return r;
+    }
     let mut m = [[0.0f32; 4]; 3];
     let tmp = 1.0f32 / (r - l);
     m[0][0] = 2.0 * tmp * scale_s;
@@ -372,6 +452,10 @@ pub fn frustum(t: f32, b: f32, l: f32, r: f32, n: f32, f: f32) -> Mtx44 {
 
 /// `MTXPerspective` (mtx44.c).
 pub fn perspective(fov_y: f32, aspect: f32, n: f32, f: f32) -> Mtx44 {
+    #[cfg(feature = "referee")]
+    if let Some(r) = crate::referee_leaf::perspective(fov_y, aspect, n, f) {
+        return r;
+    }
     let mut m = [[0.0f32; 4]; 4];
     let angle = (0.5f32 * fov_y) * 0.017453293f32;
     let cot = 1.0f32 / tanf(angle);

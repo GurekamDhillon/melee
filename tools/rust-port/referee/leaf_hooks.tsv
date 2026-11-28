@@ -1,0 +1,65 @@
+# DOL referee leaf hooks (notes/referee.md section 10.5; notes/coverage-map.md step 1). gen_leaf_hooks.py reads this list.
+# Every name is checked against config/GALE01/symbols.txt (a retail function).
+#
+# val rows: a by-value Rust function (melee_runtime/src/mtx.rs ...) checked through a pointer-ABI copy of its inputs.
+#   retail	val	file	rust fn	params (M Mtx, M3 the first 3 rows of a &[[f32;4]], V Vec3, Q Quaternion, f f32)	result (M, M44, V, f, OM = Option<Mtx>: retail BOOL + out)	retail argument order (p0.., out)
+# ptr rows: a pointer-ABI Rust function; the generator puts (or keeps) `melee_core::referee_leaf!(<retail>, [<args>], <ret>, <call>);` as its first line,
+#   turning an existing capture-only `referee_hook!` line for the same name into it.
+#   retail	ptr	file	rust fn	referee args	ret (v i f p)	call
+# nat rows: as ptr, live only (`referee_native!`), for an R(record) argument. `mod::fn` names a fn inside `pub mod mod`.
+PSMTXConcat	val	melee_runtime/src/mtx.rs	concat	M,M	M	p0,p1,out
+PSMTXTranspose	val	melee_runtime/src/mtx.rs	transpose	M	M	p0,out
+PSMTXInverse	val	melee_runtime/src/mtx.rs	inverse	M	OM	p0,out
+PSMTXTrans	val	melee_runtime/src/mtx.rs	trans	f,f,f	M	out,p0,p1,p2
+PSMTXScale	val	melee_runtime/src/mtx.rs	scale	f,f,f	M	out,p0,p1,p2
+PSMTXRotAxisRad	val	melee_runtime/src/mtx.rs	rot_axis_rad	V,f	M	out,p0,p1
+PSMTXQuat	val	melee_runtime/src/mtx.rs	quat	Q	M	out,p0
+PSMTXMultVec	val	melee_runtime/src/mtx.rs	mult_vec	M3,V	V	p0,p1,out
+PSMTXMultVecSR	val	melee_runtime/src/mtx.rs	mult_vec_sr	M3,V	V	p0,p1,out
+PSMTXIdentity	val	melee_runtime/src/mtx.rs	identity		M	out
+PSVECAdd	val	melee_runtime/src/mtx.rs	vec_add	V,V	V	p0,p1,out
+PSVECSubtract	val	melee_runtime/src/mtx.rs	vec_sub	V,V	V	p0,p1,out
+PSVECScale	val	melee_runtime/src/mtx.rs	vec_scale	V,f	V	p0,out,p1
+PSVECNormalize	val	melee_runtime/src/mtx.rs	vec_normalize	V	V	p0,out
+PSVECMag	val	melee_runtime/src/mtx.rs	vec_mag	V	f	p0
+PSVECDotProduct	val	melee_runtime/src/mtx.rs	vec_dot	V,V	f	p0,p1
+PSVECCrossProduct	val	melee_runtime/src/mtx.rs	vec_cross	V,V	V	p0,p1,out
+C_MTXLookAt	val	melee_runtime/src/mtx.rs	look_at	V,V,V	M	out,p0,p1,p2
+MTXLightPerspective	val	melee_runtime/src/mtx.rs	light_perspective	f,f,f,f,f,f	M	out,p0,p1,p2,p3,p4,p5
+MTXLightOrtho	val	melee_runtime/src/mtx.rs	light_ortho	f,f,f,f,f,f,f,f	M	out,p0,p1,p2,p3,p4,p5,p6,p7
+MTXPerspective	val	melee_runtime/src/mtx.rs	perspective	f,f,f,f	M44	out,p0,p1,p2,p3
+PSMTXCopy	val	melee_runtime/src/tu/mtx_pc.rs	PSMTXCopy	M	M	p0,out
+PSMTXCopy	ptr	melee_runtime/src/tu/mtx_pc.rs	raw::PSMTXCopy	P(src, 48), P(dst, 48)	v	PSMTXCopy(src, dst)
+sinf	ptr	melee_runtime/src/tu/gekko_fp.rs	sinf	F(x)	f	sinf(x)
+cosf	ptr	melee_runtime/src/tu/gekko_fp.rs	cosf	F(x)	f	cosf(x)
+atanf	ptr	melee_runtime/src/tu/lbtrigf.rs	atanf	F(x)	f	atanf_fp(x)
+atan2f	ptr	melee_runtime/src/tu/lbtrigf.rs	atan2f	F(y), F(x)	f	atan2f_fp(y, x)
+acosf	ptr	melee_runtime/src/tu/lbtrigf.rs	acosf	F(x)	f	acosf(x)
+asinf	ptr	melee_runtime/src/tu/lbtrigf.rs	asinf	F(x)	f	asinf_fp(x)
+lbVector_Normalize	ptr	melee_runtime/src/tu/lbvector.rs	lbVector_Normalize	P(vec, 12)	f	lbVector_Normalize(vec)
+lbVector_NormalizeXY	ptr	melee_runtime/src/tu/lbvector.rs	lbVector_NormalizeXY	P(a, 12)	f	lbVector_NormalizeXY(a)
+lbVector_Add	ptr	melee_runtime/src/tu/lbvector.rs	lbVector_Add	P(a, 12), P(b, 12)	p	lbVector_Add(a, b)
+lbVector_Add_xy	ptr	melee_runtime/src/tu/lbvector.rs	lbVector_Add_xy	P(a, 12), P(b, 12)	p	lbVector_Add_xy(a, b)
+lbVector_Sub	ptr	melee_runtime/src/tu/lbvector.rs	lbVector_Sub	P(a, 12), P(b, 12)	p	lbVector_Sub(a, b)
+lbVector_Diff	ptr	melee_runtime/src/tu/lbvector.rs	lbVector_Diff	P(a, 12), P(b, 12), P(result, 12)	p	lbVector_Diff(a, b, result)
+lbVector_CrossprodNormalized	ptr	melee_runtime/src/tu/lbvector.rs	lbVector_CrossprodNormalized	P(a, 12), P(b, 12), P(result, 12)	p	lbVector_CrossprodNormalized(a, b, result)
+lbVector_Angle	ptr	melee_runtime/src/tu/lbvector.rs	lbVector_Angle	P(a, 12), P(b, 12)	f	lbVector_Angle(a, b)
+lbVector_AngleXY	ptr	melee_runtime/src/tu/lbvector.rs	lbVector_AngleXY	P(a, 12), P(b, 12)	f	lbVector_AngleXY(a, b)
+lbVector_RotateAboutUnitAxis	ptr	melee_runtime/src/tu/lbvector.rs	lbVector_RotateAboutUnitAxis	P(v, 12), P(axis, 12), F(angle)	v	lbVector_RotateAboutUnitAxis(v, axis, angle)
+lbVector_Rotate	ptr	melee_runtime/src/tu/lbvector.rs	lbVector_Rotate	P(v, 12), I(axis), F(angle)	v	lbVector_Rotate(v, axis, angle)
+lbVector_Mirror	ptr	melee_runtime/src/tu/lbvector.rs	lbVector_Mirror	P(a, 12), P(unit_mirror_axis, 12)	v	lbVector_Mirror(a, unit_mirror_axis)
+lbVector_CosAngle	ptr	melee_runtime/src/tu/lbvector.rs	lbVector_CosAngle	P(a, 12), P(b, 12)	f	lbVector_CosAngle(a, b)
+lbVector_Lerp	ptr	melee_runtime/src/tu/lbvector.rs	lbVector_Lerp	P(a, 12), P(b, 12), P(result, 12), F(f)	p	lbVector_Lerp(a, b, result, f)
+lbVector_8000DE38	ptr	melee_runtime/src/tu/lbvector.rs	lbVector_8000DE38	P(m, 48), P(v, 12), F(c)	p	lbVector_8000DE38(m, v, c)
+lbVector_EulerAnglesFromONB	ptr	melee_runtime/src/tu/lbvector.rs	lbVector_EulerAnglesFromONB	P(result_angles, 12), P(a, 12), P(b, 12), P(c, 12)	p	lbVector_EulerAnglesFromONB(result_angles, a, b, c)
+lbVector_EulerAnglesFromPartialONB	ptr	melee_runtime/src/tu/lbvector.rs	lbVector_EulerAnglesFromPartialONB	P(result_angles, 12), P(a, 12), P(c, 12)	p	lbVector_EulerAnglesFromPartialONB(result_angles, a, c)
+lbVector_ApplyEulerRotation	ptr	melee_runtime/src/tu/lbvector.rs	lbVector_ApplyEulerRotation	P(v, 12), P(angles, 12)	p	lbVector_ApplyEulerRotation(v, angles)
+lbVector_sqrtf_accurate	ptr	melee_runtime/src/tu/lbvector.rs	lbVector_sqrtf_accurate	F(x)	f	lbVector_sqrtf_accurate(x)
+lbVector_CreateEulerMatrix	ptr	melee_runtime/src/tu/lbvector.rs	lbVector_CreateEulerMatrix	P(m, 48), P(angles, 12)	v	lbVector_CreateEulerMatrix(m, angles)
+lbVector_8000E838	ptr	melee_runtime/src/tu/lbvector.rs	lbVector_8000E838	P(a, 12), P(b, 12), P(c, 12), P(d, 12)	f	lbVector_8000E838(a, b, c, d)
+lbColl_80005C44	ptr	melee_runtime/src/tu/lbcollision.rs	lbColl_80005C44	P(arg0, 12), P(arg1, 12), P(arg2, 12), P(arg3, 12), F(arg8), F(arg9)	i	lbColl_80005C44(arg0, arg1, arg2, arg3, arg8, arg9)
+lbColl_80005EBC	ptr	melee_runtime/src/tu/lbcollision.rs	lbColl_80005EBC	P(arg0, 12), P(arg1, 12), P(arg2, 12), P(arg3, 4)	f	lbColl_80005EBC(arg0, arg1, arg2, arg3)
+lbColl_80005FC0	ptr	melee_runtime/src/tu/lbcollision.rs	lbColl_80005FC0	P(arg0, 12), P(arg1, 12), P(arg2, 12), P(arg3, 4)	f	lbColl_80005FC0(arg0, arg1, arg2, arg3)
+lbColl_80006094	ptr	melee_runtime/src/tu/lbcollision.rs	lbColl_80006094	P(arg0, 12), P(arg1, 12), P(arg2, 12), P(arg3, 12), P(arg4, 12), P(arg5, 12), F(arg6), F(arg7)	i	lbColl_80006094(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7)
+lbColl_800067F8	ptr	melee_runtime/src/tu/lbcollision.rs	lbColl_800067F8	P(a, 12), P(b, 12), P(c, 12), P(d, 12), P(e, 12), P(f, 12), F(p), F(q)	i	lbColl_800067F8(a, b, c, d, e, f, p, q)
+lbVector_WorldToScreen	nat	melee_runtime/src/tu/lbvector.rs	lbVector_WorldToScreen	R(cobj, "HSD_CObj"), P(pos3d, 12), P(screen_coords, 12), I(d)	p	lbVector_WorldToScreen(cobj, pos3d, screen_coords, d)

@@ -171,6 +171,25 @@ pub fn native() -> Option<&'static NativeHooks> {
     NATIVE.get()
 }
 
+/// Is the native-records checker on? A by-value leaf (melee_runtime's `referee_leaf.rs`) builds its pointer-ABI copies
+/// only then; whether a given call is checked is decided by `referee_native!` inside (`wants` counts every offer, so
+/// it is asked once per call).
+#[cfg(feature = "referee")]
+pub fn active() -> bool {
+    native().is_some()
+}
+
+/// A leaf function checked both ways: `referee_hook!` (offline capture, `MELEE_REFEREE_OUT`) and `referee_native!`
+/// (live, `MELEE_REFEREE_NATIVE`), same arguments. Without the feature it expands to nothing. Pure leaves only (f32
+/// records behind `P(..)`, `I`/`F` scalars): the capture form cannot carry `R(..)` records.
+#[macro_export]
+macro_rules! referee_leaf {
+    ($($t:tt)*) => {
+        $crate::referee_hook!($($t)*);
+        $crate::referee_native!($($t)*);
+    };
+}
+
 /// Check a call of the enclosing function in native-records mode: `referee_native!(name, [R(gobj, "HSD_GObj"),
 /// I(x), F(y)], v|i|f, call)` at the top of the function, `call` re-invoking it (nested checks are not taken: the
 /// checker refuses a `pre` while one is open).

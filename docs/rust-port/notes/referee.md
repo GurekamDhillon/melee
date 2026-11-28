@@ -439,6 +439,8 @@ recording artifact (retail Dolphin reproduces the engine) and 3 are Big Blue (op
 
 ### 10.3 Limits and next steps
 
+- (2026-11-28: the Fighter unions, dat_attrs, the camera, Fighter_804D653C, the audio driver, the gm scene block and
+  mpIsland are done; see 10.5. Item_ItemVars is still on the word mapping.)
 - **Per-kind unions** (Fighter_FighterVars / MotionVars / ItemVars, ECBSource_x4): the word mapping is right only for
   members without pointers. Next step: a union-member hook in remap that picks the variant record by the owner's kind or
   tag.
@@ -452,3 +454,128 @@ recording artifact (retail Dolphin reproduces the engine) and 3 are Big Blue (op
   - Ground's .sbss.
 - Rust-only writes are seen only in objects that retail reached.
 - Writes after a boundary are not compared.
+
+### 10.5 Coverage breadth (2026-11-28, port/refbreadth)
+
+Six steps, each measured on the same 52 tier-1 replays (the first 52 rows of the covmap subset), `agg.py` as in
+coverage-map.md. Full table: coverage-map.md section 7.
+
+**What the referee does now that it did not before**
+
+- **Leaf hooks (`referee_leaf!`).** The math leaves are now live hooks, generated from
+  `tools/rust-port/referee/leaf_hooks.tsv` by `gen_leaf_hooks.py`:
+  - PSMTX*, the MSL trig, lbVector_* and lbColl_8000xxxx;
+  - `--check` reports drift between the list and the code;
+  - every name is checked against symbols.txt;
+  - without the feature the hooks compile to nothing.
+
+  A value function (Mtx, Vec3 or f32 by value) goes through `melee_runtime::referee_leaf`. That module copies the
+  arguments into guest-visible buffers, and a thread-local guard stops the check from recursing.
+- **`MELEE_REFEREE_SPREAD=n`.** Spreads the checks over a whole replay instead of the first N calls. Past the first
+  n calls, a call is taken when k is a multiple of 2^floor(log2(k/n)).
+- **Animation core.** HSD_JObjAnimAll, HSD_AObjInterpretAnim and HSD_FObjInterpretAnimAll (JObjUpdateFunc
+  callback) are now hooked.
+  - The FObj key streams reachable from the arguments map as raw bytes starting at 0x86000000.
+  - Overlapping streams are merged into one region. Separate regions broke the parser's pointer compares and gave
+    97 false FObjInterpretAnimAll mismatches.
+  - The parser reads before it tests the end of a stream, so each region gets 0x40 bytes of slack.
+- **Camera and scene.** cobj.c `current` (0x804D765C) and gm's `state_machine` (0x80479D30) are synced, read-only.
+- **Per-kind views.**
+  - Fighter.dat_attrs and dat_attrs_backup are typed per kind, from each kind's `PUSH_ATTRS`.
+  - FighterVars and MotionVars use a host member pick (`Layouts::union_pick` in `locate_at`):
+    - pointer fields map as pointers;
+    - a kind's own vars go through the member record, because the native layout shifts 4 bytes after every
+      pointer;
+    - byte and halfword accesses to ftCommon_MotionVars map as u8 / u16 fields;
+    - everything else stays on the word mapping. The m-ex guest sets no pick, so its behaviour is unchanged.
+- **Colour-overlay scripts.** ColorOverlay_x8_t data maps as raw bytes at its own low address inside the archive
+  image, through the `GuestSpace::raw_pointee` hook.
+- **Untyped pointer fields.** `mex-import/build.rs` now puts fields declared as
+  `v.f = d.ptr::<c_void>(..) as *mut T` into the native layout (11 fields). Before, a guest load there read
+  padding (0).
+- **Sound.**
+  - HSD_Audio*, lbAudioAx_* and the void crowdsfx calls run as no-ops inside a checked tree.
+  - `MELEE_REFEREE_AUDIO=1` interprets them instead.
+  - gCrowdConfig is synced.
+- **Character callbacks.** Every MotionState callback with a retail symbol is wrapped in
+  `referee_native!(name, [R(gobj, "HSD_GObj")], v, ..)` in `melee_link/src/retail_ms.rs`. The wrapping is done by
+  `gen_retail_ms.py --referee-only` (6,268 callbacks):
+  - callbacks already hooked in source are skipped;
+  - so are callbacks with no retail .text symbol;
+  - the wrappers are behind melee_link's `referee` feature, which `melee/referee` enables.
+- **Map collision.**
+  - groundCollVtx, groundCollLine and groundCollJoint each get one guest span sized by MapCollData's counts
+    (`GuestSpace::add_native_array`).
+  - Every joint is registered at base + k × size, so `joint - groundCollJoint` gives the index.
+  - mpIsland_80458E88 is synced.
+
+**Mismatches that were referee artifacts, now gone**
+
+- **ftCo_8008EC90 (Fighter+0x408 / 0x410, 217 of 656 compared).** Fighter_804D653C_t.unk was missing from the
+  native layout (the untyped pointer decode above). Retail lb_800144C8 therefore started every overlay with a null
+  script. Fixed by the build.rs change and the raw script mapping. Other mismatches remain: see the next list.
+- **grBigBlue_801EC58C (-FLT_MAX against -24.99 or -30 on every call) and mpCheckMultiple.**
+  - Each CollJoint reached through `joint->next` had been registered with its own guest handle, so
+    `joint - groundCollJoint` never equalled `joint_id_only` and retail found no floor.
+  - 2,000 of 2,000 calls now match on v320 …12d593.
+- **grBigBlue_801EBAF8 and mpLib_80055E9C (stores labelled "CollLine+0x0", plus vertex writes off by one
+  element).**
+  - The default guest span holds 64 elements, and Big Blue has more vertices than that.
+  - Vertex writes past element 64 landed in the line array's guest range.
+  - Both functions now match fully.
+- **Engine bugs.** None of the Big Blue mismatches was an engine bug. The 3 Big Blue hard replays still diverge,
+  and their cause is outside these functions.
+- **Samus common-state IASA (10.1).** Matches now that dat_attrs and the FighterVars pointers are typed.
+- **Step-1 NaN-sign mismatches** (PSMTXConcat, PSMTXMultVec, lbVector_Normalize, lbVector_RotateAboutUnitAxis;
+  only in lunar2 6ab9717e…).
+  - NaN inputs appear only with the full hook set, after boot-time PSMTXIdentity check #51.
+  - They don't reproduce in a line-tables build. With only those two hooks, 1 M calls show no NaN.
+  - Explanation: referee-perturbed state (likely an uninitialised read that depends on the build), plus x86
+    against Gekko NaN rules (default NaN FFC00000 against 7FC00000, and operand order after LLVM swaps commutative
+    operands).
+  - They are gone from the step-2 build onward. Not an engine bug.
+
+**Artifacts kept (explained, not fixed)**
+
+- Step 5's new mismatches (about 45 action-callback functions; not triaged one by one):
+  - Most are per-kind union views. Item_ItemVars is still on the word mapping: Item+0xe78, for example, gets retail
+    1 where the word mapping puts Rust's bytes. Fighter mv fields are written by states the referee cannot name.
+  - A few look like float differences in Phys callbacks: ftCo_CliffWait_Phys and ftCa_SpecialHiThrow0_Phys
+    (Fighter+0x80 / 0xb0).
+  - Every listed replay passes slpcheck, so none of these has turned into a sim divergence. They are leads, not
+    fixes.
+
+- **ftDrawCommon_80080E18, Fighter+0x221F bit 0 (x221F_b0, the off-camera flag).** The PC port moved this write
+  from the draw callback into logic on purpose (ftLib_UpdateLogicOffCamera). A headless run's render CObj is also
+  not the console's draw-time camera.
+- **Common-state IASA mismatches (about 50 in 250 k).** Two kinds:
+  - writes into ftCommon_MotionVars state members the referee cannot name. A per-state union whose state has a
+    pointer field moves later fields by 4 bytes natively. Example: retail mv+0x14 against Rust +0x18.
+  - Fighter_ChangeMotionState special ids (0x155 against 0x166 / 0x168).
+- **Fighter_procAnim, Fighter+0x428 (ColorOverlay+0x20: retail -1, Rust 0).** Newly visible now that the colour
+  scripts run in retail. It is render-side overlay state. Unresolved: a lead for one colour-script command.
+- **lbColl_8000805C, HSD_JObj matrix and hurt-capsule positions (4 in 98 k).** The same family as the
+  HSD_JObjSetupMatrixSub spread mismatches: retail recomputes a chain of dirty parents from the referee's view of the
+  flags. Unresolved.
+- **grStadium_801D2344, Rust writes to Ground+0xf0 / +0x100 (6 in 6,000).** This is display-screen state
+  (`u.display`). Unresolved.
+- **Not checkable, remaining:**
+  - TObj+0x68 in TObjUpdateFunc;
+  - null spline records (splArcLengthGetParameter);
+  - HSD_ObjAlloc's .bss pools;
+  - grDatFiles reads (grBigBlue_801EA05C);
+  - Rust-only callback pointers (Fighter.take_dmg_cb / death1_cb), which have no retail address;
+  - the read-only jointListEnd word (mpJointListAdd stores to it).
+
+**Regression check.** I ran `hard_desync_sweep.sh` with LIST=regress-pre1128.tsv and JOBS=4, using a fast build
+without the referee feature, and compared the result with `_build/agents/hardfix/regress/rows.csv`. Hard desyncs
+are counted only where `first_hard` is numeric.
+
+| | match | diverged | hard desyncs |
+|---|---:|---:|---:|
+| before (hardfix baseline) | 1,342 | 214 | 4 |
+| after (port/refbreadth) | 1,342 | 214 | 4 |
+
+All 1,556 rows are identical in status, first divergence and first_hard, so nothing regressed. That is the
+expected outcome: everything this lane added is either behind the referee feature (it compiles to nothing without
+it) or in the shared remap / layout code that the m-ex guest also uses.

@@ -42,6 +42,8 @@ pub mod pobj;
 pub mod pose_capture;
 pub mod quatlib;
 pub mod random;
+#[cfg(feature = "referee")]
+pub mod referee_leaf;
 pub mod shared;
 pub mod robj;
 pub mod spline;

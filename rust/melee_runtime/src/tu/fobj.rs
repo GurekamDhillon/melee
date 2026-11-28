@@ -487,6 +487,10 @@ pub unsafe fn HSD_FObjInterpretAnim(fobj: *mut HSD_FObj, obj: *mut core::ffi::c_
 /// `HSD_FObjInterpretAnimAll`.
 pub unsafe fn HSD_FObjInterpretAnimAll(fobj: *mut core::ffi::c_void, obj: *mut core::ffi::c_void, obj_update: HSD_ObjUpdateFunc, rate: f32) {
     melee_core::ct!("HSD_FObjInterpretAnimAll");
+    // DOL referee (notes/referee.md 10.5): a joint's FObj list (as HSD_AObjInterpretAnim's hook)
+    if obj_update.is_some_and(|f| core::ptr::fn_addr_eq(f, crate::tu::jobj_ptr::JObjUpdateFunc as unsafe extern "C" fn(*mut core::ffi::c_void, i32, *mut melee_types::HSD_ObjData))) {
+        melee_core::referee_native!(HSD_FObjInterpretAnimAll, [R(fobj, "HSD_FObj"), R(obj, "HSD_JObj"), R(crate::tu::jobj_ptr::JObjUpdateFunc as *mut u8, ""), F(rate)], v, HSD_FObjInterpretAnimAll(fobj, obj, obj_update, rate));
+    }
     let mut f = fobj as *mut HSD_FObj;
     while !f.is_null() {
         HSD_FObjInterpretAnim(f, obj, obj_update, rate);

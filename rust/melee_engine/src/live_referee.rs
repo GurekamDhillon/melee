@@ -308,6 +308,10 @@ fn build_retail_fn_map(s: &mut St, dol: &Dol) {
             s.retail_fn.insert(f, a);
         }
     }
+    // the joint animation callback HSD_AObjInterpretAnim / HSD_FObjInterpretAnimAll are checked with (aobj.rs, fobj.rs)
+    if let Some(&a) = s.by_name.get("JObjUpdateFunc") {
+        s.retail_fn.insert(melee_runtime::tu::jobj_ptr::JObjUpdateFunc as usize, a);
+    }
     let _ = dol;
 }
 
@@ -532,6 +536,18 @@ unsafe fn sync(s: &mut St) {
             sp.add_words(a, p, n);
             s.synced.push((a, n, name));
         }
+    }
+    // HSD_AObj's end-callback counters (.sbss 0x804D762C / 0x804D7630: HSD_AObjInitEndCallBack zeroes them,
+    // HSD_AObjInterpretAnim counts finished AObjs into the first): native words in place (journaled); the
+    // end-callback list head (0x804D7628) read-only
+    {
+        use melee_runtime::tu::aobj as a;
+        sp.add_words(0x804D_762C, core::ptr::addr_of_mut!(a::HSD_AObj_804D762C) as *mut u8, 4);
+        sp.add_words(0x804D_7630, core::ptr::addr_of_mut!(a::HSD_AObj_804D7630) as *mut u8, 4);
+        s.synced.push((0x804D_762C, 8, "HSD_AObj_804D762C/7630"));
+        let h = sp.handle(a::endcallback_list as usize, Some("_HSD_SList")).unwrap_or(0);
+        sp.add_bytes(0x804D_7628, h.to_be_bytes().to_vec());
+        s.ro.push((0x804D_7628, 4, "endcallback_list"));
     }
     // the RNG: `seed` (0x804D5F90) is the engine's current seed word, HSD_RandSeedPtr (0x804D5F94) points at it
     {
@@ -1054,6 +1070,25 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
             }
         }
     }
+    // animation key data: every FObj reachable from a joint / AObj / FObj argument gets its key bytes (ad_head ..
+    // ad_head + length, the archive's parsed stream the retail parser reads through fobj->ad) as raw guest bytes,
+    // so the FObj's u8* fields have a handle
+    {
+        let mut kd = KeyData { ranges: vec![], seen: Default::default() };
+        for a in args {
+            if let Arg::R(p, rec) = *a {
+                unsafe {
+                    match rec {
+                        "HSD_JObj" => kd.jobj(p as *mut melee_types::HSD_JObj, 0),
+                        "HSD_AObj" => kd.aobj(p as *mut melee_types::HSD_AObj),
+                        "HSD_FObj" => kd.fobjs(p as *mut melee_types::HSD_FObj),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        unsafe { kd.map(&mut s.space) };
+    }
     cpu.gpr[1] = STACK_BASE + STACK_SIZE - 0x100;
     cpu.gpr[2] = R2;
     cpu.gpr[13] = R13;
@@ -1202,6 +1237,86 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
     let boundaries = s.boundary_names.clone();
     s.open = Some(Open { name, frame: fr, out, wrote, watched, before, rust_b: None, boundaries });
     Some(1)
+}
+
+/// Guest addresses for FObj key data (raw byte regions), below GuestSpace's auto-registered records (0x90000000).
+const KEYDATA_BASE: u32 = 0x8600_0000;
+const KEYDATA_END: u32 = 0x8F00_0000;
+
+/// The FObj key streams of a joint tree, mapped as raw bytes (`pre`).
+struct KeyData {
+    /// native byte ranges [start, end) of the key streams; merged where they overlap before mapping, so a pointer
+    /// into two FObjs' streams (adjacent in the archive) has one guest address and pointer compares stay right
+    ranges: Vec<(usize, usize)>,
+    seen: std::collections::HashSet<usize>,
+}
+
+impl KeyData {
+    unsafe fn jobj(&mut self, j: *mut melee_types::HSD_JObj, depth: u32) {
+        let mut j = j;
+        while !j.is_null() && depth < 64 && self.seen.insert(j as usize) {
+            self.aobj((*j).aobj);
+            let mut r = (*j).robj;
+            while !r.is_null() && self.seen.insert(r as usize) {
+                self.aobj((*r).aobj);
+                r = (*r).next;
+            }
+            // the joint's DObjs (u is a DObj list unless the joint holds particles or a spline), their MObj / TObj AObjs
+            if (*j).flags & ((1 << 5) | (1 << 14)) == 0 {
+                let mut d = (*j).u.dobj;
+                while !d.is_null() && self.seen.insert(d as usize) {
+                    self.aobj((*d).aobj);
+                    let m = (*d).mobj;
+                    if !m.is_null() {
+                        self.aobj((*m).aobj);
+                        let mut t = (*m).tobj;
+                        while !t.is_null() && self.seen.insert(t as usize) {
+                            self.aobj((*t).aobj);
+                            t = (*t).next;
+                        }
+                    }
+                    d = (*d).next;
+                }
+            }
+            self.jobj((*j).child, depth + 1);
+            j = (*j).next;
+        }
+    }
+    unsafe fn aobj(&mut self, a: *mut melee_types::HSD_AObj) {
+        if !a.is_null() {
+            self.fobjs((*a).fobj);
+        }
+    }
+    unsafe fn fobjs(&mut self, f: *mut melee_types::HSD_FObj) {
+        let mut f = f;
+        while !f.is_null() && self.seen.insert(f as usize) {
+            let (h, n) = ((*f).ad_head, (*f).length);
+            if !h.is_null() && n > 0 && n < 0x10_0000 && self.seen.insert(h as usize) {
+                // slack past `length`: the parser reads a key's bytes before checking the end, and `ad` may stop at the end
+                self.ranges.push((h as usize, h as usize + n as usize + 0x40));
+            }
+            f = (*f).next;
+        }
+    }
+    unsafe fn map(&mut self, sp: &mut GuestSpace) {
+        self.ranges.sort();
+        let mut merged: Vec<(usize, usize)> = vec![];
+        for &(a, b) in &self.ranges {
+            match merged.last_mut() {
+                Some(l) if a <= l.1 => l.1 = l.1.max(b),
+                _ => merged.push((a, b)),
+            }
+        }
+        let mut next = KEYDATA_BASE;
+        for (a, b) in merged {
+            let len = ((b - a) as u32 + 3) & !3;
+            if next as u64 + len as u64 >= KEYDATA_END as u64 {
+                break;
+            }
+            sp.add_raw(next, a as *mut u8, len);
+            next = (next + len + 0xF) & !0xF;
+        }
+    }
 }
 
 /// OS interrupt masking (supervisor SPRs the interpreter does not run; no game state): OSDisableInterrupts returns

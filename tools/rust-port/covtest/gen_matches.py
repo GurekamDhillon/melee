@@ -35,6 +35,34 @@ def duel(a, b, lvl=9):
     return [[a, lvl, 0, 0], [b, lvl, 1 if a == b else 0, 1]]
 
 
+def rec1128():
+    """36 matches for content no replay set contains (notes/regress-set.md, set rec1128): the 11 stages never seen
+    (2 minutes), the legal six with items on (very high frequency, 3 minutes), a Pokemon-heavy match on Pokemon
+    Stadium, and Kirby (CPU 9) against each of the 18 characters whose copy makes an item (3 minutes)."""
+    rows = []
+    miss = [(2, 20), (9, 15), (14, 19), (12, 0), (5, 13), (17, 10), (8, 23), (24, 16), (7, 21), (11, 18), (4, 25)]
+    for s, (a, b) in zip([5, 6, 12, 17, 18, 20, 22, 25, 27, 16, 30], miss):
+        c = cfg("rec", duel(a, b), s)
+        c["minutes"] = 2
+        rows.append(c)
+    pairs = [(2, 20), (9, 15), (0, 12), (8, 1), (13, 10), (17, 11)]
+    for s, (a, b) in zip(LEGAL, pairs):
+        c = cfg("rec", duel(a, b), s, items=True)
+        c.update(minutes=3, item_freq=4)
+        rows.append(c)
+    c = cfg("rec", duel(8, 13), 3, items=True)
+    # item_mask=1 << 0x22 (It_Kind_M_Ball) did NOT limit the spawns to Poke Balls (the mask bit order is not ItemKind: only
+    # containers and character items came out), so the Pokemon match is the full item set, 4 minutes, on the Stadium
+    c.update(minutes=4, item_freq=4, id="rec_mario9-pikachu9_ps_pokemon")
+    rows.append(c)
+    stages = [31, 32, 8, 28, 2, 3]
+    for i, v in enumerate([8, 22, 7, 14, 12, 2, 20, 6, 21, 10, 11, 13, 24, 16, 19, 5, 3, 17]):
+        c = cfg("rec", duel(4, v), stages[i % 6])
+        c.update(minutes=3, id=f"rec_kirby9-{CHARS[v]}9_{STAGES[stages[i % 6]]}_copy")
+        rows.append(c)
+    return rows
+
+
 def main():
     out = sys.argv[1]
     sets = sys.argv[sys.argv.index("--sets") + 1].split(",") if "--sets" in sys.argv else ["pairs", "stages", "levels", "items", "doubles"]
@@ -48,6 +76,8 @@ def main():
         rows += [cfg("levels", duel(a, b, l), 32) for l in (1, 3, 5, 7) for a, b in SWEEP[:4]]
     if "items" in sets:
         rows += [cfg("items", duel(a, b), s, items=True) for s in LEGAL for a, b in SWEEP[:4]]
+    if "rec1128" in sets:
+        rows += rec1128()
     if "doubles" in sets:
         teams = [((2, 20), (9, 15)), ((19, 14), (12, 0)), ((10, 17), (5, 13)), ((22, 25), (6, 21))]
         for s in LEGAL:

@@ -18,7 +18,7 @@ pub use melee_core::fp::{fmadds as mtx_madd, force25 as gekko_force25};
 pub fn PSMTXCopy(src: &crate::mtx::Mtx) -> crate::mtx::Mtx {
     melee_core::ct!("PSMTXCopy");
     #[cfg(feature = "referee")]
-    if let Some(r) = crate::referee_leaf::PSMTXCopy(src) {
+    if let Some(r) = crate::referee_leaf::leaf_psmtxcopy(src) {
         return r;
     }
     *src

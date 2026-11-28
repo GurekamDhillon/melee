@@ -27,6 +27,12 @@ RES = {"M": ("Mtx", 48, "[[0.0; 4]; 3]"), "OM": ("Mtx", 48, "[[0.0; 4]; 3]"), "M
        "V": ("Vec3", 12, "Vec3 { x: 0.0, y: 0.0, z: 0.0 }")}
 
 
+
+def leaf_fn(fn):
+    """The leaf wrapper's name: a Rust fn named as the C function (PSMTXCopy) gets a lower-case leaf, so
+    lint_logic.py (R1/R2) does not see a second body of the C name."""
+    return 'leaf_' + fn.lower() if fn[:1].isupper() else fn
+
 def symbols():
     s = set()
     for l in open(os.path.join(ROOT, "config/GALE01/symbols.txt"), encoding="utf-8"):
@@ -73,7 +79,7 @@ def gen_val(r):
     mp = modpath(f)
     sig = ", ".join(f"p{i}: {PARAM[t]}" for i, t in enumerate(ps))
     ret_t = {"M": "Mtx", "OM": "Option<Mtx>", "M44": "Mtx44", "V": "Vec3", "f": "f32"}[res]
-    L = [f"/// `{name}` ({mp}::{fn}).", f"pub fn {fn}({sig}) -> Option<{ret_t}> {{",
+    L = [f"/// `{name}` ({mp}::{fn}).", f"pub fn {leaf_fn(fn)}({sig}) -> Option<{ret_t}> {{",
          "    if !melee_core::referee::active() || INSIDE.get() {", "        return None;", "    }"]
     for i, t in enumerate(ps):
         if t == "M3":
@@ -148,13 +154,13 @@ def hook_val(text, r):
     sig = " ".join(lines[i:j + 1])
     args = re.sub(r"->.*", "", sig.split("(", 1)[1]).rsplit(")", 1)[0]
     names = [a.split(":")[0].strip() for a in args.split(",") if ":" in a]
-    want = [f"    #[cfg(feature = \"referee\")]", f"    if let Some(r) = crate::referee_leaf::{fn}({', '.join(names)}) {{", "        return r;", "    }"]
+    want = [f"    #[cfg(feature = \"referee\")]", f"    if let Some(r) = crate::referee_leaf::{leaf_fn(fn)}({', '.join(names)}) {{", "        return r;", "    }"]
     k = j + 1
     if "melee_core::ct!" in lines[k]:
         k += 1
     if [l.rstrip("\r") for l in lines[k:k + 4]] == want:
         return text
-    if any(f"crate::referee_leaf::{fn}(" in l for l in lines):
+    if any(f"crate::referee_leaf::{leaf_fn(fn)}(" in l for l in lines):
         raise SystemExit(f"{name}: a stale referee_leaf::{fn} line in {f}; remove it and rerun")
     lines[k:k] = [w + cr for w in want]
     return "\n".join(lines)

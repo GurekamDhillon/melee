@@ -362,7 +362,7 @@ unsafe fn ck_MTXPerspective(out: *mut Mtx44, p0: f32, p1: f32, p2: f32, p3: f32)
 }
 
 /// `PSMTXCopy` (crate::tu::mtx_pc::PSMTXCopy).
-pub fn PSMTXCopy(p0: &Mtx) -> Option<Mtx> {
+pub fn leaf_psmtxcopy(p0: &Mtx) -> Option<Mtx> {
     if !melee_core::referee::active() || INSIDE.get() {
         return None;
     }

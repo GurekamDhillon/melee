@@ -105,9 +105,11 @@ def onload_block(cfg):
     a.poke(1, 5, gr + 0x9, 0)
     # GamePrefs: item frequency (0xFF off, 2 medium) and every item switch on
     gp = GAME_PREFS
-    a.poke(1, 5, gp + 0x0, 2 if cfg["items"] else 0xFF)
-    a.poke(4, 5, gp + 0x8, 0xFFFFFFFF)
-    a.poke(4, 5, gp + 0xC, 0xFFFFFFFF)
+    # optional cfg["item_freq"] (0 very low .. 4 very high, default medium) and cfg["item_mask"] (u64, bit = ItemKind)
+    a.poke(1, 5, gp + 0x0, cfg.get("item_freq", 2) if cfg["items"] else 0xFF)
+    mask = cfg.get("item_mask", 0xFFFFFFFFFFFFFFFF)
+    a.poke(4, 5, gp + 0x8, mask >> 32)
+    a.poke(4, 5, gp + 0xC, mask & 0xFFFFFFFF)
     # absolute: the CSS stage id and the preload cache (r6)
     a.w += [addis(6, 0, ha(CSS_STAGE_ID)), addi(6, 6, CSS_STAGE_ID & 0xFFFF)]
     a.poke(2, 6, 0, cfg["stage"])

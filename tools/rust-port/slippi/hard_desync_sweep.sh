@@ -15,7 +15,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mkdir -p "$OUT/tmp"
 export MELEE_WINDOW_UNFOCUSED=1 MELEE_WINDOW_HIDDEN=1 MELEE_INPUT=n MELEE_PAD_IGNORE_ADAPTER=1 MELEE_VOLUME=3
 set -a; [ -f "$W/.env" ] && . "$W/.env"; set +a
-declare -A DIRS=([ext]="$W/scratch/replays-ext" [hero]="$W/_build/replays/hero-2026-11-06" [lunar]="$W/_build/slp" [gang]="$W/Gang-Steals" [lunar2]="$W/_build/replays/lunar-2026-11-20" [v320]="$W/_build/replays/lunar-2026-11-27/v320")
+declare -A DIRS=([ext]="$W/scratch/replays-ext" [hero]="$W/_build/replays/hero-2026-11-06" [lunar]="$W/_build/slp" [gang]="$W/Gang-Steals" [lunar2]="$W/_build/replays/lunar-2026-11-20" [v320]="$W/_build/replays/lunar-2026-11-27/v320" [rec1128]="$W/_build/replays/recorded-2026-11-28")
 one() {
   s=$1; rel=$2; f="$3/$rel"; b="${s}_$(echo "$rel" | tr '/ ' '__')"; b=${b%.slp}
   [ -s "$OUT/tmp/$b.row" ] && [ -s "$OUT/tmp/$b.ck.gz" ] && return 0

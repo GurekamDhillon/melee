@@ -537,6 +537,29 @@ unsafe fn sync(s: &mut St) {
             s.synced.push((a, n, name));
         }
     }
+    // the current camera (cobj.c `current`, .sbss 0x804D765C: HSD_CObjGetCurrent; ftDrawCommon_80080E18's offscreen
+    // test and the KO checks read it): a read-only word holding the native CObj's handle
+    {
+        let c = melee_runtime::tu::cobj::current;
+        let h = sp.handle(c as usize, Some("HSD_CObj")).unwrap_or(0);
+        sp.add_bytes(0x804D_765C, h.to_be_bytes().to_vec());
+        s.ro.push((0x804D_765C, 4, "HSD_CObj current"));
+    }
+    // gm's scene state machine (state_machine, .bss 0x80479D30, 0x14 bytes: Slippi's codes in Fighter_procAnim's tree
+    // read the current major / minor scene): a read-only copy (routing bytes as they are, get_override by its retail
+    // address)
+    {
+        let m = &*core::ptr::addr_of!(melee_world::gm::state_machine);
+        let mut b = vec![0u8; 0x14];
+        let r = |x: &melee_world::gm::routingInfo| [x.curr_mode, x.pending_mode, x.prev_mode, x.curr_state_id, x.prev_state_id, x.next_state_id];
+        b[0..6].copy_from_slice(&r(&m.routing));
+        b[6..12].copy_from_slice(&r(&m.backup_routing));
+        b[12] = m.pending_mode_change;
+        let f = m.get_override.map_or(0, |f| fn_guest(f as usize).unwrap_or(0));
+        b[16..20].copy_from_slice(&f.to_be_bytes());
+        sp.add_bytes(0x8047_9D30, b);
+        s.ro.push((0x8047_9D30, 0x14, "state_machine"));
+    }
     // HSD_AObj's end-callback counters (.sbss 0x804D762C / 0x804D7630: HSD_AObjInitEndCallBack zeroes them,
     // HSD_AObjInterpretAnim counts finished AObjs into the first): native words in place (journaled); the
     // end-callback list head (0x804D7628) read-only

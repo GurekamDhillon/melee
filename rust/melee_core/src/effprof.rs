@@ -41,6 +41,10 @@ mod imp {
 
     struct State {
         fd: i32,
+        /// hybrid PMU type << 32 (read at init: the file read allocates)
+        ext: u64,
+        /// the thread the counters were opened on (the first one to tick); other threads' ticks are not counted
+        owner: i64,
         out: String,
         skip: u64,
         ticks_seen: u64,
@@ -60,6 +64,7 @@ mod imp {
         allocs_arena: u64,
         allocs_sys: u64,
         multiplexed: u64,
+        foreign: u64,
         ticks: u64,
     }
 
@@ -89,13 +94,8 @@ mod imp {
         unsafe { syscall(298, a.as_mut_ptr(), 0i64, -1i64, group as i64, 8u64) as i32 }
     }
 
-    /// Opens the counters on the calling (game) thread. Called once from `main`, before the game arena exists.
-    pub fn init() {
-        let Ok(out) = std::env::var("MELEE_EFFPROF") else { return };
-        if !STATE.load(Relaxed).is_null() {
-            return;
-        }
-        let ext = pmu_type() << 32;
+    /// Opens the counter group on the calling thread (perf counters are per thread). Syscalls only, no allocation.
+    fn open_group(ext: u64) -> i32 {
         let evs: [(u32, u64); NEV] = [
             (0, 1),       // PERF_COUNT_HW_INSTRUCTIONS (leader)
             (0, 0),       // CPU_CYCLES
@@ -106,23 +106,37 @@ mod imp {
         ];
         let lead = open(evs[0].0, evs[0].1 | ext, -1);
         if lead < 0 {
-            eprintln!("effprof: perf_event_open failed (perf_event_paranoid? hybrid PMU?): counters off");
-            return;
+            return -1;
         }
         for &(k, c) in &evs[1..] {
             if open(k, c | ext, lead) < 0 {
-                eprintln!("effprof: perf_event_open failed for a group member: counters off");
-                return;
+                return -1;
             }
         }
-        // PERF_EVENT_IOC_ENABLE on the group
         unsafe extern "C" {
             fn ioctl(fd: i32, req: u64, ...) -> i32;
         }
-        unsafe { ioctl(lead, 0x2400, 1u64) };
+        unsafe { ioctl(lead, 0x2400, 1u64) }; // PERF_EVENT_IOC_ENABLE
+        lead
+    }
+
+    fn tid() -> i64 {
+        unsafe { syscall(186) } // gettid
+    }
+
+    /// Sets up the (system-heap) state. Called once from `main`, before the game arena exists. The counters open on
+    /// the first thread that runs a tick (`golden` ticks on the main thread, `synctest` on a worker).
+    pub fn init() {
+        let Ok(out) = std::env::var("MELEE_EFFPROF") else { return };
+        if !STATE.load(Relaxed).is_null() {
+            return;
+        }
+        let ext = pmu_type() << 32;
         let skip = std::env::var("MELEE_EFFPROF_SKIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
         let s = Box::new(State {
-            fd: lead,
+            fd: -1,
+            ext,
+            owner: 0,
             out,
             skip,
             ticks_seen: 0,
@@ -142,6 +156,7 @@ mod imp {
             allocs_arena: 0,
             allocs_sys: 0,
             multiplexed: 0,
+            foreign: 0,
             ticks: 0,
         });
         STATE.store(Box::into_raw(s), Relaxed);
@@ -177,6 +192,18 @@ mod imp {
 
     pub fn tick_begin() {
         let Some(s) = st() else { return };
+        if s.owner == 0 {
+            s.owner = tid();
+            s.fd = open_group(s.ext);
+            if s.fd < 0 {
+                eprintln!("effprof: perf_event_open failed (perf_event_paranoid? hybrid PMU?): counters off");
+                ON.store(false, Relaxed);
+                return;
+            }
+        } else if tid() != s.owner {
+            s.foreign += 1;
+            return;
+        }
         s.ticks_seen += 1;
         s.counting = s.ticks_seen > s.skip && s.tick_instr.len() < MAX_TICKS;
         s.in_tick = true;
@@ -297,7 +324,7 @@ mod imp {
         use std::fmt::Write;
         let mut o = String::new();
         let n = s.ticks.max(1);
-        let _ = writeln!(o, "# effprof report: user-space counters, {} measured ticks (first {} skipped), {} multiplexed/failed reads, {} cb-table overflows", s.ticks, s.skip, s.multiplexed, s.cb_overflow);
+        let _ = writeln!(o, "# effprof report: user-space counters, {} measured ticks (first {} skipped), {} multiplexed/failed reads, {} cb-table overflows, {} ticks on other threads (not counted)", s.ticks, s.skip, s.multiplexed, s.cb_overflow, s.foreign);
         let _ = writeln!(o, "[events]\t{}", EV_NAMES.join("\t"));
         let _ = writeln!(o, "[regions] per tick averages");
         for r in 0..NREG {

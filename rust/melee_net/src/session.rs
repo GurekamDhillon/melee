@@ -66,6 +66,11 @@ pub trait RbGame {
     /// One logic frame: simulates `frame() + 1` with the session's inputs. `resim` is
     /// `gw_Snap_SessionResim` (side effects such as sound must be gated while it is set).
     fn run_frame(&mut self, inputs: &[Option<RbInput>; SLOTS], resim: bool);
+    /// Called before `run_frame` when the frame about to run is the newest one of this render tick: the one the
+    /// present shows. A rollback in a tick that runs no new frame (a time-sync wait or a stall) ends on a resimulated
+    /// frame; it is still the newest state and must be drawn (a game that skips a resimulated frame's draws would
+    /// otherwise hand the presenter a frame with nothing in it: a black frame). Applies to the next `run_frame` only.
+    fn show_next_frame(&mut self) {}
     /// Diagnostics (MELEE_SYNCTEST_DIFF): print where `a` and `b` differ.
     fn diff_snaps(&self, _a: &Self::Snapshot, _b: &Self::Snapshot) {}
     /// The game could not complete its last frame (native port only: a code path that is not ported
@@ -1283,9 +1288,12 @@ impl<G: RbGame> RbSession<G> {
 /// iterations. Returns the number of logic frames run (0 = stalled or waiting).
 pub fn run_tick<G: RbGame>(s: &mut RbSession<G>, g: &mut G, net_tick: Option<&mut dyn FnMut(&mut RbSession<G>)>) -> i32 {
     let n = s.iterations(g, 1, net_tick);
-    for _ in 0..n {
+    for i in 0..n {
         let resim = s.iter_start(g).unwrap_or(false);
         let inputs = s.frame_inputs();
+        if i == n - 1 {
+            g.show_next_frame();
+        }
         g.run_frame(&inputs, resim);
         s.iter_end(g);
     }
@@ -1374,6 +1382,10 @@ impl<G: RbGame> SyncTest<G> {
                     }
                     self.mismatches.push((fr, full1, full2, cur1, cur2));
                 }
+            }
+            if fr == target - 1 {
+                // the tick's newest frame (what a windowed synctest presents): drawn, as run_tick's
+                g.show_next_frame();
             }
             g.run_frame(&inp, true);
             fr += 1;

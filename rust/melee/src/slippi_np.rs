@@ -289,6 +289,16 @@ fn pair_with(args: &[String], max_s: u64, stop: Option<&std::sync::atomic::Atomi
     // Windows host, two LAN boxes): ws:// to a private literal IPv4, sockets bound to every interface
     let lan = !real && args.iter().any(|a| a == "--mm-lan");
     let mm_bind_ip: u32 = if real || lan { 0 } else { 0x7F000001 };
+    // test hook (loopback mock only): MELEE_SLIPPI_TEST_BIND_IP=127.0.0.2 binds the set's link at another loopback
+    // address than 127.0.0.1, as a real-net set's is on 0.0.0.0 (no wildcard bind: no Firewall prompt;
+    // menu_rematch_three.sh --realnet-bind, with mock_mm.py --reach)
+    let mm_bind_ip = match std::env::var("MELEE_SLIPPI_TEST_BIND_IP").ok().and_then(|v| v.parse::<std::net::Ipv4Addr>().ok()) {
+        Some(ip) if !real && !lan && ip.is_loopback() && arg(args, "--mm").is_some() => {
+            eprintln!("slippi: test bind address {ip} (MELEE_SLIPPI_TEST_BIND_IP)");
+            u32::from(ip)
+        }
+        _ => mm_bind_ip,
+    };
     let (decider, local_port, remote_port, peer, opp_code, fallback) = if let Some(url) = arg(args, "--mm") {
         let mut code = arg(args, "--code").unwrap_or_else(|| "RUST#001".into());
         let (mut uid, mut play_key, mut display) = (format!("local-test-{}", code.replace('#', "-")), String::new(), arg(args, "--name").unwrap_or_else(|| "Rust".into()));

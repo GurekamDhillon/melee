@@ -141,6 +141,12 @@ pub fn start_rematch() -> Option<i32> {
     let max_s: u64 = std::env::var("MELEE_SLIPPI_NP_MAX_SECONDS").ok().and_then(|v| v.parse().ok()).unwrap_or(600);
     eprintln!("online css: rematch: game {} against {}, last game {}", game + 1, if opp.is_empty() { "?" } else { &opp }, ["none", "won", "lost"][winner.min(2) as usize]);
     std::thread::spawn(move || {
+        // test hook (menu_rematch_three.sh --start-early): the take-over waits, so the select's Start lands while the
+        // link is still connecting (connection 3), as a slow take-over on a real network can let it
+        if let Some(ms) = std::env::var("MELEE_SLIPPI_TEST_REMATCH_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
+            eprintln!("online css: rematch: the take-over waits {ms} ms (MELEE_SLIPPI_TEST_REMATCH_DELAY_MS)");
+            std::thread::sleep(Duration::from_millis(ms.min(10_000)));
+        }
         let mut a: Vec<String> = vec!["--peer".into(), peer, "--local-port".into(), local_port.to_string()];
         if decider {
             a.push("--host".into());

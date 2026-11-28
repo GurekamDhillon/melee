@@ -55,7 +55,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$here/run_dol
   | sed 's/^/oracle: /' &
 if [ "$RUNS" -ge 2 ]; then
   mkdir -p "$OUT/run2"
-  powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$here/run_dolphin.ps1")" -Slp "$SLPW" \
+  # its own throwaway user dir: two runs sharing one Dolphin user dir is not an independent nondeterminism check
+  DOLPHIN_USER_DIR="$(cygpath -w "$OUT/run2/user" 2>/dev/null || echo "$OUT/run2/user")" powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$here/run_dolphin.ps1")" -Slp "$SLPW" \
     -Out "$(cygpath -w "$OUT/run2" 2>/dev/null || echo "$OUT/run2")" > /dev/null 2>&1 &
 fi
 wait

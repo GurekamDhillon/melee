@@ -146,3 +146,20 @@ pub fn set_start_seconds(seconds: u32) {
         c.state.timer_seconds = seconds;
     }
 }
+
+/// The match block's game end id (`0x8046B6A0 + 0x8`, `VsSceneState::match_result`): 0 while the game goes on.
+/// StartEngineLoop.asm's game-over check reads it before each engine frame.
+pub fn game_end_id() -> u8 {
+    unsafe { (*core::ptr::addr_of!(melee_runtime::tu::gmvs_state::controller)).state.match_result }
+}
+
+/// The LRAS initiator a replay's Game End carries (Recording's game end: the match block's pauser, `0x8046B6A0 + 0x1`,
+/// when the exit type is 7), else -1.
+pub fn lras_initiator() -> i8 {
+    let c = unsafe { &*core::ptr::addr_of!(melee_runtime::tu::gmvs_state::controller) };
+    if c.state.match_result == melee_core::slippi_online::END_GAME_EXIT_LRAS {
+        c.state.pauser
+    } else {
+        -1
+    }
+}

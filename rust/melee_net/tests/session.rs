@@ -429,3 +429,50 @@ fn two_peers_over_gw_net() {
         eprintln!("net loss {loss} jitter {jitter} base {base}: host {:?} guest {:?}", sa, sb);
     }
 }
+
+/// Slippi online's game over (StartEngineLoop.asm ODB_IS_GAME_OVER; TriggerSendInput.asm ignores SKIP_INPUT and loads
+/// stale inputs once it is set): the session runs on without the peer's inputs and never rolls back. Without it a
+/// peer that left the scene during GAME! stalls the match at the rollback window (Nov 27, batch 1 sets 10 and 11).
+#[test]
+fn game_over_runs_on_without_the_peer_and_never_rolls_back() {
+    let _g = GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
+    let cfg = RbConfig { net: true, src: InputSource::PadGen, gen_seed: 5, local_port: 0, delay: 0, ..RbConfig::default() };
+    let mut m = Match::new();
+    let mut s: RbSession<Match> = RbSession::new(cfg);
+    s.scene_begin(2);
+    let last = FIRST + 100;
+    // the peer's inputs arrive a few frames ahead (the ring takes no more than it holds), through `last`
+    let mut sent = FIRST - 1;
+    // run until the session stops advancing (the rollback window past the peer's last input)
+    let (mut prev, mut still) = (i32::MIN, 0);
+    for _ in 0..3000 {
+        while sent < last && sent < s.current_frame() + 4 {
+            sent += 1;
+            s.submit_remote_input(2, sent, &rb_gen(5, 2, sent));
+        }
+        run_tick(&mut s, &mut m, None);
+        if s.current_frame() == prev {
+            still += 1;
+            if still > 30 {
+                break;
+            }
+        } else {
+            (prev, still) = (s.current_frame(), 0);
+        }
+    }
+    let stalled = s.current_frame();
+    assert!(stalled > last && stalled <= last + 8, "stalled at {stalled}, the peer's last input {last}");
+    s.game_over = true;
+    for _ in 0..100 {
+        run_tick(&mut s, &mut m, None);
+    }
+    assert_eq!(s.current_frame(), stalled + 100, "the game over still waits for the peer");
+    // a late input that differs from the prediction changes nothing any more
+    let rb = s.stats.rollbacks;
+    let mut late = rb_gen(6, 2, last + 3);
+    late.buttons ^= 0x100;
+    s.submit_remote_input(2, last + 3, &late);
+    run_tick(&mut s, &mut m, None);
+    assert_eq!(s.stats.rollbacks, rb, "rolled back after the game was over");
+    assert_eq!(s.current_frame(), stalled + 101);
+}

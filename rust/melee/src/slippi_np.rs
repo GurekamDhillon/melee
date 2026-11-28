@@ -420,6 +420,8 @@ fn pair_with(args: &[String], max_s: u64, stop: Option<&std::sync::atomic::Atomi
 
 pub fn establish(args: &[String], t0: Instant, max_s: u64) -> Result<Linked, LinkErr> {
     let l = establish_inner(args, t0, max_s)?;
+    // InitPause.asm ClientPause's ODB_LOCAL_PLAYER_INDEX (this side's client pause)
+    melee_core::slippi_online::set_local_port(l.local_port as i8);
     crate::desynccap::set_match(crate::desynccap::MatchInfo { decider: l.decider, local_port: l.local_port, remote_port: l.remote_port, by_port: l.by_port, rng_offset: l.rng_offset, scene: l.scene.clone(), stage: l.stage });
     Ok(l)
 }
@@ -721,7 +723,7 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
                 Some(t) => (t.elapsed(), silence_s),
                 None => (loop_t.elapsed(), first_pad_s),
             };
-            if since > Duration::from_secs(lim) && finals.keys().next_back().map_or(true, |&k| k < frames) {
+            if since > Duration::from_secs(lim) && !s.game_over && finals.keys().next_back().map_or(true, |&k| k < frames) {
                 eprintln!(
                     "melee: {tag}: no pads from the peer for {} s ({}; link {:?}, ping {} us (pad acks {} us), pads received {}) at online frame {}: giving up",
                     since.as_secs(),
@@ -787,6 +789,10 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
         run_tick(&mut s, &mut game, None);
         if extra > 0 && s.current_frame() > f {
             run_tick(&mut s, &mut game, None);
+        }
+        // StartEngineLoop.asm ODB_IS_GAME_OVER: the GAME! screen plays out on this side's clock, without the peer's pads
+        if !s.game_over && (game.slippi_over.over || cl.has_next_selections()) {
+            s.game_over = true;
         }
         if recovery.is_some() && online(s.current_frame()) >= 150 && !recovery_logged {
             recovery_logged = true;

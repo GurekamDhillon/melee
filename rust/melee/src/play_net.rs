@@ -173,6 +173,9 @@ pub struct SlippiSim {
     /// a Hard desync was detected: the game ends as a quit-out by this player (`FN_END_GAME`), the writes repeated on
     /// every frame run (a rollback load rewinds them)
     pub hard_end: Option<i8>,
+    /// StartEngineLoop.asm's game-over check (ODB_GAME_END_FRAME / ODB_IS_GAME_OVER): run before every frame,
+    /// resimulated ones included, and never rewound; once over, the session neither stalls nor rolls back
+    pub over: melee_core::slippi_online::GameOverWatch,
     /// byte 8 of each port's pad per session frame (a missing or predicted pad counts 0)
     pub bits: std::collections::BTreeMap<i32, [u8; 4]>,
     /// each port's external character, for the seed-bit mix
@@ -404,6 +407,15 @@ impl RbGame for ModesGame {
         crate::slp_export::begin_frame(self.frame() + 1, &p);
         if let Some(pauser) = self.slippi.as_ref().and_then(|sl| sl.hard_end) {
             melee_fighter::slippi_online::end_game_now(pauser);
+        }
+        if self.slippi.is_some() {
+            let of = self.frame() + 1 - FIRST + 1;
+            let id = melee_fighter::slippi_online::game_end_id();
+            let _s = melee_engine::arena::SysScope::enter();
+            let sl = self.slippi.as_mut().unwrap();
+            if sl.over.frame(of, id) {
+                log(&format!("netplay: Slippi: the game is over at online frame {of} (game end id {id} since frame {}): no more stalls or rollbacks", sl.over.end_frame));
+            }
         }
         self.step(p);
         crate::slp_export::end_frame();
@@ -1965,6 +1977,8 @@ pub struct SlippiRun {
     /// rollback snapshot covers every static, so a static flag rewinds with the game and logs again)
     start_at: Option<i32>,
     start_logged: bool,
+    /// test hook `MELEE_NP_LRAS_AT=N`: this side's client pause, then L+R+A+Start (a quit-out)
+    lras_at: Option<i32>,
     done_at: Option<Instant>,
     /// tick work (poll + session frames + send): max, and ticks over 16 ms
     work_max_us: u64,
@@ -2063,6 +2077,7 @@ impl NetDriver {
             padgen: arg(&sub, "--padgen").and_then(|v| v.parse().ok()),
             start_at: std::env::var("MELEE_NP_START_AT").ok().and_then(|v| v.parse().ok()),
             start_logged: false,
+            lras_at: std::env::var("MELEE_NP_LRAS_AT").ok().and_then(|v| v.parse().ok()),
             done_at: None,
             work_max_us: 0,
             work_slow: 0,
@@ -2123,6 +2138,9 @@ impl NetDriver {
         let mut s = self.sess.borrow_mut();
         let (lp, rp) = (sr.local_port as usize, sr.remote_port as usize);
         let mut err: Option<String> = None;
+        // the game is over for good (StartEngineLoop.asm ODB_IS_GAME_OVER), or the peer has moved on (its next lock-in is
+        // held): the peer may leave the scene before our GAME! ends, so silence or its leaving is the end, not an error
+        let over = g.slippi.as_ref().is_some_and(|sl| sl.over.over) || sr.link.has_next_selections();
         sr.link.poll();
         while let Some(n) = sr.link.next_note() {
             match n {
@@ -2143,14 +2161,16 @@ impl NetDriver {
                     }
                 }
                 Note::Disconnected { reason } => {
-                    if sr.done_at.is_none() {
+                    if over && sr.done_at.is_none() {
+                        log(&format!("netplay {tag}: the peer left after the game was over (reason {reason}); our GAME! goes on"));
+                    } else if sr.done_at.is_none() {
                         err = Some(format!("the peer disconnected (reason {reason})"));
                     }
                 }
                 _ => {}
             }
         }
-        if err.is_none() && sr.done_at.is_none() && matches!(sr.link.status, Status::Failed | Status::Disconnected) {
+        if err.is_none() && sr.done_at.is_none() && !over && matches!(sr.link.status, Status::Failed | Status::Disconnected) {
             err = Some(format!("link {:?}", sr.link.status));
         }
         // a peer still loading gets FIRST_PAD_S (the start hold waits for it); after its first pad, SILENCE_S
@@ -2159,7 +2179,7 @@ impl NetDriver {
             Some(t) => t.elapsed() > Duration::from_secs(quiet_s),
             None => sr.loop_t.is_some_and(|t| t.elapsed() > Duration::from_secs(first_s)),
         };
-        if err.is_none() && silent && sr.done_at.is_none() {
+        if err.is_none() && silent && sr.done_at.is_none() && !over {
             err = Some("no pads from the peer".into());
         }
         if self.started_at.is_none() && sr.last_rx.is_some() {
@@ -2196,6 +2216,24 @@ impl NetDriver {
                 i.buttons |= 0x1000;
                 if !std::mem::replace(&mut sr.start_logged, true) {
                     log(&format!("netplay {tag}: MELEE_NP_START_AT: Start held on online frames {n}..{}", n + 3));
+                }
+            }
+            // test hook: MELEE_NP_LRAS_AT=N quits the game through the client pause (InitPause.asm ClientPause): Start on
+            // online frames N..N+3 (this side's view pauses), then L+R+A held from N+30 and Start with them from N+40 to
+            // N+100 (the quit-out on the synced pads); the generated pads are replaced by these for N..N+100
+            if let Some(n) = sr.lras_at.filter(|&n| (n..=n + 100).contains(&online(ff))) {
+                let k = online(ff) - n;
+                i = melee_net::session::rb_neutral_raw();
+                if k < 4 || k >= 40 {
+                    i.buttons |= 0x1000;
+                }
+                if k >= 30 {
+                    i.buttons |= 0x0160;
+                    i.pad_l = 255;
+                    i.pad_r = 255;
+                }
+                if k == 0 {
+                    log(&format!("netplay {tag}: MELEE_NP_LRAS_AT: client pause at online frame {n}, L+R+A from {}, Start from {}", n + 30, n + 40));
                 }
             }
             s.submit_local_input(lp * 2, ff, &i);
@@ -2237,6 +2275,12 @@ impl NetDriver {
             // behind the peer: one extra frame this tick (only when this tick ran its new frame)
             if extra > 0 && s.current_frame() > f {
                 run_tick(&mut s, &mut **g, None);
+            }
+            if !s.game_over && over {
+                s.game_over = true;
+                if !g.slippi.as_ref().is_some_and(|sl| sl.over.over) {
+                    log(&format!("netplay {tag}: the peer locked in for the next game before our game was over (online frame {}): playing out the end without its pads", online(s.current_frame())));
+                }
             }
         }
         let conf = s.confirmed_frame();

@@ -41,6 +41,8 @@ struct Pending {
     pre: Vec<Pre>,
     post: Vec<Vec<u8>>,
     seen: Vec<(u8, u8, f32, u8)>,
+    /// the match block's LRAS initiator after the frame (-1 unless the exit type is 7)
+    lras: i8,
 }
 
 struct Match {
@@ -64,6 +66,8 @@ struct Match {
     start_frame: i32,
     pending: std::collections::BTreeMap<i32, Pending>,
     seen: Vec<(u8, u8, f32, u8)>,
+    /// the Game End's LRAS initiator as of the newest confirmed frame (a rollback run); None: read it at the end
+    lras: Option<i8>,
 }
 
 pub struct Exporter {
@@ -288,7 +292,7 @@ impl Exporter {
             *p = gi[0x61 + 0x24 * i] != 3;
         }
         let timed = gi[0] & 3 == 2;
-        self.m = Some(Match { raw, frame: -124, present, timer_secs: sm.rules.time_limit, timed, start_at: iso_now(), started: false, seed_at_tick: 0, pads: [melee_types::PADStatus::zeroed(); 4], pre: Vec::new(), post: Vec::new(), chars: Default::default(), last: [None; 4], frames: 0, start_frame: self.cur, pending: Default::default(), seen: Vec::new() });
+        self.m = Some(Match { raw, frame: -124, present, timer_secs: sm.rules.time_limit, timed, start_at: iso_now(), started: false, seed_at_tick: 0, pads: [melee_types::PADStatus::zeroed(); 4], pre: Vec::new(), post: Vec::new(), chars: Default::default(), last: [None; 4], frames: 0, start_frame: self.cur, pending: Default::default(), seen: Vec::new(), lras: None });
     }
 
     /// The file's bytes for the match `m` (Game End appended to `m.raw`; `spectate`: also tells the spectator feed).
@@ -312,7 +316,12 @@ impl Exporter {
         for (k, &p) in order.iter().enumerate() {
             place[p] = k as i8;
         }
-        let end = [0x39, method, 0xFF, place[0] as u8, place[1] as u8, place[2] as u8, place[3] as u8];
+        // Slippi's Game End carries who quit (an L+R+A+Start quit-out, or Slippi's own end on a Hard desync): the match
+        // block's pauser when the exit type is 7, else -1
+        // (the quit-out's own frame is the file's last, or one past it: the match block as the game ended says who quit when
+        // no recorded frame has it yet)
+        let lras = if method == 7 { Some(m.lras.unwrap_or(-1)).filter(|&l| l >= 0).unwrap_or_else(melee_fighter::slippi_online::lras_initiator) } else { -1 };
+        let end = [0x39, method, lras as u8, place[0] as u8, place[1] as u8, place[2] as u8, place[3] as u8];
         m.raw.extend_from_slice(&end);
         if spectate {
             crate::live_out::game_end(&end);
@@ -596,7 +605,7 @@ pub fn end_frame() {
     if m.pre.is_empty() {
         return;
     }
-    let p = Pending { seed: online_frame_seed().unwrap_or(m.seed_at_tick), pre: std::mem::take(&mut m.pre), post: std::mem::take(&mut m.post), seen: std::mem::take(&mut m.seen) };
+    let p = Pending { seed: online_frame_seed().unwrap_or(m.seed_at_tick), pre: std::mem::take(&mut m.pre), post: std::mem::take(&mut m.post), seen: std::mem::take(&mut m.seen), lras: melee_fighter::slippi_online::lras_initiator() };
     m.pending.insert(cur, p);
 }
 
@@ -612,6 +621,7 @@ pub fn confirm(upto: i32) {
         let p = e.remove();
         note_seen(m, &p.seen);
         m.seed_at_tick = p.seed;
+        m.lras = Some(p.lras);
         m.pre = p.pre;
         m.post = p.post;
         flush_frame(m);

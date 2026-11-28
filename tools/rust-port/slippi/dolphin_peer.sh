@@ -5,12 +5,14 @@
 #
 #   dolphin_peer.sh OUTDIR [--exe MELEE.EXE] [--dolphin-dir D] [--ours CHAR] [--theirs CHAR] [--stage 0x20]
 #                   [--rtt-ms N] [--jitter-ms N] [--loss-pct P] [--games N] [--game-frames N] [--decider engine|dolphin]
-#                   [--mm-port P] [--seed S] [--name TAG]
+#                   [--mm-port P] [--seed S] [--name TAG] [--ours-lras N]
 #
 # --rtt-ms is the round trip the relay adds (half of it each way); --jitter-ms adds 0..N ms per datagram, each way (it
 # reorders datagrams); --game-frames N with --end sd (default): after N in-game frames of random play Dolphin's player
 # runs off the stage until it is out of stocks (a normal game end, a few stocks lost in seconds); --end lras: it holds
-# L+R+A+Start instead (Slippi's client pause quit-out, which disconnects); 0 frames: play each game out. --decider: the mock makes the first queued player the host (Slippi's decider).
+# L+R+A+Start instead (Slippi's client pause quit-out: the game ends for both sides); 0 frames: play each game out.
+# --ours-lras N: our side quits instead, through its client pause, at online frame N of each game (MELEE_NP_LRAS_AT).
+# TITLE_PREFIX (env) names our window ("<prefix>: <scenario>", default "dolphinpeer agent"). --decider: the mock makes the first queued player the host (Slippi's decider).
 # Characters are dolphin_drive.py CSS names (falco, ylink, ics, fox, marth, ...); stage an external stage id (the mock's
 # stage list holds only it, so the Unranked random stage is that one).
 #
@@ -32,13 +34,13 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; repo="$(cd "$here/../../..
 ws="${GW_WORKSPACE:-E:/Projects/Melee Workspace}"
 O=$1; shift; mkdir -p "$O"; O="$(cd "$O" && pwd)"
 exe="${EXE:-$ws/_build/dolphinpeer/melee.exe}"; ddir="${DOLPHIN_DIR:-$ws/_build/dolphin-peer}"
-ours=fox; theirs=falco; stage=0x20; rtt=0; jit=0; loss=0; games=3; gframes=0; decider=dolphin; mmp=43500; seed=1; tag=""; endhow=sd
+ours=fox; theirs=falco; stage=0x20; rtt=0; jit=0; loss=0; games=3; gframes=0; decider=dolphin; mmp=43500; seed=1; tag=""; endhow=sd; ours_lras=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --exe) exe=$2; shift ;; --dolphin-dir) ddir=$2; shift ;; --ours) ours=$2; shift ;; --theirs) theirs=$2; shift ;;
     --stage) stage=$2; shift ;; --rtt-ms) rtt=$2; shift ;; --jitter-ms) jit=$2; shift ;; --loss-pct) loss=$2; shift ;;
     --games) games=$2; shift ;; --game-frames) gframes=$2; shift ;; --decider) decider=$2; shift ;;
-    --mm-port) mmp=$2; shift ;; --seed) seed=$2; shift ;; --name) tag=$2; shift ;; --end) endhow=$2; shift ;;
+    --mm-port) mmp=$2; shift ;; --seed) seed=$2; shift ;; --name) tag=$2; shift ;; --end) endhow=$2; shift ;; --ours-lras) ours_lras=$2; shift ;;
     *) echo "dolphin_peer: unknown option $1" >&2; exit 2 ;;
   esac; shift
 done
@@ -159,7 +161,7 @@ start_ours() {
   python -I "$here/dolphin_peer_pads.py" "$ours" "$O" || exit 2
   local setpads=(); for g in $(seq 2 $((games + 1))); do setpads+=("MELEE_SLIPPI_SET_PAD_SCRIPT_G$g=$O/pads_gn.txt"); done
   ( cd "$repo/rust" && env "${setpads[@]}" GW_ISO_VANILLA="$iso" MELEE_INPUT=n MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_HIDDEN=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_VOLUME=3 \
-    MELEE_KEYBOARD=0 MELEE_RETAIL_FIRST=1 MELEE_CARD=0 MELEE_WINDOW_TITLE="dolphinpeer agent: $scen" \
+    MELEE_KEYBOARD=0 MELEE_RETAIL_FIRST=1 MELEE_CARD=0 MELEE_WINDOW_TITLE="${TITLE_PREFIX:-dolphinpeer agent}: $scen" ${ours_lras:+MELEE_NP_LRAS_AT=$ours_lras} \
     MELEE_PAD_SCRIPT="$O/pads_g1.txt" \
     MELEE_SLIPPI_SET_GAMES=$((games + 1)) MELEE_SLIPPI_MM_URL="ws://127.0.0.1:$mmp/v1/queue" MELEE_SLIPPI_NP_PORT=$((mmp + 100)) \
     MELEE_SLIPPI_TEST_CODE="OURS#001" MELEE_SLIPPI_NP_OUT="$O/ours.csv" MELEE_SLIPPI_NP_MAX_SECONDS=900 MELEE_SLIPPI_NP_PADGEN=$seed \
@@ -171,6 +173,8 @@ netwatch() {  # every TCP connection and UDP endpoint of this run's processes, e
   while true; do
     local ps; ps="$(ours_pids) $dpid"
     ps=$(echo $ps | tr ' ' ',')
+    # this run's processes at below-normal priority (Dolphin is started so; our build is lowered here)
+    [ -n "$ps" ] && powershell -NoProfile -Command "foreach (\$id in @($ps)) { try { \$p = Get-Process -Id \$id -ErrorAction Stop; if (\$p.PriorityClass -ne 'BelowNormal') { \$p.PriorityClass = 'BelowNormal' } } catch {} }" > /dev/null 2>&1
     [ -n "$ps" ] && powershell -NoProfile -Command "\$t=Get-Date -Format HH:mm:ss; foreach (\$id in @($ps)) { Get-NetTCPConnection -OwningProcess \$id -ErrorAction SilentlyContinue | ForEach-Object { \"\$t pid \$id TCP \$(\$_.LocalAddress):\$(\$_.LocalPort) -> \$(\$_.RemoteAddress):\$(\$_.RemotePort) \$(\$_.State)\" }; Get-NetUDPEndpoint -OwningProcess \$id -ErrorAction SilentlyContinue | ForEach-Object { \"\$t pid \$id UDP \$(\$_.LocalAddress):\$(\$_.LocalPort)\" } }" 2>/dev/null | tr -d '\r'
     sleep 2
   done

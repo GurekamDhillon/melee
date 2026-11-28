@@ -24,7 +24,7 @@ games() { powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter 
 sleep 2
 side() { # side NAME CODE NPPORT SCRIPT BACKSCRIPT LINGER
   local s; s=$(echo $1 | tr AB ab)
-  ( cd "$repo/rust" && MELEE_WINDOW_TITLE="rematch agent: $1 three-game set" MELEE_RETAIL_FIRST=1 MELEE_CARD=0 MELEE_PAD_SCRIPT="$4" \
+  ( cd "$repo/rust" && MELEE_WINDOW_TITLE="${TITLE_PREFIX:-rematch agent}: $1 three-game set" MELEE_RETAIL_FIRST=1 MELEE_CARD=0 MELEE_PAD_SCRIPT="$4" \
     MELEE_SLIPPI_SET_PAD_SCRIPT_G2="$5" MELEE_SLIPPI_SET_PAD_SCRIPT_G3="$5" MELEE_SLIPPI_SET_GAMES=4 MELEE_SLIPPI_SET_MAX_FRAMES=1500 \
     MELEE_SLIPPI_TEST_STOCKS=$stocks MELEE_SLIPPI_TEST_LINGER_MS=$6 \
     MELEE_SLIPPI_MM_URL="ws://127.0.0.1:$mmp/v1/queue" MELEE_SLIPPI_NP_PORT=$3 MELEE_SLIPPI_TEST_CODE="$2" \

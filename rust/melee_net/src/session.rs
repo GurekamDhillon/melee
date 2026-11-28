@@ -471,6 +471,11 @@ pub struct RbSession<G: RbGame> {
     /// run until it clears, so the match starts in step with a peer still loading instead of running into the
     /// rollback limit a few frames in (local pacing only; the pads sent are unchanged).
     pub start_hold: bool,
+    /// Set by the caller once the game is over for good (Slippi online: StartEngineLoop.asm's ODB_IS_GAME_OVER, the
+    /// game end id held for more than ROLLBACK_MAX_FRAME_COUNT frames): from then on the session runs every frame
+    /// without waiting for the peer's inputs (TriggerSendInput.asm ignores SKIP_INPUT) and never rolls back (it plays
+    /// on stale inputs), so the GAME! screen ends on this side's own clock even when the peer has left the scene.
+    pub game_over: bool,
 }
 
 /// Early-input prediction statistics (this match).
@@ -536,6 +541,7 @@ impl<G: RbGame> RbSession<G> {
             hint_trust: [crate::early::Trust::default(); SLOTS],
             hint_stats: HintStats::default(),
             start_hold: false,
+            game_over: false,
         }
     }
 
@@ -573,6 +579,7 @@ impl<G: RbGame> RbSession<G> {
             self.newest = i32::MIN;
             self.prev_idle = false;
             self.first_wrong = NONE;
+            self.game_over = false;
             self.plan = Plan::default();
             self.pend.clear();
             self.latch = [Latch::default(); 4];
@@ -1035,6 +1042,10 @@ impl<G: RbGame> RbSession<G> {
             self.conf_seen = (conf, Some(std::time::Instant::now()));
         }
         self.plan = Plan { n, new_frame: true, ..Plan::default() };
+        if self.first_wrong != NONE && self.game_over {
+            // the game is over: a late input changes nothing any more (Slippi: no rollback once ODB_IS_GAME_OVER)
+            self.first_wrong = NONE;
+        }
         if self.first_wrong != NONE {
             let f = self.first_wrong;
             self.first_wrong = NONE;
@@ -1048,7 +1059,7 @@ impl<G: RbGame> RbSession<G> {
                 }
             }
         }
-        if frame >= FIRST && (n - conf > self.cfg.maxb || (n > self.last && conf < self.last)) {
+        if frame >= FIRST && !self.game_over && (n - conf > self.cfg.maxb || (n > self.last && conf < self.last)) {
             self.plan.new_frame = false;
             // before the peer's first input (conf still at the delay's neutral frames) the window-full wait is the
             // peer still loading the stage, as Slippi Dolphin's skipped frames at the start: counted as the start

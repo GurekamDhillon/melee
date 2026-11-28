@@ -818,6 +818,11 @@ impl Client {
     /// The match is over and the link stays for the set's next game (Slippi Dolphin keeps one client through a Direct
     /// set): the next selections are the opponent's next lock-in, not a restarted peer, and the opponent's link going
     /// down is no longer the match's.
+    /// The opponent's next lock-in arrived during this match and is held: its game is over and it is on its select.
+    pub fn has_next_selections(&self) -> bool {
+        self.next_selections.is_some()
+    }
+
     pub fn end_game(&mut self) {
         self.in_game = false;
         if let Some(s) = self.next_selections.take() {

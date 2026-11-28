@@ -309,6 +309,65 @@ impl DesyncWatch {
 pub const END_GAME_EXIT_LRAS: u8 = 7;
 pub const END_GAME_THINK_FRAMES: u8 = 90;
 
+/// `ClientPause_Paused_Disconnect` (InitPause.asm): a player's L+R+A+Start quit-out writes the same three fields as
+/// `FN_END_GAME`, with this GAME! think maximum (0x1E; vanilla 0x6E).
+pub const LRAS_THINK_FRAMES: u8 = 0x1E;
+
+/// `ROLLBACK_MAX_FRAME_COUNT` (Online.s).
+pub const ROLLBACK_MAX_FRAME_COUNT: i32 = 7;
+
+/// The quit-out combination `ClientPause` checks on each human port's held buttons (`HSD_PadMasterStatus[port].button`,
+/// 0x804C1FAC): L 0x40, R 0x20 and A 0x100 held, and Start 0x1000 held.
+pub fn is_lras(held: u32) -> bool {
+    held & 0x1160 == 0x1160
+}
+
+/// `ODB_LOCAL_PLAYER_INDEX` for the client pause (`ClientPause` reads the local player's pads to pause and unpause
+/// this side's view only): the local port, -1 when unknown (a replay, a headless tool), which leaves only the quit-out.
+/// Constant through a match.
+static LOCAL_PORT: core::sync::atomic::AtomicI8 = core::sync::atomic::AtomicI8::new(-1);
+
+pub fn set_local_port(port: i8) {
+    LOCAL_PORT.store(port, core::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn local_port() -> i8 {
+    LOCAL_PORT.load(core::sync::atomic::Ordering::Relaxed)
+}
+
+/// StartEngineLoop.asm's "Check if game has ended" (`ODB_GAME_END_FRAME`, `ODB_IS_GAME_OVER`): kept outside the
+/// rolled-back state, as the ODB is. Each engine frame, before it runs, with the match block's game end id
+/// (`0x8046B6A0 + 0x8`, `VsSceneState::match_result`): 0 clears the end frame; otherwise the first such frame is the
+/// end frame, and once the frame is more than [`ROLLBACK_MAX_FRAME_COUNT`] past it the game is over for good. From
+/// then on Slippi neither stalls for the remote's inputs (TriggerSendInput.asm `SKIP_INPUT`) nor rolls back (it plays
+/// the GAME! screen on stale inputs): the end is a legitimate completion and the remote may have left the scene.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct GameOverWatch {
+    pub end_frame: i32,
+    pub over: bool,
+}
+
+impl GameOverWatch {
+    /// The check for engine frame `frame` (> 0). True on the frame the game becomes over.
+    pub fn frame(&mut self, frame: i32, game_end_id: u8) -> bool {
+        if self.over {
+            return false;
+        }
+        if game_end_id == 0 {
+            self.end_frame = 0;
+            return false;
+        }
+        if self.end_frame == 0 {
+            self.end_frame = frame;
+        }
+        if frame - self.end_frame <= ROLLBACK_MAX_FRAME_COUNT {
+            return false;
+        }
+        self.over = true;
+        true
+    }
+}
+
 /// Per-game state (the ODB fields the seed uses).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct State {
@@ -370,6 +429,34 @@ mod tests {
             s.fighters[j] = SyncedFighter { stocks: st[j], percent: pc[j] };
         }
         s
+    }
+
+    #[test]
+    fn lras_mask_is_client_pauses() {
+        assert!(is_lras(0x1160));
+        assert!(is_lras(0x1F7F));
+        assert!(!is_lras(0x0160)); // no Start
+        assert!(!is_lras(0x1120)); // no L
+        assert!(!is_lras(0x1060)); // no A
+    }
+
+    #[test]
+    fn game_over_after_the_rollback_window() {
+        let mut w = GameOverWatch::default();
+        assert!(!w.frame(100, 0));
+        // the end id appears at 101; a rollback that clears it resets the end frame
+        assert!(!w.frame(101, 2));
+        assert!(!w.frame(102, 0));
+        assert_eq!(w.end_frame, 0);
+        assert!(!w.frame(103, 2));
+        for f in 104..=110 {
+            assert!(!w.frame(f, 2), "frame {f}");
+        }
+        // 111 - 103 = 8 > 7: over, once, and it stays over whatever the state says
+        assert!(w.frame(111, 2));
+        assert!(w.over);
+        assert!(!w.frame(112, 0));
+        assert!(w.over);
     }
 
     #[test]

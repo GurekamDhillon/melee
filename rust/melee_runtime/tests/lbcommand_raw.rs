@@ -1,13 +1,30 @@
 //! lbcommand.c over a raw command stream: 4-byte big-endian words in memory below 4 GiB (as the archive host lays
 //! fighter / item / effect scripts out), jump targets as 32-bit guest addresses. `tu_lbcommand.rs` (the C oracle) walks
 //! native 8-byte `CmdUnion` arrays and is ignored: the C build's pointer-bearing union cannot have the raw stream's layout.
-#![cfg(windows)]
+#![cfg(any(windows, target_os = "linux"))]
 use core::ffi::c_void;
 use melee_runtime::tu::lbcommand::Command_Execute;
 use melee_types::*;
 
+#[cfg(windows)]
 extern "system" {
     fn VirtualAlloc(addr: *mut c_void, size: usize, ty: u32, prot: u32) -> *mut c_void;
+}
+#[cfg(target_os = "linux")]
+extern "C" {
+    fn mmap(addr: *mut c_void, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> *mut c_void;
+}
+
+/// 4 KiB of read-write memory at or near `hint`, or null.
+unsafe fn low_page(hint: usize) -> *mut c_void {
+    #[cfg(windows)]
+    return VirtualAlloc(hint as *mut c_void, 4096, 0x3000, 0x04);
+    #[cfg(target_os = "linux")]
+    {
+        // PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS; the hint is kept when the range is free
+        let p = mmap(hint as *mut c_void, 4096, 3, 0x22, -1, 0);
+        if p as isize == -1 || p as usize >= 0x1_0000_0000 { core::ptr::null_mut() } else { p }
+    }
 }
 
 /// A stream of `words.len()` words below 4 GiB; `words` may name positions of the stream itself through `Addr`.
@@ -19,7 +36,7 @@ enum W {
 fn stream(words: &[W]) -> *mut CmdUnion {
     let mut hint = 0x8100_0000usize;
     let base = loop {
-        let p = unsafe { VirtualAlloc(hint as *mut c_void, 4096, 0x3000, 0x04) };
+        let p = unsafe { low_page(hint) };
         if !p.is_null() {
             break p as *mut u32;
         }
@@ -120,5 +137,29 @@ fn set_timer_animation_and_dispatch_limit() {
         assert!(Command_Execute(&mut i, 8));
         assert_eq!(i.timer, f32::MAX);
         assert!(!Command_Execute(&mut i, 10));
+    }
+}
+
+#[test]
+fn nested_loops_keep_the_console_slots() {
+    unsafe {
+        // three nested SetLoop(2) { ... } ExecuteLoop: six slots, as deep as a ColorOverlay's slot 5 (GC x24). The
+        // slots are u32 words from x10_ptr2 (GC 0x10 + 4k), so x28_colanim, after the console's six slots, is kept;
+        // with pointer-wide slots the sixth one was x28_colanim natively (notes/referee.md 10.6).
+        let s = stream(&[
+            W::Op(3, 2), W::Op(3, 2), W::Op(3, 2), W::Op(1, 1), W::Op(4, 0), W::Op(4, 0), W::Op(4, 0), W::Op(0, 0),
+        ]);
+        let mut co: ColorOverlay = core::mem::zeroed();
+        co.x8_ptr1 = s as *mut ColorOverlay_x8_t;
+        co.x28_colanim.i = 0x1234_5678;
+        let i = &mut *(&raw mut co as *mut CommandInfo);
+        run(i);
+        assert_eq!(i.timer, 8.0);
+        assert_eq!(i.loop_count, 0);
+        assert_eq!(co.x28_colanim.i, 0x1234_5678);
+        // slot 4 (the inner loop's cursor) is GC x20, slot 5 its count: GC x24
+        let w = (&raw const co.x10_ptr2) as *const u32;
+        assert_eq!(*w.add(4), s as usize as u32 + 4 * 3);
+        assert_eq!(*w.add(5), 0);
     }
 }

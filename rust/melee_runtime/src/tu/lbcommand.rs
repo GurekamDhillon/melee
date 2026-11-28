@@ -4,8 +4,8 @@
 //!
 //! `NEXT_CMD` steps `cmd->u` by one `CmdUnion` (4 bytes natively, like the stream's words in the raw
 //! archive image; the jump targets of Command_05/07 are 32-bit guest addresses stored big-endian). The loop counter that `Command_03` parks in an `event_return` slot is a 32-bit
-//! value on the console (`(union CmdUnion*) value`), so `Command_04` decrements the low 32 bits of
-//! that slot, which is what the C's `((u32*) info)[loop_count + 3] -= 1` does at 4-byte pointers.
+//! value on the console (`(union CmdUnion*) value`); the slots are 32-bit words as on the console (see `er`), so
+//! `Command_04` decrements the word the C's `((u32*) info)[loop_count + 3] -= 1` names.
 #![allow(non_snake_case, non_upper_case_globals, unused_unsafe, static_mut_refs)]
 
 use melee_types::*;
@@ -42,11 +42,26 @@ pub mod ext {
 
 const F32_MAX: f32 = 3.4028235e38;
 
-/// `info->event_return[i]` without the bounds check: the C array is declared with a made-up size of 3 but the record is 0x24
-/// bytes (the slots run on over `loop_count_dup` / `unk_x18`), and the scripts nest deeper than 3 slots.
+/// `info->event_return[i]`, the loop / subroutine stack, as the console lays it out: 4-byte slots from
+/// `event_return` (GC +0x10 + 4i). The C array is declared with a made-up size of 3 but the scripts nest deeper; on
+/// the GameCube the slots run on over `loop_count_dup` / `unk_x18` (5 slots inside the 0x24-byte record) and then into
+/// the owner's next field (a ColorOverlay's x24 / x28_colanim, the fighter's x408 overlay after x3E4_fighterCmdScript).
+/// A slot holds a 32-bit value: a script cursor (the streams are raw archive images below 4 GiB, and Command_05/07
+/// already jump to 32-bit guest addresses) or a loop count. Natively the slots used to be pointer-wide (8 bytes at
+/// +0x18 + 8i): slot 3 already filled the record, slot 4 landed in the owner's next field, and a ColorOverlay's slot 5
+/// was its x28_colanim (retail reaches that only at slot 6; notes/referee.md 10.6, the Fighter_procAnim
+/// Fighter+0x428 check). As u32 slots, a native record holds 8 (CommandInfo) or 10 (ColorOverlay, before x28_colanim),
+/// at least the console's 5 / 6, and GameCube slot i is native word i from `event_return`.
 #[inline(always)]
-unsafe fn er(info: *mut CommandInfo, i: usize) -> *mut *mut CmdUnion {
-    ((&raw mut (*info).event_return) as *mut *mut CmdUnion).add(i)
+unsafe fn er(info: *mut CommandInfo, i: usize) -> *mut u32 {
+    ((&raw mut (*info).event_return) as *mut u32).add(i)
+}
+
+/// A script cursor as a slot value (32 bits: see [`er`]).
+#[inline(always)]
+fn slot_of(p: *mut CmdUnion) -> u32 {
+    assert!(p as usize >> 32 == 0, "lbcommand: script cursor above 4 GiB ({p:p})");
+    p as usize as u32
 }
 
 #[inline(always)]
@@ -87,8 +102,8 @@ pub unsafe extern "C" fn Command_03(info: *mut CommandInfo) {
     melee_core::ct!("Command_03");
     let i = &mut *info;
     let lc = i.loop_count as usize;
-    *er(info, lc) = i.anon_8.u.add(1);
-    *er(info, lc + 1) = (*i.anon_8.u).Command_03.value() as usize as *mut CmdUnion;
+    *er(info, lc) = slot_of(i.anon_8.u.add(1));
+    *er(info, lc + 1) = (*i.anon_8.u).Command_03.value() as u32;
     i.loop_count += 2;
     next_cmd(info);
 }
@@ -100,10 +115,10 @@ pub unsafe extern "C" fn Command_04(info: *mut CommandInfo) {
     melee_core::ct!("Command_04");
     let i = &mut *info;
     let lc = i.loop_count as usize;
-    let slot = er(info, lc - 1) as *mut u32;
+    let slot = er(info, lc - 1);
     *slot = (*slot).wrapping_sub(1);
-    if (*er(info, lc - 1) as usize as u32 as i32) != 0 {
-        i.anon_8.u = *er(info, lc - 2);
+    if *slot as i32 != 0 {
+        i.anon_8.u = *er(info, lc - 2) as usize as *mut CmdUnion;
         return;
     }
     next_cmd(info);
@@ -118,7 +133,7 @@ pub unsafe extern "C" fn Command_05(info: *mut CommandInfo) {
     next_cmd(info);
     let i = &mut *info;
     let lc = i.loop_count as usize;
-    *er(info, lc) = i.anon_8.u.add(1);
+    *er(info, lc) = slot_of(i.anon_8.u.add(1));
     i.loop_count += 1;
     i.anon_8.u = u32::from_be((*i.anon_8.u).Command_05.ptr) as usize as *mut CmdUnion; // a 32-bit guest address stored big-endian in the raw stream
 }
@@ -130,7 +145,7 @@ pub unsafe extern "C" fn Command_06(info: *mut CommandInfo) {
     melee_core::ct!("Command_06");
     let i = &mut *info;
     i.loop_count = i.loop_count.wrapping_sub(1);
-    i.anon_8.u = *er(info, i.loop_count as usize);
+    i.anon_8.u = *er(info, i.loop_count as usize) as usize as *mut CmdUnion;
 }
 
 /// Goto

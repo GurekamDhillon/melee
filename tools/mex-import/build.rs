@@ -54,6 +54,20 @@ fn native(gen: &Path) -> String {
         }
         let Some(vi) = l.find("v.") else { continue };
         let rest = &l[vi + 2..];
+        // an untyped pointer decode (`v.f = d.ptr::<c_void>(at + 0xN) as *mut T;`: Fighter_804D653C_t.unk, the colour
+        // animation script; HSD_PObj.vertex): the field, typed by its cast. Without it the field was missing from the
+        // layout, a guest load there read the padding's zero (retail lb_800144C8 started every overlay with a null
+        // script under the DOL referee) and a store faulted.
+        if let Some((field, r)) = rest.split_once(" = d.ptr::<") {
+            let Some((_, r)) = r.split_once(">(at + 0x") else { continue };
+            let Some((off, r)) = r.split_once(") as ") else { continue };
+            let (Ok(off), ty) = (u32::from_str_radix(off, 16), r.trim_end_matches(';').trim()) else { continue };
+            let fields = &mut recs[ci].1;
+            if !fields.iter().any(|f| f.0 == field) && ty.starts_with('*') {
+                fields.push((field.to_string(), ty.to_string(), off));
+            }
+            continue;
+        }
         let Some((field, rest)) = rest.split_once(" = <") else { continue };
         let Some((ty, rest)) = rest.split_once(" as GcDecode>::gc_decode(d, at + 0x") else { continue };
         let Some(off) = rest.split(')').next().and_then(|h| u32::from_str_radix(h, 16).ok()) else { continue };

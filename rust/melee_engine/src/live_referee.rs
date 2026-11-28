@@ -203,7 +203,14 @@ pub fn init(gecko: &[u8]) {
     let native_callees = list("MELEE_REFEREE_NATIVE_CALLEES", &[]);
     let at = |names: &[&'static str]| -> HashMap<u32, &'static str> { names.iter().filter_map(|n| by_name.get(*n).map(|&a| (a, *n))).collect() };
     let boundary_at = at(&boundary_names);
-    let native_at = at(&native_callees);
+    let mut native_at = at(&native_callees);
+    // the sound calls in a checked tree (HSD_AudioSFX*, lbAudioAx_*, the crowd reactions: the SFX driver's .bss, no sim state) return as
+    // no-ops (notes/referee.md 10.5); MELEE_REFEREE_AUDIO=1 leaves them interpreted
+    if std::env::var_os("MELEE_REFEREE_AUDIO").is_none() {
+        for s in syms.iter().filter(|s| s.function && (s.name.starts_with("HSD_Audio") || s.name.starts_with("lbAudioAx_") || CROWD_SFX.contains(&s.name.as_str()))) {
+            native_at.entry(s.addr).or_insert("audio no-op");
+        }
+    }
     let only = std::env::var("MELEE_REFEREE_FNS").ok().map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect());
     let num = |k: &str, d: i64| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
     let mut space = GuestSpace::new();
@@ -353,6 +360,22 @@ fn fn_native(a: u32) -> Option<usize> {
     crate::mex_bridge::gobj_fn(n).map(|f| f as usize)
 }
 
+/// The crowd-reaction sound calls (crowdsfx: the gasp / cheer queue in crowdsfx_ptr, .bss; void, nothing in the sim
+/// reads it) a checked tree makes: no-ops like the other sound calls.
+const CROWD_SFX: [&str; 6] = ["un_80321BF8", "un_80321CA4", "un_80321D30", "un_80322178", "un_80322314", "un_8032233C"];
+
+/// A colour-overlay script (`ColorOverlay_x8_t`: Fighter_804D653C[i].unk, ColorOverlay.x8_ptr1, the cursor
+/// lb_80014258 advances) is GC-order command bytes inside its archive's raw image: that image, mapped raw at its own
+/// (low, 32-bit) address. Before the referee mapped it, `unk` was missing from the native layout and retail
+/// lb_800144C8 started every overlay with a null script (the ftCo_8008EC90 Fighter+0x408 / 0x410 mismatches).
+fn raw_pointee(rec: &str, p: usize) -> Option<(usize, usize)> {
+    if rec != "ColorOverlay_x8_t" {
+        return None;
+    }
+    let h = crate::host::Host::try_get()?;
+    h.archives.values().chain(h.retired.iter()).find(|a| p >= a.raw && p < a.raw + a.raw_len).map(|a| (a.raw, a.raw_len))
+}
+
 /// What an untyped pointer field holds (as mex_guest's): HSD_GObj.user_data by class, hsd_obj the root joint,
 /// HSD_JObj.u by the joint's flags.
 fn void_pointee(rec: &'static str, off: u32, obj: *mut u8, _p: usize) -> Option<&'static str> {
@@ -365,6 +388,11 @@ fn void_pointee(rec: &'static str, off: u32, obj: *mut u8, _p: usize) -> Option<
         } else {
             "HSD_DObj"
         });
+    }
+    // Fighter.dat_attrs / dat_attrs_backup (void*): the kind's attribute record, as its OnLoad's PUSH_ATTRS types it
+    // (the clones share their base kind's record)
+    if rec == "Fighter" && (off == 0x2D4 || off == 0x2D8) {
+        return fighter_attrs_record(unsafe { (*(obj as *mut melee_types::Fighter)).kind });
     }
     if rec != "HSD_GObj" {
         return None;
@@ -382,12 +410,117 @@ fn void_pointee(rec: &'static str, off: u32, obj: *mut u8, _p: usize) -> Option<
     }
 }
 
+/// The GC record `Fighter.dat_attrs` points at for a kind (`PUSH_ATTRS(fp, T)` in each ft<Kind>_OnLoad).
+fn fighter_attrs_record(kind: melee_types::FighterKind) -> Option<&'static str> {
+    use melee_types::*;
+    Some(match kind {
+        Ft_Kind_Mario | Ft_Kind_DrMario => "ftMario_DatAttrs",
+        Ft_Kind_Fox | Ft_Kind_Falco => "ftFox_DatAttrs",
+        Ft_Kind_Captain | Ft_Kind_Ganon => "ftCaptain_DatAttrs",
+        Ft_Kind_Donkey => "_ftDonkeyAttributes",
+        Ft_Kind_Kirby => "ftKb_DatAttrs",
+        Ft_Kind_Koopa | Ft_Kind_GKoops => "_ftKoopaAttributes",
+        Ft_Kind_Link | Ft_Kind_CLink => "ftLk_DatAttrs",
+        Ft_Kind_Seak => "_ftSeakAttributes",
+        Ft_Kind_Ness => "ftNessAttributes",
+        Ft_Kind_Peach => "ftPe_DatAttrs",
+        Ft_Kind_Popo | Ft_Kind_Nana => "ftIceClimberAttributes",
+        Ft_Kind_Pikachu | Ft_Kind_Pichu => "_ftPikachuAttributes",
+        Ft_Kind_Samus => "_ftSamusAttributes",
+        Ft_Kind_Yoshi => "_ftYoshiAttributes",
+        Ft_Kind_Purin => "_ftPurinAttributes",
+        Ft_Kind_Mewtwo => "_ftMewtwoAttributes",
+        Ft_Kind_Luigi => "_ftLuigiAttributes",
+        Ft_Kind_Mars | Ft_Kind_Emblem => "_MarsAttributes",
+        Ft_Kind_Zelda => "ftZelda_DatAttrs",
+        Ft_Kind_GameWatch => "_ftGameWatchAttributes",
+        _ => return None,
+    })
+}
+
+/// Fighter.u's member for a kind (Fighter_FighterVars: ca/gn, dk, fx/fc, ...).
+fn fighter_vars_record(kind: melee_types::FighterKind) -> Option<&'static str> {
+    use melee_types::*;
+    Some(match kind {
+        Ft_Kind_Captain | Ft_Kind_Ganon => "ftCaptain_FighterVars",
+        Ft_Kind_Donkey => "ftDonkey_FighterVars",
+        Ft_Kind_Fox | Ft_Kind_Falco => "ftFox_FighterVars",
+        Ft_Kind_GameWatch => "ftGameWatch_FighterVars",
+        Ft_Kind_Kirby => "ftKb_FighterVars",
+        Ft_Kind_Koopa | Ft_Kind_GKoops => "ftKoopa_FighterVars",
+        Ft_Kind_Link | Ft_Kind_CLink => "ftLk_FighterVars",
+        Ft_Kind_Luigi => "ftLuigi_FighterVars",
+        Ft_Kind_Mario | Ft_Kind_DrMario => "ftMario_FighterVars",
+        Ft_Kind_Mars | Ft_Kind_Emblem => "ftMars_FighterVars",
+        Ft_Kind_MasterH | Ft_Kind_CrezyH => "ftMasterhand_FighterVars",
+        Ft_Kind_Mewtwo => "ftMewtwo_FighterVars",
+        Ft_Kind_Ness => "ftNess_FighterVars",
+        Ft_Kind_Peach => "ftPeach_FighterVars",
+        Ft_Kind_Pikachu | Ft_Kind_Pichu => "ftPikachu_FighterVars",
+        Ft_Kind_Popo | Ft_Kind_Nana => "ftPopo_FighterVars",
+        Ft_Kind_Purin => "ftPurin_FighterVars",
+        Ft_Kind_Samus => "ftSamus_FighterVars",
+        Ft_Kind_Sandbag => "ftSandbag_FighterVars",
+        Ft_Kind_Seak => "ftSeak_FighterVars",
+        Ft_Kind_Yoshi => "ftYoshi_FighterVars",
+        Ft_Kind_Boy | Ft_Kind_Girl => "ftZakoBoy_FighterVars",
+        Ft_Kind_Zelda => "ftZelda_FighterVars",
+        _ => return None,
+    })
+}
+
+/// Fighter.mv's member for a kind in one of its own (special) states (Fighter_MotionVars).
+fn motion_vars_record(kind: melee_types::FighterKind) -> Option<&'static str> {
+    use melee_types::*;
+    Some(match kind {
+        Ft_Kind_Captain | Ft_Kind_Ganon => "ftCaptain_MotionVars",
+        Ft_Kind_Donkey => "ftDonkey_MotionVars",
+        Ft_Kind_Fox | Ft_Kind_Falco => "ftFox_MotionVars",
+        Ft_Kind_GameWatch => "ftGameWatch_MotionVars",
+        Ft_Kind_Kirby => "ftKb_MotionVars",
+        Ft_Kind_Koopa | Ft_Kind_GKoops => "ftKoopa_MotionVars",
+        Ft_Kind_Link | Ft_Kind_CLink => "ftLk_MotionVars",
+        Ft_Kind_Luigi => "ftLuigi_MotionVars",
+        Ft_Kind_Mario | Ft_Kind_DrMario => "ftMario_MotionVars",
+        Ft_Kind_Mars | Ft_Kind_Emblem => "ftMars_MotionVars",
+        Ft_Kind_MasterH | Ft_Kind_CrezyH => "ftMasterHand_MotionVars",
+        Ft_Kind_Mewtwo => "ftMewtwo_MotionVars",
+        Ft_Kind_Ness => "ftNess_MotionVars",
+        Ft_Kind_Peach => "ftPe_MotionVars",
+        Ft_Kind_Pikachu | Ft_Kind_Pichu => "ftPikachu_MotionVars",
+        Ft_Kind_Popo | Ft_Kind_Nana => "ftPp_MotionVars",
+        Ft_Kind_Purin => "ftPurin_MotionVars",
+        Ft_Kind_Samus => "ftSamus_MotionVars",
+        Ft_Kind_Seak => "ftSeak_MotionVars",
+        Ft_Kind_Yoshi => "ftYoshi_MotionVars",
+        Ft_Kind_Zelda => "ftZelda_MotionVars",
+        _ => return None,
+    })
+}
+
 /// A per-stage union's member, by what the engine knows: Ground.u is the stage's own vars (the first member,
 /// grArwing's, has other words at the same offsets). Only Big Blue is named so far. Its vars are a union by gobj
 /// (grbigblue.rs): the road (map id 34), the platform manager (32), the car manager (33) and the platforms (35, 36), except the first word,
 /// which every gobj reads through x0_s's lane bitfield (GC byte order; x0_w only ever zeroes it).
 fn union_pick(rec: &str, off: u32, obj: *const u8) -> Option<&'static str> {
     match rec {
+        // the per-character unions (notes/referee.md 10.1 item 3, 10.3): the fighter's own kind's member, so its
+        // pointer fields (Samus's x223C) map as pointers instead of word pairs
+        "Fighter_FighterVars" => {
+            let fp = unsafe { obj.sub(core::mem::offset_of!(melee_types::Fighter, u)) } as *const melee_types::Fighter;
+            fighter_vars_record(unsafe { (*fp).kind })
+        }
+        // the motion vars: ftCommon's while the fighter is in a common state (motion id below the 341 common rows),
+        // else its kind's
+        "Fighter_MotionVars" => {
+            let fp = unsafe { obj.sub(core::mem::offset_of!(melee_types::Fighter, mv)) } as *const melee_types::Fighter;
+            let (kind, ms) = unsafe { ((*fp).kind, (*fp).motion_id as i32) };
+            if (0..341).contains(&ms) {
+                Some("ftCommon_MotionVars")
+            } else {
+                motion_vars_record(kind)
+            }
+        }
         "GroundVars" if unsafe { melee_world::tu::ground::stage_info.grkind } == melee_types::Gr_Kind_BigBlue => Some("grBigBlue_GroundVars"),
         "grBigBlue_GroundVars_x0" if off < 4 => Some("grBigBlue_GroundVars_x0_x0"),
         "grBigBlue_GroundVars_x0" => {
@@ -582,7 +715,9 @@ unsafe fn sync(s: &mut St) {
     }
     // pointer globals: guest words holding the native record's handle (read-only)
     use melee_world::tu::mplib as l;
-    let ptrs: [(u32, usize, &'static str, &'static str); 12] = [
+    let ptrs: [(u32, usize, &'static str, &'static str); 13] = [
+        // gCrowdConfig (crowdsfx: un_803222EC scales ftCo_8008EC90's x18A4 knockback magnitude by it)
+        (0x804D_6500, melee_fighter::tu::fighter::gCrowdConfig as usize, "CrowdConfig", "gCrowdConfig"),
         (0x804D_653C, melee_fighter::tu::fighter::Fighter_804D653C as usize, "Fighter_804D653C_t", "Fighter_804D653C"),
         (0x804D_6470, melee_fighter::tu::player::pl_804D6470 as usize, "pl_804D6470_t", "pl_804D6470"),
         (0x804D_6554, melee_runtime::shared::p_ftCommonData as usize, "ftCommonData", "p_ftCommonData"),
@@ -1045,6 +1180,7 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
     s.space.fn_guest = Some(fn_guest);
     s.space.fn_native = Some(fn_native);
     s.space.void_pointee = Some(void_pointee);
+    s.space.raw_pointee = Some(raw_pointee);
     s.space.add_bytes(STACK_BASE, vec![0; STACK_SIZE as usize]);
     unsafe { sync(s) };
     // arguments
@@ -1359,6 +1495,11 @@ unsafe fn native_callee(s: &mut St, name: &str, cpu: &mut Cpu) -> Result<(), Str
     match name {
         "HSD_Randi" => cpu.gpr[3] = melee_fighter::rng::HSD_Randi(cpu.gpr[3] as i32) as u32,
         "HSD_Randf" => cpu.fpr[1] = (melee_fighter::rng::HSD_Randf() as f64).to_bits(),
+        // sound: no sim state; callers in the checked trees use no return value but a voice id (0: none)
+        "audio no-op" => {
+            cpu.gpr[3] = 0;
+            return Ok(());
+        }
         _ => return Err(format!("native callee {name} not in the registry")),
     }
     if let Some(j) = &mut s.space.journal {

@@ -2214,9 +2214,66 @@ pub unsafe fn fn_8016E730(arg0: *mut StartMeleeData) {
     if !temp_r30.is_null() {
         ext::HSD_GObj_SetupProc(temp_r30, Some(fn_8016C7D0), 0x14);
     }
+    // Slippi online, InitPause.asm (hook 0x8016E904, before this read of rules byte 1): in an online match whose block
+    // disables pausing (every mode but Direct; Ranked keeps no pause at all, and our client never plays Ranked) the
+    // pause check is turned back on with `ClientPause` as its pauser callback. That callback never pauses the game; it
+    // ends it on any human's L+R+A+Start and pauses this side's view only.
+    if melee_core::slippi_online::state().is_some() && controller.start.disable_pausing() != 0 {
+        controller.start.check_for_pauser_override = Some(slippi_client_pause);
+        SLIPPI_CLIENT_PAUSED = 0;
+        controller.start.set_disable_pausing(0);
+    }
     if (*arg0).rules.x1_4() == 0 {
         ext::Stage_80225074(fn_8016E5C0(arg0));
     }
+}
+
+/// `OFST_R13_ISPAUSE` (Online.s): this side's client pause is showing. A game static, so a rollback load rewinds it
+/// with the game, as Dolphin's savestate rewinds the r13 byte; only the local player's (never predicted) pads move it.
+static mut SLIPPI_CLIENT_PAUSED: u8 = 0;
+
+/// Slippi online `ClientPause` (InitPause.asm), non-Party modes. Returns -1 always (the game itself never pauses).
+/// * Any human port with stocks holding L, R, A and Start (`ClientPause_ExitLoop`, the synced pads, so both sides see
+///   it on the same frame) ends the game as a quit-out by that port (`ClientPause_Paused_Disconnect`): pauser, exit
+///   type 7 (LRAS), a 0x1E-frame GAME! think, HUD and pause UI hidden.
+/// * Else the local player's Start press toggles a pause of this side's view: HUD hidden, the pause UI with the
+///   L+R+A+Start and stick hints (kind 5), the pause sound; Start again (or no stocks left) shows the HUD again.
+/// `ODB_IS_DISCONNECTED` is never set here (our client ends the match on a disconnect), and Party's `ODB_IS_LEAVING`
+/// path is not ported (no Party mode).
+unsafe extern "C" fn slippi_client_pause() -> i32 {
+    use melee_core::slippi_online as so;
+    for port in 0..4i32 {
+        if ext::Player_GetPlayerSlotType(port) != Gm_PKind_Human || ext::Player_GetStocks(port) == 0 {
+            continue;
+        }
+        if so::is_lras(HSD_PadMasterStatus[port as usize].button) {
+            controller.state.pauser = port as i8;
+            controller.state.match_result = so::END_GAME_EXIT_LRAS;
+            controller.start.xD = so::LRAS_THINK_FRAMES;
+            ext::ifAll_802F3394();
+            ext::gm_801A10FC(port);
+            eprintln!("scene: Slippi quit-out (L+R+A+Start) by port {port} at frame {}", controller.state.frame_count);
+            return -1;
+        }
+    }
+    let lp = so::local_port() as i32;
+    if !(0..4).contains(&lp) {
+        return -1;
+    }
+    let start_pressed = HSD_PadMasterStatus[lp as usize].trigger & 0x1000 != 0;
+    if SLIPPI_CLIENT_PAUSED != 0 {
+        if ext::Player_GetStocks(lp) == 0 || start_pressed {
+            SLIPPI_CLIENT_PAUSED = 0;
+            ext::ifAll_802F33CC();
+            ext::gm_801A10FC(lp);
+        }
+    } else if ext::Player_GetStocks(lp) != 0 && start_pressed {
+        SLIPPI_CLIENT_PAUSED = 1;
+        ext::ifAll_802F3394();
+        ext::gm_801A0FEC(lp, 5);
+        ext::lbAudioAx_80024030(5);
+    }
+    -1
 }
 
 /// A function pointer for `db_RunEveryFrame` (a callee out of the TU: the C passes its address on).

@@ -113,6 +113,9 @@ pub mod engine_game {
         /// Slippi online: a Hard desync was detected; the game ends as a quit-out by this player (`FN_END_GAME`), the
         /// writes repeated on every frame run (a rollback load rewinds them).
         pub hard_end: Option<i8>,
+        /// Slippi online: StartEngineLoop.asm's game-over check (ODB_GAME_END_FRAME / ODB_IS_GAME_OVER), run before every
+        /// frame (resimulated ones too) and never rewound.
+        pub slippi_over: melee_core::slippi_online::GameOverWatch,
         /// Slippi online mode: byte 8 of each port's pad per session frame (the random bits its owner sent with it;
         /// a frame not here, or a predicted pad, counts 0) and each port's external character, for the seed-bit mix.
         pub slippi_bits: std::collections::BTreeMap<i32, [u8; 4]>,
@@ -134,7 +137,7 @@ pub mod engine_game {
 
     impl EngineGame {
         pub fn new(e: Engine) -> Self {
-            EngineGame { e, base: RefCell::new(None), live: false, live_seed: None, rows: Default::default(), slippi_ck: Default::default(), slippi_rec: Default::default(), hard_end: None, slippi_bits: Default::default(), slippi_chars: [u32::MAX; 4], slippi_trace: None, slippi_mixed: Default::default() }
+            EngineGame { e, base: RefCell::new(None), live: false, live_seed: None, rows: Default::default(), slippi_ck: Default::default(), slippi_rec: Default::default(), hard_end: None, slippi_over: Default::default(), slippi_bits: Default::default(), slippi_chars: [u32::MAX; 4], slippi_trace: None, slippi_mixed: Default::default() }
         }
         fn with_base<R>(&self, f: impl FnOnce(&Base) -> R) -> R {
             if self.base.borrow().is_none() {
@@ -285,6 +288,13 @@ pub mod engine_game {
             }
             if let Some(pauser) = self.hard_end {
                 melee_fighter::slippi_online::end_game_now(pauser);
+            }
+            if melee_core::slippi_online::state().is_some() {
+                let of = self.frame() + 1 - FIRST + 1;
+                let id = melee_fighter::slippi_online::game_end_id();
+                if self.slippi_over.frame(of, id) {
+                    eprintln!("melee: Slippi: the game is over at online frame {of} (game end id {id} since frame {}): no more stalls or rollbacks", self.slippi_over.end_frame);
+                }
             }
             timed(4, || self.e.tick());
             // the hang watchdog's frame counter (synctest / rollback runs never reach the play loops' beat)

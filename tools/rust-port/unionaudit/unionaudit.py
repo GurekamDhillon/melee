@@ -330,8 +330,14 @@ def scan_accesses(model, union_names):
     Accesses counted: `.ufield.view.path` (ufield: a field holding the union, `)` allowed between for a pointer field),
     and through handles of a distinctive view or union type (one no non-union record uses as a field: the per-kind and
     per-state var records, never Vec): params / typed lets / helper fns returning &mut T or *mut T / `as *mut T` casts,
-    and lets bound to `&mut <expr>.ufield.view`. A plain `=` / `op=` after the path is a write; `&mut` / addr_of_mut! of
-    it counts as both; anything else is a read."""
+    and lets bound to `&mut <expr>.ufield.view`. A plain `=` after the path is a write, `op=` is a write
+    and a read of the old value; `&mut` / addr_of_mut! of it counts as both; anything else is a read.
+
+    A by-value copy or shared borrow bound to a path (`let ye = f.mv.co.yoshiegg;`) is not a read of the whole view:
+    each later `ye.<path>` is a read of that leaf, a store through it changes the copy only, and a bare use (`f(ye)`)
+    reads all of it. Write ordering: a read of a leaf that a plain store (`=` / `op=`) on the same base set earlier in
+    the same function, in a block that is still open, is not a read of the old value (brace depth stands in for
+    dominance; `x = x + 1` on one line still reads)."""
     ufields = defaultdict(set)
     used_outside = set()
     for rn, r in model.recs.items():
@@ -372,35 +378,86 @@ def scan_accesses(model, union_names):
     bind_rx = re.compile(r"let\s+(?:mut\s+)?(\w+)\s*(?::\s*%s(\w+))?\s*=\s*([^;]*);" % REF)
     param_rx = re.compile(r"(\w+)\s*:\s*%s(\w+)" % REF)
     chain_rx = re.compile(r"(?:\(\s*\*\s*(\w+)\s*\)|\b(\w+)\s*\([^()]*\)|\b(\w+))((?:\.\w+|\[\])+)")
-    stats = {"files": len(files), "direct": 0, "handle": 0, "helpers": len(helpers)}
+    stats = {"files": len(files), "direct": 0, "handle": 0, "helpers": len(helpers), "copy_bindings": 0,
+             "copy_uses": 0, "copy_writes_dropped": 0, "reads_after_write": 0}
     bases = defaultdict(set)  # (union, fn@file, view) -> base expressions it is reached through
 
     def kind_of(ty):
+        # handle kinds: (kind, union, view or None, path prefix inside the view, by-value copy)
         if ty in view_of_type:
-            return {("view", u, v) for u, v in view_of_type[ty]}
+            return {("view", u, v, "", False) for u, v in view_of_type[ty]}
         if ty in union_type:
-            return {("union", ty, None)}
+            return {("union", ty, None, "", False)}
         return set()
+
+    def depth_scan(line):
+        """running brace depth over a line: (depth at each index relative to the line start, minimum prefix depth at
+        each index). Brace characters in strings are not told apart (a cheap model)."""
+        d, lo, dep, mins = 0, 0, [], []
+        for ch in line:
+            dep.append(d)
+            mins.append(lo)
+            if ch == "{":
+                d += 1
+            elif ch == "}":
+                d -= 1
+                lo = min(lo, d)
+        dep.append(d)
+        mins.append(lo)
+        return dep, mins
+
+    def covers(wp, rp):
+        """a write to path wp sets every byte a read of rp sees: wp is rp or a prefix of it."""
+        if "[]" in wp:
+            return False  # indices are normalised away: a store to one element says nothing about another
+        a, b = [x for x in wp.split(".") if x], [x for x in rp.split(".") if x]
+        return len(a) <= len(b) and b[:len(a)] == a
 
     for p, t in texts.items():
         rel = p.relative_to(ROOT).as_posix()
         fn, handles = "?", {}
+        stores = defaultdict(list)  # (union, view, base) -> [(path, block depth)]: plain stores earlier in this fn
+        pending = []  # this line's stores; they cover reads from the next line on (`x = x + 1` reads the old value)
+        line_dep = line_min = None
+        depth = 0
 
-        def record(u, v, inner, line, end, start, base=None):
-            key = (u, v, norm_path(inner))
-            bases[(u, f"{fn}@{rel}", v)].add(base if base is not None else base_before(line, start))
+        def record(u, v, inner, line, end, start, base=None, copy=False):
+            path = norm_path(inner)
+            key = (u, v, path)
+            b = base if base is not None else base_before(line, start)
             rest = line[end:]
-            w = bool(WRITE_AFTER.match(rest))
+            wm = WRITE_AFTER.match(rest)
+            w = bool(wm)
+            rmw = w and wm.group(0).strip(") \t") != "="  # `+=`, `<<=`, ...: a read-modify-write
             m = bool(MUT_BEFORE.search(line[:start]))
-            acc[key]["w" if (w or m) else "r"].add(f"{fn}@{rel}")
-            if m and not w:
-                acc[key]["r"].add(f"{fn}@{rel}")
+            if copy:
+                # through a by-value copy of the view (`let ye = f.mv.co.yoshiegg;`): a store changes the copy only,
+                # a read reads the leaf as it was at the copy
+                if w and not m and not rmw:
+                    stats["copy_writes_dropped"] += 1
+                    return
+                w = m = rmw = False
+            bases[(u, f"{fn}@{rel}", v)].add(b)
+            here = f"{fn}@{rel}"
+            if w or m:
+                acc[key]["w"].add(here)
+            if w and not m:
+                pending.append(((u, v, b), path, depth + line_dep[start]))
+            if not w or m or rmw:  # `op=` reads the old value before it stores
+                # write ordering: a read after a plain store to the same leaf on the same base, earlier in this
+                # function and in a block still open, reads the stored value, not the old one
+                lo = min(0, line_min[start])
+                if not m and any(covers(wp, path) and wd <= depth + lo for wp, wd in stores.get((u, v, b), ())):
+                    stats["reads_after_write"] += 1
+                    return
+                acc[key]["r"].add(here)
 
         for raw in t.split("\n"):
             code = raw.split("//")[0]
             fm = FN_RE.match(code)
             if fm:
                 fn, handles = fm.group(1), {}
+                stores = defaultdict(list)
                 for pm in param_rx.finditer(code):
                     k = kind_of(pm.group(2))
                     if k:
@@ -411,8 +468,13 @@ def scan_accesses(model, union_names):
                 if n2 == nc:
                     break
                 nc = n2
+            line_dep, line_min = depth_scan(nc)
+            pending = []
+            skip = set()  # (union, start) of the direct accesses that are a copy binding's source
+            defs = set()  # names bound on this line (their `let` is not a use)
             for bm in bind_rx.finditer(nc):
                 name, ty, rhs = bm.groups()
+                defs.add(name)
                 hit = kind_of(ty) if ty else set()
                 cm = re.search(r"as\s+\*(?:mut|const)\s+(\w+)\s*\)*\s*$", rhs)
                 if cm:
@@ -420,37 +482,74 @@ def scan_accesses(model, union_names):
                 hm = re.match(r"\s*(?:unsafe\s*\{\s*)?(\w+)\s*\(", rhs)
                 if hm and hm.group(1) in helpers:
                     hit = kind_of(helpers[hm.group(1)])
+                copies = set()
                 for u, rx in direct:
                     dm = rx.search(rhs)
-                    if dm and not dm.group(2) and re.fullmatch(r"[\s)}]*", rhs[dm.end():]):
-                        hit = {("view", u, dm.group(1))}
+                    if not dm or not re.fullmatch(r"[\s)}]*", rhs[dm.end():]):
+                        continue
+                    # a copy or a shared borrow of the place itself: the text before `.ufield.view` is a base
+                    # expression with balanced parens (`f`, `(*gp)`, `&(*GET_GROUND(plat))`), not a call that the
+                    # place is an argument of (`foo((*gp)`), and no `&mut` / `addr_of_mut!` / raw borrow
+                    pre = rhs[:dm.start()]
+                    by_value = (not cm and pre.count("(") == pre.count(")") and not MUT_BEFORE.search(pre)
+                                and not re.search(r"&\s*(?:mut|raw)\b|addr_of", pre))
+                    if by_value:
+                        # a whole-view (or sub-record) copy: reads only what is later used through the binding
+                        copies.add(("view", u, dm.group(1), norm_path(dm.group(2)), True))
+                        skip.add((u, bm.start(3) + dm.start()))
+                    elif not dm.group(2):
+                        hit = {("view", u, dm.group(1), "", False)}
+                if copies:
+                    stats["copy_bindings"] += 1
+                    hit = copies
                 if hit:
                     handles[name] = hit
                 elif name in handles:
                     del handles[name]  # shadowed
             for u, rx in direct:
                 for dm in rx.finditer(nc):
+                    if (u, dm.start()) in skip:
+                        continue
                     stats["direct"] += 1
                     record(u, dm.group(1), dm.group(2), nc, dm.end(), dm.start())
-            if not (handles or helpers):
-                continue
-            for hm in chain_rx.finditer(nc):
-                name = hm.group(1) or hm.group(3)
-                kinds = handles.get(name) if name else None
-                if not kinds and hm.group(2) in helpers:
-                    kinds = kind_of(helpers[hm.group(2)])
-                if not kinds:
-                    continue
-                segs = hm.group(4)
-                for k, u, v in kinds:
-                    if k == "view":
-                        stats["handle"] += 1
-                        record(u, v, segs, nc, hm.end(), hm.start(), base=f"handle:{name or hm.group(2)}")
-                    else:
-                        mm = re.match(r"\.(\w+)((?:\.\w+|\[\])*)", segs)
-                        if mm and any(mm.group(1) == vf for vf, _ in model.recs[u]["fields"]):
+            if handles or helpers:
+                for hm in chain_rx.finditer(nc):
+                    name = hm.group(1) or hm.group(3)
+                    kinds = handles.get(name) if name else None
+                    if not kinds and hm.group(2) in helpers:
+                        kinds = kind_of(helpers[hm.group(2)])
+                    if not kinds:
+                        continue
+                    if hm.start() > 0 and nc[hm.start() - 1] == ".":
+                        continue  # a field that has the handle's name (`x.ye.a`), not the handle
+                    segs = hm.group(4)
+                    for k, u, v, pre, copy in kinds:
+                        if k == "view":
                             stats["handle"] += 1
-                            record(u, mm.group(1), mm.group(2), nc, hm.end(), hm.start(), base=f"handle:{name or hm.group(2)}")
+                            stats["copy_uses"] += copy
+                            record(u, v, pre + segs, nc, hm.end(), hm.start(), base=f"handle:{name or hm.group(2)}", copy=copy)
+                        else:
+                            mm = re.match(r"\.(\w+)((?:\.\w+|\[\])*)", segs)
+                            if mm and any(mm.group(1) == vf for vf, _ in model.recs[u]["fields"]):
+                                stats["handle"] += 1
+                                record(u, mm.group(1), mm.group(2), nc, hm.end(), hm.start(), base=f"handle:{name or hm.group(2)}")
+                # a copy binding used whole (`f(ye)`, `let a = ye;`): a read of everything it copied
+                for name, kinds in handles.items():
+                    if not any(c for *_, c in kinds):
+                        continue
+                    for um in re.finditer(r"(?<![\w.:])%s\b(?!\s*(?:[.\[]|::))" % re.escape(name), nc):
+                        if name in defs and re.search(r"let\s+(?:mut\s+)?$", nc[:um.start()]):
+                            continue
+                        for k, u, v, pre, copy in kinds:
+                            if copy:
+                                stats["copy_uses"] += 1
+                                record(u, v, pre, nc, um.end(), um.start(), base=f"handle:{name}", copy=True)
+            for k, path, wd in pending:
+                stores[k].append((path, wd))
+            depth += line_dep[-1]
+            lo = depth - line_dep[-1] + line_min[-1]
+            for k in list(stores):
+                stores[k] = [(wp, wd) for wp, wd in stores[k] if wd <= lo]  # a store's block closed: it no longer dominates
     return acc, stats, ufields, texts, bases
 
 

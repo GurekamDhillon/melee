@@ -15,6 +15,9 @@ view and reads through the other, so the port does too, and the value is lost. K
 - Kongo barrel anim rate, Ground+0xE8: written as `u.kongo.xE8`, stepped as `u.kongo2.xE8`, read as `u.kongo3.xE8`.
   Natively these are union +0x34 / +0x28 / +0x2C. Fixed by fcda141a3 (port/recfix, now in rust-port): every
   access is `u.kongo3.xE8`, and the audit no longer reports it.
+- Kongo spline platforms' max y, Ground+0xD8: seeded as `u.kongo2.xD8` (+0x18) by grKongo_801D651C, tracked as
+  `u.kongo.xD8` (+0x1C, the native word of `kongo2.xDC`) by grKongo_801D6668. Fixed on port/kongospline: the update
+  uses `u.kongo2.xD8` too (details under "Live candidates").
 - itPeachTurnip `xDE8_scl` vs itBombhei `xDE8` (rust-port c28807b1c, a `PATCHES` entry in
   `rust/melee_types/gen/native_unions.py`). The audit confirms the patch: both are now at native +0x14.
 
@@ -110,6 +113,14 @@ ft*.c files), on rust-port 7a9885d87. Nothing was run.
   pointer), which is the word of `kongo2.xDC`, while `kongo2.xD8` is +0x18. So the max-y starts at F32_MAX and
   never moves, and the min-z store overwrites it. The `xD8 - y < 5 && xD8 - y > 5` test before Ground_801C5630
   then reads a z value. Expected effect: the platform's Ground_801C5630 call fires at the wrong frames.
+  **Fixed on port/kongospline:** grKongo_801D6668 reads and writes the max y as `u.kongo2.xD8`, the view the init
+  seeds. Ground_801C5440 / Ground_801C5630 only start a sound and set its volume (`lbAudioAx_*`, `Ground.x20`), so the
+  fix changes what is heard, not the sim hash. The rest of the piece was checked against grkongo.c:705-808 with no other
+  cross-view access: 801D6660 and 801D69AC are empty, and the helpers (Ground_801C247C, splArcLengthPoint,
+  Ground_801C4B50, Ground_801C5440, Ground_801C5630) do not touch `Ground.u`. After the fix, the audit's GC 0x14 row
+  still lists `kongo2.xD8` ↔ `kongo.xD8`. Those flows are between pieces, which are different Ground objects: the rope
+  (grKongo_801D5490 / _801D7134 / _801D77E0) and the barrel (grKongo_801D55D8 / _801D577C, where `kongo.xD8` and
+  `kongo3.xD8` coincide natively).
 - **The other Kongo rows:** not bugs. Each piece's init and update use the same views:
   - The barrel's s16 timers are `kongo2.xCC/xCE` in both grKongo_801D55D8 and _801D577C. The `kongo.xCC` readers
     are other pieces' float.
@@ -128,8 +139,8 @@ ft*.c files), on rust-port 7a9885d87. Nothing was run.
   - ftKb_SpecialNYs_8010AC78 (Kirby's egg) writes both views explicitly and then re-sets `yoshiegg.x8/xC/x10/x14`
     and `scale` (its comment cites human_yoshi_jungle f978).
 - **Captain ca.specialhi.vel.y → co.yoshiegg.x8:** not a flow. ftCo_800BBCC0 copies the whole view
-  (`let ye = f.mv.co.yoshiegg`) but never uses `x8`. The audit counts a whole-view read as a read of every leaf (a
-  blind spot). The entry's `vel.y = 0` store lands in `yoshiegg.x0`'s high half and is overwritten by
+  (`let ye = f.mv.co.yoshiegg`) but never uses `x8`. Since port/kongospline the audit counts only the leaves used
+  through such a copy, and this word dropped from high to medium. The entry's `vel.y = 0` store lands in `yoshiegg.x0`'s high half and is overwritten by
   `yoshiegg.x0 = arg1` on the next line.
 - **BigBlue, homerun/unk:** low in practice. These are tagged views whose writer mixes views on one base
   (grBigBlueRoute_8020CD20). homerun's pointer slots go through `ptr_slot_put` / `ptr_slot_get`, a deliberate
@@ -142,6 +153,28 @@ Nothing in `rust/melee_types` changed between 7bee5148f and 7a9885d87. refbreadt
 probe still agrees with the model on 2039 records, and every count is unchanged except the Kongo barrel rate: its 3
 high flows at GC 0x24 (`kongo` / `kongo2` → `kongo3.xE8`) are gone. Tier A went from 9 words to 8. There are no
 new candidates.
+
+## Rerun on port/kongospline (copy bindings, write ordering)
+
+Code: rust-port 7a9885d87 plus the grKongo_801D6668 fix. Same probe, the same 2039 records, 0 size and 0 field
+mismatches. The Kongo fix alone leaves every count as it was (the GC 0x14 word still has the other pieces' flows,
+see above). The two scan changes:
+
+| | before → after |
+|---|---|
+| direct accesses / handle accesses | 16,946 / 4,862 → 16,304 / 5,358 |
+| copy bindings / uses through them / stores into copies dropped | - → 524 / 2,023 / 133 |
+| reads dropped as read-after-write in the same function | - → 1,132 |
+| flows dropped as dual writes | 18 → 17 |
+| live split words: high / medium / low | 21 / 215 / 80 → 20 / 216 / 80 |
+| live clobber words: high / medium / low | 20 / 249 / 104 → 19 / 250 / 104 |
+| tier A (high + same name), split | 8 → 8 |
+
+The only words that moved are Fighter_MotionVars GC 0x8 (split) and native 0x8 (clobber). Both go from high to medium:
+ftCo_800BBCC0's `let ye = f.mv.co.yoshiegg` no longer reads `x0` / `x4` / `x8`, so Captain's `ca.specialhi.vel.y` no
+longer reaches a reader. No high or tier-A row was added. Write ordering dropped 1,132 reads, but none of them was the
+only reader on the far side of a live word, so the live counts did not move. The remaining high rows are the per-state
+ones (entry in one function, reader in another), and only an inter-procedural ordering would remove them.
 
 ## The rest, summarised
 
@@ -172,9 +205,18 @@ new candidates.
   when the target is a distinctive view type. A TU-private overlay struct is not seen.
 - **Which object:** no alias analysis. Two `(*gp)` in one function are taken to be one object. Different bases are
   not proven different (they can alias), so a same-object flow through two names reads as cross-object (medium).
-- **Whole-view copies:** `let ye = f.mv.co.yoshiegg` counts as a read of every leaf, used or not.
-- **Write ordering:** a flow is "some function writes A, some function reads B". A state whose entry writes the word
-  before reading it is still reported (the per-state rows above).
+- **Copies (since port/kongospline):** a by-value copy or shared borrow bound to a path (`let ye = f.mv.co.yoshiegg`)
+  reads only the leaves used through the binding (`ye.x14`). A bare use (`f(ye)`) reads all of it, and a store through
+  the copy is dropped. Still not followed: a copy passed to a function (it counts as a whole read), a copy of a copy,
+  struct-update syntax, and `match` / `if let` bindings.
+- **Write ordering (since port/kongospline):** inside one function, a read of a leaf is dropped when a plain `=` or
+  `op=` store on the same base and leaf (or an enclosing path) came on an earlier line, in a block that is still
+  open. Brace depth stands in for dominance. Not handled: a store before a `loop` / `while` whose body is read again
+  after a later store (still counted, conservatively), early `return` / `break` paths, and stores to an array element
+  (indices are normalised away, so those never cover a read). `op=` now counts as a read of the old value as well as
+  a write; before, it was only a write. Across functions, a flow is still "some function writes A, some function
+  reads B", so a state whose entry writes the word before its other callbacks read it is still reported (the
+  per-state rows above).
 - **Dual writes:** only exact writer-set inclusion is recognised. A dual write in a different function than the
   original write is not.
 - **Handles:** a non-distinctive type (a view record that some non-union struct also embeds) is not tracked through

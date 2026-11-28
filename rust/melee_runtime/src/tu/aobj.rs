@@ -198,6 +198,11 @@ pub static mut AOBJ_STALE_F1: f32 = 0.0;
 pub unsafe extern "C" fn HSD_AObjInterpretAnim(aobj: *mut HSD_AObj, obj: *mut c_void, update_func: HSD_ObjUpdateFunc) {
     core::hint::black_box(0x41092445u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("HSD_AObjInterpretAnim");
+    // DOL referee (notes/referee.md 10.5): a joint's AObj (the update callback names the object's record; other
+    // owners, DObj / MObj / TObj / CObj..., are not typed here and are not checked)
+    if update_func.is_some_and(|f| core::ptr::fn_addr_eq(f, crate::tu::jobj_ptr::JObjUpdateFunc as unsafe extern "C" fn(*mut c_void, i32, *mut HSD_ObjData))) {
+        melee_core::referee_native!(HSD_AObjInterpretAnim, [R(aobj, "HSD_AObj"), R(obj, "HSD_JObj"), R(crate::tu::jobj_ptr::JObjUpdateFunc as *mut u8, "")], v, HSD_AObjInterpretAnim(aobj, obj, update_func));
+    }
     let mut rate: f32;
 
     if aobj.is_null() || (*aobj).flags & AOBJ_NO_ANIM != 0 {

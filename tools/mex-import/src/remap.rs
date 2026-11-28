@@ -77,6 +77,10 @@ pub struct Layouts {
     /// member's record name (a per-stage / per-kind union whose tag the host knows, e.g. Ground.u by the stage).
     /// Asked by [`Layouts::locate_at`] before [`TAGGED_UNIONS`].
     pub union_pick: Option<fn(&str, u32, *const u8) -> Option<&'static str>>,
+    /// The size of the guest access being located (1, 2 or 4; 0: unknown), set by the space's load / store when a
+    /// host names a word union's member (`union_pick`): a byte or halfword access to a per-state union is a u8 / u16
+    /// field at its natural native offset, not a slice of a little-endian word.
+    pub access: core::cell::Cell<u32>,
 }
 
 /// Where one GameCube byte of a record lives natively.
@@ -106,7 +110,7 @@ impl Layouts {
             by_name.entry(n).or_insert((sz, f));
         }
         let gc_size = melee_types::GC_RECORDS.iter().map(|r| (r.0, r.1)).collect();
-        Layouts { by_name, gc_size, union_pick: None }
+        Layouts { by_name, gc_size, union_pick: None, access: core::cell::Cell::new(0) }
     }
     pub fn records(&self) -> usize {
         self.by_name.len()
@@ -162,7 +166,31 @@ impl Layouts {
         // The per-character variable unions: their meaning is the owner's (an m-ex fighter's own layout), so they
         // are kept as native little-endian 32-bit words. A guest float or int there reads back as stored, and a native
         // function the guest hands a pointer into one (a Vec3 velocity in fp->mv) sees native floats.
+        // The host may name the member (the DOL referee: the fighter's own kind's FighterVars, the common or the kind's
+        // MotionVars by the current motion state): where that member has a pointer, it maps as a pointer (Samus's
+        // x223C). Every other byte stays on the word mapping: a state union's default member lays out other fields
+        // (a byte where the live state keeps a float), and the scalar words read back right either way.
         if WORD_UNIONS.contains(&rec) {
+            if let Some(m) = obj.and_then(|o| self.union_pick.and_then(|f| f(rec, off, o))) {
+                if let Some(f) = fields.iter().find(|f| off >= f.gc && off < f.gc + f.ty.gc.max(1) && matches!(f.ty.kind, Kind::Rec(r) if r == m)) {
+                    let l = self.ty_locate(f.ty, off - f.gc, f.nat, obj);
+                    // a kind's own vars lay out natively after their pointers (8 bytes each), so every field goes
+                    // through the member (Popo's mv: retail stored at mv+0x14 what the word mapping put at +0x18)
+                    if matches!(l, Loc::Ptr(..)) || (m != "ftCommon_MotionVars" && matches!(l, Loc::Byte(_) | Loc::Bool(_))) {
+                        return l;
+                    }
+                }
+                // ftCommon_MotionVars_damage.x18..x1B (u8s), stored by ftCo_8008EC90's tree: the access size names the
+                // field (a u8 at GC byte k is native byte k; a u16's GC bytes swap)
+                match self.access.get() {
+                    1 => return if (off as usize) < nsz { Loc::Byte(off as usize) } else { Loc::Pad },
+                    2 => {
+                        let b = (off & !1) as usize + 1 - (off & 1) as usize;
+                        return if b < nsz { Loc::Byte(b) } else { Loc::Pad };
+                    }
+                    _ => {}
+                }
+            }
             let w = (off & !3) as usize + 3 - (off & 3) as usize;
             return if w < nsz { Loc::Byte(w) } else { Loc::Pad };
         }
@@ -257,6 +285,10 @@ const ARRAY_REACH: u32 = 64;
 /// and at least 0x4000 bytes (Dedede's fp->parts has more than 64 FighterBones: bone 65 read the next object's
 /// region, a JObj's class_info, and lb_8000B1CC faulted on it; Diddy's Fighter_TaroStateChange reads row 275 of
 /// fp->x1C's common MotionState table, 0x2260 bytes in).
+/// Guest addresses a raw_pointee buffer may map at (its own address): above MEM1, below the auto-registered objects
+/// and the DOL referee's key-data window (0x8600_0000).
+pub const RAW_IDENTITY: (u32, u32) = (0x8180_0000, 0x8600_0000);
+
 fn reach(size: u32) -> u32 {
     (size.max(0x10) * ARRAY_REACH).max(0x4000)
 }
@@ -285,6 +317,14 @@ pub struct GuestSpace {
     /// object: Tails' `gen->userfunc = &fp->fv + 0x64`, guest hook words a `_PSUserFunc` is made of): the native object
     /// the host stands in for it, as (space, guest address, pointee record).
     pub ptr_native: Option<fn(&GuestSpace, u32, &'static str) -> Option<usize>>,
+    /// Pointees the host keeps as GC-order bytes in a low (32-bit) buffer, not as a native record (the DOL referee:
+    /// a colour-overlay script, `ColorOverlay_x8_t`, inside its archive image): (pointee record, native pointer) ->
+    /// the buffer's (start, length). The buffer maps as raw bytes at its own address, so a script cursor the guest
+    /// advances is the native pointer it stands for.
+    pub raw_pointee: Option<fn(&str, usize) -> Option<(usize, usize)>>,
+    /// Guest spans of native arrays registered with [`Self::add_native_array`] (by base), in place of the
+    /// ARRAY_REACH default: groundCollVtx has more than 64 vertices.
+    spans: HashMap<u32, u32>,
     /// Native objects the space made itself (`materialize`).
     owned: Vec<Box<[u64]>>,
     /// Undo journal (the DOL referee's native-records mode): every host byte a store changes, (native address, the
@@ -296,13 +336,14 @@ pub struct GuestSpace {
 
 impl GuestSpace {
     pub fn new() -> GuestSpace {
-        GuestSpace { layouts: Layouts::new(), regions: vec![], next: AUTO_BASE, trace: None, ptr_override: HashMap::new(), fn_native: None, fn_guest: None, void_pointee: None, ptr_native: None, owned: Vec::new(), journal: None, pad_stores: 0 }
+        GuestSpace { layouts: Layouts::new(), regions: vec![], next: AUTO_BASE, trace: None, ptr_override: HashMap::new(), fn_native: None, fn_guest: None, void_pointee: None, ptr_native: None, raw_pointee: None, spans: HashMap::new(), owned: Vec::new(), journal: None, pad_stores: 0 }
     }
 
     /// Drop every region and override (the hooks and the layouts stay): a fresh space for the next run.
     pub fn clear(&mut self) {
         self.regions.clear();
         self.ptr_override.clear();
+        self.spans.clear();
         self.next = AUTO_BASE;
         self.owned.clear();
         self.journal = None;
@@ -350,6 +391,20 @@ impl GuestSpace {
         });
         self.regions.push(Region { base, size, backing: Backing::Native { rec, ptr, shadow: vec![0; size as usize] } });
         Ok(base)
+    }
+
+    /// A native array of `count` `rec`s at `ptr`: element 0 registered, the guest span sized for all of them (the
+    /// others register as the guest reaches them, at base + k * GC size).
+    ///
+    /// # Safety
+    /// As `add_native`, for every element.
+    pub unsafe fn add_native_array(&mut self, rec: &'static str, ptr: *mut u8, count: u32) -> Result<u32, String> {
+        let size = self.layouts.gc_size(rec).ok_or_else(|| format!("no GC record {rec}"))?;
+        let span = reach(size).max(size.saturating_mul(count));
+        let b = self.next;
+        self.next = self.next.wrapping_add((span + 0x1F) & !0xF);
+        self.spans.insert(b, span);
+        self.add_native(Some(b), rec, ptr)
     }
 
     /// Plain guest bytes the host owns: `len` bytes at native `ptr`, at guest address `base`.
@@ -449,7 +504,7 @@ impl GuestSpace {
             .regions
             .iter()
             .filter_map(|r| match &r.backing {
-                Backing::Native { rec, ptr, .. } if r.base >= AUTO_BASE && ea >= r.base && ea < r.base + reach(r.size) => Some((r.base, r.size, *rec, *ptr)),
+                Backing::Native { rec, ptr, .. } if r.base >= AUTO_BASE && ea >= r.base && ea < r.base + self.spans.get(&r.base).copied().unwrap_or_else(|| reach(r.size)) => Some((r.base, r.size, *rec, *ptr)),
                 _ => None,
             })
             .max_by_key(|h| h.0);
@@ -475,6 +530,19 @@ impl GuestSpace {
         }
         if let Some(g) = self.fn_guest.and_then(|f| f(p)) {
             return Ok(g);
+        }
+        if let Some((s, l)) = pointee.zip(self.raw_pointee).and_then(|(r, f)| f(r, p)) {
+            let (b, e) = (s as u64, s as u64 + l as u64);
+            if b >= RAW_IDENTITY.0 as u64 && e <= RAW_IDENTITY.1 as u64 {
+                if !self.regions.iter().any(|r| r.base == s as u32) {
+                    if self.regions.iter().any(|r| (r.base as u64) < e && r.base as u64 + r.size as u64 > b) {
+                        return Err(Fault::Mem(0));
+                    }
+                    // SAFETY: the host's raw_pointee contract: [s, s + l) is a live buffer of GC-order bytes.
+                    unsafe { self.add_raw(s as u32, s as *mut u8, l as u32) };
+                }
+                return Ok(p as u32);
+            }
         }
         // a native object registered as the record the caller names: the same address can stand for another record
         // (a freed object's memory reused for another type, a record at offset 0 of another), whose layout would
@@ -544,6 +612,7 @@ impl GuestSpace {
     }
 
     fn load(&mut self, ea: u32, n: u32) -> Result<u64, Fault> {
+        self.layouts.access.set(n);
         let i = self.find_mut(ea, n)?;
         let r = &self.regions[i];
         let o = ea - r.base;
@@ -593,6 +662,10 @@ impl GuestSpace {
     /// as a native `rec`?
     fn materialize_ok(&self, h: u32, rec: &str) -> bool {
         if h == 0 || !self.layouts.has(rec) || self.layouts.gc_size(rec).is_none() {
+            return false;
+        }
+        // a raw_pointee buffer mapped at its own address: the guest address is the native pointer (native_of)
+        if (RAW_IDENTITY.0..RAW_IDENTITY.1).contains(&h) && self.raw_pointee.and_then(|f| f(rec, h as usize)).is_some() {
             return false;
         }
         match self.find(h, 1) {
@@ -653,6 +726,7 @@ impl GuestSpace {
     }
 
     fn store(&mut self, ea: u32, n: u32, v: u64) -> Result<(), Fault> {
+        self.layouts.access.set(n);
         let i = self.find_mut(ea, n)?;
         let o = ea - self.regions[i].base;
         let halves = matches!(self.regions[i].backing, Backing::Halves { .. });

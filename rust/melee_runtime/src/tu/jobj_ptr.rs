@@ -398,6 +398,9 @@ unsafe fn JObjAnimAll(jobj: *mut HSD_JObj) {
 
 pub unsafe fn HSD_JObjAnimAll(jobj: *mut HSD_JObj) {
     melee_core::ct!("HSD_JObjAnimAll");
+    // DOL referee (notes/referee.md 10.5): the whole retail animation tree (JObjAnimAll, HSD_AObjInterpretAnim,
+    // HSD_FObjInterpretAnimAll, FObj key parsing, JObjUpdateFunc) runs on the joint tree, compared with this call
+    melee_core::referee_native!(HSD_JObjAnimAll, [R(jobj, "HSD_JObj")], v, HSD_JObjAnimAll(jobj));
     if !jobj.is_null() {
         super::aobj::HSD_AObjInitEndCallBack();
         JObjAnimAll(jobj);

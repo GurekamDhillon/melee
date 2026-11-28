@@ -98,6 +98,11 @@ impl GameInfo {
     pub fn item_bits(&self) -> [u8; 5] {
         [self.u8(0x23), self.u8(0x24), self.u8(0x25), self.u8(0x26), self.u8(0x27)]
     }
+    /// StartMeleeRules.x20 (block 0x20..0x27, big-endian): the item-spawn mask, one bit per ItemKind (gm_1601.c builds it
+    /// from GamePrefs.item_mask through lbl_803B7844); bytes 0x23..0x27 are Slippi's "Item Spawn Bitfields".
+    pub fn item_mask(&self) -> u64 {
+        (0..8).fold(0u64, |m, i| (m << 8) | self.u8(0x20 + i) as u64)
+    }
     pub fn damage_ratio(&self) -> f32 {
         self.f32(0x30)
     }

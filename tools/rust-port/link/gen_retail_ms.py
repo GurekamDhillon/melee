@@ -2,7 +2,7 @@
 """Generate rust/melee_link/src/retail_ms.rs (MotionState tables) and, through gen_retail, retail.rs.
 
 The MotionState tables are the data of ftmotionstates.c and of every ft*/kinds/*.c: rows of {anim_id, flags, move id,
-five callbacks}.  They are read from the transpiled initialisers under rust/*/src/raw (data only: no raw function is
+five callbacks}.  `--referee-only` just wraps the callbacks of the committed file for the DOL referee.  They are read from the transpiled initialisers under rust/*/src/raw (data only: no raw function is
 ever called) and the callbacks are resolved to the canonical tu/ functions exactly as gen_retail does.  The tables are
 static arrays in melee_link; `install_ms()` fills them once at boot.  Run: gen_retail_ms.py
 """
@@ -14,6 +14,43 @@ import gen_retail as r
 MS_OUT = os.path.join(g.RUST, 'melee_link', 'src', 'retail_ms.rs')
 KW = {'as', 'unsafe', 'i32', 'u32', 'u8', 'u16', 'i8', 'i16', 'u64', 'i64', 'usize', 'isize', 'f32', 'f64', 'bool', 'crate',
       'core', 'ffi', 'c_int', 'c_uint', 'enum_t', 'u32_0', 'u8_0', 'u16_0', 's32', 'MotionFlags', 'static', 'mut', 'const'}
+# A MotionState callback as gen_retail resolves it: `Some(crate::cabi::c1(|a0| unsafe { let _ = path::Name(cast(a0)); }))`
+CB_RE = re.compile(r'^(Some\(crate::cabi::c1\(\|a0\| unsafe \{ )let _ = ((?:\w+::)+(\w+))\((cast::<_, _, \d+>\(a0\))\); (\}\)\))$')
+
+
+def referee_names():
+    """(retail .text function names, names already checked in source): a callback is wrapped in referee_native! only
+    when retail has the function and no hook in its body checks it already."""
+    syms = set(re.findall(r'(?m)^(\w+) = \.text:', open(os.path.join(g.RUST, '..', 'config', 'GALE01', 'symbols.txt'),
+                                                       encoding='utf8').read()))
+    hooked = set()
+    for dp, dn, fn in os.walk(g.RUST):
+        if os.sep + 'target' in dp:
+            continue
+        for f in fn:
+            if f.endswith('.rs') and f != 'retail_ms.rs':
+                s = open(os.path.join(dp, f), encoding='utf8', errors='replace').read()
+                hooked.update(re.findall(r'referee_(?:native|leaf)!\(\s*(\w+)', s))
+    return syms, hooked
+
+
+def referee_wrap(ex, names, counts):
+    """The DOL referee (feature `referee`, a no-op otherwise): check the callback against retail main.dol on the
+    fighter's live records (notes/referee.md 10.5)."""
+    m = CB_RE.match(ex)
+    if not m:
+        return ex
+    syms, hooked = names
+    head, path, name, arg, tail = m.groups()
+    if name not in syms or name in hooked:
+        counts['skipped'] += 1
+        return ex
+    counts['wrapped'] += 1
+    call = f'{path}({arg})'
+    return (f'{head}melee_core::referee_native!({name}, [R(a0, "HSD_GObj")], v, {{ let _ = {call}; }}); '
+            f'let _ = {call}; {tail}')
+
+
 TABLE_RE = re.compile(r'(?m)^pub static mut (\w+): \[MotionState; (\d+)\]\s*=\s*unsafe \{')
 
 
@@ -45,6 +82,8 @@ def run_ms(gen):
             'pub fn install_ms() {', '    unsafe {']
     ntab = 0
     nrow = 0
+    names = referee_names()
+    counts = {'wrapped': 0, 'skipped': 0}
     seen = set()
     for crate, path, src in ms_files():
         bl = g.blank(src)
@@ -114,7 +153,7 @@ def run_ms(gen):
                     ex = gen.expr(flds[cb], f'{where}.{cb}')
                     if ex is None or ex.startswith('STRUCT:'):
                         continue
-                    ilines.append(f'        (*t)[{i}].{cb} = {ex};')
+                    ilines.append(f'        (*t)[{i}].{cb} = {referee_wrap(ex, names, counts)};')
                 nrow += 1
         lines.append('}')
         lines.append('')
@@ -122,11 +161,29 @@ def run_ms(gen):
         inst += ilines
     inst += ['    }', '}', '']
     open(MS_OUT, 'w', newline='\n').write('\n'.join(text + inst))
-    print(f'motion states: {ntab} tables, {nrow} rows')
+    print(f'motion states: {ntab} tables, {nrow} rows; referee: {counts["wrapped"]} callbacks wrapped, '
+          f'{counts["skipped"]} not (no retail symbol, or checked in source)')
     return seen
 
 
-if __name__ == '__main__':
+def referee_only():
+    """Apply referee_wrap to the committed retail_ms.rs in place (the full run needs the c2rust tree, no longer in
+    the checkout). Idempotent: a wrapped callback no longer matches CB_RE."""
+    names = referee_names()
+    counts = {'wrapped': 0, 'skipped': 0}
+    src = open(MS_OUT, encoding='utf8').read().split('\n')
+    cb = re.compile(r'^(        \(\*t\)\[\d+\]\.\w+_cb = )(.*);$')
+    for i, l in enumerate(src):
+        m = cb.match(l)
+        if m:
+            src[i] = f'{m.group(1)}{referee_wrap(m.group(2), names, counts)};'
+    open(MS_OUT, 'w', newline='\n').write('\n'.join(src))
+    print(f'referee: {counts["wrapped"]} callbacks wrapped, {counts["skipped"]} not')
+
+
+if __name__ == '__main__' and '--referee-only' in sys.argv:
+    referee_only()
+elif __name__ == '__main__':
     gen = r.Gen()
     for _, path, s in ms_files():
         mod = re.sub(r'\W', '_', os.path.splitext(os.path.basename(path))[0]).lower()

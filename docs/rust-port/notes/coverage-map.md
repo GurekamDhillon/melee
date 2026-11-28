@@ -625,3 +625,30 @@ Pokemon Stadium, and Kirby copying each of the 18 characters whose copy makes an
   approximate.
 - No engine code changed in this branch (tools and this note only), so the real-net check and gate were not needed;
   the cov build is the existing opt-in profile.
+
+## 7. Breadth lane (2026-11-28, port/refbreadth): coverage before and after each step
+
+All steps were measured on the same 52 tier-1 replays: the first 52 rows of this map's subset. Each used the same count pass, `run.sh` with MODE=referee, and `agg.py`. Step 0 is the map's own baseline rerun with this lane's fast build; its numbers are identical to section 2.
+
+| step | what | functions compared | % of executed | compared calls | % of calls | sim view (unweighted / call-weighted) | interpreted callees (functions, % of calls) |
+|---|---|---:|---:|---:|---:|---|---|
+| 0 | baseline | 44 | 0.65% | 333.5 M | 0.40% | 0.68% / 0.66% | 190, 6.06% |
+| 1 | math leaves live (`referee_leaf!`, leaf_hooks.tsv) | 92 | 1.36% | 6.44 G | 7.67% | 1.43% / 13.36% | 195, 3.16% |
+| 2 | animation core (JObjAnimAll, AObj / FObj interpreters) | 95 | 1.40% | 8.47 G | 10.09% | 1.48% / 17.59% | 241, 36.63% |
+| 3 | camera `current` + gm state_machine synced | 95 | 1.40% | 8.47 G | 10.09% | 1.48% / 17.59% | 265, 37.13% |
+| 4 | per-kind attrs / vars views, colour scripts, sound no-ops | 96 | 1.42% | 8.43 G | 10.09% | 1.50% / 17.59% | 308, 37.14% |
+| 5 | every MotionState callback wrapped (6,268) | 1,001 | 14.77% | 8.44 G | 10.10% | 15.76% / 17.61% | 438, 37.43% |
+| 6 | map collision arrays, mpIsland synced | 1,001 | 14.77% | 8.45 G | 10.10% | 15.76% / 17.61% | 446, 37.45% |
+
+Per-step effects on single functions:
+- **Step 3.** ftDrawCommon_80080E18 compared 5,399 → 47,684 calls; Fighter_procAnim 7,225 → 14,620.
+- **Step 4.** ftCo_8008EC90 compared 656 → 4,106 calls, and its mismatches fell from 217 to 123.
+- **Step 6.** mpLib_80055E9C compared 4,813 → 88,400 calls. The four Big Blue functions now have 0 mismatches. Before, they had 1,994, 1,999, 62 and 83.
+
+Verdicts after step 6:
+- 939 match.
+- 62 mismatch.
+- 420 not checkable: hooked, but never compared.
+- 221 hooked but not run by these replays.
+
+The mismatches, and the artifacts behind them, are in referee.md 10.5.

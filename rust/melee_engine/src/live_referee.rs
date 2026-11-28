@@ -23,7 +23,8 @@
 //! functions whose effect the sync table covers: HSD_Randi, HSD_Randf) runs as the engine's function instead.
 //!
 //! Env: `MELEE_REFEREE_NATIVE=<report file>` turns it on; `MELEE_REFEREE_FNS=a,b`; `MELEE_REFEREE_MAX` (checks per
-//! function, default 2000); `MELEE_REFEREE_GECKO=none|replay|ini:<path>` (default: replay when the replay has a list);
+//! function, default 2000); `MELEE_REFEREE_SPREAD=n` (about n checks per doubling of a function's call count, so the
+//! checks reach the whole match; default 0 = the first MAX calls); `MELEE_REFEREE_GECKO=none|replay|ini:<path>` (default: replay when the replay has a list);
 //! `MELEE_REFEREE_FROM`/`MELEE_REFEREE_TO` (frame window). The report holds engine values and addresses, no disc bytes.
 #![allow(static_mut_refs, clippy::type_complexity)]
 
@@ -72,6 +73,8 @@ struct FnStats {
     reasons: BTreeMap<String, (u64, i32)>,
     mismatches: Vec<String>,
     insns: u64,
+    /// calls offered (MELEE_REFEREE_SPREAD sampling), taken or not
+    seen: u64,
     data_reads: BTreeSet<String>,
     gecko_reads: BTreeSet<u32>,
     pad_stores: u64,
@@ -108,6 +111,9 @@ struct St {
     gecko_desc: String,
     only: Option<Vec<String>>,
     max: u64,
+    /// MELEE_REFEREE_SPREAD=n: take about n calls per doubling of a function's call count (calls 0..n, then every
+    /// 2nd up to 2n, every 4th up to 4n, ...), so a hot function's checks reach the whole match, not its first frames
+    spread: u64,
     from: i32,
     to: i32,
     boundary_names: Vec<&'static str>,
@@ -197,7 +203,14 @@ pub fn init(gecko: &[u8]) {
     let native_callees = list("MELEE_REFEREE_NATIVE_CALLEES", &[]);
     let at = |names: &[&'static str]| -> HashMap<u32, &'static str> { names.iter().filter_map(|n| by_name.get(*n).map(|&a| (a, *n))).collect() };
     let boundary_at = at(&boundary_names);
-    let native_at = at(&native_callees);
+    let mut native_at = at(&native_callees);
+    // the sound calls in a checked tree (HSD_AudioSFX*, lbAudioAx_*, the crowd reactions: the SFX driver's .bss, no sim state) return as
+    // no-ops (notes/referee.md 10.5); MELEE_REFEREE_AUDIO=1 leaves them interpreted
+    if std::env::var_os("MELEE_REFEREE_AUDIO").is_none() {
+        for s in syms.iter().filter(|s| s.function && (s.name.starts_with("HSD_Audio") || s.name.starts_with("lbAudioAx_") || CROWD_SFX.contains(&s.name.as_str()))) {
+            native_at.entry(s.addr).or_insert("audio no-op");
+        }
+    }
     let only = std::env::var("MELEE_REFEREE_FNS").ok().map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect());
     let num = |k: &str, d: i64| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
     let mut space = GuestSpace::new();
@@ -214,6 +227,7 @@ pub fn init(gecko: &[u8]) {
             gecko_desc,
             only,
             max: num("MELEE_REFEREE_MAX", 2000) as u64,
+            spread: num("MELEE_REFEREE_SPREAD", 0).max(0) as u64,
             from: num("MELEE_REFEREE_FROM", i32::MIN as i64) as i32,
             to: num("MELEE_REFEREE_TO", i32::MAX as i64) as i32,
             boundary_names,
@@ -301,6 +315,10 @@ fn build_retail_fn_map(s: &mut St, dol: &Dol) {
             s.retail_fn.insert(f, a);
         }
     }
+    // the joint animation callback HSD_AObjInterpretAnim / HSD_FObjInterpretAnimAll are checked with (aobj.rs, fobj.rs)
+    if let Some(&a) = s.by_name.get("JObjUpdateFunc") {
+        s.retail_fn.insert(melee_runtime::tu::jobj_ptr::JObjUpdateFunc as usize, a);
+    }
     let _ = dol;
 }
 
@@ -342,6 +360,22 @@ fn fn_native(a: u32) -> Option<usize> {
     crate::mex_bridge::gobj_fn(n).map(|f| f as usize)
 }
 
+/// The crowd-reaction sound calls (crowdsfx: the gasp / cheer queue in crowdsfx_ptr, .bss; void, nothing in the sim
+/// reads it) a checked tree makes: no-ops like the other sound calls.
+const CROWD_SFX: [&str; 6] = ["un_80321BF8", "un_80321CA4", "un_80321D30", "un_80322178", "un_80322314", "un_8032233C"];
+
+/// A colour-overlay script (`ColorOverlay_x8_t`: Fighter_804D653C[i].unk, ColorOverlay.x8_ptr1, the cursor
+/// lb_80014258 advances) is GC-order command bytes inside its archive's raw image: that image, mapped raw at its own
+/// (low, 32-bit) address. Before the referee mapped it, `unk` was missing from the native layout and retail
+/// lb_800144C8 started every overlay with a null script (the ftCo_8008EC90 Fighter+0x408 / 0x410 mismatches).
+fn raw_pointee(rec: &str, p: usize) -> Option<(usize, usize)> {
+    if rec != "ColorOverlay_x8_t" {
+        return None;
+    }
+    let h = crate::host::Host::try_get()?;
+    h.archives.values().chain(h.retired.iter()).find(|a| p >= a.raw && p < a.raw + a.raw_len).map(|a| (a.raw, a.raw_len))
+}
+
 /// What an untyped pointer field holds (as mex_guest's): HSD_GObj.user_data by class, hsd_obj the root joint,
 /// HSD_JObj.u by the joint's flags.
 fn void_pointee(rec: &'static str, off: u32, obj: *mut u8, _p: usize) -> Option<&'static str> {
@@ -354,6 +388,11 @@ fn void_pointee(rec: &'static str, off: u32, obj: *mut u8, _p: usize) -> Option<
         } else {
             "HSD_DObj"
         });
+    }
+    // Fighter.dat_attrs / dat_attrs_backup (void*): the kind's attribute record, as its OnLoad's PUSH_ATTRS types it
+    // (the clones share their base kind's record)
+    if rec == "Fighter" && (off == 0x2D4 || off == 0x2D8) {
+        return fighter_attrs_record(unsafe { (*(obj as *mut melee_types::Fighter)).kind });
     }
     if rec != "HSD_GObj" {
         return None;
@@ -371,12 +410,117 @@ fn void_pointee(rec: &'static str, off: u32, obj: *mut u8, _p: usize) -> Option<
     }
 }
 
+/// The GC record `Fighter.dat_attrs` points at for a kind (`PUSH_ATTRS(fp, T)` in each ft<Kind>_OnLoad).
+fn fighter_attrs_record(kind: melee_types::FighterKind) -> Option<&'static str> {
+    use melee_types::*;
+    Some(match kind {
+        Ft_Kind_Mario | Ft_Kind_DrMario => "ftMario_DatAttrs",
+        Ft_Kind_Fox | Ft_Kind_Falco => "ftFox_DatAttrs",
+        Ft_Kind_Captain | Ft_Kind_Ganon => "ftCaptain_DatAttrs",
+        Ft_Kind_Donkey => "_ftDonkeyAttributes",
+        Ft_Kind_Kirby => "ftKb_DatAttrs",
+        Ft_Kind_Koopa | Ft_Kind_GKoops => "_ftKoopaAttributes",
+        Ft_Kind_Link | Ft_Kind_CLink => "ftLk_DatAttrs",
+        Ft_Kind_Seak => "_ftSeakAttributes",
+        Ft_Kind_Ness => "ftNessAttributes",
+        Ft_Kind_Peach => "ftPe_DatAttrs",
+        Ft_Kind_Popo | Ft_Kind_Nana => "ftIceClimberAttributes",
+        Ft_Kind_Pikachu | Ft_Kind_Pichu => "_ftPikachuAttributes",
+        Ft_Kind_Samus => "_ftSamusAttributes",
+        Ft_Kind_Yoshi => "_ftYoshiAttributes",
+        Ft_Kind_Purin => "_ftPurinAttributes",
+        Ft_Kind_Mewtwo => "_ftMewtwoAttributes",
+        Ft_Kind_Luigi => "_ftLuigiAttributes",
+        Ft_Kind_Mars | Ft_Kind_Emblem => "_MarsAttributes",
+        Ft_Kind_Zelda => "ftZelda_DatAttrs",
+        Ft_Kind_GameWatch => "_ftGameWatchAttributes",
+        _ => return None,
+    })
+}
+
+/// Fighter.u's member for a kind (Fighter_FighterVars: ca/gn, dk, fx/fc, ...).
+fn fighter_vars_record(kind: melee_types::FighterKind) -> Option<&'static str> {
+    use melee_types::*;
+    Some(match kind {
+        Ft_Kind_Captain | Ft_Kind_Ganon => "ftCaptain_FighterVars",
+        Ft_Kind_Donkey => "ftDonkey_FighterVars",
+        Ft_Kind_Fox | Ft_Kind_Falco => "ftFox_FighterVars",
+        Ft_Kind_GameWatch => "ftGameWatch_FighterVars",
+        Ft_Kind_Kirby => "ftKb_FighterVars",
+        Ft_Kind_Koopa | Ft_Kind_GKoops => "ftKoopa_FighterVars",
+        Ft_Kind_Link | Ft_Kind_CLink => "ftLk_FighterVars",
+        Ft_Kind_Luigi => "ftLuigi_FighterVars",
+        Ft_Kind_Mario | Ft_Kind_DrMario => "ftMario_FighterVars",
+        Ft_Kind_Mars | Ft_Kind_Emblem => "ftMars_FighterVars",
+        Ft_Kind_MasterH | Ft_Kind_CrezyH => "ftMasterhand_FighterVars",
+        Ft_Kind_Mewtwo => "ftMewtwo_FighterVars",
+        Ft_Kind_Ness => "ftNess_FighterVars",
+        Ft_Kind_Peach => "ftPeach_FighterVars",
+        Ft_Kind_Pikachu | Ft_Kind_Pichu => "ftPikachu_FighterVars",
+        Ft_Kind_Popo | Ft_Kind_Nana => "ftPopo_FighterVars",
+        Ft_Kind_Purin => "ftPurin_FighterVars",
+        Ft_Kind_Samus => "ftSamus_FighterVars",
+        Ft_Kind_Sandbag => "ftSandbag_FighterVars",
+        Ft_Kind_Seak => "ftSeak_FighterVars",
+        Ft_Kind_Yoshi => "ftYoshi_FighterVars",
+        Ft_Kind_Boy | Ft_Kind_Girl => "ftZakoBoy_FighterVars",
+        Ft_Kind_Zelda => "ftZelda_FighterVars",
+        _ => return None,
+    })
+}
+
+/// Fighter.mv's member for a kind in one of its own (special) states (Fighter_MotionVars).
+fn motion_vars_record(kind: melee_types::FighterKind) -> Option<&'static str> {
+    use melee_types::*;
+    Some(match kind {
+        Ft_Kind_Captain | Ft_Kind_Ganon => "ftCaptain_MotionVars",
+        Ft_Kind_Donkey => "ftDonkey_MotionVars",
+        Ft_Kind_Fox | Ft_Kind_Falco => "ftFox_MotionVars",
+        Ft_Kind_GameWatch => "ftGameWatch_MotionVars",
+        Ft_Kind_Kirby => "ftKb_MotionVars",
+        Ft_Kind_Koopa | Ft_Kind_GKoops => "ftKoopa_MotionVars",
+        Ft_Kind_Link | Ft_Kind_CLink => "ftLk_MotionVars",
+        Ft_Kind_Luigi => "ftLuigi_MotionVars",
+        Ft_Kind_Mario | Ft_Kind_DrMario => "ftMario_MotionVars",
+        Ft_Kind_Mars | Ft_Kind_Emblem => "ftMars_MotionVars",
+        Ft_Kind_MasterH | Ft_Kind_CrezyH => "ftMasterHand_MotionVars",
+        Ft_Kind_Mewtwo => "ftMewtwo_MotionVars",
+        Ft_Kind_Ness => "ftNess_MotionVars",
+        Ft_Kind_Peach => "ftPe_MotionVars",
+        Ft_Kind_Pikachu | Ft_Kind_Pichu => "ftPikachu_MotionVars",
+        Ft_Kind_Popo | Ft_Kind_Nana => "ftPp_MotionVars",
+        Ft_Kind_Purin => "ftPurin_MotionVars",
+        Ft_Kind_Samus => "ftSamus_MotionVars",
+        Ft_Kind_Seak => "ftSeak_MotionVars",
+        Ft_Kind_Yoshi => "ftYoshi_MotionVars",
+        Ft_Kind_Zelda => "ftZelda_MotionVars",
+        _ => return None,
+    })
+}
+
 /// A per-stage union's member, by what the engine knows: Ground.u is the stage's own vars (the first member,
 /// grArwing's, has other words at the same offsets). Only Big Blue is named so far. Its vars are a union by gobj
 /// (grbigblue.rs): the road (map id 34), the platform manager (32), the car manager (33) and the platforms (35, 36), except the first word,
 /// which every gobj reads through x0_s's lane bitfield (GC byte order; x0_w only ever zeroes it).
 fn union_pick(rec: &str, off: u32, obj: *const u8) -> Option<&'static str> {
     match rec {
+        // the per-character unions (notes/referee.md 10.1 item 3, 10.3): the fighter's own kind's member, so its
+        // pointer fields (Samus's x223C) map as pointers instead of word pairs
+        "Fighter_FighterVars" => {
+            let fp = unsafe { obj.sub(core::mem::offset_of!(melee_types::Fighter, u)) } as *const melee_types::Fighter;
+            fighter_vars_record(unsafe { (*fp).kind })
+        }
+        // the motion vars: ftCommon's while the fighter is in a common state (motion id below the 341 common rows),
+        // else its kind's
+        "Fighter_MotionVars" => {
+            let fp = unsafe { obj.sub(core::mem::offset_of!(melee_types::Fighter, mv)) } as *const melee_types::Fighter;
+            let (kind, ms) = unsafe { ((*fp).kind, (*fp).motion_id as i32) };
+            if (0..341).contains(&ms) {
+                Some("ftCommon_MotionVars")
+            } else {
+                motion_vars_record(kind)
+            }
+        }
         "GroundVars" if unsafe { melee_world::tu::ground::stage_info.grkind } == melee_types::Gr_Kind_BigBlue => Some("grBigBlue_GroundVars"),
         "grBigBlue_GroundVars_x0" if off < 4 => Some("grBigBlue_GroundVars_x0_x0"),
         "grBigBlue_GroundVars_x0" => {
@@ -452,6 +596,13 @@ unsafe fn sync(s: &mut St) {
             Ok(_) => s.synced.push((0x8045_2C68, sp.layouts.gc_size("Camera").unwrap_or(0x39C), "game_camera")),
             Err(e) => once(&format!("game_camera: {e}")),
         }
+        // mpIsland's list heads (mpIsland_80458E88, .bss 0x80458E88: mpIsland_8005B334 relinks the floor / ceiling
+        // islands when mpLib_80055E9C or grBigBlue_801EBAF8 moves a joint): the native record in place
+        let mi = core::ptr::addr_of_mut!(melee_world::tu::mpisland::mpIsland_80458E88) as *mut u8;
+        match sp.add_native(Some(0x8045_8E88), "mpIsland_80458E88_t", mi) {
+            Ok(_) => s.synced.push((0x8045_8E88, 0x24, "mpIsland_80458E88")),
+            Err(e) => once(&format!("mpIsland_80458E88: {e}")),
+        }
         // the magnifying-glass HUD state (ifMagnify, .bss 0x804A1DE0: Fighter_procAnim's offscreen check reads it
         // through ifMagnify_802FC998): the native record in place
         let im = core::ptr::addr_of_mut!(melee_world::tu::ifmagnify::ifMagnify_804A1DE0) as *mut u8;
@@ -526,6 +677,41 @@ unsafe fn sync(s: &mut St) {
             s.synced.push((a, n, name));
         }
     }
+    // the current camera (cobj.c `current`, .sbss 0x804D765C: HSD_CObjGetCurrent; ftDrawCommon_80080E18's offscreen
+    // test and the KO checks read it): a read-only word holding the native CObj's handle
+    {
+        let c = melee_runtime::tu::cobj::current;
+        let h = sp.handle(c as usize, Some("HSD_CObj")).unwrap_or(0);
+        sp.add_bytes(0x804D_765C, h.to_be_bytes().to_vec());
+        s.ro.push((0x804D_765C, 4, "HSD_CObj current"));
+    }
+    // gm's scene state machine (state_machine, .bss 0x80479D30, 0x14 bytes: Slippi's codes in Fighter_procAnim's tree
+    // read the current major / minor scene): a read-only copy (routing bytes as they are, get_override by its retail
+    // address)
+    {
+        let m = &*core::ptr::addr_of!(melee_world::gm::state_machine);
+        let mut b = vec![0u8; 0x14];
+        let r = |x: &melee_world::gm::routingInfo| [x.curr_mode, x.pending_mode, x.prev_mode, x.curr_state_id, x.prev_state_id, x.next_state_id];
+        b[0..6].copy_from_slice(&r(&m.routing));
+        b[6..12].copy_from_slice(&r(&m.backup_routing));
+        b[12] = m.pending_mode_change;
+        let f = m.get_override.map_or(0, |f| fn_guest(f as usize).unwrap_or(0));
+        b[16..20].copy_from_slice(&f.to_be_bytes());
+        sp.add_bytes(0x8047_9D30, b);
+        s.ro.push((0x8047_9D30, 0x14, "state_machine"));
+    }
+    // HSD_AObj's end-callback counters (.sbss 0x804D762C / 0x804D7630: HSD_AObjInitEndCallBack zeroes them,
+    // HSD_AObjInterpretAnim counts finished AObjs into the first): native words in place (journaled); the
+    // end-callback list head (0x804D7628) read-only
+    {
+        use melee_runtime::tu::aobj as a;
+        sp.add_words(0x804D_762C, core::ptr::addr_of_mut!(a::HSD_AObj_804D762C) as *mut u8, 4);
+        sp.add_words(0x804D_7630, core::ptr::addr_of_mut!(a::HSD_AObj_804D7630) as *mut u8, 4);
+        s.synced.push((0x804D_762C, 8, "HSD_AObj_804D762C/7630"));
+        let h = sp.handle(a::endcallback_list as usize, Some("_HSD_SList")).unwrap_or(0);
+        sp.add_bytes(0x804D_7628, h.to_be_bytes().to_vec());
+        s.ro.push((0x804D_7628, 4, "endcallback_list"));
+    }
     // the RNG: `seed` (0x804D5F90) is the engine's current seed word, HSD_RandSeedPtr (0x804D5F94) points at it
     {
         let p = melee_fighter::rng::HSD_RandSeedPtr() as *mut u8;
@@ -534,9 +720,29 @@ unsafe fn sync(s: &mut St) {
         sp.add_bytes(0x804D_5F94, 0x804D_5F90u32.to_be_bytes().to_vec());
         s.ro.push((0x804D_5F94, 4, "HSD_RandSeedPtr"));
     }
+    // the map's collision arrays (groundCollVtx / Line / Joint): one guest span per array, sized by MapCollData's
+    // counts. With the default 64-element span, Big Blue's vertex writes past element 64 (mpLib_80055E9C's
+    // `vtx->pos`) landed in the line array's guest range: "CollLine+0x0" stores, faulted or off by one.
+    {
+        use melee_world::tu::mplib as m;
+        let d = m::mpLib_804D64B4;
+        if !d.is_null() {
+            for (p, rec, n) in [
+                (m::groundCollVtx as *mut u8, "CollVtx", (*d).vert_count),
+                (m::groundCollLine as *mut u8, "CollLine", (*d).line_count),
+                (m::groundCollJoint as *mut u8, "CollJoint", (*d).joint_count),
+            ] {
+                if !p.is_null() && n > 0 {
+                    let _ = sp.add_native_array(rec, p, n as u32);
+                }
+            }
+        }
+    }
     // pointer globals: guest words holding the native record's handle (read-only)
     use melee_world::tu::mplib as l;
-    let ptrs: [(u32, usize, &'static str, &'static str); 12] = [
+    let ptrs: [(u32, usize, &'static str, &'static str); 13] = [
+        // gCrowdConfig (crowdsfx: un_803222EC scales ftCo_8008EC90's x18A4 knockback magnitude by it)
+        (0x804D_6500, melee_fighter::tu::fighter::gCrowdConfig as usize, "CrowdConfig", "gCrowdConfig"),
         (0x804D_653C, melee_fighter::tu::fighter::Fighter_804D653C as usize, "Fighter_804D653C_t", "Fighter_804D653C"),
         (0x804D_6470, melee_fighter::tu::player::pl_804D6470 as usize, "pl_804D6470_t", "pl_804D6470"),
         (0x804D_6554, melee_runtime::shared::p_ftCommonData as usize, "ftCommonData", "p_ftCommonData"),
@@ -559,6 +765,20 @@ unsafe fn sync(s: &mut St) {
         };
         sp.add_bytes(a, h.to_be_bytes().to_vec());
         s.ro.push((a, 4, name));
+    }
+    // groundCollJoint as an array: every joint at handle(joint 0) + k * its GC size, so retail's `joint -
+    // groundCollJoint` (mpCheckFloor & co. filter by joint index; the joints are reached through joint->next) is the
+    // index. Registered one at a time, each joint got its own handle and grBigBlue_801EC58C's per-lane floor test
+    // (joint_id_only) never matched a line: retail returned -FLT_MAX on every call.
+    {
+        let (j0, d) = (melee_world::tu::mplib::groundCollJoint, melee_world::tu::mplib::mpLib_804D64B4);
+        if !j0.is_null() && !d.is_null() {
+            if let (Ok(h), Some(gs)) = (sp.handle(j0 as usize, Some("CollJoint")), sp.layouts.gc_size("CollJoint")) {
+                for k in 1..(*d).joint_count.max(0) as usize {
+                    let _ = sp.add_native(Some(h + k as u32 * gs), "CollJoint", j0.add(k) as *mut u8);
+                }
+            }
+        }
     }
     // Ground_804D6950 (the per-map "joints off" flags, a 64-byte heap buffer: ground.rs buffer_size): the buffer in
     // place (raw bytes, journaled), the pointer word read-only
@@ -965,7 +1185,19 @@ fn wants(name: &'static str) -> bool {
             return false;
         }
     }
-    s.stats.get(name).is_none_or(|x| x.calls < s.max)
+    if s.spread == 0 {
+        return s.stats.get(name).is_none_or(|x| x.calls < s.max);
+    }
+    let (max, n) = (s.max, s.spread);
+    let e = s.stats.entry(name).or_default();
+    if e.calls >= max {
+        return false;
+    }
+    let k = e.seen;
+    e.seen += 1;
+    // step = 2^floor(log2(k / n)) once k >= n
+    let step = if k < n { 1 } else { 1u64 << (63 - (k / n).leading_zeros()) };
+    k % step == 0
 }
 
 /// Run the retail function on the live records, keep what it wrote, undo it.
@@ -987,6 +1219,7 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
     s.space.fn_guest = Some(fn_guest);
     s.space.fn_native = Some(fn_native);
     s.space.void_pointee = Some(void_pointee);
+    s.space.raw_pointee = Some(raw_pointee);
     s.space.add_bytes(STACK_BASE, vec![0; STACK_SIZE as usize]);
     unsafe { sync(s) };
     // arguments
@@ -1000,7 +1233,10 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
                 gi += 1;
             }
             Arg::F(v) => {
+                // a float argument comes out of a single-precision op, which fills both paired-single slots
+                // (Dolphin's `Fill`): retail PSMTX* code that reads ps1 of an argument register sees the value too
                 cpu.fpr[fi] = (v as f64).to_bits();
+                cpu.ps1[fi] = cpu.fpr[fi];
                 fi += 1;
             }
             Arg::R(p, rec) => {
@@ -1031,6 +1267,25 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
                 gi += 1;
             }
         }
+    }
+    // animation key data: every FObj reachable from a joint / AObj / FObj argument gets its key bytes (ad_head ..
+    // ad_head + length, the archive's parsed stream the retail parser reads through fobj->ad) as raw guest bytes,
+    // so the FObj's u8* fields have a handle
+    {
+        let mut kd = KeyData { ranges: vec![], seen: Default::default() };
+        for a in args {
+            if let Arg::R(p, rec) = *a {
+                unsafe {
+                    match rec {
+                        "HSD_JObj" => kd.jobj(p as *mut melee_types::HSD_JObj, 0),
+                        "HSD_AObj" => kd.aobj(p as *mut melee_types::HSD_AObj),
+                        "HSD_FObj" => kd.fobjs(p as *mut melee_types::HSD_FObj),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        unsafe { kd.map(&mut s.space) };
     }
     cpu.gpr[1] = STACK_BASE + STACK_SIZE - 0x100;
     cpu.gpr[2] = R2;
@@ -1182,6 +1437,86 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
     Some(1)
 }
 
+/// Guest addresses for FObj key data (raw byte regions), below GuestSpace's auto-registered records (0x90000000).
+const KEYDATA_BASE: u32 = 0x8600_0000;
+const KEYDATA_END: u32 = 0x8F00_0000;
+
+/// The FObj key streams of a joint tree, mapped as raw bytes (`pre`).
+struct KeyData {
+    /// native byte ranges [start, end) of the key streams; merged where they overlap before mapping, so a pointer
+    /// into two FObjs' streams (adjacent in the archive) has one guest address and pointer compares stay right
+    ranges: Vec<(usize, usize)>,
+    seen: std::collections::HashSet<usize>,
+}
+
+impl KeyData {
+    unsafe fn jobj(&mut self, j: *mut melee_types::HSD_JObj, depth: u32) {
+        let mut j = j;
+        while !j.is_null() && depth < 64 && self.seen.insert(j as usize) {
+            self.aobj((*j).aobj);
+            let mut r = (*j).robj;
+            while !r.is_null() && self.seen.insert(r as usize) {
+                self.aobj((*r).aobj);
+                r = (*r).next;
+            }
+            // the joint's DObjs (u is a DObj list unless the joint holds particles or a spline), their MObj / TObj AObjs
+            if (*j).flags & ((1 << 5) | (1 << 14)) == 0 {
+                let mut d = (*j).u.dobj;
+                while !d.is_null() && self.seen.insert(d as usize) {
+                    self.aobj((*d).aobj);
+                    let m = (*d).mobj;
+                    if !m.is_null() {
+                        self.aobj((*m).aobj);
+                        let mut t = (*m).tobj;
+                        while !t.is_null() && self.seen.insert(t as usize) {
+                            self.aobj((*t).aobj);
+                            t = (*t).next;
+                        }
+                    }
+                    d = (*d).next;
+                }
+            }
+            self.jobj((*j).child, depth + 1);
+            j = (*j).next;
+        }
+    }
+    unsafe fn aobj(&mut self, a: *mut melee_types::HSD_AObj) {
+        if !a.is_null() {
+            self.fobjs((*a).fobj);
+        }
+    }
+    unsafe fn fobjs(&mut self, f: *mut melee_types::HSD_FObj) {
+        let mut f = f;
+        while !f.is_null() && self.seen.insert(f as usize) {
+            let (h, n) = ((*f).ad_head, (*f).length);
+            if !h.is_null() && n > 0 && n < 0x10_0000 && self.seen.insert(h as usize) {
+                // slack past `length`: the parser reads a key's bytes before checking the end, and `ad` may stop at the end
+                self.ranges.push((h as usize, h as usize + n as usize + 0x40));
+            }
+            f = (*f).next;
+        }
+    }
+    unsafe fn map(&mut self, sp: &mut GuestSpace) {
+        self.ranges.sort();
+        let mut merged: Vec<(usize, usize)> = vec![];
+        for &(a, b) in &self.ranges {
+            match merged.last_mut() {
+                Some(l) if a <= l.1 => l.1 = l.1.max(b),
+                _ => merged.push((a, b)),
+            }
+        }
+        let mut next = KEYDATA_BASE;
+        for (a, b) in merged {
+            let len = ((b - a) as u32 + 3) & !3;
+            if next as u64 + len as u64 >= KEYDATA_END as u64 {
+                break;
+            }
+            sp.add_raw(next, a as *mut u8, len);
+            next = (next + len + 0xF) & !0xF;
+        }
+    }
+}
+
 /// OS interrupt masking (supervisor SPRs the interpreter does not run; no game state): OSDisableInterrupts returns
 /// "were enabled" (1), OSRestoreInterrupts / OSEnableInterrupts the same; the caller's state is untouched.
 fn os_stub(s: &St, ip: u32) -> Option<u32> {
@@ -1199,6 +1534,11 @@ unsafe fn native_callee(s: &mut St, name: &str, cpu: &mut Cpu) -> Result<(), Str
     match name {
         "HSD_Randi" => cpu.gpr[3] = melee_fighter::rng::HSD_Randi(cpu.gpr[3] as i32) as u32,
         "HSD_Randf" => cpu.fpr[1] = (melee_fighter::rng::HSD_Randf() as f64).to_bits(),
+        // sound: no sim state; callers in the checked trees use no return value but a voice id (0: none)
+        "audio no-op" => {
+            cpu.gpr[3] = 0;
+            return Ok(());
+        }
         _ => return Err(format!("native callee {name} not in the registry")),
     }
     if let Some(j) = &mut s.space.journal {

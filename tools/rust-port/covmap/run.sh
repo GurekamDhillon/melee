@@ -4,10 +4,10 @@
 #   MODE=count  run.sh SUBSET.tsv OUT_DIR   per replay: slpcheck --full with LLVM_PROFILE_FILE, then fncounts.py
 #                                           -> OUT_DIR/count/<set>_<file>.tsv (raw profile and export deleted)
 #   MODE=referee run.sh SUBSET.tsv OUT_DIR  per replay: slpcheck --full with MELEE_REFEREE_NATIVE -> OUT_DIR/ref/<..>.txt
-# Env: EXE (cov build), JOBS (default 4). Headless, no input, adapter ignored, volume 3, below-normal priority.
+# Env: EXE (cov build; any --features referee build for MODE=referee), JOBS (default 4), TAG (window-title owner, default covmap). Headless, no input, adapter ignored, volume 3, below-normal priority.
 # Pauses while the owner plays (owner-play.sh holds the build locks, or a melee-slippi.exe is running).
 set -u
-SUB=$1; OUT=$2; MODE=${MODE:-count}; JOBS=${JOBS:-4}
+SUB=$1; OUT=$2; MODE=${MODE:-count}; JOBS=${JOBS:-4}; TAG=${TAG:-covmap}
 W="E:/Projects/Melee Workspace"
 EXE=${EXE:-$W/_build/agents/covmap/target/cov/melee.exe}
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -27,7 +27,7 @@ one() {
   if [ "$MODE" = count ]; then
     [ -s "$OUT/count/$b.tsv" ] && return 0
     d="$OUT/tmp/$b"; mkdir -p "$d"
-    MELEE_WINDOW_TITLE="covmap agent: count $b" LLVM_PROFILE_FILE="$d/x.%p.profraw" nice -n 10 "$EXE" slpcheck --slp "$f" --full > "$d/log.txt" 2>&1
+    MELEE_WINDOW_TITLE="$TAG agent: count $b" LLVM_PROFILE_FILE="$d/x.%p.profraw" nice -n 10 "$EXE" slpcheck --slp "$f" --full > "$d/log.txt" 2>&1
     grep -a "^SLPCHECK" "$d/log.txt" > "$OUT/count/$b.status" || echo "SLPCHECK none" > "$OUT/count/$b.status"
     "$L/llvm-profdata" merge -sparse "$d"/*.profraw -o "$d/r.profdata" && \
     "$L/llvm-cov" export "$EXE" -instr-profile="$d/r.profdata" -skip-expansions -skip-branches > "$d/cov.json" && \
@@ -35,12 +35,12 @@ one() {
     rm -rf "$d"
   else
     [ -s "$OUT/ref/$b.txt" ] && return 0
-    MELEE_WINDOW_TITLE="covmap agent: referee $b" MELEE_REFEREE_NATIVE="$OUT/ref/$b.part" nice -n 10 "$EXE" slpcheck --slp "$f" --full > "$OUT/ref/$b.log" 2>&1
+    MELEE_WINDOW_TITLE="$TAG agent: referee $b" MELEE_REFEREE_NATIVE="$OUT/ref/$b.part" nice -n 10 "$EXE" slpcheck --slp "$f" --full > "$OUT/ref/$b.log" 2>&1
     [ -s "$OUT/ref/$b.part" ] && mv "$OUT/ref/$b.part" "$OUT/ref/$b.txt"
     grep -a "^SLPCHECK" "$OUT/ref/$b.log" > "$OUT/ref/$b.status"; rm -f "$OUT/ref/$b.log"
   fi
 }
-export -f one owner_playing; export OUT EXE MODE HERE L W
+export -f one owner_playing; export OUT EXE MODE HERE L W TAG
 awk -F'\t' 'NR>1 {print $1"\t"$2}' "$SUB" | while IFS=$'\t' read -r s rel; do printf '%s\t%s\t%s\n' "$s" "$rel" "${DIRS[$s]}"; done \
   | xargs -P "$JOBS" -d '\n' -I{} bash -c 'IFS=$'"'"'\t'"'"' read -r s rel d <<< "$1"; one "$s" "$rel" "$d"' _ {}
 echo "done: $(ls "$OUT/$([ "$MODE" = count ] && echo count || echo ref)" | grep -c '\.\(tsv\|txt\)$') files"

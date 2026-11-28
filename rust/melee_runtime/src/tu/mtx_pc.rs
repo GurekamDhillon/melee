@@ -17,6 +17,10 @@ pub use melee_core::fp::{fmadds as mtx_madd, force25 as gekko_force25};
 /// `PSMTXCopy`: a bit-preserving value copy also represents the `src == dst` no-op.
 pub fn PSMTXCopy(src: &crate::mtx::Mtx) -> crate::mtx::Mtx {
     melee_core::ct!("PSMTXCopy");
+    #[cfg(feature = "referee")]
+    if let Some(r) = crate::referee_leaf::leaf_psmtxcopy(src) {
+        return r;
+    }
     *src
 }
 
@@ -57,6 +61,7 @@ pub mod raw {
     }
     /// `PSMTXCopy(src, dst)` (`src == dst` is a no-op).
     pub unsafe fn PSMTXCopy(src: *mut [f32; 4], dst: *mut [f32; 4]) {
+        melee_core::referee_leaf!(PSMTXCopy, [P(src, 48), P(dst, 48)], v, PSMTXCopy(src, dst));
         if src != dst {
             dst.cast::<Mtx>().write(rd(src));
         }

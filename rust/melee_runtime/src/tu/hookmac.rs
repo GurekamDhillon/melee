@@ -36,7 +36,16 @@ pub(crate) use hook_or;
 /// Fallback arm of the `ext_fns!` / `todo_fns!` macros: with an `= expr` clause the unset hook runs
 /// that expression (a call to the native port), without one it panics as before.
 macro_rules! fallback {
-    ($n:expr) => { melee_core::unported!(format!("TODO: {} is not ported", $n)) };
+    // No String unless it panics or MELEE_LOG_STUBS logs it: a render-stub answer is taken per call on the drawn path
+    // (env_cache_mode: one per envelope PObj, 157 a fight tick; efficiency.md section 8 row 4).
+    ($n:expr) => {{
+        if melee_core::ct::render_stub() {
+            melee_core::ct::log_stub_with(|| format!("TODO: {} is not ported", $n));
+            #[allow(unreachable_code)]
+            return unsafe { core::mem::zeroed() };
+        }
+        panic!("TODO: {} is not ported", $n)
+    }};
     ($n:expr, $def:expr) => {{
         #[allow(unused_unsafe)]
         let r = unsafe { $def };

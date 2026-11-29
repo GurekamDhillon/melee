@@ -308,6 +308,45 @@ Strict sweep: **125 / 125**. The 31 other half-VB dumps in the round-2 cache wer
 the engine; a re-dump would be the way to make them the recording console's run too, but their rows can only move on a
 frame where a skipped render reached gameplay, and none did.
 
+## Recorder pacing (port/recpacing, 2026-11-29): rec1128 re-recorded with Slippi Dolphin's own pacing
+
+The covtest recorder (`tools/rust-port/covtest/record.py`, `gecko_boot.py`) had enabled only `Required: General
+Codes` and `Required: Slippi Recording`, so its console ran the 60 Hz OS-timer loop of "Polling drift" above: a
+render skipped every ~1001 frames, in the recording itself. port/recfix found three rec1128 divergences caused by it
+(pokemon 1832, ys_items 1828: a Star / Screen KO position written by the draw callback; greens 7074: a 1% offscreen
+tick in the recording's Post-Frame only).
+
+**What real Slippi Dolphin runs.** Its Netplay `GALE01r2.ini` enables by default General Codes, Slippi Recording,
+Slippi Online, Normal Lag Reduction, Apply Delay to all In-Game Scenes and Lagless FoD. The pacing in that list is
+"Polling Drift Fix + VB [tauKhan]", a run of codes inside `Required: Slippi Online` (04 0x801A4C24 in gm_801A4BD4,
+the frame-timer constant; 04 0x8001985C / 0x80019860 in lb_80019628; C2 0x80376200 in HSD_VICopyXFBAsync; C2
+0x801A5018 in gm_801A4D34's render step), and `Recommended: Normal Lag Reduction` (04 0x803761EC, 0x80376238 in
+HSD_VICopyXFBAsync). The run does not use the online core's flags. The next line of that block (04 0x80218D68, in
+grPushOn) is not pacing. `record.py --pacing slippi` (the default) copies exactly those lines verbatim from the Dolphin
+build's ini; `--pacing online` enables the whole Slippi Online block instead; `--pacing none` is the old recorder.
+
+**Proof on the recorder.** `record.py --probe FILE` logs every loop start (0x801A4DE4) and render start (0x801A5024)
+through the NHV1 probe; `record.py --count-skips FILE` counts loop iterations with no render. Greens config, one
+recording each: `none` 6 skipped renders (iterations 1953, 2954, ... 6958: every 1001), `slippi` **0** of 7482;
+yoshiisland and pastkongo with `slippi`: 0 of 7425 and 0 of 7511.
+
+**Playback.** `replay_codes.py` copies this group too (as "slippi dolphin pacing", with Normal Lag Reduction) when a
+replay carries 0x801A4C24 / 0x80376200 / 0x801A5018 and no online-core C2 at 0x801A4DB4. Online replays (Hero's,
+lunar) and console replays get the same codes as before (checked on one of each).
+
+**Results** (rust-port fd090ab7e, fast exe): the three artifact cases are gone (each new recording matches;
+pokemon's hard 3047 does not appear in the new pokemon game). Four other new recordings diverge with a hard desync;
+see regress-set.md "rec1128 re-recorded". Oracle on those four: yoshi9-ness9_fd_items 10600 is
+recording-console only (playback and engine both give Ness 92.47%, the recording 91.47%: a 1% offscreen tick the
+recording alone has, even with pacing; not explained yet). The three Pokemon Stadium ones look like engine bugs:
+kirby9-fox9_ps_copy (playback = recording, floor line 20 vs the engine's 34 at 4282), marth9-jigglypuff9_ps_items
+(5408), and mario9-pikachu9_ps_pokeball (2997, but the Dolphin runs disagree from 2618).
+
+**Transient hang.** In the first batch, two recordings (yoshiisland, pastkongo) stopped mid-match with Dolphin
+spinning (yoshiisland at frame 3346) and timed out at 900 s, while five Dolphins and a cargo build shared the
+machine. Both recorded normally on two retries. Not reproduced; if it comes back, record with `--probe` to see
+whether the loop is still running.
+
 ## Round 3 of the strict sweep (port/strict3): Hero's vanilla replays, 376 -> 377 of 377
 
 Hero's `_build/replays/hero-2026-11-06`, the 377 vanilla files (the 51 Akaneia files with external char ids > 25

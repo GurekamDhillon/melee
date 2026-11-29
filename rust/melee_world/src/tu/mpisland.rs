@@ -44,6 +44,7 @@ pub static mut mpIsland_80458E88: mpIsland_80458E88_t = unsafe { core::mem::zero
 /// `mpIsland_8005A6F8`
 pub unsafe fn mpIsland_8005A6F8() {
     melee_core::ct!("mpIsland_8005A6F8");
+    melee_core::referee_native!(mpIsland_8005A6F8, [], v, mpIsland_8005A6F8()); // referee: entry hook (gen_entry_hooks.py)
     mpIsland_80458E88.floors = null_mut();
     mpIsland_80458E88.ceilings = null_mut();
     mpIsland_80458E88.non_dynamic_floors_tail = null_mut();
@@ -63,6 +64,7 @@ unsafe fn mpIsland_AssertSeg(mut mpisp: *mut mpIsland) {
 /// `mpIsland_8005A728`
 pub unsafe fn mpIsland_8005A728() {
     melee_core::ct!("mpIsland_8005A728");
+    melee_core::referee_native!(mpIsland_8005A728, [], v, mpIsland_8005A728()); // referee: entry hook (gen_entry_hooks.py)
     let mut map: *mut MapCollData = null_mut();
     let mut lines: *mut CollLine = null_mut();
     let mut vtx: *mut CollVtx = null_mut();
@@ -259,6 +261,7 @@ pub unsafe fn mpIsland_8005AC14(mut arg0: *mut Vec, mut arg1: f32) -> *mut mpIsl
 /// `mpIsland_8005AC8C`
 pub unsafe fn mpIsland_8005AC8C(mut arg0: *mut mpIsland) -> i32 {
     melee_core::ct!("mpIsland_8005AC8C");
+    melee_core::referee_native!(mpIsland_8005AC8C, [R(arg0, "mpIsland")], i, mpIsland_8005AC8C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let mut temp_r3: *mut CollJoint = core::ptr::addr_of_mut!(*super::mplib::mpGetGroundCollJoint().offset((*arg0).joint_id as isize)) as *mut CollJoint;
     if ((*temp_r3).flags & ((((CollJoint_B10 as i32) | (CollJoint_B9 as i32)) | (CollJoint_B8 as i32)) as u32)) != 0 {
         return 1;
@@ -272,6 +275,7 @@ pub unsafe fn mpIsland_8005AC8C(mut arg0: *mut mpIsland) -> i32 {
 /// `mpIsland_8005ACE8`
 pub unsafe fn mpIsland_8005ACE8(mut arg0: *mut mpIsland, mut arg1: *mut Vec, mut arg2: *mut Vec) {
     melee_core::ct!("mpIsland_8005ACE8");
+    melee_core::referee_native!(mpIsland_8005ACE8, [R(arg0, "mpIsland"), P(arg1, 12), P(arg2, 12)], v, mpIsland_8005ACE8(arg0, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let mut var_r31: i32 = 0;
     let mut var_r30: *mut CollLine = null_mut();
     let mut temp_r29: i32 = 0;
@@ -546,6 +550,7 @@ pub unsafe fn mpIsland_8005B004(mut arg0: *mut *mut mpIsland, mut arg1: *mut *mu
 /// `mpIsland_8005B334`
 pub unsafe fn mpIsland_8005B334(mut arg0: i32, mut arg1: i32, mut arg2: i32, mut arg3: i32) {
     melee_core::ct!("mpIsland_8005B334");
+    melee_core::referee_native!(mpIsland_8005B334, [I(arg0), I(arg1), I(arg2), I(arg3)], v, mpIsland_8005B334(arg0, arg1, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     let mut temp: *mut mpIsland = null_mut();
     if !mpIsland_80458E88.non_dynamic_floors_tail.is_null() {
         (*mpIsland_80458E88.non_dynamic_floors_tail).next = null_mut();

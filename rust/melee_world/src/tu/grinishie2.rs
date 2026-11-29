@@ -284,7 +284,7 @@ pub unsafe fn grInishie2_801FCCDC(gobj_id: i32) -> *mut HSD_GObj {
         }
 
         if let Some(f) = (*callbacks).on_init {
-            f(gobj);
+            melee_core::referee_call_dyn!(f as usize, [R(gobj, "HSD_GObj")], v, f(gobj));
         }
 
         if (*callbacks).gobj_proc.is_some() {

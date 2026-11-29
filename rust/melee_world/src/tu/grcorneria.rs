@@ -803,7 +803,7 @@ pub unsafe fn grCorneria_801DD534(arg0: i32) -> *mut HSD_GObj {
             (*gp).x1C_callback = (*callbacks).callback3;
         }
         if let Some(f) = (*callbacks).on_init {
-            f(gobj);
+            melee_core::referee_call_dyn!(f as usize, [R(gobj, "HSD_GObj")], v, f(gobj));
         }
         if (*callbacks).gobj_proc.is_some() {
             ext::HSD_GObj_SetupProc(gobj, (*callbacks).gobj_proc, 4);

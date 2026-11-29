@@ -59,7 +59,7 @@ pub unsafe fn Ground_SetupStageCallbacks(gobj: *mut HSD_GObj, callbacks: *mut St
     if (*callbacks).on_init.is_some() {
         let r = ext::Mex_GrBind(core::mem::transmute::<_, *mut c_void>((*callbacks).on_init));
         let f = core::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut HSD_GObj)>(r);
-        f(gobj);
+        melee_core::referee_call_dyn!(f as usize, [R(gobj, "HSD_GObj")], v, f(gobj));
     }
     if (*callbacks).gobj_proc.is_some() {
         let r = ext::Mex_GrBind(core::mem::transmute::<_, *mut c_void>((*callbacks).gobj_proc));

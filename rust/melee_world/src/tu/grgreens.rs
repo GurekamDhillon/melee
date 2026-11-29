@@ -383,7 +383,7 @@ pub unsafe extern "C" fn grGreens_80213524(id: i32) -> *mut Ground_GObj {
             (*gp).x1C_callback = (*cbs).callback3;
         }
         if let Some(f) = (*cbs).on_init {
-            f(gobj);
+            melee_core::referee_call_dyn!(f as usize, [R(gobj, "HSD_GObj")], v, f(gobj));
         }
         if (*cbs).gobj_proc.is_some() {
             ext::HSD_GObj_SetupProc(gobj, (*cbs).gobj_proc, 4);

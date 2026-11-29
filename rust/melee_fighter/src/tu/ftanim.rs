@@ -642,7 +642,18 @@ pub unsafe fn ftAnim_8006F628(fp: &mut Fighter, part: i32, do_blending: bool) {
 }
 
 /// `ftAnim_8006F7C8` and `ftAnim_80070A10` (the same walk; 80070A10 always binds x4_jobj2).
+///
+/// A NULL `tree` binds nothing. `ftData_80085E50` hands one back for a motion row with no clip (x14 == 0 sets x598 = 0),
+/// e.g. Sandbag's FallSpecialF/B (PlSb.dat rows 27/28): retail `ftCo_FallSpecial_Anim` lacks the `is_sandbag` test that
+/// `ftCo_Fall_Anim` has, so a Sandbag that air dodges (CPU, vs mode) reaches `ftAnim_8006EDD0` -> `ftAnim_80070A10(fp,
+/// TopN, NULL)`. The console reads the NULL record: on hardware that is a DSI; on Slippi Dolphin (MMU off) the read
+/// fails translation and `MMU::GenerateDSIException` only logs it, so every word of `tree` / `*nodes` reads 0. Each
+/// node's frame count is then 0 and `lbAnim_8001E6D8` returns at its `frames != 0` test for every bone: the walk only
+/// reads and changes nothing. Returning here is that same outcome (no m-ex / Akaneia codes.gct code patches this path).
 unsafe fn bind_own_tree(ft: &mut Fighter, part: i32, use_jobj2: bool, tree: *mut FigaTree) {
+    if tree.is_null() {
+        return;
+    }
     let mut nodes = (*tree).nodes;
     let mut tracks = (*tree).tracks;
     let bits = x594_bits(ft);

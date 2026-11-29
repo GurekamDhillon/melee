@@ -1609,6 +1609,12 @@ impl NetDriver {
         }
         melee_engine::geno_host::net_begin();
         let mut g = ModesGame::new(e);
+        // MELEE_NP_TEST_START_DELAY_MS=<ms>: this peer "loads" the match that much longer before its first frame (the
+        // wait screen's engine-pair test: the other side holds its start as against a Slippi Dolphin)
+        if let Some(ms) = std::env::var("MELEE_NP_TEST_START_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
+            log(&format!("netplay: test start delay {ms} ms"));
+            std::thread::sleep(Duration::from_millis(ms));
+        }
         if let Some(sr) = self.slippi.as_mut() {
             let mut s = self.sess.borrow_mut();
             s.set_local_port(sr.local_port as usize);
@@ -1885,6 +1891,18 @@ impl NetDriver {
             lockstep: self.ls.as_ref().filter(|_| phase == "menus").map(|l| (l.frame, l.stalls)),
             error: self.error.clone(),
         }
+    }
+
+    /// The match start held for the peer's first inputs: for how long, and whether the link has a ping (the peer is
+    /// there, still loading). Display only (the wait screen, retail_flow `WaitScreen`).
+    pub fn start_wait(&self) -> Option<(std::time::Duration, bool)> {
+        let s = self.sess.try_borrow().ok()?;
+        let d = s.start_wait()?;
+        let ping = match &self.slippi {
+            Some(sr) => sr.link.net_ping_us() > 0,
+            None => self.net.as_ref().is_some_and(|n| n.net_rtt_ms() > 0),
+        };
+        Some((d, ping || s.link_ping_ms > 0))
     }
 
     /// The MELEE_SHOW_FPS title line part.

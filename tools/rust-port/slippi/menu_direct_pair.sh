@@ -9,6 +9,7 @@
 # renderer, audio and pads) against the local mock (mock_mm.py). Peer B is also `play --slippi-mm`, started straight
 # into matchmaking (Direct: searching for A's code). Both play generated pads (--slippi-padgen) and write per-frame
 # Slippi checksums; they must be equal. Windows are hidden.
+# B_ENV (env, without --css): extra VAR=value settings for B's match only (e.g. MELEE_NP_TEST_START_DELAY_MS=2500).
 # Test identities only (AAAA#001 / BBBB#002): no Slippi account, no user.json, no real server. At most two game
 # instances at a time: B starts once A's menu process has handed over to its match process.
 set -u
@@ -42,7 +43,7 @@ fi
 wait $apid
 echo "A menu rc=$? : $(grep -E 'online menu|relaunch|connect code' "$O/a-menu.log" | tr '\n' ' ')"
 # B: rendered, straight into matchmaking
-[ $css = 1 ] || ( cd "$repo/rust" && MELEE_WINDOW_TITLE="slippimenu:B:$mode" MELEE_CARD=0 timeout 300 "$B" play --skip-intro \
+[ $css = 1 ] || ( cd "$repo/rust" && MELEE_WINDOW_TITLE="slippimenu:B:$mode" MELEE_CARD=0 timeout 300 env ${B_ENV:-} "$B" play --skip-intro \
   --slippi-mm "ws://127.0.0.1:$mmp/v1/queue" --slippi-port $((mmp + 101)) --slippi-code "BBBB#002" --slippi-mm-mode $mode \
   $([ $mode = direct ] && echo --slippi-search AAAA#001) --slippi-frames $frames --slippi-out "$O/b.csv" --slippi-max-seconds 240 \
   --slippi-padgen 7 > "$O/b.log" 2>&1 )

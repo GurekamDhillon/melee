@@ -2007,6 +2007,9 @@ static mut CSTICK_COMBO_WAS_HELD: bool = false;
 /// `Fighter_procInput` (proc 3): read this frame's input into the fighter.
 pub unsafe fn Fighter_procInput(g: G) {
     melee_core::ct!("Fighter_procInput");
+    // DOL referee (feature `referee`): retail Fighter_procInput, with UCF 0.84's Pad Buffer + 1.0 Cardinals
+    // (C2 8006B460) when the guest list carries it (slippi-codes.md code 4)
+    melee_core::referee_native!(Fighter_procInput, [R(g, "HSD_GObj")], v, Fighter_procInput(g));
     use ext as e;
     let fp = fpm(g);
     if fp.is_sleeping() != 0 {

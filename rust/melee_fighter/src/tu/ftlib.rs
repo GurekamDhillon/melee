@@ -219,6 +219,9 @@ pub fn ftlib_findnearestopponentindir(v: &Vec3, g: G, facing_dir: f32) -> G {
 /// `ftLib_GetOpponentsDir`: which side (-1 / +1) most opponents are on; ties draw `HSD_Randi(2)`.
 pub fn ftlib_getopponentsdir(v: &Vec3, g: G) -> f32 {
     melee_core::ct!("ftlib_getopponentsdir");
+    // DOL referee (feature `referee`): retail ftLib_GetOpponentsDir, with Slippi's WhispyBlowDirFix (C2 8008653C)
+    // when the guest list carries it (slippi-codes.md code 24)
+    melee_core::referee_native!(ftLib_GetOpponentsDir, [P(v as *const Vec3, 12), R(g, "HSD_GObj")], f, ftlib_getopponentsdir(v, g));
     let own = if g.is_null() { None } else { Some(&*fp_ftlib(g)) };
     let mut result: i32 = 0;
     each(|cur| {
@@ -229,12 +232,15 @@ pub fn ftlib_getopponentsdir(v: &Vec3, g: G) -> f32 {
         if skip_opponent(own, cf) {
             return false;
         }
-        // TARGET_PC: Slippi WhispyBlowDirFix.
+        let mut p = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
+        ftlib_getcamerabonepos(cur, &mut p);
+        // TARGET_PC: Slippi WhispyBlowDirFix (C2 8008653C, ftLib_GetOpponentsDir+0x94). The hook sits after the
+        // camera bone call (bl ftLib_GetCameraBonePos at +0x90): a fighter in a Dead motion (<= 0xB) still has its
+        // bone matrices set up, then counts for neither side (r0 = 0). Skipping it before the call left its joints'
+        // matrices dirty where the console has them clean (DOL referee, slippi-codes.md code 24).
         if h::slippi_codes() == 2 && cf.motion_id <= 0xB {
             return false;
         }
-        let mut p = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
-        ftlib_getcamerabonepos(cur, &mut p);
         result += if p.x - v.x < 0.0 { -1 } else { 1 };
         false
     });

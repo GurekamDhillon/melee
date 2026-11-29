@@ -1660,6 +1660,27 @@ fn cur_frame() -> i32 {
     melee_core::ct::DBG_FRAME.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Whether [p, p + n) is mapped memory (mincore on its pages; non-unix hosts: assumed).
+fn mapped(p: usize, n: usize) -> bool {
+    #[cfg(unix)]
+    {
+        if p == 0 {
+            return false;
+        }
+        let page = 4096usize;
+        let lo = p & !(page - 1);
+        let hi = (p + n.max(1) + page - 1) & !(page - 1);
+        let mut vec = vec![0u8; (hi - lo) / page];
+        // SAFETY: mincore only inspects the mapping of the range; ENOMEM means a page is not mapped
+        unsafe { libc::mincore(lo as *mut libc::c_void, hi - lo, vec.as_mut_ptr() as *mut _) == 0 }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (p, n);
+        true
+    }
+}
+
 /// The thread the match runs on (set by `init`): the checker's state is single-threaded, and an entry hook can sit in a
 /// function the asset worker also runs (grDatFiles / item loading); those calls are never checked.
 static MATCH_THREAD: std::sync::OnceLock<std::thread::ThreadId> = std::sync::OnceLock::new();
@@ -1952,6 +1973,12 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
     for r in &s.space.regions {
         if let mex_import::remap::Backing::Native { rec, ptr, .. } = &r.backing {
             if let Some(ns) = s.space.layouts.native_size(rec) {
+                // a record's native size can run past its allocation (a pointer typed as a bigger record than the
+                // object it names): only fully mapped memory is watched (a snapshot past the end faulted in
+                // ftDrawCommon_80080E18, lunar2 6ab9717e)
+                if !mapped(*ptr as usize, ns) {
+                    continue;
+                }
                 if !watched.iter().any(|w: &(usize, usize, &'static str, u32)| w.0 == *ptr as usize && w.2 == *rec) {
                     watched.push((*ptr as usize, ns, *rec, r.base));
                 }

@@ -761,3 +761,38 @@ FN_CaptureSavestate, FN_LoadSavestate and AdjustNullCharID there (L6).
 - A gobj's hsd_obj is a joint only when its object kind says so (a stage light gobj holds an HSD_LObj:
   Ground_801C461C); otherwise not mappable.
 - TextWrapper (grpstadium.rs's own gc_layout!) registered with remap (`Layouts::add_record`) for the Stadium text gobjs.
+- Code pointers are symbolised one byte in: backtrace::resolve takes a return address and looks up the byte before it,
+  so the exe-symbol fallback (name_of, fn_guest, code_name) named the function before the pointer.
+  `MELEE_REFEREE_FNMAPCHECK=1` compares each table-mapped callback with its exe symbol: 1 same / 356 other before, 1,691
+  same / 64 other after (the 64 are empty stage callbacks the linker folded into one body).
+- A watched record is snapshotted only when its native range is mapped (mincore): a record typed bigger than its object
+  faulted the snapshot (ftDrawCommon_80080E18, lunar2 6ab9717e; the one crashed report of the pass).
+- An ECBSource_x4 pick added on the way duplicated remap's TAGGED_UNIONS and was removed.
+
+**Numbers** (52 subset replays, 51 reports; coverage-map.md section 8 has the per-family tables): functions compared
+1,670 -> 2,597, compared calls 8.78 M -> 17.72 M. By family, (a) all executed / (b) Slippi-online scope, share of the
+functions compared after: items 44.1% / 45.5% (from 4 functions), stages 23.8% / 37.7% (from 9 / 1), collision + hit
+61.3% / 61.4% (from 29 / 25), all 32.9% / 34.0% (from 21.4% / 22.5%). L's check20 guard (20 replays, the Slippi-code
+functions) has no function with fewer compared calls than at ff8ac338b or 27d68ea55; all 20 match.
+
+**Regression.** Full 1,593-row sweep of 54271b235 (the branch with the mex-import build.rs change, which also reaches the
+m-ex guest) on the laptop, chunked under fullsweep.lock: 0 rows changed against the 5a57933f3 baseline (status,
+first_divergence, first_hard).
+
+**Mismatch verdicts** (functions of the new families with a mismatch; no engine bug confirmed):
+- Referee artifacts fixed in this lane: Struct2070 / Item.xC74 byte order (ftColl_80078754, ftColl_80077464), the inline
+  code-pointer fields (itLinkhookshot_* / itSamusgrapple_* Phys, it_802A2418), the symboliser offset, the Stadium
+  monitor regression (grStadium_801D2344).
+- Kept, explained: ftDrawCommon_80080E18 Fighter+0x2188 (S32Vec2, the fighter's screen position): the PC port computes it
+  in logic with its own camera (ftLib), retail at draw time from the current CObj (the 10.5 x221F_b0 class). It became
+  comparable when HSD_GObj_804085F0 went CONST (L2) and is render-only. grStadium_801D1EF8 / fn_801D5074: the Stadium
+  monitor's panel halfwords (u.display.xE6 / xE8) stay on the word mapping for functions that reach the monitor text;
+  render state (JOBJ_HIDDEN of the screens). ftCo_*_Coll ECB words (pre-existing at ff8ac338b, the HSD_JObj matrix family
+  of 10.5). mpColl_SetECBSource_JObj (pre-match only, frame -1).
+- Open leads, handed to the port/leads lane (projects-ff, 2026-11-29): itLinkbomb_UnkMotion2_Coll,
+  itPeachturnip_UnkMotion3_Coll, itLinkboomerang_UnkMotion2_Coll and Item_802697D4 (Item CollData / position floats),
+  Item_80269528, it_80278800 / it_8027B730 / it_8027C56C (item hit code, "rust wrote Item+0xbc0"),
+  stageGObj3/4_GObjProc (Stadium map-collision joints and mpIsland: Rust-only writes), mpColl_8004B108 / 8004B21C /
+  800473CC (ECB words), mpLib_80057BC0 (joint-list unlink before the match), itTincle_UnkMotion2_Phys (Great Bay: out of
+  scope), L7 (codes 4 / 21 / 22: Slippi's r13 buffers at 0x804D6CEC / 0x804D6CF4) and code 19 (grDatFiles_801C6330's slot
+  table, read faulted at +0x9C).

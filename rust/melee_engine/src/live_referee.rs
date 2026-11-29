@@ -258,7 +258,7 @@ pub fn init(gecko: &[u8]) {
     }
     let mut funcs: Vec<(u32, u32, usize)> = syms.iter().enumerate().filter(|(_, s)| s.function && s.size > 0).map(|(i, s)| (s.addr, s.addr + s.size, i)).collect();
     funcs.sort();
-    let by_name: HashMap<String, u32> = syms.iter().filter(|s| s.function).map(|s| (s.name.clone(), s.addr)).collect();
+    let by_name = fn_names(&syms);
     let list = |k: &str, d: &[&str]| -> Vec<&'static str> {
         match std::env::var(k) {
             Ok(v) => v.split(',').map(str::trim).filter(|s| !s.is_empty()).map(leak).collect(),
@@ -550,7 +550,7 @@ fn name_of(p: usize) -> Option<&'static str> {
     if let Some(n) = s.name_cache.get(&p) {
         return *n;
     }
-    let mut n = s.retail_fn.get(&p).and_then(|&a| func_at(s, a).filter(|f| f.addr == a)).map(|f| leak(&f.name));
+    let mut n = s.retail_fn.get(&p).and_then(|&a| func_at(s, a).filter(|f| f.addr == a)).map(|f| qual_name(s, f));
     if n.is_none() {
         let mut sym = None;
         backtrace::resolve(p as *mut core::ffi::c_void, |x| {
@@ -851,6 +851,31 @@ fn sym_at(s: &St, a: u32) -> String {
         return format!("gecko-area+{:#x}", a - s.gecko_area.0);
     }
     format!("{a:08X}")
+}
+
+/// Retail function name -> address. A name that several TUs define as a static (51 in symbols.txt: Pokemon Stadium's
+/// stageGObj3_GObjProc at 801D19D8 and grHeal's 4-byte one at 8021F620, doColl, onEnter, ...) is ambiguous: it is
+/// keyed only as `name@ADDR` (`qual_name`), never by the bare name, which collected the last definition and ran another
+/// TU's function as the retail side (leads R, referee.md 10.9).
+fn fn_names(syms: &[Sym]) -> HashMap<String, u32> {
+    let mut n: HashMap<&str, u32> = HashMap::new();
+    for s in syms.iter().filter(|s| s.function) {
+        *n.entry(s.name.as_str()).or_default() += 1;
+    }
+    syms.iter()
+        .filter(|s| s.function)
+        .map(|s| if n[s.name.as_str()] > 1 { (format!("{}@{:08X}", s.name, s.addr), s.addr) } else { (s.name.clone(), s.addr) })
+        .collect()
+}
+
+/// The report / lookup name of the retail function that starts at `a`: its own name, or `name@ADDR` when the name is
+/// ambiguous (`fn_names`).
+fn qual_name(s: &St, f: &Sym) -> &'static str {
+    if s.by_name.get(f.name.as_str()) == Some(&f.addr) {
+        leak(&f.name)
+    } else {
+        leak(&format!("{}@{:08X}", f.name, f.addr))
+    }
 }
 
 fn func_at(s: &St, a: u32) -> Option<&Sym> {
@@ -1639,7 +1664,8 @@ fn wants(name: &'static str) -> bool {
         return false;
     }
     if let Some(o) = &s.only {
-        if !o.iter().any(|n| n == name) {
+        // MELEE_REFEREE_FNS may name an ambiguous static by its bare name (all of its TUs) or as name@ADDR
+        if !o.iter().any(|n| n == name || name.split_once('@').is_some_and(|(b, _)| b == n)) {
             return false;
         }
     }

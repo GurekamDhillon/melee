@@ -745,3 +745,47 @@ mapped byte for byte: now words), HSD_PadGetRawQueueCount (the synthetic pad lib
 kept: Fighter_procDynamics / ftCo_8009E0A8 / 8009DD94 (dynamics-bone HSD_JObj matrices and the 0x40 dirty flag: the
 10.5 matrix family), gm_8016C75C / 8016C6C0 / 8016C5C0 (VsSceneController per-player fields, Rust-only writes; lead),
 Fighter_procMap Fighter+0x210 (one byte, 3% of calls; lead).
+
+### 8.2 The "other" bucket, phase 3 (port/refbreadth3)
+
+**Set.** The next 500 functions of the "other" bucket by calls in the tier-1 online count (`covmap/online`), ranked with
+phase 2's ranking script after phase 2's referee pass, with phase 2's own top 500 left out (469 distinct names; 98.4% of
+the bucket's remaining unchecked online calls). Render, audio, items, stages and collision / hit are out, as in phase 2.
+Before this lane: 397 unhooked, 72 hooked but never checkable, 31 hooked but never compared on their own (nested).
+
+**What was done** (referee.md 10.12): the TUs of the set's unhooked functions through gen_entry_hooks.py (+1,250 hooks,
+4,668 in total; effects / particles, HUD / text, file / archive / heap IO, menus, debug and the GObj list plumbing left
+out), new argument / return forms in the generator, and the referee mappings that blocked the hooked ones (action-script
+cursors, camera statics, the pad library, EABI stack arguments, ...), plus lane T's T1-T3 (code 19).
+
+**Measured** on the same 52 subset replays (52 reports, all `match`), before = rust-port 2a6992d64, after = port/refbreadth3
+c788e7e39 (which includes the fd090ab7e merge: lane T's code 4 / 19 / 21 / 22 work is in the after column; it adds a
+handful of functions, the Slippi-code ones of check20):
+
+| family | (a) executed | (a) before | (a) after | (a) calls before -> after | (b) in scope | (b) before | (b) after | (b) calls before -> after |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| items | 1,139 | 490 (43.0%) | 500 (43.9%) | 89.31% -> 92.41% | 1,028 | 456 (44.4%) | 467 (45.4%) | 92.40% -> 95.94% |
+| stages | 748 | 202 (27.0%) | 243 (32.5%) | 91.24% -> 92.33% | 393 | 162 (41.2%) | 189 (48.1%) | 91.81% -> 92.89% |
+| collision + hit | 406 | 233 (57.4%) | 235 (57.9%) | 71.32% -> 98.26% | 399 | 229 (57.4%) | 230 (57.6%) | 71.38% -> 98.26% |
+| other families | 5,495 | 2,183 (39.7%) | 2,552 (46.4%) | 38.45% -> 39.13% | 5,403 | 2,148 (39.8%) | 2,515 (46.5%) | 38.47% -> 39.15% |
+| **all** | **7,788** | **3,108 (39.9%)** | **3,530 (45.3%)** | **39.62% -> 40.84%** | **7,223** | **2,995 (41.5%)** | **3,401 (47.1%)** | **39.63% -> 40.85%** |
+
+Inside "other", (b): fighter core 120 -> 220 functions, common fighter states 553 -> 621, lb misc 23 -> 58, modes (gm)
+38 -> 69 (27.6% -> 64.2% of calls), camera 32 -> 49 (89.4% -> 97.7%), HSD scene graph + animation 44 -> 57, player 144 ->
+151 (76.1% -> 98.6%), RNG 0 -> 2. Collision + hit's call share (71% -> 98%) is mpRemap2d (the EABI fix) and the
+mpLib / ftColl calls it opens. The phase-3 set itself: 0 -> 184 of its 469 names compared (41.2% of their online calls).
+Referee totals (S lines): functions compared 3,180 -> 3,660, compared calls 32.1 M -> 37.0 M, mismatched calls 276,900
+-> 185,642.
+
+**Compared-call drops** (539 functions; 47 to zero): nesting under a newly compared outer hook (ftCo_Entry*_IASA,
+ft_8008A1B8, pl_800402D0, the grAnime_801C6xxx helpers, Stage_GetCamFixedFov, ... have no own calls in the after pass),
+and MAX=2000 sampling: a function whose few compared calls were a sample of mostly not-checkable ones now samples others
+(ftAnim_800705E0 10 of 2,251, now stopping one step later, on HSD_TObj+0x68; ftAnim_80070CC4, ftCo_8009E318). check20
+(the Slippi-code guard) loses nothing against fd090ab7e.
+
+**Left unchecked in the set**, by cause: no mappable signature (a pointer table T**, *mut c_void, a struct by value:
+`gen_entry_hooks.py -v`; 155 names, the largest robj's resolve*, ftCo_8009E7B4, HSD_ArchiveGetPublicAddress), the
+excluded TUs above, and these not-checkable reasons: HSD_TObj+0x68 (TObjUpdateFunc's imagetbl, a native pointer table),
+the HSD object allocators' .bss (fobj / robj / aobj / HSD_Mtx alloc_data under HSD_ObjAlloc / HSD_ObjFree: the ftAnim_*
+and lb_8000C1C0 paths), Slippi inserts storing into their own Gecko blocks (ftCo_SquatRv_CheckInput), CpuFighter fields
+with no native counterpart (ftCo_800B0918 Fighter+0x1ECC).

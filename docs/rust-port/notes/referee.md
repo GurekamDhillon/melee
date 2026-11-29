@@ -853,3 +853,65 @@ match), MELEE_REFEREE_INSERTS=1 (the C2 table), and MELEE_REFEREE_FNLOG naming c
 Regression: full 1,593-row sweep of the release build of 33300cc93's code (fullsweep.lock, JOBS 8): 0 rows changed against
 the 2a6992d64 baseline (status, first_divergence, first_hard; 1,379 match, 214 diverged, as before). check20's compared-call guard (check20_cmp.py with check20_exceptions.tsv; slippi-codes.md 7.5)
 passes, with the five nesting drops under Fighter_procInput listed.
+
+### 10.12 Breadth 3: the "other" bucket's next 500 (2026-11-29, port/refbreadth3)
+
+Coverage numbers: coverage-map.md 8.2. Tools on the laptop: `~/melee_out/refbreadth3/rank3.py` (the set), `ref_run.sh`,
+`famtable.py`, `newmism.py` (functions mismatching after but not before).
+
+**Generator** (gen_entry_hooks.py): the set's TUs (52 ftCo / ft TUs, 33 character TUs, adapt.rs, lb_013B, lb_020A,
+lbbgflash, gm_1601, gm_1879, lblanguage, globals); melee_types' integer typedefs, MtxPtr -> P(m, 48), &Vec3 -> P(v, 12),
+Vec4, Rust fn-pointer aliases (`Ev = fn(G)`), an imported `G`, module-qualified types, record / gobj pointer returns
+(`p`: compared as the object retail's handle names), private retail-named fns, top-level one-line fns split onto lines.
+SKIP_NAMES (fn_80166A8C: a u16 store through a Vec3*, which P()'s word mapping cannot show) and RET_IGNORE (fn_80165AC0 /
+80165FA4 / 801661E0 return their MatchEnd* through an int: handle against native bits; their stores are compared).
+
+**Mappings** (live_referee.rs, remap.rs, mex-import build.rs), each a cause of not-checkable or mismatching calls before:
+- Action scripts: CommandInfo.x8.ptr is a `u32*` (Kind::Ptr, no pointee), so the raw-archive identity mapping was never
+  asked, and the fighters' Pl*.dat images sit at the low arena's start (0x81000000), below RAW_IDENTITY. Byte / word
+  pointers are now typed by their scalar (remap SCALAR_POINTEES; otherwise they behave as untyped pointers, so the m-ex
+  guest is unchanged), raw_pointee answers them, and a second window 0x81000000..0x81600000 (below the Gecko area and
+  the referee stack) maps there. Pointer tables (T**) stay untyped: an untyped answer mapped UnkStageDat's `anims` table
+  raw and retail read native 8-byte pointers as words. Command_01..07, ftAction_80071xxx / 80072xxx now compare (Command_02
+  1,540 / 1,540 on one replay, 0 before).
+- Camera: in the camera TU (0x80028B9C..0x800315C8) a camera gobj's hsd_obj is its HSD_CObj (the sync registers the
+  current CObj as HSD_CObj, so naming it a joint failed: Camera_8002A4AC / 80030BBC faulted on gobj+0x28 every call).
+  Everywhere else it stays a joint: with the CObj everywhere, ftDrawCommon_80080E18 (code 18) went from 10 to 30,031
+  mismatching calls in check20 (Fighter+0x2188). cm_803BCCA0 as native words, cm_803BCB64 as its native record,
+  cm_804D6458..6468 writable native pointer words.
+- Synced: gmMainLib_804D3EE0 (save data), staleAttackInstance / unk_804D6480, lb_804D63B4 (T1), grNLa_803E8010 const
+  (T2), HSD_PadLibData's conversion fields (HSD_PadADConvertCheck1 read zero thresholds: ~25% matching, now all).
+- Native callees: HSD_PadRumble* (no-ops), grAnime_801C8318 and grAnime_801C83D0 (T3: setjmp / longjmp; retail inlines
+  801C8318 into 801C83D0, whose own setjmp is at +0x68); their hooks stay off while they run (IN_NATIVE).
+- Calls: arguments past r10 / f8 go to the caller's parameter area (sp + 8): mpRemap2d's 9th / 10th floats were in
+  f9 / f10 and every call mismatched (0 -> 2,000 / 2,000); ftCo_800ADE48 gets r31 = fp (it reads its caller's r31,
+  ftCo_0A01.rs ftCo_800ADE48_r31: 1,464 of 1,815 mismatched, now 1,815 / 1,815).
+- Compare: a pointer return may name an interior field or an array element of a registered record (Player_GetActionStats,
+  ftData_80085FD4); a `_cb` shim names its retail function (ftCo_800DE7C0's x21EC); rotate.w of an Euler joint is not
+  compared (lb_020A's IK passes a Vec3 through a Quaternion*, retail stores its stack's garbage there).
+- Crash: a watched record is snapshotted only when readable (process_vm_readv), not merely mapped (mincore): a
+  PROT_NONE page under a record typed bigger than its object faulted (ftParts_80074D7C, lunar2 6ab9717e).
+
+**Verdicts on the new mismatches** (functions mismatching after, not before; 48 on the 52 replays). No engine bug found
+in this lane; the one engine bug behind several of them is lane T's (10.11, fn_80166A8C, merged).
+| function(s) | verdict | cause |
+|---|---|---|
+| gm_80166378, fn_80165xxx, gm_GetMatchEndPlayerScore, fn_800DAADC (MatchPlayerData.xE) | engine bug, lane T's | 10.11 (fixed in fd090ab7e; 2,000 / 2,000 after the merge) |
+| gm_80168BF8 (stock icon frame, 14,000 of 103,778) | render (HUD) | the PC build's m-ex / Geno stock-frame path (TARGET_PC block of gm_80168BF8) answers before the vanilla table |
+| Camera_RequestQuake (5,004 of 14,803) | referee artifact, render only | the replay's optional "screen shake" code makes it `blr` (trace: one instruction); the engine does not apply that code (slippi-codes.md 1.1: render only, untagged) |
+| ft_80082708, ft_CheckGroundAndLedge, ft_80081D0C (CollData ECB words, Fighter+0x778..0x7ac) | artifact, 10.5 | ECB corners from bone matrices: the HSD_JObj matrix / dirty-flag family |
+| lbBgFlash_80020E38 / 80021410 (JObj rotation / translation floats, 0.1% of calls) | artifact, 10.5 | leg IK over the same joint matrices |
+| ft_80082C74, ftCo_LandingAir_EnterWithLag (Fighter+0x210) | artifact | lane T's GUEST_TAILS (10.11); the before pass predates it |
+| lbVector_CreateEulerMatrix / Normalize / RotateAboutUnitAxis (frame <= 0) | NaN sign (nan.md) | x86's FFC00000 against Gekko's 7FC00000 from a degenerate input before the match; also in the before build at frames <= 0 (MAX=2000 now samples those calls) |
+| grAnime_801C7FF8 / 8098 / 8138, grStory_801E31C0, grIzumi_801CBE10, grLast_8021A91C, grOldPupupu_*, other stage inits (frame -1) | referee artifact | retail reads UnkStageDat_x8_t[map].anims as 0 (trace: guest element at unk8 + map * 0x34) while the native pointer is set (debug print: map 4 / 5 / 6 on hero Game_20260502T230601), so retail adds no animation; the guest view of that table past element 0 is wrong. Open: the mapping fix |
+| ftFx_SpecialLw_CreateLoopGFX (Fighter+0x21d4 / 0x21d8) | artifact | callback words: the Rust callbacks' exe names are not the retail ones (as the `_cb` case) |
+| ftCommon_8007F824 (rust wrote Fighter+0x221c) | artifact, 10.5 | the x221C flag byte class (ftDrawCommon) |
+| ftCo_800D105C, gm_8016895C, gm_GetNumCostumesForCKind, Stage_80225074, Fighter_ChangeMotionState (frame -1) | pre-match | attribute words in GC order, MObj / costume tables of the PC build, the stage-init RNG draws |
+| ftCo_Fall_IASA_Inner (5 of 1,659), Fighter_procInput (5 of 93,622) | open lead | Fighter_ChangeMotionState's msid differs (rust 0x165 / retail 0x15C, lunar2; Fighter+0x2200 / 0x2204 flags) |
+| fn_80037F00 (35 of 5,495), ftSk_SpecialS_80110BCC (2 of 11), lbAnim_8001E6D8, ftpickupitem_80094818 (1 each) | open lead | a dmg.x18d8 bitfield bit; Sheik's chain hitbox fields; single calls |
+
+Regression: full 1,593-row sweeps (chunked under fullsweep.lock, JOBS 8; status, first_divergence, first_hard) of the
+branch's non-referee exe: e6fb06d18's code against 2a6992d64, the fd090ab7e merge against fd090ab7e, and the 1f6a41680
+merge (cb5d5e788) against the 1f6a41680 laptop baseline: 0 rows changed each time (the last includes the 11 gang rows
+1f6a41680 itself moved to match). check20 (check20_cmp.py, BASE = a referee build of 1f6a41680): PASS;
+grLast_8021AAB0 0 -> 7,992 compared, all match (code 19 checked-match).

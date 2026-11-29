@@ -2254,7 +2254,7 @@ pub unsafe fn fn_8016588C(match_end: *mut MatchEnd, player_slot: i32) -> i32 {
 /// `fn_80165AC0_loser_bits` / the `MatchEnd.loser` byte: `hi` is the high nibble, `lo` the low one (PowerPC bit order).
 pub unsafe fn fn_80165AC0(arg0: *mut MatchEnd) -> i32 {
     melee_core::ct!("fn_80165AC0");
-    melee_core::referee_native!(fn_80165AC0, [R(arg0, "MatchEnd")], i, fn_80165AC0(arg0)); // referee: entry hook (gen_entry_hooks.py)
+    melee_core::referee_native!(fn_80165AC0, [R(arg0, "MatchEnd")], v, fn_80165AC0(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let me = &mut *arg0;
     let mut max_loser: i32 = 0;
     // Slippi Ledge Grab Limit (LGL, injected at 80165C48 here and in the sudden-death setup): on a time-out a player
@@ -2343,7 +2343,7 @@ pub unsafe fn fn_80165E7C(arg0: *mut MatchEnd) {
 
 pub unsafe fn fn_80165FA4(arg0: *mut MatchEnd) -> i32 {
     melee_core::ct!("fn_80165FA4");
-    melee_core::referee_native!(fn_80165FA4, [R(arg0, "MatchEnd")], i, fn_80165FA4(arg0)); // referee: entry hook (gen_entry_hooks.py)
+    melee_core::referee_native!(fn_80165FA4, [R(arg0, "MatchEnd")], v, fn_80165FA4(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let me = &mut *arg0;
     let mut max_loser: i32 = 0;
     for i in 0..5usize {
@@ -2372,7 +2372,7 @@ pub unsafe fn fn_80165FA4(arg0: *mut MatchEnd) -> i32 {
 
 pub unsafe fn fn_801661E0(arg0: *mut MatchEnd) -> i32 {
     melee_core::ct!("fn_801661E0");
-    melee_core::referee_native!(fn_801661E0, [R(arg0, "MatchEnd")], i, fn_801661E0(arg0)); // referee: entry hook (gen_entry_hooks.py)
+    melee_core::referee_native!(fn_801661E0, [R(arg0, "MatchEnd")], v, fn_801661E0(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let me = &mut *arg0;
     for i in 0..5usize {
         if me.team_standings[i].active != 0 {

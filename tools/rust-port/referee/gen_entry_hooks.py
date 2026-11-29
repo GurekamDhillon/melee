@@ -157,6 +157,9 @@ WORDS = {"Vec": 12, "Vec3": 12, "Vec2": 8, "Vec4": 16, "Mtx": 48, "Quaternion": 
 # by name: fn_80166A8C stores a u16 through its Vec3* (psq_st quantize, gm_1601.rs), which P()'s native-word mapping
 # cannot show byte for byte
 SKIP_NAMES = {"fn_80166A8C"}
+# hooked with the return not compared: the C returns its MatchEnd* argument through an int (gm_1601.rs `arg0 as usize as
+# i32`), a guest handle on one side and native pointer bits on the other; their stores are compared
+RET_IGNORE = {"fn_80165AC0", "fn_80165FA4", "fn_801661E0"}
 SCALARS = set()
 GOBJ = {"HSD_GObj", "Fighter_GObj", "Item_GObj", "Ground_GObj"}
 SIG = re.compile(r'(?m)^((?:pub(?:\(crate\))? )?(?:unsafe )?(?:extern "C" )?fn (\w+)\s*\(([^)]*(?:\([^)]*\)[^)]*)*)\)\s*(?:->\s*([^{()]+?))?\s*\{)[ \t]*\n')
@@ -278,7 +281,7 @@ def main():
                         return None
                     args.append(a)
                     names.append(pm.group(1))
-                r = ret_of(ret, recs, alias)
+                r = "v" if name in RET_IGNORE else ret_of(ret, recs, alias)
                 if r is None:
                     if "-v" in sys.argv:
                         print(f"skip {name} ({rel}): ({params}) -> {ret}")

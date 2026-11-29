@@ -2043,6 +2043,12 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
         unsafe { kd.map(&mut s.space) };
     }
     cpu.gpr[1] = STACK_BASE + STACK_SIZE - 0x100;
+    // ftCo_800ADE48's "level roll" branch reads its caller's r31 (switch_cmd is never assigned there; ftCo_0A01.rs
+    // ftCo_800ADE48_r31): every caller but one holds a pointer in r31, and the port takes that case, so the check does too
+    // (r31 = fp's handle; with 0 retail took the other branch: 1,464 of 1,815 calls mismatched)
+    if name == "ftCo_800ADE48" {
+        cpu.gpr[31] = cpu.gpr[3];
+    }
     // the EABI's register limits: integer arguments past r10 and float arguments past f8 go to the caller's parameter
     // area (sp + 8, a word each, in argument order; a float as a single). mpRemap2d's px / py are its 9th and 10th
     // float: retail read them from 0x50(r1) / 0x54(r1) after its stwu while the referee had put them in f9 / f10, so

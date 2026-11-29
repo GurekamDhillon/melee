@@ -12,6 +12,21 @@ covtest seed-match recorder (record.py, notes/coverage-testing.md). The decomp n
                        mode's state machine starts in the match (state 2) instead of the CSS.
 Slippi's own General Codes and Slippi Recording (from the Dolphin build's Sys/GameSettings/Netplay ini, the set Slippi
 online plays with) are enabled next to these, so the console writes a normal .slp with the CPUs' inputs.
+
+Pacing (cfg["pacing"], record.py --pacing; default "slippi"). Without a pacing fix the engine loop is paced by an OS
+timer at 60 Hz against the 59.94 Hz retrace, so every ~1001 frames the loop runs two logic frames with no render
+between them (notes/dolphin-oracle.md, "Polling drift" and "Round 3"); a skipped render in a Star / Screen KO leaves
+the fighter's position (written by the draw callback) a frame stale in the recorded Post-Frame. The rec1128 set of
+2026-11-28 was recorded that way. Real Slippi Dolphin enables, by default, the Netplay ini's [Gecko_Enabled] list, and
+the pacing in it is:
+  - "Polling Drift Fix + VB [tauKhan]", the lines inside "$Required: Slippi Online" from that annotation on:
+    04 0x801A4C24 (gm_801A4BD4's frame-timer constant), 04 0x8001985C / 0x80019860 (lb_80019628), C2 0x80376200
+    (HSD_VICopyXFBAsync) and C2 0x801A5018 (gm_801A4D34's render step). They stand alone (no online-core flags);
+    the next line of that block (04 0x80218D68, grPushOn) is not pacing and is not taken.
+  - "$Recommended: Normal Lag Reduction" (04 0x803761EC, 0x80376238 in HSD_VICopyXFBAsync).
+"slippi" copies exactly those lines verbatim from the Dolphin build's ini as two enabled codes; "online" enables the
+whole "$Required: Slippi Online" block plus Normal Lag Reduction instead (what Slippi Dolphin runs, every online hook
+included); "none" is the 2026-11-28 recorder (no pacing code).
 """
 
 GMM_PTR = 0x804D3EE0          # gmMainLib_804D3EE0 (struct gmm_x0 *)
@@ -135,9 +150,48 @@ def onload_block(cfg):
     return lines
 
 
-def slippi_blocks(netplay_ini):
-    """The Netplay ini's `$Required: General Codes` and `$Required: Slippi Recording`, renamed."""
+PACING_DRIFT_VB = {0x801A4C24, 0x8001985C, 0x80019860, 0x80376200, 0x801A5018}  # "Polling Drift Fix + VB [tauKhan]"
+PACING_MODES = ("slippi", "online", "none")
+
+
+def _code_lines(lines):
+    """Split Gecko lines into codes: (address, [line, ...]); C2/C0 codes carry their body lines."""
+    out, i = [], 0
+    while i < len(lines):
+        w = lines[i].split("#")[0].split()
+        w0, w1 = int(w[0], 16), int(w[1], 16)
+        k = (w0 >> 24) & 0xFE
+        extra = w1 if k in (0xC0, 0xC2, 0xF2, 0xF4) else (w1 + 7) // 8 if k == 0x06 else 1 if k == 0x08 else 0
+        out.append((0x80000000 | (w0 & 0x01FFFFFF), lines[i:i + 1 + extra]))
+        i += 1 + extra
+    return out
+
+
+def pacing_lines(online_block):
+    """The "Polling Drift Fix + VB" codes of Slippi Online, verbatim: from the annotated line, the run of codes whose
+    addresses are PACING_DRIFT_VB."""
+    codes = _code_lines(online_block)
+    start = next((j for j, (_, l) in enumerate(codes) if "Polling Drift Fix" in l[0]), None)
+    if start is None:
+        raise SystemExit("gecko_boot: no 'Polling Drift Fix' in $Required: Slippi Online")
+    got = []
+    for a, l in codes[start:]:
+        if a not in PACING_DRIFT_VB:
+            break
+        got.append((a, l))
+    if {a for a, _ in got} != PACING_DRIFT_VB:
+        raise SystemExit(f"gecko_boot: pacing block incomplete: {sorted(hex(a) for a, _ in got)}")
+    return [x.split("#")[0].strip() for _, l in got for x in l]
+
+
+def slippi_blocks(netplay_ini, pacing="slippi"):
+    """The Netplay ini's `$Required: General Codes` and `$Required: Slippi Recording`, renamed, plus the pacing codes."""
+    if pacing not in PACING_MODES:
+        raise SystemExit(f"gecko_boot: pacing {pacing!r} not one of {PACING_MODES}")
     want = {"Required: General Codes": "CovTest: Slippi General Codes", "Required: Slippi Recording": "CovTest: Slippi Recording"}
+    if pacing != "none":
+        want["Required: Slippi Online"] = "CovTest: Slippi Online"
+        want["Recommended: Normal Lag Reduction"] = "CovTest: Slippi Normal Lag Reduction"
     out, cur, sect = {}, None, None
     for line in open(netplay_ini, encoding="utf-8", errors="replace"):
         line = line.rstrip("\r\n")
@@ -156,6 +210,11 @@ def slippi_blocks(netplay_ini):
     missing = set(want.values()) - set(out)
     if missing:
         raise SystemExit(f"gecko_boot: {missing} not in the Netplay game settings")
+    if pacing == "slippi":
+        online = out.pop("CovTest: Slippi Online")
+        nlr = out.pop("CovTest: Slippi Normal Lag Reduction")
+        out["CovTest: Slippi Polling Drift Fix + VB"] = pacing_lines(online)
+        out["CovTest: Slippi Normal Lag Reduction"] = nlr
     return out
 
 
@@ -163,7 +222,7 @@ SYS_CODES = ["Required: General Codes", "Required: Slippi Playback", "Recommende
 
 
 def game_ini(cfg, netplay_ini):
-    blocks = slippi_blocks(netplay_ini)
+    blocks = slippi_blocks(netplay_ini, cfg.get("pacing", "slippi"))
     blocks["CovTest: boot to VS"] = [f"04{BOOT_NEXT_MODE & 0xFFFFFF:06X} 38600002"]
     blocks["CovTest: seed the VS match"] = onload_block(cfg)
     out = ["# covtest (GD's Melee port, local tool): generated per match by tools/rust-port/covtest/record.py", "[Gecko]"]

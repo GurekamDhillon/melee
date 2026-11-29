@@ -27,6 +27,8 @@ pub mod live_referee;
 #[cfg(feature = "referee")]
 mod referee_item_vars;
 #[cfg(feature = "referee")]
+mod referee_gr_views;
+#[cfg(feature = "referee")]
 mod referee_mv_views;
 pub mod mex_bridge;
 pub mod archive;

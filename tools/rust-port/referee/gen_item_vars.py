@@ -7,7 +7,7 @@ for the DOL referee's union pick (live_referee.rs `union_pick`, notes/referee.md
 
 How a kind gets its member:
 - the kind's logic-table row (Item_80267978: it_803F14C4 / it_803F3100 / it_803F23CC / it_803F4D20 by kind range)
-  names its state table, which lives in one item TU module (rust/melee_link/src/retail_it.rs, the `.states` rows);
+  names its state table, which lives in one item TU module (rust/melee_link_retail/src/retail_it.rs, the `.states` rows);
 - that module's `xDD4_itemVar.<member>` accesses name the member's record (Item_ItemVars' field types in
   melee_types/src/gen.rs). A module whose accesses name one record gives that record; a module that names none, or
   several, gives no entry, and the kind stays on the word mapping.
@@ -18,7 +18,7 @@ import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 GEN = os.path.join(ROOT, "rust/melee_types/src/gen.rs")
-LINK = os.path.join(ROOT, "rust/melee_link/src/retail_it.rs")
+LINK = os.path.join(ROOT, "rust/melee_link_retail/src/retail_it.rs")
 ITEMS = os.path.join(ROOT, "rust/melee_items/src")
 OUT = os.path.join(ROOT, "rust/melee_engine/src/referee_item_vars.rs")
 TABLES = {"it_803F14C4": 0, "it_803F3100": 43, "it_803F23CC": 161, "it_803F4D20": 208}

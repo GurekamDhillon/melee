@@ -154,6 +154,9 @@ pub struct NativeHooks {
     pub pre: fn(&'static str, &[Arg]) -> Option<usize>,
     pub post: fn(usize, Ret),
     pub boundary: fn(&'static str, &[Arg]),
+    /// The retail function a native code pointer stands for (a callback read out of a table or record): its symbol
+    /// name, for the call-site hooks `referee_call_dyn!` (item state callbacks, stage gobj procs).
+    pub name_of: fn(usize) -> Option<&'static str>,
 }
 
 #[cfg(feature = "referee")]
@@ -213,6 +216,57 @@ macro_rules! referee_native {
 #[macro_export]
 macro_rules! referee_native {
     ($($t:tt)*) => {};
+}
+
+/// The expression form of `referee_native!`: `referee_call!(name, [args], v|i|f, call)` evaluates to `call`'s value,
+/// checked against retail `name` when the checker wants it (no `return`, so it fits a closure whose return type is
+/// not the call's: the item logic-table shims of retail_it.rs). Without the feature it is just `call`.
+#[cfg(feature = "referee")]
+#[macro_export]
+macro_rules! referee_call {
+    ($name:ident, [$($kind:ident($($a:expr),*)),*], $ret:ident, $call:expr) => {
+        $crate::referee_call_dyn!(@named Some(stringify!($name)), [$($kind($($a),*)),*], $ret, $call)
+    };
+}
+#[cfg(not(feature = "referee"))]
+#[macro_export]
+macro_rules! referee_call {
+    ($name:ident, [$($t:tt)*], $ret:ident, $call:expr) => { $call };
+}
+
+/// A call through a code pointer, checked against the retail function the pointer stands for
+/// (`NativeHooks::name_of`): `referee_call_dyn!(f as usize, [R(gobj, "HSD_GObj")], i, f(gobj))` at the call site
+/// (Item_80269528's `animated`, HSD_GObj_RunProcs' stage procs). Evaluates to `call`'s value; without the feature it is
+/// just `call`.
+#[cfg(feature = "referee")]
+#[macro_export]
+macro_rules! referee_call_dyn {
+    (@named $nm:expr, [$($kind:ident($($a:expr),*)),*], $ret:ident, $call:expr) => {{
+        let __h = $crate::referee::native();
+        let __n: Option<&'static str> = if __h.is_some() { $nm } else { None };
+        match (__h, __n) {
+            (Some(h), Some(n)) if (h.wants)(n) => match (h.pre)(n, &[$($crate::referee_hook!(@arg $kind($($a),*))),*]) {
+                Some(t) => {
+                    #[allow(unused_unsafe)]
+                    let r = unsafe { $call };
+                    (h.post)(t, $crate::referee_hook!(@ret $ret, r));
+                    r
+                }
+                #[allow(unused_unsafe)]
+                None => unsafe { $call },
+            },
+            #[allow(unused_unsafe)]
+            _ => unsafe { $call },
+        }
+    }};
+    ($p:expr, [$($kind:ident($($a:expr),*)),*], $ret:ident, $call:expr) => {
+        $crate::referee_call_dyn!(@named $crate::referee::native().and_then(|h| (h.name_of)($p)), [$($kind($($a),*)),*], $ret, $call)
+    };
+}
+#[cfg(not(feature = "referee"))]
+#[macro_export]
+macro_rules! referee_call_dyn {
+    ($p:expr, [$($t:tt)*], $ret:ident, $call:expr) => { $call };
 }
 
 /// A boundary callee of native-records mode: `referee_boundary!(name, [args])` at the top of the Rust function.

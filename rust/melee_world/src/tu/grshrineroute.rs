@@ -187,7 +187,7 @@ pub unsafe extern "C" fn grShrineRoute_802088C0(gobj_id: i32) -> *mut HSD_GObj {
             (*gp).x1C_callback = (*callbacks).callback3;
         }
         if let Some(on_init) = (*callbacks).on_init {
-            on_init(gobj);
+            melee_core::referee_call_dyn!(on_init as usize, [R(gobj, "HSD_GObj")], v, on_init(gobj));
         }
         if (*callbacks).gobj_proc.is_some() {
             ext::HSD_GObj_SetupProc(gobj, (*callbacks).gobj_proc, 4);

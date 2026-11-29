@@ -634,7 +634,7 @@ pub unsafe extern "C" fn grBigBlue_801E59F8(id: s32) -> *mut HSD_GObj {
             (*gp).x1C_callback = (*cbs).callback3;
         }
         if let Some(on_init) = (*cbs).on_init {
-            on_init(gobj);
+            melee_core::referee_call_dyn!(on_init as usize, [R(gobj, "HSD_GObj")], v, on_init(gobj));
         }
         if (*cbs).gobj_proc.is_some() {
             HSD_GObj_SetupProc(gobj, (*cbs).gobj_proc, 4);

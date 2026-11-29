@@ -46,22 +46,61 @@ const F32_MAX: f32 = 3.4028235e38;
 /// `event_return` (GC +0x10 + 4i). The C array is declared with a made-up size of 3 but the scripts nest deeper; on
 /// the GameCube the slots run on over `loop_count_dup` / `unk_x18` (5 slots inside the 0x24-byte record) and then into
 /// the owner's next field (a ColorOverlay's x24 / x28_colanim, the fighter's x408 overlay after x3E4_fighterCmdScript).
-/// A slot holds a 32-bit value: a script cursor (the streams are raw archive images below 4 GiB, and Command_05/07
-/// already jump to 32-bit guest addresses) or a loop count. Natively the slots used to be pointer-wide (8 bytes at
-/// +0x18 + 8i): slot 3 already filled the record, slot 4 landed in the owner's next field, and a ColorOverlay's slot 5
-/// was its x28_colanim (retail reaches that only at slot 6; notes/referee.md 10.6, the Fighter_procAnim
-/// Fighter+0x428 check). As u32 slots, a native record holds 8 (CommandInfo) or 10 (ColorOverlay, before x28_colanim),
-/// at least the console's 5 / 6, and GameCube slot i is native word i from `event_return`.
+/// A slot holds a 32-bit value: a script cursor (see [`slot_of`]) or a loop count. Natively the slots used to be
+/// pointer-wide (8 bytes at +0x18 + 8i): slot 3 already filled the record, slot 4 landed in the owner's next field,
+/// and a ColorOverlay's slot 5 was its x28_colanim (retail reaches that only at slot 6; notes/referee.md 10.6, the
+/// Fighter_procAnim Fighter+0x428 check). As u32 slots, a native record holds 8 (CommandInfo) or 10 (ColorOverlay,
+/// before x28_colanim), at least the console's 5 / 6, and GameCube slot i is native word i from `event_return`.
 #[inline(always)]
 unsafe fn er(info: *mut CommandInfo, i: usize) -> *mut u32 {
     ((&raw mut (*info).event_return) as *mut u32).add(i)
 }
 
-/// A script cursor as a slot value (32 bits: see [`er`]).
+/// Handles of the script cursors that have no 32-bit address (an m-ex / Akaneia stream outside the raw archive
+/// images: 23 hero replays hit the old `p >> 32 == 0` assert). Open addressing on the cursor's address; a cursor's
+/// handle is its position + 1, so handles are 1..=0xFFFF, below the 64 KiB that no mapping can occupy (Linux
+/// mmap_min_addr, the Windows null region), and a slot value tells a handle from a raw cursor by range alone.
+/// Append-only and lock-free (an entry is set once, by compare-exchange from 0), so a handle stays valid for the
+/// process: a rollback that rewinds a slot to an older handle finds it, and a rollback load that also rewinds this
+/// static (it is a writable static: snapshot.rs restores those) drops only handles no restored slot can hold. Plain
+/// words, no heap (rbstatics_lint). Not game state: NHV1 reads no slot, and a native address differs between peers.
+static HIGH_CURSORS: [core::sync::atomic::AtomicUsize; HIGH_CAP] = [const { core::sync::atomic::AtomicUsize::new(0) }; HIGH_CAP];
+const HIGH_CAP: usize = 0xFFFF;
+
+/// The handle of high cursor `p` (above 4 GiB), interned on first use.
+#[cold]
+#[inline(never)]
+fn high_handle(p: usize) -> u32 {
+    use core::sync::atomic::Ordering;
+    // Fibonacci hash of the word address (cursors are 4-byte aligned)
+    let mut k = ((p >> 2).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40) % HIGH_CAP;
+    for _ in 0..HIGH_CAP {
+        match HIGH_CURSORS[k].compare_exchange(0, p, Ordering::AcqRel, Ordering::Acquire) {
+            Ok(_) => return k as u32 + 1,
+            Err(q) if q == p => return k as u32 + 1,
+            Err(_) => k = if k + 1 == HIGH_CAP { 0 } else { k + 1 },
+        }
+    }
+    panic!("lbcommand: more than {HIGH_CAP} script cursors above 4 GiB");
+}
+
+/// A script cursor as a slot value: a cursor below 4 GiB is its own 32-bit address (the raw archive images: the
+/// guest's value too, which the live referee's raw identity mapping relies on, and what Command_05/07's 32-bit jump
+/// targets name); any other cursor is a [`HIGH_CURSORS`] handle.
 #[inline(always)]
 fn slot_of(p: *mut CmdUnion) -> u32 {
-    assert!(p as usize >> 32 == 0, "lbcommand: script cursor above 4 GiB ({p:p})");
-    p as usize as u32
+    let a = p as usize;
+    if a >> 32 == 0 { a as u32 } else { high_handle(a) }
+}
+
+/// The script cursor slot value `v` names (the inverse of [`slot_of`]).
+#[inline(always)]
+fn cursor_of(v: u32) -> *mut CmdUnion {
+    if v != 0 && (v as usize) <= HIGH_CAP {
+        HIGH_CURSORS[v as usize - 1].load(core::sync::atomic::Ordering::Acquire) as *mut CmdUnion
+    } else {
+        v as usize as *mut CmdUnion
+    }
 }
 
 #[inline(always)]
@@ -118,7 +157,7 @@ pub unsafe extern "C" fn Command_04(info: *mut CommandInfo) {
     let slot = er(info, lc - 1);
     *slot = (*slot).wrapping_sub(1);
     if *slot as i32 != 0 {
-        i.anon_8.u = *er(info, lc - 2) as usize as *mut CmdUnion;
+        i.anon_8.u = cursor_of(*er(info, lc - 2));
         return;
     }
     next_cmd(info);
@@ -145,7 +184,7 @@ pub unsafe extern "C" fn Command_06(info: *mut CommandInfo) {
     melee_core::ct!("Command_06");
     let i = &mut *info;
     i.loop_count = i.loop_count.wrapping_sub(1);
-    i.anon_8.u = *er(info, i.loop_count as usize) as usize as *mut CmdUnion;
+    i.anon_8.u = cursor_of(*er(info, i.loop_count as usize));
 }
 
 /// Goto

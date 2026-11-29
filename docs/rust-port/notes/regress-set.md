@@ -177,3 +177,9 @@ Each row ran at 4:3, 16:9 and 21:9 with `--nhv1-out` and `--slippi-checksum-out`
 Positive control: with grStadium_801D32D0's fix taken out, 7 of the 10 Stadium rows differ between 4:3 and 16:9 (first
 NHV1 frames 725-11063) and the three rec1128 Stadium rows go back to their hard desyncs at 16:9 while 4:3 matches.
 With the fix, all of them are identical at the three shapes.
+Rows: 40 picked (every regress row on Big Blue, Onett, Fourside, Mute City, Poke Floats, Corneria, Venom, Kongo,
+Kongo 64 and Brinstar; 10 Stadium rows; Dream Land, Fountain, FD, BF; yoshi9-ness9_fd_items), then the start of the
+whole regress set (64 more rows, ext) before the run was stopped for memory: all identical at 4:3, 16:9 and 21:9.
+**yoshi9-ness9_fd_items** diverges at 10600 at all three shapes with the same state: its recording-only 1% offscreen
+tick is not this bug class (the off-screen flag is Camera_LogicToScreen's, at the authored aspect).
+Full regression sweep (1,593 rows, fast build, JOBS 2) against the 1f6a41680 baseline: 1,593 the same, 0 worse.

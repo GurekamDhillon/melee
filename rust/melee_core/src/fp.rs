@@ -51,6 +51,10 @@ pub fn fmuls(a: f32, c: f32) -> f32 {
 /// The f32 x f32 product is exact in f64; the sum rounds to f64 and then once more to f32.
 /// This is NOT `a.mul_add(c, b)` (one rounding) and NOT `a * c + b` in f32 (two f32
 /// roundings); both give different bits for some inputs.
+/// True in the builds that observe every helper call (`disc` covtest, `fptrace`): code with a branch-free fast path
+/// over these helpers takes the helper-by-helper path there.
+pub const INSTRUMENTED: bool = cfg!(any(feature = "disc", fptrace));
+
 #[inline(always)]
 #[cfg_attr(feature = "disc", track_caller)]
 pub fn fmadds(a: f32, c: f32, b: f32) -> f32 {
@@ -60,6 +64,14 @@ pub fn fmadds(a: f32, c: f32, b: f32) -> f32 {
     #[cfg(fptrace)]
     crate::fptrace::log_helper("fmadds", &[a as f64, c as f64, b as f64], r as f64, false);
     r
+}
+
+/// [`fmadds`] without its invalid-operation NaN fix-up (and without the `disc` / `fptrace` observation): the same bits
+/// for every non-NaN result. Only for a caller that checks its results for NaN and then redoes the work with
+/// [`fmadds`] (mtx `concat`'s fast path).
+#[inline(always)]
+pub fn fmadds_unchecked(a: f32, c: f32, b: f32) -> f32 {
+    (a as f64 * c as f64 + b as f64) as f32
 }
 
 /// Gekko double-precision `fmadd`: Dolphin's `NI_madd` is `std::fma(a, c, b)` (one rounding), which is

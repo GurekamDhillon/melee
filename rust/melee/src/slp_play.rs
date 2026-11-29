@@ -85,6 +85,11 @@ struct SlpPlay {
     failed: Option<String>,
     /// A file still being written (raw length 0: a live spectator's, Hero's "Watch live"): read again as it grows.
     live: Option<Live>,
+    /// `--max-frames N`: stop after N engine ticks (benchmarks; the window closes at once).
+    max_frames: Option<u64>,
+    /// The present check (as retail_flow's PresentCheck, logged at exit): presents with a new frame, presents that
+    /// showed the previous one again, (unused), new frames under 40 draws. Ticks never shown = ticks - fresh frames.
+    pcheck: [u64; 4],
 }
 
 struct Live {
@@ -167,6 +172,20 @@ impl SlpPlay {
     }
 }
 
+impl Drop for SlpPlay {
+    fn drop(&mut self) {
+        let c = self.pcheck;
+        let ticks = self.e.frames as u64;
+        log(&format!(
+            "present check: {ticks} engine ticks, {} fresh frames, {} repeat presents, {} ticks never shown, {} BLACK frames",
+            c[0],
+            c[1],
+            ticks.saturating_sub(c[0]),
+            c[3]
+        ));
+    }
+}
+
 impl Game for SlpPlay {
     fn tick(&mut self, pads: &mut PadSystem) {
         let mut st = [pad_disconnected(); PAD_CHANMAX];
@@ -211,6 +230,15 @@ impl Game for SlpPlay {
                 if !self.step() {
                     break;
                 }
+                if self.max_frames.is_some_and(|n| self.e.frames as u64 >= n) {
+                    log(&format!("max frames reached at engine tick {}", self.e.frames));
+                    if let Some(w) = self.hash_out.as_mut() {
+                        use std::io::Write;
+                        let _ = w.flush();
+                    }
+                    self.quit = true;
+                    break;
+                }
             }
         }
         if let Some(a) = self.audio.as_mut() {
@@ -239,6 +267,16 @@ impl Game for SlpPlay {
             }
         }
         let frame = self.frame.take();
+        match frame.as_ref() {
+            Some(f) => {
+                self.pcheck[0] += 1;
+                if f.len() < 40 {
+                    self.pcheck[3] += 1;
+                }
+            }
+            None if self.end_age.is_none() && self.tick_no > 1 => self.pcheck[1] += 1,
+            None => {}
+        }
         let packed = self.packed.take();
         let p = self.presenter.as_mut().unwrap();
         p.set_true_widescreen(melee_engine::view::renderer_widen());
@@ -274,7 +312,7 @@ impl Game for SlpPlay {
     }
 }
 
-/// `melee play --replay FILE.slp [--hash-out CSV] [--replay-stay] [--replay-paused | --replay-speed X | --replay-ctl ..]
+/// `melee play --replay FILE.slp [--hash-out CSV] [--max-frames N] [--replay-stay] [--replay-paused | --replay-speed X | --replay-ctl ..]
 /// [--no-audio] [window options]`.
 pub fn play(args: &[String], path: &str) -> ExitCode {
     let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
@@ -350,6 +388,16 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
     if audio.is_some() {
         crate::engine_audio::start_stage_bgm();
     }
+    // GX decode on its own thread, as the retail flow does outside rollback (retail_flow.rs `boot`): a .slp playback
+    // keeps no snapshots, so this is the offline path. Without it the FIFO decode, draw building and packing ran inside
+    // every tick (Hero's replay bench read them as tick time). MELEE_GX_SYNC=1 keeps decoding in the tick.
+    if std::env::var_os("MELEE_GX_SYNC").is_none() {
+        melee_engine::gxbridge::enable_async();
+        // one presented frame per tick: take the previous tick's frame, waiting for it if the decode thread is behind
+        // (a one-tick display delay, never a dropped frame)
+        melee_engine::gxbridge::shim().max_in_flight = Some(1);
+        log("GX decode on its thread (one frame in flight)");
+    }
     let hash_out = match get("--hash-out") {
         Some(p) => match std::fs::File::create(&p) {
             Ok(f) => {
@@ -383,6 +431,8 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
         quit: false,
         failed: None,
         live,
+        max_frames: get("--max-frames").and_then(|v| v.parse().ok()),
+        pcheck: [0; 4],
     };
     let title = std::env::var("MELEE_WINDOW_TITLE").unwrap_or_else(|_| format!("{} replay", crate::play::window_title(None)));
     let scripted = std::env::var_os("MELEE_PAD_SCRIPT").is_some_and(|v| !v.is_empty());

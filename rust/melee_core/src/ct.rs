@@ -133,6 +133,14 @@ pub fn log_stub(msg: &str) {
     }
 }
 
+/// [`log_stub`] with the message built only when `MELEE_LOG_STUBS` is on (no allocation per stub answer).
+pub fn log_stub_with(msg: impl FnOnce() -> String) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *ON.get_or_init(|| std::env::var_os("MELEE_LOG_STUBS").is_some()) {
+        log_stub(&msg());
+    }
+}
+
 #[inline]
 pub fn render_stub() -> bool {
     RENDER_STUB.load(core::sync::atomic::Ordering::Relaxed) && IN_RENDER.load(core::sync::atomic::Ordering::Relaxed)

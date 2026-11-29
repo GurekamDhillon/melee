@@ -360,6 +360,10 @@ pub struct GxShim {
     draw_done_cb: Option<DrawDoneCallback>,
     /// Async decode: [`GxShim::take_frame`] waits for the frame of the last GXCopyDisp (screenshots).
     pub wait_frame: bool,
+    /// Async decode, when `wait_frame` is off: [`GxShim::take_frame`] waits until at most this many closed frames
+    /// are still decoding (None: never waits). 1 = the previous tick's frame is always taken, so a present shows
+    /// every tick's frame one tick late instead of dropping one when the decode thread falls behind.
+    pub max_in_flight: Option<u64>,
     /// The last finished frame (GXCopyDisp), waiting for the presenter.
     frame: Option<Vec<DrawCmd>>,
     /// Log lines (`gw_log` in the C); the platform layer drains and prints them.
@@ -396,6 +400,7 @@ impl GxShim {
             draw_done_cb: None,
             frame: None,
             wait_frame: false,
+            max_in_flight: None,
             log: Vec::new(),
             stub_logged: 0,
             tex_copy_src: [0, 0, 640, 480],
@@ -523,7 +528,10 @@ impl GxShim {
     /// `self.gx.state`).
     pub fn take_frame(&mut self) -> Option<Vec<DrawCmd>> {
         if self.gx.is_async() {
-            return self.gx.take_async_frame(self.wait_frame);
+            return match (self.wait_frame, self.max_in_flight) {
+                (false, Some(n)) => self.gx.take_async_frame_behind(n),
+                _ => self.gx.take_async_frame(self.wait_frame),
+            };
         }
         self.frame.take()
     }

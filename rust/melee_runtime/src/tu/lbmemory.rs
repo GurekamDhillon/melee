@@ -138,6 +138,7 @@ pub unsafe fn lbMemory_80014E24(arena_lo: *mut c_void, arena_hi: *mut c_void) ->
     (*h).lo = arena_lo;
     (*h).hi = arena_hi;
     (*h).blocks = null_mut();
+    melee_core::heap24::ev(melee_core::heap24::Ev::LbCreate { h: h as usize, lo: arena_lo as usize, hi: arena_hi as usize });
     h
 }
 
@@ -150,6 +151,7 @@ pub unsafe fn lbMemory_80014EEC(handle: *mut Handle) {
     if handle.is_null() {
         ext::__assert(FILE, 84, "handle");
     }
+    melee_core::heap24::ev(melee_core::heap24::Ev::LbDestroy { h: handle as usize });
     let mut iter = (*handle).blocks;
     while !iter.is_null() {
         let tmp_next = (*iter).next;
@@ -284,6 +286,7 @@ pub unsafe fn lbMemory_80014FC8(arg0: *mut Handle, size: usize) -> *mut HSD_Allo
     if a().num_allocs > a().max_num_allocs {
         a().max_num_allocs = a().num_allocs;
     }
+    melee_core::heap24::ev(melee_core::heap24::Ev::LbAlloc { h: arg0 as usize, entry: result as usize, size });
     result
 }
 
@@ -298,6 +301,7 @@ pub unsafe fn lbMemFreeToHeap(h: *mut Handle, arg1: *mut c_void) {
 
     while !handle.is_null() {
         if (*handle).addr == arg1 {
+            melee_core::heap24::ev(melee_core::heap24::Ev::LbFree { h: h as usize, entry: handle as usize });
             (*r6).next = (*handle).next;
             push_block(addr_of_mut!(a().free_mem), handle);
             a().num_allocs -= 1;
@@ -361,6 +365,7 @@ pub unsafe extern "C-unwind" fn fn_80015184(_alarm: *mut OSAlarm, _context: *mut
 /// `h` is a heap handle of this allocator.
 pub unsafe fn lbMemory_8001529C(h: *mut Handle, arg1: Option<unsafe extern "C" fn(u32)>, arg2: u32) -> u32 {
     melee_core::ct!("lbMemory_8001529C");
+    melee_core::heap24::ev(melee_core::heap24::Ev::LbCompact { h: h as usize });
     a().compact_cb = arg1;
     a().compact_arg = arg2;
     a().compact_cursor = (*h).lo as usize;
@@ -482,6 +487,7 @@ pub unsafe fn lbMemory_800155A4() {
     if handle.is_null() {
         ext::__assert(FILE, 352, "handle");
     }
+    melee_core::heap24::ev(melee_core::heap24::Ev::LbDestroy { h: handle as usize });
     let r5 = addr_of_mut!(a().free_mem);
     let mut iter = (*handle).blocks;
     while !iter.is_null() {

@@ -140,6 +140,42 @@ pub trait JObjHost<D, R> {
     fn unref(&mut self, tree: &mut JObjTree<D, R>, jobj: JObjId);
 }
 
+/// The matrix math of `HSD_JObjMakeMatrix` for one joint whose parent is already set up: the joint's `mtx` and `scl`
+/// from its flags, scale, rotation and translation and the parent's (scale, mtx, scl). [`JObjTree::make_matrix`]
+/// runs it; the display walk's two-node fast path (tu/jobj.rs `fast_matrix`) calls it directly, without building a
+/// tree (no allocation per joint setup).
+#[inline]
+pub fn make_matrix_local(flags: u32, scale: &Vec3, rotate: &Quaternion, translate: &Vec3, parent: Option<(&Vec3, &Mtx, Option<Vec3>)>) -> (Mtx, Option<Vec3>) {
+    let pscl = parent.and_then(|p| p.2);
+    let scl = if flags & 8 != 0 {
+        pscl
+    } else {
+        Some(match pscl {
+            Some(ps) => Vec3 { x: scale.x * ps.x, y: scale.y * ps.y, z: scale.z * ps.z },
+            None => *scale,
+        })
+    };
+    let r3 = Vec3 { x: rotate.x, y: rotate.y, z: rotate.z };
+    let mut m = if flags & JOBJ_USE_QUATERNION != 0 {
+        hsd_mtx::srt_quat(scale, rotate, translate, pscl.as_ref())
+    } else if flags & JOBJ_MEX_SCALE_COMPENSATE != 0 && parent.is_some() {
+        let ps = *parent.unwrap().0;
+        let st = Vec3 { x: translate.x * ps.x, y: translate.y * ps.y, z: translate.z * ps.z };
+        let m = hsd_mtx::srt(scale, &r3, &st, pscl.as_ref());
+        let mut comp = mtx::identity();
+        comp[0][0] = (1.0 / ps.x as f64) as f32;
+        comp[1][1] = (1.0 / ps.y as f64) as f32;
+        comp[2][2] = (1.0 / ps.z as f64) as f32;
+        mtx::concat(&comp, &m)
+    } else {
+        hsd_mtx::srt(scale, &r3, translate, pscl.as_ref())
+    };
+    if let Some((_, pm, _)) = parent {
+        m = mtx::concat(pm, &m);
+    }
+    (m, scl)
+}
+
 /// Owner of every JObj.
 #[derive(Clone, Debug, Default)]
 pub struct JObjTree<D, R> {
@@ -304,37 +340,14 @@ impl<D: Copy + PartialEq, R: Copy + PartialEq> JObjTree<D, R> {
     pub fn make_matrix<H: JObjHost<D, R>>(&mut self, host: &mut H, j: JObjId) {
         let parent = self.get(j).parent;
         self.setup_matrix(host, parent);
-        let pscl = parent.and_then(|p| self.get(p).scl);
+        let pinfo = parent.map(|p| {
+            let n = self.get(p);
+            (n.scale, n.mtx, n.scl)
+        });
         let o = self.get_mut(j);
-        if o.flags & 8 != 0 {
-            o.scl = pscl;
-        } else {
-            o.scl = Some(match pscl {
-                Some(ps) => Vec3 { x: o.scale.x * ps.x, y: o.scale.y * ps.y, z: o.scale.z * ps.z },
-                None => o.scale,
-            });
-        }
-        let r3 = Vec3 { x: o.rotate.x, y: o.rotate.y, z: o.rotate.z };
-        if o.flags & JOBJ_USE_QUATERNION != 0 {
-            o.mtx = hsd_mtx::srt_quat(&o.scale, &o.rotate, &o.translate, pscl.as_ref());
-        } else if o.flags & JOBJ_MEX_SCALE_COMPENSATE != 0 && parent.is_some() {
-            let ps = self.get(parent.unwrap()).scale;
-            let o = self.get_mut(j);
-            let st = Vec3 { x: o.translate.x * ps.x, y: o.translate.y * ps.y, z: o.translate.z * ps.z };
-            let m = hsd_mtx::srt(&o.scale, &r3, &st, pscl.as_ref());
-            let mut comp = mtx::identity();
-            comp[0][0] = (1.0 / ps.x as f64) as f32;
-            comp[1][1] = (1.0 / ps.y as f64) as f32;
-            comp[2][2] = (1.0 / ps.z as f64) as f32;
-            o.mtx = mtx::concat(&comp, &m);
-        } else {
-            o.mtx = hsd_mtx::srt(&o.scale, &r3, &o.translate, pscl.as_ref());
-        }
-        if let Some(p) = parent {
-            let pm = self.get(p).mtx;
-            let o = self.get_mut(j);
-            o.mtx = mtx::concat(&pm, &o.mtx);
-        }
+        let (m, scl) = make_matrix_local(o.flags, &o.scale, &o.rotate, &o.translate, pinfo.as_ref().map(|(s, m, c)| (s, m, *c)));
+        o.mtx = m;
+        o.scl = scl;
         if let Some(target) = self.get(j).aobj.as_ref().and_then(|a| a.hsd_obj) {
             self.setup_matrix(host, Some(target));
             let v = mtx::mult_vec(&self.get(target).mtx, &self.get(j).translate);

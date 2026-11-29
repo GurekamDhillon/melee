@@ -199,6 +199,9 @@ pub fn prepare_idx_buffer_in(prim: u32, vtx_count: u16, mut b: Vec<u16>) -> Vec<
     b
 }
 
+/// Configs build_draw keeps besides the last one (see `GxState::recent_configs`).
+pub const RECENT_CONFIGS: usize = 6;
+
 /// Build a draw from the current state (Aurora `push_gx_draw` + `handle_draw_unmerged`).
 pub fn build_draw(
     st: &mut GxState,
@@ -230,12 +233,25 @@ pub fn build_draw(
     }
     let config = shader::populate_pipeline_config(st, prim, fmt);
     let (config, info) = match st.last_config.as_ref() {
-        Some((c, info)) if **c == config => (c.clone(), *info),
+        Some((c, info)) if shader::same_config(c, &config) => (c.clone(), *info),
         _ => {
-            let info = shader::build_shader_info(&config.shader);
-            let c = std::sync::Arc::new(config);
-            st.last_config = Some((c.clone(), info));
-            (c, info)
+            // a config met a few draws ago: the same Arc and info again; else a new one. The last config moves
+            // to the front of the recent list either way.
+            let hit = st.recent_configs.iter().position(|(c, _)| shader::same_config(c, &config));
+            let e = match hit {
+                Some(k) => st.recent_configs.remove(k),
+                None => {
+                    let info = shader::build_shader_info(&config.shader);
+                    (std::sync::Arc::new(config), info)
+                }
+            };
+            if let Some(last) = st.last_config.replace(e.clone()) {
+                if st.recent_configs.len() >= RECENT_CONFIGS {
+                    st.recent_configs.pop();
+                }
+                st.recent_configs.insert(0, last);
+            }
+            e
         }
     };
     let palette = if config.shader.pn_palette { st.palette.clone() } else { None };

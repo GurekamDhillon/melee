@@ -206,7 +206,7 @@ pub unsafe fn lbFile_8001668C(basename: *const c_char, dst: *mut c_void, size: *
 /// `heap_id`.
 unsafe fn lbFile_80016760_inline(heap_id: i32, basename: *const c_char, dst: *mut *mut c_void, size: *mut usize) {
     *size = lbFileGetSize(basename);
-    *dst = ext::lbHeap_80015BD0(heap_id, round_up_32(*size));
+    *dst = { let _f = melee_core::heap24::FileScope::enter(); ext::lbHeap_80015BD0(heap_id, round_up_32(*size)) }; // MELEE_HEAP24: file bytes
     lbFile_80016580(basename, *dst, size, Some(lbFile_8001615C), 0);
     waitForDisc();
 }

@@ -249,6 +249,7 @@ pub fn load() -> bool {
     gr_tables(&mut mx);
     css_table(&mut mx);
     unsafe { MEX = Some(mx) };
+    melee_core::heap24::ev(melee_core::heap24::Ev::Mex); // m-ex's heap definition applies (heap24.rs)
     true
 }
 

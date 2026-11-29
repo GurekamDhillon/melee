@@ -193,8 +193,12 @@ pub unsafe fn lbArchive_LoadSections(archive: *mut HSD_Archive, rest: &[*mut c_v
 /// `lbArchive_LoadArchive_inline(filename)` (also `lbArchive_LoadArchive` and the open-coded copies in
 /// `LoadSymbols`/`80016DBC`/`80016F80`/`80017040`/`800171CC`): heap blocks, read the file, parse.
 unsafe fn load_archive(filename: *const c_char) -> *mut HSD_Archive {
-    let data = ext::lbHeap_80015BD0(0, os_round_up_32b(ext::lbFileGetSize(filename)));
-    let archive = ext::lbHeap_80015BD0(0, core::mem::size_of::<HSD_Archive>()) as *mut HSD_Archive;
+    // MELEE_HEAP24: the raw image is the file's own bytes; the record is a GC HSD_Archive (melee_core::heap24)
+    let data = { let _f = melee_core::heap24::FileScope::enter(); ext::lbHeap_80015BD0(0, os_round_up_32b(ext::lbFileGetSize(filename))) };
+    let archive = {
+        let _g = melee_core::heap24::GcSize::enter(core::mem::size_of::<HSD_Archive>(), <HSD_Archive as melee_core::gc::GcLayout>::GC_SIZE);
+        ext::lbHeap_80015BD0(0, core::mem::size_of::<HSD_Archive>()) as *mut HSD_Archive
+    };
     let mut length: usize = 0;
     ext::lbFile_8001668C(filename, data, &mut length);
     lbArchive_InitializeDAT(archive, data, length);

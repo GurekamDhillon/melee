@@ -1292,9 +1292,24 @@ mod ygwin {
     }
 }
 
+thread_local! {
+    static EVENT_LOOP: std::cell::RefCell<Option<EventLoop<()>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The process's winit event loop (winit allows one per process): made on first use and kept, so a window run
+/// before the game (the bin's setup window) and the game's own window share it (`run_app_on_demand`).
+pub fn with_event_loop<R>(f: impl FnOnce(&mut EventLoop<()>) -> R) -> Result<R, winit::error::EventLoopError> {
+    EVENT_LOOP.with(|c| {
+        let mut slot = c.borrow_mut();
+        if slot.is_none() {
+            *slot = Some(EventLoop::new()?);
+        }
+        Ok(f(slot.as_mut().expect("event loop")))
+    })
+}
+
 /// Open a window and run until it closes or the game quits. Returns (ticks run, ticks dropped).
 pub fn run_windowed<G: Game>(game: G, pads: PadSystem, cfg: WindowConfig) -> Result<(u64, u64), winit::error::EventLoopError> {
-    let el = EventLoop::new()?;
     let hud_on = cfg.overlay || env_bool("MELEE_OVERLAY").unwrap_or(false);
     let mut app = App {
         game,
@@ -1369,7 +1384,11 @@ pub fn run_windowed<G: Game>(game: G, pads: PadSystem, cfg: WindowConfig) -> Res
         app.interp = true;
         app.game.set_interp(true);
     }
-    el.run_app(&mut app)?;
+    // run_app is run_app_on_demand on Windows / X11 / Wayland; on demand, the loop survives for reuse
+    with_event_loop(|el| {
+        use winit::platform::run_on_demand::EventLoopExtRunOnDemand;
+        el.run_app_on_demand(&mut app)
+    })??;
     melee_core::frameprof::finish();
     if let Some(f) = app.trace.as_mut() {
         use std::io::Write;
@@ -1398,7 +1417,8 @@ pub fn run_windowed<G: Game>(game: G, pads: PadSystem, cfg: WindowConfig) -> Res
 }
 
 /// The per-match frame-time summary: the gap between presents (what the player sees as frame time) and the time the
-/// present call itself took, with mean / p99 / worst and how many went over 16.7 ms. Clears both lists.
+/// present call itself took, with mean / p99 / worst and how many went over 20 ms and over 33 ms. (Not 16.7: a steady
+/// 60 Hz cadence reads 16.66 or 16.70, so half of all smooth frames count as "over 16.7"; notes/lowgpu.md.) Clears both lists.
 fn log_match_times(gaps: &mut Vec<u32>, present: &mut Vec<u32>) {
     fn stats(v: &mut Vec<u32>) -> Option<String> {
         if v.is_empty() {
@@ -1409,8 +1429,9 @@ fn log_match_times(gaps: &mut Vec<u32>, present: &mut Vec<u32>) {
         let mean = v.iter().map(|&x| x as f64).sum::<f64>() / n as f64 / 1e3;
         let p99 = v[((n - 1) as f64 * 0.99) as usize] as f64 / 1e3;
         let worst = v[n - 1] as f64 / 1e3;
-        let over = v.iter().filter(|&&x| x > 16_700).count();
-        Some(format!("{n} presents, mean {mean:.2} ms, p99 {p99:.2} ms, worst {worst:.2} ms, {over} over 16.7 ms"))
+        let late = v.iter().filter(|&&x| x > 20_000).count();
+        let missed = v.iter().filter(|&&x| x > 33_000).count();
+        Some(format!("{n} presents, mean {mean:.2} ms, p99 {p99:.2} ms, worst {worst:.2} ms, {late} over 20 ms, {missed} over 33 ms"))
     }
     if let (Some(g), Some(p)) = (stats(gaps), stats(present)) {
         plog!("gw: perf: match frame times: present gap: {g}; present call: {}", p.split_once(", ").map_or(p.as_str(), |x| x.1));

@@ -791,18 +791,26 @@ fn inlineB2(g: G) {
 /// Slippi "Disable Wobbling" (External/PreventWobbling, injected at 8008F090 in this function and 800DB880 /
 /// 800DBBD4 in the capture enters): per grabbed fighter a count of distinct attacks by the grabbing Ice Climber
 /// itself (or its items); the 4th one breaks the grab (`ftCo_800DA698` on the grabber) instead of the capture-damage motion.
-/// Not in teams (`gm_8016B168`). State: (count, last attack id) per victim slot, a static so a rollback restores it.
-pub static mut WOBBLE: [[(u8, u16); 2]; 6] = [[(0, 0xFFFF); 2]; 6];
+/// Not in teams (`gm_8016B168`). State: the count and the last attack id, kept where the console's code keeps them, in
+/// the victim's motion vars (OFST_WobbleCounter fp+0x2384 = mv+0x44, a byte; OFST_LastMoveID fp+0x2386 = mv+0x46, a
+/// halfword). Natively mv byte 0x44 and the little-endian halfword at mv+0x46, the byte / halfword view of the union
+/// (no capture state's own vars reach that far). Before 2026-11-28 a static table per victim slot held them; the
+/// DOL referee could not compare it with retail's mv stores (slippi-codes.md 7.3, code 29).
+fn wobble_get(f: &Fighter) -> (u8, u16) {
+    let b = unsafe { &f.mv._x0 };
+    (b[0x44], u16::from_le_bytes([b[0x46], b[0x47]]))
+}
 
-fn wobble_slot(f: &Fighter) -> (usize, usize) {
-    ((f.pad_port as usize).min(5), (f.is_sub_fighter() != 0) as usize)
+fn wobble_set(f: &mut Fighter, count: u8, id: u16) {
+    let b = unsafe { &mut f.mv._x0 };
+    b[0x44] = count;
+    b[0x46..0x48].copy_from_slice(&id.to_le_bytes());
 }
 
 /// `fn_800DB790` / `fn_800DBAE4` (capture start): the count starts again.
 pub fn wobble_reset(g: G) {
     if melee_core::codes::on(melee_core::codes::NO_WOBBLE) {
-        let (a, b) = wobble_slot(fp(g));
-        unsafe { WOBBLE[a][b] = (0, 0xFFFF) };
+        wobble_set(fp(g), 0, 0xFFFF);
     }
 }
 
@@ -842,14 +850,13 @@ fn wobble_check(g: G) -> bool {
         }
         ip.xDA8_short
     };
-    let (a, b) = wobble_slot(f);
-    let w = unsafe { &mut WOBBLE[a][b] };
-    if id == w.1 {
+    let (count, last) = wobble_get(f);
+    if id == last {
         return false;
     }
-    w.1 = id;
-    w.0 = w.0.wrapping_add(1);
-    if crate::tu::player::ext::gm_8016B168() || w.0 <= 3 {
+    let count = count.wrapping_add(1);
+    wobble_set(f, count, id);
+    if crate::tu::player::ext::gm_8016B168() || count <= 3 {
         return false;
     }
     crate::tu::ftCo_CatchCut::ftCo_800DA698(grabber, true);

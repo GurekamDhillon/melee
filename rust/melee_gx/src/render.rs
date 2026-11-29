@@ -381,8 +381,24 @@ pub fn is_lowspec_adapter(device_type: wgpu::DeviceType, name: &str, forced: boo
 /// The auto render scale on a low-spec adapter: at most 2x, and not above the window (internal lines <= window lines
 /// and columns <= window columns, never under 1x). `auto` is the normal auto scale, `lw` the logical width of a line.
 pub fn lowspec_scale(auto: u32, w: u32, h: u32, lw: u32) -> u32 {
+    lowspec_scale_capped(auto, w, h, lw, LOWSPEC_CAP.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// [`lowspec_scale`] with an explicit cap (see [`lowspec_cap`]).
+pub fn lowspec_scale_capped(auto: u32, w: u32, h: u32, lw: u32, cap: u32) -> u32 {
     let fit = (h / 480).min(w / lw.max(1)).max(1);
-    auto.min(2).min(fit)
+    auto.min(cap.clamp(1, 2)).min(fit)
+}
+
+/// The auto render scale cap of the current low-spec adapter (set with [`LOWSPEC`]).
+pub static LOWSPEC_CAP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(2);
+
+/// How far the auto render scale may go on a low-spec adapter. Intel "HD Graphics" / "UHD Graphics" parts (UHD 630
+/// class, 24-32 EU) get 1x: measured on Iris Xe (Nov 28, notes/lowgpu.md) and scaled by the 2-2.5x gap, 2x at 1080p
+/// would cost a UHD 630 about 12.6-20 ms a frame (p99 25-38), 1x about 8-14 ms. Iris and Radeon integrated parts keep 2x.
+pub fn lowspec_cap(name: &str) -> u32 {
+    let n = name.to_ascii_lowercase();
+    if n.contains("intel") && !n.contains("iris") && (n.contains("uhd") || n.contains("hd graphics")) { 1 } else { 2 }
 }
 
 /// Low-spec decision for the adapter and the process environment: only on the double-click path (MELEE_DBLCLICK=1);
@@ -1633,6 +1649,7 @@ impl Renderer {
         let adapter_info = adapter.get_info();
         let lowspec = lowspec_from_env(adapter_info.device_type, &adapter_info.name);
         LOWSPEC.store(lowspec, std::sync::atomic::Ordering::Relaxed);
+        LOWSPEC_CAP.store(lowspec_cap(&adapter_info.name), std::sync::atomic::Ordering::Relaxed);
         if !adapter.features().contains(wgpu::Features::PUSH_CONSTANTS) {
             return Err(format!("adapter {} lacks PUSH_CONSTANTS", adapter_info.name));
         }
@@ -3465,14 +3482,22 @@ mod lowspec_tests {
     #[test]
     fn scale_caps_at_two_and_fits_the_window() {
         // 1080p borderless widescreen (853 logical columns): auto 3 -> 2
-        assert_eq!(lowspec_scale(3, 1920, 1080, 853), 2);
+        assert_eq!(lowspec_scale_capped(3, 1920, 1080, 853, 2), 2);
         // 1366x768: auto 2 would be 960 lines > 768 -> 1
-        assert_eq!(lowspec_scale(2, 1366, 768, 853), 1);
+        assert_eq!(lowspec_scale_capped(2, 1366, 768, 853, 2), 1);
         // 720p: 1
-        assert_eq!(lowspec_scale(2, 1280, 720, 853), 1);
+        assert_eq!(lowspec_scale_capped(2, 1280, 720, 853, 2), 1);
         // 4K: capped at 2
-        assert_eq!(lowspec_scale(4, 3840, 2160, 853), 2);
+        assert_eq!(lowspec_scale_capped(4, 3840, 2160, 853, 2), 2);
         // tiny window never below 1
-        assert_eq!(lowspec_scale(1, 320, 240, 640), 1);
+        assert_eq!(lowspec_scale_capped(1, 320, 240, 640, 2), 1);
+        // UHD 630 class: 1x even at 1080p and 4K
+        assert_eq!(lowspec_cap("Intel(R) UHD Graphics 630"), 1);
+        assert_eq!(lowspec_cap("Intel(R) HD Graphics 4600"), 1);
+        assert_eq!(lowspec_cap("Intel(R) UHD Graphics 770"), 1);
+        assert_eq!(lowspec_cap("Intel(R) Iris(R) Xe Graphics"), 2);
+        assert_eq!(lowspec_cap("AMD Radeon(TM) Graphics"), 2);
+        assert_eq!(lowspec_scale_capped(3, 1920, 1080, 853, 1), 1);
+        assert_eq!(lowspec_scale_capped(4, 3840, 2160, 853, 1), 1);
     }
 }

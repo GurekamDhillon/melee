@@ -32,6 +32,11 @@ static FONT_FILES: [&[u8]; N_FACES] = [
     include_bytes!("../assets/fonts/SourceSans3-Bold.otf"),
 ];
 
+/// The bundled font file of face `face` (`FACE_*`): the bin's setup window draws its text with these too.
+pub fn font_file(face: usize) -> &'static [u8] {
+    FONT_FILES[face]
+}
+
 /// SDF tile resolution: texels per em, and the distance spread (texels each side of the edge).
 /// 48 texels per em (uiquality; it was 24): large text (a 40-unit percent at 4K is 180 px) keeps its corners, and
 /// small text is minified through the atlas mip chain instead of skipping texels. The supersampled raster is the same

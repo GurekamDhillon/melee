@@ -319,6 +319,17 @@ fn build_retail_fn_map(s: &mut St, dol: &Dol) {
     if let Some(&a) = s.by_name.get("JObjUpdateFunc") {
         s.retail_fn.insert(melee_runtime::tu::jobj_ptr::JObjUpdateFunc as usize, a);
     }
+    // map-joint collision callbacks (CollJoint.cb_0, mpJointSetCb1; mpJointGetCb1 hands them to the collision code's
+    // landing path): Big Blue's platforms (fn_801E8560) and cars (fn_801EF60C)
+    let joint_cbs: [(usize, &str); 2] = [
+        (melee_world::tu::grbigblue::fn_801E8560 as usize, "fn_801E8560"),
+        (melee_world::tu::grbigblue::fn_801EF60C as usize, "fn_801EF60C"),
+    ];
+    for (f, n) in joint_cbs {
+        if let Some(&a) = s.by_name.get(n) {
+            s.retail_fn.insert(f, a);
+        }
+    }
     let _ = dol;
 }
 
@@ -535,6 +546,9 @@ fn union_pick(rec: &str, off: u32, obj: *const u8) -> Option<&'static str> {
             }
         }
         "grBigBlue_GroundVars_x0_x0_x0" => Some("grBigBlue_GroundVars_x0_x0_x0_x0_2"),
+        // a car lane's status halfword: the engine reads and writes it through the bitfield-byte members only
+        // (state / direction byte, collision_slot; GC byte order), never as the native u16 `status`
+        "grBigBlue_CarLane_x0" => Some("grBigBlue_CarLane_x0_x0_1"),
         _ => None,
     }
 }
@@ -655,7 +669,10 @@ unsafe fn sync(s: &mut St) {
     // scalar statics of mpLib / mpColl the collision code reads and writes: native words in place (journaled)
     {
         use melee_world::tu::{mpcoll as c, mplib as l};
-        let words: [(u32, *mut u8, u32, &'static str); 15] = [
+        let words: [(u32, *mut u8, u32, &'static str); 18] = [
+            (0x8045_8810, core::ptr::addr_of_mut!(c::mpColl_80458810) as *mut u8, 0x58, "mpColl_80458810"),
+            (0x804D_6488, core::ptr::addr_of_mut!(c::mpColl_804D6488) as *mut u8, 4, "mpColl_804D6488"),
+            (0x804D_648C, core::ptr::addr_of_mut!(c::mpColl_804D648C) as *mut u8, 4, "mpColl_804D648C"),
             (0x804D_6490, core::ptr::addr_of_mut!(c::mpColl_804D6490_max_x) as *mut u8, 4, "mpColl_804D6490_max_x"),
             (0x804D_6494, core::ptr::addr_of_mut!(c::mpColl_804D6494_line_id) as *mut u8, 4, "mpColl_804D6494_line_id"),
             (0x804D_6498, core::ptr::addr_of_mut!(c::mpColl_804D6498_flags) as *mut u8, 4, "mpColl_804D6498_flags"),
@@ -676,6 +693,11 @@ unsafe fn sync(s: &mut St) {
             sp.add_words(a, p, n);
             s.synced.push((a, n, name));
         }
+        // mpColl_804D64A0 / 64A4 / 64A8 (the floor callback, its gobj and the event the air / ground collision
+        // entries store before their line walks read them back): guest-only scratch words. Natively they are an
+        // fn pointer, a gobj pointer and an fn pointer, so there is nothing to sync; retail writes them before it reads them
+        // inside one collision call (mpColl_80043670 .. mpColl_800471F8's callers), so the check does not depend on them.
+        sp.add_bytes(0x804D_64A0, vec![0; 12]);
     }
     // the current camera (cobj.c `current`, .sbss 0x804D765C: HSD_CObjGetCurrent; ftDrawCommon_80080E18's offscreen
     // test and the KO checks read it): a read-only word holding the native CObj's handle
@@ -684,6 +706,14 @@ unsafe fn sync(s: &mut St) {
         let h = sp.handle(c as usize, Some("HSD_CObj")).unwrap_or(0);
         sp.add_bytes(0x804D_765C, h.to_be_bytes().to_vec());
         s.ro.push((0x804D_765C, 4, "HSD_CObj current"));
+    }
+    // grDynamicAttr_804D6960 (.sbss, the head of the dynamic surface-attribute list that grDynamicAttr_801CA284 walks
+    // from the collision code's floor attribute lookup): a read-only word holding the native head's handle
+    {
+        let c = melee_world::tu::grdynamicattr::grDynamicAttr_804D6960;
+        let h = if c.is_null() { 0 } else { sp.handle(c as usize, Some("grDynamicAttr_UnkStruct")).unwrap_or(0) };
+        sp.add_bytes(0x804D_6960, h.to_be_bytes().to_vec());
+        s.ro.push((0x804D_6960, 4, "grDynamicAttr_804D6960"));
     }
     // gm's scene state machine (state_machine, .bss 0x80479D30, 0x14 bytes: Slippi's codes in Fighter_procAnim's tree
     // read the current major / minor scene): a read-only copy (routing bytes as they are, get_override by its retail
@@ -812,6 +842,36 @@ unsafe fn sync(s: &mut St) {
             sp.add_bytes(0x804D_69C8, a.to_be_bytes().to_vec());
             s.ro.push((0x804D_69C8, 4, "grBigBlue yakumono_param"));
         }
+        // Big Blue's car manager (map gobj 33, grBigBlue_801E6364 allocates both): car.ranks (u8[30], Ground+0xCC)
+        // maps as raw bytes in place (writable: grBigBlue_801ECB50 balances it), car.collision_jobjs
+        // (HSD_JObj*[30], Ground+0xC8) as a read-only guest table of the joints' handles, which the Ground field
+        // reads through a pointer override
+        let g = melee_world::tu::ground::Ground_GetMapGObj(33);
+        if melee_world::tu::ground::stage_info.grkind == melee_types::Gr_Kind_BigBlue && !g.is_null() && !(*g).user_data.is_null() {
+            let gp = (*g).user_data as *mut melee_types::Ground;
+            let car = core::ptr::addr_of_mut!((*gp).u.bigblue.x0_u.car);
+            if !(*car).ranks.is_null() {
+                let a = s.copy_next;
+                s.copy_next += 0x100;
+                sp.add_raw(a, (*car).ranks, 30);
+                s.synced.push((a, 30, "grBigBlue car.ranks"));
+            }
+            if !(*car).collision_jobjs.is_null() {
+                let mut b = vec![0u8; 4 * 30];
+                for i in 0..30 {
+                    let j = *(*car).collision_jobjs.add(i);
+                    let h = if j.is_null() { 0 } else { sp.handle(j as usize, Some("HSD_JObj")).unwrap_or(0) };
+                    b[4 * i..4 * i + 4].copy_from_slice(&h.to_be_bytes());
+                }
+                let t = s.copy_next;
+                s.copy_next += 0x100;
+                sp.add_bytes(t, b);
+                s.ro.push((t, 4 * 30, "grBigBlue car.collision_jobjs[]"));
+                if let Ok(gh) = sp.handle(gp as usize, Some("Ground")) {
+                    sp.ptr_override.insert((gh, 0xC8), t);
+                }
+            }
+        }
     }
     // HSD_GObjPLinkHead (0x804D782C): a guest table of the list heads' handles (read-only)
     {
@@ -911,7 +971,7 @@ fn once(msg: &str) {
 /// `stage_datas` (the StageData pointer table Ground_UpdateMapColl indexes by map kind) and the per-stage
 /// `*_StageData` records it names, and the ftData_ motion tables Fighter_procAnim reads: built at link time
 /// (callbacks and flags), never written in a match.
-const CONST_DATA: [&str; 4] = ["mpLib_803B", "Unit01", "stage_datas", "ftData_"];
+const CONST_DATA: [&str; 5] = ["mpLib_803B", "Unit01", "stage_datas", "ftData_", "lbl_803E2DFC"];
 
 /// The boot initialisers the referee runs once on the image, .data/.bss writable: the static ctors (`_ctors`, MSL's
 /// trig tables) and the HSD class infos the retail code calls through (JObjInfoInit -> hsdJObj's methods). Every

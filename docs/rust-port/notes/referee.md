@@ -579,3 +579,42 @@ are counted only where `first_hard` is numeric.
 All 1,556 rows are identical in status, first divergence and first_hard, so nothing regressed. That is the
 expected outcome: everything this lane added is either behind the referee feature (it compiles to nothing without
 it) or in the shared remap / layout code that the m-ex guest also uses.
+
+### 10.6 Big Blue hard desync, v320 ...12d593 (2026-11-28, port/bigblue2332)
+
+**Symptom.** slpcheck first diverges at frame 2332: port 1, falling (Fall, 29), lands on car line 156 (map joint 25)
+in the engine, while the console keeps falling.
+
+**Ruling out the collision code.** On the engine's state, retail ftCo_Fall_Coll lands too: all 15 checkable calls in
+2317..2332 match, and the landing call reaches ft_80082B1C. So the car under the fighter was in the wrong place.
+
+**Car tree, referee'd live.** grBigBlue_801EF424 and its callees 801ECB50, 801ED694, 801EDF44, 801EE398 and 801EEF00
+are now live hooks. Two engine bugs turned up:
+1. **grBigBlue_801ED694**, the else branch of the heading convergence. Retail is `fmsubs`, then a separate `fmuls`
+   and `fadds` (801EDDEC..801EDDF4). The port fused the last step into `fmadds`, which put rotation.z 1 ULP off from
+   referee frame 10.
+2. **grBigBlue_801ECB50** was missing its "find closest car" block (the C's inlined grBigBlue_FindClosestCar: the
+   nearest active lane goes to state 10, and lanes leaving on its near side go to state 4). In the C, its `rlwimi`
+   state inserts sit under `#ifdef MUST_MATCH`, so the PC build never changes the state, and the port followed the
+   C. At referee frame 2361 (slippi 2238), retail put lane 0 in state 10; the engine kept it in state 6.
+
+After both fixes, the 3 Big Blue replays match end to end: lunar2 ...72a57258 (was 459), v320 ...daec8 (was 2229)
+and ...12d593 (was 2332).
+
+**Referee changes** (feature `referee` only):
+- **Car buffers.** car.ranks is mapped as raw bytes in place. car.collision_jobjs is a read-only table of joint
+  handles, reached through a ptr_override on Ground+0xC8.
+- **Lane status union.** The car lane status union (`grBigBlue_CarLane_x0`) now picks its bitfield-byte member.
+  The u16 word view read the state from the wrong byte, which gave false mismatches on every call.
+- **mpColl statics.** mpColl_80458810, 804D6488 and 804D648C are synced. 804D64A0..A8 (fn and gobj pointers that
+  retail writes before it reads them) are guest scratch.
+- **Other globals.** grDynamicAttr_804D6960 is mapped as a read-only head handle. fn_801E8560 and fn_801EF60C (the
+  joint callbacks) map by retail address. lbl_803E2DFC (the car joint ids) is in CONST_DATA.
+- **Labelling.** A "rust wrote X" label inside Big Blue's GroundVars is resolved through the union's first member
+  (x0_s), so it can name a GC offset 0x10 below the real one.
+
+**Open lead, not resolved.** From referee frame 2625 (slippi 2502), one mpCheckMultiple call (joint 49, line 374,
+x 202.6), made from grBigBlue_801EC58C for a car lane, hits in Rust but not in retail. The retail trace shows
+mpCheckFloor walking the joint list without testing joint 49's lines (a bounding or joint-flag decision). After it,
+lane 3's direction bit differs. No fighter state in the 3 replays depends on it. It could be a referee mapping
+artifact in the joint list or a real mpLib difference.

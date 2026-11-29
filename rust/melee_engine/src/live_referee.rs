@@ -692,14 +692,9 @@ fn void_pointee(rec: &'static str, off: u32, obj: *mut u8, _p: usize) -> Option<
     }
     let g = obj as *mut melee_types::HSD_GObj;
     match off {
-        // hsd_obj: a joint, unless the gobj's object kind says otherwise (a stage light gobj holds an HSD_LObj, a
-        // camera gobj an HSD_CObj): those stay unmapped (not checkable) rather than read as a joint
-        0x28 => {
-            use melee_runtime::tu::gobj_native as gn;
-            let k = unsafe { (*g).obj_kind };
-            let other = unsafe { k == gn::HSD_GObj_LightKind as u8 || k == gn::HSD_GObj_CameraKind || k == gn::HSD_GObj_FogKind as u8 };
-            (!other || k == unsafe { gn::HSD_GObj_JObjKind }).then_some("HSD_JObj")
-        }
+        // hsd_obj: a joint, unless the gobj's object kind is not a joint's (a stage light gobj holds an HSD_LObj): then
+        // unmapped (not checkable) rather than read as a joint
+        0x28 => unsafe { holds_joint(g) }.then_some("HSD_JObj"),
         0x2C => match unsafe { (*g).classifier } as i32 {
             melee_types::HSD_GOBJ_CLASS_FIGHTER => Some("Fighter"),
             melee_types::HSD_GOBJ_CLASS_ITEM => Some("Item"),
@@ -1667,6 +1662,19 @@ fn cur_frame() -> i32 {
 /// function the asset worker also runs (grDatFiles / item loading); those calls are never checked.
 static MATCH_THREAD: std::sync::OnceLock<std::thread::ThreadId> = std::sync::OnceLock::new();
 
+/// The object kind a joint gobj carries (HSD_GObj.obj_kind), learned from the first fighter gobj (a fighter's
+/// hsd_obj is always its root joint): the kind numbers are the game's GObj lib setup, not constants.
+static JOINT_KIND: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+
+/// Whether a gobj's hsd_obj is a joint: its object kind is a fighter's (once one has been seen; before that, yes).
+unsafe fn holds_joint(g: *const melee_types::HSD_GObj) -> bool {
+    if (*g).classifier as i32 == melee_types::HSD_GOBJ_CLASS_FIGHTER {
+        let _ = JOINT_KIND.set((*g).obj_kind);
+        return true;
+    }
+    JOINT_KIND.get().is_none_or(|&k| k == (*g).obj_kind)
+}
+
 fn off_thread() -> bool {
     MATCH_THREAD.get().is_some_and(|t| *t != std::thread::current().id())
 }
@@ -1789,7 +1797,7 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
                             // only a joint (obj_kind HSD_GObj_JObjKind): a stage light gobj holds an HSD_LObj (Ground_801C461C)
                             if matches!(c, melee_types::HSD_GOBJ_CLASS_FIGHTER | melee_types::HSD_GOBJ_CLASS_ITEM | melee_types::HSD_GOBJ_CLASS_STAGE | melee_types::HSD_GOBJ_CLASS_GROUND)
                                 && !(*g).hsd_obj.is_null()
-                                && (*g).obj_kind == melee_runtime::tu::gobj_native::HSD_GObj_JObjKind
+                                && holds_joint(g)
                             {
                                 kd.jobj((*g).hsd_obj as *mut melee_types::HSD_JObj, 0);
                             }

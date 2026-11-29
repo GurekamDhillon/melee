@@ -393,7 +393,10 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
     // every tick (Hero's replay bench read them as tick time). MELEE_GX_SYNC=1 keeps decoding in the tick.
     if std::env::var_os("MELEE_GX_SYNC").is_none() {
         melee_engine::gxbridge::enable_async();
-        log("GX decode on its thread");
+        // one presented frame per tick: take the previous tick's frame, waiting for it if the decode thread is behind
+        // (a one-tick display delay, never a dropped frame)
+        melee_engine::gxbridge::shim().max_in_flight = Some(1);
+        log("GX decode on its thread (one frame in flight)");
     }
     let hash_out = match get("--hash-out") {
         Some(p) => match std::fs::File::create(&p) {

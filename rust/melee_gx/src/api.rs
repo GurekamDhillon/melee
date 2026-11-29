@@ -243,6 +243,9 @@ struct Worker {
     /// Frames closed / collected.
     sent: u64,
     got: u64,
+    /// [`Gx::take_async_frame_behind`]: received frames not handed out yet, and how many it handed out (or dropped).
+    held: std::collections::VecDeque<AsyncFrame>,
+    taken: u64,
 }
 
 /// The GX: shadow registers + FIFO + the decoded state and resources it drives.
@@ -427,7 +430,7 @@ impl Gx {
                 }
             })
             .expect("gx decode thread");
-        self.worker = Some(Worker { tx, frames, pool, sent: 0, got: 0 });
+        self.worker = Some(Worker { tx, frames, pool, sent: 0, got: 0, held: std::collections::VecDeque::new(), taken: 0 });
     }
     /// Give the decode thread the renderer's pipeline cache (see `pipes`).
     pub fn set_pipe_factory(&mut self, f: std::sync::Arc<crate::render::PipeFactory>) {
@@ -477,11 +480,46 @@ impl Gx {
             }
         }
         let f = last?;
+        Some(self.adopt(f))
+    }
+    /// Async mode, one frame per closed frame: the frame `behind` closes before the last one, waiting for it if the
+    /// worker has not finished it (frames past it stay held for the next call; older ones not taken yet are dropped).
+    /// With `behind` 1 and one closed frame per tick, every tick's frame is returned exactly once, one tick late.
+    pub fn take_async_frame_behind(&mut self, behind: u64) -> Option<Vec<crate::draw::DrawCmd>> {
+        let w = self.worker.as_mut()?;
+        let target = w.sent.saturating_sub(behind);
+        while let Ok(f) = w.frames.try_recv() {
+            w.got += 1;
+            w.held.push_back(f);
+        }
+        while w.got < target {
+            match w.frames.recv() {
+                Ok(f) => {
+                    w.got += 1;
+                    w.held.push_back(f);
+                }
+                Err(_) => break,
+            }
+        }
+        let mut last = None;
+        while w.taken < target {
+            match w.held.pop_front() {
+                Some(f) => {
+                    w.taken += 1;
+                    last = Some(f);
+                }
+                None => break,
+            }
+        }
+        let f = last?;
+        Some(self.adopt(f))
+    }
+    fn adopt(&mut self, f: AsyncFrame) -> Vec<crate::draw::DrawCmd> {
         self.packed = Some(f.packed);
         self.pose = f.pose;
         self.state.clear_color = f.clear_color;
         self.state.clear_depth = f.clear_depth;
-        Some(f.draws)
+        f.draws
     }
 
     /// Decode everything written so far (Aurora `fifo::drain`).

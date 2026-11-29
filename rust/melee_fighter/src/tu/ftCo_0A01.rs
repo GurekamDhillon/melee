@@ -891,7 +891,7 @@ pub unsafe fn ftCo_800A1F3C(mut fp: *mut Fighter, mut arg1: f32, mut arg2: f32, 
         (*data).x54.x = arg1;
         (*data).x54.y = arg2;
         (*data).x38 = arg3;
-        if std::env::var_os("MELEE_DBG_CPU").is_some() { eprintln!("x38 set1 {} p{} t {:?} x56C {} ", arg3, (*fp).player_idx, ((*data).x54.x, (*data).x54.y), (*data).x56C); }
+        if melee_core::env_flag!("MELEE_DBG_CPU") { eprintln!("x38 set1 {} p{} t {:?} x56C {} ", arg3, (*fp).player_idx, ((*data).x54.x, (*data).x54.y), (*data).x56C); }
         ftCo_800A1CC4(fp, ext::ftCo_803C6594[ext::stage_info.grkind as usize]);
     }
 }
@@ -908,7 +908,7 @@ unsafe fn ftCo_800A75DC_set_target(mut fp: *mut Fighter, mut x60: *const i32, mu
         (*data).x54.x = arg1;
         (*data).x54.y = arg2;
         (*data).x38 = arg3;
-        if std::env::var_os("MELEE_DBG_CPU").is_some() { eprintln!("x38 set2 {} p{} t {:?}", arg3, (*fp).player_idx, ((*data).x54.x, (*data).x54.y)); }
+        if melee_core::env_flag!("MELEE_DBG_CPU") { eprintln!("x38 set2 {} p{} t {:?}", arg3, (*fp).player_idx, ((*data).x54.x, (*data).x54.y)); }
         ftCo_ApplyStageEntry(fp, ext::stage_info.grkind);
     }
 }
@@ -5576,7 +5576,7 @@ unsafe fn ftCo_800ADE48(fp: *mut Fighter) -> i32 {
 unsafe fn ftCo_800ADE48_r31(fp: *mut Fighter, caller_r31_nonzero: bool) -> i32 {
     let b = (*fp).cpu.x38.to_bits();
     let r = ftCo_800ADE48_impl(fp, caller_r31_nonzero);
-    if std::env::var_os("MELEE_DBG_CPU").is_some() { eprintln!("    ADE48 ret {} x38 {:08X} -> {:08X} x54 {:?} x60 {}", r, b, (*fp).cpu.x38.to_bits(), ((*fp).cpu.x54.x, (*fp).cpu.x54.y), (*fp).cpu.x60); }
+    if melee_core::env_flag!("MELEE_DBG_CPU") { eprintln!("    ADE48 ret {} x38 {:08X} -> {:08X} x54 {:?} x60 {}", r, b, (*fp).cpu.x38.to_bits(), ((*fp).cpu.x54.x, (*fp).cpu.x54.y), (*fp).cpu.x60); }
     r
 }
 
@@ -7308,7 +7308,7 @@ pub unsafe fn ftCo_800B24B8(mut fp: *mut Fighter) {
     let mut sp28: Vec3 = unsafe { core::mem::zeroed() };
     let mut cmd: i32 = 0;
     let mut target: *mut Fighter = null_mut();
-    macro_rules! st { ($n:expr) => { if std::env::var_os("MELEE_DBG_CPU").is_some() { eprintln!("    B24B8 {} x38 {:08X}", $n, (*fp).cpu.x38.to_bits()); } } }
+    macro_rules! st { ($n:expr) => { if melee_core::env_flag!("MELEE_DBG_CPU") { eprintln!("    B24B8 {} x38 {:08X}", $n, (*fp).cpu.x38.to_bits()); } } }
     st!("entry");
     cmd = ftCo_800A229C(fp, core::ptr::addr_of_mut!(sp28) as *mut Vec);
     st!("229C");
@@ -7538,9 +7538,9 @@ pub unsafe fn ftCo_800B2AFC(mut fp: *mut Fighter) {
                             ftCo_800A1F3C_noinline2(fp, floor_x, floor_y, 5.0f32);
                         }
                     }
-                    if std::env::var_os("MELEE_DBG_CPU").is_some() { eprintln!("  B2AFC kind0 before ADE48 x38 {:08X}", (*fp).cpu.x38.to_bits()); }
+                    if melee_core::env_flag!("MELEE_DBG_CPU") { eprintln!("  B2AFC kind0 before ADE48 x38 {:08X}", (*fp).cpu.x38.to_bits()); }
                     let _ = ftCo_800ADE48(fp);
-                    if std::env::var_os("MELEE_DBG_CPU").is_some() { eprintln!("  B2AFC kind0 after ADE48 x38 {:08X}", (*fp).cpu.x38.to_bits()); }
+                    if melee_core::env_flag!("MELEE_DBG_CPU") { eprintln!("  B2AFC kind0 after ADE48 x38 {:08X}", (*fp).cpu.x38.to_bits()); }
                     return;
                 }
             }
@@ -8052,7 +8052,7 @@ pub unsafe fn ftCo_800B3900(mut gobj: *mut HSD_GObj) {
             return;
         }
     }
-    let dbg = std::env::var_os("MELEE_DBG_CPU").is_some();
+    let dbg = melee_core::env_flag!("MELEE_DBG_CPU");
     macro_rules! st { ($n:expr) => { if dbg { eprintln!("cpu p{} x7C {} {} x38 {:08X}", (*fp).player_idx, (*fp).cpu.x7C, $n, (*fp).cpu.x38.to_bits()); } } }
     st!("start");
     ftCo_800B33B0(fp);

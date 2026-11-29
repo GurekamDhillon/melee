@@ -1184,7 +1184,7 @@ fn golden_engine(args: &[String]) -> ExitCode {
         if audio {
             engine_audio::dsp_frame();
         }
-        if std::env::var_os("MELEE_PAD_DBG").is_some() {
+        if melee_core::env_flag!("MELEE_PAD_DBG") {
             let q = unsafe { &melee_runtime::tu::controller::HSD_PadGameStatus[0] };
             eprintln!("PADDBG tick {f} btn {:X} sx {} sy {} nx {} ny {}", q.button, q.stickX, q.stickY, q.nml_stickX, q.nml_stickY);
         }
@@ -1209,7 +1209,7 @@ fn golden_engine(args: &[String]) -> ExitCode {
             }
         }
         let r = e.neutral_row();
-        if let Ok(spec) = std::env::var("MELEE_ENGINE_DUMP") {
+        if let Some(spec) = melee_core::env_flag!("MELEE_ENGINE_DUMP").then(|| std::env::var("MELEE_ENGINE_DUMP").ok()).flatten() {
             // MELEE_ENGINE_DUMP=FRAME:FILE: the Fighter records in the legacy `--dump-state` form ("p1 fp.NAME HEX"), to diff by field.
             if let Some((n, file)) = spec.split_once(':') {
                 if n.parse::<usize>().ok() == Some(f) {
@@ -1233,15 +1233,15 @@ fn golden_engine(args: &[String]) -> ExitCode {
                 }
             }
         }
-        if std::env::var_os("MELEE_ENGINE_ITEMS").is_some() {
+        if melee_core::env_flag!("MELEE_ENGINE_ITEMS") {
             for l in e.debug_items().lines() { eprintln!("f{f} {l}"); }
         }
-        if std::env::var_os("MELEE_ENGINE_HURT").is_some() {
+        if melee_core::env_flag!("MELEE_ENGINE_HURT") {
             for slot in 0..2 {
                 for l in e.debug_hurt(slot).lines() { eprintln!("f{f} p{} {l}", slot + 1); }
             }
         }
-        if std::env::var_os("MELEE_ENGINE_FT").is_some() {
+        if melee_core::env_flag!("MELEE_ENGINE_FT") {
             eprintln!("f{f} {}", e.debug_fighter(0));
             eprintln!("f{f} {}", e.debug_fighter(1));
         }

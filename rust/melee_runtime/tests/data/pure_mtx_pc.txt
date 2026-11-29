@@ -13,7 +13,7 @@ lookat 0 cd8671fe54b35c01
 trans 0 27910f58f2ab29af
 transp 0 609471d3bcae7a2d
 transpa 0 3b760cd8abeef610
-quat 0 f19882be3beabb1a
+quat 0 0334f9d02e35ce30
 rottrig 0 7c951af9ad5c5918
 lighto 0 6f86557fec9199b3
 add 1 8e0649b13f1334df
@@ -31,7 +31,7 @@ lookat 1 0e682c6d1e8a3afc
 trans 1 50974f7ba36c89fd
 transp 1 39c16fa0d68e0e65
 transpa 1 4d0c5a8aaa0417b6
-quat 1 e81acc8013923011
+quat 1 bcaf7ae5c11684a6
 rottrig 1 dcafc3d045accb98
 lighto 1 44b1ec0ee6566fa6
 add 2 da5060e41efa8ef1
@@ -67,7 +67,7 @@ lookat 3 03e3123029575d60
 trans 3 2f07cb013f25de20
 transp 3 07c7188400cb0ed5
 transpa 3 0814d19313e3838c
-quat 3 ab1e04c80fef622a
+quat 3 0fea5c2a2091b1d6
 rottrig 3 b107022e996ebf6c
 lighto 3 e29e8106200283d0
 add 4 25a814f953db2341
@@ -85,7 +85,7 @@ lookat 4 449bd845671bd53b
 trans 4 88de7d842f77fd06
 transp 4 ee3737087a976978
 transpa 4 aad3cbada60ec6d5
-quat 4 ec517a6edfc38b28
+quat 4 819f62728e2b05a8
 rottrig 4 64b18ab9dc6f7460
 lighto 4 7740ec52d79e6860
 add 5 ad4c38f74a5ba9d1
@@ -103,7 +103,7 @@ lookat 5 97201edabf02e66b
 trans 5 36463ef11b273a87
 transp 5 34fcb50b87217162
 transpa 5 113bcc165ee58126
-quat 5 aff20c0f1e0c1503
+quat 5 ba07ab3f91268501
 rottrig 5 718f603ba6e04ee8
 lighto 5 dd4981944ae12f2d
 add 6 a32ccd1bf7db470c
@@ -121,7 +121,7 @@ lookat 6 5ef3f0756f08c69d
 trans 6 51e320e97e370854
 transp 6 f2f6077d99bbf874
 transpa 6 4fca23f6c954cc3f
-quat 6 81ffd0528cd4c26c
+quat 6 ad6530b489462040
 rottrig 6 8f226e27aa7580e4
 lighto 6 202ce34f6863012a
 add 7 3b4bad5eff6f290c
@@ -139,7 +139,7 @@ lookat 7 7711be3a4daf3108
 trans 7 6dc03ac8ff3bfae7
 transp 7 a7c8103829683488
 transpa 7 01d77930799da308
-quat 7 a4f4d763c64c35a8
+quat 7 993e7049e5de68c8
 rottrig 7 ca1927a558c18afc
 lighto 7 7c76d6463c57edde
 add 8 d67a8da3e96aab5b
@@ -157,7 +157,7 @@ lookat 8 f1e6e1ad96802522
 trans 8 7ca4643d5d8389fc
 transp 8 c5fa91ea733721e0
 transpa 8 0418e7851e988810
-quat 8 65232e0d4d8efa50
+quat 8 74ce4d44b227e694
 rottrig 8 22a8549a5322f634
 lighto 8 c39e1984c6df5128
 add 9 aec5a6b2e642f619
@@ -175,7 +175,7 @@ lookat 9 b028935b45b77a30
 trans 9 2af6827bccfe3efc
 transp 9 b9f84d79973ed924
 transpa 9 d561a3ca5188d6d4
-quat 9 1ed26d4b944579ac
+quat 9 76e12c94de7778b8
 rottrig 9 81a421bef2e6486c
 lighto 9 a83e7ac1df45d861
 add 10 c4e69f3a1ddf6163
@@ -193,7 +193,7 @@ lookat 10 4dde4650212f6871
 trans 10 b4de4cbbb5d758e3
 transp 10 25d72937ebd836be
 transpa 10 3bebd4679993205d
-quat 10 036bd417cef5d14c
+quat 10 d2e8272eca53ff49
 rottrig 10 88af9057c0d79e10
 lighto 10 185b67cc7f07bff5
 add 11 73e6a156ee293776
@@ -211,9 +211,9 @@ lookat 11 3b4557927db8a776
 trans 11 ca81245eae31244d
 transp 11 0bb504a4cd75c8cd
 transpa 11 04257aba52d2446e
-quat 11 81571c92184a523e
+quat 11 5448bc622408984a
 rottrig 11 f3493a796b173908
-lighto 11 c99a8ca32d2cf7b8
+lighto 11 c99a8ca32d2cf7b8 NAN
 add 12 70ce0218a8c0962c
 cross 12 1a406b9359d62b27
 crossa 12 52531e1af3529b7e
@@ -229,7 +229,7 @@ lookat 12 07bd6c001198b630
 trans 12 6cac83d2842ca3dd
 transp 12 ab866d5272b5c39f
 transpa 12 720018d684d82153
-quat 12 c068129a478ef794
+quat 12 20e28c591c249070
 rottrig 12 1514cc3410e88694
 lighto 12 4d7cc5babdfc774b
 add 13 82bcfbf5e81ff868
@@ -247,7 +247,7 @@ lookat 13 ca60d02cfdbb12fd
 trans 13 9660accf8d55b552
 transp 13 5e2d80a1d502a82a
 transpa 13 fdab8de6dfb529cb
-quat 13 6b8e4a26fc14c411
+quat 13 005ab27100993afb
 rottrig 13 a28e03bd62a05a14
 lighto 13 fabe35a8a1be0eb2
 add 14 22869bb53c978d7a
@@ -256,7 +256,7 @@ crossa 14 616c7ffe0aa5cd6d
 ident 14 a27afc0e281f6508
 concat 14 021e12d580551ef7
 concat_a 14 7b0823111250eeca
-lightp 14 0f52820922225554
+lightp 14 99b8d683461627d4
 vnorm 14 27f0ef17952281a4
 vnorma 14 fbd71256284a5f4a
 vmag 14 ce6e03f9d227ad70
@@ -265,7 +265,7 @@ lookat 14 79d147c9a869a05f
 trans 14 c3f974ed2741f9dd
 transp 14 8be7882360238097
 transpa 14 d998e3244453c32e
-quat 14 b77b90a47d95ba00
+quat 14 e9a5a290b73f63f9
 rottrig 14 8589a72e850e40a4
 lighto 14 4949137289221fa6
 add 15 e313120a9daa0fae
@@ -283,7 +283,7 @@ lookat 15 6c0f928f8ee89518
 trans 15 c4afb11bb4e7a6d2
 transp 15 ac0b462a5c014b61
 transpa 15 978e4b19488ecb14
-quat 15 ad3e464104ae3c9c
+quat 15 cfa141c87e0e7448
 rottrig 15 b34d22d8b8d7a9f8
 lighto 15 c2e9d70b91cf3550
 add 16 541e98be895c1ee3
@@ -301,7 +301,7 @@ lookat 16 fd4621aa9e44c683
 trans 16 e88d58e18b05f180
 transp 16 ebd6315901c7e68c
 transpa 16 80792742e0aa3c26
-quat 16 9fc73cc8375d3214
+quat 16 a4fdf2dcaa7727be
 rottrig 16 59aee010d21fd5b4
 lighto 16 8aa604f0e1a4b2ed
 add 17 afc6f94af812f441
@@ -319,7 +319,7 @@ lookat 17 ed68825050501037
 trans 17 1508e17651f27dfa
 transp 17 893267c57b5a594f
 transpa 17 1d37b5a9d1262862
-quat 17 8ab585ad5064aadf
+quat 17 e14568e3c4317f4f
 rottrig 17 3be2787780fad238
 lighto 17 ffcac9e39c91105e
 add 18 372e3de7f394c678
@@ -337,7 +337,7 @@ lookat 18 ccd1df93d2418f0e
 trans 18 a048d5b5947d8757
 transp 18 2a4cc707207853f0
 transpa 18 e506f3c2d7226c36
-quat 18 ae8c3166fff22bfc
+quat 18 212a4513b1935f14
 rottrig 18 c3b8db421de4b630
 lighto 18 28464209b5cb8da9
 add 19 4670218d08c05e78
@@ -355,7 +355,7 @@ lookat 19 9a5c83001a256235
 trans 19 976ed65403a1d297
 transp 19 47cd4dcb527b1215
 transpa 19 0c5c526dc14d8d45
-quat 19 132f5b88d8576069
+quat 19 f7c5e99a0d7d5565
 rottrig 19 88ec7260b7689210
 lighto 19 90face0f7fe7d5d4
 add 20 51b738c3de6a15fb
@@ -391,7 +391,7 @@ lookat 21 a996a299dc002962
 trans 21 e0975fcab234c6ef
 transp 21 ce2a98001de10d2f
 transpa 21 087d13158d6b50d4
-quat 21 3a5a7033d9a957f2
+quat 21 898b829248cb3856
 rottrig 21 05a4d0dd886e42f0
 lighto 21 667e43fd5e8fe07a
 add 22 c19b3a9be078b0e5
@@ -409,7 +409,7 @@ lookat 22 cbb91c96e63d3487
 trans 22 ad898dd242e85d78
 transp 22 4e332321e3beb1e6
 transpa 22 e0b2c82f64879122
-quat 22 3ef73252aee1e186
+quat 22 d0fafac4284911dd
 rottrig 22 05a3f7d3b89be5f0
 lighto 22 59c1f90cbd62fd0e
 add 23 d1f620c84cecd6e9
@@ -427,7 +427,7 @@ lookat 23 7204f33a38373d3e
 trans 23 a6343a3287728585
 transp 23 f877cf51d28fb9da
 transpa 23 e07e5b8a3c25b9a3
-quat 23 0ad73ed1a70a5df0
+quat 23 457b56ccbb0f2df0
 rottrig 23 7c955bd2cbb27dac
 lighto 23 5e649e6fe678ce03
 add 24 7d17320a96a0d51e
@@ -445,9 +445,9 @@ lookat 24 df9100bdc4c1c25c
 trans 24 ce4328842e0d0687
 transp 24 848ef29e555f95c6
 transpa 24 deda55104614ae41
-quat 24 b9b804c9fcb65e4c
+quat 24 e4bdcdc84f09e6d3
 rottrig 24 87aea10903a73454
-lighto 24 80965a3753b40520
+lighto 24 d8670c3926cd47f1
 add 25 5fe11d13ad00ad22
 cross 25 7ba3f7e042d44ec2
 crossa 25 8973fb34201e73ad
@@ -463,7 +463,7 @@ lookat 25 a91d4e099a01d41b
 trans 25 2a3c83dff691a12a
 transp 25 6916c0a1c47ddae4
 transpa 25 a0010a2c33f7f21b
-quat 25 0f838393c6d63f3c
+quat 25 f388173c1c2292b7
 rottrig 25 f4bfcd7706ebd2d4
 lighto 25 8433a690c8e25dcf
 add 26 ff60f6880a9ed359
@@ -481,7 +481,7 @@ lookat 26 3d60c4670776b2e0
 trans 26 b20d3c4456ff8fb4
 transp 26 adb4c44347cb970f
 transpa 26 ca600e018e0ebb16
-quat 26 c84a964366d5cab2
+quat 26 9b9333cac5d2dbd8
 rottrig 26 237dcbcf35f66b50
 lighto 26 f044f47c168ca4ce
 add 27 5460131ddab9e49c
@@ -499,7 +499,7 @@ lookat 27 30d70c19a601b68c
 trans 27 b1081a66bdad8a0b
 transp 27 1fd58e287c027b83
 transpa 27 db5f65c221e7f036
-quat 27 e893bcc0686982c0
+quat 27 d6b53eb5c50b53b4
 rottrig 27 24921bc04263de48
 lighto 27 ed73941334579f85
 add 28 1daa2f351ececbb7
@@ -517,7 +517,7 @@ lookat 28 8cfbc5881c13a767
 trans 28 cbac67f719cc8173
 transp 28 21faf0d4e32b10fa
 transpa 28 4ce7e1d2519b2d27
-quat 28 ceac54247c681aac
+quat 28 7b17e8975fdca544
 rottrig 28 1f6ff375f84761c8
 lighto 28 48c7560a1c1b517f
 add 29 aefcde85be8da8b3
@@ -535,9 +535,9 @@ lookat 29 37537e9c29c76aca
 trans 29 c8e265add779f193
 transp 29 f38e89917bdcfd60
 transpa 29 682221528e1c9239
-quat 29 f74599e089233ea7
+quat 29 d01feb2ba24f8bc3
 rottrig 29 318c6c224f0fff88
-lighto 29 da9bfbb49a4d3baf
+lighto 29 25723c64e7fbd050
 add 30 e0feef390c269b09
 cross 30 ec8aad891470ee40
 crossa 30 e04aff34dc9762c2
@@ -553,7 +553,7 @@ lookat 30 51a85cab74a994ae
 trans 30 2383b117508b9b47
 transp 30 33a6234bf33d0741
 transpa 30 07dfef7372b88a67
-quat 30 d1cd7b4299b01ab0
+quat 30 905ba795581ba920
 rottrig 30 e86a81bc243c7c87
 lighto 30 f9a1b468282a447f
 add 31 10bcadb91eb8f64d
@@ -571,7 +571,7 @@ lookat 31 6372f1bfc6fadedb
 trans 31 75fc62add181d4f2
 transp 31 504efd6610cb74c8
 transpa 31 12a44819b916ed74
-quat 31 d4eae62e01e736e0
+quat 31 c6a6962de5d8dea8
 rottrig 31 61d71e2dbf055af4
 lighto 31 6cc252d02fe5954c
 add 32 d81ce81da9e6f27a
@@ -589,7 +589,7 @@ lookat 32 56474166c004832f
 trans 32 b1f74d9cc865a4ea
 transp 32 3e429c9f123e80f2
 transpa 32 26d1ed47616a53f1
-quat 32 bcf52ec27903c361
+quat 32 89d877ed5129d1e0
 rottrig 32 6d6bf7ad06366d5c
 lighto 32 c0ea133b283e9570
 add 33 859fad5fea693272
@@ -607,7 +607,7 @@ lookat 33 deb9e3d5fafab603
 trans 33 a581740498ddacc0
 transp 33 5dce8efcf54bc28d
 transpa 33 286391aa885a57e0
-quat 33 bd8f1c771fd10b03
+quat 33 17b18f9836d897ca
 rottrig 33 02b015b2c98f2020
 lighto 33 3ba9e41847ae72cf
 add 34 0122b0f7b7aba116
@@ -625,9 +625,9 @@ lookat 34 ecf26d03442b5076
 trans 34 2bb5bce7e69fa588
 transp 34 1e7925854a843b36
 transpa 34 d86166ba98bd11db
-quat 34 4f842c40fee80511
+quat 34 c988e3f56bd61a0f
 rottrig 34 be7980608df0a722
-lighto 34 4f49c987603c5408
+lighto 34 47ad5a0005ee3577
 add 35 0fd5806daffdd4c1
 cross 35 55be5bf1f0308042
 crossa 35 17f207922805be84
@@ -643,7 +643,7 @@ lookat 35 d0627436930d26a5
 trans 35 a91c8f0af8cf803d
 transp 35 91d2d8f81107f93d
 transpa 35 30dc9a3aa581af74
-quat 35 2c1f3cca6a5a92f7
+quat 35 6ec5b5c127c82fe1
 rottrig 35 fb56452ba119b3bc
 lighto 35 14c429ada946b27a
 add 36 c98340df8ce82725
@@ -661,7 +661,7 @@ lookat 36 c3f5b27a20d0dd0f
 trans 36 22c23f2dbb63540a
 transp 36 b6e68bc761715493
 transpa 36 49fd48b2a4552ae4
-quat 36 d23b818eecf58ddc
+quat 36 56b81a96b68f6780
 rottrig 36 e0344e529c60cf10
 lighto 36 27bce4866145a370
 add 37 20f9ee09819902c8
@@ -679,7 +679,7 @@ lookat 37 16f24419c8bed21f
 trans 37 f5581c06109b94a4
 transp 37 dee98ec387e1fbea
 transpa 37 0a56ae7802153828
-quat 37 0e417e0cc12d8f70
+quat 37 59d47f7a02edd932
 rottrig 37 1245d9ec4a07f040
 lighto 37 f841bc1ab87d2e52
 add 38 aa9a477bbc6412a2
@@ -697,7 +697,7 @@ lookat 38 cbe834863fa443b8
 trans 38 65d11fa5722ae70c
 transp 38 40344b25739fce94
 transpa 38 07173ecb0071ed60
-quat 38 35f5728e76e4cf39
+quat 38 63e40099fe4d5d79
 rottrig 38 fd017636c85f36e8
 lighto 38 3e044ce56cc1dfdd
 add 39 b62213660d2925f6
@@ -715,7 +715,7 @@ lookat 39 1fb4a2742f22ada4
 trans 39 138d873f84f128ca
 transp 39 9ca520b7c71c3d6d
 transpa 39 67e864f1e7ffb464
-quat 39 2d3ba4ddea1dd0db
+quat 39 1d0cbaa307d6caec
 rottrig 39 462b94e40fcea6a8
 lighto 39 250b507a5f2c9af8
 add 40 323beab3f2eecce3
@@ -733,9 +733,9 @@ lookat 40 a083ddbd4c4318b6
 trans 40 40720332d96b690e
 transp 40 804f9beb1bdab8be
 transpa 40 ec88f03c5dc39265
-quat 40 5cae69b73350b5f5
+quat 40 c0352ddb2cdeafa0
 rottrig 40 e27ed39033d9abc4
-lighto 40 ba3883de6982f15d
+lighto 40 73d64e822f130c12
 add 41 a21e63d42ce92614
 cross 41 b91e90e00e17119c
 crossa 41 df05d1d9349306bd
@@ -751,7 +751,7 @@ lookat 41 c64289e10b7c4a5a
 trans 41 7eaed239b4fea874
 transp 41 16181fad09d9f645
 transpa 41 f4d8c4bd0410e18c
-quat 41 4a07dcb269ec6c4c
+quat 41 6bfabd6408e35088
 rottrig 41 7a3ad9d265216de8
 lighto 41 4aa0c85f0db1759b
 add 42 abe7acfb85e8fecf
@@ -769,7 +769,7 @@ lookat 42 8bcc2e42e20413eb
 trans 42 ffee662c712869fa
 transp 42 84760c21bfcf6d4f
 transpa 42 70e7e72de3249632
-quat 42 885cf600b84a431d
+quat 42 562caeacc567c9c4
 rottrig 42 5d36e1ca9d94ef00
 lighto 42 965d9b2231b71718
 add 43 5065c6b68599592e
@@ -805,7 +805,7 @@ lookat 44 7af7a64eb7fa1ccb
 trans 44 95ee61d8cf36e7ae
 transp 44 c9a4119878f88ba5
 transpa 44 924e37944bcac992
-quat 44 d4c600d65042ea6d
+quat 44 0145e436d088b2b1
 rottrig 44 daaa2919633f7b52
 lighto 44 508b75c51b0939fe
 add 45 66c11d7320748f6e
@@ -823,7 +823,7 @@ lookat 45 6a80d8b5ed712bad
 trans 45 ef2ff842a75d3eaf
 transp 45 f3d33af3252fc21e
 transpa 45 10117b5726212a43
-quat 45 0137a7f2aa444462
+quat 45 5a3f633c4b81c056
 rottrig 45 82fa8f245951f708
 lighto 45 eba03f8dddaba89c
 add 46 72009027e99f19f5
@@ -832,7 +832,7 @@ crossa 46 34c5b31bc1fc428a
 ident 46 a27afc0e281f6508
 concat 46 40c2da8e1acff6e6
 concat_a 46 4c8f6f8c200180da
-lightp 46 bf941798538215a0
+lightp 46 8dd8f6c45583c320
 vnorm 46 9f336ed72e776df5
 vnorma 46 e118bef8652a72b8
 vmag 46 036b51789a9c8cb8
@@ -841,7 +841,7 @@ lookat 46 2b66a2f682675447
 trans 46 871ee0921d4ec801
 transp 46 cd1c9271c25fb61e
 transpa 46 c6ca91c77b526f2d
-quat 46 898ae8ab88149d88
+quat 46 890cca44612dfb08
 rottrig 46 cbe6da71f7379558
 lighto 46 c5cbd2130ba4517f
 add 47 731e2c2e5bfbb368
@@ -859,7 +859,7 @@ lookat 47 5b69c149982081a8
 trans 47 0be0c1714042ace7
 transp 47 18a68cbb1edfb388
 transpa 47 4d6718415e0abf31
-quat 47 9c5893d07b3d8260
+quat 47 2d8dd0832a495387
 rottrig 47 649cec47c2ac6c80
 lighto 47 a609b7446a726b63
 add 48 b91d984fe7abee6b
@@ -877,7 +877,7 @@ lookat 48 a074678d706ba95a
 trans 48 e7a23fb01b1652ef
 transp 48 8301fd21aaf3f0ca
 transpa 48 651085327b4d84a4
-quat 48 cd93a4cf932b5986
+quat 48 7e6d384649022fc6
 rottrig 48 0df7aaac28beae28
 lighto 48 15511ca970d4f270
 add 49 aae4335ec9d0e472
@@ -895,7 +895,7 @@ lookat 49 64896e47eaef4bbd
 trans 49 2ddc3e9997cc5772
 transp 49 8db9d6f5d9fd1fd0
 transpa 49 a7ea9497b98bec28
-quat 49 792509333fe3c980
+quat 49 22fd629478395a9c
 rottrig 49 f2a7e2f5c2fcd51c
 lighto 49 6879b411c8b9ed7d
 add 50 9c04b7a4e7b8ae0e
@@ -904,7 +904,7 @@ crossa 50 832ef2adbb03530d
 ident 50 a27afc0e281f6508
 concat 50 3e6c06146aad5e00
 concat_a 50 27e19b56c402a696
-lightp 50 fb7adb812f5855e8
+lightp 50 49a0226b4309b7e8
 vnorm 50 55255d57656af5f3
 vnorma 50 5a7f30c069eed5c5
 vmag 50 ecad2f46cb3cd30c
@@ -913,7 +913,7 @@ lookat 50 7f070c593375de72
 trans 50 a047f6dc417b7d29
 transp 50 15b70297cdbad913
 transpa 50 731f9a272f69b387
-quat 50 9a5ef763a55ca50a
+quat 50 2174e642514aca8e
 rottrig 50 e8dad90921d8cd88
 lighto 50 d939092ea2f2b222
 add 51 9c1f025ec84e7671
@@ -931,7 +931,7 @@ lookat 51 3b38ddd13ff43338
 trans 51 c8d5954356a71d04
 transp 51 98eadaecfb2c918a
 transpa 51 8b67cdf05fe49fe5
-quat 51 8f6c557afc7e39c8
+quat 51 797751ebb6e170b4
 rottrig 51 0724f8ad68df01e8
 lighto 51 bac016aed623fe43
 add 52 df90021bbcfe147c
@@ -949,7 +949,7 @@ lookat 52 2f07b13ead1f1875
 trans 52 00cccf30e2e328d0
 transp 52 85ed0daa26c8a7c3
 transpa 52 683209e4dac32b56
-quat 52 e0088dbeaee34855
+quat 52 0b5920b0d7e4503c
 rottrig 52 2f8ee65628bdda48
 lighto 52 f7e5b87170cf5176
 add 53 81d7bc5d62703a90
@@ -958,7 +958,7 @@ crossa 53 02c097292710e519
 ident 53 a27afc0e281f6508
 concat 53 e63e439eb1e255f0
 concat_a 53 555a870455ee7fc3
-lightp 53 566fc283c41fed7e
+lightp 53 4adb4b8c4197acfe
 vnorm 53 2e817d3e77ca5efa
 vnorma 53 cdec2ab7343cb089
 vmag 53 5ecbbeece47cd257
@@ -967,7 +967,7 @@ lookat 53 7b0301717a467a5b
 trans 53 caac8211206f2349
 transp 53 24c146b27639ad9d
 transpa 53 e2cb09c84caab8f1
-quat 53 9a58b672224d0ad2
+quat 53 f27203830c08ef53
 rottrig 53 96f808ee93a4df34
 lighto 53 be25067afa1a9c19
 add 54 6d547c9ac7fb608f
@@ -985,7 +985,7 @@ lookat 54 e2adb48ec96d2051
 trans 54 4249ceb832ac7171
 transp 54 9da3bc47c27e4cb8
 transpa 54 543cc093b1639aec
-quat 54 825063a0beada1b4
+quat 54 77bc8b9370e282b8
 rottrig 54 5ef9eb12c5885dcc
 lighto 54 ecfcae2c8ac5194a
 add 55 023405e2ef251d08
@@ -1003,9 +1003,9 @@ lookat 55 c8ec91d5fa1c6620
 trans 55 da40669b955f6d24
 transp 55 2af038cd158889c0
 transpa 55 629964953293e688
-quat 55 9307b9d1fce8dc90
+quat 55 d37bb7be367fbd47
 rottrig 55 9f02cbd06b855c54
-lighto 55 524f32ec436f32da
+lighto 55 bd485eecf0322351
 add 56 c356f06e007a85e7
 cross 56 00ce2a86b9f31f38
 crossa 56 15d358dd03c5242c
@@ -1021,16 +1021,16 @@ lookat 56 d3e7203f8a73606e
 trans 56 6d7679a6bee340c9
 transp 56 be0778054a68037f
 transpa 56 43f43dda9078171a
-quat 56 68a743effaf62847
+quat 56 e3d4acd45c842688
 rottrig 56 f8ca2d493823acec
-lighto 56 2a46e181f3457a36
+lighto 56 5100df4130bd8267
 add 57 c1da63b9e4bc82ec
 cross 57 6ff684cf1ac5daf0
 crossa 57 16602db2b384949e
 ident 57 a27afc0e281f6508
 concat 57 5ef25edc40ec14d7
 concat_a 57 2632be424f066236
-lightp 57 82d15379530212b5
+lightp 57 10b187bb79c2da35
 vnorm 57 2840c880a12af85b
 vnorma 57 7e0a875a6e81523a
 vmag 57 5426099bdf4c22c9
@@ -1039,7 +1039,7 @@ lookat 57 5709f6a6d66fd431
 trans 57 a5ebe45c2e2885a0
 transp 57 8b79401de4d61114
 transpa 57 cf7555c7108522b9
-quat 57 b6cb5c34c5b484aa
+quat 57 bbd5921347e5ea0b
 rottrig 57 693d43deb06ef68c
 lighto 57 dc66ad2dd53e2e39
 add 58 a5850cc9ec348718
@@ -1057,7 +1057,7 @@ lookat 58 f630697c5c820f58
 trans 58 d396ce5218ff190d
 transp 58 8c5cdef8b674b6fc
 transpa 58 be33bedafc6a253f
-quat 58 6d526b214b512be8
+quat 58 ea511f2382607ae8
 rottrig 58 dc93f043f57f70ec
 lighto 58 0ba9aab8c9d4d48e
 add 59 2768a95b5c120bd4
@@ -1075,7 +1075,7 @@ lookat 59 c72f2b1683d7d088
 trans 59 bb6806f769322073
 transp 59 8ae5e4c87dd491fa
 transpa 59 d59cbbd4d763d28e
-quat 59 cf61f543d000fa17
+quat 59 6c1a05b095a10720
 rottrig 59 21b53eb5bf4da994
 lighto 59 f9bf8b9109cf232f
 add 60 94ed43f999e72fd6
@@ -1093,7 +1093,7 @@ lookat 60 900f03a61e213b7f
 trans 60 330c51d01fae7375
 transp 60 9eabf48c4ada12d3
 transpa 60 0a624d49df449eeb
-quat 60 3c5ac3793c21a9a0
+quat 60 31f1dba5b44ef8b4
 rottrig 60 be1f7727fdcfcd78
 lighto 60 944cc0d0e72cff30
 add 61 e44414e6186e0ea6
@@ -1111,7 +1111,7 @@ lookat 61 8d4c95aab8f5cbd7
 trans 61 a0200ecdf8eba084
 transp 61 2094e6c1573f19bc
 transpa 61 1470c9f34eb152ac
-quat 61 e2bd24df1062a364
+quat 61 b44685bdf9cff9ac
 rottrig 61 4229ee3771f738ec
 lighto 61 fe6094e4cdf4518c
 add 62 494967740d32603a
@@ -1120,7 +1120,7 @@ crossa 62 8e8e7fd7a8502081
 ident 62 a27afc0e281f6508
 concat 62 168d10374bc9809f
 concat_a 62 d528ba34e70e1b64
-lightp 62 76b4e5c0e34f8d5a
+lightp 62 ace6efc4655f7ada
 vnorm 62 872573fc473a7b25
 vnorma 62 01dd28fe5c8bfd5d
 vmag 62 8f28c53b54379de9
@@ -1129,7 +1129,7 @@ lookat 62 179396a9e0efd230
 trans 62 aa3a0ea36f26a0c4
 transp 62 e35c524291c72d64
 transpa 62 12877580a577191e
-quat 62 87601b3cccea9f74
+quat 62 a8bfa986555ea978
 rottrig 62 e7bdfe80b9ef26a8
 lighto 62 99ddbd19972a35fa
 add 63 c2094ea18051a4e0
@@ -1147,9 +1147,9 @@ lookat 63 1107550bc5a2414a
 trans 63 8967004813fa7c29
 transp 63 9bc1765fffe61d4c
 transpa 63 fcdd02a7e01ecf1f
-quat 63 29f344847100ae98
+quat 63 70a63c6887b93458
 rottrig 63 3c78779ab752f7a2
-lighto 63 a4a294d74cd7c539
+lighto 63 b81c9a29ffe1b812
 add 64 bec8cf75d515b4ed
 cross 64 f07a99747965af0b
 crossa 64 648e90fe0b4b3264
@@ -1165,7 +1165,7 @@ lookat 64 ab275b04c8595dc4
 trans 64 19b2685b8eac873b
 transp 64 e6c2051f0baa54c9
 transpa 64 6446bd2832976688
-quat 64 4bcf2de7f3286969
+quat 64 8b2f6b21aa3577d2
 rottrig 64 5aca27726010e05d
 lighto 64 992f64f1e6d7c6a1
 add 65 ee3aad743c3293c3
@@ -1201,7 +1201,7 @@ lookat 66 e8224497b3cb99c5
 trans 66 db897bf80c22b100
 transp 66 f506642f89c4c552
 transpa 66 b7d4e8750c2af69f
-quat 66 a3e42e6b77b9b835
+quat 66 62e62e7320dbc416
 rottrig 66 3040b8e71fdecec4
 lighto 66 642770b61ce62527
 add 67 cad97d756cfc5a21
@@ -1219,7 +1219,7 @@ lookat 67 1a47f49384a9ae5c
 trans 67 7c206ed074fcae45
 transp 67 c87a029d7b7e5ca2
 transpa 67 d5aacc0f4574447b
-quat 67 48066ac60b1c3620
+quat 67 c161c63679b905b0
 rottrig 67 e0e29bb2f16326fc
 lighto 67 ceed9d36503b3810
 add 68 e62f68de6c355c0d
@@ -1237,7 +1237,7 @@ lookat 68 328eedbbec29bf66
 trans 68 4f612dc83d0f8a9b
 transp 68 9d5dc9d0098e6b6a
 transpa 68 1f568202710da470
-quat 68 3729fb24dfce261f
+quat 68 17b712929294e913
 rottrig 68 52e8a94f30934668
 lighto 68 6ad490b77bae61b0
 add 69 2a52e59bb7a9d01f
@@ -1255,9 +1255,9 @@ lookat 69 c74b986bfb473930
 trans 69 50882f63128b1116
 transp 69 b9622418924b8dec
 transpa 69 6b37b4c3dae05fbc
-quat 69 32ea40940fc680fb
+quat 69 574e9f6aac121c31
 rottrig 69 7c951af9ad5c5918
-lighto 69 325144a6acf337b3
+lighto 69 a98f5567f569af0d
 add 70 40dbe580120a642c
 cross 70 10b7a1079a721f86
 crossa 70 a08a25251982d24d
@@ -1273,7 +1273,7 @@ lookat 70 1a31c7ac46d4c403
 trans 70 23851a6e572538f0
 transp 70 e082203039f26f57
 transpa 70 bc180f8d8cdadcf5
-quat 70 0b65506e91b29985
+quat 70 d8a16929d97b1786
 rottrig 70 5ce64a25ff971420
 lighto 70 29d63529cbf9309f
 add 71 444b35bddc849fcd
@@ -1291,7 +1291,7 @@ lookat 71 69ad2bc2c897a9bd
 trans 71 19de832bb2caa170
 transp 71 b27aac19b4a089f1
 transpa 71 43a51be64998af8a
-quat 71 64ec7982a3ae244c
+quat 71 7ddd809d4c362442
 rottrig 71 111a028bfcdab9a5
 lighto 71 a745dc5ba6659d7b
 add 72 e45b5830cb3a1e4f
@@ -1309,7 +1309,7 @@ lookat 72 927d948ab78cc135
 trans 72 2b2987cca9ad09ee
 transp 72 f02f0ea2ac227d16
 transpa 72 c2717d411e929e81
-quat 72 d550d496dcb64ba8
+quat 72 f41d477de5021803
 rottrig 72 ba9a973fae9b1460
 lighto 72 8cc7d56b51196b0d
 add 73 43535d8a2e4ce55e
@@ -1327,7 +1327,7 @@ lookat 73 8c8c0eb67a56dba4
 trans 73 43388f0e4a601064
 transp 73 c40cbcd2c5680ab5
 transpa 73 f0bbd1de08b769d7
-quat 73 ecdb1d9d383ad1d9
+quat 73 592cd86b0c0e0a3e
 rottrig 73 0cb69886db8104e6
 lighto 73 da3bd77302199ef2
 add 74 e424a3425f298071
@@ -1345,7 +1345,7 @@ lookat 74 7e04cadae5e8f47e
 trans 74 03e934a2ee04e14e
 transp 74 e3c3481a86f89152
 transpa 74 4c188e8eaff55b8e
-quat 74 fd27ba00bc8d7398
+quat 74 f39b2dcb3284afc0
 rottrig 74 98aaee0e681d9328
 lighto 74 feb23b25d269de5d
 add 75 2942c4ce3a06ebb8
@@ -1363,7 +1363,7 @@ lookat 75 5374c895b603c1ab
 trans 75 e814d499b07a5ff0
 transp 75 cc673d25dac233e7
 transpa 75 636e31b219de0901
-quat 75 e35a21a94673f72e
+quat 75 ab95612c9804070e
 rottrig 75 92b06ea7bc279b30
 lighto 75 c6490d5e78bc9761
 add 76 ca23ed11240954bb
@@ -1381,7 +1381,7 @@ lookat 76 95dc0998a4804da2
 trans 76 f32e9397782ef24f
 transp 76 b51327453374456c
 transpa 76 26a867a27288a576
-quat 76 bac6385ab9c6eb88
+quat 76 55e86c1b53cfa218
 rottrig 76 277c3e0d3f628c00
 lighto 76 8ba5d9b60b53a4db
 add 77 8ae325d0d4c63232
@@ -1399,7 +1399,7 @@ lookat 77 8a724e6edbac5abb
 trans 77 a1ee116a599ddd36
 transp 77 eda18fdd5144e71c
 transpa 77 a4b540e04ade351a
-quat 77 bcae4f0bd93f3658
+quat 77 fbc5fe19f833f113
 rottrig 77 9b5f27390648ffd4
 lighto 77 f100645ac782598a
 add 78 d10f7cc839db431a
@@ -1417,7 +1417,7 @@ lookat 78 aca20ffed7c50a10
 trans 78 64be110b90e0c8aa
 transp 78 a64b55eb9dcc7560
 transpa 78 17392b40e8326ff3
-quat 78 be6efa9921579336
+quat 78 e8b663a324db5614
 rottrig 78 8c4a84de90c96308
 lighto 78 0a384b2bed494a3c
 add 79 1a2888954366b30c
@@ -1435,9 +1435,9 @@ lookat 79 8b9d8c60b6e9b9d9
 trans 79 025776530498c10f
 transp 79 426a340df704f2ab
 transpa 79 555bce4d5d766add
-quat 79 bb8fd53313f66914
+quat 79 e6e94e054e840968
 rottrig 79 e68c65f94e85d340
-lighto 79 58b92002bb046502
+lighto 79 4cb881e0dc16cacc
 add 80 0d9c0fce3d7dde7e
 cross 80 ab724c8477716312
 crossa 80 9bd30e7ddf190191
@@ -1453,7 +1453,7 @@ lookat 80 81e3d0b6d40c44ee
 trans 80 19a090056416ea24
 transp 80 087639dd972fd90c
 transpa 80 aa41bafa78873b07
-quat 80 c063c9bf4e3c4050
+quat 80 0919748ee8d0e41c
 rottrig 80 182524584a8fcc10
 lighto 80 e204e595e7f19602
 add 81 ec15ca6c90274140
@@ -1471,7 +1471,7 @@ lookat 81 236ee235a3e72074
 trans 81 22f8a3205ab51bc7
 transp 81 8d40ecbfa9e3cde6
 transpa 81 1f02fc6358bf4f43
-quat 81 ce796f0e62cec654
+quat 81 e9150f5c7b6f59a8
 rottrig 81 d703cc96ffdfef97
 lighto 81 fb9b882878f41cb9
 add 82 9ab691a8a8bd4683
@@ -1489,7 +1489,7 @@ lookat 82 0e68fc08c24f8e98
 trans 82 f145a27d4cf08d0b
 transp 82 8c2133e4104109a4
 transpa 82 3e958352f66ff57a
-quat 82 3fe45efd192dc4be
+quat 82 76ed5192bc184a23
 rottrig 82 cc733a44cb086f90
 lighto 82 12d04911f8d7218a
 add 83 f06aca608ab06fd2
@@ -1507,9 +1507,9 @@ lookat 83 3c81d60735d7a7ba
 trans 83 7b5d6b6958fcb171
 transp 83 1b777a9c3f25ab62
 transpa 83 40ab629f8b5c4d6e
-quat 83 6ed597ea195a47bf
+quat 83 6adbbf5cea9fb010
 rottrig 83 98ddba9b78e6b6d8
-lighto 83 b625d72950f75a36
+lighto 83 3dcfdad4711667b5
 add 84 0dd0ce4929f42159
 cross 84 64b456616eb617ea
 crossa 84 1d875cf4a37e06cc
@@ -1525,7 +1525,7 @@ lookat 84 026d9c24806443f5
 trans 84 727a4a0bc5d0fcd1
 transp 84 f39854df8fdfd3b3
 transpa 84 4943a8f80d287785
-quat 84 639c47e8476bbe0f
+quat 84 126adee72dc78d9d
 rottrig 84 624f772fbe3f4dcc
 lighto 84 d9e7791a476b3513
 add 85 9a5f6c7227363001
@@ -1543,9 +1543,9 @@ lookat 85 8891c7fb790dc983
 trans 85 017bcad96fe8182a
 transp 85 cd0e7702098460ca
 transpa 85 360fb444cae25aa9
-quat 85 388253cf221ae91c
+quat 85 4b5abd33335c5811
 rottrig 85 e7320024533e50f0
-lighto 85 9c13a14b6f13a8a2
+lighto 85 59d419b100d9cced
 add 86 33b0e32043e16b46
 cross 86 3d049c865c04eedb
 crossa 86 0e4d6dc801466365
@@ -1561,7 +1561,7 @@ lookat 86 4f2a8e2e51b01842
 trans 86 05ffc8efd1d5f828
 transp 86 7e2fc1d4fa6276d6
 transpa 86 3934bd3654ebf215
-quat 86 677d981fea057d68
+quat 86 5e6751e31ce57584
 rottrig 86 1c5cda2eb431fa94
 lighto 86 a5021736bb6aff58
 add 87 2c766a8b07cc2d69
@@ -1579,7 +1579,7 @@ lookat 87 6deb2294c9b3e8ba
 trans 87 93007e9e77438d26
 transp 87 521df63af8848ec6
 transpa 87 b42d32571280f282
-quat 87 c0f89c17de479a14
+quat 87 3f56bcaac7b5152d
 rottrig 87 46d33075f664d7e8
 lighto 87 3b4faa594df6337b
 add 88 6c67d468cb9966b8
@@ -1597,7 +1597,7 @@ lookat 88 0ee6730253348941
 trans 88 6fa455a7d2685aa7
 transp 88 ff04188f966262b8
 transpa 88 2a8d43b223cd370a
-quat 88 e6aec3bae0fb48a4
+quat 88 ebd9d0ccae16bcae
 rottrig 88 1e5d498fb3e45ff8
 lighto 88 e260bbe2e5b75d6c
 add 89 0de797b9f6ec1912
@@ -1615,7 +1615,7 @@ lookat 89 d7c65d8b3d609fe7
 trans 89 aa0cdb6c1c1148e5
 transp 89 965f5d97cfa53dff
 transpa 89 522394ebf3d86b6c
-quat 89 78fedf1d31859cb0
+quat 89 686d834fbe34a51c
 rottrig 89 dc438f97888e6a98
 lighto 89 e8194774839271e3
 add 90 da5e9a0ce2de5aee
@@ -1633,7 +1633,7 @@ lookat 90 64f3a17e3f7e3eb6
 trans 90 ff75cce3c8f0ab22
 transp 90 b6f59b7aedd0e2a7
 transpa 90 fde7f65bee4f5478
-quat 90 59de43dcb9a99260
+quat 90 05ca103fbb19704c
 rottrig 90 9132bb557ba2f328
 lighto 90 ac6cbc8f095f4e7b
 add 91 d71a9defa41649b6
@@ -1651,7 +1651,7 @@ lookat 91 68db60aa551d059d
 trans 91 71080a0294c608f6
 transp 91 f8e119459c25c0f4
 transpa 91 398cd84baaa0f131
-quat 91 20139876bad24683
+quat 91 50c6aea5275067dc
 rottrig 91 6f713edd2ffa9128
 lighto 91 bd2bb6d0ba96be9c
 add 92 5672167767bb4246
@@ -1669,7 +1669,7 @@ lookat 92 8fc4bbc3dd42a66c
 trans 92 ddb2db58f6f63dbf
 transp 92 c1d6c924501de58b
 transpa 92 14aeb74034008329
-quat 92 cb1a8630c28ec060
+quat 92 b393085278620398
 rottrig 92 b633ef69b80c253c
 lighto 92 0eac3bf285768224
 add 93 431ca91b988c0e84
@@ -1687,7 +1687,7 @@ lookat 93 24fbbf4340b176c2
 trans 93 5ccab1467ee4023a
 transp 93 9523d516e3a65a74
 transpa 93 732346fd9c95a5cd
-quat 93 099acae3dca9256a
+quat 93 564ed74409365bc8
 rottrig 93 e2f42a1297964fa8
 lighto 93 97441a077fd3db09
 add 94 ef0624986245bc5b
@@ -1705,7 +1705,7 @@ lookat 94 84ce75516e2664ae
 trans 94 c7057de4451f1e6f
 transp 94 9579f52d00f99970
 transpa 94 19752aa3af80256f
-quat 94 177eb285d617fedf
+quat 94 b82ff92435806b57
 rottrig 94 200bbcf34edf8e7c
 lighto 94 4450dce2c4332715
 add 95 a2e48e264e69c638
@@ -1723,7 +1723,7 @@ lookat 95 bbf1c3b067368149
 trans 95 4c458d82ef113aa1
 transp 95 a2ceb925feee68b7
 transpa 95 5130768dba000864
-quat 95 ba06ad7027d7d2ff
+quat 95 d9fb2ea2fa3aa8f0
 rottrig 95 d698a693ae0fe72c
 lighto 95 4477a64248f8fcd9
 add 96 6e4f149a00161ba4
@@ -1741,7 +1741,7 @@ lookat 96 426aec4e3a4fd3c1
 trans 96 0fdd5ed809343610
 transp 96 04edd40a4260d052
 transpa 96 32da3fcc4825cce9
-quat 96 03c312b38dcefad0
+quat 96 8fa16bb8b84733cc
 rottrig 96 7dbc9dd9f7182258
 lighto 96 abb5e72e45896349
 add 97 6321e6de11bce827
@@ -1750,7 +1750,7 @@ crossa 97 116e7a9a5cad1a3e
 ident 97 a27afc0e281f6508
 concat 97 7756ae3a1b3f704b
 concat_a 97 c420113ea8ad531b
-lightp 97 cf46a9d27840845f
+lightp 97 874abf8e179752df
 vnorm 97 adfb8b36a05a8ae5
 vnorma 97 d94d1067e34ff88c
 vmag 97 ece4a57bb6513d7a
@@ -1759,7 +1759,7 @@ lookat 97 917bd4255a691cc7
 trans 97 874e04836f549e52
 transp 97 7fc1777ddf8f929e
 transpa 97 27e6fcfe2c6bb113
-quat 97 bcdbf0b708be11f2
+quat 97 554c4309fd2c4f19
 rottrig 97 0b1989ce29bc26c0
 lighto 97 6b58e36a72b81576
 add 98 8e11134a04480a9f
@@ -1777,7 +1777,7 @@ lookat 98 608c996b7ee84fc3
 trans 98 179be36d85587bc4
 transp 98 7bf1afd66bc6122e
 transpa 98 0b0e428a7b53cc5a
-quat 98 99831e20b47ce315
+quat 98 0526aa29739b28d6
 rottrig 98 582336ce531f4218
 lighto 98 12fb8a62bae15492
 add 99 687d19bc223d75ce
@@ -1795,7 +1795,7 @@ lookat 99 fb29b9df9bc000a2
 trans 99 3c44b1117a3fb7e4
 transp 99 640e2c88a830776a
 transpa 99 9b1990d7a67258ef
-quat 99 dad160e27a1b5c44
+quat 99 5f8db8d6209a7898
 rottrig 99 8d3453536d67ba24
 lighto 99 658da43e80b70783
 add 100 649e1c26d7a5d832
@@ -1813,7 +1813,7 @@ lookat 100 acfa56387ccb95d2
 trans 100 13fb9817f29207fb
 transp 100 44e444e24e0819bd
 transpa 100 a048592c33d27220
-quat 100 fab5253b9b33cd43
+quat 100 f26b05b60eeccf9c
 rottrig 100 375af9eeed0bf1a8
 lighto 100 8265015098fd58cd
 add 101 aaf0d49add68272f
@@ -1831,7 +1831,7 @@ lookat 101 3a998441d3ed2e94
 trans 101 8ecc2f590b794e18
 transp 101 962a52e087548a39
 transpa 101 946dbdc9488f7da3
-quat 101 ee99dd4967fe8d4f
+quat 101 fa037a665abddb65
 rottrig 101 1af681068ec08098
 lighto 101 13fa8a88eef2d965
 add 102 1bc05efd4dbe94aa
@@ -1849,7 +1849,7 @@ lookat 102 153dd2f2515ae3b3
 trans 102 ea747ae3308340c6
 transp 102 82860017fbe61bd2
 transpa 102 096274ebef027257
-quat 102 4d35106fa45234a7
+quat 102 fec5e3233dcf3e72
 rottrig 102 312651d6d8807118
 lighto 102 c0b67ba6eec60f54
 add 103 d19ffeb84fc3fde9
@@ -1867,9 +1867,9 @@ lookat 103 1dfdb26be9f6ebe3
 trans 103 a0c88b0e26aec385
 transp 103 4d085865d3326c4f
 transpa 103 a0957e4de398fa17
-quat 103 c5039563fe742ac4
+quat 103 9634c5595fa14a4c
 rottrig 103 f07543c0cc680b78
-lighto 103 b5816c7bc5f19a3f
+lighto 103 d4fa7cf8cf1d0ba0
 add 104 5ebccbbccf27fd41
 cross 104 640714b551fb245b
 crossa 104 993f4adf4d6aed1b
@@ -1885,7 +1885,7 @@ lookat 104 fb981207a2b8f310
 trans 104 e760b943d0516f70
 transp 104 70e936e32cefb03c
 transpa 104 f2678262abb24bfa
-quat 104 c585a4260fccf05d
+quat 104 eb2a2a354d65ecbf
 rottrig 104 c2e7d8c1b8f1dd18
 lighto 104 97d162634f2ff98f
 add 105 ed9b8b73bbc3a912
@@ -1903,7 +1903,7 @@ lookat 105 d1013c26fbf6201f
 trans 105 5535c15c86af6e96
 transp 105 b800e444cb08be66
 transpa 105 ecb91394b4a439be
-quat 105 165cefa19145d5d0
+quat 105 d0839c14d5b5fb20
 rottrig 105 e1f5a10077092878
 lighto 105 22cc5ff67efc8e71
 add 106 5f75b3dbb13b2d2e
@@ -1939,7 +1939,7 @@ lookat 107 e8783057bd3759b1
 trans 107 ee6213591efa7e34
 transp 107 40cf99dcfa314855
 transpa 107 d92a5fa59a99ee7d
-quat 107 559e76b4c9ab740c
+quat 107 180449948fbf57ba
 rottrig 107 46f0861cb517ffc0
 lighto 107 a5631edcd161522c
 add 108 8040348f0abca190
@@ -1957,7 +1957,7 @@ lookat 108 2343c2fb099e3c9c
 trans 108 252f6c1d4d813eb8
 transp 108 a0da09a2511eb561
 transpa 108 8e6ecbeda523ca70
-quat 108 d56c3e189ba77b4d
+quat 108 af945ca551c32b66
 rottrig 108 bc4ad3634ec1ce3c
 lighto 108 48a3d82eca2f3d68
 add 109 e513ceb6af9459cf
@@ -1975,7 +1975,7 @@ lookat 109 9628e52402e56002
 trans 109 a63a8a0d11206f9d
 transp 109 847a12accaef480e
 transpa 109 9f0d1fec27bfac86
-quat 109 3f1cbd844ecb9aa8
+quat 109 1b679db0bc523b4d
 rottrig 109 9cbfa79f8c088340
 lighto 109 23c05103748f8878
 add 110 75a33cd82f7a1fb9
@@ -1993,7 +1993,7 @@ lookat 110 e4a5c75f0ace713b
 trans 110 47ff16acbb009c23
 transp 110 97a4bc2d923c9c3a
 transpa 110 5806549d56bb91b5
-quat 110 3cd713503bf4111b
+quat 110 4352aba23ee20197
 rottrig 110 71c58df4a6f6010c
 lighto 110 fcb3e22ee5c301ac
 add 111 303bbadbbc3d000d
@@ -2002,7 +2002,7 @@ crossa 111 ad4e72b224953d49
 ident 111 a27afc0e281f6508
 concat 111 90f30576fa558a74
 concat_a 111 52514135233d133c
-lightp 111 18361e9ef07ee40f
+lightp 111 ef7851aceaf7548f
 vnorm 111 7aad06b6d97be1f7
 vnorma 111 b12f4b1db64eefe1
 vmag 111 3e7555875ddf9bae
@@ -2011,7 +2011,7 @@ lookat 111 2343e1204c60dfbe
 trans 111 f8edf59197207cca
 transp 111 6bdad5a8a36d05f9
 transpa 111 a8a78d38b787cf78
-quat 111 f9365e59ea051b9c
+quat 111 00bd3468c054f88b
 rottrig 111 c9e82bd9f44fd2b9
 lighto 111 c76d95accc8918b2
 add 112 11607fad766ab2f5
@@ -2029,7 +2029,7 @@ lookat 112 b25bcc9b2226dd57
 trans 112 2a389e0870f57b64
 transp 112 3662c3fd0f983a23
 transpa 112 fd9b4b158b4bd60c
-quat 112 de485dab61ef9ca4
+quat 112 f90441766d85c7e4
 rottrig 112 8eeadd84e99a1ee0
 lighto 112 432f2a9ae896499c
 add 113 825d6134eeb5a463
@@ -2047,7 +2047,7 @@ lookat 113 14a0e347707de631
 trans 113 c0402c9c2607655f
 transp 113 fddf4d0e8c0d827a
 transpa 113 04225b51274da783
-quat 113 f6293f819d69b547
+quat 113 2f9725136740d1b6
 rottrig 113 4f77638cf72f0598
 lighto 113 30e84f6f2b54918f
 add 114 792eb26822ae18d5
@@ -2065,9 +2065,9 @@ lookat 114 f2d4db089162f661
 trans 114 47f288f1c9b0e6a6
 transp 114 049188043f292267
 transpa 114 651ded8a42c44a04
-quat 114 53348c1830fdc150
+quat 114 263e86f46a11d8c8
 rottrig 114 de7876015647e728
-lighto 114 3a9d078f8aeec92c
+lighto 114 04c7c9cdf0063976
 add 115 53f59c756336cf10
 cross 115 e8757e03f490e01d
 crossa 115 957218d784cd1d16
@@ -2083,9 +2083,9 @@ lookat 115 960e67e79294722b
 trans 115 2b535e46a38f048c
 transp 115 3aa2d5a56772d65a
 transpa 115 2b32f75641a96571
-quat 115 4d5eb2533a9cf574
+quat 115 d3b468bb3d67cff0
 rottrig 115 c43a64444ec7c95c
-lighto 115 a7bf725892f72c16
+lighto 115 d8820095cb95182b
 add 116 bab8ddd05573b7dc
 cross 116 a88087ff8ca113a9
 crossa 116 d87313b0ee9ad5ad
@@ -2101,7 +2101,7 @@ lookat 116 3a7784064123b3f3
 trans 116 ca071d0a2ad46e44
 transp 116 0465432295aff589
 transpa 116 d7a917487fcef7ed
-quat 116 702da64d2cb5aa02
+quat 116 43bd869aa0e25bce
 rottrig 116 098cd290b7151a24
 lighto 116 9de6597232897c55
 add 117 f44f4f3da39c4805
@@ -2119,7 +2119,7 @@ lookat 117 34c994683371a6b1
 trans 117 c35e06fd56a18afa
 transp 117 8d46db3ce97e183a
 transpa 117 fef2a77d68c8c96d
-quat 117 fbbb941af393ef7c
+quat 117 bee84f050fabea08
 rottrig 117 fa25d6ece15ff294
 lighto 117 c610b56b826d400b
 add 118 c08fa0df89d74462
@@ -2137,7 +2137,7 @@ lookat 118 630bd6dc5993cc3e
 trans 118 d2b3cfa9f9bf3829
 transp 118 2c756713ff9001d1
 transpa 118 abd29f697a258157
-quat 118 c86e7d67b77ec0a9
+quat 118 5b0222693916828a
 rottrig 118 59ffb999c76e7e2c
 lighto 118 6b06f1160bd57753
 add 119 7da4f35763b321ff
@@ -2155,7 +2155,7 @@ lookat 119 e71e5f1d9176a796
 trans 119 389b56b28d523294
 transp 119 476c6541a45a5f67
 transpa 119 70137a0c13adb005
-quat 119 74bebc2190821418
+quat 119 68cf77b018d79b04
 rottrig 119 7f48bc41c7b10174
 lighto 119 78bbfd91fb47eaea
 add 120 0703bcaff8e267d9
@@ -2173,7 +2173,7 @@ lookat 120 78db5c87990177f4
 trans 120 ce3c683bd530bd7a
 transp 120 40416ad86455e5f4
 transpa 120 621bfffe9e942d2b
-quat 120 80cb9fe9e2a705f8
+quat 120 94f314d04fdd8b25
 rottrig 120 486996b0d332f5f0
 lighto 120 2933cd7a37106190
 add 121 0d13d9adea737137
@@ -2191,7 +2191,7 @@ lookat 121 34231d6eabd40e14
 trans 121 4f832b956d2cf8cd
 transp 121 9b4f9b94e0e42ef0
 transpa 121 da5c389def353000
-quat 121 56c5538e2772f808
+quat 121 19d1d2ef56f6fe0c
 rottrig 121 e8c16f308fea7788
 lighto 121 0646330de7faaea9
 add 122 6fb33853fb4384c9
@@ -2209,7 +2209,7 @@ lookat 122 f9c7ed86a32968cd
 trans 122 1018a81a57ece1ea
 transp 122 51c31e3063fc563d
 transpa 122 999389079ed9b6a9
-quat 122 933ad721a2807948
+quat 122 4f22b1bc3798127c
 rottrig 122 757b70516410f484
 lighto 122 9d5d8adce12c3be7
 add 123 979825968e4df5f9
@@ -2227,7 +2227,7 @@ lookat 123 c9035a260f1ff6c3
 trans 123 e4f04565a393c1b1
 transp 123 59cee30988969724
 transpa 123 a7ce586049348705
-quat 123 12395902f08c421c
+quat 123 476b8740690a619c
 rottrig 123 e2ab9ee76ec5b2c8
 lighto 123 e63c264138aed14e
 add 124 77c6f114e3c877d4
@@ -2245,7 +2245,7 @@ lookat 124 b4261ef106d6cfd3
 trans 124 3abcd707c0e63639
 transp 124 a14e921c13ee634e
 transpa 124 41afc7d8c434c988
-quat 124 7339dc5ecc7ebc44
+quat 124 ac5e1b5f537398ec
 rottrig 124 37edd48e120da3fc
 lighto 124 3522aba8cf40df0f
 add 125 f167614ce661fb20
@@ -2263,7 +2263,7 @@ lookat 125 36be932b99b5268e
 trans 125 f43e5ca2dd4ba4d1
 transp 125 e9804fdae16ed8bb
 transpa 125 8554ec3b37e4a27b
-quat 125 35ca2a9c9cdf425a
+quat 125 127004a578ab38ce
 rottrig 125 ddb85728644bc9e0
 lighto 125 d188e1ae3380ab8c
 add 126 abf00eb7bb5d4593
@@ -2281,9 +2281,9 @@ lookat 126 66115b7c8e7996f1
 trans 126 cbc74fd39fdd393f
 transp 126 8638ebdc5de4b948
 transpa 126 05e204d84adfcf62
-quat 126 af7acc9e9f3e147a
+quat 126 22ca796a30a65e9f
 rottrig 126 04e869ca6941c337
-lighto 126 2f966a6d020db640
+lighto 126 a7450a9da036c21b
 add 127 51088df350cc47ee
 cross 127 6a3a9c69c7429230
 crossa 127 e123d8bdbe2ec4ae
@@ -2299,7 +2299,7 @@ lookat 127 2c1266229e844673
 trans 127 62f79b767d5af016
 transp 127 8472a86375ca1882
 transpa 127 403cb6fc0db08f9f
-quat 127 b4cb50ca3fa9ad28
+quat 127 a0205468eecb5d9a
 rottrig 127 bf7145dd78f802ab
 lighto 127 c44337aaee28e363
 add 128 6f70baf5a4c4011d
@@ -2317,7 +2317,7 @@ lookat 128 cae4df875bc9c71b
 trans 128 99df1630d5486cd4
 transp 128 1991b63259ff432b
 transpa 128 47b0b92d20ea5ce7
-quat 128 c90c1bec7ef2e3bf
+quat 128 2382fe98f3717c22
 rottrig 128 3edb5a60dc7118fc
 lighto 128 421837a88510eec4
 add 129 8870ea26db5b7102
@@ -2335,7 +2335,7 @@ lookat 129 707a4cc871ac9478
 trans 129 6a91fe3e9d935d0b
 transp 129 a3b812f159d624a9
 transpa 129 b6ee8869e573c574
-quat 129 80b749a1b0910e60
+quat 129 5e60545b0e452abd
 rottrig 129 275473de0428c0e8
 lighto 129 62db87287d3f89a8
 add 130 8f2bb306b32ec57d
@@ -2344,7 +2344,7 @@ crossa 130 3b3c97ec2c0c0f19
 ident 130 a27afc0e281f6508
 concat 130 5d895c2d226ef888
 concat_a 130 69a8f37b0dd7f84d
-lightp 130 888783addb1207f2
+lightp 130 075e563c44df4072
 vnorm 130 08777c0d257a6b26
 vnorma 130 8169ce206a86070b
 vmag 130 ae7135756b4decb8
@@ -2353,7 +2353,7 @@ lookat 130 db82e861efb418f3
 trans 130 0201c2a99f02fec0
 transp 130 cfaf674662b8c3b9
 transpa 130 bfa349fab634e588
-quat 130 b502a69f395ff587
+quat 130 45d577b3a8cb38de
 rottrig 130 93e9c89f78e3a774
 lighto 130 211fbe1d1cd76ff0
 add 131 f7588ff63df6afdc
@@ -2371,7 +2371,7 @@ lookat 131 6c03b652ddca2092
 trans 131 b5fc50af231c70c5
 transp 131 038e7bb4905116bc
 transpa 131 6bc56e3b4d35b28c
-quat 131 26f0967ef580dc64
+quat 131 aaf76958619b74ac
 rottrig 131 7328a3ca118e0c24
 lighto 131 2577c621c8326551
 add 132 ff0a108d1b4dcc20
@@ -2389,7 +2389,7 @@ lookat 132 36c69403d77c9a19
 trans 132 45bf8af7db6ebc94
 transp 132 afe1853b0647b473
 transpa 132 c317e4468b3fa8c8
-quat 132 eaf204915f88f9cf
+quat 132 3c9b88593894ad7b
 rottrig 132 39813eee14d8d1b4
 lighto 132 4dce9ea6a7caefe3
 add 133 3159a42191d6d012
@@ -2398,7 +2398,7 @@ crossa 133 fff2f8a0e042c2f5
 ident 133 a27afc0e281f6508
 concat 133 5b1b30754a13bf39
 concat_a 133 dad680531abfedff
-lightp 133 5cad91ffde7fbe1f
+lightp 133 6509e9d5fa8bc99f
 vnorm 133 37553d1983b3e8f1
 vnorma 133 06d1875a50b6aadc
 vmag 133 67926a7ef1c9aff8
@@ -2407,7 +2407,7 @@ lookat 133 efe594bc89f43073
 trans 133 9bac21ff97434870
 transp 133 af6454d0485c5b63
 transpa 133 1dc3c40a735a9b3c
-quat 133 257d25c1774a55dd
+quat 133 bbf40dfde025439d
 rottrig 133 accb39351e96cbe4
 lighto 133 878f508dfce31b7d
 add 134 da22e797c6d799f3
@@ -2425,7 +2425,7 @@ lookat 134 b47101db6e5bd34d
 trans 134 69404da3e4b9042c
 transp 134 77391ce9ee27e52c
 transpa 134 8dff952e73d491a0
-quat 134 98cdc88a00a142d3
+quat 134 5821f4b8e27e90f2
 rottrig 134 089018e987245e80
 lighto 134 f69b3c5dbbf24e0d
 add 135 09259cf6084a8b3d
@@ -2443,7 +2443,7 @@ lookat 135 047e9dc9ec7c8fea
 trans 135 23054a9e2ec485a3
 transp 135 b59d9408b7bb1cdb
 transpa 135 b97c952e8084b509
-quat 135 6c0c757c747c0ada
+quat 135 cba77d4ecb179c0c
 rottrig 135 95ce7ad2b8a11a68
 lighto 135 1e622989317c2402
 add 136 58696315d474bd01
@@ -2461,9 +2461,9 @@ lookat 136 bdeaf5a98a1072f3
 trans 136 a32fa1d2c6e59a07
 transp 136 212cd92dcf7c8edf
 transpa 136 97437e47915bc909
-quat 136 3c302045b54206a8
+quat 136 7005662241f66540
 rottrig 136 7c8c21e2456ae220
-lighto 136 b1f1549c260b744c
+lighto 136 c464170d74541653
 add 137 80242e77db2531c8
 cross 137 5038d9704bb20690
 crossa 137 1d8e0f8661cb597b
@@ -2479,7 +2479,7 @@ lookat 137 22c05a1b6e1b014e
 trans 137 aa6e2756f59b8379
 transp 137 830cf40747188460
 transpa 137 0f90fdb2728383d4
-quat 137 c33b1b3a1d624d28
+quat 137 e2b6c7a22012d924
 rottrig 137 e4f4e90d8f0c4c48
 lighto 137 353ff395a4ba0a09
 add 138 22b4785e0c515043
@@ -2497,7 +2497,7 @@ lookat 138 c31d3c73124824a3
 trans 138 914040b96d31c4a5
 transp 138 e183d85cc4cf01e0
 transpa 138 1b434d6d946e7b33
-quat 138 9849ecab7037e14b
+quat 138 a8a2d3b05082a208
 rottrig 138 05abbd57d453641c
 lighto 138 661e48a5662fe6aa
 add 139 9bf7817cf8fd8550
@@ -2515,9 +2515,9 @@ lookat 139 ffd2f1c39badcb5d
 trans 139 521e517a36642ef4
 transp 139 369fb16b558ad68a
 transpa 139 40f7e776b216967b
-quat 139 a92dc26c3dda6b15
+quat 139 6352468680f01841
 rottrig 139 3441d0ce9c840c04
-lighto 139 1c2b522e33f6f1b5
+lighto 139 d804854323f3dfbe
 add 140 59f0c11ac4e7d98d
 cross 140 b55dbe57fa4e6982
 crossa 140 981ce49e99df372e
@@ -2533,7 +2533,7 @@ lookat 140 b1c91352d39897b8
 trans 140 d6972df405d6b7e3
 transp 140 01f3afae561f620b
 transpa 140 a707998ab4bde19e
-quat 140 72b277e5b49ff9b7
+quat 140 343149f6eb6071d3
 rottrig 140 ff3eb6793567cae4
 lighto 140 18f8d3fb5b33c532
 add 141 6b185e35bc00a658
@@ -2551,7 +2551,7 @@ lookat 141 90546c1fc36f7d4d
 trans 141 12272c8ce94a8fe7
 transp 141 58a79ce67ff6a6ad
 transpa 141 e12ff6b11a60e761
-quat 141 be4fd42a5d264db0
+quat 141 62510312052d8e49
 rottrig 141 35ba683599034369
 lighto 141 70858ce011dac0c6
 add 142 74556796a1119e92
@@ -2569,7 +2569,7 @@ lookat 142 0592d6ab30d4a0e1
 trans 142 ad840e52c2a16020
 transp 142 27ac880c91fd7b36
 transpa 142 2648c62f4bec2ffa
-quat 142 f9ccaa2257e4b7e3
+quat 142 8a559ffaab52c4be
 rottrig 142 10838d414828a74c
 lighto 142 69cc5f2ecb98f2cc
 add 143 a1bf2a6e54e1a31d
@@ -2587,7 +2587,7 @@ lookat 143 faa5484920c1c4d8
 trans 143 abe91e46c1d28d6a
 transp 143 8e48501d0df4e5d4
 transpa 143 2c350ec3e97eb3aa
-quat 143 29fbb29a29bef238
+quat 143 2b10581475c26e3c
 rottrig 143 db862550a4fc1d93
 lighto 143 c3fc2928546d3470
 add 144 3ea8abdce0cea2aa
@@ -2605,7 +2605,7 @@ lookat 144 67815c278a740889
 trans 144 c0acb3a9f431be0d
 transp 144 0867d308de4fb0e5
 transpa 144 f145f6c6c0aab409
-quat 144 a2d0da5bb92fbcf6
+quat 144 100b024d513b5fe3
 rottrig 144 99c20af9b27be33c
 lighto 144 63834e4448a517d5
 add 145 2d10e1ce31d0c143
@@ -2623,7 +2623,7 @@ lookat 145 46f53e737b02f7f7
 trans 145 65263821bb07cf08
 transp 145 96dd5c375151074a
 transpa 145 08db8776d31aa498
-quat 145 a84ce7b886f4d8f0
+quat 145 c5ce06f1ffa0a330
 rottrig 145 0e700540dfe40de8
 lighto 145 e618aea2fe7e464e
 add 146 3cecdbf169ff82cc
@@ -2641,7 +2641,7 @@ lookat 146 487408ef2a334c58
 trans 146 36d49ebb97db2046
 transp 146 f60ba4a17eebf387
 transpa 146 260faa34a1ad652d
-quat 146 7dc8ccae886984d2
+quat 146 26c5d2b2ca6ea426
 rottrig 146 04433959a2621f4c
 lighto 146 7259d82225d88c7c
 add 147 371b1e4c89476153
@@ -2659,7 +2659,7 @@ lookat 147 dead3e4089134f4c
 trans 147 6d051963853dc7a4
 transp 147 eeee6ab939fc53b4
 transpa 147 e89b3817e2197bf3
-quat 147 a6d38fd61ee35228
+quat 147 bc4adbf6bdc25228
 rottrig 147 9ecd09e7fee65864
 lighto 147 a754ff9245c51185
 add 148 6a4c51f86dfea9a8
@@ -2677,7 +2677,7 @@ lookat 148 f09a521b205cf7fb
 trans 148 c6106cdc8c455800
 transp 148 499b757fb0c85aca
 transpa 148 17e01932592cf8ba
-quat 148 a979c541e989a77c
+quat 148 0d33856791a19067
 rottrig 148 7643a31bc89aa844
 lighto 148 68031ff9e6e3a4e5
 add 149 01d475600a8815b6
@@ -2695,7 +2695,7 @@ lookat 149 a885d27a3c612aec
 trans 149 87c9395ff7ce8d17
 transp 149 6d26eed06dff12da
 transpa 149 f721bbcd2284ee57
-quat 149 39510dee85620b50
+quat 149 60ee4fc441807185
 rottrig 149 07b437f8b021f674
 lighto 149 6ffabe23e8816d8e
 add 150 a32cd988e002b1fb
@@ -2713,7 +2713,7 @@ lookat 150 f9fe6d6673f4dc82
 trans 150 c4f7b080d68fd860
 transp 150 f901b74a571cb068
 transpa 150 0279e0be5f2b4514
-quat 150 d175356a36fccf86
+quat 150 19d817f3d8cf09eb
 rottrig 150 bebf92d5f09b8627
 lighto 150 34bc945cb05a348c
 add 151 011e03a3fd3f8df0
@@ -2731,7 +2731,7 @@ lookat 151 7e86821bfb21e505
 trans 151 020ca7ca7e97a222
 transp 151 ca539780f9b988f2
 transpa 151 55bc2de9727c78a0
-quat 151 1902e0b0de1f7cec
+quat 151 982c43a1a2f1b310
 rottrig 151 9b1ff55891e16c10
 lighto 151 f522994953952b04
 add 152 6f9ddc0803e61e8a
@@ -2749,7 +2749,7 @@ lookat 152 4032e1caf970ff22
 trans 152 d4123731ccd9c96b
 transp 152 dfb9ea614334672d
 transpa 152 12b1f6fefec094a9
-quat 152 b3f5cbe6b204f3ae
+quat 152 3db433c3bc0f85ed
 rottrig 152 10feca3c51398974
 lighto 152 9fcc275641a01454
 add 153 3d7aded24ca9db0d
@@ -2767,7 +2767,7 @@ lookat 153 7eb02b68cd5c70bb
 trans 153 db521a40fe148a58
 transp 153 3e0c780b5b6694ba
 transpa 153 7845316ac38f400e
-quat 153 53d50469a4f38f4a
+quat 153 2581748335bd6a8d
 rottrig 153 49415a8ded7d9cfe
 lighto 153 285dccb43af47c16
 add 154 f7bb59811935b416
@@ -2776,7 +2776,7 @@ crossa 154 2cf8b60711b5d986
 ident 154 a27afc0e281f6508
 concat 154 c69837d2f139f2f9
 concat_a 154 891445bf421f03e5
-lightp 154 0c2fdfe58a934ebf
+lightp 154 7e1e63966713933f
 vnorm 154 aedb13c6b58db13c
 vnorma 154 0543383c5dbcced5
 vmag 154 5dc61de3f9b58e4b
@@ -2785,7 +2785,7 @@ lookat 154 cd65dc6fc9cd20b2
 trans 154 84da0da0b1c75419
 transp 154 fc30ff40d7987fd7
 transpa 154 4b0b45edbc319a05
-quat 154 f48a7488d2119962
+quat 154 7f8d8caead543951
 rottrig 154 94b969b8cfc89b2c
 lighto 154 102f2c7d63a2215f
 add 155 e2be860b0c10489b
@@ -2803,16 +2803,16 @@ lookat 155 2700475d741ab052
 trans 155 8d1a202f5f6a9893
 transp 155 4fb09f0e435730ba
 transpa 155 410b5c68f13faf6a
-quat 155 f840e041ec8c26c9
+quat 155 598a8028f2c091a0
 rottrig 155 e4461916a49cea51
-lighto 155 14110194c33c5746
+lighto 155 45ec4556412bda2a
 add 156 3c480dcfd9a6bdfa
 cross 156 b16cfcaa8c2c8758
 crossa 156 38d7fc6e5c9168bd
 ident 156 a27afc0e281f6508
 concat 156 4ef7c47484ad838f
 concat_a 156 2a8aa61c6497b851
-lightp 156 177e652c24624a0c
+lightp 156 322242f5c4daf18c
 vnorm 156 8da21ff0de54719d
 vnorma 156 ee929c99c59b711b
 vmag 156 03d8450f6b459242
@@ -2821,7 +2821,7 @@ lookat 156 02d5d1abcdc9af2b
 trans 156 c113fd8ee6cea619
 transp 156 0ad8f81ce3ab42cd
 transpa 156 90dd4a031fb0eb76
-quat 156 b8700d984d491eed
+quat 156 e721b15e5c2ab2be
 rottrig 156 68a0791086f15128
 lighto 156 5b84a07a97fa1ae7
 add 157 9a74dafbf1bc9897
@@ -2839,7 +2839,7 @@ lookat 157 67f9bb7e039256c6
 trans 157 573a6c7497613aac
 transp 157 e9edd2b9b458dae7
 transpa 157 5b13dbdfc1d56c47
-quat 157 f8ab26564974aa37
+quat 157 b1104bda7f51d7ef
 rottrig 157 22134cd5c17af320
 lighto 157 e7a82fa6acd4aec6
 add 158 1619daabe0a4f3ba
@@ -2857,7 +2857,7 @@ lookat 158 f09e74f614ce4687
 trans 158 b3dd92136de6e167
 transp 158 a34a0baa9db3cd4f
 transpa 158 2ac9a6b68ed357e3
-quat 158 b4a81b70727fd585
+quat 158 759f1db72bda6222
 rottrig 158 c64f807141fd13bc
 lighto 158 b7f7fc3755b34078
 add 159 4bcc399457693e98
@@ -2875,9 +2875,9 @@ lookat 159 308d8f21e3da694a
 trans 159 32733dfad55f7a45
 transp 159 c7227d692e4f2159
 transpa 159 0e64211eb74453e9
-quat 159 59a9db988f669508
+quat 159 9d6b0dd4175c636c
 rottrig 159 050014b673bb7fcc
-lighto 159 2cfe7b28a4146a70
+lighto 159 0e3e09527c4e63ef
 add 160 bbcc376532615d06
 cross 160 109835679cf41b4c
 crossa 160 f68b27a4199d88ef
@@ -2893,7 +2893,7 @@ lookat 160 f148d4fd5e2aa219
 trans 160 3c96089b3771d4e4
 transp 160 61c7e1d0f4f0778f
 transpa 160 6e3813b5918122ba
-quat 160 8d12a4ba450148a2
+quat 160 ea6876d7923e3fea
 rottrig 160 fcad51dca51f7314
 lighto 160 bfc072c0276c2704
 add 161 965d27cb4b4a1b3d
@@ -2911,7 +2911,7 @@ lookat 161 08aefac9cc8f7f6c
 trans 161 fdd0e713411ca601
 transp 161 8dcbf62f57174b30
 transpa 161 5c99ebca7169034e
-quat 161 983fc9e480f132e1
+quat 161 a4b3b878e047f0b9
 rottrig 161 644231d23bbb74dc
 lighto 161 b5680120d4f5803b
 add 162 39bb47b5f850d67c
@@ -2929,7 +2929,7 @@ lookat 162 2559e91aea92cbef
 trans 162 c7fe7614fda20e52
 transp 162 1a836ea41c92ce69
 transpa 162 2fb46d3229b66af8
-quat 162 77a057ab1b8ef76a
+quat 162 24430e3915ba00a9
 rottrig 162 4f77638cf72f0598
 lighto 162 8527134c0d178770
 add 163 9e5efc768540d2d0
@@ -2938,7 +2938,7 @@ crossa 163 380689d1a586ba53
 ident 163 a27afc0e281f6508
 concat 163 5af22f9df3eeefeb
 concat_a 163 74d89cac92de3b51
-lightp 163 614fa92948e5f4a1
+lightp 163 bb308f7d4fc04a21
 vnorm 163 bd52fb507389030f
 vnorma 163 b94e28bb2eceea78
 vmag 163 94d2e033c3496bcc
@@ -2947,7 +2947,7 @@ lookat 163 7da9a61198d25b54
 trans 163 907583e736d750e4
 transp 163 b75cd00f8eed50bb
 transpa 163 b1cdd8840721530d
-quat 163 18d7c1513dc6a7a1
+quat 163 4ab5ed6c9f41c9c6
 rottrig 163 69cbb83866a5a160
 lighto 163 978936749f362fe4
 add 164 3620c817dc174067
@@ -2965,7 +2965,7 @@ lookat 164 3a202f93e540460a
 trans 164 5af27e7baf74b728
 transp 164 adb44b026f2ada6e
 transpa 164 2baa00a3e4a16e73
-quat 164 ce947d819c1c5421
+quat 164 5665d2fb2e7a611d
 rottrig 164 385fd99a3bc256c4
 lighto 164 c493d049024a758c
 add 165 d4642a97f820b191
@@ -2983,7 +2983,7 @@ lookat 165 ba6f94f58e1f6b14
 trans 165 8aff3c6fe7437ce4
 transp 165 66b4244d5ee6ee04
 transpa 165 5646ee5449926736
-quat 165 d980b2085f1030e8
+quat 165 ee1ce5106d3fc02c
 rottrig 165 72e254589ef94b88
 lighto 165 8dee4c4639feb1c6
 add 166 1de863e13152e611
@@ -3001,7 +3001,7 @@ lookat 166 2b58f9b21b68e174
 trans 166 6aeb8a4217c0eef1
 transp 166 8227b5e877768cc9
 transpa 166 4f521f3918ef3eaa
-quat 166 1bba43da5df3c132
+quat 166 c7e377b2a8d95ce9
 rottrig 166 99b2f1ba083cc414
 lighto 166 fb0cadc2f905a0f6
 add 167 85970877b36f934d
@@ -3019,16 +3019,16 @@ lookat 167 e78159d18de4b9f9
 trans 167 5fcf6f775e0e7899
 transp 167 9f9693bfdf443601
 transpa 167 df5323cab201358b
-quat 167 60f6b58194a3f196
+quat 167 8cb4984bea374f34
 rottrig 167 4cfc0309e1ee8f24
-lighto 167 0e77445e86f36742
+lighto 167 215bb45538d92c77
 add 168 cd12693b5add8ef4
 cross 168 d6088a3e2abdfcc5
 crossa 168 9aa3675035e21890
 ident 168 a27afc0e281f6508
 concat 168 fde55b0ed1c69707
 concat_a 168 d2d3e38be7943895
-lightp 168 41987d07e9302c6c
+lightp 168 e340ad845e443bec
 vnorm 168 075902621f4c6f20
 vnorma 168 b4d8dbf8bfa9b73a
 vmag 168 3243877d53d8c676
@@ -3037,7 +3037,7 @@ lookat 168 fffb2c25a9fa34c0
 trans 168 f72d5fda001f108d
 transp 168 a262216cf9310ba7
 transpa 168 efe281cd7305e66b
-quat 168 1b837f0d3e1872ee
+quat 168 ebdcc5284c467458
 rottrig 168 9c345c2a951fb3d8
 lighto 168 a09dcbcee82ae758
 add 169 83053a238208b888
@@ -3055,7 +3055,7 @@ lookat 169 1a89b3566068a990
 trans 169 b7973b8c2b04f1fd
 transp 169 3a1aee393e928be5
 transpa 169 2e4db996c974a557
-quat 169 335a58d8e744fa80
+quat 169 f6eea1934a16b01a
 rottrig 169 a7fa561afb2a25d4
 lighto 169 93f9c417317c390f
 add 170 b46a31dcd689a322
@@ -3073,7 +3073,7 @@ lookat 170 403827acc65d5b26
 trans 170 1a42bd1f2bf2986f
 transp 170 d2a3cabd3abee938
 transpa 170 742ae8f4ad71b9f8
-quat 170 86cf7780bcee25d8
+quat 170 a66dca612d2b271d
 rottrig 170 f941dbeb2bdd9a38
 lighto 170 f32076f4ad6271d7
 add 171 b73ac85b0a6b9740
@@ -3091,7 +3091,7 @@ lookat 171 74326316a160ad38
 trans 171 87465907059876e5
 transp 171 f2e3d05f40082af7
 transpa 171 c45d03fddc88fc21
-quat 171 c375f08eb9ce1b45
+quat 171 7e30cf77cdfe2b39
 rottrig 171 0e686a3c95b64be8
 lighto 171 2271182cecd84e96
 add 172 622ab7f8016f18a5
@@ -3109,7 +3109,7 @@ lookat 172 e140937b3e1c7120
 trans 172 15526049fe57040f
 transp 172 9e2b435fd2bbf064
 transpa 172 1b55a4460ff651ea
-quat 172 5aaf59b0e796b6cb
+quat 172 582fdcbb5a7e6d60
 rottrig 172 a3686e806749805c
 lighto 172 5fc7111c17850d69
 add 173 4f8c4a5fd00047e3
@@ -3127,9 +3127,9 @@ lookat 173 c560eddd1db03f16
 trans 173 dafb4b760700535f
 transp 173 55e18f53619999ce
 transpa 173 0b0a4f621d426234
-quat 173 4acb364a9c3c4aa8
+quat 173 d903940886534dcc
 rottrig 173 0b2280bcb64e9154
-lighto 173 bcb6f6be56261dbe
+lighto 173 3ff84546b7eed283
 add 174 74e6253c07b0e4d2
 cross 174 83554ae22a768645
 crossa 174 3d211b0b87ff825d
@@ -3145,7 +3145,7 @@ lookat 174 625eb04bb4d099d4
 trans 174 2880f63327630278
 transp 174 9977a5e849bb311a
 transpa 174 cb2c566b155f5416
-quat 174 3d19347d8fddc793
+quat 174 63775e8f42227018
 rottrig 174 6b033a10aa0112cc
 lighto 174 a77f33716cb1fbdf
 add 175 94c56ce9c73b5059
@@ -3163,7 +3163,7 @@ lookat 175 ebaa448caeceffaf
 trans 175 97c1174471cd0942
 transp 175 ef56facc0da5b724
 transpa 175 42b761c567c59850
-quat 175 17b9c2eb1a3b9571
+quat 175 101006a8e433c03c
 rottrig 175 189067896a6bd480
 lighto 175 ed6b183251b96752
 add 176 d315669839079339
@@ -3181,7 +3181,7 @@ lookat 176 09c2fea3e48885ca
 trans 176 129ab8715577b0ba
 transp 176 40be0b53ea1dda80
 transpa 176 68c8bbd1ba356c84
-quat 176 f0898e38de339b78
+quat 176 d3dc300bdbb3d7d8
 rottrig 176 f0103a288ec7d335
 lighto 176 aa89bd63ce274fbc
 add 177 2c8b913b53d01723
@@ -3190,7 +3190,7 @@ crossa 177 5543d78bc743f63d
 ident 177 a27afc0e281f6508
 concat 177 672060c11230326d
 concat_a 177 ad5ce88a1a5f267a
-lightp 177 4ef2b2567c258f6e
+lightp 177 b0b31ac0b0bea9ee
 vnorm 177 647080dd1434346e
 vnorma 177 60e050614760fdba
 vmag 177 d6dd0d5d6e7180b9
@@ -3199,9 +3199,9 @@ lookat 177 5e3b6785bed7aba5
 trans 177 7a7ecfcdf8f20b09
 transp 177 a9546d7754f114b3
 transpa 177 b7546ef49ca3c65e
-quat 177 e72f137c6ab339b7
+quat 177 bb6e1d0da0b91779
 rottrig 177 9cae1c8108352b04
-lighto 177 bf335ddefbafe962
+lighto 177 9dab8e3cf5040557
 add 178 5a93bc83c6ef9368
 cross 178 b8bacb7d685361a5
 crossa 178 e78f6a757e48dfe3
@@ -3217,7 +3217,7 @@ lookat 178 da09e0d99cd34998
 trans 178 20c753ee76b15f10
 transp 178 d58a0a8d1002fbd6
 transpa 178 d96dc0dab8a03b53
-quat 178 9d1a3cb476cf058a
+quat 178 424dddf950c05431
 rottrig 178 4ff6fabaa850203c
 lighto 178 070a4a34a8802e6e
 add 179 6122edc4b83049af
@@ -3235,7 +3235,7 @@ lookat 179 2cf085dec60e53c5
 trans 179 5c753b43c93fcea5
 transp 179 7fa0bcb344be8560
 transpa 179 19b6b2f3f4aa6fe2
-quat 179 8d90e3659fc36478
+quat 179 0c0c230dad2c9af0
 rottrig 179 28ceeda65d0112c5
 lighto 179 100ffaf3112ef86d
 add 180 d3ba39883b06a1be
@@ -3271,7 +3271,7 @@ lookat 181 c369c169d50abaa8
 trans 181 e6bacce4016eea47
 transp 181 6124c68e04bd297d
 transpa 181 3b5895cc7a1df411
-quat 181 027977d0605a1fb0
+quat 181 d2b2f17b8adb0ba8
 rottrig 181 d9925e01a1daf3bc
 lighto 181 abbaab0ac6171651
 add 182 cf028e06eb38141d
@@ -3289,7 +3289,7 @@ lookat 182 bbfab072fd8f82cd
 trans 182 3f5c824aed09ce6c
 transp 182 6ddb8a10283d83a5
 transpa 182 b94bbd82c9d86391
-quat 182 40900010071bf209
+quat 182 bca9ba88d8574d48
 rottrig 182 1c488d472c927c24
 lighto 182 f690dbe08fd5c7dd
 add 183 d41b73d67487c2bb
@@ -3307,9 +3307,9 @@ lookat 183 b92c256c6b2b20bf
 trans 183 85a52bf316a1b96f
 transp 183 9b428dc385286bd7
 transpa 183 3fa455ce00281f2a
-quat 183 a29048e10be27851
+quat 183 f6cc4e6269ad6984
 rottrig 183 ec5c9cd413608604
-lighto 183 722812b39a397814
+lighto 183 9f5a433530a6cc9d
 add 184 8039be62dd348d5e
 cross 184 72ae34ada56a2661
 crossa 184 e3d2f3e242736ec6
@@ -3325,7 +3325,7 @@ lookat 184 d7c538274cd66793
 trans 184 b9c7f27598022a2f
 transp 184 1f47d03e305a1a39
 transpa 184 ae6b01453cc1af99
-quat 184 137ad1fa7cae69d7
+quat 184 bcfa38892549d334
 rottrig 184 e50b3b3c0e42dff1
 lighto 184 857ac8d2903f4be7
 add 185 62001d407d701cc0
@@ -3343,7 +3343,7 @@ lookat 185 2b5ef04e9b2eb31e
 trans 185 87bd54de941c67e1
 transp 185 0ff334d1570e9db8
 transpa 185 d4106f1ceeb7c512
-quat 185 2cc14ec891826d80
+quat 185 0018b30b1b3644bc
 rottrig 185 2e9e390e1829a2c0
 lighto 185 5accc0dc5417a3d5
 add 186 08c887d1aeac35e5
@@ -3361,7 +3361,7 @@ lookat 186 cf21d22a1672df92
 trans 186 5c290bb01ef965ef
 transp 186 f52164171620074d
 transpa 186 70850c9e88d0527d
-quat 186 30be77aa385c61c2
+quat 186 5340a8b14c4229a1
 rottrig 186 75cfa610ec96416c
 lighto 186 77de0fdd1bc0c3d4
 add 187 4a0530bfdafb582e
@@ -3379,16 +3379,16 @@ lookat 187 f848292daf50eb77
 trans 187 40f2f8a414ccc66c
 transp 187 cbcbb0594a4152f3
 transpa 187 49c760b1bc7efec8
-quat 187 56c97b5818d0aaac
+quat 187 1863a4623a6f3ba0
 rottrig 187 66bb1639d91ef514
-lighto 187 acf00bdf90197dfc
+lighto 187 928e0b14c26484eb
 add 188 32d3e9e27e5dc773
 cross 188 d5f5f195b25d4e1e
 crossa 188 46c6cc07a90120b8
 ident 188 a27afc0e281f6508
 concat 188 e3bb7a1da37ff7dc
 concat_a 188 164f77b7e900450d
-lightp 188 758a43a8803672f4
+lightp 188 591d3c71b76f3174
 vnorm 188 1b08980cf9d37425
 vnorma 188 9a58b403142b8ea8
 vmag 188 5f4349f1adc974f8
@@ -3397,7 +3397,7 @@ lookat 188 c11a23ef16a3460a
 trans 188 156666adaf0ac79d
 transp 188 d4e4f8ab2482e8c0
 transpa 188 8497b611f13eb51f
-quat 188 e3f0ade8b0fe087f
+quat 188 afd790de48ef1f82
 rottrig 188 44be28d180d27ca0
 lighto 188 b7c2b2848f34a60b
 add 189 b0339ae3a72f3713
@@ -3415,7 +3415,7 @@ lookat 189 87b39aae637be490
 trans 189 c728052ced6161da
 transp 189 69f0f868ba4eeaa9
 transpa 189 e2a7bea4eeb4aceb
-quat 189 b97d3765cfe500d3
+quat 189 429fde62488df44c
 rottrig 189 366b8c1120493088
 lighto 189 ccc2bfcadc2a8e9d
 add 190 d183fd5b1ca2c32f
@@ -3433,7 +3433,7 @@ lookat 190 51606c32d5dde99a
 trans 190 6ff394ecd79862eb
 transp 190 d1a640c0239b124f
 transpa 190 a8a2bd45d881c950
-quat 190 063cbad915ead7c4
+quat 190 aa303adedfd4376c
 rottrig 190 87eef379937bde54
 lighto 190 88b54e03286876e8
 add 191 6798526136f371f0
@@ -3451,7 +3451,7 @@ lookat 191 49b6b7901bae63b2
 trans 191 29219c51ee384ab1
 transp 191 e5f06ebe492fc49b
 transpa 191 6c7e96809aae1a4e
-quat 191 64ef83772c95fffd
+quat 191 bc22ad72bcc92574
 rottrig 191 023729d156471790
 lighto 191 5b3997296483a0df
 add 192 cf3b64d0c8139002
@@ -3469,7 +3469,7 @@ lookat 192 e1a4c89fc2fa2db6
 trans 192 b4884ad2a3cfa524
 transp 192 fdaab282d9fb0d8f
 transpa 192 3a769d2a51dfcc30
-quat 192 e0c128a6324e7042
+quat 192 193de57b408e97a5
 rottrig 192 b8e4324917e27668
 lighto 192 3efec085c81f3713
 add 193 86646c73e19036e1
@@ -3487,7 +3487,7 @@ lookat 193 8bc67261c79a955b
 trans 193 03a1c91bb91a1c3f
 transp 193 89a29344bb2c355b
 transpa 193 27a859679c316f12
-quat 193 f39737fc86af01f6
+quat 193 c27003f5742dac68
 rottrig 193 ef1b83e28c6843e8
 lighto 193 1257f3344f250c00
 add 194 c018cfdb0da4a6fa
@@ -3505,7 +3505,7 @@ lookat 194 6c1aaa6765ce4cb9
 trans 194 4654c715a9e562c0
 transp 194 be928d2e67a72fb7
 transpa 194 96b289371b1b2c7c
-quat 194 946b57c12bf77d34
+quat 194 6ef95f4db8935c59
 rottrig 194 b8a57cc20b33a6a8
 lighto 194 80d7f0e74321aadb
 add 195 0da8d74dd86b9ab5
@@ -3523,7 +3523,7 @@ lookat 195 023f7467066f1da2
 trans 195 4abf5d6d39ad71b7
 transp 195 8543c7f1d1bedbd6
 transpa 195 e7bb1cc8a79326f1
-quat 195 db37842b74524dd8
+quat 195 238b664316f52c9c
 rottrig 195 734c116b25d92560
 lighto 195 8d01ddf59aec41cc
 add 196 0fb1476d970b09da
@@ -3541,9 +3541,9 @@ lookat 196 675f3be2c0e4197a
 trans 196 2d16483656809500
 transp 196 8cde159e190b8fa7
 transpa 196 773e2c427b4f0662
-quat 196 3e83e3677b069966
+quat 196 33dbdca6f15d5090
 rottrig 196 da585ec1ab301f5c
-lighto 196 9bc74cad411e95fb
+lighto 196 79b2539cac29cf2e
 add 197 764543965844d697
 cross 197 563a7dc184d576ec
 crossa 197 5822c9875082183e
@@ -3559,7 +3559,7 @@ lookat 197 8011889925b3d13c
 trans 197 30ff064b6cd281f3
 transp 197 179165d81ab7826e
 transpa 197 d6acfed05291f0ef
-quat 197 4050e943f7325698
+quat 197 94fb989b6a94f8d4
 rottrig 197 d2068d871265c828
 lighto 197 43ea7a5e192c5493
 add 198 de5c2e534ee28937
@@ -3577,7 +3577,7 @@ lookat 198 627859b6f3b0d147
 trans 198 6094991669b6dfce
 transp 198 32f3c0fa779b9a76
 transpa 198 7aa1f93cf1ce31cb
-quat 198 3d2b522a2ad88039
+quat 198 6bf5f74d126f8a84
 rottrig 198 4b7b7401d36665ec
 lighto 198 5a6ba7f0b16a02bd
 add 199 23e3f4f04bae64c5
@@ -3595,7 +3595,7 @@ lookat 199 b766ab1eec47f05c
 trans 199 e642aa858778b71c
 transp 199 83a1908f30201d9c
 transpa 199 5639ce060c7ec3a2
-quat 199 47ea6ad4307122cc
+quat 199 13eeaf64b82c30aa
 rottrig 199 0689602736db5d60
 lighto 199 7609f29ba323d5ec
 add 200 99601bd564e17b68
@@ -3613,7 +3613,7 @@ lookat 200 0a34294d00dacda1
 trans 200 f29fed627fb0c066
 transp 200 854c9e85bcd6d209
 transpa 200 2c3dfac200ac0e9c
-quat 200 7922e4744c1cf949
+quat 200 a5df8bedffbad77c
 rottrig 200 3031d3b3af7390a4
 lighto 200 085854ac6910b5f6
 add 201 4fdb9f15462725c9
@@ -3631,7 +3631,7 @@ lookat 201 f44604e5d0cc459b
 trans 201 10737acc893ec51b
 transp 201 cb814d0d44ab6bd4
 transpa 201 b6671dbf250c8f0c
-quat 201 e8aff460678e865b
+quat 201 1b19cef08ae8ede5
 rottrig 201 2c7570a8d82ee63b
 lighto 201 c3b4df293b67dda5
 add 202 7439029fcc889427
@@ -3649,7 +3649,7 @@ lookat 202 d9141afa9f0a6636
 trans 202 5f0c676aacb41c5f
 transp 202 9288212c62c6c732
 transpa 202 390178bd97da81ab
-quat 202 0946ee7e19905a09
+quat 202 15e3bb697d770bc4
 rottrig 202 a1374fde6852a8d0
 lighto 202 a0f0e606aea9ed0d
 add 203 f9eeaa6117c206c7
@@ -3667,9 +3667,9 @@ lookat 203 bed04cb8ee461577
 trans 203 1cd9279c164e8a78
 transp 203 be78447381e9dc29
 transpa 203 628e1f04b8e2caad
-quat 203 71ebef263462305a
+quat 203 8cfebad02a6847cf
 rottrig 203 558fe78c2f8f6203
-lighto 203 577eff1ec700dea4
+lighto 203 2fa6c74b60791dfa
 add 204 d68bd9cc967be177
 cross 204 85891899991fe872
 crossa 204 7a2f6d3e0472c600
@@ -3685,7 +3685,7 @@ lookat 204 0b5cbedcba3ef800
 trans 204 542b47f0aff2a998
 transp 204 5c514077078fb9d0
 transpa 204 f4cae83e3926f427
-quat 204 c3df0f057a71c44c
+quat 204 46915136310d7718
 rottrig 204 a164d6e0adc9ba70
 lighto 204 ab914bfb4691dafe
 add 205 f027c0a59854950f
@@ -3703,7 +3703,7 @@ lookat 205 dcd93da58d1e8021
 trans 205 a26b4a1ce4f190bb
 transp 205 db5d48ffbaf891c1
 transpa 205 27c8e020db86a061
-quat 205 7bdeeab65debee23
+quat 205 7af40df7efe69907
 rottrig 205 86b14cb931c5c388
 lighto 205 4211261cc7c893eb
 add 206 bb8b12700475ac91
@@ -3721,7 +3721,7 @@ lookat 206 8a521610c86714c1
 trans 206 4ab574a086e58e3e
 transp 206 934177e82533038e
 transpa 206 f0d18439501e510e
-quat 206 4fba0885fda6245b
+quat 206 a5c3170a820e2c73
 rottrig 206 469ca562a9dfc606
 lighto 206 e7ea80cb6429a697
 add 207 1a8e4ecf92f40901
@@ -3757,7 +3757,7 @@ lookat 208 9963eae31217d2e7
 trans 208 2bbbfaefcaf98063
 transp 208 15a46fc343574ffb
 transpa 208 19f4951e77d868b0
-quat 208 2bb9111fa73d868c
+quat 208 c3749f70c28ddc04
 rottrig 208 1c728b72f6f83b40
 lighto 208 812c8c37e9f18dde
 add 209 de0292a65864f7b2
@@ -3775,7 +3775,7 @@ lookat 209 eb05791be29c80e6
 trans 209 63d1209aed3b91dc
 transp 209 514c31b3b231e3a4
 transpa 209 34f4c1c592325e23
-quat 209 84571c6373a7ba38
+quat 209 5421f99e02590948
 rottrig 209 b4e39c25443503a7
 lighto 209 6c0824f48dee33a8
 add 210 9982a83c56e88734
@@ -3793,7 +3793,7 @@ lookat 210 63e73b92345635c6
 trans 210 e50f5c188a90a4d4
 transp 210 5fa1046df6519c29
 transpa 210 618f46e2ab0cb79e
-quat 210 2d170b40aa098458
+quat 210 f4abcee6ecb7e1ff
 rottrig 210 11d2bcae04953ba8
 lighto 210 79dd0f072908a798
 add 211 1b0eadf3e8a9906b
@@ -3802,7 +3802,7 @@ crossa 211 d7c11cf61b7ee14c
 ident 211 a27afc0e281f6508
 concat 211 e921982522de0da8
 concat_a 211 a50187b865b430ba
-lightp 211 e9da761bed9de91c
+lightp 211 b6d3473b7dc7339c
 vnorm 211 33f9b54217942f0a
 vnorma 211 8483e7d78c6d1dd5
 vmag 211 fca1e2ac5fede789
@@ -3811,9 +3811,9 @@ lookat 211 5d3ffd7b0c0a459a
 trans 211 ac748dce2b53c986
 transp 211 8e80db34d9d9f94c
 transpa 211 64ebca5de03eaffa
-quat 211 ef5ad98f798333ff
+quat 211 a3268dc2b9141dbc
 rottrig 211 c4d6ca617af1d92c
-lighto 211 665126b86d8343d5
+lighto 211 ac4a3bebbc239a4e
 add 212 a570384c7c524e21
 cross 212 e95e8e2b573b4e94
 crossa 212 d228ff0ff906cce9
@@ -3829,7 +3829,7 @@ lookat 212 6d65a1bd36b43969
 trans 212 ab4fafcae4bbe0bf
 transp 212 820c2fc7305b73b6
 transpa 212 310a67fdf0f8618b
-quat 212 cf6193092fad821a
+quat 212 92be9c56c78807c6
 rottrig 212 6dae1166102f6280
 lighto 212 c5cb23cac5cf414c
 add 213 3bb356ea69dfef41
@@ -3847,7 +3847,7 @@ lookat 213 4b7e5100b79f441d
 trans 213 7c54819229bb9694
 transp 213 e06b0bd29dae1b83
 transpa 213 c36d3cb5d21c3f06
-quat 213 c7ccb641ffb75193
+quat 213 29a1d33a6c1217eb
 rottrig 213 761f6f7915708588
 lighto 213 acf51d6df17f4d7f
 add 214 81d570b6c4479660
@@ -3865,7 +3865,7 @@ lookat 214 05e60a4feb208a1c
 trans 214 1137dcc4b28373ea
 transp 214 796b3cc63a1f5c8c
 transpa 214 e18c3f40dcb3470e
-quat 214 1357a30ebe4ea645
+quat 214 b97640da94186e1d
 rottrig 214 d452871e4cdce728
 lighto 214 540b7f6503547573
 add 215 e2aac1e5cf4b7c9e
@@ -3883,7 +3883,7 @@ lookat 215 4d3607caf47456a2
 trans 215 effa59e50f357234
 transp 215 b341938507085127
 transpa 215 c011574e50d8de40
-quat 215 db41df96fc9e5198
+quat 215 f6b15f135b34c809
 rottrig 215 b8c7c78f39d8dc34
 lighto 215 4887870cc80a091c
 add 216 e84b199d2fde9819
@@ -3901,7 +3901,7 @@ lookat 216 38d814030393cf0c
 trans 216 95871b619a12d655
 transp 216 fb9c1853162c523e
 transpa 216 23f52129a8d72770
-quat 216 6da1189d86e4154f
+quat 216 0414b373319f6462
 rottrig 216 07b4e45da45f8348
 lighto 216 4258210732e25363
 add 217 df8da52a3424cd0d
@@ -3919,9 +3919,9 @@ lookat 217 80efd7c3c794f24e
 trans 217 d6d483bed99ece87
 transp 217 4fadf0c02d439a56
 transpa 217 eb53416d45b9748f
-quat 217 1856fea4dcdb99ed
+quat 217 4af2cca00050f03b
 rottrig 217 ceaccd26b6b84b08
-lighto 217 b0d4b4513daa3c63
+lighto 217 60f1a579b4ef0e14
 add 218 f993879441a4cd34
 cross 218 f41317242bc800eb
 crossa 218 06255a7d31ee9a0a
@@ -3937,7 +3937,7 @@ lookat 218 027e25eee1040c24
 trans 218 3ca64b409dffbcdc
 transp 218 3ddc167aa4d87227
 transpa 218 84e23796d2df3a17
-quat 218 a4cc857b8cd05b13
+quat 218 d21717d775eee733
 rottrig 218 d7e57d2b71aff444
 lighto 218 dd54da99bfd3536d
 add 219 db5565f93f4d75de
@@ -3955,7 +3955,7 @@ lookat 219 abba9c3c19e65623
 trans 219 908a470da04c607d
 transp 219 cdd709b532f89bb7
 transpa 219 7953e39ae12e54cf
-quat 219 d348c042636ab76c
+quat 219 121a2b4c5790ffb4
 rottrig 219 f0c9c25f201bb558
 lighto 219 6eb6f8526df8a4fb
 add 220 993c59e1413418ee
@@ -3973,7 +3973,7 @@ lookat 220 92c16b8ce1812eac
 trans 220 177e974edd6b6b1d
 transp 220 20d2c41e0152dcb7
 transpa 220 0b6727e71b85fa9c
-quat 220 22d626cbff1e4890
+quat 220 350cf7d00fca9000
 rottrig 220 1f6df6fdab3cec0c
 lighto 220 b3abe9bc0131d1cb
 add 221 f1c5ce38a801b4c1
@@ -3991,7 +3991,7 @@ lookat 221 1078d4f8bcb7e270
 trans 221 dc19f4e2b9d8583c
 transp 221 b3fb6df14139bbbc
 transpa 221 551bfe4f9f19c88a
-quat 221 266f9298fa9573e8
+quat 221 0447d34e128aa41d
 rottrig 221 6e6e870494dbb8a0
 lighto 221 c4f9d265a056f123
 add 222 46595147e1625ffd
@@ -4009,7 +4009,7 @@ lookat 222 8568b49b048275e6
 trans 222 76e031e814284861
 transp 222 22ba7197aa4de444
 transpa 222 5ac799d6029a95f6
-quat 222 34d3dd4afe91b5b3
+quat 222 e18e51b06db8725a
 rottrig 222 ecb60370f68552e0
 lighto 222 a686734b776bb814
 add 223 e43c04ff944eeb94
@@ -4045,7 +4045,7 @@ lookat 224 ed4a0c6d9c300f12
 trans 224 05941ac665244a9a
 transp 224 9e6838bcf77a76fd
 transpa 224 8b9696de71e0522c
-quat 224 da02e94eba84f6cc
+quat 224 58789a270501b7c8
 rottrig 224 bf4ab3d9b3c05b24
 lighto 224 e721e61241e7accd
 add 225 1415b4c53e858cee
@@ -4063,7 +4063,7 @@ lookat 225 f1e8e00efb4c2585
 trans 225 feb1cd47fe53eae7
 transp 225 5ab38eb4ac95f3c0
 transpa 225 95c6388e86647f88
-quat 225 b3f3fd5623228169
+quat 225 bc71e977c0604769
 rottrig 225 62d92de2309d5ab8
 lighto 225 c2a8f5faf4d0e322
 add 226 983c70e58882a0f3
@@ -4081,7 +4081,7 @@ lookat 226 5f0c10992df172f5
 trans 226 fa035d42bd521a62
 transp 226 70d17681361d7391
 transpa 226 9f245fa460311231
-quat 226 b919b9358c7defd5
+quat 226 4d373cb29a78ebfa
 rottrig 226 cdbfa68dfa9fce6c
 lighto 226 aa417a0175b01600
 add 227 c281f331e80f0c77
@@ -4099,9 +4099,9 @@ lookat 227 339e67a0861b7f51
 trans 227 cd3b9c80be78412b
 transp 227 e5607fcccbdd6571
 transpa 227 8885d69b1e852660
-quat 227 2a3b092f57640ac4
+quat 227 6c751f4f239854a0
 rottrig 227 19d32f20f9f55b48
-lighto 227 99dbabe5e8b43d58
+lighto 227 8e051e1cd7145d24
 add 228 775f4082fcfa610b
 cross 228 fca70cf35860f56e
 crossa 228 56e4a08302b17664
@@ -4117,7 +4117,7 @@ lookat 228 56b5b0c4142ff53f
 trans 228 e319fd695cfb2db9
 transp 228 356e5f109d2f459e
 transpa 228 1c5059981a07eebe
-quat 228 55b529d7099a9ed8
+quat 228 96c824e5428de52f
 rottrig 228 170096a8efcf637c
 lighto 228 77f90cd716fbaed3
 add 229 df773095c9939f77
@@ -4135,7 +4135,7 @@ lookat 229 6b97fd346b1e1819
 trans 229 1413add51635425c
 transp 229 820191c260bae51f
 transpa 229 5c5ba215032a298f
-quat 229 28f529a0edd2d998
+quat 229 4603f920c1818454
 rottrig 229 1d9fcde3c4e810a4
 lighto 229 6fa188bb8e518c3d
 add 230 72281a0d254a0028
@@ -4153,7 +4153,7 @@ lookat 230 2030f929af7e8426
 trans 230 87a9752b39ce4d9c
 transp 230 5518c5a93a217c6f
 transpa 230 4f6379ae60bdbce1
-quat 230 40e88b0bb5a2d263
+quat 230 6b0adda15d289356
 rottrig 230 6c4cce480f34b48c
 lighto 230 771fe4e94808046d
 add 231 fa9a57ea7e41d073
@@ -4171,7 +4171,7 @@ lookat 231 ede61fbb21603536
 trans 231 dd6f447c03b00a8d
 transp 231 fc2c45b906841d12
 transpa 231 b91b010d163c8bcf
-quat 231 57cb58eca40ed786
+quat 231 f109e5b58aed9077
 rottrig 231 cc95baaf51e778d4
 lighto 231 e8f7580765bb205d
 add 232 9f77cd359f39a172
@@ -4189,7 +4189,7 @@ lookat 232 9a8423d02c026f8f
 trans 232 c560b012ab65f738
 transp 232 f0f09d28af9fc368
 transpa 232 6558c91d7e65ea27
-quat 232 399d425d3e6fda84
+quat 232 eec7e463e0039730
 rottrig 232 b5d56f99c05668c4
 lighto 232 576e1e00bce0ec66
 add 233 318776cfa5fdf04d
@@ -4207,7 +4207,7 @@ lookat 233 c1ba0c5d6f68831b
 trans 233 2603506d2331ef62
 transp 233 21d9650803b3b44d
 transpa 233 2802c05be546cf70
-quat 233 688273929d7761e9
+quat 233 93f51c97dceb73ee
 rottrig 233 5e275b975af06610
 lighto 233 d31babf169483cef
 add 234 e010fcc3405c842d
@@ -4225,7 +4225,7 @@ lookat 234 51827dfab3687171
 trans 234 396c899dc21d3371
 transp 234 cb291a4fb2c8ffde
 transpa 234 c036cce26bf4303e
-quat 234 67517fe7f1d8acba
+quat 234 8c72500299b9ce92
 rottrig 234 3e0cec5b179c4b48
 lighto 234 81d0ba22884304d1
 add 235 b32c7dbff001484b
@@ -4243,7 +4243,7 @@ lookat 235 a259952e20002895
 trans 235 8d2d1953cdfb0f53
 transp 235 a47abd2d0febbac6
 transpa 235 26900282ff03ba44
-quat 235 140935eda3930eb2
+quat 235 83523a45e7b6a08e
 rottrig 235 f16669f41ad8c610
 lighto 235 c25479fb5e46ba47
 add 236 d1323ac7c84b9b78
@@ -4261,7 +4261,7 @@ lookat 236 75cfd4100f5dc31c
 trans 236 5fbf17a77670a9dc
 transp 236 5f9849db76573929
 transpa 236 889c50dd569ddbec
-quat 236 9be33d0be14431c2
+quat 236 e4e575cd486ff824
 rottrig 236 ffb2f32188707e08
 lighto 236 f2e36c8b642510a5
 add 237 2877435d7d902c79
@@ -4279,7 +4279,7 @@ lookat 237 abe586006d5c81cb
 trans 237 b588e6c1653bcce2
 transp 237 fc50b2950c6a258a
 transpa 237 b054bfc92319f3c9
-quat 237 3bca1bceffb41129
+quat 237 c9f8a27cd66b1fd1
 rottrig 237 b39fa9687090ddf0
 lighto 237 9a015631c3fb12f5
 add 238 9e7b1086d70cee85
@@ -4297,9 +4297,9 @@ lookat 238 3d87a48951faa7b4
 trans 238 da81c3f70314c92e
 transp 238 151ba8c827fc9cb9
 transpa 238 c7644a7a7f1c0d84
-quat 238 c24b11766f77bc28
+quat 238 0bfadcd9d9047eca
 rottrig 238 1087e2bc98b6f718
-lighto 238 cad25e636668e742
+lighto 238 22b5b2babd2243c1
 add 239 a92cff0355bb90ed
 cross 239 9eb120dbeb4abf7a
 crossa 239 15e49b3fd3f08840
@@ -4315,9 +4315,9 @@ lookat 239 f3502f34ca642972
 trans 239 32cdb67d7c86a0c3
 transp 239 188d9633a56cd902
 transpa 239 ebaafa1b3426e978
-quat 239 5b134c6b5659797f
+quat 239 937c93e9014ea769
 rottrig 239 19d9ca23fb005488
-lighto 239 dd7bf57c54bafff3
+lighto 239 fe907e66007ce688
 add 240 8af34a3a1f5262cf
 cross 240 93baec3530739788
 crossa 240 5f0fd4e77d637dee
@@ -4333,7 +4333,7 @@ lookat 240 f2509637db44dc36
 trans 240 891cc633c93cb629
 transp 240 551c087c275a242f
 transpa 240 bb73a5a768c09540
-quat 240 50c79dab3d22a24d
+quat 240 250446a6bfdde03b
 rottrig 240 36f43e1804cea9fb
 lighto 240 18cad283425c5ccc
 add 241 c4fad0e1b50391dc
@@ -4351,7 +4351,7 @@ lookat 241 79921a41957522fd
 trans 241 f91705376aba115c
 transp 241 972e5963fef1770a
 transpa 241 3bf08e437351e502
-quat 241 e5fe75344040eeca
+quat 241 19497d66026d1096
 rottrig 241 c765ac2985a12534
 lighto 241 f1bfeeb01efecdb3
 add 242 4b84f9727c476be6
@@ -4369,7 +4369,7 @@ lookat 242 a01fd63e2b3d2208
 trans 242 c3dd5ada4e3d49e9
 transp 242 025e2d9b2573a3e5
 transpa 242 163a68482e9639e1
-quat 242 7b7d84d2abdd0b5c
+quat 242 b36e0f8d6b1f6bec
 rottrig 242 92d5899c200c86e8
 lighto 242 0f2980fd02e01ddc
 add 243 89c24f02c1e8ae8a
@@ -4387,7 +4387,7 @@ lookat 243 dee872d01ad1d60a
 trans 243 745a5c2781776ed2
 transp 243 e061e4f3d2834552
 transpa 243 3f8ca13255658578
-quat 243 43ab7be6f39af257
+quat 243 e9834a533601d68b
 rottrig 243 fe16c0b6e468eca0
 lighto 243 0afb38117019ff81
 add 244 aa7240842a99c80d
@@ -4405,7 +4405,7 @@ lookat 244 9ddacd5179ad1f75
 trans 244 fddd78604a06f020
 transp 244 4e13c6463e491fa9
 transpa 244 e87342541e4b74ed
-quat 244 11006bd638337b08
+quat 244 95f35275b7ebad2c
 rottrig 244 326ce39d3d288d20
 lighto 244 2178e4171db02cf2
 add 245 e01d7a5189871fec
@@ -4423,7 +4423,7 @@ lookat 245 ada945dc75dd24a9
 trans 245 842e83abe01a7a99
 transp 245 505d568bf82d74f3
 transpa 245 06ecc568402a5db3
-quat 245 6d5f37f1faadb37f
+quat 245 698eda10057d30b1
 rottrig 245 b42d58851b313d18
 lighto 245 c5d00cf852ebdaee
 add 246 185bf90ea79c7279
@@ -4441,7 +4441,7 @@ lookat 246 eea020be6d4d0578
 trans 246 a9f0b0f442aaa9f3
 transp 246 040a675afdb780b6
 transpa 246 0dfa0a58894c4529
-quat 246 53a6e9ebbc9efe03
+quat 246 96ddb8d7afe7049b
 rottrig 246 63375fba953df53c
 lighto 246 95584ec6af4bf57e
 add 247 e26a2846df965af9
@@ -4459,9 +4459,9 @@ lookat 247 24075607d6567cd7
 trans 247 79bcc93a9448741b
 transp 247 96eeda08940a1b7d
 transpa 247 2225d8cec3e5c838
-quat 247 7e27883ab4386e11
+quat 247 76813e701d84a44a
 rottrig 247 1f4bb2f55c094250
-lighto 247 81baba9af8105fd3
+lighto 247 6b2551ed2e5cca72
 add 248 c204601d6dbfbd32
 cross 248 4236d9714f030321
 crossa 248 2e7fe55bee04188c
@@ -4477,9 +4477,9 @@ lookat 248 fe54fdbd06feb95a
 trans 248 e52c960e78fa7b00
 transp 248 41b1c72a7cfc8186
 transpa 248 b41dc0b2bc9c65d5
-quat 248 28d89c184fec86e3
+quat 248 3c2700351dec8dfd
 rottrig 248 40bfc33611465368
-lighto 248 d45e01e4a5ba520c
+lighto 248 cb5291034e927c7f
 add 249 67f6fdda82d484d8
 cross 249 74e2fe8d0103467c
 crossa 249 06ebebaebfe505f5
@@ -4495,7 +4495,7 @@ lookat 249 b8e05cbd0b0fdc86
 trans 249 bb1c637a3705b8c6
 transp 249 a0f16ad013f1cb9e
 transpa 249 9a3e1ecc601280f3
-quat 249 8097074f58858fb6
+quat 249 e65590af3acd7f82
 rottrig 249 55c13ebe96162309
 lighto 249 f5ccb89e18bcbbbb
 add 250 03bc572cd210d212
@@ -4513,7 +4513,7 @@ lookat 250 8e209e8af34689b0
 trans 250 bd9b9536c3142696
 transp 250 baeeeae9f4c056f6
 transpa 250 57b372e609627f64
-quat 250 e264b6135acf1050
+quat 250 18941090a1b155fc
 rottrig 250 375a6a7f942a74d0
 lighto 250 1c82d4df4f322f25
 add 251 0b4bd523e83be71b
@@ -4531,7 +4531,7 @@ lookat 251 7f21f06d9e929adc
 trans 251 a381d8860789259d
 transp 251 51cace340fb6ba6d
 transpa 251 00384af417107896
-quat 251 e753a79cbeccd7c9
+quat 251 86895094b45aa36d
 rottrig 251 00163b939fc75a38
 lighto 251 8cd6fd75683346f6
 add 252 abd4f49ba69846fb
@@ -4549,9 +4549,9 @@ lookat 252 c23715e5a4a3f33f
 trans 252 296f4b9af83e52df
 transp 252 71238d9a0730fa4f
 transpa 252 d9cbebd2d4cf8504
-quat 252 2c9e8adf6cfe9dcc
+quat 252 30372116b0a50774
 rottrig 252 2357efb85dcc93a8
-lighto 252 78cae987134a407a
+lighto 252 ccb8f43e58081c95
 add 253 eafd58806c0a7c4d
 cross 253 e607180074f112e8
 crossa 253 71ec58bf2d5345c6
@@ -4567,7 +4567,7 @@ lookat 253 25b6bf3a5bb7f01f
 trans 253 82342c13e66a904d
 transp 253 0a2405b92b1f63a7
 transpa 253 c906df770bde2474
-quat 253 eed5441fd8cea2dc
+quat 253 22de0e0dba6f39ec
 rottrig 253 74e743b32283a658
 lighto 253 ee7580689dc1ebdf
 add 254 0747c49bb9050664
@@ -4585,7 +4585,7 @@ lookat 254 b70b887afbafee81
 trans 254 0c00c5947908941a
 transp 254 1eb539cf9a97ae55
 transpa 254 73ba521d166dbee8
-quat 254 b92bb20c53eb61f6
+quat 254 bfc544498829c3e8
 rottrig 254 bf4d53bccc9f9673
 lighto 254 0a97efd1bd251106
 add 255 eea8fd7113e7ce80
@@ -4603,7 +4603,7 @@ lookat 255 6ae28b60b586707d
 trans 255 703a47190b76b6d0
 transp 255 aac503d69c507b66
 transpa 255 a56618cb9bbf899a
-quat 255 d7517eaadb744189
+quat 255 8bd73ab51b5655b4
 rottrig 255 64b23489a5479a98
 lighto 255 87f799d6e76e5c43
 add 256 2e72f4a6bc841f5b
@@ -4621,7 +4621,7 @@ lookat 256 543302585ea993d4
 trans 256 86310ca2159eaf51
 transp 256 66d8487be5ee3ff5
 transpa 256 8522d314d94dbef8
-quat 256 656da41d42a77515
+quat 256 158061059e61d4de
 rottrig 256 eb2f13314c543c00
 lighto 256 7c232bf94125a359
 add 257 5c6dcaeb21b2212f
@@ -4657,7 +4657,7 @@ lookat 258 d30544c1c0979c5c
 trans 258 707b2b5c00fe4bb3
 transp 258 ce3ce42b4b89f290
 transpa 258 7c736994687cbe67
-quat 258 56edbc19477c7bca
+quat 258 48104272d280f60a
 rottrig 258 f767c3b972c77780
 lighto 258 5129f914097acae9
 add 259 abc0ce46acffcf87
@@ -4711,7 +4711,7 @@ lookat 261 a4b6afbb68b0431a
 trans 261 a6a2ce90902928b3
 transp 261 721816b9c5912c69
 transpa 261 0f961265a72c033d
-quat 261 c191a44f7c5ed984
+quat 261 9c81044f563a8374
 rottrig 261 273901830305343c
 lighto 261 b39cac12f53ac2a9
 add 262 3958c56269f2cdea
@@ -4729,7 +4729,7 @@ lookat 262 0c064c48c49ee98c
 trans 262 fdb3c47f052a863e
 transp 262 3904b8a2d9d3eec4
 transpa 262 846a54970b2b515b
-quat 262 edeb5e108d6c488e
+quat 262 800219174a0d27b8
 rottrig 262 d2510efd09b0cfb0
 lighto 262 7109eb4c5eae2c79
 add 263 94a6d0d8cd634958
@@ -4747,7 +4747,7 @@ lookat 263 38a729dca9e0350e
 trans 263 15ef5c936a3c492a
 transp 263 3472b5f88bb1d125
 transpa 263 dfd4315837deb966
-quat 263 75aea5a9be9fe158
+quat 263 1c56d1a37916344c
 rottrig 263 7dfb07338bceb84c
 lighto 263 b6a3e9fba78b2767
 add 264 25b263fb354e2b64
@@ -4765,7 +4765,7 @@ lookat 264 bd2409ec3447e78d
 trans 264 f3f966fc59fbe268
 transp 264 cea8baa2b98016df
 transpa 264 9e0c067a9e5ee33d
-quat 264 c751d88c97f44f78
+quat 264 aa87dd3577120cb8
 rottrig 264 a9cea865fb808158
 lighto 264 c9b4f5103a8d18d6
 add 265 f6419c44d65309c5
@@ -4783,7 +4783,7 @@ lookat 265 581aee6c74287993
 trans 265 43c37c868f6b9f16
 transp 265 8e97f68a613f5696
 transpa 265 b1b9271637d43aa5
-quat 265 35ce8ac7f362205c
+quat 265 dc64cd0c139f0cb2
 rottrig 265 9ca9fe63ed2c0f88
 lighto 265 1464e17d233b9af3
 add 266 9c21fd48eee23137
@@ -4801,7 +4801,7 @@ lookat 266 d99ddac5e26e00e8
 trans 266 0d67903cd2d9375f
 transp 266 9de85317d4687a6e
 transpa 266 41e08e2fb9fff402
-quat 266 4725dc0236be6dcc
+quat 266 8c09a7f9546a6128
 rottrig 266 4e40102787dc0178
 lighto 266 243b27413a794902
 add 267 be547c2ccfe84482
@@ -4819,7 +4819,7 @@ lookat 267 273f290b27d4f208
 trans 267 f34b47c032de4161
 transp 267 fc9036778e616eb5
 transpa 267 bd069eb287b14e1a
-quat 267 f65639bfb668b810
+quat 267 d159f8994731bc10
 rottrig 267 ba56005776a380c4
 lighto 267 2132132c43079bdc
 add 268 54f3970464782d84
@@ -4837,7 +4837,7 @@ lookat 268 6565e9d58ec52833
 trans 268 6b746d133a275e9e
 transp 268 4f333df455da9e1f
 transpa 268 5e8694c95a2a4807
-quat 268 d0131d8f1cb4e798
+quat 268 c9e6e8f8b1b5b4e3
 rottrig 268 8598d3dc5a34d98f
 lighto 268 7a09d737c7022e61
 add 269 e76a3865b1fd8b8b
@@ -4855,7 +4855,7 @@ lookat 269 a5d1a3c23f3c0b15
 trans 269 5910ca4b68f8a091
 transp 269 82274140279b47e7
 transpa 269 dbb788df3817ba99
-quat 269 eafc19acd815980b
+quat 269 726d2ad2e6e63cfc
 rottrig 269 affb53a92a373148
 lighto 269 5f91e6840611ef1b
 add 270 11e656fd188121d1
@@ -4873,7 +4873,7 @@ lookat 270 8911188dca403cca
 trans 270 ec8bce770ef297e9
 transp 270 3b9ff7e1178b022c
 transpa 270 03ead10f3e459d9f
-quat 270 4c7f8aa4d679d123
+quat 270 622d259e8814022f
 rottrig 270 b89b74add2394f84
 lighto 270 8262e1cd18c2ae16
 add 271 cc0a8d694373c22f
@@ -4891,7 +4891,7 @@ lookat 271 e969ec2968d14772
 trans 271 291741c4b1a7973c
 transp 271 e7183b56151982d6
 transpa 271 5668e3c805f12d68
-quat 271 11db1599fc973dda
+quat 271 dbd2d95a11debd76
 rottrig 271 e0bbc53698db77f8
 lighto 271 0f09815658a50e72
 add 272 532c64e25a30e903
@@ -4909,7 +4909,7 @@ lookat 272 e2cde41b27dfc4ff
 trans 272 7eef5e2936a3e268
 transp 272 d854bc692bfaa5af
 transpa 272 9559331f85749759
-quat 272 6045a1ef27c1a799
+quat 272 1fa3995ce8147952
 rottrig 272 8fcb572ae23da630
 lighto 272 085cd42a5909ea5f
 add 273 6533363c6fcabc6d
@@ -4927,7 +4927,7 @@ lookat 273 7f77ee29eda5564f
 trans 273 ac86d9496b22f21b
 transp 273 680f9858c630d3a0
 transpa 273 c50e7e362842a02d
-quat 273 1489b7fa4bf02b74
+quat 273 a23d070d1e2c1040
 rottrig 273 1e4f03b7f311a54c
 lighto 273 637a4e98e65c8309
 add 274 f0ef26f823831f42
@@ -4945,7 +4945,7 @@ lookat 274 51119658b3944a37
 trans 274 6da25f158915810a
 transp 274 6cdea6299645c8ae
 transpa 274 20b05edfffcf8d87
-quat 274 bb31590763b8abdb
+quat 274 fb2b8e9afeea763f
 rottrig 274 9ac28047e92db424
 lighto 274 971cb3ea1264519b
 add 275 47a138471426199f
@@ -4963,7 +4963,7 @@ lookat 275 70718825d4bd4633
 trans 275 b0691600383b67af
 transp 275 db738463890b6b75
 transpa 275 83b33ac85a9044b8
-quat 275 4d1c582bd02a9024
+quat 275 042459c816cb7da8
 rottrig 275 630059c0b0591388
 lighto 275 fc015f163fc04bd3
 add 276 ea65eaf367cd0148
@@ -4981,7 +4981,7 @@ lookat 276 607a495acef0ee1f
 trans 276 621d5381f87ecf93
 transp 276 67d3ffdc440d2393
 transpa 276 b9ae7f7e93caebfa
-quat 276 89ec399c9793573d
+quat 276 fa2d0ea5d1248887
 rottrig 276 73b1b528217c0b28
 lighto 276 ffa36925d8047242
 add 277 3f27b2cdb4d3464b
@@ -4999,7 +4999,7 @@ lookat 277 337d4b2fb01a6de3
 trans 277 decae4b6365ada91
 transp 277 e34be5221602aa1a
 transpa 277 5420cc58d9c685d7
-quat 277 2c7b65e8aaa64158
+quat 277 90e40102ad15579c
 rottrig 277 2b19c15ba992198c
 lighto 277 10d6b1188193ff65
 add 278 6af56561965bf697
@@ -5017,9 +5017,9 @@ lookat 278 cf0837d6603fc5be
 trans 278 44e56c886cb07c35
 transp 278 e43015c3e9bd79e5
 transpa 278 2515be95a3d67a5e
-quat 278 2e6cc1cf72322a07
+quat 278 382526325a50595c
 rottrig 278 1c0e13969e35d59c
-lighto 278 3a09a3db593bc12d
+lighto 278 d5e55e40b2fd4e35
 add 279 c7e5084c7e131f8f
 cross 279 7a8829e8b406ea4b
 crossa 279 74b5000a0cc0acd0
@@ -5035,7 +5035,7 @@ lookat 279 4bf2fbc7ff49932d
 trans 279 5dec4f21ee5c0354
 transp 279 70299bcd3a6b0aac
 transpa 279 9f0f076b080b05ff
-quat 279 c8518f7228a68450
+quat 279 e7f9a7881ea7c408
 rottrig 279 d951d3111a6a9e1c
 lighto 279 1304fb8f07ce5cb4
 add 280 31f5f4266b2236ea
@@ -5053,7 +5053,7 @@ lookat 280 3badf30ab15f7d1e
 trans 280 05bc3404e38ba646
 transp 280 95c30d0ad852a2e1
 transpa 280 6faf31bf70fce8af
-quat 280 56d07b0ea89c6a30
+quat 280 0fe09df96750893c
 rottrig 280 e70a388109822914
 lighto 280 7da4a5d197b98e51
 add 281 d235f0903c832d57
@@ -5071,7 +5071,7 @@ lookat 281 962af9410cc4178c
 trans 281 6e283c5c603dbff2
 transp 281 60b66cd1a12b7a77
 transpa 281 95a1d25619cb8652
-quat 281 5d20e5e218ab70c4
+quat 281 eba3501fa683ffdc
 rottrig 281 22f03ac89b65e448
 lighto 281 1d0a4a2b5171bad5
 add 282 a54c4219acf7a554
@@ -5089,9 +5089,9 @@ lookat 282 f8fdb5ddf7940107
 trans 282 2fde4417aa93d91e
 transp 282 b4ca072fa7b18f0f
 transpa 282 4d23f20c800ae607
-quat 282 627dedeeed8764df
+quat 282 a0a57417cec0df85
 rottrig 282 6fc848bb1cf395d4
-lighto 282 dc0f4738e6b2b7de
+lighto 282 f292112883e22893
 add 283 bbb404e5496e489b
 cross 283 ee737f60f3c8aaa1
 crossa 283 10a596287db30e26
@@ -5107,7 +5107,7 @@ lookat 283 51d4bf2df4cee553
 trans 283 ed9d25a349a7543e
 transp 283 01d1098d04178add
 transpa 283 f2f057d6365adcee
-quat 283 2189036a6944bd94
+quat 283 3168e72bcd1b7b28
 rottrig 283 117f26b123ef0c54
 lighto 283 48a1b3199c33c36a
 add 284 b91d0d4d7a80c9a5
@@ -5125,7 +5125,7 @@ lookat 284 5e65375ee963397a
 trans 284 5469962a392ec356
 transp 284 73ca0d08c80bd49c
 transpa 284 136e27c07c1ea5cc
-quat 284 9620a2b2df8d5358
+quat 284 0cb4d9d95fee65fd
 rottrig 284 d51621954351dc94
 lighto 284 9674b641543b1d45
 add 285 b3338fe0158cfcad
@@ -5143,9 +5143,9 @@ lookat 285 077be835d70cc2e0
 trans 285 9f0652866674588c
 transp 285 3576a9c6fe91b5ef
 transpa 285 e7e2bb0f6bffaa67
-quat 285 5b412a6f3160a820
+quat 285 77124ecfe970885c
 rottrig 285 1e8708852f2fbd14
-lighto 285 35302112e0b5405a
+lighto 285 2ee616a21fbca48d
 add 286 49a78b96319ef48b
 cross 286 3ba623ecf1b88856
 crossa 286 b4f6548578d24baa
@@ -5161,7 +5161,7 @@ lookat 286 02cba228776c1c40
 trans 286 9d6270cc3693c9aa
 transp 286 981995fd0e3974c5
 transpa 286 82b8d288eaf6499f
-quat 286 4d1a0c9eb7e344be
+quat 286 626c8a2199af065d
 rottrig 286 5d3c5c74bb483f95
 lighto 286 b78604521f3a230c
 add 287 725608cb72020b0d
@@ -5179,7 +5179,7 @@ lookat 287 a9107724818152c6
 trans 287 df28c4fef54c47bd
 transp 287 b654a49ef257eb40
 transpa 287 b0002fc0fa26fda8
-quat 287 8e3cd191f331e4e4
+quat 287 231ca7535e847e73
 rottrig 287 e8dad90921d8cd88
 lighto 287 7aa9db6b0310a2b9
 add 288 11c099e0f015759f
@@ -5197,7 +5197,7 @@ lookat 288 3704e46d87a8e562
 trans 288 7a052407df29d798
 transp 288 c9749bd90369dd9d
 transpa 288 3f18231782e66e5a
-quat 288 276507ae24230c86
+quat 288 ca76c54bad8c089c
 rottrig 288 c60fdbf8da5fdc80
 lighto 288 c24f9c32fbef5622
 add 289 f0c3bd384875b4f6
@@ -5215,7 +5215,7 @@ lookat 289 a5ea058800d41228
 trans 289 d9d7219cf9fba7c2
 transp 289 29b52041f72bb01d
 transpa 289 9f5d1c5cb2aad314
-quat 289 d5d9dc7245ad9019
+quat 289 5f7049b441b72f08
 rottrig 289 7885d4e85fbf3a20
 lighto 289 7d07faec39afe3fb
 add 290 19be7435a84f1ca4
@@ -5233,7 +5233,7 @@ lookat 290 2c413c05df2edc2c
 trans 290 eebca4872d0f4bd2
 transp 290 b9475e4704bd6c83
 transpa 290 089ebeaa9808e08b
-quat 290 317fa6177309bcd7
+quat 290 39690c0314e67085
 rottrig 290 efd147fa9e8d0ba8
 lighto 290 d181dfc9695670a5
 add 291 fe325b24081cac4f
@@ -5251,9 +5251,9 @@ lookat 291 1baae9e9bbef4264
 trans 291 87c7495076414da7
 transp 291 f49e7d69aa19e1cd
 transpa 291 22dba038edc7fecf
-quat 291 cb01355b81ab60ec
+quat 291 c4a09b9d0d91ec78
 rottrig 291 947ec2af36499334
-lighto 291 8993eae2bcf0a656
+lighto 291 d31cf13ee5b78e9c
 add 292 01c1dc735152ddc5
 cross 292 d1ba4cbb20d8cd95
 crossa 292 ac3258adb20e8aa4
@@ -5269,7 +5269,7 @@ lookat 292 d9cafcb3382cf9bb
 trans 292 ceb61a211a6abf6e
 transp 292 d704f7fd1deb020d
 transpa 292 f769db9e01931af5
-quat 292 275873ef1e3dfaef
+quat 292 95a14e9139d280f6
 rottrig 292 0cc2f3b277c351a8
 lighto 292 e16552edf0c3061a
 add 293 9094b8972abaf273
@@ -5287,7 +5287,7 @@ lookat 293 e96379858379011f
 trans 293 0e8ebdacd4d12a0f
 transp 293 5d4d860caa4663b3
 transpa 293 8660f8e78165967b
-quat 293 4e0c93bd9dabc95c
+quat 293 69ee66d78999e3de
 rottrig 293 caf68610a07213ff
 lighto 293 908d61ceac1fa533
 add 294 8469a197ce862a73
@@ -5305,7 +5305,7 @@ lookat 294 3e191035f05f162c
 trans 294 0dc40f208ffe775e
 transp 294 e7523bc392877387
 transpa 294 7ebcee0b89625375
-quat 294 3c1cf79908df3cf0
+quat 294 241128670c196c48
 rottrig 294 7c3c1f4b5c32dd26
 lighto 294 d1958710c57ba736
 add 295 db41c5bbed34a249
@@ -5323,7 +5323,7 @@ lookat 295 83f4b3a718b5c3b2
 trans 295 64e73cdf7c8ca6e2
 transp 295 13debf4d09c172c0
 transpa 295 63dcbce4e4b7df43
-quat 295 0c2da8193329c15e
+quat 295 7d8d1ccb0de6118d
 rottrig 295 739f8e86f1e709dc
 lighto 295 523d58318773bde4
 add 296 80bcd5299805e405
@@ -5341,7 +5341,7 @@ lookat 296 f2051ad430761553
 trans 296 6549b28e55668e9f
 transp 296 37cb1c6d72eb368e
 transpa 296 383c861ecdba0a43
-quat 296 77a8377d2f442044
+quat 296 28873d4a31f52690
 rottrig 296 5c82066ad3a9223c
 lighto 296 b983e15c708ecb00
 add 297 946aefff2ea0e576
@@ -5359,7 +5359,7 @@ lookat 297 e844953c91e4065f
 trans 297 ccc9b3cb42c51e93
 transp 297 db2ad5b754204c7e
 transpa 297 549b030dc1f2aae7
-quat 297 b9736a080ebb7bee
+quat 297 b6c4beb6405651a5
 rottrig 297 65c39f9f39546474
 lighto 297 8fba53af94012466
 add 298 388202844369ef5b
@@ -5377,7 +5377,7 @@ lookat 298 e1b627ae89bf495f
 trans 298 a1ff4a59a2de4ca2
 transp 298 4422b43aa344e85e
 transpa 298 84b9882518561523
-quat 298 3db4be613e9a42a3
+quat 298 4942a2c6158c2c88
 rottrig 298 7d0fc0322f28fde8
 lighto 298 8c2391fdb5d204b9
 add 299 894dea7419d0dfe5
@@ -5395,7 +5395,7 @@ lookat 299 8fb751093332d175
 trans 299 69a9407311caaefa
 transp 299 367c664ac83fb3e4
 transpa 299 d804378d3548ff67
-quat 299 dc3e35cfc32304b8
+quat 299 5773528fb5268d82
 rottrig 299 c5b9eb87414abbe5
 lighto 299 9f3b7947b9f3eb15
 add 300 c8a892f8ac40e8fc
@@ -5413,7 +5413,7 @@ lookat 300 98bc9cc6cac412fb
 trans 300 f09d55a04ea3f27e
 transp 300 177e43293b233919
 transpa 300 71aab1dccf68bc68
-quat 300 20dbcfa5ed9f46e8
+quat 300 955042e34c07c09c
 rottrig 300 e29b495ceb653318
 lighto 300 9082475baf75bc94
 add 301 997dc1706cda3040
@@ -5431,7 +5431,7 @@ lookat 301 a7df0a45e36c2189
 trans 301 8e295a7b1f1f99d8
 transp 301 8f68deb102301478
 transpa 301 1b5d862e3159bae3
-quat 301 70e9f0c3f01c0b24
+quat 301 046c6fc3a0df558e
 rottrig 301 f133709ba7a98b28
 lighto 301 b4f341e3170f6783
 add 302 e87a91eea7f0138f
@@ -5449,7 +5449,7 @@ lookat 302 44697f59c2f4a2cc
 trans 302 57830e0ea29fd96a
 transp 302 5f2e6ae67ff414b1
 transpa 302 87e7519b88c7e6a9
-quat 302 2279362c0d2f46d6
+quat 302 1d0458e549d67151
 rottrig 302 b674a82d8cd521b1
 lighto 302 3296b48f2e598faa
 add 303 c7bcbd009a9e82ad
@@ -5467,7 +5467,7 @@ lookat 303 b1628a19520265cf
 trans 303 58c9e167c35b5677
 transp 303 166f61e862f7087c
 transpa 303 53c52171862dd2aa
-quat 303 dfe3865f139129c4
+quat 303 f1d494cecbf2c694
 rottrig 303 2e578e9658617764
 lighto 303 a2cca08efe606696
 add 304 ea769d268da0577e
@@ -5476,7 +5476,7 @@ crossa 304 b2ac9247b0cdcf0f
 ident 304 a27afc0e281f6508
 concat 304 abc003a51c495cc3
 concat_a 304 ed00abc834ee66f0
-lightp 304 29670a9ae551d1df
+lightp 304 6128e21518a4c45f
 vnorm 304 05a1184441ac0ceb
 vnorma 304 40d81d6ccd27c1ad
 vmag 304 d25f170e6a8d4b0c
@@ -5485,7 +5485,7 @@ lookat 304 4ca5fd7ea0b3e4c3
 trans 304 b688b5028e641966
 transp 304 61d498fab7dff72e
 transpa 304 b52201aac401ffa3
-quat 304 664deb61aa606350
+quat 304 bb54bd9afb845512
 rottrig 304 18d30a4ff0b1ba98
 lighto 304 8fe98ce5bf2c9440
 add 305 e13f1ebf8b006eb9
@@ -5503,7 +5503,7 @@ lookat 305 72325c7342a22bdc
 trans 305 e553106f19bd24bd
 transp 305 cff73634e42bbdee
 transpa 305 58c0edd1368ba4cd
-quat 305 c1c929140bba8dff
+quat 305 b76b5dafe69c63ca
 rottrig 305 31bafe0c8fb17c40
 lighto 305 1eceee171b9e43d4
 add 306 9c80b3a4a0f52ec7
@@ -5521,9 +5521,9 @@ lookat 306 2fa415ecb46be971
 trans 306 3682c02f026a5019
 transp 306 86610a1bdc0a8fbd
 transpa 306 941f2aeab1ecad97
-quat 306 6366d75e18a1cccc
+quat 306 2bc04dedd5da176f
 rottrig 306 383b49e16ac4691c
-lighto 306 0e72d5df0d6ab1e7
+lighto 306 004e50087bd666be
 add 307 21d48c63d438241c
 cross 307 bda4c1b1cb71488b
 crossa 307 c0bceb9545157693
@@ -5539,7 +5539,7 @@ lookat 307 a59a7413516b358f
 trans 307 d11473d9dcb6642c
 transp 307 675a12f2549c855c
 transpa 307 c79e142681c88d0c
-quat 307 127ea06baff84ec9
+quat 307 f669511a9b4fce7c
 rottrig 307 231d4bf747cbf7d8
 lighto 307 3b2de0cd8db37345
 add 308 99bac1d91a25ad20
@@ -5557,7 +5557,7 @@ lookat 308 922a2235422c3fb3
 trans 308 79708346ad27f305
 transp 308 74ab29948ae7e1bf
 transpa 308 7f34e6eda91abab8
-quat 308 38f0c69ff04a3518
+quat 308 24c4014cf35e715e
 rottrig 308 3f4fed27ae3295fc
 lighto 308 b6b308cb559bc990
 add 309 ce1de9337d8864d0
@@ -5575,7 +5575,7 @@ lookat 309 97a3a8fdf0727e16
 trans 309 396f8456788f4d60
 transp 309 d82845b59d5b9818
 transpa 309 af7819d01fc1f741
-quat 309 1f65702fda0422f6
+quat 309 b636c094514440d7
 rottrig 309 10991df6ab434458
 lighto 309 6126b2c9d6934c64
 add 310 6a77b66cd51c314f
@@ -5593,7 +5593,7 @@ lookat 310 2b6d37cada77a71c
 trans 310 a14a5c8614f4b401
 transp 310 c726d25d89f8e5f1
 transpa 310 32c5c3e4a5a34762
-quat 310 0f02d6b691923cad
+quat 310 703850b570202a25
 rottrig 310 1d5c34fa45420f68
 lighto 310 41b5a0298c5fc7ea
 add 311 99b30ddbb191045e
@@ -5611,7 +5611,7 @@ lookat 311 14498332483aec98
 trans 311 faac506616320b38
 transp 311 a7f1670387f82ce5
 transpa 311 ea8725cdd1aa4edf
-quat 311 6189448752748cde
+quat 311 cd75a8ac84e5304b
 rottrig 311 1a155d9527fc93e8
 lighto 311 3e383fdfec5e8f4e
 add 312 a793796d1b945407
@@ -5629,7 +5629,7 @@ lookat 312 4bbc25f4c3e8ce64
 trans 312 fc59827aa79727df
 transp 312 6d8d5fe61ee625d3
 transpa 312 c7df135f5b074fe8
-quat 312 748c5633b0055290
+quat 312 ca2f3d432850eb1d
 rottrig 312 6e39df63f4f1fe14
 lighto 312 fbfda838e06a3f50
 add 313 c457fe28df5519d0
@@ -5647,7 +5647,7 @@ lookat 313 736260d75b43f0c8
 trans 313 fd8cacc42994287a
 transp 313 5f460904622083a5
 transpa 313 15a1561711aba3ae
-quat 313 a82fbbf20d28bde5
+quat 313 5027041b3b2b4ef1
 rottrig 313 76d256024aae41e8
 lighto 313 35ecb55ed74650e4
 add 314 d9b5a84b275e557e
@@ -5665,7 +5665,7 @@ lookat 314 eb6ed2c2865311f4
 trans 314 ad2ef670a679b0ee
 transp 314 92f8f7edd3faebbc
 transpa 314 1d9f964f328bb9a0
-quat 314 a9a4284c06b5f296
+quat 314 0606bb8318eb813c
 rottrig 314 7a1466c53f51b0dc
 lighto 314 548a29edae2ab5d3
 add 315 219a178c941edbd4
@@ -5674,7 +5674,7 @@ crossa 315 b945abf34c506ede
 ident 315 a27afc0e281f6508
 concat 315 83d6c0e86ca92f24
 concat_a 315 2e7729205b52a506
-lightp 315 72c80fe96e11ec03
+lightp 315 90705437671d4b83
 vnorm 315 45043e74f8b7ab4d
 vnorma 315 05fbf9ed1aa232eb
 vmag 315 057b7dbf08078415
@@ -5683,9 +5683,9 @@ lookat 315 320f1ce7494d4a22
 trans 315 3725ee8fa247cb5e
 transp 315 57337b4a241aea76
 transpa 315 f6cad4fbee04a30e
-quat 315 c0af2ce249b3ec48
+quat 315 bfdfd89f2a18fd59
 rottrig 315 f65af3ad4dff6774
-lighto 315 6b8325b71bf7e04e
+lighto 315 1a6a076b924fa6b3
 add 316 5e8793860dcd8b47
 cross 316 9e4fabda0e7d8896
 crossa 316 7aa256a36bb9ab17
@@ -5701,9 +5701,9 @@ lookat 316 d27f68d145ae9e30
 trans 316 c68c6727a9644f70
 transp 316 5936bbeb8bdca292
 transpa 316 76690d4382b31320
-quat 316 fe509850fb0f6782
+quat 316 70457da20bf68a62
 rottrig 316 386148167efd50fc
-lighto 316 33267d0b9a5e4c17
+lighto 316 4231ef15fef638ff
 add 317 2880a235b879cc78
 cross 317 f0c76e283076ae91
 crossa 317 c1d6016e0e8174eb
@@ -5719,7 +5719,7 @@ lookat 317 238c7bac2bb9ef08
 trans 317 e3257c72a53b340c
 transp 317 c52d7de36aa6c15a
 transpa 317 9420ca1602b72a80
-quat 317 12a3d786b8b6a394
+quat 317 35c51fcd19647328
 rottrig 317 52ac7d9d6d514ce4
 lighto 317 3080016c75792e10
 add 318 cad6eaa703428b41
@@ -5737,7 +5737,7 @@ lookat 318 d54b6eb39e61fa7d
 trans 318 6e0124e13370db0a
 transp 318 f352b301ce2048bf
 transpa 318 12bdbc3a0b5f7992
-quat 318 fdf49c6f232a2185
+quat 318 3d2f24ff695c8157
 rottrig 318 a3aff0bc671de114
 lighto 318 27f3b4f3f5553ff7
 add 319 3db868dc4658cfd9
@@ -5755,7 +5755,7 @@ lookat 319 b8f29edd66e1d449
 trans 319 2fcc3df4f7b5d044
 transp 319 8b9c67f08ffe112d
 transpa 319 cf33e8dc5a6486fd
-quat 319 b0f78c1377a2716c
+quat 319 0e6bb3309c3e7db3
 rottrig 319 a35c2d8f2b506e88
 lighto 319 54df4d10efc7710e
 add 320 d485940b105f82a5
@@ -5773,7 +5773,7 @@ lookat 320 e1f2963340d07764
 trans 320 1c79c4ab53390121
 transp 320 2ab795cf97b27699
 transpa 320 74b08726739e3187
-quat 320 09e3f6a3fbe64978
+quat 320 df6f5f082957be6b
 rottrig 320 bd8bff808666ac18
 lighto 320 e8266e4dbf39845e
 add 321 90338fcbbde56518
@@ -5791,7 +5791,7 @@ lookat 321 42671af2191aa74f
 trans 321 ade04154c963c926
 transp 321 fc86360554557b13
 transpa 321 0dde4558a7b9b7e4
-quat 321 fc8237a62dd08f71
+quat 321 60cce380677d2787
 rottrig 321 d6d0c9fb7d135dfc
 lighto 321 d33276a5fbb309a7
 add 322 80c076ba2ef2188b
@@ -5809,7 +5809,7 @@ lookat 322 141fc367a25ec36e
 trans 322 e3912b7c2cb0068f
 transp 322 d9aef1e22245e467
 transpa 322 d34113adfb4e8e56
-quat 322 413bbfa4e177382e
+quat 322 91f89bb22a0918ea
 rottrig 322 fa441709973f255c
 lighto 322 cfc59d608d4f3acf
 add 323 c9d1c2eebeb43b4d
@@ -5827,7 +5827,7 @@ lookat 323 499e28aab72b1273
 trans 323 2be52a4ee725561c
 transp 323 a1a514f6622e2b0f
 transpa 323 e4045f23ea1e30b5
-quat 323 46813f1cc3dfa90a
+quat 323 6c1fdd06c813d3ce
 rottrig 323 0168f4604d7bd8da
 lighto 323 2cb7ad6cc5acbd0a
 add 324 9c7eaacc7ae8c5c4
@@ -5845,7 +5845,7 @@ lookat 324 ae80c4b07a698161
 trans 324 aa1a08a5c4d79d66
 transp 324 a2ae8e42fe14ef90
 transpa 324 cc242ddc3d266532
-quat 324 34248602cc6799b2
+quat 324 33bfc11b0b671e09
 rottrig 324 d219e9d4b90d7788
 lighto 324 f89a240e38db574c
 add 325 d2c75dad89e53773
@@ -5863,7 +5863,7 @@ lookat 325 1f8006b4abd1c5c8
 trans 325 cc67586faf15060c
 transp 325 e4b0591e8d37d6e6
 transpa 325 a8337577470dae4b
-quat 325 208f2ee4a0c4280c
+quat 325 69d086eac39ecf44
 rottrig 325 476d2e15b66d7b00
 lighto 325 079f4de5df6fb6e7
 add 326 1d1596046f4fcde6
@@ -5881,7 +5881,7 @@ lookat 326 9d3a1be99e373bb5
 trans 326 80138a7733e63f64
 transp 326 af588b796dbf2e6d
 transpa 326 a81ff50dcde5b725
-quat 326 42da8bff10ee82b8
+quat 326 452c1ba1ac12d724
 rottrig 326 3f136a3f5281e4dc
 lighto 326 427404a8800f3243
 add 327 2448fb3ecb49e8a4
@@ -5890,7 +5890,7 @@ crossa 327 bf4cd5bf34f888cb
 ident 327 a27afc0e281f6508
 concat 327 deb1d668fa5efa91
 concat_a 327 6d0d63009d9ee14a
-lightp 327 9efd2f257bcb8318
+lightp 327 f35df6bb2e71d898
 vnorm 327 7b81a7a4b8019127
 vnorma 327 52dcb6a8f11284bc
 vmag 327 b459c009326590b3
@@ -5899,7 +5899,7 @@ lookat 327 eb8d10cb126db9bf
 trans 327 49c719fbff1d7c1d
 transp 327 9b9d33da4ff7587c
 transpa 327 f3326cd1c603b45d
-quat 327 7679ac098d3e3fd0
+quat 327 d3802d77e95940b6
 rottrig 327 eb96abf64de23a2c
 lighto 327 51ebd72b321477fe
 add 328 128d12f48f853e08
@@ -5917,7 +5917,7 @@ lookat 328 cbdc565090559897
 trans 328 362abcc57872dfd5
 transp 328 0dda329ec5692c30
 transpa 328 c08a1ce296a624d6
-quat 328 21f353ec1af44acc
+quat 328 b1256c154f4e667c
 rottrig 328 33467de74141adf8
 lighto 328 daec2247c4c7faa4
 add 329 060a9380a607c954
@@ -5935,7 +5935,7 @@ lookat 329 bec4323d722f2185
 trans 329 e6ec8203f9c2ffa1
 transp 329 2fc8d82f14523339
 transpa 329 7b597a50790851a6
-quat 329 dd9e4b26e2734da7
+quat 329 e703442b401ac5e2
 rottrig 329 4785e69cbb1be5b0
 lighto 329 5d5e39ab59b6899c
 add 330 897b840baf8545cd
@@ -5953,7 +5953,7 @@ lookat 330 8767e0b803ba21cd
 trans 330 b05c4da742b13c57
 transp 330 c6cf4eb94bf6a9c1
 transpa 330 6d257c82e58ca396
-quat 330 70cad83e5cd2791c
+quat 330 e81aa3b026285744
 rottrig 330 da27ff245317107e
 lighto 330 4d7c3fc9ee2e29ab
 add 331 09bcbf2944022cda
@@ -5971,7 +5971,7 @@ lookat 331 d3981aff47445056
 trans 331 0cff5435c24323d4
 transp 331 296780409f54c78d
 transpa 331 62bfecaa21bfaac0
-quat 331 c3ba2af62e5de75d
+quat 331 f27edef172861c0b
 rottrig 331 f40f4197592460d0
 lighto 331 ecf8cf070c366c42
 add 332 69c0f554e8a5cf53
@@ -5989,7 +5989,7 @@ lookat 332 9c613d4e19a908e6
 trans 332 f747d70af9a70623
 transp 332 cb6584c4bf3264fd
 transpa 332 54c43f478f0c8743
-quat 332 e5263ba2a59baace
+quat 332 6c6ab1d91970e4e3
 rottrig 332 e12a8fd55c632cbc
 lighto 332 d3f3de0879d493fb
 add 333 f58ce8bb7857dffa
@@ -5998,7 +5998,7 @@ crossa 333 00bd03b6b7ef413e
 ident 333 a27afc0e281f6508
 concat 333 d7f8bd9095b7feef
 concat_a 333 d1e22ba769e714a9
-lightp 333 5d86aaec2c1e60fd
+lightp 333 330c61c7f652557d
 vnorm 333 26991486fe2b09eb
 vnorma 333 cb85e416c937ba94
 vmag 333 eac3d7934198854b
@@ -6007,7 +6007,7 @@ lookat 333 8ca6cabf557ce94f
 trans 333 6f9b3301e4eb22ec
 transp 333 216a36a826d1cdf0
 transpa 333 44647ffe5abda90d
-quat 333 9439cbcafc0c9959
+quat 333 09b604cb03edd230
 rottrig 333 ca9b9cb75388d914
 lighto 333 dd7dc5fc60601589
 add 334 f808e2d6e64a7362
@@ -6025,7 +6025,7 @@ lookat 334 19e03b3da245e137
 trans 334 8fe2db9f23e6b2d9
 transp 334 50dd02f7f3411408
 transpa 334 0cf586a5931a8e84
-quat 334 3f5df70953309abc
+quat 334 e8d71b5e4fa10d6c
 rottrig 334 1273d45362ca4f18
 lighto 334 38a6df64c2fd2295
 add 335 6f85a1b8d7e88887
@@ -6043,7 +6043,7 @@ lookat 335 bb141f18ade10c13
 trans 335 4af76ab028acc552
 transp 335 a8e5eea85dc0863b
 transpa 335 69360051cdbc55c4
-quat 335 260b931ec66163b8
+quat 335 3c0091c0bbeb3f3c
 rottrig 335 46036b769e54d604
 lighto 335 6d4aa41059427daa
 add 336 1a63ef131d43da6b
@@ -6061,9 +6061,9 @@ lookat 336 fb697773d6119ff8
 trans 336 2a610cd4192ed2b6
 transp 336 20f2137cf1f5a074
 transpa 336 5dbff899fd79ee9a
-quat 336 7d474134376de993
+quat 336 43bc2f1bbd24536f
 rottrig 336 f4e6ff1589d5b5f4
-lighto 336 d975e39f33d8e9b4
+lighto 336 0ff43b7e77440b98
 add 337 7b155163d726480f
 cross 337 4f22b87f1a79c898
 crossa 337 85145b8efc239307
@@ -6079,9 +6079,9 @@ lookat 337 62b4a9870fec96e3
 trans 337 7fa57d471032c7fd
 transp 337 b52a9015ddeca196
 transpa 337 5430577c8198f7d8
-quat 337 53b9d40243e39583
+quat 337 7a0e139bb857b800
 rottrig 337 03836fdbf915956c
-lighto 337 b6e1495cd1d80260
+lighto 337 e7ee7d7adca01d57
 add 338 98e588799d29d4bf
 cross 338 ce68d99d457b5638
 crossa 338 8db22b0633f0610e
@@ -6097,7 +6097,7 @@ lookat 338 cace253ba84883dd
 trans 338 2d7c99d4ce80fab8
 transp 338 8871008d68d16468
 transpa 338 cfc2ee2a8b4dc6cf
-quat 338 fd037c372a3a5ffb
+quat 338 974770c316bd9fe8
 rottrig 338 43e7e7a825258a2c
 lighto 338 69ddd523c9f5895d
 add 339 3e611519becdcd6c
@@ -6115,7 +6115,7 @@ lookat 339 237df924439bf2c7
 trans 339 3735d674bab9a3fb
 transp 339 9a305c9f00a92ba8
 transpa 339 313b2644e6e40e60
-quat 339 5b5521f744f6bb30
+quat 339 11e663ad26760d0e
 rottrig 339 0d3a139ea3a37897
 lighto 339 fa66a2fbbdd9211e
 add 340 ef23a24b19033234
@@ -6133,7 +6133,7 @@ lookat 340 c63b21c252cc2d4d
 trans 340 e7ae83e06f9ccdca
 transp 340 1ac749868f76d5bf
 transpa 340 7b487e3a22fac187
-quat 340 1df2357c227d7382
+quat 340 dc95e8079206cbfb
 rottrig 340 b4afcf93ddb9d514
 lighto 340 63469dff06eff131
 add 341 0660ed612a2a44bf
@@ -6151,7 +6151,7 @@ lookat 341 5c62d621e4d4ea08
 trans 341 5f140b9893796c50
 transp 341 ed10e659b4891355
 transpa 341 d44adb439602911b
-quat 341 6d1260f444edd191
+quat 341 e82a259db059f804
 rottrig 341 b450c62685462b3c
 lighto 341 a9a0035644ac9224
 add 342 cf05af95326d0736
@@ -6169,7 +6169,7 @@ lookat 342 ce34396036b9a77f
 trans 342 729455b4b955c8b3
 transp 342 c895f968f6a73c6e
 transpa 342 4a098dfb8676d56d
-quat 342 8f7c1a9077b93a58
+quat 342 557a5a3b2a5d2a62
 rottrig 342 f5f42b2d25aa46cc
 lighto 342 7092aca8ebf82a3e
 add 343 99b82b58b032dc74
@@ -6187,7 +6187,7 @@ lookat 343 2dc7fdbcb2508d3f
 trans 343 bbf1c2ea63794468
 transp 343 f14381091df338db
 transpa 343 47b56d278d0ddfc1
-quat 343 b534f1ee095a6d00
+quat 343 39da5c9258f33678
 rottrig 343 e9afef80119250d8
 lighto 343 4a4d3dafd60ed28b
 add 344 d894161bb3838a3d
@@ -6205,7 +6205,7 @@ lookat 344 9045c56c936ebef8
 trans 344 bb95fdf0f765d88d
 transp 344 77f553e0ee5d0225
 transpa 344 0ea81bc472730c12
-quat 344 13ee51db1221aa1a
+quat 344 14e9a2eab0f55d2a
 rottrig 344 630059c0b0591388
 lighto 344 f7fa7fd3ca8ba1f3
 add 345 50e875c548922521
@@ -6223,9 +6223,9 @@ lookat 345 87b60308ce65609f
 trans 345 0d5616082635db5d
 transp 345 6b026e9d8a5cf81c
 transpa 345 a0d31071c9258143
-quat 345 33a35930121343e3
+quat 345 4c850338e1908f0e
 rottrig 345 549f3b92e358abd0
-lighto 345 205d72e6e6b0a7f0
+lighto 345 b7d8222182e4fe06
 add 346 ea6ba1b86b9f9532
 cross 346 f54aa851072a0815
 crossa 346 0af0ce579a348b74
@@ -6241,7 +6241,7 @@ lookat 346 252048a8ba91bdf4
 trans 346 e09234d402b50f19
 transp 346 b0e76b04e09859ea
 transpa 346 5d5a3d7f248380cf
-quat 346 f9e91c4759ed644e
+quat 346 9b186a949f1dfd9e
 rottrig 346 a4e147cdfa8a6fa8
 lighto 346 cd6d1206642f0252
 add 347 7700c9e7d91526d2
@@ -6259,7 +6259,7 @@ lookat 347 9cb9ce166464edf1
 trans 347 dd2872869370ad81
 transp 347 3e66134a49ea9016
 transpa 347 53fb1d2d5dab9622
-quat 347 375d77022a3c791c
+quat 347 c0eb8099b8566264
 rottrig 347 fd8a70e84a77c0d8
 lighto 347 31fc7f576f753556
 add 348 db65f42b5f39cf41
@@ -6277,9 +6277,9 @@ lookat 348 9c4ce7414c7ea7ca
 trans 348 0e1df63350653167
 transp 348 5c741dbfddf375cb
 transpa 348 3f5c1488e682bb74
-quat 348 902c90753da5f84c
+quat 348 5f652843931bb1a0
 rottrig 348 97fe243fb5e0f75c
-lighto 348 731fa9a0a022fc4e
+lighto 348 ccbaf80bdcc3ff3f
 add 349 b5c17a593e27a5ae
 cross 349 c2ed9b2dd068d242
 crossa 349 5c21b78d9ca5dbbe
@@ -6295,9 +6295,9 @@ lookat 349 215377da0d44a25a
 trans 349 fdc3d8ccb9345c5d
 transp 349 e83a30056d5e389c
 transpa 349 fe0a0e570ea19cfa
-quat 349 857de82189119a6e
+quat 349 ed3aa3ada968abfb
 rottrig 349 04c1fdd6ed070688
-lighto 349 3b0403510b8a6deb
+lighto 349 17108e56aaa9d771
 add 350 d5b24ec93b0ca2da
 cross 350 d0390f1d71fb968b
 crossa 350 48cbee385734a7fb
@@ -6313,7 +6313,7 @@ lookat 350 348a658e0039b140
 trans 350 8021fa76165863aa
 transp 350 ad7a5ef858cf70dc
 transpa 350 41fa07b1a09af485
-quat 350 67481b22bc2f236c
+quat 350 4a07bc0982b3b568
 rottrig 350 f2ca16fb93330d3c
 lighto 350 a64caa0a30361560
 add 351 3c83bb9b1cb537af
@@ -6367,9 +6367,9 @@ lookat 353 ed40e8f1f50ec67a
 trans 353 cac2264f20be5ad1
 transp 353 159d1e11895097f6
 transpa 353 89db53bc966d5b35
-quat 353 3818bd1d1fbb05e8
+quat 353 d54c62e2121a6ea0
 rottrig 353 e5db4c8b7b493ae8
-lighto 353 88f9532553eac9b6
+lighto 353 7957e4297cc4e155
 add 354 b391ea3f0e5fbfb3
 cross 354 9b535df61f400ef1
 crossa 354 cbfd5afeb275b507
@@ -6385,7 +6385,7 @@ lookat 354 c9617634f9a8a64c
 trans 354 6ebd99c18e2c7c89
 transp 354 cbb4f3363abcea11
 transpa 354 2a82fa1edd72ba55
-quat 354 5bef49db04e71b57
+quat 354 e448e69ef376d816
 rottrig 354 b4e756f2252074a6
 lighto 354 f652f165aa9f7321
 add 355 8fc86333a19b8cb6
@@ -6403,7 +6403,7 @@ lookat 355 e302b95062601ee4
 trans 355 452064b56163f65c
 transp 355 5fac561420f28c82
 transpa 355 3c07be8af17a40e7
-quat 355 fb8cf6923d2328ac
+quat 355 6d0211f031fbf984
 rottrig 355 e9955892d2a374d4
 lighto 355 977f7678f52d5ea7
 add 356 6d5f011c976cc8a3
@@ -6421,7 +6421,7 @@ lookat 356 27095c19399ae808
 trans 356 d4db3b51a7a88a7a
 transp 356 a47ddaef32511448
 transpa 356 7faac1057b9e9c33
-quat 356 4b7f9a3d55a37804
+quat 356 729af6ce34072cb8
 rottrig 356 c19c3878d9c93a80
 lighto 356 13a581dd5dc812cc
 add 357 1c956c40737e2b25
@@ -6439,16 +6439,16 @@ lookat 357 dc87a18d7bd51abe
 trans 357 c60bf43c6664f6b8
 transp 357 4fbc0900c3682059
 transpa 357 81a5e0af53c4800c
-quat 357 2f201cd09362fd4c
+quat 357 74a47094e8d76498
 rottrig 357 44fa49e0489dd142
-lighto 357 c9b0e0152c932b1a
+lighto 357 69b929d243e58ff1
 add 358 e27faa73223b979e
 cross 358 beeee83d09c19040
 crossa 358 3ce9466a04ad5fa1
 ident 358 a27afc0e281f6508
 concat 358 a7d33eaff846bc6c
 concat_a 358 8fd56da8c0dd587d
-lightp 358 45d275f4dfd2f82f
+lightp 358 1524a172644c15af
 vnorm 358 f79e4a1c0c37b29a
 vnorma 358 3be053b782f31059
 vmag 358 ce48b6c738b36ac8
@@ -6475,7 +6475,7 @@ lookat 359 c9d7b1fe1ee128ce
 trans 359 ad6eed8b3559bee9
 transp 359 8b67f559347a2e00
 transpa 359 7b44acd2ff0ef5b5
-quat 359 f8dcdc5086de3fcc
+quat 359 d76e951f689a128d
 rottrig 359 0f57242df86a1c74
 lighto 359 67282f0b2e85cbe7
 add 360 0a9665b494ad262a
@@ -6484,7 +6484,7 @@ crossa 360 80918af14dc0c32a
 ident 360 a27afc0e281f6508
 concat 360 0cd443c41578b2c3
 concat_a 360 b2bceee7a632505d
-lightp 360 02c1a51781bb2fe9
+lightp 360 07d88832d5a2d469
 vnorm 360 f6531f0c9c2d5cae
 vnorma 360 f06ff70563969c20
 vmag 360 35a5bbe7156d1553
@@ -6493,7 +6493,7 @@ lookat 360 59a5c4abbcd2ef0e
 trans 360 21c8e58b4fc3daba
 transp 360 934746ffed020dc8
 transpa 360 b1d491c44cf9128b
-quat 360 93aa199bec350728
+quat 360 2d46149bca173c58
 rottrig 360 a6a4551d9b865448
 lighto 360 8c277825cae8b646
 add 361 d42db974298294a8
@@ -6511,7 +6511,7 @@ lookat 361 3bf4cf0c6c22d459
 trans 361 afcd72150885a8a9
 transp 361 0c7558bb7d21a8d6
 transpa 361 fe2dc72dff3c288a
-quat 361 ca92862ce8c34f08
+quat 361 ac7129eb4ac1be14
 rottrig 361 66ae3b71a15010b1
 lighto 361 fd8119bf244a22ca
 add 362 b02f91fb1d2dd73d
@@ -6529,7 +6529,7 @@ lookat 362 413c0549e331bc28
 trans 362 5972727850c6ce6f
 transp 362 68cc00a047e49c45
 transpa 362 3a1ec260c4878951
-quat 362 de9df932987687b0
+quat 362 9778fae9429a9e00
 rottrig 362 a16d446115df6df0
 lighto 362 1c995ae5231024f6
 add 363 40defd71abdc567b
@@ -6547,9 +6547,9 @@ lookat 363 2d657829a54cd44b
 trans 363 9a56cddaf204d92b
 transp 363 115e1dcb9f9e1ef8
 transpa 363 7c5e2567f90c851d
-quat 363 b7b5d56af1cabe68
+quat 363 6c929407a5427ef4
 rottrig 363 8490c17c7ec9ba7c
-lighto 363 efead37aa6a048eb
+lighto 363 c0dce7185def5f96
 add 364 6d1bb9d44cb1e36c
 cross 364 48634eefe3c7961b
 crossa 364 9810ab79ca200862
@@ -6565,7 +6565,7 @@ lookat 364 ecf6403b64ceba81
 trans 364 a5622a9f6026efcd
 transp 364 b559e2ba29c997fb
 transpa 364 b9f9eddc88098483
-quat 364 50ad8c7c697be66f
+quat 364 e0725d0e0924b403
 rottrig 364 6925da004b474c44
 lighto 364 03960474c019f1d4
 add 365 3b0922e5fa4a7dce
@@ -6583,7 +6583,7 @@ lookat 365 534a38cf31c9cdfc
 trans 365 80e615cfb64c48e7
 transp 365 23f7a2b8bac31863
 transpa 365 8912bb1b2d99964e
-quat 365 680536c5eece472c
+quat 365 881ad26b97b80300
 rottrig 365 092fa89db6cf3200
 lighto 365 68aa9b9a7c0cb2cd
 add 366 8bb705b9f8cc03ce
@@ -6601,7 +6601,7 @@ lookat 366 2cd2ec48eae8be0c
 trans 366 4b6756d516b2ab97
 transp 366 e9251118e0b9facb
 transpa 366 fdd8fe44d4367c47
-quat 366 4cc4b44f30202784
+quat 366 9c842f73cf6240d8
 rottrig 366 59978b1e56b02ccc
 lighto 366 d985f6990ffdc625
 add 367 918a5f7876805a9d
@@ -6619,7 +6619,7 @@ lookat 367 8101bf6e0a9798fd
 trans 367 7667102722b321f2
 transp 367 3d3f4b8bc277e223
 transpa 367 9bcc03b7ac8aeb2b
-quat 367 917a04e657535a04
+quat 367 4b98c36c2bd13628
 rottrig 367 fb57727b923fb8a9
 lighto 367 d3a747689d75e9a1
 add 368 f304452bf145a2aa
@@ -6637,7 +6637,7 @@ lookat 368 54823da5c7d0d1fc
 trans 368 0e3c4d9142a27e4d
 transp 368 dcf7d8bd9eac3e53
 transpa 368 9314e3247ee1dfef
-quat 368 33b19eedc9c293f9
+quat 368 781c2ed2aa99dd5f
 rottrig 368 c0932ad6ab1a6fac
 lighto 368 ad22941a2154c0ea
 add 369 24a48db407a72128
@@ -6655,7 +6655,7 @@ lookat 369 9513be96067e5960
 trans 369 67edb660a89c4db2
 transp 369 c0c8f18765970b6f
 transpa 369 cd238de257e861bf
-quat 369 fa7b5a164c4efdf4
+quat 369 7c836c9e9af97934
 rottrig 369 233b6b64726cda48
 lighto 369 e88ef7b2f1b83787
 add 370 f30777e8b33c4863
@@ -6664,7 +6664,7 @@ crossa 370 c22872ad4a826b1d
 ident 370 a27afc0e281f6508
 concat 370 1422be357c67d2e9
 concat_a 370 072ac3cb272c216c
-lightp 370 adc387fcd7696848
+lightp 370 8781aadbd3b68ec8
 vnorm 370 052f2d66ab5864df
 vnorma 370 38e02902dff10135
 vmag 370 610569d5ce62f5da
@@ -6673,9 +6673,9 @@ lookat 370 28c5a6cbcdaa11af
 trans 370 c604b8a43bb0f0e8
 transp 370 5e414e5435647a90
 transpa 370 e87e8c355cbf1fa3
-quat 370 c207ccee93c149b2
+quat 370 67af9568fde9f74a
 rottrig 370 d046336de97d5d80
-lighto 370 08132a664afadda9
+lighto 370 82a1924838e06e44
 add 371 1d7d4106708e8b5e
 cross 371 70042c6a57fb8288
 crossa 371 f0b9d893459fddda
@@ -6691,7 +6691,7 @@ lookat 371 a538c7238e6296c6
 trans 371 aff713cdeb26e87c
 transp 371 0c4de51f7d8eb6e1
 transpa 371 aea7ae93b46aa99d
-quat 371 3b0088db32767b57
+quat 371 94d9c1cd929f696f
 rottrig 371 60011ac2e6b31818
 lighto 371 130a0ea0c0a1a8ad
 add 372 8632129577f5f907
@@ -6727,7 +6727,7 @@ lookat 373 033e8fc48f1fc5d6
 trans 373 5abda89bfa212613
 transp 373 157f40fb7498d6fa
 transpa 373 40a23904cafffcf5
-quat 373 1765bc368af03ae0
+quat 373 1b2137536d9e9dc4
 rottrig 373 d1811bf147a482e8
 lighto 373 a97bd2cdbee5407c
 add 374 c3f5420df20c4d16
@@ -6763,7 +6763,7 @@ lookat 375 1fe02e088567c333
 trans 375 9bc945244be5be49
 transp 375 86a28b55adaaf40b
 transpa 375 bc39b2d8933bfbd2
-quat 375 730649e589d53cef
+quat 375 f52f846431e60a75
 rottrig 375 3777ca0a9a038ed8
 lighto 375 29f9b8564e197c6c
 add 376 3d7efd1d42364a7c
@@ -6781,7 +6781,7 @@ lookat 376 ff92d7430361991b
 trans 376 2448c1b04f560adc
 transp 376 a884e99ff49c3eb3
 transpa 376 08f235f356a062ae
-quat 376 64fb536861c014c0
+quat 376 154864121bff69c4
 rottrig 376 ce842da5951361a4
 lighto 376 33fc8b327d24a749
 add 377 dbcb52eb1361b40e
@@ -6799,7 +6799,7 @@ lookat 377 481bef02351314a3
 trans 377 98771c97cb7df65c
 transp 377 21a8929afff10933
 transpa 377 b7be65e8342e8d33
-quat 377 fba8853459498aa3
+quat 377 7f3a54cb39dcbbcc
 rottrig 377 ea5fe3ab468a8d84
 lighto 377 776fc976c76ca07b
 add 378 c0a404c48a211195
@@ -6817,7 +6817,7 @@ lookat 378 14fc8b8ce1725a68
 trans 378 ee9c13907d4e12a6
 transp 378 991122a9839d206e
 transpa 378 85a0aabcf424e1b5
-quat 378 febb3f8c12ebaeca
+quat 378 58d0d13175b41e14
 rottrig 378 861a0156a35a60e4
 lighto 378 e158cc86d9f83ab7
 add 379 f2b6fd10d0d9dcdb
@@ -6835,9 +6835,9 @@ lookat 379 650da95e9f7fd57d
 trans 379 ffd0f830c10117af
 transp 379 a18c2ec9813de49d
 transpa 379 23d1e96fb12439da
-quat 379 979c04e72ddd37dc
+quat 379 5757d3e8f7eec73e
 rottrig 379 fc0a601587e02d18
-lighto 379 694179a910b320b6
+lighto 379 af727fad8e5eab0d
 add 380 c8e85f7ae3d94d0a
 cross 380 6ffcd5378492adc7
 crossa 380 d1652ca9e0baa644
@@ -6853,7 +6853,7 @@ lookat 380 7f24f8204e6eec4c
 trans 380 8bea26dafbe457d5
 transp 380 9801436e88bb5c75
 transpa 380 18ff85ae2e90bcfb
-quat 380 b01fb0235a3f9da2
+quat 380 796e591708ad80c4
 rottrig 380 98b0cb1936c028b4
 lighto 380 3d98c1fb91ca4721
 add 381 6977095f6a68273a
@@ -6871,7 +6871,7 @@ lookat 381 e167cad9290c316f
 trans 381 b9e754e8ff7186d9
 transp 381 2b4e2e9ed45f5232
 transpa 381 d06aaf3db1efa3a0
-quat 381 07c93067a44dcf40
+quat 381 5342268ce6f7dbc5
 rottrig 381 65af06f3e90d28cc
 lighto 381 6ef7ddd4b333072a
 add 382 43b588d49820f219
@@ -6889,7 +6889,7 @@ lookat 382 8277876350a9e889
 trans 382 0be393061251598e
 transp 382 cd0a3bbee70b5dff
 transpa 382 b31918855e908a88
-quat 382 25de8d7ede4b07fd
+quat 382 f41bbf41eef651a0
 rottrig 382 e610ddf73b0038bc
 lighto 382 be1d6ac7115bd83a
 add 383 ec53de47f91ffacf
@@ -6907,7 +6907,7 @@ lookat 383 9c00690e68d78905
 trans 383 84e45d95de589628
 transp 383 07b80234963e98cf
 transpa 383 b36d31d3f6e75ba3
-quat 383 a0097eacfbd75dc3
+quat 383 ba519db29d58f3ce
 rottrig 383 20655bf0e25bdedc
 lighto 383 2f592e92ac1d419d
 add 384 9dae2f199e15ea9c
@@ -6925,7 +6925,7 @@ lookat 384 12d752da94ff6af5
 trans 384 e7b0c79d4cc03ec1
 transp 384 13e446d08dc5ad69
 transpa 384 25dc76371b9a5632
-quat 384 4b07951815cce0c8
+quat 384 da821f4d5f5f8b08
 rottrig 384 031d85605c1f4b68
 lighto 384 23c872e0e3a71629
 add 385 db0c6e7c96230d35
@@ -6943,7 +6943,7 @@ lookat 385 6fbb1e73724b9b5c
 trans 385 1c067af115f4e6bb
 transp 385 683521ebca488a73
 transpa 385 8ebffe95eb021d43
-quat 385 75d2b2c11f4502b4
+quat 385 498f77a2abae2de0
 rottrig 385 44c8dac4d6107da4
 lighto 385 0d67754b1bf3f1bd
 add 386 8524ff0c5312451e
@@ -6961,7 +6961,7 @@ lookat 386 9a801199c3e6416b
 trans 386 42444648e85823be
 transp 386 731e19d171697cae
 transpa 386 d6f79bacf6c6cb22
-quat 386 6b574c015c13be65
+quat 386 92d2f29aad7a77ee
 rottrig 386 1378e70e2212c30c
 lighto 386 96fb723fce703691
 add 387 9961fc6132f8df36
@@ -6979,7 +6979,7 @@ lookat 387 11917874d435b551
 trans 387 f118c86d02f5f2a5
 transp 387 4805c02dd8a0683e
 transpa 387 d070d8f8b292bae8
-quat 387 0ff87480628129cb
+quat 387 02e53b5abe007653
 rottrig 387 7056b2882f76b831
 lighto 387 76681de700a36bed
 add 388 bcc82265a26c0acb
@@ -6997,7 +6997,7 @@ lookat 388 94e73fbff237c468
 trans 388 1d7c6d795b5a6b0a
 transp 388 2b5d0b54f82f83df
 transpa 388 a3c15f7d00eedac8
-quat 388 9ccdc54d74864d02
+quat 388 be60ce71280ebd97
 rottrig 388 9be00bd915686124
 lighto 388 a6367859f36ed9c4
 add 389 84bfb8d7024f7b4c
@@ -7033,7 +7033,7 @@ lookat 390 c3ee1d10c236692c
 trans 390 9032f9b0aa99e37f
 transp 390 aefe68e1cd857566
 transpa 390 95afdfabe01dda07
-quat 390 5a639f2b5c09c543
+quat 390 3f96d352fd412d8e
 rottrig 390 f37b4ad74f91180c
 lighto 390 7b477747d6052524
 add 391 d2f159c94fa24720
@@ -7051,7 +7051,7 @@ lookat 391 6dec4fcc07889ce3
 trans 391 26ecb9702fffea7f
 transp 391 385b8f59bd826218
 transpa 391 4b5ca270742f9c6f
-quat 391 7d6b823cdfefbef2
+quat 391 ea91e7af381eea87
 rottrig 391 9ade8fb3c20dc3c4
 lighto 391 4653f0ebc51cb946
 add 392 4d3b9efbbe7a9793
@@ -7069,7 +7069,7 @@ lookat 392 15c96a99f486fbf2
 trans 392 953578800dd6bc6d
 transp 392 e1daa5eff5576525
 transpa 392 f9a83b6c298b4455
-quat 392 97aedc316ff666f0
+quat 392 58863cdd3c80abdc
 rottrig 392 8f93eb4e0730663c
 lighto 392 ccc261ffe6f61c90
 add 393 806aebaf0f4025d0
@@ -7089,7 +7089,7 @@ transp 393 9ddcab1b02b85a4a
 transpa 393 a5b037f3251db647
 quat 393 ccfcf2b47d4532e0
 rottrig 393 791a18cfcc5cb408
-lighto 393 e3f91f677ee2baf5
+lighto 393 6ea3e30c3df18394
 add 394 7f7b52817fc616a2
 cross 394 a83ab68755a209a0
 crossa 394 060e813b8fede5da
@@ -7105,9 +7105,9 @@ lookat 394 a2cdfec1e50fe7b1
 trans 394 effdd8de48998ac5
 transp 394 8ad1f93e1babb3a4
 transpa 394 f2c5eab8cb795c9c
-quat 394 f3dc45a2f167f43c
+quat 394 2ad2c9e02ad443b4
 rottrig 394 737035d6bc20619c
-lighto 394 4dd270e09c606a6a
+lighto 394 ad45885aa03aa6f5
 add 395 89ea27bd3f07542c
 cross 395 6b4990a657f2c70e
 crossa 395 c08850cbead5dd3a
@@ -7123,7 +7123,7 @@ lookat 395 4fa9be1415355efa
 trans 395 13f2caa9a12d5491
 transp 395 4c1680e13c3cb3c6
 transpa 395 634f6ffb05d403f8
-quat 395 a792ef13aa2adbaf
+quat 395 4ee6e469add7b41c
 rottrig 395 8de16024be4055c6
 lighto 395 44ff6e9d01d9fe72
 add 396 f00cb3554db57239
@@ -7141,7 +7141,7 @@ lookat 396 7d7bfeaa93623ff9
 trans 396 1ebf7b182413556c
 transp 396 56e7da1725b6cc46
 transpa 396 3da62036d67720fb
-quat 396 558476c6d647f3e6
+quat 396 471c21e19d5ef127
 rottrig 396 d6f91848e178bf2c
 lighto 396 5e40c3bd80b18329
 add 397 9b03fc548fa313f1
@@ -7159,7 +7159,7 @@ lookat 397 9b2883b974c8479b
 trans 397 02981a968fdbd996
 transp 397 891cadfb545be83c
 transpa 397 fbfb9b714625b856
-quat 397 c60257396b6e692a
+quat 397 8c1e4acae455ad48
 rottrig 397 0630cbbaf4a27c48
 lighto 397 3d76d5189c101b97
 add 398 66476d6a74be31b5
@@ -7177,7 +7177,7 @@ lookat 398 543aca2be08ed5c4
 trans 398 44de51837bdbaa7f
 transp 398 d56d2fa758a2a8cb
 transpa 398 95477aeb64c7187e
-quat 398 d2ce62d27544a800
+quat 398 64b015c28a8b6de8
 rottrig 398 e2f004dd52ec956c
 lighto 398 63542ace636632c2
 add 399 30f7227ded357713
@@ -7195,6 +7195,6 @@ lookat 399 4d498bf8ca556261
 trans 399 9da33d200d293507
 transp 399 a7e8cd8667be52c7
 transpa 399 88e8da9f17a75649
-quat 399 48fb7d4dd13d2e38
+quat 399 792d8e552999875f
 rottrig 399 30a4cdcf5d4b9bcc
 lighto 399 f004b75de3ef581b

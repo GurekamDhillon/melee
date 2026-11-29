@@ -2,6 +2,11 @@
 //! gwtool lowering; expected values in tests/data/ftdmgfall.txt; regenerate with
 //! `python rust/melee_fighter/gen/cref/run.py ftdmgfall`): the ftCo_DamageFall.c model-shift
 //! leaves and ftparts.c table lookups of src/ftdmgfall.rs. Fill order matches the C driver exactly.
+//!
+//! Re-based on retail (docs/rust-port/notes/staletests.md): 18 op 1 / op 2 lines of the expected file hold the
+//! engine's value, not the C's. calcShift is inlined in retail ftCo_80090594 as `fmadds; fctiwz; sth`, so a negative
+//! (or 2^31..) shift stores the low 16 bits of fctiwz's i32; the x86 C (gwtool's float->u16 via a u32 saturation)
+//! stored 0. Regenerating the file from the C brings the stale lines back.
 #![allow(static_mut_refs)]
 
 use melee_fighter::ftdmgfall as m;
@@ -95,6 +100,9 @@ fn ftdmgfall_matches_c() {
         h::FT_80081DD4 = Some(|g| { t(1); t((g == GO_PTR) as u32) });
         h::PLAY_SFX = Some(|_, id, vol, pan| { t(2); t(id as u32); t(vol as u8 as u32); t(pan as u8 as u32) });
         h::FT_80084DB0 = Some(|g| { t(3); t((g == GO_PTR) as u32) });
+        // ftCo_DamageFall_Phys calls ft_80084DB0 through its TU's ext table (retail: `bl ft_80084DB0`), not through
+        // hooks::FT_80084DB0: the C driver's stub records that call, so the test records it the same way (op 6)
+        melee_fighter::tu::ftCo_DamageFall::ext::hook::ft_80084DB0 = Some(|g| { t(3); t((g == GO_PTR) as u32) });
         h::FT_800889F4 = Some(|_, a| { t(4); t((a == SFXA_PTR) as u32) });
     }
     let mut f: Box<Fighter> = Box::new(Fighter::zeroed());

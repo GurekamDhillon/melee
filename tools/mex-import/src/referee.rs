@@ -396,23 +396,27 @@ impl Referee {
         let mut mem = RefMem { regions, global_reads: BTreeSet::new(), bad_store: None, init: false };
         let mut cpu = Cpu::default();
         let (mut gi, mut fi) = (3usize, 1usize);
+        // integer arguments past r10 go to the caller's parameter area, 8(r1) on (PPC EABI)
+        let sp = STACK_BASE + STACK_SIZE - 0x100;
         for a in &call.args {
-            match a {
-                CArg::I(v) => {
-                    cpu.gpr[gi] = *v;
-                    gi += 1;
-                }
-                CArg::P(p, ..) => {
-                    cpu.gpr[gi] = guest_of(*p).unwrap();
-                    gi += 1;
-                }
+            let v = match a {
+                CArg::I(v) => *v,
+                CArg::P(p, ..) => guest_of(*p).unwrap(),
                 CArg::F(v) => {
                     cpu.fpr[fi] = (f32::from_bits(*v) as f64).to_bits();
                     fi += 1;
+                    continue;
                 }
+            };
+            if gi <= 10 {
+                cpu.gpr[gi] = v;
+            } else {
+                let o = (sp + 8 + 4 * (gi as u32 - 11) - STACK_BASE) as usize;
+                mem.regions[nbase].bytes[o..o + 4].copy_from_slice(&v.to_be_bytes());
             }
+            gi += 1;
         }
-        cpu.gpr[1] = STACK_BASE + STACK_SIZE - 0x100;
+        cpu.gpr[1] = sp;
         cpu.gpr[2] = R2;
         cpu.gpr[13] = R13;
         cpu.lr = 0; // returning to 0 (outside the text) ends the run

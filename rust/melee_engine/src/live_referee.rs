@@ -78,6 +78,8 @@ struct FnStats {
     data_reads: BTreeSet<String>,
     gecko_reads: BTreeSet<u32>,
     pad_stores: u64,
+    /// per Gecko insert (its C2 hook) whose block retail ran in a call: (calls, compared, matched)
+    ins: BTreeMap<u32, (u64, u64, u64)>,
 }
 
 /// How a retail run ended.
@@ -102,6 +104,10 @@ struct Open {
 }
 
 struct St {
+    /// the Gecko list's C2 inserts (hook, block start, block words), by block start
+    inserts: Vec<(u32, u32, u32)>,
+    /// the inserts whose block the current (last) retail run executed
+    ins_run: BTreeSet<u32>,
     img: Vec<Img>,
     syms: Vec<Sym>,
     funcs: Vec<(u32, u32, usize)>,
@@ -245,6 +251,13 @@ pub fn init(gecko: &[u8]) {
     let rep = mex_import::gecko::apply(&mut dol, &codes);
     let gecko_desc = format!("gecko={mode} codes={} writes={} inserts={} outside={} skipped={}", codes.len(), rep.writes, rep.inserts.len(), rep.outside.len(), rep.skipped.len());
     let gecko_area = dol.sections.iter().find(|s| s.addr == mex_import::gecko::AREA_BASE).map(|s| (s.addr, s.addr + s.bytes.len() as u32)).unwrap_or((0, 0));
+    // MELEE_REFEREE_INSERTS=1: the C2 table (hook, block as gecko-area offset, words), to name the insert behind a
+    // "gecko-area+N" address in a report
+    if std::env::var_os("MELEE_REFEREE_INSERTS").is_some() {
+        for (hook, start, n) in &rep.inserts {
+            eprintln!("livereferee: insert C2 {hook:08X} block gecko-area+{:#x} words {n}", start.wrapping_sub(gecko_area.0));
+        }
+    }
     let (mut img, mut text) = image(&dol, &syms);
     // Slippi's helpers injected below .text (FN_ShouldRecord at 0x80005604, FN_CaptureSavestate / FN_LoadSavestate at
     // 0x80005608 / 0x8000560C, AdjustNullCharID at 0x80005694; Recording.s, list_netplay.json): the Gecko list writes
@@ -350,6 +363,12 @@ pub fn init(gecko: &[u8]) {
             name_cache: HashMap::new(),
             copy_next: COPY_BASE,
             ucf084_buf: rep.inserts.iter().find(|i| i.0 == 0x8006_B460).map(|i| i.1 + 4),
+            inserts: {
+                let mut v = rep.inserts.clone();
+                v.sort_by_key(|i| i.1);
+                v
+            },
+            ins_run: BTreeSet::new(),
             init_written: Default::default(),
         });
     }
@@ -620,6 +639,9 @@ fn name_of(p: usize) -> Option<&'static str> {
         if let Some((nm, &a)) = sym.as_ref().and_then(|nm| s.by_name.get_key_value(nm.as_str())) {
             n = Some(leak(nm));
             s.retail_fn.entry(p).or_insert(a);
+        } else if std::env::var_os("MELEE_REFEREE_FNLOG").is_some() {
+            // a native code pointer with no retail name: the exe symbol it starts in
+            eprintln!("livereferee: code pointer {p:#x} has no retail name (exe symbol {sym:?})");
         }
     }
     s.name_cache.insert(p, n);
@@ -1925,6 +1947,7 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
     cpu.lr = 0;
     cpu.pc = addr;
     s.space.journal = Some(vec![]);
+    s.ins_run.clear();
     let mut m = Machine::new_gekko(boot_gqr(cpu));
     let mut br = TextOnly(s.text.clone());
     let mut n = 0u64;
@@ -1978,6 +2001,15 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
             }
         }
         n += 1;
+        if ip >= s.gecko_area.0 && ip < s.gecko_area.1 {
+            // the insert block holding ip (blocks sorted by start)
+            let k = s.inserts.partition_point(|i| i.1 <= ip);
+            if let Some(&(hook, start, words)) = k.checked_sub(1).and_then(|k| s.inserts.get(k)) {
+                if ip < start + 4 * words {
+                    s.ins_run.insert(hook);
+                }
+            }
+        }
         let mut live = Live { s, nc: None, data_reads: std::mem::take(&mut data_reads), gecko_reads: std::mem::take(&mut gecko_reads) };
         let w = match live.fetch(ip) {
             Ok(w) => w,
@@ -2039,6 +2071,9 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
     e.pad_stores += s.space.pad_stores as u64;
     e.data_reads.extend(data_reads);
     e.gecko_reads.extend(gecko_reads);
+    for h in &s.ins_run {
+        e.ins.entry(*h).or_default().0 += 1;
+    }
     if let ROut::NotCheckable(why) = &out {
         e.notcheck += 1;
         let k = e.reasons.entry(why.clone()).or_insert((0, fr));
@@ -2427,6 +2462,11 @@ fn post(_t: usize, ret: Ret) {
     }
     let e = s.stats.entry(o.name).or_default();
     e.compared += 1;
+    for h in &s.ins_run {
+        let c = e.ins.entry(*h).or_default();
+        c.1 += 1;
+        c.2 += mism.is_empty() as u64;
+    }
     if let ROut::Boundary { name, .. } = &o.out {
         *e.boundary.entry(name.to_string()).or_default() += 1;
     }
@@ -2484,6 +2524,10 @@ pub fn report() {
         if !e.gecko_reads.is_empty() {
             let v: Vec<String> = e.gecko_reads.iter().take(16).map(|a| format!("{a:08X}")).collect();
             out += &format!("G\t{name}\tgecko-area loads: {}\n", v.join(","));
+        }
+        // X: a Gecko insert whose block retail ran inside this function's checks (the evidence that a code was run)
+        for (h, (c, k, m)) in &e.ins {
+            out += &format!("X\t{name}\tinsert C2 {h:08X}\tcalls {c}\tcompared {k}\tmatch {m}\n");
         }
     }
     for (a, (t, n)) in &s.cov {

@@ -300,6 +300,9 @@ pub fn init(gecko: &[u8]) {
         space.layouts.add_record("TextWrapper", 0x20, core::mem::size_of::<TextWrapper>(), f);
     }
     space.layouts.union_pick = Some(union_pick);
+    // Item.xC74: a Struct2070 word kept in GC byte order (ftColl_80077464 copies fp->x2070.x2070_int there, item.c reads it
+    // back into xD90): its bytes map raw (ftColl_80077464 mismatched with every byte swapped)
+    space.layouts.raw_field = Some(|rec, off| rec == "Item" && off == 0xC74);
     unsafe {
         ST = Some(St {
             img,
@@ -962,18 +965,6 @@ unsafe fn sync(s: &mut St) {
         match sp.add_native(Some(0x8047_9D58), "gm_80479D58_t", g) {
             Ok(_) => s.synced.push((0x8047_9D58, 0x40, "gm_80479D58")),
             Err(e) => once(&format!("gm_80479D58: {e}")),
-        }
-    }
-    // mnCharSel_804D6CF4 (.sbss, a CSS flag byte the Slippi inserts in grStadium_801D4548 read): the engine's byte in
-    // place (raw), found through mncharsel.rs's oracle table (the static is private to that TU)
-    {
-        static CSS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-        let p = *CSS.get_or_init(|| {
-            melee_modes::tu::mncharsel::oracle_globals().iter().find(|g| g.name == "mnCharSel_804D6CF4").map_or(0, |g| g.addr as usize)
-        });
-        if p != 0 {
-            sp.add_raw(0x804D_6CF4, p as *mut u8, 1);
-            s.synced.push((0x804D_6CF4, 1, "mnCharSel_804D6CF4"));
         }
     }
     // engine counters the fighter / item hit code reads and writes: native words in place (journaled)

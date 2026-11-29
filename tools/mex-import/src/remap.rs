@@ -87,6 +87,9 @@ pub struct Layouts {
     /// host names a word union's member (`union_pick`): a byte or halfword access to a per-state union is a u8 / u16
     /// field at its natural native offset, not a slice of a little-endian word.
     pub access: core::cell::Cell<u32>,
+    /// The host's list of scalar fields kept natively in GC byte order (record, the field's GC offset): byte k maps
+    /// to native byte k. The DOL referee: Item.xC74, a punned Struct2070 word (ftColl_80077464 copies x2070_int there).
+    pub raw_field: Option<fn(&str, u32) -> bool>,
 }
 
 /// Where one GameCube byte of a record lives natively.
@@ -116,7 +119,7 @@ impl Layouts {
             by_name.entry(n).or_insert((sz, f));
         }
         let gc_size = melee_types::GC_RECORDS.iter().map(|r| (r.0, r.1)).collect();
-        Layouts { by_name, gc_size, union_pick: None, access: core::cell::Cell::new(0) }
+        Layouts { by_name, gc_size, union_pick: None, access: core::cell::Cell::new(0), raw_field: None }
     }
     /// Register a record the generated tables do not have (a TU-local struct with its own `gc_layout!`, such as
     /// grpstadium.rs's TextWrapper): its GC size, native size and fields. An existing record is kept.
@@ -175,6 +178,13 @@ impl Layouts {
     /// first member.
     pub fn locate_at(&self, rec: &str, off: u32, obj: Option<*const u8>) -> Loc {
         let Some(&(nsz, fields)) = self.by_name.get(rec) else { return Loc::Mismatch };
+        if let Some(rf) = self.raw_field {
+            if let Some(f) = fields.iter().find(|f| off >= f.gc && off < f.gc + f.ty.gc && matches!(f.ty.kind, Kind::Scalar)) {
+                if rf(rec, f.gc) {
+                    return Loc::Byte(f.nat + (off - f.gc) as usize);
+                }
+            }
+        }
         // The per-character variable unions: their meaning is the owner's (an m-ex fighter's own layout), so they
         // are kept as native little-endian 32-bit words. A guest float or int there reads back as stored, and a native
         // function the guest hands a pointer into one (a Vec3 velocity in fp->mv) sees native floats.

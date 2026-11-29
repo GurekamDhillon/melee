@@ -119,3 +119,41 @@ replay_codes.py):
 Three of the four are on Pokemon Stadium (the old PS rows match at fd090ab7e). These are new games, not re-takes of
 the old ones, so they are new coverage and not regressions. Next: the PS floor line at 4282 (kirby9-fox9_ps_copy) is
 the cleanest lead.
+
+### The three Pokemon Stadium rows: one cause, the monitor's camera aspect (2026-11-29, port/psfloor)
+None of the three is a floor-line or ECB bug. All three are the RNG moving in one frame, through the jumbotron.
+
+**kirby9-fox9_ps_copy** (4282). The floor line is a different transformation. Kirby and Fox both land on line 20 at
+y 0.0074 in the playback. Line 20 is a floor of map joint 3, which only callbacks[4] (grStadium_801D1648) enables,
+so the console picked transformation 4. The engine picked 9 (joint 7, lines 55-70) and stayed on the normal stage's
+line 34 while it sank. Both sides decide at slippi 3744, at the end of the normal-stage countdown (grStadium_801D4548
+case 0, the `HSD_Randi(4)` loop over {3, 4, 6, 9}; this recording has no Preload Stadium Transformations). LCG steps
+from the replay's pre-frame seed to each side's post-frame seed are equal on every frame before 4229 except a few
+isolated ones; 3744 is one of them (6 in playback, 4 in Rust). A Dolphin probe (MELEE_DOLPHIN_NHV1_PROBE_AT on
+HSD_Rand / Randf / Randi) gives the console's order in that frame: the CPU AI's draw, the monitor's `HSD_Randi(200)`
+(grStadium_801D1E20), two `HSD_Randf` in grStadium_801D2A60 (the monitor picks its next mode), then the decision
+(step 4: id 4). The engine did not call grStadium_801D2A60 in that frame, so its decision took step 2 (id 9).
+
+Why grStadium_801D2A60 ran at other frames: the console calls it at 601, 1038, 1929, 2531, 3137, 3744, the engine at
+600, 1202, 1991, ... (most isolated draw-count frames are these). Mode 8 (follow one player) ends early when
+grStadium_801D32D0 says the player's camera-subject bone projects outside the screen. It projects through the main
+camera's CObj with lbVector_WorldToScreen. Probes on both sides at 801D3354 (after the projection) gave the same
+bone position and the same screen y, but screen x differed (288.25 on the console, 298.27 in Rust: the distance from
+the centre x 1.46). The CObj at 801D3340: the console's perspective aspect is 1.2173333 (the camera's authored one).
+The engine's is 1.778752: CObjLoad marks every perspective CObj `view_auto` (TARGET_PC Hor+), and
+HSD_CObjGetProjectionType -> HSD_CObjUpdateView sets the aspect to authored x window scale. So the jumbotron's
+logic depended on the PC window's shape. That is also an online desync between players with different windows.
+
+Fix: grStadium_801D32D0 projects inside `HSD_CObjWithAuthoredView` (melee_runtime tu/cobj.rs: the auto view off and
+the authored aspect for the call, then restored). Rendering is unchanged. A replay's widescreen code still applies: it
+changes the authored aspect in CObjLoad, as the console's CObjLoad hook does.
+
+**marth9-jigglypuff9_ps_items** (5412) and **mario9-pikachu9_ps_pokeball** (2997) match after the same fix. Marth's
+first item difference (slippi 5371, `x70_nudge` sign of two stacked items, it_80271D2C) follows a frame whose draw
+count differs. Its draw-count differences are the same kind of isolated frames as above. Pokeball's Dolphin runs
+disagreeing from 2618 was not needed.
+
+**yoshi9-ness9_fd_items** (10600) is unchanged: Final Destination, no monitor; the earlier verdict (recording only) stands.
+Full regression sweep (1,593 rows, fast build, `hard_desync_sweep.sh` JOBS 2) against a d38b88ed3 baseline (status,
+first_divergence, first_hard): 1,579 the same, 14 better, 0 worse. The 14: the three rows above (diverged/hard -> match)
+and 11 pre-3.0 Gang-Steals Stadium games (tier 2, `old`), diverged -> match. 1,378 -> 1,392 match.

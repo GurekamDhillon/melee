@@ -13,6 +13,9 @@ and every symbol is resolved to the canonical `tu/` item (a function through a `
   src/melee/it/it_3F2F.c  it_803F2F28[118] it_803F3100[118] it_803F4CA8[30] it_803F4D20[30]
 
 A symbol with no canonical item leaves its slot empty and is listed in retail_it_unresolved.txt.  Usage: gen_retail_it.py
+[--referee-only].  `--referee-only` wraps the logic-table callbacks of the committed file for the DOL referee
+(`melee_core::referee_call!`, feature `referee`, which is the plain call otherwise; notes/referee.md 10.8): each is checked
+against retail main.dol on the item's live records.  A full run writes them unwrapped; run --referee-only after it.
 """
 import os, re, sys
 sys.path.insert(0, os.path.dirname(__file__))
@@ -128,5 +131,50 @@ class Gen(r.Gen):
         print(f'{len(self.out)} lines, {len(set(self.unres))} unresolved')
 
 
+# a logic-table callback as the full run writes it: `cabi::c1(|a0| unsafe { let _ = path::Name(cast(a0)); })`, the
+# predicate form `cabi::c1(|a0| unsafe { cast::<_, _, N>(path::Name(cast(a0))) })`, and evt_unk's c2 form
+CB_VOID = re.compile(r'(crate::cabi::c1\(\|a0\| unsafe \{ )let _ = ((?:\w+::)+(\w+)\(cast::<_, _, \d+>\(a0\)\));( \}\)\))')
+CB_PRED = re.compile(r'(crate::cabi::c1\(\|a0\| unsafe \{ )(cast::<_, _, \d+>)\(((?:\w+::)+(\w+)\(cast::<_, _, \d+>\(a0\)\))\)( \}\)\))')
+CB_TWO = re.compile(r'(crate::cabi::c2\(\|a0, a1\| unsafe \{ )let _ = ((?:\w+::)+(\w+)\(cast::<_, _, \d+>\(a0\), cast::<_, _, \d+>\(a1\)\));( \}\)\))')
+LOGIC_FIELDS = {f for f, _, _ in LOGIC}
+
+
+def referee_only():
+    """Wrap the logic-table callbacks of the committed retail_it.rs in place (functions with a retail .text symbol and
+    no referee hook in their own body)."""
+    import gen_retail_ms as ms
+    syms, hooked = ms.referee_names()
+    src = open(OUT, encoding='utf8').read().split('\n')
+    n = skipped = 0
+    for i, l in enumerate(src):
+        m = re.search(r'\]\.(\w+) = Some\(', l)
+        if not m or m.group(1) not in LOGIC_FIELDS or 'referee_call!' in l:
+            continue
+        def ok(name):
+            nonlocal skipped
+            if name in syms and name not in hooked:
+                return True
+            skipped += 1
+            return False
+        a = CB_VOID.search(l)
+        if a and ok(a.group(3)):
+            l = l[:a.start()] + f'{a.group(1)}let _ = melee_core::referee_call!({a.group(3)}, [R(a0, "HSD_GObj")], v, {a.group(2)});{a.group(4)}' + l[a.end():]
+            n += 1
+        b = CB_PRED.search(l)
+        if b and ok(b.group(4)):
+            l = l[:b.start()] + f'{b.group(1)}{b.group(2)}(melee_core::referee_call!({b.group(4)}, [R(a0, "HSD_GObj")], i, {b.group(3)})){b.group(5)}' + l[b.end():]
+            n += 1
+        c = CB_TWO.search(l)
+        if c and ok(c.group(3)):
+            l = l[:c.start()] + f'{c.group(1)}let _ = melee_core::referee_call!({c.group(3)}, [R(a0, "HSD_GObj"), R(a1, "HSD_GObj")], v, {c.group(2)});{c.group(4)}' + l[c.end():]
+            n += 1
+        src[i] = l
+    open(OUT, 'w', newline='\n').write('\n'.join(src))
+    print(f'referee: {n} logic callbacks wrapped, {skipped} not')
+
+
 if __name__ == '__main__':
-    Gen().run()
+    if '--referee-only' in sys.argv:
+        referee_only()
+    else:
+        Gen().run()

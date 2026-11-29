@@ -52,6 +52,44 @@ def family(tu):
     return "other"
 
 
+# What can run in a Slippi online match (the owner's scope, notes/coverage-map.md section 8): items off, so the only
+# items are the ones a moveset creates (ItemKind's character range 48..157 without the Master / Crazy Hand items, and
+# the three regular items Peach's down-B pulls: Bob-omb, Mr. Saturn, Beam Sword); the six legal stages plus the shared
+# ground code; no single-player modes, Pokemon, or the bosses / wire frames / Sandbag / Giga Bowser.
+OFFLINE_FT = r"^melee/ft/(chara|kinds)/ft(MasterHand|CrazyHand|Boy|Girl|GKoopa|Sandbag)/|^melee/ft/chara/ft(masterhand|crazyhand|boy|girl|gkoopa|sandbag)"
+ONLINE_IT_KINDS = ("itbombhei itdosei itsword itmariofireball itkirbycutterbeam itfoxlaser itfoxillusion itlinkbomb "
+                   "itlinkboomerang itlinkhookshot itlinkarrow itnesspkfire itnesspkfirepillar itnesspkflash "
+                   "itnesspkthunderball itnesspkthundertrail itkoopaflame itnessbat it_2ADA itkirbyhammer itfoxblaster "
+                   "itlinkbow itnesspkflashexplode itseakneedlethrown itseakneedleheld itseakvanish itpikachuthunder "
+                   "itmariocape ityoshieggthrow ityoshistar itpikachutjoltground itpikachutjoltair itsamusbomb "
+                   "itsamuschargeshot itsamusmissile itsamusgrapple itseakchain itpeachexplode itpeachturnip "
+                   "itpeachparasol itpeachtoad itpeachtoadspore itnessyoyo itluigifireball itdrmariopill itclimbersice "
+                   "itclimbersblizzard itclimbersstring itzeldadinfire itzeldadinfireexplode itmewtwodisable "
+                   "itmewtwoshadowball itgamewatchgreenhouse itgamewatchmanhole itgamewatchfire itgamewatchparachute "
+                   "itgamewatchturtle itgamewatchbreath itkirbygamewatchchefpan itgamewatchjudge itgamewatchpanic "
+                   "itgamewatchrescue itgamewatchchef itclinkmilk itkirby_2F23 it_2F28 ityoshitongue "
+                   "itkirbyyoshispecialn ityoshiegglay").split()
+ONLINE_GR = ("ground grdisplay grdatfiles granime grmaterial grlib grdynamicattr grzakogenerator stage "
+             "grbattle grlast groldpupupu grizumi grstory grpstadium").split()
+OFFLINE_GM = r"^melee/(gm/(gmclassic|gmadventure|gmallstar|gmmultiman|gmhomerun|gmevent|gmtrainingmode|gmtoy\w*|gmtou\w*|gmstaffroll|gmopening\w*|gmmovieend|gmhowto|gmregclear|gmgover|gmtiny|gmgiant|gmstamina|gmsupersudden|gmfixedcamera|gmsinglebutton|gminvisible|gmslomo|gmlightning|gmprogressive\w*|gmhanyu\w*|gmomake15|gmapproach)\.c|ty/|mn/mn(event|hyaku|gallery|snap|soundtest|info\w*))"
+
+
+def online(tu):
+    """(in scope, reason when not): can this TU's code run in a Slippi online match (items off, legal stages)?"""
+    if tu is None:
+        return True, ""
+    stem = os.path.splitext(os.path.basename(tu))[0]
+    if re.match(OFFLINE_FT, tu):
+        return False, "single-player fighter (bosses, wire frames, Sandbag, Giga Bowser)"
+    if tu.startswith("melee/it/kinds/"):
+        return (True, "") if stem in ONLINE_IT_KINDS else (False, "item not created by a moveset (items off)")
+    if tu.startswith("melee/gr/"):
+        return (True, "") if stem in ONLINE_GR else (False, "non-legal stage")
+    if re.match(OFFLINE_GM, tu):
+        return False, "single-player mode / menu"
+    return True, ""
+
+
 def splits():
     """retail .text ranges of every TU (config/GALE01/splits.txt): [(start, end, tu)]"""
     out, tu = [], None
@@ -179,7 +217,9 @@ def main():
         if len(rs) == nrep:
             trig = set()
         s = S.get(nm, collections.Counter())
+        on, why = online(tu_of(syms[nm][0]))
         rows.append({"function": nm, "address": f"{syms[nm][0]:08X}", "size": syms[nm][1], "family": family(tu_of(syms[nm][0])), "tu": tu_of(syms[nm][0]),
+                     "online": int(on), "offline_reason": why,
                      "rust_file": f"{crate}/src/{fi}", "calls": calls[nm], "replays": len(rs),
                      "trigger": ";".join(sorted(trig))[:200] if trig else ("all" if len(rs) == nrep else "mixed"),
                      "verdict": verdict(nm), "ref_calls": s["calls"], "ref_compared": s["compared"], "ref_match": s["match"],
@@ -220,6 +260,35 @@ def main():
     L.append("")
     L.append("family | executed | calls | checked | checked calls")
     for k, a in sorted(fam.items(), key=lambda x: -x[1][1]):
+        L.append(f"{k} | {a[0]} | {a[1]:,} | {a[2]} | {100 * a[3] / max(a[1], 1):.1f}%")
+    # the referee's own count of hooked functions with compared calls, by family (no count pass needed)
+    rf = collections.defaultdict(lambda: [0, 0, 0])
+    for nm, c in S.items():
+        if c["compared"] and nm in syms:
+            a = rf[family(tu_of(syms[nm][0]))]
+            a[0] += 1; a[1] += c["compared"]; a[2] += c["mismatch"]
+    L.append("")
+    L.append("family | functions compared (referee S lines) | calls compared | mismatched calls")
+    for k, a in sorted(rf.items(), key=lambda x: -x[1][0]):
+        L.append(f"{k} | {a[0]} | {a[1]:,} | {a[2]:,}")
+    # (b): only the functions that can run in a Slippi online match (online(); the others are listed with their reason)
+    on = [r for r in rows if r["online"]]
+    onc = sum(r["calls"] for r in on)
+    onm = [r for r in on if r["verdict"] in ("match", "mismatch")]
+    L.append("")
+    L.append(f"(b) Slippi-online scope: {len(on)} of {tot} executed functions, {onc:,} calls; checked {len(onm)} = "
+             f"{100 * len(onm) / max(len(on), 1):.2f}% unweighted, {100 * sum(r['calls'] for r in onm) / max(onc, 1):.2f}% call-weighted")
+    off = collections.Counter(r["offline_reason"] for r in rows if not r["online"])
+    for k, v in off.most_common():
+        L.append(f"  not reachable in Slippi online: {k}: {v} functions")
+    fam_on = collections.defaultdict(lambda: [0, 0, 0, 0])
+    for r in on:
+        a = fam_on[r["family"]]
+        a[0] += 1; a[1] += r["calls"]
+        if r["verdict"] in ("match", "mismatch"):
+            a[2] += 1; a[3] += r["calls"]
+    L.append("family (online scope) | executed | calls | checked | checked calls")
+    for k, a in sorted(fam_on.items(), key=lambda x: -x[1][1]):
         L.append(f"{k} | {a[0]} | {a[1]:,} | {a[2]} | {100 * a[3] / max(a[1], 1):.1f}%")
     L.append("")
     L.append("hooked functions: verdicts")

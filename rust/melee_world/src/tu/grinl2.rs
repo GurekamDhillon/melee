@@ -86,7 +86,7 @@ pub unsafe fn Ground_SetupStageCallbacks(gobj: *mut HSD_GObj, callbacks: *mut St
         (*gp).x1C_callback = (*callbacks).callback3;
     }
     if let Some(f) = (*callbacks).on_init {
-        f(gobj);
+        melee_core::referee_call_dyn!(f as usize, [R(gobj, "HSD_GObj")], v, f(gobj));
     }
     if (*callbacks).gobj_proc.is_some() {
         ext::HSD_GObj_SetupProc(gobj, (*callbacks).gobj_proc, 4);

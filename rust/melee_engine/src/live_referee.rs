@@ -1603,7 +1603,20 @@ impl Live<'_> {
         self.nc.get_or_insert(why);
         Fault::Mem(0)
     }
+    /// An access of `n` > 1 bytes that no single region holds but whose every byte is mapped: a translating byte
+    /// mapping (UCF 0.84's pad buffer maps each byte of its (x, y) pairs onto a separate native field, and
+    /// "Pad Buffer + 1.0 Cardinals" moves a pair with one `sth` / `lhz`). Big-endian, byte by byte.
+    fn split(&self, ea: u32, n: u32) -> bool {
+        n > 1 && !self.s.space.covers(ea, n) && (0..n).all(|k| self.s.space.covers(ea + k, 1))
+    }
     fn ld(&mut self, ea: u32, n: u32) -> Result<u64, Fault> {
+        if (0x8000_0000..LOW_END).contains(&ea) && self.split(ea, n) {
+            let mut v = 0u64;
+            for k in 0..n {
+                v = (v << 8) | self.ld(ea + k, 1)?;
+            }
+            return Ok(v);
+        }
         if (0x8000_0000..LOW_END).contains(&ea) && !self.s.space.covers(ea, n) {
             let Some(r) = self.img(ea, n) else {
                 let w = sym_at(self.s, ea);
@@ -1653,6 +1666,12 @@ impl Live<'_> {
         if (0x8000_0000..LOW_END).contains(&ea) {
             if let Some(&(_, _, name)) = self.s.ro.iter().find(|r| ea >= r.0 && ea < r.0 + r.1) {
                 return Err(self.fail(format!("store to read-only sync copy {name} {ea:08X}")));
+            }
+            if self.split(ea, n) {
+                for k in 0..n {
+                    self.st(ea + k, 1, v >> (8 * (n - 1 - k)))?;
+                }
+                return Ok(());
             }
             if !self.s.space.covers(ea, n) {
                 let k = self.img(ea, n).map(|r| format!("{:?}", r.kind)).unwrap_or("unmapped".into());

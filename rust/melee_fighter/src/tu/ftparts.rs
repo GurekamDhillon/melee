@@ -558,6 +558,10 @@ pub unsafe extern "C" fn ftPartsSetupRigidMtx(_pobj: *mut HSD_PObj, _vmtx: MP, p
     melee_runtime::tu::pobj::HSD_PObjGetMtxMark(0, &mut mark_jobj, &mut mark);
     if mark_jobj != jobj.cast() || mark != HSD_MTX_RIGID {
         melee_runtime::tu::pobj::HSD_PObjSetMtxMark(0, jobj.cast(), HSD_MTX_RIGID);
+        // matrices nobody sees (pobj::mtx_discarded): the rigid setup has no simulation-visible effect past the mark
+        if melee_runtime::tu::pobj::mtx_discarded() {
+            return;
+        }
         gx::GXSetCurrentMtx(0);
         gx::GXLoadPosMtxImm(pmtx, 0);
         gx::HSD_PerfCountMtxLoad();
@@ -589,6 +593,11 @@ pub unsafe extern "C" fn ftPartsSetupSharedVtxMtx(pobj: *mut HSD_PObj, vmtx: MP,
     }
     melee_runtime::tu::pobj::HSD_PObjSetMtxMark(1, (*pobj).u.jobj.cast(), HSD_MTX_RIGID);
     if flags == 0 {
+        return;
+    }
+    // matrices nobody sees (pobj::mtx_discarded): keep only the joint setup the simulation reads back
+    if melee_runtime::tu::pobj::mtx_discarded() {
+        gx::HSD_JObjSetupMatrix((*pobj).u.jobj);
         return;
     }
     flags |= ftPartsGetSetupFlags(jobj, rendermode);
@@ -623,6 +632,28 @@ pub unsafe extern "C" fn ftPartsSetupEnvelopeMtx(pobj: *mut HSD_PObj, vmtx: MP, 
     melee_core::ct!("ftPartsSetupEnvelopeMtx");
     let jobj = gx::HSD_JObjGetCurrent();
     melee_runtime::tu::pobj::HSD_PObjClearMtxMark(null_mut_ftparts_render(), HSD_MTX_ENVELOPE);
+    // matrices nobody sees (pobj::mtx_discarded): only the HSD_JObjSetupMatrix calls below, in their order (a weight-1
+    // envelope sets up its first joint, a blended one every joint)
+    if melee_runtime::tu::pobj::mtx_discarded() {
+        let mut envelope_list = (*pobj).u.envelope_list;
+        let mut i = 0u32;
+        while i < 10 && !envelope_list.is_null() {
+            let mut envelope = (*envelope_list).data as *mut HSD_Envelope;
+            assert!(!envelope.is_null(), "ftparts.c:328 envelope");
+            if (*envelope).weight >= 1.0 {
+                gx::HSD_JObjSetupMatrix((*envelope).jobj);
+            } else {
+                while !envelope.is_null() {
+                    assert!(!(*envelope).jobj.is_null(), "ftparts.c:348 envelope->jobj");
+                    gx::HSD_JObjSetupMatrix((*envelope).jobj);
+                    envelope = (*envelope).next;
+                }
+            }
+            envelope_list = (*envelope_list).next;
+            i += 1;
+        }
+        return;
+    }
     let flags = ftPartsGetSetupFlags(jobj, rendermode);
     let mut sp_ac = [[0.0f32; 4]; 3];
     let node_mtxp = gx::_HSD_mkEnvelopeModelNodeMtx(jobj, sp_ac.as_mut_ptr());

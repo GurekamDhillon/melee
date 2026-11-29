@@ -70,9 +70,24 @@ mod imp {
         multiplexed: u64,
         foreign: u64,
         ticks: u64,
+        /// `MELEE_EFFPROF_ALLOCSITES=1`: arena allocations counted by call stack (open addressing, SITES entries,
+        /// allocated at init; empty when off)
+        sites: Vec<Site>,
+        site_overflow: u64,
+    }
+
+    /// Raw return addresses kept per allocation stack (the allocator's own frames included; allocsites.py drops them).
+    const SITE_DEPTH: usize = 24;
+    const SITES: usize = 1 << 16;
+    #[derive(Clone, Copy)]
+    struct Site {
+        n: u64,
+        ips: [usize; SITE_DEPTH],
     }
 
     unsafe extern "C" {
+        /// glibc `backtrace` (execinfo.h): the return addresses of the calling thread, unwound from .eh_frame.
+        fn backtrace(buf: *mut *mut core::ffi::c_void, n: i32) -> i32;
         fn syscall(n: i64, ...) -> i64;
         fn read(fd: i32, buf: *mut core::ffi::c_void, n: usize) -> isize;
     }
@@ -162,7 +177,14 @@ mod imp {
             multiplexed: 0,
             foreign: 0,
             ticks: 0,
+            sites: if std::env::var_os("MELEE_EFFPROF_ALLOCSITES").is_some() { vec![Site { n: 0, ips: [0; SITE_DEPTH] }; SITES] } else { Vec::new() },
+            site_overflow: 0,
         });
+        if !s.sites.is_empty() {
+            // glibc's first backtrace() loads libgcc_s (malloc, dlopen): do it here, not inside the allocator
+            let mut b = [core::ptr::null_mut(); 4];
+            unsafe { backtrace(b.as_mut_ptr(), 4) };
+        }
         STATE.store(Box::into_raw(s), Relaxed);
         ON.store(true, Relaxed);
     }
@@ -302,10 +324,42 @@ mod imp {
         if s.in_tick && OWNER.try_with(|o| o.get()).unwrap_or(false) {
             if arena() {
                 s.cur_allocs_arena += 1;
+                if !s.sites.is_empty() && s.counting {
+                    site(s);
+                }
             } else {
                 s.cur_allocs_sys += 1;
             }
         }
+    }
+
+    /// Counts this allocation under its call stack (no allocation: the table is fixed).
+    #[cold]
+    #[inline(never)]
+    fn site(s: &mut State) {
+        let mut b = [core::ptr::null_mut::<core::ffi::c_void>(); SITE_DEPTH];
+        let k = unsafe { backtrace(b.as_mut_ptr(), SITE_DEPTH as i32) }.max(0) as usize;
+        let mut ips = [0usize; SITE_DEPTH];
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for i in 0..k {
+            ips[i] = b[i] as usize;
+            h = (h ^ ips[i] as u64).wrapping_mul(0x100_0000_01b3);
+        }
+        let mut i = (h as usize) & (SITES - 1);
+        for _ in 0..SITES {
+            let e = &mut s.sites[i];
+            if e.n == 0 {
+                e.ips = ips;
+                e.n = 1;
+                return;
+            }
+            if e.ips == ips {
+                e.n += 1;
+                return;
+            }
+            i = (i + 1) & (SITES - 1);
+        }
+        s.site_overflow += 1;
     }
 
     fn exe_base() -> usize {
@@ -376,6 +430,18 @@ mod imp {
             let _ = write!(o, " {i}:{a}");
         }
         o.push('\n');
+        if !s.sites.is_empty() {
+            let mut v: Vec<&Site> = s.sites.iter().filter(|e| e.n > 0).collect();
+            v.sort_by(|a, b| b.n.cmp(&a.n));
+            let _ = writeln!(o, "[allocsites] ticks {}\tstacks {}\toverflow {}\t(site count ip... as exe offsets; tools/rust-port/perf/allocsites.py)", n, v.len(), s.site_overflow);
+            for e in v {
+                let _ = write!(o, "site\t{}", e.n);
+                for &ip in e.ips.iter().take_while(|&&ip| ip != 0) {
+                    let _ = write!(o, "\t{:x}", ip.wrapping_sub(base));
+                }
+                o.push('\n');
+            }
+        }
         let _ = writeln!(o, "[per_tick_instructions] one per line");
         for v in &s.tick_instr {
             let _ = writeln!(o, "{v}");

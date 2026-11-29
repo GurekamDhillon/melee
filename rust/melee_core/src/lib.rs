@@ -8,6 +8,7 @@
 
 pub mod codes;
 pub mod ct;
+pub mod dbgenv;
 pub mod effprof;
 pub mod mvshadow;
 pub mod nanwatch;

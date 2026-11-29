@@ -299,10 +299,11 @@ plat! {
     Replay_Ucf08Dashback(port: i32) -> i32 = 0;
     /// `rp.live` is false and `Replay_Active()` is false: `MELEE_SLIPPI_CODES` decides (`o` online = 2,
     /// `t`/`T`/`c` tournament = 1, anything else 0), else 0.
-    Slippi_Codes() -> i32 = match std::env::var("MELEE_SLIPPI_CODES") {
+    /// Read once (melee_core::dbgenv): the launcher shim sets it before the game starts, nothing changes it later.
+    Slippi_Codes() -> i32 = melee_core::env_once!(|| match std::env::var("MELEE_SLIPPI_CODES") {
         Ok(v) if !v.is_empty() => { let c = v.as_bytes()[0]; if c == b'o' || c == b'O' { 2 } else if c == b't' || c == b'T' || c == b'c' { 1 } else { 0 } }
         _ => 0,
-    };
+    }) as i32;
     // ---- gw_snap.c (SyncTest) ----
     Snap_Curated() -> i32 = 0;
     Snap_CuratedMix(w: *const u32, n: i32) = ();

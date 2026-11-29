@@ -92,7 +92,7 @@ Measured on the laptop at 435b7ae25 + this branch; "C" is the frozen x86 expecte
 pure_mtx_pc, pure_mtx_world, plus oracle kept passing). The other 27 runtime targets still fail; the table gives
 the cause found so far for each.
 
-**melee_world.** Many melee_world targets fail on the laptop in oracle mode; compared with 435b7ae25 below.
+**melee_world / melee_core.** 59 melee_world targets fail on the laptop in oracle mode, the same 59 at 435b7ae25 and with this branch (same target list; not triaged here). melee_core passes.
 
 ## How to rerun
 

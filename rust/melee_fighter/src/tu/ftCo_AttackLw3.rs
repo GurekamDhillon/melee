@@ -69,6 +69,7 @@ fn stick_down(f: &Fighter) -> bool {
 /// `ftCo_AttackLw3_CheckInput`.
 pub fn ftCo_AttackLw3_CheckInput(g: G) -> bool {
     melee_core::ct!("ftCo_AttackLw3_CheckInput");
+    melee_core::referee_native!(ftCo_AttackLw3_CheckInput, [R(g, "HSD_GObj")], i, ftCo_AttackLw3_CheckInput(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.input.pressed_buttons & HSD_PAD_A as u32 != 0 && stick_down(f) {
         if !f.item_gobj.is_null() && ext::ftCo_80094E54(f) {
@@ -84,6 +85,7 @@ pub fn ftCo_AttackLw3_CheckInput(g: G) -> bool {
 /// static `callUnk` (the x21EC callback).
 pub unsafe extern "C" fn callUnk(g: *mut HSD_GObj) {
     melee_core::ct!("callUnk");
+    melee_core::referee_native!(callUnk, [R(g, "HSD_GObj")], v, callUnk(g)); // referee: entry hook (gen_entry_hooks.py)
     ext::ft_800892A0(g);
     ext::ft_80089824(g);
 }
@@ -91,6 +93,7 @@ pub unsafe extern "C" fn callUnk(g: *mut HSD_GObj) {
 /// static `decideFighter`.
 pub fn decideFighter(g: G) {
     melee_core::ct!("decideFighter");
+    melee_core::referee_native!(decideFighter, [R(g, "HSD_GObj")], v, decideFighter(g)); // referee: entry hook (gen_entry_hooks.py)
     if fp(g).kind == Ft_Kind_GameWatch {
         ext::ftGw_AttackLw3_Enter(g);
     } else {
@@ -101,6 +104,7 @@ pub fn decideFighter(g: G) {
 /// static `doEnter`.
 pub fn doEnter(g: G) {
     melee_core::ct!("doEnter");
+    melee_core::referee_native!(doEnter, [R(g, "HSD_GObj")], v, doEnter(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if !ext::ftpickupitem_80094790(g) {
         f.cmd_vars[CMD_UNK0_BOOL] = 0;

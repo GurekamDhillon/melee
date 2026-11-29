@@ -282,32 +282,38 @@ pub unsafe extern "C" fn ProfBenchFrame() -> i32 {
 
 pub unsafe extern "C" fn gm_GetDbPauseFlag(bit: i32) -> i32 {
     melee_core::ct!("gm_GetDbPauseFlag");
+    melee_core::referee_native!(gm_GetDbPauseFlag, [I(bit)], i, gm_GetDbPauseFlag(bit)); // referee: entry hook (gen_entry_hooks.py)
     (gm_80479D58.unk_10.x0 as u64 & bit64(bit)) as i32
 }
 
 pub unsafe extern "C" fn gm_801A4624() -> i32 {
     melee_core::ct!("gm_801A4624");
+    melee_core::referee_native!(gm_801A4624, [], i, gm_801A4624()); // referee: entry hook (gen_entry_hooks.py)
     gm_80479D58.unk_10.x0 as i32
 }
 
 pub unsafe extern "C" fn gm_SetDbPauseFlag(bit: i32) {
     melee_core::ct!("gm_SetDbPauseFlag");
+    melee_core::referee_native!(gm_SetDbPauseFlag, [I(bit)], v, gm_SetDbPauseFlag(bit)); // referee: entry hook (gen_entry_hooks.py)
     gm_80479D58.unk_10.x0 = (gm_80479D58.unk_10.x0 as u64 | bit64(bit)) as u8;
 }
 
 pub unsafe extern "C" fn gm_ClearDbPauseFlag(bit: i32) {
     melee_core::ct!("gm_ClearDbPauseFlag");
+    melee_core::referee_native!(gm_ClearDbPauseFlag, [I(bit)], v, gm_ClearDbPauseFlag(bit)); // referee: entry hook (gen_entry_hooks.py)
     gm_80479D58.unk_10.x0 = (gm_80479D58.unk_10.x0 as u64 & !bit64(bit)) as u8;
 }
 
 pub unsafe extern "C" fn gm_801A46B8(bit: i32) -> i32 {
     melee_core::ct!("gm_801A46B8");
+    melee_core::referee_native!(gm_801A46B8, [I(bit)], i, gm_801A46B8(bit)); // referee: entry hook (gen_entry_hooks.py)
     (gm_80479D58.unk_10.x2 as u64 & bit64(bit)) as i32
 }
 
 /// DPad-up + X pressed on any pad.
 pub unsafe extern "C" fn fn_801A46F4() -> i32 {
     melee_core::ct!("fn_801A46F4");
+    melee_core::referee_native!(fn_801A46F4, [], i, fn_801A46F4()); // referee: entry hook (gen_entry_hooks.py)
     let mut i: i32 = 0;
     while i < 4 {
         let pad = ext::HSD_PadMasterStatus.as_ptr().add(i as u8 as usize);
@@ -322,6 +328,7 @@ pub unsafe extern "C" fn fn_801A46F4() -> i32 {
 /// Z triggered on any pad.
 pub unsafe extern "C" fn fn_801A47E4() -> i32 {
     melee_core::ct!("fn_801A47E4");
+    melee_core::referee_native!(fn_801A47E4, [], i, fn_801A47E4()); // referee: entry hook (gen_entry_hooks.py)
     let mut i: i32 = 0;
     while i < 4 {
         let pad = ext::HSD_PadMasterStatus.as_ptr().add(i as u8 as usize);
@@ -350,6 +357,7 @@ pub unsafe extern "C" fn gm_801A48A4(arg0: u8) -> u64 {
 
 pub unsafe extern "C" fn gm_801A4970(db_input: *mut gm_DbPauseInputHandlers) {
     melee_core::ct!("gm_801A4970");
+    melee_core::referee_native!(gm_801A4970, [R(db_input, "gm_DbPauseInputHandlers")], v, gm_801A4970(db_input)); // referee: entry hook (gen_entry_hooks.py)
     let mut i: i32 = 0;
     while i < 4 {
         let pad = ext::HSD_PadMasterStatus.as_ptr().add(i as u8 as usize);
@@ -397,39 +405,46 @@ pub unsafe extern "C" fn gm_801A4970(db_input: *mut gm_DbPauseInputHandlers) {
 
 pub unsafe extern "C" fn gm_SetDbPauseInputHandlers(check_db_pause: Pred, check_db_framestep: Pred) {
     melee_core::ct!("gm_SetDbPauseInputHandlers");
+    melee_core::referee_native!(gm_SetDbPauseInputHandlers, [R(check_db_pause.map_or(core::ptr::null_mut(), |f| f as *mut u8), ""), R(check_db_framestep.map_or(core::ptr::null_mut(), |f| f as *mut u8), "")], v, gm_SetDbPauseInputHandlers(check_db_pause, check_db_framestep)); // referee: entry hook (gen_entry_hooks.py)
     gm_80479D58.unk_10.db_input.check_pause = check_db_pause;
     gm_80479D58.unk_10.db_input.check_framestep = check_db_framestep;
 }
 
 pub unsafe extern "C" fn gm_801A4B1C() {
     melee_core::ct!("gm_801A4B1C");
+    melee_core::referee_native!(gm_801A4B1C, [], v, gm_801A4B1C()); // referee: entry hook (gen_entry_hooks.py)
     gm_SetDbPauseInputHandlers(Some(fn_801A46F4), Some(fn_801A47E4));
 }
 
 pub unsafe extern "C" fn gm_SetPreGObjProcCallback(cb: Option<unsafe extern "C" fn()>) {
     melee_core::ct!("gm_SetPreGObjProcCallback");
+    melee_core::referee_native!(gm_SetPreGObjProcCallback, [R(cb.map_or(core::ptr::null_mut(), |f| f as *mut u8), "")], v, gm_SetPreGObjProcCallback(cb)); // referee: entry hook (gen_entry_hooks.py)
     gm_80479D58.unk_10.pre_gobj_proc = cb;
 }
 
 pub unsafe extern "C" fn gm_801A4B50(arg0: i32) {
     melee_core::ct!("gm_801A4B50");
+    melee_core::referee_native!(gm_801A4B50, [I(arg0)], v, gm_801A4B50(arg0)); // referee: entry hook (gen_entry_hooks.py)
     gm_80479D58.unk_10.unk_34 = arg0;
 }
 
 /// Ask the scene loop to end (the scene exits normally).
 pub unsafe extern "C" fn gm_801A4B60() {
     melee_core::ct!("gm_801A4B60");
+    melee_core::referee_native!(gm_801A4B60, [], v, gm_801A4B60()); // referee: entry hook (gen_entry_hooks.py)
     gm_80479D58.unk_C = 1;
 }
 
 /// Ask the scene loop to end without running the rest of the frame.
 pub unsafe extern "C" fn gm_801A4B74() {
     melee_core::ct!("gm_801A4B74");
+    melee_core::referee_native!(gm_801A4B74, [], v, gm_801A4B74()); // referee: entry hook (gen_entry_hooks.py)
     gm_80479D58.unk_C = 2;
 }
 
 pub unsafe extern "C" fn gm_801A4B88(info: *mut GameSceneInfo) {
     melee_core::ct!("gm_801A4B88");
+    melee_core::referee_native!(gm_801A4B88, [R(info, "GameSceneInfo")], v, gm_801A4B88(info)); // referee: entry hook (gen_entry_hooks.py)
     gm_804D6720 = info;
     ext::View_SceneBegin(if !info.is_null() { (*info).scene_kind as i32 } else { -1 });
 }
@@ -448,11 +463,13 @@ pub unsafe extern "C" fn gm_GetCurrentSceneExitData() -> *mut c_void {
 
 pub unsafe extern "C" fn gm_801A4BA8() -> u32 {
     melee_core::ct!("gm_801A4BA8");
+    melee_core::referee_native!(gm_801A4BA8, [], i, gm_801A4BA8()); // referee: entry hook (gen_entry_hooks.py)
     gm_80479D58.unk_0
 }
 
 pub unsafe extern "C" fn gm_801A4BB8() -> u32 {
     melee_core::ct!("gm_801A4BB8");
+    melee_core::referee_native!(gm_801A4BB8, [], i, gm_801A4BB8()); // referee: entry hook (gen_entry_hooks.py)
     gm_80479D58.unk_8
 }
 
@@ -475,6 +492,7 @@ unsafe fn one_frame_ticks() -> u64 {
 /// Per-scene setup (before the scene's `on_enter` runs).
 pub unsafe extern "C" fn gm_801A4BD4() {
     melee_core::ct!("gm_801A4BD4");
+    melee_core::referee_native!(gm_801A4BD4, [], v, gm_801A4BD4()); // referee: entry hook (gen_entry_hooks.py)
     ext::ifMagnify_LogicDisarm(); // the magnifier re-arms when a match creates it
     ext::Camera_ForgetGameCamera();
     ext::Player_ForgetEntities();
@@ -1169,6 +1187,7 @@ pub unsafe fn gm_801A4D34_end() {
 /// scene sets `unk_C`. `begin`, `tick` until false, `end`.
 pub unsafe extern "C" fn gm_801A4D34(on_frame: Option<unsafe extern "C" fn()>, info: *mut GameSceneInfo) {
     melee_core::ct!("gm_801A4D34");
+    melee_core::referee_native!(gm_801A4D34, [R(on_frame.map_or(core::ptr::null_mut(), |f| f as *mut u8), ""), R(info, "GameSceneInfo")], v, gm_801A4D34(on_frame, info)); // referee: entry hook (gen_entry_hooks.py)
     gm_801A4D34_begin(info);
     while gm_801A4D34_tick(on_frame, info) {}
     gm_801A4D34_end();

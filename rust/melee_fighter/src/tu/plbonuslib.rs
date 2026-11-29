@@ -214,11 +214,13 @@ fn plBonusLib_8003D514(arg0: i32) {
 
 pub fn pl_8003D60C(arg0: i32) -> bool {
     melee_core::ct!("pl_8003D60C");
+    melee_core::referee_native!(pl_8003D60C, [I(arg0)], i, pl_8003D60C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     ((arg0 >= 0xA0) && (arg0 < 0xA1)) || ((arg0 >= 0xEA) && (arg0 < 0xEE)) || (arg0 == 0xE1)
 }
 
 pub fn pl_8003D644(arg0: i32, arg1: i32, arg2: i32, arg3: i32) {
     melee_core::ct!("pl_8003D644");
+    melee_core::referee_native!(pl_8003D644, [I(arg0), I(arg1), I(arg2), I(arg3)], v, pl_8003D644(arg0, arg1, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let temp_r26 = tbl(arg0);
         let temp_r3 = Player_GetEntityAtIndex(arg0, arg1);
@@ -434,6 +436,7 @@ pub fn pl_8003D644(arg0: i32, arg1: i32, arg2: i32, arg3: i32) {
 
 pub fn pl_8003DF44(arg0: i32, arg1: i32) {
     melee_core::ct!("pl_8003DF44");
+    melee_core::referee_native!(pl_8003DF44, [I(arg0), I(arg1)], v, pl_8003DF44(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r3: i32 = ext::ftLib_GetLastAttackerSlot(Player_GetEntityAtIndex(arg0, arg1));
 
     let var_r0_2 = temp_r3 == 6 || temp_r3 == arg0 || pl_CheckIfSameTeam(arg0, temp_r3);
@@ -447,6 +450,7 @@ pub fn pl_8003DF44(arg0: i32, arg1: i32) {
 
 pub fn pl_8003DFF4(arg0: i32, arg1: i32, arg2: i32) {
     melee_core::ct!("pl_8003DFF4");
+    melee_core::referee_native!(pl_8003DFF4, [I(arg0), I(arg1), I(arg2)], v, pl_8003DFF4(arg0, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     pl_8003FC88(arg0, arg1, arg2);
     pl_8003FF44(arg0, arg1, arg2);
     pl_8003EAAC(arg0, arg1, arg2);
@@ -454,6 +458,7 @@ pub fn pl_8003DFF4(arg0: i32, arg1: i32, arg2: i32) {
 
 pub fn pl_8003E058(arg0: i32, arg1: i32, arg2: i32, arg3: i32) {
     melee_core::ct!("pl_8003E058");
+    melee_core::referee_native!(pl_8003E058, [I(arg0), I(arg1), I(arg2), I(arg3)], v, pl_8003E058(arg0, arg1, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     pl_80038824(arg2, 0x3F);
 
     if arg0 == 6 {
@@ -468,6 +473,7 @@ pub fn pl_8003E058(arg0: i32, arg1: i32, arg2: i32, arg3: i32) {
 
 pub fn pl_8003E0E8(arg0: i32, arg1: i32) {
     melee_core::ct!("pl_8003E0E8");
+    melee_core::referee_native!(pl_8003E0E8, [I(arg0), I(arg1)], v, pl_8003E0E8(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if arg1 != 0 {
         return;
     }
@@ -476,6 +482,7 @@ pub fn pl_8003E0E8(arg0: i32, arg1: i32) {
 
 pub fn pl_8003E114(arg0: i32, arg1: i32, arg2: f32) {
     melee_core::ct!("pl_8003E114");
+    melee_core::referee_native!(pl_8003E114, [I(arg0), I(arg1), F(arg2)], v, pl_8003E114(arg0, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     if arg2 <= c().x84 {
         pl_80038788(arg0, 0x41, 1);
     }
@@ -483,6 +490,7 @@ pub fn pl_8003E114(arg0: i32, arg1: i32, arg2: f32) {
 
 pub fn pl_8003E150(slot: i32, arg1: i32) {
     melee_core::ct!("pl_8003E150");
+    melee_core::referee_native!(pl_8003E150, [I(slot), I(arg1)], v, pl_8003E150(slot, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let stale_moves = tbl(slot);
     unsafe {
         (*stale_moves).x0_staleMoveTable.xCD8 = (*stale_moves).x0_staleMoveTable.xCD8.wrapping_add(1);
@@ -491,6 +499,7 @@ pub fn pl_8003E150(slot: i32, arg1: i32) {
 
 pub fn pl_8003E17C(player_id: i32, arg1: i32, item_gobj: *mut HSD_GObj) {
     melee_core::ct!("pl_8003E17C");
+    melee_core::referee_native!(pl_8003E17C, [I(player_id), I(arg1), R(item_gobj, "HSD_GObj")], v, pl_8003E17C(player_id, arg1, item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r31 = tbl(player_id);
     let kind: ItemKind = ext::itGetKind(item_gobj);
     let kind2: ItemKind;
@@ -546,6 +555,7 @@ pub fn pl_8003E334(arg0: i32, pl_itemlog_kind: Pl_ItemLog) -> u32 {
 
 pub fn pl_8003E39C(arg0: i32) -> i32 {
     melee_core::ct!("pl_8003E39C");
+    melee_core::referee_native!(pl_8003E39C, [I(arg0)], i, pl_8003E39C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let mut sum: i32 = 0;
     let mut k: i32 = 0;
     while k < Pl_ItemLog_Terminate as i32 {
@@ -558,6 +568,7 @@ pub fn pl_8003E39C(arg0: i32) -> i32 {
 
 pub fn pl_8003E420(arg0: i32) -> u32 {
     melee_core::ct!("pl_8003E420");
+    melee_core::referee_native!(pl_8003E420, [I(arg0)], i, pl_8003E420(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let mut sum: i32 = 0;
     let mut k: i32 = 0;
     while k < Pl_ItemLog_Terminate as i32 {
@@ -621,6 +632,7 @@ unsafe fn x598_ptr(slot: i32, kind: i32) -> *mut u32 {
 
 pub fn pl_8003E70C(igobj: *mut HSD_GObj) {
     melee_core::ct!("pl_8003E70C");
+    melee_core::referee_native!(pl_8003E70C, [R(igobj, "HSD_GObj")], v, pl_8003E70C(igobj)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r30 = ext::itGetOwner(igobj);
 
     hsd_assert(
@@ -642,12 +654,14 @@ pub fn pl_8003E70C(igobj: *mut HSD_GObj) {
 
 pub fn pl_8003E7D4(arg0: i32, kind: i32) -> u32 {
     melee_core::ct!("pl_8003E7D4");
+    melee_core::referee_native!(pl_8003E7D4, [I(arg0), I(kind)], i, pl_8003E7D4(arg0, kind)); // referee: entry hook (gen_entry_hooks.py)
     hsd_assert(It_PKind_Start <= kind && kind < It_PKind_Terminate, 649, "It_PKind_Start <= kind && kind < It_PKind_Terminate");
     unsafe { *x598_ptr(arg0, kind) }
 }
 
 pub fn pl_8003E854(arg0: i32, arg1: i32, arg2: *mut HSD_GObj) {
     melee_core::ct!("pl_8003E854");
+    melee_core::referee_native!(pl_8003E854, [I(arg0), I(arg1), R(arg2, "HSD_GObj")], v, pl_8003E854(arg0, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r31 = Player_GetEntityAtIndex(arg0, arg1);
     let temp_r3 = ext::itGetOwner(arg2);
 
@@ -678,11 +692,13 @@ pub fn pl_8003E854(arg0: i32, arg1: i32, arg2: *mut HSD_GObj) {
 
 pub fn pl_8003E978(slot: i32, fp_x221F_b4: bool, item_gobj: *mut HSD_GObj) {
     melee_core::ct!("pl_8003E978");
+    melee_core::referee_native!(pl_8003E978, [I(slot), I(fp_x221F_b4), R(item_gobj, "HSD_GObj")], v, pl_8003E978(slot, fp_x221F_b4, item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     fn_8003E998(slot, fp_x221F_b4 as i32);
 }
 
 pub fn fn_8003E998(arg0: i32, index: i32) {
     melee_core::ct!("fn_8003E998");
+    melee_core::referee_native!(fn_8003E998, [I(arg0), I(index)], v, fn_8003E998(arg0, index)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r31 = tbl(arg0);
     unsafe {
         if index == 0 && (*temp_r31).xD6C != 6 {
@@ -694,6 +710,7 @@ pub fn fn_8003E998(arg0: i32, index: i32) {
 
 pub fn pl_8003EA08(slot: i32, arg1: i32) {
     melee_core::ct!("pl_8003EA08");
+    melee_core::referee_native!(pl_8003EA08, [I(slot), I(arg1)], v, pl_8003EA08(slot, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if arg1 != 0 {
         return;
     }
@@ -702,6 +719,7 @@ pub fn pl_8003EA08(slot: i32, arg1: i32) {
 
 pub fn pl_8003EA40(arg0: i32, arg1: i32, arg2: i32, arg3: i32, arg4: i32) {
     melee_core::ct!("pl_8003EA40");
+    melee_core::referee_native!(pl_8003EA40, [I(arg0), I(arg1), I(arg2), I(arg3), I(arg4)], v, pl_8003EA40(arg0, arg1, arg2, arg3, arg4)); // referee: entry hook (gen_entry_hooks.py)
     if arg3 != 0 {
         return;
     }
@@ -713,6 +731,7 @@ pub fn pl_8003EA40(arg0: i32, arg1: i32, arg2: i32, arg3: i32, arg4: i32) {
 
 pub fn pl_8003EA74(arg0: i32, arg1: i32) {
     melee_core::ct!("pl_8003EA74");
+    melee_core::referee_native!(pl_8003EA74, [I(arg0), I(arg1)], v, pl_8003EA74(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if arg1 != 0 {
         return;
     }
@@ -721,6 +740,7 @@ pub fn pl_8003EA74(arg0: i32, arg1: i32) {
 
 pub fn pl_8003EAAC(arg0: i32, arg1: i32, arg2: i32) {
     melee_core::ct!("pl_8003EAAC");
+    melee_core::referee_native!(pl_8003EAAC, [I(arg0), I(arg1), I(arg2)], v, pl_8003EAAC(arg0, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r31 = tbl(arg0);
 
     if arg1 == 0 && arg2 == 0x59 {
@@ -736,6 +756,7 @@ pub fn pl_8003EAAC(arg0: i32, arg1: i32, arg2: i32) {
 
 pub fn pl_8003EB30(arg0: f32, arg1: i32, arg2: i32, arg3: i32, arg4: i32, arg5: i32) {
     melee_core::ct!("pl_8003EB30");
+    melee_core::referee_native!(pl_8003EB30, [F(arg0), I(arg1), I(arg2), I(arg3), I(arg4), I(arg5)], v, pl_8003EB30(arg0, arg1, arg2, arg3, arg4, arg5)); // referee: entry hook (gen_entry_hooks.py)
     if arg1 != 6 && arg1 != arg3 {
         unsafe {
             let temp_r31 = tbl(arg1);
@@ -761,6 +782,7 @@ pub fn pl_8003EB30(arg0: f32, arg1: i32, arg2: i32, arg3: i32, arg4: i32, arg5: 
 
 pub fn pl_8003EC30(slot: i32, arg1: i32, arg2: i32, arg3: f32) {
     melee_core::ct!("pl_8003EC30");
+    melee_core::referee_native!(pl_8003EC30, [I(slot), I(arg1), I(arg2), F(arg3)], v, pl_8003EC30(slot, arg1, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     if arg1 != 0 {
         return;
     }
@@ -774,6 +796,7 @@ pub fn pl_8003EC30(slot: i32, arg1: i32, arg2: i32, arg3: f32) {
 
 pub fn pl_8003EC9C(arg0: i32, arg1: i32, arg2: f32, arg3: f32) {
     melee_core::ct!("pl_8003EC9C");
+    melee_core::referee_native!(pl_8003EC9C, [I(arg0), I(arg1), F(arg2), F(arg3)], v, pl_8003EC9C(arg0, arg1, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r3 = tbl(arg0);
     if arg1 != 0 {
         return;
@@ -790,6 +813,7 @@ pub fn pl_8003EC9C(arg0: i32, arg1: i32, arg2: f32, arg3: f32) {
 
 pub fn pl_8003ED0C(arg0: i32, arg1: i32, r5: i32, arg3: i32, arg2: f32) {
     melee_core::ct!("pl_8003ED0C");
+    melee_core::referee_native!(pl_8003ED0C, [I(arg0), I(arg1), I(r5), I(arg3), F(arg2)], v, pl_8003ED0C(arg0, arg1, r5, arg3, arg2)); // referee: entry hook (gen_entry_hooks.py)
     if arg0 == r5 {
         return;
     }
@@ -810,6 +834,7 @@ pub fn pl_8003ED0C(arg0: i32, arg1: i32, r5: i32, arg3: i32, arg2: f32) {
 
 pub fn fn_8003EE2C(arg0: i32, arg1: i32) {
     melee_core::ct!("fn_8003EE2C");
+    melee_core::referee_native!(fn_8003EE2C, [I(arg0), I(arg1)], v, fn_8003EE2C(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let temp_r31 = tbl(arg0);
         let temp_r30 = Player_GetEntityAtIndex(arg0, arg1);
@@ -929,6 +954,7 @@ fn plBonusLib_8003F294_inline(stats: *mut plActionStats, attack: i32) -> u32 {
 
 pub fn fn_8003F294(slot: i32, index: i32) {
     melee_core::ct!("fn_8003F294");
+    melee_core::referee_native!(fn_8003F294, [I(slot), I(index)], v, fn_8003F294(slot, index)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let table = tbl(slot);
         let pl = c();
@@ -1006,6 +1032,7 @@ pub fn fn_8003F294(slot: i32, index: i32) {
 
 pub fn fn_8003F53C(arg0: i32, arg1: i32) {
     melee_core::ct!("fn_8003F53C");
+    melee_core::referee_native!(fn_8003F53C, [I(arg0), I(arg1)], v, fn_8003F53C(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let temp_r31 = tbl(arg0);
         let temp_r30 = Player_GetEntityAtIndex(arg0, arg1);
@@ -1031,6 +1058,7 @@ pub fn fn_8003F53C(arg0: i32, arg1: i32) {
 
 pub fn fn_8003F654(slot: i32, index: i32, pos: *mut Vec3, prev_pos: *mut Vec3) {
     melee_core::ct!("fn_8003F654");
+    melee_core::referee_native!(fn_8003F654, [I(slot), I(index), P(pos, 12), P(prev_pos, 12)], v, fn_8003F654(slot, index, pos, prev_pos)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let table = tbl(slot);
         let entity = Player_GetEntityAtIndex(slot, index);
@@ -1126,6 +1154,7 @@ pub fn fn_8003F654(slot: i32, index: i32, pos: *mut Vec3, prev_pos: *mut Vec3) {
 
 pub fn pl_8003FAA8(slot: i32, index: i32, pos: *mut Vec3, prev_pos: *mut Vec3) {
     melee_core::ct!("pl_8003FAA8");
+    melee_core::referee_native!(pl_8003FAA8, [I(slot), I(index), P(pos, 12), P(prev_pos, 12)], v, pl_8003FAA8(slot, index, pos, prev_pos)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let temp_r30 = tbl(slot);
         fn_8003EE2C(slot, index);
@@ -1148,16 +1177,19 @@ pub fn pl_8003FAA8(slot: i32, index: i32, pos: *mut Vec3, prev_pos: *mut Vec3) {
 
 pub fn pl_8003FBFC(arg0: i32) -> i32 {
     melee_core::ct!("pl_8003FBFC");
+    melee_core::referee_native!(pl_8003FBFC, [I(arg0)], i, pl_8003FBFC(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { (*tbl(arg0)).xCFC }
 }
 
 pub fn pl_8003FC20(arg0: i32) -> i32 {
     melee_core::ct!("pl_8003FC20");
+    melee_core::referee_native!(pl_8003FC20, [I(arg0)], i, pl_8003FC20(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { (*tbl(arg0)).xD00 }
 }
 
 pub fn pl_8003FC44(slot: i32, arg1: i32) {
     melee_core::ct!("pl_8003FC44");
+    melee_core::referee_native!(pl_8003FC44, [I(slot), I(arg1)], v, pl_8003FC44(slot, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r3 = tbl(slot);
     if arg1 != 0 {
         return;
@@ -1167,6 +1199,7 @@ pub fn pl_8003FC44(slot: i32, arg1: i32) {
 
 pub fn pl_8003FC88(arg0: i32, arg1: i32, arg2: i32) {
     melee_core::ct!("pl_8003FC88");
+    melee_core::referee_native!(pl_8003FC88, [I(arg0), I(arg1), I(arg2)], v, pl_8003FC88(arg0, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let stale_moves = tbl(arg0);
         let mut var_r4 = false;
@@ -1214,32 +1247,38 @@ pub fn pl_8003FC88(arg0: i32, arg1: i32, arg2: i32) {
 
 pub fn pl_8003FDA0(arg0: i32, arg1: i32) {
     melee_core::ct!("pl_8003FDA0");
+    melee_core::referee_native!(pl_8003FDA0, [I(arg0), I(arg1)], v, pl_8003FDA0(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     pl_80038788(arg0, 0x5B, 1);
 }
 
 pub fn pl_8003FDC8(arg0: i32, arg1: i32) {
     melee_core::ct!("pl_8003FDC8");
+    melee_core::referee_native!(pl_8003FDC8, [I(arg0), I(arg1)], v, pl_8003FDC8(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r3 = tbl(arg0);
     unsafe { (*temp_r3).xD70 = (*temp_r3).xD70.wrapping_add(1) };
 }
 
 pub fn pl_8003FDF4(arg0: i32, arg1: i32) {
     melee_core::ct!("pl_8003FDF4");
+    melee_core::referee_native!(pl_8003FDF4, [I(arg0), I(arg1)], v, pl_8003FDF4(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     pl_80038788(arg0, 0xC4, 1);
 }
 
 pub fn pl_8003FE1C(slot: i32, arg1: i32) {
     melee_core::ct!("pl_8003FE1C");
+    melee_core::referee_native!(pl_8003FE1C, [I(slot), I(arg1)], v, pl_8003FE1C(slot, arg1)); // referee: entry hook (gen_entry_hooks.py)
     pl_80038824(slot, 0xA);
 }
 
 pub fn pl_8003FE40(arg0: i32, arg1: i32) {
     melee_core::ct!("pl_8003FE40");
+    melee_core::referee_native!(pl_8003FE40, [I(arg0), I(arg1)], v, pl_8003FE40(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     pl_80038824(arg0, 0x4B);
 }
 
 pub fn pl_8003FE64(arg0: i32, arg1: i32) {
     melee_core::ct!("pl_8003FE64");
+    melee_core::referee_native!(pl_8003FE64, [I(arg0), I(arg1)], v, pl_8003FE64(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut var_r31 = 0;
     while var_r31 < 6 {
         if pl_80039418(var_r31, 0x1A) != 0 {
@@ -1255,6 +1294,7 @@ pub fn pl_8003FE64(arg0: i32, arg1: i32) {
 
 pub fn pl_8003FED0(arg0: i32, arg1: i32) {
     melee_core::ct!("pl_8003FED0");
+    melee_core::referee_native!(pl_8003FED0, [I(arg0), I(arg1)], v, pl_8003FED0(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if arg1 != 0 {
         return;
     }
@@ -1274,6 +1314,7 @@ pub fn pl_8003FED0(arg0: i32, arg1: i32) {
 
 pub fn pl_8003FF44(arg0: i32, arg1: i32, arg2: i32) {
     melee_core::ct!("pl_8003FF44");
+    melee_core::referee_native!(pl_8003FF44, [I(arg0), I(arg1), I(arg2)], v, pl_8003FF44(arg0, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r31 = tbl(arg0);
     let temp_r3 = Player_GetEntityAtIndex(arg0, arg1);
     if arg1 == 0 && arg2 >= 1 && arg2 <= 0x10 && ext::ft_80087A8C(temp_r3) > c().x38 {
@@ -1283,6 +1324,7 @@ pub fn pl_8003FF44(arg0: i32, arg1: i32, arg2: i32) {
 
 pub fn pl_8003FFDC(arg0: i32, arg1: i32, arg2: i32, arg3: i32, arg4: i32) {
     melee_core::ct!("pl_8003FFDC");
+    melee_core::referee_native!(pl_8003FFDC, [I(arg0), I(arg1), I(arg2), I(arg3), I(arg4)], v, pl_8003FFDC(arg0, arg1, arg2, arg3, arg4)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r3 = Player_GetEntityAtIndex(arg2, arg3);
     if arg0 != arg2 && arg4 != ext::ft_80087A98(temp_r3) {
         pl_80038824(arg0, 0x46);
@@ -1291,6 +1333,7 @@ pub fn pl_8003FFDC(arg0: i32, arg1: i32, arg2: i32, arg3: i32, arg4: i32) {
 
 pub fn pl_80040048(arg0: i32, arg1: i32) {
     melee_core::ct!("pl_80040048");
+    melee_core::referee_native!(pl_80040048, [I(arg0), I(arg1)], v, pl_80040048(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let temp_r3 = Player_GetEntityAtIndex(arg0, arg1);
         let temp_r3_2: i32 = ext::ftLib_GetLastAttackerSlot(temp_r3);
@@ -1314,6 +1357,7 @@ pub fn pl_80040048(arg0: i32, arg1: i32) {
 
 pub fn pl_80040120(arg0: i32, arg1: i32) {
     melee_core::ct!("pl_80040120");
+    melee_core::referee_native!(pl_80040120, [I(arg0), I(arg1)], v, pl_80040120(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let temp_r30 = tbl(arg0);
         let pl = c();
@@ -1345,6 +1389,7 @@ pub fn pl_80040120(arg0: i32, arg1: i32) {
 
 pub fn pl_800401F0(arg0: i32, arg1: i32, arg2: f32, arg3: f32) {
     melee_core::ct!("pl_800401F0");
+    melee_core::referee_native!(pl_800401F0, [I(arg0), I(arg1), F(arg2), F(arg3)], v, pl_800401F0(arg0, arg1, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r3 = tbl(arg0);
     unsafe {
         (*temp_r3).x0_staleMoveTable.xCDC += abs_c(arg2);
@@ -1354,6 +1399,7 @@ pub fn pl_800401F0(arg0: i32, arg1: i32, arg2: f32, arg3: f32) {
 
 pub fn pl_80040270(arg0: i32, arg1: i32, arg2: f32) {
     melee_core::ct!("pl_80040270");
+    melee_core::referee_native!(pl_80040270, [I(arg0), I(arg1), F(arg2)], v, pl_80040270(arg0, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r3 = tbl(arg0);
     if arg1 != 0 {
         return;
@@ -1366,6 +1412,7 @@ pub fn pl_80040270(arg0: i32, arg1: i32, arg2: f32) {
 
 pub fn pl_800402D0(slot: i32, arg1: i32, arg2: i32) {
     melee_core::ct!("pl_800402D0");
+    melee_core::referee_native!(pl_800402D0, [I(slot), I(arg1), I(arg2)], v, pl_800402D0(slot, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let stale_moves = tbl(slot);
     if arg1 != 0 {
         return;
@@ -1381,6 +1428,7 @@ pub fn pl_800402D0(slot: i32, arg1: i32, arg2: i32) {
 
 pub fn pl_80040330(slot: i32, arg1: i32, arg2: f32) {
     melee_core::ct!("pl_80040330");
+    melee_core::referee_native!(pl_80040330, [I(slot), I(arg1), F(arg2)], v, pl_80040330(slot, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     if arg1 != 0 {
         return;
     }
@@ -1395,6 +1443,7 @@ pub fn pl_80040330(slot: i32, arg1: i32, arg2: f32) {
 
 pub fn pl_80040374(arg0: i32, arg1: i32) {
     melee_core::ct!("pl_80040374");
+    melee_core::referee_native!(pl_80040374, [I(arg0), I(arg1)], v, pl_80040374(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r3 = tbl(arg0);
     unsafe {
         if arg1 == 0 && (*temp_r3).xD64 != 6 {
@@ -1405,12 +1454,14 @@ pub fn pl_80040374(arg0: i32, arg1: i32) {
 
 pub fn pl_800403C0(arg0: i32, arg1: i32) {
     melee_core::ct!("pl_800403C0");
+    melee_core::referee_native!(pl_800403C0, [I(arg0), I(arg1)], v, pl_800403C0(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     tbl(arg0);
     pl_80038788(arg0, 0xC5, 1);
 }
 
 pub fn pl_800403FC(arg0: i32, arg1: i32, slot: i32, arg3: i32, arg4: i32) {
     melee_core::ct!("pl_800403FC");
+    melee_core::referee_native!(pl_800403FC, [I(arg0), I(arg1), I(slot), I(arg3), I(arg4)], v, pl_800403FC(arg0, arg1, slot, arg3, arg4)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r3 = tbl(slot);
     if arg3 == 0 && arg4 >= 0x54 && arg4 <= 0x57 {
         unsafe { (*temp_r3).x0_staleMoveTable.xCAC = arg0 as u32 };
@@ -1419,12 +1470,14 @@ pub fn pl_800403FC(arg0: i32, arg1: i32, slot: i32, arg3: i32, arg4: i32) {
 
 pub fn pl_80040460(slot: i32, arg1: i32) {
     melee_core::ct!("pl_80040460");
+    melee_core::referee_native!(pl_80040460, [I(slot), I(arg1)], v, pl_80040460(slot, arg1)); // referee: entry hook (gen_entry_hooks.py)
     // one port per C function: forwards to plbonus.rs
     crate::plbonus::pl_80040460(slot, arg1)
 }
 
 pub fn pl_8004049C(player: i32, arg1: ItemKind) {
     melee_core::ct!("pl_8004049C");
+    melee_core::referee_native!(pl_8004049C, [I(player), I(arg1)], v, pl_8004049C(player, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut var_r30: i32 = -1;
 
     if player == Gm_Player_NumMax as i32 {
@@ -1457,6 +1510,7 @@ pub fn pl_8004049C(player: i32, arg1: ItemKind) {
 
 pub fn pl_80040614(arg0: i32, arg1: bool, arg8: f32) {
     melee_core::ct!("pl_80040614");
+    melee_core::referee_native!(pl_80040614, [I(arg0), I(arg1), F(arg8)], v, pl_80040614(arg0, arg1, arg8)); // referee: entry hook (gen_entry_hooks.py)
     if arg8 == 0.0 {
         return;
     }
@@ -1468,6 +1522,7 @@ pub fn pl_80040614(arg0: i32, arg1: bool, arg8: f32) {
 
 pub fn pl_8004065C(arg0: i32, arg1: i32) {
     melee_core::ct!("pl_8004065C");
+    melee_core::referee_native!(pl_8004065C, [I(arg0), I(arg1)], v, pl_8004065C(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if arg1 != 0 {
         return;
     }
@@ -1476,6 +1531,7 @@ pub fn pl_8004065C(arg0: i32, arg1: i32) {
 
 pub fn pl_80040688(arg0: i32, arg1: i32, arg2: i32) {
     melee_core::ct!("pl_80040688");
+    melee_core::referee_native!(pl_80040688, [I(arg0), I(arg1), I(arg2)], v, pl_80040688(arg0, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if ext::gm_GetFrameCount() <= c().xEC as u32 {
             pl_80038788(arg0, 0x5F, 1);
@@ -1504,6 +1560,7 @@ pub fn pl_80040688(arg0: i32, arg1: i32, arg2: i32) {
 
 pub fn pl_800407C8(arg0: i32) -> f32 {
     melee_core::ct!("pl_800407C8");
+    melee_core::referee_native!(pl_800407C8, [I(arg0)], f, pl_800407C8(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let temp_r3 = tbl(arg0);
         let temp_r5: u32 = (*temp_r3).x0_staleMoveTable.xCEC as u32;
@@ -1518,36 +1575,43 @@ pub fn pl_800407C8(arg0: i32) -> f32 {
 
 pub fn pl_80040870(arg0: i32) -> f32 {
     melee_core::ct!("pl_80040870");
+    melee_core::referee_native!(pl_80040870, [I(arg0)], f, pl_80040870(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { (*tbl(arg0)).xCF8 }
 }
 
 pub fn pl_80040894(arg0: i32) -> u32 {
     melee_core::ct!("pl_80040894");
+    melee_core::referee_native!(pl_80040894, [I(arg0)], i, pl_80040894(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { (*tbl(arg0)).xD40 }
 }
 
 pub fn pl_800408B8(arg0: i32) -> u32 {
     melee_core::ct!("pl_800408B8");
+    melee_core::referee_native!(pl_800408B8, [I(arg0)], i, pl_800408B8(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { (*tbl(arg0)).xD48 }
 }
 
 pub fn pl_800408DC(arg0: i32) -> i32 {
     melee_core::ct!("pl_800408DC");
+    melee_core::referee_native!(pl_800408DC, [I(arg0)], i, pl_800408DC(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { (*tbl(arg0)).x0_staleMoveTable.xCB4 }
 }
 
 pub fn pl_80040900(arg0: i32) -> i32 {
     melee_core::ct!("pl_80040900");
+    melee_core::referee_native!(pl_80040900, [I(arg0)], i, pl_80040900(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { (*Player_GetActionStats(arg0)).x358.x358_hits.total as i32 }
 }
 
 pub fn pl_80040924(arg0: i32) -> i32 {
     melee_core::ct!("pl_80040924");
+    melee_core::referee_native!(pl_80040924, [I(arg0)], i, pl_80040924(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { (*Player_GetActionStats(arg0)).attacks.total as i32 }
 }
 
 pub fn pl_80040948(arg0: i32) -> f32 {
     melee_core::ct!("pl_80040948");
+    melee_core::referee_native!(pl_80040948, [I(arg0)], f, pl_80040948(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let total: u32 = (*Player_GetActionStats(arg0)).attacks.total;
         let temp_r30: u32 = (*Player_GetActionStats(arg0)).x358.x358_hits.total;
@@ -1560,6 +1624,7 @@ pub fn pl_80040948(arg0: i32) -> f32 {
 
 pub fn pl_80040A04(arg0: i32) -> i32 {
     melee_core::ct!("pl_80040A04");
+    melee_core::referee_native!(pl_80040A04, [I(arg0)], i, pl_80040A04(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let temp_r3 = Player_GetActionStats(arg0);
         (*temp_r3).attacks.total.wrapping_sub((*temp_r3).attacks.aerials_count) as i32
@@ -1568,21 +1633,25 @@ pub fn pl_80040A04(arg0: i32) -> i32 {
 
 pub fn pl_80040A30(arg0: i32) -> i32 {
     melee_core::ct!("pl_80040A30");
+    melee_core::referee_native!(pl_80040A30, [I(arg0)], i, pl_80040A30(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { (*Player_GetActionStats(arg0)).attacks.aerials_count as i32 }
 }
 
 pub fn pl_80040A54(arg0: i32) -> i32 {
     melee_core::ct!("pl_80040A54");
+    melee_core::referee_native!(pl_80040A54, [I(arg0)], i, pl_80040A54(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { (*Player_GetActionStats(arg0)).attacks.thrown_item_count as i32 }
 }
 
 pub fn pl_80040A78(arg0: i32) -> i32 {
     melee_core::ct!("pl_80040A78");
+    melee_core::referee_native!(pl_80040A78, [I(arg0)], i, pl_80040A78(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { (*Player_GetActionStats(arg0)).attacks.by_attack_counts[StatsAttack_Catch as usize] as i32 }
 }
 
 pub fn pl_80040A9C(arg0: i32) -> i32 {
     melee_core::ct!("pl_80040A9C");
+    melee_core::referee_native!(pl_80040A9C, [I(arg0)], i, pl_80040A9C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let val = &(*Player_GetActionStats(arg0)).attacks.by_attack_counts;
         let mut idx = StatsAttack_DownAttackD as usize;
@@ -1603,26 +1672,31 @@ pub fn pl_80040A9C(arg0: i32) -> i32 {
 
 pub fn pl_80040AF0(arg0: i32) -> u32 {
     melee_core::ct!("pl_80040AF0");
+    melee_core::referee_native!(pl_80040AF0, [I(arg0)], i, pl_80040AF0(arg0)); // referee: entry hook (gen_entry_hooks.py)
     pl_800386D8(Player_GetActionStats(arg0), 0x70)
 }
 
 pub fn pl_80040B18(arg0: i32) -> i32 {
     melee_core::ct!("pl_80040B18");
+    melee_core::referee_native!(pl_80040B18, [I(arg0)], i, pl_80040B18(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { (*Player_GetActionStats(arg0)).attacks.specials_count as i32 }
 }
 
 pub fn pl_80040B3C(arg0: i32) -> u32 {
     melee_core::ct!("pl_80040B3C");
+    melee_core::referee_native!(pl_80040B3C, [I(arg0)], i, pl_80040B3C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { melee_runtime::cabi::f2u32((*tbl(arg0)).x0_staleMoveTable.xC6C as f64) }
 }
 
 pub fn pl_80040B64(arg0: i32) -> u32 {
     melee_core::ct!("pl_80040B64");
+    melee_core::referee_native!(pl_80040B64, [I(arg0)], i, pl_80040B64(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { melee_runtime::cabi::f2u32((*tbl(arg0)).x0_staleMoveTable.xC60 as f64) }
 }
 
 pub fn pl_80040B8C(slot: i32, arg1: i32, arg2: i32) {
     melee_core::ct!("pl_80040B8C");
+    melee_core::referee_native!(pl_80040B8C, [I(slot), I(arg1), I(arg2)], v, pl_80040B8C(slot, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r3 = tbl(slot);
     if arg1 != 0 {
         return;
@@ -1632,66 +1706,79 @@ pub fn pl_80040B8C(slot: i32, arg1: i32, arg2: i32) {
 
 pub fn pl_80040BD8(arg0: i32) -> i32 {
     melee_core::ct!("pl_80040BD8");
+    melee_core::referee_native!(pl_80040BD8, [I(arg0)], i, pl_80040BD8(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { (*tbl(arg0)).x0_staleMoveTable.xC68 }
 }
 
 pub fn pl_80040BFC(arg0: i32) -> u32 {
     melee_core::ct!("pl_80040BFC");
+    melee_core::referee_native!(pl_80040BFC, [I(arg0)], i, pl_80040BFC(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { melee_runtime::cabi::f2u32((*tbl(arg0)).x0_staleMoveTable.xC64 as f64) }
 }
 
 pub fn pl_80040C24(arg0: i32) -> f32 {
     melee_core::ct!("pl_80040C24");
+    melee_core::referee_native!(pl_80040C24, [I(arg0)], f, pl_80040C24(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { (*tbl(arg0)).xD74 }
 }
 
 pub fn pl_80040C48(arg0: i32) -> f32 {
     melee_core::ct!("pl_80040C48");
+    melee_core::referee_native!(pl_80040C48, [I(arg0)], f, pl_80040C48(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { (*tbl(arg0)).xD78 }
 }
 
 pub fn pl_80040C6C(arg0: i32) -> f32 {
     melee_core::ct!("pl_80040C6C");
+    melee_core::referee_native!(pl_80040C6C, [I(arg0)], f, pl_80040C6C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { (*tbl(arg0)).xD7C }
 }
 
 pub fn pl_80040C90(arg0: i32) -> f32 {
     melee_core::ct!("pl_80040C90");
+    melee_core::referee_native!(pl_80040C90, [I(arg0)], f, pl_80040C90(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { (*tbl(arg0)).xD80 }
 }
 
 pub fn pl_80040CB4(arg0: i32) -> i32 {
     melee_core::ct!("pl_80040CB4");
+    melee_core::referee_native!(pl_80040CB4, [I(arg0)], i, pl_80040CB4(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { (*tbl(arg0)).xD24 as i32 }
 }
 
 pub fn pl_80040CD8(arg0: i32) -> i32 {
     melee_core::ct!("pl_80040CD8");
+    melee_core::referee_native!(pl_80040CD8, [I(arg0)], i, pl_80040CD8(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { (*tbl(arg0)).xD20 as i32 }
 }
 
 pub fn pl_80040CFC(arg0: i32) -> u32 {
     melee_core::ct!("pl_80040CFC");
+    melee_core::referee_native!(pl_80040CFC, [I(arg0)], i, pl_80040CFC(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { (*tbl(arg0)).xD04 }
 }
 
 pub fn pl_80040D20(arg0: i32) -> i32 {
     melee_core::ct!("pl_80040D20");
+    melee_core::referee_native!(pl_80040D20, [I(arg0)], i, pl_80040D20(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { (*tbl(arg0)).xD68 }
 }
 
 pub fn pl_80040D44(arg0: i32) -> f32 {
     melee_core::ct!("pl_80040D44");
+    melee_core::referee_native!(pl_80040D44, [I(arg0)], f, pl_80040D44(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { (*tbl(arg0)).xD84 }
 }
 
 pub fn pl_80040D68(arg0: i32) -> f32 {
     melee_core::ct!("pl_80040D68");
+    melee_core::referee_native!(pl_80040D68, [I(arg0)], f, pl_80040D68(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { (*tbl(arg0)).xD88 }
 }
 
 pub fn pl_80040D8C(slot: i32, arg1: i32) {
     melee_core::ct!("pl_80040D8C");
+    melee_core::referee_native!(pl_80040D8C, [I(slot), I(arg1)], v, pl_80040D8C(slot, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let stale_moves = tbl(slot);
     unsafe {
         (*stale_moves).x0_staleMoveTable.xCB0 = (*stale_moves).x0_staleMoveTable.xCB0.wrapping_add(1);
@@ -1700,6 +1787,7 @@ pub fn pl_80040D8C(slot: i32, arg1: i32) {
 
 pub fn pl_80040DB8(slot: i32) -> i32 {
     melee_core::ct!("pl_80040DB8");
+    melee_core::referee_native!(pl_80040DB8, [I(slot)], i, pl_80040DB8(slot)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { (*tbl(slot)).x0_staleMoveTable.xCB0 }
 }
 
@@ -1716,18 +1804,21 @@ pub fn unk_cond_fp(arg0: i32, r23: i32) -> bool {
 /// `pl_8003FBFC`.
 pub fn pl_8003fbfc(a: i32) -> i32 {
     melee_core::ct!("pl_8003fbfc");
+    melee_core::referee_native!(pl_8003FBFC, [I(a)], i, pl_8003fbfc(a)); // referee: entry hook (gen_entry_hooks.py)
     ext(a).xCFC
 }
 
 /// `pl_8003FC20`.
 pub fn pl_8003fc20(a: i32) -> i32 {
     melee_core::ct!("pl_8003fc20");
+    melee_core::referee_native!(pl_8003FC20, [I(a)], i, pl_8003fc20(a)); // referee: entry hook (gen_entry_hooks.py)
     ext(a).xD00
 }
 
 /// `pl_8003FC44`.
 pub fn pl_8003fc44(slot: i32, arg1: i32) {
     melee_core::ct!("pl_8003fc44");
+    melee_core::referee_native!(pl_8003FC44, [I(slot), I(arg1)], v, pl_8003fc44(slot, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let t = ext(slot);
     if arg1 != 0 {
         return;
@@ -1738,6 +1829,7 @@ pub fn pl_8003fc44(slot: i32, arg1: i32) {
 /// `pl_8003FC88`.
 pub fn pl_8003fc88(arg0: i32, arg1: i32, arg2: i32) {
     melee_core::ct!("pl_8003fc88");
+    melee_core::referee_native!(pl_8003FC88, [I(arg0), I(arg1), I(arg2)], v, pl_8003fc88(arg0, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let s = &mut ext(arg0).x0_staleMoveTable;
     if arg1 == 1 {
         return;
@@ -1765,12 +1857,14 @@ pub fn pl_8003fc88(arg0: i32, arg1: i32, arg2: i32) {
 /// `pl_8003FDA0`.
 pub fn pl_8003fda0(arg0: i32, _arg1: i32) {
     melee_core::ct!("pl_8003fda0");
+    melee_core::referee_native!(pl_8003FDA0, [I(arg0), I(_arg1)], v, pl_8003fda0(arg0, _arg1)); // referee: entry hook (gen_entry_hooks.py)
     h::pl_80038788(arg0, 0x5B, 1);
 }
 
 /// `pl_8003FDC8`.
 pub fn pl_8003fdc8(arg0: i32, _arg1: i32) {
     melee_core::ct!("pl_8003fdc8");
+    melee_core::referee_native!(pl_8003FDC8, [I(arg0), I(_arg1)], v, pl_8003fdc8(arg0, _arg1)); // referee: entry hook (gen_entry_hooks.py)
     let t = ext(arg0);
     t.xD70 = t.xD70.wrapping_add(1);
 }
@@ -1778,24 +1872,28 @@ pub fn pl_8003fdc8(arg0: i32, _arg1: i32) {
 /// `pl_8003FDF4`.
 pub fn pl_8003fdf4(arg0: i32, _arg1: i32) {
     melee_core::ct!("pl_8003fdf4");
+    melee_core::referee_native!(pl_8003FDF4, [I(arg0), I(_arg1)], v, pl_8003fdf4(arg0, _arg1)); // referee: entry hook (gen_entry_hooks.py)
     h::pl_80038788(arg0, 0xC4, 1);
 }
 
 /// `pl_8003FE1C`.
 pub fn pl_8003fe1c(slot: i32, _arg1: i32) {
     melee_core::ct!("pl_8003fe1c");
+    melee_core::referee_native!(pl_8003FE1C, [I(slot), I(_arg1)], v, pl_8003fe1c(slot, _arg1)); // referee: entry hook (gen_entry_hooks.py)
     h::pl_80038824(slot, 0xA);
 }
 
 /// `pl_8003FE40`.
 pub fn pl_8003fe40(arg0: i32, _arg1: i32) {
     melee_core::ct!("pl_8003fe40");
+    melee_core::referee_native!(pl_8003FE40, [I(arg0), I(_arg1)], v, pl_8003fe40(arg0, _arg1)); // referee: entry hook (gen_entry_hooks.py)
     h::pl_80038824(arg0, 0x4B);
 }
 
 /// `pl_8003FE64`.
 pub fn pl_8003fe64(arg0: i32, _arg1: i32) {
     melee_core::ct!("pl_8003fe64");
+    melee_core::referee_native!(pl_8003FE64, [I(arg0), I(_arg1)], v, pl_8003fe64(arg0, _arg1)); // referee: entry hook (gen_entry_hooks.py)
     if none_has(0x1A) {
         h::pl_80038788(arg0, 0x1A, 1);
     }
@@ -1804,6 +1902,7 @@ pub fn pl_8003fe64(arg0: i32, _arg1: i32) {
 /// `pl_8003FED0`.
 pub fn pl_8003fed0(arg0: i32, arg1: i32) {
     melee_core::ct!("pl_8003fed0");
+    melee_core::referee_native!(pl_8003FED0, [I(arg0), I(arg1)], v, pl_8003fed0(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if arg1 != 0 {
         return;
     }
@@ -1815,6 +1914,7 @@ pub fn pl_8003fed0(arg0: i32, arg1: i32) {
 /// `pl_8003FF44` (the C evaluates ft_80087A8C only when the earlier tests pass).
 pub fn pl_8003ff44(arg0: i32, arg1: i32, arg2: i32) {
     melee_core::ct!("pl_8003ff44");
+    melee_core::referee_native!(pl_8003FF44, [I(arg0), I(arg1), I(arg2)], v, pl_8003ff44(arg0, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let t = ext(arg0);
     let g = get_entity_at_index(arg0, arg1);
     if arg1 == 0 && (1..=0x10).contains(&arg2) && h::ft_80087a8c(g) > k().x38 {
@@ -1825,6 +1925,7 @@ pub fn pl_8003ff44(arg0: i32, arg1: i32, arg2: i32) {
 /// `pl_8003FFDC`.
 pub fn pl_8003ffdc(arg0: i32, _arg1: i32, arg2: i32, arg3: i32, arg4: i32) {
     melee_core::ct!("pl_8003ffdc");
+    melee_core::referee_native!(pl_8003FFDC, [I(arg0), I(_arg1), I(arg2), I(arg3), I(arg4)], v, pl_8003ffdc(arg0, _arg1, arg2, arg3, arg4)); // referee: entry hook (gen_entry_hooks.py)
     let g = get_entity_at_index(arg2, arg3);
     if arg0 != arg2 && arg4 != h::ft_80087a98(g) {
         h::pl_80038824(arg0, 0x46);
@@ -1876,6 +1977,7 @@ pub fn pl_80040120_fp(arg0: i32, arg1: i32) {
 /// `pl_800401F0`.
 pub fn pl_800401f0(arg0: i32, _arg1: i32, arg2: f32, arg3: f32) {
     melee_core::ct!("pl_800401f0");
+    melee_core::referee_native!(pl_800401F0, [I(arg0), I(_arg1), F(arg2), F(arg3)], v, pl_800401f0(arg0, _arg1, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     let s = &mut ext(arg0).x0_staleMoveTable;
     s.xCDC += abs_c(arg2);
     s.xCE0 += abs_c(arg3);
@@ -1896,6 +1998,7 @@ pub fn pl_80040270_fp(arg0: i32, arg1: i32, arg2: f32) {
 /// `pl_800402D0`.
 pub fn pl_800402d0(slot: i32, arg1: i32, arg2: i32) {
     melee_core::ct!("pl_800402d0");
+    melee_core::referee_native!(pl_800402D0, [I(slot), I(arg1), I(arg2)], v, pl_800402d0(slot, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let s = &mut ext(slot).x0_staleMoveTable;
     if arg1 != 0 {
         return;
@@ -1931,12 +2034,14 @@ pub fn pl_80040374_fp(arg0: i32, arg1: i32) {
 /// `pl_800403C0`.
 pub fn pl_800403c0(arg0: i32, _arg1: i32) {
     melee_core::ct!("pl_800403c0");
+    melee_core::referee_native!(pl_800403C0, [I(arg0), I(_arg1)], v, pl_800403c0(arg0, _arg1)); // referee: entry hook (gen_entry_hooks.py)
     h::pl_80038788(arg0, 0xC5, 1);
 }
 
 /// `pl_800403FC`.
 pub fn pl_800403fc(arg0: i32, _arg1: i32, slot: i32, arg3: i32, arg4: i32) {
     melee_core::ct!("pl_800403fc");
+    melee_core::referee_native!(pl_800403FC, [I(arg0), I(_arg1), I(slot), I(arg3), I(arg4)], v, pl_800403fc(arg0, _arg1, slot, arg3, arg4)); // referee: entry hook (gen_entry_hooks.py)
     let t = ext(slot);
     if arg3 == 0 && (0x54..=0x57).contains(&arg4) {
         t.x0_staleMoveTable.xCAC = arg0 as u32;
@@ -1957,6 +2062,7 @@ pub fn pl_80040460_fp(slot: i32, arg1: i32) {
 #[allow(non_upper_case_globals)]
 pub fn pl_8004049c(player: i32, arg1: ItemKind) {
     melee_core::ct!("pl_8004049c");
+    melee_core::referee_native!(pl_8004049C, [I(player), I(arg1)], v, pl_8004049c(player, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if player == 6 {
         return;
     }
@@ -1992,6 +2098,7 @@ pub fn pl_80040614_fp(arg0: i32, _arg1: bool, arg8: f32) {
 /// `pl_8004065C`.
 pub fn pl_8004065c(arg0: i32, arg1: i32) {
     melee_core::ct!("pl_8004065c");
+    melee_core::referee_native!(pl_8004065C, [I(arg0), I(arg1)], v, pl_8004065c(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if arg1 != 0 {
         return;
     }
@@ -2024,6 +2131,7 @@ pub fn pl_80040688_fp(arg0: i32, arg1: i32, arg2: i32) {
 /// `pl_800407C8`.
 pub fn pl_800407c8(arg0: i32) -> f32 {
     melee_core::ct!("pl_800407c8");
+    melee_core::referee_native!(pl_800407C8, [I(arg0)], f, pl_800407c8(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let s = &ext(arg0).x0_staleMoveTable;
     if s.xCEC != 0 {
         let tmp = s.xCEC as u32 as f32;
@@ -2048,12 +2156,14 @@ pub fn pl_80040894_fp(a: i32) -> u32 {
 /// `pl_800408B8`.
 pub fn pl_800408b8(a: i32) -> u32 {
     melee_core::ct!("pl_800408b8");
+    melee_core::referee_native!(pl_800408B8, [I(a)], i, pl_800408b8(a)); // referee: entry hook (gen_entry_hooks.py)
     ext(a).xD48
 }
 
 /// `pl_800408DC`.
 pub fn pl_800408dc(a: i32) -> i32 {
     melee_core::ct!("pl_800408dc");
+    melee_core::referee_native!(pl_800408DC, [I(a)], i, pl_800408dc(a)); // referee: entry hook (gen_entry_hooks.py)
     ext(a).x0_staleMoveTable.xCB4
 }
 
@@ -2083,6 +2193,7 @@ pub fn pl_80040948_fp(a: i32) -> f32 {
 /// `pl_80040A04`.
 pub fn pl_80040a04(a: i32) -> i32 {
     melee_core::ct!("pl_80040a04");
+    melee_core::referee_native!(pl_80040A04, [I(a)], i, pl_80040a04(a)); // referee: entry hook (gen_entry_hooks.py)
     let s = action_stats(a);
     s.attacks.total.wrapping_sub(s.attacks.aerials_count) as i32
 }
@@ -2090,24 +2201,28 @@ pub fn pl_80040a04(a: i32) -> i32 {
 /// `pl_80040A30`.
 pub fn pl_80040a30(a: i32) -> i32 {
     melee_core::ct!("pl_80040a30");
+    melee_core::referee_native!(pl_80040A30, [I(a)], i, pl_80040a30(a)); // referee: entry hook (gen_entry_hooks.py)
     action_stats(a).attacks.aerials_count as i32
 }
 
 /// `pl_80040A54`.
 pub fn pl_80040a54(a: i32) -> i32 {
     melee_core::ct!("pl_80040a54");
+    melee_core::referee_native!(pl_80040A54, [I(a)], i, pl_80040a54(a)); // referee: entry hook (gen_entry_hooks.py)
     action_stats(a).attacks.thrown_item_count as i32
 }
 
 /// `pl_80040A78`.
 pub fn pl_80040a78(a: i32) -> i32 {
     melee_core::ct!("pl_80040a78");
+    melee_core::referee_native!(pl_80040A78, [I(a)], i, pl_80040a78(a)); // referee: entry hook (gen_entry_hooks.py)
     action_stats(a).attacks.by_attack_counts[StatsAttack_Catch as usize] as i32
 }
 
 /// `pl_80040A9C`: the C loop sums `by_attack_counts[DownAttackD + 3 ..= DownAttackD + 11]`.
 pub fn pl_80040a9c(a: i32) -> i32 {
     melee_core::ct!("pl_80040a9c");
+    melee_core::referee_native!(pl_80040A9C, [I(a)], i, pl_80040a9c(a)); // referee: entry hook (gen_entry_hooks.py)
     let c = &action_stats(a).attacks.by_attack_counts;
     let base = StatsAttack_DownAttackD as usize;
     let mut sum = 0i32;
@@ -2124,30 +2239,35 @@ pub fn pl_80040a9c(a: i32) -> i32 {
 /// `pl_80040AF0`.
 pub fn pl_80040af0(a: i32) -> u32 {
     melee_core::ct!("pl_80040af0");
+    melee_core::referee_native!(pl_80040AF0, [I(a)], i, pl_80040af0(a)); // referee: entry hook (gen_entry_hooks.py)
     h::pl_800386d8(action_stats(a), 0x70)
 }
 
 /// `pl_80040B18`.
 pub fn pl_80040b18(a: i32) -> i32 {
     melee_core::ct!("pl_80040b18");
+    melee_core::referee_native!(pl_80040B18, [I(a)], i, pl_80040b18(a)); // referee: entry hook (gen_entry_hooks.py)
     action_stats(a).attacks.specials_count as i32
 }
 
 /// `pl_80040B3C` (float -> u32, saturating).
 pub fn pl_80040b3c(a: i32) -> u32 {
     melee_core::ct!("pl_80040b3c");
+    melee_core::referee_native!(pl_80040B3C, [I(a)], i, pl_80040b3c(a)); // referee: entry hook (gen_entry_hooks.py)
     melee_core::ppc::fcvt_u32(ext(a).x0_staleMoveTable.xC6C)
 }
 
 /// `pl_80040B64` (float -> u32, saturating).
 pub fn pl_80040b64(a: i32) -> u32 {
     melee_core::ct!("pl_80040b64");
+    melee_core::referee_native!(pl_80040B64, [I(a)], i, pl_80040b64(a)); // referee: entry hook (gen_entry_hooks.py)
     melee_core::ppc::fcvt_u32(ext(a).x0_staleMoveTable.xC60)
 }
 
 /// `pl_80040B8C`.
 pub fn pl_80040b8c(slot: i32, arg1: i32, arg2: i32) {
     melee_core::ct!("pl_80040b8c");
+    melee_core::referee_native!(pl_80040B8C, [I(slot), I(arg1), I(arg2)], v, pl_80040b8c(slot, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let s = &mut ext(slot).x0_staleMoveTable;
     if arg1 != 0 {
         return;
@@ -2158,78 +2278,91 @@ pub fn pl_80040b8c(slot: i32, arg1: i32, arg2: i32) {
 /// `pl_80040BD8`.
 pub fn pl_80040bd8(a: i32) -> i32 {
     melee_core::ct!("pl_80040bd8");
+    melee_core::referee_native!(pl_80040BD8, [I(a)], i, pl_80040bd8(a)); // referee: entry hook (gen_entry_hooks.py)
     ext(a).x0_staleMoveTable.xC68
 }
 
 /// `pl_80040BFC` (float -> u32, saturating).
 pub fn pl_80040bfc(a: i32) -> u32 {
     melee_core::ct!("pl_80040bfc");
+    melee_core::referee_native!(pl_80040BFC, [I(a)], i, pl_80040bfc(a)); // referee: entry hook (gen_entry_hooks.py)
     melee_core::ppc::fcvt_u32(ext(a).x0_staleMoveTable.xC64)
 }
 
 /// `pl_80040C24`.
 pub fn pl_80040c24(a: i32) -> f32 {
     melee_core::ct!("pl_80040c24");
+    melee_core::referee_native!(pl_80040C24, [I(a)], f, pl_80040c24(a)); // referee: entry hook (gen_entry_hooks.py)
     ext(a).xD74
 }
 
 /// `pl_80040C48`.
 pub fn pl_80040c48(a: i32) -> f32 {
     melee_core::ct!("pl_80040c48");
+    melee_core::referee_native!(pl_80040C48, [I(a)], f, pl_80040c48(a)); // referee: entry hook (gen_entry_hooks.py)
     ext(a).xD78
 }
 
 /// `pl_80040C6C`.
 pub fn pl_80040c6c(a: i32) -> f32 {
     melee_core::ct!("pl_80040c6c");
+    melee_core::referee_native!(pl_80040C6C, [I(a)], f, pl_80040c6c(a)); // referee: entry hook (gen_entry_hooks.py)
     ext(a).xD7C
 }
 
 /// `pl_80040C90`.
 pub fn pl_80040c90(a: i32) -> f32 {
     melee_core::ct!("pl_80040c90");
+    melee_core::referee_native!(pl_80040C90, [I(a)], f, pl_80040c90(a)); // referee: entry hook (gen_entry_hooks.py)
     ext(a).xD80
 }
 
 /// `pl_80040CB4`.
 pub fn pl_80040cb4(a: i32) -> i32 {
     melee_core::ct!("pl_80040cb4");
+    melee_core::referee_native!(pl_80040CB4, [I(a)], i, pl_80040cb4(a)); // referee: entry hook (gen_entry_hooks.py)
     ext(a).xD24 as i32
 }
 
 /// `pl_80040CD8`.
 pub fn pl_80040cd8(a: i32) -> i32 {
     melee_core::ct!("pl_80040cd8");
+    melee_core::referee_native!(pl_80040CD8, [I(a)], i, pl_80040cd8(a)); // referee: entry hook (gen_entry_hooks.py)
     ext(a).xD20 as i32
 }
 
 /// `pl_80040CFC`.
 pub fn pl_80040cfc(a: i32) -> u32 {
     melee_core::ct!("pl_80040cfc");
+    melee_core::referee_native!(pl_80040CFC, [I(a)], i, pl_80040cfc(a)); // referee: entry hook (gen_entry_hooks.py)
     ext(a).xD04
 }
 
 /// `pl_80040D20`.
 pub fn pl_80040d20(a: i32) -> i32 {
     melee_core::ct!("pl_80040d20");
+    melee_core::referee_native!(pl_80040D20, [I(a)], i, pl_80040d20(a)); // referee: entry hook (gen_entry_hooks.py)
     ext(a).xD68
 }
 
 /// `pl_80040D44`.
 pub fn pl_80040d44(a: i32) -> f32 {
     melee_core::ct!("pl_80040d44");
+    melee_core::referee_native!(pl_80040D44, [I(a)], f, pl_80040d44(a)); // referee: entry hook (gen_entry_hooks.py)
     ext(a).xD84
 }
 
 /// `pl_80040D68`.
 pub fn pl_80040d68(a: i32) -> f32 {
     melee_core::ct!("pl_80040d68");
+    melee_core::referee_native!(pl_80040D68, [I(a)], f, pl_80040d68(a)); // referee: entry hook (gen_entry_hooks.py)
     ext(a).xD88
 }
 
 /// `pl_80040D8C`.
 pub fn pl_80040d8c(slot: i32, _arg1: i32) {
     melee_core::ct!("pl_80040d8c");
+    melee_core::referee_native!(pl_80040D8C, [I(slot), I(_arg1)], v, pl_80040d8c(slot, _arg1)); // referee: entry hook (gen_entry_hooks.py)
     let s = &mut ext(slot).x0_staleMoveTable;
     s.xCB0 = s.xCB0.wrapping_add(1);
 }
@@ -2237,6 +2370,7 @@ pub fn pl_80040d8c(slot: i32, _arg1: i32) {
 /// `pl_80040DB8`.
 pub fn pl_80040db8(slot: i32) -> i32 {
     melee_core::ct!("pl_80040db8");
+    melee_core::referee_native!(pl_80040DB8, [I(slot)], i, pl_80040db8(slot)); // referee: entry hook (gen_entry_hooks.py)
     ext(slot).x0_staleMoveTable.xCB0
 }
 
@@ -2244,6 +2378,7 @@ pub fn pl_80040db8(slot: i32) -> i32 {
 /// `pl_8003DF44`.
 pub fn pl_8003df44(arg0: i32, arg1: i32) {
     melee_core::ct!("pl_8003df44");
+    melee_core::referee_native!(pl_8003DF44, [I(arg0), I(arg1)], v, pl_8003df44(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let r3 = h::ftlib_getlastattackerslot(get_entity_at_index(arg0, arg1));
     if r3 == 6 || r3 == arg0 || check_if_same_team(arg0, r3) {
         return;
@@ -2254,6 +2389,7 @@ pub fn pl_8003df44(arg0: i32, arg1: i32) {
 /// `pl_8003DFF4`.
 pub fn pl_8003dff4(arg0: i32, arg1: i32, arg2: i32) {
     melee_core::ct!("pl_8003dff4");
+    melee_core::referee_native!(pl_8003DFF4, [I(arg0), I(arg1), I(arg2)], v, pl_8003dff4(arg0, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     pl_8003fc88(arg0, arg1, arg2);
     pl_8003ff44(arg0, arg1, arg2);
     pl_8003eaac(arg0, arg1, arg2);
@@ -2262,6 +2398,7 @@ pub fn pl_8003dff4(arg0: i32, arg1: i32, arg2: i32) {
 /// `pl_8003E058`.
 pub fn pl_8003e058(arg0: i32, _arg1: i32, arg2: i32, _arg3: i32) {
     melee_core::ct!("pl_8003e058");
+    melee_core::referee_native!(pl_8003E058, [I(arg0), I(_arg1), I(arg2), I(_arg3)], v, pl_8003e058(arg0, _arg1, arg2, _arg3)); // referee: entry hook (gen_entry_hooks.py)
     h::pl_80038824(arg2, 0x3F);
     if arg0 == 6 || check_if_same_team(arg2, arg0) {
         return;
@@ -2272,6 +2409,7 @@ pub fn pl_8003e058(arg0: i32, _arg1: i32, arg2: i32, _arg3: i32) {
 /// `pl_8003E0E8`.
 pub fn pl_8003e0e8(arg0: i32, arg1: i32) {
     melee_core::ct!("pl_8003e0e8");
+    melee_core::referee_native!(pl_8003E0E8, [I(arg0), I(arg1)], v, pl_8003e0e8(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if arg1 != 0 {
         return;
     }
@@ -2281,6 +2419,7 @@ pub fn pl_8003e0e8(arg0: i32, arg1: i32) {
 /// `pl_8003E114`.
 pub fn pl_8003e114(arg0: i32, _arg1: i32, arg2: f32) {
     melee_core::ct!("pl_8003e114");
+    melee_core::referee_native!(pl_8003E114, [I(arg0), I(_arg1), F(arg2)], v, pl_8003e114(arg0, _arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     if arg2 <= h::pl_804d6470().x84 {
         h::pl_80038788(arg0, 0x41, 1);
     }
@@ -2289,6 +2428,7 @@ pub fn pl_8003e114(arg0: i32, _arg1: i32, arg2: f32) {
 /// `pl_8003E150`.
 pub fn pl_8003e150(slot: i32, _arg1: i32) {
     melee_core::ct!("pl_8003e150");
+    melee_core::referee_native!(pl_8003E150, [I(slot), I(_arg1)], v, pl_8003e150(slot, _arg1)); // referee: entry hook (gen_entry_hooks.py)
     let s = &mut ext_plbonus2(slot).x0_staleMoveTable;
     s.xCD8 = s.xCD8.wrapping_add(1);
 }
@@ -2331,6 +2471,7 @@ pub fn pl_8003e17c(player_id: i32, _arg1: i32, item: I) {
 /// `pl_8003E2CC` (HSD_ASSERT kind < Pl_ItemLog_Terminate -> panic).
 pub fn pl_8003e2cc(arg0: i32, kind: u32) -> u32 {
     melee_core::ct!("pl_8003e2cc");
+    melee_core::referee_native!(pl_8003E2CC, [I(arg0), I(kind)], i, pl_8003e2cc(arg0, kind)); // referee: entry hook (gen_entry_hooks.py)
     assert!(kind < Pl_ItemLog_Terminate as u32, "plbonuslib.c:555");
     ext_plbonus2(arg0).x0_staleMoveTable.x674[kind as usize]
 }
@@ -2338,6 +2479,7 @@ pub fn pl_8003e2cc(arg0: i32, kind: u32) -> u32 {
 /// `pl_8003E334`.
 pub fn pl_8003e334(arg0: i32, kind: u32) -> u32 {
     melee_core::ct!("pl_8003e334");
+    melee_core::referee_native!(pl_8003E334, [I(arg0), I(kind)], i, pl_8003e334(arg0, kind)); // referee: entry hook (gen_entry_hooks.py)
     assert!(kind < Pl_ItemLog_Terminate as u32, "plbonuslib.c:564");
     ext_plbonus2(arg0).x0_staleMoveTable.x710[kind as usize] as u32
 }
@@ -2345,6 +2487,7 @@ pub fn pl_8003e334(arg0: i32, kind: u32) -> u32 {
 /// `pl_8003E39C`.
 pub fn pl_8003e39c(arg0: i32) -> i32 {
     melee_core::ct!("pl_8003e39c");
+    melee_core::referee_native!(pl_8003E39C, [I(arg0)], i, pl_8003e39c(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let s = &ext_plbonus2(arg0).x0_staleMoveTable;
     s.x674.iter().fold(0i32, |a, &v| a.wrapping_add(v as i32))
 }
@@ -2352,6 +2495,7 @@ pub fn pl_8003e39c(arg0: i32) -> i32 {
 /// `pl_8003E420`.
 pub fn pl_8003e420(arg0: i32) -> u32 {
     melee_core::ct!("pl_8003e420");
+    melee_core::referee_native!(pl_8003E420, [I(arg0)], i, pl_8003e420(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let s = &ext_plbonus2(arg0).x0_staleMoveTable;
     s.x710.iter().fold(0i32, |a, &v| a.wrapping_add(v)) as u32
 }
@@ -2433,6 +2577,7 @@ pub fn pl_8003e978(slot: i32, b4: bool, _item: I) {
 /// `fn_8003E998`.
 pub fn fn_8003e998(arg0: i32, index: i32) {
     melee_core::ct!("fn_8003e998");
+    melee_core::referee_native!(fn_8003E998, [I(arg0), I(index)], v, fn_8003e998(arg0, index)); // referee: entry hook (gen_entry_hooks.py)
     let t = ext_plbonus2(arg0);
     if index == 0 && t.xD6C != 6 {
         let g = get_entity_at_index(arg0, index);
@@ -2443,6 +2588,7 @@ pub fn fn_8003e998(arg0: i32, index: i32) {
 /// `pl_8003EA08`.
 pub fn pl_8003ea08(slot: i32, arg1: i32) {
     melee_core::ct!("pl_8003ea08");
+    melee_core::referee_native!(pl_8003EA08, [I(slot), I(arg1)], v, pl_8003ea08(slot, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if arg1 != 0 {
         return;
     }
@@ -2452,6 +2598,7 @@ pub fn pl_8003ea08(slot: i32, arg1: i32) {
 /// `pl_8003EA40`.
 pub fn pl_8003ea40(arg0: i32, _arg1: i32, arg2: i32, arg3: i32, arg4: i32) {
     melee_core::ct!("pl_8003ea40");
+    melee_core::referee_native!(pl_8003EA40, [I(arg0), I(_arg1), I(arg2), I(arg3), I(arg4)], v, pl_8003ea40(arg0, _arg1, arg2, arg3, arg4)); // referee: entry hook (gen_entry_hooks.py)
     if arg3 != 0 || arg2 != arg4 {
         return;
     }
@@ -2461,6 +2608,7 @@ pub fn pl_8003ea40(arg0: i32, _arg1: i32, arg2: i32, arg3: i32, arg4: i32) {
 /// `pl_8003EA74`.
 pub fn pl_8003ea74(arg0: i32, arg1: i32) {
     melee_core::ct!("pl_8003ea74");
+    melee_core::referee_native!(pl_8003EA74, [I(arg0), I(arg1)], v, pl_8003ea74(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if arg1 != 0 {
         return;
     }
@@ -2470,6 +2618,7 @@ pub fn pl_8003ea74(arg0: i32, arg1: i32) {
 /// `pl_8003EAAC`.
 pub fn pl_8003eaac(arg0: i32, arg1: i32, arg2: i32) {
     melee_core::ct!("pl_8003eaac");
+    melee_core::referee_native!(pl_8003EAAC, [I(arg0), I(arg1), I(arg2)], v, pl_8003eaac(arg0, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let s = &mut ext_plbonus2(arg0).x0_staleMoveTable;
     if arg1 == 0 && arg2 == 0x59 {
         s.xCA8 = s.xCA8.wrapping_add(1);
@@ -2482,6 +2631,7 @@ pub fn pl_8003eaac(arg0: i32, arg1: i32, arg2: i32) {
 /// `pl_8003EB30`.
 pub fn pl_8003eb30(arg0: f32, arg1: i32, arg2: i32, arg3: i32, arg4: i32, arg5: i32) {
     melee_core::ct!("pl_8003eb30");
+    melee_core::referee_native!(pl_8003EB30, [F(arg0), I(arg1), I(arg2), I(arg3), I(arg4), I(arg5)], v, pl_8003eb30(arg0, arg1, arg2, arg3, arg4, arg5)); // referee: entry hook (gen_entry_hooks.py)
     if arg1 != 6 && arg1 != arg3 {
         {
             let s = &mut ext_plbonus2(arg1).x0_staleMoveTable;
@@ -2507,6 +2657,7 @@ pub fn pl_8003eb30(arg0: f32, arg1: i32, arg2: i32, arg3: i32, arg4: i32, arg5: 
 /// `pl_8003EC30`.
 pub fn pl_8003ec30(slot: i32, arg1: i32, arg2: i32, arg3: f32) {
     melee_core::ct!("pl_8003ec30");
+    melee_core::referee_native!(pl_8003EC30, [I(slot), I(arg1), I(arg2), F(arg3)], v, pl_8003ec30(slot, arg1, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     if arg1 != 0 {
         return;
     }
@@ -2519,6 +2670,7 @@ pub fn pl_8003ec30(slot: i32, arg1: i32, arg2: i32, arg3: f32) {
 /// `pl_8003EC9C`.
 pub fn pl_8003ec9c(arg0: i32, arg1: i32, arg2: f32, arg3: f32) {
     melee_core::ct!("pl_8003ec9c");
+    melee_core::referee_native!(pl_8003EC9C, [I(arg0), I(arg1), F(arg2), F(arg3)], v, pl_8003ec9c(arg0, arg1, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     let t = ext_plbonus2(arg0);
     if arg1 != 0 {
         return;
@@ -2533,6 +2685,7 @@ pub fn pl_8003ec9c(arg0: i32, arg1: i32, arg2: f32, arg3: f32) {
 /// `pl_8003ED0C`: `xCA0 * (n - 1) + arg2` is one fmadds in the shipping build.
 pub fn pl_8003ed0c(arg0: i32, _arg1: i32, r5: i32, _arg3: i32, arg2: f32) {
     melee_core::ct!("pl_8003ed0c");
+    melee_core::referee_native!(pl_8003ED0C, [I(arg0), I(_arg1), I(r5), I(_arg3), F(arg2)], v, pl_8003ed0c(arg0, _arg1, r5, _arg3, arg2)); // referee: entry hook (gen_entry_hooks.py)
     if arg0 == r5 || check_if_same_team(r5, arg0) {
         return;
     }

@@ -48,6 +48,7 @@ pub mod ext {
 /// `ftCo_AttackHi3_CheckInput`.
 pub fn ftCo_AttackHi3_CheckInput(g: G) -> bool {
     melee_core::ct!("ftCo_AttackHi3_CheckInput");
+    melee_core::referee_native!(ftCo_AttackHi3_CheckInput, [R(g, "HSD_GObj")], i, ftCo_AttackHi3_CheckInput(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.input.pressed_buttons & HSD_PAD_A as u32 != 0
         && f.input.lstick[0].y >= cd().attackhi3_stick_threshold_y
@@ -66,6 +67,7 @@ pub fn ftCo_AttackHi3_CheckInput(g: G) -> bool {
 /// static `doEnter`.
 pub fn doEnter(g: G) {
     melee_core::ct!("doEnter");
+    melee_core::referee_native!(doEnter, [R(g, "HSD_GObj")], v, doEnter(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     f.set_allow_interrupt(0);
     ext::Fighter_ChangeMotionState(g, ftCo_MS_AttackHi3 as i32, Ft_MF_None as u32, 0.0, 1.0, 0.0, core::ptr::null_mut());

@@ -140,6 +140,7 @@ fn cb40_inline(data: *mut DynamicsData) {
 /// `ftCo_8009CB40` (static). `arg3` is a FigaTree* also used as an int count (truncated to s32).
 pub fn ftCo_8009CB40(f: &mut Fighter, bone_idx: isize, arg2: i32, arg3: i32) {
     melee_core::ct!("ftCo_8009CB40");
+    melee_core::referee_native!(ftCo_8009CB40, [R(f as *const _ as *mut u8, "Fighter"), I(bone_idx), I(arg2), I(arg3)], v, ftCo_8009CB40(f, bone_idx, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     let dy = unsafe { (*f.ft_data).x2C };
     if unsafe { (*dy).x0.dynamicsNum } == 0 {
         return;
@@ -179,6 +180,7 @@ fn num_over(f: &Fighter, line: u32) {
 /// `ftCo_8009CF84`: set up the fighter's own dynamic bones.
 pub fn ftCo_8009CF84(f: &mut Fighter) {
     melee_core::ct!("ftCo_8009CF84");
+    melee_core::referee_native!(ftCo_8009CF84, [R(f as *const _ as *mut u8, "Fighter")], v, ftCo_8009CF84(f)); // referee: entry hook (gen_entry_hooks.py)
     let data = f.ft_data;
     let dy = unsafe { (*data).x2C };
     f.dynamics_num = unsafe { (*dy).x0.dynamicsNum };
@@ -273,6 +275,7 @@ pub fn ftCo_8009DB50(f: &mut Fighter) { melee_core::ct!("ftCo_8009DB50"); kirby_
 /// `ftCo_8009DC54`: Jigglypuff costume 2/3 accessory dynamics (sets 1..2).
 pub fn ftCo_8009DC54(f: &mut Fighter) {
     melee_core::ct!("ftCo_8009DC54");
+    melee_core::referee_native!(ftCo_8009DC54, [R(f as *const _ as *mut u8, "Fighter")], v, ftCo_8009DC54(f)); // referee: entry hook (gen_entry_hooks.py)
     let idx: isize = match f.costume_id {
         2 => 0,
         3 => 1,
@@ -300,6 +303,7 @@ pub fn ftCo_8009DC54(f: &mut Fighter) {
 /// `ftCo_8009DD94` (static): step the dynamics for one frame.
 pub fn ftCo_8009DD94(g: G, arg1: i32) {
     melee_core::ct!("ftCo_8009DD94");
+    melee_core::referee_native!(ftCo_8009DD94, [R(g, "HSD_GObj"), I(arg1)], v, ftCo_8009DD94(g, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let n = f.dynamics_num as isize;
     let mut scale_x = 0.0f32;
@@ -366,6 +370,7 @@ pub fn ftCo_8009DD94(g: G, arg1: i32) {
 /// `ftCo_8009E0A8`.
 pub fn ftCo_8009E0A8(g: G) {
     melee_core::ct!("ftCo_8009E0A8");
+    melee_core::referee_native!(ftCo_8009E0A8, [R(g, "HSD_GObj")], v, ftCo_8009E0A8(g)); // referee: entry hook (gen_entry_hooks.py)
     let b = fp(g).x2228_b1() as i32;
     ftCo_8009DD94(g, b);
 }
@@ -373,6 +378,7 @@ pub fn ftCo_8009E0A8(g: G) {
 /// `ftCo_UnloadDynamicBones`.
 pub fn ftCo_UnloadDynamicBones(f: &mut Fighter) {
     melee_core::ct!("ftCo_UnloadDynamicBones");
+    melee_core::referee_native!(ftCo_UnloadDynamicBones, [R(f as *const _ as *mut u8, "Fighter")], v, ftCo_UnloadDynamicBones(f)); // referee: entry hook (gen_entry_hooks.py)
     let mut i = 0;
     while i < f.dynamics_num {
         ext::lb_8000FD18(&mut f.dynamic_bone_sets[i as usize].dyn_desc);
@@ -407,6 +413,7 @@ fn set_each(f: &mut Fighter, flag: i32) {
 /// `ftCo_8009E140`.
 pub fn ftCo_8009E140(f: &mut Fighter, arg1: i32) {
     melee_core::ct!("ftCo_8009E140");
+    melee_core::referee_native!(ftCo_8009E140, [R(f as *const _ as *mut u8, "Fighter"), I(arg1)], v, ftCo_8009E140(f, arg1)); // referee: entry hook (gen_entry_hooks.py)
     set_all(f, arg1);
 }
 
@@ -436,6 +443,7 @@ pub fn ftCo_8009E1D4(a0: *mut HSD_JObj, a1: *mut HSD_JObj, a2: *mut HSD_JObj) ->
 /// `ftCo_8009E318`: toggle whether `part` is driven by dynamics; -1 if no set holds it.
 pub fn ftCo_8009E318(g: G, arg1: i32, arg2: f32) -> i32 {
     melee_core::ct!("ftCo_8009E318");
+    melee_core::referee_native!(ftCo_8009E318, [R(g, "HSD_GObj"), I(arg1), F(arg2)], i, ftCo_8009E318(g, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let pj = part(f, arg1).joint;
     let mut i = 0usize;
@@ -483,6 +491,7 @@ fn reanim(f: &mut Fighter, i: usize, frame: f32, speed: f32) {
 /// `ftCo_8009E4A8` (static).
 pub fn ftCo_8009E4A8(f: &mut Fighter) {
     melee_core::ct!("ftCo_8009E4A8");
+    melee_core::referee_native!(ftCo_8009E4A8, [R(f as *const _ as *mut u8, "Fighter")], v, ftCo_8009E4A8(f)); // referee: entry hook (gen_entry_hooks.py)
     let frame = f.cur_anim_frame;
     let speed = f.frame_speed_mul;
     if x594_b4(f) {
@@ -515,6 +524,7 @@ fn is_marth_like(f: &Fighter) -> bool {
 /// `ftCo_8009E614` (static): Marth / Roy sword-trail dynamics vs lb_80011ABC's mode.
 pub fn ftCo_8009E614(f: &mut Fighter) {
     melee_core::ct!("ftCo_8009E614");
+    melee_core::referee_native!(ftCo_8009E614, [R(f as *const _ as *mut u8, "Fighter")], v, ftCo_8009E614(f)); // referee: entry hook (gen_entry_hooks.py)
     if is_marth_like(f) && f.x2227_b6() == 0 {
         let x = ext::lb_80011ABC();
         if x == -1 {
@@ -543,6 +553,7 @@ pub fn ftCo_8009E614(f: &mut Fighter) {
 /// `ftCo_8009E714`: spawn a dynamics impulse at a point in `bone_id`'s space. Returns false.
 pub fn ftCo_8009E714(g: G, bone_id: i32, arg2: i32, x: f32, y: f32, a5: f32, a6: f32, a7: f32) -> bool {
     melee_core::ct!("ftCo_8009E714");
+    melee_core::referee_native!(ftCo_8009E714, [R(g, "HSD_GObj"), I(bone_id), I(arg2), F(x), F(y), F(a5), F(a6), F(a7)], i, ftCo_8009E714(g, bone_id, arg2, x, y, a5, a6, a7)); // referee: entry hook (gen_entry_hooks.py)
     let j = part(fp(g), bone_id).joint;
     let mut out = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     let mut inv = Vec3 { x, y, z: 0.0 };
@@ -605,5 +616,6 @@ pub fn ftCo_8009E7B4(f: &mut Fighter, arg1: *const [u8; 2]) {
 /// `ftCo_8009EAF8`.
 pub fn ftCo_8009EAF8(_g: G) {
     melee_core::ct!("ftCo_8009EAF8");
+    melee_core::referee_native!(ftCo_8009EAF8, [R(_g, "HSD_GObj")], v, ftCo_8009EAF8(_g)); // referee: entry hook (gen_entry_hooks.py)
     ext::Ground_801C4E20();
 }

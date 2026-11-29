@@ -52,6 +52,7 @@ pub unsafe extern "C" fn ft_80082B1C_cb(g: G) {
 
 pub fn ftCo_8009EF68(g: G) -> bool {
     melee_core::ct!("ftCo_8009EF68");
+    melee_core::referee_native!(ftCo_8009EF68, [R(g, "HSD_GObj")], i, ftCo_8009EF68(g)); // referee: entry hook (gen_entry_hooks.py)
     if fp(g).coll_data.env_flags & Collide_CeilingHug as i32 != 0 {
         ftCo_8009EFA4(g);
         return true;
@@ -62,6 +63,7 @@ pub fn ftCo_8009EF68(g: G) -> bool {
 /// static `ftCo_8009EFA4`.
 pub fn ftCo_8009EFA4(g: G) {
     melee_core::ct!("ftCo_8009EFA4");
+    melee_core::referee_native!(ftCo_8009EFA4, [R(g, "HSD_GObj")], v, ftCo_8009EFA4(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     f.x2210.throw_flags = 0;
     let mut vec = Vec3 { x: 0.0, y: f.coll_data.ecb.top.y, z: 0.0 };

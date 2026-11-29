@@ -210,6 +210,7 @@ pub unsafe fn HSD_SisLib_803A7684(text: *mut HSD_Text, cursor: *const u8, flags:
 /// Returns the saved stream position for type 5, else 0.
 pub unsafe fn HSD_SisLib_803A7F0C(text: *mut HSD_Text, flags: i32) -> i32 {
     melee_core::ct!("HSD_SisLib_803A7F0C");
+    melee_core::referee_native!(HSD_SisLib_803A7F0C, [R(text, "HSD_Text"), I(flags)], i, HSD_SisLib_803A7F0C(text, flags)); // referee: entry hook (gen_entry_hooks.py)
     let flag_hi = flags & 0x80;
     let target_type = flags & 0x7F;
     let mut pos: i32 = (*text).state_stack_used as i32;
@@ -427,6 +428,7 @@ unsafe fn sisFitLineToBox(text: *mut HSD_Text, measured_width: f32) {
 #[cfg_attr(fptrace, melee_fptrace::trace)]
 pub unsafe fn HSD_SisLib_803A84BC(gobj: *mut HSD_GObj, pass: i32) {
     melee_core::ct!("HSD_SisLib_803A84BC");
+    melee_core::referee_native!(HSD_SisLib_803A84BC, [R(gobj, "HSD_GObj"), I(pass)], v, HSD_SisLib_803A84BC(gobj, pass)); // referee: entry hook (gen_entry_hooks.py)
     let text: *mut HSD_Text;
     if !gobj.is_null() {
         if pass as u32 != 2 {
@@ -929,6 +931,7 @@ pub unsafe fn HSD_SisLib_803A945C(path: *mut i8) -> *mut HSD_Archive {
 /// `HSD_SisLib_803A947C` (0x803A947C)
 pub unsafe fn HSD_SisLib_803A947C(archive: *mut HSD_Archive) {
     melee_core::ct!("HSD_SisLib_803A947C");
+    melee_core::referee_native!(HSD_SisLib_803A947C, [R(archive, "HSD_Archive")], v, HSD_SisLib_803A947C(archive)); // referee: entry hook (gen_entry_hooks.py)
     ext::lbArchive_80016EFC(archive);
 }
 

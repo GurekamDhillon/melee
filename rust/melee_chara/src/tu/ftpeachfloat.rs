@@ -96,6 +96,7 @@ unsafe fn fpp(gobj: *mut HSD_GObj) -> *mut Fighter {
 /// `ftPe_Float_CheckContinueInput`: stick up past the tap-jump threshold, or X/Y held.
 pub fn ftPe_Float_CheckContinueInput(fp: &Fighter) -> bool {
     melee_core::ct!("ftPe_Float_CheckContinueInput");
+    melee_core::referee_native!(ftPe_Float_CheckContinueInput, [R(fp as *const _ as *mut u8, "Fighter")], i, ftPe_Float_CheckContinueInput(fp)); // referee: entry hook (gen_entry_hooks.py)
     fp.input.lstick[0].y >= fh::common_data().tap_jump_threshold || (fp.input.held_buttons[0] & HSD_PAD_XY) != 0
 }
 
@@ -109,6 +110,7 @@ fn checkStartFloatInput(gobj: *mut HSD_GObj) -> bool {
 
 pub fn ftPe_8011BA54(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftPe_8011BA54");
+    melee_core::referee_native!(ftPe_8011BA54, [R(gobj, "HSD_GObj")], i, ftPe_8011BA54(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let float_input = checkStartFloatInput(gobj);
@@ -126,6 +128,7 @@ pub fn ftPe_8011BA54(gobj: *mut HSD_GObj) -> bool {
 
 pub fn ftPe_8011BAD8(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftPe_8011BAD8");
+    melee_core::referee_native!(ftPe_8011BAD8, [R(gobj, "HSD_GObj")], i, ftPe_8011BAD8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         // TARGET_PC: m-ex "Fighter OnFloat/onFloat - JumpPeak.asm".
@@ -152,6 +155,7 @@ fn spawnParticle(gobj: *mut HSD_GObj, joint: *mut HSD_JObj) {
 
 pub fn ftPe_8011BB6C(gobj: *mut HSD_GObj, arg1: bool) {
     melee_core::ct!("ftPe_8011BB6C");
+    melee_core::referee_native!(ftPe_8011BB6C, [R(gobj, "HSD_GObj"), I(arg1)], v, ftPe_8011BB6C(gobj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = (*fp).dat_attrs as *const ftPe_DatAttrs;

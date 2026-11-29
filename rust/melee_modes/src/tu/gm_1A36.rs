@@ -151,6 +151,7 @@ pub fn gm_801A36C0(idx: u8) -> u64 {
 /// `gm_801A36E0(idx, arg1)`: set the repeat timer of one port, or of all four when `idx == 4`.
 pub fn gm_801A36E0(idx: i32, arg1: i32) {
     melee_core::ct!("gm_801A36E0");
+    melee_core::referee_native!(gm_801A36E0, [I(idx), I(arg1)], v, gm_801A36E0(idx, arg1)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if idx == PAD_MAX_CONTROLLERS as i32 {
             for i in 0..PAD_MAX_CONTROLLERS {
@@ -209,6 +210,7 @@ pub fn gm_801A3820(idx: i32, arg1: u64, arg2: u64) {
 /// `static fn_801A396C(idx)`: the held-button repeat generator (`repeat2`, `repeat_timer`, `x2C`).
 pub fn fn_801A396C(idx: i32) {
     melee_core::ct!("fn_801A396C");
+    melee_core::referee_native!(fn_801A396C, [I(idx)], v, fn_801A396C(idx)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let m = &mut controller_map;
         let i = idx as usize;
@@ -244,6 +246,7 @@ pub fn fn_801A396C(idx: i32) {
 /// run the repeat generator per port and merge all four ports into slot 4.
 pub fn gm_EvaluateAllControllerInputs() {
     melee_core::ct!("gm_EvaluateAllControllerInputs");
+    melee_core::referee_native!(gm_EvaluateAllControllerInputs, [], v, gm_EvaluateAllControllerInputs()); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let pads = ext::HSD_PadCopyStatus();
         for i in 0..PAD_MAX_CONTROLLERS {
@@ -286,6 +289,7 @@ pub fn gm_EvaluateAllControllerInputs() {
 /// the repeat generator.
 pub fn gm_801A3E88() {
     melee_core::ct!("gm_801A3E88");
+    melee_core::referee_native!(gm_801A3E88, [], v, gm_801A3E88()); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         // static struct controller_map gm_803DA788 = { { 0 }, NULL, 0x14, 0x8, 0x28, 0x4, 0x64, 0x2 };
         controller_map = controller_map_t {
@@ -308,6 +312,7 @@ pub fn gm_801A3E88() {
 /// `gm_801A3EF4()`: run every game mode's `on_init`.
 pub fn gm_801A3EF4() {
     melee_core::ct!("gm_801A3EF4");
+    melee_core::referee_native!(gm_801A3EF4, [], v, gm_801A3EF4()); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let mut scene = ext::gm_GetAllGameModes();
         while (*scene).kind != GM_COUNT as u8 {

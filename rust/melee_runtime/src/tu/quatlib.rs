@@ -91,6 +91,7 @@ pub unsafe fn HSD_QuatLib_8037ECE0(axis: *mut Vec, q: *mut Quaternion, angle: f3
 /// `EulerToQuat(euler, q)`.
 pub unsafe fn EulerToQuat(euler: *mut Vec, q: *mut Quaternion) -> i32 {
     melee_core::ct!("EulerToQuat");
+    melee_core::referee_native!(EulerToQuat, [P(euler, 12), P(q, 16)], i, EulerToQuat(euler, q)); // referee: entry hook (gen_entry_hooks.py)
     wq(q, crate::quatlib::euler_to_quat(&V3 { x: (*euler).x, y: (*euler).y, z: (*euler).z }));
     0
 }

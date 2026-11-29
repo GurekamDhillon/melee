@@ -96,6 +96,7 @@ pub fn checkLStick(fp: &Fighter) -> bool {
 /// `ftCo_AttackS4_CheckInput`.
 pub fn ftCo_AttackS4_CheckInput(g: G) -> bool {
     melee_core::ct!("ftCo_AttackS4_CheckInput");
+    melee_core::referee_native!(ftCo_AttackS4_CheckInput, [R(g, "HSD_GObj")], i, ftCo_AttackS4_CheckInput(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let (sx, ang) = if checkLStick(f) {
         (stick_sign(f.input.lstick[0].x), ext::ftCo_GetLStickAngle(f))
@@ -121,6 +122,7 @@ pub fn checkFacingDir(fp: &Fighter) -> bool {
 /// `ftCo_AttackS4_8008C114`.
 pub fn ftCo_AttackS4_8008C114(g: G) -> bool {
     melee_core::ct!("ftCo_AttackS4_8008C114");
+    melee_core::referee_native!(ftCo_AttackS4_8008C114, [R(g, "HSD_GObj")], i, ftCo_AttackS4_8008C114(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let (sx, ang) = if checkFacingDir(f) {
         (f.facing_dir, ext::ftCo_GetLStickAngle(f))
@@ -139,6 +141,7 @@ pub fn ftCo_AttackS4_8008C114(g: G) -> bool {
 /// static `checkItemThrow`.
 pub fn checkItemThrow(g: G, sx: f32) -> bool {
     melee_core::ct!("checkItemThrow");
+    melee_core::referee_native!(checkItemThrow, [R(g, "HSD_GObj"), F(sx)], i, checkItemThrow(g, sx)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if !f.item_gobj.is_null() {
         if f.input.held_buttons[0] & HSD_PAD_LR != 0
@@ -177,6 +180,7 @@ pub fn Fighter_SetEffectHitlagCallbacks(f: &mut Fighter) {
 /// `decideFighter` (TARGET_PC: an m-ex onFSmash hook replaces the per-kind switch).
 pub fn decideFighter(g: G, sx: f32, ang: f32) {
     melee_core::ct!("decideFighter");
+    melee_core::referee_native!(decideFighter, [R(g, "HSD_GObj"), F(sx), F(ang)], v, decideFighter(g, sx, ang)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     f.facing_dir = sx;
     if ext::Mex_HasFSmashHook(f.kind as i32) {
@@ -205,6 +209,7 @@ fn has_anim(f: &mut Fighter, msid: ftCommon_MotionState) -> bool {
 /// static `doEnter`.
 pub fn doEnter(g: G, a: f32) {
     melee_core::ct!("doEnter");
+    melee_core::referee_native!(doEnter, [R(g, "HSD_GObj"), F(a)], v, doEnter(g, a)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let c = cd();
     let msid = if a > c.xB8_radians && has_anim(f, ftCo_MS_AttackS4S) {

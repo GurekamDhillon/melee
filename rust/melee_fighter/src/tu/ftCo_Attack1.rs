@@ -62,6 +62,7 @@ pub mod ext {
 /// `ftCo_Attack1_CheckInput`.
 pub fn ftCo_Attack1_CheckInput(g: G) -> bool {
     melee_core::ct!("ftCo_Attack1_CheckInput");
+    melee_core::referee_native!(ftCo_Attack1_CheckInput, [R(g, "HSD_GObj")], i, ftCo_Attack1_CheckInput(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.input.pressed_buttons & HSD_PAD_A as u32 != 0 {
         if !f.item_gobj.is_null() {
@@ -111,6 +112,7 @@ pub fn ftCo_Attack1_CheckInput(g: G) -> bool {
 /// static `onPkPc21EC` (Pikachu/Pichu x21EC callback).
 pub unsafe extern "C" fn onPkPc21EC(g: *mut HSD_GObj) {
     melee_core::ct!("onPkPc21EC");
+    melee_core::referee_native!(onPkPc21EC, [R(g, "HSD_GObj")], v, onPkPc21EC(g)); // referee: entry hook (gen_entry_hooks.py)
     ext::ft_800892A0(g);
     ext::ft_80089824(g);
 }
@@ -118,6 +120,7 @@ pub unsafe extern "C" fn onPkPc21EC(g: *mut HSD_GObj) {
 /// static `decideAttack11`.
 pub fn decideAttack11(g: G) {
     melee_core::ct!("decideAttack11");
+    melee_core::referee_native!(decideAttack11, [R(g, "HSD_GObj")], v, decideAttack11(g)); // referee: entry hook (gen_entry_hooks.py)
     if fp(g).kind == Ft_Kind_GameWatch {
         ext::ftGw_Attack11_Enter(g);
     } else {
@@ -140,6 +143,7 @@ pub fn getMotionFlags(f: &mut Fighter) -> u32 {
 /// static `checkAttack11`: enter jab 1.
 pub fn checkAttack11(g: G) {
     melee_core::ct!("checkAttack11");
+    melee_core::referee_native!(checkAttack11, [R(g, "HSD_GObj")], v, checkAttack11(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if !ext::ftpickupitem_80094790(g) {
         f.set_allow_interrupt(0);
@@ -231,6 +235,7 @@ pub fn doAttack12Normal(g: G) {
 /// static `doAttack12`.
 pub fn doAttack12(g: G) {
     melee_core::ct!("doAttack12");
+    melee_core::referee_native!(doAttack12, [R(g, "HSD_GObj")], v, doAttack12(g)); // referee: entry hook (gen_entry_hooks.py)
     match fp(g).kind {
         Ft_Kind_Pikachu | Ft_Kind_Pichu => doAttack12Rapid(g),
         _ => doAttack12Normal(g),
@@ -250,6 +255,7 @@ fn window_tick(f: &mut Fighter) {
 /// `checkAttack12`.
 pub fn checkAttack12(g: G) -> bool {
     melee_core::ct!("checkAttack12");
+    melee_core::referee_native!(checkAttack12, [R(g, "HSD_GObj")], i, checkAttack12(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     window_tick(f);
     if unsafe { f.mv.co.attack1.x0 } != 0 && f.x2218_b1() != 0 {
@@ -282,6 +288,7 @@ pub fn ftCo_Attack12_IASA(g: G) {
 /// static `doAttack13`: enter jab 3 (Marth re-enters jab 1).
 pub fn doAttack13(g: G) {
     melee_core::ct!("doAttack13");
+    melee_core::referee_native!(doAttack13, [R(g, "HSD_GObj")], v, doAttack13(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if ext::ftGetTemplateKind(f) == Ft_Kind_Mars as i32 {
         doAttack12Rapid(g);
@@ -297,6 +304,7 @@ pub fn doAttack13(g: G) {
 /// `checkAttack13`.
 pub fn checkAttack13(g: G) -> bool {
     melee_core::ct!("checkAttack13");
+    melee_core::referee_native!(checkAttack13, [R(g, "HSD_GObj")], i, checkAttack13(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     window_tick(f);
     if unsafe { f.mv.co.attack1.x0 } != 0 && f.x2218_b1() != 0 {

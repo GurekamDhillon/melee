@@ -99,12 +99,14 @@ fn absf(x: f32) -> f32 { unsafe { melee_runtime::tu::lb_00F9::absf(x as _) as _ 
 
 pub fn ftCo_80094E54(f: &Fighter) -> bool {
     melee_core::ct!("ftCo_80094E54");
+    melee_core::referee_native!(ftCo_80094E54, [R(f as *const _ as *mut u8, "Fighter")], i, ftCo_80094E54(f)); // referee: entry hook (gen_entry_hooks.py)
     f.input.pressed_buttons & HSD_PAD_A != 0
         && (f.input.held_buttons[0] & HSD_PAD_LR != 0 || ext::it_8026B30C(f.item_gobj) == 0)
 }
 
 pub fn ftCo_80094EA4(g: G) -> bool {
     melee_core::ct!("ftCo_80094EA4");
+    melee_core::referee_native!(ftCo_80094EA4, [R(g, "HSD_GObj")], i, ftCo_80094EA4(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let mut msid = f.motion_id;
     let (stick_x, stick_y, var_f28, var_f31, stick_angle, ret);
@@ -159,6 +161,7 @@ pub fn ftCo_80094EA4(g: G) -> bool {
 
 pub fn ftCo_8009515C(g: G) -> bool {
     melee_core::ct!("ftCo_8009515C");
+    melee_core::referee_native!(ftCo_8009515C, [R(g, "HSD_GObj")], i, ftCo_8009515C(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if !f.item_gobj.is_null() && f.input.pressed_buttons & HSD_PAD_A != 0 {
         if unsafe { f.mv.co.itemthrow.x20 } != 0 {
@@ -178,6 +181,7 @@ pub fn ftCo_8009515C(g: G) -> bool {
 
 pub fn ftCo_800951D0(g: G) -> bool {
     melee_core::ct!("ftCo_800951D0");
+    melee_core::referee_native!(ftCo_800951D0, [R(g, "HSD_GObj")], i, ftCo_800951D0(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if !f.item_gobj.is_null() && ftCo_80094E54(f) {
         ftCo_80095A30(g);
@@ -188,6 +192,7 @@ pub fn ftCo_800951D0(g: G) -> bool {
 
 pub fn ftCo_80095254(g: G) -> bool {
     melee_core::ct!("ftCo_80095254");
+    melee_core::referee_native!(ftCo_80095254, [R(g, "HSD_GObj")], i, ftCo_80095254(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if !f.item_gobj.is_null() && ftCo_80094E54(f) {
         ftCo_800957F4(g, ftCo_MS_LightThrowDash as i32);
@@ -198,6 +203,7 @@ pub fn ftCo_80095254(g: G) -> bool {
 
 pub fn ftCo_800952DC(g: G) -> bool {
     melee_core::ct!("ftCo_800952DC");
+    melee_core::referee_native!(ftCo_800952DC, [R(g, "HSD_GObj")], i, ftCo_800952DC(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if !f.item_gobj.is_null() && f.input.held_buttons[0] & HSD_PAD_LR != 0 {
         ftCo_800957F4(g, ftCo_MS_LightThrowDash as i32);
@@ -263,6 +269,7 @@ pub fn ftCo_80095328(g: G, arg1: *mut bool) -> bool {
 
 pub fn ftCo_8009563C(g: G) -> bool {
     melee_core::ct!("ftCo_8009563C");
+    melee_core::referee_native!(ftCo_8009563C, [R(g, "HSD_GObj")], i, ftCo_8009563C(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if !f.item_gobj.is_null() && ftCo_80094E54(f) && unsafe { fp(g).mv.co.itemthrow4.unk_timer } != 0 {
         let m = if fp(g).motion_id == ftCo_MS_EscapeF as i32 { ftCo_MS_LightThrowF4 } else { ftCo_MS_LightThrowB4 };
@@ -281,6 +288,7 @@ pub fn ftCo_8009563C(g: G) -> bool {
 /// static `ftCo_80095700`: the throw's facing (reversed for the back throws).
 pub fn ftCo_80095700(g: G, arg1: i32) {
     melee_core::ct!("ftCo_80095700");
+    melee_core::referee_native!(ftCo_80095700, [R(g, "HSD_GObj"), I(arg1)], v, ftCo_80095700(g, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     unsafe {
         match arg1 {
@@ -322,6 +330,7 @@ pub fn getAnimSpeed(g: G, msid: i32) -> f32 {
 
 pub fn ftCo_800957F4(g: G, msid: i32) {
     melee_core::ct!("ftCo_800957F4");
+    melee_core::referee_native!(ftCo_800957F4, [R(g, "HSD_GObj"), I(msid)], v, ftCo_800957F4(g, msid)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     f.cmd_vars[0] = 0;
     f.cmd_vars[1] = 0;
@@ -337,6 +346,7 @@ pub fn ftCo_800957F4(g: G, msid: i32) {
 
 pub fn ftCo_800958FC(g: G, msid: i32) {
     melee_core::ct!("ftCo_800958FC");
+    melee_core::referee_native!(ftCo_800958FC, [R(g, "HSD_GObj"), I(msid)], v, ftCo_800958FC(g, msid)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     f.cmd_vars[0] = 0;
     f.cmd_vars[1] = 0;
@@ -357,6 +367,7 @@ pub fn ftCo_800958FC(g: G, msid: i32) {
 
 pub fn ftCo_80095A30(g: G) {
     melee_core::ct!("ftCo_80095A30");
+    melee_core::referee_native!(ftCo_80095A30, [R(g, "HSD_GObj")], v, ftCo_80095A30(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let c = cd();
     let r29;
@@ -451,6 +462,7 @@ pub fn ftCo_ItemThrow_Anim(g: G) {
 
 pub fn ftCo_80095EFC(g: G) {
     melee_core::ct!("ftCo_80095EFC");
+    melee_core::referee_native!(ftCo_80095EFC, [R(g, "HSD_GObj")], v, ftCo_80095EFC(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.item_gobj.is_null() {
         return;
@@ -535,6 +547,7 @@ pub fn ftCo_LightThrowAir_Phys(g: G) {
 
 pub fn ftCo_800961D0(g: G) {
     melee_core::ct!("ftCo_800961D0");
+    melee_core::referee_native!(ftCo_800961D0, [R(g, "HSD_GObj")], v, ftCo_800961D0(g)); // referee: entry hook (gen_entry_hooks.py)
     if fp(g).ground_or_air == GA_Air {
         ext::ft_80084DB0(g);
     } else {
@@ -579,6 +592,7 @@ pub fn inlineA0(g: G, msid: i32) {
 
 pub fn ftCo_80096250(g: G) {
     melee_core::ct!("ftCo_80096250");
+    melee_core::referee_native!(ftCo_80096250, [R(g, "HSD_GObj")], v, ftCo_80096250(g)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftCommon_8007D5D4(fp(g));
     let m = fp(g).motion_id;
     if m >= ftCo_MS_LightThrowF4 as i32 {
@@ -595,6 +609,7 @@ pub fn ftCo_LightThrowAir_Coll(g: G) {
 
 pub fn ftCo_80096374(g: G) {
     melee_core::ct!("ftCo_80096374");
+    melee_core::referee_native!(ftCo_80096374, [R(g, "HSD_GObj")], v, ftCo_80096374(g)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftCommon_8007D7FC(fp(g));
     let m = fp(g).motion_id;
     if m >= ftCo_MS_LightThrowF4 as i32 {
@@ -611,6 +626,7 @@ pub fn ftCo_HeavyThrow_Coll(g: G) {
 
 pub fn ftCo_80096498(g: G) {
     melee_core::ct!("ftCo_80096498");
+    melee_core::referee_native!(ftCo_80096498, [R(g, "HSD_GObj")], v, ftCo_80096498(g)); // referee: entry hook (gen_entry_hooks.py)
     if fp(g).ground_or_air == GA_Ground {
         if ext::ft_80082708(g) == GA_Ground {
             ext::ftCommon_8007D5D4(fp(g));

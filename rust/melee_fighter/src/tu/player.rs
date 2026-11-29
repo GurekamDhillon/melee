@@ -182,6 +182,7 @@ pub fn Player_GetPtrForSlot(slot: i32) -> *mut StaticPlayer {
 
 pub fn Player_80031790(slot: i32) {
     melee_core::ct!("Player_80031790");
+    melee_core::referee_native!(Player_80031790, [I(slot)], v, Player_80031790(slot)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     if player.pkind == Gm_PKind_Human || player.pkind == Gm_PKind_Cpu {
         for i in 0..SUB {
@@ -194,6 +195,7 @@ pub fn Player_80031790(slot: i32) {
 
 pub fn Player_80031848(slot: i32) {
     melee_core::ct!("Player_80031848");
+    melee_core::referee_native!(Player_80031848, [I(slot)], v, Player_80031848(slot)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     if player.pkind == Gm_PKind_Human || player.pkind == Gm_PKind_Cpu {
         for i in 0..SUB {
@@ -217,6 +219,7 @@ fn func_8008688C_wrapper(player: &mut StaticPlayer) {
 
 pub fn Player_80031900() {
     melee_core::ct!("Player_80031900");
+    melee_core::referee_native!(Player_80031900, [], v, Player_80031900()); // referee: entry hook (gen_entry_hooks.py)
     for slot in 0..Gm_Player_NumMax as i32 {
         let player = unsafe { &mut player_slots[slot as usize] };
         Player_CheckSlot(slot);
@@ -226,6 +229,7 @@ pub fn Player_80031900() {
 
 pub fn Player_800319C4(slot: i32, arg1: bool) -> bool {
     melee_core::ct!("Player_800319C4");
+    melee_core::referee_native!(Player_800319C4, [I(slot), I(arg1)], i, Player_800319C4(slot, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     if arg1 {
         for i in 0..SUB {
@@ -245,6 +249,7 @@ pub fn Player_800319C4(slot: i32, arg1: bool) -> bool {
 
 pub fn Player_80031AD0(slot: i32) {
     melee_core::ct!("Player_80031AD0");
+    melee_core::referee_native!(Player_80031AD0, [I(slot)], v, Player_80031AD0(slot)); // referee: entry hook (gen_entry_hooks.py)
     let mut first_struct: plAllocInfo = unsafe { core::mem::zeroed() };
     let mut second_struct: plAllocInfo = unsafe { core::mem::zeroed() };
     let player = sp(slot);
@@ -537,6 +542,7 @@ pub fn Player_80031D2C(kind: CharacterKind, color: u8) {
 
 pub fn Player_80031DA8(param_1: i32, param_2: i32) {
     melee_core::ct!("Player_80031DA8");
+    melee_core::referee_native!(Player_80031DA8, [I(param_1), I(param_2)], v, Player_80031DA8(param_1, param_2)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftKb_SpecialN_800EED50(param_1, param_2);
 }
 
@@ -556,6 +562,7 @@ pub fn Player_80031DC8(func_arg: unsafe extern "C" fn(i32, i32)) {
 
 pub fn Player_80031EBC(slot: i32) {
     melee_core::ct!("Player_80031EBC");
+    melee_core::referee_native!(Player_80031EBC, [I(slot)], v, Player_80031EBC(slot)); // referee: entry hook (gen_entry_hooks.py)
     Player_CheckSlot(slot);
     for i in 0..SUB {
         let player = unsafe { &mut player_slots[slot as usize] };
@@ -570,6 +577,7 @@ pub fn Player_80031EBC(slot: i32) {
 
 pub fn Player_80031FB0(slot: i32, entity_index: i32) {
     melee_core::ct!("Player_80031FB0");
+    melee_core::referee_native!(Player_80031FB0, [I(slot), I(entity_index)], v, Player_80031FB0(slot, entity_index)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     let t = player.transformed[entity_index as usize] as usize;
     player.player_entity[t] = null_mut();
@@ -581,6 +589,7 @@ pub fn Player_80031FB0(slot: i32, entity_index: i32) {
 
 pub fn Player_80032070(slot: i32, bool_arg: bool) {
     melee_core::ct!("Player_80032070");
+    melee_core::referee_native!(Player_80032070, [I(slot), I(bool_arg)], v, Player_80032070(slot, bool_arg)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
 
     if !bool_arg {
@@ -604,12 +613,14 @@ pub fn Player_80032070(slot: i32, bool_arg: bool) {
 
 pub fn Player_8003219C(slot: i32) -> bool {
     melee_core::ct!("Player_8003219C");
+    melee_core::referee_native!(Player_8003219C, [I(slot)], i, Player_8003219C(slot)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     ext::ftLib_IsSleeping(ent(player, 0))
 }
 
 pub fn Player_8003221C(slot: i32) -> bool {
     melee_core::ct!("Player_8003221C");
+    melee_core::referee_native!(Player_8003221C, [I(slot)], i, Player_8003221C(slot)); // referee: entry hook (gen_entry_hooks.py)
     if Player_GetPlayerState(slot) == 2 {
         let player = sp(slot);
         if !ext::ftLib_IsSleeping(ent(player, 0)) {
@@ -649,6 +660,7 @@ pub fn Player_SetSlottype(slot: i32, value: Gm_PKind) {
 
 pub fn Player_80032610(slot: i32, arg1: i32) -> i8 {
     melee_core::ct!("Player_80032610");
+    melee_core::referee_native!(Player_80032610, [I(slot), I(arg1)], i, Player_80032610(slot, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let error_value: i32 = -1;
     let player = sp(slot);
 
@@ -664,6 +676,7 @@ pub fn Player_80032610(slot: i32, arg1: i32) -> i8 {
 
 pub fn Player_80032768(slot: i32, arg_vec: *mut Vec3) {
     melee_core::ct!("Player_80032768");
+    melee_core::referee_native!(Player_80032768, [I(slot), P(arg_vec, 12)], v, Player_80032768(slot, arg_vec)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     unsafe {
         player.player_poses.byIndex[player.transformed[0] as usize] = *arg_vec;
@@ -673,12 +686,14 @@ pub fn Player_80032768(slot: i32, arg_vec: *mut Vec3) {
 
 pub fn Player_80032828(slot: i32, index: i32, arg_vec: *mut Vec3) {
     melee_core::ct!("Player_80032828");
+    melee_core::referee_native!(Player_80032828, [I(slot), I(index), P(arg_vec, 12)], v, Player_80032828(slot, index, arg_vec)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     unsafe { player.player_poses.byIndex[player.transformed[index as usize] as usize] = *arg_vec };
 }
 
 pub fn Player_800328D4(slot: i32, arg_vec: *mut Vec3) {
     melee_core::ct!("Player_800328D4");
+    melee_core::referee_native!(Player_800328D4, [I(slot), P(arg_vec, 12)], v, Player_800328D4(slot, arg_vec)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     Player_CheckSlot(slot);
 
@@ -696,6 +711,7 @@ pub fn Player_800328D4(slot: i32, arg_vec: *mut Vec3) {
 
 pub fn Player_80032A04(slot: i32, arg_vec: *mut Vec3) {
     melee_core::ct!("Player_80032A04");
+    melee_core::referee_native!(Player_80032A04, [I(slot), P(arg_vec, 12)], v, Player_80032A04(slot, arg_vec)); // referee: entry hook (gen_entry_hooks.py)
     Player_CheckSlot(slot);
 
     for i in 0..SUB {
@@ -710,6 +726,7 @@ pub fn Player_80032A04(slot: i32, arg_vec: *mut Vec3) {
 
 pub fn Player_SetPlayerAndEntityFacingDirection(slot: i32, facing_dir: f32) {
     melee_core::ct!("Player_SetPlayerAndEntityFacingDirection");
+    melee_core::referee_native!(Player_SetPlayerAndEntityFacingDirection, [I(slot), F(facing_dir)], v, Player_SetPlayerAndEntityFacingDirection(slot, facing_dir)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     for i in 0..SUB {
         player.facing_direction = facing_dir;
@@ -721,6 +738,7 @@ pub fn Player_SetPlayerAndEntityFacingDirection(slot: i32, facing_dir: f32) {
 
 pub fn Player_80032BB0(slot: i32) -> f32 {
     melee_core::ct!("Player_80032BB0");
+    melee_core::referee_native!(Player_80032BB0, [I(slot)], f, Player_80032BB0(slot)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     let temp = ext::ftLib_800869F8(ent(player, 0));
     temp / player.model_scale
@@ -728,6 +746,7 @@ pub fn Player_80032BB0(slot: i32) -> f32 {
 
 pub fn Player_SetScale(slot: i32, scale: f32) {
     melee_core::ct!("Player_SetScale");
+    melee_core::referee_native!(Player_SetScale, [I(slot), F(scale)], v, Player_SetScale(slot, scale)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     player.model_scale = scale;
     for i in 0..SUB {
@@ -739,50 +758,59 @@ pub fn Player_SetScale(slot: i32, scale: f32) {
 
 pub fn Player_GetSpawnPlatformPos(slot: i32, arg_vec: *mut Vec3) {
     melee_core::ct!("Player_GetSpawnPlatformPos");
+    melee_core::referee_native!(Player_GetSpawnPlatformPos, [I(slot), P(arg_vec, 12)], v, Player_GetSpawnPlatformPos(slot, arg_vec)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     unsafe { *arg_vec = player.player_poses.byVecName.spawn_platform_final_pos };
 }
 
 pub fn Player_SetSpawnPlatformPos(slot: i32, arg_vec: *mut Vec3) {
     melee_core::ct!("Player_SetSpawnPlatformPos");
+    melee_core::referee_native!(Player_SetSpawnPlatformPos, [I(slot), P(arg_vec, 12)], v, Player_SetSpawnPlatformPos(slot, arg_vec)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     unsafe { player.player_poses.byVecName.spawn_platform_final_pos = *arg_vec };
 }
 
 pub fn Player_GetSomePos(slot: i32, arg_vec: *mut Vec3) {
     melee_core::ct!("Player_GetSomePos");
+    melee_core::referee_native!(Player_GetSomePos, [I(slot), P(arg_vec, 12)], v, Player_GetSomePos(slot, arg_vec)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     unsafe { *arg_vec = player.player_poses.byVecName.some_other_player_pos };
 }
 
 pub fn Player_SetSomePos(slot: i32, arg_vec: *mut Vec3) {
     melee_core::ct!("Player_SetSomePos");
+    melee_core::referee_native!(Player_SetSomePos, [I(slot), P(arg_vec, 12)], v, Player_SetSomePos(slot, arg_vec)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     unsafe { player.player_poses.byVecName.some_other_player_pos = *arg_vec };
 }
 
 pub fn Player_80032F30(slot: i32) -> i32 {
     melee_core::ct!("Player_80032F30");
+    melee_core::referee_native!(Player_80032F30, [I(slot)], i, Player_80032F30(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).unk4E as i32
 }
 
 pub fn Player_80032FA4(slot: i32, arg: i32) {
     melee_core::ct!("Player_80032FA4");
+    melee_core::referee_native!(Player_80032FA4, [I(slot), I(arg)], v, Player_80032FA4(slot, arg)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).unk4E = arg as i8;
 }
 
 pub fn Player_GetFacingDirection(slot: i32) -> f32 {
     melee_core::ct!("Player_GetFacingDirection");
+    melee_core::referee_native!(Player_GetFacingDirection, [I(slot)], f, Player_GetFacingDirection(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).facing_direction
 }
 
 pub fn Player_SetFacingDirection(slot: i32, direction: f32) {
     melee_core::ct!("Player_SetFacingDirection");
+    melee_core::referee_native!(Player_SetFacingDirection, [I(slot), F(direction)], v, Player_SetFacingDirection(slot, direction)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).facing_direction = direction;
 }
 
 pub fn Player_SetFacingDirectionConditional(slot: i32, b: bool, direction: f32) {
     melee_core::ct!("Player_SetFacingDirectionConditional");
+    melee_core::referee_native!(Player_SetFacingDirectionConditional, [I(slot), I(b), F(direction)], v, Player_SetFacingDirectionConditional(slot, b, direction)); // referee: entry hook (gen_entry_hooks.py)
     if !b {
         sp(slot).facing_direction = direction;
     }
@@ -790,11 +818,13 @@ pub fn Player_SetFacingDirectionConditional(slot: i32, b: bool, direction: f32) 
 
 pub fn Player_GetCostumeId(slot: i32) -> u32 {
     melee_core::ct!("Player_GetCostumeId");
+    melee_core::referee_native!(Player_GetCostumeId, [I(slot)], i, Player_GetCostumeId(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).costume_id as u32
 }
 
 pub fn Player_SetCostumeId(slot: i32, costume_id: i32) {
     melee_core::ct!("Player_SetCostumeId");
+    melee_core::referee_native!(Player_SetCostumeId, [I(slot), I(costume_id)], v, Player_SetCostumeId(slot, costume_id)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).costume_id = costume_id as u8;
 }
 
@@ -811,6 +841,7 @@ pub fn Player_SetControllerIndex(slot: i32, controller_index: i8) {
 
 pub fn Player_SetTeam(slot: i32, team: i8) {
     melee_core::ct!("Player_SetTeam");
+    melee_core::referee_native!(Player_SetTeam, [I(slot), I(team)], v, Player_SetTeam(slot, team)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).team = team as u8;
 }
 
@@ -822,11 +853,13 @@ pub fn Player_SetPlayerId(slot: i32, player_id: i32) {
 
 pub fn Player_GetCpuLevel(slot: i32) -> i32 {
     melee_core::ct!("Player_GetCpuLevel");
+    melee_core::referee_native!(Player_GetCpuLevel, [I(slot)], i, Player_GetCpuLevel(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).cpu_level as i32
 }
 
 pub fn Player_SetPlayerAndEntityCpuLevel(slot: i32, cpu_level: i32) {
     melee_core::ct!("Player_SetPlayerAndEntityCpuLevel");
+    melee_core::referee_native!(Player_SetPlayerAndEntityCpuLevel, [I(slot), I(cpu_level)], v, Player_SetPlayerAndEntityCpuLevel(slot, cpu_level)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     player.cpu_level = cpu_level as u8;
     for i in 0..SUB {
@@ -838,11 +871,13 @@ pub fn Player_SetPlayerAndEntityCpuLevel(slot: i32, cpu_level: i32) {
 
 pub fn Player_GetCpuType(slot: i32) -> i32 {
     melee_core::ct!("Player_GetCpuType");
+    melee_core::referee_native!(Player_GetCpuType, [I(slot)], i, Player_GetCpuType(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).cpu_type as i32
 }
 
 pub fn Player_SetPlayerAndEntityCpuType(slot: i32, cpu_type: i32) {
     melee_core::ct!("Player_SetPlayerAndEntityCpuType");
+    melee_core::referee_native!(Player_SetPlayerAndEntityCpuType, [I(slot), I(cpu_type)], v, Player_SetPlayerAndEntityCpuType(slot, cpu_type)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     player.cpu_type = cpu_type as u8;
     for i in 0..SUB {
@@ -854,21 +889,25 @@ pub fn Player_SetPlayerAndEntityCpuType(slot: i32, cpu_type: i32) {
 
 pub fn Player_GetHandicap(slot: i32) -> i32 {
     melee_core::ct!("Player_GetHandicap");
+    melee_core::referee_native!(Player_GetHandicap, [I(slot)], i, Player_GetHandicap(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).handicap as i32
 }
 
 pub fn Player_SetHandicap(slot: i32, handicap: i8) {
     melee_core::ct!("Player_SetHandicap");
+    melee_core::referee_native!(Player_SetHandicap, [I(slot), I(handicap)], v, Player_SetHandicap(slot, handicap)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).handicap = handicap as u8;
 }
 
 pub fn Player_GetUnk50(slot: i32) -> f32 {
     melee_core::ct!("Player_GetUnk50");
+    melee_core::referee_native!(Player_GetUnk50, [I(slot)], f, Player_GetUnk50(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).unk50
 }
 
 pub fn Player_GetAttackRatio(slot: i32) -> f32 {
     melee_core::ct!("Player_GetAttackRatio");
+    melee_core::referee_native!(Player_GetAttackRatio, [I(slot)], f, Player_GetAttackRatio(slot)); // referee: entry hook (gen_entry_hooks.py)
     let mut attack_ratio = sp(slot).attack_ratio;
     attack_ratio = ext::ScriptGame_ModValue(slot, 0, attack_ratio);
     attack_ratio
@@ -876,11 +915,13 @@ pub fn Player_GetAttackRatio(slot: i32) -> f32 {
 
 pub fn Player_SetAttackRatio(slot: i32, attack_ratio: f32) {
     melee_core::ct!("Player_SetAttackRatio");
+    melee_core::referee_native!(Player_SetAttackRatio, [I(slot), F(attack_ratio)], v, Player_SetAttackRatio(slot, attack_ratio)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).attack_ratio = attack_ratio;
 }
 
 pub fn Player_GetDefenseRatio(slot: i32) -> f32 {
     melee_core::ct!("Player_GetDefenseRatio");
+    melee_core::referee_native!(Player_GetDefenseRatio, [I(slot)], f, Player_GetDefenseRatio(slot)); // referee: entry hook (gen_entry_hooks.py)
     let mut defense_ratio = sp(slot).defense_ratio;
     defense_ratio = ext::ScriptGame_ModValue(slot, 1, defense_ratio);
     defense_ratio
@@ -888,37 +929,44 @@ pub fn Player_GetDefenseRatio(slot: i32) -> f32 {
 
 pub fn Player_SetDefenseRatio(slot: i32, defense_ratio: f32) {
     melee_core::ct!("Player_SetDefenseRatio");
+    melee_core::referee_native!(Player_SetDefenseRatio, [I(slot), F(defense_ratio)], v, Player_SetDefenseRatio(slot, defense_ratio)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).defense_ratio = defense_ratio;
 }
 
 pub fn Player_GetModelScale(slot: i32) -> f32 {
     melee_core::ct!("Player_GetModelScale");
+    melee_core::referee_native!(Player_GetModelScale, [I(slot)], f, Player_GetModelScale(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).model_scale
 }
 
 pub fn Player_SetModelScale(slot: i32, model_scale: f32) {
     melee_core::ct!("Player_SetModelScale");
+    melee_core::referee_native!(Player_SetModelScale, [I(slot), F(model_scale)], v, Player_SetModelScale(slot, model_scale)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).model_scale = model_scale;
 }
 
 pub fn Player_80033BB8(slot: i32) -> i32 {
     melee_core::ct!("Player_80033BB8");
+    melee_core::referee_native!(Player_80033BB8, [I(slot)], i, Player_80033BB8(slot)); // referee: entry hook (gen_entry_hooks.py)
     ext::gm_8016C5C0(slot)
 }
 
 
 pub fn Player_GetP1Stock() -> i32 {
     melee_core::ct!("Player_GetP1Stock");
+    melee_core::referee_native!(Player_GetP1Stock, [], i, Player_GetP1Stock()); // referee: entry hook (gen_entry_hooks.py)
     unsafe { player_slots[0].stocks as i32 }
 }
 
 pub fn Player_SetStocks(slot: i32, stocks: i32) {
     melee_core::ct!("Player_SetStocks");
+    melee_core::referee_native!(Player_SetStocks, [I(slot), I(stocks)], v, Player_SetStocks(slot, stocks)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).stocks = stocks as i8;
 }
 
 pub fn Player_LoseStock(slot: i32) {
     melee_core::ct!("Player_LoseStock");
+    melee_core::referee_native!(Player_LoseStock, [I(slot)], v, Player_LoseStock(slot)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     if player.stocks > 0 {
         player.stocks = player.stocks - 1;
@@ -928,36 +976,43 @@ pub fn Player_LoseStock(slot: i32) {
 
 pub fn Player_SetCoins(slot: i32, current_coins: i32) {
     melee_core::ct!("Player_SetCoins");
+    melee_core::referee_native!(Player_SetCoins, [I(slot), I(current_coins)], v, Player_SetCoins(slot, current_coins)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).current_coins = current_coins;
 }
 
 pub fn Player_GetTotalCoins(slot: i32) -> i32 {
     melee_core::ct!("Player_GetTotalCoins");
+    melee_core::referee_native!(Player_GetTotalCoins, [I(slot)], i, Player_GetTotalCoins(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).total_coins
 }
 
 pub fn Player_SetTotalCoins(slot: i32, coins: i32) {
     melee_core::ct!("Player_SetTotalCoins");
+    melee_core::referee_native!(Player_SetTotalCoins, [I(slot), I(coins)], v, Player_SetTotalCoins(slot, coins)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).total_coins = coins;
 }
 
 pub fn Player_GetUnk98(slot: i32) -> i32 {
     melee_core::ct!("Player_GetUnk98");
+    melee_core::referee_native!(Player_GetUnk98, [I(slot)], i, Player_GetUnk98(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).unk98
 }
 
 pub fn Player_SetUnk98(slot: i32, unk98: i32) {
     melee_core::ct!("Player_SetUnk98");
+    melee_core::referee_native!(Player_SetUnk98, [I(slot), I(unk98)], v, Player_SetUnk98(slot, unk98)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).unk98 = unk98;
 }
 
 pub fn Player_GetUnk9C(slot: i32) -> i32 {
     melee_core::ct!("Player_GetUnk9C");
+    melee_core::referee_native!(Player_GetUnk9C, [I(slot)], i, Player_GetUnk9C(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).unk9C
 }
 
 pub fn Player_SetUnk9C(slot: i32, unk9C: i32) {
     melee_core::ct!("Player_SetUnk9C");
+    melee_core::referee_native!(Player_SetUnk9C, [I(slot), I(unk9C)], v, Player_SetUnk9C(slot, unk9C)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).unk9C = unk9C;
 }
 
@@ -965,6 +1020,7 @@ pub fn Player_SetUnk9C(slot: i32, unk9C: i32) {
 
 pub fn Player_SwapTransformedStates(slot: i32, arg1: i32, arg2: i32) {
     melee_core::ct!("Player_SwapTransformedStates");
+    melee_core::referee_native!(Player_SwapTransformedStates, [I(slot), I(arg1), I(arg2)], v, Player_SwapTransformedStates(slot, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     let temp_r5 = player.transformed[arg1 as usize];
     player.transformed[arg1 as usize] = player.transformed[arg2 as usize];
@@ -974,6 +1030,7 @@ pub fn Player_SwapTransformedStates(slot: i32, arg1: i32, arg2: i32) {
 
 pub fn Player_SetHUDDamage(slot: i32, arg1: i32) {
     melee_core::ct!("Player_SetHUDDamage");
+    melee_core::referee_native!(Player_SetHUDDamage, [I(slot), I(arg1)], v, Player_SetHUDDamage(slot, arg1)); // referee: entry hook (gen_entry_hooks.py)
     Player_CheckSlot(slot);
     for i in 0..SUB {
         let player = unsafe { &mut player_slots[slot as usize] };
@@ -986,18 +1043,21 @@ pub fn Player_SetHUDDamage(slot: i32, arg1: i32) {
 
 pub fn Player_SetHPByIndex(slot: i32, arg1: i32, arg2: i32) {
     melee_core::ct!("Player_SetHPByIndex");
+    melee_core::referee_native!(Player_SetHPByIndex, [I(slot), I(arg1), I(arg2)], v, Player_SetHPByIndex(slot, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     unsafe { player.staminas.byIndex[player.transformed[arg1 as usize] as usize] = arg2 as i16 };
 }
 
 pub fn Player_GetOtherStamina(slot: i32) -> i32 {
     melee_core::ct!("Player_GetOtherStamina");
+    melee_core::referee_native!(Player_GetOtherStamina, [I(slot)], i, Player_GetOtherStamina(slot)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     unsafe { player.staminas.byName.stamina as i32 }
 }
 
 pub fn Player_SetOtherStamina(slot: i32, stamina: i32) {
     melee_core::ct!("Player_SetOtherStamina");
+    melee_core::referee_native!(Player_SetOtherStamina, [I(slot), I(stamina)], v, Player_SetOtherStamina(slot, stamina)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     unsafe { player.staminas.byName.stamina = stamina as i16 };
 }
@@ -1006,62 +1066,74 @@ pub fn Player_SetOtherStamina(slot: i32, stamina: i32) {
 
 pub fn Player_SetMoreFlagsBit2(slot: i32, bit2: u8) {
     melee_core::ct!("Player_SetMoreFlagsBit2");
+    melee_core::referee_native!(Player_SetMoreFlagsBit2, [I(slot), I(bit2)], v, Player_SetMoreFlagsBit2(slot, bit2)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).more_flags.set_b2(bit2);
 }
 
 pub fn Player_GetMoreFlagsBit3(slot: i32) -> bool {
     melee_core::ct!("Player_GetMoreFlagsBit3");
+    melee_core::referee_native!(Player_GetMoreFlagsBit3, [I(slot)], i, Player_GetMoreFlagsBit3(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).more_flags.b3() != 0
 }
 
 pub fn Player_SetMoreFlagsBit3(slot: i32, bit3: u8) {
     melee_core::ct!("Player_SetMoreFlagsBit3");
+    melee_core::referee_native!(Player_SetMoreFlagsBit3, [I(slot), I(bit3)], v, Player_SetMoreFlagsBit3(slot, bit3)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).more_flags.set_b3(bit3);
 }
 
 pub fn Player_SetMoreFlagsBit4(slot: i32, bit4: u8) {
     melee_core::ct!("Player_SetMoreFlagsBit4");
+    melee_core::referee_native!(Player_SetMoreFlagsBit4, [I(slot), I(bit4)], v, Player_SetMoreFlagsBit4(slot, bit4)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).more_flags.set_b4(bit4);
 }
 
 pub fn Player_GetMoreFlagsBit4(slot: i32) -> bool {
     melee_core::ct!("Player_GetMoreFlagsBit4");
+    melee_core::referee_native!(Player_GetMoreFlagsBit4, [I(slot)], i, Player_GetMoreFlagsBit4(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).more_flags.b4() != 0
 }
 
 pub fn Player_GetMoreFlagsBit5(slot: i32) -> bool {
     melee_core::ct!("Player_GetMoreFlagsBit5");
+    melee_core::referee_native!(Player_GetMoreFlagsBit5, [I(slot)], i, Player_GetMoreFlagsBit5(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).more_flags.b5() != 0
 }
 
 pub fn Player_SetMoreFlagsBit5(slot: i32, bit5: u8) {
     melee_core::ct!("Player_SetMoreFlagsBit5");
+    melee_core::referee_native!(Player_SetMoreFlagsBit5, [I(slot), I(bit5)], v, Player_SetMoreFlagsBit5(slot, bit5)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).more_flags.set_b5(bit5);
 }
 
 /// `bool` is MSL `int`: the 2-bit field comes back as 0..=3
 pub fn Player_GetMoreFlagsBit6(slot: i32) -> i32 {
     melee_core::ct!("Player_GetMoreFlagsBit6");
+    melee_core::referee_native!(Player_GetMoreFlagsBit6, [I(slot)], i, Player_GetMoreFlagsBit6(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).more_flags.b6() as i32
 }
 
 pub fn Player_SetMoreFlagsBit6(slot: i32, bit6: u8) {
     melee_core::ct!("Player_SetMoreFlagsBit6");
+    melee_core::referee_native!(Player_SetMoreFlagsBit6, [I(slot), I(bit6)], v, Player_SetMoreFlagsBit6(slot, bit6)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).more_flags.set_b6(bit6);
 }
 
 pub fn Player_GetFlagsAEBit0(slot: i32) -> u8 {
     melee_core::ct!("Player_GetFlagsAEBit0");
+    melee_core::referee_native!(Player_GetFlagsAEBit0, [I(slot)], i, Player_GetFlagsAEBit0(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).flagsAE.b0()
 }
 
 pub fn Player_SetFlagsAEBit0(slot: i32, bit0: u8) {
     melee_core::ct!("Player_SetFlagsAEBit0");
+    melee_core::referee_native!(Player_SetFlagsAEBit0, [I(slot), I(bit0)], v, Player_SetFlagsAEBit0(slot, bit0)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).flagsAE.set_b0(bit0);
 }
 
 pub fn Player_GetRemainingHPByIndex(slot: i32, index: i32) -> i32 {
     melee_core::ct!("Player_GetRemainingHPByIndex");
+    melee_core::referee_native!(Player_GetRemainingHPByIndex, [I(slot), I(index)], i, Player_GetRemainingHPByIndex(slot, index)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     let stamina: u32 = unsafe { player.staminas.byName.stamina as i32 as u32 };
     let result: i32 = unsafe {
@@ -1076,6 +1148,7 @@ pub fn Player_GetRemainingHPByIndex(slot: i32, index: i32) -> i32 {
 
 pub fn Player_GetFalls(slot: i32) -> i32 {
     melee_core::ct!("Player_GetFalls");
+    melee_core::referee_native!(Player_GetFalls, [I(slot)], i, Player_GetFalls(slot)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
 
     if map(player.ckind).extra_internal_id != -1 && map(player.ckind).has_transformation != 0 {
@@ -1087,29 +1160,34 @@ pub fn Player_GetFalls(slot: i32) -> i32 {
 
 pub fn Player_GetFallsByIndex(slot: i32, arg1: i32) -> i32 {
     melee_core::ct!("Player_GetFallsByIndex");
+    melee_core::referee_native!(Player_GetFallsByIndex, [I(slot), I(arg1)], i, Player_GetFallsByIndex(slot, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     player.falls[player.transformed[arg1 as usize] as usize]
 }
 
 pub fn Player_SetFalls(slot: i32, falls: i32) {
     melee_core::ct!("Player_SetFalls");
+    melee_core::referee_native!(Player_SetFalls, [I(slot), I(falls)], v, Player_SetFalls(slot, falls)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     player.falls[player.transformed[0] as usize] = falls;
 }
 
 pub fn Player_SetFallsByIndex(slot: i32, index: i32, falls: i32) {
     melee_core::ct!("Player_SetFallsByIndex");
+    melee_core::referee_native!(Player_SetFallsByIndex, [I(slot), I(index), I(falls)], v, Player_SetFallsByIndex(slot, index, falls)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     player.falls[player.transformed[index as usize] as usize] = falls;
 }
 
 pub fn Player_GetKOsByPlayerIndex(slot: i32, idx: i32) -> i32 {
     melee_core::ct!("Player_GetKOsByPlayerIndex");
+    melee_core::referee_native!(Player_GetKOsByPlayerIndex, [I(slot), I(idx)], i, Player_GetKOsByPlayerIndex(slot, idx)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).kos_by_player[idx as usize] as i32
 }
 
 pub fn Player_UpdateKOsBySlot(slot: i32, bool_arg: bool, other_slot: i32) {
     melee_core::ct!("Player_UpdateKOsBySlot");
+    melee_core::referee_native!(Player_UpdateKOsBySlot, [I(slot), I(bool_arg), I(other_slot)], v, Player_UpdateKOsBySlot(slot, bool_arg, other_slot)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
 
     if !bool_arg {
@@ -1142,11 +1220,13 @@ pub fn Player_UpdateKOsBySlot(slot: i32, bool_arg: bool, other_slot: i32) {
 
 pub fn Player_GetMatchFrameCount(slot: i32) -> u32 {
     melee_core::ct!("Player_GetMatchFrameCount");
+    melee_core::referee_native!(Player_GetMatchFrameCount, [I(slot)], i, Player_GetMatchFrameCount(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).match_frame_count
 }
 
 pub fn Player_UpdateMatchFrameCount(slot: i32, condition: bool) {
     melee_core::ct!("Player_UpdateMatchFrameCount");
+    melee_core::referee_native!(Player_UpdateMatchFrameCount, [I(slot), I(condition)], v, Player_UpdateMatchFrameCount(slot, condition)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     if !condition && player.match_frame_count.wrapping_add(0x10000) == 0xffff {
         player.match_frame_count = ext::gm_GetFrameCount();
@@ -1155,11 +1235,13 @@ pub fn Player_UpdateMatchFrameCount(slot: i32, condition: bool) {
 
 pub fn Player_GetSelfDestructs(slot: i32) -> u32 {
     melee_core::ct!("Player_GetSelfDestructs");
+    melee_core::referee_native!(Player_GetSelfDestructs, [I(slot)], i, Player_GetSelfDestructs(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).self_destructs as u32
 }
 
 pub fn Player_SetSelfDestructs(slot: i32, self_destructs: u32) {
     melee_core::ct!("Player_SetSelfDestructs");
+    melee_core::referee_native!(Player_SetSelfDestructs, [I(slot), I(self_destructs)], v, Player_SetSelfDestructs(slot, self_destructs)); // referee: entry hook (gen_entry_hooks.py)
     if self_destructs > 0xffff || 0 > self_destructs as i32 {
         return;
     }
@@ -1169,6 +1251,7 @@ pub fn Player_SetSelfDestructs(slot: i32, self_destructs: u32) {
 
 pub fn Player_IncSelfDestructs(slot: i32, condition: i32) {
     melee_core::ct!("Player_IncSelfDestructs");
+    melee_core::referee_native!(Player_IncSelfDestructs, [I(slot), I(condition)], v, Player_IncSelfDestructs(slot, condition)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     if condition == 0 {
         let self_destructs = player.self_destructs;
@@ -1181,12 +1264,14 @@ pub fn Player_IncSelfDestructs(slot: i32, condition: i32) {
 
 pub fn Player_800353BC(slot: i32) -> bool {
     melee_core::ct!("Player_800353BC");
+    melee_core::referee_native!(Player_800353BC, [I(slot)], i, Player_800353BC(slot)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     player.player_state == 2 && player.flags.b0() != 0
 }
 
 pub fn Player_8003544C(slot: i32, condition: bool) -> bool {
     melee_core::ct!("Player_8003544C");
+    melee_core::referee_native!(Player_8003544C, [I(slot), I(condition)], i, Player_8003544C(slot, condition)); // referee: entry hook (gen_entry_hooks.py)
     if !condition {
         let player = sp(slot);
         if player.player_state == 2 && player.flags.b0() != 0 {
@@ -1199,129 +1284,154 @@ pub fn Player_8003544C(slot: i32, condition: bool) -> bool {
 /// `bool` is `int` in the C build: the whole value goes through the 1-bit store.
 pub fn Player_SetFlagsBit0(slot: i32, bit0: i32) {
     melee_core::ct!("Player_SetFlagsBit0");
+    melee_core::referee_native!(Player_SetFlagsBit0, [I(slot), I(bit0)], v, Player_SetFlagsBit0(slot, bit0)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).flags.set_b0((bit0 & 1) as u8);
 }
 
 
 pub fn Player_SetNametagSlotID(slot: i32, nametag_slot_id: i32) {
     melee_core::ct!("Player_SetNametagSlotID");
+    melee_core::referee_native!(Player_SetNametagSlotID, [I(slot), I(nametag_slot_id)], v, Player_SetNametagSlotID(slot, nametag_slot_id)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).nametag_slot_id = nametag_slot_id;
 }
 
 pub fn Player_GetFlagsBit1(slot: i32) -> i32 {
     melee_core::ct!("Player_GetFlagsBit1");
+    melee_core::referee_native!(Player_GetFlagsBit1, [I(slot)], i, Player_GetFlagsBit1(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).flags.b1() as i32
 }
 
 pub fn Player_SetFlagsBit1(slot: i32) {
     melee_core::ct!("Player_SetFlagsBit1");
+    melee_core::referee_native!(Player_SetFlagsBit1, [I(slot)], v, Player_SetFlagsBit1(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).flags.set_b1(1);
 }
 
 pub fn Player_UnsetFlagsBit1(slot: i32) {
     melee_core::ct!("Player_UnsetFlagsBit1");
+    melee_core::referee_native!(Player_UnsetFlagsBit1, [I(slot)], v, Player_UnsetFlagsBit1(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).flags.set_b1(0);
 }
 
 pub fn Player_GetFlagsBit3(slot: i32) -> i32 {
     melee_core::ct!("Player_GetFlagsBit3");
+    melee_core::referee_native!(Player_GetFlagsBit3, [I(slot)], i, Player_GetFlagsBit3(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).flags.b3() as i32
 }
 
 pub fn Player_SetFlagsBit3(slot: i32, bit3: u8) {
     melee_core::ct!("Player_SetFlagsBit3");
+    melee_core::referee_native!(Player_SetFlagsBit3, [I(slot), I(bit3)], v, Player_SetFlagsBit3(slot, bit3)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).flags.set_b3(bit3);
 }
 
 pub fn Player_GetFlagsBit4(slot: i32) -> i32 {
     melee_core::ct!("Player_GetFlagsBit4");
+    melee_core::referee_native!(Player_GetFlagsBit4, [I(slot)], i, Player_GetFlagsBit4(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).flags.b4() as i32
 }
 
 pub fn Player_GetFlagsBit5(slot: i32) -> u8 {
     melee_core::ct!("Player_GetFlagsBit5");
+    melee_core::referee_native!(Player_GetFlagsBit5, [I(slot)], i, Player_GetFlagsBit5(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).flags.is_metal()
 }
 
 pub fn Player_SetFlagsBit5(slot: i32, is_metal: u8) {
     melee_core::ct!("Player_SetFlagsBit5");
+    melee_core::referee_native!(Player_SetFlagsBit5, [I(slot), I(is_metal)], v, Player_SetFlagsBit5(slot, is_metal)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).flags.set_is_metal(is_metal);
 }
 
 pub fn Player_GetFlagsBit6(slot: i32) -> u8 {
     melee_core::ct!("Player_GetFlagsBit6");
+    melee_core::referee_native!(Player_GetFlagsBit6, [I(slot)], i, Player_GetFlagsBit6(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).flags.b6()
 }
 
 pub fn Player_SetFlagsBit6(slot: i32, bit6: u8) {
     melee_core::ct!("Player_SetFlagsBit6");
+    melee_core::referee_native!(Player_SetFlagsBit6, [I(slot), I(bit6)], v, Player_SetFlagsBit6(slot, bit6)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).flags.set_b6(bit6);
 }
 
 pub fn Player_GetFlagsBit7(slot: i32) -> u8 {
     melee_core::ct!("Player_GetFlagsBit7");
+    melee_core::referee_native!(Player_GetFlagsBit7, [I(slot)], i, Player_GetFlagsBit7(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).flags.b7()
 }
 
 pub fn Player_SetFlagsBit7(slot: i32, bit7: u8) {
     melee_core::ct!("Player_SetFlagsBit7");
+    melee_core::referee_native!(Player_SetFlagsBit7, [I(slot), I(bit7)], v, Player_SetFlagsBit7(slot, bit7)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).flags.set_b7(bit7);
 }
 
 pub fn Player_GetMoreFlagsBit0(slot: i32) -> bool {
     melee_core::ct!("Player_GetMoreFlagsBit0");
+    melee_core::referee_native!(Player_GetMoreFlagsBit0, [I(slot)], i, Player_GetMoreFlagsBit0(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).more_flags.b0() != 0
 }
 
 pub fn Player_GetMoreFlagsBit1(slot: i32) -> bool {
     melee_core::ct!("Player_GetMoreFlagsBit1");
+    melee_core::referee_native!(Player_GetMoreFlagsBit1, [I(slot)], i, Player_GetMoreFlagsBit1(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).more_flags.b1() != 0
 }
 
 pub fn Player_SetMoreFlagsBit1(slot: i32, bit1: u8) {
     melee_core::ct!("Player_SetMoreFlagsBit1");
+    melee_core::referee_native!(Player_SetMoreFlagsBit1, [I(slot), I(bit1)], v, Player_SetMoreFlagsBit1(slot, bit1)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).more_flags.set_b1(bit1);
 }
 
 pub fn Player_GetUnk4D(slot: i32) -> i32 {
     melee_core::ct!("Player_GetUnk4D");
+    melee_core::referee_native!(Player_GetUnk4D, [I(slot)], i, Player_GetUnk4D(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).unk4D as u8 as i32
 }
 
 pub fn Player_SetUnk4D(slot: i32, unk4D: i8) {
     melee_core::ct!("Player_SetUnk4D");
+    melee_core::referee_native!(Player_SetUnk4D, [I(slot), I(unk4D)], v, Player_SetUnk4D(slot, unk4D)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).unk4D = unk4D;
 }
 
 pub fn Player_GetFlagsAEBit1(slot: i32) -> u8 {
     melee_core::ct!("Player_GetFlagsAEBit1");
+    melee_core::referee_native!(Player_GetFlagsAEBit1, [I(slot)], i, Player_GetFlagsAEBit1(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).flagsAE.b1()
 }
 
 /// Declared `u8` in C but falls off the end (no `return`).
 pub fn Player_SetFlagsAEBit1(slot: i32, bit1: u8) {
     melee_core::ct!("Player_SetFlagsAEBit1");
+    melee_core::referee_native!(Player_SetFlagsAEBit1, [I(slot), I(bit1)], v, Player_SetFlagsAEBit1(slot, bit1)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).flagsAE.set_b1(bit1);
 }
 
 pub fn Player_GetUnk4C(slot: i32) -> i32 {
     melee_core::ct!("Player_GetUnk4C");
+    melee_core::referee_native!(Player_GetUnk4C, [I(slot)], i, Player_GetUnk4C(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).unk4C as u8 as i32
 }
 
 pub fn Player_SetUnk4C(slot: i32, unk4C: u8) {
     melee_core::ct!("Player_SetUnk4C");
+    melee_core::referee_native!(Player_SetUnk4C, [I(slot), I(unk4C)], v, Player_SetUnk4C(slot, unk4C)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).unk4C = unk4C as i8;
 }
 
 pub fn Player_80036058(slot: i32) -> bool {
     melee_core::ct!("Player_80036058");
+    melee_core::referee_native!(Player_80036058, [I(slot)], i, Player_80036058(slot)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     ext::ftLib_80086F4C(ent(player, 0))
 }
 
 pub fn Player_800360D8(slot: i32) -> f32 {
     melee_core::ct!("Player_800360D8");
+    melee_core::referee_native!(Player_800360D8, [I(slot)], f, Player_800360D8(slot)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     ext::ftLib_GetNameTagHeight(ent(player, 0))
 }
@@ -1358,6 +1468,7 @@ pub fn Player_GetStaleMoveTableIndexPtr2(slot: i32) -> *mut pl_StaleMoveTableExt
 
 pub fn Player_80036394(slot: i32) -> FighterKind {
     melee_core::ct!("Player_80036394");
+    melee_core::referee_native!(Player_80036394, [I(slot)], i, Player_80036394(slot)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     let entity = ent(player, 0);
     if !entity.is_null() {
@@ -1368,6 +1479,7 @@ pub fn Player_80036394(slot: i32) -> FighterKind {
 
 pub fn Player_80036428(slot: i32) -> i32 {
     melee_core::ct!("Player_80036428");
+    melee_core::referee_native!(Player_80036428, [I(slot)], i, Player_80036428(slot)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     let entity = ent(player, 0);
     if !entity.is_null() {
@@ -1378,11 +1490,13 @@ pub fn Player_80036428(slot: i32) -> i32 {
 
 pub fn Player_SetUnk45(slot: i32, unk45: i32) {
     melee_core::ct!("Player_SetUnk45");
+    melee_core::referee_native!(Player_SetUnk45, [I(slot), I(unk45)], v, Player_SetUnk45(slot, unk45)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).unk45 = unk45 as u8;
 }
 
 pub fn Player_GetUnk45(slot: i32) -> u32 {
     melee_core::ct!("Player_GetUnk45");
+    melee_core::referee_native!(Player_GetUnk45, [I(slot)], i, Player_GetUnk45(slot)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     if player.pkind == Gm_PKind_Human {
         return player.unk45 as u32;
@@ -1392,6 +1506,7 @@ pub fn Player_GetUnk45(slot: i32) -> u32 {
 
 pub fn Player_UpdateJoystickCountByIndex(slot: i32, index: i32) {
     melee_core::ct!("Player_UpdateJoystickCountByIndex");
+    melee_core::referee_native!(Player_UpdateJoystickCountByIndex, [I(slot), I(index)], v, Player_UpdateJoystickCountByIndex(slot, index)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     let transformed = player.transformed[index as usize] as usize;
     player.joystick_direction_input_count[transformed] =
@@ -1400,6 +1515,7 @@ pub fn Player_UpdateJoystickCountByIndex(slot: i32, index: i32) {
 
 pub fn Player_GetJoystickCountByIndex(slot: i32, index: i32) -> i32 {
     melee_core::ct!("Player_GetJoystickCountByIndex");
+    melee_core::referee_native!(Player_GetJoystickCountByIndex, [I(slot), I(index)], i, Player_GetJoystickCountByIndex(slot, index)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     let transformed = player.transformed[index as usize] as usize;
     player.joystick_direction_input_count[transformed]
@@ -1407,6 +1523,7 @@ pub fn Player_GetJoystickCountByIndex(slot: i32, index: i32) -> i32 {
 
 pub fn Player_800366DC(slot: i32, arg1: i32) {
     melee_core::ct!("Player_800366DC");
+    melee_core::referee_native!(Player_800366DC, [I(slot), I(arg1)], v, Player_800366DC(slot, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     for i in 0..SUB {
         if !ent(player, i).is_null() {
@@ -1417,6 +1534,7 @@ pub fn Player_800366DC(slot: i32, arg1: i32) {
 
 pub fn Player_80036790(slot: i32, arg1: f32) {
     melee_core::ct!("Player_80036790");
+    melee_core::referee_native!(Player_80036790, [I(slot), F(arg1)], v, Player_80036790(slot, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     for i in 0..SUB {
         if !ent(player, i).is_null() {
@@ -1427,6 +1545,7 @@ pub fn Player_80036790(slot: i32, arg1: f32) {
 
 pub fn Player_80036844(slot: i32, arg1: i32) {
     melee_core::ct!("Player_80036844");
+    melee_core::referee_native!(Player_80036844, [I(slot), I(arg1)], v, Player_80036844(slot, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     for i in 0..SUB {
         if !ent(player, i).is_null() {
@@ -1437,18 +1556,21 @@ pub fn Player_80036844(slot: i32, arg1: i32) {
 
 pub fn Player_800368F8(slot: i32) -> bool {
     melee_core::ct!("Player_800368F8");
+    melee_core::referee_native!(Player_800368F8, [I(slot)], i, Player_800368F8(slot)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     ext::ftLib_IsCameraSubjectInBounds(ent(player, 0))
 }
 
 pub fn Player_80036978(slot: i32, pos: *mut Vec3) {
     melee_core::ct!("Player_80036978");
+    melee_core::referee_native!(Player_80036978, [I(slot), P(pos, 12)], v, Player_80036978(slot, pos)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     ext::ftLib_GetCameraSubjectBonePos(ent(player, 0), pos);
 }
 
 pub fn Player_InitOrResetPlayer(slot: i32) {
     melee_core::ct!("Player_InitOrResetPlayer");
+    melee_core::referee_native!(Player_InitOrResetPlayer, [I(slot)], v, Player_InitOrResetPlayer(slot)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
 
     player.player_state = 0;
@@ -1559,18 +1681,21 @@ pub fn Player_InitOrResetPlayer(slot: i32) {
 
 pub fn Player_80036CF0(slot: i32) {
     melee_core::ct!("Player_80036CF0");
+    melee_core::referee_native!(Player_80036CF0, [I(slot)], v, Player_80036CF0(slot)); // referee: entry hook (gen_entry_hooks.py)
     Player_InitOrResetPlayer(slot);
     ext::pl_8003891C(slot);
 }
 
 pub fn Player_80036D24(slot: i32) {
     melee_core::ct!("Player_80036D24");
+    melee_core::referee_native!(Player_80036D24, [I(slot)], v, Player_80036D24(slot)); // referee: entry hook (gen_entry_hooks.py)
     Player_InitOrResetPlayer(slot);
     ext::pl_80038F10(slot);
 }
 
 pub fn Player_InitAllPlayers() {
     melee_core::ct!("Player_InitAllPlayers");
+    melee_core::referee_native!(Player_InitAllPlayers, [], v, Player_InitAllPlayers()); // referee: entry hook (gen_entry_hooks.py)
     ext::plStale_InitAttackInstance();
     ext::plAttack_80037590();
 
@@ -1582,12 +1707,14 @@ pub fn Player_InitAllPlayers() {
 
 pub fn Player_80036DA4() {
     melee_core::ct!("Player_80036DA4");
+    melee_core::referee_native!(Player_80036DA4, [], v, Player_80036DA4()); // referee: entry hook (gen_entry_hooks.py)
     unsafe { ext::HSD_ObjAllocInit(&mut Player_AllocData, 8, 4) };
     ext::Fighter_FirstInitialize_80067A84();
 }
 
 pub fn Player_80036DD8() {
     melee_core::ct!("Player_80036DD8");
+    melee_core::referee_native!(Player_80036DD8, [], v, Player_80036DD8()); // referee: entry hook (gen_entry_hooks.py)
     let mut sp8: *mut *mut c_void = null_mut();
     unsafe {
         ext::lbArchive_LoadSymbols(
@@ -1620,6 +1747,7 @@ pub fn Player_80036EA0(slot: i32) -> *mut HSD_JObj {
 
 pub fn Player_80036F34(slot: i32, arg1: i32) {
     melee_core::ct!("Player_80036F34");
+    melee_core::referee_native!(Player_80036F34, [I(slot), I(arg1)], v, Player_80036F34(slot, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut some_struct: plAllocInfo2 = unsafe { core::mem::zeroed() };
     let player = sp(slot);
     some_struct.internal_id = map(player.ckind).internal_id as i32 as FighterKind;
@@ -1639,6 +1767,7 @@ pub fn Player_80036F34(slot: i32, arg1: i32) {
 
 pub fn Player_80037054(slot: i32, arg1: i32) {
     melee_core::ct!("Player_80037054");
+    melee_core::referee_native!(Player_80037054, [I(slot), I(arg1)], v, Player_80037054(slot, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut some_struct: plAllocInfo2 = unsafe { core::mem::zeroed() };
     let player = sp(slot);
     some_struct.internal_id = map(player.ckind).internal_id as i32 as FighterKind;
@@ -1687,6 +1816,7 @@ pub fn Player_ForgetEntities() {
 /// `Player_80031790`.
 pub fn player_80031790(slot: i32) {
     melee_core::ct!("player_80031790");
+    melee_core::referee_native!(Player_80031790, [I(slot)], v, player_80031790(slot)); // referee: entry hook (gen_entry_hooks.py)
     let p = player(slot);
     if human_or_cpu(p) {
         for i in 0..2 {
@@ -1714,12 +1844,14 @@ pub fn func_8008688c_wrapper(p: &StaticPlayer) {
 /// `Player_80031848`.
 pub fn player_80031848(slot: i32) {
     melee_core::ct!("player_80031848");
+    melee_core::referee_native!(Player_80031848, [I(slot)], v, player_80031848(slot)); // referee: entry hook (gen_entry_hooks.py)
     func_8008688c_wrapper(player(slot));
 }
 
 /// `Player_80031900`.
 pub fn player_80031900() {
     melee_core::ct!("player_80031900");
+    melee_core::referee_native!(Player_80031900, [], v, player_80031900()); // referee: entry hook (gen_entry_hooks.py)
     for slot in 0..PLAYER_NUM_MAX as i32 {
         func_8008688c_wrapper(player(slot));
     }
@@ -1728,6 +1860,7 @@ pub fn player_80031900() {
 /// `Player_800319C4(slot, arg1)`: arg1 -> both entities exist; !arg1 -> neither does.
 pub fn player_800319c4(slot: i32, arg1: i32) -> bool {
     melee_core::ct!("player_800319c4");
+    melee_core::referee_native!(Player_800319C4, [I(slot), I(arg1)], i, player_800319c4(slot, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let p = player(slot);
     if arg1 != 0 {
         return (0..2).all(|i| !ent_player(p, i).is_null());
@@ -1738,6 +1871,7 @@ pub fn player_800319c4(slot: i32, arg1: i32) -> bool {
 /// `Player_80031DA8`.
 pub fn player_80031da8(a: i32, b: i32) {
     melee_core::ct!("player_80031da8");
+    melee_core::referee_native!(Player_80031DA8, [I(a), I(b)], v, player_80031da8(a, b)); // referee: entry hook (gen_entry_hooks.py)
     h::ftkb_specialn_800eed50(a, b);
 }
 
@@ -1759,6 +1893,7 @@ pub fn player_80031dc8(mut func: impl FnMut(i32, i32)) {
 /// `Player_80031EBC`.
 pub fn player_80031ebc(slot: i32) {
     melee_core::ct!("player_80031ebc");
+    melee_core::referee_native!(Player_80031EBC, [I(slot)], v, player_80031ebc(slot)); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..2 {
         let p = player(slot);
         let e = ent_player(p, i);
@@ -1774,6 +1909,7 @@ pub fn player_80031ebc(slot: i32) {
 /// `Player_80031FB0`.
 pub fn player_80031fb0(slot: i32, entity_index: i32) {
     melee_core::ct!("player_80031fb0");
+    melee_core::referee_native!(Player_80031FB0, [I(slot), I(entity_index)], v, player_80031fb0(slot, entity_index)); // referee: entry hook (gen_entry_hooks.py)
     let p = player(slot);
     let t = p.transformed[entity_index as usize] as usize;
     p.player_entity[t] = core::ptr::null_mut();
@@ -1785,6 +1921,7 @@ pub fn player_80031fb0(slot: i32, entity_index: i32) {
 /// `Player_80032070`.
 pub fn player_80032070(slot: i32, bool_arg: i32) {
     melee_core::ct!("player_80032070");
+    melee_core::referee_native!(Player_80032070, [I(slot), I(bool_arg)], v, player_80032070(slot, bool_arg)); // referee: entry hook (gen_entry_hooks.py)
     let p = player(slot);
     if bool_arg == 0 {
         h::ftco_800d4ff4(ent_player(p, 0));
@@ -1802,12 +1939,14 @@ pub fn player_80032070(slot: i32, bool_arg: i32) {
 /// `Player_8003219C`.
 pub fn player_8003219c(slot: i32) -> bool {
     melee_core::ct!("player_8003219c");
+    melee_core::referee_native!(Player_8003219C, [I(slot)], i, player_8003219c(slot)); // referee: entry hook (gen_entry_hooks.py)
     h::ftlib_issleeping(ent_player(player(slot), 0))
 }
 
 /// `Player_8003221C`.
 pub fn player_8003221c(slot: i32) -> bool {
     melee_core::ct!("player_8003221c");
+    melee_core::referee_native!(Player_8003221C, [I(slot)], i, player_8003221c(slot)); // referee: entry hook (gen_entry_hooks.py)
     get_player_state(slot) == 2 && !h::ftlib_issleeping(ent_player(player(slot), 0))
 }
 
@@ -1833,6 +1972,7 @@ pub fn player_800325c8(kind: CharacterKind, b: i32) -> i8 {
 /// `Player_80032610(slot, arg1)`.
 pub fn player_80032610(slot: i32, arg1: i32) -> i8 {
     melee_core::ct!("player_80032610");
+    melee_core::referee_native!(Player_80032610, [I(slot), I(arg1)], i, player_80032610(slot, arg1)); // referee: entry hook (gen_entry_hooks.py)
     player_800325c8(player(slot).ckind, arg1)
 }
 
@@ -1883,6 +2023,7 @@ pub fn player_80032a04(slot: i32, v: &Vec3) {
 /// `Player_80032BB0`.
 pub fn player_80032bb0(slot: i32) -> f32 {
     melee_core::ct!("player_80032bb0");
+    melee_core::referee_native!(Player_80032BB0, [I(slot)], f, player_80032bb0(slot)); // referee: entry hook (gen_entry_hooks.py)
     let p = player(slot);
     let t = h::ftlib_800869f8(ent_player(p, 0));
     t / p.model_scale
@@ -1891,17 +2032,20 @@ pub fn player_80032bb0(slot: i32) -> f32 {
 /// `Player_80032F30` (unk4E, s8 sign-extended).
 pub fn player_80032f30(slot: i32) -> i32 {
     melee_core::ct!("player_80032f30");
+    melee_core::referee_native!(Player_80032F30, [I(slot)], i, player_80032f30(slot)); // referee: entry hook (gen_entry_hooks.py)
     player(slot).unk4E as i32
 }
 
 /// `Player_80032FA4`.
 pub fn player_80032fa4(slot: i32, arg: i32) {
     melee_core::ct!("player_80032fa4");
+    melee_core::referee_native!(Player_80032FA4, [I(slot), I(arg)], v, player_80032fa4(slot, arg)); // referee: entry hook (gen_entry_hooks.py)
     player(slot).unk4E = arg as i8;
 }
 
 /// `Player_80033BB8`.
 pub fn player_80033bb8(slot: i32) -> i32 {
     melee_core::ct!("player_80033bb8");
+    melee_core::referee_native!(Player_80033BB8, [I(slot)], i, player_80033bb8(slot)); // referee: entry hook (gen_entry_hooks.py)
     h::gm_8016c5c0(slot)
 }

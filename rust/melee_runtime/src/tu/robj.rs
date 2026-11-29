@@ -24,6 +24,7 @@ pub static mut rvalue_alloc_data: HSD_ObjAllocData = unsafe { core::mem::zeroed(
 /// `HSD_RObjInitAllocData()`.
 pub unsafe fn HSD_RObjInitAllocData() {
     melee_core::ct!("HSD_RObjInitAllocData");
+    melee_core::referee_native!(HSD_RObjInitAllocData, [], v, HSD_RObjInitAllocData()); // referee: entry hook (gen_entry_hooks.py)
     crate::tu::objalloc::HSD_ObjAllocInit(&raw mut robj_alloc_data, core::mem::size_of::<melee_types::HSD_RObj>(), 4);
     crate::tu::objalloc::HSD_ObjAllocInit(&raw mut rvalue_alloc_data, core::mem::size_of::<melee_types::HSD_Rvalue>(), 4);
 }
@@ -90,6 +91,7 @@ fn nv(v: &crate::mtx::Vec3) -> Vec {
 /// `HSD_RObjSetFlags`.
 pub unsafe fn HSD_RObjSetFlags(robj: *mut HSD_RObj, flags: u32) {
     melee_core::ct!("HSD_RObjSetFlags");
+    melee_core::referee_native!(HSD_RObjSetFlags, [R(robj, "HSD_RObj"), I(flags)], v, HSD_RObjSetFlags(robj, flags)); // referee: entry hook (gen_entry_hooks.py)
     if !robj.is_null() {
         (*robj).flags |= flags;
     }
@@ -149,6 +151,7 @@ pub unsafe fn HSD_RObjAnim(robj: *mut HSD_RObj) {
 /// `HSD_RObjAnimAll`.
 pub unsafe fn HSD_RObjAnimAll(robj: *mut HSD_RObj) {
     melee_core::ct!("HSD_RObjAnimAll");
+    melee_core::referee_native!(HSD_RObjAnimAll, [R(robj, "HSD_RObj")], v, HSD_RObjAnimAll(robj)); // referee: entry hook (gen_entry_hooks.py)
     let mut curr = robj;
     while !curr.is_null() {
         HSD_RObjAnim(curr);
@@ -171,6 +174,7 @@ pub unsafe fn HSD_RObjRemoveAnimByFlags(robj: *mut HSD_RObj, flags: u32) {
 /// `HSD_RObjRemoveAnimAllByFlags`.
 pub unsafe fn HSD_RObjRemoveAnimAllByFlags(mut robj: *mut HSD_RObj, flags: u32) {
     melee_core::ct!("HSD_RObjRemoveAnimAllByFlags");
+    melee_core::referee_native!(HSD_RObjRemoveAnimAllByFlags, [R(robj, "HSD_RObj"), I(flags)], v, HSD_RObjRemoveAnimAllByFlags(robj, flags)); // referee: entry hook (gen_entry_hooks.py)
     while !robj.is_null() {
         HSD_RObjRemoveAnimByFlags(robj, flags);
         robj = (*robj).next;
@@ -180,6 +184,7 @@ pub unsafe fn HSD_RObjRemoveAnimAllByFlags(mut robj: *mut HSD_RObj, flags: u32) 
 /// `HSD_RObjRemoveAnimAll`.
 pub unsafe fn HSD_RObjRemoveAnimAll(robj: *mut HSD_RObj) {
     melee_core::ct!("HSD_RObjRemoveAnimAll");
+    melee_core::referee_native!(HSD_RObjRemoveAnimAll, [R(robj, "HSD_RObj")], v, HSD_RObjRemoveAnimAll(robj)); // referee: entry hook (gen_entry_hooks.py)
     HSD_RObjRemoveAnimAllByFlags(robj, 0x7FF);
 }
 
@@ -197,6 +202,7 @@ pub unsafe fn HSD_RObjReqAnimByFlags(robj: *mut HSD_RObj, startframe: f32, flags
 /// `HSD_RObjReqAnimAllByFlags`.
 pub unsafe fn HSD_RObjReqAnimAllByFlags(mut robj: *mut HSD_RObj, startframe: f32, flags: u32) {
     melee_core::ct!("HSD_RObjReqAnimAllByFlags");
+    melee_core::referee_native!(HSD_RObjReqAnimAllByFlags, [R(robj, "HSD_RObj"), F(startframe), I(flags)], v, HSD_RObjReqAnimAllByFlags(robj, startframe, flags)); // referee: entry hook (gen_entry_hooks.py)
     while !robj.is_null() {
         HSD_RObjReqAnimByFlags(robj, startframe, flags);
         robj = (*robj).next;
@@ -206,6 +212,7 @@ pub unsafe fn HSD_RObjReqAnimAllByFlags(mut robj: *mut HSD_RObj, startframe: f32
 /// `HSD_RObjReqAnimAll`.
 pub unsafe fn HSD_RObjReqAnimAll(robj: *mut HSD_RObj, startframe: f32) {
     melee_core::ct!("HSD_RObjReqAnimAll");
+    melee_core::referee_native!(HSD_RObjReqAnimAll, [R(robj, "HSD_RObj"), F(startframe)], v, HSD_RObjReqAnimAll(robj, startframe)); // referee: entry hook (gen_entry_hooks.py)
     HSD_RObjReqAnimAllByFlags(robj, startframe, 0x7FF);
 }
 
@@ -224,6 +231,7 @@ pub unsafe fn HSD_RObjAddAnim(robj: *mut HSD_RObj, anim: *mut HSD_RObjAnimJoint)
 /// `HSD_RObjAddAnimAll`.
 pub unsafe fn HSD_RObjAddAnimAll(robj: *mut HSD_RObj, anim: *mut HSD_RObjAnimJoint) {
     melee_core::ct!("HSD_RObjAddAnimAll");
+    melee_core::referee_native!(HSD_RObjAddAnimAll, [R(robj, "HSD_RObj"), R(anim, "HSD_RObjAnimJoint")], v, HSD_RObjAddAnimAll(robj, anim)); // referee: entry hook (gen_entry_hooks.py)
     if robj.is_null() || anim.is_null() {
         return;
     }
@@ -247,6 +255,7 @@ unsafe fn HSD_RObjGetConstraintType(robj: *mut HSD_RObj) -> u32 {
 /// `HSD_RObjGetGlobalPosition`.
 pub unsafe fn HSD_RObjGetGlobalPosition(robj: *mut HSD_RObj, type_: i32, p: *mut Vec) -> i32 {
     melee_core::ct!("HSD_RObjGetGlobalPosition");
+    melee_core::referee_native!(HSD_RObjGetGlobalPosition, [R(robj, "HSD_RObj"), I(type_), P(p, 12)], i, HSD_RObjGetGlobalPosition(robj, type_, p)); // referee: entry hook (gen_entry_hooks.py)
     let mut v = Vec { x: 0.0, y: 0.0, z: 0.0 };
     let mut n = 0i32;
     if robj.is_null() {
@@ -562,6 +571,7 @@ pub unsafe fn HSD_RObjLoadDesc(robjdesc: *mut HSD_RObjDesc) -> *mut HSD_RObj {
 /// `HSD_RObjRemove`.
 pub unsafe fn HSD_RObjRemove(robj: *mut HSD_RObj) {
     melee_core::ct!("HSD_RObjRemove");
+    melee_core::referee_native!(HSD_RObjRemove, [R(robj, "HSD_RObj")], v, HSD_RObjRemove(robj)); // referee: entry hook (gen_entry_hooks.py)
     if robj.is_null() {
         return;
     }
@@ -577,6 +587,7 @@ pub unsafe fn HSD_RObjRemove(robj: *mut HSD_RObj) {
 /// `HSD_RObjRemoveAll`.
 pub unsafe fn HSD_RObjRemoveAll(mut robj: *mut HSD_RObj) {
     melee_core::ct!("HSD_RObjRemoveAll");
+    melee_core::referee_native!(HSD_RObjRemoveAll, [R(robj, "HSD_RObj")], v, HSD_RObjRemoveAll(robj)); // referee: entry hook (gen_entry_hooks.py)
     while !robj.is_null() {
         let next = (*robj).next;
         HSD_RObjRemove(robj);
@@ -596,6 +607,7 @@ pub unsafe fn HSD_RObjAlloc() -> *mut HSD_RObj {
 /// `HSD_RObjFree`.
 pub unsafe fn HSD_RObjFree(robj: *mut HSD_RObj) {
     melee_core::ct!("HSD_RObjFree");
+    melee_core::referee_native!(HSD_RObjFree, [R(robj, "HSD_RObj")], v, HSD_RObjFree(robj)); // referee: entry hook (gen_entry_hooks.py)
     super::objalloc::HSD_ObjFree(HSD_RObjGetAllocData(), robj as *mut c_void);
 }
 
@@ -709,6 +721,7 @@ pub unsafe fn HSD_RvalueRemove(rvalue: *mut HSD_Rvalue) {
 /// `HSD_RvalueRemoveAll`.
 pub unsafe fn HSD_RvalueRemoveAll(mut rvalue: *mut HSD_Rvalue) {
     melee_core::ct!("HSD_RvalueRemoveAll");
+    melee_core::referee_native!(HSD_RvalueRemoveAll, [R(rvalue, "HSD_Rvalue")], v, HSD_RvalueRemoveAll(rvalue)); // referee: entry hook (gen_entry_hooks.py)
     while !rvalue.is_null() {
         let next = (*rvalue).next;
         HSD_RvalueRemove(rvalue);
@@ -779,6 +792,7 @@ pub unsafe fn HSD_RvalueResolveRefs(rvalue: *mut HSD_Rvalue, list: *mut HSD_Rval
 /// `HSD_RvalueResolveRefsAll`.
 pub unsafe fn HSD_RvalueResolveRefsAll(mut rvalue: *mut HSD_Rvalue, mut list: *mut HSD_RvalueList) {
     melee_core::ct!("HSD_RvalueResolveRefsAll");
+    melee_core::referee_native!(HSD_RvalueResolveRefsAll, [R(rvalue, "HSD_Rvalue"), R(list, "HSD_RvalueList")], v, HSD_RvalueResolveRefsAll(rvalue, list)); // referee: entry hook (gen_entry_hooks.py)
     if list.is_null() {
         return;
     }

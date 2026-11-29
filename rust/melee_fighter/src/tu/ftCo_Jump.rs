@@ -101,6 +101,7 @@ pub fn ftCo_Jump_CheckInput(g: G) -> bool {
 
 pub fn fn_800CAF78(g: G) -> bool {
     melee_core::ct!("fn_800CAF78");
+    melee_core::referee_native!(fn_800CAF78, [R(g, "HSD_GObj")], i, fn_800CAF78(g)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ftCo_800C5240(g) {
         return ext::ftCo_800C5A50(g);
     }
@@ -121,6 +122,7 @@ pub fn fn_800CAF78(g: G) -> bool {
 
 pub fn ftCo_800CB024(g: G) -> bool {
     melee_core::ct!("ftCo_800CB024");
+    melee_core::referee_native!(ftCo_800CB024, [R(g, "HSD_GObj")], i, ftCo_800CB024(g)); // referee: entry hook (gen_entry_hooks.py)
     if ftCo_Jump_CheckInput(g) {
         return true;
     }
@@ -133,6 +135,7 @@ pub fn ftCo_800CB024(g: G) -> bool {
 
 pub fn ftCo_800CB110(g: G, arg1: bool, jump_mul: f32) {
     melee_core::ct!("ftCo_800CB110");
+    melee_core::referee_native!(ftCo_800CB110, [R(g, "HSD_GObj"), I(arg1), F(jump_mul)], v, ftCo_800CB110(g, arg1, jump_mul)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     f.mv.co.jump.x4 = 0;
     unsafe {
@@ -171,6 +174,7 @@ pub fn ftCo_800CB110(g: G, arg1: bool, jump_mul: f32) {
 
 pub fn ftCo_Jump_Enter(g: G) {
     melee_core::ct!("ftCo_Jump_Enter");
+    melee_core::referee_native!(ftCo_Jump_Enter, [R(g, "HSD_GObj")], v, ftCo_Jump_Enter(g)); // referee: entry hook (gen_entry_hooks.py)
     // mod host site (hooks-v1 0x800CB250, melee_core::modhook): one None check when no mod hooks it
     melee_core::mod_hook!(0x800CB250, [melee_core::modhook::Arg::Fighter(g as _)], ftCo_Jump_Enter__orig(g));
     #[allow(unused_unsafe)] unsafe { ftCo_Jump_Enter__orig(g) }
@@ -210,6 +214,7 @@ pub fn ftCo_Jump_IASA(g: G) {
 
 pub fn ftCo_Jump_Phys_Inner(g: G) {
     melee_core::ct!("ftCo_Jump_Phys_Inner");
+    melee_core::referee_native!(ftCo_Jump_Phys_Inner, [R(g, "HSD_GObj")], v, ftCo_Jump_Phys_Inner(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     unsafe {
         if f.mv.co.jump.x4 == 0 {

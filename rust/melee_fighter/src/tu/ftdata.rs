@@ -350,6 +350,7 @@ pub fn order_bss() { melee_core::ct!("order_bss");}
 /// `ft_8008521C`: self_vel = joint translation - cur_pos.
 pub fn ft_8008521C(g: G) {
     melee_core::ct!("ft_8008521C");
+    melee_core::referee_native!(ft_8008521C, [R(g, "HSD_GObj")], v, ft_8008521C(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let j = unsafe { (*g).hsd_obj } as *mut HSD_JObj;
     assert!(!j.is_null(), "jobj.h: jobj");
@@ -1022,6 +1023,7 @@ pub fn GenoDefine_BindFighter(fp: &mut Fighter) {
 /// `ft_800852B0`: scene reset of every loaded-file pointer.
 pub fn ft_800852B0() {
     melee_core::ct!("ft_800852B0");
+    melee_core::referee_native!(ft_800852B0, [], v, ft_800852B0()); // referee: entry hook (gen_entry_hooks.py)
     ext::GenoGame_ClearProfileStorage();
     ext::GenoDefine_ResetDescriptors();
     unsafe {
@@ -1048,6 +1050,7 @@ pub fn ft_800852B0() {
 /// `ft_8008549C`: clear the per-kind reference counters.
 pub fn ft_8008549C() {
     melee_core::ct!("ft_8008549C");
+    melee_core::referee_native!(ft_8008549C, [], v, ft_8008549C()); // referee: entry hook (gen_entry_hooks.py)
     unsafe { ft_8045996C = [0; KMAX] };
 }
 
@@ -1366,6 +1369,7 @@ pub fn ftData_IsMexKind(kind: i32) -> bool {
 /// `ftData_80085560`: adjust a kind's reference count; negative is fatal.
 pub fn ftData_80085560(idx: i32, increment: i32) {
     melee_core::ct!("ftData_80085560");
+    melee_core::referee_native!(ftData_80085560, [I(idx), I(increment)], v, ftData_80085560(idx, increment)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         ft_8045996C[idx as usize] = ft_8045996C[idx as usize].wrapping_add(increment);
         if ft_8045996C[idx as usize] < 0 {
@@ -1378,6 +1382,7 @@ pub fn ftData_80085560(idx: i32, increment: i32) {
 /// `ftData_800855C8`: queue a kind's files (costume `color`, 0xFF = all) for async load.
 pub fn ftData_800855C8(kind: i32, mut color: u8) {
     melee_core::ct!("ftData_800855C8");
+    melee_core::referee_native!(ftData_800855C8, [I(kind), I(color)], v, ftData_800855C8(kind, color)); // referee: entry hook (gen_entry_hooks.py)
     ftData_MexInitKinds();
     ext::GenoDefine_InitKinds();
     let k = kind as usize;
@@ -1425,6 +1430,7 @@ unsafe fn table_bound(fd: *mut ftData, lo: *mut u8, arch_lo: *mut u8, arch_hi: *
 /// `ftData_8008572C`: load a kind's Pl file (m-ex: rewrite its motions' authoring kind).
 pub fn ftData_8008572C(kind: i32) {
     melee_core::ct!("ftData_8008572C");
+    melee_core::referee_native!(ftData_8008572C, [I(kind)], v, ftData_8008572C(kind)); // referee: entry hook (gen_entry_hooks.py)
     ftData_MexInitKinds();
     ext::GenoDefine_InitKinds();
     let base = ext::Geno_DefineBaseKind(kind);
@@ -1494,6 +1500,7 @@ pub fn ftData_8008572C(kind: i32) {
 /// `ftData_8008578C`: Kirby's copy-hat costume load.
 pub fn ftData_8008578C(arg0: i32, mut color: u8) {
     melee_core::ct!("ftData_8008578C");
+    melee_core::referee_native!(ftData_8008578C, [I(arg0), I(color)], v, ftData_8008578C(arg0, color)); // referee: entry hook (gen_entry_hooks.py)
     let n = unsafe { CostumeListsForeachCharacter[Ft_Kind_Kirby as usize].numCostumes };
     if color != 0xFF && color >= n {
         color = 0;
@@ -1504,6 +1511,7 @@ pub fn ftData_8008578C(arg0: i32, mut color: u8) {
 /// `ftData_800857E0`.
 pub fn ftData_800857E0(kind: i32) {
     melee_core::ct!("ftData_800857E0");
+    melee_core::referee_native!(ftData_800857E0, [I(kind)], v, ftData_800857E0(kind)); // referee: entry hook (gen_entry_hooks.py)
     if let Some(f) = unsafe { ftData_UnkMotionStates5[kind as usize] } {
         unsafe { f() };
     }
@@ -1524,6 +1532,7 @@ unsafe fn load_costume(k: usize, costume_id: usize, t: *mut UnkCostumeStruct) {
 /// `ftData_80085820`: load one costume (TARGET_PC: an id past the count falls back to 0).
 pub fn ftData_80085820(kind: i32, mut costume_id: i32) {
     melee_core::ct!("ftData_80085820");
+    melee_core::referee_native!(ftData_80085820, [I(kind), I(costume_id)], v, ftData_80085820(kind, costume_id)); // referee: entry hook (gen_entry_hooks.py)
     let k = kind as usize;
     unsafe {
         let n = CostumeListsForeachCharacter[k].numCostumes as i32;
@@ -1548,6 +1557,7 @@ pub fn ftData_80085820(kind: i32, mut costume_id: i32) {
 /// `ftData_800858E4`: load one costume (no range check).
 pub fn ftData_800858E4(kind: i32, costume_id: i32) {
     melee_core::ct!("ftData_800858E4");
+    melee_core::referee_native!(ftData_800858E4, [I(kind), I(costume_id)], v, ftData_800858E4(kind, costume_id)); // referee: entry hook (gen_entry_hooks.py)
     let k = kind as usize;
     unsafe {
         let t = CostumeListsForeachCharacter[k].costume_list.add(costume_id as usize);
@@ -1558,6 +1568,7 @@ pub fn ftData_800858E4(kind: i32, costume_id: i32) {
 /// `ftData_800859A8`: release `fp`'s x61C slot unless another fighter shares it.
 pub fn ftData_800859A8(f: *mut Fighter) {
     melee_core::ct!("ftData_800859A8");
+    melee_core::referee_native!(ftData_800859A8, [R(f, "Fighter")], v, ftData_800859A8(f)); // referee: entry hook (gen_entry_hooks.py)
     let r6 = unsafe { (*f).x61C };
     if r6 == -1 {
         return;
@@ -1620,6 +1631,7 @@ fn figatree_over(kind: i32, row: i32, size: u32) {
 /// `ftData_80085A14`: load a kind's animation bank and bind its motion rows.
 pub fn ftData_80085A14(kind: i32) {
     melee_core::ct!("ftData_80085A14");
+    melee_core::referee_native!(ftData_80085A14, [I(kind)], v, ftData_80085A14(kind)); // referee: entry hook (gen_entry_hooks.py)
     let k = kind as usize;
     unsafe {
         let fd = gFtDataList[k];
@@ -1960,6 +1972,7 @@ pub fn ftData_ThrownStandIn(kind: i32) -> *mut Fighter {
 /// `ftData_80085B10`: per-fighter anim buffers + bank (+ a Geno define's thrown stand-ins).
 pub fn ftData_80085B10(f: &mut Fighter) {
     melee_core::ct!("ftData_80085B10");
+    melee_core::referee_native!(ftData_80085B10, [R(f as *const _ as *mut u8, "Fighter")], v, ftData_80085B10(f)); // referee: entry hook (gen_entry_hooks.py)
     let kind = f.kind as i32;
     f.x59C = ext::HSD_ObjAlloc_fighter_x59C();
     f.x5A0 = ext::HSD_ObjAlloc_fighter_x59C();
@@ -1982,6 +1995,7 @@ pub fn ftData_80085B10(f: &mut Fighter) {
 /// `ftData_80085B98`: bind demo rows `arg1..=arg2` to the demo archive.
 pub fn ftData_80085B98(f: &mut Fighter, arg1: i32, arg2: i32) {
     melee_core::ct!("ftData_80085B98");
+    melee_core::referee_native!(ftData_80085B98, [R(f as *const _ as *mut u8, "Fighter"), I(arg1), I(arg2)], v, ftData_80085B98(f, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let k = f.kind as usize;
     let mut r30: u32 = unsafe { ext::gc_addr32(ftData_UnkIntPairs[k].data) };
     if ext::Geno_DefineIsNone(f.kind as i32) != 0 && ext::Geno_DefineTemplateSkeleton(f.kind as i32) == 0 {
@@ -2143,6 +2157,7 @@ unsafe fn load_override(buf: *mut Fighter_x59C_t, e: &crate::anim_override::Entr
 /// `ftData_80085CD8`: load motion `msid` (read from `arg1`'s table) as `fp`'s main figatree.
 pub fn ftData_80085CD8(f: *mut Fighter, arg1: *mut Fighter, msid: i32) {
     melee_core::ct!("ftData_80085CD8");
+    melee_core::referee_native!(ftData_80085CD8, [R(f, "Fighter"), R(arg1, "Fighter"), I(msid)], v, ftData_80085CD8(f, arg1, msid)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         // C: `int < u32` compares as unsigned.
         if !((msid as u32) < (*arg1).x58C) {

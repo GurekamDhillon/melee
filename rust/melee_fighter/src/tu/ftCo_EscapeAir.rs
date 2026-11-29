@@ -59,6 +59,7 @@ const CMD_SKIP_DECAY: usize = 0;
 
 pub fn ftCo_80099A58(g: G) -> bool {
     melee_core::ct!("ftCo_80099A58");
+    melee_core::referee_native!(ftCo_80099A58, [R(g, "HSD_GObj")], i, ftCo_80099A58(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if ext::ScriptGame_CapsActionAllowed(f, 2) == 0 {
         return false;
@@ -87,6 +88,7 @@ pub fn inlineA0(f: &mut Fighter) {
 
 pub fn ftCo_80099A9C(g: G, timer: i32) {
     melee_core::ct!("ftCo_80099A9C");
+    melee_core::referee_native!(ftCo_80099A9C, [R(g, "HSD_GObj"), I(timer)], v, ftCo_80099A9C(g, timer)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftCo_800D705C(g);
     let f = fp(g);
     inlineA0(f);
@@ -144,5 +146,6 @@ pub fn ftCo_EscapeAir_Coll(g: G) {
 /// static `ftCo_80099D70`; passed as a callback, hence `extern "C"`.
 pub extern "C" fn ftCo_80099D70(g: G) {
     melee_core::ct!("ftCo_80099D70");
+    melee_core::referee_native!(ftCo_80099D70, [R(g, "HSD_GObj")], v, ftCo_80099D70(g)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftCo_LandingFallSpecial_Enter(g, 0, cd().x344);
 }

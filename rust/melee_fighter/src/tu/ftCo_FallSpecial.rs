@@ -63,6 +63,7 @@ pub mod ext {
 
 pub fn ftCo_800968C8(g: G) {
     melee_core::ct!("ftCo_800968C8");
+    melee_core::referee_native!(ftCo_800968C8, [R(g, "HSD_GObj")], v, ftCo_800968C8(g)); // referee: entry hook (gen_entry_hooks.py)
     let l = fp(g).x2EC;
     ftCo_80096900(g, 1, 0, 1, 1.0, l);
 }
@@ -98,11 +99,13 @@ pub fn inline0(g: G, arg1: i32, arg2: i32, allow_interrupt: i32, mobility: f32, 
 
 pub fn ftCo_80096900(g: G, arg1: i32, arg2: i32, allow_interrupt: i32, mobility: f32, landing_lag: f32) {
     melee_core::ct!("ftCo_80096900");
+    melee_core::referee_native!(ftCo_80096900, [R(g, "HSD_GObj"), I(arg1), I(arg2), I(allow_interrupt), F(mobility), F(landing_lag)], v, ftCo_80096900(g, arg1, arg2, allow_interrupt, mobility, landing_lag)); // referee: entry hook (gen_entry_hooks.py)
     inline0(g, arg1, arg2, allow_interrupt, mobility, landing_lag, 0.0, true);
 }
 
 pub fn ftCo_800969D8(g: G, arg1: i32, arg2: i32, allow_interrupt: i32, mobility: f32, landing_lag: f32, arg6: f32) {
     melee_core::ct!("ftCo_800969D8");
+    melee_core::referee_native!(ftCo_800969D8, [R(g, "HSD_GObj"), I(arg1), I(arg2), I(allow_interrupt), F(mobility), F(landing_lag), F(arg6)], v, ftCo_800969D8(g, arg1, arg2, allow_interrupt, mobility, landing_lag, arg6)); // referee: entry hook (gen_entry_hooks.py)
     inline0(g, arg1, arg2, allow_interrupt, mobility, landing_lag, arg6, false);
 }
 
@@ -172,6 +175,7 @@ pub fn ftCo_FallSpecial_Coll(g: G) {
 /// Passed as a callback (`bool (*)(Fighter_GObj*, int)`), hence `extern "C"`.
 pub extern "C" fn ftCo_80096CC8(g: G, line_id: isize) -> bool {
     melee_core::ct!("ftCo_80096CC8");
+    melee_core::referee_native!(ftCo_80096CC8, [R(g, "HSD_GObj"), I(line_id)], i, ftCo_80096CC8(g, line_id)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     line_id != -1
         && (ext::mpLineGetFlags(line_id as i32) & LINE_FLAG_PLATFORM as u32 == 0 || f.input.lstick[0].y > cd().x25C)
@@ -180,6 +184,7 @@ pub extern "C" fn ftCo_80096CC8(g: G, line_id: isize) -> bool {
 /// Passed as a callback (`HSD_GObjEvent`), hence `extern "C"`.
 pub extern "C" fn ftCo_80096D28(g: G) {
     melee_core::ct!("ftCo_80096D28");
+    melee_core::referee_native!(ftCo_80096D28, [R(g, "HSD_GObj")], v, ftCo_80096D28(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let (x10, ai, ll) = unsafe { (f.mv.co.fallspecial.x10, f.mv.co.fallspecial.allow_interrupt, f.mv.co.fallspecial.landing_lag) };
     if x10 != 0 || f.self_vel.y < ext::ftCo_800D0EC8(f) {

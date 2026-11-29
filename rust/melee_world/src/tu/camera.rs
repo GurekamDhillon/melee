@@ -383,6 +383,7 @@ pub unsafe fn vec_len(mut offset: *mut Vec) -> f32 {
 /// `Camera_Init`
 pub unsafe fn Camera_Init(mut n_subjects: i32) {
     melee_core::ct!("Camera_Init");
+    melee_core::referee_native!(Camera_Init, [I(n_subjects)], v, Camera_Init(n_subjects)); // referee: entry hook (gen_entry_hooks.py)
     let mut cam_box: *mut CmSubject = null_mut();
     let mut interest_pos: *mut Vec = null_mut();
     let mut eye_pos: *mut Vec = null_mut();
@@ -510,6 +511,7 @@ pub unsafe fn Camera_80029044(mut arg0: i32) -> *mut CmSubject {
 /// `Camera_800290D4`
 pub unsafe fn Camera_800290D4(mut subject: *mut CmSubject) {
     melee_core::ct!("Camera_800290D4");
+    melee_core::referee_native!(Camera_800290D4, [R(subject, "CmSubject")], v, Camera_800290D4(subject)); // referee: entry hook (gen_entry_hooks.py)
     if !(*subject).next.is_null() {
         (*(*subject).next).prev = (*subject).prev;
     } else {
@@ -527,6 +529,7 @@ pub unsafe fn Camera_800290D4(mut subject: *mut CmSubject) {
 /// `Camera_80029124`
 pub unsafe fn Camera_80029124(mut subject_pos: *mut Vec, mut distance: i32) -> u32 {
     melee_core::ct!("Camera_80029124");
+    melee_core::referee_native!(Camera_80029124, [P(subject_pos, 12), I(distance)], i, Camera_80029124(subject_pos, distance)); // referee: entry hook (gen_entry_hooks.py)
     let mut _PAD: [u8; 4] = [0; 4];
     let mut cam_bounds_flags: u32 = 0;
     let mut slope: f32 = 0.0;
@@ -570,6 +573,7 @@ pub unsafe fn cam_bound(mut x: f32) -> i32 {
 /// `Camera_8002928C`
 pub unsafe fn Camera_8002928C(mut subject: *mut CmSubject) -> i32 {
     melee_core::ct!("Camera_8002928C");
+    melee_core::referee_native!(Camera_8002928C, [R(subject, "CmSubject")], i, Camera_8002928C(subject)); // referee: entry hook (gen_entry_hooks.py)
     let mut left: f32 = 0.0;
     let mut right: f32 = 0.0;
     let mut bottom: f32 = 0.0;
@@ -607,6 +611,7 @@ pub unsafe fn Camera_8002928C(mut subject: *mut CmSubject) -> i32 {
 /// `Camera_800293E0`
 pub unsafe fn Camera_800293E0() {
     melee_core::ct!("Camera_800293E0");
+    melee_core::referee_native!(Camera_800293E0, [], v, Camera_800293E0()); // referee: entry hook (gen_entry_hooks.py)
     let mut curr: *mut CmSubject = null_mut();
     let mut temp_f0: f32 = 0.0;
     let mut temp_f1: f32 = 0.0;
@@ -684,6 +689,7 @@ pub unsafe fn Camera_800293E0() {
 /// `Camera_8002958C`
 pub unsafe fn Camera_8002958C(mut bounds: *mut CameraBounds, mut transform: *mut CameraTransformState) {
     melee_core::ct!("Camera_8002958C");
+    melee_core::referee_native!(Camera_8002958C, [R(bounds, "CameraBounds"), R(transform, "CameraTransformState")], v, Camera_8002958C(bounds, transform)); // referee: entry hook (gen_entry_hooks.py)
     let mut z_pos: f32 = 0.0;
     let mut z_factor: f32 = 0.0;
     let mut new_bounds: *mut CameraBounds = null_mut();
@@ -902,6 +908,7 @@ pub unsafe fn get_delta(mut temp_f: f32) -> f32 {
 /// `Camera_80029AAC`
 pub unsafe fn Camera_80029AAC(mut bounds: *mut CameraBounds, mut transform: *mut CameraTransformState, mut speed: f32) {
     melee_core::ct!("Camera_80029AAC");
+    melee_core::referee_native!(Camera_80029AAC, [R(bounds, "CameraBounds"), R(transform, "CameraTransformState"), F(speed)], v, Camera_80029AAC(bounds, transform, speed)); // referee: entry hook (gen_entry_hooks.py)
     let mut globals: *mut CameraUnkGlobals = null_mut();
     let mut follow_speed: f32 = 0.0;
     let mut temp_f: f32 = 0.0;
@@ -941,6 +948,7 @@ pub unsafe fn Camera_80029AAC(mut bounds: *mut CameraBounds, mut transform: *mut
 /// `Camera_80029BC4`
 pub unsafe fn Camera_80029BC4(mut bounds: *mut CameraBounds, mut transform: *mut CameraTransformState) {
     melee_core::ct!("Camera_80029BC4");
+    melee_core::referee_native!(Camera_80029BC4, [R(bounds, "CameraBounds"), R(transform, "CameraTransformState")], v, Camera_80029BC4(bounds, transform)); // referee: entry hook (gen_entry_hooks.py)
     let mut cam_dist: f32 = ((*bounds).y_max - (*bounds).y_min) / ext::tanf((*transform).target_fov * 0.017453292f32);
     let mut x_dist: f32 = ((*bounds).x_max - (*bounds).x_min) / (cm_803BCB64.aspect * ext::tanf((*transform).target_fov * 0.017453292f32));
     if x_dist > cam_dist {
@@ -958,6 +966,7 @@ pub unsafe fn Camera_80029BC4(mut bounds: *mut CameraBounds, mut transform: *mut
 /// `Camera_80029C88`
 pub unsafe fn Camera_80029C88(mut unused: *mut CameraBounds, mut transform: *mut CameraTransformState, mut arg_scale: f32) {
     melee_core::ct!("Camera_80029C88");
+    melee_core::referee_native!(Camera_80029C88, [R(unused, "CameraBounds"), R(transform, "CameraTransformState"), F(arg_scale)], v, Camera_80029C88(unused, transform, arg_scale)); // referee: entry hook (gen_entry_hooks.py)
     let mut dist: Vec3 = unsafe { core::mem::zeroed() };
     let mut scale: f32 = 0.0;
     let mut camera_speed: f32 = 0.0;
@@ -988,6 +997,7 @@ pub unsafe fn get_y_bias(mut spread: f32) -> f32 {
 /// `Camera_80029CF8`
 pub unsafe fn Camera_80029CF8(mut bounds: *mut CameraBounds, mut transform: *mut CameraTransformState) {
     melee_core::ct!("Camera_80029CF8");
+    melee_core::referee_native!(Camera_80029CF8, [R(bounds, "CameraBounds"), R(transform, "CameraTransformState")], v, Camera_80029CF8(bounds, transform)); // referee: entry hook (gen_entry_hooks.py)
     let mut x_center: f32 = 0.0;
     let mut y_angle: f32 = 0.0;
     let mut angle: f32 = 0.0;
@@ -1083,6 +1093,7 @@ pub unsafe fn Camera_80029CF8(mut bounds: *mut CameraBounds, mut transform: *mut
 /// `Camera_ApplyQuake`
 pub unsafe fn Camera_ApplyQuake(mut bounds: *mut CameraBounds, mut state: *mut CameraTransformState) {
     melee_core::ct!("Camera_ApplyQuake");
+    melee_core::referee_native!(Camera_ApplyQuake, [R(bounds, "CameraBounds"), R(state, "CameraTransformState")], v, Camera_ApplyQuake(bounds, state)); // referee: entry hook (gen_entry_hooks.py)
     let mut viewport_x_scale: f32 = 0.0;
     let mut viewport_y_scale: f32 = 0.0;
     let mut depth_factor_y: f32 = 0.0;
@@ -1124,6 +1135,7 @@ pub unsafe fn Camera_ApplyQuake(mut bounds: *mut CameraBounds, mut state: *mut C
 /// `Camera_SetQuakeOffset`
 pub unsafe fn Camera_SetQuakeOffset(mut x: f32, mut y: f32) {
     melee_core::ct!("Camera_SetQuakeOffset");
+    melee_core::referee_native!(Camera_SetQuakeOffset, [F(x), F(y)], v, Camera_SetQuakeOffset(x, y)); // referee: entry hook (gen_entry_hooks.py)
     game_camera.quake_offset.x = x;
     game_camera.quake_offset.y = y;
 }
@@ -1131,6 +1143,7 @@ pub unsafe fn Camera_SetQuakeOffset(mut x: f32, mut y: f32) {
 /// `Camera_UpdateQuakes`
 pub unsafe fn Camera_UpdateQuakes(mut bounds: *mut CameraBounds) {
     melee_core::ct!("Camera_UpdateQuakes");
+    melee_core::referee_native!(Camera_UpdateQuakes, [R(bounds, "CameraBounds")], v, Camera_UpdateQuakes(bounds)); // referee: entry hook (gen_entry_hooks.py)
     let mut __: [u8; 16] = [0; 16];
     let mut quakes_remaining: i32 = 0;
     let mut i: i32 = 0;
@@ -1193,6 +1206,7 @@ pub unsafe fn get_stage_floor_height(mut kind: GrKind) -> f32 {
 /// `Camera_8002A4AC`
 pub unsafe fn Camera_8002A4AC(mut gobj: *mut HSD_GObj) {
     melee_core::ct!("Camera_8002A4AC");
+    melee_core::referee_native!(Camera_8002A4AC, [R(gobj, "HSD_GObj")], v, Camera_8002A4AC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut floor_height: f32 = 0.0;
     let mut pos: Vec3 = unsafe { core::mem::zeroed() };
     let mut cobj: *mut HSD_CObj = null_mut();
@@ -1276,6 +1290,7 @@ pub unsafe fn Camera_8002A4AC(mut gobj: *mut HSD_GObj) {
 /// `Camera_8002A768`
 pub unsafe fn Camera_8002A768(mut transform: *mut CameraTransformState, mut arg1: i32) {
     melee_core::ct!("Camera_8002A768");
+    melee_core::referee_native!(Camera_8002A768, [R(transform, "CameraTransformState"), I(arg1)], v, Camera_8002A768(transform, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut dist: Vec3 = unsafe { core::mem::zeroed() };
     let mut forward: Vec3 = unsafe { core::mem::zeroed() };
     let mut top_left: Vec3 = unsafe { core::mem::zeroed() };
@@ -1521,6 +1536,7 @@ pub unsafe fn Camera_8002A768(mut transform: *mut CameraTransformState, mut arg1
 /// `Camera_8002AF68`
 pub unsafe fn Camera_8002AF68(mut cobj: *mut HSD_CObj, mut transform: *mut CameraTransformState) {
     melee_core::ct!("Camera_8002AF68");
+    melee_core::referee_native!(Camera_8002AF68, [R(cobj, "HSD_CObj"), R(transform, "CameraTransformState")], v, Camera_8002AF68(cobj, transform)); // referee: entry hook (gen_entry_hooks.py)
     let mut _1: [u8; 4] = [0; 4];
     let mut vec: Vec3 = unsafe { core::mem::zeroed() };
     let mut eye_y_bound: f32 = 0.0;
@@ -1580,6 +1596,7 @@ pub unsafe fn Camera_8002AF68(mut cobj: *mut HSD_CObj, mut transform: *mut Camer
 /// `Camera_8002B0E0`
 pub unsafe fn Camera_8002B0E0() {
     melee_core::ct!("Camera_8002B0E0");
+    melee_core::referee_native!(Camera_8002B0E0, [], v, Camera_8002B0E0()); // referee: entry hook (gen_entry_hooks.py)
     let mut var_f1: f32 = 0.0;
     let mut var_f2: f32 = 0.0;
     if (((ext::gm_IsCurrently1PMode_inline() != 0) && (game_camera.x2C0 > 0.0f32)) && (!(ext::gm_CStickSmashTargetTest != 0))) && (!(ext::Mex_Enabled((c"enable_c_stick_always_1p_camera".as_ptr() as *mut i8) as *const i8) != 0)) {
@@ -1615,6 +1632,7 @@ pub unsafe fn Camera_8002B0E0() {
 /// `Camera_8002B1F8`
 pub unsafe fn Camera_8002B1F8(mut transform: *mut CameraTransformState) {
     melee_core::ct!("Camera_8002B1F8");
+    melee_core::referee_native!(Camera_8002B1F8, [R(transform, "CameraTransformState")], v, Camera_8002B1F8(transform)); // referee: entry hook (gen_entry_hooks.py)
     let mut vec: Vec3 = unsafe { core::mem::zeroed() };
     let mut temp_r3: *mut HSD_GObj = null_mut();
     let mut temp_r3_2: *mut HSD_GObj = null_mut();
@@ -1768,6 +1786,7 @@ pub unsafe fn get_stick_y(mut arg0: *mut HSD_PadStatus) -> f32 {
 /// `Camera_8002B694`
 pub unsafe fn Camera_8002B694(mut inputs: *mut CameraInputs, mut slot: i32) {
     melee_core::ct!("Camera_8002B694");
+    melee_core::referee_native!(Camera_8002B694, [R(inputs, "CameraInputs"), I(slot)], v, Camera_8002B694(inputs, slot)); // referee: entry hook (gen_entry_hooks.py)
     let mut pad: *mut HSD_PadStatus = null_mut();
     let mut stick_x: f32 = 0.0;
     let mut stick_y: f32 = 0.0;
@@ -1868,6 +1887,7 @@ pub unsafe fn Camera_8002B694(mut inputs: *mut CameraInputs, mut slot: i32) {
 /// `Camera_8002BA00`
 pub unsafe fn Camera_8002BA00(mut slot: i32, mut arg1: i32) -> i32 {
     melee_core::ct!("Camera_8002BA00");
+    melee_core::referee_native!(Camera_8002BA00, [I(slot), I(arg1)], i, Camera_8002BA00(slot, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if slot == 10 {
         if arg1 > 0 {
             slot = 0;
@@ -1894,6 +1914,7 @@ pub unsafe fn Camera_8002BA00(mut slot: i32, mut arg1: i32) -> i32 {
 /// `Camera_8002BAA8`
 pub unsafe fn Camera_8002BAA8(mut zoom_amt: f32) {
     melee_core::ct!("Camera_8002BAA8");
+    melee_core::referee_native!(Camera_8002BAA8, [F(zoom_amt)], v, Camera_8002BAA8(zoom_amt)); // referee: entry hook (gen_entry_hooks.py)
     let mut offset: Vec3 = unsafe { core::mem::zeroed() };
     let mut offset_len: f32 = 0.0;
     let mut dist: f32 = 0.0;
@@ -1937,6 +1958,7 @@ pub unsafe fn OrthonormalizeBasis(mut forward: *mut Vec, mut up: *mut Vec, mut r
 /// `Camera_8002BC78`
 pub unsafe fn Camera_8002BC78(mut forward: *mut Vec, mut up: *mut Vec, mut right: *mut Vec) -> i32 {
     melee_core::ct!("Camera_8002BC78");
+    melee_core::referee_native!(Camera_8002BC78, [P(forward, 12), P(up, 12), P(right, 12)], i, Camera_8002BC78(forward, up, right)); // referee: entry hook (gen_entry_hooks.py)
     let mut clamp_result: i32 = 0;
     if (*forward).y > 0.999f32 {
         clamp_result = 1;
@@ -1958,6 +1980,7 @@ pub unsafe fn Camera_8002BC78(mut forward: *mut Vec, mut up: *mut Vec, mut right
 /// `Camera_8002BD88`
 pub unsafe fn Camera_8002BD88(mut x: f32, mut y: f32) {
     melee_core::ct!("Camera_8002BD88");
+    melee_core::referee_native!(Camera_8002BD88, [F(x), F(y)], v, Camera_8002BD88(x, y)); // referee: entry hook (gen_entry_hooks.py)
     let mut scale: f32 = 0.0;
     let mut view_dir: f32 = 0.0;
     let mut clamp_result: i32 = 0;
@@ -2017,6 +2040,7 @@ pub unsafe fn Camera_8002BD88(mut x: f32, mut y: f32) {
 /// `Camera_8002C010`
 pub unsafe fn Camera_8002C010(mut farg0: f32, mut farg1: f32) {
     melee_core::ct!("Camera_8002C010");
+    melee_core::referee_native!(Camera_8002C010, [F(farg0), F(farg1)], v, Camera_8002C010(farg0, farg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut up: Vec3 = unsafe { core::mem::zeroed() };
     let mut forward: Vec3 = unsafe { core::mem::zeroed() };
     let mut right: Vec3 = unsafe { core::mem::zeroed() };
@@ -2065,6 +2089,7 @@ pub unsafe fn Camera_8002C1A8_inline() {
 /// `Camera_8002C1A8`
 pub unsafe fn Camera_8002C1A8() {
     melee_core::ct!("Camera_8002C1A8");
+    melee_core::referee_native!(Camera_8002C1A8, [], v, Camera_8002C1A8()); // referee: entry hook (gen_entry_hooks.py)
     let mut inputs: CameraInputs = unsafe { core::mem::zeroed() };
     let mut stick_x: f32 = 0.0;
     let mut stick_y: f32 = 0.0;
@@ -2179,6 +2204,7 @@ pub unsafe fn eye_offset_len(mut offset: *mut Vec) -> f32 {
 /// `Camera_8002C5B4`
 pub unsafe fn Camera_8002C5B4(mut arg0: *mut Camera_x2D0) {
     melee_core::ct!("Camera_8002C5B4");
+    melee_core::referee_native!(Camera_8002C5B4, [R(arg0, "Camera_x2D0")], v, Camera_8002C5B4(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let mut len: f64 = 0.0;
     let mut temp_pos: Vec3 = unsafe { core::mem::zeroed() };
     let mut cross1: Vec3 = unsafe { core::mem::zeroed() };
@@ -2439,6 +2465,7 @@ pub unsafe extern "C" fn Camera_8002C908(mut arg0: *mut c_void) {
 /// `Camera_8002CB0C`
 pub unsafe fn Camera_8002CB0C(mut bounds: *mut CameraBounds) {
     melee_core::ct!("Camera_8002CB0C");
+    melee_core::referee_native!(Camera_8002CB0C, [R(bounds, "CameraBounds")], v, Camera_8002CB0C(bounds)); // referee: entry hook (gen_entry_hooks.py)
     let mut camera: *mut Camera = null_mut();
     let mut inputs: CameraInputs = unsafe { core::mem::zeroed() };
     let mut entity: *mut HSD_GObj = null_mut();
@@ -2834,6 +2861,7 @@ pub unsafe extern "C" fn Camera_8002DDC4(mut unused: *mut c_void) {
 /// `Camera_8002DFE4`
 pub unsafe fn Camera_8002DFE4(mut arg0: *mut Vec, mut interest: *mut Vec, mut transform: *mut CameraTransformState) -> i32 {
     melee_core::ct!("Camera_8002DFE4");
+    melee_core::referee_native!(Camera_8002DFE4, [P(arg0, 12), P(interest, 12), R(transform, "CameraTransformState")], i, Camera_8002DFE4(arg0, interest, transform)); // referee: entry hook (gen_entry_hooks.py)
     let mut sp14: Vec3 = unsafe { core::mem::zeroed() };
     let mut var_f31: f32 = 0.0;
     let mut var_r31: i32 = 0;
@@ -2876,6 +2904,7 @@ pub unsafe fn Camera_8002DFE4(mut arg0: *mut Vec, mut interest: *mut Vec, mut tr
 /// `Camera_8002E158`
 pub unsafe fn Camera_8002E158(mut arg0: *mut f32, mut farg0: f32, mut farg1: f32) -> i32 {
     melee_core::ct!("Camera_8002E158");
+    melee_core::referee_native!(Camera_8002E158, [P(arg0, 4), F(farg0), F(farg1)], i, Camera_8002E158(arg0, farg0, farg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut ret: i32 = 0;
     let mut var_f4: f32 = 0.0;
     ret = 0;
@@ -2912,6 +2941,7 @@ pub unsafe fn Camera_8002E158(mut arg0: *mut f32, mut farg0: f32, mut farg1: f32
 /// `Camera_8002E234`
 pub unsafe fn Camera_8002E234() -> i32 {
     melee_core::ct!("Camera_8002E234");
+    melee_core::referee_native!(Camera_8002E234, [], i, Camera_8002E234()); // referee: entry hook (gen_entry_hooks.py)
     let mut sp14: Vec3 = unsafe { core::mem::zeroed() };
     let mut sp10: f32 = 0.0;
     let mut spC: f32 = 0.0;
@@ -3050,6 +3080,7 @@ pub unsafe extern "C" fn Camera_8002E490(mut unused: *mut c_void) {
 /// `Camera_8002E6FC`
 pub unsafe fn Camera_8002E6FC(mut arg0: i32) {
     melee_core::ct!("Camera_8002E6FC");
+    melee_core::referee_native!(Camera_8002E6FC, [I(arg0)], v, Camera_8002E6FC(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let mut spC: Vec3 = unsafe { core::mem::zeroed() };
     if game_camera.mode != ((CAMERA_BOSS_INTRO as i32) as u32) {
         Camera_8002FE38();
@@ -3090,6 +3121,7 @@ pub unsafe fn Camera_8002E6FC(mut arg0: i32) {
 /// `Camera_8002E818`
 pub unsafe fn Camera_8002E818(mut pos: *mut Vec) {
     melee_core::ct!("Camera_8002E818");
+    melee_core::referee_native!(Camera_8002E818, [P(pos, 12)], v, Camera_8002E818(pos)); // referee: entry hook (gen_entry_hooks.py)
     let mut spC: Vec3 = unsafe { core::mem::zeroed() };
     if game_camera.mode != ((CAMERA_BOSS_INTRO as i32) as u32) {
         Camera_8002FE38();
@@ -3130,6 +3162,7 @@ pub unsafe fn Camera_8002E818(mut pos: *mut Vec) {
 /// `Camera_8002E948`
 pub unsafe fn Camera_8002E948(mut cb: Option<unsafe extern "C" fn(*mut Vec) -> i32>) {
     melee_core::ct!("Camera_8002E948");
+    melee_core::referee_native!(Camera_8002E948, [R(cb.map_or(core::ptr::null_mut(), |f| f as *mut u8), "")], v, Camera_8002E948(cb)); // referee: entry hook (gen_entry_hooks.py)
     let mut spC: Vec3 = unsafe { core::mem::zeroed() };
     if game_camera.mode != ((CAMERA_BOSS_INTRO as i32) as u32) {
         Camera_8002FE38();
@@ -3169,6 +3202,7 @@ pub unsafe fn Camera_8002E948(mut cb: Option<unsafe extern "C" fn(*mut Vec) -> i
 
 pub unsafe fn Camera_8002EA64(mut arg0: *mut Vec) {
     melee_core::ct!("Camera_8002EA64");
+    melee_core::referee_native!(Camera_8002EA64, [P(arg0, 12)], v, Camera_8002EA64(arg0)); // referee: entry hook (gen_entry_hooks.py)
     if game_camera.mode != ((CAMERA_BOSS_INTRO as i32) as u32) {
         Camera_8002FE38();
     }
@@ -3181,6 +3215,7 @@ pub unsafe fn Camera_8002EA64(mut arg0: *mut Vec) {
 /// `Camera_8002EB5C`
 pub unsafe fn Camera_8002EB5C(mut arg0: f32) {
     melee_core::ct!("Camera_8002EB5C");
+    melee_core::referee_native!(Camera_8002EB5C, [F(arg0)], v, Camera_8002EB5C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let mut spC: Vec3 = unsafe { core::mem::zeroed() };
     if game_camera.mode != ((CAMERA_BOSS_INTRO as i32) as u32) {
         Camera_8002FE38();
@@ -3211,6 +3246,7 @@ pub unsafe fn Camera_8002EB5C(mut arg0: f32) {
 /// `Camera_8002EC7C`
 pub unsafe fn Camera_8002EC7C(mut arg0: f32) {
     melee_core::ct!("Camera_8002EC7C");
+    melee_core::referee_native!(Camera_8002EC7C, [F(arg0)], v, Camera_8002EC7C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let mut spC: Vec3 = unsafe { core::mem::zeroed() };
     if game_camera.mode != ((CAMERA_BOSS_INTRO as i32) as u32) {
         Camera_8002FE38();
@@ -3241,6 +3277,7 @@ pub unsafe fn Camera_8002EC7C(mut arg0: f32) {
 /// `Camera_8002ED9C`
 pub unsafe fn Camera_8002ED9C(mut arg0: f32) {
     melee_core::ct!("Camera_8002ED9C");
+    melee_core::referee_native!(Camera_8002ED9C, [F(arg0)], v, Camera_8002ED9C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let mut spC: Vec3 = unsafe { core::mem::zeroed() };
     if game_camera.mode != ((CAMERA_BOSS_INTRO as i32) as u32) {
         Camera_8002FE38();
@@ -3271,6 +3308,7 @@ pub unsafe fn Camera_8002ED9C(mut arg0: f32) {
 /// `Camera_8002EEC8`
 pub unsafe fn Camera_8002EEC8(mut fov: f32) {
     melee_core::ct!("Camera_8002EEC8");
+    melee_core::referee_native!(Camera_8002EEC8, [F(fov)], v, Camera_8002EEC8(fov)); // referee: entry hook (gen_entry_hooks.py)
     if game_camera.mode != ((CAMERA_BOSS_INTRO as i32) as u32) {
         Camera_8002FE38();
     }
@@ -3280,6 +3318,7 @@ pub unsafe fn Camera_8002EEC8(mut fov: f32) {
 /// `Camera_8002EF14`
 pub unsafe fn Camera_8002EF14() {
     melee_core::ct!("Camera_8002EF14");
+    melee_core::referee_native!(Camera_8002EF14, [], v, Camera_8002EF14()); // referee: entry hook (gen_entry_hooks.py)
     let mut sp24: i32 = 0;
     let mut sp18: Vec3 = unsafe { core::mem::zeroed() };
     let mut sp14: i32 = 0;
@@ -3343,6 +3382,7 @@ pub unsafe fn Camera_8002EF14() {
 /// `Camera_8002F0E4`
 pub unsafe fn Camera_8002F0E4(mut arg0: i32) {
     melee_core::ct!("Camera_8002F0E4");
+    melee_core::referee_native!(Camera_8002F0E4, [I(arg0)], v, Camera_8002F0E4(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let mut sp24: i32 = 0;
     let mut sp20: i32 = 0;
     let mut spC: Vec3 = unsafe { core::mem::zeroed() };
@@ -3387,12 +3427,14 @@ pub unsafe fn Camera_8002F0E4(mut arg0: i32) {
 /// `Camera_8002F260`
 pub unsafe fn Camera_8002F260() -> i32 {
     melee_core::ct!("Camera_8002F260");
+    melee_core::referee_native!(Camera_8002F260, [], i, Camera_8002F260()); // referee: entry hook (gen_entry_hooks.py)
     return game_camera.x341_b7() as i32;
 }
 
 /// `Camera_8002F274`
 pub unsafe fn Camera_8002F274() {
     melee_core::ct!("Camera_8002F274");
+    melee_core::referee_native!(Camera_8002F274, [], v, Camera_8002F274()); // referee: entry hook (gen_entry_hooks.py)
     let mut sp8: Vec3 = unsafe { core::mem::zeroed() };
     if game_camera.mode != ((CAMERA_BOSS_INTRO as i32) as u32) {
         Camera_8002FE38();
@@ -3420,6 +3462,7 @@ pub unsafe fn Camera_8002F274() {
 pub unsafe extern "C" fn fn_8002F360(mut x: *mut HSD_GObj) {
     core::hint::black_box(0xEF277E62u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("fn_8002F360");
+    melee_core::referee_native!(fn_8002F360, [R(x, "HSD_GObj")], v, fn_8002F360(x)); // referee: entry hook (gen_entry_hooks.py)
     if cm_script.state != 0 {
         game_camera.transform = cm_script.normal;
     }
@@ -3432,6 +3475,7 @@ pub unsafe extern "C" fn fn_8002F360(mut x: *mut HSD_GObj) {
 /// `Camera_8002F3AC`
 pub unsafe fn Camera_8002F3AC() {
     melee_core::ct!("Camera_8002F3AC");
+    melee_core::referee_native!(Camera_8002F3AC, [], v, Camera_8002F3AC()); // referee: entry hook (gen_entry_hooks.py)
     let mut gobj: *mut HSD_GObj = game_camera.gobj;
     if cm_803BCB18.callback[game_camera.mode as usize].is_some() {
         cm_803BCB18.callback[game_camera.mode as usize].unwrap()(gobj as *mut c_void);
@@ -3447,6 +3491,7 @@ pub unsafe fn Camera_8002F3AC() {
 /// `Camera_SetModeToStandard`
 pub unsafe fn Camera_SetModeToStandard() {
     melee_core::ct!("Camera_SetModeToStandard");
+    melee_core::referee_native!(Camera_SetModeToStandard, [], v, Camera_SetModeToStandard()); // referee: entry hook (gen_entry_hooks.py)
     game_camera.mode = (CAMERA_STANDARD as i32) as u32;
 }
 
@@ -3455,6 +3500,7 @@ pub unsafe fn Camera_SetModeToStandard() {
 pub unsafe extern "C" fn Camera_SetBounds(mut arg0: *mut Quaternion) -> i32 {
     core::hint::black_box(0x955F1F91u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Camera_SetBounds");
+    melee_core::referee_native!(Camera_SetBounds, [P(arg0, 16)], i, Camera_SetBounds(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*arg0).z = cm_fly_left();
     (*arg0).w = cm_fly_right();
     (*arg0).x = cm_fly_top();
@@ -3465,6 +3511,7 @@ pub unsafe extern "C" fn Camera_SetBounds(mut arg0: *mut Quaternion) -> i32 {
 /// `Camera_SetUpPauseCamera`
 pub unsafe fn Camera_SetUpPauseCamera(mut pauserSlot: i8, mut pauserId: i8, mut arg2: i32) {
     melee_core::ct!("Camera_SetUpPauseCamera");
+    melee_core::referee_native!(Camera_SetUpPauseCamera, [I(pauserSlot), I(pauserId), I(arg2)], v, Camera_SetUpPauseCamera(pauserSlot, pauserId, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let mut target_interest: *mut Vec = null_mut();
     let mut pause_eye_offset: *mut Vec = null_mut();
     let mut transform: *mut CameraTransformState = null_mut();
@@ -3539,18 +3586,21 @@ pub unsafe fn Camera_SetUpPauseCamera(mut pauserSlot: i8, mut pauserId: i8, mut 
 /// `Camera_SetUpPauseCameraWithDefaultZoom`
 pub unsafe fn Camera_SetUpPauseCameraWithDefaultZoom(mut pauserSlot: i8, mut pauserId: i8) {
     melee_core::ct!("Camera_SetUpPauseCameraWithDefaultZoom");
+    melee_core::referee_native!(Camera_SetUpPauseCameraWithDefaultZoom, [I(pauserSlot), I(pauserId)], v, Camera_SetUpPauseCameraWithDefaultZoom(pauserSlot, pauserId)); // referee: entry hook (gen_entry_hooks.py)
     Camera_SetUpPauseCamera(pauserSlot, pauserId, 0);
 }
 
 /// `Camera_8002F760`
 pub unsafe fn Camera_8002F760(mut arg0: i8, mut arg1: i8) {
     melee_core::ct!("Camera_8002F760");
+    melee_core::referee_native!(Camera_8002F760, [I(arg0), I(arg1)], v, Camera_8002F760(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     Camera_SetUpPauseCamera(arg0, arg1, 1);
 }
 
 /// `Camera_8002F784`
 pub unsafe fn Camera_8002F784(mut slot: i8, mut arg1: i8) {
     melee_core::ct!("Camera_8002F784");
+    melee_core::referee_native!(Camera_8002F784, [I(slot), I(arg1)], v, Camera_8002F784(slot, arg1)); // referee: entry hook (gen_entry_hooks.py)
     game_camera.mode = (CAMERA_TRAINING_MENU as i32) as u32;
     game_camera.x2C4 = slot;
     game_camera.x2C5 = arg1;
@@ -3561,6 +3611,7 @@ pub unsafe fn Camera_8002F784(mut slot: i8, mut arg1: i8) {
 /// `Camera_8002F7AC`
 pub unsafe fn Camera_8002F7AC(mut slot: i8) {
     melee_core::ct!("Camera_8002F7AC");
+    melee_core::referee_native!(Camera_8002F7AC, [I(slot)], v, Camera_8002F7AC(slot)); // referee: entry hook (gen_entry_hooks.py)
     let mut cam_box: *mut CmSubject = null_mut();
     let mut fighter_gobj: *mut HSD_GObj = null_mut();
     let mut direction: f32 = 0.0;
@@ -3609,6 +3660,7 @@ pub unsafe fn Camera_8002F7AC(mut slot: i8) {
 /// `Camera_SetModeToFixed`
 pub unsafe fn Camera_SetModeToFixed() {
     melee_core::ct!("Camera_SetModeToFixed");
+    melee_core::referee_native!(Camera_SetModeToFixed, [], v, Camera_SetModeToFixed()); // referee: entry hook (gen_entry_hooks.py)
     game_camera.mode = (CAMERA_FIXED as i32) as u32;
 }
 
@@ -3617,6 +3669,7 @@ pub unsafe fn Camera_SetModeToFixed() {
 pub unsafe extern "C" fn fn_8002F908(mut arg0: *mut _HSD_RectF32) -> i32 {
     core::hint::black_box(0xEAB2010Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("fn_8002F908");
+    melee_core::referee_native!(fn_8002F908, [R(arg0, "_HSD_RectF32")], i, fn_8002F908(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let mut half_width: f32 = 0.0;
     let mut half_height: f32 = 0.0;
     let mut center_h: f32 = 0.0;
@@ -3635,6 +3688,7 @@ pub unsafe extern "C" fn fn_8002F908(mut arg0: *mut _HSD_RectF32) -> i32 {
 /// `Camera_8002F9E4`
 pub unsafe fn Camera_8002F9E4(mut arg0: i8, mut arg1: i8) {
     melee_core::ct!("Camera_8002F9E4");
+    melee_core::referee_native!(Camera_8002F9E4, [I(arg0), I(arg1)], v, Camera_8002F9E4(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut target_interest: *mut Vec = null_mut();
     let mut transform: *mut CameraTransformState = null_mut();
     let mut scale: f32 = 0.0;
@@ -3687,6 +3741,7 @@ pub unsafe fn Camera_8002F9E4(mut arg0: i8, mut arg1: i8) {
 pub unsafe extern "C" fn fn_8002FBA0(mut arg0: *mut _HSD_RectF32) -> i32 {
     core::hint::black_box(0x2391D376u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("fn_8002FBA0");
+    melee_core::referee_native!(fn_8002FBA0, [R(arg0, "_HSD_RectF32")], i, fn_8002FBA0(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let mut half_width: f32 = 0.0;
     let mut half_height: f32 = 0.0;
     let mut center_h: f32 = 0.0;
@@ -3705,6 +3760,7 @@ pub unsafe extern "C" fn fn_8002FBA0(mut arg0: *mut _HSD_RectF32) -> i32 {
 /// `Camera_8002FC7C`
 pub unsafe fn Camera_8002FC7C(mut arg0: i8, mut arg1: i8) {
     melee_core::ct!("Camera_8002FC7C");
+    melee_core::referee_native!(Camera_8002FC7C, [I(arg0), I(arg1)], v, Camera_8002FC7C(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut new_var: *mut CameraUnkGlobals = null_mut();
     let mut target_interest: *mut Vec = null_mut();
     let mut transform: *mut CameraTransformState = null_mut();
@@ -3759,6 +3815,7 @@ pub unsafe fn Camera_8002FC7C(mut arg0: i8, mut arg1: i8) {
 /// `Camera_8002FE38`
 pub unsafe fn Camera_8002FE38() {
     melee_core::ct!("Camera_8002FE38");
+    melee_core::referee_native!(Camera_8002FE38, [], v, Camera_8002FE38()); // referee: entry hook (gen_entry_hooks.py)
     game_camera.mode = (CAMERA_BOSS_INTRO as i32) as u32;
     game_camera.set_x341_b1_b2((0 as u8) as u8);
     game_camera.set_x341_b3_b4((0 as u8) as u8);
@@ -3774,6 +3831,7 @@ pub unsafe fn Camera_8002FE38() {
 /// `Camera_8002FEEC`
 pub unsafe fn Camera_8002FEEC(mut arg0: i32) {
     melee_core::ct!("Camera_8002FEEC");
+    melee_core::referee_native!(Camera_8002FEEC, [I(arg0)], v, Camera_8002FEEC(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let mut cobj: *mut HSD_CObj = null_mut();
     let mut r#box: *mut CmSubject = null_mut();
     let mut new_var: f32 = 0.0;
@@ -3821,6 +3879,7 @@ pub unsafe fn Camera_8002FEEC(mut arg0: i32) {
 /// `Camera_8003006C`
 pub unsafe fn Camera_8003006C() {
     melee_core::ct!("Camera_8003006C");
+    melee_core::referee_native!(Camera_8003006C, [], v, Camera_8003006C()); // referee: entry hook (gen_entry_hooks.py)
     let mut cobj: *mut HSD_CObj = null_mut();
     if game_camera.mode != ((CAMERA_DEBUG_FREE as i32) as u32) {
         if game_camera.mode <= ((CAMERA_PAUSE as i32) as u32) {
@@ -3837,12 +3896,14 @@ pub unsafe fn Camera_8003006C() {
 /// `Camera_800300F0`
 pub unsafe fn Camera_800300F0() {
     melee_core::ct!("Camera_800300F0");
+    melee_core::referee_native!(Camera_800300F0, [], v, Camera_800300F0()); // referee: entry hook (gen_entry_hooks.py)
     game_camera.mode = cm_80453004.last_mode;
 }
 
 /// `Camera_8003010C`
 pub unsafe fn Camera_8003010C() -> i32 {
     melee_core::ct!("Camera_8003010C");
+    melee_core::referee_native!(Camera_8003010C, [], i, Camera_8003010C()); // referee: entry hook (gen_entry_hooks.py)
     if (game_camera.mode as i32) == (CAMERA_FREE as i32) {
         return 1;
     }
@@ -3852,6 +3913,7 @@ pub unsafe fn Camera_8003010C() -> i32 {
 /// `Camera_80030130`
 pub unsafe fn Camera_80030130() -> i32 {
     melee_core::ct!("Camera_80030130");
+    melee_core::referee_native!(Camera_80030130, [], i, Camera_80030130()); // referee: entry hook (gen_entry_hooks.py)
     if (game_camera.mode as i32) == (CAMERA_BOSS_INTRO as i32) {
         return 1;
     }
@@ -3861,6 +3923,7 @@ pub unsafe fn Camera_80030130() -> i32 {
 /// `Camera_80030154`
 pub unsafe fn Camera_80030154() -> i32 {
     melee_core::ct!("Camera_80030154");
+    melee_core::referee_native!(Camera_80030154, [], i, Camera_80030154()); // referee: entry hook (gen_entry_hooks.py)
     if (game_camera.mode as i32) == (CAMERA_DEBUG_FOLLOW as i32) {
         return 1;
     }
@@ -3870,6 +3933,7 @@ pub unsafe fn Camera_80030154() -> i32 {
 /// `Camera_80030178`
 pub unsafe fn Camera_80030178() -> i32 {
     melee_core::ct!("Camera_80030178");
+    melee_core::referee_native!(Camera_80030178, [], i, Camera_80030178()); // referee: entry hook (gen_entry_hooks.py)
     if (game_camera.mode as i32) == (CAMERA_DEBUG_FREE as i32) {
         return 1;
     }
@@ -3936,6 +4000,7 @@ pub unsafe fn render_gxlink_pass(mut gobj: *mut HSD_GObj, mut pass: i32, mut gxl
 pub unsafe extern "C" fn fn_800301D0(mut gobj: *mut HSD_GObj, mut arg1: isize) {
     core::hint::black_box(0xDF6C527Fu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("fn_800301D0");
+    melee_core::referee_native!(fn_800301D0, [R(gobj, "HSD_GObj"), I(arg1)], v, fn_800301D0(gobj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut prio8_a: i64 = 0;
     let mut prio1_a: i64 = 0;
     let mut cobj: *mut HSD_CObj = null_mut();
@@ -4028,6 +4093,7 @@ pub unsafe extern "C" fn fn_800301D0(mut gobj: *mut HSD_GObj, mut arg1: isize) {
 /// `Camera_800304E0`
 pub unsafe fn Camera_800304E0(mut gobj: *mut HSD_GObj) {
     melee_core::ct!("Camera_800304E0");
+    melee_core::referee_native!(Camera_800304E0, [R(gobj, "HSD_GObj")], v, Camera_800304E0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut prio8: i64 = 0;
     let mut prio1: i64 = 0;
     let mut cobj: *mut HSD_CObj = null_mut();
@@ -4056,6 +4122,7 @@ pub unsafe fn Camera_800304E0(mut gobj: *mut HSD_GObj) {
 /// `Camera_Create`
 pub unsafe fn Camera_Create() {
     melee_core::ct!("Camera_Create");
+    melee_core::referee_native!(Camera_Create, [], v, Camera_Create()); // referee: entry hook (gen_entry_hooks.py)
     let mut gobj: *mut HSD_GObj = null_mut();
     let mut cobj: *mut HSD_CObj = null_mut();
     gobj = ext::GObj_Create(16 as u16, 18 as u8, 0 as u8);
@@ -4073,12 +4140,14 @@ pub unsafe fn Camera_Create() {
 /// `Camera_80030730`
 pub unsafe fn Camera_80030730(mut arg8: f32) {
     melee_core::ct!("Camera_80030730");
+    melee_core::referee_native!(Camera_80030730, [F(arg8)], v, Camera_80030730(arg8)); // referee: entry hook (gen_entry_hooks.py)
     cm_803BCCA0.x40 = arg8;
 }
 
 /// `Camera_SetBackgroundColor`
 pub unsafe fn Camera_SetBackgroundColor(mut r: u8, mut g: u8, mut b: u8) {
     melee_core::ct!("Camera_SetBackgroundColor");
+    melee_core::referee_native!(Camera_SetBackgroundColor, [I(r), I(g), I(b)], v, Camera_SetBackgroundColor(r, g, b)); // referee: entry hook (gen_entry_hooks.py)
     game_camera.background_color.r = r;
     game_camera.background_color.g = g;
     game_camera.background_color.b = b;
@@ -4097,12 +4166,14 @@ pub unsafe fn Camera_GetBackgroundColor() -> GXColor {
 /// `Camera_GetTransformPosition`
 pub unsafe fn Camera_GetTransformPosition(mut arg0: *mut Vec) {
     melee_core::ct!("Camera_GetTransformPosition");
+    melee_core::referee_native!(Camera_GetTransformPosition, [P(arg0, 12)], v, Camera_GetTransformPosition(arg0)); // referee: entry hook (gen_entry_hooks.py)
     *arg0 = game_camera.transform.position;
 }
 
 /// `Camera_GetTransformInterest`
 pub unsafe fn Camera_GetTransformInterest(mut arg0: *mut Vec) {
     melee_core::ct!("Camera_GetTransformInterest");
+    melee_core::referee_native!(Camera_GetTransformInterest, [P(arg0, 12)], v, Camera_GetTransformInterest(arg0)); // referee: entry hook (gen_entry_hooks.py)
     *arg0 = game_camera.transform.interest;
 }
 
@@ -4184,6 +4255,7 @@ pub unsafe fn Camera_Bounds(mut left: *mut f32, mut center: *mut f32, mut right:
 /// `Camera_800307D0`
 pub unsafe fn Camera_800307D0(mut left: *mut f32, mut center: *mut f32, mut right: *mut f32) -> i32 {
     melee_core::ct!("Camera_800307D0");
+    melee_core::referee_native!(Camera_800307D0, [P(left, 4), P(center, 4), P(right, 4)], i, Camera_800307D0(left, center, right)); // referee: entry hook (gen_entry_hooks.py)
     return Camera_Bounds(left, center, right, 0);
 }
 
@@ -4637,24 +4709,28 @@ pub unsafe fn Camera_80030A50() -> *mut HSD_GObj {
 /// `Camera_80030A60`
 pub unsafe fn Camera_80030A60(mut arg0: i32) {
     melee_core::ct!("Camera_80030A60");
+    melee_core::referee_native!(Camera_80030A60, [I(arg0)], v, Camera_80030A60(arg0)); // referee: entry hook (gen_entry_hooks.py)
     game_camera.set_x399_b3((arg0 as u8) as u8);
 }
 
 /// `Camera_80030A78`
 pub unsafe fn Camera_80030A78() -> i32 {
     melee_core::ct!("Camera_80030A78");
+    melee_core::referee_native!(Camera_80030A78, [], i, Camera_80030A78()); // referee: entry hook (gen_entry_hooks.py)
     return game_camera.x399_b3() as i32;
 }
 
 /// `Camera_80030A8C`
 pub unsafe fn Camera_80030A8C(mut arg0: i32) {
     melee_core::ct!("Camera_80030A8C");
+    melee_core::referee_native!(Camera_80030A8C, [I(arg0)], v, Camera_80030A8C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     game_camera.set_x399_b4((arg0 as u8) as u8);
 }
 
 /// `Camera_SetStageVisible`
 pub unsafe fn Camera_SetStageVisible(mut arg0: i32) {
     melee_core::ct!("Camera_SetStageVisible");
+    melee_core::referee_native!(Camera_SetStageVisible, [I(arg0)], v, Camera_SetStageVisible(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let mut temp: i32 = 0;
     game_camera.set_x399_b5(((({ temp = 0; temp } == arg0) as i32) as u8) as u8);
 }
@@ -4662,6 +4738,7 @@ pub unsafe fn Camera_SetStageVisible(mut arg0: i32) {
 /// `Camera_80030AC4`
 pub unsafe fn Camera_80030AC4() -> i32 {
     melee_core::ct!("Camera_80030AC4");
+    melee_core::referee_native!(Camera_80030AC4, [], i, Camera_80030AC4()); // referee: entry hook (gen_entry_hooks.py)
     let mut temp: i32 = 0;
     return ({ temp = 0; temp } == (game_camera.x399_b5() as i32)) as i32;
 }
@@ -4669,60 +4746,70 @@ pub unsafe fn Camera_80030AC4() -> i32 {
 /// `Camera_80030AE0`
 pub unsafe fn Camera_80030AE0(mut arg0: i32) {
     melee_core::ct!("Camera_80030AE0");
+    melee_core::referee_native!(Camera_80030AE0, [I(arg0)], v, Camera_80030AE0(arg0)); // referee: entry hook (gen_entry_hooks.py)
     game_camera.set_x399_b2((arg0 as u8) as u8);
 }
 
 /// `Camera_80030AF8`
 pub unsafe fn Camera_80030AF8() -> i32 {
     melee_core::ct!("Camera_80030AF8");
+    melee_core::referee_native!(Camera_80030AF8, [], i, Camera_80030AF8()); // referee: entry hook (gen_entry_hooks.py)
     return game_camera.x399_b2() as i32;
 }
 
 /// `Camera_80030B0C`
 pub unsafe fn Camera_80030B0C(mut arg0: i32) {
     melee_core::ct!("Camera_80030B0C");
+    melee_core::referee_native!(Camera_80030B0C, [I(arg0)], v, Camera_80030B0C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     game_camera.set_x399_b7((arg0 as u8) as u8);
 }
 
 /// `Camera_80030B24`
 pub unsafe fn Camera_80030B24() -> i32 {
     melee_core::ct!("Camera_80030B24");
+    melee_core::referee_native!(Camera_80030B24, [], i, Camera_80030B24()); // referee: entry hook (gen_entry_hooks.py)
     return game_camera.x399_b7() as i32;
 }
 
 /// `Camera_80030B38`
 pub unsafe fn Camera_80030B38(mut arg0: i32) {
     melee_core::ct!("Camera_80030B38");
+    melee_core::referee_native!(Camera_80030B38, [I(arg0)], v, Camera_80030B38(arg0)); // referee: entry hook (gen_entry_hooks.py)
     game_camera.set_x39A_b0((arg0 as u8) as u8);
 }
 
 /// `Camera_80030B50`
 pub unsafe fn Camera_80030B50() -> i32 {
     melee_core::ct!("Camera_80030B50");
+    melee_core::referee_native!(Camera_80030B50, [], i, Camera_80030B50()); // referee: entry hook (gen_entry_hooks.py)
     return game_camera.x39A_b0() as i32;
 }
 
 /// `Camera_80030B64`
 pub unsafe fn Camera_80030B64(mut arg0: i32) {
     melee_core::ct!("Camera_80030B64");
+    melee_core::referee_native!(Camera_80030B64, [I(arg0)], v, Camera_80030B64(arg0)); // referee: entry hook (gen_entry_hooks.py)
     game_camera.set_x39A_b1((arg0 as u8) as u8);
 }
 
 /// `Camera_80030B7C`
 pub unsafe fn Camera_80030B7C() -> i32 {
     melee_core::ct!("Camera_80030B7C");
+    melee_core::referee_native!(Camera_80030B7C, [], i, Camera_80030B7C()); // referee: entry hook (gen_entry_hooks.py)
     return game_camera.x39A_b1() as i32;
 }
 
 /// `Camera_80030B90`
 pub unsafe fn Camera_80030B90(mut arg0: i32) {
     melee_core::ct!("Camera_80030B90");
+    melee_core::referee_native!(Camera_80030B90, [I(arg0)], v, Camera_80030B90(arg0)); // referee: entry hook (gen_entry_hooks.py)
     game_camera.set_x39A_b2((arg0 as u8) as u8);
 }
 
 /// `Camera_80030BA8`
 pub unsafe fn Camera_80030BA8() -> i32 {
     melee_core::ct!("Camera_80030BA8");
+    melee_core::referee_native!(Camera_80030BA8, [], i, Camera_80030BA8()); // referee: entry hook (gen_entry_hooks.py)
     return game_camera.x39A_b2() as i32;
 }
 
@@ -4755,6 +4842,7 @@ pub unsafe fn Camera_ProjectToScreen(mut cobj: *mut HSD_CObj, mut arg0: *mut Vec
 /// `Camera_80030BBC`
 pub unsafe fn Camera_80030BBC(mut arg0: *mut Vec, mut arg1: *mut S32Vec2) -> i32 {
     melee_core::ct!("Camera_80030BBC");
+    melee_core::referee_native!(Camera_80030BBC, [P(arg0, 12), R(arg1, "S32Vec2")], i, Camera_80030BBC(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     return Camera_ProjectToScreen(HSD_GObjGetHSDObj(game_camera.gobj) as *mut HSD_CObj, arg0, arg1);
 }
 
@@ -4776,12 +4864,14 @@ pub unsafe fn Camera_LogicToScreen(mut subject: *mut CmSubject, mut point: *mut 
 /// `Camera_80030CD8`
 pub unsafe fn Camera_80030CD8(mut arg0: *mut CmSubject, mut arg1: *mut S32Vec2) -> i32 {
     melee_core::ct!("Camera_80030CD8");
+    melee_core::referee_native!(Camera_80030CD8, [R(arg0, "CmSubject"), R(arg1, "S32Vec2")], i, Camera_80030CD8(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     return Camera_80030BBC(core::ptr::addr_of_mut!((*arg0).bone_pos) as *mut Vec, arg1);
 }
 
 /// `Camera_80030CFC`
 pub unsafe fn Camera_80030CFC(mut cam_box: *mut CmSubject, mut tolerance: f32) -> i32 {
     melee_core::ct!("Camera_80030CFC");
+    melee_core::referee_native!(Camera_80030CFC, [R(cam_box, "CmSubject"), F(tolerance)], i, Camera_80030CFC(cam_box, tolerance)); // referee: entry hook (gen_entry_hooks.py)
     let mut cobj: *mut HSD_CObj = null_mut();
     let mut eye_pos: Vec3 = unsafe { core::mem::zeroed() };
     let mut interest: Vec3 = unsafe { core::mem::zeroed() };
@@ -4808,6 +4898,7 @@ pub unsafe fn Camera_80030CFC(mut cam_box: *mut CmSubject, mut tolerance: f32) -
 /// `Camera_80030DE4`
 pub unsafe fn Camera_80030DE4(mut arg8: f32, mut arg9: f32) {
     melee_core::ct!("Camera_80030DE4");
+    melee_core::referee_native!(Camera_80030DE4, [F(arg8), F(arg9)], v, Camera_80030DE4(arg8, arg9)); // referee: entry hook (gen_entry_hooks.py)
     game_camera.translation.x = arg8;
     game_camera.translation.y = arg9;
 }
@@ -4815,12 +4906,14 @@ pub unsafe fn Camera_80030DE4(mut arg8: f32, mut arg9: f32) {
 /// `Camera_80030DF8`
 pub unsafe fn Camera_80030DF8() {
     melee_core::ct!("Camera_80030DF8");
+    melee_core::referee_native!(Camera_80030DF8, [], v, Camera_80030DF8()); // referee: entry hook (gen_entry_hooks.py)
     game_camera.translation.x = { game_camera.translation.y = 0 as f32; game_camera.translation.y };
 }
 
 /// `Camera_80030E10`
 pub unsafe fn Camera_80030E10() -> f32 {
     melee_core::ct!("Camera_80030E10");
+    melee_core::referee_native!(Camera_80030E10, [], f, Camera_80030E10()); // referee: entry hook (gen_entry_hooks.py)
     if (game_camera.x2B8 as i32) < 1 {
         return 1e+04f32;
     }
@@ -4830,6 +4923,7 @@ pub unsafe fn Camera_80030E10() -> f32 {
 /// `Camera_SetQuakeScale`
 pub unsafe fn Camera_SetQuakeScale(mut scale: f32) {
     melee_core::ct!("Camera_SetQuakeScale");
+    melee_core::referee_native!(Camera_SetQuakeScale, [F(scale)], v, Camera_SetQuakeScale(scale)); // referee: entry hook (gen_entry_hooks.py)
     game_camera.quake_scale = scale;
 }
 
@@ -4900,24 +4994,28 @@ pub unsafe fn Camera_PCMainCObj() -> *mut HSD_CObj {
 /// `Camera_80031060`
 pub unsafe fn Camera_80031060() -> i32 {
     melee_core::ct!("Camera_80031060");
+    melee_core::referee_native!(Camera_80031060, [], i, Camera_80031060()); // referee: entry hook (gen_entry_hooks.py)
     return game_camera.x398_b6_b7() as i32;
 }
 
 /// `Camera_80031074`
 pub unsafe fn Camera_80031074(mut arg0: u8) {
     melee_core::ct!("Camera_80031074");
+    melee_core::referee_native!(Camera_80031074, [I(arg0)], v, Camera_80031074(arg0)); // referee: entry hook (gen_entry_hooks.py)
     game_camera.set_x398_b6_b7((arg0) as u8);
 }
 
 /// `Camera_8003108C`
 pub unsafe fn Camera_8003108C() -> i32 {
     melee_core::ct!("Camera_8003108C");
+    melee_core::referee_native!(Camera_8003108C, [], i, Camera_8003108C()); // referee: entry hook (gen_entry_hooks.py)
     return game_camera.x399_b0_b1() as i32;
 }
 
 /// `Camera_800310A0`
 pub unsafe fn Camera_800310A0(mut arg0: u8) {
     melee_core::ct!("Camera_800310A0");
+    melee_core::referee_native!(Camera_800310A0, [I(arg0)], v, Camera_800310A0(arg0)); // referee: entry hook (gen_entry_hooks.py)
     game_camera.set_x399_b0_b1((arg0) as u8);
 }
 
@@ -4932,6 +5030,7 @@ pub unsafe fn Camera_800310B8() -> *mut HSD_CObj {
 /// `Camera_800310E8`
 pub unsafe fn Camera_800310E8() {
     melee_core::ct!("Camera_800310E8");
+    melee_core::referee_native!(Camera_800310E8, [], v, Camera_800310E8()); // referee: entry hook (gen_entry_hooks.py)
     game_camera.set_x398_b0((0 as u8) as u8);
     game_camera.set_x398_b1((0 as u8) as u8);
     game_camera.set_x398_b2((0 as u8) as u8);
@@ -4943,12 +5042,14 @@ pub unsafe fn Camera_800310E8() {
 /// `Camera_80031144`
 pub unsafe fn Camera_80031144() -> f32 {
     melee_core::ct!("Camera_80031144");
+    melee_core::referee_native!(Camera_80031144, [], f, Camera_80031144()); // referee: entry hook (gen_entry_hooks.py)
     return game_camera.x2BC;
 }
 
 /// `Camera_80031154`
 pub unsafe fn Camera_80031154(mut arg0: *mut Vec) -> i32 {
     melee_core::ct!("Camera_80031154");
+    melee_core::referee_native!(Camera_80031154, [P(arg0, 12)], i, Camera_80031154(arg0)); // referee: entry hook (gen_entry_hooks.py)
     if Camera_80029124(arg0, 0) == (0 as u32) {
         return 1;
     }
@@ -4958,6 +5059,7 @@ pub unsafe fn Camera_80031154(mut arg0: *mut Vec) -> i32 {
 /// `Camera_8003118C`
 pub unsafe fn Camera_8003118C(mut arg0: *mut Vec, mut arg1: f32) -> i32 {
     melee_core::ct!("Camera_8003118C");
+    melee_core::referee_native!(Camera_8003118C, [P(arg0, 12), F(arg1)], i, Camera_8003118C(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if Camera_80029124(arg0, melee_core::ppc::fctiwz_f32(arg1)) == (0 as u32) {
         return 1;
     }
@@ -4967,6 +5069,7 @@ pub unsafe fn Camera_8003118C(mut arg0: *mut Vec, mut arg1: f32) -> i32 {
 /// `Camera_800311CC`
 pub unsafe fn Camera_800311CC(mut arg8: f32) {
     melee_core::ct!("Camera_800311CC");
+    melee_core::referee_native!(Camera_800311CC, [F(arg8)], v, Camera_800311CC(arg8)); // referee: entry hook (gen_entry_hooks.py)
     game_camera.farz = arg8;
 }
 
@@ -4980,6 +5083,7 @@ pub unsafe fn Camera_StageSlotClipGet(mut nearz: *mut f32, mut farz: *mut f32) {
 /// `Camera_800311DC`
 pub unsafe fn Camera_800311DC(mut arg8: f32) {
     melee_core::ct!("Camera_800311DC");
+    melee_core::referee_native!(Camera_800311DC, [F(arg8)], v, Camera_800311DC(arg8)); // referee: entry hook (gen_entry_hooks.py)
     game_camera.nearz = arg8;
 }
 

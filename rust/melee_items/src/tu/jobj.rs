@@ -25,6 +25,7 @@ pub unsafe fn HSD_JObjMtxIsDirty(jobj: *mut HSD_JObj) -> bool {
 /// parent-dependent and not already dirty.
 pub unsafe fn HSD_JObjSetMtxDirtySub(jobj: *mut HSD_JObj) {
     melee_core::ct!("HSD_JObjSetMtxDirtySub");
+    melee_core::referee_native!(HSD_JObjSetMtxDirtySub, [R(jobj, "HSD_JObj")], v, HSD_JObjSetMtxDirtySub(jobj)); // referee: entry hook (gen_entry_hooks.py)
     (*jobj).flags |= 0x40;
     if (*jobj).flags & JOBJ_INSTANCE as u32 == 0 {
         let mut child = (*jobj).child;
@@ -47,6 +48,7 @@ unsafe fn HSD_JObjSetMtxDirty(jobj: *mut HSD_JObj) {
 
 pub unsafe fn HSD_JObjGetFlags(jobj: *mut HSD_JObj) -> u32 {
     melee_core::ct!("HSD_JObjGetFlags");
+    melee_core::referee_native!(HSD_JObjGetFlags, [R(jobj, "HSD_JObj")], i, HSD_JObjGetFlags(jobj)); // referee: entry hook (gen_entry_hooks.py)
     if !jobj.is_null() {
         return (*jobj).flags;
     }
@@ -55,6 +57,7 @@ pub unsafe fn HSD_JObjGetFlags(jobj: *mut HSD_JObj) -> u32 {
 
 pub unsafe fn HSD_JObjSetFlags(jobj: *mut HSD_JObj, flags: u32) {
     melee_core::ct!("HSD_JObjSetFlags");
+    melee_core::referee_native!(HSD_JObjSetFlags, [R(jobj, "HSD_JObj"), I(flags)], v, HSD_JObjSetFlags(jobj, flags)); // referee: entry hook (gen_entry_hooks.py)
     if !jobj.is_null() {
         if ((*jobj).flags ^ flags) & JOBJ_CLASSICAL_SCALE as u32 != 0 {
             // manually inlined HSD_JObjSetMtxDirty
@@ -68,6 +71,7 @@ pub unsafe fn HSD_JObjSetFlags(jobj: *mut HSD_JObj, flags: u32) {
 
 pub unsafe fn HSD_JObjSetFlagsAll(jobj: *mut HSD_JObj, flags: u32) {
     melee_core::ct!("HSD_JObjSetFlagsAll");
+    melee_core::referee_native!(HSD_JObjSetFlagsAll, [R(jobj, "HSD_JObj"), I(flags)], v, HSD_JObjSetFlagsAll(jobj, flags)); // referee: entry hook (gen_entry_hooks.py)
     if !jobj.is_null() {
         HSD_JObjSetFlags(jobj, flags);
         if (*jobj).flags & JOBJ_INSTANCE as u32 == 0 {
@@ -82,6 +86,7 @@ pub unsafe fn HSD_JObjSetFlagsAll(jobj: *mut HSD_JObj, flags: u32) {
 
 pub unsafe fn HSD_JObjClearFlags(jobj: *mut HSD_JObj, arg1: u32) {
     melee_core::ct!("HSD_JObjClearFlags");
+    melee_core::referee_native!(HSD_JObjClearFlags, [R(jobj, "HSD_JObj"), I(arg1)], v, HSD_JObjClearFlags(jobj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if !jobj.is_null() {
         if ((*jobj).flags ^ arg1) & JOBJ_CLASSICAL_SCALE as u32 != 0 {
             // manually inlined HSD_JObjSetMtxDirty
@@ -95,6 +100,7 @@ pub unsafe fn HSD_JObjClearFlags(jobj: *mut HSD_JObj, arg1: u32) {
 
 pub unsafe fn HSD_JObjClearFlagsAll(jobj: *mut HSD_JObj, flags: u32) {
     melee_core::ct!("HSD_JObjClearFlagsAll");
+    melee_core::referee_native!(HSD_JObjClearFlagsAll, [R(jobj, "HSD_JObj"), I(flags)], v, HSD_JObjClearFlagsAll(jobj, flags)); // referee: entry hook (gen_entry_hooks.py)
     if !jobj.is_null() {
         HSD_JObjClearFlags(jobj, flags);
         if (*jobj).flags & JOBJ_INSTANCE as u32 == 0 {
@@ -130,6 +136,7 @@ unsafe fn UpdateParentTrspBits(mut jobj: *mut HSD_JObj, child: *mut HSD_JObj) {
 
 pub unsafe fn HSD_JObjAddChild(jobj: *mut HSD_JObj, child: *mut HSD_JObj) {
     melee_core::ct!("HSD_JObjAddChild");
+    melee_core::referee_native!(HSD_JObjAddChild, [R(jobj, "HSD_JObj"), R(child, "HSD_JObj")], v, HSD_JObjAddChild(jobj, child)); // referee: entry hook (gen_entry_hooks.py)
     if jobj.is_null() || child.is_null() {
         return;
     }

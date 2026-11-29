@@ -522,6 +522,7 @@ macro_rules! bits {
 /// `Fighter_800679B0`: allocators, PlCo load, per-kind init hooks.
 pub unsafe fn Fighter_800679B0() {
     melee_core::ct!("Fighter_800679B0");
+    melee_core::referee_native!(Fighter_800679B0, [], v, Fighter_800679B0()); // referee: entry hook (gen_entry_hooks.py)
     ext::HSD_ObjAllocInit(&mut fighter_alloc_data, (core::mem::size_of::<Fighter>() + crate::tu::ftanim::mex_ft_ext_bytes()) as u32, 4);
     ext::HSD_ObjAllocInit(&mut fighter_dat_attrs_alloc_data, 0x424, 4);
     ext::ftData_MexInitKinds();
@@ -546,6 +547,7 @@ pub unsafe fn Fighter_800679B0() {
 /// `Fighter_FirstInitialize_80067A84` (TARGET_PC: FT_ANIM_BUF_SIZE figatree buffers).
 pub unsafe fn Fighter_FirstInitialize_80067A84() {
     melee_core::ct!("Fighter_FirstInitialize_80067A84");
+    melee_core::referee_native!(Fighter_FirstInitialize_80067A84, [], v, Fighter_FirstInitialize_80067A84()); // referee: entry hook (gen_entry_hooks.py)
     Fighter_800679B0();
     ext::HSD_ObjAllocInit(&mut fighter_x59C_alloc_data, FT_ANIM_BUF_SIZE as u32, 0x20);
 }
@@ -637,6 +639,7 @@ pub unsafe fn ftCommonData_ExtendCpuTables(src: *mut Fighter_804D64FC_t) -> *mut
 /// `Fighter_LoadCommonData`: PlCo.dat's 23 symbols (TARGET_PC: kind tables rebuilt).
 pub unsafe fn Fighter_LoadCommonData() {
     melee_core::ct!("Fighter_LoadCommonData");
+    melee_core::referee_native!(Fighter_LoadCommonData, [], v, Fighter_LoadCommonData()); // referee: entry hook (gen_entry_hooks.py)
     let p = ext::lbArchive_LoadSymbols_PlCo();
     let d = |i: isize| *p.offset(i);
     h::P_FT_COMMON_DATA = d(0) as *const ftCommonData;
@@ -671,6 +674,7 @@ pub unsafe fn Fighter_LoadCommonData() {
 /// `Fighter_UpdateModelScale`.
 pub unsafe fn Fighter_UpdateModelScale(g: G) {
     melee_core::ct!("Fighter_UpdateModelScale");
+    melee_core::referee_native!(Fighter_UpdateModelScale, [R(g, "HSD_GObj")], v, Fighter_UpdateModelScale(g)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(g);
     let ms = ext::ftCommon_GetModelScale(fp);
     let s = Vec3 { x: if fp.x34_scale.z != 1.0 { fp.x34_scale.z } else { ms }, y: ms, z: ms };
@@ -681,6 +685,7 @@ pub unsafe fn Fighter_UpdateModelScale(g: G) {
 /// `Fighter_UnkInitReset_80067C98`: respawn reset of the per-life state.
 pub unsafe fn Fighter_UnkInitReset_80067C98(fp: &mut Fighter) {
     melee_core::ct!("Fighter_UnkInitReset_80067C98");
+    melee_core::referee_native!(Fighter_UnkInitReset_80067C98, [R(fp as *const _ as *mut u8, "Fighter")], v, Fighter_UnkInitReset_80067C98(fp)); // referee: entry hook (gen_entry_hooks.py)
     fp.x8_spawnNum = Fighter_NewSpawn_80068E40() as i32;
     let mut c = v0();
     let slot = fp.player_idx as i32;
@@ -870,6 +875,7 @@ pub unsafe fn Fighter_UnkInitReset_80067C98(fp: &mut Fighter) {
 /// `Fighter_Spawn`: (re)spawn setup.
 pub unsafe fn Fighter_Spawn(g: G) {
     melee_core::ct!("Fighter_Spawn");
+    melee_core::referee_native!(Fighter_Spawn, [R(g, "HSD_GObj")], v, Fighter_Spawn(g)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(g);
     Fighter_UnkInitReset_80067C98(fp);
     set_translate(jobj_of(g), &fp.cur_pos);
@@ -930,6 +936,7 @@ pub unsafe fn gw_toon_unlit_tree(mut j: J) -> i32 {
 /// `Fighter_UnkUpdateCostumeJoint_800686E4`.
 pub unsafe fn Fighter_UnkUpdateCostumeJoint_800686E4(g: G) {
     melee_core::ct!("Fighter_UnkUpdateCostumeJoint_800686E4");
+    melee_core::referee_native!(Fighter_UnkUpdateCostumeJoint_800686E4, [R(g, "HSD_GObj")], v, Fighter_UnkUpdateCostumeJoint_800686E4(g)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(g);
     fp.x108_costume_joint = ext::costume_joint(fp.kind as i32, fp.costume_id);
     ext::ftPartsPObjSetDefaultClass();
@@ -946,6 +953,7 @@ pub unsafe fn Fighter_UnkUpdateCostumeJoint_800686E4(g: G) {
 /// `Fighter_UnkUpdateVecFromBones_8006876C`.
 pub unsafe fn Fighter_UnkUpdateVecFromBones_8006876C(fp: &mut Fighter) {
     melee_core::ct!("Fighter_UnkUpdateVecFromBones_8006876C");
+    melee_core::referee_native!(Fighter_UnkUpdateVecFromBones_8006876C, [R(fp as *const _ as *mut u8, "Fighter")], v, Fighter_UnkUpdateVecFromBones_8006876C(fp)); // referee: entry hook (gen_entry_hooks.py)
     let j = (*fp.parts.offset(ext::ftParts_GetBoneIndex(fp, 2) as isize)).joint;
     let mut v = v0();
     let mut v2 = v0();
@@ -985,6 +993,7 @@ fn reset_input_timers(fp: &mut Fighter) {
 /// `Fighter_ResetInputData_80068854`.
 pub unsafe fn Fighter_ResetInputData_80068854(g: G) {
     melee_core::ct!("Fighter_ResetInputData_80068854");
+    melee_core::referee_native!(Fighter_ResetInputData_80068854, [R(g, "HSD_GObj")], v, Fighter_ResetInputData_80068854(g)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(g);
     for i in 0..2 {
         fp.input.lstick[i].x = 0.0;
@@ -1005,6 +1014,7 @@ pub unsafe fn Fighter_UnkInitLoad_80068914_Inner1(g: G) { melee_core::ct!("Fight
 /// `Fighter_UnkInitLoad_80068914`: first-time fighter field setup from the alloc info.
 pub unsafe fn Fighter_UnkInitLoad_80068914(g: G, arg: &plAllocInfo) {
     melee_core::ct!("Fighter_UnkInitLoad_80068914");
+    melee_core::referee_native!(Fighter_UnkInitLoad_80068914, [R(g, "HSD_GObj"), R(arg as *const _ as *mut u8, "plAllocInfo")], v, Fighter_UnkInitLoad_80068914(g, arg)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(g);
     fp.kind = arg.internal_id;
     fp.player_idx = arg.slot;
@@ -1078,6 +1088,7 @@ pub unsafe fn Fighter_UnkInitLoad_80068914(g: G, arg: &plAllocInfo) {
 /// `Fighter_80068E64`: Flat Zone flattens the fighter.
 pub unsafe fn Fighter_80068E64(g: G) {
     melee_core::ct!("Fighter_80068E64");
+    melee_core::referee_native!(Fighter_80068E64, [R(g, "HSD_GObj")], v, Fighter_80068E64(g)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(g);
     fp.x34_scale.z = if ext::stage_grkind() == Gr_Kind_Flatzone as i32 { cd().x7E4_scaleZ } else { 1.0 };
 }
@@ -1226,6 +1237,7 @@ fn blend_arg(anim_blend: f32, row: u8) -> f32 {
 /// `Fighter_ChangeMotionState`: enter motion state `msid`.
 pub unsafe fn Fighter_ChangeMotionState(g: G, msid: i32, mut flags: u32, anim_start: f32, mut anim_speed: f32, anim_blend: f32, mut arg3: G) {
     melee_core::ct!("Fighter_ChangeMotionState");
+    melee_core::referee_native!(Fighter_ChangeMotionState, [R(g, "HSD_GObj"), I(msid), I(flags), F(anim_start), F(anim_speed), F(anim_blend), R(arg3, "HSD_GObj")], v, Fighter_ChangeMotionState(g, msid, flags, anim_start, anim_speed, anim_blend, arg3)); // referee: entry hook (gen_entry_hooks.py)
     melee_core::referee_boundary!(Fighter_ChangeMotionState, [R(g, "HSD_GObj"), I(msid), I(flags), F(anim_start), F(anim_speed), F(anim_blend), R(arg3, "HSD_GObj")]);
     use ext as e;
     let jobj = jobj_of(g);
@@ -1592,6 +1604,7 @@ pub unsafe fn Fighter_ChangeMotionState(g: G, msid: i32, mut flags: u32, anim_st
 /// `Fighter_procHitlag` (proc 0): hitlag / SDI timers and mushroom queues.
 pub unsafe fn Fighter_procHitlag(g: G) {
     melee_core::ct!("Fighter_procHitlag");
+    melee_core::referee_native!(Fighter_procHitlag, [R(g, "HSD_GObj")], v, Fighter_procHitlag(g)); // referee: entry hook (gen_entry_hooks.py)
     // mod host site (hooks-v1 0x8006A1BC, melee_core::modhook): one None check when no mod hooks it
     melee_core::mod_hook!(0x8006A1BC, [melee_core::modhook::Arg::Fighter(g as _)], Fighter_procHitlag__orig(g));
     #[allow(unused_unsafe)] unsafe { Fighter_procHitlag__orig(g) }
@@ -1876,6 +1889,7 @@ unsafe fn Fighter_procAnim__orig(g: G) {
 /// `Fighter_procCpu` (proc 2): CPU think (TARGET_PC: LAB virtual pad first).
 pub unsafe fn Fighter_procCpu(g: G) {
     melee_core::ct!("Fighter_procCpu");
+    melee_core::referee_native!(Fighter_procCpu, [R(g, "HSD_GObj")], v, Fighter_procCpu(g)); // referee: entry hook (gen_entry_hooks.py)
     use ext as e;
     let fp = fpm(g);
     e::ScriptGame_FighterBenchTick(fp);
@@ -1891,6 +1905,7 @@ pub unsafe fn Fighter_procCpu(g: G) {
 /// `Fighter_UnkIncrementCounters_8006ABEC`: input-age counters (jump, specials...).
 pub unsafe fn Fighter_UnkIncrementCounters_8006ABEC(g: G) {
     melee_core::ct!("Fighter_UnkIncrementCounters_8006ABEC");
+    melee_core::referee_native!(Fighter_UnkIncrementCounters_8006ABEC, [R(g, "HSD_GObj")], v, Fighter_UnkIncrementCounters_8006ABEC(g)); // referee: entry hook (gen_entry_hooks.py)
     use ext as e;
     let fp = fpm(g);
     if e::ftCo_Jump_GetInput(g) {
@@ -2254,6 +2269,7 @@ pub unsafe fn Fighter_procInput(g: G) {
 /// `Fighter_procUpdate` (proc 4): physics integration.
 pub unsafe fn Fighter_procUpdate(g: G) {
     melee_core::ct!("Fighter_procUpdate");
+    melee_core::referee_native!(Fighter_procUpdate, [R(g, "HSD_GObj")], v, Fighter_procUpdate(g)); // referee: entry hook (gen_entry_hooks.py)
     // mod host site (hooks-v1 0x8006B82C, melee_core::modhook): one None check when no mod hooks it
     melee_core::mod_hook!(0x8006B82C, [melee_core::modhook::Arg::Fighter(g as _)], Fighter_procUpdate__orig(g));
     #[allow(unused_unsafe)] unsafe { Fighter_procUpdate__orig(g) }
@@ -2419,6 +2435,7 @@ unsafe fn Fighter_procUpdate__orig(g: G) {
 /// `Fighter_UnkApplyTransformation_8006C0F0`: Flat Zone's squashed model matrix.
 pub unsafe fn Fighter_UnkApplyTransformation_8006C0F0(g: G) {
     melee_core::ct!("Fighter_UnkApplyTransformation_8006C0F0");
+    melee_core::referee_native!(Fighter_UnkApplyTransformation_8006C0F0, [R(g, "HSD_GObj")], v, Fighter_UnkApplyTransformation_8006C0F0(g)); // referee: entry hook (gen_entry_hooks.py)
     use ext as e;
     let fp = fpm(g);
     if fp.x34_scale.z != 1.0 {
@@ -2454,6 +2471,7 @@ pub unsafe fn ftReplay_TraceFighter(fp: &Fighter) {
 /// `Fighter_procMap` (proc 6): map collision callback (+ TARGET_PC curated SyncTest record).
 pub unsafe fn Fighter_procMap(g: G) {
     melee_core::ct!("Fighter_procMap");
+    melee_core::referee_native!(Fighter_procMap, [R(g, "HSD_GObj")], v, Fighter_procMap(g)); // referee: entry hook (gen_entry_hooks.py)
     // mod host site (hooks-v1 0x8006C27C, melee_core::modhook): one None check when no mod hooks it
     melee_core::mod_hook!(0x8006C27C, [melee_core::modhook::Arg::Fighter(g as _)], Fighter_procMap__orig(g));
     #[allow(unused_unsafe)] unsafe { Fighter_procMap__orig(g) }
@@ -2554,6 +2572,7 @@ pub unsafe fn curated_words(fp: &Fighter) -> std::vec::Vec<u32> {
 /// `Fighter_procIK` (proc 7).
 pub unsafe fn Fighter_procIK(g: G) {
     melee_core::ct!("Fighter_procIK");
+    melee_core::referee_native!(Fighter_procIK, [R(g, "HSD_GObj")], v, Fighter_procIK(g)); // referee: entry hook (gen_entry_hooks.py)
     if fpm(g).is_sleeping() == 0 {
         ext::ft_80089B08(g);
     }
@@ -2562,6 +2581,7 @@ pub unsafe fn Fighter_procIK(g: G) {
 /// `Fighter_procAccessory` (proc 8).
 pub unsafe fn Fighter_procAccessory(g: G) {
     melee_core::ct!("Fighter_procAccessory");
+    melee_core::referee_native!(Fighter_procAccessory, [R(g, "HSD_GObj")], v, Fighter_procAccessory(g)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(g);
     if fp.is_sleeping() != 0 {
         return;
@@ -2585,6 +2605,7 @@ pub unsafe fn Fighter_procAccessory(g: G) {
 /// `Fighter_procCollPos` (proc 9): hitbox / hurtbox world update.
 pub unsafe fn Fighter_procCollPos(g: G) {
     melee_core::ct!("Fighter_procCollPos");
+    melee_core::referee_native!(Fighter_procCollPos, [R(g, "HSD_GObj")], v, Fighter_procCollPos(g)); // referee: entry hook (gen_entry_hooks.py)
     use ext as e;
     let fp = fpm(g);
     if fp.is_sleeping() != 0 {
@@ -2613,6 +2634,7 @@ pub unsafe fn Fighter_procCollPos(g: G) {
 /// `Fighter_procGrabColl` (proc 0xC).
 pub unsafe fn Fighter_procGrabColl(g: G) {
     melee_core::ct!("Fighter_procGrabColl");
+    melee_core::referee_native!(Fighter_procGrabColl, [R(g, "HSD_GObj")], v, Fighter_procGrabColl(g)); // referee: entry hook (gen_entry_hooks.py)
     use ext as e;
     let fp = fpm(g);
     if fp.is_sleeping() != 0 || e::gm_8016B1C4() {
@@ -2648,6 +2670,7 @@ pub unsafe fn Fighter_procGrabColl(g: G) {
 /// `Fighter_procAttackColl` (proc 0xD): hit detection.
 pub unsafe fn Fighter_procAttackColl(g: G) {
     melee_core::ct!("Fighter_procAttackColl");
+    melee_core::referee_native!(Fighter_procAttackColl, [R(g, "HSD_GObj")], v, Fighter_procAttackColl(g)); // referee: entry hook (gen_entry_hooks.py)
     use ext as e;
     let fp = fpm(g);
     if fp.is_sleeping() == 0 && fp.x2219_b1() == 0 {
@@ -2669,6 +2692,7 @@ pub unsafe fn Fighter_procAttackColl(g: G) {
 /// `Fighter_UnkTakeDamage_8006CC30` (TARGET_PC: script hit-rule percent commit first).
 pub unsafe fn Fighter_UnkTakeDamage_8006CC30(fp: &mut Fighter, mut d: f32) {
     melee_core::ct!("Fighter_UnkTakeDamage_8006CC30");
+    melee_core::referee_native!(Fighter_UnkTakeDamage_8006CC30, [R(fp as *const _ as *mut u8, "Fighter"), F(d)], v, Fighter_UnkTakeDamage_8006CC30(fp, d)); // referee: entry hook (gen_entry_hooks.py)
     d = ext::ScriptGame_HitRulePercentCommit(fp, d);
     Fighter_TakeDamage_8006CC7C(fp, d);
     ext::ftCommon_8007EA90(fp, melee_runtime::cabi::f2i32(d as f64));
@@ -2677,6 +2701,7 @@ pub unsafe fn Fighter_UnkTakeDamage_8006CC30(fp: &mut Fighter, mut d: f32) {
 /// `Fighter_TakeDamage_8006CC7C` (TARGET_PC: script damage overlay).
 pub unsafe fn Fighter_TakeDamage_8006CC7C(fp: &mut Fighter, d: f32) {
     melee_core::ct!("Fighter_TakeDamage_8006CC7C");
+    melee_core::referee_native!(Fighter_TakeDamage_8006CC7C, [R(fp as *const _ as *mut u8, "Fighter"), F(d)], v, Fighter_TakeDamage_8006CC7C(fp, d)); // referee: entry hook (gen_entry_hooks.py)
     // mod host (melee_modhost, hooks-v1 `damage.fighter_take_damage`): None unless a loaded mod hooks the row
     if let Some(m) = crate::hooks::MOD_TAKE_DAMAGE {
         let p: *mut Fighter = fp;
@@ -2709,6 +2734,7 @@ unsafe fn fighter_take_damage_orig(fp: &mut Fighter, mut d: f32) {
 /// `Fighter_8006CDA4`: drop held items on a strong hit.
 pub unsafe fn Fighter_8006CDA4(fp: &mut Fighter, arg1: i32) {
     melee_core::ct!("Fighter_8006CDA4");
+    melee_core::referee_native!(Fighter_8006CDA4, [R(fp as *const _ as *mut u8, "Fighter"), I(arg1)], v, Fighter_8006CDA4(fp, arg1)); // referee: entry hook (gen_entry_hooks.py)
     use ext as e;
     let hold = !fp.item_gobj.is_null() && !e::itIsHeavy(fp.item_gobj);
     let tb = !(fp.x2220_b3() != 0 || fp.x2220_b4() != 0 || e::ftCo_8008E984(fp));
@@ -2735,6 +2761,7 @@ pub unsafe fn Fighter_8006CDA4(fp: &mut Fighter, arg1: i32) {
 /// `Fighter_8006CF5C`: queue a percent heal.
 pub unsafe fn Fighter_8006CF5C(fp: &mut Fighter, arg1: i32) {
     melee_core::ct!("Fighter_8006CF5C");
+    melee_core::referee_native!(Fighter_8006CF5C, [R(fp as *const _ as *mut u8, "Fighter"), I(arg1)], v, Fighter_8006CF5C(fp, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if fp.stamina_dead() == 0 {
         fp.dmg.x18F0 += arg1;
         ext::ftCo_800BFFD0(fp, 8, 0);
@@ -2745,6 +2772,7 @@ pub unsafe fn Fighter_8006CF5C(fp: &mut Fighter, arg1: i32) {
 /// `Fighter_8006CFE0`.
 pub unsafe fn Fighter_8006CFE0(g: G) {
     melee_core::ct!("Fighter_8006CFE0");
+    melee_core::referee_native!(Fighter_8006CFE0, [R(g, "HSD_GObj")], v, Fighter_8006CFE0(g)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(g);
     if fp.x2219_b7() != 0 {
         if fp.allow_sdi() == 0 && fp.dmg.x1954 == 0.0 {
@@ -2757,6 +2785,7 @@ pub unsafe fn Fighter_8006CFE0(g: G) {
 /// `Fighter_UnkRecursiveFunc_8006D044`: enter hitlag, chained through `x1A5C`.
 pub unsafe fn Fighter_UnkRecursiveFunc_8006D044(g: G) {
     melee_core::ct!("Fighter_UnkRecursiveFunc_8006D044");
+    melee_core::referee_native!(Fighter_UnkRecursiveFunc_8006D044, [R(g, "HSD_GObj")], v, Fighter_UnkRecursiveFunc_8006D044(g)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(g);
     if let Some(cb) = fp.pre_hitlag_cb {
         cb(g);
@@ -2803,6 +2832,7 @@ pub unsafe fn Fighter_8006D10C_Inline1(g: G) {
 /// `Fighter_8006D10C`: leave hitlag.
 pub unsafe fn Fighter_8006D10C(g: G) {
     melee_core::ct!("Fighter_8006D10C");
+    melee_core::referee_native!(Fighter_8006D10C, [R(g, "HSD_GObj")], v, Fighter_8006D10C(g)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(g);
     if let Some(cb) = fp.post_hitlag_cb {
         cb(g);
@@ -2826,6 +2856,7 @@ pub fn shield_drain(x284: f32, x288: f32, x2DC: f32, x2E0: f32, dmg_taken: i32, 
 /// `Fighter_procCollResolve` (proc 0xE): apply this frame's hit results.
 pub unsafe fn Fighter_procCollResolve(g: G) {
     melee_core::ct!("Fighter_procCollResolve");
+    melee_core::referee_native!(Fighter_procCollResolve, [R(g, "HSD_GObj")], v, Fighter_procCollResolve(g)); // referee: entry hook (gen_entry_hooks.py)
     use ext as e;
     let fp = fpm(g);
     let msid = fp.motion_id as i32;
@@ -3032,6 +3063,7 @@ pub unsafe fn Fighter_procCollResolve(g: G) {
 /// `Fighter_procDynamics` (proc 0x10).
 pub unsafe fn Fighter_procDynamics(g: G) {
     melee_core::ct!("Fighter_procDynamics");
+    melee_core::referee_native!(Fighter_procDynamics, [R(g, "HSD_GObj")], v, Fighter_procDynamics(g)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(g);
     if fp.is_sleeping() != 0 || fp.x2219_b5() != 0 {
         return;
@@ -3042,6 +3074,7 @@ pub unsafe fn Fighter_procDynamics(g: G) {
 /// `Fighter_procCamera` (proc 0x12).
 pub unsafe fn Fighter_procCamera(g: G) {
     melee_core::ct!("Fighter_procCamera");
+    melee_core::referee_native!(Fighter_procCamera, [R(g, "HSD_GObj")], v, Fighter_procCamera(g)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(g);
     if fp.is_sleeping() == 0 {
         ext::ftCommon_8008021C(g);
@@ -3057,6 +3090,7 @@ pub unsafe fn Fighter_procCamera(g: G) {
 /// `Fighter_procPlayer` (proc 0x16): publish position / facing to the player block.
 pub unsafe fn Fighter_procPlayer(g: G) {
     melee_core::ct!("Fighter_procPlayer");
+    melee_core::referee_native!(Fighter_procPlayer, [R(g, "HSD_GObj")], v, Fighter_procPlayer(g)); // referee: entry hook (gen_entry_hooks.py)
     use ext as e;
     let fp = fpm(g);
     if fp.is_sleeping() == 0 {

@@ -43,12 +43,14 @@ pub unsafe fn HSD_FObjGetAllocData() -> *mut HSD_ObjAllocData {
 /// pointers; 0x30 on the GameCube), and `HSD_FObjAlloc` zeroes the whole native record.
 pub unsafe fn HSD_FObjInitAllocData() {
     melee_core::ct!("HSD_FObjInitAllocData");
+    melee_core::referee_native!(HSD_FObjInitAllocData, [], v, HSD_FObjInitAllocData()); // referee: entry hook (gen_entry_hooks.py)
     ext::HSD_ObjAllocInit(HSD_FObjGetAllocData(), core::mem::size_of::<HSD_FObj>() as u32, 4);
 }
 
 /// `HSD_FObjSetState`.
 pub unsafe fn HSD_FObjSetState(fobj: *mut HSD_FObj, state: u32) -> u32 {
     melee_core::ct!("HSD_FObjSetState");
+    melee_core::referee_native!(HSD_FObjSetState, [R(fobj, "HSD_FObj"), I(state)], i, HSD_FObjSetState(fobj, state)); // referee: entry hook (gen_entry_hooks.py)
     if !fobj.is_null() {
         (*fobj).flags = (state & 0xF) as u8 | ((*fobj).flags & 0xF0);
     }
@@ -58,6 +60,7 @@ pub unsafe fn HSD_FObjSetState(fobj: *mut HSD_FObj, state: u32) -> u32 {
 /// `HSD_FObjGetState`.
 pub unsafe fn HSD_FObjGetState(fobj: *mut HSD_FObj) -> u32 {
     melee_core::ct!("HSD_FObjGetState");
+    melee_core::referee_native!(HSD_FObjGetState, [R(fobj, "HSD_FObj")], i, HSD_FObjGetState(fobj)); // referee: entry hook (gen_entry_hooks.py)
     if fobj.is_null() {
         return 0;
     }
@@ -67,6 +70,7 @@ pub unsafe fn HSD_FObjGetState(fobj: *mut HSD_FObj) -> u32 {
 /// `HSD_FObjRemove`.
 pub unsafe fn HSD_FObjRemove(fobj: *mut HSD_FObj) {
     melee_core::ct!("HSD_FObjRemove");
+    melee_core::referee_native!(HSD_FObjRemove, [R(fobj, "HSD_FObj")], v, HSD_FObjRemove(fobj)); // referee: entry hook (gen_entry_hooks.py)
     if fobj.is_null() {
         return;
     }
@@ -76,6 +80,7 @@ pub unsafe fn HSD_FObjRemove(fobj: *mut HSD_FObj) {
 /// `HSD_FObjRemoveAll`: frees the tail first, as the C recursion does.
 pub unsafe fn HSD_FObjRemoveAll(fobj: *mut HSD_FObj) {
     melee_core::ct!("HSD_FObjRemoveAll");
+    melee_core::referee_native!(HSD_FObjRemoveAll, [R(fobj, "HSD_FObj")], v, HSD_FObjRemoveAll(fobj)); // referee: entry hook (gen_entry_hooks.py)
     if fobj.is_null() {
         return;
     }
@@ -95,6 +100,7 @@ pub unsafe fn HSD_FObjAlloc() -> *mut HSD_FObj {
 /// `HSD_FObjFree`.
 pub unsafe fn HSD_FObjFree(fobj: *mut HSD_FObj) {
     melee_core::ct!("HSD_FObjFree");
+    melee_core::referee_native!(HSD_FObjFree, [R(fobj, "HSD_FObj")], v, HSD_FObjFree(fobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::HSD_ObjFree(HSD_FObjGetAllocData(), fobj as *mut core::ffi::c_void);
 }
 
@@ -162,6 +168,7 @@ pub unsafe fn HSD_FObjReqAnim(fobj: *mut HSD_FObj, startframe: f32) {
 /// `HSD_FObjReqAnimAll`.
 pub unsafe fn HSD_FObjReqAnimAll(fobj: *mut HSD_FObj, startframe: f32) {
     melee_core::ct!("HSD_FObjReqAnimAll");
+    melee_core::referee_native!(HSD_FObjReqAnimAll, [R(fobj, "HSD_FObj"), F(startframe)], v, HSD_FObjReqAnimAll(fobj, startframe)); // referee: entry hook (gen_entry_hooks.py)
     if fobj.is_null() {
         return;
     }

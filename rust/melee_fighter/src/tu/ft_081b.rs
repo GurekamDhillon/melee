@@ -153,6 +153,7 @@ fn end(g: G) {
 /// `ft_80081B38`: initialise the ECB/collision data from `ft_data->x44`.
 pub fn ft_80081b38(g: G) {
     melee_core::ct!("ft_80081b38");
+    melee_core::referee_native!(ft_80081B38, [R(g, "HSD_GObj")], v, ft_80081b38(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     f.ecb_lock = 0;
     f.coll_data.cur_pos = f.cur_pos;
@@ -180,6 +181,7 @@ pub fn ft_80081b38(g: G) {
 /// `ft_80081C88`: rescale the ECB source / ledge snap for `scl_y`.
 pub fn ft_80081c88(g: G, scl_y: f32) {
     melee_core::ct!("ft_80081c88");
+    melee_core::referee_native!(ft_80081C88, [R(g, "HSD_GObj"), F(scl_y)], v, ft_80081c88(g, scl_y)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let t = x44(f);
     let tmp = t.unkC * scl_y;
@@ -246,16 +248,19 @@ fn air_coll(g: G, sdi: fn(*mut CollData) -> bool, cool: fn(*mut CollData) -> boo
 /// `ft_80081DD4`.
 pub fn ft_80081dd4(g: G) -> bool {
     melee_core::ct!("ft_80081dd4");
+    melee_core::referee_native!(ft_80081DD4, [R(g, "HSD_GObj")], i, ft_80081dd4(g)); // referee: entry hook (gen_entry_hooks.py)
     air_coll(g, ext::mpColl_800477E0, ext::mpColl_800471F8, ext::mpColl_800473CC)
 }
 /// `ft_80081F2C`.
 pub fn ft_80081f2c(g: G) -> bool {
     melee_core::ct!("ft_80081f2c");
+    melee_core::referee_native!(ft_80081F2C, [R(g, "HSD_GObj")], i, ft_80081f2c(g)); // referee: entry hook (gen_entry_hooks.py)
     air_coll(g, ext::mpColl_80048274, ext::mpColl_80048160, ext::mpColl_80048464)
 }
 /// `ft_80082084`.
 pub fn ft_80082084(g: G) -> bool {
     melee_core::ct!("ft_80082084");
+    melee_core::referee_native!(ft_80082084, [R(g, "HSD_GObj")], i, ft_80082084(g)); // referee: entry hook (gen_entry_hooks.py)
     air_coll(g, ext::mpColl_80048388, ext::mpColl_80048768, ext::mpColl_80048578)
 }
 
@@ -273,6 +278,7 @@ fn simple(g: G, op: impl FnOnce(*mut CollData) -> bool) -> bool {
 /// `ft_800821DC`.
 pub fn ft_800821dc(g: G) -> bool {
     melee_core::ct!("ft_800821dc");
+    melee_core::referee_native!(ft_800821DC, [R(g, "HSD_GObj")], i, ft_800821dc(g)); // referee: entry hook (gen_entry_hooks.py)
     simple(g, ext::mpColl_80048160)
 }
 
@@ -294,6 +300,7 @@ pub fn ft_check_ground_and_ledge(g: G, dir: i32) -> bool {
 /// `ft_8008239C`.
 pub fn ft_8008239c(g: G, dir: i32, height_attributes: *mut ftCollisionBox) -> bool {
     melee_core::ct!("ft_8008239c");
+    melee_core::referee_native!(ft_8008239C, [R(g, "HSD_GObj"), I(dir), R(height_attributes, "ftCollisionBox")], i, ft_8008239c(g, dir, height_attributes)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let mut bx = ftCollisionBox::zeroed();
     let fd = f.facing_dir;
@@ -312,6 +319,7 @@ pub fn ft_8008239c(g: G, dir: i32, height_attributes: *mut ftCollisionBox) -> bo
 /// `ft_800824A0` (also `ft_80083E64_inline`).
 pub fn ft_800824a0(g: G, ecb: *mut ftCollisionBox) -> bool {
     melee_core::ct!("ft_800824a0");
+    melee_core::referee_native!(ft_800824A0, [R(g, "HSD_GObj"), R(ecb, "ftCollisionBox")], i, ft_800824a0(g, ecb)); // referee: entry hook (gen_entry_hooks.py)
     let fd = fp(g).facing_dir;
     let mut bx = ftCollisionBox::zeroed();
     simple(g, |c| ext::mpColl_8004730C(c, ft_80082838(&mut bx, ecb, fd)))
@@ -331,6 +339,7 @@ fn floor_flag(g: G, op: impl FnOnce(*mut CollData)) -> bool {
 /// `ft_80082578`.
 pub fn ft_80082578(g: G) -> bool {
     melee_core::ct!("ft_80082578");
+    melee_core::referee_native!(ft_80082578, [R(g, "HSD_GObj")], i, ft_80082578(g)); // referee: entry hook (gen_entry_hooks.py)
     floor_flag(g, |c| {
         ext::mpColl_800477E0(c);
     })
@@ -339,6 +348,7 @@ pub fn ft_80082578(g: G) -> bool {
 /// `ft_80082638`.
 pub fn ft_80082638(g: G, arg1: *mut ftCollisionBox) -> bool {
     melee_core::ct!("ft_80082638");
+    melee_core::referee_native!(ft_80082638, [R(g, "HSD_GObj"), R(arg1, "ftCollisionBox")], i, ft_80082638(g, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let fd = fp(g).facing_dir;
     let mut bx = ftCollisionBox::zeroed();
     floor_flag(g, |c| {
@@ -358,6 +368,7 @@ pub fn ft_80082708(g: G) -> GroundOrAir {
 /// `ft_800827A0`.
 pub fn ft_800827a0(g: G) -> bool {
     melee_core::ct!("ft_800827a0");
+    melee_core::referee_native!(ft_800827A0, [R(g, "HSD_GObj")], i, ft_800827a0(g)); // referee: entry hook (gen_entry_hooks.py)
     let c = begin(fp(g));
     let r = ext::mpColl_8004B2DC(c);
     end(g);
@@ -396,18 +407,21 @@ fn box_op(g: G, b: *mut ftCollisionBox, op: fn(*mut CollData, *mut ftCollisionBo
 /// `ft_80082888`.
 pub fn ft_80082888(g: G, arg1: *mut ftCollisionBox) -> bool {
     melee_core::ct!("ft_80082888");
+    melee_core::referee_native!(ft_80082888, [R(g, "HSD_GObj"), R(arg1, "ftCollisionBox")], i, ft_80082888(g, arg1)); // referee: entry hook (gen_entry_hooks.py)
     box_op(g, arg1, ext::mpColl_8004B21C)
 }
 
 /// `ft_80082978`.
 pub fn ft_80082978(g: G, arg1: *mut ftCollisionBox) -> bool {
     melee_core::ct!("ft_80082978");
+    melee_core::referee_native!(ft_80082978, [R(g, "HSD_GObj"), R(arg1, "ftCollisionBox")], i, ft_80082978(g, arg1)); // referee: entry hook (gen_entry_hooks.py)
     box_op(g, arg1, ext::mpColl_8004B3F0)
 }
 
 /// `ft_80082A68`: snap to the ground within +-10 of `cur_pos`.
 pub fn ft_80082a68(g: G) -> bool {
     melee_core::ct!("ft_80082a68");
+    melee_core::referee_native!(ft_80082A68, [R(g, "HSD_GObj")], i, ft_80082a68(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     f.coll_data.cur_pos = f.cur_pos;
     f.coll_data.last_pos = f.coll_data.cur_pos;
@@ -425,6 +439,7 @@ pub fn ft_80082a68(g: G) -> bool {
 /// `ft_80082B1C`: the landing callback (heavy landing vs. basic landing).
 pub fn ft_80082b1c(g: G) {
     melee_core::ct!("ft_80082b1c");
+    melee_core::referee_native!(ft_80082B1C, [R(g, "HSD_GObj")], v, ft_80082b1c(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.self_vel.y > ext::ftCo_800D0EC8(f) {
         ext::ft_8008A2BC(g);
@@ -452,6 +467,7 @@ pub fn ft_80082c74(g: G, cb: Ev) {
 /// `ft_80082D40` (`arg1` unused).
 pub fn ft_80082d40(g: G, _arg1: f32) {
     melee_core::ct!("ft_80082d40");
+    melee_core::referee_native!(ft_80082D40, [R(g, "HSD_GObj"), F(_arg1)], v, ft_80082d40(g, _arg1)); // referee: entry hook (gen_entry_hooks.py)
     if simple(g, ext::mpColl_80048768) {
         ft_80082b1c(g);
     }
@@ -497,6 +513,7 @@ pub fn ft_get_facing_dir_int2(g: G) -> i32 {
 /// `ft_80082F28`.
 pub fn ft_80082f28(g: G) {
     melee_core::ct!("ft_80082f28");
+    melee_core::referee_native!(ft_80082F28, [R(g, "HSD_GObj")], v, ft_80082f28(g)); // referee: entry hook (gen_entry_hooks.py)
     if ft_check_ground_and_ledge(g, ft_get_facing_dir_int2(g)) {
         ft_80082b1c(g);
         return;
@@ -639,6 +656,7 @@ pub fn ft_80083a48(g: G, cb: Ev) {
 /// `ft_80083B68`.
 pub fn ft_80083b68(g: G) {
     melee_core::ct!("ft_80083b68");
+    melee_core::referee_native!(ft_80083B68, [R(g, "HSD_GObj")], v, ft_80083b68(g)); // referee: entry hook (gen_entry_hooks.py)
     ft_80082578(g);
 }
 
@@ -663,6 +681,7 @@ pub fn ft_80083ce4(g: G, cb1: CollCb, cb2: Ev) {
 /// `ft_80083DCC`.
 pub fn ft_80083dcc(g: G) {
     melee_core::ct!("ft_80083dcc");
+    melee_core::referee_native!(ft_80083DCC, [R(g, "HSD_GObj")], v, ft_80083dcc(g)); // referee: entry hook (gen_entry_hooks.py)
     let c = begin(fp(g));
     ext::mpColl_800478F4(c);
     end(g);
@@ -680,6 +699,7 @@ pub fn ft_80083e64(g: G, ecb: *mut ftCollisionBox, cb: Ev) {
 /// `ft_80083F88`.
 pub fn ft_80083f88(g: G) {
     melee_core::ct!("ft_80083f88");
+    melee_core::referee_native!(ft_80083F88, [R(g, "HSD_GObj")], v, ft_80083f88(g)); // referee: entry hook (gen_entry_hooks.py)
     if ft_80082708(g) == GA_Ground {
         ext::ftCo_Fall_Enter(g);
     }
@@ -696,6 +716,7 @@ pub fn ft_8008403c(g: G, cb: Ev) {
 /// `ft_80084104`.
 pub fn ft_80084104(g: G) {
     melee_core::ct!("ft_80084104");
+    melee_core::referee_native!(ft_80084104, [R(g, "HSD_GObj")], v, ft_80084104(g)); // referee: entry hook (gen_entry_hooks.py)
     if !ft_800827a0(g) {
         ext::ftCo_Fall_Enter(g);
     }
@@ -723,6 +744,7 @@ fn stick_coll(g: G, op: fn(*mut CollData) -> bool) -> bool {
 /// `ft_80084280`.
 pub fn ft_80084280(g: G) {
     melee_core::ct!("ft_80084280");
+    melee_core::referee_native!(ft_80084280, [R(g, "HSD_GObj")], v, ft_80084280(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let n = f.xF8_playerNudgeVel.x;
     let r = if n != 0.0 && n * f.facing_dir < 0.0 {
@@ -739,6 +761,7 @@ pub fn ft_80084280(g: G) {
 /// `ft_800843FC`.
 pub fn ft_800843fc(g: G) {
     melee_core::ct!("ft_800843fc");
+    melee_core::referee_native!(ft_800843FC, [R(g, "HSD_GObj")], v, ft_800843fc(g)); // referee: entry hook (gen_entry_hooks.py)
     if stick_coll(g, ext::mpColl_8004B5C4) || ext::ftCo_8009A3C8(g) {
         return;
     }
@@ -748,6 +771,7 @@ pub fn ft_800843fc(g: G) {
 /// `ft_800844EC`.
 pub fn ft_800844ec(g: G) {
     melee_core::ct!("ft_800844ec");
+    melee_core::referee_native!(ft_800844EC, [R(g, "HSD_GObj")], v, ft_800844ec(g)); // referee: entry hook (gen_entry_hooks.py)
     if ft_80082708(g) != GA_Ground {
         ext::ftCo_8009EDA4(g);
     } else {
@@ -764,6 +788,7 @@ fn ledge_slip(f: &Fighter) -> bool {
 /// `ft_800845B4`.
 pub fn ft_800845b4(g: G) {
     melee_core::ct!("ft_800845b4");
+    melee_core::referee_native!(ft_800845B4, [R(g, "HSD_GObj")], v, ft_800845b4(g)); // referee: entry hook (gen_entry_hooks.py)
     if ft_80082708(g) == GA_Ground {
         if ledge_slip(fp(g)) {
             ext::ftCo_8009F39C(g);
@@ -784,6 +809,7 @@ pub fn ft_800846b0(g: G, b: *mut ftCollisionBox, cb: Ev) {
 /// `ft_800847D0`.
 pub fn ft_800847d0(g: G, b: *mut ftCollisionBox) {
     melee_core::ct!("ft_800847d0");
+    melee_core::referee_native!(ft_800847D0, [R(g, "HSD_GObj"), R(b, "ftCollisionBox")], v, ft_800847d0(g, b)); // referee: entry hook (gen_entry_hooks.py)
     if !box_op(g, b, ext::mpColl_8004B3F0) {
         ext::ftCo_Fall_Enter(g);
     }
@@ -804,12 +830,14 @@ pub fn ft_800848dc(g: G, cb: Ev) {
 /// `ft_800849EC`.
 pub fn ft_800849ec(fp1: &mut Fighter, fp2: &mut Fighter) {
     melee_core::ct!("ft_800849ec");
+    melee_core::referee_native!(ft_800849EC, [R(fp1 as *const _ as *mut u8, "Fighter"), R(fp2 as *const _ as *mut u8, "Fighter")], v, ft_800849ec(fp1, fp2)); // referee: entry hook (gen_entry_hooks.py)
     ext::mpCopyCollData(&mut fp1.coll_data, &mut fp2.coll_data, 2);
 }
 
 /// `ft_80084A18`.
 pub fn ft_80084a18(g: G) -> bool {
     melee_core::ct!("ft_80084a18");
+    melee_core::referee_native!(ft_80084A18, [R(g, "HSD_GObj")], i, ft_80084a18(g)); // referee: entry hook (gen_entry_hooks.py)
     ext::mpLib_80054ED8(fp(g).coll_data.floor.index)
 }
 
@@ -826,6 +854,7 @@ pub fn ft_get_ground_friction_multiplier(f: &mut Fighter) -> f32 {
 /// otherwise; this panics).
 pub fn ft_80084a80(arg0: i32, g: G, arg1: *mut i32, arg2: *mut i32, arg3: *mut i32) -> bool {
     melee_core::ct!("ft_80084a80");
+    melee_core::referee_native!(ft_80084A80, [I(arg0), R(g, "HSD_GObj"), P(arg1, 4), P(arg2, 4), P(arg3, 4)], i, ft_80084a80(arg0, g, arg1, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.ground_or_air != GA_Ground {
         return false;
@@ -867,22 +896,26 @@ pub fn ft_80084a80(arg0: i32, g: G, arg1: *mut i32, arg2: *mut i32, arg3: *mut i
 /// `ft_80084BFC`.
 pub fn ft_80084bfc(g: G, a: *mut i32, b: *mut i32, c: *mut i32) -> bool {
     melee_core::ct!("ft_80084bfc");
+    melee_core::referee_native!(ft_80084BFC, [R(g, "HSD_GObj"), P(a, 4), P(b, 4), P(c, 4)], i, ft_80084bfc(g, a, b, c)); // referee: entry hook (gen_entry_hooks.py)
     ft_80084a80(0, g, a, b, c)
 }
 /// `ft_80084C38`.
 pub fn ft_80084c38(g: G, a: *mut i32, b: *mut i32, c: *mut i32) -> bool {
     melee_core::ct!("ft_80084c38");
+    melee_core::referee_native!(ft_80084C38, [R(g, "HSD_GObj"), P(a, 4), P(b, 4), P(c, 4)], i, ft_80084c38(g, a, b, c)); // referee: entry hook (gen_entry_hooks.py)
     ft_80084a80(1, g, a, b, c)
 }
 /// `ft_80084C74`.
 pub fn ft_80084c74(g: G, a: *mut i32, b: *mut i32, c: *mut i32) -> bool {
     melee_core::ct!("ft_80084c74");
+    melee_core::referee_native!(ft_80084C74, [R(g, "HSD_GObj"), P(a, 4), P(b, 4), P(c, 4)], i, ft_80084c74(g, a, b, c)); // referee: entry hook (gen_entry_hooks.py)
     ft_80084a80(2, g, a, b, c)
 }
 
 /// `ft_80084CE4`: a wall between the two fighters' ECB centres. 2 fused sites.
 pub fn ft_80084ce4(attacker: &Fighter, victim: &Fighter) -> bool {
     melee_core::ct!("ft_80084ce4");
+    melee_core::referee_native!(ft_80084CE4, [R(attacker as *const _ as *mut u8, "Fighter"), R(victim as *const _ as *mut u8, "Fighter")], i, ft_80084ce4(attacker, victim)); // referee: entry hook (gen_entry_hooks.py)
     let ay = fmadds(attacker.coll_data.ecb.top.y + attacker.coll_data.ecb.bottom.y, 0.5, attacker.cur_pos.y);
     let ax = 0.0f32 + attacker.cur_pos.x;
     let vy = fmadds(victim.coll_data.ecb.top.y + victim.coll_data.ecb.bottom.y, 0.5, victim.cur_pos.y);
@@ -899,6 +932,7 @@ pub fn ft_80084ce4(attacker: &Fighter, victim: &Fighter) -> bool {
 /// `ft_80084CB0(fp_ft084e, box)` (ft_081B.c).
 pub fn ft_80084cb0(f: &Fighter, b: &mut ftCollisionBox) {
     melee_core::ct!("ft_80084cb0");
+    melee_core::referee_native!(ft_80084CB0, [R(f as *const _ as *mut u8, "Fighter"), R(b as *const _ as *mut u8, "ftCollisionBox")], v, ft_80084cb0(f, b)); // referee: entry hook (gen_entry_hooks.py)
     let e = &f.coll_data.ecb;
     b.top = e.top.y;
     b.bottom = e.bottom.y;

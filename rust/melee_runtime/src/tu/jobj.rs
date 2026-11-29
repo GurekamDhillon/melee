@@ -151,6 +151,7 @@ pub unsafe fn robj_set_next(r:*mut HSD_RObj,next:*mut HSD_RObj)->*mut HSD_RObj {
 
 pub unsafe fn HSD_JObjSetDefaultClass(i:*mut _HSD_ClassInfo) {
     melee_core::ct!("HSD_JObjSetDefaultClass");
+    melee_core::referee_native!(HSD_JObjSetDefaultClass, [R(i, "_HSD_ClassInfo")], v, HSD_JObjSetDefaultClass(i)); // referee: entry hook (gen_entry_hooks.py)
     if !i.is_null(){assert!(ext::hsdIsDescendantOf(i.cast(), (&raw mut hsdJObj).cast())!=0);} default_class=i;
 }
 pub unsafe fn HSD_JObjAlloc()->*mut HSD_JObj {
@@ -208,6 +209,7 @@ pub unsafe fn HSD_JObjResolveRefsAll(mut j:*mut HSD_JObj,mut d:*mut HSD_Joint) {
 }
 pub unsafe fn HSD_JObjUnref(j:*mut HSD_JObj) {
     melee_core::ct!("HSD_JObjUnref");
+    melee_core::referee_native!(HSD_JObjUnref, [R(j, "HSD_JObj")], v, HSD_JObjUnref(j)); // referee: entry hook (gen_entry_hooks.py)
     if j.is_null(){return}
     let n=(*j).object.ref_count;
     if n!=65535 {(*j).object.ref_count=n.wrapping_sub(1);}
@@ -222,6 +224,7 @@ pub unsafe fn HSD_JObjUnref(j:*mut HSD_JObj) {
 }
 pub unsafe fn HSD_JObjUnrefThis(j:*mut HSD_JObj) {
     melee_core::ct!("HSD_JObjUnrefThis");
+    melee_core::referee_native!(HSD_JObjUnrefThis, [R(j, "HSD_JObj")], v, HSD_JObjUnrefThis(j)); // referee: entry hook (gen_entry_hooks.py)
     if !j.is_null()&&iref_dec(&mut (*j).object.ref_count_individual)&&(*j).object.ref_count==65535 {hsd_delete_ext(j);}
 }
 pub unsafe fn HSD_JObjSetCurrent(j:*mut HSD_JObj){ melee_core::ct!("HSD_JObjSetCurrent");ref_inc(j);HSD_JObjUnref(current_jobj);current_jobj=j;}
@@ -230,6 +233,7 @@ pub unsafe fn HSD_JObjGetCurrent()->*mut HSD_JObj{ melee_core::ct!("HSD_JObjGetC
 pub unsafe extern "C" fn JObjInit(o:*mut _HSD_Class)->i32 {
     core::hint::black_box(0x3EF31BA1u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("JObjInit");
+    melee_core::referee_native!(JObjInit, [R(o, "_HSD_Class")], i, JObjInit(o)); // referee: entry hook (gen_entry_hooks.py)
     let status=((*hsdJObj.parent.parent.head.parent).init.expect("parent init"))(o);
     if status<0{return status}
     let j=o.cast::<HSD_JObj>(); (*j).flags=JOBJ_MTX_DIRTY;
@@ -237,6 +241,7 @@ pub unsafe extern "C" fn JObjInit(o:*mut _HSD_Class)->i32 {
 }
 pub unsafe extern "C" fn JObjReleaseChild(j:*mut HSD_JObj) {
     melee_core::ct!("JObjReleaseChild");
+    melee_core::referee_native!(JObjReleaseChild, [R(j, "HSD_JObj")], v, JObjReleaseChild(j)); // referee: entry hook (gen_entry_hooks.py)
     if !(*j).child.is_null(){
         if (*j).flags&JOBJ_INSTANCE!=0 {HSD_JObjUnref((*j).child);}
         else {(*(*j).child).parent=null_mut(); native_remove_all((*j).child);}
@@ -251,6 +256,7 @@ pub unsafe extern "C" fn JObjReleaseChild(j:*mut HSD_JObj) {
 pub unsafe extern "C" fn JObjRelease(o:*mut _HSD_Class) {
     core::hint::black_box(0x7E030D6Cu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("JObjRelease");
+    melee_core::referee_native!(JObjRelease, [R(o, "_HSD_Class")], v, JObjRelease(o)); // referee: entry hook (gen_entry_hooks.py)
     let j=o.cast::<HSD_JObj>(); ((*info(j)).release_child.expect("release_child"))(j);
     if ext::HSD_IDGetDataFromTable(null_mut(),(*j).id as u64,null_mut())==j.cast() {ext::HSD_IDRemoveByIDFromTable(null_mut(),(*j).id as u64);}
     if !(*j).scl.is_null(){ext::HSD_VecFree((*j).scl.cast());}
@@ -261,6 +267,7 @@ pub unsafe extern "C" fn JObjRelease(o:*mut _HSD_Class) {
 pub unsafe extern "C" fn JObjAmnesia(i:*mut _HSD_ClassInfo) {
     core::hint::black_box(0xDA3CEF0Fu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("JObjAmnesia");
+    melee_core::referee_native!(JObjAmnesia, [R(i, "_HSD_ClassInfo")], v, JObjAmnesia(i)); // referee: entry hook (gen_entry_hooks.py)
     if i==default_class{default_class=null_mut();}
     if i==(&raw mut hsdJObj).cast(){ufc_callbacks=null_mut();current_jobj=null_mut();}
     ((*hsdJObj.parent.parent.head.parent).amnesia.expect("parent amnesia"))(i);
@@ -269,6 +276,7 @@ unsafe extern "C" fn make_pmtx(j:*mut HSD_JObj,v:*mut [f32;4],p:*mut [f32;4]){ex
 unsafe extern "C" fn disp_sub(j:*mut HSD_JObj,v:*mut [f32;4],p:*mut [f32;4],f:u32,r:u32){ext::HSD_JObjDispSub(j,v.cast(),p.cast(),f,r)}
 pub unsafe extern "C" fn JObjInfoInit() {
     melee_core::ct!("JObjInfoInit");
+    melee_core::referee_native!(JObjInfoInit, [], v, JObjInfoInit()); // referee: entry hook (gen_entry_hooks.py)
     ext::hsdInitClassInfo((&raw mut hsdJObj).cast(),hsd_obj_ptr(),c"sysdolphin_base_library".as_ptr().cast_mut(),c"hsd_jobj".as_ptr().cast_mut(),size_of::<HSD_JObjInfo>() as i32,size_of::<HSD_JObj>() as i32);
     hsdJObj.parent.parent.init=Some(JObjInit);hsdJObj.parent.parent.release=Some(JObjRelease);hsdJObj.parent.parent.amnesia=Some(JObjAmnesia);
     hsdJObj.make_mtx=Some(native_make_matrix);hsdJObj.make_pmtx=Some(make_pmtx);hsdJObj.disp=Some(disp_sub);hsdJObj.load=Some(JObjLoad);hsdJObj.release_child=Some(JObjReleaseChild);
@@ -402,6 +410,7 @@ unsafe fn native_setup(j:*mut HSD_JObj){if !j.is_null()&&raw_dirty(j){let(mut t,
 /// a NULL reference is UB and fat LTO folds the callee's `vmtx.is_null()` check away.
 pub unsafe fn HSD_JObjDispAll(j:*mut HSD_JObj,v:*const Mtx,flags:u32,mode:u32){
     melee_core::ct!("HSD_JObjDispAll");
+    melee_core::referee_native!(HSD_JObjDispAll, [R(j, "HSD_JObj"), P(v, 48), I(flags), I(mode)], v, HSD_JObjDispAll(j, v, flags, mode)); // referee: entry hook (gen_entry_hooks.py)
     if j.is_null(){return}
     if (*j).flags&JOBJ_INSTANCE!=0{
         if (*j).flags&JOBJ_HIDDEN==0{
@@ -472,6 +481,7 @@ pub fn HSD_JObjAddDObj<D: Copy + PartialEq, R: Copy + PartialEq>(t:&mut JObjTree
 /// `HSD_JObjPrependRObj`: `robj` becomes the head of the JObj's reference-object list.
 pub unsafe fn HSD_JObjPrependRObj(jobj: *mut HSD_JObj, robj: *mut HSD_RObj) {
     melee_core::ct!("HSD_JObjPrependRObj");
+    melee_core::referee_native!(HSD_JObjPrependRObj, [R(jobj, "HSD_JObj"), R(robj, "HSD_RObj")], v, HSD_JObjPrependRObj(jobj, robj)); // referee: entry hook (gen_entry_hooks.py)
     if jobj.is_null() || robj.is_null() {
         return;
     }
@@ -481,6 +491,7 @@ pub unsafe fn HSD_JObjPrependRObj(jobj: *mut HSD_JObj, robj: *mut HSD_RObj) {
 /// `HSD_JObjDeleteRObj`: unlink `robj` from the JObj's list.
 pub unsafe fn HSD_JObjDeleteRObj(jobj: *mut HSD_JObj, robj: *mut HSD_RObj) {
     melee_core::ct!("HSD_JObjDeleteRObj");
+    melee_core::referee_native!(HSD_JObjDeleteRObj, [R(jobj, "HSD_JObj"), R(robj, "HSD_RObj")], v, HSD_JObjDeleteRObj(jobj, robj)); // referee: entry hook (gen_entry_hooks.py)
     if jobj.is_null() || robj.is_null() {
         return;
     }
@@ -526,6 +537,7 @@ pub fn jobj_get_effector_checked<X:JObjExt>(r:&JObjRt<X>,t:&JObjTree<X::D,u32>,j
 /// `HSD_JObjSetDPtclCallback`: the callback JObj anim type 0x28 calls (`efLib_Cb_DPtcl`).
 pub unsafe fn HSD_JObjSetDPtclCallback(cb: Option<unsafe extern "C" fn(i32, i32, i32, *mut HSD_JObj)>) {
     melee_core::ct!("HSD_JObjSetDPtclCallback");
+    melee_core::referee_native!(HSD_JObjSetDPtclCallback, [R(cb.map_or(core::ptr::null_mut(), |f| f as *mut u8), "")], v, HSD_JObjSetDPtclCallback(cb)); // referee: entry hook (gen_entry_hooks.py)
     crate::tu::jobj_ptr::dptcl_callback = cb;
 }
 

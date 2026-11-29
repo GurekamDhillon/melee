@@ -304,6 +304,7 @@ pub unsafe fn gmMainLib_GetSelfDestructTotal() -> *mut i32 {
 
 pub unsafe fn gmMainLib_8015CDEC() {
     melee_core::ct!("gmMainLib_8015CDEC");
+    melee_core::referee_native!(gmMainLib_8015CDEC, [], v, gmMainLib_8015CDEC()); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..Gm_Player_NumMax as i32 {
         let ptr = gmMainLib_8015CE44(i, GM_NAMETAG_COUNT as i32);
         if !ptr.is_null() {
@@ -328,33 +329,39 @@ pub unsafe fn gmMainLib_8015CE44(arg0: i32, arg1: i32) -> *mut i8 {
 
 pub unsafe fn gmMainLib_8015CEB4(arg0: i32) {
     melee_core::ct!("gmMainLib_8015CEB4");
+    melee_core::referee_native!(gmMainLib_8015CEB4, [I(arg0)], v, gmMainLib_8015CEB4(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let s = &mut (*save()).x1A68;
     *s |= bitset64_mask(arg0 as u32);
 }
 
 pub unsafe fn gmMainLib_8015CEFC(arg0: i32) -> bool {
     melee_core::ct!("gmMainLib_8015CEFC");
+    melee_core::referee_native!(gmMainLib_8015CEFC, [I(arg0)], i, gmMainLib_8015CEFC(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*gmMainLib_804D3EE0).thing.save_data.x1A68 & bitset64_mask(arg0 as u32) != 0
 }
 
 pub unsafe fn gmMainLib_8015CF5C(arg0: i32) -> i32 {
     melee_core::ct!("gmMainLib_8015CF5C");
+    melee_core::referee_native!(gmMainLib_8015CF5C, [I(arg0)], i, gmMainLib_8015CF5C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     // the C indexes `s32 x1A70[4]` by event (0..50): the record's padding up to x1B3C holds the rest (51 words)
     *(addr_of_mut!((*save()).x1A70) as *mut i32).add(arg0 as usize)
 }
 
 pub unsafe fn gmMainLib_8015CF70(arg0: i32, arg1: i32) {
     melee_core::ct!("gmMainLib_8015CF70");
+    melee_core::referee_native!(gmMainLib_8015CF70, [I(arg0), I(arg1)], v, gmMainLib_8015CF70(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     *(addr_of_mut!((*save()).x1A70) as *mut i32).add(arg0 as usize) = arg1; // event 0..50 (see gmMainLib_8015CF5C)
 }
 
 pub unsafe fn gmMainLib_8015CF84() {
     melee_core::ct!("gmMainLib_8015CF84");
+    melee_core::referee_native!(gmMainLib_8015CF84, [], v, gmMainLib_8015CF84()); // referee: entry hook (gen_entry_hooks.py)
     (*save()).x1B3C = 1;
 }
 
 pub unsafe fn gmMainLib_8015CF94() -> bool {
     melee_core::ct!("gmMainLib_8015CF94");
+    melee_core::referee_native!(gmMainLib_8015CF94, [], i, gmMainLib_8015CF94()); // referee: entry hook (gen_entry_hooks.py)
     (*save()).x1B3C != 0
 }
 
@@ -365,11 +372,13 @@ pub unsafe fn gmMainLib_8015CFB4(arg0: u8) -> *mut i8 {
 
 pub unsafe fn gmMainLib_8015CFCC(arg0: u8) -> i32 {
     melee_core::ct!("gmMainLib_8015CFCC");
+    melee_core::referee_native!(gmMainLib_8015CFCC, [I(arg0)], i, gmMainLib_8015CFCC(arg0)); // referee: entry hook (gen_entry_hooks.py)
     selkind_mask(arg0) & (*gmMainLib_8015ED98()).xC
 }
 
 pub unsafe fn gmMainLib_8015D00C(arg0: u8) {
     melee_core::ct!("gmMainLib_8015D00C");
+    melee_core::referee_native!(gmMainLib_8015D00C, [I(arg0)], v, gmMainLib_8015D00C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*persistent_fighter_base_x7a(arg0)).x0.set_b0(1);
     (*gmMainLib_8015ED98()).xC |= selkind_mask(arg0);
 }
@@ -393,16 +402,19 @@ pub unsafe fn gmMainLib_8015D0C0(arg0: u8) -> *mut i32 {
 
 pub unsafe fn gmMainLib_8015D0D8(arg0: u8) -> bool {
     melee_core::ct!("gmMainLib_8015D0D8");
+    melee_core::referee_native!(gmMainLib_8015D0D8, [I(arg0)], i, gmMainLib_8015D0D8(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*persistent_fighter(arg0)).x7C.b4() != 0
 }
 
 pub unsafe fn gmMainLib_8015D0F4(arg0: u8) -> i32 {
     melee_core::ct!("gmMainLib_8015D0F4");
+    melee_core::referee_native!(gmMainLib_8015D0F4, [I(arg0)], i, gmMainLib_8015D0F4(arg0)); // referee: entry hook (gen_entry_hooks.py)
     selkind_bit((*gmMainLib_8015ED98()).x10, arg0)
 }
 
 pub unsafe fn gmMainLib_8015D134(arg0: u8) {
     melee_core::ct!("gmMainLib_8015D134");
+    melee_core::referee_native!(gmMainLib_8015D134, [I(arg0)], v, gmMainLib_8015D134(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*persistent_fighter(arg0)).x7C.set_b4(1);
     (*gmMainLib_8015ED98()).x10 |= selkind_mask(arg0);
 }
@@ -414,11 +426,13 @@ pub unsafe fn gmMainLib_8015D194(arg0: u8) -> *mut u8 {
 
 pub unsafe fn gmMainLib_8015D1AC(arg0: u8) -> i32 {
     melee_core::ct!("gmMainLib_8015D1AC");
+    melee_core::referee_native!(gmMainLib_8015D1AC, [I(arg0)], i, gmMainLib_8015D1AC(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*persistent_fighter(arg0)).x7C.b789() as i32
 }
 
 pub unsafe fn gmMainLib_8015D1C8(arg0: u8, stocks: i32) {
     melee_core::ct!("gmMainLib_8015D1C8");
+    melee_core::referee_native!(gmMainLib_8015D1C8, [I(arg0), I(stocks)], v, gmMainLib_8015D1C8(arg0, stocks)); // referee: entry hook (gen_entry_hooks.py)
     (*persistent_fighter(arg0)).x7C.set_b789(stocks as u16);
 }
 
@@ -429,16 +443,19 @@ pub unsafe fn gmMainLib_8015D1E8(arg0: u8) -> *mut i32 {
 
 pub unsafe fn gmMainLib_8015D200(arg0: u8) -> bool {
     melee_core::ct!("gmMainLib_8015D200");
+    melee_core::referee_native!(gmMainLib_8015D200, [I(arg0)], i, gmMainLib_8015D200(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*persistent_fighter(arg0)).x7C.b5() != 0
 }
 
 pub unsafe fn gmMainLib_8015D21C(arg0: u8) -> i32 {
     melee_core::ct!("gmMainLib_8015D21C");
+    melee_core::referee_native!(gmMainLib_8015D21C, [I(arg0)], i, gmMainLib_8015D21C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     selkind_bit((*gmMainLib_8015ED98()).x14, arg0)
 }
 
 pub unsafe fn gmMainLib_8015D25C(arg0: u8) {
     melee_core::ct!("gmMainLib_8015D25C");
+    melee_core::referee_native!(gmMainLib_8015D25C, [I(arg0)], v, gmMainLib_8015D25C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*persistent_fighter(arg0)).x7C.set_b5(1);
     (*gmMainLib_8015ED98()).x14 |= selkind_mask(arg0);
 }
@@ -450,11 +467,13 @@ pub unsafe fn gmMainLib_8015D2BC(arg0: u8) -> *mut u8 {
 
 pub unsafe fn gmMainLib_8015D2D4(arg0: u8) -> i32 {
     melee_core::ct!("gmMainLib_8015D2D4");
+    melee_core::referee_native!(gmMainLib_8015D2D4, [I(arg0)], i, gmMainLib_8015D2D4(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*persistent_fighter(arg0)).x7C.b10_to_12() as i32
 }
 
 pub unsafe fn gmMainLib_8015D2F0(arg0: u8, stocks: i32) {
     melee_core::ct!("gmMainLib_8015D2F0");
+    melee_core::referee_native!(gmMainLib_8015D2F0, [I(arg0), I(stocks)], v, gmMainLib_8015D2F0(arg0, stocks)); // referee: entry hook (gen_entry_hooks.py)
     (*persistent_fighter(arg0)).x7C.set_b10_to_12(stocks as u16);
 }
 
@@ -465,16 +484,19 @@ pub unsafe fn gmMainLib_8015D310(arg0: u8) -> *mut i32 {
 
 pub unsafe fn gmMainLib_8015D328(arg0: u8) -> bool {
     melee_core::ct!("gmMainLib_8015D328");
+    melee_core::referee_native!(gmMainLib_8015D328, [I(arg0)], i, gmMainLib_8015D328(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*persistent_fighter(arg0)).x7C.b6() != 0
 }
 
 pub unsafe fn gmMainLib_8015D344(arg0: u8) -> i32 {
     melee_core::ct!("gmMainLib_8015D344");
+    melee_core::referee_native!(gmMainLib_8015D344, [I(arg0)], i, gmMainLib_8015D344(arg0)); // referee: entry hook (gen_entry_hooks.py)
     selkind_bit((*gmMainLib_8015ED98()).x18, arg0)
 }
 
 pub unsafe fn gmMainLib_8015D384(arg0: u8) {
     melee_core::ct!("gmMainLib_8015D384");
+    melee_core::referee_native!(gmMainLib_8015D384, [I(arg0)], v, gmMainLib_8015D384(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*persistent_fighter(arg0)).x7C.set_b6(1);
     (*gmMainLib_8015ED98()).x18 |= selkind_mask(arg0);
 }
@@ -486,11 +508,13 @@ pub unsafe fn gmMainLib_8015D3E4(arg0: u8) -> *mut u8 {
 
 pub unsafe fn gmMainLib_8015D3FC(arg0: u8) -> i32 {
     melee_core::ct!("gmMainLib_8015D3FC");
+    melee_core::referee_native!(gmMainLib_8015D3FC, [I(arg0)], i, gmMainLib_8015D3FC(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*persistent_fighter(arg0)).x7C.b13_to_15() as i32
 }
 
 pub unsafe fn gmMainLib_8015D418(arg0: u8, stocks: i32) {
     melee_core::ct!("gmMainLib_8015D418");
+    melee_core::referee_native!(gmMainLib_8015D418, [I(arg0), I(stocks)], v, gmMainLib_8015D418(arg0, stocks)); // referee: entry hook (gen_entry_hooks.py)
     (*persistent_fighter(arg0)).x7C.set_b13_to_15(stocks as u16);
 }
 
@@ -508,12 +532,14 @@ pub unsafe fn gmMainLib_8015D450(arg0: u8) -> *mut i32 {
 
 pub unsafe fn gmMainLib_8015D4A8(arg0: u8) -> i32 {
     melee_core::ct!("gmMainLib_8015D4A8");
+    melee_core::referee_native!(gmMainLib_8015D4A8, [I(arg0)], i, gmMainLib_8015D4A8(arg0)); // referee: entry hook (gen_entry_hooks.py)
     selkind_bit((*gmMainLib_8015ED98()).x1C, arg0)
 }
 
 
 pub unsafe fn gmMainLib_8015D508() -> bool {
     melee_core::ct!("gmMainLib_8015D508");
+    melee_core::referee_native!(gmMainLib_8015D508, [], i, gmMainLib_8015D508()); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..SELKIND_COUNT as usize {
         if (*fighter_base().add(i)).x7C.b0() == 0 {
             return false;
@@ -524,6 +550,7 @@ pub unsafe fn gmMainLib_8015D508() -> bool {
 
 pub unsafe fn gmMainLib_8015D5DC() -> bool {
     melee_core::ct!("gmMainLib_8015D5DC");
+    melee_core::referee_native!(gmMainLib_8015D5DC, [], i, gmMainLib_8015D5DC()); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..0x19 {
         if selkind_bit((*gmMainLib_8015EDB0()).x4, i as u8) == 0 {
             return false;
@@ -534,6 +561,7 @@ pub unsafe fn gmMainLib_8015D5DC() -> bool {
 
 pub unsafe fn gmMainLib_8015D640() -> bool {
     melee_core::ct!("gmMainLib_8015D640");
+    melee_core::referee_native!(gmMainLib_8015D640, [], i, gmMainLib_8015D640()); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..0x19 {
         if selkind_bit((*gmMainLib_8015EDBC()).x8, i as u8) == 0 {
             return false;
@@ -549,11 +577,13 @@ pub unsafe fn gmMainLib_8015D6A4(arg0: u8) -> *mut i32 {
 
 pub unsafe fn gmMainLib_8015D6BC(arg0: u8) -> bool {
     melee_core::ct!("gmMainLib_8015D6BC");
+    melee_core::referee_native!(gmMainLib_8015D6BC, [I(arg0)], i, gmMainLib_8015D6BC(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*persistent_fighter(arg0)).x7C.b1() != 0
 }
 
 pub unsafe fn gmMainLib_8015D6D8(arg0: u8, arg1: i32) {
     melee_core::ct!("gmMainLib_8015D6D8");
+    melee_core::referee_native!(gmMainLib_8015D6D8, [I(arg0), I(arg1)], v, gmMainLib_8015D6D8(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     (*persistent_fighter(arg0)).x7C.set_b1(arg1 as u16);
 }
 
@@ -564,11 +594,13 @@ pub unsafe fn gmMainLib_8015D6F8(arg0: u8) -> *mut i32 {
 
 pub unsafe fn gmMainLib_8015D710(arg0: u8) -> bool {
     melee_core::ct!("gmMainLib_8015D710");
+    melee_core::referee_native!(gmMainLib_8015D710, [I(arg0)], i, gmMainLib_8015D710(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*persistent_fighter(arg0)).x7C.b2() != 0
 }
 
 pub unsafe fn gmMainLib_8015D72C(arg0: u8, arg1: i32) {
     melee_core::ct!("gmMainLib_8015D72C");
+    melee_core::referee_native!(gmMainLib_8015D72C, [I(arg0), I(arg1)], v, gmMainLib_8015D72C(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     (*persistent_fighter(arg0)).x7C.set_b2(arg1 as u16);
 }
 
@@ -579,11 +611,13 @@ pub unsafe fn gmMainLib_8015D74C(arg0: u8) -> *mut u16 {
 
 pub unsafe fn gmMainLib_8015D764(arg0: u8) -> bool {
     melee_core::ct!("gmMainLib_8015D764");
+    melee_core::referee_native!(gmMainLib_8015D764, [I(arg0)], i, gmMainLib_8015D764(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*persistent_fighter(arg0)).x7C.b3() != 0
 }
 
 pub unsafe fn gmMainLib_8015D780(arg0: u8) {
     melee_core::ct!("gmMainLib_8015D780");
+    melee_core::referee_native!(gmMainLib_8015D780, [I(arg0)], v, gmMainLib_8015D780(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*persistent_fighter(arg0)).x7C.set_b3(1);
 }
 
@@ -614,6 +648,7 @@ pub unsafe fn gmMainLib_8015D804(arg0: i32) -> *mut u32 {
 
 pub unsafe fn gmMainLib_8015D818(arg0: u32) -> i32 {
     melee_core::ct!("gmMainLib_8015D818");
+    melee_core::referee_native!(gmMainLib_8015D818, [I(arg0)], i, gmMainLib_8015D818(arg0)); // referee: entry hook (gen_entry_hooks.py)
     if gmMainLib_8015D94C(arg0) == 0 {
         *gmMainLib_8015D804(arg0 as i32) = ext::lbTime_GetTimeInSeconds();
         gmMainLib_8015D888(arg0);
@@ -625,27 +660,32 @@ pub unsafe fn gmMainLib_8015D818(arg0: u32) -> i32 {
 
 pub unsafe fn gmMainLib_8015D888(arg0: u32) {
     melee_core::ct!("gmMainLib_8015D888");
+    melee_core::referee_native!(gmMainLib_8015D888, [I(arg0)], v, gmMainLib_8015D888(arg0)); // referee: entry hook (gen_entry_hooks.py)
     bitset_set(&mut (*save()).x1B40, arg0);
 }
 
 
 pub unsafe fn gmMainLib_8015D8D8(arg0: u32) -> i32 {
     melee_core::ct!("gmMainLib_8015D8D8");
+    melee_core::referee_native!(gmMainLib_8015D8D8, [I(arg0)], i, gmMainLib_8015D8D8(arg0)); // referee: entry hook (gen_entry_hooks.py)
     bitset_test(&(*save()).x1B40, arg0) as i32
 }
 
 pub unsafe fn gmMainLib_8015D8FC(arg0: u32) {
     melee_core::ct!("gmMainLib_8015D8FC");
+    melee_core::referee_native!(gmMainLib_8015D8FC, [I(arg0)], v, gmMainLib_8015D8FC(arg0)); // referee: entry hook (gen_entry_hooks.py)
     bitset_set(&mut (*save()).x1B4C, arg0);
 }
 
 pub unsafe fn gmMainLib_8015D924(arg0: u32) {
     melee_core::ct!("gmMainLib_8015D924");
+    melee_core::referee_native!(gmMainLib_8015D924, [I(arg0)], v, gmMainLib_8015D924(arg0)); // referee: entry hook (gen_entry_hooks.py)
     bitset_clear(&mut (*save()).x1B4C, arg0);
 }
 
 pub unsafe fn gmMainLib_8015D94C(arg0: u32) -> i32 {
     melee_core::ct!("gmMainLib_8015D94C");
+    melee_core::referee_native!(gmMainLib_8015D94C, [I(arg0)], i, gmMainLib_8015D94C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     if ext::Mex_Enabled("unlock_special_messages") != 0 {
         return 1;
     }
@@ -659,6 +699,7 @@ pub unsafe fn gmMainLib_8015D970(idx: isize) -> *mut u32 {
 
 pub unsafe fn gmMainLib_8015D984(arg0: u32) -> bool {
     melee_core::ct!("gmMainLib_8015D984");
+    melee_core::referee_native!(gmMainLib_8015D984, [I(arg0)], i, gmMainLib_8015D984(arg0)); // referee: entry hook (gen_entry_hooks.py)
     if gmMainLib_8015DA90(arg0) == 0 {
         *gmMainLib_8015D970(arg0 as isize) = ext::lbTime_GetTimeInSeconds();
         gmMainLib_8015D9F4(arg0);
@@ -673,67 +714,80 @@ pub unsafe fn gmMainLib_8015D984(arg0: u32) -> bool {
 
 pub unsafe fn gmMainLib_8015D9F4(arg0: u32) {
     melee_core::ct!("gmMainLib_8015D9F4");
+    melee_core::referee_native!(gmMainLib_8015D9F4, [I(arg0)], v, gmMainLib_8015D9F4(arg0)); // referee: entry hook (gen_entry_hooks.py)
     bitset_set(&mut (*gmMainLib_8015CCE4()).flags, arg0);
 }
 
 pub unsafe fn gmMainLib_8015DA1C(arg0: u32) -> i32 {
     melee_core::ct!("gmMainLib_8015DA1C");
+    melee_core::referee_native!(gmMainLib_8015DA1C, [I(arg0)], i, gmMainLib_8015DA1C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     bitset_test(&(*gmMainLib_8015CCE4()).flags, arg0) as i32
 }
 
 pub unsafe fn gmMainLib_8015DA40(arg0: u32) {
     melee_core::ct!("gmMainLib_8015DA40");
+    melee_core::referee_native!(gmMainLib_8015DA40, [I(arg0)], v, gmMainLib_8015DA40(arg0)); // referee: entry hook (gen_entry_hooks.py)
     bitset_set(&mut (*save()).x1B58, arg0);
 }
 
 pub unsafe fn gmMainLib_8015DA68(arg0: u32) {
     melee_core::ct!("gmMainLib_8015DA68");
+    melee_core::referee_native!(gmMainLib_8015DA68, [I(arg0)], v, gmMainLib_8015DA68(arg0)); // referee: entry hook (gen_entry_hooks.py)
     bitset_clear(&mut (*save()).x1B58, arg0);
 }
 
 pub unsafe fn gmMainLib_8015DA90(arg0: u32) -> i32 {
     melee_core::ct!("gmMainLib_8015DA90");
+    melee_core::referee_native!(gmMainLib_8015DA90, [I(arg0)], i, gmMainLib_8015DA90(arg0)); // referee: entry hook (gen_entry_hooks.py)
     bitset_test_word(&(*save()).x1B58, arg0) as i32
 }
 
 pub unsafe fn gmMainLib_8015DAB4(arg0: u32) {
     melee_core::ct!("gmMainLib_8015DAB4");
+    melee_core::referee_native!(gmMainLib_8015DAB4, [I(arg0)], v, gmMainLib_8015DAB4(arg0)); // referee: entry hook (gen_entry_hooks.py)
     bitset_set(x1c88_words(), arg0);
 }
 
 pub unsafe fn gmMainLib_8015DADC(arg0: u32) -> bool {
     melee_core::ct!("gmMainLib_8015DADC");
+    melee_core::referee_native!(gmMainLib_8015DADC, [I(arg0)], i, gmMainLib_8015DADC(arg0)); // referee: entry hook (gen_entry_hooks.py)
     bitset_test(x1c88_words(), arg0) != 0
 }
 
 pub unsafe fn gmMainLib_8015DB00() -> u8 {
     melee_core::ct!("gmMainLib_8015DB00");
+    melee_core::referee_native!(gmMainLib_8015DB00, [], i, gmMainLib_8015DB00()); // referee: entry hook (gen_entry_hooks.py)
     (*gmMainLib_804D3EE0).unk_1
 }
 
 pub unsafe fn gmMainLib_8015DB0C(arg0: u8) {
     melee_core::ct!("gmMainLib_8015DB0C");
+    melee_core::referee_native!(gmMainLib_8015DB0C, [I(arg0)], v, gmMainLib_8015DB0C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*gmMainLib_804D3EE0).unk_1 = arg0;
 }
 
 pub unsafe fn gmMainLib_8015DB18() {
     melee_core::ct!("gmMainLib_8015DB18");
+    melee_core::referee_native!(gmMainLib_8015DB18, [], v, gmMainLib_8015DB18()); // referee: entry hook (gen_entry_hooks.py)
     (*gmMainLib_804D3EE0).unk_1 = (*gmMainLib_804D3EE0).unk_1.wrapping_add(1);
 }
 
 pub unsafe fn gmMainLib_8015DB2C(arg0: u8) {
     melee_core::ct!("gmMainLib_8015DB2C");
+    melee_core::referee_native!(gmMainLib_8015DB2C, [I(arg0)], v, gmMainLib_8015DB2C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let x = (*gmMainLib_804D3EE0).x39[arg0 as usize];
     (*gmMainLib_804D3EE0).x39[arg0 as usize] = crate::lb::lbTime_8000AF74(x as u32, 1) as u8;
 }
 
 pub unsafe fn gmMainLib_8015DB6C(arg0: u8) -> u8 {
     melee_core::ct!("gmMainLib_8015DB6C");
+    melee_core::referee_native!(gmMainLib_8015DB6C, [I(arg0)], i, gmMainLib_8015DB6C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*gmMainLib_804D3EE0).x39[arg0 as usize]
 }
 
 pub unsafe fn gmMainLib_8015DB80() {
     melee_core::ct!("gmMainLib_8015DB80");
+    melee_core::referee_native!(gmMainLib_8015DB80, [], v, gmMainLib_8015DB80()); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..11 {
         (*gmMainLib_804D3EE0).x39[i] = 0;
     }
@@ -771,6 +825,7 @@ unsafe fn gmMainLib_ClearNameTag(tag_ptr: *mut u8, tag: u8) {
 
 pub unsafe fn gmMainLib_8015DBF4(arg0: i32) {
     melee_core::ct!("gmMainLib_8015DBF4");
+    melee_core::referee_native!(gmMainLib_8015DBF4, [I(arg0)], v, gmMainLib_8015DBF4(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let arg0 = arg0 as u8;
     let g = gmMainLib_804D3EE0;
     gmMainLib_AdjustNameTag(addr_of_mut!((*gmMainLib_8015CDC8()).nametag), arg0);
@@ -816,6 +871,7 @@ unsafe fn SetDefaultHandicaps(mode: *mut VsModeData) {
 
 pub unsafe fn gmMainLib_8015EA80() {
     melee_core::ct!("gmMainLib_8015EA80");
+    melee_core::referee_native!(gmMainLib_8015EA80, [], v, gmMainLib_8015EA80()); // referee: entry hook (gen_entry_hooks.py)
     let modes = addr_of_mut!((*gmMainLib_804D3EE0).modes);
     gmMainLib_8015CDEC();
     let t = addr_of_mut!((*modes).table) as *mut VsModeData;
@@ -839,11 +895,13 @@ pub unsafe fn gmMainLib_8015EA80() {
 
 pub unsafe fn gmMainLib_8015ECB0() -> i32 {
     melee_core::ct!("gmMainLib_8015ECB0");
+    melee_core::referee_native!(gmMainLib_8015ECB0, [], i, gmMainLib_8015ECB0()); // referee: entry hook (gen_entry_hooks.py)
     (*gmMainLib_804D3EE0).x1850.bgm as i32
 }
 
 pub unsafe fn gmMainLib_8015ECBC() {
     melee_core::ct!("gmMainLib_8015ECBC");
+    melee_core::referee_native!(gmMainLib_8015ECBC, [], v, gmMainLib_8015ECBC()); // referee: entry hook (gen_entry_hooks.py)
     let rules = addr_of_mut!((*gmMainLib_804D3EE0).x1850);
     // m-ex BGM/MenuPlaylist.asm: a weighted draw over the menu playlist when it has weight.
     let n = ext::Mex_MenuPlaylistCount();
@@ -882,36 +940,43 @@ pub unsafe fn gmMainLib_8015ECBC() {
 
 pub unsafe fn gmMainLib_8015ED30() -> i32 {
     melee_core::ct!("gmMainLib_8015ED30");
+    melee_core::referee_native!(gmMainLib_8015ED30, [], i, gmMainLib_8015ED30()); // referee: entry hook (gen_entry_hooks.py)
     (*gmMainLib_804D3EE0).x1850.unk_xc as i32
 }
 
 pub unsafe fn GetRumbleSettingOfPort(port: isize) -> i32 {
     melee_core::ct!("GetRumbleSettingOfPort");
+    melee_core::referee_native!(GetRumbleSettingOfPort, [I(port)], i, GetRumbleSettingOfPort(port)); // referee: entry hook (gen_entry_hooks.py)
     (*save()).x1CB0.rumble_enabled[port as usize] as i32
 }
 
 pub unsafe fn gmMainLib_SetRumbleEnabled(port: isize, enabled: bool) {
     melee_core::ct!("gmMainLib_SetRumbleEnabled");
+    melee_core::referee_native!(gmMainLib_SetRumbleEnabled, [I(port), I(enabled)], v, gmMainLib_SetRumbleEnabled(port, enabled)); // referee: entry hook (gen_entry_hooks.py)
     (*gmMainLib_GetGamePrefs()).rumble_enabled[port as usize] = enabled as u8;
 }
 
 pub unsafe fn gmMainLib_8015ED5C() -> i32 {
     melee_core::ct!("gmMainLib_8015ED5C");
+    melee_core::referee_native!(gmMainLib_8015ED5C, [], i, gmMainLib_8015ED5C()); // referee: entry hook (gen_entry_hooks.py)
     (*gmMainLib_804D3EE0).x1850.unk_14
 }
 
 pub unsafe fn gmMainLib_8015ED68(port: isize) {
     melee_core::ct!("gmMainLib_8015ED68");
+    melee_core::referee_native!(gmMainLib_8015ED68, [I(port)], v, gmMainLib_8015ED68(port)); // referee: entry hook (gen_entry_hooks.py)
     (*gmMainLib_804D3EE0).x1850.unk_14 = port as i32;
 }
 
 pub unsafe fn gmMainLib_8015ED74() -> u8 {
     melee_core::ct!("gmMainLib_8015ED74");
+    melee_core::referee_native!(gmMainLib_8015ED74, [], i, gmMainLib_8015ED74()); // referee: entry hook (gen_entry_hooks.py)
     (*gmMainLib_GetGamePrefs()).sound_balance as u8
 }
 
 pub unsafe fn gmMainLib_8015ED80(arg0: i8) {
     melee_core::ct!("gmMainLib_8015ED80");
+    melee_core::referee_native!(gmMainLib_8015ED80, [I(arg0)], v, gmMainLib_8015ED80(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*gmMainLib_GetGamePrefs()).sound_balance = arg0;
 }
 
@@ -960,6 +1025,7 @@ pub unsafe fn gmMainLib_8015EDC8() -> *mut gmm_x1868_1A8_t {
 
 pub unsafe fn gmMainLib_8015EDD4() -> i32 {
     melee_core::ct!("gmMainLib_8015EDD4");
+    melee_core::referee_native!(gmMainLib_8015EDD4, [], i, gmMainLib_8015EDD4()); // referee: entry hook (gen_entry_hooks.py)
     if ext::Mex_Enabled("unlock_sound_test") != 0 || ext::PcUnlockAll() != 0 {
         return 1;
     }
@@ -968,16 +1034,19 @@ pub unsafe fn gmMainLib_8015EDD4() -> i32 {
 
 pub unsafe fn gmMainLib_8015EDE4() {
     melee_core::ct!("gmMainLib_8015EDE4");
+    melee_core::referee_native!(gmMainLib_8015EDE4, [], v, gmMainLib_8015EDE4()); // referee: entry hook (gen_entry_hooks.py)
     (*save()).x186C |= 4;
 }
 
 pub unsafe fn gmMainLib_8015EDF8() {
     melee_core::ct!("gmMainLib_8015EDF8");
+    melee_core::referee_native!(gmMainLib_8015EDF8, [], v, gmMainLib_8015EDF8()); // referee: entry hook (gen_entry_hooks.py)
     (*save()).x186C &= !4;
 }
 
 pub unsafe fn gmMainLib_8015EE0C() -> i32 {
     melee_core::ct!("gmMainLib_8015EE0C");
+    melee_core::referee_native!(gmMainLib_8015EE0C, [], i, gmMainLib_8015EE0C()); // referee: entry hook (gen_entry_hooks.py)
     if ext::Mex_Enabled("unlock_score_display") != 0 || ext::PcUnlockAll() != 0 {
         return 1;
     }
@@ -986,16 +1055,19 @@ pub unsafe fn gmMainLib_8015EE0C() -> i32 {
 
 pub unsafe fn gmMainLib_8015EE1C() {
     melee_core::ct!("gmMainLib_8015EE1C");
+    melee_core::referee_native!(gmMainLib_8015EE1C, [], v, gmMainLib_8015EE1C()); // referee: entry hook (gen_entry_hooks.py)
     (*save()).x186C |= 1;
 }
 
 pub unsafe fn gmMainLib_8015EE30() {
     melee_core::ct!("gmMainLib_8015EE30");
+    melee_core::referee_native!(gmMainLib_8015EE30, [], v, gmMainLib_8015EE30()); // referee: entry hook (gen_entry_hooks.py)
     (*save()).x186C &= !1;
 }
 
 pub unsafe fn gmMainLib_8015EE44() -> i32 {
     melee_core::ct!("gmMainLib_8015EE44");
+    melee_core::referee_native!(gmMainLib_8015EE44, [], i, gmMainLib_8015EE44()); // referee: entry hook (gen_entry_hooks.py)
     if ext::Mex_Enabled("unlock_random_stage_select") != 0 || ext::PcUnlockAll() != 0 {
         return 1;
     }
@@ -1004,17 +1076,20 @@ pub unsafe fn gmMainLib_8015EE44() -> i32 {
 
 pub unsafe fn gmMainLib_8015EE54() {
     melee_core::ct!("gmMainLib_8015EE54");
+    melee_core::referee_native!(gmMainLib_8015EE54, [], v, gmMainLib_8015EE54()); // referee: entry hook (gen_entry_hooks.py)
     (*save()).x186C |= 2;
 }
 
 pub unsafe fn gmMainLib_8015EE68() {
     melee_core::ct!("gmMainLib_8015EE68");
+    melee_core::referee_native!(gmMainLib_8015EE68, [], v, gmMainLib_8015EE68()); // referee: entry hook (gen_entry_hooks.py)
     (*save()).x186C &= !2;
     (*gmMainLib_GetGamePrefs()).stage_mask = gmMainLib_DefaultGamePrefs.stage_mask;
 }
 
 pub unsafe fn gmMainLib_8015EE90() -> i32 {
     melee_core::ct!("gmMainLib_8015EE90");
+    melee_core::referee_native!(gmMainLib_8015EE90, [], i, gmMainLib_8015EE90()); // referee: entry hook (gen_entry_hooks.py)
     if ext::Mex_Enabled("unlock_all_star") != 0 || ext::PcUnlockAll() != 0 {
         return 1;
     }
@@ -1023,16 +1098,19 @@ pub unsafe fn gmMainLib_8015EE90() -> i32 {
 
 pub unsafe fn gmMainLib_8015EEA0() {
     melee_core::ct!("gmMainLib_8015EEA0");
+    melee_core::referee_native!(gmMainLib_8015EEA0, [], v, gmMainLib_8015EEA0()); // referee: entry hook (gen_entry_hooks.py)
     (*save()).x186C |= 8;
 }
 
 pub unsafe fn gmMainLib_8015EEB4() {
     melee_core::ct!("gmMainLib_8015EEB4");
+    melee_core::referee_native!(gmMainLib_8015EEB4, [], v, gmMainLib_8015EEB4()); // referee: entry hook (gen_entry_hooks.py)
     (*save()).x186C &= !8;
 }
 
 pub unsafe fn gmMainLib_8015EEC8() {
     melee_core::ct!("gmMainLib_8015EEC8");
+    melee_core::referee_native!(gmMainLib_8015EEC8, [], v, gmMainLib_8015EEC8()); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..SELKIND_COUNT as usize {
         let data = fighter_base().add(i);
         memzero(addr_of_mut!((*data).x7C), core::mem::size_of::<FighterData_x7C>());
@@ -1045,6 +1123,7 @@ pub unsafe fn gmMainLib_8015EEC8() {
 
 pub unsafe fn gmMainLib_8015EF30(stats: *mut GmStats) {
     melee_core::ct!("gmMainLib_8015EF30");
+    melee_core::referee_native!(gmMainLib_8015EF30, [R(stats, "GmStats")], v, gmMainLib_8015EF30(stats)); // referee: entry hook (gen_entry_hooks.py)
     (*stats).sd_count = 0;
     (*stats).attacks_hit = 0;
     (*stats).attacks_total = 0;
@@ -1068,6 +1147,7 @@ pub unsafe fn gmMainLib_8015EF30(stats: *mut GmStats) {
 
 pub unsafe fn InitializePersistentNameData(arg0: i32) {
     melee_core::ct!("InitializePersistentNameData");
+    melee_core::referee_native!(InitializePersistentNameData, [I(arg0)], v, InitializePersistentNameData(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let idx = arg0 as u8 as i32;
     let data = nametag_slot(gmMainLib_GetNameTagDataBanks(), idx);
     for i in 0..GM_NAMETAG_COUNT as usize {
@@ -1109,6 +1189,7 @@ unsafe fn ResetPersistentFighterData(i: i32) {
 
 pub unsafe fn gmMainLib_8015F150() {
     melee_core::ct!("gmMainLib_8015F150");
+    melee_core::referee_native!(gmMainLib_8015F150, [], v, gmMainLib_8015F150()); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..SELKIND_COUNT as i32 {
         ResetPersistentFighterData(i);
     }
@@ -1116,6 +1197,7 @@ pub unsafe fn gmMainLib_8015F150() {
 
 pub unsafe fn gmMainLib_8015F260() {
     melee_core::ct!("gmMainLib_8015F260");
+    melee_core::referee_native!(gmMainLib_8015F260, [], v, gmMainLib_8015F260()); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..GM_NAMETAG_COUNT as i32 {
         InitializePersistentNameData(i);
     }
@@ -1123,31 +1205,37 @@ pub unsafe fn gmMainLib_8015F260() {
 
 pub unsafe fn gmMainLib_8015F464() {
     melee_core::ct!("gmMainLib_8015F464");
+    melee_core::referee_native!(gmMainLib_8015F464, [], v, gmMainLib_8015F464()); // referee: entry hook (gen_entry_hooks.py)
     memzero(gmMainLib_8015ED98(), core::mem::size_of::<gmm_retval_ED98>());
 }
 
 pub unsafe fn gmMainLib_8015F490() {
     melee_core::ct!("gmMainLib_8015F490");
+    melee_core::referee_native!(gmMainLib_8015F490, [], v, gmMainLib_8015F490()); // referee: entry hook (gen_entry_hooks.py)
     memzero(gmMainLib_8015EDB0(), core::mem::size_of::<gmm_retval_EDB0>());
 }
 
 pub unsafe fn gmMainLib_8015F4BC() {
     melee_core::ct!("gmMainLib_8015F4BC");
+    melee_core::referee_native!(gmMainLib_8015F4BC, [], v, gmMainLib_8015F4BC()); // referee: entry hook (gen_entry_hooks.py)
     memzero(gmMainLib_8015EDBC(), core::mem::size_of::<gmm_retval_EDBC>());
 }
 
 pub unsafe fn gmMainLib_8015F4E8() -> u32 {
     melee_core::ct!("gmMainLib_8015F4E8");
+    melee_core::referee_native!(gmMainLib_8015F4E8, [], i, gmMainLib_8015F4E8()); // referee: entry hook (gen_entry_hooks.py)
     (*gmMainLib_GetGamePrefs()).deflicker as u32
 }
 
 pub unsafe fn gmMainLib_8015F4F4(arg0: u8) {
     melee_core::ct!("gmMainLib_8015F4F4");
+    melee_core::referee_native!(gmMainLib_8015F4F4, [I(arg0)], v, gmMainLib_8015F4F4(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*save()).x1CB0.deflicker = arg0;
 }
 
 pub unsafe fn gmMainLib_8015F500() {
     melee_core::ct!("gmMainLib_8015F500");
+    melee_core::referee_native!(gmMainLib_8015F500, [], v, gmMainLib_8015F500()); // referee: entry hook (gen_entry_hooks.py)
     let mode = if gmMainLib_8046B0F0.progressive != 0 {
         if gmMainLib_8015F4E8() != 0 { ext::gmMainLib_803D4A80() } else { ext::GXNtsc480Prog() }
     } else if gmMainLib_8015F4E8() != 0 {
@@ -1160,6 +1248,7 @@ pub unsafe fn gmMainLib_8015F500() {
 
 pub unsafe fn gmMainLib_8015F588(deflicker: bool) {
     melee_core::ct!("gmMainLib_8015F588");
+    melee_core::referee_native!(gmMainLib_8015F588, [I(deflicker)], v, gmMainLib_8015F588(deflicker)); // referee: entry hook (gen_entry_hooks.py)
     let mode = if gmMainLib_8046B0F0.progressive != 0 {
         if deflicker { ext::gmMainLib_803D4A80() } else { ext::GXNtsc480Prog() }
     } else if deflicker {
@@ -1172,6 +1261,7 @@ pub unsafe fn gmMainLib_8015F588(deflicker: bool) {
 
 pub unsafe fn gmMainLib_8015F600(arg0: i32, arg1: i32) {
     melee_core::ct!("gmMainLib_8015F600");
+    melee_core::referee_native!(gmMainLib_8015F600, [I(arg0), I(arg1)], v, gmMainLib_8015F600(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if arg0 == 1 {
         ResetAllPersistentFighterData();
         let s = save() as *mut u8;
@@ -1241,6 +1331,7 @@ pub unsafe fn gmMainLib_8015F600(arg0: i32, arg1: i32) {
 
 pub unsafe fn gmMainLib_8015FA34(arg0: i32) {
     melee_core::ct!("gmMainLib_8015FA34");
+    melee_core::referee_native!(gmMainLib_8015FA34, [I(arg0)], v, gmMainLib_8015FA34(arg0)); // referee: entry hook (gen_entry_hooks.py)
     for i in 1..9 {
         if (arg0 != 0 && arg0 != 2) || ext::lb_8001B6E0(i) != 0 {
             gmMainLib_8015F600(i, 0);
@@ -1261,6 +1352,7 @@ pub unsafe fn gmMainLib_8015FA34(arg0: i32) {
 
 pub unsafe fn gmMainLib_8015FB68() {
     melee_core::ct!("gmMainLib_8015FB68");
+    melee_core::referee_native!(gmMainLib_8015FB68, [], v, gmMainLib_8015FB68()); // referee: entry hook (gen_entry_hooks.py)
     (*save()).x186C = 0;
     ext::gm_8016505C();
     ext::gm_801647D0();
@@ -1294,6 +1386,7 @@ pub unsafe fn gmMainLib_MexApplyTournamentDefaults() {
 
 pub unsafe fn gmMainLib_8015FBA4() {
     melee_core::ct!("gmMainLib_8015FBA4");
+    melee_core::referee_native!(gmMainLib_8015FBA4, [], v, gmMainLib_8015FBA4()); // referee: entry hook (gen_entry_hooks.py)
     gmMainLib_MexApplyTournamentDefaults();
 
     memzero(gmMainLib_804D3EE0 as *mut u8, core::mem::size_of::<gmm_x0>());
@@ -1315,6 +1408,7 @@ pub unsafe fn gmMainLib_8015FBA4() {
 
 pub unsafe fn gmMainLib_8015FC74() -> i32 {
     melee_core::ct!("gmMainLib_8015FC74");
+    melee_core::referee_native!(gmMainLib_8015FC74, [], i, gmMainLib_8015FC74()); // referee: entry hook (gen_entry_hooks.py)
     let prev = gmMainLib_8046B0F0.x10;
     gmMainLib_8046B0F0.x10 = ext::lbTime_GetTimeInSeconds() as i32;
     gmMainLib_8046B0F0.x10 - prev
@@ -1322,6 +1416,7 @@ pub unsafe fn gmMainLib_8015FC74() -> i32 {
 
 pub unsafe fn gmMainLib_8015FCC0() {
     melee_core::ct!("gmMainLib_8015FCC0");
+    melee_core::referee_native!(gmMainLib_8015FCC0, [], v, gmMainLib_8015FCC0()); // referee: entry hook (gen_entry_hooks.py)
     let tmp = addr_of_mut!(gmMainLib_8046B0F0);
     (*tmp).skip_intro = if ext::OSGetResetCode() == 0x8000_0000 { 1 } else { 0 };
     (*tmp).resetting = 0;

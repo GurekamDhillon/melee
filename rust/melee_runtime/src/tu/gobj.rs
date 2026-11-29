@@ -75,6 +75,7 @@ pub(crate) unsafe fn ref_dec(o: *mut melee_types::HSD_Obj) -> bool {
 /// `HSD_GObj_80390C5C`: set `flags_1` on every proc of `gobj`.
 pub unsafe fn HSD_GObj_80390C5C(gobj: *mut HSD_GObj) {
     melee_core::ct!("HSD_GObj_80390C5C");
+    melee_core::referee_native!(HSD_GObj_80390C5C, [R(gobj, "HSD_GObj")], v, HSD_GObj_80390C5C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut p = (*gobj).proc;
     while !p.is_null() {
         (*p).set_flags_1(1);
@@ -85,6 +86,7 @@ pub unsafe fn HSD_GObj_80390C5C(gobj: *mut HSD_GObj) {
 /// `HSD_GObj_80390C84`: clear `flags_1` on every proc of `gobj`.
 pub unsafe fn HSD_GObj_80390C84(gobj: *mut HSD_GObj) {
     melee_core::ct!("HSD_GObj_80390C84");
+    melee_core::referee_native!(HSD_GObj_80390C84, [R(gobj, "HSD_GObj")], v, HSD_GObj_80390C84(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut p = (*gobj).proc;
     while !p.is_null() {
         (*p).set_flags_1(0);
@@ -95,6 +97,7 @@ pub unsafe fn HSD_GObj_80390C84(gobj: *mut HSD_GObj) {
 /// `HSD_GObj_80390CAC`: clear `flags_2` on every proc of `gobj`.
 pub unsafe fn HSD_GObj_80390CAC(gobj: *mut HSD_GObj) {
     melee_core::ct!("HSD_GObj_80390CAC");
+    melee_core::referee_native!(HSD_GObj_80390CAC, [R(gobj, "HSD_GObj")], v, HSD_GObj_80390CAC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut p = (*gobj).proc;
     while !p.is_null() {
         (*p).set_flags_2(0);
@@ -105,6 +108,7 @@ pub unsafe fn HSD_GObj_80390CAC(gobj: *mut HSD_GObj) {
 /// `HSD_GObj_80390CD4`: stamp `flags_3` of every proc of `gobj` with the frame phase.
 pub unsafe fn HSD_GObj_80390CD4(gobj: *mut HSD_GObj) {
     melee_core::ct!("HSD_GObj_80390CD4");
+    melee_core::referee_native!(HSD_GObj_80390CD4, [R(gobj, "HSD_GObj")], v, HSD_GObj_80390CD4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut p = (*gobj).proc;
     while !p.is_null() {
         (*p).set_flags_3(HSD_GObj_804D783C as u8);
@@ -159,6 +163,7 @@ unsafe fn slow_proc(t0: std::time::Instant, pri: i32, gobj: *mut HSD_GObj, cb: u
 
 pub unsafe fn HSD_GObj_RunProcs() {
     melee_core::ct!("HSD_GObj_RunProcs");
+    melee_core::referee_native!(HSD_GObj_RunProcs, [], v, HSD_GObj_RunProcs()); // referee: entry hook (gen_entry_hooks.py)
     let var_r31: u64 = if !HSD_GObjLibInitData.unk_2.is_null() { *HSD_GObjLibInitData.unk_2 } else { 0 };
     HSD_GObj_804D783C += 1;
     if HSD_GObj_804D783C > 2 {
@@ -238,6 +243,7 @@ pub unsafe fn HSD_GObj_RunProcs() {
 /// `HSD_GObj_80390EB8` (`GObj_GetFlagFromArray`).
 pub fn HSD_GObj_80390EB8(i: i32) -> u32 {
     melee_core::ct!("HSD_GObj_80390EB8");
+    melee_core::referee_native!(HSD_GObj_80390EB8, [I(i)], i, HSD_GObj_80390EB8(i)); // referee: entry hook (gen_entry_hooks.py)
     const HSD_GOBJ_804085F0: [u32; 4] = [1, 4, 2, 0];
     HSD_GOBJ_804085F0[i as usize]
 }
@@ -246,6 +252,7 @@ pub fn HSD_GObj_80390EB8(i: i32) -> u32 {
 /// camera `gobj` selects (`gxlink_prios`), for each camera index set in `mask`.
 pub unsafe fn HSD_GObj_80390ED0(gobj: *mut HSD_GObj, mut mask: u32) {
     melee_core::ct!("HSD_GObj_80390ED0");
+    melee_core::referee_native!(HSD_GObj_80390ED0, [R(gobj, "HSD_GObj"), I(mask)], v, HSD_GObj_80390ED0(gobj, mask)); // referee: entry hook (gen_entry_hooks.py)
     let mut i = 0i32;
     if let Some(f) = HSD_RandRenderBegin {
         f();
@@ -281,6 +288,7 @@ pub unsafe fn HSD_GObj_80390ED0(gobj: *mut HSD_GObj, mut mask: u32) {
 
 pub unsafe fn HSD_GObj_80390FC0() {
     melee_core::ct!("HSD_GObj_80390FC0");
+    melee_core::referee_native!(HSD_GObj_80390FC0, [], v, HSD_GObj_80390FC0()); // referee: entry hook (gen_entry_hooks.py)
     if let Some(f) = HSD_RandRenderBegin {
         f();
     }

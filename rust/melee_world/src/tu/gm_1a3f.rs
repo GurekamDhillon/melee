@@ -10,11 +10,13 @@ use crate::gm::{state_machine};
 /// `gm_GetCurrentGameMode()`.
 pub fn gm_GetCurrentGameMode() -> u8 {
     melee_core::ct!("gm_GetCurrentGameMode");
+    melee_core::referee_native!(gm_GetCurrentGameMode, [], i, gm_GetCurrentGameMode()); // referee: entry hook (gen_entry_hooks.py)
     unsafe { state_machine.routing.curr_mode }
 }
 
 /// `gm_GetPreviousGameMode()`.
 pub fn gm_GetPreviousGameMode() -> u8 {
     melee_core::ct!("gm_GetPreviousGameMode");
+    melee_core::referee_native!(gm_GetPreviousGameMode, [], i, gm_GetPreviousGameMode()); // referee: entry hook (gen_entry_hooks.py)
     unsafe { state_machine.routing.prev_mode }
 }

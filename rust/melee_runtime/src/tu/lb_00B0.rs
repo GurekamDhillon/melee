@@ -204,6 +204,7 @@ unsafe fn HSD_LObjGetNext(l: *mut HSD_LObj) -> *mut HSD_LObj {
 
 pub unsafe fn lb_8000B074(jobj: *mut HSD_JObj) -> bool {
     melee_core::ct!("lb_8000B074");
+    melee_core::referee_native!(lb_8000B074, [R(jobj, "HSD_JObj")], i, lb_8000B074(jobj)); // referee: entry hook (gen_entry_hooks.py)
     let aobj = (*jobj).aobj;
     !aobj.is_null() && (*aobj).flags & AOBJ_NO_ANIM == 0
 }
@@ -237,16 +238,19 @@ unsafe fn tree_any(mut jobj: *mut HSD_JObj, hit: impl Fn(u32) -> bool) -> bool {
 
 pub unsafe fn lb_8000B09C(jobj: *mut HSD_JObj) -> bool {
     melee_core::ct!("lb_8000B09C");
+    melee_core::referee_native!(lb_8000B09C, [R(jobj, "HSD_JObj")], i, lb_8000B09C(jobj)); // referee: entry hook (gen_entry_hooks.py)
     tree_any(jobj, |f| f & AOBJ_NO_ANIM == 0)
 }
 
 pub unsafe fn lb_8000B134(jobj: *mut HSD_JObj) -> bool {
     melee_core::ct!("lb_8000B134");
+    melee_core::referee_native!(lb_8000B134, [R(jobj, "HSD_JObj")], i, lb_8000B134(jobj)); // referee: entry hook (gen_entry_hooks.py)
     tree_any(jobj, |f| f & AOBJ_REWINDED != 0)
 }
 
 pub unsafe fn lb_8000B1CC(arg0: *mut HSD_JObj, pos0: *mut Vec, pos1: *mut Vec) {
     melee_core::ct!("lb_8000B1CC");
+    melee_core::referee_native!(lb_8000B1CC, [R(arg0, "HSD_JObj"), P(pos0, 12), P(pos1, 12)], v, lb_8000B1CC(arg0, pos0, pos1)); // referee: entry hook (gen_entry_hooks.py)
     let mut r: Quaternion = core::mem::zeroed();
     let mut s: Vec = core::mem::zeroed();
     if arg0.is_null() {
@@ -365,12 +369,14 @@ pub unsafe extern "C" fn lb_8000B9D8(jobj: *mut HSD_JObj, arg1: *mut *mut f32, a
 
 pub unsafe fn lb_8000BA0C(jobj: *mut HSD_JObj, mut arg8: f32) {
     melee_core::ct!("lb_8000BA0C");
+    melee_core::referee_native!(lb_8000BA0C, [R(jobj, "HSD_JObj"), F(arg8)], v, lb_8000BA0C(jobj, arg8)); // referee: entry hook (gen_entry_hooks.py)
     let mut sp10: *mut f32 = &mut arg8;
     ext::HSD_JObjWalkTree(jobj, Some(lb_8000B9D8), &mut sp10);
 }
 
 pub unsafe fn lbDObjSetRateAll(dobj: *mut HSD_DObj, val: f32) {
     melee_core::ct!("lbDObjSetRateAll");
+    melee_core::referee_native!(lbDObjSetRateAll, [R(dobj, "HSD_DObj"), F(val)], v, lbDObjSetRateAll(dobj, val)); // referee: entry hook (gen_entry_hooks.py)
     if dobj.is_null() {
         return;
     }
@@ -402,6 +408,7 @@ pub unsafe fn lbDObjSetRateAll(dobj: *mut HSD_DObj, val: f32) {
 /// (exact copy of the above, but with HSD_AObjReqAnim)
 pub unsafe fn lbDObjReqAnimAll(dobj: *mut HSD_DObj, val: f32) {
     melee_core::ct!("lbDObjReqAnimAll");
+    melee_core::referee_native!(lbDObjReqAnimAll, [R(dobj, "HSD_DObj"), F(val)], v, lbDObjReqAnimAll(dobj, val)); // referee: entry hook (gen_entry_hooks.py)
     if dobj.is_null() {
         return;
     }
@@ -451,6 +458,7 @@ pub unsafe fn lbFindJObjWithAObj(jobj: *mut HSD_JObj) -> *mut HSD_JObj {
 
 pub unsafe fn lbGetJObjFramerate(jobj: *mut HSD_JObj) -> f32 {
     melee_core::ct!("lbGetJObjFramerate");
+    melee_core::referee_native!(lbGetJObjFramerate, [R(jobj, "HSD_JObj")], f, lbGetJObjFramerate(jobj)); // referee: entry hook (gen_entry_hooks.py)
     let jobj = lbFindJObjWithAObj(jobj);
     if !jobj.is_null() {
         return (*(*jobj).aobj).framerate;
@@ -460,6 +468,7 @@ pub unsafe fn lbGetJObjFramerate(jobj: *mut HSD_JObj) -> f32 {
 
 pub unsafe fn lbGetJObjCurrFrame(jobj: *mut HSD_JObj) -> f32 {
     melee_core::ct!("lbGetJObjCurrFrame");
+    melee_core::referee_native!(lbGetJObjCurrFrame, [R(jobj, "HSD_JObj")], f, lbGetJObjCurrFrame(jobj)); // referee: entry hook (gen_entry_hooks.py)
     let jobj = lbFindJObjWithAObj(jobj);
     if !jobj.is_null() {
         return (*(*jobj).aobj).curr_frame;
@@ -469,6 +478,7 @@ pub unsafe fn lbGetJObjCurrFrame(jobj: *mut HSD_JObj) -> f32 {
 
 pub unsafe fn lbGetJObjEndFrame(jobj: *mut HSD_JObj) -> f32 {
     melee_core::ct!("lbGetJObjEndFrame");
+    melee_core::referee_native!(lbGetJObjEndFrame, [R(jobj, "HSD_JObj")], f, lbGetJObjEndFrame(jobj)); // referee: entry hook (gen_entry_hooks.py)
     let jobj = lbFindJObjWithAObj(jobj);
     if !jobj.is_null() {
         return (*(*jobj).aobj).end_frame;
@@ -497,6 +507,7 @@ pub unsafe fn lb_8000BECC(animjoint: *mut HSD_AnimJoint) -> *mut HSD_AnimJoint {
 
 pub unsafe fn lb_8000BFF0(animjoint: *mut HSD_AnimJoint) -> f32 {
     melee_core::ct!("lb_8000BFF0");
+    melee_core::referee_native!(lb_8000BFF0, [R(animjoint, "HSD_AnimJoint")], f, lb_8000BFF0(animjoint)); // referee: entry hook (gen_entry_hooks.py)
     let animjoint = lb_8000BECC(animjoint);
     if !animjoint.is_null() {
         return (*(*animjoint).aobjdesc).end_frame;
@@ -514,6 +525,7 @@ pub unsafe fn lb_8000C07C(jobj: *mut HSD_JObj, i: i32, arg3: *mut *mut HSD_AnimJ
 
 pub unsafe fn lb_8000C0E8(jobj: *mut HSD_JObj, i: i32, arg2: *mut DynamicModelDesc) {
     melee_core::ct!("lb_8000C0E8");
+    melee_core::referee_native!(lb_8000C0E8, [R(jobj, "HSD_JObj"), I(i), R(arg2, "DynamicModelDesc")], v, lb_8000C0E8(jobj, i, arg2)); // referee: entry hook (gen_entry_hooks.py)
     lb_8000C07C(jobj, i, (*arg2).anims, (*arg2).matanims, (*arg2).shapeanims);
 }
 
@@ -529,6 +541,7 @@ pub unsafe fn memzero(mem: *mut c_void, mut size: i32) {
 
 pub unsafe fn lb_8000C1C0(jobj: *mut HSD_JObj, constraint: *mut HSD_JObj) {
     melee_core::ct!("lb_8000C1C0");
+    melee_core::referee_native!(lb_8000C1C0, [R(jobj, "HSD_JObj"), R(constraint, "HSD_JObj")], v, lb_8000C1C0(jobj, constraint)); // referee: entry hook (gen_entry_hooks.py)
     let robj = ext::HSD_RObjAlloc();
     ext::HSD_RObjSetFlags(robj, 0x9000_0001);
     ext::HSD_RObjSetConstraintObj(robj, constraint as *mut c_void);
@@ -537,6 +550,7 @@ pub unsafe fn lb_8000C1C0(jobj: *mut HSD_JObj, constraint: *mut HSD_JObj) {
 
 pub unsafe fn lb_8000C228(jobj: *mut HSD_JObj, constraint: *mut HSD_JObj) {
     melee_core::ct!("lb_8000C228");
+    melee_core::referee_native!(lb_8000C228, [R(jobj, "HSD_JObj"), R(constraint, "HSD_JObj")], v, lb_8000C228(jobj, constraint)); // referee: entry hook (gen_entry_hooks.py)
     let robj = ext::HSD_RObjAlloc();
     ext::HSD_RObjSetFlags(robj, 0x9000_0002);
     ext::HSD_RObjSetConstraintObj(robj, constraint as *mut c_void);
@@ -545,6 +559,7 @@ pub unsafe fn lb_8000C228(jobj: *mut HSD_JObj, constraint: *mut HSD_JObj) {
 
 pub unsafe fn lb_8000C290(jobj: *mut HSD_JObj, constraint: *mut HSD_JObj) {
     melee_core::ct!("lb_8000C290");
+    melee_core::referee_native!(lb_8000C290, [R(jobj, "HSD_JObj"), R(constraint, "HSD_JObj")], v, lb_8000C290(jobj, constraint)); // referee: entry hook (gen_entry_hooks.py)
     let robj = ext::HSD_RObjAlloc();
     ext::HSD_RObjSetFlags(robj, 0x9000_0004);
     ext::HSD_RObjSetConstraintObj(robj, constraint as *mut c_void);
@@ -553,6 +568,7 @@ pub unsafe fn lb_8000C290(jobj: *mut HSD_JObj, constraint: *mut HSD_JObj) {
 
 pub unsafe fn lb_8000C2F8(jobj: *mut HSD_JObj, constraint: *mut HSD_JObj) {
     melee_core::ct!("lb_8000C2F8");
+    melee_core::referee_native!(lb_8000C2F8, [R(jobj, "HSD_JObj"), R(constraint, "HSD_JObj")], v, lb_8000C2F8(jobj, constraint)); // referee: entry hook (gen_entry_hooks.py)
     lb_8000C1C0(jobj, constraint);
     lb_8000C290(jobj, constraint);
 }
@@ -567,6 +583,7 @@ pub unsafe fn robj_next(robj: *mut HSD_RObj) -> *mut HSD_RObj {
 
 pub unsafe fn lb_8000C390(jobj: *mut HSD_JObj) {
     melee_core::ct!("lb_8000C390");
+    melee_core::referee_native!(lb_8000C390, [R(jobj, "HSD_JObj")], v, lb_8000C390(jobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut cur = HSD_JObjGetRObj(jobj);
     loop {
         cur = ext::HSD_RObjGetByType(cur, REFTYPE_JOBJ, 0);
@@ -582,6 +599,7 @@ pub unsafe fn lb_8000C390(jobj: *mut HSD_JObj) {
 
 pub unsafe fn lb_8000C420(jobj: *mut HSD_JObj, flags: u32, limit: f32) {
     melee_core::ct!("lb_8000C420");
+    melee_core::referee_native!(lb_8000C420, [R(jobj, "HSD_JObj"), I(flags), F(limit)], v, lb_8000C420(jobj, flags, limit)); // referee: entry hook (gen_entry_hooks.py)
     let robj = ext::HSD_RObjAlloc();
     ext::HSD_RObjSetFlags(robj, flags | 0xA000_0000);
     if !robj.is_null() {
@@ -592,6 +610,7 @@ pub unsafe fn lb_8000C420(jobj: *mut HSD_JObj, flags: u32, limit: f32) {
 
 pub unsafe fn lb_8000C490(jobj1: *mut HSD_JObj, jobj2: *mut HSD_JObj, arg2: *mut HSD_JObj, arg8: f32, arg9: f32) {
     melee_core::ct!("lb_8000C490");
+    melee_core::referee_native!(lb_8000C490, [R(jobj1, "HSD_JObj"), R(jobj2, "HSD_JObj"), R(arg2, "HSD_JObj"), F(arg8), F(arg9)], v, lb_8000C490(jobj1, jobj2, arg2, arg8, arg9)); // referee: entry hook (gen_entry_hooks.py)
     let (j1, j2, a2) = (&mut *jobj1, &mut *jobj2, &mut *arg2);
     let mut sp60: Vec = core::mem::zeroed();
     let mut sp54: Vec = core::mem::zeroed();
@@ -662,6 +681,7 @@ pub unsafe fn lb_8000C490(jobj1: *mut HSD_JObj, jobj2: *mut HSD_JObj, arg2: *mut
 
 pub unsafe fn lbCopyJObjSRT(src: *mut HSD_JObj, dst: *mut HSD_JObj) {
     melee_core::ct!("lbCopyJObjSRT");
+    melee_core::referee_native!(lbCopyJObjSRT, [R(src, "HSD_JObj"), R(dst, "HSD_JObj")], v, lbCopyJObjSRT(src, dst)); // referee: entry hook (gen_entry_hooks.py)
     (*dst).rotate = (*src).rotate;
     (*dst).scale = (*src).scale;
     (*dst).translate = (*src).translate;
@@ -768,16 +788,19 @@ pub unsafe fn lbGetFreeColorRegImpl(i0: i32, mut tevdesc: *mut HSD_TevDesc, mut 
 
 pub unsafe fn lbGetFreeColorRegister(i0: i32, mobj: *mut HSD_MObj, texp: *mut HSD_TExp) -> i32 {
     melee_core::ct!("lbGetFreeColorRegister");
+    melee_core::referee_native!(lbGetFreeColorRegister, [I(i0), R(mobj, "HSD_MObj"), R(texp, "HSD_TExp")], i, lbGetFreeColorRegister(i0, mobj, texp)); // referee: entry hook (gen_entry_hooks.py)
     lbGetFreeColorRegImpl(i0, &mut (*(*mobj).tevdesc).desc, (*mobj).texp, texp)
 }
 
 pub fn lb_8000CC8C(i: i32) -> i32 {
     melee_core::ct!("lb_8000CC8C");
+    melee_core::referee_native!(lb_8000CC8C, [I(i)], i, lb_8000CC8C(i)); // referee: entry hook (gen_entry_hooks.py)
     lb_803B9FC0[i as usize]
 }
 
 pub fn lb_8000CCA4(i: i32) -> i32 {
     melee_core::ct!("lb_8000CCA4");
+    melee_core::referee_native!(lb_8000CCA4, [I(i)], i, lb_8000CCA4(i)); // referee: entry hook (gen_entry_hooks.py)
     lb_803B9FE0[i as usize]
 }
 
@@ -801,16 +824,19 @@ pub unsafe fn lbGetFreeAlphaRegImpl(i0: i32, mut cur: *mut HSD_TevDesc, arg2: *m
 
 pub unsafe fn lbGetFreeAlphaRegister(i0: i32, mobj: *mut HSD_MObj, texp: *mut HSD_TExp) -> i32 {
     melee_core::ct!("lbGetFreeAlphaRegister");
+    melee_core::referee_native!(lbGetFreeAlphaRegister, [I(i0), R(mobj, "HSD_MObj"), R(texp, "HSD_TExp")], i, lbGetFreeAlphaRegister(i0, mobj, texp)); // referee: entry hook (gen_entry_hooks.py)
     lbGetFreeAlphaRegImpl(i0, &mut (*(*mobj).tevdesc).desc, (*mobj).texp, texp)
 }
 
 pub fn lb_8000CD90(i: i32) -> i32 {
     melee_core::ct!("lb_8000CD90");
+    melee_core::referee_native!(lb_8000CD90, [I(i)], i, lb_8000CD90(i)); // referee: entry hook (gen_entry_hooks.py)
     lb_803BA000[i as usize]
 }
 
 pub fn lb_8000CDA8(i: i32) -> i32 {
     melee_core::ct!("lb_8000CDA8");
+    melee_core::referee_native!(lb_8000CDA8, [I(i)], i, lb_8000CDA8(i)); // referee: entry hook (gen_entry_hooks.py)
     lb_803BA020[i as usize]
 }
 
@@ -828,6 +854,7 @@ pub unsafe fn lb_8000CDC0(mut cur: *mut HSD_LObj) -> *mut HSD_LObj {
 
 pub unsafe fn lb_8000CE30(dobj: *mut HSD_DObj, next: *mut HSD_DObj) {
     melee_core::ct!("lb_8000CE30");
+    melee_core::referee_native!(lb_8000CE30, [R(dobj, "HSD_DObj"), R(next, "HSD_DObj")], v, lb_8000CE30(dobj, next)); // referee: entry hook (gen_entry_hooks.py)
     if !dobj.is_null() {
         (*dobj).next = next;
     }
@@ -835,6 +862,7 @@ pub unsafe fn lb_8000CE30(dobj: *mut HSD_DObj, next: *mut HSD_DObj) {
 
 pub unsafe fn lb_8000CE40(jobj: *mut HSD_JObj, dobj: *mut HSD_DObj) {
     melee_core::ct!("lb_8000CE40");
+    melee_core::referee_native!(lb_8000CE40, [R(jobj, "HSD_JObj"), R(dobj, "HSD_DObj")], v, lb_8000CE40(jobj, dobj)); // referee: entry hook (gen_entry_hooks.py)
     if !jobj.is_null() {
         (*jobj).u.dobj = dobj;
     }

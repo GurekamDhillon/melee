@@ -108,6 +108,7 @@ pub const pad_bit: [u32; 4] = [PAD_CHAN0_BIT, PAD_CHAN1_BIT, PAD_CHAN2_BIT, PAD_
 /// `HSD_PadGetRawQueueCount`.
 pub fn HSD_PadGetRawQueueCount() -> u8 {
     melee_core::ct!("HSD_PadGetRawQueueCount");
+    melee_core::referee_native!(HSD_PadGetRawQueueCount, [], i, HSD_PadGetRawQueueCount()); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let intr = ext::OSDisableInterrupts();
         let queue_count = HSD_PadLibData.qcount;
@@ -119,6 +120,7 @@ pub fn HSD_PadGetRawQueueCount() -> u8 {
 /// `HSD_PadGetResetSwitch`.
 pub fn HSD_PadGetResetSwitch() -> i32 {
     melee_core::ct!("HSD_PadGetResetSwitch");
+    melee_core::referee_native!(HSD_PadGetResetSwitch, [], i, HSD_PadGetResetSwitch()); // referee: entry hook (gen_entry_hooks.py)
     unsafe { (HSD_PadLibData.reset_switch != 0) as i32 }
 }
 
@@ -142,6 +144,7 @@ unsafe fn queue_stat(p: *mut PadLibData, idx: u8) -> *mut PADStatus {
 /// `HSD_PadRenewRawStatus`.
 pub unsafe fn HSD_PadRenewRawStatus(err_check: bool) {
     melee_core::ct!("HSD_PadRenewRawStatus");
+    melee_core::referee_native!(HSD_PadRenewRawStatus, [I(err_check)], v, HSD_PadRenewRawStatus(err_check)); // referee: entry hook (gen_entry_hooks.py)
     let p: *mut PadLibData = &mut HSD_PadLibData;
     let mut now = HSD_PadData::zeroed();
 
@@ -413,6 +416,7 @@ unsafe fn HSD_PadCrossDir(mp: &mut HSD_PadStatus) {
 /// `HSD_PadRenewMasterStatus` (TARGET_PC build).
 pub unsafe fn HSD_PadRenewMasterStatus() {
     melee_core::ct!("HSD_PadRenewMasterStatus");
+    melee_core::referee_native!(HSD_PadRenewMasterStatus, [], v, HSD_PadRenewMasterStatus()); // referee: entry hook (gen_entry_hooks.py)
     let p: *mut PadLibData = &mut HSD_PadLibData;
     let mut rbpad: [PADStatus; 4] = core::mem::zeroed();
     let mut labpad: [PADStatus; 4] = core::mem::zeroed();
@@ -608,18 +612,21 @@ unsafe fn renew_from_master(dst: &mut [HSD_PadStatus; 4]) {
 /// `HSD_PadRenewCopyStatus`.
 pub unsafe fn HSD_PadRenewCopyStatus() {
     melee_core::ct!("HSD_PadRenewCopyStatus");
+    melee_core::referee_native!(HSD_PadRenewCopyStatus, [], v, HSD_PadRenewCopyStatus()); // referee: entry hook (gen_entry_hooks.py)
     renew_from_master(&mut HSD_PadCopyStatus);
 }
 
 /// `HSD_PadRenewGameStatus`.
 pub unsafe fn HSD_PadRenewGameStatus() {
     melee_core::ct!("HSD_PadRenewGameStatus");
+    melee_core::referee_native!(HSD_PadRenewGameStatus, [], v, HSD_PadRenewGameStatus()); // referee: entry hook (gen_entry_hooks.py)
     renew_from_master(&mut HSD_PadGameStatus);
 }
 
 /// `HSD_PadRenewStatus`.
 pub unsafe fn HSD_PadRenewStatus() {
     melee_core::ct!("HSD_PadRenewStatus");
+    melee_core::referee_native!(HSD_PadRenewStatus, [], v, HSD_PadRenewStatus()); // referee: entry hook (gen_entry_hooks.py)
     HSD_PadRenewRawStatus(false);
     HSD_PadRenewMasterStatus();
     HSD_PadRenewCopyStatus();
@@ -629,6 +636,7 @@ pub unsafe fn HSD_PadRenewStatus() {
 /// `HSD_PadReset`.
 pub unsafe fn HSD_PadReset() {
     melee_core::ct!("HSD_PadReset");
+    melee_core::referee_native!(HSD_PadReset, [], v, HSD_PadReset()); // referee: entry hook (gen_entry_hooks.py)
     let p: *mut PadLibData = &mut HSD_PadLibData;
     let intr = ext::OSDisableInterrupts();
 
@@ -646,6 +654,7 @@ pub unsafe fn HSD_PadReset() {
 /// `HSD_PadInit`.
 pub unsafe fn HSD_PadInit(qnum: u8, queue: *mut HSD_PadData, nb_list: u16, listdatap: *mut HSD_PadRumbleListData) {
     melee_core::ct!("HSD_PadInit");
+    melee_core::referee_native!(HSD_PadInit, [I(qnum), R(queue, "HSD_PadData"), I(nb_list), R(listdatap, "HSD_PadRumbleListData")], v, HSD_PadInit(qnum, queue, nb_list, listdatap)); // referee: entry hook (gen_entry_hooks.py)
     let p: *mut PadLibData = &mut HSD_PadLibData;
     *p = default_libinfo_data();
     (*p).qnum = qnum;

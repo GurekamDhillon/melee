@@ -301,6 +301,7 @@ pub unsafe fn fn_8016AE60() -> *mut lbl_8046B488_t {
 
 pub unsafe fn gm_8016AE94() -> f32 {
     melee_core::ct!("gm_8016AE94");
+    melee_core::referee_native!(gm_8016AE94, [], f, gm_8016AE94()); // referee: entry hook (gen_entry_hooks.py)
     (*gmVs_GetSceneController()).state.unk_34
 }
 
@@ -311,6 +312,7 @@ pub unsafe fn gm_8016AEA4() -> u64 {
 
 pub unsafe fn gm_8016AEB8() -> i32 {
     melee_core::ct!("gm_8016AEB8");
+    melee_core::referee_native!(gm_8016AEB8, [], i, gm_8016AEB8()); // referee: entry hook (gen_entry_hooks.py)
     (*gm_GetStartMeleeRules()).it_kind
 }
 
@@ -319,6 +321,7 @@ pub unsafe fn gm_8016AEB8() -> i32 {
 
 pub unsafe fn gm_8016AEFC() -> u16 {
     melee_core::ct!("gm_8016AEFC");
+    melee_core::referee_native!(gm_8016AEFC, [], i, gm_8016AEFC()); // referee: entry hook (gen_entry_hooks.py)
     (*gmVs_GetSceneController()).state.unk_2C
 }
 
@@ -326,11 +329,13 @@ pub unsafe fn gm_8016AEFC() -> u16 {
 
 pub unsafe fn gm_GetStKind() -> u16 {
     melee_core::ct!("gm_GetStKind");
+    melee_core::referee_native!(gm_GetStKind, [], i, gm_GetStKind()); // referee: entry hook (gen_entry_hooks.py)
     (*gm_GetStartMeleeRules()).stkind
 }
 
 pub unsafe fn gm_8016B014() -> bool {
     melee_core::ct!("gm_8016B014");
+    melee_core::referee_native!(gm_8016B014, [], i, gm_8016B014()); // referee: entry hook (gen_entry_hooks.py)
     if (*gm_GetStartMeleeRules()).x4_2() != 0 && !ext::gm_8016A1F8() {
         let mut i: i32 = 1;
         while i < 6 {
@@ -349,22 +354,26 @@ pub unsafe fn gm_8016B014() -> bool {
 
 pub unsafe fn gm_8016B094() -> bool {
     melee_core::ct!("gm_8016B094");
+    melee_core::referee_native!(gm_8016B094, [], i, gm_8016B094()); // referee: entry hook (gen_entry_hooks.py)
     (*gm_GetStartMeleeRules()).match_kind() == 1
 }
 
 pub unsafe fn gm_8016B0B4() -> bool {
     melee_core::ct!("gm_8016B0B4");
+    melee_core::referee_native!(gm_8016B0B4, [], i, gm_8016B0B4()); // referee: entry hook (gen_entry_hooks.py)
     (*gm_GetStartMeleeRules()).match_kind() == 2
 }
 
 pub unsafe fn gm_8016B0D4() -> i32 {
     melee_core::ct!("gm_8016B0D4");
+    melee_core::referee_native!(gm_8016B0D4, [], i, gm_8016B0D4()); // referee: entry hook (gen_entry_hooks.py)
     (*gm_GetStartMeleeRules()).friendly_fire() as i32
 }
 
 
 pub unsafe fn gm_8016B0FC() -> i32 {
     melee_core::ct!("gm_8016B0FC");
+    melee_core::referee_native!(gm_8016B0FC, [], i, gm_8016B0FC()); // referee: entry hook (gen_entry_hooks.py)
     (*gm_GetStartMeleeRules()).single_button() as i32
 }
 
@@ -372,11 +381,13 @@ pub unsafe fn gm_8016B0FC() -> i32 {
 
 pub unsafe fn fn_8016B138() {
     melee_core::ct!("fn_8016B138");
+    melee_core::referee_native!(fn_8016B138, [], v, fn_8016B138()); // referee: entry hook (gen_entry_hooks.py)
     (*gm_GetStartMeleeRules()).is_teams = 0;
 }
 
 pub unsafe fn gm_8016B14C() -> bool {
     melee_core::ct!("gm_8016B14C");
+    melee_core::referee_native!(gm_8016B14C, [], i, gm_8016B14C()); // referee: entry hook (gen_entry_hooks.py)
     (*gm_GetStartMeleeRules()).is_teams == 0
 }
 
@@ -385,17 +396,20 @@ pub unsafe fn gm_8016B14C() -> bool {
 
 pub unsafe fn gm_8016B1C4() -> i32 {
     melee_core::ct!("gm_8016B1C4");
+    melee_core::referee_native!(gm_8016B1C4, [], i, gm_8016B1C4()); // referee: entry hook (gen_entry_hooks.py)
     (*gm_GetStartMeleeRules()).x5_2() as i32
 }
 
 
 pub unsafe fn gm_8016B1EC() -> bool {
     melee_core::ct!("gm_8016B1EC");
+    melee_core::referee_native!(gm_8016B1EC, [], i, gm_8016B1EC()); // referee: entry hook (gen_entry_hooks.py)
     (*gmVs_GetSceneController()).state.unk_0 == 0
 }
 
 pub unsafe fn gm_8016B204() -> bool {
     melee_core::ct!("gm_8016B204");
+    melee_core::referee_native!(gm_8016B204, [], i, gm_8016B204()); // referee: entry hook (gen_entry_hooks.py)
     let rules = gm_GetStartMeleeRules();
     if (*rules).time_limit == 0 || (*rules).timer_enabled() == 0 {
         return true;
@@ -406,6 +420,7 @@ pub unsafe fn gm_8016B204() -> bool {
 
 pub unsafe fn gm_8016B248() -> f32 {
     melee_core::ct!("gm_8016B248");
+    melee_core::referee_native!(gm_8016B248, [], f, gm_8016B248()); // referee: entry hook (gen_entry_hooks.py)
     (*gm_GetStartMeleeRules()).x30
 }
 
@@ -418,41 +433,49 @@ unsafe fn seconds_to_ticks(sec: f32) -> u64 {
 
 pub unsafe fn gm_SetGameSpeed(speed: f32) {
     melee_core::ct!("gm_SetGameSpeed");
+    melee_core::referee_native!(gm_SetGameSpeed, [F(speed)], v, gm_SetGameSpeed(speed)); // referee: entry hook (gen_entry_hooks.py)
     ext::lb_80019880(seconds_to_ticks(1.0f32 / 60.0f32 / speed));
 }
 
 pub unsafe fn gm_ResetGameSpeed() {
     melee_core::ct!("gm_ResetGameSpeed");
+    melee_core::referee_native!(gm_ResetGameSpeed, [], v, gm_ResetGameSpeed()); // referee: entry hook (gen_entry_hooks.py)
     ext::lb_80019880(seconds_to_ticks(1.0f32 / 60.0f32 / controller.start.game_speed));
 }
 
 pub unsafe fn gm_8016B328() {
     melee_core::ct!("gm_8016B328");
+    melee_core::referee_native!(gm_8016B328, [], v, gm_8016B328()); // referee: entry hook (gen_entry_hooks.py)
     (*gmVs_GetSceneController()).state.terminate_match = 1;
 }
 
 pub unsafe fn gm_8016B33C(arg0: i32) {
     melee_core::ct!("gm_8016B33C");
+    melee_core::referee_native!(gm_8016B33C, [I(arg0)], v, gm_8016B33C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*gmVs_GetSceneController()).state.unk_B = (arg0 + 1) as u8;
 }
 
 pub unsafe fn gm_8016B350(arg0: i32) {
     melee_core::ct!("gm_8016B350");
+    melee_core::referee_native!(gm_8016B350, [I(arg0)], v, gm_8016B350(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*gmVs_GetSceneController()).state.unk_10 = arg0 + 1;
 }
 
 pub unsafe fn gm_8016B364(arg0: i32) {
     melee_core::ct!("gm_8016B364");
+    melee_core::referee_native!(gm_8016B364, [I(arg0)], v, gm_8016B364(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*gmVs_GetSceneController()).state.unk_14 = arg0 + 1;
 }
 
 pub unsafe fn gm_8016B378(arg0: i8) {
     melee_core::ct!("gm_8016B378");
+    melee_core::referee_native!(gm_8016B378, [I(arg0)], v, gm_8016B378(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*gmVs_GetSceneController()).state.unk_18 = arg0 as u8;
 }
 
 pub unsafe fn fn_8016B388(arg0: i32, arg1: i32) {
     melee_core::ct!("fn_8016B388");
+    melee_core::referee_native!(fn_8016B388, [I(arg0), I(arg1)], v, fn_8016B388(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     (*gmVs_GetSceneController()).state.fighters[arg0 as usize].x6 = arg1 as u16;
 }
 
@@ -460,6 +483,7 @@ pub unsafe fn fn_8016B388(arg0: i32, arg1: i32) {
 
 pub unsafe fn gm_IsCurrently1PMode_inline() -> bool {
     melee_core::ct!("gm_IsCurrently1PMode_inline");
+    melee_core::referee_native!(gm_IsCurrently1PMode_inline, [], i, gm_IsCurrently1PMode_inline()); // referee: entry hook (gen_entry_hooks.py)
     // m-ex "enable_c_stick_1p": the patch makes the game never report a single-player mode
     if ext::Mex_Enabled(b"enable_c_stick_1p\0".as_ptr() as *mut i8) != 0 {
         return false;
@@ -487,11 +511,13 @@ pub unsafe fn get_unk_float() -> f32 {
 
 pub unsafe fn gm_IsCurrently1PMode() -> bool {
     melee_core::ct!("gm_IsCurrently1PMode");
+    melee_core::referee_native!(gm_IsCurrently1PMode, [], i, gm_IsCurrently1PMode()); // referee: entry hook (gen_entry_hooks.py)
     ext::gm_Is1PMode(ext::gm_GetCurrentGameMode())
 }
 
 pub unsafe fn fn_8016B4BC() -> bool {
     melee_core::ct!("fn_8016B4BC");
+    melee_core::referee_native!(fn_8016B4BC, [], i, fn_8016B4BC()); // referee: entry hook (gen_entry_hooks.py)
     let mut sp8: i32 = 0;
     let mut sp_c: i32 = 0;
     if gm_8016B1A8() {
@@ -505,6 +531,7 @@ pub unsafe fn fn_8016B4BC() -> bool {
 
 pub unsafe fn fn_8016B510() -> bool {
     melee_core::ct!("fn_8016B510");
+    melee_core::referee_native!(fn_8016B510, [], i, fn_8016B510()); // referee: entry hook (gen_entry_hooks.py)
     if (*gm_GetStartMeleeRules()).x9 == 2 && ext::Ground_801C1D98() != 0 {
         return true;
     }
@@ -513,6 +540,7 @@ pub unsafe fn fn_8016B510() -> bool {
 
 pub unsafe fn gm_8016B558() -> i32 {
     melee_core::ct!("gm_8016B558");
+    melee_core::referee_native!(gm_8016B558, [], i, gm_8016B558()); // referee: entry hook (gen_entry_hooks.py)
     let mut count = 0;
     for i in 0..6i32 {
         if ext::Player_GetPlayerSlotType(i) != Gm_PKind_NA {
@@ -524,6 +552,7 @@ pub unsafe fn gm_8016B558() -> i32 {
 
 pub unsafe fn fn_8016B5B0() -> f32 {
     melee_core::ct!("fn_8016B5B0");
+    melee_core::referee_native!(fn_8016B5B0, [], f, fn_8016B5B0()); // referee: entry hook (gen_entry_hooks.py)
     if gm_IsCurrently1PMode_inline() {
         let mut var_f1: f32 = 3.0;
         if controller.state.unk_0 != 0 {
@@ -551,6 +580,7 @@ pub unsafe fn fn_8016B5B0() -> f32 {
 
 pub unsafe fn gm_8016B6E8(arg0: i32, arg1: i32) {
     melee_core::ct!("gm_8016B6E8");
+    melee_core::referee_native!(gm_8016B6E8, [I(arg0), I(arg1)], v, gm_8016B6E8(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let tmp = gmVs_GetSceneController();
     if arg0 == 0 {
         (*tmp).state.unk_2E = ext::lbTime_8000AF24((*tmp).state.unk_2E as u32, arg1) as u16;
@@ -559,11 +589,13 @@ pub unsafe fn gm_8016B6E8(arg0: i32, arg1: i32) {
 
 pub unsafe fn fn_8016B728() -> u8 {
     melee_core::ct!("fn_8016B728");
+    melee_core::referee_native!(fn_8016B728, [], i, fn_8016B728()); // referee: entry hook (gen_entry_hooks.py)
     (*gmVs_GetSceneController()).state.unk_C
 }
 
 pub unsafe fn fn_8016B738(arg0: i32) {
     melee_core::ct!("fn_8016B738");
+    melee_core::referee_native!(fn_8016B738, [I(arg0)], v, fn_8016B738(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let tmp = gmVs_GetSceneController();
     (*tmp).state.unk_C = ext::lbTime_8000AF74((*tmp).state.unk_C as u32, arg0) as u8;
 }
@@ -571,12 +603,14 @@ pub unsafe fn fn_8016B738(arg0: i32) {
 
 pub unsafe extern "C" fn fn_8016B784() {
     melee_core::ct!("fn_8016B784");
+    melee_core::referee_native!(fn_8016B784, [], v, fn_8016B784()); // referee: entry hook (gen_entry_hooks.py)
     (*gmVs_GetSceneController()).state.hud_enabled = 1;
     ext::grStadium_801D4150();
 }
 
 pub unsafe extern "C" fn fn_8016B7B4(arg0: i32) {
     melee_core::ct!("fn_8016B7B4");
+    melee_core::referee_native!(fn_8016B7B4, [I(arg0)], v, fn_8016B7B4(arg0)); // referee: entry hook (gen_entry_hooks.py)
     ext::Ground_801C1154();
     if arg0 == 3 {
         ext::grStadium_801D4084();
@@ -588,6 +622,7 @@ pub unsafe extern "C" fn fn_8016B7B4(arg0: i32) {
 
 pub unsafe extern "C" fn fn_8016B7F8() {
     melee_core::ct!("fn_8016B7F8");
+    melee_core::referee_native!(fn_8016B7F8, [], v, fn_8016B7F8()); // referee: entry hook (gen_entry_hooks.py)
     let tmp = gmVs_GetSceneController();
     ext::ftLib_EnableAllInput();
     ext::Stage_802252E4((*tmp).start.stkind as StKind, null_mut());
@@ -602,6 +637,7 @@ pub unsafe extern "C" fn fn_8016B7F8() {
 
 pub unsafe extern "C" fn fn_8016B88C(arg0: i32) {
     melee_core::ct!("fn_8016B88C");
+    melee_core::referee_native!(fn_8016B88C, [I(arg0)], v, fn_8016B88C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     ext::Ground_801C1158();
     if arg0 == 0 {
         ext::grStadium_801D40C8();
@@ -611,6 +647,7 @@ pub unsafe extern "C" fn fn_8016B88C(arg0: i32) {
 
 pub unsafe fn gm_8016B8D4(arg0: i32, slot_type: u8) {
     melee_core::ct!("gm_8016B8D4");
+    melee_core::referee_native!(gm_8016B8D4, [I(arg0), I(slot_type)], v, gm_8016B8D4(arg0, slot_type)); // referee: entry hook (gen_entry_hooks.py)
     (*gmVs_GetSceneController()).state.fighters[arg0 as usize].x1 = 0x82;
     (*gmVs_GetSceneController()).state.fighters[arg0 as usize].slot_type = slot_type;
     ext::grStadium_801D3B4C(arg0, slot_type as i32);
@@ -642,6 +679,7 @@ unsafe fn pause_pressed(pad: *const HSD_PadStatus) -> i32 {
 
 pub unsafe fn fn_8016B918() {
     melee_core::ct!("fn_8016B918");
+    melee_core::referee_native!(fn_8016B918, [], v, fn_8016B918()); // referee: entry hook (gen_entry_hooks.py)
     let rules = gm_GetStartMeleeRules();
     if (*rules).is_vs() == 0 {
         return;
@@ -674,6 +712,7 @@ pub unsafe fn fn_8016B918() {
 
 pub unsafe extern "C" fn gm_AnyControllerPressedStart() -> i32 {
     melee_core::ct!("gm_AnyControllerPressedStart");
+    melee_core::referee_native!(gm_AnyControllerPressedStart, [], i, gm_AnyControllerPressedStart()); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..4usize {
         let pad = addr_of!(HSD_PadMasterStatus[i]);
         if (*pad).err == 0 && ((*pad).trigger & HSD_PAD_START) != 0 {
@@ -685,6 +724,7 @@ pub unsafe extern "C" fn gm_AnyControllerPressedStart() -> i32 {
 
 pub unsafe extern "C" fn gm_AnyControllerPressedZ() -> i32 {
     melee_core::ct!("gm_AnyControllerPressedZ");
+    melee_core::referee_native!(gm_AnyControllerPressedZ, [], i, gm_AnyControllerPressedZ()); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..4usize {
         let pad = addr_of!(HSD_PadMasterStatus[i]);
         if (*pad).err == 0 && ((*pad).trigger & HSD_PAD_Z) != 0 {
@@ -696,6 +736,7 @@ pub unsafe extern "C" fn gm_AnyControllerPressedZ() -> i32 {
 
 pub unsafe fn gm_DefaultVSGetPauser() -> i32 {
     melee_core::ct!("gm_DefaultVSGetPauser");
+    melee_core::referee_native!(gm_DefaultVSGetPauser, [], i, gm_DefaultVSGetPauser()); // referee: entry hook (gen_entry_hooks.py)
     if gm_IsCurrently1PMode_inline()
         || ext::gm_GetCurrentGameMode() as u32 == GM_CHALLENGER_APPROACH
         || (ext::gm_GetCurrentGameMode() as u32 == GM_VS && ext::gm_GetCurrentSceneIndex() == 0x81)
@@ -732,6 +773,7 @@ pub unsafe fn gm_DefaultVSGetPauser() -> i32 {
 
 pub unsafe fn gm_CameraModeVSGetPauser() -> i32 {
     melee_core::ct!("gm_CameraModeVSGetPauser");
+    melee_core::referee_native!(gm_CameraModeVSGetPauser, [], i, gm_CameraModeVSGetPauser()); // referee: entry hook (gen_entry_hooks.py)
     for var_r30 in 0..4i32 {
         let temp_r3 = addr_of!(HSD_PadCopyStatus[(var_r30 as u8) as usize]);
         if (*temp_r3).err == 0 {
@@ -910,6 +952,7 @@ pub unsafe fn gm_GetMatchOutcome() -> MatchOutcome {
 /// The C passes the `MatchEnd*` as an `int` (a 32-bit GameCube address); here it is the full native address.
 pub unsafe fn fn_8016C46C(arg0: isize) {
     melee_core::ct!("fn_8016C46C");
+    melee_core::referee_native!(fn_8016C46C, [I(arg0)], v, fn_8016C46C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     if (*gmVs_GetSceneController()).state.unk_9 != 0 {
         match ext::gm_GetCurrentGameMode() as u32 {
             GM_CLASSIC => {
@@ -930,6 +973,7 @@ pub unsafe fn fn_8016C46C(arg0: isize) {
 
 pub unsafe fn fn_8016C4F4(arg0: *mut MatchEnd) {
     melee_core::ct!("fn_8016C4F4");
+    melee_core::referee_native!(fn_8016C4F4, [R(arg0, "MatchEnd")], v, fn_8016C4F4(arg0)); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..6usize {
         if (*arg0).player_standings[i].pkind != 3 {
             ext::pl_80039450(i as i32);
@@ -956,6 +1000,7 @@ unsafe fn refresh_match_end(tmp: *mut MatchEnd) {
 
 pub unsafe fn gm_8016C5C0(pl_slot: i32) -> i32 {
     melee_core::ct!("gm_8016C5C0");
+    melee_core::referee_native!(gm_8016C5C0, [I(pl_slot)], i, gm_8016C5C0(pl_slot)); // referee: entry hook (gen_entry_hooks.py)
     let tmp = gm_8016B774();
     refresh_match_end(tmp);
     if (*gm_GetStartMeleeRules()).is_teams == 0 {
@@ -966,6 +1011,7 @@ pub unsafe fn gm_8016C5C0(pl_slot: i32) -> i32 {
 
 pub unsafe fn gm_GetMatchEndPlayerScore(pl_slot: i32) -> i32 {
     melee_core::ct!("gm_GetMatchEndPlayerScore");
+    melee_core::referee_native!(gm_GetMatchEndPlayerScore, [I(pl_slot)], i, gm_GetMatchEndPlayerScore(pl_slot)); // referee: entry hook (gen_entry_hooks.py)
     let match_end = gm_8016B774();
     refresh_match_end(match_end);
     (*match_end).player_standings[pl_slot as usize].score
@@ -973,11 +1019,13 @@ pub unsafe fn gm_GetMatchEndPlayerScore(pl_slot: i32) -> i32 {
 
 pub unsafe fn gm_8016C6C0(arg0: *mut HSD_GObj) -> i32 {
     melee_core::ct!("gm_8016C6C0");
+    melee_core::referee_native!(gm_8016C6C0, [R(arg0, "HSD_GObj")], i, gm_8016C6C0(arg0)); // referee: entry hook (gen_entry_hooks.py)
     gm_8016C5C0(ext::ftLib_GetPlayerIndex(arg0) as i32)
 }
 
 pub unsafe fn gm_8016C75C(player: *mut HSD_GObj) -> i32 {
     melee_core::ct!("gm_8016C75C");
+    melee_core::referee_native!(gm_8016C75C, [R(player, "HSD_GObj")], i, gm_8016C75C(player)); // referee: entry hook (gen_entry_hooks.py)
     let match_end = gm_8016B774();
     refresh_match_end(match_end);
     (*match_end).player_standings[ext::ftLib_GetPlayerIndex(player) as usize].x20 as i32
@@ -985,11 +1033,13 @@ pub unsafe fn gm_8016C75C(player: *mut HSD_GObj) -> i32 {
 
 pub unsafe extern "C" fn fn_8016C7D0(_gobj: *mut HSD_GObj) {
     melee_core::ct!("fn_8016C7D0");
+    melee_core::referee_native!(fn_8016C7D0, [R(_gobj, "HSD_GObj")], v, fn_8016C7D0(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::fn_80171DC4();
 }
 
 pub unsafe fn fn_8016C7F0() {
     melee_core::ct!("fn_8016C7F0");
+    melee_core::referee_native!(fn_8016C7F0, [], v, fn_8016C7F0()); // referee: entry hook (gen_entry_hooks.py)
     let mut sp24: i32 = 0;
     let mut sp20: i32 = 0;
 
@@ -1062,6 +1112,7 @@ unsafe fn gm_GetSlotByPlayerId(pauser_id: i32) -> i8 {
 
 pub unsafe fn gm_DoPauseChecksAndRoutine(arg0: *mut VsSceneController, arg1: i32) {
     melee_core::ct!("gm_DoPauseChecksAndRoutine");
+    melee_core::referee_native!(gm_DoPauseChecksAndRoutine, [R(arg0, "VsSceneController"), I(arg1)], v, gm_DoPauseChecksAndRoutine(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if (*arg0).state.unpause_timer == 0 && (*arg0).state.hud_enabled != 0 && (*arg0).start.disable_pausing() == 0 {
         let pauser: i32;
         if let Some(f) = (*arg0).start.check_for_pauser_override {
@@ -1127,6 +1178,7 @@ unsafe fn gm_GetPlayerPressingUnpause() -> i32 {
 
 pub unsafe fn gm_DoUnpauseChecksAndRoutine(arg0: *mut VsSceneController, arg1: i32) {
     melee_core::ct!("gm_DoUnpauseChecksAndRoutine");
+    melee_core::referee_native!(gm_DoUnpauseChecksAndRoutine, [R(arg0, "VsSceneController"), I(arg1)], v, gm_DoUnpauseChecksAndRoutine(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if (*arg0).state.pause_timer != 0 {
         return;
     }
@@ -1163,6 +1215,7 @@ pub unsafe fn gm_DoUnpauseChecksAndRoutine(arg0: *mut VsSceneController, arg1: i
 
 pub unsafe fn fn_8016CD98(scene: *mut VsSceneController) {
     melee_core::ct!("fn_8016CD98");
+    melee_core::referee_native!(fn_8016CD98, [R(scene, "VsSceneController")], v, fn_8016CD98(scene)); // referee: entry hook (gen_entry_hooks.py)
     if (*scene).state.hud_enabled == 0 {
         return;
     }
@@ -1271,6 +1324,7 @@ unsafe fn fn_8016CFE0_inline() {
 
 pub unsafe fn fn_8016CFE0() {
     melee_core::ct!("fn_8016CFE0");
+    melee_core::referee_native!(fn_8016CFE0, [], v, fn_8016CFE0()); // referee: entry hook (gen_entry_hooks.py)
     let tmp = gmVs_GetSceneController();
     if gmVs_TakePendingEnd() {
         return;
@@ -1334,6 +1388,7 @@ pub unsafe fn fn_8016CFE0() {
 
 pub unsafe fn gm_Scene_Training_OnFrame() {
     melee_core::ct!("gm_Scene_Training_OnFrame");
+    melee_core::referee_native!(gm_Scene_Training_OnFrame, [], v, gm_Scene_Training_OnFrame()); // referee: entry hook (gen_entry_hooks.py)
     let tmp = gmVs_GetSceneController();
 
     fn_8016CFE0_inline();
@@ -1361,6 +1416,7 @@ pub unsafe fn gm_Scene_Training_OnFrame() {
 
 pub unsafe fn fn_8016D538() -> bool {
     melee_core::ct!("fn_8016D538");
+    melee_core::referee_native!(fn_8016D538, [], i, fn_8016D538()); // referee: entry hook (gen_entry_hooks.py)
     let mut result = true;
 
     if gm_8016B3D8() {
@@ -1382,6 +1438,7 @@ pub unsafe fn fn_8016D538() -> bool {
 
 pub unsafe fn fn_8016D634() {
     melee_core::ct!("fn_8016D634");
+    melee_core::referee_native!(fn_8016D634, [], v, fn_8016D634()); // referee: entry hook (gen_entry_hooks.py)
     let tmp = addr_of_mut!(controller);
 
     let old = controller.state.unk_30;
@@ -1431,6 +1488,7 @@ pub unsafe fn fn_8016D634() {
 
 pub unsafe fn gm_Scene_Vs_OnFrame() {
     melee_core::ct!("gm_Scene_Vs_OnFrame");
+    melee_core::referee_native!(gm_Scene_Vs_OnFrame, [], v, gm_Scene_Vs_OnFrame()); // referee: entry hook (gen_entry_hooks.py)
     if let Some(f) = controller.start.on_frame_start {
         f();
     }
@@ -1457,6 +1515,7 @@ pub fn test_p1_cpu() -> i32 {
 
 pub unsafe fn fn_8016D8AC(arg0: i32, arg1: *mut PlayerInitData) {
     melee_core::ct!("fn_8016D8AC");
+    melee_core::referee_native!(fn_8016D8AC, [I(arg0), R(arg1, "PlayerInitData")], v, fn_8016D8AC(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let tmp = gmVs_GetSceneController();
     let a = arg0 as usize;
 
@@ -1565,6 +1624,7 @@ pub unsafe fn fn_8016D8AC(arg0: i32, arg1: *mut PlayerInitData) {
 
 pub unsafe fn fn_8016DCC0(arg0: *mut StartMeleeData) {
     melee_core::ct!("fn_8016DCC0");
+    melee_core::referee_native!(fn_8016DCC0, [R(arg0, "StartMeleeData")], v, fn_8016DCC0(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let tmp = addr_of_mut!(controller);
 
     // memzero(&controller, sizeof(VsSceneState)): the GameCube's size for the call, the whole native record cleared
@@ -1696,6 +1756,7 @@ unsafe fn setPlayerUnk45(i: i32) {
 
 pub unsafe fn fn_8016DEEC() {
     melee_core::ct!("fn_8016DEEC");
+    melee_core::referee_native!(fn_8016DEEC, [], v, fn_8016DEEC()); // referee: entry hook (gen_entry_hooks.py)
     let tmp = addr_of_mut!(controller);
     let mut sp18 = [0.0f32; 6];
     let mut sp_c: Vec3 = core::mem::zeroed();
@@ -1752,6 +1813,7 @@ pub unsafe fn fn_8016DEEC() {
 
 pub unsafe fn fn_8016E124() {
     melee_core::ct!("fn_8016E124");
+    melee_core::referee_native!(fn_8016E124, [], v, fn_8016E124()); // referee: entry hook (gen_entry_hooks.py)
     let mut var_r27: usize = 0;
     let mut sp10 = [-1i32; 7];
 
@@ -1971,6 +2033,7 @@ unsafe fn legacy_neutral_spawn(slot: i32) {
 
 pub unsafe fn fn_8016E2BC() {
     melee_core::ct!("fn_8016E2BC");
+    melee_core::referee_native!(fn_8016E2BC, [], v, fn_8016E2BC()); // referee: entry hook (gen_entry_hooks.py)
     let mut sp24: Vec3 = core::mem::zeroed();
     let mut sp18: Vec3 = core::mem::zeroed();
 
@@ -2095,6 +2158,7 @@ pub unsafe fn fn_8016E2BC() {
 
 pub unsafe fn fn_8016E5C0(arg0: *mut StartMeleeData) -> i32 {
     melee_core::ct!("fn_8016E5C0");
+    melee_core::referee_native!(fn_8016E5C0, [R(arg0, "StartMeleeData")], i, fn_8016E5C0(arg0)); // referee: entry hook (gen_entry_hooks.py)
     if (*arg0).rules.xA != 0 {
         return (*arg0).rules.xA as i32;
     }
@@ -2126,6 +2190,7 @@ unsafe extern "C" fn slippi_sync_rng(_g: *mut HSD_GObj) {
 
 pub unsafe fn fn_8016E730(arg0: *mut StartMeleeData) {
     melee_core::ct!("fn_8016E730");
+    melee_core::referee_native!(fn_8016E730, [R(arg0, "StartMeleeData")], v, fn_8016E730(arg0)); // referee: entry hook (gen_entry_hooks.py)
     // MELEE_SLP playback: the match the console started - rules, players and RNG seed
     if ext::Replay_Active() != 0 {
         *HSD_RandSeedPtr = ext::Replay_ApplyMatch(arg0 as *mut c_void);
@@ -2395,6 +2460,7 @@ pub unsafe fn gm_Scene_Training_OnEnter(user_data: *mut c_void) {
 
 pub unsafe fn gm_8016ECE8() -> f32 {
     melee_core::ct!("gm_8016ECE8");
+    melee_core::referee_native!(gm_8016ECE8, [], f, gm_8016ECE8()); // referee: entry hook (gen_entry_hooks.py)
     let mut var_f29: f32 = 0.0;
     let mut count: i32 = 0;
     for i in 0..6i32 {
@@ -2414,6 +2480,7 @@ pub unsafe fn gm_8016ECE8() -> f32 {
 
 pub unsafe fn gm_8016EDDC(arg0: i32, arg1: *mut PlayerInitData) -> bool {
     melee_core::ct!("gm_8016EDDC");
+    melee_core::referee_native!(gm_8016EDDC, [I(arg0), R(arg1, "PlayerInitData")], i, gm_8016EDDC(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut sp18: Vec3 = core::mem::zeroed();
 
     if controller.state.is_singleplayer == 0 && ext::Player_GetPlayerSlotType(arg0) == Gm_PKind_NA && ext::Player_GetEntity(arg0).is_null() {
@@ -2447,6 +2514,7 @@ pub unsafe fn gm_8016EDDC(arg0: i32, arg1: *mut PlayerInitData) -> bool {
 
 pub unsafe fn fn_8016EF98(arg0: i32) -> i32 {
     melee_core::ct!("fn_8016EF98");
+    melee_core::referee_native!(fn_8016EF98, [I(arg0)], i, fn_8016EF98(arg0)); // referee: entry hook (gen_entry_hooks.py)
     if controller.state.is_singleplayer == 0 && !ext::Player_GetEntity(arg0).is_null() {
         ext::ifStatus_802F6788(arg0 as u8);
         ext::Player_80031EBC(arg0);
@@ -2458,11 +2526,13 @@ pub unsafe fn fn_8016EF98(arg0: i32) -> i32 {
 
 pub unsafe fn gm_8016F00C(arg0: i32) {
     melee_core::ct!("gm_8016F00C");
+    melee_core::referee_native!(gm_8016F00C, [I(arg0)], v, gm_8016F00C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     ext::fn_8016719C(arg0, 0);
 }
 
 pub unsafe fn fn_8016F030(arg0: *mut StartMeleeData) {
     melee_core::ct!("fn_8016F030");
+    melee_core::referee_native!(fn_8016F030, [R(arg0, "StartMeleeData")], v, fn_8016F030(arg0)); // referee: entry hook (gen_entry_hooks.py)
     ext::gm_SetupRulesDefaults(addr_of_mut!((*arg0).rules));
     for i in 0..6usize {
         ext::gm_SetupPlayerDefaults(addr_of_mut!((*arg0).players[i]));
@@ -2481,6 +2551,7 @@ pub unsafe fn getPort(player: *mut PlayerInitData, i: i32) -> i32 {
 
 pub unsafe fn gm_LoadRumbleEnabled(start: *mut StartMeleeData) {
     melee_core::ct!("gm_LoadRumbleEnabled");
+    melee_core::referee_native!(gm_LoadRumbleEnabled, [R(start, "StartMeleeData")], v, gm_LoadRumbleEnabled(start)); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..GM_MAX_PLAYERS as usize {
         if (*start).players[i].slot_type == Gm_PKind_Human as u8 && i < 4 {
             let r = ext::gm_RumbleEnabledForPlayer(getPort(addr_of_mut!((*start).players[i]), i as i32), (*start).players[i].nametag as i32);
@@ -2493,21 +2564,25 @@ pub unsafe fn gm_LoadRumbleEnabled(start: *mut StartMeleeData) {
 
 pub unsafe fn gm_8016F120(arg0: i32) -> i32 {
     melee_core::ct!("gm_8016F120");
+    melee_core::referee_native!(gm_8016F120, [I(arg0)], i, gm_8016F120(arg0)); // referee: entry hook (gen_entry_hooks.py)
     ext::gmMainLib_8015DADC(arg0 as u32) as i32
 }
 
 pub unsafe fn fn_8016F140(arg0: i32) {
     melee_core::ct!("fn_8016F140");
+    melee_core::referee_native!(fn_8016F140, [I(arg0)], v, fn_8016F140(arg0)); // referee: entry hook (gen_entry_hooks.py)
     ext::gmMainLib_8015DAB4(arg0 as u32);
 }
 
 pub unsafe fn fn_8016F160(arg0: i32, arg1: i32) -> i32 {
     melee_core::ct!("fn_8016F160");
+    melee_core::referee_native!(fn_8016F160, [I(arg0), I(arg1)], i, fn_8016F160(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     ext::pl_80039418(arg0, arg1) as i32
 }
 
 pub unsafe fn gm_8016B3D8() -> bool {
     melee_core::ct!("gm_8016B3D8");
+    melee_core::referee_native!(gm_8016B3D8, [], i, gm_8016B3D8()); // referee: entry hook (gen_entry_hooks.py)
     match ext::gm_GetCurrentGameMode() as u32 {
         GM_CLASSIC | GM_ADVENTURE | GM_ALLSTAR => true,
         _ => false,
@@ -2516,6 +2591,7 @@ pub unsafe fn gm_8016B3D8() -> bool {
 
 pub unsafe fn gm_8016B3A0() -> bool {
     melee_core::ct!("gm_8016B3A0");
+    melee_core::referee_native!(gm_8016B3A0, [], i, gm_8016B3A0()); // referee: entry hook (gen_entry_hooks.py)
     if ext::gm_GetCurrentGameMode() as u32 == GM_SUPER_SUDDEN_DEATH_VS {
         return true;
     }

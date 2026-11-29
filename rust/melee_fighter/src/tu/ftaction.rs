@@ -146,6 +146,7 @@ const K: f32 = 0.003906f32;
 /// `ftAction_80071028`: spawn GFX (5 words).
 pub fn ftAction_80071028(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80071028");
+    melee_core::referee_native!(ftAction_80071028, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80071028(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpm(g);
         if fp.invisible() != 0 {
@@ -203,6 +204,7 @@ pub unsafe fn ftAction_HitboxSlot(fp: &mut Fighter, id: u32, create: bool) -> *m
 /// `ftAction_8007121C`: create hitbox (6 words).
 pub fn ftAction_8007121C(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_8007121C");
+    melee_core::referee_native!(ftAction_8007121C, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_8007121C(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpm(g);
         // `cmd->x8.u[3].create_hitbox_3.ignore_thrown_fighters` (upstream dropped the spawn_hitbox_skip byte view)
@@ -280,6 +282,7 @@ pub fn ftAction_8007121C(g: G, cmd: &mut CommandInfo) {
 /// `ftAction_8007162C`: adjust hitbox damage.
 pub fn ftAction_8007162C(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_8007162C");
+    melee_core::referee_native!(ftAction_8007162C, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_8007162C(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let w = &u(cmd).set_hitbox_damage;
         let h = ftAction_HitboxSlot(fpm(g), w.idx(), false);
@@ -291,6 +294,7 @@ pub fn ftAction_8007162C(g: G, cmd: &mut CommandInfo) {
 /// `ftAction_8007169C`: adjust hitbox scale.
 pub fn ftAction_8007169C(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_8007169C");
+    melee_core::referee_native!(ftAction_8007169C, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_8007169C(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let w = &u(cmd).set_hitbox_scale;
         let h = ftAction_HitboxSlot(fpm(g), w.idx(), false);
@@ -302,6 +306,7 @@ pub fn ftAction_8007169C(g: G, cmd: &mut CommandInfo) {
 /// `ftAction_80071708`: hitbox x42 b5/b7 flags.
 pub fn ftAction_80071708(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80071708");
+    melee_core::referee_native!(ftAction_80071708, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80071708(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let w = &u(cmd).set_hitbox_x42_b57;
         let h = &mut *ftAction_HitboxSlot(fpm(g), w.idx(), false);
@@ -322,6 +327,7 @@ fn set_hitbox_type(w: &set_hitbox_x42_b57) -> u32 { w.r#type() }
 /// `ftAction_80071784`.
 pub fn ftAction_80071784(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80071784");
+    melee_core::referee_native!(ftAction_80071784, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80071784(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftColl_8007AFC8(g, unsafe { u(cmd).set_throw_flags.hit_idx() });
     next(cmd);
 }
@@ -329,6 +335,7 @@ pub fn ftAction_80071784(g: G, cmd: &mut CommandInfo) {
 /// `ftAction_800717D8`.
 pub fn ftAction_800717D8(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_800717D8");
+    melee_core::referee_native!(ftAction_800717D8, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_800717D8(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftColl_8007AFF8(g);
     next(cmd);
 }
@@ -336,6 +343,7 @@ pub fn ftAction_800717D8(g: G, cmd: &mut CommandInfo) {
 /// `ftAction_80071820`: set one of `cmd_vars`.
 pub fn ftAction_80071820(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80071820");
+    melee_core::referee_native!(ftAction_80071820, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80071820(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let w = &u(cmd).set_cmd_var;
         let i = w.idx();
@@ -349,6 +357,7 @@ pub fn ftAction_80071820(g: G, cmd: &mut CommandInfo) {
 /// `ftAction_800718A4`.
 pub fn ftAction_800718A4(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_800718A4");
+    melee_core::referee_native!(ftAction_800718A4, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_800718A4(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpm(g);
         match u(cmd).set_throw_flags.hit_idx() {
@@ -366,6 +375,7 @@ pub fn ftAction_800718A4(g: G, cmd: &mut CommandInfo) {
 /// `ftAction_80071998`: airborne state.
 pub fn ftAction_80071998(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80071998");
+    melee_core::referee_native!(ftAction_80071998, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80071998(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpm(g);
         match u(cmd).set_airborne_state.state() {
@@ -381,24 +391,28 @@ pub fn ftAction_80071998(g: G, cmd: &mut CommandInfo) {
 /// `ftAction_80071A14`.
 pub fn ftAction_80071A14(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80071A14");
+    melee_core::referee_native!(ftAction_80071A14, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80071A14(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftColl_8007B62C(g, unsafe { u(cmd).set_airborne_state.state() });
     next(cmd);
 }
 /// `ftAction_80071A58`.
 pub fn ftAction_80071A58(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80071A58");
+    melee_core::referee_native!(ftAction_80071A58, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80071A58(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftColl_8007B0C0(g, unsafe { u(cmd).set_airborne_state.state() });
     next(cmd);
 }
 /// `ftAction_80071A9C`: hurt capsule state.
 pub fn ftAction_80071A9C(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80071A9C");
+    melee_core::referee_native!(ftAction_80071A9C, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80071A9C(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { ext::ftColl_8007B128(g, u(cmd).set_hurt_state.bone_idx(), u(cmd).set_hurt_state.state()) };
     next(cmd);
 }
 /// `ftAction_80071AE8`: jab combo.
 pub fn ftAction_80071AE8(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80071AE8");
+    melee_core::referee_native!(ftAction_80071AE8, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80071AE8(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpm(g);
         if u(cmd).set_jab_combo.disabled() == 0 || !fp.x197C.is_null() {
@@ -410,6 +424,7 @@ pub fn ftAction_80071AE8(g: G, cmd: &mut CommandInfo) {
 /// `ftAction_80071B28`: rapid jab.
 pub fn ftAction_80071B28(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80071B28");
+    melee_core::referee_native!(ftAction_80071B28, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80071B28(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { fpm(g).set_x2218_b2(u(cmd).set_jab_rapid.state() as u8) };
     next(cmd);
 }
@@ -443,6 +458,7 @@ fn stop_behavior(fp: &mut Fighter, behavior: u32) {
 /// `ftAction_80071B50`: sound effect (3 words).
 pub fn ftAction_80071B50(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80071B50");
+    melee_core::referee_native!(ftAction_80071B50, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80071B50(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpm(g);
         let behavior = u(cmd).sound_effect_0.behavior();
@@ -468,6 +484,7 @@ pub fn ftAction_80071B50(g: G, cmd: &mut CommandInfo) {
 /// `ftAction_80071CCC`: smash charge sfx.
 pub fn ftAction_80071CCC(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80071CCC");
+    melee_core::referee_native!(ftAction_80071CCC, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80071CCC(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpm(g);
         let s = (*(*fp.ft_data).x4C_sfx).smash;
@@ -481,18 +498,21 @@ pub fn ftAction_80071CCC(g: G, cmd: &mut CommandInfo) {
 /// `ftAction_80071D40`.
 pub fn ftAction_80071D40(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80071D40");
+    melee_core::referee_native!(ftAction_80071D40, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80071D40(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { ext::ftParts_80074B0C(g, u(cmd).set_dobj_flags.idx(), u(cmd).set_dobj_flags.value()) };
     next(cmd);
 }
 /// `ftAction_80071D94`.
 pub fn ftAction_80071D94(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80071D94");
+    melee_core::referee_native!(ftAction_80071D94, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80071D94(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftParts_80074A8C(g);
     next(cmd);
 }
 /// `ftAction_80071DCC`.
 pub fn ftAction_80071DCC(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80071DCC");
+    melee_core::referee_native!(ftAction_80071DCC, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80071DCC(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftParts_80074ACC(g);
     next(cmd);
 }
@@ -500,6 +520,7 @@ pub fn ftAction_80071DCC(g: G, cmd: &mut CommandInfo) {
 /// `ftAction_80071E04`: throw hitbox (3 words).
 pub fn ftAction_80071E04(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80071E04");
+    melee_core::referee_native!(ftAction_80071E04, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80071E04(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpm(g);
         let h: *mut HitCapsule = &mut fp.xDF4[u(cmd).set_throw_hitbox_0.idx() as usize];
@@ -524,18 +545,21 @@ pub fn ftAction_80071E04(g: G, cmd: &mut CommandInfo) {
 /// `ftAction_80071F34`.
 pub fn ftAction_80071F34(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80071F34");
+    melee_core::referee_native!(ftAction_80071F34, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80071F34(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftCommon_8007F5CC(g, unsafe { u(cmd).unk27.value() });
     next(cmd);
 }
 /// `ftAction_80071F78`: article visibility.
 pub fn ftAction_80071F78(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80071F78");
+    melee_core::referee_native!(ftAction_80071F78, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80071F78(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { fpm(g).set_x221E_b4(u(cmd).set_article_vis.value() as u8) };
     next(cmd);
 }
 /// `ftAction_80071FA0`: fighter visibility.
 pub fn ftAction_80071FA0(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80071FA0");
+    melee_core::referee_native!(ftAction_80071FA0, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80071FA0(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { fpm(g).set_x221E_b5(u(cmd).set_fighter_vis.value() as u8) };
     next(cmd);
 }
@@ -544,6 +568,7 @@ pub fn ftAction_80071FA0(g: G, cmd: &mut CommandInfo) {
 /// unset in the C (UB); this plays id 0 then.
 pub fn ftAction_80071FC8(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80071FC8");
+    melee_core::referee_native!(ftAction_80071FC8, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80071FC8(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpm(g);
         let w = &u(cmd).pseudo_random_sfx_0;
@@ -568,6 +593,7 @@ pub fn ftAction_80071FC8(g: G, cmd: &mut CommandInfo) {
 /// pitch_select past 3 in the C; 0.0 here.
 pub fn ftAction_80072320(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80072320");
+    melee_core::referee_native!(ftAction_80072320, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80072320(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpm(g);
         let w = &u(cmd).stage_sfx_0;
@@ -615,6 +641,7 @@ pub fn ftAction_80072320(g: G, cmd: &mut CommandInfo) {
 /// `ftAction_800726F4`: texture anim.
 pub fn ftAction_800726F4(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_800726F4");
+    melee_core::referee_native!(ftAction_800726F4, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_800726F4(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let w = &u(cmd).set_tex_anim;
         ext::ftAnim_800704F0(g, w.idx(), w.frame() as f32);
@@ -627,6 +654,7 @@ pub fn ftAction_800726F4(g: G, cmd: &mut CommandInfo) {
 /// `ftAction_800727C8`: part anim.
 pub fn ftAction_800727C8(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_800727C8");
+    melee_core::referee_native!(ftAction_800727C8, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_800727C8(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let w = &u(cmd).part_anim;
         ext::ftAnim_ApplyPartAnim(g, w.unk1(), w.unk2(), w.unk3() as f32);
@@ -636,6 +664,7 @@ pub fn ftAction_800727C8(g: G, cmd: &mut CommandInfo) {
 /// `ftAction_8007283C`: part anim, no blend.
 pub fn ftAction_8007283C(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_8007283C");
+    melee_core::referee_native!(ftAction_8007283C, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_8007283C(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let w = &u(cmd).part_anim;
         ext::ftAnim_ApplyPartAnim(g, w.unk1(), w.unk2(), 0.0);
@@ -645,12 +674,14 @@ pub fn ftAction_8007283C(g: G, cmd: &mut CommandInfo) {
 /// `ftAction_80072894`.
 pub fn ftAction_80072894(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80072894");
+    melee_core::referee_native!(ftAction_80072894, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80072894(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { ext::ftCommon_8007E83C(g, u(cmd).unk9.unk1(), u(cmd).unk9.unk2() as f32) };
     next(cmd);
 }
 /// `ftAction_800728F8`.
 pub fn ftAction_800728F8(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_800728F8");
+    melee_core::referee_native!(ftAction_800728F8, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_800728F8(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let w = &u(cmd).unk10;
         if w.unk1() != 0 {
@@ -664,12 +695,14 @@ pub fn ftAction_800728F8(g: G, cmd: &mut CommandInfo) {
 /// `ftAction_8007297C`.
 pub fn ftAction_8007297C(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_8007297C");
+    melee_core::referee_native!(ftAction_8007297C, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_8007297C(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { ext::ftCommon_8007ECD4(fpm(g), u(cmd).unk11.unk1()) };
     next(cmd);
 }
 /// `ftAction_800729D4`.
 pub fn ftAction_800729D4(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_800729D4");
+    melee_core::referee_native!(ftAction_800729D4, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_800729D4(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let w = &u(cmd).unk12;
         let (a, b) = (w.unk2() as i32, w.unk3() as i32);
@@ -684,24 +717,28 @@ pub fn ftAction_800729D4(g: G, cmd: &mut CommandInfo) {
 /// `ftAction_80072A5C`.
 pub fn ftAction_80072A5C(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80072A5C");
+    melee_core::referee_native!(ftAction_80072A5C, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80072A5C(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { ext::ftCo_800BFFD0(fpm(g), u(cmd).unk13.unk1(), u(cmd).unk13.unk2()) };
     next(cmd);
 }
 /// `ftAction_80072ABC`.
 pub fn ftAction_80072ABC(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80072ABC");
+    melee_core::referee_native!(ftAction_80072ABC, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80072ABC(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { ext::ftCo_800C0200(fpm(g), u(cmd).unk14.unk1()) };
     next(cmd);
 }
 /// `ftAction_80072B14`.
 pub fn ftAction_80072B14(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80072B14");
+    melee_core::referee_native!(ftAction_80072B14, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80072B14(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { fpm(g).set_x221E_b1(u(cmd).unk15.unk1() as u8) };
     next(cmd);
 }
 /// `ftAction_80072B3C`.
 pub fn ftAction_80072B3C(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80072B3C");
+    melee_core::referee_native!(ftAction_80072B3C, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80072B3C(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpm(g);
         fp.x2100 = u(cmd).unk16.unk4() as i8;
@@ -712,24 +749,28 @@ pub fn ftAction_80072B3C(g: G, cmd: &mut CommandInfo) {
 /// `ftAction_80072B94`.
 pub fn ftAction_80072B94(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80072B94");
+    melee_core::referee_native!(ftAction_80072B94, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80072B94(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { ext::ftCo_8009E318(g, u(cmd).unk17.unk1(), fpm(g).cur_anim_frame) };
     next(cmd);
 }
 /// `ftAction_80072BF4`: self damage.
 pub fn ftAction_80072BF4(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80072BF4");
+    melee_core::referee_native!(ftAction_80072BF4, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80072BF4(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { ext::Fighter_TakeDamage_8006CC7C(fpm(g), u(cmd).unk18.damage_amount() as f32) };
     next(cmd);
 }
 /// `ftAction_80072C6C`.
 pub fn ftAction_80072C6C(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80072C6C");
+    melee_core::referee_native!(ftAction_80072C6C, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80072C6C(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     ext::ft_8008A1B8(g, unsafe { u(cmd).unk19.unk1() });
     next(cmd);
 }
 /// `ftAction_80072CB0`.
 pub fn ftAction_80072CB0(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80072CB0");
+    melee_core::referee_native!(ftAction_80072CB0, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80072CB0(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { fpm(g).set_x2225_b2(u(cmd).unk20.unk1() as u8) };
     next(cmd);
 }
@@ -747,6 +788,7 @@ unsafe fn sfx_with_override(g: G, cmd: &CommandInfo, sfx: i32) {
 /// `ftAction_80072CD8`: footstep sfx/gfx.
 pub fn ftAction_80072CD8(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80072CD8");
+    melee_core::referee_native!(ftAction_80072CD8, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80072CD8(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpm(g);
         let (mut sp64, mut sp60, mut gfx) = (0i32, 1i32, 0i32);
@@ -772,6 +814,7 @@ pub fn ftAction_80072CD8(g: G, cmd: &mut CommandInfo) {
 /// `ftAction_80072E4C`.
 pub fn ftAction_80072E4C(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80072E4C");
+    melee_core::referee_native!(ftAction_80072E4C, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80072E4C(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpm(g);
         let (mut sp64, mut sp60, mut gfx) = (0i32, 1i32, -1i32);
@@ -802,6 +845,7 @@ pub fn ftAction_80072E4C(g: G, cmd: &mut CommandInfo) {
 /// `ftAction_80073008`: smash charge.
 pub fn ftAction_80073008(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80073008");
+    melee_core::referee_native!(ftAction_80073008, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80073008(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let rate = u(cmd).smash_charge_0.charge_rate() as f32;
         let frames = u(cmd).smash_charge_0.charge_frames() as f32;
@@ -816,6 +860,7 @@ pub fn ftAction_80073008(g: G, cmd: &mut CommandInfo) {
 /// `ftAction_800730B8`.
 pub fn ftAction_800730B8(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_800730B8");
+    melee_core::referee_native!(ftAction_800730B8, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_800730B8(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { ext::ftCo_800C8B60(fpm(g), u(cmd).unk21.unk1(), u(cmd).unk21.unk2()) };
     next(cmd);
 }
@@ -823,6 +868,7 @@ pub fn ftAction_800730B8(g: G, cmd: &mut CommandInfo) {
 /// `ftAction_80073118`: wind effect (4 words).
 pub fn ftAction_80073118(g: G, cmd: &mut CommandInfo) {
     melee_core::ct!("ftAction_80073118");
+    melee_core::referee_native!(ftAction_80073118, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80073118(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let idx = u(cmd).wind_fx_0.bone() as u8;
         next(cmd);
@@ -908,6 +954,7 @@ fn cmd_trace() -> bool {
 /// `ftAction_80073240`: run the subaction script (exec table).
 pub fn ftAction_80073240(g: G) {
     melee_core::ct!("ftAction_80073240");
+    melee_core::referee_native!(ftAction_80073240, [R(g, "HSD_GObj")], v, ftAction_80073240(g)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpm(g);
         let speed = fp.frame_speed_mul;
@@ -945,6 +992,7 @@ pub fn ftAction_80073240(g: G) {
 /// `ftAction_80073354`: the anim-only runner (clears `throw_flags` when a wait elapses).
 pub fn ftAction_80073354(g: G) {
     melee_core::ct!("ftAction_80073354");
+    melee_core::referee_native!(ftAction_80073354, [R(g, "HSD_GObj")], v, ftAction_80073354(g)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpm(g);
         let speed = fp.frame_speed_mul;
@@ -986,6 +1034,7 @@ pub fn ftAction_80073354(g: G) {
 /// `ftAction_8007349C`: the skip runner (advances by the word-count table).
 pub fn ftAction_8007349C(g: G) {
     melee_core::ct!("ftAction_8007349C");
+    melee_core::referee_native!(ftAction_8007349C, [R(g, "HSD_GObj")], v, ftAction_8007349C(g)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpm(g);
         let speed = fp.frame_speed_mul;

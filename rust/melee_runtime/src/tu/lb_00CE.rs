@@ -35,6 +35,7 @@ const M_PI: f64 = 3.14159265358979323846;
 /// `lb_8000D008(point_y, point_x)`: angle of (x, y), 0 at the origin.
 pub fn lb_8000D008(point_y_in: f32, point_x: f32) -> f32 {
     melee_core::ct!("lb_8000D008");
+    melee_core::referee_native!(lb_8000D008, [F(point_y_in), F(point_x)], f, lb_8000D008(point_y_in, point_x)); // referee: entry hook (gen_entry_hooks.py)
     let mut point_y = point_y_in;
     let near0 = |v: f32| v < 0.00001 && v > -0.00001;
     if near0(point_x) {
@@ -61,6 +62,7 @@ pub fn lb_8000D008(point_y_in: f32, point_x: f32) -> f32 {
 /// `lb_8000D148`: 1 when the segment p0-p1 passes within `threshold` of p2 (or its end points do).
 pub fn lb_8000D148(point0_x: f32, point0_y: f32, point1_x: f32, point1_y: f32, point2_x: f32, point2_y: f32, threshold: f32) -> i32 {
     melee_core::ct!("lb_8000D148");
+    melee_core::referee_native!(lb_8000D148, [F(point0_x), F(point0_y), F(point1_x), F(point1_y), F(point2_x), F(point2_y), F(threshold)], i, lb_8000D148(point0_x, point0_y, point1_x, point1_y, point2_x, point2_y, threshold)); // referee: entry hook (gen_entry_hooks.py)
     let diff_01_x = point1_x - point0_x;
     let diff_01_y = point0_y - point1_y;
     let cross = point0_y * point1_x;
@@ -153,6 +155,7 @@ pub fn expf_fp(arg8: f32) -> f32 {
 /// `powf`: `exp(y * 2*atanh((x-1)/(x+1)))`, 0 for x == 0.
 pub fn powf(arg0: f32, arg1: f32) -> f32 {
     melee_core::ct!("powf");
+    melee_core::referee_native!(powf, [F(arg0), F(arg1)], f, powf(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if arg0 == 0.0 {
         return 0.0;
     }
@@ -175,6 +178,7 @@ pub fn powf(arg0: f32, arg1: f32) -> f32 {
 /// `powi`: integer power with wrapping multiply; 0 for base 0 or a negative exponent.
 pub fn powi(base: i32, exponent: i32) -> i32 {
     melee_core::ct!("powi");
+    melee_core::referee_native!(powi, [I(base), I(exponent)], i, powi(base, exponent)); // referee: entry hook (gen_entry_hooks.py)
     if base == 0 {
         return 0;
     }

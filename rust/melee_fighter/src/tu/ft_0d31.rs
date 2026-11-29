@@ -163,6 +163,7 @@ fn jobj_of(g: G) -> *mut HSD_JObj {
 /// `ftCo_800D3158`: past a blast zone? Enter the matching Dead state and return true.
 pub fn ftCo_800D3158(g: G) -> bool {
     melee_core::ct!("ftCo_800D3158");
+    melee_core::referee_native!(ftCo_800D3158, [R(g, "HSD_GObj")], i, ftCo_800D3158(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let fc = &cd().fall_common;
     if f.x222A_b1() != 0 || f.x2228_b5() != 0 || f.is_sandbag() != 0 {
@@ -216,6 +217,7 @@ pub fn ftCo_800D3158(g: G) -> bool {
 /// `ftCo_800D331C`: shared KO cleanup (credit the KO, death callbacks, drop items, metal off).
 pub fn ftCo_800D331C(g: G) {
     melee_core::ct!("ftCo_800D331C");
+    melee_core::referee_native!(ftCo_800D331C, [R(g, "HSD_GObj")], v, ftCo_800D331C(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if !f.victim_gobj.is_null() {
         if f.x221B.x221B_b5() != 0 {
@@ -273,6 +275,7 @@ pub fn ftCo_800D331C(g: G) {
 /// `ftCo_800D34E0`: KO accounting (falls, stale table, stock, KO credit / self-destruct).
 pub fn ftCo_800D34E0(g: G) {
     melee_core::ct!("ftCo_800D34E0");
+    melee_core::referee_native!(ftCo_800D34E0, [R(g, "HSD_GObj")], v, ftCo_800D34E0(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let slot = f.player_idx as i32;
     let sub = f.is_sub_fighter() as i32;
@@ -309,6 +312,7 @@ pub fn ftCo_800D34E0(g: G) {
 /// `ftCo_800D35FC`: rumble this fighter (5) and every other present fighter (6).
 pub fn ftCo_800D35FC(f: &mut Fighter) {
     melee_core::ct!("ftCo_800D35FC");
+    melee_core::referee_native!(ftCo_800D35FC, [R(f as *const _ as *mut u8, "Fighter")], v, ftCo_800D35FC(f)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftCommon_8007EBAC(crate::mtu_ptr::ptr(&(f)), (5) as u32, (cd().x4F8) as u32);
     let me = f as *mut Fighter;
     let mut cur = h::plink_head(HSD_GOBJ_PLINK_FIGHTER);
@@ -405,11 +409,13 @@ fn spawn_ko_gfx(g: G, pos: &Vec3, angle: &f32) {
 
 pub fn ftCo_800D3680(g: G) {
     melee_core::ct!("ftCo_800D3680");
+    melee_core::referee_native!(ftCo_800D3680, [R(g, "HSD_GObj")], v, ftCo_800D3680(g)); // referee: entry hook (gen_entry_hooks.py)
     dead_side(g, 1, 0x88, true, -1.5707964, ext::Stage_GetBlastZoneLeftOffset, 0.0)
 }
 
 pub fn ftCo_800D38B8(f: &mut Fighter, arg1: i32) {
     melee_core::ct!("ftCo_800D38B8");
+    melee_core::referee_native!(ftCo_800D38B8, [R(f as *const _ as *mut u8, "Fighter"), I(arg1)], v, ftCo_800D38B8(f, arg1)); // referee: entry hook (gen_entry_hooks.py)
     ext::ft_800881D8(crate::mtu_ptr::ptr(&(f)), (arg1) as i32, (0x7F) as u8, (0x40) as u8);
     if f.x2225_b6() == 0 {
         ext::ft_8008805C(crate::mtu_ptr::ptr(&(f)), (arg1) as i32);
@@ -431,6 +437,7 @@ pub fn ftCo_DeadLeft_Cam(_g: G) { melee_core::ct!("ftCo_DeadLeft_Cam");}
 
 pub fn ftCo_800D3950(g: G) {
     melee_core::ct!("ftCo_800D3950");
+    melee_core::referee_native!(ftCo_800D3950, [R(g, "HSD_GObj")], v, ftCo_800D3950(g)); // referee: entry hook (gen_entry_hooks.py)
     dead_side(g, 2, 0x89, true, 1.5707964, ext::Stage_GetBlastZoneRightOffset, 3.1415927)
 }
 
@@ -439,6 +446,7 @@ pub fn ftCo_DeadRight_Cam(_g: G) { melee_core::ct!("ftCo_DeadRight_Cam");}
 
 pub fn ftCo_800D3BC8(g: G) {
     melee_core::ct!("ftCo_800D3BC8");
+    melee_core::referee_native!(ftCo_800D3BC8, [R(g, "HSD_GObj")], v, ftCo_800D3BC8(g)); // referee: entry hook (gen_entry_hooks.py)
     dead_side(g, 0, 0x61, false, 0.0, ext::Stage_GetBlastZoneBottomOffset, 1.5707964)
 }
 
@@ -447,6 +455,7 @@ pub fn ftCo_DeadDown_Cam(_g: G) { melee_core::ct!("ftCo_DeadDown_Cam");}
 
 pub fn ftCo_800D3E40(g: G) {
     melee_core::ct!("ftCo_800D3E40");
+    melee_core::referee_native!(ftCo_800D3E40, [R(g, "HSD_GObj")], v, ftCo_800D3E40(g)); // referee: entry hook (gen_entry_hooks.py)
     dead_side(g, 3, 0x61, false, 3.1415927, ext::Stage_GetBlastZoneTopOffset, 4.712389)
 }
 
@@ -473,12 +482,14 @@ fn dead_up_star(g: G, msid: i32) {
 
 pub fn ftCo_800D40B8(g: G) {
     melee_core::ct!("ftCo_800D40B8");
+    melee_core::referee_native!(ftCo_800D40B8, [R(g, "HSD_GObj")], v, ftCo_800D40B8(g)); // referee: entry hook (gen_entry_hooks.py)
     dead_up_star(g, ftCo_MS_DeadUpStar as i32);
     unsafe { fp(g).mv.co.unk_deadup.x68 = 0 };
 }
 
 pub fn ftCo_800D41C4(g: G) {
     melee_core::ct!("ftCo_800D41C4");
+    melee_core::referee_native!(ftCo_800D41C4, [R(g, "HSD_GObj")], v, ftCo_800D41C4(g)); // referee: entry hook (gen_entry_hooks.py)
     fp(g).set_x2227_b6(1);
     dead_up_star(g, ftCo_MS_DeadUpStarIce as i32);
     ext::ftCo_80090AC0(fp(g));
@@ -539,6 +550,7 @@ pub fn ftCo_DeadUpStar_Cam(g: G) { melee_core::ct!("ftCo_DeadUpStar_Cam"); ext::
 /// `ftCo_800D4580(gobj, msid)`: enter DeadUpFall (fall toward the screen).
 pub fn ftCo_800D4580(g: G, arg1: i32) {
     melee_core::ct!("ftCo_800D4580");
+    melee_core::referee_native!(ftCo_800D4580, [R(g, "HSD_GObj"), I(arg1)], v, ftCo_800D4580(g, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let fc = &cd().fall_common;
     ftCo_800D331C(g);
     let f = fp(g);
@@ -569,12 +581,14 @@ pub fn ftCo_800D4580(g: G, arg1: i32) {
 
 pub fn ftCo_800D4780(g: G) {
     melee_core::ct!("ftCo_800D4780");
+    melee_core::referee_native!(ftCo_800D4780, [R(g, "HSD_GObj")], v, ftCo_800D4780(g)); // referee: entry hook (gen_entry_hooks.py)
     ftCo_800D4580(g, 6);
     unsafe { fp(g).mv.co.unk_deadup.x68 = 0 };
 }
 
 pub fn ftCo_800D47B8(g: G) {
     melee_core::ct!("ftCo_800D47B8");
+    melee_core::referee_native!(ftCo_800D47B8, [R(g, "HSD_GObj")], v, ftCo_800D47B8(g)); // referee: entry hook (gen_entry_hooks.py)
     fp(g).set_x2227_b6(1);
     ftCo_800D4580(g, 9);
     ext::ftCo_80090AC0(fp(g));
@@ -585,6 +599,7 @@ pub fn ftCo_800D47B8(g: G) {
 /// `ftCo_800D481C(gobj, msid)`: the screen-hit part of DeadUpFall.
 pub fn ftCo_800D481C(g: G, arg1: i32) {
     melee_core::ct!("ftCo_800D481C");
+    melee_core::referee_native!(ftCo_800D481C, [R(g, "HSD_GObj"), I(arg1)], v, ftCo_800D481C(g, arg1)); // referee: entry hook (gen_entry_hooks.py)
     h_change_motion(g, arg1, (Ft_MF_SkipRumble | Ft_MF_SkipColAnim) as u32, 0.0, 1.0, 0.0);
     fp(g).set_x2220_b7(1);
     let j = jobj_of(g);

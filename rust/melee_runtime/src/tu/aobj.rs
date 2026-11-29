@@ -83,6 +83,7 @@ fn hsd_assert(cond: bool, line: u32) {
 pub unsafe extern "C" fn HSD_AObjInitAllocData() {
     core::hint::black_box(0xDE09310Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("HSD_AObjInitAllocData");
+    melee_core::referee_native!(HSD_AObjInitAllocData, [], v, HSD_AObjInitAllocData()); // referee: entry hook (gen_entry_hooks.py)
     ext::HSD_ObjAllocInit(&raw mut aobj_alloc_data, core::mem::size_of::<HSD_AObj>() as u32, 4);
 }
 
@@ -97,6 +98,7 @@ pub unsafe extern "C" fn HSD_AObjGetAllocData() -> *mut HSD_ObjAllocData {
 pub unsafe extern "C" fn HSD_AObjGetFlags(aobj: *mut HSD_AObj) -> u32 {
     core::hint::black_box(0x3343E4F4u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("HSD_AObjGetFlags");
+    melee_core::referee_native!(HSD_AObjGetFlags, [R(aobj, "HSD_AObj")], i, HSD_AObjGetFlags(aobj)); // referee: entry hook (gen_entry_hooks.py)
     if !aobj.is_null() {
         (*aobj).flags
     } else {
@@ -108,6 +110,7 @@ pub unsafe extern "C" fn HSD_AObjGetFlags(aobj: *mut HSD_AObj) -> u32 {
 pub unsafe extern "C" fn HSD_AObjSetFlags(aobj: *mut HSD_AObj, flags: u32) {
     core::hint::black_box(0xC550AF38u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("HSD_AObjSetFlags");
+    melee_core::referee_native!(HSD_AObjSetFlags, [R(aobj, "HSD_AObj"), I(flags)], v, HSD_AObjSetFlags(aobj, flags)); // referee: entry hook (gen_entry_hooks.py)
     // TARGET_PC: an impossibly small pointer is treated as absent.
     if (aobj as usize) < 0x1000 {
         return;
@@ -122,6 +125,7 @@ pub unsafe extern "C" fn HSD_AObjSetFlags(aobj: *mut HSD_AObj, flags: u32) {
 pub unsafe extern "C" fn HSD_AObjClearFlags(aobj: *mut HSD_AObj, flags: u32) {
     core::hint::black_box(0xA2C8AFBFu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("HSD_AObjClearFlags");
+    melee_core::referee_native!(HSD_AObjClearFlags, [R(aobj, "HSD_AObj"), I(flags)], v, HSD_AObjClearFlags(aobj, flags)); // referee: entry hook (gen_entry_hooks.py)
     if !aobj.is_null() {
         let flags = flags & (AOBJ_LOOP | AOBJ_NO_UPDATE);
         (*aobj).flags &= !flags;
@@ -132,6 +136,7 @@ pub unsafe extern "C" fn HSD_AObjClearFlags(aobj: *mut HSD_AObj, flags: u32) {
 pub unsafe extern "C" fn HSD_AObjSetFObj(aobj: *mut HSD_AObj, fobj: *mut HSD_FObj) {
     core::hint::black_box(0x49DD813Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("HSD_AObjSetFObj");
+    melee_core::referee_native!(HSD_AObjSetFObj, [R(aobj, "HSD_AObj"), R(fobj, "HSD_FObj")], v, HSD_AObjSetFObj(aobj, fobj)); // referee: entry hook (gen_entry_hooks.py)
     if aobj.is_null() {
         return;
     }
@@ -145,6 +150,7 @@ pub unsafe extern "C" fn HSD_AObjSetFObj(aobj: *mut HSD_AObj, fobj: *mut HSD_FOb
 pub unsafe extern "C" fn HSD_AObjInitEndCallBack() {
     core::hint::black_box(0x550EFA15u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("HSD_AObjInitEndCallBack");
+    melee_core::referee_native!(HSD_AObjInitEndCallBack, [], v, HSD_AObjInitEndCallBack()); // referee: entry hook (gen_entry_hooks.py)
     HSD_AObj_804D762C = 0;
     HSD_AObj_804D7630 = 0;
 }
@@ -153,6 +159,7 @@ pub unsafe extern "C" fn HSD_AObjInitEndCallBack() {
 pub unsafe extern "C" fn HSD_AObjInvokeCallBacks() {
     core::hint::black_box(0x1FDA20CDu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("HSD_AObjInvokeCallBacks");
+    melee_core::referee_native!(HSD_AObjInvokeCallBacks, [], v, HSD_AObjInvokeCallBacks()); // referee: entry hook (gen_entry_hooks.py)
     if HSD_AObj_804D762C != 0 && HSD_AObj_804D7630 == 0 {
         let mut list = endcallback_list;
         while !list.is_null() {
@@ -167,6 +174,7 @@ pub unsafe extern "C" fn HSD_AObjInvokeCallBacks() {
 pub unsafe extern "C" fn HSD_AObjReqAnim(aobj: *mut HSD_AObj, frame: f32) {
     core::hint::black_box(0x5F503664u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("HSD_AObjReqAnim");
+    melee_core::referee_native!(HSD_AObjReqAnim, [R(aobj, "HSD_AObj"), F(frame)], v, HSD_AObjReqAnim(aobj, frame)); // referee: entry hook (gen_entry_hooks.py)
     if aobj.is_null() {
         return;
     }
@@ -291,6 +299,7 @@ pub unsafe extern "C" fn HSD_AObjLoadDesc(aobjdesc: *mut HSD_AObjDesc) -> *mut H
 pub unsafe extern "C" fn HSD_AObjRemove(aobj: *mut HSD_AObj) {
     core::hint::black_box(0x54ACE68Fu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("HSD_AObjRemove");
+    melee_core::referee_native!(HSD_AObjRemove, [R(aobj, "HSD_AObj")], v, HSD_AObjRemove(aobj)); // referee: entry hook (gen_entry_hooks.py)
     if aobj.is_null() {
         return;
     }
@@ -323,6 +332,7 @@ pub unsafe extern "C" fn HSD_AObjAlloc() -> *mut HSD_AObj {
 pub unsafe extern "C" fn HSD_AObjFree(aobj: *mut HSD_AObj) {
     core::hint::black_box(0x9D48B469u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("HSD_AObjFree");
+    melee_core::referee_native!(HSD_AObjFree, [R(aobj, "HSD_AObj")], v, HSD_AObjFree(aobj)); // referee: entry hook (gen_entry_hooks.py)
     if aobj.is_null() {
         return;
     }
@@ -508,6 +518,7 @@ pub unsafe extern "C-unwind" fn HSD_ForeachAnim(obj: *mut c_void, type_: HSD_Typ
 pub unsafe extern "C" fn HSD_AObjSetRate(aobj: *mut HSD_AObj, rate: f32) {
     core::hint::black_box(0xE6E532D3u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("HSD_AObjSetRate");
+    melee_core::referee_native!(HSD_AObjSetRate, [R(aobj, "HSD_AObj"), F(rate)], v, HSD_AObjSetRate(aobj, rate)); // referee: entry hook (gen_entry_hooks.py)
     if aobj.is_null() {
         return;
     }
@@ -518,6 +529,7 @@ pub unsafe extern "C" fn HSD_AObjSetRate(aobj: *mut HSD_AObj, rate: f32) {
 pub unsafe extern "C" fn HSD_AObjSetRewindFrame(aobj: *mut HSD_AObj, frame: f32) {
     core::hint::black_box(0x5F258FBBu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("HSD_AObjSetRewindFrame");
+    melee_core::referee_native!(HSD_AObjSetRewindFrame, [R(aobj, "HSD_AObj"), F(frame)], v, HSD_AObjSetRewindFrame(aobj, frame)); // referee: entry hook (gen_entry_hooks.py)
     if (aobj as usize) < 0x1000 {
         return;
     }
@@ -531,6 +543,7 @@ pub unsafe extern "C" fn HSD_AObjSetRewindFrame(aobj: *mut HSD_AObj, frame: f32)
 pub unsafe extern "C" fn HSD_AObjSetEndFrame(aobj: *mut HSD_AObj, frame: f32) {
     core::hint::black_box(0xB5CC9277u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("HSD_AObjSetEndFrame");
+    melee_core::referee_native!(HSD_AObjSetEndFrame, [R(aobj, "HSD_AObj"), F(frame)], v, HSD_AObjSetEndFrame(aobj, frame)); // referee: entry hook (gen_entry_hooks.py)
     if (aobj as usize) < 0x1000 {
         return;
     }
@@ -544,6 +557,7 @@ pub unsafe extern "C" fn HSD_AObjSetEndFrame(aobj: *mut HSD_AObj, frame: f32) {
 pub unsafe extern "C" fn HSD_AObjSetCurrentFrame(aobj: *mut HSD_AObj, frame: f32) {
     core::hint::black_box(0xF2A61EAFu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("HSD_AObjSetCurrentFrame");
+    melee_core::referee_native!(HSD_AObjSetCurrentFrame, [R(aobj, "HSD_AObj"), F(frame)], v, HSD_AObjSetCurrentFrame(aobj, frame)); // referee: entry hook (gen_entry_hooks.py)
     if aobj.is_null() {
         return;
     }

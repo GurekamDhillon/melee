@@ -88,6 +88,7 @@ pub unsafe fn ftLib_IsSleeping_fp(gobj: *mut HSD_GObj) -> bool {
 /// `ftLib_IsSleeping_8008731C`.
 pub unsafe fn ftLib_IsSleeping_8008731C(gobj: *mut HSD_GObj) -> i32 {
     melee_core::ct!("ftLib_IsSleeping_8008731C");
+    melee_core::referee_native!(ftLib_IsSleeping_8008731C, [R(gobj, "HSD_GObj")], i, ftLib_IsSleeping_8008731C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ftLib_IsSleeping_fp(gobj) as i32
 }
 
@@ -112,5 +113,6 @@ pub unsafe fn ftLib_IsDead_fp(gobj: *mut HSD_GObj) -> bool {
 /// `ftLib_IsEntry`: in the entry animation.
 pub unsafe fn ftLib_IsEntry(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftLib_IsEntry");
+    melee_core::referee_native!(ftLib_IsEntry, [R(gobj, "HSD_GObj")], i, ftLib_IsEntry(gobj)); // referee: entry hook (gen_entry_hooks.py)
     msid_in(gobj, ftCo_MS_Entry, ftCo_MS_EntryEnd)
 }

@@ -209,6 +209,7 @@ pub unsafe fn checkJObjFlags(jobj: *mut HSD_JObj) -> bool {
 }
 pub unsafe fn lb_8000F9F8(jobj: *mut HSD_JObj) {
     melee_core::ct!("lb_8000F9F8");
+    melee_core::referee_native!(lb_8000F9F8, [R(jobj, "HSD_JObj")], v, lb_8000F9F8(jobj)); // referee: entry hook (gen_entry_hooks.py)
     let child = ji::HSD_JObjGetChild(jobj.as_ref());
     if !child.is_null() { ext::lb_80011C18(child, 1 << 26); }
     if checkJObjFlags(jobj) && !ext::HSD_JObjGetDObj(jobj).is_null() {
@@ -217,6 +218,7 @@ pub unsafe fn lb_8000F9F8(jobj: *mut HSD_JObj) {
 }
 pub unsafe fn lb_8000FA94() {
     melee_core::ct!("lb_8000FA94");
+    melee_core::referee_native!(lb_8000FA94, [], v, lb_8000FA94()); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..320 {
         (*lb_804D63A0).entries[i].desc.lb_unk0.jobj = null_mut();
         (*lb_804D63A0).entries[i].next = if i < 319 { &raw mut (*lb_804D63A0).entries[i + 1] } else { null_mut() };
@@ -232,12 +234,14 @@ pub unsafe fn lb_8000FA94() {
 }
 pub unsafe fn lb_8000FCDC() {
     melee_core::ct!("lb_8000FCDC");
+    melee_core::referee_native!(lb_8000FCDC, [], v, lb_8000FCDC()); // referee: entry hook (gen_entry_hooks.py)
     lb_804D63A0 = ext::HSD_MemAlloc(core::mem::size_of::<lb_804D63A0_t>() as i32).cast();
     lb_804D63A8 = ext::HSD_MemAlloc(core::mem::size_of::<lb_804D63A8_t>() as i32).cast();
     lb_8000FA94();
 }
 pub unsafe fn lb_8000FD18(desc: *mut DynamicsDesc) {
     melee_core::ct!("lb_8000FD18");
+    melee_core::referee_native!(lb_8000FD18, [R(desc, "DynamicsDesc")], v, lb_8000FD18(desc)); // referee: entry hook (gen_entry_hooks.py)
     let mut cur = (*desc).data;
     while !cur.is_null() {
         let next = (*cur).next;
@@ -257,6 +261,7 @@ pub unsafe fn popDynamicsData() -> *mut DynamicsData {
 }
 pub unsafe fn lb_8000FD48(mut jobj: *mut HSD_JObj, desc: *mut DynamicsDesc, max_count: usize) {
     melee_core::ct!("lb_8000FD48");
+    melee_core::referee_native!(lb_8000FD48, [R(jobj, "HSD_JObj"), R(desc, "DynamicsDesc"), I(max_count)], v, lb_8000FD48(jobj, desc, max_count)); // referee: entry hook (gen_entry_hooks.py)
     if desc.is_null() { return; }
     if jobj.is_null() { (*desc).data = null_mut(); return; }
     (*desc).count = 0;
@@ -348,6 +353,7 @@ pub unsafe fn lb_800100B0(arg0: *mut lb_80011A50_t, _arg1: f32) -> *mut lb_80011
 }
 pub unsafe fn lb_800101C8(arg0: *mut Vec, arg1: *mut Vec) -> f32 {
     melee_core::ct!("lb_800101C8");
+    melee_core::referee_native!(lb_800101C8, [P(arg0, 12), P(arg1, 12)], f, lb_800101C8(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut cur = lb_804D63B0;
     *arg1 = Vec { x: 0.0, y: 0.0, z: 0.0 };
     while !cur.is_null() {
@@ -375,6 +381,7 @@ pub unsafe fn lb_800101C8(arg0: *mut Vec, arg1: *mut Vec) -> f32 {
 pub unsafe fn lb_800103B8(a: *mut Vec, b: *mut Vec) -> f32 { melee_core::ct!("lb_800103B8"); lb_800101C8(a, b) }
 pub unsafe fn lb_800103D8(vec: *mut Vec, x0: f32, x1: f32, x2: f32, x3: f32, offset: f32) -> bool {
     melee_core::ct!("lb_800103D8");
+    melee_core::referee_native!(lb_800103D8, [P(vec, 12), F(x0), F(x1), F(x2), F(x3), F(offset)], i, lb_800103D8(vec, x0, x1, x2, x3, offset)); // referee: entry hook (gen_entry_hooks.py)
     let dist0 = x1 - offset;
     let dist1 = x3 - offset;
     if dist0 == dist1 { return dist0 > 1e-10f32; }
@@ -791,6 +798,7 @@ pub unsafe fn lb_8001044C(desc: *mut DynamicsDesc, colliders_raw: *mut c_void, n
 }
 pub unsafe fn lb_800115F4() {
     melee_core::ct!("lb_800115F4");
+    melee_core::referee_native!(lb_800115F4, [], v, lb_800115F4()); // referee: entry hook (gen_entry_hooks.py)
     let mut total_scale = 0.0f32;
     let mut cur = lb_804D63B0;
     while !cur.is_null() {
@@ -818,6 +826,7 @@ pub unsafe fn lb_800115F4() {
 }
 pub unsafe fn lb_80011710(arg0: *mut DynamicsDesc, arg1: *mut DynamicsDesc) {
     melee_core::ct!("lb_80011710");
+    melee_core::referee_native!(lb_80011710, [R(arg0, "DynamicsDesc"), R(arg1, "DynamicsDesc")], v, lb_80011710(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     (*arg1).pos = (*arg0).pos;
     let data0 = (&raw const (*(*arg0).data).desc.lb_unk1.array).cast::<lb_00F9_UnkDesc1Inner>();
     let mut data1 = (*arg1).data;
@@ -863,6 +872,7 @@ pub unsafe fn lb_800117F4(arg0: *mut DynamicsDesc, arg1: *mut GXColor, _arg2: *m
 }
 pub unsafe fn lb_800119DC(arg0: *mut Vec, arg1: i32, arg2: f32, arg3: f32, arg4: f32) {
     melee_core::ct!("lb_800119DC");
+    melee_core::referee_native!(lb_800119DC, [P(arg0, 12), I(arg1), F(arg2), F(arg3), F(arg4)], v, lb_800119DC(arg0, arg1, arg2, arg3, arg4)); // referee: entry hook (gen_entry_hooks.py)
     let mut e: lb_80011A50_t = core::mem::zeroed();
     e.x0 = 2; e.x1 = 100; e.x4 = *arg0;
     e.unk_scale = arg2; e.x24 = arg3; e.unk_count0 = arg1; e.unk_angle_float = arg4;

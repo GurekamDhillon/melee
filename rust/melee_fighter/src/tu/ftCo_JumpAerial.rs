@@ -98,6 +98,7 @@ pub(crate) fn caps_max_jumps(f: &Fighter) -> i32 {
 #[cfg_attr(fptrace, melee_fptrace::trace)]
 pub fn ft_800CB6EC(f: &mut Fighter, arg1: i32) {
     melee_core::ct!("ft_800CB6EC");
+    melee_core::referee_native!(ft_800CB6EC, [R(f as *const _ as *mut u8, "Fighter"), I(arg1)], v, ft_800CB6EC(f, arg1)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if f.mv.co.jumpaerial.x0 != 0 {
             f.mv.co.jumpaerial.x0 -= 1;
@@ -113,6 +114,7 @@ pub fn ft_800CB6EC(f: &mut Fighter, arg1: i32) {
 
 pub fn ft_did_jump(f: &mut Fighter, arg1: bool) -> bool {
     melee_core::ct!("ft_did_jump");
+    melee_core::referee_native!(ft_did_jump, [R(f as *const _ as *mut u8, "Fighter"), I(arg1)], i, ft_did_jump(f, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if (f.x1968_jumpsUsed as i32) < caps_max_jumps(f)
         && ((tap_jump_ok(f)
             && f.input.lstick[0].y >= cd().tap_jump_threshold
@@ -127,6 +129,7 @@ pub fn ft_did_jump(f: &mut Fighter, arg1: bool) -> bool {
 
 pub fn ftCo_800CB870(g: G) -> bool {
     melee_core::ct!("ftCo_800CB870");
+    melee_core::referee_native!(ftCo_800CB870, [R(g, "HSD_GObj")], i, ftCo_800CB870(g)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ftCo_800C5240(g) {
         return false;
     }
@@ -138,6 +141,7 @@ pub fn ftCo_800CB870(g: G) -> bool {
 
 pub fn ftCo_800CB8E0(g: G) -> bool {
     melee_core::ct!("ftCo_800CB8E0");
+    melee_core::referee_native!(ftCo_800CB8E0, [R(g, "HSD_GObj")], i, ftCo_800CB8E0(g)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ftCo_800C5240(g) {
         return false;
     }
@@ -149,6 +153,7 @@ pub fn ftCo_800CB8E0(g: G) -> bool {
 
 pub fn ftCo_JumpAerial_CheckInput(g: G, arg1: bool) -> bool {
     melee_core::ct!("ftCo_JumpAerial_CheckInput");
+    melee_core::referee_native!(ftCo_JumpAerial_CheckInput, [R(g, "HSD_GObj"), I(arg1)], i, ftCo_JumpAerial_CheckInput(g, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if ft_did_jump(fp(g), arg1) {
         if ext::ft_800D2D0C(g) {
             let f = fp(g);
@@ -233,6 +238,7 @@ fn fwd_msid(f: &Fighter) -> i32 {
 
 pub fn ftCo_JumpAerial_Enter_Basic(g: G) {
     melee_core::ct!("ftCo_JumpAerial_Enter_Basic");
+    melee_core::referee_native!(ftCo_JumpAerial_Enter_Basic, [R(g, "HSD_GObj")], v, ftCo_JumpAerial_Enter_Basic(g)); // referee: entry hook (gen_entry_hooks.py)
     ft_JumpAerial_MarkAir(fp(g));
     let f = fp(g);
     f.cmd_vars[0] = 1;
@@ -246,6 +252,7 @@ pub fn ftCo_JumpAerial_Enter_Basic(g: G) {
 
 pub fn ftNs_JumpAerial_Enter(g: G) {
     melee_core::ct!("ftNs_JumpAerial_Enter");
+    melee_core::referee_native!(ftNs_JumpAerial_Enter, [R(g, "HSD_GObj")], v, ftNs_JumpAerial_Enter(g)); // referee: entry hook (gen_entry_hooks.py)
     let v = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     ft_JumpAerial_MarkAir(fp(g));
     let f = fp(g);
@@ -262,6 +269,7 @@ pub fn ftNs_JumpAerial_Enter(g: G) {
 #[cfg_attr(fptrace, melee_fptrace::trace)]
 pub fn ftYs_JumpAerial_Enter(g: G) {
     melee_core::ct!("ftYs_JumpAerial_Enter");
+    melee_core::referee_native!(ftYs_JumpAerial_Enter, [R(g, "HSD_GObj")], v, ftYs_JumpAerial_Enter(g)); // referee: entry hook (gen_entry_hooks.py)
     let ys = fp(g).dat_attrs as *const ftYoshiAttributes;
     ft_JumpAerial_MarkAir(fp(g));
     let f = fp(g);
@@ -295,11 +303,13 @@ fn pe_mt_enter(g: G) {
 
 pub fn ftPe_JumpAerial_Enter(g: G) {
     melee_core::ct!("ftPe_JumpAerial_Enter");
+    melee_core::referee_native!(ftPe_JumpAerial_Enter, [R(g, "HSD_GObj")], v, ftPe_JumpAerial_Enter(g)); // referee: entry hook (gen_entry_hooks.py)
     pe_mt_enter(g);
 }
 
 pub fn ftMt_JumpAerial_Enter(g: G) {
     melee_core::ct!("ftMt_JumpAerial_Enter");
+    melee_core::referee_native!(ftMt_JumpAerial_Enter, [R(g, "HSD_GObj")], v, ftMt_JumpAerial_Enter(g)); // referee: entry hook (gen_entry_hooks.py)
     pe_mt_enter(g);
 }
 
@@ -313,6 +323,7 @@ pub fn ftCo_JumpAerial_Anim(g: G) {
 #[cfg_attr(fptrace, melee_fptrace::trace)]
 pub fn ftYs_JumpAerial_Anim_Cb(g: G) {
     melee_core::ct!("ftYs_JumpAerial_Anim_Cb");
+    melee_core::referee_native!(ftYs_JumpAerial_Anim_Cb, [R(g, "HSD_GObj")], v, ftYs_JumpAerial_Anim_Cb(g)); // referee: entry hook (gen_entry_hooks.py)
     let ys = fp(g).dat_attrs as *const ftYoshiAttributes;
     ftCo_JumpAerial_Anim(g);
     let a = unsafe { (*ys).x0 };
@@ -346,6 +357,7 @@ pub fn ftCo_JumpAerial_Phys(g: G) {
 
 pub fn ftNs_JumpAerial_Phys_Cb(g: G) {
     melee_core::ct!("ftNs_JumpAerial_Phys_Cb");
+    melee_core::referee_native!(ftNs_JumpAerial_Phys_Cb, [R(g, "HSD_GObj")], v, ftNs_JumpAerial_Phys_Cb(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let v = unsafe { f.mv.co.jumpaerial.init_h_vel };
     ext::ftCommon_CalcSelfAccel_DriftFrom(f, v);
@@ -367,6 +379,7 @@ pub unsafe extern "C" fn ftNs_JumpAerial_Phys_Cb_c(g: G) {
 
 pub fn ftCo_JumpAerial_Phys_Cb(g: G) {
     melee_core::ct!("ftCo_JumpAerial_Phys_Cb");
+    melee_core::referee_native!(ftCo_JumpAerial_Phys_Cb, [R(g, "HSD_GObj")], v, ftCo_JumpAerial_Phys_Cb(g)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftCommon_CalcSelfAccel_Drift(fp(g));
     ext::ft_800851D0(g);
     let f = fp(g);

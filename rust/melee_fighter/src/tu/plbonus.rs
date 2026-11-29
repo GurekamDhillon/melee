@@ -124,11 +124,13 @@ fn setPointValue(player: i32, kind: i32, val: u32) {
 
 pub fn pl_80038788(player: i32, kind: i32, arg2: i32) {
     melee_core::ct!("pl_80038788");
+    melee_core::referee_native!(pl_80038788, [I(player), I(kind), I(arg2)], v, pl_80038788(player, kind, arg2)); // referee: entry hook (gen_entry_hooks.py)
     setPointValue(player, kind, arg2 as u32);
 }
 
 pub fn pl_80038824(player: i32, kind: i32) {
     melee_core::ct!("pl_80038824");
+    melee_core::referee_native!(pl_80038824, [I(player), I(kind)], v, pl_80038824(player, kind)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r31 = tbl(player);
     hsd_assert(ext::gmDecisionGetType(kind) == Gm_DecType_Point, 92, "gmDecisionGetType(kind) == Gm_DecType_Point");
     unsafe {
@@ -139,6 +141,7 @@ pub fn pl_80038824(player: i32, kind: i32) {
 
 pub fn pl_80038898(player: i32, kind: i32) {
     melee_core::ct!("pl_80038898");
+    melee_core::referee_native!(pl_80038898, [I(player), I(kind)], v, pl_80038898(player, kind)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r31 = tbl(player);
     hsd_assert(ext::gmDecisionGetType(kind) == Gm_DecType_Point, 103, "gmDecisionGetType(kind) == Gm_DecType_Point");
     unsafe {
@@ -157,6 +160,7 @@ pub fn pl_80038914() -> *mut pl_804D6470_t {
 
 pub fn pl_8003891C(player: i32) {
     melee_core::ct!("pl_8003891C");
+    melee_core::referee_native!(pl_8003891C, [I(player)], v, pl_8003891C(player)); // referee: entry hook (gen_entry_hooks.py)
     let t = tbl(player);
     ext::plStale_ResetStaleMoveTableForPlayer(player);
     super::plattack::plAttack_8003759C(player as u32);
@@ -303,6 +307,7 @@ pub fn pl_8003891C(player: i32) {
 
 pub fn pl_80038F10(player: i32) {
     melee_core::ct!("pl_80038F10");
+    melee_core::referee_native!(pl_80038F10, [I(player)], v, pl_80038F10(player)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let temp_r3 = tbl(player);
         (*temp_r3).xD50 = 0;
@@ -331,6 +336,7 @@ pub fn pl_80038F10(player: i32) {
 
 pub fn fn_80038FB8(player: i32) {
     melee_core::ct!("fn_80038FB8");
+    melee_core::referee_native!(fn_80038FB8, [I(player)], v, fn_80038FB8(player)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r3 = tbl(player);
     for var_ctr in 0..215 {
         unsafe { (*temp_r3).x0_staleMoveTable.x904[var_ctr] = 0 };
@@ -339,6 +345,7 @@ pub fn fn_80038FB8(player: i32) {
 
 pub fn pl_8003906C(player: i32, kind: i32, arg2: *mut u32, arg3: u32, arg4: u32, arg5: u32, arg6: *mut i32) -> i32 {
     melee_core::ct!("pl_8003906C");
+    melee_core::referee_native!(pl_8003906C, [I(player), I(kind), P(arg2, 4), I(arg3), I(arg4), I(arg5), P(arg6, 4)], i, pl_8003906C(player, kind, arg2, arg3, arg4, arg5, arg6)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if pl_Verify_gm_8016AEDC() {
             if ext::gm_GetFrameCount() <= arg3 {
@@ -375,6 +382,7 @@ pub fn pl_8003906C(player: i32, kind: i32, arg2: *mut u32, arg3: u32, arg4: u32,
 
 pub fn pl_80039238(player: i32, kind: i32, arg2: *mut i32, arg3: u32, arg4: *mut f32, arg6: f32, arg7: f32) -> bool {
     melee_core::ct!("pl_80039238");
+    melee_core::referee_native!(pl_80039238, [I(player), I(kind), P(arg2, 4), I(arg3), P(arg4, 4), F(arg6), F(arg7)], i, pl_80039238(player, kind, arg2, arg3, arg4, arg6, arg7)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let var_r0 = ext::gm_GetFrameCount() != 0 && ext::gm_GetFrameCount() != (-2i32) as u32;
         if var_r0 {
@@ -409,6 +417,7 @@ pub fn pl_80039238(player: i32, kind: i32, arg2: *mut i32, arg3: u32, arg4: *mut
 
 pub fn pl_80039418(player: i32, kind: i32) -> u32 {
     melee_core::ct!("pl_80039418");
+    melee_core::referee_native!(pl_80039418, [I(player), I(kind)], i, pl_80039418(player, kind)); // referee: entry hook (gen_entry_hooks.py)
     let table = tbl(player);
     unsafe { (*table).x0_staleMoveTable.x904[kind as usize] }
 }
@@ -425,6 +434,7 @@ fn resetBonuses(player: i32) {
 
 pub fn pl_80039450(player: i32) {
     melee_core::ct!("pl_80039450");
+    melee_core::referee_native!(pl_80039450, [I(player)], v, pl_80039450(player)); // referee: entry hook (gen_entry_hooks.py)
     let table = tbl(player);
 
     resetBonuses(player);
@@ -454,6 +464,7 @@ pub fn pl_80039450(player: i32) {
 
 pub fn fn_80039618(player: i32) {
     melee_core::ct!("fn_80039618");
+    melee_core::referee_native!(fn_80039618, [I(player)], v, fn_80039618(player)); // referee: entry hook (gen_entry_hooks.py)
     let table = tbl(player);
     let stats_p = Player_GetActionStats(player);
     let gobj = Player_GetEntity(player);
@@ -762,6 +773,7 @@ pub fn fn_80039618(player: i32) {
 
 pub fn fn_8003B044(player: i32) {
     melee_core::ct!("fn_8003B044");
+    melee_core::referee_native!(fn_8003B044, [I(player)], v, fn_8003B044(player)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let temp_r31 = tbl(player);
         let temp_r3 = Player_GetActionStats(player);
@@ -856,6 +868,7 @@ pub fn fn_8003B044(player: i32) {
 
 pub fn fn_8003B9A4(player: i32) {
     melee_core::ct!("fn_8003B9A4");
+    melee_core::referee_native!(fn_8003B9A4, [I(player)], v, fn_8003B9A4(player)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let temp_r31 = tbl(player);
         let action_stats = Player_GetActionStats(player);
@@ -912,6 +925,7 @@ pub fn fn_8003B9A4(player: i32) {
 
 pub fn fn_8003BD60(player: i32) {
     melee_core::ct!("fn_8003BD60");
+    melee_core::referee_native!(fn_8003BD60, [I(player)], v, fn_8003BD60(player)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let temp_r31 = tbl(player);
         let pl = c();
@@ -960,6 +974,7 @@ pub fn fn_8003BD60(player: i32) {
 
 pub fn fn_8003C340(player: i32) {
     melee_core::ct!("fn_8003C340");
+    melee_core::referee_native!(fn_8003C340, [I(player)], v, fn_8003C340(player)); // referee: entry hook (gen_entry_hooks.py)
     let pl = c();
     let temp_r3: i32 = pl_8003E39C(player);
     if temp_r3 == 0 {
@@ -1077,6 +1092,7 @@ pub fn fn_8003C340(player: i32) {
 
 pub fn fn_8003CC84(player: i32) {
     melee_core::ct!("fn_8003CC84");
+    melee_core::referee_native!(fn_8003CC84, [I(player)], v, fn_8003CC84(player)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let temp_r31 = tbl(player);
         Player_GetActionStats(player);
@@ -1150,6 +1166,7 @@ pub fn fn_8003CC84(player: i32) {
 
 pub fn fn_8003D2EC(player: i32) {
     melee_core::ct!("fn_8003D2EC");
+    melee_core::referee_native!(fn_8003D2EC, [I(player)], v, fn_8003D2EC(player)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let temp_r3 = Player_GetActionStats(player);
         let temp_r27 = &(*temp_r3).attacks.by_attack_counts;
@@ -1236,6 +1253,7 @@ pub fn pl_80038914_fp() -> *const pl_804D6470_t {
 /// `pl_80038F10`.
 pub fn pl_80038f10(player: i32) {
     melee_core::ct!("pl_80038f10");
+    melee_core::referee_native!(pl_80038F10, [I(player)], v, pl_80038f10(player)); // referee: entry hook (gen_entry_hooks.py)
     let t = ext(player);
     t.xD50 = 0;
     t.xD54 = 0;
@@ -1259,6 +1277,7 @@ pub fn pl_80038f10(player: i32) {
 /// `fn_80038FB8`.
 pub fn fn_80038fb8(player: i32) {
     melee_core::ct!("fn_80038fb8");
+    melee_core::referee_native!(fn_80038FB8, [I(player)], v, fn_80038fb8(player)); // referee: entry hook (gen_entry_hooks.py)
     let t = ext(player);
     for v in t.x0_staleMoveTable.x904.iter_mut() {
         *v = 0;

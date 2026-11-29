@@ -140,6 +140,7 @@ fn leg(f: &mut Fighter, ik: &mut IKState, j: [u8; 3], dir: f32) {
 /// C quirk kept: the C passes `NULL` as lb_8000B1CC's offset; the hook takes a zero offset.
 pub fn ft_80089B08(g: G) {
     melee_core::ct!("ft_80089B08");
+    melee_core::referee_native!(ft_80089B08, [R(g, "HSD_GObj")], v, ft_80089B08(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.x2219_b5() != 0 || f.ground_or_air != GA_Ground {
         return;
@@ -199,6 +200,7 @@ pub fn ft_80089B08(g: G) {
 /// `ft_8008A1B8`: set the IK/tilt flags; without the tilt bit the root's X rotation is reset.
 pub fn ft_8008A1B8(g: G, flags: u32) {
     melee_core::ct!("ft_8008A1B8");
+    melee_core::referee_native!(ft_8008A1B8, [R(g, "HSD_GObj"), I(flags)], v, ft_8008A1B8(g, flags)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     f.set_x221C_u16_y(flags as u16);
     if flags & (1 << 2) == 0 {

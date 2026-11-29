@@ -201,6 +201,7 @@ next_in_tree!(ftAnim_GetNextJointInTree, HSD_Joint, ftAnim_804590D8_F0, "128");
 /// `ftAnim_8006DF0C`.
 pub unsafe fn ftAnim_8006DF0C(fp: &mut Fighter) {
     melee_core::ct!("ftAnim_8006DF0C");
+    melee_core::referee_native!(ftAnim_8006DF0C, [R(fp as *const _ as *mut u8, "Fighter")], v, ftAnim_8006DF0C(fp)); // referee: entry hook (gen_entry_hooks.py)
     if fp.x2221_b2() != 0 {
         let root = bone(fp, 0).joint;
         let t = bone(fp, x8_x10(fp)).joint;
@@ -253,6 +254,7 @@ unsafe fn next_jobj(jobj: J, stop: J) -> J {
 /// out into `x68C_transNPos` / `x6C0`.
 pub unsafe fn ftAnim_8006E054(fp: &mut Fighter, mut jobj: J, arg2: J, arg3: J) {
     melee_core::ct!("ftAnim_8006E054");
+    melee_core::referee_native!(ftAnim_8006E054, [R(fp as *const _ as *mut u8, "Fighter"), R(jobj, "HSD_JObj"), R(arg2, "HSD_JObj"), R(arg3, "HSD_JObj")], v, ftAnim_8006E054(fp, jobj, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     ext::HSD_AObjInitEndCallBack();
     while !jobj.is_null() {
         if jobj == arg2 {
@@ -309,6 +311,7 @@ pub unsafe fn ftAnim_8006E054(fp: &mut Fighter, mut jobj: J, arg2: J, arg3: J) {
 /// `ftAnim_8006E7B8` (TARGET_PC: the part walk is bounded by `parts_num`).
 pub unsafe fn ftAnim_8006E7B8(fp: &mut Fighter, part: i32) {
     melee_core::ct!("ftAnim_8006E7B8");
+    melee_core::referee_native!(ftAnim_8006E7B8, [R(fp as *const _ as *mut u8, "Fighter"), I(part)], v, ftAnim_8006E7B8(fp, part)); // referee: entry hook (gen_entry_hooks.py)
     ext::HSD_AObjInitEndCallBack();
     let mut i = part;
     let top = bone(fp, part).joint;
@@ -338,6 +341,7 @@ pub unsafe fn ftAnim_8006E7B8(fp: &mut Fighter, part: i32) {
 /// `ftAnim_8006E9B4`: per-frame skeleton animation with blend.
 pub unsafe fn ftAnim_8006E9B4(gobj: G) {
     melee_core::ct!("ftAnim_8006E9B4");
+    melee_core::referee_native!(ftAnim_8006E9B4, [R(gobj, "HSD_GObj")], v, ftAnim_8006E9B4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(gobj);
     if fp.anim_id == -1 {
         return;
@@ -393,6 +397,7 @@ pub unsafe fn ftAnim_8006E9B4(gobj: G) {
 /// `ftAnim_8006EBA4`.
 pub unsafe fn ftAnim_8006EBA4(gobj: G) {
     melee_core::ct!("ftAnim_8006EBA4");
+    melee_core::referee_native!(ftAnim_8006EBA4, [R(gobj, "HSD_GObj")], v, ftAnim_8006EBA4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ftAnim_8006E9B4(gobj);
     ext::ftAction_80073240(gobj);
     ftAnim_800707B0(gobj);
@@ -402,6 +407,7 @@ pub unsafe fn ftAnim_8006EBA4(gobj: G) {
 /// `ftAnim_8006EBE8`.
 pub unsafe fn ftAnim_8006EBE8(gobj: G, anim_start: f32, anim_rate: f32, anim_blend_frames: f32) {
     melee_core::ct!("ftAnim_8006EBE8");
+    melee_core::referee_native!(ftAnim_8006EBE8, [R(gobj, "HSD_GObj"), F(anim_start), F(anim_rate), F(anim_blend_frames)], v, ftAnim_8006EBE8(gobj, anim_start, anim_rate, anim_blend_frames)); // referee: entry hook (gen_entry_hooks.py)
     let root = (*gobj).hsd_obj as J;
     let fp = fpm(gobj);
     let anim = fp.x8AC_animSkeleton;
@@ -434,6 +440,7 @@ pub unsafe fn ftAnim_8006EBE8(gobj: G, anim_start: f32, anim_rate: f32, anim_ble
 /// `ftAnim_8006EDD0`.
 pub unsafe fn ftAnim_8006EDD0(fp: &mut Fighter, arg1: i32, frame: f32, rate: f32) {
     melee_core::ct!("ftAnim_8006EDD0");
+    melee_core::referee_native!(ftAnim_8006EDD0, [R(fp as *const _ as *mut u8, "Fighter"), I(arg1), F(frame), F(rate)], v, ftAnim_8006EDD0(fp, arg1, frame, rate)); // referee: entry hook (gen_entry_hooks.py)
     let jobj = fp.x8AC_animSkeleton;
     ftAnim_80070758(jobj);
     ftAnim_8006FB88(fp, FtPart_TransN as i32, (*fp.x108_costume_joint).child);
@@ -450,6 +457,7 @@ pub unsafe fn ftAnim_8006EDD0(fp: &mut Fighter, arg1: i32, frame: f32, rate: f32
 /// `ftAnim_8006EED4`.
 pub unsafe fn ftAnim_8006EED4(fp: &mut Fighter, part: i32, tree: *mut FigaTree, frame: f32, speed: f32) {
     melee_core::ct!("ftAnim_8006EED4");
+    melee_core::referee_native!(ftAnim_8006EED4, [R(fp as *const _ as *mut u8, "Fighter"), I(part), R(tree, "FigaTree"), F(frame), F(speed)], v, ftAnim_8006EED4(fp, part, tree, frame, speed)); // referee: entry hook (gen_entry_hooks.py)
     let j = bone(fp, part).joint;
     if fp.x8A4_animBlendFrames == 0.0 {
         let joint = ftAnim_8006F994(fp, j, fp.x108_costume_joint);
@@ -483,6 +491,7 @@ pub unsafe fn ftAnim_8006EED4(fp: &mut Fighter, part: i32, tree: *mut FigaTree, 
 /// `ftAnim_8006F0FC`.
 pub unsafe fn ftAnim_8006F0FC(gobj: G, anim_rate: f32) {
     melee_core::ct!("ftAnim_8006F0FC");
+    melee_core::referee_native!(ftAnim_8006F0FC, [R(gobj, "HSD_GObj"), F(anim_rate)], v, ftAnim_8006F0FC(gobj, anim_rate)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(gobj);
     ext::HSD_ForeachAnim_SetRate((*gobj).hsd_obj as J, ANIM_MASK, anim_rate);
     ext::HSD_ForeachAnim_SetRate(fp.x8AC_animSkeleton, ANIM_MASK, anim_rate);
@@ -492,6 +501,7 @@ pub unsafe fn ftAnim_8006F0FC(gobj: G, anim_rate: f32) {
 /// `ftAnim_SetAnimRate`.
 pub unsafe fn ftAnim_SetAnimRate(gobj: G, anim_rate: f32) {
     melee_core::ct!("ftAnim_SetAnimRate");
+    melee_core::referee_native!(ftAnim_SetAnimRate, [R(gobj, "HSD_GObj"), F(anim_rate)], v, ftAnim_SetAnimRate(gobj, anim_rate)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(gobj);
     if fp.x2223_b0() != 0 {
         fp.x8A0_unk = anim_rate;
@@ -503,6 +513,7 @@ pub unsafe fn ftAnim_SetAnimRate(gobj: G, anim_rate: f32) {
 /// `ftAnim_IsFramesRemaining`.
 pub unsafe fn ftAnim_IsFramesRemaining(gobj: G) -> bool {
     melee_core::ct!("ftAnim_IsFramesRemaining");
+    melee_core::referee_native!(ftAnim_IsFramesRemaining, [R(gobj, "HSD_GObj")], i, ftAnim_IsFramesRemaining(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(gobj);
     let blend = fp.x8A4_animBlendFrames != 0.0;
     for i in 0..parts_num(fp) {
@@ -517,6 +528,7 @@ pub unsafe fn ftAnim_IsFramesRemaining(gobj: G) -> bool {
 /// `ftAnim_8006F368`.
 pub unsafe fn ftAnim_8006F368(fp: &Fighter, part: i32) -> bool {
     melee_core::ct!("ftAnim_8006F368");
+    melee_core::referee_native!(ftAnim_8006F368, [R(fp as *const _ as *mut u8, "Fighter"), I(part)], i, ftAnim_8006F368(fp, part)); // referee: entry hook (gen_entry_hooks.py)
     let b = bone(fp, part);
     ext::lb_8000B074(if fp.x8A4_animBlendFrames == 0.0 { b.joint } else { b.x4_jobj2 })
 }
@@ -525,6 +537,7 @@ pub unsafe fn ftAnim_8006F368(fp: &Fighter, part: i32) -> bool {
 /// (no return) when no part has an AObj; this returns 0.0 there.
 pub unsafe fn ftAnim_8006F3DC(gobj: G) -> f32 {
     melee_core::ct!("ftAnim_8006F3DC");
+    melee_core::referee_native!(ftAnim_8006F3DC, [R(gobj, "HSD_GObj")], f, ftAnim_8006F3DC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(gobj);
     if fp.x8A4_animBlendFrames == 0.0 {
         for i in 0..parts_num(fp) {
@@ -546,6 +559,7 @@ pub unsafe fn ftAnim_8006F3DC(gobj: G) -> f32 {
 /// `ftAnim_8006F484`.
 pub unsafe fn ftAnim_8006F484(gobj: G) -> f32 {
     melee_core::ct!("ftAnim_8006F484");
+    melee_core::referee_native!(ftAnim_8006F484, [R(gobj, "HSD_GObj")], f, ftAnim_8006F484(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(gobj);
     if fp.x8A4_animBlendFrames == 0.0 {
         return ext::lbGetJObjEndFrame((*gobj).hsd_obj as J);
@@ -558,6 +572,7 @@ unsafe fn pj(fp: &Fighter, part: i32, blend: bool) -> J { get_part_joint(fp, par
 /// `ftAnim_8006F4C8`.
 pub unsafe fn ftAnim_8006F4C8(fp: &mut Fighter, do_blending: bool, tree: *mut FigaTree) {
     melee_core::ct!("ftAnim_8006F4C8");
+    melee_core::referee_native!(ftAnim_8006F4C8, [R(fp as *const _ as *mut u8, "Fighter"), I(do_blending), R(tree, "FigaTree")], v, ftAnim_8006F4C8(fp, do_blending, tree)); // referee: entry hook (gen_entry_hooks.py)
     let mut node = (*tree).nodes;
     let mut track = (*tree).tracks;
     let flags = x594_bits(fp);
@@ -589,6 +604,7 @@ pub unsafe fn ftAnim_8006F4C8(fp: &mut Fighter, do_blending: bool, tree: *mut Fi
 /// `ftAnim_8006F628`: bind a figatree authored for another kind, remapping parts.
 pub unsafe fn ftAnim_8006F628(fp: &mut Fighter, part: i32, do_blending: bool) {
     melee_core::ct!("ftAnim_8006F628");
+    melee_core::referee_native!(ftAnim_8006F628, [R(fp as *const _ as *mut u8, "Fighter"), I(part), I(do_blending)], v, ftAnim_8006F628(fp, part, do_blending)); // referee: entry hook (gen_entry_hooks.py)
     let tree = fp.x590;
     let mut node = (*tree).nodes;
     let bits = x594_bits(fp);
@@ -706,6 +722,7 @@ pub unsafe fn ftAnim_8006F7C8(ft: &mut Fighter, part: i32, arg2: i32, tree: *mut
 /// `ftAnim_8006F954`.
 pub unsafe fn ftAnim_8006F954(fp: &mut Fighter, part: i32, do_blending: bool, _unused: *mut FigaTree) {
     melee_core::ct!("ftAnim_8006F954");
+    melee_core::referee_native!(ftAnim_8006F954, [R(fp as *const _ as *mut u8, "Fighter"), I(part), I(do_blending), R(_unused, "FigaTree")], v, ftAnim_8006F954(fp, part, do_blending, _unused)); // referee: entry hook (gen_entry_hooks.py)
     if remap_path(fp) {
         ftAnim_8006F628(fp, part, do_blending);
     } else {
@@ -888,6 +905,7 @@ impl PartsKind {
 /// `ftAnim_8006FCE4`.
 pub unsafe fn ftAnim_8006FCE4(fp: &mut Fighter, do_blending: bool) {
     melee_core::ct!("ftAnim_8006FCE4");
+    melee_core::referee_native!(ftAnim_8006FCE4, [R(fp as *const _ as *mut u8, "Fighter"), I(do_blending)], v, ftAnim_8006FCE4(fp, do_blending)); // referee: entry hook (gen_entry_hooks.py)
     let tree = fp.x590;
     let mut node = (*tree).nodes;
     let bits = x594_bits(fp);
@@ -927,6 +945,7 @@ pub unsafe fn ftAnim_8006FCE4(fp: &mut Fighter, do_blending: bool) {
 /// `ftAnim_8006FE08`.
 pub unsafe fn ftAnim_8006FE08(fp: &mut Fighter, do_blending: bool) {
     melee_core::ct!("ftAnim_8006FE08");
+    melee_core::referee_native!(ftAnim_8006FE08, [R(fp as *const _ as *mut u8, "Fighter"), I(do_blending)], v, ftAnim_8006FE08(fp, do_blending)); // referee: entry hook (gen_entry_hooks.py)
     if remap_path(fp) {
         ftAnim_8006FCE4(fp, do_blending);
     } else {
@@ -938,6 +957,7 @@ pub unsafe fn ftAnim_8006FE08(fp: &mut Fighter, do_blending: bool) {
 /// `ftAnim_8006FE48`.
 pub unsafe fn ftAnim_8006FE48(gobj: G) {
     melee_core::ct!("ftAnim_8006FE48");
+    melee_core::referee_native!(ftAnim_8006FE48, [R(gobj, "HSD_GObj")], v, ftAnim_8006FE48(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(gobj);
     fp.x8AC_animSkeleton = ext::ftParts_8007482C(fp.x108_costume_joint);
     fp.x8A4_animBlendFrames = 0.0;
@@ -948,6 +968,7 @@ pub unsafe fn ftAnim_8006FE48(gobj: G) {
 /// `ftAnim_8006FE9C`.
 pub unsafe fn ftAnim_8006FE9C(fp: &mut Fighter, start: i32, t: f32, t_inv: f32) {
     melee_core::ct!("ftAnim_8006FE9C");
+    melee_core::referee_native!(ftAnim_8006FE9C, [R(fp as *const _ as *mut u8, "Fighter"), I(start), F(t), F(t_inv)], v, ftAnim_8006FE9C(fp, start, t, t_inv)); // referee: entry hook (gen_entry_hooks.py)
     for i in start..parts_num(fp) {
         let b = bone(fp, i);
         if b1(b) && !b0(b) && !b5(b) {
@@ -963,6 +984,7 @@ pub unsafe fn ftAnim_8006FE9C(fp: &mut Fighter, start: i32, t: f32, t_inv: f32) 
 /// `ftAnim_8006FF74`.
 pub unsafe fn ftAnim_8006FF74(fp: &mut Fighter, start: i32) {
     melee_core::ct!("ftAnim_8006FF74");
+    melee_core::referee_native!(ftAnim_8006FF74, [R(fp as *const _ as *mut u8, "Fighter"), I(start)], v, ftAnim_8006FF74(fp, start)); // referee: entry hook (gen_entry_hooks.py)
     for i in start..parts_num(fp) {
         let b = bone(fp, i);
         if b1(b) && !b0(b) && !b5(b) {
@@ -1000,6 +1022,7 @@ pub unsafe fn ftAnim_80070108(fp: &mut Fighter, start: i32, t: f32, ti: f32, joi
 /// `ftAnim_80070200`: bind the costume texture animations.
 pub unsafe fn ftAnim_80070200(fp: &mut Fighter, r4: *mut ftData_x8_x8, r5: *mut CostumeTObjList, r6: *mut DObjList) {
     melee_core::ct!("ftAnim_80070200");
+    melee_core::referee_native!(ftAnim_80070200, [R(fp as *const _ as *mut u8, "Fighter"), R(r4, "ftData_x8_x8"), R(r5, "CostumeTObjList"), R(r6, "DObjList")], v, ftAnim_80070200(fp, r4, r5, r6)); // referee: entry hook (gen_entry_hooks.py)
     (*r5).n_costume_tobjs = (*r4).x8 as u32;
     if (*r5).n_costume_tobjs as usize > (*r5).costume_tobjs.len() {
         panic!("ftanim.c:1228: fighter tobj num over!");
@@ -1019,6 +1042,7 @@ pub unsafe fn ftAnim_80070200(fp: &mut Fighter, r4: *mut ftData_x8_x8, r5: *mut 
 /// `ftAnim_80070308`.
 pub unsafe fn ftAnim_80070308(gobj: G) {
     melee_core::ct!("ftAnim_80070308");
+    melee_core::referee_native!(ftAnim_80070308, [R(gobj, "HSD_GObj")], v, ftAnim_80070308(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(gobj);
     let jobj = (*gobj).hsd_obj as J;
     ext::HSD_JObjAddAnimAll(jobj, core::ptr::null_mut(), ext::costume_matanim(fp.kind as i32, fp.costume_id), core::ptr::null_mut());
@@ -1032,6 +1056,7 @@ pub unsafe fn ftAnim_80070308(gobj: G) {
 /// `ftAnim_80070458` (TARGET_PC: an index past the list is skipped, not asserted).
 pub unsafe fn ftAnim_80070458(_fp: &Fighter, tobj_list: &mut CostumeTObjList, tobj_idx: u32, frame: f32) {
     melee_core::ct!("ftAnim_80070458");
+    melee_core::referee_native!(ftAnim_80070458, [R(_fp as *const _ as *mut u8, "Fighter"), R(tobj_list as *const _ as *mut u8, "CostumeTObjList"), I(tobj_idx), F(frame)], v, ftAnim_80070458(_fp, tobj_list, tobj_idx, frame)); // referee: entry hook (gen_entry_hooks.py)
     if tobj_idx >= tobj_list.n_costume_tobjs {
         ext::OSReport("gw: costume texture anim request skipped\n");
         return;
@@ -1044,6 +1069,7 @@ pub unsafe fn ftAnim_80070458(_fp: &Fighter, tobj_list: &mut CostumeTObjList, to
 /// `ftAnim_800704F0`.
 pub unsafe fn ftAnim_800704F0(gobj: G, tobj_idx: i32, frame: f32) {
     melee_core::ct!("ftAnim_800704F0");
+    melee_core::referee_native!(ftAnim_800704F0, [R(gobj, "HSD_GObj"), I(tobj_idx), F(frame)], v, ftAnim_800704F0(gobj, tobj_idx, frame)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(gobj);
     let tl = &mut *(&mut fp.tobj_list as *mut CostumeTObjList);
     ftAnim_80070458(fp, tl, tobj_idx as u32, frame);
@@ -1056,6 +1082,7 @@ pub unsafe fn ftAnim_800704F0(gobj: G, tobj_idx: i32, frame: f32) {
 /// `ftAnim_800705E0`.
 pub unsafe fn ftAnim_800705E0(tobj_list: &mut CostumeTObjList) {
     melee_core::ct!("ftAnim_800705E0");
+    melee_core::referee_native!(ftAnim_800705E0, [R(tobj_list as *const _ as *mut u8, "CostumeTObjList")], v, ftAnim_800705E0(tobj_list)); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..tobj_list.n_costume_tobjs as usize {
         ext::HSD_AObjReqAnim((*tobj_list.costume_tobjs[i]).aobj, 0.0);
         ext::HSD_TObjAnim(tobj_list.costume_tobjs[i]);
@@ -1065,6 +1092,7 @@ pub unsafe fn ftAnim_800705E0(tobj_list: &mut CostumeTObjList) {
 /// `ftAnim_80070654`.
 pub unsafe fn ftAnim_80070654(gobj: G) {
     melee_core::ct!("ftAnim_80070654");
+    melee_core::referee_native!(ftAnim_80070654, [R(gobj, "HSD_GObj")], v, ftAnim_80070654(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(gobj);
     ftAnim_800705E0(&mut fp.tobj_list);
     if let Some(cb) = ext::ftData_UnkCallbackPairs0_x0(fp.kind as i32) {
@@ -1096,6 +1124,7 @@ pub fn part_anim_step(s: &mut Fighter_x8B0_t) -> (f32, f32) {
 /// `ftAnim_800707B0`: blend the active part (hand) animations.
 pub unsafe fn ftAnim_800707B0(gobj: G) {
     melee_core::ct!("ftAnim_800707B0");
+    melee_core::referee_native!(ftAnim_800707B0, [R(gobj, "HSD_GObj")], v, ftAnim_800707B0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(gobj);
     for i in 0..fp.x8B0.len() {
         if fp.x8B0[i].x11 != -1 {
@@ -1119,6 +1148,7 @@ pub unsafe fn ftAnim_800707B0(gobj: G) {
 /// `ftAnim_80070904` (TARGET_PC: stops at the end of the fighter's parts).
 pub unsafe fn ftAnim_80070904(fp: &mut Fighter, start: i32, mut animjoint: *mut HSD_AnimJoint) {
     melee_core::ct!("ftAnim_80070904");
+    melee_core::referee_native!(ftAnim_80070904, [R(fp as *const _ as *mut u8, "Fighter"), I(start), R(animjoint, "HSD_AnimJoint")], v, ftAnim_80070904(fp, start, animjoint)); // referee: entry hook (gen_entry_hooks.py)
     let mut i = start;
     let mut depth = 0;
     while !animjoint.is_null() {
@@ -1148,6 +1178,7 @@ pub unsafe fn ftAnim_80070A10(ft: &mut Fighter, part: i32, tree: *mut FigaTree) 
 /// `ftAnim_ApplyPartAnim` (TARGET_PC: ignored on a Geno "none" define without a template skeleton).
 pub unsafe fn ftAnim_ApplyPartAnim(gobj: G, arg1: i32, arg2: i32, arg3: f32) {
     melee_core::ct!("ftAnim_ApplyPartAnim");
+    melee_core::referee_native!(ftAnim_ApplyPartAnim, [R(gobj, "HSD_GObj"), I(arg1), I(arg2), F(arg3)], v, ftAnim_ApplyPartAnim(gobj, arg1, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(gobj);
     if ext::Geno_DefineIsNone(fp.kind as i32) != 0 && ext::Geno_DefineTemplateSkeleton(fp.kind as i32) == 0 {
         ext::OSReport("geno: part animation ignored on a none define\n");
@@ -1165,6 +1196,7 @@ pub unsafe fn ftAnim_ApplyPartAnim(gobj: G, arg1: i32, arg2: i32, arg3: f32) {
 /// `ftAnim_80070C48`.
 pub unsafe fn ftAnim_80070C48(gobj: G, arg1: i32) {
     melee_core::ct!("ftAnim_80070C48");
+    melee_core::referee_native!(ftAnim_80070C48, [R(gobj, "HSD_GObj"), I(arg1)], v, ftAnim_80070C48(gobj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let x10 = fpm(gobj).x8B0[arg1 as usize].x10;
     if x10 != -1 {
         ftAnim_ApplyPartAnim(gobj, arg1, x10 as i32, 0.0);
@@ -1174,6 +1206,7 @@ pub unsafe fn ftAnim_80070C48(gobj: G, arg1: i32) {
 /// `ftAnim_80070CC4`: end a part animation and rebind the motion on those parts.
 pub unsafe fn ftAnim_80070CC4(gobj: G, arg1: i32) {
     melee_core::ct!("ftAnim_80070CC4");
+    melee_core::referee_native!(ftAnim_80070CC4, [R(gobj, "HSD_GObj"), I(arg1)], v, ftAnim_80070CC4(gobj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(gobj);
     let x11 = fp.x8B0[arg1 as usize].x11;
     if x11 == -1 {
@@ -1212,6 +1245,7 @@ pub unsafe fn ftAnim_80070CC4(gobj: G, arg1: i32) {
 /// `ftAnim_80070E74`.
 pub unsafe fn ftAnim_80070E74(gobj: G) {
     melee_core::ct!("ftAnim_80070E74");
+    melee_core::referee_native!(ftAnim_80070E74, [R(gobj, "HSD_GObj")], v, ftAnim_80070E74(gobj)); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..5 {
         let x10 = fpm(gobj).x8B0[i].x10;
         if x10 != -1 {
@@ -1223,6 +1257,7 @@ pub unsafe fn ftAnim_80070E74(gobj: G) {
 /// `ftAnim_80070F28`.
 pub unsafe fn ftAnim_80070F28(gobj: G) {
     melee_core::ct!("ftAnim_80070F28");
+    melee_core::referee_native!(ftAnim_80070F28, [R(gobj, "HSD_GObj")], v, ftAnim_80070F28(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(gobj);
     for i in 0..fp.x8B0.len() {
         if fp.x8B0[i].x11 != -1 {
@@ -1238,6 +1273,7 @@ pub unsafe fn ftAnim_80070F28(gobj: G) {
 /// `ftAnim_80070FD0`.
 pub unsafe fn ftAnim_80070FD0(fp: &mut Fighter) -> bool {
     melee_core::ct!("ftAnim_80070FD0");
+    melee_core::referee_native!(ftAnim_80070FD0, [R(fp as *const _ as *mut u8, "Fighter")], i, ftAnim_80070FD0(fp)); // referee: entry hook (gen_entry_hooks.py)
     let r = ext::ftPartGetRotX(fp, bone_index(fp, 0x35));
     if fp.x100 != r {
         fp.x100 = r;

@@ -80,6 +80,7 @@ fn a_pressed(f: &Fighter) -> bool {
 
 pub fn ftCo_Catch_CheckInput(g: G) -> bool {
     melee_core::ct!("ftCo_Catch_CheckInput");
+    melee_core::referee_native!(ftCo_Catch_CheckInput, [R(g, "HSD_GObj")], i, ftCo_Catch_CheckInput(g)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ftCo_800951D0(g) {
         return true;
     }
@@ -96,6 +97,7 @@ pub fn ftCo_Catch_CheckInput(g: G) -> bool {
 
 pub fn ftCo_800D8A38(g: G) -> bool {
     melee_core::ct!("ftCo_800D8A38");
+    melee_core::referee_native!(ftCo_800D8A38, [R(g, "HSD_GObj")], i, ftCo_800D8A38(g)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ftCo_80095254(g) {
         return true;
     }
@@ -112,6 +114,7 @@ pub fn ftCo_800D8A38(g: G) -> bool {
 
 pub fn ftCo_800D8AE0(g: G) -> bool {
     melee_core::ct!("ftCo_800D8AE0");
+    melee_core::referee_native!(ftCo_800D8AE0, [R(g, "HSD_GObj")], i, ftCo_800D8AE0(g)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ftCo_800952DC(g) {
         return true;
     }
@@ -133,6 +136,7 @@ pub fn ftCo_800D8AE0(g: G) -> bool {
 
 pub fn ftCo_800D8B9C(g: G) -> bool {
     melee_core::ct!("ftCo_800D8B9C");
+    melee_core::referee_native!(ftCo_800D8B9C, [R(g, "HSD_GObj")], i, ftCo_800D8B9C(g)); // referee: entry hook (gen_entry_hooks.py)
     if !caps_grab_allowed(g) {
         return false;
     }
@@ -152,6 +156,7 @@ pub fn ftCo_800D8B9C(g: G) -> bool {
 /// `fn_800D8BFC` (static in the C): the grab callback that picks up the targeted item.
 pub fn fn_800D8BFC(g: G) {
     melee_core::ct!("fn_800D8BFC");
+    melee_core::referee_native!(fn_800D8BFC, [R(g, "HSD_GObj")], v, fn_800D8BFC(g)); // referee: entry hook (gen_entry_hooks.py)
     let item = fp(g).target_item_gobj;
     ext::ftpickupitem_800948A8(g, item);
     let f = fp(g);
@@ -162,6 +167,7 @@ pub fn fn_800D8BFC(g: G) {
 
 pub fn ftCo_800D8C54(g: G, msid: i32) {
     melee_core::ct!("ftCo_800D8C54");
+    melee_core::referee_native!(ftCo_800D8C54, [R(g, "HSD_GObj"), I(msid)], v, ftCo_800D8C54(g, msid)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     f.x74_self_accel.z = 0.0;
     f.x74_self_accel.y = 0.0;
@@ -219,6 +225,7 @@ pub fn ftCo_Catch_Coll(g: G) {
 
 pub fn fn_800D8E30(g: G) {
     melee_core::ct!("fn_800D8E30");
+    melee_core::referee_native!(fn_800D8E30, [R(g, "HSD_GObj")], v, fn_800D8E30(g)); // referee: entry hook (gen_entry_hooks.py)
     ext::fn_800D949C(g);
     ext::fn_800D9C64(g);
     ext::ftCo_Fall_Enter(g);
@@ -231,6 +238,7 @@ pub fn ftCo_CatchDash_Coll(g: G) {
 
 pub fn fn_800D8E94(g: G) -> bool {
     melee_core::ct!("fn_800D8E94");
+    melee_core::referee_native!(fn_800D8E94, [R(g, "HSD_GObj")], i, fn_800D8E94(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let kind = f.kind;
     if (kind == Ft_Kind_Link || kind == Ft_Kind_CLink) && unsafe { !f.u.lk.xC.is_null() } {

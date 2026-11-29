@@ -269,6 +269,7 @@ pub unsafe fn pl_80038144(
 /// `pl_80037B2C`. The C has no return for `idx >= 100` (undefined); this returns 0 there.
 pub fn pl_80037b2c(s: &plActionStats, h_player: i32, idx: i32) -> i32 {
     melee_core::ct!("pl_80037b2c");
+    melee_core::referee_native!(pl_80037B2C, [R(s as *const _ as *mut u8, "plActionStats"), I(h_player), I(idx)], i, pl_80037b2c(s, h_player, idx)); // referee: entry hook (gen_entry_hooks.py)
     assert!((0..8).contains(&h_player), "pltrick.c:0x89: 0 <= h_player && h_player < 8");
     if idx < 0x64 {
         return s.x504[idx as usize] as i32 & (<i32 as melee_core::ppc::Ppc>::pshl(1i32, ((h_player as u8)) as i64));
@@ -284,6 +285,7 @@ pub fn pl_80037b2c(s: &plActionStats, h_player: i32, idx: i32) -> i32 {
 /// The pointer leaves `st`'s own borrow there (the caller's plActionStats owns the memory).
 pub fn pl_80037bc0(st: &mut plAttackStats, ev: &Struct2070) {
     melee_core::ct!("pl_80037bc0");
+    melee_core::referee_native!(pl_80037BC0, [R(st as *const _ as *mut u8, "plAttackStats"), R(ev as *const _ as *mut u8, "Struct2070")], v, pl_80037bc0(st, ev)); // referee: entry hook (gen_entry_hooks.py)
     let e = unsafe { &ev.x0 };
     st.total = st.total.wrapping_add(1);
     let k = e.x2073 as usize;
@@ -340,6 +342,7 @@ pub fn pl_80037c60(g: G, prev: Struct2070) {
 /// `pl_80037DF4`.
 pub fn pl_80037df4(g: G, ev: &Struct2070) {
     melee_core::ct!("pl_80037df4");
+    melee_core::referee_native!(pl_80037DF4, [R(g, "HSD_GObj"), R(ev as *const _ as *mut u8, "Struct2070")], v, pl_80037df4(g, ev)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let local = *ev;
     pl_80037bc0(&mut action_stats(f.player_idx as i32).attacks, &local);
@@ -348,6 +351,7 @@ pub fn pl_80037df4(g: G, ev: &Struct2070) {
 /// `pl_80037ECC`.
 pub fn pl_80037ecc(g: G) {
     melee_core::ct!("pl_80037ecc");
+    melee_core::referee_native!(pl_80037ECC, [R(g, "HSD_GObj")], v, pl_80037ecc(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let a = &mut action_stats(f.player_idx as i32).attacks;
     a.x1A8 = a.x1A8.wrapping_add(1);
@@ -401,6 +405,7 @@ pub fn pl_80038628_fp(g: G, kind: i32) -> bool {
 /// `pl_800386D8`: `arg0->by_attack_hi[arg1]` (unchecked: indexes past the member into x504..)
 pub fn pl_800386D8(arg0: *mut plActionStats, arg1: isize) -> u32 {
     melee_core::ct!("pl_800386D8");
+    melee_core::referee_native!(pl_800386D8, [R(arg0, "plActionStats"), I(arg1)], i, pl_800386D8(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let hi = (arg0 as *const u8).add(0x358 + 4 * (1 + 35)) as *const u32;
         *hi.offset(arg1)
@@ -409,6 +414,7 @@ pub fn pl_800386D8(arg0: *mut plActionStats, arg1: isize) -> u32 {
 
 pub fn pl_800386E8(arg0: *mut pl_800386E8_arg0_t) -> i32 {
     melee_core::ct!("pl_800386E8");
+    melee_core::referee_native!(pl_800386E8, [R(arg0, "pl_800386E8_arg0_t")], i, pl_800386E8(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let temp = (*arg0).unk_190.wrapping_add((*arg0).unk_5AC);
         temp.wrapping_add((*arg0).unk_5B0)
@@ -417,6 +423,7 @@ pub fn pl_800386E8(arg0: *mut pl_800386E8_arg0_t) -> i32 {
 
 pub fn fn_80038700(arg0: *const i32, arg1: i32, arg2: i32) -> i32 {
     melee_core::ct!("fn_80038700");
+    melee_core::referee_native!(fn_80038700, [P(arg0, 4), I(arg1), I(arg2)], i, fn_80038700(arg0, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let mut sum: i32 = 0;
     let mut i = arg1;
     while i <= arg2 {
@@ -429,6 +436,7 @@ pub fn fn_80038700(arg0: *const i32, arg1: i32, arg2: i32) -> i32 {
 /// `pl_800386D8`.
 pub fn pl_800386d8(arg0: &plActionStats, arg1: i32) -> u32 {
     melee_core::ct!("pl_800386d8");
+    melee_core::referee_native!(pl_800386D8, [R(arg0 as *const _ as *mut u8, "plActionStats"), I(arg1)], i, pl_800386d8(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     // The C indexes `by_attack_hi[arg1]` with ids past its 65 entries (plbonus.c reads 0x65..0x72: the bonus checks),
     // so it reads the plActionStats words that follow the union (x504.., x568..). Same address arithmetic here.
     unsafe { core::ptr::addr_of!(arg0.x358.x0.by_attack_hi).cast::<u32>().add(arg1 as usize).read_unaligned() }
@@ -437,6 +445,7 @@ pub fn pl_800386d8(arg0: &plActionStats, arg1: i32) -> u32 {
 /// `pl_800386E8`.
 pub fn pl_800386e8(arg0: &pl_800386E8_arg0_t) -> i32 {
     melee_core::ct!("pl_800386e8");
+    melee_core::referee_native!(pl_800386E8, [R(arg0 as *const _ as *mut u8, "pl_800386E8_arg0_t")], i, pl_800386e8(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let temp = arg0.unk_190.wrapping_add(arg0.unk_5AC);
     temp.wrapping_add(arg0.unk_5B0)
 }

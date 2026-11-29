@@ -73,6 +73,7 @@ fn enter_common(g: G) -> bool {
 /// `ftCo_AttackHi4_CheckInput`.
 pub fn ftCo_AttackHi4_CheckInput(g: G) -> bool {
     melee_core::ct!("ftCo_AttackHi4_CheckInput");
+    melee_core::referee_native!(ftCo_AttackHi4_CheckInput, [R(g, "HSD_GObj")], i, ftCo_AttackHi4_CheckInput(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if checkLStick(f) || ext::ftCo_800DF2D8(f) {
         return enter_common(g);
@@ -89,6 +90,7 @@ pub fn checkLStickNoD0(fp: &Fighter) -> bool {
 /// `ftCo_AttackHi4_CheckInputNoD0`.
 pub fn ftCo_AttackHi4_CheckInputNoD0(g: G) -> bool {
     melee_core::ct!("ftCo_AttackHi4_CheckInputNoD0");
+    melee_core::referee_native!(ftCo_AttackHi4_CheckInputNoD0, [R(g, "HSD_GObj")], i, ftCo_AttackHi4_CheckInputNoD0(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if checkLStickNoD0(f) || ext::ftCo_800DF2D8(f) {
         return enter_common(g);
@@ -99,6 +101,7 @@ pub fn ftCo_AttackHi4_CheckInputNoD0(g: G) -> bool {
 /// `doEnter` (TARGET_PC: m-ex onUSmash first).
 pub fn doEnter(g: G) {
     melee_core::ct!("doEnter");
+    melee_core::referee_native!(doEnter, [R(g, "HSD_GObj")], v, doEnter(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     ext::Mex_OnUSmashDispatch(f.kind as i32, g, core::ptr::null_mut());
     f.set_allow_interrupt(0);

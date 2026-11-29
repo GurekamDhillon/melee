@@ -89,6 +89,7 @@ fn is_kirby(kind: FighterKind) -> bool {
 /// `ftCo_800D6824`: neutral special (Geno override, else the m-ex dispatcher).
 pub fn ftCo_800D6824(g: G) -> bool {
     melee_core::ct!("ftCo_800D6824");
+    melee_core::referee_native!(ftCo_800D6824, [R(g, "HSD_GObj")], i, ftCo_800D6824(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if !caps(f) {
         return false;
@@ -109,6 +110,7 @@ pub fn ftCo_800D6824(g: G) -> bool {
 /// `ftCo_800D688C`: B with the stick down.
 pub fn ftCo_800D688C(f: &Fighter) -> bool {
     melee_core::ct!("ftCo_800D688C");
+    melee_core::referee_native!(ftCo_800D688C, [R(f as *const _ as *mut u8, "Fighter")], i, ftCo_800D688C(f)); // referee: entry hook (gen_entry_hooks.py)
     if !caps(f) {
         return false;
     }
@@ -118,6 +120,7 @@ pub fn ftCo_800D688C(f: &Fighter) -> bool {
 /// `ftCo_800D68C0`: down special.
 pub fn ftCo_800D68C0(g: G) -> bool {
     melee_core::ct!("ftCo_800D68C0");
+    melee_core::referee_native!(ftCo_800D68C0, [R(g, "HSD_GObj")], i, ftCo_800D68C0(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if !caps(f) {
         return false;
@@ -138,6 +141,7 @@ pub fn ftCo_800D68C0(g: G) -> bool {
 /// `ftCo_800D6928`: B (0x200) with the stick up.
 pub fn ftCo_800D6928(f: &Fighter) -> bool {
     melee_core::ct!("ftCo_800D6928");
+    melee_core::referee_native!(ftCo_800D6928, [R(f as *const _ as *mut u8, "Fighter")], i, ftCo_800D6928(f)); // referee: entry hook (gen_entry_hooks.py)
     if !caps(f) {
         return false;
     }
@@ -147,6 +151,7 @@ pub fn ftCo_800D6928(f: &Fighter) -> bool {
 /// `ftCo_Attack100_CheckInput`: up special (the name is the decomp's).
 pub fn ftCo_Attack100_CheckInput(g: G) -> bool {
     melee_core::ct!("ftCo_Attack100_CheckInput");
+    melee_core::referee_native!(ftCo_Attack100_CheckInput, [R(g, "HSD_GObj")], i, ftCo_Attack100_CheckInput(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if !caps(f) {
         return false;
@@ -168,6 +173,7 @@ pub fn ftCo_Attack100_CheckInput(g: G) -> bool {
 /// passes ftData_SpecialAirHi, as in the C.
 pub fn ftCo_800D69C4(g: G) -> bool {
     melee_core::ct!("ftCo_800D69C4");
+    melee_core::referee_native!(ftCo_800D69C4, [R(g, "HSD_GObj")], i, ftCo_800D69C4(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if !caps(f) {
         return false;
@@ -189,6 +195,7 @@ pub fn ftCo_800D69C4(g: G) -> bool {
 /// starts the rapid jab.
 pub fn ftCo_Attack_800D6A50(g: G) -> bool {
     melee_core::ct!("ftCo_Attack_800D6A50");
+    melee_core::referee_native!(ftCo_Attack_800D6A50, [R(g, "HSD_GObj")], i, ftCo_Attack_800D6A50(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.input.pressed_buttons & HSD_PAD_A as u32 != 0 || f.input.released_buttons & HSD_PAD_A as u32 != 0 {
         f.x1A54 = f.x1A54.wrapping_add(1);
@@ -202,6 +209,7 @@ pub fn ftCo_Attack_800D6A50(g: G) -> bool {
 
 pub fn fn_800D6AC4(g: G) {
     melee_core::ct!("fn_800D6AC4");
+    melee_core::referee_native!(fn_800D6AC4, [R(g, "HSD_GObj")], v, fn_800D6AC4(g)); // referee: entry hook (gen_entry_hooks.py)
     if fp(g).kind == Ft_Kind_GameWatch {
         ext::ftGw_Attack100Start_Enter(g);
     } else {
@@ -212,6 +220,7 @@ pub fn fn_800D6AC4(g: G) {
 /// `ftCo_800D6B00(gobj, msid)`.
 pub fn ftCo_800D6B00(g: G, msid: i32) {
     melee_core::ct!("ftCo_800D6B00");
+    melee_core::referee_native!(ftCo_800D6B00, [R(g, "HSD_GObj"), I(msid)], v, ftCo_800D6B00(g, msid)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if !ext::ftpickupitem_80094790(g) {
         f.x2210.throw_flags = 0;
@@ -225,6 +234,7 @@ pub fn ftCo_800D6B00(g: G, msid: i32) {
 
 pub fn fn_800D6B8C(g: G) {
     melee_core::ct!("fn_800D6B8C");
+    melee_core::referee_native!(fn_800D6B8C, [R(g, "HSD_GObj")], v, fn_800D6B8C(g)); // referee: entry hook (gen_entry_hooks.py)
     ftCo_800D6B00(g, ftCo_MS_Attack100Start as i32);
 }
 
@@ -318,6 +328,7 @@ pub fn ftCo_Attack100End_Coll(g: G) {
 /// `fn_800D6F58(gobj, item_gobj)`: catch an item (TARGET_PC: a Geno "press" item is collected).
 pub fn fn_800D6F58(g: G, item: *mut Item_GObj) {
     melee_core::ct!("fn_800D6F58");
+    melee_core::referee_native!(fn_800D6F58, [R(g, "HSD_GObj"), R(item, "HSD_GObj")], v, fn_800D6F58(g, item)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if ext::Geno_ItemPressDist(item, f) >= 0.0 {
         ext::Geno_ItemPressCollect(item, f.player_idx as i32);
@@ -356,6 +367,7 @@ fn catch_ready(f: &Fighter) -> bool {
 /// `ftCo_800D705C`: arm the L/R+A catch window.
 pub fn ftCo_800D705C(g: G) -> bool {
     melee_core::ct!("ftCo_800D705C");
+    melee_core::referee_native!(ftCo_800D705C, [R(g, "HSD_GObj")], i, ftCo_800D705C(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if catch_ready(f) {
         f.x209C = cd().x414 as u16;
@@ -367,6 +379,7 @@ pub fn ftCo_800D705C(g: G) -> bool {
 /// `ftCo_800D7100`: L/R+A catch now.
 pub fn ftCo_800D7100(g: G) -> bool {
     melee_core::ct!("ftCo_800D7100");
+    melee_core::referee_native!(ftCo_800D7100, [R(g, "HSD_GObj")], i, ftCo_800D7100(g)); // referee: entry hook (gen_entry_hooks.py)
     if catch_ready(fp(g)) {
         let item = ext::ftpickupitem_800942A0(g, 1);
         if !item.is_null() {
@@ -380,6 +393,7 @@ pub fn ftCo_800D7100(g: G) -> bool {
 /// `ftCo_800D71D8`: run the armed catch window.
 pub fn ftCo_800D71D8(g: G) {
     melee_core::ct!("ftCo_800D71D8");
+    melee_core::referee_native!(ftCo_800D71D8, [R(g, "HSD_GObj")], v, ftCo_800D71D8(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.x209C != 0 {
         let item = ext::ftpickupitem_800942A0(g, 1);
@@ -398,6 +412,7 @@ pub fn ftCo_800D71D8(g: G) {
 /// `ftCo_800D7268(fp)`.
 pub fn ftCo_800D7268(f: &Fighter) -> i32 {
     melee_core::ct!("ftCo_800D7268");
+    melee_core::referee_native!(ftCo_800D7268, [R(f as *const _ as *mut u8, "Fighter")], i, ftCo_800D7268(f)); // referee: entry hook (gen_entry_hooks.py)
     if is_kirby(f.kind) {
         return ext::ftKb_SpecialN_800F1CD8(f.gobj);
     }

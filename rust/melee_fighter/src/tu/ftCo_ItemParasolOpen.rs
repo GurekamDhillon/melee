@@ -65,6 +65,7 @@ pub fn ftCo_ItemParasol_Phys(g: G) {
 
 pub fn ftCo_800CEE70(g: G) -> bool {
     melee_core::ct!("ftCo_800CEE70");
+    melee_core::referee_native!(ftCo_800CEE70, [R(g, "HSD_GObj")], i, ftCo_800CEE70(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.x2221_b5() != 0 {
         return false;
@@ -100,11 +101,13 @@ fn enter(g: G, blend: f32) {
 
 pub fn ft_800CEF08(g: G) {
     melee_core::ct!("ft_800CEF08");
+    melee_core::referee_native!(ft_800CEF08, [R(g, "HSD_GObj")], v, ft_800CEF08(g)); // referee: entry hook (gen_entry_hooks.py)
     enter(g, 0.0);
 }
 
 pub fn ftCo_800CEFE0(g: G, _arg1: i32) {
     melee_core::ct!("ftCo_800CEFE0");
+    melee_core::referee_native!(ftCo_800CEFE0, [R(g, "HSD_GObj"), I(_arg1)], v, ftCo_800CEFE0(g, _arg1)); // referee: entry hook (gen_entry_hooks.py)
     enter(g, 10.0);
 }
 

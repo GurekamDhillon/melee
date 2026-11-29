@@ -93,12 +93,14 @@ pub fn checkItemThrowInput(g: G) -> bool {
 /// `ftCo_AttackAir_CheckItemThrowInput` (same body as checkItemThrowInput).
 pub fn ftCo_AttackAir_CheckItemThrowInput(g: G) -> bool {
     melee_core::ct!("ftCo_AttackAir_CheckItemThrowInput");
+    melee_core::referee_native!(ftCo_AttackAir_CheckItemThrowInput, [R(g, "HSD_GObj")], i, ftCo_AttackAir_CheckItemThrowInput(g)); // referee: entry hook (gen_entry_hooks.py)
     throw_or_decide(g)
 }
 
 /// static `decideFighter`.
 pub fn decideFighter(g: G) {
     melee_core::ct!("decideFighter");
+    melee_core::referee_native!(decideFighter, [R(g, "HSD_GObj")], v, decideFighter(g)); // referee: entry hook (gen_entry_hooks.py)
     match fp(g).kind {
         Ft_Kind_Link | Ft_Kind_CLink => ext::ftLk_AttackAir_Enter(g),
         Ft_Kind_GameWatch => ext::ftGw_AttackAirN_DecideAction(g),
@@ -109,6 +111,7 @@ pub fn decideFighter(g: G) {
 /// `ftCo_AttackAir_GetMsidFromCStick`.
 pub fn ftCo_AttackAir_GetMsidFromCStick(f: &Fighter) -> i32 {
     melee_core::ct!("ftCo_AttackAir_GetMsidFromCStick");
+    melee_core::referee_native!(ftCo_AttackAir_GetMsidFromCStick, [R(f as *const _ as *mut u8, "Fighter")], i, ftCo_AttackAir_GetMsidFromCStick(f)); // referee: entry hook (gen_entry_hooks.py)
     let (x, y, angle);
     if ext::ftCo_800DF478(f) {
         x = f.input.cstick[0].x;
@@ -137,12 +140,14 @@ pub fn ftCo_AttackAir_GetMsidFromCStick(f: &Fighter) -> i32 {
 
 pub fn ftCo_AttackAir_EnterFromCStick(g: G) {
     melee_core::ct!("ftCo_AttackAir_EnterFromCStick");
+    melee_core::referee_native!(ftCo_AttackAir_EnterFromCStick, [R(g, "HSD_GObj")], v, ftCo_AttackAir_EnterFromCStick(g)); // referee: entry hook (gen_entry_hooks.py)
     let msid = ftCo_AttackAir_GetMsidFromCStick(fp(g));
     ftCo_AttackAir_EnterFromMsid(g, msid);
 }
 
 pub fn ftCo_AttackAir_EnterFromMsid(g: G, msid: i32) {
     melee_core::ct!("ftCo_AttackAir_EnterFromMsid");
+    melee_core::referee_native!(ftCo_AttackAir_EnterFromMsid, [R(g, "HSD_GObj"), I(msid)], v, ftCo_AttackAir_EnterFromMsid(g, msid)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     f.set_allow_interrupt(0);
     f.cmd_vars[0] = 0;

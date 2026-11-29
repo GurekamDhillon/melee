@@ -9,6 +9,7 @@ pub static mut dlist_alloc_data: HSD_ObjAllocData = unsafe { core::mem::zeroed()
 
 pub unsafe fn HSD_ListInitAllocData() {
     melee_core::ct!("HSD_ListInitAllocData");
+    melee_core::referee_native!(HSD_ListInitAllocData, [], v, HSD_ListInitAllocData()); // referee: entry hook (gen_entry_hooks.py)
     ext::alloc_init(&raw mut slist_alloc_data, core::mem::size_of::<HSD_SList>(), 4);
     ext::alloc_init(&raw mut dlist_alloc_data, core::mem::size_of::<HSD_DList>(), 4);
 }

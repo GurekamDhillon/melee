@@ -80,12 +80,14 @@ pub static mut node2: [*mut LightList; 2] = [&raw mut node1, null_mut()];
 /// `ftCo_8009F480`: the GObj proc, animates the light.
 pub unsafe extern "C" fn ftCo_8009F480(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftCo_8009F480");
+    melee_core::referee_native!(ftCo_8009F480, [R(gobj, "HSD_GObj")], v, ftCo_8009F480(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::HSD_LObjAnimAll((*gobj).hsd_obj as *mut HSD_LObj);
 }
 
 /// `ftCo_8009F4A4`: create the light GObj (render hook `ftCo_8009F54C`, proc `ftCo_8009F480`).
 pub unsafe fn ftCo_8009F4A4() {
     melee_core::ct!("ftCo_8009F4A4");
+    melee_core::referee_native!(ftCo_8009F4A4, [], v, ftCo_8009F4A4()); // referee: entry hook (gen_entry_hooks.py)
     let gobj = ext::GObj_Create(12, 3, 0);
     let lobj = ext::lb_80011AC4(ext::Ground_801C49B4());
     lobj0 = lobj;
@@ -100,6 +102,7 @@ pub unsafe fn ftCo_8009F4A4() {
 /// `ftCo_8009F54C`: the GObj render hook.
 pub unsafe extern "C" fn ftCo_8009F54C(gobj: *mut HSD_GObj, _code: isize) {
     melee_core::ct!("ftCo_8009F54C");
+    melee_core::referee_native!(ftCo_8009F54C, [R(gobj, "HSD_GObj"), I(_code)], v, ftCo_8009F54C(gobj, _code)); // referee: entry hook (gen_entry_hooks.py)
     ext::HSD_LObj_803668EC((*gobj).hsd_obj as *mut HSD_LObj);
     ext::HSD_LObjSetupInit(ext::HSD_CObjGetCurrent());
 }
@@ -107,6 +110,7 @@ pub unsafe extern "C" fn ftCo_8009F54C(gobj: *mut HSD_GObj, _code: isize) {
 /// `ftCo_8009F578`: the fighter's own light, from the static list.
 pub unsafe fn ftCo_8009F578(fp: *mut Fighter) {
     melee_core::ct!("ftCo_8009F578");
+    melee_core::referee_native!(ftCo_8009F578, [R(fp, "Fighter")], v, ftCo_8009F578(fp)); // referee: entry hook (gen_entry_hooks.py)
     (*fp).x588 = ext::lb_80011AC4((&raw mut node2) as *mut *mut LightList);
 }
 
@@ -119,6 +123,7 @@ fn deg_to_rad(a: f32) -> f32 {
 /// `ftCo_8009F5AC`: refresh the overlay light from the colour overlay data and make it current.
 pub unsafe fn ftCo_8009F5AC(fp: *mut Fighter) {
     melee_core::ct!("ftCo_8009F5AC");
+    melee_core::referee_native!(ftCo_8009F5AC, [R(fp, "Fighter")], v, ftCo_8009F5AC(fp)); // referee: entry hook (gen_entry_hooks.py)
     let data = ext::ftCo_800C0658(fp);
     if (*data).x7C_flag2() == 0 {
         return;
@@ -159,6 +164,7 @@ pub unsafe fn ftCo_8009F5AC(fp: *mut Fighter) {
 /// `ftCo_8009F75C(fp, set_alpha)`.
 pub unsafe fn ftCo_8009F75C(fp: *mut Fighter, set_alpha: bool) {
     melee_core::ct!("ftCo_8009F75C");
+    melee_core::referee_native!(ftCo_8009F75C, [R(fp, "Fighter"), I(set_alpha)], v, ftCo_8009F75C(fp, set_alpha)); // referee: entry hook (gen_entry_hooks.py)
     let data = ext::ftCo_800C0658(fp);
     if (*data).x7C_flag2() != 0 && (*data).x7C_light_enable() != 0 {
         if set_alpha {
@@ -179,6 +185,7 @@ pub unsafe fn ftCo_8009F75C(fp: *mut Fighter, set_alpha: bool) {
 /// `ftCo_8009F7F8`: the plain overlay light, when the overlay is on.
 pub unsafe fn ftCo_8009F7F8(fp: *mut Fighter) {
     melee_core::ct!("ftCo_8009F7F8");
+    melee_core::referee_native!(ftCo_8009F7F8, [R(fp, "Fighter")], v, ftCo_8009F7F8(fp)); // referee: entry hook (gen_entry_hooks.py)
     if (*ext::ftCo_800C0658(fp)).x7C_flag2() != 0 {
         ext::HSD_LObj_803668EC(lobj0);
         ext::HSD_LObjSetupInit(ext::HSD_CObjGetCurrent());

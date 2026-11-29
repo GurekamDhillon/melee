@@ -160,12 +160,14 @@ unsafe fn set_anim(jobj: *mut HSD_JObj, tree: *const FigaTree, fobjs: unsafe fn(
 /// `lbAnim_8001E6D8(jobj, tree, track, frames)`: replace the JObj's animation by one FObj per track.
 pub unsafe fn lbAnim_8001E6D8(jobj: *mut HSD_JObj, tree: *const FigaTree, track: *const FigaTrack, frames: i8) {
     melee_core::ct!("lbAnim_8001E6D8");
+    melee_core::referee_native!(lbAnim_8001E6D8, [R(jobj, "HSD_JObj"), R(tree, "FigaTree"), R(track, "FigaTrack"), I(frames)], v, lbAnim_8001E6D8(jobj, tree, track, frames)); // referee: entry hook (gen_entry_hooks.py)
     set_anim(jobj, tree, lbAnim_InitFrames, track, frames)
 }
 
 /// `lbAnim_8001E7E8(jobj, tree, track, frames)`: as `lbAnim_8001E6D8` but via `fn_8001E60C` (no obj_type 5..7).
 pub unsafe fn lbAnim_8001E7E8(jobj: *mut HSD_JObj, tree: *const FigaTree, track: *const FigaTrack, frames: i8) {
     melee_core::ct!("lbAnim_8001E7E8");
+    melee_core::referee_native!(lbAnim_8001E7E8, [R(jobj, "HSD_JObj"), R(tree, "FigaTree"), R(track, "FigaTrack"), I(frames)], v, lbAnim_8001E7E8(jobj, tree, track, frames)); // referee: entry hook (gen_entry_hooks.py)
     set_anim(jobj, tree, fn_8001E60C, track, frames)
 }
 

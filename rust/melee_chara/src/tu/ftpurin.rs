@@ -212,6 +212,7 @@ unsafe fn set_effect_hitlag_callbacks(fp: *mut Fighter) {
 
 pub fn ftPr_Init_8013C2F8() {
     melee_core::ct!("ftPr_Init_8013C2F8");
+    melee_core::referee_native!(ftPr_Init_8013C2F8, [], v, ftPr_Init_8013C2F8()); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         ft_8045A1E0[0] = core::ptr::null_mut();
         ft_8045A1E0[1] = core::ptr::null_mut();
@@ -223,11 +224,13 @@ pub fn ftPr_Init_8013C2F8() {
 
 pub fn ftPr_Init_OnUserDataRemove(gobj: G) {
     melee_core::ct!("ftPr_Init_OnUserDataRemove");
+    melee_core::referee_native!(ftPr_Init_OnUserDataRemove, [R(gobj, "HSD_GObj")], v, ftPr_Init_OnUserDataRemove(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ftPr_Init_8013C494(gobj);
 }
 
 pub fn ftPr_Init_8013C360(gobj: G) {
     melee_core::ct!("ftPr_Init_8013C360");
+    melee_core::referee_native!(ftPr_Init_8013C360, [R(gobj, "HSD_GObj")], v, ftPr_Init_8013C360(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let joints = ft_8045A1E0.as_mut_ptr();
         let fp = fpp(gobj);
@@ -269,6 +272,7 @@ pub fn ftPr_Init_8013C360(gobj: G) {
 
 pub fn ftPr_Init_8013C494(gobj: G) {
     melee_core::ct!("ftPr_Init_8013C494");
+    melee_core::referee_native!(ftPr_Init_8013C494, [R(gobj, "HSD_GObj")], v, ftPr_Init_8013C494(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.pr.x223C.is_null() {
@@ -302,6 +306,7 @@ pub fn ftPr_Init_UnkMtxFunc0(gobj: G, arg1: i32, vmtx: *mut [f32; 4]) {
 
 pub fn ftPr_Init_UnkIntBoolFunc0(fp: *mut Fighter, arg1: i32, arg2: i32) {
     melee_core::ct!("ftPr_Init_UnkIntBoolFunc0");
+    melee_core::referee_native!(ftPr_Init_UnkIntBoolFunc0, [R(fp, "Fighter"), I(arg1), I(arg2)], v, ftPr_Init_UnkIntBoolFunc0(fp, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !(*fp).u.pr.x223C.is_null() {
             if arg2 != 0 {
@@ -327,6 +332,7 @@ pub fn ftPr_Init_UnkMotionStates6(gobj: G) -> *mut HSD_JObj {
 
 pub fn ftPr_Init_OnLoad(gobj: G) {
     melee_core::ct!("ftPr_Init_OnLoad");
+    melee_core::referee_native!(ftPr_Init_OnLoad, [R(gobj, "HSD_GObj")], v, ftPr_Init_OnLoad(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         push_attrs(fp);
@@ -338,6 +344,7 @@ pub fn ftPr_Init_OnLoad(gobj: G) {
 
 pub fn ftPr_Init_OnItemPickup(gobj: G, flag: i32) {
     melee_core::ct!("ftPr_Init_OnItemPickup");
+    melee_core::referee_native!(ftPr_Init_OnItemPickup, [R(gobj, "HSD_GObj"), I(flag)], v, ftPr_Init_OnItemPickup(gobj, flag)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if st::itIsHeavy((*fp).item_gobj) == 0 {
@@ -355,6 +362,7 @@ pub fn ftPr_Init_OnItemPickup(gobj: G, flag: i32) {
 
 pub fn ftPr_Init_OnItemInvisible(gobj: G) {
     melee_core::ct!("ftPr_Init_OnItemInvisible");
+    melee_core::referee_native!(ftPr_Init_OnItemInvisible, [R(gobj, "HSD_GObj")], v, ftPr_Init_OnItemInvisible(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).item_gobj.is_null() && st::itIsHeavy((*fp).item_gobj) == 0 {
@@ -365,6 +373,7 @@ pub fn ftPr_Init_OnItemInvisible(gobj: G) {
 
 pub fn ftPr_Init_OnItemVisible(gobj: G) {
     melee_core::ct!("ftPr_Init_OnItemVisible");
+    melee_core::referee_native!(ftPr_Init_OnItemVisible, [R(gobj, "HSD_GObj")], v, ftPr_Init_OnItemVisible(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).item_gobj.is_null() && st::itIsHeavy((*fp).item_gobj) == 0 {
@@ -375,12 +384,14 @@ pub fn ftPr_Init_OnItemVisible(gobj: G) {
 
 pub fn ftPr_Init_OnItemDrop(gobj: G, bool1: i32) {
     melee_core::ct!("ftPr_Init_OnItemDrop");
+    melee_core::referee_native!(ftPr_Init_OnItemDrop, [R(gobj, "HSD_GObj"), I(bool1)], v, ftPr_Init_OnItemDrop(gobj, bool1)); // referee: entry hook (gen_entry_hooks.py)
     Fighter_OnItemDrop(gobj, bool1, 0, 0);
 }
 
 /// `COPY_ATTRS(gobj, ftPurinAttributes)`.
 pub fn ftPr_Init_LoadSpecialAttrs(gobj: G) {
     melee_core::ct!("ftPr_Init_LoadSpecialAttrs");
+    melee_core::referee_native!(ftPr_Init_LoadSpecialAttrs, [R(gobj, "HSD_GObj")], v, ftPr_Init_LoadSpecialAttrs(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         *((*fp).dat_attrs as *mut ftPurinAttributes) = *((*(*fp).ft_data).ext_attr as *const ftPurinAttributes);
@@ -389,6 +400,7 @@ pub fn ftPr_Init_LoadSpecialAttrs(gobj: G) {
 
 pub fn ftPr_Init_8013C94C(gobj: G) {
     melee_core::ct!("ftPr_Init_8013C94C");
+    melee_core::referee_native!(ftPr_Init_8013C94C, [R(gobj, "HSD_GObj")], v, ftPr_Init_8013C94C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).x2219_b0() == 0 {
@@ -407,6 +419,7 @@ pub static mut ftPr_CostumeList: [melee_types::UnkCostumeStruct; 5] = unsafe { c
 /// `ftPr_Init_OnDeath` (src/melee/ft/kinds/ftPurin/ftpurin.c).
 pub fn ftPr_Init_OnDeath(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPr_Init_OnDeath");
+    melee_core::referee_native!(ftPr_Init_OnDeath, [R(gobj, "HSD_GObj")], v, ftPr_Init_OnDeath(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::ftParts_80074A4C(gobj, 0, 0);
     }
@@ -415,6 +428,7 @@ pub fn ftPr_Init_OnDeath(gobj: *mut HSD_GObj) {
 /// `ftPr_Init_OnKnockbackEnter` (src/melee/ft/kinds/ftPurin/ftpurin.c).
 pub fn ftPr_Init_OnKnockbackEnter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPr_Init_OnKnockbackEnter");
+    melee_core::referee_native!(ftPr_Init_OnKnockbackEnter, [R(gobj, "HSD_GObj")], v, ftPr_Init_OnKnockbackEnter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnKnockbackEnter(gobj, 1);
     }
@@ -423,6 +437,7 @@ pub fn ftPr_Init_OnKnockbackEnter(gobj: *mut HSD_GObj) {
 /// `ftPr_Init_OnKnockbackExit` (src/melee/ft/kinds/ftPurin/ftpurin.c).
 pub fn ftPr_Init_OnKnockbackExit(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPr_Init_OnKnockbackExit");
+    melee_core::referee_native!(ftPr_Init_OnKnockbackExit, [R(gobj, "HSD_GObj")], v, ftPr_Init_OnKnockbackExit(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnKnockbackExit(gobj, 1);
     }

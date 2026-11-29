@@ -113,6 +113,7 @@ unsafe fn each_entry(vis: &FtPartsVis, lookup: *mut FtPartsVisLookup, mut f: imp
 /// model, hide the rest. (`cleared[idx] = 1` sits inside the model loop in the C.)
 pub fn ftParts_80074B6C(f: &Fighter, vis: &mut FtPartsVis, idx: i32, dobj_list: *const DObjList) {
     melee_core::ct!("ftParts_80074B6C");
+    melee_core::referee_native!(ftParts_80074B6C, [R(f as *const _ as *mut u8, "Fighter"), R(vis as *const _ as *mut u8, "FtPartsVis"), I(idx), R(dobj_list, "DObjList")], v, ftParts_80074B6C(f, vis, idx, dobj_list)); // referee: entry hook (gen_entry_hooks.py)
     let lookup = vis.xC[idx as usize];
     if lookup.is_null() || vis.cleared[idx as usize] != 0 {
         return;
@@ -134,6 +135,7 @@ pub fn ftParts_80074B6C(f: &Fighter, vis: &mut FtPartsVis, idx: i32, dobj_list: 
 /// `ftParts_80074CA0(vis, idx, dobj_list)`: show every DObj of row `idx`.
 pub fn ftParts_80074CA0(vis: &mut FtPartsVis, idx: i32, dobj_list: *const DObjList) {
     melee_core::ct!("ftParts_80074CA0");
+    melee_core::referee_native!(ftParts_80074CA0, [R(vis as *const _ as *mut u8, "FtPartsVis"), I(idx), R(dobj_list, "DObjList")], v, ftParts_80074CA0(vis, idx, dobj_list)); // referee: entry hook (gen_entry_hooks.py)
     let lookup = vis.xC[idx as usize];
     if !lookup.is_null() && vis.cleared[idx as usize] == 0 {
         unsafe { each_entry(vis, lookup, |_, _, d| ext::HSD_DObjClearFlags(ftParts_DObjAt(dobj_list, d as i32, "ftParts_80074CA0"), 1)) };
@@ -144,6 +146,7 @@ pub fn ftParts_80074CA0(vis: &mut FtPartsVis, idx: i32, dobj_list: *const DObjLi
 /// `ftParts_80074D7C(vis, idx, dobj_list)`: hide every DObj of row `idx`.
 pub fn ftParts_80074D7C(vis: &mut FtPartsVis, idx: i32, dobj_list: *const DObjList) {
     melee_core::ct!("ftParts_80074D7C");
+    melee_core::referee_native!(ftParts_80074D7C, [R(vis as *const _ as *mut u8, "FtPartsVis"), I(idx), R(dobj_list, "DObjList")], v, ftParts_80074D7C(vis, idx, dobj_list)); // referee: entry hook (gen_entry_hooks.py)
     let lookup = vis.xC[idx as usize];
     if !lookup.is_null() && vis.cleared[idx as usize] != 0 {
         unsafe { each_entry(vis, lookup, |_, _, d| ext::HSD_DObjSetFlags(ftParts_DObjAt(dobj_list, d as i32, "ftParts_80074D7C"), 1)) };
@@ -154,6 +157,7 @@ pub fn ftParts_80074D7C(vis: &mut FtPartsVis, idx: i32, dobj_list: *const DObjLi
 /// `ftParts_80074B0C(gobj, model_idx, val)`: select a model variant.
 pub fn ftParts_80074B0C(gobj: *mut HSD_GObj, model_idx: i32, val: i32) {
     melee_core::ct!("ftParts_80074B0C");
+    melee_core::referee_native!(ftParts_80074B0C, [R(gobj, "HSD_GObj"), I(model_idx), I(val)], v, ftParts_80074B0C(gobj, model_idx, val)); // referee: entry hook (gen_entry_hooks.py)
     let f = super::ftlipstickswing::fp(gobj);
     if val != f.x5F4_arr[model_idx as usize].idx as i32 {
         f.x5F4_arr[model_idx as usize].idx = val as _;
@@ -166,6 +170,7 @@ pub fn ftParts_80074B0C(gobj: *mut HSD_GObj, model_idx: i32, val: i32) {
 /// `ftParts_80074E58(fp)`: allocate the part and DObj arrays and mark the root parts.
 pub fn ftParts_80074E58(f: &mut Fighter) {
     melee_core::ct!("ftParts_80074E58");
+    melee_core::referee_native!(ftParts_80074E58, [R(f as *const _ as *mut u8, "Fighter")], v, ftParts_80074E58(f)); // referee: entry hook (gen_entry_hooks.py)
     f.parts = ext::HSD_ObjAlloc(ext::fighter_parts_alloc_data()) as *mut FighterBone;
     f.dobj_list.data = ext::HSD_ObjAlloc(ext::fighter_dobj_list_alloc_data()) as *mut *mut HSD_DObj;
     let n = unsafe { (**crate::hooks::ft_parts_table().add(f.kind as usize)).parts_num };
@@ -212,12 +217,14 @@ pub fn ftPartSetRotZ(f: &Fighter, part_idx: i32, v: f32) { melee_core::ct!("ftPa
 
 pub fn ftPartGetRotX(f: &Fighter, part_idx: i32) -> f32 {
     melee_core::ct!("ftPartGetRotX");
+    melee_core::referee_native!(ftPartGetRotX, [R(f as *const _ as *mut u8, "Fighter"), I(part_idx)], f, ftPartGetRotX(f, part_idx)); // referee: entry hook (gen_entry_hooks.py)
     melee_types::inline::HSD_JObjGetRotationX(unsafe { &*rot_target(f, part_idx, "get fighter rot x") })
 }
 
 /// `ftPartGetRotZ`: returns the Y rotation, as the C does.
 pub fn ftPartGetRotZ(f: &Fighter, part_idx: i32) -> f32 {
     melee_core::ct!("ftPartGetRotZ");
+    melee_core::referee_native!(ftPartGetRotZ, [R(f as *const _ as *mut u8, "Fighter"), I(part_idx)], f, ftPartGetRotZ(f, part_idx)); // referee: entry hook (gen_entry_hooks.py)
     melee_types::inline::HSD_JObjGetRotationY(unsafe { &*rot_target(f, part_idx, "get fighter rot y") })
 }
 
@@ -229,6 +236,7 @@ pub use super::ftparts_render::*;
 /// `parts[]` (model joint, flags, tree depth, DObj ranges) and the DObj list.
 pub unsafe fn ftParts_SetupParts(fighter_obj: *mut HSD_GObj) {
     melee_core::ct!("ftParts_SetupParts");
+    melee_core::referee_native!(ftParts_SetupParts, [R(fighter_obj, "HSD_GObj")], v, ftParts_SetupParts(fighter_obj)); // referee: entry hook (gen_entry_hooks.py)
     let mut jobj = (*fighter_obj).hsd_obj as *mut HSD_JObj;
     let fp = (*fighter_obj).user_data as *mut Fighter;
     let mut part: u32 = 0;
@@ -282,6 +290,7 @@ pub unsafe fn ftParts_SetupParts(fighter_obj: *mut HSD_GObj) {
 /// `ftParts_8007462C(gobj)`: the same walk over the animation skeleton, filling `parts[].x4_jobj2`.
 pub unsafe fn ftParts_8007462C(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftParts_8007462C");
+    melee_core::referee_native!(ftParts_8007462C, [R(gobj, "HSD_GObj")], v, ftParts_8007462C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = (*gobj).user_data as *mut Fighter;
     let mut i: u32 = 0;
     let mut jobj = (*fp).x8AC_animSkeleton;
@@ -321,6 +330,7 @@ pub unsafe fn ftParts_8007462C(gobj: *mut HSD_GObj) {
 /// `ftParts_800749CC(gobj)`: initialise the fighter's part-visibility state (`x5AC`) for its costume.
 pub unsafe fn ftParts_800749CC(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftParts_800749CC");
+    melee_core::referee_native!(ftParts_800749CC, [R(gobj, "HSD_GObj")], v, ftParts_800749CC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = (*gobj).user_data as *mut Fighter;
     // the visibility rows are indexed by the costume's visibility row (FT_COSTUME_VIS_IDX = Mex_CostumeVisIdx)
     crate::tu::ftparts_render::ftParts_8007487C(
@@ -339,6 +349,7 @@ pub unsafe fn ftParts_800749CC(gobj: *mut HSD_GObj) {
 /// `ftParts_800750C8(fp, arg1, arg2)`: show (`arg2`) or hide model `arg1`, then the per-kind model event.
 pub unsafe fn ftParts_800750C8(fp: *mut Fighter, arg1: u32, arg2: bool) {
     melee_core::ct!("ftParts_800750C8");
+    melee_core::referee_native!(ftParts_800750C8, [R(fp, "Fighter"), I(arg1), I(arg2)], v, ftParts_800750C8(fp, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let kind = (*fp).kind as usize;
     let vis: *mut FtPartsVis = &mut (*fp).x5AC;
     // a kind past the table (an m-ex guest left fp->kind spoofed: MexCPU_ProcSpoof swaps it around the CPU calls) has
@@ -440,6 +451,7 @@ pub fn ftparts_80074acc(g: G) {
 /// `x0 == part`, else 0.
 pub fn ftparts_8007506c(ftkind: i32, part: i32) -> u32 {
     melee_core::ct!("ftparts_8007506c");
+    melee_core::referee_native!(ftParts_8007506C, [I(ftkind), I(part)], i, ftparts_8007506c(ftkind, part)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let t = *h::fighter_804d6540().offset(ftkind as isize);
         if !t.is_null() && (*t).x4 != 0 {
@@ -480,6 +492,7 @@ pub unsafe extern "C" fn ftParts_JObjMakePositionMtx(jobj: *mut HSD_JObj, mtx: M
 
 pub unsafe extern "C" fn ftParts_JObjInfoInit() {
     melee_core::ct!("ftParts_JObjInfoInit");
+    melee_core::referee_native!(ftParts_JObjInfoInit, [], v, ftParts_JObjInfoInit()); // referee: entry hook (gen_entry_hooks.py)
     melee_runtime::tu::class::hsdInitClassInfo(
         (&raw mut ftJObj).cast(),
         (&raw mut melee_runtime::tu::jobj::hsdJObj).cast(),
@@ -502,6 +515,7 @@ pub unsafe extern "C" fn ftParts_IntpJObjLoad(jobj: *mut HSD_JObj, joint: *mut H
 
 pub unsafe extern "C" fn ftParts_IntpJObjInfoInit() {
     melee_core::ct!("ftParts_IntpJObjInfoInit");
+    melee_core::referee_native!(ftParts_IntpJObjInfoInit, [], v, ftParts_IntpJObjInfoInit()); // referee: entry hook (gen_entry_hooks.py)
     melee_runtime::tu::class::hsdInitClassInfo(
         (&raw mut ftIntpJObj).cast(),
         (&raw mut melee_runtime::tu::jobj::hsdJObj).cast(),
@@ -727,6 +741,7 @@ pub unsafe extern "C" fn ftParts_PObjSetupMtx(pobj: *mut HSD_PObj, vmtx: MP, pmt
 
 pub unsafe extern "C" fn ftParts_PObjInfoInit() {
     melee_core::ct!("ftParts_PObjInfoInit");
+    melee_core::referee_native!(ftParts_PObjInfoInit, [], v, ftParts_PObjInfoInit()); // referee: entry hook (gen_entry_hooks.py)
     melee_runtime::tu::class::hsdInitClassInfo(
         (&raw mut ftPObj).cast(),
         (&raw mut melee_runtime::tu::pobj::hsdPObj).cast(),
@@ -753,6 +768,7 @@ pub unsafe fn ftParts_8007482C(joint: *mut HSD_Joint) -> *mut HSD_JObj {
 /// root's siblings as children; 3 sibling alongside root's siblings.
 pub unsafe fn ftParts_80075304(ty: u8, root: *mut HSD_JObj, new_jobj: *mut HSD_JObj) {
     melee_core::ct!("ftParts_80075304");
+    melee_core::referee_native!(ftParts_80075304, [I(ty), R(root, "HSD_JObj"), R(new_jobj, "HSD_JObj")], v, ftParts_80075304(ty, root, new_jobj)); // referee: entry hook (gen_entry_hooks.py)
     match ty {
         0 => {
             let child = if root.is_null() { null_mut_ftparts_render() } else { (*root).child };
@@ -789,6 +805,7 @@ pub unsafe fn ftParts_80075304(ty: u8, root: *mut HSD_JObj, new_jobj: *mut HSD_J
 /// its DObjs in the fighter's DObj list.
 pub unsafe fn ftParts_80074194(fighter: *mut Fighter, bone: *mut FighterBone, jobj: *mut HSD_JObj, dobj_index: *mut i32, tree_depth: u32) {
     melee_core::ct!("ftParts_80074194");
+    melee_core::referee_native!(ftParts_80074194, [R(fighter, "Fighter"), R(bone, "FighterBone"), R(jobj, "HSD_JObj"), P(dobj_index, 4), I(tree_depth)], v, ftParts_80074194(fighter, bone, jobj, dobj_index, tree_depth)); // referee: entry hook (gen_entry_hooks.py)
     let mut dobj = melee_runtime::tu::jobj_ptr::HSD_JObjGetDObj(jobj);
     let jobj_flags = (*jobj).flags;
     let mut dobj_count = 0;
@@ -883,6 +900,7 @@ pub unsafe fn ftParts_800753D4(fp: *mut Fighter, arg1: *mut Fighter_804D6540_x0_
 /// `ftParts_800755E8(fp, desc)`: remove a bone's model.
 pub unsafe fn ftParts_800755E8(fp: *mut Fighter, arg1: *mut Fighter_804D6540_x0_t) {
     melee_core::ct!("ftParts_800755E8");
+    melee_core::referee_native!(ftParts_800755E8, [R(fp, "Fighter"), R(arg1, "Fighter_804D6540_x0_t")], v, ftParts_800755E8(fp, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let bone = (*fp).parts.add((*arg1).x0 as usize);
     melee_runtime::tu::jobj::HSD_JObjRemove_ptr((*bone).joint);
     melee_runtime::tu::jobj::HSD_JObjRemove_ptr((*bone).x4_jobj2);
@@ -898,6 +916,7 @@ pub unsafe fn ftParts_800755E8(fp: *mut Fighter, arg1: *mut Fighter_804D6540_x0_
 /// their MObjs fighter MObjs).
 pub unsafe fn ftParts_80075650(_gobj: *mut HSD_GObj, mut jobj: *mut HSD_JObj, arg2: *mut DObjList) {
     melee_core::ct!("ftParts_80075650");
+    melee_core::referee_native!(ftParts_80075650, [R(_gobj, "HSD_GObj"), R(jobj, "HSD_JObj"), R(arg2, "DObjList")], v, ftParts_80075650(_gobj, jobj, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let mut var_r30 = 0usize;
     while !jobj.is_null() {
         let mut dobj = melee_runtime::tu::jobj_ptr::HSD_JObjGetDObj(jobj);

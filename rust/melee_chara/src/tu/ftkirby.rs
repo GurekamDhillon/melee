@@ -1247,6 +1247,7 @@ use super::ftkirbydata::{ftKb_Init_803CA9D0, ftKb_Init_803CB3E8, ftKb_Init_803CB
 /// `ftKb_Init_800EE528`: forget every loaded hat archive and clear the per-costume archive rows.
 pub fn ftKb_Init_800EE528() {
     melee_core::ct!("ftKb_Init_800EE528");
+    melee_core::referee_native!(ftKb_Init_800EE528, [], v, ftKb_Init_800EE528()); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         // C walks `ft_80459B88` as s32[Ft_Kind_Max]: slot 0 is x0, slot i is hats[i - 1].
         for i in 0..Ft_Kind_Max as usize {
@@ -1265,6 +1266,7 @@ pub fn ftKb_Init_800EE528() {
 /// `ftKb_Init_OnDeath`: drop the copied hat and, if the player kept one, re-apply it.
 pub fn ftKb_Init_OnDeath(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_Init_OnDeath");
+    melee_core::referee_native!(ftKb_Init_OnDeath, [R(gobj, "HSD_GObj")], v, ftKb_Init_OnDeath(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftParts_80074A4C(gobj, 0, 0);
@@ -1285,6 +1287,7 @@ pub fn ftKb_Init_OnDeath(gobj: *mut HSD_GObj) {
 /// `ftKb_Init_OnLoad`: `PUSH_ATTRS(fp, ftKb_DatAttrs)`, multijump, and the four copy-ability articles.
 pub fn ftKb_Init_OnLoad(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_Init_OnLoad");
+    melee_core::referee_native!(ftKb_Init_OnLoad, [R(gobj, "HSD_GObj")], v, ftKb_Init_OnLoad(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let item_list = (*(*fp).ft_data).x48_items;
@@ -1306,6 +1309,7 @@ pub fn ftKb_Init_OnLoad(gobj: *mut HSD_GObj) {
 /// `ftKb_Init_800EE74C` (death2/take-damage cleanup of the copied ability, then drop death3_cb).
 pub fn ftKb_Init_800EE74C(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_Init_800EE74C");
+    melee_core::referee_native!(ftKb_Init_800EE74C, [R(gobj, "HSD_GObj")], v, ftKb_Init_800EE74C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         ext::ftKb_SpecialAirLw_800F5524(gobj);
@@ -1321,6 +1325,7 @@ pub fn ftKb_Init_800EE74C(gobj: *mut HSD_GObj) {
 /// `ftKb_Init_800EE7B8`: the take-damage twin of the above, dropping death1_cb.
 pub fn ftKb_Init_800EE7B8(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_Init_800EE7B8");
+    melee_core::referee_native!(ftKb_Init_800EE7B8, [R(gobj, "HSD_GObj")], v, ftKb_Init_800EE7B8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         ext::ftKb_SpecialAirLw_800F5524(gobj);
@@ -1335,6 +1340,7 @@ pub fn ftKb_Init_800EE7B8(gobj: *mut HSD_GObj) {
 /// `ftKb_Init_UnkMotionStates4`: play the "fully charged" flash once the hat's charge counter fills.
 pub fn ftKb_Init_UnkMotionStates4(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_Init_UnkMotionStates4");
+    melee_core::referee_native!(ftKb_Init_UnkMotionStates4, [R(gobj, "HSD_GObj")], v, ftKb_Init_UnkMotionStates4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = (*fp).dat_attrs as *const ftKb_DatAttrs;
@@ -1367,6 +1373,7 @@ pub fn ftKb_Init_UnkMotionStates4(gobj: *mut HSD_GObj) {
 /// `ftKb_Init_OnItemPickup`: pose the hand model for a light held item.
 pub fn ftKb_Init_OnItemPickup(gobj: *mut HSD_GObj, arg1: bool) {
     melee_core::ct!("ftKb_Init_OnItemPickup");
+    melee_core::referee_native!(ftKb_Init_OnItemPickup, [R(gobj, "HSD_GObj"), I(arg1)], v, ftKb_Init_OnItemPickup(gobj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if st::itIsHeavy((*fp).item_gobj) == 0 {
@@ -1385,6 +1392,7 @@ pub fn ftKb_Init_OnItemPickup(gobj: *mut HSD_GObj, arg1: bool) {
 
 pub fn ftKb_Init_OnItemInvisible(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_Init_OnItemInvisible");
+    melee_core::referee_native!(ftKb_Init_OnItemInvisible, [R(gobj, "HSD_GObj")], v, ftKb_Init_OnItemInvisible(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if st::itIsHeavy((*fp).item_gobj) == 0 {
@@ -1395,12 +1403,14 @@ pub fn ftKb_Init_OnItemInvisible(gobj: *mut HSD_GObj) {
 
 pub fn ftKb_Init_OnItemDrop(gobj: *mut HSD_GObj, bool1: i32) {
     melee_core::ct!("ftKb_Init_OnItemDrop");
+    melee_core::referee_native!(ftKb_Init_OnItemDrop, [R(gobj, "HSD_GObj"), I(bool1)], v, ftKb_Init_OnItemDrop(gobj, bool1)); // referee: entry hook (gen_entry_hooks.py)
     crate::tu::ftclink::Fighter_OnItemDrop(gobj, bool1, 1, 1);
 }
 
 /// `COPY_ATTRS(gobj, ftKb_DatAttrs)`.
 pub fn ftKb_Init_LoadSpecialAttrs(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_Init_LoadSpecialAttrs");
+    melee_core::referee_native!(ftKb_Init_LoadSpecialAttrs, [R(gobj, "HSD_GObj")], v, ftKb_Init_LoadSpecialAttrs(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         *((*fp).dat_attrs as *mut ftKb_DatAttrs) = *((*(*fp).ft_data).ext_attr as *const ftKb_DatAttrs);
@@ -1423,6 +1433,7 @@ pub fn ftKb_Init_800EEB00(_gobj: *mut HSD_GObj, arg1: *mut *mut BoneDynamicsTemp
 /// `ftKb_Init_800EEB1C(gobj, out)`: Pichu hat's dynamics `x4`, or 0.
 pub fn ftKb_Init_800EEB1C(_gobj: *mut HSD_GObj, arg1: *mut i32) {
     melee_core::ct!("ftKb_Init_800EEB1C");
+    melee_core::referee_native!(ftKb_Init_800EEB1C, [R(_gobj, "HSD_GObj"), P(arg1, 4)], v, ftKb_Init_800EEB1C(_gobj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let hat = hat_table(Ft_Kind_Pichu as usize);
         if hat.is_null() {
@@ -1450,6 +1461,7 @@ pub fn ftKb_Init_GetMotionFileString(arg0: i32) -> *mut i8 {
 /// `ftKb_SpecialN_800EEC34(kind, costume, count)`: preload kind's hat archive and costume files async.
 pub fn ftKb_SpecialN_800EEC34(arg0: i32, mut arg1: i32, mut arg2: i32) {
     melee_core::ct!("ftKb_SpecialN_800EEC34");
+    melee_core::referee_native!(ftKb_SpecialN_800EEC34, [I(arg0), I(arg1), I(arg2)], v, ftKb_SpecialN_800EEC34(arg0, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if arg0 < 0 || arg0 >= Ft_Kind_Max as i32 {
             return;
@@ -1491,6 +1503,7 @@ pub fn ftKb_SpecialN_800EEC34(arg0: i32, mut arg1: i32, mut arg2: i32) {
 /// `ftKb_SpecialN_800EED50(kind, costume)`: load kind's hat archive and the costume's hat model.
 pub fn ftKb_SpecialN_800EED50(arg0: i32, arg1: i32) {
     melee_core::ct!("ftKb_SpecialN_800EED50");
+    melee_core::referee_native!(ftKb_SpecialN_800EED50, [I(arg0), I(arg1)], v, ftKb_SpecialN_800EED50(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if arg0 < 0 || arg0 >= Ft_Kind_Max as i32 {
             return;
@@ -1541,12 +1554,14 @@ pub fn ftKb_SpecialN_800EED50(arg0: i32, arg1: i32) {
 /// `ftKb_Init_UnkMotionStates5`: register the hat loader with the player preload.
 pub fn ftKb_Init_UnkMotionStates5() {
     melee_core::ct!("ftKb_Init_UnkMotionStates5");
+    melee_core::referee_native!(ftKb_Init_UnkMotionStates5, [], v, ftKb_Init_UnkMotionStates5()); // referee: entry hook (gen_entry_hooks.py)
     ext::Player_80031DC8(ftKb_SpecialN_800EED50);
 }
 
 /// `ftKb_SpecialN_800EEEC4(gobj, kind)`: call the hat's unload callback, if any.
 pub fn ftKb_SpecialN_800EEEC4(gobj: *mut HSD_GObj, kind: i32) {
     melee_core::ct!("ftKb_SpecialN_800EEEC4");
+    melee_core::referee_native!(ftKb_SpecialN_800EEEC4, [R(gobj, "HSD_GObj"), I(kind)], v, ftKb_SpecialN_800EEEC4(gobj, kind)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if let Some(cb) = ftKb_Init_803C9CC8[(kind * 2 + 1) as usize] {
             cb(gobj);
@@ -1589,6 +1604,7 @@ pub fn ftKb_Init_UnkMotionStates6(gobj: *mut HSD_GObj) -> *mut HSD_JObj {
 /// `ftKb_SpecialN_800EF040(gobj, kind + 1, hat)`: attach the hat's extra body parts from the hat archive.
 pub fn ftKb_SpecialN_800EF040(gobj: *mut HSD_GObj, arg1: i32, hat: *mut KirbyHatStruct) {
     melee_core::ct!("ftKb_SpecialN_800EF040");
+    melee_core::referee_native!(ftKb_SpecialN_800EF040, [R(gobj, "HSD_GObj"), I(arg1), R(hat, "KirbyHatStruct")], v, ftKb_SpecialN_800EF040(gobj, arg1, hat)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let mask = (*hat).hat_dynamics[1] as usize as u32;
         if mask != 0 {
@@ -1751,6 +1767,7 @@ pub fn ftKb_SpecialN_800EF35C(gobj: *mut HSD_GObj, arg1: i32, arg2: *mut u8) {
 /// `ftKb_SpecialN_800EF438(gobj, hat)`: instantiate the hat's second DObj set (`hat_dynamics[2]`).
 pub fn ftKb_SpecialN_800EF438(gobj: *mut HSD_GObj, hat: *mut KirbyHatStruct) {
     melee_core::ct!("ftKb_SpecialN_800EF438");
+    melee_core::referee_native!(ftKb_SpecialN_800EF438, [R(gobj, "HSD_GObj"), R(hat, "KirbyHatStruct")], v, ftKb_SpecialN_800EF438(gobj, hat)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         // slot 7 of the engine's hat record holds slot 2 decoded as an HSD_Joint tree (dat_custom `kirbyhat`)
         let root = *(*hat).hat_dynamics.as_ptr().add(7) as *mut HSD_Joint;
@@ -1825,6 +1842,7 @@ unsafe fn ftKb_RemoveHatParts(gobj: *mut HSD_GObj, mask: u32) {
 /// `ftKb_SpecialN_800EF69C(gobj, kind + 1, hat)`: tear down the hat's DObjs and body parts.
 pub fn ftKb_SpecialN_800EF69C(gobj: *mut HSD_GObj, _arg1: i32, hat: *mut KirbyHatStruct) {
     melee_core::ct!("ftKb_SpecialN_800EF69C");
+    melee_core::referee_native!(ftKb_SpecialN_800EF69C, [R(gobj, "HSD_GObj"), I(_arg1), R(hat, "KirbyHatStruct")], v, ftKb_SpecialN_800EF69C(gobj, _arg1, hat)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.kb.hat.x14.data.is_null() {
@@ -1868,6 +1886,7 @@ pub fn ftKb_SpecialN_800EF69C(gobj: *mut HSD_GObj, _arg1: i32, hat: *mut KirbyHa
 /// `ftKb_UnkIntBoolFunc0(fp, arg1, arg2)`: show (arg2) or hide the hat model's parts for model slot `arg1`.
 pub fn ftKb_UnkIntBoolFunc0(fp: *mut Fighter, arg1: i32, arg2: bool) {
     melee_core::ct!("ftKb_UnkIntBoolFunc0");
+    melee_core::referee_native!(ftKb_UnkIntBoolFunc0, [R(fp, "Fighter"), I(arg1), I(arg2)], v, ftKb_UnkIntBoolFunc0(fp, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         use ext::{ftParts_80074CA0, ftParts_80074D7C};
         if !(*fp).u.kb.hat.x14.data.is_null() {
@@ -1904,6 +1923,7 @@ pub fn ftKb_UnkIntBoolFunc0(fp: *mut Fighter, arg1: i32, arg2: bool) {
 
 pub fn ftKb_Init_UnkCallbackPairs0_0(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_Init_UnkCallbackPairs0_0");
+    melee_core::referee_native!(ftKb_Init_UnkCallbackPairs0_0, [R(gobj, "HSD_GObj")], v, ftKb_Init_UnkCallbackPairs0_0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.kb.hat.x14.data.is_null() && (*fp).u.kb.hat.jobj.is_null() {
@@ -1914,6 +1934,7 @@ pub fn ftKb_Init_UnkCallbackPairs0_0(gobj: *mut HSD_GObj) {
 
 pub fn ftKb_Init_UnkCallbackPairs0_1(gobj: *mut HSD_GObj, arg1: i32, arg2: f32) {
     melee_core::ct!("ftKb_Init_UnkCallbackPairs0_1");
+    melee_core::referee_native!(ftKb_Init_UnkCallbackPairs0_1, [R(gobj, "HSD_GObj"), I(arg1), F(arg2)], v, ftKb_Init_UnkCallbackPairs0_1(gobj, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.kb.hat.x14.data.is_null() && (*fp).u.kb.hat.jobj.is_null() {
@@ -1925,6 +1946,7 @@ pub fn ftKb_Init_UnkCallbackPairs0_1(gobj: *mut HSD_GObj, arg1: i32, arg2: f32) 
 /// `ftKb_SpecialN_800EFA40`: Mario's hat (the `ft_80459B88.x0` archive).
 pub fn ftKb_SpecialN_800EFA40(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialN_800EFA40");
+    melee_core::referee_native!(ftKb_SpecialN_800EFA40, [R(gobj, "HSD_GObj")], v, ftKb_SpecialN_800EFA40(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).u.kb.hat.jobj.is_null() {
@@ -1954,6 +1976,7 @@ unsafe fn ftKb_SpecialN_800EFAF0_inline(gobj: *mut HSD_GObj) {
 
 pub fn ftKb_SpecialN_800EFAF0(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialN_800EFAF0");
+    melee_core::referee_native!(ftKb_SpecialN_800EFAF0, [R(gobj, "HSD_GObj")], v, ftKb_SpecialN_800EFAF0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { ftKb_SpecialN_800EFAF0_inline(gobj) }
 }
 
@@ -2088,6 +2111,7 @@ unsafe fn load_hat(gobj: *mut HSD_GObj, fp: *mut Fighter, kind: usize, indices: 
 /// `ftKb_SpecialN_800F0FC0`: Captain Falcon's hat.
 pub fn ftKb_SpecialN_800F0FC0(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialN_800F0FC0");
+    melee_core::referee_native!(ftKb_SpecialN_800F0FC0, [R(gobj, "HSD_GObj")], v, ftKb_SpecialN_800F0FC0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let mut part_dobj_indices = [0u8; 0x90];
@@ -2101,6 +2125,7 @@ pub fn ftKb_SpecialN_800F0FC0(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialN_800F10A4`: unload Captain Falcon's hat.
 pub fn ftKb_SpecialN_800F10A4(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialN_800F10A4");
+    melee_core::referee_native!(ftKb_SpecialN_800F10A4, [R(gobj, "HSD_GObj")], v, ftKb_SpecialN_800F10A4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let hat = hat_table(Ft_Kind_Captain as usize);
         if hat.is_null() {
@@ -2113,6 +2138,7 @@ pub fn ftKb_SpecialN_800F10A4(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialN_800F10D4`: Yoshi's hat.
 pub fn ftKb_SpecialN_800F10D4(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialN_800F10D4");
+    melee_core::referee_native!(ftKb_SpecialN_800F10D4, [R(gobj, "HSD_GObj")], v, ftKb_SpecialN_800F10D4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let mut part_dobj_indices = [0u8; 0x88];
@@ -2129,6 +2155,7 @@ pub fn ftKb_SpecialN_800F10D4(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialN_800F11AC`: unload Yoshi's hat (hat row 14).
 pub fn ftKb_SpecialN_800F11AC(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialN_800F11AC");
+    melee_core::referee_native!(ftKb_SpecialN_800F11AC, [R(gobj, "HSD_GObj")], v, ftKb_SpecialN_800F11AC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let hat = hat_table(14);
@@ -2143,6 +2170,7 @@ pub fn ftKb_SpecialN_800F11AC(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialN_800F11F0`: Jigglypuff's hat.
 pub fn ftKb_SpecialN_800F11F0(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialN_800F11F0");
+    melee_core::referee_native!(ftKb_SpecialN_800F11F0, [R(gobj, "HSD_GObj")], v, ftKb_SpecialN_800F11F0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let mut part_dobj_indices = [0u8; 0x88];
@@ -2159,6 +2187,7 @@ pub fn ftKb_SpecialN_800F11F0(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialN_800F12C8`: unload Jigglypuff's hat.
 pub fn ftKb_SpecialN_800F12C8(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialN_800F12C8");
+    melee_core::referee_native!(ftKb_SpecialN_800F12C8, [R(gobj, "HSD_GObj")], v, ftKb_SpecialN_800F12C8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let hat = hat_table(Ft_Kind_Purin as usize);
@@ -2173,6 +2202,7 @@ pub fn ftKb_SpecialN_800F12C8(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialN_800F130C`: Dr. Mario's hat.
 pub fn ftKb_SpecialN_800F130C(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialN_800F130C");
+    melee_core::referee_native!(ftKb_SpecialN_800F130C, [R(gobj, "HSD_GObj")], v, ftKb_SpecialN_800F130C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let mut part_dobj_indices = [0u8; 0x90];
@@ -2186,6 +2216,7 @@ pub fn ftKb_SpecialN_800F130C(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialN_800F13F0`: unload Dr. Mario's hat.
 pub fn ftKb_SpecialN_800F13F0(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialN_800F13F0");
+    melee_core::referee_native!(ftKb_SpecialN_800F13F0, [R(gobj, "HSD_GObj")], v, ftKb_SpecialN_800F13F0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let hat = hat_table(Ft_Kind_DrMario as usize);
         if hat.is_null() {
@@ -2229,6 +2260,7 @@ pub fn ftKb_SpecialN_800F1420(gobj: *mut HSD_GObj, arg1: *const u32) -> *mut u8 
 /// `ftKb_SpecialN_800F14B4`: Pichu's hat (recoloured with the hat archive's two colour words).
 pub fn ftKb_SpecialN_800F14B4(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialN_800F14B4");
+    melee_core::referee_native!(ftKb_SpecialN_800F14B4, [R(gobj, "HSD_GObj")], v, ftKb_SpecialN_800F14B4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let mut part_dobj_indices = [0u8; 0x88];
@@ -2262,6 +2294,7 @@ pub fn ftKb_SpecialN_800F14B4(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialN_800F15D8`: unload Pichu's hat.
 pub fn ftKb_SpecialN_800F15D8(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialN_800F15D8");
+    melee_core::referee_native!(ftKb_SpecialN_800F15D8, [R(gobj, "HSD_GObj")], v, ftKb_SpecialN_800F15D8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let new_var = hat_table(Ft_Kind_Pichu as usize);
@@ -2277,6 +2310,7 @@ pub fn ftKb_SpecialN_800F15D8(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialN_Enter`: the hat's neutral-B enter callback, or Kirby's own inhale.
 pub fn ftKb_SpecialN_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialN_Enter");
+    melee_core::referee_native!(ftKb_SpecialN_Enter, [R(gobj, "HSD_GObj")], v, ftKb_SpecialN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if let Some(cb) = ftKb_Init_803C9DD0[(*fp).u.kb.hat.kind as usize] {
@@ -2290,6 +2324,7 @@ pub fn ftKb_SpecialN_Enter(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialAirN_Enter`: the aerial counterpart.
 pub fn ftKb_SpecialAirN_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialAirN_Enter");
+    melee_core::referee_native!(ftKb_SpecialAirN_Enter, [R(gobj, "HSD_GObj")], v, ftKb_SpecialAirN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if let Some(cb) = ftKb_Init_803C9E54[(*fp).u.kb.hat.kind as usize] {
@@ -2306,6 +2341,7 @@ pub static mut HAT_EXTRA_ARTICLES: std::vec::Vec<(usize, [*mut c_void; 2])> = st
 /// `ftKb_SpecialN_800F16D0(gobj, kind)`: register the copied ability's items (articles) for `kind`.
 pub fn ftKb_SpecialN_800F16D0(_gobj: *mut HSD_GObj, kind: i32) {
     melee_core::ct!("ftKb_SpecialN_800F16D0");
+    melee_core::referee_native!(ftKb_SpecialN_800F16D0, [R(_gobj, "HSD_GObj"), I(kind)], v, ftKb_SpecialN_800F16D0(_gobj, kind)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         // the engine's hat records carry eight slots (dat_custom `kirbyhat`); Game & Watch and Yoshi register slots 5 and 6
         let art = |hat: *mut KirbyHatStruct, slot: usize| *(*hat).hat_dynamics.as_ptr().add(slot) as *mut c_void;
@@ -2394,6 +2430,7 @@ pub fn ftKb_SpecialN_800F16D0(_gobj: *mut HSD_GObj, kind: i32) {
 /// `ftKb_SpecialN_800F190C(gobj, kind)`: reset the copy-ability state of Kirby's fighter vars.
 pub fn ftKb_SpecialN_800F190C(gobj: *mut HSD_GObj, _kind: i32) {
     melee_core::ct!("ftKb_SpecialN_800F190C");
+    melee_core::referee_native!(ftKb_SpecialN_800F190C, [R(gobj, "HSD_GObj"), I(_kind)], v, ftKb_SpecialN_800F190C(gobj, _kind)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = (*fp).dat_attrs as *const ftKb_DatAttrs;
@@ -2432,6 +2469,7 @@ pub fn ftKb_SpecialN_800F190C(gobj: *mut HSD_GObj, _kind: i32) {
 /// `ftKb_SpecialN_800F19AC`: the hat's ability cleanup on death (Mewtwo uses 8010709C).
 pub fn ftKb_SpecialN_800F19AC(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialN_800F19AC");
+    melee_core::referee_native!(ftKb_SpecialN_800F19AC, [R(gobj, "HSD_GObj")], v, ftKb_SpecialN_800F19AC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         match (*fp).u.kb.hat.kind {
@@ -2460,6 +2498,7 @@ pub fn ftKb_SpecialN_800F19AC(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialN_800F1A8C`: as above for take-damage (Mewtwo uses 80107130).
 pub fn ftKb_SpecialN_800F1A8C(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialN_800F1A8C");
+    melee_core::referee_native!(ftKb_SpecialN_800F1A8C, [R(gobj, "HSD_GObj")], v, ftKb_SpecialN_800F1A8C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         match (*fp).u.kb.hat.kind {
@@ -2487,6 +2526,7 @@ pub fn ftKb_SpecialN_800F1A8C(gobj: *mut HSD_GObj) {
 
 pub fn ftKb_Init_UnkMotionStates3(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_Init_UnkMotionStates3");
+    melee_core::referee_native!(ftKb_Init_UnkMotionStates3, [R(gobj, "HSD_GObj")], v, ftKb_Init_UnkMotionStates3(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         match (*fp).u.kb.hat.kind {
@@ -2499,6 +2539,7 @@ pub fn ftKb_Init_UnkMotionStates3(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialN_800F1BAC(gobj, kind, arg2)`: put on `kind`'s hat (SFX 0x222F3) or keep it (0x222F6).
 pub fn ftKb_SpecialN_800F1BAC(gobj: *mut HSD_GObj, kind: i32, arg2: bool) {
     melee_core::ct!("ftKb_SpecialN_800F1BAC");
+    melee_core::referee_native!(ftKb_SpecialN_800F1BAC, [R(gobj, "HSD_GObj"), I(kind), I(arg2)], v, ftKb_SpecialN_800F1BAC(gobj, kind, arg2)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).u.kb.hat.kind as i32 != kind {
@@ -2526,6 +2567,7 @@ pub fn ftKb_SpecialN_800F1BAC(gobj: *mut HSD_GObj, kind: i32, arg2: bool) {
 /// `fn_800F1CA0`: hats whose ability is a held-down charge.
 pub fn fn_800F1CA0(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("fn_800F1CA0");
+    melee_core::referee_native!(fn_800F1CA0, [R(gobj, "HSD_GObj")], i, fn_800F1CA0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         matches!((*fp).u.kb.hat.kind, Ft_Kind_Captain | Ft_Kind_Seak | Ft_Kind_Popo | Ft_Kind_Nana | Ft_Kind_Samus)
@@ -2534,6 +2576,7 @@ pub fn fn_800F1CA0(gobj: *mut HSD_GObj) -> bool {
 
 pub fn ftKb_SpecialN_800F1CD8(gobj: *mut HSD_GObj) -> i32 {
     melee_core::ct!("ftKb_SpecialN_800F1CD8");
+    melee_core::referee_native!(ftKb_SpecialN_800F1CD8, [R(gobj, "HSD_GObj")], i, ftKb_SpecialN_800F1CD8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     if fn_800F1CA0(gobj) {
         return 1;
     }
@@ -2573,6 +2616,7 @@ fn ftkb_is_kirby(k: FighterKind) -> bool {
 /// `ftKb_SpecialN_800F1D24`: per-frame wall-bump dust timer for Kirby-based fighters.
 pub fn ftKb_SpecialN_800F1D24(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialN_800F1D24");
+    melee_core::referee_native!(ftKb_SpecialN_800F1D24, [R(gobj, "HSD_GObj")], v, ftKb_SpecialN_800F1D24(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if ftkb_is_kirby((*fp).kind) {
@@ -2593,6 +2637,7 @@ pub fn ftKb_SpecialN_800F1D24(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialN_800F1DAC`: spawn the bump effect (0x49E) on the first frame of touching a wall/ceiling/floor.
 pub fn ftKb_SpecialN_800F1DAC(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialN_800F1DAC");
+    melee_core::referee_native!(ftKb_SpecialN_800F1DAC, [R(gobj, "HSD_GObj")], v, ftKb_SpecialN_800F1DAC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let coll = &(*fp).coll_data;
@@ -2632,6 +2677,7 @@ pub fn ftKb_SpecialN_800F1DAC(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialN_800F1F1C(gobj, pos)`: spawn the bump effect at `pos` for Kirby-based fighters.
 pub fn ftKb_SpecialN_800F1F1C(gobj: *mut HSD_GObj, pos: *mut Vec3) {
     melee_core::ct!("ftKb_SpecialN_800F1F1C");
+    melee_core::referee_native!(ftKb_SpecialN_800F1F1C, [R(gobj, "HSD_GObj"), P(pos, 12)], v, ftKb_SpecialN_800F1F1C(gobj, pos)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if ftkb_is_kirby((*fp).kind) {
@@ -2686,6 +2732,7 @@ pub fn ftKb_Init_UnkDemoCallbacks0(kind: i32, out1: &mut i32, out2: &mut i32) {
 /// `ftKb_Init_OnKnockbackEnter` (src/melee/ft/kinds/ftKirby/ftkirby.c).
 pub fn ftKb_Init_OnKnockbackEnter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_Init_OnKnockbackEnter");
+    melee_core::referee_native!(ftKb_Init_OnKnockbackEnter, [R(gobj, "HSD_GObj")], v, ftKb_Init_OnKnockbackEnter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnKnockbackEnter(gobj, 1);
     }
@@ -2694,6 +2741,7 @@ pub fn ftKb_Init_OnKnockbackEnter(gobj: *mut HSD_GObj) {
 /// `ftKb_Init_OnKnockbackExit` (src/melee/ft/kinds/ftKirby/ftkirby.c).
 pub fn ftKb_Init_OnKnockbackExit(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_Init_OnKnockbackExit");
+    melee_core::referee_native!(ftKb_Init_OnKnockbackExit, [R(gobj, "HSD_GObj")], v, ftKb_Init_OnKnockbackExit(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::ftAnim_800704F0(gobj, 1, 0.0_f32);
         st::ftAnim_800704F0(gobj, 0, 0.0_f32);
@@ -2703,6 +2751,7 @@ pub fn ftKb_Init_OnKnockbackExit(gobj: *mut HSD_GObj) {
 /// `ftKb_Init_OnItemVisible` (src/melee/ft/kinds/ftKirby/ftkirby.c).
 pub fn ftKb_Init_OnItemVisible(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_Init_OnItemVisible");
+    melee_core::referee_native!(ftKb_Init_OnItemVisible, [R(gobj, "HSD_GObj")], v, ftKb_Init_OnItemVisible(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnItemVisible(gobj, 1);
     }

@@ -59,6 +59,7 @@ pub fn checkLStick(fp: &Fighter) -> bool {
 /// `ftCo_AttackLw4_CheckInput`.
 pub fn ftCo_AttackLw4_CheckInput(g: G) -> bool {
     melee_core::ct!("ftCo_AttackLw4_CheckInput");
+    melee_core::referee_native!(ftCo_AttackLw4_CheckInput, [R(g, "HSD_GObj")], i, ftCo_AttackLw4_CheckInput(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if checkLStick(f) || ext::ftCo_800DF3A8(f) {
         if !f.item_gobj.is_null() && (ext::ftCo_80094E54(f) || ext::ftCo_800DF3DC(f)) {
@@ -78,6 +79,7 @@ pub fn ftCo_AttackLw4_CheckInput(g: G) -> bool {
 /// static `doEnter`.
 pub fn doEnter(g: G) {
     melee_core::ct!("doEnter");
+    melee_core::referee_native!(doEnter, [R(g, "HSD_GObj")], v, doEnter(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     ext::Mex_OnDSmashDispatch(f.kind as i32, g, core::ptr::null_mut());
     f.set_allow_interrupt(0);

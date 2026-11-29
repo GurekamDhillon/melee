@@ -89,12 +89,14 @@ fn grab_timer(f: &Fighter) -> f32 {
 /// `ftCo_800DA824`.
 pub fn ftCo_800DA824(f: &mut Fighter) -> f32 {
     melee_core::ct!("ftCo_800DA824");
+    melee_core::referee_native!(ftCo_800DA824, [R(f as *const _ as *mut u8, "Fighter")], f, ftCo_800DA824(f)); // referee: entry hook (gen_entry_hooks.py)
     grab_timer(f)
 }
 
 /// `fn_800DA8E4`: enter a CapturePulled state `msid`.
 pub fn fn_800DA8E4(g: G, vg: G, msid: i32) {
     melee_core::ct!("fn_800DA8E4");
+    melee_core::referee_native!(fn_800DA8E4, [R(g, "HSD_GObj"), R(vg, "HSD_GObj"), I(msid)], v, fn_800DA8E4(g, vg, msid)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let v = fp(vg);
     ext::ftCo_ReleaseItemAndVictim(g);
@@ -136,12 +138,14 @@ fn follow(a0: G, a1: G) {
 /// `fn_800DAA40`.
 pub fn fn_800DAA40(a0: G, a1: G) {
     melee_core::ct!("fn_800DAA40");
+    melee_core::referee_native!(fn_800DAA40, [R(a0, "HSD_GObj"), R(a1, "HSD_GObj")], v, fn_800DAA40(a0, a1)); // referee: entry hook (gen_entry_hooks.py)
     follow(a0, a1)
 }
 
 /// `fn_800DAADC`: enter CapturePulledLw / Hi by ground state and snap to the grabber.
 pub fn fn_800DAADC(a0: G, a1: G) {
     melee_core::ct!("fn_800DAADC");
+    melee_core::referee_native!(fn_800DAADC, [R(a0, "HSD_GObj"), R(a1, "HSD_GObj")], v, fn_800DAADC(a0, a1)); // referee: entry hook (gen_entry_hooks.py)
     let msid = if fp(a0).ground_or_air == GA_Ground { ftCo_MS_CapturePulledLw } else { ftCo_MS_CapturePulledHi };
     fn_800DA8E4(a0, a1, msid as i32);
     follow(a0, a1);
@@ -168,6 +172,7 @@ pub fn fn_800DAC78(g: G, out: &mut Vec3) {
 /// `fn_800DAD18`: follow the hold joint; true when it is above x3C4 * scale.
 pub fn fn_800DAD18(g: G) -> bool {
     melee_core::ct!("fn_800DAD18");
+    melee_core::referee_native!(fn_800DAD18, [R(g, "HSD_GObj")], i, fn_800DAD18(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let d = hold_delta(f);
     let r = d.y > cd().x3C4 * f.x34_scale.y;
@@ -198,12 +203,14 @@ pub fn ftCo_CapturePulledHi_Coll(g: G) {
 /// `fn_800DAECC`.
 pub unsafe extern "C" fn fn_800DAECC(g: G) {
     melee_core::ct!("fn_800DAECC");
+    melee_core::referee_native!(fn_800DAECC, [R(g, "HSD_GObj")], v, fn_800DAECC(g)); // referee: entry hook (gen_entry_hooks.py)
     fn_800DAEEC(g);
 }
 
 /// `fn_800DAEEC`: landed while pulled -> CapturePulledLw.
 pub fn fn_800DAEEC(g: G) {
     melee_core::ct!("fn_800DAEEC");
+    melee_core::referee_native!(fn_800DAEEC, [R(g, "HSD_GObj")], v, fn_800DAEEC(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     // ftCommon_AirToGroundStateChange (ftCommon/inlines.h)
     ext::ftCommon_8007D7FC(f);
@@ -259,12 +266,14 @@ pub fn ftCo_CapturePulledLw_Coll(g: G) {
 /// `fn_800DB230`.
 pub unsafe extern "C" fn fn_800DB230(g: G) {
     melee_core::ct!("fn_800DB230");
+    melee_core::referee_native!(fn_800DB230, [R(g, "HSD_GObj")], v, fn_800DB230(g)); // referee: entry hook (gen_entry_hooks.py)
     to_air(g);
 }
 
 /// `ftCo_800DB368`: constrain this fighter's XRotN to the attacker's TransN2.
 pub fn ftCo_800DB368(att: &mut Fighter, f: &mut Fighter) {
     melee_core::ct!("ftCo_800DB368");
+    melee_core::referee_native!(ftCo_800DB368, [R(att as *const _ as *mut u8, "Fighter"), R(f as *const _ as *mut u8, "Fighter")], v, ftCo_800DB368(att, f)); // referee: entry hook (gen_entry_hooks.py)
     let constraint = joint(att, FtPart_TransN2 as i32);
     if f.x2226_b2() == 0 {
         let j = joint(f, FtPart_XRotN as i32);
@@ -279,6 +288,7 @@ pub fn ftCo_800DB368(att: &mut Fighter, f: &mut Fighter) {
 /// `ftCo_800DB464`: place the fighter at its XRotN (accessory1 callback).
 pub fn ftCo_800DB464(g: G) {
     melee_core::ct!("ftCo_800DB464");
+    melee_core::referee_native!(ftCo_800DB464, [R(g, "HSD_GObj")], v, ftCo_800DB464(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let mut pos = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     ext::lb_8000B1CC(joint(f, FtPart_XRotN as i32), core::ptr::null(), &mut pos);
@@ -296,6 +306,7 @@ pub unsafe extern "C" fn ftCo_800DB464_cb(g: G) {
 /// `ftCo_800DB500`.
 pub fn ftCo_800DB500(g: G) {
     melee_core::ct!("ftCo_800DB500");
+    melee_core::referee_native!(ftCo_800DB500, [R(g, "HSD_GObj")], v, ftCo_800DB500(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.x2226_b2() != 0 {
         let i = ext::ftParts_GetBoneIndex(f, FtPart_XRotN as i32);

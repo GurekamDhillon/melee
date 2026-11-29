@@ -110,6 +110,7 @@ pub fn ftCo_800C0874(g: G, _arg1: *mut core::ffi::c_void, arg2: i32) {
 
 pub fn ftCo_800C08A0(g: G, arg1: G, arg2: *mut DynamicsDesc, arg3: i32) {
     melee_core::ct!("ftCo_800C08A0");
+    melee_core::referee_native!(ftCo_800C08A0, [R(g, "HSD_GObj"), R(arg1, "HSD_GObj"), R(arg2, "DynamicsDesc"), I(arg3)], v, ftCo_800C08A0(g, arg1, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     // the C reads `arg2->count` (`DynamicsDesc`, word 1); the stage hands over a `lbColl_80008D30_arg1` hit description whose word 1 is `damage`
     let mut v = ext::ftColl_800765F0(f, core::ptr::null_mut(), unsafe { (*(arg2 as *const lbColl_80008D30_arg1)).damage } as f32);
@@ -139,6 +140,7 @@ fn bury_stage(k: i32) -> bool {
 
 pub fn ftCo_800C09B4(g: G) {
     melee_core::ct!("ftCo_800C09B4");
+    melee_core::referee_native!(ftCo_800C09B4, [R(g, "HSD_GObj")], v, ftCo_800C09B4(g)); // referee: entry hook (gen_entry_hooks.py)
     let k = ext::stage_info_grkind();
     let f = fp(g);
     f.bury_grkind = k as _;
@@ -165,6 +167,7 @@ pub fn ftCo_800C0A28(g: G, _arg1: *mut core::ffi::c_void, arg2: i32) -> bool {
 
 pub fn ftCo_800C0A98(g: G) {
     melee_core::ct!("ftCo_800C0A98");
+    melee_core::referee_native!(ftCo_800C0A98, [R(g, "HSD_GObj")], v, ftCo_800C0A98(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.bury_timer_1 != 0 {
         f.bury_timer_1 -= 1;
@@ -176,6 +179,7 @@ pub fn ftCo_800C0A98(g: G) {
 
 pub fn ftCo_800C0B20(g: G) {
     melee_core::ct!("ftCo_800C0B20");
+    melee_core::referee_native!(ftCo_800C0B20, [R(g, "HSD_GObj")], v, ftCo_800C0B20(g)); // referee: entry hook (gen_entry_hooks.py)
     if fp(g).bury_timer_1 != 0 {
         return;
     }
@@ -215,11 +219,13 @@ pub fn ftCo_800C0B20(g: G) {
 
 pub fn ftCo_800C0C88(arg0: i32) -> bool {
     melee_core::ct!("ftCo_800C0C88");
+    melee_core::referee_native!(ftCo_800C0C88, [I(arg0)], i, ftCo_800C0C88(arg0)); // referee: entry hook (gen_entry_hooks.py)
     arg0 == BuryType_Unk1 as i32 || arg0 == BuryType_Unk3 as i32
 }
 
 pub fn ftCo_800C0CB8(g: G) -> bool {
     melee_core::ct!("ftCo_800C0CB8");
+    melee_core::referee_native!(ftCo_800C0CB8, [R(g, "HSD_GObj")], i, ftCo_800C0CB8(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.dmg.x1860_element == HitElement_Ground as u32 && f.ground_or_air as i32 == GA_Ground as i32
         && f.x2227_b6() == 0
@@ -233,6 +239,7 @@ pub fn ftCo_800C0CB8(g: G) -> bool {
 #[cfg_attr(fptrace, melee_fptrace::trace)]
 pub fn ftCo_800C0D0C(g: G) {
     melee_core::ct!("ftCo_800C0D0C");
+    melee_core::referee_native!(ftCo_800C0D0C, [R(g, "HSD_GObj")], v, ftCo_800C0D0C(g)); // referee: entry hook (gen_entry_hooks.py)
     let mut joint_pos = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     let mut hip_pos = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     ftCo_ReleaseItemAndVictim(g);
@@ -298,6 +305,7 @@ pub fn ftCo_Bury_IASA(_g: G) { melee_core::ct!("ftCo_Bury_IASA");}
 
 pub fn ftCo_800C0FCC(arg0: *mut HSD_GObj, arg1: G) {
     melee_core::ct!("ftCo_800C0FCC");
+    melee_core::referee_native!(ftCo_800C0FCC, [R(arg0, "HSD_GObj"), R(arg1, "HSD_GObj")], v, ftCo_800C0FCC(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let line = unsafe { fp(arg1).mv.co.bury.x20 } as i32;
     if ext::mpLib_80054ED8(line) {
         let mut normal = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
@@ -341,6 +349,7 @@ pub fn ftCo_Bury_Coll(g: G) {
 
 pub fn ftCo_800C124C(g: G) {
     melee_core::ct!("ftCo_800C124C");
+    melee_core::referee_native!(ftCo_800C124C, [R(g, "HSD_GObj")], v, ftCo_800C124C(g)); // referee: entry hook (gen_entry_hooks.py)
     ext::Fighter_ChangeMotionState(g, ftCo_MS_BuryWait as i32,
         (Ft_MF_KeepGfx | Ft_MF_SkipMatAnim | Ft_MF_SkipColAnim) as u32, 0.0, 1.0, 0.0, core::ptr::null_mut());
     ext::ftCommon_8007E2FC(g);
@@ -372,6 +381,7 @@ pub fn ftCo_BuryWait_Coll(g: G) {
 
 pub fn ftCo_800C13BC(g: G) {
     melee_core::ct!("ftCo_800C13BC");
+    melee_core::referee_native!(ftCo_800C13BC, [R(g, "HSD_GObj")], v, ftCo_800C13BC(g)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ftCo_800C5240(g) {
         ext::ftCo_800C5A98(g);
         return;

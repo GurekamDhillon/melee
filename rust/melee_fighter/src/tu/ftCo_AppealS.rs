@@ -73,12 +73,14 @@ fn is_kirby(kind: FighterKind) -> bool {
 /// `ftCo_800DE9B8`: D-pad up pressed.
 pub fn ftCo_800DE9B8(g: G) -> bool {
     melee_core::ct!("ftCo_800DE9B8");
+    melee_core::referee_native!(ftCo_800DE9B8, [R(g, "HSD_GObj")], i, ftCo_800DE9B8(g)); // referee: entry hook (gen_entry_hooks.py)
     fp(g).input.pressed_buttons & HSD_PAD_DPADUP as u32 != 0
 }
 
 /// `ftCo_800DE9D8`: taunt on D-pad up.
 pub fn ftCo_800DE9D8(g: G) -> bool {
     melee_core::ct!("ftCo_800DE9D8");
+    melee_core::referee_native!(ftCo_800DE9D8, [R(g, "HSD_GObj")], i, ftCo_800DE9D8(g)); // referee: entry hook (gen_entry_hooks.py)
     if ftCo_800DE9B8(g) {
         ftCo_800DEA28(g);
         return true;
@@ -90,6 +92,7 @@ pub fn ftCo_800DE9D8(g: G) -> bool {
 /// so his taunt is entered twice, as in the C.
 pub fn ftCo_800DEA28(g: G) {
     melee_core::ct!("ftCo_800DEA28");
+    melee_core::referee_native!(ftCo_800DEA28, [R(g, "HSD_GObj")], v, ftCo_800DEA28(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     match f.kind {
         Ft_Kind_CLink => ext::ftCl_Init_80149318(g),
@@ -112,6 +115,7 @@ pub fn ftCo_800DEA28(g: G) {
 /// left and its animation exists, else msid0.
 pub fn ftCo_800DEAE8(g: G, msid0: i32, msid1: i32) {
     melee_core::ct!("ftCo_800DEAE8");
+    melee_core::referee_native!(ftCo_800DEAE8, [R(g, "HSD_GObj"), I(msid0), I(msid1)], v, ftCo_800DEAE8(g, msid0, msid1)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let ms = unsafe {
         if msid1 >= f.x18 {
@@ -133,6 +137,7 @@ pub fn ftCo_800DEAE8(g: G, msid0: i32, msid1: i32) {
 /// TARGET_PC: m-ex onTaunt after the motion state).
 pub fn ftCo_800DEBD0(g: G) {
     melee_core::ct!("ftCo_800DEBD0");
+    melee_core::referee_native!(ftCo_800DEBD0, [R(g, "HSD_GObj")], v, ftCo_800DEBD0(g)); // referee: entry hook (gen_entry_hooks.py)
     let kind = fp(g).kind;
     if ext::DbLevel() >= DbLKind_DebugRom as i32 {
         if kind == Ft_Kind_Peach {

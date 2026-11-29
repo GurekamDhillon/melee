@@ -50,6 +50,7 @@ pub mod ext {
 
 pub fn ftCo_SpecialAir_CheckInput(g: G) -> bool {
     melee_core::ct!("ftCo_SpecialAir_CheckInput");
+    melee_core::referee_native!(ftCo_SpecialAir_CheckInput, [R(g, "HSD_GObj")], i, ftCo_SpecialAir_CheckInput(g)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ScriptGame_CapsActionAllowed(fp(g), 16) == 0 {
         return false;
     }

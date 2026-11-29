@@ -136,6 +136,7 @@ unsafe fn next_cmd(info: *mut CommandInfo) {
 pub unsafe extern "C" fn Command_00(info: *mut CommandInfo) {
     core::hint::black_box(0xC8BEC9D8u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Command_00");
+    melee_core::referee_native!(Command_00, [R(info, "CommandInfo")], v, Command_00(info)); // referee: entry hook (gen_entry_hooks.py)
     (*info).anon_8.u = core::ptr::null_mut();
 }
 
@@ -144,6 +145,7 @@ pub unsafe extern "C" fn Command_00(info: *mut CommandInfo) {
 pub unsafe extern "C" fn Command_01(info: *mut CommandInfo) {
     core::hint::black_box(0xC9BECB6Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Command_01");
+    melee_core::referee_native!(Command_01, [R(info, "CommandInfo")], v, Command_01(info)); // referee: entry hook (gen_entry_hooks.py)
     (*info).timer += (*(*info).anon_8.u).Command_00.value() as f32;
     next_cmd(info);
 }
@@ -153,6 +155,7 @@ pub unsafe extern "C" fn Command_01(info: *mut CommandInfo) {
 pub unsafe extern "C" fn Command_02(info: *mut CommandInfo) {
     core::hint::black_box(0xCABECCFEu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Command_02");
+    melee_core::referee_native!(Command_02, [R(info, "CommandInfo")], v, Command_02(info)); // referee: entry hook (gen_entry_hooks.py)
     (*info).timer = (*(*info).anon_8.u).Command_02.value() as f32 - (*info).frame_count;
     next_cmd(info);
 }
@@ -162,6 +165,7 @@ pub unsafe extern "C" fn Command_02(info: *mut CommandInfo) {
 pub unsafe extern "C" fn Command_03(info: *mut CommandInfo) {
     core::hint::black_box(0xCBBECE91u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Command_03");
+    melee_core::referee_native!(Command_03, [R(info, "CommandInfo")], v, Command_03(info)); // referee: entry hook (gen_entry_hooks.py)
     let i = &mut *info;
     let lc = i.loop_count as usize;
     *er(info, lc) = slot_of(i.anon_8.u.add(1));
@@ -175,6 +179,7 @@ pub unsafe extern "C" fn Command_03(info: *mut CommandInfo) {
 pub unsafe extern "C" fn Command_04(info: *mut CommandInfo) {
     core::hint::black_box(0xCCBED024u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Command_04");
+    melee_core::referee_native!(Command_04, [R(info, "CommandInfo")], v, Command_04(info)); // referee: entry hook (gen_entry_hooks.py)
     let i = &mut *info;
     let lc = i.loop_count as usize;
     let slot = er(info, lc - 1);
@@ -192,6 +197,7 @@ pub unsafe extern "C" fn Command_04(info: *mut CommandInfo) {
 pub unsafe extern "C" fn Command_05(info: *mut CommandInfo) {
     core::hint::black_box(0xCDBED1B7u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Command_05");
+    melee_core::referee_native!(Command_05, [R(info, "CommandInfo")], v, Command_05(info)); // referee: entry hook (gen_entry_hooks.py)
     next_cmd(info);
     let i = &mut *info;
     let lc = i.loop_count as usize;
@@ -205,6 +211,7 @@ pub unsafe extern "C" fn Command_05(info: *mut CommandInfo) {
 pub unsafe extern "C" fn Command_06(info: *mut CommandInfo) {
     core::hint::black_box(0xCEBED34Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Command_06");
+    melee_core::referee_native!(Command_06, [R(info, "CommandInfo")], v, Command_06(info)); // referee: entry hook (gen_entry_hooks.py)
     let i = &mut *info;
     i.loop_count = i.loop_count.wrapping_sub(1);
     i.anon_8.u = cursor_of(*er(info, i.loop_count as usize));
@@ -215,6 +222,7 @@ pub unsafe extern "C" fn Command_06(info: *mut CommandInfo) {
 pub unsafe extern "C" fn Command_07(info: *mut CommandInfo) {
     core::hint::black_box(0xCFBED4DDu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Command_07");
+    melee_core::referee_native!(Command_07, [R(info, "CommandInfo")], v, Command_07(info)); // referee: entry hook (gen_entry_hooks.py)
     next_cmd(info);
     (*info).anon_8.u = u32::from_be((*(*info).anon_8.u).Command_07.ptr) as usize as *mut CmdUnion;
 }
@@ -224,6 +232,7 @@ pub unsafe extern "C" fn Command_07(info: *mut CommandInfo) {
 pub unsafe extern "C" fn Command_08(info: *mut CommandInfo) {
     core::hint::black_box(0xC0BEBD40u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Command_08");
+    melee_core::referee_native!(Command_08, [R(info, "CommandInfo")], v, Command_08(info)); // referee: entry hook (gen_entry_hooks.py)
     next_cmd(info);
     (*info).timer = F32_MAX;
 }
@@ -232,6 +241,7 @@ pub unsafe extern "C" fn Command_08(info: *mut CommandInfo) {
 pub unsafe extern "C" fn Command_09(info: *mut CommandInfo) {
     core::hint::black_box(0xC1BEBED3u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Command_09");
+    melee_core::referee_native!(Command_09, [R(info, "CommandInfo")], v, Command_09(info)); // referee: entry hook (gen_entry_hooks.py)
     let w = &(*(*info).anon_8.u).Command_09;
     ext::lbBgFlash_80021C48(w.param_1(), w.param_2());
     next_cmd(info);
@@ -260,6 +270,7 @@ pub static lbCommand_803B9840: [Option<unsafe extern "C" fn(*mut CommandInfo)>; 
 pub unsafe extern "C" fn Command_Execute(info: *mut CommandInfo, command: u32) -> bool {
     core::hint::black_box(0x15F27BE7u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Command_Execute");
+    melee_core::referee_native!(Command_Execute, [R(info, "CommandInfo"), I(command)], i, Command_Execute(info, command)); // referee: entry hook (gen_entry_hooks.py)
     if command < 10 {
         (lbCommand_803B9840[command as usize].unwrap())(info);
         return true;

@@ -53,6 +53,7 @@ pub mod ext {
 /// `ftCo_AttackS3_CheckInput`.
 pub fn ftCo_AttackS3_CheckInput(g: G) -> bool {
     melee_core::ct!("ftCo_AttackS3_CheckInput");
+    melee_core::referee_native!(ftCo_AttackS3_CheckInput, [R(g, "HSD_GObj")], i, ftCo_AttackS3_CheckInput(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.input.pressed_buttons & HSD_PAD_A as u32 != 0 && f.input.lstick[0].x * f.facing_dir >= cd().x98 {
         // `ABS(ftCo_GetLStickAngle(fp))`: the macro evaluates its argument twice.
@@ -89,6 +90,7 @@ fn has_anim(f: &mut Fighter, msid: ftCommon_MotionState) -> bool {
 /// static `decideAngle`.
 pub fn decideAngle(g: G) {
     melee_core::ct!("decideAngle");
+    melee_core::referee_native!(decideAngle, [R(g, "HSD_GObj")], v, decideAngle(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if !ext::ftpickupitem_80094790(g) {
         let a = ext::ftCo_GetLStickAngle(f);

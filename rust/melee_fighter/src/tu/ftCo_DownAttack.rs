@@ -54,6 +54,7 @@ fn inlineA0(f: &Fighter) -> bool {
 
 pub fn ftCo_800984D4(g: G) -> bool {
     melee_core::ct!("ftCo_800984D4");
+    melee_core::referee_native!(ftCo_800984D4, [R(g, "HSD_GObj")], i, ftCo_800984D4(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if inlineA0(f) || ext::ftCo_800DF644(f) {
         // C declares `bool msid`, but `bool` is int in this build: the id survives intact.
@@ -66,6 +67,7 @@ pub fn ftCo_800984D4(g: G) -> bool {
 
 pub fn ftCo_8009856C(g: G, msid: i32) {
     melee_core::ct!("ftCo_8009856C");
+    melee_core::referee_native!(ftCo_8009856C, [R(g, "HSD_GObj"), I(msid)], v, ftCo_8009856C(g, msid)); // referee: entry hook (gen_entry_hooks.py)
     ext::Fighter_ChangeMotionState(g, msid, Ft_MF_None as u32, 0.0, 1.0, 0.0, core::ptr::null_mut());
     ext::ftAnim_8006EBA4(g);
 }
@@ -92,6 +94,7 @@ pub fn ftCo_DownAttack_Coll(g: G) {
 /// `ftCo_80098634`: one ECB offset and position per fighter, in plink order.
 pub fn ftCo_80098634(track: &mut Item_FtTrack) {
     melee_core::ct!("ftCo_80098634");
+    melee_core::referee_native!(ftCo_80098634, [R(track as *const _ as *mut u8, "Item_FtTrack")], v, ftCo_80098634(track)); // referee: entry hook (gen_entry_hooks.py)
     let mut cur = ext::HSD_GObjPLinkHead(HSD_GOBJ_PLINK_FIGHTER as i32);
     let mut i = 0usize;
     while !cur.is_null() {
@@ -110,6 +113,7 @@ pub fn ftCo_80098634(track: &mut Item_FtTrack) {
 
 pub fn ftCo_800986B0(g: G) -> bool {
     melee_core::ct!("ftCo_800986B0");
+    melee_core::referee_native!(ftCo_800986B0, [R(g, "HSD_GObj")], i, ftCo_800986B0(g)); // referee: entry hook (gen_entry_hooks.py)
     if !ext::ftCo_800C5240(g) {
         let f = fp(g);
         if (f.x680 as f32) < cd().x250 && (f.x684 as i32) >= cd().x1C {
@@ -121,6 +125,7 @@ pub fn ftCo_800986B0(g: G) -> bool {
 
 pub fn ftCo_8009872C(g: G) -> bool {
     melee_core::ct!("ftCo_8009872C");
+    melee_core::referee_native!(ftCo_8009872C, [R(g, "HSD_GObj")], i, ftCo_8009872C(g)); // referee: entry hook (gen_entry_hooks.py)
     if ftCo_800986B0(g) {
         ext::ftCo_800987D0(g);
         return true;

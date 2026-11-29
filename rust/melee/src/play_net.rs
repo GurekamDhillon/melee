@@ -145,6 +145,13 @@ pub fn neutral_pads() -> [PADStatus; 4] {
 
 // ------------------------------------------------------------------------------------------------ the game
 
+/// MELEE_NP_OLD_BLACK_FRAMES=1 (tests only, the before/after check): the pre-Nov 28 behaviour, where a tick whose
+/// newest frame was resimulated handed the presenter that frame with its draws suppressed (a black frame).
+fn old_black_frames() -> bool {
+    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *V.get_or_init(|| std::env::var("MELEE_NP_OLD_BLACK_FRAMES").is_ok_and(|v| v == "1"))
+}
+
 pub struct ModesGame {
     pub e: Engine,
     base: RefCell<Option<Base>>,
@@ -158,6 +165,10 @@ pub struct ModesGame {
     /// A Slippi-wire match (`play --slippi-mm`): the online seed-bit mix and desync checksum per frame, as
     /// `netmatch::engine_game::EngineGame` keeps them for the headless `slippi-netplay`.
     pub slippi: Option<Box<SlippiSim>>,
+    /// `RbGame::show_next_frame`: the next `run_frame` is the tick's newest frame and is drawn even when resimulated.
+    show_next: bool,
+    /// Resimulated frames drawn as their tick's newest (rollbacks in ticks that ran no new frame).
+    pub shown_resim: u64,
     /// `state_hash` ran and nothing has run since: the next `save` may skip the host block's write-watch scan
     /// (`Base::save_after_hash`). Cleared by everything that runs or loads the game.
     hashed: core::cell::Cell<bool>,
@@ -202,7 +213,7 @@ impl ModesGame {
     pub fn new(e: Engine) -> Self {
         // the snapshot base is captured at the match's first frames: its copy buffers are made ahead (helper thread)
         melee_engine::snapshot::prewarm();
-        ModesGame { f0: e.frames, e, base: RefCell::new(None), raw: None, held: None, detach: Detacher::default(), slippi: None, hashed: Default::default() }
+        ModesGame { f0: e.frames, e, base: RefCell::new(None), raw: None, held: None, detach: Detacher::default(), slippi: None, show_next: false, shown_resim: 0, hashed: Default::default() }
     }
     fn with_base<R>(&self, f: impl FnOnce(&Base) -> R) -> R {
         if self.base.borrow().is_none() {
@@ -212,6 +223,9 @@ impl ModesGame {
     }
     /// Give the engine back (the snapshot base is released: its copy-on-write watch ends).
     pub fn into_engine(mut self) -> (Engine, Option<Vec<melee_gx::draw::DrawCmd>>) {
+        if self.shown_resim > 0 {
+            log(&format!("netplay: {} ticks ended on a resimulated frame (a rollback with no new frame): drawn and shown", self.shown_resim));
+        }
         let f = self.take_frame();
         drop(self.base.into_inner());
         (self.e, f)
@@ -227,6 +241,13 @@ impl ModesGame {
             melee_engine::gxbridge::take_frame()
         };
         if let Some(f) = f {
+            if melee_engine::gxbridge::shim().suppress_draws && !old_black_frames() {
+                // a frame drawn with its display lists skipped (a resimulated one) is never shown: it is nearly empty
+                // (the EFB clear and little else), a black frame on screen. The previous present's frame stays up.
+                let _s = melee_engine::arena::SysScope::enter();
+                melee_engine::gxbridge::shim().gx.recycle_frame(f);
+                return;
+            }
             // only the newest frame of a tick is shown: detach (copy) it lazily, at the end of the tick
             if let Some(old) = self.raw.replace(f) {
                 let _s = melee_engine::arena::SysScope::enter();
@@ -347,6 +368,9 @@ impl RbGame for ModesGame {
         };
         melee_modhost::session_hash_with(self.e.neutral_row()[0], w)
     }
+    fn show_next_frame(&mut self) {
+        self.show_next = true;
+    }
     fn run_frame(&mut self, inputs: &[Option<RbInput>; SLOTS], resim: bool) {
         self.hashed.set(false);
         let _z = melee_core::tracy::zone(if resim { "netplay resim frame" } else { "netplay frame" });
@@ -359,9 +383,17 @@ impl RbGame for ModesGame {
             *slot = pad_of(&inputs[port * 2], port);
         }
         // a resimulated frame is never shown: its render pass runs (the game state it touches stays the same as a
-        // shown frame's) but the display lists are not decoded (gw_gx_suppress_draws, as the C build's resim)
-        melee_engine::gxbridge::shim().set_suppress_draws(resim);
-        unsafe { melee_runtime::tu::pobj::ext::gx_suppress_draws = resim as i32 };
+        // shown frame's) but the display lists are not decoded (gw_gx_suppress_draws, as the C build's resim).
+        // Except the tick's newest frame (`show_next_frame`): a rollback in a tick that runs no new frame (a time-sync
+        // wait, a stall) ends on a resimulated frame, and that one is what the present shows. Suppressed, it was a
+        // black frame on screen (the owner's online fights, Nov 28).
+        let shown = std::mem::take(&mut self.show_next) && !old_black_frames();
+        let quiet = resim && !shown;
+        if resim && shown {
+            self.shown_resim += 1;
+        }
+        melee_engine::gxbridge::shim().set_suppress_draws(quiet);
+        unsafe { melee_runtime::tu::pobj::ext::gx_suppress_draws = quiet as i32 };
         // MELEE_NP_TEST_DESYNC=<game frame>: this peer's logic RNG is perturbed before that frame (the desync check's test)
         static TEST_DESYNC: std::sync::OnceLock<Option<i32>> = std::sync::OnceLock::new();
         if let Some(f) = *TEST_DESYNC.get_or_init(|| std::env::var("MELEE_NP_TEST_DESYNC").ok().and_then(|v| v.parse().ok())) {

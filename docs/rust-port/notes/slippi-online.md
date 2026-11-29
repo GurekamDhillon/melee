@@ -1261,3 +1261,106 @@ With 19.1's port-1 runs, the quit-out is now covered for each port both ways. `.
 54 games, 207,613 frames compared: no desync either side, no differing frame offline or in the `.slp` files, no disconnect,
 every set finished, 0 non-loopback sockets. Dolphin's rollback-limit halts were rare this time (1-3 log lines per 120 ms
 set), so batch 2 remains the run where the holes after game over (56-142 frames) were played through.
+
+### 19.3 The rematch's bind address: os error 10048 on game 2's select (2026-11-28, port/rematchbind)
+
+**The owner's set** (Nov 28, Unranked against a real player, rust-port 976a7b995 `--features real-net`, `--slp` on): game 1
+ended cleanly and the opponent's early lock-in was held. The select came back with "Connecting to ..." (connection 3), and
+the owner pressed Start. About 5 s after the select opened, it showed "bind: Only one usage of each socket address ... (os
+error 10048)" (connection 5), and game 2 never started. The "the set's link taken over" line was never logged.
+
+**The cause.** Start was not it: on connection 3 `slippi_css::inputs` swallows Start (only a connected select locks in, only
+an idle one searches), and nothing opened a second connection. The error came from the rematch thread itself.
+`slippi_css_host::start_rematch` pairs again with `slippi_np::pair` (the direct branch, `--peer` only), and `pair_with`
+always ran `slippi_link::set_bind_ip(127.0.0.1)` without `--mm-real` / `--mm-lan`. That is the 19.0 bind fix (Nov 27,
+port/dolphinpeer). So a real-net set's link, on 0.0.0.0 since game 1's pairing, was re-bound on 127.0.0.1 for the take-over
+(`slippi_link::take` -> `taken_from`). The owner's run records every match (`--slp`), so the spectator feed
+(`slippi_spectate::serve`) was serving on UDP 127.0.0.1:51441, the netplay port. On Windows a wildcard socket can share a port
+with a socket bound to a specific address, so game 1 worked. Two sockets on 127.0.0.1:51441 cannot share it, so
+`taken_from`'s 5 s retry ran out with 10048. Even with no spectator feed, the take-over would have worked but the link would
+not: a socket on 127.0.0.1 never reaches a real opponent. The earlier set in the same appended log (a previous session, the
+opponent disconnected) is not this bug.
+
+**Why the loopback harness missed it.** Every harness run pairs through the loopback mock, so the set's link is on
+127.0.0.1 from game 1, and the rematch's 127.0.0.1 is the same address. The harness's own sets do not record (no `--slp` in
+`menu_rematch_three.sh`) or record without a spectator on the netplay port (`dolphin_peer.sh` uses its own ports), so no
+socket ever held the address the rematch moved to. A wildcard bind cannot be used to imitate real-net in the harness: it
+raises the Windows Firewall prompt.
+
+**The fix.** `slippi_np::direct_bind_ip`: a direct pairing binds 0.0.0.0 for a peer off this machine. For a loopback peer
+it keeps the address an earlier pairing in this process chose (`slippi_link::bind_ip_set`), else 127.0.0.1. The `--mm`
+branch is unchanged; `set_bind_ip` runs after the branch with the final address. `slippi_css_host::take_kept` takes the set's
+link at the pairing's address and logs it ("taken over (Connected) at IP:PORT").
+
+**The select's text.** The panel's lines go through `slippi_css::sis_text`. `HSD_SisLib_803A67EC` (kept as the decomp has it)
+maps only space, letters, digits and `" ' , - . :`. Any other byte it reads as a Shift-JIS lead byte, which swallows the
+next character, so "(protocol/network address/port)" showed as "rotocoletwork addressort". The rest of ASCII's punctuation
+now goes in as its Shift-JIS pair, which the SIS font has (`lbl_8040C8C0`). `slippi_css::human_error` shows OS socket errors
+as a short sentence ("The network port is busy. Close other Slippi or Melee windows and try again"); the raw error stays in
+the log.
+
+**Checks.**
+- Unit tests: `slippi_np::bind_tests` (`direct_bind_ip`; `pair` keeps a real-net bind and never binds a real peer on
+  loopback).
+- `slippi_css_host::tests::rematch_takes_the_set_link_where_it_was_bound`: a spectator socket on 127.0.0.1:P, the set's
+  link on 127.0.0.2:P (another address, as 0.0.0.0 is, with no wildcard bind), `hand_back`, the rematch's `pair`, the take.
+  It fails under the old rule.
+- `slippi_css::tests::os_errors_read_short_and_punctuation_keeps_its_glyphs`.
+- `menu_rematch_three.sh --realnet-bind`: side A's set is bound at 127.0.0.2 (`MELEE_SLIPPI_TEST_BIND_IP`, loopback mock
+  only; `mock_mm.py --reach` sends A's datagrams there), and A records (`--slp`) with its spectator feed on A's netplay port at
+  127.0.0.1. All three take-overs must be at 127.0.0.2, with no bind failure.
+- `--start-early`: A's later selects press Start from their first frames, during connection 3. That Start must stay a
+  lock-in on the kept link (no search, one join per side).
+- `MELEE_SLIPPI_TEST_REMATCH_DELAY_MS` (set by `--start-early`): A's take-over waits 1.5 s, so its Start lands on connection
+  3. Without the wait the kept link is taken over before the select's first frame, and connection 3 never shows on loopback.
+
+**Runs** (`_build/agents/rematchbind/runs/`, release exes, loopback only):
+
+| run | exe | result |
+|---|---|---|
+| `repro`: `--realnet-bind --start-early` | the old bind rule (+ the test hooks) | the owner's log line for line: game 1 played, "rematch: game 2", "link: handed to the select", no take-over line, Start on connection 3, "session: bind: Only one usage of each socket address ... (os error 10048)", connection 3 -> 5; 1 game of 3 |
+| `realnet-early`: `--realnet-bind --start-early` | fixed | PASS: 3 games, every take-over "(Connected) at 127.0.0.2:P" with the spectator feed on 127.0.0.1:P, Starts on connection 3 swallowed, then one lock-in each select; one join per side |
+| `early`: `--start-early` | fixed | PASS |
+| `realnet`: `--realnet-bind` | fixed | PASS |
+| `plain2`: as before | fixed | PASS |
+| `dolphin_peer.sh`, Fox vs Falco, Final Destination, 60 / 10 ms, 3 games, `--game-frames 1500`, decider Dolphin | fixed | PASS: 3/3, 8234 frames equal, 0/0/0 ours, 0/0 Dolphin, `.slp` equal, 0 disconnects, 0 non-loopback sockets, 3 take-overs at 127.0.0.1 |
+| the same, decider engine | fixed | PASS: 3/3, 8649 frames equal, 0/0/0, 0/0, `.slp` equal, 0 disconnects, 0 non-loopback sockets, 3 take-overs at 127.0.0.1 |
+
+### 19.4 One-frame black flashes in online fights (2026-11-28, port/flicker2)
+**Symptom.** In the owner's Nov 28 online set (rust-port e9cc5d379, `--features real-net`), online fights only: the screen
+went black for one frame now and then. The fights felt smooth with no stutter. GX sync was on (`prepare_rollback_run`), so
+this is not the Nov 27 off-thread decode flicker.
+
+**Cause.** A rollback in a tick that runs no new frame ends on a resimulated frame. Such ticks are a Slippi time-sync wait
+or a stall: 21 and 23 waits in the owner's two matches. `run_tick` runs frames f..frame with `resim = next < plan.n`, so
+every one of them is a resim. `ModesGame::run_frame` suppresses a resim's display lists (`set_suppress_draws`). But
+`ModesGame::step` kept that frame as the tick's newest, and the presenter drew it: 3-40 draw commands, an EFB clear plus a
+few immediate-mode draws, which shows as a black frame. A windowed `MELEE_PLAY_SYNCTEST` showed it on every tick (its last
+iteration is always a resim).
+
+**Fix.** `RbGame::show_next_frame` is a default no-op. `run_tick` calls it before a tick's last frame, and `SyncTest::tick`
+calls it before its last resim. `ModesGame` then draws that frame even when it is a resim. It is the newest corrected
+state, one frame per tick and never interpolated. Resims still run the render pass, and synctest compares drawn and
+undrawn runs, so drawing it does not change the game state. `ModesGame::step` never keeps a frame drawn with draws
+suppressed, so a resim intermediate is never presented; the previous frame stays up instead. `MELEE_NP_OLD_BLACK_FRAMES=1`
+brings back the old behaviour for A/B checks.
+
+**The presents/s wobble was a counting artifact.** The heartbeat read `melee_platform::script::PRESENTS`, a static.
+A rollback's snapshot load rewrites every static, so each load put the count back to an older value. That produced the
+25..158 "presents/s" in rollback matches while the screen ran at a steady 60. A synctest at depth 4 read 15. The
+heartbeat now counts on the system heap (`PresentCheck` in retail_flow). The heartbeat line also gives the match's fresh
+frames, repeat presents, ticks unshown and black frames (under 40 draws) per second, plus a per-match total line
+(`present check: match totals`). `MELEE_PRESENT_CHECK=1` logs every black frame.
+
+**Proof** (fast build, `--features real-net`, loopback only, hidden windows). Old = `MELEE_NP_OLD_BLACK_FRAMES=1` on the
+same exe:
+- Windowed synctest (`MELEE_PLAY_SYNCTEST=4`, falcon v fox, 2400 frames): old has 55-60 black frames a second (5 draw
+  commands each). New has 0 black frames (min 1248 draws) and 0 neutral mismatches in 7188 checks.
+- Slippi Dolphin peer (`dolphin_peer.sh`, our engine as decider, RTT 120 ms, jitter 40 ms, 2 games): old has 2 black
+  frames (35 and 36 draws) in 3864 fresh frames. New has 0 in 2553 + 2524. RTT 60 ms, jitter 20: 0 black, with one tick
+  that ended on a resim drawn and shown. RTT 120, jitter 10, Dolphin as decider: 0 and 0. Every set PASS: 0 soft, 0 hard
+  desyncs; .slp and offline finals equal to Dolphin's.
+- Engine pair (`play_pair.sh`, lag 60 and 30 each way = RTT 120 / 60, about 560 rollbacks): old guest has 2 black frames,
+  new has 0. All hashes equal, and the replay matches.
+- Presents: one fresh frame per tick at 60 a second (heartbeat presents/s 60 ±1 in fights). Repeat presents only in the
+  start hold and the end. Tick work under 16 ms on every new run (max 13.6 ms).

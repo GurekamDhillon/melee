@@ -296,6 +296,7 @@ pub fn prepare(file: &[u8], loading: i32, grkind: i32) -> Result<Plan, NoPlan> {
     }
     rel.sort_unstable();
     let mut dead_refs = 0;
+    let mut data_lookalikes = 0usize;
     for (i, b) in bl.iter().enumerate() {
         fix_at.push(fixes.len() as u32);
         let mut off = 0;
@@ -310,6 +311,18 @@ pub fn prepare(file: &[u8], loading: i32, grkind: i32) -> Result<Plan, NoPlan> {
             let r = rel.binary_search_by(|x| (x.0, x.1).cmp(&(i as u32, off as u32)));
             let tgt = if let Ok(r) = r {
                 Some(Tgt::RawRel(rel[r].2))
+            } else if b.align < 8 {
+                // a block allocated with an alignment below a pointer's holds no native pointer (every Rust type with
+                // a pointer field is 8-aligned; the decode allocates nothing packed): its words are data, whatever
+                // their value. Scanned by value they were not: a `Vec<u32>` of relocation offsets (DatArchive.relocs)
+                // pairs two offsets per word, and a pair (low32(raw) + d, high32(raw)) reads as a pointer into this
+                // slot's image (the slots sit at 0x5C7A_0000_0000 + k GiB: high32 a small int, low32 0x1000 in every
+                // fourth). The apply then wrote `src + d` over the two offsets, and host_parse's Locate wrote through
+                // it (the Pokemon Stadium transformation crash, grStadium_801D4548 -> HSD_ArchiveParse).
+                if (w >= raw && w <= raw + len) || (w >= rec.data_lo && w <= rec.bump) {
+                    data_lookalikes += 1;
+                }
+                None
             } else if w >= raw && w <= raw + len {
                 Some(Tgt::Raw((w - raw) as u32))
             } else if w >= rec.data_lo && w <= rec.bump {
@@ -332,6 +345,9 @@ pub fn prepare(file: &[u8], loading: i32, grkind: i32) -> Result<Plan, NoPlan> {
         }
     }
     fix_at.push(fixes.len() as u32);
+    if data_lookalikes != 0 && log_on() {
+        eprintln!("asset: prepare {len} bytes: {data_lookalikes} word(s) of blocks aligned below 8 look like pointers into the recording; kept as data");
+    }
     // words the decode wrote into the file image itself (native pointers some tables keep there): kept as patches the
     // apply writes into the game's copy, and the image put back as read (the plan is matched by these bytes)
     let mut raw_patch: Vec<(u32, u64, Option<Tgt>)> = Vec::new();

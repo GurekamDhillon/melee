@@ -216,3 +216,55 @@ Where the time is now: the serial tail is **melee_link itself (66 s, 36% of the 
 into a `melee_link_retail` crate would let them compile alongside p0..p5 instead of after them (the gain is bounded by the
 retail share of the 66 s; measure `-Z time-passes` on melee_link first). That is the cheapest next step, ahead of steps 2 and 3.
 Step 2 (melee_engine, 21 s, off the path in release) also has no critical-path gain; it is only worth it for the 4.1 GB peak.
+
+## melee_link_retail: the retail tables in their own crate, install fns chunked (port/linksplit2, Nov 28)
+Laptop (GD-Archy, 20 threads, 62 GB), `cargo build --release -p melee -j 8 --timings`, `CARGO_INCREMENTAL=0`, own target dir
+per tree (before = rust-port 7a9885d87, after = 9d1237009), Arch's stable rustc 1.99.1 (no rustup on the laptop, so the
+toolchain pin is not used). Three other lanes were building and sweeping the whole time: load average 25 to 55 (one clean
+run started at 11). Absolute times are 4 to 8x the desktop's; read them as ratios and as unit order. Raw timing html:
+`~/melee_out/linksplit2/` on the laptop (deleted on hand-back).
+
+**Where melee_link's time was.** `-Z time-passes` on melee_link (RUSTC_BOOTSTRAP=1, loaded): total 995 s,
+**type_check_crate 642 s**, resolve 22 s, borrowck 13 s, codegen_to_LLVM_IR 98 s, LLVM 119 s + thinlto 59 s, peak rss 3.7 GB.
+The front end, not codegen. With the retail files gone, melee_link (gen_table.rs, HOOKS, manual.rs) compiles in 5 to 13 s.
+The cause: `retail_ms::install_ms()` was one function with ~6,400 `cabi::cN(|..| ...)` closures (plus 1,478 in
+`install_retail_it`, 583 in `install_retail`), and rustc type-checks closures inside their parent's body, so that was one
+inference context of 12k lines.
+
+**What changed.**
+1. `retail.rs`, `retail_ms.rs`, `retail_it.rs`, `strs.rs` and `retail{,_it}_unresolved.txt` moved unchanged to
+   `rust/melee_link_retail`, which depends on core / types / fighter / chara / items / link_abi only (no melee_modes, so it
+   starts as soon as chara and items have metadata, beside melee_link_p0..p5). melee_link re-exports the four modules
+   (`melee_link::retail_ms::...` is unchanged for melee_engine and the layout tool), and `install_retail()` forwards in the
+   same order. `manual.rs` stays in melee_link (it needs melee_modes; 337 lines).
+2. The move alone did not help: melee_link_retail took the whole cost with it (965 s, still the tail, clean run
+   `after_clean1`). `tools/rust-port/link/chunk_install.py` cuts the three install fns into `#[inline(never)]` chunks of
+   at most 150 closures (44 + 4 + 10), called in order. Each chunk re-declares the `let t` pointers seen so far; the
+   statement lines are otherwise identical, in the same order and at the same 8-space indent (checked by flattening both),
+   so `wire_unresolved.py` and `gen_retail_ms.py --referee-only` still work. Built alone, same target dir:
+   **flat 1,149 s, chunked 401 s**.
+3. gen_retail_ms.py / gen_retail.py / gen_retail_it.py write to `melee_link_retail` and pass their output through
+   `chunk()`. gen_retail_it.py reproduces the committed file byte for byte; wire_unresolved.py wires 0; `--referee-only`
+   is a no-op. gen_retail_ms.py's full run still needs the deleted c2r tree (as before this change).
+
+| case (laptop, -j 8, loaded) | before | after |
+|---|---|---|
+| clean release build | 1,754 s / 2,129 s | 1,374 s / 746 s (split without chunking: 1,914 s) |
+| touch `melee_chara/src/tu/ftcaptain.rs`, rebuild melee | 2,433 s | 1,234 s |
+| touch `melee_link/src/manual.rs`, rebuild melee | 1,722 s | 435 s |
+| touch `retail_ms.rs`, rebuild melee | 1,682 s | 680 s |
+
+Critical path (clean `after_cleanA`): melee_link_retail 666 -> 1,124 s beside p0..p5 (702 -> 989 s) and melee_modes
+(547 -> 1,112 s); melee_link 878 -> 888 s; melee_engine 932 -> 1,136 s; melee bin 1,136 -> 1,374 s. Before
+(`before_clean1`): p0..p5 814 -> 1,089 s, then melee_link 991 -> 1,608 s (its rmeta only at ~1,480 s, which held
+melee_engine back), then the bin -> 1,754 s. melee_link_retail, melee_modes and melee_engine now end within ~25 s of each
+other, so the next step is not further link work but whichever of the three gets cheaper (step 2/3 above); a smaller
+chunk LIMIT could still trim melee_link_retail. Desktop numbers: not measured here.
+
+Proof the game is unchanged: `RELEASE=1 gate.sh` on the merge with rust-port 9b6f1709c (facca3080): goldens 1801 / 1801 /
+3601 / 3601, synctest d4 0 mismatches, audio, sfx, baselines 144, lint, rbstatics OK, `cargo check -p melee --features real-net`
+OK (semantics lint and snapguard fail on the laptop as always: no rustup clippy, loaded CPU). Full regression set
+(regress.tsv, 1,593 rows, all 7 sets, 8 jobs) with the 9d1237009 exe: 1,284 match->match, 217 diverged->diverged,
+40 diverged->match and 1 crash->match against the list's recorded status; 51 match->diverged, all hero 3.19.x at frame -123
+(p1 "absent", action 322), which the base exe (7a9885d87) reproduces with byte-identical slpcheck csv / checksum files:
+a laptop environment effect, not this change, and those 51 rows cannot be checked on the laptop.

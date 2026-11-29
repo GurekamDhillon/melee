@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate rust/melee_link/src/retail_it.rs: the item logic and render-link tables of the it/*.c data files.
+"""Generate rust/melee_link_retail/src/retail_it.rs: the item logic and render-link tables of the it/*.c data files.
 
 The C fills `it_803F14C4` / `it_803F3100` / `it_803F23CC` / `it_803F4D20` (struct ItemLogicTable, one row per item kind:
 the ItemStateTable of the kind and 14 event / predicate callbacks) and the render-link tables `it_803F1418` /
@@ -18,9 +18,10 @@ import os, re, sys
 sys.path.insert(0, os.path.dirname(__file__))
 import gen_link as g
 import gen_retail as r
+from chunk_install import chunk  # one inference context per <=150 closures (notes/buildspeed.md)
 
-OUT = os.path.join(g.RUST, 'melee_link', 'src', 'retail_it.rs')
-UNRES = os.path.join(g.RUST, 'melee_link', 'retail_it_unresolved.txt')
+OUT = os.path.join(g.RUST, 'melee_link_retail', 'src', 'retail_it.rs')
+UNRES = os.path.join(g.RUST, 'melee_link_retail', 'retail_it_unresolved.txt')
 IT = os.path.join(g.ROOT, 'src', 'melee', 'it')
 
 # (C file, table, rust path of the static, kind)
@@ -122,7 +123,7 @@ class Gen(r.Gen):
                 'use crate::cast;', '',
                 "/// The item logic and render-link tables of it_3F14.c, it_279C.c and it_3F2F.c (static initialisers). Call once at boot.",
                 'pub fn install_retail_it() {', '    unsafe {'] + ['        ' + l for l in self.out] + ['    }', '}', '']
-        open(OUT, 'w', newline='\n').write('\n'.join(text))
+        open(OUT, 'w', newline='\n').write(chunk('\n'.join(text), 'install_retail_it'))
         open(UNRES, 'w', newline='\n').write('\n'.join(sorted(set(self.unres))) + '\n')
         print(f'{len(self.out)} lines, {len(set(self.unres))} unresolved')
 

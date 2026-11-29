@@ -4,6 +4,14 @@ use crate::cast;
 
 /// ftdata.c's static initialisers (the per-kind tables of the 33 retail rows). Call once at boot.
 pub fn install_retail() {
+    install_retail_000();
+    install_retail_001();
+    install_retail_002();
+    install_retail_003();
+}
+
+#[inline(never)]
+fn install_retail_000() {
     unsafe {
         let t1 = &raw mut melee_fighter::tu::ftdata::ftData_Table_Unk1;
         (*t1)[4] = Some(crate::cabi::c0(|| unsafe { let _ = melee_chara::tu::ftkirby::ftKb_Init_800EE528(); }));
@@ -209,6 +217,22 @@ pub fn install_retail() {
         (*t9)[31] = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_chara::tu::ftkoopaspeciallw::ftKp_SpecialAirLw_Enter(cast::<_, _, 14901>(a0)); }));
         // ftData_SpecialAirLw: 27 slots
         let t10 = &raw mut melee_fighter::tu::ftdata::ftData_SpecialAirS;
+    }
+}
+
+#[inline(never)]
+fn install_retail_001() {
+    unsafe {
+        let t1 = &raw mut melee_fighter::tu::ftdata::ftData_Table_Unk1;
+        let t2 = &raw mut melee_fighter::tu::ftdata::ftData_OnLoad;
+        let t3 = &raw mut melee_fighter::tu::ftdata::ftData_OnDeath;
+        let t4 = &raw mut melee_fighter::tu::ftdata::ftData_OnUserDataRemove;
+        let t5 = &raw mut melee_fighter::tu::ftdata::ftData_CharacterStateTables;
+        let t6 = &raw mut melee_fighter::tu::ftdata::ftData_UnkMotionStates0;
+        let t7 = &raw mut melee_fighter::tu::ftdata::ftData_SpecialS;
+        let t8 = &raw mut melee_fighter::tu::ftdata::ftData_SpecialAirHi;
+        let t9 = &raw mut melee_fighter::tu::ftdata::ftData_SpecialAirLw;
+        let t10 = &raw mut melee_fighter::tu::ftdata::ftData_SpecialAirS;
         (*t10)[15] = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_chara::tu::ftpurinspecials::ftPr_SpecialAirS_Enter(cast::<_, _, 808801>(a0)); }));
         (*t10)[0] = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_chara::tu::ftmariospecials::ftMr_SpecialAirS_Enter(cast::<_, _, 15001>(a0)); }));
         (*t10)[1] = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_chara::tu::ftfoxspecials::ftFx_SpecialAirSStart_Enter(cast::<_, _, 15101>(a0)); }));
@@ -371,6 +395,28 @@ pub fn install_retail() {
         (*t16)[7] = Some(crate::cabi::c2(|a0, a1| unsafe { let _ = melee_chara::tu::ftseak::ftSk_Init_OnItemPickup(cast::<_, _, 29401>(a0), cast::<_, _, 29402>(a1)); }));
         (*t16)[8] = Some(crate::cabi::c2(|a0, a1| unsafe { let _ = melee_chara::tu::ftness::ftNs_Init_OnItemPickup(cast::<_, _, 29501>(a0), cast::<_, _, 29502>(a1)); }));
         (*t16)[9] = Some(crate::cabi::c2(|a0, a1| unsafe { let _ = melee_chara::tu::ftpeach::ftPe_Init_OnItemPickup(cast::<_, _, 29601>(a0), cast::<_, _, 29602>(a1)); }));
+    }
+}
+
+#[inline(never)]
+fn install_retail_002() {
+    unsafe {
+        let t1 = &raw mut melee_fighter::tu::ftdata::ftData_Table_Unk1;
+        let t2 = &raw mut melee_fighter::tu::ftdata::ftData_OnLoad;
+        let t3 = &raw mut melee_fighter::tu::ftdata::ftData_OnDeath;
+        let t4 = &raw mut melee_fighter::tu::ftdata::ftData_OnUserDataRemove;
+        let t5 = &raw mut melee_fighter::tu::ftdata::ftData_CharacterStateTables;
+        let t6 = &raw mut melee_fighter::tu::ftdata::ftData_UnkMotionStates0;
+        let t7 = &raw mut melee_fighter::tu::ftdata::ftData_SpecialS;
+        let t8 = &raw mut melee_fighter::tu::ftdata::ftData_SpecialAirHi;
+        let t9 = &raw mut melee_fighter::tu::ftdata::ftData_SpecialAirLw;
+        let t10 = &raw mut melee_fighter::tu::ftdata::ftData_SpecialAirS;
+        let t11 = &raw mut melee_fighter::tu::ftdata::ftData_SpecialAirN;
+        let t12 = &raw mut melee_fighter::tu::ftdata::ftData_SpecialN;
+        let t13 = &raw mut melee_fighter::tu::ftdata::ftData_SpecialLw;
+        let t14 = &raw mut melee_fighter::tu::ftdata::ftData_SpecialHi;
+        let t15 = &raw mut melee_fighter::tu::ftdata::ftData_OnAbsorb;
+        let t16 = &raw mut melee_fighter::tu::ftdata::ftData_OnItemPickupExt;
         (*t16)[10] = Some(crate::cabi::c2(|a0, a1| unsafe { let _ = melee_chara::tu::ftpopo::ftPp_Init_OnItemPickup(cast::<_, _, 29701>(a0), cast::<_, _, 29702>(a1)); }));
         (*t16)[11] = Some(crate::cabi::c2(|a0, a1| unsafe { let _ = melee_chara::tu::ftpopo::ftPp_Init_OnItemPickup(cast::<_, _, 29801>(a0), cast::<_, _, 29802>(a1)); }));
         (*t16)[12] = Some(crate::cabi::c2(|a0, a1| unsafe { let _ = melee_chara::tu::ftpikachu::ftPk_Init_OnItemPickup(cast::<_, _, 29901>(a0), cast::<_, _, 29902>(a1)); }));
@@ -531,6 +577,33 @@ pub fn install_retail() {
         (*t21)[7] = Some(crate::cabi::c2(|a0, a1| unsafe { let _ = melee_chara::tu::ftseak::ftSk_Init_OnItemDrop(cast::<_, _, 44401>(a0), cast::<_, _, 44402>(a1)); }));
         (*t21)[8] = Some(crate::cabi::c2(|a0, a1| unsafe { let _ = melee_chara::tu::ftness::ftNs_Init_OnItemDrop(cast::<_, _, 44501>(a0), cast::<_, _, 44502>(a1)); }));
         (*t21)[9] = Some(crate::cabi::c2(|a0, a1| unsafe { let _ = melee_chara::tu::ftpeach::ftPe_Init_OnItemDrop(cast::<_, _, 44601>(a0), cast::<_, _, 44602>(a1)); }));
+    }
+}
+
+#[inline(never)]
+fn install_retail_003() {
+    unsafe {
+        let t1 = &raw mut melee_fighter::tu::ftdata::ftData_Table_Unk1;
+        let t2 = &raw mut melee_fighter::tu::ftdata::ftData_OnLoad;
+        let t3 = &raw mut melee_fighter::tu::ftdata::ftData_OnDeath;
+        let t4 = &raw mut melee_fighter::tu::ftdata::ftData_OnUserDataRemove;
+        let t5 = &raw mut melee_fighter::tu::ftdata::ftData_CharacterStateTables;
+        let t6 = &raw mut melee_fighter::tu::ftdata::ftData_UnkMotionStates0;
+        let t7 = &raw mut melee_fighter::tu::ftdata::ftData_SpecialS;
+        let t8 = &raw mut melee_fighter::tu::ftdata::ftData_SpecialAirHi;
+        let t9 = &raw mut melee_fighter::tu::ftdata::ftData_SpecialAirLw;
+        let t10 = &raw mut melee_fighter::tu::ftdata::ftData_SpecialAirS;
+        let t11 = &raw mut melee_fighter::tu::ftdata::ftData_SpecialAirN;
+        let t12 = &raw mut melee_fighter::tu::ftdata::ftData_SpecialN;
+        let t13 = &raw mut melee_fighter::tu::ftdata::ftData_SpecialLw;
+        let t14 = &raw mut melee_fighter::tu::ftdata::ftData_SpecialHi;
+        let t15 = &raw mut melee_fighter::tu::ftdata::ftData_OnAbsorb;
+        let t16 = &raw mut melee_fighter::tu::ftdata::ftData_OnItemPickupExt;
+        let t17 = &raw mut melee_fighter::tu::ftdata::ftData_OnItemInvisible;
+        let t18 = &raw mut melee_fighter::tu::ftdata::ftData_OnItemVisible;
+        let t19 = &raw mut melee_fighter::tu::ftdata::ftData_OnItemDropExt;
+        let t20 = &raw mut melee_fighter::tu::ftdata::ftData_OnItemPickup;
+        let t21 = &raw mut melee_fighter::tu::ftdata::ftData_OnItemDrop;
         (*t21)[10] = Some(crate::cabi::c2(|a0, a1| unsafe { let _ = melee_chara::tu::ftpopo::ftPp_Init_OnItemDrop(cast::<_, _, 44701>(a0), cast::<_, _, 44702>(a1)); }));
         (*t21)[11] = Some(crate::cabi::c2(|a0, a1| unsafe { let _ = melee_chara::tu::ftpopo::ftPp_Init_OnItemDrop(cast::<_, _, 44801>(a0), cast::<_, _, 44802>(a1)); }));
         (*t21)[12] = Some(crate::cabi::c2(|a0, a1| unsafe { let _ = melee_chara::tu::ftpikachu::ftPk_Init_OnItemDrop(cast::<_, _, 44901>(a0), cast::<_, _, 44902>(a1)); }));

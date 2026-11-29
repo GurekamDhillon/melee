@@ -599,9 +599,17 @@ are referee mapping artifacts. Before → after, on the same 13 replays (fast bu
   x3E4_fighterCmdScript ran into the x408 overlay. A ColorOverlay's slot 5 was its x28_colanim, which retail reaches
   only at slot 6.
 - The referee showed it as Fighter_procAnim's Fighter+0x428 (retail -1 in x408.x20, a loop count Rust kept in x24).
-- Fix: u32 slots from event_return. A cursor is a raw archive address below 4 GiB, which `slot_of` asserts. A record
-  now holds 8 slots, a ColorOverlay 10, at least the console's 5 / 6. No gen.rs change and no hash field.
+- Fix: u32 slots from event_return. A record now holds 8 slots, a ColorOverlay 10, at least the console's 5 / 6. No
+  gen.rs change and no hash field.
 - Test: tests/lbcommand_raw.rs `nested_loops_keep_the_console_slots`. It now also runs on Linux.
+- port/refstep5b: refstep5's `slot_of` asserted that a cursor is below 4 GiB. m-ex / Akaneia streams are not always
+  in a raw archive image, and 23 hero replays panicked there. Now a cursor below 4 GiB is still its own 32-bit
+  address, the guest's value. Any other cursor is a handle 1..=0xFFFF into `HIGH_CURSORS`, an append-only, lock-free
+  table of full native addresses; no mapping can sit below 64 KiB, so the range tells the two apart. Command_04 /
+  Command_06 read slots through `cursor_of`. A handle stays valid for the whole process, so a rollback that rewinds a
+  slot always resolves it. The referee and the m-ex guest see a handle, not an address, in a slot that holds such a
+  cursor; the DOL referee's vanilla streams are all below 4 GiB. Tests: the `*_above_4_gib*` cases in lbcommand_raw.rs
+  (loops, a subroutine into a low stream, handle stability, full depth in a ColorOverlay and in a CommandInfo).
 
 **Referee artifacts, fixed in the mapping:**
 - **Item_ItemVars by kind** (Item+0xe78: the Fox SpecialN* / ThrowHi Anim; linkhookshot / samusgrapple.x14 in

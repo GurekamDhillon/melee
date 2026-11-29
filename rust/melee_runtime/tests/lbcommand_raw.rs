@@ -312,3 +312,24 @@ fn full_depth_in_a_command_info_stays_in_the_record() {
         assert_eq!(o.next, 0xDEAD_BEEF_CAFE_F00D);
     }
 }
+
+#[test]
+fn one_high_address_has_one_handle() {
+    use melee_runtime::tu::lbcommand::{cursor_of, slot_of};
+    // dedupe by address on insert: a resim after a rollback load that parks the same cursor again stores the same
+    // handle, whatever was interned in between
+    let s = high_stream(&[W::Op(0, 0), W::Op(0, 0), W::Op(0, 0), W::Op(0, 0)]);
+    unsafe {
+        let h = slot_of(s.add(1));
+        let other = slot_of(s.add(2));
+        assert_ne!(h, other);
+        assert_eq!(slot_of(s.add(1)), h);
+        assert_eq!(slot_of(s.add(2)), other);
+        assert_eq!(cursor_of(h), s.add(1));
+        assert_eq!(cursor_of(other), s.add(2));
+        // a low cursor is its own address, both ways
+        let l = stream(&[W::Op(0, 0)]);
+        assert_eq!(slot_of(l), l as usize as u32);
+        assert_eq!(cursor_of(l as usize as u32), l);
+    }
+}

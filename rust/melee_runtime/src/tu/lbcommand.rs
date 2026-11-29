@@ -60,14 +60,25 @@ unsafe fn er(info: *mut CommandInfo, i: usize) -> *mut u32 {
 /// images: 23 hero replays hit the old `p >> 32 == 0` assert). Open addressing on the cursor's address; a cursor's
 /// handle is its position + 1, so handles are 1..=0xFFFF, below the 64 KiB that no mapping can occupy (Linux
 /// mmap_min_addr, the Windows null region), and a slot value tells a handle from a raw cursor by range alone.
-/// Append-only and lock-free (an entry is set once, by compare-exchange from 0), so a handle stays valid for the
-/// process: a rollback that rewinds a slot to an older handle finds it, and a rollback load that also rewinds this
-/// static (it is a writable static: snapshot.rs restores those) drops only handles no restored slot can hold. Plain
-/// words, no heap (rbstatics_lint). Not game state: NHV1 reads no slot, and a native address differs between peers.
+///
+/// Deterministic: an insert first probes for the address itself, so one address has one handle for as long as its
+/// entry lives, and the same inserts in the same order (a resim after a rollback load) land in the same positions.
+/// Append-only and lock-free (an entry is set once, by compare-exchange from 0): a rollback that rewinds a slot to an
+/// older handle finds it, and a rollback load that also rewinds this static (a writable static: snapshot.rs restores
+/// those) drops only entries made after the snapshot, which no restored slot holds. Plain words, no heap
+/// (rbstatics_lint). NHV1 reads no slot.
+///
+/// Bound: 0xFFFF distinct high cursor addresses per process (each is the word after a SetLoop or a Subroutine
+/// address word in a high stream, so a stream of n words contributes at most n). At the limit a new cursor gets the
+/// sentinel 0, which reads back as a null cursor: the script ends there, as after retail's Command_00 (Reset). That is
+/// logged once and never panics (the handlers are `extern "C"`: a panic aborts the process).
 static HIGH_CURSORS: [core::sync::atomic::AtomicUsize; HIGH_CAP] = [const { core::sync::atomic::AtomicUsize::new(0) }; HIGH_CAP];
 const HIGH_CAP: usize = 0xFFFF;
+/// Entries in [`HIGH_CURSORS`] (for the log lines only).
+static HIGH_USED: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+static HIGH_FULL_SAID: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
-/// The handle of high cursor `p` (above 4 GiB), interned on first use.
+/// The handle of high cursor `p` (above 4 GiB), interned on first use; 0 (a null cursor) when the table is full.
 #[cold]
 #[inline(never)]
 fn high_handle(p: usize) -> u32 {
@@ -76,26 +87,38 @@ fn high_handle(p: usize) -> u32 {
     let mut k = ((p >> 2).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40) % HIGH_CAP;
     for _ in 0..HIGH_CAP {
         match HIGH_CURSORS[k].compare_exchange(0, p, Ordering::AcqRel, Ordering::Acquire) {
-            Ok(_) => return k as u32 + 1,
+            Ok(_) => {
+                let n = HIGH_USED.fetch_add(1, Ordering::Relaxed) + 1;
+                // stderr only, at 1 and every power of two from 256 (at most 9 lines a process)
+                if n == 1 || (n.is_power_of_two() && n >= 256) {
+                    eprintln!("lbcommand: {n} script cursor(s) above 4 GiB kept as handles (of {HIGH_CAP})");
+                }
+                return k as u32 + 1;
+            }
             Err(q) if q == p => return k as u32 + 1,
             Err(_) => k = if k + 1 == HIGH_CAP { 0 } else { k + 1 },
         }
     }
-    panic!("lbcommand: more than {HIGH_CAP} script cursors above 4 GiB");
+    if !HIGH_FULL_SAID.swap(true, Ordering::Relaxed) {
+        eprintln!("lbcommand: all {HIGH_CAP} handles for script cursors above 4 GiB are used; a loop / return to {p:#x} ends its script");
+    }
+    0
 }
 
 /// A script cursor as a slot value: a cursor below 4 GiB is its own 32-bit address (the raw archive images: the
 /// guest's value too, which the live referee's raw identity mapping relies on, and what Command_05/07's 32-bit jump
 /// targets name); any other cursor is a [`HIGH_CURSORS`] handle.
+#[doc(hidden)]
 #[inline(always)]
-fn slot_of(p: *mut CmdUnion) -> u32 {
+pub fn slot_of(p: *mut CmdUnion) -> u32 {
     let a = p as usize;
     if a >> 32 == 0 { a as u32 } else { high_handle(a) }
 }
 
 /// The script cursor slot value `v` names (the inverse of [`slot_of`]).
+#[doc(hidden)]
 #[inline(always)]
-fn cursor_of(v: u32) -> *mut CmdUnion {
+pub fn cursor_of(v: u32) -> *mut CmdUnion {
     if v != 0 && (v as usize) <= HIGH_CAP {
         HIGH_CURSORS[v as usize - 1].load(core::sync::atomic::Ordering::Acquire) as *mut CmdUnion
     } else {

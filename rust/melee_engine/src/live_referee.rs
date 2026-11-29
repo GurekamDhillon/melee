@@ -661,21 +661,13 @@ fn void_pointee(rec: &'static str, off: u32, obj: *mut u8, _p: usize) -> Option<
     }
     let g = obj as *mut melee_types::HSD_GObj;
     match off {
-        // hsd_obj by the gobj's object kind (a stage light gobj holds an HSD_LObj, a camera gobj an HSD_CObj)
+        // hsd_obj: a joint, unless the gobj's object kind says otherwise (a stage light gobj holds an HSD_LObj, a
+        // camera gobj an HSD_CObj): those stay unmapped (not checkable) rather than read as a joint
         0x28 => {
             use melee_runtime::tu::gobj_native as gn;
             let k = unsafe { (*g).obj_kind };
-            unsafe {
-                if k == gn::HSD_GObj_LightKind as u8 {
-                    Some("HSD_LObj")
-                } else if k == gn::HSD_GObj_CameraKind {
-                    Some("HSD_CObj")
-                } else if k == gn::HSD_GObj_FogKind as u8 {
-                    Some("HSD_Fog")
-                } else {
-                    Some("HSD_JObj")
-                }
-            }
+            let other = unsafe { k == gn::HSD_GObj_LightKind as u8 || k == gn::HSD_GObj_CameraKind || k == gn::HSD_GObj_FogKind as u8 };
+            (!other || k == unsafe { gn::HSD_GObj_JObjKind }).then_some("HSD_JObj")
         }
         0x2C => match unsafe { (*g).classifier } as i32 {
             melee_types::HSD_GOBJ_CLASS_FIGHTER => Some("Fighter"),
@@ -830,17 +822,6 @@ fn union_pick(rec: &str, off: u32, obj: *const u8) -> Option<&'static str> {
                 32 => Some("grBigBlue_ManagerVars"),
                 33 => Some("grBigBlue_CarVars"),
                 35 | 36 => Some("grBigBlue_PlatformVars"),
-                _ => None,
-            }
-        }
-        // the collision ECB source (CollData.ecb_source.x4, ECBSource_x4): the member its `kind` names, the joints
-        // (ECBSource_JObj: pointers, natively 8 bytes each) or the fixed box (ECBSource_Fixed: five floats). Under the
-        // word mapping mpColl_SetECBSource_JObj's joint stores were compared as word pairs (notes/referee.md 10.2, 10.8)
-        "ECBSource_x4" => {
-            let e = unsafe { obj.sub(core::mem::offset_of!(melee_types::ECBSource, x4)) } as *const melee_types::ECBSource;
-            match unsafe { (*e).kind } {
-                melee_types::ECBSource_JObj => Some("ECBSource_x4_x0"),
-                melee_types::ECBSource_Fixed => Some("ECBSource_x4_x0_1"),
                 _ => None,
             }
         }

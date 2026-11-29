@@ -313,6 +313,10 @@ impl Engine {
             melee_runtime::tu::rumble::ext::hook::OSRestoreInterrupts = Some(crate::dvd::OSRestoreInterrupts);
             crate::seams::install();
             // the render pass draws into melee_gx unless the run is headless (MELEE_ENGINE_HEADLESS): then the GX hooks answer nothing
+            // no GX bridge, no presented frame: the display walk may drop the work whose output nobody sees
+            // (melee_runtime::tu::pobj::DISCARD_HEADLESS; MELEE_DISPLAY_FULL=1 keeps all of it, for A/B checks)
+            melee_runtime::tu::pobj::DISCARD_HEADLESS = !(RENDER && !melee_runtime::tu::gobj_native::HEADLESS_RENDER);
+            melee_runtime::tu::pobj::DISCARD_OFF = std::env::var_os("MELEE_DISPLAY_FULL").is_some();
             if RENDER && !melee_runtime::tu::gobj_native::HEADLESS_RENDER {
                 crate::gxbridge_gen::install_gx();
                 // the body-group tint appends its stage after however many the material really set (not just HSD's committed count),

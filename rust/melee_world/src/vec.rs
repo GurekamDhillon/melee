@@ -18,7 +18,12 @@ pub fn ps_vec_normalize(v: Vec3) -> Vec3 {
     let est = frsqrte(sqsum as f64);
     let n0 = (est * force25(est)) as f32;
     let n1 = (est * 0.5) as f32;
-    let n2 = (-(n0 as f64 * sqsum as f64 - 3.0)) as f32;
+    // retail `fnmsubs f6, f6, f4, f1`: a NaN result (zero vector: inf*0) is Gekko's default NaN, not negated.
+    // Written as `-(a*c - 3.0)`, that NaN's sign is LLVM's choice: a release build folds the negation into the
+    // operands and stores FFC00000 (tests/nan_rules.rs; docs/rust-port/notes/staletests.md).
+    let n2 = melee_core::fp::fnmsubs(n0, sqsum, 3.0);
     let rsqrt = n2 * n1;
-    Vec3 { x: x * rsqrt, y: y * rsqrt, z: z * rsqrt }
+    // stored with psq_st: a denormal component is a signed zero (melee_core::fp::psq_st)
+    let f = melee_core::fp::psq_st;
+    Vec3 { x: f(x * rsqrt), y: f(y * rsqrt), z: f(z * rsqrt) }
 }

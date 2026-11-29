@@ -23,6 +23,28 @@ fn invalid_nan3(r: f32, a: f32, c: f32, b: f32) -> f32 {
     if r.is_nan() && !a.is_nan() && !c.is_nan() && !b.is_nan() { f32::from_bits(DEFAULT_NAN32) } else { r }
 }
 
+/// A single stored by `psq_st` (GQR type 0, float): Dolphin's ConvertToSingleFTZ, a value below the single normal
+/// range stores as a signed zero (`stfs` keeps it as a denormal). The retail PSMTX* / PSVEC* routines write their
+/// results with psq_st, so a denormal result is 0 on the console (docs/rust-port/notes/staletests.md).
+#[inline(always)]
+pub fn psq_st(x: f32) -> f32 {
+    if x.to_bits() & 0x7F80_0000 == 0 { f32::from_bits(x.to_bits() & 0x8000_0000) } else { x }
+}
+
+/// Gekko `fmuls frD, frA, frC` where both operands can be NaN: the console returns frA's NaN (quieted), then frC's
+/// (Dolphin NI_mul; referee rows 6, 7); a plain `a * c` returns whichever NaN LLVM's operand order puts first. An
+/// invalid 0 * inf gives [`DEFAULT_NAN32`]. Same bits as `a * c` for every other input.
+#[inline]
+pub fn fmuls(a: f32, c: f32) -> f32 {
+    if a.is_nan() {
+        f32::from_bits(a.to_bits() | 0x0040_0000)
+    } else if c.is_nan() {
+        f32::from_bits(c.to_bits() | 0x0040_0000)
+    } else {
+        invalid_nan(a * c, a, c)
+    }
+}
+
 /// Gekko `fmadds` as the C build models it (`gk_fmadds` in gekko_fp.c):
 /// `(float)((double)a * (double)c + (double)b)`.
 ///

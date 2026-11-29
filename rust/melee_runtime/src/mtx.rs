@@ -46,7 +46,22 @@ pub fn identity() -> Mtx {
     IDENTITY
 }
 
-/// `PSMTXConcat`: the retail paired-single dataflow (see mtx_pc.c).
+/// The psq_st store of a paired-single routine's result (`fp::psq_st`): a denormal element is a signed zero.
+#[inline(always)]
+fn st_m(mut m: Mtx) -> Mtx {
+    for r in m.iter_mut() {
+        for e in r.iter_mut() {
+            *e = melee_core::fp::psq_st(*e);
+        }
+    }
+    m
+}
+#[inline(always)]
+fn st_v(v: Vec3) -> Vec3 {
+    Vec3 { x: melee_core::fp::psq_st(v.x), y: melee_core::fp::psq_st(v.y), z: melee_core::fp::psq_st(v.z) }
+}
+
+/// `PSMTXConcat`: the retail paired-single dataflow (see mtx_pc.c). Stored with psq_st ([`st_m`]).
 pub fn concat(a: &Mtx, b: &Mtx) -> Mtx {
     #[cfg(feature = "referee")]
     if let Some(r) = crate::referee_leaf::concat(a, b) {
@@ -66,7 +81,7 @@ pub fn concat(a: &Mtx, b: &Mtx) -> Mtx {
             m[i][j] = t;
         }
     }
-    m
+    st_m(m)
 }
 
 /// `PSMTXTranspose`: 3x3 transposed, translation cleared.
@@ -75,10 +90,12 @@ pub fn transpose(s: &Mtx) -> Mtx {
     if let Some(r) = crate::referee_leaf::transpose(s) {
         return r;
     }
+    // retail: psq_st for every pair but m[2][2] and m[2][3] (stfs), so a denormal there is kept
+    let f = melee_core::fp::psq_st;
     [
-        [s[0][0], s[1][0], s[2][0], 0.0],
-        [s[0][1], s[1][1], s[2][1], 0.0],
-        [s[0][2], s[1][2], s[2][2], 0.0],
+        [f(s[0][0]), f(s[1][0]), f(s[2][0]), 0.0],
+        [f(s[0][1]), f(s[1][1]), f(s[2][1]), 0.0],
+        [f(s[0][2]), f(s[1][2]), s[2][2], 0.0],
     ]
 }
 
@@ -128,7 +145,7 @@ pub fn inverse(s: &Mtx) -> Option<Mtx> {
         t = fmadds(m[r][1], s[1][3], t);
         m[r][3] = -fmadds(m[r][2], s[2][3], t);
     }
-    Some(m)
+    Some(st_m(m))
 }
 
 /// `PSMTXTrans`.
@@ -165,11 +182,11 @@ pub fn rot_axis_rad(axis: &Vec3, rad: f32) -> Mtx {
     let (xt, yt, zt) = (x * t, y * t, z * t);
     let (xs, ys) = (x * s, y * s);
     let xty = xt * y;
-    [
+    st_m([
         [xt * x + c, -(z as f64 * s as f64 - xty as f64) as f32, xt * z + ys, 0.0],
         [fmadds(z, s, xty), c + yt * y, yt * z + -xs, 0.0],
         [xt * z + -ys, xs + yt * z, zt * z + c, 0.0],
-    ]
+    ])
 }
 
 /// `MTXRotTrig` body. An unknown axis leaves `m` unchanged, as the retail routine does.
@@ -228,11 +245,11 @@ pub fn quat(q: &Quaternion) -> Mtx {
     let yz_p = madd(y, z, xw);
     let xz_m = nmsub(yw, 2.0, xz_p) * s;
     let yz_m = nmsub(xw, 2.0, yz_p) * s;
-    [
+    st_m([
         [m00, xy_m, xz_p * s, 0.0],
         [xy_p, m11, yz_m, 0.0],
         [xz_m, yz_p * s, m22, 0.0],
-    ]
+    ])
 }
 
 /// `PSMTXMultVec`: x' = fma(m02, z, m00 x) + (m03 + m01 y), per row. Takes the first 3 rows of a
@@ -250,7 +267,7 @@ pub fn mult_vec(m: &[[f32; 4]], v: &Vec3) -> Vec3 {
         let s1 = m[r][3] + p1;
         s0 + s1
     };
-    Vec3 { x: row(0), y: row(1), z: row(2) }
+    st_v(Vec3 { x: row(0), y: row(1), z: row(2) })
 }
 
 /// `PSMTXMultVecSR`: x' = fma(m02, z, m00 x + m01 y).
@@ -264,7 +281,7 @@ pub fn mult_vec_sr(m: &[[f32; 4]], v: &Vec3) -> Vec3 {
         let s = m[r][0] * x + m[r][1] * y;
         fmadds(m[r][2], z, s)
     };
-    Vec3 { x: row(0), y: row(1), z: row(2) }
+    st_v(Vec3 { x: row(0), y: row(1), z: row(2) })
 }
 
 pub fn vec_add(a: &Vec3, b: &Vec3) -> Vec3 {
@@ -272,7 +289,7 @@ pub fn vec_add(a: &Vec3, b: &Vec3) -> Vec3 {
     if let Some(r) = crate::referee_leaf::vec_add(a, b) {
         return r;
     }
-    Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }
+    st_v(Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z })
 }
 
 pub fn vec_sub(a: &Vec3, b: &Vec3) -> Vec3 {
@@ -280,7 +297,7 @@ pub fn vec_sub(a: &Vec3, b: &Vec3) -> Vec3 {
     if let Some(r) = crate::referee_leaf::vec_sub(a, b) {
         return r;
     }
-    Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }
+    st_v(Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z })
 }
 
 pub fn vec_scale(v: &Vec3, s: f32) -> Vec3 {
@@ -288,7 +305,7 @@ pub fn vec_scale(v: &Vec3, s: f32) -> Vec3 {
     if let Some(r) = crate::referee_leaf::vec_scale(v, s) {
         return r;
     }
-    Vec3 { x: v.x * s, y: v.y * s, z: v.z * s }
+    st_v(Vec3 { x: v.x * s, y: v.y * s, z: v.z * s })
 }
 
 /// `PSVECNormalize`: one Newton step on the hardware estimate; NOT correctly rounded, and a
@@ -308,9 +325,12 @@ pub fn vec_normalize(v: &Vec3) -> Vec3 {
     let est = frsqrte(sqsum as f64);
     let n0 = (est * force25(est)) as f32;
     let n1 = (est * 0.5) as f32;
-    let n2 = (-(n0 as f64 * sqsum as f64 - 3.0)) as f32;
+    // retail `fnmsubs f6, f6, f4, f1`: a NaN result (zero vector: inf*0) is Gekko's default NaN, not negated.
+    // Written as `-(a*c - 3.0)`, that NaN's sign is LLVM's choice: a release build folds the negation into the
+    // operands and stores FFC00000 (tests/nan_rules.rs; docs/rust-port/notes/staletests.md).
+    let n2 = melee_core::fp::fnmsubs(n0, sqsum, 3.0);
     let rsqrt = n2 * n1;
-    Vec3 { x: x * rsqrt, y: y * rsqrt, z: z * rsqrt }
+    st_v(Vec3 { x: x * rsqrt, y: y * rsqrt, z: z * rsqrt })
 }
 
 /// `PSVECMag`, the retail paired-single code: sqsum = (z*z + x*x) + y*y (ps_madd, ps_sum0), then
@@ -327,7 +347,10 @@ pub fn vec_mag(v: &Vec3) -> f32 {
     let est = frsqrte(sqsum as f64);
     let n0 = (est * force25(est)) as f32;
     let n1 = (est * 0.5) as f32;
-    let n2 = (-(n0 as f64 * sqsum as f64 - 3.0)) as f32;
+    // retail `fnmsubs f6, f6, f4, f1`: a NaN result (zero vector: inf*0) is Gekko's default NaN, not negated.
+    // Written as `-(a*c - 3.0)`, that NaN's sign is LLVM's choice: a release build folds the negation into the
+    // operands and stores FFC00000 (tests/nan_rules.rs; docs/rust-port/notes/staletests.md).
+    let n2 = melee_core::fp::fnmsubs(n0, sqsum, 3.0);
     let mut r = n2 * n1;
     if !(r >= 0.0) {
         r = sqsum;
@@ -354,11 +377,11 @@ pub fn vec_cross(a: &Vec3, b: &Vec3) -> Vec3 {
     // a*c - p with the product p rounded first, written as a subtraction (as the C's mtx_msub) so a
     // NaN p keeps its sign the way the C build's subsd does.
     let msub = |a: f32, c: f32, p: f32| (a as f64 * c as f64 - p as f64) as f32;
-    Vec3 {
+    st_v(Vec3 {
         x: msub(a.y, b.z, b.y * a.z),
         y: -msub(a.x, b.z, b.x * a.z),
         z: -msub(a.y, b.x, b.y * a.x),
-    }
+    })
 }
 
 /// `C_MTXLookAt`.
@@ -406,9 +429,11 @@ pub fn light_perspective(
     let mut m = [[0.0f32; 4]; 3];
     let angle = (0.5f32 * fov_y) * 0.017453293f32;
     let cot = 1.0f32 / tanf(angle);
-    m[0][0] = scale_s * (cot / aspect);
+    // an invalid product / quotient (inf * 0, inf / inf) stores Gekko's default NaN (`fp::fmuls`, `fp::invalid_nan`)
+    let ca = melee_core::fp::invalid_nan(cot / aspect, cot, aspect);
+    m[0][0] = melee_core::fp::fmuls(scale_s, ca);
     m[0][2] = -trans_s;
-    m[1][1] = cot * scale_t;
+    m[1][1] = melee_core::fp::fmuls(cot, scale_t);
     m[1][2] = -trans_t;
     m[2][2] = -1.0;
     m
@@ -426,10 +451,12 @@ pub fn light_ortho(
     let mut m = [[0.0f32; 4]; 3];
     let tmp = 1.0f32 / (r - l);
     m[0][0] = 2.0 * tmp * scale_s;
-    m[0][3] = fmadds(scale_s, tmp * -(r + l), trans_s);
+    // retail MTXLightOrtho (80342A20, the SDK is built with contraction off): `fmuls` then `fadds`, not fused
+    // (the x86 C fused it; pure_mtx_pc "lightortho", docs/rust-port/notes/staletests.md)
+    m[0][3] = trans_s + scale_s * (tmp * -(r + l));
     let tmp = 1.0f32 / (t - b);
     m[1][1] = 2.0 * tmp * scale_t;
-    m[1][3] = fmadds(scale_t, tmp * -(t + b), trans_t);
+    m[1][3] = trans_t + scale_t * (tmp * -(t + b));
     m[2][3] = 1.0;
     m
 }

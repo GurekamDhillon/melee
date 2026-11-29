@@ -369,16 +369,62 @@ path both (section 3). Checked by replay (130 v320 files, 128 no hard desync), n
 | # | codes | status now | what it would take to check |
 |---|---|---|---|
 | O1 | 1 NeutralSpawn | not run | a referee hook on fn_8016E2BC with the player blocks and spawn tables in the sync table; or a Dolphin-oracle run comparing frame -123 positions with `--codes neutral-spawn` on and off (replays agree indirectly already) |
-| O2 | 4 Pad Buffer + Cardinals | not run | hook Fighter_procInput (large): native-records for the Fighter pad block plus the 0x8046B108 PAD ring; or compare `ftUcf_Pad` with the retail block's output on replay stick streams in a unit harness |
-| O3 | 10 FreezeGlitchFix, 25 Nana (and part of 3, 9) | not checkable (`dat_attrs` void*, a field with no native counterpart) | map Fighter.dat_attrs to the kind's attribute record in remap; give Fighter+0x1FDC a shadow word (referee.md 10.3 per-kind unions) |
+| O2 | 4 Pad Buffer + Cardinals | hooked 2026-11-28 (7.4), not checkable | hook Fighter_procInput (large): native-records for the Fighter pad block plus the 0x8046B108 PAD ring; or compare `ftUcf_Pad` with the retail block's output on replay stick streams in a unit harness |
+| O3 | 10 FreezeGlitchFix, 25 Nana (and part of 3, 9) | **closed 2026-11-28 (7.4)**: checked-match; was not checkable (`dat_attrs` void*, a field with no native counterpart) | map Fighter.dat_attrs to the kind's attribute record in remap; give Fighter+0x1FDC a shadow word (referee.md 10.3 per-kind unions) |
 | O4 | 19 FD DesyncProof (3 variants) | not checkable | sync `selected_stage` (.data through Stage_80225194) so the grLast hook runs; then run the nop variant (Ishiiruka 3.4.6 ini via `MELEE_REFEREE_GECKO=ini:`) and the 3.5.1+ wrapper on an FD replay of each version |
-| O5 | 21, 22 Stadium | not checkable | sync gm_GetCurrentGameMode (.bss 0x80479D30) and the gm scene block |
+| O5 | 21, 22 Stadium | not checkable | the gm scene block is synced now (10.5); the remaining blocker is `selected_stage` (.sdata 0x804D49E8), as O4 |
 | O6 | 11, 14 Init Stage / Player Data; 12, 13 Castle / Kongo | not run, not reachable | allocation and stage setup: a loopback run of two games in one process (the codes matter for the second game), comparing the zeroed Ground / Fighter bytes with retail's after the call; needs a Kongo and a Castle 3.20 replay (none in the sets) |
 | O7 | 20, 23 Stadium file hooks | not run | the DVD / lbFile layer is synchronous in the port: compare archive slot state after the call in a harness, or accept replay evidence |
-| O8 | 24 WhispyBlowDirFix | not run | register `ftLib_GetOpponentsDir` under its Rust name in `referee_native!` (the hook is missing, not the function) |
-| O9 | 27 PreventWobbling Init Air | not reached | pick replays with an air chain-grab; count calls of 800DB880 in the slpcheck report |
-| O10 | thin: 7, 15, 18, 28, 29 | thin | sync the camera .bss (0x80452C68, 0x80452F24) and the audio driver; then 15 and 18 gain about 20,000 calls each |
+| O8 | 24 WhispyBlowDirFix | **closed 2026-11-28 (7.4)**: hooked, checked-match after an order fix; was not run | register `ftLib_GetOpponentsDir` under its Rust name in `referee_native!` (the hook is missing, not the function) |
+| O9 | 27 PreventWobbling Init Air | **closed 2026-11-28 (7.4)**: 58 calls on IC replays; was not reached | pick replays with an air chain-grab; count calls of 800DB880 in the slpcheck report |
+| O10 | thin: 7, 15, 18, 28, 29 | 2026-11-28 (7.4): only 15 is still thin (4,463 of 40,000; TObj+0x68) | sync the camera .bss (0x80452C68, 0x80452F24) and the audio driver; then 15 and 18 gain about 20,000 calls each |
 | O11 | legacy 7 (FreezeStadium + 6 Preload) | not run | run the referee with Ishiiruka 3.4.6's ini on a 3.17 / 3.18 PS replay (same Stadium syncs as O5); also confirm that a 3.17 / 3.18 replay's frozen PS reads as 1 (the engine reads Game Start byte 0x1A2 and ignores C2 801D4578) |
 | O12 | UCF replay block hash 3.17 vs 3.19 | open | decode one 3.17 C2 800C9A44 block (c2939c27ba) and compare with the 3.4.6 ini bytes |
 | O13 | Nana v1, FD nop variants | open | find 3.17 to 3.5.1 replays that hit the Nana situation (Nana DI of a near-zero-knockback throw); FD replays of 3.17 / 3.18 for O4 |
 
+### 7.4 Re-run after the referee breadth work (2026-11-28, port/codes2)
+
+**How.** 20 tier-1 replays (`scan/set2`: 3 PS, 2 FD, 4 DL, 9 Ice Climbers games on FD / YS / BF / PS / DL / FoD, two
+other DL; hero, lunar2, ext; Slippi 3.17.0 to 3.20.0), each with its **own Gecko list** (every one carries the netplay
+codes: C2 800DB880, 8006B460, 8008653C, 21AAE4, 0AC5B8, 1D4760 and the 04 at 801239A8), `slpcheck --full`, fast build
+`--features referee`, MAX 2000. All 20 still match the console. Same functions as section 7, plus the two new hooks.
+
+**Engine changes found by the referee.**
+- **PreventWobbling counters (27-29).** The console's code keeps the count and the last attack id in the victim's
+  motion vars (fp+0x2384 = mv+0x44, a byte; fp+0x2386 = mv+0x46, a halfword). The port kept them in a static table
+  per victim slot, so retail's stores had no Rust counterpart: 101 ftCo_8008EC90 mismatches (Fighter+0x2384) with the
+  netplay ini. `ftCo_Damage.rs` now stores them in mv (native byte 0x44, little-endian halfword 0x46). 0 after.
+- **WhispyBlowDirFix (24).** Slippi's hook (C2 8008653C, ftLib_GetOpponentsDir+0x94) is after `bl
+  ftLib_GetCameraBonePos` (+0x90): a Dead-motion fighter still gets its camera bone matrices set up, then counts 0
+  (r0 = 0). The port skipped it before the call and left the joint chain dirty (1 of 77 checks: HSD_JObj flags 0x49
+  against retail 0x09 and the matrices, on an IC game on DL). Now in the console's order.
+
+**Referee changes.** `ftLib_GetOpponentsDir` and `Fighter_procInput` are hooked (`referee_native!` in ftlib.rs and
+fighter.rs). `remap.rs` GuestSpace::store resolves a stored byte pointer that points inside a registered native object
+(`interior`), as `handle_for` hands such pointers out: ftCo_800B463C stores `cpu.write_pos` (Fighter+0x1FDC), which
+faulted on every ftCo_800AC5A0 check (25).
+
+| # | code | before (7.2) | now: calls / compared / match / mismatch / not checkable | verdict |
+|---|---|---|---|---|
+| 4 | Pad Buffer + Cardinals | not run | Fighter_procInput 40,000 / 1,166 / 1,166 / 0 / 38,834 (the compared ones are Nana: CPU input, the insert skips CPUs) | not checkable: HSD_PadGameStatus .bss, ftMapping_list .data, read-only pad buffer (requests L5) |
+| 7 | Shield Drop | checked-match (4 calls) | ftCo_80099894 88 / 85 / 85 / 0 / 3 (the insert's own block) | checked-match |
+| 10 | FreezeGlitchFix | not checkable | ftNn_Init_80123954 71 / 71 / 71 / 0 / 0 | **checked-match** |
+| 15 | BrawlOffscreenDamage | thin (1,333) | Fighter_procAnim 40,000 / 4,463 / 4,463 / 0 / 35,537 (TObj+0x68, FighterPartsTable+0x4, FObj+0x8) | checked-match, cover still partial |
+| 18 | UpdateModelPos | thin (1,333) | ftDrawCommon_80080E18 40,000 / 17,884 / 17,874 / 10 / 22,116 (HSD_GObj_804085F0 .data, request L2) | checked-match on the code's fields; the 10 are x221F_b0 (10.5 artifact, frame 0 of one replay) |
+| 19 | FD DesyncProof | not checkable | grLast_8021AAB0 8,000 / 0 (selected_stage .data) | not checkable (request L1) |
+| 21, 22 | Stadium GrPsxIsValid, IngameCheckIfFrozen | not checkable | grStadium_801D4548 8,000 / 0 (selected_stage .data; gm's state_machine is synced now) | not checkable (request L1) |
+| 24 | WhispyBlowDirFix | not run | ftLib_GetOpponentsDir 77 / 77 / 77 / 0 / 0 (after the fix above; 76 / 1 before) | **checked-match** |
+| 25 | NanaDeterminism | not checkable | ftCo_800AC5A0 1,283 / 1,283 / 1,283 / 0 / 0 | **checked-match** (v2 variant) |
+| 26 | PSCameraIndependentMonitor | checked-match (2,000) | grStadium_801D2344 8,000 / 8,000 / 7,992 / 8 / 0 | checked-match; the 8 are Rust-only Ground+0xf0 / 0x100 writes (u.display, 10.7 artifact) |
+| 27 | PreventWobbling Init Air | not reached | fn_800DB790 58 / 58 / 58 / 0 / 0 | **checked-match** |
+| 28 | PreventWobbling Init Ground | thin (19) | fn_800DBAE4 145 / 145 / 145 / 0 / 0 | checked-match |
+| 29 | Wobble Check | thin (6) | ftCo_8008EC90 2,358 / 2,134 / 2,132 / 2 / 224 (lbBgFlash flash_gobj .bss, efLib .bss) | checked-match on the code's fields (0x2384 / 0x2386); the 2 are the _StaticPlayer+0xb2c lead (10.7), not this code |
+
+The others are unchanged from 7.2 on these replays: 2 (2,314 / 0 mismatches), 3 (7,153), 5 (31,700), 6 (11,808),
+8 (2,541), 9 (7,749 + 1 mismatch: Fighter_ChangeMotionState special id 0x165 against 0x15C, the 10.5 artifact family),
+16 (349), 17 (350).
+
+**Score.** Checked-match: 2, 3, 5, 6, 7, 8, 9, 10, 15, 16, 17, 18, 24, 25, 26, 27, 28, 29 = **18 of 29** (was 14).
+Thin now: 15 only (4,463 of 40,000). 10, 24, 25, 27 are new; 7, 28, 29 are no longer thin. 25 is checked on the v2
+bytes (3.5.2 and later) only. Left for the referee: 4, 19, 21, 22 (lane M's sync entries L1, L5). Not reachable here:
+1, 11, 12, 13, 14, 20, 23 (O1, O6, O7).

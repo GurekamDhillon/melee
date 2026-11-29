@@ -29,6 +29,7 @@ use std::process::ExitCode;
 
 mod anim_hot;
 mod controls_store;
+mod dblclick;
 mod firstrun;
 mod geno_suite;
 mod cosmetics;
@@ -38,6 +39,7 @@ mod card_import;
 mod nucleus;
 mod settings_overlay;
 mod settings_window;
+mod setup_window;
 mod port_ini;
 mod crash;
 mod hang;
@@ -524,6 +526,9 @@ fn main() -> ExitCode {
     melee_core::effprof::init(); // `--features effprof` + MELEE_EFFPROF=<report>: before any game scope (notes/efficiency.md)
     let code = main_inner();
     melee_core::heap24::finish(); // MELEE_HEAP24's per-heap summary (a no-op when it is off)
+    if std::env::args().len() == 1 {
+        dblclick::after(&code);
+    }
     melee_core::effprof::finish();
     melee_core::frameprof::finish(); // the profiler's last report (a no-op unless MELEE_PROFILE started it)
     // YouGame: the last saves go up before the process (and with it the bridge) ends.
@@ -547,6 +552,16 @@ fn main_inner() -> ExitCode {
             }
         };
     }
+    // A plain double-click (no arguments): Slippi online play with defaults (dblclick.rs). Any command runs as before.
+    let double_click = std::env::args().len() == 1;
+    let dbl_args = if double_click {
+        match dblclick::prepare() {
+            dblclick::Outcome::Play(a) => Some(a),
+            dblclick::Outcome::Stop(c) => return ExitCode::from(c),
+        }
+    } else {
+        None
+    };
     // The YouGame app's stdio bridge (notes/yougame.md): first, before anything can print to stdout or open the log.
     let yougame = melee_platform::yougame::init();
     // Saves that follow the account (yougame_saves.rs): before anything reads the card or settings.
@@ -585,7 +600,7 @@ fn main_inner() -> ExitCode {
             return ExitCode::from(2);
         }
     }
-    let mut args: std::vec::Vec<String> = std::env::args().skip(1).collect();
+    let mut args: std::vec::Vec<String> = dbl_args.unwrap_or_else(|| std::env::args().skip(1).collect());
     // The Melee Unlocked launcher's command line (launcher_compat.rs): its environment is set before the log redirect.
     let compat = launcher_compat::prepare(&args);
     crash::install();
@@ -1185,7 +1200,7 @@ fn golden_engine(args: &[String]) -> ExitCode {
         if audio {
             engine_audio::dsp_frame();
         }
-        if std::env::var_os("MELEE_PAD_DBG").is_some() {
+        if melee_core::env_flag!("MELEE_PAD_DBG") {
             let q = unsafe { &melee_runtime::tu::controller::HSD_PadGameStatus[0] };
             eprintln!("PADDBG tick {f} btn {:X} sx {} sy {} nx {} ny {}", q.button, q.stickX, q.stickY, q.nml_stickX, q.nml_stickY);
         }
@@ -1210,7 +1225,7 @@ fn golden_engine(args: &[String]) -> ExitCode {
             }
         }
         let r = e.neutral_row();
-        if let Ok(spec) = std::env::var("MELEE_ENGINE_DUMP") {
+        if let Some(spec) = melee_core::env_flag!("MELEE_ENGINE_DUMP").then(|| std::env::var("MELEE_ENGINE_DUMP").ok()).flatten() {
             // MELEE_ENGINE_DUMP=FRAME:FILE: the Fighter records in the legacy `--dump-state` form ("p1 fp.NAME HEX"), to diff by field.
             if let Some((n, file)) = spec.split_once(':') {
                 if n.parse::<usize>().ok() == Some(f) {
@@ -1234,15 +1249,15 @@ fn golden_engine(args: &[String]) -> ExitCode {
                 }
             }
         }
-        if std::env::var_os("MELEE_ENGINE_ITEMS").is_some() {
+        if melee_core::env_flag!("MELEE_ENGINE_ITEMS") {
             for l in e.debug_items().lines() { eprintln!("f{f} {l}"); }
         }
-        if std::env::var_os("MELEE_ENGINE_HURT").is_some() {
+        if melee_core::env_flag!("MELEE_ENGINE_HURT") {
             for slot in 0..2 {
                 for l in e.debug_hurt(slot).lines() { eprintln!("f{f} p{} {l}", slot + 1); }
             }
         }
-        if std::env::var_os("MELEE_ENGINE_FT").is_some() {
+        if melee_core::env_flag!("MELEE_ENGINE_FT") {
             eprintln!("f{f} {}", e.debug_fighter(0));
             eprintln!("f{f} {}", e.debug_fighter(1));
         }

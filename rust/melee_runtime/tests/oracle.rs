@@ -25,16 +25,22 @@ mod mtx {
 
 const DATA: &str = include_str!("data/oracle_vectors.txt");
 
-struct Rd<'a>(std::str::SplitWhitespace<'a>);
+/// The fields of one line, and every field read so far (the re-base mode writes them back).
+struct Rd<'a>(std::str::SplitWhitespace<'a>, Vec<String>);
 impl Rd<'_> {
+    fn t(&mut self) -> &str {
+        let t = self.0.next().unwrap();
+        self.1.push(t.to_string());
+        t
+    }
     fn u(&mut self) -> u32 {
-        u32::from_str_radix(self.0.next().unwrap(), 16).unwrap()
+        u32::from_str_radix(self.t(), 16).unwrap()
     }
     fn f(&mut self) -> f32 {
         f32::from_bits(self.u())
     }
     fn d(&mut self) -> u64 {
-        u64::from_str_radix(self.0.next().unwrap(), 16).unwrap()
+        u64::from_str_radix(self.t(), 16).unwrap()
     }
     fn m(&mut self) -> Mtx {
         let mut m = [[0.0; 4]; 3];
@@ -59,7 +65,12 @@ struct Fails {
     msgs: Vec<String>,
     failed: usize,
     checks: usize,
+    /// ORACLE_REBASE=<file>: write the data back with the values of [`REBASED`] taken from the engine
+    rebase: bool,
 }
+/// Checks re-based on retail (DOL referee, docs/rust-port/notes/staletests.md): MTXLightOrtho is `fmuls` + `fadds` in
+/// main.dol; the x86 C fused the translation terms.
+const REBASED: [&str; 1] = ["lightortho"];
 impl Fails {
     fn eq<T: PartialEq + std::fmt::Debug>(&mut self, what: &str, line: usize, got: T, want: T) {
         self.checks += 1;
@@ -72,6 +83,11 @@ impl Fails {
     }
     fn mtx(&mut self, what: &str, line: usize, got: &[[f32; 4]], r: &mut Rd, rows: usize) {
         let want: Vec<u32> = (0..rows * 4).map(|_| r.u()).collect();
+        if self.rebase && REBASED.contains(&what) {
+            let n = r.1.len() - want.len();
+            r.1.truncate(n);
+            r.1.extend(bits(got).iter().map(|g| format!("{g:08x}")));
+        }
         self.eq(what, line, bits(got), want);
     }
     fn vec(&mut self, what: &str, line: usize, got: Vec3, r: &mut Rd) {
@@ -82,14 +98,15 @@ impl Fails {
 
 #[test]
 fn matches_c_build() {
-    let mut fl = Fails::default();
+    let mut fl = Fails { rebase: std::env::var_os("ORACLE_REBASE").is_some(), ..Fails::default() };
+    let mut rebased: Vec<String> = Vec::new();
     let mut rng = HsdRand::default();
     rng.set_logic_seed(0x12345678);
     let (mut m3_i, mut rand_i, mut lbv_i) = (0usize, 0i32, 0u32);
     for (ln, line) in DATA.lines().enumerate() {
         let mut it = line.split_whitespace();
         let tag = it.next().unwrap();
-        let mut r = Rd(it);
+        let mut r = Rd(it, Vec::new());
         match tag {
             "frsqrte" => {
                 let x = f64::from_bits(r.d());
@@ -120,7 +137,7 @@ fn matches_c_build() {
                 let c = r.v();
                 let ang = r.f();
                 let f = r.f();
-                let axis: i32 = r.0.next().unwrap().parse().unwrap();
+                let axis: i32 = r.t().parse().unwrap();
                 let m = r.m();
                 let mut t = a;
                 let l = lbvector::normalize(&mut t);
@@ -187,7 +204,7 @@ fn matches_c_build() {
                 fl.mtx("concat", ln, &c, &mut r, 3);
                 fl.mtx("concat(alias)", ln, &c, &mut r, 3);
                 fl.mtx("transpose", ln, &mtx::transpose(&a), &mut r, 3);
-                let ok: u32 = r.0.next().unwrap().parse().unwrap();
+                let ok: u32 = r.t().parse().unwrap();
                 let inv = mtx::inverse(&a);
                 fl.eq("inverse ok", ln, inv.is_some() as u32, ok);
                 fl.mtx("inverse", ln, &inv.unwrap_or([[0.0; 4]; 3]), &mut r, 3);
@@ -243,6 +260,11 @@ fn matches_c_build() {
             }
             t => panic!("unknown tag {t}"),
         }
+        rebased.push(format!("{tag} {}", r.1.join(" ")));
+    }
+    if let Some(p) = std::env::var_os("ORACLE_REBASE") {
+        std::fs::write(p, rebased.join("\n") + "\n").unwrap();
+        return;
     }
     assert!(
         fl.failed == 0,

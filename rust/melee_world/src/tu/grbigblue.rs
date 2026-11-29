@@ -634,7 +634,7 @@ pub unsafe extern "C" fn grBigBlue_801E59F8(id: s32) -> *mut HSD_GObj {
             (*gp).x1C_callback = (*cbs).callback3;
         }
         if let Some(on_init) = (*cbs).on_init {
-            on_init(gobj);
+            melee_core::referee_call_dyn!(on_init as usize, [R(gobj, "HSD_GObj")], v, on_init(gobj));
         }
         if (*cbs).gobj_proc.is_some() {
             HSD_GObj_SetupProc(gobj, (*cbs).gobj_proc, 4);
@@ -3035,10 +3035,12 @@ unsafe fn lane_active(gp: *mut Ground, i: i32) -> bool {
 }
 
 /// `grBigBlue_801ECB50` (gobj 33, per frame): keep the free / reserved line balance, count the cars, and spawn one when
-/// the timer runs out. The C's "find the closest car" block only stores `byte` back into the state byte (its `rlwimi`
-/// is under `#ifdef MUST_MATCH`), so it has no effect in this build.
+/// the timer runs out. The "find the closest car" block is ported from retail: in the C its `rlwimi` state inserts are
+/// under `#ifdef MUST_MATCH`, so the C (PC) build stores the byte back unchanged and never sets states 10 / 4, but the
+/// retail main.dol does (DOL referee on grBigBlue_801ECB50, v320 ...12d593 frame 2361: retail lane 0 state 10).
 pub unsafe extern "C" fn grBigBlue_801ECB50(gobj: *mut HSD_GObj) {
     melee_core::ct!("grBigBlue_801ECB50");
+    melee_core::referee_native!(grBigBlue_801ECB50, [R(gobj, "HSD_GObj")], v, grBigBlue_801ECB50(gobj));
     let gp = GET_GROUND(gobj);
     let car = car_of(gp);
     let ground_gobj = gobj;
@@ -3101,6 +3103,51 @@ pub unsafe extern "C" fn grBigBlue_801ECB50(gobj: *mut HSD_GObj) {
 
     if active_count == 1 {
         (*car).spawn_timer = (*car).spawn_timer.wrapping_sub(1);
+    }
+
+    // Find the closest car (the C's inlined grBigBlue_FindClosestCar): with no lane in state 10 and none within 60
+    // units of x = 0, the active lane farthest-in (smallest |pos.x| above 60) is put in state 10, and every lane
+    // leaving (7 / 8) on the near side of it goes to state 4. The port had dropped this block, so a car the console
+    // sends into the stage stayed in its state (v320 ...12d593: lane 0 state 10 on the console at slippi frame 2238,
+    // 6 in the engine; a fighter landed on that car's line at 2332 where the console's car was elsewhere).
+    {
+        let mut found_ten = false;
+        let mut closest_lane: s32 = -1;
+        let mut closest_dist = F32_MAX;
+        for i in 0..4 {
+            let st = lane_state(gp, i);
+            if st == 10 {
+                found_ten = true;
+                break;
+            }
+            if st != 1 && st != 7 && st != 8 {
+                let mut dist = (*lane_at(gp, i)).pos.x;
+                if dist < 0.0 {
+                    dist = -dist;
+                }
+                if dist > 60.0 {
+                    if closest_dist > dist {
+                        closest_dist = dist;
+                        closest_lane = i;
+                    }
+                } else {
+                    found_ten = true;
+                    break;
+                }
+            }
+        }
+
+        if !found_ten && closest_lane != -1 {
+            lane_set_state(gp, closest_lane, 10);
+            let target_x = (*lane_at(gp, closest_lane)).pos.x;
+            for i in 0..4 {
+                let st = lane_state(gp, i);
+                let x = (*lane_at(gp, i)).pos.x;
+                if (st == 7 && x < target_x) || (st == 8 && x > target_x) {
+                    lane_set_state(gp, i, 4);
+                }
+            }
+        }
     }
 
     // Timer-based car spawn
@@ -3203,6 +3250,7 @@ unsafe fn bb_spawn_timer() -> s32 {
 #[cfg_attr(fptrace, melee_fptrace::trace)]
 pub unsafe extern "C" fn grBigBlue_801ED694(gobj: *mut HSD_GObj, lane: s32) {
     melee_core::ct!("grBigBlue_801ED694");
+    melee_core::referee_native!(grBigBlue_801ED694, [R(gobj, "HSD_GObj"), I(lane)], v, grBigBlue_801ED694(gobj, lane));
     let gp = (*gobj).user_data as *mut Ground;
     let car = car_of(gp);
     let mut sp_vec = Z3;
@@ -3403,9 +3451,10 @@ pub unsafe extern "C" fn grBigBlue_801ED694(gobj: *mut HSD_GObj, lane: s32) {
         // f31_rot += x50 * (angle - f31_rot)
         f31_rot = fmadds((*yakumono_param).x50, angle - f31_rot, f31_rot);
     } else {
-        // f31_rot += x54 * (0.017453292 * x58 - f31_rot)
+        // f31_rot += x54 * (0.017453292 * x58 - f31_rot): retail fuses only the inner step (801EDDEC fmsubs), then
+        // multiplies and adds separately (801EDDF0 fmuls, 801EDDF4 fadds); a fused fmadds here was 1 ULP off
         let inner = fmsubs(0.017453292f32, (*yakumono_param).x58, f31_rot);
-        f31_rot = fmadds((*yakumono_param).x54, inner, f31_rot);
+        f31_rot = f31_rot + (*yakumono_param).x54 * inner;
     }
 
     // Update jobj transform
@@ -3417,6 +3466,7 @@ pub unsafe extern "C" fn grBigBlue_801ED694(gobj: *mut HSD_GObj, lane: s32) {
 /// Fused sites: `blast += x68 * scale` / `blast -= x68 * scale`.
 pub unsafe extern "C" fn grBigBlue_801EDF44(gobj: *mut HSD_GObj, index: s32) -> s32 {
     melee_core::ct!("grBigBlue_801EDF44");
+    melee_core::referee_native!(grBigBlue_801EDF44, [R(gobj, "HSD_GObj"), I(index)], i, grBigBlue_801EDF44(gobj, index));
     let mut result: s32 = 0;
     let gp = (*gobj).user_data as *mut Ground;
     let ln = lane_at(gp, index);
@@ -3562,6 +3612,7 @@ pub unsafe extern "C" fn grBigBlue_801EDF44(gobj: *mut HSD_GObj, index: s32) -> 
 /// `-(x68 * scale - blast)` and `x2C * scale + pos.y` (twice).
 pub unsafe extern "C" fn grBigBlue_801EE398(gobj: *mut HSD_GObj, arg1: s32, arg2: s32) -> s32 {
     melee_core::ct!("grBigBlue_801EE398");
+    melee_core::referee_native!(grBigBlue_801EE398, [R(gobj, "HSD_GObj"), I(arg1), I(arg2)], i, grBigBlue_801EE398(gobj, arg1, arg2));
     let mut result: s32 = 0;
     let gp = (*gobj).user_data as *mut Ground;
     let car = car_of(gp);
@@ -3690,6 +3741,7 @@ pub unsafe extern "C" fn grBigBlue_801EE398(gobj: *mut HSD_GObj, arg1: s32, arg2
 /// predicted-position expressions of state 4.
 pub unsafe extern "C" fn grBigBlue_801EEF00(gobj: *mut HSD_GObj, index: s32) -> bool {
     melee_core::ct!("grBigBlue_801EEF00");
+    melee_core::referee_native!(grBigBlue_801EEF00, [R(gobj, "HSD_GObj"), I(index)], i, grBigBlue_801EEF00(gobj, index));
     let gp = (*gobj).user_data as *mut Ground;
     let c = lane_at(gp, index);
 
@@ -3858,6 +3910,7 @@ pub unsafe extern "C" fn grBigBlue_801EEF00(gobj: *mut HSD_GObj, index: s32) -> 
 /// `grBigBlue_801EF424` (gobj 33, per frame): run the car logic, then push overlapping cars apart (up to 10 passes).
 pub unsafe extern "C" fn grBigBlue_801EF424(gobj: *mut HSD_GObj) {
     melee_core::ct!("grBigBlue_801EF424");
+    melee_core::referee_native!(grBigBlue_801EF424, [R(gobj, "HSD_GObj")], v, grBigBlue_801EF424(gobj));
     let gp = (*gobj).user_data as *mut Ground;
 
     grBigBlue_801ECB50(gobj);

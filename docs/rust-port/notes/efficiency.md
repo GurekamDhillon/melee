@@ -158,3 +158,108 @@ A quiet machine on the `performance` profile would give the real wall numbers. T
 - Quiet cores: none during these runs (every core 100% busy). Wall-clock rows are shared-core numbers, with the
   load average given for each.
 - Nominal clock: the machine was on power-saver (900 MHz); `powerprofilesctl set performance` is the user's call.
+
+## 8. First cuts (port/tickcost1, 2026-11-28)
+
+Two changes, both off the simulation: the display walk drops work whose output nobody sees, and the debug env
+switches are read once. The 4 goldens match from frame 0. Synctest depth 7 shows 0 mismatches (4158 hash checks,
+golden 600/600) for pad_falcon_fox_fd and cpu_fox_falco_dl.
+
+| scenario (effguard, release + effprof, P-core 10) | before (435b7ae25) | env switches only (`MELEE_DISPLAY_FULL=1`) | after | change |
+|---|---|---|---|---|
+| pad_falcon_fox_fd | 2,928,003 | 2,919,019 | **1,534,454** | -47.6% |
+| cpu_fox_falco_dl | 4,339,842 | 4,283,466 | **2,385,147** (2,384,954 after merging rust-port 9d031031e) | -45.0% |
+
+`eff_baseline.tsv` holds the new numbers. A fast-profile build reads 3.16 M / 4.78 M on the old code: the baseline is
+for release builds.
+
+Re-sim cost (synctest depth 7, 600 frames, `run_frame` ms per synctest tick = 1 live + 7 re-simulated frames). The old
+and new exes ran side by side on P-cores 8 and 10, then swapped cores, at a load average of 34-38:
+
+| scenario | before (two runs) | after (two runs) | per frame, before -> after |
+|---|---|---|---|
+| pad_falcon_fox_fd | 18.31 / 15.29 | 11.50 / 10.12 | 2.10 -> 1.35 ms |
+| cpu_fox_falco_dl | 22.92 / 22.63 | 14.76 / 15.30 | 2.85 -> 1.88 ms |
+
+Save, load and the state hash are unchanged (0.7-0.9 / 1.0-1.1 / 3.1-3.8 ms).
+
+### What the display walk may skip (the write audit)
+
+The skip applies under two conditions, set in `melee_runtime::tu::pobj` and `Engine::boot`, and never while
+`pose_capture` runs:
+- headless (`DISCARD_HEADLESS`): no GX bridge is installed (golden, synctest, slpcheck, the sweeps), so no frame is
+  ever presented;
+- quiet (`gx_suppress_draws`): a re-simulated frame that is not shown (play_net's `quiet`, the Lab lookahead). The
+  frame `RbGame::show_next_frame` presents (9b6f1709c) is not quiet, so it keeps the full path.
+
+`MELEE_DISPLAY_FULL=1` turns both off, for A/B checks.
+
+The JObj level is not touched: `HSD_JObjDispAll`, `HSD_JObjDispDObj`'s `HSD_JObjSetupMatrix`, `make_pmtx`, the z-sort
+list, the particle (`sptcl`) callback, the draw callbacks themselves (sound, the off-screen arrow, `fn_800301D0`'s
+camera copy) and logic's `ftLib_UpdateLogicOffCamera` (`x221F_b0`).
+
+PObj matrix setup (`SetupRigidModelMtx`, `SetupSharedVtxModelMtx`, `SetupEnvelopeModelMtx` and ftparts'
+`ftPartsSetup*Mtx`), skipped when headless or quiet:
+- Kept: the only simulation-visible write, `HSD_JObjSetupMatrix` on the shared-vertex joint and on each envelope joint.
+  It rebuilds `jobj->mtx` and clears `JOBJ_MTX_DIRTY`, and the next logic frame reads both (the frame-142 trap in
+  notes/consolidation.md). It runs in the same order and under the same conditions as before: the `mtx_mark` test of
+  the shared path, `env_cache_mode`, the first joint only for a weight-1 envelope. The mark calls stay too.
+- Dropped: the envelope blend, the concats and inverse-transposes, the GX matrix loads, `HSD_PerfCurrentStat` counts
+  (per frame, never hashed), the PC envelope cache (off) and the geno_pal self-test (diagnostics).
+- Why a quiet frame is safe: every shown draw loads its own position matrices. `HSD_JObjDispSub` resets `mtx_mark`,
+  and its mark never reaches the rigid early-out value, so a shown frame inherits none of the skipped loads.
+
+Material, texture and vertex setup, skipped when headless only:
+- `HSD_DObjDisp`: the MObj `setup` / `unset` of all four classes (`HSD_MObjSetup`, `ftMaterial_800BF2B8`,
+  `fn_80277D8C`, `fn_801C8EF8`), which covers `HSD_TObjSetup` and `HSD_TObjAssignResources`. Also the Lab tint
+  (`ScriptParts_Tint`) and the body-group tint.
+- `HSD_PObjDisp`: `PObjDispSimplePrimitive` (the vertex descriptors and the display list).
+- What these write: GX and HSD render-state caches (TEV, render mode, `prev_vtxdesc`); TObj `id` / `coord` / `mtxid`
+  (recomputed from the flags on every setup); `tobj->mtx` with `TEX_MTX_DIRTY` (a cache); `tlut_name`, `tobj_head` and
+  `tobj_toon->next`; the fighter light's `LOBJ_ALPHA` and the current light list (`ftCo_8009F75C`, which logic also
+  sets every frame); `lbRefract_80022998`'s GX. The simulation reads none of them, and none is in NHV1.
+- Not skipped when quiet, because HSD's render-state caches could carry state into a shown frame.
+- Still run: `ScriptParts_Draw`, whose 2 (the Lab hides the part) also skips that part's joint setups, and shape-animated
+  PObjs (`drawShapeAnim`, which allocates its vertex buffer once).
+
+Headless runs no longer make `HSD_TObjAssignResources`' two Vecs, so the arena's free-list order differs from a
+rendering run. The sim does not depend on addresses: the goldens match the C build, whose addresses are all different.
+
+### getenv
+
+Counted with an `LD_PRELOAD` getenv counter over the 3,481 fight ticks of cpu_fox_falco_dl:
+
+| variable | calls per tick | where |
+|---|---|---|
+| `MELEE_DBG_CPU` | 19.4 | `ftCo_800B24B8` (`st!`), `ftCo_800ADE48_r31`, `ftCo_800A1F3C`, `ftCo_800B3900`, `ftCo_800B2AFC` |
+| `MELEE_ENGINE_LOG` | 2.0 | `DVDConvertPathToEntrynum`, `host_dev_com_request` |
+| `MELEE_SLIPPI_CODES` | 2.0 | `Slippi_Codes` |
+| `MELEE_NH_DUMP` | 2.0 | `RB_NeutralHash` |
+| `MELEE_PAD_DBG`, `MELEE_ENGINE_ITEMS`, `_HURT`, `_FT`, `_DUMP` | 1 each | golden loop (harness, outside the tick) |
+| `MELEE_DAT_LIST`, `_DAT_ISSUES`, `_ARCHIVE_LOG`, `_RECLAIM_LOG` | per file load | archive loader |
+
+All of these now go through `melee_core::dbgenv` (`env_flag!` / `env_i32!` / `env_once!`): a static `i64` per call
+site, with no heap. A rollback rewind only sends it back to "not read yet", and nothing sets these names in-process
+after start-up. Together they save 9 K instructions per tick on pad and 56 K on cpu (the "env switches only" column).
+
+### Allocation callers (report only; not fixed)
+
+`MELEE_EFFPROF_ALLOCSITES=1` counts arena allocations by call stack (glibc `backtrace`, fixed table), and
+`python3 tools/rust-port/perf/allocsites.py <report> <exe>` ranks the first frame outside the allocator and std.
+Allocations per fight tick:
+
+| # | caller | pad before | cpu before | after (pad / cpu) | what |
+|---|---|---|---|---|---|
+| 1 | `HSD_TObjAssignResources` (from `HSD_TObjSetup` <- `HSD_MObjSetup` / `ftMaterial_800BF2B8`) | 249.4 | 579.1 | 0 / 0 headless | two Vecs (`pointers`, `objects`) per material setup |
+| 2 | `jobj::fast_matrix` (the `NativeTree` nodes Vec) | 220.6 | 267.0 | same | the two-node tree per `HSD_JObjSetupMatrixSub` |
+| 3 | `jobj::fast_matrix` (`p[..n].to_vec()`, the `NativeHost`) | 220.5 | 267.0 | same | the same call's host Vec |
+| 4 | `env_cache_mode`'s fallback: `unported!` formats `"TODO: env_cache_mode is not ported"` | 157.3 | 156.4 | same | the render-stub seam builds a String per call; one call per envelope PObj |
+| 5 | `TObjUpdateFunc` (<- `FObjUpdateAnim` <- `HSD_FObjInterpretAnim`) | 29.5 | 26.2 | same | texture animation |
+| 6 | `lobj::current_lights` (<- `HSD_LObjAddCurrent` <- `HSD_LObj_803668EC`) | 25.9 | 18.9 | same | the current-light list |
+| 7 | `jobj::snapshot` (general `HSD_JObjSetupMatrixSub` path) | 16.8 | 11.4 | same | the whole-component snapshot |
+| | everything else (DVD path lookups, archive decode during loads) | about 5 | about 7 | same | |
+| | total | 925.7 | 1333.2 | 677.0 / 754.5 | |
+
+The after column comes from the same exe without `MELEE_DISPLAY_FULL`. Only row 1 changed. Rows 2-4 are 64% of what
+is left: a stack array in `fast_matrix`, and a hook (or a non-allocating stub message) for `env_cache_mode`, would
+remove them.

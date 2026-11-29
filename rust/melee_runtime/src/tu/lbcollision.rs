@@ -350,6 +350,7 @@ pub static mut lbColl_803B9928: [LbCollColorPair; 6] = unsafe {
 
 pub unsafe extern "C" fn lbColl_80005BB0(arg0: *mut HitCapsule, arg1: i32) -> i32 {
     melee_core::ct!("lbColl_80005BB0");
+    melee_core::referee_native!(lbColl_80005BB0, [R(arg0, "HitCapsule"), I(arg1)], i, lbColl_80005BB0(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let kind = (*arg0).sfx_kind as u32;
     if kind == 0xD {
         let sev = (*arg0).sfx_severity as u32;
@@ -720,6 +721,7 @@ pub unsafe extern "C" fn lbColl_80006E58(
 ) -> bool {
     core::hint::black_box(0x906F50E4u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("lbColl_80006E58");
+    melee_core::referee_native!(lbColl_80006E58, [P(hit_start, 12), P(hit_end, 12), P(hurt_start, 12), P(hurt_end, 12), P(hit_closest, 12), P(hurt_closest, 12), P(hurt_mtx, 48), P(out_contact_pos, 12), P(out_overlap, 4), F(hit_radius), F(hurt_radius), F(broadphase_scale)], i, lbColl_80006E58(hit_start, hit_end, hurt_start, hurt_end, hit_closest, hurt_closest, hurt_mtx, out_contact_pos, out_overlap, hit_radius, hurt_radius, broadphase_scale)); // referee: entry hook (gen_entry_hooks.py)
     let broadphase_radius = fmadds(hurt_radius, broadphase_scale, hit_radius);
     let hs = *hit_start;
     let us = *hurt_start;
@@ -899,6 +901,7 @@ fn sqrtf_store(x: f32) -> f32 {
 
 pub unsafe extern "C" fn lbColl_800077A0(a: *const Vec3, arg1: *const Mtx, b: *const Vec3, c: *const Vec3, d: *mut Vec3, e: *mut Vec3, angle: *mut f32, x: f32, dist_offset: f32) {
     melee_core::ct!("lbColl_800077A0");
+    melee_core::referee_native!(lbColl_800077A0, [P(a, 12), P(arg1, 48), P(b, 12), P(c, 12), P(d, 12), P(e, 12), P(angle, 4), F(x), F(dist_offset)], v, lbColl_800077A0(a, arg1, b, c, d, e, angle, x, dist_offset)); // referee: entry hook (gen_entry_hooks.py)
     let diff_cb = Vec3 { x: (*c).x - (*b).x, y: (*c).y - (*b).y, z: (*c).z - (*b).z };
 
     if diff_cb.x != 0.0 || diff_cb.y != 0.0 || diff_cb.z != 0.0 {
@@ -958,6 +961,7 @@ pub unsafe extern "C" fn lbColl_800077A0(a: *const Vec3, arg1: *const Mtx, b: *c
 
 pub unsafe extern "C" fn lbColl_80007AFC(a: *mut HitCapsule, b: *mut HitCapsule, x: f32, y: f32) -> bool {
     melee_core::ct!("lbColl_80007AFC");
+    melee_core::referee_native!(lbColl_80007AFC, [R(a, "HitCapsule"), R(b, "HitCapsule"), F(x), F(y)], i, lbColl_80007AFC(a, b, x, y)); // referee: entry hook (gen_entry_hooks.py)
     let a_val = if (*a).x43_b1() != 0 { (*a).scale } else { (*a).scale * x };
     let b_val = if (*b).x43_b1() != 0 { (*b).scale } else { (*b).scale * y };
     lbColl_80006094(&(*b).x58, &(*b).x4C, &(*a).x58, &(*a).x4C, &raw mut (*b).hurt_coll_pos, &raw mut (*a).hurt_coll_pos, b_val, a_val)
@@ -965,6 +969,7 @@ pub unsafe extern "C" fn lbColl_80007AFC(a: *mut HitCapsule, b: *mut HitCapsule,
 
 pub unsafe extern "C" fn lbColl_80007B78(a: *mut Fighter_x1614_t, b: *mut Fighter_x1614_t, x: f32, y: f32) -> bool {
     melee_core::ct!("lbColl_80007B78");
+    melee_core::referee_native!(lbColl_80007B78, [R(a, "Fighter_x1614_t"), R(b, "Fighter_x1614_t"), F(x), F(y)], i, lbColl_80007B78(a, b, x, y)); // referee: entry hook (gen_entry_hooks.py)
     lbColl_800067F8(&(*b).x14, &(*b).x8, &(*a).x14, &(*a).x8, &raw mut (*b).x20, &raw mut (*a).x20, (*b).x0 * y, (*a).x0 * x)
 }
 
@@ -972,6 +977,7 @@ pub unsafe extern "C" fn lbColl_80007B78(a: *mut Fighter_x1614_t, b: *mut Fighte
 pub unsafe extern "C" fn lbColl_80007BCC(arg0: *mut HitCapsule, shield_hit: *mut HitResult, arg2: *const Mtx, arg3: i32, arg4: f32, arg5: f32, arg6: f32) -> bool {
     core::hint::black_box(0x099A09CFu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("lbColl_80007BCC");
+    melee_core::referee_native!(lbColl_80007BCC, [R(arg0, "HitCapsule"), R(shield_hit, "HitResult"), P(arg2, 48), I(arg3), F(arg4), F(arg5), F(arg6)], i, lbColl_80007BCC(arg0, shield_hit, arg2, arg3, arg4, arg5, arg6)); // referee: entry hook (gen_entry_hooks.py)
     let mut sp74 = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     let mut sp68 = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     let mut sp38: Mtx = [[0.0; 4]; 3];
@@ -1012,6 +1018,7 @@ pub unsafe extern "C" fn lbColl_80007BCC(arg0: *mut HitCapsule, shield_hit: *mut
 
 pub unsafe extern "C" fn lbColl_80007DD8(capsule: *mut HitCapsule, hit: *mut HitResult, hit_transform: *const Mtx, arg3: *mut Vec3, angle: *mut f32, scale: f32) {
     melee_core::ct!("lbColl_80007DD8");
+    melee_core::referee_native!(lbColl_80007DD8, [R(capsule, "HitCapsule"), R(hit, "HitResult"), P(hit_transform, 48), P(arg3, 12), P(angle, 4), F(scale)], v, lbColl_80007DD8(capsule, hit, hit_transform, arg3, angle, scale)); // referee: entry hook (gen_entry_hooks.py)
     let mut unused_result = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     let mut transformed_hit: Mtx = [[0.0; 4]; 3];
 
@@ -1109,6 +1116,7 @@ pub unsafe extern "C" fn lbColl_8000805C(arg0: *mut HitCapsule, arg1: *mut HurtC
 
 pub unsafe extern "C" fn lbColl_80008248(arg0: *mut HitCapsule, arg1: *mut HurtCapsule, arg2: *const Mtx, arg3: f32, arg4: f32, arg5: f32) -> bool {
     melee_core::ct!("lbColl_80008248");
+    melee_core::referee_native!(lbColl_80008248, [R(arg0, "HitCapsule"), R(arg1, "HurtCapsule"), P(arg2, 48), F(arg3), F(arg4), F(arg5)], i, lbColl_80008248(arg0, arg1, arg2, arg3, arg4, arg5)); // referee: entry hook (gen_entry_hooks.py)
     let mut sp70 = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     let mut sp64 = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     let mut sp34: Mtx = [[0.0; 4]; 3];
@@ -1137,6 +1145,7 @@ pub unsafe extern "C" fn lbColl_80008248(arg0: *mut HitCapsule, arg1: *mut HurtC
 
 pub unsafe extern "C" fn lbColl_800083C4(arg0: *mut HurtCapsule) {
     melee_core::ct!("lbColl_800083C4");
+    melee_core::referee_native!(lbColl_800083C4, [R(arg0, "HurtCapsule")], v, lbColl_800083C4(arg0)); // referee: entry hook (gen_entry_hooks.py)
     if (*arg0).skip_update_pos() != 0 {
         return;
     }
@@ -1147,16 +1156,19 @@ pub unsafe extern "C" fn lbColl_800083C4(arg0: *mut HurtCapsule) {
 
 pub unsafe extern "C" fn lbColl_80008428(arg0: *mut HitCapsule) {
     melee_core::ct!("lbColl_80008428");
+    melee_core::referee_native!(lbColl_80008428, [R(arg0, "HitCapsule")], v, lbColl_80008428(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*arg0).state = HitCapsule_Disabled;
 }
 
 pub unsafe extern "C" fn lbColl_80008434(arg0: *mut HitCapsule) {
     melee_core::ct!("lbColl_80008434");
+    melee_core::referee_native!(lbColl_80008434, [R(arg0, "HitCapsule")], v, lbColl_80008434(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*arg0).state = HitCapsule_Enabled;
 }
 
 pub unsafe extern "C" fn lbColl_80008440(hit: *mut HitCapsule) {
     melee_core::ct!("lbColl_80008440");
+    melee_core::referee_native!(lbColl_80008440, [R(hit, "HitCapsule")], v, lbColl_80008440(hit)); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..12 {
         (*hit).victims_1[i].victim = null_mut();
     }
@@ -1169,6 +1181,7 @@ pub unsafe extern "C" fn lbColl_80008440(hit: *mut HitCapsule) {
 
 pub unsafe extern "C" fn lbColl_CopyHitCapsule(src: *const HitCapsule, dst: *mut HitCapsule) {
     melee_core::ct!("lbColl_CopyHitCapsule");
+    melee_core::referee_native!(lbColl_CopyHitCapsule, [R(src, "HitCapsule"), R(dst, "HitCapsule")], v, lbColl_CopyHitCapsule(src, dst)); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..12 {
         (*dst).victims_1[i] = (*src).victims_1[i];
         (*dst).victims_2[i] = (*src).victims_2[i];
@@ -1266,6 +1279,7 @@ pub unsafe extern "C" fn lbColl_800089B8(hit: *mut HitCapsule, arg1: *mut c_void
 
 pub unsafe extern "C" fn lbColl_80008A5C(hit: *mut HitCapsule) {
     melee_core::ct!("lbColl_80008A5C");
+    melee_core::referee_native!(lbColl_80008A5C, [R(hit, "HitCapsule")], v, lbColl_80008A5C(hit)); // referee: entry hook (gen_entry_hooks.py)
     if (*hit).state != HitCapsule_Disabled {
         for i in 0..12 {
             if !(*hit).victims_1[i].victim.is_null() {
@@ -1294,6 +1308,7 @@ pub unsafe extern "C" fn lbColl_80008A5C(hit: *mut HitCapsule) {
 
 pub unsafe extern "C" fn lbColl_80008D30(arg0: *mut HitCapsule, arg1: *const lbColl_80008D30_arg1) {
     melee_core::ct!("lbColl_80008D30");
+    melee_core::referee_native!(lbColl_80008D30, [R(arg0, "HitCapsule"), R(arg1, "lbColl_80008D30_arg1")], v, lbColl_80008D30(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     (*arg0).state = (*arg1).state;
     (*arg0).damage = (*arg1).damage as f32;
     (*arg0).kb_angle = (*arg1).kb_angle;
@@ -1540,6 +1555,7 @@ fn pass_for(c: &GXColor) -> u32 {
 
 pub unsafe extern "C" fn lbColl_80009F54(hit: *mut HitCapsule, arg1: u32, arg8: f32) -> bool {
     melee_core::ct!("lbColl_80009F54");
+    melee_core::referee_native!(lbColl_80009F54, [R(hit, "HitCapsule"), I(arg1), F(arg8)], i, lbColl_80009F54(hit, arg1, arg8)); // referee: entry hook (gen_entry_hooks.py)
     if (*hit).state != HitCapsule_Disabled && (*hit).x43_b2() == 0 {
         let var_r5: *mut GXColor = match (*hit).element {
             HitElement_Catch => &raw mut lbColl_804D36A4,
@@ -1565,6 +1581,7 @@ unsafe fn lbColl_DrawHitResult(m: *const Mtx, a: &Vec3, b: &Vec3, c0: *const GXC
 
 pub unsafe extern "C" fn lbColl_8000A044(hit: *mut HitCapsule, arg1: u32, arg8: f32) -> bool {
     melee_core::ct!("lbColl_8000A044");
+    melee_core::referee_native!(lbColl_8000A044, [R(hit, "HitCapsule"), I(arg1), F(arg8)], i, lbColl_8000A044(hit, arg1, arg8)); // referee: entry hook (gen_entry_hooks.py)
     if (*hit).state != HitCapsule_Disabled && (*hit).x43_b2() == 0 {
         if pass_for(&lbColl_804D36E8) == arg1 {
             let var_f1 = if (*hit).x43_b1() != 0 { (*hit).scale } else { (*hit).scale * arg8 };
@@ -1577,6 +1594,7 @@ pub unsafe extern "C" fn lbColl_8000A044(hit: *mut HitCapsule, arg1: u32, arg8: 
 
 pub unsafe extern "C" fn lbColl_8000A10C(arg0: *mut lbColl_8000A10C_arg0_t, arg1: u32, arg2: f32) -> bool {
     melee_core::ct!("lbColl_8000A10C");
+    melee_core::referee_native!(lbColl_8000A10C, [R(arg0, "lbColl_8000A10C_arg0_t"), I(arg1), F(arg2)], i, lbColl_8000A10C(arg0, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let c = &raw mut lbColl_804D36F8;
     if pass_for(&*c) == arg1 {
         lbColl_80008FC8((*arg0).x14, (*arg0).x8, c, &raw const lbColl_804D36FC, (*arg0).x0 * arg2);
@@ -1587,6 +1605,7 @@ pub unsafe extern "C" fn lbColl_8000A10C(arg0: *mut lbColl_8000A10C_arg0_t, arg1
 
 pub unsafe extern "C" fn lbColl_8000A1A8(arg0: *mut Fighter_x1614_t, arg1: i32, scale_y: f32) -> bool {
     melee_core::ct!("lbColl_8000A1A8");
+    melee_core::referee_native!(lbColl_8000A1A8, [R(arg0, "Fighter_x1614_t"), I(arg1), F(scale_y)], i, lbColl_8000A1A8(arg0, arg1, scale_y)); // referee: entry hook (gen_entry_hooks.py)
     if pass_for(&lbColl_804D36F0) == arg1 as u32 {
         lbColl_80008FC8((*arg0).x14, (*arg0).x8, &raw const lbColl_804D36F0, &raw const lbColl_804D36F4, (*arg0).x0 * scale_y);
         return true;
@@ -1596,6 +1615,7 @@ pub unsafe extern "C" fn lbColl_8000A1A8(arg0: *mut Fighter_x1614_t, arg1: i32, 
 
 pub unsafe extern "C" fn lbColl_8000A244(hurt: *mut HurtCapsule, arg1: u32, arg2: *const Mtx, arg3: f32) -> bool {
     melee_core::ct!("lbColl_8000A244");
+    melee_core::referee_native!(lbColl_8000A244, [R(hurt, "HurtCapsule"), I(arg1), P(arg2, 48), F(arg3)], i, lbColl_8000A244(hurt, arg1, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     let mut sp9c: Mtx = [[0.0; 4]; 3];
     let temp_r3 = lbColl_803B9928[(*hurt).state as usize].pad;
     if pass_for(&*temp_r3) == arg1 {
@@ -1616,6 +1636,7 @@ pub unsafe extern "C" fn lbColl_8000A244(hurt: *mut HurtCapsule, arg1: u32, arg2
 
 pub unsafe extern "C" fn lbColl_8000A460(hurt: *mut Fighter_x1670_t, arg1: u32) -> bool {
     melee_core::ct!("lbColl_8000A460");
+    melee_core::referee_native!(lbColl_8000A460, [R(hurt, "Fighter_x1670_t"), I(arg1)], i, lbColl_8000A460(hurt, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let r31 = &raw mut lbColl_804D36E0;
     let r30 = &raw mut lbColl_804D36E4;
     if pass_for(&*r31) == arg1 {
@@ -1628,6 +1649,7 @@ pub unsafe extern "C" fn lbColl_8000A460(hurt: *mut Fighter_x1670_t, arg1: u32) 
 
 pub unsafe extern "C" fn lbColl_8000A584(hurt: *mut HurtCapsule, arg1: u32, arg2: u32, arg3: *const Mtx, arg8: f32) -> bool {
     melee_core::ct!("lbColl_8000A584");
+    melee_core::referee_native!(lbColl_8000A584, [R(hurt, "HurtCapsule"), I(arg1), I(arg2), P(arg3, 48), F(arg8)], i, lbColl_8000A584(hurt, arg1, arg2, arg3, arg8)); // referee: entry hook (gen_entry_hooks.py)
     let mut spa0: Mtx = [[0.0; 4]; 3];
     let mut var_r4 = arg1;
     if (*hurt).state == HurtCapsule_Intangible {
@@ -1675,16 +1697,19 @@ unsafe fn lbColl_DrawHit(hit: *mut HitResult, arg1: u32, arg2: *const Mtx, pos_z
 
 pub unsafe extern "C" fn lbColl_8000A78C(hit: *mut HitResult, arg1: u32, arg2: *const Mtx, pos_z: f32) -> bool {
     melee_core::ct!("lbColl_8000A78C");
+    melee_core::referee_native!(lbColl_8000A78C, [R(hit, "HitResult"), I(arg1), P(arg2, 48), F(pos_z)], i, lbColl_8000A78C(hit, arg1, arg2, pos_z)); // referee: entry hook (gen_entry_hooks.py)
     lbColl_DrawHit(hit, arg1, arg2, pos_z, &raw const lbColl_804D36C4, &raw const lbColl_804D36C8)
 }
 
 pub unsafe extern "C" fn lbColl_8000A95C(hit: *mut HitResult, arg1: u32, arg2: *const Mtx, pos_z: f32) -> bool {
     melee_core::ct!("lbColl_8000A95C");
+    melee_core::referee_native!(lbColl_8000A95C, [R(hit, "HitResult"), I(arg1), P(arg2, 48), F(pos_z)], i, lbColl_8000A95C(hit, arg1, arg2, pos_z)); // referee: entry hook (gen_entry_hooks.py)
     lbColl_DrawHit(hit, arg1, arg2, pos_z, &raw const lbColl_804D36CC, &raw const lbColl_804D36D0)
 }
 
 pub unsafe extern "C" fn lbColl_8000AB2C(hit: *mut HitResult, arg1: u32, arg2: *const Mtx, pos_z: f32) -> bool {
     melee_core::ct!("lbColl_8000AB2C");
+    melee_core::referee_native!(lbColl_8000AB2C, [R(hit, "HitResult"), I(arg1), P(arg2, 48), F(pos_z)], i, lbColl_8000AB2C(hit, arg1, arg2, pos_z)); // referee: entry hook (gen_entry_hooks.py)
     lbColl_DrawHit(hit, arg1, arg2, pos_z, &raw const lbColl_804D36D4, &raw const lbColl_804D36D8)
 }
 

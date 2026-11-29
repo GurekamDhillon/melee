@@ -811,6 +811,54 @@ pub mod ftmotionstates {
 
 /// Fill the callbacks of every MotionState table (the C static initialisers). Call once at boot.
 pub fn install_ms() {
+    install_ms_000();
+    install_ms_001();
+    install_ms_002();
+    install_ms_003();
+    install_ms_004();
+    install_ms_005();
+    install_ms_006();
+    install_ms_007();
+    install_ms_008();
+    install_ms_009();
+    install_ms_010();
+    install_ms_011();
+    install_ms_012();
+    install_ms_013();
+    install_ms_014();
+    install_ms_015();
+    install_ms_016();
+    install_ms_017();
+    install_ms_018();
+    install_ms_019();
+    install_ms_020();
+    install_ms_021();
+    install_ms_022();
+    install_ms_023();
+    install_ms_024();
+    install_ms_025();
+    install_ms_026();
+    install_ms_027();
+    install_ms_028();
+    install_ms_029();
+    install_ms_030();
+    install_ms_031();
+    install_ms_032();
+    install_ms_033();
+    install_ms_034();
+    install_ms_035();
+    install_ms_036();
+    install_ms_037();
+    install_ms_038();
+    install_ms_039();
+    install_ms_040();
+    install_ms_041();
+    install_ms_042();
+    install_ms_043();
+}
+
+#[inline(never)]
+fn install_ms_000() {
     unsafe {
         let t = &raw mut ftclink::ftCl_Init_MotionStateTable;
         (*t)[0].anim_id = (melee_types::ftLk_SM_AttackS42 as i32 as enum_t) as _;
@@ -1092,6 +1140,13 @@ pub fn install_ms() {
         (*t)[10].x8._x0 = ((((melee_types::FtMoveId_SpecialS as i32)
                     << 24 as i32) as u32) as u32).to_be();
         (*t)[10].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCa_SpecialAirSStart_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftcaptainspecials::ftCa_SpecialAirSStart_Anim(cast::<_, _, 72901>(a0)); }); let _ = melee_chara::tu::ftcaptainspecials::ftCa_SpecialAirSStart_Anim(cast::<_, _, 72901>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_001() {
+    unsafe {
+        let t = &raw mut ftcaptain::ftCa_Init_MotionStateTable;
         (*t)[10].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCa_SpecialAirSStart_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftcaptainspecials::ftCa_SpecialAirSStart_IASA(cast::<_, _, 73001>(a0)); }); let _ = melee_chara::tu::ftcaptainspecials::ftCa_SpecialAirSStart_IASA(cast::<_, _, 73001>(a0)); }));
         (*t)[10].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCa_SpecialAirSStart_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftcaptainspecials::ftCa_SpecialAirSStart_Phys(cast::<_, _, 73101>(a0)); }); let _ = melee_chara::tu::ftcaptainspecials::ftCa_SpecialAirSStart_Phys(cast::<_, _, 73101>(a0)); }));
         (*t)[10].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCa_SpecialAirSStart_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftcaptainspecials::ftCa_SpecialAirSStart_Coll(cast::<_, _, 73201>(a0)); }); let _ = melee_chara::tu::ftcaptainspecials::ftCa_SpecialAirSStart_Coll(cast::<_, _, 73201>(a0)); }));
@@ -1351,6 +1406,13 @@ pub fn install_ms() {
         (*t)[14].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCh_RockCrushUp_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftcrazyhandrockcrush0::ftCh_RockCrushUp_Anim(cast::<_, _, 83701>(a0)); }); let _ = melee_chara::tu::ftcrazyhandrockcrush0::ftCh_RockCrushUp_Anim(cast::<_, _, 83701>(a0)); }));
         (*t)[14].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCh_RockCrushUp_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftcrazyhandrockcrush0::ftCh_RockCrushUp_IASA(cast::<_, _, 83801>(a0)); }); let _ = melee_chara::tu::ftcrazyhandrockcrush0::ftCh_RockCrushUp_IASA(cast::<_, _, 83801>(a0)); }));
         (*t)[14].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCh_RockCrushUp_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftcrazyhandrockcrush0::ftCh_RockCrushUp_Phys(cast::<_, _, 83901>(a0)); }); let _ = melee_chara::tu::ftcrazyhandrockcrush0::ftCh_RockCrushUp_Phys(cast::<_, _, 83901>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_002() {
+    unsafe {
+        let t = &raw mut ftcrazyhand::ftCh_Init_MotionStateTable;
         (*t)[14].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCh_RockCrushUp_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftcrazyhandrockcrush0::ftCh_RockCrushUp_Coll(cast::<_, _, 84001>(a0)); }); let _ = melee_chara::tu::ftcrazyhandrockcrush0::ftCh_RockCrushUp_Coll(cast::<_, _, 84001>(a0)); }));
         (*t)[14].cam_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCamera_UpdateCameraBox, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 84101>(a0)); }); let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 84101>(a0)); }));
         (*t)[15].anim_id = (melee_types::ftMh_SM_RockCrushWait as i32 as enum_t) as _;
@@ -1642,6 +1704,13 @@ pub fn install_ms() {
         (*t)[0].x4_flags = (ftdonkey::ftDk_MF_MS_341 as enum_t) as _;
         (*t)[0].x8._x0 = ((((melee_types::FtMoveId_ThrowF as i32) << 24 as i32
                     | (1 as i32) << 22 as i32) as u32) as u32).to_be();
+    }
+}
+
+#[inline(never)]
+fn install_ms_003() {
+    unsafe {
+        let t = &raw mut ftdonkey::ftDk_Init_MotionStateTable;
         (*t)[0].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftDk_HeavyWait0_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftdonkeyheavywait0::ftDk_HeavyWait0_IASA(cast::<_, _, 99001>(a0)); }); let _ = melee_chara::tu::ftdonkeyheavywait0::ftDk_HeavyWait0_IASA(cast::<_, _, 99001>(a0)); }));
         (*t)[0].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftDk_HeavyWait0_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftdonkeyheavywait0::ftDk_HeavyWait0_Phys(cast::<_, _, 99101>(a0)); }); let _ = melee_chara::tu::ftdonkeyheavywait0::ftDk_HeavyWait0_Phys(cast::<_, _, 99101>(a0)); }));
         (*t)[0].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftDk_HeavyWait0_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftdonkeyheavywait0::ftDk_HeavyWait0_Coll(cast::<_, _, 99201>(a0)); }); let _ = melee_chara::tu::ftdonkeyheavywait0::ftDk_HeavyWait0_Coll(cast::<_, _, 99201>(a0)); }));
@@ -1916,6 +1985,13 @@ pub fn install_ms() {
                     << 24 as i32) as u32) as u32).to_be();
         (*t)[31].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftDk_SpecialN_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftdonkeyspecialn::ftDk_SpecialN_Anim(cast::<_, _, 113801>(a0)); }); let _ = melee_chara::tu::ftdonkeyspecialn::ftDk_SpecialN_Anim(cast::<_, _, 113801>(a0)); }));
         (*t)[31].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftDk_SpecialN_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftdonkeyspecialn::ftDk_SpecialN_IASA(cast::<_, _, 113901>(a0)); }); let _ = melee_chara::tu::ftdonkeyspecialn::ftDk_SpecialN_IASA(cast::<_, _, 113901>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_004() {
+    unsafe {
+        let t = &raw mut ftdonkey::ftDk_Init_MotionStateTable;
         (*t)[31].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftDk_SpecialN_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftdonkeyspecialn::ftDk_SpecialN_Phys(cast::<_, _, 114001>(a0)); }); let _ = melee_chara::tu::ftdonkeyspecialn::ftDk_SpecialN_Phys(cast::<_, _, 114001>(a0)); }));
         (*t)[31].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftDk_SpecialN_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftdonkeyspecialn::ftDk_SpecialN_Coll(cast::<_, _, 114101>(a0)); }); let _ = melee_chara::tu::ftdonkeyspecialn::ftDk_SpecialN_Coll(cast::<_, _, 114101>(a0)); }));
         (*t)[31].cam_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCamera_UpdateCameraBox, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 114201>(a0)); }); let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 114201>(a0)); }));
@@ -2188,6 +2264,13 @@ pub fn install_ms() {
                     << 24 as i32) as u32) as u32).to_be();
         (*t)[5].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftMs_SpecialAirNLoop_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftmarsspecialn::ftMs_SpecialAirNLoop_Anim(cast::<_, _, 128801>(a0)); }); let _ = melee_chara::tu::ftmarsspecialn::ftMs_SpecialAirNLoop_Anim(cast::<_, _, 128801>(a0)); }));
         (*t)[5].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftMs_SpecialAirNLoop_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftmarsspecialn::ftMs_SpecialAirNLoop_IASA(cast::<_, _, 128901>(a0)); }); let _ = melee_chara::tu::ftmarsspecialn::ftMs_SpecialAirNLoop_IASA(cast::<_, _, 128901>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_005() {
+    unsafe {
+        let t = &raw mut ftemblem::ftFe_Init_MotionStateTable;
         (*t)[5].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftMs_SpecialAirNLoop_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftmarsspecialn::ftMs_SpecialAirNLoop_Phys(cast::<_, _, 129001>(a0)); }); let _ = melee_chara::tu::ftmarsspecialn::ftMs_SpecialAirNLoop_Phys(cast::<_, _, 129001>(a0)); }));
         (*t)[5].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftMs_SpecialAirNLoop_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftmarsspecialn::ftMs_SpecialAirNLoop_Coll(cast::<_, _, 129101>(a0)); }); let _ = melee_chara::tu::ftmarsspecialn::ftMs_SpecialAirNLoop_Coll(cast::<_, _, 129101>(a0)); }));
         (*t)[5].cam_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCamera_UpdateCameraBox, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 129201>(a0)); }); let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 129201>(a0)); }));
@@ -2459,6 +2542,13 @@ pub fn install_ms() {
                     << 24 as i32) as u32) as u32).to_be();
         (*t)[3].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftFx_SpecialAirNStart_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftfoxspecialn::ftFx_SpecialAirNStart_Anim(cast::<_, _, 143801>(a0)); }); let _ = melee_chara::tu::ftfoxspecialn::ftFx_SpecialAirNStart_Anim(cast::<_, _, 143801>(a0)); }));
         (*t)[3].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftFx_SpecialAirNStart_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftfoxspecialn::ftFx_SpecialAirNStart_IASA(cast::<_, _, 143901>(a0)); }); let _ = melee_chara::tu::ftfoxspecialn::ftFx_SpecialAirNStart_IASA(cast::<_, _, 143901>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_006() {
+    unsafe {
+        let t = &raw mut ftfalco::ftFc_Init_MotionStateTable;
         (*t)[3].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftFx_SpecialAirNStart_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftfoxspecialn::ftFx_SpecialAirNStart_Phys(cast::<_, _, 144001>(a0)); }); let _ = melee_chara::tu::ftfoxspecialn::ftFx_SpecialAirNStart_Phys(cast::<_, _, 144001>(a0)); }));
         (*t)[3].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftFx_SpecialAirNStart_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftfoxspecialn::ftFx_SpecialAirNStart_Coll(cast::<_, _, 144101>(a0)); }); let _ = melee_chara::tu::ftfoxspecialn::ftFx_SpecialAirNStart_Coll(cast::<_, _, 144101>(a0)); }));
         (*t)[3].cam_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCamera_UpdateCameraBox, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 144201>(a0)); }); let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 144201>(a0)); }));
@@ -2729,6 +2819,13 @@ pub fn install_ms() {
                     as u32) as u32).to_be();
         (*t)[33].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftFx_AppealS_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftfoxappeals::ftFx_AppealS_Anim(cast::<_, _, 158801>(a0)); }); let _ = melee_chara::tu::ftfoxappeals::ftFx_AppealS_Anim(cast::<_, _, 158801>(a0)); }));
         (*t)[33].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftFx_AppealS_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftfoxappeals::ftFx_AppealS_IASA(cast::<_, _, 158901>(a0)); }); let _ = melee_chara::tu::ftfoxappeals::ftFx_AppealS_IASA(cast::<_, _, 158901>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_007() {
+    unsafe {
+        let t = &raw mut ftfalco::ftFc_Init_MotionStateTable;
         (*t)[33].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftFx_AppealS_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftfoxappeals::ftFx_AppealS_Phys(cast::<_, _, 159001>(a0)); }); let _ = melee_chara::tu::ftfoxappeals::ftFx_AppealS_Phys(cast::<_, _, 159001>(a0)); }));
         (*t)[33].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftFx_AppealS_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftfoxappeals::ftFx_AppealS_Coll(cast::<_, _, 159101>(a0)); }); let _ = melee_chara::tu::ftfoxappeals::ftFx_AppealS_Coll(cast::<_, _, 159101>(a0)); }));
         (*t)[33].cam_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCamera_UpdateCameraBox, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 159201>(a0)); }); let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 159201>(a0)); }));
@@ -3000,6 +3097,13 @@ pub fn install_ms() {
                     << 24 as i32) as u32) as u32).to_be();
         (*t)[28].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftFx_SpecialAirLwTurn_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftfoxspeciallw::ftFx_SpecialAirLwTurn_Anim(cast::<_, _, 173801>(a0)); }); let _ = melee_chara::tu::ftfoxspeciallw::ftFx_SpecialAirLwTurn_Anim(cast::<_, _, 173801>(a0)); }));
         (*t)[28].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftFx_SpecialAirLwTurn_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftfoxspeciallw::ftFx_SpecialAirLwTurn_IASA(cast::<_, _, 173901>(a0)); }); let _ = melee_chara::tu::ftfoxspeciallw::ftFx_SpecialAirLwTurn_IASA(cast::<_, _, 173901>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_008() {
+    unsafe {
+        let t = &raw mut ftfox::ftFx_Init_MotionStateTable;
         (*t)[28].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftFx_SpecialAirLwTurn_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftfoxspeciallw::ftFx_SpecialAirLwTurn_Phys(cast::<_, _, 174001>(a0)); }); let _ = melee_chara::tu::ftfoxspeciallw::ftFx_SpecialAirLwTurn_Phys(cast::<_, _, 174001>(a0)); }));
         (*t)[28].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftFx_SpecialAirLwTurn_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftfoxspeciallw::ftFx_SpecialAirLwTurn_Coll(cast::<_, _, 174101>(a0)); }); let _ = melee_chara::tu::ftfoxspeciallw::ftFx_SpecialAirLwTurn_Coll(cast::<_, _, 174101>(a0)); }));
         (*t)[28].cam_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCamera_UpdateCameraBox, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 174201>(a0)); }); let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 174201>(a0)); }));
@@ -3284,6 +3388,13 @@ pub fn install_ms() {
                     << 24 as i32) as u32) as u32).to_be();
         (*t)[23].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftGw_SpecialAirS_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftgamewatchspecials::ftGw_SpecialAirS_Anim(cast::<_, _, 188801>(a0)); }); let _ = melee_chara::tu::ftgamewatchspecials::ftGw_SpecialAirS_Anim(cast::<_, _, 188801>(a0)); }));
         (*t)[23].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftGw_SpecialAirS_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftgamewatchspecials::ftGw_SpecialAirS_IASA(cast::<_, _, 188901>(a0)); }); let _ = melee_chara::tu::ftgamewatchspecials::ftGw_SpecialAirS_IASA(cast::<_, _, 188901>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_009() {
+    unsafe {
+        let t = &raw mut ftgamewatch::ftGw_Init_MotionStateTable;
         (*t)[23].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftGw_SpecialAirS_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftgamewatchspecials::ftGw_SpecialAirS_Phys(cast::<_, _, 189001>(a0)); }); let _ = melee_chara::tu::ftgamewatchspecials::ftGw_SpecialAirS_Phys(cast::<_, _, 189001>(a0)); }));
         (*t)[23].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftGw_SpecialAirS_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftgamewatchspecials::ftGw_SpecialAirS_Coll(cast::<_, _, 189101>(a0)); }); let _ = melee_chara::tu::ftgamewatchspecials::ftGw_SpecialAirS_Coll(cast::<_, _, 189101>(a0)); }));
         (*t)[23].cam_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCamera_UpdateCameraBox, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 189201>(a0)); }); let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 189201>(a0)); }));
@@ -3583,6 +3694,13 @@ pub fn install_ms() {
         (*t)[20].x8._x0 = ((((melee_types::FtMoveId_SpecialLw as i32)
                     << 24 as i32) as u32) as u32).to_be();
         (*t)[20].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCa_SpecialAirLwEndAir_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftcaptainspeciallw::ftCa_SpecialAirLwEndAir_Anim(cast::<_, _, 203901>(a0)); }); let _ = melee_chara::tu::ftcaptainspeciallw::ftCa_SpecialAirLwEndAir_Anim(cast::<_, _, 203901>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_010() {
+    unsafe {
+        let t = &raw mut ftganon::ftGn_Init_MotionStateTable;
         (*t)[20].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCa_SpecialAirLwEndAir_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftcaptainspeciallw::ftCa_SpecialAirLwEndAir_Phys(cast::<_, _, 204001>(a0)); }); let _ = melee_chara::tu::ftcaptainspeciallw::ftCa_SpecialAirLwEndAir_Phys(cast::<_, _, 204001>(a0)); }));
         (*t)[20].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCa_SpecialAirLwEndAir_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftcaptainspeciallw::ftCa_SpecialAirLwEndAir_Coll(cast::<_, _, 204101>(a0)); }); let _ = melee_chara::tu::ftcaptainspeciallw::ftCa_SpecialAirLwEndAir_Coll(cast::<_, _, 204101>(a0)); }));
         (*t)[20].cam_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCamera_UpdateCameraBox, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 204201>(a0)); }); let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 204201>(a0)); }));
@@ -3868,6 +3986,13 @@ pub fn install_ms() {
                     as u32) as u32).to_be();
         (*t)[6].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_JumpAerialF1_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_JumpAerialF1::ftCo_JumpAerialF1_Anim(cast::<_, _, 218801>(a0)); }); let _ = melee_fighter::tu::ftCo_JumpAerialF1::ftCo_JumpAerialF1_Anim(cast::<_, _, 218801>(a0)); }));
         (*t)[6].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_JumpAerialF1_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_JumpAerialF1::ftCo_JumpAerialF1_IASA(cast::<_, _, 218901>(a0)); }); let _ = melee_fighter::tu::ftCo_JumpAerialF1::ftCo_JumpAerialF1_IASA(cast::<_, _, 218901>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_011() {
+    unsafe {
+        let t = &raw mut ftkirby::ftKb_Init_MotionStateTable;
         (*t)[6].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_JumpAerialF1_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_JumpAerialF1::ftCo_JumpAerialF1_Phys(cast::<_, _, 219001>(a0)); }); let _ = melee_fighter::tu::ftCo_JumpAerialF1::ftCo_JumpAerialF1_Phys(cast::<_, _, 219001>(a0)); }));
         (*t)[6].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_JumpAerialF1_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_JumpAerialF1::ftCo_JumpAerialF1_Coll(cast::<_, _, 219101>(a0)); }); let _ = melee_fighter::tu::ftCo_JumpAerialF1::ftCo_JumpAerialF1_Coll(cast::<_, _, 219101>(a0)); }));
         (*t)[6].cam_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCamera_UpdateCameraBox, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 219201>(a0)); }); let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 219201>(a0)); }));
@@ -4152,6 +4277,13 @@ pub fn install_ms() {
                     << 24 as i32) as u32) as u32).to_be();
         (*t)[40].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftKb_SpecialNSpit1_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftkirbyspecialn::ftKb_SpecialNSpit1_Anim(cast::<_, _, 233801>(a0)); }); let _ = melee_chara::tu::ftkirbyspecialn::ftKb_SpecialNSpit1_Anim(cast::<_, _, 233801>(a0)); }));
         (*t)[40].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftKb_SpecialNSpit1_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftkirbyspecialn::ftKb_SpecialNSpit1_Phys(cast::<_, _, 233901>(a0)); }); let _ = melee_chara::tu::ftkirbyspecialn::ftKb_SpecialNSpit1_Phys(cast::<_, _, 233901>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_012() {
+    unsafe {
+        let t = &raw mut ftkirby::ftKb_Init_MotionStateTable;
         (*t)[40].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftKb_SpecialNSpit1_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftkirbyspecialn::ftKb_SpecialNSpit1_Coll(cast::<_, _, 234001>(a0)); }); let _ = melee_chara::tu::ftkirbyspecialn::ftKb_SpecialNSpit1_Coll(cast::<_, _, 234001>(a0)); }));
         (*t)[40].cam_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCamera_UpdateCameraBox, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 234101>(a0)); }); let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 234101>(a0)); }));
         (*t)[41].anim_id = (melee_types::ftKb_SM_EatTurn as i32 as enum_t) as _;
@@ -4426,6 +4558,13 @@ pub fn install_ms() {
         (*t)[71].x8._x0 = ((((melee_types::FtMoveId_KbSpecialNSs as i32)
                     << 24 as i32) as u32) as u32).to_be();
         (*t)[71].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftKb_SsSpecialAirN_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftkirbyspecialsamus::ftKb_SsSpecialAirN_Anim(cast::<_, _, 248901>(a0)); }); let _ = melee_chara::tu::ftkirbyspecialsamus::ftKb_SsSpecialAirN_Anim(cast::<_, _, 248901>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_013() {
+    unsafe {
+        let t = &raw mut ftkirby::ftKb_Init_MotionStateTable;
         (*t)[71].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftKb_SsSpecialAirN_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftkirbyspecialsamus::ftKb_SsSpecialAirN_IASA(cast::<_, _, 249001>(a0)); }); let _ = melee_chara::tu::ftkirbyspecialsamus::ftKb_SsSpecialAirN_IASA(cast::<_, _, 249001>(a0)); }));
         (*t)[71].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftKb_SsSpecialAirN_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftkirbyspecialsamus::ftKb_SsSpecialAirN_Phys(cast::<_, _, 249101>(a0)); }); let _ = melee_chara::tu::ftkirbyspecialsamus::ftKb_SsSpecialAirN_Phys(cast::<_, _, 249101>(a0)); }));
         (*t)[71].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftKb_SsSpecialAirN_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftkirbyspecialsamus::ftKb_SsSpecialAirN_Coll(cast::<_, _, 249201>(a0)); }); let _ = melee_chara::tu::ftkirbyspecialsamus::ftKb_SsSpecialAirN_Coll(cast::<_, _, 249201>(a0)); }));
@@ -4704,6 +4843,13 @@ pub fn install_ms() {
         (*t)[103].x8._x0 = ((((melee_types::FtMoveId_KbSpecialNKp as i32)
                     << 24 as i32) as u32) as u32).to_be();
         (*t)[103].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftKb_KpSpecialN_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftkirbyspecialkoopa::ftKb_KpSpecialN_Anim(cast::<_, _, 263901>(a0)); }); let _ = melee_chara::tu::ftkirbyspecialkoopa::ftKb_KpSpecialN_Anim(cast::<_, _, 263901>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_014() {
+    unsafe {
+        let t = &raw mut ftkirby::ftKb_Init_MotionStateTable;
         (*t)[103].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftKb_KpSpecialN_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftkirbyspecialkoopa::ftKb_KpSpecialN_IASA(cast::<_, _, 264001>(a0)); }); let _ = melee_chara::tu::ftkirbyspecialkoopa::ftKb_KpSpecialN_IASA(cast::<_, _, 264001>(a0)); }));
         (*t)[103].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftKb_KpSpecialN_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftkirbyspecialkoopa::ftKb_KpSpecialN_Phys(cast::<_, _, 264101>(a0)); }); let _ = melee_chara::tu::ftkirbyspecialkoopa::ftKb_KpSpecialN_Phys(cast::<_, _, 264101>(a0)); }));
         (*t)[103].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftKb_KpSpecialN_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftkirbyspecialkoopa::ftKb_KpSpecialN_Coll(cast::<_, _, 264201>(a0)); }); let _ = melee_chara::tu::ftkirbyspecialkoopa::ftKb_KpSpecialN_Coll(cast::<_, _, 264201>(a0)); }));
@@ -4974,6 +5120,13 @@ pub fn install_ms() {
         (*t)[133].x8._x0 = ((((melee_types::FtMoveId_KbSpecialNSk as i32)
                     << 24 as i32) as u32) as u32).to_be();
         (*t)[133].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftKb_SkSpecialAirNEnd_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftkirbyspecialseak::ftKb_SkSpecialAirNEnd_Anim(cast::<_, _, 278901>(a0)); }); let _ = melee_chara::tu::ftkirbyspecialseak::ftKb_SkSpecialAirNEnd_Anim(cast::<_, _, 278901>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_015() {
+    unsafe {
+        let t = &raw mut ftkirby::ftKb_Init_MotionStateTable;
         (*t)[133].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftKb_SkSpecialAirNEnd_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftkirbyspecialseak::ftKb_SkSpecialAirNEnd_IASA(cast::<_, _, 279001>(a0)); }); let _ = melee_chara::tu::ftkirbyspecialseak::ftKb_SkSpecialAirNEnd_IASA(cast::<_, _, 279001>(a0)); }));
         (*t)[133].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftKb_SkSpecialAirNEnd_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftkirbyspecialseak::ftKb_SkSpecialAirNEnd_Phys(cast::<_, _, 279101>(a0)); }); let _ = melee_chara::tu::ftkirbyspecialseak::ftKb_SkSpecialAirNEnd_Phys(cast::<_, _, 279101>(a0)); }));
         (*t)[133].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftKb_SkSpecialAirNEnd_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftkirbyspecialseak::ftKb_SkSpecialAirNEnd_Coll(cast::<_, _, 279201>(a0)); }); let _ = melee_chara::tu::ftkirbyspecialseak::ftKb_SkSpecialAirNEnd_Coll(cast::<_, _, 279201>(a0)); }));
@@ -5244,6 +5397,13 @@ pub fn install_ms() {
         (*t)[163].x8._x0 = ((((melee_types::FtMoveId_KbSpecialNMt as i32)
                     << 24 as i32) as u32) as u32).to_be();
         (*t)[163].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftKb_MtSpecialNEnd_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftkirbyspecialmewtwo::ftKb_MtSpecialNEnd_Anim(cast::<_, _, 293901>(a0)); }); let _ = melee_chara::tu::ftkirbyspecialmewtwo::ftKb_MtSpecialNEnd_Anim(cast::<_, _, 293901>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_016() {
+    unsafe {
+        let t = &raw mut ftkirby::ftKb_Init_MotionStateTable;
         (*t)[163].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftKb_MtSpecialNEnd_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftkirbyspecialmewtwo::ftKb_MtSpecialNEnd_IASA(cast::<_, _, 294001>(a0)); }); let _ = melee_chara::tu::ftkirbyspecialmewtwo::ftKb_MtSpecialNEnd_IASA(cast::<_, _, 294001>(a0)); }));
         (*t)[163].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftKb_MtSpecialNEnd_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftkirbyspecialmewtwo::ftKb_MtSpecialNEnd_Phys(cast::<_, _, 294101>(a0)); }); let _ = melee_chara::tu::ftkirbyspecialmewtwo::ftKb_MtSpecialNEnd_Phys(cast::<_, _, 294101>(a0)); }));
         (*t)[163].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftKb_MtSpecialNEnd_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftkirbyspecialmewtwo::ftKb_MtSpecialNEnd_Coll(cast::<_, _, 294201>(a0)); }); let _ = melee_chara::tu::ftkirbyspecialmewtwo::ftKb_MtSpecialNEnd_Coll(cast::<_, _, 294201>(a0)); }));
@@ -5514,6 +5674,13 @@ pub fn install_ms() {
         (*t)[193].x8._x0 = ((((melee_types::FtMoveId_KbSpecialNFe as i32)
                     << 24 as i32) as u32) as u32).to_be();
         (*t)[193].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftKb_MsSpecialAirNStart_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftkirbyspecialmars::ftKb_MsSpecialAirNStart_Anim(cast::<_, _, 308901>(a0)); }); let _ = melee_chara::tu::ftkirbyspecialmars::ftKb_MsSpecialAirNStart_Anim(cast::<_, _, 308901>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_017() {
+    unsafe {
+        let t = &raw mut ftkirby::ftKb_Init_MotionStateTable;
         (*t)[193].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftKb_MsSpecialAirNStart_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftkirbyspecialmars::ftKb_MsSpecialAirNStart_IASA(cast::<_, _, 309001>(a0)); }); let _ = melee_chara::tu::ftkirbyspecialmars::ftKb_MsSpecialAirNStart_IASA(cast::<_, _, 309001>(a0)); }));
         (*t)[193].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftKb_MsSpecialAirNStart_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftkirbyspecialmars::ftKb_MsSpecialAirNStart_Phys(cast::<_, _, 309101>(a0)); }); let _ = melee_chara::tu::ftkirbyspecialmars::ftKb_MsSpecialAirNStart_Phys(cast::<_, _, 309101>(a0)); }));
         (*t)[193].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftKb_MsSpecialAirNStart_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftkirbyspecialmars::ftKb_MsSpecialAirNStart_Coll(cast::<_, _, 309201>(a0)); }); let _ = melee_chara::tu::ftkirbyspecialmars::ftKb_MsSpecialAirNStart_Coll(cast::<_, _, 309201>(a0)); }));
@@ -5802,6 +5969,13 @@ pub fn install_ms() {
         (*t)[20].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftKp_SpecialLw_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftkoopaspeciallw::ftKp_SpecialLw_Anim(cast::<_, _, 323701>(a0)); }); let _ = melee_chara::tu::ftkoopaspeciallw::ftKp_SpecialLw_Anim(cast::<_, _, 323701>(a0)); }));
         (*t)[20].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftKp_SpecialLw_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftkoopaspeciallw::ftKp_SpecialLw_Phys(cast::<_, _, 323801>(a0)); }); let _ = melee_chara::tu::ftkoopaspeciallw::ftKp_SpecialLw_Phys(cast::<_, _, 323801>(a0)); }));
         (*t)[20].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftKp_SpecialLw_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftkoopaspeciallw::ftKp_SpecialLw_Coll(cast::<_, _, 323901>(a0)); }); let _ = melee_chara::tu::ftkoopaspeciallw::ftKp_SpecialLw_Coll(cast::<_, _, 323901>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_018() {
+    unsafe {
+        let t = &raw mut ftkoopa::ftKp_Init_MotionStateTable;
         (*t)[20].cam_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCamera_UpdateCameraBox, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 324001>(a0)); }); let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 324001>(a0)); }));
         (*t)[21].anim_id = (melee_types::ftKp_SM_SpecialAirLw as i32 as enum_t) as _;
         (*t)[21].x4_flags = (ftkoopa::ftKp_MF_SpecialAirLw as enum_t) as _;
@@ -6090,6 +6264,13 @@ pub fn install_ms() {
                     << 24 as i32) as u32) as u32).to_be();
         (*t)[10].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftLg_SpecialAirS2_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftluigispecials::ftLg_SpecialAirS2_Anim(cast::<_, _, 338801>(a0)); }); let _ = melee_chara::tu::ftluigispecials::ftLg_SpecialAirS2_Anim(cast::<_, _, 338801>(a0)); }));
         (*t)[10].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftLg_SpecialAirS2_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftluigispecials::ftLg_SpecialAirS2_IASA(cast::<_, _, 338901>(a0)); }); let _ = melee_chara::tu::ftluigispecials::ftLg_SpecialAirS2_IASA(cast::<_, _, 338901>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_019() {
+    unsafe {
+        let t = &raw mut ftluigi::ftLg_Init_MotionStateTable;
         (*t)[10].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftLg_SpecialAirS2_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftluigispecials::ftLg_SpecialAirS2_Phys(cast::<_, _, 339001>(a0)); }); let _ = melee_chara::tu::ftluigispecials::ftLg_SpecialAirS2_Phys(cast::<_, _, 339001>(a0)); }));
         (*t)[10].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftLg_SpecialAirS2_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftluigispecials::ftLg_SpecialAirS2_Coll(cast::<_, _, 339101>(a0)); }); let _ = melee_chara::tu::ftluigispecials::ftLg_SpecialAirS2_Coll(cast::<_, _, 339101>(a0)); }));
         (*t)[10].cam_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCamera_UpdateCameraBox, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 339201>(a0)); }); let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 339201>(a0)); }));
@@ -6384,6 +6565,13 @@ pub fn install_ms() {
         (*t)[13].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftMs_SpecialS3_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftmarsspecials::ftMs_SpecialS3_Anim(cast::<_, _, 353701>(a0)); }); let _ = melee_chara::tu::ftmarsspecials::ftMs_SpecialS3_Anim(cast::<_, _, 353701>(a0)); }));
         (*t)[13].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftMs_SpecialS3_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftmarsspecials::ftMs_SpecialS3_IASA(cast::<_, _, 353801>(a0)); }); let _ = melee_chara::tu::ftmarsspecials::ftMs_SpecialS3_IASA(cast::<_, _, 353801>(a0)); }));
         (*t)[13].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftMs_SpecialS3_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftmarsspecials::ftMs_SpecialS3_Phys(cast::<_, _, 353901>(a0)); }); let _ = melee_chara::tu::ftmarsspecials::ftMs_SpecialS3_Phys(cast::<_, _, 353901>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_020() {
+    unsafe {
+        let t = &raw mut ftmars::ftMs_Init_MotionStateTable;
         (*t)[13].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftMs_SpecialS3_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftmarsspecials::ftMs_SpecialS3_Coll(cast::<_, _, 354001>(a0)); }); let _ = melee_chara::tu::ftmarsspecials::ftMs_SpecialS3_Coll(cast::<_, _, 354001>(a0)); }));
         (*t)[13].cam_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCamera_UpdateCameraBox, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 354101>(a0)); }); let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 354101>(a0)); }));
         (*t)[14].anim_id = (melee_types::ftMs_SM_SpecialS4Hi as i32 as enum_t) as _;
@@ -6655,6 +6843,13 @@ pub fn install_ms() {
         (*t)[11].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftMh_WalkWait_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftmasterhanddrill::ftMh_WalkWait_Anim(cast::<_, _, 368701>(a0)); }); let _ = melee_chara::tu::ftmasterhanddrill::ftMh_WalkWait_Anim(cast::<_, _, 368701>(a0)); }));
         (*t)[11].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftMh_WalkWait_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftmasterhanddrill::ftMh_WalkWait_IASA(cast::<_, _, 368801>(a0)); }); let _ = melee_chara::tu::ftmasterhanddrill::ftMh_WalkWait_IASA(cast::<_, _, 368801>(a0)); }));
         (*t)[11].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftMh_WalkWait_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftmasterhanddrill::ftMh_WalkWait_Phys(cast::<_, _, 368901>(a0)); }); let _ = melee_chara::tu::ftmasterhanddrill::ftMh_WalkWait_Phys(cast::<_, _, 368901>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_021() {
+    unsafe {
+        let t = &raw mut ftmasterhand::ftMh_Init_MotionStateTable;
         (*t)[11].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftMh_WalkWait_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftmasterhanddrill::ftMh_WalkWait_Coll(cast::<_, _, 369001>(a0)); }); let _ = melee_chara::tu::ftmasterhanddrill::ftMh_WalkWait_Coll(cast::<_, _, 369001>(a0)); }));
         (*t)[11].cam_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCamera_UpdateCameraBox, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 369101>(a0)); }); let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 369101>(a0)); }));
         (*t)[12].anim_id = (melee_types::ftMh_SM_WalkShoot as i32 as enum_t) as _;
@@ -6925,6 +7120,13 @@ pub fn install_ms() {
         (*t)[41].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftMh_TagCrush_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftmasterhandtagcrush::ftMh_TagCrush_Anim(cast::<_, _, 383701>(a0)); }); let _ = melee_chara::tu::ftmasterhandtagcrush::ftMh_TagCrush_Anim(cast::<_, _, 383701>(a0)); }));
         (*t)[41].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftMh_TagCrush_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftmasterhandtagcrush::ftMh_TagCrush_IASA(cast::<_, _, 383801>(a0)); }); let _ = melee_chara::tu::ftmasterhandtagcrush::ftMh_TagCrush_IASA(cast::<_, _, 383801>(a0)); }));
         (*t)[41].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftMh_TagCrush_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftmasterhandtagcrush::ftMh_TagCrush_Phys(cast::<_, _, 383901>(a0)); }); let _ = melee_chara::tu::ftmasterhandtagcrush::ftMh_TagCrush_Phys(cast::<_, _, 383901>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_022() {
+    unsafe {
+        let t = &raw mut ftmasterhand::ftMh_Init_MotionStateTable;
         (*t)[41].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftMh_TagCrush_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftmasterhandtagcrush::ftMh_TagCrush_Coll(cast::<_, _, 384001>(a0)); }); let _ = melee_chara::tu::ftmasterhandtagcrush::ftMh_TagCrush_Coll(cast::<_, _, 384001>(a0)); }));
         (*t)[41].cam_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCamera_UpdateCameraBox, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 384101>(a0)); }); let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 384101>(a0)); }));
         (*t)[42].anim_id = (melee_types::ftMh_SM_TagApplaud as i32 as enum_t) as _;
@@ -7201,6 +7403,13 @@ pub fn install_ms() {
         (*t)[2].x4_flags = (ftnana::ftPp_MF_SpecialS as enum_t) as _;
         (*t)[2].x8._x0 = ((((melee_types::FtMoveId_SpecialS as i32) << 24 as i32
                     | (1 as i32) << 23 as i32) as u32) as u32).to_be();
+    }
+}
+
+#[inline(never)]
+fn install_ms_023() {
+    unsafe {
+        let t = &raw mut ftnana::ftNn_Init_MotionStateTable;
         (*t)[2].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftPp_SpecialS1_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftpopospecials::ftPp_SpecialS1_Anim(cast::<_, _, 399001>(a0)); }); let _ = melee_chara::tu::ftpopospecials::ftPp_SpecialS1_Anim(cast::<_, _, 399001>(a0)); }));
         (*t)[2].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftPp_SpecialS1_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftpopospecials::ftPp_SpecialS1_IASA(cast::<_, _, 399101>(a0)); }); let _ = melee_chara::tu::ftpopospecials::ftPp_SpecialS1_IASA(cast::<_, _, 399101>(a0)); }));
         (*t)[2].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftPp_SpecialS1_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftpopospecials::ftPp_SpecialS1_Phys(cast::<_, _, 399201>(a0)); }); let _ = melee_chara::tu::ftpopospecials::ftPp_SpecialS1_Phys(cast::<_, _, 399201>(a0)); }));
@@ -7480,6 +7689,13 @@ pub fn install_ms() {
         (*t)[7].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftNs_SpecialNStart_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftnessspecialn::ftNs_SpecialNStart_Anim(cast::<_, _, 413701>(a0)); }); let _ = melee_chara::tu::ftnessspecialn::ftNs_SpecialNStart_Anim(cast::<_, _, 413701>(a0)); }));
         (*t)[7].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftNs_SpecialNStart_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftnessspecialn::ftNs_SpecialNStart_IASA(cast::<_, _, 413801>(a0)); }); let _ = melee_chara::tu::ftnessspecialn::ftNs_SpecialNStart_IASA(cast::<_, _, 413801>(a0)); }));
         (*t)[7].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftNs_SpecialNStart_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftnessspecialn::ftNs_SpecialNStart_Phys(cast::<_, _, 413901>(a0)); }); let _ = melee_chara::tu::ftnessspecialn::ftNs_SpecialNStart_Phys(cast::<_, _, 413901>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_024() {
+    unsafe {
+        let t = &raw mut ftness::ftNs_Init_MotionStateTable;
         (*t)[7].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftNs_SpecialNStart_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftnessspecialn::ftNs_SpecialNStart_Coll(cast::<_, _, 414001>(a0)); }); let _ = melee_chara::tu::ftnessspecialn::ftNs_SpecialNStart_Coll(cast::<_, _, 414001>(a0)); }));
         (*t)[7].cam_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCamera_UpdateCameraBox, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 414101>(a0)); }); let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 414101>(a0)); }));
         (*t)[8].anim_id = (melee_types::ftNs_SM_SpecialNHold0 as i32 as enum_t) as _;
@@ -7755,6 +7971,13 @@ pub fn install_ms() {
         (*t)[2].x4_flags = (melee_types::Ft_MF_None as enum_t) as _;
         (*t)[2].x8._x0 = ((((melee_types::FtMoveId_Default as i32) << 24 as i32)
                     as u32) as u32).to_be();
+    }
+}
+
+#[inline(never)]
+fn install_ms_025() {
+    unsafe {
+        let t = &raw mut ftpeach::ftPe_Init_MotionStateTable;
         (*t)[2].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftPe_FloatFall_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftpeachfloatfall::ftPe_FloatFall_Anim(cast::<_, _, 429001>(a0)); }); let _ = melee_chara::tu::ftpeachfloatfall::ftPe_FloatFall_Anim(cast::<_, _, 429001>(a0)); }));
         (*t)[2].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftPe_FloatFall_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftpeachfloatfall::ftPe_FloatFall_IASA(cast::<_, _, 429101>(a0)); }); let _ = melee_chara::tu::ftpeachfloatfall::ftPe_FloatFall_IASA(cast::<_, _, 429101>(a0)); }));
         (*t)[2].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftPe_FloatFall_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftpeachfloatfall::ftPe_FloatFall_Phys(cast::<_, _, 429201>(a0)); }); let _ = melee_chara::tu::ftpeachfloatfall::ftPe_FloatFall_Phys(cast::<_, _, 429201>(a0)); }));
@@ -8030,6 +8253,13 @@ pub fn install_ms() {
         (*t)[3].x8._x0 = ((((melee_types::FtMoveId_SpecialS as i32)
                     << 24 as i32) as u32) as u32).to_be();
         (*t)[3].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftPk_SpecialSHold_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftpikachuspecials::ftPk_SpecialSHold_Anim(cast::<_, _, 443901>(a0)); }); let _ = melee_chara::tu::ftpikachuspecials::ftPk_SpecialSHold_Anim(cast::<_, _, 443901>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_026() {
+    unsafe {
+        let t = &raw mut ftpichu::ftPc_Init_MotionStateTable;
         (*t)[3].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftPk_SpecialSHold_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftpikachuspecials::ftPk_SpecialSHold_IASA(cast::<_, _, 444001>(a0)); }); let _ = melee_chara::tu::ftpikachuspecials::ftPk_SpecialSHold_IASA(cast::<_, _, 444001>(a0)); }));
         (*t)[3].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftPk_SpecialSHold_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftpikachuspecials::ftPk_SpecialSHold_Phys(cast::<_, _, 444101>(a0)); }); let _ = melee_chara::tu::ftpikachuspecials::ftPk_SpecialSHold_Phys(cast::<_, _, 444101>(a0)); }));
         (*t)[3].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftPk_SpecialSHold_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftpikachuspecials::ftPk_SpecialSHold_Coll(cast::<_, _, 444201>(a0)); }); let _ = melee_chara::tu::ftpikachuspecials::ftPk_SpecialSHold_Coll(cast::<_, _, 444201>(a0)); }));
@@ -8305,6 +8535,13 @@ pub fn install_ms() {
         (*t)[8].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftPk_SpecialAirSHold_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftpikachuspecials::ftPk_SpecialAirSHold_IASA(cast::<_, _, 458701>(a0)); }); let _ = melee_chara::tu::ftpikachuspecials::ftPk_SpecialAirSHold_IASA(cast::<_, _, 458701>(a0)); }));
         (*t)[8].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftPk_SpecialAirSHold_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftpikachuspecials::ftPk_SpecialAirSHold_Phys(cast::<_, _, 458801>(a0)); }); let _ = melee_chara::tu::ftpikachuspecials::ftPk_SpecialAirSHold_Phys(cast::<_, _, 458801>(a0)); }));
         (*t)[8].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftPk_SpecialAirSHold_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftpikachuspecials::ftPk_SpecialAirSHold_Coll(cast::<_, _, 458901>(a0)); }); let _ = melee_chara::tu::ftpikachuspecials::ftPk_SpecialAirSHold_Coll(cast::<_, _, 458901>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_027() {
+    unsafe {
+        let t = &raw mut ftpikachu::ftPk_Init_MotionStateTable;
         (*t)[8].cam_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCamera_UpdateCameraBox, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 459001>(a0)); }); let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 459001>(a0)); }));
         (*t)[9].anim_id = (melee_types::ftPk_SM_SpecialS1 as i32 as enum_t) as _;
         (*t)[9].x4_flags = (ftpikachu::ftPk_MF_SpecialAirS as enum_t) as _;
@@ -8584,6 +8821,13 @@ pub fn install_ms() {
                     << 24 as i32) as u32) as u32).to_be();
         (*t)[14].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftPp_SpecialAirHiStart_1_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftpopospecialhi::ftPp_SpecialAirHiStart_1_Anim(cast::<_, _, 473801>(a0)); }); let _ = melee_chara::tu::ftpopospecialhi::ftPp_SpecialAirHiStart_1_Anim(cast::<_, _, 473801>(a0)); }));
         (*t)[14].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftPp_SpecialAirHiStart_1_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftpopospecialhi::ftPp_SpecialAirHiStart_1_IASA(cast::<_, _, 473901>(a0)); }); let _ = melee_chara::tu::ftpopospecialhi::ftPp_SpecialAirHiStart_1_IASA(cast::<_, _, 473901>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_028() {
+    unsafe {
+        let t = &raw mut ftpopo::ftPp_Init_MotionStateTable;
         (*t)[14].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftPp_SpecialAirHiStart_1_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftpopospecialhi::ftPp_SpecialAirHiStart_1_Phys(cast::<_, _, 474001>(a0)); }); let _ = melee_chara::tu::ftpopospecialhi::ftPp_SpecialAirHiStart_1_Phys(cast::<_, _, 474001>(a0)); }));
         (*t)[14].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftPp_SpecialAirHiStart_1_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftpopospecialhi::ftPp_SpecialAirHiStart_1_Coll(cast::<_, _, 474101>(a0)); }); let _ = melee_chara::tu::ftpopospecialhi::ftPp_SpecialAirHiStart_1_Coll(cast::<_, _, 474101>(a0)); }));
         (*t)[14].cam_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCamera_UpdateCameraBox, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 474201>(a0)); }); let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 474201>(a0)); }));
@@ -8801,6 +9045,13 @@ pub fn install_ms() {
         (*t)[4].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_JumpAerialF1_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_JumpAerialF1::ftCo_JumpAerialF1_IASA(cast::<_, _, 481101>(a0)); }); let _ = melee_fighter::tu::ftCo_JumpAerialF1::ftCo_JumpAerialF1_IASA(cast::<_, _, 481101>(a0)); }));
         (*t)[4].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_JumpAerialF1_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_JumpAerialF1::ftCo_JumpAerialF1_Phys(cast::<_, _, 481201>(a0)); }); let _ = melee_fighter::tu::ftCo_JumpAerialF1::ftCo_JumpAerialF1_Phys(cast::<_, _, 481201>(a0)); }));
         (*t)[4].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_JumpAerialF1_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_JumpAerialF1::ftCo_JumpAerialF1_Coll(cast::<_, _, 481301>(a0)); }); let _ = melee_fighter::tu::ftCo_JumpAerialF1::ftCo_JumpAerialF1_Coll(cast::<_, _, 481301>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_029() {
+    unsafe {
+        let t = &raw mut ftpurin::ftPr_Init_MotionStateTable;
         (*t)[4].cam_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCamera_UpdateCameraBox, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 481401>(a0)); }); let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 481401>(a0)); }));
         (*t)[5].anim_id = (melee_types::ftPr_SM_SpecialNStartR as i32 as enum_t) as _;
         (*t)[5].x4_flags = (ftpurin::ftPr_MF_SpecialN as enum_t) as _;
@@ -9137,6 +9388,13 @@ pub fn install_ms() {
         (*t)[0].x4_flags = (melee_types::Ft_MF_None as enum_t) as _;
         (*t)[0].x8._x0 = ((((melee_types::FtMoveId_Default as i32) << 24 as i32
                     | (1 as i32) << 22 as i32) as u32) as u32).to_be();
+    }
+}
+
+#[inline(never)]
+fn install_ms_030() {
+    unsafe {
+        let t = &raw mut ftsandbag::ftSb_Init_MotionStateTable;
         (*t)[0].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftSb_WaitReverse_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftsandbag::ftSb_WaitReverse_Anim(cast::<_, _, 496401>(a0)); }); let _ = melee_chara::tu::ftsandbag::ftSb_WaitReverse_Anim(cast::<_, _, 496401>(a0)); }));
         (*t)[0].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftSb_WaitReverse_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftsandbag::ftSb_WaitReverse_IASA(cast::<_, _, 496501>(a0)); }); let _ = melee_chara::tu::ftsandbag::ftSb_WaitReverse_IASA(cast::<_, _, 496501>(a0)); }));
         (*t)[0].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftSb_WaitReverse_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftsandbag::ftSb_WaitReverse_Phys(cast::<_, _, 496601>(a0)); }); let _ = melee_chara::tu::ftsandbag::ftSb_WaitReverse_Phys(cast::<_, _, 496601>(a0)); }));
@@ -9409,6 +9667,13 @@ pub fn install_ms() {
         (*t)[5].x4_flags = (ftyoshi::ftYs_MF_SpecialN as enum_t) as _;
         (*t)[5].x8._x0 = ((((melee_types::FtMoveId_SpecialN as i32)
                     << 24 as i32) as u32) as u32).to_be();
+    }
+}
+
+#[inline(never)]
+fn install_ms_031() {
+    unsafe {
+        let t = &raw mut ftyoshi::ftYs_Init_MotionStateTable;
         (*t)[5].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftYs_SpecialN1_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftyoshispecialn::ftYs_SpecialN1_Anim(cast::<_, _, 511401>(a0)); }); let _ = melee_chara::tu::ftyoshispecialn::ftYs_SpecialN1_Anim(cast::<_, _, 511401>(a0)); }));
         (*t)[5].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftYs_SpecialN1_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftyoshispecialn::ftYs_SpecialN1_Phys(cast::<_, _, 511501>(a0)); }); let _ = melee_chara::tu::ftyoshispecialn::ftYs_SpecialN1_Phys(cast::<_, _, 511501>(a0)); }));
         (*t)[5].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftYs_SpecialN1_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftyoshispecialn::ftYs_SpecialN1_Coll(cast::<_, _, 511601>(a0)); }); let _ = melee_chara::tu::ftyoshispecialn::ftYs_SpecialN1_Coll(cast::<_, _, 511601>(a0)); }));
@@ -9692,6 +9957,13 @@ pub fn install_ms() {
         (*t)[10].x4_flags = (ftzelda::ftZd_MF_SpecialHi as enum_t) as _;
         (*t)[10].x8._x0 = ((((melee_types::FtMoveId_SpecialHi as i32)
                     << 24 as i32) as u32) as u32).to_be();
+    }
+}
+
+#[inline(never)]
+fn install_ms_032() {
+    unsafe {
+        let t = &raw mut ftzelda::ftZd_Init_MotionStateTable;
         (*t)[10].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftZd_SpecialHi_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftzeldaspecialhi::ftZd_SpecialHi_Anim(cast::<_, _, 526401>(a0)); }); let _ = melee_chara::tu::ftzeldaspecialhi::ftZd_SpecialHi_Anim(cast::<_, _, 526401>(a0)); }));
         (*t)[10].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftZd_SpecialHi_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftzeldaspecialhi::ftZd_SpecialHi_IASA(cast::<_, _, 526501>(a0)); }); let _ = melee_chara::tu::ftzeldaspecialhi::ftZd_SpecialHi_IASA(cast::<_, _, 526501>(a0)); }));
         (*t)[10].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftZd_SpecialHi_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_chara::tu::ftzeldaspecialhi::ftZd_SpecialHi_Phys(cast::<_, _, 526601>(a0)); }); let _ = melee_chara::tu::ftzeldaspecialhi::ftZd_SpecialHi_Phys(cast::<_, _, 526601>(a0)); }));
@@ -9982,6 +10254,13 @@ pub fn install_ms() {
         (*t)[25].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_Jump_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_Jump::ftCo_Jump_IASA(cast::<_, _, 539901>(a0)); }); let _ = melee_fighter::tu::ftCo_Jump::ftCo_Jump_IASA(cast::<_, _, 539901>(a0)); }));
         (*t)[25].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_Jump_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_Jump::ftCo_Jump_Phys(cast::<_, _, 540001>(a0)); }); let _ = melee_fighter::tu::ftCo_Jump::ftCo_Jump_Phys(cast::<_, _, 540001>(a0)); }));
         (*t)[25].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_Jump_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_Jump::ftCo_Jump_Coll(cast::<_, _, 540101>(a0)); }); let _ = melee_fighter::tu::ftCo_Jump::ftCo_Jump_Coll(cast::<_, _, 540101>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_033() {
+    unsafe {
+        let t = &raw mut ftmotionstates::ftData_MotionStateList;
         (*t)[25].cam_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCamera_UpdateCameraBox, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 540201>(a0)); }); let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 540201>(a0)); }));
         (*t)[26].anim_id = (melee_types::ftCo_SM_JumpB as i32 as enum_t) as _;
         (*t)[26].x4_flags = (ftmotionstates::ftCo_MF_Jump as enum_t) as _;
@@ -10261,6 +10540,13 @@ pub fn install_ms() {
                     << 24 as i32
                     | (1 as i32) << 23 as i32) as u32) as u32).to_be();
         (*t)[56].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_AttackHi3_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_AttackHi3::ftCo_AttackHi3_Anim(cast::<_, _, 555101>(a0)); }); let _ = melee_fighter::tu::ftCo_AttackHi3::ftCo_AttackHi3_Anim(cast::<_, _, 555101>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_034() {
+    unsafe {
+        let t = &raw mut ftmotionstates::ftData_MotionStateList;
         (*t)[56].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_AttackHi3_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_AttackHi3::ftCo_AttackHi3_IASA(cast::<_, _, 555201>(a0)); }); let _ = melee_fighter::tu::ftCo_AttackHi3::ftCo_AttackHi3_IASA(cast::<_, _, 555201>(a0)); }));
         (*t)[56].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_AttackHi3_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_AttackHi3::ftCo_AttackHi3_Phys(cast::<_, _, 555301>(a0)); }); let _ = melee_fighter::tu::ftCo_AttackHi3::ftCo_AttackHi3_Phys(cast::<_, _, 555301>(a0)); }));
         (*t)[56].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_AttackHi3_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_AttackHi3::ftCo_AttackHi3_Coll(cast::<_, _, 555401>(a0)); }); let _ = melee_fighter::tu::ftCo_AttackHi3::ftCo_AttackHi3_Coll(cast::<_, _, 555401>(a0)); }));
@@ -10539,6 +10825,13 @@ pub fn install_ms() {
         (*t)[86].x8._x0 = ((((melee_types::FtMoveId_Default as i32) << 24 as i32)
                     as u32) as u32).to_be();
         (*t)[86].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_Damage_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_Damage::ftCo_Damage_Anim(cast::<_, _, 570101>(a0)); }); let _ = melee_fighter::tu::ftCo_Damage::ftCo_Damage_Anim(cast::<_, _, 570101>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_035() {
+    unsafe {
+        let t = &raw mut ftmotionstates::ftData_MotionStateList;
         (*t)[86].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_Damage_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_Damage::ftCo_Damage_IASA(cast::<_, _, 570201>(a0)); }); let _ = melee_fighter::tu::ftCo_Damage::ftCo_Damage_IASA(cast::<_, _, 570201>(a0)); }));
         (*t)[86].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_Damage_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_Damage::ftCo_Damage_Phys(cast::<_, _, 570301>(a0)); }); let _ = melee_fighter::tu::ftCo_Damage::ftCo_Damage_Phys(cast::<_, _, 570301>(a0)); }));
         (*t)[86].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_Damage_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_Damage::ftCo_Damage_Coll(cast::<_, _, 570401>(a0)); }); let _ = melee_fighter::tu::ftCo_Damage::ftCo_Damage_Coll(cast::<_, _, 570401>(a0)); }));
@@ -10809,6 +11102,13 @@ pub fn install_ms() {
         (*t)[116].x8._x0 = ((((melee_types::FtMoveId_Default as i32) << 24 as i32)
                     as u32) as u32).to_be();
         (*t)[116].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_ItemThrow_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_ItemThrow::ftCo_ItemThrow_Anim(cast::<_, _, 585101>(a0)); }); let _ = melee_fighter::tu::ftCo_ItemThrow::ftCo_ItemThrow_Anim(cast::<_, _, 585101>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_036() {
+    unsafe {
+        let t = &raw mut ftmotionstates::ftData_MotionStateList;
         (*t)[116].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_ItemThrow_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_ItemThrow::ftCo_ItemThrow_IASA(cast::<_, _, 585201>(a0)); }); let _ = melee_fighter::tu::ftCo_ItemThrow::ftCo_ItemThrow_IASA(cast::<_, _, 585201>(a0)); }));
         (*t)[116].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_ItemThrow_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_ItemThrow::ftCo_ItemThrow_Phys(cast::<_, _, 585301>(a0)); }); let _ = melee_fighter::tu::ftCo_ItemThrow::ftCo_ItemThrow_Phys(cast::<_, _, 585301>(a0)); }));
         (*t)[116].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_HeavyThrow_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_ItemThrow::ftCo_HeavyThrow_Coll(cast::<_, _, 585401>(a0)); }); let _ = melee_fighter::tu::ftCo_ItemThrow::ftCo_HeavyThrow_Coll(cast::<_, _, 585401>(a0)); }));
@@ -11103,6 +11403,13 @@ pub fn install_ms() {
         (*t)[146].x8._x0 = ((((melee_types::FtMoveId_Parasol as i32) << 24 as i32
                     | (1 as i32) << 23 as i32) as u32) as u32).to_be();
         (*t)[146].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_ItemParasolFallSpecial_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_ItemParasolFallSpecial::ftCo_ItemParasolFallSpecial_Anim(cast::<_, _, 600101>(a0)); }); let _ = melee_fighter::tu::ftCo_ItemParasolFallSpecial::ftCo_ItemParasolFallSpecial_Anim(cast::<_, _, 600101>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_037() {
+    unsafe {
+        let t = &raw mut ftmotionstates::ftData_MotionStateList;
         (*t)[146].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_ItemParasolFallSpecial_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_ItemParasolFallSpecial::ftCo_ItemParasolFallSpecial_IASA(cast::<_, _, 600201>(a0)); }); let _ = melee_fighter::tu::ftCo_ItemParasolFallSpecial::ftCo_ItemParasolFallSpecial_IASA(cast::<_, _, 600201>(a0)); }));
         (*t)[146].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_ItemParasolFallSpecial_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_ItemParasolFallSpecial::ftCo_ItemParasolFallSpecial_Phys(cast::<_, _, 600301>(a0)); }); let _ = melee_fighter::tu::ftCo_ItemParasolFallSpecial::ftCo_ItemParasolFallSpecial_Phys(cast::<_, _, 600301>(a0)); }));
         (*t)[146].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_ItemParasolFallSpecial_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_ItemParasolFallSpecial::ftCo_ItemParasolFallSpecial_Coll(cast::<_, _, 600401>(a0)); }); let _ = melee_fighter::tu::ftCo_ItemParasolFallSpecial::ftCo_ItemParasolFallSpecial_Coll(cast::<_, _, 600401>(a0)); }));
@@ -11387,6 +11694,13 @@ pub fn install_ms() {
         (*t)[176].x8._x0 = ((((melee_types::FtMoveId_Default as i32) << 24 as i32)
                     as u32) as u32).to_be();
         (*t)[176].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_LiftWalk_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_Lift::ftCo_LiftWalk_Anim(cast::<_, _, 615101>(a0)); }); let _ = melee_fighter::tu::ftCo_Lift::ftCo_LiftWalk_Anim(cast::<_, _, 615101>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_038() {
+    unsafe {
+        let t = &raw mut ftmotionstates::ftData_MotionStateList;
         (*t)[176].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_LiftWalk_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_Lift::ftCo_LiftWalk_IASA(cast::<_, _, 615201>(a0)); }); let _ = melee_fighter::tu::ftCo_Lift::ftCo_LiftWalk_IASA(cast::<_, _, 615201>(a0)); }));
         (*t)[176].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_LiftWalk_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_Lift::ftCo_LiftWalk_Phys(cast::<_, _, 615301>(a0)); }); let _ = melee_fighter::tu::ftCo_Lift::ftCo_LiftWalk_Phys(cast::<_, _, 615301>(a0)); }));
         (*t)[176].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_LiftWalk_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_Lift::ftCo_LiftWalk_Coll(cast::<_, _, 615401>(a0)); }); let _ = melee_fighter::tu::ftCo_Lift::ftCo_LiftWalk_Coll(cast::<_, _, 615401>(a0)); }));
@@ -11658,6 +11972,13 @@ pub fn install_ms() {
         (*t)[206].x8._x0 = ((((melee_types::FtMoveId_Default as i32) << 24 as i32)
                     as u32) as u32).to_be();
         (*t)[206].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_ShieldBreakFall_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_ShieldBreakFall::ftCo_ShieldBreakFall_Anim(cast::<_, _, 630101>(a0)); }); let _ = melee_fighter::tu::ftCo_ShieldBreakFall::ftCo_ShieldBreakFall_Anim(cast::<_, _, 630101>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_039() {
+    unsafe {
+        let t = &raw mut ftmotionstates::ftData_MotionStateList;
         (*t)[206].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_ShieldBreakFall_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_ShieldBreakFall::ftCo_ShieldBreakFall_IASA(cast::<_, _, 630201>(a0)); }); let _ = melee_fighter::tu::ftCo_ShieldBreakFall::ftCo_ShieldBreakFall_IASA(cast::<_, _, 630201>(a0)); }));
         (*t)[206].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_ShieldBreakFall_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_ShieldBreakFall::ftCo_ShieldBreakFall_Phys(cast::<_, _, 630301>(a0)); }); let _ = melee_fighter::tu::ftCo_ShieldBreakFall::ftCo_ShieldBreakFall_Phys(cast::<_, _, 630301>(a0)); }));
         (*t)[206].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_ShieldBreakFall_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_ShieldBreakFall::ftCo_ShieldBreakFall_Coll(cast::<_, _, 630401>(a0)); }); let _ = melee_fighter::tu::ftCo_ShieldBreakFall::ftCo_ShieldBreakFall_Coll(cast::<_, _, 630401>(a0)); }));
@@ -11936,6 +12257,13 @@ pub fn install_ms() {
         (*t)[238].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_Rebound_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_Rebound::ftCo_Rebound_Anim(cast::<_, _, 644901>(a0)); }); let _ = melee_fighter::tu::ftCo_Rebound::ftCo_Rebound_Anim(cast::<_, _, 644901>(a0)); }));
         (*t)[238].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_Rebound_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_Rebound::ftCo_Rebound_IASA(cast::<_, _, 645001>(a0)); }); let _ = melee_fighter::tu::ftCo_Rebound::ftCo_Rebound_IASA(cast::<_, _, 645001>(a0)); }));
         (*t)[238].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_Rebound_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_Rebound::ftCo_Rebound_Phys(cast::<_, _, 645101>(a0)); }); let _ = melee_fighter::tu::ftCo_Rebound::ftCo_Rebound_Phys(cast::<_, _, 645101>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_040() {
+    unsafe {
+        let t = &raw mut ftmotionstates::ftData_MotionStateList;
         (*t)[238].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_Rebound_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_Rebound::ftCo_Rebound_Coll(cast::<_, _, 645201>(a0)); }); let _ = melee_fighter::tu::ftCo_Rebound::ftCo_Rebound_Coll(cast::<_, _, 645201>(a0)); }));
         (*t)[238].cam_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCamera_UpdateCameraBox, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 645301>(a0)); }); let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 645301>(a0)); }));
         (*t)[239].anim_id = (melee_types::ftCo_SM_ThrownF as i32 as enum_t) as _;
@@ -12206,6 +12534,13 @@ pub fn install_ms() {
         (*t)[268].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_Shouldered_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_Shouldered::ftCo_Shouldered_Anim(cast::<_, _, 659901>(a0)); }); let _ = melee_fighter::tu::ftCo_Shouldered::ftCo_Shouldered_Anim(cast::<_, _, 659901>(a0)); }));
         (*t)[268].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_Shouldered_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_Shouldered::ftCo_Shouldered_IASA(cast::<_, _, 660001>(a0)); }); let _ = melee_fighter::tu::ftCo_Shouldered::ftCo_Shouldered_IASA(cast::<_, _, 660001>(a0)); }));
         (*t)[268].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_Shouldered_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_Shouldered::ftCo_Shouldered_Phys(cast::<_, _, 660101>(a0)); }); let _ = melee_fighter::tu::ftCo_Shouldered::ftCo_Shouldered_Phys(cast::<_, _, 660101>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_041() {
+    unsafe {
+        let t = &raw mut ftmotionstates::ftData_MotionStateList;
         (*t)[268].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_Shouldered_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_Shouldered::ftCo_Shouldered_Coll(cast::<_, _, 660201>(a0)); }); let _ = melee_fighter::tu::ftCo_Shouldered::ftCo_Shouldered_Coll(cast::<_, _, 660201>(a0)); }));
         (*t)[268].cam_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCamera_UpdateCameraBox, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 660301>(a0)); }); let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 660301>(a0)); }));
         (*t)[269].anim_id = (melee_types::ftCo_SM_ShoulderedWalkFast as i32 as enum_t) as _;
@@ -12476,6 +12811,13 @@ pub fn install_ms() {
         (*t)[298].anim_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_DamageSongWait_Anim, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_DamageSong::ftCo_DamageSongWait_Anim(cast::<_, _, 674901>(a0)); }); let _ = melee_fighter::tu::ftCo_DamageSong::ftCo_DamageSongWait_Anim(cast::<_, _, 674901>(a0)); }));
         (*t)[298].input_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_DamageSongWait_IASA, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_DamageSong::ftCo_DamageSongWait_IASA(cast::<_, _, 675001>(a0)); }); let _ = melee_fighter::tu::ftCo_DamageSong::ftCo_DamageSongWait_IASA(cast::<_, _, 675001>(a0)); }));
         (*t)[298].phys_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_DamageSongWait_Phys, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_DamageSong::ftCo_DamageSongWait_Phys(cast::<_, _, 675101>(a0)); }); let _ = melee_fighter::tu::ftCo_DamageSong::ftCo_DamageSongWait_Phys(cast::<_, _, 675101>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_042() {
+    unsafe {
+        let t = &raw mut ftmotionstates::ftData_MotionStateList;
         (*t)[298].coll_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCo_DamageSongWait_Coll, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftCo_DamageSong::ftCo_DamageSongWait_Coll(cast::<_, _, 675201>(a0)); }); let _ = melee_fighter::tu::ftCo_DamageSong::ftCo_DamageSongWait_Coll(cast::<_, _, 675201>(a0)); }));
         (*t)[298].cam_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCamera_UpdateCameraBox, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 675301>(a0)); }); let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 675301>(a0)); }));
         (*t)[299].anim_id = (melee_types::ftCo_SM_FuraSleepEnd as i32 as enum_t) as _;
@@ -12766,6 +13108,13 @@ pub fn install_ms() {
                     as u32) as u32).to_be();
         (*t)[333].anim_cb = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_fighter::tu::ftco_800c7590::ftco_capture_leadead_anim(cast::<_, _, 690001>(a0)); }));
         (*t)[333].input_cb = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_fighter::tu::ftco_800c7590::ftco_capture_leadead_iasa(cast::<_, _, 690101>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_ms_043() {
+    unsafe {
+        let t = &raw mut ftmotionstates::ftData_MotionStateList;
         (*t)[333].phys_cb = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_fighter::tu::ftco_800c7590::ftco_capture_leadead_phys(cast::<_, _, 690201>(a0)); }));
         (*t)[333].coll_cb = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_fighter::tu::ftco_800c7590::ftco_capture_leadead_coll(cast::<_, _, 690301>(a0)); }));
         (*t)[333].cam_cb = Some(crate::cabi::c1(|a0| unsafe { melee_core::referee_native!(ftCamera_UpdateCameraBox, [R(a0, "HSD_GObj")], v, { let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 690401>(a0)); }); let _ = melee_fighter::tu::ftcamera::ftCamera_UpdateCameraBox(cast::<_, _, 690401>(a0)); }));

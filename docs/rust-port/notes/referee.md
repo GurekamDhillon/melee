@@ -579,3 +579,126 @@ are counted only where `first_hard` is numeric.
 All 1,556 rows are identical in status, first divergence and first_hard, so nothing regressed. That is the
 expected outcome: everything this lane added is either behind the referee feature (it compiles to nothing without
 it) or in the shared remap / layout code that the m-ex guest also uses.
+
+### 10.6 Big Blue hard desync, v320 ...12d593 (2026-11-28, port/bigblue2332)
+
+**Symptom.** slpcheck first diverges at frame 2332: port 1, falling (Fall, 29), lands on car line 156 (map joint 25)
+in the engine, while the console keeps falling.
+
+**Ruling out the collision code.** On the engine's state, retail ftCo_Fall_Coll lands too: all 15 checkable calls in
+2317..2332 match, and the landing call reaches ft_80082B1C. So the car under the fighter was in the wrong place.
+
+**Car tree, referee'd live.** grBigBlue_801EF424 and its callees 801ECB50, 801ED694, 801EDF44, 801EE398 and 801EEF00
+are now live hooks. Two engine bugs turned up:
+1. **grBigBlue_801ED694**, the else branch of the heading convergence. Retail is `fmsubs`, then a separate `fmuls`
+   and `fadds` (801EDDEC..801EDDF4). The port fused the last step into `fmadds`, which put rotation.z 1 ULP off from
+   referee frame 10.
+2. **grBigBlue_801ECB50** was missing its "find closest car" block (the C's inlined grBigBlue_FindClosestCar: the
+   nearest active lane goes to state 10, and lanes leaving on its near side go to state 4). In the C, its `rlwimi`
+   state inserts sit under `#ifdef MUST_MATCH`, so the PC build never changes the state, and the port followed the
+   C. At referee frame 2361 (slippi 2238), retail put lane 0 in state 10; the engine kept it in state 6.
+
+After both fixes, the 3 Big Blue replays match end to end: lunar2 ...72a57258 (was 459), v320 ...daec8 (was 2229)
+and ...12d593 (was 2332).
+
+**Referee changes** (feature `referee` only):
+- **Car buffers.** car.ranks is mapped as raw bytes in place. car.collision_jobjs is a read-only table of joint
+  handles, reached through a ptr_override on Ground+0xC8.
+- **Lane status union.** The car lane status union (`grBigBlue_CarLane_x0`) now picks its bitfield-byte member.
+  The u16 word view read the state from the wrong byte, which gave false mismatches on every call.
+- **mpColl statics.** mpColl_80458810, 804D6488 and 804D648C are synced. 804D64A0..A8 (fn and gobj pointers that
+  retail writes before it reads them) are guest scratch.
+- **Other globals.** grDynamicAttr_804D6960 is mapped as a read-only head handle. fn_801E8560 and fn_801EF60C (the
+  joint callbacks) map by retail address. lbl_803E2DFC (the car joint ids) is in CONST_DATA.
+- **Labelling.** A "rust wrote X" label inside Big Blue's GroundVars is resolved through the union's first member
+  (x0_s), so it can name a GC offset 0x10 below the real one.
+
+**Open lead, not resolved.** From referee frame 2625 (slippi 2502), one mpCheckMultiple call (joint 49, line 374,
+x 202.6), made from grBigBlue_801EC58C for a car lane, hits in Rust but not in retail. The retail trace shows
+mpCheckFloor walking the joint list without testing joint 49's lines (a bounding or joint-flag decision). After it,
+lane 3's direction bit differs. No fighter state in the 3 replays depends on it. It could be a referee mapping
+artifact in the joint list or a real mpLib difference.
+
+### 10.7 Step-5 triage (2026-11-28, port/refstep5)
+
+The about 45 step-5 mismatches (10.5) were triaged on 13 tier-1 replays: a greedy cover of all 26 characters from
+regress.tsv rows with status `match` (ext 1, hero 6, lunar2 6; the laptop's set). Each was run with `slpcheck --full`
+and MELEE_REFEREE_NATIVE (MAX 2000), using the replay's own Gecko list. One engine bug (the command slots); the rest
+are referee mapping artifacts. Before → after, on the same 13 replays (fast build, `--features referee`):
+
+| | functions compared | mismatching functions | mismatched calls / compared |
+|---|---:|---:|---:|
+| port/refbreadth (7a9885d87) | 981 | 36 | 2,316 / 1.93 M |
+| port/refstep5 | 982 | 10 | 87 / 1.95 M |
+
+**Engine bug: the CommandInfo loop / subroutine slots** (lbcommand.c Command_03..06, lbcommand.rs `er`).
+- The console keeps `event_return[k]` as word k at +0x10 + 4k: 5 slots in the 0x24-byte record, and 6 in a
+  ColorOverlay before x28_colanim.
+- Natively the slots were pointer-wide (8 bytes at +0x18 + 8k). Slot 4 left the record: the fighter's
+  x3E4_fighterCmdScript ran into the x408 overlay. A ColorOverlay's slot 5 was its x28_colanim, which retail reaches
+  only at slot 6.
+- The referee showed it as Fighter_procAnim's Fighter+0x428 (retail -1 in x408.x20, a loop count Rust kept in x24).
+- Fix: u32 slots from event_return. A record now holds 8 slots, a ColorOverlay 10, at least the console's 5 / 6. No
+  gen.rs change and no hash field.
+- Test: tests/lbcommand_raw.rs `nested_loops_keep_the_console_slots`. It now also runs on Linux.
+- port/refstep5b: refstep5's `slot_of` asserted that a cursor is below 4 GiB. m-ex / Akaneia streams are not always
+  in a raw archive image, and 23 hero replays panicked there. Now a cursor below 4 GiB is still its own 32-bit
+  address, the guest's value. Any other cursor is a handle 1..=0xFFFF into `HIGH_CURSORS`, an append-only, lock-free
+  table of full native addresses; no mapping can sit below 64 KiB, so the range tells the two apart. Command_04 /
+  Command_06 read slots through `cursor_of`. A handle stays valid for the whole process, so a rollback that rewinds a
+  slot always resolves it. The referee and the m-ex guest see a handle, not an address, in a slot that holds such a
+  cursor; the DOL referee's vanilla streams are all below 4 GiB. Tests: the `*_above_4_gib*` cases in lbcommand_raw.rs
+  (loops, a subroutine into a low stream, handle stability, full depth in a ColorOverlay and in a CommandInfo).
+  Bound: 0xFFFF distinct high cursor addresses per process. A new one past that gets the sentinel 0 (a null cursor:
+  the script ends, as after Command_00). This is logged once and never panics. Test: lbcommand_high_limit.rs.
+
+**Referee artifacts, fixed in the mapping:**
+- **Item_ItemVars by kind** (Item+0xe78: the Fox SpecialN* / ThrowHi Anim; linkhookshot / samusgrapple.x14 in
+  CatchPull_Anim). `referee_item_vars.rs` is generated by `gen_item_vars.py`. Each kind's state-table TU names its
+  member; 171 kinds are covered.
+- **Fighter_MotionVars by the running function.** `referee_mv_views.rs` (`gen_mv_views.py`) lists the view and member
+  that each function's Rust port accesses. Examples:
+  - ftKp_SpecialHi_Anim steps `mv.co.walk` in Bowser's own state;
+  - ftCo_8008DCE0 writes `mv.co.damage` before the damage state;
+  - ftFx_SpecialAirSStart_Enter writes SpecialS from Fall_IASA, before Fighter_ChangeMotionState.
+
+  When the table has no entry, the pick goes by the code's TU (splits.txt: ftCommon or a character), then by the motion
+  state. A named ftCommon member maps its scalars at their native offsets.
+- **Nested union by access width** (ftCa_SpecialAirHi_IASA mv+0x2). ftCaptain_MotionVars' first member is a float.
+  The byte store is specialhi's bitfield byte. This applies only with a host pick, so the m-ex guest is unchanged.
+- **Command slots** in remap (CommandInfo / ColorOverlay GC 0x10 + 4k map to native u32 word k). Cursors (`CmdUnion`
+  / `u32` pointees in an archive image) map raw at their own address.
+- **Callback identity** (shield_hit_cb in GuardSetOff_Anim, Fighter+0x21ec in Dash / Walk / FallAerial_IASA,
+  reflect_hit_cb in Zelda SpecialN). A retail code address maps through fn_native to the bridge's GOBJ_FN entry, while
+  Rust stores its TU's own fn. When both resolve to the same retail name (`code_name`), it counts as a match.
+
+**Checked, not a difference:**
+- **ftCo_CliffWait_Phys / ftCa_SpecialHiThrow0_Phys (Fighter+0x80 / 0xb0).** ftCo_CliffWait_Phys matched all 1,816
+  of its compared calls. ftCo_CliffCatch_Phys's retail code uses `fmadds` for cur_pos.x, as the port does.
+  ftCa_SpecialHiThrow0_Phys (a successful Falcon Dive grab) was not reached in these 13 replays, so it stays open
+  for a replay that has one.
+- **lbColl_8000805C / HSD_JObjSetupMatrixSub.** All compared calls matched: 22,378 and 22,841.
+
+**Artifacts kept, not fixed:**
+- ftDrawCommon_80080E18 x221F_b0 (10.5).
+- grStadium_801D2344 (Ground+0xf0 / 0x100). The Stadium display gobj uses `u.stadium` and `u.display` on one gobj, so
+  no member pick fits.
+- **Callback identity, half fixed.** The retail side now resolves (for example ftPk_SpecialN_80124DC8 for
+  Fighter+0x21ec in ftCo_Dash_IASA). Rust's stored pointer is a C-ABI shim with no symbol, so `code_name` cannot
+  name it. Calls left: Dash / Walk / FallAerial_IASA, GuardSetOff_Anim, Zelda SpecialN / SpecialAirN (13 in all).
+  `MELEE_REFEREE_FNLOG=1` prints both sides.
+- **ftCo_8008EC90 Fighter+0x2384 / 0x2386** (18 calls, one lunar2 replay). This is the replay's PreventWobbling
+  Gecko code (slippi-codes.md row 29): it keeps its counters in mv+0x44 / +0x46. The port keeps them in its own
+  `WOBBLE` table (ftCo_Damage.rs `wobble_check`), so Rust writes none there.
+- **ftCo_ThrowB_Anim mv+0x18 / 0x1c and ftCo_8008EC90 mv+0x8.** 2 calls each, Rust-only writes; not traced.
+
+**Open lead (not sim).** ftCo_8008EC90 shows "rust wrote _StaticPlayer+0xb2c", 2 to 4 per replay. The address is
+StaleMoveTable.x904[91], a bonus counter. Retail's pl_80040270 takes no branch there (kb 123.6 < 150). Which Rust
+store lands there was not found. Slippi checksums and the replays are unaffected.
+
+**Regression check.**
+- The 4 main goldens, synctest and the audio check pass (gate.sh RELEASE=1; its semantics lint and snapguard cannot
+  run on the laptop).
+- 25 tier-1 replays (the 13 above, 6 v320, 6 rec1128) were run with the release build: all match.
+- The full regress.tsv sweep is the desktop's.
+

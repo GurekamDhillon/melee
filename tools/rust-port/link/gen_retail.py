@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate rust/melee_link/src/retail.rs: the per-character static initialiser tables of ftdata.c.
+"""Generate rust/melee_link_retail/src/retail.rs: the per-character static initialiser tables of ftdata.c.
 
 The C fills `ftData_OnLoad[]`, `ftData_SpecialS[]`, ... (one slot per fighter kind, 33 retail rows) with static
 initialisers.  The native `melee_fighter::tu::ftdata` statics start empty, so the engine calls `install_retail()`
@@ -16,11 +16,12 @@ Usage: gen_retail.py            (from anywhere)
 import os, re, sys, collections
 sys.path.insert(0, os.path.dirname(__file__))
 import gen_link as g
+from chunk_install import chunk  # one inference context per <=150 closures (notes/buildspeed.md)
 
 C2R = os.path.join(g.RUST, 'melee_fighter', 'src', 'c2r', 'ft', 'ftdata.rs')
 TU = os.path.join(g.RUST, 'melee_fighter', 'src', 'tu', 'ftdata.rs')
-OUT = os.path.join(g.RUST, 'melee_link', 'src', 'retail.rs')
-UNRES = os.path.join(g.RUST, 'melee_link', 'retail_unresolved.txt')
+OUT = os.path.join(g.RUST, 'melee_link_retail', 'src', 'retail.rs')
+UNRES = os.path.join(g.RUST, 'melee_link_retail', 'retail_unresolved.txt')
 
 STATIC_RE = re.compile(r'(?m)^[ \t]*pub\s+static\s+(?:mut\s+)?(\w+)\s*:')
 
@@ -214,7 +215,7 @@ class Gen:
                 'use crate::cast;', '',
                 '/// ftdata.c\'s static initialisers (the per-kind tables of the 33 retail rows). Call once at boot.',
                 'pub fn install_retail() {', '    unsafe {'] + ['    ' + l for l in self.out] + ['    }', '}', '']
-        open(OUT, 'w', newline='\n').write('\n'.join(text))
+        open(OUT, 'w', newline='\n').write(chunk('\n'.join(text), 'install_retail'))
         open(UNRES, 'w', newline='\n').write('\n'.join(sorted(set(self.unres))) + '\n')
         print(f'{len(self.out)} lines, {len(set(self.unres))} unresolved')
 

@@ -198,5 +198,7 @@ pub fn lb_sqrtf_fp(x: f32) -> f32 {
 pub fn asinf_fp(x: f32) -> f32 {
     melee_core::ct!("asinf_fp");
     melee_core::referee_leaf!(asinf, [F(x)], f, asinf_fp(x));
-    atanf_fp(x * lb_sqrtf_fp(-fmadds(x, x, -1.0)))
+    // retail asinf: `fnmsubs f1, f31, f31, f0` (1 - x*x), lb_sqrtf, then `fmuls f1, f31, f1`: frA = x, so a NaN x
+    // wins over lb_sqrtf's NaN constant (7FFFFFFF); `x * s` let LLVM pick the constant (lbtu_lbtrigf op 2 case 81)
+    atanf_fp(melee_core::fp::fmuls(x, lb_sqrtf_fp(melee_core::fp::fnmsubs(x, x, 1.0))))
 }

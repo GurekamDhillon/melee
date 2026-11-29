@@ -435,6 +435,9 @@ pub struct RbSession<G: RbGame> {
     conf_seen: (i32, Option<std::time::Instant>),
     /// The link's ping (ms), set by the driver each tick (0: unknown): the stall log names it.
     pub link_ping_ms: u32,
+    /// The start hold in progress (the peer's first inputs not yet in): since when. Host-side display state only
+    /// (the wait screen, [`RbSession::start_wait`]); nothing simulated, hashed or timed reads it.
+    start_wait_since: Option<std::time::Instant>,
     stalls_logged: u32,
     hring: [(i32, u32); RING],
     hlog_next: i32,
@@ -514,6 +517,7 @@ impl<G: RbGame> RbSession<G> {
             stall_detail: (None, 0),
             conf_seen: (i32::MIN, None),
             link_ping_ms: 0,
+            start_wait_since: None,
             stalls_logged: 0,
             hring: [(i32::MIN, 0); RING],
             hlog_next: FIRST,
@@ -576,6 +580,7 @@ impl<G: RbGame> RbSession<G> {
         self.epoch += 1;
         self.wait_ticks = 0;
         self.stall_run = (0, 0, 0);
+        self.start_wait_since = None;
         self.in_match = scene_kind == 2;
         if self.in_match {
             self.opened = false;
@@ -605,6 +610,11 @@ impl<G: RbGame> RbSession<G> {
     }
     pub fn epoch(&self) -> i32 {
         self.epoch
+    }
+    /// How long the match start has been held waiting for the peer's first inputs (None: not holding). For the
+    /// host's wait screen only: reading it changes nothing.
+    pub fn start_wait(&self) -> Option<std::time::Duration> {
+        self.start_wait_since.map(|t| t.elapsed())
     }
     pub fn rollbacks(&self) -> i32 {
         self.stats.rollbacks
@@ -1072,6 +1082,7 @@ impl<G: RbGame> RbSession<G> {
             let why = if n - conf > self.cfg.maxb { if conf <= FIRST + self.cfg.delay - 1 { 3 } else { 1 } } else { 2 };
             if why == 3 {
                 self.stats.start_hold += 1;
+                self.start_wait_since.get_or_insert_with(std::time::Instant::now);
             } else {
                 self.stats.stall_ticks += 1;
             }
@@ -1084,10 +1095,14 @@ impl<G: RbGame> RbSession<G> {
         } else if self.start_hold && n == FIRST + 1 {
             self.plan.new_frame = false;
             self.stats.start_hold += 1;
+            self.start_wait_since.get_or_insert_with(std::time::Instant::now);
         } else if self.wait_ticks > 0 && frame >= FIRST {
             self.wait_ticks -= 1;
             self.plan.new_frame = false;
             self.stats.waits += 1;
+        }
+        if self.plan.new_frame {
+            self.start_wait_since = None;
         }
         if self.plan.new_frame && self.stall_run.1 > 0 {
             // a stall run ended: where, how long, and why (the first 40 runs; the count is in the stats)

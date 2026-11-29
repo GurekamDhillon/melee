@@ -1615,7 +1615,7 @@ pub unsafe extern "C" fn Ground_801C1CD0(gobj: *mut HSD_GObj) {
     ext::grMaterial_801C9698(gobj);
     ext::mpColl_804D64AC += 1;
     if let Some(f) = (*gp).x8_callback {
-        f(gobj);
+        melee_core::referee_call_dyn!(f as usize, [R(gobj, "HSD_GObj")], v, f(gobj));
     }
 }
 
@@ -1625,7 +1625,7 @@ pub unsafe extern "C" fn Ground_801C1D38(gobj: *mut HSD_GObj) {
     melee_core::ct!("Ground_801C1D38");
     let gp = (*gobj).user_data as *mut Ground;
     if let Some(f) = (*gp).xC_callback {
-        f(gobj);
+        melee_core::referee_call_dyn!(f as usize, [R(gobj, "HSD_GObj")], v, f(gobj));
     }
 }
 
@@ -3713,7 +3713,7 @@ pub unsafe extern "C" fn Ground_801C4A08(gobj: *mut HSD_GObj) {
     if !gp.is_null() {
         let map_id = (*gp).map_id as i32;
         if let Some(f) = (*gp).x1C_callback {
-            f(gobj);
+            melee_core::referee_call_dyn!(f as usize, [R(gobj, "HSD_GObj")], v, f(gobj));
         }
         // Fountain's platform grounds carry map_id -1 (seen tearing it down mid-match, stage_hop): the C reads
         // the word before map_gobjs[0], which is never this gobj, so an out-of-range id clears nothing.
@@ -4472,7 +4472,7 @@ pub unsafe fn ground_801c1d38(gobj: *mut HSD_GObj) {
     melee_core::ct!("ground_801c1d38");
     let gp = (*gobj).user_data as *mut Ground;
     if let Some(cb) = (*gp).xC_callback {
-        cb(gobj);
+        melee_core::referee_call_dyn!(cb as usize, [R(gobj, "HSD_GObj")], v, cb(gobj));
     }
 }
 

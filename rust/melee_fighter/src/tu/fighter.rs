@@ -2007,6 +2007,9 @@ static mut CSTICK_COMBO_WAS_HELD: bool = false;
 /// `Fighter_procInput` (proc 3): read this frame's input into the fighter.
 pub unsafe fn Fighter_procInput(g: G) {
     melee_core::ct!("Fighter_procInput");
+    // DOL referee (feature `referee`): retail Fighter_procInput, with UCF 0.84's Pad Buffer + 1.0 Cardinals
+    // (C2 8006B460) when the guest list carries it (slippi-codes.md code 4)
+    melee_core::referee_native!(Fighter_procInput, [R(g, "HSD_GObj")], v, Fighter_procInput(g));
     use ext as e;
     let fp = fpm(g);
     if fp.is_sleeping() != 0 {
@@ -3353,7 +3356,7 @@ pub unsafe fn RB_NeutralHash() -> u32 {
             let stocks = ext::Player_GetStocks(fp.player_idx as i32);
             let cpu = ext::ftCo_IsCpuControlled(fp);
             let w = nh_fighter(fp, i * 2 + j, stocks, cpu);
-            if let Ok(v) = std::env::var("MELEE_NH_DUMP") { if v.parse::<i32>().ok() == Some(i * 2 + j) { eprintln!("NHD {}", melee_types::neutral_hash::nh_dump(fp, i * 2 + j, stocks)); } }
+            if let Some(v) = melee_core::env_i32!("MELEE_NH_DUMP") { if v == i * 2 + j { eprintln!("NHD {}", melee_types::neutral_hash::nh_dump(fp, i * 2 + j, stocks)); } }
             nh_out[(4 + i * 2 + j) as usize] = w;
             h = nh_mix(h, w);
         }

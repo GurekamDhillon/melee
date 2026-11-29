@@ -814,3 +814,27 @@ still matches the console.
 
 `tools/mex-import/tests/remap.rs` `rewrite_matches_gc_bytes` fails at Fighter +0x230b on rust-port 5a57933f3, with and without
 these changes (not this lane's).
+
+### 10.10 grStadium_801D4548 "rust wrote Ground+0xe8, retail did not" (2026-11-29, port/psfreeze)
+
+After R3 (FN_ShouldRecord returns 0), grStadium_801D4548 went from 0 to 8,000 compared calls, and all 8,000 mismatched with
+"rust wrote Ground+0xe8, retail did not". Two things were behind it:
+
+- **Mapping (every PS replay).** `gen_gr_views.py` skips grStadium_801D4548, because the function names both
+  grStadium_GroundVars and grStadium_Display (only for `Ground_GetMapGObj(1)->u.display.xF4` in the
+  `Stage_80225194() == 0xF0` branch). Ground.u therefore stays on the word mapping, and native u.stadium.xD8 (the
+  transformation countdown, native u+0x24) is reported as GC 0xC4+0x24 = 0xE8. On an unfrozen replay (hero
+  Game_20251031T214231), retail's own reads land on the wrong bytes: `lha r0,0xDC(r31)` at 801D45C8 read 0x0E76, so
+  `cmplwi 6` went to the epilogue (801D4FD8), and retail never ran its state machine. With the view picked
+  (`("grStadium_801D4548", "grStadium_GroundVars")`, tested locally): 6,986 / 6,988 match, 606 not checkable (datfiles .data
+  in case 0's file load). The 2 left (frames 3795 / 5925) are case 2's call to grStadium_801D2528 on the monitor gobj.
+  That gobj's u.display stays on the word mapping on purpose (code 26, 10.8). Filed as S1 in ctl/referee_requests.md.
+- **Engine (frozen PS with the 3.5+ list; 6 of the 209 Stadium rows).** Slippi's IngameCheckIfFrozen (C2 801D457C:
+  `bl gm_8018841C`; if 0, `lbz r3` of its own toggle byte, which the replay's list carries as 01) replaces the training test. With
+  `bne 801D4FD8`, a frozen stadium returns before the 0xF0 test and the case dispatch: 71 retail instructions, nothing
+  written (trace, hero Game_20260801T230103). The port entered case 0, decremented xD8, and then returned on
+  Slippi_FrozenStadium. That is the older FreezePokemon behaviour (04 801D45FC, whose `b 0x9dc` comes after the decrement).
+  Fixed: grStadium_801D4548 returns at entry when `ps_freeze_at_entry() && Slippi_FrozenStadium()`. After the fix:
+  7,416 / 7,416 match. Harmless before the fix: xD8 is read only by grStadium_801D4548's own cases 0/3/4/5, which a frozen
+  stadium never reaches. It is not in NHV1 (fighters and items only) and not in the camera, platform layout or
+  monitor code. No replay changed (209 Stadium rows, full sweep).

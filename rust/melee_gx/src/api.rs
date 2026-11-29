@@ -1739,13 +1739,14 @@ impl Gx {
     }
     pub fn load_pos_mtx_imm(&mut self, m: &[[f32; 4]; 3], id: u32) {
         assert!(id <= GX_PNMTX9, "invalid pn mtx {id}");
-        self.w8(0x10);
-        self.w32((id * 4) | 0xB0000);
-        for r in m {
-            for &x in r {
-                self.wf32(x);
-            }
+        // one write of the whole command (the same bytes as w8 + w32 + 12 x wf32): one capacity check, not 14
+        let mut b = [0u8; 1 + 4 + 48];
+        b[0] = 0x10;
+        b[1..5].copy_from_slice(&((id * 4) | 0xB0000).to_be_bytes());
+        for (i, &x) in m.iter().flatten().enumerate() {
+            b[5 + i * 4..9 + i * 4].copy_from_slice(&x.to_bits().to_be_bytes());
         }
+        self.wdata(&b);
     }
     pub fn load_pos_mtx_indx(&mut self, idx: u16, id: u32) {
         self.w8(GX_LOAD_INDX_A);
@@ -1754,13 +1755,14 @@ impl Gx {
     }
     pub fn load_nrm_mtx_imm(&mut self, m: &[[f32; 4]; 3], id: u32) {
         assert!(id <= GX_PNMTX9, "invalid pn mtx {id}");
-        self.w8(0x10);
-        self.w32((id * 3 + 0x400) | 0x80000);
-        for r in m {
-            for &x in &r[..3] {
-                self.wf32(x);
-            }
+        // one write of the whole command (the same bytes as w8 + w32 + 9 x wf32)
+        let mut b = [0u8; 1 + 4 + 36];
+        b[0] = 0x10;
+        b[1..5].copy_from_slice(&((id * 3 + 0x400) | 0x80000).to_be_bytes());
+        for (i, &x) in m.iter().flat_map(|r| &r[..3]).enumerate() {
+            b[5 + i * 4..9 + i * 4].copy_from_slice(&x.to_bits().to_be_bytes());
         }
+        self.wdata(&b);
     }
     /// `GXAuroraLoadPalette(n, key, data)` (the PC matrix palette, GX_AURORA_LOAD_PALETTE): `n` slots of 24 floats
     /// (position 3x4 rows, then normal 3x4 rows). Until [`Gx::end_palette`], a triangle draw whose PNMTXIDX is DIRECT

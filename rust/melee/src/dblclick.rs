@@ -104,7 +104,7 @@ pub fn say(msg: &str) {
 
 /// The native "open file" dialog for the disc image. None when cancelled (or off Windows / dialogs disabled).
 #[cfg(windows)]
-fn pick_disc() -> Option<PathBuf> {
+pub(crate) fn pick_disc() -> Option<PathBuf> {
     use windows_sys::Win32::UI::Controls::Dialogs::{GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST, OPENFILENAMEW};
     if dialogs_off() {
         return None;
@@ -126,7 +126,7 @@ fn pick_disc() -> Option<PathBuf> {
     Some(PathBuf::from(String::from_utf16_lossy(&buf[..n])))
 }
 #[cfg(not(windows))]
-fn pick_disc() -> Option<PathBuf> {
+pub(crate) fn pick_disc() -> Option<PathBuf> {
     None
 }
 
@@ -154,6 +154,10 @@ pub fn prepare() -> Outcome {
     let log = exe.join(LOG_FILE);
     if std::fs::metadata(&log).is_ok_and(|m| m.len() > LOG_ROLL_BYTES) {
         let _ = std::fs::rename(&log, exe.join("melee.old.log"));
+    }
+    // the setup window (setup_window.rs): shows the choices, writes them to settings.txt / iso-path.txt below
+    if let Some(stop) = crate::setup_window::choose(&exe) {
+        return stop;
     }
     // settings.txt first (it never overrides the real environment), then the defaults for what is still unset
     if let Ok(t) = std::fs::read_to_string(exe.join(SETTINGS_FILE)) {
@@ -203,7 +207,9 @@ pub fn prepare() -> Outcome {
         say(&format!("This disc image can't be played: {one}. Delete {ISO_FILE} next to melee.exe to pick another one. Log: {log_at}"));
         return Outcome::Stop(4);
     }
-    Outcome::Play(["play", "--slp", "auto", "--slippi-menus", "on", "--iso"].iter().map(|s| s.to_string()).chain([iso_s]).collect())
+    // replays: `--slp auto` unless the setup window's MELEE_SLP_RECORD says otherwise (play reads it then)
+    let slp: &[&str] = if std::env::var_os("MELEE_SLP_RECORD").is_some() { &[] } else { &["--slp", "auto"] };
+    Outcome::Play(["play"].iter().chain(slp).chain(&["--slippi-menus", "on", "--iso"]).map(|s| s.to_string()).chain([iso_s]).collect())
 }
 
 /// After the game: a failure exit gets one plain message saying where the log is.

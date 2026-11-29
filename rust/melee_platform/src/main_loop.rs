@@ -1292,9 +1292,24 @@ mod ygwin {
     }
 }
 
+thread_local! {
+    static EVENT_LOOP: std::cell::RefCell<Option<EventLoop<()>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The process's winit event loop (winit allows one per process): made on first use and kept, so a window run
+/// before the game (the bin's setup window) and the game's own window share it (`run_app_on_demand`).
+pub fn with_event_loop<R>(f: impl FnOnce(&mut EventLoop<()>) -> R) -> Result<R, winit::error::EventLoopError> {
+    EVENT_LOOP.with(|c| {
+        let mut slot = c.borrow_mut();
+        if slot.is_none() {
+            *slot = Some(EventLoop::new()?);
+        }
+        Ok(f(slot.as_mut().expect("event loop")))
+    })
+}
+
 /// Open a window and run until it closes or the game quits. Returns (ticks run, ticks dropped).
 pub fn run_windowed<G: Game>(game: G, pads: PadSystem, cfg: WindowConfig) -> Result<(u64, u64), winit::error::EventLoopError> {
-    let el = EventLoop::new()?;
     let hud_on = cfg.overlay || env_bool("MELEE_OVERLAY").unwrap_or(false);
     let mut app = App {
         game,
@@ -1369,7 +1384,11 @@ pub fn run_windowed<G: Game>(game: G, pads: PadSystem, cfg: WindowConfig) -> Res
         app.interp = true;
         app.game.set_interp(true);
     }
-    el.run_app(&mut app)?;
+    // run_app is run_app_on_demand on Windows / X11 / Wayland; on demand, the loop survives for reuse
+    with_event_loop(|el| {
+        use winit::platform::run_on_demand::EventLoopExtRunOnDemand;
+        el.run_app_on_demand(&mut app)
+    })??;
     melee_core::frameprof::finish();
     if let Some(f) = app.trace.as_mut() {
         use std::io::Write;

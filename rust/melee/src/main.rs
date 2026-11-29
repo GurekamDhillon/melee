@@ -39,6 +39,7 @@ mod card_import;
 mod nucleus;
 mod settings_overlay;
 mod settings_window;
+mod setup_window;
 mod port_ini;
 mod crash;
 mod hang;

@@ -1945,7 +1945,7 @@ pub fn play(args: &[String]) -> ExitCode {
         // `--slp FILE|auto`: Slippi export. Live only when nothing rolls back; otherwise from the .mrpl playback (play_net).
         // MELEE_SLP_RECORD=<file> (the C build's recording variable) is the same export when --slp is not given: Game Start,
         // Frame Start, Pre-Frame, Post-Frame, Frame Bookend, Game End and metadata, so the file plays in Slippi Dolphin.
-        if let Some(spec) = get("--slp").or_else(|| std::env::var("MELEE_SLP_RECORD").ok().filter(|s| !s.is_empty())) {
+        if let Some(spec) = get("--slp").or_else(|| std::env::var("MELEE_SLP_RECORD").ok().filter(|s| !matches!(s.trim().to_ascii_lowercase().as_str(), "" | "0" | "off" | "no"))) {
             if slippi_wire && net.is_some() {
                 // the Slippi-wire match (the online select's): recorded live from its confirmed frames, as Slippi Dolphin
                 // records an online game; no --record needed (the select's relaunch drops it)

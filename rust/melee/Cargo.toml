@@ -49,6 +49,13 @@ miniz_oxide = "0.8"
 png = "0.18"
 # live_out.rs: the relay upgrade's Ed25519 signature (the bracket API's request signing) and its nonce
 ring = "0.17"
+# setup_window.rs: the setup window a bare `melee` shows (egui on the engine's winit 0.30 / wgpu 27; no default
+# fonts: it draws with melee_gx's bundled Inter)
+egui = { version = "0.33.3", default-features = false }
+egui-wgpu = { version = "0.33.3", default-features = false }
+egui-winit = { version = "0.33.3", default-features = false, features = ["clipboard", "wayland", "x11"] }
+wgpu = "27"
+pollster = "0.4"
 
 [target.'cfg(windows)'.dependencies]
 # dblclick.rs: the disc image's open-file dialog, message boxes and the console detach (the version melee_data and melee_platform use)

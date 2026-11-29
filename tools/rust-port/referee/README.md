@@ -6,6 +6,7 @@ result bits. They settle "what does the console do" for instruction-level semant
 
     bash tools/rust-port/referee/run.sh nanprobe [OUT]    # NaN propagation, default NaN, fnmsubs, frsp
     bash tools/rust-port/referee/run.sh intprobe [OUT]    # fctiwz, slw/srw/sraw, divw/divwu edge cases
+    bash tools/rust-port/referee/run.sh nanprobe2 [OUT]   # frsqrte/fres/fsel/fctiwz specials, double and ps invalid ops
 
 Needs clang and ld.lld (PowerPC target), `dolphin-emu`, and `xvfb-run` (package `xorg-server-xvfb`). Dolphin only boots
 headless under Xvfb; `QT_QPA_PLATFORM=offscreen` starts but never runs the game. `run.sh` uses batch mode (`-b -v Null`), a private
@@ -37,3 +38,9 @@ nanprobe rows (QP 7FC00000, QN FFC00000, QP1 7FC00001, SP 7F800001 signalling):
 
 `melee_core::fp::tests::gekko_nan_rules` pins rows 21-27. NaN does not occur in normal play; these matter for the C oracles
 (which feed NaN on purpose) and for any NaN that would reach the NHV1 hash.
+
+nanprobe2 (2026-11-28, docs/rust-port/notes/nan.md): frsqrte(-1) 7ff80000.., frsqrte(+-0) +-inf, frsqrte(-QNaN) kept;
+fres(0) +inf; fdivs 1/0 +inf, inf/inf and -0/0 7fc00000; double fsub inf-inf, fmul 0*inf, fdiv 0/0, fmadd 0*inf+1 all
+7ff80000..; frsp of that 7fc00000; fsel(NaN) selects frB; fnabs(QP) and fneg(default NaN) fff80000..; fctiwz of +-NaN
+80000000, 1e10 7fffffff, -1e10 80000000; PSVECNormalize's tail on a zero vector 7fc00000 in every component; ps_mul 0*inf
+and ps_sub inf-inf 7ff80000... The Gekko default NaN is positive everywhere; pinned by melee_runtime/tests/nan_rules.rs.

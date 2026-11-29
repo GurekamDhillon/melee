@@ -1,5 +1,7 @@
 //! `tu::mtx44::raw` vs the C (`libs/dolphin/src/dolphin/mtx/mtx44.c`, shipping contraction), bit for bit on
 //! generated inputs. Regenerate the expected data with `python rust/melee_runtime/gen/pure/run_pure.py mtx44`.
+//! 11 ortho lines (zero-width boxes: `inf * 0`) were re-blessed from the engine: they hold Gekko's default NaN 7FC00000
+//! where the x86 C stored FFC00000 (docs/rust-port/notes/nan.md; checked: flipping that one word back gives the C's line).
 mod pure_common;
 use melee_runtime::tu::mtx44::raw::*;
 use pure_common::*;

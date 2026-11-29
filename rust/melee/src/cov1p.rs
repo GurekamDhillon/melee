@@ -240,7 +240,7 @@ fn frame_post_hook() {
         }
         line.push('\n');
         let _ = r.out.write_all(line.as_bytes());
-        if std::env::var_os("MELEE_ENGINE_ITEMS").is_some() {
+        if melee_core::env_flag!("MELEE_ENGINE_ITEMS") {
             // the live items' hashed fields (the C side: a MELEE_SNAP_DUMP snapshot of the same frame)
             unsafe {
                 let mut g = *melee_runtime::tu::gobj_native::HSD_GObjPLinkHead.add(melee_types::HSD_GOBJ_PLINK_ITEM as usize);

@@ -242,9 +242,9 @@ def main():
     L.insert(9, f"sim view (render and audio families dropped): {len(sim)} functions, {sc:,} calls; checked {len(sm)} = "
                 f"{100 * len(sm) / len(sim):.2f}% unweighted, {100 * sum(r['calls'] for r in sm) / sc:.2f}% call-weighted")
     # bulk-hook reach: executed, unchecked functions that one table-driven hook would cover
-    rs_ms = open(os.path.join(ROOT, "rust/melee_link/src/retail_ms.rs"), encoding="utf-8").read()
+    rs_ms = open(os.path.join(ROOT, "rust/melee_link_retail/src/retail_ms.rs"), encoding="utf-8").read()
     ms = set(re.findall(r"tu::[A-Za-z0-9_]+::([A-Za-z0-9_]+)\(cast", rs_ms))
-    rs_it = open(os.path.join(ROOT, "rust/melee_link/src/retail_it.rs"), encoding="utf-8").read()
+    rs_it = open(os.path.join(ROOT, "rust/melee_link_retail/src/retail_it.rs"), encoding="utf-8").read()
     itl = set(re.findall(r"tu::[A-Za-z0-9_]+::([A-Za-z0-9_]+)\(", rs_it))
     ist = set()
     for p in glob.glob(os.path.join(ROOT, "rust/melee_items/src/tu/*.rs")):

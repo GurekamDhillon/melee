@@ -15,6 +15,7 @@ melee_chara.workspace = true
 melee_items.workspace = true
 melee_modes.workspace = true
 melee_link_abi.workspace = true
+melee_link_retail.workspace = true
 melee_link_p0.workspace = true
 melee_link_p1.workspace = true
 melee_link_p2.workspace = true
@@ -24,7 +25,7 @@ melee_link_p5.workspace = true
 
 [features]
 # the DOL referee: every MotionState callback checked against retail main.dol (retail_ms.rs)
-referee = ["melee_core/referee"]
+referee = ["melee_core/referee", "melee_link_retail/referee"]
 
 [lints]
 workspace = true

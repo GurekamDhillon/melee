@@ -25096,9 +25096,15 @@ const _: () = assert!(core::mem::size_of::<ftCommon_MotionVars_capturelikelike>(
 #[repr(C, align(8))]
 #[derive(Clone, Copy)]
 pub struct ftCommon_MotionVars_mushroom {
+    /// at native 0, as unk_800D2890.x0 (fn_800D2890 stores the callback through that view); its 8 bytes cover the
+    /// C's x0 and x4 words
     pub x0: HSD_GObjEvent,
-    pub x4: HSD_GObjEvent,
     pub x8: i32,
+    /// native only (gen/native_unions.py): GC 0xC..0x68 belong to the walk / common views (walk's scale pair at
+    /// 0xC / 0x10, common.x14..x58), which the Kinoko states use beside these fields
+    pub _views: [u32; 23],
+    /// native only (gen/native_unions.py): past common's native end (0x68)
+    pub x4: HSD_GObjEvent,
 }
 impl ftCommon_MotionVars_mushroom { /// All-zero value (every generated record is plain data: null pointers, None fns). 
     #[inline] pub fn zeroed() -> Self { unsafe { core::mem::zeroed() } } }
@@ -25125,7 +25131,10 @@ impl GcLayout for ftCommon_MotionVars_mushroom {
         GcField::new("x8", 0x8, 4, "int"),
     ];
 }
-const _: () = assert!(core::mem::size_of::<ftCommon_MotionVars_mushroom>() == 24);
+const _: () = assert!(core::mem::size_of::<ftCommon_MotionVars_mushroom>() == 112);
+const _: () = assert!(core::mem::offset_of!(ftCommon_MotionVars_mushroom, x8) == 8);
+const _: () = assert!(core::mem::offset_of!(ftCommon_MotionVars_mushroom, x4) == 0x68);
+const _: () = assert!(core::mem::offset_of!(ftCommon_MotionVars_walk, middle_anim_frame) == 0xC);
 
 /// C `ftCommon_MotionVars_barrel` (src/melee/ft/kinds/ftCommon/types.h:379); GameCube size 0xC, align 4.
 #[repr(C, align(8))]

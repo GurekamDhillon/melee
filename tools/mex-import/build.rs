@@ -34,6 +34,15 @@ fn native(gen: &Path) -> String {
             cur = if ident(id) { recs.push((id.to_string(), vec![])); Some(recs.len() - 1) } else { None };
             continue;
         }
+        // a record whose GcDecode is hand-written (melee_types/src/decode.rs: HSD_Joint, HSD_RObjDesc, HSD_PObjDesc,
+        // FtPartsDesc, HSD_CObjDesc) decodes its plain fields in gen.rs's `impl X { fn gc_decode_fields }`: those
+        // fields, the tag-selected union left out. Without them `*mut HSD_Joint` had no pointee record and every
+        // guest load of one faulted (UnkStageDat_x8_t.joint in grDatFiles_801C6330).
+        if let Some(r) = l.strip_prefix("impl ").and_then(|r| r.split_once(" { #[allow(unused_variables")) {
+            let id = r.0.trim();
+            cur = if ident(id) && !recs.iter().any(|x| x.0 == id) { recs.push((id.to_string(), vec![])); Some(recs.len() - 1) } else { None };
+            continue;
+        }
         if let Some(r) = l.strip_prefix("impl GcLayout for ") {
             layout_for = Some(r.trim_end_matches(" {").trim().to_string());
             continue;
@@ -68,12 +77,68 @@ fn native(gen: &Path) -> String {
             }
             continue;
         }
+        // a counted pointer decode (`{ let n = ..; v.f = d.ptr_array::<T>(at + 0xN, n) as *mut T; }`: UnkStageDat's
+        // unk0..unk28 tables, HSD_Spline.cv, _HSD_TexAnim.imagetbl, ...; 27 fields): the field, typed by its cast.
+        // Without it the field was missing from the layout and a guest load there read the padding's zero: retail
+        // grDatFiles_801C6330 read map_head's unk8 table as NULL and faulted at +0x9C (Slippi code 19 under
+        // grLast_8021AAB0, Pokemon Stadium's stageGObj3/4_GObjProc through Ground_UpdateMapColl).
+        if let Some((field, r)) = rest.split_once(" = d.ptr_array::<") {
+            let Some((_, r)) = r.split_once(">(at + 0x") else { continue };
+            let Some((off, r)) = r.split_once(", n) as ") else { continue };
+            let (Ok(off), ty) = (u32::from_str_radix(off, 16), r.trim().trim_end_matches('}').trim().trim_end_matches(';').trim()) else { continue };
+            let fields = &mut recs[ci].1;
+            if !fields.iter().any(|f| f.0 == field) && ty.starts_with('*') {
+                fields.push((field.to_string(), ty.to_string(), off));
+            }
+            continue;
+        }
         let Some((field, rest)) = rest.split_once(" = <") else { continue };
         let Some((ty, rest)) = rest.split_once(" as GcDecode>::gc_decode(d, at + 0x") else { continue };
         let Some(off) = rest.split(')').next().and_then(|h| u32::from_str_radix(h, 16).ok()) else { continue };
         let fields = &mut recs[ci].1;
         if !fields.iter().any(|f| f.0 == field) {
             fields.push((field.to_string(), ty.to_string(), off));
+        }
+    }
+    // A code-pointer field typed inline (`pub x10: Option<unsafe extern "C" fn(*mut Item_GObj)>`, itLinkHookshot_ItemVars
+    // and itSamusGrapple_ItemVars' state callback) has no GcDecode line, so it was missing from the native layout and a
+    // guest load or store there fell on the word mapping (retail stored a code address, Rust a native fn pointer:
+    // every itLinkhookshot / itSamusgrapple Phys check mismatched). Its GcField entry gives the GC offset; it maps as a
+    // pointer (Kind::Ptr, fn_guest / fn_native) like the typedef'd callbacks.
+    {
+        let mut fnf: HashMap<String, std::collections::HashSet<String>> = HashMap::new();
+        let mut cur_s: Option<String> = None;
+        let mut lay: Option<String> = None;
+        for l in src.lines() {
+            if let Some(r) = l.strip_prefix("pub struct ") {
+                cur_s = Some(r.trim_end_matches(" {").trim().to_string());
+                continue;
+            }
+            if l.starts_with('}') {
+                cur_s = None;
+            }
+            if let Some(sn) = &cur_s {
+                if let Some((f, t)) = l.trim().strip_prefix("pub ").and_then(|r| r.split_once(": ")) {
+                    if t.starts_with("Option<unsafe extern \"C\" fn(") {
+                        fnf.entry(sn.clone()).or_default().insert(f.trim().to_string());
+                    }
+                }
+            }
+            if let Some(r) = l.strip_prefix("impl GcLayout for ") {
+                lay = Some(r.trim_end_matches(" {").trim().to_string());
+                continue;
+            }
+            let (Some(id), Some(r)) = (&lay, l.trim().strip_prefix("GcField::new(\"")) else { continue };
+            let Some((f, r)) = r.split_once("\", 0x") else { continue };
+            let Some(off) = r.split(',').next().and_then(|h| u32::from_str_radix(h, 16).ok()) else { continue };
+            if !fnf.get(id).is_some_and(|s| s.contains(f)) {
+                continue;
+            }
+            if let Some(rec) = recs.iter_mut().find(|r| r.0 == *id) {
+                if !rec.1.iter().any(|x| x.0 == f) {
+                    rec.1.push((f.to_string(), "HSD_GObjEvent".to_string(), off));
+                }
+            }
         }
     }
     // A union's other members follow its decoded one, at GC offset 0 (`remap::Layouts::locate` takes the first that

@@ -153,6 +153,7 @@ unsafe fn item(gobj: *mut HSD_GObj) -> *mut Item {
 pub unsafe extern "C" fn it_8026F3AC() -> ItemKind {
     core::hint::black_box(0xCB4DA560u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8026F3AC");
+    melee_core::referee_native!(it_8026F3AC, [], i, it_8026F3AC()); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026C75C(&raw mut ext::it_804A0E50)
 }
 
@@ -172,6 +173,7 @@ pub unsafe extern "C" fn it_8026F3D4_check_kind(_ip: *mut Item, it_kind: ItemKin
 pub unsafe extern "C" fn it_8026F3D4(item_gobj: *mut HSD_GObj, arg1: *mut it_8026F3D4_arg1_t, num: i32, arg3: i32) -> i32 {
     core::hint::black_box(0x8C5590F8u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8026F3D4");
+    melee_core::referee_native!(it_8026F3D4, [R(item_gobj, "HSD_GObj"), R(arg1, "it_8026F3D4_arg1_t"), I(num), I(arg3)], i, it_8026F3D4(item_gobj, arg1, num, arg3)); // referee: entry hook (gen_entry_hooks.py)
     let mut sp30: [ItemKind; 8] = [0; 8];
     let mut sp24 = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     let mut spawned_item_gobj: *mut HSD_GObj = null_mut();
@@ -221,6 +223,7 @@ pub unsafe extern "C" fn it_8026F3D4(item_gobj: *mut HSD_GObj, arg1: *mut it_802
 pub unsafe extern "C" fn it_8026F53C(item_gobj: *mut HSD_GObj, vel: *mut Vec3, chk: i32) {
     core::hint::black_box(0x17EAA380u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8026F53C");
+    melee_core::referee_native!(it_8026F53C, [R(item_gobj, "HSD_GObj"), P(vel, 12), I(chk)], v, it_8026F53C(item_gobj, vel, chk)); // referee: entry hook (gen_entry_hooks.py)
     let item = item(item_gobj);
     if chk == 0 {
         (*vel).x = (*ext::it_804D6D28).x54_float * (2.0 * (ext::HSD_Randf() - 0.5));
@@ -317,6 +320,7 @@ pub unsafe extern "C" fn it_8026F7C8(arg0: *mut Vec3, vel: *mut Vec3, chk: i32) 
 pub unsafe extern "C" fn it_8026F8B4(item_gobj: *mut HSD_GObj, arg1: *mut Vec3, arg2: *mut Vec3, chk: i32) -> i32 {
     core::hint::black_box(0xBC39F837u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8026F8B4");
+    melee_core::referee_native!(it_8026F8B4, [R(item_gobj, "HSD_GObj"), P(arg1, 12), P(arg2, 12), I(chk)], i, it_8026F8B4(item_gobj, arg1, arg2, chk)); // referee: entry hook (gen_entry_hooks.py)
     if ext::gm_8016B0B4() == 0 {
         return 0;
     }

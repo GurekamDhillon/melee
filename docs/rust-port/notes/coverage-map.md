@@ -660,3 +660,55 @@ characters. The S lines are the ones agg.py reads; there was no count pass, so t
 |---|---:|---:|---:|---:|
 | step 6 (7a9885d87) | 981 | 36 | 945 | 2,316 of 1.93 M |
 | step 7: item / mv views, command slots, callbacks | 982 | 10 | 972 | 87 of 1.95 M |
+
+## 8. Breadth lane 2 (2026-11-29, port/refbreadth2): moveset items, legal stages, collision and hit, per family
+
+**Denominators (a new count pass; the desktop's covmap data was deleted).** The cov build (build_cov.sh, `--features
+referee`, ff8ac338b plus this lane's hooks) over 1,060 replays: the covmap pick regenerated on the laptop (same 156
+replays and 148 content elements as section 1; its first 52 are the referee set) plus the tier-1 online set (v320,
+the hero rows with vanilla characters and stages, lunar2: 1,045 replays). Names and counts only:
+`docs/rust-port/notes/data/covmap_counts.tsv` (calls per retail function over all 1,060 and over the 1,045), and
+`~/melee_out/covmap/{all,online,subset52}/count/all.tsv` on the laptop.
+
+**Referee pass.** The same 52 subset replays, replay's own Gecko list, MELEE_REFEREE_MAX 2000, before = the rust-port
+ff8ac338b referee build, after = port/refbreadth2 33aad0c9c (51 of 52 reports: lunar2 6ab9717e crashed in a watched-record
+snapshot; fixed after the pass, referee.md 10.8). Families by the function's retail TU: items = it/ core + it/kinds;
+stages = gr/; collision + hit = mp/, ftcoll, lbcollision, itcoll / itgroundcoll / itmaplib, ithitbox, ftCo_Damage;
+other = everything else; render and audio are in "other" here (section 2 drops them for its sim view).
+
+(a) Against every executed retail function (1,060-replay count):
+
+| family | executed fns | calls | before: fns compared | before: calls | after: fns compared | after: calls | after: fns with a mismatch |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| items | 1,139 | 0.23 G | 4 (0.4%) | 0.00% | 502 (44.1%) | 89.31% | 15 |
+| stages | 748 | 5.25 G | 9 (1.2%) | 0.04% | 178 (23.8%) | 90.95% | 12 |
+| collision + hit | 406 | 12.08 G | 29 (7.1%) | 1.74% | 249 (61.3%) | 71.39% | 20 |
+| other families | 5,495 | 572.51 G | 1,627 (29.6%) | 9.94% | 1,631 (29.7%) | 10.73% | 69 |
+| **all** | **7,788** | **590.06 G** | **1,669 (21.4%)** | **9.68%** | **2,560 (32.9%)** | **12.72%** | 116 |
+
+(b) Against the functions a Slippi online match can run (1,045-replay tier-1 online count; agg.py `online()`):
+
+| family | in scope | calls | before: fns compared | before: calls | after: fns compared | after: calls | after: fns with a mismatch |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| items | 1,028 | 0.20 G | 4 (0.4%) | 0.00% | 468 (45.5%) | 92.40% | 14 |
+| stages | 393 | 5.11 G | 1 (0.3%) | 0.03% | 148 (37.7%) | 91.53% | 7 |
+| collision + hit | 399 | 11.87 G | 25 (6.3%) | 1.74% | 245 (61.4%) | 71.45% | 20 |
+| other families | 5,403 | 561.38 G | 1,594 (29.5%) | 9.94% | 1,598 (29.6%) | 10.73% | 69 |
+| **all** | **7,223** | **578.56 G** | **1,624 (22.5%)** | **9.68%** | **2,459 (34.0%)** | **12.72%** | 110 |
+
+Referee totals (S lines, the 51 replays): functions compared 1,670 -> 2,597, compared calls 8.78 M -> 17.72 M.
+
+**Not reachable in Slippi online** (left out of (b); agg.py `online()`): items not created by a moveset (items are off:
+the regular items except Peach's three pulls, Pokemon and their attacks, the adventure / stage enemies and stage items,
+the Master / Crazy Hand items); non-legal stages (their hazards and every other gr/ TU but the six legal ones and the
+shared ground code); single-player fighters (Master / Crazy Hand, the wire frames, Sandbag, Giga Bowser); single-player
+modes and menus (Classic, Adventure, All-Star, Multi-Man, Home-Run, Events, Training, the trophy and tournament
+screens). 487 executed functions fall there in the 1,060 replays: 351 non-legal stage, 108 item, 27 mode / menu,
+1 single-player fighter.
+
+**Compared-call drops** (68 functions, all nesting): a function checked inside a new outer check is not compared on its
+own while the outer is open (lbColl_80007ECC 30,234 -> 375 under the lbColl / mp entry hooks, mpCheckMultiple
+15,806 -> 2,000, HSD_JObjAnimAll under the item / stage callbacks). Its retail code still runs inside the compared
+outer call. L's check20 guard (the Slippi-code functions) has no drop.
+
+Mismatch verdicts: referee.md 10.8.

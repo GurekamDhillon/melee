@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Insert DOL-referee entry hooks into the map-collision and hit / damage TUs (notes/referee.md 10.8).
+"""Insert DOL-referee entry hooks into the map-collision and hit / damage TUs, the legal stages' TUs and the moveset
+item TUs (notes/referee.md 10.8).
 
     python3 -I tools/rust-port/referee/gen_entry_hooks.py [--check] [--strip] [-v]
 
@@ -28,7 +29,17 @@ FILES = [
     "melee_runtime/src/tu/lbcollision.rs",
     "melee_fighter/src/tu/ftcoll.rs",
     "melee_items/src/tu/itcoll.rs", "melee_items/src/tu/itgroundcoll.rs",
-]
+] + [
+    # the stages a Slippi online match can run (the six legal ones) and the shared ground code (not the render TUs
+    # grdisplay / grmaterial)
+    f"melee_world/src/tu/{g}.rs" for g in "ground grdatfiles granime grlib grdynamicattr grzakogenerator stage grbattle grlast "
+                                         "groldpupupu grizumi grstory grpstadium".split()
+] + [
+    # the item core and the item kinds a moveset creates (covmap agg.py ONLINE_IT_KINDS)
+    f"melee_items/src/tu/{t}.rs" for t in "item it_26B1 itspawn itdrop it_3F14 it_2725 ithitbox itmaplib iteffect itanimlist "
+                                         "it_279C it_3F2F itzako".split()
+] + [f"melee_items/src/tu/{k}.rs" for k in __import__("re").findall(r'"([^"]*)"', open(os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "covmap", "agg.py")).read().split("ONLINE_IT_KINDS = (")[1].split(").split()")[0]) for k in k.split()]
 MARK = "// referee: entry hook (gen_entry_hooks.py)"
 INTS = {"i32", "u32", "i16", "u16", "i8", "u8", "s32", "s16", "s8", "bool", "enum_t", "isize", "usize", "c_int",
         "c_uint", "FtPartIdx", "FighterKind", "ItemKind", "HurtCapsuleState", "MotionFlags", "CollLineKind"}

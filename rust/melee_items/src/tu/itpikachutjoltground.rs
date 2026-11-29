@@ -230,6 +230,7 @@ pub unsafe extern "C" fn it_2725_Logic106_Destroyed(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802B3544(gobj: *mut Item_GObj) {
     core::hint::black_box(0x9D7DD10Fu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B3544");
+    melee_core::referee_native!(it_802B3544, [R(gobj, "HSD_GObj")], v, it_802B3544(gobj)); // referee: entry hook (gen_entry_hooks.py)
     (*GET_ITEM(gobj)).xDD4_itemVar.pikachujoltground.xDDC = null_mut();
 }
 
@@ -238,6 +239,7 @@ pub unsafe extern "C" fn it_802B3544(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802B3554(gobj: *mut Item_GObj, owner: *mut HSD_GObj) {
     core::hint::black_box(0xAF7BAECEu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B3554");
+    melee_core::referee_native!(it_802B3554, [R(gobj, "HSD_GObj"), R(owner, "HSD_GObj")], v, it_802B3554(gobj, owner)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let jobj = GET_JOBJ(gobj);
     let attr = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itPikachutJoltGroundAttributes;
@@ -275,6 +277,7 @@ pub unsafe extern "C" fn it_802B3554(gobj: *mut Item_GObj, owner: *mut HSD_GObj)
 pub unsafe extern "C" fn itPikachutjoltground_UnkMotion0_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x2409C5DEu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itPikachutjoltground_UnkMotion0_Anim");
+    melee_core::referee_native!(itPikachutjoltground_UnkMotion0_Anim, [R(gobj, "HSD_GObj")], i, itPikachutjoltground_UnkMotion0_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     (*ip).xDD4_itemVar.pikachujoltground.xDE8 = (*ip).pos;
     ext::it_80273130(gobj) != 0
@@ -284,6 +287,7 @@ pub unsafe extern "C" fn itPikachutjoltground_UnkMotion0_Anim(gobj: *mut Item_GO
 pub unsafe extern "C" fn itPikachutjoltground_UnkMotion1_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x715DDA47u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itPikachutjoltground_UnkMotion1_Anim");
+    melee_core::referee_native!(itPikachutjoltground_UnkMotion1_Anim, [R(gobj, "HSD_GObj")], i, itPikachutjoltground_UnkMotion1_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     if (*ip).xDD4_itemVar.pikachujoltground.xDDC.is_null() {
         return true;
@@ -311,6 +315,7 @@ pub unsafe extern "C" fn itPikachutjoltground_UnkMotion1_Anim(gobj: *mut Item_GO
 pub unsafe extern "C" fn itPikachutjoltground_UnkMotion0_Phys(gobj: *mut Item_GObj) {
     core::hint::black_box(0x4692E82Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itPikachutjoltground_UnkMotion0_Phys");
+    melee_core::referee_native!(itPikachutjoltground_UnkMotion0_Phys, [R(gobj, "HSD_GObj")], v, itPikachutjoltground_UnkMotion0_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attr = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itPikachutJoltGroundAttributes;
     (*ip).x40_vel.x = (*attr).x8 * cosf((*ip).xDD4_itemVar.pikachujoltground.xDD4);
@@ -322,6 +327,7 @@ pub unsafe extern "C" fn itPikachutjoltground_UnkMotion0_Phys(gobj: *mut Item_GO
 pub unsafe extern "C" fn itPikachutjoltground_UnkMotion1_Phys(gobj: *mut Item_GObj) {
     core::hint::black_box(0x7A71B9BAu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itPikachutjoltground_UnkMotion1_Phys");
+    melee_core::referee_native!(itPikachutjoltground_UnkMotion1_Phys, [R(gobj, "HSD_GObj")], v, itPikachutjoltground_UnkMotion1_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     itResetVelocity(ip);
 }
@@ -330,6 +336,7 @@ pub unsafe extern "C" fn itPikachutjoltground_UnkMotion1_Phys(gobj: *mut Item_GO
 pub unsafe extern "C" fn itPikachutjoltground_UnkMotion0_Coll(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0xD51D4EB9u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itPikachutjoltground_UnkMotion0_Coll");
+    melee_core::referee_native!(itPikachutjoltground_UnkMotion0_Coll, [R(gobj, "HSD_GObj")], i, itPikachutjoltground_UnkMotion0_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
 
     (*ip).xDD4_itemVar.pikachujoltground.xE00 = (*ip).xDD4_itemVar.pikachujoltground.xDF4;
@@ -380,6 +387,7 @@ pub unsafe extern "C" fn itPikachutjoltground_UnkMotion0_Coll(gobj: *mut Item_GO
 pub unsafe extern "C" fn itPikachutjoltground_UnkMotion1_Coll(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0xFE320950u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itPikachutjoltground_UnkMotion1_Coll");
+    melee_core::referee_native!(itPikachutjoltground_UnkMotion1_Coll, [R(gobj, "HSD_GObj")], i, itPikachutjoltground_UnkMotion1_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
 
     if (*ip).xDD4_itemVar.pikachujoltground.xDE4 >= 0 {
@@ -515,6 +523,7 @@ pub unsafe extern "C" fn itPikachuTJoltGround_Logic106_EvtUnk(gobj: *mut Item_GO
 /// `it_802B3544` (itpikachutjoltground.c): `pikachujoltground.xDDC = 0`.
 pub fn it_802b3544(ip: &mut Item) {
     melee_core::ct!("it_802b3544");
+    melee_core::referee_native!(it_802B3544, [R(ip as *const _ as *mut u8, "Item")], v, it_802b3544(ip)); // referee: entry hook (gen_entry_hooks.py)
     ip.xDD4_itemVar.pikachujoltground.xDDC = null_mut_itkinds5();
 }
 

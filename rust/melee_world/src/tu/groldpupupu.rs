@@ -226,6 +226,7 @@ pub unsafe extern "C" fn grOldPupupu_802107DC(_arg: i32) { core::hint::black_box
 pub unsafe extern "C" fn grOldPupupu_802107E0() {
     core::hint::black_box(0x67F712F7u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_802107E0");
+    melee_core::referee_native!(grOldPupupu_802107E0, [], v, grOldPupupu_802107E0()); // referee: entry hook (gen_entry_hooks.py)
     yakumono_param = ext::Ground_GetYakumonoParam() as *mut grOldpupupu_YakumonoParam;
     ext::stage_info.unk8C.set_b4(0);
     ext::stage_info.unk8C.set_b5(1);
@@ -249,6 +250,7 @@ pub unsafe extern "C" fn grOldPupupu_80210884() { core::hint::black_box(0x4B3244
 pub unsafe extern "C" fn grOldPupupu_80210888() {
     core::hint::black_box(0x4F324ACBu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_80210888");
+    melee_core::referee_native!(grOldPupupu_80210888, [], v, grOldPupupu_80210888()); // referee: entry hook (gen_entry_hooks.py)
     ext::grZakoGenerator_801CAE04(null_mut());
 }
 
@@ -256,6 +258,7 @@ pub unsafe extern "C" fn grOldPupupu_80210888() {
 pub unsafe extern "C" fn grOldPupupu_802108AC() -> i32 {
     core::hint::black_box(0x4130FEEFu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_802108AC");
+    melee_core::referee_native!(grOldPupupu_802108AC, [], i, grOldPupupu_802108AC()); // referee: entry hook (gen_entry_hooks.py)
     0
 }
 
@@ -288,6 +291,7 @@ pub unsafe extern "C" fn grOldPupupu_802108B4(arg0: i32) -> *mut HSD_GObj {
 pub unsafe extern "C" fn stageGObj0_OnInit(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x0E0FB286u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("stageGObj0_OnInit");
+    melee_core::referee_native!(stageGObj0_OnInit, [R(gobj, "HSD_GObj")], v, stageGObj0_OnInit(gobj)); // referee: entry hook (gen_entry_hooks.py)
     Ground_StartMapAnim(gobj);
 }
 
@@ -295,6 +299,7 @@ pub unsafe extern "C" fn stageGObj0_OnInit(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn grOldPupupu_802109C8(_gobj: *mut HSD_GObj) -> i32 {
     core::hint::black_box(0xE354A833u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_802109C8");
+    melee_core::referee_native!(grOldPupupu_802109C8, [R(_gobj, "HSD_GObj")], i, grOldPupupu_802109C8(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     0
 }
 
@@ -308,6 +313,7 @@ pub unsafe extern "C" fn grOldPupupu_802109D4(_arg: *mut HSD_GObj) { core::hint:
 pub unsafe extern "C" fn grOldPupupu_802109D8(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xE956F03Cu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_802109D8");
+    melee_core::referee_native!(grOldPupupu_802109D8, [R(gobj, "HSD_GObj")], v, grOldPupupu_802109D8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = (*gobj).user_data as *mut Ground;
     (*gp).u.oldpupupu.xC4 = 0;
     (*gp).u.oldpupupu.xC8 = 0;
@@ -320,6 +326,7 @@ pub unsafe extern "C" fn grOldPupupu_802109D8(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn grOldPupupu_80210A1C(_gobj: *mut HSD_GObj) -> i32 {
     core::hint::black_box(0x3B4529A8u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_80210A1C");
+    melee_core::referee_native!(grOldPupupu_80210A1C, [R(_gobj, "HSD_GObj")], i, grOldPupupu_80210A1C(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     0
 }
 
@@ -327,6 +334,7 @@ pub unsafe extern "C" fn grOldPupupu_80210A1C(_gobj: *mut HSD_GObj) -> i32 {
 pub unsafe extern "C" fn grOldPupupu_80210A24(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xD04852CEu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_80210A24");
+    melee_core::referee_native!(grOldPupupu_80210A24, [R(gobj, "HSD_GObj")], v, grOldPupupu_80210A24(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = (*gobj).user_data as *mut Ground;
     let v = &mut (*gp).u.oldpupupu;
     if (grOp_804D6A9C as usize as i32) == 0 && v.xD0 == 1 {
@@ -347,6 +355,7 @@ pub unsafe extern "C" fn grOldPupupu_80210B00(_arg: *mut HSD_GObj) { core::hint:
 pub unsafe extern "C" fn grOldPupupu_80210B04(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x08F71FB5u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_80210B04");
+    melee_core::referee_native!(grOldPupupu_80210B04, [R(gobj, "HSD_GObj")], v, grOldPupupu_80210B04(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = (*gobj).user_data as *mut Ground;
     ext::grAnime_801C8138(gobj, (*gp).map_id as i32, 0);
     (*gp).x10_flags.set_b5(1);
@@ -356,6 +365,7 @@ pub unsafe extern "C" fn grOldPupupu_80210B04(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn grOldPupupu_80210B48(_gobj: *mut HSD_GObj) -> i32 {
     core::hint::black_box(0x9500F675u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_80210B48");
+    melee_core::referee_native!(grOldPupupu_80210B48, [R(_gobj, "HSD_GObj")], i, grOldPupupu_80210B48(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     0
 }
 
@@ -369,6 +379,7 @@ pub unsafe extern "C" fn grOldPupupu_80210B54(_arg: *mut HSD_GObj) { core::hint:
 pub unsafe extern "C" fn grOldPupupu_80210B58(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x8EFEAE6Cu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_80210B58");
+    melee_core::referee_native!(grOldPupupu_80210B58, [R(gobj, "HSD_GObj")], v, grOldPupupu_80210B58(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = (*gobj).user_data as *mut Ground;
     Ground_InitMapCollAndAnim(gobj);
     (*gp).x11_flags.set_b012(1);
@@ -378,6 +389,7 @@ pub unsafe extern "C" fn grOldPupupu_80210B58(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn grOldPupupu_80210BB8(_gobj: *mut HSD_GObj) -> i32 {
     core::hint::black_box(0x892375D3u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_80210BB8");
+    melee_core::referee_native!(grOldPupupu_80210BB8, [R(_gobj, "HSD_GObj")], i, grOldPupupu_80210BB8(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     0
 }
 
@@ -385,6 +397,7 @@ pub unsafe extern "C" fn grOldPupupu_80210BB8(_gobj: *mut HSD_GObj) -> i32 {
 pub unsafe extern "C" fn grOldPupupu_80210BC0(_gobj: *mut HSD_GObj) {
     core::hint::black_box(0x8B213A62u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_80210BC0");
+    melee_core::referee_native!(grOldPupupu_80210BC0, [R(_gobj, "HSD_GObj")], v, grOldPupupu_80210BC0(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::lb_800115F4();
 }
 
@@ -395,6 +408,7 @@ pub unsafe extern "C" fn grOldPupupu_80210BE0(_arg: *mut HSD_GObj) { core::hint:
 pub unsafe extern "C" fn grOldPupupu_80210BE4(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x13268DA8u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_80210BE4");
+    melee_core::referee_native!(grOldPupupu_80210BE4, [R(gobj, "HSD_GObj")], v, grOldPupupu_80210BE4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = (*gobj).user_data as *mut Ground;
     ext::HSD_JObjSetFlagsAll((*gobj).hsd_obj as *mut HSD_JObj, JOBJ_HIDDEN as u32);
     (*gp).x11_flags.set_b012(2);
@@ -404,6 +418,7 @@ pub unsafe extern "C" fn grOldPupupu_80210BE4(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn grOldPupupu_80210C2C(_gobj: *mut HSD_GObj) -> i32 {
     core::hint::black_box(0xCC6C9035u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_80210C2C");
+    melee_core::referee_native!(grOldPupupu_80210C2C, [R(_gobj, "HSD_GObj")], i, grOldPupupu_80210C2C(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     0
 }
 
@@ -411,6 +426,7 @@ pub unsafe extern "C" fn grOldPupupu_80210C2C(_gobj: *mut HSD_GObj) -> i32 {
 pub unsafe extern "C" fn grOldPupupu_80210C34(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x1B6F4B29u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_80210C34");
+    melee_core::referee_native!(grOldPupupu_80210C34, [R(gobj, "HSD_GObj")], v, grOldPupupu_80210C34(gobj)); // referee: entry hook (gen_entry_hooks.py)
     if ext::grAnime_801C83D0(gobj, 0, 7) != 0 {
         ext::Ground_801C4A08(gobj);
     }
@@ -423,6 +439,7 @@ pub unsafe extern "C" fn grOldPupupu_80210C78(_arg: *mut HSD_GObj) { core::hint:
 pub unsafe extern "C" fn grOldPupupu_80210C7C(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xD465E108u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_80210C7C");
+    melee_core::referee_native!(grOldPupupu_80210C7C, [R(gobj, "HSD_GObj")], v, grOldPupupu_80210C7C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = (*gobj).user_data as *mut Ground;
     let yp = yakumono_param;
     let x2 = (*yp).x2 as i32;
@@ -440,6 +457,7 @@ pub unsafe extern "C" fn grOldPupupu_80210C7C(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn grOldPupupu_80210D08(_gobj: *mut HSD_GObj) -> i32 {
     core::hint::black_box(0xEA25BFF7u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_80210D08");
+    melee_core::referee_native!(grOldPupupu_80210D08, [R(_gobj, "HSD_GObj")], i, grOldPupupu_80210D08(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     0
 }
 
@@ -455,6 +473,7 @@ pub unsafe fn grOldPupupu_GetSpawnJObj(gobj: *mut HSD_GObj) -> *mut HSD_JObj {
 pub unsafe extern "C" fn grOldPupupu_80210D10(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xDC236B56u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_80210D10");
+    melee_core::referee_native!(grOldPupupu_80210D10, [R(gobj, "HSD_GObj")], v, grOldPupupu_80210D10(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut cam_left: f32 = 0.0;
     let mut cam_right: f32 = 0.0;
     let mut cam_center: f32 = 0.0;
@@ -525,6 +544,7 @@ pub unsafe extern "C" fn grOldPupupu_8021110C(_arg: *mut HSD_GObj) { core::hint:
 pub unsafe extern "C" fn grOldPupupu_80211110(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x1480D054u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_80211110");
+    melee_core::referee_native!(grOldPupupu_80211110, [R(gobj, "HSD_GObj")], v, grOldPupupu_80211110(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = (*gobj).user_data as *mut Ground;
     let jobj = (*gobj).hsd_obj as *mut HSD_JObj;
     ext::grAnime_801C8138(gobj, (*gp).map_id as i32, 0);
@@ -537,6 +557,7 @@ pub unsafe extern "C" fn grOldPupupu_80211110(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn grOldPupupu_8021118C(_gobj: *mut HSD_GObj) -> i32 {
     core::hint::black_box(0xB797973Cu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_8021118C");
+    melee_core::referee_native!(grOldPupupu_8021118C, [R(_gobj, "HSD_GObj")], i, grOldPupupu_8021118C(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     0
 }
 
@@ -566,6 +587,7 @@ pub unsafe fn randrange(min: i32, max: i32) -> i32 {
 pub unsafe extern "C" fn grOldPupupu_8021119C(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x97952645u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_8021119C");
+    melee_core::referee_native!(grOldPupupu_8021119C, [R(gobj, "HSD_GObj")], v, grOldPupupu_8021119C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = (*gobj).user_data as *mut Ground;
     let yp = yakumono_param;
     ext::ftCo_800C06E8(gobj, 0xA, fn_802112F4 as usize as *mut c_void);
@@ -584,6 +606,7 @@ pub unsafe extern "C" fn grOldPupupu_8021119C(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn grOldPupupu_80211284(_gobj: *mut HSD_GObj) -> i32 {
     core::hint::black_box(0x49BB5748u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_80211284");
+    melee_core::referee_native!(grOldPupupu_80211284, [R(_gobj, "HSD_GObj")], i, grOldPupupu_80211284(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     0
 }
 
@@ -591,6 +614,7 @@ pub unsafe extern "C" fn grOldPupupu_80211284(_gobj: *mut HSD_GObj) -> i32 {
 pub unsafe extern "C" fn grOldPupupu_8021128C(vec: *mut Vec, max_x: f32, mut min_x: f32, max_y: f32, mut min_y: f32) -> i32 {
     core::hint::black_box(0xA0BBE03Du32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_8021128C");
+    melee_core::referee_native!(grOldPupupu_8021128C, [P(vec, 12), F(max_x), F(min_x), F(max_y), F(min_y)], i, grOldPupupu_8021128C(vec, max_x, min_x, max_y, min_y)); // referee: entry hook (gen_entry_hooks.py)
     let max_x_actual: f32;
     let max_y_actual: f32;
     if max_x > min_x {
@@ -617,6 +641,7 @@ pub unsafe extern "C" fn grOldPupupu_8021128C(vec: *mut Vec, max_x: f32, mut min
 pub unsafe extern "C" fn fn_802112F4(gobj: *mut HSD_GObj, fighter_gobj: *mut HSD_GObj, vel: *mut Vec3) -> i32 {
     core::hint::black_box(0x4FBF3B9Du32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("fn_802112F4");
+    melee_core::referee_native!(fn_802112F4, [R(gobj, "HSD_GObj"), R(fighter_gobj, "HSD_GObj"), P(vel, 12)], i, fn_802112F4(gobj, fighter_gobj, vel)); // referee: entry hook (gen_entry_hooks.py)
     let mut pos = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     let yp = yakumono_param;
     ext::ftLib_GetPos(fighter_gobj, &mut pos);
@@ -676,6 +701,7 @@ pub unsafe fn grOldPupupu_Advance(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn grOldPupupu_802113E0(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x3F20A62Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_802113E0");
+    melee_core::referee_native!(grOldPupupu_802113E0, [R(gobj, "HSD_GObj")], v, grOldPupupu_802113E0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = (*gobj).user_data as *mut Ground;
     let yp = yakumono_param;
 
@@ -820,6 +846,7 @@ pub unsafe extern "C" fn grOldPupupu_80211C10(_arg: *mut HSD_GObj) { core::hint:
 pub unsafe extern "C" fn grOldPupupu_80211C14(_gobj: *mut HSD_GObj) -> i32 {
     core::hint::black_box(0x15C4FF3Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_80211C14");
+    melee_core::referee_native!(grOldPupupu_80211C14, [R(_gobj, "HSD_GObj")], i, grOldPupupu_80211C14(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     0
 }
 
@@ -827,6 +854,7 @@ pub unsafe extern "C" fn grOldPupupu_80211C14(_gobj: *mut HSD_GObj) -> i32 {
 pub unsafe extern "C" fn grOldPupupu_80211C1C(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x60C5754Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_80211C1C");
+    melee_core::referee_native!(grOldPupupu_80211C1C, [R(gobj, "HSD_GObj")], v, grOldPupupu_80211C1C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = (*gobj).user_data as *mut Ground;
     let other_gp = (*ext::Ground_GetMapGObj(7)).user_data as *mut Ground;
 
@@ -849,6 +877,7 @@ pub unsafe extern "C" fn grOldPupupu_80211CA0(_gobj: i32) -> *mut melee_types::l
 pub unsafe extern "C" fn grOldPupupu_80211CA8(a: *mut Vec3, _arg: i32, joint: *mut HSD_JObj) -> i32 {
     core::hint::black_box(0x08FE7926u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_80211CA8");
+    melee_core::referee_native!(grOldPupupu_80211CA8, [P(a, 12), I(_arg), R(joint, "HSD_JObj")], i, grOldPupupu_80211CA8(a, _arg, joint)); // referee: entry hook (gen_entry_hooks.py)
     let mut b = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     ext::lb_8000B1CC(joint, null_mut(), &mut b);
     if (*a).y > b.y {

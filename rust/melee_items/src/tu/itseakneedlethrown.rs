@@ -162,6 +162,7 @@ pub unsafe extern "C" fn it_802AFD8C(parent: *mut Item_GObj, pos: *mut Vec3, kin
 pub unsafe extern "C" fn it_802AFEA8(gobj: *mut Item_GObj, owner_gobj: *mut Fighter_GObj, arg2: u32) {
     core::hint::black_box(0xC94DAF7Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802AFEA8");
+    melee_core::referee_native!(it_802AFEA8, [R(gobj, "HSD_GObj"), R(owner_gobj, "HSD_GObj"), I(arg2)], v, it_802AFEA8(gobj, owner_gobj, arg2)); // referee: entry hook (gen_entry_hooks.py)
     if !gobj.is_null() && !owner_gobj.is_null() {
         match arg2 {
             0 => it_802AFF08(gobj, owner_gobj),
@@ -182,6 +183,7 @@ pub unsafe extern "C" fn itSeakNeedleThrown_Logic109_Destroyed(gobj: *mut Item_G
 pub unsafe extern "C" fn it_802AFF08(gobj: *mut Item_GObj, owner: *mut Fighter_GObj) {
     core::hint::black_box(0x3EFD6992u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802AFF08");
+    melee_core::referee_native!(it_802AFF08, [R(gobj, "HSD_GObj"), R(owner, "HSD_GObj")], v, it_802AFF08(gobj, owner)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attr = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itSeakNeedleThrownAttributes;
     let child = HSD_JObjGetChild(GET_JOBJ(gobj));
@@ -249,6 +251,7 @@ unsafe fn itSeakNeedleThrown_SetupDrop(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802B00F4(gobj: *mut Item_GObj, owner: *mut Fighter_GObj) {
     core::hint::black_box(0x633945A1u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B00F4");
+    melee_core::referee_native!(it_802B00F4, [R(gobj, "HSD_GObj"), R(owner, "HSD_GObj")], v, it_802B00F4(gobj, owner)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attr = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itSeakNeedleThrownAttributes;
 
@@ -269,6 +272,7 @@ pub unsafe extern "C" fn it_802B00F4(gobj: *mut Item_GObj, owner: *mut Fighter_G
 pub unsafe extern "C" fn itSeakneedlethrown_UnkMotion0_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0xE599201Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSeakneedlethrown_UnkMotion0_Anim");
+    melee_core::referee_native!(itSeakneedlethrown_UnkMotion0_Anim, [R(gobj, "HSD_GObj")], i, itSeakneedlethrown_UnkMotion0_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     (*ip).xDD4_itemVar.seakneedlethrown.xDE4 = (*ip).pos;
     ext::it_80273130(gobj) != 0
@@ -278,6 +282,7 @@ pub unsafe extern "C" fn itSeakneedlethrown_UnkMotion0_Anim(gobj: *mut Item_GObj
 pub unsafe extern "C" fn itSeakneedlethrown_UnkMotion1_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x32ED3487u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSeakneedlethrown_UnkMotion1_Anim");
+    melee_core::referee_native!(itSeakneedlethrown_UnkMotion1_Anim, [R(gobj, "HSD_GObj")], i, itSeakneedlethrown_UnkMotion1_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let jobj = HSD_JObjGetChild(GET_JOBJ(gobj));
     (*ip).xDD4_itemVar.seakneedlethrown.xDE4 = (*ip).pos;
@@ -289,6 +294,7 @@ pub unsafe extern "C" fn itSeakneedlethrown_UnkMotion1_Anim(gobj: *mut Item_GObj
 pub unsafe extern "C" fn itSeakneedlethrown_UnkMotion2_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0xD7A4C5A4u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSeakneedlethrown_UnkMotion2_Anim");
+    melee_core::referee_native!(itSeakneedlethrown_UnkMotion2_Anim, [R(gobj, "HSD_GObj")], i, itSeakneedlethrown_UnkMotion2_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let child = HSD_JObjGetChild((*gobj).hsd_obj as *mut HSD_JObj);
     (*ip).xDD4_itemVar.seakneedlethrown.xDE4 = (*ip).pos;
@@ -300,6 +306,7 @@ pub unsafe extern "C" fn itSeakneedlethrown_UnkMotion2_Anim(gobj: *mut Item_GObj
 pub unsafe extern "C" fn itSeakneedlethrown_UnkMotion3_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0xBD5404B5u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSeakneedlethrown_UnkMotion3_Anim");
+    melee_core::referee_native!(itSeakneedlethrown_UnkMotion3_Anim, [R(gobj, "HSD_GObj")], i, itSeakneedlethrown_UnkMotion3_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_80273130(gobj) != 0
 }
 
@@ -307,6 +314,7 @@ pub unsafe extern "C" fn itSeakneedlethrown_UnkMotion3_Anim(gobj: *mut Item_GObj
 pub unsafe extern "C" fn itSeakneedlethrown_UnkMotion4_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x38A54322u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSeakneedlethrown_UnkMotion4_Anim");
+    melee_core::referee_native!(itSeakneedlethrown_UnkMotion4_Anim, [R(gobj, "HSD_GObj")], i, itSeakneedlethrown_UnkMotion4_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let jobj = HSD_JObjGetChild(GET_JOBJ(gobj));
     (*ip).xDD4_itemVar.seakneedlethrown.xDE4 = (*ip).pos;
@@ -321,6 +329,7 @@ pub unsafe extern "C" fn itSeakneedlethrown_UnkMotion0_Phys(_gobj: *mut Item_GOb
 pub unsafe extern "C" fn itSeakneedlethrown_UnkMotion1_Phys(gobj: *mut Item_GObj) {
     core::hint::black_box(0x203B88FAu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSeakneedlethrown_UnkMotion1_Phys");
+    melee_core::referee_native!(itSeakneedlethrown_UnkMotion1_Phys, [R(gobj, "HSD_GObj")], v, itSeakneedlethrown_UnkMotion1_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     (*ip).x40_vel.x = (*ip).xDD4_itemVar.seakneedlethrown.xDD8;
     (*ip).x40_vel.y += (*ip).xDD4_itemVar.seakneedlethrown.xDE0;
@@ -336,6 +345,7 @@ pub unsafe extern "C" fn itSeakneedlethrown_UnkMotion2_Phys(_gobj: *mut Item_GOb
 pub unsafe extern "C" fn itSeakneedlethrown_UnkMotion3_Phys(gobj: *mut Item_GObj) {
     core::hint::black_box(0xF591BAC0u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSeakneedlethrown_UnkMotion3_Phys");
+    melee_core::referee_native!(itSeakneedlethrown_UnkMotion3_Phys, [R(gobj, "HSD_GObj")], v, itSeakneedlethrown_UnkMotion3_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     itResetVelocity(ip);
 }
@@ -344,6 +354,7 @@ pub unsafe extern "C" fn itSeakneedlethrown_UnkMotion3_Phys(gobj: *mut Item_GObj
 pub unsafe extern "C" fn itSeakneedlethrown_UnkMotion4_Phys(gobj: *mut Item_GObj) {
     core::hint::black_box(0x13353CBFu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSeakneedlethrown_UnkMotion4_Phys");
+    melee_core::referee_native!(itSeakneedlethrown_UnkMotion4_Phys, [R(gobj, "HSD_GObj")], v, itSeakneedlethrown_UnkMotion4_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     (*ip).x40_vel.x = (*ip).xDD4_itemVar.seakneedlethrown.xDD8;
     (*ip).x40_vel.y += (*ip).xDD4_itemVar.seakneedlethrown.xDE0;
@@ -386,6 +397,7 @@ unsafe fn itSeakNeedleThrown_CheckGroundHit(gobj: *mut Item_GObj) -> bool {
 pub unsafe extern "C" fn itSeakneedlethrown_UnkMotion0_Coll(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x96AE3BF9u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSeakneedlethrown_UnkMotion0_Coll");
+    melee_core::referee_native!(itSeakneedlethrown_UnkMotion0_Coll, [R(gobj, "HSD_GObj")], i, itSeakneedlethrown_UnkMotion0_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = (*gobj).user_data as *mut Item;
     let attr = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itSeakNeedleThrownAttributes;
     let child = HSD_JObjGetChild((*gobj).hsd_obj as *mut HSD_JObj);
@@ -422,6 +434,7 @@ pub unsafe extern "C" fn itSeakneedlethrown_UnkMotion0_Coll(gobj: *mut Item_GObj
 pub unsafe extern "C" fn itSeakneedlethrown_UnkMotion1_Coll(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0xA3FA4590u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSeakneedlethrown_UnkMotion1_Coll");
+    melee_core::referee_native!(itSeakneedlethrown_UnkMotion1_Coll, [R(gobj, "HSD_GObj")], i, itSeakneedlethrown_UnkMotion1_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = (*gobj).user_data as *mut Item;
     let attr = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itSeakNeedleThrownAttributes;
     if itSeakNeedleThrown_CheckGroundHit(gobj) {
@@ -469,6 +482,7 @@ unsafe fn itSeakNeedleThrown_Coll2_Rotate(ip: *mut Item, child: *mut HSD_JObj) {
 pub unsafe extern "C" fn itSeakneedlethrown_UnkMotion2_Coll(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x6430D353u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSeakneedlethrown_UnkMotion2_Coll");
+    melee_core::referee_native!(itSeakneedlethrown_UnkMotion2_Coll, [R(gobj, "HSD_GObj")], i, itSeakneedlethrown_UnkMotion2_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let child = HSD_JObjGetChild((*gobj).hsd_obj as *mut HSD_JObj);
     ext::it_802762BC(ip);
@@ -482,6 +496,7 @@ pub unsafe extern "C" fn itSeakneedlethrown_UnkMotion2_Coll(gobj: *mut Item_GObj
 pub unsafe extern "C" fn itSeakneedlethrown_UnkMotion3_Coll(_gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x6EB78BC2u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSeakneedlethrown_UnkMotion3_Coll");
+    melee_core::referee_native!(itSeakneedlethrown_UnkMotion3_Coll, [R(_gobj, "HSD_GObj")], i, itSeakneedlethrown_UnkMotion3_Coll(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     false
 }
 
@@ -489,6 +504,7 @@ pub unsafe extern "C" fn itSeakneedlethrown_UnkMotion3_Coll(_gobj: *mut Item_GOb
 pub unsafe extern "C" fn itSeakneedlethrown_UnkMotion4_Coll(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x84C8E615u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSeakneedlethrown_UnkMotion4_Coll");
+    melee_core::referee_native!(itSeakneedlethrown_UnkMotion4_Coll, [R(gobj, "HSD_GObj")], i, itSeakneedlethrown_UnkMotion4_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attr = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itSeakNeedleThrownAttributes;
     let child = HSD_JObjGetChild((*gobj).hsd_obj as *mut HSD_JObj);

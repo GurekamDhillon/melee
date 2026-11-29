@@ -156,6 +156,7 @@ pub unsafe extern "C" fn itKirbyGameWatchChefPan_Logic113_Destroyed(item_gobj: *
 pub unsafe extern "C" fn it_802C760C(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0x0565BABAu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C760C");
+    melee_core::referee_native!(it_802C760C, [R(item_gobj, "HSD_GObj")], v, it_802C760C(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = ip_of(item_gobj);
     if !item.is_null() {
         itKirbyGameWatchChefPan_Logic113_Destroyed(item_gobj);
@@ -168,6 +169,7 @@ pub unsafe extern "C" fn it_802C760C(item_gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802C7658(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0x4E5961B2u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C7658");
+    melee_core::referee_native!(it_802C7658, [R(item_gobj, "HSD_GObj")], v, it_802C7658(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026B724(item_gobj);
 }
 
@@ -176,6 +178,7 @@ pub unsafe extern "C" fn it_802C7658(item_gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802C7678(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0x4254D1A0u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C7678");
+    melee_core::referee_native!(it_802C7678, [R(item_gobj, "HSD_GObj")], v, it_802C7678(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026B73C(item_gobj);
 }
 
@@ -207,6 +210,7 @@ pub unsafe fn itKirbygamewatchchefpan_UnkMotion0_Anim_inline(item_gobj: *mut Ite
 pub unsafe extern "C" fn itKirbygamewatchchefpan_UnkMotion0_Anim(item_gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0xA5779EC2u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itKirbygamewatchchefpan_UnkMotion0_Anim");
+    melee_core::referee_native!(itKirbygamewatchchefpan_UnkMotion0_Anim, [R(item_gobj, "HSD_GObj")], i, itKirbygamewatchchefpan_UnkMotion0_Anim(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let _item = ip_of(item_gobj);
     if itKirbygamewatchchefpan_UnkMotion0_Anim_inline(item_gobj) != 0 {
         itKirbyGameWatchChefPan_Logic113_Destroyed(item_gobj);
@@ -227,11 +231,13 @@ pub unsafe extern "C" fn itKirbyGameWatchChefPan_Logic113_EvtUnk(item_gobj: *mut
 /// `it_802C7658` (src/melee/it/kinds/itkirbygamewatchchefpan.c): `it_8026B724(..)`.
 pub fn it_802c7658(ip: &mut Item) {
     melee_core::ct!("it_802c7658");
+    melee_core::referee_native!(it_802C7658, [R(ip as *const _ as *mut u8, "Item")], v, it_802c7658(ip)); // referee: entry hook (gen_entry_hooks.py)
     it_8026b724(ip);
 }
 
 /// `it_802C7678` (src/melee/it/kinds/itkirbygamewatchchefpan.c): `it_8026B73C(..)`.
 pub fn it_802c7678(ip: &mut Item) {
     melee_core::ct!("it_802c7678");
+    melee_core::referee_native!(it_802C7678, [R(ip as *const _ as *mut u8, "Item")], v, it_802c7678(ip)); // referee: entry hook (gen_entry_hooks.py)
     it_8026b73c(ip);
 }

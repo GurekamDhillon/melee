@@ -609,6 +609,7 @@ pub unsafe extern "C" fn Ground_801BFFAC(_arg0: i32) { core::hint::black_box(0x8
 pub unsafe extern "C" fn Ground_801BFFB0() {
     core::hint::black_box(0xAEF006BDu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801BFFB0");
+    melee_core::referee_native!(Ground_801BFFB0, [], v, Ground_801BFFB0()); // referee: entry hook (gen_entry_hooks.py)
     crate::tu::grzakogenerator::grZakoGenerator_StageInit();
     ext::grDatFiles_801C6288();
     stage_info.flags = 0;
@@ -686,6 +687,7 @@ pub unsafe extern "C" fn zeroBuffer() {
 pub unsafe extern "C" fn Ground_801C0378(_arg0: i32) {
     core::hint::black_box(0xC7B7A7AAu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C0378");
+    melee_core::referee_native!(Ground_801C0378, [I(_arg0)], v, Ground_801C0378(_arg0)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftCo_800C06C0();
     Ground_804D6950 = ext::HSD_MemAlloc(buffer_size as i32) as *mut u8;
     zeroBuffer();
@@ -702,6 +704,7 @@ pub unsafe extern "C" fn mem_free(ptr: *mut c_void) {
 pub unsafe extern "C" fn Ground_801C0498() -> f32 {
     core::hint::black_box(0xC7866459u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C0498");
+    melee_core::referee_native!(Ground_801C0498, [], f, Ground_801C0498()); // referee: entry hook (gen_entry_hooks.py)
     if !stage_info.param.is_null() {
         (*stage_info.param).y
     } else {
@@ -726,6 +729,7 @@ pub unsafe extern "C" fn alloc_user_data_ground() -> *mut Ground {
 pub unsafe extern "C" fn Ground_SetParamY(y: f32) {
     core::hint::black_box(0x824C8D1Cu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_SetParamY");
+    melee_core::referee_native!(Ground_SetParamY, [F(y)], v, Ground_SetParamY(y)); // referee: entry hook (gen_entry_hooks.py)
     if !stage_info.param.is_null() {
         (*stage_info.param).y = y;
     } else {
@@ -737,6 +741,7 @@ pub unsafe extern "C" fn Ground_SetParamY(y: f32) {
 pub unsafe extern "C" fn Ground_801C0508() -> i32 {
     core::hint::black_box(0xB0071813u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C0508");
+    melee_core::referee_native!(Ground_801C0508, [], i, Ground_801C0508()); // referee: entry hook (gen_entry_hooks.py)
     let temp_r3 = stage_info.param;
     if !temp_r3.is_null() { (*temp_r3).x4 as i32 } else { 128 }
 }
@@ -745,54 +750,63 @@ pub unsafe extern "C" fn Ground_801C0508() -> i32 {
 pub unsafe extern "C" fn Ground_801C052C(arg0: *mut _GXColor) {
     core::hint::black_box(0xD902DB70u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C052C");
+    melee_core::referee_native!(Ground_801C052C, [R(arg0, "_GXColor")], v, Ground_801C052C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*stage_info.param).xB8 = *arg0;
 }
 #[inline(never)]
 pub unsafe extern "C" fn Ground_801C0544(arg0: *mut _GXColor) {
     core::hint::black_box(0xAC119F23u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C0544");
+    melee_core::referee_native!(Ground_801C0544, [R(arg0, "_GXColor")], v, Ground_801C0544(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*stage_info.param).xC0 = *arg0;
 }
 #[inline(never)]
 pub unsafe extern "C" fn Ground_801C055C(arg0: *mut _GXColor) {
     core::hint::black_box(0x190E7923u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C055C");
+    melee_core::referee_native!(Ground_801C055C, [R(arg0, "_GXColor")], v, Ground_801C055C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*stage_info.param).xD0 = *arg0;
 }
 #[inline(never)]
 pub unsafe extern "C" fn Ground_801C0574(arg0: *mut _GXColor) {
     core::hint::black_box(0x3A0A2FE8u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C0574");
+    melee_core::referee_native!(Ground_801C0574, [R(arg0, "_GXColor")], v, Ground_801C0574(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*stage_info.param).xD8 = *arg0;
 }
 #[inline(never)]
 pub unsafe extern "C" fn Ground_801C058C(arg0: *mut _GXColor) {
     core::hint::black_box(0xD91AE056u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C058C");
+    melee_core::referee_native!(Ground_801C058C, [R(arg0, "_GXColor")], v, Ground_801C058C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*stage_info.param).xC4 = *arg0;
 }
 #[inline(never)]
 pub unsafe extern "C" fn Ground_801C05A4(arg0: *mut _GXColor) {
     core::hint::black_box(0x2F1A31E6u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C05A4");
+    melee_core::referee_native!(Ground_801C05A4, [R(arg0, "_GXColor")], v, Ground_801C05A4(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*stage_info.param).xCC = *arg0;
 }
 #[inline(never)]
 pub unsafe extern "C" fn Ground_801C05BC(arg0: *mut _GXColor) {
     core::hint::black_box(0xFA179FE0u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C05BC");
+    melee_core::referee_native!(Ground_801C05BC, [R(arg0, "_GXColor")], v, Ground_801C05BC(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*stage_info.param).xD4 = *arg0;
 }
 #[inline(never)]
 pub unsafe extern "C" fn Ground_801C05D4(arg0: *mut _GXColor) {
     core::hint::black_box(0x2D26FAB3u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C05D4");
+    melee_core::referee_native!(Ground_801C05D4, [R(arg0, "_GXColor")], v, Ground_801C05D4(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*stage_info.param).xBC = *arg0;
 }
 #[inline(never)]
 pub unsafe extern "C" fn Ground_801C05EC(arg0: *mut _GXColor) {
     core::hint::black_box(0xBA240713u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C05EC");
+    melee_core::referee_native!(Ground_801C05EC, [R(arg0, "_GXColor")], v, Ground_801C05EC(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*stage_info.param).xC8 = *arg0;
 }
 #[inline(never)]
@@ -873,6 +887,7 @@ pub unsafe extern "C" fn Ground_801C06B8(arg0: GrKind) {
 pub unsafe extern "C" fn Ground_801C0754(pair: *mut StageIdPair) {
     core::hint::black_box(0x847B2590u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C0754");
+    melee_core::referee_native!(Ground_801C0754, [R(pair, "StageIdPair")], v, Ground_801C0754(pair)); // referee: entry hook (gen_entry_hooks.py)
     Ground_MexInitStages();
     ext::StageSkin_ApplyForLoad(
         (*pair).grkind as i32,
@@ -1021,6 +1036,7 @@ pub unsafe extern "C" fn Ground_TTMod_InitLines(merged: *mut MapCollData, nplat:
 pub unsafe extern "C" fn Ground_801C0800(pair: *mut StageIdPair) {
     core::hint::black_box(0xECDF2504u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C0800");
+    melee_core::referee_native!(Ground_801C0800, [R(pair, "StageIdPair")], v, Ground_801C0800(pair)); // referee: entry hook (gen_entry_hooks.py)
     if stage_datas[(*pair).grkind as usize].is_null() {
         return;
     }
@@ -1121,6 +1137,7 @@ pub unsafe extern "C" fn Ground_801C0800(pair: *mut StageIdPair) {
 pub unsafe extern "C" fn Ground_801C0A70(pos: *mut Vec3) -> i32 {
     core::hint::black_box(0x6266AB48u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C0A70");
+    melee_core::referee_native!(Ground_801C0A70, [P(pos, 12)], i, Ground_801C0A70(pos)); // referee: entry hook (gen_entry_hooks.py)
     if ext::HSD_Randi(2) != 0 {
         let enabled_stages: [GrKind; 27] = [
             Gr_Kind_Castle,
@@ -1178,6 +1195,7 @@ pub unsafe extern "C" fn Ground_801C0A70(pos: *mut Vec3) -> i32 {
 pub unsafe extern "C" fn Ground_801C0C2C(arg0: *mut HSD_GObj) {
     core::hint::black_box(0x465CF7B2u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C0C2C");
+    melee_core::referee_native!(Ground_801C0C2C, [R(arg0, "HSD_GObj")], v, Ground_801C0C2C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     // mod host site (hooks-v1 0x801C0C2C, melee_core::modhook): one None check when no mod hooks it
     melee_core::mod_hook!(0x801C0C2C, [melee_core::modhook::Arg::Gobj(arg0 as _)], Ground_801C0C2C__orig(arg0));
     #[allow(unused_unsafe)] unsafe { Ground_801C0C2C__orig(arg0) }
@@ -1284,6 +1302,7 @@ unsafe extern "C" fn Ground_801C0C2C__orig(arg0: *mut HSD_GObj) {
 pub unsafe extern "C" fn Ground_OnLoad(pair: *mut StageIdPair) {
     core::hint::black_box(0xEDC8D131u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_OnLoad");
+    melee_core::referee_native!(Ground_OnLoad, [R(pair, "StageIdPair")], v, Ground_OnLoad(pair)); // referee: entry hook (gen_entry_hooks.py)
     if stage_datas[(*pair).grkind as usize].is_null() {
         return;
     }
@@ -1312,6 +1331,7 @@ struct QueueNode {
 pub unsafe extern "C" fn Ground_801C0FB8(pair: *mut StageIdPair) {
     core::hint::black_box(0x9AA9288Cu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C0FB8");
+    melee_core::referee_native!(Ground_801C0FB8, [R(pair, "StageIdPair")], v, Ground_801C0FB8(pair)); // referee: entry hook (gen_entry_hooks.py)
     // mod host site (hooks-v1 0x801C0FB8, melee_core::modhook): one None check when no mod hooks it
     melee_core::mod_hook!(0x801C0FB8, [melee_core::modhook::Arg::Ptr(pair as _)], Ground_801C0FB8__orig(pair));
     #[allow(unused_unsafe)] unsafe { Ground_801C0FB8__orig(pair) }
@@ -1339,6 +1359,7 @@ unsafe extern "C" fn Ground_801C0FB8__orig(pair: *mut StageIdPair) {
 pub unsafe extern "C" fn Ground_DemoInit(pair: *mut StageIdPair, arg1: i32) {
     core::hint::black_box(0x594791E5u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_DemoInit");
+    melee_core::referee_native!(Ground_DemoInit, [R(pair, "StageIdPair"), I(arg1)], v, Ground_DemoInit(pair, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if stage_datas[(*pair).grkind as usize].is_null() {
         return;
     }
@@ -1349,6 +1370,7 @@ pub unsafe extern "C" fn Ground_DemoInit(pair: *mut StageIdPair, arg1: i32) {
 pub unsafe extern "C" fn Ground_801C10B8(arg0: *mut HSD_GObj, arg1: HSD_GObjEvent) {
     core::hint::black_box(0x1BEED3D7u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C10B8");
+    melee_core::referee_native!(Ground_801C10B8, [R(arg0, "HSD_GObj"), R(arg1.map_or(core::ptr::null_mut(), |f| f as *mut u8), "")], v, Ground_801C10B8(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r3 = ext::HSD_MemAlloc(size_of::<QueueNode>() as i32) as *mut QueueNode;
     if !temp_r3.is_null() {
         (*temp_r3).unk0 = stage_info.x6A4;
@@ -1368,6 +1390,7 @@ pub unsafe extern "C" fn Ground_801C1154() { core::hint::black_box(0x23860BD3u32
 pub unsafe extern "C" fn Ground_801C1158() {
     core::hint::black_box(0x2F861EB7u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C1158");
+    melee_core::referee_native!(Ground_801C1158, [], v, Ground_801C1158()); // referee: entry hook (gen_entry_hooks.py)
     match stage_info.grkind {
         Gr_Kind_PStadium => ext::grStadium_801D39A0(Ground_GetMapGObj(1)),
         Gr_Kind_Corneria | Gr_Kind_Venom => ext::grCorneria_801E2A6C(),
@@ -1379,6 +1402,7 @@ pub unsafe extern "C" fn Ground_801C1158() {
 pub unsafe extern "C" fn Ground_801C11AC(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xE005E6AEu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C11AC");
+    melee_core::referee_native!(Ground_801C11AC, [R(gobj, "HSD_GObj")], v, Ground_801C11AC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let jobj = (*gobj).hsd_obj as *mut HSD_JObj;
     let tmp = 1.0f32;
     let mut scale = Vec3 { x: tmp, y: tmp, z: tmp };
@@ -1609,6 +1633,7 @@ pub unsafe extern "C" fn Ground_801C1A20(arg0: *mut HSD_Joint, arg1: i32) -> *mu
 pub unsafe extern "C" fn Ground_801C1CD0(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x69270098u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C1CD0");
+    melee_core::referee_native!(Ground_801C1CD0, [R(gobj, "HSD_GObj")], v, Ground_801C1CD0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let jobj = (*gobj).hsd_obj as *mut HSD_JObj;
     let gp = (*gobj).user_data as *mut Ground;
     ext::HSD_JObjAnimAll(jobj);
@@ -1623,6 +1648,7 @@ pub unsafe extern "C" fn Ground_801C1CD0(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Ground_801C1D38(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xFFD615D2u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C1D38");
+    melee_core::referee_native!(Ground_801C1D38, [R(gobj, "HSD_GObj")], v, Ground_801C1D38(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = (*gobj).user_data as *mut Ground;
     if let Some(f) = (*gp).xC_callback {
         melee_core::referee_call_dyn!(f as usize, [R(gobj, "HSD_GObj")], v, f(gobj));
@@ -1654,6 +1680,7 @@ pub unsafe extern "C" fn Ground_StageSlotPrepare(gobj: *mut HSD_GObj, map_id: i3
 pub unsafe extern "C" fn Ground_801C1D6C(arg0: u32) {
     core::hint::black_box(0x76E20A1Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C1D6C");
+    melee_core::referee_native!(Ground_801C1D6C, [I(arg0)], v, Ground_801C1D6C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.flags |= arg0;
 }
 
@@ -1661,6 +1688,7 @@ pub unsafe extern "C" fn Ground_801C1D6C(arg0: u32) {
 pub unsafe extern "C" fn Ground_801C1D84() -> u32 {
     core::hint::black_box(0x75BF7645u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C1D84");
+    melee_core::referee_native!(Ground_801C1D84, [], i, Ground_801C1D84()); // referee: entry hook (gen_entry_hooks.py)
     stage_info.flags & 0x330
 }
 
@@ -1668,6 +1696,7 @@ pub unsafe extern "C" fn Ground_801C1D84() -> u32 {
 pub unsafe extern "C" fn Ground_801C1D98() -> u32 {
     core::hint::black_box(0x73BD3488u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C1D98");
+    melee_core::referee_native!(Ground_801C1D98, [], i, Ground_801C1D98()); // referee: entry hook (gen_entry_hooks.py)
     stage_info.flags & 0x20
 }
 
@@ -1675,6 +1704,7 @@ pub unsafe extern "C" fn Ground_801C1D98() -> u32 {
 pub unsafe extern "C" fn Ground_801C1DAC() -> u32 {
     core::hint::black_box(0x0F487191u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C1DAC");
+    melee_core::referee_native!(Ground_801C1DAC, [], i, Ground_801C1DAC()); // referee: entry hook (gen_entry_hooks.py)
     stage_info.flags & 0x100
 }
 
@@ -1682,6 +1712,7 @@ pub unsafe extern "C" fn Ground_801C1DAC() -> u32 {
 pub unsafe extern "C" fn Ground_801C1DC0() -> u32 {
     core::hint::black_box(0x084CE3BAu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C1DC0");
+    melee_core::referee_native!(Ground_801C1DC0, [], i, Ground_801C1DC0()); // referee: entry hook (gen_entry_hooks.py)
     stage_info.flags & 0x80
 }
 
@@ -1689,6 +1720,7 @@ pub unsafe extern "C" fn Ground_801C1DC0() -> u32 {
 pub unsafe extern "C" fn Ground_801C1DD4() -> i32 {
     core::hint::black_box(0x76544CA9u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C1DD4");
+    melee_core::referee_native!(Ground_801C1DD4, [], i, Ground_801C1DD4()); // referee: entry hook (gen_entry_hooks.py)
     stage_info.x6D0 as i32
 }
 
@@ -1696,6 +1728,7 @@ pub unsafe extern "C" fn Ground_801C1DD4() -> i32 {
 pub unsafe extern "C" fn Ground_801C1DE4(arg0: *mut i32, arg1: *mut i32) {
     core::hint::black_box(0x705204A0u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C1DE4");
+    melee_core::referee_native!(Ground_801C1DE4, [P(arg0, 4), P(arg1, 4)], v, Ground_801C1DE4(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     *arg0 = stage_info.x6D4 as i32;
     *arg1 = stage_info.x6D2 as i32;
 }
@@ -1704,6 +1737,7 @@ pub unsafe extern "C" fn Ground_801C1DE4(arg0: *mut i32, arg1: *mut i32) {
 pub unsafe extern "C" fn Ground_801C1E00(arg0: i32) {
     core::hint::black_box(0x833C7436u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C1E00");
+    melee_core::referee_native!(Ground_801C1E00, [I(arg0)], v, Ground_801C1E00(arg0)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.unk8C.set_b2(arg0 as u8);
 }
 
@@ -1711,6 +1745,7 @@ pub unsafe extern "C" fn Ground_801C1E00(arg0: i32) {
 pub unsafe extern "C" fn Ground_801C1E18() -> i32 {
     core::hint::black_box(0x913EC8D7u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C1E18");
+    melee_core::referee_native!(Ground_801C1E18, [], i, Ground_801C1E18()); // referee: entry hook (gen_entry_hooks.py)
     stage_info.unk8C.b2() as i32
 }
 
@@ -1718,6 +1753,7 @@ pub unsafe extern "C" fn Ground_801C1E18() -> i32 {
 pub unsafe extern "C" fn Ground_801C1E2C(gobj: *mut HSD_GObj, code: isize) {
     core::hint::black_box(0xCA36D3CDu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C1E2C");
+    melee_core::referee_native!(Ground_801C1E2C, [R(gobj, "HSD_GObj"), I(code)], v, Ground_801C1E2C(gobj, code)); // referee: entry hook (gen_entry_hooks.py)
     if ext::Camera_80030A78() != 0 {
         return;
     }
@@ -1780,6 +1816,7 @@ pub unsafe extern "C" fn foo() -> *mut HSD_FogDesc {
 pub unsafe extern "C" fn Ground_801C1E94() {
     core::hint::black_box(0x955256DBu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C1E94");
+    melee_core::referee_native!(Ground_801C1E94, [], v, Ground_801C1E94()); // referee: entry hook (gen_entry_hooks.py)
     let stageinfo = &raw mut stage_info;
     let phi_r0 = foo();
     if !phi_r0.is_null() {
@@ -1802,6 +1839,7 @@ pub unsafe extern "C" fn Ground_801C1E94() {
 pub unsafe extern "C" fn Ground_ApplyStageBackgroundColor() {
     core::hint::black_box(0x8DDD3E01u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_ApplyStageBackgroundColor");
+    melee_core::referee_native!(Ground_ApplyStageBackgroundColor, [], v, Ground_ApplyStageBackgroundColor()); // referee: entry hook (gen_entry_hooks.py)
     if !stage_info.x12C.is_null() {
         let fog = (*stage_info.x12C).hsd_obj as *mut HSD_Fog;
         if !fog.is_null() {
@@ -1816,6 +1854,7 @@ pub unsafe extern "C" fn Ground_ApplyStageBackgroundColor() {
 pub unsafe extern "C" fn Ground_801C205C(color: *mut _GXColor) {
     core::hint::black_box(0x5A602C96u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C205C");
+    melee_core::referee_native!(Ground_801C205C, [R(color, "_GXColor")], v, Ground_801C205C(color)); // referee: entry hook (gen_entry_hooks.py)
     if !stage_info.x12C.is_null() && !color.is_null() {
         let fog = (*stage_info.x12C).hsd_obj as *mut HSD_Fog;
         if !fog.is_null() {
@@ -1828,6 +1867,7 @@ pub unsafe extern "C" fn Ground_801C205C(color: *mut _GXColor) {
 pub unsafe extern "C" fn Ground_801C2090(color: *mut _GXColor) -> i32 {
     core::hint::black_box(0xB156282Fu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C2090");
+    melee_core::referee_native!(Ground_801C2090, [R(color, "_GXColor")], i, Ground_801C2090(color)); // referee: entry hook (gen_entry_hooks.py)
     if !stage_info.x12C.is_null() && !color.is_null() {
         let fog = (*stage_info.x12C).hsd_obj as *mut HSD_Fog;
         if !fog.is_null() {
@@ -1842,6 +1882,7 @@ pub unsafe extern "C" fn Ground_801C2090(color: *mut _GXColor) -> i32 {
 pub unsafe extern "C" fn Ground_801C20D0() -> f32 {
     core::hint::black_box(0xC335F0DAu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C20D0");
+    melee_core::referee_native!(Ground_801C20D0, [], f, Ground_801C20D0()); // referee: entry hook (gen_entry_hooks.py)
     stage_info.cam_info.cam_vertical_tilt
 }
 
@@ -1954,6 +1995,7 @@ pub unsafe extern "C" fn Ground_801C20E0(archive: *mut UnkArchiveStruct, lightse
 pub unsafe extern "C" fn Ground_801C2374(lobj: *mut HSD_LObj) {
     core::hint::black_box(0x3ED25CA0u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C2374");
+    melee_core::referee_native!(Ground_801C2374, [R(lobj, "HSD_LObj")], v, Ground_801C2374(lobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut vec = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     let vec_mul = Ground_801C0498();
     let mut cur = lobj;
@@ -2284,6 +2326,7 @@ pub unsafe extern "C" fn Ground_GetMapGObj(map_id: i32) -> *mut Ground_GObj {
 pub unsafe extern "C" fn Ground_801C2BBC(map_gobj: *mut Ground_GObj, index: i32) {
     core::hint::black_box(0xCB48B6A7u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C2BBC");
+    melee_core::referee_native!(Ground_801C2BBC, [R(map_gobj, "HSD_GObj"), I(index)], v, Ground_801C2BBC(map_gobj, index)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.map_gobjs[index as usize] = map_gobj;
 }
 
@@ -2330,6 +2373,7 @@ pub unsafe extern "C" fn Ground_801C2CF4(i: i32) -> *mut HSD_JObj {
 pub unsafe extern "C" fn Ground_801C2D0C(i: i32, jobj: *mut HSD_JObj) {
     core::hint::black_box(0x5835CB67u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C2D0C");
+    melee_core::referee_native!(Ground_801C2D0C, [I(i), R(jobj, "HSD_JObj")], v, Ground_801C2D0C(i, jobj)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.x280[i as usize] = jobj;
 }
 
@@ -2337,6 +2381,7 @@ pub unsafe extern "C" fn Ground_801C2D0C(i: i32, jobj: *mut HSD_JObj) {
 pub unsafe extern "C" fn Ground_801C2D24(arg0: i32, arg1: *mut Vec3) -> i32 {
     core::hint::black_box(0xA1302E24u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C2D24");
+    melee_core::referee_native!(Ground_801C2D24, [I(arg0), P(arg1, 12)], i, Ground_801C2D24(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut sp20 = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     let mut sp14 = sp20;
     if arg0 == 8 {
@@ -2385,6 +2430,7 @@ pub unsafe extern "C" fn Ground_801C2D24(arg0: i32, arg1: *mut Vec3) -> i32 {
 pub unsafe extern "C" fn Ground_InitMapColl(jobj: *mut HSD_JObj, arg1: i32) -> i32 {
     core::hint::black_box(0x518508F2u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_InitMapColl");
+    melee_core::referee_native!(Ground_InitMapColl, [R(jobj, "HSD_JObj"), I(arg1)], i, Ground_InitMapColl(jobj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ScriptGame_StageSlotCollision(arg1) != 0 {
         return 1;
     }
@@ -2423,6 +2469,7 @@ pub unsafe extern "C" fn Ground_InitMapColl(jobj: *mut HSD_JObj, arg1: i32) -> i
 pub unsafe extern "C" fn Ground_UpdateMapColl(arg0: *mut Ground_GObj) -> i32 {
     core::hint::black_box(0x541A411Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_UpdateMapColl");
+    melee_core::referee_native!(Ground_UpdateMapColl, [R(arg0, "HSD_GObj")], i, Ground_UpdateMapColl(arg0)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ScriptGame_StageSlotCollision((*((*arg0).user_data as *mut Ground)).map_id as i32) != 0 {
         return 1;
     }
@@ -2473,6 +2520,7 @@ pub unsafe extern "C" fn Ground_UpdateMapColl(arg0: *mut Ground_GObj) -> i32 {
 pub unsafe extern "C" fn Ground_801C3128(gobj_id: i32, arg1: Option<unsafe extern "C" fn(i32)>) -> i32 {
     core::hint::black_box(0x5734B33Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C3128");
+    melee_core::referee_native!(Ground_801C3128, [I(gobj_id), R(arg1.map_or(core::ptr::null_mut(), |f| f as *mut u8), "")], i, Ground_801C3128(gobj_id, arg1)); // referee: entry hook (gen_entry_hooks.py)
     ext::mpGetGroundCollJoint();
     let mut result = 0;
     let max = (*stage_datas[stage_info.grkind as usize]).joint_count as i32;
@@ -2502,6 +2550,7 @@ pub unsafe extern "C" fn Ground_801C3128(gobj_id: i32, arg1: Option<unsafe exter
 pub unsafe extern "C" fn Ground_801C3214(gobj_id: i32) -> i32 {
     core::hint::black_box(0x9630FCE0u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C3214");
+    melee_core::referee_native!(Ground_801C3214, [I(gobj_id)], i, Ground_801C3214(gobj_id)); // referee: entry hook (gen_entry_hooks.py)
     if *Ground_804D6950.offset(gobj_id as isize) == 1 {
         *Ground_804D6950.offset(gobj_id as isize) = 0;
         return Ground_801C3128(gobj_id, Some(ext::cb::mpJointListAdd));
@@ -2513,6 +2562,7 @@ pub unsafe extern "C" fn Ground_801C3214(gobj_id: i32) -> i32 {
 pub unsafe extern "C" fn Ground_801C3260(arg0: i32) -> i32 {
     core::hint::black_box(0x942EBB23u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C3260");
+    melee_core::referee_native!(Ground_801C3260, [I(arg0)], i, Ground_801C3260(arg0)); // referee: entry hook (gen_entry_hooks.py)
     if *Ground_804D6950.offset(arg0 as isize) == 0 {
         *Ground_804D6950.offset(arg0 as isize) = 1;
         return Ground_801C3128(arg0, Some(ext::cb::mpLib_80057BC0));
@@ -2524,6 +2574,7 @@ pub unsafe extern "C" fn Ground_801C3260(arg0: i32) -> i32 {
 pub unsafe extern "C" fn Ground_801C32AC(gobj_id: i32) {
     core::hint::black_box(0xADF79445u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C32AC");
+    melee_core::referee_native!(Ground_801C32AC, [I(gobj_id)], v, Ground_801C32AC(gobj_id)); // referee: entry hook (gen_entry_hooks.py)
     Ground_801C3128(gobj_id, Some(ext::cb::mpLib_80057424));
 }
 
@@ -2531,6 +2582,7 @@ pub unsafe extern "C" fn Ground_801C32AC(gobj_id: i32) {
 pub unsafe extern "C" fn Ground_801C32D4(arg0: i32, arg1: i32) -> i32 {
     core::hint::black_box(0x2CF00D6Du32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C32D4");
+    melee_core::referee_native!(Ground_801C32D4, [I(arg0), I(arg1)], i, Ground_801C32D4(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     ext::mpGetGroundCollJoint();
     let max = (*stage_datas[stage_info.grkind as usize]).joint_count as i32;
     let mut cur = (*stage_datas[stage_info.grkind as usize]).joints;
@@ -2560,6 +2612,7 @@ pub unsafe extern "C" fn Ground_801C32D4(arg0: i32, arg1: i32) -> i32 {
 pub unsafe extern "C" fn Ground_801C33C0(arg0: i32, arg1: i32) -> i32 {
     core::hint::black_box(0x3C1090B1u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C33C0");
+    melee_core::referee_native!(Ground_801C33C0, [I(arg0), I(arg1)], i, Ground_801C33C0(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     ext::mpGetGroundCollJoint();
     let max = (*stage_datas[stage_info.grkind as usize]).joint_count as i32;
     let mut cur = (*stage_datas[stage_info.grkind as usize]).joints;
@@ -2719,6 +2772,7 @@ pub unsafe extern "C" fn Ground_801C36F4(map_id: i32, root: *mut HSD_JObj, joint
 pub unsafe extern "C" fn Ground_801C3880(val: f32) {
     core::hint::black_box(0xDB1C449Fu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C3880");
+    melee_core::referee_native!(Ground_801C3880, [F(val)], v, Ground_801C3880(val)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.cam_info.cam_bounds.top = val;
 }
 
@@ -2726,6 +2780,7 @@ pub unsafe extern "C" fn Ground_801C3880(val: f32) {
 pub unsafe extern "C" fn Ground_801C3890(val: f32) {
     core::hint::black_box(0xD519FC96u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C3890");
+    melee_core::referee_native!(Ground_801C3890, [F(val)], v, Ground_801C3890(val)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.cam_info.cam_bounds.bottom = val;
 }
 
@@ -2733,6 +2788,7 @@ pub unsafe extern "C" fn Ground_801C3890(val: f32) {
 pub unsafe extern "C" fn Ground_801C38A0(val: f32) {
     core::hint::black_box(0xE4B6DC2Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C38A0");
+    melee_core::referee_native!(Ground_801C38A0, [F(val)], v, Ground_801C38A0(val)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.cam_info.cam_bounds.left = val;
 }
 
@@ -2740,6 +2796,7 @@ pub unsafe extern "C" fn Ground_801C38A0(val: f32) {
 pub unsafe extern "C" fn Ground_801C38AC(val: f32) {
     core::hint::black_box(0xB3B68F0Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C38AC");
+    melee_core::referee_native!(Ground_801C38AC, [F(val)], v, Ground_801C38AC(val)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.cam_info.cam_bounds.right = val;
 }
 
@@ -2747,6 +2804,7 @@ pub unsafe extern "C" fn Ground_801C38AC(val: f32) {
 pub unsafe extern "C" fn Ground_801C38BC(x: f32, y: f32) {
     core::hint::black_box(0x8BB4117Cu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C38BC");
+    melee_core::referee_native!(Ground_801C38BC, [F(x), F(y)], v, Ground_801C38BC(x, y)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.cam_info.cam_x_offset = x;
     stage_info.cam_info.cam_y_offset = y;
 }
@@ -2755,6 +2813,7 @@ pub unsafe extern "C" fn Ground_801C38BC(x: f32, y: f32) {
 pub unsafe extern "C" fn Ground_801C38D0(tilt: f32, pan: f32, a: f32, b: f32) {
     core::hint::black_box(0x52AF3A93u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C38D0");
+    melee_core::referee_native!(Ground_801C38D0, [F(tilt), F(pan), F(a), F(b)], v, Ground_801C38D0(tilt, pan, a, b)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.cam_info.cam_vertical_tilt = tilt;
     stage_info.cam_info.cam_pan_degrees = pan;
     stage_info.cam_info.x20 = a;
@@ -2765,6 +2824,7 @@ pub unsafe extern "C" fn Ground_801C38D0(tilt: f32, pan: f32, a: f32, b: f32) {
 pub unsafe extern "C" fn Ground_801C38EC(depth: f32, zoom: f32) {
     core::hint::black_box(0x9BAD6EE7u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C38EC");
+    melee_core::referee_native!(Ground_801C38EC, [F(depth), F(zoom)], v, Ground_801C38EC(depth, zoom)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.cam_info.cam_max_depth = depth;
     stage_info.cam_info.cam_zoom_rate = zoom;
 }
@@ -2773,6 +2833,7 @@ pub unsafe extern "C" fn Ground_801C38EC(depth: f32, zoom: f32) {
 pub unsafe extern "C" fn Ground_801C3900(arg8: f32, arg9: f32, arg_a: f32, arg_b: f32, up: f32, down: f32, left: f32, right: f32) {
     core::hint::black_box(0xEC9948DCu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C3900");
+    melee_core::referee_native!(Ground_801C3900, [F(arg8), F(arg9), F(arg_a), F(arg_b), F(up), F(down), F(left), F(right)], v, Ground_801C3900(arg8, arg9, arg_a, arg_b, up, down, left, right)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.cam_info.x3C = arg8;
     stage_info.cam_info.pausecam_zpos_min = arg9;
     stage_info.cam_info.pausecam_zpos_init = arg_a;
@@ -2787,6 +2848,7 @@ pub unsafe extern "C" fn Ground_801C3900(arg8: f32, arg9: f32, arg_a: f32, arg_b
 pub unsafe extern "C" fn Ground_801C392C(x: f32, y: f32, z: f32, fov: f32, vert: f32, horz: f32) {
     core::hint::black_box(0x479E554Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C392C");
+    melee_core::referee_native!(Ground_801C392C, [F(x), F(y), F(z), F(fov), F(vert), F(horz)], v, Ground_801C392C(x, y, z, fov, vert, horz)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.cam_info.fixed_cam_pos.x = x;
     stage_info.cam_info.fixed_cam_pos.y = y;
     stage_info.cam_info.fixed_cam_pos.z = z;
@@ -2799,6 +2861,7 @@ pub unsafe extern "C" fn Ground_801C392C(x: f32, y: f32, z: f32, fov: f32, vert:
 pub unsafe extern "C" fn Ground_801C3950(zoom: f32) {
     core::hint::black_box(0x7A91D9A1u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C3950");
+    melee_core::referee_native!(Ground_801C3950, [F(zoom)], v, Ground_801C3950(zoom)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.cam_info.cam_fixed_zoom = zoom;
 }
 
@@ -2806,6 +2869,7 @@ pub unsafe extern "C" fn Ground_801C3950(zoom: f32) {
 pub unsafe extern "C" fn Ground_801C3960(ratio: f32) {
     core::hint::black_box(0x809421AAu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C3960");
+    melee_core::referee_native!(Ground_801C3960, [F(ratio)], v, Ground_801C3960(ratio)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.cam_info.cam_track_ratio = ratio;
 }
 
@@ -2813,6 +2877,7 @@ pub unsafe extern "C" fn Ground_801C3960(ratio: f32) {
 pub unsafe extern "C" fn Ground_801C3970(smooth: f32) {
     core::hint::black_box(0x66963753u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C3970");
+    melee_core::referee_native!(Ground_801C3970, [F(smooth)], v, Ground_801C3970(smooth)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.cam_info.cam_track_smooth = smooth;
 }
 
@@ -2820,6 +2885,7 @@ pub unsafe extern "C" fn Ground_801C3970(smooth: f32) {
 pub unsafe extern "C" fn Ground_801C3980(top: f32) {
     core::hint::black_box(0x7C8510D4u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C3980");
+    melee_core::referee_native!(Ground_801C3980, [F(top)], v, Ground_801C3980(top)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.blast_zone.top = top;
 }
 
@@ -2827,6 +2893,7 @@ pub unsafe extern "C" fn Ground_801C3980(top: f32) {
 pub unsafe extern "C" fn Ground_801C3990(bottom: f32) {
     core::hint::black_box(0x828758DDu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C3990");
+    melee_core::referee_native!(Ground_801C3990, [F(bottom)], v, Ground_801C3990(bottom)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.blast_zone.bottom = bottom;
 }
 
@@ -2834,6 +2901,7 @@ pub unsafe extern "C" fn Ground_801C3990(bottom: f32) {
 pub unsafe extern "C" fn Ground_801C39A0(left: f32) {
     core::hint::black_box(0xF1D51DB5u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C39A0");
+    melee_core::referee_native!(Ground_801C39A0, [F(left)], v, Ground_801C39A0(left)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.blast_zone.left = left;
 }
 
@@ -2841,6 +2909,7 @@ pub unsafe extern "C" fn Ground_801C39A0(left: f32) {
 pub unsafe extern "C" fn Ground_801C39B0(right: f32) {
     core::hint::black_box(0xF7D765BEu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C39B0");
+    melee_core::referee_native!(Ground_801C39B0, [F(right)], v, Ground_801C39B0(right)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.blast_zone.right = right;
 }
 
@@ -2848,6 +2917,7 @@ pub unsafe extern "C" fn Ground_801C39B0(right: f32) {
 pub unsafe extern "C" fn Ground_801C39C0() {
     core::hint::black_box(0x7DDA7747u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C39C0");
+    melee_core::referee_native!(Ground_801C39C0, [], v, Ground_801C39C0()); // referee: entry hook (gen_entry_hooks.py)
     let mut sp20 = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     let mut sp14 = sp20;
     let mut sp8 = sp20;
@@ -2955,6 +3025,7 @@ pub unsafe extern "C" fn Ground_801C39C0() {
 pub unsafe extern "C" fn Ground_801C3BB4() {
     core::hint::black_box(0xF62CDF7Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C3BB4");
+    melee_core::referee_native!(Ground_801C3BB4, [], v, Ground_801C3BB4()); // referee: entry hook (gen_entry_hooks.py)
     let mut sp1C = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     let mut sp10 = sp1C;
     let lft: f32;
@@ -3095,6 +3166,7 @@ pub unsafe extern "C" fn Ground_801C3E18(jobj: *mut HSD_JObj) -> *mut HSD_AObj {
 pub unsafe extern "C" fn Ground_801C3F20(arg0: *mut HSD_JObj) -> f32 {
     core::hint::black_box(0xBF58270Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C3F20");
+    melee_core::referee_native!(Ground_801C3F20, [R(arg0, "HSD_JObj")], f, Ground_801C3F20(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let aobj = Ground_801C3E18(arg0);
     if !aobj.is_null() {
         return (*aobj).curr_frame;
@@ -3310,6 +3382,7 @@ pub unsafe extern "C" fn Ground_TTMod_AddPlatformBoxes(level: i32) {
 pub unsafe extern "C" fn Ground_801C4210() -> i32 {
     core::hint::black_box(0x159EA667u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C4210");
+    melee_core::referee_native!(Ground_801C4210, [], i, Ground_801C4210()); // referee: entry hook (gen_entry_hooks.py)
     let mut count: i32 = 0;
     {
         // Data-driven Break-the-Targets layout (mods/targettest/<name>.tt)
@@ -3350,6 +3423,7 @@ pub unsafe extern "C" fn Ground_801C4210() -> i32 {
 pub unsafe extern "C" fn Ground_801C42AC() {
     core::hint::black_box(0xC58997FAu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C42AC");
+    melee_core::referee_native!(Ground_801C42AC, [], v, Ground_801C42AC()); // referee: entry hook (gen_entry_hooks.py)
     let mut sp8: BobOmbRain = core::mem::zeroed();
     for i in 0xFC..0x104usize {
         let jobj = stage_info.x280[i];
@@ -3366,6 +3440,7 @@ pub unsafe extern "C" fn Ground_801C42AC() {
 pub unsafe extern "C" fn Ground_801C4338() {
     core::hint::black_box(0xFBE6FE6Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C4338");
+    melee_core::referee_native!(Ground_801C4338, [], v, Ground_801C4338()); // referee: entry hook (gen_entry_hooks.py)
     stage_info.x6D4 = stage_info.x6D4.wrapping_sub(1);
     if stage_info.x6D4 == 0 {
         stage_info.flags |= 0x20;
@@ -3376,6 +3451,7 @@ pub unsafe extern "C" fn Ground_801C4338() {
 pub unsafe extern "C" fn Ground_801C4368(slope: *mut f32, intercept: *mut f32) {
     core::hint::black_box(0x79F2FDB7u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C4368");
+    melee_core::referee_native!(Ground_801C4368, [P(slope, 4), P(intercept, 4)], v, Ground_801C4368(slope, intercept)); // referee: entry hook (gen_entry_hooks.py)
     *slope = stage_info.x724;
     *intercept = stage_info.x724 - stage_info.x728;
 }
@@ -3384,6 +3460,7 @@ pub unsafe extern "C" fn Ground_801C4368(slope: *mut f32, intercept: *mut f32) {
 pub unsafe extern "C" fn Ground_801C438C(val: f32) {
     core::hint::black_box(0x2AF89188u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C438C");
+    melee_core::referee_native!(Ground_801C438C, [F(val)], v, Ground_801C438C(val)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.x728 = stage_info.x724;
     stage_info.x724 = val;
 }
@@ -3425,6 +3502,7 @@ pub unsafe extern "C" fn Ground_801C43C4(arg0: *mut c_void) -> i32 {
 pub unsafe extern "C" fn Ground_801C445C(lobj: *mut HSD_LObj) {
     core::hint::black_box(0x8773EBB0u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C445C");
+    melee_core::referee_native!(Ground_801C445C, [R(lobj, "HSD_LObj")], v, Ground_801C445C(lobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut pos0 = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     let mut pos1 = pos0;
     let mut pos2 = pos0;
@@ -3473,6 +3551,7 @@ pub unsafe extern "C" fn Ground_801C445C(lobj: *mut HSD_LObj) {
 pub unsafe extern "C" fn Ground_801C461C(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xA1EAA5F6u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C461C");
+    melee_core::referee_native!(Ground_801C461C, [R(gobj, "HSD_GObj")], v, Ground_801C461C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     Ground_801C445C((*gobj).hsd_obj as *mut HSD_LObj);
 }
 
@@ -3480,6 +3559,7 @@ pub unsafe extern "C" fn Ground_801C461C(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Ground_801C4640(gobj: *mut HSD_GObj, _unused: isize) {
     core::hint::black_box(0xC2F195AEu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C4640");
+    melee_core::referee_native!(Ground_801C4640, [R(gobj, "HSD_GObj"), I(_unused)], v, Ground_801C4640(gobj, _unused)); // referee: entry hook (gen_entry_hooks.py)
     ext::HSD_LObj_803668EC((*gobj).hsd_obj as *mut HSD_LObj);
     ext::HSD_LObjSetupInit(ext::HSD_CObjGetCurrent());
 }
@@ -3533,6 +3613,7 @@ pub static mut Ground_803E06C8: [*mut LightList; 3] = unsafe { [&raw mut Ground_
 pub unsafe extern "C" fn Ground_801C466C() {
     core::hint::black_box(0x49EC5A05u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C466C");
+    melee_core::referee_native!(Ground_801C466C, [], v, Ground_801C466C()); // referee: entry hook (gen_entry_hooks.py)
     let mut callbacks: *mut StageCallbacks;
     let mut archive: *mut UnkArchiveStruct;
     let mut selected: *mut *mut LightList;
@@ -3705,6 +3786,7 @@ pub unsafe extern "C" fn removeStageGObj(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Ground_801C4A08(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x6682847Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C4A08");
+    melee_core::referee_native!(Ground_801C4A08, [R(gobj, "HSD_GObj")], v, Ground_801C4A08(gobj)); // referee: entry hook (gen_entry_hooks.py)
     if gobj.is_null() {
         return;
     }
@@ -3741,6 +3823,7 @@ pub unsafe extern "C" fn Ground_801C4A08(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Ground_801C4B50(spline: *mut HSD_Spline, arg1: *mut Vec3, result: *mut Vec3, arg8: f32) {
     core::hint::black_box(0x4B123C73u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C4B50");
+    melee_core::referee_native!(Ground_801C4B50, [R(spline, "HSD_Spline"), P(arg1, 12), P(result, 12), F(arg8)], v, Ground_801C4B50(spline, arg1, result, arg8)); // referee: entry hook (gen_entry_hooks.py)
     let mut vec0 = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     let mut vec1 = vec0;
     let mut vec2 = vec0;
@@ -3799,6 +3882,7 @@ pub unsafe extern "C" fn Ground_801C4B50(spline: *mut HSD_Spline, arg1: *mut Vec
 pub unsafe extern "C" fn Ground_801C4D70(arg0: *mut HSD_GObj, arg1: *mut Vec3, arg8: f32) -> i32 {
     core::hint::black_box(0xB533B29Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C4D70");
+    melee_core::referee_native!(Ground_801C4D70, [R(arg0, "HSD_GObj"), P(arg1, 12), F(arg8)], i, Ground_801C4D70(arg0, arg1, arg8)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.x72C = arg0;
     stage_info.x730 = *arg1;
     stage_info.x73C = arg8;
@@ -3809,6 +3893,7 @@ pub unsafe extern "C" fn Ground_801C4D70(arg0: *mut HSD_GObj, arg1: *mut Vec3, a
 pub unsafe extern "C" fn Ground_801C4DA0(arg0: *mut Vec3, arg1: *mut f32) -> i32 {
     core::hint::black_box(0xC1FEB5DDu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C4DA0");
+    melee_core::referee_native!(Ground_801C4DA0, [P(arg0, 12), P(arg1, 4)], i, Ground_801C4DA0(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     *arg0 = stage_info.x730;
     *arg1 = stage_info.x73C;
     1
@@ -3818,6 +3903,7 @@ pub unsafe extern "C" fn Ground_801C4DA0(arg0: *mut Vec3, arg1: *mut f32) -> i32
 pub unsafe extern "C" fn Ground_801C4DD0() -> i32 {
     core::hint::black_box(0x23F28430u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C4DD0");
+    melee_core::referee_native!(Ground_801C4DD0, [], i, Ground_801C4DD0()); // referee: entry hook (gen_entry_hooks.py)
     let stkind = stage_info.grkind;
     if stkind == Gr_Kind_Kongo {
         ext::grKongo_801D8270(stage_info.x72C);
@@ -3831,6 +3917,7 @@ pub unsafe extern "C" fn Ground_801C4DD0() -> i32 {
 pub unsafe extern "C" fn Ground_801C4E20() -> i32 {
     core::hint::black_box(0x2DC8D0BDu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C4E20");
+    melee_core::referee_native!(Ground_801C4E20, [], i, Ground_801C4E20()); // referee: entry hook (gen_entry_hooks.py)
     let stkind = stage_info.grkind;
     if stkind == Gr_Kind_Kongo {
         ext::grKongo_801D828C(stage_info.x72C);
@@ -3844,6 +3931,7 @@ pub unsafe extern "C" fn Ground_801C4E20() -> i32 {
 pub unsafe extern "C" fn Ground_801C4E70(arg0: *mut HSD_JObj, arg1: *mut HSD_JObj, arg2: *mut HSD_JObj, arg3: *mut HSD_JObj, arg4: *mut HSD_JObj, arg5: *mut HSD_JObj) {
     core::hint::black_box(0x8FBC9F10u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C4E70");
+    melee_core::referee_native!(Ground_801C4E70, [R(arg0, "HSD_JObj"), R(arg1, "HSD_JObj"), R(arg2, "HSD_JObj"), R(arg3, "HSD_JObj"), R(arg4, "HSD_JObj"), R(arg5, "HSD_JObj")], v, Ground_801C4E70(arg0, arg1, arg2, arg3, arg4, arg5)); // referee: entry hook (gen_entry_hooks.py)
     let mut vec = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     stage_info.unk8C.set_b3(1);
     ext::lb_8000B1CC(arg0, null_mut(), &mut vec);
@@ -3870,6 +3958,7 @@ fn abs_f(x: f32) -> f32 {
 pub unsafe extern "C" fn Ground_801C4FAC(cobj: *mut HSD_CObj) {
     core::hint::black_box(0x2F8ED056u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C4FAC");
+    melee_core::referee_native!(Ground_801C4FAC, [R(cobj, "HSD_CObj")], v, Ground_801C4FAC(cobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut sp74 = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     let mut sp68;
     let mut sp5C;
@@ -3956,6 +4045,7 @@ pub unsafe extern "C" fn Ground_801C4FAC(cobj: *mut HSD_CObj) {
 pub unsafe extern "C" fn Ground_801C53EC(arg0: u32) {
     core::hint::black_box(0x9267D08Cu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C53EC");
+    melee_core::referee_native!(Ground_801C53EC, [I(arg0)], v, Ground_801C53EC(arg0)); // referee: entry hook (gen_entry_hooks.py)
     ext::lbAudioAx_800237A8(arg0 as i32, 0x7F, 0x40);
 }
 
@@ -3963,6 +4053,7 @@ pub unsafe extern "C" fn Ground_801C53EC(arg0: u32) {
 pub unsafe extern "C" fn Ground_801C5414(arg0: i32, arg1: i32) {
     core::hint::black_box(0x75CF0030u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C5414");
+    melee_core::referee_native!(Ground_801C5414, [I(arg0), I(arg1)], v, Ground_801C5414(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     ext::lbAudioAx_80023870(arg0, 0x7F, 0x40, arg1);
 }
 
@@ -3970,6 +4061,7 @@ pub unsafe extern "C" fn Ground_801C5414(arg0: i32, arg1: i32) {
 pub unsafe extern "C" fn Ground_801C5440(gp: *mut Ground, i: i32, arg2: u32) {
     core::hint::black_box(0x07C79741u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C5440");
+    melee_core::referee_native!(Ground_801C5440, [R(gp, "Ground"), I(i), I(arg2)], v, Ground_801C5440(gp, i, arg2)); // referee: entry hook (gen_entry_hooks.py)
     if i < 0 || i >= 8 {
         return;
     }
@@ -3994,6 +4086,7 @@ pub unsafe extern "C" fn Ground_801C5440(gp: *mut Ground, i: i32, arg2: u32) {
 pub unsafe extern "C" fn Ground_801C54DC(gp: *mut Ground, i: i32) -> i32 {
     core::hint::black_box(0xF4A069E8u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C54DC");
+    melee_core::referee_native!(Ground_801C54DC, [R(gp, "Ground"), I(i)], i, Ground_801C54DC(gp, i)); // referee: entry hook (gen_entry_hooks.py)
     if i < 0 || i >= 8 {
         return 0;
     }
@@ -4007,6 +4100,7 @@ pub unsafe extern "C" fn Ground_801C54DC(gp: *mut Ground, i: i32) -> i32 {
 pub unsafe extern "C" fn Ground_801C5544(gp: *mut Ground, i: i32) {
     core::hint::black_box(0x9D43D84Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C5544");
+    melee_core::referee_native!(Ground_801C5544, [R(gp, "Ground"), I(i)], v, Ground_801C5544(gp, i)); // referee: entry hook (gen_entry_hooks.py)
     if i < 0 || i >= 8 {
         return;
     }
@@ -4024,6 +4118,7 @@ pub unsafe extern "C" fn Ground_801C5544(gp: *mut Ground, i: i32) {
 pub unsafe extern "C" fn Ground_801C55AC(gp: *mut Ground) {
     core::hint::black_box(0x77C620F6u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C55AC");
+    melee_core::referee_native!(Ground_801C55AC, [R(gp, "Ground")], v, Ground_801C55AC(gp)); // referee: entry hook (gen_entry_hooks.py)
     if !gp.is_null() {
         for i in 0..8 {
             Ground_801C5544(gp, i);
@@ -4035,6 +4130,7 @@ pub unsafe extern "C" fn Ground_801C55AC(gp: *mut Ground) {
 pub unsafe extern "C" fn Ground_801C5630(gp: *mut Ground, i: i32, val: f32) {
     core::hint::black_box(0x309B4554u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C5630");
+    melee_core::referee_native!(Ground_801C5630, [R(gp, "Ground"), I(i), F(val)], v, Ground_801C5630(gp, i, val)); // referee: entry hook (gen_entry_hooks.py)
     if i < 0 || i >= 8 {
         return;
     }
@@ -4047,6 +4143,7 @@ pub unsafe extern "C" fn Ground_801C5630(gp: *mut Ground, i: i32, val: f32) {
 pub unsafe extern "C" fn Ground_801C5694(gp: *mut Ground, i: i32, val: f32) {
     core::hint::black_box(0xB0B413BAu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C5694");
+    melee_core::referee_native!(Ground_801C5694, [R(gp, "Ground"), I(i), F(val)], v, Ground_801C5694(gp, i, val)); // referee: entry hook (gen_entry_hooks.py)
     if i < 0 || i >= 8 {
         return;
     }
@@ -4069,6 +4166,7 @@ pub unsafe extern "C" fn Ground_801C5700(i: i32) -> *mut melee_types::lbColl_800
 pub unsafe extern "C" fn Ground_801C5740(arg0: i32) {
     core::hint::black_box(0xAC019720u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C5740");
+    melee_core::referee_native!(Ground_801C5740, [I(arg0)], v, Ground_801C5740(arg0)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.x6D8 = arg0;
 }
 
@@ -4076,6 +4174,7 @@ pub unsafe extern "C" fn Ground_801C5740(arg0: i32) {
 pub unsafe extern "C" fn Ground_801C5750() {
     core::hint::black_box(0xB203DF29u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C5750");
+    melee_core::referee_native!(Ground_801C5750, [], v, Ground_801C5750()); // referee: entry hook (gen_entry_hooks.py)
     stage_info.x6D8 = 0;
 }
 
@@ -4083,6 +4182,7 @@ pub unsafe extern "C" fn Ground_801C5750() {
 pub unsafe extern "C" fn Ground_801C5764() -> i32 {
     core::hint::black_box(0xB40620E6u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C5764");
+    melee_core::referee_native!(Ground_801C5764, [], i, Ground_801C5764()); // referee: entry hook (gen_entry_hooks.py)
     stage_info.x6D8
 }
 
@@ -4090,6 +4190,7 @@ pub unsafe extern "C" fn Ground_801C5764() -> i32 {
 pub unsafe extern "C" fn Ground_801C5774() -> i32 {
     core::hint::black_box(0x42093F07u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C5774");
+    melee_core::referee_native!(Ground_801C5774, [], i, Ground_801C5774()); // referee: entry hook (gen_entry_hooks.py)
     stage_info.x6DC as i32
 }
 
@@ -4097,6 +4198,7 @@ pub unsafe extern "C" fn Ground_801C5774() -> i32 {
 pub unsafe extern "C" fn Ground_801C5784(arg0: i32) {
     core::hint::black_box(0x301EE900u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C5784");
+    melee_core::referee_native!(Ground_801C5784, [I(arg0)], v, Ground_801C5784(arg0)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.x740 = arg0;
 }
 
@@ -4104,6 +4206,7 @@ pub unsafe extern "C" fn Ground_801C5784(arg0: i32) {
 pub unsafe extern "C" fn Ground_801C5794() -> i32 {
     core::hint::black_box(0xB621FA89u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C5794");
+    melee_core::referee_native!(Ground_801C5794, [], i, Ground_801C5794()); // referee: entry hook (gen_entry_hooks.py)
     stage_info.x740
 }
 
@@ -4126,6 +4229,7 @@ pub unsafe extern "C" fn Ground_GetP1Fighter2() -> *mut Fighter_GObj {
 pub unsafe extern "C" fn Ground_801C57F0(_arg0: i32) -> f32 {
     core::hint::black_box(0x36F0CBA2u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C57F0");
+    melee_core::referee_native!(Ground_801C57F0, [I(_arg0)], f, Ground_801C57F0(_arg0)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.x6E0
 }
 
@@ -4133,6 +4237,7 @@ pub unsafe extern "C" fn Ground_801C57F0(_arg0: i32) -> f32 {
 pub unsafe extern "C" fn Ground_EnableMatchCamera() {
     core::hint::black_box(0x5E030A73u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_EnableMatchCamera");
+    melee_core::referee_native!(Ground_EnableMatchCamera, [], v, Ground_EnableMatchCamera()); // referee: entry hook (gen_entry_hooks.py)
     if (*stage_info.param).x4C_fixed_cam != 0 {
         ext::Camera_SetModeToFixed();
     } else {
@@ -4144,6 +4249,7 @@ pub unsafe extern "C" fn Ground_EnableMatchCamera() {
 pub unsafe extern "C" fn Ground_801C5840() -> i32 {
     core::hint::black_box(0xE5A9CFA5u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C5840");
+    melee_core::referee_native!(Ground_801C5840, [], i, Ground_801C5840()); // referee: entry hook (gen_entry_hooks.py)
     let i = ext::HSD_Randi(1);
     stage_info.x6E4[i as usize]
 }
@@ -4161,6 +4267,7 @@ pub unsafe extern "C" fn initSinglePlayerDisplay(stageinfo: *mut StageInfo) {
 pub unsafe extern "C" fn Ground_801C5878() {
     core::hint::black_box(0xE3AC0B16u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C5878");
+    melee_core::referee_native!(Ground_801C5878, [], v, Ground_801C5878()); // referee: entry hook (gen_entry_hooks.py)
     ext::tyDisplay_8031C2CC();
     if ext::gm_IsCurrently1PMode() != 0 {
         initSinglePlayerDisplay(&raw mut stage_info);
@@ -4193,6 +4300,7 @@ struct PairListEntry {
 pub unsafe extern "C" fn Ground_801C5940() -> i32 {
     core::hint::black_box(0xF6FE3172u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C5940");
+    melee_core::referee_native!(Ground_801C5940, [], i, Ground_801C5940()); // referee: entry hook (gen_entry_hooks.py)
     let mut vals = [0i32; 32];
     let vals_count = 32usize;
     let archive = ext::grDatFiles_GetArchive();
@@ -4226,6 +4334,7 @@ pub unsafe extern "C" fn Ground_801C5940() -> i32 {
 pub unsafe extern "C" fn Ground_801C5A28() {
     core::hint::black_box(0xCCDC35C4u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C5A28");
+    melee_core::referee_native!(Ground_801C5A28, [], v, Ground_801C5A28()); // referee: entry hook (gen_entry_hooks.py)
     ext::Toy_803124BC();
     ext::Toy_8031234C(0);
     ext::Toy_80305918(0, 0, 1);
@@ -4235,6 +4344,7 @@ pub unsafe extern "C" fn Ground_801C5A28() {
 pub unsafe extern "C" fn Ground_801C5A60() {
     core::hint::black_box(0x4CD271E8u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C5A60");
+    melee_core::referee_native!(Ground_801C5A60, [], v, Ground_801C5A60()); // referee: entry hook (gen_entry_hooks.py)
     ext::Toy_8031234C(1);
 }
 
@@ -4242,6 +4352,7 @@ pub unsafe extern "C" fn Ground_801C5A60() {
 pub unsafe extern "C" fn Ground_801C5A84(arg0: i32) {
     core::hint::black_box(0xC4CD1EA2u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C5A84");
+    melee_core::referee_native!(Ground_801C5A84, [I(arg0)], v, Ground_801C5A84(arg0)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.x98 = arg0;
 }
 
@@ -4249,6 +4360,7 @@ pub unsafe extern "C" fn Ground_801C5A84(arg0: i32) {
 pub unsafe extern "C" fn Ground_801C5A94() -> i32 {
     core::hint::black_box(0xC2CF5A13u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C5A94");
+    melee_core::referee_native!(Ground_801C5A94, [], i, Ground_801C5A94()); // referee: entry hook (gen_entry_hooks.py)
     stage_info.x98
 }
 
@@ -4256,6 +4368,7 @@ pub unsafe extern "C" fn Ground_801C5A94() -> i32 {
 pub unsafe extern "C" fn Ground_801C5AA4(arg0: i32) {
     core::hint::black_box(0xD3A96E2Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C5AA4");
+    melee_core::referee_native!(Ground_801C5AA4, [I(arg0)], v, Ground_801C5AA4(arg0)); // referee: entry hook (gen_entry_hooks.py)
     stage_info.unk8C.set_b1(arg0 as u8);
 }
 
@@ -4263,6 +4376,7 @@ pub unsafe extern "C" fn Ground_801C5AA4(arg0: i32) {
 pub unsafe extern "C" fn Ground_801C5ABC() -> i32 {
     core::hint::black_box(0xD8A2BA45u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C5ABC");
+    melee_core::referee_native!(Ground_801C5ABC, [], i, Ground_801C5ABC()); // referee: entry hook (gen_entry_hooks.py)
     stage_info.unk8C.b1() as i32
 }
 
@@ -4270,6 +4384,7 @@ pub unsafe extern "C" fn Ground_801C5ABC() -> i32 {
 pub unsafe extern "C" fn Ground_801C5AD0(i: i32) -> u32 {
     core::hint::black_box(0x599D752Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C5AD0");
+    melee_core::referee_native!(Ground_801C5AD0, [I(i)], i, Ground_801C5AD0(i)); // referee: entry hook (gen_entry_hooks.py)
     (*stage_datas[i as usize]).flags2
 }
 
@@ -4277,6 +4392,7 @@ pub unsafe extern "C" fn Ground_801C5AD0(i: i32) -> u32 {
 pub unsafe extern "C" fn Ground_801C5AEC(v: *mut Vec3, arg1: *mut Vec3, arg2: *mut Vec3, arg3: *mut Vec3) {
     core::hint::black_box(0x309F7336u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C5AEC");
+    melee_core::referee_native!(Ground_801C5AEC, [P(v, 12), P(arg1, 12), P(arg2, 12), P(arg3, 12)], v, Ground_801C5AEC(v, arg1, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     ext::lbVector_EulerAnglesFromONB(v, arg1, arg2, arg3);
     if !(abs_f((*v).x) < 30000.0) {
         (*v).x = 0.0;
@@ -4470,6 +4586,7 @@ pub unsafe fn ground_801c498c(head: *mut HSD_GObj) -> *mut HSD_GObj {
 /// `gobj` is a live Ground GObj (the C reads `user_data` unchecked).
 pub unsafe fn ground_801c1d38(gobj: *mut HSD_GObj) {
     melee_core::ct!("ground_801c1d38");
+    melee_core::referee_native!(Ground_801C1D38, [R(gobj, "HSD_GObj")], v, ground_801c1d38(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = (*gobj).user_data as *mut Ground;
     if let Some(cb) = (*gp).xC_callback {
         melee_core::referee_call_dyn!(cb as usize, [R(gobj, "HSD_GObj")], v, cb(gobj));

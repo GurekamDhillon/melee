@@ -258,7 +258,7 @@ pub fn init(gecko: &[u8]) {
     }
     let mut funcs: Vec<(u32, u32, usize)> = syms.iter().enumerate().filter(|(_, s)| s.function && s.size > 0).map(|(i, s)| (s.addr, s.addr + s.size, i)).collect();
     funcs.sort();
-    let by_name: HashMap<String, u32> = syms.iter().filter(|s| s.function).map(|s| (s.name.clone(), s.addr)).collect();
+    let by_name = fn_names(&syms);
     let list = |k: &str, d: &[&str]| -> Vec<&'static str> {
         match std::env::var(k) {
             Ok(v) => v.split(',').map(str::trim).filter(|s| !s.is_empty()).map(leak).collect(),
@@ -270,6 +270,12 @@ pub fn init(gecko: &[u8]) {
     let at = |names: &[&'static str]| -> HashMap<u32, &'static str> { names.iter().filter_map(|n| by_name.get(*n).map(|&a| (a, *n))).collect() };
     let boundary_at = at(&boundary_names);
     let mut native_at = at(&native_callees);
+    if !codes.is_empty() {
+        // FN_ShouldRecord (0x80005604) returns 0: the referee does not record, so Slippi's recording inserts inside the
+        // checked functions (SendGamePreFrame in Fighter_procInput, SendStadiumInfo in grStadium_801D4548) take their exit
+        // instead of reading primaryDataBuffer / frameIndex (r13 slots 0x804D6CEC / 0x804D6CF4; R3, L7)
+        native_at.insert(0x8000_5604, "slippi: not recording");
+    }
     // the sound calls in a checked tree (HSD_AudioSFX*, lbAudioAx_*, the crowd reactions: the SFX driver's .bss, no sim state) return as
     // no-ops (notes/referee.md 10.5); MELEE_REFEREE_AUDIO=1 leaves them interpreted
     if std::env::var_os("MELEE_REFEREE_AUDIO").is_none() {
@@ -298,8 +304,18 @@ pub fn init(gecko: &[u8]) {
             ]
         });
         space.layouts.add_record("TextWrapper", 0x20, core::mem::size_of::<TextWrapper>(), f);
+        // one-field pointer records for the writable pointer words of the sync table (jointListStart, lb_804D63B0, ...)
+        static P_JOINT: Ty = Ty { gc: 4, nat: core::mem::size_of::<usize>(), kind: Kind::PtrTo("CollJoint") };
+        static P_LB: Ty = Ty { gc: 4, nat: core::mem::size_of::<usize>(), kind: Kind::PtrTo("lb_80011A50_t") };
+        static F_JOINT: [NField; 1] = [NField { gc: 0, nat: 0, ty: &P_JOINT }];
+        static F_LB: [NField; 1] = [NField { gc: 0, nat: 0, ty: &P_LB }];
+        space.layouts.add_record("ptr->CollJoint", 4, core::mem::size_of::<usize>(), &F_JOINT);
+        space.layouts.add_record("ptr->lb_80011A50_t", 4, core::mem::size_of::<usize>(), &F_LB);
     }
     space.layouts.union_pick = Some(union_pick);
+    // Item.xC74: a Struct2070 word kept in GC byte order (ftColl_80077464 copies fp->x2070.x2070_int there, item.c reads it
+    // back into xD90): its bytes map raw (ftColl_80077464 mismatched with every byte swapped)
+    space.layouts.raw_field = Some(|rec, off| rec == "Item" && off == 0xC74);
     unsafe {
         ST = Some(St {
             img,
@@ -338,6 +354,9 @@ pub fn init(gecko: &[u8]) {
     s.space.fn_native = Some(fn_native);
     build_retail_fn_map(s, &dol);
     boot_init(s);
+    if std::env::var_os("MELEE_REFEREE_ANY_THREAD").is_none() {
+        let _ = MATCH_THREAD.set(std::thread::current().id());
+    }
     melee_core::referee::set_native(NativeHooks { wants, pre, post, boundary, name_of });
     eprintln!("livereferee: on ({}); boundaries {:?}", s.gecko_desc, s.boundary_names);
 }
@@ -418,6 +437,30 @@ fn build_retail_fn_map(s: &mut St, dol: &Dol) {
     unsafe {
         map_item_tables(s);
         map_stage_tables(s);
+    }
+    // MELEE_REFEREE_FNMAPCHECK=1: every table-mapped callback whose exe symbol names another retail function is listed
+    // (a row-order difference between a native table and the image would name the wrong retail callback)
+    if std::env::var_os("MELEE_REFEREE_FNMAPCHECK").is_some() {
+        let (mut same, mut other, mut anon) = (0, 0, 0);
+        let v: Vec<(usize, u32)> = s.retail_fn.iter().map(|(&p, &a)| (p, a)).collect();
+        for (p, a) in v {
+            let mut sym = None;
+            backtrace::resolve(sym_probe(p), |x| {
+                if sym.is_none() {
+                    sym = x.name().map(|n| format!("{n:#}").rsplit("::").next().unwrap_or("").to_string());
+                }
+            });
+            let rn = func_at(s, a).map(|f| f.name.clone()).unwrap_or_default();
+            match sym {
+                Some(n) if n == rn => same += 1,
+                Some(n) if s.by_name.contains_key(&n) => {
+                    other += 1;
+                    eprintln!("livereferee: fnmap {p:#x} exe {n} -> retail {rn}");
+                }
+                _ => anon += 1,
+            }
+        }
+        eprintln!("livereferee: fnmap check: {same} same name, {other} other retail name, {anon} no retail-named symbol");
     }
     let _ = dol;
 }
@@ -538,11 +581,21 @@ unsafe fn map_stage_tables(s: &mut St) {
     }
 }
 
+/// The address to symbolise for a code pointer `p` (a function's first byte): backtrace::resolve takes a return
+/// address and looks up the byte before it, which for a function's entry is the previous function (every
+/// MELEE_REFEREE_FNMAPCHECK lookup named the wrong neighbour). One byte in names the function itself.
+fn sym_probe(p: usize) -> *mut core::ffi::c_void {
+    (p + 1) as *mut core::ffi::c_void
+}
+
 /// The retail function a native code pointer stands for (`NativeHooks::name_of`, for the call-site hooks): the
 /// table mapping above (`retail_fn`), else the symbol the pointer starts in the exe (the TU ports carry the retail
 /// names: a callback a TU sets at run time, gp->x8_callback = grStadium_801D..., ip->on_accessory = it_802...),
 /// accepted only when it names a retail function; such a pointer joins `retail_fn`. Cached per pointer.
 fn name_of(p: usize) -> Option<&'static str> {
+    if off_thread() {
+        return None;
+    }
     let s = st()?;
     if p == 0 {
         return None;
@@ -550,10 +603,10 @@ fn name_of(p: usize) -> Option<&'static str> {
     if let Some(n) = s.name_cache.get(&p) {
         return *n;
     }
-    let mut n = s.retail_fn.get(&p).and_then(|&a| func_at(s, a).filter(|f| f.addr == a)).map(|f| leak(&f.name));
+    let mut n = s.retail_fn.get(&p).and_then(|&a| func_at(s, a).filter(|f| f.addr == a)).map(|f| qual_name(s, f));
     if n.is_none() {
         let mut sym = None;
-        backtrace::resolve(p as *mut core::ffi::c_void, |x| {
+        backtrace::resolve(sym_probe(p), |x| {
             if sym.is_none() {
                 if let Some(nm) = x.name() {
                     sym = format!("{nm:#}").rsplit("::").next().map(str::to_string);
@@ -654,7 +707,9 @@ fn void_pointee(rec: &'static str, off: u32, obj: *mut u8, _p: usize) -> Option<
     }
     let g = obj as *mut melee_types::HSD_GObj;
     match off {
-        0x28 => Some("HSD_JObj"),
+        // hsd_obj: a joint, unless the gobj's object kind is not a joint's (a stage light gobj holds an HSD_LObj): then
+        // unmapped (not checkable) rather than read as a joint
+        0x28 => unsafe { holds_joint(g) }.then_some("HSD_JObj"),
         0x2C => match unsafe { (*g).classifier } as i32 {
             melee_types::HSD_GOBJ_CLASS_FIGHTER => Some("Fighter"),
             melee_types::HSD_GOBJ_CLASS_ITEM => Some("Item"),
@@ -811,17 +866,6 @@ fn union_pick(rec: &str, off: u32, obj: *const u8) -> Option<&'static str> {
                 _ => None,
             }
         }
-        // the collision ECB source (CollData.ecb_source.x4, ECBSource_x4): the member its `kind` names, the joints
-        // (ECBSource_JObj: pointers, natively 8 bytes each) or the fixed box (ECBSource_Fixed: five floats). Under the
-        // word mapping mpColl_SetECBSource_JObj's joint stores were compared as word pairs (notes/referee.md 10.2, 10.8)
-        "ECBSource_x4" => {
-            let e = unsafe { obj.sub(core::mem::offset_of!(melee_types::ECBSource, x4)) } as *const melee_types::ECBSource;
-            match unsafe { (*e).kind } {
-                melee_types::ECBSource_JObj => Some("ECBSource_x4_x0"),
-                melee_types::ECBSource_Fixed => Some("ECBSource_x4_x0_1"),
-                _ => None,
-            }
-        }
         // the attack id record (Struct2070: Fighter.x2070, dmg.x18d4, Item.xD90): natively its bytes are in GC order
         // (x2070_int is "a 4-byte copy of the GC-ordered bytes", pltrick.rs), so every access maps through the byte
         // member; the word view put the attack id (x2073) in the wrong byte (pl_80038144 under ftColl_80078754 read 0x33
@@ -851,6 +895,31 @@ fn sym_at(s: &St, a: u32) -> String {
         return format!("gecko-area+{:#x}", a - s.gecko_area.0);
     }
     format!("{a:08X}")
+}
+
+/// Retail function name -> address. A name that several TUs define as a static (51 in symbols.txt: Pokemon Stadium's
+/// stageGObj3_GObjProc at 801D19D8 and grHeal's 4-byte one at 8021F620, doColl, onEnter, ...) is ambiguous: it is
+/// keyed only as `name@ADDR` (`qual_name`), never by the bare name, which collected the last definition and ran another
+/// TU's function as the retail side (leads R, referee.md 10.9).
+fn fn_names(syms: &[Sym]) -> HashMap<String, u32> {
+    let mut n: HashMap<&str, u32> = HashMap::new();
+    for s in syms.iter().filter(|s| s.function) {
+        *n.entry(s.name.as_str()).or_default() += 1;
+    }
+    syms.iter()
+        .filter(|s| s.function)
+        .map(|s| if n[s.name.as_str()] > 1 { (format!("{}@{:08X}", s.name, s.addr), s.addr) } else { (s.name.clone(), s.addr) })
+        .collect()
+}
+
+/// The report / lookup name of the retail function that starts at `a`: its own name, or `name@ADDR` when the name is
+/// ambiguous (`fn_names`).
+fn qual_name(s: &St, f: &Sym) -> &'static str {
+    if s.by_name.get(f.name.as_str()) == Some(&f.addr) {
+        leak(&f.name)
+    } else {
+        leak(&format!("{}@{:08X}", f.name, f.addr))
+    }
 }
 
 fn func_at(s: &St, a: u32) -> Option<&Sym> {
@@ -1157,34 +1226,8 @@ unsafe fn sync(s: &mut St) {
             }
         }
     }
-    // pointer globals: guest words holding the native record's handle (read-only)
-    use melee_world::tu::mplib as l;
-    let ptrs: [(u32, usize, &'static str, &'static str); 13] = [
-        // gCrowdConfig (crowdsfx: un_803222EC scales ftCo_8008EC90's x18A4 knockback magnitude by it)
-        (0x804D_6500, melee_fighter::tu::fighter::gCrowdConfig as usize, "CrowdConfig", "gCrowdConfig"),
-        (0x804D_653C, melee_fighter::tu::fighter::Fighter_804D653C as usize, "Fighter_804D653C_t", "Fighter_804D653C"),
-        (0x804D_6470, melee_fighter::tu::player::pl_804D6470 as usize, "pl_804D6470_t", "pl_804D6470"),
-        (0x804D_6554, melee_runtime::shared::p_ftCommonData as usize, "ftCommonData", "p_ftCommonData"),
-        (0x804D_64FC, melee_runtime::shared::Fighter_804D64FC as usize, "Fighter_804D64FC_t", "Fighter_804D64FC"),
-        (0x804D_6D28, melee_items::tu::it_3F14::it_804D6D28 as usize, "ItemCommonData", "it_804D6D28"),
-        (0x804D_64B4, l::mpLib_804D64B4 as usize, "MapCollData", "mpLib_804D64B4"),
-        (0x804D_64B8, l::groundCollVtx as usize, "CollVtx", "groundCollVtx"),
-        (0x804D_64BC, l::groundCollLine as usize, "CollLine", "groundCollLine"),
-        (0x804D_64C0, l::groundCollJoint as usize, "CollJoint", "groundCollJoint"),
-        (0x804D_64C4, l::jointListStart as usize, "CollJoint", "jointListStart"),
-        (0x804D_64C8, l::jointListEnd as usize, "CollJoint", "jointListEnd"),
-        (0x804D_6544, melee_fighter::hooks::FT_PARTS_TABLE as usize, "", "ftPartsTable"),
-    ];
-    for (a, p, rec, name) in ptrs {
-        let h = if rec.is_empty() {
-            // a table of record pointers (ftPartsTable: FighterPartsTable*[kind]): a guest copy of handles
-            table_copy(sp, &mut s.copy_next, &mut s.ro, p, "FighterPartsTable", melee_types::Ft_Kind_Max as usize, name)
-        } else {
-            sp.handle(p, Some(rec)).unwrap_or(0)
-        };
-        sp.add_bytes(a, h.to_be_bytes().to_vec());
-        s.ro.push((a, 4, name));
-    }
+    // (before the pointer words below: jointListEnd is the last joint, and a handle taken for it first wins over its
+    // array slot, so retail mpJointListUnlink never matched it; R1)
     // groundCollJoint as an array: every joint at handle(joint 0) + k * its GC size, so retail's `joint -
     // groundCollJoint` (mpCheckFloor & co. filter by joint index; the joints are reached through joint->next) is the
     // index. Registered one at a time, each joint got its own handle and grBigBlue_801EC58C's per-lane floor test
@@ -1198,6 +1241,52 @@ unsafe fn sync(s: &mut St) {
                 }
             }
         }
+    }
+    // jointListStart / jointListEnd (mpJointListUnlink / mpJointListAdd store them) and lb_00F9's list heads
+    // lb_804D63B0 / lb_804D63AC (lb_800115F4 walks the active list, lb_800100B0 moves records between the two; R1, R2):
+    // writable native pointer words (a one-field pointer record each, journaled; a stored handle becomes its native
+    // record)
+    {
+        use melee_world::tu::mplib as m;
+        use melee_runtime::tu::lb_00F9 as lb;
+        let words: [(u32, *mut u8, &'static str, &'static str); 4] = [
+            (0x804D_64C4, core::ptr::addr_of_mut!(m::jointListStart) as *mut u8, "ptr->CollJoint", "jointListStart"),
+            (0x804D_64C8, core::ptr::addr_of_mut!(m::jointListEnd) as *mut u8, "ptr->CollJoint", "jointListEnd"),
+            (0x804D_63B0, core::ptr::addr_of_mut!(lb::lb_804D63B0) as *mut u8, "ptr->lb_80011A50_t", "lb_804D63B0"),
+            (0x804D_63AC, core::ptr::addr_of_mut!(lb::lb_804D63AC) as *mut u8, "ptr->lb_80011A50_t", "lb_804D63AC"),
+        ];
+        for (a, p, rec, name) in words {
+            match sp.add_native(Some(a), rec, p) {
+                Ok(_) => s.synced.push((a, 4, name)),
+                Err(e) => once(&format!("{name}: {e}")),
+            }
+        }
+    }
+    // pointer globals: guest words holding the native record's handle (read-only)
+    use melee_world::tu::mplib as l;
+    let ptrs: [(u32, usize, &'static str, &'static str); 11] = [
+        // gCrowdConfig (crowdsfx: un_803222EC scales ftCo_8008EC90's x18A4 knockback magnitude by it)
+        (0x804D_6500, melee_fighter::tu::fighter::gCrowdConfig as usize, "CrowdConfig", "gCrowdConfig"),
+        (0x804D_653C, melee_fighter::tu::fighter::Fighter_804D653C as usize, "Fighter_804D653C_t", "Fighter_804D653C"),
+        (0x804D_6470, melee_fighter::tu::player::pl_804D6470 as usize, "pl_804D6470_t", "pl_804D6470"),
+        (0x804D_6554, melee_runtime::shared::p_ftCommonData as usize, "ftCommonData", "p_ftCommonData"),
+        (0x804D_64FC, melee_runtime::shared::Fighter_804D64FC as usize, "Fighter_804D64FC_t", "Fighter_804D64FC"),
+        (0x804D_6D28, melee_items::tu::it_3F14::it_804D6D28 as usize, "ItemCommonData", "it_804D6D28"),
+        (0x804D_64B4, l::mpLib_804D64B4 as usize, "MapCollData", "mpLib_804D64B4"),
+        (0x804D_64B8, l::groundCollVtx as usize, "CollVtx", "groundCollVtx"),
+        (0x804D_64BC, l::groundCollLine as usize, "CollLine", "groundCollLine"),
+        (0x804D_64C0, l::groundCollJoint as usize, "CollJoint", "groundCollJoint"),
+        (0x804D_6544, melee_fighter::hooks::FT_PARTS_TABLE as usize, "", "ftPartsTable"),
+    ];
+    for (a, p, rec, name) in ptrs {
+        let h = if rec.is_empty() {
+            // a table of record pointers (ftPartsTable: FighterPartsTable*[kind]): a guest copy of handles
+            table_copy(sp, &mut s.copy_next, &mut s.ro, p, "FighterPartsTable", melee_types::Ft_Kind_Max as usize, name)
+        } else {
+            sp.handle(p, Some(rec)).unwrap_or(0)
+        };
+        sp.add_bytes(a, h.to_be_bytes().to_vec());
+        s.ro.push((a, 4, name));
     }
     // Ground_804D6950 (the per-map "joints off" flags, a 64-byte heap buffer: ground.rs buffer_size): the buffer in
     // place (raw bytes, journaled), the pointer word read-only
@@ -1629,7 +1718,52 @@ fn cur_frame() -> i32 {
     melee_core::ct::DBG_FRAME.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Whether [p, p + n) is mapped memory (mincore on its pages; non-unix hosts: assumed).
+fn mapped(p: usize, n: usize) -> bool {
+    #[cfg(unix)]
+    {
+        if p == 0 {
+            return false;
+        }
+        let page = 4096usize;
+        let lo = p & !(page - 1);
+        let hi = (p + n.max(1) + page - 1) & !(page - 1);
+        let mut vec = vec![0u8; (hi - lo) / page];
+        // SAFETY: mincore only inspects the mapping of the range; ENOMEM means a page is not mapped
+        unsafe { libc::mincore(lo as *mut libc::c_void, hi - lo, vec.as_mut_ptr() as *mut _) == 0 }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (p, n);
+        true
+    }
+}
+
+/// The thread the match runs on (set by `init`): the checker's state is single-threaded, and an entry hook can sit in a
+/// function the asset worker also runs (grDatFiles / item loading); those calls are never checked.
+static MATCH_THREAD: std::sync::OnceLock<std::thread::ThreadId> = std::sync::OnceLock::new();
+
+/// The object kind a joint gobj carries (HSD_GObj.obj_kind), learned from the first fighter gobj (a fighter's
+/// hsd_obj is always its root joint): the kind numbers are the game's GObj lib setup, not constants.
+static JOINT_KIND: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+
+/// Whether a gobj's hsd_obj is a joint: its object kind is a fighter's (once one has been seen; before that, yes).
+unsafe fn holds_joint(g: *const melee_types::HSD_GObj) -> bool {
+    if (*g).classifier as i32 == melee_types::HSD_GOBJ_CLASS_FIGHTER {
+        let _ = JOINT_KIND.set((*g).obj_kind);
+        return true;
+    }
+    JOINT_KIND.get().is_none_or(|&k| k == (*g).obj_kind)
+}
+
+fn off_thread() -> bool {
+    MATCH_THREAD.get().is_some_and(|t| *t != std::thread::current().id())
+}
+
 fn wants(name: &'static str) -> bool {
+    if off_thread() {
+        return false;
+    }
     let Some(s) = st() else { return false };
     if s.open.is_some() {
         return false;
@@ -1639,7 +1773,8 @@ fn wants(name: &'static str) -> bool {
         return false;
     }
     if let Some(o) = &s.only {
-        if !o.iter().any(|n| n == name) {
+        // MELEE_REFEREE_FNS may name an ambiguous static by its bare name (all of its TUs) or as name@ADDR
+        if !o.iter().any(|n| n == name || name.split_once('@').is_some_and(|(b, _)| b == n)) {
             return false;
         }
     }
@@ -1741,7 +1876,11 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
                         "HSD_GObj" if !p.is_null() => {
                             let g = p as *mut melee_types::HSD_GObj;
                             let c = (*g).classifier as i32;
-                            if matches!(c, melee_types::HSD_GOBJ_CLASS_FIGHTER | melee_types::HSD_GOBJ_CLASS_ITEM | melee_types::HSD_GOBJ_CLASS_STAGE | melee_types::HSD_GOBJ_CLASS_GROUND) && !(*g).hsd_obj.is_null() {
+                            // only a joint (obj_kind HSD_GObj_JObjKind): a stage light gobj holds an HSD_LObj (Ground_801C461C)
+                            if matches!(c, melee_types::HSD_GOBJ_CLASS_FIGHTER | melee_types::HSD_GOBJ_CLASS_ITEM | melee_types::HSD_GOBJ_CLASS_STAGE | melee_types::HSD_GOBJ_CLASS_GROUND)
+                                && !(*g).hsd_obj.is_null()
+                                && holds_joint(g)
+                            {
                                 kd.jobj((*g).hsd_obj as *mut melee_types::HSD_JObj, 0);
                             }
                         }
@@ -1893,6 +2032,12 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
     for r in &s.space.regions {
         if let mex_import::remap::Backing::Native { rec, ptr, .. } = &r.backing {
             if let Some(ns) = s.space.layouts.native_size(rec) {
+                // a record's native size can run past its allocation (a pointer typed as a bigger record than the
+                // object it names): only fully mapped memory is watched (a snapshot past the end faulted in
+                // ftDrawCommon_80080E18, lunar2 6ab9717e)
+                if !mapped(*ptr as usize, ns) {
+                    continue;
+                }
                 if !watched.iter().any(|w: &(usize, usize, &'static str, u32)| w.0 == *ptr as usize && w.2 == *rec) {
                     watched.push((*ptr as usize, ns, *rec, r.base));
                 }
@@ -2003,7 +2148,7 @@ unsafe fn native_callee(s: &mut St, name: &str, cpu: &mut Cpu) -> Result<(), Str
         "HSD_Randi" => cpu.gpr[3] = melee_fighter::rng::HSD_Randi(cpu.gpr[3] as i32) as u32,
         "HSD_Randf" => cpu.fpr[1] = (melee_fighter::rng::HSD_Randf() as f64).to_bits(),
         // sound: no sim state; callers in the checked trees use no return value but a voice id (0: none)
-        "audio no-op" => {
+        "audio no-op" | "slippi: not recording" => {
             cpu.gpr[3] = 0;
             return Ok(());
         }
@@ -2024,6 +2169,9 @@ fn snap(o: &Open) -> (Vec<u8>, Vec<Vec<u8>>) {
 }
 
 fn boundary(name: &'static str, args: &[Arg]) {
+    if off_thread() {
+        return;
+    }
     let Some(s) = st() else { return };
     let Some(o) = s.open.as_mut() else { return };
     if o.rust_b.is_some() || !o.boundaries.contains(&name) {
@@ -2089,7 +2237,7 @@ fn code_name(s: &St, p: usize) -> Option<String> {
     // the symbol table names the fn the pointer starts (no debuginfo in the referee builds: a symtab hit has no
     // address to compare); only a name equal to the retail side's counts, so a data pointer never passes
     let mut out = None;
-    backtrace::resolve(p as *mut core::ffi::c_void, |sym| {
+    backtrace::resolve(sym_probe(p), |sym| {
         if out.is_none() {
             if let Some(n) = sym.name() {
                 out = format!("{n:#}").rsplit("::").next().map(str::to_string);

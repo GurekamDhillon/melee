@@ -338,6 +338,7 @@ pub static mut grNLa_StageData: StageData = StageData {
 
 pub unsafe extern "C" fn grLast_OnDemoInit(arg0: enum_t) {
     melee_core::ct!("grLast_OnDemoInit");
+    melee_core::referee_native!(grLast_OnDemoInit, [I(arg0)], v, grLast_OnDemoInit(arg0)); // referee: entry hook (gen_entry_hooks.py)
     if arg0 != 26 {
         return;
     }
@@ -360,6 +361,7 @@ pub unsafe extern "C" fn grLast_OnDemoInit(arg0: enum_t) {
 
 pub unsafe extern "C" fn grLast_OnInit() {
     melee_core::ct!("grLast_OnInit");
+    melee_core::referee_native!(grLast_OnInit, [], v, grLast_OnInit()); // referee: entry hook (gen_entry_hooks.py)
     yakumono_param = ext::Ground_GetYakumonoParam() as *mut grLast_YakumonoParam;
     let si = ext::stage_info();
     (*si).unk8C.set_b4(1);
@@ -378,6 +380,7 @@ pub unsafe extern "C" fn grLast_OnLoad() { melee_core::ct!("grLast_OnLoad");}
 
 pub unsafe extern "C" fn grLast_OnStart() {
     melee_core::ct!("grLast_OnStart");
+    melee_core::referee_native!(grLast_OnStart, [], v, grLast_OnStart()); // referee: entry hook (gen_entry_hooks.py)
     ext::grZakoGenerator_801CAE04(null_mut());
 }
 
@@ -410,6 +413,7 @@ pub unsafe fn grLast_8021A7F4(id: i32) -> *mut HSD_GObj {
 pub unsafe extern "C" fn stageGObj0_OnInit(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xD1DF1C18u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("stageGObj0_OnInit");
+    melee_core::referee_native!(stageGObj0_OnInit, [R(gobj, "HSD_GObj")], v, stageGObj0_OnInit(gobj)); // referee: entry hook (gen_entry_hooks.py)
     Ground_StartMapAnim(gobj);
 }
 
@@ -420,6 +424,7 @@ pub static mut EXPLORE_FRAME: Option<unsafe fn()> = None;
 pub static mut BOSS_COLL_FRAME: Option<unsafe fn()> = None;
 pub unsafe extern "C" fn grLast_8021A914(_gobj: *mut HSD_GObj) {
     melee_core::ct!("grLast_8021A914");
+    melee_core::referee_native!(grLast_8021A914, [R(_gobj, "HSD_GObj")], v, grLast_8021A914(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     if let Some(f) = EXPLORE_FRAME {
         f();
     }
@@ -432,6 +437,7 @@ pub unsafe extern "C" fn grLast_8021A918(_gobj: *mut HSD_GObj) { melee_core::ct!
 
 pub unsafe extern "C" fn grLast_8021A91C(gobj: *mut HSD_GObj) {
     melee_core::ct!("grLast_8021A91C");
+    melee_core::referee_native!(grLast_8021A91C, [R(gobj, "HSD_GObj")], v, grLast_8021A91C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = GET_GROUND(gobj);
     ext::grAnime_801C8138(gobj, (*gp).map_id as enum_t, 0);
     (*gp).x11_flags.set_b012(1);
@@ -445,6 +451,7 @@ pub unsafe extern "C" fn grLast_8021A96C(_gobj: *mut HSD_GObj) { melee_core::ct!
 pub unsafe extern "C" fn stageGObj2_OnInit(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xD8A83536u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("stageGObj2_OnInit");
+    melee_core::referee_native!(stageGObj2_OnInit, [R(gobj, "HSD_GObj")], v, stageGObj2_OnInit(gobj)); // referee: entry hook (gen_entry_hooks.py)
     Ground_StartMapAnim(gobj);
 }
 
@@ -454,12 +461,14 @@ pub unsafe extern "C" fn grLast_8021A9A8(_gobj: *mut HSD_GObj) { melee_core::ct!
 
 pub unsafe extern "C" fn grLast_8021A9AC(gobj: *mut HSD_GObj) {
     melee_core::ct!("grLast_8021A9AC");
+    melee_core::referee_native!(grLast_8021A9AC, [R(gobj, "HSD_GObj")], v, grLast_8021A9AC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = GET_GROUND(gobj);
     (*gp).u.map.set_xC4_b0(0);
 }
 
 pub unsafe extern "C" fn grLast_8021A9C4(gobj: *mut HSD_GObj) {
     melee_core::ct!("grLast_8021A9C4");
+    melee_core::referee_native!(grLast_8021A9C4, [R(gobj, "HSD_GObj")], v, grLast_8021A9C4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = (*gobj).user_data as *mut Ground;
 
     ext::Ground_InitMapColl((*gobj).hsd_obj as *mut HSD_JObj, (*gp).map_id as s32);
@@ -506,6 +515,7 @@ pub unsafe extern "C" fn grLast_8021AB30(_gobj: *mut HSD_GObj) { melee_core::ct!
 
 pub unsafe extern "C" fn grLast_8021AB34(gobj: *mut HSD_GObj) {
     melee_core::ct!("grLast_8021AB34");
+    melee_core::referee_native!(grLast_8021AB34, [R(gobj, "HSD_GObj")], v, grLast_8021AB34(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = GET_GROUND(gobj);
     ext::grMaterial_801C94D8(GET_JOBJ(gobj) as *mut c_void);
     (*gp).x11_flags.set_b012(2);
@@ -517,6 +527,7 @@ pub unsafe extern "C" fn grLast_8021AB84(_gobj: *mut HSD_GObj) { melee_core::ct!
 
 pub unsafe extern "C" fn grLast_8021AB88(gobj: *mut HSD_GObj) {
     melee_core::ct!("grLast_8021AB88");
+    melee_core::referee_native!(grLast_8021AB88, [R(gobj, "HSD_GObj")], v, grLast_8021AB88(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = GET_GROUND(gobj);
     ext::grMaterial_801C94D8(GET_JOBJ(gobj) as *mut c_void);
     (*gp).x11_flags.set_b012(2);
@@ -528,6 +539,7 @@ pub unsafe extern "C" fn grLast_8021ABD8(_gobj: *mut HSD_GObj) { melee_core::ct!
 
 pub unsafe extern "C" fn grLast_8021ABDC(gobj: *mut HSD_GObj) {
     melee_core::ct!("grLast_8021ABDC");
+    melee_core::referee_native!(grLast_8021ABDC, [R(gobj, "HSD_GObj")], v, grLast_8021ABDC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = GET_GROUND(gobj);
     ext::grMaterial_801C94D8(GET_JOBJ(gobj) as *mut c_void);
     (*gp).x11_flags.set_b012(2);
@@ -549,6 +561,7 @@ const C_804DBBA0: f32 = (-(M_PI / 180.0) * 10.0) as f32;
 
 pub unsafe extern "C" fn grLast_8021AC30(gobj: *mut HSD_GObj) {
     melee_core::ct!("grLast_8021AC30");
+    melee_core::referee_native!(grLast_8021AC30, [R(gobj, "HSD_GObj")], v, grLast_8021AC30(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = GET_GROUND(gobj);
 
     ext::grMaterial_801C94D8(GET_JOBJ(gobj) as *mut c_void);
@@ -573,6 +586,7 @@ pub unsafe extern "C" fn grLast_8021AC30(gobj: *mut HSD_GObj) {
 
 pub unsafe extern "C" fn grLast_8021ADD0(gobj: *mut HSD_GObj) {
     melee_core::ct!("grLast_8021ADD0");
+    melee_core::referee_native!(grLast_8021ADD0, [R(gobj, "HSD_GObj")], v, grLast_8021ADD0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut sp38 = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     let mut sp2c = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     let mut sp20;
@@ -646,6 +660,7 @@ pub unsafe extern "C" fn grLast_8021B23C(_gobj: *mut HSD_GObj) { melee_core::ct!
 
 pub unsafe extern "C" fn grLast_8021B240(gobj: *mut HSD_GObj) {
     melee_core::ct!("grLast_8021B240");
+    melee_core::referee_native!(grLast_8021B240, [R(gobj, "HSD_GObj")], v, grLast_8021B240(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = GET_GROUND(gobj);
     ext::grMaterial_801C94D8(GET_JOBJ(gobj) as *mut c_void);
     (*gp).x11_flags.set_b012(2);
@@ -657,6 +672,7 @@ pub unsafe extern "C" fn grLast_8021B290(_gobj: *mut HSD_GObj) { melee_core::ct!
 
 pub unsafe extern "C" fn grLast_8021B294(gobj: *mut HSD_GObj) {
     melee_core::ct!("grLast_8021B294");
+    melee_core::referee_native!(grLast_8021B294, [R(gobj, "HSD_GObj")], v, grLast_8021B294(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = GET_GROUND(gobj);
     ext::grMaterial_801C94D8(GET_JOBJ(gobj) as *mut c_void);
     (*gp).x11_flags.set_b012(2);
@@ -668,6 +684,7 @@ pub unsafe extern "C" fn grLast_8021B2E4(_gobj: *mut HSD_GObj) { melee_core::ct!
 
 pub unsafe fn grLast_8021B2E8(gobj: *mut HSD_GObj) {
     melee_core::ct!("grLast_8021B2E8");
+    melee_core::referee_native!(grLast_8021B2E8, [R(gobj, "HSD_GObj")], v, grLast_8021B2E8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut sp30 = GXColor { r: 0, g: 0, b: 0, a: 0 };
     let mut sp2c = GXColor { r: 0, g: 0, b: 0, a: 0 };
 
@@ -766,6 +783,7 @@ unsafe fn animate_all(gp: *mut Ground) -> bool {
 
 pub unsafe fn grLast_8021B5C4(gobj: *mut HSD_GObj) -> i32 {
     melee_core::ct!("grLast_8021B5C4");
+    melee_core::referee_native!(grLast_8021B5C4, [R(gobj, "HSD_GObj")], i, grLast_8021B5C4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut result = 0;
     let gp = GET_GROUND(gobj);
     match (*gp).u.map.xC4_b2_25() {
@@ -857,6 +875,7 @@ unsafe fn grlib_inline(gp: *mut Ground) {
 
 pub unsafe fn grLast_8021B920(gobj: *mut HSD_GObj, arg1: i32) {
     melee_core::ct!("grLast_8021B920");
+    melee_core::referee_native!(grLast_8021B920, [R(gobj, "HSD_GObj"), I(arg1)], v, grLast_8021B920(gobj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let gp = (*gobj).user_data as *mut Ground;
     let yp = yakumono_param;
     let mut sp40 = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
@@ -1048,6 +1067,7 @@ fn f2u8(x: f32) -> u8 {
 
 pub unsafe fn grLast_8021C500(gobj: *mut HSD_GObj) {
     melee_core::ct!("grLast_8021C500");
+    melee_core::referee_native!(grLast_8021C500, [R(gobj, "HSD_GObj")], v, grLast_8021C500(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut sp10 = GXColor { r: 0, g: 0, b: 0, a: 0 };
     let gp = GET_GROUND(gobj);
 
@@ -1073,6 +1093,7 @@ pub unsafe fn grLast_8021C500(gobj: *mut HSD_GObj) {
 
 pub unsafe fn grLast_8021C640() {
     melee_core::ct!("grLast_8021C640");
+    melee_core::referee_native!(grLast_8021C640, [], v, grLast_8021C640()); // referee: entry hook (gen_entry_hooks.py)
     let mut sp8 = GXColor { r: 0x0C, g: 0x06, b: 0x28, a: 0xFF };
     ext::Ground_801C052C(&mut sp8);
     ext::Ground_801C05D4(&mut sp8);
@@ -1087,6 +1108,7 @@ pub unsafe fn grLast_8021C640() {
 
 pub unsafe fn grLast_8021C6AC() {
     melee_core::ct!("grLast_8021C6AC");
+    melee_core::referee_native!(grLast_8021C6AC, [], v, grLast_8021C6AC()); // referee: entry hook (gen_entry_hooks.py)
     let mut sp1c = GXColor { r: 0x8C, g: 0xB4, b: 0xBE, a: 0xFF };
     let mut sp18 = GXColor { r: 0x96, g: 0xB4, b: 0xBE, a: 0xFF };
     let mut sp14 = GXColor { r: 0x6E, g: 0x78, b: 0x8C, a: 0xFF };

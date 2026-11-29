@@ -265,6 +265,7 @@ pub unsafe fn itFoxBlaster_PlaySFX(item: *mut Item, fox_sfx: u32, falco_sfx: u32
 pub unsafe extern "C" fn it_802ADDD0(item_gobj: *mut Item_GObj, visibility: i32) {
     core::hint::black_box(0x538B174Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802ADDD0");
+    melee_core::referee_native!(it_802ADDD0, [R(item_gobj, "HSD_GObj"), I(visibility)], v, it_802ADDD0(item_gobj, visibility)); // referee: entry hook (gen_entry_hooks.py)
     if item_gobj.is_null() {
         return;
     }
@@ -296,6 +297,7 @@ pub unsafe extern "C" fn it_802ADDD0(item_gobj: *mut Item_GObj, visibility: i32)
 pub unsafe extern "C" fn it_802ADEF0(item_gobj: *mut HSD_GObj) {
     core::hint::black_box(0x60A958D2u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802ADEF0");
+    melee_core::referee_native!(it_802ADEF0, [R(item_gobj, "HSD_GObj")], v, it_802ADEF0(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     it_802ADF10(item_gobj);
 }
 
@@ -325,6 +327,7 @@ pub unsafe fn itFoxBlaster_SetShotAngle(item: *mut Item, fighter_muzzle_pos: *mu
 pub unsafe extern "C" fn it_802ADF10(item_gobj: *mut HSD_GObj) {
     core::hint::black_box(0xA337E1CCu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802ADF10");
+    melee_core::referee_native!(it_802ADF10, [R(item_gobj, "HSD_GObj")], v, it_802ADF10(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut ft_cur_pos = Vec { x: 0.0, y: 0.0, z: 0.0 };
     let mut ft_hold_joint_pos = Vec { x: 0.0, y: 0.0, z: 0.0 };
     let mut it_hold_joint_pos = Vec { x: 0.0, y: 0.0, z: 0.0 };
@@ -388,6 +391,7 @@ pub unsafe extern "C" fn it_802ADF10(item_gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn it_802AE1D0(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0xEA5C2D09u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802AE1D0");
+    melee_core::referee_native!(it_802AE1D0, [R(item_gobj, "HSD_GObj")], v, it_802AE1D0(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = item_of(item_gobj);
     if !item_gobj.is_null() && !item.is_null() {
         (*item).xDD4_itemVar.foxblaster.xDD4 = 1;
@@ -401,6 +405,7 @@ pub unsafe extern "C" fn it_802AE1D0(item_gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802AE200(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0xA6783D9Cu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802AE200");
+    melee_core::referee_native!(it_802AE200, [R(item_gobj, "HSD_GObj")], v, it_802AE200(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item_jobj = (*item_gobj).hsd_obj as *mut HSD_JObj;
     let item = (*item_gobj).user_data as *mut Item;
     let child_jobj_1 = if item_jobj.is_null() { null_mut() } else { (*item_jobj).child };
@@ -436,6 +441,7 @@ pub unsafe extern "C" fn it_802AE200(item_gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802AE538(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0x45E34542u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802AE538");
+    melee_core::referee_native!(it_802AE538, [R(item_gobj, "HSD_GObj")], v, it_802AE538(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = (*item_gobj).user_data as *mut Item;
     if (*item).xDD4_itemVar.foxblaster.xDD8 != 4 && !item_gobj.is_null() && !item.is_null() {
         (*item).xDD4_itemVar.foxblaster.xDD8 = 1;
@@ -452,6 +458,7 @@ pub unsafe extern "C" fn it_802AE538(item_gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802AE608(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0x72DD1848u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802AE608");
+    melee_core::referee_native!(it_802AE608, [R(item_gobj, "HSD_GObj")], v, it_802AE608(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = (*item_gobj).user_data as *mut Item;
     if (*item).xDD4_itemVar.foxblaster.xDD8 != 0 && !item_gobj.is_null() && !item.is_null() {
         (*item).xDD4_itemVar.foxblaster.xDD8 = 3;
@@ -464,6 +471,7 @@ pub unsafe extern "C" fn it_802AE608(item_gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802AE63C(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0xADE430EEu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802AE63C");
+    melee_core::referee_native!(it_802AE63C, [R(item_gobj, "HSD_GObj")], v, it_802AE63C(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item_jobj = (*item_gobj).hsd_obj as *mut HSD_JObj;
     let item = (*item_gobj).user_data as *mut Item;
     let child_jobj_1 = if item_jobj.is_null() { null_mut() } else { (*item_jobj).child };
@@ -516,6 +524,7 @@ pub unsafe fn itFoxBlaster_ClearShot(item_gobj: *mut Item_GObj, index: i32) {
 pub unsafe extern "C" fn it_802AE7B8(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0x64F86391u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802AE7B8");
+    melee_core::referee_native!(it_802AE7B8, [R(item_gobj, "HSD_GObj")], v, it_802AE7B8(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = item_of(item_gobj);
     itFoxBlaster_SetCommandVars(item, 0);
     (*item).xDCC_flag.set_b3(0);
@@ -599,6 +608,7 @@ pub unsafe extern "C" fn it_802AE994(owner_gobj: *mut Fighter_GObj, ft_part: Fig
 pub unsafe extern "C" fn it_802AEAB4(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0x46B9C8E3u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802AEAB4");
+    melee_core::referee_native!(it_802AEAB4, [R(item_gobj, "HSD_GObj")], v, it_802AEAB4(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     if !item_gobj.is_null() {
         let item = (*item_gobj).user_data as *mut Item;
         (*item).owner = null_mut();
@@ -690,6 +700,7 @@ pub unsafe fn clear_blaster(item_gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itFoxblaster_UnkMotion8_Anim(item_gobj: *mut HSD_GObj) -> i32 {
     core::hint::black_box(0x391586DEu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itFoxblaster_UnkMotion8_Anim");
+    melee_core::referee_native!(itFoxblaster_UnkMotion8_Anim, [R(item_gobj, "HSD_GObj")], i, itFoxblaster_UnkMotion8_Anim(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = item_of(item_gobj);
 
     match (*item).msid {
@@ -755,6 +766,7 @@ pub unsafe extern "C" fn itFoxblaster_UnkMotion8_Anim(item_gobj: *mut HSD_GObj) 
 pub unsafe extern "C" fn itFoxblaster_UnkMotion8_Phys(item_gobj: *mut HSD_GObj) {
     core::hint::black_box(0x5B9EA92Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itFoxblaster_UnkMotion8_Phys");
+    melee_core::referee_native!(itFoxblaster_UnkMotion8_Phys, [R(item_gobj, "HSD_GObj")], v, itFoxblaster_UnkMotion8_Phys(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     it_802AE63C(item_gobj);
     it_802AE200(item_gobj);
 }
@@ -764,6 +776,7 @@ pub unsafe extern "C" fn itFoxblaster_UnkMotion8_Phys(item_gobj: *mut HSD_GObj) 
 pub unsafe extern "C" fn itFoxblaster_UnkMotion8_Coll(item_gobj: *mut HSD_GObj) -> i32 {
     core::hint::black_box(0xEA290FB9u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itFoxblaster_UnkMotion8_Coll");
+    melee_core::referee_native!(itFoxblaster_UnkMotion8_Coll, [R(item_gobj, "HSD_GObj")], i, itFoxblaster_UnkMotion8_Coll(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     0
 }
 
@@ -772,6 +785,7 @@ pub unsafe extern "C" fn itFoxblaster_UnkMotion8_Coll(item_gobj: *mut HSD_GObj) 
 pub unsafe extern "C" fn itFoxblaster_UnkMotion9_Anim(item_gobj: *mut HSD_GObj) -> i32 {
     core::hint::black_box(0x86699B47u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itFoxblaster_UnkMotion9_Anim");
+    melee_core::referee_native!(itFoxblaster_UnkMotion9_Anim, [R(item_gobj, "HSD_GObj")], i, itFoxblaster_UnkMotion9_Anim(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::efLib_DestroyAll(item_gobj);
     clear_blaster_references(item_gobj);
     1
@@ -786,6 +800,7 @@ pub unsafe extern "C" fn itFoxblaster_UnkMotion9_Phys(item_gobj: *mut HSD_GObj) 
 pub unsafe extern "C" fn itFoxblaster_UnkMotion9_Coll(item_gobj: *mut HSD_GObj) -> i32 {
     core::hint::black_box(0x133DCA50u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itFoxblaster_UnkMotion9_Coll");
+    melee_core::referee_native!(itFoxblaster_UnkMotion9_Coll, [R(item_gobj, "HSD_GObj")], i, itFoxblaster_UnkMotion9_Coll(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::efLib_DestroyAll(item_gobj);
     clear_blaster_references(item_gobj);
     1
@@ -796,6 +811,7 @@ pub unsafe extern "C" fn itFoxblaster_UnkMotion9_Coll(item_gobj: *mut HSD_GObj) 
 pub unsafe extern "C" fn itFoxblaster_UnkMotion10_Anim(item_gobj: *mut HSD_GObj) -> i32 {
     core::hint::black_box(0xC0A0063Du32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itFoxblaster_UnkMotion10_Anim");
+    melee_core::referee_native!(itFoxblaster_UnkMotion10_Anim, [R(item_gobj, "HSD_GObj")], i, itFoxblaster_UnkMotion10_Anim(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     if !item_gobj.is_null() {
         let it = item_of(item_gobj);
         if !it.is_null() && !(*it).xDD4_itemVar.foxblaster.owner.is_null() {
@@ -818,6 +834,7 @@ pub unsafe extern "C" fn itFoxblaster_UnkMotion10_Phys(item_gobj: *mut HSD_GObj)
 pub unsafe extern "C" fn itFoxblaster_UnkMotion10_Coll(item_gobj: *mut HSD_GObj) -> i32 {
     core::hint::black_box(0xF62AADAAu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itFoxblaster_UnkMotion10_Coll");
+    melee_core::referee_native!(itFoxblaster_UnkMotion10_Coll, [R(item_gobj, "HSD_GObj")], i, itFoxblaster_UnkMotion10_Coll(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     0
 }
 
@@ -833,6 +850,7 @@ pub unsafe extern "C" fn itFoxBlaster_Logic96_EvtUnk(item_gobj: *mut Item_GObj, 
 /// `it_802AE608` (itfoxblaster.c): if `xDD8 != 0`, `xDD8 = 3; xDDC = -1`.
 pub fn it_802ae608(ip: &mut Item) {
     melee_core::ct!("it_802ae608");
+    melee_core::referee_native!(it_802AE608, [R(ip as *const _ as *mut u8, "Item")], v, it_802ae608(ip)); // referee: entry hook (gen_entry_hooks.py)
     // SAFETY: item-var union fields are plain data.
     unsafe {
         let fb = &mut ip.xDD4_itemVar.foxblaster;

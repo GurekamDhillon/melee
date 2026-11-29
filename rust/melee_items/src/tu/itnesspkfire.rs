@@ -114,6 +114,7 @@ unsafe fn Item_InitSpawnPositionFromParent(spawn: *mut SpawnItem, parent: *mut H
 pub unsafe extern "C" fn it_802AA054(gobj: *mut Item_GObj, pos: *mut Vec3, vel: *mut Vec3, facing_dir: f32, angle: f32) {
     core::hint::black_box(0x75E2681Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802AA054");
+    melee_core::referee_native!(it_802AA054, [R(gobj, "HSD_GObj"), P(pos, 12), P(vel, 12), F(facing_dir), F(angle)], v, it_802AA054(gobj, pos, vel, facing_dir, angle)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
 
     spawn.kind = It_Kind_Ness_PKFire;
@@ -141,6 +142,7 @@ pub unsafe extern "C" fn it_802AA054(gobj: *mut Item_GObj, pos: *mut Vec3, vel: 
 pub unsafe extern "C" fn it_802AA1D8(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0xD99D6BD9u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802AA1D8");
+    melee_core::referee_native!(it_802AA1D8, [R(item_gobj, "HSD_GObj")], v, it_802AA1D8(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = GET_ITEM(item_gobj);
     let attrs = (*(*item).xC4_article_data).x4_specialAttributes as *mut itNessPKFirepillarAttributes;
     ext::Item_80268E5C(item_gobj, 0, ITEM_ANIM_UPDATE as u32);
@@ -151,6 +153,7 @@ pub unsafe extern "C" fn it_802AA1D8(item_gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itNesspkfire_UnkMotion0_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0xD2C3615Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itNesspkfire_UnkMotion0_Anim");
+    melee_core::referee_native!(itNesspkfire_UnkMotion0_Anim, [R(gobj, "HSD_GObj")], i, itNesspkfire_UnkMotion0_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = (*gobj).user_data as *mut Item;
     (*ip).xD44_lifeTimer -= 1.0;
     if (*ip).xD44_lifeTimer <= 0.0 {
@@ -163,6 +166,7 @@ pub unsafe extern "C" fn itNesspkfire_UnkMotion0_Anim(gobj: *mut Item_GObj) -> b
 pub unsafe extern "C" fn itNesspkfire_UnkMotion0_Coll(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x3AAC8F4Du32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itNesspkfire_UnkMotion0_Coll");
+    melee_core::referee_native!(itNesspkfire_UnkMotion0_Coll, [R(gobj, "HSD_GObj")], i, itNesspkfire_UnkMotion0_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026E058(gobj) != 0
 }
 

@@ -301,6 +301,7 @@ unsafe fn grZakoGenerator_801CA43C_inline(t: f32, spawns: *mut grZakoGenerator_S
 
 pub unsafe extern "C" fn grZakoGenerator_801CA43C(config: *mut grZakoGenerator_Config, jobj: *mut HSD_JObj, height: f32) -> i32 {
     melee_core::ct!("grZakoGenerator_801CA43C");
+    melee_core::referee_native!(grZakoGenerator_801CA43C, [R(config, "grZakoGenerator_Config"), R(jobj, "HSD_JObj"), F(height)], i, grZakoGenerator_801CA43C(config, jobj, height)); // referee: entry hook (gen_entry_hooks.py)
     let mut pos = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     let mut spawned: i32 = 0;
 
@@ -387,6 +388,7 @@ pub unsafe extern "C" fn grZakoGenerator_801CA67C() -> *mut grZakoGenerator_Data
 
 pub unsafe extern "C" fn grZakoGenerator_801CA8B4(arg0: i32) {
     melee_core::ct!("grZakoGenerator_801CA8B4");
+    melee_core::referee_native!(grZakoGenerator_801CA8B4, [I(arg0)], v, grZakoGenerator_801CA8B4(arg0)); // referee: entry hook (gen_entry_hooks.py)
     if !lbl_8049F030.x4.is_null() && lbl_8049F030.xA_b0() != 0 {
         let right = ext::Stage_GetBlastZoneRightOffset();
         let left = ext::Stage_GetBlastZoneLeftOffset();
@@ -484,6 +486,7 @@ pub unsafe extern "C" fn grZakoGenerator_801CA8B4(arg0: i32) {
 
 pub unsafe extern "C" fn grZakoGenerator_801CAC14(gobj: *mut HSD_GObj) {
     melee_core::ct!("grZakoGenerator_801CAC14");
+    melee_core::referee_native!(grZakoGenerator_801CAC14, [R(gobj, "HSD_GObj")], v, grZakoGenerator_801CAC14(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = (*gobj).user_data as *mut Item;
     let kind = ext::itGetKind(gobj);
     let entries = &raw mut (*lbl_8049F030.x4).entries as *mut grZakoGenerator_Entry;
@@ -507,6 +510,7 @@ pub unsafe extern "C" fn grZakoGenerator_801CAC14(gobj: *mut HSD_GObj) {
 
 pub unsafe extern "C" fn grZakoGenerator_801CACB8(gobj: *mut HSD_GObj) {
     melee_core::ct!("grZakoGenerator_801CACB8");
+    melee_core::referee_native!(grZakoGenerator_801CACB8, [R(gobj, "HSD_GObj")], v, grZakoGenerator_801CACB8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = (*gobj).user_data as *mut Item;
     let kind = ext::itGetKind(gobj);
 
@@ -539,11 +543,13 @@ pub unsafe extern "C" fn grZakoGenerator_801CACB8(gobj: *mut HSD_GObj) {
 
 pub unsafe extern "C" fn fn_801CADBC(_gobj: *mut HSD_GObj) {
     melee_core::ct!("fn_801CADBC");
+    melee_core::referee_native!(fn_801CADBC, [R(_gobj, "HSD_GObj")], v, fn_801CADBC(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     grZakoGenerator_801CA8B4(0);
 }
 
 pub unsafe extern "C" fn grZakoGenerator_801CADE0() {
     melee_core::ct!("grZakoGenerator_801CADE0");
+    melee_core::referee_native!(grZakoGenerator_801CADE0, [], v, grZakoGenerator_801CADE0()); // referee: entry hook (gen_entry_hooks.py)
     grZakoGenerator_801CA8B4(1);
 }
 
@@ -567,6 +573,7 @@ pub unsafe extern "C" fn grZakoGenerator_801CAE04(arg0: *mut grZakoGenerator_Spa
 
 pub unsafe extern "C" fn grZakoGenerator_801CAEB0(arg0: i32, arg1: i32) {
     melee_core::ct!("grZakoGenerator_801CAEB0");
+    melee_core::referee_native!(grZakoGenerator_801CAEB0, [I(arg0), I(arg1)], v, grZakoGenerator_801CAEB0(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let entries = &raw mut (*lbl_8049F030.x4).entries as *mut grZakoGenerator_Entry;
     let mut i = 80;
     while i < 81 {
@@ -581,11 +588,13 @@ pub unsafe extern "C" fn grZakoGenerator_801CAEB0(arg0: i32, arg1: i32) {
 
 pub unsafe extern "C" fn grZakoGenerator_801CAEF0(arg0: i32) {
     melee_core::ct!("grZakoGenerator_801CAEF0");
+    melee_core::referee_native!(grZakoGenerator_801CAEF0, [I(arg0)], v, grZakoGenerator_801CAEF0(arg0)); // referee: entry hook (gen_entry_hooks.py)
     lbl_8049F030.set_xA_b0(arg0 as u8);
 }
 
 pub unsafe extern "C" fn grZakoGenerator_801CAF08() {
     melee_core::ct!("grZakoGenerator_801CAF08");
+    melee_core::referee_native!(grZakoGenerator_801CAF08, [], v, grZakoGenerator_801CAF08()); // referee: entry hook (gen_entry_hooks.py)
     lbl_8049F030.set_xA_b0(0);
     let mut cur = *ext::HSD_GObjPLinkHead.add(HSD_GOBJ_PLINK_ITEM as usize);
 

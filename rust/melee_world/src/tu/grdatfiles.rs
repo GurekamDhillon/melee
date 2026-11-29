@@ -190,6 +190,7 @@ pub unsafe fn grDatFiles_801C6038(arg0: *mut c_void, arg1: s32, arg2: s32) {
 
 pub unsafe fn grDatFiles_801C6228(arg0: *mut UnkStageDat) {
     melee_core::ct!("grDatFiles_801C6228");
+    melee_core::referee_native!(grDatFiles_801C6228, [R(arg0, "UnkStageDat")], v, grDatFiles_801C6228(arg0)); // referee: entry hook (gen_entry_hooks.py)
     if !arg0.is_null() && !(*arg0).unk28.is_null() && (*arg0).unk2C != 0 {
         let mut i = 0;
         while i < (*arg0).unk2C {
@@ -207,6 +208,7 @@ pub unsafe fn grDatFiles_801C6228(arg0: *mut UnkStageDat) {
 
 pub unsafe fn grDatFiles_801C6288() {
     melee_core::ct!("grDatFiles_801C6288");
+    melee_core::referee_native!(grDatFiles_801C6288, [], v, grDatFiles_801C6288()); // referee: entry hook (gen_entry_hooks.py)
     ext::memzero(addr_of_mut!(grDatFiles_8049EE10) as *mut c_void, core::mem::size_of::<[UnkArchiveStruct; 4]>() as ssize_t);
 }
 

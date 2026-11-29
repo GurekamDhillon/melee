@@ -372,6 +372,7 @@ unsafe fn HSD_JObjMtxIsDirty(jobj: *mut HSD_JObj) -> bool {
 #[inline(always)]
 pub unsafe fn HSD_JObjSetMtxDirty(jobj: *mut HSD_JObj) {
     melee_core::ct!("HSD_JObjSetMtxDirty");
+    melee_core::referee_native!(HSD_JObjSetMtxDirty, [R(jobj, "HSD_JObj")], v, HSD_JObjSetMtxDirty(jobj)); // referee: entry hook (gen_entry_hooks.py)
     if !jobj.is_null() && !HSD_JObjMtxIsDirty(jobj) {
         ext::HSD_JObjSetMtxDirtySub(jobj);
     }
@@ -424,6 +425,7 @@ const GENO_ITEM_KIND_END: i32 = GENO_ITEM_KIND_BASE + 64;
 pub unsafe extern "C" fn Item_80266F3C() -> bool {
     core::hint::black_box(0x54DC93BAu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80266F3C");
+    melee_core::referee_native!(Item_80266F3C, [], i, Item_80266F3C()); // referee: entry hook (gen_entry_hooks.py)
     if ext::gm_8016AE80() != -1 {
         return true;
     }
@@ -435,6 +437,7 @@ pub unsafe extern "C" fn Item_80266F3C() -> bool {
 pub unsafe extern "C" fn Item_80266F70() {
     core::hint::black_box(0x0BD32673u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80266F70");
+    melee_core::referee_native!(Item_80266F70, [], v, Item_80266F70()); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8027870C(Item_80266F3C() as i32);
 }
 
@@ -443,6 +446,7 @@ pub unsafe extern "C" fn Item_80266F70() {
 pub unsafe extern "C" fn Item_80266FA8() {
     core::hint::black_box(0x1FB0B3ADu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80266FA8");
+    melee_core::referee_native!(Item_80266FA8, [], v, Item_80266FA8()); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8027870C(0);
 }
 
@@ -451,6 +455,7 @@ pub unsafe extern "C" fn Item_80266FA8() {
 pub unsafe extern "C" fn Item_80266FCC() {
     core::hint::black_box(0x74B5B6AAu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80266FCC");
+    melee_core::referee_native!(Item_80266FCC, [], v, Item_80266FCC()); // referee: entry hook (gen_entry_hooks.py)
     ext::HSD_ObjAllocInit(&raw mut item_alloc_data, core::mem::size_of::<Item>() as u32, 4);
     ext::HSD_ObjAllocInit(&raw mut item_dynamic_bones_alloc_data, core::mem::size_of::<DynamicBoneTable>() as u32, 4);
     ext::HSD_ObjAllocInit(&raw mut item_link_alloc_data, core::mem::size_of::<ItemLink>() as u32, 4);
@@ -548,6 +553,7 @@ pub unsafe extern "C" fn HSD_JObjSetFacingDirItem(jobj: *mut HSD_JObj, it: *mut 
 pub unsafe extern "C" fn Item_80267130(gobj: *mut HSD_GObj, spawnItem: *mut SpawnItem) {
     core::hint::black_box(0x0296D357u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80267130");
+    melee_core::referee_native!(Item_80267130, [R(gobj, "HSD_GObj"), R(spawnItem, "SpawnItem")], v, Item_80267130(gobj, spawnItem)); // referee: entry hook (gen_entry_hooks.py)
     let item_data = get_item(gobj);
     let model = get_jobj(gobj);
 
@@ -616,6 +622,7 @@ pub unsafe extern "C" fn Item_80267130(gobj: *mut HSD_GObj, spawnItem: *mut Spaw
 pub unsafe extern "C" fn Item_80267454(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xAAD0D982u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80267454");
+    melee_core::referee_native!(Item_80267454, [R(gobj, "HSD_GObj")], v, Item_80267454(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item_data = (*gobj).user_data as *mut Item;
     if (*item_data).xDCD_flag.x0.b01() != 0 && !(*item_data).x520_cameraBox.is_null() {
         ext::Camera_800290D4((*item_data).x520_cameraBox);
@@ -629,6 +636,7 @@ pub unsafe extern "C" fn Item_80267454(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Item_802674AC(spawnItem: *mut SpawnItem) {
     core::hint::black_box(0xFDEDDE3Fu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_802674AC");
+    melee_core::referee_native!(Item_802674AC, [R(spawnItem, "SpawnItem")], v, Item_802674AC(spawnItem)); // referee: entry hook (gen_entry_hooks.py)
     let kind = (*spawnItem).kind;
 
     if kind >= GENO_ITEM_KIND_BASE && kind < GENO_ITEM_KIND_END && ext::Geno_ItemActive(kind) != 0 {
@@ -703,6 +711,7 @@ pub unsafe extern "C" fn Item_802674AC(spawnItem: *mut SpawnItem) {
 pub unsafe extern "C" fn Item_802675A8(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x42CF4501u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_802675A8");
+    melee_core::referee_native!(Item_802675A8, [R(gobj, "HSD_GObj")], v, Item_802675A8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item_data = (*gobj).user_data as *mut Item;
     let c = &raw mut Item_804A0C64;
     match (*item_data).hold_kind {
@@ -730,6 +739,7 @@ pub unsafe extern "C" fn Item_802675A8(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Item_802676F4(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x92CCB22Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_802676F4");
+    melee_core::referee_native!(Item_802676F4, [R(gobj, "HSD_GObj")], v, Item_802676F4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item_data = (*gobj).user_data as *mut Item;
     let c = &raw mut Item_804A0C64;
     match (*item_data).hold_kind {
@@ -827,6 +837,7 @@ pub unsafe extern "C" fn Item_8026784C(dropItem: enum_t, _: i32) -> bool {
 pub unsafe extern "C" fn Item_80267978(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xDA6111B3u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80267978");
+    melee_core::referee_native!(Item_80267978, [R(gobj, "HSD_GObj")], v, Item_80267978(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item_data = (*gobj).user_data as *mut Item;
     let kind = (*item_data).kind;
     if kind < It_Kind_Kuriboh {
@@ -872,6 +883,7 @@ pub unsafe extern "C" fn Item_80267978(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Item_80267AA8(gobj: *mut HSD_GObj, spawnItem: *mut SpawnItem) {
     core::hint::black_box(0x9465DAFDu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80267AA8");
+    melee_core::referee_native!(Item_80267AA8, [R(gobj, "HSD_GObj"), R(spawnItem, "SpawnItem")], v, Item_80267AA8(gobj, spawnItem)); // referee: entry hook (gen_entry_hooks.py)
     let item_data = get_item(gobj);
     (*item_data).kind = (*spawnItem).kind;
     (*item_data).hold_kind = (*spawnItem).hold_kind;
@@ -1043,6 +1055,7 @@ pub unsafe extern "C" fn Item_80267AA8(gobj: *mut HSD_GObj, spawnItem: *mut Spaw
 pub unsafe extern "C" fn Item_802680CC(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x85AC02E6u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_802680CC");
+    melee_core::referee_native!(Item_802680CC, [R(gobj, "HSD_GObj")], v, Item_802680CC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     // mod host site (hooks-v1 0x802680CC, melee_core::modhook): one None check when no mod hooks it
     melee_core::mod_hook!(0x802680CC, [melee_core::modhook::Arg::Item(gobj as _)], Item_802680CC__orig(gobj));
     #[allow(unused_unsafe)] unsafe { Item_802680CC__orig(gobj) }
@@ -1066,6 +1079,7 @@ unsafe extern "C" fn Item_802680CC__orig(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Item_8026814C(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x0B0C244Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_8026814C");
+    melee_core::referee_native!(Item_8026814C, [R(gobj, "HSD_GObj")], v, Item_8026814C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut jobj = get_jobj(gobj);
     while !jobj.is_null() {
         let mut dobj = ext::HSD_JObjGetDObj(jobj);
@@ -1104,6 +1118,7 @@ pub unsafe extern "C" fn Item_8026814C(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Item_802682F0(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x5C629C48u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_802682F0");
+    melee_core::referee_native!(Item_802682F0, [R(gobj, "HSD_GObj")], i, Item_802682F0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = get_item(gobj);
     if (*(*(*ip).xC4_article_data).x10_modelDesc).x4_bone_count != 0 {
         (*ip).xBBC_dynamicBoneTable = ext::HSD_ObjAlloc(&raw mut item_dynamic_bones_alloc_data) as *mut DynamicBoneTable;
@@ -1144,6 +1159,7 @@ pub unsafe extern "C" fn Item_802682F0(gobj: *mut HSD_GObj) -> bool {
 pub unsafe extern "C" fn Item_8026849C(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x81CC9BECu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_8026849C");
+    melee_core::referee_native!(Item_8026849C, [R(gobj, "HSD_GObj")], v, Item_8026849C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let temp_jobj = get_jobj(gobj);
     let item_data = get_item(gobj);
     let tmp = (*item_data).scl;
@@ -1159,6 +1175,7 @@ pub unsafe extern "C" fn Item_8026849C(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Item_80268560(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x993E8F19u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80268560");
+    melee_core::referee_native!(Item_80268560, [R(gobj, "HSD_GObj")], v, Item_80268560(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = get_item(gobj);
     let article_data = (*ip).xC4_article_data;
     if (*article_data).x14_dynamics.is_null() {
@@ -1407,6 +1424,7 @@ unsafe extern "C" fn Item_80268B5C__orig(spawnItem: *mut SpawnItem) -> *mut HSD_
 pub unsafe extern "C" fn Item_80268B9C(spawnItem: *mut SpawnItem) {
     core::hint::black_box(0xBA0A3122u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80268B9C");
+    melee_core::referee_native!(Item_80268B9C, [R(spawnItem, "SpawnItem")], v, Item_80268B9C(spawnItem)); // referee: entry hook (gen_entry_hooks.py)
     // mod host site (hooks-v1 0x80268B9C, melee_core::modhook): one None check when no mod hooks it
     melee_core::mod_hook!(0x80268B9C, [melee_core::modhook::Arg::Spawn(spawnItem as _)], Item_80268B9C__orig(spawnItem));
     #[allow(unused_unsafe)] unsafe { Item_80268B9C__orig(spawnItem) }
@@ -1426,6 +1444,7 @@ pub unsafe extern "C" fn Item_80268BE0(item_jobj: *mut HSD_JObj, anim_joint: *mu
                                        item_data: *mut Item) {
     core::hint::black_box(0xFFFF0933u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80268BE0");
+    melee_core::referee_native!(Item_80268BE0, [R(item_jobj, "HSD_JObj"), R(anim_joint, "HSD_AnimJoint"), R(matanim_joint, "HSD_MatAnimJoint"), R(shapeanim_joint, "HSD_ShapeAnimJoint"), R(item_data, "Item")], v, Item_80268BE0(item_jobj, anim_joint, matanim_joint, shapeanim_joint, item_data)); // referee: entry hook (gen_entry_hooks.py)
     if !item_jobj.is_null() {
         if !anim_joint.is_null() {
             let mut temp_r0 = 0;
@@ -1490,6 +1509,7 @@ pub unsafe extern "C" fn Item_80268BE0(item_jobj: *mut HSD_JObj, anim_joint: *mu
 pub unsafe extern "C" fn Item_80268D34(gobj: *mut HSD_GObj, itemStateDesc: *mut ItemStateDesc) {
     core::hint::black_box(0xDE0320E3u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80268D34");
+    melee_core::referee_native!(Item_80268D34, [R(gobj, "HSD_GObj"), R(itemStateDesc, "ItemStateDesc")], v, Item_80268D34(gobj, itemStateDesc)); // referee: entry hook (gen_entry_hooks.py)
     let item_jobj = get_jobj(gobj);
     let item_data = get_item(gobj);
     ext::HSD_JObjRemoveAnimAll(item_jobj);
@@ -1507,6 +1527,7 @@ pub unsafe extern "C" fn Item_80268D34(gobj: *mut HSD_GObj, itemStateDesc: *mut 
 pub unsafe extern "C" fn Item_80268DD4(gobj: *mut HSD_GObj, frame: f32) {
     core::hint::black_box(0x5BC9FBACu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80268DD4");
+    melee_core::referee_native!(Item_80268DD4, [R(gobj, "HSD_GObj"), F(frame)], v, Item_80268DD4(gobj, frame)); // referee: entry hook (gen_entry_hooks.py)
     let item_data = get_item(gobj);
     let item_jobj = get_jobj(gobj);
     ext::lb_8000BA0C(item_jobj, (*item_data).x5D0_animFrameSpeed);
@@ -1520,6 +1541,7 @@ pub unsafe extern "C" fn Item_80268DD4(gobj: *mut HSD_GObj, frame: f32) {
 pub unsafe extern "C" fn Item_80268E40(item_data: *mut Item, itemStateDesc: *mut ItemStateDesc) {
     core::hint::black_box(0x57C668FBu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80268E40");
+    melee_core::referee_native!(Item_80268E40, [R(item_data, "Item"), R(itemStateDesc, "ItemStateDesc")], v, Item_80268E40(item_data, itemStateDesc)); // referee: entry hook (gen_entry_hooks.py)
     (*item_data).x524_cmd.anon_8.u = (*itemStateDesc).xC_script as _;
     (*item_data).x524_cmd.loop_count = 0;
     (*item_data).x524_cmd.timer = 0.0;
@@ -1643,6 +1665,7 @@ unsafe extern "C" fn Item_80268E5C__orig(gobj: *mut HSD_GObj, msid: enum_t, flag
 pub unsafe extern "C" fn Item_802693E4(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xC7E93A19u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_802693E4");
+    melee_core::referee_native!(Item_802693E4, [R(gobj, "HSD_GObj")], v, Item_802693E4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     // mod host site (hooks-v1 0x802693E4, melee_core::modhook): one None check when no mod hooks it
     melee_core::mod_hook!(0x802693E4, [melee_core::modhook::Arg::Item(gobj as _)], Item_802693E4__orig(gobj));
     #[allow(unused_unsafe)] unsafe { Item_802693E4__orig(gobj) }
@@ -1676,6 +1699,7 @@ unsafe extern "C" fn Item_802693E4__orig(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Item_802694CC(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x1B2E87CBu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_802694CC");
+    melee_core::referee_native!(Item_802694CC, [R(gobj, "HSD_GObj")], v, Item_802694CC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item_jobj = get_jobj(gobj);
     let item_data = get_item(gobj);
     ext::HSD_JObjAnimAll(item_jobj);
@@ -1688,6 +1712,7 @@ pub unsafe extern "C" fn Item_802694CC(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Item_80269528(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xD2C8B640u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80269528");
+    melee_core::referee_native!(Item_80269528, [R(gobj, "HSD_GObj")], v, Item_80269528(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item_data = get_item(gobj);
     if (*item_data).xDC8_word.flags.x9() == 0 {
         Item_802694CC(gobj);
@@ -1733,6 +1758,7 @@ pub unsafe extern "C" fn Item_80269528(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Item_802696CC(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x09573DDDu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_802696CC");
+    melee_core::referee_native!(Item_802696CC, [R(gobj, "HSD_GObj")], i, Item_802696CC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item_data = get_item(gobj);
 
     if (*item_data).xDCC_flag.b4567() & 8 != 0 && (*item_data).pos.x > ext::Stage_GetBlastZoneRightOffset() {
@@ -1762,6 +1788,7 @@ pub unsafe extern "C" fn Item_802696CC(gobj: *mut HSD_GObj) -> bool {
 pub unsafe extern "C" fn Item_802697D4(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x743091ACu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_802697D4");
+    melee_core::referee_native!(Item_802697D4, [R(gobj, "HSD_GObj")], v, Item_802697D4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut sp1C: Vec3 = core::mem::zeroed();
 
     let item_data = get_item(gobj);
@@ -1806,6 +1833,7 @@ pub unsafe extern "C" fn Item_802697D4(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Item_80269978(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x3D52C331u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80269978");
+    melee_core::referee_native!(Item_80269978, [R(gobj, "HSD_GObj")], v, Item_80269978(gobj)); // referee: entry hook (gen_entry_hooks.py)
     // mod host site (hooks-v1 0x80269978, melee_core::modhook): one None check when no mod hooks it
     melee_core::mod_hook!(0x80269978, [melee_core::modhook::Arg::Item(gobj as _)], Item_80269978__orig(gobj));
     #[allow(unused_unsafe)] unsafe { Item_80269978__orig(gobj) }
@@ -1834,6 +1862,7 @@ unsafe extern "C" fn Item_80269978__orig(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Item_80269A9C(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x7FEE1472u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80269A9C");
+    melee_core::referee_native!(Item_80269A9C, [R(gobj, "HSD_GObj")], v, Item_80269A9C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut item_data = get_item(gobj);
     ext::efAsync_QueueFlush(gobj, (&raw mut (*item_data).xBC0) as *mut c_void);
     if (*item_data).xDC8_word.flags.x9() == 0 {
@@ -1859,6 +1888,7 @@ pub unsafe extern "C" fn Item_80269A9C(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Item_80269B60(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x866D45F5u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80269B60");
+    melee_core::referee_native!(Item_80269B60, [R(gobj, "HSD_GObj")], v, Item_80269B60(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item_data = (*gobj).user_data as *mut Item;
     if !(*item_data).xCFC.is_null() && (*item_data).jumped_on.is_some() && ((*item_data).jumped_on.unwrap())(gobj) != 0 {
         (*item_data).destroy_type = 2;
@@ -1873,6 +1903,7 @@ pub unsafe extern "C" fn Item_80269B60(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Item_80269BE4(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x8FF8D2FAu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80269BE4");
+    melee_core::referee_native!(Item_80269BE4, [R(gobj, "HSD_GObj")], v, Item_80269BE4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item_data = (*gobj).user_data as *mut Item;
     if (*item_data).xDD0_flag.x0.b5() != 0 {
         ext::it_802701BC(gobj);
@@ -1888,6 +1919,7 @@ pub unsafe extern "C" fn Item_80269BE4(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Item_80269C5C(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xC6DDC83Cu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80269C5C");
+    melee_core::referee_native!(Item_80269C5C, [R(gobj, "HSD_GObj")], v, Item_80269C5C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026F9A0();
     ext::it_802703E8(gobj);
     ext::it_802706D0(gobj);
@@ -1899,6 +1931,7 @@ pub unsafe extern "C" fn Item_80269C5C(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Item_80269CA0(item_data: *mut Item, damage: i32) {
     core::hint::black_box(0x210D56F1u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80269CA0");
+    melee_core::referee_native!(Item_80269CA0, [R(item_data, "Item"), I(damage)], v, Item_80269CA0(item_data, damage)); // referee: entry hook (gen_entry_hooks.py)
     (*item_data).xC9C = (*item_data).xC9C.wrapping_add(damage);
     if (*item_data).xC9C > 999 {
         (*item_data).xC9C = 999;
@@ -1910,6 +1943,7 @@ pub unsafe extern "C" fn Item_80269CA0(item_data: *mut Item, damage: i32) {
 pub unsafe extern "C" fn Item_80269CC4(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x9112846Fu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80269CC4");
+    melee_core::referee_native!(Item_80269CC4, [R(gobj, "HSD_GObj")], v, Item_80269CC4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let temp_item = (*gobj).user_data as *mut Item;
 
     (*temp_item).xCA0 = 0;
@@ -1960,6 +1994,7 @@ pub unsafe extern "C" fn Item_80269CC4(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Item_80269DC8(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x915BCCA6u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80269DC8");
+    melee_core::referee_native!(Item_80269DC8, [R(gobj, "HSD_GObj")], i, Item_80269DC8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item_data = (*gobj).user_data as *mut Item;
 
     if (*item_data).xDCE_flag.x0.b5() != 0
@@ -2006,6 +2041,7 @@ pub unsafe extern "C" fn Item_80269DC8(gobj: *mut HSD_GObj) -> bool {
 pub unsafe extern "C" fn Item_80269F14(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x33B12AB2u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80269F14");
+    melee_core::referee_native!(Item_80269F14, [R(gobj, "HSD_GObj")], i, Item_80269F14(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let temp_item = get_item(gobj);
 
     if (*temp_item).xDCC_flag.b1() == 0 {
@@ -2060,6 +2096,7 @@ pub unsafe extern "C" fn Item_80269F14(gobj: *mut HSD_GObj) -> bool {
 pub unsafe extern "C" fn Item_8026A0A0(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x2A3B21F8u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_8026A0A0");
+    melee_core::referee_native!(Item_8026A0A0, [R(gobj, "HSD_GObj")], v, Item_8026A0A0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item_data = get_item(gobj);
     if (*item_data).xDC8_word.flags.x7() != 0 {
         if (*item_data).xDC8_word.flags.xA() == 0 && (*item_data).xDC8_word.flags.x8() == 0 {
@@ -2074,6 +2111,7 @@ pub unsafe extern "C" fn Item_8026A0A0(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Item_8026A0FC(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x654CC7FAu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_8026A0FC");
+    melee_core::referee_native!(Item_8026A0FC, [R(gobj, "HSD_GObj")], v, Item_8026A0FC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item_data = get_item(gobj);
     if (*item_data).xDC8_word.flags.x8() != 0 {
         if (*item_data).xDC8_word.flags.xA() == 0 && (*item_data).xDC8_word.flags.x7() == 0 {
@@ -2097,6 +2135,7 @@ pub unsafe extern "C" fn func_8026A158_helper(atkCollGObj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Item_8026A158(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xB776AF13u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_8026A158");
+    melee_core::referee_native!(Item_8026A158, [R(gobj, "HSD_GObj")], v, Item_8026A158(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item_data = get_item(gobj);
     if let Some(f) = (*item_data).entered_hitlag {
         f(gobj);
@@ -2125,6 +2164,7 @@ pub unsafe extern "C" fn func_8026A1E8_inline(atkCollGObj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Item_8026A1E8(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xB88CD423u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_8026A1E8");
+    melee_core::referee_native!(Item_8026A1E8, [R(gobj, "HSD_GObj")], v, Item_8026A1E8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item_data = get_item(gobj);
     if let Some(f) = (*item_data).exited_hitlag {
         f(gobj);
@@ -2217,6 +2257,7 @@ pub unsafe extern "C" fn checkHitLag(min_value: f32, item_data: *mut Item) {
 pub unsafe extern "C" fn Item_8026A294(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xD8F849AEu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_8026A294");
+    melee_core::referee_native!(Item_8026A294, [R(gobj, "HSD_GObj")], v, Item_8026A294(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item_data = get_item(gobj);
 
     if (*item_data).xCC8_knockback != 0.0 || (*item_data).xCA0 != 0 {
@@ -2287,6 +2328,7 @@ pub unsafe extern "C" fn Item_ScriptCommitDamage(gobj: *mut HSD_GObj) -> i32 {
 pub unsafe extern "C" fn Item_8026A788(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x17D67E3Cu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_8026A788");
+    melee_core::referee_native!(Item_8026A788, [R(gobj, "HSD_GObj")], v, Item_8026A788(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item_data = (*gobj).user_data as *mut Item;
     let dynamicBonesNum = (*item_data).x374_dynamicBonesNum;
     let mut dynamicBones = (&raw mut (*item_data).xD4_dynamicBones) as *mut Item_DynamicBones;
@@ -2306,6 +2348,7 @@ pub unsafe extern "C" fn Item_8026A788(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Item_8026A810(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x01E74B40u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_8026A810");
+    melee_core::referee_native!(Item_8026A810, [R(gobj, "HSD_GObj")], v, Item_8026A810(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let temp_item = get_item(gobj);
     if let Some(f) = (*(*temp_item).xB8_itemLogicTable).spawned {
         f(gobj);
@@ -2316,6 +2359,7 @@ pub unsafe extern "C" fn Item_8026A810(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Item_8026A848(gobj: *mut HSD_GObj, fighter_gobj: *mut HSD_GObj) {
     core::hint::black_box(0x17F439D5u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_8026A848");
+    melee_core::referee_native!(Item_8026A848, [R(gobj, "HSD_GObj"), R(fighter_gobj, "HSD_GObj")], v, Item_8026A848(gobj, fighter_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let temp_item = get_item(gobj);
     if (*temp_item).hold_kind == 8
         && (*temp_item).kind != It_Kind_Link_Bomb
@@ -2411,6 +2455,7 @@ pub unsafe extern "C" fn func_8026A8EC_inline3(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Item_8026A8EC(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xEC7AF63Du32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_8026A8EC");
+    melee_core::referee_native!(Item_8026A8EC, [R(gobj, "HSD_GObj")], v, Item_8026A8EC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = get_item(gobj);
 
     if ext::it_80272D1C(gobj) == 0 || ip.is_null() {
@@ -2454,6 +2499,7 @@ pub unsafe extern "C" fn Item_8026A8EC(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Item_8026AB54(gobj: *mut HSD_GObj, owner_gobj: *mut HSD_GObj, part: u32) {
     core::hint::black_box(0x17A920D2u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_8026AB54");
+    melee_core::referee_native!(Item_8026AB54, [R(gobj, "HSD_GObj"), R(owner_gobj, "HSD_GObj"), I(part)], v, Item_8026AB54(gobj, owner_gobj, part)); // referee: entry hook (gen_entry_hooks.py)
     let item_data = get_item(gobj);
 
     ext::it_80273168(gobj); // sets pickup sfx?
@@ -2467,6 +2513,7 @@ pub unsafe extern "C" fn Item_8026AB54(gobj: *mut HSD_GObj, owner_gobj: *mut HSD
 pub unsafe extern "C" fn Item_8026ABD8(gobj: *mut HSD_GObj, pos: *mut Vec3, arg2: f32) {
     core::hint::black_box(0x20E4FBF7u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_8026ABD8");
+    melee_core::referee_native!(Item_8026ABD8, [R(gobj, "HSD_GObj"), P(pos, 12), F(arg2)], v, Item_8026ABD8(gobj, pos, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let item_data = get_item(gobj);
 
     (*item_data).xC44 = arg2;
@@ -2485,6 +2532,7 @@ pub unsafe extern "C" fn Item_8026ABD8(gobj: *mut HSD_GObj, pos: *mut Vec3, arg2
 pub unsafe extern "C" fn Item_8026AC74(gobj: *mut HSD_GObj, arg1: *mut Vec3, arg2: *mut Vec3, arg3: f32) {
     core::hint::black_box(0x291B97B3u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_8026AC74");
+    melee_core::referee_native!(Item_8026AC74, [R(gobj, "HSD_GObj"), P(arg1, 12), P(arg2, 12), F(arg3)], v, Item_8026AC74(gobj, arg1, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     let item_data = GetItemData(gobj);
     (*item_data).xC44 = arg3;
     ext::it_802731A4(gobj);
@@ -2502,6 +2550,7 @@ pub unsafe extern "C" fn Item_8026AC74(gobj: *mut HSD_GObj, arg1: *mut Vec3, arg
 pub unsafe extern "C" fn Item_8026AD20(gobj: *mut HSD_GObj, arg1: *mut Vec3, arg2: *mut Vec3, arg3: f32, _arg4: bool) {
     core::hint::black_box(0x275E20FFu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_8026AD20");
+    melee_core::referee_native!(Item_8026AD20, [R(gobj, "HSD_GObj"), P(arg1, 12), P(arg2, 12), F(arg3), I(_arg4)], v, Item_8026AD20(gobj, arg1, arg2, arg3, _arg4)); // referee: entry hook (gen_entry_hooks.py)
     let item_data = GetItemData(gobj);
     ext::it_802731E0(gobj);
     (*item_data).xC44 = arg3;
@@ -2515,6 +2564,7 @@ pub unsafe extern "C" fn Item_8026AD20(gobj: *mut HSD_GObj, arg1: *mut Vec3, arg
 pub unsafe extern "C" fn Item_8026ADC0(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x2045B3E6u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_8026ADC0");
+    melee_core::referee_native!(Item_8026ADC0, [R(gobj, "HSD_GObj")], v, Item_8026ADC0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item_data = get_item(gobj);
     if let Some(f) = (*(*item_data).xB8_itemLogicTable).entered_air {
         f(gobj);
@@ -2539,6 +2589,7 @@ pub unsafe extern "C" fn Item_OnUserDataRemove(user_data: *mut c_void) {
 pub unsafe extern "C" fn Item_8026AE60() -> u32 {
     core::hint::black_box(0xC789B8B4u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_8026AE60");
+    melee_core::referee_native!(Item_8026AE60, [], i, Item_8026AE60()); // referee: entry hook (gen_entry_hooks.py)
     let result = ext::it_804D6D14;
     ext::it_804D6D14 = ext::it_804D6D14.wrapping_add(1);
     if ext::it_804D6D14 == 0 {
@@ -2566,6 +2617,7 @@ pub unsafe extern "C" fn Item_MexSfx(item_data: *mut Item, sfx: enum_t) -> enum_
 pub unsafe extern "C" fn Item_8026AE84(item_data: *mut Item, sfx: enum_t, pan: u8, volume: u8) {
     core::hint::black_box(0x4797F9BEu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_8026AE84");
+    melee_core::referee_native!(Item_8026AE84, [R(item_data, "Item"), I(sfx), I(pan), I(volume)], v, Item_8026AE84(item_data, sfx, pan, volume)); // referee: entry hook (gen_entry_hooks.py)
     let sfx = Item_MexSfx(item_data, sfx);
     if sfx != 540000 {
         if sfx != 540001 {
@@ -2580,6 +2632,7 @@ pub unsafe extern "C" fn Item_8026AE84(item_data: *mut Item, sfx: enum_t, pan: u
 pub unsafe extern "C" fn Item_8026AF0C(item_data: *mut Item, sfx: enum_t, pan: u8, volume: u8) {
     core::hint::black_box(0x4E3BFC1Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_8026AF0C");
+    melee_core::referee_native!(Item_8026AF0C, [R(item_data, "Item"), I(sfx), I(pan), I(volume)], v, Item_8026AF0C(item_data, sfx, pan, volume)); // referee: entry hook (gen_entry_hooks.py)
     let sfx = Item_MexSfx(item_data, sfx);
     if sfx != 540000 {
         if sfx != 540001 {
@@ -2597,6 +2650,7 @@ pub unsafe extern "C" fn Item_8026AF0C(item_data: *mut Item, sfx: enum_t, pan: u
 pub unsafe extern "C" fn Item_8026AFA0(item_data: *mut Item, sfx: enum_t, pan: u8, volume: u8) {
     core::hint::black_box(0x57B08CFEu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_8026AFA0");
+    melee_core::referee_native!(Item_8026AFA0, [R(item_data, "Item"), I(sfx), I(pan), I(volume)], v, Item_8026AFA0(item_data, sfx, pan, volume)); // referee: entry hook (gen_entry_hooks.py)
     let sfx = Item_MexSfx(item_data, sfx);
     if sfx != 540000 {
         if sfx != 540001 {
@@ -2614,6 +2668,7 @@ pub unsafe extern "C" fn Item_8026AFA0(item_data: *mut Item, sfx: enum_t, pan: u
 pub unsafe extern "C" fn Item_8026B034(item_data: *mut Item) {
     core::hint::black_box(0x4256DA05u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_8026B034");
+    melee_core::referee_native!(Item_8026B034, [R(item_data, "Item")], v, Item_8026B034(item_data)); // referee: entry hook (gen_entry_hooks.py)
     if (*item_data).sfx_unk1 != SFX_NONE as _ {
         ext::lbAudioAx_800236B8((*item_data).sfx_unk1 as i32);
     }
@@ -2624,6 +2679,7 @@ pub unsafe extern "C" fn Item_8026B034(item_data: *mut Item) {
 pub unsafe extern "C" fn Item_8026B074(item_data: *mut Item) {
     core::hint::black_box(0xD260B711u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_8026B074");
+    melee_core::referee_native!(Item_8026B074, [R(item_data, "Item")], v, Item_8026B074(item_data)); // referee: entry hook (gen_entry_hooks.py)
     if (*item_data).sfx_unk2 != SFX_NONE as _ {
         ext::lbAudioAx_800236B8((*item_data).sfx_unk2 as i32);
     }
@@ -2635,6 +2691,7 @@ pub unsafe extern "C" fn Item_8026B074(item_data: *mut Item) {
 pub unsafe extern "C" fn Item_8026B0B4(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x3B8E1ECCu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_8026B0B4");
+    melee_core::referee_native!(Item_8026B0B4, [R(gobj, "HSD_GObj")], v, Item_8026B0B4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item_data = get_item(gobj);
 
     ext::lbAudioAx_80026510(gobj);
@@ -2675,6 +2732,7 @@ pub unsafe extern "C" fn Item_8026B0B4(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn Item_IsGrabbable(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0xCEAECC50u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_IsGrabbable");
+    melee_core::referee_native!(Item_IsGrabbable, [R(gobj, "HSD_GObj")], i, Item_IsGrabbable(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let temp_item = (*gobj).user_data as *mut Item;
     if (*temp_item).xDC8_word.flags.x15() != 0 && (*(*temp_item).xB8_itemLogicTable).picked_up.is_some() {
         return true;
@@ -2686,6 +2744,7 @@ pub unsafe extern "C" fn Item_IsGrabbable(gobj: *mut HSD_GObj) -> bool {
 /// `Item_80269CA0` (item.c): add damage, clamp at 999.
 pub fn item_80269ca0(ip: &mut Item, damage: i32) {
     melee_core::ct!("item_80269ca0");
+    melee_core::referee_native!(Item_80269CA0, [R(ip as *const _ as *mut u8, "Item"), I(damage)], v, item_80269ca0(ip, damage)); // referee: entry hook (gen_entry_hooks.py)
     ip.xC9C = ip.xC9C.wrapping_add(damage);
     if ip.xC9C > 999 {
         ip.xC9C = 999;
@@ -2699,6 +2758,7 @@ pub fn item_80269ca0(ip: &mut Item, damage: i32) {
 /// class 9 instead takes one from its pending count.
 pub fn item_8026784c(drop_item: i32, _unused: i32, d: &mut HSD_ObjAllocUnk) -> bool {
     melee_core::ct!("item_8026784c");
+    melee_core::referee_native!(Item_8026784C, [I(drop_item), I(_unused), R(d as *const _ as *mut u8, "HSD_ObjAllocUnk")], i, item_8026784c(drop_item, _unused, d)); // referee: entry hook (gen_entry_hooks.py)
     match drop_item {
         0 => d.x0 >= d.x4,
         1 => d.x8 >= d.xC,
@@ -2727,6 +2787,7 @@ pub fn item_8026784c(drop_item: i32, _unused: i32, d: &mut HSD_ObjAllocUnk) -> b
 /// `Item_80268E40`: start the state's command script.
 pub fn item_80268e40(ip: &mut Item, desc: &ItemStateDesc) {
     melee_core::ct!("item_80268e40");
+    melee_core::referee_native!(Item_80268E40, [R(ip as *const _ as *mut u8, "Item"), R(desc as *const _ as *mut u8, "ItemStateDesc")], v, item_80268e40(ip, desc)); // referee: entry hook (gen_entry_hooks.py)
     ip.x524_cmd.anon_8.u = desc.xC_script as *mut _;
     ip.x524_cmd.loop_count = 0;
     ip.x524_cmd.timer = 0.0;
@@ -2735,6 +2796,7 @@ pub fn item_80268e40(ip: &mut Item, desc: &ItemStateDesc) {
 /// `Item_80269CC4` (static): reset the damage / interaction state.
 pub fn item_80269cc4(ip: &mut Item) {
     melee_core::ct!("item_80269cc4");
+    melee_core::referee_native!(Item_80269CC4, [R(ip as *const _ as *mut u8, "Item")], v, item_80269cc4(ip)); // referee: entry hook (gen_entry_hooks.py)
     ip.xCA0 = 0;
     ip.xCA4 = 0;
     ip.xC94 = 0;

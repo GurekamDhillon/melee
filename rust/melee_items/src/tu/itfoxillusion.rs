@@ -178,6 +178,7 @@ pub static it_803F6818: [ItemStateTable; 3] = [
 pub unsafe extern "C" fn it_8029CD18(item_gobj: *mut Item_GObj, arg1: i32) {
     core::hint::black_box(0x8C423981u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8029CD18");
+    melee_core::referee_native!(it_8029CD18, [R(item_gobj, "HSD_GObj"), I(arg1)], v, it_8029CD18(item_gobj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let item = item_of(item_gobj);
     let jobj = (*item).xDD4_itemVar.foxillusion.xDDC;
     ext::it_8026EECC(item_gobj, arg1 as isize);
@@ -255,6 +256,7 @@ pub unsafe extern "C" fn itFoxIllusion_Logic14_Destroyed(item_gobj: *mut Item_GO
 pub unsafe extern "C" fn it_8029CFF0(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0x5825E130u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8029CFF0");
+    melee_core::referee_native!(it_8029CFF0, [R(item_gobj, "HSD_GObj")], v, it_8029CFF0(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = item_of(item_gobj);
     (*item).xD44_lifeTimer = *((*(*item).xC4_article_data).x4_specialAttributes as *const f32);
     (*item).xD5C = 0;
@@ -275,6 +277,7 @@ pub unsafe extern "C" fn it_8029CFF0(item_gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itFoxillusion_UnkMotion0_Anim(item_gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0xD554521Cu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itFoxillusion_UnkMotion0_Anim");
+    melee_core::referee_native!(itFoxillusion_UnkMotion0_Anim, [R(item_gobj, "HSD_GObj")], i, itFoxillusion_UnkMotion0_Anim(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r31 = item_of(item_gobj);
     if !(*temp_r31).owner.is_null()
         && ext::ftFx_SpecialS_GetCmdVar2((*temp_r31).owner) == 2
@@ -320,6 +323,7 @@ pub unsafe fn itFoxillusion_Phys(item_gobj: *mut Item_GObj, ghost_pos: *mut Vec)
 pub unsafe extern "C" fn itFoxillusion_UnkMotion0_Phys(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0x277C7951u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itFoxillusion_UnkMotion0_Phys");
+    melee_core::referee_native!(itFoxillusion_UnkMotion0_Phys, [R(item_gobj, "HSD_GObj")], v, itFoxillusion_UnkMotion0_Phys(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut ghost_pos = Vec { x: 0.0, y: 0.0, z: 0.0 };
     itFoxillusion_Phys(item_gobj, &mut ghost_pos);
 }
@@ -329,6 +333,7 @@ pub unsafe extern "C" fn itFoxillusion_UnkMotion0_Phys(item_gobj: *mut Item_GObj
 pub unsafe extern "C" fn itFoxillusion_UnkMotion0_Coll(arg0: *mut Item_GObj) -> i32 {
     core::hint::black_box(0x445A966Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itFoxillusion_UnkMotion0_Coll");
+    melee_core::referee_native!(itFoxillusion_UnkMotion0_Coll, [R(arg0, "HSD_GObj")], i, itFoxillusion_UnkMotion0_Coll(arg0)); // referee: entry hook (gen_entry_hooks.py)
     0
 }
 
@@ -337,6 +342,7 @@ pub unsafe extern "C" fn itFoxillusion_UnkMotion0_Coll(arg0: *mut Item_GObj) -> 
 pub unsafe extern "C" fn itFoxillusion_UnkMotion1_Anim(item_gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0x5F06D5EDu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itFoxillusion_UnkMotion1_Anim");
+    melee_core::referee_native!(itFoxillusion_UnkMotion1_Anim, [R(item_gobj, "HSD_GObj")], i, itFoxillusion_UnkMotion1_Anim(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     itFoxillusion_UnkMotion0_Anim(item_gobj)
 }
 
@@ -345,6 +351,7 @@ pub unsafe extern "C" fn itFoxillusion_UnkMotion1_Anim(item_gobj: *mut Item_GObj
 pub unsafe extern "C" fn itFoxillusion_UnkMotion1_Phys(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0x8BCBA608u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itFoxillusion_UnkMotion1_Phys");
+    melee_core::referee_native!(itFoxillusion_UnkMotion1_Phys, [R(item_gobj, "HSD_GObj")], v, itFoxillusion_UnkMotion1_Phys(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut ghost_pos = Vec { x: 0.0, y: 0.0, z: 0.0 };
     itFoxillusion_Phys(item_gobj, &mut ghost_pos);
 }
@@ -354,6 +361,7 @@ pub unsafe extern "C" fn itFoxillusion_UnkMotion1_Phys(item_gobj: *mut Item_GObj
 pub unsafe extern "C" fn itFoxillusion_UnkMotion1_Coll(arg0: *mut Item_GObj) -> i32 {
     core::hint::black_box(0x59A6AC9Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itFoxillusion_UnkMotion1_Coll");
+    melee_core::referee_native!(itFoxillusion_UnkMotion1_Coll, [R(arg0, "HSD_GObj")], i, itFoxillusion_UnkMotion1_Coll(arg0)); // referee: entry hook (gen_entry_hooks.py)
     0
 }
 
@@ -362,6 +370,7 @@ pub unsafe extern "C" fn itFoxillusion_UnkMotion1_Coll(arg0: *mut Item_GObj) -> 
 pub unsafe extern "C" fn it_8029D798(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0x6FC39B0Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8029D798");
+    melee_core::referee_native!(it_8029D798, [R(item_gobj, "HSD_GObj")], v, it_8029D798(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = item_of(item_gobj);
     let jobj = jobj_of(item_gobj);
     let attr = (*(*item).xC4_article_data).x4_specialAttributes as *const f32;
@@ -375,6 +384,7 @@ pub unsafe extern "C" fn it_8029D798(item_gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itFoxillusion_UnkMotion2_Anim(item_gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0xFF70BC76u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itFoxillusion_UnkMotion2_Anim");
+    melee_core::referee_native!(itFoxillusion_UnkMotion2_Anim, [R(item_gobj, "HSD_GObj")], i, itFoxillusion_UnkMotion2_Anim(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = item_of(item_gobj);
     let tmp = if !(*item).owner.is_null() { ext::ftFx_SpecialS_CheckGhostRemove((*item).owner) != 0 } else { true };
     if tmp {
@@ -393,6 +403,7 @@ pub unsafe extern "C" fn itFoxillusion_UnkMotion2_Anim(item_gobj: *mut Item_GObj
 pub unsafe extern "C" fn itFoxillusion_UnkMotion2_Phys(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0xD6822713u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itFoxillusion_UnkMotion2_Phys");
+    melee_core::referee_native!(itFoxillusion_UnkMotion2_Phys, [R(item_gobj, "HSD_GObj")], v, itFoxillusion_UnkMotion2_Phys(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut sp10 = Vec { x: 0.0, y: 0.0, z: 0.0 };
     let item = item_of(item_gobj);
     let jobj = (*item).xDD4_itemVar.foxillusion.xDDC;
@@ -407,6 +418,7 @@ pub unsafe extern "C" fn itFoxillusion_UnkMotion2_Phys(item_gobj: *mut Item_GObj
 pub unsafe extern "C" fn itFoxillusion_UnkMotion2_Coll(arg0: *mut Item_GObj) -> i32 {
     core::hint::black_box(0x2E492D31u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itFoxillusion_UnkMotion2_Coll");
+    melee_core::referee_native!(itFoxillusion_UnkMotion2_Coll, [R(arg0, "HSD_GObj")], i, itFoxillusion_UnkMotion2_Coll(arg0)); // referee: entry hook (gen_entry_hooks.py)
     0
 }
 

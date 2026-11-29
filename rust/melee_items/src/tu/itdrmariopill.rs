@@ -149,6 +149,7 @@ pub fn my_sqrtf(x: f32) -> f32 {
 pub unsafe extern "C" fn itDrMarioPill_Spawn(parent_gobj: *mut HSD_GObj, pos: *mut Vec3, arg2: i32, kind: ItemKind, facing_dir: f32) {
     core::hint::black_box(0xD9D62083u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDrMarioPill_Spawn");
+    melee_core::referee_native!(itDrMarioPill_Spawn, [R(parent_gobj, "HSD_GObj"), P(pos, 12), I(arg2), I(kind), F(facing_dir)], v, itDrMarioPill_Spawn(parent_gobj, pos, arg2, kind, facing_dir)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
     spawn.kind = kind;
     Item_InitSpawnPositionFromParent(&mut spawn, parent_gobj, pos);
@@ -168,6 +169,7 @@ pub unsafe extern "C" fn itDrMarioPill_Spawn(parent_gobj: *mut HSD_GObj, pos: *m
 pub unsafe extern "C" fn itDrMarioPill_802C061C(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x0D3E0EE5u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDrMarioPill_802C061C");
+    melee_core::referee_native!(itDrMarioPill_802C061C, [R(gobj, "HSD_GObj")], v, itDrMarioPill_802C061C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     let jobj = (*gobj).hsd_obj as *mut HSD_JObj;
     if !(*ip).xDD4_itemVar.drmariopill.x4.is_null() {
@@ -256,6 +258,7 @@ pub unsafe extern "C" fn itDrMarioPill_802C09C4(parent_gobj: *mut HSD_GObj, pos:
 pub unsafe extern "C" fn itDrMarioPill_802C0B5C(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x42830B4Du32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDrMarioPill_802C0B5C");
+    melee_core::referee_native!(itDrMarioPill_802C0B5C, [R(gobj, "HSD_GObj")], v, itDrMarioPill_802C0B5C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     let attrs = attrs_of(ip);
     let temp_f31 = attrs.x0;
@@ -273,6 +276,7 @@ pub unsafe extern "C" fn itDrMarioPill_802C0B5C(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itDrMarioPill_UnkMotion0_Anim(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x8BC71FDEu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDrMarioPill_UnkMotion0_Anim");
+    melee_core::referee_native!(itDrMarioPill_UnkMotion0_Anim, [R(gobj, "HSD_GObj")], i, itDrMarioPill_UnkMotion0_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     ext::it_8026B3A8(gobj);
     (*ip).xD44_lifeTimer -= 1.0;
@@ -284,6 +288,7 @@ pub unsafe extern "C" fn itDrMarioPill_UnkMotion0_Anim(gobj: *mut HSD_GObj) -> b
 pub unsafe extern "C" fn itDrMarioPill_UnkMotion0_Phys(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xAE50422Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDrMarioPill_UnkMotion0_Phys");
+    melee_core::referee_native!(itDrMarioPill_UnkMotion0_Phys, [R(gobj, "HSD_GObj")], v, itDrMarioPill_UnkMotion0_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     ext::it_8026B3A8(gobj);
     let it_attr = &*(*ip).xCC_item_attr;
@@ -296,6 +301,7 @@ pub unsafe extern "C" fn itDrMarioPill_UnkMotion0_Phys(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itDrmariopill_UnkMotion0_Coll(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0xC42F75F9u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDrmariopill_UnkMotion0_Coll");
+    melee_core::referee_native!(itDrmariopill_UnkMotion0_Coll, [R(gobj, "HSD_GObj")], i, itDrmariopill_UnkMotion0_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026D9A0(gobj);
     ext::it_8026B3A8(gobj);
     if ext::it_8027781C(gobj) != 0 {
@@ -317,6 +323,7 @@ pub unsafe extern "C" fn itDrmariopill_UnkMotion0_Coll(gobj: *mut HSD_GObj) -> b
 pub unsafe extern "C" fn itDrMarioPill_802C0DBC(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x5C6BAAF4u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDrMarioPill_802C0DBC");
+    melee_core::referee_native!(itDrMarioPill_802C0DBC, [R(gobj, "HSD_GObj")], v, itDrMarioPill_802C0DBC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     if !gobj.is_null() {
         let ip = item_of(gobj);
         if !ip.is_null() {
@@ -331,6 +338,7 @@ pub unsafe extern "C" fn itDrMarioPill_802C0DBC(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itDrMarioPill_802C0DF8(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xDF61EBD1u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDrMarioPill_802C0DF8");
+    melee_core::referee_native!(itDrMarioPill_802C0DF8, [R(gobj, "HSD_GObj")], v, itDrMarioPill_802C0DF8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     ext::it_80275158(gobj, 1200.0);
     ext::Item_80268E5C(gobj, 1, ITEM_ANIM_UPDATE);
@@ -385,6 +393,7 @@ pub unsafe extern "C" fn itDrMarioPill_Motion2_Anim_flags(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itDrMarioPill_Motion2_Anim(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x8FF89B64u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDrMarioPill_Motion2_Anim");
+    melee_core::referee_native!(itDrMarioPill_Motion2_Anim, [R(gobj, "HSD_GObj")], i, itDrMarioPill_Motion2_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let hobj = (*gobj).hsd_obj as *mut HSD_JObj;
     let ip = item_of(gobj);
     ext::it_802756D0(gobj);
@@ -417,6 +426,7 @@ pub unsafe extern "C" fn itDrMarioPill_Motion2_Anim(gobj: *mut HSD_GObj) -> bool
 pub unsafe extern "C" fn itDrMarioPill_Motion2_Phys(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x58B3E709u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDrMarioPill_Motion2_Phys");
+    melee_core::referee_native!(itDrMarioPill_Motion2_Phys, [R(gobj, "HSD_GObj")], v, itDrMarioPill_Motion2_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_802756D0(gobj);
     ext::it_8026B3A8(gobj);
 }
@@ -426,6 +436,7 @@ pub unsafe extern "C" fn itDrMarioPill_Motion2_Phys(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itDrMariopill_Motion2_Coll(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0xB73C46B3u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDrMariopill_Motion2_Coll");
+    melee_core::referee_native!(itDrMariopill_Motion2_Coll, [R(gobj, "HSD_GObj")], i, itDrMariopill_Motion2_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_802756D0(gobj);
     ext::it_8026B3A8(gobj);
     false
@@ -436,6 +447,7 @@ pub unsafe extern "C" fn itDrMariopill_Motion2_Coll(gobj: *mut HSD_GObj) -> bool
 pub unsafe extern "C" fn itDrMarioPill_802C1180(gobj: *mut HSD_GObj, msid: enum_t) {
     core::hint::black_box(0x831C19E5u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDrMarioPill_802C1180");
+    melee_core::referee_native!(itDrMarioPill_802C1180, [R(gobj, "HSD_GObj"), I(msid)], v, itDrMarioPill_802C1180(gobj, msid)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     ext::it_80275158(gobj, attrs_of(ip).x8);
     ext::Item_80268E5C(gobj, msid + 4, ITEM_ANIM_UPDATE);
@@ -459,6 +471,7 @@ pub unsafe extern "C" fn itDrMarioPill_PickedUp(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itDrMarioPill_Motion6_Anim(orig: *mut HSD_GObj) -> bool {
     core::hint::black_box(0xFF6F3CB8u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDrMarioPill_Motion6_Anim");
+    melee_core::referee_native!(itDrMarioPill_Motion6_Anim, [R(orig, "HSD_GObj")], i, itDrMarioPill_Motion6_Anim(orig)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(orig);
     ext::it_8026B3A8(orig);
     let gobj = (*ip).xDD4_itemVar.drmariopill.x4 as *mut HSD_GObj;
@@ -478,6 +491,7 @@ pub unsafe extern "C" fn itDrMarioPill_Motion6_Anim(orig: *mut HSD_GObj) -> bool
 pub unsafe extern "C" fn itDrMarioPill_Motion6_Phys(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x49B12C5Du32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDrMarioPill_Motion6_Phys");
+    melee_core::referee_native!(itDrMarioPill_Motion6_Phys, [R(gobj, "HSD_GObj")], v, itDrMarioPill_Motion6_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026B3A8(gobj);
 }
 
@@ -486,6 +500,7 @@ pub unsafe extern "C" fn itDrMarioPill_Motion6_Phys(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itDrMarioPill_Motion6_Coll(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x9514160Fu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDrMarioPill_Motion6_Coll");
+    melee_core::referee_native!(itDrMarioPill_Motion6_Coll, [R(gobj, "HSD_GObj")], i, itDrMarioPill_Motion6_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026B3A8(gobj);
     false
 }

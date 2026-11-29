@@ -119,6 +119,7 @@ pub unsafe extern "C" fn it_2725_Logic103_Destroyed(item_gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802AFA70(gobj: *mut Item_GObj) {
     core::hint::black_box(0xDEA35BACu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802AFA70");
+    melee_core::referee_native!(it_802AFA70, [R(gobj, "HSD_GObj")], v, it_802AFA70(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attr = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itFlashExplAttributes;
 
@@ -147,6 +148,7 @@ pub unsafe extern "C" fn it_802AFA70(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itNessPKFlashExplode_UnkMotion0_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x1E98001Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itNessPKFlashExplode_UnkMotion0_Anim");
+    melee_core::referee_native!(itNessPKFlashExplode_UnkMotion0_Anim, [R(gobj, "HSD_GObj")], i, itNessPKFlashExplode_UnkMotion0_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attr = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itFlashExplAttributes;
     let jobj = GET_JOBJ(gobj);
@@ -182,6 +184,7 @@ pub unsafe extern "C" fn itNessPKFlashExplode_UnkMotion0_Anim(gobj: *mut Item_GO
 pub unsafe extern "C" fn itNessPKFlashExplode_UnkMotion0_Phys(gobj: *mut Item_GObj) {
     core::hint::black_box(0x255B976Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itNessPKFlashExplode_UnkMotion0_Phys");
+    melee_core::referee_native!(itNessPKFlashExplode_UnkMotion0_Phys, [R(gobj, "HSD_GObj")], v, itNessPKFlashExplode_UnkMotion0_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let it = GET_ITEM(gobj);
     (*it).x40_vel.z = 0.0;
     (*it).x40_vel.y = 0.0;
@@ -191,6 +194,7 @@ pub unsafe extern "C" fn itNessPKFlashExplode_UnkMotion0_Phys(gobj: *mut Item_GO
 pub unsafe extern "C" fn itNessPKFlashExplode_UnkMotion0_Coll(_gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0xCFAD1BF9u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itNessPKFlashExplode_UnkMotion0_Coll");
+    melee_core::referee_native!(itNessPKFlashExplode_UnkMotion0_Coll, [R(_gobj, "HSD_GObj")], i, itNessPKFlashExplode_UnkMotion0_Coll(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     false
 }
 

@@ -56,6 +56,7 @@ pub static mut grDynamicAttr_804D6964: *mut grDynamicAttr_UnkStruct = null_mut()
 pub unsafe extern "C" fn grDynamicAttr_801CA0B4() {
     core::hint::black_box(0x3FA5DDE1u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grDynamicAttr_801CA0B4");
+    melee_core::referee_native!(grDynamicAttr_801CA0B4, [], v, grDynamicAttr_801CA0B4()); // referee: entry hook (gen_entry_hooks.py)
     let mut prev: *mut grDynamicAttr_UnkStruct = null_mut();
     grDynamicAttr_804D6960 = null_mut();
     grDynamicAttr_804D6964 = null_mut();
@@ -102,6 +103,7 @@ pub unsafe extern "C" fn grDynamicAttr_801CA0F8(
 pub unsafe extern "C" fn grDynamicAttr_801CA1C0(arg: *mut grDynamicAttr_UnkStruct) {
     core::hint::black_box(0xC2CB94EFu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grDynamicAttr_801CA1C0");
+    melee_core::referee_native!(grDynamicAttr_801CA1C0, [R(arg, "grDynamicAttr_UnkStruct")], v, grDynamicAttr_801CA1C0(arg)); // referee: entry hook (gen_entry_hooks.py)
     if arg.is_null() {
         return;
     }
@@ -133,6 +135,7 @@ pub unsafe extern "C" fn grDynamicAttr_801CA1C0(arg: *mut grDynamicAttr_UnkStruc
 pub unsafe extern "C" fn grDynamicAttr_801CA224() {
     core::hint::black_box(0x95A4A24Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grDynamicAttr_801CA224");
+    melee_core::referee_native!(grDynamicAttr_801CA224, [], v, grDynamicAttr_801CA224()); // referee: entry hook (gen_entry_hooks.py)
     let mut cur = grDynamicAttr_804D6960;
     while !cur.is_null() {
         let next = (*cur).next;
@@ -158,6 +161,7 @@ pub fn do_sqrtf(x: f32) -> f32 {
 pub unsafe extern "C" fn grDynamicAttr_801CA284(v: *mut Vec3, arg1: i32) -> i32 {
     core::hint::black_box(0x198BDA31u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grDynamicAttr_801CA284");
+    melee_core::referee_native!(grDynamicAttr_801CA284, [P(v, 12), I(arg1)], i, grDynamicAttr_801CA284(v, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut cur = grDynamicAttr_804D6960;
     while !cur.is_null() {
         if ext::mpLinesConnected(arg1, (*cur).unk14) != 0 {

@@ -77,6 +77,7 @@ unsafe fn Item_TickLifetime(ip: *mut Item) -> bool {
 pub unsafe extern "C" fn itMewtwoDisable_Logic67_Destroy(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0x9291C464u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itMewtwoDisable_Logic67_Destroy");
+    melee_core::referee_native!(itMewtwoDisable_Logic67_Destroy, [R(item_gobj, "HSD_GObj")], v, itMewtwoDisable_Logic67_Destroy(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::Item_8026A8EC(item_gobj);
 }
 
@@ -133,6 +134,7 @@ pub unsafe extern "C" fn itMewtwoDisable_Logic67_SpawnMewtwoDisable(
 pub unsafe extern "C" fn it_802C4B38(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0x97FD5F89u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C4B38");
+    melee_core::referee_native!(it_802C4B38, [R(item_gobj, "HSD_GObj")], v, it_802C4B38(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = GET_ITEM(item_gobj);
     let attrs = (*(*item).xC4_article_data).x4_specialAttributes as *mut itMDisableAttributes;
     let fighter_gobj = (*item).xDD4_itemVar.mdisable.owner;
@@ -150,6 +152,7 @@ pub unsafe extern "C" fn it_802C4B38(item_gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802C4BB8(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0x9134A450u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C4BB8");
+    melee_core::referee_native!(it_802C4BB8, [R(item_gobj, "HSD_GObj")], v, it_802C4BB8(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = GET_ITEM(item_gobj);
 
     ext::Item_80268E5C(item_gobj, 0, ITEM_ANIM_UPDATE);
@@ -161,6 +164,7 @@ pub unsafe extern "C" fn it_802C4BB8(item_gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itMewtwodisable_UnkMotion0_Anim(item_gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x1623B64Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itMewtwodisable_UnkMotion0_Anim");
+    melee_core::referee_native!(itMewtwodisable_UnkMotion0_Anim, [R(item_gobj, "HSD_GObj")], i, itMewtwodisable_UnkMotion0_Anim(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = GET_ITEM(item_gobj);
     Item_TickLifetime(item)
 }
@@ -172,6 +176,7 @@ pub unsafe extern "C" fn itMewtwodisable_UnkMotion0_Phys(_item_gobj: *mut Item_G
 pub unsafe extern "C" fn itMewtwodisable_UnkMotion0_Coll(item_gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0x02220FE9u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itMewtwodisable_UnkMotion0_Coll");
+    melee_core::referee_native!(itMewtwodisable_UnkMotion0_Coll, [R(item_gobj, "HSD_GObj")], i, itMewtwodisable_UnkMotion0_Coll(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut coll_flags: u32 = 0;
 
     // coll processing

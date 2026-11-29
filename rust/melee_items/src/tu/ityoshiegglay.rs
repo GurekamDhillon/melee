@@ -67,6 +67,7 @@ pub static mut it_803F94A0: [ItemStateTable; 3] = [
 pub unsafe extern "C" fn it_802F2F34(gobj: *mut HSD_GObj, attr: *mut itYoshiEggLay_DatAttrs) {
     core::hint::black_box(0xBDB30146u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802F2F34");
+    melee_core::referee_native!(it_802F2F34, [R(gobj, "HSD_GObj"), R(attr, "itYoshiEggLay_DatAttrs")], v, it_802F2F34(gobj, attr)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
 
     spawn.kind = (*attr).kind;
@@ -95,6 +96,7 @@ pub unsafe extern "C" fn it_802F2F34(gobj: *mut HSD_GObj, attr: *mut itYoshiEggL
 pub unsafe extern "C" fn it_802F3020(item_gobj: *mut HSD_GObj) {
     core::hint::black_box(0xD534B86Cu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802F3020");
+    melee_core::referee_native!(it_802F3020, [R(item_gobj, "HSD_GObj")], v, it_802F3020(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = GET_ITEM(item_gobj);
     ext::it_8026B3A8(item_gobj);
     ext::Item_80268E5C(item_gobj, 1, ITEM_ANIM_UPDATE);
@@ -105,6 +107,7 @@ pub unsafe extern "C" fn it_802F3020(item_gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn it_27CF_UnkMotion1_Anim(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0xF31C72CBu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_27CF_UnkMotion1_Anim");
+    melee_core::referee_native!(it_27CF_UnkMotion1_Anim, [R(gobj, "HSD_GObj")], i, it_27CF_UnkMotion1_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut ip = GET_ITEM(gobj);
     (*ip).xD44_lifeTimer -= 1.0;
     if (*ip).xD44_lifeTimer <= 0.0 {
@@ -123,6 +126,7 @@ pub unsafe extern "C" fn it_27CF_UnkMotion1_Anim(gobj: *mut HSD_GObj) -> bool {
 pub unsafe extern "C" fn it_27CF_UnkMotion1_Phys(item_gobj: *mut HSD_GObj) {
     core::hint::black_box(0x5F4FF2CEu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_27CF_UnkMotion1_Phys");
+    melee_core::referee_native!(it_27CF_UnkMotion1_Phys, [R(item_gobj, "HSD_GObj")], v, it_27CF_UnkMotion1_Phys(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let attr = (*GET_ITEM(item_gobj)).xCC_item_attr;
     ext::it_80272860(item_gobj, (*attr).x10_fall_speed, (*attr).x14_fall_speed_max);
 }
@@ -131,6 +135,7 @@ pub unsafe extern "C" fn it_27CF_UnkMotion1_Phys(item_gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn it_27CF_UnkMotion1_Coll(item_gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x84149B7Cu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_27CF_UnkMotion1_Coll");
+    melee_core::referee_native!(it_27CF_UnkMotion1_Coll, [R(item_gobj, "HSD_GObj")], i, it_27CF_UnkMotion1_Coll(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026E15C(item_gobj, Some(it_802F317C));
     false
 }
@@ -139,6 +144,7 @@ pub unsafe extern "C" fn it_27CF_UnkMotion1_Coll(item_gobj: *mut HSD_GObj) -> bo
 pub unsafe extern "C" fn it_802F317C(item_gobj: *mut HSD_GObj) {
     core::hint::black_box(0xCDCBA8D3u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802F317C");
+    melee_core::referee_native!(it_802F317C, [R(item_gobj, "HSD_GObj")], v, it_802F317C(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = GET_ITEM(item_gobj);
     itResetVelocity(item);
     ext::Item_80268E5C(item_gobj, 0, ITEM_ANIM_UPDATE);
@@ -148,6 +154,7 @@ pub unsafe extern "C" fn it_802F317C(item_gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn it_27CF_UnkMotion0_Anim(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x24FD5972u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_27CF_UnkMotion0_Anim");
+    melee_core::referee_native!(it_27CF_UnkMotion0_Anim, [R(gobj, "HSD_GObj")], i, it_27CF_UnkMotion0_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut ip = GET_ITEM(gobj);
     (*ip).xD44_lifeTimer -= 1.0;
     if (*ip).xD44_lifeTimer <= 0.0 {
@@ -169,6 +176,7 @@ pub unsafe extern "C" fn it_27CF_UnkMotion0_Phys(_item_gobj: *mut HSD_GObj) { co
 pub unsafe extern "C" fn it_27CF_UnkMotion0_Coll(item_gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x8CE81A65u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_27CF_UnkMotion0_Coll");
+    melee_core::referee_native!(it_27CF_UnkMotion0_Coll, [R(item_gobj, "HSD_GObj")], i, it_27CF_UnkMotion0_Coll(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026D62C(item_gobj, Some(it_802F3020));
     false
 }
@@ -177,6 +185,7 @@ pub unsafe extern "C" fn it_27CF_UnkMotion0_Coll(item_gobj: *mut HSD_GObj) -> bo
 pub unsafe extern "C" fn it_802F3290(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0xF9F955A9u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802F3290");
+    melee_core::referee_native!(it_802F3290, [R(item_gobj, "HSD_GObj")], v, it_802F3290(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item_jobj = GET_JOBJ(item_gobj);
     let item = GET_ITEM(item_gobj);
     itResetVelocity(item);
@@ -190,6 +199,7 @@ pub unsafe extern "C" fn it_802F3290(item_gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_27CF_UnkMotion2_Anim(item_gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0xCAE12DC8u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_27CF_UnkMotion2_Anim");
+    melee_core::referee_native!(it_27CF_UnkMotion2_Anim, [R(item_gobj, "HSD_GObj")], i, it_27CF_UnkMotion2_Anim(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = GET_ITEM(item_gobj);
     (*item).xD44_lifeTimer -= 1.0;
     if (*item).xD44_lifeTimer <= 0.0 {

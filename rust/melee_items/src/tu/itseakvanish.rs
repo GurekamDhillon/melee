@@ -150,6 +150,7 @@ pub unsafe extern "C" fn itSeakVanish_Logic42_DmgDealt(_item_gobj: *mut Item_GOb
 pub unsafe extern "C" fn it_802B1D40(item_gobj: *mut Item_GObj, owner: *mut HSD_GObj) {
     core::hint::black_box(0xDB30D164u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B1D40");
+    melee_core::referee_native!(it_802B1D40, [R(item_gobj, "HSD_GObj"), R(owner, "HSD_GObj")], v, it_802B1D40(item_gobj, owner)); // referee: entry hook (gen_entry_hooks.py)
     let item = GET_ITEM(item_gobj);
     (*item).owner = owner;
     (*item).xD44_lifeTimer = 60.0;
@@ -165,6 +166,7 @@ pub unsafe extern "C" fn it_802B1D40(item_gobj: *mut Item_GObj, owner: *mut HSD_
 pub unsafe extern "C" fn itSeakvanish_UnkMotion0_Anim(item_gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0xE90BD5A6u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSeakvanish_UnkMotion0_Anim");
+    melee_core::referee_native!(itSeakvanish_UnkMotion0_Anim, [R(item_gobj, "HSD_GObj")], i, itSeakvanish_UnkMotion0_Anim(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_802751D8(item_gobj) != 0
 }
 

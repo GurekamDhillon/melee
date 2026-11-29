@@ -104,6 +104,7 @@ pub static mut it_803F70A8: [ItemStateTable; 1] = [
 pub unsafe extern "C" fn it_802B18B0(gobj: *mut Item_GObj) {
     core::hint::black_box(0xCA6FC197u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B18B0");
+    melee_core::referee_native!(it_802B18B0, [R(gobj, "HSD_GObj")], v, it_802B18B0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let jobj = GET_JOBJ(gobj);
     let ip = GET_ITEM(gobj);
     let child = HSD_JObjGetChild(jobj);
@@ -175,6 +176,7 @@ pub unsafe extern "C" fn itSeakNeedleHeld_Logic110_PickedUp(gobj: *mut Item_GObj
 pub unsafe extern "C" fn itSeakneedleheld_UnkMotion0_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0xA53468E2u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSeakneedleheld_UnkMotion0_Anim");
+    melee_core::referee_native!(itSeakneedleheld_UnkMotion0_Anim, [R(gobj, "HSD_GObj")], i, itSeakneedleheld_UnkMotion0_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let jobj = GET_JOBJ(gobj);
     let ip = GET_ITEM(gobj);
     let needle = HSD_JObjGetChild(jobj);
@@ -218,6 +220,7 @@ pub unsafe extern "C" fn itSeakneedleheld_UnkMotion0_Phys(_gobj: *mut Item_GObj)
 pub unsafe extern "C" fn itSeakneedleheld_UnkMotion0_Coll(_gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x0D1F29D5u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSeakneedleheld_UnkMotion0_Coll");
+    melee_core::referee_native!(itSeakneedleheld_UnkMotion0_Coll, [R(_gobj, "HSD_GObj")], i, itSeakneedleheld_UnkMotion0_Coll(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     false
 }
 

@@ -129,6 +129,7 @@ pub static mut it_803F7118: [ItemStateTable; 3] = [
 pub unsafe extern "C" fn it_802B2890(gobj: *mut Item_GObj) {
     core::hint::black_box(0x1F818C60u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B2890");
+    melee_core::referee_native!(it_802B2890, [R(gobj, "HSD_GObj")], v, it_802B2890(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     (*ip).owner = null_mut();
     (*ip).xDC8_word.flags.set_x13(0);
@@ -139,6 +140,7 @@ pub unsafe extern "C" fn it_802B2890(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802B28C8(gobj: *mut Item_GObj, pos: *mut Vec3, offset: *mut Vec3, facing_dir: f32, _unused: f32) {
     core::hint::black_box(0xB3C189B2u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B28C8");
+    melee_core::referee_native!(it_802B28C8, [R(gobj, "HSD_GObj"), P(pos, 12), P(offset, 12), F(facing_dir), F(_unused)], v, it_802B28C8(gobj, pos, offset, facing_dir, _unused)); // referee: entry hook (gen_entry_hooks.py)
     let ip = (*gobj).user_data as *mut Item;
     let jobj = (*gobj).hsd_obj as *mut HSD_JObj;
 
@@ -189,6 +191,7 @@ pub unsafe extern "C" fn itYoshiEggThrow_Logic43_PickedUp(gobj: *mut Item_GObj) 
 pub unsafe extern "C" fn it_802B2B08(gobj: *mut Item_GObj) {
     core::hint::black_box(0x117341BBu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B2B08");
+    melee_core::referee_native!(it_802B2B08, [R(gobj, "HSD_GObj")], v, it_802B2B08(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attrs = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itYoshiEggThrowAttributes;
     ext::Item_80268E5C(gobj, 1, ITEM_ANIM_UPDATE);
@@ -199,6 +202,7 @@ pub unsafe extern "C" fn it_802B2B08(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itYoshieggthrow_UnkMotion1_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x06F61607u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itYoshieggthrow_UnkMotion1_Anim");
+    melee_core::referee_native!(itYoshieggthrow_UnkMotion1_Anim, [R(gobj, "HSD_GObj")], i, itYoshieggthrow_UnkMotion1_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
 
     if (*ip).xD44_lifeTimer <= 0.0 {
@@ -214,6 +218,7 @@ pub unsafe extern "C" fn itYoshieggthrow_UnkMotion1_Anim(gobj: *mut Item_GObj) -
 pub unsafe extern "C" fn itYoshieggthrow_UnkMotion1_Phys(gobj: *mut Item_GObj) {
     core::hint::black_box(0xF4446A7Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itYoshieggthrow_UnkMotion1_Phys");
+    melee_core::referee_native!(itYoshieggthrow_UnkMotion1_Phys, [R(gobj, "HSD_GObj")], v, itYoshieggthrow_UnkMotion1_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attrs = (*ip).xCC_item_attr;
     ext::it_80272860(gobj, (*attrs).x10_fall_speed, (*attrs).x14_fall_speed_max);
@@ -223,6 +228,7 @@ pub unsafe extern "C" fn itYoshieggthrow_UnkMotion1_Phys(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itYoshieggthrow_UnkMotion1_Coll(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x78032710u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itYoshieggthrow_UnkMotion1_Coll");
+    melee_core::referee_native!(itYoshieggthrow_UnkMotion1_Coll, [R(gobj, "HSD_GObj")], i, itYoshieggthrow_UnkMotion1_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026E5A0(gobj, Some(it_802B2C38));
     false
 }
@@ -256,6 +262,7 @@ unsafe fn spawn2(gobj: *mut HSD_GObj, jobj: *mut HSD_JObj) {
 pub unsafe extern "C" fn it_802B2C38(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xA4E2B3ABu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B2C38");
+    melee_core::referee_native!(it_802B2C38, [R(gobj, "HSD_GObj")], v, it_802B2C38(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attrs = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itYoshiEggThrowAttributes;
     let jobj = (*gobj).hsd_obj as *mut HSD_JObj;
@@ -275,6 +282,7 @@ pub unsafe extern "C" fn it_802B2C38(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itYoshieggthrow_UnkMotion2_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0xABADA724u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itYoshieggthrow_UnkMotion2_Anim");
+    melee_core::referee_native!(itYoshieggthrow_UnkMotion2_Anim, [R(gobj, "HSD_GObj")], i, itYoshieggthrow_UnkMotion2_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_802751D8(gobj) != 0
 }
 

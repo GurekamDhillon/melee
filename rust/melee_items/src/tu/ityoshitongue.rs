@@ -67,6 +67,7 @@ pub static mut it_803F9480: [ItemStateTable; 1] = [st_row(
 pub unsafe extern "C" fn it_802F2BFC(gobj: *mut Item_GObj, owner_gobj: *mut Fighter_GObj) {
     core::hint::black_box(0x56288DC1u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802F2BFC");
+    melee_core::referee_native!(it_802F2BFC, [R(gobj, "HSD_GObj"), R(owner_gobj, "HSD_GObj")], v, it_802F2BFC(gobj, owner_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = GET_ITEM(gobj);
     (*item).atk_victim = owner_gobj;
     (*item).grab_victim = owner_gobj;
@@ -92,6 +93,7 @@ pub unsafe extern "C" fn it_802F2BFC(gobj: *mut Item_GObj, owner_gobj: *mut Figh
 pub unsafe extern "C" fn it_2F2B_UnkMotion0_Anim(_gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x81DE08B7u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_2F2B_UnkMotion0_Anim");
+    melee_core::referee_native!(it_2F2B_UnkMotion0_Anim, [R(_gobj, "HSD_GObj")], i, it_2F2B_UnkMotion0_Anim(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     false
 }
 
@@ -102,6 +104,7 @@ pub unsafe extern "C" fn it_2F2B_UnkMotion0_Phys(_gobj: *mut Item_GObj) { core::
 pub unsafe extern "C" fn it_2F2B_UnkMotion0_Coll(_gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x0C37CEC0u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_2F2B_UnkMotion0_Coll");
+    melee_core::referee_native!(it_2F2B_UnkMotion0_Coll, [R(_gobj, "HSD_GObj")], i, it_2F2B_UnkMotion0_Coll(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     false
 }
 
@@ -109,6 +112,7 @@ pub unsafe extern "C" fn it_2F2B_UnkMotion0_Coll(_gobj: *mut Item_GObj) -> bool 
 pub unsafe extern "C" fn it_802F2CE0(gobj: *mut Item_GObj, clear_destroy_type: bool) {
     core::hint::black_box(0x98250C14u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802F2CE0");
+    melee_core::referee_native!(it_802F2CE0, [R(gobj, "HSD_GObj"), I(clear_destroy_type)], v, it_802F2CE0(gobj, clear_destroy_type)); // referee: entry hook (gen_entry_hooks.py)
     let item = GET_ITEM(gobj);
     ext::it_80275070(gobj, (*(*(*item).xC4_article_data).x10_modelDesc).x8_bone_attach_id);
     ext::lb_8000B1CC(

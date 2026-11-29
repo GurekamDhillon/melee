@@ -132,6 +132,7 @@ pub unsafe extern "C" fn itZeldaDinFireExplode_Logic66_Destroyed(gobj: *mut Item
 /// 2C46C4: starts the explosion; the camera quake depends on how charged it is.
 pub unsafe extern "C" fn it_802C46C4(gobj: *mut Item_GObj, arg1: *mut Item) {
     melee_core::ct!("it_802C46C4");
+    melee_core::referee_native!(it_802C46C4, [R(gobj, "HSD_GObj"), R(arg1, "Item")], v, it_802C46C4(gobj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let jobj = GET_JOBJ(gobj);
     let attrs = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itZeldaDinFireExplodeAttributes;
@@ -160,6 +161,7 @@ pub unsafe extern "C" fn it_802C46C4(gobj: *mut Item_GObj, arg1: *mut Item) {
 /// Scales the joint and the first hitbox with the charge.
 pub unsafe extern "C" fn itZeldadinfireexplode_UnkMotion0_Anim(gobj: *mut Item_GObj) -> bool {
     melee_core::ct!("itZeldadinfireexplode_UnkMotion0_Anim");
+    melee_core::referee_native!(itZeldadinfireexplode_UnkMotion0_Anim, [R(gobj, "HSD_GObj")], i, itZeldadinfireexplode_UnkMotion0_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let jobj = GET_JOBJ(gobj);
     let mut scale: Vec3 = core::mem::zeroed();
@@ -191,6 +193,7 @@ pub unsafe extern "C" fn itZeldadinfireexplode_UnkMotion0_Anim(gobj: *mut Item_G
 /// deliberately left untouched.
 pub unsafe extern "C" fn itZeldadinfireexplode_UnkMotion0_Phys(gobj: *mut Item_GObj) {
     melee_core::ct!("itZeldadinfireexplode_UnkMotion0_Phys");
+    melee_core::referee_native!(itZeldadinfireexplode_UnkMotion0_Phys, [R(gobj, "HSD_GObj")], v, itZeldadinfireexplode_UnkMotion0_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     (*ip).x40_vel.z = 0.0;
     (*ip).x40_vel.y = 0.0;
@@ -198,6 +201,7 @@ pub unsafe extern "C" fn itZeldadinfireexplode_UnkMotion0_Phys(gobj: *mut Item_G
 
 pub unsafe extern "C" fn itZeldadinfireexplode_UnkMotion0_Coll(gobj: *mut Item_GObj) -> bool {
     melee_core::ct!("itZeldadinfireexplode_UnkMotion0_Coll");
+    melee_core::referee_native!(itZeldadinfireexplode_UnkMotion0_Coll, [R(gobj, "HSD_GObj")], i, itZeldadinfireexplode_UnkMotion0_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     false
 }
 

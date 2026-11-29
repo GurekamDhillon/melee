@@ -109,6 +109,7 @@ pub unsafe extern "C" fn it_802C8B28(parent: *mut HSD_GObj, pos: *mut Vec3, bone
 pub unsafe extern "C" fn it_802C8C34(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x1055DEE3u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C8C34");
+    melee_core::referee_native!(it_802C8C34, [R(gobj, "HSD_GObj")], v, it_802C8C34(gobj)); // referee: entry hook (gen_entry_hooks.py)
     if !gobj.is_null() {
         let ip = item_of(gobj);
         if !ip.is_null() {
@@ -169,6 +170,7 @@ pub unsafe fn itCLinkMilk_Destroy(gobj: *mut HSD_GObj) -> bool {
 pub unsafe extern "C" fn itClinkmilk_UnkMotion1_Anim(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x14E1001Du32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itClinkmilk_UnkMotion1_Anim");
+    melee_core::referee_native!(itClinkmilk_UnkMotion1_Anim, [R(gobj, "HSD_GObj")], i, itClinkmilk_UnkMotion1_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     let child = HSD_JObjGetChild((*gobj).hsd_obj as *mut HSD_JObj);
     let grandchild = HSD_JObjGetChild((*gobj).hsd_obj as *mut HSD_JObj);
@@ -211,6 +213,7 @@ pub unsafe extern "C" fn itClinkmilk_UnkMotion1_Phys(_gobj: *mut HSD_GObj) { cor
 pub unsafe extern "C" fn itClinkmilk_UnkMotion1_Coll(_gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x63B85C8Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itClinkmilk_UnkMotion1_Coll");
+    melee_core::referee_native!(itClinkmilk_UnkMotion1_Coll, [R(_gobj, "HSD_GObj")], i, itClinkmilk_UnkMotion1_Coll(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     false
 }
 

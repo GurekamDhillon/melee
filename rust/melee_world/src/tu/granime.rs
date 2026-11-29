@@ -169,6 +169,7 @@ fn union_type_dobj(j: *mut HSD_JObj) -> bool {
 
 pub unsafe fn grAnime_801C65B0(arg0: *mut UnkArchiveStruct) {
     melee_core::ct!("grAnime_801C65B0");
+    melee_core::referee_native!(grAnime_801C65B0, [R(arg0, "UnkArchiveStruct")], v, grAnime_801C65B0(arg0)); // referee: entry hook (gen_entry_hooks.py)
     if arg0.is_null() {
         return;
     }
@@ -199,6 +200,7 @@ pub unsafe fn grAnime_801C65B0(arg0: *mut UnkArchiveStruct) {
 
 pub unsafe fn grAnime_801C6620(arg0: *mut HSD_PObj, arg1: *mut HSD_ShapeAnim) {
     melee_core::ct!("grAnime_801C6620");
+    melee_core::referee_native!(grAnime_801C6620, [R(arg0, "HSD_PObj"), R(arg1, "HSD_ShapeAnim")], v, grAnime_801C6620(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if arg0.is_null() || arg1.is_null() {
         return;
     }
@@ -306,6 +308,7 @@ pub unsafe fn grAnime_801C683C(arg0: *mut HSD_DObj, arg1: *mut HSD_MatAnim, arg2
 
 pub unsafe fn grAnime_801C68F4(robj: *mut HSD_RObj, robjanimjoint: *mut HSD_RObjAnimJoint) {
     melee_core::ct!("grAnime_801C68F4");
+    melee_core::referee_native!(grAnime_801C68F4, [R(robj, "HSD_RObj"), R(robjanimjoint, "HSD_RObjAnimJoint")], v, grAnime_801C68F4(robj, robjanimjoint)); // referee: entry hook (gen_entry_hooks.py)
     if robj.is_null() || robjanimjoint.is_null() {
         return;
     }
@@ -319,6 +322,7 @@ pub unsafe fn grAnime_801C68F4(robj: *mut HSD_RObj, robjanimjoint: *mut HSD_RObj
 
 pub unsafe fn grAnime_801C6960(robj: *mut HSD_RObj, arg1: *mut HSD_RObjAnimJoint) {
     melee_core::ct!("grAnime_801C6960");
+    melee_core::referee_native!(grAnime_801C6960, [R(robj, "HSD_RObj"), R(arg1, "HSD_RObjAnimJoint")], v, grAnime_801C6960(robj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if robj.is_null() || arg1.is_null() {
         return;
     }
@@ -388,6 +392,7 @@ pub unsafe fn grAnime_GetAObj(jobj: *mut HSD_JObj) -> *mut HSD_AObj {
 
 pub unsafe fn grAnime_801C6A54(jobj: *mut HSD_JObj, animjoint: *mut HSD_AnimJoint, matanimjoint: *mut HSD_MatAnimJoint, shapeanimjoint: *mut HSD_ShapeAnimJoint) {
     melee_core::ct!("grAnime_801C6A54");
+    melee_core::referee_native!(grAnime_801C6A54, [R(jobj, "HSD_JObj"), R(animjoint, "HSD_AnimJoint"), R(matanimjoint, "HSD_MatAnimJoint"), R(shapeanimjoint, "HSD_ShapeAnimJoint")], v, grAnime_801C6A54(jobj, animjoint, matanimjoint, shapeanimjoint)); // referee: entry hook (gen_entry_hooks.py)
     if jobj.is_null() {
         return;
     }
@@ -474,6 +479,7 @@ pub unsafe fn grAnime_801C6C0C_inner(jobj: *mut HSD_JObj, animjoint: *mut HSD_An
 
 pub unsafe fn grAnime_801C6C0C(jobj: *mut HSD_JObj, animjoint: *mut HSD_AnimJoint, matanimjoint: *mut HSD_MatAnimJoint, shapeanimjoint: *mut HSD_ShapeAnimJoint) {
     melee_core::ct!("grAnime_801C6C0C");
+    melee_core::referee_native!(grAnime_801C6C0C, [R(jobj, "HSD_JObj"), R(animjoint, "HSD_AnimJoint"), R(matanimjoint, "HSD_MatAnimJoint"), R(shapeanimjoint, "HSD_ShapeAnimJoint")], v, grAnime_801C6C0C(jobj, animjoint, matanimjoint, shapeanimjoint)); // referee: entry hook (gen_entry_hooks.py)
     if !jobj.is_null() {
         grAnime_801C6A54_inner(jobj, animjoint, matanimjoint, shapeanimjoint);
         if (*jobj).flags & 0x1000 == 0 {
@@ -686,6 +692,7 @@ fn anim_flags(arg2: u32) -> i32 {
 
 pub unsafe fn grAnime_801C775C(gobj: *mut HSD_GObj, arg1: i32, arg2: u32, arg8: f32, arg9: f32) {
     melee_core::ct!("grAnime_801C775C");
+    melee_core::referee_native!(grAnime_801C775C, [R(gobj, "HSD_GObj"), I(arg1), I(arg2), F(arg8), F(arg9)], v, grAnime_801C775C(gobj, arg1, arg2, arg8, arg9)); // referee: entry hook (gen_entry_hooks.py)
     let jobj = ext::Ground_801C3FA4(gobj, arg1);
     if jobj.is_null() {
         return;
@@ -698,6 +705,7 @@ pub unsafe fn grAnime_801C775C(gobj: *mut HSD_GObj, arg1: i32, arg2: u32, arg8: 
 
 pub unsafe fn grAnime_801C77FC(gobj: *mut HSD_GObj, arg1: i32, arg2: u32) {
     melee_core::ct!("grAnime_801C77FC");
+    melee_core::referee_native!(grAnime_801C77FC, [R(gobj, "HSD_GObj"), I(arg1), I(arg2)], v, grAnime_801C77FC(gobj, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let jobj = ext::Ground_801C3FA4(gobj, arg1);
     if jobj.is_null() {
         return;
@@ -707,6 +715,7 @@ pub unsafe fn grAnime_801C77FC(gobj: *mut HSD_GObj, arg1: i32, arg2: u32) {
 
 pub unsafe fn grAnime_801C787C(gobj: *mut HSD_GObj, arg1: i32, arg2: u32) {
     melee_core::ct!("grAnime_801C787C");
+    melee_core::referee_native!(grAnime_801C787C, [R(gobj, "HSD_GObj"), I(arg1), I(arg2)], v, grAnime_801C787C(gobj, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let jobj = ext::Ground_801C3FA4(gobj, arg1);
     if jobj.is_null() {
         return;
@@ -716,6 +725,7 @@ pub unsafe fn grAnime_801C787C(gobj: *mut HSD_GObj, arg1: i32, arg2: u32) {
 
 pub unsafe fn grAnime_801C78FC(gobj: *mut HSD_GObj, arg1: i32, arg2: u32) {
     melee_core::ct!("grAnime_801C78FC");
+    melee_core::referee_native!(grAnime_801C78FC, [R(gobj, "HSD_GObj"), I(arg1), I(arg2)], v, grAnime_801C78FC(gobj, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let jobj = ext::Ground_801C3FA4(gobj, arg1);
     if jobj.is_null() {
         return;
@@ -725,6 +735,7 @@ pub unsafe fn grAnime_801C78FC(gobj: *mut HSD_GObj, arg1: i32, arg2: u32) {
 
 pub unsafe fn grAnime_801C7980(gobj: *mut HSD_GObj, arg1: i32, arg2: u32) {
     melee_core::ct!("grAnime_801C7980");
+    melee_core::referee_native!(grAnime_801C7980, [R(gobj, "HSD_GObj"), I(arg1), I(arg2)], v, grAnime_801C7980(gobj, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let jobj = ext::Ground_801C3FA4(gobj, arg1);
     if jobj.is_null() {
         return;
@@ -734,6 +745,7 @@ pub unsafe fn grAnime_801C7980(gobj: *mut HSD_GObj, arg1: i32, arg2: u32) {
 
 pub unsafe fn grAnime_801C7A04(gobj: *mut HSD_GObj, arg1: i32, arg2: u32, val: f32) {
     melee_core::ct!("grAnime_801C7A04");
+    melee_core::referee_native!(grAnime_801C7A04, [R(gobj, "HSD_GObj"), I(arg1), I(arg2), F(val)], v, grAnime_801C7A04(gobj, arg1, arg2, val)); // referee: entry hook (gen_entry_hooks.py)
     let jobj = ext::Ground_801C3FA4(gobj, arg1);
     if jobj.is_null() {
         return;
@@ -743,6 +755,7 @@ pub unsafe fn grAnime_801C7A04(gobj: *mut HSD_GObj, arg1: i32, arg2: u32, val: f
 
 pub unsafe fn grAnime_801C7A94(gobj: *mut HSD_GObj, arg1: i32, arg2: u32, val: f32) {
     melee_core::ct!("grAnime_801C7A94");
+    melee_core::referee_native!(grAnime_801C7A94, [R(gobj, "HSD_GObj"), I(arg1), I(arg2), F(val)], v, grAnime_801C7A94(gobj, arg1, arg2, val)); // referee: entry hook (gen_entry_hooks.py)
     let jobj = ext::Ground_801C3FA4(gobj, arg1);
     if jobj.is_null() {
         return;
@@ -768,6 +781,7 @@ fn req_flags(arg2: u32) -> u32 {
 
 pub unsafe fn grAnime_801C7B24(gobj: *mut HSD_GObj, arg1: i32, arg2: u32, arg8: f32) {
     melee_core::ct!("grAnime_801C7B24");
+    melee_core::referee_native!(grAnime_801C7B24, [R(gobj, "HSD_GObj"), I(arg1), I(arg2), F(arg8)], v, grAnime_801C7B24(gobj, arg1, arg2, arg8)); // referee: entry hook (gen_entry_hooks.py)
     let jobj = ext::Ground_801C3FA4(gobj, arg1);
     if jobj.is_null() {
         return;
@@ -777,6 +791,7 @@ pub unsafe fn grAnime_801C7B24(gobj: *mut HSD_GObj, arg1: i32, arg2: u32, arg8: 
 
 pub unsafe fn grAnime_801C7BA0(gobj: *mut HSD_GObj, arg1: i32, arg2: u32, arg8: f32) {
     melee_core::ct!("grAnime_801C7BA0");
+    melee_core::referee_native!(grAnime_801C7BA0, [R(gobj, "HSD_GObj"), I(arg1), I(arg2), F(arg8)], v, grAnime_801C7BA0(gobj, arg1, arg2, arg8)); // referee: entry hook (gen_entry_hooks.py)
     let jobj = ext::Ground_801C3FA4(gobj, arg1);
     if jobj.is_null() {
         return;
@@ -791,6 +806,7 @@ unsafe fn x8_of(archive: *mut UnkArchiveStruct, map_id: s32) -> *mut UnkStageDat
 
 pub unsafe fn grAnime_801C7C1C(jobj: *mut HSD_JObj, map_id: s32, arg2: s32, arg3: s32, arg4: s32, arg5: i32, farg0: f32, farg1: f32) {
     melee_core::ct!("grAnime_801C7C1C");
+    melee_core::referee_native!(grAnime_801C7C1C, [R(jobj, "HSD_JObj"), I(map_id), I(arg2), I(arg3), I(arg4), I(arg5), F(farg0), F(farg1)], v, grAnime_801C7C1C(jobj, map_id, arg2, arg3, arg4, arg5, farg0, farg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut req_flags: u32 = 0;
     let mut anim_flags: s32 = 0;
     let aj: *mut HSD_AnimJoint;
@@ -845,6 +861,7 @@ pub unsafe fn grAnime_801C7C1C(jobj: *mut HSD_JObj, map_id: s32, arg2: s32, arg3
 
 pub unsafe fn grAnime_801C7FF8(gobj: *mut Ground_GObj, arg1: i32, arg2: i32, arg3: i32, arg4: f32, arg5: f32) {
     melee_core::ct!("grAnime_801C7FF8");
+    melee_core::referee_native!(grAnime_801C7FF8, [R(gobj, "HSD_GObj"), I(arg1), I(arg2), I(arg3), F(arg4), F(arg5)], v, grAnime_801C7FF8(gobj, arg1, arg2, arg3, arg4, arg5)); // referee: entry hook (gen_entry_hooks.py)
     let gr = GET_GROUND(gobj);
     if !gr.is_null() && arg3 >= 0 {
         let temp_r3 = ext::Ground_801C3FA4(gobj, arg1);
@@ -858,6 +875,7 @@ pub unsafe fn grAnime_801C7FF8(gobj: *mut Ground_GObj, arg1: i32, arg2: i32, arg
 
 pub unsafe fn grAnime_801C8098(gobj: *mut Ground_GObj, arg1: i32, arg2: i32, arg3: i32, arg4: f32, arg5: f32) {
     melee_core::ct!("grAnime_801C8098");
+    melee_core::referee_native!(grAnime_801C8098, [R(gobj, "HSD_GObj"), I(arg1), I(arg2), I(arg3), F(arg4), F(arg5)], v, grAnime_801C8098(gobj, arg1, arg2, arg3, arg4, arg5)); // referee: entry hook (gen_entry_hooks.py)
     let gr = GET_GROUND(gobj);
     if !gr.is_null() && arg3 >= 0 {
         let temp_r3 = ext::Ground_801C3FA4(gobj, arg1);
@@ -871,6 +889,7 @@ pub unsafe fn grAnime_801C8098(gobj: *mut Ground_GObj, arg1: i32, arg2: i32, arg
 
 pub unsafe fn grAnime_801C8138(gobj: *mut HSD_GObj, arg1: enum_t, arg2: i32) {
     melee_core::ct!("grAnime_801C8138");
+    melee_core::referee_native!(grAnime_801C8138, [R(gobj, "HSD_GObj"), I(arg1), I(arg2)], v, grAnime_801C8138(gobj, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let mut jobj = (*gobj).hsd_obj as *mut HSD_JObj;
 
     if arg2 < 0 {
@@ -951,12 +970,14 @@ pub unsafe fn grAnime_801C8318(gobj: *mut HSD_GObj, arg1: i32, arg2: u32) -> *mu
 
 pub unsafe fn grAnime_801C83D0(gobj: *mut HSD_GObj, arg1: i32, arg2: u32) -> bool {
     melee_core::ct!("grAnime_801C83D0");
+    melee_core::referee_native!(grAnime_801C83D0, [R(gobj, "HSD_GObj"), I(arg1), I(arg2)], i, grAnime_801C83D0(gobj, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let aobj = grAnime_801C8318(gobj, arg1, arg2);
     ext::HSD_AObjGetFlags(aobj) & 0x40000000 != 0
 }
 
 pub unsafe fn grAnime_801C84A4(gobj: *mut HSD_GObj, arg1: s32, arg2: s32) -> bool {
     melee_core::ct!("grAnime_801C84A4");
+    melee_core::referee_native!(grAnime_801C84A4, [R(gobj, "HSD_GObj"), I(arg1), I(arg2)], i, grAnime_801C84A4(gobj, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let aobj = grAnime_801C8318(gobj, arg1, arg2 as u32);
     ext::HSD_AObjGetFlags(aobj) & 0x04000000 != 0
 }
@@ -991,6 +1012,7 @@ pub unsafe fn grAnime_801C8578_noinline(joint: *mut HSD_Joint, counter: *mut s32
 
 pub unsafe fn grAnime_801C86D4(arg0: s32, arg1: *mut HSD_GObj, arg2: s32) {
     melee_core::ct!("grAnime_801C86D4");
+    melee_core::referee_native!(grAnime_801C86D4, [I(arg0), R(arg1, "HSD_GObj"), I(arg2)], v, grAnime_801C86D4(arg0, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     ext::Ground_801C3FA4(arg1, arg2);
     let archive = ext::grDatFiles_801C6330(arg0);
     assert_(!archive.is_null(), 1538, "archive");
@@ -1002,6 +1024,7 @@ pub unsafe fn grAnime_801C86D4(arg0: s32, arg1: *mut HSD_GObj, arg2: s32) {
 
 pub unsafe fn grAnime_801C8780(_gobj: *mut HSD_GObj, arg1: u32, _arg2: u32, _arg3: f32, _arg4: f32) {
     melee_core::ct!("grAnime_801C8780");
+    melee_core::referee_native!(grAnime_801C8780, [R(_gobj, "HSD_GObj"), I(arg1), I(_arg2), F(_arg3), F(_arg4)], v, grAnime_801C8780(_gobj, arg1, _arg2, _arg3, _arg4)); // referee: entry hook (gen_entry_hooks.py)
     ext::Ground_801C498C();
     let archive = ext::grDatFiles_801C6330(arg1 as s32);
     assert_(!archive.is_null(), 0x617, "archive");

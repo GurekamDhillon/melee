@@ -188,6 +188,7 @@ pub unsafe extern "C" fn itGameWatchBreath_Logic76_Destroyed(item_gobj: *mut Ite
 pub unsafe extern "C" fn it_802C7340(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0x40EAB974u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C7340");
+    melee_core::referee_native!(it_802C7340, [R(item_gobj, "HSD_GObj")], v, it_802C7340(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = item_of(item_gobj);
     if !item.is_null() {
         if !(*item).owner.is_null() {
@@ -202,6 +203,7 @@ pub unsafe extern "C" fn it_802C7340(item_gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802C738C(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0x6BF3F781u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C738C");
+    melee_core::referee_native!(it_802C738C, [R(item_gobj, "HSD_GObj")], v, it_802C738C(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026B724(item_gobj);
 }
 
@@ -210,6 +212,7 @@ pub unsafe extern "C" fn it_802C738C(item_gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802C73AC(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0x7BBBB820u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C73AC");
+    melee_core::referee_native!(it_802C73AC, [R(item_gobj, "HSD_GObj")], v, it_802C73AC(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026B73C(item_gobj);
 }
 
@@ -231,6 +234,7 @@ pub unsafe extern "C" fn itGameWatchBreath_Logic76_PickedUp(item_gobj: *mut Item
 pub unsafe extern "C" fn it_802C7424(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0xA934A563u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C7424");
+    melee_core::referee_native!(it_802C7424, [R(item_gobj, "HSD_GObj")], v, it_802C7424(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::Item_80268E5C(item_gobj, 1, ITEM_ANIM_UPDATE);
 }
 
@@ -239,6 +243,7 @@ pub unsafe extern "C" fn it_802C7424(item_gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itGamewatchbreath_UnkMotion1_Anim(item_gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0xBD1E3B5Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itGamewatchbreath_UnkMotion1_Anim");
+    melee_core::referee_native!(itGamewatchbreath_UnkMotion1_Anim, [R(item_gobj, "HSD_GObj")], i, itGamewatchbreath_UnkMotion1_Anim(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut item = item_of(item_gobj);
     let var_r3: i32 = if !(*item).owner.is_null() { ext::ftGw_AttackAirN_ItemCheckSparkyRemove((*item).owner) } else { 1 };
     if var_r3 != 0 {
@@ -263,11 +268,13 @@ pub unsafe extern "C" fn itGameWatchBreath_Logic76_EvtUnk(item_gobj: *mut Item_G
 /// `it_802C738C` (src/melee/it/kinds/itgamewatchbreath.c): `it_8026B724(..)`.
 pub fn it_802c738c(ip: &mut Item) {
     melee_core::ct!("it_802c738c");
+    melee_core::referee_native!(it_802C738C, [R(ip as *const _ as *mut u8, "Item")], v, it_802c738c(ip)); // referee: entry hook (gen_entry_hooks.py)
     it_8026b724(ip);
 }
 
 /// `it_802C73AC` (src/melee/it/kinds/itgamewatchbreath.c): `it_8026B73C(..)`.
 pub fn it_802c73ac(ip: &mut Item) {
     melee_core::ct!("it_802c73ac");
+    melee_core::referee_native!(it_802C73AC, [R(ip as *const _ as *mut u8, "Item")], v, it_802c73ac(ip)); // referee: entry hook (gen_entry_hooks.py)
     it_8026b73c(ip);
 }

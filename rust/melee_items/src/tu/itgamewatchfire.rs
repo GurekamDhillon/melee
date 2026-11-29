@@ -139,6 +139,7 @@ pub unsafe extern "C" fn itGamewatchFire_Destroyed(item_gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itGamewatchFire_802C6A2C(item_gobj: *mut HSD_GObj) {
     core::hint::black_box(0x59883A01u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itGamewatchFire_802C6A2C");
+    melee_core::referee_native!(itGamewatchFire_802C6A2C, [R(item_gobj, "HSD_GObj")], v, itGamewatchFire_802C6A2C(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = GET_ITEM(item_gobj);
     if !item.is_null() {
         itGamewatchFire_Destroyed(item_gobj);
@@ -150,6 +151,7 @@ pub unsafe extern "C" fn itGamewatchFire_802C6A2C(item_gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itGamewatchFire_802C6A78(item_gobj: *mut HSD_GObj) {
     core::hint::black_box(0x2C94BF1Du32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itGamewatchFire_802C6A78");
+    melee_core::referee_native!(itGamewatchFire_802C6A78, [R(item_gobj, "HSD_GObj")], v, itGamewatchFire_802C6A78(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026B724(item_gobj);
 }
 
@@ -157,6 +159,7 @@ pub unsafe extern "C" fn itGamewatchFire_802C6A78(item_gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itGamewatchFire_802C6A98(item_gobj: *mut HSD_GObj) {
     core::hint::black_box(0xA07BDDD3u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itGamewatchFire_802C6A98");
+    melee_core::referee_native!(itGamewatchFire_802C6A98, [R(item_gobj, "HSD_GObj")], v, itGamewatchFire_802C6A98(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026B73C(item_gobj);
 }
 
@@ -189,6 +192,7 @@ pub unsafe fn torchRemoveCheck(gobj: *mut HSD_GObj) -> i32 {
 pub unsafe extern "C" fn itGamewatchFire_Motion0_Anim(item_gobj: *mut HSD_GObj) -> i32 {
     core::hint::black_box(0x1E0B387Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itGamewatchFire_Motion0_Anim");
+    melee_core::referee_native!(itGamewatchFire_Motion0_Anim, [R(item_gobj, "HSD_GObj")], i, itGamewatchFire_Motion0_Anim(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = GET_ITEM(item_gobj);
     let jobj = (*item_gobj).hsd_obj as *mut HSD_JObj;
     if (*item).x5CC_currentAnimFrame == 3.0f32 {

@@ -114,6 +114,7 @@ pub unsafe extern "C" fn itClimbersBlizzard_Spawn(gobj: *mut Item_GObj, pos: *mu
 pub unsafe extern "C" fn itClimbersBlizzard_802C2248(gobj: *mut Item_GObj) {
     core::hint::black_box(0x667FB73Fu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itClimbersBlizzard_802C2248");
+    melee_core::referee_native!(itClimbersBlizzard_802C2248, [R(gobj, "HSD_GObj")], v, itClimbersBlizzard_802C2248(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attrs = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itClimbersBlizzardAttributes;
     let rand = ext::HSD_Randf();
@@ -144,6 +145,7 @@ pub unsafe extern "C" fn itClimbersBlizzard_802C2248(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itClimbersBlizzard_802C2358(gobj: *mut Item_GObj) {
     core::hint::black_box(0xFDEAB24Du32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itClimbersBlizzard_802C2358");
+    melee_core::referee_native!(itClimbersBlizzard_802C2358, [R(gobj, "HSD_GObj")], v, itClimbersBlizzard_802C2358(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::Item_80268E5C(gobj, 0, ITEM_ANIM_UPDATE);
 }
 
@@ -151,6 +153,7 @@ pub unsafe extern "C" fn itClimbersBlizzard_802C2358(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itClimbersBlizzard_UnkMotion0_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x3D53D5B6u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itClimbersBlizzard_UnkMotion0_Anim");
+    melee_core::referee_native!(itClimbersBlizzard_UnkMotion0_Anim, [R(gobj, "HSD_GObj")], i, itClimbersBlizzard_UnkMotion0_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     Item_TickLifetime(ip)
 }
@@ -159,6 +162,7 @@ pub unsafe extern "C" fn itClimbersBlizzard_UnkMotion0_Anim(gobj: *mut Item_GObj
 pub unsafe extern "C" fn itClimbersBlizzard_UnkMotion0_Phys(gobj: *mut Item_GObj) {
     core::hint::black_box(0x302DF153u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itClimbersBlizzard_UnkMotion0_Phys");
+    melee_core::referee_native!(itClimbersBlizzard_UnkMotion0_Phys, [R(gobj, "HSD_GObj")], v, itClimbersBlizzard_UnkMotion0_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attrs = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itClimbersBlizzardAttributes;
     (*ip).x40_vel.y += (*attrs).x8;
@@ -168,6 +172,7 @@ pub unsafe extern "C" fn itClimbersBlizzard_UnkMotion0_Phys(gobj: *mut Item_GObj
 pub unsafe extern "C" fn itClimbersBlizzard_UnkMotion0_Coll(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x857A8E71u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itClimbersBlizzard_UnkMotion0_Coll");
+    melee_core::referee_native!(itClimbersBlizzard_UnkMotion0_Coll, [R(gobj, "HSD_GObj")], i, itClimbersBlizzard_UnkMotion0_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut flags: i32 = 0;
     ext::it_8026D9A0(gobj);
     flags |= ext::it_80276308(gobj);

@@ -96,6 +96,7 @@ pub mod ext {
 pub unsafe extern "C" fn it_8027870C(_arg0: i32) {
     core::hint::black_box(0xC7698858u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8027870C");
+    melee_core::referee_native!(it_8027870C, [I(_arg0)], v, it_8027870C(_arg0)); // referee: entry hook (gen_entry_hooks.py)
     if ext::lbLang_IsSettingUS() != 0 {
         ext::lbArchive_80017040(null_mut(), ext::it_803F1EE4.as_ptr(), (&raw mut ext::it_804D6D20) as *mut c_void, ext::it_803F1EF0.as_ptr(), 0);
     } else {
@@ -113,6 +114,7 @@ pub unsafe extern "C" fn it_8027870C(_arg0: i32) {
 pub unsafe extern "C" fn it_802787B4(item_gobj: *mut HSD_GObj, arg1: i32) {
     core::hint::black_box(0x2AE562AFu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802787B4");
+    melee_core::referee_native!(it_802787B4, [R(item_gobj, "HSD_GObj"), I(arg1)], v, it_802787B4(item_gobj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut sp1C = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     let mut sp10 = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     it_80278800(item_gobj, arg1, 0, &raw mut sp1C, &raw mut sp10, 1, 0.0);
@@ -298,6 +300,7 @@ fn blk_of(ef_id: i32) -> Blk {
 pub unsafe extern "C" fn it_80278800(item_gobj: *mut HSD_GObj, ef_id: i32, arg2: i32, arg3: *mut Vec3, arg4: *mut Vec3, arg5: i32, _arg6: f32) {
     core::hint::black_box(0x90D4DC44u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_80278800");
+    melee_core::referee_native!(it_80278800, [R(item_gobj, "HSD_GObj"), I(ef_id), I(arg2), P(arg3, 12), P(arg4, 12), I(arg5), F(_arg6)], v, it_80278800(item_gobj, ef_id, arg2, arg3, arg4, arg5, _arg6)); // referee: entry hook (gen_entry_hooks.py)
     let item = (*item_gobj).user_data as *mut Item;
     let xbc0 = &raw mut (*item).xBC0 as *mut c_void;
     let sp88: f32;

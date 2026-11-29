@@ -130,6 +130,7 @@ pub unsafe extern "C" fn itKirbyHammer_Logic8_Destroyed(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802ADC34(gobj: *mut Item_GObj) {
     core::hint::black_box(0x623093DCu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802ADC34");
+    melee_core::referee_native!(it_802ADC34, [R(gobj, "HSD_GObj")], v, it_802ADC34(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::Item_8026A8EC(gobj);
 }
 

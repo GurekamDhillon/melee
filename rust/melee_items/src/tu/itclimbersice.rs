@@ -212,6 +212,7 @@ pub unsafe extern "C" fn it_802C1590(parent_gobj: *mut HSD_GObj, pos: *mut Vec3,
 pub unsafe extern "C" fn it_802C16F8(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x0793EB44u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C16F8");
+    melee_core::referee_native!(it_802C16F8, [R(gobj, "HSD_GObj")], v, it_802C16F8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     let sa = sa::<itClimbersIceAttributes>(ip);
     (*ip).x40_vel.x = sa.x10 * (*ip).facing_dir;
@@ -229,6 +230,7 @@ pub unsafe extern "C" fn it_802C16F8(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn it_802C17DC(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x876BFA58u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C17DC");
+    melee_core::referee_native!(it_802C17DC, [R(gobj, "HSD_GObj")], v, it_802C17DC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::Item_8026A8EC(gobj);
 }
 
@@ -253,6 +255,7 @@ pub unsafe extern "C" fn it_2725_Logic90_Destroyed(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn it_802C1854(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x9DC35591u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C1854");
+    melee_core::referee_native!(it_802C1854, [R(gobj, "HSD_GObj")], i, it_802C1854(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     let coll: *mut CollData = &mut (*ip).x378_itemColl;
     let sa = sa::<itClimbersIceAttributes>(ip);
@@ -287,6 +290,7 @@ pub unsafe extern "C" fn it_802C1854(gobj: *mut HSD_GObj) -> bool {
 pub unsafe extern "C" fn it_802C1950(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xF455FF96u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C1950");
+    melee_core::referee_native!(it_802C1950, [R(gobj, "HSD_GObj")], v, it_802C1950(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     itResetVelocity(ip);
     ext::Item_80268E5C(gobj, 0, ITEM_ANIM_UPDATE);
@@ -299,6 +303,7 @@ pub unsafe extern "C" fn it_802C1950(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itClimbersice_UnkMotion0_Anim(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0xC9F96590u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itClimbersice_UnkMotion0_Anim");
+    melee_core::referee_native!(itClimbersice_UnkMotion0_Anim, [R(gobj, "HSD_GObj")], i, itClimbersice_UnkMotion0_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     let jobj = (*gobj).hsd_obj as *mut HSD_JObj;
     let sa = sa::<itClimbersIceAttributes>(ip);
@@ -323,6 +328,7 @@ pub unsafe extern "C" fn itClimbersice_UnkMotion0_Phys(_gobj: *mut HSD_GObj) { c
 pub unsafe extern "C" fn itClimbersice_UnkMotion0_Coll(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0xDA9A9EE7u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itClimbersice_UnkMotion0_Coll");
+    melee_core::referee_native!(itClimbersice_UnkMotion0_Coll, [R(gobj, "HSD_GObj")], i, itClimbersice_UnkMotion0_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026D62C(gobj, Some(it_802C1A58));
     ext::it_80276CB8(gobj);
     false
@@ -333,6 +339,7 @@ pub unsafe extern "C" fn itClimbersice_UnkMotion0_Coll(gobj: *mut HSD_GObj) -> b
 pub unsafe extern "C" fn it_802C1A58(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x3E9CEA26u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C1A58");
+    melee_core::referee_native!(it_802C1A58, [R(gobj, "HSD_GObj")], v, it_802C1A58(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::Item_80268E5C(gobj, 1, ITEM_ANIM_UPDATE);
 }
 
@@ -343,6 +350,7 @@ pub unsafe extern "C" fn it_802C1A58(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itClimbersice_UnkMotion1_Anim(_gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0xAEEE4B71u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itClimbersice_UnkMotion1_Anim");
+    melee_core::referee_native!(itClimbersice_UnkMotion1_Anim, [R(_gobj, "HSD_GObj")], i, itClimbersice_UnkMotion1_Anim(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     false
 }
 
@@ -351,6 +359,7 @@ pub unsafe extern "C" fn itClimbersice_UnkMotion1_Anim(_gobj: *mut HSD_GObj) -> 
 pub unsafe extern "C" fn itClimbersice_UnkMotion1_Phys(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x7660F81Cu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itClimbersice_UnkMotion1_Phys");
+    melee_core::referee_native!(itClimbersice_UnkMotion1_Phys, [R(gobj, "HSD_GObj")], v, itClimbersice_UnkMotion1_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     let attrs = &*(*ip).xCC_item_attr;
     ext::it_80272860(gobj, attrs.x10_fall_speed, attrs.x14_fall_speed_max);
@@ -361,6 +370,7 @@ pub unsafe extern "C" fn itClimbersice_UnkMotion1_Phys(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itClimbersice_UnkMotion1_Coll(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x8063F996u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itClimbersice_UnkMotion1_Coll");
+    melee_core::referee_native!(itClimbersice_UnkMotion1_Coll, [R(gobj, "HSD_GObj")], i, itClimbersice_UnkMotion1_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026E15C(gobj, Some(it_802C1950));
     false
 }
@@ -370,6 +380,7 @@ pub unsafe extern "C" fn itClimbersice_UnkMotion1_Coll(gobj: *mut HSD_GObj) -> b
 pub unsafe extern "C" fn it_802C1AE4(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x4B63703Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C1AE4");
+    melee_core::referee_native!(it_802C1AE4, [R(gobj, "HSD_GObj")], v, it_802C1AE4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     itClimbersice_Spawn(gobj, 0x4eb, 0x4b0);
     ext::Item_80268E5C(gobj, 2, ITEM_ANIM_UPDATE);
 }
@@ -381,6 +392,7 @@ pub unsafe extern "C" fn it_802C1AE4(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itClimbersice_UnkMotion2_Anim(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x759D0ADAu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itClimbersice_UnkMotion2_Anim");
+    melee_core::referee_native!(itClimbersice_UnkMotion2_Anim, [R(gobj, "HSD_GObj")], i, itClimbersice_UnkMotion2_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     Item_TickLifetime(item_of(gobj))
 }
 
@@ -398,6 +410,7 @@ pub unsafe fn itClimbersice_Phys_inline(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itClimbersice_UnkMotion2_Phys(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x99E40F07u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itClimbersice_UnkMotion2_Phys");
+    melee_core::referee_native!(itClimbersice_UnkMotion2_Phys, [R(gobj, "HSD_GObj")], v, itClimbersice_UnkMotion2_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     if it_802C1854(gobj) {
         itClimbersice_Phys_inline(gobj);
     }
@@ -425,6 +438,7 @@ pub unsafe fn itClimbersice_Coll(gobj: *mut HSD_GObj) -> bool {
 pub unsafe extern "C" fn itClimbersice_UnkMotion2_Coll(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0xDD8638CDu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itClimbersice_UnkMotion2_Coll");
+    melee_core::referee_native!(itClimbersice_UnkMotion2_Coll, [R(gobj, "HSD_GObj")], i, itClimbersice_UnkMotion2_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026D62C(gobj, Some(fn_802C1D44));
     ext::it_80276CB8(gobj);
     itClimbersice_Coll(gobj)
@@ -435,6 +449,7 @@ pub unsafe extern "C" fn itClimbersice_UnkMotion2_Coll(gobj: *mut HSD_GObj) -> b
 pub unsafe extern "C" fn fn_802C1D44(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xED4E201Fu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("fn_802C1D44");
+    melee_core::referee_native!(fn_802C1D44, [R(gobj, "HSD_GObj")], v, fn_802C1D44(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::Item_80268E5C(gobj, 3, ITEM_ANIM_UPDATE);
     ext::efLib_DestroyAll(gobj);
 }
@@ -446,6 +461,7 @@ pub unsafe extern "C" fn fn_802C1D44(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itClimbersice_UnkMotion3_Anim(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0xC2226013u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itClimbersice_UnkMotion3_Anim");
+    melee_core::referee_native!(itClimbersice_UnkMotion3_Anim, [R(gobj, "HSD_GObj")], i, itClimbersice_UnkMotion3_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     Item_TickLifetime(item_of(gobj))
 }
 
@@ -454,6 +470,7 @@ pub unsafe extern "C" fn itClimbersice_UnkMotion3_Anim(gobj: *mut HSD_GObj) -> b
 pub unsafe extern "C" fn itClimbersice_UnkMotion3_Phys(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x1A025A66u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itClimbersice_UnkMotion3_Phys");
+    melee_core::referee_native!(itClimbersice_UnkMotion3_Phys, [R(gobj, "HSD_GObj")], v, itClimbersice_UnkMotion3_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     Item_ApplyFallingPhysics(gobj);
     itClimbersice_Phys_inline(gobj);
 }
@@ -463,6 +480,7 @@ pub unsafe extern "C" fn itClimbersice_UnkMotion3_Phys(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itClimbersice_UnkMotion3_Coll(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x95A81404u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itClimbersice_UnkMotion3_Coll");
+    melee_core::referee_native!(itClimbersice_UnkMotion3_Coll, [R(gobj, "HSD_GObj")], i, itClimbersice_UnkMotion3_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     if ext::it_8026DAA8(gobj) & 1 != 0 {
         itClimbersice_Spawn(gobj, 0x4eb, 0x4b0);
         ext::Item_80268E5C(gobj, 2, ITEM_ANIM_UPDATE);

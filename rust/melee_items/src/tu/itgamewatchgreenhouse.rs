@@ -140,6 +140,7 @@ pub unsafe extern "C" fn itGamewatchGreenhouse_Destroyed(item_gobj: *mut HSD_GOb
 pub unsafe extern "C" fn itGamewatchGreenhouse_802C6328(item_gobj: *mut HSD_GObj) {
     core::hint::black_box(0x857789C4u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itGamewatchGreenhouse_802C6328");
+    melee_core::referee_native!(itGamewatchGreenhouse_802C6328, [R(item_gobj, "HSD_GObj")], v, itGamewatchGreenhouse_802C6328(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = GET_ITEM(item_gobj);
     if !item.is_null() {
         itGamewatchGreenhouse_Destroyed(item_gobj);
@@ -151,6 +152,7 @@ pub unsafe extern "C" fn itGamewatchGreenhouse_802C6328(item_gobj: *mut HSD_GObj
 pub unsafe extern "C" fn itGamewatchGreenhouse_802C6374(item_gobj: *mut HSD_GObj) {
     core::hint::black_box(0x0F70143Du32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itGamewatchGreenhouse_802C6374");
+    melee_core::referee_native!(itGamewatchGreenhouse_802C6374, [R(item_gobj, "HSD_GObj")], v, itGamewatchGreenhouse_802C6374(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026B724(item_gobj);
 }
 
@@ -158,6 +160,7 @@ pub unsafe extern "C" fn itGamewatchGreenhouse_802C6374(item_gobj: *mut HSD_GObj
 pub unsafe extern "C" fn itGamewatchGreenhouse_802C6394(item_gobj: *mut HSD_GObj) {
     core::hint::black_box(0x7B6AAE13u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itGamewatchGreenhouse_802C6394");
+    melee_core::referee_native!(itGamewatchGreenhouse_802C6394, [R(item_gobj, "HSD_GObj")], v, itGamewatchGreenhouse_802C6394(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026B73C(item_gobj);
 }
 
@@ -182,6 +185,7 @@ pub unsafe extern "C" fn itGamewatchGreenhouse_PickedUp(item_gobj: *mut HSD_GObj
 pub unsafe extern "C" fn itGamewatchGreenhouse_802C6430(item_gobj: *mut HSD_GObj) {
     core::hint::black_box(0xD428B7E4u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itGamewatchGreenhouse_802C6430");
+    melee_core::referee_native!(itGamewatchGreenhouse_802C6430, [R(item_gobj, "HSD_GObj")], v, itGamewatchGreenhouse_802C6430(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::Item_80268E5C(item_gobj, 0, ITEM_ANIM_UPDATE as u32);
 }
 
@@ -189,6 +193,7 @@ pub unsafe extern "C" fn itGamewatchGreenhouse_802C6430(item_gobj: *mut HSD_GObj
 pub unsafe extern "C" fn itGamewatchGreenhouse_802C6458(item_gobj: *mut HSD_GObj) {
     core::hint::black_box(0xD024346Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itGamewatchGreenhouse_802C6458");
+    melee_core::referee_native!(itGamewatchGreenhouse_802C6458, [R(item_gobj, "HSD_GObj")], v, itGamewatchGreenhouse_802C6458(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::Item_80268E5C(item_gobj, 1, ITEM_ANIM_UPDATE as u32);
 }
 
@@ -196,6 +201,7 @@ pub unsafe extern "C" fn itGamewatchGreenhouse_802C6458(item_gobj: *mut HSD_GObj
 pub unsafe extern "C" fn itGamewatchGreenhouse_802C6480(item_gobj: *mut HSD_GObj) {
     core::hint::black_box(0xD6449187u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itGamewatchGreenhouse_802C6480");
+    melee_core::referee_native!(itGamewatchGreenhouse_802C6480, [R(item_gobj, "HSD_GObj")], v, itGamewatchGreenhouse_802C6480(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::Item_80268E5C(item_gobj, 2, ITEM_ANIM_UPDATE as u32);
 }
 
@@ -203,6 +209,7 @@ pub unsafe extern "C" fn itGamewatchGreenhouse_802C6480(item_gobj: *mut HSD_GObj
 pub unsafe extern "C" fn itGamewatchGreenhouse_802C64A8(item_gobj: *mut HSD_GObj) {
     core::hint::black_box(0x47B72A5Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itGamewatchGreenhouse_802C64A8");
+    melee_core::referee_native!(itGamewatchGreenhouse_802C64A8, [R(item_gobj, "HSD_GObj")], v, itGamewatchGreenhouse_802C64A8(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::Item_80268E5C(item_gobj, 3, ITEM_ANIM_UPDATE as u32);
 }
 
@@ -221,6 +228,7 @@ pub unsafe fn greenhouse_Check(item_gobj: *mut HSD_GObj) -> i32 {
 pub unsafe extern "C" fn itGamewatchGreenhouse_Motion3_Anim(item_gobj: *mut HSD_GObj) -> i32 {
     core::hint::black_box(0x7C40CAE7u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itGamewatchGreenhouse_Motion3_Anim");
+    melee_core::referee_native!(itGamewatchGreenhouse_Motion3_Anim, [R(item_gobj, "HSD_GObj")], i, itGamewatchGreenhouse_Motion3_Anim(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     if greenhouse_Check(item_gobj) != 0 {
         itGamewatchGreenhouse_Destroyed(item_gobj);
         return 1;
@@ -232,6 +240,7 @@ pub unsafe extern "C" fn itGamewatchGreenhouse_Motion3_Anim(item_gobj: *mut HSD_
 pub unsafe extern "C" fn itGamewatchGreenhouse_Motion2_Anim(item_gobj: *mut HSD_GObj) -> i32 {
     core::hint::black_box(0x2EECB67Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itGamewatchGreenhouse_Motion2_Anim");
+    melee_core::referee_native!(itGamewatchGreenhouse_Motion2_Anim, [R(item_gobj, "HSD_GObj")], i, itGamewatchGreenhouse_Motion2_Anim(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     if ext::it_80272C6C(item_gobj) == 0 {
         ext::Item_80268E5C(item_gobj, 2, ITEM_ANIM_UPDATE as u32);
     }

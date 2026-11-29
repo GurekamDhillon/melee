@@ -222,6 +222,7 @@ pub unsafe fn it_802F23EC_inline(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802F23EC(gobj: *mut Item_GObj, owner_gobj: *mut Fighter_GObj, facing_dir: f32) {
     core::hint::black_box(0x8E30426Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802F23EC");
+    melee_core::referee_native!(it_802F23EC, [R(gobj, "HSD_GObj"), R(owner_gobj, "HSD_GObj"), F(facing_dir)], v, it_802F23EC(gobj, owner_gobj, facing_dir)); // referee: entry hook (gen_entry_hooks.py)
     let ip = get_item(gobj);
     (*ip).atk_victim = owner_gobj;
     (*ip).grab_victim = owner_gobj;
@@ -244,6 +245,7 @@ pub unsafe extern "C" fn it_802F23EC(gobj: *mut Item_GObj, owner_gobj: *mut Figh
 pub unsafe extern "C" fn itKirby_2F23_UnkMotion0_Anim(_gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0xFE7C34CAu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itKirby_2F23_UnkMotion0_Anim");
+    melee_core::referee_native!(itKirby_2F23_UnkMotion0_Anim, [R(_gobj, "HSD_GObj")], i, itKirby_2F23_UnkMotion0_Anim(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     0
 }
 
@@ -254,6 +256,7 @@ pub unsafe extern "C" fn itKirby_2F23_UnkMotion0_Phys(_gobj: *mut Item_GObj) { c
 pub unsafe extern "C" fn itKirby_2F23_UnkMotion0_Coll(_gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0x4D1A40BDu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itKirby_2F23_UnkMotion0_Coll");
+    melee_core::referee_native!(itKirby_2F23_UnkMotion0_Coll, [R(_gobj, "HSD_GObj")], i, itKirby_2F23_UnkMotion0_Coll(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     0
 }
 
@@ -311,6 +314,7 @@ pub unsafe fn it_802F258C_update(gobj: *mut Item_GObj, offset: *mut Vec) {
 pub unsafe extern "C" fn it_802F258C(gobj: *mut Item_GObj) {
     core::hint::black_box(0x6FCA6B0Du32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802F258C");
+    melee_core::referee_native!(it_802F258C, [R(gobj, "HSD_GObj")], v, it_802F258C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = get_item(gobj);
     let mut offset: Vec = core::mem::zeroed();
 
@@ -326,6 +330,7 @@ pub unsafe extern "C" fn it_802F258C(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802F2810(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xE0BE277Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802F2810");
+    melee_core::referee_native!(it_802F2810, [R(gobj, "HSD_GObj")], v, it_802F2810(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = (*gobj).user_data as *mut Item;
     ext::Item_80268E5C(gobj, 1, 0);
     (*ip).on_accessory = Some(it_802F289C);
@@ -340,6 +345,7 @@ pub unsafe extern "C" fn it_802F2810(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itKirby_2F23_UnkMotion1_Anim(_gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0xB4C696C3u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itKirby_2F23_UnkMotion1_Anim");
+    melee_core::referee_native!(itKirby_2F23_UnkMotion1_Anim, [R(_gobj, "HSD_GObj")], i, itKirby_2F23_UnkMotion1_Anim(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     0
 }
 
@@ -350,6 +356,7 @@ pub unsafe extern "C" fn itKirby_2F23_UnkMotion1_Phys(_gobj: *mut Item_GObj) { c
 pub unsafe extern "C" fn itKirby_2F23_UnkMotion1_Coll(_gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0xC5AFF174u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itKirby_2F23_UnkMotion1_Coll");
+    melee_core::referee_native!(itKirby_2F23_UnkMotion1_Coll, [R(_gobj, "HSD_GObj")], i, itKirby_2F23_UnkMotion1_Coll(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     0
 }
 
@@ -357,6 +364,7 @@ pub unsafe extern "C" fn itKirby_2F23_UnkMotion1_Coll(_gobj: *mut Item_GObj) -> 
 pub unsafe extern "C" fn it_802F289C(gobj: *mut Item_GObj) {
     core::hint::black_box(0x7FAA070Fu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802F289C");
+    melee_core::referee_native!(it_802F289C, [R(gobj, "HSD_GObj")], v, it_802F289C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = get_item(gobj);
     ext::ftKb_SpecialN_800F5800((*ip).grab_victim, &mut (*ip).pos);
 }

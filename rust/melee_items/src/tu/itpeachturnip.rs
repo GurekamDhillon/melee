@@ -143,6 +143,7 @@ pub unsafe extern "C" fn decrease_lifetimer(item_gobj: *mut Item_GObj) -> bool {
 pub unsafe extern "C" fn it_802BD32C(item_gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0xA7AE300Fu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802BD32C");
+    melee_core::referee_native!(it_802BD32C, [R(item_gobj, "HSD_GObj")], i, it_802BD32C(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = GET_ITEM(item_gobj);
     let attr = (*(*item).xC4_article_data).x4_specialAttributes as *mut itPeachTurnipAttributes;
 
@@ -175,6 +176,7 @@ pub unsafe extern "C" fn it_802BD32C(item_gobj: *mut Item_GObj) -> i32 {
 pub unsafe extern "C" fn it_802BD45C(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0xD9EC8E09u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802BD45C");
+    melee_core::referee_native!(it_802BD45C, [R(item_gobj, "HSD_GObj")], v, it_802BD45C(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::Item_8026A8EC(item_gobj);
 }
 
@@ -274,6 +276,7 @@ pub unsafe extern "C" fn itPeachTurnip_Logic56_PickedUp(item_gobj: *mut Item_GOb
 pub unsafe extern "C" fn itPeachturnip_UnkMotion4_Anim(_item_gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x212E0C36u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itPeachturnip_UnkMotion4_Anim");
+    melee_core::referee_native!(itPeachturnip_UnkMotion4_Anim, [R(_item_gobj, "HSD_GObj")], i, itPeachturnip_UnkMotion4_Anim(_item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     false
 }
 
@@ -284,6 +287,7 @@ pub unsafe extern "C" fn itPeachturnip_UnkMotion4_Phys(_item_gobj: *mut Item_GOb
 pub unsafe extern "C" fn itPeachturnip_UnkMotion1_Anim(item_gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x51DB6CF3u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itPeachturnip_UnkMotion1_Anim");
+    melee_core::referee_native!(itPeachturnip_UnkMotion1_Anim, [R(item_gobj, "HSD_GObj")], i, itPeachturnip_UnkMotion1_Anim(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     decrease_lifetimer(item_gobj)
 }
 
@@ -291,6 +295,7 @@ pub unsafe extern "C" fn itPeachturnip_UnkMotion1_Anim(item_gobj: *mut Item_GObj
 pub unsafe extern "C" fn itPeachturnip_UnkMotion1_Phys(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0xAC35D046u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itPeachturnip_UnkMotion1_Phys");
+    melee_core::referee_native!(itPeachturnip_UnkMotion1_Phys, [R(item_gobj, "HSD_GObj")], v, itPeachturnip_UnkMotion1_Phys(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r4 = (*GET_ITEM(item_gobj)).xCC_item_attr;
     ext::it_80272860(item_gobj, (*temp_r4).x10_fall_speed, (*temp_r4).x14_fall_speed_max);
 }
@@ -314,6 +319,7 @@ pub unsafe extern "C" fn itPeachTurnip_Logic56_Thrown(item_gobj: *mut Item_GObj)
 pub unsafe extern "C" fn itPeachturnip_UnkMotion3_Anim(item_gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0xAE10C4D1u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itPeachturnip_UnkMotion3_Anim");
+    melee_core::referee_native!(itPeachturnip_UnkMotion3_Anim, [R(item_gobj, "HSD_GObj")], i, itPeachturnip_UnkMotion3_Anim(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     decrease_lifetimer(item_gobj)
 }
 
@@ -322,6 +328,7 @@ pub unsafe extern "C" fn itPeachturnip_UnkMotion3_Anim(item_gobj: *mut Item_GObj
 pub unsafe extern "C" fn itPeachturnip_UnkMotion3_Phys(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0x5C36BC7Cu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itPeachturnip_UnkMotion3_Phys");
+    melee_core::referee_native!(itPeachturnip_UnkMotion3_Phys, [R(item_gobj, "HSD_GObj")], v, itPeachturnip_UnkMotion3_Phys(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     // Item_ApplyFallingPhysics(item_gobj)
     let attrs = (*GET_ITEM(item_gobj)).xCC_item_attr;
     ext::it_80272860(item_gobj, (*attrs).x10_fall_speed, (*attrs).x14_fall_speed_max);
@@ -332,6 +339,7 @@ pub unsafe extern "C" fn itPeachturnip_UnkMotion3_Phys(item_gobj: *mut Item_GObj
 pub unsafe extern "C" fn itPeachturnip_UnkMotion3_Coll(item_gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x663B50F6u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itPeachturnip_UnkMotion3_Coll");
+    melee_core::referee_native!(itPeachturnip_UnkMotion3_Coll, [R(item_gobj, "HSD_GObj")], i, itPeachturnip_UnkMotion3_Coll(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let first_check: i32 = 0xE;
     let second_check: i32 = 0x3;
 

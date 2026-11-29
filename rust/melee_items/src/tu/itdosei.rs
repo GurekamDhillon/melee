@@ -212,6 +212,7 @@ pub unsafe extern "C" fn itDosei_Logic7_Spawned(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itDosei_80281390(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xFCFBCF75u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_80281390");
+    melee_core::referee_native!(itDosei_80281390, [R(gobj, "HSD_GObj")], v, itDosei_80281390(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     itResetVelocity(ip);
     ext::Item_80268E5C(gobj, 0, 3);
@@ -224,6 +225,7 @@ pub unsafe extern "C" fn itDosei_80281390(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itDosei_UnkMotion0_Anim(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0xDCEEB8F8u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion0_Anim");
+    melee_core::referee_native!(itDosei_UnkMotion0_Anim, [R(gobj, "HSD_GObj")], i, itDosei_UnkMotion0_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
 
     (*ip).xDD4_itemVar.dosei.xDE4 = (*ip).pos;
@@ -247,6 +249,7 @@ pub unsafe extern "C" fn itDosei_UnkMotion0_Phys(_gobj: *mut HSD_GObj) { core::h
 pub unsafe extern "C" fn itDosei_UnkMotion0_Coll(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x8967714Fu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion0_Coll");
+    melee_core::referee_native!(itDosei_UnkMotion0_Coll, [R(gobj, "HSD_GObj")], i, itDosei_UnkMotion0_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026D62C(gobj, Some(itDosei_80282074));
     ext::it_80276CB8(gobj);
     false
@@ -257,6 +260,7 @@ pub unsafe extern "C" fn itDosei_UnkMotion0_Coll(gobj: *mut HSD_GObj) -> bool {
 pub unsafe extern "C" fn itDosei_80281734(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xC1A144DFu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_80281734");
+    melee_core::referee_native!(itDosei_80281734, [R(gobj, "HSD_GObj")], v, itDosei_80281734(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     if (*ip).facing_dir == 1.0 {
         if (*ip).xDD4_itemVar.dosei.xDF8.x < 0.0 {
@@ -278,6 +282,7 @@ pub unsafe extern "C" fn itDosei_80281734(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itDosei_802817A0(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xD213A231u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_802817A0");
+    melee_core::referee_native!(itDosei_802817A0, [R(gobj, "HSD_GObj")], v, itDosei_802817A0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     let jobj = jobj_of(gobj);
     let attr = attrs_of(ip);
@@ -303,6 +308,7 @@ pub unsafe extern "C" fn itDosei_802817A0(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itDosei_UnkMotion1_Anim(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x7428C539u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion1_Anim");
+    melee_core::referee_native!(itDosei_UnkMotion1_Anim, [R(gobj, "HSD_GObj")], i, itDosei_UnkMotion1_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     (*ip).xDD4_itemVar.dosei.xDE4 = (*ip).pos;
     let ip2 = item_of(gobj);
@@ -322,6 +328,7 @@ pub unsafe extern "C" fn itDosei_UnkMotion1_Anim(gobj: *mut HSD_GObj) -> bool {
 pub unsafe extern "C" fn itDosei_UnkMotion1_Phys(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x3200B734u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion1_Phys");
+    melee_core::referee_native!(itDosei_UnkMotion1_Phys, [R(gobj, "HSD_GObj")], v, itDosei_UnkMotion1_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     let attr = attrs_of(ip);
     let v = attr.unk8 * (*ip).x5D0_animFrameSpeed;
@@ -333,6 +340,7 @@ pub unsafe extern "C" fn itDosei_UnkMotion1_Phys(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itDosei_UnkMotion1_Coll(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0xC2C58A7Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion1_Coll");
+    melee_core::referee_native!(itDosei_UnkMotion1_Coll, [R(gobj, "HSD_GObj")], i, itDosei_UnkMotion1_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
 
     if ext::it_8026D8A4(gobj, Some(itDosei_80281C6C)) != 0 {
@@ -371,6 +379,7 @@ pub unsafe extern "C" fn itDosei_UnkMotion1_Coll(gobj: *mut HSD_GObj) -> bool {
 pub unsafe extern "C" fn itDosei_80281C6C(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x6E802CFFu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_80281C6C");
+    melee_core::referee_native!(itDosei_80281C6C, [R(gobj, "HSD_GObj")], v, itDosei_80281C6C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     (*ip).xDD4_itemVar.dosei.xDD8 = 0;
     (*ip).pos = (*ip).xDD4_itemVar.dosei.xDE4;
@@ -387,6 +396,7 @@ pub unsafe extern "C" fn itDosei_80281C6C(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itDosei_UnkMotion2_Anim(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x27326522u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion2_Anim");
+    melee_core::referee_native!(itDosei_UnkMotion2_Anim, [R(gobj, "HSD_GObj")], i, itDosei_UnkMotion2_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     (*ip).xDD4_itemVar.dosei.xDE4 = (*ip).pos;
     if ext::it_80272C6C(gobj) == 0 {
@@ -431,6 +441,7 @@ pub unsafe fn itDosei_SetupWalk_FC(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itDosei_UnkMotion2_Coll(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x73560815u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion2_Coll");
+    melee_core::referee_native!(itDosei_UnkMotion2_Coll, [R(gobj, "HSD_GObj")], i, itDosei_UnkMotion2_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     ext::it_8026D62C(gobj, Some(itDosei_80282074));
     if (*ip).xDD4_itemVar.dosei.xDD8 == 2 {
@@ -445,6 +456,7 @@ pub unsafe extern "C" fn itDosei_UnkMotion2_Coll(gobj: *mut HSD_GObj) -> bool {
 pub unsafe extern "C" fn itDosei_80282074(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x3404E9F5u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_80282074");
+    melee_core::referee_native!(itDosei_80282074, [R(gobj, "HSD_GObj")], v, itDosei_80282074(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     ext::Item_80268E5C(gobj, 3, 3);
     itDosei_SetSpeed(gobj, ip, 1.0);
@@ -456,6 +468,7 @@ pub unsafe extern "C" fn itDosei_80282074(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itDosei_UnkMotion3_Anim(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0xA75E9F3Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion3_Anim");
+    melee_core::referee_native!(itDosei_UnkMotion3_Anim, [R(gobj, "HSD_GObj")], i, itDosei_UnkMotion3_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     (*ip).xDD4_itemVar.dosei.xDE4 = (*ip).pos;
     if ext::it_80272C6C(gobj) == 0 {
@@ -469,6 +482,7 @@ pub unsafe extern "C" fn itDosei_UnkMotion3_Anim(gobj: *mut HSD_GObj) -> bool {
 pub unsafe extern "C" fn itDosei_UnkMotion3_Phys(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x731781DEu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion3_Phys");
+    melee_core::referee_native!(itDosei_UnkMotion3_Phys, [R(gobj, "HSD_GObj")], v, itDosei_UnkMotion3_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     let attrs = &*(*ip).xCC_item_attr;
     ext::it_80272860(gobj, attrs.x10_fall_speed, attrs.x14_fall_speed_max);
@@ -479,6 +493,7 @@ pub unsafe extern "C" fn itDosei_UnkMotion3_Phys(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itDosei_UnkMotion5_Coll(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x5D44ADC2u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion5_Coll");
+    melee_core::referee_native!(itDosei_UnkMotion5_Coll, [R(gobj, "HSD_GObj")], i, itDosei_UnkMotion5_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026E15C(gobj, Some(itDosei_802817A0));
     false
 }
@@ -537,6 +552,7 @@ pub unsafe fn itDosei_UnkMotion4_GetAttrs(ip: *mut Item) -> *mut itDoseiAttribut
 pub unsafe extern "C" fn itDosei_UnkMotion4_Anim(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0xC631E7A4u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion4_Anim");
+    melee_core::referee_native!(itDosei_UnkMotion4_Anim, [R(gobj, "HSD_GObj")], i, itDosei_UnkMotion4_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     if ext::it_80272C6C(gobj) == 0 {
         let ip = item_of(gobj);
         let jobj = jobj_of(gobj);
@@ -616,6 +632,7 @@ pub unsafe extern "C" fn itDosei_Logic7_Thrown(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itDosei_UnkMotion5_Anim(_gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0xABE126B5u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion5_Anim");
+    melee_core::referee_native!(itDosei_UnkMotion5_Anim, [R(_gobj, "HSD_GObj")], i, itDosei_UnkMotion5_Anim(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     false
 }
 
@@ -624,6 +641,7 @@ pub unsafe extern "C" fn itDosei_UnkMotion5_Anim(_gobj: *mut HSD_GObj) -> bool {
 pub unsafe extern "C" fn itDosei_UnkMotion5_Phys(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xE41EDCC0u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion5_Phys");
+    melee_core::referee_native!(itDosei_UnkMotion5_Phys, [R(gobj, "HSD_GObj")], v, itDosei_UnkMotion5_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     Item_ApplyFallingPhysics(gobj);
 }
 
@@ -646,6 +664,7 @@ pub unsafe extern "C" fn itDosei_Logic7_EnteredAir(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itDosei_UnkMotion6_Anim(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0xD426421Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion6_Anim");
+    melee_core::referee_native!(itDosei_UnkMotion6_Anim, [R(gobj, "HSD_GObj")], i, itDosei_UnkMotion6_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     (*ip).xDD4_itemVar.dosei.xDE4 = (*ip).pos;
     false
@@ -660,6 +679,7 @@ pub unsafe extern "C" fn itDosei_UnkMotion6_Phys(_gobj: *mut HSD_GObj) { core::h
 pub unsafe extern "C" fn itDosei_UnkMotion6_Coll(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x853B5DF9u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion6_Coll");
+    melee_core::referee_native!(itDosei_UnkMotion6_Coll, [R(gobj, "HSD_GObj")], i, itDosei_UnkMotion6_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     (*ip).xDD4_itemVar.dosei.xDF8 = (*ip).x378_itemColl.floor.normal;
     ext::it_8026E8C4(gobj, Some(itDosei_80281734), Some(itDosei_80282074));
@@ -671,6 +691,7 @@ pub unsafe extern "C" fn itDosei_UnkMotion6_Coll(gobj: *mut HSD_GObj) -> bool {
 pub unsafe extern "C" fn itDosei_80282BFC(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xDB621193u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_80282BFC");
+    melee_core::referee_native!(itDosei_80282BFC, [R(gobj, "HSD_GObj")], v, itDosei_80282BFC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     ext::Item_80268E5C(gobj, 8, 3);
     let jobj = jobj_of(gobj);
@@ -684,6 +705,7 @@ pub unsafe extern "C" fn itDosei_80282BFC(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itDosei_UnkMotion8_Anim(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0xF09B0A60u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion8_Anim");
+    melee_core::referee_native!(itDosei_UnkMotion8_Anim, [R(gobj, "HSD_GObj")], i, itDosei_UnkMotion8_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     (*ip).xDD4_itemVar.dosei.xDE4 = (*ip).pos;
     false
@@ -694,6 +716,7 @@ pub unsafe extern "C" fn itDosei_UnkMotion8_Anim(gobj: *mut HSD_GObj) -> bool {
 pub unsafe extern "C" fn itDosei_UnkMotion8_Phys(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x43DB76F5u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion8_Phys");
+    melee_core::referee_native!(itDosei_UnkMotion8_Phys, [R(gobj, "HSD_GObj")], v, itDosei_UnkMotion8_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     let attrs = &*(*ip).xCC_item_attr;
     ext::it_80272860(gobj, attrs.x10_fall_speed, attrs.x14_fall_speed_max);
@@ -704,6 +727,7 @@ pub unsafe extern "C" fn itDosei_UnkMotion8_Phys(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itDosei_UnkMotion8_Coll(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0xE21890F7u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion8_Coll");
+    melee_core::referee_native!(itDosei_UnkMotion8_Coll, [R(gobj, "HSD_GObj")], i, itDosei_UnkMotion8_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026E15C(gobj, Some(itDosei_80282CD4));
     false
 }
@@ -713,6 +737,7 @@ pub unsafe extern "C" fn itDosei_UnkMotion8_Coll(gobj: *mut HSD_GObj) -> bool {
 pub unsafe extern "C" fn itDosei_80282CD4(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x3A074723u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_80282CD4");
+    melee_core::referee_native!(itDosei_80282CD4, [R(gobj, "HSD_GObj")], v, itDosei_80282CD4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     itResetVelocity(ip);
     ext::it_802762B0(ip);
@@ -728,6 +753,7 @@ pub unsafe extern "C" fn itDosei_80282CD4(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itDosei_UnkMotion7_Anim(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x217A5687u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion7_Anim");
+    melee_core::referee_native!(itDosei_UnkMotion7_Anim, [R(gobj, "HSD_GObj")], i, itDosei_UnkMotion7_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     (*ip).xDD4_itemVar.dosei.xDE4 = (*ip).pos;
 
@@ -749,6 +775,7 @@ pub unsafe extern "C" fn itDosei_UnkMotion7_Phys(_gobj: *mut HSD_GObj) { core::h
 pub unsafe extern "C" fn itDosei_UnkMotion7_Coll(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x92876790u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion7_Coll");
+    melee_core::referee_native!(itDosei_UnkMotion7_Coll, [R(gobj, "HSD_GObj")], i, itDosei_UnkMotion7_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026D62C(gobj, Some(itDosei_80282BFC));
     ext::it_80276CB8(gobj);
     false
@@ -757,6 +784,7 @@ pub unsafe extern "C" fn itDosei_UnkMotion7_Coll(gobj: *mut HSD_GObj) -> bool {
 /// `itDosei_80282DE4` (static): start the half-turn of the roll (motion 9).
 pub unsafe fn itDosei_80282DE4(gobj: *mut HSD_GObj) {
     melee_core::ct!("itDosei_80282DE4");
+    melee_core::referee_native!(itDosei_80282DE4, [R(gobj, "HSD_GObj")], v, itDosei_80282DE4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     let jobj = jobj_of(gobj);
 
@@ -784,6 +812,7 @@ pub unsafe fn itDosei_80282DE4(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itDosei_UnkMotion9_Anim(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0xE691C041u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion9_Anim");
+    melee_core::referee_native!(itDosei_UnkMotion9_Anim, [R(gobj, "HSD_GObj")], i, itDosei_UnkMotion9_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     let attr = attrs_of(ip);
 
@@ -815,6 +844,7 @@ pub unsafe extern "C" fn itDosei_UnkMotion9_Phys(_gobj: *mut HSD_GObj) { core::h
 pub unsafe extern "C" fn itDosei_UnkMotion9_Coll(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x5EBA54A6u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion9_Coll");
+    melee_core::referee_native!(itDosei_UnkMotion9_Coll, [R(gobj, "HSD_GObj")], i, itDosei_UnkMotion9_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     ext::it_8026D62C(gobj, Some(itDosei_80282074));
     if (*ip).xDD4_itemVar.dosei.xDD8 == 2 {
@@ -831,6 +861,7 @@ pub unsafe extern "C" fn itDosei_UnkMotion9_Coll(gobj: *mut HSD_GObj) -> bool {
 pub unsafe extern "C" fn itDosei_UnkMotion10_Anim(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x9C01BC5Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion10_Anim");
+    melee_core::referee_native!(itDosei_UnkMotion10_Anim, [R(gobj, "HSD_GObj")], i, itDosei_UnkMotion10_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     (*ip).xDD4_itemVar.dosei.xDE4 = (*ip).pos;
     let jobj = jobj_of(gobj);
@@ -848,6 +879,7 @@ pub unsafe extern "C" fn itDosei_UnkMotion10_Phys(_gobj: *mut HSD_GObj) { core::
 pub unsafe extern "C" fn itDosei_UnkMotion10_Coll(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x08C2314Cu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion10_Coll");
+    melee_core::referee_native!(itDosei_UnkMotion10_Coll, [R(gobj, "HSD_GObj")], i, itDosei_UnkMotion10_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026E8C4(gobj, Some(itDosei_80282CD4), Some(itDosei_80282BFC));
     false
 }
@@ -888,6 +920,7 @@ pub unsafe extern "C" fn itDosei_Logic7_DmgReceived(gobj: *mut HSD_GObj) -> i32 
 pub unsafe extern "C" fn itDosei_UnkMotion11_Anim(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0xF79F7142u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion11_Anim");
+    melee_core::referee_native!(itDosei_UnkMotion11_Anim, [R(gobj, "HSD_GObj")], i, itDosei_UnkMotion11_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     (*ip).xDD4_itemVar.dosei.xDE4 = (*ip).pos;
     if ext::it_80272C6C(gobj) == 0 {
@@ -901,6 +934,7 @@ pub unsafe extern "C" fn itDosei_UnkMotion11_Anim(gobj: *mut HSD_GObj) -> bool {
 pub unsafe extern "C" fn itDosei_UnkMotion11_Phys(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xD4A840DFu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion11_Phys");
+    melee_core::referee_native!(itDosei_UnkMotion11_Phys, [R(gobj, "HSD_GObj")], v, itDosei_UnkMotion11_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     let attrs = &*(*ip).xCC_item_attr;
     ext::it_80272860(gobj, attrs.x10_fall_speed, attrs.x14_fall_speed_max);
@@ -911,6 +945,7 @@ pub unsafe extern "C" fn itDosei_UnkMotion11_Phys(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itDosei_UnkMotion11_Coll(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x463BEA35u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDosei_UnkMotion11_Coll");
+    melee_core::referee_native!(itDosei_UnkMotion11_Coll, [R(gobj, "HSD_GObj")], i, itDosei_UnkMotion11_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026E15C(gobj, Some(itDosei_80281390));
     false
 }

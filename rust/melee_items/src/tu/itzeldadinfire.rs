@@ -165,6 +165,7 @@ pub unsafe extern "C" fn itZeldaDinFire_GetOwner(gobj: *mut Item_GObj) -> *mut F
 pub unsafe extern "C" fn it_802C3AFC(gobj: *mut Item_GObj, cd: *mut CollData) -> bool {
     core::hint::black_box(0x240FACB1u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C3AFC");
+    melee_core::referee_native!(it_802C3AFC, [R(gobj, "HSD_GObj"), R(cd, "CollData")], i, it_802C3AFC(gobj, cd)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let mut ret = false;
     ext::it_8026DA08(gobj);
@@ -247,6 +248,7 @@ pub unsafe extern "C" fn itZeldaDinFire_Logic65_Destroyed(gobj: *mut Item_GObj) 
 pub unsafe extern "C" fn it_802C3D44(gobj: *mut Item_GObj) {
     core::hint::black_box(0xFB1FE02Du32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C3D44");
+    melee_core::referee_native!(it_802C3D44, [R(gobj, "HSD_GObj")], v, it_802C3D44(gobj)); // referee: entry hook (gen_entry_hooks.py)
     if !gobj.is_null() {
         let ip = GET_ITEM(gobj);
         if !ip.is_null() {
@@ -261,6 +263,7 @@ pub unsafe extern "C" fn it_802C3D44(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802C3D74(gobj: *mut Item_GObj) {
     core::hint::black_box(0xF9221B9Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C3D74");
+    melee_core::referee_native!(it_802C3D74, [R(gobj, "HSD_GObj")], v, it_802C3D74(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let jobj = GET_JOBJ(gobj);
     let attrs = (*(*ip).xC4_article_data).x4_specialAttributes as *mut ItZeldaDinFire_ItemVars;
@@ -306,6 +309,7 @@ unsafe fn itZeldadinfire_UnkMotion0_Anim_inline(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itZeldadinfire_UnkMotion0_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x011787A2u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itZeldadinfire_UnkMotion0_Anim");
+    melee_core::referee_native!(itZeldadinfire_UnkMotion0_Anim, [R(gobj, "HSD_GObj")], i, itZeldadinfire_UnkMotion0_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let jobj = GET_JOBJ(gobj);
     let attrs = (*(*ip).xC4_article_data).x4_specialAttributes as *mut ItZeldaDinFire_ItemVars;
@@ -337,6 +341,7 @@ pub unsafe extern "C" fn itZeldadinfire_UnkMotion0_Anim(gobj: *mut Item_GObj) ->
 pub unsafe extern "C" fn itZeldadinfire_UnkMotion1_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x8143C1BBu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itZeldadinfire_UnkMotion1_Anim");
+    melee_core::referee_native!(itZeldadinfire_UnkMotion1_Anim, [R(gobj, "HSD_GObj")], i, itZeldadinfire_UnkMotion1_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let jobj = GET_JOBJ(gobj);
     let attrs = (*(*ip).xC4_article_data).x4_specialAttributes as *mut ItZeldaDinFire_ItemVars;
@@ -370,6 +375,7 @@ pub unsafe extern "C" fn itZeldadinfire_UnkMotion1_Anim(gobj: *mut Item_GObj) ->
 pub unsafe extern "C" fn itZeldadinfire_UnkMotion0_Phys(gobj: *mut Item_GObj) {
     core::hint::black_box(0xDBA7813Fu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itZeldadinfire_UnkMotion0_Phys");
+    melee_core::referee_native!(itZeldadinfire_UnkMotion0_Phys, [R(gobj, "HSD_GObj")], v, itZeldadinfire_UnkMotion0_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attrs = (*(*ip).xC4_article_data).x4_specialAttributes as *mut ItZeldaDinFire_ItemVars;
     let mut f1: f32 = 0.0;
@@ -405,6 +411,7 @@ pub unsafe extern "C" fn itZeldadinfire_UnkMotion0_Phys(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itZeldadinfire_UnkMotion1_Phys(gobj: *mut Item_GObj) {
     core::hint::black_box(0x4CFCA45Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itZeldadinfire_UnkMotion1_Phys");
+    melee_core::referee_native!(itZeldadinfire_UnkMotion1_Phys, [R(gobj, "HSD_GObj")], v, itZeldadinfire_UnkMotion1_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     itResetVelocity(ip);
 }
@@ -413,6 +420,7 @@ pub unsafe extern "C" fn itZeldadinfire_UnkMotion1_Phys(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itZeldadinfire_UnkMotion0_Coll(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x4D3B2A95u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itZeldadinfire_UnkMotion0_Coll");
+    melee_core::referee_native!(itZeldadinfire_UnkMotion0_Coll, [R(gobj, "HSD_GObj")], i, itZeldadinfire_UnkMotion0_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     if it_802C3AFC(gobj, &mut (*ip).x378_itemColl) {
         itZeldadinfire_UnkMotion0_Anim_inline(gobj);
@@ -424,6 +432,7 @@ pub unsafe extern "C" fn itZeldadinfire_UnkMotion0_Coll(gobj: *mut Item_GObj) ->
 pub unsafe extern "C" fn itZeldadinfire_UnkMotion1_Coll(_gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0xD23D18ACu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itZeldadinfire_UnkMotion1_Coll");
+    melee_core::referee_native!(itZeldadinfire_UnkMotion1_Coll, [R(_gobj, "HSD_GObj")], i, itZeldadinfire_UnkMotion1_Coll(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     false
 }
 

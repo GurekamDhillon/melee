@@ -290,6 +290,7 @@ pub static it_804D51C8: [ItCmd; 2] = [Some(it_80279AF0), Some(it_80279B10)];
 pub unsafe extern "C" fn it_80278F2C(item_gobj: *mut Item_GObj, cmd: *mut CommandInfo) {
     core::hint::black_box(0x40A09D31u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_80278F2C");
+    melee_core::referee_native!(it_80278F2C, [R(item_gobj, "HSD_GObj"), R(cmd, "CommandInfo")], v, it_80278F2C(item_gobj, cmd)); // referee: entry hook (gen_entry_hooks.py)
     let mut sp20 = Vec { x: 0.0, y: 0.0, z: 0.0 };
     let mut sp14 = Vec { x: 0.0, y: 0.0, z: 0.0 };
     let mut arg2: i32 = rd_u16((*cmd).anon_8.u, 0) as i32;
@@ -315,6 +316,7 @@ pub unsafe extern "C" fn it_80278F2C(item_gobj: *mut Item_GObj, cmd: *mut Comman
 pub unsafe extern "C" fn it_802790C0(item_gobj: *mut Item_GObj, cmd: *mut CommandInfo) {
     core::hint::black_box(0x2B5234B2u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802790C0");
+    melee_core::referee_native!(it_802790C0, [R(item_gobj, "HSD_GObj"), R(cmd, "CommandInfo")], v, it_802790C0(item_gobj, cmd)); // referee: entry hook (gen_entry_hooks.py)
     let item = item_of(item_gobj);
     let u = (*cmd).anon_8.u;
     let hitbox_idx = (*u).it_create_hitbox_0.id();
@@ -402,6 +404,7 @@ pub unsafe extern "C" fn it_802790C0(item_gobj: *mut Item_GObj, cmd: *mut Comman
 pub unsafe extern "C" fn it_80279544(item_gobj: *mut Item_GObj, cmd: *mut CommandInfo) {
     core::hint::black_box(0x7D47834Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_80279544");
+    melee_core::referee_native!(it_80279544, [R(item_gobj, "HSD_GObj"), R(cmd, "CommandInfo")], v, it_80279544(item_gobj, cmd)); // referee: entry hook (gen_entry_hooks.py)
     let item = item_of(item_gobj);
     let hit = &raw mut (*item).x5D4_hitboxes[(*(*cmd).anon_8.u).set_hitbox_damage.idx() as usize].hit;
     let val = (rd_u16((*cmd).anon_8.u, 1) & 0x1FFF) as u32;
@@ -414,6 +417,7 @@ pub unsafe extern "C" fn it_80279544(item_gobj: *mut Item_GObj, cmd: *mut Comman
 pub unsafe extern "C" fn it_802795EC(item_gobj: *mut Item_GObj, cmd: *mut CommandInfo) {
     core::hint::black_box(0x6FD2EC1Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802795EC");
+    melee_core::referee_native!(it_802795EC, [R(item_gobj, "HSD_GObj"), R(cmd, "CommandInfo")], v, it_802795EC(item_gobj, cmd)); // referee: entry hook (gen_entry_hooks.py)
     let idx = (*(*cmd).anon_8.u).set_hitbox_scale.idx() as i32;
     let item = item_of(item_gobj);
     let hit = &raw mut (*item).x5D4_hitboxes[idx as usize].hit;
@@ -428,6 +432,7 @@ pub unsafe extern "C" fn it_802795EC(item_gobj: *mut Item_GObj, cmd: *mut Comman
 pub unsafe extern "C" fn it_80279680(item_gobj: *mut Item_GObj, cmd: *mut CommandInfo) {
     core::hint::black_box(0x92BA0077u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_80279680");
+    melee_core::referee_native!(it_80279680, [R(item_gobj, "HSD_GObj"), R(cmd, "CommandInfo")], v, it_80279680(item_gobj, cmd)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_80272560(item_gobj, (*(*cmd).anon_8.u).set_throw_flags.hit_idx() as i32);
     next_cmd(cmd);
 }
@@ -437,6 +442,7 @@ pub unsafe extern "C" fn it_80279680(item_gobj: *mut Item_GObj, cmd: *mut Comman
 pub unsafe extern "C" fn it_802796C4(item_gobj: *mut Item_GObj, cmd: *mut CommandInfo) {
     core::hint::black_box(0x0BD876D8u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802796C4");
+    melee_core::referee_native!(it_802796C4, [R(item_gobj, "HSD_GObj"), R(cmd, "CommandInfo")], v, it_802796C4(item_gobj, cmd)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_802725D4(item_gobj);
     next_cmd(cmd);
 }
@@ -446,6 +452,7 @@ pub unsafe extern "C" fn it_802796C4(item_gobj: *mut Item_GObj, cmd: *mut Comman
 pub unsafe extern "C" fn it_802796FC(item_gobj: *mut Item_GObj, cmd: *mut CommandInfo) {
     core::hint::black_box(0x8AD0F000u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802796FC");
+    melee_core::referee_native!(it_802796FC, [R(item_gobj, "HSD_GObj"), R(cmd, "CommandInfo")], v, it_802796FC(item_gobj, cmd)); // referee: entry hook (gen_entry_hooks.py)
     (*item_of(item_gobj)).xDAC_itcmd_var0 = (*(*cmd).anon_8.u).set_throw_flags.hit_idx();
     next_cmd(cmd);
 }
@@ -455,6 +462,7 @@ pub unsafe extern "C" fn it_802796FC(item_gobj: *mut Item_GObj, cmd: *mut Comman
 pub unsafe extern "C" fn it_80279720(item_gobj: *mut Item_GObj, cmd: *mut CommandInfo) {
     core::hint::black_box(0x901452F6u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_80279720");
+    melee_core::referee_native!(it_80279720, [R(item_gobj, "HSD_GObj"), R(cmd, "CommandInfo")], v, it_80279720(item_gobj, cmd)); // referee: entry hook (gen_entry_hooks.py)
     crate::itkinds14::it_80279720(&mut *item_of(item_gobj), &mut *cmd);
 }
 
@@ -463,6 +471,7 @@ pub unsafe extern "C" fn it_80279720(item_gobj: *mut Item_GObj, cmd: *mut Comman
 pub unsafe extern "C" fn it_80279744(item_gobj: *mut Item_GObj, cmd: *mut CommandInfo) {
     core::hint::black_box(0x9005486Cu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_80279744");
+    melee_core::referee_native!(it_80279744, [R(item_gobj, "HSD_GObj"), R(cmd, "CommandInfo")], v, it_80279744(item_gobj, cmd)); // referee: entry hook (gen_entry_hooks.py)
     crate::itkinds14::it_80279744(&mut *item_of(item_gobj), &mut *cmd);
 }
 
@@ -471,6 +480,7 @@ pub unsafe extern "C" fn it_80279744(item_gobj: *mut Item_GObj, cmd: *mut Comman
 pub unsafe extern "C" fn it_80279768(item_gobj: *mut Item_GObj, cmd: *mut CommandInfo) {
     core::hint::black_box(0xA009DECAu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_80279768");
+    melee_core::referee_native!(it_80279768, [R(item_gobj, "HSD_GObj"), R(cmd, "CommandInfo")], v, it_80279768(item_gobj, cmd)); // referee: entry hook (gen_entry_hooks.py)
     crate::itkinds14::it_80279768(&mut *item_of(item_gobj), &mut *cmd);
 }
 
@@ -480,6 +490,7 @@ pub unsafe extern "C" fn it_80279768(item_gobj: *mut Item_GObj, cmd: *mut Comman
 pub unsafe extern "C" fn it_8027978C(item_gobj: *mut Item_GObj, cmd: *mut CommandInfo) {
     core::hint::black_box(0x87234F55u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8027978C");
+    melee_core::referee_native!(it_8027978C, [R(item_gobj, "HSD_GObj"), R(cmd, "CommandInfo")], v, it_8027978C(item_gobj, cmd)); // referee: entry hook (gen_entry_hooks.py)
     let item = item_of(item_gobj);
     let ptr = (*cmd).anon_8.u as *const itAnimlistCmdUnk;
     let opcode = (*ptr).opcode() as i32;
@@ -513,6 +524,7 @@ pub unsafe extern "C" fn it_8027978C(item_gobj: *mut Item_GObj, cmd: *mut Comman
 pub unsafe extern "C" fn it_80279888(item_gobj: *mut Item_GObj, cmd: *mut CommandInfo) {
     core::hint::black_box(0xC58F6591u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_80279888");
+    melee_core::referee_native!(it_80279888, [R(item_gobj, "HSD_GObj"), R(cmd, "CommandInfo")], v, it_80279888(item_gobj, cmd)); // referee: entry hook (gen_entry_hooks.py)
     let w = &(*(*cmd).anon_8.u).unk33;
     ext::it_80273598(item_gobj, w.unk0() as i32, w.unk1() as i32);
     next_cmd(cmd);
@@ -523,6 +535,7 @@ pub unsafe extern "C" fn it_80279888(item_gobj: *mut Item_GObj, cmd: *mut Comman
 pub unsafe extern "C" fn it_802798D4(item_gobj: *mut Item_GObj, cmd: *mut CommandInfo) {
     core::hint::black_box(0xC22435A9u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802798D4");
+    melee_core::referee_native!(it_802798D4, [R(item_gobj, "HSD_GObj"), R(cmd, "CommandInfo")], v, it_802798D4(item_gobj, cmd)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_80273600(item_gobj);
     next_cmd(cmd);
 }
@@ -532,6 +545,7 @@ pub unsafe extern "C" fn it_802798D4(item_gobj: *mut Item_GObj, cmd: *mut Comman
 pub unsafe extern "C" fn it_8027990C(item_gobj: *mut Item_GObj, cmd: *mut CommandInfo) {
     core::hint::black_box(0xDE0C74D3u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8027990C");
+    melee_core::referee_native!(it_8027990C, [R(item_gobj, "HSD_GObj"), R(cmd, "CommandInfo")], v, it_8027990C(item_gobj, cmd)); // referee: entry hook (gen_entry_hooks.py)
     let w = &(*(*cmd).anon_8.u).unk33;
     ext::it_80273648(item_gobj, w.unk0() as i32, w.unk1() as i32);
     next_cmd(cmd);
@@ -542,6 +556,7 @@ pub unsafe extern "C" fn it_8027990C(item_gobj: *mut Item_GObj, cmd: *mut Comman
 pub unsafe extern "C" fn it_80279958(item_gobj: *mut Item_GObj, cmd: *mut CommandInfo) {
     core::hint::black_box(0x5504E163u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_80279958");
+    melee_core::referee_native!(it_80279958, [R(item_gobj, "HSD_GObj"), R(cmd, "CommandInfo")], v, it_80279958(item_gobj, cmd)); // referee: entry hook (gen_entry_hooks.py)
     let it = item_of(item_gobj);
     let w = &(*(*cmd).anon_8.u).unk13;
     it_80279B88(it, w.unk1() as i32, w.unk2() as i32);
@@ -553,6 +568,7 @@ pub unsafe extern "C" fn it_80279958(item_gobj: *mut Item_GObj, cmd: *mut Comman
 pub unsafe extern "C" fn it_802799A8(item_gobj: *mut Item_GObj, cmd: *mut CommandInfo) {
     core::hint::black_box(0x5D368AC7u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802799A8");
+    melee_core::referee_native!(it_802799A8, [R(item_gobj, "HSD_GObj"), R(cmd, "CommandInfo")], v, it_802799A8(item_gobj, cmd)); // referee: entry hook (gen_entry_hooks.py)
     it_80279BBC(item_of(item_gobj));
     next_cmd(cmd);
 }
@@ -562,6 +578,7 @@ pub unsafe extern "C" fn it_802799A8(item_gobj: *mut Item_GObj, cmd: *mut Comman
 pub unsafe extern "C" fn it_802799E4(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0x612C03B7u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802799E4");
+    melee_core::referee_native!(it_802799E4, [R(item_gobj, "HSD_GObj")], v, it_802799E4(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = item_of(item_gobj);
     let cmd = &raw mut (*item).x524_cmd;
 
@@ -602,6 +619,7 @@ pub unsafe extern "C" fn it_802799E4(item_gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_80279AF0(item_gobj: *mut Item_GObj, cmd: *mut CommandInfo) {
     core::hint::black_box(0xAD9BC698u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_80279AF0");
+    melee_core::referee_native!(it_80279AF0, [R(item_gobj, "HSD_GObj"), R(cmd, "CommandInfo")], v, it_80279AF0(item_gobj, cmd)); // referee: entry hook (gen_entry_hooks.py)
     it_80278F2C(item_gobj, cmd);
 }
 
@@ -610,6 +628,7 @@ pub unsafe extern "C" fn it_80279AF0(item_gobj: *mut Item_GObj, cmd: *mut Comman
 pub unsafe extern "C" fn it_80279B10(item_gobj: *mut Item_GObj, cmd: *mut CommandInfo) {
     core::hint::black_box(0x4C4AE86Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_80279B10");
+    melee_core::referee_native!(it_80279B10, [R(item_gobj, "HSD_GObj"), R(cmd, "CommandInfo")], v, it_80279B10(item_gobj, cmd)); // referee: entry hook (gen_entry_hooks.py)
     it_8027978C(item_gobj, cmd);
 }
 
@@ -618,6 +637,7 @@ pub unsafe extern "C" fn it_80279B10(item_gobj: *mut Item_GObj, cmd: *mut Comman
 pub unsafe extern "C" fn fn_80279B30(item_gobj: *mut Item_GObj, cmd: *mut CommandInfo, arg2: i32) {
     core::hint::black_box(0x39B33C7Fu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("fn_80279B30");
+    melee_core::referee_native!(fn_80279B30, [R(item_gobj, "HSD_GObj"), R(cmd, "CommandInfo"), I(arg2)], v, fn_80279B30(item_gobj, cmd, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let idx = arg2.wrapping_sub(21);
     (it_804D51C8[idx as usize].unwrap())(item_gobj, cmd);
 }
@@ -627,6 +647,7 @@ pub unsafe extern "C" fn fn_80279B30(item_gobj: *mut Item_GObj, cmd: *mut Comman
 pub unsafe extern "C" fn it_80279B64(item: *mut Item) {
     core::hint::black_box(0xBA525159u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_80279B64");
+    melee_core::referee_native!(it_80279B64, [R(item, "Item")], v, it_80279B64(item)); // referee: entry hook (gen_entry_hooks.py)
     ext::lb_80014498(&raw mut (*item).x548_colorOverlay);
 }
 
@@ -635,6 +656,7 @@ pub unsafe extern "C" fn it_80279B64(item: *mut Item) {
 pub unsafe extern "C" fn it_80279B88(item: *mut Item, arg1: i32, arg2: i32) {
     core::hint::black_box(0x3A3982F3u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_80279B88");
+    melee_core::referee_native!(it_80279B88, [R(item, "Item"), I(arg1), I(arg2)], v, it_80279B88(item, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     ext::lb_800144C8(&raw mut (*item).x548_colorOverlay, ext::it_804D6D04, arg1, arg2);
 }
 
@@ -643,6 +665,7 @@ pub unsafe extern "C" fn it_80279B88(item: *mut Item, arg1: i32, arg2: i32) {
 pub unsafe extern "C" fn it_80279BBC(item: *mut Item) {
     core::hint::black_box(0x73BFA888u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_80279BBC");
+    melee_core::referee_native!(it_80279BBC, [R(item, "Item")], v, it_80279BBC(item)); // referee: entry hook (gen_entry_hooks.py)
     ext::lb_80014498(&raw mut (*item).x548_colorOverlay);
 }
 
@@ -651,6 +674,7 @@ pub unsafe extern "C" fn it_80279BBC(item: *mut Item) {
 pub unsafe extern "C" fn it_80279BE0(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0xC4CB60FEu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_80279BE0");
+    melee_core::referee_native!(it_80279BE0, [R(item_gobj, "HSD_GObj")], v, it_80279BE0(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = item_of(item_gobj);
     while ext::lb_80014258(item_gobj, &raw mut (*item).x548_colorOverlay as *mut c_void, Some(fn_80279B30)) != 0 {
         ext::lb_80014498(&raw mut (*item).x548_colorOverlay);
@@ -695,6 +719,7 @@ pub unsafe fn it_80279744_fp(ip: &mut Item, cmd: &mut CommandInfo) {
 /// `cmd.anon_8.u` must point to a valid command followed by the next one.
 pub unsafe fn it_802795ec(ip: &mut Item, cmd: &mut CommandInfo) {
     melee_core::ct!("it_802795ec");
+    melee_core::referee_native!(it_802795EC, [R(ip as *const _ as *mut u8, "Item"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, it_802795ec(ip, cmd)); // referee: entry hook (gen_entry_hooks.py)
     let c = &(*cmd.anon_8.u).set_hitbox_scale;
     let idx = c.idx() as i32;
     let value = c.value();
@@ -711,6 +736,7 @@ pub unsafe fn it_802795ec(ip: &mut Item, cmd: &mut CommandInfo) {
 /// As [`it_802795ec`].
 pub unsafe fn it_802796fc(ip: &mut Item, cmd: &mut CommandInfo) {
     melee_core::ct!("it_802796fc");
+    melee_core::referee_native!(it_802796FC, [R(ip as *const _ as *mut u8, "Item"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, it_802796fc(ip, cmd)); // referee: entry hook (gen_entry_hooks.py)
     ip.xDAC_itcmd_var0 = (*cmd.anon_8.u).set_throw_flags.hit_idx();
     cmd.anon_8.u = cmd.anon_8.u.add(1);
 }

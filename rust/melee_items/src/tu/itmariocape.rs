@@ -174,6 +174,7 @@ pub unsafe extern "C" fn itMarioCape_Logic41_Destroyed(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802B2674(gobj: *mut Item_GObj) {
     core::hint::black_box(0xE3FACAAEu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B2674");
+    melee_core::referee_native!(it_802B2674, [R(gobj, "HSD_GObj")], v, it_802B2674(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     if !ip.is_null() {
         if !(*ip).owner.is_null() {
@@ -188,6 +189,7 @@ pub unsafe extern "C" fn it_802B2674(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802B26C0(gobj: *mut Item_GObj) {
     core::hint::black_box(0x60CAFB6Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B26C0");
+    melee_core::referee_native!(it_802B26C0, [R(gobj, "HSD_GObj")], v, it_802B26C0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026B724(gobj);
 }
 
@@ -196,6 +198,7 @@ pub unsafe extern "C" fn it_802B26C0(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802B26E0(gobj: *mut Item_GObj) {
     core::hint::black_box(0x5CBBEA98u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B26E0");
+    melee_core::referee_native!(it_802B26E0, [R(gobj, "HSD_GObj")], v, it_802B26E0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026B73C(gobj);
 }
 
@@ -256,6 +259,7 @@ unsafe fn reset(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itMariocape_UnkMotion1_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x50F17AB3u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itMariocape_UnkMotion1_Anim");
+    melee_core::referee_native!(itMariocape_UnkMotion1_Anim, [R(gobj, "HSD_GObj")], i, itMariocape_UnkMotion1_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     inlineA0(gobj);
     let ip = GET_ITEM(gobj);
     let removed = if !(*ip).owner.is_null() {
@@ -282,12 +286,14 @@ pub unsafe extern "C" fn it_802B2870(gobj: *mut Item_GObj, ref_gobj: *mut Item_G
 /// `it_802B26C0` (src/melee/it/kinds/itmariocape.c): `it_8026B724(..)`.
 pub fn it_802b26c0(ip: &mut Item) {
     melee_core::ct!("it_802b26c0");
+    melee_core::referee_native!(it_802B26C0, [R(ip as *const _ as *mut u8, "Item")], v, it_802b26c0(ip)); // referee: entry hook (gen_entry_hooks.py)
     it_8026b724(ip);
 }
 
 /// `it_802B26E0` (src/melee/it/kinds/itmariocape.c): `it_8026B73C(..)`.
 pub fn it_802b26e0(ip: &mut Item) {
     melee_core::ct!("it_802b26e0");
+    melee_core::referee_native!(it_802B26E0, [R(ip as *const _ as *mut u8, "Item")], v, it_802b26e0(ip)); // referee: entry hook (gen_entry_hooks.py)
     it_8026b73c(ip);
 }
 

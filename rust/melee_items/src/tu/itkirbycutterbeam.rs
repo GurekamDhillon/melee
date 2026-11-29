@@ -182,6 +182,7 @@ pub static it_803F6798: [ItemStateTable; 1] = [ItemStateTable {
 pub unsafe extern "C" fn it_8029BAB8(gobj: *mut HSD_GObj, pos: *mut Vec3, facing_dir: f32) {
     core::hint::black_box(0xE68064CFu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8029BAB8");
+    melee_core::referee_native!(it_8029BAB8, [R(gobj, "HSD_GObj"), P(pos, 12), F(facing_dir)], v, it_8029BAB8(gobj, pos, facing_dir)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
     (*pos).z = 0.0;
     spawn.kind = It_Kind_Kirby_CBeam;
@@ -202,6 +203,7 @@ pub unsafe extern "C" fn it_8029BAB8(gobj: *mut HSD_GObj, pos: *mut Vec3, facing
 pub unsafe extern "C" fn it_8029BB90(gobj: *mut Item_GObj, owner: *mut HSD_GObj) {
     core::hint::black_box(0x1BB66E95u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8029BB90");
+    melee_core::referee_native!(it_8029BB90, [R(gobj, "HSD_GObj"), R(owner, "HSD_GObj")], v, it_8029BB90(gobj, owner)); // referee: entry hook (gen_entry_hooks.py)
     let ip = ip_of(gobj);
     let attr = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itKirbyCutterBeamAttributes;
 
@@ -225,6 +227,7 @@ pub unsafe extern "C" fn it_8029BB90(gobj: *mut Item_GObj, owner: *mut HSD_GObj)
 pub unsafe extern "C" fn itKirbycutterbeam_UnkMotion0_Anim(gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0x4399973Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itKirbycutterbeam_UnkMotion0_Anim");
+    melee_core::referee_native!(itKirbycutterbeam_UnkMotion0_Anim, [R(gobj, "HSD_GObj")], i, itKirbycutterbeam_UnkMotion0_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_80273130(gobj)
 }
 
@@ -233,6 +236,7 @@ pub unsafe extern "C" fn itKirbycutterbeam_UnkMotion0_Anim(gobj: *mut Item_GObj)
 pub unsafe extern "C" fn itKirbycutterbeam_UnkMotion0_Phys(gobj: *mut Item_GObj) {
     core::hint::black_box(0x66244C8Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itKirbycutterbeam_UnkMotion0_Phys");
+    melee_core::referee_native!(itKirbycutterbeam_UnkMotion0_Phys, [R(gobj, "HSD_GObj")], v, itKirbycutterbeam_UnkMotion0_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = ip_of(gobj);
     let jobj = (*gobj).hsd_obj as *mut HSD_JObj;
     let child = if jobj.is_null() { null_mut() } else { (*jobj).child };
@@ -262,6 +266,7 @@ pub unsafe extern "C" fn itKirbycutterbeam_UnkMotion0_Phys(gobj: *mut Item_GObj)
 pub unsafe extern "C" fn itKirbycutterbeam_UnkMotion0_Coll(gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0x0DFB6819u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itKirbycutterbeam_UnkMotion0_Coll");
+    melee_core::referee_native!(itKirbycutterbeam_UnkMotion0_Coll, [R(gobj, "HSD_GObj")], i, itKirbycutterbeam_UnkMotion0_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = ip_of(gobj);
     let jobj = (*gobj).hsd_obj as *mut HSD_JObj;
 

@@ -207,6 +207,7 @@ pub static mut it_803F70C8: [ItemStateTable; 3] = [
 pub unsafe extern "C" fn it_802B1DEC(arg0: *mut Item_GObj) -> i32 {
     core::hint::black_box(0xC9C401B4u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B1DEC");
+    melee_core::referee_native!(it_802B1DEC, [R(arg0, "HSD_GObj")], i, it_802B1DEC(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*GET_ITEM(arg0)).xDD4_itemVar.pikachuthunder.x4
 }
 
@@ -280,6 +281,7 @@ pub unsafe extern "C" fn it_802B1DF8(owner: *mut Item_GObj, pos: *mut Vec3, vel:
 pub unsafe extern "C" fn it_802B1FC8(gobj: *mut Item_GObj) {
     core::hint::black_box(0x2FBF6AE5u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B1FC8");
+    melee_core::referee_native!(it_802B1FC8, [R(gobj, "HSD_GObj")], v, it_802B1FC8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     it_802B22B8(gobj);
 }
 
@@ -288,6 +290,7 @@ pub unsafe extern "C" fn it_802B1FC8(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802B1FE8(gobj: *mut Item_GObj, pos: *mut Vec3) {
     core::hint::black_box(0xA3BA1153u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B1FE8");
+    melee_core::referee_native!(it_802B1FE8, [R(gobj, "HSD_GObj"), P(pos, 12)], v, it_802B1FE8(gobj, pos)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attrs = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itPikachuthunderAttributes;
     let scale = (*ip).xDD4_itemVar.pikachuthunder.x18;
@@ -316,6 +319,7 @@ pub unsafe extern "C" fn it_2725_Logic39_Destroyed(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802B2080(gobj: *mut Item_GObj) {
     core::hint::black_box(0x43C897F7u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B2080");
+    melee_core::referee_native!(it_802B2080, [R(gobj, "HSD_GObj")], v, it_802B2080(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attrs = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itPikachuthunderAttributes;
     ext::Item_80268E5C(gobj, 0, ITEM_ANIM_UPDATE);
@@ -327,6 +331,7 @@ pub unsafe extern "C" fn it_802B2080(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itPikachuthunder_UnkMotion0_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x7E15D1F2u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itPikachuthunder_UnkMotion0_Anim");
+    melee_core::referee_native!(itPikachuthunder_UnkMotion0_Anim, [R(gobj, "HSD_GObj")], i, itPikachuthunder_UnkMotion0_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     if (*ip).xDD4_itemVar.pikachuthunder.x8 <= 0 {
         it_802B211C(gobj);
@@ -341,6 +346,7 @@ pub unsafe extern "C" fn itPikachuthunder_UnkMotion0_Anim(gobj: *mut Item_GObj) 
 pub unsafe extern "C" fn it_802B211C(gobj: *mut Item_GObj) {
     core::hint::black_box(0x28208484u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B211C");
+    melee_core::referee_native!(it_802B211C, [R(gobj, "HSD_GObj")], v, it_802B211C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attrs = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itPikachuthunderAttributes;
     ext::Item_80268E5C(gobj, 1, ITEM_ANIM_UPDATE);
@@ -354,6 +360,7 @@ pub unsafe extern "C" fn it_802B211C(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itPikachuthunder_UnkMotion1_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x4C34EB4Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itPikachuthunder_UnkMotion1_Anim");
+    melee_core::referee_native!(itPikachuthunder_UnkMotion1_Anim, [R(gobj, "HSD_GObj")], i, itPikachuthunder_UnkMotion1_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = (*gobj).user_data as *mut Item;
     (*ip).xD44_lifeTimer -= 1.0;
     if (*ip).xD44_lifeTimer <= 0.0 {
@@ -366,6 +373,7 @@ pub unsafe extern "C" fn itPikachuthunder_UnkMotion1_Anim(gobj: *mut Item_GObj) 
 pub unsafe extern "C" fn itPikachuthunder_UnkMotion1_Coll(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0xDD2D13FCu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itPikachuthunder_UnkMotion1_Coll");
+    melee_core::referee_native!(itPikachuthunder_UnkMotion1_Coll, [R(gobj, "HSD_GObj")], i, itPikachuthunder_UnkMotion1_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     if (*ip).xDD4_itemVar.pikachuthunder.x0 == 0 {
         if ext::it_8026DA70(gobj) != 0 {
@@ -412,6 +420,7 @@ unsafe fn it_802B22B8_inline(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802B22B8(gobj: *mut Item_GObj) {
     core::hint::black_box(0x14C1050Fu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B22B8");
+    melee_core::referee_native!(it_802B22B8, [R(gobj, "HSD_GObj")], v, it_802B22B8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     ext::Item_80268E5C(gobj, 2, ITEM_UNK_0x1 | ITEM_HIT_PRESERVE);
     (*ip).xD44_lifeTimer = (*ip).xDD4_itemVar.pikachuthunder.x14;
@@ -455,6 +464,7 @@ unsafe fn itPikachuthunder_UnkMotion2_UpdateScale(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itPikachuthunder_UnkMotion2_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x23F9A648u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itPikachuthunder_UnkMotion2_Anim");
+    melee_core::referee_native!(itPikachuthunder_UnkMotion2_Anim, [R(gobj, "HSD_GObj")], i, itPikachuthunder_UnkMotion2_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let jobj = GET_JOBJ(gobj);
 
@@ -534,6 +544,7 @@ pub unsafe fn it_802b22b8_inline(ip: &mut Item) {
 /// `it_802B1DEC` (itpikachuthunder.c): `pikachuthunder.x4`.
 pub fn it_802b1dec(ip: &Item) -> i32 {
     melee_core::ct!("it_802b1dec");
+    melee_core::referee_native!(it_802B1DEC, [R(ip as *const _ as *mut u8, "Item")], i, it_802b1dec(ip)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { ip.xDD4_itemVar.pikachuthunder.x4 }
 }
 

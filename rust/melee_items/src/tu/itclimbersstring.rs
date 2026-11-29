@@ -357,6 +357,7 @@ pub unsafe fn itClimbersstring_Cleanup(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn it_802C2750(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x20DF0A17u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C2750");
+    melee_core::referee_native!(it_802C2750, [R(gobj, "HSD_GObj")], v, it_802C2750(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     if !ip.is_null() {
         if !gobj.is_null() {
@@ -401,6 +402,7 @@ pub unsafe extern "C" fn it_802C27D4(owner: *mut HSD_GObj, pos: *mut Vec3, _msid
 pub unsafe extern "C" fn fn_802C28B8(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xB7C1FC82u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("fn_802C28B8");
+    melee_core::referee_native!(fn_802C28B8, [R(gobj, "HSD_GObj")], v, fn_802C28B8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     it_802C33B8(item_of(gobj));
 }
 
@@ -409,6 +411,7 @@ pub unsafe extern "C" fn fn_802C28B8(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn fn_802C28DC(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x1EC71BD5u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("fn_802C28DC");
+    melee_core::referee_native!(fn_802C28DC, [R(gobj, "HSD_GObj")], v, fn_802C28DC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     let attrs = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itClimbersStringAttributes;
     let link = (*ip).xDD4_itemVar.climbersstring.x4;
@@ -429,6 +432,7 @@ pub unsafe extern "C" fn fn_802C28DC(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn fn_802C29E8(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x1B6DF5B6u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("fn_802C29E8");
+    melee_core::referee_native!(fn_802C29E8, [R(gobj, "HSD_GObj")], v, fn_802C29E8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     let attrs = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itClimbersStringAttributes;
     let link = (*ip).xDD4_itemVar.climbersstring.x4;
@@ -450,6 +454,7 @@ pub unsafe extern "C" fn fn_802C29E8(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn fn_802C2AF4(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x3A1DAD71u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("fn_802C2AF4");
+    melee_core::referee_native!(fn_802C2AF4, [R(gobj, "HSD_GObj")], v, fn_802C2AF4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     let attrs = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itClimbersStringAttributes;
     let link = (*ip).xDD4_itemVar.climbersstring.x8;
@@ -472,6 +477,7 @@ pub unsafe extern "C" fn fn_802C2AF4(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itClimbersstring_UnkMotion3_Anim(gobj: *mut HSD_GObj) -> bool {
     core::hint::black_box(0x37A3F4C9u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itClimbersstring_UnkMotion3_Anim");
+    melee_core::referee_native!(itClimbersstring_UnkMotion3_Anim, [R(gobj, "HSD_GObj")], i, itClimbersstring_UnkMotion3_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     let should_cleanup: bool = if !(*ip).owner.is_null() {
         let action = ext::ftLib_GetMotionId((*ip).owner);
@@ -490,6 +496,7 @@ pub unsafe extern "C" fn itClimbersstring_UnkMotion3_Anim(gobj: *mut HSD_GObj) -
 /// next one.
 pub unsafe fn it_802C2CA8(link: *mut ItemLink, target: *mut Vec3, attrs: *mut itClimbersStringAttributes, length: f32) {
     melee_core::ct!("it_802C2CA8");
+    melee_core::referee_native!(it_802C2CA8, [R(link, "ItemLink"), P(target, 12), R(attrs, "itClimbersStringAttributes"), F(length)], v, it_802C2CA8(link, target, attrs, length)); // referee: entry hook (gen_entry_hooks.py)
     let attrs = &*attrs;
     let mut link = link;
     let mut dir: Vec3 = core::mem::zeroed();
@@ -516,6 +523,7 @@ pub unsafe fn it_802C2CA8(link: *mut ItemLink, target: *mut Vec3, attrs: *mut it
 /// link before solving.
 pub unsafe fn it_802C2DB0(cur: *mut ItemLink, target: *mut Vec3, attrs: *mut itClimbersStringAttributes, length: f32) {
     melee_core::ct!("it_802C2DB0");
+    melee_core::referee_native!(it_802C2DB0, [R(cur, "ItemLink"), P(target, 12), R(attrs, "itClimbersStringAttributes"), F(length)], v, it_802C2DB0(cur, target, attrs, length)); // referee: entry hook (gen_entry_hooks.py)
     let attrs = &*attrs;
     let mut cur = cur;
     let mut dir: Vec3 = core::mem::zeroed();
@@ -542,6 +550,7 @@ pub unsafe fn it_802C2DB0(cur: *mut ItemLink, target: *mut Vec3, attrs: *mut itC
 /// Returns 2 when the chain is settled, 0 when it stopped short.
 pub unsafe fn it_802C2EC4(link: *mut ItemLink, target: *mut Vec3, attrs: *mut itClimbersStringAttributes, ip: *mut Item) -> i32 {
     melee_core::ct!("it_802C2EC4");
+    melee_core::referee_native!(it_802C2EC4, [R(link, "ItemLink"), P(target, 12), R(attrs, "itClimbersStringAttributes"), R(ip, "Item")], i, it_802C2EC4(link, target, attrs, ip)); // referee: entry hook (gen_entry_hooks.py)
     let attrs = &*attrs;
     let mut cur = link;
     let mut iter = (*link).next;
@@ -599,6 +608,7 @@ pub unsafe fn it_802C2CA8_outline(link: *mut ItemLink, target: *mut Vec3, attrs:
 /// 0 when a link is still too close to be moved.
 pub unsafe fn it_802C30E8(link: *mut ItemLink, target: *mut Vec3, attrs: *mut itClimbersStringAttributes, ip: *mut Item) -> i32 {
     melee_core::ct!("it_802C30E8");
+    melee_core::referee_native!(it_802C30E8, [R(link, "ItemLink"), P(target, 12), R(attrs, "itClimbersStringAttributes"), R(ip, "Item")], i, it_802C30E8(link, target, attrs, ip)); // referee: entry hook (gen_entry_hooks.py)
     let attrs = &*attrs;
     let mut cur = link;
     let mut iter = (*link).next;
@@ -650,6 +660,7 @@ pub unsafe fn it_802C30E8(link: *mut ItemLink, target: *mut Vec3, attrs: *mut it
 /// `it_802C32D4`: retract the chain to `dist` from `pos`; true once the head is reached.
 pub unsafe fn it_802C32D4(link: *mut ItemLink, pos: *mut Vec3, attrs: *mut itClimbersStringAttributes, _ip: *mut Item, dist: f32) -> bool {
     melee_core::ct!("it_802C32D4");
+    melee_core::referee_native!(it_802C32D4, [R(link, "ItemLink"), P(pos, 12), R(attrs, "itClimbersStringAttributes"), R(_ip, "Item"), F(dist)], i, it_802C32D4(link, pos, attrs, _ip, dist)); // referee: entry hook (gen_entry_hooks.py)
     let attrs = &*attrs;
     let mut prev: *mut ItemLink = null_mut();
     let mut cur: *mut ItemLink = null_mut();
@@ -667,6 +678,7 @@ pub unsafe fn it_802C32D4(link: *mut ItemLink, pos: *mut Vec3, attrs: *mut itCli
 /// `it_802C33B8`: pin the head link's gobj to the owner's hand, with no offset.
 pub unsafe fn it_802C33B8(ip: *mut Item) {
     melee_core::ct!("it_802C33B8");
+    melee_core::referee_native!(it_802C33B8, [R(ip, "Item")], v, it_802C33B8(ip)); // referee: entry hook (gen_entry_hooks.py)
     let mut m: Mtx = [[0.0; 4]; 3];
     let link = (*ip).xDD4_itemVar.climbersstring.x4;
     let jobj = (*(*link).gobj).hsd_obj as *mut HSD_JObj;
@@ -690,6 +702,7 @@ pub unsafe fn it_802C33B8(ip: *mut Item) {
 /// each link's joint translation and scaling its matrix by `attrs->x8`.
 pub unsafe fn it_802C3520(ip: *mut Item, target: *mut Vec3) {
     melee_core::ct!("it_802C3520");
+    melee_core::referee_native!(it_802C3520, [R(ip, "Item"), P(target, 12)], v, it_802C3520(ip, target)); // referee: entry hook (gen_entry_hooks.py)
     let mut link = (*ip).xDD4_itemVar.climbersstring.x8;
     let attrs = sa::<itClimbersStringAttributes>(ip);
     let mut m: Mtx = [[0.0; 4]; 3];
@@ -761,6 +774,7 @@ pub unsafe extern "C" fn it_2725_Logic70_PickedUp(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn it_802C3810(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xB282E423u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C3810");
+    melee_core::referee_native!(it_802C3810, [R(gobj, "HSD_GObj")], v, it_802C3810(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = item_of(gobj);
     ext::Item_80268E5C(gobj, 2, 2);
     ext::it_8026BB20(gobj);
@@ -772,6 +786,7 @@ pub unsafe extern "C" fn it_802C3810(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn it_802C3864(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xB48525E0u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C3864");
+    melee_core::referee_native!(it_802C3864, [R(gobj, "HSD_GObj")], v, it_802C3864(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     let link = (*ip).xDD4_itemVar.climbersstring.x8;
     let mut mtx: Mtx = [[0.0; 4]; 3];
@@ -791,6 +806,7 @@ pub unsafe extern "C" fn it_802C3864(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn it_802C3950(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x2D0B3978u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C3950");
+    melee_core::referee_native!(it_802C3950, [R(gobj, "HSD_GObj")], v, it_802C3950(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     let link = (*ip).xDD4_itemVar.climbersstring.x4;
     let mut mtx: Mtx = [[0.0; 4]; 3];

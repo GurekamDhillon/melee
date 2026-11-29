@@ -169,6 +169,7 @@ pub unsafe extern "C" fn itGameWatchChef_Logic112_DmgDealt(gobj: *mut Item_GObj)
 pub unsafe extern "C" fn it_802C84A0(gobj: *mut Item_GObj, index: i32) {
     core::hint::black_box(0xA2B01789u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C84A0");
+    melee_core::referee_native!(it_802C84A0, [R(gobj, "HSD_GObj"), I(index)], v, it_802C84A0(gobj, index)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     let attrs = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itGamewatchchefAttributes;
     (*ip).xDD4_itemVar.gamewatchchef.x4 = index;
@@ -185,6 +186,7 @@ pub unsafe extern "C" fn it_802C84A0(gobj: *mut Item_GObj, index: i32) {
 pub unsafe extern "C" fn itGamewatchchef_UnkMotion0_Anim(gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0x1389126Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itGamewatchchef_UnkMotion0_Anim");
+    melee_core::referee_native!(itGamewatchchef_UnkMotion0_Anim, [R(gobj, "HSD_GObj")], i, itGamewatchchef_UnkMotion0_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = (*gobj).user_data as *mut Item;
     let jobj = (*gobj).hsd_obj as *mut HSD_JObj;
     let attrs = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itGamewatchchefAttributes;
@@ -204,6 +206,7 @@ pub unsafe extern "C" fn itGamewatchchef_UnkMotion0_Anim(gobj: *mut Item_GObj) -
 pub unsafe extern "C" fn itGamewatchchef_UnkMotion0_Phys(gobj: *mut Item_GObj) {
     core::hint::black_box(0x7D42DE5Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itGamewatchchef_UnkMotion0_Phys");
+    melee_core::referee_native!(itGamewatchchef_UnkMotion0_Phys, [R(gobj, "HSD_GObj")], v, itGamewatchchef_UnkMotion0_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     let attrs = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itGamewatchchefAttributes;
     let index = (*ip).xDD4_itemVar.gamewatchchef.x4;
@@ -215,6 +218,7 @@ pub unsafe extern "C" fn itGamewatchchef_UnkMotion0_Phys(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itGamewatchchef_UnkMotion0_Coll(gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0xFF88FF09u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itGamewatchchef_UnkMotion0_Coll");
+    melee_core::referee_native!(itGamewatchchef_UnkMotion0_Coll, [R(gobj, "HSD_GObj")], i, itGamewatchchef_UnkMotion0_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     let attrs = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itGamewatchchefAttributes;
     if 0.0 != (*ip).x40_vel.x {
@@ -234,6 +238,7 @@ pub unsafe extern "C" fn itGamewatchchef_UnkMotion0_Coll(gobj: *mut Item_GObj) -
 pub unsafe extern "C" fn it_802C875C(gobj: *mut Item_GObj) {
     core::hint::black_box(0xDF7E0895u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C875C");
+    melee_core::referee_native!(it_802C875C, [R(gobj, "HSD_GObj")], v, it_802C875C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     let attrs = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itGamewatchchefAttributes;
     (*ip).x40_vel.y = 0.0;
@@ -247,6 +252,7 @@ pub unsafe extern "C" fn it_802C875C(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itGamewatchchef_UnkMotion1_Anim(gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0xA7400917u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itGamewatchchef_UnkMotion1_Anim");
+    melee_core::referee_native!(itGamewatchchef_UnkMotion1_Anim, [R(gobj, "HSD_GObj")], i, itGamewatchchef_UnkMotion1_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(gobj);
     (*ip).xD44_lifeTimer -= 1.0;
     if (*ip).xD44_lifeTimer <= 0.0 {
@@ -270,6 +276,7 @@ pub unsafe extern "C" fn itGamewatchchef_UnkMotion1_Phys(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itGamewatchchef_UnkMotion1_Coll(gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0x1AC78320u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itGamewatchchef_UnkMotion1_Coll");
+    melee_core::referee_native!(itGamewatchchef_UnkMotion1_Coll, [R(gobj, "HSD_GObj")], i, itGamewatchchef_UnkMotion1_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     itGamewatchchef_UnkMotion0_Coll(gobj)
 }
 

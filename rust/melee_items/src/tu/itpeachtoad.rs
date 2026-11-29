@@ -180,6 +180,7 @@ pub unsafe extern "C" fn itPeachToad_Logic91_Destroyed(item_gobj: *mut Item_GObj
 pub unsafe extern "C" fn it_802BDF40(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0xD5332501u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802BDF40");
+    melee_core::referee_native!(it_802BDF40, [R(item_gobj, "HSD_GObj")], v, it_802BDF40(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = GET_ITEM(item_gobj);
     if !item.is_null() {
         itpeachtoad_inline_1(item);
@@ -192,6 +193,7 @@ pub unsafe extern "C" fn it_802BDF40(item_gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802BDFA0(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0xC84FEFCCu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802BDFA0");
+    melee_core::referee_native!(it_802BDFA0, [R(item_gobj, "HSD_GObj")], v, it_802BDFA0(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026B724(item_gobj);
 }
 
@@ -200,6 +202,7 @@ pub unsafe extern "C" fn it_802BDFA0(item_gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802BDFC0(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0x5455495Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802BDFC0");
+    melee_core::referee_native!(it_802BDFC0, [R(item_gobj, "HSD_GObj")], v, it_802BDFC0(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026B73C(item_gobj);
 }
 
@@ -217,6 +220,7 @@ pub unsafe extern "C" fn itPeachToad_Logic91_PickedUp(item_gobj: *mut Item_GObj)
 pub unsafe extern "C" fn itPeachtoad_UnkMotion0_Anim(item_gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x86396636u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itPeachtoad_UnkMotion0_Anim");
+    melee_core::referee_native!(itPeachtoad_UnkMotion0_Anim, [R(item_gobj, "HSD_GObj")], i, itPeachtoad_UnkMotion0_Anim(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut item = GET_ITEM(item_gobj);
     if (*item).x5CC_currentAnimFrame == 7.0 {
         ext::it_8026BB20(item_gobj);
@@ -239,6 +243,7 @@ pub unsafe extern "C" fn itPeachtoad_UnkMotion0_Anim(item_gobj: *mut Item_GObj) 
 pub unsafe extern "C" fn it_802BE100(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0x179D62EDu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802BE100");
+    melee_core::referee_native!(it_802BE100, [R(item_gobj, "HSD_GObj")], v, it_802BE100(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let hsd_jobj = (*item_gobj).hsd_obj as *mut HSD_JObj;
     ext::Item_80268E5C(item_gobj, 1, ITEM_ANIM_UPDATE);
     ext::lb_8000BA0C(hsd_jobj, 10.0);
@@ -251,6 +256,7 @@ pub unsafe extern "C" fn it_802BE100(item_gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itPeachtoad_UnkMotion1_Anim(item_gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x4A9EE51Fu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itPeachtoad_UnkMotion1_Anim");
+    melee_core::referee_native!(itPeachtoad_UnkMotion1_Anim, [R(item_gobj, "HSD_GObj")], i, itPeachtoad_UnkMotion1_Anim(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut item = GET_ITEM(item_gobj);
     if (*item).x5CC_currentAnimFrame >= 60.0 {
         ext::it_8026BB44(item_gobj);
@@ -274,11 +280,13 @@ pub unsafe extern "C" fn itPeachToad_Logic91_EvtUnk(item_gobj: *mut Item_GObj, r
 /// `it_802BDFA0` (src/melee/it/kinds/itpeachtoad.c): `it_8026B724(..)`.
 pub fn it_802bdfa0(ip: &mut Item) {
     melee_core::ct!("it_802bdfa0");
+    melee_core::referee_native!(it_802BDFA0, [R(ip as *const _ as *mut u8, "Item")], v, it_802bdfa0(ip)); // referee: entry hook (gen_entry_hooks.py)
     it_8026b724(ip);
 }
 
 /// `it_802BDFC0` (src/melee/it/kinds/itpeachtoad.c): `it_8026B73C(..)`.
 pub fn it_802bdfc0(ip: &mut Item) {
     melee_core::ct!("it_802bdfc0");
+    melee_core::referee_native!(it_802BDFC0, [R(ip as *const _ as *mut u8, "Item")], v, it_802bdfc0(ip)); // referee: entry hook (gen_entry_hooks.py)
     it_8026b73c(ip);
 }

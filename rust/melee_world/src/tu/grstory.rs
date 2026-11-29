@@ -51,6 +51,7 @@ pub unsafe extern "C" fn grStory_801E302C(_unused: i32) { melee_core::ct!("grSto
 
 pub unsafe extern "C" fn grStory_801E3030() {
     melee_core::ct!("grStory_801E3030");
+    melee_core::referee_native!(grStory_801E3030, [], v, grStory_801E3030()); // referee: entry hook (gen_entry_hooks.py)
     yakumono_param = ext::Ground_GetYakumonoParam() as *mut grStory_YakumonoParam;
     ext::stage_info.unk8C.set_b4(0);
     ext::stage_info.unk8C.set_b5(1);
@@ -78,6 +79,7 @@ pub unsafe extern "C" fn grStory_801E30D8(gobj_id: i32) -> *mut HSD_GObj {
 
 pub unsafe extern "C" fn grStory_801E31C0(gobj: *mut HSD_GObj) {
     melee_core::ct!("grStory_801E31C0");
+    melee_core::referee_native!(grStory_801E31C0, [R(gobj, "HSD_GObj")], v, grStory_801E31C0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = GET_GROUND(gobj);
     ext::grAnime_801C8138(gobj, (*gp).map_id as i32, 0);
     (*gp).x11_flags.set_b012(2);
@@ -106,6 +108,7 @@ unsafe fn set_shyguy_spawn_count(gp: *mut Ground, rarity: i32) {
 
 pub unsafe extern "C" fn grStory_801E3234(gobj: *mut HSD_GObj) {
     melee_core::ct!("grStory_801E3234");
+    melee_core::referee_native!(grStory_801E3234, [R(gobj, "HSD_GObj")], v, grStory_801E3234(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = GET_GROUND(gobj);
     ext::Ground_InitMapColl((*gobj).hsd_obj as *mut HSD_JObj, (*gp).map_id as i32);
     ext::grAnime_801C7FF8(gobj, 0, 7, 0, 0.0, 1.0);
@@ -116,6 +119,7 @@ pub unsafe extern "C" fn grStory_801E3234(gobj: *mut HSD_GObj) {
 
 pub unsafe extern "C" fn grStory_801E3334(gobj: *mut HSD_GObj) {
     melee_core::ct!("grStory_801E3334");
+    melee_core::referee_native!(grStory_801E3334, [R(gobj, "HSD_GObj")], v, grStory_801E3334(gobj)); // referee: entry hook (gen_entry_hooks.py)
     // Slippi "Frozen Stages" (Frozen All/Core/4.asm @ 801E3348): the Shy Guy spawner is not called
     if !melee_core::codes::on(melee_core::codes::FROZEN_STAGES) {
         grStory_801E3418(gobj);
@@ -128,6 +132,7 @@ pub unsafe extern "C" fn grStory_801E336C(_gobj: *mut HSD_GObj) { melee_core::ct
 
 pub unsafe extern "C" fn grStory_801E3370(gobj: *mut HSD_GObj) {
     melee_core::ct!("grStory_801E3370");
+    melee_core::referee_native!(grStory_801E3370, [R(gobj, "HSD_GObj")], v, grStory_801E3370(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = GET_GROUND(gobj);
     let jobj = (*gobj).hsd_obj as *mut HSD_JObj;
     ext::Ground_InitMapColl(jobj, (*gp).map_id as i32);
@@ -138,6 +143,7 @@ pub unsafe extern "C" fn grStory_801E3370(gobj: *mut HSD_GObj) {
 
 pub unsafe extern "C" fn grStory_801E33E0(gobj: *mut HSD_GObj) {
     melee_core::ct!("grStory_801E33E0");
+    melee_core::referee_native!(grStory_801E33E0, [R(gobj, "HSD_GObj")], v, grStory_801E33E0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::Ground_UpdateMapColl(gobj);
     grStory_801E366C(gobj);
 }
@@ -152,6 +158,7 @@ unsafe fn frand_amp1() -> f32 {
 
 pub unsafe extern "C" fn grStory_801E3418(gobj: *mut HSD_GObj) {
     melee_core::ct!("grStory_801E3418");
+    melee_core::referee_native!(grStory_801E3418, [R(gobj, "HSD_GObj")], v, grStory_801E3418(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut pos = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     let mut spawn_pattern: i32;
     let gp = GET_GROUND(gobj);
@@ -193,6 +200,7 @@ pub unsafe extern "C" fn grStory_801E3418(gobj: *mut HSD_GObj) {
 
 pub unsafe extern "C" fn grStory_801E366C(gobj: *mut HSD_GObj) {
     melee_core::ct!("grStory_801E366C");
+    melee_core::referee_native!(grStory_801E366C, [R(gobj, "HSD_GObj")], v, grStory_801E366C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = GET_GROUND(gobj);
     let t = (*gp).u.randall.timer;
     (*gp).u.randall.timer = t.wrapping_sub(1);
@@ -207,6 +215,7 @@ pub unsafe extern "C" fn grStory_801E366C(gobj: *mut HSD_GObj) {
 
 pub unsafe extern "C" fn grStory_801E36D8(a: *mut Vec3, _unused: i32, jobj: *mut HSD_JObj) -> i32 {
     melee_core::ct!("grStory_801E36D8");
+    melee_core::referee_native!(grStory_801E36D8, [P(a, 12), I(_unused), R(jobj, "HSD_JObj")], i, grStory_801E36D8(a, _unused, jobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut b = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     ext::lb_8000B1CC(jobj, core::ptr::null_mut(), &mut b);
     if (*a).y + 1.0 > b.y { 1 } else { 0 }

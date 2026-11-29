@@ -96,6 +96,7 @@ fn sqrtf_accurate(x: f32) -> f32 {
 pub unsafe extern "C" fn it_802C01AC(gobj: *mut Item_GObj, pos: *mut Vec3, kind: ItemKind, facing_dir: f32) {
     core::hint::black_box(0x22840465u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C01AC");
+    melee_core::referee_native!(it_802C01AC, [R(gobj, "HSD_GObj"), P(pos, 12), I(kind), F(facing_dir)], v, it_802C01AC(gobj, pos, kind, facing_dir)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn_item: SpawnItem = core::mem::zeroed();
     spawn_item.kind = kind;
     spawn_item.prev_pos = *pos;
@@ -115,6 +116,7 @@ pub unsafe extern "C" fn it_802C01AC(gobj: *mut Item_GObj, pos: *mut Vec3, kind:
 pub unsafe extern "C" fn it_802C027C(gobj: *mut Item_GObj) {
     core::hint::black_box(0xC496F1AEu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C027C");
+    melee_core::referee_native!(it_802C027C, [R(gobj, "HSD_GObj")], v, it_802C027C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attrs = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itUnkAttributes_legacy;
     (*ip).x40_vel.x = (*attrs).x0_float * (*ip).facing_dir;
@@ -128,6 +130,7 @@ pub unsafe extern "C" fn it_802C027C(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itLuigifireball_UnkMotion0_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x5273F57Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itLuigifireball_UnkMotion0_Anim");
+    melee_core::referee_native!(itLuigifireball_UnkMotion0_Anim, [R(gobj, "HSD_GObj")], i, itLuigifireball_UnkMotion0_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = GET_ITEM(gobj);
     (*item).xD44_lifeTimer -= 1.0;
     (*item).xD44_lifeTimer <= 0.0
@@ -137,6 +140,7 @@ pub unsafe extern "C" fn itLuigifireball_UnkMotion0_Anim(gobj: *mut Item_GObj) -
 pub unsafe extern "C" fn itLuigifireball_UnkMotion0_Phys(gobj: *mut Item_GObj) {
     core::hint::black_box(0x5BB1F5CBu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itLuigifireball_UnkMotion0_Phys");
+    melee_core::referee_native!(itLuigifireball_UnkMotion0_Phys, [R(gobj, "HSD_GObj")], v, itLuigifireball_UnkMotion0_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     Item_ApplyFallingPhysics(gobj);
 }
 
@@ -152,6 +156,7 @@ pub unsafe extern "C" fn calc_dist_2d_accurate(v: *mut Vec3) -> f64 {
 pub unsafe extern "C" fn itLuigifireball_UnkMotion0_Coll(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x03891159u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itLuigifireball_UnkMotion0_Coll");
+    melee_core::referee_native!(itLuigifireball_UnkMotion0_Coll, [R(gobj, "HSD_GObj")], i, itLuigifireball_UnkMotion0_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026D9A0(gobj);
     if ext::it_8027781C(gobj) != 0 {
         let ip = GET_ITEM(gobj);

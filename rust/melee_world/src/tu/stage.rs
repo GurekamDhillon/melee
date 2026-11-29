@@ -313,87 +313,104 @@ unsafe fn arena_bound(field: i32, fallback: f32) -> f32 {
 
 pub unsafe extern "C" fn Stage_GetCamBoundsLeftOffset() -> f32 {
     melee_core::ct!("Stage_GetCamBoundsLeftOffset");
+    melee_core::referee_native!(Stage_GetCamBoundsLeftOffset, [], f, Stage_GetCamBoundsLeftOffset()); // referee: entry hook (gen_entry_hooks.py)
     arena_bound(0, ext::stage_info.cam_info.cam_bounds.left + ext::stage_info.cam_info.cam_x_offset)
 }
 
 pub unsafe extern "C" fn Stage_GetCamBoundsRightOffset() -> f32 {
     melee_core::ct!("Stage_GetCamBoundsRightOffset");
+    melee_core::referee_native!(Stage_GetCamBoundsRightOffset, [], f, Stage_GetCamBoundsRightOffset()); // referee: entry hook (gen_entry_hooks.py)
     arena_bound(1, ext::stage_info.cam_info.cam_bounds.right + ext::stage_info.cam_info.cam_x_offset)
 }
 
 pub unsafe extern "C" fn Stage_GetCamBoundsTopOffset() -> f32 {
     melee_core::ct!("Stage_GetCamBoundsTopOffset");
+    melee_core::referee_native!(Stage_GetCamBoundsTopOffset, [], f, Stage_GetCamBoundsTopOffset()); // referee: entry hook (gen_entry_hooks.py)
     arena_bound(2, ext::stage_info.cam_info.cam_bounds.top + ext::stage_info.cam_info.cam_y_offset)
 }
 
 pub unsafe extern "C" fn Stage_GetCamBoundsBottomOffset() -> f32 {
     melee_core::ct!("Stage_GetCamBoundsBottomOffset");
+    melee_core::referee_native!(Stage_GetCamBoundsBottomOffset, [], f, Stage_GetCamBoundsBottomOffset()); // referee: entry hook (gen_entry_hooks.py)
     arena_bound(3, ext::stage_info.cam_info.cam_bounds.bottom + ext::stage_info.cam_info.cam_y_offset)
 }
 
 pub unsafe extern "C" fn Stage_GetCamPanAngleRadians() -> f32 {
     melee_core::ct!("Stage_GetCamPanAngleRadians");
+    melee_core::referee_native!(Stage_GetCamPanAngleRadians, [], f, Stage_GetCamPanAngleRadians()); // referee: entry hook (gen_entry_hooks.py)
     0.0174532923847f32 * ext::stage_info.cam_info.cam_pan_degrees
 }
 
 pub unsafe extern "C" fn Stage_GetCamMaxDepth() -> f32 {
     melee_core::ct!("Stage_GetCamMaxDepth");
+    melee_core::referee_native!(Stage_GetCamMaxDepth, [], f, Stage_GetCamMaxDepth()); // referee: entry hook (gen_entry_hooks.py)
     ext::stage_info.cam_info.cam_max_depth
 }
 
 pub unsafe extern "C" fn Stage_GetCamZoomRate() -> f32 {
     melee_core::ct!("Stage_GetCamZoomRate");
+    melee_core::referee_native!(Stage_GetCamZoomRate, [], f, Stage_GetCamZoomRate()); // referee: entry hook (gen_entry_hooks.py)
     ext::stage_info.cam_info.cam_zoom_rate
 }
 
 pub unsafe extern "C" fn Stage_GetCamInfoX20() -> f32 {
     melee_core::ct!("Stage_GetCamInfoX20");
+    melee_core::referee_native!(Stage_GetCamInfoX20, [], f, Stage_GetCamInfoX20()); // referee: entry hook (gen_entry_hooks.py)
     ext::stage_info.cam_info.x20
 }
 
 pub unsafe extern "C" fn Stage_GetCamInfoX24() -> f32 {
     melee_core::ct!("Stage_GetCamInfoX24");
+    melee_core::referee_native!(Stage_GetCamInfoX24, [], f, Stage_GetCamInfoX24()); // referee: entry hook (gen_entry_hooks.py)
     ext::stage_info.cam_info.x24
 }
 
 pub unsafe extern "C" fn Stage_GetCamFixedZoom() -> f32 {
     melee_core::ct!("Stage_GetCamFixedZoom");
+    melee_core::referee_native!(Stage_GetCamFixedZoom, [], f, Stage_GetCamFixedZoom()); // referee: entry hook (gen_entry_hooks.py)
     ext::stage_info.cam_info.cam_fixed_zoom
 }
 
 pub unsafe extern "C" fn Stage_GetCamTrackRatio() -> f32 {
     melee_core::ct!("Stage_GetCamTrackRatio");
+    melee_core::referee_native!(Stage_GetCamTrackRatio, [], f, Stage_GetCamTrackRatio()); // referee: entry hook (gen_entry_hooks.py)
     ext::stage_info.cam_info.cam_track_ratio
 }
 
 pub unsafe extern "C" fn Stage_GetCamTrackSmooth() -> f32 {
     melee_core::ct!("Stage_GetCamTrackSmooth");
+    melee_core::referee_native!(Stage_GetCamTrackSmooth, [], f, Stage_GetCamTrackSmooth()); // referee: entry hook (gen_entry_hooks.py)
     ext::stage_info.cam_info.cam_track_smooth
 }
 
 pub unsafe extern "C" fn Stage_GetBlastZoneRightOffset() -> f32 {
     melee_core::ct!("Stage_GetBlastZoneRightOffset");
+    melee_core::referee_native!(Stage_GetBlastZoneRightOffset, [], f, Stage_GetBlastZoneRightOffset()); // referee: entry hook (gen_entry_hooks.py)
     arena_bound(5, ext::stage_info.blast_zone.right + ext::stage_info.cam_info.cam_x_offset)
 }
 
 pub unsafe extern "C" fn Stage_GetBlastZoneLeftOffset() -> f32 {
     melee_core::ct!("Stage_GetBlastZoneLeftOffset");
+    melee_core::referee_native!(Stage_GetBlastZoneLeftOffset, [], f, Stage_GetBlastZoneLeftOffset()); // referee: entry hook (gen_entry_hooks.py)
     arena_bound(4, ext::stage_info.blast_zone.left + ext::stage_info.cam_info.cam_x_offset)
 }
 
 /// named stGetPlyDeadUp according to an assert in ftcamera.c
 pub unsafe extern "C" fn Stage_GetBlastZoneTopOffset() -> f32 {
     melee_core::ct!("Stage_GetBlastZoneTopOffset");
+    melee_core::referee_native!(Stage_GetBlastZoneTopOffset, [], f, Stage_GetBlastZoneTopOffset()); // referee: entry hook (gen_entry_hooks.py)
     arena_bound(6, ext::stage_info.blast_zone.top + ext::stage_info.cam_info.cam_y_offset)
 }
 
 pub unsafe extern "C" fn Stage_GetBlastZoneBottomOffset() -> f32 {
     melee_core::ct!("Stage_GetBlastZoneBottomOffset");
+    melee_core::referee_native!(Stage_GetBlastZoneBottomOffset, [], f, Stage_GetBlastZoneBottomOffset()); // referee: entry hook (gen_entry_hooks.py)
     arena_bound(7, ext::stage_info.blast_zone.bottom + ext::stage_info.cam_info.cam_y_offset)
 }
 
 pub unsafe extern "C" fn Stage_CalcUnkCamY() -> f32 {
     melee_core::ct!("Stage_CalcUnkCamY");
+    melee_core::referee_native!(Stage_CalcUnkCamY, [], f, Stage_CalcUnkCamY()); // referee: entry hook (gen_entry_hooks.py)
     let a = Stage_GetCamBoundsBottomOffset();
     let b = Stage_GetBlastZoneBottomOffset();
     0.5f32 * (a + b)
@@ -401,6 +418,7 @@ pub unsafe extern "C" fn Stage_CalcUnkCamY() -> f32 {
 
 pub unsafe extern "C" fn Stage_CalcUnkCamYBounds() -> f32 {
     melee_core::ct!("Stage_CalcUnkCamYBounds");
+    melee_core::referee_native!(Stage_CalcUnkCamYBounds, [], f, Stage_CalcUnkCamYBounds()); // referee: entry hook (gen_entry_hooks.py)
     let a = Stage_GetCamBoundsBottomOffset();
     let b = Stage_CalcUnkCamY();
     0.5f32 * (a + b)
@@ -408,6 +426,7 @@ pub unsafe extern "C" fn Stage_CalcUnkCamYBounds() -> f32 {
 
 pub unsafe extern "C" fn Stage_UnkSetVec3TCam_Offset(vec3: *mut Vec3) {
     melee_core::ct!("Stage_UnkSetVec3TCam_Offset");
+    melee_core::referee_native!(Stage_UnkSetVec3TCam_Offset, [P(vec3, 12)], v, Stage_UnkSetVec3TCam_Offset(vec3)); // referee: entry hook (gen_entry_hooks.py)
     (*vec3).x = arena_bound(8, ext::stage_info.cam_info.cam_x_offset);
     (*vec3).y = arena_bound(9, ext::stage_info.cam_info.cam_y_offset);
     (*vec3).z = 0.0f32;
@@ -415,41 +434,49 @@ pub unsafe extern "C" fn Stage_UnkSetVec3TCam_Offset(vec3: *mut Vec3) {
 
 pub unsafe extern "C" fn Stage_GetPauseCamZPosMin() -> f32 {
     melee_core::ct!("Stage_GetPauseCamZPosMin");
+    melee_core::referee_native!(Stage_GetPauseCamZPosMin, [], f, Stage_GetPauseCamZPosMin()); // referee: entry hook (gen_entry_hooks.py)
     ext::stage_info.cam_info.pausecam_zpos_min
 }
 
 pub unsafe extern "C" fn Stage_GetPauseCamZPosInit() -> f32 {
     melee_core::ct!("Stage_GetPauseCamZPosInit");
+    melee_core::referee_native!(Stage_GetPauseCamZPosInit, [], f, Stage_GetPauseCamZPosInit()); // referee: entry hook (gen_entry_hooks.py)
     ext::stage_info.cam_info.pausecam_zpos_init
 }
 
 pub unsafe extern "C" fn Stage_GetPauseCamZPosMax() -> f32 {
     melee_core::ct!("Stage_GetPauseCamZPosMax");
+    melee_core::referee_native!(Stage_GetPauseCamZPosMax, [], f, Stage_GetPauseCamZPosMax()); // referee: entry hook (gen_entry_hooks.py)
     ext::stage_info.cam_info.pausecam_zpos_max
 }
 
 pub unsafe extern "C" fn Stage_GetCamAngleRadiansUp() -> f32 {
     melee_core::ct!("Stage_GetCamAngleRadiansUp");
+    melee_core::referee_native!(Stage_GetCamAngleRadiansUp, [], f, Stage_GetCamAngleRadiansUp()); // referee: entry hook (gen_entry_hooks.py)
     0.0174532923847f32 * ext::stage_info.cam_info.cam_angle_up
 }
 
 pub unsafe extern "C" fn Stage_GetCamAngleRadiansDown() -> f32 {
     melee_core::ct!("Stage_GetCamAngleRadiansDown");
+    melee_core::referee_native!(Stage_GetCamAngleRadiansDown, [], f, Stage_GetCamAngleRadiansDown()); // referee: entry hook (gen_entry_hooks.py)
     0.0174532923847f32 * ext::stage_info.cam_info.cam_angle_down
 }
 
 pub unsafe extern "C" fn Stage_GetCamAngleRadiansLeft() -> f32 {
     melee_core::ct!("Stage_GetCamAngleRadiansLeft");
+    melee_core::referee_native!(Stage_GetCamAngleRadiansLeft, [], f, Stage_GetCamAngleRadiansLeft()); // referee: entry hook (gen_entry_hooks.py)
     0.0174532923847f32 * ext::stage_info.cam_info.cam_angle_left
 }
 
 pub unsafe extern "C" fn Stage_GetCamAngleRadiansRight() -> f32 {
     melee_core::ct!("Stage_GetCamAngleRadiansRight");
+    melee_core::referee_native!(Stage_GetCamAngleRadiansRight, [], f, Stage_GetCamAngleRadiansRight()); // referee: entry hook (gen_entry_hooks.py)
     0.0174532923847f32 * ext::stage_info.cam_info.cam_angle_right
 }
 
 pub unsafe extern "C" fn Stage_80224CAC(arg0: *mut Vec3) {
     melee_core::ct!("Stage_80224CAC");
+    melee_core::referee_native!(Stage_80224CAC, [P(arg0, 12)], v, Stage_80224CAC(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let mut another_vec = Vec3 { x: 0.0, y: 0.0, z: -100.0f32 };
     let mut rot_vec = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
 
@@ -475,26 +502,31 @@ pub unsafe extern "C" fn Stage_80224CAC(arg0: *mut Vec3) {
 
 pub unsafe extern "C" fn Stage_SetVecToFixedCamPos(arg0: *mut Vec3) {
     melee_core::ct!("Stage_SetVecToFixedCamPos");
+    melee_core::referee_native!(Stage_SetVecToFixedCamPos, [P(arg0, 12)], v, Stage_SetVecToFixedCamPos(arg0)); // referee: entry hook (gen_entry_hooks.py)
     *arg0 = ext::stage_info.cam_info.fixed_cam_pos;
 }
 
 pub unsafe extern "C" fn Stage_GetCamFixedFov() -> f32 {
     melee_core::ct!("Stage_GetCamFixedFov");
+    melee_core::referee_native!(Stage_GetCamFixedFov, [], f, Stage_GetCamFixedFov()); // referee: entry hook (gen_entry_hooks.py)
     ext::stage_info.cam_info.fixed_cam_fov
 }
 
 pub unsafe extern "C" fn Stage_80224DC8(arg: i32) -> i32 {
     melee_core::ct!("Stage_80224DC8");
+    melee_core::referee_native!(Stage_80224DC8, [I(arg)], i, Stage_80224DC8(arg)); // referee: entry hook (gen_entry_hooks.py)
     (arg == 0x3b || arg == 0x3f || arg == 0x42 || arg == 0x49 || arg == 0x4c) as i32
 }
 
 pub unsafe extern "C" fn Stage_80224E38(arg0: *mut Vec3, arg1: i32) {
     melee_core::ct!("Stage_80224E38");
+    melee_core::referee_native!(Stage_80224E38, [P(arg0, 12), I(arg1)], v, Stage_80224E38(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     ext::Ground_801C2D24(arg1.wrapping_add(4), arg0);
 }
 
 pub unsafe extern "C" fn Stage_80224E64(arg0: i32, arg_vec: *mut Vec3) {
     melee_core::ct!("Stage_80224E64");
+    melee_core::referee_native!(Stage_80224E64, [I(arg0), P(arg_vec, 12)], v, Stage_80224E64(arg0, arg_vec)); // referee: entry hook (gen_entry_hooks.py)
     let mut bool1: i32;
     let mut counter_f: f32;
     let mut internal_vec = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
@@ -543,6 +575,7 @@ pub unsafe extern "C" fn Stage_80224E64(arg0: i32, arg_vec: *mut Vec3) {
 
 pub unsafe extern "C" fn Stage_80224FDC(arg0: *mut Vec3) -> i32 {
     melee_core::ct!("Stage_80224FDC");
+    melee_core::referee_native!(Stage_80224FDC, [P(arg0, 12)], i, Stage_80224FDC(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let mut counter: i32 = 0x15;
     let mut counter2: i32;
     let mut rand_output: i32;
@@ -570,6 +603,7 @@ pub unsafe extern "C" fn Stage_80224FDC(arg0: *mut Vec3) -> i32 {
 
 pub unsafe extern "C" fn Stage_80225074(arg0: i32) -> i32 {
     melee_core::ct!("Stage_80225074");
+    melee_core::referee_native!(Stage_80225074, [I(arg0)], i, Stage_80225074(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let r31: i32;
     let mut sp_c: i32 = 0;
 
@@ -668,6 +702,7 @@ pub unsafe extern "C" fn Stage_802251E8(stkind: StKind, _: *mut i32) {
 
 pub unsafe extern "C" fn Stage_8022524C() {
     melee_core::ct!("Stage_8022524C");
+    melee_core::referee_native!(Stage_8022524C, [], v, Stage_8022524C()); // referee: entry hook (gen_entry_hooks.py)
     let mut local_data = default_stage_pair;
 
     local_data.grkind = (*selected_stage.entry).grkind;
@@ -678,6 +713,7 @@ pub unsafe extern "C" fn Stage_8022524C() {
 
 pub unsafe extern "C" fn Stage_80225298() {
     melee_core::ct!("Stage_80225298");
+    melee_core::referee_native!(Stage_80225298, [], v, Stage_80225298()); // referee: entry hook (gen_entry_hooks.py)
     let mut local_data = default_stage_pair;
 
     local_data.grkind = (*selected_stage.entry).grkind;
@@ -726,5 +762,6 @@ pub unsafe extern "C" fn Stage_StageSlotSelect(kind: i32) -> i32 {
 /// `Stage_80224DC8`
 pub fn stage_80224dc8(arg: i32) -> bool {
     melee_core::ct!("stage_80224dc8");
+    melee_core::referee_native!(Stage_80224DC8, [I(arg)], i, stage_80224dc8(arg)); // referee: entry hook (gen_entry_hooks.py)
     arg == 0x3b || arg == 0x3f || arg == 0x42 || arg == 0x49 || arg == 0x4c
 }

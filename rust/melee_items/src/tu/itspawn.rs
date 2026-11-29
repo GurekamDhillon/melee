@@ -242,6 +242,7 @@ unsafe fn pick_table_empty(t: *const ItemPickTable) -> bool {
 pub unsafe extern "C" fn it_8026C47C(arg_struct: *mut it_8026C47C_arg0_t) {
     core::hint::black_box(0x8CDA4460u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8026C47C");
+    melee_core::referee_native!(it_8026C47C, [R(arg_struct, "it_8026C47C_arg0_t")], v, it_8026C47C(arg_struct)); // referee: entry hook (gen_entry_hooks.py)
     let mut it_kind: u32;
     let mut unused: u32;
     let mut bit_idx: i32;
@@ -296,6 +297,7 @@ unsafe fn bisectValue(val: i32, table: *mut ItemPickTable, lo: i32, hi: i32) -> 
 pub unsafe extern "C" fn it_8026C65C(table: *mut ItemPickTable) -> ItemKind {
     core::hint::black_box(0x8A87D524u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8026C65C");
+    melee_core::referee_native!(it_8026C65C, [R(table, "ItemPickTable")], i, it_8026C65C(table)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r6 = (*table).x8 as i32;
     let idx = bisectValue(ext::HSD_Randi(temp_r6), table, 0, (*table).size as i32);
     *(*table).x4.add(idx as usize) as ItemKind
@@ -306,6 +308,7 @@ pub unsafe extern "C" fn it_8026C65C(table: *mut ItemPickTable) -> ItemKind {
 pub unsafe extern "C" fn it_8026C704() -> bool {
     core::hint::black_box(0xE21231F7u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8026C704");
+    melee_core::referee_native!(it_8026C704, [], i, it_8026C704()); // referee: entry hook (gen_entry_hooks.py)
     let mut result = false;
     let obj = &raw const ext::Item_804A0C64;
     if (*obj).x1C >= (*obj).x20 || !it_8026D324(It_Kind_M_Ball) {
@@ -319,6 +322,7 @@ pub unsafe extern "C" fn it_8026C704() -> bool {
 pub unsafe extern "C" fn it_8026C75C(table: *mut ItemPickTable) -> ItemKind {
     core::hint::black_box(0x3F198023u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8026C75C");
+    melee_core::referee_native!(it_8026C75C, [R(table, "ItemPickTable")], i, it_8026C75C(table)); // referee: entry hook (gen_entry_hooks.py)
     let mut chk1: bool;
     let mut saved: i32 = 0;
     let mut chk2: bool;
@@ -419,6 +423,7 @@ unsafe fn it_8026C88C_inline(alloc: *mut RandomItemSpawner) {
 pub unsafe extern "C" fn fn_8026C88C(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x6A35C5E4u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("fn_8026C88C");
+    melee_core::referee_native!(fn_8026C88C, [R(gobj, "HSD_GObj")], v, fn_8026C88C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let _ = gobj;
     let alloc = &raw mut it_804A0E30;
     it_8026C88C_inline(alloc);
@@ -452,6 +457,7 @@ pub unsafe extern "C" fn it_8026CA4C(alloc: *mut ItemPickTable, arg1: *mut i32, 
 pub unsafe extern "C" fn it_8026CB3C(vec: *mut Vec3) -> bool {
     core::hint::black_box(0x55B595BAu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8026CB3C");
+    melee_core::referee_native!(it_8026CB3C, [P(vec, 12)], i, it_8026CB3C(vec)); // referee: entry hook (gen_entry_hooks.py)
     if ext::Stage_80224FDC(vec) == 0 {
         return false;
     }
@@ -577,6 +583,7 @@ pub unsafe extern "C" fn it_8026CD50(counts: *mut i32, mask: u64, weight: f32) {
 pub unsafe extern "C" fn it_8026CF04() {
     core::hint::black_box(0x5B140E5Cu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8026CF04");
+    melee_core::referee_native!(it_8026CF04, [], v, it_8026CF04()); // referee: entry hook (gen_entry_hooks.py)
     let counts: *mut u32 = (*ext::it_804D6D28).x128.as_ptr() as *mut u32;
     let mut sum: i32;
     let mut cumulative: u32;
@@ -652,6 +659,7 @@ unsafe fn it_8026D018_inline3(randf: f32, range: *const i32) {
 pub unsafe extern "C" fn it_8026D018() {
     core::hint::black_box(0xC83C16C4u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8026D018");
+    melee_core::referee_native!(it_8026D018, [], v, it_8026D018()); // referee: entry hook (gen_entry_hooks.py)
     if ext::gm_8016B238() == 0 && (ext::gm_8016AE80() as i32) != -1 {
         it_804A0E30.x18 = ext::gm_8016AEA4();
         if it_8026D018_inline() {
@@ -671,6 +679,7 @@ pub unsafe extern "C" fn it_8026D018() {
 pub unsafe extern "C" fn it_8026D258(pos: *mut Vec3, kind: ItemKind) -> bool {
     core::hint::black_box(0xF302FC0Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8026D258");
+    melee_core::referee_native!(it_8026D258, [P(pos, 12), I(kind)], i, it_8026D258(pos, kind)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
     let mut item_spawn_chk = false;
     let obj = &raw const ext::Item_804A0C64;
@@ -700,6 +709,7 @@ pub unsafe extern "C" fn it_8026D258(pos: *mut Vec3, kind: ItemKind) -> bool {
 pub unsafe extern "C" fn it_8026D324(kind: ItemKind) -> bool {
     core::hint::black_box(0x793FB3F2u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8026D324");
+    melee_core::referee_native!(it_8026D324, [I(kind)], i, it_8026D324(kind)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r29 = it_804A0E30.x18;
     let temp_r30 = ext::Ground_801C2AD8();
     let temp_r3 = ext::gm_8016AE80() as i32;
@@ -719,6 +729,7 @@ pub unsafe extern "C" fn it_8026D324(kind: ItemKind) -> bool {
 pub unsafe extern "C" fn it_8026D3CC() -> bool {
     core::hint::black_box(0xAC1B3362u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8026D3CC");
+    melee_core::referee_native!(it_8026D3CC, [], i, it_8026D3CC()); // referee: entry hook (gen_entry_hooks.py)
     let mut result = it_8026D324(It_Kind_Heart);
     result |= it_8026D324(It_Kind_Tomato);
     result |= it_8026D324(It_Kind_Foods);
@@ -734,6 +745,7 @@ pub unsafe extern "C" fn it_8026D3CC() -> bool {
 /// As `it_80272828` (`head` the item p-link list head).
 pub unsafe fn it_8026c47c(head: *mut HSD_GObj, arg: &mut it_8026C47C_arg0_t) {
     melee_core::ct!("it_8026c47c");
+    melee_core::referee_native!(it_8026C47C, [R(head, "HSD_GObj"), R(arg as *const _ as *mut u8, "it_8026C47C_arg0_t")], v, it_8026c47c(head, arg)); // referee: entry hook (gen_entry_hooks.py)
     let mut it_kind = It_Kind_Capsule as u32;
     let mut bit_idx: i32 = 0;
     *arg = it_8026C47C_arg0_t::zeroed();

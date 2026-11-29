@@ -134,6 +134,7 @@ unsafe fn itGetJObjGrandchild(gobj: *mut Item_GObj) -> *mut HSD_JObj {
 pub unsafe extern "C" fn it_802B5518(gobj: *mut Item_GObj, cd: *mut CollData) -> bool {
     core::hint::black_box(0x1FE6A84Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B5518");
+    melee_core::referee_native!(it_802B5518, [R(gobj, "HSD_GObj"), R(cd, "CollData")], i, it_802B5518(gobj, cd)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let mut ret = false;
     ext::it_8026DA08(gobj);
@@ -186,6 +187,7 @@ pub unsafe extern "C" fn it_802B55C8(gobj: *mut Fighter_GObj, pos: *mut Vec3, ar
 pub unsafe extern "C" fn it_802B56E4(gobj: *mut Item_GObj, vec: *mut Vec3, farg0: f32, mut farg1: f32, farg2: f32) {
     core::hint::black_box(0x9703CDBBu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B56E4");
+    melee_core::referee_native!(it_802B56E4, [R(gobj, "HSD_GObj"), P(vec, 12), F(farg0), F(farg1), F(farg2)], v, it_802B56E4(gobj, vec, farg0, farg1, farg2)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attr = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itSamusChargeShot_Attributes;
     let sv = &mut (*ip).xDD4_itemVar.samuschargeshot;
@@ -258,6 +260,7 @@ pub unsafe extern "C" fn it_2725_Logic108_Destroyed(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802B5974(gobj: *mut Item_GObj) {
     core::hint::black_box(0x8C7BF158u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B5974");
+    melee_core::referee_native!(it_802B5974, [R(gobj, "HSD_GObj")], v, it_802B5974(gobj)); // referee: entry hook (gen_entry_hooks.py)
     if !gobj.is_null() {
         let ip = GET_ITEM(gobj);
         ext::efLib_DestroyAll(gobj);
@@ -291,6 +294,7 @@ pub unsafe extern "C" fn it_2725_Logic108_PickedUp(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itSamuschargeshot_UnkMotion0_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x76492C22u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSamuschargeshot_UnkMotion0_Anim");
+    melee_core::referee_native!(itSamuschargeshot_UnkMotion0_Anim, [R(gobj, "HSD_GObj")], i, itSamuschargeshot_UnkMotion0_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut scale: Vec3 = core::mem::zeroed();
     let ip = GET_ITEM(gobj);
     let attr = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itSamusChargeShot_Attributes;
@@ -340,6 +344,7 @@ pub unsafe extern "C" fn itSamuschargeshot_UnkMotion0_Phys(_gobj: *mut Item_GObj
 pub unsafe extern "C" fn itSamuschargeshot_UnkMotion0_Coll(_gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0xC26CCF15u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSamuschargeshot_UnkMotion0_Coll");
+    melee_core::referee_native!(itSamuschargeshot_UnkMotion0_Coll, [R(_gobj, "HSD_GObj")], i, itSamuschargeshot_UnkMotion0_Coll(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     false
 }
 
@@ -347,6 +352,7 @@ pub unsafe extern "C" fn itSamuschargeshot_UnkMotion0_Coll(_gobj: *mut Item_GObj
 pub unsafe extern "C" fn it_802B5CBC(gobj: *mut Item_GObj, _unused: *mut Fighter_GObj) {
     core::hint::black_box(0x6BB39A5Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B5CBC");
+    melee_core::referee_native!(it_802B5CBC, [R(gobj, "HSD_GObj"), R(_unused, "HSD_GObj")], v, it_802B5CBC(gobj, _unused)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attr = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itSamusChargeShot_Attributes;
 
@@ -368,6 +374,7 @@ pub unsafe extern "C" fn it_802B5CBC(gobj: *mut Item_GObj, _unused: *mut Fighter
 pub unsafe extern "C" fn itSamuschargeshot_UnkMotion8_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x1FD5A56Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSamuschargeshot_UnkMotion8_Anim");
+    melee_core::referee_native!(itSamuschargeshot_UnkMotion8_Anim, [R(gobj, "HSD_GObj")], i, itSamuschargeshot_UnkMotion8_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut scale: Vec3 = core::mem::zeroed();
     let ip = (*gobj).user_data as *mut Item;
     let grandchild = itGetJObjGrandchild(gobj);
@@ -384,6 +391,7 @@ pub unsafe extern "C" fn itSamuschargeshot_UnkMotion8_Anim(gobj: *mut Item_GObj)
 pub unsafe extern "C" fn itSamuschargeshot_UnkMotion8_Phys(gobj: *mut Item_GObj) {
     core::hint::black_box(0xCA5428F7u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSamuschargeshot_UnkMotion8_Phys");
+    melee_core::referee_native!(itSamuschargeshot_UnkMotion8_Phys, [R(gobj, "HSD_GObj")], v, itSamuschargeshot_UnkMotion8_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     (*ip).x40_vel.x = (*ip).xDD4_itemVar.samuschargeshot.xDDC * cosf((*ip).xDD4_itemVar.samuschargeshot.xDD8);
     (*ip).x40_vel.y = (*ip).xDD4_itemVar.samuschargeshot.xDDC * sinf((*ip).xDD4_itemVar.samuschargeshot.xDD8);
@@ -393,6 +401,7 @@ pub unsafe extern "C" fn itSamuschargeshot_UnkMotion8_Phys(gobj: *mut Item_GObj)
 pub unsafe extern "C" fn itSamuschargeshot_UnkMotion8_Coll(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x6E73B15Du32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSamuschargeshot_UnkMotion8_Coll");
+    melee_core::referee_native!(itSamuschargeshot_UnkMotion8_Coll, [R(gobj, "HSD_GObj")], i, itSamuschargeshot_UnkMotion8_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     if it_802B5518(gobj, &mut (*ip).x378_itemColl) {
         return true;
@@ -404,6 +413,7 @@ pub unsafe extern "C" fn itSamuschargeshot_UnkMotion8_Coll(gobj: *mut Item_GObj)
 pub unsafe extern "C" fn it_802B5EDC(gobj: *mut Item_GObj) {
     core::hint::black_box(0x0572227Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B5EDC");
+    melee_core::referee_native!(it_802B5EDC, [R(gobj, "HSD_GObj")], v, it_802B5EDC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let jobj = GET_JOBJ(gobj);
 

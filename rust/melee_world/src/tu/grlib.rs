@@ -110,6 +110,7 @@ pub static mut grLib_8049EF58: [Vec3; 4] = [Vec3 { x: 0.0, y: 0.0, z: 0.0 }; 4];
 
 pub unsafe extern "C" fn grLib_801C96E8(arg0: *mut HSD_GObj) -> bool {
     melee_core::ct!("grLib_801C96E8");
+    melee_core::referee_native!(grLib_801C96E8, [R(arg0, "HSD_GObj")], i, grLib_801C96E8(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let gp = (*arg0).user_data as *mut Ground;
     (*gp).x10_flags.b4() != 0
 }
@@ -142,6 +143,7 @@ pub unsafe fn grLib_801C96F8(arg0: s32, arg1: s32, arg2: *mut Vec3) -> *mut HSD_
 
 pub unsafe fn grLib_801C97DC(arg0: s32, arg1: s32, arg2: *mut HSD_JObj) {
     melee_core::ct!("grLib_801C97DC");
+    melee_core::referee_native!(grLib_801C97DC, [I(arg0), I(arg1), R(arg2, "HSD_JObj")], v, grLib_801C97DC(arg0, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     ext::hsd_8039F6CC(0, arg1, arg0, arg2);
 }
 
@@ -152,22 +154,26 @@ pub unsafe fn grLib_801C9808(arg0: s32, arg1: s32, arg2: *mut HSD_JObj) -> *mut 
 
 pub unsafe fn grLib_801C9834(arg0: *mut HSD_Generator) {
     melee_core::ct!("grLib_801C9834");
+    melee_core::referee_native!(grLib_801C9834, [R(arg0, "HSD_Generator")], v, grLib_801C9834(arg0)); // referee: entry hook (gen_entry_hooks.py)
     ext::hsd_8039D4DC(arg0);
 }
 
 pub unsafe fn grLib_801C9854(jobj: *mut HSD_JObj) {
     melee_core::ct!("grLib_801C9854");
+    melee_core::referee_native!(grLib_801C9854, [R(jobj, "HSD_JObj")], v, grLib_801C9854(jobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::hsd_8039D5DC(jobj);
 }
 
 pub unsafe fn grLib_801C9874(arg0: *mut HSD_Generator) {
     melee_core::ct!("grLib_801C9874");
+    melee_core::referee_native!(grLib_801C9874, [R(arg0, "HSD_Generator")], v, grLib_801C9874(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*arg0).r#type |= 0x80;
     ext::hsd_8039D4DC(arg0);
 }
 
 pub unsafe fn grLib_801C98A0(jobj: *mut HSD_JObj) {
     melee_core::ct!("grLib_801C98A0");
+    melee_core::referee_native!(grLib_801C98A0, [R(jobj, "HSD_JObj")], v, grLib_801C98A0(jobj)); // referee: entry hook (gen_entry_hooks.py)
     if jobj.is_null() {
         return;
     }
@@ -184,6 +190,7 @@ pub unsafe fn grLib_801C98A0(jobj: *mut HSD_JObj) {
 
 pub unsafe fn grLib_801C9908(jobj: *mut HSD_JObj) {
     melee_core::ct!("grLib_801C9908");
+    melee_core::referee_native!(grLib_801C9908, [R(jobj, "HSD_JObj")], v, grLib_801C9908(jobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut jobj = jobj;
     if jobj.is_null() {
         return;
@@ -211,6 +218,7 @@ pub unsafe fn grLib_801C9908(jobj: *mut HSD_JObj) {
 
 pub unsafe fn grLib_801C99C0(bank: s32, gfx_id: s32, jobj: *mut HSD_JObj, flag: s32) {
     melee_core::ct!("grLib_801C99C0");
+    melee_core::referee_native!(grLib_801C99C0, [I(bank), I(gfx_id), R(jobj, "HSD_JObj"), I(flag)], v, grLib_801C99C0(bank, gfx_id, jobj, flag)); // referee: entry hook (gen_entry_hooks.py)
     if flag != 0 {
         ext::hsd_8039EFAC(0, bank, gfx_id, jobj);
     } else {
@@ -229,6 +237,7 @@ pub unsafe fn grLib_801C9A10() -> *mut Vec3 {
 
 pub unsafe fn grLib_801C9A70(arg0: enum_t, v: *mut Vec3) {
     melee_core::ct!("grLib_801C9A70");
+    melee_core::referee_native!(grLib_801C9A70, [I(arg0), P(v, 12)], v, grLib_801C9A70(arg0, v)); // referee: entry hook (gen_entry_hooks.py)
     let i = match arg0 {
         0 => 0,
         1 => 1,
@@ -244,17 +253,20 @@ pub unsafe fn grLib_801C9A70(arg0: enum_t, v: *mut Vec3) {
 
 pub unsafe fn grLib_801C9B20(arg0: *mut HSD_JObj, arg1: *mut DynamicsDesc, arg2: *mut DynamicsDesc) {
     melee_core::ct!("grLib_801C9B20");
+    melee_core::referee_native!(grLib_801C9B20, [R(arg0, "HSD_JObj"), R(arg1, "DynamicsDesc"), R(arg2, "DynamicsDesc")], v, grLib_801C9B20(arg0, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     ext::lb_8000FD48(arg0, arg2, (*arg1).count as u32);
     ext::lb_80011710(arg1, arg2);
 }
 
 pub unsafe fn grLib_801C9B6C(arg0: *mut DynamicsDesc) {
     melee_core::ct!("grLib_801C9B6C");
+    melee_core::referee_native!(grLib_801C9B6C, [R(arg0, "DynamicsDesc")], v, grLib_801C9B6C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     ext::lb_8000FD18(arg0);
 }
 
 pub unsafe fn grLib_801C9B8C(arg0: *mut DynamicsDesc) {
     melee_core::ct!("grLib_801C9B8C");
+    melee_core::referee_native!(grLib_801C9B8C, [R(arg0, "DynamicsDesc")], v, grLib_801C9B8C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     ext::lb_8001044C(arg0, null_mut(), 0, 0.0, 0, 0 as Fighter_Part, 0, 0);
 }
 
@@ -262,6 +274,7 @@ pub unsafe fn grLib_801C9B8C(arg0: *mut DynamicsDesc) {
 #[inline(never)] // compared by address: keep one copy
 pub unsafe extern "C" fn grLib_801C9BC8(gobj: *mut HSD_GObj) {
     melee_core::ct!("grLib_801C9BC8");
+    melee_core::referee_native!(grLib_801C9BC8, [R(gobj, "HSD_GObj")], v, grLib_801C9BC8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let jobj = GET_JOBJ(gobj);
     ext::HSD_JObjAnimAll(jobj);
     ext::Camera_SetQuakeOffset(HSD_JObjGetTranslationX(jobj), HSD_JObjGetTranslationY(jobj));
@@ -271,6 +284,7 @@ pub unsafe extern "C" fn grLib_801C9BC8(gobj: *mut HSD_GObj) {
 #[inline(never)] // compared by address: keep one copy
 pub unsafe extern "C" fn grLib_801C9C40(gobj: *mut HSD_GObj) {
     melee_core::ct!("grLib_801C9C40");
+    melee_core::referee_native!(grLib_801C9C40, [R(gobj, "HSD_GObj")], v, grLib_801C9C40(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let jobj = GET_JOBJ(gobj);
     let aobj = (*jobj).aobj;
 
@@ -323,16 +337,19 @@ pub unsafe fn grLib_801C9CEC(kind: CmQuakeKind) -> *mut HSD_GObj {
 
 pub unsafe fn grLib_801C9E40() -> s32 {
     melee_core::ct!("grLib_801C9E40");
+    melee_core::referee_native!(grLib_801C9E40, [], i, grLib_801C9E40()); // referee: entry hook (gen_entry_hooks.py)
     (*ext::stage_info()).x708 as s32
 }
 
 pub unsafe fn grLib_801C9E50(val: s16) {
     melee_core::ct!("grLib_801C9E50");
+    melee_core::referee_native!(grLib_801C9E50, [I(val)], v, grLib_801C9E50(val)); // referee: entry hook (gen_entry_hooks.py)
     (*ext::stage_info()).x708 = val;
 }
 
 pub unsafe fn grLib_801C9E60(v: *mut Vec3) -> bool {
     melee_core::ct!("grLib_801C9E60");
+    melee_core::referee_native!(grLib_801C9E60, [P(v, 12)], i, grLib_801C9E60(v)); // referee: entry hook (gen_entry_hooks.py)
     let id = (*ext::stage_info()).grkind;
 
     if id == Gr_Kind_RCruise {
@@ -385,6 +402,7 @@ unsafe fn PointInsideColl(cd: *mut CollData, point: *mut Vec3, offset: f32) -> b
 
 pub unsafe fn grLib_801C9EE8(point: *mut Vec3, offset: f32) -> bool {
     melee_core::ct!("grLib_801C9EE8");
+    melee_core::referee_native!(grLib_801C9EE8, [P(point, 12), F(offset)], i, grLib_801C9EE8(point, offset)); // referee: entry hook (gen_entry_hooks.py)
     let fighters = *ext::HSD_GObjPLinkHead.add(HSD_GOBJ_PLINK_FIGHTER as usize);
     let mut cur_fighter = fighters;
     while !cur_fighter.is_null() {
@@ -413,6 +431,7 @@ pub unsafe fn grLib_801C9EE8(point: *mut Vec3, offset: f32) -> bool {
 /// grLib_801C96E8
 pub fn grlib_801c96e8(gp: &Ground) -> bool {
     melee_core::ct!("grlib_801c96e8");
+    melee_core::referee_native!(grLib_801C96E8, [R(gp as *const _ as *mut u8, "Ground")], i, grlib_801c96e8(gp)); // referee: entry hook (gen_entry_hooks.py)
     gp.x10_flags.b4() != 0
 }
 

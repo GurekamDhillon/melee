@@ -101,6 +101,7 @@ unsafe fn itNesspkfirepillar_INLINE_SpawnItem_Init(spawnitem: *mut SpawnItem, of
 pub unsafe extern "C" fn itNesspkfirepillar_802AA494(parent1_gobj: *mut HSD_GObj, parent2_gobj: *mut HSD_GObj, offset: *mut Vec3, facing_dir: f32) {
     core::hint::black_box(0xB9E59CE1u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itNesspkfirepillar_802AA494");
+    melee_core::referee_native!(itNesspkfirepillar_802AA494, [R(parent1_gobj, "HSD_GObj"), R(parent2_gobj, "HSD_GObj"), P(offset, 12), F(facing_dir)], v, itNesspkfirepillar_802AA494(parent1_gobj, parent2_gobj, offset, facing_dir)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawnitem: SpawnItem = core::mem::zeroed();
     itNesspkfirepillar_INLINE_SpawnItem_Init(&mut spawnitem, offset, facing_dir, parent1_gobj, parent2_gobj);
     let item_gobj = ext::Item_80268B18(&mut spawnitem);
@@ -114,6 +115,7 @@ pub unsafe extern "C" fn itNesspkfirepillar_802AA494(parent1_gobj: *mut HSD_GObj
 pub unsafe extern "C" fn itNesspkfirepillar_802AA55C(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0x978215C7u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itNesspkfirepillar_802AA55C");
+    melee_core::referee_native!(itNesspkfirepillar_802AA55C, [R(item_gobj, "HSD_GObj")], v, itNesspkfirepillar_802AA55C(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = GET_ITEM(item_gobj);
     let attrs = (*(*item).xC4_article_data).x4_specialAttributes as *mut itNessPKFirepillarAttributes;
     ext::Item_80268E5C(item_gobj, 0, ITEM_ANIM_UPDATE as u32);
@@ -140,6 +142,7 @@ unsafe fn itNesspkfirepillar_INLINE_Anim_SetScale(item_gobj: *mut Item_GObj, sca
 pub unsafe extern "C" fn itNesspkfirepillar_UnkMotion0_Anim(item_gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x0E7DF766u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itNesspkfirepillar_UnkMotion0_Anim");
+    melee_core::referee_native!(itNesspkfirepillar_UnkMotion0_Anim, [R(item_gobj, "HSD_GObj")], i, itNesspkfirepillar_UnkMotion0_Anim(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = GET_ITEM(item_gobj);
     let attrs = (*(*item).xC4_article_data).x4_specialAttributes as *mut itNessPKFirepillarAttributes;
     let mut scale = (*attrs).scale + ((*item).xD44_lifeTimer * (1.0 - (*attrs).scale)) / (*attrs).x0;
@@ -152,6 +155,7 @@ pub unsafe extern "C" fn itNesspkfirepillar_UnkMotion0_Anim(item_gobj: *mut Item
 pub unsafe extern "C" fn itNesspkfirepillar_UnkMotion0_Phys(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0xA134DFA3u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itNesspkfirepillar_UnkMotion0_Phys");
+    melee_core::referee_native!(itNesspkfirepillar_UnkMotion0_Phys, [R(item_gobj, "HSD_GObj")], v, itNesspkfirepillar_UnkMotion0_Phys(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = GET_ITEM(item_gobj);
     (*item).ground_or_air = GA_Air;
     if (*item).ground_or_air != 0 {
@@ -165,6 +169,7 @@ pub unsafe extern "C" fn itNesspkfirepillar_UnkMotion0_Phys(item_gobj: *mut Item
 pub unsafe extern "C" fn itNesspkfirepillar_UnkMotion0_Coll(item_gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x9605B121u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itNesspkfirepillar_UnkMotion0_Coll");
+    melee_core::referee_native!(itNesspkfirepillar_UnkMotion0_Coll, [R(item_gobj, "HSD_GObj")], i, itNesspkfirepillar_UnkMotion0_Coll(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = GET_ITEM(item_gobj);
     (*item).ground_or_air = GA_Air;
     if (*item).ground_or_air != 0 {

@@ -371,11 +371,13 @@ pub unsafe fn remove_boomerang(gobj: *mut Item_GObj) {
 
 pub unsafe fn it_8029FDBC(gobj: *mut Item_GObj) -> i32 {
     melee_core::ct!("it_8029FDBC");
+    melee_core::referee_native!(it_8029FDBC, [R(gobj, "HSD_GObj")], i, it_8029FDBC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ((*GET_ITEM(gobj)).msid == 0) as i32
 }
 
 pub unsafe fn it_8029FDDC(gobj: *mut Item_GObj, arg1: i32) {
     melee_core::ct!("it_8029FDDC");
+    melee_core::referee_native!(it_8029FDDC, [R(gobj, "HSD_GObj"), I(arg1)], v, it_8029FDDC(gobj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     ext::it_8026EECC(gobj, arg1 as isize);
     for i in 0..2 {
@@ -388,6 +390,7 @@ pub unsafe fn it_8029FDDC(gobj: *mut Item_GObj, arg1: i32) {
 
 pub unsafe fn it_8029FE64(gobj: *mut Item_GObj, i: i32) {
     melee_core::ct!("it_8029FE64");
+    melee_core::referee_native!(it_8029FE64, [R(gobj, "HSD_GObj"), I(i)], v, it_8029FE64(gobj, i)); // referee: entry hook (gen_entry_hooks.py)
     let ip = (*gobj).user_data as *mut Item;
     let jobj = (*ip).xDD4_itemVar.linkboomerang.xF90[i as usize];
     let idx = (*ip).xDD4_itemVar.linkboomerang.xDDC[i as usize] as usize;
@@ -497,6 +500,7 @@ pub unsafe fn loop_lb_8000BA0C_gobj_1(gobj: *mut Item_GObj, mut hobj: *mut HSD_J
 
 pub unsafe fn it_802A0534(gobj: *mut Item_GObj, arg1: *mut Vec3, angle: f32) {
     melee_core::ct!("it_802A0534");
+    melee_core::referee_native!(it_802A0534, [R(gobj, "HSD_GObj"), P(arg1, 12), F(angle)], v, it_802A0534(gobj, arg1, angle)); // referee: entry hook (gen_entry_hooks.py)
     // `struct { u32 pad; Quaternion quad; } stack;` (only `quad` is used)
     let mut quad: Quaternion = core::mem::zeroed();
     let ip = (*gobj).user_data as *mut Item;
@@ -528,12 +532,14 @@ pub unsafe fn it_802A0534(gobj: *mut Item_GObj, arg1: *mut Vec3, angle: f32) {
 
 pub unsafe fn it_802A07B4(gobj: *mut Item_GObj) {
     melee_core::ct!("it_802A07B4");
+    melee_core::referee_native!(it_802A07B4, [R(gobj, "HSD_GObj")], v, it_802A07B4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     remove_boomerang(gobj);
     ext::Item_8026A8EC(gobj);
 }
 
 pub unsafe fn it_802A0810(gobj: *mut Item_GObj) {
     melee_core::ct!("it_802A0810");
+    melee_core::referee_native!(it_802A0810, [R(gobj, "HSD_GObj")], v, it_802A0810(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     for i in 0..2 {
         if !(*ip).xDD4_itemVar.linkboomerang.xF90[i].is_null() {
@@ -555,6 +561,7 @@ pub unsafe fn itLinkBoomerang_Logic18_Destroyed(gobj: *mut Item_GObj) {
 
 pub unsafe fn it_802A0930(gobj: *mut Item_GObj) {
     melee_core::ct!("it_802A0930");
+    melee_core::referee_native!(it_802A0930, [R(gobj, "HSD_GObj")], v, it_802A0930(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = (*gobj).user_data as *mut Item;
     for i in 0..2usize {
         let mut hobj = (*ip).xDD4_itemVar.linkboomerang.xF90[i];
@@ -621,6 +628,7 @@ pub unsafe fn it_802A0C34_sub_2(gobj: *mut Item_GObj, rot: *mut Vec3) {
 
 pub unsafe fn it_802A0C34(gobj: *mut Item_GObj) -> i32 {
     melee_core::ct!("it_802A0C34");
+    melee_core::referee_native!(it_802A0C34, [R(gobj, "HSD_GObj")], i, it_802A0C34(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attrs = attrs_of(ip);
     let mut rot: Vec3 = core::mem::zeroed();
@@ -664,6 +672,7 @@ pub unsafe fn it_802A0E70(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itLinkboomerang_UnkMotion0_Anim(gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0x1FD31424u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itLinkboomerang_UnkMotion0_Anim");
+    melee_core::referee_native!(itLinkboomerang_UnkMotion0_Anim, [R(gobj, "HSD_GObj")], i, itLinkboomerang_UnkMotion0_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     if !(*ip).xDD4_itemVar.linkboomerang.xF98.is_null() && ext::ftLk_SpecialS_Is2071b0_5to13((*ip).xDD4_itemVar.linkboomerang.xF98) != 0 {
         it_802A07B4(gobj);
@@ -682,6 +691,7 @@ pub unsafe fn it_802A0F88(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itLinkboomerang_UnkMotion1_Anim(gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0x05825335u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itLinkboomerang_UnkMotion1_Anim");
+    melee_core::referee_native!(itLinkboomerang_UnkMotion1_Anim, [R(gobj, "HSD_GObj")], i, itLinkboomerang_UnkMotion1_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     it_802A0C34(gobj)
 }
 
@@ -694,6 +704,7 @@ pub unsafe fn itLinkboomerang_get_x18(attrs: *mut itLinkBoomerangAttributes) -> 
 pub unsafe extern "C" fn itLinkboomerang_UnkMotion1_Phys(gobj: *mut Item_GObj) {
     core::hint::black_box(0x3DC00940u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itLinkboomerang_UnkMotion1_Phys");
+    melee_core::referee_native!(itLinkboomerang_UnkMotion1_Phys, [R(gobj, "HSD_GObj")], v, itLinkboomerang_UnkMotion1_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attrs = attrs_of(ip);
     if (*ip).xDD4_itemVar.linkboomerang.xDE8 != 1 {
@@ -714,12 +725,14 @@ pub unsafe extern "C" fn itLinkboomerang_UnkMotion1_Phys(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itLinkboomerang_UnkMotion1_Coll(gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0xB6E5DA42u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itLinkboomerang_UnkMotion1_Coll");
+    melee_core::referee_native!(itLinkboomerang_UnkMotion1_Coll, [R(gobj, "HSD_GObj")], i, itLinkboomerang_UnkMotion1_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     itLinkboomerang_UnkMotion2_Coll(gobj);
     0
 }
 
 pub unsafe fn it_802A10E4(gobj: *mut Item_GObj) {
     melee_core::ct!("it_802A10E4");
+    melee_core::referee_native!(it_802A10E4, [R(gobj, "HSD_GObj")], v, it_802A10E4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut quat: Quaternion = core::mem::zeroed();
 
     let hobj = (*gobj).hsd_obj as *mut HSD_JObj;
@@ -738,6 +751,7 @@ pub unsafe fn it_802A10E4(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itLinkboomerang_UnkMotion2_Anim(gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0x2DC76E9Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itLinkboomerang_UnkMotion2_Anim");
+    melee_core::referee_native!(itLinkboomerang_UnkMotion2_Anim, [R(gobj, "HSD_GObj")], i, itLinkboomerang_UnkMotion2_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     it_802A0C34(gobj)
 }
 
@@ -745,6 +759,7 @@ pub unsafe extern "C" fn itLinkboomerang_UnkMotion2_Anim(gobj: *mut Item_GObj) -
 pub unsafe extern "C" fn itLinkboomerang_UnkMotion2_Phys(gobj: *mut Item_GObj) {
     core::hint::black_box(0x348B05EBu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itLinkboomerang_UnkMotion2_Phys");
+    melee_core::referee_native!(itLinkboomerang_UnkMotion2_Phys, [R(gobj, "HSD_GObj")], v, itLinkboomerang_UnkMotion2_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attrs = attrs_of(ip);
     if (*ip).xDD4_itemVar.linkboomerang.xDE8 != 1 {
@@ -786,6 +801,7 @@ pub unsafe fn it_802A13EC_inline(ip: *mut Item) -> f32 {
 
 pub unsafe fn it_802A13EC(gobj: *mut Item_GObj) -> f32 {
     melee_core::ct!("it_802A13EC");
+    melee_core::referee_native!(it_802A13EC, [R(gobj, "HSD_GObj")], f, it_802A13EC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = (*gobj).user_data as *mut Item;
     let mut ret: f32 = 0.0;
     let mut pos: Vec3 = core::mem::zeroed();
@@ -817,6 +833,7 @@ pub unsafe fn it_802A13EC(gobj: *mut Item_GObj) -> f32 {
 
 pub unsafe fn it_802A15EC(gobj: *mut Item_GObj, arg1: *mut Vec3) {
     melee_core::ct!("it_802A15EC");
+    melee_core::referee_native!(it_802A15EC, [R(gobj, "HSD_GObj"), P(arg1, 12)], v, it_802A15EC(gobj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let angle = ext::lbVector_CosAngle(&mut (*ip).x40_vel, arg1);
     if angle < 0.0 {
@@ -841,6 +858,7 @@ pub unsafe fn it_802A15EC_no_inline(gobj: *mut Item_GObj, arg1: *mut Vec3) {
 pub unsafe extern "C" fn itLinkboomerang_UnkMotion2_Coll(gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0xDEDC8A79u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itLinkboomerang_UnkMotion2_Coll");
+    melee_core::referee_native!(itLinkboomerang_UnkMotion2_Coll, [R(gobj, "HSD_GObj")], i, itLinkboomerang_UnkMotion2_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let child = HSD_JObjGetChild((*gobj).hsd_obj as *mut HSD_JObj);
     let ip = GET_ITEM(gobj);
     let coll = &raw mut (*ip).x378_itemColl;
@@ -888,6 +906,7 @@ pub unsafe fn clamp_angle_pi(angle: *mut f32) {
 
 pub unsafe fn it_802A1948(gobj: *mut Item_GObj, arg1: i32) {
     melee_core::ct!("it_802A1948");
+    melee_core::referee_native!(it_802A1948, [R(gobj, "HSD_GObj"), I(arg1)], v, it_802A1948(gobj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attrs = attrs_of(ip);
     clamp_angle_pi(&mut (*ip).xDD4_itemVar.linkboomerang.xF74);
@@ -902,6 +921,7 @@ pub unsafe fn it_802A1948(gobj: *mut Item_GObj, arg1: i32) {
 
 pub unsafe fn it_802A19E0(gobj: *mut Item_GObj) {
     melee_core::ct!("it_802A19E0");
+    melee_core::referee_native!(it_802A19E0, [R(gobj, "HSD_GObj")], v, it_802A19E0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut quat: Quaternion = core::mem::zeroed();
 
     let hobj = (*gobj).hsd_obj as *mut HSD_JObj;
@@ -926,6 +946,7 @@ pub unsafe fn it_802A19E0(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itLinkboomerang_UnkMotion3_Anim(gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0x7B1B8307u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itLinkboomerang_UnkMotion3_Anim");
+    melee_core::referee_native!(itLinkboomerang_UnkMotion3_Anim, [R(gobj, "HSD_GObj")], i, itLinkboomerang_UnkMotion3_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let child = HSD_JObjGetChild((*gobj).hsd_obj as *mut HSD_JObj);
     if (*ip).xDD4_itemVar.linkboomerang.xDE4 != 0 {
@@ -974,6 +995,7 @@ pub unsafe fn itLinkboomerang_UnkMotion3_Phys_add_clamp(mut x: f32, y: f32, max:
 pub unsafe extern "C" fn itLinkboomerang_UnkMotion3_Phys(gobj: *mut Item_GObj) {
     core::hint::black_box(0x6869D77Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itLinkboomerang_UnkMotion3_Phys");
+    melee_core::referee_native!(itLinkboomerang_UnkMotion3_Phys, [R(gobj, "HSD_GObj")], v, itLinkboomerang_UnkMotion3_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attrs = attrs_of(ip);
 
@@ -1138,6 +1160,7 @@ pub fn it_802a0f84(_ip: &mut Item) { melee_core::ct!("it_802a0f84");}
 /// `it_8029FDBC` (itlinkboomerang.c): `msid == 0`.
 pub fn it_8029fdbc(ip: &Item) -> bool {
     melee_core::ct!("it_8029fdbc");
+    melee_core::referee_native!(it_8029FDBC, [R(ip as *const _ as *mut u8, "Item")], i, it_8029fdbc(ip)); // referee: entry hook (gen_entry_hooks.py)
     ip.msid == 0
 }
 

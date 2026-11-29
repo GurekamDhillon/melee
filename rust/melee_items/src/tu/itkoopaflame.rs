@@ -202,6 +202,7 @@ pub static mut ItemStateTable_KoopaFlame: [ItemStateTable; 1] = [ItemStateTable 
 pub unsafe extern "C" fn itKoopaFlame_Update_Direction(gobj: *mut Item_GObj, flags: i32) {
     core::hint::black_box(0x45921F6Fu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itKoopaFlame_Update_Direction");
+    melee_core::referee_native!(itKoopaFlame_Update_Direction, [R(gobj, "HSD_GObj"), I(flags)], v, itKoopaFlame_Update_Direction(gobj, flags)); // referee: entry hook (gen_entry_hooks.py)
     let it = get_item(gobj);
     let mut vec: Vec = (*it).xDD4_itemVar.koopaflame.xC_direction;
     Item_ClampAngle(&mut (*it).xDD4_itemVar.koopaflame.x24_angle);
@@ -229,6 +230,7 @@ pub unsafe extern "C" fn itKoopaFlame_Update_Direction(gobj: *mut Item_GObj, fla
 pub unsafe extern "C" fn itKoopaFlame_Update_Angle(gobj: *mut Item_GObj, flags: i32) {
     core::hint::black_box(0x435A65E9u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itKoopaFlame_Update_Angle");
+    melee_core::referee_native!(itKoopaFlame_Update_Angle, [R(gobj, "HSD_GObj"), I(flags)], v, itKoopaFlame_Update_Angle(gobj, flags)); // referee: entry hook (gen_entry_hooks.py)
     let it = get_item(gobj);
     if flags != 0 {
         let a = ext::atan2f((*it).xDD4_itemVar.koopaflame.x18_vel.x, (*it).xDD4_itemVar.koopaflame.x18_vel.y);
@@ -329,6 +331,7 @@ pub unsafe extern "C" fn itKoopaFlame_Spawn(
 pub unsafe extern "C" fn itKoopaFlame_Setup(gobj_i: *mut Item_GObj, gobj_f: *mut Fighter_GObj, _unk: i32) {
     core::hint::black_box(0xA4E14EEDu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itKoopaFlame_Setup");
+    melee_core::referee_native!(itKoopaFlame_Setup, [R(gobj_i, "HSD_GObj"), R(gobj_f, "HSD_GObj"), I(_unk)], v, itKoopaFlame_Setup(gobj_i, gobj_f, _unk)); // referee: entry hook (gen_entry_hooks.py)
     let it = get_item(gobj_i);
     Item_ClearFlagsAndEnterState(gobj_i, it, 0);
     let vec = (*it).pos;
@@ -345,6 +348,7 @@ pub unsafe extern "C" fn itKoopaFlame_Setup(gobj_i: *mut Item_GObj, gobj_f: *mut
 pub unsafe extern "C" fn itKoopaFlame_UnkMotion0_Anim(gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0xBDBB9A4Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itKoopaFlame_UnkMotion0_Anim");
+    melee_core::referee_native!(itKoopaFlame_UnkMotion0_Anim, [R(gobj, "HSD_GObj")], i, itKoopaFlame_UnkMotion0_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let it = get_item(gobj);
     let attrs = (*(*it).xC4_article_data).x4_specialAttributes as *mut itKoopaFlame_Attributes;
     let jobj = (*gobj).hsd_obj as *mut HSD_JObj;
@@ -382,6 +386,7 @@ pub unsafe extern "C" fn itKoopaFlame_UnkMotion0_Anim(gobj: *mut Item_GObj) -> i
 pub unsafe extern "C" fn itKoopaFlame_UnkMotion0_Phys(gobj: *mut Item_GObj) {
     core::hint::black_box(0x8186D2D7u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itKoopaFlame_UnkMotion0_Phys");
+    melee_core::referee_native!(itKoopaFlame_UnkMotion0_Phys, [R(gobj, "HSD_GObj")], v, itKoopaFlame_UnkMotion0_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let it = get_item(gobj);
     (*it).xDD4_itemVar.koopaflame.x0_pos = (*it).pos;
     let vx = (*it).xDD4_itemVar.koopaflame.x28_speed * melee_runtime::gekko::sinf((*it).xDD4_itemVar.koopaflame.x24_angle);
@@ -399,6 +404,7 @@ pub unsafe extern "C" fn itKoopaFlame_UnkMotion0_Phys(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itKoopaFlame_UnkMotion0_Coll(gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0x0C59A63Du32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itKoopaFlame_UnkMotion0_Coll");
+    melee_core::referee_native!(itKoopaFlame_UnkMotion0_Coll, [R(gobj, "HSD_GObj")], i, itKoopaFlame_UnkMotion0_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let it = get_item(gobj);
     Item_ClampAngle(&mut (*it).xDD4_itemVar.koopaflame.x24_angle);
     (*it).x378_itemColl.ecb_source.x4.x0_1.up = 3.0;

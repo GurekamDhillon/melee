@@ -152,6 +152,7 @@ pub unsafe extern "C" fn it_802B62D0(gobj: *mut Item_GObj, pos: *mut Vec3, is_sm
 pub unsafe extern "C" fn it_802B63F8(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x27812286u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B63F8");
+    melee_core::referee_native!(it_802B63F8, [R(gobj, "HSD_GObj")], v, it_802B63F8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attrs = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itSamusMissileAttributes;
 
@@ -207,6 +208,7 @@ unsafe fn itSamusMissile_ClampTurn(ip: *mut Item, sa: *mut itSamusMissileAttribu
 pub unsafe extern "C" fn it_802B64FC(gobj: *mut Item_GObj) {
     core::hint::black_box(0x68BBC686u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B64FC");
+    melee_core::referee_native!(it_802B64FC, [R(gobj, "HSD_GObj")], v, it_802B64FC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut vec3: Vec3 = core::mem::zeroed();
     let mut vec2: Vec3 = core::mem::zeroed();
     let mut vec1: Vec3 = core::mem::zeroed();
@@ -298,6 +300,7 @@ unsafe fn isSamusmissile_MotionAnim(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itSamusmissile_UnkMotion0_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0xEB9FD636u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSamusmissile_UnkMotion0_Anim");
+    melee_core::referee_native!(itSamusmissile_UnkMotion0_Anim, [R(gobj, "HSD_GObj")], i, itSamusmissile_UnkMotion0_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     isSamusmissile_MotionAnim(gobj);
     false
 }
@@ -329,6 +332,7 @@ unsafe fn itSamusmissile_SetRotationX(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itSamusmissile_UnkMotion0_Phys(gobj: *mut Item_GObj) {
     core::hint::black_box(0xDE79F1D3u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSamusmissile_UnkMotion0_Phys");
+    melee_core::referee_native!(itSamusmissile_UnkMotion0_Phys, [R(gobj, "HSD_GObj")], v, itSamusmissile_UnkMotion0_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let sa0 = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itSamusMissileAttributes;
     let mut vec: Vec3 = core::mem::zeroed();
@@ -352,6 +356,7 @@ pub unsafe extern "C" fn itSamusmissile_UnkMotion0_Phys(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itSamusmissile_UnkMotion0_Coll(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x33C68EF1u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSamusmissile_UnkMotion0_Coll");
+    melee_core::referee_native!(itSamusmissile_UnkMotion0_Coll, [R(gobj, "HSD_GObj")], i, itSamusmissile_UnkMotion0_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026E71C(gobj, Some(it_802B701C));
     false
 }
@@ -360,6 +365,7 @@ pub unsafe extern "C" fn itSamusmissile_UnkMotion0_Coll(gobj: *mut Item_GObj) ->
 pub unsafe extern "C" fn it_802B6A60(gobj: *mut Item_GObj) {
     core::hint::black_box(0xF0E99CE8u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B6A60");
+    melee_core::referee_native!(it_802B6A60, [R(gobj, "HSD_GObj")], v, it_802B6A60(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
 
     let attrs = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itSamusMissileAttributes;
@@ -382,6 +388,7 @@ pub unsafe extern "C" fn it_802B6A60(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itSamusmissile_UnkMotion1_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0xB005551Fu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSamusmissile_UnkMotion1_Anim");
+    melee_core::referee_native!(itSamusmissile_UnkMotion1_Anim, [R(gobj, "HSD_GObj")], i, itSamusmissile_UnkMotion1_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     isSamusmissile_MotionAnim(gobj);
     false
 }
@@ -390,6 +397,7 @@ pub unsafe extern "C" fn itSamusmissile_UnkMotion1_Anim(gobj: *mut Item_GObj) ->
 pub unsafe extern "C" fn itSamusmissile_UnkMotion1_Phys(gobj: *mut Item_GObj) {
     core::hint::black_box(0x2D25E3A2u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSamusmissile_UnkMotion1_Phys");
+    melee_core::referee_native!(itSamusmissile_UnkMotion1_Phys, [R(gobj, "HSD_GObj")], v, itSamusmissile_UnkMotion1_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attrs = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itSamusMissileAttributes;
 
@@ -413,6 +421,7 @@ pub unsafe extern "C" fn itSamusmissile_UnkMotion1_Phys(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itSamusmissile_UnkMotion1_Coll(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0xDE8800E8u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSamusmissile_UnkMotion1_Coll");
+    melee_core::referee_native!(itSamusmissile_UnkMotion1_Coll, [R(gobj, "HSD_GObj")], i, itSamusmissile_UnkMotion1_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026E71C(gobj, Some(it_802B70A0));
     false
 }
@@ -518,6 +527,7 @@ pub unsafe extern "C" fn it_2725_Logic52_Reflected(gobj: *mut Item_GObj) -> bool
 pub unsafe extern "C" fn it_802B701C(gobj: *mut Item_GObj) {
     core::hint::black_box(0x88498048u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B701C");
+    melee_core::referee_native!(it_802B701C, [R(gobj, "HSD_GObj")], v, it_802B701C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026BB44(gobj);
     ext::it_8026BD24(gobj);
     ext::it_8027518C(gobj);
@@ -531,6 +541,7 @@ pub unsafe extern "C" fn it_802B701C(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itSamusmissile_UnkMotion3_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0xA3EE2CADu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSamusmissile_UnkMotion3_Anim");
+    melee_core::referee_native!(itSamusmissile_UnkMotion3_Anim, [R(gobj, "HSD_GObj")], i, itSamusmissile_UnkMotion3_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_802751D8(gobj) != 0
 }
 
@@ -538,6 +549,7 @@ pub unsafe extern "C" fn itSamusmissile_UnkMotion3_Anim(gobj: *mut Item_GObj) ->
 pub unsafe extern "C" fn it_802B70A0(gobj: *mut Item_GObj) {
     core::hint::black_box(0xDC107621u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B70A0");
+    melee_core::referee_native!(it_802B70A0, [R(gobj, "HSD_GObj")], v, it_802B70A0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026BB44(gobj);
     ext::it_8026BD24(gobj);
     ext::it_8027518C(gobj);

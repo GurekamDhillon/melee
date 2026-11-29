@@ -274,6 +274,7 @@ unsafe fn Item_InitSpawnCommonFields(spawn: *mut SpawnItem, parent: *mut HSD_GOb
 pub unsafe extern "C" fn it_802C4D10(gobj: *mut Item_GObj) -> u32 {
     core::hint::black_box(0x2C375C58u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C4D10");
+    melee_core::referee_native!(it_802C4D10, [R(gobj, "HSD_GObj")], i, it_802C4D10(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attr = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itMewtwoShadowball_DatAttrs;
     let child = itGetJObjGrandchild(gobj);
@@ -308,6 +309,7 @@ pub unsafe extern "C" fn it_802C4D10(gobj: *mut Item_GObj) -> u32 {
 pub unsafe extern "C" fn it_802C4F50(gobj: *mut Item_GObj, cd: *mut CollData) -> bool {
     core::hint::black_box(0xC5D54526u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C4F50");
+    melee_core::referee_native!(it_802C4F50, [R(gobj, "HSD_GObj"), R(cd, "CollData")], i, it_802C4F50(gobj, cd)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let mut ret = false;
     ext::it_8026DA08(gobj);
@@ -436,6 +438,7 @@ pub unsafe extern "C" fn it_802C519C(parent: *mut Item_GObj, pos: *mut Vec3, kin
 pub unsafe extern "C" fn it_802C53F0(gobj: *mut Item_GObj, pos: *mut Vec3, angle: f32, mut charge: f32, max_charge: f32) {
     core::hint::black_box(0x76E6E9CBu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C53F0");
+    melee_core::referee_native!(it_802C53F0, [R(gobj, "HSD_GObj"), P(pos, 12), F(angle), F(charge), F(max_charge)], v, it_802C53F0(gobj, pos, angle, charge, max_charge)); // referee: entry hook (gen_entry_hooks.py)
     let mut jobj: *mut HSD_JObj;
     let ip = GET_ITEM(gobj);
     let attr = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itMewtwoShadowball_DatAttrs;
@@ -522,6 +525,7 @@ pub unsafe extern "C" fn it_2725_Logic101_Destroyed(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802C573C(gobj: *mut Item_GObj) {
     core::hint::black_box(0x7BDC18A7u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C573C");
+    melee_core::referee_native!(it_802C573C, [R(gobj, "HSD_GObj")], v, it_802C573C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     if !gobj.is_null() {
         let ip = (*gobj).user_data as *mut Item;
         ext::efLib_DestroyAll(gobj);
@@ -543,6 +547,7 @@ pub unsafe extern "C" fn it_2725_Logic101_PickedUp(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itMewtwoshadowball_UnkMotion0_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0xAC2704B2u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itMewtwoshadowball_UnkMotion0_Anim");
+    melee_core::referee_native!(itMewtwoshadowball_UnkMotion0_Anim, [R(gobj, "HSD_GObj")], i, itMewtwoshadowball_UnkMotion0_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = (*gobj).user_data as *mut Item;
     let attr = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itMewtwoShadowball_DatAttrs;
     let sb = &mut (*ip).xDD4_itemVar.mewtwoshadowball as *mut itMewtwoShadowball_ItemVars;
@@ -595,6 +600,7 @@ pub unsafe extern "C" fn itMewtwoshadowball_UnkMotion0_Phys(_gobj: *mut Item_GOb
 pub unsafe extern "C" fn itMewtwoshadowball_UnkMotion0_Coll(_gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0xFAC510A5u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itMewtwoshadowball_UnkMotion0_Coll");
+    melee_core::referee_native!(itMewtwoshadowball_UnkMotion0_Coll, [R(_gobj, "HSD_GObj")], i, itMewtwoshadowball_UnkMotion0_Coll(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     false
 }
 
@@ -602,6 +608,7 @@ pub unsafe extern "C" fn itMewtwoshadowball_UnkMotion0_Coll(_gobj: *mut Item_GOb
 pub unsafe extern "C" fn it_802C5B18(gobj: *mut Item_GObj, arg1: *mut Item_GObj) {
     core::hint::black_box(0xF9291E83u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C5B18");
+    melee_core::referee_native!(it_802C5B18, [R(gobj, "HSD_GObj"), R(arg1, "HSD_GObj")], v, it_802C5B18(gobj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attr = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itMewtwoShadowball_DatAttrs;
     let sb = &mut (*ip).xDD4_itemVar.mewtwoshadowball as *mut itMewtwoShadowball_ItemVars;
@@ -623,6 +630,7 @@ pub unsafe extern "C" fn it_802C5B18(gobj: *mut Item_GObj, arg1: *mut Item_GObj)
 pub unsafe extern "C" fn itMewtwoshadowball_UnkMotion8_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x4ACD7DBAu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itMewtwoshadowball_UnkMotion8_Anim");
+    melee_core::referee_native!(itMewtwoshadowball_UnkMotion8_Anim, [R(gobj, "HSD_GObj")], i, itMewtwoshadowball_UnkMotion8_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = (*gobj).user_data as *mut Item;
     let jobj = itGetJObjGrandchild(gobj);
     let mut scale: Vec3 = core::mem::zeroed();
@@ -638,6 +646,7 @@ pub unsafe extern "C" fn itMewtwoshadowball_UnkMotion8_Anim(gobj: *mut Item_GObj
 pub unsafe extern "C" fn itMewtwoshadowball_UnkMotion8_Phys(gobj: *mut Item_GObj) {
     core::hint::black_box(0x55C95FE7u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itMewtwoshadowball_UnkMotion8_Phys");
+    melee_core::referee_native!(itMewtwoshadowball_UnkMotion8_Phys, [R(gobj, "HSD_GObj")], v, itMewtwoshadowball_UnkMotion8_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = (*gobj).user_data as *mut Item;
     if (*ip).xDD4_itemVar.mewtwoshadowball.x4C > 0 {
         (*ip).x40_vel.x = (*ip).xDD4_itemVar.mewtwoshadowball.x4.y * cosf((*ip).xDD4_itemVar.mewtwoshadowball.x4.x);
@@ -650,6 +659,7 @@ pub unsafe extern "C" fn itMewtwoshadowball_UnkMotion8_Phys(gobj: *mut Item_GObj
 pub unsafe extern "C" fn itMewtwoshadowball_UnkMotion8_Coll(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x996B89ADu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itMewtwoshadowball_UnkMotion8_Coll");
+    melee_core::referee_native!(itMewtwoshadowball_UnkMotion8_Coll, [R(gobj, "HSD_GObj")], i, itMewtwoshadowball_UnkMotion8_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     if it_802C4F50(gobj, &mut (*ip).x378_itemColl) {
         it_802C5E5C(gobj);
@@ -661,6 +671,7 @@ pub unsafe extern "C" fn itMewtwoshadowball_UnkMotion8_Coll(gobj: *mut Item_GObj
 pub unsafe extern "C" fn itMewtwoshadowball_UnkMotion9_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x3E08EEF3u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itMewtwoshadowball_UnkMotion9_Anim");
+    melee_core::referee_native!(itMewtwoshadowball_UnkMotion9_Anim, [R(gobj, "HSD_GObj")], i, itMewtwoshadowball_UnkMotion9_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_80273130(gobj) != 0
 }
 
@@ -671,6 +682,7 @@ pub unsafe extern "C" fn itMewtwoshadowball_UnkMotion9_Phys(_gobj: *mut Item_GOb
 pub unsafe extern "C" fn itMewtwoshadowball_UnkMotion9_Coll(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x2D542DE4u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itMewtwoshadowball_UnkMotion9_Coll");
+    melee_core::referee_native!(itMewtwoshadowball_UnkMotion9_Coll, [R(gobj, "HSD_GObj")], i, itMewtwoshadowball_UnkMotion9_Coll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     if it_802C4F50(gobj, &mut (*ip).x378_itemColl) {
         it_802C5E5C(gobj);
@@ -682,6 +694,7 @@ pub unsafe extern "C" fn itMewtwoshadowball_UnkMotion9_Coll(gobj: *mut Item_GObj
 pub unsafe extern "C" fn fn_802C5E18(gobj: *mut Item_GObj) {
     core::hint::black_box(0x90723849u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("fn_802C5E18");
+    melee_core::referee_native!(fn_802C5E18, [R(gobj, "HSD_GObj")], v, fn_802C5E18(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
 
     (*ip).xDD4_itemVar.mewtwoshadowball.x20 = (*ip).xDD4_itemVar.mewtwoshadowball.x20.wrapping_add(1);
@@ -692,6 +705,7 @@ pub unsafe extern "C" fn fn_802C5E18(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802C5E5C(gobj: *mut Item_GObj) {
     core::hint::black_box(0x624AEC93u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C5E5C");
+    melee_core::referee_native!(it_802C5E5C, [R(gobj, "HSD_GObj")], v, it_802C5E5C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let jobj = (*gobj).hsd_obj as *mut HSD_JObj;
     let attr = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itMewtwoShadowball_DatAttrs;
@@ -720,6 +734,7 @@ pub unsafe extern "C" fn it_802C5E5C(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itMewtwoshadowball_UnkMotion17_Anim(gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x68E3CBB6u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itMewtwoshadowball_UnkMotion17_Anim");
+    melee_core::referee_native!(itMewtwoshadowball_UnkMotion17_Anim, [R(gobj, "HSD_GObj")], i, itMewtwoshadowball_UnkMotion17_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = (*gobj).user_data as *mut Item;
     let mut scale: Vec3 = core::mem::zeroed();
     let grandchild = itGetJObjGrandchild(gobj);
@@ -739,6 +754,7 @@ pub unsafe extern "C" fn itMewtwoshadowball_UnkMotion17_Anim(gobj: *mut Item_GOb
 pub unsafe extern "C" fn itMewtwoshadowball_UnkMotion17_Phys(gobj: *mut Item_GObj) {
     core::hint::black_box(0x5BBDE753u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itMewtwoshadowball_UnkMotion17_Phys");
+    melee_core::referee_native!(itMewtwoshadowball_UnkMotion17_Phys, [R(gobj, "HSD_GObj")], v, itMewtwoshadowball_UnkMotion17_Phys(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     itResetVelocity(ip);
 }
@@ -747,6 +763,7 @@ pub unsafe extern "C" fn itMewtwoshadowball_UnkMotion17_Phys(gobj: *mut Item_GOb
 pub unsafe extern "C" fn itMewtwoshadowball_UnkMotion17_Coll(_gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0xB10A8471u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itMewtwoshadowball_UnkMotion17_Coll");
+    melee_core::referee_native!(itMewtwoshadowball_UnkMotion17_Coll, [R(_gobj, "HSD_GObj")], i, itMewtwoshadowball_UnkMotion17_Coll(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     false
 }
 
@@ -822,6 +839,7 @@ pub unsafe extern "C" fn itMewtwoShadowball_Logic101_EvtUnk(gobj: *mut Item_GObj
 /// `fn_802C5E18` (itmewtwoshadowball.c): `mewtwoshadowball.x20 = (x20 + 1) % 3`.
 pub fn fn_802c5e18(ip: &mut Item) {
     melee_core::ct!("fn_802c5e18");
+    melee_core::referee_native!(fn_802C5E18, [R(ip as *const _ as *mut u8, "Item")], v, fn_802c5e18(ip)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let v = &mut ip.xDD4_itemVar.mewtwoshadowball;
         v.x20 = v.x20.wrapping_add(1);

@@ -204,6 +204,7 @@ pub static it_803F67D0: [ItemStateTable; 2] = [
 pub unsafe extern "C" fn it_8029C4D4(item_gobj: *mut Item_GObj, arg1: *mut CollData) -> i32 {
     core::hint::black_box(0xBA56D3CEu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8029C4D4");
+    melee_core::referee_native!(it_8029C4D4, [R(item_gobj, "HSD_GObj"), R(arg1, "CollData")], i, it_8029C4D4(item_gobj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let item = item_of(item_gobj);
     ext::it_8026E9A4(item_gobj, &mut (*item).xDD4_itemVar.foxlaser.pos, &mut (*item).pos, null_mut())
 }
@@ -213,6 +214,7 @@ pub unsafe extern "C" fn it_8029C4D4(item_gobj: *mut Item_GObj, arg1: *mut CollD
 pub unsafe extern "C" fn it_8029C504(parent: *mut HSD_GObj, pos: *mut Vec, msid: enum_t, kind: i32, mut angle: f32, speed: f32) {
     core::hint::black_box(0x18CFF285u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8029C504");
+    melee_core::referee_native!(it_8029C504, [R(parent, "HSD_GObj"), P(pos, 12), I(msid), I(kind), F(angle), F(speed)], v, it_8029C504(parent, pos, msid, kind, angle, speed)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
 
     Item_NormalizeAngle(&mut angle);
@@ -242,6 +244,7 @@ pub unsafe extern "C" fn it_8029C504(parent: *mut HSD_GObj, pos: *mut Vec, msid:
 pub unsafe extern "C" fn it_8029C6A4(angle: f32, vel: f32, parent: *mut HSD_GObj, vec: *mut Vec, kind: i32) {
     core::hint::black_box(0xE295AB7Du32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8029C6A4");
+    melee_core::referee_native!(it_8029C6A4, [F(angle), F(vel), R(parent, "HSD_GObj"), P(vec, 12), I(kind)], v, it_8029C6A4(angle, vel, parent, vec, kind)); // referee: entry hook (gen_entry_hooks.py)
     it_8029C504(parent, vec, 0, kind, angle, vel);
 }
 
@@ -250,6 +253,7 @@ pub unsafe extern "C" fn it_8029C6A4(angle: f32, vel: f32, parent: *mut HSD_GObj
 pub unsafe extern "C" fn it_8029C6CC(angle: f32, vel: f32, parent: *mut HSD_GObj, vec: *mut Vec, kind: i32) {
     core::hint::black_box(0xDB9A1DA6u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8029C6CC");
+    melee_core::referee_native!(it_8029C6CC, [F(angle), F(vel), R(parent, "HSD_GObj"), P(vec, 12), I(kind)], v, it_8029C6CC(angle, vel, parent, vec, kind)); // referee: entry hook (gen_entry_hooks.py)
     it_8029C504(parent, vec, 1, kind, angle, vel);
 }
 
@@ -258,6 +262,7 @@ pub unsafe extern "C" fn it_8029C6CC(angle: f32, vel: f32, parent: *mut HSD_GObj
 pub unsafe extern "C" fn itFoxlaser_UnkMotion1_Anim(item_gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0xD04B35F7u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itFoxlaser_UnkMotion1_Anim");
+    melee_core::referee_native!(itFoxlaser_UnkMotion1_Anim, [R(item_gobj, "HSD_GObj")], i, itFoxlaser_UnkMotion1_Anim(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item_of(item_gobj);
     let attr = (*(*ip).xC4_article_data).x4_specialAttributes as *mut FoxLaserAttr;
     let jobj = jobj_of(item_gobj);
@@ -269,6 +274,7 @@ pub unsafe extern "C" fn itFoxlaser_UnkMotion1_Anim(item_gobj: *mut Item_GObj) -
 pub unsafe extern "C" fn itFoxlaser_UnkMotion1_Phys(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0x7708448Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itFoxlaser_UnkMotion1_Phys");
+    melee_core::referee_native!(itFoxlaser_UnkMotion1_Phys, [R(item_gobj, "HSD_GObj")], v, itFoxlaser_UnkMotion1_Phys(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = item_of(item_gobj);
     (*item).xDD4_itemVar.foxlaser.pos = (*item).pos;
 }
@@ -278,6 +284,7 @@ pub unsafe extern "C" fn itFoxlaser_UnkMotion1_Phys(item_gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn itFoxlaser_UnkMotion1_Coll(item_gobj: *mut Item_GObj) -> i32 {
     core::hint::black_box(0x43D2B000u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itFoxlaser_UnkMotion1_Coll");
+    melee_core::referee_native!(itFoxlaser_UnkMotion1_Coll, [R(item_gobj, "HSD_GObj")], i, itFoxlaser_UnkMotion1_Coll(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = item_of(item_gobj);
     let pos = (*item).pos;
     if it_8029C4D4(item_gobj, null_mut()) != 0 {

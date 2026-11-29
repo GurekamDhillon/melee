@@ -194,6 +194,7 @@ pub unsafe extern "C" fn itGameWatchManhole_Logic72_Destroyed(gobj: *mut HSD_GOb
 pub unsafe extern "C" fn it_802C6718(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xCE5ABB6Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C6718");
+    melee_core::referee_native!(it_802C6718, [R(gobj, "HSD_GObj")], v, it_802C6718(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     if !ip.is_null() {
         if !(*ip).owner.is_null() {
@@ -207,6 +208,7 @@ pub unsafe extern "C" fn it_802C6718(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn it_802C6764(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x54624A21u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C6764");
+    melee_core::referee_native!(it_802C6764, [R(gobj, "HSD_GObj")], v, it_802C6764(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026B724(gobj);
 }
 
@@ -214,6 +216,7 @@ pub unsafe extern "C" fn it_802C6764(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn it_802C6784(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x4071352Fu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C6784");
+    melee_core::referee_native!(it_802C6784, [R(gobj, "HSD_GObj")], v, it_802C6784(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026B73C(gobj);
 }
 
@@ -245,6 +248,7 @@ pub unsafe fn itGamewatchmanhole_UnkMotion0_Anim_inline(gobj: *mut HSD_GObj) -> 
 pub unsafe extern "C" fn itGamewatchmanhole_UnkMotion0_Anim(gobj: *mut HSD_GObj) -> i32 {
     core::hint::black_box(0x6DA586CEu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itGamewatchmanhole_UnkMotion0_Anim");
+    melee_core::referee_native!(itGamewatchmanhole_UnkMotion0_Anim, [R(gobj, "HSD_GObj")], i, itGamewatchmanhole_UnkMotion0_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let mut vec: Vec = Vec { x: 0.0, y: 0.0, z: 0.0 };
     if (*ip).xDAC_itcmd_var0 != 0 {
@@ -272,11 +276,13 @@ pub unsafe extern "C" fn itGameWatchManhole_Logic72_EvtUnk(gobj: *mut HSD_GObj, 
 /// `it_802C6764` (src/melee/it/kinds/itgamewatchmanhole.c): `it_8026B724(..)`.
 pub fn it_802c6764(ip: &mut Item) {
     melee_core::ct!("it_802c6764");
+    melee_core::referee_native!(it_802C6764, [R(ip as *const _ as *mut u8, "Item")], v, it_802c6764(ip)); // referee: entry hook (gen_entry_hooks.py)
     it_8026b724(ip);
 }
 
 /// `it_802C6784` (src/melee/it/kinds/itgamewatchmanhole.c): `it_8026B73C(..)`.
 pub fn it_802c6784(ip: &mut Item) {
     melee_core::ct!("it_802c6784");
+    melee_core::referee_native!(it_802C6784, [R(ip as *const _ as *mut u8, "Item")], v, it_802c6784(ip)); // referee: entry hook (gen_entry_hooks.py)
     it_8026b73c(ip);
 }

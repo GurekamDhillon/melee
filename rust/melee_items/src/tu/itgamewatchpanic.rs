@@ -182,6 +182,7 @@ pub unsafe extern "C" fn itGameWatchPanic_Logic78_Destroyed(gobj: *mut HSD_GObj)
 pub unsafe extern "C" fn it_802C7E94(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x41FE5EE6u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C7E94");
+    melee_core::referee_native!(it_802C7E94, [R(gobj, "HSD_GObj")], v, it_802C7E94(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     if !ip.is_null() {
         itGameWatchPanic_Logic78_Destroyed(gobj);
@@ -193,6 +194,7 @@ pub unsafe extern "C" fn it_802C7E94(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn it_802C7EE0(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xCD072B4Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C7EE0");
+    melee_core::referee_native!(it_802C7EE0, [R(gobj, "HSD_GObj")], v, it_802C7EE0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026B724(gobj);
 }
 
@@ -200,6 +202,7 @@ pub unsafe extern "C" fn it_802C7EE0(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn it_802C7F00(gobj: *mut HSD_GObj) {
     core::hint::black_box(0x3AAC4B6Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C7F00");
+    melee_core::referee_native!(it_802C7F00, [R(gobj, "HSD_GObj")], v, it_802C7F00(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026B73C(gobj);
 }
 
@@ -225,6 +228,7 @@ pub unsafe extern "C" fn itGameWatchPanic_Logic78_PickedUp(gobj: *mut HSD_GObj) 
 pub unsafe extern "C" fn itGamewatchpanic_UnkMotion1_Anim(gobj: *mut HSD_GObj) -> i32 {
     core::hint::black_box(0xC4A36563u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itGamewatchpanic_UnkMotion1_Anim");
+    melee_core::referee_native!(itGamewatchpanic_UnkMotion1_Anim, [R(gobj, "HSD_GObj")], i, itGamewatchpanic_UnkMotion1_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let cond = if !(*ip).owner.is_null() { ext::ftGw_SpecialLw_ItemCheckPanicRemove((*ip).owner) } else { 1 };
     if cond != 0 {
@@ -248,11 +252,13 @@ pub unsafe extern "C" fn itGameWatchPanic_Logic78_EvtUnk(arg0: *mut HSD_GObj, ar
 /// `it_802C7EE0` (src/melee/it/kinds/itgamewatchpanic.c): `it_8026B724(..)`.
 pub fn it_802c7ee0(ip: &mut Item) {
     melee_core::ct!("it_802c7ee0");
+    melee_core::referee_native!(it_802C7EE0, [R(ip as *const _ as *mut u8, "Item")], v, it_802c7ee0(ip)); // referee: entry hook (gen_entry_hooks.py)
     it_8026b724(ip);
 }
 
 /// `it_802C7F00` (src/melee/it/kinds/itgamewatchpanic.c): `it_8026B73C(..)`.
 pub fn it_802c7f00(ip: &mut Item) {
     melee_core::ct!("it_802c7f00");
+    melee_core::referee_native!(it_802C7F00, [R(ip as *const _ as *mut u8, "Item")], v, it_802c7f00(ip)); // referee: entry hook (gen_entry_hooks.py)
     it_8026b73c(ip);
 }

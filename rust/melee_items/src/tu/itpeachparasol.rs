@@ -237,6 +237,7 @@ static it_804D5518: [i32; 2] = [15, 16];
 pub unsafe extern "C" fn it_802BDA40(_item_gobj: *mut Item_GObj, i: i32) -> i32 {
     core::hint::black_box(0xE061FE02u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802BDA40");
+    melee_core::referee_native!(it_802BDA40, [R(_item_gobj, "HSD_GObj"), I(i)], i, it_802BDA40(_item_gobj, i)); // referee: entry hook (gen_entry_hooks.py)
     let row = (it_803F74F8.as_ptr()).offset(i as isize);
     let anim_id = (*row).anim_id;
     if anim_id < 0 || anim_id as usize >= it_804D5518.len() {
@@ -291,6 +292,7 @@ pub unsafe extern "C" fn itPeachParasol_Logic60_Destroyed(item_gobj: *mut Item_G
 pub unsafe extern "C" fn it_802BDB94(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0xFFE5D40Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802BDB94");
+    melee_core::referee_native!(it_802BDB94, [R(item_gobj, "HSD_GObj")], v, it_802BDB94(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = GET_ITEM(item_gobj);
     if !item.is_null() {
         itPeachParasol_Logic60_Destroyed(item_gobj);
@@ -303,6 +305,7 @@ pub unsafe extern "C" fn it_802BDB94(item_gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802BDBF8(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0x7E00DDE5u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802BDBF8");
+    melee_core::referee_native!(it_802BDBF8, [R(item_gobj, "HSD_GObj")], v, it_802BDBF8(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026B724(item_gobj);
 }
 
@@ -311,6 +314,7 @@ pub unsafe extern "C" fn it_802BDBF8(item_gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802BDC18(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0x88023B71u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802BDC18");
+    melee_core::referee_native!(it_802BDC18, [R(item_gobj, "HSD_GObj")], v, it_802BDC18(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_8026B73C(item_gobj);
 }
 
@@ -319,6 +323,7 @@ pub unsafe extern "C" fn it_802BDC18(item_gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802BDC38(item_gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x8406B253u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802BDC38");
+    melee_core::referee_native!(it_802BDC38, [R(item_gobj, "HSD_GObj")], i, it_802BDC38(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = GET_ITEM(item_gobj);
     if (*item).msid != 2 {
         return false;
@@ -343,6 +348,7 @@ pub unsafe extern "C" fn itPeachParasol_Logic60_PickedUp(item_gobj: *mut Item_GO
 pub unsafe extern "C" fn itPeachparasol_UnkMotion2_Anim(item_gobj: *mut Item_GObj) -> bool {
     core::hint::black_box(0x174FF7A0u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itPeachparasol_UnkMotion2_Anim");
+    melee_core::referee_native!(itPeachparasol_UnkMotion2_Anim, [R(item_gobj, "HSD_GObj")], i, itPeachparasol_UnkMotion2_Anim(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let item = GET_ITEM(item_gobj);
     let var_r3: bool = if !(*item).owner.is_null() {
         ext::ftPe_SpecialHi_NotActive((*item).owner) != 0
@@ -365,6 +371,7 @@ pub unsafe extern "C" fn it_802BDD3C(_item_gobj: *mut Item_GObj) { core::hint::b
 pub unsafe extern "C" fn it_802BDD40(item_gobj: *mut Item_GObj, arg8: f32) {
     core::hint::black_box(0x7A44B1D9u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802BDD40");
+    melee_core::referee_native!(it_802BDD40, [R(item_gobj, "HSD_GObj"), F(arg8)], v, it_802BDD40(item_gobj, arg8)); // referee: entry hook (gen_entry_hooks.py)
     let item = GET_ITEM(item_gobj);
     ext::Item_8026AE84(item, 0xF7, 0x7F, 0x40);
     (*item).x5D0_animFrameSpeed = arg8;
@@ -377,6 +384,7 @@ pub unsafe extern "C" fn it_802BDD40(item_gobj: *mut Item_GObj, arg8: f32) {
 pub unsafe extern "C" fn it_802BDDB4(item_gobj: *mut Item_GObj, arg8: f32) {
     core::hint::black_box(0xFA2BE373u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802BDDB4");
+    melee_core::referee_native!(it_802BDDB4, [R(item_gobj, "HSD_GObj"), F(arg8)], v, it_802BDDB4(item_gobj, arg8)); // referee: entry hook (gen_entry_hooks.py)
     let item = GET_ITEM(item_gobj);
     (*item).x5D0_animFrameSpeed = arg8;
     ext::Item_80268E5C(item_gobj, 2, ITEM_ANIM_UPDATE);
@@ -394,12 +402,14 @@ pub unsafe extern "C" fn itPeachParasol_Logic60_EvtUnk(item_gobj: *mut Item_GObj
 /// `it_802BDBF8` (src/melee/it/kinds/itpeachparasol.c): `it_8026B724(..)`.
 pub fn it_802bdbf8(ip: &mut Item) {
     melee_core::ct!("it_802bdbf8");
+    melee_core::referee_native!(it_802BDBF8, [R(ip as *const _ as *mut u8, "Item")], v, it_802bdbf8(ip)); // referee: entry hook (gen_entry_hooks.py)
     it_8026b724(ip);
 }
 
 /// `it_802BDC18` (src/melee/it/kinds/itpeachparasol.c): `it_8026B73C(..)`.
 pub fn it_802bdc18(ip: &mut Item) {
     melee_core::ct!("it_802bdc18");
+    melee_core::referee_native!(it_802BDC18, [R(ip as *const _ as *mut u8, "Item")], v, it_802bdc18(ip)); // referee: entry hook (gen_entry_hooks.py)
     it_8026b73c(ip);
 }
 
@@ -411,6 +421,7 @@ pub fn it_802bdd3c(_ip: &mut Item) { melee_core::ct!("it_802bdd3c");}
 /// `it_802BDC38` (itpeachparasol.c): motion state 2 at frame >= 16.
 pub fn it_802bdc38(ip: &Item) -> bool {
     melee_core::ct!("it_802bdc38");
+    melee_core::referee_native!(it_802BDC38, [R(ip as *const _ as *mut u8, "Item")], i, it_802bdc38(ip)); // referee: entry hook (gen_entry_hooks.py)
     if ip.msid != 2 {
         return false;
     }
@@ -423,6 +434,7 @@ pub fn it_802bdc38(ip: &Item) -> bool {
 /// `tbl[i]` exists and its `anim_id` is 0 or 1.
 pub unsafe fn it_802bda40(tbl: *const ItemStateTable, i: i32) -> i32 {
     melee_core::ct!("it_802bda40");
+    melee_core::referee_native!(it_802BDA40, [R(tbl, "ItemStateTable"), I(i)], i, it_802bda40(tbl, i)); // referee: entry hook (gen_entry_hooks.py)
     const IT_804D5518: [i32; 2] = [15, 16];
     *IT_804D5518.as_ptr().offset((*tbl.offset(i as isize)).anim_id as isize)
 }

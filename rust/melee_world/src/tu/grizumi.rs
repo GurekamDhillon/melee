@@ -379,6 +379,7 @@ pub unsafe extern "C" fn grIzumi_801CBB84(_x: i32) { melee_core::ct!("grIzumi_80
 
 pub unsafe extern "C" fn grIzumi_801CBB88() {
     melee_core::ct!("grIzumi_801CBB88");
+    melee_core::referee_native!(grIzumi_801CBB88, [], v, grIzumi_801CBB88()); // referee: entry hook (gen_entry_hooks.py)
     yakumono_param = ext::Ground_GetYakumonoParam() as *mut grIzumi_YakumonoParam;
     let si = ext::stage_info();
     (*si).unk8C.set_b4(0);
@@ -393,6 +394,7 @@ pub unsafe extern "C" fn grIzumi_801CBB88() {
 
 pub unsafe extern "C" fn grIzumi_OnLoad() {
     melee_core::ct!("grIzumi_OnLoad");
+    melee_core::referee_native!(grIzumi_OnLoad, [], v, grIzumi_OnLoad()); // referee: entry hook (gen_entry_hooks.py)
     let mut gobj = *ext::HSD_GObjPLinkHead.add(HSD_GOBJ_PLINK_LIGHT as usize);
     while !gobj.is_null() {
         if (*gobj).classifier == 0xC {
@@ -417,6 +419,7 @@ unsafe fn lobj_next(lobj: *mut HSD_LObj) -> *mut HSD_LObj {
 
 pub unsafe extern "C" fn grIzumi_OnStart() {
     melee_core::ct!("grIzumi_OnStart");
+    melee_core::referee_native!(grIzumi_OnStart, [], v, grIzumi_OnStart()); // referee: entry hook (gen_entry_hooks.py)
     ext::grZakoGenerator_801CAE04(null_mut());
 }
 
@@ -452,11 +455,13 @@ pub unsafe fn grIzumi_801CBCE8(gobj_id: i32) -> *mut HSD_GObj {
 
 pub unsafe extern "C" fn grIzumi_801CBDD4(gobj: *mut HSD_GObj) {
     melee_core::ct!("grIzumi_801CBDD4");
+    melee_core::referee_native!(grIzumi_801CBDD4, [R(gobj, "HSD_GObj")], v, grIzumi_801CBDD4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::grAnime_801C8138(gobj, (*GET_GROUND(gobj)).map_id as enum_t, 0);
 }
 
 pub unsafe extern "C" fn grIzumi_801CBE10(gobj: *mut HSD_GObj) {
     melee_core::ct!("grIzumi_801CBE10");
+    melee_core::referee_native!(grIzumi_801CBE10, [R(gobj, "HSD_GObj")], v, grIzumi_801CBE10(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = GET_GROUND(gobj);
     ext::grAnime_801C8138(gobj, (*gp).map_id as enum_t, 0);
     (*gp).x11_flags.set_b012(1);
@@ -464,6 +469,7 @@ pub unsafe extern "C" fn grIzumi_801CBE10(gobj: *mut HSD_GObj) {
 
 pub unsafe extern "C" fn grIzumi_801CBE64(gobj: *mut HSD_GObj) {
     melee_core::ct!("grIzumi_801CBE64");
+    melee_core::referee_native!(grIzumi_801CBE64, [R(gobj, "HSD_GObj")], v, grIzumi_801CBE64(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = GET_GROUND(gobj);
     let mut jobj = GET_JOBJ(gobj);
     ext::Ground_InitMapColl(jobj, (*gp).map_id as s32);
@@ -540,6 +546,7 @@ pub unsafe extern "C" fn grIzumi_801CBE64(gobj: *mut HSD_GObj) {
 
 pub unsafe extern "C" fn grIzumi_801CC0D4(gobj: *mut HSD_GObj) {
     melee_core::ct!("grIzumi_801CC0D4");
+    melee_core::referee_native!(grIzumi_801CC0D4, [R(gobj, "HSD_GObj")], v, grIzumi_801CC0D4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = GET_GROUND(gobj);
     if !(*gp).u.izumi.xCC.is_null() {
         let gp2 = GET_GROUND((*gp).u.izumi.xCC);
@@ -580,6 +587,7 @@ pub unsafe extern "C" fn grIzumi_801CC0D4(gobj: *mut HSD_GObj) {
 
 pub unsafe extern "C" fn grIzumi_801CC33C(gobj: *mut HSD_GObj) {
     melee_core::ct!("grIzumi_801CC33C");
+    melee_core::referee_native!(grIzumi_801CC33C, [R(gobj, "HSD_GObj")], v, grIzumi_801CC33C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = GET_GROUND(gobj);
     (*gp).x8_callback = None;
     (*gp).xC_callback = None;
@@ -587,6 +595,7 @@ pub unsafe extern "C" fn grIzumi_801CC33C(gobj: *mut HSD_GObj) {
 
 pub unsafe extern "C" fn grIzumi_801CC358(gobj: *mut HSD_GObj) {
     melee_core::ct!("grIzumi_801CC358");
+    melee_core::referee_native!(grIzumi_801CC358, [R(gobj, "HSD_GObj")], v, grIzumi_801CC358(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut r29 = false;
     let jobj = GET_JOBJ(gobj);
     let gp = GET_GROUND(gobj);
@@ -707,6 +716,7 @@ pub unsafe extern "C" fn grIzumi_801CC358(gobj: *mut HSD_GObj) {
 
 pub unsafe extern "C" fn grIzumi_801CCA14(gobj: *mut HSD_GObj) {
     melee_core::ct!("grIzumi_801CCA14");
+    melee_core::referee_native!(grIzumi_801CCA14, [R(gobj, "HSD_GObj")], v, grIzumi_801CCA14(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = GET_GROUND(gobj);
     ext::grAnime_801C8138(gobj, (*gp).map_id as enum_t, 0);
     (*gp).x8_callback = None;
@@ -715,6 +725,7 @@ pub unsafe extern "C" fn grIzumi_801CCA14(gobj: *mut HSD_GObj) {
 
 pub unsafe extern "C" fn grIzumi_801CCA64(gobj: *mut HSD_GObj) {
     melee_core::ct!("grIzumi_801CCA64");
+    melee_core::referee_native!(grIzumi_801CCA64, [R(gobj, "HSD_GObj")], v, grIzumi_801CCA64(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let gp = GET_GROUND(gobj);
     ext::grAnime_801C8138(gobj, (*gp).map_id as enum_t, 0);
     (*gp).x8_callback = None;
@@ -729,6 +740,7 @@ pub unsafe extern "C" fn grIzumi_801CCA64(gobj: *mut HSD_GObj) {
 
 pub unsafe fn grIzumi_801CCB18(_gobj: *mut HSD_GObj) {
     melee_core::ct!("grIzumi_801CCB18");
+    melee_core::referee_native!(grIzumi_801CCB18, [R(_gobj, "HSD_GObj")], v, grIzumi_801CCB18(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let j = ext::HSD_ArchiveGetPublicAddress((*ext::grDatFiles_GetArchive()).unk0, b"GrdIzumiStar_TopN_joint\0".as_ptr() as *const i8)
         as *mut HSD_Joint;
     if !j.is_null() {
@@ -743,6 +755,7 @@ pub unsafe fn grIzumi_801CCB18(_gobj: *mut HSD_GObj) {
 
 pub unsafe extern "C" fn grIzumi_801CCB90(gobj: *mut HSD_GObj, renderpass: isize) {
     melee_core::ct!("grIzumi_801CCB90");
+    melee_core::referee_native!(grIzumi_801CCB90, [R(gobj, "HSD_GObj"), I(renderpass)], v, grIzumi_801CCB90(gobj, renderpass)); // referee: entry hook (gen_entry_hooks.py)
     ext::HSD_StateSetPointSize(18, 0);
     ext::grDisplay_801C5DB0(gobj, renderpass as isize);
 }
@@ -820,6 +833,7 @@ pub unsafe fn grIzumi_801CCD98() -> *mut HSD_GObj {
 
 pub unsafe extern "C" fn grIzumi_801CCEA0(gobj: *mut HSD_GObj, _renderpass: isize) {
     melee_core::ct!("grIzumi_801CCEA0");
+    melee_core::referee_native!(grIzumi_801CCEA0, [R(gobj, "HSD_GObj"), I(_renderpass)], v, grIzumi_801CCEA0(gobj, _renderpass)); // referee: entry hook (gen_entry_hooks.py)
     let mut mtx: Mtx = [[0.0; 4]; 3];
     let mut vec = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     let refl = (*gobj).user_data as *mut IzumiReflection;
@@ -927,6 +941,7 @@ pub unsafe fn grIzumi_801CD090(gobj: *mut HSD_GObj, image: *mut HSD_ImageDesc) -
 
 pub unsafe extern "C" fn grIzumi_801CD220(gobj: *mut HSD_GObj, renderpass: isize) {
     melee_core::ct!("grIzumi_801CD220");
+    melee_core::referee_native!(grIzumi_801CD220, [R(gobj, "HSD_GObj"), I(renderpass)], v, grIzumi_801CD220(gobj, renderpass)); // referee: entry hook (gen_entry_hooks.py)
     let gp = GET_GROUND(gobj);
     let refl = (*(*gp).u.izumi.xC8).user_data as *mut IzumiReflection;
     let tobj = (*gp).u.izumi.xC4;
@@ -939,6 +954,7 @@ pub unsafe extern "C" fn grIzumi_801CD220(gobj: *mut HSD_GObj, renderpass: isize
 
 pub unsafe extern "C" fn grIzumi_801CD280(a: *mut Vec3, _b: i32, jobj: *mut HSD_JObj) -> i32 {
     melee_core::ct!("grIzumi_801CD280");
+    melee_core::referee_native!(grIzumi_801CD280, [P(a, 12), I(_b), R(jobj, "HSD_JObj")], i, grIzumi_801CD280(a, _b, jobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut vec = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     ext::lb_8000B1CC(jobj, null_mut(), &mut vec);
     if (*a).y > vec.y {
@@ -950,6 +966,7 @@ pub unsafe extern "C" fn grIzumi_801CD280(a: *mut Vec3, _b: i32, jobj: *mut HSD_
 
 pub unsafe fn grIzumi_801CD2D4() {
     melee_core::ct!("grIzumi_801CD2D4");
+    melee_core::referee_native!(grIzumi_801CD2D4, [], v, grIzumi_801CD2D4()); // referee: entry hook (gen_entry_hooks.py)
     let size = ext::GXGetTexBufferSize(80, 60, 4, 0, 0);
     ext::lbDvd_80017740(0, 2001, 4, 4, (size.wrapping_add(31)) & !31, 0, 7, 16, 0);
 }

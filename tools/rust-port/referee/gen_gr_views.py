@@ -9,7 +9,7 @@ Ground.u is a union of the stages' own vars (grStadium_GroundVars, Randall, ShyG
 with a pointer field moves the later fields natively, so the word mapping is wrong for it; the member a function's
 accesses name gives the record. A function of rust/melee_world/src/tu/*.rs whose body names `u.<member>` of exactly one
 member gets an entry (named after the retail function: the TU ports carry the retail names); a function naming none or
-several gets none (Big Blue's own pick in union_pick stays first). The same holds for the Item_ItemVars / MotionVars
+several gets none; the Stadium monitor's display member is left out on purpose (see below); (Big Blue's own pick in union_pick stays first). The same holds for the Item_ItemVars / MotionVars
 tables (gen_item_vars.py, gen_mv_views.py).
 """
 import os
@@ -40,6 +40,12 @@ def main():
             body = src[m.start():ms[i + 1].start() if i + 1 < len(ms) else len(src)]
             recs = {member_ty[x] for x in re.findall(r"\bu\.(?:r#)?(\w+)", body) if x in member_ty}
             recs.discard("grBigBlue_GroundVars")
+            # Pokemon Stadium's monitor (grStadium_Display, u.display): render state whose text gobjs go into the
+            # HSD_SisLib text windows the referee cannot map; with the member picked, retail followed the monitor's
+            # text path and every grStadium_801D2344 check stopped there (code 26: 8,000 compared -> 4). It stays on
+            # the word mapping, as before this table (notes/referee.md 10.8)
+            if recs == {"grStadium_Display"}:
+                recs = set()
             name = m.group(1)
             if name not in syms:
                 continue

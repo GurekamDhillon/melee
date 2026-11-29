@@ -118,6 +118,12 @@ impl Layouts {
         let gc_size = melee_types::GC_RECORDS.iter().map(|r| (r.0, r.1)).collect();
         Layouts { by_name, gc_size, union_pick: None, access: core::cell::Cell::new(0) }
     }
+    /// Register a record the generated tables do not have (a TU-local struct with its own `gc_layout!`, such as
+    /// grpstadium.rs's TextWrapper): its GC size, native size and fields. An existing record is kept.
+    pub fn add_record(&mut self, name: &'static str, gc_size: u32, native_size: usize, fields: &'static [NField]) {
+        self.by_name.entry(name).or_insert((native_size, fields));
+        self.gc_size.entry(name).or_insert(gc_size);
+    }
     pub fn records(&self) -> usize {
         self.by_name.len()
     }

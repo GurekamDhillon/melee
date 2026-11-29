@@ -610,6 +610,8 @@ are referee mapping artifacts. Before → after, on the same 13 replays (fast bu
   slot always resolves it. The referee and the m-ex guest see a handle, not an address, in a slot that holds such a
   cursor; the DOL referee's vanilla streams are all below 4 GiB. Tests: the `*_above_4_gib*` cases in lbcommand_raw.rs
   (loops, a subroutine into a low stream, handle stability, full depth in a ColorOverlay and in a CommandInfo).
+  Bound: 0xFFFF distinct high cursor addresses per process. A new one past that gets the sentinel 0 (a null cursor:
+  the script ends, as after Command_00). This is logged once and never panics. Test: lbcommand_high_limit.rs.
 
 **Referee artifacts, fixed in the mapping:**
 - **Item_ItemVars by kind** (Item+0xe78: the Fox SpecialN* / ThrowHi Anim; linkhookshot / samusgrapple.x14 in

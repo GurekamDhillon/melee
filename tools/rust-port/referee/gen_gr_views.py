@@ -44,7 +44,7 @@ def main():
             # HSD_SisLib text windows the referee cannot map; with the member picked, retail followed the monitor's
             # text path and every grStadium_801D2344 check stopped there (code 26: 8,000 compared -> 4). It stays on
             # the word mapping, as before this table (notes/referee.md 10.8)
-            if recs == {"grStadium_Display"}:
+            if recs == {"grStadium_Display"} and re.search(r"xD4|grStadium_801D3460|grStadium_801D3F40|TextWrapper", body):
                 recs = set()
             name = m.group(1)
             if name not in syms:

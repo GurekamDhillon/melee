@@ -431,3 +431,19 @@ older build). `melee mexid` now also lists the stage table (`stage=ext:N` -> grk
 - Caveat: `it_80276174`'s NULL-pos fallback and `table_list`'s empty list are guesses where the console reads a
   leftover register / an m-ex table we do not build; not checked against Dolphin.
 - Not done: Liu Kang rand order.
+
+### akcrash (Nov 28): Sandbag in FallSpecial (synctest ak_32_31)
+
+- `p1=ck:32/cpu9` on Akaneia is Sandbag (port kind 32, PlSb.dat), not an m-ex fighter. CPU-9 Sandbag air dodges
+  (`ftCo_Fall_IASA_Inner` -> `ftCo_80099A58` -> EscapeAir -> `ftCo_80096900` FallSpecial). Once its drift passes x444,
+  `ftCo_Fall_Anim_Inner` asks `ftAnim_8006EDD0` for anim 27 (FallSpecialF). PlSb.dat has no clip for 21/22/24/25/27/28
+  (Fall/FallAerial/FallSpecial F and B; the same on the vanilla disc), so `ftData_80085E50` gives x598 = NULL and
+  `ftAnim_80070A10(fp, TopN, NULL)` read NULL+0x10 (segfault near frame 900). Retail `ftCo_Fall_Anim` skips Sandbag
+  (`is_sandbag`); `ftCo_FallSpecial_Anim` does not. No Akaneia codes.gct code touches this path.
+- On the console the NULL read is a DSI on hardware. On Slippi Dolphin (MMU off), `MMU::GenerateDSIException` only
+  logs it and the read gives 0, so every node frame count is 0. `lbAnim_8001E6D8` then returns at `frames != 0` for
+  every bone and the walk writes nothing. `bind_own_tree` (`ftAnim_8006F7C8` / `ftAnim_80070A10`) now binds nothing
+  for a NULL tree.
+- Other fighters with these rows empty: Master Hand, Crazy Hand (they never enter Fall states) and Nana (she uses
+  Popo's rows through `ftData_80085FD4`). No hero replay has Sandbag or the Hands (internal kinds seen <= 33, and
+  27..33 are Akaneia's m-ex fighters there).

@@ -169,12 +169,15 @@ impl Presenter {
         let caps = surface.get_capabilities(&renderer.adapter);
         // The EFB holds display-space values already (no sRGB decode on the GC), so prefer a
         // non-sRGB swapchain format; the blit copies the bytes through.
+        // Only formats the device can use: Mesa anv on Wayland lists Rgba16Unorm first, which needs
+        // TEXTURE_FORMAT_16BIT_NORM (not requested), and the swapchain view creation then panics.
+        let usable = |f: &wgpu::TextureFormat| renderer.device.features().contains(f.required_features());
         let format = caps
             .formats
             .iter()
             .copied()
-            .find(|f| !f.is_srgb())
-            .or_else(|| caps.formats.first().copied())
+            .find(|f| !f.is_srgb() && usable(f))
+            .or_else(|| caps.formats.iter().copied().find(usable))
             .ok_or("surface reports no formats")?;
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -189,7 +192,7 @@ impl Presenter {
         };
         surface.configure(&renderer.device, &config);
         let ai = renderer.adapter.get_info();
-        crate::plog!("gw: video: present mode {:?}, frame latency {}, {:?} on {}", config.present_mode, config.desired_maximum_frame_latency, ai.backend, ai.name);
+        crate::plog!("gw: video: present mode {:?}, frame latency {}, format {:?}, {:?} on {}", config.present_mode, config.desired_maximum_frame_latency, config.format, ai.backend, ai.name);
         // the one line that says what a player ran on (the first thing to ask for with a stutter report)
         crate::plog!(
             "gw: video: gpu {} | backend {:?} | type {:?} | driver {} {} | render scale {} ({}) | MSAA {}x | present mode {:?} | low-spec defaults {}",
@@ -554,6 +557,16 @@ impl Presenter {
         self.presented += 1;
         if let Some(t) = acquired {
             melee_core::frameprof::add(melee_core::frameprof::C::PresentNs, t.elapsed().as_nanos() as u64);
+        }
+        // MELEE_GPU_SYNC=1 (measurement only, with MELEE_PROFILE): wait for the GPU to finish this frame after the
+        // present, so the profile's display_wait_ms is the GPU's drain time (notes/lowgpu.md). Costs the CPU/GPU overlap.
+        static GPU_SYNC: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *GPU_SYNC.get_or_init(|| std::env::var("MELEE_GPU_SYNC").is_ok_and(|v| v == "1")) {
+            let t = std::time::Instant::now();
+            let _ = self.renderer.device.poll(wgpu::PollType::wait_indefinitely());
+            if prof.is_some() {
+                melee_core::frameprof::add(melee_core::frameprof::C::AcquireNs, t.elapsed().as_nanos() as u64);
+            }
         }
     }
 

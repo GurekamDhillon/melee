@@ -639,6 +639,7 @@ pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
     }
     let nudge = Nudge::from_env();
     crate::prof::set_gated(std::env::var_os("MELEE_SAMPLE_GATE").is_some_and(|v| v != "0"));
+    melee_engine::nantrap::install();
     let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut ticks = 0usize;
         loop {
@@ -702,7 +703,9 @@ pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
             // MELEE_SAMPLE with MELEE_SAMPLE_GATE=1: the profiler samples the engine tick only (not the replay bookkeeping or the render)
             if let Some(n) = nudge.as_ref() { n.apply(fr); }
             crate::prof::gate(true);
+            melee_core::nanwatch::arm();
             let more = e.tick();
+            melee_core::nanwatch::end_tick(fr + 1);
             crate::prof::gate(false);
             if !more {
                 break;

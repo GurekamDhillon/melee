@@ -8,7 +8,7 @@
 pub fn f2i32(f: f64) -> i32 {
     melee_core::ppc::fctiwz(f)
 }
-/// `(u32)f`: `llvm.fptoui.sat.i32`: saturating, negative and NaN -> 0. Same as Rust `as`.
+/// `(u32)f`: MWCC's `__cvt_fp2unsigned`: saturating, negative and NaN -> 0. Same as Rust `as`.
 #[inline(always)]
 pub fn f2u32(f: f64) -> u32 {
     melee_core::ppc::fcvt_u32(f)
@@ -109,7 +109,7 @@ mod tests {
     fn narrow_float_casts_truncate_after_i32_saturation() {
         assert_eq!(f2u8(300.0), 44);
         assert_eq!(f2i16(40000.0), -25536);
-        assert_eq!(f2i32(f64::NAN), 0);
+        assert_eq!(f2i32(f64::NAN), i32::MIN); // fctiwz of NaN (Dolphin intprobe; notes/nan.md)
         assert_eq!(f2i32(1e20), i32::MAX);
         assert_eq!(f2u32(-5.0), 0);
     }

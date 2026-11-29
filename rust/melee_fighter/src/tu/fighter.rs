@@ -3356,7 +3356,7 @@ pub unsafe fn RB_NeutralHash() -> u32 {
             let stocks = ext::Player_GetStocks(fp.player_idx as i32);
             let cpu = ext::ftCo_IsCpuControlled(fp);
             let w = nh_fighter(fp, i * 2 + j, stocks, cpu);
-            if let Ok(v) = std::env::var("MELEE_NH_DUMP") { if v.parse::<i32>().ok() == Some(i * 2 + j) { eprintln!("NHD {}", melee_types::neutral_hash::nh_dump(fp, i * 2 + j, stocks)); } }
+            if let Some(v) = melee_core::env_i32!("MELEE_NH_DUMP") { if v == i * 2 + j { eprintln!("NHD {}", melee_types::neutral_hash::nh_dump(fp, i * 2 + j, stocks)); } }
             nh_out[(4 + i * 2 + j) as usize] = w;
             h = nh_mix(h, w);
         }

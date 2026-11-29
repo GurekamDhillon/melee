@@ -321,11 +321,11 @@ unsafe fn host_parse_timed(archive: *mut HSD_Archive, src: *mut u8, file_size: u
         (*archive).symbols = src.add(sym_at) as *mut i8;
     }
     (*archive).top_ptr = src as *mut c_void;
-    if std::env::var_os("MELEE_DAT_LIST").is_some() {
+    if melee_core::env_flag!("MELEE_DAT_LIST") {
         let names: Vec<&str> = image.dat.publics.iter().map(|p| p.name.as_str()).collect();
         eprintln!("dat publics: {}", names.join(" "));
     }
-    if std::env::var_os("MELEE_DAT_ISSUES").is_some() {
+    if melee_core::env_flag!("MELEE_DAT_ISSUES") {
         for i in image.issues.iter().take(40) {
             eprintln!("dat issue ({} public(s), {} bytes): {i}", image.dat.publics.len(), image.dat.data.len());
         }
@@ -342,7 +342,7 @@ unsafe fn host_parse_timed(archive: *mut HSD_Archive, src: *mut u8, file_size: u
     }
 
     image.cost = crate::arena::live_bytes().saturating_sub(live0);
-    if std::env::var_os("MELEE_ARCHIVE_LOG").is_some() {
+    if melee_core::env_flag!("MELEE_ARCHIVE_LOG") {
         let name = image.dat.publics.iter().map(|p| p.name.as_str()).take(3).collect::<Vec<_>>().join(",");
         eprintln!("engine: parsed {name} raw {} KB, data copy {} KB, arena cost {} KB", file_size >> 10, image.dat.data.len() >> 10, image.cost >> 10);
     }
@@ -355,7 +355,7 @@ unsafe fn host_parse_timed(archive: *mut HSD_Archive, src: *mut u8, file_size: u
         static mut LOGGED: Option<std::collections::HashSet<usize>> = None;
         #[allow(static_mut_refs)]
         let first = unsafe { LOGGED.get_or_insert_with(Default::default).insert(archive as usize) };
-        if first || std::env::var_os("MELEE_RECLAIM_LOG").is_some() {
+        if first || melee_core::env_flag!("MELEE_RECLAIM_LOG") {
             eprintln!("engine: archive record {archive:p} re-parsed; keeping the previous native image alive (logged once per record)");
         }
         let old = Host::get().archives.remove(&(archive as usize)).unwrap();
@@ -415,7 +415,7 @@ fn reclaim_overlapping(_record: usize, raw: usize, len: usize) {
             }
         }
     }
-    if std::env::var_os("MELEE_RECLAIM_LOG").is_some() && (before != h.retired.len() || !dead.is_empty()) {
+    if melee_core::env_flag!("MELEE_RECLAIM_LOG") && (before != h.retired.len() || !dead.is_empty()) {
         eprintln!("engine: reclaimed {} archive image(s) under {raw:#x}+{len:#x}", before - h.retired.len() + dead.len());
     }
 }

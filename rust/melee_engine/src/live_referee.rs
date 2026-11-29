@@ -341,6 +341,7 @@ pub fn init(gecko: &[u8]) {
     s.space.fn_native = Some(fn_native);
     build_retail_fn_map(s, &dol);
     boot_init(s);
+    let _ = MATCH_THREAD.set(std::thread::current().id());
     melee_core::referee::set_native(NativeHooks { wants, pre, post, boundary, name_of });
     eprintln!("livereferee: on ({}); boundaries {:?}", s.gecko_desc, s.boundary_names);
 }
@@ -546,6 +547,9 @@ unsafe fn map_stage_tables(s: &mut St) {
 /// names: a callback a TU sets at run time, gp->x8_callback = grStadium_801D..., ip->on_accessory = it_802...),
 /// accepted only when it names a retail function; such a pointer joins `retail_fn`. Cached per pointer.
 fn name_of(p: usize) -> Option<&'static str> {
+    if off_thread() {
+        return None;
+    }
     let s = st()?;
     if p == 0 {
         return None;
@@ -657,7 +661,22 @@ fn void_pointee(rec: &'static str, off: u32, obj: *mut u8, _p: usize) -> Option<
     }
     let g = obj as *mut melee_types::HSD_GObj;
     match off {
-        0x28 => Some("HSD_JObj"),
+        // hsd_obj by the gobj's object kind (a stage light gobj holds an HSD_LObj, a camera gobj an HSD_CObj)
+        0x28 => {
+            use melee_runtime::tu::gobj_native as gn;
+            let k = unsafe { (*g).obj_kind };
+            unsafe {
+                if k == gn::HSD_GObj_LightKind as u8 {
+                    Some("HSD_LObj")
+                } else if k == gn::HSD_GObj_CameraKind {
+                    Some("HSD_CObj")
+                } else if k == gn::HSD_GObj_FogKind as u8 {
+                    Some("HSD_Fog")
+                } else {
+                    Some("HSD_JObj")
+                }
+            }
+        }
         0x2C => match unsafe { (*g).classifier } as i32 {
             melee_types::HSD_GOBJ_CLASS_FIGHTER => Some("Fighter"),
             melee_types::HSD_GOBJ_CLASS_ITEM => Some("Item"),
@@ -1632,7 +1651,18 @@ fn cur_frame() -> i32 {
     melee_core::ct::DBG_FRAME.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// The thread the match runs on (set by `init`): the checker's state is single-threaded, and an entry hook can sit in a
+/// function the asset worker also runs (grDatFiles / item loading); those calls are never checked.
+static MATCH_THREAD: std::sync::OnceLock<std::thread::ThreadId> = std::sync::OnceLock::new();
+
+fn off_thread() -> bool {
+    MATCH_THREAD.get().is_some_and(|t| *t != std::thread::current().id())
+}
+
 fn wants(name: &'static str) -> bool {
+    if off_thread() {
+        return false;
+    }
     let Some(s) = st() else { return false };
     if s.open.is_some() {
         return false;
@@ -1744,7 +1774,11 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
                         "HSD_GObj" if !p.is_null() => {
                             let g = p as *mut melee_types::HSD_GObj;
                             let c = (*g).classifier as i32;
-                            if matches!(c, melee_types::HSD_GOBJ_CLASS_FIGHTER | melee_types::HSD_GOBJ_CLASS_ITEM | melee_types::HSD_GOBJ_CLASS_STAGE | melee_types::HSD_GOBJ_CLASS_GROUND) && !(*g).hsd_obj.is_null() {
+                            // only a joint (obj_kind HSD_GObj_JObjKind): a stage light gobj holds an HSD_LObj (Ground_801C461C)
+                            if matches!(c, melee_types::HSD_GOBJ_CLASS_FIGHTER | melee_types::HSD_GOBJ_CLASS_ITEM | melee_types::HSD_GOBJ_CLASS_STAGE | melee_types::HSD_GOBJ_CLASS_GROUND)
+                                && !(*g).hsd_obj.is_null()
+                                && (*g).obj_kind == melee_runtime::tu::gobj_native::HSD_GObj_JObjKind
+                            {
                                 kd.jobj((*g).hsd_obj as *mut melee_types::HSD_JObj, 0);
                             }
                         }
@@ -2027,6 +2061,9 @@ fn snap(o: &Open) -> (Vec<u8>, Vec<Vec<u8>>) {
 }
 
 fn boundary(name: &'static str, args: &[Arg]) {
+    if off_thread() {
+        return;
+    }
     let Some(s) = st() else { return };
     let Some(o) = s.open.as_mut() else { return };
     if o.rust_b.is_some() || !o.boundaries.contains(&name) {

@@ -523,6 +523,7 @@ fn arena_misuse(what: &str, p: usize, n: usize) {
 fn main() -> ExitCode {
     melee_core::effprof::init(); // `--features effprof` + MELEE_EFFPROF=<report>: before any game scope (notes/efficiency.md)
     let code = main_inner();
+    melee_core::heap24::finish(); // MELEE_HEAP24's per-heap summary (a no-op when it is off)
     melee_core::effprof::finish();
     melee_core::frameprof::finish(); // the profiler's last report (a no-op unless MELEE_PROFILE started it)
     // YouGame: the last saves go up before the process (and with it the bridge) ends.

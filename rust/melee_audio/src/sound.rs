@@ -383,6 +383,8 @@ impl Sound {
         let total: i32 = bank_sizes.iter().sum();
         self.lb.bank_size = bank_sizes;
         self.lb.total_size = total;
+        // MELEE_HEAP24: the retail ARAM heap starts after these banks (HSD_SynthInit's ARAlloc(bank_size))
+        melee_core::heap24::ev(melee_core::heap24::Ev::AramBanks { bytes: total as u32 });
         // TARGET_PC: bank 2 (the fighters' and the stage's SSMs) gets room for four more of the largest fighter banks
         // beyond the C's size. Envoy matches load the tag partners and the next waves' characters with the players
         // (engine_audio::ax_8002785C); without the room their load did not fit and HSD_SynthSFXHeaderLoadCallback's

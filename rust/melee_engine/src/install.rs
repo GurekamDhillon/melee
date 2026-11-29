@@ -17,14 +17,19 @@ fn init_alloc(lo: *mut c_void, hi: *mut c_void, n: i32) -> *mut c_void { os().in
 fn set_arena_lo(p: *mut c_void) { os().set_arena_lo(p) }
 fn create_heap(a: *mut c_void, b: *mut c_void) -> i32 {
     let id = os().create_heap(a, b);
+    melee_core::heap24::ev(melee_core::heap24::Ev::OsCreate { id, lo: a as usize, hi: b as usize });
     eprintln!("engine: OSCreateHeap({a:p}, {b:p}) = {id} ({:#x} bytes)", b as usize - a as usize);
     id
 }
-fn destroy_heap(id: i32) { os().destroy_heap(id) }
+fn destroy_heap(id: i32) {
+    melee_core::heap24::ev(melee_core::heap24::Ev::OsDestroy { id });
+    os().destroy_heap(id)
+}
 fn set_current(id: i32) -> i32 { os().set_current_heap(id) }
 fn alloc_from(id: i32, n: u32) -> *mut c_void {
     let p = os().alloc_from_heap(id, n);
     melee_core::heaptrace::alloc(id, p as usize, n);
+    melee_core::heap24::ev(melee_core::heap24::Ev::OsAlloc { id, p: p as usize, n });
     if p.is_null() {
         eprintln!("engine: OSAllocFromHeap(heap {id}, {n:#x}) failed; heap has {:#x} free", os().check_heap(id));
     }
@@ -32,6 +37,7 @@ fn alloc_from(id: i32, n: u32) -> *mut c_void {
 }
 fn free_to(id: i32, p: *mut c_void) {
     melee_core::heaptrace::free(p as usize);
+    melee_core::heap24::ev(melee_core::heap24::Ev::OsFree { id, p: p as usize });
     os().free_to_heap(id, p)
 }
 fn check_heap(id: i32) -> i32 { os().check_heap(id) }

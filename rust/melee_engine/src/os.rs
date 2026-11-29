@@ -32,7 +32,7 @@ pub struct OsHeap {
 }
 
 impl OsHeap {
-    fn new(lo: usize, hi: usize) -> Self {
+    pub(crate) fn new(lo: usize, hi: usize) -> Self {
         let (lo, hi) = (up(lo), down(hi));
         let mut free = BTreeMap::new();
         if hi > lo {
@@ -41,7 +41,7 @@ impl OsHeap {
         Self { lo, hi, free, used: BTreeMap::new() }
     }
 
-    fn alloc(&mut self, size: usize) -> *mut c_void {
+    pub(crate) fn alloc(&mut self, size: usize) -> *mut c_void {
         let need = up(size + CELL_HDR);
         let Some((&at, &have)) = self.free.iter().find(|(_, &sz)| sz >= need) else { return core::ptr::null_mut() };
         self.free.remove(&at);
@@ -55,7 +55,7 @@ impl OsHeap {
         (at + CELL_HDR) as *mut c_void
     }
 
-    fn free(&mut self, ptr: usize) -> bool {
+    pub(crate) fn free(&mut self, ptr: usize) -> bool {
         let cell = ptr - CELL_HDR;
         let Some(sz) = self.used.remove(&cell) else { return false };
         let (mut start, mut size) = (cell, sz);
@@ -79,6 +79,14 @@ impl OsHeap {
     /// `OSCheckHeap`: the free byte count (the header size is not counted as free).
     pub fn free_bytes(&self) -> usize {
         self.free.values().map(|&s| s.saturating_sub(CELL_HDR).max(0)).sum()
+    }
+    /// The largest free cell's usable bytes (what one allocation can get).
+    pub fn largest_free(&self) -> usize {
+        self.free.values().map(|&s| s.saturating_sub(CELL_HDR)).max().unwrap_or(0)
+    }
+    /// Bytes in used cells (headers included).
+    pub fn used_bytes(&self) -> usize {
+        self.used.values().sum()
     }
     pub fn range(&self) -> (usize, usize) {
         (self.lo, self.hi)

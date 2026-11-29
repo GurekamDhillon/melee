@@ -2,7 +2,8 @@
 //! (`GX_AURORA_LOAD_ARRAYBASE`, `LOAD_TEXOBJ`, `LOAD_TLUT`); a Rust command stream carries a
 //! handle instead, resolved here. The bytes are the game's own (big-endian GC data), shared, never
 //! copied per draw.
-use std::collections::HashMap;
+// Fx hashing: looked up per GXInitTexObj / GXSetArray on the game thread (SipHash was ~1% of it)
+type HashMap<K, V> = std::collections::HashMap<K, V, rustc_hash::FxBuildHasher>;
 use std::sync::Arc;
 
 /// Game memory a vertex array, texture or TLUT points at.

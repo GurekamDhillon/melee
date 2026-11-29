@@ -16,7 +16,10 @@ use melee_gx::shim::{get_tex_buffer_size, GxShim};
 use melee_gx::state::{TexObj, TlutObj};
 use melee_gx::GxData;
 use melee_types::{_GXColor, _GXColorS10};
-use std::collections::{HashMap, HashSet};
+// Pointer-keyed tables looked up per GX call on the game thread: Fx hashing (one multiply) instead of std's SipHash
+// (about 3% of a rendered replay's game thread). Nothing here depends on iteration order.
+type HashMap<K, V> = std::collections::HashMap<K, V, rustc_hash::FxBuildHasher>;
+type HashSet<K> = std::collections::HashSet<K, rustc_hash::FxBuildHasher>;
 use crate::arena::SysScope;
 
 #[derive(Default)]

@@ -361,6 +361,43 @@ fn content_hash(a: &[u8], h: &mut [u64; 2]) {
     h[1] = fold(y, K[1] ^ x.rotate_left(31));
 }
 
+/// Set when the low-spec defaults apply (an integrated GPU on a double-click start, or MELEE_LOWSPEC=1): the auto render
+/// scale is then capped, see [`lowspec_scale`]. Render-only; the simulation never reads it.
+pub static LOWSPEC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Does this adapter count as a weak integrated GPU (low-spec defaults)? `forced` is MELEE_LOWSPEC=1.
+pub fn is_lowspec_adapter(device_type: wgpu::DeviceType, name: &str, forced: bool) -> bool {
+    if forced || device_type == wgpu::DeviceType::IntegratedGpu {
+        return true;
+    }
+    if matches!(device_type, wgpu::DeviceType::DiscreteGpu | wgpu::DeviceType::Cpu) {
+        return false;
+    }
+    let n = name.to_ascii_lowercase();
+    // names of integrated parts that some drivers report as "Other" / "Unknown"
+    n.contains("intel") && (n.contains("hd graphics") || n.contains("uhd") || n.contains("iris")) || n.contains("radeon graphics") || n.contains("radeon(tm) graphics")
+}
+
+/// The auto render scale on a low-spec adapter: at most 2x, and not above the window (internal lines <= window lines
+/// and columns <= window columns, never under 1x). `auto` is the normal auto scale, `lw` the logical width of a line.
+pub fn lowspec_scale(auto: u32, w: u32, h: u32, lw: u32) -> u32 {
+    let fit = (h / 480).min(w / lw.max(1)).max(1);
+    auto.min(2).min(fit)
+}
+
+/// Low-spec decision for the adapter and the process environment: only on the double-click path (MELEE_DBLCLICK=1);
+/// MELEE_LOWSPEC=1 forces it there, MELEE_LOWSPEC=0 turns it off.
+pub fn lowspec_from_env(device_type: wgpu::DeviceType, name: &str) -> bool {
+    if std::env::var("MELEE_DBLCLICK").map_or(true, |v| v != "1") {
+        return false;
+    }
+    match std::env::var("MELEE_LOWSPEC").ok().as_deref() {
+        Some("0") => false,
+        Some("1") => true,
+        _ => is_lowspec_adapter(device_type, name, false),
+    }
+}
+
 /// Offscreen GX renderer.
 pub struct Renderer {
     pub adapter: wgpu::Adapter,
@@ -1507,7 +1544,11 @@ impl Renderer {
     /// [`Renderer::scale_for_window`] for a target of content aspect `aspect` (480 logical lines, `480 * aspect` wide).
     pub fn scale_for_window_aspect(w: u32, h: u32, aspect: f32) -> u32 {
         let lw = (480.0 * aspect.max(0.1)).round().max(1.0) as u32;
-        (w.div_ceil(lw)).max(h.div_ceil(480)).clamp(1, 4)
+        let auto = (w.div_ceil(lw)).max(h.div_ceil(480)).clamp(1, 4);
+        if LOWSPEC.load(std::sync::atomic::Ordering::Relaxed) {
+            return lowspec_scale(auto, w, h, lw);
+        }
+        auto
     }
 
     /// Target size in pixels for a logical `base` EFB at `scale` and content aspect `aspect`: `base.1 * scale` lines and
@@ -1590,6 +1631,8 @@ impl Renderer {
         }))
         .map_err(|e| format!("no adapter: {e}"))?;
         let adapter_info = adapter.get_info();
+        let lowspec = lowspec_from_env(adapter_info.device_type, &adapter_info.name);
+        LOWSPEC.store(lowspec, std::sync::atomic::Ordering::Relaxed);
         if !adapter.features().contains(wgpu::Features::PUSH_CONSTANTS) {
             return Err(format!("adapter {} lacks PUSH_CONSTANTS", adapter_info.name));
         }
@@ -1606,7 +1649,9 @@ impl Renderer {
         // MSAA: the largest count not above the request that every EFB attachment format supports on this device
         // (without TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES the device validates against WebGPU's guaranteed counts,
         // not the adapter's: an adapter-reported 8x then fails texture creation, "Sample count 8 is not supported").
-        let want = Self::env_msaa();
+        // low-spec: MSAA stays off unless the player asked for it (MELEE_MSAA_EXPLICIT, set by the double-click start when
+        // MELEE_MSAA / settings.txt named a count)
+        let want = if lowspec && std::env::var_os("MELEE_MSAA_EXPLICIT").is_none() { 1 } else { Self::env_msaa() };
         let mask = supported_msaa_mask(&adapter, device.features());
         SUPPORTED_MSAA.store(mask, std::sync::atomic::Ordering::Relaxed);
         let samples = clamp_msaa(want, mask);
@@ -3396,5 +3441,38 @@ fn lower_thread_priority() {
         }
         // SAFETY: plain Win32 calls on this thread's own pseudo-handle.
         unsafe { SetThreadPriority(GetCurrentThread(), -1) };
+    }
+}
+
+#[cfg(test)]
+mod lowspec_tests {
+    use super::*;
+    use wgpu::DeviceType::*;
+
+    #[test]
+    fn picks_integrated_adapters() {
+        assert!(is_lowspec_adapter(IntegratedGpu, "Intel(R) UHD Graphics 630", false));
+        assert!(is_lowspec_adapter(Other, "Intel(R) UHD Graphics 630", false));
+        assert!(is_lowspec_adapter(Other, "Intel(R) Iris(R) Xe Graphics", false));
+        assert!(is_lowspec_adapter(Other, "AMD Radeon(TM) Graphics", false));
+        assert!(!is_lowspec_adapter(DiscreteGpu, "NVIDIA GeForce RTX 5070", false));
+        assert!(!is_lowspec_adapter(DiscreteGpu, "Intel(R) Arc(TM) A770", false));
+        assert!(!is_lowspec_adapter(Other, "NVIDIA GeForce RTX 5070", false));
+        assert!(!is_lowspec_adapter(Cpu, "llvmpipe", false));
+        assert!(is_lowspec_adapter(DiscreteGpu, "anything", true));
+    }
+
+    #[test]
+    fn scale_caps_at_two_and_fits_the_window() {
+        // 1080p borderless widescreen (853 logical columns): auto 3 -> 2
+        assert_eq!(lowspec_scale(3, 1920, 1080, 853), 2);
+        // 1366x768: auto 2 would be 960 lines > 768 -> 1
+        assert_eq!(lowspec_scale(2, 1366, 768, 853), 1);
+        // 720p: 1
+        assert_eq!(lowspec_scale(2, 1280, 720, 853), 1);
+        // 4K: capped at 2
+        assert_eq!(lowspec_scale(4, 3840, 2160, 853), 2);
+        // tiny window never below 1
+        assert_eq!(lowspec_scale(1, 320, 240, 640), 1);
     }
 }

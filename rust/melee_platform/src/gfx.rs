@@ -190,6 +190,12 @@ impl Presenter {
         surface.configure(&renderer.device, &config);
         let ai = renderer.adapter.get_info();
         crate::plog!("gw: video: present mode {:?}, frame latency {}, {:?} on {}", config.present_mode, config.desired_maximum_frame_latency, ai.backend, ai.name);
+        // the one line that says what a player ran on (the first thing to ask for with a stutter report)
+        crate::plog!(
+            "gw: video: gpu {} | backend {:?} | type {:?} | driver {} {} | render scale {} ({}) | MSAA {}x | present mode {:?} | low-spec defaults {}",
+            ai.name, ai.backend, ai.device_type, ai.driver, ai.driver_info, renderer.scale, if auto_scale { "auto" } else { "set" }, renderer.samples, config.present_mode,
+            if melee_gx::render::LOWSPEC.load(std::sync::atomic::Ordering::Relaxed) { "on" } else { "off" }
+        );
         if melee_core::frameprof::on() {
             melee_core::frameprof::info("gpu", &format!("{} ({:?}, driver {})", ai.name, ai.backend, ai.driver_info));
             melee_core::frameprof::info("swapchain", &format!("present mode {:?}, frame latency {}, {}x{}, render scale {}, MSAA {}x", config.present_mode, config.desired_maximum_frame_latency, config.width, config.height, renderer.scale, renderer.samples));

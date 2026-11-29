@@ -1,0 +1,276 @@
+//! A plain double-click of `melee.exe` (no arguments): Slippi online play with friendly defaults.
+//!
+//! The same as `play --slp auto --slippi-menus on --iso <disc>`, with widescreen, borderless fullscreen, replays in a
+//! `Replays` folder and the log in `melee.log`, both next to the exe. Every default applies only where its environment
+//! variable is not already set, so launchers and agents that set them keep working unchanged. The disc image comes from
+//! `iso-path.txt` next to the exe, else a native "open file" dialog (the choice is saved there). Nothing here runs when
+//! the command line has any argument. The Slippi login file is only checked for existence, never read.
+use std::path::{Path, PathBuf};
+
+pub const ISO_FILE: &str = "iso-path.txt";
+pub const LOG_FILE: &str = "melee.log";
+pub const SETTINGS_FILE: &str = "settings.txt";
+pub const PICK_TITLE: &str = "Pick your Melee NTSC 1.02 disc image";
+pub const NO_LOGIN: &str = "No Slippi login found. Install the Slippi Launcher from slippi.gg, sign in once, open Slippi Dolphin once, then start this again.";
+const CAPTION: &str = "Melee (Rust engine)";
+/// A log bigger than this is moved aside to `melee.old.log` at the start of a double-click session.
+const LOG_ROLL_BYTES: u64 = 20 * 1024 * 1024;
+
+/// The environment defaults of a double-click, as (name, value) pairs; the caller applies only the unset ones.
+pub fn env_defaults(exe_dir: &Path, appdata: Option<&str>) -> Vec<(&'static str, String)> {
+    let mut v = vec![
+        ("MELEE_WIDESCREEN", "1".to_string()),
+        ("MELEE_FULLSCREEN", "borderless".to_string()),
+        ("MELEE_SLP_DIR", exe_dir.join("Replays").display().to_string()),
+        ("MELEE_LOG_FILE", exe_dir.join(LOG_FILE).display().to_string()),
+        ("YOUGAME_SLIPPI_UDP_PORT", "51441".to_string()),
+        // `--slippi-menus on` is also read from the process's own command line, which is empty here
+        ("MELEE_SLIPPI_MENUS", "on".to_string()),
+    ];
+    if let Some(a) = appdata.filter(|a| !a.is_empty()) {
+        let login = Path::new(a).join("Slippi Launcher").join("netplay").join("User").join("Slippi").join("user.json");
+        v.push(("YOUGAME_SLIPPI_USER_JSON", login.display().to_string()));
+    }
+    v
+}
+
+/// Set each default whose variable `is_set` says is missing; returns the names that were set.
+pub fn apply_defaults(defaults: &[(&'static str, String)], is_set: &dyn Fn(&str) -> bool, set: &mut dyn FnMut(&str, &str)) -> Vec<&'static str> {
+    let mut done = Vec::new();
+    for (k, v) in defaults {
+        if !is_set(k) {
+            set(k, v);
+            done.push(*k);
+        }
+    }
+    done
+}
+
+/// The disc path in an `iso-path.txt`: first non-empty line, BOM, quotes and line ends removed (spaces and Unicode kept).
+pub fn parse_iso_path(text: &str) -> Option<PathBuf> {
+    let t = text.trim_start_matches('\u{feff}');
+    t.lines().map(|l| l.trim().trim_matches('"').trim()).find(|l| !l.is_empty()).map(PathBuf::from)
+}
+
+/// `settings.txt` next to the exe: `KEY=VALUE` lines (blank lines and `#` / `;` comments allowed). Only `MELEE_*` keys
+/// are taken; anything else is ignored. The last line for a key wins.
+pub fn parse_settings(text: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for line in text.trim_start_matches('\u{feff}').lines() {
+        let l = line.trim();
+        if l.is_empty() || l.starts_with('#') || l.starts_with(';') {
+            continue;
+        }
+        let Some((k, v)) = l.split_once('=') else { continue };
+        let (k, v) = (k.trim(), v.trim().trim_matches('"').trim());
+        let ok_key = k.starts_with("MELEE_") && k.len() > 6 && k.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_');
+        if ok_key && !v.is_empty() {
+            out.retain(|(n, _)| n != k);
+            out.push((k.to_string(), v.to_string()));
+        }
+    }
+    out
+}
+
+pub fn read_iso_path(file: &Path) -> Option<PathBuf> {
+    parse_iso_path(&std::fs::read_to_string(file).ok()?)
+}
+
+pub fn write_iso_path(file: &Path, iso: &Path) -> std::io::Result<()> {
+    std::fs::write(file, format!("{}\n", iso.display()))
+}
+
+/// What the double-click does after its setup: the `play` arguments, or the exit code to stop with.
+pub enum Outcome {
+    Play(Vec<String>),
+    Stop(u8),
+}
+
+fn dialogs_off() -> bool {
+    std::env::var_os("MELEE_NO_DIALOG").is_some() || std::env::var_os("MELEE_PAD_SCRIPT").is_some()
+}
+
+/// A message box (a console line too). Skipped with MELEE_NO_DIALOG / MELEE_PAD_SCRIPT, like `disc::tell_player`.
+pub fn say(msg: &str) {
+    eprintln!("melee: {msg}");
+    #[cfg(windows)]
+    if !dialogs_off() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, MB_OK, MB_TOPMOST};
+        let w = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let (t, c) = (w(msg), w(CAPTION));
+        unsafe { MessageBoxW(std::ptr::null_mut(), t.as_ptr(), c.as_ptr(), MB_OK | MB_ICONINFORMATION | MB_TOPMOST) };
+    }
+}
+
+/// The native "open file" dialog for the disc image. None when cancelled (or off Windows / dialogs disabled).
+#[cfg(windows)]
+fn pick_disc() -> Option<PathBuf> {
+    use windows_sys::Win32::UI::Controls::Dialogs::{GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST, OPENFILENAMEW};
+    if dialogs_off() {
+        return None;
+    }
+    let title: Vec<u16> = PICK_TITLE.encode_utf16().chain([0]).collect();
+    let filter: Vec<u16> = "Disc images (*.iso;*.gcm)\0*.iso;*.gcm\0All files (*.*)\0*.*\0\0".encode_utf16().collect();
+    let mut buf = vec![0u16; 32768];
+    let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+    ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+    ofn.lpstrFilter = filter.as_ptr();
+    ofn.lpstrFile = buf.as_mut_ptr();
+    ofn.nMaxFile = buf.len() as u32;
+    ofn.lpstrTitle = title.as_ptr();
+    ofn.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if unsafe { GetOpenFileNameW(&mut ofn) } == 0 {
+        return None;
+    }
+    let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    Some(PathBuf::from(String::from_utf16_lossy(&buf[..n])))
+}
+#[cfg(not(windows))]
+fn pick_disc() -> Option<PathBuf> {
+    None
+}
+
+/// Free the console when this process alone owns it (a double-click made it; a command prompt shares its own), so no
+/// black window stays open. The log file has the output.
+#[cfg(windows)]
+fn detach_own_console() {
+    use windows_sys::Win32::System::Console::{FreeConsole, GetConsoleProcessList};
+    let mut ids = [0u32; 4];
+    let n = unsafe { GetConsoleProcessList(ids.as_mut_ptr(), ids.len() as u32) };
+    if n == 1 {
+        unsafe { FreeConsole() };
+    }
+}
+#[cfg(not(windows))]
+fn detach_own_console() {}
+
+/// Everything a double-click needs before the game starts. Call only when the command line is empty.
+pub fn prepare() -> Outcome {
+    let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)).unwrap_or_else(|| PathBuf::from("."));
+    let _ = std::env::set_current_dir(&exe); // saves and settings land beside the exe, wherever it was started from
+    let appdata = std::env::var("APPDATA").ok();
+    let defaults = env_defaults(&exe, appdata.as_deref());
+    // roll a huge log before the redirect opens it
+    let log = exe.join(LOG_FILE);
+    if std::fs::metadata(&log).is_ok_and(|m| m.len() > LOG_ROLL_BYTES) {
+        let _ = std::fs::rename(&log, exe.join("melee.old.log"));
+    }
+    // settings.txt first (it never overrides the real environment), then the defaults for what is still unset
+    if let Ok(t) = std::fs::read_to_string(exe.join(SETTINGS_FILE)) {
+        for (k, v) in parse_settings(&t) {
+            if std::env::var_os(&k).is_none() {
+                std::env::set_var(k, v);
+            }
+        }
+    }
+    apply_defaults(&defaults, &|k| std::env::var_os(k).is_some(), &mut |k, v| std::env::set_var(k, v));
+    // the renderer's low-spec defaults (integrated GPUs) apply on this path only, and never to what the player chose
+    std::env::set_var("MELEE_DBLCLICK", "1");
+    if std::env::var_os("MELEE_MSAA").is_some() {
+        std::env::set_var("MELEE_MSAA_EXPLICIT", "1");
+    }
+    detach_own_console();
+    let log_at = std::env::var("MELEE_LOG_FILE").unwrap_or_else(|_| log.display().to_string());
+
+    // Slippi login: only its existence is checked here
+    let login = std::env::var_os("YOUGAME_SLIPPI_USER_JSON").map(PathBuf::from);
+    if !login.as_deref().is_some_and(Path::is_file) {
+        say(NO_LOGIN);
+        return Outcome::Stop(1);
+    }
+
+    // disc image
+    let iso_file = exe.join(ISO_FILE);
+    let iso = match read_iso_path(&iso_file).filter(|p| p.is_file()) {
+        Some(p) => p,
+        None => match pick_disc() {
+            Some(p) => {
+                if let Err(e) = write_iso_path(&iso_file, &p) {
+                    eprintln!("melee: could not save {ISO_FILE}: {e}");
+                }
+                p
+            }
+            None => {
+                say("No disc image chosen. Start Melee again and pick your Melee NTSC 1.02 disc image (.iso or .gcm).");
+                return Outcome::Stop(0);
+            }
+        },
+    };
+    let iso_s = iso.display().to_string();
+    let bad = crate::disc::identify(&iso_s).err().or_else(|| crate::disc::Disc::open(&iso_s).err());
+    if let Some(e) = bad {
+        let one = e.lines().next().unwrap_or("").trim_end_matches('.').to_string();
+        say(&format!("This disc image can't be played: {one}. Delete {ISO_FILE} next to melee.exe to pick another one. Log: {log_at}"));
+        return Outcome::Stop(4);
+    }
+    Outcome::Play(["play", "--slp", "auto", "--slippi-menus", "on", "--iso"].iter().map(|s| s.to_string()).chain([iso_s]).collect())
+}
+
+/// After the game: a failure exit gets one plain message saying where the log is.
+pub fn after(code: &std::process::ExitCode) {
+    if *code != std::process::ExitCode::SUCCESS {
+        say(&format!("Melee stopped because of an error. Details are in the log: {}", std::env::var("MELEE_LOG_FILE").unwrap_or_else(|_| LOG_FILE.into())));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("dblclick-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn iso_path_roundtrips_with_spaces_and_unicode() {
+        let d = tmp("iso");
+        let f = d.join(ISO_FILE);
+        let iso = PathBuf::from("C:\\Spiele und Filme\\Mel\u{e9}e \u{65e5}\u{672c}\u{8a9e}\\SSBM (NTSC) v1.02.iso");
+        write_iso_path(&f, &iso).unwrap();
+        assert_eq!(read_iso_path(&f), Some(iso));
+        assert_eq!(read_iso_path(&d.join("missing.txt")), None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn parses_bom_crlf_quotes_and_blank_lines() {
+        assert_eq!(parse_iso_path("\u{feff}\r\n\"D:\\my games\\m.iso\"\r\nsecond"), Some(PathBuf::from("D:\\my games\\m.iso")));
+        assert_eq!(parse_iso_path("  \n \r\n"), None);
+        assert_eq!(parse_iso_path(""), None);
+    }
+
+    #[test]
+    fn settings_parser_takes_melee_keys_only() {
+        let t = "\u{feff}# slow PC\r\nMELEE_RENDER_SCALE=1\r\n  MELEE_MSAA = 0 \n;x\nPATH=evil\nmelee_lower=1\nMELEE_FULLSCREEN=\"off\"\nMELEE_EMPTY=\nnoequals\nMELEE_RENDER_SCALE=2\nMELEE_=1\n";
+        let v = parse_settings(t);
+        let get = |k: &str| v.iter().find(|(n, _)| n == k).map(|(_, x)| x.as_str());
+        assert_eq!(get("MELEE_RENDER_SCALE"), Some("2"));
+        assert_eq!(get("MELEE_MSAA"), Some("0"));
+        assert_eq!(get("MELEE_FULLSCREEN"), Some("off"));
+        assert_eq!(v.len(), 3, "{v:?}");
+        assert!(parse_settings("").is_empty());
+    }
+
+    #[test]
+    fn defaults_never_override_set_variables() {
+        let d = env_defaults(Path::new("C:\\Friend Folder"), Some("C:\\Users\\x\\AppData\\Roaming"));
+        let names: Vec<_> = d.iter().map(|(k, _)| *k).collect();
+        for k in ["MELEE_WIDESCREEN", "MELEE_FULLSCREEN", "MELEE_SLP_DIR", "MELEE_LOG_FILE", "YOUGAME_SLIPPI_USER_JSON", "YOUGAME_SLIPPI_UDP_PORT", "MELEE_SLIPPI_MENUS"] {
+            assert!(names.contains(&k), "{k}");
+        }
+        let get = |k: &str| d.iter().find(|(n, _)| *n == k).unwrap().1.clone();
+        assert!(get("MELEE_LOG_FILE").ends_with("melee.log") && get("MELEE_LOG_FILE").contains("Friend Folder"));
+        assert!(get("MELEE_SLP_DIR").ends_with("Replays"));
+        assert!(get("YOUGAME_SLIPPI_USER_JSON").ends_with("user.json") && get("YOUGAME_SLIPPI_USER_JSON").contains("Slippi Launcher"));
+        // MELEE_FULLSCREEN and the log are already set: only the rest are applied
+        let mut applied = Vec::new();
+        let done = apply_defaults(&d, &|k| k == "MELEE_FULLSCREEN" || k == "MELEE_LOG_FILE", &mut |k, v| applied.push((k.to_string(), v.to_string())));
+        assert_eq!(done.len(), d.len() - 2);
+        assert!(!applied.iter().any(|(k, _)| k == "MELEE_FULLSCREEN" || k == "MELEE_LOG_FILE"));
+        // nothing set: everything is applied; no APPDATA: no login default
+        assert_eq!(apply_defaults(&d, &|_| false, &mut |_, _| {}).len(), d.len());
+        assert!(!env_defaults(Path::new("x"), None).iter().any(|(k, _)| *k == "YOUGAME_SLIPPI_USER_JSON"));
+    }
+}

@@ -792,6 +792,11 @@ fn union_pick(rec: &str, off: u32, obj: *const u8) -> Option<&'static str> {
                 _ => None,
             }
         }
+        // the attack id record (Struct2070: Fighter.x2070, dmg.x18d4, Item.xD90): natively its bytes are in GC order
+        // (x2070_int is "a 4-byte copy of the GC-ordered bytes", pltrick.rs), so every access maps through the byte
+        // member; the word view put the attack id (x2073) in the wrong byte (pl_80038144 under ftColl_80078754 read 0x33
+        // where retail had stored 0x3300A000; notes/referee.md 10.8)
+        "Struct2070" => Some("Struct2070_x0"),
         "grBigBlue_GroundVars_x0_x0_x0" => Some("grBigBlue_GroundVars_x0_x0_x0_x0_2"),
         // a car lane's status halfword: the engine reads and writes it through the bitfield-byte members only
         // (state / direction byte, collision_slot; GC byte order), never as the native u16 `status`

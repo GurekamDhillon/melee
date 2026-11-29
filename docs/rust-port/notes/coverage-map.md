@@ -652,3 +652,11 @@ Verdicts after step 6:
 - 221 hooked but not run by these replays.
 
 The mismatches, and the artifacts behind them, are in referee.md 10.5.
+
+Step 7 (port/refstep5, referee.md 10.6) was measured on 13 other tier-1 replays, the laptop's cover of the 26
+characters. The S lines are the ones agg.py reads; there was no count pass, so there are no percentages.
+
+| | functions compared | mismatching | match-only | mismatched calls |
+|---|---:|---:|---:|---:|
+| step 6 (7a9885d87) | 981 | 36 | 945 | 2,316 of 1.93 M |
+| step 7: item / mv views, command slots, callbacks | 982 | 10 | 972 | 87 of 1.95 M |

@@ -103,6 +103,7 @@ pub static mut mpColl_LedgeLevelOK: i32 = 0;
 /// `mpColl_80041C78`
 pub unsafe fn mpColl_80041C78() {
     melee_core::ct!("mpColl_80041C78");
+    melee_core::referee_native!(mpColl_80041C78, [], v, mpColl_80041C78()); // referee: entry hook (gen_entry_hooks.py)
     mpColl_804D64A0 = None;
     mpColl_804D64A4 = null_mut();
     mpColl_804D64A8 = None;
@@ -111,6 +112,7 @@ pub unsafe fn mpColl_80041C78() {
 /// `mpCollPrev`
 pub unsafe fn mpCollPrev(mut cd: *mut CollData) {
     melee_core::ct!("mpCollPrev");
+    melee_core::referee_native!(mpCollPrev, [R(cd, "CollData")], v, mpCollPrev(cd)); // referee: entry hook (gen_entry_hooks.py)
     let mut __: [u8; 8] = [0; 8];
     mpColl_804D64A0 = None;
     mpColl_804D64A4 = null_mut();
@@ -147,6 +149,7 @@ unsafe fn clamp_below(mut value: *mut f32, mut max: f32) {
 /// `mpCollCheckBounding`
 pub unsafe fn mpCollCheckBounding(mut cd: *mut CollData, mut flags: u32) {
     melee_core::ct!("mpCollCheckBounding");
+    melee_core::referee_native!(mpCollCheckBounding, [R(cd, "CollData"), I(flags)], v, mpCollCheckBounding(cd, flags)); // referee: entry hook (gen_entry_hooks.py)
     let mut left: f32 = 0.0;
     let mut bottom: f32 = 0.0;
     let mut right: f32 = 0.0;
@@ -177,6 +180,7 @@ pub unsafe fn mpCollCheckBounding(mut cd: *mut CollData, mut flags: u32) {
 /// `mpColl_80041EE4`
 pub unsafe fn mpColl_80041EE4(mut cd: *mut CollData) {
     melee_core::ct!("mpColl_80041EE4");
+    melee_core::referee_native!(mpColl_80041EE4, [R(cd, "CollData")], v, mpColl_80041EE4(cd)); // referee: entry hook (gen_entry_hooks.py)
     (*cd).x0_gobj = null_mut();
     (*cd).x34_flags.set_b0((1 as u8) as u8);
     (*cd).x34_flags.set_b6((0 as u8) as u8);
@@ -229,6 +233,7 @@ pub unsafe fn mpColl_80041EE4(mut cd: *mut CollData) {
 /// `mpColl_SetECBSource_JObj`
 pub unsafe fn mpColl_SetECBSource_JObj(mut cd: *mut CollData, mut gobj: *mut HSD_GObj, mut arg1: *mut HSD_JObj, mut arg2: *mut HSD_JObj, mut arg3: *mut HSD_JObj, mut arg4: *mut HSD_JObj, mut arg5: *mut HSD_JObj, mut arg6: *mut HSD_JObj, mut arg7: *mut HSD_JObj, mut arg9: f32) {
     melee_core::ct!("mpColl_SetECBSource_JObj");
+    melee_core::referee_native!(mpColl_SetECBSource_JObj, [R(cd, "CollData"), R(gobj, "HSD_GObj"), R(arg1, "HSD_JObj"), R(arg2, "HSD_JObj"), R(arg3, "HSD_JObj"), R(arg4, "HSD_JObj"), R(arg5, "HSD_JObj"), R(arg6, "HSD_JObj"), R(arg7, "HSD_JObj"), F(arg9)], v, mpColl_SetECBSource_JObj(cd, gobj, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg9)); // referee: entry hook (gen_entry_hooks.py)
     (*cd).x0_gobj = gobj;
     (*cd).ecb_source.kind = (ECBSource_JObj as i32) as u32;
     (*cd).ecb_source.x4.x0.x108_joint = arg1;
@@ -263,6 +268,7 @@ pub unsafe fn mpColl_SetECBSource_JObj(mut cd: *mut CollData, mut gobj: *mut HSD
 /// `mpColl_SetECBSource_Fixed`
 pub unsafe fn mpColl_SetECBSource_Fixed(mut cd: *mut CollData, mut gobj: *mut HSD_GObj, mut arg1: f32, mut arg2: f32, mut arg3: f32, mut arg4: f32) {
     melee_core::ct!("mpColl_SetECBSource_Fixed");
+    melee_core::referee_native!(mpColl_SetECBSource_Fixed, [R(cd, "CollData"), R(gobj, "HSD_GObj"), F(arg1), F(arg2), F(arg3), F(arg4)], v, mpColl_SetECBSource_Fixed(cd, gobj, arg1, arg2, arg3, arg4)); // referee: entry hook (gen_entry_hooks.py)
     (*cd).x0_gobj = gobj;
     (*cd).ecb_source.kind = (ECBSource_Fixed as i32) as u32;
     (*cd).ecb_source.x4.x0_1.up = arg1;
@@ -290,6 +296,7 @@ pub unsafe fn mpColl_SetECBSource_Fixed(mut cd: *mut CollData, mut gobj: *mut HS
 /// `mpColl_SetLedgeSnap`
 pub unsafe fn mpColl_SetLedgeSnap(mut coll: *mut CollData, mut ledge_snap_x: f32, mut ledge_snap_y: f32, mut ledge_snap_height: f32) {
     melee_core::ct!("mpColl_SetLedgeSnap");
+    melee_core::referee_native!(mpColl_SetLedgeSnap, [R(coll, "CollData"), F(ledge_snap_x), F(ledge_snap_y), F(ledge_snap_height)], v, mpColl_SetLedgeSnap(coll, ledge_snap_x, ledge_snap_y, ledge_snap_height)); // referee: entry hook (gen_entry_hooks.py)
     (*coll).ledge_snap_x = ledge_snap_x;
     (*coll).ledge_snap_y = ledge_snap_y;
     (*coll).ledge_snap_height = ledge_snap_height;
@@ -298,6 +305,7 @@ pub unsafe fn mpColl_SetLedgeSnap(mut coll: *mut CollData, mut ledge_snap_x: f32
 /// `mpColl_80042384`
 pub unsafe fn mpColl_80042384(mut cd: *mut CollData) {
     melee_core::ct!("mpColl_80042384");
+    melee_core::referee_native!(mpColl_80042384, [R(cd, "CollData")], v, mpColl_80042384(cd)); // referee: entry hook (gen_entry_hooks.py)
     if (if ((*cd).desired_ecb.top.y - (*cd).desired_ecb.bottom.y) < (0 as f32) { -((*cd).desired_ecb.top.y - (*cd).desired_ecb.bottom.y) } else { (*cd).desired_ecb.top.y - (*cd).desired_ecb.bottom.y }) < 1.0f32 {
         let mut mid: f32 = 0.0;
         (*cd).desired_ecb.top.y = (*cd).desired_ecb.top.y + 1.0f32;
@@ -336,6 +344,7 @@ unsafe fn update_min_max(mut min: *mut f32, mut max: *mut f32, mut val: f32) {
 /// `mpColl_LoadECB_JObj`
 pub unsafe fn mpColl_LoadECB_JObj(mut coll: *mut CollData, mut flags: u32) {
     melee_core::ct!("mpColl_LoadECB_JObj");
+    melee_core::referee_native!(mpColl_LoadECB_JObj, [R(coll, "CollData"), I(flags)], v, mpColl_LoadECB_JObj(coll, flags)); // referee: entry hook (gen_entry_hooks.py)
     let mut vec: Vec3 = unsafe { core::mem::zeroed() };
     let mut left_x: f32 = 0.0;
     let mut bottom_y: f32 = 0.0;
@@ -477,6 +486,7 @@ unsafe fn clamp_below_2(mut value: *mut f32, mut max: f32) {
 /// `mpColl_LoadECB_Fixed`
 pub unsafe fn mpColl_LoadECB_Fixed(mut coll: *mut CollData) {
     melee_core::ct!("mpColl_LoadECB_Fixed");
+    melee_core::referee_native!(mpColl_LoadECB_Fixed, [R(coll, "CollData")], v, mpColl_LoadECB_Fixed(coll)); // referee: entry hook (gen_entry_hooks.py)
     let mut angle: f32 = 0.0;
     let mut sin: f32 = 0.0;
     let mut cos: f32 = 0.0;
@@ -574,6 +584,7 @@ pub unsafe fn mpColl_LoadECB_Fixed(mut coll: *mut CollData) {
 /// `mpColl_80042C58`
 pub unsafe fn mpColl_80042C58(mut coll: *mut CollData, mut arg1: *mut ftCollisionBox) {
     melee_core::ct!("mpColl_80042C58");
+    melee_core::referee_native!(mpColl_80042C58, [R(coll, "CollData"), R(arg1, "ftCollisionBox")], v, mpColl_80042C58(coll, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if ((*coll).x130_flags & ((CollData_X130_Clear as i32) as u32)) != 0 {
         (*coll).ecb.top.x = 0.0f32;
         (*coll).ecb.top.y = 0.0f32;
@@ -620,6 +631,7 @@ unsafe fn mpColl_LoadECB_inline(mut coll: *mut CollData, mut i: i32) {
 /// `mpColl_LoadECB`
 pub unsafe fn mpColl_LoadECB(mut coll: *mut CollData) {
     melee_core::ct!("mpColl_LoadECB");
+    melee_core::referee_native!(mpColl_LoadECB, [R(coll, "CollData")], v, mpColl_LoadECB(coll)); // referee: entry hook (gen_entry_hooks.py)
     let mut saved_bottom_x: f32 = 0.0;
     let mut saved_bottom_y: f32 = 0.0;
     if ((*coll).x130_flags & ((CollData_X130_Locked as i32) as u32)) != 0 {
@@ -647,6 +659,7 @@ unsafe fn Vec2_Interpolate(mut time: f32, mut dest: *mut Vec2, mut src: *mut Vec
 /// `mpCollInterpolateECB`
 pub unsafe fn mpCollInterpolateECB(mut coll: *mut CollData, mut time: f32) {
     melee_core::ct!("mpCollInterpolateECB");
+    melee_core::referee_native!(mpCollInterpolateECB, [R(coll, "CollData"), F(time)], v, mpCollInterpolateECB(coll, time)); // referee: entry hook (gen_entry_hooks.py)
     (*coll).prev_ecb = (*coll).ecb;
     if (*coll).x34_flags.b6() != 0 {
         (*coll).ecb = (*coll).x64_ecb;
@@ -722,6 +735,7 @@ unsafe fn mpColl_LeftWall_inline3(mut line_id: i32, mut arr: *mut i32) {
 /// `mpColl_80043268`
 pub unsafe fn mpColl_80043268(mut coll: *mut CollData, mut line_id: i32, mut arg2: i32, mut dy: f32) {
     melee_core::ct!("mpColl_80043268");
+    melee_core::referee_native!(mpColl_80043268, [R(coll, "CollData"), I(line_id), I(arg2), F(dy)], v, mpColl_80043268(coll, line_id, arg2, dy)); // referee: entry hook (gen_entry_hooks.py)
     let mut joint_id: i32 = 0;
     joint_id = super::mplib::mpJointFromLine(line_id);
     if joint_id != (-1_i32) {
@@ -763,6 +777,7 @@ unsafe fn mpCollEnd_inline(mut coll: *mut CollData, mut line_id: i32, mut arg2: 
 /// `mpCollEnd`
 pub unsafe fn mpCollEnd(mut coll: *mut CollData, mut arg1: i32, mut arg2: i32) {
     melee_core::ct!("mpCollEnd");
+    melee_core::referee_native!(mpCollEnd, [R(coll, "CollData"), I(arg1), I(arg2)], v, mpCollEnd(coll, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     if (*coll).floor.index != (-1_i32) {
         let mut temp_r3: i32 = ext::grDynamicAttr_801CA284(core::ptr::addr_of_mut!((*coll).cur_pos) as *mut Vec, (*coll).floor.index);
         if temp_r3 != 0 {
@@ -794,6 +809,7 @@ pub unsafe fn mpCollEnd(mut coll: *mut CollData, mut arg1: i32, mut arg2: i32) {
 /// `mpColl_80043558`
 pub unsafe fn mpColl_80043558(mut coll: *mut CollData, mut line_id: i32) {
     melee_core::ct!("mpColl_80043558");
+    melee_core::referee_native!(mpColl_80043558, [R(coll, "CollData"), I(line_id)], v, mpColl_80043558(coll, line_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut kind: i32 = 0;
     let mut joint_id: i32 = 0;
     kind = super::mplib::mpLineGetKind(line_id);
@@ -823,12 +839,14 @@ pub unsafe fn mpColl_80043558(mut coll: *mut CollData, mut line_id: i32) {
 /// `mpColl_80043670`
 pub unsafe fn mpColl_80043670(mut coll: *mut CollData) {
     melee_core::ct!("mpColl_80043670");
+    melee_core::referee_native!(mpColl_80043670, [R(coll, "CollData")], v, mpColl_80043670(coll)); // referee: entry hook (gen_entry_hooks.py)
     (*coll).x130_flags = (*coll).x130_flags | ((CollData_X130_Clear as i32) as u32);
 }
 
 /// `mpColl_80043680`
 pub unsafe fn mpColl_80043680(mut coll: *mut CollData, mut arg1: *mut Vec) {
     melee_core::ct!("mpColl_80043680");
+    melee_core::referee_native!(mpColl_80043680, [R(coll, "CollData"), P(arg1, 12)], v, mpColl_80043680(coll, arg1)); // referee: entry hook (gen_entry_hooks.py)
     (*coll).cur_pos = *arg1;
     (*coll).prev_pos = (*coll).cur_pos;
     (*coll).last_pos = (*coll).prev_pos;
@@ -838,12 +856,14 @@ pub unsafe fn mpColl_80043680(mut coll: *mut CollData, mut arg1: *mut Vec) {
 /// `mpCollSetFacingDir`
 pub unsafe fn mpCollSetFacingDir(mut coll: *mut CollData, mut facing_dir: i32) {
     melee_core::ct!("mpCollSetFacingDir");
+    melee_core::referee_native!(mpCollSetFacingDir, [R(coll, "CollData"), I(facing_dir)], v, mpCollSetFacingDir(coll, facing_dir)); // referee: entry hook (gen_entry_hooks.py)
     (*coll).facing_dir = facing_dir as i16;
 }
 
 /// `mpColl_800436E4`
 pub unsafe fn mpColl_800436E4(mut coll: *mut CollData, mut arg1: f32) {
     melee_core::ct!("mpColl_800436E4");
+    melee_core::referee_native!(mpColl_800436E4, [R(coll, "CollData"), F(arg1)], v, mpColl_800436E4(coll, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut var_f1: f32 = 0.0;
     var_f1 = arg1;
     if (*coll).ecb_source.kind == ((ECBSource_Fixed as i32) as u32) {
@@ -868,6 +888,7 @@ unsafe fn max_inline(mut a: f32, mut b: f32) -> f32 {
 /// `mpColl_80043754`
 pub unsafe fn mpColl_80043754(mut cb: Option<unsafe extern "C" fn(*mut CollData, u32) -> i32>, mut coll: *mut CollData, mut flags: u32) -> i32 {
     melee_core::ct!("mpColl_80043754");
+    melee_core::referee_native!(mpColl_80043754, [R(cb.map_or(core::ptr::null_mut(), |f| f as *mut u8), ""), R(coll, "CollData"), I(flags)], i, mpColl_80043754(cb, coll, flags)); // referee: entry hook (gen_entry_hooks.py)
     let mut vel: Vec3 = unsafe { core::mem::zeroed() };
     let mut __: [u8; 4] = [0; 4];
     let mut dist_right_x: f32 = 0.0;
@@ -931,6 +952,7 @@ pub unsafe fn mpColl_80043754(mut cb: Option<unsafe extern "C" fn(*mut CollData,
 /// `mpColl_800439FC`
 pub unsafe fn mpColl_800439FC(mut coll: *mut CollData) {
     melee_core::ct!("mpColl_800439FC");
+    melee_core::referee_native!(mpColl_800439FC, [R(coll, "CollData")], v, mpColl_800439FC(coll)); // referee: entry hook (gen_entry_hooks.py)
     let mut right_dx: f32 = 0.0;
     let mut f1: f32 = 0.0;
     let mut f2: f32 = 0.0;
@@ -958,6 +980,7 @@ pub unsafe fn mpColl_800439FC(mut coll: *mut CollData) {
 /// `mpColl_80043ADC`
 pub unsafe fn mpColl_80043ADC(mut coll: *mut CollData) {
     melee_core::ct!("mpColl_80043ADC");
+    melee_core::referee_native!(mpColl_80043ADC, [R(coll, "CollData")], v, mpColl_80043ADC(coll)); // referee: entry hook (gen_entry_hooks.py)
     let mut left_dx: f32 = 0.0;
     let mut f1: f32 = 0.0;
     let mut f2: f32 = 0.0;
@@ -985,6 +1008,7 @@ pub unsafe fn mpColl_80043ADC(mut coll: *mut CollData) {
 /// `mpColl_80043BBC`
 pub unsafe fn mpColl_80043BBC(mut coll: *mut CollData, mut line_id_out: *mut i32) -> i32 {
     melee_core::ct!("mpColl_80043BBC");
+    melee_core::referee_native!(mpColl_80043BBC, [R(coll, "CollData"), P(line_id_out, 4)], i, mpColl_80043BBC(coll, line_id_out)); // referee: entry hook (gen_entry_hooks.py)
     let mut line_id: i32 = super::mplib::mpLinePrevNonFloor((*coll).floor.index);
     let mut bottom_x: f32 = (*coll).cur_pos.x + (*coll).ecb.bottom.x;
     let mut bottom_y: f32 = (*coll).cur_pos.y + (*coll).ecb.bottom.y;
@@ -1001,6 +1025,7 @@ pub unsafe fn mpColl_80043BBC(mut coll: *mut CollData, mut line_id_out: *mut i32
 /// `mpColl_80043C6C`
 pub unsafe fn mpColl_80043C6C(mut coll: *mut CollData, mut line_id: i32, mut ignore_bottom: i32) {
     melee_core::ct!("mpColl_80043C6C");
+    melee_core::referee_native!(mpColl_80043C6C, [R(coll, "CollData"), I(line_id), I(ignore_bottom)], v, mpColl_80043C6C(coll, line_id, ignore_bottom)); // referee: entry hook (gen_entry_hooks.py)
     let mut f1: f32 = 0.0;
     let mut f2: f32 = 0.0;
     let mut y: f32 = 0.0;
@@ -1049,6 +1074,7 @@ pub unsafe fn mpColl_80043C6C(mut coll: *mut CollData, mut line_id: i32, mut ign
 /// `mpColl_80043E90`
 pub unsafe fn mpColl_80043E90(mut coll: *mut CollData, mut line_id_out: *mut i32) -> i32 {
     melee_core::ct!("mpColl_80043E90");
+    melee_core::referee_native!(mpColl_80043E90, [R(coll, "CollData"), P(line_id_out, 4)], i, mpColl_80043E90(coll, line_id_out)); // referee: entry hook (gen_entry_hooks.py)
     let mut line_id: i32 = super::mplib::mpLineNextNonFloor((*coll).floor.index);
     let mut bottom_x: f32 = (*coll).cur_pos.x + (*coll).ecb.bottom.x;
     let mut bottom_y: f32 = (*coll).cur_pos.y + (*coll).ecb.bottom.y;
@@ -1065,6 +1091,7 @@ pub unsafe fn mpColl_80043E90(mut coll: *mut CollData, mut line_id_out: *mut i32
 /// `mpColl_80043F40`
 pub unsafe fn mpColl_80043F40(mut coll: *mut CollData, mut line_id: i32, mut ignore_bottom: i32) {
     melee_core::ct!("mpColl_80043F40");
+    melee_core::referee_native!(mpColl_80043F40, [R(coll, "CollData"), I(line_id), I(ignore_bottom)], v, mpColl_80043F40(coll, line_id, ignore_bottom)); // referee: entry hook (gen_entry_hooks.py)
     let mut f1: f32 = 0.0;
     let mut f2: f32 = 0.0;
     let mut y: f32 = 0.0;
@@ -1113,6 +1140,7 @@ pub unsafe fn mpColl_80043F40(mut coll: *mut CollData, mut line_id: i32, mut ign
 /// `mpColl_80044164`
 pub unsafe fn mpColl_80044164(mut cd: *mut CollData, mut p_ledge_id: *mut i32) -> i32 {
     melee_core::ct!("mpColl_80044164");
+    melee_core::referee_native!(mpColl_80044164, [R(cd, "CollData"), P(p_ledge_id, 4)], i, mpColl_80044164(cd, p_ledge_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut left: f32 = 0.0;
     let mut bottom: f32 = 0.0;
     let mut right: f32 = 0.0;
@@ -1162,6 +1190,7 @@ pub unsafe fn mpColl_80044164(mut cd: *mut CollData, mut p_ledge_id: *mut i32) -
 /// `mpColl_800443C4`
 pub unsafe fn mpColl_800443C4(mut cd: *mut CollData, mut p_ledge_id: *mut i32) -> i32 {
     melee_core::ct!("mpColl_800443C4");
+    melee_core::referee_native!(mpColl_800443C4, [R(cd, "CollData"), P(p_ledge_id, 4)], i, mpColl_800443C4(cd, p_ledge_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut left: f32 = 0.0;
     let mut bottom: f32 = 0.0;
     let mut right: f32 = 0.0;
@@ -1212,6 +1241,7 @@ pub unsafe fn mpColl_800443C4(mut cd: *mut CollData, mut p_ledge_id: *mut i32) -
 /// `mpColl_80044628_Floor`
 pub unsafe fn mpColl_80044628_Floor(mut coll: *mut CollData, mut cb: Option<unsafe extern "C" fn(*mut HSD_GObj, isize) -> i32>, mut gobj: *mut HSD_GObj, mut left_right: i32) -> i32 {
     melee_core::ct!("mpColl_80044628_Floor");
+    melee_core::referee_native!(mpColl_80044628_Floor, [R(coll, "CollData"), R(cb.map_or(core::ptr::null_mut(), |f| f as *mut u8), ""), R(gobj, "HSD_GObj"), I(left_right)], i, mpColl_80044628_Floor(coll, cb, gobj, left_right)); // referee: entry hook (gen_entry_hooks.py)
     let mut y: f32 = 0.0;
     let mut bottom: Vec3 = unsafe { core::mem::zeroed() };
     let mut prev_bottom: Vec3 = unsafe { core::mem::zeroed() };
@@ -1253,6 +1283,7 @@ pub unsafe fn mpColl_80044628_Floor(mut coll: *mut CollData, mut cb: Option<unsa
 /// `mpColl_80044838_Floor`
 pub unsafe fn mpColl_80044838_Floor(mut coll: *mut CollData, mut ignore_bottom: i32) -> i32 {
     melee_core::ct!("mpColl_80044838_Floor");
+    melee_core::referee_native!(mpColl_80044838_Floor, [R(coll, "CollData"), I(ignore_bottom)], i, mpColl_80044838_Floor(coll, ignore_bottom)); // referee: entry hook (gen_entry_hooks.py)
     let mut bottom: Vec3 = unsafe { core::mem::zeroed() };
     let mut y: f32 = 0.0;
     let mut edge: Vec3 = unsafe { core::mem::zeroed() };
@@ -1286,6 +1317,7 @@ pub unsafe fn mpColl_80044838_Floor(mut coll: *mut CollData, mut ignore_bottom: 
 /// `mpColl_80044948_Floor`
 pub unsafe fn mpColl_80044948_Floor(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_80044948_Floor");
+    melee_core::referee_native!(mpColl_80044948_Floor, [R(coll, "CollData")], i, mpColl_80044948_Floor(coll)); // referee: entry hook (gen_entry_hooks.py)
     let mut bottom: Vec3 = unsafe { core::mem::zeroed() };
     let mut y: f32 = 0.0;
     let mut edge: Vec3 = unsafe { core::mem::zeroed() };
@@ -1335,6 +1367,7 @@ pub unsafe fn mpColl_80044948_Floor(mut coll: *mut CollData) -> i32 {
 /// `mpColl_80044AD8_Ceiling`
 pub unsafe fn mpColl_80044AD8_Ceiling(mut coll: *mut CollData, mut left_right: i32) -> i32 {
     melee_core::ct!("mpColl_80044AD8_Ceiling");
+    melee_core::referee_native!(mpColl_80044AD8_Ceiling, [R(coll, "CollData"), I(left_right)], i, mpColl_80044AD8_Ceiling(coll, left_right)); // referee: entry hook (gen_entry_hooks.py)
     let mut y: f32 = 0.0;
     let mut top: Vec3 = unsafe { core::mem::zeroed() };
     let mut prev_top: Vec3 = unsafe { core::mem::zeroed() };
@@ -1369,6 +1402,7 @@ pub unsafe fn mpColl_80044AD8_Ceiling(mut coll: *mut CollData, mut left_right: i
 /// `mpColl_80044C74_Ceiling`
 pub unsafe fn mpColl_80044C74_Ceiling(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_80044C74_Ceiling");
+    melee_core::referee_native!(mpColl_80044C74_Ceiling, [R(coll, "CollData")], i, mpColl_80044C74_Ceiling(coll)); // referee: entry hook (gen_entry_hooks.py)
     let mut top: Vec3 = unsafe { core::mem::zeroed() };
     let mut y: f32 = 0.0;
     let mut ceiling_end: Vec3 = unsafe { core::mem::zeroed() };
@@ -1420,6 +1454,7 @@ unsafe fn mpColl_RightWall_inline2(mut coll: *mut CollData, mut ax: f32, mut ay:
 /// `mpColl_80044E10_RightWall`
 pub unsafe fn mpColl_80044E10_RightWall(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_80044E10_RightWall");
+    melee_core::referee_native!(mpColl_80044E10_RightWall, [R(coll, "CollData")], i, mpColl_80044E10_RightWall(coll)); // referee: entry hook (gen_entry_hooks.py)
     let mut line_id: i32 = 0;
     let mut left_x: f32 = 0.0;
     let mut left_y: f32 = 0.0;
@@ -1500,6 +1535,7 @@ pub unsafe fn mpColl_80044E10_RightWall(mut coll: *mut CollData) -> i32 {
 /// `mpColl_800454A4_RightWall`
 pub unsafe fn mpColl_800454A4_RightWall(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_800454A4_RightWall");
+    melee_core::referee_native!(mpColl_800454A4_RightWall, [R(coll, "CollData")], i, mpColl_800454A4_RightWall(coll)); // referee: entry hook (gen_entry_hooks.py)
     let mut flags: u32 = 0;
     let mut pos: Vec3 = unsafe { core::mem::zeroed() };
     let mut normal: Vec3 = unsafe { core::mem::zeroed() };
@@ -1692,6 +1728,7 @@ unsafe fn mpColl_LeftWall_inline2(mut coll: *mut CollData, mut ax: f32, mut ay: 
 /// `mpColl_80045B74_LeftWall`
 pub unsafe fn mpColl_80045B74_LeftWall(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_80045B74_LeftWall");
+    melee_core::referee_native!(mpColl_80045B74_LeftWall, [R(coll, "CollData")], i, mpColl_80045B74_LeftWall(coll)); // referee: entry hook (gen_entry_hooks.py)
     let mut line_id: i32 = 0;
     let mut right_x: f32 = 0.0;
     let mut right_y: f32 = 0.0;
@@ -1772,6 +1809,7 @@ pub unsafe fn mpColl_80045B74_LeftWall(mut coll: *mut CollData) -> i32 {
 /// `mpColl_80046224_LeftWall`
 pub unsafe fn mpColl_80046224_LeftWall(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_80046224_LeftWall");
+    melee_core::referee_native!(mpColl_80046224_LeftWall, [R(coll, "CollData")], i, mpColl_80046224_LeftWall(coll)); // referee: entry hook (gen_entry_hooks.py)
     let mut flags: u32 = 0;
     let mut pos: Vec3 = unsafe { core::mem::zeroed() };
     let mut normal: Vec3 = unsafe { core::mem::zeroed() };
@@ -2006,6 +2044,7 @@ unsafe fn mpCollFloorInline(mut coll: *mut CollData, mut ecb_unlocked: i32, mut 
 /// `mpColl_80046904`
 pub unsafe extern "C" fn mpColl_80046904(mut coll: *mut CollData, mut flags: u32) -> i32 {
     melee_core::ct!("mpColl_80046904");
+    melee_core::referee_native!(mpColl_80046904, [R(coll, "CollData"), I(flags)], i, mpColl_80046904(coll, flags)); // referee: entry hook (gen_entry_hooks.py)
     let mut prev_b6: i32 = 0;
     let mut squeeze_flags: i32 = 0;
     let mut old_squeeze_flags: i32 = 0;
@@ -2182,6 +2221,7 @@ unsafe fn mpColl_80046F78_inline(mut coll: *mut CollData, mut line_id_out: *mut 
 /// `mpColl_80046F78`
 pub unsafe extern "C" fn mpColl_80046F78(mut coll: *mut CollData, mut __: u32) -> i32 {
     melee_core::ct!("mpColl_80046F78");
+    melee_core::referee_native!(mpColl_80046F78, [R(coll, "CollData"), I(__)], i, mpColl_80046F78(coll, __)); // referee: entry hook (gen_entry_hooks.py)
     let mut line_id: i32 = 0;
     let mut y: f32 = 0.0;
     if mpColl_80046F78_inline(coll, core::ptr::addr_of_mut!(line_id) as *mut i32) != 0 {
@@ -2317,6 +2357,7 @@ unsafe fn inline1(mut coll: *mut CollData, mut i: i32, mut floor_cb: Option<unsa
 /// `mpColl_800471F8`
 pub unsafe fn mpColl_800471F8(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_800471F8");
+    melee_core::referee_native!(mpColl_800471F8, [R(coll, "CollData")], i, mpColl_800471F8(coll)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     mpColl_LoadECB_inline(coll, 6);
     return inline0(coll, 0, 1);
@@ -2325,6 +2366,7 @@ pub unsafe fn mpColl_800471F8(mut coll: *mut CollData) -> i32 {
 /// `mpColl_8004730C`
 pub unsafe fn mpColl_8004730C(mut coll: *mut CollData, mut arg1: *mut ftCollisionBox) -> i32 {
     melee_core::ct!("mpColl_8004730C");
+    melee_core::referee_native!(mpColl_8004730C, [R(coll, "CollData"), R(arg1, "ftCollisionBox")], i, mpColl_8004730C(coll, arg1)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     mpColl_80042C58(coll, arg1);
     return inline0(coll, 0, 1);
@@ -2333,6 +2375,7 @@ pub unsafe fn mpColl_8004730C(mut coll: *mut CollData, mut arg1: *mut ftCollisio
 /// `mpColl_800473CC`
 pub unsafe fn mpColl_800473CC(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_800473CC");
+    melee_core::referee_native!(mpColl_800473CC, [R(coll, "CollData")], i, mpColl_800473CC(coll)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     mpColl_LoadECB_inline(coll, 6);
     return inline0(coll, 4, 1);
@@ -2341,6 +2384,7 @@ pub unsafe fn mpColl_800473CC(mut coll: *mut CollData) -> i32 {
 /// `mpColl_800474E0`
 pub unsafe fn mpColl_800474E0(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_800474E0");
+    melee_core::referee_native!(mpColl_800474E0, [R(coll, "CollData")], i, mpColl_800474E0(coll)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     mpColl_LoadECB_inline(coll, 5);
     return inline0(coll, 4, 1);
@@ -2349,6 +2393,7 @@ pub unsafe fn mpColl_800474E0(mut coll: *mut CollData) -> i32 {
 /// `mpColl_800475F4`
 pub unsafe fn mpColl_800475F4(mut coll: *mut CollData, mut arg1: *mut ftCollisionBox) -> i32 {
     melee_core::ct!("mpColl_800475F4");
+    melee_core::referee_native!(mpColl_800475F4, [R(coll, "CollData"), R(arg1, "ftCollisionBox")], i, mpColl_800475F4(coll, arg1)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     mpColl_80042C58(coll, arg1);
     return inline0(coll, 4, 1);
@@ -2357,6 +2402,7 @@ pub unsafe fn mpColl_800475F4(mut coll: *mut CollData, mut arg1: *mut ftCollisio
 /// `mpColl_800476B4`
 pub unsafe fn mpColl_800476B4(mut coll: *mut CollData, mut arg1: Option<unsafe extern "C" fn(*mut HSD_GObj, isize) -> i32>, mut gobj: *mut HSD_GObj) -> i32 {
     melee_core::ct!("mpColl_800476B4");
+    melee_core::referee_native!(mpColl_800476B4, [R(coll, "CollData"), R(arg1.map_or(core::ptr::null_mut(), |f| f as *mut u8), ""), R(gobj, "HSD_GObj")], i, mpColl_800476B4(coll, arg1, gobj)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     mpColl_LoadECB_inline(coll, 6);
     return inline1(coll, 3, arg1, gobj);
@@ -2365,6 +2411,7 @@ pub unsafe fn mpColl_800476B4(mut coll: *mut CollData, mut arg1: Option<unsafe e
 /// `mpColl_800477E0`
 pub unsafe fn mpColl_800477E0(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_800477E0");
+    melee_core::referee_native!(mpColl_800477E0, [R(coll, "CollData")], i, mpColl_800477E0(coll)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     mpColl_LoadECB_inline(coll, 6);
     return inline0(coll, 1, 1);
@@ -2373,6 +2420,7 @@ pub unsafe fn mpColl_800477E0(mut coll: *mut CollData) -> i32 {
 /// `mpColl_800478F4`
 pub unsafe fn mpColl_800478F4(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_800478F4");
+    melee_core::referee_native!(mpColl_800478F4, [R(coll, "CollData")], i, mpColl_800478F4(coll)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     mpColl_LoadECB_inline(coll, 5);
     return inline0(coll, 1, 1);
@@ -2381,6 +2429,7 @@ pub unsafe fn mpColl_800478F4(mut coll: *mut CollData) -> i32 {
 /// `mpColl_80047A08`
 pub unsafe fn mpColl_80047A08(mut coll: *mut CollData, mut arg1: *mut ftCollisionBox) -> i32 {
     melee_core::ct!("mpColl_80047A08");
+    melee_core::referee_native!(mpColl_80047A08, [R(coll, "CollData"), R(arg1, "ftCollisionBox")], i, mpColl_80047A08(coll, arg1)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     mpColl_80042C58(coll, arg1);
     return inline0(coll, 1, 1);
@@ -2389,6 +2438,7 @@ pub unsafe fn mpColl_80047A08(mut coll: *mut CollData, mut arg1: *mut ftCollisio
 /// `mpColl_80047AC8`
 pub unsafe fn mpColl_80047AC8(mut coll: *mut CollData, mut arg1: Option<unsafe extern "C" fn(*mut HSD_GObj, isize) -> i32>, mut arg2: *mut HSD_GObj) -> i32 {
     melee_core::ct!("mpColl_80047AC8");
+    melee_core::referee_native!(mpColl_80047AC8, [R(coll, "CollData"), R(arg1.map_or(core::ptr::null_mut(), |f| f as *mut u8), ""), R(arg2, "HSD_GObj")], i, mpColl_80047AC8(coll, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     mpColl_LoadECB_inline(coll, 6);
     return inline1(coll, 2, arg1, arg2);
@@ -2397,6 +2447,7 @@ pub unsafe fn mpColl_80047AC8(mut coll: *mut CollData, mut arg1: Option<unsafe e
 /// `mpColl_80047BF4`
 pub unsafe fn mpColl_80047BF4(mut coll: *mut CollData, mut arg1: Option<unsafe extern "C" fn(*mut HSD_GObj, isize) -> i32>, mut arg2: *mut HSD_GObj) -> i32 {
     melee_core::ct!("mpColl_80047BF4");
+    melee_core::referee_native!(mpColl_80047BF4, [R(coll, "CollData"), R(arg1.map_or(core::ptr::null_mut(), |f| f as *mut u8), ""), R(arg2, "HSD_GObj")], i, mpColl_80047BF4(coll, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     mpColl_LoadECB_inline(coll, 10);
     return inline1(coll, 2, arg1, arg2);
@@ -2405,6 +2456,7 @@ pub unsafe fn mpColl_80047BF4(mut coll: *mut CollData, mut arg1: Option<unsafe e
 /// `mpColl_80047D20`
 pub unsafe fn mpColl_80047D20(mut coll: *mut CollData, mut arg1: Option<unsafe extern "C" fn(*mut HSD_GObj, isize) -> i32>, mut arg2: *mut HSD_GObj) -> i32 {
     melee_core::ct!("mpColl_80047D20");
+    melee_core::referee_native!(mpColl_80047D20, [R(coll, "CollData"), R(arg1.map_or(core::ptr::null_mut(), |f| f as *mut u8), ""), R(arg2, "HSD_GObj")], i, mpColl_80047D20(coll, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     if (*coll).ecb_source.kind == ((ECBSource_JObj as i32) as u32) {
         mpColl_LoadECB_JObj(coll, 18 as u32);
@@ -2418,6 +2470,7 @@ pub unsafe fn mpColl_80047D20(mut coll: *mut CollData, mut arg1: Option<unsafe e
 /// `mpColl_80047E14`
 pub unsafe fn mpColl_80047E14(mut coll: *mut CollData, mut arg1: Option<unsafe extern "C" fn(*mut HSD_GObj, isize) -> i32>, mut arg2: *mut HSD_GObj) -> i32 {
     melee_core::ct!("mpColl_80047E14");
+    melee_core::referee_native!(mpColl_80047E14, [R(coll, "CollData"), R(arg1.map_or(core::ptr::null_mut(), |f| f as *mut u8), ""), R(arg2, "HSD_GObj")], i, mpColl_80047E14(coll, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     mpColl_LoadECB_inline(coll, 6);
     return inline1(coll, 6, arg1, arg2);
@@ -2426,6 +2479,7 @@ pub unsafe fn mpColl_80047E14(mut coll: *mut CollData, mut arg1: Option<unsafe e
 /// `mpColl_80047F40`
 pub unsafe fn mpColl_80047F40(mut coll: *mut CollData, mut arg1: Option<unsafe extern "C" fn(*mut HSD_GObj, isize) -> i32>, mut arg2: *mut HSD_GObj) -> i32 {
     melee_core::ct!("mpColl_80047F40");
+    melee_core::referee_native!(mpColl_80047F40, [R(coll, "CollData"), R(arg1.map_or(core::ptr::null_mut(), |f| f as *mut u8), ""), R(arg2, "HSD_GObj")], i, mpColl_80047F40(coll, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     mpColl_LoadECB_inline(coll, 10);
     return inline1(coll, 6, arg1, arg2);
@@ -2434,6 +2488,7 @@ pub unsafe fn mpColl_80047F40(mut coll: *mut CollData, mut arg1: Option<unsafe e
 /// `mpColl_8004806C`
 pub unsafe fn mpColl_8004806C(mut coll: *mut CollData, mut arg1: Option<unsafe extern "C" fn(*mut HSD_GObj, isize) -> i32>, mut arg2: *mut HSD_GObj) -> i32 {
     melee_core::ct!("mpColl_8004806C");
+    melee_core::referee_native!(mpColl_8004806C, [R(coll, "CollData"), R(arg1.map_or(core::ptr::null_mut(), |f| f as *mut u8), ""), R(arg2, "HSD_GObj")], i, mpColl_8004806C(coll, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     if (*coll).ecb_source.kind == ((ECBSource_JObj as i32) as u32) {
         mpColl_LoadECB_JObj(coll, 18 as u32);
@@ -2447,6 +2502,7 @@ pub unsafe fn mpColl_8004806C(mut coll: *mut CollData, mut arg1: Option<unsafe e
 /// `mpColl_80048160`
 pub unsafe fn mpColl_80048160(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_80048160");
+    melee_core::referee_native!(mpColl_80048160, [R(coll, "CollData")], i, mpColl_80048160(coll)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     mpColl_LoadECB_inline(coll, 10);
     return inline0(coll, 0, 1);
@@ -2455,6 +2511,7 @@ pub unsafe fn mpColl_80048160(mut coll: *mut CollData) -> i32 {
 /// `mpColl_80048274`
 pub unsafe fn mpColl_80048274(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_80048274");
+    melee_core::referee_native!(mpColl_80048274, [R(coll, "CollData")], i, mpColl_80048274(coll)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     mpColl_LoadECB_inline(coll, 10);
     return inline0(coll, 1, 1);
@@ -2463,6 +2520,7 @@ pub unsafe fn mpColl_80048274(mut coll: *mut CollData) -> i32 {
 /// `mpColl_80048388`
 pub unsafe fn mpColl_80048388(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_80048388");
+    melee_core::referee_native!(mpColl_80048388, [R(coll, "CollData")], i, mpColl_80048388(coll)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     if (*coll).ecb_source.kind == ((ECBSource_JObj as i32) as u32) {
         mpColl_LoadECB_JObj(coll, 18 as u32);
@@ -2476,6 +2534,7 @@ pub unsafe fn mpColl_80048388(mut coll: *mut CollData) -> i32 {
 /// `mpColl_80048464`
 pub unsafe fn mpColl_80048464(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_80048464");
+    melee_core::referee_native!(mpColl_80048464, [R(coll, "CollData")], i, mpColl_80048464(coll)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     mpColl_LoadECB_inline(coll, 10);
     return inline0(coll, 4, 1);
@@ -2484,6 +2543,7 @@ pub unsafe fn mpColl_80048464(mut coll: *mut CollData) -> i32 {
 /// `mpColl_80048578`
 pub unsafe fn mpColl_80048578(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_80048578");
+    melee_core::referee_native!(mpColl_80048578, [R(coll, "CollData")], i, mpColl_80048578(coll)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     if (*coll).ecb_source.kind == ((ECBSource_JObj as i32) as u32) {
         mpColl_LoadECB_JObj(coll, 18 as u32);
@@ -2497,6 +2557,7 @@ pub unsafe fn mpColl_80048578(mut coll: *mut CollData) -> i32 {
 /// `mpColl_80048654`
 pub unsafe fn mpColl_80048654(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_80048654");
+    melee_core::referee_native!(mpColl_80048654, [R(coll, "CollData")], i, mpColl_80048654(coll)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     mpColl_LoadECB_inline(coll, 5);
     return inline0(coll, 0, 1);
@@ -2505,6 +2566,7 @@ pub unsafe fn mpColl_80048654(mut coll: *mut CollData) -> i32 {
 /// `mpColl_80048768`
 pub unsafe fn mpColl_80048768(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_80048768");
+    melee_core::referee_native!(mpColl_80048768, [R(coll, "CollData")], i, mpColl_80048768(coll)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     if (*coll).ecb_source.kind == ((ECBSource_JObj as i32) as u32) {
         mpColl_LoadECB_JObj(coll, 18 as u32);
@@ -2518,6 +2580,7 @@ pub unsafe fn mpColl_80048768(mut coll: *mut CollData) -> i32 {
 /// `mpColl_80048844`
 pub unsafe fn mpColl_80048844(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_80048844");
+    melee_core::referee_native!(mpColl_80048844, [R(coll, "CollData")], i, mpColl_80048844(coll)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     return inline4(coll, 0);
 }
@@ -2525,6 +2588,7 @@ pub unsafe fn mpColl_80048844(mut coll: *mut CollData) -> i32 {
 /// `mpColl_800488F4`
 pub unsafe fn mpColl_800488F4(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_800488F4");
+    melee_core::referee_native!(mpColl_800488F4, [R(coll, "CollData")], i, mpColl_800488F4(coll)); // referee: entry hook (gen_entry_hooks.py)
     let mut bottom: Vec3 = unsafe { core::mem::zeroed() };
     let mut __: [u8; 12] = [0; 12];
     let mut y: f32 = 0.0;
@@ -2574,6 +2638,7 @@ pub unsafe fn mpColl_800488F4(mut coll: *mut CollData) -> i32 {
 /// `mpColl_80048AB0_RightWall`
 pub unsafe fn mpColl_80048AB0_RightWall(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_80048AB0_RightWall");
+    melee_core::referee_native!(mpColl_80048AB0_RightWall, [R(coll, "CollData")], i, mpColl_80048AB0_RightWall(coll)); // referee: entry hook (gen_entry_hooks.py)
     let mut line_id: i32 = 0;
     let mut left_x: f32 = 0.0;
     let mut left_y: f32 = 0.0;
@@ -2666,6 +2731,7 @@ pub unsafe fn mpColl_80048AB0_RightWall(mut coll: *mut CollData) -> i32 {
 /// `mpColl_800491C8_RightWall`
 pub unsafe fn mpColl_800491C8_RightWall(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_800491C8_RightWall");
+    melee_core::referee_native!(mpColl_800491C8_RightWall, [R(coll, "CollData")], i, mpColl_800491C8_RightWall(coll)); // referee: entry hook (gen_entry_hooks.py)
     let mut flags: u32 = 0;
     let mut pos: Vec3 = unsafe { core::mem::zeroed() };
     let mut normal: Vec3 = unsafe { core::mem::zeroed() };
@@ -2828,6 +2894,7 @@ pub unsafe fn mpColl_800491C8_RightWall(mut coll: *mut CollData) -> i32 {
 /// `mpColl_80049778_LeftWall`
 pub unsafe fn mpColl_80049778_LeftWall(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_80049778_LeftWall");
+    melee_core::referee_native!(mpColl_80049778_LeftWall, [R(coll, "CollData")], i, mpColl_80049778_LeftWall(coll)); // referee: entry hook (gen_entry_hooks.py)
     let mut line_id: i32 = 0;
     let mut right_x: f32 = 0.0;
     let mut right_y: f32 = 0.0;
@@ -2920,6 +2987,7 @@ pub unsafe fn mpColl_80049778_LeftWall(mut coll: *mut CollData) -> i32 {
 /// `mpColl_80049EAC_LeftWall`
 pub unsafe fn mpColl_80049EAC_LeftWall(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_80049EAC_LeftWall");
+    melee_core::referee_native!(mpColl_80049EAC_LeftWall, [R(coll, "CollData")], i, mpColl_80049EAC_LeftWall(coll)); // referee: entry hook (gen_entry_hooks.py)
     let mut flags: u32 = 0;
     let mut pos: Vec3 = unsafe { core::mem::zeroed() };
     let mut normal: Vec3 = unsafe { core::mem::zeroed() };
@@ -3083,6 +3151,7 @@ pub unsafe fn mpColl_80049EAC_LeftWall(mut coll: *mut CollData) -> i32 {
 /// `mpColl_8004A45C_Floor`
 pub unsafe fn mpColl_8004A45C_Floor(mut coll: *mut CollData, mut line_id: i32) -> i32 {
     melee_core::ct!("mpColl_8004A45C_Floor");
+    melee_core::referee_native!(mpColl_8004A45C_Floor, [R(coll, "CollData"), I(line_id)], i, mpColl_8004A45C_Floor(coll, line_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut flags: u32 = 0;
     let mut y: f32 = 0.0;
     let mut normal: Vec3 = unsafe { core::mem::zeroed() };
@@ -3141,6 +3210,7 @@ pub unsafe fn mpColl_8004A45C_Floor(mut coll: *mut CollData, mut line_id: i32) -
 /// `mpColl_8004A678_Floor`
 pub unsafe fn mpColl_8004A678_Floor(mut coll: *mut CollData, mut line_id: i32) -> i32 {
     melee_core::ct!("mpColl_8004A678_Floor");
+    melee_core::referee_native!(mpColl_8004A678_Floor, [R(coll, "CollData"), I(line_id)], i, mpColl_8004A678_Floor(coll, line_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut flags: u32 = 0;
     let mut y: f32 = 0.0;
     let mut normal: Vec3 = unsafe { core::mem::zeroed() };
@@ -3205,6 +3275,7 @@ pub unsafe fn mpColl_8004A678_Floor(mut coll: *mut CollData, mut line_id: i32) -
 /// `mpColl_8004A908_Floor`
 pub unsafe fn mpColl_8004A908_Floor(mut coll: *mut CollData, mut line_id: i32) -> i32 {
     melee_core::ct!("mpColl_8004A908_Floor");
+    melee_core::referee_native!(mpColl_8004A908_Floor, [R(coll, "CollData"), I(line_id)], i, mpColl_8004A908_Floor(coll, line_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut floor_id: i32 = 0;
     let mut flags: u32 = 0;
     let mut normal: Vec3 = unsafe { core::mem::zeroed() };
@@ -3246,6 +3317,7 @@ pub unsafe fn mpColl_8004A908_Floor(mut coll: *mut CollData, mut line_id: i32) -
 /// `mpColl_8004AB80`
 pub unsafe fn mpColl_8004AB80(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_8004AB80");
+    melee_core::referee_native!(mpColl_8004AB80, [R(coll, "CollData")], i, mpColl_8004AB80(coll)); // referee: entry hook (gen_entry_hooks.py)
     let mut top: Vec3 = unsafe { core::mem::zeroed() };
     let mut y: f32 = 0.0;
     let mut ceiling_end: Vec3 = unsafe { core::mem::zeroed() };
@@ -3291,6 +3363,7 @@ pub unsafe fn mpColl_8004AB80(mut coll: *mut CollData) -> i32 {
 /// `mpColl_8004ACE4`
 pub unsafe extern "C" fn mpColl_8004ACE4(mut coll: *mut CollData, mut flags: i32) -> i32 {
     melee_core::ct!("mpColl_8004ACE4");
+    melee_core::referee_native!(mpColl_8004ACE4, [R(coll, "CollData"), I(flags)], i, mpColl_8004ACE4(coll, flags)); // referee: entry hook (gen_entry_hooks.py)
     let mut touching_floor: i32 = 0;
     let mut left_right: u32 = 0;
     let mut prev_b6: i32 = 0;
@@ -3426,6 +3499,7 @@ pub unsafe extern "C" fn mpColl_8004ACE4(mut coll: *mut CollData, mut flags: i32
 /// `mpColl_8004B108`
 pub unsafe fn mpColl_8004B108(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_8004B108");
+    melee_core::referee_native!(mpColl_8004B108, [R(coll, "CollData")], i, mpColl_8004B108(coll)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     mpColl_LoadECB_inline(coll, 5);
     return inline2(coll, 0);
@@ -3434,6 +3508,7 @@ pub unsafe fn mpColl_8004B108(mut coll: *mut CollData) -> i32 {
 /// `mpColl_8004B21C`
 pub unsafe fn mpColl_8004B21C(mut coll: *mut CollData, mut arg1: *mut ftCollisionBox) -> i32 {
     melee_core::ct!("mpColl_8004B21C");
+    melee_core::referee_native!(mpColl_8004B21C, [R(coll, "CollData"), R(arg1, "ftCollisionBox")], i, mpColl_8004B21C(coll, arg1)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     mpColl_80042C58(coll, arg1);
     return inline2(coll, 0);
@@ -3442,6 +3517,7 @@ pub unsafe fn mpColl_8004B21C(mut coll: *mut CollData, mut arg1: *mut ftCollisio
 /// `mpColl_8004B2DC`
 pub unsafe fn mpColl_8004B2DC(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_8004B2DC");
+    melee_core::referee_native!(mpColl_8004B2DC, [R(coll, "CollData")], i, mpColl_8004B2DC(coll)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     mpColl_LoadECB_inline(coll, 5);
     return inline2(coll, 2);
@@ -3450,6 +3526,7 @@ pub unsafe fn mpColl_8004B2DC(mut coll: *mut CollData) -> i32 {
 /// `mpColl_8004B3F0`
 pub unsafe fn mpColl_8004B3F0(mut coll: *mut CollData, mut arg1: *mut ftCollisionBox) -> i32 {
     melee_core::ct!("mpColl_8004B3F0");
+    melee_core::referee_native!(mpColl_8004B3F0, [R(coll, "CollData"), R(arg1, "ftCollisionBox")], i, mpColl_8004B3F0(coll, arg1)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     mpColl_80042C58(coll, arg1);
     return inline2(coll, 2);
@@ -3458,6 +3535,7 @@ pub unsafe fn mpColl_8004B3F0(mut coll: *mut CollData, mut arg1: *mut ftCollisio
 /// `mpColl_8004B4B0`
 pub unsafe fn mpColl_8004B4B0(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_8004B4B0");
+    melee_core::referee_native!(mpColl_8004B4B0, [R(coll, "CollData")], i, mpColl_8004B4B0(coll)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     mpColl_LoadECB_inline(coll, 5);
     return inline2(coll, 1);
@@ -3466,6 +3544,7 @@ pub unsafe fn mpColl_8004B4B0(mut coll: *mut CollData) -> i32 {
 /// `mpColl_8004B5C4`
 pub unsafe fn mpColl_8004B5C4(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_8004B5C4");
+    melee_core::referee_native!(mpColl_8004B5C4, [R(coll, "CollData")], i, mpColl_8004B5C4(coll)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     mpColl_LoadECB_inline(coll, 9);
     return inline2(coll, 1);
@@ -3474,6 +3553,7 @@ pub unsafe fn mpColl_8004B5C4(mut coll: *mut CollData) -> i32 {
 /// `mpColl_8004B6D8`
 pub unsafe fn mpColl_8004B6D8(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_8004B6D8");
+    melee_core::referee_native!(mpColl_8004B6D8, [R(coll, "CollData")], i, mpColl_8004B6D8(coll)); // referee: entry hook (gen_entry_hooks.py)
     let mut top: Vec3 = unsafe { core::mem::zeroed() };
     let mut __: [u8; 12] = [0; 12];
     let mut y: f32 = 0.0;
@@ -3523,6 +3603,7 @@ pub unsafe fn mpColl_8004B6D8(mut coll: *mut CollData) -> i32 {
 /// `mpColl_8004B894_RightWall`
 pub unsafe fn mpColl_8004B894_RightWall(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_8004B894_RightWall");
+    melee_core::referee_native!(mpColl_8004B894_RightWall, [R(coll, "CollData")], i, mpColl_8004B894_RightWall(coll)); // referee: entry hook (gen_entry_hooks.py)
     let mut line_id: i32 = 0;
     let mut left_x: f32 = 0.0;
     let mut left_y: f32 = 0.0;
@@ -3597,6 +3678,7 @@ pub unsafe fn mpColl_8004B894_RightWall(mut coll: *mut CollData) -> i32 {
 /// `mpColl_8004BDD4_LeftWall`
 pub unsafe fn mpColl_8004BDD4_LeftWall(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_8004BDD4_LeftWall");
+    melee_core::referee_native!(mpColl_8004BDD4_LeftWall, [R(coll, "CollData")], i, mpColl_8004BDD4_LeftWall(coll)); // referee: entry hook (gen_entry_hooks.py)
     let mut line_id: i32 = 0;
     let mut right_x: f32 = 0.0;
     let mut right_y: f32 = 0.0;
@@ -3671,6 +3753,7 @@ pub unsafe fn mpColl_8004BDD4_LeftWall(mut coll: *mut CollData) -> i32 {
 /// `mpColl_8004C328_Ceiling`
 pub unsafe fn mpColl_8004C328_Ceiling(mut coll: *mut CollData, mut line_id: i32) -> i32 {
     melee_core::ct!("mpColl_8004C328_Ceiling");
+    melee_core::referee_native!(mpColl_8004C328_Ceiling, [R(coll, "CollData"), I(line_id)], i, mpColl_8004C328_Ceiling(coll, line_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut flags: u32 = 0;
     let mut y: f32 = 0.0;
     let mut normal: Vec3 = unsafe { core::mem::zeroed() };
@@ -3723,6 +3806,7 @@ pub unsafe fn mpColl_8004C328_Ceiling(mut coll: *mut CollData, mut line_id: i32)
 /// `mpColl_8004C534`
 pub unsafe extern "C" fn mpColl_8004C534(mut coll: *mut CollData, mut flags: u32) -> i32 {
     melee_core::ct!("mpColl_8004C534");
+    melee_core::referee_native!(mpColl_8004C534, [R(coll, "CollData"), I(flags)], i, mpColl_8004C534(coll, flags)); // referee: entry hook (gen_entry_hooks.py)
     let mut hit_ceiling: i32 = 0;
     if mpColl_8004BDD4_LeftWall(coll) != 0 {
         let _ = mpColl_80049EAC_LeftWall(coll);
@@ -3758,6 +3842,7 @@ pub unsafe extern "C" fn mpColl_8004C534(mut coll: *mut CollData, mut flags: u32
 /// `mpColl_8004C750`
 pub unsafe fn mpColl_8004C750(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_8004C750");
+    melee_core::referee_native!(mpColl_8004C750, [R(coll, "CollData")], i, mpColl_8004C750(coll)); // referee: entry hook (gen_entry_hooks.py)
     mpCollPrev(coll);
     mpColl_LoadECB_inline(coll, 5);
     return inline3(coll, 2);
@@ -3766,6 +3851,7 @@ pub unsafe fn mpColl_8004C750(mut coll: *mut CollData) -> i32 {
 /// `mpCollSqueezeHorizontal`
 pub unsafe fn mpCollSqueezeHorizontal(mut coll: *mut CollData, mut airborne: i32, mut left: f32, mut right: f32) {
     melee_core::ct!("mpCollSqueezeHorizontal");
+    melee_core::referee_native!(mpCollSqueezeHorizontal, [R(coll, "CollData"), I(airborne), F(left), F(right)], v, mpCollSqueezeHorizontal(coll, airborne, left, right)); // referee: entry hook (gen_entry_hooks.py)
     let mut half_width: f32 = 0.5f32 * (((right - left) + (*coll).ecb.right.x) - (*coll).ecb.left.x);
     if !((*coll).x34_flags.b6() != 0) {
         (*coll).x64_ecb = (*coll).ecb;
@@ -3782,6 +3868,7 @@ pub unsafe fn mpCollSqueezeHorizontal(mut coll: *mut CollData, mut airborne: i32
 /// `mpCollSqueezeVertical`
 pub unsafe fn mpCollSqueezeVertical(mut coll: *mut CollData, mut airborne: i32, mut top: f32, mut bottom: f32) {
     melee_core::ct!("mpCollSqueezeVertical");
+    melee_core::referee_native!(mpCollSqueezeVertical, [R(coll, "CollData"), I(airborne), F(top), F(bottom)], v, mpCollSqueezeVertical(coll, airborne, top, bottom)); // referee: entry hook (gen_entry_hooks.py)
     let mut height: f32 = ((top - bottom) + (*coll).ecb.top.y) - (*coll).ecb.bottom.y;
     let mut mid_y: f32 = 0.0;
     if !((*coll).x34_flags.b6() != 0) {
@@ -3815,6 +3902,7 @@ pub unsafe fn mpCollSqueezeVertical(mut coll: *mut CollData, mut airborne: i32, 
 /// `mpColl_8004CA6C`
 pub unsafe fn mpColl_8004CA6C(mut coll: *mut CollData) -> f32 {
     melee_core::ct!("mpColl_8004CA6C");
+    melee_core::referee_native!(mpColl_8004CA6C, [R(coll, "CollData")], f, mpColl_8004CA6C(coll)); // referee: entry hook (gen_entry_hooks.py)
     let mut result: f32 = 1.0f32;
     if (*coll).floor.index != (-1_i32) {
         result = super::mplib::mpLib_800569EC((*coll).floor.flags);
@@ -3825,6 +3913,7 @@ pub unsafe fn mpColl_8004CA6C(mut coll: *mut CollData) -> f32 {
 /// `mpCollGetSpeedCeiling`
 pub unsafe fn mpCollGetSpeedCeiling(mut coll: *mut CollData, mut speed: *mut Vec) -> i32 {
     melee_core::ct!("mpCollGetSpeedCeiling");
+    melee_core::referee_native!(mpCollGetSpeedCeiling, [R(coll, "CollData"), P(speed, 12)], i, mpCollGetSpeedCeiling(coll, speed)); // referee: entry hook (gen_entry_hooks.py)
     let mut index: i32 = (*coll).ceiling.index;
     let mut top: Vec3 = unsafe { core::mem::zeroed() };
     top.x = (*coll).ecb.top.x;
@@ -3836,6 +3925,7 @@ pub unsafe fn mpCollGetSpeedCeiling(mut coll: *mut CollData, mut speed: *mut Vec
 /// `mpCollGetSpeedLeftWall`
 pub unsafe fn mpCollGetSpeedLeftWall(mut coll: *mut CollData, mut speed: *mut Vec) -> i32 {
     melee_core::ct!("mpCollGetSpeedLeftWall");
+    melee_core::referee_native!(mpCollGetSpeedLeftWall, [R(coll, "CollData"), P(speed, 12)], i, mpCollGetSpeedLeftWall(coll, speed)); // referee: entry hook (gen_entry_hooks.py)
     let mut index: i32 = (*coll).left_facing_wall.index;
     let mut top: Vec3 = unsafe { core::mem::zeroed() };
     top.x = (*coll).ecb.top.x;
@@ -3847,6 +3937,7 @@ pub unsafe fn mpCollGetSpeedLeftWall(mut coll: *mut CollData, mut speed: *mut Ve
 /// `mpCollGetSpeedRightWall`
 pub unsafe fn mpCollGetSpeedRightWall(mut coll: *mut CollData, mut speed: *mut Vec) -> i32 {
     melee_core::ct!("mpCollGetSpeedRightWall");
+    melee_core::referee_native!(mpCollGetSpeedRightWall, [R(coll, "CollData"), P(speed, 12)], i, mpCollGetSpeedRightWall(coll, speed)); // referee: entry hook (gen_entry_hooks.py)
     let mut index: i32 = (*coll).right_facing_wall.index;
     let mut top: Vec3 = unsafe { core::mem::zeroed() };
     top.x = (*coll).ecb.top.x;
@@ -3858,6 +3949,7 @@ pub unsafe fn mpCollGetSpeedRightWall(mut coll: *mut CollData, mut speed: *mut V
 /// `mpCollGetSpeedFloor`
 pub unsafe fn mpCollGetSpeedFloor(mut coll: *mut CollData, mut speed: *mut Vec) -> i32 {
     melee_core::ct!("mpCollGetSpeedFloor");
+    melee_core::referee_native!(mpCollGetSpeedFloor, [R(coll, "CollData"), P(speed, 12)], i, mpCollGetSpeedFloor(coll, speed)); // referee: entry hook (gen_entry_hooks.py)
     let mut index: i32 = (*coll).floor.index;
     let mut top: Vec3 = unsafe { core::mem::zeroed() };
     top.x = (*coll).ecb.top.x;
@@ -3869,24 +3961,28 @@ pub unsafe fn mpCollGetSpeedFloor(mut coll: *mut CollData, mut speed: *mut Vec) 
 /// `mpColl_IsOnPlatform`
 pub unsafe fn mpColl_IsOnPlatform(mut coll: *mut CollData) -> i32 {
     melee_core::ct!("mpColl_IsOnPlatform");
+    melee_core::referee_native!(mpColl_IsOnPlatform, [R(coll, "CollData")], i, mpColl_IsOnPlatform(coll)); // referee: entry hook (gen_entry_hooks.py)
     return (super::mplib::mpLineGetFlags((*coll).floor.index) & ((1 << 8) as u32)) as i32;
 }
 
 /// `mpUpdateFloorSkip`
 pub unsafe fn mpUpdateFloorSkip(mut coll: *mut CollData) {
     melee_core::ct!("mpUpdateFloorSkip");
+    melee_core::referee_native!(mpUpdateFloorSkip, [R(coll, "CollData")], v, mpUpdateFloorSkip(coll)); // referee: entry hook (gen_entry_hooks.py)
     (*coll).floor_skip = (*coll).floor.index;
 }
 
 /// `mpClearFloorSkip`
 pub unsafe fn mpClearFloorSkip(mut coll: *mut CollData) {
     melee_core::ct!("mpClearFloorSkip");
+    melee_core::referee_native!(mpClearFloorSkip, [R(coll, "CollData")], v, mpClearFloorSkip(coll)); // referee: entry hook (gen_entry_hooks.py)
     (*coll).floor_skip = (-1_i32);
 }
 
 /// `mpCopyCollData`
 pub unsafe fn mpCopyCollData(mut src: *mut CollData, mut dst: *mut CollData, mut arg2: i32) {
     melee_core::ct!("mpCopyCollData");
+    melee_core::referee_native!(mpCopyCollData, [R(src, "CollData"), R(dst, "CollData"), I(arg2)], v, mpCopyCollData(src, dst, arg2)); // referee: entry hook (gen_entry_hooks.py)
     if arg2 == 1 {
         (*dst).x64_ecb = (*src).x64_ecb;
         (*dst).desired_ecb = (*src).desired_ecb;
@@ -3935,6 +4031,7 @@ pub unsafe fn mpCopyCollData(mut src: *mut CollData, mut dst: *mut CollData, mut
 /// `mpColl_8004D024`
 pub unsafe fn mpColl_8004D024(mut arg0: *mut Vec) -> i32 {
     melee_core::ct!("mpColl_8004D024");
+    melee_core::referee_native!(mpColl_8004D024, [P(arg0, 12)], i, mpColl_8004D024(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let mut spC: CollData = unsafe { core::mem::zeroed() };
     mpColl_80041EE4(core::ptr::addr_of_mut!(spC) as *mut CollData);
     spC.x34_flags.set_b1234((0 as u8) as u8);

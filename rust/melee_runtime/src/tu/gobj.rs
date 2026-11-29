@@ -185,7 +185,13 @@ pub unsafe fn HSD_GObj_RunProcs() {
                             watch_proc(i, cb as usize, false);
                             let t0 = if melee_core::frameprof::on() { Some(std::time::Instant::now()) } else { None };
                             let em = melee_core::effprof::proc_begin();
-                            cb((*proc).gobj);
+                            if (*gobj).classifier == 3 {
+                                // a stage gobj's proc (StageCallbacks.gobj_proc: grStadium_801D..., grBattle_GObj6_Callback2):
+                                // the DOL referee checks it against the retail function it stands for (notes/referee.md 10.8)
+                                melee_core::referee_call_dyn!(cb as usize, [R((*proc).gobj, "HSD_GObj")], v, cb((*proc).gobj));
+                            } else {
+                                cb((*proc).gobj);
+                            }
                             melee_core::effprof::proc_end(em, i, (*gobj).classifier as u32, cb as usize);
                             if let Some(t0) = t0 {
                                 slow_proc(t0, i, gobj, cb as usize);

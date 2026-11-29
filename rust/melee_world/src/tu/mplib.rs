@@ -359,6 +359,7 @@ pub unsafe fn mpGetGroundCollJoint() -> *mut CollJoint {
 /// `mpPruneEmptyLines`
 pub unsafe fn mpPruneEmptyLines(mut coll_data: *mut MapCollData) {
     melee_core::ct!("mpPruneEmptyLines");
+    melee_core::referee_native!(mpPruneEmptyLines, [R(coll_data, "MapCollData")], v, mpPruneEmptyLines(coll_data)); // referee: entry hook (gen_entry_hooks.py)
     let mut line: *mut MapLine = null_mut();
     let mut verts: *mut Vec2 = (*coll_data).verts;
     let mut i: i32 = 0;
@@ -410,6 +411,7 @@ pub unsafe fn mpPruneEmptyLines(mut coll_data: *mut MapCollData) {
 /// `mpLibLoad`
 pub unsafe fn mpLibLoad(mut coll_data: *mut MapCollData) {
     melee_core::ct!("mpLibLoad");
+    melee_core::referee_native!(mpLibLoad, [R(coll_data, "MapCollData")], v, mpLibLoad(coll_data)); // referee: entry hook (gen_entry_hooks.py)
     let mut f0: f32 = 0.0;
     let mut f1: f32 = 0.0;
     let mut f2: f32 = 0.0;
@@ -551,6 +553,7 @@ pub unsafe fn mpLibLoad(mut coll_data: *mut MapCollData) {
 /// `mpLineGetNext`
 pub unsafe fn mpLineGetNext(mut line_id: i32) -> i32 {
     melee_core::ct!("mpLineGetNext");
+    melee_core::referee_native!(mpLineGetNext, [I(line_id)], i, mpLineGetNext(line_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut result: i16 = (*(*groundCollLine.offset(line_id as isize)).inner).next_id1;
     let mut ret: i32 = result as i32;
     if !(ext::ScriptGame_StageLineActive(line_id) != 0) {
@@ -572,6 +575,7 @@ pub unsafe fn mpLineGetNext(mut line_id: i32) -> i32 {
 /// `mpLineGetPrev`
 pub unsafe fn mpLineGetPrev(mut line_id: i32) -> i32 {
     melee_core::ct!("mpLineGetPrev");
+    melee_core::referee_native!(mpLineGetPrev, [I(line_id)], i, mpLineGetPrev(line_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut result: i16 = (*(*groundCollLine.offset(line_id as isize)).inner).prev_id1;
     let mut ret: i32 = result as i32;
     if !(ext::ScriptGame_StageLineActive(line_id) != 0) {
@@ -620,6 +624,7 @@ unsafe fn mpRemap2d(mut x_out: *mut f32, mut y_out: *mut f32, mut ax0: f32, mut 
 /// `mpLib_8004DD90_Floor`
 pub unsafe fn mpLib_8004DD90_Floor(mut line_id: i32, mut vec: *mut Vec, mut y_out: *mut f32, mut flags_out: *mut u32, mut normal_out: *mut Vec) -> i32 {
     melee_core::ct!("mpLib_8004DD90_Floor");
+    melee_core::referee_native!(mpLib_8004DD90_Floor, [I(line_id), P(vec, 12), P(y_out, 4), P(flags_out, 4), P(normal_out, 12)], i, mpLib_8004DD90_Floor(line_id, vec, y_out, flags_out, normal_out)); // referee: entry hook (gen_entry_hooks.py)
     let mut dir: i32 = 0;
     let mut x0: f32 = 0.0;
     let mut y0: f32 = 0.0;
@@ -693,6 +698,7 @@ pub unsafe fn mpLib_8004DD90_Floor(mut line_id: i32, mut vec: *mut Vec, mut y_ou
 /// `mpLib_8004E090_Ceiling`
 pub unsafe fn mpLib_8004E090_Ceiling(mut line_id: i32, mut vec: *mut Vec, mut y_out: *mut f32, mut flags_out: *mut u32, mut normal_out: *mut Vec) -> i32 {
     melee_core::ct!("mpLib_8004E090_Ceiling");
+    melee_core::referee_native!(mpLib_8004E090_Ceiling, [I(line_id), P(vec, 12), P(y_out, 4), P(flags_out, 4), P(normal_out, 12)], i, mpLib_8004E090_Ceiling(line_id, vec, y_out, flags_out, normal_out)); // referee: entry hook (gen_entry_hooks.py)
     let mut dir: i32 = 0;
     let mut x0: f32 = 0.0;
     let mut y0: f32 = 0.0;
@@ -764,6 +770,7 @@ pub unsafe fn mpLib_8004E090_Ceiling(mut line_id: i32, mut vec: *mut Vec, mut y_
 /// `mpLib_8004E398_LeftWall`
 pub unsafe fn mpLib_8004E398_LeftWall(mut line_id: i32, mut vec: *mut Vec, mut x_out: *mut f32, mut flags_out: *mut u32, mut normal_out: *mut Vec) -> i32 {
     melee_core::ct!("mpLib_8004E398_LeftWall");
+    melee_core::referee_native!(mpLib_8004E398_LeftWall, [I(line_id), P(vec, 12), P(x_out, 4), P(flags_out, 4), P(normal_out, 12)], i, mpLib_8004E398_LeftWall(line_id, vec, x_out, flags_out, normal_out)); // referee: entry hook (gen_entry_hooks.py)
     let mut dir: i32 = 0;
     let mut x0: f32 = 0.0;
     let mut y0: f32 = 0.0;
@@ -833,6 +840,7 @@ pub unsafe fn mpLib_8004E398_LeftWall(mut line_id: i32, mut vec: *mut Vec, mut x
 /// `mpLib_8004E684_RightWall`
 pub unsafe fn mpLib_8004E684_RightWall(mut line_id: i32, mut vec: *mut Vec, mut x_out: *mut f32, mut flags_out: *mut u32, mut normal_out: *mut Vec) -> i32 {
     melee_core::ct!("mpLib_8004E684_RightWall");
+    melee_core::referee_native!(mpLib_8004E684_RightWall, [I(line_id), P(vec, 12), P(x_out, 4), P(flags_out, 4), P(normal_out, 12)], i, mpLib_8004E684_RightWall(line_id, vec, x_out, flags_out, normal_out)); // referee: entry hook (gen_entry_hooks.py)
     let mut dir: i32 = 0;
     let mut x0: f32 = 0.0;
     let mut y0: f32 = 0.0;
@@ -904,6 +912,7 @@ pub unsafe fn mpLib_8004E684_RightWall(mut line_id: i32, mut vec: *mut Vec, mut 
 /// `mpLineIntersection`
 pub unsafe fn mpLineIntersection(mut a0x: f32, mut a0y: f32, mut a1x: f32, mut a1y: f32, mut b0x: f32, mut b0y: f32, mut b1x: f32, mut b1y: f32, mut int_x: *mut f32, mut int_y: *mut f32) -> i32 {
     melee_core::ct!("mpLineIntersection");
+    melee_core::referee_native!(mpLineIntersection, [F(a0x), F(a0y), F(a1x), F(a1y), F(b0x), F(b0y), F(b1x), F(b1y), P(int_x, 4), P(int_y, 4)], i, mpLineIntersection(a0x, a0y, a1x, a1y, b0x, b0y, b1x, b1y, int_x, int_y)); // referee: entry hook (gen_entry_hooks.py)
     let mut b1_below_a: i32 = 0;
     let mut b2_above_a: i32 = 0;
     if a0x <= a1x {
@@ -995,6 +1004,7 @@ pub unsafe fn mpLineIntersection(mut a0x: f32, mut a0y: f32, mut a1x: f32, mut a
 /// `mpLineIntersectionH`
 pub unsafe fn mpLineIntersectionH(mut int_x: *mut f32, mut int_y: *mut f32, mut a0x: f32, mut a0y: f32, mut a1x: f32, mut b0x: f32, mut b0y: f32, mut b1x: f32, mut b1y: f32) -> i32 {
     melee_core::ct!("mpLineIntersectionH");
+    melee_core::referee_native!(mpLineIntersectionH, [P(int_x, 4), P(int_y, 4), F(a0x), F(a0y), F(a1x), F(b0x), F(b0y), F(b1x), F(b1y)], i, mpLineIntersectionH(int_x, int_y, a0x, a0y, a1x, b0x, b0y, b1x, b1y)); // referee: entry hook (gen_entry_hooks.py)
     let mut max_ax: f32 = 0.0;
     let mut min_ax: f32 = 0.0;
     let mut dbx: f64 = 0.0;
@@ -1052,6 +1062,7 @@ unsafe fn mpLineGetCollLine(mut line_id: i32) -> *mut CollLine {
 /// `mpLib_8004ED5C`
 pub unsafe fn mpLib_8004ED5C(mut line_id: i32, mut x0_out: *mut f32, mut y0_out: *mut f32, mut x1_out: *mut f32, mut y1_out: *mut f32) {
     melee_core::ct!("mpLib_8004ED5C");
+    melee_core::referee_native!(mpLib_8004ED5C, [I(line_id), P(x0_out, 4), P(y0_out, 4), P(x1_out, 4), P(y1_out, 4)], v, mpLib_8004ED5C(line_id, x0_out, y0_out, x1_out, y1_out)); // referee: entry hook (gen_entry_hooks.py)
     let mut calculated_distance: i32 = 0;
     let mut line: *mut CollLine = mpLineGetCollLine(line_id);
     let mut i0: i32 = 0;
@@ -1093,6 +1104,7 @@ pub unsafe fn mpLib_8004ED5C(mut line_id: i32, mut x0_out: *mut f32, mut y0_out:
 /// `mpCheckFloor`
 pub unsafe fn mpCheckFloor(mut ax: f32, mut ay: f32, mut bx: f32, mut by: f32, mut y_offset: f32, mut vec_out: *mut Vec, mut line_id_out: *mut i32, mut flags_out: *mut u32, mut normal_out: *mut Vec, mut line_id_skip: i32, mut joint_id_skip: i32, mut joint_id_only: i32, mut cb: Option<unsafe extern "C" fn(*mut HSD_GObj, isize) -> i32>, mut gobj: *mut HSD_GObj) -> i32 {
     melee_core::ct!("mpCheckFloor");
+    melee_core::referee_native!(mpCheckFloor, [F(ax), F(ay), F(bx), F(by), F(y_offset), P(vec_out, 12), P(line_id_out, 4), P(flags_out, 4), P(normal_out, 12), I(line_id_skip), I(joint_id_skip), I(joint_id_only), R(cb.map_or(core::ptr::null_mut(), |f| f as *mut u8), ""), R(gobj, "HSD_GObj")], i, mpCheckFloor(ax, ay, bx, by, y_offset, vec_out, line_id_out, flags_out, normal_out, line_id_skip, joint_id_skip, joint_id_only, cb, gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut min_dist2_f30: f32 = 0.0;
     let mut joint: *mut CollJoint = null_mut();
     let mut i_r28: i32 = 0;
@@ -1227,6 +1239,7 @@ pub unsafe fn mpCheckFloor(mut ax: f32, mut ay: f32, mut bx: f32, mut by: f32, m
 /// `mpCheckFloorRemap`
 pub unsafe fn mpCheckFloorRemap(mut ax: f32, mut ay: f32, mut bx: f32, mut by: f32, mut y_offset: f32, mut vec_out: *mut Vec, mut line_id_out: *mut i32, mut flags_out: *mut u32, mut normal_out: *mut Vec, mut line_id_skip: i32, mut joint_id_skip: i32, mut joint_id_only: i32, mut cb: Option<unsafe extern "C" fn(*mut HSD_GObj, isize) -> i32>, mut gobj: *mut HSD_GObj) -> i32 {
     melee_core::ct!("mpCheckFloorRemap");
+    melee_core::referee_native!(mpCheckFloorRemap, [F(ax), F(ay), F(bx), F(by), F(y_offset), P(vec_out, 12), P(line_id_out, 4), P(flags_out, 4), P(normal_out, 12), I(line_id_skip), I(joint_id_skip), I(joint_id_only), R(cb.map_or(core::ptr::null_mut(), |f| f as *mut u8), ""), R(gobj, "HSD_GObj")], i, mpCheckFloorRemap(ax, ay, bx, by, y_offset, vec_out, line_id_out, flags_out, normal_out, line_id_skip, joint_id_skip, joint_id_only, cb, gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut min_dist2: f32 = f32::MAX;
     let mut old_x: f32 = ax;
     let mut old_y: f32 = ay;
@@ -1378,6 +1391,7 @@ pub unsafe fn mpCheckFloorRemap(mut ax: f32, mut ay: f32, mut bx: f32, mut by: f
 /// `mpCheckCeiling`
 pub unsafe fn mpCheckCeiling(mut ax: f32, mut ay: f32, mut bx: f32, mut by: f32, mut vec_out: *mut Vec, mut line_id_out: *mut i32, mut flags_out: *mut u32, mut normal_out: *mut Vec, mut joint_id_skip: i32, mut joint_id_only: i32) -> i32 {
     melee_core::ct!("mpCheckCeiling");
+    melee_core::referee_native!(mpCheckCeiling, [F(ax), F(ay), F(bx), F(by), P(vec_out, 12), P(line_id_out, 4), P(flags_out, 4), P(normal_out, 12), I(joint_id_skip), I(joint_id_only)], i, mpCheckCeiling(ax, ay, bx, by, vec_out, line_id_out, flags_out, normal_out, joint_id_skip, joint_id_only)); // referee: entry hook (gen_entry_hooks.py)
     let mut min_dist2: f32 = f32::MAX;
     let mut joint: *mut CollJoint = null_mut();
     let mut i_r28: i32 = 0;
@@ -1501,6 +1515,7 @@ pub unsafe fn mpCheckCeiling(mut ax: f32, mut ay: f32, mut bx: f32, mut by: f32,
 /// `mpCheckCeilingRemap`
 pub unsafe fn mpCheckCeilingRemap(mut ax: f32, mut ay: f32, mut bx: f32, mut by: f32, mut vec_out: *mut Vec, mut line_id_out: *mut i32, mut flags_out: *mut u32, mut normal_out: *mut Vec, mut joint_id_skip: i32, mut joint_id_only: i32) -> i32 {
     melee_core::ct!("mpCheckCeilingRemap");
+    melee_core::referee_native!(mpCheckCeilingRemap, [F(ax), F(ay), F(bx), F(by), P(vec_out, 12), P(line_id_out, 4), P(flags_out, 4), P(normal_out, 12), I(joint_id_skip), I(joint_id_only)], i, mpCheckCeilingRemap(ax, ay, bx, by, vec_out, line_id_out, flags_out, normal_out, joint_id_skip, joint_id_only)); // referee: entry hook (gen_entry_hooks.py)
     let mut min_f30: f32 = f32::MAX;
     let mut f29: f32 = ax;
     let mut f28: f32 = ay;
@@ -1645,6 +1660,7 @@ pub unsafe fn mpCheckCeilingRemap(mut ax: f32, mut ay: f32, mut bx: f32, mut by:
 /// `mpLineIntersectionV`
 pub unsafe fn mpLineIntersectionV(mut int_x: *mut f32, mut int_y: *mut f32, mut a0x: f32, mut a0y: f32, mut a1y: f32, mut b0x: f32, mut b0y: f32, mut b1x: f32, mut b1y: f32) -> i32 {
     melee_core::ct!("mpLineIntersectionV");
+    melee_core::referee_native!(mpLineIntersectionV, [P(int_x, 4), P(int_y, 4), F(a0x), F(a0y), F(a1y), F(b0x), F(b0y), F(b1x), F(b1y)], i, mpLineIntersectionV(int_x, int_y, a0x, a0y, a1y, b0x, b0y, b1x, b1y)); // referee: entry hook (gen_entry_hooks.py)
     let mut min_ay: f32 = 0.0;
     let mut max_ay: f32 = 0.0;
     let mut dbx: f64 = 0.0;
@@ -1698,6 +1714,7 @@ pub unsafe fn mpLineIntersectionV(mut int_x: *mut f32, mut int_y: *mut f32, mut 
 /// `mpCheckLeftWall`
 pub unsafe fn mpCheckLeftWall(mut ax: f32, mut ay: f32, mut bx: f32, mut by: f32, mut vec_out: *mut Vec, mut line_id_out: *mut i32, mut flags_out: *mut u32, mut normal_out: *mut Vec, mut joint_id_skip: i32, mut joint_id_only: i32) -> i32 {
     melee_core::ct!("mpCheckLeftWall");
+    melee_core::referee_native!(mpCheckLeftWall, [F(ax), F(ay), F(bx), F(by), P(vec_out, 12), P(line_id_out, 4), P(flags_out, 4), P(normal_out, 12), I(joint_id_skip), I(joint_id_only)], i, mpCheckLeftWall(ax, ay, bx, by, vec_out, line_id_out, flags_out, normal_out, joint_id_skip, joint_id_only)); // referee: entry hook (gen_entry_hooks.py)
     let mut min_dist2: f32 = 0.0;
     let mut joint: *mut CollJoint = null_mut();
     let mut i: i32 = 0;
@@ -1827,6 +1844,7 @@ pub unsafe fn mpCheckLeftWall(mut ax: f32, mut ay: f32, mut bx: f32, mut by: f32
 /// `mpCheckLeftWallRemap`
 pub unsafe fn mpCheckLeftWallRemap(mut ax: f32, mut ay: f32, mut bx: f32, mut by: f32, mut vec_out: *mut Vec, mut line_id_out: *mut i32, mut flags_out: *mut u32, mut normal_out: *mut Vec, mut joint_id_skip: i32, mut joint_id_only: i32) -> i32 {
     melee_core::ct!("mpCheckLeftWallRemap");
+    melee_core::referee_native!(mpCheckLeftWallRemap, [F(ax), F(ay), F(bx), F(by), P(vec_out, 12), P(line_id_out, 4), P(flags_out, 4), P(normal_out, 12), I(joint_id_skip), I(joint_id_only)], i, mpCheckLeftWallRemap(ax, ay, bx, by, vec_out, line_id_out, flags_out, normal_out, joint_id_skip, joint_id_only)); // referee: entry hook (gen_entry_hooks.py)
     let mut min_dist2: f32 = 0.0;
     let mut old_x: f32 = ax;
     let mut old_y: f32 = ay;
@@ -1971,6 +1989,7 @@ pub unsafe fn mpCheckLeftWallRemap(mut ax: f32, mut ay: f32, mut bx: f32, mut by
 /// `mpCheckRightWall`
 pub unsafe fn mpCheckRightWall(mut ax: f32, mut ay: f32, mut bx: f32, mut by: f32, mut vec_out: *mut Vec, mut line_id_out: *mut i32, mut flags_out: *mut u32, mut normal_out: *mut Vec, mut joint_id_skip: i32, mut joint_id_only: i32) -> i32 {
     melee_core::ct!("mpCheckRightWall");
+    melee_core::referee_native!(mpCheckRightWall, [F(ax), F(ay), F(bx), F(by), P(vec_out, 12), P(line_id_out, 4), P(flags_out, 4), P(normal_out, 12), I(joint_id_skip), I(joint_id_only)], i, mpCheckRightWall(ax, ay, bx, by, vec_out, line_id_out, flags_out, normal_out, joint_id_skip, joint_id_only)); // referee: entry hook (gen_entry_hooks.py)
     let mut min_dist2: f32 = 0.0;
     let mut joint: *mut CollJoint = null_mut();
     let mut i: i32 = 0;
@@ -2100,6 +2119,7 @@ pub unsafe fn mpCheckRightWall(mut ax: f32, mut ay: f32, mut bx: f32, mut by: f3
 /// `mpCheckRightWallRemap`
 pub unsafe fn mpCheckRightWallRemap(mut ax: f32, mut ay: f32, mut bx: f32, mut by: f32, mut vec_out: *mut Vec, mut line_id_out: *mut i32, mut flags_out: *mut u32, mut normal_out: *mut Vec, mut joint_id_skip: i32, mut joint_id_only: i32) -> i32 {
     melee_core::ct!("mpCheckRightWallRemap");
+    melee_core::referee_native!(mpCheckRightWallRemap, [F(ax), F(ay), F(bx), F(by), P(vec_out, 12), P(line_id_out, 4), P(flags_out, 4), P(normal_out, 12), I(joint_id_skip), I(joint_id_only)], i, mpCheckRightWallRemap(ax, ay, bx, by, vec_out, line_id_out, flags_out, normal_out, joint_id_skip, joint_id_only)); // referee: entry hook (gen_entry_hooks.py)
     let mut min_dist2: f32 = 0.0;
     let mut old_x: f32 = ax;
     let mut old_y: f32 = ay;
@@ -2244,6 +2264,7 @@ pub unsafe fn mpCheckRightWallRemap(mut ax: f32, mut ay: f32, mut bx: f32, mut b
 /// `mpLib_800511A4_RightWall`
 pub unsafe fn mpLib_800511A4_RightWall(mut ax: f32, mut ay: f32, mut bx: f32, mut by: f32, mut cx: f32, mut cy: f32, mut dx: f32, mut dy: f32, mut line_id_out: *mut i32, mut joint_id_skip: i32, mut joint_id_only: i32) -> i32 {
     melee_core::ct!("mpLib_800511A4_RightWall");
+    melee_core::referee_native!(mpLib_800511A4_RightWall, [F(ax), F(ay), F(bx), F(by), F(cx), F(cy), F(dx), F(dy), P(line_id_out, 4), I(joint_id_skip), I(joint_id_only)], i, mpLib_800511A4_RightWall(ax, ay, bx, by, cx, cy, dx, dy, line_id_out, joint_id_skip, joint_id_only)); // referee: entry hook (gen_entry_hooks.py)
     let mut min_dist2: f32 = 0.0;
     let mut joint: *mut CollJoint = null_mut();
     let mut i: i32 = 0;
@@ -2369,6 +2390,7 @@ pub unsafe fn mpLib_800511A4_RightWall(mut ax: f32, mut ay: f32, mut bx: f32, mu
 /// `mpLib_800515A0_LeftWall`
 pub unsafe fn mpLib_800515A0_LeftWall(mut a0x: f32, mut a0y: f32, mut a1x: f32, mut a1y: f32, mut b0x: f32, mut b0y: f32, mut b1x: f32, mut b1y: f32, mut line_id_out: *mut i32, mut joint_id_skip: i32, mut joint_id_only: i32) -> i32 {
     melee_core::ct!("mpLib_800515A0_LeftWall");
+    melee_core::referee_native!(mpLib_800515A0_LeftWall, [F(a0x), F(a0y), F(a1x), F(a1y), F(b0x), F(b0y), F(b1x), F(b1y), P(line_id_out, 4), I(joint_id_skip), I(joint_id_only)], i, mpLib_800515A0_LeftWall(a0x, a0y, a1x, a1y, b0x, b0y, b1x, b1y, line_id_out, joint_id_skip, joint_id_only)); // referee: entry hook (gen_entry_hooks.py)
     let mut min_dist2: f32 = 0.0;
     let mut joint: *mut CollJoint = null_mut();
     let mut i: i32 = 0;
@@ -2494,6 +2516,7 @@ pub unsafe fn mpLib_800515A0_LeftWall(mut a0x: f32, mut a0y: f32, mut a1x: f32, 
 /// `mpLib_8005199C_Floor`
 pub unsafe fn mpLib_8005199C_Floor(mut vec: *mut Vec, mut joint_id_skip: i32, mut joint_id_only: i32) -> i32 {
     melee_core::ct!("mpLib_8005199C_Floor");
+    melee_core::referee_native!(mpLib_8005199C_Floor, [P(vec, 12), I(joint_id_skip), I(joint_id_only)], i, mpLib_8005199C_Floor(vec, joint_id_skip, joint_id_only)); // referee: entry hook (gen_entry_hooks.py)
     let mut line_id: i32 = (-1_i32);
     let mut x: f32 = (*vec).x;
     let mut y: f32 = (*vec).y;
@@ -2573,6 +2596,7 @@ pub unsafe fn mpLib_8005199C_Floor(mut vec: *mut Vec, mut joint_id_skip: i32, mu
 /// `mpLib_80051BA8_Floor`
 pub unsafe fn mpLib_80051BA8_Floor(mut out_vec: *mut Vec, mut line_id_skip: i32, mut joint_id_skip: i32, mut joint_id_only: i32, mut dir: i32, mut left: f32, mut bottom: f32, mut right: f32, mut top: f32) -> i32 {
     melee_core::ct!("mpLib_80051BA8_Floor");
+    melee_core::referee_native!(mpLib_80051BA8_Floor, [P(out_vec, 12), I(line_id_skip), I(joint_id_skip), I(joint_id_only), I(dir), F(left), F(bottom), F(right), F(top)], i, mpLib_80051BA8_Floor(out_vec, line_id_skip, joint_id_skip, joint_id_only, dir, left, bottom, right, top)); // referee: entry hook (gen_entry_hooks.py)
     let mut min: f32 = 0.0;
     let mut out_x: f32 = 0.0;
     let mut out_y: f32 = 0.0;
@@ -2837,12 +2861,14 @@ pub unsafe fn mpCheckMultiple(mut x0: f32, mut y0: f32, mut x1: f32, mut y1: f32
 /// `mpCheckAllRemap`
 pub unsafe fn mpCheckAllRemap(mut pos_out: *mut Vec, mut line_id_out: *mut i32, mut flags_out: *mut u32, mut normal_out: *mut Vec, mut joint_id_skip: i32, mut joint_id_only: i32, mut x0: f32, mut y0: f32, mut x1: f32, mut y1: f32) -> i32 {
     melee_core::ct!("mpCheckAllRemap");
+    melee_core::referee_native!(mpCheckAllRemap, [P(pos_out, 12), P(line_id_out, 4), P(flags_out, 4), P(normal_out, 12), I(joint_id_skip), I(joint_id_only), F(x0), F(y0), F(x1), F(y1)], i, mpCheckAllRemap(pos_out, line_id_out, flags_out, normal_out, joint_id_skip, joint_id_only, x0, y0, x1, y1)); // referee: entry hook (gen_entry_hooks.py)
     return mpCheckMultiple(x0, y0, x1, y1, pos_out, line_id_out, flags_out, normal_out, 31 as u32, joint_id_skip, joint_id_only);
 }
 
 /// `mpCheckAll`
 pub unsafe fn mpCheckAll(mut pos_out: *mut Vec, mut line_id_out: *mut i32, mut flags_out: *mut u32, mut normal_out: *mut Vec, mut joint_id_skip: i32, mut joint_id_only: i32, mut x0: f32, mut y0: f32, mut x1: f32, mut y1: f32) -> i32 {
     melee_core::ct!("mpCheckAll");
+    melee_core::referee_native!(mpCheckAll, [P(pos_out, 12), P(line_id_out, 4), P(flags_out, 4), P(normal_out, 12), I(joint_id_skip), I(joint_id_only), F(x0), F(y0), F(x1), F(y1)], i, mpCheckAll(pos_out, line_id_out, flags_out, normal_out, joint_id_skip, joint_id_only, x0, y0, x1, y1)); // referee: entry hook (gen_entry_hooks.py)
     return mpCheckMultiple(x0, y0, x1, y1, pos_out, line_id_out, flags_out, normal_out, 15 as u32, joint_id_skip, joint_id_only);
 }
 
@@ -2923,6 +2949,7 @@ unsafe fn mpLineIterNonResult(mut new_id: i32, mut line_id: i32) -> i32 {
 /// `mpLineNextNonFloor`
 pub unsafe fn mpLineNextNonFloor(mut line_id: i32) -> i32 {
     melee_core::ct!("mpLineNextNonFloor");
+    melee_core::referee_native!(mpLineNextNonFloor, [I(line_id)], i, mpLineNextNonFloor(line_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut first_line: *mut MapLine = null_mut();
     let mut line: *mut MapLine = null_mut();
     let mut new_id: i32 = 0;
@@ -2944,6 +2971,7 @@ pub unsafe fn mpLineNextNonFloor(mut line_id: i32) -> i32 {
 /// `mpLinePrevNonFloor`
 pub unsafe fn mpLinePrevNonFloor(mut line_id: i32) -> i32 {
     melee_core::ct!("mpLinePrevNonFloor");
+    melee_core::referee_native!(mpLinePrevNonFloor, [I(line_id)], i, mpLinePrevNonFloor(line_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut first_line: *mut MapLine = null_mut();
     let mut line: *mut MapLine = null_mut();
     let mut new_id: i32 = 0;
@@ -2965,6 +2993,7 @@ pub unsafe fn mpLinePrevNonFloor(mut line_id: i32) -> i32 {
 /// `mpLinePrevNonCeiling`
 pub unsafe fn mpLinePrevNonCeiling(mut line_id: i32) -> i32 {
     melee_core::ct!("mpLinePrevNonCeiling");
+    melee_core::referee_native!(mpLinePrevNonCeiling, [I(line_id)], i, mpLinePrevNonCeiling(line_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut first_line: *mut MapLine = null_mut();
     let mut line: *mut MapLine = null_mut();
     let mut new_id: i32 = 0;
@@ -2986,6 +3015,7 @@ pub unsafe fn mpLinePrevNonCeiling(mut line_id: i32) -> i32 {
 /// `mpLineNextNonCeiling`
 pub unsafe fn mpLineNextNonCeiling(mut line_id: i32) -> i32 {
     melee_core::ct!("mpLineNextNonCeiling");
+    melee_core::referee_native!(mpLineNextNonCeiling, [I(line_id)], i, mpLineNextNonCeiling(line_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut first_line: *mut MapLine = null_mut();
     let mut line: *mut MapLine = null_mut();
     let mut new_id: i32 = 0;
@@ -3007,6 +3037,7 @@ pub unsafe fn mpLineNextNonCeiling(mut line_id: i32) -> i32 {
 /// `mpLineNextNonLeftWall`
 pub unsafe fn mpLineNextNonLeftWall(mut line_id: i32) -> i32 {
     melee_core::ct!("mpLineNextNonLeftWall");
+    melee_core::referee_native!(mpLineNextNonLeftWall, [I(line_id)], i, mpLineNextNonLeftWall(line_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut first_line: *mut MapLine = null_mut();
     let mut line: *mut MapLine = null_mut();
     let mut new_id: i32 = 0;
@@ -3028,6 +3059,7 @@ pub unsafe fn mpLineNextNonLeftWall(mut line_id: i32) -> i32 {
 /// `mpLinePrevNonLeftWall`
 pub unsafe fn mpLinePrevNonLeftWall(mut line_id: i32) -> i32 {
     melee_core::ct!("mpLinePrevNonLeftWall");
+    melee_core::referee_native!(mpLinePrevNonLeftWall, [I(line_id)], i, mpLinePrevNonLeftWall(line_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut first_line: *mut MapLine = null_mut();
     let mut line: *mut MapLine = null_mut();
     let mut new_id: i32 = 0;
@@ -3049,6 +3081,7 @@ pub unsafe fn mpLinePrevNonLeftWall(mut line_id: i32) -> i32 {
 /// `mpLinePrevNonRightWall`
 pub unsafe fn mpLinePrevNonRightWall(mut line_id: i32) -> i32 {
     melee_core::ct!("mpLinePrevNonRightWall");
+    melee_core::referee_native!(mpLinePrevNonRightWall, [I(line_id)], i, mpLinePrevNonRightWall(line_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut first_line: *mut MapLine = null_mut();
     let mut line: *mut MapLine = null_mut();
     let mut new_id: i32 = 0;
@@ -3070,6 +3103,7 @@ pub unsafe fn mpLinePrevNonRightWall(mut line_id: i32) -> i32 {
 /// `mpLineNextNonRightWall`
 pub unsafe fn mpLineNextNonRightWall(mut line_id: i32) -> i32 {
     melee_core::ct!("mpLineNextNonRightWall");
+    melee_core::referee_native!(mpLineNextNonRightWall, [I(line_id)], i, mpLineNextNonRightWall(line_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut first_line: *mut MapLine = null_mut();
     let mut line: *mut MapLine = null_mut();
     let mut new_id: i32 = 0;
@@ -3111,6 +3145,7 @@ unsafe fn mpLineWalkNon(mut line_id: i32, mut kind: i32, mut next: i32) -> i32 {
 /// `mpLib_80053394_Floor`
 pub unsafe fn mpLib_80053394_Floor(mut line_id: i32) -> i32 {
     melee_core::ct!("mpLib_80053394_Floor");
+    melee_core::referee_native!(mpLib_80053394_Floor, [I(line_id)], i, mpLib_80053394_Floor(line_id)); // referee: entry hook (gen_entry_hooks.py)
     {
         if (line_id == (-1_i32)) || (line_id >= (*mpLib_804D64B4).line_count) {
             if 0 != 0 { (); } else { ext::OSReport(&format!("{}:{}:not found lineID={}\n", core::ffi::CStr::from_ptr((c"src/melee/mp/mplib.c".as_ptr() as *mut i8) as *const core::ffi::c_char).to_string_lossy(), 4252, line_id)); panic!("mpLib_80053394_Floor: assertion failed"); }
@@ -3122,6 +3157,7 @@ pub unsafe fn mpLib_80053394_Floor(mut line_id: i32) -> i32 {
 /// `mpLib_80053448_Floor`
 pub unsafe fn mpLib_80053448_Floor(mut line_id: i32) -> i32 {
     melee_core::ct!("mpLib_80053448_Floor");
+    melee_core::referee_native!(mpLib_80053448_Floor, [I(line_id)], i, mpLib_80053448_Floor(line_id)); // referee: entry hook (gen_entry_hooks.py)
     {
         if (line_id == (-1_i32)) || (line_id >= (*mpLib_804D64B4).line_count) {
             if 0 != 0 { (); } else { ext::OSReport(&format!("{}:{}:not found lineID={}\n", core::ffi::CStr::from_ptr((c"src/melee/mp/mplib.c".as_ptr() as *mut i8) as *const core::ffi::c_char).to_string_lossy(), 4261, line_id)); panic!("mpLib_80053448_Floor: assertion failed"); }
@@ -3181,6 +3217,7 @@ unsafe fn mpLineGetNextCheckResultFirst(mut result: i32, mut line: *mut MapLine)
 /// `mpLib_800534FC_Floor`
 pub unsafe fn mpLib_800534FC_Floor(mut line_id: i32) -> i32 {
     melee_core::ct!("mpLib_800534FC_Floor");
+    melee_core::referee_native!(mpLib_800534FC_Floor, [I(line_id)], i, mpLib_800534FC_Floor(line_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut line: *mut MapLine = null_mut();
     let mut result: i32 = 0;
     let mut new_id: i32 = 0;
@@ -3246,6 +3283,7 @@ unsafe fn mpLineGetPrevCheckResultFirst(mut result: i32, mut line: *mut MapLine)
 /// `mpLib_800536CC_Floor`
 pub unsafe fn mpLib_800536CC_Floor(mut line_id: i32) -> i32 {
     melee_core::ct!("mpLib_800536CC_Floor");
+    melee_core::referee_native!(mpLib_800536CC_Floor, [I(line_id)], i, mpLib_800536CC_Floor(line_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut line: *mut MapLine = null_mut();
     let mut new_id: i32 = 0;
     let mut result: i32 = 0;
@@ -3279,6 +3317,7 @@ pub unsafe fn mpLib_800536CC_Floor(mut line_id: i32) -> i32 {
 /// `mpLib_8005389C_Ceiling`
 pub unsafe fn mpLib_8005389C_Ceiling(mut line_id: i32) -> i32 {
     melee_core::ct!("mpLib_8005389C_Ceiling");
+    melee_core::referee_native!(mpLib_8005389C_Ceiling, [I(line_id)], i, mpLib_8005389C_Ceiling(line_id)); // referee: entry hook (gen_entry_hooks.py)
     {
         if (line_id == (-1_i32)) || (line_id >= (*mpLib_804D64B4).line_count) {
             if 0 != 0 { (); } else { ext::OSReport(&format!("{}:{}:not found lineID={}\n", core::ffi::CStr::from_ptr((c"src/melee/mp/mplib.c".as_ptr() as *mut i8) as *const core::ffi::c_char).to_string_lossy(), 4314, line_id)); panic!("mpLib_8005389C_Ceiling: assertion failed"); }
@@ -3290,6 +3329,7 @@ pub unsafe fn mpLib_8005389C_Ceiling(mut line_id: i32) -> i32 {
 /// `mpLib_80053950_Ceiling`
 pub unsafe fn mpLib_80053950_Ceiling(mut line_id: i32) -> i32 {
     melee_core::ct!("mpLib_80053950_Ceiling");
+    melee_core::referee_native!(mpLib_80053950_Ceiling, [I(line_id)], i, mpLib_80053950_Ceiling(line_id)); // referee: entry hook (gen_entry_hooks.py)
     {
         if (line_id == (-1_i32)) || (line_id >= (*mpLib_804D64B4).line_count) {
             if 0 != 0 { (); } else { ext::OSReport(&format!("{}:{}:not found lineID={}\n", core::ffi::CStr::from_ptr((c"src/melee/mp/mplib.c".as_ptr() as *mut i8) as *const core::ffi::c_char).to_string_lossy(), 4323, line_id)); panic!("mpLib_80053950_Ceiling: assertion failed"); }
@@ -3301,6 +3341,7 @@ pub unsafe fn mpLib_80053950_Ceiling(mut line_id: i32) -> i32 {
 /// `mpLib_80053A04_Ceiling`
 pub unsafe fn mpLib_80053A04_Ceiling(mut line_id: i32) -> i32 {
     melee_core::ct!("mpLib_80053A04_Ceiling");
+    melee_core::referee_native!(mpLib_80053A04_Ceiling, [I(line_id)], i, mpLib_80053A04_Ceiling(line_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut line: *mut MapLine = null_mut();
     let mut result: i32 = 0;
     let mut new_id: i32 = 0;
@@ -3334,6 +3375,7 @@ pub unsafe fn mpLib_80053A04_Ceiling(mut line_id: i32) -> i32 {
 /// `mpLib_80053BD4_Ceiling`
 pub unsafe fn mpLib_80053BD4_Ceiling(mut line_id: i32) -> i32 {
     melee_core::ct!("mpLib_80053BD4_Ceiling");
+    melee_core::referee_native!(mpLib_80053BD4_Ceiling, [I(line_id)], i, mpLib_80053BD4_Ceiling(line_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut result: i32 = 0;
     let mut new_id: i32 = 0;
     {
@@ -3365,6 +3407,7 @@ pub unsafe fn mpLib_80053BD4_Ceiling(mut line_id: i32) -> i32 {
 /// `mpLib_80053DA4_Floor`: the end (right vertex) of the floor run `line_id` belongs to
 pub unsafe fn mpLib_80053DA4_Floor(mut line_id: i32, mut pos_out: *mut Vec3) {
     melee_core::ct!("mpLib_80053DA4_Floor");
+    melee_core::referee_native!(mpLib_80053DA4_Floor, [I(line_id), P(pos_out, 12)], v, mpLib_80053DA4_Floor(line_id, pos_out)); // referee: entry hook (gen_entry_hooks.py)
     lineid_check(4428, line_id);
 
     // `goto skip; loop: line_id = next_id; skip: next_id = ...; if (...) goto loop;`
@@ -3388,6 +3431,7 @@ pub unsafe fn mpLib_80053DA4_Floor(mut line_id: i32, mut pos_out: *mut Vec3) {
 /// `mpLib_80053ECC_Floor`: the start (left vertex) of the floor run `line_id` belongs to
 pub unsafe fn mpLib_80053ECC_Floor(mut line_id: i32, mut vec: *mut Vec) {
     melee_core::ct!("mpLib_80053ECC_Floor");
+    melee_core::referee_native!(mpLib_80053ECC_Floor, [I(line_id), P(vec, 12)], v, mpLib_80053ECC_Floor(line_id, vec)); // referee: entry hook (gen_entry_hooks.py)
     lineid_check(4448, line_id);
 
     // `goto skip; loop: line_id = prev_id; skip: prev_id = ...; if (...) goto loop;`
@@ -3416,6 +3460,7 @@ unsafe fn mpLineGetKindInline(mut line_id: i32) -> u32 {
 /// `mpFloorGetRight`
 pub unsafe fn mpFloorGetRight(mut line_id: i32, mut pos_out: *mut Vec) {
     melee_core::ct!("mpFloorGetRight");
+    melee_core::referee_native!(mpFloorGetRight, [I(line_id), P(pos_out, 12)], v, mpFloorGetRight(line_id, pos_out)); // referee: entry hook (gen_entry_hooks.py)
     let mut kind: u32 = 0;
     #[derive(Clone, Copy)] #[repr(C)] struct Local11 { id: i32 }
     let mut w: Local11 = unsafe { core::mem::zeroed() };
@@ -3456,6 +3501,7 @@ pub unsafe fn mpFloorGetRight(mut line_id: i32, mut pos_out: *mut Vec) {
 /// `mpFloorGetLeft`
 pub unsafe fn mpFloorGetLeft(mut line_id: i32, mut pos_out: *mut Vec) {
     melee_core::ct!("mpFloorGetLeft");
+    melee_core::referee_native!(mpFloorGetLeft, [I(line_id), P(pos_out, 12)], v, mpFloorGetLeft(line_id, pos_out)); // referee: entry hook (gen_entry_hooks.py)
     let mut kind: u32 = 0;
     #[derive(Clone, Copy)] #[repr(C)] struct Local11 { id: i32 }
     let mut w: Local11 = unsafe { core::mem::zeroed() };
@@ -3496,6 +3542,7 @@ pub unsafe fn mpFloorGetLeft(mut line_id: i32, mut pos_out: *mut Vec) {
 /// `mpCeilingGetRight`
 pub unsafe fn mpCeilingGetRight(mut line_id: i32, mut pos_out: *mut Vec) {
     melee_core::ct!("mpCeilingGetRight");
+    melee_core::referee_native!(mpCeilingGetRight, [I(line_id), P(pos_out, 12)], v, mpCeilingGetRight(line_id, pos_out)); // referee: entry hook (gen_entry_hooks.py)
     let mut kind: u32 = 0;
     #[derive(Clone, Copy)] #[repr(C)] struct Local11 { id: i32 }
     let mut w: Local11 = unsafe { core::mem::zeroed() };
@@ -3538,6 +3585,7 @@ pub unsafe fn mpCeilingGetRight(mut line_id: i32, mut pos_out: *mut Vec) {
 /// `mpCeilingGetLeft`
 pub unsafe fn mpCeilingGetLeft(mut line_id: i32, mut pos_out: *mut Vec) {
     melee_core::ct!("mpCeilingGetLeft");
+    melee_core::referee_native!(mpCeilingGetLeft, [I(line_id), P(pos_out, 12)], v, mpCeilingGetLeft(line_id, pos_out)); // referee: entry hook (gen_entry_hooks.py)
     let mut kind: u32 = 0;
     #[derive(Clone, Copy)] #[repr(C)] struct Local11 { id: i32 }
     let mut w: Local11 = unsafe { core::mem::zeroed() };
@@ -3580,6 +3628,7 @@ pub unsafe fn mpCeilingGetLeft(mut line_id: i32, mut pos_out: *mut Vec) {
 /// `mpLeftWallGetTop`
 pub unsafe fn mpLeftWallGetTop(mut line_id: i32, mut pos_out: *mut Vec) {
     melee_core::ct!("mpLeftWallGetTop");
+    melee_core::referee_native!(mpLeftWallGetTop, [I(line_id), P(pos_out, 12)], v, mpLeftWallGetTop(line_id, pos_out)); // referee: entry hook (gen_entry_hooks.py)
     let mut kind: u32 = 0;
     #[derive(Clone, Copy)] #[repr(C)] struct Local11 { id: i32 }
     let mut w: Local11 = unsafe { core::mem::zeroed() };
@@ -3622,6 +3671,7 @@ pub unsafe fn mpLeftWallGetTop(mut line_id: i32, mut pos_out: *mut Vec) {
 /// `mpLeftWallGetBottom`
 pub unsafe fn mpLeftWallGetBottom(mut line_id: i32, mut pos_out: *mut Vec) {
     melee_core::ct!("mpLeftWallGetBottom");
+    melee_core::referee_native!(mpLeftWallGetBottom, [I(line_id), P(pos_out, 12)], v, mpLeftWallGetBottom(line_id, pos_out)); // referee: entry hook (gen_entry_hooks.py)
     let mut kind: u32 = 0;
     #[derive(Clone, Copy)] #[repr(C)] struct Local11 { id: i32 }
     let mut w: Local11 = unsafe { core::mem::zeroed() };
@@ -3664,6 +3714,7 @@ pub unsafe fn mpLeftWallGetBottom(mut line_id: i32, mut pos_out: *mut Vec) {
 /// `mpRightWallGetTop`
 pub unsafe fn mpRightWallGetTop(mut line_id: i32, mut pos_out: *mut Vec) {
     melee_core::ct!("mpRightWallGetTop");
+    melee_core::referee_native!(mpRightWallGetTop, [I(line_id), P(pos_out, 12)], v, mpRightWallGetTop(line_id, pos_out)); // referee: entry hook (gen_entry_hooks.py)
     let mut kind: u32 = 0;
     #[derive(Clone, Copy)] #[repr(C)] struct Local11 { id: i32 }
     let mut w: Local11 = unsafe { core::mem::zeroed() };
@@ -3706,6 +3757,7 @@ pub unsafe fn mpRightWallGetTop(mut line_id: i32, mut pos_out: *mut Vec) {
 /// `mpRightWallGetBottom`
 pub unsafe fn mpRightWallGetBottom(mut line_id: i32, mut pos_out: *mut Vec) {
     melee_core::ct!("mpRightWallGetBottom");
+    melee_core::referee_native!(mpRightWallGetBottom, [I(line_id), P(pos_out, 12)], v, mpRightWallGetBottom(line_id, pos_out)); // referee: entry hook (gen_entry_hooks.py)
     let mut line_offset: i32 = 0;
     #[derive(Clone, Copy)] #[repr(C)] struct Local11 { id: i32 }
     let mut w: Local11 = unsafe { core::mem::zeroed() };
@@ -3748,6 +3800,7 @@ pub unsafe fn mpRightWallGetBottom(mut line_id: i32, mut pos_out: *mut Vec) {
 /// `mpLineGetV1Pos`
 pub unsafe fn mpLineGetV1Pos(mut line_id: i32, mut pos_out: *mut Vec) {
     melee_core::ct!("mpLineGetV1Pos");
+    melee_core::referee_native!(mpLineGetV1Pos, [I(line_id), P(pos_out, 12)], v, mpLineGetV1Pos(line_id, pos_out)); // referee: entry hook (gen_entry_hooks.py)
     let mut v1: *mut CollVtx = null_mut();
     {
         if (line_id == (-1_i32)) || (line_id >= (*mpLib_804D64B4).line_count) {
@@ -3763,6 +3816,7 @@ pub unsafe fn mpLineGetV1Pos(mut line_id: i32, mut pos_out: *mut Vec) {
 /// `mpLineGetV0Pos`
 pub unsafe fn mpLineGetV0Pos(mut line_id: i32, mut pos_out: *mut Vec) {
     melee_core::ct!("mpLineGetV0Pos");
+    melee_core::referee_native!(mpLineGetV0Pos, [I(line_id), P(pos_out, 12)], v, mpLineGetV0Pos(line_id, pos_out)); // referee: entry hook (gen_entry_hooks.py)
     let mut v0: *mut CollVtx = null_mut();
     {
         if (line_id == (-1_i32)) || (line_id >= (*mpLib_804D64B4).line_count) {
@@ -3778,6 +3832,7 @@ pub unsafe fn mpLineGetV0Pos(mut line_id: i32, mut pos_out: *mut Vec) {
 /// `mpLineGetKind`
 pub unsafe fn mpLineGetKind(mut line_id: i32) -> i32 {
     melee_core::ct!("mpLineGetKind");
+    melee_core::referee_native!(mpLineGetKind, [I(line_id)], i, mpLineGetKind(line_id)); // referee: entry hook (gen_entry_hooks.py)
     {
         if (line_id == (-1_i32)) || (line_id >= (*mpLib_804D64B4).line_count) {
             if 0 != 0 { (); } else { ext::OSReport(&format!("{}:{}:not found lineID={}\n", core::ffi::CStr::from_ptr((c"src/melee/mp/mplib.c".as_ptr() as *mut i8) as *const core::ffi::c_char).to_string_lossy(), 4573, line_id)); panic!("mpLineGetKind: assertion failed"); }
@@ -3789,6 +3844,7 @@ pub unsafe fn mpLineGetKind(mut line_id: i32) -> i32 {
 /// `mpLineGetFlags`
 pub unsafe fn mpLineGetFlags(mut line_id: i32) -> u32 {
     melee_core::ct!("mpLineGetFlags");
+    melee_core::referee_native!(mpLineGetFlags, [I(line_id)], i, mpLineGetFlags(line_id)); // referee: entry hook (gen_entry_hooks.py)
     {
         if (line_id == (-1_i32)) || (line_id >= (*mpLib_804D64B4).line_count) {
             if 0 != 0 { (); } else { ext::OSReport(&format!("{}:{}:not found lineID={}\n", core::ffi::CStr::from_ptr((c"src/melee/mp/mplib.c".as_ptr() as *mut i8) as *const core::ffi::c_char).to_string_lossy(), 4583, line_id)); panic!("mpLineGetFlags: assertion failed"); }
@@ -3800,6 +3856,7 @@ pub unsafe fn mpLineGetFlags(mut line_id: i32) -> u32 {
 /// `mpLib_80054D68`
 pub unsafe fn mpLib_80054D68(mut line_id: i32, mut flags: u32) {
     melee_core::ct!("mpLib_80054D68");
+    melee_core::referee_native!(mpLib_80054D68, [I(line_id), I(flags)], v, mpLib_80054D68(line_id, flags)); // referee: entry hook (gen_entry_hooks.py)
     {
         if (line_id == (-1_i32)) || (line_id >= (*mpLib_804D64B4).line_count) {
             if 0 != 0 { (); } else { ext::OSReport(&format!("{}:{}:not found lineID={}\n", core::ffi::CStr::from_ptr((c"src/melee/mp/mplib.c".as_ptr() as *mut i8) as *const core::ffi::c_char).to_string_lossy(), 4595, line_id)); panic!("mpLib_80054D68: assertion failed"); }
@@ -3838,6 +3895,7 @@ pub unsafe fn mpLineGetNormal(mut line_id: i32, mut normal_out: *mut Vec) -> *mu
 /// `mpLib_80054ED8`
 pub unsafe fn mpLib_80054ED8(mut line_id: i32) -> i32 {
     melee_core::ct!("mpLib_80054ED8");
+    melee_core::referee_native!(mpLib_80054ED8, [I(line_id)], i, mpLib_80054ED8(line_id)); // referee: entry hook (gen_entry_hooks.py)
     if !(ext::ScriptGame_StageLineActive(line_id) != 0) {
         return 0;
     }
@@ -3890,6 +3948,7 @@ unsafe fn mpLineGetPrevFrom(mut line: *mut MapLine, mut flags_base: *const u32) 
 /// `mpLinesConnected`
 pub unsafe fn mpLinesConnected(mut start_id: i32, mut target_id: i32) -> i32 {
     melee_core::ct!("mpLinesConnected");
+    melee_core::referee_native!(mpLinesConnected, [I(start_id), I(target_id)], i, mpLinesConnected(start_id, target_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut line_id: i32 = 0;
     let mut kind: u32 = 0;
     let mut start_line: *mut MapLine = null_mut();
@@ -3930,6 +3989,7 @@ pub unsafe fn mpLinesConnected(mut start_id: i32, mut target_id: i32) -> i32 {
 /// `mpLib_800552B0`
 pub unsafe fn mpLib_800552B0(mut joint_id: i32, mut jobj: *mut HSD_JObj, mut z: i32) {
     melee_core::ct!("mpLib_800552B0");
+    melee_core::referee_native!(mpLib_800552B0, [I(joint_id), R(jobj, "HSD_JObj"), I(z)], v, mpLib_800552B0(joint_id, jobj, z)); // referee: entry hook (gen_entry_hooks.py)
     let mut i: i32 = 0;
     let mut r7: *mut HSD_JObj = null_mut();
     {
@@ -3974,6 +4034,7 @@ pub unsafe fn mpLib_800552B0(mut joint_id: i32, mut jobj: *mut HSD_JObj, mut z: 
 /// `mpJointHide`
 pub unsafe fn mpJointHide(mut joint_id: i32) {
     melee_core::ct!("mpJointHide");
+    melee_core::referee_native!(mpJointHide, [I(joint_id)], v, mpJointHide(joint_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut joint: *mut CollJoint = null_mut();
     let mut line: *mut CollLine = null_mut();
     let mut count: i32 = 0;
@@ -4014,6 +4075,7 @@ pub unsafe fn mpJointHide(mut joint_id: i32) {
 /// `mpJointUnhide`
 pub unsafe fn mpJointUnhide(mut joint_id: i32) {
     melee_core::ct!("mpJointUnhide");
+    melee_core::referee_native!(mpJointUnhide, [I(joint_id)], v, mpJointUnhide(joint_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut joint: *mut CollJoint = null_mut();
     let mut line: *mut CollLine = null_mut();
     let mut vtx: *mut CollVtx = null_mut();
@@ -4065,6 +4127,7 @@ pub unsafe fn mpJointUnhide(mut joint_id: i32) {
 /// `mpJointUpdateDynamics`
 pub unsafe fn mpJointUpdateDynamics(mut joint_id: i32) {
     melee_core::ct!("mpJointUpdateDynamics");
+    melee_core::referee_native!(mpJointUpdateDynamics, [I(joint_id)], v, mpJointUpdateDynamics(joint_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut TAN30: f64 = 0.577350295784245f64;
     let mut TAN60: f64 = 1.7320508368950045f64;
     let mut joint: *mut CollJoint = core::ptr::addr_of_mut!(*groundCollJoint.offset(joint_id as isize)) as *mut CollJoint;
@@ -4121,6 +4184,7 @@ pub unsafe fn mpJointUpdateDynamics(mut joint_id: i32) {
 /// `mpLib_80055E24`
 pub unsafe fn mpLib_80055E24(mut joint_id: i32) {
     melee_core::ct!("mpLib_80055E24");
+    melee_core::referee_native!(mpLib_80055E24, [I(joint_id)], v, mpLib_80055E24(joint_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut var_r6: i32 = 0;
     let mut joint: *mut CollJoint = core::ptr::addr_of_mut!(*groundCollJoint.offset(joint_id as isize)) as *mut CollJoint;
     mpJointUpdateDynamics(joint_id);
@@ -4325,6 +4389,7 @@ pub unsafe fn mpLib_80055E9C(mut joint_id: i32) {
 /// `mpJointUpdateBounding`
 pub unsafe fn mpJointUpdateBounding(mut joint_id: i32) {
     melee_core::ct!("mpJointUpdateBounding");
+    melee_core::referee_native!(mpJointUpdateBounding, [I(joint_id)], v, mpJointUpdateBounding(joint_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut joint: *mut CollJoint = core::ptr::addr_of_mut!(*groundCollJoint.offset(joint_id as isize)) as *mut CollJoint;
     let mut vtx: *mut CollVtx = core::ptr::addr_of_mut!(*groundCollVtx.offset((*(*joint).inner).vtx_start as isize)) as *mut CollVtx;
     let mut count: i32 = (*(*joint).inner).vtx_count as i32;
@@ -4353,6 +4418,7 @@ pub unsafe fn mpJointUpdateBounding(mut joint_id: i32) {
 /// `mpLib_8005667C`
 pub unsafe fn mpLib_8005667C(mut joint_id: i32) {
     melee_core::ct!("mpLib_8005667C");
+    melee_core::referee_native!(mpLib_8005667C, [I(joint_id)], v, mpLib_8005667C(joint_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut var_r6: i32 = 0;
     let mut joint: *mut CollJoint = core::ptr::addr_of_mut!(*groundCollJoint.offset(joint_id as isize)) as *mut CollJoint;
     if (!(((*joint).flags & (((CollJoint_Hidden as i32) | (CollJoint_B11 as i32)) as u32)) != 0)) && (((*joint).flags & ((CollJoint_Enabled as i32) as u32)) != 0) {
@@ -4364,6 +4430,7 @@ pub unsafe fn mpLib_8005667C(mut joint_id: i32) {
 /// `mpVtxGetPos`
 pub unsafe fn mpVtxGetPos(mut vtx_id: i32, mut x_out: *mut f32, mut y_out: *mut f32) {
     melee_core::ct!("mpVtxGetPos");
+    melee_core::referee_native!(mpVtxGetPos, [I(vtx_id), P(x_out, 4), P(y_out, 4)], v, mpVtxGetPos(vtx_id, x_out, y_out)); // referee: entry hook (gen_entry_hooks.py)
     let mut vtx: *mut CollVtx = core::ptr::addr_of_mut!(*groundCollVtx.offset(vtx_id as isize)) as *mut CollVtx;
     *x_out = (*vtx).pos.x;
     *y_out = (*vtx).pos.y;
@@ -4372,6 +4439,7 @@ pub unsafe fn mpVtxGetPos(mut vtx_id: i32, mut x_out: *mut f32, mut y_out: *mut 
 /// `mpVtxSetPos`
 pub unsafe fn mpVtxSetPos(mut vtx_id: i32, mut x: f32, mut y: f32) {
     melee_core::ct!("mpVtxSetPos");
+    melee_core::referee_native!(mpVtxSetPos, [I(vtx_id), F(x), F(y)], v, mpVtxSetPos(vtx_id, x, y)); // referee: entry hook (gen_entry_hooks.py)
     let mut vtx: *mut CollVtx = core::ptr::addr_of_mut!(*groundCollVtx.offset(vtx_id as isize)) as *mut CollVtx;
     (*vtx).pos.x = x;
     (*vtx).pos.y = y;
@@ -4380,6 +4448,7 @@ pub unsafe fn mpVtxSetPos(mut vtx_id: i32, mut x: f32, mut y: f32) {
 /// `mpLineSetPos`
 pub unsafe fn mpLineSetPos(mut line_id: i32, mut x0: f32, mut y0: f32, mut x1: f32, mut y1: f32) {
     melee_core::ct!("mpLineSetPos");
+    melee_core::referee_native!(mpLineSetPos, [I(line_id), F(x0), F(y0), F(x1), F(y1)], v, mpLineSetPos(line_id, x0, y0, x1, y1)); // referee: entry hook (gen_entry_hooks.py)
     let mut line: *mut CollLine = core::ptr::addr_of_mut!(*groundCollLine.offset(line_id as isize)) as *mut CollLine;
     mpVtxSetPos((*(*line).inner).v0_idx as i32, x0, y0);
     mpVtxSetPos((*(*line).inner).v1_idx as i32, x1, y1);
@@ -4388,6 +4457,7 @@ pub unsafe fn mpLineSetPos(mut line_id: i32, mut x0: f32, mut y0: f32, mut x1: f
 /// `mpLib_80056758`
 pub unsafe fn mpLib_80056758(mut line_id: i32, mut x0: f32, mut y0: f32, mut x1: f32, mut y1: f32) {
     melee_core::ct!("mpLib_80056758");
+    melee_core::referee_native!(mpLib_80056758, [I(line_id), F(x0), F(y0), F(x1), F(y1)], v, mpLib_80056758(line_id, x0, y0, x1, y1)); // referee: entry hook (gen_entry_hooks.py)
     let mut line: *mut CollLine = core::ptr::addr_of_mut!(*groundCollLine.offset(line_id as isize)) as *mut CollLine;
     let mut vtx: *mut CollVtx = core::ptr::addr_of_mut!(*groundCollVtx.offset((*(*line).inner).v0_idx as isize)) as *mut CollVtx;
     (*vtx).pos.x = (*vtx).base_pos.x + x0;
@@ -4400,6 +4470,7 @@ pub unsafe fn mpLib_80056758(mut line_id: i32, mut x0: f32, mut y0: f32, mut x1:
 /// `mpGetSpeed`
 pub unsafe fn mpGetSpeed(mut line_id: i32, mut pos: *mut Vec, mut speed: *mut Vec) -> i32 {
     melee_core::ct!("mpGetSpeed");
+    melee_core::referee_native!(mpGetSpeed, [I(line_id), P(pos, 12), P(speed, 12)], i, mpGetSpeed(line_id, pos, speed)); // referee: entry hook (gen_entry_hooks.py)
     let mut new_x: f32 = 0.0;
     let mut new_y: f32 = 0.0;
     let mut v0_r5: *mut CollVtx = null_mut();
@@ -4444,6 +4515,7 @@ unsafe fn mpLib_StageRow() -> i32 {
 /// `mpLib_800569EC`
 pub unsafe fn mpLib_800569EC(mut unk: u32) -> f32 {
     melee_core::ct!("mpLib_800569EC");
+    melee_core::referee_native!(mpLib_800569EC, [I(unk)], f, mpLib_800569EC(unk)); // referee: entry hook (gen_entry_hooks.py)
     return (*(*mpLib_803BF248[mpLib_StageRow() as usize].x4)[(unk as u8) as usize]).x0;
 }
 
@@ -4458,6 +4530,7 @@ pub unsafe fn mpLib_80056A1C(mut arg0: i32, mut arg1: *mut i32) -> *mut i32 {
 /// `mpLib_80056A54`
 pub unsafe fn mpLib_80056A54(mut arg0: i32, mut arg1: *mut i32) -> i32 {
     melee_core::ct!("mpLib_80056A54");
+    melee_core::referee_native!(mpLib_80056A54, [I(arg0), P(arg1, 4)], i, mpLib_80056A54(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut temp: *mut mpLib_803BF248_t_x4 = (*mpLib_803BF248[mpLib_StageRow() as usize].x4)[(arg0 as u8) as usize];
     *arg1 = (*temp).x14[2 as usize];
     return (*temp).x14[1 as usize];
@@ -4474,6 +4547,7 @@ pub unsafe fn mpLib_80056A8C(mut arg0: i32, mut arg1: *mut i32) -> *mut i32 {
 /// `mpLib_80056AC4`
 pub unsafe fn mpLib_80056AC4(mut arg0: i32, mut arg1: *mut i32) -> i32 {
     melee_core::ct!("mpLib_80056AC4");
+    melee_core::referee_native!(mpLib_80056AC4, [I(arg0), P(arg1, 4)], i, mpLib_80056AC4(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut temp: *mut mpLib_803BF248_t_x4 = (*mpLib_803BF248[mpLib_StageRow() as usize].x4)[(arg0 as u8) as usize];
     *arg1 = (*temp).x30[2 as usize];
     return (*temp).x30[1 as usize];
@@ -4490,6 +4564,7 @@ pub unsafe fn mpLib_80056AFC(mut arg0: i32, mut arg1: *mut i32) -> *mut i32 {
 /// `mpLib_80056B34`
 pub unsafe fn mpLib_80056B34(mut arg0: i32, mut arg1: *mut i32) -> i32 {
     melee_core::ct!("mpLib_80056B34");
+    melee_core::referee_native!(mpLib_80056B34, [I(arg0), P(arg1, 4)], i, mpLib_80056B34(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut temp: *mut mpLib_803BF248_t_x4 = (*mpLib_803BF248[mpLib_StageRow() as usize].x4)[(arg0 as u8) as usize];
     *arg1 = (*temp).x4C[2 as usize];
     return (*temp).x4C[1 as usize];
@@ -4521,6 +4596,7 @@ unsafe fn sqrtf_store_pc(x: f32, y: *mut f32) -> f32 {
 /// `mpJointFromLine`
 pub unsafe fn mpJointFromLine(mut line_id: i32) -> i32 {
     melee_core::ct!("mpJointFromLine");
+    melee_core::referee_native!(mpJointFromLine, [I(line_id)], i, mpJointFromLine(line_id)); // referee: entry hook (gen_entry_hooks.py)
     if line_id != (-1_i32) {
         let mut i: i32 = 0;
         let mut v0_idx: i32 = 0;
@@ -4553,6 +4629,7 @@ pub unsafe fn mpJointFromLine(mut line_id: i32) -> i32 {
 /// `run` flag. `sqrt_tmp - 4` (a stack-layout hack in the C) is an ordinary scratch float here.
 pub unsafe fn mpLib_80056C54(mut line_id: i32, mut pos: *mut Vec3, mut line_id_out: *mut i32, mut vec_out: *mut Vec3, mut flags_out: *mut u32, mut normal_out: *mut Vec3, mut var_f25: f32, mut arg7: f32) -> i32 {
     melee_core::ct!("mpLib_80056C54");
+    melee_core::referee_native!(mpLib_80056C54, [I(line_id), P(pos, 12), P(line_id_out, 4), P(vec_out, 12), P(flags_out, 4), P(normal_out, 12), F(var_f25), F(arg7)], i, mpLib_80056C54(line_id, pos, line_id_out, vec_out, flags_out, normal_out, var_f25, arg7)); // referee: entry hook (gen_entry_hooks.py)
     let mut sp64: f32 = 0.0;
     let mut sp58: Vec3 = core::mem::zeroed();
     let mut sp4C: Vec3 = core::mem::zeroed();
@@ -4680,6 +4757,7 @@ pub unsafe fn mpLib_80056C54(mut line_id: i32, mut pos: *mut Vec3, mut line_id_o
 /// `mpLib_80057424`
 pub unsafe fn mpLib_80057424(mut joint_id: i32) {
     melee_core::ct!("mpLib_80057424");
+    melee_core::referee_native!(mpLib_80057424, [I(joint_id)], v, mpLib_80057424(joint_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut joint: *mut CollJoint = core::ptr::addr_of_mut!(*groundCollJoint.offset(joint_id as isize)) as *mut CollJoint;
     let mut j_inner: *mut MapJoint = (*joint).inner;
     let mut count: u32 = (*j_inner).vtx_count as u32;
@@ -4699,6 +4777,7 @@ pub unsafe fn mpLib_80057424(mut joint_id: i32) {
 /// `mpLib_80057528`
 pub unsafe fn mpLib_80057528(mut line_id: i32) {
     melee_core::ct!("mpLib_80057528");
+    melee_core::referee_native!(mpLib_80057528, [I(line_id)], v, mpLib_80057528(line_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut joint_id: i32 = mpJointFromLine(line_id);
     if joint_id != (-1_i32) {
         let mut line: *mut CollLine = core::ptr::addr_of_mut!(*groundCollLine.offset(line_id as isize)) as *mut CollLine;
@@ -4712,6 +4791,7 @@ pub unsafe fn mpLib_80057528(mut line_id: i32) {
 /// `mpLib_800575B0`
 pub unsafe fn mpLib_800575B0(mut line_id: i32) {
     melee_core::ct!("mpLib_800575B0");
+    melee_core::referee_native!(mpLib_800575B0, [I(line_id)], v, mpLib_800575B0(line_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut joint_id: i32 = mpJointFromLine(line_id);
     if joint_id != (-1_i32) {
         let mut line: *mut CollLine = core::ptr::addr_of_mut!(*groundCollLine.offset(line_id as isize)) as *mut CollLine;
@@ -4725,6 +4805,7 @@ pub unsafe fn mpLib_800575B0(mut line_id: i32) {
 /// `mpJointListAdd`
 pub unsafe fn mpJointListAdd(mut joint_id: i32) {
     melee_core::ct!("mpJointListAdd");
+    melee_core::referee_native!(mpJointListAdd, [I(joint_id)], v, mpJointListAdd(joint_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut joint: *mut CollJoint = null_mut();
     let mut j_inner: *mut MapJoint = null_mut();
     let mut count_r7: i32 = 0;
@@ -4785,6 +4866,7 @@ pub unsafe fn mpJointListAdd(mut joint_id: i32) {
 /// `mpJointListUnlink`
 pub unsafe fn mpJointListUnlink(mut arg0: *mut CollJoint) {
     melee_core::ct!("mpJointListUnlink");
+    melee_core::referee_native!(mpJointListUnlink, [R(arg0, "CollJoint")], v, mpJointListUnlink(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let mut cur: *mut CollJoint = null_mut();
     if arg0 == jointListStart {
         if arg0 == jointListEnd {
@@ -4813,6 +4895,7 @@ pub unsafe fn mpJointListUnlink(mut arg0: *mut CollJoint) {
 /// `mpLib_80057BC0`
 pub unsafe fn mpLib_80057BC0(mut joint_id: i32) {
     melee_core::ct!("mpLib_80057BC0");
+    melee_core::referee_native!(mpLib_80057BC0, [I(joint_id)], v, mpLib_80057BC0(joint_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut joint: *mut CollJoint = null_mut();
     let mut j_inner: *mut MapJoint = null_mut();
     let mut count: i32 = 0;
@@ -4872,6 +4955,7 @@ pub unsafe fn mpLib_80057BC0(mut joint_id: i32) {
 /// `mpLib_80057FDC`
 pub unsafe fn mpLib_80057FDC(mut joint_id: i32) {
     melee_core::ct!("mpLib_80057FDC");
+    melee_core::referee_native!(mpLib_80057FDC, [I(joint_id)], v, mpLib_80057FDC(joint_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut j_inner: *mut MapJoint = null_mut();
     let mut var_r6: i32 = 0;
     let mut joint: *mut CollJoint = core::ptr::addr_of_mut!(*groundCollJoint.offset(joint_id as isize)) as *mut CollJoint;
@@ -4886,6 +4970,7 @@ pub unsafe fn mpLib_80057FDC(mut joint_id: i32) {
 /// `mpLib_80058044`
 pub unsafe fn mpLib_80058044(mut joint_id: i32) {
     melee_core::ct!("mpLib_80058044");
+    melee_core::referee_native!(mpLib_80058044, [I(joint_id)], v, mpLib_80058044(joint_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut j_inner: *mut MapJoint = null_mut();
     let mut var_r6: i32 = 0;
     let mut joint: *mut CollJoint = core::ptr::addr_of_mut!(*groundCollJoint.offset(joint_id as isize)) as *mut CollJoint;
@@ -4900,6 +4985,7 @@ pub unsafe fn mpLib_80058044(mut joint_id: i32) {
 /// `mpJointSetB10`
 pub unsafe fn mpJointSetB10(mut joint_id: i32) {
     melee_core::ct!("mpJointSetB10");
+    melee_core::referee_native!(mpJointSetB10, [I(joint_id)], v, mpJointSetB10(joint_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut joint: *mut CollJoint = core::ptr::addr_of_mut!(*groundCollJoint.offset(joint_id as isize)) as *mut CollJoint;
     (*joint).flags = (*joint).flags | ((CollJoint_B10 as i32) as u32);
 }
@@ -4915,6 +5001,7 @@ pub unsafe fn mpJointSetCb1(mut joint_id: i32, mut user_data: *mut c_void, mut c
 /// `mpJointClearCb1`
 pub unsafe fn mpJointClearCb1(mut joint_id: i32) {
     melee_core::ct!("mpJointClearCb1");
+    melee_core::referee_native!(mpJointClearCb1, [I(joint_id)], v, mpJointClearCb1(joint_id)); // referee: entry hook (gen_entry_hooks.py)
     let mut joint: *mut CollJoint = core::ptr::addr_of_mut!(*groundCollJoint.offset(joint_id as isize)) as *mut CollJoint;
     (*joint).cb_0 = None;
     (*joint).cb_data_0 = null_mut();
@@ -4931,6 +5018,7 @@ pub unsafe fn mpJointGetCb1(mut joint_id: i32, mut cb: *mut Option<unsafe extern
 /// `mpLib_8005811C`
 pub unsafe fn mpLib_8005811C(mut coll: *mut CollData, mut ledge_id: i32) {
     melee_core::ct!("mpLib_8005811C");
+    melee_core::referee_native!(mpLib_8005811C, [R(coll, "CollData"), I(ledge_id)], v, mpLib_8005811C(coll, ledge_id)); // referee: entry hook (gen_entry_hooks.py)
     if ledge_id != (-1_i32) {
         let mut joint_id: i32 = mpJointFromLine(ledge_id);
         if joint_id != (-1_i32) {
@@ -4969,6 +5057,7 @@ unsafe fn mpLib_GetJointVtxRange(mut joint: *mut CollJoint, mut start: *mut i32,
 /// `mpLib_800581DC`
 pub unsafe fn mpLib_800581DC(mut joint_id0: i32, mut joint_id1: i32) {
     melee_core::ct!("mpLib_800581DC");
+    melee_core::referee_native!(mpLib_800581DC, [I(joint_id0), I(joint_id1)], v, mpLib_800581DC(joint_id0, joint_id1)); // referee: entry hook (gen_entry_hooks.py)
     if (ext::ScriptGame_StageJoint(joint_id0) != 0) || (ext::ScriptGame_StageJoint(joint_id1) != 0) {
         return;
     }
@@ -5145,6 +5234,7 @@ pub unsafe fn mpLib_800581DC(mut joint_id0: i32, mut joint_id1: i32) {
 /// `mpLib_80058560`
 pub unsafe fn mpLib_80058560() {
     melee_core::ct!("mpLib_80058560");
+    melee_core::referee_native!(mpLib_80058560, [], v, mpLib_80058560()); // referee: entry hook (gen_entry_hooks.py)
     let mut temp_r29: *mut MapCollData = mpLib_804D64B4;
     let mut i: i32 = 0;
     let mut j: i32 = 0;
@@ -5172,6 +5262,7 @@ pub unsafe fn mpLib_80058560() {
 /// `mpLib_80058614_Floor`
 pub unsafe fn mpLib_80058614_Floor() {
     melee_core::ct!("mpLib_80058614_Floor");
+    melee_core::referee_native!(mpLib_80058614_Floor, [], v, mpLib_80058614_Floor()); // referee: entry hook (gen_entry_hooks.py)
     let mut jp: *mut CollJoint = null_mut();
     let mut count_r8: i32 = 0;
     let mut count_r5: i32 = 0;
@@ -5295,6 +5386,7 @@ pub unsafe fn mpLib_80058614_Floor() {
 /// `mpLib_800587FC`
 pub unsafe extern "C" fn mpLib_800587FC(mut gobj: *mut HSD_GObj) {
     melee_core::ct!("mpLib_800587FC");
+    melee_core::referee_native!(mpLib_800587FC, [R(gobj, "HSD_GObj")], v, mpLib_800587FC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     mpLib_80058614_Floor();
     ext::grDynamicAttr_801CA224();
 }
@@ -5302,6 +5394,7 @@ pub unsafe extern "C" fn mpLib_800587FC(mut gobj: *mut HSD_GObj) {
 /// `mpLib_80058820`
 pub unsafe fn mpLib_80058820() {
     melee_core::ct!("mpLib_80058820");
+    melee_core::referee_native!(mpLib_80058820, [], v, mpLib_80058820()); // referee: entry hook (gen_entry_hooks.py)
     let mut r#box: *mut mpCollisionBox = mpLib_80458868.as_mut_ptr();
     let mut gobj: *mut HSD_GObj = ext::GObj_Create(1 as u16, 6 as u8, 0 as u8);
     if !gobj.is_null() { (); } else { panic!("mpLib_80058820: assertion failed"); }
@@ -5316,6 +5409,7 @@ pub unsafe fn mpLib_80058820() {
 /// `mpCheckedBounding`
 pub unsafe fn mpCheckedBounding() -> i32 {
     melee_core::ct!("mpCheckedBounding");
+    melee_core::referee_native!(mpCheckedBounding, [], i, mpCheckedBounding()); // referee: entry hook (gen_entry_hooks.py)
     return didCheckBounding;
 }
 
@@ -5344,6 +5438,7 @@ pub unsafe fn mpBoundingCheck(mut left: f32, mut bottom: f32, mut right: f32, mu
 /// `mpBoundingCheck2`
 pub unsafe fn mpBoundingCheck2(mut x1: f32, mut y1: f32, mut x2: f32, mut y2: f32) {
     melee_core::ct!("mpBoundingCheck2");
+    melee_core::referee_native!(mpBoundingCheck2, [F(x1), F(y1), F(x2), F(y2)], v, mpBoundingCheck2(x1, y1, x2, y2)); // referee: entry hook (gen_entry_hooks.py)
     let mut right: f32 = 0.0;
     let mut left: f32 = 0.0;
     let mut bottom: f32 = 0.0;
@@ -5368,6 +5463,7 @@ pub unsafe fn mpBoundingCheck2(mut x1: f32, mut y1: f32, mut x2: f32, mut y2: f3
 /// `mpBoundingCheck3`
 pub unsafe fn mpBoundingCheck3(mut x0: f32, mut y0: f32, mut x1: f32, mut y1: f32, mut x2: f32, mut y2: f32, mut x3: f32, mut y3: f32) {
     melee_core::ct!("mpBoundingCheck3");
+    melee_core::referee_native!(mpBoundingCheck3, [F(x0), F(y0), F(x1), F(y1), F(x2), F(y2), F(x3), F(y3)], v, mpBoundingCheck3(x0, y0, x1, y1, x2, y2, x3, y3)); // referee: entry hook (gen_entry_hooks.py)
     let mut right: f32 = 0.0;
     let mut left: f32 = 0.0;
     let mut bottom: f32 = 0.0;
@@ -5412,6 +5508,7 @@ pub unsafe fn mpBoundingCheck3(mut x0: f32, mut y0: f32, mut x1: f32, mut y1: f3
 /// `mpUncheckBounding`
 pub unsafe fn mpUncheckBounding() {
     melee_core::ct!("mpUncheckBounding");
+    melee_core::referee_native!(mpUncheckBounding, [], v, mpUncheckBounding()); // referee: entry hook (gen_entry_hooks.py)
     let mut curr: *mut CollJoint = jointListStart;
     'l318: while !curr.is_null() {
         (*curr).flags = (*curr).flags & ((!(CollJoint_TooFar as i32)) as u32);
@@ -5444,6 +5541,7 @@ pub unsafe fn mpLib_SetupDraw(mut color: GXColor) {
 /// `mpLib_DrawEcbs`
 pub unsafe fn mpLib_DrawEcbs(mut cd: *mut CollData) {
     melee_core::ct!("mpLib_DrawEcbs");
+    melee_core::referee_native!(mpLib_DrawEcbs, [R(cd, "CollData")], v, mpLib_DrawEcbs(cd)); // referee: entry hook (gen_entry_hooks.py)
     let mut spE0: GXColor = GXColor { r: 255 as u8, g: 160 as u8, b: 48 as u8, a: 255 as u8 };
     let mut spDC: GXColor = GXColor { r: 128 as u8, g: 80 as u8, b: 24 as u8, a: 255 as u8 };
     let mut spD8: GXColor = GXColor { r: 255 as u8, g: 90 as u8, b: 32 as u8, a: 255 as u8 };
@@ -5527,6 +5625,7 @@ unsafe fn mpLib_CopyColor(mut color: GXColor) -> GXColor {
 /// `mpLib_DrawSnapping`
 pub unsafe fn mpLib_DrawSnapping() {
     melee_core::ct!("mpLib_DrawSnapping");
+    melee_core::referee_native!(mpLib_DrawSnapping, [], v, mpLib_DrawSnapping()); // referee: entry hook (gen_entry_hooks.py)
     let mut left_snap_color: GXColor = mpLib_804D80E0;
     let mut right_snap_color: GXColor = mpLib_804D80E4;
     let mut item_r28: *mut HSD_GObj = null_mut();
@@ -5654,6 +5753,7 @@ unsafe fn mpLib_DrawMatchingLines(mut value: i32, mut flag: i32, mut color: *con
 /// `mpLib_80059554`
 pub unsafe fn mpLib_80059554() {
     melee_core::ct!("mpLib_80059554");
+    melee_core::referee_native!(mpLib_80059554, [], v, mpLib_80059554()); // referee: entry hook (gen_entry_hooks.py)
     let mut line_r7: *mut CollLine = null_mut();
     let mut line_r4: *mut CollLine = null_mut();
     let mut v0_r6: *mut CollVtx = null_mut();
@@ -5930,6 +6030,7 @@ pub unsafe fn mpLib_80059554() {
 /// `mpLib_80059E60`
 pub unsafe fn mpLib_80059E60() {
     melee_core::ct!("mpLib_80059E60");
+    melee_core::referee_native!(mpLib_80059E60, [], v, mpLib_80059E60()); // referee: entry hook (gen_entry_hooks.py)
     let mut sp104: [[f32; 4]; 3] = unsafe { core::mem::zeroed() };
     ext::HSD_LObjSetupInit(ext::HSD_CObjGetCurrent());
     ext::GXSetCullMode((GX_CULL_NONE as i32) as u32);
@@ -6011,6 +6112,7 @@ pub unsafe fn mpLib_DrawCrosses(mut idx: *mut i16, mut len: i32, mut arg2: GXCol
 /// `mpLib_DrawSpecialPoints`
 pub unsafe fn mpLib_DrawSpecialPoints() {
     melee_core::ct!("mpLib_DrawSpecialPoints");
+    melee_core::referee_native!(mpLib_DrawSpecialPoints, [], v, mpLib_DrawSpecialPoints()); // referee: entry hook (gen_entry_hooks.py)
     mpLib_DrawCrosses(mpLib_SpawnVtxIds.as_mut_ptr(), 4, mpLib_804D8128);
     mpLib_DrawCrosses(mpLib_RespawnVtxIds.as_mut_ptr(), 4, mpLib_804D812C);
     mpLib_DrawCrosses(mpLib_ItemSpawnVtxIds.as_mut_ptr(), 21, mpLib_804D8130);
@@ -6022,6 +6124,7 @@ pub unsafe fn mpLib_DrawSpecialPoints() {
 /// `mpLib_8005A2DC`
 pub unsafe fn mpLib_8005A2DC() {
     melee_core::ct!("mpLib_8005A2DC");
+    melee_core::referee_native!(mpLib_8005A2DC, [], v, mpLib_8005A2DC()); // referee: entry hook (gen_entry_hooks.py)
     mpLib_DrawSnapping();
     mpLib_80059E60();
     if mpLib_804D64D0 == 0 {
@@ -6034,6 +6137,7 @@ pub unsafe fn mpLib_8005A2DC() {
 /// `mpLib_DrawZones`
 pub unsafe fn mpLib_DrawZones() {
     melee_core::ct!("mpLib_DrawZones");
+    melee_core::referee_native!(mpLib_DrawZones, [], v, mpLib_DrawZones()); // referee: entry hook (gen_entry_hooks.py)
     let mut _3: [u8; 4] = [0; 4];
     let mut sp7C: [[f32; 4]; 3] = unsafe { core::mem::zeroed() };
     let mut _2: [u8; 56] = [0; 56];

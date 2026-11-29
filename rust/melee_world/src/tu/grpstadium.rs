@@ -362,7 +362,7 @@ pub unsafe extern "C" fn grStadium_801D10F8(id: u32) -> *mut HSD_GObj {
             (*gp).x1C_callback = (*cb).callback3;
         }
         if let Some(f) = (*cb).on_init {
-            f(gobj);
+            melee_core::referee_call_dyn!(f as usize, [R(gobj, "HSD_GObj")], v, f(gobj));
         }
         if (*cb).gobj_proc.is_some() {
             ext::HSD_GObj_SetupProc(gobj, (*cb).gobj_proc, 4);

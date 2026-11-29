@@ -1692,7 +1692,8 @@ pub unsafe extern "C" fn Item_80269528(gobj: *mut HSD_GObj) {
     if (*item_data).xDC8_word.flags.x9() == 0 {
         Item_802694CC(gobj);
         if let Some(f) = (*item_data).animated {
-            if f(gobj) != 0 {
+            // the DOL referee checks the state's callback against the retail function it stands for (notes/referee.md 10.8)
+            if melee_core::referee_call_dyn!(f as usize, [R(gobj, "HSD_GObj")], i, f(gobj)) != 0 {
                 (*item_data).destroy_type = 0;
                 Item_8026A8EC(gobj);
                 return;
@@ -1766,7 +1767,7 @@ pub unsafe extern "C" fn Item_802697D4(gobj: *mut HSD_GObj) {
     let item_data = get_item(gobj);
     if (*item_data).xDC8_word.flags.x9() == 0 {
         if let Some(f) = (*item_data).physics_updated {
-            f(gobj);
+            melee_core::referee_call_dyn!(f as usize, [R(gobj, "HSD_GObj")], v, f(gobj));
         }
     }
     if (*item_data).xDC8_word.flags.x13() == 0 {
@@ -1814,7 +1815,7 @@ unsafe extern "C" fn Item_80269978__orig(gobj: *mut HSD_GObj) {
     let item_data = get_item(gobj);
     let mut destroyed = false;
     if let Some(f) = (*item_data).collided {
-        if f(gobj) != 0 {
+        if melee_core::referee_call_dyn!(f as usize, [R(gobj, "HSD_GObj")], i, f(gobj)) != 0 {
             destroyed = true;
         }
     }
@@ -1837,7 +1838,7 @@ pub unsafe extern "C" fn Item_80269A9C(gobj: *mut HSD_GObj) {
     ext::efAsync_QueueFlush(gobj, (&raw mut (*item_data).xBC0) as *mut c_void);
     if (*item_data).xDC8_word.flags.x9() == 0 {
         if let Some(f) = (*item_data).on_accessory {
-            f(gobj);
+            melee_core::referee_call_dyn!(f as usize, [R(gobj, "HSD_GObj")], v, f(gobj));
         }
     }
     item_data = get_item(gobj);

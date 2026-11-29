@@ -105,15 +105,8 @@ pub fn fn_800d290c(g: G) {
     }
 }
 
-/// `fn_800D299C(gobj, idx, from, to)`.
-static mut KINOKO_SCRATCH: [[f32; 2]; 16] = [[0.0; 2]; 16];
-
-/// The (middle, fast) scale pair the Kinoko states keep across `fn_800D2BF8` (see `fn_800d299c`).
-pub fn kinoko_scratch(f: &Fighter) -> &'static mut [f32; 2] {
-    let i = (f.player_idx as usize & 3) * 2 + f.is_sub_fighter() as usize;
-    unsafe { &mut (*core::ptr::addr_of_mut!(KINOKO_SCRATCH))[i] }
-}
-
+/// `fn_800D299C(gobj, idx, from, to)`: load the scale driver and keep the (from, to) pair in
+/// `mv.co.walk.middle_anim_frame` / `fast_anim_frame` (mv+0xC / +0x10), as the C does.
 pub fn fn_800d299c(g: G, idx: i32, arg8: f32, arg9: f32) {
     melee_core::ct!("fn_800d299c");
     let f = fp(g);
@@ -122,10 +115,9 @@ pub fn fn_800d299c(g: G, idx: i32, arg8: f32, arg9: f32) {
     }
     let f = fp(g);
     unsafe {
-        // C: `walk.middle_anim_frame` / `fast_anim_frame` (mv+0xC / +0x10), in the gap between `mushroom.x8` and the `common.x14..` block
-        // that `fn_800D2B30` / `fn_800D2BF8` save and restore. The native `mv` has no such gap (8-byte callback pointers), so the pair lives
-        // in a per-fighter static (snapshotted with the other statics).
-        *kinoko_scratch(f) = [arg8, arg9];
+        // the native mushroom view keeps GC +0xC / +0x10 free for this pair (gen/native_unions.py), as the C's mv does
+        f.mv.co.walk.middle_anim_frame = arg8;
+        f.mv.co.walk.fast_anim_frame = arg9;
     }
     ext::HSD_JObjAddAnim(f.x2184, ext::it_80293660(idx));
     e::ftAnim_80070734(fp(g).x2184, 0.0);
@@ -144,7 +136,7 @@ pub fn fn_800d2a3c(g: G) -> bool {
     ext::HSD_JObjAnim(fp(g).x2184);
     let f = fp(g);
     let scale = unsafe { (*f.x2184).scale.x };
-    let [mid, fast] = *kinoko_scratch(f);
+    let (mid, fast) = unsafe { (f.mv.co.walk.middle_anim_frame, f.mv.co.walk.fast_anim_frame) };
     h::ftlib_set_scale(g, lerp_scale(mid, fast, scale));
     let flags = unsafe { (*(*fp(g).x2184).aobj).flags };
     flags & 0x4000_0000 == 0

@@ -5,10 +5,8 @@
 
 pub use melee_link_abi::cabi;
 pub mod manual;
-pub mod retail;
-pub mod retail_ms;
-pub mod retail_it;
-pub mod strs;
+// the retail tables live in melee_link_retail (compiles beside the part crates); re-exported so their paths stay
+pub use melee_link_retail::{retail, retail_ms, retail_it, strs};
 mod gen_table;
 pub use gen_table::HOOKS;
 #[allow(unused_imports)]
@@ -23,7 +21,5 @@ pub fn install() {
 /// ftdata.c's static initialisers: the per-kind tables and every MotionState table. Call once at boot, after
 /// `install` (the engine does; the legacy golden path never reads these tables).
 pub fn install_retail() {
-    retail_ms::install_ms();
-    retail::install_retail();
-    retail_it::install_retail_it();
+    melee_link_retail::install_retail();
 }

@@ -29,6 +29,7 @@ use std::process::ExitCode;
 
 mod anim_hot;
 mod controls_store;
+mod dblclick;
 mod firstrun;
 mod geno_suite;
 mod cosmetics;
@@ -38,6 +39,7 @@ mod card_import;
 mod nucleus;
 mod settings_overlay;
 mod settings_window;
+mod setup_window;
 mod port_ini;
 mod crash;
 mod hang;
@@ -523,6 +525,9 @@ fn arena_misuse(what: &str, p: usize, n: usize) {
 fn main() -> ExitCode {
     melee_core::effprof::init(); // `--features effprof` + MELEE_EFFPROF=<report>: before any game scope (notes/efficiency.md)
     let code = main_inner();
+    if std::env::args().len() == 1 {
+        dblclick::after(&code);
+    }
     melee_core::effprof::finish();
     melee_core::frameprof::finish(); // the profiler's last report (a no-op unless MELEE_PROFILE started it)
     // YouGame: the last saves go up before the process (and with it the bridge) ends.
@@ -546,6 +551,16 @@ fn main_inner() -> ExitCode {
             }
         };
     }
+    // A plain double-click (no arguments): Slippi online play with defaults (dblclick.rs). Any command runs as before.
+    let double_click = std::env::args().len() == 1;
+    let dbl_args = if double_click {
+        match dblclick::prepare() {
+            dblclick::Outcome::Play(a) => Some(a),
+            dblclick::Outcome::Stop(c) => return ExitCode::from(c),
+        }
+    } else {
+        None
+    };
     // The YouGame app's stdio bridge (notes/yougame.md): first, before anything can print to stdout or open the log.
     let yougame = melee_platform::yougame::init();
     // Saves that follow the account (yougame_saves.rs): before anything reads the card or settings.
@@ -584,7 +599,7 @@ fn main_inner() -> ExitCode {
             return ExitCode::from(2);
         }
     }
-    let mut args: std::vec::Vec<String> = std::env::args().skip(1).collect();
+    let mut args: std::vec::Vec<String> = dbl_args.unwrap_or_else(|| std::env::args().skip(1).collect());
     // The Melee Unlocked launcher's command line (launcher_compat.rs): its environment is set before the log redirect.
     let compat = launcher_compat::prepare(&args);
     crash::install();

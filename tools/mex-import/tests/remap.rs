@@ -29,9 +29,20 @@ fn be(b: &[u8], o: u32, n: u32) -> u64 {
     b[o as usize..(o + n) as usize].iter().fold(0, |v, &x| v << 8 | x as u64)
 }
 
-/// Every byte of [o, o+n) is a plain native scalar/array byte (not bool, padding or pointer).
+/// GC ranges of the command-script slot words (CommandInfo / ColorOverlay +0x10.., lbcommand.rs `er`): the engine
+/// keeps them as u32 words from `event_return`, while GcDecode fills the declared fields (pointers, loop_count_dup),
+/// so a decoded record's bytes there are not the guest's view.
+fn slot_words(rec: &str) -> &'static [(u32, u32)] {
+    match rec {
+        "Fighter" => &[(0x3E4 + 0x10, 0x3E4 + 0x24), (0x408 + 0x10, 0x408 + 0x28), (0x488 + 0x10, 0x488 + 0x28), (0x508 + 0x10, 0x508 + 0x28)],
+        "Item" => &[(0x524 + 0x10, 0x524 + 0x24), (0x548 + 0x10, 0x548 + 0x28)],
+        _ => &[],
+    }
+}
+
+/// Every byte of [o, o+n) is a plain native scalar/array byte (not bool, padding, pointer or a script slot).
 fn plain(gs: &GuestSpace, rec: &str, o: u32, n: u32) -> bool {
-    (0..n).all(|k| matches!(gs.layouts.locate(rec, o + k), Loc::Byte(_)))
+    !slot_words(rec).iter().any(|&(a, b)| o < b && o + n > a) && (0..n).all(|k| matches!(gs.layouts.locate(rec, o + k), Loc::Byte(_)))
 }
 
 fn check_record<T: GcDecode>(rec: &'static str, seed: u64) -> (u32, u32) {
@@ -174,4 +185,23 @@ fn interpreter_on_native_fighter() {
         assert_eq!((p.add(un) as *const u32).read_unaligned(), 42);
     }
     assert_eq!(gs.trace.as_ref().unwrap().len(), 4);
+}
+
+#[test]
+fn command_slots_are_console_words() {
+    use melee_types::*;
+    // GC slot k of the loop / subroutine stack (0x10 + 4k) is native u32 word k from `event_return` (lbcommand.rs
+    // `er`), in a CommandInfo and in a ColorOverlay run as one (notes/referee.md 10.6)
+    let l = mex_import::remap::Layouts::new();
+    let ci = core::mem::offset_of!(CommandInfo, event_return);
+    let co = core::mem::offset_of!(ColorOverlay, x10_ptr2);
+    for k in 0..5u32 {
+        assert_eq!(l.locate("CommandInfo", 0x10 + 4 * k), Loc::Byte(ci + 4 * k as usize + 3), "CommandInfo slot {k}");
+    }
+    for k in 0..6u32 {
+        assert_eq!(l.locate("ColorOverlay", 0x10 + 4 * k + 3), Loc::Byte(co + 4 * k as usize), "ColorOverlay slot {k}");
+    }
+    // the colour-animation index after the slots keeps its own field
+    let c = core::mem::offset_of!(ColorOverlay, x28_colanim);
+    assert!(matches!(l.locate("ColorOverlay", 0x28), Loc::Byte(b) | Loc::Ptr(b, ..) if b >= c), "x28_colanim");
 }

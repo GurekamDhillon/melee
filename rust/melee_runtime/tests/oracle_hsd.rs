@@ -7,10 +7,13 @@ use melee_runtime::{tu::quatlib, spline};
 
 const DATA: &str = include_str!("data/oracle_hsd.txt");
 
-struct Rd<'a>(std::str::SplitWhitespace<'a>);
+/// The fields of one line, and every field read so far (the re-base mode writes them back).
+struct Rd<'a>(std::str::SplitWhitespace<'a>, Vec<String>);
 impl Rd<'_> {
     fn s(&mut self) -> &str {
-        self.0.next().unwrap()
+        let t = self.0.next().unwrap();
+        self.1.push(t.to_string());
+        t
     }
     fn u(&mut self) -> u32 {
         u32::from_str_radix(self.s(), 16).unwrap()
@@ -38,8 +41,20 @@ struct Fl {
     failed: usize,
     checks: usize,
     per: std::collections::BTreeMap<String, usize>,
+    /// ORACLE_HSD_REBASE: write the checked values of [`REBASED`] back into the line (the re-base, not a test run)
+    rebase: bool,
 }
+/// Checks whose retail function (DOL referee, docs/rust-port/notes/staletests.md) equals the engine on every input of
+/// this file (HSD_MtxSRTQuat: up to NaN bits on 150 calls): their expected values are the engine's, not the x86 C's.
+const REBASED: [&str; 7] = ["MtxGetRotation", "MtxQuat", "MtxSRTQuat", "MtxSRTQuat ps", "MatToQuat", "QuatLib_8037EB28", "QuatLib_8037ECE0"];
 impl Fl {
+    fn take(&mut self, what: &str, got: &[u32], r: &mut Rd) {
+        if self.rebase && REBASED.contains(&what) {
+            let n = r.1.len() - got.len();
+            r.1.truncate(n);
+            r.1.extend(got.iter().map(|g| format!("{g:08x}")));
+        }
+    }
     fn eq(&mut self, what: &str, ln: usize, got: Vec<u32>, want: Vec<u32>) {
         self.checks += 1;
         if got != want {
@@ -52,15 +67,21 @@ impl Fl {
     }
     fn m(&mut self, what: &str, ln: usize, got: &Mtx, r: &mut Rd) {
         let want = (0..12).map(|_| r.u()).collect();
-        self.eq(what, ln, got.iter().flatten().map(|f| f.to_bits()).collect(), want);
+        let g: Vec<u32> = got.iter().flatten().map(|f| f.to_bits()).collect();
+        self.take(what, &g, r);
+        self.eq(what, ln, g, want);
     }
     fn v(&mut self, what: &str, ln: usize, g: Vec3, r: &mut Rd) {
         let want = (0..3).map(|_| r.u()).collect();
-        self.eq(what, ln, vec![g.x.to_bits(), g.y.to_bits(), g.z.to_bits()], want);
+        let g = vec![g.x.to_bits(), g.y.to_bits(), g.z.to_bits()];
+        self.take(what, &g, r);
+        self.eq(what, ln, g, want);
     }
     fn q(&mut self, what: &str, ln: usize, g: Quaternion, r: &mut Rd) {
         let want = (0..4).map(|_| r.u()).collect();
-        self.eq(what, ln, vec![g.x.to_bits(), g.y.to_bits(), g.z.to_bits(), g.w.to_bits()], want);
+        let g = vec![g.x.to_bits(), g.y.to_bits(), g.z.to_bits(), g.w.to_bits()];
+        self.take(what, &g, r);
+        self.eq(what, ln, g, want);
     }
     fn f(&mut self, what: &str, ln: usize, g: f32, r: &mut Rd) {
         let want = vec![r.u()];
@@ -70,12 +91,13 @@ impl Fl {
 
 #[test]
 fn hsd_math_matches_c_build() {
-    let mut fl = Fl::default();
+    let mut fl = Fl { rebase: std::env::var_os("ORACLE_HSD_REBASE").is_some(), ..Fl::default() };
+    let mut rebased: Vec<String> = Vec::new();
     let (mut n_hm, mut n_spl, mut n_arc) = (0, 0, 0);
     for (ln, line) in DATA.lines().enumerate() {
         let mut it = line.split_whitespace();
         let tag = it.next().unwrap();
-        let mut r = Rd(it);
+        let mut r = Rd(it, Vec::new());
         match tag {
             "hm" => {
                 n_hm += 1;
@@ -163,6 +185,11 @@ fn hsd_math_matches_c_build() {
             t => panic!("unknown tag {t}"),
         }
         assert!(r.0.next().is_none(), "line {}: trailing fields", ln + 1);
+        rebased.push(format!("{tag} {}", r.1.join(" ")));
+    }
+    if let Some(p) = std::env::var_os("ORACLE_HSD_REBASE") {
+        std::fs::write(p, rebased.join("\n") + "\n").unwrap();
+        return;
     }
     assert!(n_hm > 1000 && n_spl > 1000 && n_arc > 10000);
     assert!(fl.failed == 0, "{} of {} checks differ {:?}:\n{}", fl.failed, fl.checks, fl.per, fl.msgs.join("\n"));

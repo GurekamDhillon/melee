@@ -514,7 +514,7 @@ pub unsafe fn grKongo_801D5340(gobj_id: i32) -> *mut HSD_GObj {
             (*gp).x1C_callback = (*callbacks).callback3;
         }
         if let Some(f) = (*callbacks).on_init {
-            f(gobj);
+            melee_core::referee_call_dyn!(f as usize, [R(gobj, "HSD_GObj")], v, f(gobj));
         }
         if (*callbacks).gobj_proc.is_some() {
             ext::HSD_GObj_SetupProc(gobj, (*callbacks).gobj_proc, 4);
@@ -960,13 +960,18 @@ pub unsafe extern "C" fn grKongo_801D6668(arg0: *mut HSD_GObj) {
     sp34.z = sp50.z;
     sp34.w = 1.0;
     HSD_JObjSetRotation(jobj, &sp34);
-    if (*gp).u.kongo.xD8 < sp5c.y {
-        (*gp).u.kongo.xD8 = sp5c.y;
+    // GC +0xD8 (the highest y the platform has reached) is one word in the C: grKongo_801D651C seeds it as `u.kongo2.xD8`
+    // and this function tracks it as `u.kongo.xD8`. Natively `u.kongo` widens its `u.taru.keep` pointer at +0x10, so
+    // `kongo.xD8` lands on +0x1C, the word of `kongo2.xDC` (the lowest z), while `kongo2.xD8` is +0x18: the max-y started
+    // at F32_MAX, the min-z store clobbered it, and the drop test below compared a z. One view, kongo2 (the spline's own,
+    // as for xC4 / xDC), as the C's single word.
+    if (*gp).u.kongo2.xD8 < sp5c.y {
+        (*gp).u.kongo2.xD8 = sp5c.y;
     }
     if (*gp).u.kongo2.xDC > sp5c.z {
         (*gp).u.kongo2.xDC = sp5c.z;
     }
-    if ((*gp).u.kongo.xD8 - sp44.y) < 5.0 && ((*gp).u.kongo.xD8 - sp5c.y) > 5.0 {
+    if ((*gp).u.kongo2.xD8 - sp44.y) < 5.0 && ((*gp).u.kongo2.xD8 - sp5c.y) > 5.0 {
         ext::Ground_801C5440(gp, 0, 0x5A550);
         ext::Ground_801C5630(gp, 0, 1.0 - (sp5c.z / (*gp).u.kongo2.xDC));
     }

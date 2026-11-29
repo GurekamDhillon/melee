@@ -88,7 +88,7 @@ struct SlpPlay {
     /// `--max-frames N`: stop after N engine ticks (benchmarks; the window closes at once).
     max_frames: Option<u64>,
     /// The present check (as retail_flow's PresentCheck, logged at exit): presents with a new frame, presents that
-    /// showed the previous one again, frames replaced before any present showed them, new frames under 40 draws.
+    /// showed the previous one again, (unused), new frames under 40 draws. Ticks never shown = ticks - fresh frames.
     pcheck: [u64; 4],
 }
 
@@ -150,9 +150,6 @@ impl SlpPlay {
         replay_frame();
         let alive = self.e.tick();
         if let Some(fr) = melee_engine::gxbridge::take_frame() {
-            if self.frame.is_some() {
-                self.pcheck[2] += 1;
-            }
             self.frame = Some(fr);
             self.packed = melee_engine::gxbridge::shim().gx.packed.take();
         }
@@ -178,7 +175,14 @@ impl SlpPlay {
 impl Drop for SlpPlay {
     fn drop(&mut self) {
         let c = self.pcheck;
-        log(&format!("present check: {} fresh frames, {} repeat presents, {} frames never shown, {} BLACK frames", c[0], c[1], c[2], c[3]));
+        let ticks = self.e.frames as u64;
+        log(&format!(
+            "present check: {ticks} engine ticks, {} fresh frames, {} repeat presents, {} ticks never shown, {} BLACK frames",
+            c[0],
+            c[1],
+            ticks.saturating_sub(c[0]),
+            c[3]
+        ));
     }
 }
 

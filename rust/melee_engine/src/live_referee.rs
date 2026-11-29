@@ -964,6 +964,18 @@ unsafe fn sync(s: &mut St) {
             Err(e) => once(&format!("gm_80479D58: {e}")),
         }
     }
+    // mnCharSel_804D6CF4 (.sbss, a CSS flag byte the Slippi inserts in grStadium_801D4548 read): the engine's byte in
+    // place (raw), found through mncharsel.rs's oracle table (the static is private to that TU)
+    {
+        static CSS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+        let p = *CSS.get_or_init(|| {
+            melee_modes::tu::mncharsel::oracle_globals().iter().find(|g| g.name == "mnCharSel_804D6CF4").map_or(0, |g| g.addr as usize)
+        });
+        if p != 0 {
+            sp.add_raw(0x804D_6CF4, p as *mut u8, 1);
+            s.synced.push((0x804D_6CF4, 1, "mnCharSel_804D6CF4"));
+        }
+    }
     // engine counters the fighter / item hit code reads and writes: native words in place (journaled)
     //  - ftColl's damage-log indices dmg_log0_idx / dmg_log1_idx (.sbss 0x804D6558 / 0x804D655C: ftColl_800765E0
     //    zeroes them, ftColl_80076ED8 appends, ftColl_8007AB48 / 8007AB80 / 8007BBCC read them);

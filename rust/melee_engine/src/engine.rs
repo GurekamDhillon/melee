@@ -218,6 +218,7 @@ impl Engine {
             }
         }
         Host::boot(disc, mem_size)?;
+        crate::heap24::install(); // MELEE_HEAP24: the 24 MB GameCube capacity check (off: nothing)
         // tag pairs (rust/mods/tag_fighter): MELEE_TAG_PARTNER="marth" (port 1) or "marth,sheik,,falco" (ports 1-4)
         if let Ok(v) = std::env::var("MELEE_TAG_PARTNER") {
             for (i, name) in v.split(',').take(4).enumerate() {

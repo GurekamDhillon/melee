@@ -20,6 +20,7 @@ pub mod gcdecode;
 pub mod hash;
 pub mod host_volume;
 pub mod heaptrace;
+pub mod heap24;
 pub mod modhook;
 pub mod pose;
 pub mod referee;

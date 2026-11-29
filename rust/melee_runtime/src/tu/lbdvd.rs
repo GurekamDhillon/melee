@@ -490,8 +490,10 @@ pub unsafe extern "C" fn lbDvd_CachePreloadedFile(index: i32) {
         if (*pe).size == 0 {
             (*pe).size = ext::lbFile_8001634C((*pe).entry_num as i32);
         }
-        (*pe).raw_data = ext::lbHeap_80015BD0((*pe).heap as i32, ((*pe).size + 31) & !31usize);
+        // MELEE_HEAP24: file bytes, and a GC-sized HSD_Archive record (melee_core::heap24)
+        (*pe).raw_data = { let _f = melee_core::heap24::FileScope::enter(); ext::lbHeap_80015BD0((*pe).heap as i32, ((*pe).size + 31) & !31usize) };
         if (*pe).r#type == 2 || (*pe).r#type == 3 || (*pe).r#type == 4 {
+            let _g = melee_core::heap24::GcSize::enter(core::mem::size_of::<HSD_Archive>(), <HSD_Archive as melee_core::gc::GcLayout>::GC_SIZE);
             (*pe).archive = ext::lbHeap_80015BD0((*pe).heap as i32, core::mem::size_of::<HSD_Archive>());
         }
         if (*pe).raw_data.is_null() {

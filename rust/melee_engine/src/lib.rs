@@ -9,6 +9,7 @@ macro_rules! eprintln {
 pub mod logq;
 pub mod nantrap;
 pub mod arena;
+pub mod heap24;
 pub mod asset;
 pub mod recheap;
 pub mod geno_host;

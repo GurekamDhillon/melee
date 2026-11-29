@@ -69,6 +69,11 @@ impl Gcm {
         Ok(Self { f: Some(f), fst, names, overlay: None, replaced: Default::default(), added: Default::default(), path: Some(path.to_string()) })
     }
 
+    /// The FST's size in bytes (the apploader loads it at the top of MEM1).
+    pub fn fst_len(&self) -> usize {
+        self.fst.len()
+    }
+
     /// A disc with only the root directory: for headless runs that load no files.
     pub fn empty() -> Self {
         let mut fst = vec![0u8; 12];

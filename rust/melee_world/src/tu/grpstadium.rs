@@ -2204,7 +2204,11 @@ pub unsafe extern "C" fn grStadium_801D4548(gobj: *mut HSD_GObj) {
     let temp_r31 = (*gobj).user_data as *mut Ground;
     let temp_f31 = ext::Ground_801C0498();
     let yp = yakumono_param;
-    if ext::gm_8018841C() != 0 {
+    // Slippi IngameCheckIfFrozen (C2 0x801D457C) replaces the `bl gm_8018841C`: r3 = training ? 1 : the frozen toggle,
+    // so a frozen stadium takes the `bne 0x801D4FD8` to the epilogue before the 0xF0 test and the case dispatch, and
+    // case 0's countdown (u.stadium.xD8) is never decremented. The older FreezePokemon (04 0x801D45FC) still runs
+    // case 0's decrement; that one is the Slippi_FrozenStadium test below.
+    if ext::gm_8018841C() != 0 || melee_core::codes::ps_freeze_at_entry() && ext::Slippi_FrozenStadium() != 0 {
         return;
     }
 

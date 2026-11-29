@@ -12,8 +12,7 @@
 //! order around each call.
 //!
 //! Undefined behaviour the C has and this port fixes to the value the oracle's build gives it:
-//! `fn_80166A8C` has no body outside MWERKS_GEKKO (falls off the end: returns 0.0 here and writes nothing, so
-//! `gm_80166378`'s zero-initialised `sp48_x` stays 0), `gm_801623A4` falls off the end (returns 0), and
+//! `gm_801623A4` falls off the end (returns 0), and
 //! `gm_801647F8`'s search for the terminator 0x148 (which the table never holds) runs off the table's end
 //! (returns 0x148 here).
 #![allow(unused_variables, unused_parens, unused_comparisons, unused_unsafe, unused_mut)]
@@ -2293,10 +2292,18 @@ pub unsafe fn fn_801661E0(arg0: *mut MatchEnd) -> i32 {
     arg0 as usize as i32
 }
 
-/// `fn_80166A8C` is only compiled under MWERKS_GEKKO (`psq_st`); the PC build's version falls off the end.
-pub unsafe fn fn_80166A8C(_src: *mut Vec3, _dst: *mut Vec3) -> f32 {
+/// `fn_80166A8C`: `psq_st x, 0(dst), 1, qr3` and return x. The retail DOL's `main` sets GQR3 to 0x00050005
+/// (OSInitFastCast: u16, scale 0), so the store is Dolphin's Helper_Quantize for u16: x clamped to [0, 65535] and
+/// truncated (a NaN stores 0), two bytes at dst. `gm_80166378` reads them back as `*(u16*)&sp48_x` (MatchPlayerData.xE,
+/// the VS coin reward that gm_801688AC sums for gm_8016247C). The PC build compiled no body here (the asm is
+/// MWERKS_GEKKO only) and left xE 0: the live referee's gm_8016C5C0 / 8016C6C0 / 8016C75C checks showed retail's
+/// nonzero xE (notes/referee.md 10.11). The C oracle (tests/tu_gm_1601.rs) keeps the old zero.
+pub unsafe fn fn_80166A8C(src: *mut Vec3, dst: *mut Vec3) -> f32 {
     melee_core::ct!("fn_80166A8C");
-    0.0
+    let x = (*src).x;
+    let v = if x < 0.0 { 0.0 } else if 65535.0 < x { 65535.0 } else { x };
+    *(dst as *mut u16) = if v.is_nan() { 0 } else { v as u16 };
+    x
 }
 
 pub unsafe fn gm_80166378(arg0_raw: *mut MatchEnd) {
@@ -2336,7 +2343,7 @@ pub unsafe fn gm_80166378(arg0_raw: *mut MatchEnd) {
             sp48_y = a * (cnt as f32 * ext::fn_8016B5B0());
             let _ = sp48_y;
             fn_80166A8C(addr_of_mut!(sp48_y) as *mut Vec3, addr_of_mut!(sp48_x) as *mut Vec3);
-            (*arg0).player_standings[iu].xE = sp48_x.to_bits() as u16;
+            (*arg0).player_standings[iu].xE = *(addr_of_mut!(sp48_x) as *const u16);
             let b = 100.0f32;
             (*arg0).player_standings[iu].x34 = melee_core::ppc::fctiwz_f32(b * ext::pl_80040948(i)) as i8 as u8;
             (*arg0).player_standings[iu].x38 = ext::pl_80040900(i) as u32;

@@ -504,6 +504,15 @@ fn gm_1601_matches_c() {
                 m::lbl_804D659A = (rnd() % 5) as u16;
                 setup(g, k);
                 let ret = tu_gm_1601_ops::run_op(op);
+                if op == 149 {
+                    // KNOWN C-STUB DIFFERENCE (excused, not a pass on xE): gm_80166378's fn_80166A8C has no body in
+                    // the C build (its psq_st is MWERKS_GEKKO only), so the C oracle leaves MatchPlayerData.xE 0; the
+                    // port stores the console's u16-quantized value (GQR3, the referee's gm_8016C5C0 checks;
+                    // notes/referee.md 10.11). Nothing after it in gm_80166378 reads xE, so the rest is compared.
+                    for p in (*addr_of_mut!(ME)).player_standings.iter_mut() {
+                        p.xE = 0;
+                    }
+                }
                 c.line(op, k, ret, state_hash(g));
             }
         }

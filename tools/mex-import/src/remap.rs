@@ -186,7 +186,7 @@ impl Layouts {
                     // the running function's accesses name, referee_mv_views.rs); its default member is not the
                     // live state's, so without a name the scalar words stay on the word mapping
                     // SAFETY: `obj` is the union's native address (locate_at's contract); f.nat is inside it.
-                    let named = obj.is_some_and(|o| self.union_pick.and_then(|p| p(m, off - f.gc, unsafe { o.add(f.nat) })).is_some());
+                    let named = obj.is_some_and(|o| self.union_pick.and_then(|p| p(m, off - f.gc, unsafe { o.add(f.nat) })).is_some_and(|m2| self.covers(m, off - f.gc, m2)));
                     if matches!(l, Loc::Ptr(..)) || ((m != "ftCommon_MotionVars" || named) && matches!(l, Loc::Byte(_) | Loc::Bool(_))) {
                         return l;
                     }
@@ -237,10 +237,10 @@ impl Layouts {
                 // SAFETY: `obj` points at a live native `rec` inside its owner (locate_at's contract).
                 (t.2)(unsafe { (o.sub(t.1) as *const i32).read_unaligned() })
             });
-            if let Some(m) = m {
-                if let Some(i) = fields.iter().filter(|f| off >= f.gc && off < f.gc + f.ty.gc.max(1)).position(|f| matches!(f.ty.kind, Kind::Rec(r) if r == m)) {
-                    pick = i;
-                }
+            // a named member that does not reach `off` (ftCommon_MotionVars_damage is 0x1C bytes) names nothing here
+            let named = m.and_then(|m| fields.iter().filter(|f| off >= f.gc && off < f.gc + f.ty.gc.max(1)).position(|f| matches!(f.ty.kind, Kind::Rec(r) if r == m)));
+            if let Some(i) = named {
+                pick = i;
             } else if self.union_pick.is_some() {
                 // A union the host cannot name (a kind's per-state MotionVars, ftCaptain_MotionVars: specials.grav,
                 // a float, then specialhi.x0 / bitfield byte x2): the first member whose leaf at `off` is as wide as
@@ -260,6 +260,11 @@ impl Layouts {
             Some(f) => self.ty_locate(f.ty, off - f.gc, f.nat, obj),
             None => Loc::Pad,
         }
+    }
+
+    /// Whether union `rec`'s member of record `member` covers GC byte `off`.
+    fn covers(&self, rec: &str, off: u32, member: &str) -> bool {
+        self.by_name.get(rec).is_some_and(|&(_, fields)| fields.iter().any(|f| off >= f.gc && off < f.gc + f.ty.gc.max(1) && matches!(f.ty.kind, Kind::Rec(r) if r == member)))
     }
 
     /// GC width of the scalar leaf at GC byte `rel` of `ty` (the first member of a nested union).

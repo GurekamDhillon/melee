@@ -1662,12 +1662,32 @@ fn gc_of(s: &mut St, rec: &'static str, nat: usize) -> Option<u32> {
 
 /// The retail function a native code pointer stands for: the bridge's callback entry, or the Rust fn of that name
 /// (its symbol's last path segment; the TU ports carry the retail names).
-fn code_name(p: usize) -> Option<String> {
+fn code_name(s: &St, p: usize) -> Option<String> {
     if p == 0 {
         return None;
     }
     if let Some(n) = crate::mex_bridge::gobj_fn_name(p) {
         return Some(n.to_string());
+    }
+    // a retail code address with no bridge entry (a TU-local callback, ftCo_80092E50) is stored as the native address
+    // of its bytes in the guest image: back to the guest address, then to the retail function that starts there
+    for r in &s.space.regions {
+        let (a, n) = match &r.backing {
+            mex_import::remap::Backing::Bytes(b) => (b.as_ptr() as usize, b.len()),
+            mex_import::remap::Backing::Raw { ptr } => (*ptr as usize, r.size as usize),
+            _ => continue,
+        };
+        if p >= a && p < a + n {
+            let g = r.base + (p - a) as u32;
+            return func_at(s, g).filter(|f| f.addr == g).map(|f| f.name.clone());
+        }
+    }
+    for r in &s.img {
+        let a = r.bytes.as_ptr() as usize;
+        if p >= a && p < a + r.bytes.len() {
+            let g = r.base + (p - a) as u32;
+            return func_at(s, g).filter(|f| f.addr == g).map(|f| f.name.clone());
+        }
     }
     // the symbol table names the fn the pointer starts (no debuginfo in the referee builds: a symtab hit has no
     // address to compare); only a name equal to the retail side's counts, so a data pointer never passes
@@ -1774,9 +1794,11 @@ fn post(_t: usize, ret: Ret) {
             }
         }
         if rv != ru {
-            let (a, b) = (code_name(usize::from_le_bytes(rv)), code_name(usize::from_le_bytes(ru)));
+            let (a, b) = (code_name(s, usize::from_le_bytes(rv)), code_name(s, usize::from_le_bytes(ru)));
             if a.is_some() && a == b {
                 same_fn.extend(i..i + n);
+            } else if std::env::var_os("MELEE_REFEREE_FNLOG").is_some() {
+                eprintln!("livereferee: word {p8:#x}: retail {:#x} {a:?} rust {:#x} {b:?}", usize::from_le_bytes(rv), usize::from_le_bytes(ru));
             }
         }
         i += n;

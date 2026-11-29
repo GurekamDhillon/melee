@@ -356,21 +356,14 @@ unsafe fn fast_matrix(j:*mut HSD_JObj,clear_dirty:bool)->bool{
     // A dirty parent is set up first, as make_matrix's setup_matrix(parent) does at the same point; it then reads
     // clean, so this joint still takes the two-node path instead of snapshotting its whole skeleton (most of a Temple tick).
     if !par.is_null()&&raw_dirty(par){native_setup_sub(par);if raw_dirty(par){return false;}}
-    let p=[j,par];let n=if par.is_null(){1}else{2};
-    let mut t=NativeTree{nodes:std::vec::Vec::with_capacity(n)};
-    for (k,&x) in p[..n].iter().enumerate(){
-        let id=t.alloc();let o=t.get_mut(id);
-        if k==0&&n==2{o.parent=Some(JObjId(1));}
-        o.flags=(*x).flags;o.scale=vid((*x).scale);o.translate=vid((*x).translate);
-        o.rotate=crate::mtx::Quaternion{x:(*x).rotate.x,y:(*x).rotate.y,z:(*x).rotate.z,w:(*x).rotate.w};o.mtx=(*x).mtx;
-        o.scl=(*x).scl.as_ref().map(|s|vid(*s));
-    }
-    let mut h:NativeHost=(p[..n].to_vec(),vec![]);
-    t.make_matrix(&mut h,JObjId(0));
-    let o=t.get(JObjId(0));
-    (*j).flags=if clear_dirty{o.flags&!JOBJ_MTX_DIRTY}else{o.flags};
-    (*j).mtx=o.mtx;
-    match o.scl {Some(s)=>{if (*j).scl.is_null(){(*j).scl=Box::into_raw(Box::new(native_vec(s)));}else{*(*j).scl=native_vec(s);}},None=>{if !(*j).scl.is_null(){ext::HSD_VecFree((*j).scl.cast());(*j).scl=null_mut();}}}
+    // The two-node make_matrix (joint + clean parent: no robj, IK or aobj target, so the host is never called), as
+    // the tree's own math without building a tree: no allocation per joint setup (efficiency.md section 8, rows 2-3).
+    let rot=crate::mtx::Quaternion{x:(*j).rotate.x,y:(*j).rotate.y,z:(*j).rotate.z,w:(*j).rotate.w};
+    let pinfo=if par.is_null(){None}else{Some((vid((*par).scale),(*par).mtx,(*par).scl.as_ref().map(|s|vid(*s))))};
+    let (m,scl)=crate::jobj::make_matrix_local((*j).flags,&vid((*j).scale),&rot,&vid((*j).translate),pinfo.as_ref().map(|(s,m,c)|(s,m,*c)));
+    (*j).flags=if clear_dirty{(*j).flags&!JOBJ_MTX_DIRTY}else{(*j).flags};
+    (*j).mtx=m;
+    match scl {Some(s)=>{if (*j).scl.is_null(){(*j).scl=Box::into_raw(Box::new(native_vec(s)));}else{*(*j).scl=native_vec(s);}},None=>{if !(*j).scl.is_null(){ext::HSD_VecFree((*j).scl.cast());(*j).scl=null_mut();}}}
     true
 }
 unsafe fn flush(t:&NativeTree,p:&[*mut HSD_JObj]){

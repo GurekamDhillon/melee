@@ -138,6 +138,16 @@ Results:
 | ftleaf_ref | not run (cargo stopped at ft0df) | pass; 34 excused |
 | ftdmgfall_ref | failed (triage.md) | fails; 2,084 excused. The 51 left have no NaN input and no invalid op: op 1 `calc_shift` (11), op 2 (7), op 6 (33, a missing hook call). These are pre-existing engine-vs-C differences, not NaN ones, and are left for a fighter lane |
 
+### Regression and gate
+
+- Full regression set: 1,593 rows of `regress.tsv` (`hard_desync_sweep.sh`, JOBS=8, run on the desktop at 72beb7c36).
+  Compared with the 625161283 rows: 0 changed fields across status / first_divergence / first_hard. The 5 hard
+  desyncs are the known ones.
+- `cargo check -p melee --features real-net`: OK.
+- `RELEASE=1 gate.sh` at 7fb9c93fb (laptop): every correctness check OK. Goldens 1801/1801/3601/3601, synctest 0
+  mismatches, audio, sfx, baselines, logic lint. Semantics lint (no nightly toolchain) and snapguard (a loaded laptop) fail
+  there as they always do.
+
 ## 5. How to rerun
 
 ```

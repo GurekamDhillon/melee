@@ -149,6 +149,7 @@ fn ABS(x: f32) -> f32 {
 /// `HSD_JObjSetupMatrix` (baselib/jobj.h, static inline)
 #[inline]
 unsafe fn HSD_JObjSetupMatrix(jobj: *mut HSD_JObj) {
+    melee_core::referee_native!(HSD_JObjSetupMatrix, [R(jobj, "HSD_JObj")], v, HSD_JObjSetupMatrix(jobj)); // referee: entry hook (gen_entry_hooks.py)
     if jobj.is_null() || !HSD_JObjMtxIsDirty(jobj) {
         return;
     }

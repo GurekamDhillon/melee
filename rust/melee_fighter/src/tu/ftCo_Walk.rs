@@ -61,6 +61,7 @@ pub mod ext {
 
 pub fn ftCo_Walk_CheckInput(g: G) -> bool {
     melee_core::ct!("ftCo_Walk_CheckInput");
+    melee_core::referee_native!(ftCo_Walk_CheckInput, [R(g, "HSD_GObj")], i, ftCo_Walk_CheckInput(g)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ftWalkCommon_800DFC70(g) {
         ftCo_Walk_Enter(g, 0.0);
         return true;
@@ -70,6 +71,7 @@ pub fn ftCo_Walk_CheckInput(g: G) -> bool {
 
 pub fn ftCo_Walk_CheckInput_Ottotto(g: G) -> bool {
     melee_core::ct!("ftCo_Walk_CheckInput_Ottotto");
+    melee_core::referee_native!(ftCo_Walk_CheckInput_Ottotto, [R(g, "HSD_GObj")], i, ftCo_Walk_CheckInput_Ottotto(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.input.lstick[0].x * f.facing_dir >= crate::hooks::common_data().teeter_walk_threshold && ext::ftWalkCommon_800DFC70(g) {
         ftCo_Walk_Enter(g, 0.0);
@@ -80,6 +82,7 @@ pub fn ftCo_Walk_CheckInput_Ottotto(g: G) -> bool {
 
 pub fn ftCo_Walk_Enter(g: G, arg8: f32) {
     melee_core::ct!("ftCo_Walk_Enter");
+    melee_core::referee_native!(ftCo_Walk_Enter, [R(g, "HSD_GObj"), F(arg8)], v, ftCo_Walk_Enter(g, arg8)); // referee: entry hook (gen_entry_hooks.py)
     // mod host site (hooks-v1 0x800C9528, melee_core::modhook): one None check when no mod hooks it
     melee_core::mod_hook!(0x800C9528, [melee_core::modhook::Arg::Fighter(g as _), melee_core::modhook::Arg::F32(arg8)], ftCo_Walk_Enter__orig(g, arg8));
     #[allow(unused_unsafe)] unsafe { ftCo_Walk_Enter__orig(g, arg8) }

@@ -188,6 +188,7 @@ pub unsafe extern "C" fn itDrMarioPill_802C061C(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn itDrMarioPill_Appeal_Spawn(parent_gobj: *mut HSD_GObj, pos: *mut Vec3, arg2: i32, kind: ItemKind, facing_dir: f32) -> *mut HSD_GObj {
     core::hint::black_box(0x68CC08FBu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDrMarioPill_Appeal_Spawn");
+    melee_core::referee_native!(itDrMarioPill_Appeal_Spawn, [R(parent_gobj, "HSD_GObj"), P(pos, 12), I(arg2), I(kind), F(facing_dir)], p, itDrMarioPill_Appeal_Spawn(parent_gobj, pos, arg2, kind, facing_dir)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
     spawn.kind = kind;
     Item_InitSpawnPositionFromParent(&mut spawn, parent_gobj, pos);
@@ -222,6 +223,7 @@ pub unsafe extern "C" fn itDrMarioPill_Appeal_Spawn(parent_gobj: *mut HSD_GObj, 
 pub unsafe extern "C" fn itDrMarioPill_802C09C4(parent_gobj: *mut HSD_GObj, pos: *mut Vec3, arg2: i32, kind: ItemKind, msid: i32, part: Fighter_Part, facing_dir: f32) -> *mut HSD_GObj {
     core::hint::black_box(0xE7D98497u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itDrMarioPill_802C09C4");
+    melee_core::referee_native!(itDrMarioPill_802C09C4, [R(parent_gobj, "HSD_GObj"), P(pos, 12), I(arg2), I(kind), I(msid), I(part), F(facing_dir)], p, itDrMarioPill_802C09C4(parent_gobj, pos, arg2, kind, msid, part, facing_dir)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
     spawn.kind = kind;
     Item_InitSpawnPositionFromParent(&mut spawn, parent_gobj, pos);

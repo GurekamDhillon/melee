@@ -70,6 +70,7 @@ const MF_WAIT: u32 = (Ft_MF_SkipModel | Ft_MF_SkipMatAnim | Ft_MF_SkipNametagVis
 
 /// static inline `HSD_JObjSetupMatrix` (baselib/jobj.h).
 fn HSD_JObjSetupMatrix(j: *mut HSD_JObj) {
+    melee_core::referee_native!(HSD_JObjSetupMatrix, [R(j, "HSD_JObj")], v, HSD_JObjSetupMatrix(j)); // referee: entry hook (gen_entry_hooks.py)
     if j.is_null() || !melee_types::inline::HSD_JObjMtxIsDirty(unsafe { &*j }) {
         return;
     }
@@ -84,6 +85,7 @@ fn hip_joint(g: G) -> *mut HSD_JObj {
 /// `ftCo_80097570`: true = the hip faces up.
 pub fn ftCo_80097570(g: G) -> bool {
     melee_core::ct!("ftCo_80097570");
+    melee_core::referee_native!(ftCo_80097570, [R(g, "HSD_GObj")], i, ftCo_80097570(g)); // referee: entry hook (gen_entry_hooks.py)
     let jobj = hip_joint(g);
     HSD_JObjSetupMatrix(jobj);
     let m = unsafe { &(*jobj).mtx };
@@ -116,6 +118,7 @@ pub fn ftCo_800976A4_inline(f: &Fighter, dist: &mut f32) {
 /// static `ftCo_800976A4`: landing effect, sounds and quake.
 pub fn ftCo_800976A4(g: G) {
     melee_core::ct!("ftCo_800976A4");
+    melee_core::referee_native!(ftCo_800976A4, [R(g, "HSD_GObj")], v, ftCo_800976A4(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let vel_x = f.self_vel.x + f.x8c_kb_vel.x;
     let vel_y = f.self_vel.y + f.x8c_kb_vel.y;
@@ -163,6 +166,7 @@ fn spawn_406(g: G, param: &mut f32) {
 
 pub fn ftCo_800978D4(g: G) {
     melee_core::ct!("ftCo_800978D4");
+    melee_core::referee_native!(ftCo_800978D4, [R(g, "HSD_GObj")], v, ftCo_800978D4(g)); // referee: entry hook (gen_entry_hooks.py)
     let mut param = 0.0f32;
     ftCo_800978D4_inline(g, &mut param);
 }
@@ -170,6 +174,7 @@ pub fn ftCo_800978D4(g: G) {
 /// static `ftCo_8009794C`.
 pub fn ftCo_8009794C(g: G) {
     melee_core::ct!("ftCo_8009794C");
+    melee_core::referee_native!(ftCo_8009794C, [R(g, "HSD_GObj")], v, ftCo_8009794C(g)); // referee: entry hook (gen_entry_hooks.py)
     if fp(g).ground_or_air == GA_Air {
         ext::ftCommon_8007D7FC(fp(g));
     }
@@ -196,6 +201,7 @@ fn abs_c(x: f32) -> f32 {
 /// static `ftCo_80097AF4`: the Sandbag's bounce.
 pub fn ftCo_80097AF4(g: G) {
     melee_core::ct!("ftCo_80097AF4");
+    melee_core::referee_native!(ftCo_80097AF4, [R(g, "HSD_GObj")], v, ftCo_80097AF4(g)); // referee: entry hook (gen_entry_hooks.py)
     let jobj = hip_joint(g);
     HSD_JObjSetupMatrix(jobj);
     let m = unsafe { &(*jobj).mtx };
@@ -245,12 +251,14 @@ pub fn inlineA1(g: G) {
 
 pub fn ftCo_80097D40(g: G) {
     melee_core::ct!("ftCo_80097D40");
+    melee_core::referee_native!(ftCo_80097D40, [R(g, "HSD_GObj")], v, ftCo_80097D40(g)); // referee: entry hook (gen_entry_hooks.py)
     inlineA1(g);
     unsafe { fp(g).mv.co.downspot.x4 = 0 };
 }
 
 pub fn ftCo_80097D88(g: G) {
     melee_core::ct!("ftCo_80097D88");
+    melee_core::referee_native!(ftCo_80097D88, [R(g, "HSD_GObj")], v, ftCo_80097D88(g)); // referee: entry hook (gen_entry_hooks.py)
     inlineA1(g);
 }
 
@@ -286,6 +294,7 @@ pub fn ftCo_DownBound_Coll(g: G) {
 
 pub fn ftCo_80097E8C(g: G) {
     melee_core::ct!("ftCo_80097E8C");
+    melee_core::referee_native!(ftCo_80097E8C, [R(g, "HSD_GObj")], v, ftCo_80097E8C(g)); // referee: entry hook (gen_entry_hooks.py)
     if fp(g).ground_or_air == GA_Air {
         ext::ftCommon_8007D7FC(fp(g));
     }
@@ -303,6 +312,7 @@ pub fn ftCo_80097E8C(g: G) {
 
 pub fn ftCo_80097F38(g: G) {
     melee_core::ct!("ftCo_80097F38");
+    melee_core::referee_native!(ftCo_80097F38, [R(g, "HSD_GObj")], v, ftCo_80097F38(g)); // referee: entry hook (gen_entry_hooks.py)
     let msid = if fp(g).motion_id == ftCo_MS_DownDamageU as _ { ftCo_MS_DownWaitU } else { ftCo_MS_DownWaitD };
     ext::Fighter_ChangeMotionState(g, msid as i32, MF_WAIT, 0.0, 1.0, 0.0, core::ptr::null_mut());
     ext::ftAnim_8006EBA4(g);

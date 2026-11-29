@@ -332,6 +332,7 @@ pub unsafe fn inlineA1() -> *mut lb_80011A50_t {
 }
 pub unsafe fn lb_800100B0(arg0: *mut lb_80011A50_t, _arg1: f32) -> *mut lb_80011A50_t {
     melee_core::ct!("lb_800100B0");
+    melee_core::referee_native!(lb_800100B0, [R(arg0, "lb_80011A50_t"), F(_arg1)], p, lb_800100B0(arg0, _arg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut ret = inlineA0();
     if ret.is_null() {
         ret = inlineA1();
@@ -378,7 +379,11 @@ pub unsafe fn lb_800101C8(arg0: *mut Vec, arg1: *mut Vec) -> f32 {
     }
     ext::lbVector_Normalize(arg1)
 }
-pub unsafe fn lb_800103B8(a: *mut Vec, b: *mut Vec) -> f32 { melee_core::ct!("lb_800103B8"); lb_800101C8(a, b) }
+pub unsafe fn lb_800103B8(a: *mut Vec, b: *mut Vec) -> f32 {
+    melee_core::ct!("lb_800103B8");
+    melee_core::referee_native!(lb_800103B8, [P(a, 12), P(b, 12)], f, lb_800103B8(a, b)); // referee: entry hook (gen_entry_hooks.py)
+    lb_800101C8(a, b)
+}
 pub unsafe fn lb_800103D8(vec: *mut Vec, x0: f32, x1: f32, x2: f32, x3: f32, offset: f32) -> bool {
     melee_core::ct!("lb_800103D8");
     melee_core::referee_native!(lb_800103D8, [P(vec, 12), F(x0), F(x1), F(x2), F(x3), F(offset)], i, lb_800103D8(vec, x0, x1, x2, x3, offset)); // referee: entry hook (gen_entry_hooks.py)
@@ -881,10 +886,15 @@ pub unsafe fn lb_800119DC(arg0: *mut Vec, arg1: i32, arg2: f32, arg3: f32, arg4:
 }
 pub unsafe fn lb_80011A50(arg0: *mut Vec, arg1: i32, arg2: f32, arg3: f32, arg4: f32, arg5: f32, arg6: f32, arg7: f32, arg8: f32) -> *mut lb_80011A50_t {
     melee_core::ct!("lb_80011A50");
+    melee_core::referee_native!(lb_80011A50, [P(arg0, 12), I(arg1), F(arg2), F(arg3), F(arg4), F(arg5), F(arg6), F(arg7), F(arg8)], p, lb_80011A50(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8)); // referee: entry hook (gen_entry_hooks.py)
     let mut e: lb_80011A50_t = core::mem::zeroed();
     e.x0 = 1; e.x1 = 0; e.x4 = *arg0;
     e.unk_scale = arg2; e.x24 = arg3; e.unk_count0 = arg1; e.unk_angle_float = arg4;
     e.x10 = arg5; e.x14 = arg6; e.x18 = arg7; e.x1C = arg8;
     lb_800100B0(&mut e, arg2)
 }
-pub unsafe fn lb_80011ABC() -> i32 { melee_core::ct!("lb_80011ABC"); lb_804D63B4 }
+pub unsafe fn lb_80011ABC() -> i32 {
+    melee_core::ct!("lb_80011ABC");
+    melee_core::referee_native!(lb_80011ABC, [], i, lb_80011ABC()); // referee: entry hook (gen_entry_hooks.py)
+    lb_804D63B4
+}

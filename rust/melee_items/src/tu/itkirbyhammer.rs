@@ -151,6 +151,7 @@ pub unsafe extern "C" fn setupHammerParticles(parent: *mut HSD_GObj, item_gobj: 
 pub unsafe extern "C" fn it_802ADC54(parent: *mut HSD_GObj, pos: *mut Vec, sfx: Fighter_Part, vars: u32, dir: f32) -> *mut Item_GObj {
     core::hint::black_box(0xE63EDB32u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802ADC54");
+    melee_core::referee_native!(it_802ADC54, [R(parent, "HSD_GObj"), P(pos, 12), I(sfx), I(vars), F(dir)], p, it_802ADC54(parent, pos, sfx, vars, dir)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
     spawn.kind = It_Kind_Kirby_Hammer;
     spawn.prev_pos = *pos;

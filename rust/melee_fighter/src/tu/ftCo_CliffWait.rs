@@ -45,6 +45,7 @@ pub mod ext {
 
 pub fn ftCo_8009A804(g: G) {
     melee_core::ct!("ftCo_8009A804");
+    melee_core::referee_native!(ftCo_8009A804, [R(g, "HSD_GObj")], v, ftCo_8009A804(g)); // referee: entry hook (gen_entry_hooks.py)
     ext::Fighter_ChangeMotionState(g, ftCo_MS_CliffWait as i32, Ft_MF_SkipNametagVis as u32, 0.0, 1.0, 0.0, core::ptr::null_mut());
     let f = fp(g);
     ext::ftCommon_8007E2F4(f, 511);
@@ -94,6 +95,7 @@ pub fn ftCo_CliffWait_Coll(g: G) {
 /// static `ftCo_8009A9AC`.
 pub fn ftCo_8009A9AC(g: G) -> bool {
     melee_core::ct!("ftCo_8009A9AC");
+    melee_core::referee_native!(ftCo_8009A9AC, [R(g, "HSD_GObj")], i, ftCo_8009A9AC(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if unsafe { f.mv.co.cliff.x4 } <= 0.0 {
         f.x2064_ledgeCooldown = cd().ledge_cooldown;

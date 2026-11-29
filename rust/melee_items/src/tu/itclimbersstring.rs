@@ -168,6 +168,7 @@ spawn_inl!();
 /// `HSD_JObjSetupMatrix` (jobj.h, static inline).
 #[inline]
 unsafe fn HSD_JObjSetupMatrix(jobj: *mut HSD_JObj) {
+    melee_core::referee_native!(HSD_JObjSetupMatrix, [R(jobj, "HSD_JObj")], v, HSD_JObjSetupMatrix(jobj)); // referee: entry hook (gen_entry_hooks.py)
     if jobj.is_null() || !HSD_JObjMtxIsDirty(jobj) {
         return;
     }
@@ -267,6 +268,7 @@ pub unsafe fn it_802C248C_joint28(ip: *mut Item) -> *mut HSD_Joint {
 /// from the owner's hand joint `jobj`. Returns the tail link's gobj's hsd_obj, or NULL.
 pub unsafe fn it_802C248C(ip: *mut Item, jobj: *mut HSD_JObj) -> *mut HSD_GObj {
     melee_core::ct!("it_802C248C");
+    melee_core::referee_native!(it_802C248C, [R(ip, "Item"), R(jobj, "HSD_JObj")], p, it_802C248C(ip, jobj)); // referee: entry hook (gen_entry_hooks.py)
     let attrs = sa::<itClimbersStringAttributes>(ip);
     let mut prev_link: *mut ItemLink = null_mut();
     let mut head_link: *mut ItemLink = null_mut();
@@ -382,6 +384,7 @@ pub unsafe extern "C" fn it_802C2750(gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn it_802C27D4(owner: *mut HSD_GObj, pos: *mut Vec3, _msid: i32, dir: f32) -> *mut HSD_GObj {
     core::hint::black_box(0x9EB4EF6Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C27D4");
+    melee_core::referee_native!(it_802C27D4, [R(owner, "HSD_GObj"), P(pos, 12), I(_msid), F(dir)], p, it_802C27D4(owner, pos, _msid, dir)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fighter_of(owner);
     let mut spawn: SpawnItem = core::mem::zeroed();
     spawn.kind = It_Kind_IceClimber_GumStrings;

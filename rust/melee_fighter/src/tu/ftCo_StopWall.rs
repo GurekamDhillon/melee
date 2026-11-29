@@ -44,6 +44,7 @@ pub mod ext {
 
 pub fn ftCo_8009EDA4(g: G) -> bool {
     melee_core::ct!("ftCo_8009EDA4");
+    melee_core::referee_native!(ftCo_8009EDA4, [R(g, "HSD_GObj")], i, ftCo_8009EDA4(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let env = f.coll_data.env_flags;
     if (f.facing_dir == -1.0 && env & Collide_RightWallHug as i32 != 0)
@@ -60,6 +61,7 @@ pub fn ftCo_8009EDA4(g: G) -> bool {
 /// static `ftCo_8009EE30`.
 pub fn ftCo_8009EE30(g: G) {
     melee_core::ct!("ftCo_8009EE30");
+    melee_core::referee_native!(ftCo_8009EE30, [R(g, "HSD_GObj")], v, ftCo_8009EE30(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let coll = &f.coll_data;
     let mut vec = if coll.env_flags & Collide_RightWallMask as i32 != 0 {

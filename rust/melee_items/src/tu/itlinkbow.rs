@@ -72,6 +72,7 @@ static it_803F6F24: [i32; 7] = [3, 4, 5, 0, 1, 2, 6];
 
 pub unsafe fn it_802AF1A4(facing_dir: f32, owner_gobj: *mut Fighter_GObj, vec: *mut Vec3, arg3: Fighter_Part, arg4: i32) -> *mut HSD_GObj {
     melee_core::ct!("it_802AF1A4");
+    melee_core::referee_native!(it_802AF1A4, [F(facing_dir), R(owner_gobj, "HSD_GObj"), P(vec, 12), I(arg3), I(arg4)], p, it_802AF1A4(facing_dir, owner_gobj, vec, arg3, arg4)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
     spawn.kind = arg4;
     Item_InitSpawnPosition(&mut spawn, vec, true);

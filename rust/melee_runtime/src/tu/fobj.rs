@@ -266,6 +266,7 @@ unsafe fn parsePackInfo(adp: *mut *mut u8) -> u32 {
 
 /// `FObjLaunchKeyData` (static).
 unsafe fn FObjLaunchKeyData(fobj: *mut HSD_FObj) {
+    melee_core::referee_native!(FObjLaunchKeyData, [R(fobj, "HSD_FObj")], v, FObjLaunchKeyData(fobj)); // referee: entry hook (gen_entry_hooks.py)
     if (*fobj).flags & 0x40 != 0 {
         (*fobj).op_intrp = (*fobj).op;
         (*fobj).flags &= !0x40;

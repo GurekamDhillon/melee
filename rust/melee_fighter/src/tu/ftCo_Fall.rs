@@ -86,6 +86,7 @@ pub fn ftCo_Fall_inline(g: G) -> bool {
 
 pub fn ftCo_Fall_Enter(g: G) {
     melee_core::ct!("ftCo_Fall_Enter");
+    melee_core::referee_native!(ftCo_Fall_Enter, [R(g, "HSD_GObj")], v, ftCo_Fall_Enter(g)); // referee: entry hook (gen_entry_hooks.py)
     // mod host site (hooks-v1 0x800CC730, melee_core::modhook): one None check when no mod hooks it
     melee_core::mod_hook!(0x800CC730, [melee_core::modhook::Arg::Fighter(g as _)], ftCo_Fall_Enter__orig(g));
     #[allow(unused_unsafe)] unsafe { ftCo_Fall_Enter__orig(g) }
@@ -116,6 +117,7 @@ fn ftCo_Fall_Enter__orig(g: G) {
 
 pub fn ftCo_Fall_Enter_YoshiEgg(g: G) {
     melee_core::ct!("ftCo_Fall_Enter_YoshiEgg");
+    melee_core::referee_native!(ftCo_Fall_Enter_YoshiEgg, [R(g, "HSD_GObj")], v, ftCo_Fall_Enter_YoshiEgg(g)); // referee: entry hook (gen_entry_hooks.py)
     if !ftCo_Fall_inline(g) {
         ext::Fighter_ChangeMotionState(g, ftCo_MS_Fall, Ft_MF_Unk06, 0.0, 1.0, -1.0, core::ptr::null_mut());
         let f = fp(g);
@@ -128,11 +130,13 @@ pub fn ftCo_Fall_Enter_YoshiEgg(g: G) {
 
 pub fn ftCo_Fall_Enter_YoshiEgg_Kirby(g: G) {
     melee_core::ct!("ftCo_Fall_Enter_YoshiEgg_Kirby");
+    melee_core::referee_native!(ftCo_Fall_Enter_YoshiEgg_Kirby, [R(g, "HSD_GObj")], v, ftCo_Fall_Enter_YoshiEgg_Kirby(g)); // referee: entry hook (gen_entry_hooks.py)
     ftCo_Fall_Enter_YoshiEgg(g);
 }
 
 pub fn ftCo_800CC988(g: G, arg1: f32) {
     melee_core::ct!("ftCo_800CC988");
+    melee_core::referee_native!(ftCo_800CC988, [R(g, "HSD_GObj"), F(arg1)], v, ftCo_800CC988(g, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if arg1 != 0.0 {
         ext::HSD_JObjAnimAll(fp(g).x8AC_animSkeleton);
         if arg1 != 1.0 {
@@ -155,6 +159,7 @@ pub fn ftCo_Fall_Anim(g: G) {
 
 pub fn ftCo_Fall_IASA_Inner(g: G) -> bool {
     melee_core::ct!("ftCo_Fall_IASA_Inner");
+    melee_core::referee_native!(ftCo_Fall_IASA_Inner, [R(g, "HSD_GObj")], i, ftCo_Fall_IASA_Inner(g)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftCo_SpecialAir_CheckInput(g)
         || ext::ftCo_80095328(g, core::ptr::null_mut())
         || ext::ftCo_800D7100(g)
@@ -171,6 +176,7 @@ pub fn ftCo_Fall_IASA_Inner(g: G) -> bool {
 /// `mv_x4` points into the fighter's motion vars (raw: it aliases `fp->mv`).
 pub fn ftCo_Fall_Anim_Inner(g: G, mv_x4: *mut f32, neutral_smid: i32, forwards_smid: i32, backwards_smid: i32) {
     melee_core::ct!("ftCo_Fall_Anim_Inner");
+    melee_core::referee_native!(ftCo_Fall_Anim_Inner, [R(g, "HSD_GObj"), P(mv_x4, 4), I(neutral_smid), I(forwards_smid), I(backwards_smid)], v, ftCo_Fall_Anim_Inner(g, mv_x4, neutral_smid, forwards_smid, backwards_smid)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let c = cd();
     let mut frac = f.self_vel.x / f.co_attrs.air_drift_max;

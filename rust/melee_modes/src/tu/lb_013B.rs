@@ -54,6 +54,7 @@ pub type lb_803BA248_fn = unsafe fn(*mut ColorOverlay) -> bool;
 /// 013BB8
 pub unsafe fn lb_80013BB8(arg0: *mut ColorOverlay) -> bool {
     melee_core::ct!("lb_80013BB8");
+    melee_core::referee_native!(lb_80013BB8, [R(arg0, "ColorOverlay")], i, lb_80013BB8(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*arg0).x0_timer = (*arg0).x0_timer.wrapping_add((*(*arg0).x8_ptr1).unk.timer() as i32);
     (*arg0).x8_ptr1 = (*arg0).x8_ptr1.add(1);
     false
@@ -62,6 +63,7 @@ pub unsafe fn lb_80013BB8(arg0: *mut ColorOverlay) -> bool {
 /// 013BE4
 pub unsafe fn lb_80013BE4(arg0: *mut ColorOverlay) -> bool {
     melee_core::ct!("lb_80013BE4");
+    melee_core::referee_native!(lb_80013BE4, [R(arg0, "ColorOverlay")], i, lb_80013BE4(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*arg0).set_x7C_flag2(0);
     (*arg0).set_x7C_color_enable(0);
     (*arg0).x8_ptr1 = (*arg0).x8_ptr1.add(1);
@@ -90,6 +92,7 @@ unsafe fn load_light_color(arg0: *mut ColorOverlay) {
 /// 013C18
 pub unsafe fn lb_80013C18(arg0: *mut ColorOverlay) -> bool {
     melee_core::ct!("lb_80013C18");
+    melee_core::referee_native!(lb_80013C18, [R(arg0, "ColorOverlay")], i, lb_80013C18(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let rot2 = (*(*arg0).x8_ptr1).light_rot2;
     (*arg0).set_x7C_light_enable(rot2.light_enable() as u8);
     (*arg0).x74_light_rot_x = rot2.x() as f32;
@@ -104,6 +107,7 @@ pub unsafe fn lb_80013C18(arg0: *mut ColorOverlay) -> bool {
 /// 013D68
 pub unsafe fn lb_80013D68(arg0: *mut ColorOverlay) -> bool {
     melee_core::ct!("lb_80013D68");
+    melee_core::referee_native!(lb_80013D68, [R(arg0, "ColorOverlay")], i, lb_80013D68(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*arg0).x8_ptr1 = (*arg0).x8_ptr1.add(1);
     load_light_color(arg0);
     (*arg0).x8_ptr1 = (*arg0).x8_ptr1.add(1);
@@ -113,6 +117,7 @@ pub unsafe fn lb_80013D68(arg0: *mut ColorOverlay) -> bool {
 /// 013E3C
 pub unsafe fn lb_80013E3C(arg0: *mut ColorOverlay) -> bool {
     melee_core::ct!("lb_80013E3C");
+    melee_core::referee_native!(lb_80013E3C, [R(arg0, "ColorOverlay")], i, lb_80013E3C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let f = (*(*arg0).x8_ptr1).unk.timer() as i32 as f32;
     (*arg0).x8_ptr1 = (*arg0).x8_ptr1.add(1);
     let c = (*(*arg0).x8_ptr1).light_color;
@@ -127,6 +132,7 @@ pub unsafe fn lb_80013E3C(arg0: *mut ColorOverlay) -> bool {
 /// 013F78
 pub unsafe fn lb_80013F78(arg0: *mut ColorOverlay) -> bool {
     melee_core::ct!("lb_80013F78");
+    melee_core::referee_native!(lb_80013F78, [R(arg0, "ColorOverlay")], i, lb_80013F78(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let rot1 = (*(*arg0).x8_ptr1).light_rot1;
     (*arg0).x74_light_rot_x = rot1.x() as f32;
     (*arg0).x78_light_rot_yz = rot1.yz() as f32;
@@ -137,6 +143,7 @@ pub unsafe fn lb_80013F78(arg0: *mut ColorOverlay) -> bool {
 /// 013FF0
 pub unsafe fn lb_80013FF0(arg0: *mut ColorOverlay) -> bool {
     melee_core::ct!("lb_80013FF0");
+    melee_core::referee_native!(lb_80013FF0, [R(arg0, "ColorOverlay")], i, lb_80013FF0(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*arg0).set_x7C_flag2(0);
     (*arg0).x8_ptr1 = (*arg0).x8_ptr1.add(1);
     false
@@ -145,6 +152,7 @@ pub unsafe fn lb_80013FF0(arg0: *mut ColorOverlay) -> bool {
 /// 014014
 pub unsafe fn lb_80014014(arg0: *mut ColorOverlay) -> bool {
     melee_core::ct!("lb_80014014");
+    melee_core::referee_native!(lb_80014014, [R(arg0, "ColorOverlay")], i, lb_80014014(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*arg0).set_x7C_color_enable(1);
     (*arg0).x8_ptr1 = (*arg0).x8_ptr1.add(1);
     let c = (*(*arg0).x8_ptr1).light_color;
@@ -167,6 +175,7 @@ pub unsafe fn lb_80014014(arg0: *mut ColorOverlay) -> bool {
 /// 0140F8
 pub unsafe fn lb_800140F8(arg0: *mut ColorOverlay) -> bool {
     melee_core::ct!("lb_800140F8");
+    melee_core::referee_native!(lb_800140F8, [R(arg0, "ColorOverlay")], i, lb_800140F8(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let f = (*(*arg0).x8_ptr1).unk.timer() as i32 as f32;
     (*arg0).x8_ptr1 = (*arg0).x8_ptr1.add(1);
     let c = (*(*arg0).x8_ptr1).light_color;
@@ -181,6 +190,7 @@ pub unsafe fn lb_800140F8(arg0: *mut ColorOverlay) -> bool {
 /// 014234
 pub unsafe fn lb_80014234(arg0: *mut ColorOverlay) -> bool {
     melee_core::ct!("lb_80014234");
+    melee_core::referee_native!(lb_80014234, [R(arg0, "ColorOverlay")], i, lb_80014234(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*arg0).set_x7C_color_enable(0);
     (*arg0).x8_ptr1 = (*arg0).x8_ptr1.add(1);
     false
@@ -253,6 +263,7 @@ pub unsafe fn lb_80014258(gobj: *mut Fighter_GObj, arg1: *mut c_void, cmd: FtCmd
 /// 014498
 pub unsafe fn lb_80014498(arg0: *mut ColorOverlay) {
     melee_core::ct!("lb_80014498");
+    melee_core::referee_native!(lb_80014498, [R(arg0, "ColorOverlay")], v, lb_80014498(arg0)); // referee: entry hook (gen_entry_hooks.py)
     (*arg0).x8_ptr1 = core::ptr::null_mut();
     (*arg0).x4_pri = 0;
     (*arg0).x28_colanim.ptr = core::ptr::null_mut();
@@ -263,6 +274,7 @@ pub unsafe fn lb_80014498(arg0: *mut ColorOverlay) {
 /// 0144C8
 pub unsafe fn lb_800144C8(arg0: *mut ColorOverlay, arg1: *mut Fighter_804D653C_t, arg2: i32, arg3: i32) -> bool {
     melee_core::ct!("lb_800144C8");
+    melee_core::referee_native!(lb_800144C8, [R(arg0, "ColorOverlay"), R(arg1, "Fighter_804D653C_t"), I(arg2), I(arg3)], i, lb_800144C8(arg0, arg1, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     if (*arg1.offset((*arg0).x28_colanim.i as isize)).unk4 <= (*arg1.offset(arg2 as isize)).unk4 {
         (*arg0).x28_colanim.i = arg2;
         (*arg0).x4_pri = arg3;
@@ -279,6 +291,7 @@ pub unsafe fn lb_800144C8(arg0: *mut ColorOverlay, arg1: *mut Fighter_804D653C_t
 /// 014534
 pub unsafe fn lb_80014534() {
     melee_core::ct!("lb_80014534");
+    melee_core::referee_native!(lb_80014534, [], v, lb_80014534()); // referee: entry hook (gen_entry_hooks.py)
     ext::lbArchive_80017040(core::ptr::null_mut(), c"LbRb.dat".as_ptr(), (&raw mut lb_804D63C0) as *mut c_void,
                             c"lbRumbleData".as_ptr(), 0);
 }
@@ -286,6 +299,7 @@ pub unsafe fn lb_80014534() {
 /// 014574
 pub unsafe fn lb_80014574(arg0: u8, arg1: i32, arg2: i32, arg3: i32) {
     melee_core::ct!("lb_80014574");
+    melee_core::referee_native!(lb_80014574, [I(arg0), I(arg1), I(arg2), I(arg3)], v, lb_80014574(arg0, arg1, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     let e = lb_804D63C0.offset(arg2 as isize);
     ext::HSD_PadRumbleAdd(arg0, arg1, if arg3 != 0 { arg3 } else { -2 }, (*e).unk4 as i32, (*e).unk as *mut c_void);
 }
@@ -293,6 +307,7 @@ pub unsafe fn lb_80014574(arg0: u8, arg1: i32, arg2: i32, arg3: i32) {
 /// 0145C0
 pub unsafe fn lb_800145C0(slot: u8) {
     melee_core::ct!("lb_800145C0");
+    melee_core::referee_native!(lb_800145C0, [I(slot)], v, lb_800145C0(slot)); // referee: entry hook (gen_entry_hooks.py)
     ext::HSD_PadRumbleRemove(slot);
     ext::HSD_PadRumbleOn(slot);
 }
@@ -300,6 +315,7 @@ pub unsafe fn lb_800145C0(slot: u8) {
 /// 0145F4
 pub unsafe fn lb_800145F4() {
     melee_core::ct!("lb_800145F4");
+    melee_core::referee_native!(lb_800145F4, [], v, lb_800145F4()); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..4 {
         lb_800145C0(i as u8);
     }
@@ -309,5 +325,6 @@ pub unsafe fn lb_800145F4() {
 /// lb_013B.c `lb_80013BB0`.
 pub fn lb_80013BB0(_arg: *mut mt::ColorOverlay) -> bool {
     melee_core::ct!("lb_80013BB0");
+    melee_core::referee_native!(lb_80013BB0, [R(_arg, "ColorOverlay")], i, lb_80013BB0(_arg)); // referee: entry hook (gen_entry_hooks.py)
     true
 }

@@ -191,6 +191,7 @@ pub fn ftParts_80074E58(f: &mut Fighter) {
 
 pub fn ftParts_JObjSetRotation(jobj: *mut HSD_JObj, quat: *const Vec4) {
     melee_core::ct!("ftParts_JObjSetRotation");
+    melee_core::referee_native!(ftParts_JObjSetRotation, [R(jobj, "HSD_JObj"), P(quat, 16)], v, ftParts_JObjSetRotation(jobj, quat)); // referee: entry hook (gen_entry_hooks.py)
     ext::HSD_JObjSetRotation(jobj, quat);
     ext::HSD_JObjClearFlags(jobj, JOBJ_USE_QUATERNION as u32);
 }
@@ -211,9 +212,21 @@ fn rot_target(f: &Fighter, part_idx: i32, what: &str) -> *mut HSD_JObj {
     }
 }
 
-pub fn ftPartSetRotX(f: &Fighter, part_idx: i32, v: f32) { melee_core::ct!("ftPartSetRotX"); ext::HSD_JObjSetRotationX(rot_target(f, part_idx, "set fighter rot x"), v) }
-pub fn ftPartSetRotY(f: &Fighter, part_idx: i32, v: f32) { melee_core::ct!("ftPartSetRotY"); ext::HSD_JObjSetRotationY(rot_target(f, part_idx, "set fighter rot y"), v) }
-pub fn ftPartSetRotZ(f: &Fighter, part_idx: i32, v: f32) { melee_core::ct!("ftPartSetRotZ"); ext::HSD_JObjSetRotationZ(rot_target(f, part_idx, "set fighter rot z"), v) }
+pub fn ftPartSetRotX(f: &Fighter, part_idx: i32, v: f32) {
+    melee_core::ct!("ftPartSetRotX");
+    melee_core::referee_native!(ftPartSetRotX, [R(f as *const _ as *mut u8, "Fighter"), I(part_idx), F(v)], v, ftPartSetRotX(f, part_idx, v)); // referee: entry hook (gen_entry_hooks.py)
+    ext::HSD_JObjSetRotationX(rot_target(f, part_idx, "set fighter rot x"), v)
+}
+pub fn ftPartSetRotY(f: &Fighter, part_idx: i32, v: f32) {
+    melee_core::ct!("ftPartSetRotY");
+    melee_core::referee_native!(ftPartSetRotY, [R(f as *const _ as *mut u8, "Fighter"), I(part_idx), F(v)], v, ftPartSetRotY(f, part_idx, v)); // referee: entry hook (gen_entry_hooks.py)
+    ext::HSD_JObjSetRotationY(rot_target(f, part_idx, "set fighter rot y"), v)
+}
+pub fn ftPartSetRotZ(f: &Fighter, part_idx: i32, v: f32) {
+    melee_core::ct!("ftPartSetRotZ");
+    melee_core::referee_native!(ftPartSetRotZ, [R(f as *const _ as *mut u8, "Fighter"), I(part_idx), F(v)], v, ftPartSetRotZ(f, part_idx, v)); // referee: entry hook (gen_entry_hooks.py)
+    ext::HSD_JObjSetRotationZ(rot_target(f, part_idx, "set fighter rot z"), v)
+}
 
 pub fn ftPartGetRotX(f: &Fighter, part_idx: i32) -> f32 {
     melee_core::ct!("ftPartGetRotX");
@@ -392,6 +405,7 @@ pub unsafe fn ftParts_800750C8(fp: *mut Fighter, arg1: u32, arg2: bool) {
 /// `ftParts_80075240(list, n)`: the n-th TObj over the DObj list's materials.
 pub unsafe fn ftParts_80075240(list: *mut DObjList, n: i32) -> *mut HSD_TObj {
     melee_core::ct!("ftParts_80075240");
+    melee_core::referee_native!(ftParts_80075240, [R(list, "DObjList"), I(n)], p, ftParts_80075240(list, n)); // referee: entry hook (gen_entry_hooks.py)
     let mut tobj_i = 0;
     for i in 0..(*list).count as usize {
         let dobj = *(*list).data.add(i);
@@ -417,15 +431,21 @@ pub unsafe fn ftParts_80075240(list: *mut DObjList, n: i32) -> *mut HSD_TObj {
 
 pub fn ftparts_80074a4c(g: G, model_idx: i32, val: i32) {
     melee_core::ct!("ftparts_80074a4c");
+    melee_core::referee_native!(ftParts_80074A4C, [R(g, "HSD_GObj"), I(model_idx), I(val)], v, ftparts_80074a4c(g, model_idx, val)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     f.x5F4_arr[model_idx as usize].prev = val as i8;
     f.set_x221D_b2(1);
 }
 
-pub fn ftparts_80074a74(g: G, model_idx: i32) -> i32 { melee_core::ct!("ftparts_80074a74"); fp(g).x5F4_arr[model_idx as usize].prev as i32 }
+pub fn ftparts_80074a74(g: G, model_idx: i32) -> i32 {
+    melee_core::ct!("ftparts_80074a74");
+    melee_core::referee_native!(ftParts_80074A74, [R(g, "HSD_GObj"), I(model_idx)], i, ftparts_80074a74(g, model_idx)); // referee: entry hook (gen_entry_hooks.py)
+    fp(g).x5F4_arr[model_idx as usize].prev as i32
+}
 
 pub fn ftparts_80074a8c(g: G) {
     melee_core::ct!("ftparts_80074a8c");
+    melee_core::referee_native!(ftParts_80074A8C, [R(g, "HSD_GObj")], v, ftparts_80074a8c(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let mut i = 0u32;
     while i < f.x5AC.model_num {
@@ -437,6 +457,7 @@ pub fn ftparts_80074a8c(g: G) {
 
 pub fn ftparts_80074acc(g: G) {
     melee_core::ct!("ftparts_80074acc");
+    melee_core::referee_native!(ftParts_80074ACC, [R(g, "HSD_GObj")], v, ftparts_80074acc(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let mut i = 0u32;
     while i < f.x5AC.model_num {

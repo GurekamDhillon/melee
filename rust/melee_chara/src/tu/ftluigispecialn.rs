@@ -106,6 +106,7 @@ pub fn ftLg_SpecialAirN_IASA(gobj: *mut HSD_GObj) {
 /// Luigi's Fireball Spawn callback.
 pub fn ftLg_SpecialN_FireSpawn(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialN_FireSpawn");
+    melee_core::referee_native!(ftLg_SpecialN_FireSpawn, [R(gobj, "HSD_GObj")], v, ftLg_SpecialN_FireSpawn(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let flag = if (*fp).x2210.x0.throw_flags_b0() != 0 {
@@ -186,6 +187,7 @@ pub fn ftLg_SpecialAirN_Coll(gobj: *mut HSD_GObj) {
 /// `ftLg_SpecialN_Enter` (src/melee/ft/kinds/ftLuigi/ftluigispecialn.c).
 pub fn ftLg_SpecialN_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialN_Enter");
+    melee_core::referee_native!(ftLg_SpecialN_Enter, [R(gobj, "HSD_GObj")], v, ftLg_SpecialN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).cmd_vars[0] = 0_u32;
@@ -199,6 +201,7 @@ pub fn ftLg_SpecialN_Enter(gobj: *mut HSD_GObj) {
 /// `ftLg_SpecialAirN_Enter` (src/melee/ft/kinds/ftLuigi/ftluigispecialn.c).
 pub fn ftLg_SpecialAirN_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialAirN_Enter");
+    melee_core::referee_native!(ftLg_SpecialAirN_Enter, [R(gobj, "HSD_GObj")], v, ftLg_SpecialAirN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).cmd_vars[0] = 0_u32;

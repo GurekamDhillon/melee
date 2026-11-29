@@ -22,12 +22,14 @@ use super::ftlipstickswing::fp;
 /// `ftCo_8008A698(fp)`: holding an item that is not hold kind 2.
 pub fn ftCo_8008A698(f: &Fighter) -> bool {
     melee_core::ct!("ftCo_8008A698");
+    melee_core::referee_native!(ftCo_8008A698, [R(f as *const _ as *mut u8, "Fighter")], i, ftCo_8008A698(f)); // referee: entry hook (gen_entry_hooks.py)
     !f.item_gobj.is_null() && ext::itGetHoldKind(f.item_gobj) != 2
 }
 
 /// `ftCo_8008A6D8(gobj, anim_id)`: switch to wait animation `anim_id` (-1: none).
 pub fn ftCo_8008A6D8(gobj: *mut HSD_GObj, anim_id: i32) {
     melee_core::ct!("ftCo_8008A6D8");
+    melee_core::referee_native!(ftCo_8008A6D8, [R(gobj, "HSD_GObj"), I(anim_id)], v, ftCo_8008A6D8(gobj, anim_id)); // referee: entry hook (gen_entry_hooks.py)
     if anim_id != -1 {
         set_wait_anim(gobj, anim_id);
     }
@@ -82,6 +84,7 @@ pub fn get_anim_id_with(mut table: *const WaitStruct, roll: i32) -> i32 {
 /// Mewtwo or Fox-template) or pick a different wait animation from `table`.
 pub fn ftCo_8008A7A8(gobj: *mut HSD_GObj, arg1: *const WaitStruct) {
     melee_core::ct!("ftCo_8008A7A8");
+    melee_core::referee_native!(ftCo_8008A7A8, [R(gobj, "HSD_GObj"), R(arg1, "WaitStruct")], v, ftCo_8008A7A8(gobj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(gobj);
     if ext::ftAnim_IsFramesRemaining(gobj) {
         return;

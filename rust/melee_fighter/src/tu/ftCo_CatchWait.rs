@@ -58,6 +58,7 @@ pub unsafe extern "C" fn fn_800DA440_cb(g: *mut HSD_GObj) { melee_core::ct!("fn_
 /// `fn_800DA1D8`: pull finished, enter CatchWait holding the victim.
 pub fn fn_800DA1D8(g: G) {
     melee_core::ct!("fn_800DA1D8");
+    melee_core::referee_native!(fn_800DA1D8, [R(g, "HSD_GObj")], v, fn_800DA1D8(g)); // referee: entry hook (gen_entry_hooks.py)
     fp(g).gr_vel = 0.0;
     ext::Fighter_ChangeMotionState(g, ftCo_MS_CatchWait as i32, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());
     let f = fp(g);
@@ -75,6 +76,7 @@ pub fn fn_800DA1D8(g: G) {
 
 pub fn fn_800DA2B0(g: G) {
     melee_core::ct!("fn_800DA2B0");
+    melee_core::referee_native!(fn_800DA2B0, [R(g, "HSD_GObj")], v, fn_800DA2B0(g)); // referee: entry hook (gen_entry_hooks.py)
     ext::Fighter_ChangeMotionState(g, ftCo_MS_CatchWait as i32, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());
     let f = fp(g);
     f.accessory1_cb = Some(fn_800DA4A0_cb);
@@ -117,6 +119,7 @@ pub fn ftCo_CatchWait_Coll(g: G) {
 
 pub fn fn_800DA440(g: G) {
     melee_core::ct!("fn_800DA440");
+    melee_core::referee_native!(fn_800DA440, [R(g, "HSD_GObj")], v, fn_800DA440(g)); // referee: entry hook (gen_entry_hooks.py)
     let victim = fp(g).victim_gobj;
     ext::ftCo_800DC920(g, victim);
     ext::ftCo_Fall_Enter(g);
@@ -125,16 +128,19 @@ pub fn fn_800DA440(g: G) {
 
 pub fn fn_800DA490(g: G) {
     melee_core::ct!("fn_800DA490");
+    melee_core::referee_native!(fn_800DA490, [R(g, "HSD_GObj")], v, fn_800DA490(g)); // referee: entry hook (gen_entry_hooks.py)
     fp(g).take_dmg_cb = None;
 }
 
 pub fn fn_800DA4A0(g: G) {
     melee_core::ct!("fn_800DA4A0");
+    melee_core::referee_native!(fn_800DA4A0, [R(g, "HSD_GObj")], v, fn_800DA4A0(g)); // referee: entry hook (gen_entry_hooks.py)
     ext::fn_800DA054(g);
 }
 
 pub fn fn_800DA4C0(g: G) -> bool {
     melee_core::ct!("fn_800DA4C0");
+    melee_core::referee_native!(fn_800DA4C0, [R(g, "HSD_GObj")], i, fn_800DA4C0(g)); // referee: entry hook (gen_entry_hooks.py)
     if fp(g).input.pressed_buttons & 0x100 != 0 {
         ext::fn_800DA4FC(g);
         return true;

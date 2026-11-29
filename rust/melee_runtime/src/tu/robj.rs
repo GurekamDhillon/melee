@@ -100,6 +100,7 @@ pub unsafe fn HSD_RObjSetFlags(robj: *mut HSD_RObj, flags: u32) {
 /// `HSD_RObjGetByType`.
 pub unsafe fn HSD_RObjGetByType(robj: *mut HSD_RObj, type_: u32, subtype: u32) -> *mut HSD_RObj {
     melee_core::ct!("HSD_RObjGetByType");
+    melee_core::referee_native!(HSD_RObjGetByType, [R(robj, "HSD_RObj"), I(type_), I(subtype)], p, HSD_RObjGetByType(robj, type_, subtype)); // referee: entry hook (gen_entry_hooks.py)
     inlined_HSD_RObjGetByType(robj, type_, subtype)
 }
 
@@ -748,6 +749,7 @@ unsafe fn loadRvalue(mut list: *mut HSD_RvalueList) -> *mut HSD_Rvalue {
 /// `expLoadDesc` (static).
 unsafe fn expLoadDesc(exp: *mut HSD_Exp, desc: *mut HSD_ExpDesc) {
     melee_core::ct!("expLoadDesc");
+    melee_core::referee_native!(expLoadDesc, [R(exp, "HSD_Exp"), R(desc, "HSD_ExpDesc")], v, expLoadDesc(exp, desc)); // referee: entry hook (gen_entry_hooks.py)
     core::ptr::write_bytes(exp, 0, 1);
     if !desc.is_null() {
         (*exp).expr.func = Some(match (*desc).func {
@@ -762,6 +764,7 @@ unsafe fn expLoadDesc(exp: *mut HSD_Exp, desc: *mut HSD_ExpDesc) {
 /// `bcexpLoadDesc` (static).
 unsafe fn bcexpLoadDesc(exp: *mut HSD_Exp, desc: *mut HSD_ByteCodeExpDesc) {
     melee_core::ct!("bcexpLoadDesc");
+    melee_core::referee_native!(bcexpLoadDesc, [R(exp, "HSD_Exp"), R(desc, "HSD_ByteCodeExpDesc")], v, bcexpLoadDesc(exp, desc)); // referee: entry hook (gen_entry_hooks.py)
     core::ptr::write_bytes(exp, 0, 1);
     if !desc.is_null() {
         (*exp).expr.bytecode = (*desc).bytecode;

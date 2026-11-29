@@ -228,16 +228,19 @@ pub fn ftFox_SpecialN_GetHoldJoint(gobj: *mut HSD_GObj, pos: *mut Vec3, z_offset
 
 pub fn ftFx_SpecialN_FtGetHoldJoint(gobj: *mut HSD_GObj, pos: *mut Vec3) {
     melee_core::ct!("ftFx_SpecialN_FtGetHoldJoint");
+    melee_core::referee_native!(ftFx_SpecialN_FtGetHoldJoint, [R(gobj, "HSD_GObj"), P(pos, 12)], v, ftFx_SpecialN_FtGetHoldJoint(gobj, pos)); // referee: entry hook (gen_entry_hooks.py)
     ftFox_SpecialN_GetHoldJoint(gobj, pos, 4.263599872589111_f32);
 }
 
 pub fn ftFx_SpecialN_ItGetHoldJoint(gobj: *mut HSD_GObj, pos: *mut Vec3) {
     melee_core::ct!("ftFx_SpecialN_ItGetHoldJoint");
+    melee_core::referee_native!(ftFx_SpecialN_ItGetHoldJoint, [R(gobj, "HSD_GObj"), P(pos, 12)], v, ftFx_SpecialN_ItGetHoldJoint(gobj, pos)); // referee: entry hook (gen_entry_hooks.py)
     ftFox_SpecialN_GetHoldJoint(gobj, pos, 0.013600001111626625_f32);
 }
 
 pub fn ftFx_SpecialN_OnChangeAction(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_SpecialN_OnChangeAction");
+    melee_core::referee_native!(ftFx_SpecialN_OnChangeAction, [R(gobj, "HSD_GObj")], v, ftFx_SpecialN_OnChangeAction(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::ft_800892A0(gobj);
     ext::ft_80089824(gobj);
 }
@@ -251,6 +254,7 @@ pub fn ftFx_SpecialN_CheckRemoveBlaster(gobj: *mut HSD_GObj) -> bool {
 /// Blaster action index for the current motion (9 when none).
 pub fn ftFx_SpecialN_GetBlasterAction(gobj: *mut HSD_GObj) -> i32 {
     melee_core::ct!("ftFx_SpecialN_GetBlasterAction");
+    melee_core::referee_native!(ftFx_SpecialN_GetBlasterAction, [R(gobj, "HSD_GObj")], i, ftFx_SpecialN_GetBlasterAction(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let mut msid = 9;
         if !gobj.is_null() {
@@ -271,6 +275,7 @@ pub fn ftFx_SpecialN_GetBlasterAction(gobj: *mut HSD_GObj) -> i32 {
 /// True unless a blaster-owning motion has the `x2071_b6` flag clear.
 pub fn ftFx_SpecialN_CheckBlasterAction(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftFx_SpecialN_CheckBlasterAction");
+    melee_core::referee_native!(ftFx_SpecialN_CheckBlasterAction, [R(gobj, "HSD_GObj")], i, ftFx_SpecialN_CheckBlasterAction(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = fpp(gobj);
@@ -339,6 +344,7 @@ pub fn ftFox_SpecialN_FireBlasterShot(gobj: *mut HSD_GObj, fp: *mut Fighter, da:
 /// Animation-script hook: fire the shot when the script sets `cmd_vars[2]`.
 pub fn ftFx_SpecialN_CreateBlasterShot(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_SpecialN_CreateBlasterShot");
+    melee_core::referee_native!(ftFx_SpecialN_CreateBlasterShot, [R(gobj, "HSD_GObj")], v, ftFx_SpecialN_CreateBlasterShot(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -382,6 +388,7 @@ pub fn ftFox_SpecialN_InitializeState(gobj: *mut HSD_GObj, fp: *mut Fighter) {
 
 pub fn ftFx_SpecialN_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_SpecialN_Enter");
+    melee_core::referee_native!(ftFx_SpecialN_Enter, [R(gobj, "HSD_GObj")], v, ftFx_SpecialN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -403,6 +410,7 @@ pub fn ftFx_SpecialN_Enter(gobj: *mut HSD_GObj) {
 
 pub fn ftFx_SpecialAirN_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_SpecialAirN_Enter");
+    melee_core::referee_native!(ftFx_SpecialAirN_Enter, [R(gobj, "HSD_GObj")], v, ftFx_SpecialAirN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -645,6 +653,7 @@ pub fn ftFx_SpecialAirNLoop_IASA(gobj: *mut HSD_GObj) {
 /// Blaster throw animation (Fox / Falco only): spawn, show, throw or drop the blaster per the script.
 pub fn ftFx_Throw_Anim(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_Throw_Anim");
+    melee_core::referee_native!(ftFx_Throw_Anim, [R(gobj, "HSD_GObj")], v, ftFx_Throw_Anim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -768,6 +777,7 @@ pub fn ftFx_SpecialAirNEnd_IASA(gobj: *mut HSD_GObj) {
 /// `ftFx_SpecialN_ClearBlaster` (src/melee/ft/kinds/ftFox/ftfoxspecialn.c).
 pub fn ftFx_SpecialN_ClearBlaster(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_SpecialN_ClearBlaster");
+    melee_core::referee_native!(ftFx_SpecialN_ClearBlaster, [R(gobj, "HSD_GObj")], v, ftFx_SpecialN_ClearBlaster(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         if (!(*fp).u.fx.x222C_blasterGObj.is_null()) {

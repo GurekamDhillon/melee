@@ -69,6 +69,7 @@ unsafe fn fpp(gobj: G) -> *mut Fighter {
 
 pub fn ftPp_SpecialAirN_Enter(gobj: G) {
     melee_core::ct!("ftPp_SpecialAirN_Enter");
+    melee_core::referee_native!(ftPp_SpecialAirN_Enter, [R(gobj, "HSD_GObj")], v, ftPp_SpecialAirN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let icattr = (*fp).dat_attrs as *const ftIceClimberAttributes;
@@ -149,6 +150,7 @@ unsafe fn inlineA0(gobj: G, other_fp: *mut Fighter) {
 
 pub fn ftPp_SpecialN_8011F500(gobj: G) {
     melee_core::ct!("ftPp_SpecialN_8011F500");
+    melee_core::referee_native!(ftPp_SpecialN_8011F500, [R(gobj, "HSD_GObj")], v, ftPp_SpecialN_8011F500(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let cmd_var0 = (*fp).cmd_vars[0];
@@ -217,6 +219,7 @@ pub fn ftPp_SpecialAirN_Phys(gobj: *mut HSD_GObj) {
 /// `ftPp_SpecialN_Enter` (src/melee/ft/kinds/ftPopo/ftpopospecialn.c).
 pub fn ftPp_SpecialN_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPp_SpecialN_Enter");
+    melee_core::referee_native!(ftPp_SpecialN_Enter, [R(gobj, "HSD_GObj")], v, ftPp_SpecialN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).x2210.throw_flags = 0_u32;

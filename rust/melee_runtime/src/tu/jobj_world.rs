@@ -110,6 +110,7 @@ pub unsafe fn HSD_JObjClearFlagsAll(jobj: *mut HSD_JObj, flags: u32) {
 /// `HSD_JObjGetDObj`: the DObj list when the union holds one (not a particle / spline JObj).
 pub unsafe fn HSD_JObjGetDObj(jobj: *mut HSD_JObj) -> *mut HSD_DObj {
     melee_core::ct!("HSD_JObjGetDObj");
+    melee_core::referee_native!(HSD_JObjGetDObj, [R(jobj, "HSD_JObj")], p, HSD_JObjGetDObj(jobj)); // referee: entry hook (gen_entry_hooks.py)
     if jobj.is_null() || (*jobj).flags & (JOBJ_PTCL | JOBJ_SPLINE) != 0 {
         return core::ptr::null_mut();
     }
@@ -119,6 +120,7 @@ pub unsafe fn HSD_JObjGetDObj(jobj: *mut HSD_JObj) -> *mut HSD_DObj {
 /// `HSD_JObjGetPrev`: the sibling before `jobj` (NULL for a first child or an orphan).
 pub unsafe fn HSD_JObjGetPrev(jobj: *mut HSD_JObj) -> *mut HSD_JObj {
     melee_core::ct!("HSD_JObjGetPrev");
+    melee_core::referee_native!(HSD_JObjGetPrev, [R(jobj, "HSD_JObj")], p, HSD_JObjGetPrev(jobj)); // referee: entry hook (gen_entry_hooks.py)
     if jobj.is_null() || (*jobj).parent.is_null() {
         return core::ptr::null_mut();
     }
@@ -193,6 +195,7 @@ pub unsafe fn HSD_JObjAddChild(jobj: *mut HSD_JObj, child: *mut HSD_JObj) {
 /// `HSD_JObjReparent`: detach `jobj` from its parent and append it to `parent`; returns the old next sibling.
 pub unsafe fn HSD_JObjReparent(jobj: *mut HSD_JObj, parent: *mut HSD_JObj) -> *mut HSD_JObj {
     melee_core::ct!("HSD_JObjReparent");
+    melee_core::referee_native!(HSD_JObjReparent, [R(jobj, "HSD_JObj"), R(parent, "HSD_JObj")], p, HSD_JObjReparent(jobj, parent)); // referee: entry hook (gen_entry_hooks.py)
     if jobj.is_null() {
         return core::ptr::null_mut();
     }

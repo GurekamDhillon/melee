@@ -363,6 +363,7 @@ pub unsafe extern "C" fn grZakoGenerator_801CA43C(config: *mut grZakoGenerator_C
 
 pub unsafe extern "C" fn grZakoGenerator_801CA67C() -> *mut grZakoGenerator_Data {
     melee_core::ct!("grZakoGenerator_801CA67C");
+    melee_core::referee_native!(grZakoGenerator_801CA67C, [], p, grZakoGenerator_801CA67C()); // referee: entry hook (gen_entry_hooks.py)
     let pointp = ext::HSD_MemAlloc(size_of::<grZakoGenerator_Data>() as i32) as *mut grZakoGenerator_Data;
 
     hsd_assert(0x52, !pointp.is_null(), c"pointp");
@@ -555,6 +556,7 @@ pub unsafe extern "C" fn grZakoGenerator_801CADE0() {
 
 pub unsafe extern "C" fn grZakoGenerator_801CAE04(arg0: *mut grZakoGenerator_SpawnDesc) -> *mut HSD_GObj {
     melee_core::ct!("grZakoGenerator_801CAE04");
+    melee_core::referee_native!(grZakoGenerator_801CAE04, [R(arg0, "grZakoGenerator_SpawnDesc")], p, grZakoGenerator_801CAE04(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let data = grZakoGenerator_801CA67C();
     let gobj = ext::GObj_Create(2, 4, 0);
 

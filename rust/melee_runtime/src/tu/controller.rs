@@ -321,6 +321,7 @@ fn vec2Dlen(x: i8, y: i8) -> f32 {
 
 /// `HSD_PadADConvertCheck1`.
 unsafe fn HSD_PadADConvertCheck1(mp: &mut HSD_PadStatus, x: i8, y: i8, up: u32, down: u32, left: u32, right: u32) {
+    melee_core::referee_native!(HSD_PadADConvertCheck1, [R(mp as *const _ as *mut u8, "HSD_PadStatus"), I(x), I(y), I(up), I(down), I(left), I(right)], v, HSD_PadADConvertCheck1(mp, x, y, up, down, left, right)); // referee: entry hook (gen_entry_hooks.py)
     let p = &HSD_PadLibData;
     let _ = sq(x as f32);
     let r = vec2Dlen(x, y);
@@ -377,6 +378,7 @@ unsafe fn HSD_PadScale(mp: &mut HSD_PadStatus) {
 
 /// `HSD_PadCrossDir`.
 unsafe fn HSD_PadCrossDir(mp: &mut HSD_PadStatus) {
+    melee_core::referee_native!(HSD_PadCrossDir, [R(mp as *const _ as *mut u8, "HSD_PadStatus")], v, HSD_PadCrossDir(mp)); // referee: entry hook (gen_entry_hooks.py)
     let ud = PAD_BUTTON_DOWN | PAD_BUTTON_UP;
     let lr = PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT;
     match HSD_PadLibData.cross_dir {

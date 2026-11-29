@@ -64,6 +64,7 @@ pub mod ext {
 
 pub fn ftCo_Dash_CheckInput(g: G) -> bool {
     melee_core::ct!("ftCo_Dash_CheckInput");
+    melee_core::referee_native!(ftCo_Dash_CheckInput, [R(g, "HSD_GObj")], i, ftCo_Dash_CheckInput(g)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ScriptGame_CapsActionAllowed(fp(g), 4) == 0 {
         return false;
     }
@@ -85,6 +86,7 @@ pub fn ftCo_Dash_CheckInput(g: G) -> bool {
 
 pub fn ftCo_Dash_Enter(g: G, arg1: i32) {
     melee_core::ct!("ftCo_Dash_Enter");
+    melee_core::referee_native!(ftCo_Dash_Enter, [R(g, "HSD_GObj"), I(arg1)], v, ftCo_Dash_Enter(g, arg1)); // referee: entry hook (gen_entry_hooks.py)
     // mod host site (hooks-v1 0x800CA120, melee_core::modhook): one None check when no mod hooks it
     melee_core::mod_hook!(0x800CA120, [melee_core::modhook::Arg::Fighter(g as _), melee_core::modhook::Arg::I32(arg1 as i32)], ftCo_Dash_Enter__orig(g, arg1));
     #[allow(unused_unsafe)] unsafe { ftCo_Dash_Enter__orig(g, arg1) }

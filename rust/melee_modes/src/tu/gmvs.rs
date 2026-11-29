@@ -295,6 +295,7 @@ pub static lbl_803D5630: [u32; 6] = [u32::MAX, 0x7C858, 0x7C862, 0x7C85F, 0x7C85
 
 pub unsafe fn fn_8016AE60() -> *mut lbl_8046B488_t {
     melee_core::ct!("fn_8016AE60");
+    melee_core::referee_native!(fn_8016AE60, [], p, fn_8016AE60()); // referee: entry hook (gen_entry_hooks.py)
     ext::gm_1601_GetUnkData()
 }
 
@@ -795,6 +796,7 @@ pub unsafe fn gm_CameraModeVSGetPauser() -> i32 {
 
 pub unsafe fn gm_GetFFAOutcome() -> MatchOutcome {
     melee_core::ct!("gm_GetFFAOutcome");
+    melee_core::referee_native!(gm_GetFFAOutcome, [], i, gm_GetFFAOutcome()); // referee: entry hook (gen_entry_hooks.py)
     if controller.start.x4_2() != 0 && ext::Player_GetP1Stock() == 0 {
         return OUTCOME_1P_GAME_OVER;
     }
@@ -825,6 +827,7 @@ pub unsafe fn gm_GetFFAOutcome() -> MatchOutcome {
 
 pub unsafe fn gm_GetTeamBattleOutcome() -> MatchOutcome {
     melee_core::ct!("gm_GetTeamBattleOutcome");
+    melee_core::referee_native!(gm_GetTeamBattleOutcome, [], i, gm_GetTeamBattleOutcome()); // referee: entry hook (gen_entry_hooks.py)
     if controller.start.x4_2() != 0 {
         let mut enemy_stocks_count: i32 = 0;
         let mut enemy_character_count: i32 = 0;
@@ -910,6 +913,7 @@ unsafe fn gmVs_HoldOutcome(outcome: MatchOutcome) -> MatchOutcome {
 
 pub unsafe fn gm_GetMatchOutcome() -> MatchOutcome {
     melee_core::ct!("gm_GetMatchOutcome");
+    melee_core::referee_native!(gm_GetMatchOutcome, [], i, gm_GetMatchOutcome()); // referee: entry hook (gen_entry_hooks.py)
     gmVs_held_outcome = 0;
     if controller.state.match_result as u32 != OUTCOME_NONE {
         return controller.state.match_result as MatchOutcome;
@@ -1267,6 +1271,7 @@ pub unsafe fn fn_8016CD98(scene: *mut VsSceneController) {
 
 pub unsafe fn fn_8016CF4C(slot: i32, match_result: MatchOutcome) {
     melee_core::ct!("fn_8016CF4C");
+    melee_core::referee_native!(fn_8016CF4C, [I(slot), I(match_result)], v, fn_8016CF4C(slot, match_result)); // referee: entry hook (gen_entry_hooks.py)
     ext::gm_801A10FC(slot);
     ext::Ui_RetailPause(slot, 0); // the match ends from the pause: the Atlas pause goes
     controller.state.match_result = match_result as u8;

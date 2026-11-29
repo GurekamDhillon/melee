@@ -425,6 +425,7 @@ pub unsafe extern "C" fn grIzumi_OnStart() {
 
 pub unsafe fn grIzumi_801CBCE8(gobj_id: i32) -> *mut HSD_GObj {
     melee_core::ct!("grIzumi_801CBCE8");
+    melee_core::referee_native!(grIzumi_801CBCE8, [I(gobj_id)], p, grIzumi_801CBCE8(gobj_id)); // referee: entry hook (gen_entry_hooks.py)
     let callbacks: *mut StageCallbacks = &mut grIz_StageCallbacks[gobj_id as usize];
     let gobj = ext::Ground_GetStageGObj(gobj_id);
 
@@ -762,6 +763,7 @@ pub unsafe extern "C" fn grIzumi_801CCB90(gobj: *mut HSD_GObj, renderpass: isize
 
 pub unsafe fn grIzumi_801CCBDC(height: f32, a: *mut Vec3, b: i32, jobj: *mut HSD_JObj) -> *mut HSD_GObj {
     melee_core::ct!("grIzumi_801CCBDC");
+    melee_core::referee_native!(grIzumi_801CCBDC, [F(height), P(a, 12), I(b), R(jobj, "HSD_JObj")], p, grIzumi_801CCBDC(height, a, b, jobj)); // referee: entry hook (gen_entry_hooks.py)
     let gobj = grIzumi_801CBCE8(4);
     if !gobj.is_null() {
         let gp = GET_GROUND(gobj);
@@ -811,6 +813,7 @@ unsafe fn grIzumi_StageSlotReflection(image: *mut HSD_ImageDesc) {
 
 pub unsafe fn grIzumi_801CCD98() -> *mut HSD_GObj {
     melee_core::ct!("grIzumi_801CCD98");
+    melee_core::referee_native!(grIzumi_801CCD98, [], p, grIzumi_801CCD98()); // referee: entry hook (gen_entry_hooks.py)
     let gobj = ext::GObj_Create(0x11, 0x12, 0);
     let cobj = ext::lb_80013B14(addr_of_mut!(ReflectCObjDesc));
     ext::HSD_GObjObject_80390A70(gobj, ext::HSD_GObj_CameraKind, cobj as *mut c_void);
@@ -899,6 +902,7 @@ unsafe fn check_flag_4020(jobj: *mut HSD_JObj) -> bool {
 
 pub unsafe fn grIzumi_801CD090(gobj: *mut HSD_GObj, image: *mut HSD_ImageDesc) -> *mut HSD_TObj {
     melee_core::ct!("grIzumi_801CD090");
+    melee_core::referee_native!(grIzumi_801CD090, [R(gobj, "HSD_GObj"), R(image, "HSD_ImageDesc")], p, grIzumi_801CD090(gobj, image)); // referee: entry hook (gen_entry_hooks.py)
     let mut jobj = GET_JOBJ(gobj);
     while !jobj.is_null() {
         if check_flag_4020(jobj) {

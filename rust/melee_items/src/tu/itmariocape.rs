@@ -147,6 +147,7 @@ pub unsafe extern "C" fn it_802B2560(
 ) -> *mut Item_GObj {
     core::hint::black_box(0x90F9E462u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B2560");
+    melee_core::referee_native!(it_802B2560, [R(parent_gobj, "HSD_GObj"), F(facing_dir), P(pos, 12), I(part), I(kind)], p, it_802B2560(parent_gobj, facing_dir, pos, part, kind)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
     spawn.kind = kind;
     Item_InitSpawnPosition(&mut spawn, pos, false);
@@ -249,6 +250,7 @@ pub unsafe extern "C" fn inlineA0(gobj: *mut Item_GObj) {
 /// `reset` (static inline)
 #[inline]
 unsafe fn reset(gobj: *mut Item_GObj) {
+    melee_core::referee_native!(reset, [R(gobj, "HSD_GObj")], v, reset(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     if !(*ip).owner.is_null() {
         ext::ftMr_SpecialS_Reset((*ip).owner);

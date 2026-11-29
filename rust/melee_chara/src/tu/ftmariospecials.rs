@@ -139,6 +139,7 @@ pub fn setCallbacks(fp: *mut Fighter) {
 /// Accessory-4 callback: spawn the cape item on the script's command.
 pub fn ftMr_SpecialS_CreateCape(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMr_SpecialS_CreateCape");
+    melee_core::referee_native!(ftMr_SpecialS_CreateCape, [R(gobj, "HSD_GObj")], v, ftMr_SpecialS_CreateCape(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let sa = da(fp);
@@ -158,6 +159,7 @@ pub fn ftMr_SpecialS_CreateCape(gobj: *mut HSD_GObj) {
 
 pub fn ftMr_SpecialS_Reset(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMr_SpecialS_Reset");
+    melee_core::referee_native!(ftMr_SpecialS_Reset, [R(gobj, "HSD_GObj")], v, ftMr_SpecialS_Reset(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         ftMr_SpecialS_ExitHitlag(gobj);
@@ -180,6 +182,7 @@ pub fn ftMr_SpecialS_RemoveCape(gobj: *mut HSD_GObj) {
 
 pub fn ftMr_SpecialS_EnterHitlag(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMr_SpecialS_EnterHitlag");
+    melee_core::referee_native!(ftMr_SpecialS_EnterHitlag, [R(gobj, "HSD_GObj")], v, ftMr_SpecialS_EnterHitlag(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.mr.x223C_capeGObj.is_null() {
@@ -190,6 +193,7 @@ pub fn ftMr_SpecialS_EnterHitlag(gobj: *mut HSD_GObj) {
 
 pub fn ftMr_SpecialS_ExitHitlag(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMr_SpecialS_ExitHitlag");
+    melee_core::referee_native!(ftMr_SpecialS_ExitHitlag, [R(gobj, "HSD_GObj")], v, ftMr_SpecialS_ExitHitlag(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.mr.x223C_capeGObj.is_null() {
@@ -222,6 +226,7 @@ pub fn changeAction(gobj: *mut HSD_GObj, msid: i32) {
 
 pub fn ftMr_SpecialS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMr_SpecialS_Enter");
+    melee_core::referee_native!(ftMr_SpecialS_Enter, [R(gobj, "HSD_GObj")], v, ftMr_SpecialS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         (*fpp(gobj)).self_vel.y = 0.0;
         changeAction(gobj, ftMr_MS_SpecialS as i32);
@@ -230,6 +235,7 @@ pub fn ftMr_SpecialS_Enter(gobj: *mut HSD_GObj) {
 
 pub fn ftMr_SpecialAirS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMr_SpecialAirS_Enter");
+    melee_core::referee_native!(ftMr_SpecialAirS_Enter, [R(gobj, "HSD_GObj")], v, ftMr_SpecialAirS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let sa = da(fp);
@@ -334,6 +340,7 @@ pub fn collUpdateVars(gobj: *mut HSD_GObj) {
 
 pub fn ftMr_SpecialS_GroundToAir(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMr_SpecialS_GroundToAir");
+    melee_core::referee_native!(ftMr_SpecialS_GroundToAir, [R(gobj, "HSD_GObj")], v, ftMr_SpecialS_GroundToAir(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_GroundToAirStateChange(gobj, &mut *fp, ftMr_MS_SpecialAirS as i32, transition_flags);
@@ -346,6 +353,7 @@ pub fn ftMr_SpecialS_GroundToAir(gobj: *mut HSD_GObj) {
 
 pub fn ftMr_SpecialAirS_AirToGround(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMr_SpecialAirS_AirToGround");
+    melee_core::referee_native!(ftMr_SpecialAirS_AirToGround, [R(gobj, "HSD_GObj")], v, ftMr_SpecialAirS_AirToGround(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).u.mr.x2238_isCapeBoost = 0;

@@ -626,6 +626,7 @@ pub unsafe extern "C" fn it_80272784(item_gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn it_80272818(item: *mut Item) -> *mut Fighter {
     core::hint::black_box(0xFED0AFE5u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_80272818");
+    melee_core::referee_native!(it_80272818, [R(item, "Item")], p, it_80272818(item)); // referee: entry hook (gen_entry_hooks.py)
     let attrs = (*(*item).xC4_article_data).x4_specialAttributes as *mut it_2728_DatAttrs;
     (*attrs).fighter
 }
@@ -1212,6 +1213,7 @@ pub unsafe extern "C" fn it_8027429C(item_gobj: *mut HSD_GObj, arg1: *mut Vec3) 
 pub unsafe extern "C" fn it_802742F4(item_gobj: *mut HSD_GObj, gobj: *mut HSD_GObj, ftpart: Fighter_Part) {
     core::hint::black_box(0x1FACBA16u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802742F4");
+    melee_core::referee_native!(it_802742F4, [R(item_gobj, "HSD_GObj"), R(gobj, "HSD_GObj"), I(ftpart)], v, it_802742F4(item_gobj, gobj, ftpart)); // referee: entry hook (gen_entry_hooks.py)
     let item = item_of(item_gobj);
     ext::lb_8000B804(jobj_of(item_gobj), (*item).xC8_joint);
     ext::Item_8026849C(item_gobj);
@@ -1299,6 +1301,7 @@ pub unsafe extern "C" fn it_80274594(item_gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn it_802746F8(item_gobj: *mut HSD_GObj) -> *mut HSD_JObj {
     core::hint::black_box(0x7025EC46u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802746F8");
+    melee_core::referee_native!(it_802746F8, [R(item_gobj, "HSD_GObj")], p, it_802746F8(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut item_jobj1 = item_gobj_jobj(item_gobj);
     let bits = (*(*(*item_of(item_gobj)).xC4_article_data).x10_modelDesc).xC_bit_field;
     let bit_chk = (bits >> 6) & 3;
@@ -1559,6 +1562,7 @@ unsafe fn get_bone_by_id(item_gobj: *mut HSD_GObj, bone_id: i32) -> *mut HSD_JOb
 pub unsafe extern "C" fn it_80274F48(item_gobj: *mut HSD_GObj, bone_id: i32, arg2_gobj: *mut HSD_GObj, part_idx: Fighter_Part) {
     core::hint::black_box(0xEBE0FDE4u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_80274F48");
+    melee_core::referee_native!(it_80274F48, [R(item_gobj, "HSD_GObj"), I(bone_id), R(arg2_gobj, "HSD_GObj"), I(part_idx)], v, it_80274F48(item_gobj, bone_id, arg2_gobj, part_idx)); // referee: entry hook (gen_entry_hooks.py)
     let jobj = get_bone_by_id(item_gobj, bone_id);
     ext::lb_8000C2F8(jobj, ext::ftLib_GetPartJObj(arg2_gobj, part_idx));
 }
@@ -1568,6 +1572,7 @@ pub unsafe extern "C" fn it_80274F48(item_gobj: *mut HSD_GObj, bone_id: i32, arg
 pub unsafe extern "C" fn it_80274FDC(item_gobj: *mut HSD_GObj, bone_id: i32, arg2_gobj: *mut HSD_GObj, part_idx: Fighter_Part) {
     core::hint::black_box(0x35CB4EE5u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_80274FDC");
+    melee_core::referee_native!(it_80274FDC, [R(item_gobj, "HSD_GObj"), I(bone_id), R(arg2_gobj, "HSD_GObj"), I(part_idx)], v, it_80274FDC(item_gobj, bone_id, arg2_gobj, part_idx)); // referee: entry hook (gen_entry_hooks.py)
     let jobj = get_bone_by_id(item_gobj, bone_id);
     ext::lb_8000C1C0(jobj, ext::ftLib_GetPartJObj(arg2_gobj, part_idx));
 }
@@ -1780,6 +1785,7 @@ pub unsafe extern "C" fn it_80272C6C(item_gobj: *mut HSD_GObj) -> i32 {
 pub unsafe extern "C" fn it_80272C90(item_gobj: *mut HSD_GObj) -> *mut HSD_JObj {
     core::hint::black_box(0x9FB6D1CCu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_80272C90");
+    melee_core::referee_native!(it_80272C90, [R(item_gobj, "HSD_GObj")], p, it_80272C90(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let idx = (*(*(*item_of(item_gobj)).xC4_article_data).x10_modelDesc).x8_bone_attach_id;
     it_80272CC0(item_gobj, idx)
 }
@@ -1789,6 +1795,7 @@ pub unsafe extern "C" fn it_80272C90(item_gobj: *mut HSD_GObj) -> *mut HSD_JObj 
 pub unsafe extern "C" fn it_80272CC0(item_gobj: *mut HSD_GObj, mut idx: i32) -> *mut HSD_JObj {
     core::hint::black_box(0x1A926566u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_80272CC0");
+    melee_core::referee_native!(it_80272CC0, [R(item_gobj, "HSD_GObj"), I(idx)], p, it_80272CC0(item_gobj, idx)); // referee: entry hook (gen_entry_hooks.py)
     let item = item_of(item_gobj);
     let mut jobj = jobj_of(item_gobj);
     if (*(*(*item).xC4_article_data).x10_modelDesc).x4_bone_count != 0 {
@@ -1835,6 +1842,7 @@ pub unsafe extern "C" fn it_802751D8(item_gobj: *mut HSD_GObj) -> bool {
 pub unsafe extern "C" fn it_80272828(kind: ItemKind) -> *mut HSD_GObj {
     core::hint::black_box(0xF4D2DEBEu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_80272828");
+    melee_core::referee_native!(it_80272828, [I(kind)], p, it_80272828(kind)); // referee: entry hook (gen_entry_hooks.py)
     let mut item_gobj_return: *mut HSD_GObj = null_mut();
     let mut item_gobj_check = *ext::HSD_GObjPLinkHead.add(HSD_GOBJ_PLINK_ITEM as usize);
     while !item_gobj_check.is_null() {
@@ -2080,6 +2088,7 @@ pub fn it_80274f28(ip: &mut Item, arg1: i8, arg2: Option<unsafe extern "C" fn(*m
 /// `gobj` is a live item GObj; its article data / model desc (and the bone table when used) valid.
 pub unsafe fn it_80272cc0(gobj: *mut HSD_GObj, mut idx: i32) -> *mut HSD_JObj {
     melee_core::ct!("it_80272cc0");
+    melee_core::referee_native!(it_80272CC0, [R(gobj, "HSD_GObj"), I(idx)], p, it_80272cc0(gobj, idx)); // referee: entry hook (gen_entry_hooks.py)
     let ip = item(gobj);
     let mut jobj = jobj_of_itkinds11(gobj);
     if (*(*ip.xC4_article_data).x10_modelDesc).x4_bone_count != 0 {
@@ -2124,6 +2133,7 @@ pub unsafe fn it_80274990_fp(gobj: *mut HSD_GObj) -> f32 {
 /// As `it_80272CC0`.
 pub unsafe fn it_80272c90(gobj: *mut HSD_GObj) -> *mut HSD_JObj {
     melee_core::ct!("it_80272c90");
+    melee_core::referee_native!(it_80272C90, [R(gobj, "HSD_GObj")], p, it_80272c90(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let id = (*(*item_itkinds12(gobj).xC4_article_data).x10_modelDesc).x8_bone_attach_id;
     it_80272cc0_itkinds12(gobj, id)
 }
@@ -2134,6 +2144,7 @@ pub unsafe fn it_80272c90(gobj: *mut HSD_GObj) -> *mut HSD_JObj {
 /// `gobj` is a live item_itkinds12 GObj; its article data / model desc valid; reached JObjs valid or NULL.
 pub unsafe fn it_802746f8(gobj: *mut HSD_GObj) -> *mut HSD_JObj {
     melee_core::ct!("it_802746f8");
+    melee_core::referee_native!(it_802746F8, [R(gobj, "HSD_GObj")], p, it_802746f8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut j = (*gobj).hsd_obj as *mut HSD_JObj;
     let bit_chk = ((*(*item_itkinds12(gobj).xC4_article_data).x10_modelDesc).xC_bit_field as u32 >> 6) & 3;
     let mut n = bit_chk as i32;
@@ -2147,12 +2158,14 @@ pub unsafe fn it_802746f8(gobj: *mut HSD_GObj) -> *mut HSD_JObj {
 /// `it_80274ED8`: `it_804D6D0C++`.
 pub fn it_80274ed8(it_804d6d0c: &mut i32) {
     melee_core::ct!("it_80274ed8");
+    melee_core::referee_native!(it_80274ED8, [P(it_804d6d0c as *const _ as *const u8, 4)], v, it_80274ed8(it_804d6d0c)); // referee: entry hook (gen_entry_hooks.py)
     *it_804d6d0c = it_804d6d0c.wrapping_add(1);
 }
 
 /// `it_80274EE8`: `it_804D6D08++`.
 pub fn it_80274ee8(it_804d6d08: &mut i32) {
     melee_core::ct!("it_80274ee8");
+    melee_core::referee_native!(it_80274EE8, [P(it_804d6d08 as *const _ as *const u8, 4)], v, it_80274ee8(it_804d6d08)); // referee: entry hook (gen_entry_hooks.py)
     *it_804d6d08 = it_804d6d08.wrapping_add(1);
 }
 

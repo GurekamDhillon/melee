@@ -72,6 +72,7 @@ unsafe fn start_state(p: *mut Fighter_x2D0_t, idx: i32) -> i32 {
 
 pub fn ftCo_800D730C(g: G, arg1: bool) -> bool {
     melee_core::ct!("ftCo_800D730C");
+    melee_core::referee_native!(ftCo_800D730C, [R(g, "HSD_GObj"), I(arg1)], i, ftCo_800D730C(g, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let x2d0 = f.x2D0;
     if f.x1968_jumpsUsed as i32 >= ext::ScriptGame_CapsMaxJumps(f) {
@@ -121,6 +122,7 @@ pub fn ftCo_800D730C(g: G, arg1: bool) -> bool {
 
 pub fn ftCo_800D74A4(g: G) {
     melee_core::ct!("ftCo_800D74A4");
+    melee_core::referee_native!(ftCo_800D74A4, [R(g, "HSD_GObj")], v, ftCo_800D74A4(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let p = ftCo_800D74A4_inline(f);
     f.cmd_vars[0] = 0;

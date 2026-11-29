@@ -162,6 +162,7 @@ unsafe fn HSD_JObjMtxIsDirty(j: *mut HSD_JObj) -> bool {
 
 #[inline]
 unsafe fn HSD_JObjSetupMatrix(j: *mut HSD_JObj) {
+    melee_core::referee_native!(HSD_JObjSetupMatrix, [R(j, "HSD_JObj")], v, HSD_JObjSetupMatrix(j)); // referee: entry hook (gen_entry_hooks.py)
     if j.is_null() || !HSD_JObjMtxIsDirty(j) {
         return;
     }
@@ -171,6 +172,7 @@ unsafe fn HSD_JObjSetupMatrix(j: *mut HSD_JObj) {
 /// The `HSD_JObjSetMtxDirty` macro.
 #[inline]
 unsafe fn HSD_JObjSetMtxDirty(j: *mut HSD_JObj) {
+    melee_core::referee_native!(HSD_JObjSetMtxDirty, [R(j, "HSD_JObj")], v, HSD_JObjSetMtxDirty(j)); // referee: entry hook (gen_entry_hooks.py)
     if !j.is_null() && !HSD_JObjMtxIsDirty(j) {
         ext::HSD_JObjSetMtxDirtySub(j);
     }
@@ -439,6 +441,7 @@ pub unsafe fn lbDObjReqAnimAll(dobj: *mut HSD_DObj, val: f32) {
 
 pub unsafe fn lbFindJObjWithAObj(jobj: *mut HSD_JObj) -> *mut HSD_JObj {
     melee_core::ct!("lbFindJObjWithAObj");
+    melee_core::referee_native!(lbFindJObjWithAObj, [R(jobj, "HSD_JObj")], p, lbFindJObjWithAObj(jobj)); // referee: entry hook (gen_entry_hooks.py)
     if jobj.is_null() {
         return null_mut();
     }
@@ -488,6 +491,7 @@ pub unsafe fn lbGetJObjEndFrame(jobj: *mut HSD_JObj) -> f32 {
 
 pub unsafe fn lb_8000BECC(animjoint: *mut HSD_AnimJoint) -> *mut HSD_AnimJoint {
     melee_core::ct!("lb_8000BECC");
+    melee_core::referee_native!(lb_8000BECC, [R(animjoint, "HSD_AnimJoint")], p, lb_8000BECC(animjoint)); // referee: entry hook (gen_entry_hooks.py)
     if animjoint.is_null() {
         return null_mut();
     }
@@ -841,6 +845,7 @@ pub fn lb_8000CDA8(i: i32) -> i32 {
 /// The C has no `return` after the loop (the PPC leaves r3 = NULL); the port returns NULL.
 pub unsafe fn lb_8000CDC0(mut cur: *mut HSD_LObj) -> *mut HSD_LObj {
     melee_core::ct!("lb_8000CDC0");
+    melee_core::referee_native!(lb_8000CDC0, [R(cur, "HSD_LObj")], p, lb_8000CDC0(cur)); // referee: entry hook (gen_entry_hooks.py)
     while !cur.is_null() {
         if (*cur).flags & ((1 << 0) | (1 << 1)) == 0 && ext::HSD_LObjGetFlags(cur) & (1 << 5) == 0 {
             return cur;

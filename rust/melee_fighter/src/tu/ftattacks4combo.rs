@@ -25,6 +25,7 @@ pub mod ext {
 /// `ftCo_800CECE8`: A pressed during the combo window -> second hit.
 pub fn ftCo_800CECE8(g: G) -> bool {
     melee_core::ct!("ftCo_800CECE8");
+    melee_core::referee_native!(ftCo_800CECE8, [R(g, "HSD_GObj")], i, ftCo_800CECE8(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.cmd_vars[0] != 0 && (f.input.pressed_buttons & HSD_PAD_A as u32) != 0 {
         ftCo_800CED30(g);
@@ -36,6 +37,7 @@ pub fn ftCo_800CECE8(g: G) -> bool {
 /// `ftCo_800CED30`: only Link and Young Link have AttackS42 (else `__assert` at line 0x36).
 pub fn ftCo_800CED30(g: G) {
     melee_core::ct!("ftCo_800CED30");
+    melee_core::referee_native!(ftCo_800CED30, [R(g, "HSD_GObj")], v, ftCo_800CED30(g)); // referee: entry hook (gen_entry_hooks.py)
     let kind = fp(g).kind;
     if kind != Ft_Kind_Link && kind != Ft_Kind_CLink {
         panic!("ftattacks4combo.c:54: don't have smash42 motion!!!");

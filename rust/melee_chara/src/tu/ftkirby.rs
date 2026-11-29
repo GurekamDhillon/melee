@@ -1592,6 +1592,7 @@ pub fn ftKb_UnkMtxFunc0(gobj: *mut HSD_GObj, arg1: i32, mtx: MtxPtr) {
 /// `ftKb_Init_UnkMotionStates6`: the hat's jobj, or (a correctness hack in the C) the gobj itself.
 pub fn ftKb_Init_UnkMotionStates6(gobj: *mut HSD_GObj) -> *mut HSD_JObj {
     melee_core::ct!("ftKb_Init_UnkMotionStates6");
+    melee_core::referee_native!(ftKb_Init_UnkMotionStates6, [R(gobj, "HSD_GObj")], p, ftKb_Init_UnkMotionStates6(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.kb.hat.jobj.is_null() {
@@ -2714,6 +2715,7 @@ pub static mut ftKb_CostumeList: [melee_types::UnkCostumeStruct; 6] = unsafe { c
 /// `ftKb_Init_UnkDemoCallbacks0(kind, out1, out2)` (the C's goto kept as a branch).
 pub fn ftKb_Init_UnkDemoCallbacks0(kind: i32, out1: &mut i32, out2: &mut i32) {
     melee_core::ct!("ftKb_Init_UnkDemoCallbacks0");
+    melee_core::referee_native!(ftKb_Init_UnkDemoCallbacks0, [I(kind), P(out1 as *const _ as *const u8, 4), P(out2 as *const _ as *const u8, 4)], v, ftKb_Init_UnkDemoCallbacks0(kind, out1, out2)); // referee: entry hook (gen_entry_hooks.py)
     if kind == 14 {
         *out2 = 17;
         *out1 = 17;

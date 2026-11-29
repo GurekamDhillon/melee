@@ -103,6 +103,7 @@ pub fn pickMegavitamin(fp: &mut Fighter, arr: &[i32], outpos: i32) -> i32 {
 /// Get random Megavitamin color combo for Dr. Mario.
 pub fn ftMr_SpecialN_VitaminRandom(gobj: *mut HSD_GObj) -> i32 {
     melee_core::ct!("ftMr_SpecialN_VitaminRandom");
+    melee_core::referee_native!(ftMr_SpecialN_VitaminRandom, [R(gobj, "HSD_GObj")], i, ftMr_SpecialN_VitaminRandom(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = &mut *fpp(gobj);
         let mut arr = [0i32; 9];
@@ -119,6 +120,7 @@ pub fn ftMr_SpecialN_VitaminRandom(gobj: *mut HSD_GObj) -> i32 {
 
 pub fn ftMr_SpecialN_ItemFireSpawn(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMr_SpecialN_ItemFireSpawn");
+    melee_core::referee_native!(ftMr_SpecialN_ItemFireSpawn, [R(gobj, "HSD_GObj")], v, ftMr_SpecialN_ItemFireSpawn(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let flag_res = if (*fp).x2210.x0.throw_flags_b0() != 0 {
@@ -209,6 +211,7 @@ pub fn ftMr_SpecialAirN_Coll(gobj: *mut HSD_GObj) {
 /// `ftMr_SpecialN_GroundToAir` (src/melee/ft/kinds/ftMario/ftmariospecialn.c).
 pub fn ftMr_SpecialN_GroundToAir(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMr_SpecialN_GroundToAir");
+    melee_core::referee_native!(ftMr_SpecialN_GroundToAir, [R(gobj, "HSD_GObj")], v, ftMr_SpecialN_GroundToAir(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftCommon_GroundToAirStateChange(gobj, &mut *fp, 344 /* ftMr_MS_SpecialAirN */, 0x5000u32 /* ftMr_MF_SpecialN_Coll */);
@@ -219,6 +222,7 @@ pub fn ftMr_SpecialN_GroundToAir(gobj: *mut HSD_GObj) {
 /// `ftMr_SpecialAirN_AirToGround` (src/melee/ft/kinds/ftMario/ftmariospecialn.c).
 pub fn ftMr_SpecialAirN_AirToGround(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMr_SpecialAirN_AirToGround");
+    melee_core::referee_native!(ftMr_SpecialAirN_AirToGround, [R(gobj, "HSD_GObj")], v, ftMr_SpecialAirN_AirToGround(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftCommon_AirToGroundStateChange(gobj, &mut *fp, 343 /* ftMr_MS_SpecialN */, 0x5000u32 /* ftMr_MF_SpecialN_Coll */);
@@ -240,6 +244,7 @@ pub fn ftMr_SpecialN_IASA(gobj: *mut HSD_GObj) {
 /// `ftMr_SpecialN_Enter` (src/melee/ft/kinds/ftMario/ftmariospecialn.c).
 pub fn ftMr_SpecialN_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMr_SpecialN_Enter");
+    melee_core::referee_native!(ftMr_SpecialN_Enter, [R(gobj, "HSD_GObj")], v, ftMr_SpecialN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).cmd_vars[0] = 0_u32;
@@ -253,6 +258,7 @@ pub fn ftMr_SpecialN_Enter(gobj: *mut HSD_GObj) {
 /// `ftMr_SpecialAirN_Enter` (src/melee/ft/kinds/ftMario/ftmariospecialn.c).
 pub fn ftMr_SpecialAirN_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMr_SpecialAirN_Enter");
+    melee_core::referee_native!(ftMr_SpecialAirN_Enter, [R(gobj, "HSD_GObj")], v, ftMr_SpecialAirN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).cmd_vars[0] = 0_u32;

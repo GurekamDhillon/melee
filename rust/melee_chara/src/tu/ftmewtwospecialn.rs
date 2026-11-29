@@ -128,6 +128,7 @@ unsafe fn da(fp: *mut Fighter) -> *mut ftMewtwoAttributes {
 /// charge and the cycle count written out.
 pub fn ftMt_SpecialN_GetChargeLevel(gobj: *mut HSD_GObj, charge_level: &mut i32, charge_cycles: &mut i32) -> i32 {
     melee_core::ct!("ftMt_SpecialN_GetChargeLevel");
+    melee_core::referee_native!(ftMt_SpecialN_GetChargeLevel, [R(gobj, "HSD_GObj"), P(charge_level as *const _ as *const u8, 4), P(charge_cycles as *const _ as *const u8, 4)], i, ftMt_SpecialN_GetChargeLevel(gobj, charge_level, charge_cycles)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = fpp(gobj);
@@ -175,6 +176,7 @@ pub fn ftMt_SpecialN_CheckShadowBallRemove(gobj: *mut HSD_GObj) -> bool {
 
 pub fn ftMt_SpecialN_CheckShadowBallCancel(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftMt_SpecialN_CheckShadowBallCancel");
+    melee_core::referee_native!(ftMt_SpecialN_CheckShadowBallCancel, [R(gobj, "HSD_GObj")], i, ftMt_SpecialN_CheckShadowBallCancel(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let msid = (*fpp(gobj)).motion_id as u32;
@@ -211,6 +213,7 @@ pub fn ftMewtwo_SpecialN_ClearGObj(gobj: *mut HSD_GObj) {
 
 pub fn ftMt_SpecialN_SetNULL(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMt_SpecialN_SetNULL");
+    melee_core::referee_native!(ftMt_SpecialN_SetNULL, [R(gobj, "HSD_GObj")], v, ftMt_SpecialN_SetNULL(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = fpp(gobj);
@@ -249,6 +252,7 @@ pub fn ftMewtwo_SpecialN_RemoveHeldShadowBall(gobj: *mut HSD_GObj) {
 
 pub fn ftMt_SpecialN_OnTakeDamage(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMt_SpecialN_OnTakeDamage");
+    melee_core::referee_native!(ftMt_SpecialN_OnTakeDamage, [R(gobj, "HSD_GObj")], v, ftMt_SpecialN_OnTakeDamage(gobj)); // referee: entry hook (gen_entry_hooks.py)
     if !gobj.is_null() {
         ftMewtwo_SpecialN_RemoveHeldShadowBall(gobj);
     }
@@ -256,6 +260,7 @@ pub fn ftMt_SpecialN_OnTakeDamage(gobj: *mut HSD_GObj) {
 
 pub fn ftMt_SpecialN_OnDeath(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMt_SpecialN_OnDeath");
+    melee_core::referee_native!(ftMt_SpecialN_OnDeath, [R(gobj, "HSD_GObj")], v, ftMt_SpecialN_OnDeath(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = fpp(gobj);
@@ -359,6 +364,7 @@ pub const shadowBallSFX: [u32; 4] = [200121, 200124, 200127, 200130];
 
 pub fn ftMt_SpecialN_PlayChargeSFX(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMt_SpecialN_PlayChargeSFX");
+    melee_core::referee_native!(ftMt_SpecialN_PlayChargeSFX, [R(gobj, "HSD_GObj")], v, ftMt_SpecialN_PlayChargeSFX(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let a = da(fp);
@@ -424,6 +430,7 @@ pub fn ftMewtwo_SpecialN_ChangeAction(gobj: *mut HSD_GObj) {
 
 pub fn ftMt_SpecialN_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMt_SpecialN_Enter");
+    melee_core::referee_native!(ftMt_SpecialN_Enter, [R(gobj, "HSD_GObj")], v, ftMt_SpecialN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ftMewtwo_SpecialN_ChangeAction(gobj);
 }
 
@@ -454,6 +461,7 @@ pub fn ftMewtwo_SpecialAirN_ChangeAction(gobj: *mut HSD_GObj) {
 
 pub fn ftMt_SpecialAirN_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMt_SpecialAirN_Enter");
+    melee_core::referee_native!(ftMt_SpecialAirN_Enter, [R(gobj, "HSD_GObj")], v, ftMt_SpecialAirN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ftMewtwo_SpecialAirN_ChangeAction(gobj);
 }
 
@@ -788,6 +796,7 @@ pub fn ftMewtwo_SpecialN_LaunchShadowBall(gobj: *mut HSD_GObj) {
 
 pub fn ftMt_SpecialN_Shoot(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMt_SpecialN_Shoot");
+    melee_core::referee_native!(ftMt_SpecialN_Shoot, [R(gobj, "HSD_GObj")], v, ftMt_SpecialN_Shoot(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ftMewtwo_SpecialN_LaunchShadowBall(gobj);
 }
 

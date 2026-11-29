@@ -419,6 +419,7 @@ pub fn ftCo_80095A30(g: G) {
 /// static `ftCo_80095D5C`: the release velocity from the throw table / the script's override.
 pub fn ftCo_80095D5C(f: &mut Fighter, arg1: &mut Vec3) {
     melee_core::ct!("ftCo_80095D5C");
+    melee_core::referee_native!(ftCo_80095D5C, [R(f as *const _ as *mut u8, "Fighter"), P(arg1 as *const _ as *const u8, 12)], v, ftCo_80095D5C(f, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let cmd_var0 = f.cmd_vars[0];
     let mut vel = 1.0f32;
     if cmd_var0 != 0 {

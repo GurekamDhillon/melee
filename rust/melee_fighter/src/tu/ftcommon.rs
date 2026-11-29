@@ -90,6 +90,7 @@ fn fpg<'a>(g: G) -> &'a mut Fighter {
 /// `ftCommon_8007E5AC`: tilt part 0 to the floor's slope.
 pub fn ftcommon_8007e5ac(fp: &mut Fighter) {
     melee_core::ct!("ftcommon_8007e5ac");
+    melee_core::referee_native!(ftCommon_8007E5AC, [R(fp as *const _ as *mut u8, "Fighter")], v, ftcommon_8007e5ac(fp)); // referee: entry hook (gen_entry_hooks.py)
     let n = fp.coll_data.floor.normal;
     let tmp = -melee_runtime::lbtrigf::atan2f(n.x, n.y);
     assert!(fp.ground_or_air as i32 == GA_Ground as i32, "fp->ground_or_air == GA_Ground");
@@ -100,6 +101,7 @@ pub fn ftcommon_8007e5ac(fp: &mut Fighter) {
 /// put this fighter to sleep and run `arg1` on the partner.
 pub fn ftcommon_8007efc8(gobj: G, arg1: fn(G)) {
     melee_core::ct!("ftcommon_8007efc8");
+    melee_core::referee_native!(ftCommon_8007EFC8, [R(gobj, "HSD_GObj"), R(arg1 as *mut u8, "")], v, ftcommon_8007efc8(gobj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let src = fpg(gobj);
     let dst_gobj = ext::Player_GetEntityAtIndex(src.player_idx as i32, 1);
     let dst = fpg(dst_gobj);
@@ -244,6 +246,7 @@ pub fn ftcommon_8007efc8(gobj: G, arg1: fn(G)) {
 /// `ftCommon_8007D5D4`: become airborne (one jump used, ECB locked 10 frames).
 pub fn ftcommon_8007d5d4(fp: &mut Fighter) {
     melee_core::ct!("ftcommon_8007d5d4");
+    melee_core::referee_native!(ftCommon_8007D5D4, [R(fp as *const _ as *mut u8, "Fighter")], v, ftcommon_8007d5d4(fp)); // referee: entry hook (gen_entry_hooks.py)
     let was_ground = fp.ground_or_air == GA_Ground;
     fp.ground_or_air = GA_Air;
     fp.gr_vel = 0.0;
@@ -261,6 +264,7 @@ pub fn ftcommon_8007d5d4(fp: &mut Fighter) {
 /// `ftCommon_8007D60C`: become airborne with every jump used (ECB locked 5 frames).
 pub fn ftcommon_8007d60c(fp: &mut Fighter) {
     melee_core::ct!("ftcommon_8007d60c");
+    melee_core::referee_native!(ftCommon_8007D60C, [R(fp as *const _ as *mut u8, "Fighter")], v, ftcommon_8007d60c(fp)); // referee: entry hook (gen_entry_hooks.py)
     let was_ground = fp.ground_or_air == GA_Ground;
     if fp.x2227_b0() != 0 && fp.x1968_jumpsUsed <= 1 {
         let (s, u) = ids(fp);
@@ -280,6 +284,7 @@ pub fn ftcommon_8007d60c(fp: &mut Fighter) {
 /// `ftCommon_8007D780`.
 pub fn ftcommon_8007d780(fp: &mut Fighter) {
     melee_core::ct!("ftcommon_8007d780");
+    melee_core::referee_native!(ftCommon_8007D780, [R(fp as *const _ as *mut u8, "Fighter")], v, ftcommon_8007d780(fp)); // referee: entry hook (gen_entry_hooks.py)
     if fp.ground_or_air != GA_Air {
         return;
     }
@@ -295,6 +300,7 @@ pub fn ftcommon_8007d780(fp: &mut Fighter) {
 /// `ftCommon_8007E2A4`: shield knockback along the floor (the C returns the gobj).
 pub fn ftcommon_8007e2a4(fp: &mut Fighter) {
     melee_core::ct!("ftcommon_8007e2a4");
+    melee_core::referee_native!(ftCommon_8007E2A4, [R(fp as *const _ as *mut u8, "Fighter")], v, ftcommon_8007e2a4(fp)); // referee: entry hook (gen_entry_hooks.py)
     fp.x98_atk_shield_kb.x = fp.coll_data.floor.normal.y * fp.xF4_ground_attacker_shield_kb_vel;
     fp.x98_atk_shield_kb.y = -fp.coll_data.floor.normal.x * fp.xF4_ground_attacker_shield_kb_vel;
 }
@@ -317,12 +323,14 @@ pub fn ftcommon_8007e2d0(
 
 pub fn ftcommon_8007e2f4(fp: &mut Fighter, val: i16) {
     melee_core::ct!("ftcommon_8007e2f4");
+    melee_core::referee_native!(ftCommon_8007E2F4, [R(fp as *const _ as *mut u8, "Fighter"), I(val)], v, ftcommon_8007e2f4(fp, val)); // referee: entry hook (gen_entry_hooks.py)
     fp.x1A6A = val as u16;
 }
 
 /// `ftCommon_8007E2FC`: zero every velocity and acceleration.
 pub fn ftcommon_8007e2fc(fp: &mut Fighter) {
     melee_core::ct!("ftcommon_8007e2fc");
+    melee_core::referee_native!(ftCommon_8007E2FC, [R(fp as *const _ as *mut u8, "Fighter")], v, ftcommon_8007e2fc(fp)); // referee: entry hook (gen_entry_hooks.py)
     let z = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     fp.xE4_ground_accel_1 = 0.0;
     fp.xE8_ground_accel_2 = 0.0;
@@ -339,6 +347,7 @@ pub fn ftcommon_8007e2fc(fp: &mut Fighter) {
 /// `ftCommon_8007EBAC`: start rumble `arg1` on this fighter's port.
 pub fn ftcommon_8007ebac(fp: &mut Fighter, arg1: u32, arg2: u32) {
     melee_core::ct!("ftcommon_8007ebac");
+    melee_core::referee_native!(ftCommon_8007EBAC, [R(fp as *const _ as *mut u8, "Fighter"), I(arg1), I(arg2)], v, ftcommon_8007ebac(fp, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let (s, u) = ids(fp);
     if h::player_8003544c(s, u) && fp.is_sleeping() == 0 && fp.stamina_dead() == 0 {
         h::lb_rumble_start(fp.pad_port, arg1.wrapping_add(2) as i32, arg1 as i32, arg2 as i32);
@@ -347,6 +356,7 @@ pub fn ftcommon_8007ebac(fp: &mut Fighter, arg1: u32, arg2: u32) {
 
 pub fn ftcommon_8007ecd4(fp: &mut Fighter, arg1: i32) {
     melee_core::ct!("ftcommon_8007ecd4");
+    melee_core::referee_native!(ftCommon_8007ECD4, [R(fp as *const _ as *mut u8, "Fighter"), I(arg1)], v, ftcommon_8007ecd4(fp, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let (s, u) = ids(fp);
     if h::player_8003544c(s, u) {
         h::hsd_pad_rumble_remove_id(fp.pad_port, arg1.wrapping_add(2));
@@ -355,12 +365,14 @@ pub fn ftcommon_8007ecd4(fp: &mut Fighter, arg1: i32) {
 
 pub fn ftcommon_8007ed2c(fp: &mut Fighter) {
     melee_core::ct!("ftcommon_8007ed2c");
+    melee_core::referee_native!(ftCommon_8007ED2C, [R(fp as *const _ as *mut u8, "Fighter")], v, ftcommon_8007ed2c(fp)); // referee: entry hook (gen_entry_hooks.py)
     h::lb_rumble_stop(fp.pad_port);
 }
 
 /// `ftCommon_8007ED50`: `arg1 * x138 + x13C` is one fmuladd in the shipping build -> fmadds.
 pub fn ftcommon_8007ed50(fp: &mut Fighter, arg1: i32) {
     melee_core::ct!("ftcommon_8007ed50");
+    melee_core::referee_native!(ftCommon_8007ED50, [R(fp as *const _ as *mut u8, "Fighter"), I(arg1)], v, ftcommon_8007ed50(fp, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let cd = common_data();
     let tmp = fmadds(arg1 as f32, cd.x138, cd.x13C);
     let val2 = melee_core::ppc::fctiwz_f32(tmp);
@@ -373,6 +385,7 @@ pub fn ftcommon_8007ed50(fp: &mut Fighter, arg1: i32) {
 /// `ftCommon_8007EE0C`: `arg1 * xEC + xF0` fused (fmadds), as 8007ED50.
 pub fn ftcommon_8007ee0c(fp: &mut Fighter, arg1: i32) {
     melee_core::ct!("ftcommon_8007ee0c");
+    melee_core::referee_native!(ftCommon_8007EE0C, [R(fp as *const _ as *mut u8, "Fighter"), I(arg1)], v, ftcommon_8007ee0c(fp, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let cd = common_data();
     let tmp = fmadds(arg1 as f32, cd.xEC, cd.xF0);
     let val2 = melee_core::ppc::fctiwz_f32(tmp);
@@ -384,12 +397,14 @@ pub fn ftcommon_8007ee0c(fp: &mut Fighter, arg1: i32) {
 
 pub fn ftcommon_8007efc0(fp: &mut Fighter, val: u32) {
     melee_core::ct!("ftcommon_8007efc0");
+    melee_core::referee_native!(ftCommon_8007EFC0, [R(fp as *const _ as *mut u8, "Fighter"), I(val)], v, ftcommon_8007efc0(fp, val)); // referee: entry hook (gen_entry_hooks.py)
     fp.x209A = val as u16;
 }
 
 /// `ftCommon_8007F76C`: point the ground and air x velocity along the facing direction.
 pub fn ftcommon_8007f76c(fp: &mut Fighter) {
     melee_core::ct!("ftcommon_8007f76c");
+    melee_core::referee_native!(ftCommon_8007F76C, [R(fp as *const _ as *mut u8, "Fighter")], v, ftcommon_8007f76c(fp)); // referee: entry hook (gen_entry_hooks.py)
     fp.gr_vel = fp.facing_dir * abs_c(fp.gr_vel);
     fp.self_vel.x = fp.facing_dir * abs_c(fp.self_vel.x);
 }
@@ -397,6 +412,7 @@ pub fn ftcommon_8007f76c(fp: &mut Fighter) {
 /// `ftCommon_8007F7B4`: as 8007F76C, against the facing direction.
 pub fn ftcommon_8007f7b4(fp: &mut Fighter) {
     melee_core::ct!("ftcommon_8007f7b4");
+    melee_core::referee_native!(ftCommon_8007F7B4, [R(fp as *const _ as *mut u8, "Fighter")], v, ftcommon_8007f7b4(fp)); // referee: entry hook (gen_entry_hooks.py)
     fp.gr_vel = -fp.facing_dir * abs_c(fp.gr_vel);
     fp.self_vel.x = -fp.facing_dir * abs_c(fp.self_vel.x);
 }
@@ -434,6 +450,7 @@ pub fn my_fminf(a: f32, b: f32) -> f32 {
 /// `ftCommon_8007FDA0`: scale the held (x1980) item.
 pub fn ftcommon_8007fda0(fp: &mut Fighter) {
     melee_core::ct!("ftcommon_8007fda0");
+    melee_core::referee_native!(ftCommon_8007FDA0, [R(fp as *const _ as *mut u8, "Fighter")], v, ftcommon_8007fda0(fp)); // referee: entry hook (gen_entry_hooks.py)
     let phi_f31 = my_fminf(held_item_scale_raw(fp), common_data().x70C);
     let temp_f1 = 1.0f32 / phi_f31;
     let mut sp20 = fp.co_attrs.x130;
@@ -448,6 +465,7 @@ pub fn ftcommon_8007fda0(fp: &mut Fighter) {
 /// `ftCommon_8007FF74`.
 pub fn ftcommon_8007ff74(fp: &mut Fighter) {
     melee_core::ct!("ftcommon_8007ff74");
+    melee_core::referee_native!(ftCommon_8007FF74, [R(fp as *const _ as *mut u8, "Fighter")], v, ftcommon_8007ff74(fp)); // referee: entry hook (gen_entry_hooks.py)
     fp.x1980 = core::ptr::null_mut();
     ftcommon_8007ecd4(fp, 2);
     let (s, u) = ids(fp);
@@ -458,6 +476,7 @@ pub fn ftcommon_8007ff74(fp: &mut Fighter) {
 /// `(int) ((float) x2018 - f)` (saturating, as gwtool lowers it).
 pub fn ftcommon_8007ffd8(fp: &mut Fighter, arg8: f32) -> bool {
     melee_core::ct!("ftcommon_8007ffd8");
+    melee_core::referee_native!(ftCommon_8007FFD8, [R(fp as *const _ as *mut u8, "Fighter"), F(arg8)], i, ftcommon_8007ffd8(fp, arg8)); // referee: entry hook (gen_entry_hooks.py)
     let mut r = false;
     if fp.input.pressed_buttons & PAD_ABXYLR != 0 {
         fp.x2018 = melee_core::ppc::fctiwz_f32(fp.x2018 as f32 - arg8);
@@ -480,12 +499,14 @@ pub fn ftcommon_8007ffd8(fp: &mut Fighter, arg8: f32) -> bool {
 /// `ftCommon_80080144`: Ice Climbers in costume 2 or higher.
 pub fn ftcommon_80080144(fp: &Fighter) -> bool {
     melee_core::ct!("ftcommon_80080144");
+    melee_core::referee_native!(ftCommon_80080144, [R(fp as *const _ as *mut u8, "Fighter")], i, ftcommon_80080144(fp)); // referee: entry hook (gen_entry_hooks.py)
     (fp.kind == Ft_Kind_Popo || fp.kind == Ft_Kind_Nana) && fp.costume_id >= 2
 }
 
 /// `ftCommon_80080174`: rescale the head (x197C) and held (x1980) items.
 pub fn ftcommon_80080174(fp: &mut Fighter) {
     melee_core::ct!("ftcommon_80080174");
+    melee_core::referee_native!(ftCommon_80080174, [R(fp as *const _ as *mut u8, "Fighter")], v, ftcommon_80080174(fp)); // referee: entry hook (gen_entry_hooks.py)
     if !fp.x197C.is_null() {
         h::it_80294e78(fp.x197C, fp.x34_scale.y * fp.co_attrs.x12C);
     }
@@ -498,6 +519,7 @@ pub fn ftcommon_80080174(fp: &mut Fighter) {
 /// `ftCommon_8008021C`: sum the hit-shake offsets into dmg.x18B8/x18BC.
 pub fn ftcommon_8008021c(fp: &mut Fighter) {
     melee_core::ct!("ftcommon_8008021c");
+    melee_core::referee_native!(ftCommon_8008021C, [R(fp as *const _ as *mut u8, "Fighter")], v, ftcommon_8008021c(fp)); // referee: entry hook (gen_entry_hooks.py)
     fp.dmg.x18BC = 0.0;
     fp.dmg.x18B8 = 0.0;
     if let Some(s) = h::ftco_80090690(fp) {
@@ -518,6 +540,7 @@ pub fn ftcommon_8008021c(fp: &mut Fighter) {
 /// `ftCommon_8008031C`: count stick/trigger activity for the player stats.
 pub fn ftcommon_8008031c(fp: &mut Fighter) {
     melee_core::ct!("ftcommon_8008031c");
+    melee_core::referee_native!(ftCommon_8008031C, [R(fp as *const _ as *mut u8, "Fighter")], v, ftcommon_8008031c(fp)); // referee: entry hook (gen_entry_hooks.py)
     let cd = common_data();
     let t = fp.activity_timer;
     if (abs_c(fp.input.lstick[0].x) >= cd.x7B8 && (t.lstick.x as f32) < cd.x7C0)
@@ -537,17 +560,20 @@ pub fn ftcommon_8008031c(fp: &mut Fighter) {
 
 pub fn ftcommon_80080460(fp: &mut Fighter) {
     melee_core::ct!("ftcommon_80080460");
+    melee_core::referee_native!(ftCommon_80080460, [R(fp as *const _ as *mut u8, "Fighter")], v, ftcommon_80080460(fp)); // referee: entry hook (gen_entry_hooks.py)
     fp.set_x2225_b6(1);
 }
 
 pub fn ftcommon_80080474(fp: &mut Fighter) {
     melee_core::ct!("ftcommon_80080474");
+    melee_core::referee_native!(ftCommon_80080474, [R(fp as *const _ as *mut u8, "Fighter")], v, ftcommon_80080474(fp)); // referee: entry hook (gen_entry_hooks.py)
     let v = fp.x2225_b5();
     fp.set_x2225_b6(v);
 }
 
 pub fn ftcommon_80080484(fp: &mut Fighter) {
     melee_core::ct!("ftcommon_80080484");
+    melee_core::referee_native!(ftCommon_80080484, [R(fp as *const _ as *mut u8, "Fighter")], v, ftcommon_80080484(fp)); // referee: entry hook (gen_entry_hooks.py)
     if fp.smash_attrs.x2138_smashSinceHitbox == -1.0 {
         fp.smash_attrs.x2138_smashSinceHitbox = 0.0;
     }
@@ -555,6 +581,7 @@ pub fn ftcommon_80080484(fp: &mut Fighter) {
 
 pub fn ftcommon_800804a0(fp: &mut Fighter, arg8: f32) {
     melee_core::ct!("ftcommon_800804a0");
+    melee_core::referee_native!(ftCommon_800804A0, [R(fp as *const _ as *mut u8, "Fighter"), F(arg8)], v, ftcommon_800804a0(fp, arg8)); // referee: entry hook (gen_entry_hooks.py)
     let mut phi_f31 = arg8;
     let t = ground_friction_mul(fp);
     if t < 1.0 {
@@ -565,11 +592,13 @@ pub fn ftcommon_800804a0(fp: &mut Fighter, arg8: f32) {
 
 pub fn ftcommon_800804ec(fp: &Fighter) -> f32 {
     melee_core::ct!("ftcommon_800804ec");
+    melee_core::referee_native!(ftCommon_800804EC, [R(fp as *const _ as *mut u8, "Fighter")], f, ftcommon_800804ec(fp)); // referee: entry hook (gen_entry_hooks.py)
     fp.x40 * fp.x34_scale.x
 }
 
 pub fn ftcommon_800804fc(fp: &mut Fighter) {
     melee_core::ct!("ftcommon_800804fc");
+    melee_core::referee_native!(ftCommon_800804FC, [R(fp as *const _ as *mut u8, "Fighter")], v, ftcommon_800804fc(fp)); // referee: entry hook (gen_entry_hooks.py)
     if fp.ground_or_air == GA_Ground {
         fp.dmg.x18c4_source_ply = 6;
         fp.dmg.x18C8 = -1;
@@ -580,6 +609,7 @@ pub fn ftcommon_800804fc(fp: &mut Fighter) {
 /// `ftCommon_8007D6A4`: land (TARGET_PC: fall instead when the floor is gone).
 pub fn ftcommon_8007d6a4(f: &mut Fighter) {
     melee_core::ct!("ftcommon_8007d6a4");
+    melee_core::referee_native!(ftCommon_8007D6A4, [R(f as *const _ as *mut u8, "Fighter")], v, ftcommon_8007d6a4(f)); // referee: entry hook (gen_entry_hooks.py)
     let was_air = f.ground_or_air == GA_Air;
     let valid = pc_floor_valid(f);
     if pc_floor_guard(f, valid, h::ftco_fall_enter) {
@@ -607,6 +637,7 @@ pub fn ftcommon_8007d6a4(f: &mut Fighter) {
 /// `ftCommon_8007D7FC`: 8007D780's air checks, then land.
 pub fn ftcommon_8007d7fc(f: &mut Fighter) {
     melee_core::ct!("ftcommon_8007d7fc");
+    melee_core::referee_native!(ftCommon_8007D7FC, [R(f as *const _ as *mut u8, "Fighter")], v, ftcommon_8007d7fc(f)); // referee: entry hook (gen_entry_hooks.py)
     if f.ground_or_air == GA_Air {
         if h::un_803224dc(f.x8_spawnNum, f.cur_pos.x, f.dmg.x18A4_knockbackMagnitude) {
             f.dmg.x18A4_knockbackMagnitude = 0.0;
@@ -621,6 +652,7 @@ pub fn ftcommon_8007d7fc(f: &mut Fighter) {
 
 pub fn ftcommon_8007d92c(g: G_ftcommon3) {
     melee_core::ct!("ftcommon_8007d92c");
+    melee_core::referee_native!(ftCommon_8007D92C, [R(g, "HSD_GObj")], v, ftcommon_8007d92c(g)); // referee: entry hook (gen_entry_hooks.py)
     if fp(g).ground_or_air == GA_Air {
         h::ftco_fall_enter(g);
     } else {
@@ -630,12 +662,14 @@ pub fn ftcommon_8007d92c(g: G_ftcommon3) {
 
 pub fn ftcommon_8007db24(g: G_ftcommon3) {
     melee_core::ct!("ftcommon_8007db24");
+    melee_core::referee_native!(ftCommon_8007DB24, [R(g, "HSD_GObj")], v, ftcommon_8007db24(g)); // referee: entry hook (gen_entry_hooks.py)
     fp(g).set_x2219_b0(0);
     h::eflib_destroy_all(g);
 }
 
 pub fn ftcommon_8007db58(g: G_ftcommon3) {
     melee_core::ct!("ftcommon_8007db58");
+    melee_core::referee_native!(ftCommon_8007DB58, [R(g, "HSD_GObj")], v, ftcommon_8007db58(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     crate::ft0881::ft_80088770(f);
     crate::ft0881::ft_800887cc(f);
@@ -650,6 +684,7 @@ pub fn ftcommon_8007db58(g: G_ftcommon3) {
 /// `ftCommon_8007DD7C`: push apart from grounded fighters on the same / adjacent floor line.
 pub fn ftcommon_8007dd7c(g: G_ftcommon3, v: &Vec3) {
     melee_core::ct!("ftcommon_8007dd7c");
+    melee_core::referee_native!(ftCommon_8007DD7C, [R(g, "HSD_GObj"), P(v as *const _ as *const u8, 12)], v, ftcommon_8007dd7c(g, v)); // referee: entry hook (gen_entry_hooks.py)
     // 20XX TE hand-warmers: fighters do not push each other
     if melee_core::codes::handwarmers_active() {
         return;
@@ -695,6 +730,7 @@ pub fn ftcommon_8007dd7c(g: G_ftcommon3, v: &Vec3) {
 /// `ftCommon_8007DFD0`: the sub fighter (Nana) moves off its main fighter, then 8007DD7C.
 pub fn ftcommon_8007dfd0(g: G_ftcommon3, arg1: &Vec3) {
     melee_core::ct!("ftcommon_8007dfd0");
+    melee_core::referee_native!(ftCommon_8007DFD0, [R(g, "HSD_GObj"), P(arg1 as *const _ as *const u8, 12)], v, ftcommon_8007dfd0(g, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let f = unsafe { (*g).user_data as *mut Fighter };
     let (pid, f2c4, f_dir, f_gnd) = unsafe { ((*f).player_idx, (*f).x2C4, (*f).facing_dir, (*f).coll_data.floor.index) };
     let ng = h::player_get_entity(pid as i32);
@@ -718,6 +754,7 @@ pub fn ftcommon_8007dfd0(g: G_ftcommon3, arg1: &Vec3) {
 /// `ftCommon_8007E0E4`: compute this frame's player nudge velocity.
 pub fn ftcommon_8007e0e4(g: G_ftcommon3) {
     melee_core::ct!("ftcommon_8007e0e4");
+    melee_core::referee_native!(ftCommon_8007E0E4, [R(g, "HSD_GObj")], v, ftcommon_8007e0e4(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     f.xF8_playerNudgeVel.y = 0.0;
     f.xF8_playerNudgeVel.x = 0.0;
@@ -755,6 +792,7 @@ pub fn ftcommon_8007e0e4(g: G_ftcommon3) {
 /// `ftCommon_8007E358`: remember bone 4's translation in x1A7C.
 pub fn ftcommon_8007e358(g: G_ftcommon3) {
     melee_core::ct!("ftcommon_8007e358");
+    melee_core::referee_native!(ftCommon_8007E358, [R(g, "HSD_GObj")], v, ftcommon_8007e358(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let j = bone4(f);
     h::hsd_jobj_get_translation(j, &mut f.x1A7C);
@@ -763,6 +801,7 @@ pub fn ftcommon_8007e358(g: G_ftcommon3) {
 /// `ftCommon_8007E3EC`: move x1A7C toward bone 4's translation by x1A6C (fused) and set it back.
 pub fn ftcommon_8007e3ec(g: G_ftcommon3) {
     melee_core::ct!("ftcommon_8007e3ec");
+    melee_core::referee_native!(ftCommon_8007E3EC, [R(g, "HSD_GObj")], v, ftcommon_8007e3ec(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let j = bone4(f);
     if h::hsd_jobj_mtx_is_dirty(j) {
@@ -780,6 +819,7 @@ pub fn ftcommon_8007e3ec(g: G_ftcommon3) {
 
 pub fn ftcommon_8007e690(f: &mut Fighter, arg1: *mut HSD_AnimJoint) {
     melee_core::ct!("ftcommon_8007e690");
+    melee_core::referee_native!(ftCommon_8007E690, [R(f as *const _ as *mut u8, "Fighter"), R(arg1, "HSD_AnimJoint")], v, ftcommon_8007e690(f, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if !f.x20A0_accessory.is_null() {
         h::hsd_jobj_add_anim_all(f.x20A0_accessory, arg1);
         h::hsd_jobj_req_anim_all(f.x20A0_accessory, 0.0);
@@ -789,6 +829,7 @@ pub fn ftcommon_8007e690(f: &mut Fighter, arg1: *mut HSD_AnimJoint) {
 /// `ftCommon_8007E6DC(gobj, item, arg2)`: drop the held item (TARGET_PC m-ex dispatch).
 pub fn ftcommon_8007e6dc(g: G_ftcommon3, item: G_ftcommon3, arg2: i32) {
     melee_core::ct!("ftcommon_8007e6dc");
+    melee_core::referee_native!(ftCommon_8007E6DC, [R(g, "HSD_GObj"), R(item, "HSD_GObj"), I(arg2)], v, ftcommon_8007e6dc(g, item, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if !f.x1978.is_null() && f.x1978 == item {
         f.x1978 = core::ptr::null_mut();
@@ -807,22 +848,26 @@ pub fn ftcommon_8007e6dc(g: G_ftcommon3, item: G_ftcommon3, arg2: i32) {
 
 pub fn ftcommon_8007e79c(g: G_ftcommon3, arg1: i32) {
     melee_core::ct!("ftcommon_8007e79c");
+    melee_core::referee_native!(ftCommon_8007E79C, [R(g, "HSD_GObj"), I(arg1)], v, ftcommon_8007e79c(g, arg1)); // referee: entry hook (gen_entry_hooks.py)
     h::mex_on_item_drop(fp(g).kind as i32, g, arg1);
 }
 
 pub fn ftcommon_8007e7e4(g: G_ftcommon3, arg1: i32) {
     melee_core::ct!("ftcommon_8007e7e4");
+    melee_core::referee_native!(ftCommon_8007E7E4, [R(g, "HSD_GObj"), I(arg1)], v, ftcommon_8007e7e4(g, arg1)); // referee: entry hook (gen_entry_hooks.py)
     h::mex_on_item_pickup2(fp(g).kind as i32, g, arg1);
 }
 
 pub fn ftcommon_8007e82c(g: G_ftcommon3) {
     melee_core::ct!("ftcommon_8007e82c");
+    melee_core::referee_native!(ftCommon_8007E82C, [R(g, "HSD_GObj")], v, ftcommon_8007e82c(g)); // referee: entry hook (gen_entry_hooks.py)
     fp(g).x1984_heldItemSpec = core::ptr::null_mut();
 }
 
 /// `ftCommon_8007E83C(gobj, state, div)`: drive the held parasol's animation speed.
 pub fn ftcommon_8007e83c(g: G_ftcommon3, arg1: i32, div: f32) {
     melee_core::ct!("ftcommon_8007e83c");
+    melee_core::referee_native!(ftCommon_8007E83C, [R(g, "HSD_GObj"), I(arg1), F(div)], v, ftcommon_8007e83c(g, arg1, div)); // referee: entry hook (gen_entry_hooks.py)
     assert!(ft_get_parasol_status(g) != FT_PARASOL_NONE, "ftcommon.c:1276");
     let f = fp(g);
     let val = if div == 0.0 {
@@ -846,6 +891,7 @@ pub fn ftcommon_8007e83c(g: G_ftcommon3, arg1: i32, div: f32) {
 /// `ftCommon_8007EA90(fp, arg1)`: spawn hit particles (it_802E5F8C) and credit the attacker.
 pub fn ftcommon_8007ea90(f: &mut Fighter, arg1: i32) {
     melee_core::ct!("ftcommon_8007ea90");
+    melee_core::referee_native!(ftCommon_8007EA90, [R(f as *const _ as *mut u8, "Fighter"), I(arg1)], v, ftcommon_8007ea90(f, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if !h::gm_8016b0b4() {
         return;
     }
@@ -877,6 +923,7 @@ pub fn ftcommon_8007ea90(f: &mut Fighter, arg1: i32) {
 /// `ftCommon_8007EC30`: 8007EBAC on every fighter.
 pub fn ftcommon_8007ec30(arg0: u32, arg1: u32) {
     melee_core::ct!("ftcommon_8007ec30");
+    melee_core::referee_native!(ftCommon_8007EC30, [I(arg0), I(arg1)], v, ftcommon_8007ec30(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut cur = h::plink_head(HSD_GOBJ_PLINK_FIGHTER);
     while !cur.is_null() {
         c2::ftcommon_8007ebac(fp(cur), arg0, arg1);
@@ -886,6 +933,7 @@ pub fn ftcommon_8007ec30(arg0: u32, arg1: u32) {
 
 pub fn ftcommon_8007eec8(f: &mut Fighter, arg1: i32, arg2: i32) {
     melee_core::ct!("ftcommon_8007eec8");
+    melee_core::referee_native!(ftCommon_8007EEC8, [R(f as *const _ as *mut u8, "Fighter"), I(arg1), I(arg2)], v, ftcommon_8007eec8(f, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     if holds_sword(f) {
         let multiplier = (1.0f64 / 256.0) as f32;
         h::it_80284fc4(f.item_gobj, arg1, arg2 as f32 * multiplier);
@@ -894,6 +942,7 @@ pub fn ftcommon_8007eec8(f: &mut Fighter, arg1: i32, arg2: i32) {
 
 pub fn ftcommon_8007ef5c(f: &mut Fighter, arg1: i32) {
     melee_core::ct!("ftcommon_8007ef5c");
+    melee_core::referee_native!(ftCommon_8007EF5C, [R(f as *const _ as *mut u8, "Fighter"), I(arg1)], v, ftcommon_8007ef5c(f, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if holds_sword(f) {
         h::it_80285024(f.item_gobj, arg1);
     }
@@ -901,6 +950,7 @@ pub fn ftcommon_8007ef5c(f: &mut Fighter, arg1: i32) {
 
 pub fn ftcommon_8007f578(g: G_ftcommon3) {
     melee_core::ct!("ftcommon_8007f578");
+    melee_core::referee_native!(ftCommon_8007F578, [R(g, "HSD_GObj")], v, ftcommon_8007f578(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.item_gobj.is_null() {
         return;
@@ -911,6 +961,7 @@ pub fn ftcommon_8007f578(g: G_ftcommon3) {
 /// `ftCommon_8007F5CC(gobj, visible)`; `bool` is int, stored into a `:1`.
 pub fn ftcommon_8007f5cc(g: G_ftcommon3, arg1: i32) {
     melee_core::ct!("ftcommon_8007f5cc");
+    melee_core::referee_native!(ftCommon_8007F5CC, [R(g, "HSD_GObj"), I(arg1)], v, ftcommon_8007f5cc(g, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let item = f.item_gobj;
     if !item.is_null() && f.x221E_b3() as i32 != arg1 {
@@ -926,6 +977,7 @@ pub fn ftcommon_8007f5cc(g: G_ftcommon3, arg1: i32) {
 /// `ftCommon_8007F6A4(fp, jobj)`: scale `jobj` by 1 / model_scaling.
 pub fn ftcommon_8007f6a4(f: &mut Fighter, jobj: *mut HSD_JObj) {
     melee_core::ct!("ftcommon_8007f6a4");
+    melee_core::referee_native!(ftCommon_8007F6A4, [R(f as *const _ as *mut u8, "Fighter"), R(jobj, "HSD_JObj")], v, ftcommon_8007f6a4(f, jobj)); // referee: entry hook (gen_entry_hooks.py)
     let val = 1.0f32 / unsafe { (*(*f.ft_data).x0).model_scaling };
     let scale = Vec3 { x: val, y: val, z: val };
     h::hsd_jobj_set_scale(jobj, &scale);
@@ -933,16 +985,19 @@ pub fn ftcommon_8007f6a4(f: &mut Fighter, jobj: *mut HSD_JObj) {
 
 pub fn ftcommon_8007f824(g: G_ftcommon3) {
     melee_core::ct!("ftcommon_8007f824");
+    melee_core::referee_native!(ftCommon_8007F824, [R(g, "HSD_GObj")], v, ftcommon_8007f824(g)); // referee: entry hook (gen_entry_hooks.py)
     h::mex_on_knockback_enter(fp(g).kind as i32, g);
 }
 
 pub fn ftcommon_8007f86c(g: G_ftcommon3) {
     melee_core::ct!("ftcommon_8007f86c");
+    melee_core::referee_native!(ftCommon_8007F86C, [R(g, "HSD_GObj")], v, ftcommon_8007f86c(g)); // referee: entry hook (gen_entry_hooks.py)
     h::mex_on_knockback_exit(fp(g).kind as i32, g);
 }
 
 pub fn ftcommon_8007f8e8(g: G_ftcommon3) {
     melee_core::ct!("ftcommon_8007f8e8");
+    melee_core::referee_native!(ftCommon_8007F8E8, [R(g, "HSD_GObj")], v, ftcommon_8007f8e8(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.x197C.is_null() || f.x1980.is_null() {
         h::mex_on_remove_head_item(f.kind as i32, g);
@@ -951,6 +1006,7 @@ pub fn ftcommon_8007f8e8(g: G_ftcommon3) {
 
 pub fn ftcommon_8007f948(g: G_ftcommon3, arg1: G_ftcommon3, arg2: i32) {
     melee_core::ct!("ftcommon_8007f948");
+    melee_core::referee_native!(ftCommon_8007F948, [R(g, "HSD_GObj"), R(arg1, "HSD_GObj"), I(arg2)], v, ftcommon_8007f948(g, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     f.x197C = arg1;
     f.x2014 = arg2;
@@ -959,6 +1015,7 @@ pub fn ftcommon_8007f948(g: G_ftcommon3, arg1: G_ftcommon3, arg2: i32) {
 
 pub fn ftcommon_8007f9b4(g: G_ftcommon3) {
     melee_core::ct!("ftcommon_8007f9b4");
+    melee_core::referee_native!(ftCommon_8007F9B4, [R(g, "HSD_GObj")], v, ftcommon_8007f9b4(g)); // referee: entry hook (gen_entry_hooks.py)
     fp(g).x197C = core::ptr::null_mut();
     h::ftco_800d105c(g);
     h::ft_80081c88(g, fp(g).x34_scale.y);
@@ -967,6 +1024,7 @@ pub fn ftcommon_8007f9b4(g: G_ftcommon3) {
 /// `ftCommon_8007FA00`: place / scale the head item from `co_attrs.x114 / x120 / x12C`.
 pub fn ftcommon_8007fa00(g: G_ftcommon3) {
     melee_core::ct!("ftcommon_8007fa00");
+    melee_core::referee_native!(ftCommon_8007FA00, [R(g, "HSD_GObj")], v, ftcommon_8007fa00(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let (a, b) = (f.co_attrs.x120, f.co_attrs.x114);
     h::it_80294eb0(f.x197C, &a, &b);
@@ -977,6 +1035,7 @@ pub fn ftcommon_8007fa00(g: G_ftcommon3) {
 /// `ftCommon_8007FA58(gobj, item)`: put `item` on the head (or just refresh the timer).
 pub fn ftcommon_8007fa58(g: G_ftcommon3, arg1: G_ftcommon3) {
     melee_core::ct!("ftcommon_8007fa58");
+    melee_core::referee_native!(ftCommon_8007FA58, [R(g, "HSD_GObj"), R(arg1, "HSD_GObj")], v, ftcommon_8007fa58(g, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if !fp(g).x197C.is_null() {
         fp(g).x2014 = melee_core::ppc::fctiwz_f32(h::it_8026b54c(arg1)); // float -> s32 (saturating)
         h::play_sfx(fp(g), 0x117, 0x7F, 0x40);
@@ -1003,6 +1062,7 @@ pub fn ftcommon_8007fa58(g: G_ftcommon3, arg1: G_ftcommon3) {
 /// Float -> int conversions saturate (gwtool lowering), int adds wrap (`-fwrapv`).
 pub fn ftcommon_8007fc7c(g: G_ftcommon3, arg8: f32) {
     melee_core::ct!("ftcommon_8007fc7c");
+    melee_core::referee_native!(ftCommon_8007FC7C, [R(g, "HSD_GObj"), F(arg8)], v, ftcommon_8007fc7c(g, arg8)); // referee: entry hook (gen_entry_hooks.py)
     let mut sp20 = melee_core::ppc::fctiwz_f32(arg8 * h::common_data().x704);
     if !fp(g).x1980.is_null() {
         let f = fp(g);
@@ -1029,6 +1089,7 @@ pub fn ftcommon_8007fc7c(g: G_ftcommon3, arg8: f32) {
 /// `ftCommon_8007FE84(gobj, item, arg2, arg3)`: hold `item` in x1980.
 pub fn ftcommon_8007fe84(g: G_ftcommon3, item: G_ftcommon3, arg2: i32, arg3: f32) {
     melee_core::ct!("ftcommon_8007fe84");
+    melee_core::referee_native!(ftCommon_8007FE84, [R(g, "HSD_GObj"), R(item, "HSD_GObj"), I(arg2), F(arg3)], v, ftcommon_8007fe84(g, item, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     f.x1980 = item;
     f.x2018 = arg2;
@@ -1043,27 +1104,48 @@ pub fn ftcommon_8007fe84(g: G_ftcommon3, item: G_ftcommon3, arg2: i32, arg3: f32
 /// `ftCommon_8007D9D4`: `atan2f(lstick.y, lstick.x)`.
 pub fn ftcommon_8007d9d4(fp: &Fighter) -> f32 {
     melee_core::ct!("ftcommon_8007d9d4");
+    melee_core::referee_native!(ftCommon_8007D9D4, [R(fp as *const _ as *mut u8, "Fighter")], f, ftcommon_8007d9d4(fp)); // referee: entry hook (gen_entry_hooks.py)
     melee_runtime::lbtrigf::atan2f(fp.input.lstick[0].y, fp.input.lstick[0].x)
 }
 
 // ---- folded from ftcommon_c.rs (consolidation steps 21/22) ----
-pub fn ftCommon_CalcGroundAccel_Deaccel(fp: &mut Fighter, friction: f32) { melee_core::ct!("ftCommon_CalcGroundAccel_Deaccel"); fc::calc_ground_accel_deaccel(fp, friction) }
+pub fn ftCommon_CalcGroundAccel_Deaccel(fp: &mut Fighter, friction: f32) {
+    melee_core::ct!("ftCommon_CalcGroundAccel_Deaccel");
+    melee_core::referee_native!(ftCommon_CalcGroundAccel_Deaccel, [R(fp as *const _ as *mut u8, "Fighter"), F(friction)], v, ftCommon_CalcGroundAccel_Deaccel(fp, friction)); // referee: entry hook (gen_entry_hooks.py)
+    fc::calc_ground_accel_deaccel(fp, friction)
+}
 
-pub fn ftCommon_CalcGroundAccel_DashRun(fp: &mut Fighter, accel: f32, target_vel: f32, friction: f32) { melee_core::ct!("ftCommon_CalcGroundAccel_DashRun"); fc::calc_ground_accel_dash_run(fp, accel, target_vel, friction) }
+pub fn ftCommon_CalcGroundAccel_DashRun(fp: &mut Fighter, accel: f32, target_vel: f32, friction: f32) {
+    melee_core::ct!("ftCommon_CalcGroundAccel_DashRun");
+    melee_core::referee_native!(ftCommon_CalcGroundAccel_DashRun, [R(fp as *const _ as *mut u8, "Fighter"), F(accel), F(target_vel), F(friction)], v, ftCommon_CalcGroundAccel_DashRun(fp, accel, target_vel, friction)); // referee: entry hook (gen_entry_hooks.py)
+    fc::calc_ground_accel_dash_run(fp, accel, target_vel, friction)
+}
 
-pub fn ftCommon_CalcGroundAccel_AccelToVel(fp: &mut Fighter, accel: f32, target_vel: f32, friction: f32) { melee_core::ct!("ftCommon_CalcGroundAccel_AccelToVel"); fc::calc_ground_accel_accel_to_vel(fp, accel, target_vel, friction) }
+pub fn ftCommon_CalcGroundAccel_AccelToVel(fp: &mut Fighter, accel: f32, target_vel: f32, friction: f32) {
+    melee_core::ct!("ftCommon_CalcGroundAccel_AccelToVel");
+    melee_core::referee_native!(ftCommon_CalcGroundAccel_AccelToVel, [R(fp as *const _ as *mut u8, "Fighter"), F(accel), F(target_vel), F(friction)], v, ftCommon_CalcGroundAccel_AccelToVel(fp, accel, target_vel, friction)); // referee: entry hook (gen_entry_hooks.py)
+    fc::calc_ground_accel_accel_to_vel(fp, accel, target_vel, friction)
+}
 
 pub fn ftCommon_CalcGroundAccel_AccelToLStickX_fp(fp: &mut Fighter, a: f32, b: f32, c: f32) { melee_core::ct!("ftCommon_CalcGroundAccel_AccelToLStickX_fp"); fc::calc_ground_accel_accel_to_lstick_x(fp, a, b, c) }
 
 pub fn ftCommon_SetSelfMovementFromGroundedMovement_fp(g: G_ftcommon_c) { melee_core::ct!("ftCommon_SetSelfMovementFromGroundedMovement_fp"); unsafe { fc::set_self_movement_from_grounded_movement(fpg_ftcommon_c(g)) } }
 
-pub fn ftCommon_SetSelfMovementFromGroundedMovement_NoFriction(g: G_ftcommon_c) { melee_core::ct!("ftCommon_SetSelfMovementFromGroundedMovement_NoFriction"); unsafe { fc::set_self_movement_from_grounded_movement_no_friction(fpg_ftcommon_c(g)) } }
+pub fn ftCommon_SetSelfMovementFromGroundedMovement_NoFriction(g: G_ftcommon_c) {
+    melee_core::ct!("ftCommon_SetSelfMovementFromGroundedMovement_NoFriction");
+    melee_core::referee_native!(ftCommon_SetSelfMovementFromGroundedMovement_NoFriction, [R(g, "HSD_GObj")], v, ftCommon_SetSelfMovementFromGroundedMovement_NoFriction(g)); // referee: entry hook (gen_entry_hooks.py)
+    unsafe { fc::set_self_movement_from_grounded_movement_no_friction(fpg_ftcommon_c(g)) }
+}
 
 pub fn ftCommon_ClampGroundVel_fp(fp: &mut Fighter, max: f32) { melee_core::ct!("ftCommon_ClampGroundVel_fp"); fc::clamp_ground_vel(fp, max) }
 
 pub fn ftCommon_ApplyGroundedKnockbackFriction_fp(fp: &mut Fighter, f: f32) { melee_core::ct!("ftCommon_ApplyGroundedKnockbackFriction_fp"); fc::apply_grounded_knockback_friction(fp, f) }
 
-pub fn ftCommon_SetGroundedKnockbackIfLanded(fp: &mut Fighter) { melee_core::ct!("ftCommon_SetGroundedKnockbackIfLanded"); fc::set_grounded_knockback_if_landed(fp) }
+pub fn ftCommon_SetGroundedKnockbackIfLanded(fp: &mut Fighter) {
+    melee_core::ct!("ftCommon_SetGroundedKnockbackIfLanded");
+    melee_core::referee_native!(ftCommon_SetGroundedKnockbackIfLanded, [R(fp as *const _ as *mut u8, "Fighter")], v, ftCommon_SetGroundedKnockbackIfLanded(fp)); // referee: entry hook (gen_entry_hooks.py)
+    fc::set_grounded_knockback_if_landed(fp)
+}
 
 pub fn ftCommon_SandbagKnockbackDeaccel_fp(kb: f32, dec: f32) -> f32 { melee_core::ct!("ftCommon_SandbagKnockbackDeaccel_fp"); fc::sandbag_knockback_deaccel(kb, dec) }
 
@@ -1073,19 +1155,43 @@ pub fn ftCommon_CalcSelfAccel_Deaccel_fp(fp: &mut Fighter, friction: f32) { mele
 
 pub fn ftCommon_CalcSelfAccel_DeaccelAir_fp(fp: &mut Fighter) { melee_core::ct!("ftCommon_CalcSelfAccel_DeaccelAir_fp"); fc::calc_self_accel_deaccel_air(fp) }
 
-pub fn ftCommon_CalcSelfAccel_DeaccelQuickAir(fp: &mut Fighter) -> bool { melee_core::ct!("ftCommon_CalcSelfAccel_DeaccelQuickAir"); fc::calc_self_accel_deaccel_quick_air(fp) }
+pub fn ftCommon_CalcSelfAccel_DeaccelQuickAir(fp: &mut Fighter) -> bool {
+    melee_core::ct!("ftCommon_CalcSelfAccel_DeaccelQuickAir");
+    melee_core::referee_native!(ftCommon_CalcSelfAccel_DeaccelQuickAir, [R(fp as *const _ as *mut u8, "Fighter")], i, ftCommon_CalcSelfAccel_DeaccelQuickAir(fp)); // referee: entry hook (gen_entry_hooks.py)
+    fc::calc_self_accel_deaccel_quick_air(fp)
+}
 
-pub fn ftCommon_CalcSelfAccel_DeaccelQuick(fp: &mut Fighter, max_vel: f32) -> bool { melee_core::ct!("ftCommon_CalcSelfAccel_DeaccelQuick"); fc::calc_self_accel_deaccel_quick(fp, max_vel) }
+pub fn ftCommon_CalcSelfAccel_DeaccelQuick(fp: &mut Fighter, max_vel: f32) -> bool {
+    melee_core::ct!("ftCommon_CalcSelfAccel_DeaccelQuick");
+    melee_core::referee_native!(ftCommon_CalcSelfAccel_DeaccelQuick, [R(fp as *const _ as *mut u8, "Fighter"), F(max_vel)], i, ftCommon_CalcSelfAccel_DeaccelQuick(fp, max_vel)); // referee: entry hook (gen_entry_hooks.py)
+    fc::calc_self_accel_deaccel_quick(fp, max_vel)
+}
 
-pub fn ftCommon_CalcSelfAccel_AccelToVelClamped(fp: &mut Fighter, a: f32, b: f32, c: f32) { melee_core::ct!("ftCommon_CalcSelfAccel_AccelToVelClamped"); fc::calc_self_accel_accel_to_vel_clamped(fp, a, b, c) }
+pub fn ftCommon_CalcSelfAccel_AccelToVelClamped(fp: &mut Fighter, a: f32, b: f32, c: f32) {
+    melee_core::ct!("ftCommon_CalcSelfAccel_AccelToVelClamped");
+    melee_core::referee_native!(ftCommon_CalcSelfAccel_AccelToVelClamped, [R(fp as *const _ as *mut u8, "Fighter"), F(a), F(b), F(c)], v, ftCommon_CalcSelfAccel_AccelToVelClamped(fp, a, b, c)); // referee: entry hook (gen_entry_hooks.py)
+    fc::calc_self_accel_accel_to_vel_clamped(fp, a, b, c)
+}
 
-pub fn ftCommon_CalcSelfAccel_AccelToVelClampedFrom(fp: &mut Fighter, vel: f32, a: f32, b: f32, c: f32) { melee_core::ct!("ftCommon_CalcSelfAccel_AccelToVelClampedFrom"); fc::calc_self_accel_accel_to_vel_clamped_from(fp, vel, a, b, c) }
+pub fn ftCommon_CalcSelfAccel_AccelToVelClampedFrom(fp: &mut Fighter, vel: f32, a: f32, b: f32, c: f32) {
+    melee_core::ct!("ftCommon_CalcSelfAccel_AccelToVelClampedFrom");
+    melee_core::referee_native!(ftCommon_CalcSelfAccel_AccelToVelClampedFrom, [R(fp as *const _ as *mut u8, "Fighter"), F(vel), F(a), F(b), F(c)], v, ftCommon_CalcSelfAccel_AccelToVelClampedFrom(fp, vel, a, b, c)); // referee: entry hook (gen_entry_hooks.py)
+    fc::calc_self_accel_accel_to_vel_clamped_from(fp, vel, a, b, c)
+}
 
 pub fn ftCommon_CalcSelfAccel_Drift_fp(fp: &mut Fighter) { melee_core::ct!("ftCommon_CalcSelfAccel_Drift_fp"); fc::calc_self_accel_drift(fp) }
 
-pub fn ftCommon_CalcSelfAccel_DriftFrom(fp: &mut Fighter, vel: f32) { melee_core::ct!("ftCommon_CalcSelfAccel_DriftFrom"); fc::calc_self_accel_drift_from(fp, vel) }
+pub fn ftCommon_CalcSelfAccel_DriftFrom(fp: &mut Fighter, vel: f32) {
+    melee_core::ct!("ftCommon_CalcSelfAccel_DriftFrom");
+    melee_core::referee_native!(ftCommon_CalcSelfAccel_DriftFrom, [R(fp as *const _ as *mut u8, "Fighter"), F(vel)], v, ftCommon_CalcSelfAccel_DriftFrom(fp, vel)); // referee: entry hook (gen_entry_hooks.py)
+    fc::calc_self_accel_drift_from(fp, vel)
+}
 
-pub fn ftCommon_CalcSelfAccel_AccelToVel(fp: &mut Fighter, a: f32, b: f32, c: f32) { melee_core::ct!("ftCommon_CalcSelfAccel_AccelToVel"); fc::calc_self_accel_accel_to_vel(fp, a, b, c) }
+pub fn ftCommon_CalcSelfAccel_AccelToVel(fp: &mut Fighter, a: f32, b: f32, c: f32) {
+    melee_core::ct!("ftCommon_CalcSelfAccel_AccelToVel");
+    melee_core::referee_native!(ftCommon_CalcSelfAccel_AccelToVel, [R(fp as *const _ as *mut u8, "Fighter"), F(a), F(b), F(c)], v, ftCommon_CalcSelfAccel_AccelToVel(fp, a, b, c)); // referee: entry hook (gen_entry_hooks.py)
+    fc::calc_self_accel_accel_to_vel(fp, a, b, c)
+}
 
 pub fn ftCommon_CalcSelfAccel_DriftSimple_fp(fp: &mut Fighter, a: f32, b: f32, c: f32) { melee_core::ct!("ftCommon_CalcSelfAccel_DriftSimple_fp"); fc::calc_self_accel_drift_simple(fp, a, b, c) }
 
@@ -1093,25 +1199,53 @@ pub fn ftCommon_CalcSelfAccel_DriftSimple_NoFriction_fp(fp: &mut Fighter, a: f32
 
 pub fn ftCommon_ClampSelfVelX_fp(fp: &mut Fighter, max: f32) { melee_core::ct!("ftCommon_ClampSelfVelX_fp"); fc::clamp_self_vel_x(fp, max) }
 
-pub fn ftCommon_ClampAirDrift(fp: &mut Fighter) { melee_core::ct!("ftCommon_ClampAirDrift"); fc::clamp_air_drift(fp) }
+pub fn ftCommon_ClampAirDrift(fp: &mut Fighter) {
+    melee_core::ct!("ftCommon_ClampAirDrift");
+    melee_core::referee_native!(ftCommon_ClampAirDrift, [R(fp as *const _ as *mut u8, "Fighter")], v, ftCommon_ClampAirDrift(fp)); // referee: entry hook (gen_entry_hooks.py)
+    fc::clamp_air_drift(fp)
+}
 
 pub fn ftCommon_Fall_fp(fp: &mut Fighter, gravity: f32, terminal_vel: f32) { melee_core::ct!("ftCommon_Fall_fp"); fc::fall(fp, gravity, terminal_vel) }
 
 pub fn ftCommon_FallBasic_fp(fp: &mut Fighter) { melee_core::ct!("ftCommon_FallBasic_fp"); fc::fall_basic(fp) }
 
-pub fn ftCommon_FallFast(fp: &mut Fighter) { melee_core::ct!("ftCommon_FallFast"); fc::fall_fast(fp) }
+pub fn ftCommon_FallFast(fp: &mut Fighter) {
+    melee_core::ct!("ftCommon_FallFast");
+    melee_core::referee_native!(ftCommon_FallFast, [R(fp as *const _ as *mut u8, "Fighter")], v, ftCommon_FallFast(fp)); // referee: entry hook (gen_entry_hooks.py)
+    fc::fall_fast(fp)
+}
 
-pub fn ftCommon_ClampFallSpeed(fp: &mut Fighter, v: f32) { melee_core::ct!("ftCommon_ClampFallSpeed"); fc::clamp_fall_speed(fp, v) }
+pub fn ftCommon_ClampFallSpeed(fp: &mut Fighter, v: f32) {
+    melee_core::ct!("ftCommon_ClampFallSpeed");
+    melee_core::referee_native!(ftCommon_ClampFallSpeed, [R(fp as *const _ as *mut u8, "Fighter"), F(v)], v, ftCommon_ClampFallSpeed(fp, v)); // referee: entry hook (gen_entry_hooks.py)
+    fc::clamp_fall_speed(fp, v)
+}
 
-pub fn ftCommon_Ascend(fp: &mut Fighter, accel: f32, max: f32) { melee_core::ct!("ftCommon_Ascend"); fc::ascend(fp, accel, max) }
+pub fn ftCommon_Ascend(fp: &mut Fighter, accel: f32, max: f32) {
+    melee_core::ct!("ftCommon_Ascend");
+    melee_core::referee_native!(ftCommon_Ascend, [R(fp as *const _ as *mut u8, "Fighter"), F(accel), F(max)], v, ftCommon_Ascend(fp, accel, max)); // referee: entry hook (gen_entry_hooks.py)
+    fc::ascend(fp, accel, max)
+}
 
-pub fn ftCommon_CheckFallFast(fp: &mut Fighter) -> bool { melee_core::ct!("ftCommon_CheckFallFast"); fc::check_fall_fast(fp) }
+pub fn ftCommon_CheckFallFast(fp: &mut Fighter) -> bool {
+    melee_core::ct!("ftCommon_CheckFallFast");
+    melee_core::referee_native!(ftCommon_CheckFallFast, [R(fp as *const _ as *mut u8, "Fighter")], i, ftCommon_CheckFallFast(fp)); // referee: entry hook (gen_entry_hooks.py)
+    fc::check_fall_fast(fp)
+}
 
 pub fn ftCommon_UpdateFacing_fp(fp: &mut Fighter) { melee_core::ct!("ftCommon_UpdateFacing_fp"); fc::update_facing(fp) }
 
-pub fn ftCommon_8007DA24(fp: &mut Fighter) { melee_core::ct!("ftCommon_8007DA24"); fc::update_facing_outside_deadzone(fp) }
+pub fn ftCommon_8007DA24(fp: &mut Fighter) {
+    melee_core::ct!("ftCommon_8007DA24");
+    melee_core::referee_native!(ftCommon_8007DA24, [R(fp as *const _ as *mut u8, "Fighter")], v, ftCommon_8007DA24(fp)); // referee: entry hook (gen_entry_hooks.py)
+    fc::update_facing_outside_deadzone(fp)
+}
 
 pub fn ftCommon_CalcHitlag_fp(dmg: i32, msid: i32, mul: f32) -> f32 { melee_core::ct!("ftCommon_CalcHitlag_fp"); fc::calc_hitlag(dmg, msid, mul) }
 
 /// `ftCo_GetLStickAngle`: `atan2f(lstick.y, ABS(lstick.x))`.
-pub fn ftCo_GetLStickAngle(fp: &Fighter) -> f32 { melee_core::ct!("ftCo_GetLStickAngle"); crate::ftcommon3::ftco_get_lstick_angle(fp) }
+pub fn ftCo_GetLStickAngle(fp: &Fighter) -> f32 {
+    melee_core::ct!("ftCo_GetLStickAngle");
+    melee_core::referee_native!(ftCo_GetLStickAngle, [R(fp as *const _ as *mut u8, "Fighter")], f, ftCo_GetLStickAngle(fp)); // referee: entry hook (gen_entry_hooks.py)
+    crate::ftcommon3::ftco_get_lstick_angle(fp)
+}

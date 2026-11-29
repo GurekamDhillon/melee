@@ -82,6 +82,7 @@ unsafe fn Item_InitSpawnCommonFields(spawn: *mut SpawnItem, parent: *mut HSD_GOb
 pub unsafe extern "C" fn it_802BD158(gobj: *mut Item_GObj, pos: *mut Vec3, arg2: i32, dir: f32) -> *mut Item_GObj {
     core::hint::black_box(0xCF54A508u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802BD158");
+    melee_core::referee_native!(it_802BD158, [R(gobj, "HSD_GObj"), P(pos, 12), I(arg2), F(dir)], p, it_802BD158(gobj, pos, arg2, dir)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
 
     spawn.kind = It_Kind_Peach_Explode;

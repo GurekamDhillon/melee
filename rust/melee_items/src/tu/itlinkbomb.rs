@@ -337,6 +337,7 @@ unsafe fn it_8029DD58_inline(item: *mut Item, attr: *mut itLinkBombAttributes, f
 pub unsafe extern "C" fn it_8029DD58(fighter_gobj: *mut Item_GObj, arg1: *mut Vec3, arg2: u32, arg3: i32, arg4: f32) -> *mut HSD_GObj {
     core::hint::black_box(0x7F04B6ECu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8029DD58");
+    melee_core::referee_native!(it_8029DD58, [R(fighter_gobj, "HSD_GObj"), P(arg1, 12), I(arg2), I(arg3), F(arg4)], p, it_8029DD58(fighter_gobj, arg1, arg2, arg3, arg4)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
 
     spawn.kind = arg3 as _;

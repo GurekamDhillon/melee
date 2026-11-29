@@ -265,6 +265,7 @@ pub unsafe extern "C" fn HSD_AObjInterpretAnim(aobj: *mut HSD_AObj, obj: *mut c_
 pub unsafe extern "C" fn HSD_AObjLoadDesc(aobjdesc: *mut HSD_AObjDesc) -> *mut HSD_AObj {
     core::hint::black_box(0xE4BAAAFEu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("HSD_AObjLoadDesc");
+    melee_core::referee_native!(HSD_AObjLoadDesc, [R(aobjdesc, "HSD_AObjDesc")], p, HSD_AObjLoadDesc(aobjdesc)); // referee: entry hook (gen_entry_hooks.py)
     if aobjdesc.is_null() {
         return null_mut();
     }

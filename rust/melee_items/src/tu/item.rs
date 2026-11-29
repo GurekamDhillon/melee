@@ -1260,6 +1260,7 @@ static mut reported: [u8; 208] = [0; 208];
 pub unsafe extern "C" fn Item_8026862C(spawnItem: *mut SpawnItem) -> *mut HSD_GObj {
     core::hint::black_box(0x641C9A31u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_8026862C");
+    melee_core::referee_native!(Item_8026862C, [R(spawnItem, "SpawnItem")], p, Item_8026862C(spawnItem)); // referee: entry hook (gen_entry_hooks.py)
     // mod host site (hooks-v1 0x8026862C, melee_core::modhook): one None check when no mod hooks it
     melee_core::mod_hook!(0x8026862C, [melee_core::modhook::Arg::Spawn(spawnItem as _)], Item_8026862C__orig(spawnItem));
     #[allow(unused_unsafe)] unsafe { Item_8026862C__orig(spawnItem) }
@@ -1390,6 +1391,7 @@ pub unsafe extern "C" fn Item_ScriptSpawnCapTest() -> i32 {
 pub unsafe extern "C" fn Item_80268B18(spawnItem: *mut SpawnItem) -> *mut HSD_GObj {
     core::hint::black_box(0x111E41CFu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80268B18");
+    melee_core::referee_native!(Item_80268B18, [R(spawnItem, "SpawnItem")], p, Item_80268B18(spawnItem)); // referee: entry hook (gen_entry_hooks.py)
     // mod host site (hooks-v1 0x80268B18, melee_core::modhook): one None check when no mod hooks it
     melee_core::mod_hook!(0x80268B18, [melee_core::modhook::Arg::Spawn(spawnItem as _)], Item_80268B18__orig(spawnItem));
     #[allow(unused_unsafe)] unsafe { Item_80268B18__orig(spawnItem) }
@@ -1407,6 +1409,7 @@ unsafe extern "C" fn Item_80268B18__orig(spawnItem: *mut SpawnItem) -> *mut HSD_
 pub unsafe extern "C" fn Item_80268B5C(spawnItem: *mut SpawnItem) -> *mut HSD_GObj {
     core::hint::black_box(0xD214E446u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80268B5C");
+    melee_core::referee_native!(Item_80268B5C, [R(spawnItem, "SpawnItem")], p, Item_80268B5C(spawnItem)); // referee: entry hook (gen_entry_hooks.py)
     // mod host site (hooks-v1 0x80268B5C, melee_core::modhook): one None check when no mod hooks it
     melee_core::mod_hook!(0x80268B5C, [melee_core::modhook::Arg::Spawn(spawnItem as _)], Item_80268B5C__orig(spawnItem));
     #[allow(unused_unsafe)] unsafe { Item_80268B5C__orig(spawnItem) }
@@ -1552,6 +1555,7 @@ pub unsafe extern "C" fn Item_80268E40(item_data: *mut Item, itemStateDesc: *mut
 pub unsafe extern "C" fn Item_80268E5C(gobj: *mut HSD_GObj, msid: enum_t, flags: Item_StateChangeFlags) {
     core::hint::black_box(0x40C4062Fu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Item_80268E5C");
+    melee_core::referee_native!(Item_80268E5C, [R(gobj, "HSD_GObj"), I(msid), I(flags)], v, Item_80268E5C(gobj, msid, flags)); // referee: entry hook (gen_entry_hooks.py)
     // mod host site (hooks-v1 0x80268E5C, melee_core::modhook): one None check when no mod hooks it
     melee_core::mod_hook!(0x80268E5C, [melee_core::modhook::Arg::Item(gobj as _), melee_core::modhook::Arg::I32(msid as i32), melee_core::modhook::Arg::I32(flags as i32)], Item_80268E5C__orig(gobj, msid, flags));
     #[allow(unused_unsafe)] unsafe { Item_80268E5C__orig(gobj, msid, flags) }
@@ -2841,6 +2845,7 @@ pub fn item_80269cc4(ip: &mut Item) {
 /// `Item_8026AE60`: next nonzero spawn id from the `it_804D6D14` counter.
 pub fn item_8026ae60(counter: &mut u32) -> u32 {
     melee_core::ct!("item_8026ae60");
+    melee_core::referee_native!(Item_8026AE60, [P(counter as *const _ as *const u8, 4)], i, item_8026ae60(counter)); // referee: entry hook (gen_entry_hooks.py)
     let result = *counter;
     *counter = counter.wrapping_add(1);
     if *counter == 0 {

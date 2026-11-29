@@ -319,6 +319,7 @@ pub unsafe extern "C" fn it_802AB4B8(gobj: *mut Item_GObj, cd: *mut CollData) ->
 pub unsafe extern "C" fn it_802AB568(gobj: *mut Item_GObj) -> *mut HSD_GObj {
     core::hint::black_box(0x3166DC51u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802AB568");
+    melee_core::referee_native!(it_802AB568, [R(gobj, "HSD_GObj")], p, it_802AB568(gobj)); // referee: entry hook (gen_entry_hooks.py)
     if !gobj.is_null() {
         let ip = GET_ITEM(gobj);
         if !ip.is_null() {
@@ -332,6 +333,7 @@ pub unsafe extern "C" fn it_802AB568(gobj: *mut Item_GObj) -> *mut HSD_GObj {
 pub unsafe extern "C" fn it_802AB58C(owner: *mut Item_GObj, pos: *mut Vec3, facing_dir: f32) -> *mut HSD_GObj {
     core::hint::black_box(0xAE8A335Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802AB58C");
+    melee_core::referee_native!(it_802AB58C, [R(owner, "HSD_GObj"), P(pos, 12), F(facing_dir)], p, it_802AB58C(owner, pos, facing_dir)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
 
     spawn.kind = It_Kind_Ness_PKThunder;

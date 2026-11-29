@@ -224,6 +224,7 @@ pub unsafe extern "C" fn cb_ftPe_SpecialHi_8011E064(g: *mut HSD_GObj) {
 /// Accessory4 callback (subaction event): the capsule becomes the parasol.
 pub fn ftPe_SpecialHi_8011D424(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPe_SpecialHi_8011D424");
+    melee_core::referee_native!(ftPe_SpecialHi_8011D424, [R(gobj, "HSD_GObj")], v, ftPe_SpecialHi_8011D424(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).mv.pe.specialhi.kind == It_Kind_Capsule {
@@ -257,6 +258,7 @@ pub fn ftPe_SpecialHi_8011D424(gobj: *mut HSD_GObj) {
 /// Give the held parasol item back: returns true if a stashed item was restored.
 pub fn ftPe_8011D518(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftPe_8011D518");
+    melee_core::referee_native!(ftPe_8011D518, [R(gobj, "HSD_GObj")], i, ftPe_8011D518(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).u.pe.parasol_gobj_0 = core::ptr::null_mut();
@@ -277,6 +279,7 @@ pub fn ftPe_8011D518(gobj: *mut HSD_GObj) -> bool {
 
 pub fn ftPe_8011D598(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPe_8011D598");
+    melee_core::referee_native!(ftPe_8011D598, [R(gobj, "HSD_GObj")], v, ftPe_8011D598(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.pe.parasol_gobj_0.is_null() {
@@ -298,11 +301,13 @@ fn ensureUnkItem(gobj: *mut HSD_GObj, cb: fn(*mut Item_GObj)) {
 
 pub fn ftPe_SpecialHi_8011D620(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPe_SpecialHi_8011D620");
+    melee_core::referee_native!(ftPe_SpecialHi_8011D620, [R(gobj, "HSD_GObj")], v, ftPe_SpecialHi_8011D620(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ensureUnkItem(gobj, ext::it_802BDBF8);
 }
 
 pub fn ftPe_SpecialHi_8011D650(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPe_SpecialHi_8011D650");
+    melee_core::referee_native!(ftPe_SpecialHi_8011D650, [R(gobj, "HSD_GObj")], v, ftPe_SpecialHi_8011D650(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ensureUnkItem(gobj, ext::it_802BDC18);
 }
 
@@ -328,6 +333,7 @@ fn notUsingParasol(fp: *mut Fighter) -> bool {
 
 pub fn ftPe_SpecialHi_NotActive(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftPe_SpecialHi_NotActive");
+    melee_core::referee_native!(ftPe_SpecialHi_NotActive, [R(gobj, "HSD_GObj")], i, ftPe_SpecialHi_NotActive(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let msid = (*fp).motion_id as i32;
@@ -340,6 +346,7 @@ pub fn ftPe_SpecialHi_NotActive(gobj: *mut HSD_GObj) -> bool {
 
 /// `doEnter` (static).
 fn doEnter(gobj: *mut HSD_GObj) {
+    melee_core::referee_native!(doEnter, [R(gobj, "HSD_GObj")], v, doEnter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).cmd_vars[0] = 0;
@@ -365,6 +372,7 @@ fn doEnter(gobj: *mut HSD_GObj) {
 
 pub fn ftPe_SpecialHi_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPe_SpecialHi_Enter");
+    melee_core::referee_native!(ftPe_SpecialHi_Enter, [R(gobj, "HSD_GObj")], v, ftPe_SpecialHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     st::Fighter_ChangeMotionState(gobj, ftPe_MS_SpecialHiStart as i32, FtMoveId_None as u32, 0.0, 1.0, 0.0, core::ptr::null_mut());
     st::ftAnim_8006EBA4(gobj);
     doEnter(gobj);
@@ -372,6 +380,7 @@ pub fn ftPe_SpecialHi_Enter(gobj: *mut HSD_GObj) {
 
 pub fn ftPe_SpecialAirHi_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPe_SpecialAirHi_Enter");
+    melee_core::referee_native!(ftPe_SpecialAirHi_Enter, [R(gobj, "HSD_GObj")], v, ftPe_SpecialAirHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = (*fp).dat_attrs as *const ftPe_DatAttrs;
@@ -462,6 +471,7 @@ pub fn ftPe_SpecialAirHiStart_Phys(gobj: *mut HSD_GObj) {
 /// `ftPe_SpecialHi_8011DD8C` (static): landing after the start phase.
 pub fn ftPe_SpecialHi_8011DD8C(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPe_SpecialHi_8011DD8C");
+    melee_core::referee_native!(ftPe_SpecialHi_8011DD8C, [R(gobj, "HSD_GObj")], v, ftPe_SpecialHi_8011DD8C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let da = (*fpp(gobj)).dat_attrs as *const ftPe_DatAttrs;
         st::ftCo_LandingFallSpecial_Enter(gobj, 0, (*da).x74);
@@ -470,6 +480,7 @@ pub fn ftPe_SpecialHi_8011DD8C(gobj: *mut HSD_GObj) {
 
 /// `doColl` (static).
 fn doColl(gobj: *mut HSD_GObj, cb: HSD_GObjEvent) {
+    melee_core::referee_native!(doColl, [R(gobj, "HSD_GObj"), R(cb.map_or(core::ptr::null_mut(), |f| f as *mut u8), "")], v, doColl(gobj, cb)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).ground_or_air == GA_Air {
@@ -530,6 +541,7 @@ pub fn ftPe_SpecialAirHiEnd_Phys(gobj: *mut HSD_GObj) {
 
 pub fn ftPe_SpecialHi_8011E064(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPe_SpecialHi_8011E064");
+    melee_core::referee_native!(ftPe_SpecialHi_8011E064, [R(gobj, "HSD_GObj")], v, ftPe_SpecialHi_8011E064(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ftPe_SpecialHi_8011DD8C(gobj);
 }
 

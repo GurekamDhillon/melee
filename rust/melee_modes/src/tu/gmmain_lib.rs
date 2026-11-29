@@ -185,26 +185,31 @@ unsafe fn memzero<T>(p: *mut T, bytes: usize) {
 
 pub unsafe fn gmMainLib_GetGameRules() -> *mut GameRules {
     melee_core::ct!("gmMainLib_GetGameRules");
+    melee_core::referee_native!(gmMainLib_GetGameRules, [], p, gmMainLib_GetGameRules()); // referee: entry hook (gen_entry_hooks.py)
     addr_of_mut!((*gmMainLib_804D3EE0).x1850)
 }
 
 pub unsafe fn gmMainLib_GetCardData() -> *mut GmCardData {
     melee_core::ct!("gmMainLib_GetCardData");
+    melee_core::referee_native!(gmMainLib_GetCardData, [], p, gmMainLib_GetCardData()); // referee: entry hook (gen_entry_hooks.py)
     card()
 }
 
 pub unsafe fn gmMainLib_GetNameTagDataBanks() -> *mut NameTagDataBank {
     melee_core::ct!("gmMainLib_GetNameTagDataBanks");
+    melee_core::referee_native!(gmMainLib_GetNameTagDataBanks, [], p, gmMainLib_GetNameTagDataBanks()); // referee: entry hook (gen_entry_hooks.py)
     addr_of_mut!((*card()).nametag_banks) as *mut NameTagDataBank
 }
 
 pub unsafe fn gmMainLib_GetGamePrefs() -> *mut GamePrefs {
     melee_core::ct!("gmMainLib_GetGamePrefs");
+    melee_core::referee_native!(gmMainLib_GetGamePrefs, [], p, gmMainLib_GetGamePrefs()); // referee: entry hook (gen_entry_hooks.py)
     addr_of_mut!((*save()).x1CB0)
 }
 
 pub unsafe fn GetPersistentFighterData(selkind: SelectableCharacterKind) -> *mut FighterData {
     melee_core::ct!("GetPersistentFighterData");
+    melee_core::referee_native!(GetPersistentFighterData, [I(selkind)], p, GetPersistentFighterData(selkind)); // referee: entry hook (gen_entry_hooks.py)
     fighter_base().add(selkind as usize)
 }
 
@@ -225,11 +230,13 @@ pub unsafe fn gmMainLib_GetTrophyCount() -> *mut i16 {
 
 pub unsafe fn GetPersistentNameData(arg0: i32) -> *mut NameTagData {
     melee_core::ct!("GetPersistentNameData");
+    melee_core::referee_native!(GetPersistentNameData, [I(arg0)], p, GetPersistentNameData(arg0)); // referee: entry hook (gen_entry_hooks.py)
     nametag_slot(gmMainLib_GetNameTagDataBanks(), arg0)
 }
 
 pub unsafe fn gmMainLib_8015CCE4() -> *mut gmm_x0_44_t {
     melee_core::ct!("gmMainLib_8015CCE4");
+    melee_core::referee_native!(gmMainLib_8015CCE4, [], p, gmMainLib_8015CCE4()); // referee: entry hook (gen_entry_hooks.py)
     addr_of_mut!((*gmMainLib_804D3EE0).unk_44)
 }
 
@@ -996,6 +1003,7 @@ pub unsafe fn gmMainLib_GetUnlockedCharactersBitmaskPtr() -> *mut u16 {
 
 pub unsafe fn gmMainLib_8015ED98() -> *mut gmm_retval_ED98 {
     melee_core::ct!("gmMainLib_8015ED98");
+    melee_core::referee_native!(gmMainLib_8015ED98, [], p, gmMainLib_8015ED98()); // referee: entry hook (gen_entry_hooks.py)
     addr_of_mut!((*save()).unk_8)
 }
 
@@ -1010,16 +1018,19 @@ pub unsafe fn gmMainLib_8015EDA4() -> *mut u16 {
 
 pub unsafe fn gmMainLib_8015EDB0() -> *mut gmm_retval_EDB0 {
     melee_core::ct!("gmMainLib_8015EDB0");
+    melee_core::referee_native!(gmMainLib_8015EDB0, [], p, gmMainLib_8015EDB0()); // referee: entry hook (gen_entry_hooks.py)
     addr_of_mut!((*save()).unk_28)
 }
 
 pub unsafe fn gmMainLib_8015EDBC() -> *mut gmm_retval_EDBC {
     melee_core::ct!("gmMainLib_8015EDBC");
+    melee_core::referee_native!(gmMainLib_8015EDBC, [], p, gmMainLib_8015EDBC()); // referee: entry hook (gen_entry_hooks.py)
     addr_of_mut!((*save()).unk_30)
 }
 
 pub unsafe fn gmMainLib_8015EDC8() -> *mut gmm_x1868_1A8_t {
     melee_core::ct!("gmMainLib_8015EDC8");
+    melee_core::referee_native!(gmMainLib_8015EDC8, [], p, gmMainLib_8015EDC8()); // referee: entry hook (gen_entry_hooks.py)
     addr_of_mut!((*save()).unk_1A8)
 }
 

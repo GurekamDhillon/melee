@@ -12,6 +12,7 @@ use crate::ft0892::{G, fp, reset_18d8, reset_2074, s2070_from_gc_int, snapshot_f
 /// `ft_800892D4`: clear every hit/attack record.
 pub fn ft_800892d4(f: &mut Fighter) {
     melee_core::ct!("ft_800892d4");
+    melee_core::referee_native!(ft_800892D4, [R(f as *const _ as *mut u8, "Fighter")], v, ft_800892d4(f)); // referee: entry hook (gen_entry_hooks.py)
     f.dmg.x18d4 = Struct2070::zeroed();
     // x2070_int = *(s32*)&x18d4: a 4-byte copy (both are GC-ordered bytes)
     f.x2070 = unsafe { core::mem::transmute::<Struct2070, Struct2070>(f.dmg.x18d4) };
@@ -24,6 +25,7 @@ pub fn ft_800892d4(f: &mut Fighter) {
 /// `ft_80089460`.
 pub fn ft_80089460(f: &mut Fighter) {
     melee_core::ct!("ft_80089460");
+    melee_core::referee_native!(ft_80089460, [R(f as *const _ as *mut u8, "Fighter")], v, ft_80089460(f)); // referee: entry hook (gen_entry_hooks.py)
     reset_2074(f);
     snapshot_flags(f);
 }
@@ -92,22 +94,26 @@ pub fn ft_80089890_fp(g: G) -> *mut Struct2070 {
 
 pub fn ft_8008989c(g: G) -> u16 {
     melee_core::ct!("ft_8008989c");
+    melee_core::referee_native!(ft_8008989C, [R(g, "HSD_GObj")], i, ft_8008989c(g)); // referee: entry hook (gen_entry_hooks.py)
     fp(g).dmg.x18ec_instancehitby
 }
 
 pub fn ft_800898a8(g: G) -> *mut Struct2074 {
     melee_core::ct!("ft_800898a8");
+    melee_core::referee_native!(ft_800898A8, [R(g, "HSD_GObj")], p, ft_800898a8(g)); // referee: entry hook (gen_entry_hooks.py)
     &mut fp(g).x2074
 }
 
 pub fn ft_800898b4(g: G) -> *mut ft_800898B4_t {
     melee_core::ct!("ft_800898b4");
+    melee_core::referee_native!(ft_800898B4, [R(g, "HSD_GObj")], p, ft_800898b4(g)); // referee: entry hook (gen_entry_hooks.py)
     &mut fp(g).dmg.x18d8
 }
 
 /// `ft_800898C0`.
 pub fn ft_800898c0(g: G) -> bool {
     melee_core::ct!("ft_800898c0");
+    melee_core::referee_native!(ft_800898C0, [R(g, "HSD_GObj")], i, ft_800898c0(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let k = x2073(&f.x2070);
     k == 113 || k == 114 || k == 99 || h::ftfx_appeals_check_if_used(f)
@@ -117,6 +123,7 @@ pub fn ft_800898c0(g: G) -> bool {
 /// AttackS3S excluded).
 pub fn ft_80089914(g: G, msid: i32) -> bool {
     melee_core::ct!("ft_80089914");
+    melee_core::referee_native!(ft_80089914, [R(g, "HSD_GObj"), I(msid)], i, ft_80089914(g, msid)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if msid < ftCo_MS_AttackS3Hi as i32 || msid > ftCo_MS_AttackS4LwS as i32 {
         return false;

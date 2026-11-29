@@ -102,6 +102,7 @@ unsafe fn itNessbat_RemoveItem(gobj: *mut Item_GObj) -> bool {
 pub unsafe extern "C" fn it_802AD478(gobj: *mut Item_GObj, pos: *mut Vec3, part: Fighter_Part, facing_dir: f32) -> *mut HSD_GObj {
     core::hint::black_box(0x57A0D30Cu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802AD478");
+    melee_core::referee_native!(it_802AD478, [R(gobj, "HSD_GObj"), P(pos, 12), I(part), F(facing_dir)], p, it_802AD478(gobj, pos, part, facing_dir)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
     let bat: *mut Item_GObj;
 
@@ -130,6 +131,7 @@ pub unsafe extern "C" fn it_802AD478(gobj: *mut Item_GObj, pos: *mut Vec3, part:
 pub unsafe extern "C" fn it_802AD590(gobj: *mut Fighter_GObj, part: Fighter_Part) -> *mut Item_GObj {
     core::hint::black_box(0x711DE3E1u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802AD590");
+    melee_core::referee_native!(it_802AD590, [R(gobj, "HSD_GObj"), I(part)], p, it_802AD590(gobj, part)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
     let bat: *mut Item_GObj;
     let mut pos: Vec3 = core::mem::zeroed();

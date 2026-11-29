@@ -122,6 +122,7 @@ unsafe fn table_kind(a: *const ftPe_DatAttrs, i: isize) -> i32 {
 /// `pickVeg` (non-static in C): weighted pick from the item table.
 pub fn pickVeg(gobj: *mut HSD_GObj) -> ItemKind {
     melee_core::ct!("pickVeg");
+    melee_core::referee_native!(pickVeg, [R(gobj, "HSD_GObj")], i, pickVeg(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let a = (*fpp(gobj)).dat_attrs as *const ftPe_DatAttrs;
         let count = (*a).speciallw_item_table_count as isize;
@@ -148,6 +149,7 @@ pub fn pickVeg(gobj: *mut HSD_GObj) -> ItemKind {
 
 pub fn ftPe_SpecialLw_8011CFA0(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPe_SpecialLw_8011CFA0");
+    melee_core::referee_native!(ftPe_SpecialLw_8011CFA0, [R(gobj, "HSD_GObj")], v, ftPe_SpecialLw_8011CFA0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let veg_gobj = (*fp).u.pe.veg_gobj;
@@ -193,6 +195,7 @@ fn setupVeg(kind: ItemKind, gobj: *mut HSD_GObj, fp: *mut Fighter, pos: *mut Vec
 /// `spawnVeg` (static): the Accessory4 callback that pulls the vegetable.
 pub fn spawnVeg(gobj: *mut HSD_GObj) {
     melee_core::ct!("spawnVeg");
+    melee_core::referee_native!(spawnVeg, [R(gobj, "HSD_GObj")], v, spawnVeg(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let mut pos: Vec3 = core::mem::zeroed();
@@ -228,6 +231,7 @@ fn throwVegIfHeld(gobj: *mut HSD_GObj, msid: i32) -> bool {
 
 pub fn ftPe_SpecialLw_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPe_SpecialLw_Enter");
+    melee_core::referee_native!(ftPe_SpecialLw_Enter, [R(gobj, "HSD_GObj")], v, ftPe_SpecialLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !throwVegIfHeld(gobj, ftCo_MS_LightThrowF4 as i32) {
@@ -241,6 +245,7 @@ pub fn ftPe_SpecialLw_Enter(gobj: *mut HSD_GObj) {
 
 pub fn ftPe_SpecialAirLw_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPe_SpecialAirLw_Enter");
+    melee_core::referee_native!(ftPe_SpecialAirLw_Enter, [R(gobj, "HSD_GObj")], v, ftPe_SpecialAirLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     throwVegIfHeld(gobj, ftCo_MS_LightThrowAirF4 as i32);
 }
 
@@ -257,6 +262,7 @@ pub const coll_mf: MotionFlags = Ft_MF_SkipMatAnim
 /// `handleAirColl` (static).
 pub fn handleAirColl(gobj: *mut HSD_GObj) {
     melee_core::ct!("handleAirColl");
+    melee_core::referee_native!(handleAirColl, [R(gobj, "HSD_GObj")], v, handleAirColl(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_GroundToAirStateChange(gobj, &mut *fp, ftPe_MS_SpecialAirLw as i32, coll_mf);
@@ -267,6 +273,7 @@ pub fn handleAirColl(gobj: *mut HSD_GObj) {
 /// `handleColl` (static).
 pub fn handleColl(gobj: *mut HSD_GObj) {
     melee_core::ct!("handleColl");
+    melee_core::referee_native!(handleColl, [R(gobj, "HSD_GObj")], v, handleColl(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_AirToGroundStateChange(gobj, &mut *fp, ftPe_MS_SpecialLw as i32, coll_mf);
@@ -276,6 +283,7 @@ pub fn handleColl(gobj: *mut HSD_GObj) {
 
 /// `doAnim` (static).
 fn doAnim(gobj: *mut HSD_GObj, cb: fn(*mut HSD_GObj)) {
+    melee_core::referee_native!(doAnim, [R(gobj, "HSD_GObj"), R(cb as *mut u8, "")], v, doAnim(gobj, cb)); // referee: entry hook (gen_entry_hooks.py)
     if st::ftAnim_IsFramesRemaining(gobj) == 0 {
         cb(gobj);
         ftPe_SpecialLw_UnsetVeg(gobj);
@@ -308,6 +316,7 @@ pub fn ftPe_SpecialAirLw_Phys(gobj: *mut HSD_GObj) {
 /// `ftPe_SpecialLw_UnsetVeg` (src/melee/ft/kinds/ftPeach/ftpeachspeciallw.c).
 pub fn ftPe_SpecialLw_UnsetVeg(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPe_SpecialLw_UnsetVeg");
+    melee_core::referee_native!(ftPe_SpecialLw_UnsetVeg, [R(gobj, "HSD_GObj")], v, ftPe_SpecialLw_UnsetVeg(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         if (!(*fp).u.pe.veg_gobj.is_null()) {

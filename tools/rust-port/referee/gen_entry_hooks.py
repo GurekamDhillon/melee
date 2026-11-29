@@ -14,9 +14,11 @@ yet anywhere in rust/, and whose parameters all map to a referee argument, gets 
 records before the Rust port, and the two are compared (live_referee.rs). Without the `referee` feature the macro is
 empty. Arguments: a gobj -> R(x, "HSD_GObj"); a pointer to a GC record (CollData, HitCapsule, Item, Fighter, ...) ->
 R(x, "Record"); a pointer to f32 / int words (Vec, Vec3, Mtx, *mut i32, *mut f32) -> P(x, bytes); an integer or bool
--> I(x); f32 -> F(x); a code pointer -> R(f, "") (mapped by its retail address). A parameter of any other type (a Rust
-reference, a struct by value, *mut c_void, a pointer-to-pointer) or a pointer return leaves the function unhooked; -v
-lists them. --strip removes the generated lines (they are marked), --check reports whether the files are up to date.
+-> I(x) (melee_types' integer typedefs too: GroundOrAir, MatchOutcome); f32 -> F(x); a code pointer (an Option fn
+field type or a Rust `fn(..)` alias such as ft_081b.rs `Ev`) -> R(f, "") (mapped by its retail address); a matrix row
+pointer (MtxPtr, *mut [f32; 4]) -> P(m, 48); &Vec3 / &mut Vec -> P(v, 12). A record or gobj pointer return is compared
+as the object retail's handle names (`p`). A parameter of any other type (a struct by value, *mut c_void, a
+pointer-to-pointer, a Rust-only record) leaves the function unhooked; -v lists them. --strip removes the generated lines (they are marked), --check reports whether the files are up to date.
 """
 import os
 import re
@@ -118,14 +120,49 @@ FILES = [
     "melee_fighter/src/tu/ftCo_AttackLw3.rs",
     "melee_fighter/src/tu/ftCo_Attack1.rs",
     "melee_fighter/src/tu/ftdata.rs",
+] + [
+    # the "other" bucket, phase 3 (coverage-map.md 8.2): the TUs of the next 500 unchecked functions by tier-1 online
+    # calls; effects / particles, HUD and text, file / archive / heap IO, menus, debug and the GObj list plumbing
+    # (proc queues, p-link / gx-link lists) left out
+    f"melee_fighter/src/tu/{t}.rs" for t in "ftCo_Turn ftCo_Squat ftCo_Escape ft_0881 ftCo_Fall ftCo_Dash ft_084e ftwaitanim "
+        "ftcmdscript ftcommon ftCo_Walk ft_0d4d ftCo_StopWall ftCo_09f7 ftCo_AttackDash ftcpuattack ftCo_KneeBend "
+        "ftCo_HammerFall ftCo_Pass ft_08a1 ftCo_Throw ftCo_CliffAttack ftCo_Landing ftCo_JumpAerialF1 ftattacks4combo "
+        "ftCo_Thrown ftCo_CliffClimb ftCo_CaptureWait ftco_0dc2 ftCo_CliffJump ftCo_CliffWait ftCo_TurnRun "
+        "ftCo_LandingAir ft_0c31 ftCo_CatchPull ftCo_RunBrake ftCo_CatchWait ft_0892 ftCo_Run plstale ftswing "
+        "ftpickupitem ftchangeparam ftCo_DownDamage ftCo_SquatWait ftCo_CatchAttack ftCo_Down ftCo_DownStand "
+        "ftCo_FlyReflect ftCo_PassiveStand ftCo_DownBound".split()
+] + [
+    f"melee_chara/src/tu/{t}.rs" for t in "ftfoxappeals ftfoxspecialn ftfoxspeciallw ftkoopaspecialn ftdonkey ftseak ftkoopa "
+        "ftcaptainspecialhi ftkirbyspecialn ftseakspecials ftyoshi ftsamusspecialn ftmewtwospecialn ftsamus "
+        "ftfoxspecials ftsamusspeciallw0 ftpeachfloatattack ftmariospecialn ftcaptainspeciallw ftpeachspeciallw "
+        "ftpeachspecialhi ftpopospeciallw ftyoshispecialhi ftsamusspeciallw1 ftseakspecialn ftpopospecials "
+        "ftlinkspecialhi ftluigispecialn ftlinkspeciallw ftfalco ftpopospecialn ftmariospeciallw ftmariospecials".split()
+] + [
+    "melee_chara/src/adapt.rs",
+    "melee_modes/src/tu/lb_013B.rs",
+    "melee_modes/src/tu/lb_020A.rs",
+    "melee_modes/src/tu/gm_1601.rs",
+    "melee_modes/src/tu/gm_1879.rs",
+    "melee_runtime/src/tu/lblanguage.rs",
+    "melee_runtime/src/tu/lbbgflash.rs",
+    "melee_runtime/src/tu/globals.rs",
 ]
 MARK = "// referee: entry hook (gen_entry_hooks.py)"
+# a top-level one-line function: (head, _, name, params, ret, body)
+ONELINE = re.compile(r'(?m)^(((?:pub(?:\(crate\))? )?(?:unsafe )?(?:extern "C" )?fn (\w+)\s*\(([^)\n]*)\)\s*(?:->\s*([^{()\n]+?))?\s*))\{ (.*\S) \}[ \t]*\n')
 SKIP = re.compile(r"(Release|Free|Remove|Destroy|Unref|Delete|Dealloc|Destruct|_free|_remove|_release|_destroy|ObjAlloc|ClassInfo|_Alloc|Alloc$)")
 INTS = {"i32", "u32", "i16", "u16", "i8", "u8", "s32", "s16", "s8", "bool", "enum_t", "isize", "usize", "c_int",
         "c_uint", "FtPartIdx", "FighterKind", "ItemKind", "HurtCapsuleState", "MotionFlags", "CollLineKind"}
-WORDS = {"Vec": 12, "Vec3": 12, "Vec2": 8, "Mtx": 48, "Quaternion": 16, "f32": 4, "i32": 4, "u32": 4, "s32": 4}
+WORDS = {"Vec": 12, "Vec3": 12, "Vec2": 8, "Vec4": 16, "Mtx": 48, "Quaternion": 16, "f32": 4, "i32": 4, "u32": 4, "s32": 4}
+SCALARS = set()
 GOBJ = {"HSD_GObj", "Fighter_GObj", "Item_GObj", "Ground_GObj"}
-SIG = re.compile(r'(?m)^(pub (?:unsafe )?(?:extern "C" )?fn (\w+)\s*\(([^)]*(?:\([^)]*\)[^)]*)*)\)\s*(?:->\s*([^{()]+?))?\s*\{)[ \t]*\n')
+SIG = re.compile(r'(?m)^((?:pub(?:\(crate\))? )?(?:unsafe )?(?:extern "C" )?fn (\w+)\s*\(([^)]*(?:\([^)]*\)[^)]*)*)\)\s*(?:->\s*([^{()]+?))?\s*\{)[ \t]*\n')
+
+
+def scalar_aliases():
+    # melee_types' C typedefs of integer enums / flags (GroundOrAir, MatchOutcome, ...): integers
+    gen = open(os.path.join(RUST, "melee_types/src/gen.rs")).read()
+    return set(re.findall(r"(?m)^pub type (\w+) = (?:u32|i32|u16|i16|u8|i8);", gen))
 
 
 def records():
@@ -150,13 +187,24 @@ def hooked_elsewhere():
 def arg_of(name, ty, recs, alias):
     ty = alias.get(ty.strip(), ty.strip())
     ty = re.sub(r"\s+", " ", ty)
-    if ty in INTS:
+    # a module path names the same type (mt::ColorOverlay, melee_types::Vec)
+    ty = re.sub(r"\b(?:mt|melee_types|crate::types|types)::", "", ty)
+    if ty in INTS or ty in SCALARS:
         return f"I({name})"
     if ty == "f32":
         return f"F({name})"
     m = re.fullmatch(r"&(?:mut )?(\w+)", ty)
     if m and alias.get(m.group(1), m.group(1)) in recs:
         return f'R({name} as *const _ as *mut u8, "{alias.get(m.group(1), m.group(1))}")'
+    # a reference to f32 / int words (&Vec3, &mut Vec)
+    if m and alias.get(m.group(1), m.group(1)) in WORDS:
+        return f"P({name} as *const _ as *const u8, {WORDS[alias.get(m.group(1), m.group(1))]})"
+    # a matrix row pointer (MtxPtr, *mut [f32; 4]: an Mtx, 3 rows)
+    if re.fullmatch(r"\*(?:mut|const) \[f32; 4\]", ty):
+        return f"P({name}, 48)"
+    # a Rust fn pointer to a ported retail function (ft_081b.rs `Ev = fn(G)`): mapped by its retail address
+    if re.fullmatch(r"(?:unsafe )?(?:extern \"C\" )?fn\(.*\)(?: -> [\w:]+)?", ty):
+        return f'R({name} as *mut u8, "")'
     m = re.fullmatch(r"\*(?:mut|const) (\w+)", ty)
     if m:
         t = alias.get(m.group(1), m.group(1))
@@ -172,20 +220,26 @@ def arg_of(name, ty, recs, alias):
     return None
 
 
-def ret_of(ty):
+def ret_of(ty, recs, alias):
     if ty is None or ty.strip() in ("", "()"):
         return "v"
-    t = ty.strip()
-    if t in INTS:
+    t = alias.get(ty.strip(), ty.strip())
+    if t in INTS or t in SCALARS:
         return "i"
+    # a pointer to a GC record (or a gobj): compared as the native object retail's handle names
+    m = re.fullmatch(r"\*(?:mut|const) (\w+)", t)
+    if m and (alias.get(m.group(1), m.group(1)) in recs or alias.get(m.group(1), m.group(1)) in GOBJ):
+        return "p"
     if t == "f32":
         return "f"
     return None
 
 
 def main():
+    global SCALARS
     strip = "--strip" in sys.argv
     recs = records()
+    SCALARS = scalar_aliases()
     syms = set(re.findall(r"(?m)^(\w+) = \.text:", open(os.path.join(ROOT, "config/GALE01/symbols.txt")).read()))
     # the seam ports named in lower case (ftcoll_8007925c for ftColl_8007925C): the retail name by address suffix
     lower = {x.lower(): x for x in syms if re.search(r"_[0-9A-F]{8}$", x)}
@@ -198,33 +252,52 @@ def main():
         src = "".join(l for l in src.splitlines(True) if MARK not in l)
         if not strip:
             alias = {a: b.strip() for a, b in re.findall(r"(?m)^(?:pub )?type (\w+) = ([^;]+);", src)}
-            out, pos, n = [], 0, 0
-            for m in SIG.finditer(src):
-                fname, params, ret = m.group(2), m.group(3), m.group(4)
+            # the gobj alias imported from a sibling module (`use crate::ft084e::{G, ..}`, `G as G_ftcommon3`): every
+            # crate's `G` is `*mut HSD_GObj`
+            alias.setdefault("G", "*mut HSD_GObj")
+            for a in re.findall(r"\bG as (\w+)", src):
+                alias.setdefault(a, "*mut HSD_GObj")
+            def plan(fname, params, ret):
                 name = fname if fname in syms else lower.get(fname) if re.search(r"_[0-9a-f]{8}$", fname) else None
                 if name is None or name in hooked:
-                    continue
+                    return None
                 # object teardown: retail would run on a record the native code is freeing (JObjRelease under
                 # HSD_GObjFree read freed memory); allocator / class plumbing likewise
                 if SKIP.search(name):
-                    continue
-                args, names, ok = [], [], True
+                    return None
+                args, names = [], []
                 for prm in [x.strip() for x in re.split(r",(?![^<(]*[>)])", params) if x.strip()]:
                     pm = re.fullmatch(r"(?:mut )?(\w+)\s*:\s*(.+)", prm)
-                    if not pm or pm.group(1) == "_":
-                        ok = False
-                        break
-                    a = arg_of(pm.group(1), pm.group(2), recs, alias)
+                    a = arg_of(pm.group(1), pm.group(2), recs, alias) if pm and pm.group(1) != "_" else None
                     if a is None:
-                        ok = False
-                        break
+                        if "-v" in sys.argv:
+                            print(f"skip {name} ({rel}): ({params}) -> {ret}")
+                        return None
                     args.append(a)
                     names.append(pm.group(1))
-                r = ret_of(ret)
-                if not ok or r is None:
+                r = ret_of(ret, recs, alias)
+                if r is None:
                     if "-v" in sys.argv:
                         print(f"skip {name} ({rel}): ({params}) -> {ret}")
+                    return None
+                return name, args, names, r
+
+            # a one-line function at the top level (`pub fn ftPartSetRotY(..) { melee_core::ct!(..); body }`): split
+            # into lines so the hook gets its own (marked) line; the split stays when the hooks are stripped
+            def split1(m):
+                if plan(m.group(3), m.group(4), m.group(5)) is None:
+                    return m.group(0)
+                lead = re.match(r"(?:(?:melee_core::ct!\([^)]*\);|core::hint::black_box\([^)]*\);)\s*)*", m.group(6)).group(0)
+                parts = re.findall(r"\S[^;]*;", lead) + [m.group(6)[len(lead):].strip()]
+                return m.group(1) + "{\n" + "".join(f"    {x}\n" for x in parts) + "}\n"
+            src = ONELINE.sub(split1, src)
+            out, pos, n = [], 0, 0
+            for m in SIG.finditer(src):
+                fname, params, ret = m.group(2), m.group(3), m.group(4)
+                pl = plan(fname, params, ret)
+                if pl is None:
                     continue
+                name, args, names, r = pl
                 # insert after the fn-identity / ct! lines that open the body
                 body_at = m.end()
                 lines = src[body_at:].splitlines(True)

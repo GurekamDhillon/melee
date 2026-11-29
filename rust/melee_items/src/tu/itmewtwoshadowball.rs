@@ -334,6 +334,7 @@ pub unsafe extern "C" fn it_802C4F50(gobj: *mut Item_GObj, cd: *mut CollData) ->
 pub unsafe extern "C" fn it_802C5000(parent: *mut Item_GObj, pos: *mut Vec3, bone: i32, kind: i32, facing_dir: f32) -> *mut HSD_GObj {
     core::hint::black_box(0x257183ECu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C5000");
+    melee_core::referee_native!(it_802C5000, [R(parent, "HSD_GObj"), P(pos, 12), I(bone), I(kind), F(facing_dir)], p, it_802C5000(parent, pos, bone, kind, facing_dir)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
 
     spawn.kind = kind;
@@ -373,6 +374,7 @@ pub unsafe extern "C" fn it_802C5000(parent: *mut Item_GObj, pos: *mut Vec3, bon
 pub unsafe extern "C" fn it_802C519C(parent: *mut Item_GObj, pos: *mut Vec3, kind: i32, max_charge: i32, angle: f32, facing_dir: f32) -> *mut Item_GObj {
     core::hint::black_box(0x7CF2E663u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C519C");
+    melee_core::referee_native!(it_802C519C, [R(parent, "HSD_GObj"), P(pos, 12), I(kind), I(max_charge), F(angle), F(facing_dir)], p, it_802C519C(parent, pos, kind, max_charge, angle, facing_dir)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
 
     spawn.kind = kind;

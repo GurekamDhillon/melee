@@ -140,6 +140,7 @@ unsafe fn enter(gobj: *mut HSD_GObj, msid: i32) {
 
 pub fn ftCa_SpecialHi_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftCa_SpecialHi_Enter");
+    melee_core::referee_native!(ftCa_SpecialHi_Enter, [R(gobj, "HSD_GObj")], v, ftCa_SpecialHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { enter(gobj, ftCa_MS_SpecialHi as i32) }
 }
 
@@ -198,12 +199,14 @@ pub fn ftCa_SpecialHi_Phys(gobj: *mut HSD_GObj) {
 
 pub fn ftCa_SpecialAirHi_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftCa_SpecialAirHi_Enter");
+    melee_core::referee_native!(ftCa_SpecialAirHi_Enter, [R(gobj, "HSD_GObj")], v, ftCa_SpecialAirHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { enter(gobj, ftCa_MS_SpecialAirHi as i32) }
 }
 
 /// `doAirColl` (static).
 pub fn doAirColl(gobj: *mut HSD_GObj) {
     melee_core::ct!("doAirColl");
+    melee_core::referee_native!(doAirColl, [R(gobj, "HSD_GObj")], v, doAirColl(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -259,6 +262,7 @@ pub fn ftCa_SpecialAirHi_Coll(gobj: *mut HSD_GObj) {
 /// Grab callback: enter SpecialHiCatch.
 pub fn ftCa_SpecialLw_800E5128(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftCa_SpecialLw_800E5128");
+    melee_core::referee_native!(ftCa_SpecialLw_800E5128, [R(gobj, "HSD_GObj")], v, ftCa_SpecialLw_800E5128(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let vic_fp = fpp((*fp).victim_gobj);
@@ -298,6 +302,7 @@ pub fn ftCa_SpecialHiCatch_Coll(gobj: *mut HSD_GObj) {
 /// `doCatchAnim` (static): throw the caught victim.
 pub fn doCatchAnim(gobj: *mut HSD_GObj) {
     melee_core::ct!("doCatchAnim");
+    melee_core::referee_native!(doCatchAnim, [R(gobj, "HSD_GObj")], v, doCatchAnim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let vic_gobj = (*fp).victim_gobj;
@@ -357,6 +362,7 @@ pub fn ftCa_SpecialHiThrow0_Phys(gobj: *mut HSD_GObj) {
 /// Accessory callback: stick to the victim position.
 pub fn ftCa_SpecialLw_800E550C(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftCa_SpecialLw_800E550C");
+    melee_core::referee_native!(ftCa_SpecialLw_800E550C, [R(gobj, "HSD_GObj")], v, ftCa_SpecialLw_800E550C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let vic_fp = fpp((*fp).victim_gobj);
@@ -368,6 +374,7 @@ pub fn ftCa_SpecialLw_800E550C(gobj: *mut HSD_GObj) {
 /// `ftCa_SpecialLw_800E49FC` (static): Falcon Dive state reset.
 pub fn ftCa_SpecialLw_800E49FC(fp: &mut Fighter) {
     melee_core::ct!("ftCa_SpecialLw_800E49FC");
+    melee_core::referee_native!(ftCa_SpecialLw_800E49FC, [R(fp as *const _ as *mut u8, "Fighter")], v, ftCa_SpecialLw_800E49FC(fp)); // referee: entry hook (gen_entry_hooks.py)
     let da: &ftCaptain_DatAttrs = da_g(fp);
     fp.x1968_jumpsUsed = caps_max_jumps(fp) as u8;
     unsafe {

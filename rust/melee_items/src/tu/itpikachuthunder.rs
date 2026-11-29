@@ -216,6 +216,7 @@ pub unsafe extern "C" fn it_802B1DEC(arg0: *mut Item_GObj) -> i32 {
 pub unsafe extern "C" fn it_802B1DF8(owner: *mut Item_GObj, pos: *mut Vec3, vel: *mut Vec3, count: i32, delay: i32, kind: i32) -> *mut Item_GObj {
     core::hint::black_box(0xCAC641DEu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B1DF8");
+    melee_core::referee_native!(it_802B1DF8, [R(owner, "HSD_GObj"), P(pos, 12), P(vel, 12), I(count), I(delay), I(kind)], p, it_802B1DF8(owner, pos, vel, count, delay, kind)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
     let x40: u32 = ext::Item_8026AE60();
     let mut cur_delay: i32;

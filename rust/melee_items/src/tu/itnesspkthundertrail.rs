@@ -135,6 +135,7 @@ pub static it_803F6C18: [i32; 6] = [
 pub unsafe extern "C" fn it_802AC43C(gobj: *mut Fighter_GObj, ball: *mut Item_GObj, pos: *mut Vec3, trail_idx: i32, arg4: i32, facing_dir: f32) -> *mut Item_GObj {
     core::hint::black_box(0x7C8A7324u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802AC43C");
+    melee_core::referee_native!(it_802AC43C, [R(gobj, "HSD_GObj"), R(ball, "HSD_GObj"), P(pos, 12), I(trail_idx), I(arg4), F(facing_dir)], p, it_802AC43C(gobj, ball, pos, trail_idx, arg4, facing_dir)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
 
     if trail_idx < 0 || trail_idx > 5 {

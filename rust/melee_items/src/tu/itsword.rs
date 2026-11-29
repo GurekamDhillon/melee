@@ -254,6 +254,7 @@ pub static mut it_803F5800: [ItemStateTable; 5] = [
 pub unsafe extern "C" fn itSword_Spawn(pos: *mut Vec3) -> *mut Item_GObj {
     core::hint::black_box(0xFDF724E3u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itSword_Spawn");
+    melee_core::referee_native!(itSword_Spawn, [P(pos, 12)], p, itSword_Spawn(pos)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
     spawn.kind = It_Kind_Sword;
     Item_InitSpawnPosition(&mut spawn, pos, true);
@@ -465,6 +466,7 @@ pub(crate) unsafe fn swi(a: *mut itSword_UnkArticle1, off: usize) -> i32 {
 pub unsafe extern "C" fn it_80285300(gobj: *mut Item_GObj) -> *mut itSword_UnkBytes {
     core::hint::black_box(0x84875B15u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_80285300");
+    melee_core::referee_native!(it_80285300, [R(gobj, "HSD_GObj")], p, it_80285300(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let attrs = (*(*GET_ITEM(gobj)).xC4_article_data).x4_specialAttributes as *mut itSword_UnkArticle1;
     (attrs as *mut u8).add(0x1C) as *mut itSword_UnkBytes
 }
@@ -474,6 +476,7 @@ pub unsafe extern "C" fn it_80285300(gobj: *mut Item_GObj) -> *mut itSword_UnkBy
 pub unsafe extern "C" fn it_80285314(gobj: *mut Item_GObj) -> *mut HSD_JObj {
     core::hint::black_box(0xFA844340u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_80285314");
+    melee_core::referee_native!(it_80285314, [R(gobj, "HSD_GObj")], p, it_80285314(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::it_80272CC0(gobj, 5)
 }
 

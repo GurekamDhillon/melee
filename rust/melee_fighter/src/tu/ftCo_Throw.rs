@@ -164,6 +164,7 @@ pub unsafe extern "C" fn fn_800DD6E4_cb(g: G, arg: isize) -> bool {
 
 pub fn ftCo_800DD100(g: G) {
     melee_core::ct!("ftCo_800DD100");
+    melee_core::referee_native!(ftCo_800DD100, [R(g, "HSD_GObj")], v, ftCo_800DD100(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let victim = f.victim_gobj;
     if !victim.is_null() {
@@ -178,6 +179,7 @@ pub fn ftCo_800DD100(g: G) {
 
 pub fn ftCo_800DD168(g: G) {
     melee_core::ct!("ftCo_800DD168");
+    melee_core::referee_native!(ftCo_800DD168, [R(g, "HSD_GObj")], v, ftCo_800DD168(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let victim = f.victim_gobj;
     if !victim.is_null() {
@@ -193,6 +195,7 @@ pub fn ftCo_800DD168(g: G) {
 
 pub fn ftCo_800DD1E4(g: G) -> bool {
     melee_core::ct!("ftCo_800DD1E4");
+    melee_core::referee_native!(ftCo_800DD1E4, [R(g, "HSD_GObj")], i, ftCo_800DD1E4(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let mut msid = f.motion_id;
     let i1 = {
@@ -225,6 +228,7 @@ pub fn ftCo_800DD1E4(g: G) -> bool {
 
 pub fn ftCo_800DD398(g: G, msid: i32, victim_msid: i32, anim_speed: f32) {
     melee_core::ct!("ftCo_800DD398");
+    melee_core::referee_native!(ftCo_800DD398, [R(g, "HSD_GObj"), I(msid), I(victim_msid), F(anim_speed)], v, ftCo_800DD398(g, msid, victim_msid, anim_speed)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let f = fp(g);
         f.cmd_vars[0] = 0;
@@ -252,6 +256,7 @@ pub fn ftCo_800DD398(g: G, msid: i32, victim_msid: i32, anim_speed: f32) {
 
 pub fn ftCo_800DD4B0(g: G, msid: i32) {
     melee_core::ct!("ftCo_800DD4B0");
+    melee_core::referee_native!(ftCo_800DD4B0, [R(g, "HSD_GObj"), I(msid)], v, ftCo_800DD4B0(g, msid)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let victim = fp(f.victim_gobj);
     let throw_index = msid.wrapping_sub(219);
@@ -273,6 +278,7 @@ pub fn ftCo_800DD4B0(g: G, msid: i32) {
 
 pub fn fn_800DD568(g: G) {
     melee_core::ct!("fn_800DD568");
+    melee_core::referee_native!(fn_800DD568, [R(g, "HSD_GObj")], v, fn_800DD568(g)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         ext::ftAnim_SetAnimRate(g, 1.0);
         ext::ftAnim_8006EBA4(g);
@@ -291,6 +297,7 @@ pub fn fn_800DD568(g: G) {
 
 pub fn fn_800DD5EC(g: G) {
     melee_core::ct!("fn_800DD5EC");
+    melee_core::referee_native!(fn_800DD5EC, [R(g, "HSD_GObj")], v, fn_800DD5EC(g)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         // TARGET_PC: fast-forward to the release, at most the longest throw (600 frames).
         let mut guard = 0;
@@ -330,6 +337,7 @@ pub fn fn_800DD5EC(g: G) {
 
 pub fn fn_800DD684(g: G) {
     melee_core::ct!("fn_800DD684");
+    melee_core::referee_native!(fn_800DD684, [R(g, "HSD_GObj")], v, fn_800DD684(g)); // referee: entry hook (gen_entry_hooks.py)
     let victim = fp(g).victim_gobj;
     if !victim.is_null() {
         ext::ftCo_800DC920(g, victim);
@@ -340,11 +348,13 @@ pub fn fn_800DD684(g: G) {
 
 pub fn fn_800DD6E4(_g: G, arg: i32) -> bool {
     melee_core::ct!("fn_800DD6E4");
+    melee_core::referee_native!(fn_800DD6E4, [R(_g, "HSD_GObj"), I(arg)], i, fn_800DD6E4(_g, arg)); // referee: entry hook (gen_entry_hooks.py)
     arg != -1 && ext::mpLineGetFlags(arg) & LINE_FLAG_PLATFORM as u32 == 0
 }
 
 pub fn ftCo_800DD724(g: G) {
     melee_core::ct!("ftCo_800DD724");
+    melee_core::referee_native!(ftCo_800DD724, [R(g, "HSD_GObj")], v, ftCo_800DD724(g)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let f = fp(g);
         let b4 = unsafe {
@@ -536,6 +546,7 @@ pub fn ftCo_ThrowLw_Coll(g: G) {
 
 pub fn ftCo_800DDDE4(g: G, g2: G, arg: bool) {
     melee_core::ct!("ftCo_800DDDE4");
+    melee_core::referee_native!(ftCo_800DDDE4, [R(g, "HSD_GObj"), R(g2, "HSD_GObj"), I(arg)], v, ftCo_800DDDE4(g, g2, arg)); // referee: entry hook (gen_entry_hooks.py)
     let fpp: *mut Fighter = fp(g);
     let fp2p: *mut Fighter = fp(g2);
     unsafe {
@@ -619,16 +630,19 @@ pub fn ftCo_800DDDE4(g: G, g2: G, arg: bool) {
 
 pub fn ftCo_800DE2A8(g: G, other: G) {
     melee_core::ct!("ftCo_800DE2A8");
+    melee_core::referee_native!(ftCo_800DE2A8, [R(g, "HSD_GObj"), R(other, "HSD_GObj")], v, ftCo_800DE2A8(g, other)); // referee: entry hook (gen_entry_hooks.py)
     ftCo_800DDDE4(g, other, true);
 }
 
 pub fn ftCo_800DE2CC(g: G, other: G) {
     melee_core::ct!("ftCo_800DE2CC");
+    melee_core::referee_native!(ftCo_800DE2CC, [R(g, "HSD_GObj"), R(other, "HSD_GObj")], v, ftCo_800DE2CC(g, other)); // referee: entry hook (gen_entry_hooks.py)
     ftCo_800DDDE4(g, other, false);
 }
 
 pub fn ftCo_800DE2F0(g: G) {
     melee_core::ct!("ftCo_800DE2F0");
+    melee_core::referee_native!(ftCo_800DE2F0, [R(g, "HSD_GObj")], v, ftCo_800DE2F0(g)); // referee: entry hook (gen_entry_hooks.py)
     let mut hit = HitCapsule::zeroed();
     ext::lbColl_80008D30(&mut hit, &cd().x380);
     ext::ftColl_800788D4(g);

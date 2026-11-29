@@ -36,6 +36,7 @@ pub fn ftPp_SpecialAirS1_IASA(gobj: G) {
 
 pub fn ftPp_SpecialS_8011F964(gobj: G) -> i32 {
     melee_core::ct!("ftPp_SpecialS_8011F964");
+    melee_core::referee_native!(ftPp_SpecialS_8011F964, [R(gobj, "HSD_GObj")], i, ftPp_SpecialS_8011F964(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { hand::ftPp_SpecialS_8011F964(&*fpp(gobj)) as i32 }
 }
 
@@ -172,6 +173,7 @@ unsafe fn setRefGObjFlagAndClear(fp: *mut Fighter) {
 
 pub fn ftPp_SpecialS_8011F68C(gobj: G) {
     melee_core::ct!("ftPp_SpecialS_8011F68C");
+    melee_core::referee_native!(ftPp_SpecialS_8011F68C, [R(gobj, "HSD_GObj")], v, ftPp_SpecialS_8011F68C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         ext::ftPartSetRotX(fp, 0, 0.0);
@@ -182,6 +184,7 @@ pub fn ftPp_SpecialS_8011F68C(gobj: G) {
 
 pub fn ftPp_SpecialS_8011F6FC(gobj: G) -> i32 {
     melee_core::ct!("ftPp_SpecialS_8011F6FC");
+    melee_core::referee_native!(ftPp_SpecialS_8011F6FC, [R(gobj, "HSD_GObj")], i, ftPp_SpecialS_8011F6FC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = fpp(gobj);
@@ -195,6 +198,7 @@ pub fn ftPp_SpecialS_8011F6FC(gobj: G) -> i32 {
 
 pub fn ftPp_SpecialS_8011F720(gobj: G) {
     melee_core::ct!("ftPp_SpecialS_8011F720");
+    melee_core::referee_native!(ftPp_SpecialS_8011F720, [R(gobj, "HSD_GObj")], v, ftPp_SpecialS_8011F720(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).mv.pp.specials.x8.is_null() {
@@ -277,6 +281,7 @@ unsafe fn inlineA2(gobj: G) {
 
 pub fn ftPp_SpecialS_Enter(gobj: G) {
     melee_core::ct!("ftPp_SpecialS_Enter");
+    melee_core::referee_native!(ftPp_SpecialS_Enter, [R(gobj, "HSD_GObj")], v, ftPp_SpecialS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         inlineA2(gobj);
         inlineA0(gobj);
@@ -315,6 +320,7 @@ unsafe fn inlineB0(gobj: G) {
 
 pub fn ftPp_SpecialAirS_Enter(gobj: G) {
     melee_core::ct!("ftPp_SpecialAirS_Enter");
+    melee_core::referee_native!(ftPp_SpecialAirS_Enter, [R(gobj, "HSD_GObj")], v, ftPp_SpecialAirS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         inlineB0(gobj);
         inlineA0(gobj);

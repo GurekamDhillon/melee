@@ -116,6 +116,7 @@ pub unsafe extern "C" fn cb_shootNeedles(g: *mut HSD_GObj) {
 /// Sheik_CheckAndDestroyNeedles
 pub fn ftSk_SpecialN_80111FBC(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialN_80111FBC");
+    melee_core::referee_native!(ftSk_SpecialN_80111FBC, [R(gobj, "HSD_GObj")], v, ftSk_SpecialN_80111FBC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -143,6 +144,7 @@ pub fn ftSk_SpecialN_80111FBC(gobj: *mut HSD_GObj) {
 
 /// `doEnter` (static inline).
 fn doEnter(gobj: *mut HSD_GObj, msid: i32) {
+    melee_core::referee_native!(doEnter, [R(gobj, "HSD_GObj"), I(msid)], v, doEnter(gobj, msid)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::Fighter_ChangeMotionState(gobj, msid, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());
@@ -161,11 +163,13 @@ fn doEnter(gobj: *mut HSD_GObj, msid: i32) {
 
 pub fn ftSk_SpecialN_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialN_Enter");
+    melee_core::referee_native!(ftSk_SpecialN_Enter, [R(gobj, "HSD_GObj")], v, ftSk_SpecialN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     doEnter(gobj, ftSk_MS_SpecialNStart as i32);
 }
 
 pub fn ftSk_SpecialAirN_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialAirN_Enter");
+    melee_core::referee_native!(ftSk_SpecialAirN_Enter, [R(gobj, "HSD_GObj")], v, ftSk_SpecialAirN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     doEnter(gobj, ftSk_MS_SpecialAirNStart as i32);
 }
 
@@ -278,6 +282,7 @@ pub fn ftSk_SpecialNStart_IASA(_gobj: *mut HSD_GObj) { melee_core::ct!("ftSk_Spe
 
 /// `doIasa` (static): B released -> End (needles go out at the accessory callback); L/R -> Cancel.
 unsafe fn doIasa(gobj: *mut HSD_GObj, end_msid: i32, cancel_msid: i32) {
+    melee_core::referee_native!(doIasa, [R(gobj, "HSD_GObj"), I(end_msid), I(cancel_msid)], v, doIasa(gobj, end_msid, cancel_msid)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpp(gobj);
     if ((*fp).input.held_buttons[0] as i32 & HSD_PAD_B) == 0 {
         (*fp).mv.sk.specialn.x0 = 0;
@@ -357,6 +362,7 @@ pub fn ftSk_SpecialNEnd_Coll(gobj: *mut HSD_GObj) {
 
 /// `doColl` (static inline).
 unsafe fn doColl(gobj: *mut HSD_GObj, msid: i32) {
+    melee_core::referee_native!(doColl, [R(gobj, "HSD_GObj"), I(msid)], v, doColl(gobj, msid)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpp(gobj);
     if st::ft_80081D0C(gobj) != GA_Ground as i32 {
         st::ftCommon_AirToGroundStateChange(gobj, &mut *fp, msid, MF);
@@ -398,6 +404,7 @@ pub fn ftSk_SpecialAirNEnd_Coll(gobj: *mut HSD_GObj) {
 /// Accessory callback: release one needle volley when the throw frame set `specialn.x4`.
 pub fn shootNeedles(gobj: *mut HSD_GObj) {
     melee_core::ct!("shootNeedles");
+    melee_core::referee_native!(shootNeedles, [R(gobj, "HSD_GObj")], v, shootNeedles(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -490,6 +497,7 @@ pub fn ftSk_SpecialAirNEnd_Phys(gobj: *mut HSD_GObj) {
 /// `ftSk_SpecialN_801120D4` (src/melee/ft/kinds/ftSeak/ftseakspecialn.c).
 pub fn ftSk_SpecialN_801120D4(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialN_801120D4");
+    melee_core::referee_native!(ftSk_SpecialN_801120D4, [R(gobj, "HSD_GObj")], v, ftSk_SpecialN_801120D4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).take_dmg_cb = core::mem::zeroed(); /* NULL */

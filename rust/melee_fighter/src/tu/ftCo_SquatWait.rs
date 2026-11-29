@@ -64,6 +64,7 @@ pub mod ext {
 
 pub fn ftCo_SquatWait_CheckInput(g: G) -> bool {
     melee_core::ct!("ftCo_SquatWait_CheckInput");
+    melee_core::referee_native!(ftCo_SquatWait_CheckInput, [R(g, "HSD_GObj")], i, ftCo_SquatWait_CheckInput(g)); // referee: entry hook (gen_entry_hooks.py)
     if fp(g).input.lstick[0].y < -cd().x90 {
         fn_800D62C4(g);
         return true;
@@ -91,11 +92,13 @@ fn ftCo_SquatWait_Enter_inline(g: G, flags: u32, arg2: bool) {
 /// static `fn_800D62C4`.
 pub fn fn_800D62C4(g: G) {
     melee_core::ct!("fn_800D62C4");
+    melee_core::referee_native!(fn_800D62C4, [R(g, "HSD_GObj")], v, fn_800D62C4(g)); // referee: entry hook (gen_entry_hooks.py)
     ftCo_SquatWait_Enter_inline(g, Ft_MF_None as u32, true);
 }
 
 pub fn ftCo_800D638C(g: G) {
     melee_core::ct!("ftCo_800D638C");
+    melee_core::referee_native!(ftCo_800D638C, [R(g, "HSD_GObj")], v, ftCo_800D638C(g)); // referee: entry hook (gen_entry_hooks.py)
     ftCo_SquatWait_Enter_inline(g, Ft_MF_SkipNametagVis as u32, false);
 }
 

@@ -555,6 +555,7 @@ pub unsafe extern "C" fn it_802AE8A8(
 ) -> *mut Item_GObj {
     core::hint::black_box(0x68B784BBu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802AE8A8");
+    melee_core::referee_native!(it_802AE8A8, [F(facing_dir), R(fighter_gobj, "HSD_GObj"), P(arg2, 12), I(ft_part), I(it_kind)], p, it_802AE8A8(facing_dir, fighter_gobj, arg2, ft_part, it_kind)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
     let item_gobj: *mut Item_GObj;
     if !fighter_gobj.is_null() {
@@ -580,6 +581,7 @@ pub unsafe extern "C" fn it_802AE8A8(
 pub unsafe extern "C" fn it_802AE994(owner_gobj: *mut Fighter_GObj, ft_part: Fighter_Part, it_kind: ItemKind) -> *mut Item_GObj {
     core::hint::black_box(0xDFFBB998u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802AE994");
+    melee_core::referee_native!(it_802AE994, [R(owner_gobj, "HSD_GObj"), I(ft_part), I(it_kind)], p, it_802AE994(owner_gobj, ft_part, it_kind)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
     let mut sp18 = Vec { x: 0.0, y: 0.0, z: 0.0 };
     let item_gobj: *mut Item_GObj;

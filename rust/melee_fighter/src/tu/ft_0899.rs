@@ -66,6 +66,7 @@ fn abs_c(v: f32) -> f32 {
 /// clamped to slope 0.45. Returns whether it moved.
 pub fn fn_8008998C(f: &mut Fighter, ik: &mut IKState, normal: &mut Vec3) -> bool {
     melee_core::ct!("fn_8008998C");
+    melee_core::referee_native!(fn_8008998C, [R(f as *const _ as *mut u8, "Fighter"), R(ik as *const _ as *mut u8, "IKState"), P(normal as *const _ as *const u8, 12)], i, fn_8008998C(f, ik, normal)); // referee: entry hook (gen_entry_hooks.py)
     let jobj_pos = unsafe { (*((*f.gobj).hsd_obj as *mut HSD_JObj)).translate };
     *normal = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     let line = f.coll_data.floor.index;

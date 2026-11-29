@@ -51,6 +51,7 @@ pub unsafe extern "C" fn fn_800DA618_cb(g: *mut HSD_GObj) { melee_core::ct!("fn_
 
 pub fn fn_800DA4FC(g: G) {
     melee_core::ct!("fn_800DA4FC");
+    melee_core::referee_native!(fn_800DA4FC, [R(g, "HSD_GObj")], v, fn_800DA4FC(g)); // referee: entry hook (gen_entry_hooks.py)
     fp(g).gr_vel = 0.0;
     ext::Fighter_ChangeMotionState(g, ftCo_MS_CatchAttack as i32, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());
     let f = fp(g);
@@ -83,6 +84,7 @@ pub fn ftCo_CatchAttack_Coll(g: G) {
 
 pub fn fn_800DA618(g: G) {
     melee_core::ct!("fn_800DA618");
+    melee_core::referee_native!(fn_800DA618, [R(g, "HSD_GObj")], v, fn_800DA618(g)); // referee: entry hook (gen_entry_hooks.py)
     let victim = fp(g).victim_gobj;
     ext::ftCo_800DC920(g, victim);
     ext::ftCo_Fall_Enter(g);
@@ -91,10 +93,12 @@ pub fn fn_800DA618(g: G) {
 
 pub fn fn_800DA668(g: G) {
     melee_core::ct!("fn_800DA668");
+    melee_core::referee_native!(fn_800DA668, [R(g, "HSD_GObj")], v, fn_800DA668(g)); // referee: entry hook (gen_entry_hooks.py)
     fp(g).take_dmg_cb = None;
 }
 
 pub fn fn_800DA678(g: G) {
     melee_core::ct!("fn_800DA678");
+    melee_core::referee_native!(fn_800DA678, [R(g, "HSD_GObj")], v, fn_800DA678(g)); // referee: entry hook (gen_entry_hooks.py)
     ext::fn_800DA054(g);
 }

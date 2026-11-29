@@ -117,6 +117,7 @@ pub unsafe extern "C" fn grLib_801C96E8(arg0: *mut HSD_GObj) -> bool {
 
 pub unsafe fn grLib_801C96F8(arg0: s32, arg1: s32, arg2: *mut Vec3) -> *mut HSD_Generator {
     melee_core::ct!("grLib_801C96F8");
+    melee_core::referee_native!(grLib_801C96F8, [I(arg0), I(arg1), P(arg2, 12)], p, grLib_801C96F8(arg0, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r3 = ext::hsd_8039F05C(0, arg1, arg0);
     if !temp_r3.is_null() {
         let mut phi_r30 = (*temp_r3).appsrt;
@@ -149,6 +150,7 @@ pub unsafe fn grLib_801C97DC(arg0: s32, arg1: s32, arg2: *mut HSD_JObj) {
 
 pub unsafe fn grLib_801C9808(arg0: s32, arg1: s32, arg2: *mut HSD_JObj) -> *mut HSD_Generator {
     melee_core::ct!("grLib_801C9808");
+    melee_core::referee_native!(grLib_801C9808, [I(arg0), I(arg1), R(arg2, "HSD_JObj")], p, grLib_801C9808(arg0, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     ext::hsd_8039EFAC(0, arg1, arg0, arg2)
 }
 
@@ -298,6 +300,7 @@ pub unsafe extern "C" fn grLib_801C9C40(gobj: *mut HSD_GObj) {
 
 pub unsafe fn grLib_801C9CEC(kind: CmQuakeKind) -> *mut HSD_GObj {
     melee_core::ct!("grLib_801C9CEC");
+    melee_core::referee_native!(grLib_801C9CEC, [I(kind)], p, grLib_801C9CEC(kind)); // referee: entry hook (gen_entry_hooks.py)
     let quake_idx: usize = if kind == QuakeKind_Loop {
         0
     } else if kind == QuakeKind_Small {

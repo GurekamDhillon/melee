@@ -83,6 +83,7 @@ fn leader(f: &Fighter, index: i32) -> G {
 /// `x6C4` in Y.
 pub fn ftCo_800C61B0(g: G) {
     melee_core::ct!("ftCo_800C61B0");
+    melee_core::referee_native!(ftCo_800C61B0, [R(g, "HSD_GObj")], v, ftCo_800C61B0(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let timer = crate::player::get_unk4c(f.player_idx as i32);
     let e = entry(f);
@@ -123,11 +124,13 @@ pub fn ftCo_Entry_Phys(_g: G) { melee_core::ct!("ftCo_Entry_Phys");}
 /// `fn_800C63BC` (static): `ftCommon_8007D7FC`.
 pub fn fn_800C63BC(g: G) {
     melee_core::ct!("fn_800C63BC");
+    melee_core::referee_native!(fn_800C63BC, [R(g, "HSD_GObj")], v, fn_800C63BC(g)); // referee: entry hook (gen_entry_hooks.py)
     crate::ftcommon3::ftcommon_8007d7fc(fp(g));
 }
 /// `fn_800C63E0` (static): `ftCommon_8007D5D4`.
 pub fn fn_800C63E0(g: G) {
     melee_core::ct!("fn_800C63E0");
+    melee_core::referee_native!(fn_800C63E0, [R(g, "HSD_GObj")], v, fn_800C63E0(g)); // referee: entry hook (gen_entry_hooks.py)
     crate::ftcommon2::ftcommon_8007d5d4(fp(g));
 }
 /// `ftCo_Entry_Coll`: empty.
@@ -141,6 +144,7 @@ fn accessory_pos(f: &Fighter) -> Vec3 {
 /// `ftCo_800C6408` (EntryStart_Enter): the trophy stand appears, the entry beam and sfx.
 pub fn ftCo_800C6408(g: G) {
     melee_core::ct!("ftCo_800C6408");
+    melee_core::referee_native!(ftCo_800C6408, [R(g, "HSD_GObj")], v, ftCo_800C6408(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     entry(f).timer = cd().x6BC;
     ext::Fighter_ChangeMotionState(g, ftCo_MS_EntryStart as i32, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());
@@ -251,6 +255,7 @@ fn accessory_follow(g: G, out_of_line: bool) {
 /// `fn_800C69F4` (EntryStart's accessory callback).
 pub fn fn_800C69F4(g: G) {
     melee_core::ct!("fn_800C69F4");
+    melee_core::referee_native!(fn_800C69F4, [R(g, "HSD_GObj")], v, fn_800C69F4(g)); // referee: entry hook (gen_entry_hooks.py)
     accessory_follow(g, true);
 }
 /// `fn_800C69F4` as the C `HSD_GObjEvent` stored in `accessory1_cb`.
@@ -262,6 +267,7 @@ pub unsafe extern "C" fn fn_800C69F4_cb(g: *mut HSD_GObj) {
 /// `HSD_JObjSetMtxDirty` (out-of-line, defined in this TU).
 pub fn HSD_JObjSetMtxDirty(j: *mut HSD_JObj) {
     melee_core::ct!("HSD_JObjSetMtxDirty");
+    melee_core::referee_native!(HSD_JObjSetMtxDirty, [R(j, "HSD_JObj")], v, HSD_JObjSetMtxDirty(j)); // referee: entry hook (gen_entry_hooks.py)
     if j.is_null() || ji::HSD_JObjMtxIsDirty(unsafe { &*j }) {
         return;
     }
@@ -271,6 +277,7 @@ pub fn HSD_JObjSetMtxDirty(j: *mut HSD_JObj) {
 /// `ftCo_800C6B6C` (EntryEnd_Enter): full scale, top of the stand, then EntryEnd.
 pub fn ftCo_800C6B6C(g: G) {
     melee_core::ct!("ftCo_800C6B6C");
+    melee_core::referee_native!(ftCo_800C6B6C, [R(g, "HSD_GObj")], v, ftCo_800C6B6C(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     entry(f).timer = cd().x6C0;
     let s = entry(f).x8;
@@ -330,6 +337,7 @@ pub fn ftCo_EntryEnd_Coll(g: G) {
 /// `fn_800C6F34` (EntryEnd's accessory callback).
 pub fn fn_800C6F34(g: G) {
     melee_core::ct!("fn_800C6F34");
+    melee_core::referee_native!(fn_800C6F34, [R(g, "HSD_GObj")], v, fn_800C6F34(g)); // referee: entry hook (gen_entry_hooks.py)
     accessory_follow(g, true);
 }
 /// `fn_800C6F34` as the C `HSD_GObjEvent` stored in `accessory1_cb`.

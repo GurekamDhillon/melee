@@ -143,6 +143,7 @@ pub fn geno_consumable_collect(item: I, port: i32) {
 /// `ftpickupitem_80094150`: is `item_gobj` in this fighter's pickup box?
 pub fn ftpickupitem_80094150(g: G, item_gobj: I) -> bool {
     melee_core::ct!("ftpickupitem_80094150");
+    melee_core::referee_native!(ftpickupitem_80094150, [R(g, "HSD_GObj"), R(item_gobj, "HSD_GObj")], i, ftpickupitem_80094150(g, item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     if ext::Item_IsGrabbable(item_gobj)
         && (fp(g).x2222_b4() == 0 || ext::it_8026B47C(item_gobj) == 0)
         && (fp(g).item_gobj.is_null() || ext::it_8026B4F0(item_gobj))
@@ -171,6 +172,7 @@ pub fn ftpickupitem_80094150(g: G, item_gobj: I) -> bool {
 /// `ftpickupitem_800942A0`: the nearest pickable item (`flags` bit 0 light, bit 1 heavy).
 pub fn ftpickupitem_800942A0(g: G, flags: u32) -> I {
     melee_core::ct!("ftpickupitem_800942A0");
+    melee_core::referee_native!(ftpickupitem_800942A0, [R(g, "HSD_GObj"), I(flags)], p, ftpickupitem_800942A0(g, flags)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if ext::ftCo_IsCpuControlled(f) && fp(g).cpu.kind as i32 == 28 {
         return core::ptr::null_mut();
@@ -262,6 +264,7 @@ fn use_item(g: G, item_gobj: I, star: fn(G, I), hammer: fn(G)) -> bool {
 /// `ftpickupitem_8009447C`: use an instant item on the grab frame; true = state changed.
 pub fn ftpickupitem_8009447C(g: G, item_gobj: I) -> bool {
     melee_core::ct!("ftpickupitem_8009447C");
+    melee_core::referee_native!(ftpickupitem_8009447C, [R(g, "HSD_GObj"), R(item_gobj, "HSD_GObj")], i, ftpickupitem_8009447C(g, item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     assert!(!item_gobj.is_null(), "ftGetImmItem item_gobj is NULL!!");
     if ext::it_8026B30C(item_gobj) == 5 {
         geno_consumable_collect(item_gobj, fp(g).player_idx as i32);
@@ -273,6 +276,7 @@ pub fn ftpickupitem_8009447C(g: G, item_gobj: I) -> bool {
 /// `ftpickupitem_80094694`: enter LightGet / HeavyGet.
 pub fn ftpickupitem_80094694(g: G, msid: i32, looping: bool) {
     melee_core::ct!("ftpickupitem_80094694");
+    melee_core::referee_native!(ftpickupitem_80094694, [R(g, "HSD_GObj"), I(msid), I(looping)], v, ftpickupitem_80094694(g, msid, looping)); // referee: entry hook (gen_entry_hooks.py)
     let anim_spd = if msid == ftCo_MS_HeavyGet as i32 {
         let sy = fp(g).x34_scale.y;
         let e = ext::Fighter_804D6524_x8();
@@ -304,6 +308,7 @@ pub fn ftpickupitem_80094694(g: G, msid: i32, looping: bool) {
 /// `ftpickupitem_80094790`: start a pickup if an item is in reach.
 pub fn ftpickupitem_80094790(g: G) -> bool {
     melee_core::ct!("ftpickupitem_80094790");
+    melee_core::referee_native!(ftpickupitem_80094790, [R(g, "HSD_GObj")], i, ftpickupitem_80094790(g)); // referee: entry hook (gen_entry_hooks.py)
     if fp(g).x1978.is_null() {
         let it = ftpickupitem_800942A0(g, 3);
         if !it.is_null() {
@@ -321,6 +326,7 @@ pub fn ftpickupitem_80094790(g: G) -> bool {
 /// `ftpickupitem_80094818`: per-kind pickup callback and the pickup stat.
 pub fn ftpickupitem_80094818(g: G, arg1: bool) {
     melee_core::ct!("ftpickupitem_80094818");
+    melee_core::referee_native!(ftpickupitem_80094818, [R(g, "HSD_GObj"), I(arg1)], v, ftpickupitem_80094818(g, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if !f.x1978.is_null() {
         ext::pl_8003E17C(f.player_idx as i32, f.is_sub_fighter() as i32, f.x1978);
@@ -336,6 +342,7 @@ pub fn ftpickupitem_80094818(g: G, arg1: bool) {
 /// `ftpickupitem_800948A8`: take `item_gobj` into the hand.
 pub fn ftpickupitem_800948A8(g: G, item_gobj: I) {
     melee_core::ct!("ftpickupitem_800948A8");
+    melee_core::referee_native!(ftpickupitem_800948A8, [R(g, "HSD_GObj"), R(item_gobj, "HSD_GObj")], v, ftpickupitem_800948A8(g, item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if !f.item_gobj.is_null() {
         f.x1978 = item_gobj;
@@ -417,6 +424,7 @@ pub fn ftpickupitem_Coll(g: G) {
 /// `ftpickupitem_80094B6C`: use an instant item that was picked up mid-state.
 pub fn ftpickupitem_80094B6C(g: G, item_gobj: I) {
     melee_core::ct!("ftpickupitem_80094B6C");
+    melee_core::referee_native!(ftpickupitem_80094B6C, [R(g, "HSD_GObj"), R(item_gobj, "HSD_GObj")], v, ftpickupitem_80094B6C(g, item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     assert!(!item_gobj.is_null(), "ftGetImmItem item_gobj is NULL!!");
     if ext::it_8026B30C(item_gobj) == 5 {
         geno_consumable_collect(item_gobj, fp(g).player_idx as i32);
@@ -435,6 +443,7 @@ pub fn ftpickupitem_80094B6C(g: G, item_gobj: I) {
 /// `ftpickupitem_80094D90`: landed mid-pickup.
 pub fn ftpickupitem_80094D90(g: G) {
     melee_core::ct!("ftpickupitem_80094D90");
+    melee_core::referee_native!(ftpickupitem_80094D90, [R(g, "HSD_GObj")], v, ftpickupitem_80094D90(g)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftCo_8009750C(g);
     if !fp(g).item_gobj.is_null() {
         ftpickupitem_80094B6C(g, fp(g).item_gobj);
@@ -448,6 +457,7 @@ pub fn ftpickupitem_80094D90(g: G) {
 /// `ftpickupitem_80094DF8`: take_dmg callback (light pickup).
 pub fn ftpickupitem_80094DF8(g: G) {
     melee_core::ct!("ftpickupitem_80094DF8");
+    melee_core::referee_native!(ftpickupitem_80094DF8, [R(g, "HSD_GObj")], v, ftpickupitem_80094DF8(g)); // referee: entry hook (gen_entry_hooks.py)
     if !fp(g).item_gobj.is_null() {
         ftpickupitem_80094B6C(g, fp(g).item_gobj);
     }

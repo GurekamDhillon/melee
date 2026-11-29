@@ -335,24 +335,28 @@ unsafe fn mpScriptIslandRefresh(mut joint: i32, mut start: i32, mut count: i32, 
 /// `mpLib_8004D164`
 pub unsafe fn mpLib_8004D164() -> *mut MapCollData {
     melee_core::ct!("mpLib_8004D164");
+    melee_core::referee_native!(mpLib_8004D164, [], p, mpLib_8004D164()); // referee: entry hook (gen_entry_hooks.py)
     return mpLib_804D64B4;
 }
 
 /// `mpGetGroundCollVtx`
 pub unsafe fn mpGetGroundCollVtx() -> *mut CollVtx {
     melee_core::ct!("mpGetGroundCollVtx");
+    melee_core::referee_native!(mpGetGroundCollVtx, [], p, mpGetGroundCollVtx()); // referee: entry hook (gen_entry_hooks.py)
     return groundCollVtx;
 }
 
 /// `mpGetGroundCollLine`
 pub unsafe fn mpGetGroundCollLine() -> *mut CollLine {
     melee_core::ct!("mpGetGroundCollLine");
+    melee_core::referee_native!(mpGetGroundCollLine, [], p, mpGetGroundCollLine()); // referee: entry hook (gen_entry_hooks.py)
     return groundCollLine;
 }
 
 /// `mpGetGroundCollJoint`
 pub unsafe fn mpGetGroundCollJoint() -> *mut CollJoint {
     melee_core::ct!("mpGetGroundCollJoint");
+    melee_core::referee_native!(mpGetGroundCollJoint, [], p, mpGetGroundCollJoint()); // referee: entry hook (gen_entry_hooks.py)
     return groundCollJoint;
 }
 
@@ -596,6 +600,7 @@ pub unsafe fn mpLineGetPrev(mut line_id: i32) -> i32 {
 
 /// `mpRemap2d`
 unsafe fn mpRemap2d(mut x_out: *mut f32, mut y_out: *mut f32, mut ax0: f32, mut ay0: f32, mut ax1: f32, mut ay1: f32, mut bx0: f32, mut by0: f32, mut bx1: f32, mut by1: f32, mut px: f32, mut py: f32) {
+    melee_core::referee_native!(mpRemap2d, [P(x_out, 4), P(y_out, 4), F(ax0), F(ay0), F(ax1), F(ay1), F(bx0), F(by0), F(bx1), F(by1), F(px), F(py)], v, mpRemap2d(x_out, y_out, ax0, ay0, ax1, ay1, bx0, by0, bx1, by1, px, py)); // referee: entry hook (gen_entry_hooks.py)
     let mut dx: f64 = 0.0;
     let mut dy: f64 = 0.0;
     let mut dist2: f64 = 0.0;
@@ -3872,6 +3877,7 @@ pub unsafe fn mpLib_80054D68(mut line_id: i32, mut flags: u32) {
 /// `mpLineGetNormal`
 pub unsafe fn mpLineGetNormal(mut line_id: i32, mut normal_out: *mut Vec) -> *mut Vec {
     melee_core::ct!("mpLineGetNormal");
+    melee_core::referee_native!(mpLineGetNormal, [I(line_id), P(normal_out, 12)], p, mpLineGetNormal(line_id, normal_out)); // referee: entry hook (gen_entry_hooks.py)
     let mut line: *mut MapLine = null_mut();
     {
         if (line_id == (-1_i32)) || (line_id >= (*mpLib_804D64B4).line_count) {
@@ -5708,6 +5714,7 @@ pub unsafe fn mpLib_DrawSnapping() {
 
 /// `mpLib_DrawMatchingLines`
 unsafe fn mpLib_DrawMatchingLines(mut value: i32, mut flag: i32, mut color: *const _GXColor) {
+    melee_core::referee_native!(mpLib_DrawMatchingLines, [I(value), I(flag), R(color, "_GXColor")], v, mpLib_DrawMatchingLines(value, flag, color)); // referee: entry hook (gen_entry_hooks.py)
     let mut line_r31: *mut CollLine = null_mut();
     let mut count_r28: i32 = 0;
     let mut total_r27: i32 = 0;
@@ -6257,6 +6264,7 @@ unsafe fn HSD_JObjGetParent(mut jobj: *mut HSD_JObj) -> *mut HSD_JObj {
 
 /// `HSD_JObjSetupMatrix`
 unsafe fn HSD_JObjSetupMatrix(mut jobj: *mut HSD_JObj) {
+    melee_core::referee_native!(HSD_JObjSetupMatrix, [R(jobj, "HSD_JObj")], v, HSD_JObjSetupMatrix(jobj)); // referee: entry hook (gen_entry_hooks.py)
     if (!(!jobj.is_null())) || (!(HSD_JObjMtxIsDirty(jobj) != 0)) {
         return;
     }

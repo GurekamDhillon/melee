@@ -58,6 +58,7 @@ pub mod ext {
 
 pub fn ftCo_80099F1C(g: G) -> bool {
     melee_core::ct!("ftCo_80099F1C");
+    melee_core::referee_native!(ftCo_80099F1C, [R(g, "HSD_GObj")], i, ftCo_80099F1C(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     f.input.lstick[0].y <= -cd().x464
         && (f.active_timer.lstick.y as f32) < cd().x468
@@ -66,6 +67,7 @@ pub fn ftCo_80099F1C(g: G) -> bool {
 
 pub fn ftCo_80099F9C(g: G) -> bool {
     melee_core::ct!("ftCo_80099F9C");
+    melee_core::referee_native!(ftCo_80099F9C, [R(g, "HSD_GObj")], i, ftCo_80099F9C(g)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ftCo_800C5240(g) {
         return ext::ftCo_800C60C8(g);
     }
@@ -103,6 +105,7 @@ pub fn ftCo_8009A080(g: G) -> bool {
 
 pub fn ftCo_8009A134(g: G) -> bool {
     melee_core::ct!("ftCo_8009A134");
+    melee_core::referee_native!(ftCo_8009A134, [R(g, "HSD_GObj")], i, ftCo_8009A134(g)); // referee: entry hook (gen_entry_hooks.py)
     if ext::mpColl_IsOnPlatform(&mut fp(g).coll_data) {
         ext::mpUpdateFloorSkip(&mut fp(g).coll_data);
         return true;
@@ -112,6 +115,7 @@ pub fn ftCo_8009A134(g: G) -> bool {
 
 pub fn ftCo_8009A184(g: G, msid: i32, mf: u32, anim_start: f32) {
     melee_core::ct!("ftCo_8009A184");
+    melee_core::referee_native!(ftCo_8009A184, [R(g, "HSD_GObj"), I(msid), I(mf), F(anim_start)], v, ftCo_8009A184(g, msid, mf, anim_start)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftCommon_8007D5D4(fp(g));
     ext::ftCommon_ClampAirDrift(fp(g));
     fp(g).self_vel.y = cd().x46C;
@@ -122,6 +126,7 @@ pub fn ftCo_8009A184(g: G, msid: i32, mf: u32, anim_start: f32) {
 
 pub fn ftCo_8009A228(g: G) {
     melee_core::ct!("ftCo_8009A228");
+    melee_core::referee_native!(ftCo_8009A228, [R(g, "HSD_GObj")], v, ftCo_8009A228(g)); // referee: entry hook (gen_entry_hooks.py)
     ftCo_8009A184(g, ftCo_MS_Pass as i32, Ft_MF_None as u32, 0.0);
 }
 

@@ -285,6 +285,7 @@ pub unsafe extern "C" fn cb_ftSk_SpecialS_ChainSomething(g: *mut HSD_GObj) {
 /// Stick angle (degrees, smoothed) and magnitude tracking for the chain's aim.
 pub fn ftSk_SpecialS_80110490(fp: *mut Fighter) {
     melee_core::ct!("ftSk_SpecialS_80110490");
+    melee_core::referee_native!(ftSk_SpecialS_80110490, [R(fp, "Fighter")], v, ftSk_SpecialS_80110490(fp)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let lx = (*fp).input.lstick[0].x;
         let ly = (*fp).input.lstick[0].y;
@@ -339,6 +340,7 @@ pub fn ftSk_SpecialS_80110490(fp: *mut Fighter) {
 /// Blend the chain's aim animation (`arg1` = 305 ground / else air) over the base pose.
 pub fn ftSk_SpecialS_80110610(gobj: *mut HSD_GObj, arg1: i32, arg2: f32) {
     melee_core::ct!("ftSk_SpecialS_80110610");
+    melee_core::referee_native!(ftSk_SpecialS_80110610, [R(gobj, "HSD_GObj"), I(arg1), F(arg2)], v, ftSk_SpecialS_80110610(gobj, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let items = (*(*fp).ft_data).x48_items;
@@ -393,6 +395,7 @@ pub fn ftSk_SpecialS_80110610(gobj: *mut HSD_GObj, arg1: i32, arg2: f32) {
 /// Stick-flick SFX (the chain's swish) and the stick delta used to wiggle the chain.
 pub fn ftSk_SpecialS_80110788(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialS_80110788");
+    melee_core::referee_native!(ftSk_SpecialS_80110788, [R(gobj, "HSD_GObj")], v, ftSk_SpecialS_80110788(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = gobj_fighter(gobj);
         (*fp).u.sk.lstick_delta.x = (*fp).input.lstick[0].x - (*fp).input.lstick[1].x;
@@ -486,6 +489,7 @@ unsafe fn gobj_fighter(gobj: *mut HSD_GObj) -> *mut Fighter {
 /// Set hitbox `hitbox_id` of the chain to `new_pos` (the chain item calls this each frame).
 pub fn ftSk_SpecialS_UpdateHitboxes(gobj: *mut HSD_GObj, new_pos: *mut Vec3, hitbox_id: i32) {
     melee_core::ct!("ftSk_SpecialS_UpdateHitboxes");
+    melee_core::referee_native!(ftSk_SpecialS_UpdateHitboxes, [R(gobj, "HSD_GObj"), P(new_pos, 12), I(hitbox_id)], v, ftSk_SpecialS_UpdateHitboxes(gobj, new_pos, hitbox_id)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if gobj.is_null() {
             return;
@@ -514,6 +518,7 @@ pub fn ftSk_SpecialS_UpdateHitboxes(gobj: *mut HSD_GObj, new_pos: *mut Vec3, hit
 
 pub fn ftSk_SpecialS_80110AEC(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialS_80110AEC");
+    melee_core::referee_native!(ftSk_SpecialS_80110AEC, [R(gobj, "HSD_GObj")], v, ftSk_SpecialS_80110AEC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
 
@@ -567,6 +572,7 @@ fn sumOfSquares(a: f32, b: f32) -> f32 {
 /// Per-frame chain hit tracking: re-arm the hitboxes while the chain tip moves fast enough.
 pub fn ftSk_SpecialS_80110BCC(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialS_80110BCC");
+    melee_core::referee_native!(ftSk_SpecialS_80110BCC, [R(gobj, "HSD_GObj")], v, ftSk_SpecialS_80110BCC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let item_gobj = (*fp).u.sk.x8;
@@ -624,6 +630,7 @@ pub fn ftSk_SpecialS_80110BCC(gobj: *mut HSD_GObj) {
 
 pub fn ftSk_SpecialS_80110E4C(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialS_80110E4C");
+    melee_core::referee_native!(ftSk_SpecialS_80110E4C, [R(gobj, "HSD_GObj")], v, ftSk_SpecialS_80110E4C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
 
@@ -658,6 +665,7 @@ pub fn ftSk_SpecialS_CheckAndDestroyChain(gobj: *mut HSD_GObj) {
 
 pub fn ftSk_SpecialS_80110EE8(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialS_80110EE8");
+    melee_core::referee_native!(ftSk_SpecialS_80110EE8, [R(gobj, "HSD_GObj")], v, ftSk_SpecialS_80110EE8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
 
@@ -669,6 +677,7 @@ pub fn ftSk_SpecialS_80110EE8(gobj: *mut HSD_GObj) {
 
 pub fn ftSk_SpecialS_ChainSomething(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialS_ChainSomething");
+    melee_core::referee_native!(ftSk_SpecialS_ChainSomething, [R(gobj, "HSD_GObj")], v, ftSk_SpecialS_ChainSomething(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
 
@@ -681,6 +690,7 @@ pub fn ftSk_SpecialS_ChainSomething(gobj: *mut HSD_GObj) {
 
 pub fn ftSk_SpecialS_80110F70(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialS_80110F70");
+    melee_core::referee_native!(ftSk_SpecialS_80110F70, [R(gobj, "HSD_GObj")], v, ftSk_SpecialS_80110F70(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).cmd_vars[0] = 0;
@@ -723,6 +733,7 @@ pub fn ftSk_SpecialS_80110F70(gobj: *mut HSD_GObj) {
 
 pub fn ftSk_SpecialS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialS_Enter");
+    melee_core::referee_native!(ftSk_SpecialS_Enter, [R(gobj, "HSD_GObj")], v, ftSk_SpecialS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     st::Fighter_ChangeMotionState(gobj, 349, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());
     st::ftAnim_8006EBA4(gobj);
     ftSk_SpecialS_80110F70(gobj);
@@ -730,6 +741,7 @@ pub fn ftSk_SpecialS_Enter(gobj: *mut HSD_GObj) {
 
 pub fn ftSk_SpecialAirS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialAirS_Enter");
+    melee_core::referee_native!(ftSk_SpecialAirS_Enter, [R(gobj, "HSD_GObj")], v, ftSk_SpecialAirS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).self_vel.y = 0.0;
@@ -762,6 +774,7 @@ fn ftSk_SpecialS_SpawnChain(gobj: *mut HSD_GObj) {
 /// the start phase is over.
 pub fn ftSk_SpecialS_CheckInitChain(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftSk_SpecialS_CheckInitChain");
+    melee_core::referee_native!(ftSk_SpecialS_CheckInitChain, [R(gobj, "HSD_GObj")], i, ftSk_SpecialS_CheckInitChain(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -900,6 +913,7 @@ pub fn ftSk_SpecialAirS_Coll(gobj: *mut HSD_GObj) {
 
 pub fn ftSk_SpecialS_80111830(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialS_80111830");
+    melee_core::referee_native!(ftSk_SpecialS_80111830, [R(gobj, "HSD_GObj")], v, ftSk_SpecialS_80111830(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
 
@@ -943,6 +957,7 @@ pub fn ftSk_SpecialS_80111830(gobj: *mut HSD_GObj) {
 
 pub fn ftSk_SpecialS_80111988(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialS_80111988");
+    melee_core::referee_native!(ftSk_SpecialS_80111988, [R(gobj, "HSD_GObj")], v, ftSk_SpecialS_80111988(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_ChangeMotionState(gobj, 353, 8, 0.0, 1.0, 0.0, core::ptr::null_mut());
         ftSk_SpecialS_80110610(gobj, 308, 0.0);
@@ -1022,6 +1037,7 @@ pub fn ftSk_SpecialSEnd_Coll(gobj: *mut HSD_GObj) {
 
 pub fn ftSk_SpecialS_80111CB0(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialS_80111CB0");
+    melee_core::referee_native!(ftSk_SpecialS_80111CB0, [R(gobj, "HSD_GObj")], v, ftSk_SpecialS_80111CB0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_GroundToAirStateChange(gobj, &mut *fp, 354, transition_flags);
@@ -1038,6 +1054,7 @@ pub fn ftSk_SpecialS_80111CB0(gobj: *mut HSD_GObj) {
 
 pub fn ftSk_SpecialS_80111DF8(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialS_80111DF8");
+    melee_core::referee_native!(ftSk_SpecialS_80111DF8, [R(gobj, "HSD_GObj")], v, ftSk_SpecialS_80111DF8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_ChangeMotionState(gobj, 351, 8, 0.0, 1.0, 0.0, core::ptr::null_mut());
 
@@ -1059,6 +1076,7 @@ pub fn ftSk_SpecialS_80111DF8(gobj: *mut HSD_GObj) {
 
 pub fn ftSk_SpecialS_80111EB4(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialS_80111EB4");
+    melee_core::referee_native!(ftSk_SpecialS_80111EB4, [R(gobj, "HSD_GObj")], v, ftSk_SpecialS_80111EB4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_ChangeMotionState(gobj, 354, 8, 0.0, 1.0, 0.0, core::ptr::null_mut());
 
@@ -1081,6 +1099,7 @@ pub fn ftSk_SpecialS_80111EB4(gobj: *mut HSD_GObj) {
 /// True unless a needle is held (`u.sk.x4 != 0`); true for a NULL gobj.
 pub fn ftSk_SpecialS_80111F70(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftSk_SpecialS_80111F70");
+    melee_core::referee_native!(ftSk_SpecialS_80111F70, [R(gobj, "HSD_GObj")], i, ftSk_SpecialS_80111F70(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = fpp(gobj);
@@ -1097,6 +1116,7 @@ pub fn ftSk_SpecialS_80111F70(gobj: *mut HSD_GObj) -> bool {
 /// The needle count (`u.sk.x0`); 0 for a NULL gobj.
 pub fn ftSk_SpecialS_80111FA0(gobj: *mut HSD_GObj) -> i32 {
     melee_core::ct!("ftSk_SpecialS_80111FA0");
+    melee_core::referee_native!(ftSk_SpecialS_80111FA0, [R(gobj, "HSD_GObj")], i, ftSk_SpecialS_80111FA0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             return (*fpp(gobj)).u.sk.x0;
@@ -1115,12 +1135,14 @@ pub fn ftSk_SpecialAirSStart_Phys(gobj: *mut HSD_GObj) {
 // ---- folded from chars (consolidation step 20/21) ----
 pub fn ftSk_SpecialS_80110F58(gobj: *mut HSD_GObj) -> f32 {
     melee_core::ct!("ftSk_SpecialS_80110F58");
+    melee_core::referee_native!(ftSk_SpecialS_80110F58, [R(gobj, "HSD_GObj")], f, ftSk_SpecialS_80110F58(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &*((*gobj).user_data as *const Fighter) };
     fp.input.lstick[0].x
 }
 
 pub fn ftSk_SpecialS_80110F64(gobj: *mut HSD_GObj) -> f32 {
     melee_core::ct!("ftSk_SpecialS_80110F64");
+    melee_core::referee_native!(ftSk_SpecialS_80110F64, [R(gobj, "HSD_GObj")], f, ftSk_SpecialS_80110F64(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &*((*gobj).user_data as *const Fighter) };
     fp.input.lstick[0].y
 }
@@ -1128,6 +1150,7 @@ pub fn ftSk_SpecialS_80110F64(gobj: *mut HSD_GObj) -> f32 {
 /// Zero the position and last position of the 4 hitboxes.
 pub fn ftSk_SpecialS_ZeroHitboxPositions(fp: &mut Fighter) {
     melee_core::ct!("ftSk_SpecialS_ZeroHitboxPositions");
+    melee_core::referee_native!(ftSk_SpecialS_ZeroHitboxPositions, [R(fp as *const _ as *mut u8, "Fighter")], v, ftSk_SpecialS_ZeroHitboxPositions(fp)); // referee: entry hook (gen_entry_hooks.py)
     for hit in fp.x914.iter_mut() {
         hit.x58.x = 0.0;
         hit.x58.y = 0.0;
@@ -1141,6 +1164,7 @@ pub fn ftSk_SpecialS_ZeroHitboxPositions(fp: &mut Fighter) {
 /// `ftSk_SpecialS_8011097C` (src/melee/ft/kinds/ftSeak/ftseakspecials.c).
 pub fn ftSk_SpecialS_8011097C(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialS_8011097C");
+    melee_core::referee_native!(ftSk_SpecialS_8011097C, [R(gobj, "HSD_GObj")], v, ftSk_SpecialS_8011097C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         return;
     }
@@ -1201,6 +1225,7 @@ pub fn ftSk_SpecialAirSStart_Coll(gobj: *mut HSD_GObj) {
 /// `ftSk_SpecialS_80111440` (src/melee/ft/kinds/ftSeak/ftseakspecials.c).
 pub fn ftSk_SpecialS_80111440(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialS_80111440");
+    melee_core::referee_native!(ftSk_SpecialS_80111440, [R(gobj, "HSD_GObj")], v, ftSk_SpecialS_80111440(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftCommon_8007D5D4(&mut *fp);
@@ -1218,6 +1243,7 @@ pub fn ftSk_SpecialS_80111440(gobj: *mut HSD_GObj) {
 /// `ftSk_SpecialS_801114E4` (src/melee/ft/kinds/ftSeak/ftseakspecials.c).
 pub fn ftSk_SpecialS_801114E4(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialS_801114E4");
+    melee_core::referee_native!(ftSk_SpecialS_801114E4, [R(gobj, "HSD_GObj")], v, ftSk_SpecialS_801114E4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftCommon_AirToGroundStateChange(gobj, &mut *fp, 349, 0xC4C5088u32 /* transition_flags */);
@@ -1244,6 +1270,7 @@ pub fn ftSk_SpecialAirSEnd_Coll(gobj: *mut HSD_GObj) {
 /// `ftSk_SpecialS_80111D54` (src/melee/ft/kinds/ftSeak/ftseakspecials.c).
 pub fn ftSk_SpecialS_80111D54(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialS_80111D54");
+    melee_core::referee_native!(ftSk_SpecialS_80111D54, [R(gobj, "HSD_GObj")], v, ftSk_SpecialS_80111D54(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftCommon_AirToGroundStateChange(gobj, &mut *fp, 351, 0xC4C5088u32 /* transition_flags */);

@@ -58,6 +58,7 @@ pub mod ext {
 
 pub fn fn_800CA5F0(g: G) -> bool {
     melee_core::ct!("fn_800CA5F0");
+    melee_core::referee_native!(fn_800CA5F0, [R(g, "HSD_GObj")], i, fn_800CA5F0(g)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ScriptGame_CapsActionAllowed(fp(g), 4) == 0 {
         return false;
     }
@@ -71,6 +72,7 @@ pub fn fn_800CA5F0(g: G) -> bool {
 
 pub fn fn_800CA644(g: G) -> bool {
     melee_core::ct!("fn_800CA644");
+    melee_core::referee_native!(fn_800CA644, [R(g, "HSD_GObj")], i, fn_800CA644(g)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ScriptGame_CapsActionAllowed(fp(g), 4) == 0 {
         return false;
     }
@@ -84,6 +86,7 @@ pub fn fn_800CA644(g: G) -> bool {
 
 pub fn fn_800CA698(g: G) -> bool {
     melee_core::ct!("fn_800CA698");
+    melee_core::referee_native!(fn_800CA698, [R(g, "HSD_GObj")], i, fn_800CA698(g)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ScriptGame_CapsActionAllowed(fp(g), 4) == 0 {
         return false;
     }
@@ -98,6 +101,7 @@ pub fn fn_800CA698(g: G) -> bool {
 
 pub fn ftCo_Run_Enter(g: G, arg0: f32) {
     melee_core::ct!("ftCo_Run_Enter");
+    melee_core::referee_native!(ftCo_Run_Enter, [R(g, "HSD_GObj"), F(arg0)], v, ftCo_Run_Enter(g, arg0)); // referee: entry hook (gen_entry_hooks.py)
     // mod host site (hooks-v1 0x800CA6F4, melee_core::modhook): one None check when no mod hooks it
     melee_core::mod_hook!(0x800CA6F4, [melee_core::modhook::Arg::Fighter(g as _), melee_core::modhook::Arg::F32(arg0)], ftCo_Run_Enter__orig(g, arg0));
     #[allow(unused_unsafe)] unsafe { ftCo_Run_Enter__orig(g, arg0) }
@@ -109,6 +113,7 @@ fn ftCo_Run_Enter__orig(g: G, arg0: f32) {
 
 pub fn ftCo_Run_Enter_Full(g: G, arg0: f32, anim_start: f32, anim_speed: f32) {
     melee_core::ct!("ftCo_Run_Enter_Full");
+    melee_core::referee_native!(ftCo_Run_Enter_Full, [R(g, "HSD_GObj"), F(arg0), F(anim_start), F(anim_speed)], v, ftCo_Run_Enter_Full(g, arg0, anim_start, anim_speed)); // referee: entry hook (gen_entry_hooks.py)
     ext::Fighter_ChangeMotionState(g, ftCo_MS_Run as i32, Ft_MF_None as u32, anim_start, anim_speed, 0.0, core::ptr::null_mut());
     let f = fp(g);
     unsafe {

@@ -69,6 +69,7 @@ unsafe fn get_fighter(g: G) -> *mut Fighter {
 /// `pl_80038144` does `(HSD_GObj**) attacker_fp`), so `*gp` is `attacker_fp->gobj`
 /// (Fighter offset 0); that is what `attacker_fp` stands for here.
 unsafe fn fn_80037F00(attacker_fp: *mut Fighter, fp: *mut Fighter, ev: *mut ft_800898B4_t, arg3: i32, arg4: i32) {
+    melee_core::referee_native!(fn_80037F00, [R(attacker_fp, "Fighter"), R(fp, "Fighter"), R(ev, "ft_800898B4_t"), I(arg3), I(arg4)], v, fn_80037F00(attacker_fp, fp, ev, arg3, arg4)); // referee: entry hook (gen_entry_hooks.py)
     let fp = &mut *fp;
     let prev_kb: f32 = if fp.x221C_b6() != 0 { fp.dmg.x18d8.kb_applied1 } else { 0.0 };
 

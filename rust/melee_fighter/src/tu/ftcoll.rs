@@ -279,6 +279,7 @@ pub fn ftcoll_800765f0(fp: &Fighter, victim: G, mut arg2: f32) -> f32 {
 /// `ftColl_80076640`.
 pub fn ftcoll_80076640(fp: &mut Fighter, dmg: &mut f32) -> bool {
     melee_core::ct!("ftcoll_80076640");
+    melee_core::referee_native!(ftColl_80076640, [R(fp as *const _ as *mut u8, "Fighter"), P(dmg as *const _ as *const u8, 4)], i, ftcoll_80076640(fp, dmg)); // referee: entry hook (gen_entry_hooks.py)
     let env = get_env_dmg(*dmg);
     if fp.x221C_b4() != 0 {
         fp.dmg.x1834 -= *dmg;
@@ -2987,15 +2988,28 @@ pub fn ftColl_HurtboxInit(fp: *mut Fighter, hurt: *mut FighterHurtCapsule, init:
 // ---- folded from ft0df.rs (consolidation steps 21/22) ----
 // ---- ftcoll.c leaves ---------------------------------------------------------------------
 
-pub fn ftcoll_8007aee0(g: G_ft0df) { melee_core::ct!("ftcoll_8007aee0"); fp(g).shield_hit.set_skip_update_pos(0) }
+pub fn ftcoll_8007aee0(g: G_ft0df) {
+    melee_core::ct!("ftcoll_8007aee0");
+    melee_core::referee_native!(ftColl_8007AEE0, [R(g, "HSD_GObj")], v, ftcoll_8007aee0(g)); // referee: entry hook (gen_entry_hooks.py)
+    fp(g).shield_hit.set_skip_update_pos(0)
+}
 
-pub fn ftcoll_8007aef8(g: G_ft0df) { melee_core::ct!("ftcoll_8007aef8"); fp(g).reflect_hit.set_skip_update_pos(0) }
+pub fn ftcoll_8007aef8(g: G_ft0df) {
+    melee_core::ct!("ftcoll_8007aef8");
+    melee_core::referee_native!(ftColl_8007AEF8, [R(g, "HSD_GObj")], v, ftcoll_8007aef8(g)); // referee: entry hook (gen_entry_hooks.py)
+    fp(g).reflect_hit.set_skip_update_pos(0)
+}
 
-pub fn ftcoll_8007af10(g: G_ft0df) { melee_core::ct!("ftcoll_8007af10"); fp(g).absorb_hit.set_skip_update_pos(0) }
+pub fn ftcoll_8007af10(g: G_ft0df) {
+    melee_core::ct!("ftcoll_8007af10");
+    melee_core::referee_native!(ftColl_8007AF10, [R(g, "HSD_GObj")], v, ftcoll_8007af10(g)); // referee: entry hook (gen_entry_hooks.py)
+    fp(g).absorb_hit.set_skip_update_pos(0)
+}
 
 /// `ftColl_8007AF28`: clear `skip_update_pos` on every hurt capsule.
 pub fn ftcoll_8007af28(g: G_ft0df) {
     melee_core::ct!("ftcoll_8007af28");
+    melee_core::referee_native!(ftColl_8007AF28, [R(g, "HSD_GObj")], v, ftcoll_8007af28(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let mut i = 0usize;
     while i < f.hurt_capsules_len as usize {
@@ -3007,6 +3021,7 @@ pub fn ftcoll_8007af28(g: G_ft0df) {
 /// `ftColl_8007B8A8(hit, &offset)`.
 pub fn ftcoll_8007b8a8(hit: &mut HitCapsule, v: &Vec3) {
     melee_core::ct!("ftcoll_8007b8a8");
+    melee_core::referee_native!(ftColl_8007B8A8, [R(hit as *const _ as *mut u8, "HitCapsule"), P(v as *const _ as *const u8, 12)], v, ftcoll_8007b8a8(hit, v)); // referee: entry hook (gen_entry_hooks.py)
     hit.jobj = core::ptr::null_mut();
     hit.b_offset = *v;
 }
@@ -3014,6 +3029,7 @@ pub fn ftcoll_8007b8a8(hit: &mut HitCapsule, v: &Vec3) {
 /// `ftColl_8007B8CC(fp, grabber)`: the thrown hitbox's owner/team come from the grabber.
 pub fn ftcoll_8007b8cc(f: &mut Fighter, grabber: G_ft0df) {
     melee_core::ct!("ftcoll_8007b8cc");
+    melee_core::referee_native!(ftColl_8007B8CC, [R(f as *const _ as *mut u8, "Fighter"), R(grabber, "HSD_GObj")], v, ftcoll_8007b8cc(f, grabber)); // referee: entry hook (gen_entry_hooks.py)
     let gf = fp(grabber);
     let (team, pid) = (gf.team, gf.player_idx);
     f.x1064_thrownHitbox.x134.owner = grabber;

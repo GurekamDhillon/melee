@@ -24,6 +24,7 @@ pub mod ext {
 /// `ftSs_Init_80128428`: the take-damage / death callback.
 pub extern "C" fn ftSs_Init_80128428(gobj: G) {
     melee_core::ct!("ftSs_Init_80128428");
+    melee_core::referee_native!(ftSs_Init_80128428, [R(gobj, "HSD_GObj")], v, ftSs_Init_80128428(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftSs_SpecialN_80129258(gobj);
     ext::ftSs_SpecialS_8012A640(gobj);
     ext::ftCo_800D9C98(gobj);
@@ -86,6 +87,7 @@ pub mod extg {
 /// `ftSs_Init_OnLoad`
 pub unsafe extern "C" fn ftSs_Init_OnLoad(mut gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSs_Init_OnLoad");
+    melee_core::referee_native!(ftSs_Init_OnLoad, [R(gobj, "HSD_GObj")], v, ftSs_Init_OnLoad(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut fp: *mut Fighter = HSD_GObjGetUserData(gobj) as *mut Fighter;
     let mut item_list: *mut *mut c_void = (*(*fp).ft_data).x48_items as *mut *mut c_void; // ftData_Item is a one-word union
     (*fp).set_can_walljump((1 as u8) as u8);
@@ -106,6 +108,7 @@ pub unsafe extern "C" fn ftSs_Init_OnLoad(mut gobj: *mut HSD_GObj) {
 /// `ftSs_Init_OnItemPickup`
 pub unsafe extern "C" fn ftSs_Init_OnItemPickup(mut gobj: *mut HSD_GObj, mut flag: i32) {
     melee_core::ct!("ftSs_Init_OnItemPickup");
+    melee_core::referee_native!(ftSs_Init_OnItemPickup, [R(gobj, "HSD_GObj"), I(flag)], v, ftSs_Init_OnItemPickup(gobj, flag)); // referee: entry hook (gen_entry_hooks.py)
     Fighter_OnItemPickup(gobj, flag, 0, 0);
 }
 
@@ -116,12 +119,14 @@ pub unsafe extern "C" fn ftSs_Init_OnItemPickup(mut gobj: *mut HSD_GObj, mut fla
 /// `ftSs_Init_OnItemDrop`
 pub unsafe extern "C" fn ftSs_Init_OnItemDrop(mut gobj: *mut HSD_GObj, mut bool1: i32) {
     melee_core::ct!("ftSs_Init_OnItemDrop");
+    melee_core::referee_native!(ftSs_Init_OnItemDrop, [R(gobj, "HSD_GObj"), I(bool1)], v, ftSs_Init_OnItemDrop(gobj, bool1)); // referee: entry hook (gen_entry_hooks.py)
     Fighter_OnItemDrop(gobj, bool1, 0, 0);
 }
 
 /// `ftSs_Init_UnkMotionStates4`
 pub unsafe extern "C" fn ftSs_Init_UnkMotionStates4(mut gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSs_Init_UnkMotionStates4");
+    melee_core::referee_native!(ftSs_Init_UnkMotionStates4, [R(gobj, "HSD_GObj")], v, ftSs_Init_UnkMotionStates4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut fp: *mut Fighter = HSD_GObjGetUserData(gobj) as *mut Fighter;
     let mut da: *mut _ftSamusAttributes = (*fp).dat_attrs as *mut _ftSamusAttributes;
     let mut samus_x2230: i32 = (*fp).u.ss.x2230;
@@ -133,6 +138,7 @@ pub unsafe extern "C" fn ftSs_Init_UnkMotionStates4(mut gobj: *mut HSD_GObj) {
 /// `ftSs_Init_LoadSpecialAttrs`
 pub unsafe extern "C" fn ftSs_Init_LoadSpecialAttrs(mut gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSs_Init_LoadSpecialAttrs");
+    melee_core::referee_native!(ftSs_Init_LoadSpecialAttrs, [R(gobj, "HSD_GObj")], v, ftSs_Init_LoadSpecialAttrs(gobj)); // referee: entry hook (gen_entry_hooks.py)
     // COPY_ATTRS(gobj, ftSs_DatAttrs) (ft/inlines.h)
     let mut fp: *mut Fighter = HSD_GObjGetUserData(gobj) as *mut Fighter;
     let mut sA2: *mut _ftSamusAttributes = (*fp).dat_attrs as *mut _ftSamusAttributes;
@@ -159,6 +165,7 @@ pub unsafe extern "C" fn ftSs_Init_LoadSpecialAttrs(mut gobj: *mut HSD_GObj) {
 /// `ftSs_Init_80128770`
 pub unsafe extern "C" fn ftSs_Init_80128770(mut gobj: *mut HSD_AObj, mut rate: f32) {
     melee_core::ct!("ftSs_Init_80128770");
+    melee_core::referee_native!(ftSs_Init_80128770, [R(gobj, "HSD_AObj"), F(rate)], v, ftSs_Init_80128770(gobj, rate)); // referee: entry hook (gen_entry_hooks.py)
     if (!gobj.is_null()) && (!((extg::HSD_AObjGetFlags(gobj) & ((1 << 29) as u32)) != 0)) {
         extg::HSD_AObjSetRate(gobj, rate);
     }
@@ -167,6 +174,7 @@ pub unsafe extern "C" fn ftSs_Init_80128770(mut gobj: *mut HSD_AObj, mut rate: f
 /// `ftSs_Init_CreateThrowGrappleBeam`
 pub unsafe extern "C" fn ftSs_Init_CreateThrowGrappleBeam(mut gobj: *mut HSD_GObj, mut motion_state: i32, mut anim_speed: f32) {
     melee_core::ct!("ftSs_Init_CreateThrowGrappleBeam");
+    melee_core::referee_native!(ftSs_Init_CreateThrowGrappleBeam, [R(gobj, "HSD_GObj"), I(motion_state), F(anim_speed)], v, ftSs_Init_CreateThrowGrappleBeam(gobj, motion_state, anim_speed)); // referee: entry hook (gen_entry_hooks.py)
     let mut fighter_copy: *mut Fighter = null_mut();
     let mut scale: Vec3 = unsafe { core::mem::zeroed() };
     let mut fp: *mut Fighter = getFighter(gobj);
@@ -303,6 +311,7 @@ pub const ftSs_Init_CostumeStrings: [[&str; 2]; 5] = [
 /// `ftSs_Init_OnDeath` (src/melee/ft/kinds/ftSamus/ftsamus.c).
 pub fn ftSs_Init_OnDeath(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSs_Init_OnDeath");
+    melee_core::referee_native!(ftSs_Init_OnDeath, [R(gobj, "HSD_GObj")], v, ftSs_Init_OnDeath(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftParts_80074A4C(gobj, 0, 0);
@@ -318,6 +327,7 @@ pub fn ftSs_Init_OnDeath(gobj: *mut HSD_GObj) {
 /// `ftSs_Init_OnItemInvisible` (src/melee/ft/kinds/ftSamus/ftsamus.c).
 pub fn ftSs_Init_OnItemInvisible(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSs_Init_OnItemInvisible");
+    melee_core::referee_native!(ftSs_Init_OnItemInvisible, [R(gobj, "HSD_GObj")], v, ftSs_Init_OnItemInvisible(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnItemInvisible(gobj, 0);
     }
@@ -326,6 +336,7 @@ pub fn ftSs_Init_OnItemInvisible(gobj: *mut HSD_GObj) {
 /// `ftSs_Init_OnItemVisible` (src/melee/ft/kinds/ftSamus/ftsamus.c).
 pub fn ftSs_Init_OnItemVisible(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSs_Init_OnItemVisible");
+    melee_core::referee_native!(ftSs_Init_OnItemVisible, [R(gobj, "HSD_GObj")], v, ftSs_Init_OnItemVisible(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnItemVisible(gobj, 0);
     }

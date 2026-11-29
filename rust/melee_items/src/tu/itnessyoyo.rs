@@ -156,6 +156,7 @@ static it_zero: f32 = 0.0;
 /// `HSD_JObjSetupMatrix` (jobj.h, static inline)
 #[inline]
 unsafe fn HSD_JObjSetupMatrix(jobj: *mut HSD_JObj) {
+    melee_core::referee_native!(HSD_JObjSetupMatrix, [R(jobj, "HSD_JObj")], v, HSD_JObjSetupMatrix(jobj)); // referee: entry hook (gen_entry_hooks.py)
     if jobj.is_null() || !HSD_JObjMtxIsDirty(jobj) {
         return;
     }
@@ -235,6 +236,7 @@ unsafe fn it_802BE65C_LoadString(ip: *mut Item) -> *mut HSD_JObj {
 pub unsafe extern "C" fn it_802BE65C(ip: *mut Item, bone_jobj: *mut HSD_JObj) -> *mut HSD_GObj {
     core::hint::black_box(0xBDF471E2u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802BE65C");
+    melee_core::referee_native!(it_802BE65C, [R(ip, "Item"), R(bone_jobj, "HSD_JObj")], p, it_802BE65C(ip, bone_jobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut prev_link: *mut ItemLink = null_mut();
     let mut head_link: *mut ItemLink = null_mut();
     let mut tail_link: *mut ItemLink = null_mut();
@@ -346,6 +348,7 @@ pub unsafe extern "C" fn it_802BE958(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802BE9D8(owner: *mut HSD_GObj, facing_dir: f32, pos: *mut Vec3, action: i32) -> *mut HSD_GObj {
     core::hint::black_box(0x5BCD2BCFu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802BE9D8");
+    melee_core::referee_native!(it_802BE9D8, [R(owner, "HSD_GObj"), F(facing_dir), P(pos, 12), I(action)], p, it_802BE9D8(owner, facing_dir, pos, action)); // referee: entry hook (gen_entry_hooks.py)
     let fp = (*owner).user_data as *mut Fighter;
     let mut spawn: SpawnItem = core::mem::zeroed();
 

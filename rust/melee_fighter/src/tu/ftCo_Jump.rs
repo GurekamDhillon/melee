@@ -72,6 +72,7 @@ pub(crate) fn tap_jump_ok(f: &Fighter) -> bool {
 
 pub fn ftCo_Jump_GetInput(g: G) -> ftCo_JumpInput {
     melee_core::ct!("ftCo_Jump_GetInput");
+    melee_core::referee_native!(ftCo_Jump_GetInput, [R(g, "HSD_GObj")], i, ftCo_Jump_GetInput(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if tap_jump_ok(f)
         && f.input.lstick[0].y >= cd().tap_jump_threshold

@@ -110,6 +110,7 @@ unsafe fn teardown_blizzard(gobj: G) {
 
 pub fn ftPp_SpecialHi_80122898(gobj: G) {
     melee_core::ct!("ftPp_SpecialHi_80122898");
+    melee_core::referee_native!(ftPp_SpecialHi_80122898, [R(gobj, "HSD_GObj")], v, ftPp_SpecialHi_80122898(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { teardown_blizzard(gobj) }
 }
 
@@ -127,11 +128,13 @@ unsafe fn enter(gobj: G, msid: u32) {
 
 pub fn ftPp_SpecialLw_Enter(gobj: G) {
     melee_core::ct!("ftPp_SpecialLw_Enter");
+    melee_core::referee_native!(ftPp_SpecialLw_Enter, [R(gobj, "HSD_GObj")], v, ftPp_SpecialLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { enter(gobj, ftPp_MS_SpecialLw as u32) }
 }
 
 pub fn ftPp_SpecialAirLw_Enter(gobj: G) {
     melee_core::ct!("ftPp_SpecialAirLw_Enter");
+    melee_core::referee_native!(ftPp_SpecialAirLw_Enter, [R(gobj, "HSD_GObj")], v, ftPp_SpecialAirLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { enter(gobj, ftPp_MS_SpecialAirLw as u32) }
 }
 
@@ -183,6 +186,7 @@ unsafe fn ftPp_SpecialLw_Coll_inline(gobj: G) {
 
 pub fn fn_80122B54(gobj: G) {
     melee_core::ct!("fn_80122B54");
+    melee_core::referee_native!(fn_80122B54, [R(gobj, "HSD_GObj")], v, fn_80122B54(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_8007D7FC(&mut *fp);
@@ -225,6 +229,7 @@ pub fn ftPp_SpecialLw_Coll(gobj: G) {
 
 pub fn fn_80122D2C(gobj: G) {
     melee_core::ct!("fn_80122D2C");
+    melee_core::referee_native!(fn_80122D2C, [R(gobj, "HSD_GObj")], v, fn_80122D2C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let mut pos: Vec3 = core::mem::zeroed();

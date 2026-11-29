@@ -1141,6 +1141,7 @@ pub fn fighter_proc_fns() -> [(usize, &'static str); 15] {
 
 /// `Fighter_Create`: allocate, load and register a fighter GObj with its 15 procs.
 pub unsafe fn Fighter_Create(input: &plAllocInfo) -> G {
+    melee_core::referee_native!(Fighter_Create, [R(input as *const _ as *mut u8, "plAllocInfo")], p, Fighter_Create(input)); // referee: entry hook (gen_entry_hooks.py)
     let _prof = melee_core::frameprof::Span::new(melee_core::frameprof::Kind::Fighter, || melee_core::frameprof::Text::new().s("fighter create kind ").n(input.internal_id as i64).s(" slot ").n(input.slot as i64));
     melee_core::ct!("Fighter_Create");
     // zero-hitch: named phases of the create (frameprof spans only)

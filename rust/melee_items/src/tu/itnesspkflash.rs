@@ -248,6 +248,7 @@ unsafe fn attrs_of(ip: *mut Item) -> *mut itFlashAttributes {
 pub unsafe extern "C" fn it_802AA7E4(gobj: *mut Item_GObj) -> *mut Fighter_GObj {
     core::hint::black_box(0xB58FA3F8u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802AA7E4");
+    melee_core::referee_native!(it_802AA7E4, [R(gobj, "HSD_GObj")], p, it_802AA7E4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     (*GET_ITEM(gobj)).owner
 }
 
@@ -289,6 +290,7 @@ pub unsafe extern "C" fn it_802AA810(gobj: *mut Item_GObj, cd: *mut CollData) ->
 pub unsafe extern "C" fn it_802AA8C0(gobj: *mut Item_GObj, pos: *mut Vec3, kind: ItemKind, facing_dir: f32) -> *mut HSD_GObj {
     core::hint::black_box(0xC1405E77u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802AA8C0");
+    melee_core::referee_native!(it_802AA8C0, [R(gobj, "HSD_GObj"), P(pos, 12), I(kind), F(facing_dir)], p, it_802AA8C0(gobj, pos, kind, facing_dir)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
 
     spawn.kind = kind;
@@ -585,6 +587,7 @@ pub unsafe extern "C" fn itNesspkflash_Logic102_EvtUnk(gobj: *mut Item_GObj, ref
 /// `it_802AA7E4` (itnesspkflash.c): the owner.
 pub fn it_802aa7e4(ip: &Item) -> *mut HSD_GObj {
     melee_core::ct!("it_802aa7e4");
+    melee_core::referee_native!(it_802AA7E4, [R(ip as *const _ as *mut u8, "Item")], p, it_802aa7e4(ip)); // referee: entry hook (gen_entry_hooks.py)
     ip.owner
 }
 

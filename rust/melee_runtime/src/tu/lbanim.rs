@@ -69,6 +69,7 @@ unsafe fn fill_fobj(fobj: *mut HSD_FObj, track: *const FigaTrack) {
 /// `frames <= 0` is undefined in the C (`fobj` is read uninitialised); callers guard `frames != 0`.
 pub unsafe fn lbAnim_InitFrames(mut track: *const FigaTrack, frames: i8) -> *mut HSD_FObj {
     melee_core::ct!("lbAnim_InitFrames");
+    melee_core::referee_native!(lbAnim_InitFrames, [R(track, "FigaTrack"), I(frames)], p, lbAnim_InitFrames(track, frames)); // referee: entry hook (gen_entry_hooks.py)
     let mut fobj: *mut HSD_FObj = null_mut();
     let mut next: *mut HSD_FObj = null_mut();
     let mut result: *mut HSD_FObj = null_mut();
@@ -95,6 +96,7 @@ pub unsafe fn lbAnim_InitFrames(mut track: *const FigaTrack, frames: i8) -> *mut
 /// iteration (kept bit for bit). Undefined in the C when no track is kept (`fobj` uninitialised).
 pub unsafe fn fn_8001E60C(mut track: *const FigaTrack, frames: i8) -> *mut HSD_FObj {
     melee_core::ct!("fn_8001E60C");
+    melee_core::referee_native!(fn_8001E60C, [R(track, "FigaTrack"), I(frames)], p, fn_8001E60C(track, frames)); // referee: entry hook (gen_entry_hooks.py)
     let mut fobj: *mut HSD_FObj = null_mut();
     let mut prev: *mut HSD_FObj = null_mut();
     let mut first: *mut HSD_FObj = null_mut();

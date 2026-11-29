@@ -391,18 +391,21 @@ fn select_vs_fighter(fp: &mut Fighter, target: &Fighter, list: *const ftCo_Attac
 /// `ftCo_800B4AB0`: pick an attack that reaches `target` (predicted `x04` frames ahead).
 pub fn ftCo_800B4AB0(fp: *mut Fighter, target: *mut Fighter, arg2: *const ftCo_AttackEntry) -> i32 {
     melee_core::ct!("ftCo_800B4AB0");
+    melee_core::referee_native!(ftCo_800B4AB0, [R(fp, "Fighter"), R(target, "Fighter"), R(arg2, "ftCo_AttackEntry")], i, ftCo_800B4AB0(fp, target, arg2)); // referee: entry hook (gen_entry_hooks.py)
     select_vs_fighter(fpm(fp), unsafe { &*target }, arg2, None, 0xFA)
 }
 
 /// `ftCo_800B52AC`: as ftCo_800B4AB0 with a held weapon's extra `reach`.
 pub fn ftCo_800B52AC(fp: *mut Fighter, target: *mut Fighter, arg2: *const ftCo_AttackEntry, reach: f32) -> i32 {
     melee_core::ct!("ftCo_800B52AC");
+    melee_core::referee_native!(ftCo_800B52AC, [R(fp, "Fighter"), R(target, "Fighter"), R(arg2, "ftCo_AttackEntry"), F(reach)], i, ftCo_800B52AC(fp, target, arg2, reach)); // referee: entry hook (gen_entry_hooks.py)
     select_vs_fighter(fpm(fp), unsafe { &*target }, arg2, Some(reach), 0x1C5)
 }
 
 /// `ftCo_800B5AB0`: pick an attack that reaches item `arg1`.
 pub fn ftCo_800B5AB0(fp: *mut Fighter, arg1: *mut Item, arg2: *const ftCo_AttackEntry) -> i32 {
     melee_core::ct!("ftCo_800B5AB0");
+    melee_core::referee_native!(ftCo_800B5AB0, [R(fp, "Fighter"), R(arg1, "Item"), R(arg2, "ftCo_AttackEntry")], i, ftCo_800B5AB0(fp, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpm(fp);
     let x50 = unsafe { &*arg1 };
     let list = arg2;
@@ -456,6 +459,7 @@ pub fn ftCo_800B5AB0(fp: *mut Fighter, arg1: *mut Item, arg2: *const ftCo_Attack
 /// `ftCo_800B6208`: weighted pick over a 0-terminated list.
 pub fn ftCo_800B6208(arr: *const ftCo_AttackEntry) -> i32 {
     melee_core::ct!("ftCo_800B6208");
+    melee_core::referee_native!(ftCo_800B6208, [R(arr, "ftCo_AttackEntry")], i, ftCo_800B6208(arr)); // referee: entry hook (gen_entry_hooks.py)
     let r = ext::HSD_Randf();
     let mut sum = 0.0f32;
     let mut n = 0usize;
@@ -482,6 +486,7 @@ pub fn ftCo_800B6208(arr: *const ftCo_AttackEntry) -> i32 {
 /// `ftCo_800B630C`: is the fighter in any attacking motion?
 pub fn ftCo_800B630C(fp: *mut Fighter) -> bool {
     melee_core::ct!("ftCo_800B630C");
+    melee_core::referee_native!(ftCo_800B630C, [R(fp, "Fighter")], i, ftCo_800B630C(fp)); // referee: entry hook (gen_entry_hooks.py)
     let f = fpm(fp);
     let m = f.motion_id as i32;
     if m >= ftCo_MS_Attack11 as i32 && m <= ftCo_MS_AttackAirLw as i32 {
@@ -512,6 +517,7 @@ pub fn ftCo_800B630C(fp: *mut Fighter) -> bool {
 /// `ftCo_800B63D8`: wait a random, level-scaled number of frames.
 pub fn ftCo_800B63D8(fp: *mut Fighter) {
     melee_core::ct!("ftCo_800B63D8");
+    melee_core::referee_native!(ftCo_800B63D8, [R(fp, "Fighter")], v, ftCo_800B63D8(fp)); // referee: entry hook (gen_entry_hooks.py)
     let f = fpm(fp);
     let r = ext::HSD_Randf();
     let (mul, add) = match f.cpu.level {
@@ -540,6 +546,7 @@ fn tap_r_wait5(f: &mut Fighter) {
 /// `ftCo_800B658C`: attack state step.
 pub fn ftCo_800B658C(fp: *mut Fighter) {
     melee_core::ct!("ftCo_800B658C");
+    melee_core::referee_native!(ftCo_800B658C, [R(fp, "Fighter")], v, ftCo_800B658C(fp)); // referee: entry hook (gen_entry_hooks.py)
     let f = fpm(fp);
     let target = f.cpu.x44;
     if target.is_null() {
@@ -646,6 +653,7 @@ fn level_roll(f: &Fighter) -> bool {
 /// `ftCo_800B683C`: grab follow-up (pummel / throw choice).
 pub fn ftCo_800B683C(fp: *mut Fighter) {
     melee_core::ct!("ftCo_800B683C");
+    melee_core::referee_native!(ftCo_800B683C, [R(fp, "Fighter")], v, ftCo_800B683C(fp)); // referee: entry hook (gen_entry_hooks.py)
     let f = fpm(fp);
     if f.victim_gobj.is_null() {
         clear_target_and_finish(f);
@@ -766,6 +774,7 @@ fn reset_b34(f: &mut Fighter) {
 /// `ftCo_800B7180`: jump-toward-target sequencing.
 pub fn ftCo_800B7180(fp: *mut Fighter) {
     melee_core::ct!("ftCo_800B7180");
+    melee_core::referee_native!(ftCo_800B7180, [R(fp, "Fighter")], v, ftCo_800B7180(fp)); // referee: entry hook (gen_entry_hooks.py)
     let f = fpm(fp);
     let t = f.cpu.x44;
     if t.is_null() {
@@ -813,6 +822,7 @@ fn angle_to(f: &Fighter, t: &Fighter) -> f32 {
 /// `ftCo_800B732C`: should the CPU jump/up-attack toward its target? (0 no, 1 up, 2 level).
 pub fn ftCo_800B732C(fp: *mut Fighter) -> i32 {
     melee_core::ct!("ftCo_800B732C");
+    melee_core::referee_native!(ftCo_800B732C, [R(fp, "Fighter")], i, ftCo_800B732C(fp)); // referee: entry hook (gen_entry_hooks.py)
     let f = fpm(fp);
     let t0 = f.cpu.x44;
     if t0.is_null() || f.ground_or_air == GA_Air {
@@ -862,6 +872,7 @@ pub fn ftCo_800B732C(fp: *mut Fighter) -> i32 {
 /// `ftCo_800B7638`.
 pub fn ftCo_800B7638(fp: *mut Fighter) -> i32 {
     melee_core::ct!("ftCo_800B7638");
+    melee_core::referee_native!(ftCo_800B7638, [R(fp, "Fighter")], i, ftCo_800B7638(fp)); // referee: entry hook (gen_entry_hooks.py)
     let f = fpm(fp);
     let t0 = f.cpu.x44;
     if t0.is_null() {
@@ -919,6 +930,7 @@ fn can_use_ranged(f: &Fighter, target: *mut Fighter, c: &mut ftCo_CollData, rang
 /// `ftCo_800B77E8`: exclude ranged/unsafe attacks for this kind (fills xCC).
 pub fn ftCo_800B77E8(fp: *mut Fighter) {
     melee_core::ct!("ftCo_800B77E8");
+    melee_core::referee_native!(ftCo_800B77E8, [R(fp, "Fighter")], v, ftCo_800B77E8(fp)); // referee: entry hook (gen_entry_hooks.py)
     let f = fpm(fp);
     let cpu_target = f.cpu.x44;
     if f.cpu.kind == 7 || ext::ftCo_800A1C44(fp) != 0 {
@@ -1003,6 +1015,7 @@ pub fn ftCo_800B77E8(fp: *mut Fighter) {
 /// `ftCo_800B885C`: level-based attack cooldown window (true = hold off).
 pub fn ftCo_800B885C(fp: *mut Fighter) -> bool {
     melee_core::ct!("ftCo_800B885C");
+    melee_core::referee_native!(ftCo_800B885C, [R(fp, "Fighter")], i, ftCo_800B885C(fp)); // referee: entry hook (gen_entry_hooks.py)
     let c = &fpm(fp).cpu;
     let (m, lim) = match c.level {
         0 => (300, 240),
@@ -1018,6 +1031,7 @@ pub fn ftCo_800B885C(fp: *mut Fighter) -> bool {
 /// `ftCo_800B89CC`: may the CPU attack in the air?
 pub fn ftCo_800B89CC(fp: *mut Fighter) -> bool {
     melee_core::ct!("ftCo_800B89CC");
+    melee_core::referee_native!(ftCo_800B89CC, [R(fp, "Fighter")], i, ftCo_800B89CC(fp)); // referee: entry hook (gen_entry_hooks.py)
     let f = fpm(fp);
     let tmp = f.cpu.x44;
     if ext::stage_info_grkind() == Gr_Kind_Kongo as i32 && (f.cur_pos.x > 25.0 || f.cur_pos.x < -25.0) {
@@ -1055,6 +1069,7 @@ fn weapon_reach(item: *mut Item) -> f32 {
 /// `ftCo_800B8A9C`: choose the CPU's next attack (into cpu.xA4); true when one was chosen.
 pub fn ftCo_800B8A9C(fp: *mut Fighter) -> bool {
     melee_core::ct!("ftCo_800B8A9C");
+    melee_core::referee_native!(ftCo_800B8A9C, [R(fp, "Fighter")], i, ftCo_800B8A9C(fp)); // referee: entry hook (gen_entry_hooks.py)
     let f = fpm(fp);
     if f.cpu.xF9_b2() == 0 {
         return false;
@@ -1161,6 +1176,7 @@ pub fn ftCo_800B8A9C(fp: *mut Fighter) -> bool {
 /// `ftCo_800B9020`: special-move state step.
 pub fn ftCo_800B9020(fp: *mut Fighter) {
     melee_core::ct!("ftCo_800B9020");
+    melee_core::referee_native!(ftCo_800B9020, [R(fp, "Fighter")], v, ftCo_800B9020(fp)); // referee: entry hook (gen_entry_hooks.py)
     let f = fpm(fp);
     if f.cpu.x44.is_null() {
         clear_target_and_finish(f);
@@ -1214,6 +1230,7 @@ pub fn ftCo_800B9020(fp: *mut Fighter) {
 /// `ftCo_800B920C`: Ness PK Flash release when level with the target.
 pub fn ftCo_800B920C(fp: *mut Fighter) {
     melee_core::ct!("ftCo_800B920C");
+    melee_core::referee_native!(ftCo_800B920C, [R(fp, "Fighter")], v, ftCo_800B920C(fp)); // referee: entry hook (gen_entry_hooks.py)
     let f = fpm(fp);
     let t = f.cpu.x44;
     if t.is_null() {
@@ -1231,6 +1248,7 @@ pub fn ftCo_800B920C(fp: *mut Fighter) {
 /// `ftCo_800B92D4`: PK Thunder steering.
 pub fn ftCo_800B92D4(fp: *mut Fighter) {
     melee_core::ct!("ftCo_800B92D4");
+    melee_core::referee_native!(ftCo_800B92D4, [R(fp, "Fighter")], v, ftCo_800B92D4(fp)); // referee: entry hook (gen_entry_hooks.py)
     let f = fpm(fp);
     if f.cpu.x44.is_null() {
         clear_target_and_finish(f);
@@ -1243,6 +1261,7 @@ pub fn ftCo_800B92D4(fp: *mut Fighter) {
 /// `ftCo_800B9340`: Yoshi egg roll steering.
 pub fn ftCo_800B9340(fp: *mut Fighter) {
     melee_core::ct!("ftCo_800B9340");
+    melee_core::referee_native!(ftCo_800B9340, [R(fp, "Fighter")], v, ftCo_800B9340(fp)); // referee: entry hook (gen_entry_hooks.py)
     let f = fpm(fp);
     let t = f.cpu.x44;
     let isl = ext::mpIsland_8005AC14(&mut f.cur_pos, -100.0);
@@ -1274,6 +1293,7 @@ pub fn ftCo_800B9340(fp: *mut Fighter) {
 /// `ftCo_800B9504`: Zelda Din's Fire steering.
 pub fn ftCo_800B9504(fp: *mut Fighter) {
     melee_core::ct!("ftCo_800B9504");
+    melee_core::referee_native!(ftCo_800B9504, [R(fp, "Fighter")], v, ftCo_800B9504(fp)); // referee: entry hook (gen_entry_hooks.py)
     let f = fpm(fp);
     let g = unsafe { f.u.zd.x222C };
     if g.is_null() {
@@ -1310,6 +1330,7 @@ pub fn ftCo_800B9504(fp: *mut Fighter) {
 /// `ftCo_800B9704`: reaction delay (one HSD_Randf draw; body in `crate::ftcpu`).
 pub fn ftCo_800B9704(fp: *mut Fighter) {
     melee_core::ct!("ftCo_800B9704");
+    melee_core::referee_native!(ftCo_800B9704, [R(fp, "Fighter")], v, ftCo_800B9704(fp)); // referee: entry hook (gen_entry_hooks.py)
     let r = ext::HSD_Randf();
     crate::ftcpu::ftco_800b9704(fpm(fp), r);
 }
@@ -1317,6 +1338,7 @@ pub fn ftCo_800B9704(fp: *mut Fighter) {
 /// `ftCo_800B9790`: Ness special choice by angle/distance.
 pub fn ftCo_800B9790(fp: *mut Fighter, arg1: f32, arg2: f32) -> bool {
     melee_core::ct!("ftCo_800B9790");
+    melee_core::referee_native!(ftCo_800B9790, [R(fp, "Fighter"), F(arg1), F(arg2)], i, ftCo_800B9790(fp, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let f = fpm(fp);
     let t = f.cpu.x44;
     let (a, d) = (arg1 as f64, arg2 as f64);
@@ -1345,6 +1367,7 @@ pub fn ftCo_800B9790(fp: *mut Fighter, arg1: f32, arg2: f32) -> bool {
 /// `ftCo_800B98C8`: Yoshi special choice.
 pub fn ftCo_800B98C8(fp: *mut Fighter, arg1: f32, arg2: f32) -> bool {
     melee_core::ct!("ftCo_800B98C8");
+    melee_core::referee_native!(ftCo_800B98C8, [R(fp, "Fighter"), F(arg1), F(arg2)], i, ftCo_800B98C8(fp, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let f = fpm(fp);
     let t = f.cpu.x44;
     let (a, d) = (arg1 as f64, arg2 as f64);
@@ -1368,6 +1391,7 @@ pub fn ftCo_800B98C8(fp: *mut Fighter, arg1: f32, arg2: f32) -> bool {
 /// `ftCo_800B9A04`: held-item attack choice.
 pub fn ftCo_800B9A04(fp: *mut Fighter, arg1: *mut Item, arg2: f32, arg3: f32) -> bool {
     melee_core::ct!("ftCo_800B9A04");
+    melee_core::referee_native!(ftCo_800B9A04, [R(fp, "Fighter"), R(arg1, "Item"), F(arg2), F(arg3)], i, ftCo_800B9A04(fp, arg1, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     let f = fpm(fp);
     let (a, d) = (arg2 as f64, arg3 as f64);
     if ext::ftCo_800A5908(arg1) != 0 || ext::ftCo_800A5A90(fp) != 0 {
@@ -1433,6 +1457,7 @@ pub fn ftCo_800B9A04(fp: *mut Fighter, arg1: *mut Item, arg2: f32, arg3: f32) ->
 /// `ftCo_800B9CBC`: special/item attack choice (after the reaction delay).
 pub fn ftCo_800B9CBC(fp: *mut Fighter) -> bool {
     melee_core::ct!("ftCo_800B9CBC");
+    melee_core::referee_native!(ftCo_800B9CBC, [R(fp, "Fighter")], i, ftCo_800B9CBC(fp)); // referee: entry hook (gen_entry_hooks.py)
     let f = fpm(fp);
     let t = f.cpu.x44;
     f.cpu.xA4 = 0;
@@ -1488,6 +1513,7 @@ pub fn ftCo_800B9CBC(fp: *mut Fighter) -> bool {
 /// `ftCo_800B9F6C`: shielding?
 pub fn ftCo_800B9F6C(fp: *mut Fighter) -> bool {
     melee_core::ct!("ftCo_800B9F6C");
+    melee_core::referee_native!(ftCo_800B9F6C, [R(fp, "Fighter")], i, ftCo_800B9F6C(fp)); // referee: entry hook (gen_entry_hooks.py)
     let m = fpm(fp).motion_id as i32;
     m == ftCo_MS_GuardOn as i32 || m == ftCo_MS_Guard as i32
 }
@@ -1495,6 +1521,7 @@ pub fn ftCo_800B9F6C(fp: *mut Fighter) -> bool {
 /// `ftCo_800B9F90`: hold shield for a level-scaled time.
 pub fn ftCo_800B9F90(fp: *mut Fighter) {
     melee_core::ct!("ftCo_800B9F90");
+    melee_core::referee_native!(ftCo_800B9F90, [R(fp, "Fighter")], v, ftCo_800B9F90(fp)); // referee: entry hook (gen_entry_hooks.py)
     let f = fpm(fp);
     if f.motion_id as i32 == ftCo_MS_Guard as i32 {
         let n = 9 - f.cpu.level;
@@ -1515,6 +1542,7 @@ pub fn ftCo_800B9F90(fp: *mut Fighter) {
 /// `ftCo_800BA080`: down-B escape (Kirby stone etc.).
 pub fn ftCo_800BA080(fp: *mut Fighter) {
     melee_core::ct!("ftCo_800BA080");
+    melee_core::referee_native!(ftCo_800BA080, [R(fp, "Fighter")], v, ftCo_800BA080(fp)); // referee: entry hook (gen_entry_hooks.py)
     let f = fpm(fp);
     let m = f.motion_id as i32;
     neutral(f);
@@ -1546,11 +1574,13 @@ fn roll(f: &mut Fighter, x: i8) {
 /// `ftCo_800BA160`: roll right.
 pub fn ftCo_800BA160(fp: *mut Fighter) {
     melee_core::ct!("ftCo_800BA160");
+    melee_core::referee_native!(ftCo_800BA160, [R(fp, "Fighter")], v, ftCo_800BA160(fp)); // referee: entry hook (gen_entry_hooks.py)
     roll(fpm(fp), 0x7F);
 }
 /// `ftCo_800BA224`: roll left.
 pub fn ftCo_800BA224(fp: *mut Fighter) {
     melee_core::ct!("ftCo_800BA224");
+    melee_core::referee_native!(ftCo_800BA224, [R(fp, "Fighter")], v, ftCo_800BA224(fp)); // referee: entry hook (gen_entry_hooks.py)
     roll(fpm(fp), -0x7F);
 }
 
@@ -1564,6 +1594,7 @@ fn x20(fp: *mut Fighter) -> f32 {
 /// `ftCo_800BA2E8`: roll away if there is room.
 pub fn ftCo_800BA2E8(fp: *mut Fighter, arg1: *mut Fighter) -> bool {
     melee_core::ct!("ftCo_800BA2E8");
+    melee_core::referee_native!(ftCo_800BA2E8, [R(fp, "Fighter"), R(arg1, "Fighter")], i, ftCo_800BA2E8(fp, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let away_right = ((fpm(fp).cur_pos.x - unsafe { (*arg1).cur_pos.x }) as f64) > 0.0;
     let order: [bool; 2] = if away_right { [false, true] } else { [true, false] };
     for right in order {
@@ -1578,6 +1609,7 @@ pub fn ftCo_800BA2E8(fp: *mut Fighter, arg1: *mut Fighter) -> bool {
 /// `ftCo_800BA674`: roll (preferring away when there is twice the room).
 pub fn ftCo_800BA674(fp: *mut Fighter, arg1: *mut Fighter) {
     melee_core::ct!("ftCo_800BA674");
+    melee_core::referee_native!(ftCo_800BA674, [R(fp, "Fighter"), R(arg1, "Fighter")], v, ftCo_800BA674(fp, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let away_right = ((fpm(fp).cur_pos.x - unsafe { (*arg1).cur_pos.x }) as f64) > 0.0;
     if away_right {
         if roll_room(fp, false) as f64 > 2.0 * x20(fp) as f64 {
@@ -1619,6 +1651,7 @@ fn retap_r(f: &mut Fighter) {
 /// or blaster, 3 down-B).
 pub fn ftCo_800BA9A0(fp: *mut Fighter) {
     melee_core::ct!("ftCo_800BA9A0");
+    melee_core::referee_native!(ftCo_800BA9A0, [R(fp, "Fighter")], v, ftCo_800BA9A0(fp)); // referee: entry hook (gen_entry_hooks.py)
     let f = fpm(fp);
     let m = f.motion_id as i32;
     if m == ftCo_MS_EscapeF as i32 || m == ftCo_MS_EscapeB as i32 || m == ftCo_MS_EscapeAir as i32 || m == ftCo_MS_EscapeN as i32 {
@@ -1692,6 +1725,7 @@ fn hit_live(fp: *mut Fighter, h: &mut HitCapsule, skip_element: u32) -> bool {
 /// `ftCo_800BB104`: will one of `arg1`'s hitboxes (extrapolated 3 frames) reach `arg2`?
 pub fn ftCo_800BB104(fp: *mut Fighter, arg1: *mut Fighter, arg2: *mut Vec3, arg3: f32) -> bool {
     melee_core::ct!("ftCo_800BB104");
+    melee_core::referee_native!(ftCo_800BB104, [R(fp, "Fighter"), R(arg1, "Fighter"), P(arg2, 12), F(arg3)], i, ftCo_800BB104(fp, arg1, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..4 {
         let h = unsafe { &mut (*arg1).x914[i] };
         if hit_live(fp, h, HitElement_Catch as u32) {
@@ -1724,6 +1758,7 @@ pub fn predict_hitbox(h: &HitCapsule, frames: i32) -> Vec3 {
 /// `ftCo_800BB220`: will item `ip` hit us within a level-scaled lookahead? (0, 2, 3 reflect).
 pub fn ftCo_800BB220(fp: *mut Fighter, ip: *mut Item, arg2: *mut Vec3, arg3: f32) -> i32 {
     melee_core::ct!("ftCo_800BB220");
+    melee_core::referee_native!(ftCo_800BB220, [R(fp, "Fighter"), R(ip, "Item"), P(arg2, 12), F(arg3)], i, ftCo_800BB220(fp, ip, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     let f = fpm(fp);
     let it = unsafe { &mut *ip };
     if it.owner == f.gobj {
@@ -1781,6 +1816,7 @@ pub fn ftCo_800BB220(fp: *mut Fighter, ip: *mut Item, arg2: *mut Vec3, arg3: f32
 /// Bowser up-smash, Samus up-B)?
 pub fn ftCo_800BB768(fp: *mut Fighter, arg1: *mut Fighter) -> bool {
     melee_core::ct!("ftCo_800BB768");
+    melee_core::referee_native!(ftCo_800BB768, [R(fp, "Fighter"), R(arg1, "Fighter")], i, ftCo_800BB768(fp, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let f = fpm(fp);
     let a = unsafe { &mut *arg1 };
     let m = a.motion_id as i32;
@@ -1833,6 +1869,7 @@ pub fn ftCo_800BB768(fp: *mut Fighter, arg1: *mut Fighter) -> bool {
 /// `ftCo_800BB9B4`: scan fighters then items for an incoming threat; sets xF8_b12/xF0/xF4.
 pub fn ftCo_800BB9B4(fp: *mut Fighter) -> i32 {
     melee_core::ct!("ftCo_800BB9B4");
+    melee_core::referee_native!(ftCo_800BB9B4, [R(fp, "Fighter")], i, ftCo_800BB9B4(fp)); // referee: entry hook (gen_entry_hooks.py)
     let f = fpm(fp);
     f.cpu.set_xF8_b12(0);
     f.cpu.xF0 = core::ptr::null_mut();
@@ -1880,6 +1917,7 @@ pub fn ftCo_800BB9B4(fp: *mut Fighter) -> i32 {
 /// `ftCo_800B9704`: the CPU's reaction delay.
 pub fn ftco_800b9704(fp: &mut Fighter, randf: f32) {
     melee_core::ct!("ftco_800b9704");
+    melee_core::referee_native!(ftCo_800B9704, [R(fp as *const _ as *mut u8, "Fighter"), F(randf)], v, ftco_800b9704(fp, randf)); // referee: entry hook (gen_entry_hooks.py)
     let cpu = &mut fp.cpu;
     let rand = randf;
     // ftcpuattack.c: (10 - level) * (rand * 15.0F + 15.0F) + 10.0F, stored to an int field.

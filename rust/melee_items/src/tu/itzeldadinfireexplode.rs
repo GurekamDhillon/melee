@@ -97,6 +97,7 @@ unsafe fn Item_ClearFlagsAndEnterState(gobj: *mut Item_GObj, ip: *mut Item, msid
 /// 2C4580: spawns the explosion at `pos` (z forced to 0).
 pub unsafe extern "C" fn it_802C4580(parent_gobj: *mut Item_GObj, arg1: *mut HSD_GObj, pos: *mut Vec3, facing_dir: f32, scale: f32) -> *mut Item_GObj {
     melee_core::ct!("it_802C4580");
+    melee_core::referee_native!(it_802C4580, [R(parent_gobj, "HSD_GObj"), R(arg1, "HSD_GObj"), P(pos, 12), F(facing_dir), F(scale)], p, it_802C4580(parent_gobj, arg1, pos, facing_dir, scale)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
     spawn.kind = It_Kind_Zelda_DinFire_Explode;
     Item_InitSpawnPosition(&mut spawn, pos, true);

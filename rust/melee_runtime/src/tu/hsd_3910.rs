@@ -56,6 +56,7 @@ pub unsafe fn HSD_GObj_803912A8(arg0: *mut _HSD_GObjLibInitDataType, arg1: *mut 
 /// class's `release` then `destroy`) when it was the last.
 pub unsafe extern "C" fn HSD_GObj_80391120(obj: *mut melee_types::HSD_Obj) {
     melee_core::ct!("HSD_GObj_80391120");
+    melee_core::referee_native!(HSD_GObj_80391120, [R(obj, "HSD_Obj")], v, HSD_GObj_80391120(obj)); // referee: entry hook (gen_entry_hooks.py)
     if !obj.is_null() && ref_dec(obj) {
         let info = (*obj).parent.class_info;
         ((*info).release.unwrap())(obj.cast());
@@ -65,6 +66,7 @@ pub unsafe extern "C" fn HSD_GObj_80391120(obj: *mut melee_types::HSD_Obj) {
 
 pub unsafe extern "C" fn HSD_GObj_803911C0(obj: *mut melee_types::HSD_Obj) {
     melee_core::ct!("HSD_GObj_803911C0");
+    melee_core::referee_native!(HSD_GObj_803911C0, [R(obj, "HSD_Obj")], v, HSD_GObj_803911C0(obj)); // referee: entry hook (gen_entry_hooks.py)
     HSD_GObj_80391120(obj);
 }
 

@@ -856,6 +856,7 @@ unsafe fn ftCo_800A1CC4_inline1(mut fp: *mut Fighter, mut x: f32, mut y: f32) {
 
 /// `ftCo_800A1CC4`
 unsafe fn ftCo_800A1CC4(mut fp: *mut Fighter, mut var_r29: *mut ftCo_803C6594_t) {
+    melee_core::referee_native!(ftCo_800A1CC4, [R(fp, "Fighter"), R(var_r29, "ftCo_803C6594_t")], v, ftCo_800A1CC4(fp, var_r29)); // referee: entry hook (gen_entry_hooks.py)
     let mut data: *mut CpuFighter = null_mut();
     data = core::ptr::addr_of_mut!((*fp).cpu) as *mut CpuFighter;
     if ((((!var_r29.is_null()) && ((*data).x60 == 0)) && ((*data).kind != (0 as u32))) && ((*fp).ground_or_air != ((GA_Air as i32) as u32))) && (!(ftCo_800A21FC(fp) != 0)) {
@@ -2191,6 +2192,7 @@ unsafe fn inlineD1(mut fp: *mut Fighter) -> i32 {
 /// `ftCo_800A4A40`
 pub unsafe fn ftCo_800A4A40(mut fp: *mut Fighter) -> *mut Fighter {
     melee_core::ct!("ftCo_800A4A40");
+    melee_core::referee_native!(ftCo_800A4A40, [R(fp, "Fighter")], p, ftCo_800A4A40(fp)); // referee: entry hook (gen_entry_hooks.py)
     let mut fp1: *mut Fighter = null_mut();
     let mut cur_fp: *mut Fighter = null_mut();
     let mut cur: *mut HSD_GObj = null_mut();
@@ -2235,6 +2237,7 @@ pub unsafe fn ftCo_800A4A40(mut fp: *mut Fighter) -> *mut Fighter {
 /// `ftCo_800A4BEC`
 pub unsafe fn ftCo_800A4BEC(mut fp: *mut Fighter) -> *mut Fighter {
     melee_core::ct!("ftCo_800A4BEC");
+    melee_core::referee_native!(ftCo_800A4BEC, [R(fp, "Fighter")], p, ftCo_800A4BEC(fp)); // referee: entry hook (gen_entry_hooks.py)
     let mut cur_fp: *mut Fighter = null_mut();
     let mut closest: *mut Fighter = null_mut();
     let mut cur: *mut HSD_GObj = null_mut();
@@ -2291,6 +2294,7 @@ pub unsafe fn ftCo_800A4BEC(mut fp: *mut Fighter) -> *mut Fighter {
 /// `ftCo_800A4E8C`
 pub unsafe fn ftCo_800A4E8C(mut fp: *mut Fighter, mut arg1: *mut Vec) -> *mut Fighter {
     melee_core::ct!("ftCo_800A4E8C");
+    melee_core::referee_native!(ftCo_800A4E8C, [R(fp, "Fighter"), P(arg1, 12)], p, ftCo_800A4E8C(fp, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut cur_fp: *mut Fighter = null_mut();
     let mut closest_fp: *mut Fighter = null_mut();
     let mut cur: *mut HSD_GObj = null_mut();
@@ -2341,6 +2345,7 @@ pub unsafe fn ftCo_800A4E8C(mut fp: *mut Fighter, mut arg1: *mut Vec) -> *mut Fi
 /// `ftCo_800A50D4`
 pub unsafe fn ftCo_800A50D4(mut fp: *mut Fighter) -> *mut Fighter {
     melee_core::ct!("ftCo_800A50D4");
+    melee_core::referee_native!(ftCo_800A50D4, [R(fp, "Fighter")], p, ftCo_800A50D4(fp)); // referee: entry hook (gen_entry_hooks.py)
     let mut cur_fp: *mut Fighter = null_mut();
     let mut closest_fp: *mut Fighter = null_mut();
     let mut cur: *mut HSD_GObj = null_mut();
@@ -2388,6 +2393,7 @@ pub unsafe fn ftCo_800A50D4(mut fp: *mut Fighter) -> *mut Fighter {
 /// `ftCo_800A5294`
 pub unsafe fn ftCo_800A5294(mut fp: *mut Fighter, mut player_id: i32) -> *mut Fighter {
     melee_core::ct!("ftCo_800A5294");
+    melee_core::referee_native!(ftCo_800A5294, [R(fp, "Fighter"), I(player_id)], p, ftCo_800A5294(fp, player_id)); // referee: entry hook (gen_entry_hooks.py)
     if fp.is_null() {
         return null_mut();
     }
@@ -2415,6 +2421,7 @@ pub unsafe fn ftCo_800A5294(mut fp: *mut Fighter, mut player_id: i32) -> *mut Fi
 /// `ftCo_800A53DC`
 pub unsafe fn ftCo_800A53DC(mut fp: *mut Fighter) -> *mut Fighter {
     melee_core::ct!("ftCo_800A53DC");
+    melee_core::referee_native!(ftCo_800A53DC, [R(fp, "Fighter")], p, ftCo_800A53DC(fp)); // referee: entry hook (gen_entry_hooks.py)
     let mut temp_r31: *mut CpuFighter = null_mut();
     let mut var_r30: *mut HSD_GObj = null_mut();
     let mut var_r30_2: *mut HSD_GObj = null_mut();
@@ -2534,6 +2541,7 @@ pub unsafe fn ftCo_800A53DC(mut fp: *mut Fighter) -> *mut Fighter {
 /// `ftCo_800A589C`
 pub unsafe fn ftCo_800A589C(mut fp: *mut Fighter) -> *mut Fighter {
     melee_core::ct!("ftCo_800A589C");
+    melee_core::referee_native!(ftCo_800A589C, [R(fp, "Fighter")], p, ftCo_800A589C(fp)); // referee: entry hook (gen_entry_hooks.py)
     if fp.is_null() {
         return null_mut();
     }
@@ -2744,6 +2752,7 @@ pub unsafe fn ftCo_800A5ACC(mut fp: *mut Fighter) -> i32 {
 /// `ftCo_800A5CE0`
 pub unsafe fn ftCo_800A5CE0(mut fp: *mut Fighter) -> *mut Fighter {
     melee_core::ct!("ftCo_800A5CE0");
+    melee_core::referee_native!(ftCo_800A5CE0, [R(fp, "Fighter")], p, ftCo_800A5CE0(fp)); // referee: entry hook (gen_entry_hooks.py)
     let mut cur_fp: *mut Fighter = null_mut();
     let mut closest_enemy: *mut Fighter = null_mut();
     let mut cur: *mut HSD_GObj = null_mut();
@@ -2816,6 +2825,7 @@ unsafe fn ftCo_GetItemDistance(mut fp: *mut Fighter, mut ip: *mut Item) -> f32 {
 /// `ftCo_800A5F4C`
 pub unsafe fn ftCo_800A5F4C(mut fp: *mut Fighter, mut arg1: ItemKind) -> *mut Item {
     melee_core::ct!("ftCo_800A5F4C");
+    melee_core::referee_native!(ftCo_800A5F4C, [R(fp, "Fighter"), I(arg1)], p, ftCo_800A5F4C(fp, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut cur_ip: *mut Item = null_mut();
     let mut closest_ip: *mut Item = null_mut();
     let mut cur: *mut HSD_GObj = null_mut();
@@ -2871,6 +2881,7 @@ pub unsafe fn ftCo_800A5F4C(mut fp: *mut Fighter, mut arg1: ItemKind) -> *mut It
 /// `ftCo_800A61D8`
 pub unsafe fn ftCo_800A61D8(mut fp: *mut Fighter) -> *mut Item {
     melee_core::ct!("ftCo_800A61D8");
+    melee_core::referee_native!(ftCo_800A61D8, [R(fp, "Fighter")], p, ftCo_800A61D8(fp)); // referee: entry hook (gen_entry_hooks.py)
     let mut ip: *mut Item = null_mut();
     let mut closest: *mut Item = null_mut();
     let mut cur: *mut HSD_GObj = null_mut();
@@ -2947,6 +2958,7 @@ unsafe fn ftCo_800A648C_inline3(mut cur: *mut HSD_GObj) -> *mut HSD_GObj {
 /// `ftCo_800A648C`
 pub unsafe fn ftCo_800A648C(mut fp: *mut Fighter) -> *mut Item {
     melee_core::ct!("ftCo_800A648C");
+    melee_core::referee_native!(ftCo_800A648C, [R(fp, "Fighter")], p, ftCo_800A648C(fp)); // referee: entry hook (gen_entry_hooks.py)
     let mut ip: *mut Item = null_mut();
     let mut closest: *mut Item = null_mut();
     let mut cur: *mut HSD_GObj = null_mut();
@@ -4071,6 +4083,7 @@ pub unsafe fn ftCo_800A92CC(mut fp: *mut Fighter) {
 
 /// `ftCo_800A949C`
 unsafe fn ftCo_800A949C(mut fp: *mut Fighter, mut unused: i32) {
+    melee_core::referee_native!(ftCo_800A949C, [R(fp, "Fighter"), I(unused)], v, ftCo_800A949C(fp, unused)); // referee: entry hook (gen_entry_hooks.py)
     let mut data: *mut CpuFighter = core::ptr::addr_of_mut!((*fp).cpu) as *mut CpuFighter;
     if ((if ((*data).x54.x - (*fp).cur_pos.x) < (0 as f32) { -((*data).x54.x - (*fp).cur_pos.x) } else { (*data).x54.x - (*fp).cur_pos.x }) as f64) > 30.0f64 {
         ftCo_CpuSetNeutralStick(fp);
@@ -4107,6 +4120,7 @@ unsafe fn ftCo_CpuRecoverDiagonally(mut fp: *mut Fighter) {
 
 /// `ftCo_800A963C`
 unsafe fn ftCo_800A963C(mut fp: *mut Fighter, mut unused: i32) {
+    melee_core::referee_native!(ftCo_800A963C, [R(fp, "Fighter"), I(unused)], v, ftCo_800A963C(fp, unused)); // referee: entry hook (gen_entry_hooks.py)
     super::ftcmdscript::ftCo_800B46B8(fp, (CpuCmd_SetLstickY as i32) as u8, 88 as u8);
     super::ftcmdscript::ftCo_800B46B8(fp, (CpuCmd_LstickXTowardDestination as i32) as u8, 88 as u8);
     super::ftcmdscript::ftCo_800B46B8(fp, (CpuCmd_PressBFor as i32) as u8, 1 as u8);
@@ -5659,6 +5673,7 @@ unsafe fn ftCo_800ADE48_inline1(mut fp: *mut Fighter) -> *mut CpuFighter {
 
 /// `ftCo_800ADE48`
 unsafe fn ftCo_800ADE48(fp: *mut Fighter) -> i32 {
+    melee_core::referee_native!(ftCo_800ADE48, [R(fp, "Fighter")], i, ftCo_800ADE48(fp)); // referee: entry hook (gen_entry_hooks.py)
     ftCo_800ADE48_r31(fp, true)
 }
 

@@ -166,6 +166,7 @@ pub fn ftCo_CapturePulledHi_IASA(_g: G) { melee_core::ct!("ftCo_CapturePulledHi_
 /// `fn_800DAC78`: the grabber's hold joint minus this fighter's XRotN.
 pub fn fn_800DAC78(g: G, out: &mut Vec3) {
     melee_core::ct!("fn_800DAC78");
+    melee_core::referee_native!(fn_800DAC78, [R(g, "HSD_GObj"), P(out as *const _ as *const u8, 12)], v, fn_800DAC78(g, out)); // referee: entry hook (gen_entry_hooks.py)
     *out = hold_delta(fp(g));
 }
 

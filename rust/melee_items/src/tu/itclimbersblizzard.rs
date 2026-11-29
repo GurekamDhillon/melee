@@ -94,6 +94,7 @@ unsafe fn spawn_item_0z(gobj: *mut Item_GObj, kind: ItemKind, pos: *mut Vec3, fa
 pub unsafe extern "C" fn itClimbersBlizzard_Spawn(gobj: *mut Item_GObj, pos: *mut Vec3, facing_dir: f32) -> *mut Item_GObj {
     core::hint::black_box(0xBC607B7Bu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itClimbersBlizzard_Spawn");
+    melee_core::referee_native!(itClimbersBlizzard_Spawn, [R(gobj, "HSD_GObj"), P(pos, 12), F(facing_dir)], p, itClimbersBlizzard_Spawn(gobj, pos, facing_dir)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
     let spawned = spawn_item_0z(gobj, It_Kind_IceClimber_Blizzard, pos, facing_dir, &mut spawn);
     if !spawned.is_null() {

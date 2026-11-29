@@ -41,6 +41,7 @@ pub unsafe fn HSD_JObjSetMtxDirtySub(jobj: *mut HSD_JObj) {
 /// The `HSD_JObjSetMtxDirty` macro.
 #[inline(always)]
 unsafe fn HSD_JObjSetMtxDirty(jobj: *mut HSD_JObj) {
+    melee_core::referee_native!(HSD_JObjSetMtxDirty, [R(jobj, "HSD_JObj")], v, HSD_JObjSetMtxDirty(jobj)); // referee: entry hook (gen_entry_hooks.py)
     if !jobj.is_null() && !HSD_JObjMtxIsDirty(jobj) {
         HSD_JObjSetMtxDirtySub(jobj);
     }
@@ -116,6 +117,7 @@ pub unsafe fn HSD_JObjClearFlagsAll(jobj: *mut HSD_JObj, flags: u32) {
 /// `HSD_JObjGetDObj`: the DObj list head unless the union holds a particle list or a spline.
 pub unsafe fn HSD_JObjGetDObj(jobj: *mut HSD_JObj) -> *mut HSD_DObj {
     melee_core::ct!("HSD_JObjGetDObj");
+    melee_core::referee_native!(HSD_JObjGetDObj, [R(jobj, "HSD_JObj")], p, HSD_JObjGetDObj(jobj)); // referee: entry hook (gen_entry_hooks.py)
     if jobj.is_null() || (*jobj).flags & (JOBJ_PTCL | JOBJ_SPLINE) as u32 != 0 {
         return null_mut();
     }

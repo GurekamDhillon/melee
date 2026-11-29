@@ -491,6 +491,7 @@ pub fn tag_extra_kind(ck: i32) -> i32 {
 
 pub fn Player_80031CB0(kind: CharacterKind, color: u8) {
     melee_core::ct!("Player_80031CB0");
+    melee_core::referee_native!(Player_80031CB0, [I(kind), I(color)], v, Player_80031CB0(kind, color)); // referee: entry hook (gen_entry_hooks.py)
     // TARGET_PC: make the Geno define's character-kind mapping before the preload asks for files
     ext::GenoDefine_InitKinds();
     if map(kind).internal_id != -1 {
@@ -524,6 +525,7 @@ static mut hats_preloaded: bool = false;
 
 pub fn Player_80031D2C(kind: CharacterKind, color: u8) {
     melee_core::ct!("Player_80031D2C");
+    melee_core::referee_native!(Player_80031D2C, [I(kind), I(color)], v, Player_80031D2C(kind, color)); // referee: entry hook (gen_entry_hooks.py)
     // TARGET_PC: preload Kirby's hat archives once, before any fighter is set up
     unsafe {
         if !hats_preloaded && ext::lbDvd_IsPlanningSixSlot() == 0 {
@@ -548,6 +550,7 @@ pub fn Player_80031DA8(param_1: i32, param_2: i32) {
 
 pub fn Player_80031DC8(func_arg: unsafe extern "C" fn(i32, i32)) {
     melee_core::ct!("Player_80031DC8");
+    melee_core::referee_native!(Player_80031DC8, [R(func_arg as *mut u8, "")], v, Player_80031DC8(func_arg)); // referee: entry hook (gen_entry_hooks.py)
     for slot in 0..Gm_Player_NumMax as i32 {
         Player_CheckSlot(slot);
         let p = unsafe { &mut player_slots[slot as usize] };
@@ -634,12 +637,14 @@ pub fn Player_8003221C(slot: i32) -> bool {
 
 pub fn Player_SetPlayerCharacter(slot: i32, value: CharacterKind) {
     melee_core::ct!("Player_SetPlayerCharacter");
+    melee_core::referee_native!(Player_SetPlayerCharacter, [I(slot), I(value)], v, Player_SetPlayerCharacter(slot, value)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).ckind = value;
 }
 
 
 pub fn Player_8003248C(slot: i32, arg1: i32) -> Gm_PKind {
     melee_core::ct!("Player_8003248C");
+    melee_core::referee_native!(Player_8003248C, [I(slot), I(arg1)], i, Player_8003248C(slot, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
 
     if arg1 == 1 {
@@ -654,6 +659,7 @@ pub fn Player_8003248C(slot: i32, arg1: i32) -> Gm_PKind {
 
 pub fn Player_SetSlottype(slot: i32, value: Gm_PKind) {
     melee_core::ct!("Player_SetSlottype");
+    melee_core::referee_native!(Player_SetSlottype, [I(slot), I(value)], v, Player_SetSlottype(slot, value)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).pkind = value;
 }
 
@@ -1441,24 +1447,28 @@ pub fn Player_SetStructFunc(slot: i32, arg_func: *mut c_void) {
 
 pub fn Player_GetActionStats(slot: i32) -> *mut plActionStats {
     melee_core::ct!("Player_GetActionStats");
+    melee_core::referee_native!(Player_GetActionStats, [I(slot)], p, Player_GetActionStats(slot)); // referee: entry hook (gen_entry_hooks.py)
     Player_CheckSlot(slot);
     unsafe { core::ptr::addr_of_mut!(player_slots[slot as usize].stale_moves.total_attack_count_struct) }
 }
 
 pub fn Player_GetStaleMoveTableIndexPtr(slot: i32) -> *mut StaleMoveTable {
     melee_core::ct!("Player_GetStaleMoveTableIndexPtr");
+    melee_core::referee_native!(Player_GetStaleMoveTableIndexPtr, [I(slot)], p, Player_GetStaleMoveTableIndexPtr(slot)); // referee: entry hook (gen_entry_hooks.py)
     Player_CheckSlot(slot);
     unsafe { core::ptr::addr_of_mut!(player_slots[slot as usize].stale_moves) }
 }
 
 pub fn Player_GetUnk6A8Ptr(slot: i32) -> *mut pl_x5EC_t {
     melee_core::ct!("Player_GetUnk6A8Ptr");
+    melee_core::referee_native!(Player_GetUnk6A8Ptr, [I(slot)], p, Player_GetUnk6A8Ptr(slot)); // referee: entry hook (gen_entry_hooks.py)
     Player_CheckSlot(slot);
     unsafe { core::ptr::addr_of_mut!(player_slots[slot as usize].stale_moves.x5EC) }
 }
 
 pub fn Player_GetStaleMoveTableIndexPtr2(slot: i32) -> *mut pl_StaleMoveTableExt_t {
     melee_core::ct!("Player_GetStaleMoveTableIndexPtr2");
+    melee_core::referee_native!(Player_GetStaleMoveTableIndexPtr2, [I(slot)], p, Player_GetStaleMoveTableIndexPtr2(slot)); // referee: entry hook (gen_entry_hooks.py)
     Player_CheckSlot(slot);
     unsafe { core::ptr::addr_of_mut!(player_slots[slot as usize].stale_moves) as *mut pl_StaleMoveTableExt_t }
 }
@@ -1726,6 +1736,7 @@ pub fn Player_80036DD8() {
 
 pub fn Player_80036E20(ckind: CharacterKind, archive: *mut HSD_Archive, arg2: i32) {
     melee_core::ct!("Player_80036E20");
+    melee_core::referee_native!(Player_80036E20, [I(ckind), R(archive, "HSD_Archive"), I(arg2)], v, Player_80036E20(ckind, archive, arg2)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftDemo_SetArchiveData(map(ckind).internal_id as i32, archive, arg2);
     if map(ckind).extra_internal_id != -1 && map(ckind).has_transformation == 0 {
         ext::ftDemo_SetArchiveData(map(ckind).extra_internal_id as i32, archive, arg2);
@@ -1734,6 +1745,7 @@ pub fn Player_80036E20(ckind: CharacterKind, archive: *mut HSD_Archive, arg2: i3
 
 pub fn Player_80036EA0(slot: i32) -> *mut HSD_JObj {
     melee_core::ct!("Player_80036EA0");
+    melee_core::referee_native!(Player_80036EA0, [I(slot)], p, Player_80036EA0(slot)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     let entity = ent(player, 0);
     if !entity.is_null() {
@@ -1950,6 +1962,7 @@ pub fn player_8003221c(slot: i32) -> bool {
 /// `Player_8003248C` over the real mapping table (the night-1 form is `stale::slot_type_for`).
 pub fn player_8003248c(slot: i32, arg1: i32) -> Gm_PKind {
     melee_core::ct!("player_8003248c");
+    melee_core::referee_native!(Player_8003248C, [I(slot), I(arg1)], i, player_8003248c(slot, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let p = player(slot);
     crate::stale::slot_type_for(slot, arg1 == 1, mapping(p.ckind).has_transformation != 0)
 }
@@ -1957,6 +1970,7 @@ pub fn player_8003248c(slot: i32, arg1: i32) -> Gm_PKind {
 /// `Player_800325C8(kind, b)`.
 pub fn player_800325c8(kind: CharacterKind, b: i32) -> i8 {
     melee_core::ct!("player_800325c8");
+    melee_core::referee_native!(Player_800325C8, [I(kind), I(b)], i, player_800325c8(kind, b)); // referee: entry hook (gen_entry_hooks.py)
     if b == 0 {
         mapping(kind).internal_id
     } else if b == 1 {
@@ -1976,6 +1990,7 @@ pub fn player_80032610(slot: i32, arg1: i32) -> i8 {
 /// `Player_80032768`.
 pub fn player_80032768(slot: i32, v: &Vec3) {
     melee_core::ct!("player_80032768");
+    melee_core::referee_native!(Player_80032768, [I(slot), P(v as *const _ as *const u8, 12)], v, player_80032768(slot, v)); // referee: entry hook (gen_entry_hooks.py)
     let p = player(slot);
     let (a, b) = (p.transformed[0] as usize, p.transformed[1] as usize);
     poses(p)[a] = *v;
@@ -1985,6 +2000,7 @@ pub fn player_80032768(slot: i32, v: &Vec3) {
 /// `Player_80032828`.
 pub fn player_80032828(slot: i32, index: i32, v: &Vec3) {
     melee_core::ct!("player_80032828");
+    melee_core::referee_native!(Player_80032828, [I(slot), I(index), P(v as *const _ as *const u8, 12)], v, player_80032828(slot, index, v)); // referee: entry hook (gen_entry_hooks.py)
     let p = player(slot);
     let t = p.transformed[index as usize] as usize;
     poses(p)[t] = *v;
@@ -1993,6 +2009,7 @@ pub fn player_80032828(slot: i32, index: i32, v: &Vec3) {
 /// `Player_800328D4`.
 pub fn player_800328d4(slot: i32, v: &Vec3) {
     melee_core::ct!("player_800328d4");
+    melee_core::referee_native!(Player_800328D4, [I(slot), P(v as *const _ as *const u8, 12)], v, player_800328d4(slot, v)); // referee: entry hook (gen_entry_hooks.py)
     player_80032768(slot, v);
     let p = player(slot);
     for i in 0..2 {
@@ -2006,6 +2023,7 @@ pub fn player_800328d4(slot: i32, v: &Vec3) {
 /// `Player_80032A04`.
 pub fn player_80032a04(slot: i32, v: &Vec3) {
     melee_core::ct!("player_80032a04");
+    melee_core::referee_native!(Player_80032A04, [I(slot), P(v as *const _ as *const u8, 12)], v, player_80032a04(slot, v)); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..2 {
         let p = player(slot);
         let t = p.transformed[i] as usize;

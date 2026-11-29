@@ -435,6 +435,7 @@ pub unsafe fn it_802A013C_LoadAnim(attrs: *mut itLinkBoomerangAttributes, i: i32
 
 pub unsafe fn it_802A013C(facing_dir: f32, owner_gobj: *mut Fighter_GObj, pos: *mut Vec3, part: Fighter_Part, kind: i32) -> *mut HSD_GObj {
     melee_core::ct!("it_802A013C");
+    melee_core::referee_native!(it_802A013C, [F(facing_dir), R(owner_gobj, "HSD_GObj"), P(pos, 12), I(part), I(kind)], p, it_802A013C(facing_dir, owner_gobj, pos, part, kind)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
 
     spawn.kind = kind as _;

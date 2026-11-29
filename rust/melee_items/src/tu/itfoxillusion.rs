@@ -194,6 +194,7 @@ pub unsafe extern "C" fn it_8029CD18(item_gobj: *mut Item_GObj, arg1: i32) {
 pub unsafe extern "C" fn it_8029CD78(item_gobj: *mut Item_GObj) -> *mut HSD_JObj {
     core::hint::black_box(0x90514A57u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8029CD78");
+    melee_core::referee_native!(it_8029CD78, [R(item_gobj, "HSD_GObj")], p, it_8029CD78(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut quat: Quaternion = core::mem::zeroed();
     let item = item_of(item_gobj);
     let temp_r30 = jobj_of(item_gobj);
@@ -213,6 +214,7 @@ pub unsafe extern "C" fn it_8029CD78(item_gobj: *mut Item_GObj) -> *mut HSD_JObj
 pub unsafe extern "C" fn it_8029CEB4(parent: *mut HSD_GObj, pos: *mut Vec, kind: ItemKind, dir: f32) -> *mut Item_GObj {
     core::hint::black_box(0xF5498295u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8029CEB4");
+    melee_core::referee_native!(it_8029CEB4, [R(parent, "HSD_GObj"), P(pos, 12), I(kind), F(dir)], p, it_8029CEB4(parent, pos, kind, dir)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
     spawn.kind = kind;
     Item_InitSpawnPosition(&mut spawn, pos, false);

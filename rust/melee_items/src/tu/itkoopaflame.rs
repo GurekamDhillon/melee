@@ -268,6 +268,7 @@ pub unsafe extern "C" fn itKoopaFlame_Spawn(
 ) -> *mut Item_GObj {
     core::hint::black_box(0x91DEEADFu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itKoopaFlame_Spawn");
+    melee_core::referee_native!(itKoopaFlame_Spawn, [R(parent, "HSD_GObj"), P(pos, 12), F(facing_dir), I(unk), I(gfx), I(base_speed), I(scale), I(kind)], p, itKoopaFlame_Spawn(parent, pos, facing_dir, unk, gfx, base_speed, scale, kind)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
 
     spawn.kind = kind as _;

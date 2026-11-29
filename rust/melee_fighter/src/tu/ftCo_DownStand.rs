@@ -46,6 +46,7 @@ pub mod ext {
 
 pub fn ftCo_800980BC(g: G) -> bool {
     melee_core::ct!("ftCo_800980BC");
+    melee_core::referee_native!(ftCo_800980BC, [R(g, "HSD_GObj")], i, ftCo_800980BC(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let c = cd();
     if (f.input.lstick[0].y >= c.x244 && ext::ftCo_GetLStickAngle(f) >= c.x20_radians)
@@ -60,6 +61,7 @@ pub fn ftCo_800980BC(g: G) -> bool {
 
 pub fn ftCo_80098160(g: G, msid: i32) {
     melee_core::ct!("ftCo_80098160");
+    melee_core::referee_native!(ftCo_80098160, [R(g, "HSD_GObj"), I(msid)], v, ftCo_80098160(g, msid)); // referee: entry hook (gen_entry_hooks.py)
     ext::Fighter_ChangeMotionState(g, msid, Ft_MF_None as u32, 0.0, 1.0, 0.0, core::ptr::null_mut());
 }
 

@@ -158,6 +158,7 @@ fn abs_f(x: f32) -> f32 {
 pub unsafe extern "C" fn itZeldaDinFire_GetOwner(gobj: *mut Item_GObj) -> *mut Fighter_GObj {
     core::hint::black_box(0x1D1B88F3u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itZeldaDinFire_GetOwner");
+    melee_core::referee_native!(itZeldaDinFire_GetOwner, [R(gobj, "HSD_GObj")], p, itZeldaDinFire_GetOwner(gobj)); // referee: entry hook (gen_entry_hooks.py)
     (*GET_ITEM(gobj)).owner
 }
 
@@ -190,6 +191,7 @@ pub unsafe extern "C" fn it_802C3AFC(gobj: *mut Item_GObj, cd: *mut CollData) ->
 pub unsafe extern "C" fn it_802C3BAC(gobj: *mut Item_GObj, vec: *mut Vec, facing_dir: f32, arg3: f32) -> *mut Item_GObj {
     core::hint::black_box(0x9F355727u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C3BAC");
+    melee_core::referee_native!(it_802C3BAC, [R(gobj, "HSD_GObj"), P(vec, 12), F(facing_dir), F(arg3)], p, it_802C3BAC(gobj, vec, facing_dir, arg3)); // referee: entry hook (gen_entry_hooks.py)
     let mut si: SpawnItem = core::mem::zeroed();
     si.kind = It_Kind_Zelda_DinFire;
     // Item_InitSpawnPositionFromParent(&si, gobj, vec)

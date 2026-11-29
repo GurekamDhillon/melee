@@ -67,6 +67,7 @@ pub unsafe extern "C" fn grStory_UnkStage0_OnLoad() { melee_core::ct!("grStory_U
 
 pub unsafe extern "C" fn grStory_801E30D8(gobj_id: i32) -> *mut HSD_GObj {
     melee_core::ct!("grStory_801E30D8");
+    melee_core::referee_native!(grStory_801E30D8, [I(gobj_id)], p, grStory_801E30D8(gobj_id)); // referee: entry hook (gen_entry_hooks.py)
     let callbacks = (&raw mut grSt_StageCallbacks as *mut StageCallbacks).add(gobj_id as usize);
     let gobj = ext::Ground_GetStageGObj(gobj_id);
     if !gobj.is_null() {

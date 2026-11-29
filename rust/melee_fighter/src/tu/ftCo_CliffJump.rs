@@ -45,6 +45,7 @@ pub mod ext {
 
 pub fn ftCo_8009B170(g: G) -> bool {
     melee_core::ct!("ftCo_8009B170");
+    melee_core::referee_native!(ftCo_8009B170, [R(g, "HSD_GObj")], i, ftCo_8009B170(g)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ftCo_Jump_GetInput(g) != 0 {
         ftCo_8009B1B8(g);
         return true;
@@ -55,6 +56,7 @@ pub fn ftCo_8009B170(g: G) -> bool {
 /// static `ftCo_8009B1B8`.
 pub fn ftCo_8009B1B8(g: G) {
     melee_core::ct!("ftCo_8009B1B8");
+    melee_core::referee_native!(ftCo_8009B1B8, [R(g, "HSD_GObj")], v, ftCo_8009B1B8(g)); // referee: entry hook (gen_entry_hooks.py)
     let msid = if fp(g).dmg.x1830_percent < crate::hooks::common_data().x488 as f32 { ftCo_MS_CliffJumpQuick1 } else { ftCo_MS_CliffJumpSlow1 };
     // inlines.h `ftCo_Cliff_EnterState`
     ext::Fighter_ChangeMotionState(g, msid as i32, Ft_MF_None as u32, 0.0, 1.0, 0.0, core::ptr::null_mut());
@@ -90,6 +92,7 @@ fn jump2_msid(g: G) -> i32 {
 /// static `ftCo_8009B2F8`.
 pub fn ftCo_8009B2F8(g: G) {
     melee_core::ct!("ftCo_8009B2F8");
+    melee_core::referee_native!(ftCo_8009B2F8, [R(g, "HSD_GObj")], v, ftCo_8009B2F8(g)); // referee: entry hook (gen_entry_hooks.py)
     let msid = jump2_msid(g);
     ext::Fighter_ChangeMotionState(g, msid, Ft_MF_None as u32, 0.0, 1.0, 0.0, core::ptr::null_mut());
     ext::ftAnim_8006EBA4(g);
@@ -101,6 +104,7 @@ pub fn ftCo_8009B2F8(g: G) {
 
 pub fn ftCo_8009B390(g: G, force_mul: f32) {
     melee_core::ct!("ftCo_8009B390");
+    melee_core::referee_native!(ftCo_8009B390, [R(g, "HSD_GObj"), F(force_mul)], v, ftCo_8009B390(g, force_mul)); // referee: entry hook (gen_entry_hooks.py)
     let msid = jump2_msid(g);
     ext::Fighter_ChangeMotionState(g, msid, Ft_MF_None as u32, 0.0, 1.0, 0.0, core::ptr::null_mut());
     ext::ftAnim_8006EBA4(g);

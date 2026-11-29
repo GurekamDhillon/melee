@@ -475,6 +475,7 @@ pub unsafe extern "C" fn gm_801A4BB8() -> u32 {
 
 pub unsafe extern "C" fn gm_801A4BC8() -> *mut HSD_GObj {
     melee_core::ct!("gm_801A4BC8");
+    melee_core::referee_native!(gm_801A4BC8, [], p, gm_801A4BC8()); // referee: entry hook (gen_entry_hooks.py)
     gm_804D672C
 }
 
@@ -862,6 +863,7 @@ pub unsafe fn mnOverlay_Frame() {
 
 pub unsafe extern "C" fn gm_FindGameSceneHandler(kind: u8) -> *mut GameScene {
     melee_core::ct!("gm_FindGameSceneHandler");
+    melee_core::referee_native!(gm_FindGameSceneHandler, [I(kind)], p, gm_FindGameSceneHandler(kind)); // referee: entry hook (gen_entry_hooks.py)
     let mut cur = ext::gm_GetAllGameScenes();
     while (*cur).kind as u32 != GS_COUNT {
         if (*cur).kind == kind {

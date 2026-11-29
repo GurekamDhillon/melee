@@ -267,6 +267,7 @@ pub unsafe extern "C" fn grOldPupupu_802108AC() -> i32 {
 pub unsafe extern "C" fn grOldPupupu_802108B4(arg0: i32) -> *mut HSD_GObj {
     core::hint::black_box(0x502ED7F5u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grOldPupupu_802108B4");
+    melee_core::referee_native!(grOldPupupu_802108B4, [I(arg0)], p, grOldPupupu_802108B4(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let callbacks = (&raw mut grOp_StageCallbacks as *mut StageCallbacks).add(arg0 as usize);
     let gobj = ext::Ground_GetStageGObj(arg0);
     if !gobj.is_null() {

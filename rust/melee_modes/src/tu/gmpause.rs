@@ -153,6 +153,7 @@ unsafe fn HSD_JObjMtxIsDirty(jobj: *mut HSD_JObj) -> bool {
 /// The `HSD_JObjSetMtxDirty(jobj)` macro (baselib/jobj.h).
 #[inline(always)]
 unsafe fn HSD_JObjSetMtxDirty(jobj: *mut HSD_JObj) {
+    melee_core::referee_native!(HSD_JObjSetMtxDirty, [R(jobj, "HSD_JObj")], v, HSD_JObjSetMtxDirty(jobj)); // referee: entry hook (gen_entry_hooks.py)
     if !jobj.is_null() && !HSD_JObjMtxIsDirty(jobj) {
         ext::HSD_JObjSetMtxDirtySub(jobj);
     }

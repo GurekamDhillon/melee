@@ -155,6 +155,7 @@ pub fn pl_80038898(player: i32, kind: i32) {
 
 pub fn pl_80038914() -> *mut pl_804D6470_t {
     melee_core::ct!("pl_80038914");
+    melee_core::referee_native!(pl_80038914, [], p, pl_80038914()); // referee: entry hook (gen_entry_hooks.py)
     unsafe { pl_804D6470 }
 }
 
@@ -1288,6 +1289,7 @@ pub fn fn_80038fb8(player: i32) {
 #[allow(clippy::too_many_arguments)]
 pub fn pl_8003906c(player: i32, kind: i32, arg2: &mut u32, arg3: u32, arg4: u32, arg5: u32, arg6: &mut i32) -> i32 {
     melee_core::ct!("pl_8003906c");
+    melee_core::referee_native!(pl_8003906C, [I(player), I(kind), P(arg2 as *const _ as *const u8, 4), I(arg3), I(arg4), I(arg5), P(arg6 as *const _ as *const u8, 4)], i, pl_8003906c(player, kind, arg2, arg3, arg4, arg5, arg6)); // referee: entry hook (gen_entry_hooks.py)
     if verify_gm_8016aedc() {
         if h::gm_get_frame_count() <= arg3 {
             if arg5 >= arg4 {

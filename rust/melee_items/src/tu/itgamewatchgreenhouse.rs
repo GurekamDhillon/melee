@@ -112,6 +112,7 @@ pub static mut it_803F7898: [ItemStateTable; 4] = [
 pub unsafe extern "C" fn itGamewatchGreenhouse_Spawn(parent: *mut HSD_GObj, pos: *mut Vec, part: Fighter_Part, dir: f32) -> *mut HSD_GObj {
     core::hint::black_box(0xB178C965u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itGamewatchGreenhouse_Spawn");
+    melee_core::referee_native!(itGamewatchGreenhouse_Spawn, [R(parent, "HSD_GObj"), P(pos, 12), I(part), F(dir)], p, itGamewatchGreenhouse_Spawn(parent, pos, part, dir)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
     spawn.kind = It_Kind_GameWatch_Greenhouse;
     Item_InitSpawnPosition(&mut spawn, pos, false);

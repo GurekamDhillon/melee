@@ -98,6 +98,7 @@ pub fn ftCa_Special_Inline_Check_Flag(fp: &mut Fighter) -> bool {
 /// Flame effect on the kicking foot, once per move (then ftCommon_8007DB24 on later flags).
 pub fn ftCa_SpecialHi_800E3EAC(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftCa_SpecialHi_800E3EAC");
+    melee_core::referee_native!(ftCa_SpecialHi_800E3EAC, [R(gobj, "HSD_GObj")], v, ftCa_SpecialHi_800E3EAC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -131,6 +132,7 @@ pub fn ftCa_SpecialHi_800E3EAC(gobj: *mut HSD_GObj) {
 /// On-hit callback: count hits and slow the kick down.
 pub fn ftCa_SpecialHi_800E400C(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftCa_SpecialHi_800E400C");
+    melee_core::referee_native!(ftCa_SpecialHi_800E400C, [R(gobj, "HSD_GObj")], v, ftCa_SpecialHi_800E400C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -281,6 +283,7 @@ pub fn ftCa_SpecialLw_Coll(gobj: *mut HSD_GObj) {
 /// `doColl` (static): land into `msid` when air collision reports ground.
 pub fn doColl(gobj: *mut HSD_GObj, msid: i32) {
     melee_core::ct!("doColl");
+    melee_core::referee_native!(doColl, [R(gobj, "HSD_GObj"), I(msid)], v, doColl(gobj, msid)); // referee: entry hook (gen_entry_hooks.py)
     if st::ft_80081D0C(gobj) != GA_Ground as i32 {
         unsafe {
             let fp = fpp(gobj);
@@ -315,6 +318,7 @@ pub fn resetCmdAndThrow(fp: &mut Fighter) {
 /// `ftCa_SpecialLw_Enter` (src/melee/ft/kinds/ftCaptain/ftcaptainspeciallw.c).
 pub fn ftCa_SpecialLw_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftCa_SpecialLw_Enter");
+    melee_core::referee_native!(ftCa_SpecialLw_Enter, [R(gobj, "HSD_GObj")], v, ftCa_SpecialLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).cmd_vars[2] = 0_u32;
@@ -334,6 +338,7 @@ pub fn ftCa_SpecialLw_Enter(gobj: *mut HSD_GObj) {
 /// `ftCa_SpecialAirLw_Enter` (src/melee/ft/kinds/ftCaptain/ftcaptainspeciallw.c).
 pub fn ftCa_SpecialAirLw_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftCa_SpecialAirLw_Enter");
+    melee_core::referee_native!(ftCa_SpecialAirLw_Enter, [R(gobj, "HSD_GObj")], v, ftCa_SpecialAirLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).cmd_vars[2] = 0_u32;

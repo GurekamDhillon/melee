@@ -44,6 +44,7 @@ pub mod ext {
 #[cfg_attr(fptrace, melee_fptrace::trace)]
 pub fn ftCo_CalcYScaledKnockback(arg0: f32, scale: f32, arg2: f32) -> f32 {
     melee_core::ct!("ftCo_CalcYScaledKnockback");
+    melee_core::referee_native!(ftCo_CalcYScaledKnockback, [F(arg0), F(scale), F(arg2)], f, ftCo_CalcYScaledKnockback(arg0, scale, arg2)); // referee: entry hook (gen_entry_hooks.py)
     assert!(scale != 0.0, "ftchangeparam.c:30 scale != 0.0F");
     if arg2 == 0.0 {
         return arg0;
@@ -61,6 +62,7 @@ pub fn ftCo_CalcYScaledKnockback(arg0: f32, scale: f32, arg2: f32) -> f32 {
 #[cfg_attr(fptrace, melee_fptrace::trace)]
 pub fn ftco_800cf6e8(a: &mut ftCo_DatAttrs, scale: f32) {
     melee_core::ct!("ftco_800cf6e8");
+    melee_core::referee_native!(ftCo_800CF6E8, [R(a as *const _ as *mut u8, "ftCo_DatAttrs"), F(scale)], v, ftco_800cf6e8(a, scale)); // referee: entry hook (gen_entry_hooks.py)
     if scale == 1.0 {
         return;
     }
@@ -115,6 +117,7 @@ fn fp<'a>(g: *mut HSD_GObj) -> &'a mut Fighter {
 #[cfg_attr(fptrace, melee_fptrace::trace)]
 pub fn ftco_800d0cbc(g: *mut HSD_GObj) {
     melee_core::ct!("ftco_800d0cbc");
+    melee_core::referee_native!(ftCo_800D0CBC, [R(g, "HSD_GObj")], v, ftco_800d0cbc(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let t = f.x2D0;
     let count = unsafe { (*t).x28 };
@@ -143,6 +146,7 @@ pub fn ftco_800d0cbc(g: *mut HSD_GObj) {
 #[cfg_attr(fptrace, melee_fptrace::trace)]
 pub fn ftco_800d0ec8(f: &Fighter) -> f32 {
     melee_core::ct!("ftco_800d0ec8");
+    melee_core::referee_native!(ftCo_800D0EC8, [R(f as *const _ as *mut u8, "Fighter")], f, ftco_800d0ec8(f)); // referee: entry hook (gen_entry_hooks.py)
     -ftCo_CalcYScaledKnockback(crate::hooks::common_data().x310, f.x34_scale.y, ext::d6524().x30)
 }
 
@@ -160,6 +164,7 @@ fn reload(f: &mut Fighter) {
 /// `ftCo_800D0FA0`: reload attributes from the DAT (no modifiers).
 pub fn ftco_800d0fa0(g: *mut HSD_GObj) {
     melee_core::ct!("ftco_800d0fa0");
+    melee_core::referee_native!(ftCo_800D0FA0, [R(g, "HSD_GObj")], v, ftco_800d0fa0(g)); // referee: entry hook (gen_entry_hooks.py)
     reload(fp(g));
 }
 
@@ -167,6 +172,7 @@ pub fn ftco_800d0fa0(g: *mut HSD_GObj) {
 /// per-kind hook.
 pub fn ftco_800d105c(g: *mut HSD_GObj) {
     melee_core::ct!("ftco_800d105c");
+    melee_core::referee_native!(ftCo_800D105C, [R(g, "HSD_GObj")], v, ftco_800d105c(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     reload(f);
     if f.x34_scale.y != 1.0 {

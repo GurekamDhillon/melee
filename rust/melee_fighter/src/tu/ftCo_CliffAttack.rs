@@ -54,11 +54,13 @@ fn cliff_enter_state(g: G, msid: i32) {
 
 pub fn ftCo_8009AE14(g: G) {
     melee_core::ct!("ftCo_8009AE14");
+    melee_core::referee_native!(ftCo_8009AE14, [R(g, "HSD_GObj")], v, ftCo_8009AE14(g)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftCommon_8007D7FC(fp(g));
 }
 
 pub fn ftCo_8009AE38(g: G) -> bool {
     melee_core::ct!("ftCo_8009AE38");
+    melee_core::referee_native!(ftCo_8009AE38, [R(g, "HSD_GObj")], i, ftCo_8009AE38(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.input.pressed_buttons & (HSD_PAD_A | HSD_PAD_B) as u32 != 0 || ext::ftCo_800DF6F8(f) {
         ftCo_8009AEA4(g);
@@ -70,6 +72,7 @@ pub fn ftCo_8009AE38(g: G) -> bool {
 /// static `ftCo_8009AEA4`.
 pub fn ftCo_8009AEA4(g: G) {
     melee_core::ct!("ftCo_8009AEA4");
+    melee_core::referee_native!(ftCo_8009AEA4, [R(g, "HSD_GObj")], v, ftCo_8009AEA4(g)); // referee: entry hook (gen_entry_hooks.py)
     let msid = if fp(g).dmg.x1830_percent < cd().x488 as f32 { ftCo_MS_CliffAttackQuick } else { ftCo_MS_CliffAttackSlow };
     cliff_enter_state(g, msid as i32);
     fp(g).set_x221D_b5(1);
@@ -95,6 +98,7 @@ pub fn ftCo_CliffAttack_Coll(g: G) {
 
 pub fn ftCo_8009AFD4(g: G) -> bool {
     melee_core::ct!("ftCo_8009AFD4");
+    melee_core::referee_native!(ftCo_8009AFD4, [R(g, "HSD_GObj")], i, ftCo_8009AFD4(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.input.pressed_buttons & HSD_PAD_LR as u32 != 0 || ext::ftCo_800DF72C(f) {
         ext::ftCo_8009B040(g);

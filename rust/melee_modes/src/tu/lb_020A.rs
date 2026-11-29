@@ -87,6 +87,7 @@ unsafe fn HSD_JObjMtxIsDirty(jobj: *mut HSD_JObj) -> bool {
 }
 
 unsafe fn HSD_JObjSetupMatrix(jobj: *mut HSD_JObj) {
+    melee_core::referee_native!(HSD_JObjSetupMatrix, [R(jobj, "HSD_JObj")], v, HSD_JObjSetupMatrix(jobj)); // referee: entry hook (gen_entry_hooks.py)
     if jobj.is_null() || !HSD_JObjMtxIsDirty(jobj) {
         return;
     }
@@ -100,6 +101,7 @@ unsafe fn HSD_JObjGetMtxPtr(jobj: *mut HSD_JObj) -> *mut c_void {
 
 /// the `HSD_JObjSetMtxDirty` macro
 unsafe fn HSD_JObjSetMtxDirty(jobj: *mut HSD_JObj) {
+    melee_core::referee_native!(HSD_JObjSetMtxDirty, [R(jobj, "HSD_JObj")], v, HSD_JObjSetMtxDirty(jobj)); // referee: entry hook (gen_entry_hooks.py)
     if !jobj.is_null() && !HSD_JObjMtxIsDirty(jobj) {
         ext::HSD_JObjSetMtxDirtySub(jobj);
     }
@@ -143,6 +145,7 @@ fn newton_rsqrt(v: f32) -> f64 {
 /// rescaled to the matching column length of `jobj`'s own world matrix.
 pub unsafe fn fn_80020AEC(jobj: *mut HSD_JObj, out: *mut Mtx) {
     melee_core::ct!("fn_80020AEC");
+    melee_core::referee_native!(fn_80020AEC, [R(jobj, "HSD_JObj"), P(out, 48)], v, fn_80020AEC(jobj, out)); // referee: entry hook (gen_entry_hooks.py)
     let mut tmp: Mtx = [[0.0; 4]; 3];
     let mut col: Vec3 = core::mem::zeroed();
     let outp = out as *mut c_void;
@@ -225,6 +228,7 @@ pub unsafe fn fn_80020AEC(jobj: *mut HSD_JObj, out: *mut Mtx) {
 /// 020E38: turns `jobj` about its Z axis towards `dir`, clamped to `[-min_angle, max_angle]`.
 pub unsafe fn lbBgFlash_80020E38(jobj: *mut HSD_JObj, dir: *mut Vec3, max_angle: f32, min_angle: f32, _unused: f32) {
     melee_core::ct!("lbBgFlash_80020E38");
+    melee_core::referee_native!(lbBgFlash_80020E38, [R(jobj, "HSD_JObj"), P(dir, 12), F(max_angle), F(min_angle), F(_unused)], v, lbBgFlash_80020E38(jobj, dir, max_angle, min_angle, _unused)); // referee: entry hook (gen_entry_hooks.py)
     let dx2 = (*dir).x * (*dir).x;
     let dy2 = (*dir).y * (*dir).y;
     let dz2 = (*dir).z * (*dir).z;
@@ -281,6 +285,7 @@ pub unsafe fn lbBgFlash_80020E38(jobj: *mut HSD_JObj, dir: *mut Vec3, max_angle:
 /// 02113C: rotates `jobj` by `angle` about the world-space `axis`.
 pub unsafe fn fn_8002113C(jobj: *mut HSD_JObj, axis: *mut Vec3, angle: f32) {
     melee_core::ct!("fn_8002113C");
+    melee_core::referee_native!(fn_8002113C, [R(jobj, "HSD_JObj"), P(axis, 12), F(angle)], v, fn_8002113C(jobj, axis, angle)); // referee: entry hook (gen_entry_hooks.py)
     let mut tmp_mtx: Mtx = [[0.0; 4]; 3];
     let mut rot_mtx: Mtx = [[0.0; 4]; 3];
     let mut result: Mtx = [[0.0; 4]; 3];
@@ -345,6 +350,7 @@ pub fn sqrtf_store(x: f32, y: &mut f32) -> f32 {
 /// joint angles by the law of cosines (soft-limited near full extension) and rotates both joints.
 pub unsafe fn lbBgFlash_80021410(data: *mut IKState) {
     melee_core::ct!("lbBgFlash_80021410");
+    melee_core::referee_native!(lbBgFlash_80021410, [R(data, "IKState")], v, lbBgFlash_80021410(data)); // referee: entry hook (gen_entry_hooks.py)
     let d = &mut *data;
     let mut axis: Vec3 = core::mem::zeroed();
     let mut diff_pos0_pos1: Vec3 = core::mem::zeroed();

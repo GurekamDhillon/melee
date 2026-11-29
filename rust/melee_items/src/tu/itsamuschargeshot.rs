@@ -159,6 +159,7 @@ pub unsafe extern "C" fn it_802B5518(gobj: *mut Item_GObj, cd: *mut CollData) ->
 pub unsafe extern "C" fn it_802B55C8(gobj: *mut Fighter_GObj, pos: *mut Vec3, arg2: u32, arg3: i32, facing_dir: f32) -> *mut HSD_GObj {
     core::hint::black_box(0x240940DCu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B55C8");
+    melee_core::referee_native!(it_802B55C8, [R(gobj, "HSD_GObj"), P(pos, 12), I(arg2), I(arg3), F(facing_dir)], p, it_802B55C8(gobj, pos, arg2, arg3, facing_dir)); // referee: entry hook (gen_entry_hooks.py)
     let mut si: SpawnItem = core::mem::zeroed();
 
     si.kind = arg3 as _;

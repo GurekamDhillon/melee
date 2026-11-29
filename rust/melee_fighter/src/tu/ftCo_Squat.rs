@@ -62,16 +62,19 @@ pub mod ext {
 
 pub fn ftCo_Squat_CheckInput(g: G) -> bool {
     melee_core::ct!("ftCo_Squat_CheckInput");
+    melee_core::referee_native!(ftCo_Squat_CheckInput, [R(g, "HSD_GObj")], i, ftCo_Squat_CheckInput(g)); // referee: entry hook (gen_entry_hooks.py)
     fp(g).input.lstick[0].y < -cd().x90
 }
 
 pub fn fn_800D5F84(g: G) -> bool {
     melee_core::ct!("fn_800D5F84");
+    melee_core::referee_native!(fn_800D5F84, [R(g, "HSD_GObj")], i, fn_800D5F84(g)); // referee: entry hook (gen_entry_hooks.py)
     ftCo_Squat_CheckInput(g)
 }
 
 pub fn ftCo_800D5FB0(g: G) -> bool {
     melee_core::ct!("ftCo_800D5FB0");
+    melee_core::referee_native!(ftCo_800D5FB0, [R(g, "HSD_GObj")], i, ftCo_800D5FB0(g)); // referee: entry hook (gen_entry_hooks.py)
     if ftCo_Squat_CheckInput(g) {
         ftCo_Squat_Enter(g);
         return true;
@@ -82,6 +85,7 @@ pub fn ftCo_800D5FB0(g: G) -> bool {
 /// static `ftCo_Squat_Enter`.
 pub fn ftCo_Squat_Enter(g: G) {
     melee_core::ct!("ftCo_Squat_Enter");
+    melee_core::referee_native!(ftCo_Squat_Enter, [R(g, "HSD_GObj")], v, ftCo_Squat_Enter(g)); // referee: entry hook (gen_entry_hooks.py)
     // mod host site (hooks-v1 0x800D600C, melee_core::modhook): one None check when no mod hooks it
     melee_core::mod_hook!(0x800D600C, [melee_core::modhook::Arg::Fighter(g as _)], ftCo_Squat_Enter__orig(g));
     #[allow(unused_unsafe)] unsafe { ftCo_Squat_Enter__orig(g) }

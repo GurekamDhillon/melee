@@ -717,7 +717,11 @@ unsafe fn bind_own_tree(ft: &mut Fighter, part: i32, use_jobj2: bool, tree: *mut
 }
 
 /// `ftAnim_8006F7C8`.
-pub unsafe fn ftAnim_8006F7C8(ft: &mut Fighter, part: i32, arg2: i32, tree: *mut FigaTree) { melee_core::ct!("ftAnim_8006F7C8"); bind_own_tree(ft, part, arg2 != 0, tree) }
+pub unsafe fn ftAnim_8006F7C8(ft: &mut Fighter, part: i32, arg2: i32, tree: *mut FigaTree) {
+    melee_core::ct!("ftAnim_8006F7C8");
+    melee_core::referee_native!(ftAnim_8006F7C8, [R(ft as *const _ as *mut u8, "Fighter"), I(part), I(arg2), R(tree, "FigaTree")], v, ftAnim_8006F7C8(ft, part, arg2, tree)); // referee: entry hook (gen_entry_hooks.py)
+    bind_own_tree(ft, part, arg2 != 0, tree)
+}
 
 /// `ftAnim_8006F954`.
 pub unsafe fn ftAnim_8006F954(fp: &mut Fighter, part: i32, do_blending: bool, _unused: *mut FigaTree) {
@@ -1102,11 +1106,23 @@ pub unsafe fn ftAnim_80070654(gobj: G) {
 }
 
 /// `ftAnim_80070710`.
-pub fn ftAnim_80070710(jobj: J, frame: f32) { melee_core::ct!("ftAnim_80070710"); ext::HSD_JObjReqAnimAllByFlags(jobj, 1, frame) }
+pub fn ftAnim_80070710(jobj: J, frame: f32) {
+    melee_core::ct!("ftAnim_80070710");
+    melee_core::referee_native!(ftAnim_80070710, [R(jobj, "HSD_JObj"), F(frame)], v, ftAnim_80070710(jobj, frame)); // referee: entry hook (gen_entry_hooks.py)
+    ext::HSD_JObjReqAnimAllByFlags(jobj, 1, frame)
+}
 /// `ftAnim_80070734`.
-pub fn ftAnim_80070734(jobj: J, frame: f32) { melee_core::ct!("ftAnim_80070734"); ext::HSD_JObjReqAnimByFlags(jobj, 1, frame) }
+pub fn ftAnim_80070734(jobj: J, frame: f32) {
+    melee_core::ct!("ftAnim_80070734");
+    melee_core::referee_native!(ftAnim_80070734, [R(jobj, "HSD_JObj"), F(frame)], v, ftAnim_80070734(jobj, frame)); // referee: entry hook (gen_entry_hooks.py)
+    ext::HSD_JObjReqAnimByFlags(jobj, 1, frame)
+}
 /// `ftAnim_80070758`.
-pub fn ftAnim_80070758(jobj: J) { melee_core::ct!("ftAnim_80070758"); ext::HSD_JObjRemoveAnimAllByFlags(jobj, 1) }
+pub fn ftAnim_80070758(jobj: J) {
+    melee_core::ct!("ftAnim_80070758");
+    melee_core::referee_native!(ftAnim_80070758, [R(jobj, "HSD_JObj")], v, ftAnim_80070758(jobj)); // referee: entry hook (gen_entry_hooks.py)
+    ext::HSD_JObjRemoveAnimAllByFlags(jobj, 1)
+}
 
 /// The blend weights of a part-anim slot after advancing it one frame (`ftAnim_800707B0`).
 pub fn part_anim_step(s: &mut Fighter_x8B0_t) -> (f32, f32) {
@@ -1173,7 +1189,11 @@ pub unsafe fn ftAnim_80070904(fp: &mut Fighter, start: i32, mut animjoint: *mut 
 }
 
 /// `ftAnim_80070A10`.
-pub unsafe fn ftAnim_80070A10(ft: &mut Fighter, part: i32, tree: *mut FigaTree) { melee_core::ct!("ftAnim_80070A10"); bind_own_tree(ft, part, true, tree) }
+pub unsafe fn ftAnim_80070A10(ft: &mut Fighter, part: i32, tree: *mut FigaTree) {
+    melee_core::ct!("ftAnim_80070A10");
+    melee_core::referee_native!(ftAnim_80070A10, [R(ft as *const _ as *mut u8, "Fighter"), I(part), R(tree, "FigaTree")], v, ftAnim_80070A10(ft, part, tree)); // referee: entry hook (gen_entry_hooks.py)
+    bind_own_tree(ft, part, true, tree)
+}
 
 /// `ftAnim_ApplyPartAnim` (TARGET_PC: ignored on a Geno "none" define without a template skeleton).
 pub unsafe fn ftAnim_ApplyPartAnim(gobj: G, arg1: i32, arg2: i32, arg3: f32) {
@@ -1304,6 +1324,7 @@ pub unsafe fn get_part_joint(f: &Fighter, part: i32, do_blending: bool) -> *mut 
 /// `ftAnim_8007077C`: every x8B0 slot's x11 and x10 to -1.
 pub fn ftanim_8007077c(g: G_ftanim) {
     melee_core::ct!("ftanim_8007077c");
+    melee_core::referee_native!(ftAnim_8007077C, [R(g, "HSD_GObj")], v, ftanim_8007077c(g)); // referee: entry hook (gen_entry_hooks.py)
     for s in fp(g).x8B0.iter_mut() {
         s.x11 = -1;
         s.x10 = -1;
@@ -1313,5 +1334,6 @@ pub fn ftanim_8007077c(g: G_ftanim) {
 /// `ftAnim_80070FB4`: `x8B0[arg1].x10 = arg2` (s8 truncation).
 pub fn ftanim_80070fb4(g: G_ftanim, arg1: i32, arg2: i32) {
     melee_core::ct!("ftanim_80070fb4");
+    melee_core::referee_native!(ftAnim_80070FB4, [R(g, "HSD_GObj"), I(arg1), I(arg2)], v, ftanim_80070fb4(g, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     fp(g).x8B0[arg1 as usize].x10 = arg2 as i8;
 }

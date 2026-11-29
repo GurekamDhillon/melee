@@ -60,6 +60,7 @@ fn fp<'a>(g: G) -> &'a mut Fighter {
 /// `ft_8008A2BC`: end an action. Master/Crazy Hand have their own wait; everyone else Waits.
 pub fn ft_8008A2BC(g: G) {
     melee_core::ct!("ft_8008A2BC");
+    melee_core::referee_native!(ft_8008A2BC, [R(g, "HSD_GObj")], v, ft_8008A2BC(g)); // referee: entry hook (gen_entry_hooks.py)
     if h::ftlib_get_kind(g) == Ft_Kind_MasterH {
         ext::ftMh_MS_389_80151018(g);
     } else if h::ftlib_get_kind(g) == Ft_Kind_CrezyH {
@@ -72,6 +73,7 @@ pub fn ft_8008A2BC(g: G) {
 /// `ft_8008A324`: [`ft_8008A348`] with the default blend (-1).
 pub fn ft_8008A324(g: G) {
     melee_core::ct!("ft_8008A324");
+    melee_core::referee_native!(ft_8008A324, [R(g, "HSD_GObj")], v, ft_8008A324(g)); // referee: entry hook (gen_entry_hooks.py)
     ft_8008A348(g, -1.0);
 }
 
@@ -79,6 +81,7 @@ pub fn ft_8008A324(g: G) {
 /// parasol, then the Link / Young Link Wait hooks.
 pub fn ft_8008A348(g: G, anim_blend: f32) {
     melee_core::ct!("ft_8008A348");
+    melee_core::referee_native!(ft_8008A348, [R(g, "HSD_GObj"), F(anim_blend)], v, ft_8008A348(g, anim_blend)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.stamina_dead() != 0 {
         ext::ftCo_DownSpot_Enter(g);
@@ -115,6 +118,7 @@ pub fn ft_8008A348(g: G, anim_blend: f32) {
 /// threshold. No fused site (a product compared with 0).
 pub fn ft_8008a1fc(g: G_ft084e) -> bool {
     melee_core::ct!("ft_8008a1fc");
+    melee_core::referee_native!(ft_8008A1FC, [R(g, "HSD_GObj")], i, ft_8008a1fc(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp_ft084e(g);
     f.input.lstick[0].x * f.facing_dir < 0.0 || fc::abs_c(f.input.lstick[0].x) < h::common_data().walk_stick_threshold
 }
@@ -131,6 +135,7 @@ pub fn ft_8008a244_inline(g: G_ft084e) -> bool {
 /// `ft_8008A244` (ft_08A1.c): on the test, `ft_8008A2BC` (enter Wait; a hook, not ported).
 pub fn ft_8008a244(g: G_ft084e) -> bool {
     melee_core::ct!("ft_8008a244");
+    melee_core::referee_native!(ft_8008A244, [R(g, "HSD_GObj")], i, ft_8008a244(g)); // referee: entry hook (gen_entry_hooks.py)
     if ft_8008a244_inline(g) {
         h::ft_8008a2bc(g);
         return true;

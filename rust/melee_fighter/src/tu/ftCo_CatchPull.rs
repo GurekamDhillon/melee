@@ -60,6 +60,7 @@ pub unsafe extern "C" fn fn_800DA004_cb(g: *mut HSD_GObj) { melee_core::ct!("fn_
 /// `fn_800D9CE8`: the grab connected; enter CatchPull (0xD5) or CatchDashPull (0xD7).
 pub fn fn_800D9CE8(g: G) {
     melee_core::ct!("fn_800D9CE8");
+    melee_core::referee_native!(fn_800D9CE8, [R(g, "HSD_GObj")], v, fn_800D9CE8(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     f.gr_vel = 0.0;
     let frame = f.cur_anim_frame;
@@ -174,6 +175,7 @@ pub fn ftCo_CatchPull_Coll(g: G) {
 
 pub fn fn_800DA004(g: G) {
     melee_core::ct!("fn_800DA004");
+    melee_core::referee_native!(fn_800DA004, [R(g, "HSD_GObj")], v, fn_800DA004(g)); // referee: entry hook (gen_entry_hooks.py)
     let victim = fp(g).victim_gobj;
     ext::ftCo_800DC920(g, victim);
     ext::ftCo_Fall_Enter(g);
@@ -183,6 +185,7 @@ pub fn fn_800DA004(g: G) {
 /// `fn_800DA054`: while holding, release when the victim drifts out of reach, else walk toward it.
 pub fn fn_800DA054(g: G) {
     melee_core::ct!("fn_800DA054");
+    melee_core::referee_native!(fn_800DA054, [R(g, "HSD_GObj")], v, fn_800DA054(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let victim = unsafe { &mut *((*f.victim_gobj).user_data as *mut Fighter) };
     if victim.x2226_b2() != 0 {
@@ -223,6 +226,7 @@ pub fn fn_800DA054(g: G) {
 
 pub fn fn_800DA190(g: G) {
     melee_core::ct!("fn_800DA190");
+    melee_core::referee_native!(fn_800DA190, [R(g, "HSD_GObj")], v, fn_800DA190(g)); // referee: entry hook (gen_entry_hooks.py)
     match fp(g).kind {
         6 | 13 | 20 => {}
         _ => fn_800DA054(g),

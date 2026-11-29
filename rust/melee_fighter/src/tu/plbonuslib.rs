@@ -180,6 +180,7 @@ fn between_A1_D0(x: i32) -> bool {
 
 /// `plBonusLib_8003D514` (static)
 fn plBonusLib_8003D514(arg0: i32) {
+    melee_core::referee_native!(plBonusLib_8003D514, [I(arg0)], v, plBonusLib_8003D514(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let mut sp18: Vec3 = unsafe { core::mem::zeroed() };
     let mut sp_c: Vec3 = unsafe { core::mem::zeroed() };
     let temp_r31 = Player_GetEntity(arg0);
@@ -543,12 +544,14 @@ pub fn pl_8003E17C(player_id: i32, arg1: i32, item_gobj: *mut HSD_GObj) {
 
 pub fn pl_8003E2CC(arg0: i32, pl_itemlog_kind: Pl_ItemLog) -> u32 {
     melee_core::ct!("pl_8003E2CC");
+    melee_core::referee_native!(pl_8003E2CC, [I(arg0), I(pl_itemlog_kind)], i, pl_8003E2CC(arg0, pl_itemlog_kind)); // referee: entry hook (gen_entry_hooks.py)
     hsd_assert(pl_itemlog_kind < Pl_ItemLog_Terminate, 555, "pl_itemlog_kind < Pl_ItemLog_Terminate");
     unsafe { (*tbl(arg0)).x0_staleMoveTable.x674[pl_itemlog_kind as usize] }
 }
 
 pub fn pl_8003E334(arg0: i32, pl_itemlog_kind: Pl_ItemLog) -> u32 {
     melee_core::ct!("pl_8003E334");
+    melee_core::referee_native!(pl_8003E334, [I(arg0), I(pl_itemlog_kind)], i, pl_8003E334(arg0, pl_itemlog_kind)); // referee: entry hook (gen_entry_hooks.py)
     hsd_assert(pl_itemlog_kind < Pl_ItemLog_Terminate, 564, "pl_itemlog_kind < Pl_ItemLog_Terminate");
     unsafe { (*tbl(arg0)).x0_staleMoveTable.x710[pl_itemlog_kind as usize] as u32 }
 }

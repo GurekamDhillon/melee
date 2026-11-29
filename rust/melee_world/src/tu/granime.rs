@@ -337,6 +337,7 @@ pub unsafe fn grAnime_801C6960(robj: *mut HSD_RObj, arg1: *mut HSD_RObjAnimJoint
 
 pub unsafe fn grAnime_801C69FC(aobj: *mut HSD_AObj) -> *mut HSD_AObj {
     melee_core::ct!("grAnime_801C69FC");
+    melee_core::referee_native!(grAnime_801C69FC, [R(aobj, "HSD_AObj")], p, grAnime_801C69FC(aobj)); // referee: entry hook (gen_entry_hooks.py)
     if aobj.is_null() || (*aobj).fobj.is_null() {
         return aobj;
     }
@@ -933,6 +934,7 @@ pub unsafe extern "C-unwind" fn fn_801C82E8(arg0: *mut HSD_AObj, arg1: *mut *mut
 
 pub unsafe fn grAnime_801C8318(gobj: *mut HSD_GObj, arg1: i32, arg2: u32) -> *mut HSD_AObj {
     melee_core::ct!("grAnime_801C8318");
+    melee_core::referee_native!(grAnime_801C8318, [R(gobj, "HSD_GObj"), I(arg1), I(arg2)], p, grAnime_801C8318(gobj, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let mut var_r30: u32 = 0;
     let mut sp14: *mut HSD_AObj = null_mut();
     let jobj = ext::Ground_801C3FA4(gobj, arg1);

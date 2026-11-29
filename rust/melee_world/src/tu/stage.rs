@@ -644,6 +644,7 @@ pub unsafe extern "C" fn Stage_80225074(arg0: i32) -> i32 {
 
 pub unsafe extern "C" fn Stage_80225194() -> StKind {
     melee_core::ct!("Stage_80225194");
+    melee_core::referee_native!(Stage_80225194, [], i, Stage_80225194()); // referee: entry hook (gen_entry_hooks.py)
     selected_stage.stkind
 }
 
@@ -676,12 +677,14 @@ pub unsafe extern "C" fn Stage_MexInitIds() {
 
 pub unsafe extern "C" fn Stage_8022519C(stkind: StKind) -> GrKind {
     melee_core::ct!("Stage_8022519C");
+    melee_core::referee_native!(Stage_8022519C, [I(stkind)], i, Stage_8022519C(stkind)); // referee: entry hook (gen_entry_hooks.py)
     Stage_MexInitIds();
     stage_id_map[stkind as usize].grkind
 }
 
 pub unsafe extern "C" fn Stage_802251B4(stkind: StKind) {
     melee_core::ct!("Stage_802251B4");
+    melee_core::referee_native!(Stage_802251B4, [I(stkind)], v, Stage_802251B4(stkind)); // referee: entry hook (gen_entry_hooks.py)
     Stage_MexInitIds();
     ext::Ground_801C06B8(stage_id_map[stkind as usize].grkind);
 }
@@ -734,6 +737,7 @@ pub unsafe extern "C" fn Stage_802252E4(stkind: StKind, _: *mut HSD_GObj) {
 
 pub unsafe extern "C" fn Stage_8022532C(stkind: StKind, arg1: i32) {
     melee_core::ct!("Stage_8022532C");
+    melee_core::referee_native!(Stage_8022532C, [I(stkind), I(arg1)], v, Stage_8022532C(stkind, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut local_data = default_stage_pair;
 
     local_data.grkind = (*selected_stage.entry).grkind;

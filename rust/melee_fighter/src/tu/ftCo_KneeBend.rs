@@ -42,6 +42,7 @@ pub mod ext {
 
 pub fn ftCo_KneeBend_Enter(g: G, jump_input: ftCo_JumpInput) {
     melee_core::ct!("ftCo_KneeBend_Enter");
+    melee_core::referee_native!(ftCo_KneeBend_Enter, [R(g, "HSD_GObj"), I(jump_input)], v, ftCo_KneeBend_Enter(g, jump_input)); // referee: entry hook (gen_entry_hooks.py)
     // mod host site (hooks-v1 0x800CB4E0, melee_core::modhook): one None check when no mod hooks it
     melee_core::mod_hook!(0x800CB4E0, [melee_core::modhook::Arg::Fighter(g as _), melee_core::modhook::Arg::I32(jump_input as i32)], ftCo_KneeBend_Enter__orig(g, jump_input));
     #[allow(unused_unsafe)] unsafe { ftCo_KneeBend_Enter__orig(g, jump_input) }
@@ -74,6 +75,7 @@ pub fn ftCo_KneeBend_Anim(g: G) {
 
 pub fn ftCo_KneeBend_Check_ShortHop(g: G) {
     melee_core::ct!("ftCo_KneeBend_Check_ShortHop");
+    melee_core::referee_native!(ftCo_KneeBend_Check_ShortHop, [R(g, "HSD_GObj")], v, ftCo_KneeBend_Check_ShortHop(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let thr = crate::hooks::common_data().tap_jump_release_threshold;
     let ji = unsafe { f.mv.co.kneebend.jump_input };

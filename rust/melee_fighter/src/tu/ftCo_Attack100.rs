@@ -275,6 +275,7 @@ fn loop_anim(g: G, end: &dyn Fn(G)) {
 /// `ftCo_800D6C60(gobj, callback)`.
 pub fn ftCo_800D6C60(g: G, callback: fn(G)) {
     melee_core::ct!("ftCo_800D6C60");
+    melee_core::referee_native!(ftCo_800D6C60, [R(g, "HSD_GObj"), R(callback as *mut u8, "")], v, ftCo_800D6C60(g, callback)); // referee: entry hook (gen_entry_hooks.py)
     loop_anim(g, &|g| callback(g));
 }
 

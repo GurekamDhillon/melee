@@ -2173,6 +2173,7 @@ pub fn ftData_80085CD8(f: *mut Fighter, arg1: *mut Fighter, msid: i32) {
 /// `ftData_80085E50`: load motion `msid` as `arg0`'s secondary figatree; returns it.
 pub fn ftData_80085E50(f: *mut Fighter, msid: i32) -> *mut FigaTree {
     melee_core::ct!("ftData_80085E50");
+    melee_core::referee_native!(ftData_80085E50, [R(f, "Fighter"), I(msid)], p, ftData_80085E50(f, msid)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !((msid as u32) < (*f).x58C) {
             return core::ptr::null_mut();
@@ -2190,6 +2191,7 @@ pub fn ftData_80085E50(f: *mut Fighter, msid: i32) -> *mut FigaTree {
 /// native `ftData_80085FD4_ret` does not share the row's layout, so callers read the row).
 pub fn ftData_80085FD4(f: &mut Fighter, msid: i32) -> *mut Fighter_WaitAnimData {
     melee_core::ct!("ftData_80085FD4");
+    melee_core::referee_native!(ftData_80085FD4, [R(f as *const _ as *mut u8, "Fighter"), I(msid)], p, ftData_80085FD4(f, msid)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if f.kind == Ft_Kind_Nana
             && ext::Player_GetPlayerSlotType(f.player_idx as i32) != Gm_PKind_Demo as i32
@@ -2210,6 +2212,7 @@ pub fn ftData_80085FD4_x8(f: &mut Fighter, msid: i32) -> usize {
 /// `ftData_80086060`: Nana's Popo (outside demos), else NULL.
 pub fn ftData_80086060(f: &mut Fighter) -> *mut Fighter {
     melee_core::ct!("ftData_80086060");
+    melee_core::referee_native!(ftData_80086060, [R(f as *const _ as *mut u8, "Fighter")], p, ftData_80086060(f)); // referee: entry hook (gen_entry_hooks.py)
     if f.kind == Ft_Kind_Nana && ext::Player_GetPlayerSlotType(f.player_idx as i32) != Gm_PKind_Demo as i32 {
         let g = ext::Player_GetEntityAtIndex(f.player_idx as i32, 0);
         if !g.is_null() {

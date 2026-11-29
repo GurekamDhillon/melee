@@ -309,6 +309,7 @@ unsafe fn inline_UnkMotion8_Anim(igp: *mut Item_GObj) {
 pub unsafe extern "C" fn it_8027D670(pos: *mut Vec3) -> *mut Item_GObj {
     core::hint::black_box(0xA0FE1928u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8027D670");
+    melee_core::referee_native!(it_8027D670, [P(pos, 12)], p, it_8027D670(pos)); // referee: entry hook (gen_entry_hooks.py)
     let mut data: SpawnItem = core::mem::zeroed();
 
     data.kind = It_Kind_BombHei;

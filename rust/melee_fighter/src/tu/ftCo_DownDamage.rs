@@ -56,6 +56,7 @@ pub mod ext {
 
 pub fn ftCo_8009F0F0(g: G) -> bool {
     melee_core::ct!("ftCo_8009F0F0");
+    melee_core::referee_native!(ftCo_8009F0F0, [R(g, "HSD_GObj")], i, ftCo_8009F0F0(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let m = f.motion_id as i32;
     if (m == ftCo_MS_DownBoundU
@@ -75,6 +76,7 @@ pub fn ftCo_8009F0F0(g: G) -> bool {
 /// static `ftCo_8009F184`.
 pub fn ftCo_8009F184(g: G) {
     melee_core::ct!("ftCo_8009F184");
+    melee_core::referee_native!(ftCo_8009F184, [R(g, "HSD_GObj")], v, ftCo_8009F184(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let msid = if f.motion_id as i32 == ftCo_MS_DownWaitU { ftCo_MS_DownDamageU } else { ftCo_MS_DownDamageD };
     ext::ftCo_8008DCE0(g, msid, f.facing_dir);

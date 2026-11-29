@@ -353,6 +353,7 @@ pub unsafe extern "C" fn grStadium_801D10F0() -> i32 {
 pub unsafe extern "C" fn grStadium_801D10F8(id: u32) -> *mut HSD_GObj {
     core::hint::black_box(0x5D1C1FE6u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grStadium_801D10F8");
+    melee_core::referee_native!(grStadium_801D10F8, [I(id)], p, grStadium_801D10F8(id)); // referee: entry hook (gen_entry_hooks.py)
     let cb = (&raw mut grPs_StageCallbacks as *mut StageCallbacks).add(id as usize);
     let gobj = ext::Ground_GetStageGObj(id as i32);
 
@@ -1376,6 +1377,7 @@ pub static mut grPs_803E14FC: HSD_CameraDescPerspective = HSD_CameraDescPerspect
 pub unsafe extern "C" fn grStadium_801D2BEC() -> *mut HSD_GObj {
     core::hint::black_box(0x64BE6365u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grStadium_801D2BEC");
+    melee_core::referee_native!(grStadium_801D2BEC, [], p, grStadium_801D2BEC()); // referee: entry hook (gen_entry_hooks.py)
     let gobj = ext::GObj_Create(0x11, 0x13, 0);
     let cobj = ext::lb_80013B14(&raw mut grPs_803E14FC);
     ext::HSD_CObjSetOrtho(cobj, 0.0, -160.0, 0.0, 250.0);
@@ -1404,6 +1406,7 @@ pub unsafe extern "C" fn grStadium_801D2BEC() -> *mut HSD_GObj {
 pub unsafe extern "C" fn grStadium_801D2D78() -> *mut HSD_GObj {
     core::hint::black_box(0xEBEA9490u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grStadium_801D2D78");
+    melee_core::referee_native!(grStadium_801D2D78, [], p, grStadium_801D2D78()); // referee: entry hook (gen_entry_hooks.py)
     let temp_r3 = ext::GObj_Create(0x11, 0x12, 0);
     ext::GObj_SetupGXLinkMax(temp_r3, Some(grStadium_801D2FD0), 3);
     // The C allocates 0x1C (the GameCube size); natively HSD_ImageDesc holds an 8-byte pointer, so the wrapper is 0x28
@@ -1421,6 +1424,7 @@ pub unsafe extern "C" fn grStadium_801D2D78() -> *mut HSD_GObj {
 pub unsafe extern "C" fn grStadium_801D2E24() -> *mut HSD_GObj {
     core::hint::black_box(0x8F692A3Au32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grStadium_801D2E24");
+    melee_core::referee_native!(grStadium_801D2E24, [], p, grStadium_801D2E24()); // referee: entry hook (gen_entry_hooks.py)
     let gobj = ext::GObj_Create(0x11, 0x12, 0);
     ext::GObj_SetupGXLinkMax(gobj, Some(grStadium_801D3084), 3);
     let wrapper = ext::HSD_MemAlloc(core::mem::size_of::<ImageDescWrapper>() as i32) as *mut ImageDescWrapper;
@@ -2100,6 +2104,7 @@ pub unsafe extern "C" fn grStadium_801D42B8() -> i32 {
 pub unsafe extern "C" fn grStadium_801D4354(gobj: *mut HSD_GObj) -> *mut Ground {
     core::hint::black_box(0x0015FD3Du32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grStadium_801D4354");
+    melee_core::referee_native!(grStadium_801D4354, [R(gobj, "HSD_GObj")], p, grStadium_801D4354(gobj)); // referee: entry hook (gen_entry_hooks.py)
     (*gobj).user_data as *mut Ground
 }
 

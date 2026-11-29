@@ -31,6 +31,7 @@ pub unsafe fn ftLib_GetFacingDir(gobj: *mut HSD_GObj) -> f32 {
 
 pub unsafe fn ftLib_GetPartJObj(gobj: *mut HSD_GObj, part: u32) -> *mut HSD_JObj {
     melee_core::ct!("ftLib_GetPartJObj");
+    melee_core::referee_native!(ftLib_GetPartJObj, [R(gobj, "HSD_GObj"), I(part)], p, ftLib_GetPartJObj(gobj, part)); // referee: entry hook (gen_entry_hooks.py)
     (*(*GET_FIGHTER(gobj)).parts.offset(part as isize)).joint
 }
 
@@ -75,6 +76,7 @@ pub unsafe fn ftLib_IsHoldingItem(gobj: *mut HSD_GObj, arg1: *mut HSD_GObj) -> b
 
 pub unsafe fn ftLib_GetHeldSpecialItem(gobj: *mut HSD_GObj) -> *mut HSD_GObj {
     melee_core::ct!("ftLib_GetHeldSpecialItem");
+    melee_core::referee_native!(ftLib_GetHeldSpecialItem, [R(gobj, "HSD_GObj")], p, ftLib_GetHeldSpecialItem(gobj)); // referee: entry hook (gen_entry_hooks.py)
     (*GET_FIGHTER(gobj)).x1984_heldItemSpec
 }
 

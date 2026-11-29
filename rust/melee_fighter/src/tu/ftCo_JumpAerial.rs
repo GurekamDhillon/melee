@@ -214,6 +214,7 @@ pub fn ft_JumpAerial_MarkAir(f: &mut Fighter) {
 
 pub fn ftCo_800CBAC4(g: G, msid: i32, vel: &Vec3, arg3: bool) {
     melee_core::ct!("ftCo_800CBAC4");
+    melee_core::referee_native!(ftCo_800CBAC4, [R(g, "HSD_GObj"), I(msid), P(vel as *const _ as *const u8, 12), I(arg3)], v, ftCo_800CBAC4(g, msid, vel, arg3)); // referee: entry hook (gen_entry_hooks.py)
     ext::Fighter_ChangeMotionState(g, msid, Ft_MF_SkipNametagVis, 0.0, 1.0, 0.0, core::ptr::null_mut());
     let f = fp(g);
     f.set_x2221_b7(1);

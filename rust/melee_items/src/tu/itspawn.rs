@@ -276,6 +276,7 @@ pub unsafe extern "C" fn it_8026C47C(arg_struct: *mut it_8026C47C_arg0_t) {
 
 /// Bisection search in the item table for a given value (`bisectValue`).
 unsafe fn bisectValue(val: i32, table: *mut ItemPickTable, lo: i32, hi: i32) -> i32 {
+    melee_core::referee_native!(bisectValue, [I(val), R(table, "ItemPickTable"), I(lo), I(hi)], i, bisectValue(val, table, lo, hi)); // referee: entry hook (gen_entry_hooks.py)
     // base case, done bisecting
     if lo == hi - 1 {
         return lo;

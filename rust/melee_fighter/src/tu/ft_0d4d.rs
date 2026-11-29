@@ -124,6 +124,7 @@ pub(crate) unsafe extern "C" fn fn_800D4DD4_cb(g: G) { melee_core::ct!("fn_800D4
 /// `fn_800D4DD4`: DeadUpFall accessory: once in phase 3, below the camera bottom, drop the GFX.
 pub fn fn_800D4DD4(g: G) {
     melee_core::ct!("fn_800D4DD4");
+    melee_core::referee_native!(fn_800D4DD4, [R(g, "HSD_GObj")], v, fn_800D4DD4(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if unsafe { f.mv.co.unk_deadup.x44 } == 3 {
         let bottom = ext::Stage_GetCamBoundsBottomOffset();
@@ -138,6 +139,7 @@ pub fn ftCo_DeadUpFall_Cam(g: G) { melee_core::ct!("ftCo_DeadUpFall_Cam"); ext::
 /// `ftCo_800D4E50`: coin mode (gm_8016B0B4): half the coins drop from the KO point.
 pub fn ftCo_800D4E50(f: &mut Fighter, arg1: &Vec3, arg2: i32, arg8: f32) {
     melee_core::ct!("ftCo_800D4E50");
+    melee_core::referee_native!(ftCo_800D4E50, [R(f as *const _ as *mut u8, "Fighter"), P(arg1 as *const _ as *const u8, 12), I(arg2), F(arg8)], v, ftCo_800D4E50(f, arg1, arg2, arg8)); // referee: entry hook (gen_entry_hooks.py)
     if h::gm_8016b0b4() && f.is_sub_fighter() == 0 {
         let slot = f.player_idx as i32;
         let coins = ext::Player_GetCoins((slot) as i32);
@@ -154,6 +156,7 @@ pub fn ftCo_800D4E50(f: &mut Fighter, arg1: &Vec3, arg2: i32, arg8: f32) {
 /// `ftCo_800D4F24(gobj, index)`: KO without a blast-zone state (index != 0: the star GFX).
 pub fn ftCo_800D4F24(g: G, index: i32) {
     melee_core::ct!("ftCo_800D4F24");
+    melee_core::referee_native!(ftCo_800D4F24, [R(g, "HSD_GObj"), I(index)], v, ftCo_800D4F24(g, index)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.is_sleeping() != 0 {
         return;
@@ -177,6 +180,7 @@ pub fn ftCo_800D4F24(g: G, index: i32) {
 /// `ftCo_800D4FF4`: enter Rebirth (descend on the respawn platform).
 pub fn ftCo_800D4FF4(g: G) {
     melee_core::ct!("ftCo_800D4FF4");
+    melee_core::referee_native!(ftCo_800D4FF4, [R(g, "HSD_GObj")], v, ftCo_800D4FF4(g)); // referee: entry hook (gen_entry_hooks.py)
     h::fighter_unk_process_death(g);
     let f = fp(g);
     f.smash_attrs.x2135 = ext::Player_80032F30((f.player_idx as i32) as i32) as i8;
@@ -289,6 +293,7 @@ pub fn ftCo_Rebirth_Coll(g: G) {
 /// `fn_800D54A4`: main entity's accessory1 callback: keep the platform under the fighter.
 pub fn fn_800D54A4(g: G) {
     melee_core::ct!("fn_800D54A4");
+    melee_core::referee_native!(fn_800D54A4, [R(g, "HSD_GObj")], v, fn_800D54A4(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let other = (ext::Player_GetEntityAtIndex((f.player_idx as i32) as i32, (1) as i32) as *mut HSD_GObj);
     if !other.is_null() {
@@ -313,6 +318,7 @@ pub fn fn_800D54A4(g: G) {
 /// `fn_800D55B4`: sub entity's accessory1 callback: never below the main entity.
 pub fn fn_800D55B4(g: G) {
     melee_core::ct!("fn_800D55B4");
+    melee_core::referee_native!(fn_800D55B4, [R(g, "HSD_GObj")], v, fn_800D55B4(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let o = fp((ext::Player_GetEntityAtIndex((f.player_idx as i32) as i32, (0) as i32) as *mut HSD_GObj));
     let oy = o.cur_pos.y;
@@ -325,6 +331,7 @@ pub fn fn_800D55B4(g: G) {
 /// `ftCo_800D5600`: Rebirth -> RebirthWait.
 pub fn ftCo_800D5600(g: G) {
     melee_core::ct!("ftCo_800D5600");
+    melee_core::referee_native!(ftCo_800D5600, [R(g, "HSD_GObj")], v, ftCo_800D5600(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     ext::mpColl_80043680(&mut f.coll_data, &f.cur_pos);
     f.self_vel.y = 0.0;
@@ -413,6 +420,7 @@ pub fn ftCo_RebirthWait_Coll(g: G) { melee_core::ct!("ftCo_RebirthWait_Coll"); e
 
 pub fn fn_800D5A30(g: G) {
     melee_core::ct!("fn_800D5A30");
+    melee_core::referee_native!(fn_800D5A30, [R(g, "HSD_GObj")], v, fn_800D5A30(g)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftColl_8007B7A4(g, cd().x5D8);
     h::ft_8008a2bc(g);
 }

@@ -203,6 +203,7 @@ pub unsafe extern "C" fn itPeachTurnip_Logic56_Destroyed(item_gobj: *mut Item_GO
 pub unsafe extern "C" fn it_802BD4AC(item_gobj: *mut Item_GObj, pos: *mut Vec3, part: u32, kind: ItemKind, fdir: f32) -> *mut Item_GObj {
     core::hint::black_box(0xD2BBEEFDu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802BD4AC");
+    melee_core::referee_native!(it_802BD4AC, [R(item_gobj, "HSD_GObj"), P(pos, 12), I(part), I(kind), F(fdir)], p, it_802BD4AC(item_gobj, pos, part, kind, fdir)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
 
     spawn.kind = kind;

@@ -207,6 +207,7 @@ pub fn ft_80081c88(g: G, scl_y: f32) {
 /// `ft_80081D0C`: ground collision; `GA_Air` when the fighter left the ground.
 pub fn ft_80081d0c(g: G) -> GroundOrAir {
     melee_core::ct!("ft_80081d0c");
+    melee_core::referee_native!(ft_80081D0C, [R(g, "HSD_GObj")], i, ft_80081d0c(g)); // referee: entry hook (gen_entry_hooks.py)
     let c = begin(fp(g));
     let r = ext::mpColl_800471F8(c);
     end(g);
@@ -359,6 +360,7 @@ pub fn ft_80082638(g: G, arg1: *mut ftCollisionBox) -> bool {
 /// `ft_80082708` (EnvironmentCollision_AllowGroundToAir): `GA_Air` when it fell off a ledge.
 pub fn ft_80082708(g: G) -> GroundOrAir {
     melee_core::ct!("ft_80082708");
+    melee_core::referee_native!(ft_80082708, [R(g, "HSD_GObj")], i, ft_80082708(g)); // referee: entry hook (gen_entry_hooks.py)
     let c = begin(fp(g));
     let r = ext::mpColl_8004B108(c);
     end(g);
@@ -378,6 +380,7 @@ pub fn ft_800827a0(g: G) -> bool {
 /// `ft_80082838`: mirror `arg1` into `arg0` when facing left, else return `arg1`.
 pub fn ft_80082838(arg0: *mut ftCollisionBox, arg1: *mut ftCollisionBox, arg2: f32) -> *mut ftCollisionBox {
     melee_core::ct!("ft_80082838");
+    melee_core::referee_native!(ft_80082838, [R(arg0, "ftCollisionBox"), R(arg1, "ftCollisionBox"), F(arg2)], p, ft_80082838(arg0, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     if arg2 < 0.0 {
         unsafe {
             let s = *arg1;
@@ -459,6 +462,7 @@ pub fn ftco_air_catch_hit_coll(g: G) {
 /// `ft_80082C74`.
 pub fn ft_80082c74(g: G, cb: Ev) {
     melee_core::ct!("ft_80082c74");
+    melee_core::referee_native!(ft_80082C74, [R(g, "HSD_GObj"), R(cb as *mut u8, "")], v, ft_80082c74(g, cb)); // referee: entry hook (gen_entry_hooks.py)
     if ft_80081d0c(g) != GA_Ground {
         cb(g);
     }
@@ -476,6 +480,7 @@ pub fn ft_80082d40(g: G, _arg1: f32) {
 /// `ft_80082E3C`: another fighter standing on (x221D_b7) a floor joined to the ledge we touch.
 pub fn ft_80082e3c(g: G) -> G {
     melee_core::ct!("ft_80082e3c");
+    melee_core::referee_native!(ft_80082E3C, [R(g, "HSD_GObj")], p, ft_80082e3c(g)); // referee: entry hook (gen_entry_hooks.py)
     let mut cur = crate::hooks::plink_head(HSD_GOBJ_PLINK_FIGHTER);
     while !cur.is_null() {
         if cur != g {
@@ -548,6 +553,7 @@ fn ft_80083090_inline(g: G, arg1: CollCb) -> bool {
 /// `ft_80083090`.
 pub fn ft_80083090(g: G, arg1: CollCb, cb: Ev) {
     melee_core::ct!("ft_80083090");
+    melee_core::referee_native!(ft_80083090, [R(g, "HSD_GObj"), R(arg1 as *mut u8, ""), R(cb as *mut u8, "")], v, ft_80083090(g, arg1, cb)); // referee: entry hook (gen_entry_hooks.py)
     if ft_80083090_inline(g, arg1) {
         cb(g);
         return;
@@ -569,6 +575,7 @@ fn or_wall_cliff(g: G, hit: bool, cb: Ev) -> bool {
 
 /// `ft_800831CC`.
 pub fn ft_800831cc(g: G, arg1: CollCb, cb: Ev) {
+    melee_core::referee_native!(ft_800831CC, [R(g, "HSD_GObj"), R(arg1 as *mut u8, ""), R(cb as *mut u8, "")], v, ft_800831cc(g, arg1, cb)); // referee: entry hook (gen_entry_hooks.py)
     let _ = ret::ft_800831cc(g, arg1, cb);
 }
 
@@ -587,6 +594,7 @@ pub mod ret {
 /// `ft_80083318`.
 pub fn ft_80083318(g: G, arg1: CollCb, cb: Ev) {
     melee_core::ct!("ft_80083318");
+    melee_core::referee_native!(ft_80083318, [R(g, "HSD_GObj"), R(arg1 as *mut u8, ""), R(cb as *mut u8, "")], v, ft_80083318(g, arg1, cb)); // referee: entry hook (gen_entry_hooks.py)
     let h = cb_coll(g, arg1, ext::mpColl_80047BF4, ext::mpColl_80047F40);
     or_wall_cliff(g, h, cb);
 }
@@ -594,6 +602,7 @@ pub fn ft_80083318(g: G, arg1: CollCb, cb: Ev) {
 /// `ft_80083464`.
 pub fn ft_80083464(g: G, arg1: CollCb, cb: Ev) {
     melee_core::ct!("ft_80083464");
+    melee_core::referee_native!(ft_80083464, [R(g, "HSD_GObj"), R(arg1 as *mut u8, ""), R(cb as *mut u8, "")], v, ft_80083464(g, arg1, cb)); // referee: entry hook (gen_entry_hooks.py)
     let h = cb_coll(g, arg1, ext::mpColl_80047D20, ext::mpColl_8004806C);
     or_wall_cliff(g, h, cb);
 }
@@ -601,6 +610,7 @@ pub fn ft_80083464(g: G, arg1: CollCb, cb: Ev) {
 /// `ft_800835B0`.
 pub fn ft_800835b0(g: G, arg1: CollCb, cb: Ev) {
     melee_core::ct!("ft_800835b0");
+    melee_core::referee_native!(ft_800835B0, [R(g, "HSD_GObj"), R(arg1 as *mut u8, ""), R(cb as *mut u8, "")], v, ft_800835b0(g, arg1, cb)); // referee: entry hook (gen_entry_hooks.py)
     let h = ft_80083090_inline(g, arg1);
     if or_wall_cliff(g, h, cb) {
         return;
@@ -627,6 +637,7 @@ fn dir_coll(g: G, cool: fn(*mut CollData) -> bool, snap: fn(*mut CollData) -> bo
 /// `ft_8008370C`.
 pub fn ft_8008370c(g: G, cb: Ev) {
     melee_core::ct!("ft_8008370c");
+    melee_core::referee_native!(ft_8008370C, [R(g, "HSD_GObj"), R(cb as *mut u8, "")], v, ft_8008370c(g, cb)); // referee: entry hook (gen_entry_hooks.py)
     let h = dir_coll(g, ext::mpColl_800471F8, ext::mpColl_800473CC);
     or_wall_cliff(g, h, cb);
 }
@@ -634,6 +645,7 @@ pub fn ft_8008370c(g: G, cb: Ev) {
 /// `ft_80083844` (with `ft_80083844_inline`).
 pub fn ft_80083844(g: G, cb: Ev) {
     melee_core::ct!("ft_80083844");
+    melee_core::referee_native!(ft_80083844, [R(g, "HSD_GObj"), R(cb as *mut u8, "")], v, ft_80083844(g, cb)); // referee: entry hook (gen_entry_hooks.py)
     if simple(g, ext::mpColl_80048654) {
         cb(g);
     }
@@ -642,6 +654,7 @@ pub fn ft_80083844(g: G, cb: Ev) {
 /// `ft_80083910`.
 pub fn ft_80083910(g: G, cb: Ev) {
     melee_core::ct!("ft_80083910");
+    melee_core::referee_native!(ft_80083910, [R(g, "HSD_GObj"), R(cb as *mut u8, "")], v, ft_80083910(g, cb)); // referee: entry hook (gen_entry_hooks.py)
     let h = dir_coll(g, ext::mpColl_80048654, ext::mpColl_800474E0);
     or_wall_cliff(g, h, cb);
 }
@@ -649,6 +662,7 @@ pub fn ft_80083910(g: G, cb: Ev) {
 /// `ft_80083A48`.
 pub fn ft_80083a48(g: G, cb: Ev) {
     melee_core::ct!("ft_80083a48");
+    melee_core::referee_native!(ft_80083A48, [R(g, "HSD_GObj"), R(cb as *mut u8, "")], v, ft_80083a48(g, cb)); // referee: entry hook (gen_entry_hooks.py)
     let h = ft_check_ground_and_ledge(g, 0);
     or_wall_cliff(g, h, cb);
 }
@@ -663,6 +677,7 @@ pub fn ft_80083b68(g: G) {
 /// `ft_80083C00`.
 pub fn ft_80083c00(g: G, cb: Ev) {
     melee_core::ct!("ft_80083c00");
+    melee_core::referee_native!(ft_80083C00, [R(g, "HSD_GObj"), R(cb as *mut u8, "")], v, ft_80083c00(g, cb)); // referee: entry hook (gen_entry_hooks.py)
     if ft_80082578(g) {
         cb(g);
     }
@@ -671,6 +686,7 @@ pub fn ft_80083c00(g: G, cb: Ev) {
 /// `ft_80083CE4` (with `ft_80083CE4_inline`).
 pub fn ft_80083ce4(g: G, cb1: CollCb, cb2: Ev) {
     melee_core::ct!("ft_80083ce4");
+    melee_core::referee_native!(ft_80083CE4, [R(g, "HSD_GObj"), R(cb1 as *mut u8, ""), R(cb2 as *mut u8, "")], v, ft_80083ce4(g, cb1, cb2)); // referee: entry hook (gen_entry_hooks.py)
     if floor_flag(g, |c| {
         ext::mpColl_800476B4(c, cb1, g);
     }) {
@@ -691,6 +707,7 @@ pub fn ft_80083dcc(g: G) {
 /// `ft_80083E64`.
 pub fn ft_80083e64(g: G, ecb: *mut ftCollisionBox, cb: Ev) {
     melee_core::ct!("ft_80083e64");
+    melee_core::referee_native!(ft_80083E64, [R(g, "HSD_GObj"), R(ecb, "ftCollisionBox"), R(cb as *mut u8, "")], v, ft_80083e64(g, ecb, cb)); // referee: entry hook (gen_entry_hooks.py)
     if ft_800824a0(g, ecb) {
         cb(g);
     }
@@ -708,6 +725,7 @@ pub fn ft_80083f88(g: G) {
 /// `ft_8008403C`.
 pub fn ft_8008403c(g: G, cb: Ev) {
     melee_core::ct!("ft_8008403c");
+    melee_core::referee_native!(ft_8008403C, [R(g, "HSD_GObj"), R(cb as *mut u8, "")], v, ft_8008403c(g, cb)); // referee: entry hook (gen_entry_hooks.py)
     if ft_80082708(g) == GA_Ground {
         cb(g);
     }
@@ -725,6 +743,7 @@ pub fn ft_80084104(g: G) {
 /// `ft_800841B8`.
 pub fn ft_800841b8(g: G, cb: Ev) {
     melee_core::ct!("ft_800841b8");
+    melee_core::referee_native!(ft_800841B8, [R(g, "HSD_GObj"), R(cb as *mut u8, "")], v, ft_800841b8(g, cb)); // referee: entry hook (gen_entry_hooks.py)
     if !ft_800827a0(g) {
         cb(g);
     }
@@ -801,6 +820,7 @@ pub fn ft_800845b4(g: G) {
 /// `ft_800846B0`.
 pub fn ft_800846b0(g: G, b: *mut ftCollisionBox, cb: Ev) {
     melee_core::ct!("ft_800846b0");
+    melee_core::referee_native!(ft_800846B0, [R(g, "HSD_GObj"), R(b, "ftCollisionBox"), R(cb as *mut u8, "")], v, ft_800846b0(g, b, cb)); // referee: entry hook (gen_entry_hooks.py)
     if !box_op(g, b, ext::mpColl_8004B21C) {
         cb(g);
     }
@@ -818,6 +838,7 @@ pub fn ft_800847d0(g: G, b: *mut ftCollisionBox) {
 /// `ft_800848DC`.
 pub fn ft_800848dc(g: G, cb: Ev) {
     melee_core::ct!("ft_800848dc");
+    melee_core::referee_native!(ft_800848DC, [R(g, "HSD_GObj"), R(cb as *mut u8, "")], v, ft_800848dc(g, cb)); // referee: entry hook (gen_entry_hooks.py)
     if ft_80082708(g) == GA_Ground {
         if ledge_slip(fp(g)) {
             ext::ftCo_8009F39C(g);
@@ -945,6 +966,7 @@ pub fn ft_80084cb0(f: &Fighter, b: &mut ftCollisionBox) {
 /// `ft_80084DB0` (ft_081B.c).
 pub fn ft_80084db0(g: G_ft084e) {
     melee_core::ct!("ft_80084db0");
+    melee_core::referee_native!(ft_80084DB0, [R(g, "HSD_GObj")], v, ft_80084db0(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp_ft084e(g);
     fall_or_fast(f);
     fc::calc_self_accel_drift(f);

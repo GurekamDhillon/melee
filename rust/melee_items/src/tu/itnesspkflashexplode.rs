@@ -77,6 +77,7 @@ unsafe fn Item_ClearFlagsAndEnterState(gobj: *mut Item_GObj, ip: *mut Item, msid
 pub unsafe extern "C" fn it_802AF940(owner: *mut Item_GObj, flash: *mut Item_GObj, pos: *mut Vec3, kind: ItemKind, facing_dir: f32, charge: f32) -> *mut Item_GObj {
     core::hint::black_box(0x9E633C9Fu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802AF940");
+    melee_core::referee_native!(it_802AF940, [R(owner, "HSD_GObj"), R(flash, "HSD_GObj"), P(pos, 12), I(kind), F(facing_dir), F(charge)], p, it_802AF940(owner, flash, pos, kind, facing_dir, charge)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
 
     spawn.kind = kind;

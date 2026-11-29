@@ -39,6 +39,7 @@ pub fn ftCo_FallAerial_Coll(gobj: *mut HSD_GObj) {
 /// `fn_800CCEC4(item_kind)`: swing type. Any other kind is the C's fatal assert.
 pub fn fn_800CCEC4(x: i32) -> i32 {
     melee_core::ct!("fn_800CCEC4");
+    melee_core::referee_native!(fn_800CCEC4, [I(x)], i, fn_800CCEC4(x)); // referee: entry hook (gen_entry_hooks.py)
     match x {
         12 => 0,
         11 => 1,
@@ -74,6 +75,7 @@ pub fn get_anim_id(fp: &Fighter, swing_type: i32, arg1: i32) -> i32 {
 
 pub fn ftCo_Attack_800CCF58(gobj: *mut HSD_GObj, arg1: i32) {
     melee_core::ct!("ftCo_Attack_800CCF58");
+    melee_core::referee_native!(ftCo_Attack_800CCF58, [R(gobj, "HSD_GObj"), I(arg1)], v, ftCo_Attack_800CCF58(gobj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let f = super::ftlipstickswing::fp(gobj);
     if arg1 == 0 || arg1 == 1 {
         if ext::ftpickupitem_80094790(gobj) {

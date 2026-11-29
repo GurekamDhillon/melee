@@ -399,6 +399,7 @@ pub unsafe fn it_link_attr_math(attr: *mut itLinkHookshotAttributes, arg2: i32, 
 
 pub unsafe fn it_802A2568(arg0: *mut Item, arg1: *mut HSD_JObj, arg2: i32, arg8: f32) -> *mut HSD_JObj {
     melee_core::ct!("it_802A2568");
+    melee_core::referee_native!(it_802A2568, [R(arg0, "Item"), R(arg1, "HSD_JObj"), I(arg2), F(arg8)], p, it_802A2568(arg0, arg1, arg2, arg8)); // referee: entry hook (gen_entry_hooks.py)
     let attr = (*(*arg0).xC4_article_data).x4_specialAttributes as *mut itLinkHookshotAttributes;
     let mut pos: Vec3 = *(&raw const it_803B8650 as *const Vec3);
     let mut last_link: *mut ItemLink = null_mut();
@@ -498,6 +499,7 @@ pub unsafe fn it_802A2B10(arg0: *mut Item_GObj) {
 
 pub unsafe fn it_802A2BA4(arg0: *mut Fighter_GObj, arg1: *mut Vec3, arg2: f32, arg3: i32) -> *mut Item_GObj {
     melee_core::ct!("it_802A2BA4");
+    melee_core::referee_native!(it_802A2BA4, [R(arg0, "HSD_GObj"), P(arg1, 12), F(arg2), I(arg3)], p, it_802A2BA4(arg0, arg1, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     let fp = (*arg0).user_data as *mut Fighter;
     let mut spawn_item: SpawnItem = core::mem::zeroed();
     if !link_fighter_compare(fp) {

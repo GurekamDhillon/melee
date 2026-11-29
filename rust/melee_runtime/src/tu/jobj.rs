@@ -531,7 +531,11 @@ pub unsafe fn HSD_JObjSetDPtclCallback(cb: Option<unsafe extern "C" fn(i32, i32,
 
 /// Raw-pointer entry points over the native bridge above (callers hold game `HSD_JObj*`).
 /// `HSD_JObjSetupMatrix` (jobj.h inline): rebuild the matrix when dirty.
-pub unsafe fn HSD_JObjSetupMatrix(j: *mut HSD_JObj) { melee_core::ct!("HSD_JObjSetupMatrix"); native_setup(j) }
+pub unsafe fn HSD_JObjSetupMatrix(j: *mut HSD_JObj) {
+    melee_core::ct!("HSD_JObjSetupMatrix");
+    melee_core::referee_native!(HSD_JObjSetupMatrix, [R(j, "HSD_JObj")], v, HSD_JObjSetupMatrix(j)); // referee: entry hook (gen_entry_hooks.py)
+    native_setup(j)
+}
 /// `HSD_JObjRemoveAll` on a raw tree.
 pub unsafe fn HSD_JObjRemoveAll_ptr(j: *mut HSD_JObj) { melee_core::ct!("HSD_JObjRemoveAll_ptr"); native_remove_all(j) }
 /// `HSD_JObjRemove` on a raw JObj: unlink it from its tree and drop its reference.

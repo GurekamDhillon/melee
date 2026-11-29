@@ -79,6 +79,7 @@ pub unsafe extern "C" fn grDynamicAttr_801CA0F8(
 ) -> *mut grDynamicAttr_UnkStruct {
     core::hint::black_box(0xB39C0721u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("grDynamicAttr_801CA0F8");
+    melee_core::referee_native!(grDynamicAttr_801CA0F8, [I(arg0), P(v, 12), I(floor_id), F(f), I(arg3)], p, grDynamicAttr_801CA0F8(arg0, v, floor_id, f, arg3)); // referee: entry hook (gen_entry_hooks.py)
     // HSD_ASSERT(55, floor_id != GC_Id_None)
     if floor_id as i32 == GC_Id_None {
         panic!("grdynamicattr.c:55 floor_id!=GC_Id_None");

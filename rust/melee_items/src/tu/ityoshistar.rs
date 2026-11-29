@@ -135,6 +135,7 @@ unsafe fn itReflectItemAndUpdateRotation(gobj: *mut Item_GObj) -> bool {
 pub unsafe extern "C" fn it_802B2FC8(parent: *mut HSD_GObj, pos: *mut Vec3, dir: f32) -> *mut Item_GObj {
     core::hint::black_box(0x2041F3B9u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B2FC8");
+    melee_core::referee_native!(it_802B2FC8, [R(parent, "HSD_GObj"), P(pos, 12), F(dir)], p, it_802B2FC8(parent, pos, dir)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
 
     spawn.kind = It_Kind_Yoshi_Star;

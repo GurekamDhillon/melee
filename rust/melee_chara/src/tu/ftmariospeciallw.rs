@@ -90,6 +90,7 @@ pub unsafe extern "C" fn cb_updateRot(g: *mut HSD_GObj) {
 /// `updateRot` (static): reset the Tornado spin on being hit.
 pub fn updateRot(gobj: *mut HSD_GObj) {
     melee_core::ct!("updateRot");
+    melee_core::referee_native!(updateRot, [R(gobj, "HSD_GObj")], v, updateRot(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { ext::ftPartSetRotX(fpp(gobj), 0, 0.0) }
 }
 
@@ -133,6 +134,7 @@ pub fn doStartMotion(gobj: *mut HSD_GObj) {
 
 pub fn ftMr_SpecialLw_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMr_SpecialLw_Enter");
+    melee_core::referee_native!(ftMr_SpecialLw_Enter, [R(gobj, "HSD_GObj")], v, ftMr_SpecialLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let sa = (*fp).dat_attrs as *const ftMario_DatAttrs;
@@ -148,6 +150,7 @@ pub fn ftMr_SpecialLw_Enter(gobj: *mut HSD_GObj) {
 
 pub fn ftMr_SpecialAirLw_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMr_SpecialAirLw_Enter");
+    melee_core::referee_native!(ftMr_SpecialAirLw_Enter, [R(gobj, "HSD_GObj")], v, ftMr_SpecialAirLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let sa = (*fp).dat_attrs as *const ftMario_DatAttrs;
@@ -260,6 +263,7 @@ pub fn ftMr_SpecialAirLw_Phys(gobj: *mut HSD_GObj) {
 /// `doColl` (static): tilt the model to the floor normal while the Tornado is on it.
 pub fn doColl(gobj: *mut HSD_GObj) {
     melee_core::ct!("doColl");
+    melee_core::referee_native!(doColl, [R(gobj, "HSD_GObj")], v, doColl(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).cmd_vars[3] != 0 && (*fp).mv.mr.SpecialLw.isUnkColl != 0 {

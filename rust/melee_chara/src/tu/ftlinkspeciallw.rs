@@ -55,6 +55,7 @@ pub(crate) fn ftCheckThrowB0(fp: &mut Fighter) -> bool {
 
 /// `updateBomb` (static): a held bomb (or its sibling kind) is re-thrown through ftCo_800957F4.
 fn updateBomb(gobj: *mut HSD_GObj, msid: i32) -> bool {
+    melee_core::referee_native!(updateBomb, [R(gobj, "HSD_GObj"), I(msid)], i, updateBomb(gobj, msid)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).item_gobj.is_null() {
@@ -71,6 +72,7 @@ fn updateBomb(gobj: *mut HSD_GObj, msid: i32) -> bool {
 /// `spawnBomb` (static): the script's throw_flags_b0 pulse creates the bomb in the hand.
 pub fn spawnBomb(gobj: *mut HSD_GObj) {
     melee_core::ct!("spawnBomb");
+    melee_core::referee_native!(spawnBomb, [R(gobj, "HSD_GObj")], v, spawnBomb(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = (*fp).dat_attrs as *const ftLk_DatAttrs;
@@ -101,6 +103,7 @@ pub unsafe extern "C" fn cb_spawnBomb(g: *mut HSD_GObj) {
 
 /// `doEnter` (static).
 fn doEnter(gobj: *mut HSD_GObj, msid0: i32, msid1: i32) {
+    melee_core::referee_native!(doEnter, [R(gobj, "HSD_GObj"), I(msid0), I(msid1)], v, doEnter(gobj, msid0, msid1)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !updateBomb(gobj, msid0) {
@@ -114,16 +117,19 @@ fn doEnter(gobj: *mut HSD_GObj, msid0: i32, msid1: i32) {
 
 pub fn ftLk_SpecialLw_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLk_SpecialLw_Enter");
+    melee_core::referee_native!(ftLk_SpecialLw_Enter, [R(gobj, "HSD_GObj")], v, ftLk_SpecialLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     doEnter(gobj, 108, ftLk_MS_SpecialLw as i32);
 }
 
 pub fn ftLk_SpecialAirLw_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLk_SpecialAirLw_Enter");
+    melee_core::referee_native!(ftLk_SpecialAirLw_Enter, [R(gobj, "HSD_GObj")], v, ftLk_SpecialAirLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     doEnter(gobj, 112, ftLk_MS_SpecialAirLw as i32);
 }
 
 /// `doAnim` (static): run `cb` when the animation ends.
 fn doAnim(gobj: *mut HSD_GObj, cb: fn(*mut HSD_GObj)) {
+    melee_core::referee_native!(doAnim, [R(gobj, "HSD_GObj"), R(cb as *mut u8, "")], v, doAnim(gobj, cb)); // referee: entry hook (gen_entry_hooks.py)
     if st::ftAnim_IsFramesRemaining(gobj) == 0 {
         cb(gobj);
     }

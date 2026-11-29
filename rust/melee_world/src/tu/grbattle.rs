@@ -234,6 +234,7 @@ pub unsafe extern "C" fn grBattle_OnStart() {
 
 pub unsafe fn grBattle_80219D84(gobj_id: i32) -> *mut Ground_GObj {
     melee_core::ct!("grBattle_80219D84");
+    melee_core::referee_native!(grBattle_80219D84, [I(gobj_id)], p, grBattle_80219D84(gobj_id)); // referee: entry hook (gen_entry_hooks.py)
     let callbacks: *mut StageCallbacks = &mut grNBa_StageCallbacks[gobj_id as usize];
     let gobj = ext::Ground_GetStageGObj(gobj_id);
 

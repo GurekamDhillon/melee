@@ -257,6 +257,7 @@ unsafe fn HSD_JObjMtxIsDirty(jobj: *mut HSD_JObj) -> bool {
 /// `HSD_JObjSetMtxDirty` (macro).
 #[inline(always)]
 unsafe fn HSD_JObjSetMtxDirty(jobj: *mut HSD_JObj) {
+    melee_core::referee_native!(HSD_JObjSetMtxDirty, [R(jobj, "HSD_JObj")], v, HSD_JObjSetMtxDirty(jobj)); // referee: entry hook (gen_entry_hooks.py)
     if !jobj.is_null() && !HSD_JObjMtxIsDirty(jobj) {
         ext::HSD_JObjSetMtxDirtySub(jobj);
     }
@@ -342,6 +343,7 @@ unsafe fn jobj_of(gobj: *mut HSD_GObj) -> *mut HSD_JObj {
 pub unsafe extern "C" fn it_8027B5B0(kind: ItemKind, pos: *mut Vec3, jobj: *mut HSD_JObj, vel: *mut Vec3, use_init: i32) -> *mut HSD_GObj {
     core::hint::black_box(0xCA3CA0B5u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8027B5B0");
+    melee_core::referee_native!(it_8027B5B0, [I(kind), P(pos, 12), R(jobj, "HSD_JObj"), P(vel, 12), I(use_init)], p, it_8027B5B0(kind, pos, jobj, vel, use_init)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
     let mut sp20: Vec3 = core::mem::zeroed();
     let gobj: *mut HSD_GObj;
@@ -946,6 +948,7 @@ pub unsafe extern "C" fn it_8027CBFC(item_gobj: *mut HSD_GObj) -> f32 {
 pub unsafe extern "C" fn it_8027CC88(item_gobj_arg: *mut HSD_GObj) -> *mut HSD_GObj {
     core::hint::black_box(0x49F65A30u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_8027CC88");
+    melee_core::referee_native!(it_8027CC88, [R(item_gobj_arg, "HSD_GObj")], p, it_8027CC88(item_gobj_arg)); // referee: entry hook (gen_entry_hooks.py)
     let mut temp_r3: i32;
     let mut temp_r3_2: i32;
     let mut var_r30: i32;

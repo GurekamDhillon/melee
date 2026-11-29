@@ -64,6 +64,7 @@ const coll_mf: u32 = (Ft_MF_KeepGfx
 /// `onAccessory4` (static): spawn the spin effect once, then clear the callback.
 pub fn onAccessory4(gobj: *mut HSD_GObj) {
     melee_core::ct!("onAccessory4");
+    melee_core::referee_native!(onAccessory4, [R(gobj, "HSD_GObj")], v, onAccessory4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let jobj0 = part_joint(fp, FtPart_TransN);
@@ -97,6 +98,7 @@ pub unsafe extern "C" fn cb_onAccessory4(g: *mut HSD_GObj) {
 
 pub fn ftLk_SpecialAirHi_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLk_SpecialAirHi_Enter");
+    melee_core::referee_native!(ftLk_SpecialAirHi_Enter, [R(gobj, "HSD_GObj")], v, ftLk_SpecialAirHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let a = da(fp);
@@ -133,6 +135,7 @@ pub fn ftLk_SpecialAirHi_Phys(gobj: *mut HSD_GObj) {
 
 /// `doColl` (static): fall off the ground into the air spin, keeping the animation frame.
 fn doColl(gobj: *mut HSD_GObj) {
+    melee_core::referee_native!(doColl, [R(gobj, "HSD_GObj")], v, doColl(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_8007D60C(&mut *fp);
@@ -161,12 +164,14 @@ pub fn ftLk_SpecialAirHi_Coll(gobj: *mut HSD_GObj) {
 
 pub fn ftLk_SpecialHi_ProcessPartLThumbNb(gobj: *mut HSD_GObj) -> Fighter_Part {
     melee_core::ct!("ftLk_SpecialHi_ProcessPartLThumbNb");
+    melee_core::referee_native!(ftLk_SpecialHi_ProcessPartLThumbNb, [R(gobj, "HSD_GObj")], i, ftLk_SpecialHi_ProcessPartLThumbNb(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { fh::ftparts_get_bone_index(&*fpp(gobj), FtPart_LThumbNb as i32) as Fighter_Part }
 }
 
 /// `ftLk_SpecialHi_GetPosWithAdjustedY(gobj, pos)`: the fighter-only body is `chars::ftLink`'s.
 pub fn ftLk_SpecialHi_GetPosWithAdjustedY(gobj: *mut HSD_GObj, pos: &mut Vec3) {
     melee_core::ct!("ftLk_SpecialHi_GetPosWithAdjustedY");
+    melee_core::referee_native!(ftLk_SpecialHi_GetPosWithAdjustedY, [R(gobj, "HSD_GObj"), P(pos as *const _ as *const u8, 12)], v, ftLk_SpecialHi_GetPosWithAdjustedY(gobj, pos)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         crate::chars::ftLink::ftlinkspecialhi::ftLk_SpecialHi_GetPosWithAdjustedY(&*fpp(gobj), pos);
     }
@@ -174,6 +179,7 @@ pub fn ftLk_SpecialHi_GetPosWithAdjustedY(gobj: *mut HSD_GObj, pos: &mut Vec3) {
 
 pub fn ftLk_SpecialHi_GetFv4(gobj: *mut HSD_GObj) -> i32 {
     melee_core::ct!("ftLk_SpecialHi_GetFv4");
+    melee_core::referee_native!(ftLk_SpecialHi_GetFv4, [R(gobj, "HSD_GObj")], i, ftLk_SpecialHi_GetFv4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { (*fpp(gobj)).u.lk.x4 }
 }
 
@@ -189,6 +195,7 @@ pub fn ftLk_SpecialHi_Anim(gobj: *mut HSD_GObj) {
 /// `ftLk_SpecialHi_Enter` (src/melee/ft/kinds/ftLink/ftlinkspecialhi.c).
 pub fn ftLk_SpecialHi_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLk_SpecialHi_Enter");
+    melee_core::referee_native!(ftLk_SpecialHi_Enter, [R(gobj, "HSD_GObj")], v, ftLk_SpecialHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::Fighter_ChangeMotionState(gobj, 356 /* ftLk_MS_SpecialHi */, 0x0u32 /* Ft_MF_None */, 0.0_f32, 1.0_f32, 0.0_f32, core::ptr::null_mut());

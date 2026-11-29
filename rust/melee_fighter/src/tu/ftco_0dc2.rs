@@ -37,6 +37,7 @@ fn jobj(g: G) -> *mut HSD_JObj {
 /// `ftCo_800DC284`: enter CaptureDamageHi.
 pub fn ftco_800dc284(g: G) {
     melee_core::ct!("ftco_800dc284");
+    melee_core::referee_native!(ftCo_800DC284, [R(g, "HSD_GObj")], v, ftco_800dc284(g)); // referee: entry hook (gen_entry_hooks.py)
     ext::Fighter_ChangeMotionState(g, ftCo_MS_CaptureDamageHi as i32, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());
     fp(g).mv.co.capturedamage.x4 = 0.0;
     ext::fn_800DB5D8(g);
@@ -67,12 +68,14 @@ pub fn ftco_capturedamagehi_coll(g: G) {
 /// `fn_800DC384` (HSD_GObjEvent).
 pub unsafe extern "C" fn fn_800dc384(g: *mut HSD_GObj) {
     melee_core::ct!("fn_800dc384");
+    melee_core::referee_native!(fn_800DC384, [R(g, "HSD_GObj")], v, fn_800dc384(g)); // referee: entry hook (gen_entry_hooks.py)
     fn_800dc404(g);
 }
 
 /// `ftCo_800DC3A4`: enter CaptureDamageLw.
 pub fn ftco_800dc3a4(g: G) {
     melee_core::ct!("ftco_800dc3a4");
+    melee_core::referee_native!(ftCo_800DC3A4, [R(g, "HSD_GObj")], v, ftco_800dc3a4(g)); // referee: entry hook (gen_entry_hooks.py)
     ext::Fighter_ChangeMotionState(g, ftCo_MS_CaptureDamageLw as i32, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());
     fp(g).mv.co.capturedamage.x4 = 0.0;
     ext::fn_800DB5D8(g);
@@ -81,6 +84,7 @@ pub fn ftco_800dc3a4(g: G) {
 /// `fn_800DC404`: switch to CaptureDamageLw keeping the frame.
 pub fn fn_800dc404(g: G) {
     melee_core::ct!("fn_800dc404");
+    melee_core::referee_native!(fn_800DC404, [R(g, "HSD_GObj")], v, fn_800dc404(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     ext::Fighter_ChangeMotionState(g, ftCo_MS_CaptureDamageLw as i32, Ft_MF_UpdateCmd, f.cur_anim_frame, 1.0, 0.0, core::ptr::null_mut());
     ext::fn_800DB5D8(g);
@@ -127,5 +131,6 @@ pub fn ftco_capturedamagelw_coll(g: G) {
 /// `fn_800DC624` (HSD_GObjEvent).
 pub unsafe extern "C" fn fn_800dc624(g: *mut HSD_GObj) {
     melee_core::ct!("fn_800dc624");
+    melee_core::referee_native!(fn_800DC624, [R(g, "HSD_GObj")], v, fn_800dc624(g)); // referee: entry hook (gen_entry_hooks.py)
     to_hi(g);
 }

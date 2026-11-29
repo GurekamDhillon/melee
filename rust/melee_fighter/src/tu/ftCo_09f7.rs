@@ -40,6 +40,7 @@ unsafe fn floor_angle(fp: &Fighter) -> f32 {
 /// `ftCo_8009F834(gobj, gfx_id, part, use_common_bone_id, destroy_on_state_change, offset, range, unused)`.
 pub unsafe fn ftCo_8009F834(gobj: G, arg1: i32, mut part: i32, arg3: i32, arg4: i32, arg5: *const Vec3, arg6: *const Vec3, _arg7: f32) {
     melee_core::ct!("ftCo_8009F834");
+    melee_core::referee_native!(ftCo_8009F834, [R(gobj, "HSD_GObj"), I(arg1), I(part), I(arg3), I(arg4), P(arg5, 12), P(arg6, 12), F(_arg7)], v, ftCo_8009F834(gobj, arg1, part, arg3, arg4, arg5, arg6, _arg7)); // referee: entry hook (gen_entry_hooks.py)
     let gfx_id = arg1;
     let fp = &mut *((*gobj).user_data as *mut Fighter);
     if arg4 != 0 {
@@ -143,6 +144,7 @@ pub unsafe fn ftCo_8009F834(gobj: G, arg1: i32, mut part: i32, arg3: i32, arg4: 
 /// `ftCo_800A0098`: the default command-script setup.
 pub unsafe fn ftCo_800A0098(fp: *mut Fighter) {
     melee_core::ct!("ftCo_800A0098");
+    melee_core::referee_native!(ftCo_800A0098, [R(fp, "Fighter")], v, ftCo_800A0098(fp)); // referee: entry hook (gen_entry_hooks.py)
     use crate::tu::ftcmdscript::{ftCo_800B463C, ftCo_800B46B8};
     ftCo_800B46B8(fp, 0x80, 0);
     ftCo_800B46B8(fp, 0x81, 0);

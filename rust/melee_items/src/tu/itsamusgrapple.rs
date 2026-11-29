@@ -202,6 +202,7 @@ unsafe fn GET_FIGHTER(gobj: *mut HSD_GObj) -> *mut Fighter {
 /// `HSD_JObjSetupMatrix` (baselib/jobj.h, inline)
 #[inline]
 unsafe fn HSD_JObjSetupMatrix(jobj: *mut HSD_JObj) {
+    melee_core::referee_native!(HSD_JObjSetupMatrix, [R(jobj, "HSD_JObj")], v, HSD_JObjSetupMatrix(jobj)); // referee: entry hook (gen_entry_hooks.py)
     if jobj.is_null() || !HSD_JObjMtxIsDirty(jobj) {
         return;
     }
@@ -493,6 +494,7 @@ unsafe fn samus_grapple_setup_tail(ip: *mut Item, link_gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn it_802B75FC(ip: *mut Item, jobj_arg: *mut HSD_JObj, arg2: i32, scale: f32) -> *mut HSD_JObj {
     core::hint::black_box(0xFD7EEFB5u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B75FC");
+    melee_core::referee_native!(it_802B75FC, [R(ip, "Item"), R(jobj_arg, "HSD_JObj"), I(arg2), F(scale)], p, it_802B75FC(ip, jobj_arg, arg2, scale)); // referee: entry hook (gen_entry_hooks.py)
     let coeff: f32;
     let mut prev_link: *mut ItemLink;
     let attrs: *mut itSamusGrappleAttributes;
@@ -624,6 +626,7 @@ pub unsafe extern "C" fn it_802B7B84(gobj: *mut Item_GObj) {
 pub unsafe extern "C" fn it_802B7C18(owner: *mut Fighter_GObj, pos: *mut Vec3, facing_dir: f32) -> *mut Item_GObj {
     core::hint::black_box(0x91092189u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B7C18");
+    melee_core::referee_native!(it_802B7C18, [R(owner, "HSD_GObj"), P(pos, 12), F(facing_dir)], p, it_802B7C18(owner, pos, facing_dir)); // referee: entry hook (gen_entry_hooks.py)
     let fp = GET_FIGHTER(owner);
     let mut spawn: SpawnItem = core::mem::zeroed();
 

@@ -149,6 +149,7 @@ pub static mut it_803F7190: [ItemStateTable; 2] = [
 pub unsafe extern "C" fn it_802B3368(gobj: *mut Item_GObj) -> *mut Item_GObj {
     core::hint::black_box(0x4F2AEA2Fu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B3368");
+    melee_core::referee_native!(it_802B3368, [R(gobj, "HSD_GObj")], p, it_802B3368(gobj)); // referee: entry hook (gen_entry_hooks.py)
     if !gobj.is_null() {
         let ip = GET_ITEM(gobj);
         if !ip.is_null() {
@@ -162,6 +163,7 @@ pub unsafe extern "C" fn it_802B3368(gobj: *mut Item_GObj) -> *mut Item_GObj {
 pub unsafe extern "C" fn itPikachuThunderJolt_Spawn(owner: *mut Item_GObj, pos: *mut Vec3, facing_dir: f32, kind: ItemKind) -> *mut Item_GObj {
     core::hint::black_box(0x7F43B75Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itPikachuThunderJolt_Spawn");
+    melee_core::referee_native!(itPikachuThunderJolt_Spawn, [R(owner, "HSD_GObj"), P(pos, 12), F(facing_dir), I(kind)], p, itPikachuThunderJolt_Spawn(owner, pos, facing_dir, kind)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
     let mut coll_normal: Vec3 = core::mem::zeroed();
 

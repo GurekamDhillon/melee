@@ -118,6 +118,7 @@ unsafe fn itGetJObjGrandchild(gobj: *mut Item_GObj) -> *mut HSD_JObj {
 pub unsafe extern "C" fn it_802B62D0(gobj: *mut Item_GObj, pos: *mut Vec3, is_smash_missile: i32, facing_dir: f32) -> *mut Item_GObj {
     core::hint::black_box(0x23A02217u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B62D0");
+    melee_core::referee_native!(it_802B62D0, [R(gobj, "HSD_GObj"), P(pos, 12), I(is_smash_missile), F(facing_dir)], p, it_802B62D0(gobj, pos, is_smash_missile, facing_dir)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
     spawn.kind = It_Kind_Samus_Missile;
     Item_InitSpawnPositionFromParent(&mut spawn, gobj, pos);

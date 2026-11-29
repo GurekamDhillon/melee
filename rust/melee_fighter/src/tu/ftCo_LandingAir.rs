@@ -42,6 +42,7 @@ pub mod ext {
 
 pub fn ftCo_LandingAir_EnterWithLag(g: G) {
     melee_core::ct!("ftCo_LandingAir_EnterWithLag");
+    melee_core::referee_native!(ftCo_LandingAir_EnterWithLag, [R(g, "HSD_GObj")], v, ftCo_LandingAir_EnterWithLag(g)); // referee: entry hook (gen_entry_hooks.py)
     // `lag` is uninitialised in the C when the motion matches no case (then msid stays None and
     // the value only reaches the telemetry call); 0 here.
     let mut lag: f32 = 0.0;
@@ -86,6 +87,7 @@ pub fn ftCo_LandingAir_EnterWithLag(g: G) {
 
 pub fn ftCo_LandingAir_EnterWithMsidLag(g: G, msid: i32, lag: f32) {
     melee_core::ct!("ftCo_LandingAir_EnterWithMsidLag");
+    melee_core::referee_native!(ftCo_LandingAir_EnterWithMsidLag, [R(g, "HSD_GObj"), I(msid), F(lag)], v, ftCo_LandingAir_EnterWithMsidLag(g, msid, lag)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftCommon_8007D7FC(fp(g));
     ext::Fighter_ChangeMotionState(g, msid, Ft_MF_None as u32, 0.0, 1.0, 0.0, core::ptr::null_mut());
     let r = (ext::ftAnim_8006F484(g) + 0.1f32) / lag;

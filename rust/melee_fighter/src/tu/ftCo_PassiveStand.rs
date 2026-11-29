@@ -44,6 +44,7 @@ pub mod ext {
 
 pub fn ftCo_80098928(g: G) -> bool {
     melee_core::ct!("ftCo_80098928");
+    melee_core::referee_native!(ftCo_80098928, [R(g, "HSD_GObj")], i, ftCo_80098928(g)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ftCo_800986B0(g) {
         let f = fp(g);
         let x = f.input.lstick[0].x;
@@ -59,6 +60,7 @@ pub fn ftCo_80098928(g: G) -> bool {
 
 pub fn ftCo_800989D4(g: G, msid: i32) {
     melee_core::ct!("ftCo_800989D4");
+    melee_core::referee_native!(ftCo_800989D4, [R(g, "HSD_GObj"), I(msid)], v, ftCo_800989D4(g, msid)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.ground_or_air == GA_Air {
         ext::ftCommon_8007D7FC(f);

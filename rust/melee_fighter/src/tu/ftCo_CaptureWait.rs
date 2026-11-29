@@ -82,12 +82,14 @@ fn yoshi_hurtbox(g: G) {
 /// `fn_800DB5D8`.
 pub fn fn_800DB5D8(g: G) {
     melee_core::ct!("fn_800DB5D8");
+    melee_core::referee_native!(fn_800DB5D8, [R(g, "HSD_GObj")], v, fn_800DB5D8(g)); // referee: entry hook (gen_entry_hooks.py)
     yoshi_hurtbox(g);
 }
 
 /// `fn_800DB6C8`: enter CaptureWait (Hi from CapturePulledHi, else Lw); kind-specific cleanup.
 pub fn fn_800DB6C8(g: G) {
     melee_core::ct!("fn_800DB6C8");
+    melee_core::referee_native!(fn_800DB6C8, [R(g, "HSD_GObj")], v, fn_800DB6C8(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let vf = fp(f.victim_gobj);
     if f.motion_id == ftCo_MS_CapturePulledHi as i32 {
@@ -126,6 +128,7 @@ pub fn fn_800DB790(g: G) {
 /// `fn_800DB8A4`.
 pub fn fn_800DB8A4(g: G) {
     melee_core::ct!("fn_800DB8A4");
+    melee_core::referee_native!(fn_800DB8A4, [R(g, "HSD_GObj")], v, fn_800DB8A4(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     unsafe { f.mv.co.capturewait.x0 = (f.mv.co.capturewait.x0 as f64 + 1.0) as f32 };
     f.grab_timer -= cd().grab_timer_decrement;
@@ -187,6 +190,7 @@ pub fn ftCo_CaptureWaitHi_Coll(g: G) {
 /// `fn_800DBAC4`.
 pub unsafe extern "C" fn fn_800DBAC4(g: G) {
     melee_core::ct!("fn_800DBAC4");
+    melee_core::referee_native!(fn_800DBAC4, [R(g, "HSD_GObj")], v, fn_800DBAC4(g)); // referee: entry hook (gen_entry_hooks.py)
     fn_800DBBF8(g);
 }
 
@@ -203,6 +207,7 @@ pub fn fn_800DBAE4(g: G) {
 /// `fn_800DBBF8`: landed while held -> CaptureWaitLw.
 pub fn fn_800DBBF8(g: G) {
     melee_core::ct!("fn_800DBBF8");
+    melee_core::referee_native!(fn_800DBBF8, [R(g, "HSD_GObj")], v, fn_800DBBF8(g)); // referee: entry hook (gen_entry_hooks.py)
     let before = fp(g);
     ext::ftCommon_8007D7FC(before);
     ext::Fighter_ChangeMotionState(g, ftCo_MS_CaptureWaitLw as i32, Ft_MF_UpdateCmd as u32, before.cur_anim_frame, 1.0, 0.0, core::ptr::null_mut());
@@ -257,12 +262,14 @@ pub fn ftCo_CaptureWaitLw_Coll(g: G) {
 /// `fn_800DBED4`.
 pub unsafe extern "C" fn fn_800DBED4(g: G) {
     melee_core::ct!("fn_800DBED4");
+    melee_core::referee_native!(fn_800DBED4, [R(g, "HSD_GObj")], v, fn_800DBED4(g)); // referee: entry hook (gen_entry_hooks.py)
     to_air(g);
 }
 
 /// `fn_800DC014`: X/Y early in the hold buffers a jump-out.
 pub fn fn_800DC014(g: G) {
     melee_core::ct!("fn_800DC014");
+    melee_core::referee_native!(fn_800DC014, [R(g, "HSD_GObj")], v, fn_800DC014(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     unsafe {
         if f.mv.co.capturewait.x0 < cd().x3AC && f.input.pressed_buttons as u32 & HSD_PAD_XY != 0 {
@@ -274,5 +281,6 @@ pub fn fn_800DC014(g: G) {
 /// `fn_800DC044`: stick up past the tap-jump threshold.
 pub fn fn_800DC044(g: G) -> bool {
     melee_core::ct!("fn_800DC044");
+    melee_core::referee_native!(fn_800DC044, [R(g, "HSD_GObj")], i, fn_800DC044(g)); // referee: entry hook (gen_entry_hooks.py)
     fp(g).input.lstick[0].y >= cd().tap_jump_threshold
 }

@@ -260,17 +260,61 @@ fn kirby_hat_parts(f: &mut Fighter, kind: FighterKind, dyn_idx: usize, line: u32
     }
 }
 
-pub fn ftCo_8009D074(f: &mut Fighter) { melee_core::ct!("ftCo_8009D074"); kirby_hat(f, Ft_Kind_Koopa, 2, 135) }
-pub fn ftCo_8009D18C(f: &mut Fighter) { melee_core::ct!("ftCo_8009D18C"); kirby_hat(f, Ft_Kind_Zelda, 2, 167) }
-pub fn ftCo_8009D2A4(f: &mut Fighter) { melee_core::ct!("ftCo_8009D2A4"); kirby_hat(f, Ft_Kind_Nana, 2, 199) }
-pub fn ftCo_8009D3BC(f: &mut Fighter) { melee_core::ct!("ftCo_8009D3BC"); kirby_hat(f, Ft_Kind_Falco, 2, 232) }
-pub fn ftCo_8009D4D4(f: &mut Fighter) { melee_core::ct!("ftCo_8009D4D4"); kirby_hat(f, Ft_Kind_Kirby, 1, 265) }
-pub fn ftCo_8009D5EC(f: &mut Fighter) { melee_core::ct!("ftCo_8009D5EC"); kirby_hat(f, Ft_Kind_Mars, 0, 298) }
-pub fn ftCo_8009D704(f: &mut Fighter) { melee_core::ct!("ftCo_8009D704"); kirby_hat(f, Ft_Kind_Link, 2, 331) }
-pub fn ftCo_8009D81C(f: &mut Fighter) { melee_core::ct!("ftCo_8009D81C"); kirby_hat_parts(f, Ft_Kind_Yoshi, 3, 364) }
-pub fn ftCo_8009D920(f: &mut Fighter) { melee_core::ct!("ftCo_8009D920"); kirby_hat(f, Ft_Kind_Luigi, 1, 388) }
-pub fn ftCo_8009DA38(f: &mut Fighter) { melee_core::ct!("ftCo_8009DA38"); kirby_hat(f, Ft_Kind_Ganon, 1, 421) }
-pub fn ftCo_8009DB50(f: &mut Fighter) { melee_core::ct!("ftCo_8009DB50"); kirby_hat_parts(f, Ft_Kind_Purin, 4, 455) }
+pub fn ftCo_8009D074(f: &mut Fighter) {
+    melee_core::ct!("ftCo_8009D074");
+    melee_core::referee_native!(ftCo_8009D074, [R(f as *const _ as *mut u8, "Fighter")], v, ftCo_8009D074(f)); // referee: entry hook (gen_entry_hooks.py)
+    kirby_hat(f, Ft_Kind_Koopa, 2, 135)
+}
+pub fn ftCo_8009D18C(f: &mut Fighter) {
+    melee_core::ct!("ftCo_8009D18C");
+    melee_core::referee_native!(ftCo_8009D18C, [R(f as *const _ as *mut u8, "Fighter")], v, ftCo_8009D18C(f)); // referee: entry hook (gen_entry_hooks.py)
+    kirby_hat(f, Ft_Kind_Zelda, 2, 167)
+}
+pub fn ftCo_8009D2A4(f: &mut Fighter) {
+    melee_core::ct!("ftCo_8009D2A4");
+    melee_core::referee_native!(ftCo_8009D2A4, [R(f as *const _ as *mut u8, "Fighter")], v, ftCo_8009D2A4(f)); // referee: entry hook (gen_entry_hooks.py)
+    kirby_hat(f, Ft_Kind_Nana, 2, 199)
+}
+pub fn ftCo_8009D3BC(f: &mut Fighter) {
+    melee_core::ct!("ftCo_8009D3BC");
+    melee_core::referee_native!(ftCo_8009D3BC, [R(f as *const _ as *mut u8, "Fighter")], v, ftCo_8009D3BC(f)); // referee: entry hook (gen_entry_hooks.py)
+    kirby_hat(f, Ft_Kind_Falco, 2, 232)
+}
+pub fn ftCo_8009D4D4(f: &mut Fighter) {
+    melee_core::ct!("ftCo_8009D4D4");
+    melee_core::referee_native!(ftCo_8009D4D4, [R(f as *const _ as *mut u8, "Fighter")], v, ftCo_8009D4D4(f)); // referee: entry hook (gen_entry_hooks.py)
+    kirby_hat(f, Ft_Kind_Kirby, 1, 265)
+}
+pub fn ftCo_8009D5EC(f: &mut Fighter) {
+    melee_core::ct!("ftCo_8009D5EC");
+    melee_core::referee_native!(ftCo_8009D5EC, [R(f as *const _ as *mut u8, "Fighter")], v, ftCo_8009D5EC(f)); // referee: entry hook (gen_entry_hooks.py)
+    kirby_hat(f, Ft_Kind_Mars, 0, 298)
+}
+pub fn ftCo_8009D704(f: &mut Fighter) {
+    melee_core::ct!("ftCo_8009D704");
+    melee_core::referee_native!(ftCo_8009D704, [R(f as *const _ as *mut u8, "Fighter")], v, ftCo_8009D704(f)); // referee: entry hook (gen_entry_hooks.py)
+    kirby_hat(f, Ft_Kind_Link, 2, 331)
+}
+pub fn ftCo_8009D81C(f: &mut Fighter) {
+    melee_core::ct!("ftCo_8009D81C");
+    melee_core::referee_native!(ftCo_8009D81C, [R(f as *const _ as *mut u8, "Fighter")], v, ftCo_8009D81C(f)); // referee: entry hook (gen_entry_hooks.py)
+    kirby_hat_parts(f, Ft_Kind_Yoshi, 3, 364)
+}
+pub fn ftCo_8009D920(f: &mut Fighter) {
+    melee_core::ct!("ftCo_8009D920");
+    melee_core::referee_native!(ftCo_8009D920, [R(f as *const _ as *mut u8, "Fighter")], v, ftCo_8009D920(f)); // referee: entry hook (gen_entry_hooks.py)
+    kirby_hat(f, Ft_Kind_Luigi, 1, 388)
+}
+pub fn ftCo_8009DA38(f: &mut Fighter) {
+    melee_core::ct!("ftCo_8009DA38");
+    melee_core::referee_native!(ftCo_8009DA38, [R(f as *const _ as *mut u8, "Fighter")], v, ftCo_8009DA38(f)); // referee: entry hook (gen_entry_hooks.py)
+    kirby_hat(f, Ft_Kind_Ganon, 1, 421)
+}
+pub fn ftCo_8009DB50(f: &mut Fighter) {
+    melee_core::ct!("ftCo_8009DB50");
+    melee_core::referee_native!(ftCo_8009DB50, [R(f as *const _ as *mut u8, "Fighter")], v, ftCo_8009DB50(f)); // referee: entry hook (gen_entry_hooks.py)
+    kirby_hat_parts(f, Ft_Kind_Purin, 4, 455)
+}
 
 /// `ftCo_8009DC54`: Jigglypuff costume 2/3 accessory dynamics (sets 1..2).
 pub fn ftCo_8009DC54(f: &mut Fighter) {
@@ -420,6 +464,7 @@ pub fn ftCo_8009E140(f: &mut Fighter, arg1: i32) {
 /// `ftCo_8009E1D4` (static): find `arg2` in tree `arg0`, return the node at the same place in `arg1`.
 pub fn ftCo_8009E1D4(a0: *mut HSD_JObj, a1: *mut HSD_JObj, a2: *mut HSD_JObj) -> *mut HSD_JObj {
     melee_core::ct!("ftCo_8009E1D4");
+    melee_core::referee_native!(ftCo_8009E1D4, [R(a0, "HSD_JObj"), R(a1, "HSD_JObj"), R(a2, "HSD_JObj")], p, ftCo_8009E1D4(a0, a1, a2)); // referee: entry hook (gen_entry_hooks.py)
     if a0 == a2 {
         return a1;
     }

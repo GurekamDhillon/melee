@@ -55,6 +55,7 @@ pub mod ext {
 /// Left/right wall reflect.
 pub fn ftCo_800C15F4(g: G) -> bool {
     melee_core::ct!("ftCo_800C15F4");
+    melee_core::referee_native!(ftCo_800C15F4, [R(g, "HSD_GObj")], i, ftCo_800C15F4(g)); // referee: entry hook (gen_entry_hooks.py)
     let threshold = cd().x1B0;
     let kb_vel_x = fp(g).x8c_kb_vel.x;
     if kb_vel_x < -threshold
@@ -87,6 +88,7 @@ pub fn ftCo_800C15F4(g: G) -> bool {
 /// Ceiling reflect.
 pub fn ftCo_800C1718(g: G) -> bool {
     melee_core::ct!("ftCo_800C1718");
+    melee_core::referee_native!(ftCo_800C1718, [R(g, "HSD_GObj")], i, ftCo_800C1718(g)); // referee: entry hook (gen_entry_hooks.py)
     if fp(g).x8c_kb_vel.y > cd().x1B0
         && fp(g).coll_data.env_flags & Collide_CeilingHug != 0
         && unsafe { fp(g).mv.co.damage.x19 } != ftCo_Surface_Ceiling as u8
@@ -109,6 +111,7 @@ fn ftCo_800C1718_inline(g: G) -> bool {
 /// Wall check, then ceiling check.
 pub fn ftCo_800C17CC(g: G) -> bool {
     melee_core::ct!("ftCo_800C17CC");
+    melee_core::referee_native!(ftCo_800C17CC, [R(g, "HSD_GObj")], i, ftCo_800C17CC(g)); // referee: entry hook (gen_entry_hooks.py)
     if ftCo_800C15F4(g) {
         return true;
     }
@@ -117,6 +120,7 @@ pub fn ftCo_800C17CC(g: G) -> bool {
 
 pub fn ftCo_800C18A8(g: G, msid: i32, normal: &Vec3, offset: &Vec3) {
     melee_core::ct!("ftCo_800C18A8");
+    melee_core::referee_native!(ftCo_800C18A8, [R(g, "HSD_GObj"), I(msid), P(normal as *const _ as *const u8, 12), P(offset as *const _ as *const u8, 12)], v, ftCo_800C18A8(g, msid, normal, offset)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let mut vec0 = Vec3 { x: f.cur_pos.x + offset.x, y: f.cur_pos.y + offset.y, z: f.cur_pos.z + offset.z };
     let mut param = ext::atan2f(-normal.x, normal.y);

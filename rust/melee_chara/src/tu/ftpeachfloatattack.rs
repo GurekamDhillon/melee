@@ -107,6 +107,7 @@ unsafe fn ftCheckThrowB3(fp: *mut Fighter) -> bool {
 
 pub fn ftPe_8011BE80(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftPe_8011BE80");
+    melee_core::referee_native!(ftPe_8011BE80, [R(gobj, "HSD_GObj")], i, ftPe_8011BE80(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if ((*fp).input.pressed_buttons & HSD_PAD_A as u32) != 0 || ext::ftCo_800DF478(fp) {
@@ -127,6 +128,7 @@ pub fn ftPe_8011BE80(gobj: *mut HSD_GObj) -> bool {
 
 /// `ftPe_8011BF34` (static).
 fn ftPe_8011BF34(gobj: *mut HSD_GObj) {
+    melee_core::referee_native!(ftPe_8011BF34, [R(gobj, "HSD_GObj")], v, ftPe_8011BF34(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let msid = ext::ftCo_AttackAir_GetMsidFromCStick(fp);

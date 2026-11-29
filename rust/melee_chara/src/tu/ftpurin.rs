@@ -285,6 +285,7 @@ pub fn ftPr_Init_8013C494(gobj: G) {
 
 pub fn ftPr_Init_UnkMtxFunc0(gobj: G, arg1: i32, vmtx: *mut [f32; 4]) {
     melee_core::ct!("ftPr_Init_UnkMtxFunc0");
+    melee_core::referee_native!(ftPr_Init_UnkMtxFunc0, [R(gobj, "HSD_GObj"), I(arg1), P(vmtx, 48)], v, ftPr_Init_UnkMtxFunc0(gobj, arg1, vmtx)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.pr.x223C.is_null() && (*fp).x2225_b2() != 0 {
@@ -320,6 +321,7 @@ pub fn ftPr_Init_UnkIntBoolFunc0(fp: *mut Fighter, arg1: i32, arg2: i32) {
 /// Returns the hat joint, or (a correctness hack in the C) the gobj itself when there is none.
 pub fn ftPr_Init_UnkMotionStates6(gobj: G) -> *mut HSD_JObj {
     melee_core::ct!("ftPr_Init_UnkMotionStates6");
+    melee_core::referee_native!(ftPr_Init_UnkMotionStates6, [R(gobj, "HSD_GObj")], p, ftPr_Init_UnkMotionStates6(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.pr.x223C.is_null() {

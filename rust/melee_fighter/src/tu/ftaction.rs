@@ -31,9 +31,17 @@ pub static mut CURRENT_S_LINK: u8 = 1;
 type G = *mut HSD_GObj;
 
 /// `ftAction_8007296C`: `NEXT_CMD` only.
-pub fn ftAction_8007296C(g: G, cmd: &mut CommandInfo) { melee_core::ct!("ftAction_8007296C"); crate::ftaction::ftaction_8007296c(g, cmd) }
+pub fn ftAction_8007296C(g: G, cmd: &mut CommandInfo) {
+    melee_core::ct!("ftAction_8007296C");
+    melee_core::referee_native!(ftAction_8007296C, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_8007296C(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
+    crate::ftaction::ftaction_8007296c(g, cmd)
+}
 /// `ftAction_80072E24`: `SKIP_CMD(cmd, 3)`.
-pub fn ftAction_80072E24(g: G, cmd: &mut CommandInfo) { melee_core::ct!("ftAction_80072E24"); crate::ftaction::ftaction_80072e24(g, cmd) }
+pub fn ftAction_80072E24(g: G, cmd: &mut CommandInfo) {
+    melee_core::ct!("ftAction_80072E24");
+    melee_core::referee_native!(ftAction_80072E24, [R(g, "HSD_GObj"), R(cmd as *const _ as *mut u8, "CommandInfo")], v, ftAction_80072E24(g, cmd)); // referee: entry hook (gen_entry_hooks.py)
+    crate::ftaction::ftaction_80072e24(g, cmd)
+}
 pub type FtCmd = fn(G, &mut CommandInfo);
 
 /// `F32_MAX`.

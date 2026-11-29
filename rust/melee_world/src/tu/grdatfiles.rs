@@ -215,6 +215,7 @@ pub unsafe fn grDatFiles_801C6288() {
 /// External linkage under TARGET_PC (an m-ex stage blob calls it by address).
 pub unsafe fn grDatFiles_801C62B4() -> *mut UnkArchiveStruct {
     melee_core::ct!("grDatFiles_801C62B4");
+    melee_core::referee_native!(grDatFiles_801C62B4, [], p, grDatFiles_801C62B4()); // referee: entry hook (gen_entry_hooks.py)
     let mut i = 0;
     while i < 4 {
         if grDatFiles_8049EE10[i].unk0.is_null() {
@@ -228,6 +229,7 @@ pub unsafe fn grDatFiles_801C62B4() -> *mut UnkArchiveStruct {
 
 pub unsafe fn grDatFiles_GetArchive() -> *mut UnkArchiveStruct {
     melee_core::ct!("grDatFiles_GetArchive");
+    melee_core::referee_native!(grDatFiles_GetArchive, [], p, grDatFiles_GetArchive()); // referee: entry hook (gen_entry_hooks.py)
     let slot = ext::ScriptGame_StageSlotArchive(0);
     if !slot.is_null() {
         return slot;
@@ -237,6 +239,7 @@ pub unsafe fn grDatFiles_GetArchive() -> *mut UnkArchiveStruct {
 
 pub unsafe fn grDatFiles_801C6330(arg0: s32) -> *mut UnkArchiveStruct {
     melee_core::ct!("grDatFiles_801C6330");
+    melee_core::referee_native!(grDatFiles_801C6330, [I(arg0)], p, grDatFiles_801C6330(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let slot_archive = ext::ScriptGame_StageSlotArchive(arg0);
     if !slot_archive.is_null() {
         return slot_archive;

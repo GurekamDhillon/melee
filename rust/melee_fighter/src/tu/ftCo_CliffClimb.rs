@@ -75,6 +75,7 @@ fn abs_c(x: f32) -> f32 {
 
 pub fn ftCo_8009AA0C(g: G) -> bool {
     melee_core::ct!("ftCo_8009AA0C");
+    melee_core::referee_native!(ftCo_8009AA0C, [R(g, "HSD_GObj")], i, ftCo_8009AA0C(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if abs_c(f.input.lstick[0].x) >= cd().x494 || abs_c(f.input.lstick[0].y) >= cd().x494 {
         let x = f.input.lstick[0].x;
@@ -93,6 +94,7 @@ pub fn ftCo_8009AA0C(g: G) -> bool {
 /// static `ftCo_8009AAFC`.
 pub fn ftCo_8009AAFC(g: G, arg1: bool, stick_x: f32, angle: f32) -> bool {
     melee_core::ct!("ftCo_8009AAFC");
+    melee_core::referee_native!(ftCo_8009AAFC, [R(g, "HSD_GObj"), I(arg1), F(stick_x), F(angle)], i, ftCo_8009AAFC(g, arg1, stick_x, angle)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let c = cd();
     if angle > c.x20_radians || (angle > -c.x20_radians && stick_x * f.facing_dir >= 0.0) {
@@ -113,6 +115,7 @@ pub fn ftCo_8009AAFC(g: G, arg1: bool, stick_x: f32, angle: f32) -> bool {
 /// static `ftCo_8009AB9C`.
 pub fn ftCo_8009AB9C(g: G) {
     melee_core::ct!("ftCo_8009AB9C");
+    melee_core::referee_native!(ftCo_8009AB9C, [R(g, "HSD_GObj")], v, ftCo_8009AB9C(g)); // referee: entry hook (gen_entry_hooks.py)
     let msid = if fp(g).dmg.x1830_percent < cd().x488 as f32 { ftCo_MS_CliffClimbQuick } else { ftCo_MS_CliffClimbSlow };
     ftCo_Cliff_EnterState(g, msid as i32);
     fp(g).set_x221D_b5(1);

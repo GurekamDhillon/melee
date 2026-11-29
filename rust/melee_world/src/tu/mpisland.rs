@@ -212,6 +212,7 @@ pub unsafe fn mpIsland_8005A728() {
 /// `mpIsland_8005AB54`
 pub unsafe fn mpIsland_8005AB54(mut surface_idx: i32) -> *mut mpIsland {
     melee_core::ct!("mpIsland_8005AB54");
+    melee_core::referee_native!(mpIsland_8005AB54, [I(surface_idx)], p, mpIsland_8005AB54(surface_idx)); // referee: entry hook (gen_entry_hooks.py)
     if super::mplib::mpLib_80054ED8(surface_idx) != 0 {
         let mut v2: *mut CollLine = super::mplib::mpGetGroundCollLine();
         let mut done: i32 = 0;
@@ -251,6 +252,7 @@ pub unsafe fn mpIsland_8005AB54(mut surface_idx: i32) -> *mut mpIsland {
 /// `mpIsland_8005AC14`
 pub unsafe fn mpIsland_8005AC14(mut arg0: *mut Vec, mut arg1: f32) -> *mut mpIsland {
     melee_core::ct!("mpIsland_8005AC14");
+    melee_core::referee_native!(mpIsland_8005AC14, [P(arg0, 12), F(arg1)], p, mpIsland_8005AC14(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut i: i32 = 0;
     if super::mplib::mpCheckFloor((*arg0).x, (*arg0).y, (*arg0).x, (*arg0).y + arg1, 0.0f32, null_mut(), core::ptr::addr_of_mut!(i) as *mut i32, null_mut(), null_mut(), (-1_i32), (-1_i32), (-1_i32), None, null_mut()) != 0 {
         return mpIsland_8005AB54(i);

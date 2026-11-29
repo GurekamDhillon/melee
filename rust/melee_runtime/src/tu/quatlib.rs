@@ -61,6 +61,7 @@ unsafe fn wq(q: *mut Quaternion, v: Q) {
 /// `MatToQuat(m, q)`.
 pub unsafe fn MatToQuat(m: *mut [f32; 4], q: *mut Quaternion) -> i32 {
     melee_core::ct!("MatToQuat");
+    melee_core::referee_native!(MatToQuat, [P(m, 48), P(q, 16)], i, MatToQuat(m, q)); // referee: entry hook (gen_entry_hooks.py)
     wq(q, crate::quatlib::mat_to_quat(&*(m as *const Mtx)));
     0
 }

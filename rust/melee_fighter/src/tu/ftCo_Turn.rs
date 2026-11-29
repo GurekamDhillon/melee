@@ -67,12 +67,14 @@ macro_rules! ret_if { ($g:expr; $($n:ident),*) => { $( if ext::$n($g) { return; 
 
 pub fn ftCo_800C97A8(g: G) -> bool {
     melee_core::ct!("ftCo_800C97A8");
+    melee_core::referee_native!(ftCo_800C97A8, [R(g, "HSD_GObj")], i, ftCo_800C97A8(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     f.input.lstick[0].x * f.facing_dir <= cd().x34
 }
 
 pub fn ftCo_Turn_CheckInput(g: G) -> bool {
     melee_core::ct!("ftCo_Turn_CheckInput");
+    melee_core::referee_native!(ftCo_Turn_CheckInput, [R(g, "HSD_GObj")], i, ftCo_Turn_CheckInput(g)); // referee: entry hook (gen_entry_hooks.py)
     if ftCo_800C97A8(g) {
         ftCo_Turn_Enter_Basic(g);
         return true;
@@ -82,6 +84,7 @@ pub fn ftCo_Turn_CheckInput(g: G) -> bool {
 
 pub fn ftCo_Turn_Enter(g: G, msid: i32, flags: u32, arg3: f32, frames_to_turn: f32, anim_start: f32) {
     melee_core::ct!("ftCo_Turn_Enter");
+    melee_core::referee_native!(ftCo_Turn_Enter, [R(g, "HSD_GObj"), I(msid), I(flags), F(arg3), F(frames_to_turn), F(anim_start)], v, ftCo_Turn_Enter(g, msid, flags, arg3, frames_to_turn, anim_start)); // referee: entry hook (gen_entry_hooks.py)
     // mod host site (hooks-v1 0x800C9840, melee_core::modhook): one None check when no mod hooks it
     melee_core::mod_hook!(0x800C9840, [melee_core::modhook::Arg::Fighter(g as _), melee_core::modhook::Arg::I32(msid as i32), melee_core::modhook::Arg::I32(flags as i32), melee_core::modhook::Arg::F32(arg3), melee_core::modhook::Arg::F32(frames_to_turn), melee_core::modhook::Arg::F32(anim_start)], ftCo_Turn_Enter__orig(g, msid, flags, arg3, frames_to_turn, anim_start));
     #[allow(unused_unsafe)] unsafe { ftCo_Turn_Enter__orig(g, msid, flags, arg3, frames_to_turn, anim_start) }
@@ -103,12 +106,14 @@ fn ftCo_Turn_Enter__orig(g: G, msid: i32, flags: u32, arg3: f32, frames_to_turn:
 
 pub fn ftCo_Turn_Enter_Basic(g: G) {
     melee_core::ct!("ftCo_Turn_Enter_Basic");
+    melee_core::referee_native!(ftCo_Turn_Enter_Basic, [R(g, "HSD_GObj")], v, ftCo_Turn_Enter_Basic(g)); // referee: entry hook (gen_entry_hooks.py)
     let frames = fp(g).co_attrs.standing_turn_frames;
     ftCo_Turn_Enter(g, ftCo_MS_Turn as i32, Ft_MF_None, 0.0, frames, 0.0);
 }
 
 pub fn ftCo_Turn_Anim_Inner(g: G) {
     melee_core::ct!("ftCo_Turn_Anim_Inner");
+    melee_core::referee_native!(ftCo_Turn_Anim_Inner, [R(g, "HSD_GObj")], v, ftCo_Turn_Anim_Inner(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let t = unsafe { &mut f.mv.co.turn };
     if t.frames_to_turn > 0.0 {
@@ -282,6 +287,7 @@ pub fn ftCo_Turn_Coll(g: G) {
 
 pub fn fn_800C9C2C(g: G) -> bool {
     melee_core::ct!("fn_800C9C2C");
+    melee_core::referee_native!(fn_800C9C2C, [R(g, "HSD_GObj")], i, fn_800C9C2C(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let fa = unsafe { f.mv.co.turn.facing_after };
     if f.input.lstick[0].x * fa >= cd().dash_smash_stick_threshold && (f.active_timer.lstick.x as i32) < cd().dash_smash_window {
@@ -293,6 +299,7 @@ pub fn fn_800C9C2C(g: G) -> bool {
 
 pub fn ftCo_Turn_Enter_Smash(g: G) {
     melee_core::ct!("ftCo_Turn_Enter_Smash");
+    melee_core::referee_native!(ftCo_Turn_Enter_Smash, [R(g, "HSD_GObj")], v, ftCo_Turn_Enter_Smash(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let facing = f.facing_dir;
     let neg = -f.facing_dir;

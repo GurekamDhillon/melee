@@ -165,6 +165,7 @@ pub unsafe fn HSD_JObjClearFlagsAll(jobj: *mut HSD_JObj, flags: u32) {
 
 pub unsafe fn HSD_JObjGetDObj(jobj: *mut HSD_JObj) -> *mut HSD_DObj {
     melee_core::ct!("HSD_JObjGetDObj");
+    melee_core::referee_native!(HSD_JObjGetDObj, [R(jobj, "HSD_JObj")], p, HSD_JObjGetDObj(jobj)); // referee: entry hook (gen_entry_hooks.py)
     if jobj.is_null() || !union_type_dobj(jobj) {
         return null_mut();
     }
@@ -392,6 +393,7 @@ pub unsafe fn HSD_JObjAnim(jobj: *mut HSD_JObj) {
 }
 
 unsafe fn JObjAnimAll(jobj: *mut HSD_JObj) {
+    melee_core::referee_native!(JObjAnimAll, [R(jobj, "HSD_JObj")], v, JObjAnimAll(jobj)); // referee: entry hook (gen_entry_hooks.py)
     if jobj.is_null() {
         return;
     }

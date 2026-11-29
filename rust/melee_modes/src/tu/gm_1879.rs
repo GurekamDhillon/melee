@@ -104,6 +104,7 @@ unsafe fn fn_80187AB4_LoadAnim(jobj: *mut HSD_JObj, data: &mut gm_1832_804736C0_
 
 pub unsafe extern "C" fn fn_80187910(arg0: *mut HSD_GObj) {
     melee_core::ct!("fn_80187910");
+    melee_core::referee_native!(fn_80187910, [R(arg0, "HSD_GObj")], v, fn_80187910(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let mut sp10 = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     let data = &mut lbl_804736C0;
     let cobj = (*arg0).hsd_obj as *mut HSD_CObj;
@@ -138,6 +139,7 @@ pub unsafe extern "C" fn fn_80187910(arg0: *mut HSD_GObj) {
 
 pub unsafe extern "C" fn fn_80187AB4(gobj: *mut HSD_GObj) {
     melee_core::ct!("fn_80187AB4");
+    melee_core::referee_native!(fn_80187AB4, [R(gobj, "HSD_GObj")], v, fn_80187AB4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let data = &mut lbl_804736C0;
     let jobj = (*gobj).hsd_obj as *mut HSD_JObj;
     let state = data.anim_state() as i32;
@@ -176,6 +178,7 @@ pub unsafe extern "C" fn fn_80187AB4(gobj: *mut HSD_GObj) {
 
 pub unsafe extern "C" fn fn_80187C9C(gobj: *mut HSD_GObj, arg1: isize) {
     melee_core::ct!("fn_80187C9C");
+    melee_core::referee_native!(fn_80187C9C, [R(gobj, "HSD_GObj"), I(arg1)], v, fn_80187C9C(gobj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     ext::GXSetZMode(0, GX_NEVER as i32, 0);
     ext::HSD_GObj_JObjCallback(gobj, arg1);
     ext::HSD_StateInvalidate(0x40);
@@ -193,6 +196,7 @@ unsafe fn prompt_anim(data: &gm_1832_804736C0_t, jobj: *mut HSD_JObj, anim_state
 
 pub unsafe extern "C" fn fn_80187CF4(gobj: *mut HSD_GObj) {
     melee_core::ct!("fn_80187CF4");
+    melee_core::referee_native!(fn_80187CF4, [R(gobj, "HSD_GObj")], v, fn_80187CF4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let data = &mut lbl_804736C0;
     let jobj = (*gobj).hsd_obj as *mut HSD_JObj;
     let state = data.state2() as i32;
@@ -387,6 +391,7 @@ pub unsafe fn gm_Scene_IntroNormal_OnLeave(_arg0: *mut c_void) {
 
 pub fn gm_Scene_IntroNormal_OnFrame() {
     melee_core::ct!("gm_Scene_IntroNormal_OnFrame");
+    melee_core::referee_native!(gm_Scene_IntroNormal_OnFrame, [], v, gm_Scene_IntroNormal_OnFrame()); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if lbl_804736C0.done() != 0 {
             ext::gm_801A4B60();
@@ -396,6 +401,7 @@ pub fn gm_Scene_IntroNormal_OnFrame() {
 
 pub unsafe fn gm_801883C0() -> f32 {
     melee_core::ct!("gm_801883C0");
+    melee_core::referee_native!(gm_801883C0, [], f, gm_801883C0()); // referee: entry hook (gen_entry_hooks.py)
     let gobj = lbl_804736C0.x8;
     let cobj: *mut HSD_CObj;
     if !gobj.is_null() {
@@ -419,6 +425,7 @@ pub unsafe fn gm_801883C0() -> f32 {
 
 pub fn gm_8018841C() -> bool {
     melee_core::ct!("gm_8018841C");
+    melee_core::referee_native!(gm_8018841C, [], i, gm_8018841C()); // referee: entry hook (gen_entry_hooks.py)
     ext::gm_GetCurrentGameMode() as i32 == GM_TRAINING as i32
 }
 

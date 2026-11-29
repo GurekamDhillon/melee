@@ -137,6 +137,7 @@ fn ftCheckThrowB3(fp: &mut Fighter) -> bool {
 /// C `bool`: this player has used the taunt and the stage's transmission is ready.
 pub fn ftFx_AppealS_CheckIfUsed(fp: *mut Fighter) -> bool {
     melee_core::ct!("ftFx_AppealS_CheckIfUsed");
+    melee_core::referee_native!(ftFx_AppealS_CheckIfUsed, [R(fp, "Fighter")], i, ftFx_AppealS_CheckIfUsed(fp)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let attack_count = ext::Player_GetActionStats((*fp).player_idx as i32);
         ext::pl_800386D8(attack_count, FTFOX_APPEALS_ATTACKID) != 0 && ext::grCorneria_801E2D14()
@@ -158,6 +159,7 @@ pub fn ftFox_CheckAppealSCount() -> bool {
 /// C `bool`: start the taunt when Fox / Falco is on Corneria and nobody used it yet.
 pub fn ftFx_AppealS_CheckInput(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftFx_AppealS_CheckInput");
+    melee_core::referee_native!(ftFx_AppealS_CheckInput, [R(gobj, "HSD_GObj")], i, ftFx_AppealS_CheckInput(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let ft_kind = ftGetTemplateKind(&*fp);
@@ -183,6 +185,7 @@ pub fn ftFox_AppealS_GetLR(x1: f32, x2: f32) -> bool {
 
 pub fn ftFx_AppealS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_AppealS_Enter");
+    melee_core::referee_native!(ftFx_AppealS_Enter, [R(gobj, "HSD_GObj")], v, ftFx_AppealS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).mv.fx.AppealS.animCount = 0;
@@ -257,6 +260,7 @@ pub fn ftFx_AppealS_Coll(gobj: *mut HSD_GObj) {
 /// Fox & Falco's Special Taunt OnTakeDamage / OnDeath callback (static).
 pub fn ftFx_AppealS_OnTakeDamage(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_AppealS_OnTakeDamage");
+    melee_core::referee_native!(ftFx_AppealS_OnTakeDamage, [R(gobj, "HSD_GObj")], v, ftFx_AppealS_OnTakeDamage(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         ext::grCorneria_801E2AF4();

@@ -53,6 +53,7 @@ fn inlineA0(f: &Fighter) -> bool {
 
 pub fn ftCo_Down_CheckInput(g: G) -> bool {
     melee_core::ct!("ftCo_Down_CheckInput");
+    melee_core::referee_native!(ftCo_Down_CheckInput, [R(g, "HSD_GObj")], i, ftCo_Down_CheckInput(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let stick_x = if ext::ftCo_800DF678(f) {
         f.input.cstick[0].x
@@ -76,6 +77,7 @@ pub fn ftCo_Down_CheckInput(g: G) -> bool {
 /// static `ftCo_80098324`.
 pub fn ftCo_80098324(g: G, msid: i32) {
     melee_core::ct!("ftCo_80098324");
+    melee_core::referee_native!(ftCo_80098324, [R(g, "HSD_GObj"), I(msid)], v, ftCo_80098324(g, msid)); // referee: entry hook (gen_entry_hooks.py)
     ext::Fighter_ChangeMotionState(g, msid, Ft_MF_None as u32, 0.0, 1.0, 0.0, core::ptr::null_mut());
     ext::ftAnim_8006EBA4(g);
     ext::ftCommon_SetGroundedKnockbackIfLanded(fp(g));
@@ -107,6 +109,7 @@ fn inlineB0(f: &Fighter) -> bool {
 
 pub fn ftCo_80098400(g: G) -> bool {
     melee_core::ct!("ftCo_80098400");
+    melee_core::referee_native!(ftCo_80098400, [R(g, "HSD_GObj")], i, ftCo_80098400(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if inlineB0(f) || ext::ftCo_800DF644(f) {
         let msid = if f.motion_id == ftCo_MS_DownBoundU as _ { ftCo_MS_DownAttackU } else { ftCo_MS_DownAttackD };

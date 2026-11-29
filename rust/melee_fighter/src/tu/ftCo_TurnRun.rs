@@ -56,6 +56,7 @@ pub mod ext {
 
 pub fn fn_800C9CEC(g: G) -> bool {
     melee_core::ct!("fn_800C9CEC");
+    melee_core::referee_native!(fn_800C9CEC, [R(g, "HSD_GObj")], i, fn_800C9CEC(g)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ScriptGame_CapsActionAllowed(fp(g), 4) == 0 {
         return false;
     }
@@ -70,6 +71,7 @@ pub fn fn_800C9CEC(g: G) -> bool {
 
 pub fn fn_800C9D40(g: G) -> bool {
     melee_core::ct!("fn_800C9D40");
+    melee_core::referee_native!(fn_800C9D40, [R(g, "HSD_GObj")], i, fn_800C9D40(g)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ScriptGame_CapsActionAllowed(fp(g), 4) == 0 {
         return false;
     }
@@ -83,6 +85,7 @@ pub fn fn_800C9D40(g: G) -> bool {
 
 pub fn ftCo_TurnRun_Enter(g: G, anim_start: f32) {
     melee_core::ct!("ftCo_TurnRun_Enter");
+    melee_core::referee_native!(ftCo_TurnRun_Enter, [R(g, "HSD_GObj"), F(anim_start)], v, ftCo_TurnRun_Enter(g, anim_start)); // referee: entry hook (gen_entry_hooks.py)
     // mod host site (hooks-v1 0x800C9D94, melee_core::modhook): one None check when no mod hooks it
     melee_core::mod_hook!(0x800C9D94, [melee_core::modhook::Arg::Fighter(g as _), melee_core::modhook::Arg::F32(anim_start)], ftCo_TurnRun_Enter__orig(g, anim_start));
     #[allow(unused_unsafe)] unsafe { ftCo_TurnRun_Enter__orig(g, anim_start) }

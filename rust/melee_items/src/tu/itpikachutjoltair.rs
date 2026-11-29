@@ -134,6 +134,7 @@ pub static mut it_803F71D8: [ItemStateTable; 1] = [
 pub unsafe extern "C" fn it_802B3EFC(gobj: *mut Item_GObj) -> *mut Item_GObj {
     core::hint::black_box(0x88939FC5u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B3EFC");
+    melee_core::referee_native!(it_802B3EFC, [R(gobj, "HSD_GObj")], p, it_802B3EFC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     if !gobj.is_null() {
         let ip = GET_ITEM(gobj);
         if !ip.is_null() {
@@ -199,6 +200,7 @@ pub unsafe extern "C" fn it_802B3F88(gobj: *mut Item_GObj, pos: *mut Vec3, coll:
 pub unsafe extern "C" fn it_802B4224(owner: *mut HSD_GObj, gobj: *mut Item_GObj, pos: *mut Vec3, kind: i32, facing_dir: f32) -> *mut Item_GObj {
     core::hint::black_box(0xB8BD5C2Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802B4224");
+    melee_core::referee_native!(it_802B4224, [R(owner, "HSD_GObj"), R(gobj, "HSD_GObj"), P(pos, 12), I(kind), F(facing_dir)], p, it_802B4224(owner, gobj, pos, kind, facing_dir)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
 
     spawn.kind = kind;

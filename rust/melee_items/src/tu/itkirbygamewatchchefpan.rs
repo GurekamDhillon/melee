@@ -111,6 +111,7 @@ pub static it_803F7958: [ItemStateTable; 1] = [ItemStateTable {
 pub unsafe extern "C" fn it_802C74D8(parent: *mut HSD_GObj, pos: *mut Vec3, part: Fighter_Part, dir: f32) -> *mut Item_GObj {
     core::hint::black_box(0xA33EE9D1u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C74D8");
+    melee_core::referee_native!(it_802C74D8, [R(parent, "HSD_GObj"), P(pos, 12), I(part), F(dir)], p, it_802C74D8(parent, pos, part, dir)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawn: SpawnItem = core::mem::zeroed();
 
     spawn.kind = It_Kind_Kirby_GameWatchChefPan;

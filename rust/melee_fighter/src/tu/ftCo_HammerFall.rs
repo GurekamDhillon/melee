@@ -52,6 +52,7 @@ const HSD_PAD_AB: u32 = (HSD_PAD_A | HSD_PAD_B) as u32;
 
 pub fn ftCo_800C5CD4(g: G) -> bool {
     melee_core::ct!("ftCo_800C5CD4");
+    melee_core::referee_native!(ftCo_800C5CD4, [R(g, "HSD_GObj")], i, ftCo_800C5CD4(g)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ftCo_800C5240(g) && fp(g).input.pressed_buttons & HSD_PAD_AB != 0 {
         ftCo_800C5D34(g);
         return true;
@@ -61,6 +62,7 @@ pub fn ftCo_800C5CD4(g: G) -> bool {
 
 pub fn ftCo_800C5D34(g: G) {
     melee_core::ct!("ftCo_800C5D34");
+    melee_core::referee_native!(ftCo_800C5D34, [R(g, "HSD_GObj")], v, ftCo_800C5D34(g)); // referee: entry hook (gen_entry_hooks.py)
     let flags = ext::ftCo_800C54C4(fp(g));
     let start = ext::ftCo_800C548C(fp(g));
     ext::Fighter_ChangeMotionState(g, ftCo_MS_HammerFall as i32, flags, start, 1.0, 0.0, core::ptr::null_mut());
@@ -87,6 +89,7 @@ fn inline_a0(g: G) {
 
 pub fn ftCo_800C5DDC(g: G) -> bool {
     melee_core::ct!("ftCo_800C5DDC");
+    melee_core::referee_native!(ftCo_800C5DDC, [R(g, "HSD_GObj")], i, ftCo_800C5DDC(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.x2338.y != 0
         && f.input.pressed_buttons & HSD_PAD_A as u32 != 0

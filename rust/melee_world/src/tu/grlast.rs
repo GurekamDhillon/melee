@@ -386,6 +386,7 @@ pub unsafe extern "C" fn grLast_OnStart() {
 
 pub unsafe fn grLast_8021A7F4(id: i32) -> *mut HSD_GObj {
     melee_core::ct!("grLast_8021A7F4");
+    melee_core::referee_native!(grLast_8021A7F4, [I(id)], p, grLast_8021A7F4(id)); // referee: entry hook (gen_entry_hooks.py)
     let cb: *mut StageCallbacks = &mut grLast_StageCallbacks[id as usize];
     let gobj = ext::Ground_GetStageGObj(id);
     if !gobj.is_null() {

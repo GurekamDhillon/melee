@@ -99,6 +99,7 @@ pub unsafe extern "C" fn itMewtwoDisable_Logic67_SpawnMewtwoDisable(
 ) -> *mut Item_GObj {
     core::hint::black_box(0x5C096C9Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itMewtwoDisable_Logic67_SpawnMewtwoDisable");
+    melee_core::referee_native!(itMewtwoDisable_Logic67_SpawnMewtwoDisable, [R(fighter_gobj, "HSD_GObj"), P(offset, 12), F(facing_dir)], p, itMewtwoDisable_Logic67_SpawnMewtwoDisable(fighter_gobj, offset, facing_dir)); // referee: entry hook (gen_entry_hooks.py)
     let mut spawnitem: SpawnItem = core::mem::zeroed();
 
     spawnitem.kind = It_Kind_Mewtwo_Disable;

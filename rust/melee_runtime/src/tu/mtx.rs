@@ -65,8 +65,16 @@ pub unsafe fn HSD_MtxAlloc() -> *mut c_void {
 pub unsafe fn HSD_MtxFree(v: *mut c_void) { melee_core::ct!("HSD_MtxFree"); if !v.is_null() { ext::HSD_ObjFree(addr_of_mut!(HSD_Mtx_804C233C), v); } }
 pub unsafe fn HSD_VecGetAllocData() -> *mut HSD_ObjAllocData { melee_core::ct!("HSD_VecGetAllocData"); addr_of_mut!(HSD_Mtx_804C2310) }
 pub unsafe fn HSD_MtxGetAllocData() -> *mut HSD_ObjAllocData { melee_core::ct!("HSD_MtxGetAllocData"); addr_of_mut!(HSD_Mtx_804C233C) }
-pub unsafe fn HSD_VecInitAllocData() { melee_core::ct!("HSD_VecInitAllocData"); ext::HSD_ObjAllocInit(HSD_VecGetAllocData(), core::mem::size_of::<Vec3>() as u32, 4); }
-pub unsafe fn HSD_MtxInitAllocData() { melee_core::ct!("HSD_MtxInitAllocData"); ext::HSD_ObjAllocInit(HSD_MtxGetAllocData(), core::mem::size_of::<Mtx>() as u32, 4); }
+pub unsafe fn HSD_VecInitAllocData() {
+    melee_core::ct!("HSD_VecInitAllocData");
+    melee_core::referee_native!(HSD_VecInitAllocData, [], v, HSD_VecInitAllocData()); // referee: entry hook (gen_entry_hooks.py)
+    ext::HSD_ObjAllocInit(HSD_VecGetAllocData(), core::mem::size_of::<Vec3>() as u32, 4);
+}
+pub unsafe fn HSD_MtxInitAllocData() {
+    melee_core::ct!("HSD_MtxInitAllocData");
+    melee_core::referee_native!(HSD_MtxInitAllocData, [], v, HSD_MtxInitAllocData()); // referee: entry hook (gen_entry_hooks.py)
+    ext::HSD_ObjAllocInit(HSD_MtxGetAllocData(), core::mem::size_of::<Mtx>() as u32, 4);
+}
 
 #[allow(non_snake_case, unused_imports, clippy::missing_safety_doc)]
 pub mod cnames {
@@ -118,12 +126,14 @@ unsafe fn v3(p: *const melee_types::Vec) -> crate::mtx::Vec3 {
 /// `HSD_MkRotationMtx(mtx, euler)`: the Euler rotation matrix (translation zero).
 pub unsafe fn HSD_MkRotationMtx(m: *mut [f32; 4], euler: *mut melee_types::Vec) {
     melee_core::ct!("HSD_MkRotationMtx");
+    melee_core::referee_native!(HSD_MkRotationMtx, [P(m, 48), P(euler, 12)], v, HSD_MkRotationMtx(m, euler)); // referee: entry hook (gen_entry_hooks.py)
     m.cast::<Mtx>().write(crate::hsd_mtx::mk_rotation_mtx(&v3(euler)));
 }
 
 /// `HSD_MtxQuat(mtx, q)`.
 pub unsafe fn HSD_MtxQuat(m: *mut [f32; 4], q: *mut melee_types::Quaternion) {
     melee_core::ct!("HSD_MtxQuat");
+    melee_core::referee_native!(HSD_MtxQuat, [P(m, 48), P(q, 16)], v, HSD_MtxQuat(m, q)); // referee: entry hook (gen_entry_hooks.py)
     let q = crate::mtx::Quaternion { x: (*q).x, y: (*q).y, z: (*q).z, w: (*q).w };
     m.cast::<Mtx>().write(crate::hsd_mtx::mtx_quat(&q));
 }
@@ -131,6 +141,7 @@ pub unsafe fn HSD_MtxQuat(m: *mut [f32; 4], q: *mut melee_types::Quaternion) {
 /// `HSD_MtxGetRotation(mtx, euler)`.
 pub unsafe fn HSD_MtxGetRotation(m: *mut [f32; 4], out: *mut melee_types::Vec) {
     melee_core::ct!("HSD_MtxGetRotation");
+    melee_core::referee_native!(HSD_MtxGetRotation, [P(m, 48), P(out, 12)], v, HSD_MtxGetRotation(m, out)); // referee: entry hook (gen_entry_hooks.py)
     let r = crate::hsd_mtx::get_rotation(&rdm(m));
     (*out).x = r.x;
     (*out).y = r.y;
@@ -140,6 +151,7 @@ pub unsafe fn HSD_MtxGetRotation(m: *mut [f32; 4], out: *mut melee_types::Vec) {
 /// `HSD_MtxGetTranslate(mtx, vec)`.
 pub unsafe fn HSD_MtxGetTranslate(m: *mut [f32; 4], out: *mut melee_types::Vec) {
     melee_core::ct!("HSD_MtxGetTranslate");
+    melee_core::referee_native!(HSD_MtxGetTranslate, [P(m, 48), P(out, 12)], v, HSD_MtxGetTranslate(m, out)); // referee: entry hook (gen_entry_hooks.py)
     (*out).x = (*m.add(0))[3];
     (*out).y = (*m.add(1))[3];
     (*out).z = (*m.add(2))[3];
@@ -148,6 +160,7 @@ pub unsafe fn HSD_MtxGetTranslate(m: *mut [f32; 4], out: *mut melee_types::Vec) 
 /// `HSD_MtxInverse(src, dest)`.
 pub unsafe fn HSD_MtxInverse(src: *mut [f32; 4], dest: *mut [f32; 4]) {
     melee_core::ct!("HSD_MtxInverse");
+    melee_core::referee_native!(HSD_MtxInverse, [P(src, 48), P(dest, 48)], v, HSD_MtxInverse(src, dest)); // referee: entry hook (gen_entry_hooks.py)
     let r = crate::hsd_mtx::inverse(&rdm(src));
     dest.cast::<Mtx>().write(r);
 }
@@ -155,6 +168,7 @@ pub unsafe fn HSD_MtxInverse(src: *mut [f32; 4], dest: *mut [f32; 4]) {
 /// `HSD_MtxInverseTranspose(src, dest)`.
 pub unsafe fn HSD_MtxInverseTranspose(src: *mut [f32; 4], dest: *mut [f32; 4]) {
     melee_core::ct!("HSD_MtxInverseTranspose");
+    melee_core::referee_native!(HSD_MtxInverseTranspose, [P(src, 48), P(dest, 48)], v, HSD_MtxInverseTranspose(src, dest)); // referee: entry hook (gen_entry_hooks.py)
     let r = crate::hsd_mtx::inverse_transpose(&rdm(src));
     dest.cast::<Mtx>().write(r);
 }
@@ -162,6 +176,7 @@ pub unsafe fn HSD_MtxInverseTranspose(src: *mut [f32; 4], dest: *mut [f32; 4]) {
 /// `HSD_MtxSRT(mtx, scale, rotate, translate, parent_scale)`.
 pub unsafe fn HSD_MtxSRT(m: *mut [f32; 4], s: *mut melee_types::Vec, r: *mut melee_types::Vec, t: *mut melee_types::Vec, ps: *mut melee_types::Vec) {
     melee_core::ct!("HSD_MtxSRT");
+    melee_core::referee_native!(HSD_MtxSRT, [P(m, 48), P(s, 12), P(r, 12), P(t, 12), P(ps, 12)], v, HSD_MtxSRT(m, s, r, t, ps)); // referee: entry hook (gen_entry_hooks.py)
     let ps = if ps.is_null() { None } else { Some(v3(ps)) };
     m.cast::<Mtx>().write(crate::hsd_mtx::srt(&v3(s), &v3(r), &v3(t), ps.as_ref()));
 }
@@ -169,6 +184,7 @@ pub unsafe fn HSD_MtxSRT(m: *mut [f32; 4], s: *mut melee_types::Vec, r: *mut mel
 /// `HSD_MtxSRTQuat(mtx, scale, quat, translate, parent_scale)`.
 pub unsafe fn HSD_MtxSRTQuat(m: *mut [f32; 4], s: *mut melee_types::Vec, q: *mut melee_types::Quaternion, t: *mut melee_types::Vec, ps: *mut melee_types::Vec) {
     melee_core::ct!("HSD_MtxSRTQuat");
+    melee_core::referee_native!(HSD_MtxSRTQuat, [P(m, 48), P(s, 12), P(q, 16), P(t, 12), P(ps, 12)], v, HSD_MtxSRTQuat(m, s, q, t, ps)); // referee: entry hook (gen_entry_hooks.py)
     let ps = if ps.is_null() { None } else { Some(v3(ps)) };
     let q = crate::mtx::Quaternion { x: (*q).x, y: (*q).y, z: (*q).z, w: (*q).w };
     m.cast::<Mtx>().write(crate::hsd_mtx::srt_quat(&v3(s), &q, &v3(t), ps.as_ref()));
@@ -177,6 +193,7 @@ pub unsafe fn HSD_MtxSRTQuat(m: *mut [f32; 4], s: *mut melee_types::Vec, q: *mut
 /// `HSD_MtxScaledAdd(a, b, dest, s)`: `dest = b + s*a`.
 pub unsafe fn HSD_MtxScaledAdd(a: *mut [f32; 4], b: *mut [f32; 4], dest: *mut [f32; 4], s: f32) {
     melee_core::ct!("HSD_MtxScaledAdd");
+    melee_core::referee_native!(HSD_MtxScaledAdd, [P(a, 48), P(b, 48), P(dest, 48), F(s)], v, HSD_MtxScaledAdd(a, b, dest, s)); // referee: entry hook (gen_entry_hooks.py)
     let r = crate::hsd_mtx::scaled_add(&rdm(a), &rdm(b), s);
     dest.cast::<Mtx>().write(r);
 }

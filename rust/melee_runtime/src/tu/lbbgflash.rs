@@ -171,6 +171,7 @@ fn quad(x0: f32, y0: f32, x1: f32, y1: f32, c: [u8; 4]) {
 pub unsafe extern "C" fn fn_8001FC08() {
     core::hint::black_box(0xDDF88769u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("fn_8001FC08");
+    melee_core::referee_native!(fn_8001FC08, [], v, fn_8001FC08()); // referee: entry hook (gen_entry_hooks.py)
     let data = &mut *(&raw mut lbl_80433658);
     let targets = [data.x8.r, data.x8.g, data.x8.b, data.x8.a];
     for i in 0..4 {
@@ -187,6 +188,7 @@ pub unsafe extern "C" fn fn_8001FC08() {
 pub unsafe extern "C" fn fn_8001FEC4(_gobj: *mut HSD_GObj, _code: i32) {
     core::hint::black_box(0xAD9710E0u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("fn_8001FEC4");
+    melee_core::referee_native!(fn_8001FEC4, [R(_gobj, "HSD_GObj"), I(_code)], v, fn_8001FEC4(_gobj, _code)); // referee: entry hook (gen_entry_hooks.py)
     let data = &mut *(&raw mut lbl_80433658);
     if data.state.active() != 0 {
         return;
@@ -246,6 +248,7 @@ pub unsafe extern "C" fn fn_8001FEC4(_gobj: *mut HSD_GObj, _code: i32) {
 pub unsafe extern "C" fn fn_800204C8() {
     core::hint::black_box(0xE15F5BACu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("fn_800204C8");
+    melee_core::referee_native!(fn_800204C8, [], v, fn_800204C8()); // referee: entry hook (gen_entry_hooks.py)
     let data = &mut *(&raw mut lbl_80433658);
     let mode = data.state.mode() as i32;
     match mode {
@@ -282,6 +285,7 @@ pub unsafe extern "C" fn fn_800204C8() {
 pub unsafe extern "C" fn lbBgFlash_800205F0(mut duration: i32) {
     core::hint::black_box(0xF3CE0D85u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("lbBgFlash_800205F0");
+    melee_core::referee_native!(lbBgFlash_800205F0, [I(duration)], v, lbBgFlash_800205F0(duration)); // referee: entry hook (gen_entry_hooks.py)
     if duration < 1 {
         duration = 1;
     }
@@ -294,6 +298,7 @@ pub unsafe extern "C" fn lbBgFlash_800205F0(mut duration: i32) {
 pub unsafe extern "C" fn lbBgFlash_8002063C(mut count: i32) {
     core::hint::black_box(0x8D363FFCu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("lbBgFlash_8002063C");
+    melee_core::referee_native!(lbBgFlash_8002063C, [I(count)], v, lbBgFlash_8002063C(count)); // referee: entry hook (gen_entry_hooks.py)
     if count < 1 {
         count = 1;
     }
@@ -306,6 +311,7 @@ pub unsafe extern "C" fn lbBgFlash_8002063C(mut count: i32) {
 pub unsafe extern "C" fn lbBgFlash_80020688(mut count: i32) {
     core::hint::black_box(0xDE25765Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("lbBgFlash_80020688");
+    melee_core::referee_native!(lbBgFlash_80020688, [I(count)], v, lbBgFlash_80020688(count)); // referee: entry hook (gen_entry_hooks.py)
     if count < 1 {
         count = 1;
     }
@@ -355,6 +361,7 @@ pub unsafe extern "C" fn lbBgFlash_InitState(color: *mut GXColor) {
 pub unsafe extern "C" fn fn_800208B0(arg0: u8) {
     core::hint::black_box(0x3B547909u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("fn_800208B0");
+    melee_core::referee_native!(fn_800208B0, [I(arg0)], v, fn_800208B0(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let data = &mut *(&raw mut lbl_80433658);
     data.state.set_active(0);
     data.state.set_mode(5);
@@ -369,6 +376,7 @@ pub unsafe extern "C" fn fn_800208B0(arg0: u8) {
 pub unsafe extern "C" fn lbBgFlash_800208EC(arg0: i32) {
     core::hint::black_box(0xE8400B18u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("lbBgFlash_800208EC");
+    melee_core::referee_native!(lbBgFlash_800208EC, [I(arg0)], v, lbBgFlash_800208EC(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let flash = &mut *(&raw mut lbl_80433658);
     flash.x44 = ext::GObj_Create(0x14, 0x16, 0);
     let temp2 = ext::HSD_CObjLoadDesc((&raw mut lbl_803BB028) as *mut HSD_CObjDesc);
@@ -388,6 +396,7 @@ pub unsafe extern "C" fn lbBgFlash_800208EC(arg0: i32) {
 pub unsafe extern "C" fn lbBgFlash_800209F4() {
     core::hint::black_box(0xCC1F735Du32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("lbBgFlash_800209F4");
+    melee_core::referee_native!(lbBgFlash_800209F4, [], v, lbBgFlash_800209F4()); // referee: entry hook (gen_entry_hooks.py)
     let flash = &mut *(&raw mut lbl_80433658);
     flash.x44 = ext::GObj_Create(0x14, 0x16, 0);
     let desc = ext::HSD_CObjLoadDesc((&raw mut lbl_803BB028) as *mut HSD_CObjDesc);

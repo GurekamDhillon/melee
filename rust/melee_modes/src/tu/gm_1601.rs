@@ -557,6 +557,7 @@ unsafe fn gm_MexName(ckind: u8) -> *const c_char {
 
 pub unsafe fn gm_801602C0(arg0: i8) {
     melee_core::ct!("gm_801602C0");
+    melee_core::referee_native!(gm_801602C0, [I(arg0)], v, gm_801602C0(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let a = gm_80160244(arg0);
     let b = gm_801601C4(arg0);
     ext::lbAudioAx_80024614(b);
@@ -565,6 +566,7 @@ pub unsafe fn gm_801602C0(arg0: i8) {
 
 pub unsafe fn gm_801603B0() {
     melee_core::ct!("gm_801603B0");
+    melee_core::referee_native!(gm_801603B0, [], v, gm_801603B0()); // referee: entry hook (gen_entry_hooks.py)
     let temp_r3 = ext::gmMainLib_8015ED74() as i8;
     let temp_r31 = gm_80160244_noinline(temp_r3);
     ext::lbAudioAx_80024614(gm_801601C4_noinline(temp_r3));
@@ -573,6 +575,7 @@ pub unsafe fn gm_801603B0() {
 
 pub unsafe fn fn_80160400(ckind: CharacterKind) -> u32 {
     melee_core::ct!("fn_80160400");
+    melee_core::referee_native!(fn_80160400, [I(ckind)], i, fn_80160400(ckind)); // referee: entry hook (gen_entry_hooks.py)
     let mex = ext::Mex_VictoryThemeForPortCKind(ckind as i32);
     if mex >= 0 {
         return mex as u32;
@@ -615,6 +618,7 @@ fn lbl_by_mode(mode: GameModeKind, ckind: usize) -> i32 {
 
 pub unsafe fn gm_80160474(ckind: CharacterKind, mode: GameModeKind) -> bool {
     melee_core::ct!("gm_80160474");
+    melee_core::referee_native!(gm_80160474, [I(ckind), I(mode)], i, gm_80160474(ckind, mode)); // referee: entry hook (gen_entry_hooks.py)
     let ckind = gm_MexVanillaKind(ckind as i32, 1) as usize;
     lbl_by_mode(mode, ckind) != 0
 }
@@ -697,6 +701,7 @@ pub unsafe fn gm_80160A60(arg0: i32) -> *const c_char {
 
 pub unsafe fn gm_80160B40(text: *mut HSD_Text, ckind: u8, arg2: u8) {
     melee_core::ct!("gm_80160B40");
+    melee_core::referee_native!(gm_80160B40, [R(text, "HSD_Text"), I(ckind), I(arg2)], v, gm_80160B40(text, ckind, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let tmp_ckind = ckind;
     // gm_80160B40_init_text
     if ext::lbLang_IsSavedLanguageUS() {
@@ -745,6 +750,7 @@ unsafe fn name_size(ckind: u8, arg2: u8) -> (f32, bool) {
 
 pub unsafe fn gm_80160C90(text: *mut HSD_Text, fighter_id: u8, arg2: u8) {
     melee_core::ct!("gm_80160C90");
+    melee_core::referee_native!(gm_80160C90, [R(text, "HSD_Text"), I(fighter_id), I(arg2)], v, gm_80160C90(text, fighter_id, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let tmp_text = text;
     let tmp_ckind = fighter_id;
     if ext::lbLang_IsSavedLanguageUS() {
@@ -758,6 +764,7 @@ pub unsafe fn gm_80160C90(text: *mut HSD_Text, fighter_id: u8, arg2: u8) {
 
 pub unsafe fn fn_80160DE8(arg0: *mut HSD_JObj, arg1: u8, arg2: i32, arg3: u8, farg0: f32, farg1: f32) {
     melee_core::ct!("fn_80160DE8");
+    melee_core::referee_native!(fn_80160DE8, [R(arg0, "HSD_JObj"), I(arg1), I(arg2), I(arg3), F(farg0), F(farg1)], v, fn_80160DE8(arg0, arg1, arg2, arg3, farg0, farg1)); // referee: entry hook (gen_entry_hooks.py)
     let tmp_text = arg0 as *mut HSD_Text;
     let tmp_ckind = arg1;
     if ext::lbLang_IsSavedLanguageUS() {
@@ -771,6 +778,7 @@ pub unsafe fn fn_80160DE8(arg0: *mut HSD_JObj, arg1: u8, arg2: i32, arg3: u8, fa
 
 pub unsafe fn fn_80160F58(ckind: u8) -> f32 {
     melee_core::ct!("fn_80160F58");
+    melee_core::referee_native!(fn_80160F58, [I(ckind)], f, fn_80160F58(ckind)); // referee: entry hook (gen_entry_hooks.py)
     if ext::lbLang_IsSavedLanguageUS() {
         if !LBL_803D50E4.0[name_table_ck(ckind)].is_null() {
             LBL_803B7784[name_table_ck(ckind)]
@@ -788,6 +796,7 @@ pub unsafe fn fn_80160F58(ckind: u8) -> f32 {
 
 pub unsafe fn fn_80161154(arg0: *mut MatchEnd) -> i32 {
     melee_core::ct!("fn_80161154");
+    melee_core::referee_native!(fn_80161154, [R(arg0, "MatchEnd")], i, fn_80161154(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let me = &*arg0;
     let mut spc = [0u8; 12];
     let result = fn_80161004(me);
@@ -933,6 +942,7 @@ pub unsafe fn fn_80161154(arg0: *mut MatchEnd) -> i32 {
 
 pub unsafe fn fn_80161C90(arg0: *mut MatchEnd, arg1: i32, s: *mut GmStats) {
     melee_core::ct!("fn_80161C90");
+    melee_core::referee_native!(fn_80161C90, [R(arg0, "MatchEnd"), I(arg1), R(s, "GmStats")], v, fn_80161C90(arg0, arg1, s)); // referee: entry hook (gen_entry_hooks.py)
     let p = &(*arg0).player_standings[arg1 as usize];
     let s = &mut *s;
     // SAT_ADD on u16 operands saturates (int arithmetic); on u32 operands `> 0xFFFFFFFF` never holds, so those wrap.
@@ -1025,6 +1035,7 @@ unsafe fn gm_GenoRecordMatch(match_end: *mut MatchEnd, i: i32) {
 
 pub unsafe fn fn_80162068(match_end: *mut MatchEnd) {
     melee_core::ct!("fn_80162068");
+    melee_core::referee_native!(fn_80162068, [R(match_end, "MatchEnd")], v, fn_80162068(match_end)); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..4usize {
         let pdata_i = &(*match_end).player_standings[i];
         if pdata_i.pkind == 3 {
@@ -1054,6 +1065,7 @@ pub unsafe fn fn_80162068(match_end: *mut MatchEnd) {
 
 pub unsafe fn fn_80162170(arg0: *mut MatchEnd) {
     melee_core::ct!("fn_80162170");
+    melee_core::referee_native!(fn_80162170, [R(arg0, "MatchEnd")], v, fn_80162170(arg0)); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..4usize {
         let p = &(*arg0).player_standings[i];
         if p.pkind == 3 {
@@ -1101,6 +1113,7 @@ unsafe fn gm_GenoSaveRowsDigest() -> u32 {
 
 pub unsafe fn gm_801623A4(arg0: *mut MatchEnd) -> i32 {
     melee_core::ct!("gm_801623A4");
+    melee_core::referee_native!(gm_801623A4, [R(arg0, "MatchEnd")], i, gm_801623A4(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let _before = gm_GenoSaveRowsDigest();
     let mut _defines = 0;
     for i in 0..4usize {
@@ -1116,11 +1129,13 @@ pub unsafe fn gm_801623A4(arg0: *mut MatchEnd) -> i32 {
 
 pub unsafe fn gm_801623D8() -> i32 {
     melee_core::ct!("gm_801623D8");
+    melee_core::referee_native!(gm_801623D8, [], i, gm_801623D8()); // referee: entry hook (gen_entry_hooks.py)
     *(ext::gmMainLib_8015CCF0() as *mut i32)
 }
 
 pub unsafe fn gm_801623FC(arg0: i32) {
     melee_core::ct!("gm_801623FC");
+    melee_core::referee_native!(gm_801623FC, [I(arg0)], v, gm_801623FC(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let mut var_r29 = arg0 as u32;
     let temp_r30 = ext::gmMainLib_8015CCF0();
     let temp_r31 = ext::gmMainLib_8015CCFC() as *mut u32;
@@ -1139,6 +1154,7 @@ pub unsafe fn gm_801623FC(arg0: i32) {
 
 pub unsafe fn gm_8016247C(arg0: i32) -> i32 {
     melee_core::ct!("gm_8016247C");
+    melee_core::referee_native!(gm_8016247C, [I(arg0)], i, gm_8016247C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let current_score = *ext::gmMainLib_8015CCF0() as i32;
     let high_score_ptr2 = ext::gmMainLib_8015CCFC() as *mut u32;
     let session_high_score_ptr = addr_of_mut!((*ext::gmMainLib_8015EDBC()).x14);
@@ -1174,6 +1190,7 @@ pub unsafe fn gm_8016247C(arg0: i32) -> i32 {
 
 pub unsafe fn gm_80162574(arg0: u8, arg1: u8) {
     melee_core::ct!("gm_80162574");
+    melee_core::referee_native!(gm_80162574, [I(arg0), I(arg1)], v, gm_80162574(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if arg1 == 7 {
         return;
     }
@@ -1199,6 +1216,7 @@ pub unsafe fn gm_80162574(arg0: u8, arg1: u8) {
 
 pub unsafe fn gm_SetupHumanResultsScreen(arg0: u8, arg1: u8) {
     melee_core::ct!("gm_SetupHumanResultsScreen");
+    melee_core::referee_native!(gm_SetupHumanResultsScreen, [I(arg0), I(arg1)], v, gm_SetupHumanResultsScreen(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut counter: *mut u32 = null_mut();
     if arg1.wrapping_sub(7) <= 1 {
         let p = ext::gmMainLib_GetMatchResetCounter();
@@ -1237,6 +1255,7 @@ pub unsafe fn gm_SetupHumanResultsScreen(arg0: u8, arg1: u8) {
 
 pub unsafe fn gm_GetVsPlayMatchTotal() -> u32 {
     melee_core::ct!("gm_GetVsPlayMatchTotal");
+    melee_core::referee_native!(gm_GetVsPlayMatchTotal, [], i, gm_GetVsPlayMatchTotal()); // referee: entry hook (gen_entry_hooks.py)
     *ext::gmMainLib_GetTimeMatchTotal()
         + *ext::gmMainLib_GetStockMatchTotal()
         + *ext::gmMainLib_GetCoinMatchTotal()
@@ -1246,6 +1265,7 @@ pub unsafe fn gm_GetVsPlayMatchTotal() -> u32 {
 
 pub unsafe fn gm_80162800(end: *mut MatchEnd) -> u32 {
     melee_core::ct!("gm_80162800");
+    melee_core::referee_native!(gm_80162800, [R(end, "MatchEnd")], i, gm_80162800(end)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r3 = ext::gmMainLib_GetVsPlayContestants() as *mut u32;
     let mut count: u32 = 0;
     for i in 0..GM_MAX_PLAYERS as usize {
@@ -1260,6 +1280,7 @@ pub unsafe fn gm_80162800(end: *mut MatchEnd) -> u32 {
 
 pub unsafe fn gm_SetupResultsScreenPlayTime(arg0: u32, arg1: u32) {
     melee_core::ct!("gm_SetupResultsScreenPlayTime");
+    melee_core::referee_native!(gm_SetupResultsScreenPlayTime, [I(arg0), I(arg1)], v, gm_SetupResultsScreenPlayTime(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut temp_r3 = ext::gmMainLib_GetVsPlayTime() as *mut u32;
     *temp_r3 = (*temp_r3).wrapping_add(arg0);
 
@@ -1272,6 +1293,7 @@ pub unsafe fn gm_SetupResultsScreenPlayTime(arg0: u32, arg1: u32) {
 
 pub unsafe fn gm_80162968(seconds: u32) -> i32 {
     melee_core::ct!("gm_80162968");
+    melee_core::referee_native!(gm_80162968, [I(seconds)], i, gm_80162968(seconds)); // referee: entry hook (gen_entry_hooks.py)
     let ptr = ext::gmMainLib_GetSingleplayerTime() as *mut u32;
     *ptr = (*ptr).wrapping_add(seconds);
     0 // the C falls off the end
@@ -1279,6 +1301,7 @@ pub unsafe fn gm_80162968(seconds: u32) -> i32 {
 
 pub unsafe fn gm_801629B4(amount: i32) -> i32 {
     melee_core::ct!("gm_801629B4");
+    melee_core::referee_native!(gm_801629B4, [I(amount)], i, gm_801629B4(amount)); // referee: entry hook (gen_entry_hooks.py)
     let ptr = ext::gmMainLib_8015CD80() as *mut u32;
     *ptr = (*ptr).wrapping_add(amount as u32);
     0 // the C falls off the end
@@ -1286,6 +1309,7 @@ pub unsafe fn gm_801629B4(amount: i32) -> i32 {
 
 pub unsafe fn gm_GetPlayTime() -> i32 {
     melee_core::ct!("gm_GetPlayTime");
+    melee_core::referee_native!(gm_GetPlayTime, [], i, gm_GetPlayTime()); // referee: entry hook (gen_entry_hooks.py)
     let a = *(ext::gmMainLib_GetVsPlayTime() as *mut u32);
     let b = *(ext::gmMainLib_GetSingleplayerTime() as *mut u32);
     a.wrapping_add(b) as i32
@@ -1293,6 +1317,7 @@ pub unsafe fn gm_GetPlayTime() -> i32 {
 
 pub unsafe fn gm_80162A4C(amount: i32) -> i32 {
     melee_core::ct!("gm_80162A4C");
+    melee_core::referee_native!(gm_80162A4C, [I(amount)], i, gm_80162A4C(amount)); // referee: entry hook (gen_entry_hooks.py)
     let ptr = ext::gmMainLib_GetTotalDamage() as *mut u32;
     *ptr = (*ptr).wrapping_add(amount as u32);
     0 // the C falls off the end
@@ -1300,6 +1325,7 @@ pub unsafe fn gm_80162A4C(amount: i32) -> i32 {
 
 pub unsafe fn gm_80162A98(arg0: i32) -> *mut gmm_x1868_1A8_t {
     melee_core::ct!("gm_80162A98");
+    melee_core::referee_native!(gm_80162A98, [I(arg0)], p, gm_80162A98(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let ko_total = ext::gmMainLib_GetKOTotal();
     *ko_total = (*ko_total).wrapping_add(arg0);
 
@@ -1324,6 +1350,7 @@ pub unsafe fn gm_RecordSelfDestructs(amount: i32) {
 
 pub unsafe fn gm_IncrementPowerCount() {
     melee_core::ct!("gm_IncrementPowerCount");
+    melee_core::referee_native!(gm_IncrementPowerCount, [], v, gm_IncrementPowerCount()); // referee: entry hook (gen_entry_hooks.py)
     let ptr = ext::gmMainLib_GetPowerCount() as *mut u32;
     let val = *ptr as i32;
     *ptr = val.wrapping_add(1) as u32;
@@ -1331,11 +1358,13 @@ pub unsafe fn gm_IncrementPowerCount() {
 
 pub unsafe fn gm_80162BD8(arg0: u8) -> i32 {
     melee_core::ct!("gm_80162BD8");
+    melee_core::referee_native!(gm_80162BD8, [I(arg0)], i, gm_80162BD8(arg0)); // referee: entry hook (gen_entry_hooks.py)
     *ext::gmMainLib_8015D0C0(arg0)
 }
 
 pub unsafe fn fn_80162BFC(ckind: i8, arg1: i32) -> bool {
     melee_core::ct!("fn_80162BFC");
+    melee_core::referee_native!(fn_80162BFC, [I(ckind), I(arg1)], i, fn_80162BFC(ckind, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r3 = ext::gmMainLib_8015D0C0(gm_CKindToSelKind(ckind as u8));
     if (*temp_r3 as u32) < arg1 as u32 {
         *temp_r3 = arg1;
@@ -1346,6 +1375,7 @@ pub unsafe fn fn_80162BFC(ckind: i8, arg1: i32) -> bool {
 
 pub unsafe fn gm_80162C48() -> i32 {
     melee_core::ct!("gm_80162C48");
+    melee_core::referee_native!(gm_80162C48, [], i, gm_80162C48()); // referee: entry hook (gen_entry_hooks.py)
     let mut var_r29: i32 = 0;
     for i in 0..0x19i32 {
         // `(u32)(sum) > -1U` never holds; the C reads the getter in the condition and again in the else arm
@@ -1358,6 +1388,7 @@ pub unsafe fn gm_80162C48() -> i32 {
 
 pub unsafe fn fn_80162CCC() -> bool {
     melee_core::ct!("fn_80162CCC");
+    melee_core::referee_native!(fn_80162CCC, [], i, fn_80162CCC()); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..0x19i32 {
         if ext::gmMainLib_8015D0D8(i as u8) {
             return true;
@@ -1368,6 +1399,7 @@ pub unsafe fn fn_80162CCC() -> bool {
 
 pub unsafe fn gm_80162D1C() -> bool {
     melee_core::ct!("gm_80162D1C");
+    melee_core::referee_native!(gm_80162D1C, [], i, gm_80162D1C()); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..0x19i32 {
         if !ext::gmMainLib_8015D0D8(i as u8) {
             return false;
@@ -1378,6 +1410,7 @@ pub unsafe fn gm_80162D1C() -> bool {
 
 pub unsafe fn gm_80162D6C() -> u8 {
     melee_core::ct!("gm_80162D6C");
+    melee_core::referee_native!(gm_80162D6C, [], i, gm_80162D6C()); // referee: entry hook (gen_entry_hooks.py)
     let mut min: u8 = 4;
     for i in 0..0x19i32 {
         if min > *ext::gmMainLib_8015D194(i as u8) {
@@ -1389,11 +1422,13 @@ pub unsafe fn gm_80162D6C() -> u8 {
 
 pub unsafe fn gm_80162DD4(i: u8) -> i32 {
     melee_core::ct!("gm_80162DD4");
+    melee_core::referee_native!(gm_80162DD4, [I(i)], i, gm_80162DD4(i)); // referee: entry hook (gen_entry_hooks.py)
     *ext::gmMainLib_8015D1E8(i)
 }
 
 pub unsafe fn fn_80162DF8(ckind: u8, arg1: u32) -> i32 {
     melee_core::ct!("fn_80162DF8");
+    melee_core::referee_native!(fn_80162DF8, [I(ckind), I(arg1)], i, fn_80162DF8(ckind, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r3 = ext::gmMainLib_8015D1E8(gm_CKindToSelKind(ckind));
     if (*temp_r3 as u32) < arg1 {
         *temp_r3 = arg1 as i32;
@@ -1404,6 +1439,7 @@ pub unsafe fn fn_80162DF8(ckind: u8, arg1: u32) -> i32 {
 
 pub unsafe fn gm_80162E44() -> i32 {
     melee_core::ct!("gm_80162E44");
+    melee_core::referee_native!(gm_80162E44, [], i, gm_80162E44()); // referee: entry hook (gen_entry_hooks.py)
     let mut var_r29: i32 = 0;
     for i in 0..0x19i32 {
         let _ = *ext::gmMainLib_8015D1E8(i as u8);
@@ -1415,6 +1451,7 @@ pub unsafe fn gm_80162E44() -> i32 {
 
 pub unsafe fn gm_80162EC8() -> bool {
     melee_core::ct!("gm_80162EC8");
+    melee_core::referee_native!(gm_80162EC8, [], i, gm_80162EC8()); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..0x19i32 {
         if ext::gmMainLib_8015D200(i as u8) {
             return true;
@@ -1425,6 +1462,7 @@ pub unsafe fn gm_80162EC8() -> bool {
 
 pub unsafe fn gm_80162F18() -> bool {
     melee_core::ct!("gm_80162F18");
+    melee_core::referee_native!(gm_80162F18, [], i, gm_80162F18()); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..0x19i32 {
         if !ext::gmMainLib_8015D200(i as u8) {
             return false;
@@ -1435,6 +1473,7 @@ pub unsafe fn gm_80162F18() -> bool {
 
 pub unsafe fn gm_80162F68() -> u8 {
     melee_core::ct!("gm_80162F68");
+    melee_core::referee_native!(gm_80162F68, [], i, gm_80162F68()); // referee: entry hook (gen_entry_hooks.py)
     let mut min: u8 = 4;
     for i in 0..0x19i32 {
         if min > *ext::gmMainLib_8015D2BC(i as u8) {
@@ -1446,11 +1485,13 @@ pub unsafe fn gm_80162F68() -> u8 {
 
 pub unsafe fn gm_80162FD0(i: u8) -> i32 {
     melee_core::ct!("gm_80162FD0");
+    melee_core::referee_native!(gm_80162FD0, [I(i)], i, gm_80162FD0(i)); // referee: entry hook (gen_entry_hooks.py)
     *ext::gmMainLib_8015D310(i)
 }
 
 pub unsafe fn fn_80162FF4(ckind: u8, arg1: u32) -> bool {
     melee_core::ct!("fn_80162FF4");
+    melee_core::referee_native!(fn_80162FF4, [I(ckind), I(arg1)], i, fn_80162FF4(ckind, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r3 = ext::gmMainLib_8015D310(gm_CKindToSelKind(ckind));
     if (*temp_r3 as u32) < arg1 {
         *temp_r3 = arg1 as i32;
@@ -1461,6 +1502,7 @@ pub unsafe fn fn_80162FF4(ckind: u8, arg1: u32) -> bool {
 
 pub unsafe fn gm_80163040() -> i32 {
     melee_core::ct!("gm_80163040");
+    melee_core::referee_native!(gm_80163040, [], i, gm_80163040()); // referee: entry hook (gen_entry_hooks.py)
     let mut var_r29: i32 = 0;
     for i in 0..0x19i32 {
         let _ = *ext::gmMainLib_8015D310(i as u8);
@@ -1472,6 +1514,7 @@ pub unsafe fn gm_80163040() -> i32 {
 
 pub unsafe fn fn_801630C4() -> bool {
     melee_core::ct!("fn_801630C4");
+    melee_core::referee_native!(fn_801630C4, [], i, fn_801630C4()); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..0x19i32 {
         if ext::gmMainLib_8015D328(i as u8) {
             return true;
@@ -1482,6 +1525,7 @@ pub unsafe fn fn_801630C4() -> bool {
 
 pub unsafe fn gm_80163114() -> bool {
     melee_core::ct!("gm_80163114");
+    melee_core::referee_native!(gm_80163114, [], i, gm_80163114()); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..0x19i32 {
         if !ext::gmMainLib_8015D328(i as u8) {
             return false;
@@ -1492,6 +1536,7 @@ pub unsafe fn gm_80163114() -> bool {
 
 pub unsafe fn gm_80163164() -> u8 {
     melee_core::ct!("gm_80163164");
+    melee_core::referee_native!(gm_80163164, [], i, gm_80163164()); // referee: entry hook (gen_entry_hooks.py)
     let mut min: u8 = 4;
     for i in 0..0x19i32 {
         if min > *ext::gmMainLib_8015D3E4(i as u8) {
@@ -1503,11 +1548,13 @@ pub unsafe fn gm_80163164() -> u8 {
 
 pub unsafe fn gm_801631CC(i: u8) -> u32 {
     melee_core::ct!("gm_801631CC");
+    melee_core::referee_native!(gm_801631CC, [I(i)], i, gm_801631CC(i)); // referee: entry hook (gen_entry_hooks.py)
     *ext::gmMainLib_8015D06C(i) as u32
 }
 
 pub unsafe fn gm_801631F0() -> u32 {
     melee_core::ct!("gm_801631F0");
+    melee_core::referee_native!(gm_801631F0, [], i, gm_801631F0()); // referee: entry hook (gen_entry_hooks.py)
     let mut sum: u32 = 0;
     for i in 0..0x19i32 {
         // `tmp > (u32) -1` never holds: reads the getter in the condition and in the else arm
@@ -1520,11 +1567,13 @@ pub unsafe fn gm_801631F0() -> u32 {
 
 pub unsafe fn gm_80163274(i: u8) -> u16 {
     melee_core::ct!("gm_80163274");
+    melee_core::referee_native!(gm_80163274, [I(i)], i, gm_80163274(i)); // referee: entry hook (gen_entry_hooks.py)
     *ext::gmMainLib_8015D7EC(i)
 }
 
 pub unsafe fn gm_80163298(c_kind: i8, arg1: u16) -> bool {
     melee_core::ct!("gm_80163298");
+    melee_core::referee_native!(gm_80163298, [I(c_kind), I(arg1)], i, gm_80163298(c_kind, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let index = gm_CKindToSelKind(c_kind as u8);
     let record = ext::gmMainLib_8015D7EC(index);
     let score = arg1;
@@ -1540,6 +1589,7 @@ pub unsafe fn gm_80163298(c_kind: i8, arg1: u16) -> bool {
 
 pub unsafe fn gm_8016332C(arg0: u8) -> i32 {
     melee_core::ct!("gm_8016332C");
+    melee_core::referee_native!(gm_8016332C, [I(arg0)], i, gm_8016332C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     if !ext::gmMainLib_8015D48C(arg0) {
         return *ext::gmMainLib_8015D438(arg0) as i32;
     }
@@ -1623,6 +1673,7 @@ pub unsafe fn gm_801634D4(arg0: *mut u8, arg1: *mut u8, arg2: *mut u8, arg3: *mu
 
 pub unsafe fn gm_8016365C(arg0: u8) -> bool {
     melee_core::ct!("gm_8016365C");
+    melee_core::referee_native!(gm_8016365C, [I(arg0)], i, gm_8016365C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     if !ext::gmMainLib_8015D6BC(arg0) {
         return true;
     }
@@ -1631,6 +1682,7 @@ pub unsafe fn gm_8016365C(arg0: u8) -> bool {
 
 pub unsafe fn gm_80163690(arg0: u8) -> i32 {
     melee_core::ct!("gm_80163690");
+    melee_core::referee_native!(gm_80163690, [I(arg0)], i, gm_80163690(arg0)); // referee: entry hook (gen_entry_hooks.py)
     if !ext::gmMainLib_8015D6BC(arg0) {
         return *ext::gmMainLib_8015D6A4(arg0);
     }
@@ -1652,6 +1704,7 @@ pub unsafe fn gm_80163838(arg0: *mut u8, arg1: *mut u8, arg2: *mut u8, arg3: *mu
 
 pub unsafe fn gm_801639C0(arg0: u8) -> bool {
     melee_core::ct!("gm_801639C0");
+    melee_core::referee_native!(gm_801639C0, [I(arg0)], i, gm_801639C0(arg0)); // referee: entry hook (gen_entry_hooks.py)
     if !ext::gmMainLib_8015D710(arg0) {
         return true;
     }
@@ -1660,6 +1713,7 @@ pub unsafe fn gm_801639C0(arg0: u8) -> bool {
 
 pub unsafe fn gm_801639F4(arg0: u8) -> i32 {
     melee_core::ct!("gm_801639F4");
+    melee_core::referee_native!(gm_801639F4, [I(arg0)], i, gm_801639F4(arg0)); // referee: entry hook (gen_entry_hooks.py)
     if !ext::gmMainLib_8015D710(arg0) {
         return *ext::gmMainLib_8015D6F8(arg0);
     }
@@ -1681,6 +1735,7 @@ pub unsafe fn gm_80163B9C(arg0: *mut u8, arg1: *mut u8, arg2: *mut u8, arg3: *mu
 
 pub unsafe fn fn_80163D24() -> bool {
     melee_core::ct!("fn_80163D24");
+    melee_core::referee_native!(fn_80163D24, [], i, fn_80163D24()); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..0x19i32 {
         if ext::gmMainLib_8015D710(i as u8) {
             return true;
@@ -1691,6 +1746,7 @@ pub unsafe fn fn_80163D24() -> bool {
 
 pub unsafe fn fn_80163D74() -> bool {
     melee_core::ct!("fn_80163D74");
+    melee_core::referee_native!(fn_80163D74, [], i, fn_80163D74()); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..0x19i32 {
         if ext::gmMainLib_8015D764(i as u8) {
             return true;
@@ -1701,12 +1757,14 @@ pub unsafe fn fn_80163D74() -> bool {
 
 pub unsafe fn gm_Get3MinMultimanHighscore(i: u8) -> u16 {
     melee_core::ct!("gm_Get3MinMultimanHighscore");
+    melee_core::referee_native!(gm_Get3MinMultimanHighscore, [I(i)], i, gm_Get3MinMultimanHighscore(i)); // referee: entry hook (gen_entry_hooks.py)
     *ext::gmMainLib_8015D74C(i)
 }
 
 /// Get total number of KOs
 pub unsafe fn gm_Get3MinMultimanTotalHighscore() -> i32 {
     melee_core::ct!("gm_Get3MinMultimanTotalHighscore");
+    melee_core::referee_native!(gm_Get3MinMultimanTotalHighscore, [], i, gm_Get3MinMultimanTotalHighscore()); // referee: entry hook (gen_entry_hooks.py)
     let mut total: i32 = 0;
     for i in 0..0x19i32 {
         total += *ext::gmMainLib_8015D74C(i as u8) as i32;
@@ -1716,11 +1774,13 @@ pub unsafe fn gm_Get3MinMultimanTotalHighscore() -> i32 {
 
 pub unsafe fn gm_Get15MinMultimanHighscore(i: u8) -> u16 {
     melee_core::ct!("gm_Get15MinMultimanHighscore");
+    melee_core::referee_native!(gm_Get15MinMultimanHighscore, [I(i)], i, gm_Get15MinMultimanHighscore(i)); // referee: entry hook (gen_entry_hooks.py)
     *ext::gmMainLib_8015D7A4(i)
 }
 
 pub unsafe fn gm_Get15MinMultimanTotalHighscore() -> i32 {
     melee_core::ct!("gm_Get15MinMultimanTotalHighscore");
+    melee_core::referee_native!(gm_Get15MinMultimanTotalHighscore, [], i, gm_Get15MinMultimanTotalHighscore()); // referee: entry hook (gen_entry_hooks.py)
     let mut total: i32 = 0;
     for i in 0..0x19i32 {
         total += *ext::gmMainLib_8015D7A4(i as u8) as i32;
@@ -1730,11 +1790,13 @@ pub unsafe fn gm_Get15MinMultimanTotalHighscore() -> i32 {
 
 pub unsafe fn gm_GetEndlessHighscore(i: u8) -> i32 {
     melee_core::ct!("gm_GetEndlessHighscore");
+    melee_core::referee_native!(gm_GetEndlessHighscore, [I(i)], i, gm_GetEndlessHighscore(i)); // referee: entry hook (gen_entry_hooks.py)
     *ext::gmMainLib_8015D7BC(i)
 }
 
 pub unsafe fn gm_GetEndlessTotalHighscore() -> i32 {
     melee_core::ct!("gm_GetEndlessTotalHighscore");
+    melee_core::referee_native!(gm_GetEndlessTotalHighscore, [], i, gm_GetEndlessTotalHighscore()); // referee: entry hook (gen_entry_hooks.py)
     let mut total: i32 = 0;
     for i in 0..0x19i32 {
         total = total.wrapping_add(*ext::gmMainLib_8015D7BC(i as u8));
@@ -1744,11 +1806,13 @@ pub unsafe fn gm_GetEndlessTotalHighscore() -> i32 {
 
 pub unsafe fn gm_GetCruelHighscore(i: u8) -> i32 {
     melee_core::ct!("gm_GetCruelHighscore");
+    melee_core::referee_native!(gm_GetCruelHighscore, [I(i)], i, gm_GetCruelHighscore(i)); // referee: entry hook (gen_entry_hooks.py)
     *ext::gmMainLib_8015D7D4(i)
 }
 
 pub unsafe fn gm_GetCruelTotalHighscore() -> i32 {
     melee_core::ct!("gm_GetCruelTotalHighscore");
+    melee_core::referee_native!(gm_GetCruelTotalHighscore, [], i, gm_GetCruelTotalHighscore()); // referee: entry hook (gen_entry_hooks.py)
     let mut total: i32 = 0;
     for i in 0..0x19i32 {
         total = total.wrapping_add(*ext::gmMainLib_8015D7D4(i as u8));
@@ -1758,6 +1822,7 @@ pub unsafe fn gm_GetCruelTotalHighscore() -> i32 {
 
 pub unsafe fn fn_80163FA4(arg0: u8) -> i32 {
     melee_core::ct!("fn_80163FA4");
+    melee_core::referee_native!(fn_80163FA4, [I(arg0)], i, fn_80163FA4(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let mut count = 0;
     for i in 0..arg0 as i32 {
         if ext::gmMainLib_8015CEFC(i) {
@@ -1771,6 +1836,7 @@ pub unsafe fn fn_80163FA4(arg0: u8) -> i32 {
 
 pub unsafe fn gm_8016403C(item: u8) -> bool {
     melee_core::ct!("gm_8016403C");
+    melee_core::referee_native!(gm_8016403C, [I(item)], i, gm_8016403C(item)); // referee: entry hook (gen_entry_hooks.py)
     let item_mask = (*ext::gmMainLib_GetGamePrefs()).item_mask;
     if (<i64 as melee_core::ppc::Ppc>::pshl(1i64, (item) as i64)) as u64 & item_mask != 0 {
         return true;
@@ -1795,6 +1861,7 @@ pub unsafe fn fn_801640B0(item_mask: *mut u64) {
 
 pub unsafe fn gm_801641E4(stage: u8, enable: u8) {
     melee_core::ct!("gm_801641E4");
+    melee_core::referee_native!(gm_801641E4, [I(stage), I(enable)], v, gm_801641E4(stage, enable)); // referee: entry hook (gen_entry_hooks.py)
     if enable != 0 {
         (*ext::gmMainLib_GetGamePrefs()).stage_mask |= 1i32.wrapping_shl(stage as u32) as u32;
     } else {
@@ -1804,6 +1871,7 @@ pub unsafe fn gm_801641E4(stage: u8, enable: u8) {
 
 pub unsafe fn gm_IsStageUnlocked(stkind: u16) -> bool {
     melee_core::ct!("gm_IsStageUnlocked");
+    melee_core::referee_native!(gm_IsStageUnlocked, [I(stkind)], i, gm_IsStageUnlocked(stkind)); // referee: entry hook (gen_entry_hooks.py)
     if (1i32.wrapping_shl(stkind as u32)) as u32 & (*ext::gmMainLib_GetGamePrefs()).stage_mask != 0 {
         return true;
     }
@@ -1812,6 +1880,7 @@ pub unsafe fn gm_IsStageUnlocked(stkind: u16) -> bool {
 
 pub unsafe fn fn_801642A0() -> bool {
     melee_core::ct!("fn_801642A0");
+    melee_core::referee_native!(fn_801642A0, [], i, fn_801642A0()); // referee: entry hook (gen_entry_hooks.py)
     let mut enabled_count: i32 = 0;
     for i in 0..0x1Di32 {
         let enabled = (1i32.wrapping_shl(i as u16 as u32)) as u32 & (*ext::gmMainLib_GetGamePrefs()).stage_mask != 0;
@@ -1828,6 +1897,7 @@ pub unsafe fn fn_801642A0() -> bool {
 // RandomStageSwitch
 pub unsafe fn gm_80164330(arg0: i32) -> bool {
     melee_core::ct!("gm_80164330");
+    melee_core::referee_native!(gm_80164330, [I(arg0)], i, gm_80164330(arg0)); // referee: entry hook (gen_entry_hooks.py)
     if !gm_80164430(crate::gm::LBL_803B7808[(arg0 as u8) as usize] as u16) {
         return false;
     }
@@ -1847,6 +1917,7 @@ pub unsafe fn gm_80164330(arg0: i32) -> bool {
 
 pub unsafe fn gm_80164430(arg0: u16) -> bool {
     melee_core::ct!("gm_80164430");
+    melee_core::referee_native!(gm_80164430, [I(arg0)], i, gm_80164430(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let stage_unlock_mask = ext::gmMainLib_8015EDA4();
     let stage_idx = ext::Stage_8022519C(arg0 as StKind) as u8;
     let unlock_bit = getStageUnlockIndex(stage_idx);
@@ -1862,6 +1933,7 @@ pub unsafe fn gm_80164430(arg0: u16) -> bool {
 
 pub unsafe fn gm_80164504(stkind: u16) {
     melee_core::ct!("gm_80164504");
+    melee_core::referee_native!(gm_80164504, [I(stkind)], v, gm_80164504(stkind)); // referee: entry hook (gen_entry_hooks.py)
     let stage_unlock_mask = ext::gmMainLib_8015EDA4();
     let grkind = ext::Stage_8022519C(stkind as StKind) as u8;
     let unlock_idx = getStageUnlockIndex(grkind);
@@ -1875,6 +1947,7 @@ pub unsafe fn gm_80164504(stkind: u16) {
 /// Are all stages unlocked?
 pub unsafe fn gm_80164600() -> bool {
     melee_core::ct!("gm_80164600");
+    melee_core::referee_native!(gm_80164600, [], i, gm_80164600()); // referee: entry hook (gen_entry_hooks.py)
     let stage_unlock_mask = ext::gmMainLib_8015EDA4();
     for i in 0..NUM_UNLOCKABLE_STAGES {
         if (*stage_unlock_mask as i64 & (<i64 as melee_core::ppc::Ppc>::pshl(1i64, (i) as i64))) == 0 {
@@ -1890,6 +1963,7 @@ pub unsafe fn gm_80164600() -> bool {
 
 pub unsafe fn gm_8016468C() {
     melee_core::ct!("gm_8016468C");
+    melee_core::referee_native!(gm_8016468C, [], v, gm_8016468C()); // referee: entry hook (gen_entry_hooks.py)
     let ptr = ext::gmMainLib_8015EDA4();
     for i in 0..11i32 {
         *ptr |= (<i64 as melee_core::ppc::Ppc>::pshl(1i64, (i) as i64)) as u16;
@@ -1898,6 +1972,7 @@ pub unsafe fn gm_8016468C() {
 
 pub unsafe fn gm_801647D0() {
     melee_core::ct!("gm_801647D0");
+    melee_core::referee_native!(gm_801647D0, [], v, gm_801647D0()); // referee: entry hook (gen_entry_hooks.py)
     let stage_unlock_mask = ext::gmMainLib_8015EDA4();
     *stage_unlock_mask = 0;
 }
@@ -1906,6 +1981,7 @@ pub unsafe fn gm_801647D0() {
 /// last rows are {0x48, 0} and {0, 0}); a selkind it does not list runs off the table. That is returned as 0x148.
 pub unsafe fn gm_801647F8(arg0: u8) -> i32 {
     melee_core::ct!("gm_801647F8");
+    melee_core::referee_native!(gm_801647F8, [I(arg0)], i, gm_801647F8(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let mut arg0 = arg0;
     if arg0 == 0x20 {
         arg0 = 0xE;
@@ -1924,6 +2000,7 @@ pub unsafe fn gm_801647F8(arg0: u8) -> i32 {
 /// Is a specific character unlocked?
 pub unsafe fn gm_IsCKindUnlocked(ckind: u8) -> bool {
     melee_core::ct!("gm_IsCKindUnlocked");
+    melee_core::referee_native!(gm_IsCKindUnlocked, [I(ckind)], i, gm_IsCKindUnlocked(ckind)); // referee: entry hook (gen_entry_hooks.py)
     let unlocked_chars_bitmask = ext::gmMainLib_GetUnlockedCharactersBitmaskPtr();
     let selkind = gm_CKindToSelKind(ckind);
     let unlock_bit = gm_SelKindToUnlockIndex(selkind as i32);
@@ -1939,6 +2016,7 @@ pub unsafe fn gm_IsCKindUnlocked(ckind: u8) -> bool {
 
 pub unsafe fn gm_UnlockCKind(ckind: CharacterKind) {
     melee_core::ct!("gm_UnlockCKind");
+    melee_core::referee_native!(gm_UnlockCKind, [I(ckind)], v, gm_UnlockCKind(ckind)); // referee: entry hook (gen_entry_hooks.py)
     let char_unlock_mask = ext::gmMainLib_GetUnlockedCharactersBitmaskPtr();
     let selkind = gm_CKindToSelKind(ckind as u8);
     let unlock_idx = gm_SelKindToUnlockIndex(selkind as i32);
@@ -1958,6 +2036,7 @@ pub unsafe fn gm_UnlockCKind(ckind: CharacterKind) {
 /// Lock character?
 pub unsafe fn gm_80164A0C(ckind: u8) {
     melee_core::ct!("gm_80164A0C");
+    melee_core::referee_native!(gm_80164A0C, [I(ckind)], v, gm_80164A0C(ckind)); // referee: entry hook (gen_entry_hooks.py)
     let unlockable_character_bitfield = ext::gmMainLib_GetUnlockedCharactersBitmaskPtr();
     let selkind = gm_CKindToSelKind(ckind) as i32;
     let idx = gm_SelKindToUnlockIndex(selkind);
@@ -1969,6 +2048,7 @@ pub unsafe fn gm_80164A0C(ckind: u8) {
 /// Are all unlockable characters unlocked?
 pub unsafe fn gm_80164ABC() -> bool {
     melee_core::ct!("gm_80164ABC");
+    melee_core::referee_native!(gm_80164ABC, [], i, gm_80164ABC()); // referee: entry hook (gen_entry_hooks.py)
     let unlockable_character_bitfield = ext::gmMainLib_GetUnlockedCharactersBitmaskPtr();
     for i in 0..NUM_UNLOCKABLE_CHARACTERS {
         if (*unlockable_character_bitfield as i64 & (<i64 as melee_core::ppc::Ppc>::pshl(1i64, (i) as i64))) == 0 {
@@ -1984,6 +2064,7 @@ pub unsafe fn gm_80164ABC() -> bool {
 
 pub unsafe fn fn_80164B48() -> bool {
     melee_core::ct!("fn_80164B48");
+    melee_core::referee_native!(fn_80164B48, [], i, fn_80164B48()); // referee: entry hook (gen_entry_hooks.py)
     for ck in [CKind_DrMario, CKind_Ganon, CKind_CLink, CKind_Falco, CKind_Pichu, CKind_Emblem] {
         let ptr = ext::gmMainLib_GetUnlockedCharactersBitmaskPtr();
         if !is_character_unlocked(gm_SelKindToUnlockIndex(crate::gm::CKIND_TO_SELKIND_MAP[ck as usize] as i32), &*ptr) {
@@ -1995,6 +2076,7 @@ pub unsafe fn fn_80164B48() -> bool {
 
 pub unsafe fn gm_80164F18() {
     melee_core::ct!("gm_80164F18");
+    melee_core::referee_native!(gm_80164F18, [], v, gm_80164F18()); // referee: entry hook (gen_entry_hooks.py)
     let ptr = ext::gmMainLib_GetUnlockedCharactersBitmaskPtr();
     for i in 0..NUM_UNLOCKABLE_CHARACTERS {
         *ptr |= (<i64 as melee_core::ppc::Ppc>::pshl(1i64, (i) as i64)) as u16;
@@ -2003,12 +2085,14 @@ pub unsafe fn gm_80164F18() {
 
 pub unsafe fn gm_8016505C() {
     melee_core::ct!("gm_8016505C");
+    melee_core::referee_native!(gm_8016505C, [], v, gm_8016505C()); // referee: entry hook (gen_entry_hooks.py)
     let temp_r3 = ext::gmMainLib_GetUnlockedCharactersBitmaskPtr();
     *temp_r3 = 0;
 }
 
 pub unsafe fn gm_80165084() -> bool {
     melee_core::ct!("gm_80165084");
+    melee_core::referee_native!(gm_80165084, [], i, gm_80165084()); // referee: entry hook (gen_entry_hooks.py)
     let mut result = true;
     for i in 0..=0x1Bi32 {
         if i != 0x1A && ext::gmMainLib_8015D94C(i as u32) == 0 {
@@ -2021,11 +2105,13 @@ pub unsafe fn gm_80165084() -> bool {
 
 pub unsafe fn fn_801650E8() {
     melee_core::ct!("fn_801650E8");
+    melee_core::referee_native!(fn_801650E8, [], v, fn_801650E8()); // referee: entry hook (gen_entry_hooks.py)
     ext::Ground_EnableMatchCamera();
 }
 
 pub unsafe fn gm_EnablePlayerPauseCamera(player_slot: i32, player_id: i32) {
     melee_core::ct!("gm_EnablePlayerPauseCamera");
+    melee_core::referee_native!(gm_EnablePlayerPauseCamera, [I(player_slot), I(player_id)], v, gm_EnablePlayerPauseCamera(player_slot, player_id)); // referee: entry hook (gen_entry_hooks.py)
     if player_slot == -1 {
         ext::Camera_SetUpPauseCameraWithDefaultZoom(NUM_UNLOCKABLE_CHARACTERS as i8, 5);
         return;
@@ -2039,6 +2125,7 @@ pub unsafe fn gm_EnablePlayerPauseCamera(player_slot: i32, player_id: i32) {
 
 pub unsafe fn fn_80165190(slot: i32, arg1: i32) {
     melee_core::ct!("fn_80165190");
+    melee_core::referee_native!(fn_80165190, [I(slot), I(arg1)], v, fn_80165190(slot, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if (ext::Player_GetPlayerSlotType(slot) == Gm_PKind_Human || ext::Player_GetPlayerSlotType(slot) == Gm_PKind_Cpu)
         && !ext::Player_GetEntity(slot).is_null()
     {
@@ -2048,6 +2135,7 @@ pub unsafe fn fn_80165190(slot: i32, arg1: i32) {
 
 pub unsafe fn fn_801651FC(slot: i32, arg1: i32) {
     melee_core::ct!("fn_801651FC");
+    melee_core::referee_native!(fn_801651FC, [I(slot), I(arg1)], v, fn_801651FC(slot, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if (ext::Player_GetPlayerSlotType(slot) == Gm_PKind_Human || ext::Player_GetPlayerSlotType(slot) == Gm_PKind_Cpu)
         && !ext::Player_GetEntity(slot).is_null()
     {
@@ -2057,16 +2145,19 @@ pub unsafe fn fn_801651FC(slot: i32, arg1: i32) {
 
 pub unsafe fn gm_80165268(_unused: i32) {
     melee_core::ct!("gm_80165268");
+    melee_core::referee_native!(gm_80165268, [I(_unused)], v, gm_80165268(_unused)); // referee: entry hook (gen_entry_hooks.py)
     ext::Camera_8002FC7C(4, 3);
 }
 
 pub unsafe fn gm_80165290(_x: i32) {
     melee_core::ct!("gm_80165290");
+    melee_core::referee_native!(gm_80165290, [I(_x)], v, gm_80165290(_x)); // referee: entry hook (gen_entry_hooks.py)
     ext::Camera_SetModeToFixed();
 }
 
 pub unsafe fn fn_801652B0(arg0: i32, arg1: i32) {
     melee_core::ct!("fn_801652B0");
+    melee_core::referee_native!(fn_801652B0, [I(arg0), I(arg1)], v, fn_801652B0(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     ext::Camera_8002F9E4(arg0 as i8, arg1 as i8);
 }
 
@@ -2110,6 +2201,7 @@ pub unsafe extern "C" fn fn_801652D8() -> *mut c_void {
 /// creates the develop mode stress test
 pub unsafe fn gm_80165388(arg0: u16, arg1: u8, arg2: u8, arg3: i32) -> *mut HSD_GObj {
     melee_core::ct!("gm_80165388");
+    melee_core::referee_native!(gm_80165388, [I(arg0), I(arg1), I(arg2), I(arg3)], p, gm_80165388(arg0, arg1, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r3 = ext::hsd_80398310(arg0, arg1, arg2, arg3 as u32);
     if !temp_r3.is_null() {
         ext::hsd_80392528(Some(core::mem::transmute::<unsafe extern "C" fn() -> *mut c_void, unsafe extern "C" fn()>(fn_801652D8)));
@@ -2120,6 +2212,7 @@ pub unsafe fn gm_80165388(arg0: u16, arg1: u8, arg2: u8, arg3: i32) -> *mut HSD_
 /// frees the develop mode stress test
 pub unsafe fn gm_801653C8(gobj: *mut HSD_GObj) {
     melee_core::ct!("gm_801653C8");
+    melee_core::referee_native!(gm_801653C8, [R(gobj, "HSD_GObj")], v, gm_801653C8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::HSD_GObjFree(gobj);
 }
 
@@ -2127,6 +2220,7 @@ pub unsafe fn gm_801653C8(gobj: *mut HSD_GObj) {
 
 pub unsafe fn fn_8016588C(match_end: *mut MatchEnd, player_slot: i32) -> i32 {
     melee_core::ct!("fn_8016588C");
+    melee_core::referee_native!(fn_8016588C, [R(match_end, "MatchEnd"), I(player_slot)], i, fn_8016588C(match_end, player_slot)); // referee: entry hook (gen_entry_hooks.py)
     let me = &mut *match_end;
     let ps = player_slot as usize;
     let v: i32;
@@ -2161,6 +2255,7 @@ pub unsafe fn fn_8016588C(match_end: *mut MatchEnd, player_slot: i32) -> i32 {
 /// `fn_80165AC0_loser_bits` / the `MatchEnd.loser` byte: `hi` is the high nibble, `lo` the low one (PowerPC bit order).
 pub unsafe fn fn_80165AC0(arg0: *mut MatchEnd) -> i32 {
     melee_core::ct!("fn_80165AC0");
+    melee_core::referee_native!(fn_80165AC0, [R(arg0, "MatchEnd")], i, fn_80165AC0(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let me = &mut *arg0;
     let mut max_loser: i32 = 0;
     // Slippi Ledge Grab Limit (LGL, injected at 80165C48 here and in the sudden-death setup): on a time-out a player
@@ -2195,6 +2290,7 @@ pub unsafe fn fn_80165AC0(arg0: *mut MatchEnd) -> i32 {
 
 pub unsafe fn fn_80165D60(arg0: *mut MatchEnd) -> *mut MatchEnd {
     melee_core::ct!("fn_80165D60");
+    melee_core::referee_native!(fn_80165D60, [R(arg0, "MatchEnd")], p, fn_80165D60(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let me = &mut *arg0;
     for i in 0..6usize {
         if me.player_standings[i].pkind != 3 {
@@ -2215,6 +2311,7 @@ pub unsafe fn fn_80165D60(arg0: *mut MatchEnd) -> *mut MatchEnd {
 
 pub unsafe fn fn_80165E7C(arg0: *mut MatchEnd) {
     melee_core::ct!("fn_80165E7C");
+    melee_core::referee_native!(fn_80165E7C, [R(arg0, "MatchEnd")], v, fn_80165E7C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let me = &mut *arg0;
     for i in 0..6usize {
         if me.player_standings[i].pkind != 3 {
@@ -2247,6 +2344,7 @@ pub unsafe fn fn_80165E7C(arg0: *mut MatchEnd) {
 
 pub unsafe fn fn_80165FA4(arg0: *mut MatchEnd) -> i32 {
     melee_core::ct!("fn_80165FA4");
+    melee_core::referee_native!(fn_80165FA4, [R(arg0, "MatchEnd")], i, fn_80165FA4(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let me = &mut *arg0;
     let mut max_loser: i32 = 0;
     for i in 0..5usize {
@@ -2275,6 +2373,7 @@ pub unsafe fn fn_80165FA4(arg0: *mut MatchEnd) -> i32 {
 
 pub unsafe fn fn_801661E0(arg0: *mut MatchEnd) -> i32 {
     melee_core::ct!("fn_801661E0");
+    melee_core::referee_native!(fn_801661E0, [R(arg0, "MatchEnd")], i, fn_801661E0(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let me = &mut *arg0;
     for i in 0..5usize {
         if me.team_standings[i].active != 0 {
@@ -2296,11 +2395,13 @@ pub unsafe fn fn_801661E0(arg0: *mut MatchEnd) -> i32 {
 /// `fn_80166A8C` is only compiled under MWERKS_GEKKO (`psq_st`); the PC build's version falls off the end.
 pub unsafe fn fn_80166A8C(_src: *mut Vec3, _dst: *mut Vec3) -> f32 {
     melee_core::ct!("fn_80166A8C");
+    melee_core::referee_native!(fn_80166A8C, [P(_src, 12), P(_dst, 12)], f, fn_80166A8C(_src, _dst)); // referee: entry hook (gen_entry_hooks.py)
     0.0
 }
 
 pub unsafe fn gm_80166378(arg0_raw: *mut MatchEnd) {
     melee_core::ct!("gm_80166378");
+    melee_core::referee_native!(gm_80166378, [R(arg0_raw, "MatchEnd")], v, gm_80166378(arg0_raw)); // referee: entry hook (gen_entry_hooks.py)
     let arg0 = arg0_raw;
     let mut sp48_y: f32;
     let mut sp48_x: f32 = 0.0;
@@ -2440,6 +2541,7 @@ pub unsafe fn gm_80166A98(
     arg_sp_c: u8,
 ) -> i32 {
     melee_core::ct!("gm_80166A98");
+    melee_core::referee_native!(gm_80166A98, [R(arg0, "MatchEnd"), I(arg1), I(arg2), I(arg3), I(arg4), I(arg5), I(arg6), I(arg7), I(arg_sp8), I(arg_sp_c)], i, gm_80166A98(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg_sp8, arg_sp_c)); // referee: entry hook (gen_entry_hooks.py)
     ext::memzero(arg0 as *mut c_void, core::mem::size_of::<MatchEnd>() as isize);
     let me = &mut *arg0;
 
@@ -2500,6 +2602,7 @@ pub unsafe fn gm_80166A98(
 
 pub unsafe fn fn_8016719C(slot: i32, subchar: i32) {
     melee_core::ct!("fn_8016719C");
+    melee_core::referee_native!(fn_8016719C, [I(slot), I(subchar)], v, fn_8016719C(slot, subchar)); // referee: entry hook (gen_entry_hooks.py)
     let mut respawn_pos: Vec3 = core::mem::zeroed();
     let mut offset: Vec3 = core::mem::zeroed();
     let var_r30: i32;
@@ -2586,6 +2689,7 @@ pub unsafe fn fn_8016719C(slot: i32, subchar: i32) {
 
 pub unsafe fn gm_80167320(slot: i32, arg1: bool) {
     melee_core::ct!("gm_80167320");
+    melee_core::referee_native!(gm_80167320, [I(slot), I(arg1)], v, gm_80167320(slot, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if ext::Player_GetFlagsBit1(slot) == 0 {
         if ext::gm_8016A1F8() && slot == 0 && ext::fn_80169444(2) {
             for i in 1..6i32 {
@@ -2617,6 +2721,7 @@ pub unsafe fn gm_80167320(slot: i32, arg1: bool) {
 
 pub unsafe fn gm_80167470(arg0: i32, arg1: i32) {
     melee_core::ct!("gm_80167470");
+    melee_core::referee_native!(gm_80167470, [I(arg0), I(arg1)], v, gm_80167470(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if ext::gm_GetCurrentGameMode() as i32 == GM_STAMINA_VS as i32 {
         ext::gm_801B97C4(arg0, arg1);
     }
@@ -2645,6 +2750,7 @@ pub unsafe fn gm_801674C4(arg0: i8, arg1: u8, arg2: i8, arg3: i8, arg4: GmRouteC
 
 pub unsafe fn fn_8016758C() {
     melee_core::ct!("fn_8016758C");
+    melee_core::referee_native!(fn_8016758C, [], v, fn_8016758C()); // referee: entry hook (gen_entry_hooks.py)
     let scene_state = ext::gmVs_GetSceneState();
     for i in 0..6usize {
         if (*scene_state).fighters[i].x8 != 0 {
@@ -2665,6 +2771,7 @@ unsafe fn get_idx() -> usize {
 
 pub unsafe fn fn_80167638(arg0: i32, arg1: *mut Vec3, arg2: *mut Vec3) -> i32 {
     melee_core::ct!("fn_80167638");
+    melee_core::referee_native!(fn_80167638, [I(arg0), P(arg1, 12), P(arg2, 12)], i, fn_80167638(arg0, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     let idx = get_idx();
     let chr = ext::Player_GetPlayerCharacter(arg0) as i8;
     let tmp: i32;
@@ -2695,16 +2802,19 @@ pub unsafe fn fn_80167638(arg0: i32, arg1: *mut Vec3, arg2: *mut Vec3) -> i32 {
 
 pub unsafe fn gm_801677E8(arg0: i8) {
     melee_core::ct!("gm_801677E8");
+    melee_core::referee_native!(gm_801677E8, [I(arg0)], v, gm_801677E8(arg0)); // referee: entry hook (gen_entry_hooks.py)
     lbl_804D6598 = arg0;
 }
 
 pub unsafe fn gm_801677F0() -> u8 {
     melee_core::ct!("gm_801677F0");
+    melee_core::referee_native!(gm_801677F0, [], i, gm_801677F0()); // referee: entry hook (gen_entry_hooks.py)
     lbl_804D6598 as u8
 }
 
 pub unsafe fn gm_RumbleEnabledForPlayer(port: i32, nametag: i32) -> bool {
     melee_core::ct!("gm_RumbleEnabledForPlayer");
+    melee_core::referee_native!(gm_RumbleEnabledForPlayer, [I(port), I(nametag)], i, gm_RumbleEnabledForPlayer(port, nametag)); // referee: entry hook (gen_entry_hooks.py)
     let mut result = false;
     if nametag == GM_NAMETAG_COUNT {
         if ext::GetRumbleSettingOfPort(port as isize) != 0 {
@@ -2718,6 +2828,7 @@ pub unsafe fn gm_RumbleEnabledForPlayer(port: i32, nametag: i32) -> bool {
 
 pub unsafe fn gm_80167858(port: i32, nametag: i32, arg2: i32, arg3: i32) {
     melee_core::ct!("gm_80167858");
+    melee_core::referee_native!(gm_80167858, [I(port), I(nametag), I(arg2), I(arg3)], v, gm_80167858(port, nametag, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     if gm_RumbleEnabledForPlayer(port, nametag) {
         ext::lb_80014574(port as u8, 3, arg2, arg3);
     }
@@ -2725,11 +2836,13 @@ pub unsafe fn gm_80167858(port: i32, nametag: i32, arg2: i32, arg3: i32) {
 
 pub unsafe fn gm_801678F8(port: i32, arg1: i32, arg2: i32) {
     melee_core::ct!("gm_801678F8");
+    melee_core::referee_native!(gm_801678F8, [I(port), I(arg1), I(arg2)], v, gm_801678F8(port, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     gm_80167858(port, 120, arg1, arg2);
 }
 
 pub unsafe fn gm_SetupPlayerDefaults(player: *mut PlayerInitData) {
     melee_core::ct!("gm_SetupPlayerDefaults");
+    melee_core::referee_native!(gm_SetupPlayerDefaults, [R(player, "PlayerInitData")], v, gm_SetupPlayerDefaults(player)); // referee: entry hook (gen_entry_hooks.py)
     ext::memzero(player as *mut c_void, core::mem::size_of::<PlayerInitData>() as isize);
     let p = &mut *player;
     p.ckind = ChKind_None as i8;
@@ -2757,6 +2870,7 @@ pub unsafe fn gm_SetupPlayerDefaults(player: *mut PlayerInitData) {
 
 pub unsafe fn gm_SetupAllPlayerDefaults(player: *mut PlayerInitData) {
     melee_core::ct!("gm_SetupAllPlayerDefaults");
+    melee_core::referee_native!(gm_SetupAllPlayerDefaults, [R(player, "PlayerInitData")], v, gm_SetupAllPlayerDefaults(player)); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..Gm_Player_NumMax as usize {
         gm_SetupPlayerDefaults(player.add(i));
     }
@@ -2764,6 +2878,7 @@ pub unsafe fn gm_SetupAllPlayerDefaults(player: *mut PlayerInitData) {
 
 pub unsafe fn gm_SetupRulesDefaults(rules: *mut StartMeleeRules) {
     melee_core::ct!("gm_SetupRulesDefaults");
+    melee_core::referee_native!(gm_SetupRulesDefaults, [R(rules, "StartMeleeRules")], v, gm_SetupRulesDefaults(rules)); // referee: entry hook (gen_entry_hooks.py)
     // sizeof(*rules) is the GameCube's 0x60 (the callback pointers are 4 bytes there); the native record is cleared whole
     ext::memzero(rules as *mut c_void, <StartMeleeRules as melee_core::gc::GcLayout>::GC_SIZE as isize);
     core::ptr::write_bytes(rules as *mut u8, 0, core::mem::size_of::<StartMeleeRules>());
@@ -2798,6 +2913,7 @@ pub unsafe fn gm_SetupRulesDefaults(rules: *mut StartMeleeRules) {
 
 pub unsafe fn gm_InitVsMode(vs: *mut VsModeData) {
     melee_core::ct!("gm_InitVsMode");
+    melee_core::referee_native!(gm_InitVsMode, [R(vs, "VsModeData")], v, gm_InitVsMode(vs)); // referee: entry hook (gen_entry_hooks.py)
     gm_SetupRulesDefaults(addr_of_mut!((*vs).start.rules));
     gm_SetupAllPlayerDefaults((*vs).start.players.as_mut_ptr());
     (*vs).loser = -1;
@@ -2807,6 +2923,7 @@ pub unsafe fn gm_InitVsMode(vs: *mut VsModeData) {
 
 pub unsafe fn gm_80167BC8(vs_data: *mut VsModeData) {
     melee_core::ct!("gm_80167BC8");
+    melee_core::referee_native!(gm_80167BC8, [R(vs_data, "VsModeData")], v, gm_80167BC8(vs_data)); // referee: entry hook (gen_entry_hooks.py)
     let rules = ext::gmMainLib_GetGameRules();
     let mut prefs = ext::gmMainLib_GetGamePrefs();
     let v = &mut *vs_data;
@@ -2937,6 +3054,7 @@ unsafe fn get_flag_unk(temp_r30: u16) -> i32 {
 
 pub unsafe fn gm_80167FC4(arg0: *mut SSSData) {
     melee_core::ct!("gm_80167FC4");
+    melee_core::referee_native!(gm_80167FC4, [R(arg0, "SSSData")], v, gm_80167FC4(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let temp_r3 = ext::gmMainLib_GetGameRules();
     if (*temp_r3).stage_sel == 1 {
         (*arg0).force_stage_id = ext::mnSelStageRandom() as i8;
@@ -2984,6 +3102,7 @@ pub unsafe fn gm_80167FC4(arg0: *mut SSSData) {
 
 pub unsafe fn gm_801685D4(arg0: u8, arg1: u8) -> i8 {
     melee_core::ct!("gm_801685D4");
+    melee_core::referee_native!(gm_801685D4, [I(arg0), I(arg1)], i, gm_801685D4(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     if (*ext::gmMainLib_GetGameRules()).handicap == 1 {
         let temp_r3 = ext::gmMainLib_8015CE44(arg0 as i32, arg1 as i32);
         if !temp_r3.is_null() {
@@ -2995,6 +3114,7 @@ pub unsafe fn gm_801685D4(arg0: u8, arg1: u8) -> i8 {
 
 pub unsafe fn gm_80168638(arg0: *mut MatchEnd) {
     melee_core::ct!("gm_80168638");
+    melee_core::referee_native!(gm_80168638, [R(arg0, "MatchEnd")], v, gm_80168638(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let mut sp_c = [0u8; 4];
     if (*ext::gmMainLib_GetGameRules()).handicap == 1 {
         for i in 0..4usize {
@@ -3019,6 +3139,7 @@ pub unsafe fn gm_80168638(arg0: *mut MatchEnd) {
 
 pub unsafe fn gm_80168710(arg0: *mut MatchEnd, arg1: *mut VsModeData) {
     melee_core::ct!("gm_80168710");
+    melee_core::referee_native!(gm_80168710, [R(arg0, "MatchEnd"), R(arg1, "VsModeData")], v, gm_80168710(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let mut buf = [0u8; 4];
     let mut best: i32 = -1;
     ext::memzero(buf.as_mut_ptr() as *mut c_void, 4);
@@ -3051,11 +3172,13 @@ unsafe fn add_anim_all(arg0: *mut HSD_JObj, arg1: *mut DynamicModelDesc, idx: i3
 
 pub unsafe fn gm_8016895C(arg0: *mut HSD_JObj, arg1: *mut DynamicModelDesc, idx: i32) {
     melee_core::ct!("gm_8016895C");
+    melee_core::referee_native!(gm_8016895C, [R(arg0, "HSD_JObj"), R(arg1, "DynamicModelDesc"), I(idx)], v, gm_8016895C(arg0, arg1, idx)); // referee: entry hook (gen_entry_hooks.py)
     add_anim_all(arg0, arg1, idx);
 }
 
 pub unsafe fn fn_801689E4(arg0: *mut HSD_JObj, arg1: *mut DynamicModelDesc, idx: i32) {
     melee_core::ct!("fn_801689E4");
+    melee_core::referee_native!(fn_801689E4, [R(arg0, "HSD_JObj"), R(arg1, "DynamicModelDesc"), I(idx)], v, fn_801689E4(arg0, arg1, idx)); // referee: entry hook (gen_entry_hooks.py)
     add_anim_all(arg0, arg1, idx);
 }
 
@@ -3117,6 +3240,7 @@ pub unsafe fn gm_MexStockFrame(fk: i32, costume: i32) -> f32 {
 
 pub unsafe fn gm_80168B34(ckind: CharacterKind, arg1: i32, arg2: i32) -> f32 {
     melee_core::ct!("gm_80168B34");
+    melee_core::referee_native!(gm_80168B34, [I(ckind), I(arg1), I(arg2)], f, gm_80168B34(ckind, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     // The decomp leaves `base` uninitialised; the PC build starts from the vanilla kind
     let mut base = gm_MexVanillaKind(ckind as i32, 1);
     let ckind = base as CharacterKind;
@@ -3170,6 +3294,7 @@ pub unsafe fn gm_GenoStockFrame(ck: i32, costume: i32) -> f32 {
 
 pub unsafe fn gm_80168BF8(arg0: i32) -> f32 {
     melee_core::ct!("gm_80168BF8");
+    melee_core::referee_native!(gm_80168BF8, [I(arg0)], f, gm_80168BF8(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let ckind = ext::Player_GetPlayerCharacter(arg0);
     let costume = ext::Player_GetCostumeId(arg0);
     {
@@ -3187,6 +3312,7 @@ pub unsafe fn gm_80168BF8(arg0: i32) -> f32 {
 
 pub unsafe fn gm_80168C5C(arg0: u32) {
     melee_core::ct!("gm_80168C5C");
+    melee_core::referee_native!(gm_80168C5C, [I(arg0)], v, gm_80168C5C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     let mex = ext::Mex_AnnouncerForPortCKind(arg0 as i32);
     if mex >= 0 {
         ext::lbAudioAx_800243F4(mex);
@@ -3233,6 +3359,7 @@ pub unsafe fn gm_80168C5C(arg0: u32) {
 
 pub unsafe fn fn_80168E54(arg0: i8, arg1: i8, arg2: u8, arg3: u8) {
     melee_core::ct!("fn_80168E54");
+    melee_core::referee_native!(fn_80168E54, [I(arg0), I(arg1), I(arg2), I(arg3)], v, fn_80168E54(arg0, arg1, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     let mut arg0 = arg0;
     if arg3 != 0 {
         match arg2 {
@@ -3259,6 +3386,7 @@ pub unsafe fn fn_80168E54(arg0: i8, arg1: i8, arg2: u8, arg3: u8) {
 
 pub unsafe fn fn_80168F2C(_ignored: i8) {
     melee_core::ct!("fn_80168F2C");
+    melee_core::referee_native!(fn_80168F2C, [I(_ignored)], v, fn_80168F2C(_ignored)); // referee: entry hook (gen_entry_hooks.py)
     if lbl_804D659A == 0 {
         lbl_804D659A = 3;
         ext::lbAudioAx_80023870(0x7E, 0x7F, 0x40, 1);
@@ -3269,11 +3397,13 @@ pub unsafe fn fn_80168F2C(_ignored: i8) {
 
 pub unsafe fn fn_80168F7C() {
     melee_core::ct!("fn_80168F7C");
+    melee_core::referee_native!(fn_80168F7C, [], v, fn_80168F7C()); // referee: entry hook (gen_entry_hooks.py)
     lbl_804D659A = 0;
 }
 
 pub unsafe fn gm_80168F88() {
     melee_core::ct!("gm_80168F88");
+    melee_core::referee_native!(gm_80168F88, [], v, gm_80168F88()); // referee: entry hook (gen_entry_hooks.py)
     ext::lbAudioAx_80026F2C(0x12);
     ext::lbAudioAx_8002702C(2, 0x10);
     ext::lbAudioAx_80027168();
@@ -3283,6 +3413,7 @@ pub unsafe fn gm_80168F88() {
 /// UnclePunch: Audio_LoadAnnouncer
 pub unsafe fn gm_LoadAnnouncer() {
     melee_core::ct!("gm_LoadAnnouncer");
+    melee_core::referee_native!(gm_LoadAnnouncer, [], v, gm_LoadAnnouncer()); // referee: entry hook (gen_entry_hooks.py)
     ext::lbAudioAx_80026F2C(0x12);
     ext::lbAudioAx_8002702C(2, 0x20);
     ext::lbAudioAx_80027168();
@@ -3336,6 +3467,7 @@ pub unsafe fn fn_80169000(arg0: *mut MatchEnd, arg1: *mut u8) {
 /// `@param ckind ::CharacterKind`
 pub unsafe fn gm_GetNumCostumesForCKind(ckind: u8) -> u8 {
     melee_core::ct!("gm_GetNumCostumesForCKind");
+    melee_core::referee_native!(gm_GetNumCostumesForCKind, [I(ckind)], i, gm_GetNumCostumesForCKind(ckind)); // referee: entry hook (gen_entry_hooks.py)
     let mut ckind = ckind;
     // skins: the fighter's own costumes plus the skin mods'
     let sk = ext::Skins_CostumeCountCK(ckind as i32);
@@ -3391,21 +3523,25 @@ unsafe fn team_costume(ckind: u8, team: i32, mex_field: i32, col: usize) -> u8 {
 
 pub unsafe fn gm_80169264(ckind: u8) -> u8 {
     melee_core::ct!("gm_80169264");
+    melee_core::referee_native!(gm_80169264, [I(ckind)], i, gm_80169264(ckind)); // referee: entry hook (gen_entry_hooks.py)
     team_costume(ckind, 0, 1, 1)
 }
 
 pub unsafe fn gm_80169290(ckind: u8) -> u8 {
     melee_core::ct!("gm_80169290");
+    melee_core::referee_native!(gm_80169290, [I(ckind)], i, gm_80169290(ckind)); // referee: entry hook (gen_entry_hooks.py)
     team_costume(ckind, 2, 3, 3)
 }
 
 pub unsafe fn gm_801692BC(ckind: u8) -> u8 {
     melee_core::ct!("gm_801692BC");
+    melee_core::referee_native!(gm_801692BC, [I(ckind)], i, gm_801692BC(ckind)); // referee: entry hook (gen_entry_hooks.py)
     team_costume(ckind, 1, 2, 2)
 }
 
 pub unsafe fn gm_801692E8(secs: u32, datetime: *mut datetime) {
     melee_core::ct!("gm_801692E8");
+    melee_core::referee_native!(gm_801692E8, [I(secs), R(datetime, "datetime")], v, gm_801692E8(secs, datetime)); // referee: entry hook (gen_entry_hooks.py)
     let mut tm: OSCalendarTime = core::mem::zeroed();
     ext::lbTime_8000B028(&mut tm, secs);
     (*datetime).year = tm.year as u16;
@@ -3449,6 +3585,7 @@ pub fn gm_80160244_fp(arg0: i8) -> i32 {
 /// gm_1601.c `fn_80160840`.
 pub fn fn_80160840(arg0: u8) -> u8 {
     melee_core::ct!("fn_80160840");
+    melee_core::referee_native!(fn_80160840, [I(arg0)], i, fn_80160840(arg0)); // referee: entry hook (gen_entry_hooks.py)
     if arg0 >= 4 {
         4
     } else {
@@ -3483,6 +3620,7 @@ pub fn gm_80160854_fp(slot: u8, team: u8, is_teams: u8, slot_type: u8) -> u32 {
 /// gm_1601.c `fn_801653E8`.
 pub fn fn_801653E8(arg0: u8) -> f32 {
     melee_core::ct!("fn_801653E8");
+    melee_core::referee_native!(fn_801653E8, [I(arg0)], f, fn_801653E8(arg0)); // referee: entry hook (gen_entry_hooks.py)
     0.1f32 * arg0 as f32
 }
 
@@ -3629,12 +3767,14 @@ pub fn gm_CKindToSelKind_fp(ckind: u8) -> u8 {
 /// gm_1601.c `fn_8016419C` (handicap 1..9).
 pub fn fn_8016419C(arg0: u8) -> f32 {
     melee_core::ct!("fn_8016419C");
+    melee_core::referee_native!(fn_8016419C, [I(arg0)], f, fn_8016419C(arg0)); // referee: entry hook (gen_entry_hooks.py)
     LBL_803B7930_gm[(arg0 as i32 - 1) as usize][0]
 }
 
 /// gm_1601.c `fn_801641B4` (handicap 1..9).
 pub fn fn_801641B4(arg0: u8) -> f32 {
     melee_core::ct!("fn_801641B4");
+    melee_core::referee_native!(fn_801641B4, [I(arg0)], f, fn_801641B4(arg0)); // referee: entry hook (gen_entry_hooks.py)
     LBL_803B7930_gm[(arg0 as i32 - 1) as usize][1]
 }
 

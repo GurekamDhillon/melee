@@ -850,5 +850,6 @@ After R3 (FN_ShouldRecord returns 0), grStadium_801D4548 went from 0 to 8,000 co
 
 Report additions (cb42f79c2): **X** lines (each Gecko insert whose block retail ran, per checked function: calls, compared,
 match), MELEE_REFEREE_INSERTS=1 (the C2 table), and MELEE_REFEREE_FNLOG naming code pointers that have no retail name.
-Regression: full sweep below; check20's compared-call guard (check20_cmp.py with check20_exceptions.tsv; slippi-codes.md 7.5)
+Regression: full 1,593-row sweep of the release build of 33300cc93's code (fullsweep.lock, JOBS 8): 0 rows changed against
+the 2a6992d64 baseline (status, first_divergence, first_hard; 1,379 match, 214 diverged, as before). check20's compared-call guard (check20_cmp.py with check20_exceptions.tsv; slippi-codes.md 7.5)
 passes, with the five nesting drops under Fighter_procInput listed.

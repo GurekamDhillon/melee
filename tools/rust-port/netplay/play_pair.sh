@@ -2,6 +2,7 @@
 export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are invisible (MELEE_WINDOW_HIDDEN=0 shows them)
 # Two `melee play --netplay` instances on loopback (127.0.0.1), scripted pads (no OS input), a 60 s match.
 #   bash tools/rust-port/netplay/play_pair.sh NAME LAG_MS LOSS_PCT [--headless] [extra play args]
+# EXE: the exe under test (default build/cargo/$PROFILE/melee.exe).
 # NP_TIME_SECS / NP_MAX_FRAMES: match length (default 60 s) and frame cap (9000).
 # NP_MATCH_HOST / NP_MATCH_GUEST: the peers' --match (default falcon,32 / fox; e.g. geno:<key>,32 with --mods DIR)
 # NP_HOST_ENV / NP_GUEST_ENV: extra NAME=VALUE words for one peer only (e.g. its own MELEE_CONTROLS_CFG); the replay of
@@ -18,7 +19,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; repo="$(cd "$here/../../..
 ws="${GW_WORKSPACE:-E:/Projects/Melee Workspace}"
 if [ -z "${GW_ISO_VANILLA:-}" ] && [ -f "$ws/.env" ]; then set -a; . "$ws/.env"; set +a; fi
 name=$1; lag=$2; loss=$3; shift 3
-exe="$repo/build/cargo/${PROFILE:-release}/melee.exe"
+exe="${EXE:-$repo/build/cargo/${PROFILE:-release}/melee.exe}"  # EXE: a fixed exe path of the caller's
 out="${NP_SCRATCH:-${TEMP:-/tmp}/np}"; mkdir -p "$out"
 port=$((51600 + RANDOM % 300))
 # NP_BIND: the address both peers bind and the guest dials (default loopback; e.g. 172.21.48.1 or ::1)

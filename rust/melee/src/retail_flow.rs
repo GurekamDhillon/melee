@@ -99,6 +99,70 @@ pub struct Presets {
     pub scenario: Option<melee_engine::scenario::Scenario>,
 }
 
+/// Presents in a match, counted per heartbeat and per match (the black-frame / one-frame-per-tick check): fresh frames
+/// handed to the presenter, repeat presents (no new frame: the last one shown again), ticks whose frame no present
+/// showed, and "black" frames (a fresh frame with almost no draw commands: an EFB clear and little else, as a frame
+/// whose display lists were suppressed). MELEE_PRESENT_CHECK=1 also logs every black frame.
+#[derive(Default)]
+struct PresentCheck {
+    t0: Option<std::time::Instant>,
+    fresh: u64,
+    repeat: u64,
+    unshown: u64,
+    black: u64,
+    min_draws: Option<usize>,
+    /// every present since the last heartbeat, in any scene (the heartbeat's presents/s)
+    presents_hb: u64,
+    /// the match totals: fresh, repeat, unshown, black
+    total: [u64; 4],
+}
+
+/// A fresh match frame with fewer draw commands than this is a black frame (a match frame has hundreds).
+const BLACK_DRAWS: usize = 40;
+
+impl PresentCheck {
+    fn present(&mut self, draws: Option<usize>, tick: u64) {
+        match draws {
+            Some(n) => {
+                self.fresh += 1;
+                self.total[0] += 1;
+                self.min_draws = Some(self.min_draws.map_or(n, |m| m.min(n)));
+                if n < BLACK_DRAWS {
+                    self.black += 1;
+                    self.total[3] += 1;
+                    static LOG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+                    if *LOG.get_or_init(|| std::env::var("MELEE_PRESENT_CHECK").is_ok_and(|v| v == "1")) || self.total[3] <= 10 {
+                        log(&format!("present check: BLACK frame at tick {tick}: {n} draw commands"));
+                    }
+                }
+            }
+            None => {
+                self.repeat += 1;
+                self.total[1] += 1;
+            }
+        }
+    }
+    fn unshown(&mut self) {
+        self.unshown += 1;
+        self.total[2] += 1;
+    }
+    /// The heartbeat's part (and a reset): over the wall time since the last one.
+    fn line(&mut self) -> String {
+        let now = std::time::Instant::now();
+        let ms = self.t0.replace(now).map_or(0.0, |t| (now - t).as_secs_f64() * 1e3);
+        let l = format!(" | match presents: {} fresh, {} repeat, {} ticks unshown, {} black (min draws {}) in {ms:.0} ms", self.fresh, self.repeat, self.unshown, self.black, self.min_draws.map_or(-1, |m| m as i64));
+        let t = self.total;
+        let t0 = self.t0;
+        let hb = self.presents_hb;
+        *self = PresentCheck { t0, total: t, presents_hb: hb, ..Default::default() };
+        l
+    }
+    fn match_line(&mut self) -> Option<String> {
+        let t = std::mem::take(&mut self.total);
+        (t[0] > 0).then(|| format!("present check: match totals: {} fresh frames, {} repeat presents, {} ticks unshown, {} BLACK frames", t[0], t[1], t[2], t[3]))
+    }
+}
+
 pub struct RetailPlay {
     /// The practice aids (crate::practice), all off by default.
     pub practice: Option<crate::practice::Practice>,
@@ -123,6 +187,8 @@ pub struct RetailPlay {
     tick_no: u64,
     /// The tick whose frame was last handed to the presenter (its `arrive_gap`).
     handed_tick: u64,
+    /// The present check of a match (the heartbeat's `match presents` part): see [`PresentCheck`].
+    pcheck: PresentCheck,
     age: u32,
     menu_at: Option<(u8, u16)>,
     /// (mode, scene kind) of the current scene
@@ -220,7 +286,7 @@ impl RetailPlay {
             crate::settings_overlay::prefetch_devices(); // off the match's first tick (the overlay is built there)
         }
         RetailPlay {
-            iso, mods_dir, presets, e: None, frame: None, packed: None, presenter: None, frame_aspect: 4.0 / 3.0, headless, tick_no: 0, handed_tick: 0, age: 0, menu_at: None, cur: (0xFF, 0xFF), scene_no: 0,
+            iso, mods_dir, presets, e: None, frame: None, packed: None, presenter: None, frame_aspect: 4.0 / 3.0, headless, tick_no: 0, handed_tick: 0, pcheck: PresentCheck::default(), age: 0, menu_at: None, cur: (0xFF, 0xFF), scene_no: 0,
             matches: 0, quit_after, max_frames, shot_dir,
             shot_ages: if shot_ages.is_empty() { vec![90] } else { shot_ages },
             shot_pending: None, scene_tick: false, sss_hover_logged: -1, quit: false, failed: None, interp: false, skip_intro: false, audio_on: false, audio: None,
@@ -401,7 +467,9 @@ impl RetailPlay {
                     }
                     if let NetPhase::InMatch(g) = &mut nd.phase {
                         if let Some(f) = g.take_frame() {
-                            self.frame = Some(f);
+                            if self.frame.replace(f).is_some() {
+                                self.pcheck.unshown();
+                            }
                             self.frame_aspect = melee_engine::view::aspect();
                         }
                     }
@@ -1016,8 +1084,18 @@ impl RetailPlay {
         melee_platform::script::SCENE.store(self.cur.1 as i32, std::sync::atomic::Ordering::Relaxed);
         if self.tick_no % 60 == 0 {
             let (dn, db, bn, bb, ev, cp) = melee_engine::gxbridge::data_cache_detail();
-            let presents = melee_platform::script::PRESENTS.swap(0, std::sync::atomic::Ordering::Relaxed);
-            log(&format!("heartbeat tick {} scene {} age {} presents/s {presents} draws/frame {} gxcache ptr {}/{} KB blocks {}/{} KB evicted {} copied {} MB", self.tick_no, scene_name(self.cur.1), self.age, self.frame.as_ref().map_or(0, |f| f.len()), dn, db >> 10, bn, bb >> 10, ev, cp >> 20));
+            // counted here (a field on the system heap), not by melee_platform's PRESENTS static: a rollback's snapshot
+            // load rewrites every static, so that count was put back to an older value on every load (the online
+            // heartbeats' 25..158 "presents/s" with a steady 60 on screen)
+            let presents = std::mem::take(&mut self.pcheck.presents_hb);
+            melee_platform::script::PRESENTS.store(0, std::sync::atomic::Ordering::Relaxed);
+            let pc = if matches!(self.cur.1, 2 | 3) { self.pcheck.line() } else { self.pcheck.t0 = Some(std::time::Instant::now()); String::new() };
+            log(&format!("heartbeat tick {} scene {} age {} presents/s {presents} draws/frame {} gxcache ptr {}/{} KB blocks {}/{} KB evicted {} copied {} MB{pc}", self.tick_no, scene_name(self.cur.1), self.age, self.frame.as_ref().map_or(0, |f| f.len()), dn, db >> 10, bn, bb >> 10, ev, cp >> 20));
+            if !matches!(self.cur.1, 2 | 3) {
+                if let Some(l) = self.pcheck.match_line() {
+                    log(&l);
+                }
+            }
             if std::env::var_os("MELEE_RETAIL_DRAWDBG").is_some() {
                 if let Some(f) = self.frame.as_ref() {
                     for (i, d) in f.iter().take(6).enumerate() {
@@ -1535,6 +1613,10 @@ impl RetailPlay {
             p.shot = self.shot_pending.is_some();
         }
         let frame = self.frame.take();
+        self.pcheck.presents_hb += 1;
+        if matches!(self.cur.1, 2 | 3) {
+            self.pcheck.present(frame.as_ref().map(|f| f.len()), self.tick_no);
+        }
         let mut pose = if frame.is_some() { melee_engine::gxbridge::shim().gx.pose.take() } else { None };
         if self.rollback_mode {
             // the pose record lives in the arena: a snapshot load (lab load / rewind, rollback) rewrites it while the

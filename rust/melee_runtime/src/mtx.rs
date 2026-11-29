@@ -469,17 +469,24 @@ pub fn perspective(fov_y: f32, aspect: f32, n: f32, f: f32) -> Mtx44 {
 }
 
 /// `MTXOrtho` (mtx44.c).
+///
+/// A zero-width box (`r == l`, `t == b` or `f == n`; the engine sets one up every frame, notes/nan.md) gives
+/// `tmp = inf` and `inf * -0`: an invalid operation, whose default NaN is 7FC00000 on Gekko and FFC00000 on x86.
+/// [`invalid_nan`] stores the console's bits. Render-side only (a projection matrix, never hashed).
 pub fn ortho(t: f32, b: f32, l: f32, r: f32, n: f32, f: f32) -> Mtx44 {
+    use melee_core::fp::invalid_nan;
     let mut m = [[0.0f32; 4]; 4];
     let tmp = 1.0f32 / (r - l);
     m[0][0] = 2.0 * tmp;
-    m[0][3] = tmp * -(r + l);
+    let s = -(r + l);
+    m[0][3] = invalid_nan(tmp * s, tmp, s);
     let tmp = 1.0f32 / (t - b);
     m[1][1] = 2.0 * tmp;
-    m[1][3] = tmp * -(t + b);
+    let s = -(t + b);
+    m[1][3] = invalid_nan(tmp * s, tmp, s);
     let tmp = 1.0f32 / (f - n);
     m[2][2] = -1.0 * tmp;
-    m[2][3] = -f * tmp;
+    m[2][3] = invalid_nan(-f * tmp, -f, tmp);
     m[3][3] = 1.0;
     m
 }

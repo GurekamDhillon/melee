@@ -1325,3 +1325,42 @@ the log.
 | `plain2`: as before | fixed | PASS |
 | `dolphin_peer.sh`, Fox vs Falco, Final Destination, 60 / 10 ms, 3 games, `--game-frames 1500`, decider Dolphin | fixed | PASS: 3/3, 8234 frames equal, 0/0/0 ours, 0/0 Dolphin, `.slp` equal, 0 disconnects, 0 non-loopback sockets, 3 take-overs at 127.0.0.1 |
 | the same, decider engine | fixed | PASS: 3/3, 8649 frames equal, 0/0/0, 0/0, `.slp` equal, 0 disconnects, 0 non-loopback sockets, 3 take-overs at 127.0.0.1 |
+
+### 19.4 One-frame black flashes in online fights (2026-11-28, port/flicker2)
+**Symptom.** In the owner's Nov 28 online set (rust-port e9cc5d379, `--features real-net`), online fights only: the screen
+went black for one frame now and then. The fights felt smooth with no stutter. GX sync was on (`prepare_rollback_run`), so
+this is not the Nov 27 off-thread decode flicker.
+
+**Cause.** A rollback in a tick that runs no new frame ends on a resimulated frame. Such ticks are a Slippi time-sync wait
+or a stall: 21 and 23 waits in the owner's two matches. `run_tick` runs frames f..frame with `resim = next < plan.n`, so
+every one of them is a resim. `ModesGame::run_frame` suppresses a resim's display lists (`set_suppress_draws`). But
+`ModesGame::step` kept that frame as the tick's newest, and the presenter drew it: 3-40 draw commands, an EFB clear plus a
+few immediate-mode draws, which shows as a black frame. A windowed `MELEE_PLAY_SYNCTEST` showed it on every tick (its last
+iteration is always a resim).
+
+**Fix.** `RbGame::show_next_frame` is a default no-op. `run_tick` calls it before a tick's last frame, and `SyncTest::tick`
+calls it before its last resim. `ModesGame` then draws that frame even when it is a resim. It is the newest corrected
+state, one frame per tick and never interpolated. Resims still run the render pass, and synctest compares drawn and
+undrawn runs, so drawing it does not change the game state. `ModesGame::step` never keeps a frame drawn with draws
+suppressed, so a resim intermediate is never presented; the previous frame stays up instead. `MELEE_NP_OLD_BLACK_FRAMES=1`
+brings back the old behaviour for A/B checks.
+
+**The presents/s wobble was a counting artifact.** The heartbeat read `melee_platform::script::PRESENTS`, a static.
+A rollback's snapshot load rewrites every static, so each load put the count back to an older value. That produced the
+25..158 "presents/s" in rollback matches while the screen ran at a steady 60. A synctest at depth 4 read 15. The
+heartbeat now counts on the system heap (`PresentCheck` in retail_flow). The heartbeat line also gives the match's fresh
+frames, repeat presents, ticks unshown and black frames (under 40 draws) per second, plus a per-match total line
+(`present check: match totals`). `MELEE_PRESENT_CHECK=1` logs every black frame.
+
+**Proof** (fast build, `--features real-net`, loopback only, hidden windows). Old = `MELEE_NP_OLD_BLACK_FRAMES=1` on the
+same exe:
+- Windowed synctest (`MELEE_PLAY_SYNCTEST=4`, falcon v fox, 2400 frames): old has 55-60 black frames a second (5 draw
+  commands each). New has 0 black frames (min 1248 draws) and 0 neutral mismatches in 7188 checks.
+- Slippi Dolphin peer (`dolphin_peer.sh`, our engine as decider, RTT 120 ms, jitter 40 ms, 2 games): old has 2 black
+  frames (35 and 36 draws) in 3864 fresh frames. New has 0 in 2553 + 2524. RTT 60 ms, jitter 20: 0 black, with one tick
+  that ended on a resim drawn and shown. RTT 120, jitter 10, Dolphin as decider: 0 and 0. Every set PASS: 0 soft, 0 hard
+  desyncs; .slp and offline finals equal to Dolphin's.
+- Engine pair (`play_pair.sh`, lag 60 and 30 each way = RTT 120 / 60, about 560 rollbacks): old guest has 2 black frames,
+  new has 0. All hashes equal, and the replay matches.
+- Presents: one fresh frame per tick at 60 a second (heartbeat presents/s 60 ±1 in fights). Repeat presents only in the
+  start hold and the end. Tick work under 16 ms on every new run (max 13.6 ms).

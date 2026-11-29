@@ -7,6 +7,7 @@ macro_rules! eprintln {
     ($($t:tt)*) => { $crate::logq::line(::std::format!($($t)*)) };
 }
 pub mod logq;
+pub mod nantrap;
 pub mod arena;
 pub mod asset;
 pub mod recheap;

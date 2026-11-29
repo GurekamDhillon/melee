@@ -1132,6 +1132,7 @@ fn golden_engine(args: &[String]) -> ExitCode {
     }
     // the practice aids from settings / MELEE_<KEY> / flags: goldens re-run with them on must not change
     let mut practice = practice::Practice::new(practice::Opts::from_args(args));
+    melee_engine::nantrap::install();
     for f in 0..frames {
         melee_core::ct::begin_frame(f as i64);
         if melee_core::ct::ENABLED {
@@ -1173,7 +1174,10 @@ fn golden_engine(args: &[String]) -> ExitCode {
             }
             e.set_pads(Some(pads));
         }
-        if !e.tick() {
+        melee_core::nanwatch::arm();
+        let alive = e.tick();
+        melee_core::nanwatch::end_tick(f as i32);
+        if !alive {
             break;
         }
         practice.observe();

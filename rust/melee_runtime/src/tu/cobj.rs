@@ -232,6 +232,22 @@ pub unsafe fn HSD_CObjUpdateView(cobj: *mut HSD_CObj) {
     }
 }
 
+/// TARGET_PC: run `f` with an auto-view camera at its authored aspect (the aspect the console uses), not the window's.
+/// For simulation code that projects through the main camera (grStadium_801D32D0, the Stadium monitor's follow test):
+/// the Hor+ widening is presentation only, so a logic projection must not depend on the window shape. The auto-view
+/// state is put back afterwards (HSD_CObjUpdateView is a pure function of the authored aspect and the window).
+pub unsafe fn HSD_CObjWithAuthoredView<R>(cobj: *mut HSD_CObj, f: impl FnOnce() -> R) -> R {
+    if cobj.is_null() || (*cobj).view_auto == 0 || (*cobj).projection_type != PROJ_PERSPECTIVE_ {
+        return f();
+    }
+    (*cobj).view_auto = 0;
+    (*cobj).projection_param.perspective.aspect = (*cobj).view_authored_aspect;
+    let r = f();
+    (*cobj).view_auto = 1;
+    HSD_CObjUpdateView(cobj);
+    r
+}
+
 /// `HSD_CObjGetProjectionType`.
 pub unsafe fn HSD_CObjGetProjectionType(cobj: *mut HSD_CObj) -> i32 {
     melee_core::ct!("HSD_CObjGetProjectionType");

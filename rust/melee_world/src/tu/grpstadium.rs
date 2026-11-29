@@ -1586,7 +1586,12 @@ pub unsafe extern "C" fn grStadium_801D32D0(gobj: *mut HSD_GObj) -> i32 {
             let wrapper = (*(*gp).u.display.xDC).user_data as *mut ImageDescWrapper;
             if !wrapper.is_null() {
                 ext::ftLib_GetCameraSubjectBonePos(player_gobj, &mut sp28);
-                ext::lbVector_WorldToScreen(cobj, &sp28, &mut sp1c, 0);
+                // TARGET_PC: project at the camera's authored aspect. The main CObj's Hor+ auto view (window aspect)
+                // is presentation only; with it the monitor's follow test (case 8's exit in grStadium_801D2344, then
+                // grStadium_801D2A60's HSD_Randf draws) ran at other frames than the console's and moved the RNG.
+                melee_runtime::tu::cobj::HSD_CObjWithAuthoredView(cobj, || {
+                    ext::lbVector_WorldToScreen(cobj, &sp28, &mut sp1c, 0);
+                });
                 sp1c.x -= 62.0f32;
                 if sp1c.x < (*cobj).viewport.xmin {
                     sp1c.x = (*cobj).viewport.xmin;

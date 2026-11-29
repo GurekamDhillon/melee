@@ -270,6 +270,12 @@ pub fn init(gecko: &[u8]) {
     let at = |names: &[&'static str]| -> HashMap<u32, &'static str> { names.iter().filter_map(|n| by_name.get(*n).map(|&a| (a, *n))).collect() };
     let boundary_at = at(&boundary_names);
     let mut native_at = at(&native_callees);
+    if !codes.is_empty() {
+        // FN_ShouldRecord (0x80005604) returns 0: the referee does not record, so Slippi's recording inserts inside the
+        // checked functions (SendGamePreFrame in Fighter_procInput, SendStadiumInfo in grStadium_801D4548) take their exit
+        // instead of reading primaryDataBuffer / frameIndex (r13 slots 0x804D6CEC / 0x804D6CF4; R3, L7)
+        native_at.insert(0x8000_5604, "slippi: not recording");
+    }
     // the sound calls in a checked tree (HSD_AudioSFX*, lbAudioAx_*, the crowd reactions: the SFX driver's .bss, no sim state) return as
     // no-ops (notes/referee.md 10.5); MELEE_REFEREE_AUDIO=1 leaves them interpreted
     if std::env::var_os("MELEE_REFEREE_AUDIO").is_none() {
@@ -298,6 +304,13 @@ pub fn init(gecko: &[u8]) {
             ]
         });
         space.layouts.add_record("TextWrapper", 0x20, core::mem::size_of::<TextWrapper>(), f);
+        // one-field pointer records for the writable pointer words of the sync table (jointListStart, lb_804D63B0, ...)
+        static P_JOINT: Ty = Ty { gc: 4, nat: core::mem::size_of::<usize>(), kind: Kind::PtrTo("CollJoint") };
+        static P_LB: Ty = Ty { gc: 4, nat: core::mem::size_of::<usize>(), kind: Kind::PtrTo("lb_80011A50_t") };
+        static F_JOINT: [NField; 1] = [NField { gc: 0, nat: 0, ty: &P_JOINT }];
+        static F_LB: [NField; 1] = [NField { gc: 0, nat: 0, ty: &P_LB }];
+        space.layouts.add_record("ptr->CollJoint", 4, core::mem::size_of::<usize>(), &F_JOINT);
+        space.layouts.add_record("ptr->lb_80011A50_t", 4, core::mem::size_of::<usize>(), &F_LB);
     }
     space.layouts.union_pick = Some(union_pick);
     // Item.xC74: a Struct2070 word kept in GC byte order (ftColl_80077464 copies fp->x2070.x2070_int there, item.c reads it
@@ -1213,34 +1226,8 @@ unsafe fn sync(s: &mut St) {
             }
         }
     }
-    // pointer globals: guest words holding the native record's handle (read-only)
-    use melee_world::tu::mplib as l;
-    let ptrs: [(u32, usize, &'static str, &'static str); 13] = [
-        // gCrowdConfig (crowdsfx: un_803222EC scales ftCo_8008EC90's x18A4 knockback magnitude by it)
-        (0x804D_6500, melee_fighter::tu::fighter::gCrowdConfig as usize, "CrowdConfig", "gCrowdConfig"),
-        (0x804D_653C, melee_fighter::tu::fighter::Fighter_804D653C as usize, "Fighter_804D653C_t", "Fighter_804D653C"),
-        (0x804D_6470, melee_fighter::tu::player::pl_804D6470 as usize, "pl_804D6470_t", "pl_804D6470"),
-        (0x804D_6554, melee_runtime::shared::p_ftCommonData as usize, "ftCommonData", "p_ftCommonData"),
-        (0x804D_64FC, melee_runtime::shared::Fighter_804D64FC as usize, "Fighter_804D64FC_t", "Fighter_804D64FC"),
-        (0x804D_6D28, melee_items::tu::it_3F14::it_804D6D28 as usize, "ItemCommonData", "it_804D6D28"),
-        (0x804D_64B4, l::mpLib_804D64B4 as usize, "MapCollData", "mpLib_804D64B4"),
-        (0x804D_64B8, l::groundCollVtx as usize, "CollVtx", "groundCollVtx"),
-        (0x804D_64BC, l::groundCollLine as usize, "CollLine", "groundCollLine"),
-        (0x804D_64C0, l::groundCollJoint as usize, "CollJoint", "groundCollJoint"),
-        (0x804D_64C4, l::jointListStart as usize, "CollJoint", "jointListStart"),
-        (0x804D_64C8, l::jointListEnd as usize, "CollJoint", "jointListEnd"),
-        (0x804D_6544, melee_fighter::hooks::FT_PARTS_TABLE as usize, "", "ftPartsTable"),
-    ];
-    for (a, p, rec, name) in ptrs {
-        let h = if rec.is_empty() {
-            // a table of record pointers (ftPartsTable: FighterPartsTable*[kind]): a guest copy of handles
-            table_copy(sp, &mut s.copy_next, &mut s.ro, p, "FighterPartsTable", melee_types::Ft_Kind_Max as usize, name)
-        } else {
-            sp.handle(p, Some(rec)).unwrap_or(0)
-        };
-        sp.add_bytes(a, h.to_be_bytes().to_vec());
-        s.ro.push((a, 4, name));
-    }
+    // (before the pointer words below: jointListEnd is the last joint, and a handle taken for it first wins over its
+    // array slot, so retail mpJointListUnlink never matched it; R1)
     // groundCollJoint as an array: every joint at handle(joint 0) + k * its GC size, so retail's `joint -
     // groundCollJoint` (mpCheckFloor & co. filter by joint index; the joints are reached through joint->next) is the
     // index. Registered one at a time, each joint got its own handle and grBigBlue_801EC58C's per-lane floor test
@@ -1254,6 +1241,52 @@ unsafe fn sync(s: &mut St) {
                 }
             }
         }
+    }
+    // jointListStart / jointListEnd (mpJointListUnlink / mpJointListAdd store them) and lb_00F9's list heads
+    // lb_804D63B0 / lb_804D63AC (lb_800115F4 walks the active list, lb_800100B0 moves records between the two; R1, R2):
+    // writable native pointer words (a one-field pointer record each, journaled; a stored handle becomes its native
+    // record)
+    {
+        use melee_world::tu::mplib as m;
+        use melee_runtime::tu::lb_00F9 as lb;
+        let words: [(u32, *mut u8, &'static str, &'static str); 4] = [
+            (0x804D_64C4, core::ptr::addr_of_mut!(m::jointListStart) as *mut u8, "ptr->CollJoint", "jointListStart"),
+            (0x804D_64C8, core::ptr::addr_of_mut!(m::jointListEnd) as *mut u8, "ptr->CollJoint", "jointListEnd"),
+            (0x804D_63B0, core::ptr::addr_of_mut!(lb::lb_804D63B0) as *mut u8, "ptr->lb_80011A50_t", "lb_804D63B0"),
+            (0x804D_63AC, core::ptr::addr_of_mut!(lb::lb_804D63AC) as *mut u8, "ptr->lb_80011A50_t", "lb_804D63AC"),
+        ];
+        for (a, p, rec, name) in words {
+            match sp.add_native(Some(a), rec, p) {
+                Ok(_) => s.synced.push((a, 4, name)),
+                Err(e) => once(&format!("{name}: {e}")),
+            }
+        }
+    }
+    // pointer globals: guest words holding the native record's handle (read-only)
+    use melee_world::tu::mplib as l;
+    let ptrs: [(u32, usize, &'static str, &'static str); 11] = [
+        // gCrowdConfig (crowdsfx: un_803222EC scales ftCo_8008EC90's x18A4 knockback magnitude by it)
+        (0x804D_6500, melee_fighter::tu::fighter::gCrowdConfig as usize, "CrowdConfig", "gCrowdConfig"),
+        (0x804D_653C, melee_fighter::tu::fighter::Fighter_804D653C as usize, "Fighter_804D653C_t", "Fighter_804D653C"),
+        (0x804D_6470, melee_fighter::tu::player::pl_804D6470 as usize, "pl_804D6470_t", "pl_804D6470"),
+        (0x804D_6554, melee_runtime::shared::p_ftCommonData as usize, "ftCommonData", "p_ftCommonData"),
+        (0x804D_64FC, melee_runtime::shared::Fighter_804D64FC as usize, "Fighter_804D64FC_t", "Fighter_804D64FC"),
+        (0x804D_6D28, melee_items::tu::it_3F14::it_804D6D28 as usize, "ItemCommonData", "it_804D6D28"),
+        (0x804D_64B4, l::mpLib_804D64B4 as usize, "MapCollData", "mpLib_804D64B4"),
+        (0x804D_64B8, l::groundCollVtx as usize, "CollVtx", "groundCollVtx"),
+        (0x804D_64BC, l::groundCollLine as usize, "CollLine", "groundCollLine"),
+        (0x804D_64C0, l::groundCollJoint as usize, "CollJoint", "groundCollJoint"),
+        (0x804D_6544, melee_fighter::hooks::FT_PARTS_TABLE as usize, "", "ftPartsTable"),
+    ];
+    for (a, p, rec, name) in ptrs {
+        let h = if rec.is_empty() {
+            // a table of record pointers (ftPartsTable: FighterPartsTable*[kind]): a guest copy of handles
+            table_copy(sp, &mut s.copy_next, &mut s.ro, p, "FighterPartsTable", melee_types::Ft_Kind_Max as usize, name)
+        } else {
+            sp.handle(p, Some(rec)).unwrap_or(0)
+        };
+        sp.add_bytes(a, h.to_be_bytes().to_vec());
+        s.ro.push((a, 4, name));
     }
     // Ground_804D6950 (the per-map "joints off" flags, a 64-byte heap buffer: ground.rs buffer_size): the buffer in
     // place (raw bytes, journaled), the pointer word read-only
@@ -2115,7 +2148,7 @@ unsafe fn native_callee(s: &mut St, name: &str, cpu: &mut Cpu) -> Result<(), Str
         "HSD_Randi" => cpu.gpr[3] = melee_fighter::rng::HSD_Randi(cpu.gpr[3] as i32) as u32,
         "HSD_Randf" => cpu.fpr[1] = (melee_fighter::rng::HSD_Randf() as f64).to_bits(),
         // sound: no sim state; callers in the checked trees use no return value but a voice id (0: none)
-        "audio no-op" => {
+        "audio no-op" | "slippi: not recording" => {
             cpu.gpr[3] = 0;
             return Ok(());
         }

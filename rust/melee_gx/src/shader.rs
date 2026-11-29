@@ -1250,6 +1250,22 @@ fn is_emboss(t: u32) -> bool {
     (GX_TG_BUMP0..=GX_TG_BUMP7).contains(&t)
 }
 
+/// MELEE_GX_NANCHECK=1 (diagnostic for driver-specific pictures, read once; settings.txt can set it): the generated
+/// shaders paint where a value a driver may treat differently appears: a NaN / Inf lighting sum magenta (per vertex), a
+/// NaN / Inf TEV result cyan, a projected texcoord with q <= 0 yellow and one that divides to NaN / Inf red. A driver
+/// that keeps a NaN through clamp / min / max (where NVIDIA drops it) stores it as 0 in the Rgba8Unorm EFB: black.
+/// MELEE_GX_NANCHECK=selftest also forces an Inf / NaN into every lit colour channel (the fighters turn magenta), to
+/// prove the check runs on that driver.
+pub fn nancheck_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("MELEE_GX_NANCHECK").is_ok_and(|v| !v.is_empty() && v != "0"))
+}
+
+fn nancheck_selftest() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("MELEE_GX_NANCHECK").is_ok_and(|v| v == "selftest"))
+}
+
 fn lighting_func(c: &ShaderConfig, cc: &ColorChannelConfig, i: u32, alpha: bool) -> String {
     let swizzle = if alpha { ".a" } else { "" };
     let out_var = format!("out.cc{i}");
@@ -1297,8 +1313,14 @@ fn lighting_func(c: &ShaderConfig, cc: &ColorChannelConfig, i: u32, alpha: bool)
     };
     let a = if alpha { "a" } else { "" };
     let n = MAX_LIGHTS;
+    let selftest = if nancheck_selftest() { "lighting = lighting / (lighting - lighting);\n      " } else { "" };
+    let nancheck = if nancheck_on() {
+        format!("\n      {{ let lb = bitcast<vec4u>(lighting) & vec4u(0x7f800000u); if (any(lb == vec4u(0x7f800000u))) {{ {out_var} = vec4f(1.0, 0.0, 1.0, 1.0); }} }}")
+    } else {
+        String::new()
+    };
     format!(
-        "\n    {{\n      var lighting = {amb_src};\n      for (var i = 0u; i < {n}u; i++) {{\n          if ((ubuf.lightState{i}{a} & (1u << i)) == 0u) {{ continue; }}\n          var light = ubuf.lights[i];\n          var ldir = light.pos - {pos_var};\n          var dist2 = dot(ldir, ldir);\n          var dist = sqrt(dist2);\n          ldir = ldir / dist;\n          var attn: f32;{attn}\n          var diff = {diff};\n          lighting = lighting + (attn * diff * light.color);\n      }}\n      {out_var}{swizzle} = ({mat_src} * clamp(lighting, vec4f(0.0), vec4f(1.0))){swizzle};\n    }}"
+        "\n    {{\n      var lighting = {amb_src};\n      for (var i = 0u; i < {n}u; i++) {{\n          if ((ubuf.lightState{i}{a} & (1u << i)) == 0u) {{ continue; }}\n          var light = ubuf.lights[i];\n          var ldir = light.pos - {pos_var};\n          var dist2 = dot(ldir, ldir);\n          var dist = sqrt(dist2);\n          ldir = ldir / dist;\n          var attn: f32;{attn}\n          var diff = {diff};\n          lighting = lighting + (attn * diff * light.color);\n      }}\n      {selftest}{out_var}{swizzle} = ({mat_src} * clamp(lighting, vec4f(0.0), vec4f(1.0))){swizzle};{nancheck}\n    }}"
     )
 }
 
@@ -1426,6 +1448,10 @@ pub fn build_shader_source(c: &ShaderConfig, normal_attachment: u32) -> String {
     write!(uni, "\n    postex_mtx: array<mat3x4f, {}>,", MAX_PN_MTX + MAX_TEX_MTX).unwrap();
     write!(uni, "\n    nrm_mtx: array<mat3x4f, {}>,", MAX_PN_MTX).unwrap();
     let mut frag_pre = String::new();
+    if nancheck_on() {
+        frag_pre += "
+    var qflag = 0u;";
+    }
     let mut frag = String::new();
 
     const REG_NAME: [&str; 4] = ["prev", "tevreg0", "tevreg1", "tevreg2"];
@@ -1626,6 +1652,9 @@ pub fn build_shader_source(c: &ShaderConfig, normal_attachment: u32) -> String {
         if t.ty == GX_TG_MTX3x4 {
             write!(xfr, "\n    out.tex{i}_uvw = tc{i}_proj.xyz;").unwrap();
             write!(frag_pre, "\n    var tex{i}_uv = in.tex{i}_uvw.xy / in.tex{i}_uvw.z;").unwrap();
+            if nancheck_on() {
+                write!(frag_pre, "\n    if (in.tex{i}_uvw.z <= 0.0) {{ qflag = max(qflag, 1u); }}\n    {{ let qb = bitcast<vec2u>(tex{i}_uv) & vec2u(0x7f800000u); if (any(qb == vec2u(0x7f800000u))) {{ qflag = 2u; }} }}").unwrap();
+            }
         } else {
             write!(xfr, "\n    out.tex{i}_uv = tc{i}_proj.xy;").unwrap();
             write!(frag_pre, "\n    var tex{i}_uv = in.tex{i}_uv.xy;").unwrap();
@@ -1869,6 +1898,15 @@ pub fn build_shader_source(c: &ShaderConfig, normal_attachment: u32) -> String {
     let mut frag_ret = "\n    return prev;".to_string();
     // GXSetZTexture: z = (texel . zbias + bias [+ the rasterised z]) & 0xFFFFFF on the 24-bit EFB scale, from the
     // last stage's texel bytes (Z8: A; Z16: A high, R low; Z24X8: R, G, B high to low)
+    if nancheck_on() {
+        frag += "
+    if (qflag == 1u) { prev = vec4f(1.0, 1.0, 0.0, 1.0); } else if (qflag == 2u) { prev = vec4f(1.0, 0.0, 0.0, 1.0); }";
+    }
+    if nancheck_on() {
+        // MELEE_GX_NANCHECK: a NaN / Inf left in the TEV result paints the pixel cyan (drivers differ in how a NaN
+        // stores: one may drop it in clamp / min / max, another keeps it and the Rgba8Unorm target writes 0, black)
+        frag += "\n    { let pb = bitcast<vec4u>(prev) & vec4u(0x7f800000u); if (any(pb == vec4u(0x7f800000u))) { prev = vec4f(0.0, 1.0, 1.0, 1.0); } }";
+    }
     let ztex = c.ztex_stage().map(|i| {
         let (op, fmt, bias) = (c.ztex & 3, (c.ztex >> 2) & 3, c.ztex >> 8);
         let w = match fmt {

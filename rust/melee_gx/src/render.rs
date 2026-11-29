@@ -1636,9 +1636,12 @@ impl Renderer {
         self.spare_targets = Some((k, make_targets(&self.device, w, h, self.samples)));
     }
 
-    /// The wgpu instance [`Renderer::new`] uses (Vulkan; WGPU_BACKEND overrides).
+    /// The wgpu instance [`Renderer::new`] uses (Vulkan; WGPU_BACKEND overrides, and so does MELEE_GX_BACKEND, the
+    /// same names (`dx12`, `vulkan`, `gl`): a MELEE_ key, so a double-click start's settings.txt can carry it, for a
+    /// tester comparing backends on a driver we do not have).
     pub fn instance() -> wgpu::Instance {
-        let backends = wgpu::Backends::from_env().unwrap_or(wgpu::Backends::VULKAN);
+        let named = std::env::var("MELEE_GX_BACKEND").ok().filter(|v| !v.trim().is_empty()).map(|v| wgpu::Backends::from_comma_list(v.trim()));
+        let backends = named.filter(|b| !b.is_empty()).or_else(wgpu::Backends::from_env).unwrap_or(wgpu::Backends::VULKAN);
         wgpu::Instance::new(&wgpu::InstanceDescriptor { backends, ..Default::default() })
     }
 
@@ -1653,13 +1656,32 @@ impl Renderer {
         let scale = Self::env_scale().unwrap_or(1);
         let base = (width, height);
         let aspect = width as f32 / height.max(1) as f32;
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            force_fallback_adapter: false,
-            compatible_surface: surface,
-        }))
-        .map_err(|e| format!("no adapter: {e}"))?;
+        // MELEE_GX_ADAPTER=<part of a name>: that adapter instead of the high-performance one (diagnostics: e.g.
+        // "basic render", Microsoft's WARP software rasteriser under MELEE_GX_BACKEND=dx12; or one GPU of two)
+        let picked = std::env::var("MELEE_GX_ADAPTER").ok().filter(|s| !s.trim().is_empty()).and_then(|want| {
+            let want = want.trim().to_ascii_lowercase();
+            let a = instance
+                .enumerate_adapters(wgpu::Backends::all())
+                .into_iter()
+                .find(|a| a.get_info().name.to_ascii_lowercase().contains(&want) && surface.is_none_or(|s| a.is_surface_supported(s)));
+            if a.is_none() {
+                eprintln!("gx: MELEE_GX_ADAPTER={want}: no such adapter that can present here; using the default");
+            }
+            a
+        });
+        let adapter = match picked {
+            Some(a) => a,
+            None => pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                force_fallback_adapter: false,
+                compatible_surface: surface,
+            }))
+            .map_err(|e| format!("no adapter: {e}"))?,
+        };
         let adapter_info = adapter.get_info();
+        if crate::shader::nancheck_on() {
+            eprintln!("gx: MELEE_GX_NANCHECK on: magenta = NaN/Inf lighting, cyan = NaN/Inf TEV result, yellow = projected texcoord q <= 0, red = NaN/Inf projected texcoord");
+        }
         let lowspec = lowspec_from_env(adapter_info.device_type, &adapter_info.name);
         LOWSPEC.store(lowspec, std::sync::atomic::Ordering::Relaxed);
         LOWSPEC_CAP.store(lowspec_cap(&adapter_info.name), std::sync::atomic::Ordering::Relaxed);

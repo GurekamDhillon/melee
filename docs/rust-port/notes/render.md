@@ -188,3 +188,17 @@ is reached unbound any more. All nine are TARGET_PC mod-platform hooks (pc/platf
 
 Not stubs, found by the same runs: Onett panics on the unported item group `it_8028B618..it_8028B850` (sim); Pokemon Stadium faulted in
 `HSD_JObjAddAnim` from ftCo_WarpStar (sim, the warpstar branch's area). CSS / SSS / results hit no stubs.
+
+## Intel UHD 630 stage defects (Nov 29, port/lowspecstage): not reproduced, diagnostics added
+Tester report (friend zip 2026-11-29, rust-port 435283cd9, double-click start = low-spec 1x, no MSAA, Vulkan): Training Mode,
+Pokemon Stadium has a thin dark screen-wide line across the floor (~y 415 of 480 internal lines, ~0.37x darker, under the HUD);
+Dream Land's ground around the ponds and the dirt path go near black (1,23,5) while flowers, pond and the near grass stay lit.
+- Not reproduced on the desktop (RTX 5070): VS and Training (pad-scripted, `MELEE_SHOT_*` / `--shot-ages`) on both stages, low-spec
+  forced (`MELEE_DBLCLICK=1 MELEE_LOWSPEC=1 MELEE_RENDER_SCALE=1`) vs normal (3x): identical; also Dx12 on NVIDIA and WARP
+  (Microsoft Basic Render Driver, `MELEE_GX_BACKEND=dx12 MELEE_GX_ADAPTER="basic render"`). So not the 1x / no-MSAA settings.
+- Ruled out on this machine: lighting NaN (the stage meshes are unlit: the selftest turns only the fighters magenta); fog
+  (neither stage draws with fog); projected texcoords q <= 0 / Inf (none on either stage). The renderer is unchanged
+  between 435283cd9 and 2a6992d64.
+- Diagnostics (inert unless set; MELEE_ keys, so settings.txt beside the exe carries them on a double-click start):
+  `MELEE_GX_BACKEND=dx12|vulkan|gl` (like WGPU_BACKEND), `MELEE_GX_ADAPTER=<name part>`, `MELEE_GX_NANCHECK=1|selftest`
+  (magenta NaN/Inf lighting, cyan NaN/Inf TEV result, yellow q <= 0, red NaN/Inf projected uv; selftest forces magenta fighters).

@@ -712,3 +712,33 @@ own while the outer is open (lbColl_80007ECC 30,234 -> 375 under the lbColl / mp
 outer call. L's check20 guard (the Slippi-code functions) has no drop.
 
 Mismatch verdicts: referee.md 10.8.
+
+### 8.1 The "other" bucket, first round (port/refbreadth2 797113335 + 3-lane fixes)
+
+Entry hooks for the TUs of the 500 unchecked functions with the most calls in the tier-1 online set (99.9% of that
+bucket's unchecked calls): the HSD animation / matrix / joint paths, fighter internals (ftparts, ftanim, ftaction,
+fighter, ftdynamics, ftdata, ftCo_* helpers), player / bonus / trick code, lb_00B0 / 00CE / 00F9 / lbanim / lbcommand,
+the camera, gm in-match, controller, random (1,383 hooks; teardown, allocator and class plumbing skipped). Same 52
+replays (52 reports), before = ff8ac338b, after = the round-1 build (dev20, before the stats-block word mapping):
+
+| family | (a) executed | (a) fns compared after | (a) calls | (b) in scope | (b) fns compared after | (b) calls |
+|---|---:|---:|---:|---:|---:|---:|
+| items | 1,139 | 490 (43.0%) | 89.31% | 1,028 | 456 (44.4%) | 92.40% |
+| stages | 748 | 200 (26.7%) | 91.04% | 393 | 160 (40.7%) | 91.62% |
+| collision + hit | 406 | 233 (57.4%) | 71.32% | 399 | 229 (57.4%) | 71.38% |
+| other families | 5,495 | 2,182 (39.7%) | 38.45% | 5,403 | 2,147 (39.7%) | 38.46% |
+| **all** | **7,788** | **3,105 (39.9%)** | **39.61%** | **7,223** | **2,992 (41.4%)** | **39.63%** |
+
+(before: all 1,694 (21.8%) / 9.68% of calls; (b) 1,649 (22.8%).) Inside "other", (b): HSD scene graph + animation
+4 -> 44 functions (6.5% -> 69.7% of calls), fighter core 40 -> 120, player (pl) 0 -> 141 (76.1% of calls), camera
+1 -> 31 (88.6%), lb misc 0 -> 23, gm in-match 0 -> 37, common fighter states 413 -> 550. The items / stages /
+collision counts dip a little against section 8 (502 -> 490 items) by nesting: a callback is now checked inside a new
+outer hook (Fighter_procPhys, the HSD anim paths) while that one is open. Referee totals: 3,177 functions compared,
+31.9 M compared calls.
+
+Mismatches new in this round, all referee mappings (fixed in f8f57d402 unless noted): the _StaticPlayer.xDB0 stats block
+(pl_8003FAA8, Fighter_procPlayer, fn_8003EE2C, fn_8003F654, fn_8003F294, pl_80040C24..D68: u32 / f32 words natively,
+mapped byte for byte: now words), HSD_PadGetRawQueueCount (the synthetic pad library's queue count: now the engine's);
+kept: Fighter_procDynamics / ftCo_8009E0A8 / 8009DD94 (dynamics-bone HSD_JObj matrices and the 0x40 dirty flag: the
+10.5 matrix family), gm_8016C75C / 8016C6C0 / 8016C5C0 (VsSceneController per-player fields, Rust-only writes; lead),
+Fighter_procMap Fighter+0x210 (one byte, 3% of calls; lead).

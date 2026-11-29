@@ -67,6 +67,11 @@ pub fn concat(a: &Mtx, b: &Mtx) -> Mtx {
     if let Some(r) = crate::referee_leaf::concat(a, b) {
         return r;
     }
+    if !melee_core::fp::INSTRUMENTED {
+        if let Some(m) = concat_finite(a, b) {
+            return st_m(m);
+        }
+    }
     let mut m = [[0.0f32; 4]; 3];
     for i in 0..3 {
         for j in 0..4 {
@@ -82,6 +87,33 @@ pub fn concat(a: &Mtx, b: &Mtx) -> Mtx {
         }
     }
     st_m(m)
+}
+
+/// [`concat`]'s arithmetic without `fmadds`' per-step NaN check: the same f32 product and f64-fused steps in the same
+/// order, so every non-NaN result has the same bits. `fmadds` only changes a NaN result (an invalid operation gives the
+/// default NaN), and a NaN step makes every later step of that element NaN, so a NaN anywhere shows in the output:
+/// then None, and [`concat`] runs the step-by-step loop. Branch-free per element (the display walk's skinning
+/// matrices go through here: efficiency.md section 3, hotspot 3).
+#[inline(always)]
+fn concat_finite(a: &Mtx, b: &Mtx) -> Option<Mtx> {
+    use melee_core::fp::fmadds_unchecked;
+    let mut m = [[0.0f32; 4]; 3];
+    let mut nan = false;
+    for i in 0..3 {
+        for j in 0..4 {
+            let mut t = b[0][j] * a[i][0];
+            t = fmadds_unchecked(b[1][j], a[i][1], t);
+            t = fmadds_unchecked(b[2][j], a[i][2], t);
+            if j == 3 {
+                t = fmadds_unchecked(1.0, a[i][3], t);
+            } else if j == 2 {
+                t = fmadds_unchecked(0.0, a[i][3], t);
+            }
+            nan |= t.is_nan();
+            m[i][j] = t;
+        }
+    }
+    (!nan).then_some(m)
 }
 
 /// `PSMTXTranspose`: 3x3 transposed, translation cleared.

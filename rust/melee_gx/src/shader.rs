@@ -282,6 +282,64 @@ pub fn populate_pipeline_config(st: &GxState, primitive: u32, fmt: u32) -> Pipel
     }
 }
 
+/// `a == b` for two configs built by [`populate_pipeline_config`], cheaper: the scalars first (where consecutive draws
+/// differ), the vertex attributes as bytes, and only the TEV / indirect stages in use. populate_pipeline_config leaves
+/// every stage past `tev_stage_count` / `num_ind_stages` at its default, so the stages skipped are equal in both.
+/// build_draw asks this for every draw (is the config the previous draw's?); the derived `==` walked all 16 TEV stages
+/// field by field, about 10% of a rendered replay's game thread.
+pub fn same_config(a: &PipelineConfig, b: &PipelineConfig) -> bool {
+    let r = same_config_inner(a, b);
+    debug_assert_eq!(r, a == b, "same_config disagrees with PipelineConfig ==");
+    r
+}
+
+#[inline]
+fn attr_bytes(a: &[AttrConfig; MAX_VTX_ATTR]) -> &[u8] {
+    const _: () = assert!(core::mem::size_of::<AttrConfig>() == 8); // eight one-byte fields: no padding
+    // SAFETY: AttrConfig is repr(C) with only u8 / bool fields and no padding, so every byte is initialised
+    unsafe { core::slice::from_raw_parts(a.as_ptr().cast::<u8>(), core::mem::size_of_val(a)) }
+}
+
+fn same_config_inner(a: &PipelineConfig, b: &PipelineConfig) -> bool {
+    let (x, y) = (&a.shader, &b.shader);
+    if a.depth_func != b.depth_func
+        || a.cull_mode != b.cull_mode
+        || a.blend_mode != b.blend_mode
+        || a.blend_fac_src != b.blend_fac_src
+        || a.blend_fac_dst != b.blend_fac_dst
+        || a.blend_op != b.blend_op
+        || a.dst_alpha != b.dst_alpha
+        || a.polygon_offset != b.polygon_offset
+        || a.polygon_offset_scale != b.polygon_offset_scale
+        || a.polygon_offset_clamp != b.polygon_offset_clamp
+        || a.depth_compare != b.depth_compare
+        || a.depth_update != b.depth_update
+        || a.alpha_update != b.alpha_update
+        || a.color_update != b.color_update
+    {
+        return false;
+    }
+    if x.fog_type != y.fog_type
+        || x.vtx_stride != y.vtx_stride
+        || x.line_mode != y.line_mode
+        || x.fog_range_enabled != y.fog_range_enabled
+        || x.pn_palette != y.pn_palette
+        || x.tev_stage_count != y.tev_stage_count
+        || x.num_ind_stages != y.num_ind_stages
+        || x.ztex != y.ztex
+        || x.alpha_compare != y.alpha_compare
+    {
+        return false;
+    }
+    let (nt, ni) = ((x.tev_stage_count as usize).min(MAX_TEV_STAGES), (x.num_ind_stages as usize).min(MAX_IND_STAGES));
+    attr_bytes(&x.attrs) == attr_bytes(&y.attrs)
+        && x.tev_stages[..nt] == y.tev_stages[..nt]
+        && x.tev_swap_table == y.tev_swap_table
+        && x.color_channels == y.color_channels
+        && x.tcgs == y.tcgs
+        && x.ind_stages[..ni] == y.ind_stages[..ni]
+}
+
 // ----------------------------------------------------------------------------- shader_info.cpp
 
 fn is_alpha_bump_channel(id: u32) -> bool {

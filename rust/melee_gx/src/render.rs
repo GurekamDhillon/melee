@@ -1480,23 +1480,10 @@ struct FrameCache {
 /// Pipeline configs [`Renderer::prepare`] remembers across draws (and frames) before asking the pipeline cache.
 const RECENT_PIPES: usize = 8;
 
-/// `a == b`, comparing the fixed-function fields before the large shader config.
+/// `a == b` (both from `populate_pipeline_config`): [`crate::shader::same_config`], which compares only the TEV stages
+/// in use.
 fn same_config(a: &crate::shader::PipelineConfig, b: &crate::shader::PipelineConfig) -> bool {
-    a.depth_func == b.depth_func
-        && a.cull_mode == b.cull_mode
-        && a.blend_mode == b.blend_mode
-        && a.blend_fac_src == b.blend_fac_src
-        && a.blend_fac_dst == b.blend_fac_dst
-        && a.blend_op == b.blend_op
-        && a.dst_alpha == b.dst_alpha
-        && a.polygon_offset == b.polygon_offset
-        && a.polygon_offset_scale == b.polygon_offset_scale
-        && a.polygon_offset_clamp == b.polygon_offset_clamp
-        && a.depth_compare == b.depth_compare
-        && a.depth_update == b.depth_update
-        && a.alpha_update == b.alpha_update
-        && a.color_update == b.color_update
-        && a.shader == b.shader
+    crate::shader::same_config(a, b)
 }
 
 /// Make `slot` hold at least `size` bytes; true when the buffer was (re)created.

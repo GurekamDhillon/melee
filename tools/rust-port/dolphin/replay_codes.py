@@ -28,6 +28,12 @@ Newer recording consoles carry the fix as "Polling Drift + Half Visual Buffer Fi
 which rewrites the engine loop at other addresses; a replay with only that variant played back with no pacing fix at
 all, and a render skipped in a Screen KO (whose position the draw callback writes) diverged 602a5cd8 for 25 frames
 (notes/dolphin-oracle.md, "Round 3"). Both variants are copied.
+
+Slippi Dolphin itself carries a third variant, "Polling Drift Fix + VB [tauKhan]", inside "Required: Slippi Online"
+(04 0x801A4C24, 0x8001985C, 0x80019860; C2 0x80376200, 0x801A5018), next to "Recommended: Normal Lag Reduction"
+(04 0x803761EC, 0x80376238). The covtest recorder (gecko_boot.py, pacing "slippi") records with exactly those and no
+online core. Such a replay (the group present, no C2 at 0x801A4DB4) gets both copied too. An online replay (with the
+core's 0x801A4DB4) is left as before: its group is part of the online engine loop (strict sweep round 3).
 """
 import os
 import struct
@@ -43,6 +49,9 @@ DRIFT = {0x801A4DA0, 0x801A4DB4, 0x80019860}
 # video buffer and 480p deflicker-off. The 35 local 20689_* replays carry only this variant, so without it the
 # playback console skipped a render every ~1002 frames (602a5cd8 at 5328: notes/dolphin-oracle.md, "Round 3").
 DRIFT_HALFVB = {0x801A4D98, 0x801A5050, 0x801A4BEC, 0x80158268, 0x8034EB60, 0x80397878, 0x801A4570}
+# Slippi Dolphin's "Polling Drift Fix + VB [tauKhan]" (in Required: Slippi Online) and Normal Lag Reduction, as the covtest
+# recorder runs them without the online core (tools/rust-port/covtest/gecko_boot.py)
+DOLPHIN_PACING = {0x801A4C24, 0x8001985C, 0x80019860, 0x80376200, 0x801A5018, 0x803761EC, 0x80376238}
 
 
 def raw_events(d):
@@ -110,9 +119,16 @@ def main():
         return
     slp, user = sys.argv[1], sys.argv[2]
     g = gecko_list(open(slp, "rb").read())
-    groups = {"widescreen": [], "polling drift fix": [], "polling drift + half visual buffer fixes": []}
-    for addr, words in codes(g):
-        name = ("widescreen" if addr in WIDE else "polling drift fix" if addr in DRIFT
+    groups = {"widescreen": [], "polling drift fix": [], "polling drift + half visual buffer fixes": [],
+              "slippi dolphin pacing": []}
+    all_codes = list(codes(g))
+    online_core = any(a == 0x801A4DB4 and (w[0][0] >> 24) & 0xFE == 0xC2 for a, w in all_codes)
+    have = {a for a, _ in all_codes}
+    dolphin_pacing = not online_core and {0x801A4C24, 0x801A5018, 0x80376200} <= have
+    for addr, words in all_codes:
+        name = ("widescreen" if addr in WIDE
+                else "slippi dolphin pacing" if dolphin_pacing and addr in DOLPHIN_PACING
+                else "polling drift fix" if addr in DRIFT
                 else "polling drift + half visual buffer fixes" if addr in DRIFT_HALFVB else None)
         if name is None:
             continue

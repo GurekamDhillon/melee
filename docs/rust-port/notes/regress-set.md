@@ -68,3 +68,54 @@ slot its recorded pads, so the AI's own stick never reaches the sim. The real st
 - **greens** 7074 (p2 percent): recording artifact. The Dolphin playback (both runs) and the engine both give Falcon 1%
   at 7074; only the recording's Post-Frame has 0.
 Re-record the set with the drift / half-VB codes in `gecko_boot.py` before using these four as tier-1 evidence.
+
+### rec1128 re-recorded with Slippi's pacing codes (2026-11-29, port/recpacing)
+`record.py` now records with the pacing codes real Slippi Dolphin enables by default (`--pacing slippi`, the default;
+dolphin-oracle.md "Recorder pacing"). All 37 matches were re-recorded from the same configs (`gen_matches.py --sets
+rec1128`, plus the pokeball config: the pokemon config with `item_mask` 1 << 0x22). A CPU match is not the same game
+twice (the run's timing differs), so a new file is a new game of the same content, not a re-take of the old one.
+New files sit beside the old ones in `_build/replays/recorded-2026-11-28/` as `<id>_pacing.slp`; the old ones are
+kept. `regress.tsv`'s 37 rec1128 rows now point at the new files (tag `pacing`; backup
+`regress.tsv.bak-pre-recpacing-20261129`), and `scratch/replayset/recorded-1128-pacing.tsv` lists old -> new with
+both sha256s and the new result.
+
+The three artifact cases, rust-port fd090ab7e (`hard_desync_sweep.sh`, status / first_divergence / first_hard):
+
+| match | old (no pacing) | new (pacing) |
+|---|---|---|
+| pokemon | diverged / 1832 / **3047** | match |
+| ys_items | diverged / 1828 / - | match |
+| greens | diverged / 7074 / - | match |
+
+Whole set at fd090ab7e: old 34 match, 3 diverged (the three above; one hard, pokemon 3047). New 33 match, 4 diverged,
+all four hard:
+
+| new match | first_divergence (field) | first_hard |
+|---|---|---|
+| kirby9-fox9_ps_copy | 4282 (p1 y, 0.0001 vs 0.0074) | 4330 |
+| mario9-pikachu9_ps_pokeball | 2997 (p1 action 92 vs 44) | 2998 |
+| marth9-jigglypuff9_ps_items | 5412 (p1 action 94 vs 128) | 5442 |
+| yoshi9-ness9_fd_items | 10600 (p2 percent 92.47 vs 91.47) | 10718 |
+
+Every other row matches in both (kongo, ps_items and pokeball, the 2026-11-28 engine bugs, already match on the old
+files at fd090ab7e).
+
+Oracle on the four (`oracle.sh --at <slpcheck frame> --window 6`, playback now with the replay's pacing codes,
+replay_codes.py):
+- **yoshi9-ness9_fd_items** 10600: **recording console only**, like greens before. Both Dolphin runs agree, and playback
+  gives s2 (Ness) `dmg.x1830_percent` 92.47 at 10600, the engine's value; only the recorded Post-Frame has 91.47 (one
+  1% offscreen tick fewer). The only new NHV1 differences there are `x2188` (the render-side screen position's known
+  sampling offset). So pacing removed the skipped renders, but a recording-only 1% tick still happens; its hard at
+  10718 is downstream. Not explained yet.
+- **kirby9-fox9_ps_copy** 4282: **engine candidate** (Pokemon Stadium). Both Dolphin runs agree to 7560, and playback
+  equals the recording: p1 (Kirby) lands on floor line 20 at y 0.0073915552 (`coll_data.floor.index` 20, flags 2);
+  the engine stays on line 34 at y 0.0001.
+- **marth9-jigglypuff9_ps_items** 5412: **engine candidate** (Pokemon Stadium, items). The Dolphin runs agree. Playback
+  and the engine part at 5408 (a float-sized `coll_data.desired_ecb.left.y` difference, 8.400452 vs 8.40054), then
+  s0's anim at 5411 (6 in Rust, 2 in Dolphin).
+- **mario9-pikachu9_ps_pokeball** 2997: **engine candidate, oracle weak** (Pokemon Stadium, Poke Ball mask). The two
+  Dolphin runs disagree from 2618 (hash, seed, items). At 2997 s0's anim is 78 in Rust and 46 in playback. Item 3's
+  ECB / nudge already differ in the window.
+Three of the four are on Pokemon Stadium (the old PS rows match at fd090ab7e). These are new games, not re-takes of
+the old ones, so they are new coverage and not regressions. Next: the PS floor line at 4282 (kirby9-fox9_ps_copy) is
+the cleanest lead.

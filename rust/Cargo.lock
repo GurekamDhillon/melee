@@ -1226,6 +1226,7 @@ dependencies = [
  "png",
  "ring",
  "wat",
+ "windows-sys 0.59.0",
  "winit",
 ]
 

@@ -443,6 +443,10 @@ struct App<G: Game> {
     redraw_asked: Option<Instant>,
     /// The last present's end and the ticks run since (the present-gap log: a gap over 100 ms names its cause).
     last_present_end: Option<Instant>,
+    /// Per match: us between presents and us a present took, summarised in the log when the match ends.
+    match_gaps: Vec<u32>,
+    match_present: Vec<u32>,
+    was_in_match: bool,
     ticks_at_present: u64,
     gaps_logged: u32,
     /// YouGame bridge: the Tab press was taken as Shift+Tab, so its release is ours too.
@@ -575,7 +579,17 @@ impl<G: Game> App<G> {
             let d = t.elapsed();
             self.present_time += d;
             let end = Instant::now();
+            let in_match = crate::script::IN_MATCH.load(std::sync::atomic::Ordering::Relaxed);
+            if in_match {
+                self.match_present.push(d.as_micros().min(u32::MAX as u128) as u32);
+            } else if self.was_in_match {
+                log_match_times(&mut self.match_gaps, &mut self.match_present);
+            }
+            self.was_in_match = in_match;
             if let Some(prev) = self.last_present_end.replace(end) {
+                if in_match {
+                    self.match_gaps.push((end - prev).as_micros().min(u32::MAX as u128) as u32);
+                }
                 // a present gap over 100 ms after boot: name its cause (ticks run meanwhile, how late the redraw
                 // request was answered, how long this present took, acquires the presenter skipped) so a staging log
                 // says why the screen froze
@@ -1337,6 +1351,9 @@ pub fn run_windowed<G: Game>(game: G, pads: PadSystem, cfg: WindowConfig) -> Res
         stale: 0,
         redraw_asked: None,
         last_present_end: None,
+        match_gaps: Vec::new(),
+        match_present: Vec::new(),
+        was_in_match: false,
         ticks_at_present: 0,
         gaps_logged: 0,
         yg_tab: false,
@@ -1378,4 +1395,26 @@ pub fn run_windowed<G: Game>(game: G, pads: PadSystem, cfg: WindowConfig) -> Res
         );
     }
     Ok((app.clock.ticks, app.clock.dropped))
+}
+
+/// The per-match frame-time summary: the gap between presents (what the player sees as frame time) and the time the
+/// present call itself took, with mean / p99 / worst and how many went over 16.7 ms. Clears both lists.
+fn log_match_times(gaps: &mut Vec<u32>, present: &mut Vec<u32>) {
+    fn stats(v: &mut Vec<u32>) -> Option<String> {
+        if v.is_empty() {
+            return None;
+        }
+        v.sort_unstable();
+        let n = v.len();
+        let mean = v.iter().map(|&x| x as f64).sum::<f64>() / n as f64 / 1e3;
+        let p99 = v[((n - 1) as f64 * 0.99) as usize] as f64 / 1e3;
+        let worst = v[n - 1] as f64 / 1e3;
+        let over = v.iter().filter(|&&x| x > 16_700).count();
+        Some(format!("{n} presents, mean {mean:.2} ms, p99 {p99:.2} ms, worst {worst:.2} ms, {over} over 16.7 ms"))
+    }
+    if let (Some(g), Some(p)) = (stats(gaps), stats(present)) {
+        plog!("gw: perf: match frame times: present gap: {g}; present call: {}", p.split_once(", ").map_or(p.as_str(), |x| x.1));
+    }
+    gaps.clear();
+    present.clear();
 }

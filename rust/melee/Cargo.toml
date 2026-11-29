@@ -50,6 +50,10 @@ png = "0.18"
 # live_out.rs: the relay upgrade's Ed25519 signature (the bracket API's request signing) and its nonce
 ring = "0.17"
 
+[target.'cfg(windows)'.dependencies]
+# dblclick.rs: the disc image's open-file dialog, message boxes and the console detach (the version melee_data and melee_platform use)
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_Controls_Dialogs", "Win32_UI_WindowsAndMessaging", "Win32_System_Console"] }
+
 [dev-dependencies]
 # the Geno lab end-to-end test (lab/geno.rs) builds its tiny Lab mod from text, as melee_modhost's tests do
 wat = "1"

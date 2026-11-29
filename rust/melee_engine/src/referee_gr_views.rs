@@ -286,6 +286,7 @@ pub static GR_VIEWS: &[(&str, &str)] = &[
     ("grStadium_801D3B4C", "grStadium_Display"),
     ("grStadium_801D42B8", "grStadium_GroundVars"),
     ("grStadium_801D435C", "grStadium_GroundVars"),
+    ("grStadium_801D4548", "grStadium_GroundVars"),
     ("grStadium_801D4FF8", "grStadium_Display"),
     ("grStory_801E3370", "Randall"),
     ("grStory_801E3418", "ShyGuys"),

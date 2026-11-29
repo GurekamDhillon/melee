@@ -428,3 +428,9 @@ The others are unchanged from 7.2 on these replays: 2 (2,314 / 0 mismatches), 3 
 Thin now: 15 only (4,463 of 40,000). 10, 24, 25, 27 are new; 7, 28, 29 are no longer thin. 25 is checked on the v2
 bytes (3.5.2 and later) only. Left for the referee: 4, 19, 21, 22 (lane M's sync entries L1, L5). Not reachable here:
 1, 11, 12, 13, 14, 20, 23 (O1, O6, O7).
+
+**After lane M's referee tables (refbreadth2 27d68ea55, same 20 replays, `~/melee_out/codes2/check20.sh` on the laptop).**
+15 rises to 5,516 compared and 18 to 31,229 (0 new mismatches; the 10 x221F_b0 stay). 26 is back to 8,000 compared,
+after a regression on 3311a24c9. 4, 21 and 22 now stop on Slippi's own r13-area pointer words (.bss 0x804D6CEC /
+0x804D6CF4, labelled mnCharSel_ in symbols.txt), which the inserts read to tell online / playback. 19 stops on a null
+archive slot in grDatFiles_801C6330. Score unchanged: 18 of 29.

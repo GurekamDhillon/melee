@@ -90,6 +90,10 @@ pub struct Layouts {
     /// The host's list of scalar fields kept natively in GC byte order (record, the field's GC offset): byte k maps
     /// to native byte k. The DOL referee: Item.xC74, a punned Struct2070 word (ftColl_80077464 copies x2070_int there).
     pub raw_field: Option<fn(&str, u32) -> bool>,
+    /// The host's list of byte-array fields the native code uses as little-endian 32-bit words (record, the field's GC
+    /// offset, the accessed GC offset): GC byte k maps to the native byte of its word. The DOL referee: _StaticPlayer.xDB0 (u8[0xE0]), the
+    /// stats block pl_8003FAA8 and the bonus code keep as u32 / f32 words.
+    pub word_field: Option<fn(&str, u32, u32) -> bool>,
 }
 
 /// Where one GameCube byte of a record lives natively.
@@ -119,7 +123,7 @@ impl Layouts {
             by_name.entry(n).or_insert((sz, f));
         }
         let gc_size = melee_types::GC_RECORDS.iter().map(|r| (r.0, r.1)).collect();
-        Layouts { by_name, gc_size, union_pick: None, access: core::cell::Cell::new(0), raw_field: None }
+        Layouts { by_name, gc_size, union_pick: None, access: core::cell::Cell::new(0), raw_field: None, word_field: None }
     }
     /// Register a record the generated tables do not have (a TU-local struct with its own `gc_layout!`, such as
     /// grpstadium.rs's TextWrapper): its GC size, native size and fields. An existing record is kept.
@@ -178,6 +182,14 @@ impl Layouts {
     /// first member.
     pub fn locate_at(&self, rec: &str, off: u32, obj: Option<*const u8>) -> Loc {
         let Some(&(nsz, fields)) = self.by_name.get(rec) else { return Loc::Mismatch };
+        if let Some(wf) = self.word_field {
+            if let Some(f) = fields.iter().find(|f| off >= f.gc && off < f.gc + f.ty.gc && matches!(f.ty.kind, Kind::Arr(..))) {
+                if wf(rec, f.gc, off) {
+                    let o = (off - f.gc) as usize;
+                    return Loc::Byte(f.nat + (o & !3) + 3 - (o & 3));
+                }
+            }
+        }
         if let Some(rf) = self.raw_field {
             if let Some(f) = fields.iter().find(|f| off >= f.gc && off < f.gc + f.ty.gc && matches!(f.ty.kind, Kind::Scalar)) {
                 if rf(rec, f.gc) {

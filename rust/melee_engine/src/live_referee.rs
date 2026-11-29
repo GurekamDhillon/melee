@@ -316,6 +316,10 @@ pub fn init(gecko: &[u8]) {
     // Item.xC74: a Struct2070 word kept in GC byte order (ftColl_80077464 copies fp->x2070.x2070_int there, item.c reads it
     // back into xD90): its bytes map raw (ftColl_80077464 mismatched with every byte swapped)
     space.layouts.raw_field = Some(|rec, off| rec == "Item" && off == 0xC74);
+    // _StaticPlayer.xDB0 (u8[0xE0]): the per-player stats block (pl_8003FAA8, Fighter_procPlayer, fn_8003EE2C) keeps
+    // u32 / f32 words natively; mapped as words (retail's counters landed in the other end of each word)
+    // (its last word, +0xE8C, is flag bytes: those stay byte for byte)
+    space.layouts.word_field = Some(|rec, field, off| rec == "_StaticPlayer" && field == 0xDB0 && off < 0xE8C);
     unsafe {
         ST = Some(St {
             img,
@@ -1377,6 +1381,8 @@ unsafe fn sync(s: &mut St) {
         let mut lib = vec![0u8; 0x34];
         lib[0] = 5;
         lib[1] = 1;
+        // the queue count as the engine has it (HSD_PadGetRawQueueCount returns it)
+        lib[3] = melee_runtime::tu::controller::HSD_PadLibData.qcount;
         lib[8..12].copy_from_slice(&0x8046_B108u32.to_be_bytes());
         sp.add_bytes(0x804C_1F78, lib);
         s.ro.push((0x804C_1F78, 0x34, "HSD_PadLibData"));

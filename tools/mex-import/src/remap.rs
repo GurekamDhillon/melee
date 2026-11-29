@@ -374,6 +374,21 @@ const ARRAY_REACH: u32 = 64;
 /// Guest addresses a raw_pointee buffer may map at (its own address): above MEM1, below the auto-registered objects
 /// and the DOL referee's key-data window (0x8600_0000).
 pub const RAW_IDENTITY: (u32, u32) = (0x8180_0000, 0x8600_0000);
+/// The lower identity window: inside MEM1's guest range, above the DOL image (it ends below 0x8050_0000) and below the
+/// Gecko code area (gecko.rs AREA_BASE 0x8160_0000) and the DOL referee's stack (0x8170_0000). The host's low arena
+/// starts at 0x8100_0000 (lowmem.rs), so the archives loaded first (the fighters' Pl*.dat: their action scripts, which
+/// ftAction_* / Command_* walk through CommandInfo.u) sit here; without it those cursors had no guest address.
+pub const RAW_IDENTITY_LOW: (u32, u32) = (0x8100_0000, 0x8160_0000);
+
+/// Scalar pointees the native layouts type (build.rs `SCALAR_POINTEES`): a byte / word pointer field is
+/// `Kind::PtrTo("u8")` etc., not `Kind::Ptr`, so a host can tell it from a pointer table. Without a layout it behaves
+/// as an untyped pointer everywhere (handle_for, store), except that the host's raw_pointee is asked.
+pub const SCALAR_POINTEES: [&str; 6] = ["u8", "i8", "s8", "c_char", "u32", "i32"];
+
+/// Whether [b, e) fits one identity window.
+fn raw_identity_ok(b: u64, e: u64) -> bool {
+    [RAW_IDENTITY, RAW_IDENTITY_LOW].iter().any(|w| b >= w.0 as u64 && e <= w.1 as u64)
+}
 
 fn reach(size: u32) -> u32 {
     (size.max(0x10) * ARRAY_REACH).max(0x4000)
@@ -619,7 +634,7 @@ impl GuestSpace {
         }
         if let Some((s, l)) = pointee.zip(self.raw_pointee).and_then(|(r, f)| f(r, p)) {
             let (b, e) = (s as u64, s as u64 + l as u64);
-            if b >= RAW_IDENTITY.0 as u64 && e <= RAW_IDENTITY.1 as u64 {
+            if raw_identity_ok(b, e) {
                 if !self.regions.iter().any(|r| r.base == s as u32) {
                     if self.regions.iter().any(|r| (r.base as u64) < e && r.base as u64 + r.size as u64 > b) {
                         return Err(Fault::Mem(0));
@@ -658,7 +673,7 @@ impl GuestSpace {
         }
         // a byte pointer into a registered native object (the CPU's command cursor `fp->cpu.csP`, an s8* into
         // `fp->cpu.buffer`, which ACE's MexCPU_Process reads): the guest address of the GC offset that starts there
-        if matches!(pointee, None | Some("s8" | "u8" | "char")) {
+        if pointee.is_none_or(|r| r == "char" || SCALAR_POINTEES.contains(&r)) {
             for r in &self.regions {
                 if let Backing::Native { rec, ptr, .. } = &r.backing {
                     let n = self.layouts.native_size(rec).unwrap_or(0);
@@ -751,7 +766,7 @@ impl GuestSpace {
             return false;
         }
         // a raw_pointee buffer mapped at its own address: the guest address is the native pointer (native_of)
-        if (RAW_IDENTITY.0..RAW_IDENTITY.1).contains(&h) && self.raw_pointee.and_then(|f| f(rec, h as usize)).is_some() {
+        if ((RAW_IDENTITY.0..RAW_IDENTITY.1).contains(&h) || (RAW_IDENTITY_LOW.0..RAW_IDENTITY_LOW.1).contains(&h)) && self.raw_pointee.and_then(|f| f(rec, h as usize)).is_some() {
             return false;
         }
         match self.find(h, 1) {
@@ -867,7 +882,8 @@ impl GuestSpace {
                         // a byte pointer into a registered native object, as handle_for hands it out (the CPU's
                         // command cursors `fp->cpu.write_pos` / `csP`, s8* into `fp->cpu.buffer`: ftCo_800B463C
                         // stores write_pos + 1)
-                        None if matches!(r, "s8" | "u8" | "char") => self.interior(v as u32).ok_or(Fault::Mem(ea))?,
+                        // (a word pointer typed by its scalar, as an untyped one: interior too)
+                        None if r == "char" || SCALAR_POINTEES.contains(&r) => self.interior(v as u32).ok_or(Fault::Mem(ea))?,
                         None => self.ptr_native.and_then(|f| f(self, v as u32, r)).ok_or(Fault::Mem(ea))?,
                     },
                     None => self.native_of(v as u32).or_else(|| self.interior(v as u32)).ok_or(Fault::Mem(ea))?,

@@ -283,6 +283,22 @@ pub fn init(gecko: &[u8]) {
             native_at.entry(s.addr).or_insert("audio no-op");
         }
     }
+    // grAnime_801C8318 (T3 in referee_requests.md): __setjmp, then HSD_ForeachAnim's callback fn_801C82E8 longjmps out at the first AObj it
+    // finds (control flow only; it writes nothing). __setjmp saves the FPSCR with mffs, which the interpreter does not
+    // run, so the engine's function answers (its AObj as the guest handle)
+    // grAnime_801C83D0 inlines it in retail (its own setjmp at +0x68): the engine's function answers there too (r3: the
+    // AObj's 0x40000000 flag as a bool)
+    for n in ["grAnime_801C8318", "grAnime_801C83D0"] {
+        if let Some(&a) = by_name.get(n) {
+            native_at.entry(a).or_insert(n);
+        }
+    }
+    // the pad rumble queue (HSD_PadRumble*: the rumble library's .bss, motor commands only): no-ops as the sound calls.
+    // Fighter_ChangeMotionState stops its rumble (HSD_PadRumbleRemoveId) on every state change and was not checkable on
+    // every call.
+    for s in syms.iter().filter(|s| s.function && s.name.starts_with("HSD_PadRumble")) {
+        native_at.entry(s.addr).or_insert("rumble no-op");
+    }
     let only = std::env::var("MELEE_REFEREE_FNS").ok().map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect());
     let num = |k: &str, d: i64| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
     let mut space = GuestSpace::new();
@@ -311,6 +327,12 @@ pub fn init(gecko: &[u8]) {
         static F_LB: [NField; 1] = [NField { gc: 0, nat: 0, ty: &P_LB }];
         space.layouts.add_record("ptr->CollJoint", 4, core::mem::size_of::<usize>(), &F_JOINT);
         space.layouts.add_record("ptr->lb_80011A50_t", 4, core::mem::size_of::<usize>(), &F_LB);
+        static P_CMS: Ty = Ty { gc: 4, nat: core::mem::size_of::<usize>(), kind: Kind::PtrTo("CmSubject") };
+        static P_COBJ: Ty = Ty { gc: 4, nat: core::mem::size_of::<usize>(), kind: Kind::PtrTo("HSD_CObj") };
+        static F_CMS: [NField; 1] = [NField { gc: 0, nat: 0, ty: &P_CMS }];
+        static F_COBJ: [NField; 1] = [NField { gc: 0, nat: 0, ty: &P_COBJ }];
+        space.layouts.add_record("ptr->CmSubject", 4, core::mem::size_of::<usize>(), &F_CMS);
+        space.layouts.add_record("ptr->HSD_CObj", 4, core::mem::size_of::<usize>(), &F_COBJ);
     }
     space.layouts.union_pick = Some(union_pick);
     // Item.xC74: a Struct2070 word kept in GC byte order (ftColl_80077464 copies fp->x2070.x2070_int there, item.c reads it
@@ -681,7 +703,9 @@ const CROWD_SFX: [&str; 6] = ["un_80321BF8", "un_80321CA4", "un_80321D30", "un_8
 /// streams Command_Execute walks are raw archive bytes, and the loop / subroutine slots keep a cursor as its 32-bit
 /// address (lbcommand.rs `er`), which a raw identity mapping makes the guest's value too.
 fn raw_pointee(rec: &str, p: usize) -> Option<(usize, usize)> {
-    if !matches!(rec, "ColorOverlay_x8_t" | "CmdUnion" | "u32") {
+    // a byte / word pointer (remap SCALAR_POINTEES: the script cursor through CommandInfo.x8.ptr (u32*), FigaTree.nodes
+    // (i8*), UnkStageDat_x8_t.anim_loops (u8*)); never a pointer table (T**), whose words are native pointers
+    if !matches!(rec, "ColorOverlay_x8_t" | "CmdUnion" | "u32" | "i32" | "u8" | "i8" | "s8" | "c_char") {
         return None;
     }
     let h = crate::host::Host::try_get()?;
@@ -714,7 +738,19 @@ fn void_pointee(rec: &'static str, off: u32, obj: *mut u8, _p: usize) -> Option<
         // hsd_obj as a joint for every gobj, as before a0645175f: naming the non-joint kinds unmapped took the camera /
         // light gobjs' objects out of retail's view and ftDrawCommon_80080E18's screen position (Fighter+0x2188) stopped
         // matching (code 18: 31,219 -> 1,198 matching in check20). The key-data walk still takes joints only (holds_joint)
-        0x28 => Some("HSD_JObj"),
+        // A camera gobj's CObj (its class is hsdCObj), read by the camera TU (camera.c .text 0x80028B9C..0x800315C8),
+        // maps as the CObj: the sync already registers the current CObj as HSD_CObj, and naming the same object a joint
+        // failed, so Camera_8002A4AC / Camera_80030BBC's read of gobj->hsd_obj faulted on every call. Elsewhere it stays
+        // a joint: ftDrawCommon_80080E18's screen position (Fighter+0x2188, code 18) matches only that way (10 -> 30,031
+        // mismatching calls in check20 with the CObj everywhere)
+        0x28 => {
+            let o = unsafe { (*g).hsd_obj } as *const melee_types::_HSD_Class;
+            let pc = CUR_PC.load(core::sync::atomic::Ordering::Relaxed);
+            let cobj = (0x8002_8B9C..0x8003_15C8).contains(&pc)
+                && !o.is_null()
+                && unsafe { (*o).class_info } as usize == core::ptr::addr_of!(melee_runtime::tu::cobj::hsdCObj) as usize;
+            Some(if cobj { "HSD_CObj" } else { "HSD_JObj" })
+        }
         0x2C => match unsafe { (*g).classifier } as i32 {
             melee_types::HSD_GOBJ_CLASS_FIGHTER => Some("Fighter"),
             melee_types::HSD_GOBJ_CLASS_ITEM => Some("Item"),
@@ -970,6 +1006,18 @@ unsafe fn sync(s: &mut St) {
         match sp.add_native(Some(0x8045_2C68), "Camera", gc) {
             Ok(_) => s.synced.push((0x8045_2C68, sp.layouts.gc_size("Camera").unwrap_or(0x39C), "game_camera")),
             Err(e) => once(&format!("game_camera: {e}")),
+        }
+        // the camera's tuning table (cm_803BCCA0, CameraUnkGlobals: 60 f32; Camera_80029AAC / 80029BC4 / 80029CF8 /
+        // 8002A768 / Camera_ApplyQuake read it, Camera_80031044 sets x40): native words in place (journaled); its
+        // perspective desc (cm_803BCB64, HSD_CameraDescPerspective, read by the CObj setup): the native record in place
+        {
+            use melee_world::tu::camera as cm;
+            sp.add_words(0x803B_CCA0, core::ptr::addr_of_mut!(cm::cm_803BCCA0) as *mut u8, 0xF0);
+            s.synced.push((0x803B_CCA0, 0xF0, "cm_803BCCA0"));
+            match sp.add_native(Some(0x803B_CB64), "HSD_CameraDescPerspective", core::ptr::addr_of_mut!(cm::cm_803BCB64) as *mut u8) {
+                Ok(_) => s.synced.push((0x803B_CB64, sp.layouts.gc_size("HSD_CameraDescPerspective").unwrap_or(0x3C), "cm_803BCB64")),
+                Err(e) => once(&format!("cm_803BCB64: {e}")),
+            }
         }
         // mpIsland's list heads (mpIsland_80458E88, .bss 0x80458E88: mpIsland_8005B334 relinks the floor / ceiling
         // islands when mpLib_80055E9C or grBigBlue_801EBAF8 moves a joint): the native record in place
@@ -1254,11 +1302,19 @@ unsafe fn sync(s: &mut St) {
     {
         use melee_world::tu::mplib as m;
         use melee_runtime::tu::lb_00F9 as lb;
-        let words: [(u32, *mut u8, &'static str, &'static str); 4] = [
+        let words: [(u32, *mut u8, &'static str, &'static str); 9] = [
             (0x804D_64C4, core::ptr::addr_of_mut!(m::jointListStart) as *mut u8, "ptr->CollJoint", "jointListStart"),
             (0x804D_64C8, core::ptr::addr_of_mut!(m::jointListEnd) as *mut u8, "ptr->CollJoint", "jointListEnd"),
             (0x804D_63B0, core::ptr::addr_of_mut!(lb::lb_804D63B0) as *mut u8, "ptr->lb_80011A50_t", "lb_804D63B0"),
             (0x804D_63AC, core::ptr::addr_of_mut!(lb::lb_804D63AC) as *mut u8, "ptr->lb_80011A50_t", "lb_804D63AC"),
+            // the camera's subject lists (cm_804D6458 free list, cm_804D645C the block, cm_804D6460 / 6468 the active
+            // list's head and tail: Camera_80029044 / 800290D4 link a subject, Camera_800293E0 / 8002958C walk them) and
+            // its second CObj (cm_804D6464, Camera_8002A4AC)
+            (0x804D_6458, core::ptr::addr_of_mut!(melee_world::tu::camera::cm_804D6458) as *mut u8, "ptr->CmSubject", "cm_804D6458"),
+            (0x804D_645C, core::ptr::addr_of_mut!(melee_world::tu::camera::cm_804D645C) as *mut u8, "ptr->CmSubject", "cm_804D645C"),
+            (0x804D_6460, core::ptr::addr_of_mut!(melee_world::tu::camera::cm_804D6460) as *mut u8, "ptr->CmSubject", "cm_804D6460"),
+            (0x804D_6464, core::ptr::addr_of_mut!(melee_world::tu::camera::cm_804D6464) as *mut u8, "ptr->HSD_CObj", "cm_804D6464"),
+            (0x804D_6468, core::ptr::addr_of_mut!(melee_world::tu::camera::cm_804D6468) as *mut u8, "ptr->CmSubject", "cm_804D6468"),
         ];
         for (a, p, rec, name) in words {
             match sp.add_native(Some(a), rec, p) {
@@ -1269,7 +1325,9 @@ unsafe fn sync(s: &mut St) {
     }
     // pointer globals: guest words holding the native record's handle (read-only)
     use melee_world::tu::mplib as l;
-    let ptrs: [(u32, usize, &'static str, &'static str); 11] = [
+    let ptrs: [(u32, usize, &'static str, &'static str); 12] = [
+        // the save data (gmMainLib_804D3EE0, .sdata: gmMainLib_GetGamePrefs and the lbLang_* language tests read it)
+        (0x804D_3EE0, melee_world::gmmain::gmMainLib_804D3EE0 as usize, "gmm_x0", "gmMainLib_804D3EE0"),
         // gCrowdConfig (crowdsfx: un_803222EC scales ftCo_8008EC90's x18A4 knockback magnitude by it)
         (0x804D_6500, melee_fighter::tu::fighter::gCrowdConfig as usize, "CrowdConfig", "gCrowdConfig"),
         (0x804D_653C, melee_fighter::tu::fighter::Fighter_804D653C as usize, "Fighter_804D653C_t", "Fighter_804D653C"),
@@ -1304,6 +1362,19 @@ unsafe fn sync(s: &mut St) {
             s.synced.push((a, 64, "Ground_804D6950[]"));
             sp.add_bytes(0x804D_6950, a.to_be_bytes().to_vec());
             s.ro.push((0x804D_6950, 4, "Ground_804D6950"));
+        }
+        // lb_804D63B4 (.sbss, enum_t: the shake state lb_800115F4 reads and stores, lb_80011A50's list sets; grLast_8021AAB0,
+        // code 19; T1 in referee_requests.md): a native word in place (journaled)
+        sp.add_words(0x804D_63B4, core::ptr::addr_of_mut!(melee_runtime::tu::lb_00F9::lb_804D63B4) as *mut u8, 4);
+        s.synced.push((0x804D_63B4, 4, "lb_804D63B4"));
+        // the attack-instance counters (staleAttackInstance, .sbss 0x804D6478: plStale_IncrementAttackInstance under
+        // Fighter_ChangeMotionState; unk_804D6480, plattack.c): native halfwords in place (journaled)
+        {
+            use melee_fighter::stale as st;
+            sp.add_halves(0x804D_6478, core::ptr::addr_of_mut!(st::STALE_ATTACK_INSTANCE) as *mut u8, 2);
+            sp.add_halves(0x804D_6480, core::ptr::addr_of_mut!(st::ATTACK_COUNTER) as *mut u8, 2);
+            s.synced.push((0x804D_6478, 2, "staleAttackInstance"));
+            s.synced.push((0x804D_6480, 2, "unk_804D6480"));
         }
         // Ground_804D6954 (s16, the map-collision pass counter Ground_UpdateMapColl bumps): the native halfword in
         // place (journaled)
@@ -1384,6 +1455,21 @@ unsafe fn sync(s: &mut St) {
         lib[1] = 1;
         // the queue count as the engine has it (HSD_PadGetRawQueueCount returns it)
         lib[3] = melee_runtime::tu::controller::HSD_PadLibData.qcount;
+        // the conversion parameters as the engine has them (HSD_PadADConvertCheck1 reads adc_th / adc_angle, the
+        // clamp / scale code the rest): zeros sent retail's analog-to-digital test down another path on every call
+        {
+            let d = &*core::ptr::addr_of!(melee_runtime::tu::controller::HSD_PadLibData);
+            lib[4] = d.qtype;
+            lib[0xC..0x10].copy_from_slice(&(d.repeat_start as u32).to_be_bytes());
+            lib[0x10..0x14].copy_from_slice(&(d.repeat_interval as u32).to_be_bytes());
+            lib[0x14] = d.adc_type as u8;
+            lib[0x15] = d.adc_th as u8;
+            lib[0x18..0x1C].copy_from_slice(&d.adc_angle.to_bits().to_be_bytes());
+            let b = [d.clamp_stickType, d.clamp_stickShift, d.clamp_stickMax as u8, d.clamp_stickMin as u8, d.clamp_analogLRShift, d.clamp_analogLRMax,
+                d.clamp_analogLRMin, d.clamp_analogABShift, d.clamp_analogABMax, d.clamp_analogABMin, d.scale_stick as u8, d.scale_analogLR,
+                d.scale_analogAB, d.cross_dir, d.reset_switch_status, d.reset_switch];
+            lib[0x1C..0x2C].copy_from_slice(&b);
+        }
         lib[8..12].copy_from_slice(&0x8046_B108u32.to_be_bytes());
         sp.add_bytes(0x804C_1F78, lib);
         s.ro.push((0x804C_1F78, 0x34, "HSD_PadLibData"));
@@ -1465,7 +1551,7 @@ fn once(msg: &str) {
 /// (GObj_GetFlagFromArray's {1, 4, 2, 0}; L2), ftMapping_list (Player_8003248C's character mapping; L5), stage_id_map
 /// (the StKind -> GrKind rows selected_stage points into; L1) and grLast_804D4968 (Final Destination's GrJoint list,
 /// read by Ground_UpdateMapColl; L1).
-const CONST_DATA: [&str; 10] = ["mpLib_803B", "Unit01", "stage_datas", "ftData_", "lbl_803E2DFC", "MSL_TrigF_80400774", "HSD_GObj_804085F0", "ftMapping_list", "stage_id_map", "grLast_804D4968"];
+const CONST_DATA: [&str; 11] = ["mpLib_803B", "Unit01", "stage_datas", "ftData_", "lbl_803E2DFC", "MSL_TrigF_80400774", "HSD_GObj_804085F0", "ftMapping_list", "stage_id_map", "grLast_804D4968", "grNLa_803E8010"];
 
 /// The boot initialisers the referee runs once on the image, .data/.bss writable: the static ctors (`_ctors`, MSL's
 /// trig tables) and the HSD class infos the retail code calls through (JObjInfoInit -> hsdJObj's methods). Every
@@ -1737,7 +1823,19 @@ fn mapped(p: usize, n: usize) -> bool {
         let hi = (p + n.max(1) + page - 1) & !(page - 1);
         let mut vec = vec![0u8; (hi - lo) / page];
         // SAFETY: mincore only inspects the mapping of the range; ENOMEM means a page is not mapped
-        unsafe { libc::mincore(lo as *mut libc::c_void, hi - lo, vec.as_mut_ptr() as *mut _) == 0 }
+        let ok = unsafe { libc::mincore(lo as *mut libc::c_void, hi - lo, vec.as_mut_ptr() as *mut _) == 0 };
+        // mapped is not readable: a PROT_NONE page (an allocator's guard or a released arena span) passes mincore, and
+        // the snapshot of a record typed bigger than its object faulted on one (ftParts_80074D7C under ftPr_Init_OnLoad,
+        // lunar2 6ab9717e). Linux: the kernel copies the range for us and says EFAULT instead of a fault.
+        #[cfg(target_os = "linux")]
+        let ok = ok && {
+            let mut buf = vec![0u8; n.max(1)];
+            let local = libc::iovec { iov_base: buf.as_mut_ptr() as *mut libc::c_void, iov_len: buf.len() };
+            let remote = libc::iovec { iov_base: p as *mut libc::c_void, iov_len: buf.len() };
+            // SAFETY: reads our own memory through the kernel; an unreadable page fails the call, it does not fault
+            unsafe { libc::process_vm_readv(libc::getpid(), &local, 1, &remote, 1, 0) == buf.len() as isize }
+        };
+        ok
     }
     #[cfg(not(unix))]
     {
@@ -1767,8 +1865,11 @@ fn off_thread() -> bool {
     MATCH_THREAD.get().is_some_and(|t| *t != std::thread::current().id())
 }
 
+/// A native callee (`native_callee`) is running engine code inside a check: its own hooks stay off.
+static IN_NATIVE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 fn wants(name: &'static str) -> bool {
-    if off_thread() {
+    if IN_NATIVE.load(core::sync::atomic::Ordering::Relaxed) || off_thread() {
         return false;
     }
     let Some(s) = st() else { return false };
@@ -1901,6 +2002,29 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
         unsafe { kd.map(&mut s.space) };
     }
     cpu.gpr[1] = STACK_BASE + STACK_SIZE - 0x100;
+    // the EABI's register limits: integer arguments past r10 and float arguments past f8 go to the caller's parameter
+    // area (sp + 8, a word each, in argument order; a float as a single). mpRemap2d's px / py are its 9th and 10th
+    // float: retail read them from 0x50(r1) / 0x54(r1) after its stwu while the referee had put them in f9 / f10, so
+    // every call mismatched.
+    {
+        let (mut g, mut f, mut k) = (3usize, 1usize, 0u32);
+        for a in args {
+            let w = match *a {
+                Arg::F(v) => {
+                    f += 1;
+                    (f > 9).then_some(v.to_bits())
+                }
+                _ => {
+                    g += 1;
+                    (g > 11).then_some(cpu.gpr[(g - 1).min(31)])
+                }
+            };
+            if let Some(w) = w {
+                let _ = s.space.st32(cpu.gpr[1] + 8 + 4 * k, w);
+                k += 1;
+            }
+        }
+    }
     cpu.gpr[2] = R2;
     cpu.gpr[13] = R13;
     cpu.lr = 0;
@@ -2155,7 +2279,23 @@ unsafe fn native_callee(s: &mut St, name: &str, cpu: &mut Cpu) -> Result<(), Str
         "HSD_Randi" => cpu.gpr[3] = melee_fighter::rng::HSD_Randi(cpu.gpr[3] as i32) as u32,
         "HSD_Randf" => cpu.fpr[1] = (melee_fighter::rng::HSD_Randf() as f64).to_bits(),
         // sound: no sim state; callers in the checked trees use no return value but a voice id (0: none)
-        "audio no-op" | "slippi: not recording" => {
+        "grAnime_801C8318" => {
+            let g = s.space.native(cpu.gpr[3]).ok_or("grAnime_801C8318: gobj has no native object")?;
+            IN_NATIVE.store(true, core::sync::atomic::Ordering::Relaxed);
+            let a = melee_world::tu::granime::grAnime_801C8318(g as *mut melee_types::HSD_GObj, cpu.gpr[4] as i32, cpu.gpr[5]);
+            IN_NATIVE.store(false, core::sync::atomic::Ordering::Relaxed);
+            cpu.gpr[3] = if a.is_null() { 0 } else { s.space.handle(a as usize, Some("HSD_AObj")).map_err(|_| "grAnime_801C8318: AObj has no handle")? };
+            return Ok(());
+        }
+        "grAnime_801C83D0" => {
+            let g = s.space.native(cpu.gpr[3]).ok_or("grAnime_801C83D0: gobj has no native object")?;
+            IN_NATIVE.store(true, core::sync::atomic::Ordering::Relaxed);
+            let r = melee_world::tu::granime::grAnime_801C83D0(g as *mut melee_types::HSD_GObj, cpu.gpr[4] as i32, cpu.gpr[5]);
+            IN_NATIVE.store(false, core::sync::atomic::Ordering::Relaxed);
+            cpu.gpr[3] = r as u32;
+            return Ok(());
+        }
+        "audio no-op" | "rumble no-op" | "slippi: not recording" => {
             cpu.gpr[3] = 0;
             return Ok(());
         }
@@ -2247,7 +2387,9 @@ fn code_name(s: &St, p: usize) -> Option<String> {
     backtrace::resolve(sym_probe(p), |sym| {
         if out.is_none() {
             if let Some(n) = sym.name() {
-                out = format!("{n:#}").rsplit("::").next().map(str::to_string);
+                // a C-ABI callback shim is named after the retail function it runs (ftCo_Thrown.rs `fn_800DE798_cb`, stored
+                // in fp->x21EC by ftCo_800DE7C0)
+                out = format!("{n:#}").rsplit("::").next().map(|n| n.strip_suffix("_cb").unwrap_or(n).to_string());
             }
         }
     });
@@ -2284,8 +2426,22 @@ fn post(_t: usize, ret: Ret) {
                 }
             }
             Ret::P(p) => {
+                // the object retail's handle names: a region's start, a field inside a registered record (a pointer
+                // into _StaticPlayer / Ground: Player_GetActionStats, Ground_801C0690), or a registration of the
+                // same native object under its handle (a record reached as an array element)
                 let h = s.space.native(*r3).unwrap_or(usize::MAX);
-                if h != p as usize {
+                let same = h == p as usize
+                    || s.space.interior(*r3) == Some(p as usize)
+                    || s.space.regions.iter().any(|r| r.base == *r3 && matches!(&r.backing, mex_import::remap::Backing::Native { ptr, .. } if *ptr as usize == p as usize))
+                    // element k of an array whose element 0 is registered (ftData_80085FD4: &fp->x24[msid])
+                    || s.space.regions.iter().any(|r| match &r.backing {
+                        mex_import::remap::Backing::Native { rec, ptr, .. } if *r3 > r.base => {
+                            let (gs, ns) = (s.space.layouts.gc_size(rec).unwrap_or(0), s.space.layouts.native_size(rec).unwrap_or(0));
+                            gs > 0 && (*r3 - r.base) % gs == 0 && *ptr as usize + ((*r3 - r.base) / gs) as usize * ns == p as usize
+                        }
+                        _ => false,
+                    });
+                if !same {
                     mism.push(format!("return pointer: rust {:x} retail handle {r3:08X} -> {h:x}", p as usize));
                 }
             }
@@ -2357,9 +2513,16 @@ fn post(_t: usize, ret: Ret) {
     }
     // every byte retail wrote: grouped per (guest field word)
     let mut by_field: BTreeMap<u32, (Vec<u8>, Vec<u8>)> = BTreeMap::new();
-    for (i, (_p, (_old, rv, ea))) in o.wrote.iter().enumerate() {
+    for (i, (p, (_old, rv, ea))) in o.wrote.iter().enumerate() {
         let ru = rust_bytes[i];
-        if ru != *rv && !same_fn.contains(&i) {
+        // rotate.w of an Euler joint (no JOBJ_USE_QUATERNION): unused by the matrix code. lb_020A's IK
+        // (fn_8002113C, lbBgFlash_80021410) passes a Vec3 rotation through a Quaternion*, so retail copies whatever
+        // its stack holds there (the C's uninitialised .w); not game state
+        let unused_w = matches!(s.space.describe(*ea), Some(("HSD_JObj", 0x28..=0x2B))) && {
+            let j = ((*p & !3) - (core::mem::offset_of!(melee_types::HSD_JObj, rotate) + 12)) as *const melee_types::HSD_JObj;
+            mapped(j as usize, core::mem::size_of::<melee_types::HSD_JObj>()) && unsafe { (*j).flags } & melee_types::JOBJ_USE_QUATERNION as u32 == 0
+        };
+        if ru != *rv && !same_fn.contains(&i) && !unused_w {
             let e = by_field.entry(ea & !3).or_default();
             e.0.push(*rv);
             e.1.push(ru);

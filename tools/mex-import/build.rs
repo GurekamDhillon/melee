@@ -8,6 +8,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
+/// Scalar pointees typed in the native layouts (see remap.rs `SCALAR_POINTEES`, which must list the same names).
+const SCALAR_POINTEES: [&str; 6] = ["u8", "i8", "s8", "c_char", "u32", "i32"];
+
 fn main() {
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
     let od = PathBuf::from(std::env::var("OUT_DIR").unwrap());
@@ -210,6 +213,10 @@ fn native(gen: &Path) -> String {
         });
         let kind = if let Some(p) = pointee.filter(|p| names.contains(*p)) {
             format!("Kind::PtrTo({:?})", gcn.get(p).cloned().unwrap_or_else(|| p.to_string()))
+        } else if let Some(p) = pointee.filter(|p| SCALAR_POINTEES.contains(p)) {
+            // a byte / word pointer (u8* anim_loops, i8* FigaTree.nodes, u32* CommandInfo.x8.ptr): typed by its scalar,
+            // so a host can tell it from a pointer table (T**) that has no layout either (remap SCALAR_POINTEES)
+            format!("Kind::PtrTo({p:?})")
         } else if t.starts_with('*') || t.starts_with("Option<") {
             "Kind::Ptr".to_string()
         } else if t == "bool" {

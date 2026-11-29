@@ -34,6 +34,15 @@ fn native(gen: &Path) -> String {
             cur = if ident(id) { recs.push((id.to_string(), vec![])); Some(recs.len() - 1) } else { None };
             continue;
         }
+        // a record whose GcDecode is hand-written (melee_types/src/decode.rs: HSD_Joint, HSD_RObjDesc, HSD_PObjDesc,
+        // FtPartsDesc, HSD_CObjDesc) decodes its plain fields in gen.rs's `impl X { fn gc_decode_fields }`: those
+        // fields, the tag-selected union left out. Without them `*mut HSD_Joint` had no pointee record and every
+        // guest load of one faulted (UnkStageDat_x8_t.joint in grDatFiles_801C6330).
+        if let Some(r) = l.strip_prefix("impl ").and_then(|r| r.split_once(" { #[allow(unused_variables")) {
+            let id = r.0.trim();
+            cur = if ident(id) && !recs.iter().any(|x| x.0 == id) { recs.push((id.to_string(), vec![])); Some(recs.len() - 1) } else { None };
+            continue;
+        }
         if let Some(r) = l.strip_prefix("impl GcLayout for ") {
             layout_for = Some(r.trim_end_matches(" {").trim().to_string());
             continue;
@@ -62,6 +71,21 @@ fn native(gen: &Path) -> String {
             let Some((_, r)) = r.split_once(">(at + 0x") else { continue };
             let Some((off, r)) = r.split_once(") as ") else { continue };
             let (Ok(off), ty) = (u32::from_str_radix(off, 16), r.trim_end_matches(';').trim()) else { continue };
+            let fields = &mut recs[ci].1;
+            if !fields.iter().any(|f| f.0 == field) && ty.starts_with('*') {
+                fields.push((field.to_string(), ty.to_string(), off));
+            }
+            continue;
+        }
+        // a counted pointer decode (`{ let n = ..; v.f = d.ptr_array::<T>(at + 0xN, n) as *mut T; }`: UnkStageDat's
+        // unk0..unk28 tables, HSD_Spline.cv, _HSD_TexAnim.imagetbl, ...; 27 fields): the field, typed by its cast.
+        // Without it the field was missing from the layout and a guest load there read the padding's zero: retail
+        // grDatFiles_801C6330 read map_head's unk8 table as NULL and faulted at +0x9C (Slippi code 19 under
+        // grLast_8021AAB0, Pokemon Stadium's stageGObj3/4_GObjProc through Ground_UpdateMapColl).
+        if let Some((field, r)) = rest.split_once(" = d.ptr_array::<") {
+            let Some((_, r)) = r.split_once(">(at + 0x") else { continue };
+            let Some((off, r)) = r.split_once(", n) as ") else { continue };
+            let (Ok(off), ty) = (u32::from_str_radix(off, 16), r.trim().trim_end_matches('}').trim().trim_end_matches(';').trim()) else { continue };
             let fields = &mut recs[ci].1;
             if !fields.iter().any(|f| f.0 == field) && ty.starts_with('*') {
                 fields.push((field.to_string(), ty.to_string(), off));

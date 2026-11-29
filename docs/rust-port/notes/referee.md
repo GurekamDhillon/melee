@@ -796,3 +796,21 @@ first_divergence, first_hard).
   800473CC (ECB words), mpLib_80057BC0 (joint-list unlink before the match), itTincle_UnkMotion2_Phys (Great Bay: out of
   scope), L7 (codes 4 / 21 / 22: Slippi's r13 buffers at 0x804D6CEC / 0x804D6CF4) and code 19 (grDatFiles_801C6330's slot
   table, read faulted at +0x9C).
+
+### 10.9 Verdicts on the refbreadth2 leads (2026-11-29, port/leads)
+
+Each lead from the breadth-2 run (10.8 on port/refbreadth2) is a referee artifact; none is an engine bug. Runs: fast build
+`--features referee`, `slpcheck --full`, the replay's own Gecko list, MELEE_REFEREE_FNS narrowed to the lead. Every replay
+still matches the console.
+
+| lead | verdict | cause | fix |
+|---|---|---|---|
+| itLinkbomb_UnkMotion2_Coll, itPeachturnip_UnkMotion3_Coll, itLinkboomerang_UnkMotion2_Coll (Item+0x388..0x3b0, Rust a frame behind, "rust wrote Item+0x40/0x44") | artifact | the call was the item's **Phys** callback, named after the function laid out before it: backtrace::resolve treats a code pointer as a return address (exe: `itLinkboomerang_UnkMotion2_Phys` at +0x280 after `_Coll`). Retail ran the Coll, Rust the Phys, which writes the velocity | port/refbreadth2 3b01a661e (sym_probe, p + 1). On port/leads without it, itLinkbomb_UnkMotion2_Coll is 412 / 412 mismatches on lunar2 ...4c10c; with it 0 (refbreadth2 after5, all 30 replays) |
+| Pokemon Stadium stageGObj3_GObjProc / stageGObj4_GObjProc / stageGObj4_OnInit (match 0, 1 retail instruction a call) | artifact | 51 retail function names are statics in several TUs. `by_name` kept the last one, so the retail side ran grHeal's empty 8021F620 / 8021F704 (`blr`) instead of grStadium's 801D19D8 / 801D16DC (Ground_UpdateMapColl) | `fn_names` keys an ambiguous name only as `name@ADDR`; `name_of` reports it so (`stageGObj3_GObjProc@801D19D8`); MELEE_REFEREE_FNS takes the bare name for all of them. After the layout fix below: 2,000 / 2,000 and 1,970 / 1,970 match (hero Game_20260815T233116) |
+| grDatFiles_801C6330 "read faulted 0000009C" (code 19 under grLast_8021AAB0; also the Stadium procs above, through Ground_UpdateMapColl) | artifact | mex-import's build.rs built the native layouts only from `<T as GcDecode>` and `d.ptr::<..>` lines. The 27 counted `d.ptr_array::<T>(at + N, n)` fields (UnkStageDat.unk0..unk28, HSD_Spline.cv, _HSD_TexAnim.imagetbl, ...) and the 5 records with a hand-written decoder (HSD_Joint, HSD_RObjDesc, HSD_PObjDesc, FtPartsDesc, HSD_CObjDesc: `gc_decode_fields`) were missing, so map_head's unk8 read the padding's 0 and `*mut HSD_Joint` had no pointee record | build.rs reads both forms. The shared layout code is also what the m-ex guest uses (hence the full sweep). Code 19 now stops on lb_804D63B0 (.sbss, lb_800115F4): request R2 |
+| mpLib_80057BC0 "rust wrote CollJoint+0x0, retail did not" (1 to 10 a replay) | artifact | the sync gives jointListEnd a handle before the joint array's elements are registered at joint 0 + k * 0x34, so the last joint has two handles and retail mpJointListUnlink's `cur->next == joint` never matches (trace: next = 9004FFC0, joint = 90010074) | request R1 (registration order, then writable jointListStart / End). Tested locally: 0 mismatches on 4 replays (19 / 18 / 298 / 447 compared) |
+| codes 4 / 21 / 22: ".bss mnCharSel_804D6CEC / 804D6CF4" | artifact | the words are Slippi's primaryDataBuffer (r13-0x49b4) and frameIndex (r13-0x49ac). Slippi's **recording** inserts read them: SendGamePreFrame (C2 8006B0E0 in Fighter_procInput) and SendStadiumInfo (C2 801D4FD8 in grStadium_801D4548), after FN_ShouldRecord returns 1 for scene 0x0202. They only fill the EXI transfer buffer; none is tagged [affects-gameplay] | request R3: FN_ShouldRecord (0x80005604) returns 0 in the referee |
+| code 19: grDatFiles_801C6330 null archive slot | artifact | the layout gap above, not the slot table (grDatFiles_801C6038 / 801C6330 match the C) | as above; next stop R2 |
+
+`tools/mex-import/tests/remap.rs` `rewrite_matches_gc_bytes` fails at Fighter +0x230b on rust-port 5a57933f3, with and without
+these changes (not this lane's).

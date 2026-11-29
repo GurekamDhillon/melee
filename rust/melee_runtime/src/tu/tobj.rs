@@ -761,11 +761,28 @@ pub unsafe extern "C" fn TObjMakeTExp(p:*mut HSD_TObj,lightmap:u32,done:u32,c:*m
 pub unsafe extern "C" fn HSD_TObjAssignResources(mut p:*mut HSD_TObj)->i32{
     core::hint::black_box(0x664F2843u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("HSD_TObjAssignResources");
+    let rt=|x:&HSD_TObj|super::TObjRt{desc:0,id:x.id,src:x.src,mtxid:x.mtxid,coord:x.coord,mag_filt:x.magFilt,image:None,tlut:None,tev:None,
+        obj:logic::HsdTObj{flags:x.flags,..Default::default()}};
+    // A material's TObj chain is short (GX has 8 texmaps): up to STACK of them go in a stack array, so a material setup
+    // makes no Vecs (two arena allocations per HSD_MObjSetup on the drawn path; efficiency.md section 8 row 1). A
+    // longer chain takes the Vec path, as before.
+    const STACK:usize=16;
+    let mut n=0usize;let mut q=p;while !q.is_null()&&n<=STACK{n+=1;q=(*q).next;}
+    if n<=STACK{
+        let mut ptrs=[null_mut::<HSD_TObj>();STACK];
+        let mut buf:[core::mem::MaybeUninit<super::TObjRt>;STACK]=[const{core::mem::MaybeUninit::uninit()};STACK];
+        for i in 0..n{ptrs[i]=p;buf[i].write(rt(&*p));p=(*p).next;}
+        // SAFETY: the first n entries were written just above; they are dropped below
+        let objs=core::slice::from_raw_parts_mut(buf.as_mut_ptr().cast::<super::TObjRt>(),n);
+        let r=super::assign_resources(objs);
+        for i in 0..n{let x=&objs[i];(*ptrs[i]).id=x.id;(*ptrs[i]).coord=x.coord;(*ptrs[i]).mtxid=x.mtxid;}
+        core::ptr::drop_in_place(objs);
+        return r as i32;
+    }
     let mut pointers=std::vec::Vec::new();let mut objects=std::vec::Vec::new();
     while !p.is_null(){
         let x=&*p;pointers.push(p);
-        objects.push(super::TObjRt{desc:0,id:x.id,src:x.src,mtxid:x.mtxid,coord:x.coord,mag_filt:x.magFilt,image:None,tlut:None,tev:None,
-            obj:logic::HsdTObj{flags:x.flags,..Default::default()}});p=x.next;
+        objects.push(rt(x));p=x.next;
     }
     let n=super::assign_resources(&mut objects);
     for (p,x) in pointers.into_iter().zip(objects){(*p).id=x.id;(*p).coord=x.coord;(*p).mtxid=x.mtxid;}n as i32

@@ -591,6 +591,10 @@ pub struct GxState {
     pub draws_hint: usize,
     /// The last draw's pipeline config and its shader info (see `DrawCmd::config`).
     pub last_config: Option<(std::sync::Arc<crate::shader::PipelineConfig>, crate::shader::ShaderInfo)>,
+    /// The few configs before the last one, newest first (build_draw): a frame alternates between a handful of
+    /// materials, and a config met again reuses its Arc and shader info, so the presenter's pipeline lookup matches it
+    /// by pointer.
+    pub recent_configs: Vec<(std::sync::Arc<crate::shader::PipelineConfig>, crate::shader::ShaderInfo)>,
     /// Warnings worth surfacing (unknown subcommands, unsupported features).
     pub warnings: Vec<String>,
     /// Emptied Vecs of retired frames to build draws from (async decode only; see [`crate::render::Recycle`]).
@@ -691,6 +695,7 @@ impl Default for GxState {
             draws: Vec::new(),
             draws_hint: 0,
             last_config: None,
+            recent_configs: Vec::with_capacity(crate::draw::RECENT_CONFIGS),
             palette: None,
             warnings: Vec::new(),
             spares: Spares::default(),

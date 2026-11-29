@@ -67,6 +67,11 @@ pub fn concat(a: &Mtx, b: &Mtx) -> Mtx {
     if let Some(r) = crate::referee_leaf::concat(a, b) {
         return r;
     }
+    if !melee_core::fp::INSTRUMENTED {
+        if let Some(m) = concat_finite(a, b) {
+            return st_m(m);
+        }
+    }
     let mut m = [[0.0f32; 4]; 3];
     for i in 0..3 {
         for j in 0..4 {
@@ -82,6 +87,33 @@ pub fn concat(a: &Mtx, b: &Mtx) -> Mtx {
         }
     }
     st_m(m)
+}
+
+/// [`concat`]'s arithmetic without `fmadds`' per-step NaN check: the same f32 product and f64-fused steps in the same
+/// order, so every non-NaN result has the same bits. `fmadds` only changes a NaN result (an invalid operation gives the
+/// default NaN), and a NaN step makes every later step of that element NaN, so a NaN anywhere shows in the output:
+/// then None, and [`concat`] runs the step-by-step loop. Branch-free per element (the display walk's skinning
+/// matrices go through here: efficiency.md section 3, hotspot 3).
+#[inline(always)]
+fn concat_finite(a: &Mtx, b: &Mtx) -> Option<Mtx> {
+    use melee_core::fp::fmadds_unchecked;
+    let mut m = [[0.0f32; 4]; 3];
+    let mut nan = false;
+    for i in 0..3 {
+        for j in 0..4 {
+            let mut t = b[0][j] * a[i][0];
+            t = fmadds_unchecked(b[1][j], a[i][1], t);
+            t = fmadds_unchecked(b[2][j], a[i][2], t);
+            if j == 3 {
+                t = fmadds_unchecked(1.0, a[i][3], t);
+            } else if j == 2 {
+                t = fmadds_unchecked(0.0, a[i][3], t);
+            }
+            nan |= t.is_nan();
+            m[i][j] = t;
+        }
+    }
+    (!nan).then_some(m)
 }
 
 /// `PSMTXTranspose`: 3x3 transposed, translation cleared.
@@ -516,4 +548,66 @@ pub fn ortho(t: f32, b: f32, l: f32, r: f32, n: f32, f: f32) -> Mtx44 {
     m[2][3] = invalid_nan(-f * tmp, -f, tmp);
     m[3][3] = 1.0;
     m
+}
+
+#[cfg(test)]
+mod concat_fast_path {
+    use super::*;
+    use melee_core::fp::fmadds;
+
+    /// `concat` as it was before the branch-free path: fmadds step by step, then psq_st.
+    fn concat_reference(a: &Mtx, b: &Mtx) -> Mtx {
+        let mut m = [[0.0f32; 4]; 3];
+        for i in 0..3 {
+            for j in 0..4 {
+                let mut t = b[0][j] * a[i][0];
+                t = fmadds(b[1][j], a[i][1], t);
+                t = fmadds(b[2][j], a[i][2], t);
+                if j == 3 {
+                    t = fmadds(1.0, a[i][3], t);
+                } else if j == 2 {
+                    t = fmadds(0.0, a[i][3], t);
+                }
+                m[i][j] = t;
+            }
+        }
+        st_m(m)
+    }
+
+    /// Every element bit for bit, over random matrices salted with the special values: NaNs (quiet, signalling,
+    /// payloads, both signs), infinities, signed zeros, denormals, the smallest normals and values near overflow.
+    #[test]
+    fn same_bits_as_the_fmadds_loop() {
+        let specials: [u32; 16] = [
+            0x7FC0_0000, 0xFFC0_0000, 0x7FC0_0001, 0x7F80_0001, 0x7F80_0000, 0xFF80_0000, 0x0000_0000, 0x8000_0000,
+            0x0000_0001, 0x8040_0000, 0x0080_0000, 0x8080_0000, 0x7F7F_FFFF, 0xFF7F_FFFF, 0x3F80_0000, 0x1F80_0000,
+        ];
+        let mut s: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut next = || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s
+        };
+        for round in 0..200_000u32 {
+            let mut m = [[[0.0f32; 4]; 3]; 2];
+            for e in m.iter_mut().flat_map(|x| x.iter_mut().flatten()) {
+                let r = next();
+                *e = match r % 16 {
+                    0 => f32::from_bits(specials[(r >> 8) as usize % 16]),
+                    // tiny / huge magnitudes, so products underflow to denormals or overflow to inf
+                    1 => f32::from_bits(((r >> 8) as u32 & 0x807F_FFFF) | (((r >> 40) as u32 % 24) << 23)),
+                    2 => f32::from_bits(((r >> 8) as u32 & 0x807F_FFFF) | ((230 + (r >> 40) as u32 % 24) << 23)),
+                    _ => ((r >> 16) as i32 as f32) / 65536.0,
+                };
+            }
+            let (a, b) = (m[0], m[1]);
+            let (x, y) = (concat(&a, &b), concat_reference(&a, &b));
+            for i in 0..3 {
+                for j in 0..4 {
+                    assert_eq!(x[i][j].to_bits(), y[i][j].to_bits(), "round {round} element {i},{j}: a {a:?} b {b:?}");
+                }
+            }
+        }
+    }
 }

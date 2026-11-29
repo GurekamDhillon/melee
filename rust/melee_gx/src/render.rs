@@ -660,6 +660,29 @@ pub struct Packed {
     ibuf: Vec<u8>,
     uoff: u32,
     max_uniform: usize,
+    /// Per draw, its run of draws sampling the same textures ([`tex_runs`]), for `convert_ahead`: worked out on the
+    /// decode thread with the packing instead of in the presenter's prepare.
+    tex_run: Vec<u32>,
+}
+
+/// Per draw of `draws`, the index of its run of consecutive draws with [`same_textures`] state (each compared with
+/// the run's first draw), into `out`.
+pub fn tex_runs(draws: &[DrawCmd], out: &mut Vec<u32>) {
+    out.clear();
+    out.reserve(draws.len());
+    let mut prev: Option<usize> = None;
+    let mut run = 0u32;
+    for (di, d) in draws.iter().enumerate() {
+        if prev.is_some_and(|j| same_textures(&draws[j], d)) {
+            out.push(run);
+            continue;
+        }
+        if prev.is_some() {
+            run += 1;
+        }
+        out.push(run);
+        prev = Some(di);
+    }
 }
 
 /// Pack every draw's vertices, array snapshots, indices and uniform layout (no GPU access: any thread).
@@ -672,7 +695,10 @@ pub fn pack_with(draws: &[DrawCmd], b: PackBufs) -> Packed {
     let PackBufs { draws: mut pdraws, vbuf, abuf, ibuf } = b;
     pdraws.clear();
     pdraws.reserve(draws.len());
-    let mut pk = Packed { key: (draws.as_ptr() as usize, draws.len()), draws: pdraws, vbuf, abuf, ibuf, uoff: 0, max_uniform: 16 };
+    let mut pk = Packed { key: (draws.as_ptr() as usize, draws.len()), draws: pdraws, vbuf, abuf, ibuf, uoff: 0, max_uniform: 16, tex_run: Vec::new() };
+    if !crate::tex_override::active() {
+        tex_runs(draws, &mut pk.tex_run);
+    }
     pk.vbuf.clear();
     pk.abuf.clear();
     pk.ibuf.clear();
@@ -1480,23 +1506,10 @@ struct FrameCache {
 /// Pipeline configs [`Renderer::prepare`] remembers across draws (and frames) before asking the pipeline cache.
 const RECENT_PIPES: usize = 8;
 
-/// `a == b`, comparing the fixed-function fields before the large shader config.
+/// `a == b` (both from `populate_pipeline_config`): [`crate::shader::same_config`], which compares only the TEV stages
+/// in use.
 fn same_config(a: &crate::shader::PipelineConfig, b: &crate::shader::PipelineConfig) -> bool {
-    a.depth_func == b.depth_func
-        && a.cull_mode == b.cull_mode
-        && a.blend_mode == b.blend_mode
-        && a.blend_fac_src == b.blend_fac_src
-        && a.blend_fac_dst == b.blend_fac_dst
-        && a.blend_op == b.blend_op
-        && a.dst_alpha == b.dst_alpha
-        && a.polygon_offset == b.polygon_offset
-        && a.polygon_offset_scale == b.polygon_offset_scale
-        && a.polygon_offset_clamp == b.polygon_offset_clamp
-        && a.depth_compare == b.depth_compare
-        && a.depth_update == b.depth_update
-        && a.alpha_update == b.alpha_update
-        && a.color_update == b.color_update
-        && a.shader == b.shader
+    crate::shader::same_config(a, b)
 }
 
 /// Make `slot` hold at least `size` bytes; true when the buffer was (re)created.
@@ -2010,7 +2023,7 @@ impl Renderer {
     /// RGBA8) is nearly all of a new texture's cost and each one is independent. `texture_view` then finds its texture
     /// in `tex_ready` and only creates and uploads it. Same bytes, same cache keys, same order of GPU calls; a frame
     /// with few or small new textures converts them in place as before.
-    fn convert_ahead(&mut self, draws: &[DrawCmd]) {
+    fn convert_ahead(&mut self, draws: &[DrawCmd], pre: Option<&[u32]>) {
         self.tex_ready.clear();
         self.tex_run.clear();
         if crate::tex_override::active() {
@@ -2032,7 +2045,11 @@ impl Renderer {
         let mut run = 0u32;
         self.tex_run.reserve(draws.len());
         for (di, d) in draws.iter().enumerate() {
-            if prev.is_some_and(|j| same_textures(&draws[j], d)) {
+            let same = match pre {
+                Some(r) => prev.is_some_and(|j| r[j] == r[di]),
+                None => prev.is_some_and(|j| same_textures(&draws[j], d)),
+            };
+            if same {
                 self.tex_run.push(run);
                 continue;
             }
@@ -2394,7 +2411,12 @@ impl Renderer {
             self.tex_bytes = 0;
         }
         self.evict_textures();
-        self.convert_ahead(draws);
+        // the texture runs the decode thread worked out with its packing of exactly these draws
+        let pre = match self.packed.as_mut() {
+            Some(p) if p.key == (draws.as_ptr() as usize, draws.len()) && p.tex_run.len() == draws.len() => Some(std::mem::take(&mut p.tex_run)),
+            _ => None,
+        };
+        self.convert_ahead(draws, pre.as_deref());
         self.preload_some();
         if self.prepared % 600 == 0 && std::env::var_os("MELEE_GX_CACHE_LOG").is_some() {
             let f = &self.frames[self.fc];

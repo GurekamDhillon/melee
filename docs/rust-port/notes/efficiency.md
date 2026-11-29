@@ -263,3 +263,98 @@ Allocations per fight tick:
 The after column comes from the same exe without `MELEE_DISPLAY_FULL`. Only row 1 changed. Rows 2-4 are 64% of what
 is left: a stack array in `fast_matrix`, and a hook (or a non-allocating stub message) for `env_cache_mode`, would
 remove them.
+
+## 9. The drawn path (port/renderperf, 2026-11-29)
+
+Job Q: the rendered game thread, measured the way Hero's bench reads ours. Laptop lane (i7-1370P, `performance`
+profile), rendered windowed replays (`melee play --replay X.slp`, `MELEE_RENDER_SCALE=2`, `MELEE_VSYNC=off`,
+`--max-frames 5700`, ticks 301..5700 counted), v320 replays: FD `6b09281d3a5f306a7a12d59f`, Pokemon Stadium
+`6b09281d3a5f306a7a12d5a3`, Battlefield `6b09281d3a5f306a7a12d5a8` (all `match` in the sweep baseline).
+Scripts: `~/melee_out/renderperf/{run.sh,ana.py,check.sh}` on the laptop.
+
+### Measuring
+
+- `MELEE_FRAME_TIMES`: T and P rows have a 5th column, the game thread's CPU ms inside the tick / present
+  (`melee_core::threadcpu`). Linux: `clock_gettime(CLOCK_THREAD_CPUTIME_ID)`. Windows x86_64:
+  `QueryThreadCycleTime` (TSC cycles the thread ran), converted as `cycles * 1e9 / hz` with
+  `hz = (rdtsc() - tsc0) / wall seconds since the trace started` (empty for the first 50 ms). `GetThreadTimes` is
+  not used: it moves only at the 15.6 ms clock interrupt, so a 3 ms tick reads 0 or 15.6.
+- `--max-frames N` now stops a `.slp` replay after N engine ticks (slp_play.rs had no limit).
+- effprof also counts the presents of the ticking thread (`[present_instructions]`): in a rendered run the game
+  thread is tick + present.
+- slp_play logs a present check at exit (engine ticks, fresh frames, repeat presents, ticks never shown, frames
+  under 40 draws).
+- Instruction counts are load-independent and run-to-run within about 2% in a rendered run (a few runs drift by a
+  rendering-timing-dependent amount); CPU ms need a quiet machine.
+
+### MELEE_INTERP=1 is not free
+
+Frame interpolation is off by default (one present per tick), but `MELEE_INTERP=1` still turns on render decoupling
+and pose capture (bench-live.md used it for its interpolation comparison). On FD, base exe:
+
+| | default | MELEE_INTERP=1 |
+|---|---|---|
+| tick, instructions | 5.53 M | 6.72 M (+21.6%: pose capture in the display walk) |
+| presents per tick | 1.0 | 2.1 |
+| present instructions per tick | 8.44 M | 11.82 M (+40%) |
+| arena allocations per tick | 976 | 1092 |
+
+So a run of ours with it on pays about a third more game-thread work than the default. The switch is kept.
+
+### Steps (each one commit, measured; goldens from frame 0, synctest depth 7, rendered --hash-out equal to base,
+present check 0 BLACK)
+
+Instructions:u on the game thread per tick (release + effprof):
+
+| step | FD tick | PS tick | BF tick | FD present per present |
+|---|---|---|---|---|
+| base (36edd6488 + tickcost1) | 5.53 M | 7.33 M | 6.00 M | 8.44 M |
+| 3.1 fast_matrix without the 2-node tree Vecs | 5.28 | 6.99 | 5.87 | 8.42 |
+| 3.2 no String per unset-hook render-stub answer | 5.15 | 6.82 | 5.61 | 8.44 |
+| 3.3 TObjAssignResources on the stack | 5.12 | 6.67 | 5.49 | 8.41 |
+| 3.4 PSMTXConcat branch-free, fmadds loop on NaN | 4.87 | 6.62 | ~5.4 | 8.41 |
+| 3.5 config compare of the used TEV stages; recent configs reuse their Arc | 4.93 | 6.66 | 5.34 | 7.26 |
+| 3.6 .slp replay decodes GX on its thread | 4.95 | 6.74 | 5.49 | 3.37 |
+| 3.7 texture runs worked out on the decode thread | 4.92 | 6.73 | 5.45 | 2.87 |
+| 3.8 GXLoadPos/NrmMtxImm in one FIFO write | 4.67 | 6.31 | 5.07 | ~3.0 |
+| 3.9 Fx hashing in the GX bridge tables | 4.40 | 5.60 | 4.67 | ~3.1 |
+| 3.10 FST path lookup memoised | 4.25 | 5.59 | 4.68 | ~3.1 |
+| one frame in flight for the .slp async decode | 4.23 | ~5.6 | 4.57 | ~3.1 |
+
+Arena allocations per fight tick on FD: 976 -> 96. Tried and dropped: an unchecked fast path for
+HSD_MtxInverseTranspose (under 1%, inside the spread).
+
+Game-thread CPU ms per tick, T column (Hero's method: ticks 301..5700, no MELEE_INTERP), P-core pinned, base and
+head interleaved, machine NOT quiet (load 15-17: another lane's 12-process count pass and our sweep):
+
+| | FD p50 / p99 | Stadium p50 / p99 | BF p50 / p99 |
+|---|---|---|---|
+| base | 9.11 / 10.54 | 11.15 / 13.60 | 8.83 / 10.37 |
+| head, MELEE_GX_SYNC=1 | 8.35 / 9.51 | 9.73 / 11.96 | 7.71 / 8.63 |
+| head (async decode) | 2.58 / 3.39 | 2.76 / 6.55 | 2.52 / 3.24 |
+| head / base | 0.28 / 0.32 | 0.25 / 0.48 | 0.29 / 0.31 |
+
+In a sync `.slp` run the decode is inside the T column (the tick's frame is decoded when the window loop's tick
+takes it), not inside `Engine::tick`: effprof's tick count does not see it, the thread clock does. Present CPU ms
+per present, FD: base 5.31 mean, head 2.99. Absolute ms here are inflated by the load (SMT siblings busy, lower
+clocks); compare the ratios.
+
+### Decode thread for .slp playback (3.6)
+
+`play --replay X.slp` now takes the retail flow's offline path (`gxbridge::enable_async`; `MELEE_GX_SYNC=1` keeps
+the old in-thread decode). Rollback / netplay stay forced to sync (play_net.rs). With `GxShim::max_in_flight =
+Some(1)` (slp_play only) the frame shown at tick N is always tick N-1's, waited for when the decode thread is
+behind, so a frame is never repeated or skipped for a late decode (a one-tick display delay, harmless in a replay).
+Present check, same load as above (5700 ticks): async 0 repeats, 41-53 ticks never shown (the window loop ran two
+ticks for one present); sync 41-912 never shown. The retail flow (offline VS, async since port/memfix) is
+unchanged by this branch: 0 unshown and 0 BLACK before and after, but more repeat presents under load after it
+(365-387 vs 168-254 per 3600 ticks): the cheaper main thread presents sooner after the tick than the decode thread
+finishes. Giving the retail flow the same one-frame-in-flight rule would trade those repeats for a fixed one-tick
+display delay in live play, so it is left as a decision.
+
+### Hero's design, what was used
+
+Ideas only (Melee Unlocked, read with permission; no code). His game thread hands the GX stream to other threads and
+caches per-draw state: the idea behind 3.6 / 3.7 (decode and packing off the game thread) and 3.5 (reuse the last
+few draw configs instead of rebuilding and comparing). Not taken: his texture snapshot cache, vertex-format
+generation counter and primitive merging (ours already batches in pack_with).

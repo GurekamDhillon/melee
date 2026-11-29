@@ -243,6 +243,9 @@ struct Worker {
     /// Frames closed / collected.
     sent: u64,
     got: u64,
+    /// [`Gx::take_async_frame_behind`]: received frames not handed out yet, and how many it handed out (or dropped).
+    held: std::collections::VecDeque<AsyncFrame>,
+    taken: u64,
 }
 
 /// The GX: shadow registers + FIFO + the decoded state and resources it drives.
@@ -427,7 +430,7 @@ impl Gx {
                 }
             })
             .expect("gx decode thread");
-        self.worker = Some(Worker { tx, frames, pool, sent: 0, got: 0 });
+        self.worker = Some(Worker { tx, frames, pool, sent: 0, got: 0, held: std::collections::VecDeque::new(), taken: 0 });
     }
     /// Give the decode thread the renderer's pipeline cache (see `pipes`).
     pub fn set_pipe_factory(&mut self, f: std::sync::Arc<crate::render::PipeFactory>) {
@@ -477,11 +480,46 @@ impl Gx {
             }
         }
         let f = last?;
+        Some(self.adopt(f))
+    }
+    /// Async mode, one frame per closed frame: the frame `behind` closes before the last one, waiting for it if the
+    /// worker has not finished it (frames past it stay held for the next call; older ones not taken yet are dropped).
+    /// With `behind` 1 and one closed frame per tick, every tick's frame is returned exactly once, one tick late.
+    pub fn take_async_frame_behind(&mut self, behind: u64) -> Option<Vec<crate::draw::DrawCmd>> {
+        let w = self.worker.as_mut()?;
+        let target = w.sent.saturating_sub(behind);
+        while let Ok(f) = w.frames.try_recv() {
+            w.got += 1;
+            w.held.push_back(f);
+        }
+        while w.got < target {
+            match w.frames.recv() {
+                Ok(f) => {
+                    w.got += 1;
+                    w.held.push_back(f);
+                }
+                Err(_) => break,
+            }
+        }
+        let mut last = None;
+        while w.taken < target {
+            match w.held.pop_front() {
+                Some(f) => {
+                    w.taken += 1;
+                    last = Some(f);
+                }
+                None => break,
+            }
+        }
+        let f = last?;
+        Some(self.adopt(f))
+    }
+    fn adopt(&mut self, f: AsyncFrame) -> Vec<crate::draw::DrawCmd> {
         self.packed = Some(f.packed);
         self.pose = f.pose;
         self.state.clear_color = f.clear_color;
         self.state.clear_depth = f.clear_depth;
-        Some(f.draws)
+        f.draws
     }
 
     /// Decode everything written so far (Aurora `fifo::drain`).
@@ -1739,13 +1777,14 @@ impl Gx {
     }
     pub fn load_pos_mtx_imm(&mut self, m: &[[f32; 4]; 3], id: u32) {
         assert!(id <= GX_PNMTX9, "invalid pn mtx {id}");
-        self.w8(0x10);
-        self.w32((id * 4) | 0xB0000);
-        for r in m {
-            for &x in r {
-                self.wf32(x);
-            }
+        // one write of the whole command (the same bytes as w8 + w32 + 12 x wf32): one capacity check, not 14
+        let mut b = [0u8; 1 + 4 + 48];
+        b[0] = 0x10;
+        b[1..5].copy_from_slice(&((id * 4) | 0xB0000).to_be_bytes());
+        for (i, &x) in m.iter().flatten().enumerate() {
+            b[5 + i * 4..9 + i * 4].copy_from_slice(&x.to_bits().to_be_bytes());
         }
+        self.wdata(&b);
     }
     pub fn load_pos_mtx_indx(&mut self, idx: u16, id: u32) {
         self.w8(GX_LOAD_INDX_A);
@@ -1754,13 +1793,14 @@ impl Gx {
     }
     pub fn load_nrm_mtx_imm(&mut self, m: &[[f32; 4]; 3], id: u32) {
         assert!(id <= GX_PNMTX9, "invalid pn mtx {id}");
-        self.w8(0x10);
-        self.w32((id * 3 + 0x400) | 0x80000);
-        for r in m {
-            for &x in &r[..3] {
-                self.wf32(x);
-            }
+        // one write of the whole command (the same bytes as w8 + w32 + 9 x wf32)
+        let mut b = [0u8; 1 + 4 + 36];
+        b[0] = 0x10;
+        b[1..5].copy_from_slice(&((id * 3 + 0x400) | 0x80000).to_be_bytes());
+        for (i, &x) in m.iter().flat_map(|r| &r[..3]).enumerate() {
+            b[5 + i * 4..9 + i * 4].copy_from_slice(&x.to_bits().to_be_bytes());
         }
+        self.wdata(&b);
     }
     /// `GXAuroraLoadPalette(n, key, data)` (the PC matrix palette, GX_AURORA_LOAD_PALETTE): `n` slots of 24 floats
     /// (position 3x4 rows, then normal 3x4 rows). Until [`Gx::end_palette`], a triangle draw whose PNMTXIDX is DIRECT

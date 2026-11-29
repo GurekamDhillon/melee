@@ -125,6 +125,34 @@ impl GcPointee for ftCommon_MotionVars_itemthrow {"""),
      "const _: () = assert!(core::mem::size_of::<ftMasterHand_Damage_0>() == 168);"),
     ("const _: () = assert!(core::mem::size_of::<ftMasterHand_MotionVars>() == 136);",
      "const _: () = assert!(core::mem::size_of::<ftMasterHand_MotionVars>() == 168);"),
+] + [
+    # ftCommon mushroom: the Kinoko states keep their scale pair in walk.middle_anim_frame / fast_anim_frame
+    # (fn_800D299C writes mv+0xC / +0x10, fn_800D2A3C and ftCo_800D15D0 / ftCo_800D1F6C read them) beside
+    # mushroom.x0 / x4 (callbacks, GC +0 / +4) and x8 (GC +8). Natively the two 8-byte callbacks put x4 over +0xC and
+    # x8 on +0x10, so the port kept the pair in a static outside the fighter (indexed by player_idx & 3: slots 4 / 5
+    # shared 0 / 1's). Here x0 stays at native 0 (fn_800D2890 stores it through unk_800D2890.x0), x8 moves onto its
+    # GC word (+8), x4 moves past the C's common.x14..x58 block (native 0x68, common's native end), and walk's pair
+    # sits in its own GC words inside the fighter's mv, as in the C.
+    ("""pub struct ftCommon_MotionVars_mushroom {
+    pub x0: HSD_GObjEvent,
+    pub x4: HSD_GObjEvent,
+    pub x8: i32,
+}""", """pub struct ftCommon_MotionVars_mushroom {
+    /// at native 0, as unk_800D2890.x0 (fn_800D2890 stores the callback through that view); its 8 bytes cover the
+    /// C's x0 and x4 words
+    pub x0: HSD_GObjEvent,
+    pub x8: i32,
+    /// native only (gen/native_unions.py): GC 0xC..0x68 belong to the walk / common views (walk's scale pair at
+    /// 0xC / 0x10, common.x14..x58), which the Kinoko states use beside these fields
+    pub _views: [u32; 23],
+    /// native only (gen/native_unions.py): past common's native end (0x68)
+    pub x4: HSD_GObjEvent,
+}"""),
+    ("const _: () = assert!(core::mem::size_of::<ftCommon_MotionVars_mushroom>() == 24);",
+     "const _: () = assert!(core::mem::size_of::<ftCommon_MotionVars_mushroom>() == 112);\n"
+     "const _: () = assert!(core::mem::offset_of!(ftCommon_MotionVars_mushroom, x8) == 8);\n"
+     "const _: () = assert!(core::mem::offset_of!(ftCommon_MotionVars_mushroom, x4) == 0x68);\n"
+     "const _: () = assert!(core::mem::offset_of!(ftCommon_MotionVars_walk, middle_anim_frame) == 0xC);"),
 ]
 
 

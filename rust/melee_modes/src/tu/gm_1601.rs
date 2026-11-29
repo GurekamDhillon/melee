@@ -2302,6 +2302,7 @@ pub unsafe fn fn_80166A8C(src: *mut Vec3, dst: *mut Vec3) -> f32 {
     melee_core::ct!("fn_80166A8C");
     let x = (*src).x;
     let v = if x < 0.0 { 0.0 } else if 65535.0 < x { 65535.0 } else { x };
+    // semantics: allow(psq_st u16 quantize: clamped to [0, 65535] and NaN -> 0 above, as Dolphin's Helper_Quantize)
     *(dst as *mut u16) = if v.is_nan() { 0 } else { v as u16 };
     x
 }

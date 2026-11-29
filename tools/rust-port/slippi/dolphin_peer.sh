@@ -13,6 +13,7 @@
 # L+R+A+Start instead (Slippi's client pause quit-out: the game ends for both sides); 0 frames: play each game out.
 # --ours-lras N: our side quits instead, through its client pause, at online frame N of each game (MELEE_NP_LRAS_AT).
 # TITLE_PREFIX (env) names our window ("<prefix>: <scenario>", default "dolphinpeer agent"). --decider: the mock makes the first queued player the host (Slippi's decider).
+# OURS_EXTRA_ARGS (env): more `play` options for our side (e.g. --shot-dir DIR with MELEE_SHOT_WAITSCREEN=1).
 # Characters are dolphin_drive.py CSS names (falco, ylink, ics, fox, marth, ...); stage an external stage id (the mock's
 # stage list holds only it, so the Unranked random stage is that one).
 #
@@ -166,7 +167,7 @@ start_ours() {
     MELEE_SLIPPI_SET_GAMES=$((games + 1)) MELEE_SLIPPI_MM_URL="ws://127.0.0.1:$mmp/v1/queue" MELEE_SLIPPI_NP_PORT=$((mmp + 100)) \
     MELEE_SLIPPI_TEST_CODE="OURS#001" MELEE_SLIPPI_NP_OUT="$O/ours.csv" MELEE_SLIPPI_NP_MAX_SECONDS=900 MELEE_SLIPPI_NP_PADGEN=$seed \
     MELEE_DESYNC_DIR="$O/desyncs" \
-    timeout $((games * 700 + 300)) "$exe" play --skip-intro --slippi-menus on --slp "$O/ours.slp" > "$O/ours.log" 2>&1 < /dev/null ) &
+    timeout $((games * 700 + 300)) "$exe" play --skip-intro --slippi-menus on --slp "$O/ours.slp" ${OURS_EXTRA_ARGS:-} > "$O/ours.log" 2>&1 < /dev/null ) &
   gw=$!
 }
 netwatch() {  # every TCP connection and UDP endpoint of this run's processes, every 2 s

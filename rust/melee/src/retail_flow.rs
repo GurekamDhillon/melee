@@ -163,7 +163,61 @@ impl PresentCheck {
     }
 }
 
+/// The online match's wait screen: while the session holds the start for the peer's first inputs (a Slippi Dolphin
+/// opponent loads the match about 2.5 s slower than this engine), the presents show a black loading cover with
+/// "Waiting for opponent..." (or "Opponent is loading..." once the link has a ping) instead of the frozen first frame.
+/// Display only: the frame is still handed and counted (PresentCheck) and drawn under the cover (`UiFrame::hide_gx`);
+/// nothing simulated, hashed, recorded or timed reads it. It shows only after `WAIT_SHOW` of holding (an engine peer
+/// is ready within milliseconds: nothing flashes) and drops on the first present after the peer's first input.
+#[derive(Default)]
+struct WaitScreen {
+    own: Option<(melee_modhost::ui::cmd::Batch, melee_gx::ui::Atlas)>,
+    /// the cover was set on the presenter by the last present
+    shown: bool,
+}
+
+const WAIT_SHOW: std::time::Duration = std::time::Duration::from_millis(250);
+
+impl WaitScreen {
+    /// The line for a start held `d` (None: no cover).
+    fn text(wait: Option<(std::time::Duration, bool)>) -> Option<&'static str> {
+        let (d, alive) = wait?;
+        (d >= WAIT_SHOW && !std::env::var("MELEE_WAITSCREEN").is_ok_and(|v| v == "0")).then_some(if alive { "Opponent is loading..." } else { "Waiting for opponent..." })
+    }
+    /// Set (or clear) the cover on the renderer for this present; after the UI layer's own frame, so it is on top.
+    fn apply(&mut self, r: &mut melee_gx::render::Renderer, text: Option<&str>, ui_set: bool) {
+        use melee_modhost::ui::cmd::{self as cmd, Batch, Pen};
+        let Some(t) = text else {
+            // off: clear the cover unless another UI frame already replaced it this present
+            if std::mem::take(&mut self.shown) && !ui_set {
+                if let Some(o) = self.own.as_mut() {
+                    r.set_ui(None, &mut o.1);
+                }
+            }
+            return;
+        };
+        let o = self.own.get_or_insert_with(|| (Batch::with_capacity(256), melee_gx::ui::Atlas::new()));
+        o.0.begin();
+        let mut p = Pen::new(0xFFFF);
+        p.layer = cmd::LAYER_MODAL;
+        // the loading transition's black, wide enough for any aspect, and the line low in the middle, as the online
+        // select's status text (white, the big role)
+        o.0.rect(&p, &o.1, -640.0, -240.0, 1920.0, 960.0, 0x0000_00FF, 0.0);
+        o.0.text(&p, &o.1, 320.0, 300.0, 3, 0xFFFF_FFFF, cmd::ALIGN_CENTER, 0.0, t);
+        o.0.finish(true);
+        if !self.shown {
+            log(&format!("wait screen: {t}"));
+        }
+        self.shown = true;
+        r.set_ui(Some(&o.0.frame), &mut o.1);
+    }
+}
+
 pub struct RetailPlay {
+    /// The online match's wait screen (host state, see [`WaitScreen`]).
+    wait: WaitScreen,
+    /// MELEE_SHOT_WAITSCREEN's state: 0 none yet, 1 the cover shot, 2 the first frame's
+    wait_shot: u8,
     /// The practice aids (crate::practice), all off by default.
     pub practice: Option<crate::practice::Practice>,
     /// The in-game settings overlay (settings_overlay.rs; harness-owned, made on the first tick).
@@ -286,7 +340,7 @@ impl RetailPlay {
             crate::settings_overlay::prefetch_devices(); // off the match's first tick (the overlay is built there)
         }
         RetailPlay {
-            iso, mods_dir, presets, e: None, frame: None, packed: None, presenter: None, frame_aspect: 4.0 / 3.0, headless, tick_no: 0, handed_tick: 0, pcheck: PresentCheck::default(), age: 0, menu_at: None, cur: (0xFF, 0xFF), scene_no: 0,
+            iso, mods_dir, presets, e: None, frame: None, packed: None, presenter: None, frame_aspect: 4.0 / 3.0, headless, tick_no: 0, handed_tick: 0, pcheck: PresentCheck::default(), wait: WaitScreen::default(), wait_shot: 0, age: 0, menu_at: None, cur: (0xFF, 0xFF), scene_no: 0,
             matches: 0, quit_after, max_frames, shot_dir,
             shot_ages: if shot_ages.is_empty() { vec![90] } else { shot_ages },
             shot_pending: None, scene_tick: false, sss_hover_logged: -1, quit: false, failed: None, interp: false, skip_intro: false, audio_on: false, audio: None,
@@ -1213,6 +1267,24 @@ impl RetailPlay {
                 }
             }
         }
+        // MELEE_SHOT_WAITSCREEN=1: a shot of the online start's wait screen a second into the hold, and of the first
+        // present after it drops (the match's first shown game frame)
+        if self.shot_dir.is_some() && matches!(self.cur.1, 2 | 3) && std::env::var("MELEE_SHOT_WAITSCREEN").is_ok_and(|v| v == "1") {
+            let w = self.net.as_ref().and_then(|n| n.start_wait()).map(|(d, _)| d);
+            let n = self.scene_no;
+            match (w, self.wait_shot) {
+                (Some(d), 0) if d >= std::time::Duration::from_secs(1) => {
+                    self.wait_shot = 1;
+                    self.shot_pending = Some(format!("{n:02}_waitscreen_t{:05}", self.tick_no));
+                }
+                (None, 1) => {
+                    self.wait_shot = 2;
+                    self.shot_pending = Some(format!("{n:02}_waitscreen_first_frame_t{:05}", self.tick_no));
+                }
+                (Some(_), 2) => self.wait_shot = 0,
+                _ => {}
+            }
+        }
     }
 
 
@@ -1556,8 +1628,8 @@ impl RetailPlay {
 
     fn emit_shot(&mut self) {
         let (Some(name), Some(dir), Some(p)) = (self.shot_pending.take(), self.shot_dir.as_ref(), self.presenter.as_mut()) else { return };
-        // with UI mods the shot is the window as shown (window-space panels sit outside the EFB)
-        let (w, h, px) = if self.ui.is_some() { p.screenshot_window() } else { (p.renderer.width, p.renderer.height, p.screenshot()) };
+        // with UI mods (or the wait screen's cover) the shot is the window as shown (window-space panels sit outside the EFB)
+        let (w, h, px) = if self.ui.is_some() || self.wait.shown { p.screenshot_window() } else { (p.renderer.width, p.renderer.height, p.screenshot()) };
         let path = dir.join(format!("retail_{name}.png"));
         match write_png(&path, w, h, &px) {
             Ok(()) => log(&format!("screenshot {}", path.display())),
@@ -1658,7 +1730,9 @@ impl RetailPlay {
             // the match's EFB shape is made while the stage select is open, not in the match's setup frame
             p.prewarm_aspect(melee_engine::view::wide_aspect());
         }
+        let mut ui_set = false;
         if let Some(u) = self.ui.as_mut() {
+            ui_set = true;
             let (w, h) = p.size();
             u.set_window(w, h);
             let _z = melee_core::tracy::zone("ui (gd_ui frame)");
@@ -1671,8 +1745,16 @@ impl RetailPlay {
         } else if let Some(o) = self.settings.as_mut() {
             // the overlay alone: its own batch (nothing at all while it stays closed; one empty frame after it closes)
             if let Some((f, a)) = o.own_frame() {
+                ui_set = true;
                 p.renderer.set_ui(Some(f), a);
             }
+        }
+        // the online start's wait screen over everything (nothing unless the session holds the start for the peer)
+        let wait = if matches!(self.cur.1, 2 | 3) { self.net.as_ref().and_then(|n| n.start_wait()) } else { None };
+        let had = self.wait.shown;
+        self.wait.apply(&mut p.renderer, WaitScreen::text(wait), ui_set);
+        if had && !self.wait.shown {
+            log(&format!("wait screen: off at tick {} (the peer's first input in)", self.tick_no));
         }
         // the Envoy effects layer (envoy-fx.md): nothing unless a run or a queued drive / post arms it
         self.envoy_fx.present(&mut p.renderer, self.net.is_some(), self.ui.is_some());

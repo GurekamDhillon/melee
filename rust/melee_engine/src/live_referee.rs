@@ -245,7 +245,17 @@ pub fn init(gecko: &[u8]) {
     let rep = mex_import::gecko::apply(&mut dol, &codes);
     let gecko_desc = format!("gecko={mode} codes={} writes={} inserts={} outside={} skipped={}", codes.len(), rep.writes, rep.inserts.len(), rep.outside.len(), rep.skipped.len());
     let gecko_area = dol.sections.iter().find(|s| s.addr == mex_import::gecko::AREA_BASE).map(|s| (s.addr, s.addr + s.bytes.len() as u32)).unwrap_or((0, 0));
-    let (img, text) = image(&dol, &syms);
+    let (mut img, mut text) = image(&dol, &syms);
+    // Slippi's helpers injected below .text (FN_ShouldRecord at 0x80005604, FN_CaptureSavestate / FN_LoadSavestate at
+    // 0x80005608 / 0x8000560C, AdjustNullCharID at 0x80005694; Recording.s, list_netplay.json): the Gecko list writes
+    // code into the extab / extabindex sections (0x80005520..0x80005940), which vanilla code never branches to; with a
+    // list applied they are fetched as code (L6 in referee_requests.md: the Stadium inserts call FN_ShouldRecord)
+    if !codes.is_empty() {
+        text.push((0x8000_5520, 0x8000_5940));
+        for r in img.iter_mut().filter(|r| r.base >= 0x8000_5520 && r.base < 0x8000_5940) {
+            r.kind = IKind::Text;
+        }
+    }
     let mut funcs: Vec<(u32, u32, usize)> = syms.iter().enumerate().filter(|(_, s)| s.function && s.size > 0).map(|(i, s)| (s.addr, s.addr + s.size, i)).collect();
     funcs.sort();
     let by_name: HashMap<String, u32> = syms.iter().filter(|s| s.function).map(|s| (s.name.clone(), s.addr)).collect();
@@ -271,6 +281,24 @@ pub fn init(gecko: &[u8]) {
     let num = |k: &str, d: i64| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
     let mut space = GuestSpace::new();
     space.void_pointee = Some(void_pointee);
+    // Pokemon Stadium's monitor text record (grpstadium.rs TextWrapper: an HSD_ImageDesc, then the static and dynamic
+    // HSD_Text windows), the user_data of the text gobjs grStadium_801D2344 / 801D3460 / 801D3F40 read through
+    // u.display.xD4; not in the generated tables (its own gc_layout!)
+    {
+        use mex_import::remap::{Kind, NField, Ty};
+        use melee_world::tu::grpstadium::TextWrapper;
+        static DESC: Ty = Ty { gc: 0x18, nat: core::mem::size_of::<melee_types::HSD_ImageDesc>(), kind: Kind::Rec("HSD_ImageDesc") };
+        static TEXT: Ty = Ty { gc: 4, nat: core::mem::size_of::<usize>(), kind: Kind::PtrTo("HSD_Text") };
+        static FIELDS: std::sync::OnceLock<[NField; 3]> = std::sync::OnceLock::new();
+        let f = FIELDS.get_or_init(|| {
+            [
+                NField { gc: 0, nat: core::mem::offset_of!(TextWrapper, desc), ty: &DESC },
+                NField { gc: 0x18, nat: core::mem::offset_of!(TextWrapper, win_static_p), ty: &TEXT },
+                NField { gc: 0x1C, nat: core::mem::offset_of!(TextWrapper, win_dynamic_p), ty: &TEXT },
+            ]
+        });
+        space.layouts.add_record("TextWrapper", 0x20, core::mem::size_of::<TextWrapper>(), f);
+    }
     space.layouts.union_pick = Some(union_pick);
     unsafe {
         ST = Some(St {
@@ -631,6 +659,8 @@ fn void_pointee(rec: &'static str, off: u32, obj: *mut u8, _p: usize) -> Option<
             melee_types::HSD_GOBJ_CLASS_FIGHTER => Some("Fighter"),
             melee_types::HSD_GOBJ_CLASS_ITEM => Some("Item"),
             melee_types::HSD_GOBJ_CLASS_STAGE | melee_types::HSD_GOBJ_CLASS_GROUND => Some("Ground"),
+            // Pokemon Stadium's monitor text gobjs (GObj_Create(0x11, ..) in grpstadium.rs): a TextWrapper
+            0x11 if unsafe { melee_world::tu::ground::stage_info.grkind } == melee_types::Gr_Kind_PStadium => Some("TextWrapper"),
             _ => None,
         },
         _ => None,
@@ -923,6 +953,15 @@ unsafe fn sync(s: &mut St) {
                 Ok(_) => s.synced.push((0x8046_B6A0, sp.layouts.gc_size("VsSceneController").unwrap_or(0x2528), "VsSceneController controller")),
                 Err(e) => once(&format!("VsSceneController: {e}")),
             }
+        }
+    }
+    // gm's scene-debug block (gm_80479D58, .bss 0x80479D58, gm_80479D58_t: gm_GetDbPauseFlag reads +0x10, under
+    // Fighter_procInput; L6): the engine's record in place
+    {
+        let g = core::ptr::addr_of_mut!(melee_modes::tu::gmscene::gm_80479D58) as *mut u8;
+        match sp.add_native(Some(0x8047_9D58), "gm_80479D58_t", g) {
+            Ok(_) => s.synced.push((0x8047_9D58, 0x40, "gm_80479D58")),
+            Err(e) => once(&format!("gm_80479D58: {e}")),
         }
     }
     // engine counters the fighter / item hit code reads and writes: native words in place (journaled)

@@ -367,6 +367,15 @@ const AUTO_BASE: u32 = 0x9000_0000;
 /// Elements of an auto-registered object's array the guest may reach.
 const ARRAY_REACH: u32 = 64;
 
+/// Records a Gecko list allocates bigger than the GC struct: (record, allocated size). The bytes past the struct are
+/// plain guest scratch (zero at each check, not compared: no native counterpart). Slippi's Recording/ExtendPlayerBlock
+/// allocates the Fighter as PlayerBlockSize 0x2600 (Recording.s) and keeps LCancelStatus at +0x25FF:
+/// ResetLCancelStatus (C2 8006C324, in Fighter_procMap) and GetLCancelStatus store it, SendGamePostFrame reads it.
+/// Without the tail, fp+0x25FF fell in "element 1" of the Fighter's guest array span (base + 0x23EC + 0x213), so the
+/// store registered native memory past the Fighter as a second Fighter and wrote its co_attrs byte 0x213
+/// (Fighter_procMap "Fighter+0x210: retail [3:00]", notes/referee.md 10.11).
+const GUEST_TAILS: &[(&str, u32)] = &[("Fighter", 0x2600)];
+
 /// The guest address span an auto-registered object of GC size `size` reserves for its array: ARRAY_REACH elements,
 /// and at least 0x4000 bytes (Dedede's fp->parts has more than 64 FighterBones: bone 65 read the next object's
 /// region, a JObj's class_info, and lb_8000B1CC faulted on it; Diddy's Fighter_TaroStateChange reads row 275 of
@@ -476,6 +485,11 @@ impl GuestSpace {
             b
         });
         self.regions.push(Region { base, size, backing: Backing::Native { rec, ptr, shadow: vec![0; size as usize] } });
+        if let Some(&(_, end)) = GUEST_TAILS.iter().find(|t| t.0 == rec) {
+            if end > size {
+                self.regions.push(Region { base: base + size, size: end - size, backing: Backing::Bytes(vec![0; (end - size) as usize]) });
+            }
+        }
         Ok(base)
     }
 

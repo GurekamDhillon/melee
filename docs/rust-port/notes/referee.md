@@ -702,3 +702,62 @@ store lands there was not found. Slippi checksums and the replays are unaffected
 - 25 tier-1 replays (the 13 above, 6 v320, 6 rec1128) were run with the release build: all match.
 - The full regress.tsv sweep is the desktop's.
 
+
+### 10.8 Breadth 2: moveset items, legal stages, map collision and the hit path (2026-11-29, port/refbreadth2)
+
+Scope (the owner's): what a Slippi online match can run. Items are off online, so the only items are the ones a moveset
+creates; Pokemon, non-legal-stage hazards and single-player modes are out (coverage-map.md section 8 lists them as "not
+reachable in Slippi online").
+
+**The item list, from the code.** ItemKind's character range (It_Kind_Character_Start 48 .. It_Kind_Character_End 158:
+fireballs, lasers, needles, arrows, boomerangs, bombs, missiles and the charge shot, eggs, ice, turnips, Game & Watch's
+objects, the PK moves, Sheik's chain, Yoshi's and Kirby's stars, Kirby's copies, ...) without the Master / Crazy Hand
+items (125..129), plus the three regular items Peach's down-B pulls from her attribute table (ftpeachspeciallw.rs
+`pickVeg`: Bob-omb 6, Mr. Saturn 7, Beam Sword 12). Cross-checked against the item spawn calls of melee_fighter /
+melee_chara (`it_802*` spawners and their It_Kind arguments). The TUs are agg.py's ONLINE_IT_KINDS (69 TUs).
+
+**What is checked now** (all behind the `referee` feature; normal builds unchanged):
+- Item callbacks. The 1,241 logic-table callbacks (spawned, destroyed, picked_up, dropped, thrown, dmg_dealt,
+  dmg_received, entered_air, reflected, clanked, absorbed, shield_bounced, hit_shield, evt_unk) through
+  `melee_core::referee_call!` in retail_it.rs (gen_retail_it.py --referee-only). The state callbacks at their call
+  sites: Item_80269528 (animated), Item_802697D4 (physics_updated), Item_80269978 (collided), Item_80269A9C
+  (on_accessory), through `referee_call_dyn!`, which names the retail function from the code pointer
+  (`NativeHooks::name_of`).
+- Stage callbacks. Every stage gobj proc (HSD_GObj_RunProcs, classifier 3: the StageCallbacks gobj_proc), the map gobjs'
+  on_init (each stage's setup), Ground's x8 / xC / x1C callbacks (Ground_801C1CD0, Ground_801C1D38,
+  Ground_801C4A08).
+- Entry hooks (tools/rust-port/referee/gen_entry_hooks.py, 1,915): every public function with mappable arguments of
+  mpColl, mpLib, mpIsland, lbCollision, ftColl, itColl, itGroundColl; the six legal stages' TUs and the shared ground
+  TUs (ground, grlib, granime, grdatfiles, grdynamicattr, grzakogenerator, stage); the item core and the 69 moveset item
+  TUs. Arguments: gobj -> R(HSD_GObj), a record pointer or reference -> R(record), f32 / int words -> P, scalars -> I / F,
+  code pointers -> R(f, ""). A function with any other parameter, or a pointer return, stays unhooked (`-v` lists them).
+  The lower-case seam ports (ftcoll_8007925c) map to their retail names.
+- Retail names of native code pointers: the item logic / state tables and the StageData / StageCallbacks tables are
+  mapped native pointer -> retail word from the image (map_item_tables, map_stage_tables); other pointers by their exe
+  symbol. fn_guest uses the same answer, so a callback retail reads out of an Item or Ground record maps.
+- Checks run on the match thread only: some hooked functions also run on the asset worker (a check there crashed a run).
+
+**Sync table additions** (live_referee.rs `sync`): gm's whole VS scene controller (0x8046B6A0; was only StartMeleeRules),
+selected_stage (L1), HSD_PadGameStatus built from the replay's processed input (L5), the UCF 0.84 pad buffer as a
+writable translating mapping onto ftUcf_Pad (L5; projects-ff's call: a referee mapping, the engine's UcfPad unchanged),
+ftColl's dmg_log0/1_idx, ft_804D6570, ftDevice_BuryThingCount, it_804D6D18, it_804D6D04, Fighter_804D6548 (PlCo's
+staling decrements), Pokemon Stadium's yakumono_param, gm_80479D58 (L6). CONST_DATA: MSL_TrigF_80400774,
+HSD_GObj_804085F0 (L2), ftMapping_list (L5), stage_id_map and grLast_804D4968 (L1). With a Gecko list,
+0x80005520..0x80005940 (extab / extabindex) is fetched as code: Slippi injects FN_ShouldRecord (0x80005604),
+FN_CaptureSavestate, FN_LoadSavestate and AdjustNullCharID there (L6).
+
+**Mapping fixes** (each one a false mismatch before):
+- Struct2070 (Fighter.x2070, dmg.x18d4, Item.xD90) through its byte member: natively its bytes are in GC order
+  (x2070_int is a 4-byte copy of the GC-ordered bytes). Under the word view pl_80038144 (under ftColl_80078754) read the
+  attack id from the wrong byte. Item.xC74 holds the same word (ftColl_80077464 copies x2070_int there): mapped raw
+  (remap `Layouts::raw_field`).
+- Code pointers typed inline (`Option<unsafe extern "C" fn(..)>`: itLinkHookshot_ItemVars.x10,
+  itSamusGrapple_ItemVars.unk_10, ...) had no GcDecode line, so mex-import's native layout lacked them and retail's code
+  address and Rust's native fn pointer were compared as words (every itLinkhookshot / itSamusgrapple Phys call, and
+  it_802A2418). build.rs now adds them from their GcField offsets. This also reaches the m-ex guest's layouts.
+- GroundVars by the running function (referee_gr_views.rs, gen_gr_views.py, as the MotionVars views), except Pokemon
+  Stadium's monitor member grStadium_Display: picking it sent retail down the monitor's text path (HSD_SisLib windows,
+  not mappable) and grStadium_801D2344 fell from 8,000 compared calls to 4 in L's guard (code 26). Fixed in 27d68ea55.
+- A gobj's hsd_obj is a joint only when its object kind says so (a stage light gobj holds an HSD_LObj:
+  Ground_801C461C); otherwise not mappable.
+- TextWrapper (grpstadium.rs's own gc_layout!) registered with remap (`Layouts::add_record`) for the Stadium text gobjs.

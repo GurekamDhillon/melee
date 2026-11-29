@@ -423,6 +423,30 @@ fn build_retail_fn_map(s: &mut St, dol: &Dol) {
         map_item_tables(s);
         map_stage_tables(s);
     }
+    // MELEE_REFEREE_FNMAPCHECK=1: every table-mapped callback whose exe symbol names another retail function is listed
+    // (a row-order difference between a native table and the image would name the wrong retail callback)
+    if std::env::var_os("MELEE_REFEREE_FNMAPCHECK").is_some() {
+        let (mut same, mut other, mut anon) = (0, 0, 0);
+        let v: Vec<(usize, u32)> = s.retail_fn.iter().map(|(&p, &a)| (p, a)).collect();
+        for (p, a) in v {
+            let mut sym = None;
+            backtrace::resolve(sym_probe(p), |x| {
+                if sym.is_none() {
+                    sym = x.name().map(|n| format!("{n:#}").rsplit("::").next().unwrap_or("").to_string());
+                }
+            });
+            let rn = func_at(s, a).map(|f| f.name.clone()).unwrap_or_default();
+            match sym {
+                Some(n) if n == rn => same += 1,
+                Some(n) if s.by_name.contains_key(&n) => {
+                    other += 1;
+                    eprintln!("livereferee: fnmap {p:#x} exe {n} -> retail {rn}");
+                }
+                _ => anon += 1,
+            }
+        }
+        eprintln!("livereferee: fnmap check: {same} same name, {other} other retail name, {anon} no retail-named symbol");
+    }
     let _ = dol;
 }
 
@@ -542,6 +566,13 @@ unsafe fn map_stage_tables(s: &mut St) {
     }
 }
 
+/// The address to symbolise for a code pointer `p` (a function's first byte): backtrace::resolve takes a return
+/// address and looks up the byte before it, which for a function's entry is the previous function (every
+/// MELEE_REFEREE_FNMAPCHECK lookup named the wrong neighbour). One byte in names the function itself.
+fn sym_probe(p: usize) -> *mut core::ffi::c_void {
+    (p + 1) as *mut core::ffi::c_void
+}
+
 /// The retail function a native code pointer stands for (`NativeHooks::name_of`, for the call-site hooks): the
 /// table mapping above (`retail_fn`), else the symbol the pointer starts in the exe (the TU ports carry the retail
 /// names: a callback a TU sets at run time, gp->x8_callback = grStadium_801D..., ip->on_accessory = it_802...),
@@ -560,7 +591,7 @@ fn name_of(p: usize) -> Option<&'static str> {
     let mut n = s.retail_fn.get(&p).and_then(|&a| func_at(s, a).filter(|f| f.addr == a)).map(|f| leak(&f.name));
     if n.is_none() {
         let mut sym = None;
-        backtrace::resolve(p as *mut core::ffi::c_void, |x| {
+        backtrace::resolve(sym_probe(p), |x| {
             if sym.is_none() {
                 if let Some(nm) = x.name() {
                     sym = format!("{nm:#}").rsplit("::").next().map(str::to_string);
@@ -2110,7 +2141,7 @@ fn code_name(s: &St, p: usize) -> Option<String> {
     // the symbol table names the fn the pointer starts (no debuginfo in the referee builds: a symtab hit has no
     // address to compare); only a name equal to the retail side's counts, so a data pointer never passes
     let mut out = None;
-    backtrace::resolve(p as *mut core::ffi::c_void, |sym| {
+    backtrace::resolve(sym_probe(p), |sym| {
         if out.is_none() {
             if let Some(n) = sym.name() {
                 out = format!("{n:#}").rsplit("::").next().map(str::to_string);

@@ -660,6 +660,29 @@ pub struct Packed {
     ibuf: Vec<u8>,
     uoff: u32,
     max_uniform: usize,
+    /// Per draw, its run of draws sampling the same textures ([`tex_runs`]), for `convert_ahead`: worked out on the
+    /// decode thread with the packing instead of in the presenter's prepare.
+    tex_run: Vec<u32>,
+}
+
+/// Per draw of `draws`, the index of its run of consecutive draws with [`same_textures`] state (each compared with
+/// the run's first draw), into `out`.
+pub fn tex_runs(draws: &[DrawCmd], out: &mut Vec<u32>) {
+    out.clear();
+    out.reserve(draws.len());
+    let mut prev: Option<usize> = None;
+    let mut run = 0u32;
+    for (di, d) in draws.iter().enumerate() {
+        if prev.is_some_and(|j| same_textures(&draws[j], d)) {
+            out.push(run);
+            continue;
+        }
+        if prev.is_some() {
+            run += 1;
+        }
+        out.push(run);
+        prev = Some(di);
+    }
 }
 
 /// Pack every draw's vertices, array snapshots, indices and uniform layout (no GPU access: any thread).
@@ -672,7 +695,10 @@ pub fn pack_with(draws: &[DrawCmd], b: PackBufs) -> Packed {
     let PackBufs { draws: mut pdraws, vbuf, abuf, ibuf } = b;
     pdraws.clear();
     pdraws.reserve(draws.len());
-    let mut pk = Packed { key: (draws.as_ptr() as usize, draws.len()), draws: pdraws, vbuf, abuf, ibuf, uoff: 0, max_uniform: 16 };
+    let mut pk = Packed { key: (draws.as_ptr() as usize, draws.len()), draws: pdraws, vbuf, abuf, ibuf, uoff: 0, max_uniform: 16, tex_run: Vec::new() };
+    if !crate::tex_override::active() {
+        tex_runs(draws, &mut pk.tex_run);
+    }
     pk.vbuf.clear();
     pk.abuf.clear();
     pk.ibuf.clear();
@@ -1997,7 +2023,7 @@ impl Renderer {
     /// RGBA8) is nearly all of a new texture's cost and each one is independent. `texture_view` then finds its texture
     /// in `tex_ready` and only creates and uploads it. Same bytes, same cache keys, same order of GPU calls; a frame
     /// with few or small new textures converts them in place as before.
-    fn convert_ahead(&mut self, draws: &[DrawCmd]) {
+    fn convert_ahead(&mut self, draws: &[DrawCmd], pre: Option<&[u32]>) {
         self.tex_ready.clear();
         self.tex_run.clear();
         if crate::tex_override::active() {
@@ -2019,7 +2045,11 @@ impl Renderer {
         let mut run = 0u32;
         self.tex_run.reserve(draws.len());
         for (di, d) in draws.iter().enumerate() {
-            if prev.is_some_and(|j| same_textures(&draws[j], d)) {
+            let same = match pre {
+                Some(r) => prev.is_some_and(|j| r[j] == r[di]),
+                None => prev.is_some_and(|j| same_textures(&draws[j], d)),
+            };
+            if same {
                 self.tex_run.push(run);
                 continue;
             }
@@ -2381,7 +2411,12 @@ impl Renderer {
             self.tex_bytes = 0;
         }
         self.evict_textures();
-        self.convert_ahead(draws);
+        // the texture runs the decode thread worked out with its packing of exactly these draws
+        let pre = match self.packed.as_mut() {
+            Some(p) if p.key == (draws.as_ptr() as usize, draws.len()) && p.tex_run.len() == draws.len() => Some(std::mem::take(&mut p.tex_run)),
+            _ => None,
+        };
+        self.convert_ahead(draws, pre.as_deref());
         self.preload_some();
         if self.prepared % 600 == 0 && std::env::var_os("MELEE_GX_CACHE_LOG").is_some() {
             let f = &self.frames[self.fc];

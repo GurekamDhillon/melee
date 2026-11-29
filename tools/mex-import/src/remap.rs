@@ -836,9 +836,13 @@ impl GuestSpace {
                     Some(r) if self.materialize_ok(v as u32, r) => self.materialize(v as u32, r).ok_or(Fault::Mem(ea))?,
                     Some(r) => match self.native_of(v as u32) {
                         Some(p) => p,
+                        // a byte pointer into a registered native object, as handle_for hands it out (the CPU's
+                        // command cursors `fp->cpu.write_pos` / `csP`, s8* into `fp->cpu.buffer`: ftCo_800B463C
+                        // stores write_pos + 1)
+                        None if matches!(r, "s8" | "u8" | "char") => self.interior(v as u32).ok_or(Fault::Mem(ea))?,
                         None => self.ptr_native.and_then(|f| f(self, v as u32, r)).ok_or(Fault::Mem(ea))?,
                     },
-                    None => self.native_of(v as u32).ok_or(Fault::Mem(ea))?,
+                    None => self.native_of(v as u32).or_else(|| self.interior(v as u32)).ok_or(Fault::Mem(ea))?,
                 },
             };
             let base = self.regions[i].base;

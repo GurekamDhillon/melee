@@ -11,7 +11,19 @@ pub const ISO_FILE: &str = "iso-path.txt";
 pub const LOG_FILE: &str = "melee.log";
 pub const SETTINGS_FILE: &str = "settings.txt";
 pub const PICK_TITLE: &str = "Pick your Melee NTSC 1.02 disc image";
-pub const NO_LOGIN: &str = "No Slippi login found. Install the Slippi Launcher from slippi.gg, sign in once, open Slippi Dolphin once, then start this again.";
+/// Logged when the game starts without a Slippi login (offline play, retail menus).
+pub const NO_LOGIN_OFFLINE: &str = "no Slippi login found: starting offline with the normal menus. Sign in once in the Slippi Launcher to play online.";
+
+/// Whether the Slippi login file is there (its contents are never read here).
+pub fn has_login(login: Option<&Path>) -> bool {
+    login.is_some_and(Path::is_file)
+}
+
+/// The `play` command line of a double-click: the Slippi online menus only with a login.
+pub fn play_args(online: bool, slp: &[&str], iso: String) -> Vec<String> {
+    let menus: &[&str] = if online { &["--slippi-menus", "on"] } else { &[] };
+    ["play"].iter().chain(slp).chain(menus).chain(&["--iso"]).map(|s| s.to_string()).chain([iso]).collect()
+}
 const CAPTION: &str = "Melee (Rust engine)";
 /// A log bigger than this is moved aside to `melee.old.log` at the start of a double-click session.
 const LOG_ROLL_BYTES: u64 = 20 * 1024 * 1024;
@@ -176,11 +188,15 @@ pub fn prepare() -> Outcome {
     detach_own_console();
     let log_at = std::env::var("MELEE_LOG_FILE").unwrap_or_else(|_| log.display().to_string());
 
-    // Slippi login: only its existence is checked here
+    // Slippi login: only its existence is checked here. Without one the game still starts, offline, with the
+    // retail menus (owner, Nov 28: "Play start the game for offline play"); the Slippi online menus need the login,
+    // and the setup window's Slippi line says how to get one.
     let login = std::env::var_os("YOUGAME_SLIPPI_USER_JSON").map(PathBuf::from);
-    if !login.as_deref().is_some_and(Path::is_file) {
-        say(NO_LOGIN);
-        return Outcome::Stop(1);
+    let online = has_login(login.as_deref());
+    if !online {
+        eprintln!("melee: {NO_LOGIN_OFFLINE}");
+        std::env::remove_var("YOUGAME_SLIPPI_USER_JSON");
+        std::env::set_var("MELEE_SLIPPI_MENUS", "off");
     }
 
     // disc image
@@ -209,7 +225,7 @@ pub fn prepare() -> Outcome {
     }
     // replays: `--slp auto` unless the setup window's MELEE_SLP_RECORD says otherwise (play reads it then)
     let slp: &[&str] = if std::env::var_os("MELEE_SLP_RECORD").is_some() { &[] } else { &["--slp", "auto"] };
-    Outcome::Play(["play"].iter().chain(slp).chain(&["--slippi-menus", "on", "--iso"]).map(|s| s.to_string()).chain([iso_s]).collect())
+    Outcome::Play(play_args(online, slp, iso_s))
 }
 
 /// After the game: a failure exit gets one plain message saying where the log is.
@@ -278,5 +294,14 @@ mod tests {
         // nothing set: everything is applied; no APPDATA: no login default
         assert_eq!(apply_defaults(&d, &|_| false, &mut |_, _| {}).len(), d.len());
         assert!(!env_defaults(Path::new("x"), None).iter().any(|(k, _)| *k == "YOUGAME_SLIPPI_USER_JSON"));
+    }
+    #[test]
+    fn no_login_plays_offline_with_the_normal_menus() {
+        assert!(!has_login(None));
+        assert!(!has_login(Some(Path::new("definitely/not/here/user.json"))));
+        let off = play_args(false, &["--slp", "auto"], "d.iso".into());
+        assert_eq!(off, ["play", "--slp", "auto", "--iso", "d.iso"]);
+        let on = play_args(true, &[], "d.iso".into());
+        assert_eq!(on, ["play", "--slippi-menus", "on", "--iso", "d.iso"]);
     }
 }

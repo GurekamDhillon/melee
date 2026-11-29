@@ -101,7 +101,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         // port/dblclick's no-argument defaults: borderless fullscreen, widescreen, every match saved
-        Settings { iso: String::new(), display: DisplayMode::Borderless, widescreen: true, quality: Quality::Auto, volume: 100, save_replays: true, show_fps: false, skip_window: false }
+        Settings { iso: String::new(), display: DisplayMode::Borderless, widescreen: true, quality: Quality::Auto, volume: 30, save_replays: true, show_fps: false, skip_window: false }
     }
 }
 
@@ -253,10 +253,14 @@ pub fn store_save(dir: &Path, s: &Settings) -> Result<(), String> {
 // Startup: the one call dblclick.rs makes on a no-argument start
 // ---------------------------------------------------------------------------------------------------------------
 
+/// The loudest a first run starts at. The engine's own default is 100, which is far too loud for a first launch
+/// (the owner's ears, Nov 28); a quieter volume already saved in `audio.cfg` is kept.
+pub const FIRST_RUN_MAX_VOLUME: u8 = 30;
+
 /// A first run's choices: dblclick's defaults (borderless, widescreen, replays on), Auto quality, and the engine's
-/// volume (`audio.cfg`, else 100).
+/// volume (`audio.cfg`) capped at [`FIRST_RUN_MAX_VOLUME`]. A volume the player sets in the window is remembered.
 pub fn first_run(engine_volume: i32) -> Settings {
-    Settings { volume: engine_volume.clamp(0, 100) as u8, ..Settings::default() }
+    Settings { volume: (engine_volume.clamp(0, 100) as u8).min(FIRST_RUN_MAX_VOLUME), ..Settings::default() }
 }
 
 /// The defaults the window opens with: the process environment over the remembered choices over [`first_run`].
@@ -1101,9 +1105,10 @@ mod tests {
     fn first_run_defaults() {
         // port/dblclick's no-argument defaults, Auto quality, the engine's volume
         let d = first_run(100);
-        assert_eq!(d, Settings { iso: String::new(), display: DisplayMode::Borderless, widescreen: true, quality: Quality::Auto, volume: 100, save_replays: true, show_fps: false, skip_window: false });
-        assert_eq!(first_run(40).volume, 40);
-        assert_eq!(first_run(400).volume, 100);
+        assert_eq!(d, Settings { iso: String::new(), display: DisplayMode::Borderless, widescreen: true, quality: Quality::Auto, volume: 30, save_replays: true, show_fps: false, skip_window: false });
+        assert_eq!(first_run(40).volume, 30);
+        assert_eq!(first_run(12).volume, 12);
+        assert_eq!(first_run(400).volume, 30);
         // the same values dblclick.rs would set on its own
         let dbl = crate::dblclick::env_defaults(Path::new("x"), None);
         let env = d.to_env();

@@ -711,9 +711,10 @@ fn void_pointee(rec: &'static str, off: u32, obj: *mut u8, _p: usize) -> Option<
     }
     let g = obj as *mut melee_types::HSD_GObj;
     match off {
-        // hsd_obj: a joint, unless the gobj's object kind is not a joint's (a stage light gobj holds an HSD_LObj): then
-        // unmapped (not checkable) rather than read as a joint
-        0x28 => unsafe { holds_joint(g) }.then_some("HSD_JObj"),
+        // hsd_obj as a joint for every gobj, as before a0645175f: naming the non-joint kinds unmapped took the camera /
+        // light gobjs' objects out of retail's view and ftDrawCommon_80080E18's screen position (Fighter+0x2188) stopped
+        // matching (code 18: 31,219 -> 1,198 matching in check20). The key-data walk still takes joints only (holds_joint)
+        0x28 => Some("HSD_JObj"),
         0x2C => match unsafe { (*g).classifier } as i32 {
             melee_types::HSD_GOBJ_CLASS_FIGHTER => Some("Fighter"),
             melee_types::HSD_GOBJ_CLASS_ITEM => Some("Item"),

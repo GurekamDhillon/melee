@@ -341,7 +341,9 @@ pub fn init(gecko: &[u8]) {
     s.space.fn_native = Some(fn_native);
     build_retail_fn_map(s, &dol);
     boot_init(s);
-    let _ = MATCH_THREAD.set(std::thread::current().id());
+    if std::env::var_os("MELEE_REFEREE_ANY_THREAD").is_none() {
+        let _ = MATCH_THREAD.set(std::thread::current().id());
+    }
     melee_core::referee::set_native(NativeHooks { wants, pre, post, boundary, name_of });
     eprintln!("livereferee: on ({}); boundaries {:?}", s.gecko_desc, s.boundary_names);
 }

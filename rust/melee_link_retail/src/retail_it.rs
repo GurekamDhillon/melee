@@ -4,6 +4,20 @@ use crate::cast;
 
 /// The item logic and render-link tables of it_3F14.c, it_279C.c and it_3F2F.c (static initialisers). Call once at boot.
 pub fn install_retail_it() {
+    install_retail_it_000();
+    install_retail_it_001();
+    install_retail_it_002();
+    install_retail_it_003();
+    install_retail_it_004();
+    install_retail_it_005();
+    install_retail_it_006();
+    install_retail_it_007();
+    install_retail_it_008();
+    install_retail_it_009();
+}
+
+#[inline(never)]
+fn install_retail_it_000() {
     unsafe {
         let t = &raw mut melee_items::tu::it_3F14::it_803F1418;
         (*t)[0].x0_renderFunc = Some(crate::cabi::c2(|a0, a1| unsafe { let _ = melee_items::tu::itdraw::it_8026EECC(cast::<_, _, 101>(a0), cast::<_, _, 102>(a1)); }));
@@ -170,6 +184,13 @@ pub fn install_retail_it() {
         (*t)[11].spawned = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_items::tu::itbat::itBat_Logic11_Spawned(cast::<_, _, 14801>(a0)); }));
         (*t)[11].picked_up = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_items::tu::itbat::itBat_Logic11_PickedUp(cast::<_, _, 14901>(a0)); }));
         (*t)[11].dropped = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_items::tu::itbat::itBat_Logic11_Dropped(cast::<_, _, 15001>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_retail_it_001() {
+    unsafe {
+        let t = &raw mut melee_items::tu::it_3F14::it_803F14C4;
         (*t)[11].thrown = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_items::tu::itbat::itBat_Logic11_Thrown(cast::<_, _, 15101>(a0)); }));
         (*t)[11].dmg_dealt = Some(crate::cabi::c1(|a0| unsafe { cast::<_, _, 15200>(melee_items::tu::itbat::itBat_Logic11_DmgDealt(cast::<_, _, 15201>(a0))) }));
         (*t)[11].entered_air = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_items::tu::itbat::itBat_Logic11_EnteredAir(cast::<_, _, 15301>(a0)); }));
@@ -334,6 +355,13 @@ pub fn install_retail_it() {
         (*t)[24].hit_shield = Some(crate::cabi::c1(|a0| unsafe { cast::<_, _, 29900>(melee_items::tu::itharisen::itHarisen_Logic24_HitShield(cast::<_, _, 29901>(a0))) }));
         (*t)[24].evt_unk = Some(crate::cabi::c2(|a0, a1| unsafe { let _ = melee_items::tu::itharisen::itHarisen_Logic24_EvtUnk(cast::<_, _, 30001>(a0), cast::<_, _, 30002>(a1)); }));
         (*t)[25].states = &raw const melee_items::tu::itfflower::it_803F6090 as *mut _;
+    }
+}
+
+#[inline(never)]
+fn install_retail_it_002() {
+    unsafe {
+        let t = &raw mut melee_items::tu::it_3F14::it_803F14C4;
         (*t)[25].spawned = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_items::tu::itfflower::itFFlower_Logic25_Spawned(cast::<_, _, 30101>(a0)); }));
         (*t)[25].picked_up = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_items::tu::itfflower::itFFlower_Logic25_PickedUp(cast::<_, _, 30201>(a0)); }));
         (*t)[25].dropped = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_items::tu::itfflower::itFFlower_Logic25_Dropped(cast::<_, _, 30301>(a0)); }));
@@ -503,6 +531,13 @@ pub fn install_retail_it() {
         (*t)[19].x0_renderFunc = Some(crate::cabi::c2(|a0, a1| unsafe { let _ = melee_items::tu::itdraw::it_8026EECC(cast::<_, _, 44801>(a0), cast::<_, _, 44802>(a1)); }));
         (*t)[20].x0_renderFunc = Some(crate::cabi::c2(|a0, a1| unsafe { let _ = melee_items::tu::itdraw::it_8026EECC(cast::<_, _, 44901>(a0), cast::<_, _, 44902>(a1)); }));
         (*t)[21].x0_renderFunc = Some(crate::cabi::c2(|a0, a1| unsafe { let _ = melee_items::tu::itdraw::it_8026EECC(cast::<_, _, 45001>(a0), cast::<_, _, 45002>(a1)); }));
+    }
+}
+
+#[inline(never)]
+fn install_retail_it_003() {
+    unsafe {
+        let t = &raw mut melee_items::tu::it_3F14::it_803F2310;
         (*t)[22].x0_renderFunc = Some(crate::cabi::c2(|a0, a1| unsafe { let _ = melee_items::tu::itdraw::it_8026EECC(cast::<_, _, 45101>(a0), cast::<_, _, 45102>(a1)); }));
         (*t)[23].x0_renderFunc = Some(crate::cabi::c2(|a0, a1| unsafe { let _ = melee_items::tu::itdraw::it_8026EECC(cast::<_, _, 45201>(a0), cast::<_, _, 45202>(a1)); }));
         (*t)[24].x0_renderFunc = Some(crate::cabi::c2(|a0, a1| unsafe { let _ = melee_items::tu::itdraw::it_8026EECC(cast::<_, _, 45301>(a0), cast::<_, _, 45302>(a1)); }));
@@ -700,6 +735,13 @@ pub fn install_retail_it() {
         (*t)[44].states = &raw const melee_items::tu::itlucky::it_803F8200 as *mut _;
         (*t)[44].spawned = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_items::tu::itlucky::itLucky_Logic44_Spawned(cast::<_, _, 59901>(a0)); }));
         (*t)[44].picked_up = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_items::tu::itlucky::itLucky_Logic44_PickedUp(cast::<_, _, 60001>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_retail_it_004() {
+    unsafe {
+        let t = &raw mut melee_items::tu::it_3F14::it_803F23CC;
         (*t)[44].dropped = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_items::tu::itlucky::itLucky_Logic44_Dropped(cast::<_, _, 60101>(a0)); }));
         (*t)[44].entered_air = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_items::tu::itlucky::itLucky_Logic44_EnteredAir(cast::<_, _, 60201>(a0)); }));
         (*t)[44].evt_unk = Some(crate::cabi::c2(|a0, a1| unsafe { let _ = melee_items::tu::itlucky::itLucky_Logic44_EvtUnk(cast::<_, _, 60301>(a0), cast::<_, _, 60302>(a1)); }));
@@ -859,6 +901,13 @@ pub fn install_retail_it() {
         (*t)[3].spawned = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_items::tu::itoldottosea::it_802E2470(cast::<_, _, 74801>(a0)); }));
         (*t)[3].destroyed = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_items::tu::itwhitebea::it_2725_Logic3_Destroyed(cast::<_, _, 74901>(a0)); }));
         (*t)[3].picked_up = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_items::tu::itwhitebea::it_802E31F8(cast::<_, _, 75001>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_retail_it_005() {
+    unsafe {
+        let t = &raw mut melee_items::tu::it_3F14::it_803F3100;
         (*t)[3].dropped = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_items::tu::itwhitebea::it_802E32B4(cast::<_, _, 75101>(a0)); }));
         (*t)[3].thrown = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_items::tu::itwhitebea::it_802E3314(cast::<_, _, 75201>(a0)); }));
         (*t)[3].dmg_received = Some(crate::cabi::c1(|a0| unsafe { cast::<_, _, 75300>(melee_items::tu::itoldottosea::it_2725_Logic8_DmgReceived(cast::<_, _, 75301>(a0))) }));
@@ -1040,6 +1089,13 @@ pub fn install_retail_it() {
         (*t)[33].evt_unk = Some(crate::cabi::c2(|a0, a1| unsafe { let _ = melee_items::tu::itlinkbow::itLinkBow_Logic100_EvtUnk(cast::<_, _, 89901>(a0), cast::<_, _, 89902>(a1)); }));
         (*t)[34].states = &raw const melee_items::tu::itlinkbow::it_803F6E98 as *mut _;
         (*t)[34].destroyed = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_items::tu::itlinkbow::itLinkBow_Logic100_Destroyed(cast::<_, _, 90001>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_retail_it_006() {
+    unsafe {
+        let t = &raw mut melee_items::tu::it_3F14::it_803F3100;
         (*t)[34].picked_up = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_items::tu::itlinkbow::itLinkBow_Logic100_PickedUp(cast::<_, _, 90101>(a0)); }));
         (*t)[34].evt_unk = Some(crate::cabi::c2(|a0, a1| unsafe { let _ = melee_items::tu::itlinkbow::itLinkBow_Logic100_EvtUnk(cast::<_, _, 90201>(a0), cast::<_, _, 90202>(a1)); }));
         (*t)[35].states = &raw const melee_items::tu::itnesspkflashexplode::it_803F6F40 as *mut _;
@@ -1219,6 +1275,13 @@ pub fn install_retail_it() {
         (*t)[63].destroyed = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_items::tu::itclimbersice::it_2725_Logic90_Destroyed(cast::<_, _, 104801>(a0)); }));
         (*t)[63].dmg_dealt = Some(crate::cabi::c1(|a0| unsafe { cast::<_, _, 104900>(melee_items::tu::itclimbersice::itClimbersIce_Logic90_DmgDealt(cast::<_, _, 104901>(a0))) }));
         (*t)[63].reflected = Some(crate::cabi::c1(|a0| unsafe { cast::<_, _, 105000>(melee_items::tu::itclimbersice::itClimbersIce_Logic90_Reflected(cast::<_, _, 105001>(a0))) }));
+    }
+}
+
+#[inline(never)]
+fn install_retail_it_007() {
+    unsafe {
+        let t = &raw mut melee_items::tu::it_3F14::it_803F3100;
         (*t)[63].clanked = Some(crate::cabi::c1(|a0| unsafe { cast::<_, _, 105100>(melee_items::tu::itclimbersice::itClimbersIce_Logic90_Clanked(cast::<_, _, 105101>(a0))) }));
         (*t)[63].absorbed = Some(crate::cabi::c1(|a0| unsafe { cast::<_, _, 105200>(melee_items::tu::itclimbersice::itClimbersIce_Logic90_Absorbed(cast::<_, _, 105201>(a0))) }));
         (*t)[63].shield_bounced = Some(crate::cabi::c1(|a0| unsafe { cast::<_, _, 105300>(melee_items::tu::itclimbersice::itClimbersIce_Logic90_ShieldBounced(cast::<_, _, 105301>(a0))) }));
@@ -1403,6 +1466,13 @@ pub fn install_retail_it() {
         (*t)[97].states = &raw const melee_items::tu::itlinkarrow::it_803F6A28 as *mut _;
         (*t)[97].destroyed = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_items::tu::itlinkarrow::itLinkArrow_Logic98_Destroyed(cast::<_, _, 119901>(a0)); }));
         (*t)[97].picked_up = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_items::tu::itlinkarrow::itLinkArrow_Logic98_PickedUp(cast::<_, _, 120001>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_retail_it_008() {
+    unsafe {
+        let t = &raw mut melee_items::tu::it_3F14::it_803F3100;
         (*t)[97].dmg_dealt = Some(crate::cabi::c1(|a0| unsafe { cast::<_, _, 120100>(melee_items::tu::itlinkarrow::itLinkArrow_Logic98_DmgDealt(cast::<_, _, 120101>(a0))) }));
         (*t)[97].reflected = Some(crate::cabi::c1(|a0| unsafe { cast::<_, _, 120200>(melee_items::tu::itlinkarrow::itLinkArrow_Logic98_Reflected(cast::<_, _, 120201>(a0))) }));
         (*t)[97].clanked = Some(crate::cabi::c1(|a0| unsafe { cast::<_, _, 120300>(melee_items::tu::itlinkarrow::itLinkArrow_Logic98_Clanked(cast::<_, _, 120301>(a0))) }));
@@ -1578,6 +1648,13 @@ pub fn install_retail_it() {
         (*t)[0].states = &raw const melee_items::tu::itoldkuri::it_803F8320 as *mut _;
         (*t)[0].spawned = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_items::tu::itoldkuri::it_802D73F0(cast::<_, _, 134901>(a0)); }));
         (*t)[0].destroyed = Some(crate::cabi::c1(|a0| unsafe { let _ = melee_items::tu::itzako::it_2725_Logic9_Destroyed(cast::<_, _, 135001>(a0)); }));
+    }
+}
+
+#[inline(never)]
+fn install_retail_it_009() {
+    unsafe {
+        let t = &raw mut melee_items::tu::it_3F14::it_803F4D20;
         (*t)[0].dmg_received = Some(crate::cabi::c1(|a0| unsafe { cast::<_, _, 135100>(melee_items::tu::itoldkuri::it_2725_Logic0_DmgReceived(cast::<_, _, 135101>(a0))) }));
         (*t)[0].evt_unk = Some(crate::cabi::c2(|a0, a1| unsafe { let _ = melee_items::tu::itoldkuri::it_802D84D8(cast::<_, _, 135201>(a0), cast::<_, _, 135202>(a1)); }));
         (*t)[1].states = &raw const melee_items::tu::itmato::it_803F83E0 as *mut _;

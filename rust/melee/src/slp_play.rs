@@ -85,6 +85,8 @@ struct SlpPlay {
     failed: Option<String>,
     /// A file still being written (raw length 0: a live spectator's, Hero's "Watch live"): read again as it grows.
     live: Option<Live>,
+    /// `--max-frames N`: stop after N engine ticks (benchmarks; the window closes at once).
+    max_frames: Option<u64>,
 }
 
 struct Live {
@@ -211,6 +213,15 @@ impl Game for SlpPlay {
                 if !self.step() {
                     break;
                 }
+                if self.max_frames.is_some_and(|n| self.e.frames as u64 >= n) {
+                    log(&format!("max frames reached at engine tick {}", self.e.frames));
+                    if let Some(w) = self.hash_out.as_mut() {
+                        use std::io::Write;
+                        let _ = w.flush();
+                    }
+                    self.quit = true;
+                    break;
+                }
             }
         }
         if let Some(a) = self.audio.as_mut() {
@@ -274,7 +285,7 @@ impl Game for SlpPlay {
     }
 }
 
-/// `melee play --replay FILE.slp [--hash-out CSV] [--replay-stay] [--replay-paused | --replay-speed X | --replay-ctl ..]
+/// `melee play --replay FILE.slp [--hash-out CSV] [--max-frames N] [--replay-stay] [--replay-paused | --replay-speed X | --replay-ctl ..]
 /// [--no-audio] [window options]`.
 pub fn play(args: &[String], path: &str) -> ExitCode {
     let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
@@ -383,6 +394,7 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
         quit: false,
         failed: None,
         live,
+        max_frames: get("--max-frames").and_then(|v| v.parse().ok()),
     };
     let title = std::env::var("MELEE_WINDOW_TITLE").unwrap_or_else(|_| format!("{} replay", crate::play::window_title(None)));
     let scripted = std::env::var_os("MELEE_PAD_SCRIPT").is_some_and(|v| !v.is_empty());

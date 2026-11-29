@@ -24,6 +24,7 @@ pub mod modhook;
 pub mod pose;
 pub mod referee;
 pub mod slippi_online;
+pub mod threadcpu;
 pub mod tracy;
 pub mod ppc;
 pub mod vec;

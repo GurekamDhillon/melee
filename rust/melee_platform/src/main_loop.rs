@@ -368,6 +368,14 @@ fn winit_fullscreen(w: &Window, mode: FullscreenMode) -> Option<Fullscreen> {
     }
 }
 
+/// MELEE_FRAME_TIMES' cpu column: the game thread's CPU ms since `cpu0` (empty without a thread clock).
+fn cpu_ms(c: Option<&melee_core::threadcpu::ThreadCpu>, cpu0: Option<u64>) -> String {
+    match (c.and_then(|c| c.now_ns()), cpu0) {
+        (Some(b), Some(a)) => format!("{:.3}", b.saturating_sub(a) as f64 / 1e6),
+        _ => String::new(),
+    }
+}
+
 struct App<G: Game> {
     game: G,
     pads: PadSystem,
@@ -397,8 +405,11 @@ struct App<G: Game> {
     tick_time: Duration,
     present_time: Duration,
     /// MELEE_FRAME_TIMES=<csv>: one row per tick (T) and per present (P): kind, index, ms since the loop
-    /// started, ms the call took (benchmarks; off by default).
+    /// started, ms the call took, and the game thread's CPU ms inside the call (benchmarks; off by default; the
+    /// cpu column is empty when the platform has no thread clock).
     trace: Option<std::io::BufWriter<std::fs::File>>,
+    /// The thread-CPU clock for the trace's cpu column (made with the trace).
+    trace_cpu: Option<melee_core::threadcpu::ThreadCpu>,
     /// MELEE_SHOW_FPS: every tick's duration and every frame's interval (µs), for the exit percentiles.
     tick_us: Vec<u32>,
     frame_us: Vec<u32>,
@@ -568,10 +579,13 @@ impl<G: Game> App<G> {
             let at = self.present_at.take().unwrap_or_else(Instant::now);
             let extra = self.last.map(|l| at.saturating_duration_since(l)).unwrap_or_default();
             let t = Instant::now();
+            let cpu0 = self.trace_cpu.as_ref().and_then(|c| c.now_ns());
             let asked = self.redraw_asked.take();
             self.presented_tick = self.clock.ticks;
             let zp = melee_core::tracy::zone("present phase (prepare + draw + acquire + present)");
+            melee_core::effprof::present_begin();
             self.game.present(&w, self.clock.alpha_after(extra));
+            melee_core::effprof::present_end();
             drop(zp);
             if !self.game.should_quit() {
                 crate::yougame::presented();
@@ -617,7 +631,7 @@ impl<G: Game> App<G> {
             }
             if let (Some(f), Some(t0)) = (self.trace.as_mut(), self.run_t0) {
                 use std::io::Write;
-                let _ = writeln!(f, "P,{},{:.3},{:.3}", self.frames, (t - t0).as_secs_f64() * 1e3, d.as_secs_f64() * 1e3);
+                let _ = writeln!(f, "P,{},{:.3},{:.3},{}", self.frames, (t - t0).as_secs_f64() * 1e3, d.as_secs_f64() * 1e3, cpu_ms(self.trace_cpu.as_ref(), cpu0));
             }
             if self.show_fps {
                 let now = Instant::now();
@@ -694,6 +708,7 @@ impl<G: Game> App<G> {
         for _ in 0..self.clock.advance(dt) {
             let ztick = melee_core::tracy::zone("tick");
             let t = Instant::now();
+            let cpu0 = self.trace_cpu.as_ref().and_then(|c| c.now_ns());
             self.game.tick(&mut self.pads);
             if let Some(on) = self.game.take_hud_request() {
                 if on != self.hud_on {
@@ -712,7 +727,7 @@ impl<G: Game> App<G> {
             }
             if let (Some(f), Some(t0)) = (self.trace.as_mut(), self.run_t0) {
                 use std::io::Write;
-                let _ = writeln!(f, "T,{},{:.3},{:.3}", self.clock.ticks, (t - t0).as_secs_f64() * 1e3, el.as_secs_f64() * 1e3);
+                let _ = writeln!(f, "T,{},{:.3},{:.3},{}", self.clock.ticks, (t - t0).as_secs_f64() * 1e3, el.as_secs_f64() * 1e3, cpu_ms(self.trace_cpu.as_ref(), cpu0));
             }
             if self.show_fps {
                 self.tick_us.push(el.as_micros().min(u32::MAX as u128) as u32);
@@ -1339,6 +1354,7 @@ pub fn run_windowed<G: Game>(game: G, pads: PadSystem, cfg: WindowConfig) -> Res
         tick_time: Duration::ZERO,
         present_time: Duration::ZERO,
         trace: std::env::var_os("MELEE_FRAME_TIMES").and_then(|p| std::fs::File::create(p).ok()).map(|f| std::io::BufWriter::with_capacity(1 << 20, f)),
+        trace_cpu: std::env::var_os("MELEE_FRAME_TIMES").map(|_| melee_core::threadcpu::ThreadCpu::new()),
         tick_us: Vec::new(),
         frame_us: Vec::new(),
         last_frame: None,
@@ -1378,7 +1394,7 @@ pub fn run_windowed<G: Game>(game: G, pads: PadSystem, cfg: WindowConfig) -> Res
     if let Some(f) = app.trace.as_mut() {
         use std::io::Write;
         let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        let _ = writeln!(f, "S,0,{:.3},0", unix.as_secs_f64() * 1e3);
+        let _ = writeln!(f, "S,0,{:.3},0,", unix.as_secs_f64() * 1e3);
     }
     if app.interp_env {
         app.interp = true;

@@ -74,6 +74,11 @@ mod imp {
         /// allocated at init; empty when off)
         sites: Vec<Site>,
         site_overflow: u64,
+        /// presents on the owner thread after the skipped ticks ([`present_begin`] / [`present_end`])
+        present_start: [u64; NEV],
+        present_on: bool,
+        present_sum: [u64; NEV],
+        present_instr: Vec<u64>, // capacity MAX_TICKS (never grows)
     }
 
     /// Raw return addresses kept per allocation stack (the allocator's own frames included; allocsites.py drops them).
@@ -179,6 +184,10 @@ mod imp {
             ticks: 0,
             sites: if std::env::var_os("MELEE_EFFPROF_ALLOCSITES").is_some() { vec![Site { n: 0, ips: [0; SITE_DEPTH] }; SITES] } else { Vec::new() },
             site_overflow: 0,
+            present_start: [0; NEV],
+            present_on: false,
+            present_sum: [0; NEV],
+            present_instr: Vec::with_capacity(MAX_TICKS),
         });
         if !s.sites.is_empty() {
             // glibc's first backtrace() loads libgcc_s (malloc, dlopen): do it here, not inside the allocator
@@ -258,6 +267,31 @@ mod imp {
         s.allocs_sys += s.cur_allocs_sys as u64;
         s.ticks += 1;
         s.counting = false;
+    }
+
+    /// A present (the window loop's prepare + draw + acquire + present) on the ticking thread, after the skipped
+    /// ticks: counted apart from the ticks (`[present_instructions]`).
+    pub fn present_begin() {
+        let Some(s) = st() else { return };
+        if s.fd < 0 || s.ticks_seen <= s.skip || s.present_instr.len() >= MAX_TICKS || !OWNER.with(|o| o.get()) {
+            return;
+        }
+        s.present_on = true;
+        s.present_start = sample(s);
+    }
+
+    pub fn present_end() {
+        let Some(s) = st() else { return };
+        if !s.present_on {
+            return;
+        }
+        s.present_on = false;
+        let now = sample(s);
+        let a = s.present_start;
+        let mut d = s.present_sum;
+        add(&mut d, &a, &now);
+        s.present_sum = d;
+        s.present_instr.push(now[0].wrapping_sub(a[0]));
     }
 
     pub fn region_begin(r: usize) {
@@ -442,6 +476,18 @@ mod imp {
                 o.push('\n');
             }
         }
+        if !s.present_instr.is_empty() {
+            let mut pi = s.present_instr.clone();
+            pi.sort_unstable();
+            let pn = pi.len();
+            let pq = |p: f64| pi.get(((pn as f64 - 1.0) * p).round() as usize).copied().unwrap_or(0);
+            let _ = writeln!(o, "[present_instructions]\tpresents {pn}\tmin {}\tp50 {}\tp99 {}\tmax {}\tmean {:.1}\tper_tick {:.1}", pq(0.0), pq(0.5), pq(0.99), pq(1.0), s.present_sum[0] as f64 / pn as f64, s.present_sum[0] as f64 / n as f64);
+            let _ = write!(o, "region\tpresent_per_present");
+            for e in 0..NEV {
+                let _ = write!(o, "\t{:.1}", s.present_sum[e] as f64 / pn as f64);
+            }
+            o.push('\n');
+        }
         let _ = writeln!(o, "[per_tick_instructions] one per line");
         for v in &s.tick_instr {
             let _ = writeln!(o, "{v}");
@@ -455,7 +501,7 @@ mod imp {
 }
 
 #[cfg(all(feature = "effprof", target_os = "linux"))]
-pub use imp::{alloc, finish, init, proc_begin, proc_end, region_begin, region_end, tick_begin, tick_end};
+pub use imp::{alloc, finish, init, present_begin, present_end, proc_begin, proc_end, region_begin, region_end, tick_begin, tick_end};
 
 /// Proc counter snapshot (opaque).
 #[cfg(all(feature = "effprof", target_os = "linux"))]
@@ -481,6 +527,10 @@ mod off {
     pub fn proc_end(_t0: super::ProcMark, _slot: i32, _class: u32, _cb: usize) {}
     #[inline(always)]
     pub fn alloc(_arena: fn() -> bool) {}
+    #[inline(always)]
+    pub fn present_begin() {}
+    #[inline(always)]
+    pub fn present_end() {}
 }
 #[cfg(not(all(feature = "effprof", target_os = "linux")))]
 pub use off::*;

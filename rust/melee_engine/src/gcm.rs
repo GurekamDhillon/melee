@@ -19,6 +19,9 @@ pub struct Gcm {
     added: std::cell::RefCell<std::collections::HashMap<String, i32>>,
     /// The image's path (the asset service opens its own handle on it; None: no file, or core v1's host reader).
     pub path: Option<String>,
+    /// [`Self::entry_for_path_disc`]'s answers by path (the FST never changes): the stock icons' lookup runs every
+    /// frame of a match, about 1% of a rendered tick on Stadium. Filled on the system heap, never in the game arena.
+    memo: std::cell::RefCell<std::collections::HashMap<String, i32, rustc_hash::FxBuildHasher>>,
 }
 
 
@@ -60,13 +63,13 @@ impl Gcm {
             let h = read_at(None, 0x424, 8)?;
             let fst = read_at(None, be32(&h, 0) as u64, be32(&h, 4) as usize)?;
             let names = name_index(&fst);
-            return Ok(Self { f: None, fst, names, overlay: None, replaced: Default::default(), added: Default::default(), path: None });
+            return Ok(Self { f: None, fst, names, overlay: None, replaced: Default::default(), added: Default::default(), path: None, memo: Default::default() });
         }
         let mut f = std::fs::File::open(path).map_err(|e| format!("{path}: {e}"))?;
         let h = read_at(Some(&mut f), 0x424, 8)?;
         let fst = read_at(Some(&mut f), be32(&h, 0) as u64, be32(&h, 4) as usize)?;
         let names = name_index(&fst);
-        Ok(Self { f: Some(f), fst, names, overlay: None, replaced: Default::default(), added: Default::default(), path: Some(path.to_string()) })
+        Ok(Self { f: Some(f), fst, names, overlay: None, replaced: Default::default(), added: Default::default(), path: Some(path.to_string()), memo: Default::default() })
     }
 
     /// A disc with only the root directory: for headless runs that load no files.
@@ -75,7 +78,7 @@ impl Gcm {
         fst[0] = 1;
         fst[11] = 1;
         let names = name_index(&fst);
-        Self { f: None, fst, names, overlay: None, replaced: Default::default(), added: Default::default(), path: None }
+        Self { f: None, fst, names, overlay: None, replaced: Default::default(), added: Default::default(), path: None, memo: Default::default() }
     }
 
     /// Mount `f` over the disc: every file it answers replaces the disc's file of that path (same entry number).
@@ -188,6 +191,16 @@ impl Gcm {
     }
 
     fn entry_for_path_disc(&self, path: &str) -> i32 {
+        if let Some(&e) = self.memo.borrow().get(path) {
+            return e;
+        }
+        let e = self.entry_for_path_fst(path);
+        let _s = crate::arena::SysScope::enter();
+        self.memo.borrow_mut().insert(path.to_string(), e);
+        e
+    }
+
+    fn entry_for_path_fst(&self, path: &str) -> i32 {
         let n = self.count();
         let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
         let mut dir = 0usize;

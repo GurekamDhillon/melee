@@ -307,7 +307,7 @@ states of the six hero online replays), **checked-mismatch** (found, fixed, rech
 | 1 | NeutralSpawn | spawn points from a per-stage table | hand port (`NEUTRAL_SPAWN`) | not run (match setup) | referee cannot reach fn_8016E2BC; indirectly, start positions agree on every matching replay | S |
 | 2 | UCF 0.84 DBOOC SquatRv | squat-reverse on 0.84 axis | hand port | checked-match | 482 calls, 0 mismatches; 5 not checkable | S |
 | 3 | UCF 0.84 Dashback | dashback out of Turn on fast flick | hand port (+ 0.8 `DB.asm` recogniser) | checked-match (a 0.8-form mismatch fixed in de86fec54) | 678 + 175 (lunar2 ...f1243f34) calls, 0 mismatches; 203 not checkable. Fox ...f1239a6e (UCF 0.8): 1 mismatch, 276/276 after the fix | S |
-| 4 | UCF 0.84 Pad Buffer + 1.0 Cardinals | raw stick history, 1.0 on cardinals | hand port | not run (Fighter_procInput not hooked) | its buffer feeds 2, 3, 5, 6, 8, 9, whose matches include it (indirect only) | S |
+| 4 | UCF 0.84 Pad Buffer + 1.0 Cardinals | raw stick history, 1.0 on cardinals | hand port | **checked-match (7.5)** | Fighter_procInput 36,639 compared, 0 mismatches; the insert (C2 8006B460) ran in 35,473 of them (check20, MAX 2000) | S |
 | 5 | UCF 0.84 SDI | SDI from pad history | hand port | checked-match | 11,417 calls, 0 mismatches | S |
 | 6 | UCF 0.84 Shield Drop Extended | longer shield-drop window | hand port | checked-match | 255 calls | S |
 | 7 | UCF 0.84 Shield Drop | shield drop on down notch | hand port | checked-match (thin) | 4 calls | S |
@@ -322,10 +322,10 @@ states of the six hero online replays), **checked-mismatch** (found, fixed, rech
 | 16 | FreezeDeadUpFall InitHitVelocity | star-KO fall velocity | hand port | checked-match | 93 calls; 1 not checkable | S |
 | 17 | FreezeDeadUpFall UpdateFallVelocity | gravity on mv | hand port | checked-mismatch, fixed f6a7f2166, rechecked: checked-match | 5 of 94 differed (stfs truncates the double, port rounded); 94/94 after | S |
 | 18 | FreezeDeadUpFall UpdateModelPos | camera-space point to the jobj | hand port | checked-match (thin) | 1,333 calls; 22,667 not checkable (camera .bss) | S |
-| 19 | DesyncProofBGTransformations | FD backdrop think between seed save / restore | hand port (`Slippi_Codes()==2`) | not checkable | `selected_stage` .data read via Stage_80225194 | 3 variants: 3.17, 3.18 and Ishiiruka 3.5.0: plain 04 nop of the call (backdrop frozen, no RNG draw); 3.5.1 and later: the save / restore wrapper |
+| 19 | DesyncProofBGTransformations | FD backdrop think between seed save / restore | hand port (`Slippi_Codes()==2`) | not checkable on HEAD (lb_804D63B4 .sbss: request T1); **checked-match with T1 + T2 (7.5)** | grLast_8021AAB0 21,948 compared, 0 mismatches; the wrapper (C2 8021AAE4) in 16,209 of them; the transformation frames not checkable yet (T3) | 3 variants: 3.17, 3.18 and Ishiiruka 3.5.0: plain 04 nop of the call (backdrop frozen, no RNG draw); 3.5.1 and later: the save / restore wrapper |
 | 20 | Stadium CustomZeroBuffer | archive-slot release, skip zero slot | ported 2026-11-27 | not run (file layer) | replay checks only (section 2.1: 41 same, 0 changed) | 3.5.1 and later; absent before |
-| 21 | Stadium GrPsxIsValid | case 1: archive present | ported 2026-11-27 | not checkable | gm_GetCurrentGameMode .bss | 3.5.0 and later |
-| 22 | Stadium IngameCheckIfFrozen | frozen toggle | hand port | not checkable (same as 21) | same | 3.5.0 and later; 3.17/3.18 have FreezeStadium instead (always frozen online) |
+| 21 | Stadium GrPsxIsValid | case 1: archive present | ported 2026-11-27 | **checked-match (thin, 7.5)** | its insert (C2 801D4760) ran in 4 compared calls (one a transformation, 4 unfrozen PS replays), 4 match | 3.5.0 and later |
+| 22 | Stadium IngameCheckIfFrozen | frozen toggle | hand port | **checked-match (7.5)** | its insert (C2 801D457C) ran in every grStadium_801D4548 call: 25,266 compared, 25,259 match; the 7 are case 2's monitor gobj (u.display word mapping, referee.md 10.10), not this code | 3.5.0 and later; 3.17/3.18 have FreezeStadium instead (always frozen online) |
 | 23 | Stadium StadiumFileLoad | read + set up the archive inside the call | ported 2026-11-27 | not run (DVD layer) | replay checks only | 3.5.0 and later |
 | 24 | WhispyBlowDirFix | dead fighters ignored by Whispy | hand port | not run (no hook: Rust fn under another name) | none | S |
 | 25 | NanaDeterminism | r5 / r30 = 0 at entry | implicit, unconditional (the v2 behaviour) | not checkable | 126 calls, store into Fighter+0x1FDC | 2 variants: v1 (only r30 = 0) in 3.4.1 to 3.5.1; v2 (r5 and r30 = 0, 95fb888 2025-09-11) from 3.5.2 |
@@ -369,10 +369,10 @@ path both (section 3). Checked by replay (130 v320 files, 128 no hard desync), n
 | # | codes | status now | what it would take to check |
 |---|---|---|---|
 | O1 | 1 NeutralSpawn | not run | a referee hook on fn_8016E2BC with the player blocks and spawn tables in the sync table; or a Dolphin-oracle run comparing frame -123 positions with `--codes neutral-spawn` on and off (replays agree indirectly already) |
-| O2 | 4 Pad Buffer + Cardinals | hooked 2026-11-28 (7.4), not checkable | hook Fighter_procInput (large): native-records for the Fighter pad block plus the 0x8046B108 PAD ring; or compare `ftUcf_Pad` with the retail block's output on replay stick streams in a unit harness |
+| O2 | 4 Pad Buffer + Cardinals | **closed 2026-11-29 (7.5)**: checked-match; was not checkable (a 2-byte access over the translated pad buffer) | hook Fighter_procInput (large): native-records for the Fighter pad block plus the 0x8046B108 PAD ring; or compare `ftUcf_Pad` with the retail block's output on replay stick streams in a unit harness |
 | O3 | 10 FreezeGlitchFix, 25 Nana (and part of 3, 9) | **closed 2026-11-28 (7.4)**: checked-match; was not checkable (`dat_attrs` void*, a field with no native counterpart) | map Fighter.dat_attrs to the kind's attribute record in remap; give Fighter+0x1FDC a shadow word (referee.md 10.3 per-kind unions) |
-| O4 | 19 FD DesyncProof (3 variants) | not checkable | sync `selected_stage` (.data through Stage_80225194) so the grLast hook runs; then run the nop variant (Ishiiruka 3.4.6 ini via `MELEE_REFEREE_GECKO=ini:`) and the 3.5.1+ wrapper on an FD replay of each version |
-| O5 | 21, 22 Stadium | not checkable | the gm scene block is synced now (10.5); the remaining blocker is `selected_stage` (.sdata 0x804D49E8), as O4 |
+| O4 | 19 FD DesyncProof (3 variants) | 2026-11-29 (7.5): checked-match on the 3.19 / 3.20 wrapper once T1 + T2 land (U's tables); the transformation frames wait for T3; the 3.17 nop variant ran 5,487 / 5,487 on ext ...d6d01919 (before the transformation only) | sync `selected_stage` (.data through Stage_80225194) so the grLast hook runs; then run the nop variant (Ishiiruka 3.4.6 ini via `MELEE_REFEREE_GECKO=ini:`) and the 3.5.1+ wrapper on an FD replay of each version |
+| O5 | 21, 22 Stadium | **closed 2026-11-29 (7.5)**: 22 checked-match, 21 checked-match but thin (4 calls: GrPsxIsValid runs once per transformation) | the gm scene block is synced now (10.5); the remaining blocker is `selected_stage` (.sdata 0x804D49E8), as O4 |
 | O6 | 11, 14 Init Stage / Player Data; 12, 13 Castle / Kongo | not run, not reachable | allocation and stage setup: a loopback run of two games in one process (the codes matter for the second game), comparing the zeroed Ground / Fighter bytes with retail's after the call; needs a Kongo and a Castle 3.20 replay (none in the sets) |
 | O7 | 20, 23 Stadium file hooks | not run | the DVD / lbFile layer is synchronous in the port: compare archive slot state after the call in a harness, or accept replay evidence |
 | O8 | 24 WhispyBlowDirFix | **closed 2026-11-28 (7.4)**: hooked, checked-match after an order fix; was not run | register `ftLib_GetOpponentsDir` under its Rust name in `referee_native!` (the hook is missing, not the function) |
@@ -428,3 +428,40 @@ The others are unchanged from 7.2 on these replays: 2 (2,314 / 0 mismatches), 3 
 Thin now: 15 only (4,463 of 40,000). 10, 24, 25, 27 are new; 7, 28, 29 are no longer thin. 25 is checked on the v2
 bytes (3.5.2 and later) only. Left for the referee: 4, 19, 21, 22 (lane M's sync entries L1, L5). Not reachable here:
 1, 11, 12, 13, 14, 20, 23 (O1, O6, O7).
+
+### 7.5 Codes 4, 19, 21, 22 (2026-11-29, port/leads2)
+
+**How.** check20 (the 20 replays of 7.4, own Gecko lists, `slpcheck --full`, fast `--features referee`), on port/leads2
+cb42f79c2 (MAX 2000, the guard) and on a local test build with requests T1 + T2 + a jmp_buf scratch (MAX 8000, for depth).
+All 20 still match the console. New evidence column: the report's **X** lines (live_referee.rs, cb42f79c2) list, per
+checked function, each C2 insert whose block retail executed, with calls / compared / match. A code counts as
+checked-match only if its insert ran inside compared calls.
+
+| # | code | before (7.4) | now | verdict |
+|---|---|---|---|---|
+| 4 | Pad Buffer + 1.0 Cardinals | Fighter_procInput 6,442 compared (guard6), not checkable: "store to Text gecko-area+0x724..0x736" | MAX 2000: 40,000 / 36,639 compared / 36,639 match; X C2 8006B460 38,834 / 35,473 / 35,473. MAX 8000: 141,669 compared, 1 mismatch (Fighter_ChangeMotionState 0x165 against 0x15C, the 10.5 boundary family, as code 9's); X 8006B460 134,507 compared / 134,506 match | **checked-match** |
+| 19 | FD DesyncProof | 8,000 / 0 (lb_804D63B4 .sbss) | HEAD: unchanged (T1 is U's table). Test build with T1 + T2, MAX 8000: grLast_8021AAB0 31,357 / 21,948 / 21,948 / 0; X C2 8021AAE4 (the 3.19+ wrapper) 23,105 / 16,209 / 16,209 on the 3 replays carrying it; ext ...d6d01919 (3.17, the 04 nop variant): 5,487 / 5,487 | **checked-match (with T1 + T2)**: the wrapper's seed save / restore runs in every compared call; the backdrop transformation frames (from ~1885, where grLast_8021B2E8 draws RNG) are not checkable yet: __setjmp's mffs (T3) |
+| 21 | Stadium GrPsxIsValid | not checkable | X C2 801D4760: 4 calls / 4 compared / 4 match (MAX 8000; one per unfrozen PS replay: case 1 runs once per transformation) | **checked-match, thin** |
+| 22 | Stadium IngameCheckIfFrozen | 8,000 compared (S1) | X C2 801D457C: 27,084 / 25,266 / 25,259 (MAX 8000; every call runs it); the 7 mismatches are case 2's call to grStadium_801D2528 on the monitor gobj (u.display word mapping, referee.md 10.10) | **checked-match** |
+
+**What unblocked them.** Code 4: Live::ld / st (f24ac14a3). UCF 0.84's pad buffer is mapped one byte per region (L5), and
+"Pad Buffer + 1.0 Cardinals" stores and loads its (x, y) pairs with one sth / lhz. A store faulted, and a load read the
+image instead (silently). Code 19: T1 (lb_804D63B4, lb_800115F4's shake state, writable native word) and T2 (grNLa_803E8010
+in CONST_DATA), filed for U. Codes 21 / 22: R3 (FN_ShouldRecord = 0) and S1 (the grStadium_GroundVars view) were enough;
+this round adds the X evidence and the depth.
+
+**Guard.** check20_cmp.py (~/melee_out/codes2, called by check20.sh) compares every function's compared calls with the
+guard6 baseline (2a6992d64). Five UCF functions dropped: ftCo_80099894 85 -> 77, ftCo_8009A080 11,690 -> 11,154,
+ftCo_DamageFall_IASA 7,702 -> 7,631, ftCo_SquatRv_CheckInput 2,301 -> 2,177, ftCo_Turn_IASA 7,024 -> 6,655. All five are
+**nesting**: they are Fighter_procInput callees, and a hooked call inside an open check is not checked on its own. Their
+retail code, including their inserts, now runs inside the compared Fighter_procInput calls (X: C2 8009A0B8 in 623,
+800C9A44 in 203, 800998A4 in 8, all matching). Each drop is listed in check20_exceptions.tsv, and a listed drop passes only
+while the outer function's compared calls rise (projects-ff's rule). An unlisted drop fails.
+
+**Left for code 4.** 3,361 of the 40,000 calls are "read faulted Fighter+0x219c at Fighter_procInput+0xae4": input_cb holds
+a native code pointer with no retail name (MELEE_REFEREE_FNLOG: low-heap addresses 0x81FF.... to 0x8200...., no exe
+symbol), on the Ice Climbers games. Not looked at further.
+
+**Score.** Checked-match on port/leads2 HEAD: 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 16, 17, 18, 21, 22, 24, 25, 26, 27, 28, 29 =
+**21 of 29** (was 18). With T1 + T2 in U's tables, 19 joins: **22 of 29**. Thin: 15 and 21. Not reachable: 1, 11, 12, 13,
+14, 20, 23. Code 20 (CustomZeroBuffer, C2 801C65C8) did run twice inside grStadium_801D4548, both not checkable.

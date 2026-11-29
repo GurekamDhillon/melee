@@ -838,3 +838,18 @@ After R3 (FN_ShouldRecord returns 0), grStadium_801D4548 went from 0 to 8,000 co
   7,416 / 7,416 match. Harmless before the fix: xD8 is read only by grStadium_801D4548's own cases 0/3/4/5, which a frozen
   stadium never reaches. It is not in NHV1 (fighters and items only) and not in the camera, platform layout or
   monitor code. No replay changed (209 Stadium rows, full sweep).
+
+### 10.11 Verdicts on the second set of leads (2026-11-29, port/leads2)
+
+| lead | verdict | cause | fix |
+|---|---|---|---|
+| gm_8016C5C0 / gm_8016C6C0 / gm_8016C75C: VsSceneController per-player fields | **engine bug** | Retail writes these fields, and so does Rust: both refresh MatchEnd through gm_80166378. The only differing bytes were MatchPlayerData.xE (VsSceneController+0x2b0 / 0x358 / 0x400). fn_80166A8C is `psq_st x,0(dst),1,qr3` with GQR3 = 0x00050005 (u16, OSInitFastCast in main, boot_gqr). The port had the PC build's empty stub, so xE was always 0. xE is the VS coin reward (gm_801688AC -> gm_8016247C, the save-data coin totals). It is not in NHV1, stocks, the timer, the results ranking or rematch | def97bb07: Dolphin's u16 Helper_Quantize (clamp, truncate, NaN -> 0). 6 replays: 1,480 / 4,801 / 2,822 matching calls before, 5,706 / 7,212 / 6,000 of 5,706 / 7,212 / 6,000 after. tests/tu_gm_1601: op 149 is compared without xE, a known C-stub difference (33300cc93) |
+| Fighter_procMap Fighter+0x210 (one byte, the Kirby games) | artifact | Slippi's ExtendPlayerBlock allocates the Fighter as 0x2600 bytes. ResetLCancelStatus (C2 8006C324, in Fighter_procMap) stores `stb 0, 0x25FF(fp)` (LCancelStatus). remap's find_mut took fp+0x25FF as array element 1 of the Fighter (base + 0x23EC + 0x213) and registered native memory past the Fighter as a second Fighter: a "co_attrs" byte, written out of bounds and then undone by the journal (trace, hero Game_20260613T224148 frame 5) | c24905746: remap GUEST_TAILS, guest-only zero bytes [0x23EC, 0x2600) after a Fighter. Mismatches on the 6 replays: 591 / 926 / 952 / 6 / 2 / 2 -> 0 / 2 / 0 / 5 / 0 / 0 (the rest are the HSD_GObj / JObj 10.5 family) |
+| code 19: lb_804D63B4 | artifact (sync) | lb_800115F4 reads and writes the shake state lb_804D63B4 (.sbss) | request T1 (writable native word). Tested: grLast_8021AAB0 0 -> 1,885 / 1,885 per FD replay; then T2 (grNLa_803E8010 is constant .data) -> 5,487 / 5,487; then T3 (__setjmp's mffs in grAnime_801C8318: run it natively) |
+| code 4: "store to Text gecko-area+0x724..0x736" (not in the lead list; found on the way) | artifact | the UCF 0.84 pad buffer is a translating mapping of 1-byte regions (L5); the insert's sth / lhz span two of them, so `covers` failed. A load fell back to the image's bytes with no notice | f24ac14a3: Live::ld / st go byte by byte when every byte of the access is mapped. Fighter_procInput 6,442 -> 36,639 compared on check20, 0 mismatches |
+
+Report additions (cb42f79c2): **X** lines (each Gecko insert whose block retail ran, per checked function: calls, compared,
+match), MELEE_REFEREE_INSERTS=1 (the C2 table), and MELEE_REFEREE_FNLOG naming code pointers that have no retail name.
+Regression: full 1,593-row sweep of the release build of 33300cc93's code (fullsweep.lock, JOBS 8): 0 rows changed against
+the 2a6992d64 baseline (status, first_divergence, first_hard; 1,379 match, 214 diverged, as before). check20's compared-call guard (check20_cmp.py with check20_exceptions.tsv; slippi-codes.md 7.5)
+passes, with the five nesting drops under Fighter_procInput listed.

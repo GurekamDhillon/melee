@@ -709,7 +709,10 @@ screens). 487 executed functions fall there in the 1,060 replays: 351 non-legal 
 **Compared-call drops** (68 functions, all nesting): a function checked inside a new outer check is not compared on its
 own while the outer is open (lbColl_80007ECC 30,234 -> 375 under the lbColl / mp entry hooks, mpCheckMultiple
 15,806 -> 2,000, HSD_JObjAnimAll under the item / stage callbacks). Its retail code still runs inside the compared
-outer call. L's check20 guard (the Slippi-code functions) has no drop.
+outer call. L's check20 guard (the Slippi-code functions) has no drop. (2026-11-29, port/leads2: once Fighter_procInput became comparable, five
+of its UCF callees dropped by nesting in check20. They are listed in check20_exceptions.tsv; slippi-codes.md 7.5.)
+Possible later item: nested checks, a stack of open checks so that an inner hooked call is also compared while its
+outer check is open (projects-ff 2026-11-29: not now).
 
 Mismatch verdicts: referee.md 10.8.
 

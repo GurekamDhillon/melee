@@ -89,9 +89,31 @@ fn shash(s: *const i8) -> u32 {
     }
 }
 
+/// Set while op 149 (gm_80166378) runs: the fn_8016FFD4 stub then hashes the MatchEnd with xE zeroed.
+static mut OP149: bool = false;
+
 fn install_manual() {
     use m::ext::hook as h;
     unsafe {
+        // the generated stub hashes the MatchEnd it is handed; inside gm_80166378 (op 149) the standings carry the
+        // console's xE, the C oracle's the stub's 0 (KNOWN C-STUB DIFFERENCE, see op 149 below): hashed with xE 0 there
+        h::fn_8016FFD4 = Some(|a0, a1, a2| {
+            t(1087);
+            t(if a0.is_null() {
+                0
+            } else {
+                let mut c: Box<MatchEnd> = Box::new(core::ptr::read(a0));
+                if OP149 {
+                    for p in c.player_standings.iter_mut() {
+                        p.xE = 0;
+                    }
+                }
+                hs_MatchEnd(&c, 0).wrapping_add(1)
+            });
+            t(a1 as i32 as u32);
+            t(a2 as u32);
+            rnd() as i32
+        });
         h::memzero = Some(|p, n| {
             t(2000);
             t(n as u32);
@@ -503,7 +525,18 @@ fn gm_1601_matches_c() {
                 m::lbl_804D6598 = rnd() as i8;
                 m::lbl_804D659A = (rnd() % 5) as u16;
                 setup(g, k);
+                OP149 = op == 149;
                 let ret = tu_gm_1601_ops::run_op(op);
+                OP149 = false;
+                if op == 149 {
+                    // KNOWN C-STUB DIFFERENCE (excused, not a pass on xE): gm_80166378's fn_80166A8C has no body in
+                    // the C build (its psq_st is MWERKS_GEKKO only), so the C oracle leaves MatchPlayerData.xE 0; the
+                    // port stores the console's u16-quantized value (GQR3, the referee's gm_8016C5C0 checks;
+                    // notes/referee.md 10.11). Nothing after it in gm_80166378 reads xE, so the rest is compared.
+                    for p in (*addr_of_mut!(ME)).player_standings.iter_mut() {
+                        p.xE = 0;
+                    }
+                }
                 c.line(op, k, ret, state_hash(g));
             }
         }

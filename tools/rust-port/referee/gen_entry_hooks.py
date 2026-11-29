@@ -154,6 +154,9 @@ SKIP = re.compile(r"(Release|Free|Remove|Destroy|Unref|Delete|Dealloc|Destruct|_
 INTS = {"i32", "u32", "i16", "u16", "i8", "u8", "s32", "s16", "s8", "bool", "enum_t", "isize", "usize", "c_int",
         "c_uint", "FtPartIdx", "FighterKind", "ItemKind", "HurtCapsuleState", "MotionFlags", "CollLineKind"}
 WORDS = {"Vec": 12, "Vec3": 12, "Vec2": 8, "Vec4": 16, "Mtx": 48, "Quaternion": 16, "f32": 4, "i32": 4, "u32": 4, "s32": 4}
+# by name: fn_80166A8C stores a u16 through its Vec3* (psq_st quantize, gm_1601.rs), which P()'s native-word mapping
+# cannot show byte for byte
+SKIP_NAMES = {"fn_80166A8C"}
 SCALARS = set()
 GOBJ = {"HSD_GObj", "Fighter_GObj", "Item_GObj", "Ground_GObj"}
 SIG = re.compile(r'(?m)^((?:pub(?:\(crate\))? )?(?:unsafe )?(?:extern "C" )?fn (\w+)\s*\(([^)]*(?:\([^)]*\)[^)]*)*)\)\s*(?:->\s*([^{()]+?))?\s*\{)[ \t]*\n')
@@ -263,7 +266,7 @@ def main():
                     return None
                 # object teardown: retail would run on a record the native code is freeing (JObjRelease under
                 # HSD_GObjFree read freed memory); allocator / class plumbing likewise
-                if SKIP.search(name):
+                if SKIP.search(name) or name in SKIP_NAMES:
                     return None
                 args, names = [], []
                 for prm in [x.strip() for x in re.split(r",(?![^<(]*[>)])", params) if x.strip()]:

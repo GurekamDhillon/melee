@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate rust/melee_link/src/retail_ms.rs (MotionState tables) and, through gen_retail, retail.rs.
+"""Generate rust/melee_link_retail/src/retail_ms.rs (MotionState tables) and, through gen_retail, retail.rs.
 
 The MotionState tables are the data of ftmotionstates.c and of every ft*/kinds/*.c: rows of {anim_id, flags, move id,
 five callbacks}.  `--referee-only` just wraps the callbacks of the committed file for the DOL referee.  They are read from the transpiled initialisers under rust/*/src/raw (data only: no raw function is
@@ -10,8 +10,9 @@ import os, re, sys
 sys.path.insert(0, os.path.dirname(__file__))
 import gen_link as g
 import gen_retail as r
+from chunk_install import chunk  # one inference context per <=150 closures (notes/buildspeed.md)
 
-MS_OUT = os.path.join(g.RUST, 'melee_link', 'src', 'retail_ms.rs')
+MS_OUT = os.path.join(g.RUST, 'melee_link_retail', 'src', 'retail_ms.rs')
 KW = {'as', 'unsafe', 'i32', 'u32', 'u8', 'u16', 'i8', 'i16', 'u64', 'i64', 'usize', 'isize', 'f32', 'f64', 'bool', 'crate',
       'core', 'ffi', 'c_int', 'c_uint', 'enum_t', 'u32_0', 'u8_0', 'u16_0', 's32', 'MotionFlags', 'static', 'mut', 'const'}
 # A MotionState callback as gen_retail resolves it: `Some(crate::cabi::c1(|a0| unsafe { let _ = path::Name(cast(a0)); }))`
@@ -160,7 +161,7 @@ def run_ms(gen):
         text += lines
         inst += ilines
     inst += ['    }', '}', '']
-    open(MS_OUT, 'w', newline='\n').write('\n'.join(text + inst))
+    open(MS_OUT, 'w', newline='\n').write(chunk('\n'.join(text + inst), 'install_ms'))
     print(f'motion states: {ntab} tables, {nrow} rows; referee: {counts["wrapped"]} callbacks wrapped, '
           f'{counts["skipped"]} not (no retail symbol, or checked in source)')
     return seen

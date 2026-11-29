@@ -78,3 +78,16 @@ ledger, with the new bank prefetched at wave-plan time.
 - parse ahead on a worker + small apply: fighter sets, stage archives, menu archives (CSS MnSlChr 3.7 MB, MnMaAll 2 MB).
 - time-sliced on the game thread (~1-2 ms/frame): GPU pipelines/texture uploads (menu 75 ms of pipelines).
 - reserve up front: retail-heap room for wave respawns and stage switches.
+
+## Plan fixups: words of blocks aligned below 8 are data (2026-11-28, port/stadiumarchive)
+`asset::prepare` turns every 8-byte word of a recorded block whose value falls in the slot's file image or block range
+into a fixup (`Tgt::Raw` / `Tgt::Blk`), which the apply rewrites against the game's buffer. A `Vec<u32>` puts two values in
+one word: `DatArchive.relocs` holds sorted offsets, and the recheap slots sit at 0x5C7A_0000_0000 + k GiB, so
+`high32(raw)` is a small int (0x5C7A..0x5C8A) and `low32(raw)` is 0x1000 in every fourth slot. A reloc pair such as
+(0x5c50, 0x5c7a) read as `raw + 0x4c50`, the apply wrote `src + 0x4c50` over two relocation offsets, and
+`host_parse`'s Locate wrote through `src + 0x20 + 0x83bb6470`. Seen as a SIGSEGV in HSD_ArchiveParse from
+grStadium_801D4548 (Slippi StadiumFileLoad -> grDatFiles_SlippiStadiumArchive) on the second load of the same Pokemon
+Stadium transformation file (the plan hit). It fired only when the worker got such a slot, so it was timing-dependent and
+not specific to one OS. Rule now: a block whose `Layout` align is below 8 holds no native pointer (every Rust type with a
+pointer field is 8-aligned; nothing packed is decoded here), so its words are copied as data. Explicit image-relative words
+(`dat_custom::take_image_relative`) are still fixups. `MELEE_ASSET_LOG=1` counts the lookalikes kept as data per prepare.

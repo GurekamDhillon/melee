@@ -224,7 +224,6 @@ pub fn ftPr_Init_8013C2F8() {
 
 pub fn ftPr_Init_OnUserDataRemove(gobj: G) {
     melee_core::ct!("ftPr_Init_OnUserDataRemove");
-    melee_core::referee_native!(ftPr_Init_OnUserDataRemove, [R(gobj, "HSD_GObj")], v, ftPr_Init_OnUserDataRemove(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ftPr_Init_8013C494(gobj);
 }
 

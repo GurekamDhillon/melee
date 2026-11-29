@@ -77,7 +77,6 @@ unsafe fn Item_TickLifetime(ip: *mut Item) -> bool {
 pub unsafe extern "C" fn itMewtwoDisable_Logic67_Destroy(item_gobj: *mut Item_GObj) {
     core::hint::black_box(0x9291C464u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("itMewtwoDisable_Logic67_Destroy");
-    melee_core::referee_native!(itMewtwoDisable_Logic67_Destroy, [R(item_gobj, "HSD_GObj")], v, itMewtwoDisable_Logic67_Destroy(item_gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::Item_8026A8EC(item_gobj);
 }
 

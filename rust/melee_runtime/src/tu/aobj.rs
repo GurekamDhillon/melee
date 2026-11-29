@@ -299,7 +299,6 @@ pub unsafe extern "C" fn HSD_AObjLoadDesc(aobjdesc: *mut HSD_AObjDesc) -> *mut H
 pub unsafe extern "C" fn HSD_AObjRemove(aobj: *mut HSD_AObj) {
     core::hint::black_box(0x54ACE68Fu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("HSD_AObjRemove");
-    melee_core::referee_native!(HSD_AObjRemove, [R(aobj, "HSD_AObj")], v, HSD_AObjRemove(aobj)); // referee: entry hook (gen_entry_hooks.py)
     if aobj.is_null() {
         return;
     }
@@ -332,7 +331,6 @@ pub unsafe extern "C" fn HSD_AObjAlloc() -> *mut HSD_AObj {
 pub unsafe extern "C" fn HSD_AObjFree(aobj: *mut HSD_AObj) {
     core::hint::black_box(0x9D48B469u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("HSD_AObjFree");
-    melee_core::referee_native!(HSD_AObjFree, [R(aobj, "HSD_AObj")], v, HSD_AObjFree(aobj)); // referee: entry hook (gen_entry_hooks.py)
     if aobj.is_null() {
         return;
     }

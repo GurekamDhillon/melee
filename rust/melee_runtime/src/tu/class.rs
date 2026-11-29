@@ -147,7 +147,6 @@ pub unsafe fn hsdInitClassInfo(
 /// `OSReport_PrintSpaces`.
 pub fn OSReport_PrintSpaces(count: i32) {
     melee_core::ct!("OSReport_PrintSpaces");
-    melee_core::referee_native!(OSReport_PrintSpaces, [I(count)], v, OSReport_PrintSpaces(count)); // referee: entry hook (gen_entry_hooks.py)
     for _ in 0..count.max(0) {
         super::lbext::OSReport(" ", &[]);
     }
@@ -365,7 +364,6 @@ pub unsafe extern "C" fn _hsdClassAmnesia(info: *mut HSD_ClassInfo) {
 pub unsafe extern "C" fn _hsdClassInfoInit() {
     core::hint::black_box(0x96AB57FDu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("_hsdClassInfoInit");
-    melee_core::referee_native!(_hsdClassInfoInit, [], v, _hsdClassInfoInit()); // referee: entry hook (gen_entry_hooks.py)
     hsdInitClassInfo(
         core::ptr::addr_of_mut!(hsdClass),
         null_mut(),

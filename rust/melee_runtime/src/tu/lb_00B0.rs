@@ -788,7 +788,6 @@ pub unsafe fn lbGetFreeColorRegImpl(i0: i32, mut tevdesc: *mut HSD_TevDesc, mut 
 
 pub unsafe fn lbGetFreeColorRegister(i0: i32, mobj: *mut HSD_MObj, texp: *mut HSD_TExp) -> i32 {
     melee_core::ct!("lbGetFreeColorRegister");
-    melee_core::referee_native!(lbGetFreeColorRegister, [I(i0), R(mobj, "HSD_MObj"), R(texp, "HSD_TExp")], i, lbGetFreeColorRegister(i0, mobj, texp)); // referee: entry hook (gen_entry_hooks.py)
     lbGetFreeColorRegImpl(i0, &mut (*(*mobj).tevdesc).desc, (*mobj).texp, texp)
 }
 
@@ -824,7 +823,6 @@ pub unsafe fn lbGetFreeAlphaRegImpl(i0: i32, mut cur: *mut HSD_TevDesc, arg2: *m
 
 pub unsafe fn lbGetFreeAlphaRegister(i0: i32, mobj: *mut HSD_MObj, texp: *mut HSD_TExp) -> i32 {
     melee_core::ct!("lbGetFreeAlphaRegister");
-    melee_core::referee_native!(lbGetFreeAlphaRegister, [I(i0), R(mobj, "HSD_MObj"), R(texp, "HSD_TExp")], i, lbGetFreeAlphaRegister(i0, mobj, texp)); // referee: entry hook (gen_entry_hooks.py)
     lbGetFreeAlphaRegImpl(i0, &mut (*(*mobj).tevdesc).desc, (*mobj).texp, texp)
 }
 

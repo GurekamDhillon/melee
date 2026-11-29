@@ -70,7 +70,6 @@ pub unsafe fn HSD_FObjGetState(fobj: *mut HSD_FObj) -> u32 {
 /// `HSD_FObjRemove`.
 pub unsafe fn HSD_FObjRemove(fobj: *mut HSD_FObj) {
     melee_core::ct!("HSD_FObjRemove");
-    melee_core::referee_native!(HSD_FObjRemove, [R(fobj, "HSD_FObj")], v, HSD_FObjRemove(fobj)); // referee: entry hook (gen_entry_hooks.py)
     if fobj.is_null() {
         return;
     }
@@ -80,7 +79,6 @@ pub unsafe fn HSD_FObjRemove(fobj: *mut HSD_FObj) {
 /// `HSD_FObjRemoveAll`: frees the tail first, as the C recursion does.
 pub unsafe fn HSD_FObjRemoveAll(fobj: *mut HSD_FObj) {
     melee_core::ct!("HSD_FObjRemoveAll");
-    melee_core::referee_native!(HSD_FObjRemoveAll, [R(fobj, "HSD_FObj")], v, HSD_FObjRemoveAll(fobj)); // referee: entry hook (gen_entry_hooks.py)
     if fobj.is_null() {
         return;
     }
@@ -100,7 +98,6 @@ pub unsafe fn HSD_FObjAlloc() -> *mut HSD_FObj {
 /// `HSD_FObjFree`.
 pub unsafe fn HSD_FObjFree(fobj: *mut HSD_FObj) {
     melee_core::ct!("HSD_FObjFree");
-    melee_core::referee_native!(HSD_FObjFree, [R(fobj, "HSD_FObj")], v, HSD_FObjFree(fobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::HSD_ObjFree(HSD_FObjGetAllocData(), fobj as *mut core::ffi::c_void);
 }
 

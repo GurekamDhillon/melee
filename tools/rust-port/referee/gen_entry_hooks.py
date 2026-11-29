@@ -49,7 +49,6 @@ FILES = [
     "melee_runtime/src/tu/jobj.rs",
     "melee_items/src/tu/jobj.rs",
     "melee_fighter/src/tu/ftparts.rs",
-    "melee_runtime/src/tu/objalloc.rs",
     "melee_runtime/src/tu/list.rs",
     "melee_runtime/src/tu/lb_00B0.rs",
     "melee_fighter/src/tu/ftCo_09f4.rs",
@@ -61,7 +60,6 @@ FILES = [
     "melee_fighter/src/tu/player.rs",
     "melee_runtime/src/tu/random.rs",
     "melee_modes/src/tu/gm_1A36.rs",
-    "melee_runtime/src/tu/class.rs",
     "melee_fighter/src/tu/plbonus.rs",
     "melee_fighter/src/tu/ftCo_0A01.rs",
     "melee_runtime/src/tu/quatlib.rs",
@@ -122,6 +120,7 @@ FILES = [
     "melee_fighter/src/tu/ftdata.rs",
 ]
 MARK = "// referee: entry hook (gen_entry_hooks.py)"
+SKIP = re.compile(r"(Release|Free|Remove|Destroy|Unref|Delete|Dealloc|Destruct|_free|_remove|_release|_destroy|ObjAlloc|ClassInfo|_Alloc|Alloc$)")
 INTS = {"i32", "u32", "i16", "u16", "i8", "u8", "s32", "s16", "s8", "bool", "enum_t", "isize", "usize", "c_int",
         "c_uint", "FtPartIdx", "FighterKind", "ItemKind", "HurtCapsuleState", "MotionFlags", "CollLineKind"}
 WORDS = {"Vec": 12, "Vec3": 12, "Vec2": 8, "Mtx": 48, "Quaternion": 16, "f32": 4, "i32": 4, "u32": 4, "s32": 4}
@@ -204,6 +203,10 @@ def main():
                 fname, params, ret = m.group(2), m.group(3), m.group(4)
                 name = fname if fname in syms else lower.get(fname) if re.search(r"_[0-9a-f]{8}$", fname) else None
                 if name is None or name in hooked:
+                    continue
+                # object teardown: retail would run on a record the native code is freeing (JObjRelease under
+                # HSD_GObjFree read freed memory); allocator / class plumbing likewise
+                if SKIP.search(name):
                     continue
                 args, names, ok = [], [], True
                 for prm in [x.strip() for x in re.split(r",(?![^<(]*[>)])", params) if x.strip()]:

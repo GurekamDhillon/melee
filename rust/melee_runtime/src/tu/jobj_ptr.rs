@@ -458,7 +458,6 @@ pub unsafe fn HSD_JObjReqAnimAll(jobj: *mut HSD_JObj, frame: f32) {
 
 pub unsafe fn HSD_JObjRemoveAnimByFlags(jobj: *mut HSD_JObj, flags: u32) {
     melee_core::ct!("HSD_JObjRemoveAnimByFlags");
-    melee_core::referee_native!(HSD_JObjRemoveAnimByFlags, [R(jobj, "HSD_JObj"), I(flags)], v, HSD_JObjRemoveAnimByFlags(jobj, flags)); // referee: entry hook (gen_entry_hooks.py)
     if jobj.is_null() {
         return;
     }
@@ -476,7 +475,6 @@ pub unsafe fn HSD_JObjRemoveAnimByFlags(jobj: *mut HSD_JObj, flags: u32) {
 
 pub unsafe fn HSD_JObjRemoveAnimAllByFlags(jobj: *mut HSD_JObj, flags: u32) {
     melee_core::ct!("HSD_JObjRemoveAnimAllByFlags");
-    melee_core::referee_native!(HSD_JObjRemoveAnimAllByFlags, [R(jobj, "HSD_JObj"), I(flags)], v, HSD_JObjRemoveAnimAllByFlags(jobj, flags)); // referee: entry hook (gen_entry_hooks.py)
     if jobj.is_null() {
         return;
     }
@@ -492,13 +490,11 @@ pub unsafe fn HSD_JObjRemoveAnimAllByFlags(jobj: *mut HSD_JObj, flags: u32) {
 
 pub unsafe fn HSD_JObjRemoveAnim(jobj: *mut HSD_JObj) {
     melee_core::ct!("HSD_JObjRemoveAnim");
-    melee_core::referee_native!(HSD_JObjRemoveAnim, [R(jobj, "HSD_JObj")], v, HSD_JObjRemoveAnim(jobj)); // referee: entry hook (gen_entry_hooks.py)
     HSD_JObjRemoveAnimByFlags(jobj, 0x7FF);
 }
 
 pub unsafe fn HSD_JObjRemoveAnimAll(jobj: *mut HSD_JObj) {
     melee_core::ct!("HSD_JObjRemoveAnimAll");
-    melee_core::referee_native!(HSD_JObjRemoveAnimAll, [R(jobj, "HSD_JObj")], v, HSD_JObjRemoveAnimAll(jobj)); // referee: entry hook (gen_entry_hooks.py)
     HSD_JObjRemoveAnimAllByFlags(jobj, 0x7FF);
 }
 

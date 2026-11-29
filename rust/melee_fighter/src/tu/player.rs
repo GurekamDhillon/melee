@@ -1235,13 +1235,11 @@ pub fn Player_UpdateMatchFrameCount(slot: i32, condition: bool) {
 
 pub fn Player_GetSelfDestructs(slot: i32) -> u32 {
     melee_core::ct!("Player_GetSelfDestructs");
-    melee_core::referee_native!(Player_GetSelfDestructs, [I(slot)], i, Player_GetSelfDestructs(slot)); // referee: entry hook (gen_entry_hooks.py)
     sp(slot).self_destructs as u32
 }
 
 pub fn Player_SetSelfDestructs(slot: i32, self_destructs: u32) {
     melee_core::ct!("Player_SetSelfDestructs");
-    melee_core::referee_native!(Player_SetSelfDestructs, [I(slot), I(self_destructs)], v, Player_SetSelfDestructs(slot, self_destructs)); // referee: entry hook (gen_entry_hooks.py)
     if self_destructs > 0xffff || 0 > self_destructs as i32 {
         return;
     }
@@ -1251,7 +1249,6 @@ pub fn Player_SetSelfDestructs(slot: i32, self_destructs: u32) {
 
 pub fn Player_IncSelfDestructs(slot: i32, condition: i32) {
     melee_core::ct!("Player_IncSelfDestructs");
-    melee_core::referee_native!(Player_IncSelfDestructs, [I(slot), I(condition)], v, Player_IncSelfDestructs(slot, condition)); // referee: entry hook (gen_entry_hooks.py)
     let player = sp(slot);
     if condition == 0 {
         let self_destructs = player.self_destructs;

@@ -371,16 +371,16 @@ path both (section 3). Checked by replay (130 v320 files, 128 no hard desync), n
 | O1 | 1 NeutralSpawn | **closed 2026-11-29 (7.7)**: checked-match, 23 / 23; was not run | a referee hook on fn_8016E2BC with the player blocks and spawn tables in the sync table; or a Dolphin-oracle run comparing frame -123 positions with `--codes neutral-spawn` on and off (replays agree indirectly already) |
 | O2 | 4 Pad Buffer + Cardinals | **closed 2026-11-29 (7.5)**: checked-match; was not checkable (a 2-byte access over the translated pad buffer) | hook Fighter_procInput (large): native-records for the Fighter pad block plus the 0x8046B108 PAD ring; or compare `ftUcf_Pad` with the retail block's output on replay stick streams in a unit harness |
 | O3 | 10 FreezeGlitchFix, 25 Nana (and part of 3, 9) | **closed 2026-11-28 (7.4)**: checked-match; was not checkable (`dat_attrs` void*, a field with no native counterpart) | map Fighter.dat_attrs to the kind's attribute record in remap; give Fighter+0x1FDC a shadow word (referee.md 10.3 per-kind unions) |
-| O4 | 19 FD DesyncProof (3 variants) | 2026-11-29 (7.5): checked-match on the 3.19 / 3.20 wrapper once T1 + T2 land (U's tables); the transformation frames wait for T3. **7.7: the 04 nop variant is in no replay of the sets** (every 3.17 file is a console recording without any 8021AAE4 code; no 3.18 file; every 3.19.0 online FD file carries the C2); ext ...d6d01919 is one of those console files, so its 5,487 / 5,487 in 7.5 is the vanilla backdrop think, not the nop | the nop variant: an online FD replay recorded on Ishiiruka 3.4.1 to 3.5.0 (spec 3.17, 3.18, or 3.19.0 from 2025-08-12 / 13); its own list then carries the 04 and the default `replay` guest image runs it |
+| O4 | 19 FD DesyncProof (3 variants) | **closed 2026-11-29 (7.8)**: the 3.19 / 3.20 wrapper checked-match (7.5); the 04 nop variant (Ishiiruka 3.4.x online, spec 3.15 to 3.18) was a **real engine gap**: grLast_8021AAB0 672 / 46,489 compared calls matched on 8 private Lunar online FD files (45,817 mismatches: the engine ran the backdrop think); fixed (`STAGE_FD_NO_BACKDROP`, armed from the replay list): 46,538 / 46,538 | (none) |
 | O5 | 21, 22 Stadium | **closed 2026-11-29 (7.5)**: 22 checked-match, 21 checked-match but thin (4 calls: GrPsxIsValid runs once per transformation) | the gm scene block is synced now (10.5); the remaining blocker is `selected_stage` (.sdata 0x804D49E8), as O4 |
 | O6 | 11, 14 Init Stage / Player Data; 12, 13 Castle / Kongo | **closed 2026-11-29 (7.6)**: checked-match on the loopback harness (codes1114_pair.sh); was not run, not reachable | allocation and stage setup: a loopback run of two games in one process (the codes matter for the second game), comparing the zeroed Ground / Fighter bytes with retail's after the call; needs a Kongo and a Castle 3.20 replay (none in the sets) |
 | O7 | 20, 23 Stadium file hooks | **closed 2026-11-29 (7.7)**: both checked-match, thin (20: 13 inserts, 23: 9); was not run | the DVD / lbFile layer is synchronous in the port: compare archive slot state after the call in a harness, or accept replay evidence |
 | O8 | 24 WhispyBlowDirFix | **closed 2026-11-28 (7.4)**: hooked, checked-match after an order fix; was not run | register `ftLib_GetOpponentsDir` under its Rust name in `referee_native!` (the hook is missing, not the function) |
 | O9 | 27 PreventWobbling Init Air | **closed 2026-11-28 (7.4)**: 58 calls on IC replays; was not reached | pick replays with an air chain-grab; count calls of 800DB880 in the slpcheck report |
 | O10 | thin: 7, 15, 18, 28, 29 | 2026-11-28 (7.4): only 15 is still thin (4,463 of 40,000; TObj+0x68) | sync the camera .bss (0x80452C68, 0x80452F24) and the audio driver; then 15 and 18 gain about 20,000 calls each |
-| O11 | legacy 7 (FreezeStadium + 6 Preload) | **2026-11-29 (7.7): not checkable with the replays we have.** FreezeStadium (C2 801D4578) is netplay-only (3.4.x inis) and no replay carries it (no online 3.17 / 3.18 file). The 6 Preload hooks are in every 3.17 console PS list (45 files) and ran in 40,464 grStadium_801D4548 calls of 6 such replays, 0 compared: the insert keeps isLoaded / TransformationID in the PS Ground at GC 0xF0 / 0xEC (past grStadium_GroundVars, padding natively), while the port keeps them in `PS_PRELOAD_LOADED` / `PS_PRELOAD_ID`, so retail sees "not loaded" every frame and reaches lbFile_80016580's DVD lookup (.bss currentDirectory); 801D14C8 sits after lbDvd_GetPreloadedArchive (.bss) | FreezeStadium: an online PS replay recorded on Ishiiruka 3.4.1 to 3.4.6. Preload: map Ground GC 0xEC / 0xF0 of the PS ground onto the engine's two statics (or move them into the Ground as the console does) and stand in lbFile_80016580 from the insert (7.7's mechanism); then the 45 console PS files cover it |
+| O11 | legacy 7 (FreezeStadium + 6 Preload) | **FreezeStadium closed 2026-11-29 (7.8)**: a real engine gap (the 3.4.x online set freezes PS unconditionally; 7 of 8 private Lunar online PS files diverged); fixed (`STAGE_PS_FREEZE_ALL`): grStadium_801D4548 53,675 / 53,675 (was 0 / 45,210), the 8 files match end to end. **Preload 6: still not checkable** (7.7: PS Ground GC 0xEC / 0xF0 vs the port's `PS_PRELOAD_LOADED` / `PS_PRELOAD_ID` statics, lbFile_80016580) | Preload: map those two Ground bytes onto the statics in remap and stand in lbFile_80016580; the 45 console PS files and the Lunar online PS files then cover it |
 | O12 | UCF replay block hash 3.17 vs 3.19 | **closed 2026-11-29 (7.7)**: not a code difference. The two blocks differ only in their last word, the `b hook+4` the recording console's code handler wrote (its target depends on where the list put the block); every other word is the same in 3.17, 3.19 and 3.20 replays and in the 3.4.6, 3.5.0, 3.5.1 and d0ce23a inis. `gecko::apply` writes its own return branch, so the referee is unaffected; no engine change | (none) |
-| O13 | Nana v1, FD nop variants | **2026-11-29 (7.7)**: Nana v1 is in the sets (all 368 3.17 console files and 58 3.19.0 online files, block hash = the 3.4.6 / 3.5.0 / 3.5.1 inis'), and its ftCo_800AC5A0 checks match (7.4's set has 3.17 files), but they cannot tell v1 from v2: v1 differs only in leaving r5 as the caller left it, and the referee enters the function with r5 = 0, the v2 value. FD nop: in no replay (O4) | Nana v1: the console's own r5 at the call, i.e. a Dolphin-oracle run of a v1-era replay that reaches the near-zero-knockback shield-DI push (fighter state compared after it); FD nop: see O4 |
+| O13 | Nana v1, FD nop variants | **closed 2026-11-29 (7.8)**: Nana v1 checked in the caller's context (ftCo_800B2790, so the insert sees retail's own r5): 50,317 / 50,317 compared calls match with the v1 insert in 724 of them, 8 private Lunar online files with an Ice Climbers player (spec 3.15 to 3.18). Control: the same calls with the vanilla image (no insert) mismatch twice (Fighter+0x1EDC, the uninitialised stick local). FD nop: O4 | (none; thin: 2 control-sensitive calls) |
 
 ### 7.4 Re-run after the referee breadth work (2026-11-28, port/codes2)
 
@@ -632,6 +632,35 @@ not the disc's file table.
   the engine was affected. (The pad buffer block, C2 8006B460, differs per replay for another reason: its data words
   are the live stick history at the moment the list was sent.)
 
-**Score (tier 1).** Checked-match: 1-29 = **29 of 29** (was 26). Thin: 12, 13 (one call per stage load), 15, 20, 21, 23
+**Score (tier 1).** Checked-match: 1-29 = **29 of 29** (was 26; the old online variants of 19 and 25 and FreezeStadium too since 7.8). Thin: 12, 13 (one call per stage load), 15, 20, 21, 23
 (one call per transformation; 23 the first one only). Variant cover: the FD nop and FreezeStadium are in no replay;
 Nana v1 matches, but the referee cannot tell it from v2 (O13); the Preload 6 are not checkable yet (O11).
+
+### 7.8 The old online variants on private Lunar files (2026-11-29, port/codeslast; O4, O11, O13)
+
+7.7 found no replay in the sets carrying the Ishiiruka 3.4.x online variants. The owner's private copy of the Lunar
+replay database (one 1.42 TB zip, local only, never committed) has them. A header index (spec, scene, stage, players,
+gecko list hash, flags for the variant hooks; built from each member's slpz header and the message-splitter column
+only, `_build/lunar-index/`, local) gave, in the part indexed when the picks were made (about 200,000 of the 3.4 million members): 10,072 online (scene 8, 2 players) FD files with
+the 04 nop at 8021AAE4, 10,610 online PS files with FreezeStadium (C2 801D4578), and 3,928 online files with an Ice
+Climbers player and the v1 Nana block, all spec 3.15 to 3.18. Eight of each, two per spec, were extracted (file names
+hashed; `_build/lunar-picks/codeslast/picks.tsv`, a separate list, not regress.tsv). Every run uses the replay's own
+list (`MELEE_REFEREE_GECKO` default).
+
+| variant | before (64b29b074 and this branch before the fix: the same numbers) | after | controls | verdict |
+|---|---|---|---|---|
+| FD backdrop nop (04 8021AAE4) | grLast_8021AAB0 46,489 compared, 672 match, **45,817 mismatch** from frame 84: the engine ran grLast_8021B2E8 (Ground+0xC8), retail's nop did not | **46,538 / 46,538 match** | `SLPCHECK_SLIPPI_STAGE=off`: the frame 84 mismatch again; NEGCTL: mismatch | **engine bug, fixed** |
+| FreezeStadium (C2 801D4578) | grStadium_801D4548 45,210 compared, **0 match** (the engine ran the transformation machine: Ground+0xCC, +0xE8); slpcheck: **7 of 8 files diverged** | **53,675 / 53,675 match**, the insert in every call; slpcheck: 8 of 8 match | stage codes off: mismatch and divergence again | **engine bug, fixed** |
+| Nana v1 (C2 800AC5B8, r30 = 0 only) | ftCo_800B2790 (the caller: retail's own r5 reaches the insert) 50,317 / 50,317 match, the insert in 724; ftCo_800AC5A0 itself 47 / 47 | unchanged (no engine change) | vanilla image (no insert): 2 mismatches in the same calls (Fighter+0x1EDC) | **checked-match, thin** |
+
+The fix (engine, not referee-only: it is replay behaviour): two bits of the replay-armed `SLIPPI_STAGE` word,
+`melee_data::slp::slippi_stage_word` sets them from the replay's own list, and nothing else does (Slippi online play
+keeps the 3.5+ set):
+- `STAGE_PS_FREEZE_ALL` (C2 801D4578, Online/Core/PreventFileAlarms/FreezeStadium.asm in the 3.4.x set: `fmr f31, f1`
+  then a branch to the epilogue 0x801D4FD8): grStadium_801D4548 returns at its frozen test, whatever the frozen toggle
+  says. These online games never transform the stadium.
+- `STAGE_FD_NO_BACKDROP` (04 8021AAE4 = nop, "Disable FD Background Transitions"): grLast_8021AAB0 skips
+  grLast_8021B2E8, as `FROZEN_STAGES` does.
+
+The regression sweep over regress.tsv is unchanged (no file in it carries either code). Not done: the Preload 6 (O11)
+need the Ground 0xEC / 0xF0 mapping and an lbFile_80016580 stand-in (7.7).

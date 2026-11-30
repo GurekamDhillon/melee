@@ -2230,7 +2230,11 @@ pub unsafe extern "C" fn grStadium_801D4548(gobj: *mut HSD_GObj) {
     // so a frozen stadium takes the `bne 0x801D4FD8` to the epilogue before the 0xF0 test and the case dispatch, and
     // case 0's countdown (u.stadium.xD8) is never decremented. The older FreezePokemon (04 0x801D45FC) still runs
     // case 0's decrement; that one is the Slippi_FrozenStadium test below.
-    if ext::gm_8018841C() != 0 || melee_core::codes::ps_freeze_at_entry() && ext::Slippi_FrozenStadium() != 0 {
+    // The older online FreezeStadium (C2 0x801D4578, one instruction earlier) branches to the epilogue always.
+    if ext::gm_8018841C() != 0
+        || melee_core::codes::ps_freeze_at_entry() && ext::Slippi_FrozenStadium() != 0
+        || melee_core::codes::slippi_stage_on(melee_core::codes::STAGE_PS_FREEZE_ALL)
+    {
         return;
     }
 

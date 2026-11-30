@@ -416,6 +416,13 @@ pub fn slippi_stage_word(g: &[u8]) -> u32 {
     if has(0x8001_65AC) && has(0x801D_4760) && has(0x801C_65C8) {
         w |= 4;
     }
+    // the older online set (Ishiiruka 3.4.x): FreezeStadium, and FD's backdrop think as a plain nop
+    if has(0x801D_4578) {
+        w |= 8;
+    }
+    if c.iter().any(|x| x.kind == 0x04 && x.addr == 0x8021_AAE4) {
+        w |= 16;
+    }
     w
 }
 

@@ -43,6 +43,7 @@ pub mod ext {
 
 pub fn ftCo_8009B67C(g: G) -> bool {
     melee_core::ct!("ftCo_8009B67C");
+    melee_core::referee_native!(ftCo_8009B67C, [R(g, "HSD_GObj")], i, ftCo_8009B67C(g)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ftWalkCommon_800DFC70(g) {
         ftCo_8009B6C8(g, 0.0);
         return true;
@@ -53,6 +54,7 @@ pub fn ftCo_8009B67C(g: G) -> bool {
 /// `ftCo_8009B6C8` (static in the C).
 pub fn ftCo_8009B6C8(g: G, anim_start: f32) {
     melee_core::ct!("ftCo_8009B6C8");
+    melee_core::referee_native!(ftCo_8009B6C8, [R(g, "HSD_GObj"), F(anim_start)], v, ftCo_8009B6C8(g, anim_start)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let a = unsafe { &*f.x2CC };
     ext::ftWalkCommon_800DFCA4(g, a.x4_motion_state + 1, Ft_MF_None, anim_start, a.x8, a.xC, a.x10, a.x14, a.x18, a.x1C, 1.0);

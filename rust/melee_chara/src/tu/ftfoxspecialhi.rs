@@ -141,6 +141,7 @@ pub unsafe extern "C" fn cb_ftFx_SpecialHi_CreateChargeGFX(g: *mut HSD_GObj) {
 
 pub fn ftFx_SpecialHi_CreateLaunchGFX(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_SpecialHi_CreateLaunchGFX");
+    melee_core::referee_native!(ftFx_SpecialHi_CreateLaunchGFX, [R(gobj, "HSD_GObj")], v, ftFx_SpecialHi_CreateLaunchGFX(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).x2219_b0() == 0 {
@@ -155,6 +156,7 @@ pub fn ftFx_SpecialHi_CreateLaunchGFX(gobj: *mut HSD_GObj) {
 
 pub fn ftFx_SpecialHi_CreateChargeGFX(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_SpecialHi_CreateChargeGFX");
+    melee_core::referee_native!(ftFx_SpecialHi_CreateChargeGFX, [R(gobj, "HSD_GObj")], v, ftFx_SpecialHi_CreateChargeGFX(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).x2219_b0() == 0 {
@@ -169,6 +171,7 @@ pub fn ftFx_SpecialHi_CreateChargeGFX(gobj: *mut HSD_GObj) {
 
 pub fn ftFx_SpecialHi_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_SpecialHi_Enter");
+    melee_core::referee_native!(ftFx_SpecialHi_Enter, [R(gobj, "HSD_GObj")], v, ftFx_SpecialHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -185,6 +188,7 @@ pub fn ftFx_SpecialHi_Enter(gobj: *mut HSD_GObj) {
 
 pub fn ftFx_SpecialAirHiStart_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_SpecialAirHiStart_Enter");
+    melee_core::referee_native!(ftFx_SpecialAirHiStart_Enter, [R(gobj, "HSD_GObj")], v, ftFx_SpecialAirHiStart_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -389,6 +393,7 @@ pub fn ftFx_SpecialAirHi_Coll(gobj: *mut HSD_GObj) {
 
 pub fn ftFx_SpecialAirHi_AirToGround(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_SpecialAirHi_AirToGround");
+    melee_core::referee_native!(ftFx_SpecialAirHi_AirToGround, [R(gobj, "HSD_GObj")], v, ftFx_SpecialAirHi_AirToGround(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let mut stick_y = (*fp).input.lstick[0].y;
@@ -436,6 +441,7 @@ pub fn ftFx_SpecialAirHi_AirToGround(gobj: *mut HSD_GObj) {
 
 pub fn ftFx_SpecialAirHi_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_SpecialAirHi_Enter");
+    melee_core::referee_native!(ftFx_SpecialAirHi_Enter, [R(gobj, "HSD_GObj")], v, ftFx_SpecialAirHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -499,6 +505,7 @@ pub fn ftFx_SpecialHiFall_Coll(gobj: *mut HSD_GObj) {
 
 pub fn ftFx_SpecialHiFall_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_SpecialHiFall_Enter");
+    melee_core::referee_native!(ftFx_SpecialHiFall_Enter, [R(gobj, "HSD_GObj")], v, ftFx_SpecialHiFall_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::ftCommon_8007D7FC(&mut *fpp(gobj));
         st::Fighter_ChangeMotionState(
@@ -516,6 +523,7 @@ pub fn ftFx_SpecialHiFall_Enter(gobj: *mut HSD_GObj) {
 
 pub fn ftFx_SpecialHiFall_AirToGround(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_SpecialHiFall_AirToGround");
+    melee_core::referee_native!(ftFx_SpecialHiFall_AirToGround, [R(gobj, "HSD_GObj")], v, ftFx_SpecialHiFall_AirToGround(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_8007DB24(gobj);
@@ -529,6 +537,7 @@ pub fn ftFx_SpecialHiFall_AirToGround(gobj: *mut HSD_GObj) {
 
 pub fn ftFx_SpecialHiLanding_GroundToAir(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_SpecialHiLanding_GroundToAir");
+    melee_core::referee_native!(ftFx_SpecialHiLanding_GroundToAir, [R(gobj, "HSD_GObj")], v, ftFx_SpecialHiLanding_GroundToAir(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_8007DB24(gobj);
@@ -611,6 +620,7 @@ pub fn ftFox_SpecialHiBound_SetVars(gobj: *mut HSD_GObj) {
 
 pub fn ftFx_SpecialHiBound_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_SpecialHiBound_Enter");
+    melee_core::referee_native!(ftFx_SpecialHiBound_Enter, [R(gobj, "HSD_GObj")], v, ftFx_SpecialHiBound_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -748,6 +758,7 @@ pub fn ftFx_SpecialHiHold_Coll(gobj: *mut HSD_GObj) {
 /// `ftFx_SpecialHiHold_GroundToAir` (src/melee/ft/kinds/ftFox/ftfoxspecialhi.c).
 pub fn ftFx_SpecialHiHold_GroundToAir(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_SpecialHiHold_GroundToAir");
+    melee_core::referee_native!(ftFx_SpecialHiHold_GroundToAir, [R(gobj, "HSD_GObj")], v, ftFx_SpecialHiHold_GroundToAir(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftCommon_8007D60C(&mut *fp);
@@ -759,6 +770,7 @@ pub fn ftFx_SpecialHiHold_GroundToAir(gobj: *mut HSD_GObj) {
 /// `ftFx_SpecialHi_GroundToAir` (src/melee/ft/kinds/ftFox/ftfoxspecialhi.c).
 pub fn ftFx_SpecialHi_GroundToAir(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_SpecialHi_GroundToAir");
+    melee_core::referee_native!(ftFx_SpecialHi_GroundToAir, [R(gobj, "HSD_GObj")], v, ftFx_SpecialHi_GroundToAir(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftCommon_8007D60C(&mut *fp);
@@ -771,6 +783,7 @@ pub fn ftFx_SpecialHi_GroundToAir(gobj: *mut HSD_GObj) {
 /// `ftFx_SpecialHiHoldAir_AirToGround` (src/melee/ft/kinds/ftFox/ftfoxspecialhi.c).
 pub fn ftFx_SpecialHiHoldAir_AirToGround(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_SpecialHiHoldAir_AirToGround");
+    melee_core::referee_native!(ftFx_SpecialHiHoldAir_AirToGround, [R(gobj, "HSD_GObj")], v, ftFx_SpecialHiHoldAir_AirToGround(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftCommon_AirToGroundStateChange(gobj, &mut *fp, 353 /* ftFx_MS_SpecialHiHold */, 0xC4C5082u32 /* FTFOX_SPECIALHI_COLL_FLAG */);

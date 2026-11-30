@@ -206,6 +206,7 @@ pub fn ftMr_SpecialS_ExitHitlag(gobj: *mut HSD_GObj) {
 /// `chars::ftMario::ftmariospecials`).
 pub fn ftMr_SpecialS_CheckItemCapeRemove(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftMr_SpecialS_CheckItemCapeRemove");
+    melee_core::referee_native!(ftMr_SpecialS_CheckItemCapeRemove, [R(gobj, "HSD_GObj")], i, ftMr_SpecialS_CheckItemCapeRemove(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { crate::chars::ftMario::ftmariospecials::ftMr_SpecialS_CheckItemCapeRemove(&*fpp(gobj)) }
 }
 

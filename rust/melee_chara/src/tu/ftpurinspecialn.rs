@@ -146,6 +146,7 @@ unsafe fn hit_capsule_toggle(gobj: G) {
 /// `ftPr_SpecialS_8013D658`: death / take-damage callback: restore scale and facing.
 pub fn ftPr_SpecialS_8013D658(gobj: G) {
     melee_core::ct!("ftPr_SpecialS_8013D658");
+    melee_core::referee_native!(ftPr_SpecialS_8013D658, [R(gobj, "HSD_GObj")], v, ftPr_SpecialS_8013D658(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let jobj = jobj_of(gobj);
@@ -161,6 +162,7 @@ pub fn ftPr_SpecialS_8013D658(gobj: G) {
 /// `ftPr_SpecialS_8013D764`: deal-damage callback: bounce off into SpecialNHit.
 pub fn ftPr_SpecialS_8013D764(gobj: G) {
     melee_core::ct!("ftPr_SpecialS_8013D764");
+    melee_core::referee_native!(ftPr_SpecialS_8013D764, [R(gobj, "HSD_GObj")], v, ftPr_SpecialS_8013D764(gobj)); // referee: entry hook (gen_entry_hooks.py)
     const MF: u32 = (1 << 1) | (1 << 4) | (1 << 7) | (1 << 9) | (1 << 18) | (1 << 19) | (1 << 22) | (1 << 26) | (1 << 27);
     unsafe {
         let fp = fpp(gobj);
@@ -200,6 +202,7 @@ pub fn ftPr_SpecialS_8013D764(gobj: G) {
 /// `ftPr_SpecialS_8013D8B0`.
 pub fn ftPr_SpecialS_8013D8B0(gobj: G) {
     melee_core::ct!("ftPr_SpecialS_8013D8B0");
+    melee_core::referee_native!(ftPr_SpecialS_8013D8B0, [R(gobj, "HSD_GObj")], v, ftPr_SpecialS_8013D8B0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::ft_80089824(gobj);
     ext::ft_800892A0(gobj);
 }
@@ -207,6 +210,7 @@ pub fn ftPr_SpecialS_8013D8B0(gobj: G) {
 /// `ftPr_SpecialS_8013D8E4`: the roll hit capsule, off below `xCC`, damage scaled by speed.
 pub fn ftPr_SpecialS_8013D8E4(gobj: G) {
     melee_core::ct!("ftPr_SpecialS_8013D8E4");
+    melee_core::referee_native!(ftPr_SpecialS_8013D8E4, [R(gobj, "HSD_GObj")], v, ftPr_SpecialS_8013D8E4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da_of(fp);
@@ -232,6 +236,7 @@ pub fn ftPr_SpecialS_8013D8E4(gobj: G) {
 /// `ftPr_SpecialS_8013DA24`: end of the roll (`is_air` picks the AirNEnd states).
 pub fn ftPr_SpecialS_8013DA24(gobj: G, is_air: bool, flags: u32, anim_start: f32) {
     melee_core::ct!("ftPr_SpecialS_8013DA24");
+    melee_core::referee_native!(ftPr_SpecialS_8013DA24, [R(gobj, "HSD_GObj"), I(is_air), I(flags), F(anim_start)], v, ftPr_SpecialS_8013DA24(gobj, is_air, flags, anim_start)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da_of(fp);
@@ -261,6 +266,7 @@ pub fn ftPr_SpecialS_8013DA24(gobj: G, is_air: bool, flags: u32, anim_start: f32
 /// `ftPr_SpecialS_8013DC64`: initialise the roll state.
 pub fn ftPr_SpecialS_8013DC64(gobj: G) {
     melee_core::ct!("ftPr_SpecialS_8013DC64");
+    melee_core::referee_native!(ftPr_SpecialS_8013DC64, [R(gobj, "HSD_GObj")], v, ftPr_SpecialS_8013DC64(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let jobj = jobj_of(gobj);
         let fp = fpp(gobj);
@@ -286,6 +292,7 @@ pub fn ftPr_SpecialS_8013DC64(gobj: G) {
 /// `ftPr_SpecialS_8013DD54`: wrap the roll angle, play the roll sfx when it passes the turn point.
 pub fn ftPr_SpecialS_8013DD54(gobj: G, arg1: bool) {
     melee_core::ct!("ftPr_SpecialS_8013DD54");
+    melee_core::referee_native!(ftPr_SpecialS_8013DD54, [R(gobj, "HSD_GObj"), I(arg1)], v, ftPr_SpecialS_8013DD54(gobj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         while sn!(fp).x14 < 0.0 {
@@ -309,6 +316,7 @@ pub fn ftPr_SpecialS_8013DD54(gobj: G, arg1: bool) {
 
 pub fn ftPr_SpecialN_Enter(gobj: G) {
     melee_core::ct!("ftPr_SpecialN_Enter");
+    melee_core::referee_native!(ftPr_SpecialN_Enter, [R(gobj, "HSD_GObj")], v, ftPr_SpecialN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da_of(fp);
@@ -326,6 +334,7 @@ pub fn ftPr_SpecialN_Enter(gobj: G) {
 
 pub fn ftPr_SpecialAirN_Enter(gobj: G) {
     melee_core::ct!("ftPr_SpecialAirN_Enter");
+    melee_core::referee_native!(ftPr_SpecialAirN_Enter, [R(gobj, "HSD_GObj")], v, ftPr_SpecialAirN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da_of(fp);
@@ -1124,6 +1133,7 @@ pub fn ftPr_SpecialNHit_Coll(gobj: G) {
 /// `ftPr_SpecialN_8014222C` (`x21F8`): mirror the roll state on a turn.
 pub fn ftPr_SpecialN_8014222C(gobj: G) {
     melee_core::ct!("ftPr_SpecialN_8014222C");
+    melee_core::referee_native!(ftPr_SpecialN_8014222C, [R(gobj, "HSD_GObj")], v, ftPr_SpecialN_8014222C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         rot_y(fp, FtPart_TopN as i32, M_PI_2 * (*fp).facing_dir as f64);

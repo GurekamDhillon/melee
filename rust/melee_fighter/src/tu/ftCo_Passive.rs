@@ -45,6 +45,7 @@ pub mod ext {
 
 pub fn ftCo_800987D0(g: G) {
     melee_core::ct!("ftCo_800987D0");
+    melee_core::referee_native!(ftCo_800987D0, [R(g, "HSD_GObj")], v, ftCo_800987D0(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.ground_or_air == GA_Air {
         ext::ftCommon_8007D7FC(f);

@@ -130,6 +130,7 @@ unsafe extern "C" fn cb_ftCommon_8007F76C(gobj: *mut HSD_GObj) {
 
 pub fn ftPp_SpecialS_80120E68(gobj: G) {
     melee_core::ct!("ftPp_SpecialS_80120E68");
+    melee_core::referee_native!(ftPp_SpecialS_80120E68, [R(gobj, "HSD_GObj")], v, ftPp_SpecialS_80120E68(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -161,6 +162,7 @@ pub fn ftPp_SpecialS_80120E68(gobj: G) {
 /// every caller discards the result, so that path returns false here.
 pub fn ftPp_SpecialS_80120FE0(gobj: G) -> i32 {
     melee_core::ct!("ftPp_SpecialS_80120FE0");
+    melee_core::referee_native!(ftPp_SpecialS_80120FE0, [R(gobj, "HSD_GObj")], i, ftPp_SpecialS_80120FE0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let cmd = (*fp).mv.pp.speciallw.x0;
@@ -199,6 +201,7 @@ pub fn ftPp_SpecialS_80120FE0(gobj: G) -> i32 {
 
 pub fn ftPp_SpecialS_801210C8(arg0: G) {
     melee_core::ct!("ftPp_SpecialS_801210C8");
+    melee_core::referee_native!(ftPp_SpecialS_801210C8, [R(arg0, "HSD_GObj")], v, ftPp_SpecialS_801210C8(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(arg0);
         let mut sp10: Vec3 = core::mem::zeroed();
@@ -215,6 +218,7 @@ pub fn ftPp_SpecialS_801210C8(arg0: G) {
 
 pub fn ftPp_SpecialS_80121164(gobj: G) {
     melee_core::ct!("ftPp_SpecialS_80121164");
+    melee_core::referee_native!(ftPp_SpecialS_80121164, [R(gobj, "HSD_GObj")], v, ftPp_SpecialS_80121164(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.pp.x2238.is_null() {
@@ -240,6 +244,7 @@ unsafe fn enter_tail(gobj: G) {
 
 pub fn ftPp_SpecialHi_Enter(gobj: G) {
     melee_core::ct!("ftPp_SpecialHi_Enter");
+    melee_core::referee_native!(ftPp_SpecialHi_Enter, [R(gobj, "HSD_GObj")], v, ftPp_SpecialHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -253,6 +258,7 @@ pub fn ftPp_SpecialHi_Enter(gobj: G) {
 
 pub fn ftPp_SpecialAirHi_Enter(gobj: G) {
     melee_core::ct!("ftPp_SpecialAirHi_Enter");
+    melee_core::referee_native!(ftPp_SpecialAirHi_Enter, [R(gobj, "HSD_GObj")], v, ftPp_SpecialAirHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -490,6 +496,7 @@ pub fn ftPp_SpecialAirHiThrow_1_IASA(_gobj: G) { melee_core::ct!("ftPp_SpecialAi
 
 pub fn ftPp_SpecialHi_80122348(arg0: G) {
     melee_core::ct!("ftPp_SpecialHi_80122348");
+    melee_core::referee_native!(ftPp_SpecialHi_80122348, [R(arg0, "HSD_GObj")], v, ftPp_SpecialHi_80122348(arg0)); // referee: entry hook (gen_entry_hooks.py)
     st::Fighter_ChangeMotionState(arg0, 0x15F, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());
 }
 
@@ -577,6 +584,7 @@ pub fn ftPp_SpecialAirHiThrow2_Coll(gobj: G) {
 
 pub fn ftPp_SpecialHi_8012280C(gobj: G) {
     melee_core::ct!("ftPp_SpecialHi_8012280C");
+    melee_core::referee_native!(ftPp_SpecialHi_8012280C, [R(gobj, "HSD_GObj")], v, ftPp_SpecialHi_8012280C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).ground_or_air == GA_Ground {
@@ -594,6 +602,7 @@ pub fn ftPp_SpecialHi_8012280C(gobj: G) {
 /// `ftPp_SpecialHi_801217EC` (src/melee/ft/kinds/ftPopo/ftpopospecialhi.c).
 pub fn ftPp_SpecialHi_801217EC(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPp_SpecialHi_801217EC");
+    melee_core::referee_native!(ftPp_SpecialHi_801217EC, [R(gobj, "HSD_GObj")], v, ftPp_SpecialHi_801217EC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_8007D60C(fp);
     st::Fighter_ChangeMotionState(gobj, 352 /* 0x160 */, 0xC4C508Au32 /* 0x0C4C508A */, fp.cur_anim_frame, 1.0_f32, 0.0_f32, core::ptr::null_mut());
@@ -602,6 +611,7 @@ pub fn ftPp_SpecialHi_801217EC(gobj: *mut HSD_GObj) {
 /// `ftPp_SpecialHi_8012184C` (src/melee/ft/kinds/ftPopo/ftpopospecialhi.c).
 pub fn ftPp_SpecialHi_8012184C(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPp_SpecialHi_8012184C");
+    melee_core::referee_native!(ftPp_SpecialHi_8012184C, [R(gobj, "HSD_GObj")], v, ftPp_SpecialHi_8012184C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_AirToGroundStateChange(gobj, fp, 347 /* 0x15B */, 0xC4C508Au32 /* ftPp_MF_SpecialHi_Coll */);
 }
@@ -609,6 +619,7 @@ pub fn ftPp_SpecialHi_8012184C(gobj: *mut HSD_GObj) {
 /// `ftPp_SpecialHi_801218AC` (src/melee/ft/kinds/ftPopo/ftpopospecialhi.c).
 pub fn ftPp_SpecialHi_801218AC(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPp_SpecialHi_801218AC");
+    melee_core::referee_native!(ftPp_SpecialHi_801218AC, [R(gobj, "HSD_GObj")], v, ftPp_SpecialHi_801218AC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     st::Fighter_ChangeMotionState(gobj, 347 /* 0x15B */, 0x0u32 /* Ft_MF_None */, 0.0_f32, 1.0_f32, 0.0_f32, core::ptr::null_mut());
     st::ftAnim_8006EBA4(gobj);
 }
@@ -616,6 +627,7 @@ pub fn ftPp_SpecialHi_801218AC(gobj: *mut HSD_GObj) {
 /// `ftPp_SpecialHi_801218F8` (src/melee/ft/kinds/ftPopo/ftpopospecialhi.c).
 pub fn ftPp_SpecialHi_801218F8(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPp_SpecialHi_801218F8");
+    melee_core::referee_native!(ftPp_SpecialHi_801218F8, [R(gobj, "HSD_GObj")], v, ftPp_SpecialHi_801218F8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     st::Fighter_ChangeMotionState(gobj, 352 /* 0x160 */, 0x0u32 /* Ft_MF_None */, 0.0_f32, 1.0_f32, 0.0_f32, core::ptr::null_mut());
     st::ftAnim_8006EBA4(gobj);
 }
@@ -623,6 +635,7 @@ pub fn ftPp_SpecialHi_801218F8(gobj: *mut HSD_GObj) {
 /// `ftPp_SpecialHi_80121CE0` (src/melee/ft/kinds/ftPopo/ftpopospecialhi.c).
 pub fn ftPp_SpecialHi_80121CE0(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPp_SpecialHi_80121CE0");
+    melee_core::referee_native!(ftPp_SpecialHi_80121CE0, [R(gobj, "HSD_GObj")], v, ftPp_SpecialHi_80121CE0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_8007D60C(fp);
     st::Fighter_ChangeMotionState(gobj, 353 /* 0x161 */, 0xC4C508Au32 /* 0x0C4C508A */, fp.cur_anim_frame, 1.0_f32, 0.0_f32, core::ptr::null_mut());
@@ -631,6 +644,7 @@ pub fn ftPp_SpecialHi_80121CE0(gobj: *mut HSD_GObj) {
 /// `ftPp_SpecialHi_80121D40` (src/melee/ft/kinds/ftPopo/ftpopospecialhi.c).
 pub fn ftPp_SpecialHi_80121D40(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPp_SpecialHi_80121D40");
+    melee_core::referee_native!(ftPp_SpecialHi_80121D40, [R(gobj, "HSD_GObj")], v, ftPp_SpecialHi_80121D40(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_AirToGroundStateChange(gobj, fp, 348 /* 0x15C */, 0xC4C508Au32 /* ftPp_MF_SpecialHi_Coll */);
 }
@@ -638,12 +652,14 @@ pub fn ftPp_SpecialHi_80121D40(gobj: *mut HSD_GObj) {
 /// `ftPp_SpecialHi_80121DA0` (src/melee/ft/kinds/ftPopo/ftpopospecialhi.c).
 pub fn ftPp_SpecialHi_80121DA0(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPp_SpecialHi_80121DA0");
+    melee_core::referee_native!(ftPp_SpecialHi_80121DA0, [R(gobj, "HSD_GObj")], v, ftPp_SpecialHi_80121DA0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     st::Fighter_ChangeMotionState(gobj, 348 /* 0x15C */, 0u32, 0.0_f32, 1.0_f32, 0.0_f32, core::ptr::null_mut());
 }
 
 /// `ftPp_SpecialHi_80121DD8` (src/melee/ft/kinds/ftPopo/ftpopospecialhi.c).
 pub fn ftPp_SpecialHi_80121DD8(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPp_SpecialHi_80121DD8");
+    melee_core::referee_native!(ftPp_SpecialHi_80121DD8, [R(gobj, "HSD_GObj")], v, ftPp_SpecialHi_80121DD8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     st::Fighter_ChangeMotionState(gobj, 353 /* 0x161 */, 0u32, 0.0_f32, 1.0_f32, 0.0_f32, core::ptr::null_mut());
 }
 
@@ -656,6 +672,7 @@ pub fn ftPp_SpecialHiStart_1_Phys(gobj: *mut HSD_GObj) {
 /// `ftPp_SpecialHi_80121FD8` (src/melee/ft/kinds/ftPopo/ftpopospecialhi.c).
 pub fn ftPp_SpecialHi_80121FD8(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPp_SpecialHi_80121FD8");
+    melee_core::referee_native!(ftPp_SpecialHi_80121FD8, [R(gobj, "HSD_GObj")], v, ftPp_SpecialHi_80121FD8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_8007D60C(fp);
     st::Fighter_ChangeMotionState(gobj, 355 /* 0x163 */, 0xC4C508Au32 /* 0x0C4C508A */, fp.cur_anim_frame, 1.0_f32, 0.0_f32, core::ptr::null_mut());
@@ -664,6 +681,7 @@ pub fn ftPp_SpecialHi_80121FD8(gobj: *mut HSD_GObj) {
 /// `ftPp_SpecialHi_80122038` (src/melee/ft/kinds/ftPopo/ftpopospecialhi.c).
 pub fn ftPp_SpecialHi_80122038(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPp_SpecialHi_80122038");
+    melee_core::referee_native!(ftPp_SpecialHi_80122038, [R(gobj, "HSD_GObj")], v, ftPp_SpecialHi_80122038(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_AirToGroundStateChange(gobj, fp, 350 /* 0x15E */, 0xC4C508Au32 /* ftPp_MF_SpecialHi_Coll */);
 }
@@ -671,6 +689,7 @@ pub fn ftPp_SpecialHi_80122038(gobj: *mut HSD_GObj) {
 /// `ftPp_SpecialHi_80122098` (src/melee/ft/kinds/ftPopo/ftpopospecialhi.c).
 pub fn ftPp_SpecialHi_80122098(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPp_SpecialHi_80122098");
+    melee_core::referee_native!(ftPp_SpecialHi_80122098, [R(gobj, "HSD_GObj")], v, ftPp_SpecialHi_80122098(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::Fighter_ChangeMotionState(gobj, 350 /* 0x15E */, 0u32, fp.cur_anim_frame, 1.0_f32, 0.0_f32, core::ptr::null_mut());
 }
@@ -678,6 +697,7 @@ pub fn ftPp_SpecialHi_80122098(gobj: *mut HSD_GObj) {
 /// `ftPp_SpecialHi_801220D4` (src/melee/ft/kinds/ftPopo/ftpopospecialhi.c).
 pub fn ftPp_SpecialHi_801220D4(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPp_SpecialHi_801220D4");
+    melee_core::referee_native!(ftPp_SpecialHi_801220D4, [R(gobj, "HSD_GObj")], v, ftPp_SpecialHi_801220D4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::Fighter_ChangeMotionState(gobj, 355 /* 0x163 */, 0u32, fp.cur_anim_frame, 1.0_f32, 0.0_f32, core::ptr::null_mut());
 }
@@ -699,6 +719,7 @@ pub fn ftPp_SpecialHiThrow_1_Phys(gobj: *mut HSD_GObj) {
 /// `ftPp_SpecialHi_801222E8` (src/melee/ft/kinds/ftPopo/ftpopospecialhi.c).
 pub fn ftPp_SpecialHi_801222E8(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPp_SpecialHi_801222E8");
+    melee_core::referee_native!(ftPp_SpecialHi_801222E8, [R(gobj, "HSD_GObj")], v, ftPp_SpecialHi_801222E8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_8007D60C(fp);
     st::Fighter_ChangeMotionState(gobj, 356 /* 0x164 */, 0xC4C508Au32 /* 0x0C4C508A */, fp.cur_anim_frame, 1.0_f32, 0.0_f32, core::ptr::null_mut());
@@ -707,12 +728,14 @@ pub fn ftPp_SpecialHi_801222E8(gobj: *mut HSD_GObj) {
 /// `ftPp_SpecialHi_80122380` (src/melee/ft/kinds/ftPopo/ftpopospecialhi.c).
 pub fn ftPp_SpecialHi_80122380(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPp_SpecialHi_80122380");
+    melee_core::referee_native!(ftPp_SpecialHi_80122380, [R(gobj, "HSD_GObj")], v, ftPp_SpecialHi_80122380(gobj)); // referee: entry hook (gen_entry_hooks.py)
     st::Fighter_ChangeMotionState(gobj, 356 /* 0x164 */, 0u32, 0.0_f32, 1.0_f32, 0.0_f32, core::ptr::null_mut());
 }
 
 /// `ftPp_SpecialHi_801227AC` (src/melee/ft/kinds/ftPopo/ftpopospecialhi.c).
 pub fn ftPp_SpecialHi_801227AC(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPp_SpecialHi_801227AC");
+    melee_core::referee_native!(ftPp_SpecialHi_801227AC, [R(gobj, "HSD_GObj")], v, ftPp_SpecialHi_801227AC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_8007D60C(fp);
     st::Fighter_ChangeMotionState(gobj, 354 /* 0x162 */, 0xC4C508Au32 /* 0x0C4C508A */, fp.cur_anim_frame, 1.0_f32, 0.0_f32, core::ptr::null_mut());
@@ -721,6 +744,7 @@ pub fn ftPp_SpecialHi_801227AC(gobj: *mut HSD_GObj) {
 /// `ftPp_SpecialS_8012114C` (src/melee/ft/kinds/ftPopo/ftpopospecialhi.c).
 pub fn ftPp_SpecialS_8012114C(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPp_SpecialS_8012114C");
+    melee_core::referee_native!(ftPp_SpecialS_8012114C, [R(gobj, "HSD_GObj")], v, ftPp_SpecialS_8012114C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).u.pp.x2238 = core::mem::zeroed(); /* NULL */

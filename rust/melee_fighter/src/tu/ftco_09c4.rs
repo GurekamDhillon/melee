@@ -51,6 +51,7 @@ pub mod ext {
 /// `ftCo_8009C4F8`.
 pub fn ftCo_8009C4F8(gobj: G) -> bool {
     melee_core::ct!("ftCo_8009C4F8");
+    melee_core::referee_native!(ftCo_8009C4F8, [R(gobj, "HSD_GObj")], i, ftCo_8009C4F8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ftCo_80099F1C(gobj) {
         ftCo_8009C540(gobj);
         return true;
@@ -61,6 +62,7 @@ pub fn ftCo_8009C4F8(gobj: G) -> bool {
 /// `ftCo_8009C540` (static).
 pub fn ftCo_8009C540(gobj: G) {
     melee_core::ct!("ftCo_8009C540");
+    melee_core::referee_native!(ftCo_8009C540, [R(gobj, "HSD_GObj")], v, ftCo_8009C540(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = (*gobj).user_data as *mut Fighter;
         ext::ftCo_8009A184(gobj, (*(*fp).x2CC).x4_motion_state + 6, Ft_MF_None as MotionFlags, 0.0);

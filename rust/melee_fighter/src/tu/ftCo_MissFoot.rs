@@ -39,6 +39,7 @@ pub mod ext {
 
 pub fn ftCo_8009F39C(g: G) {
     melee_core::ct!("ftCo_8009F39C");
+    melee_core::referee_native!(ftCo_8009F39C, [R(g, "HSD_GObj")], v, ftCo_8009F39C(g)); // referee: entry hook (gen_entry_hooks.py)
     fp(g).x8c_kb_vel.y = 0.0;
     ext::Fighter_ChangeMotionState(g, ftCo_MS_MissFoot as i32, Ft_MF_None as u32, 0.0, 1.0, 0.0, core::ptr::null_mut());
     let f = fp(g);

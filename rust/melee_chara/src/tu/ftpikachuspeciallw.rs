@@ -110,16 +110,19 @@ pub fn ftPk_SpecialAirLwLoop1_Phys(gobj: G) {
 }
 pub fn ftPk_SpecialLw_SetState_Unk0(gobj: G) {
     melee_core::ct!("ftPk_SpecialLw_SetState_Unk0");
+    melee_core::referee_native!(ftPk_SpecialLw_SetState_Unk0, [R(gobj, "HSD_GObj")], v, ftPk_SpecialLw_SetState_Unk0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { crate::chars::ftPikachu::ftpikachuspeciallw::ftPk_SpecialLw_SetState_Unk0(&mut *fpp(gobj)) }
 }
 pub fn ftPk_SpecialLw_SetState_Unk1(gobj: G) {
     melee_core::ct!("ftPk_SpecialLw_SetState_Unk1");
+    melee_core::referee_native!(ftPk_SpecialLw_SetState_Unk1, [R(gobj, "HSD_GObj")], v, ftPk_SpecialLw_SetState_Unk1(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { crate::chars::ftPikachu::ftpikachuspeciallw::ftPk_SpecialLw_SetState_Unk1(&mut *fpp(gobj)) }
 }
 
 /// `ftPk_SpecialLw_CheckProperty`: true for the Thunder property values 1, 2 and 4..=13.
 pub fn ftPk_SpecialLw_CheckProperty(gobj: G) -> bool {
     melee_core::ct!("ftPk_SpecialLw_CheckProperty");
+    melee_core::referee_native!(ftPk_SpecialLw_CheckProperty, [R(gobj, "HSD_GObj")], i, ftPk_SpecialLw_CheckProperty(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let value = (*fp).x2070.x0.x2071_b0_3() as i32;
@@ -129,6 +132,7 @@ pub fn ftPk_SpecialLw_CheckProperty(gobj: G) -> bool {
 
 pub fn ftPk_SpecialLw_80127608(gobj: G) {
     melee_core::ct!("ftPk_SpecialLw_80127608");
+    melee_core::referee_native!(ftPk_SpecialLw_80127608, [R(gobj, "HSD_GObj")], v, ftPk_SpecialLw_80127608(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         ext::Camera_RequestQuake(QuakeKind_Small, &mut (*fp).cur_pos);
@@ -139,6 +143,7 @@ pub fn ftPk_SpecialLw_80127608(gobj: G) {
 /// True when the Thunder cloud's bolt is close enough to strike (and starts it).
 pub fn ftPk_SpecialLw_8012765C(gobj: G) -> bool {
     melee_core::ct!("ftPk_SpecialLw_8012765C");
+    melee_core::referee_native!(ftPk_SpecialLw_8012765C, [R(gobj, "HSD_GObj")], i, ftPk_SpecialLw_8012765C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let pika_attr = da(fp);
@@ -170,6 +175,7 @@ pub fn ftPk_SpecialLw_8012765C(gobj: G) -> bool {
 /// `ftPk_SpecialLw_SpawnEffect`: the accessory4 callback that spawns the cloud.
 pub fn ftPk_SpecialLw_SpawnEffect(gobj: G) {
     melee_core::ct!("ftPk_SpecialLw_SpawnEffect");
+    melee_core::referee_native!(ftPk_SpecialLw_SpawnEffect, [R(gobj, "HSD_GObj")], v, ftPk_SpecialLw_SpawnEffect(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let pika_attr = da(fp);
@@ -282,6 +288,7 @@ pub fn ftPk_SpecialAirLwLoop0_Anim(gobj: G) {
 /// `ftPk_SpecialLw_ChangeMotion_Unk00` (src/melee/ft/kinds/ftPikachu/ftpikachuspeciallw.c).
 pub fn ftPk_SpecialLw_ChangeMotion_Unk00(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPk_SpecialLw_ChangeMotion_Unk00");
+    melee_core::referee_native!(ftPk_SpecialLw_ChangeMotion_Unk00, [R(gobj, "HSD_GObj")], v, ftPk_SpecialLw_ChangeMotion_Unk00(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_AirToGroundStateChange(gobj, fp, 359, 0xC4C5086u32 /* ftPk_MF_SpecialLw_Coll */);
 }
@@ -289,6 +296,7 @@ pub fn ftPk_SpecialLw_ChangeMotion_Unk00(gobj: *mut HSD_GObj) {
 /// `ftPk_SpecialLw_ChangeMotion_Unk04` (src/melee/ft/kinds/ftPikachu/ftpikachuspeciallw.c).
 pub fn ftPk_SpecialLw_ChangeMotion_Unk04(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPk_SpecialLw_ChangeMotion_Unk04");
+    melee_core::referee_native!(ftPk_SpecialLw_ChangeMotion_Unk04, [R(gobj, "HSD_GObj")], v, ftPk_SpecialLw_ChangeMotion_Unk04(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_AirToGroundStateChange(gobj, fp, 361, 0xC4C508Eu32 /* ftPk_MF_SpecialLwHit_Coll */);
 }
@@ -296,6 +304,7 @@ pub fn ftPk_SpecialLw_ChangeMotion_Unk04(gobj: *mut HSD_GObj) {
 /// `ftPk_SpecialLw_ChangeMotion_Unk06` (src/melee/ft/kinds/ftPikachu/ftpikachuspeciallw.c).
 pub fn ftPk_SpecialLw_ChangeMotion_Unk06(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPk_SpecialLw_ChangeMotion_Unk06");
+    melee_core::referee_native!(ftPk_SpecialLw_ChangeMotion_Unk06, [R(gobj, "HSD_GObj")], v, ftPk_SpecialLw_ChangeMotion_Unk06(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_AirToGroundStateChange(gobj, fp, 362, 0xC4C5086u32 /* ftPk_MF_SpecialLw_Coll */);
 }
@@ -361,6 +370,7 @@ pub fn ftPk_SpecialAirLwEnd_Phys(gobj: *mut HSD_GObj) {
 /// `ftPk_SpecialLw_ChangeMotion_Unk02` (src/melee/ft/kinds/ftPikachu/ftpikachuspeciallw.c).
 pub fn ftPk_SpecialLw_ChangeMotion_Unk02(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPk_SpecialLw_ChangeMotion_Unk02");
+    melee_core::referee_native!(ftPk_SpecialLw_ChangeMotion_Unk02, [R(gobj, "HSD_GObj")], v, ftPk_SpecialLw_ChangeMotion_Unk02(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftCommon_AirToGroundStateChange(gobj, &mut *fp, 360, 0xC4C588Eu32 /* ftPk_MF_SpecialLwHitRumble_Coll */);
@@ -460,6 +470,7 @@ pub fn ftPk_SpecialAirLwEnd_Coll(gobj: *mut HSD_GObj) {
 /// `ftPk_SpecialLw_ChangeMotion_Unk01` (src/melee/ft/kinds/ftPikachu/ftpikachuspeciallw.c).
 pub fn ftPk_SpecialLw_ChangeMotion_Unk01(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPk_SpecialLw_ChangeMotion_Unk01");
+    melee_core::referee_native!(ftPk_SpecialLw_ChangeMotion_Unk01, [R(gobj, "HSD_GObj")], v, ftPk_SpecialLw_ChangeMotion_Unk01(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftCommon_GroundToAirStateChange(gobj, &mut *fp, 363, 0xC4C5086u32 /* ftPk_MF_SpecialLw_Coll */);
@@ -470,6 +481,7 @@ pub fn ftPk_SpecialLw_ChangeMotion_Unk01(gobj: *mut HSD_GObj) {
 /// `ftPk_SpecialLw_ChangeMotion_Unk03` (src/melee/ft/kinds/ftPikachu/ftpikachuspeciallw.c).
 pub fn ftPk_SpecialLw_ChangeMotion_Unk03(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPk_SpecialLw_ChangeMotion_Unk03");
+    melee_core::referee_native!(ftPk_SpecialLw_ChangeMotion_Unk03, [R(gobj, "HSD_GObj")], v, ftPk_SpecialLw_ChangeMotion_Unk03(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftCommon_GroundToAirStateChange(gobj, &mut *fp, 364, 0xC4C588Eu32 /* ftPk_MF_SpecialLwHitRumble_Coll */);
@@ -482,6 +494,7 @@ pub fn ftPk_SpecialLw_ChangeMotion_Unk03(gobj: *mut HSD_GObj) {
 /// `ftPk_SpecialLw_ChangeMotion_Unk05` (src/melee/ft/kinds/ftPikachu/ftpikachuspeciallw.c).
 pub fn ftPk_SpecialLw_ChangeMotion_Unk05(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPk_SpecialLw_ChangeMotion_Unk05");
+    melee_core::referee_native!(ftPk_SpecialLw_ChangeMotion_Unk05, [R(gobj, "HSD_GObj")], v, ftPk_SpecialLw_ChangeMotion_Unk05(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftCommon_GroundToAirStateChange(gobj, &mut *fp, 365, 0xC4C508Eu32 /* ftPk_MF_SpecialLwHit_Coll */);
@@ -492,6 +505,7 @@ pub fn ftPk_SpecialLw_ChangeMotion_Unk05(gobj: *mut HSD_GObj) {
 /// `ftPk_SpecialLw_ChangeMotion_Unk07` (src/melee/ft/kinds/ftPikachu/ftpikachuspeciallw.c).
 pub fn ftPk_SpecialLw_ChangeMotion_Unk07(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPk_SpecialLw_ChangeMotion_Unk07");
+    melee_core::referee_native!(ftPk_SpecialLw_ChangeMotion_Unk07, [R(gobj, "HSD_GObj")], v, ftPk_SpecialLw_ChangeMotion_Unk07(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftCommon_GroundToAirStateChange(gobj, &mut *fp, 366, 0xC4C5086u32 /* ftPk_MF_SpecialLw_Coll */);
@@ -502,6 +516,7 @@ pub fn ftPk_SpecialLw_ChangeMotion_Unk07(gobj: *mut HSD_GObj) {
 /// `ftPk_SpecialLw_Enter` (src/melee/ft/kinds/ftPikachu/ftpikachuspeciallw.c).
 pub fn ftPk_SpecialLw_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPk_SpecialLw_Enter");
+    melee_core::referee_native!(ftPk_SpecialLw_Enter, [R(gobj, "HSD_GObj")], v, ftPk_SpecialLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).cmd_vars[0] = 0_u32;
@@ -519,6 +534,7 @@ pub fn ftPk_SpecialLw_Enter(gobj: *mut HSD_GObj) {
 /// `ftPk_SpecialAirLw_Enter` (src/melee/ft/kinds/ftPikachu/ftpikachuspeciallw.c).
 pub fn ftPk_SpecialAirLw_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPk_SpecialAirLw_Enter");
+    melee_core::referee_native!(ftPk_SpecialAirLw_Enter, [R(gobj, "HSD_GObj")], v, ftPk_SpecialAirLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).cmd_vars[0] = 0_u32;

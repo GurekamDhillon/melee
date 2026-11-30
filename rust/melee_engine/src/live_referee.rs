@@ -962,6 +962,13 @@ fn union_pick(rec: &str, off: u32, obj: *const u8) -> Option<&'static str> {
             crate::referee_item_vars::item_vars_record(unsafe { (*ip).kind } as i32)
         }
         "ItemSpecialAttributes" => SPECIAL_ATTRS.with_borrow(|m| m.get(&(obj as usize)).copied()),
+        // HSD_RObj.u by the reference type in the owner's flags (robj.h ROBJ_TYPE_MASK): REFTYPE_JOBJ is the constraint's
+        // joint pointer (HSD_RObjSetConstraintObj); the native layout leads with the float member (`limit`), so retail's
+        // `robj->u.jobj = o` under lb_8000C1C0 / it_802742F4 landed as a raw word once the RObj pool answered
+        "HSD_RObj_u" => {
+            let r = unsafe { obj.sub(core::mem::offset_of!(melee_types::HSD_RObj, u)) } as *const melee_types::HSD_RObj;
+            (unsafe { (*r).flags } & 0x7000_0000 == 0x1000_0000).then_some("HSD_JObj")
+        }
         "GroundVars" if unsafe { melee_world::tu::ground::stage_info.grkind } == melee_types::Gr_Kind_BigBlue => Some("grBigBlue_GroundVars"),
         // the other stages: the member the running function's Rust port names (referee_gr_views.rs, gen_gr_views.py:
         // Randall, ShyGuys, grStadium_Display, Map_GroundVars, ...), else the word mapping

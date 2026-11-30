@@ -280,7 +280,8 @@ impl Layouts {
                 (t.2)(unsafe { (o.sub(t.1) as *const i32).read_unaligned() })
             });
             // a named member that does not reach `off` (ftCommon_MotionVars_damage is 0x1C bytes) names nothing here
-            let named = m.and_then(|m| fields.iter().filter(|f| off >= f.gc && off < f.gc + f.ty.gc.max(1)).position(|f| matches!(f.ty.kind, Kind::Rec(r) if r == m)));
+            // (a pointer member is named by its pointee: HSD_RObj_u's jobj as "HSD_JObj")
+            let named = m.and_then(|m| fields.iter().filter(|f| off >= f.gc && off < f.gc + f.ty.gc.max(1)).position(|f| matches!(f.ty.kind, Kind::Rec(r) | Kind::PtrTo(r) if r == m)));
             if let Some(i) = named {
                 pick = i;
             } else if self.union_pick.is_some() {

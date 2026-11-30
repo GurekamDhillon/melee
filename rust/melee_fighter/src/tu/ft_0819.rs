@@ -56,6 +56,7 @@ fn ecb_span(f: &Fighter) -> Vec3 {
 /// `ft_80081938`: sets `dmg.x1930.xC` and copies it to `x0`.
 pub fn ft_80081938(g: G) {
     melee_core::ct!("ft_80081938");
+    melee_core::referee_native!(ft_80081938, [R(g, "HSD_GObj")], v, ft_80081938(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     f.dmg.x1930.xC = ecb_span(f);
     f.dmg.x1930.x0 = f.dmg.x1930.xC;
@@ -64,6 +65,7 @@ pub fn ft_80081938(g: G) {
 /// `ft_800819A8`: sets `dmg.x1930.x0`.
 pub fn ft_800819a8(g: G) {
     melee_core::ct!("ft_800819a8");
+    melee_core::referee_native!(ft_800819A8, [R(g, "HSD_GObj")], v, ft_800819a8(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     f.dmg.x1930.x0 = ecb_span(f);
 }
@@ -89,6 +91,7 @@ fn inline_a0(g: G) {
 /// `ft_80081A00`.
 pub fn ft_80081a00(g: G) -> bool {
     melee_core::ct!("ft_80081a00");
+    melee_core::referee_native!(ft_80081A00, [R(g, "HSD_GObj")], i, ft_80081a00(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.x2219_b1() == 0 && f.x2223_b4() == 0 {
         f.set_x2223_b5(1);

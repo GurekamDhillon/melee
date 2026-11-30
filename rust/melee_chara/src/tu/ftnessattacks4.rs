@@ -56,11 +56,13 @@ pub unsafe extern "C" fn cb_ftNs_AttackS4_OnReflect(g: *mut HSD_GObj) {
 
 pub fn ftNs_AttackS4_OnReflect(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_AttackS4_OnReflect");
+    melee_core::referee_native!(ftNs_AttackS4_OnReflect, [R(gobj, "HSD_GObj")], v, ftNs_AttackS4_OnReflect(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { ext::ft_PlaySFX(fpp(gobj), 0xE0, 0x7F, 0x40) }
 }
 
 pub fn ftNs_AttackS4_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_AttackS4_Enter");
+    melee_core::referee_native!(ftNs_AttackS4_Enter, [R(gobj, "HSD_GObj")], v, ftNs_AttackS4_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).set_allow_interrupt(0);
@@ -80,6 +82,7 @@ pub fn ftNs_AttackS4_Enter(gobj: *mut HSD_GObj) {
 /// C `bool`: true when Ness is not in the bat swing or has no bat.
 pub fn ftNs_AttackS4_CheckNessBatRemove(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftNs_AttackS4_CheckNessBatRemove");
+    melee_core::referee_native!(ftNs_AttackS4_CheckNessBatRemove, [R(gobj, "HSD_GObj")], i, ftNs_AttackS4_CheckNessBatRemove(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).motion_id as i32 != ftNs_MS_AttackS4 as i32 {
@@ -102,6 +105,7 @@ pub fn ftNs_AttackS4_ItemNessBatRemove(gobj: *mut HSD_GObj) {
 
 pub fn ftNs_AttackS4_ItemNessBatSetNULL(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_AttackS4_ItemNessBatSetNULL");
+    melee_core::referee_native!(ftNs_AttackS4_ItemNessBatSetNULL, [R(gobj, "HSD_GObj")], v, ftNs_AttackS4_ItemNessBatSetNULL(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.ns.bat_gobj.is_null() {

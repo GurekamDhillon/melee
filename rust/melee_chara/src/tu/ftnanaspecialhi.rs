@@ -43,6 +43,7 @@ const COLLIDE_CEILING_MASK: i32 = Collide_CeilingPush | Collide_CeilingHug;
 /// `ftNn_Init_801230D0` (static): glue Nana to Popo's hand while he throws her.
 pub fn ftNn_Init_801230D0(nana_gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftNn_Init_801230D0");
+    melee_core::referee_native!(ftNn_Init_801230D0, [R(nana_gobj, "HSD_GObj")], i, ftNn_Init_801230D0(nana_gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let nana_fp = fpp(nana_gobj);
         let popo_gobj = ext::Player_GetEntityAtIndex((*nana_fp).player_idx as i32, 0);
@@ -86,6 +87,7 @@ pub fn ftNn_Init_801230D0(nana_gobj: *mut HSD_GObj) -> bool {
 /// `fn_80123218` (static): the accessory4 callback; publishes Nana's hand position to Popo.
 pub fn fn_80123218(nana_gobj: *mut HSD_GObj) {
     melee_core::ct!("fn_80123218");
+    melee_core::referee_native!(fn_80123218, [R(nana_gobj, "HSD_GObj")], v, fn_80123218(nana_gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let nana_fp = fpp(nana_gobj);
         let popo_gobj = ext::Player_GetEntityAtIndex((*nana_fp).player_idx as i32, 0);
@@ -113,6 +115,7 @@ fn ftNn_Init_801232A4_inline(nana_gobj: *mut HSD_GObj) {
 
 pub fn ftNn_Init_801232A4(nana_gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNn_Init_801232A4");
+    melee_core::referee_native!(ftNn_Init_801232A4, [R(nana_gobj, "HSD_GObj")], v, ftNn_Init_801232A4(nana_gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let nana_fp = fpp(nana_gobj);
         let popo_gobj = ext::Player_GetEntityAtIndex((*nana_fp).player_idx as i32, 0);
@@ -237,6 +240,7 @@ pub fn ftPp_SpecialHi_4_Coll(gobj: *mut HSD_GObj) {
 
 pub fn ftNn_Init_801237F8(nana_gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNn_Init_801237F8");
+    melee_core::referee_native!(ftNn_Init_801237F8, [R(nana_gobj, "HSD_GObj")], v, ftNn_Init_801237F8(nana_gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let nana_fp = fpp(nana_gobj);
         let attrs = (*nana_fp).dat_attrs as *const ftIceClimberAttributes;
@@ -260,6 +264,7 @@ pub fn ftNn_Init_801237F8(nana_gobj: *mut HSD_GObj) {
 /// `ftNn_Init_801233F8` (src/melee/ft/kinds/ftNana/ftnanaspecialhi.c).
 pub fn ftNn_Init_801233F8(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNn_Init_801233F8");
+    melee_core::referee_native!(ftNn_Init_801233F8, [R(gobj, "HSD_GObj")], v, ftNn_Init_801233F8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::Fighter_ChangeMotionState(gobj, 361 /* 0x169 */, 0u32, 0.0_f32, 1.0_f32, 0.0_f32, core::ptr::null_mut());
@@ -280,6 +285,7 @@ pub fn ftPp_SpecialHi_1_Coll(gobj: *mut HSD_GObj) {
 /// `ftNn_Init_80123720` (src/melee/ft/kinds/ftNana/ftnanaspecialhi.c).
 pub fn ftNn_Init_80123720(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNn_Init_80123720");
+    melee_core::referee_native!(ftNn_Init_80123720, [R(gobj, "HSD_GObj")], v, ftNn_Init_80123720(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftCommon_8007D60C(&mut *fp);
@@ -291,6 +297,7 @@ pub fn ftNn_Init_80123720(gobj: *mut HSD_GObj) {
 /// `ftNn_Init_8012378C` (src/melee/ft/kinds/ftNana/ftnanaspecialhi.c).
 pub fn ftNn_Init_8012378C(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNn_Init_8012378C");
+    melee_core::referee_native!(ftNn_Init_8012378C, [R(gobj, "HSD_GObj")], v, ftNn_Init_8012378C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftCommon_AirToGroundStateChange(gobj, &mut *fp, 362, 0xC4C508Au32 /* ftPp_MF_SpecialHi_Coll */);

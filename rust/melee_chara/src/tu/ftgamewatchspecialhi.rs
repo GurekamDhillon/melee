@@ -115,6 +115,7 @@ pub fn rescue_spawn_y(scale: f32, y: f32) -> f32 {
 /// Create the Fire Rescue item.
 pub fn ftGw_SpecialHi_ItemRescueSetup(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialHi_ItemRescueSetup");
+    melee_core::referee_native!(ftGw_SpecialHi_ItemRescueSetup, [R(gobj, "HSD_GObj")], v, ftGw_SpecialHi_ItemRescueSetup(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let mut sp10 = Vec { x: 0.0, y: 0.0, z: 0.0 };
         let fp = fpp(gobj);
@@ -144,6 +145,7 @@ pub fn ftGw_SpecialHi_ItemRescueSetup(gobj: *mut HSD_GObj) {
 /// Check whether G&W has left Fire Rescue (true = remove the item).
 pub fn ftGw_SpecialHi_ItemCheckRescueRemove(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftGw_SpecialHi_ItemCheckRescueRemove");
+    melee_core::referee_native!(ftGw_SpecialHi_ItemCheckRescueRemove, [R(gobj, "HSD_GObj")], i, ftGw_SpecialHi_ItemCheckRescueRemove(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let msid = (*fpp(gobj)).motion_id;
         !(msid == ftGw_MS_SpecialHi as FtMotionId || msid == ftGw_MS_SpecialAirHi as FtMotionId)
@@ -165,6 +167,7 @@ pub fn ftGw_SpecialHi_ItemRescueRemove(gobj: *mut HSD_GObj) {
 /// Apply hitlag to the Fire Rescue item.
 pub fn ftGw_SpecialHi_ItemRescueEnterHitlag(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialHi_ItemRescueEnterHitlag");
+    melee_core::referee_native!(ftGw_SpecialHi_ItemRescueEnterHitlag, [R(gobj, "HSD_GObj")], v, ftGw_SpecialHi_ItemRescueEnterHitlag(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.gw.x226C_rescueGObj.is_null() {
@@ -176,6 +179,7 @@ pub fn ftGw_SpecialHi_ItemRescueEnterHitlag(gobj: *mut HSD_GObj) {
 /// Remove hitlag for the Fire Rescue item.
 pub fn ftGw_SpecialHi_ItemRescueExitHitlag(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialHi_ItemRescueExitHitlag");
+    melee_core::referee_native!(ftGw_SpecialHi_ItemRescueExitHitlag, [R(gobj, "HSD_GObj")], v, ftGw_SpecialHi_ItemRescueExitHitlag(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.gw.x226C_rescueGObj.is_null() {
@@ -187,6 +191,7 @@ pub fn ftGw_SpecialHi_ItemRescueExitHitlag(gobj: *mut HSD_GObj) {
 /// Grounded Fire Rescue Motion State handler.
 pub fn ftGw_SpecialHi_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialHi_Enter");
+    melee_core::referee_native!(ftGw_SpecialHi_Enter, [R(gobj, "HSD_GObj")], v, ftGw_SpecialHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).x74_self_accel.y = 0.0;
@@ -202,6 +207,7 @@ pub fn ftGw_SpecialHi_Enter(gobj: *mut HSD_GObj) {
 /// Aerial Fire Rescue Motion State handler.
 pub fn ftGw_SpecialAirHi_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialAirHi_Enter");
+    melee_core::referee_native!(ftGw_SpecialAirHi_Enter, [R(gobj, "HSD_GObj")], v, ftGw_SpecialAirHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_8007D60C(&mut *fp);
@@ -319,6 +325,7 @@ pub fn ftGw_SpecialAirHi_Phys(gobj: *mut HSD_GObj) {
 /// `ftGw_SpecialHi_ItemRescueSetNULL` (src/melee/ft/kinds/ftGameWatch/ftgamewatchspecialhi.c).
 pub fn ftGw_SpecialHi_ItemRescueSetNULL(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialHi_ItemRescueSetNULL");
+    melee_core::referee_native!(ftGw_SpecialHi_ItemRescueSetNULL, [R(gobj, "HSD_GObj")], v, ftGw_SpecialHi_ItemRescueSetNULL(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).u.gw.x226C_rescueGObj = core::mem::zeroed(); /* NULL */

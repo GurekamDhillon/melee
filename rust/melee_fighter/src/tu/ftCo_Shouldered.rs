@@ -67,6 +67,7 @@ pub unsafe extern "C" fn ftCo_800DB464_cb(g: G) {
 
 pub fn ftCo_8009C5A4(g: G, msid: i32) {
     melee_core::ct!("ftCo_8009C5A4");
+    melee_core::referee_native!(ftCo_8009C5A4, [R(g, "HSD_GObj"), I(msid)], v, ftCo_8009C5A4(g, msid)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.motion_id as i32 != msid || msid != ftCo_MS_ShoulderedWait as i32 {
         let flags = if f.x2222_b6() != 0 { Ft_MF_FreezeState } else { Ft_MF_None };
@@ -79,6 +80,7 @@ pub fn ftCo_8009C5A4(g: G, msid: i32) {
 
 pub fn ftCo_8009C640(g: G, msid: i32) {
     melee_core::ct!("ftCo_8009C640");
+    melee_core::referee_native!(ftCo_8009C640, [R(g, "HSD_GObj"), I(msid)], v, ftCo_8009C640(g, msid)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let c = cd();
     // `(int) (percent * x4A0 + x4A4)`: one fused site (fmadds), saturating conversion.
@@ -125,6 +127,7 @@ fn release_hit(victim_g: G, victim: *mut Fighter, attacker: *mut Fighter, c1: G,
 /// static `ftCo_8009C744`.
 pub fn ftCo_8009C744(g: G) {
     melee_core::ct!("ftCo_8009C744");
+    melee_core::referee_native!(ftCo_8009C744, [R(g, "HSD_GObj")], v, ftCo_8009C744(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g) as *mut Fighter;
     unsafe {
         let vic_gobj = (*f).victim_gobj;

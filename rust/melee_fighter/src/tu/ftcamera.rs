@@ -38,6 +38,7 @@ fn fp<'a>(g: *mut HSD_GObj) -> &'a mut Fighter {
 /// `ftCamera_80076018`: scale both vectors by `mul`.
 pub fn ftcamera_80076018(inp: &UnkFloat6_Camera, out: &mut UnkFloat6_Camera, mul: f32) {
     melee_core::ct!("ftcamera_80076018");
+    melee_core::referee_native!(ftCamera_80076018, [R(inp as *const _ as *mut u8, "UnkFloat6_Camera"), R(out as *const _ as *mut u8, "UnkFloat6_Camera"), F(mul)], v, ftcamera_80076018(inp, out, mul)); // referee: entry hook (gen_entry_hooks.py)
     out.x0.x = inp.x0.x * mul;
     out.x0.y = inp.x0.y * mul;
     out.x0.z = inp.x0.z * mul;
@@ -62,6 +63,7 @@ fn set_h(cb: &mut CmSubject, s: &UnkFloat6_Camera, facing: f32) {
 /// `ftCamera_80076064`: initialise the camera box from the fighter's position (snap).
 pub fn ftcamera_80076064(fp: &mut Fighter) {
     melee_core::ct!("ftcamera_80076064");
+    melee_core::referee_native!(ftCamera_80076064, [R(fp as *const _ as *mut u8, "Fighter")], v, ftcamera_80076064(fp)); // referee: entry hook (gen_entry_hooks.py)
     let cb = unsafe { &mut *fp.x890_cameraBox };
     let mut sp: UnkFloat6_Camera = unsafe { core::mem::zeroed() };
     ftcamera_80076018(unsafe { &*(*fp.ft_data).x3C }, &mut sp, fp.x34_scale.y);
@@ -96,6 +98,7 @@ pub fn ftcamera_update_camera_box(gobj: *mut HSD_GObj) {
 /// `ftCamera_800762F4`: refresh only the bone position.
 pub fn ftcamera_800762f4(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftcamera_800762f4");
+    melee_core::referee_native!(ftCamera_800762F4, [R(gobj, "HSD_GObj")], v, ftcamera_800762f4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(gobj);
     crate::ftlib::ftlib_getcamerabonepos(gobj, unsafe { &mut (*f.x890_cameraBox).bone_pos });
 }
@@ -103,6 +106,7 @@ pub fn ftcamera_800762f4(gobj: *mut HSD_GObj) {
 /// `ftCamera_80076320`: camera box pinned to the blast-zone top (Star KO / Screen KO).
 pub fn ftcamera_80076320(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftcamera_80076320");
+    melee_core::referee_native!(ftCamera_80076320, [R(gobj, "HSD_GObj")], v, ftcamera_80076320(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let cb = unsafe { &mut *fp(gobj).x890_cameraBox };
     ftcamera_update_camera_box(gobj);
     let mut center = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
@@ -117,12 +121,28 @@ pub fn ftcamera_80076320(gobj: *mut HSD_GObj) {
 // ---- C names (the bodies above are the oracle-checked ports; tests/tu_ftcamera.rs calls these)
 
 /// `ftCamera_80076018`.
-pub fn ftCamera_80076018(inp: &UnkFloat6_Camera, out: &mut UnkFloat6_Camera, mul: f32) { melee_core::ct!("ftCamera_80076018"); ftcamera_80076018(inp, out, mul) }
+pub fn ftCamera_80076018(inp: &UnkFloat6_Camera, out: &mut UnkFloat6_Camera, mul: f32) {
+    melee_core::ct!("ftCamera_80076018");
+    melee_core::referee_native!(ftCamera_80076018, [R(inp as *const _ as *mut u8, "UnkFloat6_Camera"), R(out as *const _ as *mut u8, "UnkFloat6_Camera"), F(mul)], v, ftCamera_80076018(inp, out, mul)); // referee: entry hook (gen_entry_hooks.py)
+    ftcamera_80076018(inp, out, mul)
+}
 /// `ftCamera_80076064`.
-pub fn ftCamera_80076064(fp: &mut Fighter) { melee_core::ct!("ftCamera_80076064"); ftcamera_80076064(fp) }
+pub fn ftCamera_80076064(fp: &mut Fighter) {
+    melee_core::ct!("ftCamera_80076064");
+    melee_core::referee_native!(ftCamera_80076064, [R(fp as *const _ as *mut u8, "Fighter")], v, ftCamera_80076064(fp)); // referee: entry hook (gen_entry_hooks.py)
+    ftcamera_80076064(fp)
+}
 /// `ftCamera_UpdateCameraBox` (Fighter_UpdateCameraBox).
 pub fn ftCamera_UpdateCameraBox(gobj: *mut HSD_GObj) { melee_core::ct!("ftCamera_UpdateCameraBox"); ftcamera_update_camera_box(gobj) }
 /// `ftCamera_800762F4`.
-pub fn ftCamera_800762F4(gobj: *mut HSD_GObj) { melee_core::ct!("ftCamera_800762F4"); ftcamera_800762f4(gobj) }
+pub fn ftCamera_800762F4(gobj: *mut HSD_GObj) {
+    melee_core::ct!("ftCamera_800762F4");
+    melee_core::referee_native!(ftCamera_800762F4, [R(gobj, "HSD_GObj")], v, ftCamera_800762F4(gobj)); // referee: entry hook (gen_entry_hooks.py)
+    ftcamera_800762f4(gobj)
+}
 /// `ftCamera_80076320`.
-pub fn ftCamera_80076320(gobj: *mut HSD_GObj) { melee_core::ct!("ftCamera_80076320"); ftcamera_80076320(gobj) }
+pub fn ftCamera_80076320(gobj: *mut HSD_GObj) {
+    melee_core::ct!("ftCamera_80076320");
+    melee_core::referee_native!(ftCamera_80076320, [R(gobj, "HSD_GObj")], v, ftCamera_80076320(gobj)); // referee: entry hook (gen_entry_hooks.py)
+    ftcamera_80076320(gobj)
+}

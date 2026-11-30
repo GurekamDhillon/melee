@@ -91,6 +91,7 @@ unsafe fn spawn_start_effect(gobj: *mut HSD_GObj, fp: *mut Fighter) {
 
 pub fn ftCa_SpecialS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftCa_SpecialS_Enter");
+    melee_core::referee_native!(ftCa_SpecialS_Enter, [R(gobj, "HSD_GObj")], v, ftCa_SpecialS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         resetCmdVarsGround(gobj);
@@ -125,6 +126,7 @@ pub fn setupAirStart(gobj: *mut HSD_GObj) {
 
 pub fn ftCa_SpecialAirS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftCa_SpecialAirS_Enter");
+    melee_core::referee_native!(ftCa_SpecialAirS_Enter, [R(gobj, "HSD_GObj")], v, ftCa_SpecialAirS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         setupAirStart(gobj);
@@ -159,6 +161,7 @@ unsafe fn on_detect_by_motion(gobj: *mut HSD_GObj, fp: *mut Fighter) {
 
 pub fn ftCa_SpecialS_OnDetect(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftCa_SpecialS_OnDetect");
+    melee_core::referee_native!(ftCa_SpecialS_OnDetect, [R(gobj, "HSD_GObj")], v, ftCa_SpecialS_OnDetect(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).cmd_vars[0] != 0 {

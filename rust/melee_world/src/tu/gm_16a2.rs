@@ -12,6 +12,7 @@ use crate::gm::{lbl_8046B488, lbl_8046B668};
 /// `gm_1601_GetUnkData`.
 pub unsafe fn gm_1601_GetUnkData() -> *mut lbl_8046B488_t {
     melee_core::ct!("gm_1601_GetUnkData");
+    melee_core::referee_native!(gm_1601_GetUnkData, [], v, gm_1601_GetUnkData()); // referee: entry hook (gen_entry_hooks.py)
     addr_of_mut!(lbl_8046B488)
 }
 

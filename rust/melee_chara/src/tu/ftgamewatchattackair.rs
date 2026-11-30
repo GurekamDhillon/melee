@@ -206,6 +206,7 @@ unsafe fn set_item_callbacks(fp: *mut Fighter) {
 /// Create the Parachute item.
 pub fn ftGw_AttackAirN_ItemParachuteSetup(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_AttackAirN_ItemParachuteSetup");
+    melee_core::referee_native!(ftGw_AttackAirN_ItemParachuteSetup, [R(gobj, "HSD_GObj")], v, ftGw_AttackAirN_ItemParachuteSetup(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let mut sp10 = Vec { x: 0.0, y: 0.0, z: 0.0 };
         let fp = fpp(gobj);
@@ -225,6 +226,7 @@ pub fn ftGw_AttackAirN_ItemParachuteSetup(gobj: *mut HSD_GObj) {
 /// Parachute accessory callback: landing lag.
 pub fn ftGw_AttackAirN_ItemParachuteOnLand(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_AttackAirN_ItemParachuteOnLand");
+    melee_core::referee_native!(ftGw_AttackAirN_ItemParachuteOnLand, [R(gobj, "HSD_GObj")], v, ftGw_AttackAirN_ItemParachuteOnLand(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.gw.x2258_parachuteGObj.is_null() {
@@ -241,6 +243,7 @@ pub fn ftGw_AttackAirN_ItemParachuteOnLand(gobj: *mut HSD_GObj) {
 /// Parachute item flag update on land + clear pointers.
 pub fn ftGw_AttackAirN_ItemParachuteSetFlag(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_AttackAirN_ItemParachuteSetFlag");
+    melee_core::referee_native!(ftGw_AttackAirN_ItemParachuteSetFlag, [R(gobj, "HSD_GObj")], v, ftGw_AttackAirN_ItemParachuteSetFlag(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         ftGw_AttackAirN_ExitItemHitlag(gobj);
@@ -265,6 +268,7 @@ pub fn ftGw_AttackAirN_ItemParachuteRemove(gobj: *mut HSD_GObj) {
 /// Create the Turtle item.
 pub fn ftGw_AttackAirN_ItemTurtleSetup(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_AttackAirN_ItemTurtleSetup");
+    melee_core::referee_native!(ftGw_AttackAirN_ItemTurtleSetup, [R(gobj, "HSD_GObj")], v, ftGw_AttackAirN_ItemTurtleSetup(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let mut sp10 = Vec { x: 0.0, y: 0.0, z: 0.0 };
         let fp = fpp(gobj);
@@ -285,6 +289,7 @@ pub fn ftGw_AttackAirN_ItemTurtleSetup(gobj: *mut HSD_GObj) {
 /// (the C notes a deliberate mismatch to keep the item animation from freezing).
 pub fn ftGw_AttackAirN_ItemTurtleOnLand(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_AttackAirN_ItemTurtleOnLand");
+    melee_core::referee_native!(ftGw_AttackAirN_ItemTurtleOnLand, [R(gobj, "HSD_GObj")], v, ftGw_AttackAirN_ItemTurtleOnLand(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.gw.x225C_turtleGObj.is_null() {
@@ -301,6 +306,7 @@ pub fn ftGw_AttackAirN_ItemTurtleOnLand(gobj: *mut HSD_GObj) {
 /// Turtle item flag update on land + clear pointers.
 pub fn ftGw_AttackAirN_ItemTurtleSetFlag(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_AttackAirN_ItemTurtleSetFlag");
+    melee_core::referee_native!(ftGw_AttackAirN_ItemTurtleSetFlag, [R(gobj, "HSD_GObj")], v, ftGw_AttackAirN_ItemTurtleSetFlag(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         ftGw_AttackAirN_ExitItemHitlag(gobj);
@@ -325,6 +331,7 @@ pub fn ftGw_AttackAirN_ItemTurtleRemove(gobj: *mut HSD_GObj) {
 /// Create the Sparky item.
 pub fn ftGw_AttackAirN_ItemSparkySetup(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_AttackAirN_ItemSparkySetup");
+    melee_core::referee_native!(ftGw_AttackAirN_ItemSparkySetup, [R(gobj, "HSD_GObj")], v, ftGw_AttackAirN_ItemSparkySetup(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let mut sp10 = Vec { x: 0.0, y: 0.0, z: 0.0 };
         let fp = fpp(gobj);
@@ -344,6 +351,7 @@ pub fn ftGw_AttackAirN_ItemSparkySetup(gobj: *mut HSD_GObj) {
 /// Sparky accessory callback: landing lag.
 pub fn ftGw_AttackAirN_ItemSparkyOnLand(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_AttackAirN_ItemSparkyOnLand");
+    melee_core::referee_native!(ftGw_AttackAirN_ItemSparkyOnLand, [R(gobj, "HSD_GObj")], v, ftGw_AttackAirN_ItemSparkyOnLand(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.gw.x2260_sparkyGObj.is_null() {
@@ -360,6 +368,7 @@ pub fn ftGw_AttackAirN_ItemSparkyOnLand(gobj: *mut HSD_GObj) {
 /// Sparky item flag update on land + clear pointers.
 pub fn ftGw_AttackAirN_ItemSparkySetFlag(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_AttackAirN_ItemSparkySetFlag");
+    melee_core::referee_native!(ftGw_AttackAirN_ItemSparkySetFlag, [R(gobj, "HSD_GObj")], v, ftGw_AttackAirN_ItemSparkySetFlag(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         ftGw_AttackAirN_ExitItemHitlag(gobj);
@@ -384,6 +393,7 @@ pub fn ftGw_AttackAirN_ItemSparkyRemove(gobj: *mut HSD_GObj) {
 /// Apply hitlag for the available aerial items.
 pub fn ftGw_AttackAirN_EnterItemHitlag(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_AttackAirN_EnterItemHitlag");
+    melee_core::referee_native!(ftGw_AttackAirN_EnterItemHitlag, [R(gobj, "HSD_GObj")], v, ftGw_AttackAirN_EnterItemHitlag(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.gw.x2258_parachuteGObj.is_null() {
@@ -401,6 +411,7 @@ pub fn ftGw_AttackAirN_EnterItemHitlag(gobj: *mut HSD_GObj) {
 /// Remove hitlag for the available aerial items (static in the C).
 pub fn ftGw_AttackAirN_ExitItemHitlag(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_AttackAirN_ExitItemHitlag");
+    melee_core::referee_native!(ftGw_AttackAirN_ExitItemHitlag, [R(gobj, "HSD_GObj")], v, ftGw_AttackAirN_ExitItemHitlag(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.gw.x2258_parachuteGObj.is_null() {
@@ -418,6 +429,7 @@ pub fn ftGw_AttackAirN_ExitItemHitlag(gobj: *mut HSD_GObj) {
 /// Decide G&W's aerial attack motion state from the C stick.
 pub fn ftGw_AttackAirN_DecideAction(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_AttackAirN_DecideAction");
+    melee_core::referee_native!(ftGw_AttackAirN_DecideAction, [R(gobj, "HSD_GObj")], v, ftGw_AttackAirN_DecideAction(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let msid = aa::ftCo_AttackAir_GetMsidFromCStick(&*fpp(gobj));
         match msid {
@@ -434,6 +446,7 @@ pub fn ftGw_AttackAirN_DecideAction(gobj: *mut HSD_GObj) {
 /// Neutral aerial Action State handler.
 pub fn ftGw_AttackAirN_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_AttackAirN_Enter");
+    melee_core::referee_native!(ftGw_AttackAirN_Enter, [R(gobj, "HSD_GObj")], v, ftGw_AttackAirN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         aa::ftCo_AttackAir_EnterFromMsid(gobj, ftGw_MS_AttackAirN as i32);
@@ -478,12 +491,14 @@ unsafe fn landing_enter(gobj: *mut HSD_GObj, init: fn(*mut HSD_GObj), on_land: u
 /// Neutral aerial landing think.
 pub fn ftGw_LandingAirN_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_LandingAirN_Enter");
+    melee_core::referee_native!(ftGw_LandingAirN_Enter, [R(gobj, "HSD_GObj")], v, ftGw_LandingAirN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { landing_enter(gobj, ftGw_LandingAirN_Init, cb_ftGw_AttackAirN_ItemParachuteOnLand) }
 }
 
 /// Back aerial Action State handler.
 pub fn ftGw_AttackAirB_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_AttackAirB_Enter");
+    melee_core::referee_native!(ftGw_AttackAirB_Enter, [R(gobj, "HSD_GObj")], v, ftGw_AttackAirB_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         aa::ftCo_AttackAir_EnterFromMsid(gobj, ftGw_MS_AttackAirB as i32);
@@ -506,12 +521,14 @@ pub fn ftGw_AttackAirB_IASA(gobj: *mut HSD_GObj) {
 /// Back aerial landing think.
 pub fn ftGw_LandingAirB_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_LandingAirB_Enter");
+    melee_core::referee_native!(ftGw_LandingAirB_Enter, [R(gobj, "HSD_GObj")], v, ftGw_LandingAirB_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { landing_enter(gobj, ftGw_LandingAirB_Init, cb_ftGw_AttackAirN_ItemTurtleOnLand) }
 }
 
 /// Up aerial Motion State handler.
 pub fn ftGw_AttackAirHi_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_AttackAirHi_Enter");
+    melee_core::referee_native!(ftGw_AttackAirHi_Enter, [R(gobj, "HSD_GObj")], v, ftGw_AttackAirHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         aa::ftCo_AttackAir_EnterFromMsid(gobj, ftGw_MS_AttackAirHi as i32);
@@ -534,12 +551,14 @@ pub fn ftGw_AttackAirHi_IASA(gobj: *mut HSD_GObj) {
 /// Up aerial landing think.
 pub fn ftGw_LandingAirHi_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_LandingAirHi_Enter");
+    melee_core::referee_native!(ftGw_LandingAirHi_Enter, [R(gobj, "HSD_GObj")], v, ftGw_LandingAirHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { landing_enter(gobj, ftGw_LandingAirHi_Init, cb_ftGw_AttackAirN_ItemSparkyOnLand) }
 }
 
 /// Neutral aerial landing prefunction (static in the C).
 pub fn ftGw_LandingAirN_Init(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_LandingAirN_Init");
+    melee_core::referee_native!(ftGw_LandingAirN_Init, [R(gobj, "HSD_GObj")], v, ftGw_LandingAirN_Init(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         landair::ftCo_LandingAir_EnterWithMsidLag(gobj, ftGw_MS_LandingAirN as i32, (*fp).co_attrs.landingairn_lag);
@@ -582,6 +601,7 @@ pub fn ftGw_LandingAirN_Coll(gobj: *mut HSD_GObj) {
 /// Back aerial landing prefunction.
 pub fn ftGw_LandingAirB_Init(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_LandingAirB_Init");
+    melee_core::referee_native!(ftGw_LandingAirB_Init, [R(gobj, "HSD_GObj")], v, ftGw_LandingAirB_Init(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         landair::ftCo_LandingAir_EnterWithMsidLag(gobj, ftGw_MS_LandingAirB as i32, (*fp).co_attrs.landingairb_lag);
@@ -615,6 +635,7 @@ pub fn ftGw_LandingAirB_Coll(gobj: *mut HSD_GObj) {
 /// Up aerial landing prefunction. Erroneously uses the back aerial's landing lag (as the C).
 pub fn ftGw_LandingAirHi_Init(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_LandingAirHi_Init");
+    melee_core::referee_native!(ftGw_LandingAirHi_Init, [R(gobj, "HSD_GObj")], v, ftGw_LandingAirHi_Init(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         landair::ftCo_LandingAir_EnterWithMsidLag(gobj, ftGw_MS_LandingAirHi as i32, (*fp).co_attrs.landingairb_lag);
@@ -648,18 +669,21 @@ pub fn ftGw_LandingAirHi_Coll(gobj: *mut HSD_GObj) {
 // ---- folded from chars (consolidation step 20/21) ----
 pub fn ftGw_AttackAirN_ItemCheckParachuteRemove(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftGw_AttackAirN_ItemCheckParachuteRemove");
+    melee_core::referee_native!(ftGw_AttackAirN_ItemCheckParachuteRemove, [R(gobj, "HSD_GObj")], i, ftGw_AttackAirN_ItemCheckParachuteRemove(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &*((*gobj).user_data as *const Fighter) };
     crate::chars::ftGameWatch::outside(fp, ftGw_MS_AttackAirN as u32, ftGw_MS_LandingAirN as u32)
 }
 
 pub fn ftGw_AttackAirN_ItemCheckSparkyRemove(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftGw_AttackAirN_ItemCheckSparkyRemove");
+    melee_core::referee_native!(ftGw_AttackAirN_ItemCheckSparkyRemove, [R(gobj, "HSD_GObj")], i, ftGw_AttackAirN_ItemCheckSparkyRemove(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &*((*gobj).user_data as *const Fighter) };
     crate::chars::ftGameWatch::outside(fp, ftGw_MS_AttackAirHi as u32, ftGw_MS_LandingAirHi as u32)
 }
 
 pub fn ftGw_AttackAirN_ItemCheckTurtleRemove(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftGw_AttackAirN_ItemCheckTurtleRemove");
+    melee_core::referee_native!(ftGw_AttackAirN_ItemCheckTurtleRemove, [R(gobj, "HSD_GObj")], i, ftGw_AttackAirN_ItemCheckTurtleRemove(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &*((*gobj).user_data as *const Fighter) };
     crate::chars::ftGameWatch::outside(fp, ftGw_MS_AttackAirB as u32, ftGw_MS_LandingAirB as u32)
 }

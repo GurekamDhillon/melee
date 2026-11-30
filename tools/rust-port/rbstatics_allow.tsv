@@ -31,6 +31,7 @@ melee_engine/src/dat_custom.rs	thread_local PREP_RESOLVED	as PREP_LOADING
 melee_engine/src/dat_custom.rs	thread_local IMAGE_RELATIVE	a recorded decode's word list (recheap::paused, off the recording), taken at its end
 melee_engine/src/gxbridge.rs	thread_local BUF	readable()'s scratch buffer: grown under SysScope (system heap, Nov 29: it grew in the arena from the render pass before); the sim never reads it
 melee_engine/src/live_referee.rs	thread_local SEEN	referee feature only: a log de-dup; every referee entry point runs under SysScope (system heap)
+melee_engine/src/live_referee.rs	thread_local SPECIAL_ATTRS	referee feature only: the live items' special-attribute map, rebuilt by each referee sync under SysScope (system heap); the sim never reads it
 melee_engine/src/logq.rs	thread_local WORKER	the log queue's worker-thread flag, no heap
 melee_engine/src/mex_guest.rs	thread_local WALK_CB	a callback trampoline's target: set and restored around one call, no heap
 melee_engine/src/recheap.rs	thread_local CUR	the current decode recording: set and cleared inside one decode, no heap

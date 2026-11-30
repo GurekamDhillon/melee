@@ -2238,7 +2238,13 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
     s.space.void_pointee = Some(void_pointee);
     s.space.raw_pointee = Some(raw_pointee);
     s.space.add_bytes(STACK_BASE, vec![0; STACK_SIZE as usize]);
+    // the sync table calls hooked engine functions (Ground_GetMapGObj for Big Blue's car manager): their hooks stay off
+    // while it runs. Before, each such call opened a nested pre (no check is open yet), whose sync called it again, up
+    // to MELEE_REFEREE_MAX levels deep: a stack overflow (SIGSEGV) at the first stage proc check of every replay with
+    // the rust-port 64f05c600 build
+    IN_NATIVE.store(true, core::sync::atomic::Ordering::Relaxed);
     unsafe { sync(s) };
+    IN_NATIVE.store(false, core::sync::atomic::Ordering::Relaxed);
     s.scratch.clear();
     let site = ALLOC_SITES.contains(&name);
     // STANDINS of this check: entry address -> (callee, what retail gets back)

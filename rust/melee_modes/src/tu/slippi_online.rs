@@ -164,7 +164,7 @@ static mut CODE: [u8; CODE_MAX] = [0; CODE_MAX];
 static mut CODE_LEN: usize = 0;
 /// The confirmed code (Direct's search target), once.
 /// (Host-read, off the image, no heap: `slippi_css::HostCell`.)
-pub(super) static CODE_DONE: super::slippi_css::HostCell<Option<super::slippi_css::Text<32>>> = super::slippi_css::HostCell::new(|| None);
+pub(super) static CODE_DONE: super::slippi_css::HostCell<Option<super::slippi_css::Text<32>>> = super::slippi_css::HostCell::new(&melee_hoststate::DIRECT_CODE, || None);
 /// Hero's name field holds 8 characters (tag, '#', digits).
 pub const CODE_MAX: usize = 8;
 

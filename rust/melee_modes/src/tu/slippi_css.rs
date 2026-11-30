@@ -154,35 +154,48 @@ impl<const N: usize> core::fmt::Display for Text<N> {
     }
 }
 
-/// A host-shared value kept off the executable's image: the static holds only a pointer, set once (by
-/// [`init_host_cells`] at process start, before any match), to a `Mutex<T>` in a block of its own. Why: this crate's
-/// statics are game state, and a rollback load rewinds every byte of them (`melee_engine::snapmask`); a plain
-/// `static X: Mutex<T>` that a host thread writes during a match (a late session thread) would be rewound under it:
-/// any heap header in `T` back to a freed buffer (a double free), and the lock word back to "held" if a snapshot met
-/// the lock taken (a hang at the next use). Rewinding the pointer gives the same pointer back. `T` holds no heap
-/// memory (its text is [`Text`]), so where the block's own allocation happened does not matter either.
-/// (`melee_engine::arena::SysStatic` is the host crates' form of this; this crate cannot depend on the engine.)
+/// A host-shared value kept off the rollback image. The `HostCell` static itself is immutable (a reference to its
+/// slot and an init fn, never written, so nothing of it is in a snapshot). The slot is an `AtomicPtr` in
+/// `melee_hoststate`, a host crate that snapmask leaves out of every snapshot. It points to a `Mutex<T>` allocated
+/// straight from the system allocator (`std::alloc::System`, never the game arena, whatever thread or scope makes
+/// it). Why: this crate's statics are game state, and a rollback load rewinds every byte of them
+/// (`melee_engine::snapmask`). A `static X: Mutex<T>` a host thread writes during a match (a late session thread)
+/// would be rewound under it: a heap header in `T` back to a freed buffer (a double free), the lock word back to
+/// "held" (a hang), and the load's plain copy would race the host's atomics (round 3 reviews). `T` holds no heap
+/// memory of its own (its text is [`Text`]). The block is made once per process and never freed.
+/// (`melee_engine::arena::SysStatic` is the host crates' form; this crate cannot depend on the engine.)
 pub struct HostCell<T: 'static> {
-    p: core::sync::atomic::AtomicPtr<std::sync::Mutex<T>>,
+    slot: &'static core::sync::atomic::AtomicPtr<()>,
     init: fn() -> T,
 }
 impl<T: 'static> HostCell<T> {
-    pub const fn new(init: fn() -> T) -> Self {
-        HostCell { p: core::sync::atomic::AtomicPtr::new(core::ptr::null_mut()), init }
+    pub const fn new(slot: &'static core::sync::atomic::AtomicPtr<()>, init: fn() -> T) -> Self {
+        HostCell { slot, init }
     }
     pub(super) fn cell(&self) -> &'static std::sync::Mutex<T> {
-        let p = self.p.load(Ordering::Acquire);
+        use std::alloc::{GlobalAlloc, Layout, System};
+        let p = self.slot.load(Ordering::Acquire) as *mut std::sync::Mutex<T>;
         if !p.is_null() {
             return unsafe { &*p };
         }
-        let b = std::boxed::Box::into_raw(std::boxed::Box::new(std::sync::Mutex::new((self.init)())));
-        match self.p.compare_exchange(core::ptr::null_mut(), b, Ordering::AcqRel, Ordering::Acquire) {
+        let layout = Layout::new::<std::sync::Mutex<T>>();
+        let b = unsafe { System.alloc(layout) } as *mut std::sync::Mutex<T>;
+        assert!(!b.is_null(), "host cell: out of memory");
+        unsafe { b.write(std::sync::Mutex::new((self.init)())) };
+        match self.slot.compare_exchange(core::ptr::null_mut(), b as *mut (), Ordering::AcqRel, Ordering::Acquire) {
             Ok(_) => unsafe { &*b },
             Err(other) => {
-                drop(unsafe { std::boxed::Box::from_raw(b) });
-                unsafe { &*other }
+                unsafe {
+                    core::ptr::drop_in_place(b);
+                    System.dealloc(b as *mut u8, layout);
+                }
+                unsafe { &*(other as *const std::sync::Mutex<T>) }
             }
         }
+    }
+    /// The slot this cell's pointer lives in (tests).
+    pub fn slot(&self) -> *const core::sync::atomic::AtomicPtr<()> {
+        self.slot
     }
     pub fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
         let mut g = self.cell().lock().unwrap_or_else(|e| e.into_inner());
@@ -190,15 +203,16 @@ impl<T: 'static> HostCell<T> {
     }
 }
 
-/// At process start (the host's `main`, before the first match): the select's shared state is made now, off the
-/// image, so no rollback base can ever hold its pointer unset.
+/// On every entry path (the host's `main_inner`, and `play::play`, which the core v1 host enters directly), before
+/// the first match: the select's shared cells are made now. A later first use is safe too (the slot is off the image
+/// and the block on the system heap); this keeps the allocation out of a match's first ticks.
 pub fn init_host_cells() {
     ONLINE.cell();
     USER.cell();
     super::slippi_online::CODE_DONE.cell();
 }
 
-pub static ONLINE: HostCell<Online> = HostCell::new(|| Online {
+pub static ONLINE: HostCell<Online> = HostCell::new(&melee_hoststate::SELECT_ONLINE, || Online {
     mode: -1,
     conn: CONN_IDLE,
     search_code: Text::new(),
@@ -232,7 +246,8 @@ pub fn with<R>(f: impl FnOnce(&mut Online) -> R) -> R {
 /// thread working for an older number is cancelled (`cancelled`) and leaves the state alone (`go_idle_if`), so a
 /// cancel followed at once by a new search (B and back in, or Z then Start) can never be lost to the new search's
 /// fresh state (Nov 29 reviews).
-static SESSION: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+// (In `melee_hoststate`: host threads read it at any time, so it is never in a rollback snapshot.)
+use melee_hoststate::SELECT_SESSION as SESSION;
 pub fn session() -> u64 {
     SESSION.load(Ordering::SeqCst)
 }
@@ -245,7 +260,8 @@ pub fn cancelled(sess: u64) -> bool {
 }
 /// Rollback games alive in this process (`RollbackLive` guards: one per `play_net::ModesGame`, made before its
 /// first snapshot and dropped after its last load). While one is, no host thread writes the select's state.
-static ROLLBACK_LIVE: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+// (In `melee_hoststate`, off the image: a load never rewinds it.)
+use melee_hoststate::ROLLBACK_LIVE;
 /// A rollback game is alive: held for its whole life by the game that takes snapshots (`play_net::ModesGame`).
 pub struct RollbackLive(());
 pub fn rollback_live() -> RollbackLive {
@@ -697,7 +713,7 @@ static mut SHOWN: [String; LINES] = [const { String::new() }; LINES];
 /// The signed-in player (Hero `mu_slippi_user_name` / `mu_slippi_user_code`): the name and connect code of the login
 /// the session searches with. Shown on the select, never written to the log.
 /// (Off the image, no heap: [`HostCell`].)
-static USER: HostCell<(Text<64>, Text<32>)> = HostCell::new(|| (Text::new(), Text::new()));
+static USER: HostCell<(Text<64>, Text<32>)> = HostCell::new(&melee_hoststate::SELECT_USER, || (Text::new(), Text::new()));
 pub fn set_user(name: &str, code: &str) {
     USER.with(|u| *u = (name.into(), code.into()));
 }
@@ -1061,6 +1077,10 @@ mod tests {
         assert!(t.is_empty());
         assert!(!core::mem::needs_drop::<Online>(), "Online owns no heap memory");
         assert!(!core::mem::needs_drop::<(Text<64>, Text<32>)>());
+        // the cells' pointers live in the host crate (never in a snapshot), not in this crate's statics
+        assert_eq!(ONLINE.slot(), &melee_hoststate::SELECT_ONLINE as *const _);
+        assert_eq!(USER.slot(), &melee_hoststate::SELECT_USER as *const _);
+        assert_eq!(super::super::slippi_online::CODE_DONE.slot(), &melee_hoststate::DIRECT_CODE as *const _);
         init_host_cells();
         let p = ONLINE.cell() as *const _;
         with(|o| o.opp_code = "CCCC#003".into());

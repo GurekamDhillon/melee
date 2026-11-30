@@ -15,6 +15,9 @@ use melee_types::{
 /// `GObj_InitUserData`.
 pub unsafe fn GObj_InitUserData(gobj: *mut HSD_GObj, kind: u8, remove_func: Option<unsafe extern "C" fn(*mut c_void)>, data: *mut c_void) {
     melee_core::ct!("GObj_InitUserData");
+    // the boundary of the Ground_GetStageGObj / Fighter_Create checks (Slippi's Init Stage / Player Data run before it);
+    // the remove callback is not compared ("skip": retail names a guest address)
+    melee_core::referee_boundary!(GObj_InitUserData, [R(gobj, "HSD_GObj"), I(kind), R(remove_func.map_or(0, |f| f as usize), "skip"), R(data, "void")]);
     hsd_assert!("gobjuserdata.c", 40, (*gobj).user_data_kind == HSD_GOBJ_USER_DATA_NONE);
     (*gobj).user_data_kind = kind;
     (*gobj).user_data = data;

@@ -3199,6 +3199,8 @@ pub unsafe extern "C" fn Ground_801C3F20(arg0: *mut HSD_JObj) -> f32 {
 pub unsafe extern "C" fn Ground_801C3FA4(gobj: *mut HSD_GObj, depth: i32) -> *mut HSD_JObj {
     core::hint::black_box(0x31C74D0Cu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_801C3FA4");
+    // the boundary of the grKongo_801D69B0 check (Slippi's Reset Kongo Log Bridge runs before the first call)
+    melee_core::referee_boundary!(Ground_801C3FA4, [R(gobj, "HSD_GObj"), I(depth)]);
     melee_core::referee_native!(Ground_801C3FA4, [R(gobj, "HSD_GObj"), I(depth)], p, Ground_801C3FA4(gobj, depth)); // referee: entry hook (gen_entry_hooks.py)
     let mut depth = depth;
     let mut jobj = (*gobj).hsd_obj as *mut HSD_JObj;
@@ -3787,6 +3789,8 @@ pub unsafe extern "C" fn Ground_801C49B4() -> *mut *mut LightList {
 pub unsafe extern "C" fn Ground_GetYakumonoParam() -> *mut c_void {
     core::hint::black_box(0x32B3047Eu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("Ground_GetYakumonoParam");
+    // the boundary of the grCastle_801CD37C check (Slippi's Reset Castle Wind runs before this call)
+    melee_core::referee_boundary!(Ground_GetYakumonoParam, []);
     // grtrace report: only the trace switch is a call
     let _ = ext::Mex_GrTrace();
     stage_info.yakumono_param

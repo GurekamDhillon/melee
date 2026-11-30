@@ -465,6 +465,7 @@ pub unsafe extern "C" fn grCastle_801CD338(_arg0: i32) {
 
 pub unsafe extern "C" fn grCastle_801CD37C() {
     melee_core::ct!("grCastle_801CD37C");
+    melee_core::referee_native!(grCastle_801CD37C, [], v, grCastle_801CD37C()); // referee: Slippi code 12 (notes/slippi-codes.md 7.6)
     // Slippi "Reset Castle Wind" (Slippi Recording set, C2 0x801CD37C, the function's first instruction): the wind's two
     // statics outlive a game, and the mode decides whether grCastle_801D0BBC draws an extra HSD_Randf every 300 frames,
     // so a client that played here before would run another seed. Back to their boot values (0x3C8EFA35, 1).

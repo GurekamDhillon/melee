@@ -134,6 +134,7 @@ pub unsafe fn HSD_ObjAllocAddFree(data: *mut HSD_ObjAllocData, mut num: u32) -> 
 }
 pub unsafe fn HSD_ObjAlloc(data: *mut HSD_ObjAllocData) -> *mut c_void {
     let p = HSD_ObjAlloc_body(data);
+    melee_core::referee_alloc!(HSD_ObjAlloc, data, p);
     if !data.is_null() {
         melee_core::heaptrace::piece_alloc(p as usize, (*data).size as u32);
     }

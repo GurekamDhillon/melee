@@ -80,6 +80,8 @@ struct FnStats {
     pad_stores: u64,
     /// per Gecko insert (its C2 hook) whose block retail ran in a call: (calls, compared, matched)
     ins: BTreeMap<u32, (u64, u64, u64)>,
+    /// allocation pairing (ALLOC_SITES): objects paired, GC bytes compared, GC bytes without a native field (skipped)
+    alloc: (u64, u64, u64),
 }
 
 /// How a retail run ended.
@@ -101,6 +103,11 @@ struct Open {
     /// Rust's state at its first boundary call: (name, args, journal-address bytes, watched bytes)
     rust_b: Option<(&'static str, Vec<Arg>, Vec<u8>, Vec<Vec<u8>>)>,
     boundaries: Vec<&'static str>,
+    /// the engine's allocations in the Rust run (`referee_alloc!`): (allocator, key, pointer)
+    rust_allocs: Vec<(&'static str, usize, usize)>,
+    /// scratch native pointer -> the paired engine object, and the field compare's findings (both at the boundary)
+    pairs: Vec<(usize, usize)>,
+    alloc_mism: Vec<String>,
 }
 
 struct St {
@@ -144,9 +151,53 @@ struct St {
     ucf084_buf: Option<u32>,
     /// image bytes the boot initialisers wrote (static ctors, class info inits): readable as constants
     init_written: std::collections::HashSet<u32>,
+    /// the scratch objects retail's allocators handed out in the current check (`site`)
+    scratch: Vec<Scratch>,
 }
 
-static mut ST: Option<St> = None;
+/// The checks that end at a callee of their own (not `MELEE_REFEREE_BOUNDARY`'s list, which every check shares): the
+/// stage / player init functions Slippi's Recording-set codes 11-14 hook (notes/slippi-codes.md 7.6). The code's insert
+/// runs before that callee, so the outcome compared is the insert's (and the retail prologue's) effect.
+const FN_BOUNDARY: [(&str, &str); 4] = [
+    // Reset Castle Wind (C2 801CD37C, the first instruction): two .sdata statics, then Ground_GetYakumonoParam
+    ("grCastle_801CD37C", "Ground_GetYakumonoParam"),
+    // Reset Kongo Log Bridge (C2 801D69B0, the first instruction): 15 velocities, then the loop's first Ground_801C3FA4
+    ("grKongo_801D69B0", "Ground_801C3FA4"),
+    // Init Stage Data (C2 801C154C, after HSD_MemAlloc): the Ground zeroed, then GObj_InitUserData
+    ("Ground_GetStageGObj", "GObj_InitUserData"),
+    // Init Player Data (C2 80068EEC, after the first HSD_ObjAlloc): the Fighter zeroed, then GObj_InitUserData
+    ("Fighter_Create", "GObj_InitUserData"),
+];
+
+/// Functions whose retail run allocates before its boundary: GObj_Create / HSD_MemAlloc / HSD_ObjAlloc run as the
+/// referee's own callees (`site_callee`), each handing out a scratch object (raw GC-order bytes, filled 0xA5 so an
+/// unwritten byte shows); GObj_SetupGXLink is a no-op there. The engine's allocations in the Rust run of the same
+/// check (`referee_alloc!`) are paired with them by allocator and key, and at the boundary the Rust object is read
+/// through the layout tables and compared with retail's scratch bytes, field by field.
+const ALLOC_SITES: [&str; 2] = ["Ground_GetStageGObj", "Fighter_Create"];
+const SCRATCH_BASE: u32 = 0x8500_0000;
+/// Fighter_Create's pool descriptors (.bss): the Fighter's, and the attribute copy's (Fighter.x2D8, dat_attrs_backup)
+const FT_ALLOC_DATA: u32 = 0x8045_8FD0;
+const FT_ATTRS_ALLOC_DATA: u32 = 0x8045_8FFC;
+
+struct Scratch {
+    /// allocator (the retail symbol, as `referee_alloc!` names the engine's)
+    kind: &'static str,
+    /// the engine's matching key: the native size (HSD_MemAlloc), the descriptor's address (HSD_ObjAlloc), 0
+    key: usize,
+    /// the record retail's bytes are compared as (None: the object is only paired, retail does not write it)
+    rec: Option<&'static str>,
+    guest: u32,
+    buf: Box<[u8]>,
+    /// the bytes retail left (taken before the journal is undone)
+    retail: Vec<u8>,
+}
+
+/// The checker's state: a pointer set once by `init` to a system-heap block. A rollback load rewinds the executable's
+/// statics (snapshot.rs); a pointer that never changes after `init` rewinds to itself, and everything it owns is
+/// allocated outside the game arena (`SysScope` in every entry point), so loads and `Engine::next_vs` (a second game
+/// in the process: the loopback of notes/slippi-codes.md 7.6) leave it alone.
+static mut ST: *mut St = core::ptr::null_mut();
 
 /// The retail instruction being stepped (set before each `Machine::step`), so a union member can be picked by the
 /// code that touches it (see [`ft_tu_class`]).
@@ -203,7 +254,7 @@ fn ft_tu_class(pc: u32) -> Option<bool> {
 }
 
 fn st() -> Option<&'static mut St> {
-    unsafe { ST.as_mut() }
+    unsafe { (*core::ptr::addr_of!(ST)).as_mut() }
 }
 
 fn leak(s: &str) -> &'static str {
@@ -213,6 +264,10 @@ fn leak(s: &str) -> &'static str {
 /// Turn the native-records mode on (MELEE_REFEREE_NATIVE) for a replay whose Gecko list is `gecko` (raw list bytes,
 /// may be empty). Called once by the replay runner before the match.
 pub fn init(gecko: &[u8]) {
+    let _sys = crate::arena::SysScope::enter();
+    if st().is_some() {
+        return;
+    }
     let Some(out) = std::env::var_os("MELEE_REFEREE_NATIVE") else { return };
     let Some(path) = Dol::find() else {
         eprintln!("livereferee: no main.dol (REFEREE_DOL)");
@@ -356,7 +411,7 @@ pub fn init(gecko: &[u8]) {
     // (its last word, +0xE8C, is flag bytes: those stay byte for byte)
     space.layouts.word_field = Some(|rec, field, off| rec == "_StaticPlayer" && field == 0xDB0 && off < 0xE8C);
     unsafe {
-        ST = Some(St {
+        ST = Box::into_raw(Box::new(St {
             img,
             syms,
             funcs,
@@ -392,7 +447,8 @@ pub fn init(gecko: &[u8]) {
             },
             ins_run: BTreeSet::new(),
             init_written: Default::default(),
-        });
+            scratch: vec![],
+        }));
     }
     let s = st().unwrap();
     s.space.fn_guest = Some(fn_guest);
@@ -402,7 +458,7 @@ pub fn init(gecko: &[u8]) {
     if std::env::var_os("MELEE_REFEREE_ANY_THREAD").is_none() {
         let _ = MATCH_THREAD.set(std::thread::current().id());
     }
-    melee_core::referee::set_native(NativeHooks { wants, pre, post, boundary, name_of });
+    melee_core::referee::set_native(NativeHooks { wants, pre, post, boundary, name_of, alloc });
     eprintln!("livereferee: on ({}); boundaries {:?}", s.gecko_desc, s.boundary_names);
 }
 
@@ -1385,6 +1441,27 @@ unsafe fn sync(s: &mut St) {
             sp.add_bytes(0x804D_6950, a.to_be_bytes().to_vec());
             s.ro.push((0x804D_6950, 4, "Ground_804D6950"));
         }
+        // Peach's Castle's wind statics (grCs_804D45E0 f32 step, grCs_804D45E4 u8 mode, .sdata; Slippi's Reset Castle
+        // Wind stores both, code 12): native in place (journaled)
+        {
+            use melee_world::tu::grcastle as gc;
+            sp.add_words(0x804D_45E0, core::ptr::addr_of_mut!(gc::grCs_804D45E0) as *mut u8, 4);
+            sp.add_raw(0x804D_45E4, core::ptr::addr_of_mut!(gc::grCs_804D45E4), 1);
+            s.synced.push((0x804D_45E0, 5, "grCs_804D45E0/4"));
+        }
+        // Kongo Jungle's log bridge (grKg_803E188C, .data, 15 x 0x18: s16 joint index, s16, the HSD_JObj* (not mapped:
+        // no retail read before the check's boundary), four f32; Slippi's Reset Kongo Log Bridge zeroes +0x10, code 13):
+        // halves and words in place (journaled)
+        {
+            let t = core::ptr::addr_of_mut!(melee_world::tu::grkongo::grKg_803E188C) as *mut melee_world::tu::grkongo::grKg_803E188C_t;
+            for i in 0..15usize {
+                let e = t.add(i);
+                let a = 0x803E_188C + 0x18 * i as u32;
+                sp.add_halves(a, e as *mut u8, 4);
+                sp.add_words(a + 8, core::ptr::addr_of_mut!((*e).unk8) as *mut u8, 16);
+            }
+            s.synced.push((0x803E_188C, 15 * 0x18, "grKg_803E188C"));
+        }
         // lb_804D63B4 (.sbss, enum_t: the shake state lb_800115F4 reads and stores, lb_80011A50's list sets; grLast_8021AAB0,
         // code 19; T1 in referee_requests.md): a native word in place (journaled)
         sp.add_words(0x804D_63B4, core::ptr::addr_of_mut!(melee_runtime::tu::lb_00F9::lb_804D63B4) as *mut u8, 4);
@@ -1910,6 +1987,7 @@ fn off_thread() -> bool {
 static IN_NATIVE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 fn wants(name: &'static str) -> bool {
+    let _sys = crate::arena::SysScope::enter();
     if IN_NATIVE.load(core::sync::atomic::Ordering::Relaxed) || off_thread() {
         return false;
     }
@@ -1944,6 +2022,7 @@ fn wants(name: &'static str) -> bool {
 
 /// Run the retail function on the live records, keep what it wrote, undo it.
 fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
+    let _sys = crate::arena::SysScope::enter();
     let s = st()?;
     if s.open.is_some() {
         return None;
@@ -1964,6 +2043,16 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
     s.space.raw_pointee = Some(raw_pointee);
     s.space.add_bytes(STACK_BASE, vec![0; STACK_SIZE as usize]);
     unsafe { sync(s) };
+    s.scratch.clear();
+    let site = ALLOC_SITES.contains(&name);
+    let extra_b: Option<(u32, &'static str)> = FN_BOUNDARY.iter().find(|b| b.0 == name).and_then(|b| s.by_name.get(b.1).map(|&a| (a, b.1)));
+    // Init Player Data reads the Fighter pool's object size (HSD_ObjAllocData.size, .bss 0x80458FD0 + 0x20) to zero the
+    // block: the Fighter's GC size, read-only
+    if name == "Fighter_Create" {
+        let gs = s.space.layouts.gc_size("Fighter").unwrap_or(0x23EC);
+        s.space.add_bytes(FT_ALLOC_DATA + 0x20, gs.to_be_bytes().to_vec());
+        s.ro.push((FT_ALLOC_DATA + 0x20, 4, "fighter_alloc_data.size"));
+    }
     // arguments
     let mut cpu = Cpu::default();
     let (mut gi, mut fi) = (3usize, 1usize);
@@ -2098,7 +2187,7 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
         }
         let ip = m.cpu.pc;
         if n > 0 {
-            if let Some(&b) = boundary_at.get(&ip) {
+            if let Some(b) = boundary_at.get(&ip).copied().or_else(|| extra_b.filter(|e| e.0 == ip).map(|e| e.1)) {
                 let c = &m.cpu;
                 let mut gpr = [0u32; 8];
                 gpr.copy_from_slice(&c.gpr[3..11]);
@@ -2115,6 +2204,24 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
                 }
                 n += 1;
                 continue;
+            }
+            if site {
+                match unsafe { site_callee(s, ip, &mut m.cpu) } {
+                    None => {}
+                    Some(Err(e)) => {
+                        out = Some(ROut::NotCheckable(e));
+                        break;
+                    }
+                    Some(Ok(())) => {
+                        m.cpu.pc = m.cpu.lr;
+                        if m.cpu.pc == 0 {
+                            out = Some(ROut::Ret { r3: m.cpu.gpr[3], f1: m.cpu.fpr[1] });
+                            break;
+                        }
+                        n += 1;
+                        continue;
+                    }
+                }
             }
             if let Some(&nc) = native_at.get(&ip) {
                 if let Err(e) = unsafe { native_callee(s, nc, &mut m.cpu) } {
@@ -2186,6 +2293,12 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
     let out = out.unwrap();
     // what retail wrote, then undo it (in reverse store order)
     let j = s.space.journal.take().unwrap_or_default();
+    // the scratch objects as retail left them (the undo below puts their fill back); their bytes are compared by the
+    // pairing at the boundary, not as journaled host bytes
+    for sc in s.scratch.iter_mut() {
+        sc.retail = sc.buf.to_vec();
+    }
+    let scratch_spans: Vec<(usize, usize)> = s.scratch.iter().map(|sc| (sc.buf.as_ptr() as usize, sc.buf.as_ptr() as usize + sc.buf.len())).collect();
     let mut wrote: BTreeMap<usize, (u8, u8, u32)> = BTreeMap::new();
     for &(p, old, ea) in &j {
         wrote.entry(p).or_insert((old, 0, ea));
@@ -2196,6 +2309,7 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
     for &(p, old, _) in j.iter().rev() {
         unsafe { *(p as *mut u8) = old };
     }
+    wrote.retain(|p, _| !scratch_spans.iter().any(|&(a, b)| *p >= a && *p < b));
     let e = s.stats.entry(name).or_default();
     e.insns += n;
     e.pad_stores += s.space.pad_stores as u64;
@@ -2236,8 +2350,11 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
         }
     }
     let before = watched.iter().map(|w| unsafe { core::slice::from_raw_parts(w.0 as *const u8, w.1) }.to_vec()).collect();
-    let boundaries = s.boundary_names.clone();
-    s.open = Some(Open { name, frame: fr, out, wrote, watched, before, rust_b: None, boundaries });
+    let mut boundaries = s.boundary_names.clone();
+    if let Some((_, b)) = extra_b {
+        boundaries.push(b);
+    }
+    s.open = Some(Open { name, frame: fr, out, wrote, watched, before, rust_b: None, boundaries, rust_allocs: vec![], pairs: vec![], alloc_mism: vec![] });
     Some(1)
 }
 
@@ -2376,6 +2493,7 @@ fn snap(o: &Open) -> (Vec<u8>, Vec<Vec<u8>>) {
 }
 
 fn boundary(name: &'static str, args: &[Arg]) {
+    let _sys = crate::arena::SysScope::enter();
     if off_thread() {
         return;
     }
@@ -2386,6 +2504,134 @@ fn boundary(name: &'static str, args: &[Arg]) {
     }
     let (a, w) = snap(o);
     o.rust_b = Some((name, args.to_vec(), a, w));
+    if ALLOC_SITES.contains(&o.name) {
+        let mut o = s.open.take().unwrap();
+        unsafe { pair_compare(s, &mut o) };
+        s.open = Some(o);
+    }
+}
+
+/// An engine allocation (`referee_alloc!`) in the Rust run of an open ALLOC_SITES check, before its boundary.
+fn alloc(kind: &'static str, key: usize, p: usize) {
+    if IN_NATIVE.load(core::sync::atomic::Ordering::Relaxed) || off_thread() {
+        return;
+    }
+    let _sys = crate::arena::SysScope::enter();
+    let Some(s) = st() else { return };
+    let Some(o) = s.open.as_mut() else { return };
+    if ALLOC_SITES.contains(&o.name) && o.rust_b.is_none() {
+        o.rust_allocs.push((kind, key, p));
+    }
+}
+
+/// Retail's allocators inside an ALLOC_SITES check: a scratch object per call (`Scratch`), GObj_SetupGXLink a no-op.
+/// None: `ip` is none of them.
+unsafe fn site_callee(s: &mut St, ip: u32, cpu: &mut Cpu) -> Option<Result<(), String>> {
+    let at = |n: &str| s.by_name.get(n).copied();
+    let kind: &'static str = if Some(ip) == at("GObj_Create") {
+        "GObj_Create"
+    } else if Some(ip) == at("HSD_MemAlloc") {
+        "HSD_MemAlloc"
+    } else if Some(ip) == at("HSD_ObjAlloc") {
+        "HSD_ObjAlloc"
+    } else if Some(ip) == at("GObj_SetupGXLink") {
+        return Some(Ok(()));
+    } else {
+        return None;
+    };
+    let lay = &s.space.layouts;
+    let (key, rec, len): (usize, Option<&'static str>, u32) = match kind {
+        "GObj_Create" => (0, None, 0x40),
+        "HSD_MemAlloc" => match (lay.gc_size("Ground"), lay.native_size("Ground")) {
+            (Some(g), Some(n)) if g == cpu.gpr[3] => (n, Some("Ground"), g),
+            _ => return Some(Err(format!("HSD_MemAlloc({:#x}): no pairing for that size", cpu.gpr[3]))),
+        },
+        _ => match cpu.gpr[3] {
+            FT_ALLOC_DATA => (core::ptr::addr_of_mut!(melee_fighter::tu::fighter::fighter_alloc_data) as usize, Some("Fighter"), lay.gc_size("Fighter").unwrap_or(0x23EC)),
+            FT_ATTRS_ALLOC_DATA => (core::ptr::addr_of_mut!(melee_fighter::tu::fighter::fighter_dat_attrs_alloc_data) as usize, None, 0x10),
+            d => return Some(Err(format!("HSD_ObjAlloc({d:08X}): no pairing for that pool"))),
+        },
+    };
+    let guest = SCRATCH_BASE + s.scratch.len() as u32 * 0x4000;
+    let mut buf = vec![if rec.is_some() { 0xA5u8 } else { 0 }; len as usize].into_boxed_slice();
+    s.space.add_raw(guest, buf.as_mut_ptr(), len);
+    s.scratch.push(Scratch { kind, key, rec, guest, buf, retail: vec![] });
+    cpu.gpr[3] = guest;
+    Some(Ok(()))
+}
+
+/// At the boundary of an ALLOC_SITES check: pair each scratch object with the engine's allocation of the same
+/// allocator and key (in call order), then compare every GC field of the record retail wrote (its scratch bytes)
+/// with the engine's object, read through the layout tables. A pointer field matches when both are null or the
+/// engine's points to the object paired with the scratch retail stored.
+unsafe fn pair_compare(s: &mut St, o: &mut Open) {
+    let mut used = vec![false; o.rust_allocs.len()];
+    let mut pairs: Vec<(usize, usize, u32)> = vec![];
+    for sc in &s.scratch {
+        match (0..o.rust_allocs.len()).find(|&i| !used[i] && o.rust_allocs[i].0 == sc.kind && o.rust_allocs[i].1 == sc.key) {
+            Some(i) => {
+                used[i] = true;
+                pairs.push((sc.buf.as_ptr() as usize, o.rust_allocs[i].2, sc.guest));
+            }
+            None => o.alloc_mism.push(format!("retail allocates with {} (key {:#x}), rust does not", sc.kind, sc.key)),
+        }
+    }
+    let (mut npair, mut cmp, mut skip) = (pairs.len() as u64, 0u64, 0u64);
+    for sc in &s.scratch {
+        let Some(rec) = sc.rec else { continue };
+        let Some(&(_, rp, _)) = pairs.iter().find(|x| x.0 == sc.buf.as_ptr() as usize) else { continue };
+        let (Some(gs), Some(ns)) = (s.space.layouts.gc_size(rec), s.space.layouts.native_size(rec)) else { continue };
+        if rp == 0 || !mapped(rp, ns) {
+            o.alloc_mism.push(format!("{rec}: the engine's object {rp:#x} is not readable"));
+            npair -= 1;
+            continue;
+        }
+        let r = &sc.retail;
+        let mut diffs: Vec<String> = vec![];
+        let mut k = 0u32;
+        while k < gs {
+            let rb = r[k as usize];
+            match s.space.layouts.locate_at(rec, k, Some(rp as *const u8)) {
+                Loc::Ptr(nat, 0, _) if k + 4 <= gs => {
+                    let w = u32::from_be_bytes(r[k as usize..k as usize + 4].try_into().unwrap());
+                    let np = ((rp + nat) as *const usize).read_unaligned();
+                    let want = if w == 0 { Some(0) } else { pairs.iter().find(|x| x.2 == w).map(|x| x.1) };
+                    cmp += 4;
+                    if want != Some(np) {
+                        diffs.push(format!("{rec}+{k:#x}: retail ptr {w:08X} rust {np:#x}"));
+                    }
+                    k += 4;
+                    continue;
+                }
+                Loc::Byte(b) => {
+                    cmp += 1;
+                    let u = *((rp + b) as *const u8);
+                    if u != rb {
+                        diffs.push(format!("{rec}+{k:#x}: retail {rb:02X} rust {u:02X}"));
+                    }
+                }
+                Loc::Bool(b) => {
+                    cmp += 1;
+                    let u = *((rp + b) as *const u8);
+                    if (u != 0) != (rb != 0) {
+                        diffs.push(format!("{rec}+{k:#x}: retail {rb:02X} rust bool {u}"));
+                    }
+                }
+                _ => skip += 1,
+            }
+            k += 1;
+        }
+        let nd = diffs.len();
+        o.alloc_mism.extend(diffs.into_iter().take(12));
+        if nd > 12 {
+            o.alloc_mism.push(format!("... {} more {rec} bytes differ", nd - 12));
+        }
+    }
+    o.pairs = pairs.iter().map(|x| (x.0, x.1)).collect();
+    let e = s.stats.entry(o.name).or_default();
+    e.alloc.0 += npair;
+    e.alloc.1 += cmp;
+    e.alloc.2 += skip;
 }
 
 /// GC offset of native byte `nat` of `rec` (inverse of the layout tables), cached per record.
@@ -2457,6 +2703,7 @@ fn code_name(s: &St, p: usize) -> Option<String> {
 }
 
 fn post(_t: usize, ret: Ret) {
+    let _sys = crate::arena::SysScope::enter();
     let Some(s) = st() else { return };
     let Some(mut o) = s.open.take() else { return };
     // MELEE_REFEREE_NEGCTL=1: flip one bit of the first byte retail wrote (a negative control: must be a mismatch)
@@ -2521,8 +2768,12 @@ fn post(_t: usize, ret: Ret) {
                             }
                             gi += 1;
                         }
+                        // the remove callback of GObj_InitUserData: a guest code address against a native fn (not compared)
+                        Arg::R(_, "skip") => gi += 1,
                         Arg::R(p, _) => {
                             let h = if gi < 8 { s.space.native(gpr[gi]).unwrap_or(usize::MAX) } else { usize::MAX };
+                            // a scratch object retail allocated stands for the engine's object paired with it
+                            let h = o.pairs.iter().find(|x| x.0 == h).map_or(h, |x| x.1);
                             if h != p as usize {
                                 mism.push(format!("{name} arg{k}: rust {:x} retail handle -> {h:x}", p as usize));
                             }
@@ -2541,6 +2792,14 @@ fn post(_t: usize, ret: Ret) {
             }
         }
         (ROut::NotCheckable(_), _) => {}
+    }
+    mism.append(&mut o.alloc_mism);
+    // MELEE_REFEREE_WROTE=1: every byte retail wrote in an FN_BOUNDARY check, with the value it had before and Rust's
+    // (whether a Slippi reset changed anything: the second game in one process)
+    if std::env::var_os("MELEE_REFEREE_WROTE").is_some() && FN_BOUNDARY.iter().any(|b| b.0 == o.name) {
+        for (i, (_, (old, rv, ea))) in o.wrote.iter().enumerate() {
+            eprintln!("livereferee: wrote {} frame {} {ea:08X} ({}): before {old:02X} retail {rv:02X} rust {:02X}", o.name, o.frame, sym_at(s, *ea), rust_bytes[i]);
+        }
     }
     // callback words: a retail store of a code address maps through fn_native to the bridge's entry for that
     // function (mex_bridge GOBJ_FN), while Rust stores its own TU's fn. Both naming the same retail function is a
@@ -2609,6 +2868,10 @@ fn post(_t: usize, ret: Ret) {
         for k in 0..w.1 {
             if b[k] != a[k] && !written.contains(&(w.0 + k)) {
                 match gc_of(s, w.2, k) {
+                    // an ALLOC_SITES check: retail's GObj_Create / GObj_SetupGXLink are the referee's stand-ins (a scratch
+                    // gobj, linked nowhere), so the engine's own calls relinking a neighbour gobj (next, prev, next_gx,
+                    // prev_gx: GC 0x8..0x18) have no retail counterpart in this run
+                    Some(g) if w.2 == "HSD_GObj" && (0x8..0x18).contains(&g) && ALLOC_SITES.contains(&o.name) => {}
                     Some(g) => *only.entry(format!("{}+{:#x}", w.2, g & !3)).or_default() += 1,
                     None => {}
                 }
@@ -2651,6 +2914,7 @@ fn post(_t: usize, ret: Ret) {
 
 /// Write the report (called at the end of the run).
 pub fn report() {
+    let _sys = crate::arena::SysScope::enter();
     let Some(s) = st() else { return };
     let mut out = String::new();
     out += &format!("# livereferee {}\n", s.gecko_desc);
@@ -2693,6 +2957,10 @@ pub fn report() {
         if !e.gecko_reads.is_empty() {
             let v: Vec<String> = e.gecko_reads.iter().take(16).map(|a| format!("{a:08X}")).collect();
             out += &format!("G\t{name}\tgecko-area loads: {}\n", v.join(","));
+        }
+        // A: allocation pairing (ALLOC_SITES): objects paired, GC bytes compared, GC bytes skipped (no native field)
+        if e.alloc != (0, 0, 0) {
+            out += &format!("A\t{name}\tpaired {}\tgc bytes compared {}\tskipped {}\n", e.alloc.0, e.alloc.1, e.alloc.2);
         }
         // X: a Gecko insert whose block retail ran inside this function's checks (the evidence that a code was run)
         for (h, (c, k, m)) in &e.ins {

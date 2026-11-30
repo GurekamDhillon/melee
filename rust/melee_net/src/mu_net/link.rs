@@ -115,7 +115,7 @@ impl Link {
         }
         let Some(d) = self.desc.as_ref() else { return };
         let n = self.game + 1;
-        let nd = d.next(&self.digest, n, &STAGE_POOL);
+        let nd = d.next(&self.digest, n, if test_same_stage() { &[] } else { &STAGE_POOL });
         let ndg = nd.digest();
         self.conn.send(&Msg::Next { game: n as u16, digest: ndg });
         self.conn.flush();
@@ -526,4 +526,10 @@ mod tests {
         l2[0].offer_next(true, true);
         assert!(matches!(&l2[0].next, NextGame::Over(w) if w.contains("checksum")));
     }
+}
+
+/// Test hook `MELEE_P2P_TEST_SAME_STAGE=1` (both peers): every game of the session stays on the first game's stage,
+/// which may be any stage (the referee loopback of Slippi's stage-init codes on Peach's Castle and Kongo Jungle).
+pub fn test_same_stage() -> bool {
+    std::env::var_os("MELEE_P2P_TEST_SAME_STAGE").is_some_and(|v| v == "1")
 }

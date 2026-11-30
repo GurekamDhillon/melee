@@ -141,5 +141,6 @@ pub unsafe fn HSD_MemAlloc(size: i32) -> *mut c_void {
         hist_dump(); caller_dump();
     }
     assert!(!adr.is_null(), "HSD_MemAlloc: adr");
+    melee_core::referee_alloc!(HSD_MemAlloc, size, adr);
     adr
 }

@@ -146,6 +146,7 @@ pub fn ftMt_SpecialN_GetChargeLevel(gobj: *mut HSD_GObj, charge_level: &mut i32,
 
 pub fn ftMt_SpecialN_CheckShadowBallRemove(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftMt_SpecialN_CheckShadowBallRemove");
+    melee_core::referee_native!(ftMt_SpecialN_CheckShadowBallRemove, [R(gobj, "HSD_GObj")], i, ftMt_SpecialN_CheckShadowBallRemove(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = fpp(gobj);

@@ -134,6 +134,7 @@ pub unsafe extern "C" fn cb_ftGw_AttackLw3_ItemManholeExitHitlag(g: *mut HSD_GOb
 /// Create the Manhole item (swapping out a held item first).
 pub fn ftGw_AttackLw3_ItemManholeSetup(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_AttackLw3_ItemManholeSetup");
+    melee_core::referee_native!(ftGw_AttackLw3_ItemManholeSetup, [R(gobj, "HSD_GObj")], v, ftGw_AttackLw3_ItemManholeSetup(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let mut sp10 = Vec { x: 0.0, y: 0.0, z: 0.0 };
         let fp = fpp(gobj);
@@ -184,6 +185,7 @@ pub fn ftGw_AttackLw3_ItemManholeRemove(gobj: *mut HSD_GObj) {
 /// Remove the Manhole on damage.
 pub fn ftGw_AttackLw3_ItemManholeOnDamage(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_AttackLw3_ItemManholeOnDamage");
+    melee_core::referee_native!(ftGw_AttackLw3_ItemManholeOnDamage, [R(gobj, "HSD_GObj")], v, ftGw_AttackLw3_ItemManholeOnDamage(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.gw.x2250_manholeGObj2.is_null() {
@@ -196,6 +198,7 @@ pub fn ftGw_AttackLw3_ItemManholeOnDamage(gobj: *mut HSD_GObj) {
 /// Apply hitlag to the Manhole item (static in the C).
 pub fn ftGw_AttackLw3_ItemManholeEnterHitlag(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_AttackLw3_ItemManholeEnterHitlag");
+    melee_core::referee_native!(ftGw_AttackLw3_ItemManholeEnterHitlag, [R(gobj, "HSD_GObj")], v, ftGw_AttackLw3_ItemManholeEnterHitlag(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.gw.x2250_manholeGObj2.is_null() {
@@ -207,6 +210,7 @@ pub fn ftGw_AttackLw3_ItemManholeEnterHitlag(gobj: *mut HSD_GObj) {
 /// Remove hitlag from the Manhole item (static in the C).
 pub fn ftGw_AttackLw3_ItemManholeExitHitlag(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_AttackLw3_ItemManholeExitHitlag");
+    melee_core::referee_native!(ftGw_AttackLw3_ItemManholeExitHitlag, [R(gobj, "HSD_GObj")], v, ftGw_AttackLw3_ItemManholeExitHitlag(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.gw.x2250_manholeGObj2.is_null() {
@@ -218,6 +222,7 @@ pub fn ftGw_AttackLw3_ItemManholeExitHitlag(gobj: *mut HSD_GObj) {
 /// Mr. Game & Watch's Down Tilt Motion State handler.
 pub fn ftGw_AttackLw3_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_AttackLw3_Enter");
+    melee_core::referee_native!(ftGw_AttackLw3_Enter, [R(gobj, "HSD_GObj")], v, ftGw_AttackLw3_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !melee_fighter::tu::ftpickupitem::ftpickupitem_80094790(gobj) {
@@ -293,6 +298,7 @@ pub fn ftGw_AttackLw3_Coll(gobj: *mut HSD_GObj) {
 // ---- folded from chars (consolidation step 20/21) ----
 pub fn ftGw_AttackLw3_ItemCheckManholeRemove(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftGw_AttackLw3_ItemCheckManholeRemove");
+    melee_core::referee_native!(ftGw_AttackLw3_ItemCheckManholeRemove, [R(gobj, "HSD_GObj")], i, ftGw_AttackLw3_ItemCheckManholeRemove(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &*((*gobj).user_data as *const Fighter) };
     fp.motion_id as u32 != ftGw_MS_AttackLw3 as u32
 }

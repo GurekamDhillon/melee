@@ -254,6 +254,8 @@ pub struct RetailPlay {
     wait_shot: u8,
     /// The practice aids (crate::practice), all off by default.
     pub practice: Option<crate::practice::Practice>,
+    /// Experimental live win-probability eval bar (off by default, never on in ranked, render-only).
+    pub evalbar: crate::evalbar::EvalBar,
     /// The in-game settings overlay (settings_overlay.rs; harness-owned, made on the first tick).
     pub settings: Option<crate::settings_overlay::Overlay>,
     hud_request: Option<bool>,
@@ -395,7 +397,7 @@ impl RetailPlay {
             matches: 0, quit_after, max_frames, shot_dir,
             shot_ages: if shot_ages.is_empty() { vec![90] } else { shot_ages },
             shot_pending: None, scene_tick: false, sss_hover_logged: -1, quit: false, failed: None, interp: false, skip_intro: false, audio_on: false, audio: None,
-            rec: None, feed: None, net: None, sync: None, hosted: false, hosted_g: None, rollback_mode: false, detach: Default::default(), delay_line: crate::input_delay::DelayLine::new(0), hud_rates: Default::default(), arm: false, practice: None, settings: None, hud_request: None, perf: None, pacing: None, video: Vec::new(),
+            rec: None, feed: None, net: None, sync: None, hosted: false, hosted_g: None, rollback_mode: false, detach: Default::default(), delay_line: crate::input_delay::DelayLine::new(0), hud_rates: Default::default(), arm: false, practice: None, evalbar: crate::evalbar::EvalBar::new(false, false), settings: None, hud_request: None, perf: None, pacing: None, video: Vec::new(),
             lab: None, lab_gfx: None, lab_clock: 0, lab_cmds: Vec::new(), lab_cmds_host: 0, lab_frame: None, lab_seed: 12345, lab_audio_held: false, lab_launch: false, dumped: 0, dump_buf: Vec::new(),
             spec_server: None, spec_client: None, ctl: None, rticks: 0, seek_base: None, seek_snaps: Vec::new(), browser: Default::default(), exit_req: None, room_report: None, boot_menu: std::env::var("MELEE_BOOT_MENU").is_ok_and(|v| v == "1"),
             envoy_fx: Default::default(),
@@ -1079,6 +1081,10 @@ impl RetailPlay {
             let _h = SysHeap::enter();
             pr.observe();
         }
+        {
+            let _h = SysHeap::enter();
+            self.evalbar.observe(matches!(self.cur.1, 2 | 3));
+        }
         let t_step = t_step.elapsed();
         drop(zstep);
         if melee_core::frameprof::on() {
@@ -1403,6 +1409,7 @@ impl RetailPlay {
                 "action:menu" => self.exit_req = Some(true),
                 "action:quit" => self.exit_req = Some(false),
                 "overlay" => self.hud_request = Some(on),
+                "evalbar" => self.evalbar.set_enabled(on),
                 "vsync" | "fps_cap" | "interp" => {
                     let p = self.pacing.get_or_insert_with(Default::default);
                     match c.key.as_str() {
@@ -1810,6 +1817,7 @@ impl RetailPlay {
         // the Envoy effects layer (envoy-fx.md): nothing unless a run or a queued drive / post arms it
         self.envoy_fx.present(&mut p.renderer, self.net.is_some(), self.ui.is_some());
         p.renderer.ui_tilt = self.menu_cam.update(self.ui.as_ref(), melee_gx::fx::intensity_from_env(self.net.is_some()));
+        p.evalbar = self.evalbar.view();
         p.present_posed(&melee_engine::gxbridge::shim().gx.state, frame, pose, packed, a);
         // MELEE_PRESENT_DUMP="TICK,N": the window as shown for N consecutive presents from tick TICK, in-between
         // (interpolated) presents included: present_<tick>_<k>_<alpha>.png in the shot dir (interpolation evidence)

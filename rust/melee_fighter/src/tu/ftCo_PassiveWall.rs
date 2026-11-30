@@ -73,6 +73,7 @@ fn cb_80082B1C(g: G) {
 
 pub fn ftCo_800C1D38(g: G) -> bool {
     melee_core::ct!("ftCo_800C1D38");
+    melee_core::referee_native!(ftCo_800C1D38, [R(g, "HSD_GObj")], i, ftCo_800C1D38(g)); // referee: entry hook (gen_entry_hooks.py)
     let ef = fp(g).coll_data.env_flags;
     if (ef & Collide_RightWallHug != 0 || ef & Collide_LeftWallHug != 0) && ext::ftCo_800986B0(g) {
         let msid = if ftCo_800C1E0C(fp(g)) { ftCo_MS_PassiveWallJump } else { ftCo_MS_PassiveWall } as i32;
@@ -89,11 +90,13 @@ pub fn ftCo_800C1D38(g: G) -> bool {
 
 pub fn ftCo_800C1E0C(f: &Fighter) -> bool {
     melee_core::ct!("ftCo_800C1E0C");
+    melee_core::referee_native!(ftCo_800C1E0C, [R(f as *const _ as *mut u8, "Fighter")], i, ftCo_800C1E0C(f)); // referee: entry hook (gen_entry_hooks.py)
     (f.x67E as f32) < cd().x250 || f.input.lstick[0].y >= cd().tap_jump_threshold
 }
 
 pub fn ftCo_800C1E64(g: G, msid: i32, timer: i32, vel_y_exponent: i32, facing_dir: f32) {
     melee_core::ct!("ftCo_800C1E64");
+    melee_core::referee_native!(ftCo_800C1E64, [R(g, "HSD_GObj"), I(msid), I(timer), I(vel_y_exponent), F(facing_dir)], v, ftCo_800C1E64(g, msid, timer, vel_y_exponent, facing_dir)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     f.cmd_vars[0] = 1;
     f.facing_dir = -facing_dir;

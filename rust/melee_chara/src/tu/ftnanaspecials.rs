@@ -119,6 +119,7 @@ pub static mut ftNn_Unk2_803CDD60: ftCollisionBox = ftCollisionBox {
 /// `ftNn_Init_801238E4`: release the Popo link (also inlined into the Anim callbacks).
 pub fn ftNn_Init_801238E4(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNn_Init_801238E4");
+    melee_core::referee_native!(ftNn_Init_801238E4, [R(gobj, "HSD_GObj")], v, ftNn_Init_801238E4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         ext::ftPartSetRotX(fp, 0, 0.0);
@@ -194,6 +195,7 @@ pub fn ftNn_Init_80123954(nana_gobj: *mut HSD_GObj, pp_ga: GroundOrAir) -> bool 
 
 pub fn ftNn_Init_80123B10(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftNn_Init_80123B10");
+    melee_core::referee_native!(ftNn_Init_80123B10, [R(gobj, "HSD_GObj")], i, ftNn_Init_80123B10(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         match (*fpp(gobj)).motion_id as i32 {
             359 | 360 => false,
@@ -416,6 +418,7 @@ pub fn ftNn_Init_80123B3C_inline(gobj: *mut HSD_GObj) {
 /// `ftNn_Init_80123B3C` (src/melee/ft/kinds/ftNana/ftnanaspecials.c).
 pub fn ftNn_Init_80123B3C(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNn_Init_80123B3C");
+    melee_core::referee_native!(ftNn_Init_80123B3C, [R(gobj, "HSD_GObj")], v, ftNn_Init_80123B3C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::Fighter_ClearCmdVars(&mut *fp);
@@ -431,6 +434,7 @@ pub fn ftNn_Init_80123B3C(gobj: *mut HSD_GObj) {
 /// `ftNn_Init_80123BF0` (src/melee/ft/kinds/ftNana/ftnanaspecials.c).
 pub fn ftNn_Init_80123BF0(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNn_Init_80123BF0");
+    melee_core::referee_native!(ftNn_Init_80123BF0, [R(gobj, "HSD_GObj")], v, ftNn_Init_80123BF0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::Fighter_ClearCmdVars(&mut *fp);

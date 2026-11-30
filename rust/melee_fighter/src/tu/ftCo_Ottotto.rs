@@ -68,6 +68,7 @@ pub mod ext {
 
 pub fn ftCo_8009A3C8(g: G) -> bool {
     melee_core::ct!("ftCo_8009A3C8");
+    melee_core::referee_native!(ftCo_8009A3C8, [R(g, "HSD_GObj")], i, ftCo_8009A3C8(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.coll_data.env_flags & Collide_Edge != 0 && f.is_sandbag() == 0 {
         ftCo_8009A410(g);
@@ -78,6 +79,7 @@ pub fn ftCo_8009A3C8(g: G) -> bool {
 
 pub fn ftCo_8009A410(g: G) {
     melee_core::ct!("ftCo_8009A410");
+    melee_core::referee_native!(ftCo_8009A410, [R(g, "HSD_GObj")], v, ftCo_8009A410(g)); // referee: entry hook (gen_entry_hooks.py)
     ext::Fighter_ChangeMotionState(g, ftCo_MS_Ottotto as i32, Ft_MF_None as u32, 0.0, 1.0, 0.0, core::ptr::null_mut());
     let f = fp(g);
     f.self_vel.z = 0.0;
@@ -147,6 +149,7 @@ pub fn ftCo_Ottotto_Coll(g: G) {
 
 pub fn ftCo_8009A6B8(g: G) {
     melee_core::ct!("ftCo_8009A6B8");
+    melee_core::referee_native!(ftCo_8009A6B8, [R(g, "HSD_GObj")], v, ftCo_8009A6B8(g)); // referee: entry hook (gen_entry_hooks.py)
     ext::Fighter_ChangeMotionState(g, ftCo_MS_OttottoWait as i32, Ft_MF_None as u32, 0.0, 1.0, 0.0, core::ptr::null_mut());
     ext::ft_80088770(fp(g));
     ext::ft_800887CC(fp(g));

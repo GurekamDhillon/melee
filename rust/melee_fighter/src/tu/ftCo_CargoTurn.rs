@@ -40,6 +40,7 @@ pub mod ext {
 
 pub fn ftCo_8009B818(g: G) -> bool {
     melee_core::ct!("ftCo_8009B818");
+    melee_core::referee_native!(ftCo_8009B818, [R(g, "HSD_GObj")], i, ftCo_8009B818(g)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ftCo_800C97A8(g) {
         ftCo_8009B860(g);
         return true;
@@ -49,6 +50,7 @@ pub fn ftCo_8009B818(g: G) -> bool {
 
 pub fn ftCo_8009B860(g: G) {
     melee_core::ct!("ftCo_8009B860");
+    melee_core::referee_native!(ftCo_8009B860, [R(g, "HSD_GObj")], v, ftCo_8009B860(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let a = unsafe { &*f.x2CC };
     ext::ftCo_Turn_Enter(g, a.x4_motion_state + 4, 0, 0.0, a.cargo_hold.x20_TURN_SPEED, 0.0);

@@ -109,6 +109,7 @@ pub unsafe extern "C" fn cb_ftDr_Init_80149540(g: *mut HSD_GObj) {
 
 pub fn ftDr_Init_OnLoad(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftDr_Init_OnLoad");
+    melee_core::referee_native!(ftDr_Init_OnLoad, [R(gobj, "HSD_GObj")], v, ftDr_Init_OnLoad(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let items = (*(*fp).ft_data).x48_items;
@@ -121,27 +122,32 @@ pub fn ftDr_Init_OnLoad(gobj: *mut HSD_GObj) {
 
 pub fn ftDr_Init_80149540(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftDr_Init_80149540");
+    melee_core::referee_native!(ftDr_Init_80149540, [R(gobj, "HSD_GObj")], v, ftDr_Init_80149540(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ftDr_Init_801497CC(gobj);
 }
 
 pub fn ftDr_Init_OnItemPickup(gobj: *mut HSD_GObj, flag: i32) {
     melee_core::ct!("ftDr_Init_OnItemPickup");
+    melee_core::referee_native!(ftDr_Init_OnItemPickup, [R(gobj, "HSD_GObj"), I(flag)], v, ftDr_Init_OnItemPickup(gobj, flag)); // referee: entry hook (gen_entry_hooks.py)
     crate::tu::ftclink::Fighter_OnItemPickup(gobj, flag, 1, 1);
 }
 
 pub fn ftDr_Init_OnItemDrop(gobj: *mut HSD_GObj, bool1: i32) {
     melee_core::ct!("ftDr_Init_OnItemDrop");
+    melee_core::referee_native!(ftDr_Init_OnItemDrop, [R(gobj, "HSD_GObj"), I(bool1)], v, ftDr_Init_OnItemDrop(gobj, bool1)); // referee: entry hook (gen_entry_hooks.py)
     crate::tu::ftclink::Fighter_OnItemDrop(gobj, bool1, 1, 1);
 }
 
 pub fn ftDr_Init_LoadSpecialAttrs(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftDr_Init_LoadSpecialAttrs");
+    melee_core::referee_native!(ftDr_Init_LoadSpecialAttrs, [R(gobj, "HSD_GObj")], v, ftDr_Init_LoadSpecialAttrs(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftMr_Init_LoadSpecialAttrs(gobj);
 }
 
 /// Drop the pill pointer (destroying the pill item) and clear the damage / death callbacks.
 pub fn ftDr_Init_801497CC(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftDr_Init_801497CC");
+    melee_core::referee_native!(ftDr_Init_801497CC, [R(gobj, "HSD_GObj")], v, ftDr_Init_801497CC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = fpp(gobj);
@@ -163,6 +169,7 @@ pub fn ftDr_Init_801497CC(gobj: *mut HSD_GObj) {
 /// C `bool`: true unless an Appeal (341 / 342) still holds its pill.
 pub fn ftDr_Init_80149844(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftDr_Init_80149844");
+    melee_core::referee_native!(ftDr_Init_80149844, [R(gobj, "HSD_GObj")], i, ftDr_Init_80149844(gobj)); // referee: entry hook (gen_entry_hooks.py)
     if gobj.is_null() {
         return true;
     }
@@ -185,6 +192,7 @@ pub fn ftDr_Init_80149844(gobj: *mut HSD_GObj) -> bool {
 /// Forget the pill (it was handed on) and clear the damage / death callbacks.
 pub fn ftDr_Init_801498A0(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftDr_Init_801498A0");
+    melee_core::referee_native!(ftDr_Init_801498A0, [R(gobj, "HSD_GObj")], v, ftDr_Init_801498A0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = fpp(gobj);
@@ -205,6 +213,7 @@ pub fn ftDr_Init_801498A0(gobj: *mut HSD_GObj) {
 /// C `u32`: `cmd_vars[1]`, or 0 without a fighter.
 pub fn ftDr_Init_801498EC(gobj: *mut HSD_GObj) -> u32 {
     melee_core::ct!("ftDr_Init_801498EC");
+    melee_core::referee_native!(ftDr_Init_801498EC, [R(gobj, "HSD_GObj")], i, ftDr_Init_801498EC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     if !gobj.is_null() {
         unsafe {
             let fp = fpp(gobj);
@@ -218,6 +227,7 @@ pub fn ftDr_Init_801498EC(gobj: *mut HSD_GObj) -> u32 {
 
 pub fn ftDr_Init_80149910(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftDr_Init_80149910");
+    melee_core::referee_native!(ftDr_Init_80149910, [R(gobj, "HSD_GObj")], v, ftDr_Init_80149910(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         ext::ftCo_800DEAE8(gobj, ftMr_MS_AppealSR as i32, ftMr_MS_AppealSL as i32);
@@ -233,6 +243,7 @@ pub static mut ftDr_CostumeList: [melee_types::UnkCostumeStruct; 5] = unsafe { c
 /// `ftDr_Init_OnDeath` (src/melee/ft/kinds/ftDrMario/ftdrmario.c).
 pub fn ftDr_Init_OnDeath(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftDr_Init_OnDeath");
+    melee_core::referee_native!(ftDr_Init_OnDeath, [R(gobj, "HSD_GObj")], v, ftDr_Init_OnDeath(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftParts_80074A4C(gobj, 0, 0);
@@ -246,6 +257,7 @@ pub fn ftDr_Init_OnDeath(gobj: *mut HSD_GObj) {
 /// `ftDr_Init_OnKnockbackEnter` (src/melee/ft/kinds/ftDrMario/ftdrmario.c).
 pub fn ftDr_Init_OnKnockbackEnter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftDr_Init_OnKnockbackEnter");
+    melee_core::referee_native!(ftDr_Init_OnKnockbackEnter, [R(gobj, "HSD_GObj")], v, ftDr_Init_OnKnockbackEnter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnKnockbackEnter(gobj, 1);
     }
@@ -254,6 +266,7 @@ pub fn ftDr_Init_OnKnockbackEnter(gobj: *mut HSD_GObj) {
 /// `ftDr_Init_OnKnockbackExit` (src/melee/ft/kinds/ftDrMario/ftdrmario.c).
 pub fn ftDr_Init_OnKnockbackExit(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftDr_Init_OnKnockbackExit");
+    melee_core::referee_native!(ftDr_Init_OnKnockbackExit, [R(gobj, "HSD_GObj")], v, ftDr_Init_OnKnockbackExit(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnKnockbackExit(gobj, 1);
     }
@@ -262,6 +275,7 @@ pub fn ftDr_Init_OnKnockbackExit(gobj: *mut HSD_GObj) {
 /// `ftDr_Init_OnItemInvisible` (src/melee/ft/kinds/ftDrMario/ftdrmario.c).
 pub fn ftDr_Init_OnItemInvisible(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftDr_Init_OnItemInvisible");
+    melee_core::referee_native!(ftDr_Init_OnItemInvisible, [R(gobj, "HSD_GObj")], v, ftDr_Init_OnItemInvisible(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnItemInvisible(gobj, 1);
     }
@@ -270,6 +284,7 @@ pub fn ftDr_Init_OnItemInvisible(gobj: *mut HSD_GObj) {
 /// `ftDr_Init_OnItemVisible` (src/melee/ft/kinds/ftDrMario/ftdrmario.c).
 pub fn ftDr_Init_OnItemVisible(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftDr_Init_OnItemVisible");
+    melee_core::referee_native!(ftDr_Init_OnItemVisible, [R(gobj, "HSD_GObj")], v, ftDr_Init_OnItemVisible(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnItemVisible(gobj, 1);
     }

@@ -47,6 +47,7 @@ pub mod ext {
 
 pub fn ftCo_8009BB1C(g: G) -> bool {
     melee_core::ct!("ftCo_8009BB1C");
+    melee_core::referee_native!(ftCo_8009BB1C, [R(g, "HSD_GObj")], i, ftCo_8009BB1C(g)); // referee: entry hook (gen_entry_hooks.py)
     let b = ext::ftCo_Jump_GetInput(g);
     if b != 0 {
         ext::ftCo_8009B9C8(g, b as i32);
@@ -57,6 +58,7 @@ pub fn ftCo_8009BB1C(g: G) -> bool {
 
 pub fn ftCo_8009BB64(g: G) {
     melee_core::ct!("ftCo_8009BB64");
+    melee_core::referee_native!(ftCo_8009BB64, [R(g, "HSD_GObj")], v, ftCo_8009BB64(g)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftCommon_8007D5D4(fp(g));
     let ms = x2cc(fp(g)).x4_motion_state;
     ext::Fighter_ChangeMotionState(g, ms + 7, Ft_MF_None, 0.0, 1.0, 0.0, core::ptr::null_mut());

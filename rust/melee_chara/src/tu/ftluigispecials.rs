@@ -145,6 +145,7 @@ const transition_flags3: u32 = (Ft_MF_KeepGfx
 /// Luigi's Green Missile GFX callback.
 pub fn ftLg_SpecialS_SetGFX(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialS_SetGFX");
+    melee_core::referee_native!(ftLg_SpecialS_SetGFX, [R(gobj, "HSD_GObj")], v, ftLg_SpecialS_SetGFX(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).x2219_b0() == 0 {
@@ -157,6 +158,7 @@ pub fn ftLg_SpecialS_SetGFX(gobj: *mut HSD_GObj) {
 /// Luigi's Green Missile Setup (RNG + calculations).
 pub fn ftLg_SpecialS_SetVars(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialS_SetVars");
+    melee_core::referee_native!(ftLg_SpecialS_SetVars, [R(gobj, "HSD_GObj")], v, ftLg_SpecialS_SetVars(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let sa = (*fp).dat_attrs as *const ftLuigiAttributes;
@@ -178,6 +180,7 @@ pub fn ftLg_SpecialS_SetVars(gobj: *mut HSD_GObj) {
 /// Luigi's grounded Green Missile Motion State handler.
 pub fn ftLg_SpecialS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialS_Enter");
+    melee_core::referee_native!(ftLg_SpecialS_Enter, [R(gobj, "HSD_GObj")], v, ftLg_SpecialS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let sa = (*fp).dat_attrs as *const ftLuigiAttributes;
@@ -191,6 +194,7 @@ pub fn ftLg_SpecialS_Enter(gobj: *mut HSD_GObj) {
 /// Luigi's aerial Green Missile Motion State handler.
 pub fn ftLg_SpecialAirS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialAirS_Enter");
+    melee_core::referee_native!(ftLg_SpecialAirS_Enter, [R(gobj, "HSD_GObj")], v, ftLg_SpecialAirS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let sa = (*fp).dat_attrs as *const ftLuigiAttributes;
@@ -205,6 +209,7 @@ pub fn ftLg_SpecialAirS_Enter(gobj: *mut HSD_GObj) {
 /// Luigi's Green Missile OnGiveDamage callback.
 pub fn ftLg_SpecialS_OnGiveDamage(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialS_OnGiveDamage");
+    melee_core::referee_native!(ftLg_SpecialS_OnGiveDamage, [R(gobj, "HSD_GObj")], v, ftLg_SpecialS_OnGiveDamage(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).self_vel.x = 0.0;
@@ -302,6 +307,7 @@ pub fn ftLg_SpecialAirSHold_IASA(gobj: *mut HSD_GObj) {
 /// Luigi's grounded Green Missile Charge Motion State handler.
 pub fn ftLg_SpecialSHold_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialSHold_Enter");
+    melee_core::referee_native!(ftLg_SpecialSHold_Enter, [R(gobj, "HSD_GObj")], v, ftLg_SpecialSHold_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_ChangeMotionState(gobj, ftLg_MS_SpecialSHold as i32, Ft_MF_KeepSfx as u32, 0.0, 1.0, 0.0, core::ptr::null_mut());
         (*fpp(gobj)).accessory4_cb = Some(cb_ftLg_SpecialS_SetGFX);
@@ -311,6 +317,7 @@ pub fn ftLg_SpecialSHold_Enter(gobj: *mut HSD_GObj) {
 /// Luigi's aerial Green Missile Charge Motion State handler.
 pub fn ftLg_SpecialAirSHold_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialAirSHold_Enter");
+    melee_core::referee_native!(ftLg_SpecialAirSHold_Enter, [R(gobj, "HSD_GObj")], v, ftLg_SpecialAirSHold_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_ChangeMotionState(gobj, ftLg_MS_SpecialAirSHold as i32, Ft_MF_KeepSfx as u32, 0.0, 1.0, 0.0, core::ptr::null_mut());
         (*fpp(gobj)).accessory4_cb = Some(cb_ftLg_SpecialS_SetGFX);
@@ -393,6 +400,7 @@ pub fn ftLuigi_SpecialS_Setup(gobj: *mut HSD_GObj) {
 /// Luigi's grounded Green Missile Launch Motion State handler.
 pub fn ftLg_SpecialSLaunch_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialSLaunch_Enter");
+    melee_core::referee_native!(ftLg_SpecialSLaunch_Enter, [R(gobj, "HSD_GObj")], v, ftLg_SpecialSLaunch_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).mv.lg.SpecialS.isMisfire != 0 {
@@ -408,6 +416,7 @@ pub fn ftLg_SpecialSLaunch_Enter(gobj: *mut HSD_GObj) {
 /// Luigi's aerial Green Missile Launch Motion State handler.
 pub fn ftLg_SpecialAirSLaunch_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialAirSLaunch_Enter");
+    melee_core::referee_native!(ftLg_SpecialAirSLaunch_Enter, [R(gobj, "HSD_GObj")], v, ftLg_SpecialAirSLaunch_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).mv.lg.SpecialS.isMisfire != 0 {
@@ -452,6 +461,7 @@ pub fn ftLg_SpecialAirSMisfire_IASA(_gobj: *mut HSD_GObj) { melee_core::ct!("ftL
 /// Luigi's grounded Green Missile Misfire Motion State handler.
 pub fn ftLg_SpecialSMisfire_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialSMisfire_Enter");
+    melee_core::referee_native!(ftLg_SpecialSMisfire_Enter, [R(gobj, "HSD_GObj")], v, ftLg_SpecialSMisfire_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     st::Fighter_ChangeMotionState(gobj, ftLg_MS_SpecialSMisfire as i32, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());
     ftLuigi_SpecialS_RemoveGFX(gobj);
     ftLuigi_SpecialS_Setup(gobj);
@@ -460,6 +470,7 @@ pub fn ftLg_SpecialSMisfire_Enter(gobj: *mut HSD_GObj) {
 /// Luigi's aerial Green Missile Misfire Motion State handler.
 pub fn ftLg_SpecialAirSMisfire_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialAirSMisfire_Enter");
+    melee_core::referee_native!(ftLg_SpecialAirSMisfire_Enter, [R(gobj, "HSD_GObj")], v, ftLg_SpecialAirSMisfire_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     st::Fighter_ChangeMotionState(gobj, ftLg_MS_SpecialAirSMisfire as i32, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());
     ftLuigi_SpecialS_RemoveGFX(gobj);
     ftLuigi_SpecialS_Setup(gobj);
@@ -518,6 +529,7 @@ pub fn ftLg_SpecialAirS2_Coll(gobj: *mut HSD_GObj) {
 /// Luigi's Green Missile Fly Setup.
 pub fn ftLg_SpecialSFly_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialSFly_Enter");
+    melee_core::referee_native!(ftLg_SpecialSFly_Enter, [R(gobj, "HSD_GObj")], v, ftLg_SpecialSFly_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let sa = (*fp).dat_attrs as *const ftLuigiAttributes;
@@ -597,6 +609,7 @@ pub fn ftLg_SpecialAirSEnd_Coll(gobj: *mut HSD_GObj) {
 /// Luigi's Green Missile End air -> ground Motion State handler.
 pub fn ftLg_SpecialSEnd_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialSEnd_Enter");
+    melee_core::referee_native!(ftLg_SpecialSEnd_Enter, [R(gobj, "HSD_GObj")], v, ftLg_SpecialSEnd_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let sa = (*fp).dat_attrs as *const ftLuigiAttributes;
@@ -609,6 +622,7 @@ pub fn ftLg_SpecialSEnd_Enter(gobj: *mut HSD_GObj) {
 /// Luigi's Green Missile End ground -> air Motion State handler.
 pub fn ftLg_SpecialAirSEnd_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialAirSEnd_Enter");
+    melee_core::referee_native!(ftLg_SpecialAirSEnd_Enter, [R(gobj, "HSD_GObj")], v, ftLg_SpecialAirSEnd_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let sa = (*fp).dat_attrs as *const ftLuigiAttributes;
@@ -628,6 +642,7 @@ pub fn ftLg_SpecialAirSStart_Phys(gobj: *mut HSD_GObj) {
 /// `ftLg_SpecialSStart_GroundToAir` (src/melee/ft/kinds/ftLuigi/ftluigispecials.c).
 pub fn ftLg_SpecialSStart_GroundToAir(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialSStart_GroundToAir");
+    melee_core::referee_native!(ftLg_SpecialSStart_GroundToAir, [R(gobj, "HSD_GObj")], v, ftLg_SpecialSStart_GroundToAir(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_GroundToAirStateChange(gobj, fp, 349 /* ftLg_MS_SpecialAirSStart */, 0xC4C5284u32 /* transition_flags0 */);
 }
@@ -635,6 +650,7 @@ pub fn ftLg_SpecialSStart_GroundToAir(gobj: *mut HSD_GObj) {
 /// `ftLg_SpecialAirSStart_AirToGround` (src/melee/ft/kinds/ftLuigi/ftluigispecials.c).
 pub fn ftLg_SpecialAirSStart_AirToGround(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialAirSStart_AirToGround");
+    melee_core::referee_native!(ftLg_SpecialAirSStart_AirToGround, [R(gobj, "HSD_GObj")], v, ftLg_SpecialAirSStart_AirToGround(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_AirToGroundStateChange(gobj, fp, 343 /* ftLg_MS_SpecialSStart */, 0xC4C5284u32 /* transition_flags0 */);
 }
@@ -654,6 +670,7 @@ pub fn ftLg_SpecialAirSHold_Phys(gobj: *mut HSD_GObj) {
 /// `ftLg_SpecialSHold_GroundToAir` (src/melee/ft/kinds/ftLuigi/ftluigispecials.c).
 pub fn ftLg_SpecialSHold_GroundToAir(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialSHold_GroundToAir");
+    melee_core::referee_native!(ftLg_SpecialSHold_GroundToAir, [R(gobj, "HSD_GObj")], v, ftLg_SpecialSHold_GroundToAir(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_GroundToAirStateChange(gobj, fp, 350 /* ftLg_MS_SpecialAirSHold */, 0xC4C5286u32 /* transition_flags1 */);
 }
@@ -661,6 +678,7 @@ pub fn ftLg_SpecialSHold_GroundToAir(gobj: *mut HSD_GObj) {
 /// `ftLg_SpecialAirSHold_AirToGround` (src/melee/ft/kinds/ftLuigi/ftluigispecials.c).
 pub fn ftLg_SpecialAirSHold_AirToGround(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialAirSHold_AirToGround");
+    melee_core::referee_native!(ftLg_SpecialAirSHold_AirToGround, [R(gobj, "HSD_GObj")], v, ftLg_SpecialAirSHold_AirToGround(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_AirToGroundStateChange(gobj, fp, 344 /* ftLg_MS_SpecialSHold */, 0xC4C5286u32 /* transition_flags1 */);
 }
@@ -680,6 +698,7 @@ pub fn ftLg_SpecialAirS_Phys(gobj: *mut HSD_GObj) {
 /// `ftLg_SpecialSLaunch_GroundToAir` (src/melee/ft/kinds/ftLuigi/ftluigispecials.c).
 pub fn ftLg_SpecialSLaunch_GroundToAir(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialSLaunch_GroundToAir");
+    melee_core::referee_native!(ftLg_SpecialSLaunch_GroundToAir, [R(gobj, "HSD_GObj")], v, ftLg_SpecialSLaunch_GroundToAir(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_GroundToAirStateChange(gobj, fp, 353 /* ftLg_MS_SpecialAirS */, 0xC4C5086u32 /* transition_flags2 */);
 }
@@ -687,6 +706,7 @@ pub fn ftLg_SpecialSLaunch_GroundToAir(gobj: *mut HSD_GObj) {
 /// `ftLg_SpecialAirSLaunch_AirToGround` (src/melee/ft/kinds/ftLuigi/ftluigispecials.c).
 pub fn ftLg_SpecialAirSLaunch_AirToGround(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialAirSLaunch_AirToGround");
+    melee_core::referee_native!(ftLg_SpecialAirSLaunch_AirToGround, [R(gobj, "HSD_GObj")], v, ftLg_SpecialAirSLaunch_AirToGround(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_AirToGroundStateChange(gobj, fp, 347 /* ftLg_MS_SpecialS */, 0xC4C5086u32 /* transition_flags2 */);
 }
@@ -706,6 +726,7 @@ pub fn ftLg_SpecialAirSMisfire_Phys(gobj: *mut HSD_GObj) {
 /// `ftLg_SpecialSMisfire_GroundToAir` (src/melee/ft/kinds/ftLuigi/ftluigispecials.c).
 pub fn ftLg_SpecialSMisfire_GroundToAir(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialSMisfire_GroundToAir");
+    melee_core::referee_native!(ftLg_SpecialSMisfire_GroundToAir, [R(gobj, "HSD_GObj")], v, ftLg_SpecialSMisfire_GroundToAir(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_GroundToAirStateChange(gobj, fp, 354 /* ftLg_MS_SpecialAirSMisfire */, 0xC4C5086u32 /* transition_flags2 */);
 }
@@ -713,6 +734,7 @@ pub fn ftLg_SpecialSMisfire_GroundToAir(gobj: *mut HSD_GObj) {
 /// `ftLg_SpecialAirSMisfire_AirToGround` (src/melee/ft/kinds/ftLuigi/ftluigispecials.c).
 pub fn ftLg_SpecialAirSMisfire_AirToGround(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialAirSMisfire_AirToGround");
+    melee_core::referee_native!(ftLg_SpecialAirSMisfire_AirToGround, [R(gobj, "HSD_GObj")], v, ftLg_SpecialAirSMisfire_AirToGround(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_AirToGroundStateChange(gobj, fp, 348 /* ftLg_MS_SpecialSMisfire */, 0xC4C5086u32 /* transition_flags2 */);
 }

@@ -92,6 +92,79 @@ pub fn profile_readout(out: &mut Vec<OverlayQuad>, tw: u32, th: u32) {
     text_quads(out, &format!("frame {cur:.1} ms (target {:.1})", exp / 1e3), x0 + pad, y0 + pad + lh, s, DIM);
 }
 
+/// Live win-probability eval bar state (render-only, drawn at the screen edge over the swapchain).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EvalBarView {
+    /// P1 (lower port) win probability in `[0.0, 1.0]`.
+    pub p1_prob: f32,
+    /// P1 fill RGBA colour.
+    pub p1_color: [u8; 4],
+    /// P2 fill RGBA colour.
+    pub p2_color: [u8; 4],
+    /// Whether to draw a compact percentage label beneath the bar.
+    pub show_pct: bool,
+}
+
+/// Thin vertical win-probability bar along the right screen edge (P1 colour bottom vs P2 colour top, 50% mark).
+/// Render-only by construction: appends [`OverlayQuad`]s over the swapchain after the EFB blit.
+pub fn evalbar_quads(out: &mut Vec<OverlayQuad>, v: EvalBarView, tw: u32, th: u32) {
+    if tw < 64 || th < 64 {
+        return;
+    }
+    let s = ((th as f32 / 480.0).round()).max(1.0);
+    let prob = if v.p1_prob.is_finite() { v.p1_prob.clamp(0.0, 1.0) } else { 0.5 };
+    let bar_w = 10.0 * s;
+    let pad = 2.0 * s;
+    let margin = 8.0 * s;
+    let bar_h = (th as f32 * 0.68).round().max(32.0 * s);
+    let y0 = ((th as f32 - bar_h) * 0.5).floor();
+    let x0 = (tw as f32 - margin - bar_w - pad).floor().max(pad);
+
+    // Dark frame behind the bar for contrast on bright and dark stages alike.
+    out.push(OverlayQuad {
+        x: x0 - pad,
+        y: y0 - pad,
+        w: bar_w + 2.0 * pad,
+        h: bar_h + 2.0 * pad,
+        c: [12, 14, 18, 210],
+    });
+
+    let p1_h = (bar_h * prob).round().clamp(0.0, bar_h);
+    let p2_h = (bar_h - p1_h).max(0.0);
+
+    // Top portion: P2 colour.
+    if p2_h > 0.0 {
+        out.push(OverlayQuad { x: x0, y: y0, w: bar_w, h: p2_h, c: v.p2_color });
+    }
+    // Bottom portion: P1 colour.
+    if p1_h > 0.0 {
+        out.push(OverlayQuad { x: x0, y: y0 + p2_h, w: bar_w, h: p1_h, c: v.p1_color });
+    }
+
+    // Crisp 50% midpoint mark extending slightly beyond the bar edges.
+    let mid_y = (y0 + bar_h * 0.5 - s * 0.5).floor();
+    let tick_ext = 2.0 * s;
+    out.push(OverlayQuad {
+        x: x0 - tick_ext,
+        y: mid_y,
+        w: bar_w + 2.0 * tick_ext,
+        h: (1.5 * s).max(1.0),
+        c: [245, 248, 255, 235],
+    });
+
+    // Optional compact P1 win percentage pill just below the bar.
+    if v.show_pct {
+        let pct = (prob * 100.0).round() as i32;
+        let label = format!("{pct}%");
+        let lw = label.len() as f32 * 8.0 * s;
+        let lh = 8.0 * s;
+        let px = (x0 + bar_w * 0.5 - lw * 0.5).min(tw as f32 - lw - 4.0 * s).max(4.0 * s);
+        let py = (y0 + bar_h + pad + 4.0 * s).min(th as f32 - lh - 4.0 * s);
+        out.push(OverlayQuad { x: px - 2.0 * s, y: py - 2.0 * s, w: lw + 4.0 * s, h: lh + 4.0 * s, c: [12, 14, 18, 185] });
+        text_quads(out, &label, px, py, s, WHITE);
+    }
+}
+
 /// Frame-time statistics over the last overlay period.
 #[derive(Default)]
 pub struct FrameWindow {
@@ -136,5 +209,31 @@ mod tests {
         f.push(18000);
         assert_eq!(f.take(), (17.0, 18.0));
         assert_eq!(f.take(), (0.0, 0.0));
+    }
+
+    #[test]
+    fn evalbar_layout_proportions_and_midpoint() {
+        let base = EvalBarView { p1_prob: 0.5, p1_color: [235, 65, 65, 235], p2_color: [65, 145, 245, 235], show_pct: false };
+        let mut q = Vec::new();
+        evalbar_quads(&mut q, base, 640, 480);
+        // Frame + P2 fill + P1 fill + 50% mark
+        assert_eq!(q.len(), 4);
+        assert_eq!(q[1].c, base.p2_color);
+        assert_eq!(q[2].c, base.p1_color);
+        assert!((q[1].h - q[2].h).abs() <= 1.0);
+        // 50% mark sits at midpoint between top and bottom
+        let top = q[1].y;
+        let bot = q[2].y + q[2].h;
+        assert!((q[3].y - (top + bot) * 0.5).abs() <= 1.5);
+        // P1 = 100%: only P1 fill (no P2 quad)
+        let mut q1 = Vec::new();
+        evalbar_quads(&mut q1, EvalBarView { p1_prob: 1.0, ..base }, 640, 480);
+        assert_eq!(q1.len(), 3);
+        assert_eq!(q1[1].c, base.p1_color);
+        // P1 = 0%: only P2 fill (no P1 quad)
+        let mut q0 = Vec::new();
+        evalbar_quads(&mut q0, EvalBarView { p1_prob: 0.0, ..base }, 640, 480);
+        assert_eq!(q0.len(), 3);
+        assert_eq!(q0[1].c, base.p2_color);
     }
 }

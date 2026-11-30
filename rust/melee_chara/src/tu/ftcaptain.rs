@@ -48,18 +48,21 @@ unsafe fn fpp(gobj: *mut HSD_GObj) -> *mut Fighter {
 
 pub fn ftCa_Init_OnItemPickup(gobj: *mut HSD_GObj, arg1: i32) {
     melee_core::ct!("ftCa_Init_OnItemPickup");
+    melee_core::referee_native!(ftCa_Init_OnItemPickup, [R(gobj, "HSD_GObj"), I(arg1)], v, ftCa_Init_OnItemPickup(gobj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     Fighter_OnItemPickup(gobj, arg1, 1, 1);
 }
 
 /// Used for both OnItemRelease and OnUnknownItemRelated.
 pub fn ftCa_Init_OnItemDrop(gobj: *mut HSD_GObj, bool1: i32) {
     melee_core::ct!("ftCa_Init_OnItemDrop");
+    melee_core::referee_native!(ftCa_Init_OnItemDrop, [R(gobj, "HSD_GObj"), I(bool1)], v, ftCa_Init_OnItemDrop(gobj, bool1)); // referee: entry hook (gen_entry_hooks.py)
     Fighter_OnItemDrop(gobj, bool1, 1, 1);
 }
 
 /// `PUSH_ATTRS(fp, ftCaptain_DatAttrs)`: copy ext_attr into the backup, point dat_attrs at it.
 pub fn ftCa_Init_OnLoadForGanon(fp: *mut Fighter) {
     melee_core::ct!("ftCa_Init_OnLoadForGanon");
+    melee_core::referee_native!(ftCa_Init_OnLoadForGanon, [R(fp, "Fighter")], v, ftCa_Init_OnLoadForGanon(fp)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let backup = (*fp).dat_attrs_backup;
         let src = (*(*fp).ft_data).ext_attr as *const ftCaptain_DatAttrs;
@@ -70,6 +73,7 @@ pub fn ftCa_Init_OnLoadForGanon(fp: *mut Fighter) {
 
 pub fn ftCa_Init_OnLoad(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftCa_Init_OnLoad");
+    melee_core::referee_native!(ftCa_Init_OnLoad, [R(gobj, "HSD_GObj")], v, ftCa_Init_OnLoad(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).set_can_walljump(1);
@@ -80,6 +84,7 @@ pub fn ftCa_Init_OnLoad(gobj: *mut HSD_GObj) {
 /// `COPY_ATTRS(gobj, ftCaptain_DatAttrs)`.
 pub fn ftCa_Init_LoadSpecialAttrs(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftCa_Init_LoadSpecialAttrs");
+    melee_core::referee_native!(ftCa_Init_LoadSpecialAttrs, [R(gobj, "HSD_GObj")], v, ftCa_Init_LoadSpecialAttrs(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         *((*fp).dat_attrs as *mut ftCaptain_DatAttrs) = *((*(*fp).ft_data).ext_attr as *const ftCaptain_DatAttrs);
@@ -93,6 +98,7 @@ pub static mut ftCa_CostumeList: [melee_types::UnkCostumeStruct; 6] = unsafe { c
 /// `ftCa_Init_OnDeath` (src/melee/ft/kinds/ftCaptain/ftcaptain.c).
 pub fn ftCa_Init_OnDeath(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftCa_Init_OnDeath");
+    melee_core::referee_native!(ftCa_Init_OnDeath, [R(gobj, "HSD_GObj")], v, ftCa_Init_OnDeath(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftParts_80074A4C(gobj, 0, 0);
@@ -104,6 +110,7 @@ pub fn ftCa_Init_OnDeath(gobj: *mut HSD_GObj) {
 /// `ftCa_Init_800E28C8` (src/melee/ft/kinds/ftCaptain/ftcaptain.c).
 pub fn ftCa_Init_800E28C8(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftCa_Init_800E28C8");
+    melee_core::referee_native!(ftCa_Init_800E28C8, [R(gobj, "HSD_GObj")], v, ftCa_Init_800E28C8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         crate::chars::r6::ftCaptain::ftcaptainspecials::ftCa_SpecialS_RemoveGFX(gobj);
     }
@@ -112,6 +119,7 @@ pub fn ftCa_Init_800E28C8(gobj: *mut HSD_GObj) {
 /// `ftCa_Init_OnItemInvisible` (src/melee/ft/kinds/ftCaptain/ftcaptain.c).
 pub fn ftCa_Init_OnItemInvisible(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftCa_Init_OnItemInvisible");
+    melee_core::referee_native!(ftCa_Init_OnItemInvisible, [R(gobj, "HSD_GObj")], v, ftCa_Init_OnItemInvisible(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnItemInvisible(gobj, 1 /* true */);
     }
@@ -120,6 +128,7 @@ pub fn ftCa_Init_OnItemInvisible(gobj: *mut HSD_GObj) {
 /// `ftCa_Init_OnItemVisible` (src/melee/ft/kinds/ftCaptain/ftcaptain.c).
 pub fn ftCa_Init_OnItemVisible(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftCa_Init_OnItemVisible");
+    melee_core::referee_native!(ftCa_Init_OnItemVisible, [R(gobj, "HSD_GObj")], v, ftCa_Init_OnItemVisible(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnItemVisible(gobj, 1 /* true */);
     }

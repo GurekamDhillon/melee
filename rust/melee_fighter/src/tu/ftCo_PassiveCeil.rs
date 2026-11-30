@@ -57,6 +57,7 @@ fn cb_80082B1C(g: G) {
 
 pub fn ftCo_800C23A0(g: G) -> bool {
     melee_core::ct!("ftCo_800C23A0");
+    melee_core::referee_native!(ftCo_800C23A0, [R(g, "HSD_GObj")], i, ftCo_800C23A0(g)); // referee: entry hook (gen_entry_hooks.py)
     if fp(g).coll_data.env_flags & Collide_CeilingHug != 0 && ext::ftCo_800986B0(g) {
         ftCo_800C23FC(g);
         return true;
@@ -66,6 +67,7 @@ pub fn ftCo_800C23A0(g: G) -> bool {
 
 pub fn ftCo_800C23FC(g: G) {
     melee_core::ct!("ftCo_800C23FC");
+    melee_core::referee_native!(ftCo_800C23FC, [R(g, "HSD_GObj")], v, ftCo_800C23FC(g)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftCommon_8007E2FC(g);
     let f = fp(g);
     f.x2210.throw_flags = 0;

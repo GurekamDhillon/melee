@@ -117,6 +117,7 @@ pub fn ftFx_SpecialS_CreateGFX(gobj: *mut HSD_GObj) {
 /// True when Fox / Falco is NOT in any Illusion / Phantasm motion state.
 pub fn ftFx_SpecialS_CheckGhostRemove(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftFx_SpecialS_CheckGhostRemove");
+    melee_core::referee_native!(ftFx_SpecialS_CheckGhostRemove, [R(gobj, "HSD_GObj")], i, ftFx_SpecialS_CheckGhostRemove(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let msid = (*fpp(gobj)).motion_id as i32;
         !(msid >= ftFx_MS_SpecialSStart as i32 && msid <= ftFx_MS_SpecialAirSEnd as i32)

@@ -210,6 +210,7 @@ unsafe fn set_tilt(fp: *mut Fighter) {
 /// Removes GFX (`ftNs_SpecialHiStopGFX`).
 pub fn ftNs_SpecialHiStopGFX(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialHiStopGFX");
+    melee_core::referee_native!(ftNs_SpecialHiStopGFX, [R(gobj, "HSD_GObj")], v, ftNs_SpecialHiStopGFX(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         destroy_gfx_if_special_hi(gobj, fp);
@@ -226,6 +227,7 @@ pub fn check_distance(pos: &Vec3, pair: &Vec3) -> bool {
 /// C `bool`: PK Thunder is touching Ness.
 pub fn ftNs_SpecialHi_ItemPKThunder_CheckNessCollide(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftNs_SpecialHi_ItemPKThunder_CheckNessCollide");
+    melee_core::referee_native!(ftNs_SpecialHi_ItemPKThunder_CheckNessCollide, [R(gobj, "HSD_GObj")], i, ftNs_SpecialHi_ItemPKThunder_CheckNessCollide(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let mut ret = false;
@@ -263,6 +265,7 @@ pub fn ftNs_SpecialHi_ItemPKThunder_CheckNessCollide(gobj: *mut HSD_GObj) -> boo
 /// C `bool`: Ness is in SpecialHiHold / SpecialAirHiHold (the PK Thunder control loop).
 pub fn ftNs_SpecialHi_CheckSpecialHiHold(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftNs_SpecialHi_CheckSpecialHiHold");
+    melee_core::referee_native!(ftNs_SpecialHi_CheckSpecialHiHold, [R(gobj, "HSD_GObj")], i, ftNs_SpecialHi_CheckSpecialHiHold(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).motion_id as i32 == ftNs_MS_SpecialHiHold as i32 || (*fp).motion_id as i32 == ftNs_MS_SpecialAirHiHold as i32
@@ -285,6 +288,7 @@ pub fn ftNs_SpecialHi_ItemPKThunderRemove(gobj: *mut HSD_GObj) {
 
 pub fn ftNs_SpecialHi_TakeDamage(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialHi_TakeDamage");
+    melee_core::referee_native!(ftNs_SpecialHi_TakeDamage, [R(gobj, "HSD_GObj")], v, ftNs_SpecialHi_TakeDamage(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let temp_fp = fpp(gobj);
         if !(*temp_fp).u.ns.pkthunder_gobj.is_null() {
@@ -301,6 +305,7 @@ pub fn ftNs_SpecialHi_TakeDamage(gobj: *mut HSD_GObj) {
 /// Run from PK Thunder's OnReflect callback: forget the thunder if Ness reflects his own.
 pub fn ftNs_SpecialHi_ItemPKThunderCheckOwn(gobj: *mut HSD_GObj, thunder_gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialHi_ItemPKThunderCheckOwn");
+    melee_core::referee_native!(ftNs_SpecialHi_ItemPKThunderCheckOwn, [R(gobj, "HSD_GObj"), R(thunder_gobj, "HSD_GObj")], v, ftNs_SpecialHi_ItemPKThunderCheckOwn(gobj, thunder_gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let temp_fp = fpp(gobj);
         let temp_thunder = (*temp_fp).u.ns.pkthunder_gobj;
@@ -325,6 +330,7 @@ fn wrap_tau(mut v: f32) -> f32 {
 /// `ftNs_SpecialAirHi_CollisionModVel` (static): bend the flight direction along a wall.
 pub fn ftNs_SpecialAirHi_CollisionModVel(gobj: *mut HSD_GObj, coll_data: *mut CollData) {
     melee_core::ct!("ftNs_SpecialAirHi_CollisionModVel");
+    melee_core::referee_native!(ftNs_SpecialAirHi_CollisionModVel, [R(gobj, "HSD_GObj"), R(coll_data, "CollData")], v, ftNs_SpecialAirHi_CollisionModVel(gobj, coll_data)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         // `phi_f1` is uninitialised when no wall flag is set: zero under -ftrivial-auto-var-init.
@@ -401,17 +407,20 @@ unsafe fn start_enter(gobj: *mut HSD_GObj, msid: i32, air: bool) {
 
 pub fn ftNs_SpecialHiStart_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialHiStart_Enter");
+    melee_core::referee_native!(ftNs_SpecialHiStart_Enter, [R(gobj, "HSD_GObj")], v, ftNs_SpecialHiStart_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { start_enter(gobj, ftNs_MS_SpecialHiStart as i32, false) }
 }
 
 pub fn ftNs_SpecialAirHiStart_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialAirHiStart_Enter");
+    melee_core::referee_native!(ftNs_SpecialAirHiStart_Enter, [R(gobj, "HSD_GObj")], v, ftNs_SpecialAirHiStart_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { start_enter(gobj, ftNs_MS_SpecialAirHiStart as i32, true) }
 }
 
 /// Grounded PK Thunder 2 enter: launch along the thunder, or fall back to the air / downed path.
 pub fn ftNs_SpecialHi_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialHi_Enter");
+    melee_core::referee_native!(ftNs_SpecialHi_Enter, [R(gobj, "HSD_GObj")], v, ftNs_SpecialHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let ness_attr = attrs(fp);
@@ -480,6 +489,7 @@ pub fn NessFloatMath_PKThunder2(gobj: *mut HSD_GObj) {
 /// PK Thunder 2 launch into the air (from SpecialHiHold or a failed ground launch).
 pub fn ftNs_SpecialAirHi_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialAirHi_Enter");
+    melee_core::referee_native!(ftNs_SpecialAirHi_Enter, [R(gobj, "HSD_GObj")], v, ftNs_SpecialAirHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         NessFloatMath_PKThunder2(gobj);
         st::Fighter_ChangeMotionState(gobj, ftNs_MS_SpecialAirHi as i32, 0, 0.0, 1.0, 0.0, null());

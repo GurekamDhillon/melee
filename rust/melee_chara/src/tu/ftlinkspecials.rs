@@ -71,6 +71,7 @@ unsafe fn da<'a>(fp: *mut Fighter) -> &'a ftLk_DatAttrs {
 /// `on21EC` (static): decide whether the throw was a smash (dash-smash window) input.
 pub fn on21EC(gobj: *mut HSD_GObj) {
     melee_core::ct!("on21EC");
+    melee_core::referee_native!(on21EC, [R(gobj, "HSD_GObj")], v, on21EC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let cd = fh::common_data();
@@ -96,16 +97,19 @@ pub unsafe extern "C" fn cb_on21EC(g: *mut HSD_GObj) {
 /// `ftLk_SepcialS_Get2219b5(gobj)`: the fighter-only body is `chars::ftLink`'s.
 pub fn ftLk_SepcialS_Get2219b5(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftLk_SepcialS_Get2219b5");
+    melee_core::referee_native!(ftLk_SepcialS_Get2219b5, [R(gobj, "HSD_GObj")], i, ftLk_SepcialS_Get2219b5(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { crate::chars::ftLink::ftlinkspecials::ftLk_SepcialS_Get2219b5(&*fpp(gobj)) }
 }
 
 pub fn ftLk_SpecialS_Is2071b0_5to13(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftLk_SpecialS_Is2071b0_5to13");
+    melee_core::referee_native!(ftLk_SpecialS_Is2071b0_5to13, [R(gobj, "HSD_GObj")], i, ftLk_SpecialS_Is2071b0_5to13(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { matches!((*fpp(gobj)).x2070.x0.x2071_b0_3(), 5..=13) }
 }
 
 pub fn ftLk_SpecialS_Is2071b0_1to13(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftLk_SpecialS_Is2071b0_1to13");
+    melee_core::referee_native!(ftLk_SpecialS_Is2071b0_1to13, [R(gobj, "HSD_GObj")], i, ftLk_SpecialS_Is2071b0_1to13(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { matches!((*fpp(gobj)).x2070.x0.x2071_b0_3(), 1..=13) }
 }
 
@@ -136,6 +140,7 @@ pub fn ftLk_SpecialS_RemoveBoomerang1(gobj: *mut HSD_GObj) {
 /// offset `dist` along it, mirrored by the facing. Returns the angle in [0, tau).
 pub fn calcAnglePos(fp: &Fighter, a: &ftLk_DatAttrs, pos: &mut Vec3, dist: f32) -> f32 {
     melee_core::ct!("calcAnglePos");
+    melee_core::referee_native!(calcAnglePos, [R(fp as *const _ as *mut u8, "Fighter"), R(a as *const _ as *mut u8, "ftLk_DatAttrs"), P(pos as *const _ as *const u8, 12), F(dist)], f, calcAnglePos(fp, a, pos, dist)); // referee: entry hook (gen_entry_hooks.py)
     let mut angle: f32 = 0.0;
     let lstick_y = fp.input.lstick[0].y;
     let da_x18_mul_x1c = a.x18 * a.x1C;
@@ -175,6 +180,7 @@ pub fn calcAnglePos(fp: &Fighter, a: &ftLk_DatAttrs, pos: &mut Vec3, dist: f32) 
 /// `onAccessory4` (static): spawn the boomerang on the script's throw pulse, then aim it.
 pub fn onAccessory4(gobj: *mut HSD_GObj) {
     melee_core::ct!("onAccessory4");
+    melee_core::referee_native!(onAccessory4, [R(gobj, "HSD_GObj")], v, onAccessory4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let a = da(fp);
@@ -212,6 +218,7 @@ pub unsafe extern "C" fn cb_onAccessory4(g: *mut HSD_GObj) {
 
 pub fn ftLk_SpecialS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLk_SpecialS_Enter");
+    melee_core::referee_native!(ftLk_SpecialS_Enter, [R(gobj, "HSD_GObj")], v, ftLk_SpecialS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).x2210.throw_flags = 0;
@@ -229,6 +236,7 @@ pub fn ftLk_SpecialS_Enter(gobj: *mut HSD_GObj) {
 
 pub fn ftLk_SpecialAirS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLk_SpecialAirS_Enter");
+    melee_core::referee_native!(ftLk_SpecialAirS_Enter, [R(gobj, "HSD_GObj")], v, ftLk_SpecialAirS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).x2210.throw_flags = 0;
@@ -448,6 +456,7 @@ pub fn ftLk_SpecialAirS1_Coll(gobj: *mut HSD_GObj) {
 /// `ftLk_SpecialS2_Enter` (src/melee/ft/kinds/ftLink/ftlinkspecials.c).
 pub fn ftLk_SpecialS2_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLk_SpecialS2_Enter");
+    melee_core::referee_native!(ftLk_SpecialS2_Enter, [R(gobj, "HSD_GObj")], v, ftLk_SpecialS2_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         if (((*fp).ground_or_air as i32) == 1i32 /* GA_Air */) {

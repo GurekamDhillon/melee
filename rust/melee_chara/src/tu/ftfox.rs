@@ -97,31 +97,37 @@ pub unsafe fn copy_attrs<T: Copy>(gobj: *mut HSD_GObj) {
 /// C `bool`: whether the blaster is out.
 pub fn ftFx_Init_800E5534(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftFx_Init_800E5534");
+    melee_core::referee_native!(ftFx_Init_800E5534, [R(gobj, "HSD_GObj")], i, ftFx_Init_800E5534(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { !(*fpp(gobj)).u.fx.x222C_blasterGObj.is_null() }
 }
 
 pub fn ftFx_Init_800E5588(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_Init_800E5588");
+    melee_core::referee_native!(ftFx_Init_800E5588, [R(gobj, "HSD_GObj")], v, ftFx_Init_800E5588(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftFx_SpecialN_RemoveBlaster(gobj);
 }
 
 pub fn ftFx_Init_OnItemPickup(gobj: *mut HSD_GObj, flag: i32) {
     melee_core::ct!("ftFx_Init_OnItemPickup");
+    melee_core::referee_native!(ftFx_Init_OnItemPickup, [R(gobj, "HSD_GObj"), I(flag)], v, ftFx_Init_OnItemPickup(gobj, flag)); // referee: entry hook (gen_entry_hooks.py)
     crate::tu::ftclink::Fighter_OnItemPickup(gobj, flag, 1, 1);
 }
 
 pub fn ftFx_Init_OnItemDrop(gobj: *mut HSD_GObj, flag: i32) {
     melee_core::ct!("ftFx_Init_OnItemDrop");
+    melee_core::referee_native!(ftFx_Init_OnItemDrop, [R(gobj, "HSD_GObj"), I(flag)], v, ftFx_Init_OnItemDrop(gobj, flag)); // referee: entry hook (gen_entry_hooks.py)
     crate::tu::ftclink::Fighter_OnItemDrop(gobj, flag, 1, 1);
 }
 
 pub fn ftFx_Init_OnLoadForFalco(fp: *mut Fighter) {
     melee_core::ct!("ftFx_Init_OnLoadForFalco");
+    melee_core::referee_native!(ftFx_Init_OnLoadForFalco, [R(fp, "Fighter")], v, ftFx_Init_OnLoadForFalco(fp)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { push_attrs::<ftFox_DatAttrs>(fp) }
 }
 
 pub fn ftFx_Init_OnLoad(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_Init_OnLoad");
+    melee_core::referee_native!(ftFx_Init_OnLoad, [R(gobj, "HSD_GObj")], v, ftFx_Init_OnLoad(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let item_list = (*(*fp).ft_data).x48_items;
@@ -136,6 +142,7 @@ pub fn ftFx_Init_OnLoad(gobj: *mut HSD_GObj) {
 
 pub fn ftFx_Init_LoadSpecialAttrs(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_Init_LoadSpecialAttrs");
+    melee_core::referee_native!(ftFx_Init_LoadSpecialAttrs, [R(gobj, "HSD_GObj")], v, ftFx_Init_LoadSpecialAttrs(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { copy_attrs::<ftFox_DatAttrs>(gobj) }
 }
 
@@ -146,6 +153,7 @@ pub static mut ftFx_CostumeList: [melee_types::UnkCostumeStruct; 4] = unsafe { c
 /// `ftFx_Init_OnDeath` (src/melee/ft/kinds/ftFox/ftfox.c).
 pub fn ftFx_Init_OnDeath(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_Init_OnDeath");
+    melee_core::referee_native!(ftFx_Init_OnDeath, [R(gobj, "HSD_GObj")], v, ftFx_Init_OnDeath(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).u.fx.x222C_blasterGObj = core::mem::zeroed(); /* 0 */
@@ -156,6 +164,7 @@ pub fn ftFx_Init_OnDeath(gobj: *mut HSD_GObj) {
 /// `ftFx_Init_OnItemInvisible` (src/melee/ft/kinds/ftFox/ftfox.c).
 pub fn ftFx_Init_OnItemInvisible(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_Init_OnItemInvisible");
+    melee_core::referee_native!(ftFx_Init_OnItemInvisible, [R(gobj, "HSD_GObj")], v, ftFx_Init_OnItemInvisible(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnItemInvisible(gobj, 1);
     }
@@ -164,6 +173,7 @@ pub fn ftFx_Init_OnItemInvisible(gobj: *mut HSD_GObj) {
 /// `ftFx_Init_OnItemVisible` (src/melee/ft/kinds/ftFox/ftfox.c).
 pub fn ftFx_Init_OnItemVisible(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_Init_OnItemVisible");
+    melee_core::referee_native!(ftFx_Init_OnItemVisible, [R(gobj, "HSD_GObj")], v, ftFx_Init_OnItemVisible(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnItemVisible(gobj, 1);
     }
@@ -172,6 +182,7 @@ pub fn ftFx_Init_OnItemVisible(gobj: *mut HSD_GObj) {
 /// `ftFx_Init_OnKnockbackEnter` (src/melee/ft/kinds/ftFox/ftfox.c).
 pub fn ftFx_Init_OnKnockbackEnter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_Init_OnKnockbackEnter");
+    melee_core::referee_native!(ftFx_Init_OnKnockbackEnter, [R(gobj, "HSD_GObj")], v, ftFx_Init_OnKnockbackEnter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnKnockbackEnter(gobj, 1);
         st::ftAnim_ApplyPartAnim(gobj, 3, 3, 0.0_f32);
@@ -182,6 +193,7 @@ pub fn ftFx_Init_OnKnockbackEnter(gobj: *mut HSD_GObj) {
 /// `ftFx_Init_OnKnockbackExit` (src/melee/ft/kinds/ftFox/ftfox.c).
 pub fn ftFx_Init_OnKnockbackExit(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftFx_Init_OnKnockbackExit");
+    melee_core::referee_native!(ftFx_Init_OnKnockbackExit, [R(gobj, "HSD_GObj")], v, ftFx_Init_OnKnockbackExit(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnKnockbackExit(gobj, 1);
         st::ftAnim_ApplyPartAnim(gobj, 3, 2, 0.0_f32);

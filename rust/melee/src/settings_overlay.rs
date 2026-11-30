@@ -287,6 +287,7 @@ impl Overlay {
             toggle("input_display", "Input display", false, true, "Sticks, triggers and buttons per port (F6)."),
             toggle("lcancel_indicator", "L-cancel indicator", false, true, "Per player: L-cancel timing of the last landing (F5)."),
             toggle("no_screen_shake", "No screen shake", false, true, "The rendered camera only; the game's camera is untouched (F7)."),
+            toggle("evalbar", "Win-prob eval bar", false, true, "Live win-probability bar at the screen edge (off in ranked)."),
         ];
         let game = vec![
             toggle("skip_intro", "Skip intro movie", false, false, "Boot straight to the title."),

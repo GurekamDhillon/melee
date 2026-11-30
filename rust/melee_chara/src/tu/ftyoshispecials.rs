@@ -180,6 +180,7 @@ pub unsafe extern "C" fn cb_fn_8013295C(g: *mut HSD_GObj) {
 /// `fn_8012EFF4` over the gobj (the round-1 port, `fn_8012EFF4_fp`, takes the fighter).
 pub fn fn_8012EFF4(gobj: *mut HSD_GObj) {
     melee_core::ct!("fn_8012EFF4");
+    melee_core::referee_native!(fn_8012EFF4, [R(gobj, "HSD_GObj")], v, fn_8012EFF4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { fn_8012EFF4_fp(&mut *fpp(gobj)) }
 }
 
@@ -220,6 +221,7 @@ fn ext_atan2f(y: f32, x: f32) -> f32 {
 
 pub fn ftYs_SpecialS_8012EB48(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftYs_SpecialS_8012EB48");
+    melee_core::referee_native!(ftYs_SpecialS_8012EB48, [R(gobj, "HSD_GObj")], v, ftYs_SpecialS_8012EB48(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         match (*fp).cmd_vars[0] {
@@ -345,11 +347,13 @@ pub fn stack_pad_hack() { melee_core::ct!("stack_pad_hack");}
 
 pub fn fn_8012EC7C(gobj: *mut HSD_GObj) {
     melee_core::ct!("fn_8012EC7C");
+    melee_core::referee_native!(fn_8012EC7C, [R(gobj, "HSD_GObj")], v, fn_8012EC7C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { fn_8012EC7C_inline(gobj) }
 }
 
 pub fn fn_8012EDE8(gobj: *mut HSD_GObj) {
     melee_core::ct!("fn_8012EDE8");
+    melee_core::referee_native!(fn_8012EDE8, [R(gobj, "HSD_GObj")], v, fn_8012EDE8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let motion = (*fp).motion_id as i32;
@@ -365,12 +369,14 @@ pub fn fn_8012EDE8(gobj: *mut HSD_GObj) {
 
 pub fn fn_8012EFC0(gobj: *mut HSD_GObj) {
     melee_core::ct!("fn_8012EFC0");
+    melee_core::referee_native!(fn_8012EFC0, [R(gobj, "HSD_GObj")], v, fn_8012EFC0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::ft_80089824(gobj);
     ext::ft_800892A0(gobj);
 }
 
 pub fn ftYs_SpecialS_8012F0DC(gobj: *mut HSD_GObj, arg1: i32, arg2: i32, arg3: f32) {
     melee_core::ct!("ftYs_SpecialS_8012F0DC");
+    melee_core::referee_native!(ftYs_SpecialS_8012F0DC, [R(gobj, "HSD_GObj"), I(arg1), I(arg2), F(arg3)], v, ftYs_SpecialS_8012F0DC(gobj, arg1, arg2, arg3)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let attributes = &*((*fp).dat_attrs as *const ftYoshiAttributes);
@@ -397,6 +403,7 @@ pub fn ftYs_SpecialS_8012F0DC(gobj: *mut HSD_GObj, arg1: i32, arg2: i32, arg3: f
 
 pub fn ftYs_SpecialS_8012F35C(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftYs_SpecialS_8012F35C");
+    melee_core::referee_native!(ftYs_SpecialS_8012F35C, [R(gobj, "HSD_GObj")], v, ftYs_SpecialS_8012F35C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let jobj = (*gobj).hsd_obj as *mut HSD_JObj;
         let fp = fpp(gobj);
@@ -433,6 +440,7 @@ pub fn ftYs_SpecialS_8012F35C(gobj: *mut HSD_GObj) {
 
 pub fn ftYs_SpecialS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftYs_SpecialS_Enter");
+    melee_core::referee_native!(ftYs_SpecialS_Enter, [R(gobj, "HSD_GObj")], v, ftYs_SpecialS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let attributes = &*((*fp).dat_attrs as *const ftYoshiAttributes);
@@ -453,6 +461,7 @@ pub fn ftYs_SpecialS_Enter(gobj: *mut HSD_GObj) {
 
 pub fn ftYs_SpecialAirS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftYs_SpecialAirS_Enter");
+    melee_core::referee_native!(ftYs_SpecialAirS_Enter, [R(gobj, "HSD_GObj")], v, ftYs_SpecialAirS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let attributes = &*((*fp).dat_attrs as *const ftYoshiAttributes);
@@ -1273,6 +1282,7 @@ pub fn ftYs_SpecialAirSLanding_Coll(gobj: *mut HSD_GObj) {
 
 pub fn fn_8013295C(gobj: *mut HSD_GObj) {
     melee_core::ct!("fn_8013295C");
+    melee_core::referee_native!(fn_8013295C, [R(gobj, "HSD_GObj")], v, fn_8013295C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         ext::ftPartSetRotY(fp, 0, pi_2_facing(fp));

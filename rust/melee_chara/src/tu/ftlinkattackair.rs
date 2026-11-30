@@ -49,6 +49,7 @@ unsafe fn da<'a>(fp: *mut Fighter) -> &'a ftLk_DatAttrs {
 /// Absorb the Hylian-shield hit (pushes Link back through `ftLk_800EB334`).
 pub fn ftLk_AttackAir_800EB3BC(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLk_AttackAir_800EB3BC");
+    melee_core::referee_native!(ftLk_AttackAir_800EB3BC, [R(gobj, "HSD_GObj")], v, ftLk_AttackAir_800EB3BC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).x5F4_arr[2].prev == 0 {
@@ -63,6 +64,7 @@ pub fn ftLk_AttackAir_800EB3BC(gobj: *mut HSD_GObj) {
 
 pub fn ftLk_AttackAir_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLk_AttackAir_Enter");
+    melee_core::referee_native!(ftLk_AttackAir_Enter, [R(gobj, "HSD_GObj")], v, ftLk_AttackAir_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         melee_fighter::tu::ftCo_AttackAir::ftCo_AttackAir_EnterFromCStick(gobj);
@@ -77,6 +79,7 @@ pub fn ftLk_AttackAir_Enter(gobj: *mut HSD_GObj) {
 /// `lwOnHit` (static): the first hit bounces Link up and restarts the drill animation.
 pub fn lwOnHit(gobj: *mut HSD_GObj) {
     melee_core::ct!("lwOnHit");
+    melee_core::referee_native!(lwOnHit, [R(gobj, "HSD_GObj")], v, lwOnHit(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let a = da(fp);
@@ -112,6 +115,7 @@ fn lwDoAnimHitCapsule(gobj: *mut HSD_GObj, idx: usize) {
 /// `lwOnAnim` (static): re-enable the three hit capsules when the delay counter runs out.
 pub fn lwOnAnim(gobj: *mut HSD_GObj) {
     melee_core::ct!("lwOnAnim");
+    melee_core::referee_native!(lwOnAnim, [R(gobj, "HSD_GObj")], v, lwOnAnim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let frame_start = (*fp).mv.lk.attackair.lw_frame_start;
@@ -140,6 +144,7 @@ pub unsafe extern "C" fn cb_lwOnAnim(g: *mut HSD_GObj) {
 /// `ftLk_AttackAir_SetupParts` (src/melee/ft/kinds/ftLink/ftlinkattackair.c).
 pub fn ftLk_AttackAir_SetupParts(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLk_AttackAir_SetupParts");
+    melee_core::referee_native!(ftLk_AttackAir_SetupParts, [R(gobj, "HSD_GObj")], v, ftLk_AttackAir_SetupParts(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::ftParts_80074A4C(gobj, 2, 0);
         st::ftParts_80074B0C(gobj, 2, 0);

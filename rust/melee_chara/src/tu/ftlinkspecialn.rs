@@ -99,6 +99,7 @@ fn set_damage_cb(gobj: *mut HSD_GObj) {
 
 pub fn ftLk_SpecialN_GetIndex(gobj: *mut HSD_GObj) -> ftLk_SpecialNIndex {
     melee_core::ct!("ftLk_SpecialN_GetIndex");
+    melee_core::referee_native!(ftLk_SpecialN_GetIndex, [R(gobj, "HSD_GObj")], i, ftLk_SpecialN_GetIndex(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut result = ftLk_SpecialNIndex_None;
     if !gobj.is_null() {
         unsafe {
@@ -122,6 +123,7 @@ pub fn ftLk_SpecialN_GetIndex(gobj: *mut HSD_GObj) -> ftLk_SpecialNIndex {
 
 pub fn ftLk_SpecialN_UnsetArrow(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLk_SpecialN_UnsetArrow");
+    melee_core::referee_native!(ftLk_SpecialN_UnsetArrow, [R(gobj, "HSD_GObj")], v, ftLk_SpecialN_UnsetArrow(gobj)); // referee: entry hook (gen_entry_hooks.py)
     if !gobj.is_null() {
         unsafe {
             let fp = fpp(gobj);
@@ -137,6 +139,7 @@ pub fn ftLk_SpecialN_UnsetArrow(gobj: *mut HSD_GObj) {
 
 pub fn ftLk_SpecialN_UnsetFv14(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLk_SpecialN_UnsetFv14");
+    melee_core::referee_native!(ftLk_SpecialN_UnsetFv14, [R(gobj, "HSD_GObj")], v, ftLk_SpecialN_UnsetFv14(gobj)); // referee: entry hook (gen_entry_hooks.py)
     if !gobj.is_null() {
         unsafe {
             let fp = fpp(gobj);
@@ -153,11 +156,13 @@ pub fn ftLk_SpecialN_UnsetFv14(gobj: *mut HSD_GObj) {
 /// `ftLk_SpecialN_IsActiveAnd2071b6(gobj)`: the fighter-only body is `chars::ftLink`'s.
 pub fn ftLk_SpecialN_IsActiveAnd2071b6(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftLk_SpecialN_IsActiveAnd2071b6");
+    melee_core::referee_native!(ftLk_SpecialN_IsActiveAnd2071b6, [R(gobj, "HSD_GObj")], i, ftLk_SpecialN_IsActiveAnd2071b6(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { crate::chars::ftLink::ftlinkspecialn::ftLk_SpecialN_IsActiveAnd2071b6(&*fpp(gobj)) }
 }
 
 pub fn ftLk_SpecialN_ProcessFv10(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLk_SpecialN_ProcessFv10");
+    melee_core::referee_native!(ftLk_SpecialN_ProcessFv10, [R(gobj, "HSD_GObj")], v, ftLk_SpecialN_ProcessFv10(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.lk.arrow_gobj.is_null() {
@@ -170,6 +175,7 @@ pub fn ftLk_SpecialN_ProcessFv10(gobj: *mut HSD_GObj) {
 
 pub fn ftLk_SpecialN_ProcessFv14(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLk_SpecialN_ProcessFv14");
+    melee_core::referee_native!(ftLk_SpecialN_ProcessFv14, [R(gobj, "HSD_GObj")], v, ftLk_SpecialN_ProcessFv14(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.lk.x14.is_null() {
@@ -245,6 +251,7 @@ fn animate(gobj: *mut HSD_GObj) {
 
 pub fn ftLk_SpecialN_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLk_SpecialN_Enter");
+    melee_core::referee_native!(ftLk_SpecialN_Enter, [R(gobj, "HSD_GObj")], v, ftLk_SpecialN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let a = da(fp);
@@ -277,6 +284,7 @@ unsafe fn air_abort(gobj: *mut HSD_GObj, a: &ftLk_DatAttrs) {
 
 pub fn ftLk_SpecialAirN_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLk_SpecialAirN_Enter");
+    melee_core::referee_native!(ftLk_SpecialAirN_Enter, [R(gobj, "HSD_GObj")], v, ftLk_SpecialAirN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let a = da(fp);
@@ -481,6 +489,7 @@ fn doEndColl(gobj: *mut HSD_GObj) {
 
 /// `doColl` (static): ground to air.
 fn doColl(gobj: *mut HSD_GObj, msid: i32) {
+    melee_core::referee_native!(doColl, [R(gobj, "HSD_GObj"), I(msid)], v, doColl(gobj, msid)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if st::ft_80082708(gobj) == 0 {
@@ -493,6 +502,7 @@ fn doColl(gobj: *mut HSD_GObj, msid: i32) {
 
 /// `doAirColl` (static): air to ground.
 fn doAirColl(gobj: *mut HSD_GObj, msid: i32) {
+    melee_core::referee_native!(doAirColl, [R(gobj, "HSD_GObj"), I(msid)], v, doAirColl(gobj, msid)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if st::ft_80081D0C(gobj) == GA_Air as i32 {

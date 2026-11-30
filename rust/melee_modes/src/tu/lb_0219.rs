@@ -80,11 +80,13 @@ pub unsafe extern "C" fn lbBgFlash_Free(arg0: *mut c_void) {
 
 pub unsafe fn lbBgFlash_SetFlashScale(arg8: f32) {
     melee_core::ct!("lbBgFlash_SetFlashScale");
+    melee_core::referee_native!(lbBgFlash_SetFlashScale, [F(arg8)], v, lbBgFlash_SetFlashScale(arg8)); // referee: entry hook (gen_entry_hooks.py)
     flash_scale = arg8;
 }
 
 pub unsafe fn lbBgFlash_Init(arg0: i32) {
     melee_core::ct!("lbBgFlash_Init");
+    melee_core::referee_native!(lbBgFlash_Init, [I(arg0)], v, lbBgFlash_Init(arg0)); // referee: entry hook (gen_entry_hooks.py)
     ext::HSD_ObjAllocInit(&raw mut bgflash_alloc_data, core::mem::size_of::<BgFlashUserData>() as u32, 4);
     let gobj = ext::GObj_Create(0xE, 0xE, 0);
     if !gobj.is_null() {
@@ -113,6 +115,7 @@ pub unsafe fn lbBgFlash_Init(arg0: i32) {
 pub unsafe extern "C" fn lbBgFlash_Proc(gobj: *mut HSD_GObj) {
     core::hint::black_box(0xFD995938u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("lbBgFlash_Proc");
+    melee_core::referee_native!(lbBgFlash_Proc, [R(gobj, "HSD_GObj")], v, lbBgFlash_Proc(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let data = (*gobj).user_data as *mut BgFlashUserData;
     let was_active = (*data).x4.x7C_color_enable() as i32;
     let mut color: GXColor = core::mem::zeroed();
@@ -137,6 +140,7 @@ pub unsafe extern "C" fn fn_80021C18(_gobj: *mut HSD_GObj, _cmd: *mut CommandInf
 
 pub unsafe fn fn_80021C1C() {
     melee_core::ct!("fn_80021C1C");
+    melee_core::referee_native!(fn_80021C1C, [], v, fn_80021C1C()); // referee: entry hook (gen_entry_hooks.py)
     let gobj = flash_gobj;
     let user_data = (*gobj).user_data as *mut BgFlashUserData;
     ext::lb_80014498(&raw mut (*user_data).x4);
@@ -144,12 +148,14 @@ pub unsafe fn fn_80021C1C() {
 
 pub unsafe fn lbBgFlash_80021C48(arg0: u32, arg1: u32) {
     melee_core::ct!("lbBgFlash_80021C48");
+    melee_core::referee_native!(lbBgFlash_80021C48, [I(arg0), I(arg1)], v, lbBgFlash_80021C48(arg0, arg1)); // referee: entry hook (gen_entry_hooks.py)
     let data = (*flash_gobj).user_data as *mut BgFlashUserData;
     ext::lb_800144C8(&raw mut (*data).x4, lbl_804D63DC, arg0 as i32, arg1 as i32);
 }
 
 pub unsafe fn fn_80021C80(gobj: *mut HSD_GObj) {
     melee_core::ct!("fn_80021C80");
+    melee_core::referee_native!(fn_80021C80, [R(gobj, "HSD_GObj")], v, fn_80021C80(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let user_data = (*gobj).user_data as *mut BgFlashUserData;
     while ext::lb_80014258(gobj, &raw mut (*user_data).x4 as *mut c_void, Some(fn_80021C18)) != 0 {
         ext::lb_80014498(&raw mut (*user_data).x4);

@@ -146,6 +146,25 @@ FILES = [
     "melee_runtime/src/tu/lblanguage.rs",
     "melee_runtime/src/tu/lbbgflash.rs",
     "melee_runtime/src/tu/globals.rs",
+] + [
+    # the "other" bucket, phase 4 (coverage-map.md 8.3): the TUs of the next 500 unchecked functions by tier-1 online
+    # calls after phase 3; effects / particles, HUD and text, file / archive / heap / DVD / card IO, menus, debug, the
+    # scene loop (gm_1A3F) and the GObj / class plumbing left out, as in phase 3
+    f"melee_fighter/src/tu/{t}.rs" for t in "ftCo_PassiveWall ftmetal ftCo_Ottotto ftCo_PassiveCeil ftCo_CargoThrow ft_0819 "
+        "plattack ftCo_Lift ftCo_SquatRv ftCo_CargoJump pl_040d ftco_09c4 ftCo_FallAerial ftCo_Passive ftCo_CargoTurn "
+        "ftCo_CargoWalk ftCo_CargoWait ftCo_Shouldered ftCo_MissFoot".split()
+] + [
+    f"melee_chara/src/tu/{t}.rs" for t in "ftfox ftlinkspecialn ftmars ftlinkattackair ftnessspecialhi ftdrmario ftgamewatch "
+        "ftfoxspecialhi ftclink ftpurinspecialn ftluigi ftlinkspecials ftluigispecials ftgamewatchattackair ftmewtwo "
+        "ftpikachuspeciallw ftpeach ftpopo ftyoshispecials ftnanaspecials ftnessattacks4 ftcaptain ftpopospecialhi "
+        "ftpikachuspecialhi ftnanaspecialhi ftgamewatchspecialhi ftgamewatchattacklw3 ftmarsspecials ftcaptainspecials "
+        "ftganon ftnessspecials".split()
+] + [
+    "melee_modes/src/tu/gm_17DB.rs",
+    "melee_modes/src/tu/gm_16A2.rs",
+    "melee_world/src/tu/gm_16a2.rs",
+    "melee_modes/src/tu/lb_0219.rs",
+    "melee_fighter/src/tu/ftcamera.rs",
 ]
 MARK = "// referee: entry hook (gen_entry_hooks.py)"
 # a top-level one-line function: (head, _, name, params, ret, body)
@@ -157,9 +176,15 @@ WORDS = {"Vec": 12, "Vec3": 12, "Vec2": 8, "Vec4": 16, "Mtx": 48, "Quaternion": 
 # by name: fn_80166A8C stores a u16 through its Vec3* (psq_st quantize, gm_1601.rs), which P()'s native-word mapping
 # cannot show byte for byte
 SKIP_NAMES = {"fn_80166A8C"}
+# not teardown: the per-frame checks whether a move's item should go (ftGw_AttackAirN_ItemCheckParachuteRemove,
+# ftMt_SpecialN_CheckShadowBallRemove, ftNs_AttackS4_CheckNessBatRemove), sim logic despite the "Remove"
+KEEP = re.compile(r"Check\w*Remove$")
 # hooked with the return not compared: the C returns its MatchEnd* argument through an int (gm_1601.rs `arg0 as usize as
 # i32`), a guest handle on one side and native pointer bits on the other; their stores are compared
-RET_IGNORE = {"fn_80165AC0", "fn_80165FA4", "fn_801661E0"}
+RET_IGNORE = {"fn_80165AC0", "fn_80165FA4", "fn_801661E0",
+              # returns the address of gm_16A2's .bss block lbl_8046B488, which the sync does not register (retail's
+              # guest address against the native static)
+              "gm_1601_GetUnkData"}
 SCALARS = set()
 GOBJ = {"HSD_GObj", "Fighter_GObj", "Item_GObj", "Ground_GObj"}
 SIG = re.compile(r'(?m)^((?:pub(?:\(crate\))? )?(?:unsafe )?(?:extern "C" )?fn (\w+)\s*\(([^)]*(?:\([^)]*\)[^)]*)*)\)\s*(?:->\s*([^{()]+?))?\s*\{)[ \t]*\n')
@@ -269,7 +294,7 @@ def main():
                     return None
                 # object teardown: retail would run on a record the native code is freeing (JObjRelease under
                 # HSD_GObjFree read freed memory); allocator / class plumbing likewise
-                if SKIP.search(name) or name in SKIP_NAMES:
+                if (SKIP.search(name) and not KEEP.search(name)) or name in SKIP_NAMES:
                     return None
                 args, names = [], []
                 for prm in [x.strip() for x in re.split(r",(?![^<(]*[>)])", params) if x.strip()]:

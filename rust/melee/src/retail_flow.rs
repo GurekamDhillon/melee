@@ -343,6 +343,12 @@ pub struct RetailPlay {
 impl RetailPlay {
     /// The FPS / ping readout's choices: online matches on unless turned off, offline off unless turned on (Ctrl+F,
     /// settings.cfg `perf_overlay_online` / `perf_overlay_offline`, MELEE_PERF_OVERLAY_ONLINE / _OFFLINE).
+    /// The readout's context is online while a session runs its match (not once it is over: the Unranked results
+    /// fallback keeps `net` with its link taken, `MELEE_SLIPPI_AFTER`).
+    fn perf_online(&self) -> bool {
+        self.net.as_ref().is_some_and(|n| !matches!(n.phase, crate::play_net::NetPhase::Done)) && SLIPPI_AFTER_AT.load(std::sync::atomic::Ordering::Relaxed) == 0
+    }
+
     fn perf_prefs(&mut self) -> (bool, bool) {
         *self.perf.get_or_insert_with(|| {
             let mut c = crate::cfg::open();
@@ -1888,7 +1894,7 @@ impl Game for RetailPlay {
     }
 
     fn perf_toggle(&mut self) {
-        let online = self.net.is_some();
+        let online = self.perf_online();
         let (on, off) = self.perf_prefs();
         let (key, now) = if online { (PERF_KEY_ONLINE, !on) } else { (PERF_KEY_OFFLINE, !off) };
         self.perf = Some(if online { (now, off) } else { (on, now) });
@@ -1899,9 +1905,10 @@ impl Game for RetailPlay {
 
     fn perf_readout(&mut self) -> Option<Option<u32>> {
         let (on, off) = self.perf_prefs();
+        let online = self.perf_online();
         match self.net.as_ref() {
-            Some(n) if on => Some(Some(n.hud().ping_ms)),
-            None if off => Some(None),
+            Some(n) if online && on => Some(Some(n.hud().ping_ms)),
+            _ if !online && off => Some(None),
             _ => None,
         }
     }

@@ -19,6 +19,24 @@ use std::time::{Duration, Instant};
 
 /// The menu process is keeping a link for the match process.
 static KEEPING: AtomicBool = AtomicBool::new(false);
+/// Nobody will take a kept link any more (`abandon`): the keeper closes it now instead of waiting KEEP_SECONDS.
+static ABANDON: AtomicBool = AtomicBool::new(false);
+
+/// Give up a kept link: its keeper tells the opponent, closes it and ends at once (an in-process select whose match
+/// will never start: the process is ending). Round 3: an exit waited up to 130 s for a keeper nobody would ask.
+pub fn abandon() {
+    ABANDON.store(true, Ordering::SeqCst);
+}
+
+/// A keeper is holding a link (tests, and the exit's wait).
+pub fn keeping() -> bool {
+    KEEPING.load(Ordering::SeqCst)
+}
+
+/// The keeper's early end: `stop` (its owner moved on) or [`abandon`].
+fn keep_stopped(stop: &dyn Fn() -> bool) -> bool {
+    stop() || ABANDON.load(Ordering::SeqCst)
+}
 /// The IPv4 address the Slippi pairing bound its netplay socket to (`slippi_np::pair`: 127.0.0.1 unless `--mm-real` /
 /// `--mm-lan`, then 0.0.0.0). A set's link is re-bound at this address when it is handed back between games, so a
 /// loopback set never opens a socket on every interface (the Windows Firewall prompt, Nov 27 dolphinpeer). 0 until a
@@ -52,10 +70,12 @@ const KEEP_SECONDS: u64 = 120;
 
 /// Keep `cl` alive (polled) on this thread (the session's, which owns the client) until the match process takes it.
 /// `ready` gets the `--slippi-link` value for the match once the keeper listens; `to` names the taker in the log.
-pub fn keep(mut cl: Client, mine: Selections, theirs: Selections, to: &str, ready: impl FnOnce(String)) -> Result<(), String> {
+/// Ok only when the link was handed over: `stop` (polled) or [`abandon`] closes it early, and so does KEEP_SECONDS
+/// with no taker; each of those is an `Err`.
+pub fn keep(mut cl: Client, mine: Selections, theirs: Selections, to: &str, stop: impl Fn() -> bool, ready: impl FnOnce(String)) -> Result<(), String> {
     // one process (the default, and the only way under YouGame, whose sandbox denies loopback): in memory, no socket
     if inprocess() {
-        return keep_mem(cl, mine, theirs, to, ready);
+        return keep_mem(cl, mine, theirs, to, &stop, ready);
     }
     let l = TcpListener::bind("127.0.0.1:0").map_err(|e| format!("link keeper: {e}"))?;
     l.set_nonblocking(true).map_err(|e| format!("link keeper: {e}"))?;
@@ -65,10 +85,15 @@ pub fn keep(mut cl: Client, mine: Selections, theirs: Selections, to: &str, read
     let tok = token.clone();
     KEEPING.store(true, Ordering::SeqCst);
     ready(format!("{port}:{token}"));
-    let run = move || {
+    let run = move || -> Result<(), String> {
         let t0 = Instant::now();
         loop {
             cl.poll();
+            if keep_stopped(&stop) {
+                eprintln!("online css: link: the {to} will not take the link; closing it");
+                cl.disconnect(0);
+                return Err(format!("link keeper: given up before the {to} took the link"));
+            }
             if let Ok((mut s, _)) = l.accept() {
                 let _ = s.set_nonblocking(false);
                 let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
@@ -80,20 +105,20 @@ pub fn keep(mut cl: Client, mine: Selections, theirs: Selections, to: &str, read
                     let msg = handoff_msg(cl, mine, theirs);
                     let ok = s.write_all(&(msg.len() as u32).to_le_bytes()).and_then(|_| s.write_all(&msg)).is_ok();
                     eprintln!("online css: link: {} to the {to} after {:.2}s", if ok { "handed" } else { "LOST handing" }, t0.elapsed().as_secs_f32());
-                    return;
+                    return if ok { Ok(()) } else { Err(format!("link keeper: lost handing the link to the {to}")) };
                 }
             }
             if t0.elapsed() > Duration::from_secs(KEEP_SECONDS) {
                 eprintln!("online css: link: the {to} never took the link; closing it");
                 cl.disconnect(0);
-                return;
+                return Err(format!("link keeper: the {to} never took the link"));
             }
             std::thread::sleep(Duration::from_millis(1));
         }
     };
-    run();
+    let r = run();
     KEEPING.store(false, Ordering::SeqCst);
-    Ok(())
+    r
 }
 
 /// The end of a Direct set's game, in the match process: the link (its game ended, `Client::end_game`) is kept for
@@ -116,7 +141,7 @@ pub fn hand_back(cl: Client) -> Result<String, String> {
         };
         let Some(cl) = Client::import(Box::new(udp), &blob) else { return drop(tx.send(Err("the link's state is malformed".into()))) };
         let done = tx.clone();
-        if let Err(e) = keep(cl, Selections::default(), Selections::default(), "select", move |spec| drop(done.send(Ok(spec)))) {
+        if let Err(e) = keep(cl, Selections::default(), Selections::default(), "select", || false, move |spec| drop(done.send(Ok(spec)))) {
             let _ = tx.send(Err(e));
         }
     });
@@ -125,6 +150,10 @@ pub fn hand_back(cl: Client) -> Result<String, String> {
 
 /// At the end of the menu process (or of a set's match process): wait until the match process has the link (or the keeper gave up).
 pub fn finish() {
+    // in one process nobody can take a link once the process ends: give it up now (the opponent is told)
+    if inprocess() {
+        abandon();
+    }
     let t0 = Instant::now();
     while KEEPING.load(Ordering::SeqCst) && t0.elapsed() < Duration::from_secs(KEEP_SECONDS + 10) {
         std::thread::sleep(Duration::from_millis(10));
@@ -205,7 +234,7 @@ static MEM_SLOT: std::sync::Mutex<Option<Vec<u8>>> = std::sync::Mutex::new(None)
 
 /// `keep` in one process: the same polling, the same message, handed through memory instead of loopback TCP (the
 /// YouGame sandbox denies loopback, and nothing outside this process should be able to take the link).
-fn keep_mem(mut cl: Client, mine: Selections, theirs: Selections, to: &str, ready: impl FnOnce(String)) -> Result<(), String> {
+fn keep_mem(mut cl: Client, mine: Selections, theirs: Selections, to: &str, stop: &dyn Fn() -> bool, ready: impl FnOnce(String)) -> Result<(), String> {
     let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1);
     let token = format!("{:016x}", (seed ^ ((std::process::id() as u64) << 32)).wrapping_mul(0x9E37_79B9_7F4A_7C15));
     *MEM_SLOT.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -213,8 +242,15 @@ fn keep_mem(mut cl: Client, mine: Selections, theirs: Selections, to: &str, read
     KEEPING.store(true, Ordering::SeqCst);
     ready(format!("{MEM}:{token}"));
     let t0 = Instant::now();
+    let mut r = Ok(());
     loop {
         cl.poll();
+        if keep_stopped(stop) {
+            eprintln!("online css: link: the {to} will not take the link; closing it");
+            cl.disconnect(0);
+            r = Err(format!("link keeper: given up before the {to} took the link"));
+            break;
+        }
         let asked = MEM_ASK.lock().unwrap_or_else(|e| e.into_inner()).take();
         if asked.as_deref() == Some(token.as_str()) {
             cl.poll();
@@ -227,12 +263,13 @@ fn keep_mem(mut cl: Client, mine: Selections, theirs: Selections, to: &str, read
         if t0.elapsed() > Duration::from_secs(KEEP_SECONDS) {
             eprintln!("online css: link: the {to} never took the link; closing it");
             cl.disconnect(0);
+            r = Err(format!("link keeper: the {to} never took the link"));
             break;
         }
         std::thread::sleep(Duration::from_millis(1));
     }
     KEEPING.store(false, Ordering::SeqCst);
-    Ok(())
+    r
 }
 
 fn take_mem(token: &str) -> Result<Vec<u8>, String> {

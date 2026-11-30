@@ -293,6 +293,20 @@ pub fn with_session<R>(sess: u64, f: impl FnOnce(&mut Online) -> R) -> Option<R>
     with(|o| if refused(sess, rollback_is_live()) { None } else { Some(f(o)) })
 }
 
+/// The session's lock-in accepted (both sides locked in): set `accepted` for `sess` unless the select was cancelled
+/// (B), is disconnecting (hold Z), moved on, or a match is running. The test and the write are one step under the
+/// select's lock, as css_decide's cancel is (`exit_of` in the same lock), so a cancel and an accept can never both
+/// win. False: not accepted, nothing changed.
+pub fn accept(sess: u64) -> bool {
+    with(|o| {
+        if refused(sess, rollback_is_live()) || o.cancel || o.disconnect {
+            return false;
+        }
+        o.accepted = true;
+        true
+    })
+}
+
 /// `go_idle_with` for the host's session `sess` only (a stale thread's late end changes nothing; nor does any end
 /// while a match runs).
 pub fn go_idle_if(sess: u64, f: impl FnOnce(&mut Online)) {
@@ -472,9 +486,16 @@ unsafe extern "C" fn css_decide(state: *mut GameModeState) {
     let css = super::gm_1A3F::gm_GetGameModeStateExitData(state) as *mut CSSData;
     ON_CSS.store(false, Ordering::Relaxed);
     TEXT = core::ptr::null_mut();
-    let (conn, to_sss, disconnect, accepted) = with(|o| (o.conn, o.to_sss, o.disconnect, o.accepted));
-    eprintln!("online css: exit request {} connection {conn}", (*css).pending_scene_change);
-    let exit = exit_of((*css).pending_scene_change, to_sss, disconnect, accepted);
+    let pending = (*css).pending_scene_change;
+    // the choice and its cancel in one step under the select's lock: the session's `accept` cannot land between them
+    let (conn, accepted, exit) = with(|o| {
+        let exit = exit_of(pending, o.to_sss, o.disconnect, o.accepted);
+        if exit == Exit::Cancel {
+            o.cancel = true;
+        }
+        (o.conn, o.accepted, exit)
+    });
+    eprintln!("online css: exit request {pending} connection {conn}");
     if accepted && (*css).pending_scene_change == 2 {
         // round 3: a held B after both lock-ins cancelled the select, but the session (accepted) never reads the
         // cancel again: LOCKED stayed set and no search could ever start. The match goes on, as on Slippi.
@@ -489,7 +510,6 @@ unsafe extern "C" fn css_decide(state: *mut GameModeState) {
         return;
     }
     if exit == Exit::Cancel {
-        with(|o| o.cancel = true);
         eprintln!("online css: cancelled, back to the online menu");
         super::gm_1A3F::gm_ChangeGameModeAfterCurrentScene(GM_MENU as i32);
         return;
@@ -1046,6 +1066,32 @@ mod tests {
         assert!(!rollback_is_live());
         assert!(with_session(s2, |o| o.conn = CONN_ERROR).is_some());
         assert_eq!(with(|o| o.conn), CONN_ERROR);
+    }
+
+    /// Round 3 review (HIGH): a B between lock_in's cancel check and its accept set the cancel, and the session went
+    /// on to accept, LOCKED and a 120 s keep. `accept` tests the cancel and the hold-Z under the same lock as it
+    /// writes, as css_decide's cancel is set under the lock it decides in.
+    #[test]
+    fn a_cancel_and_an_accept_never_both_win() {
+        let _g = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        begin(so::MODE_DIRECT, "");
+        let s = session();
+        with(|o| o.cancel = true);
+        assert!(!accept(s), "cancelled: not accepted");
+        assert!(!with(|o| o.accepted));
+        begin(so::MODE_DIRECT, "");
+        let s = session();
+        with(|o| o.disconnect = true);
+        assert!(!accept(s), "hold-Z: not accepted");
+        begin(so::MODE_DIRECT, "");
+        let old = session();
+        begin(so::MODE_DIRECT, "");
+        assert!(!accept(old), "an older session: not accepted");
+        let s = session();
+        assert!(accept(s));
+        assert!(with(|o| o.accepted && !o.cancel));
+        // accepted first: a held B now goes on to the match and sets no cancel
+        assert_eq!(exit_of(2, false, false, with(|o| o.accepted)), Exit::Go);
     }
 
     /// Round 3: a held B after both lock-ins (accepted) cancelled the select while the session, past the lock-in,

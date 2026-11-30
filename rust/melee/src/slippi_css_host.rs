@@ -473,11 +473,20 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
         }
         if sent.is_some() && theirs.is_some() {
             // from here the match wins over a late Z (the keeper below never reads the cancel): the select leaves.
-            // Accepted for this session only: a newer session (or a running match) refuses it, and this one ends
-            // like a cancel, with LOCKED left clear
-            if sc::with_session(sess, |o| o.accepted = true).is_none() {
-                eprintln!("online css: session: both locked in, but the select moved on; link closed");
+            // Accepted only for this session, and only if no cancel or hold-Z came in since the loop's check: the
+            // test and the write are one step under the select's lock (`accept`), as css_decide's cancel is (round 3:
+            // a B between the two set the cancel, and this went on to accept, LOCKED and a 120 s keep).
+            if !sc::accept(sess) {
                 cl.disconnect(0);
+                for _ in 0..20 {
+                    cl.poll();
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                let z = sc::with(|o| o.disconnect) && sc::session() == sess;
+                eprintln!("online css: session: both locked in, but the select was {}; link closed", if z { "disconnected (hold Z)" } else { "cancelled or moved on" });
+                if z {
+                    sc::go_idle_if(sess, |_| {});
+                }
                 return Ok(false);
             }
             LOCKED.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -555,10 +564,17 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
     melee_engine::snapshot::prewarm();
     // one link into the match (Slippi Dolphin takes no second connection): kept polled on this thread until the match
     // process takes it over (slippi_link.rs); the handoff is set once the keeper listens
-    crate::slippi_link::keep(cl, mine_sel, theirs, "match process", |link| {
+    // the keeper ends early if the select moves on (a newer session) or the process gives the link up
+    // (`slippi_link::abandon`); any end without a handoff clears LOCKED and the handoff, so a search can start again
+    let r = crate::slippi_link::keep(cl, mine_sel, theirs, "match process", move || sc::session() != sess, |link| {
         m.extend(["--slippi-link".into(), link]);
         HANDOFF.with(|h| *h = Some(m));
-    })?;
+    });
+    if let Err(e) = r {
+        LOCKED.store(false, std::sync::atomic::Ordering::SeqCst);
+        HANDOFF.with(|h| *h = None);
+        return Err(e);
+    }
     Ok(true)
 }
 
@@ -610,6 +626,7 @@ mod last_tests {
 #[cfg(test)]
 mod session_tests {
     use super::*;
+    use melee_net::transport::Transport;
 
     /// The tests that move the select's session take turns (with the bind tests: the same port rules).
     fn turn() -> std::sync::MutexGuard<'static, ()> {
@@ -646,6 +663,33 @@ mod session_tests {
         assert_eq!(r, Ok(false), "cancelled, no link");
         assert!(t.elapsed() < Duration::from_secs(2), "the retry ended at the cancel ({:?})", t.elapsed());
         drop(busy);
+    }
+
+    /// Round 3 review (HIGH): a keeper whose select moved on (or whose process ends: `slippi_link::abandon`) closes
+    /// the link and ends at once, with an `Err` (lock_in then clears LOCKED), instead of waiting 120 s for a taker.
+    #[test]
+    fn a_keeper_ends_when_its_select_moves_on() {
+        let _g = turn();
+        crate::slippi_link::set_inprocess(true);
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let s2 = stop.clone();
+        let h = std::thread::spawn(move || {
+            let udp = UdpTransport::open(0x7F000001, 0).expect("bind");
+            let peer = melee_net::transport::Addr::new(0x7F000001, udp.local_port().wrapping_add(1));
+            let cl = Client::new(Box::new(udp), 0, peer, 1);
+            crate::slippi_link::keep(cl, Selections::default(), Selections::default(), "test", move || s2.load(std::sync::atomic::Ordering::SeqCst), |_| {})
+        });
+        let t = Instant::now();
+        while !crate::slippi_link::keeping() && t.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(crate::slippi_link::keeping(), "the keeper holds the link");
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        let t = Instant::now();
+        let r = h.join().unwrap();
+        assert!(r.is_err(), "no handoff: an Err");
+        assert!(t.elapsed() < Duration::from_secs(2), "ended at the stop ({:?})", t.elapsed());
+        assert!(!crate::slippi_link::keeping());
     }
 
     /// Round 3 (MEDIUM): one session at a time from the search through the lock-in: a second waits for the first

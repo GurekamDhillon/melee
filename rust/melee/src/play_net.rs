@@ -193,6 +193,40 @@ pub struct SlippiSim {
     pub chars: [u32; 4],
     /// the frames whose seed-bit mix read pad bytes, with the bytes it read
     pub mixed: std::collections::BTreeMap<i32, [u8; 4]>,
+    /// the local and remote ports of a Slippi-wire match (for the seed-bits log line); None outside one
+    pub ports: Option<(usize, usize)>,
+    /// online frames already logged with non-zero seed bits that read the peer's byte, and the count of them
+    pub seed_logged: std::collections::BTreeSet<i32>,
+    pub seed_count: u32,
+}
+
+impl SlippiSim {
+    /// TriggerSendInput section 11 mixed pad bytes for online frame `of` (`rolling` = the ports that rolled).
+    /// When the mix read the peer's byte, the seed bits are non-zero and the byte is a real one (a byte not received
+    /// yet counts 0 here; the frame is resimulated, and logged, once it arrives), log it once per frame: the owner's
+    /// real games then show every Peach/Luigi/G&W random special whose seed depended on the peer's pad.
+    pub fn note_seed_bits(&mut self, of: i32, rolling: u8, bytes: [u8; 4]) {
+        let Some((lp, rp)) = self.ports else { return };
+        let used = if rolling & rolling.wrapping_sub(1) != 0 { 0xF } else { 0xF & !rolling };
+        if used & (1 << (rp & 3)) == 0 || bytes[rp & 3] == 0 {
+            return;
+        }
+        let bits = (0..4).filter(|p| used & (1 << p) != 0).fold(0u8, |a, p| a ^ bytes[p]);
+        if bits == 0 || !self.seed_logged.insert(of) {
+            return;
+        }
+        // keep the set small: frames more than a rollback window behind are never mixed again
+        while self.seed_logged.len() > 64 {
+            self.seed_logged.pop_first();
+        }
+        self.seed_count += 1;
+        if self.seed_count <= 40 || self.seed_count % 100 == 0 {
+            log(&format!(
+                "netplay: Slippi: non-zero seed bits {bits:02X} from the peer's pad at online frame {of} (rolling ports mask {rolling:X}; bytes ours {:02X} peer {:02X}; {} such frames this game)",
+                bytes[lp & 3], bytes[rp & 3], self.seed_count
+            ));
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -453,7 +487,8 @@ impl RbGame for ModesGame {
         crate::slp_export::end_frame();
         if self.slippi.is_some() && melee_core::slippi_online::state().is_some() {
             let sf = self.frame();
-            let rolling = melee_core::slippi_online::state().is_some_and(|st| st.last_rolling != 0);
+            let rmask = melee_core::slippi_online::state().map_or(0, |st| st.last_rolling);
+            let rolling = rmask != 0;
             let ck = melee_fighter::slippi_online::checksum();
             let rec = melee_fighter::slippi_online::synced_state();
             let _s = melee_engine::arena::SysScope::enter();
@@ -461,6 +496,7 @@ impl RbGame for ModesGame {
             if rolling {
                 let b = sl.bits.get(&sf).copied().unwrap_or([0; 4]);
                 sl.mixed.insert(sf, b);
+                sl.note_seed_bits(sf + 1 - FIRST + 1, rmask, b);
             } else {
                 sl.mixed.remove(&sf);
             }
@@ -1619,7 +1655,7 @@ impl NetDriver {
             let mut s = self.sess.borrow_mut();
             s.set_local_port(sr.local_port as usize);
             s.set_delay(sr.delay);
-            g.slippi = Some(Box::new(SlippiSim { chars: sr.chars, ..Default::default() }));
+            g.slippi = Some(Box::new(SlippiSim { chars: sr.chars, ports: Some((sr.local_port as usize, sr.remote_port as usize)), ..Default::default() }));
             sr.link.start_game();
             sr.loop_t = Some(Instant::now());
         }
@@ -2412,6 +2448,9 @@ impl NetDriver {
         if end_now || err.is_some() {
             crate::desynccap::end_game(&|| String::new());
             crate::slp_export::stop();
+            if let Some(sl) = g.slippi.as_ref() {
+                log(&format!("netplay {tag}: Slippi: {} frames with non-zero seed bits from the peer's pad", sl.seed_count));
+            }
             let sr = self.slippi.as_mut().unwrap();
             if let Some(p) = &sr.out {
                 let mut t = String::from("frame,checksum\n");

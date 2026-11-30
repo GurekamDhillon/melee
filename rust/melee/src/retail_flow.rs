@@ -181,6 +181,22 @@ struct WaitScreen {
 const PERF_KEY_ONLINE: &str = "perf_overlay_online";
 const PERF_KEY_OFFLINE: &str = "perf_overlay_offline";
 
+/// Hand a readout preference to the one writer thread, which stores it in settings.cfg in the order given (the key
+/// press only updates the cached choice; the file I/O never lands inside a tick).
+fn persist_perf_pref(key: &'static str, value: i32) {
+    static TX: std::sync::OnceLock<std::sync::mpsc::Sender<(&'static str, i32)>> = std::sync::OnceLock::new();
+    let tx = TX.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<(&'static str, i32)>();
+        let _ = std::thread::Builder::new().name("perf-pref".into()).spawn(move || {
+            for (k, v) in rx {
+                crate::cfg::open().set_int(k, v);
+            }
+        });
+        tx
+    });
+    let _ = tx.send((key, value));
+}
+
 const WAIT_SHOW: std::time::Duration = std::time::Duration::from_millis(250);
 /// The wait screen's lines (the box fits the longest), text role, box padding (canvas units) and box colour (~69% black).
 const WAIT_LINES: [&str; 2] = ["Waiting for opponent...", "Opponent is loading..."];
@@ -1913,7 +1929,8 @@ impl Game for RetailPlay {
         let (key, now) = if online { (PERF_KEY_ONLINE, !on) } else { (PERF_KEY_OFFLINE, !off) };
         self.perf = Some(if online { (now, off) } else { (on, now) });
         // kept for the next run (settings.cfg beside the exe; MELEE_PERF_OVERLAY_* still wins when set)
-        crate::cfg::open().set_int(key, now as i32);
+        // written off the frame path (settings.cfg is read, rewritten and flushed): one worker keeps the order
+        persist_perf_pref(key, now as i32);
         log(&format!("perf overlay: Ctrl+F: {} {}", if online { "online" } else { "offline" }, if now { "on" } else { "off" }));
     }
 

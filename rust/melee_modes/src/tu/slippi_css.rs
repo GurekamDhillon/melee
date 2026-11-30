@@ -456,9 +456,15 @@ unsafe extern "C" fn css_decide(state: *mut GameModeState) {
     let css = super::gm_1A3F::gm_GetGameModeStateExitData(state) as *mut CSSData;
     ON_CSS.store(false, Ordering::Relaxed);
     TEXT = core::ptr::null_mut();
-    let (conn, to_sss, disconnect) = with(|o| (o.conn, o.to_sss, o.disconnect));
+    let (conn, to_sss, disconnect, accepted) = with(|o| (o.conn, o.to_sss, o.disconnect, o.accepted));
     eprintln!("online css: exit request {} connection {conn}", (*css).pending_scene_change);
-    if to_sss && !disconnect && (*css).pending_scene_change != 2 {
+    let exit = exit_of((*css).pending_scene_change, to_sss, disconnect, accepted);
+    if accepted && (*css).pending_scene_change == 2 {
+        // round 3: a held B after both lock-ins cancelled the select, but the session (accepted) never reads the
+        // cancel again: LOCKED stayed set and no search could ever start. The match goes on, as on Slippi.
+        eprintln!("online css: back held after both locked in: the match goes on");
+    }
+    if exit == Exit::Sss {
         // the fighter is kept for the way back (the event-style select restores it), and the stage select is next
         let ev = ev();
         super::gmevent::ext::gm_801B0730(css, &raw mut (*ev).x2, core::ptr::null_mut(), &raw mut (*ev).x3, &raw mut (*ev).nametag, core::ptr::null_mut());
@@ -466,7 +472,7 @@ unsafe extern "C" fn css_decide(state: *mut GameModeState) {
         eprintln!("online css: the loser goes to the stage select");
         return;
     }
-    if (*css).pending_scene_change == 2 {
+    if exit == Exit::Cancel {
         with(|o| o.cancel = true);
         eprintln!("online css: cancelled, back to the online menu");
         super::gm_1A3F::gm_ChangeGameModeAfterCurrentScene(GM_MENU as i32);
@@ -480,6 +486,32 @@ unsafe extern "C" fn css_decide(state: *mut GameModeState) {
     GO.store(true, Ordering::Relaxed);
     // the host's match window takes over from here; the menu is what shows meanwhile
     super::gm_1A3F::gm_ChangeGameModeAfterCurrentScene(GM_MENU as i32);
+}
+
+/// Where the select goes when it is left (`css_decide`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Exit {
+    /// Direct's loser: the stage select, then back here.
+    Sss,
+    /// Back to the online menu; the session is cancelled.
+    Cancel,
+    /// The match.
+    Go,
+}
+
+/// `css_decide`'s choice from the exit request (`pending_scene_change`, 2: back held) and the select's state. Once the
+/// session accepted both lock-ins the match goes on whatever the request: the session no longer reads a cancel.
+pub fn exit_of(pending: u8, to_sss: bool, disconnect: bool, accepted: bool) -> Exit {
+    if accepted {
+        return Exit::Go;
+    }
+    if to_sss && !disconnect && pending != 2 {
+        return Exit::Sss;
+    }
+    if pending == 2 {
+        return Exit::Cancel;
+    }
+    Exit::Go
 }
 
 /// HandleInputsOnCSS (Hero `mu_slippi_css_inputs`) at the CSS's Start test: returns the trigger the vanilla path sees.
@@ -998,6 +1030,20 @@ mod tests {
         assert!(!rollback_is_live());
         assert!(with_session(s2, |o| o.conn = CONN_ERROR).is_some());
         assert_eq!(with(|o| o.conn), CONN_ERROR);
+    }
+
+    /// Round 3: a held B after both lock-ins (accepted) cancelled the select while the session, past the lock-in,
+    /// never read the cancel: LOCKED stayed set. Once accepted the match goes on; before it, the old choices.
+    #[test]
+    fn back_held_after_both_locked_in_goes_on_to_the_match() {
+        assert_eq!(exit_of(2, false, false, true), Exit::Go);
+        assert_eq!(exit_of(2, true, false, true), Exit::Go);
+        assert_eq!(exit_of(0, true, false, true), Exit::Go);
+        assert_eq!(exit_of(2, false, false, false), Exit::Cancel);
+        assert_eq!(exit_of(2, true, false, false), Exit::Cancel);
+        assert_eq!(exit_of(0, true, false, false), Exit::Sss);
+        assert_eq!(exit_of(0, true, true, false), Exit::Go);
+        assert_eq!(exit_of(1, false, false, false), Exit::Go);
     }
 
     /// The shared state holds its text inline (no heap buffer a rollback load could rewind): longer text is cut at a

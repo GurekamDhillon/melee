@@ -831,8 +831,10 @@ pub unsafe extern "C" fn grGreens_80214804(gobj: *mut Ground_GObj) {
     melee_core::ct!("grGreens_80214804");
     let gp = GET_GROUND(gobj);
 
-    ext::HSD_Free((*gp).u.corneria.xC8 as *mut c_void);
-    ext::HSD_Free((*gp).u.corneria.xCC as *mut c_void);
+    // the C frees `u.corneria.xC8 / xCC`, the GC words of `u.greens.x4 / x8_blocks` (grGreens_80214674's allocations);
+    // they are freed through the view that stores them (the two views agree natively only by accident of their layouts)
+    ext::HSD_Free((*gp).u.greens.x4 as *mut c_void);
+    ext::HSD_Free((*gp).u.greens.x8_blocks as *mut c_void);
 }
 
 /// 21483C

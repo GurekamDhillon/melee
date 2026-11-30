@@ -165,6 +165,9 @@ pub struct Paired {
     pub bind_ip: u32,
     /// The opponent's connect code from matchmaking (empty for a direct link).
     pub opp_code: String,
+    /// The netplay-port hold this search made ([`stun_and_hold`]; 0: none), for [`release_port_of`] on a path that
+    /// ends before the link binds the port.
+    pub hold: u64,
 }
 
 /// Hero (slippi_net.cpp, Slippi 3.7.0): the netplay port is bound before the search and asks STUN through it, so
@@ -185,7 +188,7 @@ static HOLD: melee_engine::arena::SysStatic<Option<PortHold>> = melee_engine::ar
 static HOLD_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Close the netplay port search `gen` held, if that hold is still the current one.
-fn release_port_of(gen: u64) {
+pub fn release_port_of(gen: u64) {
     let h = HOLD.with(|g| if g.as_ref().is_some_and(|h| h.gen == gen) { g.take() } else { None });
     if let Some(h) = h {
         h.stop.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -217,7 +220,16 @@ fn slippi_stun_servers(real: bool) -> Vec<std::net::SocketAddr> {
 /// (keepalives to the first server that answered) until [`release_port`].
 fn stun_and_hold(bind_ip: u32, port: u16, servers: &[std::net::SocketAddr], stopped: &dyn Fn() -> bool) -> (Option<std::net::SocketAddrV4>, String, u64) {
     use melee_net::yougame_punch::stun;
-    release_port();
+    // a hold is released only by its owner (Nov 29 reviews): one still up is an older search on its way out (its
+    // cancel reaches its matchmaking loop within LEAVE_POLL); wait for it rather than close it under that search
+    let t = Instant::now();
+    while HOLD.with(|g| g.is_some()) && t.elapsed() < Duration::from_millis(1500) && !stopped() {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    if HOLD.with(|g| g.is_some()) {
+        eprintln!("slippi: an older search still holds the netplay port; this search goes without STUN");
+        return (None, String::new(), 0);
+    }
     let Ok(sock) = std::net::UdpSocket::bind((std::net::Ipv4Addr::from(bind_ip), port)) else {
         eprintln!("slippi: netplay port {port} busy before the search; no STUN");
         return (None, String::new(), 0);
@@ -314,7 +326,7 @@ fn pair_with(args: &[String], max_s: u64, stop: Option<&std::sync::atomic::Atomi
         }
         _ => mm_bind_ip,
     };
-    let (decider, local_port, remote_port, peer, opp_code, fallback) = if let Some(url) = arg(args, "--mm") {
+    let (decider, local_port, remote_port, peer, opp_code, fallback, hold) = if let Some(url) = arg(args, "--mm") {
         let mut code = arg(args, "--code").unwrap_or_else(|| "RUST#001".into());
         let (mut uid, mut play_key, mut display) = (format!("local-test-{}", code.replace('#', "-")), String::new(), arg(args, "--name").unwrap_or_else(|| "Rust".into()));
         let app_version = arg(args, "--app-version").unwrap_or_else(|| melee_net::slippi_mm::SLIPPI_SEMVER.into());
@@ -360,10 +372,19 @@ fn pair_with(args: &[String], max_s: u64, stop: Option<&std::sync::atomic::Atomi
                 // Hero's local_address_string: this machine's address towards the (first) STUN server
                 lan_ip = servers.first().and_then(|s| melee_net::slippi_mm::local_ip_towards(*s)).map(|i| i.to_string()).unwrap_or_default();
             }
+            if stopped() {
+                return Err((0, "Cancelled".into()));
+            }
             stun_and_hold(mm_bind_ip, port0, &servers, &stopped)
         } else {
             (None, String::new(), 0)
         };
+        // cancelled during STUN: no join (the service never sees this search), the port let go
+        if stopped() {
+            release_port_of(hold);
+            eprintln!("melee: mm: search cancelled before the join");
+            return Err((0, "Cancelled".into()));
+        }
         let req = melee_net::slippi_mm::JoinRequest {
             reflexive,
             nat_type,
@@ -445,7 +466,7 @@ fn pair_with(args: &[String], max_s: u64, stop: Option<&std::sync::atomic::Atomi
         }
         std::env::set_var("MELEE_SLIPPI_MM_NAMES", names.join("\t"));
         let fb = rfb.and_then(|f| addr_parse(&f, 51441));
-        (m.is_host, li, ri, peer, opp, fb)
+        (m.is_host, li, ri, peer, opp, fb, hold)
     } else {
         let host = args.iter().any(|a| a == "--host");
         let Some(peer) = arg(args, "--peer").and_then(|p| addr_parse(&p, 51600)) else {
@@ -454,11 +475,11 @@ fn pair_with(args: &[String], max_s: u64, stop: Option<&std::sync::atomic::Atomi
         };
         // --local-port: the player index matchmaking gave (a link the online CSS paired; otherwise the host is 0)
         let lp: u8 = arg(args, "--local-port").and_then(|v| v.parse().ok()).filter(|&p: &u8| p < 2).unwrap_or(if host { 0 } else { 1 });
-        (host, lp, 1 - lp, peer, String::new(), None)
+        (host, lp, 1 - lp, peer, String::new(), None, 0)
     };
     let bind_ip = if arg(args, "--mm").is_some() { mm_bind_ip } else { direct_bind_ip(&peer, crate::slippi_link::bind_ip_set()) };
     crate::slippi_link::set_bind_ip(bind_ip);
-    Ok(Paired { decider, local_port, remote_port, peer, fallback, bind_ip, opp_code })
+    Ok(Paired { decider, local_port, remote_port, peer, fallback, bind_ip, opp_code, hold })
 }
 
 pub fn establish(args: &[String], t0: Instant, max_s: u64) -> Result<Linked, LinkErr> {
@@ -493,7 +514,7 @@ fn establish_inner(args: &[String], t0: Instant, max_s: u64) -> Result<Linked, L
         eprintln!("melee: {tag}: the select's link taken over after {:.2}s, rng_offset {rng_offset:#06x}, stage {stage:#x}, scene {scene}", t0.elapsed().as_secs_f32());
         return Ok(Linked { cl: t.cl, decider, local_port, remote_port, by_port, rng_offset, scene, stage });
     }
-    let Paired { decider, local_port, remote_port, peer, fallback, bind_ip, opp_code: _ } = pair(args, max_s)?;
+    let Paired { decider, local_port, remote_port, peer, fallback, bind_ip, opp_code: _, hold: _ } = pair(args, max_s)?;
     release_port();
     let tag = if decider { "decider" } else { "guest" };
     let udp = match UdpTransport::open(bind_ip, num("--port", 0) as u16) {

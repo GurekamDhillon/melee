@@ -136,16 +136,29 @@ fn search(args: Vec<String>, mode: i32) {
         o.start_locks = locks;
     });
     HANDOFF.with(|h| *h = None);
+    let sess = sc::session();
     std::thread::spawn(move || {
-        if let Err(e) = run(&args) {
+        if let Err(e) = run(&args, sess) {
             eprintln!("online css: session: {e}");
-            sc::with(|o| {
-                o.conn = sc::CONN_ERROR;
-                o.error = e.into();
-            });
+            set_error(sess, e);
         }
     });
 }
+
+/// The session's error on the panel, unless a newer session has the select by now.
+fn set_error(sess: u64, e: String) {
+    sc::with(|o| {
+        if sc::session() == sess {
+            o.conn = sc::CONN_ERROR;
+            o.error = e.into();
+        }
+    });
+}
+
+/// One search at a time through matchmaking and the netplay port: a new search waits here for an older one, which
+/// its session's cancel (`sc::cancelled`) ends within the matchmaking loops' LEAVE_POLL plus its leave, so a search
+/// cancelled with B or Z and started again at once never runs beside its predecessor (Nov 29 reviews).
+static SEARCH_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// The set goes on: the match process came back to the online select with the same opponent (Hero: after a game the
 /// select comes back, connected, the loser picking the next stage). `MELEE_SLIPPI_REMATCH` (set by the match process,
@@ -166,6 +179,7 @@ pub fn start_rematch() -> Option<i32> {
     let (mode, opp, winner, game) = (f[4].parse::<i32>().unwrap_or(0), f[5].to_string(), f[6].parse::<u8>().unwrap_or(sc::WINNER_NULL), f[7].parse::<u32>().unwrap_or(1));
     let kept = f.get(8).filter(|l| !l.is_empty()).map(|l| l.to_string());
     sc::begin(mode, "");
+    let sess = sc::session();
     sc::with(|o| {
         o.opp_code = opp.as_str().into();
         o.winner = winner;
@@ -193,9 +207,9 @@ pub fn start_rematch() -> Option<i32> {
                 Some(spec) => {
                     sc::with(|o| o.opp_code = p.opp_code.as_str().into());
                     let t = take_kept(spec, &p, port)?;
-                    lock_in(t.cl, &p, port, max_s).map(|_| ())
+                    lock_in(t.cl, &p, port, max_s, sess).map(|_| ())
                 }
-                None => link(&p, port, max_s).map(|_| ()),
+                None => link(&p, port, max_s, sess).map(|_| ()),
             }
         });
         if let Err(e) = r {
@@ -205,7 +219,7 @@ pub fn start_rematch() -> Option<i32> {
                 // Unranked or Direct set otherwise, ssbm-asm VSSceneDecide); this side is
                 // told and back on the idle select with the fighter kept. No search until the player presses Start.
                 eprintln!("online css: rematch: the opponent left; back on the idle select, no search");
-                sc::go_idle_with(|o| {
+                sc::go_idle_if(sess, |o| {
                     o.error = "Your opponent disconnected".into();
                     // a real leave: the disconnect sound, once. A drop the select saw connected sounds on its own
                     // edge (connected -> idle, text_think); this one covers a link already closed on the way back.
@@ -213,10 +227,7 @@ pub fn start_rematch() -> Option<i32> {
                 });
                 return;
             }
-            sc::with(|o| {
-                o.conn = sc::CONN_ERROR;
-                o.error = e.into();
-            });
+            set_error(sess, e);
         }
     });
     Some(mode)
@@ -254,7 +265,15 @@ pub fn set_goes_on() -> bool {
     !std::env::var("MELEE_SLIPPI_SET_GAMES").ok().and_then(|v| v.parse::<u32>().ok()).is_some_and(|n| played >= n)
 }
 
-fn run(args: &[String]) -> Result<(), String> {
+fn run(args: &[String], sess: u64) -> Result<(), String> {
+    let guard = SEARCH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if sc::cancelled(sess) {
+        eprintln!("online css: session: cancelled before the search started");
+        if sc::with(|o| o.disconnect) {
+            sc::go_idle_if(sess, |_| {});
+        }
+        return Ok(());
+    }
     // `--slippi-x` -> `--x`, as `NetDriver::connect_slippi` maps them
     let mut sub: Vec<String> = Vec::new();
     let mut i = 0;
@@ -285,18 +304,19 @@ fn run(args: &[String]) -> Result<(), String> {
     };
     let agent = std::env::var_os("MELEE_PAD_SCRIPT").is_some() || std::env::var("MELEE_WINDOW_HIDDEN").is_ok_and(|v| v == "1");
     let mode = sc::with(|o| o.mode);
-    let found = crate::yougame_search::pair(route, mode, &sub, max_s, agent, &|| sc::with(|o| o.cancel), &|s| eprintln!("online css: session: {s}"));
+    let found = crate::yougame_search::pair(route, mode, &sub, max_s, agent, &|| sc::cancelled(sess), &|s| eprintln!("online css: session: {s}"));
     let found = match found {
         Err(e) if e == "Cancelled" => {
             eprintln!("online css: session: search cancelled");
             if sc::with(|o| o.disconnect) {
                 // Z on the select (Slippi's cleanup): the select stays up, idle; Start searches again
-                sc::go_idle();
+                sc::go_idle_if(sess, |_| {});
             }
             return Ok(());
         }
         r => r?,
     };
+    drop(guard);
     eprintln!("online css: session: the opponent came from {}", found.side.name());
     // the room stays open from here through the match (crate::room_keeper: this process keeps it while the match
     // runs in the relaunched window); a cancel or an error before the match leaves it
@@ -304,7 +324,7 @@ fn run(args: &[String]) -> Result<(), String> {
         crate::room_keeper::start(j, opener, mode, found.relay);
     }
     let p = found.paired;
-    let r = link(&p, port, max_s);
+    let r = link(&p, port, max_s, sess);
     if !matches!(r, Ok(true)) {
         crate::room_keeper::close();
     }
@@ -312,11 +332,11 @@ fn run(args: &[String]) -> Result<(), String> {
 }
 
 /// The link to the opponent through the select: Ok(true) when both locked in (the handoff is set).
-fn link(p: &crate::slippi_np::Paired, port: u16, max_s: u64) -> Result<bool, String> {
-    if sc::with(|o| o.cancel) {
+fn link(p: &crate::slippi_np::Paired, port: u16, max_s: u64, sess: u64) -> Result<bool, String> {
+    if sc::cancelled(sess) {
         eprintln!("online css: session: cancelled after matchmaking");
         if sc::with(|o| o.disconnect) {
-            sc::go_idle();
+            sc::go_idle_if(sess, |_| {});
         }
         return Ok(false);
     }
@@ -338,12 +358,12 @@ fn link(p: &crate::slippi_np::Paired, port: u16, max_s: u64) -> Result<bool, Str
     let mut cl = Client::new(Box::new(udp), p.local_port, p.peer, p.remote_port);
     cl.set_fallback(p.fallback);
     cl.connect_timeout_ms = 30000;
-    lock_in(cl, p, port, max_s)
+    lock_in(cl, p, port, max_s, sess)
 }
 
 /// The select on the link `cl` (new, or a set's kept from its last game): both lock in, then the link is kept for
 /// the match process. Ok(true) when both locked in (the handoff is set).
-fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64) -> Result<bool, String> {
+fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, sess: u64) -> Result<bool, String> {
     sc::with(|o| o.local_index = p.local_port);
     let t0 = Instant::now();
     let (mut sent, mut theirs) = (None::<(u8, u8)>, None::<Selections>);
@@ -360,7 +380,7 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64) 
                 }
             }
         }
-        let (cancel, lock) = sc::with(|o| (o.cancel, o.lock));
+        let (cancel, lock) = (sc::cancelled(sess), sc::with(|o| o.lock));
         if cancel {
             // B, or hold Z (Hero's cleanup command): the opponent is told, the link closes
             cl.disconnect(0);
@@ -368,11 +388,11 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64) 
                 cl.poll();
                 std::thread::sleep(Duration::from_millis(2));
             }
-            let z = sc::with(|o| o.disconnect);
+            let z = sc::with(|o| o.disconnect) && sc::session() == sess;
             eprintln!("online css: session: {}, link closed", if z { "disconnected (hold Z)" } else { "cancelled" });
             if z {
                 // Hero: after the cleanup the select stays up, idle; Start there searches again
-                sc::go_idle();
+                sc::go_idle_if(sess, |_| {});
             }
             return Ok(false);
         }

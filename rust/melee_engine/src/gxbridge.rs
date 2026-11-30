@@ -616,6 +616,10 @@ fn readable(p: usize, n: usize) -> bool {
     BUF.with(|b| {
         let mut b = b.borrow_mut();
         if b.len() < n {
+            // the buffer outlives the tick, and a thread_local is not in a snapshot: grow it on the system heap, not in
+            // the game arena (this runs in the render pass, inside the tick's GameScope), or a rollback load rewinds
+            // its block to free under it (tools/rust-port/rbstatics_lint.py, thread_local)
+            let _s = crate::arena::SysScope::enter();
             b.resize(n, 0);
         }
         let mut got = 0usize;
@@ -636,6 +640,10 @@ fn readable(p: usize, n: usize) -> bool {
     BUF.with(|b| {
         let mut b = b.borrow_mut();
         if b.len() < n {
+            // the buffer outlives the tick, and a thread_local is not in a snapshot: grow it on the system heap, not in
+            // the game arena (this runs in the render pass, inside the tick's GameScope), or a rollback load rewinds
+            // its block to free under it (tools/rust-port/rbstatics_lint.py, thread_local)
+            let _s = crate::arena::SysScope::enter();
             b.resize(n, 0);
         }
         let local = libc::iovec { iov_base: b.as_mut_ptr() as *mut libc::c_void, iov_len: n };

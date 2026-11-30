@@ -416,7 +416,56 @@ pub fn slippi_stage_word(g: &[u8]) -> u32 {
     if has(0x8001_65AC) && has(0x801D_4760) && has(0x801C_65C8) {
         w |= 4;
     }
+    // the older online set (Ishiiruka 3.4.x): FreezeStadium, and FD's backdrop think as a plain nop
+    if ps_freeze_stadium_code(g) {
+        w |= 8;
+    }
+    if fd_backdrop_nop_code(g) {
+        w |= 16;
+    }
     w
+}
+
+/// Each code of a Gecko list in list order: (type byte, target address, the word after the header word, the body
+/// words after the header line).
+fn gecko_walk(g: &[u8]) -> Vec<(u8, u32, u32, Vec<u32>)> {
+    let mut out = Vec::new();
+    let mut o = 0;
+    while o + 8 <= g.len() {
+        let (Some(w0), Some(w1)) = (be32(g, o), be32(g, o + 4)) else { break };
+        let kind = (w0 >> 24) as u8;
+        if kind == 0xF0 || (w0 == 0 && w1 == 0) {
+            break;
+        }
+        let extra = match kind & 0xFE {
+            0xC0 | 0xC2 | 0xF2 | 0xF4 => w1 as usize,
+            0x06 => (w1 as usize).div_ceil(8),
+            0x08 => 1,
+            _ => 0,
+        };
+        if o + 8 * (1 + extra) > g.len() {
+            break;
+        }
+        let body = g[o + 8..o + 8 * (1 + extra)].chunks_exact(4).map(|c| u32::from_be_bytes([c[0], c[1], c[2], c[3]])).collect();
+        out.push((kind, 0x8000_0000 | (w0 & 0x01FF_FFFF), w1, body));
+        o += 8 * (1 + extra);
+    }
+    out
+}
+
+/// True when the list has the 3.4.x online FreezeStadium insert (Online/Core/PreventFileAlarms/FreezeStadium.asm, C2
+/// 0x801D4578, 3 lines): `fmr f31, f1; lis r12, 0x801D; ori r12, r12, 0x4FD8; mtctr r12; bctr`. The last word is the
+/// return branch the recording console's code handler wrote (it depends on where the list put the block), so it is not
+/// compared. Seen in the Ishiiruka 3.4.6 ini and every FreezeStadium file of the private Lunar picks (slippi-codes.md 7.8).
+pub fn ps_freeze_stadium_code(g: &[u8]) -> bool {
+    const BODY: [u32; 5] = [0xFFE0_0890, 0x3D80_801D, 0x618C_4FD8, 0x7D89_03A6, 0x4E80_0420];
+    gecko_walk(g).iter().any(|(k, a, n, b)| *k & 0xFE == 0xC2 && *a == 0x801D_4578 && *n == 3 && b.len() == 6 && b[..5] == BODY)
+}
+
+/// True when the list's last 04 write to 0x8021AAE4 (the `bl grLast_8021B2E8` in grLast_8021AAB0) writes a nop
+/// (0x60000000): "Disable FD Background Transitions" of the 3.4.x online set. A later write restoring the call wins.
+pub fn fd_backdrop_nop_code(g: &[u8]) -> bool {
+    gecko_walk(g).iter().rev().find(|(k, a, _, _)| *k & 0xFE == 0x04 && *a == 0x8021_AAE4).is_some_and(|(_, _, v, _)| *v == 0x6000_0000)
 }
 
 /// True when the list carries the online codeset (its offscreen-damage insert at 0x8006A880).
@@ -586,6 +635,28 @@ pub fn widescreen_code(g: &[u8]) -> Option<Widescreen> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn list(words: &[u32]) -> Vec<u8> {
+        words.iter().flat_map(|w| w.to_be_bytes()).chain([0xF0, 0, 0, 0, 0, 0, 0, 0]).collect()
+    }
+
+    #[test]
+    fn old_online_stage_codes() {
+        let freeze = [0xC21D_4578, 3, 0xFFE0_0890, 0x3D80_801D, 0x618C_4FD8, 0x7D89_03A6, 0x4E80_0420, 0x4BB7_2B50];
+        assert!(ps_freeze_stadium_code(&list(&freeze)));
+        assert_eq!(slippi_stage_word(&list(&freeze)), 8);
+        // another C2 at the same address
+        let other = [0xC21D_4578, 3, 0xFFE0_0890, 0x3860_0001, 0x618C_4FD8, 0x7D89_03A6, 0x4E80_0420, 0];
+        assert!(!ps_freeze_stadium_code(&list(&other)));
+        assert!(!ps_freeze_stadium_code(&list(&[0xC21D_4578, 1, 0xFFE0_0890, 0])));
+        // the FD nop; a non-nop 04; a nop then a write restoring the call; a restore then a nop
+        assert!(fd_backdrop_nop_code(&list(&[0x0421_AAE4, 0x6000_0000])));
+        assert_eq!(slippi_stage_word(&list(&[0x0421_AAE4, 0x6000_0000])), 16);
+        assert!(!fd_backdrop_nop_code(&list(&[0x0421_AAE4, 0x3860_0000])));
+        assert!(!fd_backdrop_nop_code(&list(&[0x0421_AAE4, 0x6000_0000, 0x0421_AAE4, 0x4800_0839])));
+        assert!(fd_backdrop_nop_code(&list(&[0x0421_AAE4, 0x4800_0839, 0x0421_AAE4, 0x6000_0000])));
+        assert_eq!(slippi_stage_word(&list(&[0x0421_AAE4, 0x3860_0000])), 0);
+    }
 
     #[test]
     fn minimal_file() {

@@ -167,6 +167,13 @@ fn union_type_dobj(j: *mut HSD_JObj) -> bool {
     unsafe { (*j).flags & (JOBJ_PTCL | JOBJ_SPLINE) as u32 == 0 }
 }
 
+/// CustomZeroBuffer's HSD_FreeToHeap (lbHeap_80015CA8): a stand-in callee of the referee's grAnime_801C65B0 /
+/// grStadium_801D4548 checks (live_referee.rs STANDINS), so the code's own tests and zeroing are compared.
+unsafe fn slippi_free_to_heap(heap: i32, p: *mut c_void) {
+    melee_core::referee_standin!(lbHeap_80015CA8, [I(heap), R(p, "any")], slippi_free_to_heap(heap, p));
+    ext::lbHeap_80015CA8(heap, p);
+}
+
 pub unsafe fn grAnime_801C65B0(arg0: *mut UnkArchiveStruct) {
     melee_core::ct!("grAnime_801C65B0");
     melee_core::referee_native!(grAnime_801C65B0, [R(arg0, "UnkArchiveStruct")], v, grAnime_801C65B0(arg0)); // referee: entry hook (gen_entry_hooks.py)
@@ -182,7 +189,7 @@ pub unsafe fn grAnime_801C65B0(arg0: *mut UnkArchiveStruct) {
                 return;
             }
             if (*arg0).unk8 == 1 {
-                ext::lbHeap_80015CA8(0, (*arg0).unk0 as *mut c_void);
+                slippi_free_to_heap(0, (*arg0).unk0 as *mut c_void);
             }
         }
         ext::memzero(arg0 as *mut c_void, core::mem::size_of::<UnkArchiveStruct>() as ssize_t);

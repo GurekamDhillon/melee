@@ -285,15 +285,36 @@ pub unsafe fn grDatFiles_801C6478(data: *mut c_void, length: s32) -> *mut UnkArc
 /// flag the transformation's materials. Render only; not reproducible on this host's layout, so the pass is left out.
 pub unsafe fn grDatFiles_SlippiStadiumArchive(data: *mut c_void, length: s32) -> *mut UnkArchiveStruct {
     melee_core::ct!("grDatFiles_SlippiStadiumArchive");
-    let archive = ext::lbHeap_80015BD0(0, core::mem::size_of::<HSD_Archive>() as u32) as *mut HSD_Archive;
-    ext::lbArchive_InitializeDAT(archive, data, length as u32);
-    let head = ext::HSD_ArchiveGetPublicAddress(archive, cs(b"map_head ")) as *mut UnkStageDat;
-    let arc = grDatFiles_801C62B4();
+    let archive = slippi_archive_alloc(0, core::mem::size_of::<HSD_Archive>() as u32) as *mut HSD_Archive;
+    slippi_archive_init(archive, data, length as u32);
+    let head = slippi_archive_symbol(archive, cs(b"map_head ")) as *mut UnkStageDat;
+    let arc = slippi_archive_slot();
     assert_(!arc.is_null(), 290, "arc");
     (*arc).unk0 = archive;
     (*arc).unk4 = head;
     (*arc).unk8 = 1;
     arc
+}
+
+// StadiumFileLoad's calls (Slippi code 23), stand-in callees of the referee's grStadium_801D4548 check
+// (live_referee.rs STANDINS): retail's calls from the insert are recorded and paired with these, so the code's own
+// stores (the gobj's size / archive slot, the slot's three words) are compared. The archive's native size differs from
+// retail's 68 bytes, so only the heap id is compared for the allocation.
+unsafe fn slippi_archive_alloc(heap: i32, size: u32) -> *mut c_void {
+    melee_core::referee_standin!(lbHeap_80015BD0, [I(heap)], slippi_archive_alloc(heap, size));
+    ext::lbHeap_80015BD0(heap, size)
+}
+unsafe fn slippi_archive_init(archive: *mut HSD_Archive, data: *mut c_void, length: u32) {
+    melee_core::referee_standin!(lbArchive_InitializeDAT, [R(archive, "any"), R(data, "any"), I(length)], slippi_archive_init(archive, data, length));
+    ext::lbArchive_InitializeDAT(archive, data, length);
+}
+unsafe fn slippi_archive_symbol(archive: *mut HSD_Archive, name: *const i8) -> *mut c_void {
+    melee_core::referee_standin!(HSD_ArchiveGetPublicAddress, [R(archive, "any"), R(name, "cstr")], slippi_archive_symbol(archive, name));
+    ext::HSD_ArchiveGetPublicAddress(archive, name)
+}
+unsafe fn slippi_archive_slot() -> *mut UnkArchiveStruct {
+    melee_core::referee_standin!(grDatFiles_801C62B4, [], slippi_archive_slot());
+    grDatFiles_801C62B4()
 }
 
 /// grdatfiles_stage_slot_retail.inc: the same archive publication as `grDatFiles_801C6038` from a cached visit.

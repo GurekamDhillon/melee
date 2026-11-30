@@ -915,3 +915,56 @@ branch's non-referee exe: e6fb06d18's code against 2a6992d64, the fd090ab7e merg
 merge (cb5d5e788) against the 1f6a41680 laptop baseline: 0 rows changed each time (the last includes the 11 gang rows
 1f6a41680 itself moved to match). check20 (check20_cmp.py, BASE = a referee build of 1f6a41680): PASS;
 grLast_8021AAB0 0 -> 7,992 compared, all match (code 19 checked-match).
+
+### 10.13 Breadth 4: stage animation tables, the object pools, the four leads, the "other" bucket's phase 4 (2026-11-29, port/refbreadth4)
+
+Coverage numbers: coverage-map.md 8.3. Tools on the laptop (`~/melee_out/refbreadth4`): `rank4.py` (the set), `ref_run.sh`,
+`famtable.py`, `newmism.py`, `tools/dis.py` (retail disassembly of the private main.dol through llvm-mc).
+
+**Stage animation tables (task 1).** Retail read `UnkStageDat_x8_t[map].anims` as NULL while the native pointer was set
+(10.12). Cause: mex-import's build.rs knew three decode forms (`<T as GcDecode>`, `d.ptr::<..>`, `d.ptr_array::<..>`), and
+the 12 pointer tables decoded with `d.ptr_table::<T>` / `d.ptr_table_arrays::<T>` (UnkStageDat_x8_t.anims / matanims /
+shapeanims / x18, DynamicModelDesc's tables, SceneDesc.models / lights, ftData.x1C) matched none, so they were not in the
+native layout and a guest load read the padding's 0. They are now `Kind::PtrTo("T*")`; remap maps one as a guest table of
+the entries' handles (the decoder's tables are null-terminated), made once per check, only when the host sets
+`Layouts::ptr_tables` (the DOL referee). For the m-ex guest the field stays padding, as before. Test:
+tests/remap.rs `pointer_tables_map_as_handle_tables`.
+
+With the tables mapped, retail runs the stages' animation setup and stops one level deeper. Each stop was mapped in turn:
+- **HSD object pools.** HSD_ObjAlloc / HSD_ObjFree on a pool's .bss HSD_ObjAllocData (aobj, fobj, robj, rvalue, fighter
+  parts, item dynamic bones) run as native callees on the engine's pool (`pool_callee`). They pop / push the free list as
+  objalloc.c does, and every byte they change (the pool record, a freed object's link word) goes into the undo journal,
+  so the Rust run starts from the same pool and takes the same object. An empty free list (retail would carve a new block
+  from the heap) and the limit flags are not checkable. This was also phase 3's largest not-checkable class: about 510 k
+  calls of 102 functions on the 52 replays (ftAnim_*, lb_8000C1C0, the HSD animation paths).
+- **memset** (MSL) fills by words where aligned. __fill_mem fills a block under 32 bytes byte by byte (its `stbu` tail),
+  and remap maps a pointer field only as its whole word, so HSD_AObjAlloc's memset of a new AObj faulted at +0x14.
+- **HSD_RObj.u** picks its `jobj` member when the owner's flags say REFTYPE_JOBJ (robj.h ROBJ_TYPE_MASK). The native layout
+  leads with `limit`, so retail's `robj->u.jobj = o` (HSD_RObjSetConstraintObj under lb_8000C1C0, it_802742F4) landed as a
+  raw word. remap names a pointer member by its pointee ("HSD_JObj").
+- **Final Destination's GroundVars.** grLast_8021B920 / 8021B2E8 name both Map_GroundVars and Last_GroundVars, so
+  gen_gr_views.py gives them no view. grlast.c keeps u.last (the HSD_Generator at xE0) on map gobj 7 and u.map (lv_gobj[])
+  on the others, so the pick goes by the object's map_id inside grlast.c's text. On the word mapping retail read
+  `lv_gobj[i]` as a native pointer's low word and faulted at grAnime_801C8098+0x2C (`lwz r31,0x2c(r3)`).
+
+Before → after: see coverage-map.md 8.3 for the stages family. Code 19 (FD DesyncProof) on hero Game_20251031T213013, MAX
+8000: grLast_8021AAB0 6,415 → 6,421 of 6,423 compared, all match, own branches 6/8 → 7/8 (the transformation frames from
+~1885 now run through grAnime_801C8098 / 801C7C1C and the pools). The last 2 stop on the particle generator list
+hsd_804D78FC (generator.c, effects: left not checkable, projects-ff).
+
+**The four leads (task 3): no engine bug.**
+
+| lead | verdict | cause | fix |
+|---|---|---|---|
+| ftCo_Fall_IASA_Inner (5 of 1,659: Fighter_ChangeMotionState rust 0x165 / retail 0x15C) | artifact: m-ex fighter | hero Game_20260801T225437 loads 7 m-ex fighter slots, and the fighter is kind 35 (past Sandbag 32). Retail ftCo_SpecialAir_CheckInput indexes ftData_SpecialAirS (0x803C1574, 33 words) at kind × 4 = 0x803C1600, which is ftData_SpecialAirN[2], and calls ftCa_SpecialAirN_Enter (msid 0x15C; trace, frame 2875). The engine runs the m-ex fighter's own special (0x165) | a call whose fighter argument has kind ≥ 33 and that reads ftdata.c's .data (0x803C0EC0..0x803C2800) is not checkable ("m-ex fighter kind N: main.dol per-kind table ..."). After: 833 / 833 compared, 8 not checkable |
+| Fighter_procInput (5 of 93,622: msid 0x15E / 0x158, 0x155 / 0x168) | artifact: m-ex fighter | the same overrun: hero Game_20260502T230601 and Game_20260411T223434 carry MxDt (kind 33): ftCo_Landing_IASA → ftCo_800D6824 → ftFx_SpecialLw_Enter (trace) | as above: 9,125 / 9,125 on Game_20260502T230601 (MAX 100000) |
+| fn_80037F00 (35 of 5,495: Fighter+0x18E9, dmg.x18d8.x11 bit 0x40) | artifact: port design | x11_b1 is `ifMagnify_802FB6E8(player_idx) != 0`. The port computes the magnifier's off-screen flag in logic (ifMagnify_UpdateLogicOffscreen → ifMagnify_LogicOffscreen, ifmagnify.c TARGET_PC: logic read a stale render-pass flag and two runs of one replay parted on a 1% hit). Retail ifMagnify_802FC998 read the render-written `is_offscreen` in the synced ifMagnify_804A1DE0, which a headless run never sets | ifMagnify_802FC998 is a native callee (the engine's answer). After: 118 / 118 on hero Game_20260508T224939 (2 mismatches before) |
+| ftSk_SpecialS_80110BCC (2 of 11: retail set mv.sk.specials.x1C = 14 and activated the chain hitboxes, Rust did not) | artifact: layout | ItemSpecialAttributes' native layout was its first member, ItCapsuleAttr (8 bytes), so for every item retail read the special attributes past +8 as padding. Here that was `chain->x4C` = 0, and every movement exceeded 0². Natively the block is a word-swapped copy of the image block (dat_custom.rs fix_articles) or, for the typed kinds, a decoded record (typed_article_attrs: Sheik's chain as itSeakChain_Attrs, whose pad_4C bytes keep GC order, the reason ftseakspecials.rs swaps x4C) | `Layouts::word_record`: ItemSpecialAttributes maps as native words unless the item kind's typed record names the member (itSeakChain_Attrs, itYoyoAttributes, Link's boomerang / hookshot / arrow, itSamusGrappleAttributes, itClimbersStringAttributes; the live items' blocks, rebuilt by each sync). After: 50 / 50 on lunar ness …124a05d |
+
+m-ex fighters (kind ≥ 33) are out of the referee's scope: main.dol's per-kind tables end at kind 32. check20's guard has a
+second exception kind for them (check20_cmp.py, projects-ff): a compared-call drop in F passes when HEAD's N lines for F
+with the reason "m-ex fighter kind" count at least the drop and F's mismatches did not rise. On check20 this covers one
+replay (hero Game_20260502T224457, kind 35): Fighter_procInput 36,639 → 35,754, ftCo_Turn_IASA 6,655 → 6,589,
+ftCo_DamageFall_IASA 7,631 → 7,630, ftDrawCommon_80080E18 31,229 → 30,839.
+
+**Phase 4 (task 2)**: coverage-map.md 8.3.

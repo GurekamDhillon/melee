@@ -157,4 +157,15 @@ too.
 
 ## Checks for this lane
 
-See the lane report (gate, `cargo check --features real-net`, the loopback rematch harness with `--a-quits`).
+- `RELEASE=1 tools/rust-port/gate.sh`: all ok. Goldens 4/4 at their recorded counts, synctest, the audio mix hash,
+  sfx, baselines, lints, snapguard.
+- `cargo check -p melee --features real-net`: ok.
+- Chirp proof: `tools/rust-port/slippi/menu_rematch_three.sh OUT --a-quits 400` (loopback, mock matchmaking, test
+  identities). PASS.
+  - Three rematch selects per side took the live link ("panel: connection 0 -> 4"), with **0 panel sounds**.
+  - A left on game 4's select. B logged `online css: panel: sound 0 (connection 4 -> 0, ...)` once.
+  - Per-side `MELEE_SFX_LOG` files sit beside the logs.
+- Readout crops: four short loopback `play --netplay` pairs (4:3 and widescreen, 1280- and 1920-wide windows,
+  before = `MELEE_PERF_OVERLAY_ONLINE=0`). The shots are of the render target (1280x960, 1707x960, 1920x1440,
+  2560x1440), and the panel scales with height (`overlay::layout`, one 8x8 cell per 480 lines). The crops are in
+  `scratch/slippifeel/crops-{720,1080}.png` and are not committed.

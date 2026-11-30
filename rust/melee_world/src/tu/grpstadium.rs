@@ -2116,6 +2116,18 @@ pub unsafe extern "C" fn grStadium_801D4354(gobj: *mut HSD_GObj) -> *mut Ground 
 /// Slippi "GrPsxIsValid" (online set, C2 0x801D4760, in place of case 1's `bl grStadium_801D42B8`): 1 when the archive
 /// slot of map gobj 2's map id (grDatFiles_801C6330(gp->map_id)) holds an archive whose first word (the DAT header's
 /// file size) is not 0. It does not test xC4_b1 and does not set xD0 (StadiumFileLoad did).
+/// StadiumFileLoad's File_GetLength / File_Read (Slippi code 23), stand-in callees of the referee's grStadium_801D4548
+/// check (live_referee.rs STANDINS). The read's size pointer is a local here and the gobj's xC8 on the console, so
+/// only the path and the buffer are compared.
+unsafe fn slippi_file_size(path: *const core::ffi::c_char) -> usize {
+    melee_core::referee_standin!(lbFileGetSize, [R(path, "cstr")], slippi_file_size(path));
+    melee_runtime::tu::lbfile::lbFileGetSize(path)
+}
+unsafe fn slippi_file_read(path: *const core::ffi::c_char, buf: *mut c_void, size: *mut usize) {
+    melee_core::referee_standin!(lbFile_8001668C, [R(path, "cstr"), R(buf, "any")], slippi_file_read(path, buf, size));
+    melee_runtime::tu::lbfile::lbFile_8001668C(path, buf, size);
+}
+
 pub unsafe fn grStadium_SlippiPsxIsValid() -> i32 {
     melee_core::ct!("grStadium_SlippiPsxIsValid");
     let g = ext::Ground_GetMapGObj(2);
@@ -2332,9 +2344,9 @@ pub unsafe extern "C" fn grStadium_801D4548(gobj: *mut HSD_GObj) {
                     // xC8, File_Read into xCC) and its archive set up at once (xD0); the DVD callback fn_801D4220 never
                     // runs, so xC4_b1 stays set, and case 1 asks GrPsxIsValid instead of grStadium_801D42B8
                     let path = datfiles[var_r29];
-                    let mut size = melee_runtime::tu::lbfile::lbFileGetSize(path as _);
+                    let mut size = slippi_file_size(path as _);
                     (*gp).u.stadium.xC8 = size as _;
-                    melee_runtime::tu::lbfile::lbFile_8001668C(path as _, (*gp).u.stadium.xCC as *mut c_void, &mut size);
+                    slippi_file_read(path as _, (*gp).u.stadium.xCC as *mut c_void, &mut size);
                     (*gp).u.stadium.xC8 = size as _;
                     (*gp).u.stadium.xD0 = crate::tu::grdatfiles::grDatFiles_SlippiStadiumArchive((*gp).u.stadium.xCC as *mut c_void, (*gp).u.stadium.xC8 as i32);
                     (*temp_r31).u.stadium.xDC = 1;

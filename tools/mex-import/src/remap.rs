@@ -311,6 +311,11 @@ impl Layouts {
     fn ty_locate(&self, ty: &'static Ty, rel: u32, nat: usize, obj: Option<*const u8>) -> Loc {
         match ty.kind {
             Kind::Scalar if ty.gc as usize == ty.nat => Loc::Byte(nat + (ty.nat - 1 - rel as usize)),
+            // a GC 32-bit integer the port widened to 64 bits (size_t -> usize: Pokemon Stadium's file size xC8, which
+            // Slippi's StadiumFileLoad stores; notes/slippi-codes.md 7.7): the native low word, while the high word is
+            // zero (a value that fits the GC field); otherwise not rewritable
+            // SAFETY: `nat` is inside the native object `obj` starts (locate_at's contract).
+            Kind::Scalar if ty.gc == 4 && ty.nat == 8 && obj.is_some_and(|o| unsafe { (o.add(nat + 4) as *const u32).read_unaligned() } == 0) => Loc::Byte(nat + 3 - rel as usize),
             Kind::Scalar => Loc::Mismatch,
             Kind::Bool => Loc::Bool(nat),
             Kind::Ptr => Loc::Ptr(nat, rel, None),
@@ -442,17 +447,26 @@ pub struct GuestSpace {
     pub journal: Option<Vec<(usize, u8, u32)>>,
     /// Stores that landed in a native region's padding shadow (no native byte): counted, not journaled.
     pub pad_stores: u32,
+    /// Zero bytes stored into a pointer field one at a time (memzero's `stb` loop over a record: CustomZeroBuffer's
+    /// Zero_AreaLength, notes/slippi-codes.md 7.7), by (region base, the field's GC offset): the bytes zeroed so far.
+    /// When all four are, the native pointer becomes null; a non-zero sub-word store still faults.
+    ptr_zero: HashMap<(u32, u32), u8>,
+    /// Guest ranges whose bytes are never made into a native record (`materialize`): a pointer stored from there into
+    /// a typed field names the bytes themselves (the DOL referee's stand-in scratch objects, paired with the engine's
+    /// objects by the checker; notes/slippi-codes.md 7.7).
+    pub no_materialize: Vec<(u32, u32)>,
 }
 
 impl GuestSpace {
     pub fn new() -> GuestSpace {
-        GuestSpace { layouts: Layouts::new(), regions: vec![], next: AUTO_BASE, trace: None, ptr_override: HashMap::new(), fn_native: None, fn_guest: None, void_pointee: None, ptr_native: None, raw_pointee: None, spans: HashMap::new(), owned: Vec::new(), journal: None, pad_stores: 0 }
+        GuestSpace { layouts: Layouts::new(), regions: vec![], next: AUTO_BASE, trace: None, ptr_override: HashMap::new(), fn_native: None, fn_guest: None, void_pointee: None, ptr_native: None, raw_pointee: None, spans: HashMap::new(), owned: Vec::new(), journal: None, pad_stores: 0, ptr_zero: HashMap::new(), no_materialize: Vec::new() }
     }
 
     /// Drop every region and override (the hooks and the layouts stay): a fresh space for the next run.
     pub fn clear(&mut self) {
         self.regions.clear();
         self.ptr_override.clear();
+        self.ptr_zero.clear();
         self.spans.clear();
         self.next = AUTO_BASE;
         self.owned.clear();
@@ -776,7 +790,7 @@ impl GuestSpace {
     /// Is guest address `h` plain guest bytes (no object registered there) that a typed pointer field can only hold
     /// as a native `rec`?
     fn materialize_ok(&self, h: u32, rec: &str) -> bool {
-        if h == 0 || !self.layouts.has(rec) || self.layouts.gc_size(rec).is_none() {
+        if h == 0 || !self.layouts.has(rec) || self.layouts.gc_size(rec).is_none() || self.no_materialize.iter().any(|&(a, b)| h >= a && h < b) {
             return false;
         }
         // a raw_pointee buffer mapped at its own address: the guest address is the native pointer (native_of)
@@ -876,6 +890,31 @@ impl GuestSpace {
         };
         if let Some(t) = &mut self.trace {
             t.push(Rewrite { rec, gc_off: o, size: n, store: true, ea });
+        }
+        let locs: Vec<Loc> = (0..n).map(|k| self.layouts.locate_at(rec, o + k, Some(ptr))).collect();
+        // zero bytes into one pointer field (memzero's byte loop): the field is null once all four are zero. Only in a
+        // record the host registered at a fixed guest address (a sync region: the stage archive slots), never in an
+        // auto-registered one: a memzero over a file buffer typed as a record (Stadium's xCC, an "HSD_MObj") would walk
+        // array elements far past the native object
+        if v == 0 && n < 4 && self.regions[i].base < AUTO_BASE && locs.iter().all(|l| matches!(l, Loc::Ptr(..))) {
+            if let Loc::Ptr(nat, k0, _) = locs[0] {
+                if k0 + n <= 4 && locs.iter().all(|l| matches!(l, Loc::Ptr(b, _, _) if *b == nat)) {
+                    let base = self.regions[i].base;
+                    let fo = o - k0;
+                    let m = self.ptr_zero.entry((base, fo)).or_insert(0);
+                    for k in k0..k0 + n {
+                        *m |= 1 << k;
+                    }
+                    if *m == 0xF {
+                        self.ptr_zero.remove(&(base, fo));
+                        self.ptr_override.remove(&(base, fo));
+                        self.note(unsafe { ptr.add(nat) }, core::mem::size_of::<usize>(), ea);
+                        // SAFETY: add_native's contract.
+                        unsafe { (ptr.add(nat) as *mut usize).write_unaligned(0) };
+                    }
+                    return Ok(());
+                }
+            }
         }
         if let Loc::Ptr(nat, 0, pointee) = self.layouts.locate_at(rec, o, Some(ptr)) {
             if n != 4 {

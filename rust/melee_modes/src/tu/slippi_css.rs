@@ -551,7 +551,7 @@ pub fn panel_lines(o: &Online, user: &(String, String)) -> [String; LINES] {
     } else {
         "opponent".into()
     };
-    l[L_HEADER] = if o.conn == CONN_ERROR { "Error".into() } else { format!("Slippi {}", so::mode_name(o.mode)) };
+    l[L_HEADER] = if o.conn == CONN_ERROR { "Error".into() } else { format!("{} Mode", so::mode_name(o.mode)) /* LoadCSSText's header */ };
     if o.conn == CONN_ERROR {
         for (i, w) in wrap_error(&o.error).into_iter().enumerate() {
             l[L_ERR + i] = w;
@@ -783,7 +783,7 @@ mod tests {
         assert_eq!(panel_lines(&o, &none)[L_STATUS + 2], "Starting the match");
         let u = Online { mode: so::MODE_UNRANKED, conn: CONN_MATCHMAKING, ..Default::default() };
         let l = panel_lines(&u, &("Name".into(), "TEST#123".into()));
-        assert_eq!((l[L_HEADER].as_str(), l[L_STATUS + 1].as_str()), ("Slippi Unranked", "Searching for opponent"));
+        assert_eq!((l[L_HEADER].as_str(), l[L_STATUS + 1].as_str()), ("Unranked Mode", "Searching for opponent"));
         assert_eq!((l[L_USER].as_str(), l[L_USER + 1].as_str(), l[L_USER + 3].as_str()), ("User", "Name", "TEST\u{FF03}123"));
         let idl = Online { mode: so::MODE_DIRECT, conn: CONN_IDLE, chosen: true, ..Default::default() };
         assert_eq!(panel_lines(&idl, &none)[L_STATUS + 1], "Press START to search");

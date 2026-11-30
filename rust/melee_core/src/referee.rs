@@ -161,6 +161,34 @@ pub struct NativeHooks {
     /// the pool descriptor): inside an open check of an allocating function the checker pairs it with the scratch
     /// object retail's run got from the same allocator (live_referee.rs, notes/slippi-codes.md 7.6).
     pub alloc: fn(&'static str, usize, usize),
+    /// A stand-in callee (`referee_standin!`): `begin` (None) at its entry returns whether the checker takes the call
+    /// (a check is open whose retail run stood this callee in, live_referee.rs STANDINS); `Some(ret)` at its exit, with
+    /// the return value's bits (notes/slippi-codes.md 7.7).
+    pub standin: fn(&'static str, &[Arg], Option<usize>) -> bool,
+}
+
+/// The bits of a stand-in callee's return value (`referee_standin!`): a pointer's address, an integer's value.
+pub trait StandinRet {
+    fn bits(&self) -> usize;
+}
+impl StandinRet for () {
+    fn bits(&self) -> usize {
+        0
+    }
+}
+macro_rules! standin_int {
+    ($($t:ty),*) => { $(impl StandinRet for $t { fn bits(&self) -> usize { *self as usize } })* };
+}
+standin_int!(i32, u32, usize, isize, i64, u64, bool);
+impl<T> StandinRet for *mut T {
+    fn bits(&self) -> usize {
+        *self as usize
+    }
+}
+impl<T> StandinRet for *const T {
+    fn bits(&self) -> usize {
+        *self as usize
+    }
 }
 
 #[cfg(feature = "referee")]
@@ -287,6 +315,30 @@ macro_rules! referee_alloc {
 #[cfg(not(feature = "referee"))]
 #[macro_export]
 macro_rules! referee_alloc {
+    ($($t:tt)*) => {};
+}
+
+/// A stand-in callee of native-records mode: `referee_standin!(name, [args], call)` at the top of the Rust function,
+/// `call` re-invoking it. Inside an open check whose retail run stands this callee in (live_referee.rs STANDINS:
+/// retail's call is recorded and skipped), the engine's call is recorded too, with its arguments and return value,
+/// and the bytes it changes are kept out of the compare. Without the feature it expands to nothing.
+#[cfg(feature = "referee")]
+#[macro_export]
+macro_rules! referee_standin {
+    ($name:ident, [$($kind:ident($($a:expr),*)),*], $call:expr) => {
+        if let Some(h) = $crate::referee::native() {
+            if (h.standin)(stringify!($name), &[$($crate::referee_hook!(@arg $kind($($a),*))),*], None) {
+                #[allow(unused_unsafe)]
+                let r = unsafe { $call };
+                (h.standin)(stringify!($name), &[], Some($crate::referee::StandinRet::bits(&r)));
+                return r;
+            }
+        }
+    };
+}
+#[cfg(not(feature = "referee"))]
+#[macro_export]
+macro_rules! referee_standin {
     ($($t:tt)*) => {};
 }
 

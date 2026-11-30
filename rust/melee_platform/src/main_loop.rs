@@ -62,6 +62,14 @@ pub trait Game {
     fn take_hud_request(&mut self) -> Option<bool> {
         None
     }
+    /// Ctrl+F: the FPS / ping readout (Dolphin's top-left "FPS" and netplay ping) on or off for the current context;
+    /// the game keeps and saves the choice.
+    fn perf_toggle(&mut self) {}
+    /// The FPS / ping readout: None while it is off; `Some(ping)` while on (`ping` None offline, `Some(0)` online
+    /// before the link has measured one). Read-only: display only, never the simulation.
+    fn perf_readout(&mut self) -> Option<Option<u32>> {
+        None
+    }
     /// A live change of the frame pacing (the game's settings overlay), taken once. Presentation only.
     fn take_pacing(&mut self) -> Option<Pacing> {
         None
@@ -421,6 +429,15 @@ struct App<G: Game> {
     hud_last_frame: Option<Instant>,
     hud_n: (u64, u64),
     hud_shown: bool,
+    /// The FPS / ping readout (Ctrl+F; drawn in the HUD's place while the F3 HUD is off): shown, its refresh clock
+    /// and the frames counted since.
+    perf_shown: bool,
+    perf_t0: Option<Instant>,
+    /// The F key's press belongs to Ctrl+F (kept from the pads until its release), see [`ctrl_f_route`].
+    perf_key: bool,
+    /// Ctrl+F was pressed: the next refresh runs at once (off clears the panel on the next present, not 0.5 s later).
+    perf_now: bool,
+    perf_n: u64,
     /// Pacing: the user's cap (0: none), vsync, VRR setting and verdict, the monitor's refresh.
     fps_cap: f64,
     /// MELEE_WINDOW_HIDDEN: the window is invisible (see [`window_hidden`]).
@@ -650,6 +667,8 @@ impl<G: Game> App<G> {
             self.fps_tick(&w);
             if self.hud_on {
                 self.hud_tick();
+            } else {
+                self.perf_tick();
             }
         }
     }
@@ -836,7 +855,37 @@ impl<G: Game> App<G> {
         self.game.set_hud(Some(lines));
     }
 
+    /// Twice a second while the F3 HUD is off: the FPS / ping readout, when the game wants it (top left, as Dolphin's).
+    fn perf_tick(&mut self) {
+        let now = Instant::now();
+        let t0 = *self.perf_t0.get_or_insert(now);
+        let dt = (now - t0).as_secs_f64();
+        if !std::mem::take(&mut self.perf_now) && dt < 0.5 && (self.perf_shown || dt > 0.0) {
+            return;
+        }
+        let Some(ping) = self.game.perf_readout() else {
+            if std::mem::take(&mut self.perf_shown) {
+                self.game.set_hud(None);
+            }
+            self.perf_t0 = Some(now);
+            self.perf_n = self.frames;
+            return;
+        };
+        let frames = self.frames - self.perf_n;
+        self.perf_t0 = Some(now);
+        self.perf_n = self.frames;
+        // the first refresh has no interval yet: the line waits for the next one rather than read 0
+        if dt <= 0.0 {
+            return;
+        }
+        let lines = perf_lines(frames as f64 / dt, ping);
+        self.perf_shown = true;
+        self.game.set_hud(Some(lines));
+    }
+
     fn hud_toggle(&mut self) {
+        self.perf_shown = false;
+        self.perf_t0 = None;
         self.hud_on = !self.hud_on;
         plog!("gw: overlay {}", if self.hud_on { "on" } else { "off" });
         if !self.hud_on {
@@ -947,6 +996,13 @@ impl<G: Game> ApplicationHandler for App<G> {
             WindowEvent::Occluded(o) if melee_core::frameprof::on() => profile_window(melee_core::frameprof::Text::new().s(if o { "window hidden (occluded)" } else { "window visible again" })),
             WindowEvent::Moved(_) if melee_core::frameprof::on() => profile_window(melee_core::frameprof::Text::new().s("window moved")),
             WindowEvent::Focused(f) => {
+                if !f {
+                    // the window loses the key's release with the focus: a Ctrl+F press owned now would keep the next
+                    // plain F (X) from the pads (Nov 29 reviews); a Ctrl released while unfocused is never reported
+                    // either, so the modifiers go too (the next ModifiersChanged restores them)
+                    self.perf_key = false;
+                    self.mods = ModifiersState::empty();
+                }
                 if melee_core::frameprof::on() {
                     profile_window(melee_core::frameprof::Text::new().s(if f { "focus gained" } else { "focus lost" }));
                 }
@@ -1001,6 +1057,22 @@ impl<G: Game> ApplicationHandler for App<G> {
                             }
                         }
                         return;
+                    }
+                    if k == KeyCode::KeyF {
+                        // Ctrl+F: the FPS / ping readout on/off. Only the press that toggled is kept from the pads (F is
+                        // X by default), with its own repeats and release; an F pressed without Ctrl reaches them, its
+                        // release too, whatever Ctrl does meanwhile (the Shift+Tab ownership rule).
+                        let down = event.state == ElementState::Pressed;
+                        let (toggle, swallow, owned) = ctrl_f_route(self.perf_key, down, event.repeat, self.mods.control_key(), self.mods.alt_key());
+                        self.perf_key = owned;
+                        if toggle {
+                            self.game.perf_toggle();
+                            self.perf_t0 = None;
+                            self.perf_now = true;
+                        }
+                        if swallow {
+                            return;
+                        }
                     }
                     if k == KeyCode::F3 {
                         // F3: the HUD overlay on/off (the key never reaches the pads)
@@ -1364,6 +1436,11 @@ pub fn run_windowed<G: Game>(game: G, pads: PadSystem, cfg: WindowConfig) -> Res
         hud_last_frame: None,
         hud_n: (0, 0),
         hud_shown: false,
+        perf_shown: false,
+        perf_t0: None,
+        perf_key: false,
+        perf_now: false,
+        perf_n: 0,
         hidden: window_hidden(),
         fps_cap: std::env::var("MELEE_FPS_CAP").ok().and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| *v > 0.0).unwrap_or(0.0),
         vsync: crate::gfx::vsync_from_env(),
@@ -1454,4 +1531,46 @@ fn log_match_times(gaps: &mut Vec<u32>, present: &mut Vec<u32>) {
     }
     gaps.clear();
     present.clear();
+}
+
+/// The FPS / ping readout's lines: "FPS: 60", then "Ping: 42 ms" online (Dolphin's top-left OSD wording).
+pub fn perf_lines(fps: f64, ping: Option<u32>) -> Vec<crate::overlay::Line> {
+    use crate::overlay::*;
+    let mut l = vec![(format!("FPS: {:.0}", fps.max(0.0)), if fps > 0.0 && fps < 55.0 { WARN } else { WHITE })];
+    if let Some(p) = ping {
+        l.push((if p == 0 { "Ping: --".to_string() } else { format!("Ping: {p} ms") }, if p > 120 { WARN } else { WHITE }));
+    }
+    l
+}
+
+/// The F key with the Ctrl+F toggle: (toggle now, keep this event from the pads, the press owned by Ctrl+F after it).
+/// A fresh Ctrl+F press toggles and is owned; the owned press's repeats and its release stay away from the pads (Ctrl
+/// let go or not); every other F event (a press without Ctrl, its repeats and its release, Ctrl or not) is the pads'.
+pub fn ctrl_f_route(owned: bool, down: bool, repeat: bool, ctrl: bool, alt: bool) -> (bool, bool, bool) {
+    if down && !repeat && ctrl && !alt {
+        return (true, true, true);
+    }
+    if owned {
+        return (false, true, down);
+    }
+    (false, false, false)
+}
+
+#[cfg(test)]
+mod ctrl_f_tests {
+    use super::ctrl_f_route;
+
+    #[test]
+    fn only_the_toggling_press_is_kept_from_the_pads() {
+        // Ctrl+F: toggles, swallowed; its repeats (Ctrl let go too) and its release swallowed; then F is the pads' again
+        assert_eq!(ctrl_f_route(false, true, false, true, false), (true, true, true));
+        assert_eq!(ctrl_f_route(true, true, true, false, false), (false, true, true));
+        assert_eq!(ctrl_f_route(true, false, false, false, false), (false, true, false));
+        assert_eq!(ctrl_f_route(false, true, false, false, false), (false, false, false));
+        // F held as X, then Ctrl: the repeats and the release reach the pads (X is let go)
+        assert_eq!(ctrl_f_route(false, true, true, true, false), (false, false, false));
+        assert_eq!(ctrl_f_route(false, false, false, true, false), (false, false, false));
+        // Ctrl+Alt+F is not the toggle
+        assert_eq!(ctrl_f_route(false, true, false, true, true), (false, false, false));
+    }
 }

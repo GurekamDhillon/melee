@@ -548,6 +548,9 @@ impl Ws {
                 self.buf.extend_from_slice(&t[..n]);
                 Ok(())
             }
+            // a read timeout by its kind, not its words: Windows says "timed out (os error 10060)", Unix
+            // "Resource temporarily unavailable (os error 11)" (EAGAIN); callers match READ_TIMED_OUT
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Err(READ_TIMED_OUT.into()),
             Err(e) => Err(e.to_string()),
         }
     }
@@ -621,6 +624,9 @@ pub fn join(url: &str, req: &JoinRequest, timeout: Duration, on_msg: impl FnMut(
     join_to(url, req, timeout, Target::Loopback, on_msg, |_| false)
 }
 
+/// [`Ws::recv_text`]'s error for a read that timed out (any platform), with data kept for the next read.
+pub const READ_TIMED_OUT: &str = "read timed out";
+
 /// [`join`] to `target`. `leave(msg)` is asked after every server message; true closes the connection at once
 /// (the real-server check leaves the queue as soon as it has been accepted) and returns `Err("left")`.
 pub fn join_to(url: &str, req: &JoinRequest, timeout: Duration, target: Target, mut on_msg: impl FnMut(&str), mut leave: impl FnMut(&str) -> bool) -> Result<MatchResult, String> {
@@ -633,7 +639,7 @@ pub fn join_to(url: &str, req: &JoinRequest, timeout: Duration, target: Target, 
         }
         let t = match ws.recv_text() {
             Ok(t) => t,
-            Err(e) if e.contains("timed out") || e.contains("os error 10060") => continue,
+            Err(e) if e == READ_TIMED_OUT => continue,
             Err(e) => return Err(e),
         };
         on_msg(&t);

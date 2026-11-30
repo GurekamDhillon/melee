@@ -164,11 +164,12 @@ impl PresentCheck {
 }
 
 /// The online match's wait screen: while the session holds the start for the peer's first inputs (a Slippi Dolphin
-/// opponent loads the match about 2.5 s slower than this engine), the presents show a black loading cover with
-/// "Waiting for opponent..." (or "Opponent is loading..." once the link has a ping) instead of the frozen first frame.
-/// Display only: the frame is still handed and counted (PresentCheck) and drawn under the cover (`UiFrame::hide_gx`);
-/// nothing simulated, hashed, recorded or timed reads it. It shows only after `WAIT_SHOW` of holding (an engine peer
-/// is ready within milliseconds: nothing flashes) and drops on the first present after the peer's first input.
+/// opponent loads the match about 2.5 s slower than this engine), the presents show a translucent black box in the
+/// middle of the screen with "Waiting for opponent..." (or "Opponent is loading..." once the link has a ping) over the
+/// frozen first frame, which stays visible around it.
+/// Display only: the frame is still handed and counted (PresentCheck) and drawn under the box; nothing simulated,
+/// hashed, recorded or timed reads it. It shows only after `WAIT_SHOW` of holding (an engine peer is ready within
+/// milliseconds: nothing flashes) and drops on the first present after the peer's first input.
 #[derive(Default)]
 struct WaitScreen {
     own: Option<(melee_modhost::ui::cmd::Batch, melee_gx::ui::Atlas)>,
@@ -177,12 +178,18 @@ struct WaitScreen {
 }
 
 const WAIT_SHOW: std::time::Duration = std::time::Duration::from_millis(250);
+/// The wait screen's lines (the box fits the longest), text role, box padding (canvas units) and box colour (~69% black).
+const WAIT_LINES: [&str; 2] = ["Waiting for opponent...", "Opponent is loading..."];
+const WAIT_ROLE: i32 = 3;
+const WAIT_PAD_X: f32 = 24.0;
+const WAIT_PAD_Y: f32 = 14.0;
+const WAIT_BOX_RGBA: u32 = 0x0000_00B0;
 
 impl WaitScreen {
     /// The line for a start held `d` (None: no cover).
     fn text(wait: Option<(std::time::Duration, bool)>) -> Option<&'static str> {
         let (d, alive) = wait?;
-        (d >= WAIT_SHOW && !std::env::var("MELEE_WAITSCREEN").is_ok_and(|v| v == "0")).then_some(if alive { "Opponent is loading..." } else { "Waiting for opponent..." })
+        (d >= WAIT_SHOW && !std::env::var("MELEE_WAITSCREEN").is_ok_and(|v| v == "0")).then_some(if alive { WAIT_LINES[1] } else { WAIT_LINES[0] })
     }
     /// Set (or clear) the cover on the renderer for this present; after the UI layer's own frame, so it is on top.
     fn apply(&mut self, r: &mut melee_gx::render::Renderer, text: Option<&str>, ui_set: bool) {
@@ -200,11 +207,18 @@ impl WaitScreen {
         o.0.begin();
         let mut p = Pen::new(0xFFFF);
         p.layer = cmd::LAYER_MODAL;
-        // the loading transition's black, wide enough for any aspect, and the line low in the middle, as the online
-        // select's status text (white, the big role)
-        o.0.rect(&p, &o.1, -640.0, -240.0, 1920.0, 960.0, 0x0000_00FF, 0.0);
-        o.0.text(&p, &o.1, 320.0, 300.0, 3, 0xFFFF_FFFF, cmd::ALIGN_CENTER, 0.0, t);
-        o.0.finish(true);
+        // a translucent black box in the middle of the 640x480 canvas (the middle in either aspect), one size for both
+        // lines (the longer one plus padding), the line over it as the online select's status text (white, the big role)
+        let st = cmd::style(WAIT_ROLE);
+        let w = WAIT_LINES.iter().map(|l| o.1.measure(l, st)).fold(0.0f32, f32::max).ceil() + 2.0 * WAIT_PAD_X;
+        let h = st.size + 2.0 * WAIT_PAD_Y;
+        let (x, y) = (320.0 - w * 0.5, 240.0 - h * 0.5);
+        o.0.rect(&p, &o.1, x, y, w, h, WAIT_BOX_RGBA, 0.0);
+        // the text's y is the top of its line (the caps sit centred in the line's `size`), so the box's middle is the
+        // line's middle
+        o.0.text(&p, &o.1, 320.0, 240.0 - st.size * 0.5, WAIT_ROLE, 0xFFFF_FFFF, cmd::ALIGN_CENTER, 0.0, t);
+        // the game frame stays shown under the box (no hide_gx)
+        o.0.finish(false);
         if !self.shown {
             log(&format!("wait screen: {t}"));
         }

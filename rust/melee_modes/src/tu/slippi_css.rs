@@ -463,11 +463,14 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
     if conn != CONN_SUCCESS {
         return trigger & !START;
     }
+    // a disconnect is draining (hold Z, or a Z cancel the link outran into "connected"): the session closes the link
+    // and goes idle within ~40 ms. Nothing locks in or leaves the screen meanwhile (Nov 29 review: Start there fell
+    // through to the lock-in / stage select / GO, and the select left for the menu with no match coming).
+    if with(|o| o.disconnect) {
+        return trigger & !START;
+    }
     // connected: hold Z to disconnect (the session drops the link; the screen stays up, idle)
     let gone = with(|o| {
-        if o.disconnect {
-            return false;
-        }
         if held & Z != 0 {
             o.z_hold += 1;
             if o.z_hold > DISCONNECT_HOLD_DELAY {

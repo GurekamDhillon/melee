@@ -621,19 +621,32 @@ pub fn join(url: &str, req: &JoinRequest, timeout: Duration, on_msg: impl FnMut(
     join_to(url, req, timeout, Target::Loopback, on_msg, |_| false)
 }
 
-/// [`join`] to `target`. `leave(msg)` is asked after every server message; true closes the connection at once
+/// How often a matchmaking wait asks `leave("")` between server messages.
+pub const LEAVE_POLL: Duration = Duration::from_millis(100);
+
+/// [`join`] to `target`. `leave(msg)` is asked after every server message, and with `""` between them (at most
+/// [`LEAVE_POLL`] apart); true closes the connection at once
 /// (the real-server check leaves the queue as soon as it has been accepted) and returns `Err("left")`.
 pub fn join_to(url: &str, req: &JoinRequest, timeout: Duration, target: Target, mut on_msg: impl FnMut(&str), mut leave: impl FnMut(&str) -> bool) -> Result<MatchResult, String> {
     let t0 = Instant::now();
     let mut ws = Ws::connect_to(url, Duration::from_secs(5), target)?;
     ws.send_text(&join_message(req))?;
+    // short reads, so a leave asked between server messages (a cancelled search: `leave("")`) closes the
+    // connection, and with it the queue entry, within LEAVE_POLL instead of at the next message
+    ws.set_read_timeout(LEAVE_POLL);
     loop {
         if t0.elapsed() > timeout {
             return Err("matchmaking timed out".into());
         }
         let t = match ws.recv_text() {
             Ok(t) => t,
-            Err(e) if e.contains("timed out") || e.contains("os error 10060") => continue,
+            Err(e) if e.contains("timed out") || e.contains("os error 10060") || e.contains("WouldBlock") || e.contains("os error 10035") => {
+                if leave("") {
+                    ws.close();
+                    return Err("left".into());
+                }
+                continue;
+            }
             Err(e) => return Err(e),
         };
         on_msg(&t);
@@ -762,6 +775,12 @@ pub fn join_enet(server: &str, bind_ip: u32, req: &JoinRequest, timeout: Duratio
         }
         h.flush();
         let Some(ev) = h.service() else {
+            // between messages: a leave asked now (a cancelled search, `leave("")`) disconnects from the service,
+            // which drops the ticket
+            if leave("") {
+                finish(&mut h);
+                return Err("left".into());
+            }
             std::thread::sleep(Duration::from_millis(5));
             continue;
         };

@@ -177,6 +177,10 @@ struct WaitScreen {
     shown: bool,
 }
 
+/// The FPS / ping readout's settings keys (see `perf_prefs`).
+const PERF_KEY_ONLINE: &str = "perf_overlay_online";
+const PERF_KEY_OFFLINE: &str = "perf_overlay_offline";
+
 const WAIT_SHOW: std::time::Duration = std::time::Duration::from_millis(250);
 /// The wait screen's lines (the box fits the longest), text role, box padding (canvas units) and box colour (~69% black).
 const WAIT_LINES: [&str; 2] = ["Waiting for opponent...", "Opponent is loading..."];
@@ -237,6 +241,8 @@ pub struct RetailPlay {
     /// The in-game settings overlay (settings_overlay.rs; harness-owned, made on the first tick).
     pub settings: Option<crate::settings_overlay::Overlay>,
     hud_request: Option<bool>,
+    /// The FPS / ping readout's choices (online, offline), read from settings.cfg on first use (`perf_prefs`).
+    perf: Option<(bool, bool)>,
     /// Live video changes from the settings overlay: the pacer's (taken by the main loop) and the presenter's
     /// (applied at the next present). Presentation only.
     pacing: Option<melee_platform::main_loop::Pacing>,
@@ -349,6 +355,15 @@ pub struct RetailPlay {
 }
 
 impl RetailPlay {
+    /// The FPS / ping readout's choices: online matches on unless turned off, offline off unless turned on (Ctrl+F,
+    /// settings.cfg `perf_overlay_online` / `perf_overlay_offline`, MELEE_PERF_OVERLAY_ONLINE / _OFFLINE).
+    fn perf_prefs(&mut self) -> (bool, bool) {
+        *self.perf.get_or_insert_with(|| {
+            let mut c = crate::cfg::open();
+            (c.get_int(PERF_KEY_ONLINE, 1) != 0, c.get_int(PERF_KEY_OFFLINE, 0) != 0)
+        })
+    }
+
     pub fn new(iso: String, mods_dir: Option<String>, presets: Presets, headless: bool, shot_dir: Option<PathBuf>, shot_ages: Vec<u32>, quit_after: Option<u32>, max_frames: Option<u64>) -> RetailPlay {
         if !headless && crate::cfg::flag("settings_overlay", true) {
             crate::settings_overlay::prefetch_devices(); // off the match's first tick (the overlay is built there)
@@ -358,7 +373,7 @@ impl RetailPlay {
             matches: 0, quit_after, max_frames, shot_dir,
             shot_ages: if shot_ages.is_empty() { vec![90] } else { shot_ages },
             shot_pending: None, scene_tick: false, sss_hover_logged: -1, quit: false, failed: None, interp: false, skip_intro: false, audio_on: false, audio: None,
-            rec: None, feed: None, net: None, sync: None, hosted: false, hosted_g: None, rollback_mode: false, detach: Default::default(), delay_line: crate::input_delay::DelayLine::new(0), hud_rates: Default::default(), arm: false, practice: None, settings: None, hud_request: None, pacing: None, video: Vec::new(),
+            rec: None, feed: None, net: None, sync: None, hosted: false, hosted_g: None, rollback_mode: false, detach: Default::default(), delay_line: crate::input_delay::DelayLine::new(0), hud_rates: Default::default(), arm: false, practice: None, settings: None, hud_request: None, perf: None, pacing: None, video: Vec::new(),
             lab: None, lab_gfx: None, lab_clock: 0, lab_cmds: Vec::new(), lab_cmds_host: 0, lab_frame: None, lab_seed: 12345, lab_audio_held: false, lab_launch: false, dumped: 0, dump_buf: Vec::new(),
             spec_server: None, spec_client: None, ctl: None, rticks: 0, seek_base: None, seek_snaps: Vec::new(), browser: Default::default(), exit_req: None, room_report: None, boot_menu: std::env::var("MELEE_BOOT_MENU").is_ok_and(|v| v == "1"),
             envoy_fx: Default::default(),
@@ -1884,6 +1899,25 @@ impl Game for RetailPlay {
 
     fn take_hud_request(&mut self) -> Option<bool> {
         self.hud_request.take()
+    }
+
+    fn perf_toggle(&mut self) {
+        let online = self.net.is_some();
+        let (on, off) = self.perf_prefs();
+        let (key, now) = if online { (PERF_KEY_ONLINE, !on) } else { (PERF_KEY_OFFLINE, !off) };
+        self.perf = Some(if online { (now, off) } else { (on, now) });
+        // kept for the next run (settings.cfg beside the exe; MELEE_PERF_OVERLAY_* still wins when set)
+        crate::cfg::open().set_int(key, now as i32);
+        log(&format!("perf overlay: Ctrl+F: {} {}", if online { "online" } else { "offline" }, if now { "on" } else { "off" }));
+    }
+
+    fn perf_readout(&mut self) -> Option<Option<u32>> {
+        let (on, off) = self.perf_prefs();
+        match self.net.as_ref() {
+            Some(n) if on => Some(Some(n.hud().ping_ms)),
+            None if off => Some(None),
+            _ => None,
+        }
     }
 
     fn take_pacing(&mut self) -> Option<melee_platform::main_loop::Pacing> {

@@ -58,6 +58,11 @@ iso=$(sed -nE 's/^(export )?GW_ISO_VANILLA=//p' "$ws/.env" | head -1 | tr -d '"\
 [ -n "$iso" ] || { echo "dolphin_peer: GW_ISO_VANILLA is not in .env" >&2; exit 2; }
 half=$((rtt / 2))
 case "$mode" in unranked|direct) ;; *) echo "dolphin_peer: --mode unranked|direct" >&2; exit 2 ;; esac
+# Slippi's menu files (--slippi-menus on) from the shared cache: an exe in a fresh folder with no SlippiSys/ beside it
+# would download them from raw.githubusercontent.com (melee_data::sysfiles), the one non-loopback connection the
+# netwatch check then fails a set for (it did once, Nov 29, port/dolphinmatrix)
+sysdir="${MELEE_SLIPPI_SYS_DIR:-$ws/_build/dolphinpeer/SlippiSys}"
+[ -f "$sysdir/MnMaAll.usd.diff" ] || { echo "dolphin_peer: no Slippi menu-file cache at $sysdir (set MELEE_SLIPPI_SYS_DIR)" >&2; exit 2; }
 oenv=()
 for kv in ${OURS_ENV:-}; do
   case "$kv" in MELEE_*=*) oenv+=("$kv") ;; *) echo "dolphin_peer: OURS_ENV takes MELEE_* settings only ($kv)" >&2; exit 2 ;; esac
@@ -177,7 +182,7 @@ start_ours() {
     MELEE_PAD_SCRIPT="$O/pads_g1.txt" \
     MELEE_SLIPPI_SET_GAMES=$((games + 1)) MELEE_SLIPPI_MM_URL="ws://127.0.0.1:$mmp/v1/queue" MELEE_SLIPPI_NP_PORT=$((mmp + 100)) \
     MELEE_SLIPPI_TEST_CODE="OURS#001" MELEE_SLIPPI_NP_OUT="$O/ours.csv" MELEE_SLIPPI_NP_MAX_SECONDS=900 MELEE_SLIPPI_NP_PADGEN=$seed \
-    MELEE_DESYNC_DIR="$O/desyncs" ${oenv[@]+"${oenv[@]}"} $([ "$mode" = direct ] && echo MELEE_SLIPPI_DIRECT_CODE=DPEER#001) \
+    MELEE_DESYNC_DIR="$O/desyncs" MELEE_SLIPPI_SYS_DIR="$sysdir" ${oenv[@]+"${oenv[@]}"} $([ "$mode" = direct ] && echo MELEE_SLIPPI_DIRECT_CODE=DPEER#001) \
     timeout $((games * 700 + 300)) "$exe" play --skip-intro --slippi-menus on --slp "$O/ours.slp" ${OURS_EXTRA_ARGS:-} > "$O/ours.log" 2>&1 < /dev/null ) &
   gw=$!
 }

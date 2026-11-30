@@ -94,6 +94,30 @@ def tx_stale(lines, truth, endf):
     return games
 
 
+# .slp Game Start external character ids (0x65 + 0x24 * port), in the names dolphin_drive.py's CSS table uses
+EXT = ["falcon", "dk", "fox", "gnw", "kirby", "bowser", "link", "luigi", "mario", "marth", "mewtwo", "ness", "peach",
+       "pikachu", "ics", "jigglypuff", "samus", "yoshi", "zelda", "sheik", "falco", "ylink", "drmario", "roy", "pichu",
+       "ganon"]
+
+
+def slp_chars(path):
+    """The characters of a .slp's Game Start (players not empty), sorted; None if unreadable."""
+    try:
+        b = open(path, "rb").read()
+        n = b[16]
+        q = 16 + n
+        if b[q] != 0x36:
+            return None
+        out = []
+        for port in range(4):
+            c, t = b[q + 0x65 + 0x24 * port], b[q + 0x66 + 0x24 * port]
+            if t != 3:
+                out.append(EXT[c] if c < len(EXT) else hex(c))
+        return sorted(out)
+    except (OSError, IndexError):
+        return None
+
+
 def ours_csvs(o):
     out = []
     first = os.path.join(o, "ours.csv")
@@ -238,6 +262,8 @@ def main():
     dslp = sorted(glob.glob(os.path.join(o, "dslp", "*.slp")), key=os.path.getmtime)
     args = open(os.path.join(o, "args.txt")).readline().strip() if os.path.exists(os.path.join(o, "args.txt")) else o
     print(f"== {args}")
+    m = re.match(r"dolphin_peer: (\w+) vs Dolphin (\w+),", args)
+    want_chars = sorted([m.group(1), m.group(2)]) if m else None
     tot = dict(games=0, compared=0, o_soft=0, o_hard=0, o_stale=0, d_soft=0, d_hard=0, off=0, off_bad=0, o_rb=0, d_rb=0)
     n = max(len(og), len(dg), len(pg))
     for i in range(n):
@@ -254,11 +280,19 @@ def main():
         common = sorted(f for f in set(ours) & set(d["tx"]) if f <= endf)
         offv = [verdict(d["tx"][f], ours[f]) for f in common]
         offbad = [f for f, v in zip(common, offv) if v != "eq"]
-        rb = slp_rollbacks(dslp[i]) if i < len(dslp) else None
         oslp = os.path.join(o, "ours.slp" if i == 0 else f"ours-{i + 1}.slp")
+        rb = slp_rollbacks(dslp[i]) if i < len(dslp) else None
         sd = slp_diff(dslp[i], oslp) if i < len(dslp) and os.path.exists(oslp) else (None, "no pair of .slp files")
         rep = pl.get("report") or {}
         print(f"  game {i + 1}: scene \"{g.get('scene', '-')}\"")
+        # the pick check: the characters the .slp recorded must be the ones the set asked for (the Nov 28 batches took
+        # the icon one row up on Dolphin's side in 11 of 18 sets without anything noticing)
+        got = slp_chars(oslp) if os.path.exists(oslp) else None
+        if want_chars:
+            ok_pick = got == want_chars
+            tot["pick_bad"] = tot.get("pick_bad", 0) + (0 if ok_pick else 1)
+            print(f"    picks: asked {' + '.join(want_chars)}, .slp has {' + '.join(got) if got else '-'}"
+                  + ("" if ok_pick else "  WRONG PICK"))
         print(f"    ours: {g.get('finals')} finals, {g.get('compared')} compared live, soft {g.get('soft')}, hard {g.get('hard')}, "
               f"stale {g.get('stale')}, rollbacks {g.get('rollbacks')} (max {g.get('maxdepth')}), stalls {g.get('stalls')}, slow ticks {g.get('slow')}")
         print(f"    dolphin: {len(dv)} compared (RX vs TX), soft {ds}, hard {dh}; savestate loads {pl.get('loads')}; "
@@ -309,11 +343,11 @@ def main():
           + (f"; our build's wildcard UDP binds: {', '.join(sorted(wild))}" if wild else ""))
     ok = (want is None or tot["games"] >= want) and tot["o_hard"] == 0 and tot["d_hard"] == 0 and tot["off_bad"] == 0 \
         and not disc and not bad and tot["o_soft"] == 0 and tot["d_soft"] == 0 and tot.get("slp_bad", 0) == 0 \
-        and tot.get("o_txstale", 0) == 0 and tot.get("o_txwrong", 0) == 0
+        and tot.get("o_txstale", 0) == 0 and tot.get("o_txwrong", 0) == 0 and tot.get("pick_bad", 0) == 0
     row = (f"ROW\tgames {tot['games']}/{want if want else '-'}\tframes compared {tot['compared']}\t"
            f"ours soft {tot['o_soft']} hard {tot['o_hard']} stale {tot['o_stale']}\tdolphin soft {tot['d_soft']} hard {tot['d_hard']}\t"
            f"offline differing {tot['off_bad']}\ttx stale dolphin {tot.get('d_txstale', 0)} ours {tot.get('o_txstale', 0)}\t"
-           f"seed-bit frames {tot.get('seed', 0)} max depth {tot.get('maxdepth', 0)}\tslp games differing {tot.get('slp_bad', 0)}\trollbacks ours {tot['o_rb']} dolphin {tot['d_rb']}\tdisconnects {len(disc)}\t"
+           f"seed-bit frames {tot.get('seed', 0)} max depth {tot.get('maxdepth', 0)}\twrong picks {tot.get('pick_bad', 0)}\tslp games differing {tot.get('slp_bad', 0)}\trollbacks ours {tot['o_rb']} dolphin {tot['d_rb']}\tdisconnects {len(disc)}\t"
            f"non-loopback sockets {len(bad)}\t{'PASS' if ok else 'FAIL'}")
     print(row)
     return 0 if ok else 1

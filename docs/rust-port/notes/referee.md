@@ -928,3 +928,18 @@ checker's state is a pointer set once plus `arena::SysScope` allocations, so it 
 `Engine::next_vs`; mu-netplay runs it (`tools/rust-port/referee/codes1114_pair.sh`, two games or more in one process).
 Limit: in word / byte sync regions (`add_words`, `add_raw`) only bytes retail wrote are compared; a Rust-only write
 there is not seen (no record to watch).
+
+### 10.14 Stand-in callees (2026-11-29, port/codeslast)
+
+For Slippi codes 1, 20 and 23 (slippi-codes.md 7.7). `STANDINS` lists, per checked function, callees whose retail run the
+referee cannot reach (fighter creation, the heap, the DVD and archive layers): inside that check retail's call does not
+run; it is recorded (r3..r10) and answered by an `SRet` (nothing, a scratch object, a scratch record, r3 as given, the
+engine's `lbFileGetSize`, the engine's lb_8000B1CC). With the fourth field set, only a call made from a Gecko insert's
+block is stood in. The engine's call of the same callee in the Rust run (`referee_standin!`, through a wrapper on the
+code's own path) is recorded with its arguments and return value; the compared bytes it changes are compared at their
+value before the call, the watched bytes it changes are not counted as Rust-only, and a boundary or allocation inside it
+is not counted. The two call lists are compared (`STANDIN_OMIT`: retail calls the port does not make), and scratch
+objects pair with the engine call's returned pointer (`pair_compare`, line `A`; a native pointer field holding a
+scratch matches the paired object). Remap additions in the same lane: `no_materialize` ranges, zero-byte stores into a
+pointer field of a fixed-address record, the low word of a GC u32 widened to usize; `INSERT_GR_VIEWS` (an insert's
+Ground view). Limit: a stood-in call is checked only as a call (callee and arguments), not its effect.

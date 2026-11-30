@@ -90,6 +90,9 @@ pub struct Layouts {
     /// The host's list of scalar fields kept natively in GC byte order (record, the field's GC offset): byte k maps
     /// to native byte k. The DOL referee: Item.xC74, a punned Struct2070 word (ftColl_80077464 copies x2070_int there).
     pub raw_field: Option<fn(&str, u32) -> bool>,
+    /// The DOL referee only (off for m-ex mods, `mex_guest`): a GC 32-bit scalar the port widened to 64 bits maps to
+    /// the native low word while the high word is zero, instead of not rewritable (see `ty_locate`).
+    pub widen_usize: bool,
     /// The host's list of byte-array fields the native code uses as little-endian 32-bit words (record, the field's GC
     /// offset, the accessed GC offset): GC byte k maps to the native byte of its word. The DOL referee: _StaticPlayer.xDB0 (u8[0xE0]), the
     /// stats block pl_8003FAA8 and the bonus code keep as u32 / f32 words.
@@ -123,7 +126,7 @@ impl Layouts {
             by_name.entry(n).or_insert((sz, f));
         }
         let gc_size = melee_types::GC_RECORDS.iter().map(|r| (r.0, r.1)).collect();
-        Layouts { by_name, gc_size, union_pick: None, access: core::cell::Cell::new(0), raw_field: None, word_field: None }
+        Layouts { by_name, gc_size, union_pick: None, access: core::cell::Cell::new(0), raw_field: None, word_field: None, widen_usize: false }
     }
     /// Register a record the generated tables do not have (a TU-local struct with its own `gc_layout!`, such as
     /// grpstadium.rs's TextWrapper): its GC size, native size and fields. An existing record is kept.
@@ -311,6 +314,11 @@ impl Layouts {
     fn ty_locate(&self, ty: &'static Ty, rel: u32, nat: usize, obj: Option<*const u8>) -> Loc {
         match ty.kind {
             Kind::Scalar if ty.gc as usize == ty.nat => Loc::Byte(nat + (ty.nat - 1 - rel as usize)),
+            // a GC 32-bit integer the port widened to 64 bits (size_t -> usize: Pokemon Stadium's file size xC8, which
+            // Slippi's StadiumFileLoad stores; notes/slippi-codes.md 7.7): the native low word, while the high word is
+            // zero (a value that fits the GC field); otherwise not rewritable
+            // SAFETY: `nat` is inside the native object `obj` starts (locate_at's contract).
+            Kind::Scalar if self.widen_usize && ty.gc == 4 && ty.nat == 8 && obj.is_some_and(|o| unsafe { (o.add(nat + 4) as *const u32).read_unaligned() } == 0) => Loc::Byte(nat + 3 - rel as usize),
             Kind::Scalar => Loc::Mismatch,
             Kind::Bool => Loc::Bool(nat),
             Kind::Ptr => Loc::Ptr(nat, rel, None),
@@ -442,17 +450,30 @@ pub struct GuestSpace {
     pub journal: Option<Vec<(usize, u8, u32)>>,
     /// Stores that landed in a native region's padding shadow (no native byte): counted, not journaled.
     pub pad_stores: u32,
+    /// Zero bytes stored into a pointer field one at a time (memzero's `stb` loop over a record: CustomZeroBuffer's
+    /// Zero_AreaLength, notes/slippi-codes.md 7.7), by (region base, the field's GC offset): the bytes zeroed so far.
+    /// When all four are, the native pointer becomes null; a non-zero sub-word store still faults.
+    /// Only with `zero_ptr_bytes` (the DOL referee; off for m-ex mods, `mex_guest`).
+    ptr_zero: HashMap<(u32, u32), u8>,
+    /// The DOL referee only: accept zero bytes stored one at a time into a pointer field (`ptr_zero`). Off, such a
+    /// store faults as before.
+    pub zero_ptr_bytes: bool,
+    /// Guest ranges whose bytes are never made into a native record (`materialize`): a pointer stored from there into
+    /// a typed field names the bytes themselves (the DOL referee's stand-in scratch objects, paired with the engine's
+    /// objects by the checker; notes/slippi-codes.md 7.7).
+    pub no_materialize: Vec<(u32, u32)>,
 }
 
 impl GuestSpace {
     pub fn new() -> GuestSpace {
-        GuestSpace { layouts: Layouts::new(), regions: vec![], next: AUTO_BASE, trace: None, ptr_override: HashMap::new(), fn_native: None, fn_guest: None, void_pointee: None, ptr_native: None, raw_pointee: None, spans: HashMap::new(), owned: Vec::new(), journal: None, pad_stores: 0 }
+        GuestSpace { layouts: Layouts::new(), regions: vec![], next: AUTO_BASE, trace: None, ptr_override: HashMap::new(), fn_native: None, fn_guest: None, void_pointee: None, ptr_native: None, raw_pointee: None, spans: HashMap::new(), owned: Vec::new(), journal: None, pad_stores: 0, ptr_zero: HashMap::new(), zero_ptr_bytes: false, no_materialize: Vec::new() }
     }
 
     /// Drop every region and override (the hooks and the layouts stay): a fresh space for the next run.
     pub fn clear(&mut self) {
         self.regions.clear();
         self.ptr_override.clear();
+        self.ptr_zero.clear();
         self.spans.clear();
         self.next = AUTO_BASE;
         self.owned.clear();
@@ -551,6 +572,7 @@ impl GuestSpace {
         let gone: Vec<u32> = self.regions.iter().filter(|r| matches!(r.backing, Backing::Native { ptr: q, .. } if q == ptr)).map(|r| r.base).collect();
         self.regions.retain(|r| !matches!(r.backing, Backing::Native { ptr: q, .. } if q == ptr));
         self.ptr_override.retain(|k, _| !gone.contains(&k.0));
+        self.ptr_zero.retain(|k, _| !gone.contains(&k.0));
     }
 
     /// For diagnostics: the record and GC offset of guest address `h` inside a registered native object.
@@ -776,7 +798,7 @@ impl GuestSpace {
     /// Is guest address `h` plain guest bytes (no object registered there) that a typed pointer field can only hold
     /// as a native `rec`?
     fn materialize_ok(&self, h: u32, rec: &str) -> bool {
-        if h == 0 || !self.layouts.has(rec) || self.layouts.gc_size(rec).is_none() {
+        if h == 0 || !self.layouts.has(rec) || self.layouts.gc_size(rec).is_none() || self.no_materialize.iter().any(|&(a, b)| h >= a && h < b) {
             return false;
         }
         // a raw_pointee buffer mapped at its own address: the guest address is the native pointer (native_of)
@@ -877,6 +899,30 @@ impl GuestSpace {
         if let Some(t) = &mut self.trace {
             t.push(Rewrite { rec, gc_off: o, size: n, store: true, ea });
         }
+        // zero bytes into one pointer field (memzero's byte loop): the field is null once all four are zero. Only in a
+        // record the host registered at a fixed guest address (a sync region: the stage archive slots), never in an
+        // auto-registered one: a memzero over a file buffer typed as a record (Stadium's xCC, an "HSD_MObj") would walk
+        // array elements far past the native object
+        if self.zero_ptr_bytes && v == 0 && n < 4 && self.regions[i].base < AUTO_BASE {
+            if let Loc::Ptr(nat, k0, _) = self.layouts.locate_at(rec, o, Some(ptr)) {
+                if k0 + n <= 4 && (1..n).all(|k| matches!(self.layouts.locate_at(rec, o + k, Some(ptr)), Loc::Ptr(b, _, _) if b == nat)) {
+                    let base = self.regions[i].base;
+                    let fo = o - k0;
+                    let m = self.ptr_zero.entry((base, fo)).or_insert(0);
+                    for k in k0..k0 + n {
+                        *m |= 1 << k;
+                    }
+                    if *m == 0xF {
+                        self.ptr_zero.remove(&(base, fo));
+                        self.ptr_override.remove(&(base, fo));
+                        self.note(unsafe { ptr.add(nat) }, core::mem::size_of::<usize>(), ea);
+                        // SAFETY: add_native's contract.
+                        unsafe { (ptr.add(nat) as *mut usize).write_unaligned(0) };
+                    }
+                    return Ok(());
+                }
+            }
+        }
         if let Loc::Ptr(nat, 0, pointee) = self.layouts.locate_at(rec, o, Some(ptr)) {
             if n != 4 {
                 return Err(Fault::Mem(ea));
@@ -905,6 +951,7 @@ impl GuestSpace {
             };
             let base = self.regions[i].base;
             self.ptr_override.remove(&(base, o));
+            self.ptr_zero.remove(&(base, o));
             self.note(unsafe { ptr.add(nat) }, core::mem::size_of::<usize>(), ea);
             // SAFETY: add_native's contract.
             unsafe { (ptr.add(nat) as *mut usize).write_unaligned(p) };

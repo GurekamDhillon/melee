@@ -243,11 +243,46 @@ fn next_session() {
 pub fn cancelled(sess: u64) -> bool {
     with(|o| o.cancel) || session() != sess
 }
-/// `go_idle_with` for the host's session `sess` only (a stale thread's late end changes nothing).
+/// Rollback games alive in this process (`RollbackLive` guards: one per `play_net::ModesGame`, made before its
+/// first snapshot and dropped after its last load). While one is, no host thread writes the select's state.
+static ROLLBACK_LIVE: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+/// A rollback game is alive: held for its whole life by the game that takes snapshots (`play_net::ModesGame`).
+pub struct RollbackLive(());
+pub fn rollback_live() -> RollbackLive {
+    ROLLBACK_LIVE.fetch_add(1, Ordering::SeqCst);
+    RollbackLive(())
+}
+impl Drop for RollbackLive {
+    fn drop(&mut self) {
+        ROLLBACK_LIVE.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+pub fn rollback_is_live() -> bool {
+    ROLLBACK_LIVE.load(Ordering::SeqCst) > 0
+}
+
+/// Why a host write was refused (`with_session`).
+fn refused(sess: u64, live: bool) -> bool {
+    if live {
+        eprintln!("online css: session {sess}: a write refused, a match is running (rollback live)");
+    }
+    live || session() != sess
+}
+
+/// The one way a host thread changes the select's state: for the host's session `sess` only, and never while a
+/// rollback game is live (a late thread of a cancelled search must not change the select under a running match, nor
+/// the state of a newer session; round 3 review). The check and the write are under the same lock as `begin` /
+/// `wait_start`'s new number, so a session cannot begin between them. None: refused, nothing changed.
+pub fn with_session<R>(sess: u64, f: impl FnOnce(&mut Online) -> R) -> Option<R> {
+    with(|o| if refused(sess, rollback_is_live()) { None } else { Some(f(o)) })
+}
+
+/// `go_idle_with` for the host's session `sess` only (a stale thread's late end changes nothing; nor does any end
+/// while a match runs).
 pub fn go_idle_if(sess: u64, f: impl FnOnce(&mut Online)) {
     let mut f = Some(f);
     let done = with(|o| {
-        if session() != sess {
+        if refused(sess, rollback_is_live()) {
             return false;
         }
         let keep = (o.mode, o.search_code.clone(), o.chosen);
@@ -932,10 +967,44 @@ unsafe fn text_think() {
 mod tests {
     use super::*;
 
+    /// The tests that use the shared state (ONLINE, the session number, the rollback guard) take turns.
+    static STATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Round 3: every host-thread write goes through `with_session`, which refuses an older session's write and any
+    /// write while a rollback game is live; `go_idle_if` likewise.
+    #[test]
+    fn host_writes_are_for_their_session_and_never_during_a_match() {
+        let _g = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        begin(so::MODE_DIRECT, "");
+        let s = session();
+        assert_eq!(with_session(s, |o| {
+            o.conn = CONN_MATCHMAKING;
+            7
+        }), Some(7));
+        // a newer session (B and back in, or Z then Start): the old one's late writes change nothing
+        wait_start(so::MODE_DIRECT, "");
+        assert_eq!(with_session(s, |o| o.conn = CONN_ERROR), None);
+        go_idle_if(s, |o| o.error = "late".into());
+        assert_eq!(with(|o| (o.conn, o.error.is_empty())), (CONN_IDLE, true));
+        // a match running (a rollback game alive): the current session's writes wait for the select
+        let s2 = session();
+        {
+            let _live = rollback_live();
+            assert!(rollback_is_live());
+            assert_eq!(with_session(s2, |o| o.conn = CONN_ERROR), None);
+            go_idle_if(s2, |o| o.error = "mid-match".into());
+            assert_eq!(with(|o| (o.conn, o.error.is_empty())), (CONN_IDLE, true));
+        }
+        assert!(!rollback_is_live());
+        assert!(with_session(s2, |o| o.conn = CONN_ERROR).is_some());
+        assert_eq!(with(|o| o.conn), CONN_ERROR);
+    }
+
     /// The shared state holds its text inline (no heap buffer a rollback load could rewind): longer text is cut at a
     /// character boundary, and the cell is one block off the image whatever the number of uses.
     #[test]
     fn shared_text_is_inline_and_cut_on_a_boundary() {
+        let _g = STATE.lock().unwrap_or_else(|e| e.into_inner());
         let mut t: Text<4> = "ABCDE".into();
         assert_eq!(t.as_str(), "ABCD");
         t.set("A\u{FF03}B"); // 'A' + a 3-byte character: 4 bytes fit

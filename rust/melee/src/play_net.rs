@@ -154,6 +154,9 @@ fn old_black_frames() -> bool {
 
 pub struct ModesGame {
     pub e: Engine,
+    /// This game takes rollback snapshots: while it lives, host threads leave the online select's state alone
+    /// (`slippi_css::with_session`). Made before the first snapshot, dropped after the last load.
+    _live: melee_modes::tu::slippi_css::RollbackLive,
     base: RefCell<Option<Base>>,
     /// `Engine::frames` when the session took the engine (its frame `FIRST - 1`)
     f0: u32,
@@ -213,7 +216,7 @@ impl ModesGame {
     pub fn new(e: Engine) -> Self {
         // the snapshot base is captured at the match's first frames: its copy buffers are made ahead (helper thread)
         melee_engine::snapshot::prewarm();
-        ModesGame { f0: e.frames, e, base: RefCell::new(None), raw: None, held: None, detach: Detacher::default(), slippi: None, show_next: false, shown_resim: 0, hashed: Default::default() }
+        ModesGame { f0: e.frames, _live: melee_modes::tu::slippi_css::rollback_live(), e, base: RefCell::new(None), raw: None, held: None, detach: Detacher::default(), slippi: None, show_next: false, shown_resim: 0, hashed: Default::default() }
     }
     fn with_base<R>(&self, f: impl FnOnce(&Base) -> R) -> R {
         if self.base.borrow().is_none() {

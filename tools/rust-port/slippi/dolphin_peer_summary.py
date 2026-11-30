@@ -52,11 +52,34 @@ def dolphin_games(path):
         if gi[d] < 0 or (last[d] is not None and frame < last[d] - 60):
             gi[d] += 1
             while len(games) <= gi[d]:
-                games.append({"tx": {}, "rx": {}})
+                games.append({"tx": {}, "rx": {}, "txl": [], "rxl": []})
         last[d] = frame
         if cf > 1:
             games[gi[d]][d][cf] = cs
+            games[gi[d]][d + "l"].append((cf, cs))
     return games
+
+
+def tx_stale(lines, truth, endf):
+    """The TX stale-checksum check (slippi-online.md 18.2): every pad packet's (checksum frame, checksum) against the
+    sender's true finalized checksums. A packet is stale when its value is wrong for its frame but is the sender's own
+    value of one of the 3 frames before (TriggerSendInput.asm FIND_CHECKSUM_LOOP leaving the previous packet's
+    TXB_FINALIZED_FRAME_CHECKSUM under a new TXB_FINALIZED_FRAME). Returns (packets checked, stale, other wrong,
+    first stale frames)."""
+    n, stale, wrong, first = 0, 0, 0, []
+    for cf, cs in lines:
+        if cf <= 84 or cf > endf or cf not in truth:
+            continue
+        n += 1
+        if cs == truth[cf]:
+            continue
+        if any(truth.get(cf - k) == cs for k in (1, 2, 3)):
+            stale += 1
+            if len(first) < 5:
+                first.append(cf)
+        else:
+            wrong += 1
+    return n, stale, wrong, first
     for ln in open(path, errors="replace"):
         p = ln.split()
         if len(p) < 8 or p[4] != "cf":
@@ -69,6 +92,30 @@ def dolphin_games(path):
         if cf > 1:
             cur["tx" if d == "TX" else "rx"][cf] = cs
     return games
+
+
+# .slp Game Start external character ids (0x65 + 0x24 * port), in the names dolphin_drive.py's CSS table uses
+EXT = ["falcon", "dk", "fox", "gnw", "kirby", "bowser", "link", "luigi", "mario", "marth", "mewtwo", "ness", "peach",
+       "pikachu", "ics", "jigglypuff", "samus", "yoshi", "zelda", "sheik", "falco", "ylink", "drmario", "roy", "pichu",
+       "ganon"]
+
+
+def slp_chars(path):
+    """The characters of a .slp's Game Start (players not empty), sorted; None if unreadable."""
+    try:
+        b = open(path, "rb").read()
+        n = b[16]
+        q = 16 + n
+        if b[q] != 0x36:
+            return None
+        out = []
+        for port in range(4):
+            c, t = b[q + 0x65 + 0x24 * port], b[q + 0x66 + 0x24 * port]
+            if t != 3:
+                out.append(EXT[c] if c < len(EXT) else hex(c))
+        return sorted(out)
+    except (OSError, IndexError):
+        return None
 
 
 def ours_csvs(o):
@@ -137,6 +184,9 @@ def ours_games(path):
         m = re.search(r"rollbacks [0-9.]+/s \(total (\d+), max (\d+) frames\)", ln) or             re.search(r"final hashes \(through game frame \d+\), rollbacks (\d+) \(max depth (\d+)", ln)
         if m:
             cur["rollbacks"], cur["maxdepth"] = int(m.group(1)), int(m.group(2))
+        m = re.search(r"Slippi: (\d+) frames with non-zero seed bits \((\d+) read the peer's pad byte, (\d+) the peer's own rolls\)", ln)
+        if m:
+            cur["seed"], cur["seed_pb"], cur["seed_pr"] = int(m.group(1)), int(m.group(2)), int(m.group(3))
         m = re.search(r"stalls (\d+), waits", ln)
         if m:
             cur["stalls"] = int(m.group(1))
@@ -212,11 +262,13 @@ def main():
     dslp = sorted(glob.glob(os.path.join(o, "dslp", "*.slp")), key=os.path.getmtime)
     args = open(os.path.join(o, "args.txt")).readline().strip() if os.path.exists(os.path.join(o, "args.txt")) else o
     print(f"== {args}")
+    m = re.match(r"dolphin_peer: (\w+) vs Dolphin (\w+),", args)
+    want_chars = sorted([m.group(1), m.group(2)]) if m else None
     tot = dict(games=0, compared=0, o_soft=0, o_hard=0, o_stale=0, d_soft=0, d_hard=0, off=0, off_bad=0, o_rb=0, d_rb=0)
     n = max(len(og), len(dg), len(pg))
     for i in range(n):
         g = og[i] if i < len(og) else {}
-        d = dg[i] if i < len(dg) else {"tx": {}, "rx": {}}
+        d = dg[i] if i < len(dg) else {"tx": {}, "rx": {}, "txl": [], "rxl": []}
         pl = pg[i] if i < len(pg) else {"loads": None, "report": None}
         # Dolphin's view: our reported checksums (RX) against its own (TX)
         # only up to the frame Dolphin's game ended on (its report), where it stops simulating
@@ -228,11 +280,19 @@ def main():
         common = sorted(f for f in set(ours) & set(d["tx"]) if f <= endf)
         offv = [verdict(d["tx"][f], ours[f]) for f in common]
         offbad = [f for f, v in zip(common, offv) if v != "eq"]
-        rb = slp_rollbacks(dslp[i]) if i < len(dslp) else None
         oslp = os.path.join(o, "ours.slp" if i == 0 else f"ours-{i + 1}.slp")
+        rb = slp_rollbacks(dslp[i]) if i < len(dslp) else None
         sd = slp_diff(dslp[i], oslp) if i < len(dslp) and os.path.exists(oslp) else (None, "no pair of .slp files")
         rep = pl.get("report") or {}
         print(f"  game {i + 1}: scene \"{g.get('scene', '-')}\"")
+        # the pick check: the characters the .slp recorded must be the ones the set asked for (the Nov 28 batches took
+        # the icon one row up on Dolphin's side in 11 of 18 sets without anything noticing)
+        got = slp_chars(oslp) if os.path.exists(oslp) else None
+        if want_chars:
+            ok_pick = got == want_chars
+            tot["pick_bad"] = tot.get("pick_bad", 0) + (0 if ok_pick else 1)
+            print(f"    picks: asked {' + '.join(want_chars)}, .slp has {' + '.join(got) if got else '-'}"
+                  + ("" if ok_pick else "  WRONG PICK"))
         print(f"    ours: {g.get('finals')} finals, {g.get('compared')} compared live, soft {g.get('soft')}, hard {g.get('hard')}, "
               f"stale {g.get('stale')}, rollbacks {g.get('rollbacks')} (max {g.get('maxdepth')}), stalls {g.get('stalls')}, slow ticks {g.get('slow')}")
         print(f"    dolphin: {len(dv)} compared (RX vs TX), soft {ds}, hard {dh}; savestate loads {pl.get('loads')}; "
@@ -244,6 +304,23 @@ def main():
         print(f"    .slp vs .slp: pre-frame {('%d/%d differing' % (pre[1], pre[0])) if pre else '-'}, post-frame {post}")
         print(f"    offline: {len(common) - len(offbad)}/{len(common)} of our finals equal Dolphin's"
               + (f"; first differing frames {offbad[:5]}" if offbad else ""))
+        # TX stale check: Dolphin's packets against our finals (equal to its own where the offline compare passes);
+        # ours (Dolphin's RX) against Dolphin's own TX values
+        dts = tx_stale(d["txl"], ours, endf)
+        ots = tx_stale(d["rxl"], d["tx"], endf)
+        print(f"    tx stale check: Dolphin {dts[0]} packets, {dts[1]} stale, {dts[2]} other wrong"
+              + (f" (first stale {dts[3]})" if dts[3] else "")
+              + f"; ours {ots[0]} packets, {ots[1]} stale, {ots[2]} other wrong" + (f" (first stale {ots[3]})" if ots[3] else ""))
+        tot["d_txstale"] = tot.get("d_txstale", 0) + dts[1]
+        tot["o_txstale"] = tot.get("o_txstale", 0) + ots[1]
+        tot["o_txwrong"] = tot.get("o_txwrong", 0) + ots[2]
+        print(f"    seed bits: ours logged {g.get('seed', '-')} frames with non-zero seed bits ({g.get('seed_pb', '-')} read the "
+              f"peer's byte, {g.get('seed_pr', '-')} the peer's rolls); "
+              f"max rollback depth ours {g.get('maxdepth')}")
+        tot["seed"] = tot.get("seed", 0) + (g.get("seed") or 0)
+        tot["seed_pb"] = tot.get("seed_pb", 0) + (g.get("seed_pb") or 0)
+        tot["seed_pr"] = tot.get("seed_pr", 0) + (g.get("seed_pr") or 0)
+        tot["maxdepth"] = max(tot.get("maxdepth", 0), g.get("maxdepth") or 0)
         tot["games"] += 1 if g.get("finals") is not None or d["tx"] else 0
         tot["compared"] += len(common)
         tot["off"] += len(common)
@@ -268,10 +345,12 @@ def main():
     print(f"  network: {nn} socket rows, {len(bad)} not loopback" + ("".join(f"\n    {b}" for b in bad[:5]))
           + (f"; our build's wildcard UDP binds: {', '.join(sorted(wild))}" if wild else ""))
     ok = (want is None or tot["games"] >= want) and tot["o_hard"] == 0 and tot["d_hard"] == 0 and tot["off_bad"] == 0 \
-        and not disc and not bad and tot["o_soft"] == 0 and tot["d_soft"] == 0 and tot.get("slp_bad", 0) == 0
+        and not disc and not bad and tot["o_soft"] == 0 and tot["d_soft"] == 0 and tot.get("slp_bad", 0) == 0 \
+        and tot.get("o_txstale", 0) == 0 and tot.get("o_txwrong", 0) == 0 and tot.get("pick_bad", 0) == 0
     row = (f"ROW\tgames {tot['games']}/{want if want else '-'}\tframes compared {tot['compared']}\t"
            f"ours soft {tot['o_soft']} hard {tot['o_hard']} stale {tot['o_stale']}\tdolphin soft {tot['d_soft']} hard {tot['d_hard']}\t"
-           f"offline differing {tot['off_bad']}\tslp games differing {tot.get('slp_bad', 0)}\trollbacks ours {tot['o_rb']} dolphin {tot['d_rb']}\tdisconnects {len(disc)}\t"
+           f"offline differing {tot['off_bad']}\ttx stale dolphin {tot.get('d_txstale', 0)} ours {tot.get('o_txstale', 0)}\t"
+           f"seed-bit frames {tot.get('seed', 0)} (peer byte {tot.get('seed_pb', 0)}, peer rolls {tot.get('seed_pr', 0)}) max depth {tot.get('maxdepth', 0)}\twrong picks {tot.get('pick_bad', 0)}\tslp games differing {tot.get('slp_bad', 0)}\trollbacks ours {tot['o_rb']} dolphin {tot['d_rb']}\tdisconnects {len(disc)}\t"
            f"non-loopback sockets {len(bad)}\t{'PASS' if ok else 'FAIL'}")
     print(row)
     return 0 if ok else 1

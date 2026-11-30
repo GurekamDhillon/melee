@@ -137,6 +137,8 @@ def main():
     ap.add_argument("--lras", action="store_true", help="after --frames in-game frames, hold L+R+A+START until the game ends (LRAS: ends the game for both sides)")
     ap.add_argument("--sd", action="store_true", help="after --frames in-game frames, run off the stage (stick held to one side, no buttons; the side flips every 6 s) until the game ends on stocks")
     ap.add_argument("--css-timeout", type=int, default=180, help="seconds to wait for the CSS after a game")
+    ap.add_argument("--hold", default="3,12", help="MIN,MAX: frames each random in-game pad is held (default 3,12; 1,2 changes "
+                    "it almost every frame, so the peer's repeat-the-last-pad prediction misses and it rolls back deeper)")
     a = ap.parse_args()
     d = Dolphin(a.name, a.state, a.pipe)
     d.open()
@@ -167,7 +169,12 @@ def main():
 
 
 # CSS hand position (CSSCursorData x, y) over each icon: the icon's hit box centre (mncharsel.c, mnCharSel_803F0A48's
-# icons[], ICONBNDS_COL*/ICONROWHT_*) with the hand's hotspot offset measured on Kirby (centre 0.1,9.5 -> hand 0,15)
+# icons[], ICONBNDS_COL*/ICONROWHT_*) with the hand's hotspot offset. The old offset (+5.5, from Kirby: centre 0.1,9.5 ->
+# hand 0,15) put the target on the top/mid row edge: in batch 3 (Nov 28) every Dolphin pick whose hand settled at y > 15.0
+# took the icon one row up (Falco -> Dr. Mario, Fox -> Mario, ICs -> Bowser, Young Link -> Ganondorf; 11 of 18 sets, read
+# from the .slp) and every one at y <= 15.0 took the mid row. The hit test is the token's, not the hand's: the token sits at
+# hand + (2.7, -2.0) (mncharsel.rs, the 804A0BD0 model's x8/xC from the 804A0BC0 cursor's xC/x10), so the hand goes to
+# the icon centre - (2.7, -2.0). Dr. Mario at hand x -27.0 was Mario (Nov 29, port/dolphinmatrix c01).
 _COLS = [-30.0, -24.4, -17.4, -10.4, -3.4, 3.6, 10.6, 17.6, 24.4, 30.2]
 _ROWS = {"top": (20.0, 13.0), "mid": (13.0, 6.0), "btm": (6.0, -1.0)}
 _LAYOUT = {
@@ -183,8 +190,8 @@ for _row, _names in _LAYOUT.items():
         if _n:
             _l, _r = _EDGE.get(_n, (_COLS[_i], _COLS[_i + 1]))
             _t, _b = _ROWS[_row]
-            # the hand stops at x = 26 on the right (measured: Young Link's centre 27.3 is out of its reach)
-            CSS[_n] = (min(round((_l + _r) / 2, 1), 25.8), round((_t + _b) / 2 + 5.5, 1))
+            # the hand stops at x = 26 on the right (its token at 28.7, inside the last column)
+            CSS[_n] = (min(round((_l + _r) / 2 - 2.7, 1), 25.8), round((_t + _b) / 2 + 2.0, 1))
 
 
 def f32(w):
@@ -236,7 +243,10 @@ def in_game(s):
 
 def play(d, a):
     to_mode(d, 1 if a.mode == "unranked" else 2)
-    x, y = CSS[a.play] if a.play in CSS else map(float, a.play.split(","))
+    # Sheik has no icon: Slippi's online CSS (Online/Menus/CSS/InitSheikSelector.s, FN_SZThink) shows an "S"/"Z"
+    # button under Zelda's card once Zelda is picked; A with the hand inside it toggles the selection to 0x13
+    sheik = a.play == "sheik"
+    x, y = CSS["zelda" if sheik else a.play] if (sheik or a.play in CSS) else map(float, a.play.split(","))
     for game in range(1, a.games + 1):
         if game > 1:
             # Slippi online: after a game the CSS comes back (unranked: idle, the fighter kept); START searches again
@@ -249,6 +259,11 @@ def play(d, a):
             d.tap("A", after=20)
             if not d.poll()[4] & 0xFF:
                 raise SystemExit(f"drive: no character under the hand at {a.play}")
+            if sheik:
+                # the S button's bounds: x -16.28..-13.73, y -20.23..-18.45 (TPO_BOUNDS_BUTTON_S_TOP/HEIGHT/LEFT/RIGHT)
+                css_goto(d, -15.0, -19.35, n - 2, n - 1, tol=0.5)
+                d.tap("A", after=20)
+                log("sheik: toggled the Zelda/Sheik selector")
         if a.mode == "unranked":
             # START: lock in and search (no code entry)
             d.tap("START", after=30)
@@ -274,6 +289,7 @@ def play_game(d, a, s, seed):
         rng = (rng * 1103515245 + 12345) & 0x7FFFFFFF
         return (rng >> 8) % n
     buttons = ["A", "B", "X", "Z", "L", "R"]
+    hold_min, hold_max = (max(1, int(v)) for v in a.hold.split(","))
     start = s[0]
     held = set()
     while True:
@@ -324,7 +340,7 @@ def play_game(d, a, s, seed):
                 held.add(b)
         d.cmd(f"SET MAIN {r(101) / 100:.2f} {r(101) / 100:.2f}")
         d.cmd(f"SET C {0.5 if r(4) else r(101) / 100:.2f} 0.5")
-        d.frames(3 + r(10))
+        d.frames(hold_min + r(hold_max - hold_min + 1))
     for b in held:
         d.cmd(f"RELEASE {b}")
     d.cmd("SET MAIN 0.5 0.5")

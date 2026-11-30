@@ -5,7 +5,7 @@
 #
 #   dolphin_peer.sh OUTDIR [--exe MELEE.EXE] [--dolphin-dir D] [--ours CHAR] [--theirs CHAR] [--stage 0x20]
 #                   [--rtt-ms N] [--jitter-ms N] [--loss-pct P] [--games N] [--game-frames N] [--decider engine|dolphin]
-#                   [--mm-port P] [--seed S] [--name TAG] [--ours-lras N]
+#                   [--mm-port P] [--seed S] [--name TAG] [--ours-lras N] [--mode unranked|direct]
 #
 # --rtt-ms is the round trip the relay adds (half of it each way); --jitter-ms adds 0..N ms per datagram, each way (it
 # reorders datagrams); --game-frames N with --end sd (default): after N in-game frames of random play Dolphin's player
@@ -14,6 +14,10 @@
 # --ours-lras N: our side quits instead, through its client pause, at online frame N of each game (MELEE_NP_LRAS_AT).
 # TITLE_PREFIX (env) names our window ("<prefix>: <scenario>", default "dolphinpeer agent"). --decider: the mock makes the first queued player the host (Slippi's decider).
 # OURS_EXTRA_ARGS (env): more `play` options for our side (e.g. --shot-dir DIR with MELEE_SHOT_WAITSCREEN=1).
+# DPEER_HOLD (env) MIN,MAX: frames Dolphin's random pads are held (dolphin_drive.py --hold; default 3,12).
+# OURS_ENV (env): more MELEE_* settings for our side, space-separated VAR=value (e.g. MELEE_SNAP_CHECK=1); others refused.
+# --mode direct: Slippi Direct instead of Unranked: our side walks to Direct and searches for DPEER#001
+# (MELEE_SLIPPI_DIRECT_CODE), Dolphin's code entry autocompletes OURS#001 from its throwaway direct-codes.json.
 # Characters are dolphin_drive.py CSS names (falco, ylink, ics, fox, marth, ...); stage an external stage id (the mock's
 # stage list holds only it, so the Unranked random stage is that one).
 #
@@ -35,13 +39,14 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; repo="$(cd "$here/../../..
 ws="${GW_WORKSPACE:-E:/Projects/Melee Workspace}"
 O=$1; shift; mkdir -p "$O"; O="$(cd "$O" && pwd)"
 exe="${EXE:-$ws/_build/dolphinpeer/melee.exe}"; ddir="${DOLPHIN_DIR:-$ws/_build/dolphin-peer}"
-ours=fox; theirs=falco; stage=0x20; rtt=0; jit=0; loss=0; games=3; gframes=0; decider=dolphin; mmp=43500; seed=1; tag=""; endhow=sd; ours_lras=""
+ours=fox; theirs=falco; stage=0x20; rtt=0; jit=0; loss=0; games=3; gframes=0; decider=dolphin; mmp=43500; seed=1; tag=""; endhow=sd; ours_lras=""; mode=unranked
 while [ $# -gt 0 ]; do
   case "$1" in
     --exe) exe=$2; shift ;; --dolphin-dir) ddir=$2; shift ;; --ours) ours=$2; shift ;; --theirs) theirs=$2; shift ;;
     --stage) stage=$2; shift ;; --rtt-ms) rtt=$2; shift ;; --jitter-ms) jit=$2; shift ;; --loss-pct) loss=$2; shift ;;
     --games) games=$2; shift ;; --game-frames) gframes=$2; shift ;; --decider) decider=$2; shift ;;
     --mm-port) mmp=$2; shift ;; --seed) seed=$2; shift ;; --name) tag=$2; shift ;; --end) endhow=$2; shift ;; --ours-lras) ours_lras=$2; shift ;;
+    --mode) mode=$2; shift ;;
     *) echo "dolphin_peer: unknown option $1" >&2; exit 2 ;;
   esac; shift
 done
@@ -53,7 +58,17 @@ dexe="$ddir/dolphin-emu-nogui.exe"
 iso=$(sed -nE 's/^(export )?GW_ISO_VANILLA=//p' "$ws/.env" | head -1 | tr -d '"\r')
 [ -n "$iso" ] || { echo "dolphin_peer: GW_ISO_VANILLA is not in .env" >&2; exit 2; }
 half=$((rtt / 2))
-scen="$ours vs Dolphin $theirs, stage $stage, rtt $rtt ms, jitter $jit ms, $games games"
+case "$mode" in unranked|direct) ;; *) echo "dolphin_peer: --mode unranked|direct" >&2; exit 2 ;; esac
+# Slippi's menu files (--slippi-menus on) from the shared cache: an exe in a fresh folder with no SlippiSys/ beside it
+# would download them from raw.githubusercontent.com (melee_data::sysfiles), the one non-loopback connection the
+# netwatch check then fails a set for (it did once, Nov 29, port/dolphinmatrix)
+sysdir="${MELEE_SLIPPI_SYS_DIR:-$ws/_build/dolphinpeer/SlippiSys}"
+[ -f "$sysdir/MnMaAll.usd.diff" ] || { echo "dolphin_peer: no Slippi menu-file cache at $sysdir (set MELEE_SLIPPI_SYS_DIR)" >&2; exit 2; }
+oenv=()
+for kv in ${OURS_ENV:-}; do
+  case "$kv" in MELEE_*=*) oenv+=("$kv") ;; *) echo "dolphin_peer: OURS_ENV takes MELEE_* settings only ($kv)" >&2; exit 2 ;; esac
+done
+scen="$ours vs Dolphin $theirs, stage $stage, rtt $rtt ms, jitter $jit ms, loss $loss%, $games games, $mode"
 echo "dolphin_peer: $scen (decider $decider, mm port $mmp)" | tee "$O/args.txt"
 echo "exe $exe" >> "$O/args.txt"; echo "dolphin $dexe" >> "$O/args.txt"
 rm -rf "$O"/user "$O"/dslp "$O"/desyncs "$O"/*.csv "$O"/*.slp "$O"/d_*.txt "$O"/*.log "$O"/netwatch.txt "$O"/summary.txt
@@ -131,6 +146,8 @@ EOF
 } > "$U/Config/GCPadNew.ini"
 # a fake test identity: no real account, no play key
 printf '{"uid":"dolphinpeer-local-%s","playKey":"","connectCode":"DPEER#001","displayName":"Peer Test","latestVersion":"0.0.0"}\n' "$tag" > "$U/Slippi/user.json"
+# Direct: the code entry's autocomplete offers our test code (Z takes it)
+[ "$mode" = direct ] && printf '[{"connectCode":"OURS#001","lastPlayed":%d}]\n' "$(date +%s)" > "$U/Slippi/direct-codes.json"
 
 # --- the mock matchmaking server and relay (loopback only)
 first=$([ "$decider" = engine ] && echo ours || echo dolphin)
@@ -159,14 +176,14 @@ start_dolphin() {
   powershell -NoProfile -Command '$p = Start-Process -FilePath $env:DP_EXE -ArgumentList $env:DP_ARGS -PassThru -WindowStyle Hidden -RedirectStandardError (Join-Path $env:DP_OUT "d_stderr.txt") -RedirectStandardOutput (Join-Path $env:DP_OUT "d_stdout.txt"); try { $p.PriorityClass = "BelowNormal" } catch {}; $p.Id' > "$O/d_pid.txt" 2>&1 < /dev/null
 }
 start_ours() {
-  python -I "$here/dolphin_peer_pads.py" "$ours" "$O" || exit 2
+  python -I "$here/dolphin_peer_pads.py" "$ours" "$O" $([ "$mode" = direct ] && echo --direct) || exit 2
   local setpads=(); for g in $(seq 2 $((games + 1))); do setpads+=("MELEE_SLIPPI_SET_PAD_SCRIPT_G$g=$O/pads_gn.txt"); done
   ( cd "$repo/rust" && env "${setpads[@]}" GW_ISO_VANILLA="$iso" MELEE_INPUT=n MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_HIDDEN=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_VOLUME=3 \
     MELEE_KEYBOARD=0 MELEE_RETAIL_FIRST=1 MELEE_CARD=0 MELEE_WINDOW_TITLE="${TITLE_PREFIX:-dolphinpeer agent}: $scen" ${ours_lras:+MELEE_NP_LRAS_AT=$ours_lras} \
     MELEE_PAD_SCRIPT="$O/pads_g1.txt" \
     MELEE_SLIPPI_SET_GAMES=$((games + 1)) MELEE_SLIPPI_MM_URL="ws://127.0.0.1:$mmp/v1/queue" MELEE_SLIPPI_NP_PORT=$((mmp + 100)) \
     MELEE_SLIPPI_TEST_CODE="OURS#001" MELEE_SLIPPI_NP_OUT="$O/ours.csv" MELEE_SLIPPI_NP_MAX_SECONDS=900 MELEE_SLIPPI_NP_PADGEN=$seed \
-    MELEE_DESYNC_DIR="$O/desyncs" \
+    MELEE_DESYNC_DIR="$O/desyncs" MELEE_SLIPPI_SYS_DIR="$sysdir" ${oenv[@]+"${oenv[@]}"} $([ "$mode" = direct ] && echo MELEE_SLIPPI_DIRECT_CODE=DPEER#001) \
     timeout $((games * 700 + 300)) "$exe" play --skip-intro --slippi-menus on --slp "$O/ours.slp" ${OURS_EXTRA_ARGS:-} > "$O/ours.log" 2>&1 < /dev/null ) &
   gw=$!
 }
@@ -192,9 +209,9 @@ dpid=$(tr -dc '0-9' < "$O/d_pid.txt")
 echo "dolphin pid $dpid" >> "$O/args.txt"
 netwatch > "$O/netwatch.txt" 2>&1 &
 watch=$!
-python -I "$here/dolphin_drive.py" --name "$tag" --state "$Ow\\d_state.txt" --mode unranked --play "$theirs" --games $games \
+python -I "$here/dolphin_drive.py" --name "$tag" --state "$Ow\\d_state.txt" --mode "$mode" --play "$theirs" --games $games \
   --pads $seed --frames $([ "$gframes" -gt 0 ] && echo $gframes || echo 40000) $([ "$gframes" -gt 0 ] && echo --$endhow) \
-  --timeout 600 --css-timeout 240 > "$O/drive.log" 2>&1 &
+  --timeout 600 --css-timeout 240 ${DPEER_HOLD:+--hold "$DPEER_HOLD"} > "$O/drive.log" 2>&1 &
 drv=$!
 if [ "$first" = dolphin ]; then
   for i in $(seq 600); do grep -q "join from DPEER" "$O/mm.log" && break; kill -0 $drv 2>/dev/null || break; sleep 0.5; done

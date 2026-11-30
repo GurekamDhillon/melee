@@ -172,6 +172,11 @@ pub struct ModesGame {
     /// `state_hash` ran and nothing has run since: the next `save` may skip the host block's write-watch scan
     /// (`Base::save_after_hash`). Cleared by everything that runs or loads the game.
     hashed: core::cell::Cell<bool>,
+    /// This game takes rollback snapshots: while it lives, host threads leave the online select's state alone
+    /// (`slippi_css::with_session`). Made in `new`, before the first snapshot. It is the LAST field on purpose: fields
+    /// drop in declaration order, so on a plain drop it goes after `base` (the snapshots); `into_engine` drops the
+    /// base itself first. Keep it last (`live_guard_drops_last`).
+    _live: melee_modes::tu::slippi_css::RollbackLive,
 }
 
 /// Slippi online state a [`ModesGame`] keeps per session frame (on the system heap: never rolled back).
@@ -193,6 +198,55 @@ pub struct SlippiSim {
     pub chars: [u32; 4],
     /// the frames whose seed-bit mix read pad bytes, with the bytes it read
     pub mixed: std::collections::BTreeMap<i32, [u8; 4]>,
+    /// the local and remote ports of a Slippi-wire match (for the seed-bits log line); None outside one
+    pub ports: Option<(usize, usize)>,
+    /// online frames already logged with non-zero seed bits, and the counts of them: all, those whose mix read the
+    /// peer's pad byte (our side rolled: a forced resim when the byte comes), those the peer rolled (its seed read ours)
+    pub seed_logged: std::collections::BTreeSet<i32>,
+    pub seed_count: u32,
+    pub seed_peer_byte: u32,
+    pub seed_peer_roll: u32,
+}
+
+impl SlippiSim {
+    /// TriggerSendInput section 11 mixed pad bytes for online frame `of` (`rolling` = the ports that rolled: a fresh
+    /// Peach/Luigi/G&W B press). When the seed bits are non-zero and every byte the mix read is a real one (the peer's
+    /// byte counts 0 until its pad comes; that frame is resimulated, and logged, then), log it once per frame: the
+    /// owner's real games then show every random special whose seed came from the other side's pad.
+    pub fn note_seed_bits(&mut self, of: i32, rolling: u8, bytes: [u8; 4]) {
+        let Some((lp, rp)) = self.ports else { return };
+        let used = if rolling & rolling.wrapping_sub(1) != 0 { 0xF } else { 0xF & !rolling };
+        let peer_byte = used & (1 << (rp & 3)) != 0;
+        if peer_byte && bytes[rp & 3] == 0 {
+            return;
+        }
+        let bits = (0..4).filter(|p| used & (1 << p) != 0).fold(0u8, |a, p| a ^ bytes[p]);
+        if bits == 0 || !self.seed_logged.insert(of) {
+            return;
+        }
+        // keep the set small: frames more than a rollback window behind are never mixed again
+        while self.seed_logged.len() > 64 {
+            self.seed_logged.pop_first();
+        }
+        self.seed_count += 1;
+        self.seed_peer_byte += peer_byte as u32;
+        let peer_roll = rolling & (1 << (rp & 3)) != 0;
+        self.seed_peer_roll += peer_roll as u32;
+        let who = match (rolling & (1 << (lp & 3)) != 0, peer_roll) {
+            (true, true) => "both sides",
+            (true, false) => "our side",
+            _ => "the peer",
+        };
+        if self.seed_count <= 40 || self.seed_count % 100 == 0 {
+            log(&format!(
+                "netplay: Slippi: non-zero seed bits {bits:02X} at online frame {of}: {who} rolled (ports mask {rolling:X}), bytes ours {:02X} peer {:02X}{}; {} such frames this game",
+                bytes[lp & 3],
+                bytes[rp & 3],
+                if peer_byte { ", the peer's byte in the mix" } else { "" },
+                self.seed_count
+            ));
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -213,7 +267,7 @@ impl ModesGame {
     pub fn new(e: Engine) -> Self {
         // the snapshot base is captured at the match's first frames: its copy buffers are made ahead (helper thread)
         melee_engine::snapshot::prewarm();
-        ModesGame { f0: e.frames, e, base: RefCell::new(None), raw: None, held: None, detach: Detacher::default(), slippi: None, show_next: false, shown_resim: 0, hashed: Default::default() }
+        ModesGame { f0: e.frames, _live: melee_modes::tu::slippi_css::rollback_live(), e, base: RefCell::new(None), raw: None, held: None, detach: Detacher::default(), slippi: None, show_next: false, shown_resim: 0, hashed: Default::default() }
     }
     fn with_base<R>(&self, f: impl FnOnce(&Base) -> R) -> R {
         if self.base.borrow().is_none() {
@@ -453,7 +507,8 @@ impl RbGame for ModesGame {
         crate::slp_export::end_frame();
         if self.slippi.is_some() && melee_core::slippi_online::state().is_some() {
             let sf = self.frame();
-            let rolling = melee_core::slippi_online::state().is_some_and(|st| st.last_rolling != 0);
+            let rmask = melee_core::slippi_online::state().map_or(0, |st| st.last_rolling);
+            let rolling = rmask != 0;
             let ck = melee_fighter::slippi_online::checksum();
             let rec = melee_fighter::slippi_online::synced_state();
             let _s = melee_engine::arena::SysScope::enter();
@@ -461,6 +516,7 @@ impl RbGame for ModesGame {
             if rolling {
                 let b = sl.bits.get(&sf).copied().unwrap_or([0; 4]);
                 sl.mixed.insert(sf, b);
+                sl.note_seed_bits(sf + 1 - FIRST + 1, rmask, b);
             } else {
                 sl.mixed.remove(&sf);
             }
@@ -1619,7 +1675,7 @@ impl NetDriver {
             let mut s = self.sess.borrow_mut();
             s.set_local_port(sr.local_port as usize);
             s.set_delay(sr.delay);
-            g.slippi = Some(Box::new(SlippiSim { chars: sr.chars, ..Default::default() }));
+            g.slippi = Some(Box::new(SlippiSim { chars: sr.chars, ports: Some((sr.local_port as usize, sr.remote_port as usize)), ..Default::default() }));
             sr.link.start_game();
             sr.loop_t = Some(Instant::now());
         }
@@ -2412,6 +2468,12 @@ impl NetDriver {
         if end_now || err.is_some() {
             crate::desynccap::end_game(&|| String::new());
             crate::slp_export::stop();
+            if let Some(sl) = g.slippi.as_ref() {
+                log(&format!(
+                    "netplay {tag}: Slippi: {} frames with non-zero seed bits ({} read the peer's pad byte, {} the peer's own rolls)",
+                    sl.seed_count, sl.seed_peer_byte, sl.seed_peer_roll
+                ));
+            }
             let sr = self.slippi.as_mut().unwrap();
             if let Some(p) = &sr.out {
                 let mut t = String::from("frame,checksum\n");
@@ -2601,5 +2663,20 @@ mod cpu_seat_tests {
         let back = HostRules::from_scene(&melee_net::app::scene::parse_scene(&format!("{base}{}", r.encode())).unwrap()).unwrap();
         assert_eq!(back.cpus, vec![(20, 9), (12, 3)]);
         assert!(back.describe().contains("CPUs ck 20 level 9 + ck 12 level 3"));
+    }
+}
+
+#[cfg(test)]
+mod live_guard_tests {
+    /// Round 3 review: `ModesGame`'s rollback guard must drop after its snapshot base on every path. Fields drop in
+    /// declaration order, so the guard is declared last; this keeps a later field from going in after it unseen.
+    #[test]
+    fn live_guard_drops_last() {
+        let src = include_str!("play_net.rs");
+        let at = src.find("pub struct ModesGame {").expect("the struct");
+        let body = &src[at..at + src[at..].find("\n}\n").expect("its end")];
+        let last = body.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with("//")).last().unwrap();
+        assert!(last.starts_with("_live:"), "the RollbackLive guard is ModesGame's last field (found {last:?})");
+        assert!(body.find("base:").unwrap() < body.find("_live:").unwrap());
     }
 }

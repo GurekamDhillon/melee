@@ -944,7 +944,44 @@ scratch matches the paired object). Remap additions in the same lane: `no_materi
 pointer field of a fixed-address record, the low word of a GC u32 widened to usize; `INSERT_GR_VIEWS` (an insert's
 Ground view). Limit: a stood-in call is checked only as a call (callee and arguments), not its effect.
 
-### 10.15 Breadth 4: stage animation tables, the object pools, the four leads, the "other" bucket's phase 4 (2026-11-29, port/refbreadth4)
+### 10.15 The dol-audit suspects and the open sim leads (2026-11-30, port/refrisk)
+
+The risk-ranked suspects of dol-audit.md, aimed at with the live referee. Runs: fast `--features referee` build,
+`slpcheck --full`, the replay's own Gecko list, MELEE_REFEREE_MAX 4000 with SPREAD 2000. Set: 11 replays picked by
+what they reach (`~/melee_out/refrisk/set1.tsv`): five with 0-percent damage-state entries (slpscan:
+rec1128 fox-falco / mario-dk items, lunar2 ...df7b8, hero Game_20260801T234358, ext ...383fcf15), lunar2 ...a5722e
+(0-percent hits in ftCo_8008EC90), two hero rows with leg IK, the three Big Blue rows; plus three Yoshi rows (rec1128
+yoshi-ness / yoshi-mewtwo, lunar yoshi ...bb2) for JumpAerial. All 14 still match the console.
+
+| suspect | compared / mismatched | verdict |
+|---|---|---|
+| ftCo_8008DA4C / ftCo_8008E9D0 uninitialised `result` | (see text) | **engine bug, fixed** |
+| HSD_MtxInverseConcat | 12,000 / 0 as a root (Big Blue rows), and every retail call inside fn_80020AEC's 19,196 compared calls (2,848 + 15,664 retail calls on lunar2 ...df7b8 alone, by the branch counts) | matches retail |
+| HSD_MtxInverse (same helpers) | 19,632 / 0 | matches retail |
+| ftCo_800CF6E8 (37 inlined fmadds) | 0 compared, 4 not checkable (.bss Fighter_804D6524; request Y2) | not checked; items only (x34_scale.y != 1); the inlined form is ftCo_CalcYScaledKnockback's `fmadds(arg2, (s-1)*a0, a0)` (800CF678), which the port's helper does: CalcYScaledKnockback 822 / 0 |
+| lbColl_800096B4 / lbColl_80008FC8 | not hooked | render only: the hit-capsule debug display (callers lbColl_8000A244.., lbColl_80009F54..; GXLoadPosMtxImm / GXCallDisplayList). The count gap is the audit folding the port's matrix helpers while retail calls PSMTX* |
+| QuatSlerp (HSD_QuatLib_8037EF28) | 44,000 / 0 (hook added by hand) | matches retail. Op order read off 8037EF28: cosom `fmuls` y then 3 `fmadds` (x, z, w), each blend `fmuls sq*q` + `fmadds sp*p`; the antipodal branch's `1 - 2t` is `fmuls` + `fsubs` where the port has `fmadds(-2, t, 1)`, the same value since `2t` is exact; the perpendicular quaternion retail stores into `out` there is overwritten by the blend (dead unless `out` aliases `q`) |
+| ftColl_8007A06C (r23 / f22 / r18 / r22 / f24 reads, fusion) | inside ftColl_8007AB48 42,073 / 0 and ftColl_8007AB80 42,314 / 0 (its only callers), Fighter_procCollResolve 42,237 / 0 | matches retail |
+| ftYs_JumpAerial_* fnmsubs | Anim_Cb 730 / 0 (its fnmsubs path 800CC40C..60 taken 49 times), Enter 29 / 0 (ends at the ChangeMotionState boundary before its fnmsubs), ft_800CB6EC 614 / 0 | matches retail: the port's `HSD_JObjAddRotationYFnmsubs` (melee_types inline.rs, a `jset!` macro the audit's counter does not see) is the same `rotate.y - k * (180 / n)` fnmsubs |
+| ftCo_Fall_IASA_Inner, ftSk_SpecialS_80110BCC, fn_80037F00 | lane W's verdicts (port/refbreadth4 b8ba8edb2) | referee artifacts: m-ex fighter kinds reading main.dol's 33-entry tables; ItemSpecialAttributes' first member; ifMagnify's logic flag |
+| lbColl_8000805C | 41,716 / 0 | matches retail (the 10.5 family is gone) |
+| Big Blue joint 49 (10.6) | grBigBlue_801EC58C 12,000 / 0 on the three Big Blue rows; on v320 ...12d593 frames 2500-2800 4,000 / 0 (280 / 280 in 2620-2639, the lead's window), mpCheckMultiple 22,451 / 0 | referee artifact, already fixed by R1 (ed3c099d6): the last CollJoint had two guest handles, so retail's joint-list walk never reached joint 49's lines |
+
+**ftCo_8008DA4C.** The C leaves `result` unassigned when `dmg.x1838_percentTemp == 0`. Retail returns a nonzero word
+on every path. The out-of-line body keeps `result` in r0 and starts with `mflr r0`, so it returns its own return
+address (8008DAFC `mr r3, r0`; called from ftCo_8008EB58 and from three sites in ftCo_8008EC90, each followed by
+`cmpwi r3, 0` and `bl ftCo_800C0408`). ftCo_8008E9D0 inlines it with `result` in r31, which that path never writes,
+and both callers hold the gobj there (Fighter_procCollResolve 8006D204, ftCo_8008EC90 8008ECA4 `mr r31, r3`). So a
+0-percent hit always runs ftCo_800C0408 (one more colour-overlay step and x2221_b3); the port returned false. Fixed:
+the else branch returns true. Evidence: retail's branch counts on lunar2 ...a5722e (8008DA68 taken 5 times, then
+8008F128 falls through to the `bl`). The bytes matched before and after the fix on every compared call (no overlay
+script was running at those hits), so no replay changes; the fix is retail's control flow. The referee's own entry r31
+is 0, so hooking ftCo_8008E9D0 as a root needs `gpr[31] = gpr[3]` like ftCo_800ADE48 (request Y1).
+
+Requests filed for lane W (ctl/referee_requests.md): Y1 (the two hand-added hooks, ftCo_8008EB58 and QuatSlerp; the
+E9D0 r31 mapping), Y2 (Fighter_804D6524 as a read-only pointer global).
+
+### 10.16 Breadth 4: stage animation tables, the object pools, the four leads, the "other" bucket's phase 4 (2026-11-29, port/refbreadth4)
 
 Coverage numbers: coverage-map.md 8.3. Tools on the laptop (`~/melee_out/refbreadth4`): `rank4.py` (the set), `ref_run.sh`,
 `famtable.py`, `newmism.py`, `tools/dis.py` (retail disassembly of the private main.dol through llvm-mc).

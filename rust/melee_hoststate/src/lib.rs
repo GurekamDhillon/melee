@@ -1,0 +1,26 @@
+//! Host-written state that the game crates read, kept out of the rollback image.
+//!
+//! A rollback load copies every byte of the game crates' writable statics back (`melee_engine::snapmask`: every
+//! `melee*` / `brawl*` crate except the host crates). It does that with plain stores, while host threads keep running.
+//! A value a host thread reads or writes at any time (the online select's session number, its shared cells) does not
+//! belong there. The load would rewind it, and its copy would race the host's atomic accesses. This crate is in
+//! snapmask's `HOST_CRATES`, so its statics are never in a snapshot and a load never touches them (round 3 review,
+//! Nov 29).
+//!
+//! The values are plain atomics. The typed cells behind the pointers are made and read by `melee_modes`
+//! (`slippi_css::HostCell`), on the system heap.
+
+#![no_std]
+
+use core::sync::atomic::{AtomicPtr, AtomicU32, AtomicU64};
+
+/// The online select's session number (`slippi_css::session`).
+pub static SELECT_SESSION: AtomicU64 = AtomicU64::new(0);
+/// Rollback games alive in this process (`slippi_css::RollbackLive`).
+pub static ROLLBACK_LIVE: AtomicU32 = AtomicU32::new(0);
+/// `slippi_css::ONLINE`'s cell (a `Mutex<Online>` on the system heap), set once.
+pub static SELECT_ONLINE: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
+/// `slippi_css::USER`'s cell.
+pub static SELECT_USER: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
+/// `slippi_online::CODE_DONE`'s cell.
+pub static DIRECT_CODE: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());

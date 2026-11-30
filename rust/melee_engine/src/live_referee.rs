@@ -456,7 +456,7 @@ pub fn init(gecko: &[u8]) {
     // ifMagnify_802FC998 (is the player's magnifier bubble showing): the port computes the off-screen flag in logic
     // (ifMagnify_UpdateLogicOffscreen, ifmagnify.c TARGET_PC: logic read a stale render-pass flag and two runs of a replay
     // parted on a 1% hit), so the engine's answer stands for the render-written is_offscreen retail reads in the synced
-    // ifMagnify_804A1DE0 (never set in a headless run): fn_80037F00's dmg.x18d8.x11_b1 (notes/referee.md 10.15)
+    // ifMagnify_804A1DE0 (never set in a headless run): fn_80037F00's dmg.x18d8.x11_b1 (notes/referee.md 10.16)
     for n in ["HSD_ObjAlloc", "HSD_ObjFree", "memset", "ifMagnify_802FC998"] {
         if let Some(&a) = by_name.get(n) {
             native_at.entry(a).or_insert(n);
@@ -506,7 +506,7 @@ pub fn init(gecko: &[u8]) {
     space.layouts.union_pick = Some(union_pick);
     // pointer tables (T**: UnkStageDat_x8_t.anims / matanims / shapeanims / x18, ...) map as guest tables of handles
     // (remap Layouts::ptr_tables); before, they were not in the layout and retail grAnime_801C7C1C / 801C8138 read the
-    // stage's anims table as NULL (notes/referee.md 10.15)
+    // stage's anims table as NULL (notes/referee.md 10.16)
     space.layouts.ptr_tables = true;
     // an article's special attributes: native words (the word-swapped copy, dat_custom.rs fix_articles) unless the item
     // kind's typed record names a member (special_attrs_record)
@@ -1987,7 +1987,7 @@ impl Live<'_> {
             // an m-ex fighter (kind 33 and up, the replay's m-ex slots): main.dol's per-kind tables (ftdata.c .data:
             // ftData_SpecialN / SpecialAirS / ..., 33 words each) end before its kind, so retail reads the next table
             // (hero Game_20260801T225437, kind 35: ftData_SpecialAirS[35] is ftData_SpecialAirN[2], ftCa_SpecialAirN_Enter,
-            // msid 0x15C, where the engine runs the m-ex fighter's own special, 0x165; notes/referee.md 10.15)
+            // msid 0x15C, where the engine runs the m-ex fighter's own special, 0x165; notes/referee.md 10.16)
             if let Some(k) = self.s.mex_kind {
                 if (0x803C_0EC0..0x803C_2800).contains(&ea) {
                     let w = sym_at(self.s, ea);
@@ -2759,7 +2759,7 @@ unsafe fn native_callee(s: &mut St, name: &str, cpu: &mut Cpu) -> Result<(), Str
 
 /// The native pool for a retail HSD_ObjAllocData (.bss, symbols.txt) and the record its objects are: the pools whose
 /// .bss made the HSD animation / object paths not checkable (HSD_AObjAlloc, HSD_FObjFree, HSD_RObjAlloc under
-/// ftAnim_*, lb_8000C1C0, grAnime_801C7C1C; notes/referee.md 10.15).
+/// ftAnim_*, lb_8000C1C0, grAnime_801C7C1C; notes/referee.md 10.16).
 unsafe fn pool_of(a: u32) -> Option<(*mut melee_types::HSD_ObjAllocData, &'static str)> {
     use core::ptr::addr_of_mut;
     use melee_runtime::tu as rt;

@@ -125,9 +125,42 @@ pub fn with<R>(f: impl FnOnce(&mut Online) -> R) -> R {
     }
 }
 
+/// The select's session number: every new search, rematch or opening of the select takes the next one. A host
+/// thread working for an older number is cancelled (`cancelled`) and leaves the state alone (`go_idle_if`), so a
+/// cancel followed at once by a new search (B and back in, or Z then Start) can never be lost to the new search's
+/// fresh state (Nov 29 reviews).
+static SESSION: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+pub fn session() -> u64 {
+    SESSION.load(Ordering::SeqCst)
+}
+fn next_session() {
+    SESSION.fetch_add(1, Ordering::SeqCst);
+}
+/// The host's session `sess` is to stop: the select cancelled it (B, Z), or a newer session began.
+pub fn cancelled(sess: u64) -> bool {
+    with(|o| o.cancel) || session() != sess
+}
+/// `go_idle_with` for the host's session `sess` only (a stale thread's late end changes nothing).
+pub fn go_idle_if(sess: u64, f: impl FnOnce(&mut Online)) {
+    let mut f = Some(f);
+    let done = with(|o| {
+        if session() != sess {
+            return false;
+        }
+        let keep = (o.mode, o.search_code.clone(), o.chosen);
+        *o = Online { mode: keep.0, conn: CONN_IDLE, search_code: keep.1, chosen: keep.2, ..Default::default() };
+        (f.take().unwrap())(o);
+        true
+    });
+    if done {
+        eprintln!("online css: idle (disconnected); Start searches again");
+    }
+}
+
 /// A new session for `mode` (the host calls it when it starts searching).
 pub fn begin(mode: i32, search_code: &str) {
     with(|o| {
+        next_session();
         *o = Online { mode, conn: CONN_INITIALIZING, search_code: search_code.to_string(), ..Default::default() };
     });
 }
@@ -150,6 +183,7 @@ pub fn go_idle_with(f: impl FnOnce(&mut Online)) {
 /// The select opens idle (Hero `MU_SLP_MM_IDLE`): no search until Start with a fighter chosen.
 pub fn wait_start(mode: i32, search_code: &str) {
     with(|o| {
+        next_session();
         *o = Online { mode, conn: CONN_IDLE, search_code: search_code.to_string(), ..Default::default() };
     });
     eprintln!("online css: idle; Start with a fighter chosen searches");

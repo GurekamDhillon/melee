@@ -17,7 +17,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 /// How long a cancelled search waits for its searches to end (see `pair`).
-const CANCEL_WAIT: Duration = Duration::from_secs(3);
+const CANCEL_WAIT: Duration = Duration::from_secs(6); // past join_to's 5 s connect: a search mid-connect still ends inside it
 
 /// What a YouGame-side search found: the link and the room it keeps (begin / finish go through it).
 pub struct Found {
@@ -183,6 +183,7 @@ pub fn yougame_side(
     let p = peers[0].chosen.unwrap_or(j.peer);
     log(&format!("yougame: the opponent answered via {}", peers[0].via));
     let paired = Paired {
+        hold: 0,
         decider: j.seat == 0,
         local_port: j.seat,
         remote_port: j.opp_seat,

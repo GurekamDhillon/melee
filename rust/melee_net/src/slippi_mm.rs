@@ -635,7 +635,15 @@ pub const LEAVE_POLL: Duration = Duration::from_millis(100);
 /// (the real-server check leaves the queue as soon as it has been accepted) and returns `Err("left")`.
 pub fn join_to(url: &str, req: &JoinRequest, timeout: Duration, target: Target, mut on_msg: impl FnMut(&str), mut leave: impl FnMut(&str) -> bool) -> Result<MatchResult, String> {
     let t0 = Instant::now();
+    // a search cancelled before it reached the service never joins (no ticket to leave behind)
+    if leave("") {
+        return Err("left".into());
+    }
     let mut ws = Ws::connect_to(url, Duration::from_secs(5), target)?;
+    if leave("") {
+        ws.close();
+        return Err("left".into());
+    }
     ws.send_text(&join_message(req))?;
     // short reads, so a leave asked between server messages (a cancelled search: `leave("")`) closes the
     // connection, and with it the queue entry, within LEAVE_POLL instead of at the next message
@@ -752,6 +760,9 @@ pub fn join_enet(server: &str, bind_ip: u32, req: &JoinRequest, timeout: Duratio
     if req.lan_ip.is_empty() {
         req.lan_ip = if target == Target::Loopback { "127.0.0.1".into() } else { local_ip_towards(sa).map(|i| i.to_string()).unwrap_or_default() };
     }
+    if leave("") {
+        return Err("left".into());
+    }
     let udp = UdpTransport::open(bind_ip, req.port).map_err(|e| format!("bind {}: {e}", req.port))?;
     let mut h = Host::new(Box::new(udp), 1, 3);
     let peer = h.connect(Addr::from_socket(sa), 3, 0).ok_or("no peer slot")?;
@@ -777,6 +788,11 @@ pub fn join_enet(server: &str, bind_ip: u32, req: &JoinRequest, timeout: Duratio
             return Err("could not connect to the mm server".into());
         }
         if connected && !sent {
+            // never a ticket after a cancel
+            if leave("") {
+                finish(&mut h);
+                return Err("left".into());
+            }
             sent = h.send(peer, 0, create_ticket_message(&req).as_bytes(), true);
         }
         h.flush();

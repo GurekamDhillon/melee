@@ -433,6 +433,8 @@ struct App<G: Game> {
     /// and the frames counted since.
     perf_shown: bool,
     perf_t0: Option<Instant>,
+    /// The F key's press belongs to Ctrl+F (kept from the pads until its release), see [`ctrl_f_route`].
+    perf_key: bool,
     perf_n: u64,
     /// Pacing: the user's cap (0: none), vsync, VRR setting and verdict, the monitor's refresh.
     fps_cap: f64,
@@ -1047,13 +1049,20 @@ impl<G: Game> ApplicationHandler for App<G> {
                         }
                         return;
                     }
-                    if k == KeyCode::KeyF && self.mods.control_key() && !self.mods.alt_key() {
-                        // Ctrl+F: the FPS / ping readout on/off (the key never reaches the pads: F is X by default)
-                        if event.state == ElementState::Pressed && !event.repeat {
+                    if k == KeyCode::KeyF {
+                        // Ctrl+F: the FPS / ping readout on/off. Only the press that toggled is kept from the pads (F is
+                        // X by default), with its own repeats and release; an F pressed without Ctrl reaches them, its
+                        // release too, whatever Ctrl does meanwhile (the Shift+Tab ownership rule).
+                        let down = event.state == ElementState::Pressed;
+                        let (toggle, swallow, owned) = ctrl_f_route(self.perf_key, down, event.repeat, self.mods.control_key(), self.mods.alt_key());
+                        self.perf_key = owned;
+                        if toggle {
                             self.game.perf_toggle();
                             self.perf_t0 = None;
                         }
-                        return;
+                        if swallow {
+                            return;
+                        }
                     }
                     if k == KeyCode::F3 {
                         // F3: the HUD overlay on/off (the key never reaches the pads)
@@ -1419,6 +1428,7 @@ pub fn run_windowed<G: Game>(game: G, pads: PadSystem, cfg: WindowConfig) -> Res
         hud_shown: false,
         perf_shown: false,
         perf_t0: None,
+        perf_key: false,
         perf_n: 0,
         hidden: window_hidden(),
         fps_cap: std::env::var("MELEE_FPS_CAP").ok().and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| *v > 0.0).unwrap_or(0.0),
@@ -1520,4 +1530,36 @@ pub fn perf_lines(fps: f64, ping: Option<u32>) -> Vec<crate::overlay::Line> {
         l.push((if p == 0 { "Ping: --".to_string() } else { format!("Ping: {p} ms") }, if p > 120 { WARN } else { WHITE }));
     }
     l
+}
+
+/// The F key with the Ctrl+F toggle: (toggle now, keep this event from the pads, the press owned by Ctrl+F after it).
+/// A fresh Ctrl+F press toggles and is owned; the owned press's repeats and its release stay away from the pads (Ctrl
+/// let go or not); every other F event (a press without Ctrl, its repeats and its release, Ctrl or not) is the pads'.
+pub fn ctrl_f_route(owned: bool, down: bool, repeat: bool, ctrl: bool, alt: bool) -> (bool, bool, bool) {
+    if down && !repeat && ctrl && !alt {
+        return (true, true, true);
+    }
+    if owned {
+        return (false, true, down);
+    }
+    (false, false, false)
+}
+
+#[cfg(test)]
+mod ctrl_f_tests {
+    use super::ctrl_f_route;
+
+    #[test]
+    fn only_the_toggling_press_is_kept_from_the_pads() {
+        // Ctrl+F: toggles, swallowed; its repeats (Ctrl let go too) and its release swallowed; then F is the pads' again
+        assert_eq!(ctrl_f_route(false, true, false, true, false), (true, true, true));
+        assert_eq!(ctrl_f_route(true, true, true, false, false), (false, true, true));
+        assert_eq!(ctrl_f_route(true, false, false, false, false), (false, true, false));
+        assert_eq!(ctrl_f_route(false, true, false, false, false), (false, false, false));
+        // F held as X, then Ctrl: the repeats and the release reach the pads (X is let go)
+        assert_eq!(ctrl_f_route(false, true, true, true, false), (false, false, false));
+        assert_eq!(ctrl_f_route(false, false, false, true, false), (false, false, false));
+        // Ctrl+Alt+F is not the toggle
+        assert_eq!(ctrl_f_route(false, true, false, true, true), (false, false, false));
+    }
 }

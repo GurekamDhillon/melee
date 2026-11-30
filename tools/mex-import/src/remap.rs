@@ -671,6 +671,17 @@ impl GuestSpace {
         if let Some((s, l)) = pointee.zip(self.raw_pointee).and_then(|(r, f)| f(r, p)) {
             let (b, e) = (s as u64, s as u64 + l as u64);
             if raw_identity_ok(b, e) {
+                // a raw mapping already at this base that ends before the buffer (an earlier, shorter image at the same
+                // address: a re-parsed archive keeps its old image alive) grows to the buffer, unless that would run
+                // into another region; otherwise a pointer past its end had no guest bytes (`fobj->ad + 1` faulted in
+                // HSD_FObjInterpretAnim under Fighter_procAnim)
+                let short = self.regions.iter().position(|r| r.base == s as u32 && matches!(r.backing, Backing::Raw { ptr } if ptr as usize == s) && (r.size as u64) < l as u64);
+                if let Some(i) = short {
+                    let old_end = self.regions[i].base as u64 + self.regions[i].size as u64;
+                    if !self.regions.iter().enumerate().any(|(k, r)| k != i && (r.base as u64) < e && r.base as u64 + r.size as u64 > old_end) {
+                        self.regions[i].size = l as u32;
+                    }
+                }
                 if !self.regions.iter().any(|r| r.base == s as u32) {
                     if self.regions.iter().any(|r| (r.base as u64) < e && r.base as u64 + r.size as u64 > b) {
                         return Err(Fault::Mem(0));

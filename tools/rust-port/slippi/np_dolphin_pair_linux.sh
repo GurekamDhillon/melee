@@ -16,7 +16,7 @@
 # loopback, so neither Dolphin nor the engine can reach any Slippi service or player, whatever their config.
 # Output: OUTDIR/{mm.log,dolphin stdout/stderr,drive.log,engine.log,engine.csv,checksums_P3A.txt,cap.txt} and
 # OUTDIR/result.txt (np_compare.py: Dolphin's TX checksums vs the engine's finalized ones, plus the engine's live line).
-# Env: MELEE (the engine exe), DOLPHIN_BIN, GW_ISO_VANILLA (else the "*Smash*.iso" in ~/melee_linux_test, never
+# Env: MELEE (the engine exe), NP_TITLE (the engine's window title), DOLPHIN_BIN, GW_ISO_VANILLA (else the "*Smash*.iso" in ~/melee_linux_test, never
 # printed), MAXS (engine max seconds). Only processes started here are stopped.
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ -z "$NP_IN_NETNS" ]; then
@@ -50,7 +50,7 @@ pids+=($!)
 sleep 1
 engine() {
   MELEE_INPUT=n MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_HIDDEN=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_KEYBOARD=0 MELEE_VOLUME=3 \
-  MELEE_VSYNC=off MELEE_CARD=0 MELEE_WINDOW_TITLE="deciderharness:engine-$decider-decides" \
+  MELEE_VSYNC=off MELEE_CARD=0 MELEE_WINDOW_TITLE="${NP_TITLE:-deciderharness:engine-$decider-decides}" \
   exec "$MELEE" play --iso "$GW_ISO_VANILLA" --skip-intro --slippi-mm "ws://127.0.0.1:$mmp/v1/queue" --slippi-mm-mode direct \
     --slippi-port $((mmp + 100)) --slippi-stage $((stage)) --slippi-code TSTB#001 --slippi-search TSTA#001 --slippi-frames $frames \
     --slippi-max-seconds ${MAXS:-400} --slippi-out "$O/engine.csv" --slp "$O/engine.slp" "${eng[@]}" > "$O/engine.log" 2>&1

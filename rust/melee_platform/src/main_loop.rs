@@ -435,6 +435,8 @@ struct App<G: Game> {
     perf_t0: Option<Instant>,
     /// The F key's press belongs to Ctrl+F (kept from the pads until its release), see [`ctrl_f_route`].
     perf_key: bool,
+    /// Ctrl+F was pressed: the next refresh runs at once (off clears the panel on the next present, not 0.5 s later).
+    perf_now: bool,
     perf_n: u64,
     /// Pacing: the user's cap (0: none), vsync, VRR setting and verdict, the monitor's refresh.
     fps_cap: f64,
@@ -858,7 +860,7 @@ impl<G: Game> App<G> {
         let now = Instant::now();
         let t0 = *self.perf_t0.get_or_insert(now);
         let dt = (now - t0).as_secs_f64();
-        if dt < 0.5 && (self.perf_shown || dt > 0.0) {
+        if !std::mem::take(&mut self.perf_now) && dt < 0.5 && (self.perf_shown || dt > 0.0) {
             return;
         }
         let Some(ping) = self.game.perf_readout() else {
@@ -1059,6 +1061,7 @@ impl<G: Game> ApplicationHandler for App<G> {
                         if toggle {
                             self.game.perf_toggle();
                             self.perf_t0 = None;
+                            self.perf_now = true;
                         }
                         if swallow {
                             return;
@@ -1429,6 +1432,7 @@ pub fn run_windowed<G: Game>(game: G, pads: PadSystem, cfg: WindowConfig) -> Res
         perf_shown: false,
         perf_t0: None,
         perf_key: false,
+        perf_now: false,
         perf_n: 0,
         hidden: window_hidden(),
         fps_cap: std::env::var("MELEE_FPS_CAP").ok().and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| *v > 0.0).unwrap_or(0.0),

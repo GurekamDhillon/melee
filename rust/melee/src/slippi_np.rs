@@ -165,6 +165,27 @@ pub struct Paired {
     pub bind_ip: u32,
     /// The opponent's connect code from matchmaking (empty for a direct link).
     pub opp_code: String,
+    /// The netplay-port hold this search made ([`stun_and_hold`]; None: none). It owns the hold: dropping it (a
+    /// matched search cancelled, a late Blend result, a timeout, any `Err` after the STUN) lets the port go, and the
+    /// link lets it go explicitly ([`HoldRef::release`]) just before binding the port itself.
+    pub hold: Option<HoldRef>,
+}
+
+/// The owner of one search's netplay-port hold: releases it on drop, and only while it is still that search's (a
+/// newer search's hold is never closed by an older search's end). Round 3 review: `hold` was a bare number with no
+/// drop, so every path that dropped a matched `Paired` leaked the socket and its keepalive thread.
+#[derive(Debug)]
+pub struct HoldRef(u64);
+impl HoldRef {
+    /// Let the hold go now (idempotent: the drop after it changes nothing).
+    pub fn release(&self) {
+        release_port_of(self.0);
+    }
+}
+impl Drop for HoldRef {
+    fn drop(&mut self) {
+        release_port_of(self.0);
+    }
 }
 
 /// Hero (slippi_net.cpp, Slippi 3.7.0): the netplay port is bound before the search and asks STUN through it, so
@@ -172,18 +193,40 @@ pub struct Paired {
 /// The socket is released (the mapping stays) just before the netplay client binds the same port.
 struct PortHold {
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    thread: std::thread::JoinHandle<()>,
+    thread: Option<std::thread::JoinHandle<()>>,
+    /// Which search made it ([`stun_and_hold`]'s number): a search that ends releases only its own hold, never a newer
+    /// search's (Nov 29 review: Z, then Start at once; the old search's late end closed the new one's NAT socket).
+    gen: u64,
+}
+/// The hold's socket closes when the hold goes, however it goes (taken by its [`HoldRef`], or replaced).
+impl Drop for PortHold {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
 }
 
-static HOLD: std::sync::Mutex<Option<PortHold>> = std::sync::Mutex::new(None);
+/// The search's hold. Host state (system heap, `SysStatic`): a plain `Mutex<Option<PortHold>>` static sits in a game
+/// crate's image, which a rollback load rewinds; a hold taken or let go while a match's snapshots are alive (a late
+/// search thread) would get an old `Arc` / `JoinHandle` header back, and its next drop would free it twice.
+static HOLD: melee_engine::arena::SysStatic<Option<PortHold>> = melee_engine::arena::SysStatic::new(|| None);
+static HOLD_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Close the netplay port search `gen` held, if that hold is still the current one (the join runs outside the lock).
+fn release_port_of(gen: u64) {
+    drop(HOLD.with(|g| if g.as_ref().is_some_and(|h| h.gen == gen) { g.take() } else { None }));
+}
+
+/// A hold is up (tests).
+pub fn port_held() -> bool {
+    HOLD.with(|g| g.is_some())
+}
 
 /// Close the netplay port the search held (no-op when none); the netplay client binds it next.
 pub fn release_port() {
-    let h = HOLD.lock().ok().and_then(|mut g| g.take());
-    if let Some(h) = h {
-        h.stop.store(true, std::sync::atomic::Ordering::SeqCst);
-        let _ = h.thread.join();
-    }
+    drop(HOLD.with(|g| g.take()));
 }
 
 /// STUN servers for the Slippi search: `MELEE_SLIPPI_STUN` (comma-separated ip:port; loopback only on agent
@@ -199,12 +242,21 @@ fn slippi_stun_servers(real: bool) -> Vec<std::net::SocketAddr> {
 
 /// Bind the netplay port and ask two STUN servers through it: (public address, NAT type). The socket is kept
 /// (keepalives to the first server that answered) until [`release_port`].
-fn stun_and_hold(bind_ip: u32, port: u16, servers: &[std::net::SocketAddr], stopped: &dyn Fn() -> bool) -> (Option<std::net::SocketAddrV4>, String) {
+fn stun_and_hold(bind_ip: u32, port: u16, servers: &[std::net::SocketAddr], stopped: &dyn Fn() -> bool) -> (Option<std::net::SocketAddrV4>, String, Option<HoldRef>) {
     use melee_net::yougame_punch::stun;
-    release_port();
+    // a hold is released only by its owner (Nov 29 reviews): one still up is an older search on its way out (its
+    // cancel reaches its matchmaking loop within LEAVE_POLL); wait for it rather than close it under that search
+    let t = Instant::now();
+    while HOLD.with(|g| g.is_some()) && t.elapsed() < Duration::from_millis(1500) && !stopped() {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    if HOLD.with(|g| g.is_some()) {
+        eprintln!("slippi: an older search still holds the netplay port; this search goes without STUN");
+        return (None, String::new(), None);
+    }
     let Ok(sock) = std::net::UdpSocket::bind((std::net::Ipv4Addr::from(bind_ip), port)) else {
         eprintln!("slippi: netplay port {port} busy before the search; no STUN");
-        return (None, String::new());
+        return (None, String::new(), None);
     };
     let (mut a, mut b, mut used) = (None, None, None);
     for s in servers {
@@ -250,10 +302,11 @@ fn stun_and_hold(bind_ip: u32, port: u16, servers: &[std::net::SocketAddr], stop
         }
         drop(sock);
     });
-    if let Ok(mut g) = HOLD.lock() {
-        *g = Some(PortHold { stop, thread });
-    }
-    (a, nat.to_string())
+    let gen = HOLD_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    // the slot is free (checked above; one search at a time: slippi_css_host), so nothing is replaced here
+    let old = HOLD.with(|g| g.replace(PortHold { stop, thread: Some(thread), gen }));
+    drop(old);
+    (a, nat.to_string(), Some(HoldRef(gen)))
 }
 
 /// The matchmaking half of [`establish`]: no netplay connection yet (the online CSS holds its own, `slippi_css`).
@@ -299,7 +352,7 @@ fn pair_with(args: &[String], max_s: u64, stop: Option<&std::sync::atomic::Atomi
         }
         _ => mm_bind_ip,
     };
-    let (decider, local_port, remote_port, peer, opp_code, fallback) = if let Some(url) = arg(args, "--mm") {
+    let (decider, local_port, remote_port, peer, opp_code, fallback, hold) = if let Some(url) = arg(args, "--mm") {
         let mut code = arg(args, "--code").unwrap_or_else(|| "RUST#001".into());
         let (mut uid, mut play_key, mut display) = (format!("local-test-{}", code.replace('#', "-")), String::new(), arg(args, "--name").unwrap_or_else(|| "Rust".into()));
         let app_version = arg(args, "--app-version").unwrap_or_else(|| melee_net::slippi_mm::SLIPPI_SEMVER.into());
@@ -339,16 +392,24 @@ fn pair_with(args: &[String], max_s: u64, stop: Option<&std::sync::atomic::Atomi
         // observes the address itself
         let port0 = num("--port", 0) as u16;
         let mut lan_ip = arg(args, "--lan-ip").unwrap_or_default();
-        let (reflexive, nat_type) = if !url.starts_with("enet://") && port0 != 0 {
+        let (reflexive, nat_type, mut hold) = if !url.starts_with("enet://") && port0 != 0 {
             let servers = slippi_stun_servers(real);
             if lan_ip.is_empty() && (real || lan) {
                 // Hero's local_address_string: this machine's address towards the (first) STUN server
                 lan_ip = servers.first().and_then(|s| melee_net::slippi_mm::local_ip_towards(*s)).map(|i| i.to_string()).unwrap_or_default();
             }
+            if stopped() {
+                return Err((0, "Cancelled".into()));
+            }
             stun_and_hold(mm_bind_ip, port0, &servers, &stopped)
         } else {
-            (None, String::new())
+            (None, String::new(), None)
         };
+        // cancelled during STUN: no join (the service never sees this search), the port let go (`hold` drops)
+        if stopped() {
+            eprintln!("melee: mm: search cancelled before the join");
+            return Err((0, "Cancelled".into()));
+        }
         let req = melee_net::slippi_mm::JoinRequest {
             reflexive,
             nat_type,
@@ -393,7 +454,8 @@ fn pair_with(args: &[String], max_s: u64, stop: Option<&std::sync::atomic::Atomi
             melee_net::slippi_mm::join_to(&url, &req, Duration::from_secs(max_s), target, shown, leave)
         };
         if res.is_err() {
-            release_port();
+            // this search's own hold only: a newer search (Start again after a cancel) may hold the port by now
+            drop(hold.take());
         }
         let m = match res {
             Err(e) if e == "left" && stopped() => {
@@ -429,7 +491,7 @@ fn pair_with(args: &[String], max_s: u64, stop: Option<&std::sync::atomic::Atomi
         }
         std::env::set_var("MELEE_SLIPPI_MM_NAMES", names.join("\t"));
         let fb = rfb.and_then(|f| addr_parse(&f, 51441));
-        (m.is_host, li, ri, peer, opp, fb)
+        (m.is_host, li, ri, peer, opp, fb, hold)
     } else {
         let host = args.iter().any(|a| a == "--host");
         let Some(peer) = arg(args, "--peer").and_then(|p| addr_parse(&p, 51600)) else {
@@ -438,11 +500,11 @@ fn pair_with(args: &[String], max_s: u64, stop: Option<&std::sync::atomic::Atomi
         };
         // --local-port: the player index matchmaking gave (a link the online CSS paired; otherwise the host is 0)
         let lp: u8 = arg(args, "--local-port").and_then(|v| v.parse().ok()).filter(|&p: &u8| p < 2).unwrap_or(if host { 0 } else { 1 });
-        (host, lp, 1 - lp, peer, String::new(), None)
+        (host, lp, 1 - lp, peer, String::new(), None, None)
     };
     let bind_ip = if arg(args, "--mm").is_some() { mm_bind_ip } else { direct_bind_ip(&peer, crate::slippi_link::bind_ip_set()) };
     crate::slippi_link::set_bind_ip(bind_ip);
-    Ok(Paired { decider, local_port, remote_port, peer, fallback, bind_ip, opp_code })
+    Ok(Paired { decider, local_port, remote_port, peer, fallback, bind_ip, opp_code, hold })
 }
 
 pub fn establish(args: &[String], t0: Instant, max_s: u64) -> Result<Linked, LinkErr> {
@@ -477,7 +539,7 @@ fn establish_inner(args: &[String], t0: Instant, max_s: u64) -> Result<Linked, L
         eprintln!("melee: {tag}: the select's link taken over after {:.2}s, rng_offset {rng_offset:#06x}, stage {stage:#x}, scene {scene}", t0.elapsed().as_secs_f32());
         return Ok(Linked { cl: t.cl, decider, local_port, remote_port, by_port, rng_offset, scene, stage });
     }
-    let Paired { decider, local_port, remote_port, peer, fallback, bind_ip, opp_code: _ } = pair(args, max_s)?;
+    let Paired { decider, local_port, remote_port, peer, fallback, bind_ip, opp_code: _, hold: _ } = pair(args, max_s)?;
     release_port();
     let tag = if decider { "decider" } else { "guest" };
     let udp = match UdpTransport::open(bind_ip, num("--port", 0) as u16) {
@@ -1156,5 +1218,70 @@ mod bind_tests {
         crate::slippi_link::set_bind_ip(0x7F000001);
         let p = pair(&a(&["--peer", "203.0.113.7:51441", "--local-port", "1"]), 1).ok().unwrap();
         assert_eq!(p.bind_ip, 0, "a real peer is never bound on loopback");
+    }
+}
+
+#[cfg(test)]
+mod hold_tests {
+    use super::*;
+    use melee_net::transport::Addr;
+
+    /// The hold is one per process: these tests take turns.
+    static L: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn free_port() -> u16 {
+        std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    }
+    fn port_free(port: u16) -> bool {
+        std::net::UdpSocket::bind(("127.0.0.1", port)).is_ok()
+    }
+    fn paired(hold: Option<HoldRef>) -> Paired {
+        Paired { decider: false, local_port: 0, remote_port: 1, peer: Addr::new(0x7F000001, 1), fallback: None, bind_ip: 0x7F000001, opp_code: String::new(), hold }
+    }
+
+    /// Round 3 (HIGH): `Paired.hold` was a bare number, so a matched search whose `Paired` was dropped unlinked (the
+    /// cancel's drain, a Blend result that lost the race, a timeout) kept the port and its keepalive thread.
+    #[test]
+    fn a_dropped_pairing_lets_its_port_go() {
+        let _g = L.lock().unwrap_or_else(|e| e.into_inner());
+        release_port();
+        let port = free_port();
+        let (_, _, h) = stun_and_hold(0x7F000001, port, &[], &|| false);
+        assert!(h.is_some() && port_held(), "the search holds the port");
+        assert!(!port_free(port), "the hold's socket has the port");
+        drop(paired(h));
+        assert!(!port_held(), "a dropped pairing lets the hold go");
+        assert!(port_free(port), "and the port is free again");
+    }
+
+    /// A search's end lets go of its own hold only, never a newer search's (Z, then Start at once).
+    #[test]
+    fn an_old_hold_never_closes_a_newer_one() {
+        let _g = L.lock().unwrap_or_else(|e| e.into_inner());
+        release_port();
+        let (_, _, old) = stun_and_hold(0x7F000001, free_port(), &[], &|| false);
+        let old = old.expect("the old search's hold");
+        old.release();
+        let port = free_port();
+        let (_, _, new) = stun_and_hold(0x7F000001, port, &[], &|| false);
+        assert!(new.is_some());
+        drop(old); // the old search ends late
+        assert!(port_held() && !port_free(port), "the newer search still holds its port");
+        drop(new);
+        assert!(!port_held() && port_free(port));
+    }
+
+    /// Round 3 (HIGH): every `Err` after the STUN (`pair_with`'s join failing here: no matchmaking server on the
+    /// address) lets the hold go.
+    #[test]
+    fn a_failed_join_after_the_stun_lets_its_port_go() {
+        let _g = L.lock().unwrap_or_else(|e| e.into_inner());
+        release_port();
+        let (mm, port) = (free_port(), free_port());
+        let a: Vec<String> = ["--mm", &format!("ws://127.0.0.1:{mm}/v1/queue"), "--port", &port.to_string()].iter().map(|s| s.to_string()).collect();
+        let r = pair(&a, 2);
+        assert!(r.is_err(), "no server: the join fails");
+        assert!(!port_held(), "the failed search's hold is gone");
+        assert!(port_free(port));
     }
 }

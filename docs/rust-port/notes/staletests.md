@@ -102,3 +102,17 @@ ORACLE_TARGET_DIR=<private>/oracle-ref bash tools/rust-port/oracle_tests.sh -p m
 MTU_ALL=1 MELEE_REFEREE_OUT=cap.txt MELEE_REFEREE_MAX=100000 <test binary>
 mex-import referee --capture cap.txt --out rep          # rep/mismatches.tsv: function, source, frame, what
 ```
+
+## melee_items oracle_round5 / oracle_round13 (2026-11-30, port/refrisk)
+
+Three stale x86-64 C expectations, each checked against main.dol (the engine follows retail):
+
+| case | retail | x86-64 C | change |
+|---|---|---|---|
+| R13_80285300 | `addi r3, r3, 0x1C` (8028530C): attrs + 0x1C, the GC record (the engine's word-swapped special attributes) | &attrs->x1C = 0x28 (three 8-byte pointers) | assert 0x1C, hash the C's 0x28 |
+| R5H_PEACHTURNIP_EVTUNK (case 3 on) | compares / clears the word at item+0xDE4 (802BDA14..28), xDE8_scl at +0xDE8 | 8-byte owner over the C's xDE8 slot | the case mirrors the C's var words around the call (the port keeps the GC slots since c28807b1c) |
+| R5H_802F23AC_FMA (hidden behind the case above) | fmuls x3 + fadds x2, not fused (802F23D0..E4) | clang contraction: fmadds(dz, dz, fmadds(dx, dx, dy * dy)) | check the port's unfused form, hash the C's |
+
+Seen on the way, not changed: `melee_fighter` tu_ftCo_Damage fails at op 0 case 3 on clean rust-port (7,174 of 37,200
+lines differ from tests/data/tu_ftCo_Damage.txt on this laptop); its output is identical with and without the
+ftCo_8008DA4C change (ORACLE_BLESS diff), so the harness does not reach a 0-percent hit.

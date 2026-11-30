@@ -16,7 +16,7 @@
 //! (`melee --write-snapmask` reads the exe itself, so a stripped copy can carry it). Elsewhere `None`.
 
 /// Crates whose objects are host-only even though their names match the game prefix.
-const HOST_CRATES: &[&str] = &["melee_platform", "melee_audio", "melee_gx", "melee_fptrace"];
+const HOST_CRATES: &[&str] = &["melee_platform", "melee_audio", "melee_gx", "melee_fptrace", "melee_hoststate"];
 
 /// The host-only bytes of the static ranges, as a rollback load and MELEE_SNAP_CHECK see them: pages with no game
 /// byte are skipped whole, pages that mix game and host objects are visited only in their game spans. Indexed like
@@ -340,6 +340,8 @@ mod tests {
         assert_eq!(c("_ZN56_$LT$melee_core..Foo$u20$as$u20$core..Bar$GT$3baz17h0123456789abcdefE").as_deref(), Some("melee_core"));
         assert_eq!(c("completed.0"), None);
         assert!(is_game_crate("melee_world") && !is_game_crate("std") && !is_game_crate("melee_audio"));
+        // the online select's host-written state (melee_hoststate) is never rewound
+        assert!(!is_game_crate("melee_hoststate") && is_game_crate("melee_modes"));
     }
 }
 

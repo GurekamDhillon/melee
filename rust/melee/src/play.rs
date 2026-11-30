@@ -1450,6 +1450,8 @@ const USAGE: &str = "usage: melee play --iso DISC.iso [--time-secs N | --stocks 
        protocol, as Slippi Dolphin's 51441) [--relay-url ws(s)://.. --relay-key KEYFILE] (outbound to the bracket server)";
 
 pub fn play(args: &[String]) -> ExitCode {
+    // the online select's shared cells, before any match (main_inner does it too; the core v1 host enters here)
+    melee_modes::tu::slippi_css::init_host_cells();
     // `--replay FILE.slp`: a Slippi replay, played by the sim's Slippi player in this window (slp_play.rs)
     if let Some(p) = args.iter().position(|a| a == "--replay").and_then(|i| args.get(i + 1)).filter(|p| crate::slp_play::is_slp(p)) {
         return crate::slp_play::play(args, p);

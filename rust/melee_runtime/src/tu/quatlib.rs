@@ -99,6 +99,8 @@ pub unsafe fn EulerToQuat(euler: *mut Vec, q: *mut Quaternion) -> i32 {
 /// `HSD_QuatLib_8037EF28(p, q, out, t)`.
 pub unsafe fn HSD_QuatLib_8037EF28(p: *mut Quaternion, q: *mut Quaternion, out: *mut Quaternion, t: f32) -> i32 {
     melee_core::ct!("HSD_QuatLib_8037EF28");
+    // retail's symbols.txt name for 8037EF28 is QuatSlerp
+    melee_core::referee_native!(QuatSlerp, [P(p, 16), P(q, 16), P(out, 16), F(t)], i, HSD_QuatLib_8037EF28(p, q, out, t)); // referee: entry hook (by hand, port/refrisk)
     wq(out, crate::quatlib::slerp(&rq(p), &rq(q), t));
     0
 }

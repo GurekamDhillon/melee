@@ -41,9 +41,52 @@ fn arg(a: &[String], k: &str) -> Option<String> {
 /// (Host state: on the system heap, never rewound by a rollback load.)
 static LAST: melee_engine::arena::SysStatic<Option<(Vec<String>, i32)>> = melee_engine::arena::SysStatic::new(|| None);
 
+/// `LAST` for the process the window relaunches into (`MELEE_SLIPPI_INPROCESS=0`: a set's next game, or the select
+/// after an Unranked game, `browser.rs` `slippi_relaunch_select`): `mode`, then the arguments, unit-separated.
+pub const LAST_ENV: &str = "MELEE_SLIPPI_LAST_SEARCH";
+const SEP: char = '\u{1f}';
+/// The value for a Slippi select or match child (`browser.rs`): this process's search, else the one it was started
+/// with. Never set in this process's own environment, so other children (replays, the LAB, any other relaunch) do not
+/// get it (Nov 29 review).
+pub fn last_search_env() -> Option<String> {
+    LAST.with(|l| l.as_ref().map(|(a, m)| encode_last(a, *m))).or_else(|| INHERITED.with(|i| i.clone()))
+}
+/// `LAST_ENV` as this process was started with it, taken out of the environment at start (`capture_inherited`).
+static INHERITED: melee_engine::arena::SysStatic<Option<String>> = melee_engine::arena::SysStatic::new(|| None);
+/// At process start: keep `LAST_ENV` for this process and drop it from the environment its children inherit.
+pub fn capture_inherited() {
+    if let Some(v) = std::env::var(LAST_ENV).ok().filter(|v| !v.is_empty()) {
+        INHERITED.with(|i| *i = Some(v));
+    }
+    std::env::remove_var(LAST_ENV);
+}
+fn encode_last(args: &[String], mode: i32) -> String {
+    std::iter::once(mode.to_string()).chain(args.iter().cloned()).collect::<Vec<_>>().join(&SEP.to_string())
+}
+fn decode_last(v: &str) -> Option<(Vec<String>, i32)> {
+    let mut it = v.split(SEP);
+    let mode = it.next()?.parse().ok()?;
+    let args: Vec<String> = it.map(str::to_string).collect();
+    (!args.is_empty()).then_some((args, mode))
+}
+/// The relaunched process takes the search it came from, so Start on its idle select (after a Z cancel or the
+/// opponent leaving) searches again as the first process's would (Nov 29 review: "no search to repeat"). The variable
+/// stays set: the processes this one starts (the match, the select after it) inherit it.
+fn adopt_last_search() {
+    let Some(v) = INHERITED.with(|i| i.clone()) else { return };
+    let Some(last) = decode_last(&v) else { return };
+    if LAST.with(|l| l.is_none()) {
+        eprintln!("online css: session: the search to repeat came with this process ({} mode {})", LAST_ENV, last.1);
+        // the signed-in player's name and code on the panel, as the first select showed them (start's set_user_from)
+        set_user_from(&last.0);
+        LAST.with(|l| *l = Some(last));
+    }
+}
+
 /// Once per tick: the idle select asked to search again (Start after a hold-Z disconnect).
 pub fn poll() {
     if sc::take_search_again() {
+        adopt_last_search();
         let last = LAST.with(|l| l.clone());
         match last {
             Some((args, mode)) => {
@@ -102,15 +145,33 @@ fn search(args: Vec<String>, mode: i32) {
         o.start_locks = locks;
     });
     HANDOFF.with(|h| *h = None);
+    let sess = sc::session();
     std::thread::spawn(move || {
-        if let Err(e) = run(&args) {
+        if let Err(e) = run(&args, sess) {
             eprintln!("online css: session: {e}");
-            sc::with(|o| {
-                o.conn = sc::CONN_ERROR;
-                o.error = e;
-            });
+            set_error(sess, e);
         }
     });
+}
+
+/// The session's error on the panel, unless a newer session has the select by now (`sc::with_session`).
+fn set_error(sess: u64, e: String) {
+    sc::with_session(sess, |o| {
+        o.conn = sc::CONN_ERROR;
+        o.error = e.into();
+    });
+}
+
+/// One session at a time, from its search through the link and the lock-in to the handoff (or a clean give-up): a
+/// search or a set's next game waits here for the one before, which its cancel (`sc::cancelled`) ends within the
+/// matchmaking loops' LEAVE_POLL, the bind retry's 100 ms or the lock-in loop's 2 ms, plus its leave. So a search
+/// cancelled with B or Z and started again at once never runs beside its predecessor: not in matchmaking, not on the
+/// netplay port, not in the YouGame room (`room_keeper` start / close), not on the panel (Nov 29 reviews; round 3:
+/// the lock was let go after matchmaking, and link / lock_in ran beside the next search).
+/// (Host state on the system heap, `SysStatic`: the lock word is never in a rollback snapshot.)
+static SEARCH: melee_engine::arena::SysStatic<()> = melee_engine::arena::SysStatic::new(|| ());
+fn one_session<R>(f: impl FnOnce() -> R) -> R {
+    SEARCH.with(|_| f())
 }
 
 /// The set goes on: the match process came back to the online select with the same opponent (Hero: after a game the
@@ -122,6 +183,7 @@ fn search(args: Vec<String>, mode: i32) {
 pub fn start_rematch() -> Option<i32> {
     let v = std::env::var("MELEE_SLIPPI_REMATCH").ok().filter(|v| !v.is_empty())?;
     std::env::remove_var("MELEE_SLIPPI_REMATCH");
+    adopt_last_search();
     let f: Vec<&str> = v.split(';').collect();
     if f.len() < 8 {
         eprintln!("online css: rematch: malformed {v}");
@@ -131,8 +193,9 @@ pub fn start_rematch() -> Option<i32> {
     let (mode, opp, winner, game) = (f[4].parse::<i32>().unwrap_or(0), f[5].to_string(), f[6].parse::<u8>().unwrap_or(sc::WINNER_NULL), f[7].parse::<u32>().unwrap_or(1));
     let kept = f.get(8).filter(|l| !l.is_empty()).map(|l| l.to_string());
     sc::begin(mode, "");
+    let sess = sc::session();
     sc::with(|o| {
-        o.opp_code = opp.clone();
+        o.opp_code = opp.as_str().into();
         o.winner = winner;
         o.game = game;
         o.conn = sc::CONN_OPPONENT_CONNECTING;
@@ -140,7 +203,20 @@ pub fn start_rematch() -> Option<i32> {
     HANDOFF.with(|h| *h = None);
     let max_s: u64 = std::env::var("MELEE_SLIPPI_NP_MAX_SECONDS").ok().and_then(|v| v.parse().ok()).unwrap_or(600);
     eprintln!("online css: rematch: game {} against {}, last game {}", game + 1, if opp.is_empty() { "?" } else { &opp }, ["none", "won", "lost"][winner.min(2) as usize]);
-    std::thread::spawn(move || {
+    std::thread::spawn(move || one_session(|| {
+        if sc::cancelled(sess) {
+            // round 3: this returned with the set's kept link never taken (its keeper held the port and KEEPING for
+            // 120 s, an exiting match process with it) and the panel left on "connecting". The link is taken and
+            // closed (the opponent is told), and a hold-Z leaves the select idle.
+            eprintln!("online css: rematch: cancelled before the take-over");
+            if let Some(spec) = &kept {
+                close_kept(spec, port);
+            }
+            if sc::with(|o| o.disconnect) {
+                sc::go_idle_if(sess, |_| {});
+            }
+            return;
+        }
         // test hook (menu_rematch_three.sh --start-early): the take-over waits, so the select's Start lands while the
         // link is still connecting (connection 3), as a slow take-over on a real network can let it
         if let Some(ms) = std::env::var("MELEE_SLIPPI_TEST_REMATCH_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
@@ -156,11 +232,11 @@ pub fn start_rematch() -> Option<i32> {
             p.opp_code = opp;
             match &kept {
                 Some(spec) => {
-                    sc::with(|o| o.opp_code = p.opp_code.clone());
+                    sc::with_session(sess, |o| o.opp_code = p.opp_code.as_str().into());
                     let t = take_kept(spec, &p, port)?;
-                    lock_in(t.cl, &p, port, max_s).map(|_| ())
+                    lock_in(t.cl, &p, port, max_s, sess).map(|_| ())
                 }
-                None => link(&p, port, max_s).map(|_| ()),
+                None => link(&p, port, max_s, sess).map(|_| ()),
             }
         });
         if let Err(e) = r {
@@ -170,7 +246,7 @@ pub fn start_rematch() -> Option<i32> {
                 // Unranked or Direct set otherwise, ssbm-asm VSSceneDecide); this side is
                 // told and back on the idle select with the fighter kept. No search until the player presses Start.
                 eprintln!("online css: rematch: the opponent left; back on the idle select, no search");
-                sc::go_idle_with(|o| {
+                sc::go_idle_if(sess, |o| {
                     o.error = "Your opponent disconnected".into();
                     // a real leave: the disconnect sound, once. A drop the select saw connected sounds on its own
                     // edge (connected -> idle, text_think); this one covers a link already closed on the way back.
@@ -178,13 +254,26 @@ pub fn start_rematch() -> Option<i32> {
                 });
                 return;
             }
-            sc::with(|o| {
-                o.conn = sc::CONN_ERROR;
-                o.error = e;
-            });
+            set_error(sess, e);
         }
-    });
+    }));
     Some(mode)
+}
+
+/// The set's kept link, taken and closed without a game on it (a cancel before the take-over): its keeper ends now,
+/// and the opponent is told.
+fn close_kept(spec: &str, port: u16) {
+    match crate::slippi_link::take(spec, crate::slippi_link::bind_ip(), port, |udp| Box::new(udp)) {
+        Ok(mut t) => {
+            t.cl.disconnect(0);
+            for _ in 0..20 {
+                t.cl.poll();
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            eprintln!("online css: rematch: the set's link taken and closed");
+        }
+        Err(e) => eprintln!("online css: rematch: the set's link could not be taken to close it: {e}"),
+    }
 }
 
 /// The set's kept link taken over for the next game's select, at the address the set's link was bound at (the
@@ -219,7 +308,18 @@ pub fn set_goes_on() -> bool {
     !std::env::var("MELEE_SLIPPI_SET_GAMES").ok().and_then(|v| v.parse::<u32>().ok()).is_some_and(|n| played >= n)
 }
 
-fn run(args: &[String]) -> Result<(), String> {
+fn run(args: &[String], sess: u64) -> Result<(), String> {
+    one_session(|| run_one(args, sess))
+}
+
+fn run_one(args: &[String], sess: u64) -> Result<(), String> {
+    if sc::cancelled(sess) {
+        eprintln!("online css: session: cancelled before the search started");
+        if sc::with(|o| o.disconnect) {
+            sc::go_idle_if(sess, |_| {});
+        }
+        return Ok(());
+    }
     // `--slippi-x` -> `--x`, as `NetDriver::connect_slippi` maps them
     let mut sub: Vec<String> = Vec::new();
     let mut i = 0;
@@ -241,7 +341,7 @@ fn run(args: &[String]) -> Result<(), String> {
     }
     let max_s: u64 = arg(&sub, "--max-seconds").and_then(|v| v.parse().ok()).unwrap_or(600);
     let port: u16 = arg(&sub, "--port").and_then(|v| v.parse().ok()).unwrap_or(0);
-    sc::with(|o| o.conn = sc::CONN_MATCHMAKING);
+    sc::with_session(sess, |o| o.conn = sc::CONN_MATCHMAKING);
     // --slippi-route yougame|blend (from the online menu in YouGame mode): YouGame's rooms, or both pools
     let route = match arg(args, "--slippi-route").as_deref() {
         Some("yougame") => ym::Route::YouGame,
@@ -250,14 +350,27 @@ fn run(args: &[String]) -> Result<(), String> {
     };
     let agent = std::env::var_os("MELEE_PAD_SCRIPT").is_some() || std::env::var("MELEE_WINDOW_HIDDEN").is_ok_and(|v| v == "1");
     let mode = sc::with(|o| o.mode);
-    let found = crate::yougame_search::pair(route, mode, &sub, max_s, agent, &|| sc::with(|o| o.cancel), &|s| eprintln!("online css: session: {s}"));
+    let found = crate::yougame_search::pair(route, mode, &sub, max_s, agent, &|| sc::cancelled(sess), &|s| eprintln!("online css: session: {s}"));
     let found = match found {
         Err(e) if e == "Cancelled" => {
             eprintln!("online css: session: search cancelled");
+            if sc::with(|o| o.disconnect) {
+                // Z on the select (Slippi's cleanup): the select stays up, idle; Start searches again
+                sc::go_idle_if(sess, |_| {});
+            }
             return Ok(());
         }
         r => r?,
     };
+    // matched, but cancelled meanwhile: no room kept, no link; the match found goes (its port hold with it, HoldRef)
+    if sc::cancelled(sess) {
+        eprintln!("online css: session: cancelled after matchmaking");
+        drop(found);
+        if sc::with(|o| o.disconnect) {
+            sc::go_idle_if(sess, |_| {});
+        }
+        return Ok(());
+    }
     eprintln!("online css: session: the opponent came from {}", found.side.name());
     // the room stays open from here through the match (crate::room_keeper: this process keeps it while the match
     // runs in the relaunched window); a cancel or an error before the match leaves it
@@ -265,7 +378,7 @@ fn run(args: &[String]) -> Result<(), String> {
         crate::room_keeper::start(j, opener, mode, found.relay);
     }
     let p = found.paired;
-    let r = link(&p, port, max_s);
+    let r = link(&p, port, max_s, sess);
     if !matches!(r, Ok(true)) {
         crate::room_keeper::close();
     }
@@ -273,22 +386,39 @@ fn run(args: &[String]) -> Result<(), String> {
 }
 
 /// The link to the opponent through the select: Ok(true) when both locked in (the handoff is set).
-fn link(p: &crate::slippi_np::Paired, port: u16, max_s: u64) -> Result<bool, String> {
-    if sc::with(|o| o.cancel) {
+fn link(p: &crate::slippi_np::Paired, port: u16, max_s: u64, sess: u64) -> Result<bool, String> {
+    if sc::cancelled(sess) {
         eprintln!("online css: session: cancelled after matchmaking");
+        // the search's STUN hold on the netplay port goes too (its own only: Nov 29 review, it leaked here)
+        if let Some(h) = &p.hold {
+            h.release();
+        }
+        if sc::with(|o| o.disconnect) {
+            sc::go_idle_if(sess, |_| {});
+        }
         return Ok(false);
     }
     eprintln!("online css: session: paired with {}, local player {}, decider {}", if p.opp_code.is_empty() { "?" } else { &p.opp_code }, p.local_port, p.decider);
-    sc::with(|o| {
+    sc::with_session(sess, |o| {
         o.conn = sc::CONN_OPPONENT_CONNECTING;
-        o.opp_code = p.opp_code.clone();
+        o.opp_code = p.opp_code.as_str().into();
     });
     // the search's STUN socket on this port (Hero's): closed now, its NAT mapping stays for the link
-    crate::slippi_np::release_port();
-    // the port can still be held a moment by the process before (the last game's match window): retry the bind
+    if let Some(h) = &p.hold {
+        h.release();
+    }
+    // the port can still be held a moment by the process before (the last game's match window): retry the bind, and
+    // give up at once on a cancel (round 3: the 8 s retry never read it, and held the next search back that long)
     let mut udp = UdpTransport::open(p.bind_ip, port);
     let bind_t = Instant::now();
     while udp.is_err() && port != 0 && bind_t.elapsed() < Duration::from_secs(8) {
+        if sc::cancelled(sess) {
+            eprintln!("online css: session: cancelled while the netplay port was busy");
+            if sc::with(|o| o.disconnect) {
+                sc::go_idle_if(sess, |_| {});
+            }
+            return Ok(false);
+        }
         std::thread::sleep(Duration::from_millis(100));
         udp = UdpTransport::open(p.bind_ip, port);
     }
@@ -296,13 +426,13 @@ fn link(p: &crate::slippi_np::Paired, port: u16, max_s: u64) -> Result<bool, Str
     let mut cl = Client::new(Box::new(udp), p.local_port, p.peer, p.remote_port);
     cl.set_fallback(p.fallback);
     cl.connect_timeout_ms = 30000;
-    lock_in(cl, p, port, max_s)
+    lock_in(cl, p, port, max_s, sess)
 }
 
 /// The select on the link `cl` (new, or a set's kept from its last game): both lock in, then the link is kept for
 /// the match process. Ok(true) when both locked in (the handoff is set).
-fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64) -> Result<bool, String> {
-    sc::with(|o| o.local_index = p.local_port);
+fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, sess: u64) -> Result<bool, String> {
+    sc::with_session(sess, |o| o.local_index = p.local_port);
     let t0 = Instant::now();
     let (mut sent, mut theirs) = (None::<(u8, u8)>, None::<Selections>);
     let mut mine_sel = Selections::default();
@@ -314,11 +444,11 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64) 
                 if s.is_character_selected && theirs.is_none() {
                     eprintln!("online css: session: the opponent locked in fighter {} colour {}", s.character_id, s.character_color);
                     theirs = Some(s);
-                    sc::with(|o| o.remote_ready = true);
+                    sc::with_session(sess, |o| o.remote_ready = true);
                 }
             }
         }
-        let (cancel, lock) = sc::with(|o| (o.cancel, o.lock));
+        let (cancel, lock) = (sc::cancelled(sess), sc::with(|o| o.lock));
         if cancel {
             // B, or hold Z (Hero's cleanup command): the opponent is told, the link closes
             cl.disconnect(0);
@@ -326,11 +456,11 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64) 
                 cl.poll();
                 std::thread::sleep(Duration::from_millis(2));
             }
-            let z = sc::with(|o| o.disconnect);
+            let z = sc::with(|o| o.disconnect) && sc::session() == sess;
             eprintln!("online css: session: {}, link closed", if z { "disconnected (hold Z)" } else { "cancelled" });
             if z {
                 // Hero: after the cleanup the select stays up, idle; Start there searches again
-                sc::go_idle();
+                sc::go_idle_if(sess, |_| {});
             }
             return Ok(false);
         }
@@ -338,7 +468,7 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64) 
             Status::Connected => {
                 if sc::with(|o| o.conn) != sc::CONN_SUCCESS {
                     eprintln!("online css: session: connected after {:.2}s", t0.elapsed().as_secs_f32());
-                    sc::with(|o| o.conn = sc::CONN_SUCCESS);
+                    sc::with_session(sess, |o| o.conn = sc::CONN_SUCCESS);
                 }
             }
             Status::Disconnected => return Err("the opponent disconnected".into()),
@@ -364,9 +494,26 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64) 
             sent = Some((ck, color));
             // the set's state as it was at the lock-in (the menus can be re-entered before the handoff)
             lock_at = sc::with(|o| Some((o.mode, o.lock_stage, o.game)));
-            sc::with(|o| o.local_ready = true);
+            sc::with_session(sess, |o| o.local_ready = true);
         }
         if sent.is_some() && theirs.is_some() {
+            // from here the match wins over a late Z (the keeper below never reads the cancel): the select leaves.
+            // Accepted only for this session, and only if no cancel or hold-Z came in since the loop's check: the
+            // test and the write are one step under the select's lock (`accept`), as css_decide's cancel is (round 3:
+            // a B between the two set the cancel, and this went on to accept, LOCKED and a 120 s keep).
+            if !sc::accept(sess) {
+                cl.disconnect(0);
+                for _ in 0..20 {
+                    cl.poll();
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                let z = sc::with(|o| o.disconnect) && sc::session() == sess;
+                eprintln!("online css: session: both locked in, but the select was {}; link closed", if z { "disconnected (hold Z)" } else { "cancelled or moved on" });
+                if z {
+                    sc::go_idle_if(sess, |_| {});
+                }
+                return Ok(false);
+            }
             LOCKED.store(true, std::sync::atomic::Ordering::SeqCst);
             break;
         }
@@ -442,10 +589,17 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64) 
     melee_engine::snapshot::prewarm();
     // one link into the match (Slippi Dolphin takes no second connection): kept polled on this thread until the match
     // process takes it over (slippi_link.rs); the handoff is set once the keeper listens
-    crate::slippi_link::keep(cl, mine_sel, theirs, "match process", |link| {
+    // the keeper ends early if the select moves on (a newer session) or the process gives the link up
+    // (`slippi_link::abandon`); any end without a handoff clears LOCKED and the handoff, so a search can start again
+    let r = crate::slippi_link::keep(cl, mine_sel, theirs, "match process", move || sc::session() != sess, |link| {
         m.extend(["--slippi-link".into(), link]);
         HANDOFF.with(|h| *h = Some(m));
-    })?;
+    });
+    if let Err(e) = r {
+        LOCKED.store(false, std::sync::atomic::Ordering::SeqCst);
+        HANDOFF.with(|h| *h = None);
+        return Err(e);
+    }
     Ok(true)
 }
 
@@ -480,5 +634,136 @@ mod tests {
         let t = take_kept(&spec, &p, port);
         assert!(t.is_ok(), "take-over: {:?}", t.err());
         drop(spectator);
+    }
+}
+
+#[cfg(test)]
+mod last_tests {
+    #[test]
+    fn last_search_round_trips() {
+        let a: Vec<String> = ["--slippi-mm", "ws://127.0.0.1:1/v1/queue", "--slippi-port", "51441", "--slippi-search", ""].iter().map(|s| s.to_string()).collect();
+        assert_eq!(super::decode_last(&super::encode_last(&a, 2)), Some((a, 2)));
+        assert_eq!(super::decode_last("x"), None);
+        assert_eq!(super::decode_last("2"), None);
+    }
+}
+
+#[cfg(test)]
+mod session_tests {
+    use super::*;
+    use melee_net::transport::Transport;
+
+    /// The tests that move the select's session take turns (with the bind tests: the same port rules).
+    fn turn() -> std::sync::MutexGuard<'static, ()> {
+        crate::slippi_link::TEST_BIND_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Round 3 (MEDIUM): link's 8 s retry for a busy netplay port never read the cancel, and held the next search
+    /// back that long. A cancel now ends it within one retry (100 ms).
+    #[test]
+    fn a_cancel_ends_the_busy_port_retry_at_once() {
+        let _g = turn();
+        let busy = std::net::UdpSocket::bind("127.0.0.1:0").expect("bind");
+        let port = busy.local_addr().unwrap().port();
+        assert!(UdpTransport::open(0x7F000001, port).is_err(), "the port is busy (the test's premise)");
+        sc::begin(melee_modes::tu::slippi_online::MODE_DIRECT, "");
+        let sess = sc::session();
+        let p = crate::slippi_np::Paired {
+            decider: false,
+            local_port: 0,
+            remote_port: 1,
+            peer: melee_net::transport::Addr::new(0x7F000001, 1),
+            fallback: None,
+            bind_ip: 0x7F000001,
+            opp_code: String::new(),
+            hold: None,
+        };
+        let canceller = std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_millis(300));
+            sc::with(|o| o.cancel = true);
+        });
+        let t = Instant::now();
+        let r = link(&p, port, 30, sess);
+        canceller.join().unwrap();
+        assert_eq!(r, Ok(false), "cancelled, no link");
+        assert!(t.elapsed() < Duration::from_secs(2), "the retry ended at the cancel ({:?})", t.elapsed());
+        drop(busy);
+    }
+
+    /// Round 3 review (HIGH): a keeper whose select moved on (or whose process ends: `slippi_link::abandon`) closes
+    /// the link and ends at once, with an `Err` (lock_in then clears LOCKED), instead of waiting 120 s for a taker.
+    #[test]
+    fn a_keeper_ends_when_its_select_moves_on() {
+        let _g = turn();
+        crate::slippi_link::set_inprocess(true);
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let s2 = stop.clone();
+        let h = std::thread::spawn(move || {
+            let udp = UdpTransport::open(0x7F000001, 0).expect("bind");
+            let peer = melee_net::transport::Addr::new(0x7F000001, udp.local_port().wrapping_add(1));
+            let cl = Client::new(Box::new(udp), 0, peer, 1);
+            crate::slippi_link::keep(cl, Selections::default(), Selections::default(), "test", move || s2.load(std::sync::atomic::Ordering::SeqCst), |_| {})
+        });
+        let t = Instant::now();
+        while !crate::slippi_link::keeping() && t.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(crate::slippi_link::keeping(), "the keeper holds the link");
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        let t = Instant::now();
+        let r = h.join().unwrap();
+        assert!(r.is_err(), "no handoff: an Err");
+        assert!(t.elapsed() < Duration::from_secs(2), "ended at the stop ({:?})", t.elapsed());
+        assert!(!crate::slippi_link::keeping());
+    }
+
+    /// Round 3 review (HIGH): a set's next-game select cancelled before its take-over returned with the kept link
+    /// never taken (its keeper held the port and KEEPING for 120 s) and the panel left on "connecting".
+    #[test]
+    fn a_cancel_before_the_take_over_closes_the_kept_link() {
+        let _g = turn();
+        crate::slippi_link::set_inprocess(true);
+        crate::slippi_link::set_bind_ip(0x7F000001);
+        let udp = UdpTransport::open(0x7F000001, 0).expect("bind");
+        let port = udp.local_port();
+        let peer = melee_net::transport::Addr::new(0x7F000001, port.wrapping_add(1));
+        let spec = crate::slippi_link::hand_back(Client::new(Box::new(udp), 0, peer, 1)).expect("hand back");
+        assert!(crate::slippi_link::keeping(), "the set's link is kept for the select");
+        let mode = melee_modes::tu::slippi_online::MODE_DIRECT;
+        std::env::set_var("MELEE_SLIPPI_REMATCH", format!("127.0.0.1:{};{port};0;1;{mode};;0;1;{spec}", port.wrapping_add(1)));
+        // the select is cancelled (hold Z) before the take-over thread gets its turn
+        one_session(|| {
+            assert_eq!(start_rematch(), Some(mode));
+            sc::with(|o| {
+                o.disconnect = true;
+                o.cancel = true;
+            });
+        });
+        let t = Instant::now();
+        while (crate::slippi_link::keeping() || sc::with(|o| o.conn) != sc::CONN_IDLE) && t.elapsed() < Duration::from_secs(3) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!crate::slippi_link::keeping(), "the kept link was taken and closed");
+        assert_eq!(sc::with(|o| o.conn), sc::CONN_IDLE, "the select is idle, not left on connecting");
+    }
+
+    /// Round 3 (MEDIUM): one session at a time from the search through the lock-in: a second waits for the first
+    /// to end (it was let go after matchmaking, and link / lock_in ran beside the next search).
+    #[test]
+    fn one_session_at_a_time() {
+        let first_done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let d = first_done.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let a = std::thread::spawn(move || {
+            one_session(|| {
+                tx.send(()).unwrap();
+                std::thread::sleep(Duration::from_millis(200));
+                d.store(true, std::sync::atomic::Ordering::SeqCst);
+            })
+        });
+        rx.recv().unwrap(); // the first is in
+        let saw = one_session(|| first_done.load(std::sync::atomic::Ordering::SeqCst));
+        a.join().unwrap();
+        assert!(saw, "the second session ran only after the first ended");
     }
 }

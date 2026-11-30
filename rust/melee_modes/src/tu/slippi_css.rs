@@ -48,10 +48,10 @@ pub struct Online {
     pub mode: i32,
     pub conn: u8,
     /// Direct: the code searched for.
-    pub search_code: String,
+    pub search_code: Text<32>,
     /// The opponent's code once matchmaking answered.
-    pub opp_code: String,
-    pub error: String,
+    pub opp_code: Text<32>,
+    pub error: Text<256>,
     pub local_ready: bool,
     pub remote_ready: bool,
     /// The screen's lock-in: the fighter (external id) and colour, for the session to send (Slippi's B5).
@@ -86,14 +86,138 @@ pub struct Online {
     /// The opponent was found gone as the select came back for the set's next game (the kept link already closed):
     /// the panel plays the disconnect sound once, as a drop seen on the select does (`text_think`).
     pub left_sound: bool,
+    /// Both lock-ins went through and the session is handing the link to the match (`slippi_css_host` LOCKED): the
+    /// match goes on whatever Z does from here (a late hold-Z or drain must not freeze the select on "Starting the
+    /// match" with LOCKED left set, Nov 29 review).
+    pub accepted: bool,
 }
 
-pub static ONLINE: std::sync::Mutex<Online> = std::sync::Mutex::new(Online {
+/// Text kept inline, with no heap buffer: the select's shared state ([`Online`], [`USER`]) is written by host threads
+/// (the session, the window) and must never own heap memory a rollback load could rewind (see [`HostCell`]). Longer
+/// text is cut at a character boundary.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Text<const N: usize> {
+    len: u16,
+    b: [u8; N],
+}
+impl<const N: usize> Text<N> {
+    pub const fn new() -> Self {
+        Text { len: 0, b: [0; N] }
+    }
+    pub fn set(&mut self, s: &str) {
+        let mut n = s.len().min(N);
+        while !s.is_char_boundary(n) {
+            n -= 1;
+        }
+        self.b[..n].copy_from_slice(&s.as_bytes()[..n]);
+        self.len = n as u16;
+    }
+    pub fn as_str(&self) -> &str {
+        // only ever set from a &str, cut at a char boundary
+        core::str::from_utf8(&self.b[..self.len as usize]).unwrap_or("")
+    }
+    pub fn clear(&mut self) {
+        self.len = 0;
+    }
+}
+impl<const N: usize> Default for Text<N> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl<const N: usize> core::ops::Deref for Text<N> {
+    type Target = str;
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+impl<const N: usize> From<&str> for Text<N> {
+    fn from(s: &str) -> Self {
+        let mut t = Self::new();
+        t.set(s);
+        t
+    }
+}
+impl<const N: usize> From<String> for Text<N> {
+    fn from(s: String) -> Self {
+        Self::from(s.as_str())
+    }
+}
+impl<const N: usize> core::fmt::Debug for Text<N> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        core::fmt::Debug::fmt(self.as_str(), f)
+    }
+}
+impl<const N: usize> core::fmt::Display for Text<N> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// A host-shared value kept off the rollback image. The `HostCell` static itself is immutable (a reference to its
+/// slot and an init fn, never written, so nothing of it is in a snapshot). The slot is an `AtomicPtr` in
+/// `melee_hoststate`, a host crate that snapmask leaves out of every snapshot. It points to a `Mutex<T>` allocated
+/// straight from the system allocator (`std::alloc::System`, never the game arena, whatever thread or scope makes
+/// it). Why: this crate's statics are game state, and a rollback load rewinds every byte of them
+/// (`melee_engine::snapmask`). A `static X: Mutex<T>` a host thread writes during a match (a late session thread)
+/// would be rewound under it: a heap header in `T` back to a freed buffer (a double free), the lock word back to
+/// "held" (a hang), and the load's plain copy would race the host's atomics (round 3 reviews). `T` holds no heap
+/// memory of its own (its text is [`Text`]). The block is made once per process and never freed.
+/// (`melee_engine::arena::SysStatic` is the host crates' form; this crate cannot depend on the engine.)
+pub struct HostCell<T: 'static> {
+    slot: &'static core::sync::atomic::AtomicPtr<()>,
+    init: fn() -> T,
+}
+impl<T: 'static> HostCell<T> {
+    pub const fn new(slot: &'static core::sync::atomic::AtomicPtr<()>, init: fn() -> T) -> Self {
+        HostCell { slot, init }
+    }
+    pub(super) fn cell(&self) -> &'static std::sync::Mutex<T> {
+        use std::alloc::{GlobalAlloc, Layout, System};
+        let p = self.slot.load(Ordering::Acquire) as *mut std::sync::Mutex<T>;
+        if !p.is_null() {
+            return unsafe { &*p };
+        }
+        let layout = Layout::new::<std::sync::Mutex<T>>();
+        let b = unsafe { System.alloc(layout) } as *mut std::sync::Mutex<T>;
+        assert!(!b.is_null(), "host cell: out of memory");
+        unsafe { b.write(std::sync::Mutex::new((self.init)())) };
+        match self.slot.compare_exchange(core::ptr::null_mut(), b as *mut (), Ordering::AcqRel, Ordering::Acquire) {
+            Ok(_) => unsafe { &*b },
+            Err(other) => {
+                unsafe {
+                    core::ptr::drop_in_place(b);
+                    System.dealloc(b as *mut u8, layout);
+                }
+                unsafe { &*(other as *const std::sync::Mutex<T>) }
+            }
+        }
+    }
+    /// The slot this cell's pointer lives in (tests).
+    pub fn slot(&self) -> *const core::sync::atomic::AtomicPtr<()> {
+        self.slot
+    }
+    pub fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
+        let mut g = self.cell().lock().unwrap_or_else(|e| e.into_inner());
+        f(&mut g)
+    }
+}
+
+/// On every entry path (the host's `main_inner`, and `play::play`, which the core v1 host enters directly), before
+/// the first match: the select's shared cells are made now. A later first use is safe too (the slot is off the image
+/// and the block on the system heap); this keeps the allocation out of a match's first ticks.
+pub fn init_host_cells() {
+    ONLINE.cell();
+    USER.cell();
+    super::slippi_online::CODE_DONE.cell();
+}
+
+pub static ONLINE: HostCell<Online> = HostCell::new(&melee_hoststate::SELECT_ONLINE, || Online {
     mode: -1,
     conn: CONN_IDLE,
-    search_code: String::new(),
-    opp_code: String::new(),
-    error: String::new(),
+    search_code: Text::new(),
+    opp_code: Text::new(),
+    error: Text::new(),
     local_ready: false,
     remote_ready: false,
     lock: None,
@@ -111,19 +235,101 @@ pub static ONLINE: std::sync::Mutex<Online> = std::sync::Mutex::new(Online {
     start_locks: false,
     chosen: false,
     left_sound: false,
+    accepted: false,
 });
 
 pub fn with<R>(f: impl FnOnce(&mut Online) -> R) -> R {
-    match ONLINE.lock() {
-        Ok(mut g) => f(&mut g),
-        Err(p) => f(&mut p.into_inner()),
+    ONLINE.with(f)
+}
+
+/// The select's session number: every new search, rematch or opening of the select takes the next one. A host
+/// thread working for an older number is cancelled (`cancelled`) and leaves the state alone (`go_idle_if`), so a
+/// cancel followed at once by a new search (B and back in, or Z then Start) can never be lost to the new search's
+/// fresh state (Nov 29 reviews).
+// (In `melee_hoststate`: host threads read it at any time, so it is never in a rollback snapshot.)
+use melee_hoststate::SELECT_SESSION as SESSION;
+pub fn session() -> u64 {
+    SESSION.load(Ordering::SeqCst)
+}
+fn next_session() {
+    SESSION.fetch_add(1, Ordering::SeqCst);
+}
+/// The host's session `sess` is to stop: the select cancelled it (B, Z), or a newer session began.
+pub fn cancelled(sess: u64) -> bool {
+    with(|o| o.cancel) || session() != sess
+}
+/// Rollback games alive in this process (`RollbackLive` guards: one per `play_net::ModesGame`, made before its
+/// first snapshot and dropped after its last load). While one is, no host thread writes the select's state.
+// (In `melee_hoststate`, off the image: a load never rewinds it.)
+use melee_hoststate::ROLLBACK_LIVE;
+/// A rollback game is alive: held for its whole life by the game that takes snapshots (`play_net::ModesGame`).
+pub struct RollbackLive(());
+pub fn rollback_live() -> RollbackLive {
+    ROLLBACK_LIVE.fetch_add(1, Ordering::SeqCst);
+    RollbackLive(())
+}
+impl Drop for RollbackLive {
+    fn drop(&mut self) {
+        ROLLBACK_LIVE.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+pub fn rollback_is_live() -> bool {
+    ROLLBACK_LIVE.load(Ordering::SeqCst) > 0
+}
+
+/// Why a host write was refused (`with_session`).
+fn refused(sess: u64, live: bool) -> bool {
+    if live {
+        eprintln!("online css: session {sess}: a write refused, a match is running (rollback live)");
+    }
+    live || session() != sess
+}
+
+/// The one way a host thread changes the select's state: for the host's session `sess` only, and never while a
+/// rollback game is live (a late thread of a cancelled search must not change the select under a running match, nor
+/// the state of a newer session; round 3 review). The check and the write are under the same lock as `begin` /
+/// `wait_start`'s new number, so a session cannot begin between them. None: refused, nothing changed.
+pub fn with_session<R>(sess: u64, f: impl FnOnce(&mut Online) -> R) -> Option<R> {
+    with(|o| if refused(sess, rollback_is_live()) { None } else { Some(f(o)) })
+}
+
+/// The session's lock-in accepted (both sides locked in): set `accepted` for `sess` unless the select was cancelled
+/// (B), is disconnecting (hold Z), moved on, or a match is running. The test and the write are one step under the
+/// select's lock, as css_decide's cancel is (`exit_of` in the same lock), so a cancel and an accept can never both
+/// win. False: not accepted, nothing changed.
+pub fn accept(sess: u64) -> bool {
+    with(|o| {
+        if refused(sess, rollback_is_live()) || o.cancel || o.disconnect {
+            return false;
+        }
+        o.accepted = true;
+        true
+    })
+}
+
+/// `go_idle_with` for the host's session `sess` only (a stale thread's late end changes nothing; nor does any end
+/// while a match runs).
+pub fn go_idle_if(sess: u64, f: impl FnOnce(&mut Online)) {
+    let mut f = Some(f);
+    let done = with(|o| {
+        if refused(sess, rollback_is_live()) {
+            return false;
+        }
+        let keep = (o.mode, o.search_code.clone(), o.chosen);
+        *o = Online { mode: keep.0, conn: CONN_IDLE, search_code: keep.1, chosen: keep.2, ..Default::default() };
+        (f.take().unwrap())(o);
+        true
+    });
+    if done {
+        eprintln!("online css: idle (disconnected); Start searches again");
     }
 }
 
 /// A new session for `mode` (the host calls it when it starts searching).
 pub fn begin(mode: i32, search_code: &str) {
     with(|o| {
-        *o = Online { mode, conn: CONN_INITIALIZING, search_code: search_code.to_string(), ..Default::default() };
+        next_session();
+        *o = Online { mode, conn: CONN_INITIALIZING, search_code: search_code.into(), ..Default::default() };
     });
 }
 
@@ -145,7 +351,8 @@ pub fn go_idle_with(f: impl FnOnce(&mut Online)) {
 /// The select opens idle (Hero `MU_SLP_MM_IDLE`): no search until Start with a fighter chosen.
 pub fn wait_start(mode: i32, search_code: &str) {
     with(|o| {
-        *o = Online { mode, conn: CONN_IDLE, search_code: search_code.to_string(), ..Default::default() };
+        next_session();
+        *o = Online { mode, conn: CONN_IDLE, search_code: search_code.into(), ..Default::default() };
     });
     eprintln!("online css: idle; Start with a fighter chosen searches");
 }
@@ -279,9 +486,22 @@ unsafe extern "C" fn css_decide(state: *mut GameModeState) {
     let css = super::gm_1A3F::gm_GetGameModeStateExitData(state) as *mut CSSData;
     ON_CSS.store(false, Ordering::Relaxed);
     TEXT = core::ptr::null_mut();
-    let (conn, to_sss, disconnect) = with(|o| (o.conn, o.to_sss, o.disconnect));
-    eprintln!("online css: exit request {} connection {conn}", (*css).pending_scene_change);
-    if to_sss && !disconnect && (*css).pending_scene_change != 2 {
+    let pending = (*css).pending_scene_change;
+    // the choice and its cancel in one step under the select's lock: the session's `accept` cannot land between them
+    let (conn, accepted, exit) = with(|o| {
+        let exit = exit_of(pending, o.to_sss, o.disconnect, o.accepted);
+        if exit == Exit::Cancel {
+            o.cancel = true;
+        }
+        (o.conn, o.accepted, exit)
+    });
+    eprintln!("online css: exit request {pending} connection {conn}");
+    if accepted && (*css).pending_scene_change == 2 {
+        // round 3: a held B after both lock-ins cancelled the select, but the session (accepted) never reads the
+        // cancel again: LOCKED stayed set and no search could ever start. The match goes on, as on Slippi.
+        eprintln!("online css: back held after both locked in: the match goes on");
+    }
+    if exit == Exit::Sss {
         // the fighter is kept for the way back (the event-style select restores it), and the stage select is next
         let ev = ev();
         super::gmevent::ext::gm_801B0730(css, &raw mut (*ev).x2, core::ptr::null_mut(), &raw mut (*ev).x3, &raw mut (*ev).nametag, core::ptr::null_mut());
@@ -289,8 +509,7 @@ unsafe extern "C" fn css_decide(state: *mut GameModeState) {
         eprintln!("online css: the loser goes to the stage select");
         return;
     }
-    if (*css).pending_scene_change == 2 {
-        with(|o| o.cancel = true);
+    if exit == Exit::Cancel {
         eprintln!("online css: cancelled, back to the online menu");
         super::gm_1A3F::gm_ChangeGameModeAfterCurrentScene(GM_MENU as i32);
         return;
@@ -303,6 +522,32 @@ unsafe extern "C" fn css_decide(state: *mut GameModeState) {
     GO.store(true, Ordering::Relaxed);
     // the host's match window takes over from here; the menu is what shows meanwhile
     super::gm_1A3F::gm_ChangeGameModeAfterCurrentScene(GM_MENU as i32);
+}
+
+/// Where the select goes when it is left (`css_decide`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Exit {
+    /// Direct's loser: the stage select, then back here.
+    Sss,
+    /// Back to the online menu; the session is cancelled.
+    Cancel,
+    /// The match.
+    Go,
+}
+
+/// `css_decide`'s choice from the exit request (`pending_scene_change`, 2: back held) and the select's state. Once the
+/// session accepted both lock-ins the match goes on whatever the request: the session no longer reads a cancel.
+pub fn exit_of(pending: u8, to_sss: bool, disconnect: bool, accepted: bool) -> Exit {
+    if accepted {
+        return Exit::Go;
+    }
+    if to_sss && !disconnect && pending != 2 {
+        return Exit::Sss;
+    }
+    if pending == 2 {
+        return Exit::Cancel;
+    }
+    Exit::Go
 }
 
 /// HandleInputsOnCSS (Hero `mu_slippi_css_inputs`) at the CSS's Start test: returns the trigger the vanilla path sees.
@@ -336,14 +581,37 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
         }
         return trigger & !START;
     }
+    if trigger & Z != 0 && matches!(conn, CONN_INITIALIZING | CONN_MATCHMAKING | CONN_OPPONENT_CONNECTING | CONN_ERROR) {
+        // HandleInputsOnCSS (Hero `mu_slippi_css_inputs`): a Z press while searching, connecting or on an error runs
+        // the cleanup and the select stays up, idle ("Press Z to cancel" / "Press Z to clear error"); B still leaves
+        // for the online menu. An error's session is over: idle at once. A live one drops its search or link and goes
+        // idle itself (the host's `disconnect` path, as hold Z's).
+        if conn == CONN_ERROR {
+            eprintln!("online css: Z: error cleared");
+            go_idle();
+        } else {
+            let first = with(|o| {
+                let first = !o.disconnect;
+                o.cancel = true;
+                o.disconnect = true;
+                first
+            });
+            if first {
+                eprintln!("online css: Z: cancelling (connection {conn})");
+            }
+        }
+        return trigger & !START;
+    }
     if conn != CONN_SUCCESS {
         return trigger & !START;
     }
+    match connected_gate(with(|o| (o.accepted, o.disconnect)), local && remote && ready) {
+        Gate::Go => return trigger | START,
+        Gate::Hold => return trigger & !START,
+        Gate::On => {}
+    }
     // connected: hold Z to disconnect (the session drops the link; the screen stays up, idle)
     let gone = with(|o| {
-        if o.disconnect {
-            return false;
-        }
         if held & Z != 0 {
             o.z_hold += 1;
             if o.z_hold > DISCONNECT_HOLD_DELAY {
@@ -400,6 +668,33 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
     trigger & !START
 }
 
+/// What the connected select does with this frame's Start (pure, tested).
+#[derive(Debug, PartialEq)]
+pub enum Gate {
+    /// The match goes on: START reaches the vanilla path, which leaves the screen.
+    Go,
+    /// Nothing locks in or leaves.
+    Hold,
+    /// The usual connected handling (hold Z, lock-in, the stage pick).
+    On,
+}
+
+/// `(accepted, disconnect)` and whether both are locked in with a fighter chosen:
+/// * the session accepted both lock-ins: the match goes on (a Z after it does nothing; the session is already
+///   handing the link over and never reads the cancel again);
+/// * a disconnect is draining (hold Z, or a Z cancel the link outran into "connected"): the session closes the link
+///   and goes idle within ~40 ms, and nothing locks in or leaves meanwhile (Nov 29 review: Start there fell through to
+///   the lock-in / stage select / GO, and the select left for the menu with no match coming).
+pub fn connected_gate((accepted, disconnect): (bool, bool), both_ready: bool) -> Gate {
+    if accepted {
+        return if both_ready { Gate::Go } else { Gate::Hold };
+    }
+    if disconnect {
+        return Gate::Hold;
+    }
+    Gate::On
+}
+
 /// No unselect or costume change once locked in (Hero `mu_slippi_css_block_unselect`).
 pub fn block_unselect() -> bool {
     active() && with(|o| o.lock.is_some())
@@ -437,14 +732,13 @@ static mut SHOWN: [String; LINES] = [const { String::new() }; LINES];
 
 /// The signed-in player (Hero `mu_slippi_user_name` / `mu_slippi_user_code`): the name and connect code of the login
 /// the session searches with. Shown on the select, never written to the log.
-static USER: std::sync::Mutex<(String, String)> = std::sync::Mutex::new((String::new(), String::new()));
+/// (Off the image, no heap: [`HostCell`].)
+static USER: HostCell<(Text<64>, Text<32>)> = HostCell::new(&melee_hoststate::SELECT_USER, || (Text::new(), Text::new()));
 pub fn set_user(name: &str, code: &str) {
-    if let Ok(mut u) = USER.lock() {
-        *u = (name.to_string(), code.to_string());
-    }
+    USER.with(|u| *u = (name.into(), code.into()));
 }
 pub fn user() -> (String, String) {
-    USER.lock().map(|u| u.clone()).unwrap_or_default()
+    USER.with(|u| (u.0.to_string(), u.1.to_string()))
 }
 
 /// Printable ASCII only, at most `n` characters (the SIS font has no glyphs for the rest, and a line has a fixed room).
@@ -556,7 +850,7 @@ pub fn panel_lines(o: &Online, user: &(String, String)) -> [String; LINES] {
         for (i, w) in wrap_error(&o.error).into_iter().enumerate() {
             l[L_ERR + i] = w;
         }
-        l[L_PROMPT] = "Press B to go back".into();
+        l[L_PROMPT] = "Press Z to clear error".into();
     } else {
         // Hero's text_think steps: the fighter, then the search or lock-in, then the wait on the opponent, each
         // with its spinner (wait while it is pending, done once it is)
@@ -603,7 +897,7 @@ pub fn panel_lines(o: &Online, user: &(String, String)) -> [String; LINES] {
         }
         l[L_PROMPT] = match o.conn {
             CONN_SUCCESS => "Hold Z to disconnect".into(),
-            CONN_INITIALIZING | CONN_MATCHMAKING | CONN_OPPONENT_CONNECTING => "Press B to cancel".into(),
+            CONN_INITIALIZING | CONN_MATCHMAKING | CONN_OPPONENT_CONNECTING => "Press Z to cancel".into(),
             _ => String::new(),
         };
     }
@@ -741,6 +1035,116 @@ unsafe fn text_think() {
 mod tests {
     use super::*;
 
+    /// The tests that use the shared state (ONLINE, the session number, the rollback guard) take turns.
+    static STATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Round 3: every host-thread write goes through `with_session`, which refuses an older session's write and any
+    /// write while a rollback game is live; `go_idle_if` likewise.
+    #[test]
+    fn host_writes_are_for_their_session_and_never_during_a_match() {
+        let _g = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        begin(so::MODE_DIRECT, "");
+        let s = session();
+        assert_eq!(with_session(s, |o| {
+            o.conn = CONN_MATCHMAKING;
+            7
+        }), Some(7));
+        // a newer session (B and back in, or Z then Start): the old one's late writes change nothing
+        wait_start(so::MODE_DIRECT, "");
+        assert_eq!(with_session(s, |o| o.conn = CONN_ERROR), None);
+        go_idle_if(s, |o| o.error = "late".into());
+        assert_eq!(with(|o| (o.conn, o.error.is_empty())), (CONN_IDLE, true));
+        // a match running (a rollback game alive): the current session's writes wait for the select
+        let s2 = session();
+        {
+            let _live = rollback_live();
+            assert!(rollback_is_live());
+            assert_eq!(with_session(s2, |o| o.conn = CONN_ERROR), None);
+            go_idle_if(s2, |o| o.error = "mid-match".into());
+            assert_eq!(with(|o| (o.conn, o.error.is_empty())), (CONN_IDLE, true));
+        }
+        assert!(!rollback_is_live());
+        assert!(with_session(s2, |o| o.conn = CONN_ERROR).is_some());
+        assert_eq!(with(|o| o.conn), CONN_ERROR);
+    }
+
+    /// Round 3 review (HIGH): a B between lock_in's cancel check and its accept set the cancel, and the session went
+    /// on to accept, LOCKED and a 120 s keep. `accept` tests the cancel and the hold-Z under the same lock as it
+    /// writes, as css_decide's cancel is set under the lock it decides in.
+    #[test]
+    fn a_cancel_and_an_accept_never_both_win() {
+        let _g = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        begin(so::MODE_DIRECT, "");
+        let s = session();
+        with(|o| o.cancel = true);
+        assert!(!accept(s), "cancelled: not accepted");
+        assert!(!with(|o| o.accepted));
+        begin(so::MODE_DIRECT, "");
+        let s = session();
+        with(|o| o.disconnect = true);
+        assert!(!accept(s), "hold-Z: not accepted");
+        begin(so::MODE_DIRECT, "");
+        let old = session();
+        begin(so::MODE_DIRECT, "");
+        assert!(!accept(old), "an older session: not accepted");
+        let s = session();
+        assert!(accept(s));
+        assert!(with(|o| o.accepted && !o.cancel));
+        // accepted first: a held B now goes on to the match and sets no cancel
+        assert_eq!(exit_of(2, false, false, with(|o| o.accepted)), Exit::Go);
+    }
+
+    /// Round 3: a held B after both lock-ins (accepted) cancelled the select while the session, past the lock-in,
+    /// never read the cancel: LOCKED stayed set. Once accepted the match goes on; before it, the old choices.
+    #[test]
+    fn back_held_after_both_locked_in_goes_on_to_the_match() {
+        assert_eq!(exit_of(2, false, false, true), Exit::Go);
+        assert_eq!(exit_of(2, true, false, true), Exit::Go);
+        assert_eq!(exit_of(0, true, false, true), Exit::Go);
+        assert_eq!(exit_of(2, false, false, false), Exit::Cancel);
+        assert_eq!(exit_of(2, true, false, false), Exit::Cancel);
+        assert_eq!(exit_of(0, true, false, false), Exit::Sss);
+        assert_eq!(exit_of(0, true, true, false), Exit::Go);
+        assert_eq!(exit_of(1, false, false, false), Exit::Go);
+    }
+
+    /// The shared state holds its text inline (no heap buffer a rollback load could rewind): longer text is cut at a
+    /// character boundary, and the cell is one block off the image whatever the number of uses.
+    #[test]
+    fn shared_text_is_inline_and_cut_on_a_boundary() {
+        let _g = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut t: Text<4> = "ABCDE".into();
+        assert_eq!(t.as_str(), "ABCD");
+        t.set("A\u{FF03}B"); // 'A' + a 3-byte character: 4 bytes fit
+        assert_eq!(t.as_str(), "A\u{FF03}");
+        t.set("AB\u{FF03}"); // the 3-byte character does not fit after 2 bytes
+        assert_eq!(t.as_str(), "AB");
+        t.clear();
+        assert!(t.is_empty());
+        assert!(!core::mem::needs_drop::<Online>(), "Online owns no heap memory");
+        assert!(!core::mem::needs_drop::<(Text<64>, Text<32>)>());
+        // the cells' pointers live in the host crate (never in a snapshot), not in this crate's statics
+        assert_eq!(ONLINE.slot(), &melee_hoststate::SELECT_ONLINE as *const _);
+        assert_eq!(USER.slot(), &melee_hoststate::SELECT_USER as *const _);
+        assert_eq!(super::super::slippi_online::CODE_DONE.slot(), &melee_hoststate::DIRECT_CODE as *const _);
+        init_host_cells();
+        let p = ONLINE.cell() as *const _;
+        with(|o| o.opp_code = "CCCC#003".into());
+        assert_eq!(ONLINE.cell() as *const _, p);
+        assert_eq!(with(|o| o.opp_code), "CCCC#003".into());
+    }
+
+    #[test]
+    fn accepted_lock_in_beats_a_late_z() {
+        // locked in, Z completes after the session accepted both lock-ins: the match goes on
+        assert_eq!(connected_gate((true, true), true), Gate::Go);
+        assert_eq!(connected_gate((true, false), true), Gate::Go);
+        // a disconnect draining before any acceptance: no lock-in, no exit
+        assert_eq!(connected_gate((false, true), true), Gate::Hold);
+        assert_eq!(connected_gate((false, true), false), Gate::Hold);
+        assert_eq!(connected_gate((false, false), true), Gate::On);
+    }
+
     #[test]
     fn sound_edges() {
         // a set's next game: the select opens fresh (prev idle, not locked) and the kept link comes up: no sound
@@ -771,7 +1175,7 @@ mod tests {
         o.conn = CONN_OPPONENT_CONNECTING;
         assert_eq!(panel_lines(&o, &none)[L_STATUS + 1], "Connecting to BBBB\u{FF03}002");
         o.conn = CONN_MATCHMAKING;
-        assert_eq!(panel_lines(&o, &none)[L_PROMPT], "Press B to cancel");
+        assert_eq!(panel_lines(&o, &none)[L_PROMPT], "Press Z to cancel");
         o.conn = CONN_SUCCESS;
         let l = panel_lines(&o, &none);
         assert_eq!((l[L_PLAYING].as_str(), l[L_OPP].as_str()), ("Playing:", "BBBB\u{FF03}002"));

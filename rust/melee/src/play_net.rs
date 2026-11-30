@@ -172,6 +172,11 @@ pub struct ModesGame {
     /// `state_hash` ran and nothing has run since: the next `save` may skip the host block's write-watch scan
     /// (`Base::save_after_hash`). Cleared by everything that runs or loads the game.
     hashed: core::cell::Cell<bool>,
+    /// This game takes rollback snapshots: while it lives, host threads leave the online select's state alone
+    /// (`slippi_css::with_session`). Made in `new`, before the first snapshot. It is the LAST field on purpose: fields
+    /// drop in declaration order, so on a plain drop it goes after `base` (the snapshots); `into_engine` drops the
+    /// base itself first. Keep it last (`live_guard_drops_last`).
+    _live: melee_modes::tu::slippi_css::RollbackLive,
 }
 
 /// Slippi online state a [`ModesGame`] keeps per session frame (on the system heap: never rolled back).
@@ -262,7 +267,7 @@ impl ModesGame {
     pub fn new(e: Engine) -> Self {
         // the snapshot base is captured at the match's first frames: its copy buffers are made ahead (helper thread)
         melee_engine::snapshot::prewarm();
-        ModesGame { f0: e.frames, e, base: RefCell::new(None), raw: None, held: None, detach: Detacher::default(), slippi: None, show_next: false, shown_resim: 0, hashed: Default::default() }
+        ModesGame { f0: e.frames, _live: melee_modes::tu::slippi_css::rollback_live(), e, base: RefCell::new(None), raw: None, held: None, detach: Detacher::default(), slippi: None, show_next: false, shown_resim: 0, hashed: Default::default() }
     }
     fn with_base<R>(&self, f: impl FnOnce(&Base) -> R) -> R {
         if self.base.borrow().is_none() {
@@ -2658,5 +2663,20 @@ mod cpu_seat_tests {
         let back = HostRules::from_scene(&melee_net::app::scene::parse_scene(&format!("{base}{}", r.encode())).unwrap()).unwrap();
         assert_eq!(back.cpus, vec![(20, 9), (12, 3)]);
         assert!(back.describe().contains("CPUs ck 20 level 9 + ck 12 level 3"));
+    }
+}
+
+#[cfg(test)]
+mod live_guard_tests {
+    /// Round 3 review: `ModesGame`'s rollback guard must drop after its snapshot base on every path. Fields drop in
+    /// declaration order, so the guard is declared last; this keeps a later field from going in after it unseen.
+    #[test]
+    fn live_guard_drops_last() {
+        let src = include_str!("play_net.rs");
+        let at = src.find("pub struct ModesGame {").expect("the struct");
+        let body = &src[at..at + src[at..].find("\n}\n").expect("its end")];
+        let last = body.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with("//")).last().unwrap();
+        assert!(last.starts_with("_live:"), "the RollbackLive guard is ModesGame's last field (found {last:?})");
+        assert!(body.find("base:").unwrap() < body.find("_live:").unwrap());
     }
 }

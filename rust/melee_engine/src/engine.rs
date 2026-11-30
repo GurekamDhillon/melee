@@ -240,7 +240,16 @@ impl Engine {
             // takes the view hooks (view.rs): the session's aspect, never the window's.
             if (!RENDER || melee_runtime::tu::gobj_native::HEADLESS_RENDER) && !PLAY_VIEW && crate::view::sim_view().is_none() {
                 if std::env::var_os("MELEE_ENGINE_NO_WIDE").is_none() {
-                    let aspect: f32 = 1920.0f32 / 1080.0f32;
+                    // `MELEE_ENGINE_WIDE_ASPECT=W:H` (or a float): another window shape for this fixed scale, for the
+                    // window-shape audit's A/B runs (logic must not read it; notes/regress-set.md "aspect audit").
+                    let aspect: f32 = std::env::var("MELEE_ENGINE_WIDE_ASPECT")
+                        .ok()
+                        .and_then(|v| match v.split_once(':') {
+                            Some((w, h)) => Some(w.trim().parse::<f32>().ok()? / h.trim().parse::<f32>().ok()?),
+                            None => v.trim().parse::<f32>().ok(),
+                        })
+                        .filter(|a| a.is_finite() && *a > 0.0)
+                        .unwrap_or(1920.0f32 / 1080.0f32);
                     let scale: f32 = aspect * (60.0f32 / 73.0f32);
                     melee_runtime::tu::cobj::ext::hook::View_ProjectionScaleBits = Some(WIDE_SCALE_BITS_FN);
                     WIDE_SCALE_BITS = scale.to_bits() as i32;

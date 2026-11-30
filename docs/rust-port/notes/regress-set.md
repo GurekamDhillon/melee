@@ -157,3 +157,29 @@ disagreeing from 2618 was not needed.
 Full regression sweep (1,593 rows, fast build, `hard_desync_sweep.sh` JOBS 2) against a d38b88ed3 baseline (status,
 first_divergence, first_hard): 1,579 the same, 14 better, 0 worse. The 14: the three rows above (diverged/hard -> match)
 and 11 pre-3.0 Gang-Steals Stadium games (tier 2, `old`), diverged -> match. 1,378 -> 1,392 match.
+
+### Aspect audit: no other logic reads a window-dependent camera value (2026-11-29, port/aspectaudit)
+After psfloor, every game-crate caller of a window-dependent camera value was reviewed: lbVector_WorldToScreen,
+Camera_ProjectToScreen / 80030BBC / CD8 / CFC, Camera_800307D0, HSD_CObjGetAspect / GetPerspective / GetLeft / Right /
+Top / Bottom, View_AspectBits, View_ProjectionScaleBits and direct `perspective.aspect` reads. The list, each with its
+verdict, is `tools/rust-port/viewlogic_allow.tsv`; `tools/rust-port/viewlogic_lint.py` (run by gate.sh) fails on a new
+(file, fn, api) that is not in it. Logic sites already run at the authored aspect: Camera_LogicToScreen (a view_auto-off
+copy: the fighters' off-screen flag x221F_b0, their screen position x2188, so off-screen damage through
+ifMagnify_802FC998 / ftSlippi_IsOffscreen), Camera_LogicBounds (Kongo Jungle, Dream Land 64, Onett spawns),
+grStadium_801D32D0 (psfloor). Everything else is presentation (magnifier bubbles and arrow, name tags, shadows, bg
+flash, Fountain reflection, HRC target camera, text canvases), a menu scene (results, trophies, kit frontend) or audio
+panning (Camera_800307D0). No other stage reads the camera's projection: Big Blue, Onett, Fourside, Mute City, Poke
+Floats, Corneria, Venom, Kongo and Brinstar only use the camera's transform, subjects and quakes.
+
+Shape test: `MELEE_ENGINE_WIDE_ASPECT=W:H` (new, engine.rs) sets the fixed window shape that slpcheck's view hook
+scales the cameras by (default 16:9, the C recordings'); `MELEE_ENGINE_NO_WIDE=1` gives 4:3 (scale 1, the console's).
+Each row ran at 4:3, 16:9 and 21:9 with `--nhv1-out` and `--slippi-checksum-out`; any differing frame is this bug class.
+Positive control: with grStadium_801D32D0's fix taken out, 7 of the 10 Stadium rows differ between 4:3 and 16:9 (first
+NHV1 frames 725-11063) and the three rec1128 Stadium rows go back to their hard desyncs at 16:9 while 4:3 matches.
+With the fix, all of them are identical at the three shapes.
+Rows: 40 picked (every regress row on Big Blue, Onett, Fourside, Mute City, Poke Floats, Corneria, Venom, Kongo,
+Kongo 64 and Brinstar; 10 Stadium rows; Dream Land, Fountain, FD, BF; yoshi9-ness9_fd_items), then the start of the
+whole regress set (64 more rows, ext) before the run was stopped for memory: all identical at 4:3, 16:9 and 21:9.
+**yoshi9-ness9_fd_items** diverges at 10600 at all three shapes with the same state: its recording-only 1% offscreen
+tick is not this bug class (the off-screen flag is Camera_LogicToScreen's, at the authored aspect).
+Full regression sweep (1,593 rows, fast build, JOBS 2) against the 1f6a41680 baseline: 1,593 the same, 0 worse.

@@ -1,0 +1,57 @@
+# viewlogic_lint.py allow list: path, enclosing fn, api, verdict, reason (port/aspectaudit, notes/regress-set.md)
+melee_items/src/tu/cobj.rs	HSD_CObjGetLeft	perspective.aspect	impl	the frustum getters
+melee_items/src/tu/cobj.rs	HSD_CObjGetRight	perspective.aspect	impl	the frustum getters
+melee_items/src/tu/toy.rs	_Toy_80308F04	HSD_CObjGetBottom	menu	Trophy Gallery / Lottery 3D viewer zoom; no match simulation
+melee_items/src/tu/toy.rs	_Toy_80308F04	HSD_CObjGetLeft	menu	Trophy Gallery / Lottery 3D viewer zoom; no match simulation
+melee_items/src/tu/toy.rs	_Toy_80308F04	HSD_CObjGetRight	menu	Trophy Gallery / Lottery 3D viewer zoom; no match simulation
+melee_items/src/tu/toy.rs	_Toy_80308F04	HSD_CObjGetTop	menu	Trophy Gallery / Lottery 3D viewer zoom; no match simulation
+melee_items/src/tu/toy.rs	_Toy_80309404	HSD_CObjGetBottom	menu	Trophy Gallery / Lottery 3D viewer zoom; no match simulation
+melee_items/src/tu/toy.rs	_Toy_80309404	HSD_CObjGetLeft	menu	Trophy Gallery / Lottery 3D viewer zoom; no match simulation
+melee_items/src/tu/toy.rs	_Toy_80309404	HSD_CObjGetRight	menu	Trophy Gallery / Lottery 3D viewer zoom; no match simulation
+melee_items/src/tu/toy.rs	_Toy_80309404	HSD_CObjGetTop	menu	Trophy Gallery / Lottery 3D viewer zoom; no match simulation
+melee_items/src/tu/toy.rs	_Toy_8030B530	HSD_CObjGetBottom	menu	Trophy Gallery / Lottery 3D viewer zoom; no match simulation
+melee_items/src/tu/toy.rs	_Toy_8030B530	HSD_CObjGetLeft	menu	Trophy Gallery / Lottery 3D viewer zoom; no match simulation
+melee_items/src/tu/toy.rs	_Toy_8030B530	HSD_CObjGetRight	menu	Trophy Gallery / Lottery 3D viewer zoom; no match simulation
+melee_items/src/tu/toy.rs	_Toy_8030B530	HSD_CObjGetTop	menu	Trophy Gallery / Lottery 3D viewer zoom; no match simulation
+melee_items/src/tu/toy.rs	_Toy_8030E110	HSD_CObjGetBottom	menu	Trophy Gallery / Lottery 3D viewer zoom; no match simulation
+melee_items/src/tu/toy.rs	_Toy_8030E110	HSD_CObjGetLeft	menu	Trophy Gallery / Lottery 3D viewer zoom; no match simulation
+melee_items/src/tu/toy.rs	_Toy_8030E110	HSD_CObjGetRight	menu	Trophy Gallery / Lottery 3D viewer zoom; no match simulation
+melee_items/src/tu/toy.rs	_Toy_8030E110	HSD_CObjGetTop	menu	Trophy Gallery / Lottery 3D viewer zoom; no match simulation
+melee_modes/src/tu/adapt.rs	lbVector_WorldToScreen__35d0d5	lbVector_WorldToScreen	impl	forwarder for gmresult
+melee_modes/src/tu/gmfrontend.rs	fe_canvas_width	View_AspectBits	menu	kit frontend canvas width (layout)
+melee_modes/src/tu/gmresult.rs	fn_801749B8	lbVector_WorldToScreen	menu	results screen stats clip (render callback)
+melee_runtime/src/tu/cobj.rs	HSD_CObjEraseScreen	perspective.aspect	render	projection matrix / erase / split-screen setup for drawing
+melee_runtime/src/tu/cobj.rs	HSD_CObjUpdateView	View_ProjectionScaleBits	impl	the Hor+ auto view itself
+melee_runtime/src/tu/cobj.rs	makeProjectionMtx	perspective.aspect	render	projection matrix / erase / split-screen setup for drawing
+melee_runtime/src/tu/cobj.rs	setupBottomHalfCamera	perspective.aspect	render	projection matrix / erase / split-screen setup for drawing
+melee_runtime/src/tu/cobj.rs	setupTopHalfCamera	perspective.aspect	render	projection matrix / erase / split-screen setup for drawing
+melee_runtime/src/tu/cobj_world.rs	HSD_CObjGetAspect	perspective.aspect	impl	the getters
+melee_runtime/src/tu/cobj_world.rs	HSD_CObjGetAuthoredAspect	HSD_CObjGetAspect	impl	the getters
+melee_runtime/src/tu/cobj_world.rs	HSD_CObjGetPerspective	perspective.aspect	impl	the getters
+melee_runtime/src/tu/lbaudio_ax.rs	fn_800251EC	Camera_800307D0	audio	sound panning (Camera_800307D0, not hashed)
+melee_runtime/src/tu/lbbgflash.rs	bgflash_position	HSD_CObjGetAspect	render	background flash quad width
+melee_runtime/src/tu/lbrefract.rs	lbRefract_8002247C	perspective.aspect	render	refraction texture matrix
+melee_runtime/src/tu/lbshadow.rs	lbShadow_8000F214	HSD_CObjGetBottom	render	shadow projection
+melee_runtime/src/tu/lbshadow.rs	lbShadow_8000F214	HSD_CObjGetLeft	render	shadow projection
+melee_runtime/src/tu/lbshadow.rs	lbShadow_8000F214	HSD_CObjGetRight	render	shadow projection
+melee_runtime/src/tu/lbshadow.rs	lbShadow_8000F214	HSD_CObjGetTop	render	shadow projection
+melee_runtime/src/tu/lbvector.rs	lbVector_WorldToScreen	perspective.aspect	impl	lbVector_WorldToScreen itself
+melee_runtime/src/tu/shadow.rs	drawBackgroundRect	HSD_CObjGetBottom	render	shadow texture
+melee_runtime/src/tu/shadow.rs	drawBackgroundRect	HSD_CObjGetLeft	render	shadow texture
+melee_runtime/src/tu/shadow.rs	drawBackgroundRect	HSD_CObjGetRight	render	shadow texture
+melee_runtime/src/tu/shadow.rs	drawBackgroundRect	HSD_CObjGetTop	render	shadow texture
+melee_runtime/src/tu/shadow.rs	makeMatrix	perspective.aspect	render	shadow texture
+melee_runtime/src/tu/sislib.rs	sislib_WideCamera	View_AspectBits	render	wide text canvas
+melee_world/src/tu/camera.rs	Camera_80030BBC	Camera_ProjectToScreen	render	main-CObj test; only callers are ifMagnify render (VisualOffscreen, arrow)
+melee_world/src/tu/camera.rs	Camera_80030CD8	Camera_80030BBC	render	no caller on PC (retail: ftLib_UpdateScreenVisibility, replaced by ftLib_UpdateLogicOffCamera)
+melee_world/src/tu/camera.rs	Camera_80030CFC	Camera_80030BBC	render	no caller on PC (retail: ftLib_UpdateScreenVisibility)
+melee_world/src/tu/camera.rs	Camera_Bounds	HSD_CObjGetAspect	authored	logic=0 branch only (Camera_800307D0: audio); logic=1 (Camera_LogicBounds: Kongo, Dream Land 64, Onett) uses the authored aspect
+melee_world/src/tu/camera.rs	Camera_LogicToScreen	Camera_ProjectToScreen	authored	view_auto-off copy at the authored aspect: offscreen flag x221F_b0, x2188, offscreen damage
+melee_world/src/tu/camera.rs	Camera_ProjectToScreen	lbVector_WorldToScreen	impl	projects through the CObj it is given
+melee_world/src/tu/grhomerun.rs	fn_8021EB10	HSD_CObjGetPerspective	render	Home-Run Contest target camera copies the main view for drawing
+melee_world/src/tu/grizumi.rs	grIzumi_801CCEA0	perspective.aspect	render	Fountain of Dreams reflection texture matrix (its CObj copy takes the authored aspect)
+melee_world/src/tu/grpstadium.rs	grStadium_801D32D0	lbVector_WorldToScreen	authored	inside HSD_CObjWithAuthoredView (port/psfloor)
+melee_world/src/tu/ifmagnify.rs	ifMagnify_802FB8C0	Camera_80030BBC	render	magnifier arrow direction
+melee_world/src/tu/ifmagnify.rs	ifMagnify_ViewAspect	View_AspectBits	render	magnifier arrow direction
+melee_world/src/tu/ifmagnify.rs	ifMagnify_VisualOffscreen	Camera_80030BBC	render	which bubbles to draw (render pass); logic reads ifMagnify_LogicOffscreen
+melee_world/src/tu/ifnametag.rs	fn_802FCC44	lbVector_WorldToScreen	render	name tag HUD placement over the widened view; no logic reads it back

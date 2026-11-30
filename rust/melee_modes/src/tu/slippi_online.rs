@@ -163,7 +163,8 @@ static CODE_STATE: AtomicI32 = AtomicI32::new(0);
 static mut CODE: [u8; CODE_MAX] = [0; CODE_MAX];
 static mut CODE_LEN: usize = 0;
 /// The confirmed code (Direct's search target), once.
-static CODE_DONE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+/// (Host-read, off the image, no heap: `slippi_css::HostCell`.)
+pub(super) static CODE_DONE: super::slippi_css::HostCell<Option<super::slippi_css::Text<32>>> = super::slippi_css::HostCell::new(|| None);
 /// Hero's name field holds 8 characters (tag, '#', digits).
 pub const CODE_MAX: usize = 8;
 
@@ -175,7 +176,7 @@ pub fn code_entry_active() -> bool {
 }
 /// The connect code typed for Direct (the host takes it with the pick).
 pub fn take_direct_code() -> Option<String> {
-    CODE_DONE.lock().ok()?.take()
+    CODE_DONE.with(|d| d.take()).map(|t| t.to_string())
 }
 
 unsafe fn open_code_entry(gp: *mut HSD_GObj) {
@@ -287,9 +288,7 @@ unsafe fn code_leave(confirmed: bool) {
     if confirmed {
         let code = String::from_utf8_lossy(&CODE[..CODE_LEN]).into_owned();
         eprintln!("online menu: Direct: connect code {code} confirmed");
-        if let Ok(mut d) = CODE_DONE.lock() {
-            *d = Some(code);
-        }
+        CODE_DONE.with(|d| *d = Some(code.as_str().into()));
         PICK.store(MODE_DIRECT, Ordering::Relaxed);
         mn_804A04F0.entering_menu = 1;
         super::slippi_css::begin(MODE_DIRECT, &String::from_utf8_lossy(&CODE[..CODE_LEN]));

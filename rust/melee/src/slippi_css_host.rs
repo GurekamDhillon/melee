@@ -107,7 +107,7 @@ fn search(args: Vec<String>, mode: i32) {
             eprintln!("online css: session: {e}");
             sc::with(|o| {
                 o.conn = sc::CONN_ERROR;
-                o.error = e;
+                o.error = e.into();
             });
         }
     });
@@ -132,7 +132,7 @@ pub fn start_rematch() -> Option<i32> {
     let kept = f.get(8).filter(|l| !l.is_empty()).map(|l| l.to_string());
     sc::begin(mode, "");
     sc::with(|o| {
-        o.opp_code = opp.clone();
+        o.opp_code = opp.as_str().into();
         o.winner = winner;
         o.game = game;
         o.conn = sc::CONN_OPPONENT_CONNECTING;
@@ -156,7 +156,7 @@ pub fn start_rematch() -> Option<i32> {
             p.opp_code = opp;
             match &kept {
                 Some(spec) => {
-                    sc::with(|o| o.opp_code = p.opp_code.clone());
+                    sc::with(|o| o.opp_code = p.opp_code.as_str().into());
                     let t = take_kept(spec, &p, port)?;
                     lock_in(t.cl, &p, port, max_s).map(|_| ())
                 }
@@ -180,7 +180,7 @@ pub fn start_rematch() -> Option<i32> {
             }
             sc::with(|o| {
                 o.conn = sc::CONN_ERROR;
-                o.error = e;
+                o.error = e.into();
             });
         }
     });
@@ -281,7 +281,7 @@ fn link(p: &crate::slippi_np::Paired, port: u16, max_s: u64) -> Result<bool, Str
     eprintln!("online css: session: paired with {}, local player {}, decider {}", if p.opp_code.is_empty() { "?" } else { &p.opp_code }, p.local_port, p.decider);
     sc::with(|o| {
         o.conn = sc::CONN_OPPONENT_CONNECTING;
-        o.opp_code = p.opp_code.clone();
+        o.opp_code = p.opp_code.as_str().into();
     });
     // the search's STUN socket on this port (Hero's): closed now, its NAT mapping stays for the link
     crate::slippi_np::release_port();

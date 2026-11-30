@@ -63,10 +63,12 @@ pub fn wants_inprocess() -> bool {
 pub fn attach_inprocess() {
     INPROC_LINES.with(|v| v.clear());
     INPROC_DONE.store(false, std::sync::atomic::Ordering::SeqCst);
-    if let Some(k) = KEEPER.lock().unwrap().as_ref() {
-        INPROC_ON.store(true, std::sync::atomic::Ordering::SeqCst);
-        let _ = k.tx.send(Cmd::InProcess);
-    }
+    KEEPER.with(|g| {
+        if let Some(k) = g.as_ref() {
+            INPROC_ON.store(true, std::sync::atomic::Ordering::SeqCst);
+            let _ = k.tx.send(Cmd::InProcess);
+        }
+    });
 }
 
 /// An in-process match is reporting to a kept room (play_net's `room_report` sends its lines here).
@@ -91,7 +93,10 @@ struct Keeper {
     thread: std::thread::JoinHandle<()>,
 }
 
-static KEEPER: Mutex<Option<Keeper>> = Mutex::new(None);
+/// Host state (system heap, `SysStatic`): the room is kept through an in-process match, whose rollback loads rewind
+/// this crate's statics; a plain `Mutex<Option<Keeper>>` taken or set meanwhile (a late search's close or start)
+/// would get an old `Sender` / `JoinHandle` header back and drop it twice.
+static KEEPER: melee_engine::arena::SysStatic<Option<Keeper>> = melee_engine::arena::SysStatic::new(|| None);
 
 fn log(s: &str) {
     eprintln!("yougame room: {s}");
@@ -102,24 +107,26 @@ pub fn start(j: yr::Joined, opener: yr::WsOpener, mode: i32, relay: Option<Relay
     close(); // a room from an earlier search
     let (tx, rx) = mpsc::channel();
     let thread = std::thread::Builder::new().name("yougame-room".into()).spawn(move || run(j, opener, mode, relay, rx)).expect("room thread");
-    *KEEPER.lock().unwrap() = Some(Keeper { tx, thread });
+    KEEPER.with(|g| *g = Some(Keeper { tx, thread }));
 }
 
 /// A room is being kept.
 pub fn active() -> bool {
-    KEEPER.lock().unwrap().as_ref().is_some_and(|k| !k.thread.is_finished())
+    KEEPER.with(|g| g.as_ref().is_some_and(|k| !k.thread.is_finished()))
 }
 
 /// The match runs in `child`, reporting to `report`.
 pub fn attach(child: std::process::Child, report: PathBuf) {
-    if let Some(k) = KEEPER.lock().unwrap().as_ref() {
-        let _ = k.tx.send(Cmd::Child(child, report));
-    }
+    KEEPER.with(|g| {
+        if let Some(k) = g.as_ref() {
+            let _ = k.tx.send(Cmd::Child(child, report));
+        }
+    });
 }
 
 /// Leave the room now (the select was cancelled or failed).
 pub fn close() {
-    if let Some(k) = KEEPER.lock().unwrap().take() {
+    if let Some(k) = KEEPER.with(|g| g.take()) {
         let _ = k.tx.send(Cmd::Close);
         let _ = k.thread.join();
     }
@@ -131,7 +138,7 @@ pub fn finish() -> Option<i32> {
     // an in-process match still on when the window closed: it is over now, and no next game follows
     match_done();
     NEXT_GAME.store(false, std::sync::atomic::Ordering::SeqCst);
-    let k = KEEPER.lock().unwrap().take()?;
+    let k = KEEPER.with(|g| g.take())?;
     let _ = k.tx.send(Cmd::Finish);
     let _ = k.thread.join();
     CHILD_CODE.lock().unwrap().take()

@@ -48,10 +48,10 @@ pub struct Online {
     pub mode: i32,
     pub conn: u8,
     /// Direct: the code searched for.
-    pub search_code: String,
+    pub search_code: Text<32>,
     /// The opponent's code once matchmaking answered.
-    pub opp_code: String,
-    pub error: String,
+    pub opp_code: Text<32>,
+    pub error: Text<256>,
     pub local_ready: bool,
     pub remote_ready: bool,
     /// The screen's lock-in: the fighter (external id) and colour, for the session to send (Slippi's B5).
@@ -88,12 +88,118 @@ pub struct Online {
     pub left_sound: bool,
 }
 
-pub static ONLINE: std::sync::Mutex<Online> = std::sync::Mutex::new(Online {
+/// Text kept inline, with no heap buffer: the select's shared state ([`Online`], [`USER`]) is written by host threads
+/// (the session, the window) and must never own heap memory a rollback load could rewind (see [`HostCell`]). Longer
+/// text is cut at a character boundary.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Text<const N: usize> {
+    len: u16,
+    b: [u8; N],
+}
+impl<const N: usize> Text<N> {
+    pub const fn new() -> Self {
+        Text { len: 0, b: [0; N] }
+    }
+    pub fn set(&mut self, s: &str) {
+        let mut n = s.len().min(N);
+        while !s.is_char_boundary(n) {
+            n -= 1;
+        }
+        self.b[..n].copy_from_slice(&s.as_bytes()[..n]);
+        self.len = n as u16;
+    }
+    pub fn as_str(&self) -> &str {
+        // only ever set from a &str, cut at a char boundary
+        core::str::from_utf8(&self.b[..self.len as usize]).unwrap_or("")
+    }
+    pub fn clear(&mut self) {
+        self.len = 0;
+    }
+}
+impl<const N: usize> Default for Text<N> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl<const N: usize> core::ops::Deref for Text<N> {
+    type Target = str;
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+impl<const N: usize> From<&str> for Text<N> {
+    fn from(s: &str) -> Self {
+        let mut t = Self::new();
+        t.set(s);
+        t
+    }
+}
+impl<const N: usize> From<String> for Text<N> {
+    fn from(s: String) -> Self {
+        Self::from(s.as_str())
+    }
+}
+impl<const N: usize> core::fmt::Debug for Text<N> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        core::fmt::Debug::fmt(self.as_str(), f)
+    }
+}
+impl<const N: usize> core::fmt::Display for Text<N> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// A host-shared value kept off the executable's image: the static holds only a pointer, set once (by
+/// [`init_host_cells`] at process start, before any match), to a `Mutex<T>` in a block of its own. Why: this crate's
+/// statics are game state, and a rollback load rewinds every byte of them (`melee_engine::snapmask`); a plain
+/// `static X: Mutex<T>` that a host thread writes during a match (a late session thread) would be rewound under it:
+/// any heap header in `T` back to a freed buffer (a double free), and the lock word back to "held" if a snapshot met
+/// the lock taken (a hang at the next use). Rewinding the pointer gives the same pointer back. `T` holds no heap
+/// memory (its text is [`Text`]), so where the block's own allocation happened does not matter either.
+/// (`melee_engine::arena::SysStatic` is the host crates' form of this; this crate cannot depend on the engine.)
+pub struct HostCell<T: 'static> {
+    p: core::sync::atomic::AtomicPtr<std::sync::Mutex<T>>,
+    init: fn() -> T,
+}
+impl<T: 'static> HostCell<T> {
+    pub const fn new(init: fn() -> T) -> Self {
+        HostCell { p: core::sync::atomic::AtomicPtr::new(core::ptr::null_mut()), init }
+    }
+    pub(super) fn cell(&self) -> &'static std::sync::Mutex<T> {
+        let p = self.p.load(Ordering::Acquire);
+        if !p.is_null() {
+            return unsafe { &*p };
+        }
+        let b = std::boxed::Box::into_raw(std::boxed::Box::new(std::sync::Mutex::new((self.init)())));
+        match self.p.compare_exchange(core::ptr::null_mut(), b, Ordering::AcqRel, Ordering::Acquire) {
+            Ok(_) => unsafe { &*b },
+            Err(other) => {
+                drop(unsafe { std::boxed::Box::from_raw(b) });
+                unsafe { &*other }
+            }
+        }
+    }
+    pub fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
+        let mut g = self.cell().lock().unwrap_or_else(|e| e.into_inner());
+        f(&mut g)
+    }
+}
+
+/// At process start (the host's `main`, before the first match): the select's shared state is made now, off the
+/// image, so no rollback base can ever hold its pointer unset.
+pub fn init_host_cells() {
+    ONLINE.cell();
+    USER.cell();
+    super::slippi_online::CODE_DONE.cell();
+}
+
+pub static ONLINE: HostCell<Online> = HostCell::new(|| Online {
     mode: -1,
     conn: CONN_IDLE,
-    search_code: String::new(),
-    opp_code: String::new(),
-    error: String::new(),
+    search_code: Text::new(),
+    opp_code: Text::new(),
+    error: Text::new(),
     local_ready: false,
     remote_ready: false,
     lock: None,
@@ -114,16 +220,13 @@ pub static ONLINE: std::sync::Mutex<Online> = std::sync::Mutex::new(Online {
 });
 
 pub fn with<R>(f: impl FnOnce(&mut Online) -> R) -> R {
-    match ONLINE.lock() {
-        Ok(mut g) => f(&mut g),
-        Err(p) => f(&mut p.into_inner()),
-    }
+    ONLINE.with(f)
 }
 
 /// A new session for `mode` (the host calls it when it starts searching).
 pub fn begin(mode: i32, search_code: &str) {
     with(|o| {
-        *o = Online { mode, conn: CONN_INITIALIZING, search_code: search_code.to_string(), ..Default::default() };
+        *o = Online { mode, conn: CONN_INITIALIZING, search_code: search_code.into(), ..Default::default() };
     });
 }
 
@@ -145,7 +248,7 @@ pub fn go_idle_with(f: impl FnOnce(&mut Online)) {
 /// The select opens idle (Hero `MU_SLP_MM_IDLE`): no search until Start with a fighter chosen.
 pub fn wait_start(mode: i32, search_code: &str) {
     with(|o| {
-        *o = Online { mode, conn: CONN_IDLE, search_code: search_code.to_string(), ..Default::default() };
+        *o = Online { mode, conn: CONN_IDLE, search_code: search_code.into(), ..Default::default() };
     });
     eprintln!("online css: idle; Start with a fighter chosen searches");
 }
@@ -437,14 +540,13 @@ static mut SHOWN: [String; LINES] = [const { String::new() }; LINES];
 
 /// The signed-in player (Hero `mu_slippi_user_name` / `mu_slippi_user_code`): the name and connect code of the login
 /// the session searches with. Shown on the select, never written to the log.
-static USER: std::sync::Mutex<(String, String)> = std::sync::Mutex::new((String::new(), String::new()));
+/// (Off the image, no heap: [`HostCell`].)
+static USER: HostCell<(Text<64>, Text<32>)> = HostCell::new(|| (Text::new(), Text::new()));
 pub fn set_user(name: &str, code: &str) {
-    if let Ok(mut u) = USER.lock() {
-        *u = (name.to_string(), code.to_string());
-    }
+    USER.with(|u| *u = (name.into(), code.into()));
 }
 pub fn user() -> (String, String) {
-    USER.lock().map(|u| u.clone()).unwrap_or_default()
+    USER.with(|u| (u.0.to_string(), u.1.to_string()))
 }
 
 /// Printable ASCII only, at most `n` characters (the SIS font has no glyphs for the rest, and a line has a fixed room).
@@ -740,6 +842,27 @@ unsafe fn text_think() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The shared state holds its text inline (no heap buffer a rollback load could rewind): longer text is cut at a
+    /// character boundary, and the cell is one block off the image whatever the number of uses.
+    #[test]
+    fn shared_text_is_inline_and_cut_on_a_boundary() {
+        let mut t: Text<4> = "ABCDE".into();
+        assert_eq!(t.as_str(), "ABCD");
+        t.set("A\u{FF03}B"); // 'A' + a 3-byte character: 4 bytes fit
+        assert_eq!(t.as_str(), "A\u{FF03}");
+        t.set("AB\u{FF03}"); // the 3-byte character does not fit after 2 bytes
+        assert_eq!(t.as_str(), "AB");
+        t.clear();
+        assert!(t.is_empty());
+        assert!(!core::mem::needs_drop::<Online>(), "Online owns no heap memory");
+        assert!(!core::mem::needs_drop::<(Text<64>, Text<32>)>());
+        init_host_cells();
+        let p = ONLINE.cell() as *const _;
+        with(|o| o.opp_code = "CCCC#003".into());
+        assert_eq!(ONLINE.cell() as *const _, p);
+        assert_eq!(with(|o| o.opp_code), "CCCC#003".into());
+    }
 
     #[test]
     fn sound_edges() {

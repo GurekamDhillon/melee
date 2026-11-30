@@ -175,11 +175,14 @@ struct PortHold {
     thread: std::thread::JoinHandle<()>,
 }
 
-static HOLD: std::sync::Mutex<Option<PortHold>> = std::sync::Mutex::new(None);
+/// The search's hold. Host state (system heap, `SysStatic`): a plain `Mutex<Option<PortHold>>` static sits in a game
+/// crate's image, which a rollback load rewinds; a hold taken or let go while a match's snapshots are alive (a late
+/// search thread) would get an old `Arc` / `JoinHandle` header back, and its next drop would free it twice.
+static HOLD: melee_engine::arena::SysStatic<Option<PortHold>> = melee_engine::arena::SysStatic::new(|| None);
 
 /// Close the netplay port the search held (no-op when none); the netplay client binds it next.
 pub fn release_port() {
-    let h = HOLD.lock().ok().and_then(|mut g| g.take());
+    let h = HOLD.with(|g| g.take());
     if let Some(h) = h {
         h.stop.store(true, std::sync::atomic::Ordering::SeqCst);
         let _ = h.thread.join();
@@ -250,9 +253,7 @@ fn stun_and_hold(bind_ip: u32, port: u16, servers: &[std::net::SocketAddr], stop
         }
         drop(sock);
     });
-    if let Ok(mut g) = HOLD.lock() {
-        *g = Some(PortHold { stop, thread });
-    }
+    HOLD.with(|g| *g = Some(PortHold { stop, thread }));
     (a, nat.to_string())
 }
 

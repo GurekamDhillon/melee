@@ -732,7 +732,7 @@ impl RetailPlay {
                 self.ui_status(1, &format!("online select: the match could not start: {e}"));
                 melee_modes::tu::slippi_css::with(|o| {
                     o.conn = melee_modes::tu::slippi_css::CONN_ERROR;
-                    o.error = e;
+                    o.error = e.into();
                 });
             }
         }

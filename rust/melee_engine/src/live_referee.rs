@@ -2645,17 +2645,23 @@ unsafe fn pool_of(a: u32) -> Option<(*mut melee_types::HSD_ObjAllocData, &'stati
 /// it on a warm pool: pop / push the free list, used / free / peak. Every byte it changes (the pool record, a freed
 /// object's link word) goes into the undo journal, so the Rust run starts from the same pool and takes the same object.
 /// An empty pool is topped up natively first (as objalloc.c does); a limit flag set is not checkable.
+/// Objects an empty pool is topped up by in a check (pool_callee).
+const POOL_TOPUP: u32 = 256;
+
 unsafe fn pool_callee(s: &mut St, name: &str, cpu: &mut Cpu) -> Result<(), String> {
     use core::ptr::{read_unaligned, write_unaligned};
     let (d, rec) = pool_of(cpu.gpr[3]).ok_or_else(|| format!("{name}: pool {:08X} has no native pool", cpu.gpr[3]))?;
     if (*d).num_limit_flag() != 0 || (*d).heap_limit_flag() != 0 {
         return Err(format!("{name}: pool {:08X} has a limit", cpu.gpr[3]));
     }
-    // an empty pool: objalloc.c's own path (HSD_ObjAlloc -> HSD_ObjAllocAddFree(data, 1)) runs natively first and stays
-    // (not journaled): the Rust run then finds that one free object and takes it, where it would have added it itself.
-    // Without it the stage inits (the AObjs of grAnime_801C7C1C at frame -1) were not checkable ("pool is empty")
+    // an empty pool: objalloc.c's own top-up (HSD_ObjAllocAddFree) runs natively first and stays (not journaled), for a
+    // batch of POOL_TOPUP objects: every pop of the check then comes off one free list, which the undo restores whole, and
+    // the Rust run takes the same objects in the same order (one AddFree(1) per empty pop: the undo kept only the first
+    // block, and the Rust run's own top-ups carved others). The native pool keeps the spare entries (objalloc.rs
+    // HSD_ObjAllocTopUp does the same for the render pools). Without it the stage inits (grAnime_801C7C1C's AObjs at
+    // frame -1) were not checkable ("pool is empty")
     if name == "HSD_ObjAlloc" && ((*d).free == 0 || (*d).freehead.is_null()) {
-        melee_runtime::tu::objalloc::HSD_ObjAllocAddFree(d, 1);
+        melee_runtime::tu::objalloc::HSD_ObjAllocAddFree(d, POOL_TOPUP);
     }
     let n = core::mem::size_of::<melee_types::HSD_ObjAllocData>();
     let mut old: Vec<(usize, u8, u32)> = (0..n).map(|k| (d as usize + k, *(d as *const u8).add(k), cpu.gpr[3] + k as u32)).collect();

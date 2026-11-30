@@ -254,6 +254,10 @@ fn run(args: &[String]) -> Result<(), String> {
     let found = match found {
         Err(e) if e == "Cancelled" => {
             eprintln!("online css: session: search cancelled");
+            if sc::with(|o| o.disconnect) {
+                // Z on the select (Slippi's cleanup): the select stays up, idle; Start searches again
+                sc::go_idle();
+            }
             return Ok(());
         }
         r => r?,
@@ -276,6 +280,9 @@ fn run(args: &[String]) -> Result<(), String> {
 fn link(p: &crate::slippi_np::Paired, port: u16, max_s: u64) -> Result<bool, String> {
     if sc::with(|o| o.cancel) {
         eprintln!("online css: session: cancelled after matchmaking");
+        if sc::with(|o| o.disconnect) {
+            sc::go_idle();
+        }
         return Ok(false);
     }
     eprintln!("online css: session: paired with {}, local player {}, decider {}", if p.opp_code.is_empty() { "?" } else { &p.opp_code }, p.local_port, p.decider);

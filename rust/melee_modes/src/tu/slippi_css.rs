@@ -336,6 +336,27 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
         }
         return trigger & !START;
     }
+    if trigger & Z != 0 && matches!(conn, CONN_INITIALIZING | CONN_MATCHMAKING | CONN_OPPONENT_CONNECTING | CONN_ERROR) {
+        // HandleInputsOnCSS (Hero `mu_slippi_css_inputs`): a Z press while searching, connecting or on an error runs
+        // the cleanup and the select stays up, idle ("Press Z to cancel" / "Press Z to clear error"); B still leaves
+        // for the online menu. An error's session is over: idle at once. A live one drops its search or link and goes
+        // idle itself (the host's `disconnect` path, as hold Z's).
+        if conn == CONN_ERROR {
+            eprintln!("online css: Z: error cleared");
+            go_idle();
+        } else {
+            let first = with(|o| {
+                let first = !o.disconnect;
+                o.cancel = true;
+                o.disconnect = true;
+                first
+            });
+            if first {
+                eprintln!("online css: Z: cancelling (connection {conn})");
+            }
+        }
+        return trigger & !START;
+    }
     if conn != CONN_SUCCESS {
         return trigger & !START;
     }
@@ -556,7 +577,7 @@ pub fn panel_lines(o: &Online, user: &(String, String)) -> [String; LINES] {
         for (i, w) in wrap_error(&o.error).into_iter().enumerate() {
             l[L_ERR + i] = w;
         }
-        l[L_PROMPT] = "Press B to go back".into();
+        l[L_PROMPT] = "Press Z to clear error".into();
     } else {
         // Hero's text_think steps: the fighter, then the search or lock-in, then the wait on the opponent, each
         // with its spinner (wait while it is pending, done once it is)
@@ -603,7 +624,7 @@ pub fn panel_lines(o: &Online, user: &(String, String)) -> [String; LINES] {
         }
         l[L_PROMPT] = match o.conn {
             CONN_SUCCESS => "Hold Z to disconnect".into(),
-            CONN_INITIALIZING | CONN_MATCHMAKING | CONN_OPPONENT_CONNECTING => "Press B to cancel".into(),
+            CONN_INITIALIZING | CONN_MATCHMAKING | CONN_OPPONENT_CONNECTING => "Press Z to cancel".into(),
             _ => String::new(),
         };
     }
@@ -770,7 +791,7 @@ mod tests {
         o.conn = CONN_OPPONENT_CONNECTING;
         assert_eq!(panel_lines(&o, &none)[L_STATUS + 1], "Connecting to BBBB\u{FF03}002");
         o.conn = CONN_MATCHMAKING;
-        assert_eq!(panel_lines(&o, &none)[L_PROMPT], "Press B to cancel");
+        assert_eq!(panel_lines(&o, &none)[L_PROMPT], "Press Z to cancel");
         o.conn = CONN_SUCCESS;
         let l = panel_lines(&o, &none);
         assert_eq!((l[L_PLAYING].as_str(), l[L_OPP].as_str()), ("Playing:", "BBBB\u{FF03}002"));

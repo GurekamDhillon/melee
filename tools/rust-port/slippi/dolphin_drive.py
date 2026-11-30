@@ -236,7 +236,10 @@ def in_game(s):
 
 def play(d, a):
     to_mode(d, 1 if a.mode == "unranked" else 2)
-    x, y = CSS[a.play] if a.play in CSS else map(float, a.play.split(","))
+    # Sheik has no icon: Slippi's online CSS (Online/Menus/CSS/InitSheikSelector.s, FN_SZThink) shows an "S"/"Z"
+    # button under Zelda's card once Zelda is picked; A with the hand inside it toggles the selection to 0x13
+    sheik = a.play == "sheik"
+    x, y = CSS["zelda" if sheik else a.play] if (sheik or a.play in CSS) else map(float, a.play.split(","))
     for game in range(1, a.games + 1):
         if game > 1:
             # Slippi online: after a game the CSS comes back (unranked: idle, the fighter kept); START searches again
@@ -249,6 +252,11 @@ def play(d, a):
             d.tap("A", after=20)
             if not d.poll()[4] & 0xFF:
                 raise SystemExit(f"drive: no character under the hand at {a.play}")
+            if sheik:
+                # the S button's bounds: x -16.28..-13.73, y -20.23..-18.45 (TPO_BOUNDS_BUTTON_S_TOP/HEIGHT/LEFT/RIGHT)
+                css_goto(d, -15.0, -19.35, n - 2, n - 1, tol=0.5)
+                d.tap("A", after=20)
+                log("sheik: toggled the Zelda/Sheik selector")
         if a.mode == "unranked":
             # START: lock in and search (no code entry)
             d.tap("START", after=30)

@@ -3,7 +3,7 @@
 """Pad scripts (MELEE_PAD_SCRIPT) that take our build from its main menu to the Unranked online select, put the CSS
 hand on one character and lock in, for dolphin_peer.sh. No OS input: these are the engine's own scripted pads.
 
-    python -I dolphin_peer_pads.py CHAR OUTDIR     -> OUTDIR/pads_g1.txt (boot -> Unranked -> pick -> Start)
+    python -I dolphin_peer_pads.py CHAR OUTDIR [--direct] -> pads_g1.txt (boot -> Unranked or Direct -> pick -> Start)
                                                       OUTDIR/pads_gn.txt (a set's next select: Start locks in again)
 
 The hand starts at (-31, -21.5) on our online select and moves 1.24 units a frame at full deflection on either axis
@@ -45,16 +45,24 @@ def css_table():
 
 
 def main():
-    if len(sys.argv) != 3:
+    direct = "--direct" in sys.argv
+    args = [a for a in sys.argv[1:] if a != "--direct"]
+    if len(args) != 2:
         raise SystemExit(__doc__)
-    name, out = sys.argv[1], sys.argv[2]
+    name, out = args
+    nav = NAV.rstrip("\n")
+    if direct:
+        # Direct is one row below Unranked (tools/rust-port/menus/slippi_online_css.txt): one more down before its A
+        old = "60 0000 0 0\n60 0000 0 0\n2 0100 0 0\n"
+        assert nav.count(old) == 1
+        nav = nav.replace(old, "60 0000 0 0\n60 0000 0 0\n6 0000 0 -100\n20 0000 0 0\n2 0100 0 0\n").replace("-> Unranked", "-> Direct")
     css = css_table()
     if name not in css:
         raise SystemExit(f"dolphin_peer_pads: unknown character {name} (one of {' '.join(sorted(css))})")
     tx, ty = css[name]
     nx = round((tx - START[0]) / SPEED)
     ny = round((ty - START[1]) / SPEED)
-    lines = [NAV.rstrip("\n"), f"# {name}: hand to {tx},{ty}"]
+    lines = [nav, f"# {name}: hand to {tx},{ty}"]
     if nx:
         lines.append(f"{abs(nx)} 0000 {100 if nx > 0 else -100} 0")
         lines.append("6 0000 0 0")

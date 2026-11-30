@@ -537,6 +537,8 @@ fn main() -> ExitCode {
 }
 fn main_inner() -> ExitCode {
     crate::desynccap::install_hook();
+    // the Slippi select's search, for this process only (its children get it only when they are the Slippi select's)
+    crate::slippi_css_host::capture_inherited();
     // Packaging: `melee --write-snapmask` writes MELEE_SNAP_CHECK's host-only span list beside the exe from its PDB
     // (snapmask.rs), so a packaged exe carries the mask without shipping the PDB. Nothing else runs.
     if std::env::args().nth(1).as_deref() == Some("--write-snapmask") {

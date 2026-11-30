@@ -45,8 +45,20 @@ static LAST: melee_engine::arena::SysStatic<Option<(Vec<String>, i32)>> = melee_
 /// after an Unranked game, `browser.rs` `slippi_relaunch_select`): `mode`, then the arguments, unit-separated.
 pub const LAST_ENV: &str = "MELEE_SLIPPI_LAST_SEARCH";
 const SEP: char = '\u{1f}';
+/// The value for a Slippi select or match child (`browser.rs`): this process's search, else the one it was started
+/// with. Never set in this process's own environment, so other children (replays, the LAB, any other relaunch) do not
+/// get it (Nov 29 review).
 pub fn last_search_env() -> Option<String> {
-    LAST.with(|l| l.as_ref().map(|(a, m)| encode_last(a, *m)))
+    LAST.with(|l| l.as_ref().map(|(a, m)| encode_last(a, *m))).or_else(|| INHERITED.with(|i| i.clone()))
+}
+/// `LAST_ENV` as this process was started with it, taken out of the environment at start (`capture_inherited`).
+static INHERITED: melee_engine::arena::SysStatic<Option<String>> = melee_engine::arena::SysStatic::new(|| None);
+/// At process start: keep `LAST_ENV` for this process and drop it from the environment its children inherit.
+pub fn capture_inherited() {
+    if let Some(v) = std::env::var(LAST_ENV).ok().filter(|v| !v.is_empty()) {
+        INHERITED.with(|i| *i = Some(v));
+    }
+    std::env::remove_var(LAST_ENV);
 }
 fn encode_last(args: &[String], mode: i32) -> String {
     std::iter::once(mode.to_string()).chain(args.iter().cloned()).collect::<Vec<_>>().join(&SEP.to_string())
@@ -61,14 +73,13 @@ fn decode_last(v: &str) -> Option<(Vec<String>, i32)> {
 /// opponent leaving) searches again as the first process's would (Nov 29 review: "no search to repeat"). The variable
 /// stays set: the processes this one starts (the match, the select after it) inherit it.
 fn adopt_last_search() {
-    let Some(v) = std::env::var(LAST_ENV).ok().filter(|v| !v.is_empty()) else { return };
-    if let Some(last) = decode_last(&v) {
-        LAST.with(|l| {
-            if l.is_none() {
-                eprintln!("online css: session: the search to repeat came with this process ({} mode {})", LAST_ENV, last.1);
-                *l = Some(last);
-            }
-        });
+    let Some(v) = INHERITED.with(|i| i.clone()) else { return };
+    let Some(last) = decode_last(&v) else { return };
+    if LAST.with(|l| l.is_none()) {
+        eprintln!("online css: session: the search to repeat came with this process ({} mode {})", LAST_ENV, last.1);
+        // the signed-in player's name and code on the panel, as the first select showed them (start's set_user_from)
+        set_user_from(&last.0);
+        LAST.with(|l| *l = Some(last));
     }
 }
 
@@ -96,8 +107,6 @@ pub fn start(args: Vec<String>, mode: i32) {
         return;
     }
     LAST.with(|l| *l = Some((args.clone(), mode)));
-    // inherited by a match process and the select it relaunches (`MELEE_SLIPPI_INPROCESS=0`), see adopt_last_search
-    std::env::set_var(LAST_ENV, encode_last(&args, mode));
     set_user_from(&args);
     sc::wait_start(mode, &arg(&args, "--slippi-search").unwrap_or_default());
     HANDOFF.with(|h| *h = None);

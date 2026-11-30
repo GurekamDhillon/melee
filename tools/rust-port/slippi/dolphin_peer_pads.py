@@ -68,13 +68,20 @@ def main():
         lines.append("6 0000 0 0")
     if ny:
         lines.append(f"{abs(ny)} 0000 0 {100 if ny > 0 else -100}")
-    lines += ["10 0000 0 0", "2 0100 0 0", "30 0000 0 0", "2 1000 0 0", "30000 0000 0 0"]
+    lines += ["10 0000 0 0", "2 0100 0 0", "30 0000 0 0"]
+    # Direct: the session's first game goes to the stage select for slot 0, later ones for the loser
+    # (slippi_css.rs; Slippi's rule). Start once a second until that select opens (the winner's first Start locks in
+    # and its select never opens), then seek Dream Land and pick it, as tools/rust-port/menus/slippi_set_a_g1.txt does
+    sss = ["until 9 1000 2 60", "30 0000 0 0"]
+    sss += ["seek 28 100 0 1 12 360", "seek 28 -100 0 1 12 720", "seek 28 0 100 3 30 30"] * 8
+    sss += ["10 0000 0 0", "3 0100 0 0", "until 8", "30000 0000 0 0"]
+    lines += sss if direct else ["2 1000 0 0", "30000 0000 0 0"]
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "pads_g1.txt"), "w", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
     with open(os.path.join(out, "pads_gn.txt"), "w", newline="\n") as f:
         f.write("# dolphin_peer_pads.py: a set's next select (the fighter is kept): wait for it, Start locks in\n"
-                "until 8\n90 0000 0 0\n2 1000 0 0\n30000 0000 0 0\n")
+                "until 8\n90 0000 0 0\n" + ("\n".join(sss) if direct else "2 1000 0 0\n30000 0000 0 0") + "\n")
 
 
 if __name__ == "__main__":

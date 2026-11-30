@@ -495,7 +495,8 @@ pub unsafe extern "C" fn grLast_8021AAB0(gobj: *mut HSD_GObj) {
         // TARGET_PC: Slippi online wraps the backdrop think in a save / restore of the RNG seed
         let fd_seed = *ext::HSD_RandSeedPtr;
         // Slippi "Frozen Stages" (Frozen All/Core/2.asm @ 8021AAE4): the backdrop think is skipped, FD holds still
-        if !melee_core::codes::on(melee_core::codes::FROZEN_STAGES) {
+        // (and the older online set's 04 nop of the same call, armed from the replay's list: STAGE_FD_NO_BACKDROP)
+        if !melee_core::codes::on(melee_core::codes::FROZEN_STAGES) && !melee_core::codes::slippi_stage_on(melee_core::codes::STAGE_FD_NO_BACKDROP) {
             grLast_8021B2E8(gobj);
         }
         if ext::Slippi_Codes() == 2 {

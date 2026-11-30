@@ -2036,13 +2036,26 @@ unsafe fn legacy_neutral_spawn(slot: i32) {
     ext::Player_SetFacingDirection(slot, facing);
 }
 
+/// fn_8016E2BC's per-match player init, a stand-in callee of the referee's fn_8016E2BC check (live_referee.rs
+/// STANDINS: the slot loop's Neutral Spawn insert is what that check compares, not the allocator set-up).
+unsafe fn fn_8016E2BC_player_init() {
+    melee_core::referee_standin!(Player_80036DA4, [], fn_8016E2BC_player_init());
+    ext::Player_80036DA4();
+}
+
+/// fn_8016E2BC's fighter creation for `slot` (Player_80031AD0), a stand-in callee of the referee's check (as above).
+unsafe fn fn_8016E2BC_create(slot: i32) {
+    melee_core::referee_standin!(Player_80031AD0, [I(slot)], fn_8016E2BC_create(slot));
+    ext::Player_80031AD0(slot);
+}
+
 pub unsafe fn fn_8016E2BC() {
     melee_core::ct!("fn_8016E2BC");
     melee_core::referee_native!(fn_8016E2BC, [], v, fn_8016E2BC()); // referee: entry hook (gen_entry_hooks.py)
     let mut sp24: Vec3 = core::mem::zeroed();
     let mut sp18: Vec3 = core::mem::zeroed();
 
-    ext::Player_80036DA4();
+    fn_8016E2BC_player_init();
     let var_r0 = controller.state.is_singleplayer == 1;
     if var_r0 {
         getSpawnPoint(0, &mut sp24);
@@ -2059,7 +2072,7 @@ pub unsafe fn fn_8016E2BC() {
         let b = ext::Player_GetTeam(0);
         let d = ext::Player_GetPlayerSlotType(0);
         ext::Player_SetUnk45(0, ext::fn_80160840(ext::gm_80160854(a as u8, b as u8, single_is_teams as u8, d as u8) as u8) as i32);
-        ext::Player_80031AD0(0);
+        fn_8016E2BC_create(0);
         if controller.state.fighters[0].x4.x0.x4_b4() != 0 {
             ext::lbAudioAx_800237A8(0x41F4E, 0x7F, 0x40);
         }
@@ -2151,7 +2164,7 @@ pub unsafe fn fn_8016E2BC() {
                 let b = ext::Player_GetTeam(i);
                 let d = ext::Player_GetPlayerSlotType(i);
                 ext::Player_SetUnk45(i, ext::fn_80160840(ext::gm_80160854(a as u8, b as u8, is_teams as u8, d as u8) as u8) as i32);
-                ext::Player_80031AD0(i);
+                fn_8016E2BC_create(i);
                 if (*tmp).state.fighters[i as usize].x4.x0.x4_b4() != 0 {
                     ext::lbAudioAx_800237A8(0x41F4E, 0x7F, 0x40);
                 }

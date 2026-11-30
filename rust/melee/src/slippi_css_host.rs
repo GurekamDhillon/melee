@@ -170,11 +170,11 @@ pub fn start_rematch() -> Option<i32> {
                 // Unranked or Direct set otherwise, ssbm-asm VSSceneDecide); this side is
                 // told and back on the idle select with the fighter kept. No search until the player presses Start.
                 eprintln!("online css: rematch: the opponent left; back on the idle select, no search");
-                let chosen = sc::with(|o| o.chosen);
-                sc::go_idle();
-                sc::with(|o| {
+                sc::go_idle_with(|o| {
                     o.error = "Your opponent disconnected".into();
-                    o.chosen = chosen;
+                    // a real leave: the disconnect sound, once. A drop the select saw connected sounds on its own
+                    // edge (connected -> idle, text_think); this one covers a link already closed on the way back.
+                    o.left_sound = true;
                 });
                 return;
             }

@@ -83,6 +83,9 @@ pub struct Online {
     pub start_locks: bool,
     /// A fighter is chosen on the select (the vanilla flag; Hero `*char_chosen`), for the panel's first line.
     pub chosen: bool,
+    /// The opponent was found gone as the select came back for the set's next game (the kept link already closed):
+    /// the panel plays the disconnect sound once, as a drop seen on the select does (`text_think`).
+    pub left_sound: bool,
 }
 
 pub static ONLINE: std::sync::Mutex<Online> = std::sync::Mutex::new(Online {
@@ -107,6 +110,7 @@ pub static ONLINE: std::sync::Mutex<Online> = std::sync::Mutex::new(Online {
     search_again: false,
     start_locks: false,
     chosen: false,
+    left_sound: false,
 });
 
 pub fn with<R>(f: impl FnOnce(&mut Online) -> R) -> R {
@@ -125,9 +129,15 @@ pub fn begin(mode: i32, search_code: &str) {
 
 /// The link is closed after a hold-Z disconnect: the select stays up, idle (Hero `MU_SLP_MM_IDLE`), the fighter kept.
 pub fn go_idle() {
+    go_idle_with(|_| {});
+}
+
+/// `go_idle`, with `f` applied to the idle state under the same lock (the panel never sees the one without the other).
+pub fn go_idle_with(f: impl FnOnce(&mut Online)) {
     with(|o| {
-        let keep = (o.mode, o.search_code.clone());
-        *o = Online { mode: keep.0, conn: CONN_IDLE, search_code: keep.1, ..Default::default() };
+        let keep = (o.mode, o.search_code.clone(), o.chosen);
+        *o = Online { mode: keep.0, conn: CONN_IDLE, search_code: keep.1, chosen: keep.2, ..Default::default() };
+        f(o);
     });
     eprintln!("online css: idle (disconnected); Start searches again");
 }
@@ -255,6 +265,12 @@ unsafe extern "C" fn css_prep(state: *mut GameModeState) {
     ON_CSS.store(true, Ordering::Relaxed);
     TEXT = core::ptr::null_mut();
     SHOWN = [const { String::new() }; LINES];
+    // Slippi's SceneLoadCSS zeroes the CSS data table on every load (Hero: `memset(&dt, 0, ...)`), the previous
+    // lock-in and connection states with it: the sound edges start fresh. Kept from the last select (locked in,
+    // connected), a set's next game played the "back" sound on entry (Nov 29: every rematch).
+    PREV_LOCK = false;
+    PREV_CONN = CONN_IDLE;
+    FRAME = 0;
     eprintln!("online css: entered ({})", so::mode_name(with(|o| o.mode)));
 }
 
@@ -535,7 +551,7 @@ pub fn panel_lines(o: &Online, user: &(String, String)) -> [String; LINES] {
     } else {
         "opponent".into()
     };
-    l[L_HEADER] = if o.conn == CONN_ERROR { "Error".into() } else { format!("Slippi {}", so::mode_name(o.mode)) };
+    l[L_HEADER] = if o.conn == CONN_ERROR { "Error".into() } else { format!("{} Mode", so::mode_name(o.mode)) /* LoadCSSText's header */ };
     if o.conn == CONN_ERROR {
         for (i, w) in wrap_error(&o.error).into_iter().enumerate() {
             l[L_ERR + i] = w;
@@ -606,7 +622,8 @@ pub fn panel_lines(o: &Online, user: &(String, String)) -> [String; LINES] {
     if !name.is_empty() || !code.is_empty() {
         l[L_USER] = "User".into();
         l[L_USER + 1] = printable(name, 31);
-        if !code.is_empty() {
+        // LoadCSSText's user display: the connect code in Direct only (the code is what the opponent types there)
+        if !code.is_empty() && o.mode == so::MODE_DIRECT {
             l[L_USER + 2] = "Connect Code".into();
             l[L_USER + 3] = code_text(code, 10);
         }
@@ -614,17 +631,29 @@ pub fn panel_lines(o: &Online, user: &(String, String)) -> [String; LINES] {
     l
 }
 
+/// The panel's sound for a frame's edges (pure, tested): `Some(0)` "back", `Some(3)` "error" (HandleInputsOnCSS).
+pub fn sound_edge(prev_lock: bool, lock: bool, prev_conn: u8, conn: u8, left: bool) -> Option<i32> {
+    if prev_lock && !lock {
+        Some(0)
+    } else if prev_conn != CONN_ERROR && conn == CONN_ERROR {
+        Some(3)
+    } else if (prev_conn == CONN_SUCCESS && conn != CONN_SUCCESS) || left {
+        Some(0)
+    } else {
+        None
+    }
+}
+
 unsafe fn text_think() {
     use melee_runtime::tu::hsd_3A64 as sis;
     let u = user();
-    let (mut lines, lock, conn) = with(|o| (panel_lines(o, &u), o.lock.is_some(), o.conn));
-    // Hero's sounds: lock-in lost -> "back" (0); any -> error -> "error" (3); connected -> any -> "back"
-    if PREV_LOCK && !lock {
-        super::mnmain::ext::lbAudioAx_80024030(0);
-    } else if PREV_CONN != CONN_ERROR && conn == CONN_ERROR {
-        super::mnmain::ext::lbAudioAx_80024030(3);
-    } else if PREV_CONN == CONN_SUCCESS && conn != CONN_SUCCESS {
-        super::mnmain::ext::lbAudioAx_80024030(0);
+    let (mut lines, lock, conn, left) = with(|o| (panel_lines(o, &u), o.lock.is_some(), o.conn, core::mem::take(&mut o.left_sound)));
+    // Hero's sounds: lock-in lost -> "back" (0); any -> error -> "error" (3); connected -> any -> "back"; and the
+    // opponent found gone on a set's way back (the connected -> idle drop this select did not see itself)
+    let sfx = sound_edge(PREV_LOCK, lock, PREV_CONN, conn, left);
+    if let Some(id) = sfx {
+        super::mnmain::ext::lbAudioAx_80024030(id);
+        eprintln!("online css: panel: sound {id} (connection {PREV_CONN} -> {conn}, lock-in {PREV_LOCK} -> {lock})");
     }
     if PREV_CONN != conn {
         eprintln!("online css: panel: connection {PREV_CONN} -> {conn}");
@@ -713,6 +742,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn sound_edges() {
+        // a set's next game: the select opens fresh (prev idle, not locked) and the kept link comes up: no sound
+        assert_eq!(sound_edge(false, false, CONN_IDLE, CONN_OPPONENT_CONNECTING, false), None);
+        assert_eq!(sound_edge(false, false, CONN_OPPONENT_CONNECTING, CONN_SUCCESS, false), None);
+        assert_eq!(sound_edge(false, false, CONN_IDLE, CONN_SUCCESS, false), None);
+        // the Nov 29 chirp: the last select's edges (locked in, connected) seen against the new one's first frame
+        assert_eq!(sound_edge(true, false, CONN_SUCCESS, CONN_OPPONENT_CONNECTING, false), Some(0));
+        // a real drop on the select, an error, a lock-in lost, and the opponent found gone on the way back
+        assert_eq!(sound_edge(false, true, CONN_SUCCESS, CONN_IDLE, false), Some(0));
+        assert_eq!(sound_edge(false, false, CONN_MATCHMAKING, CONN_ERROR, false), Some(3));
+        assert_eq!(sound_edge(true, false, CONN_SUCCESS, CONN_SUCCESS, false), Some(0));
+        assert_eq!(sound_edge(false, false, CONN_OPPONENT_CONNECTING, CONN_IDLE, true), Some(0));
+        assert_eq!(sound_edge(false, false, CONN_OPPONENT_CONNECTING, CONN_IDLE, false), None);
+    }
+
+    #[test]
     fn panel() {
         let none = (String::new(), String::new());
         let mut o = Online { mode: so::MODE_DIRECT, conn: CONN_MATCHMAKING, search_code: "BBBB#002".into(), ..Default::default() };
@@ -739,7 +784,10 @@ mod tests {
         assert_eq!(panel_lines(&o, &none)[L_STATUS + 2], "Starting the match");
         let u = Online { mode: so::MODE_UNRANKED, conn: CONN_MATCHMAKING, ..Default::default() };
         let l = panel_lines(&u, &("Name".into(), "TEST#123".into()));
-        assert_eq!((l[L_HEADER].as_str(), l[L_STATUS + 1].as_str()), ("Slippi Unranked", "Searching for opponent"));
+        assert_eq!((l[L_HEADER].as_str(), l[L_STATUS + 1].as_str()), ("Unranked Mode", "Searching for opponent"));
+        assert_eq!((l[L_USER].as_str(), l[L_USER + 1].as_str(), l[L_USER + 3].as_str()), ("User", "Name", ""));
+        let d = Online { mode: so::MODE_DIRECT, ..u.clone() };
+        let l = panel_lines(&d, &("Name".into(), "TEST#123".into()));
         assert_eq!((l[L_USER].as_str(), l[L_USER + 1].as_str(), l[L_USER + 3].as_str()), ("User", "Name", "TEST\u{FF03}123"));
         let idl = Online { mode: so::MODE_DIRECT, conn: CONN_IDLE, chosen: true, ..Default::default() };
         assert_eq!(panel_lines(&idl, &none)[L_STATUS + 1], "Press START to search");

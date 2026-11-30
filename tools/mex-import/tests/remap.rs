@@ -208,7 +208,7 @@ fn command_slots_are_console_words() {
 
 /// A pointer-table field (`UnkStageDat_x8_t.anims`, a `HSD_AnimJoint**` the decoder builds null-terminated) is padding
 /// unless the host opts in (`Layouts::ptr_tables`, the m-ex guest's default), and then a guest table of the entries'
-/// handles: retail grAnime_801C7C1C reads `x8[map].anims[set]` and indexes that array (notes/referee.md 10.14).
+/// handles: retail grAnime_801C7C1C reads `x8[map].anims[set]` and indexes that array (notes/referee.md 10.15).
 #[test]
 fn pointer_tables_map_as_handle_tables() {
     use melee_types::{HSD_AnimJoint, UnkStageDat_x8_t};

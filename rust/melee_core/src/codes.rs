@@ -349,6 +349,14 @@ pub fn set_ps_freeze_at_entry(on: bool) {
 pub const STAGE_CASTLE_WIND: u32 = 1 << 0;
 pub const STAGE_KONGO_LOG: u32 = 1 << 1;
 pub const STAGE_PS_FILES: u32 = 1 << 2;
+/// The older online set's FreezeStadium (Online/Core/PreventFileAlarms, C2 0x801D4578 at grStadium_801D4548+0x30;
+/// Ishiiruka 3.4.x, spec 3.15 to 3.18): an unconditional branch to the function's epilogue, so Pokemon Stadium never
+/// runs its transformation machine in those online games, whatever the frozen toggle says. Replay-armed only.
+pub const STAGE_PS_FREEZE_ALL: u32 = 1 << 3;
+/// The older online set's "Disable FD Background Transitions" (04 0x8021AAE4 = nop, the `bl grLast_8021B2E8` in
+/// grLast_8021AAB0; Ishiiruka up to 3.5.0): the backdrop think never runs. 3.5.1 and later wrap the call in a seed save
+/// / restore instead (`Slippi_Codes() == 2`). Replay-armed only.
+pub const STAGE_FD_NO_BACKDROP: u32 = 1 << 4;
 static SLIPPI_STAGE: AtomicU32 = AtomicU32::new(0);
 /// Set the whole [`SLIPPI_STAGE`] word (before the match boots).
 pub fn set_slippi_stage(w: u32) {

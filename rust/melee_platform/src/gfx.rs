@@ -191,6 +191,8 @@ impl Presenter {
             view_formats: vec![],
         };
         surface.configure(&renderer.device, &config);
+        // the HUD overlay's pipeline now, never lazily on the first frame with text (mid-fight)
+        renderer.prepare_overlay(config.format);
         let ai = renderer.adapter.get_info();
         crate::plog!("gw: video: present mode {:?}, frame latency {}, format {:?}, {:?} on {}", config.present_mode, config.desired_maximum_frame_latency, config.format, ai.backend, ai.name);
         // the one line that says what a player ran on (the first thing to ask for with a stutter report)
@@ -547,12 +549,11 @@ impl Presenter {
             std::time::Instant::now()
         });
         let view = tex.texture.create_view(&Default::default());
-        self.renderer.blit_to(&view, self.config.format, self.config.width, self.config.height);
         let mut hud = self.hud.as_ref().map_or(Vec::new(), |l| crate::overlay::layout(l, self.config.width, self.config.height));
         if melee_core::frameprof::overlay_on() {
             crate::overlay::profile_readout(&mut hud, self.config.width, self.config.height);
         }
-        self.renderer.overlay_to(&view, self.config.format, self.config.width, self.config.height, &hud);
+        self.renderer.blit_overlay_to(&view, self.config.format, self.config.width, self.config.height, &hud);
         tex.present();
         self.presented += 1;
         if let Some(t) = acquired {

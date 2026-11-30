@@ -478,6 +478,9 @@ pub struct Renderer {
     blit_sampler: Option<wgpu::Sampler>,
     /// The HUD overlay's flat-colour quad pipeline per target format (`overlay_to`).
     overlay_pipes: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
+    /// The overlay's one persistent vertex buffer (grown, never shrunk), the quads and target size it holds, and its vertex count.
+    overlay_vbuf: Option<(wgpu::Buffer, u64)>,
+    overlay_held: (Vec<OverlayQuad>, u32, u32),
     /// The last [`Renderer::prepare`]d frame: persistent GPU buffers, per-draw pipeline / bind group / offsets.
     /// Two prepared frames: a prepare fills the slot the last one did not, so the frame drawn last stays drawable
     /// (a skipped frame's EFB copies are rendered without clobbering it, and a new frame can be prepared at one
@@ -1798,6 +1801,8 @@ impl Renderer {
             blit: HashMap::new(),
             blit_sampler: None,
             overlay_pipes: HashMap::new(),
+            overlay_vbuf: None,
+            overlay_held: (Vec::new(), 0, 0),
             frames: Default::default(),
             fc: 0,
             pinned: (0, 0, 0, 0),
@@ -2901,6 +2906,20 @@ impl Renderer {
     /// display's), filtering is linear like the XFB scaler. The EFB keeps its 4:3 shape, centred
     /// with black bars, unless `MELEE_ASPECT=stretch` asks for the old fill.
     pub fn blit_to(&mut self, target: &wgpu::TextureView, format: wgpu::TextureFormat, tw: u32, th: u32) {
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        self.blit_record(&mut enc, target, format, tw, th);
+        self.queue.submit([enc.finish()]);
+    }
+
+    /// [`Renderer::blit_to`] then [`Renderer::overlay_to`] recorded into one encoder and submitted once (the present path).
+    pub fn blit_overlay_to(&mut self, target: &wgpu::TextureView, format: wgpu::TextureFormat, tw: u32, th: u32, quads: &[OverlayQuad]) {
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        self.blit_record(&mut enc, target, format, tw, th);
+        self.overlay_record(&mut enc, target, format, tw, th, quads);
+        self.queue.submit([enc.finish()]);
+    }
+
+    fn blit_record(&mut self, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, format: wgpu::TextureFormat, tw: u32, th: u32) {
         const BLIT_WGSL: &str = "
 @group(0) @binding(0) var efb: texture_2d<f32>;
 @group(0) @binding(1) var smp: sampler;
@@ -2985,12 +3004,11 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
         } else {
             None
         };
-        let mut enc = self.device.create_command_encoder(&Default::default());
         // gd-ui supersampling (uiremake): the UI batch into its own high-resolution target first; the window's
         // pass below blends it down over the game's picture instead of drawing the batch straight
         let ui_ss = self.ui.is_some() && {
             let band = crate::ui::band_in(self.blit_rect(tw, th));
-            self.ui_ss_record(&mut enc, format, tw.max(1), th.max(1), band)
+            self.ui_ss_record(enc, format, tw.max(1), th.max(1), band)
         };
         let (pipeline, bgl) = &self.blit[&format];
         let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -3048,7 +3066,6 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
                 }
             }
         }
-        self.queue.submit([enc.finish()]);
     }
 
 
@@ -3056,6 +3073,17 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
     /// [`Renderer::blit_to`]. The HUD overlay (fps, ping, rollbacks): it never touches the EFB, the GX state or any
     /// draw list, so the game's frames, their hashes and the EFB copies the game reads are unchanged.
     pub fn overlay_to(&mut self, target: &wgpu::TextureView, format: wgpu::TextureFormat, tw: u32, th: u32, quads: &[OverlayQuad]) {
+        if quads.is_empty() {
+            return;
+        }
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        self.overlay_record(&mut enc, target, format, tw, th, quads);
+        self.queue.submit([enc.finish()]);
+    }
+
+    /// Compile the overlay's pipeline for `format` now (swapchain creation), so the first frame with text never
+    /// pays for it in the middle of a fight. `overlay_to` still builds it on demand for any other target format.
+    pub fn prepare_overlay(&mut self, format: wgpu::TextureFormat) {
         const OVERLAY_WGSL: &str = "
 struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) c: vec4<f32> };
 @vertex fn vs_main(@location(0) p: vec2<f32>, @location(1) c: vec4<f32>) -> VsOut {
@@ -3068,9 +3096,6 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) c: vec4<f32> };
     return v.c;
 }
 ";
-        if quads.is_empty() {
-            return;
-        }
         if !self.overlay_pipes.contains_key(&format) {
             let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("HUD overlay"), source: wgpu::ShaderSource::Wgsl(OVERLAY_WGSL.into()) });
             let layout = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("HUD overlay"), bind_group_layouts: &[], push_constant_ranges: &[] });
@@ -3101,39 +3126,60 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) c: vec4<f32> };
             });
             self.overlay_pipes.insert(format, pipeline);
         }
-        // two triangles per quad, in clip space
-        let (fw, fh) = (tw.max(1) as f32, th.max(1) as f32);
-        let mut v: Vec<u8> = Vec::with_capacity(quads.len() * 6 * 12);
-        for q in quads {
-            let (x0, y0) = (q.x / fw * 2.0 - 1.0, 1.0 - q.y / fh * 2.0);
-            let (x1, y1) = ((q.x + q.w) / fw * 2.0 - 1.0, 1.0 - (q.y + q.h) / fh * 2.0);
-            for (px, py) in [(x0, y0), (x1, y0), (x1, y1), (x0, y0), (x1, y1), (x0, y1)] {
-                v.extend_from_slice(&px.to_le_bytes());
-                v.extend_from_slice(&py.to_le_bytes());
-                v.extend_from_slice(&q.c);
+        if self.overlay_vbuf.is_none() {
+            self.overlay_grow(OVERLAY_START_QUADS);
+        }
+    }
+
+    fn overlay_grow(&mut self, quads: usize) {
+        let size = (quads * 6 * 12) as u64;
+        let buf = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("HUD overlay"), size, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        self.overlay_vbuf = Some((buf, size));
+        self.overlay_held = (Vec::new(), 0, 0);
+    }
+
+    /// The overlay pass into `enc`. The quads become vertices only when they (or the target size) differ from the last
+    /// call (the text changes a few times a second); the buffer is persistent and written with `write_buffer`.
+    fn overlay_record(&mut self, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, format: wgpu::TextureFormat, tw: u32, th: u32, quads: &[OverlayQuad]) {
+        if quads.is_empty() {
+            return;
+        }
+        self.prepare_overlay(format);
+        let need = (quads.len() * 6 * 12) as u64;
+        if self.overlay_vbuf.as_ref().is_none_or(|(_, size)| *size < need) {
+            self.overlay_grow(quads.len().next_power_of_two());
+        }
+        if self.overlay_held.0 != quads || self.overlay_held.1 != tw || self.overlay_held.2 != th {
+            // two triangles per quad, in clip space
+            let (fw, fh) = (tw.max(1) as f32, th.max(1) as f32);
+            let mut v: Vec<u8> = Vec::with_capacity(quads.len() * 6 * 12);
+            for q in quads {
+                let (x0, y0) = (q.x / fw * 2.0 - 1.0, 1.0 - q.y / fh * 2.0);
+                let (x1, y1) = ((q.x + q.w) / fw * 2.0 - 1.0, 1.0 - (q.y + q.h) / fh * 2.0);
+                for (px, py) in [(x0, y0), (x1, y0), (x1, y1), (x0, y0), (x1, y1), (x0, y1)] {
+                    v.extend_from_slice(&px.to_le_bytes());
+                    v.extend_from_slice(&py.to_le_bytes());
+                    v.extend_from_slice(&q.c);
+                }
             }
+            self.queue.write_buffer(&self.overlay_vbuf.as_ref().unwrap().0, 0, &v);
+            self.overlay_held = (quads.to_vec(), tw, th);
         }
-        let buf = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("HUD overlay"), size: v.len() as u64, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        self.queue.write_buffer(&buf, 0, &v);
-        let mut enc = self.device.create_command_encoder(&Default::default());
-        {
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("HUD overlay"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            });
-            pass.set_pipeline(&self.overlay_pipes[&format]);
-            pass.set_vertex_buffer(0, buf.slice(..));
-            pass.draw(0..(quads.len() * 6) as u32, 0..1);
-        }
-        self.queue.submit([enc.finish()]);
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("HUD overlay"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+        pass.set_pipeline(&self.overlay_pipes[&format]);
+        pass.set_vertex_buffer(0, self.overlay_vbuf.as_ref().unwrap().0.slice(..need));
+        pass.draw(0..(quads.len() * 6) as u32, 0..1);
     }
 
     /// What the window shows at the EFB's size: the EFB blitted (alpha opaque) with `quads` drawn over it, read back
@@ -3186,6 +3232,9 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) c: vec4<f32> };
         }
     }
 }
+
+/// Quads the overlay's vertex buffer holds from the start (the readout is a few hundred glyph rectangles).
+const OVERLAY_START_QUADS: usize = 2048;
 
 /// One HUD overlay rectangle in target pixels (see [`Renderer::overlay_to`]).
 #[derive(Clone, Copy, Debug, PartialEq)]

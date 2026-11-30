@@ -12,8 +12,9 @@
 //! `.data*` / `.bss*` symbol classed by the crate its (v0 or legacy) mangled name names. Bytes of those sections that
 //! no symbol of a host crate covers count as game (restored), so an unnamed or unparsed object is never left out of a
 //! load. Without this mask a Linux load rewound std's thread bookkeeping (a thread that started or ended while a base
-//! was alive left a later thread start panicking in a btree assertion). The sidecar works the same way there
-//! (`melee --write-snapmask` reads the exe itself, so a stripped copy can carry it). Elsewhere `None`.
+//! was alive left a later thread start panicking in a btree assertion). A stripped exe has no `.symtab`: it needs a
+//! sidecar, written by the unstripped build for its stripped copy (`melee --write-snapmask <stripped exe>`, or
+//! `tools/rust-port/strip_snapmask.sh`), keyed by the GNU build-id both share (v2 below). Elsewhere `None`.
 
 /// Crates whose objects are host-only even though their names match the game prefix.
 const HOST_CRATES: &[&str] = &["melee_platform", "melee_audio", "melee_gx", "melee_fptrace", "melee_hoststate"];
@@ -49,13 +50,27 @@ fn game_spans_cached() -> Option<std::sync::Arc<Vec<(usize, usize)>>> {
     GAME_SPANS.with(|c| {
         c.get_or_insert_with(|| {
             let exe = std::env::current_exe().ok()?;
-            let mut g = match read_sidecar(&exe) {
-                Some(g) => g,
+            let (mut g, from) = match read_sidecar(&exe) {
+                Some(g) => (g, "the .snapmask sidecar"),
                 #[cfg(windows)]
-                None => game_spans(&std::fs::read(exe.with_extension("pdb")).ok()?)?,
+                None => (game_spans(&std::fs::read(exe.with_extension("pdb")).ok()?)?, "the PDB"),
                 #[cfg(target_os = "linux")]
-                None => game_spans_elf(&std::fs::read(&exe).ok()?)?,
+                None => match game_spans_elf(&std::fs::read(&exe).ok()?) {
+                    Some(g) => (g, "the exe's symbol table"),
+                    None => {
+                        // a stripped exe with no matching sidecar: loads restore every statics byte (std's too)
+                        eprintln!(
+                            "snapmask: no host mask: {} has no symbol table and no matching .snapmask (write one with \
+                             `<unstripped melee> --write-snapmask <this exe>`); rollback loads restore every statics byte",
+                            exe.display()
+                        );
+                        return None;
+                    }
+                },
             };
+            if std::env::var_os("MELEE_SNAP_CHECK").is_some() {
+                eprintln!("snapmask: {} game spans from {from}", g.len());
+            }
             g.sort_unstable();
             Some(std::sync::Arc::new(g))
         })
@@ -114,37 +129,144 @@ pub fn host_only(ranges: &[(usize, usize)], first: usize) -> Option<HostMask> {
 }
 
 const SIDECAR_MAGIC: &[u8; 8] = b"MSNPMSK1";
+const SIDECAR_MAGIC2: &[u8; 8] = b"MSNPMSK2";
 
-/// `<exe>.snapmask`: magic, the exe's byte length (u64 LE), then (start, end) RVA pairs (u32 LE) of game spans.
+/// `<exe>.snapmask`, v1 (Windows, or an ELF without a build-id): magic, the exe's byte length (u64 LE), then (start,
+/// end) RVA pairs (u32 LE) of game spans. v2 (Linux): magic, the build-id's length (u32 LE), the exe's GNU build-id,
+/// then the same pairs. `strip` keeps the build-id (an allocated note) and every address, so a v2 sidecar written from
+/// the unstripped exe matches its stripped copy; the length key of v1 does not survive a strip.
 fn read_sidecar(exe: &std::path::Path) -> Option<Vec<(usize, usize)>> {
     let b = std::fs::read(exe.with_extension("snapmask")).ok()?;
-    let len = std::fs::metadata(exe).ok()?.len();
-    if b.len() < 16 || &b[..8] != SIDECAR_MAGIC || u64::from_le_bytes(b[8..16].try_into().ok()?) != len {
-        return None;
-    }
+    let at = match b.get(..8)? {
+        m if m == SIDECAR_MAGIC => {
+            let len = std::fs::metadata(exe).ok()?.len();
+            (u64::from_le_bytes(b.get(8..16)?.try_into().ok()?) == len).then_some(16)?
+        }
+        m if m == SIDECAR_MAGIC2 => {
+            let n = u32_at(&b, 8)?;
+            let id = b.get(12..12 + n)?;
+            if running_build_id().as_deref() != Some(id) {
+                eprintln!("snapmask: {} belongs to another build (build-id differs); ignored", exe.with_extension("snapmask").display());
+                return None;
+            }
+            12 + n
+        }
+        _ => return None,
+    };
     let u = |o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap()) as usize;
-    Some((16..b.len() - 7).step_by(8).map(|o| (u(o), u(o + 4))).collect())
+    Some((at..b.len().saturating_sub(7)).step_by(8).map(|o| (u(o), u(o + 4))).collect())
 }
 
-/// Writes `<exe>.snapmask` from `<exe>.pdb` (Linux: from the exe's own symbol table) (the packaging step;
-/// `melee --write-snapmask`). Returns the span count.
-pub fn write_sidecar(exe: &std::path::Path) -> Result<usize, String> {
+/// Writes `<target>.snapmask` with the game spans of `src` (the running exe, which must carry its PDB on Windows or its
+/// symbol table on Linux), the packaging step `melee --write-snapmask [<target>]`. `target` is `src` itself or a
+/// stripped copy of it: on Linux both must have the same GNU build-id, which keys the sidecar. Returns the span count.
+pub fn write_sidecar(src: &std::path::Path, target: &std::path::Path) -> Result<usize, String> {
     #[cfg(not(target_os = "linux"))]
-    let game = {
-        let pdb = std::fs::read(exe.with_extension("pdb")).map_err(|e| format!("no pdb beside {}: {e}", exe.display()))?;
-        game_spans(&pdb).ok_or("pdb has no readable section contributions")?
+    let (game, key) = {
+        let pdb = std::fs::read(src.with_extension("pdb")).map_err(|e| format!("no pdb beside {}: {e}", src.display()))?;
+        let game = game_spans(&pdb).ok_or("pdb has no readable section contributions")?;
+        (game, None::<Vec<u8>>)
     };
     #[cfg(target_os = "linux")]
-    let game = game_spans_elf(&std::fs::read(exe).map_err(|e| e.to_string())?).ok_or("the exe has no symbol table (stripped?)")?;
-    let len = std::fs::metadata(exe).map_err(|e| e.to_string())?.len();
-    let mut out = SIDECAR_MAGIC.to_vec();
-    out.extend_from_slice(&len.to_le_bytes());
+    let (game, key) = {
+        let sb = std::fs::read(src).map_err(|e| format!("{}: {e}", src.display()))?;
+        let game = game_spans_elf(&sb).ok_or_else(|| format!("{} has no symbol table (stripped?)", src.display()))?;
+        let sid = elf_build_id(&sb).map(<[u8]>::to_vec);
+        let same = std::fs::canonicalize(src).ok() == std::fs::canonicalize(target).ok();
+        if !same {
+            let tb = std::fs::read(target).map_err(|e| format!("{}: {e}", target.display()))?;
+            let tid = elf_build_id(&tb);
+            if sid.is_none() || tid != sid.as_deref() {
+                return Err(format!("{} is not a copy of {} (GNU build-ids {:?} / {:?})", target.display(), src.display(), hex(tid), hex(sid.as_deref())));
+            }
+        }
+        (game, sid)
+    };
+    let mut out = Vec::new();
+    match &key {
+        Some(id) => {
+            out.extend_from_slice(SIDECAR_MAGIC2);
+            out.extend_from_slice(&(id.len() as u32).to_le_bytes());
+            out.extend_from_slice(id);
+        }
+        None => {
+            out.extend_from_slice(SIDECAR_MAGIC);
+            out.extend_from_slice(&std::fs::metadata(target).map_err(|e| e.to_string())?.len().to_le_bytes());
+        }
+    }
     for &(lo, hi) in &game {
         out.extend_from_slice(&(lo as u32).to_le_bytes());
         out.extend_from_slice(&(hi as u32).to_le_bytes());
     }
-    std::fs::write(exe.with_extension("snapmask"), out).map_err(|e| e.to_string())?;
+    std::fs::write(target.with_extension("snapmask"), out).map_err(|e| e.to_string())?;
     Ok(game.len())
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn hex(b: Option<&[u8]>) -> Option<String> {
+    b.map(|b| b.iter().map(|x| format!("{x:02x}")).collect())
+}
+
+/// The GNU build-id (NT_GNU_BUILD_ID) in a run of ELF notes whose name and descriptor are padded to `align`.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn build_id_in_notes(n: &[u8], align: usize) -> Option<&[u8]> {
+    let pad = |x: usize| x.div_ceil(align) * align;
+    let mut o = 0usize;
+    while o + 12 <= n.len() {
+        let (nsz, dsz, ty) = (u32_at(n, o)?, u32_at(n, o + 4)?, u32_at(n, o + 8)?);
+        let d = o + 12 + pad(nsz);
+        if ty == 3 && n.get(o + 12..o + 12 + nsz)? == b"GNU\0" {
+            return n.get(d..d + dsz);
+        }
+        o = d + pad(dsz);
+    }
+    None
+}
+
+/// The GNU build-id of an ELF64 LE file, from its PT_NOTE segments (strip keeps them).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn elf_build_id(p: &[u8]) -> Option<&[u8]> {
+    if p.get(..4)? != b"\x7fELF" || p.get(4) != Some(&2) || p.get(5) != Some(&1) {
+        return None;
+    }
+    let u64_ = |o: usize| -> Option<usize> { Some(u64::from_le_bytes(p.get(o..o + 8)?.try_into().ok()?) as usize) };
+    let (phoff, phent, phnum) = (u64_(0x20)?, u16_at(p, 0x36)?, u16_at(p, 0x38)?);
+    (0..phnum).find_map(|i| {
+        let h = phoff + i * phent;
+        if u32_at(p, h)? != 4 {
+            return None;
+        }
+        let (off, sz, al) = (u64_(h + 8)?, u64_(h + 0x20)?, u64_(h + 0x30)?);
+        build_id_in_notes(p.get(off..off + sz)?, if al == 8 { 8 } else { 4 })
+    })
+}
+
+/// The running main program's GNU build-id, read from its mapped PT_NOTE segments (no file read).
+#[cfg(target_os = "linux")]
+fn running_build_id() -> Option<Vec<u8>> {
+    unsafe extern "C" fn cb(info: *mut libc::dl_phdr_info, _size: usize, out: *mut core::ffi::c_void) -> i32 {
+        let info = &*info;
+        let out = &mut *(out as *mut Option<Vec<u8>>);
+        for i in 0..info.dlpi_phnum as usize {
+            let ph = &*info.dlpi_phdr.add(i);
+            if ph.p_type != libc::PT_NOTE {
+                continue;
+            }
+            let n = core::slice::from_raw_parts((info.dlpi_addr as usize + ph.p_vaddr as usize) as *const u8, ph.p_memsz as usize);
+            if let Some(id) = build_id_in_notes(n, if ph.p_align == 8 { 8 } else { 4 }) {
+                *out = Some(id.to_vec());
+                break;
+            }
+        }
+        1 // the first object is the main program
+    }
+    let mut id: Option<Vec<u8>> = None;
+    unsafe { libc::dl_iterate_phdr(Some(cb), &mut id as *mut Option<Vec<u8>> as *mut core::ffi::c_void) };
+    id
+}
+#[cfg(not(target_os = "linux"))]
+fn running_build_id() -> Option<Vec<u8>> {
+    None
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
@@ -173,6 +295,16 @@ fn image_base(ranges: &[(usize, usize)], first: usize) -> Option<usize> {
     let mut b = usize::MAX;
     unsafe { libc::dl_iterate_phdr(Some(cb), &mut b as *mut usize as *mut core::ffi::c_void) };
     (b != usize::MAX).then_some(b)
+}
+
+/// The main program's load bias on Linux (a PIE exe's base; `nm` addresses are relative to it), 0 elsewhere off
+/// Windows: MELEE_SNAP_CHECK prints differing bytes as RVAs from it.
+#[cfg(not(windows))]
+pub fn load_bias() -> usize {
+    #[cfg(target_os = "linux")]
+    return image_base(&[], 0).unwrap_or(0);
+    #[cfg(not(target_os = "linux"))]
+    0
 }
 
 /// A game crate's name (the PDB's modules and the ELF's symbols are classed alike).
@@ -343,6 +475,21 @@ mod tests {
         // the online select's host-written state (melee_hoststate) is never rewound
         assert!(!is_game_crate("melee_hoststate") && is_game_crate("melee_modes"));
     }
+
+    #[test]
+    fn build_id_notes() {
+        // an ABI-tag note, then NT_GNU_BUILD_ID with a 20-byte id
+        let mut n = Vec::new();
+        for (name, ty, desc) in [(&b"GNU\0"[..], 1u32, &[0u8; 16][..]), (&b"GNU\0"[..], 3, &[0xABu8; 20][..])] {
+            n.extend_from_slice(&(name.len() as u32).to_le_bytes());
+            n.extend_from_slice(&(desc.len() as u32).to_le_bytes());
+            n.extend_from_slice(&ty.to_le_bytes());
+            n.extend_from_slice(name);
+            n.extend_from_slice(desc);
+        }
+        assert_eq!(build_id_in_notes(&n, 4), Some(&[0xABu8; 20][..]));
+        assert_eq!(build_id_in_notes(&n[..32], 4), None);
+    }
 }
 
 fn u16_at(b: &[u8], o: usize) -> Option<usize> {
@@ -353,6 +500,7 @@ fn u32_at(b: &[u8], o: usize) -> Option<usize> {
 }
 
 /// The RVA spans (start, end) of every writable-section contribution from a game crate's object file.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 fn game_spans(p: &[u8]) -> Option<Vec<(usize, usize)>> {
     if !p.starts_with(b"Microsoft C/C++ MSF 7.00") {
         return None;

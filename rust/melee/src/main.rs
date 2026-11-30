@@ -541,10 +541,14 @@ fn main_inner() -> ExitCode {
     melee_modes::tu::slippi_css::init_host_cells();
     // the Slippi select's search, for this process only (its children get it only when they are the Slippi select's)
     crate::slippi_css_host::capture_inherited();
-    // Packaging: `melee --write-snapmask` writes MELEE_SNAP_CHECK's host-only span list beside the exe from its PDB
-    // (snapmask.rs), so a packaged exe carries the mask without shipping the PDB. Nothing else runs.
+    // Packaging: `melee --write-snapmask [<target>]` writes MELEE_SNAP_CHECK's host-only span list beside the exe (or
+    // beside <target>, a stripped copy of it) from its PDB / symbol table (snapmask.rs), so a packaged or stripped exe
+    // carries the mask without the PDB or `.symtab`. Nothing else runs.
     if std::env::args().nth(1).as_deref() == Some("--write-snapmask") {
-        let r = std::env::current_exe().map_err(|e| e.to_string()).and_then(|e| melee_engine::snapmask::write_sidecar(&e));
+        let r = std::env::current_exe().map_err(|e| e.to_string()).and_then(|e| {
+            let t = std::env::args_os().nth(2).map(std::path::PathBuf::from).unwrap_or_else(|| e.clone());
+            melee_engine::snapmask::write_sidecar(&e, &t)
+        });
         return match r {
             Ok(n) => {
                 println!("snapmask: {n} game spans written");

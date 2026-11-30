@@ -1541,7 +1541,7 @@ impl Base {
             let now = unsafe { bytes(r.addr + pi as usize * PAGE, PAGE) };
             let live: &[u8] = if bi < seen.len() { &seen[bi][..] } else { now };
             if bi < quick.len() {
-                let img = { #[cfg(windows)] { extern "system" { fn GetModuleHandleW(n: *const u16) -> usize; } unsafe { GetModuleHandleW(core::ptr::null()) } } #[cfg(not(windows))] { 0usize } };
+                let img = { #[cfg(windows)] { extern "system" { fn GetModuleHandleW(n: *const u16) -> usize; } unsafe { GetModuleHandleW(core::ptr::null()) } } #[cfg(not(windows))] { crate::snapmask::load_bias() } };
                 let at = r.addr + pi as usize * PAGE - img;
                 eprintln!("MELEE_SNAP_CHECK: at compare range {ri} page {pi} (rva {at:#x}): (offset, live, want) {:x?}", &quick[bi]);
             }
@@ -1552,7 +1552,7 @@ impl Base {
                 #[cfg(windows)]
                 let img = { extern "system" { fn GetModuleHandleW(n: *const u16) -> usize; } unsafe { GetModuleHandleW(core::ptr::null()) } };
                 #[cfg(not(windows))]
-                let img = 0usize;
+                let img = crate::snapmask::load_bias();
                 eprintln!("MELEE_SNAP_CHECK: first differing byte at rva {:#x} (image base {img:#x})", at + a - img);
                 eprintln!("MELEE_SNAP_CHECK: range {ri} page {pi}: {} bytes differ in {:#x}..={:#x} (range offset {:#x}); live {:02x?} want {:02x?}",
                     offs.len(), at + a, at + b, pi as usize * PAGE + a, &live[a..=b.min(a + 31)], &want[a..=b.min(a + 31)]);

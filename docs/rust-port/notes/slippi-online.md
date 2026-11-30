@@ -1435,3 +1435,89 @@ process handling), and `dolphin_drive.py --pipe` with the corrected CSS targets 
 **Checks.** rbstatics now also covers `thread_local!` (every crate, 43 statics reviewed); it found `gxbridge::readable`'s
 buffer growing in the game arena from the render pass, fixed (SysScope). The regression sweep over regress.tsv (1,593
 replays, JOBS 2): all 1,593 rows identical to a new baseline from rust-port dc3312a76 (`_build/agents/baseline-rows-dc3312a76.csv`; 1,392 match, 201 diverged, the same as baseline-rows-1f6a41680). Evidence: `_build/dolphinpeer/matrix-1130/<stage>/<cell>/` (summary.txt per set, results.tsv per stage, retro-txstale.txt).
+
+### 19.6 Linux: a stripped exe's snapmask, and the character x loss matrix against Linux Slippi Dolphin (2026-11-30, port/dolphinpeer)
+
+**The `.snapmask` for a stripped exe.** Section 19.5 said a stripped Linux exe could carry a `.snapmask`. It could not:
+the v1 sidecar is keyed on the exe's byte length, which `strip` changes (77,158,976 -> 52,131,056 bytes here). And
+`--write-snapmask` read the symbols from the exe itself, so the stripped copy could not write one either. Without a mask a Linux
+exe compares *and restores* every statics page, std's thread bookkeeping included (snapmask.rs: the btree panic of
+90c6af7f0). So this is a correctness issue for rollback loads, not only for MELEE_SNAP_CHECK. What changed:
+- *v2 sidecar* (`MSNPMSK2`): magic, the build-id's length (u32), the exe's GNU build-id (`.note.gnu.build-id`: an
+  allocated note, which strip keeps, as it keeps every address), then the same (start, end) RVA span pairs as v1. On load
+  the engine reads the running image's build-id from its mapped PT_NOTE (`dl_iterate_phdr`, no file read) and
+  ignores a sidecar from another build, with a log line. v1 (the length key) is still read, and Windows still
+  writes it (`package.sh` is unchanged).
+- *`melee --write-snapmask [<target>]`*: the running (unstripped) exe's `.symtab` spans go to `<target>.snapmask`.
+  If the target's build-id differs from the source's, it refuses (a different build gets no wrong mask). With no target it writes beside
+  itself, as before, but on Linux as v2, so a later `strip` in place keeps it valid.
+- *`tools/rust-port/strip_snapmask.sh <exe> [<out>]`*: `strip --strip-all -o out`, then `exe --write-snapmask out`.
+  The default out is `<exe>-stripped`, not `<exe>.stripped`: `Path::with_extension` would name that one's sidecar
+  `melee.snapmask` and collide with the original's.
+- The engine logs where its mask came from (`snapmask: N game spans from the .snapmask sidecar / the exe's symbol
+  table`). A stripped exe with no matching sidecar always prints `snapmask: no host mask: ...` (not only under
+  MELEE_SNAP_CHECK). On Linux the mismatch line now prints its RVA relative to the PIE load bias (`image base 0x0` and an
+  absolute address before), so `nm <unstripped exe>` names the field directly.
+
+Test (fast build, `synctest --depth 4 --scenario pad_falcon_fox_fd --frames 1801`, `MELEE_SNAP_CHECK=1`):
+
+| exe | mask source | mask | checks | result |
+|---|---|---|---|---|
+| unstripped | `.symtab` | 879 of 3532 pages host-only, 12 mixed, 37 game spans | 3599 (70.45 M pages) | 0 mismatches |
+| stripped + sidecar | `.snapmask` (v2) | identical | 3599 (70.46 M pages) | 0 mismatches |
+| stripped, no sidecar | none (warning) | every page | 3599 (73.61 M pages) | 0 mismatches here (single-threaded synctest; host noise needs other threads) |
+| stripped + sidecar, `MELEE_SNAP_CHECK_POKE=1` | `.snapmask` | identical | 5 | fails at rva 0x31c3080 = `melee_engine::snapshot::CHECK_POKE` |
+| unstripped, `MELEE_SNAP_CHECK_POKE=1` | `.symtab` | identical | 5 | fails at the same rva |
+
+**The matrix.** Our side ran the *stripped* exe with its sidecar (fast profile, `--features real-net`, rust-port d44565476
+plus this change), against the local-test Slippi Dolphin of section 16 (`~/melee_out/deciderharness/dolphin-build`,
+built Nov 22 by `build_dolphin_linux.sh`; its patches have not changed since). The runner is
+`tools/rust-port/slippi/np_dolphin_cells_linux.sh` (cells `ENGCHAR:DOLCHAR:LOSS:DECIDER[:LAG]`, one
+`np_dolphin_pair_linux.sh` set per cell under the laptop's game slots). The summary is `np_dolphin_cells_summary.py`. Isolation
+is the pair script's own: a private `unshare -rn` user+network namespace whose only interface is loopback (no root, no tc).
+Loss is the mock relay's in-process `--loss-pct`, each datagram dropped independently in both directions. The relay
+delay was 120 ms one-way (below for why), with no jitter, stage 0x20, 3600 frames, and `MELEE_SNAP_CHECK=1` on every save and load.
+The deciders alternate. Dolphin's driver and our padgen use per-cell seeds; the drivers' B presses roll Peach/Luigi/G&W's seed bits.
+
+| engine (port) vs Dolphin | loss | decider | frames compared, all equal | desyncs (soft/hard) | snap-check mismatches | rollbacks (max depth, resim frames) | seed-bit frames | dropped / datagrams | black |
+|---|---|---|---|---|---|---|---|---|---|
+| Peach vs Luigi | 1 % | engine | 3,020 | 0 / 0 | 0 of 3,936 checks | 246 (4, 336) | 63 | 155 / 15,304 | 0 |
+| Luigi vs G&W | 1 % | Dolphin | 3,033 | 0 / 0 | 0 of 4,237 | 447 (4, 635) | 120 | 153 / 14,978 | 0 |
+| G&W vs Peach | 1 % | engine | 2,952 | 0 / 0 | 0 of 4,043 | 296 (4, 443) | 68 | 154 / 15,139 | 0 |
+| Fox vs ICs | 1 % | Dolphin | 1,830 (stocks out) | 0 / 0 | 0 of 2,533 | 171 (7, 229) | 0 | 98 / 9,684 | 0 |
+| ICs vs Marth | 1 % | engine | 3,077 | 0 / 0 | 0 of 3,911 | 248 (3, 294) | 0 | 156 / 15,372 | 0 |
+| Marth vs Fox | 1 % | Dolphin | 3,066 | 0 / 0 | 0 of 4,547 | 571 (7, 910) | 0 | 155 / 15,292 | 0 |
+| Peach vs Luigi | 2 % | Dolphin | 2,454 (stocks out) | 0 / 0 | 0 of 4,006 | 520 (7, 928) | 70 | 251 / 12,851 | 0 |
+| Luigi vs G&W | 2 % | engine | 3,004 | 0 / 0 | 0 of 4,877 | 608 (7, 1,259) | 93 | 308 / 15,476 | 0 |
+| G&W vs Peach | 2 % | Dolphin | 2,883 | 0 / 0 | 0 of 4,858 | 565 (7, 1,256) | 74 | 309 / 15,521 | 0 |
+| Fox vs ICs | 2 % | engine | 3,033 | 0 / 0 | 0 of 4,649 | 613 (6, 1,012) | 0 | 304 / 15,328 | 0 |
+| ICs vs Marth | 2 % | Dolphin | 3,017 | 0 / 0 | 0 of 4,482 | 590 (6, 878) | 0 | 302 / 15,021 | 0 |
+| Marth vs Fox | 2 % | engine | 3,062 | 0 / 0 | 0 of 4,673 | 627 (5, 1,001) | 0 | 306 / 15,376 | 0 |
+| Peach vs Luigi | 3 % | engine | 1,962 (stocks out) | 0 / 0 | 0 of 3,302 | 384 (6, 780) | 65 | 353 / 10,647 | 0 |
+| Luigi vs G&W | 3 % | Dolphin | 3,028 | 0 / 0 | 0 of 5,018 | 600 (7, 1,326) | 110 | 494 / 15,863 | 0 |
+| G&W vs Peach | 3 % | engine | 2,925 | 0 / 0 | 0 of 4,908 | 557 (7, 1,281) | 70 | 486 / 15,413 | 0 |
+| Fox vs ICs | 3 % | Dolphin | 2,266 (stocks out) | 0 / 0 | 0 of 3,633 | 464 (6, 804) | 0 | 378 / 11,777 | 0 |
+| ICs vs Marth | 3 % | engine | 3,031 | 0 / 0 | 0 of 4,584 | 613 (5, 969) | 0 | 479 / 15,140 | 0 |
+| Marth vs Fox | 3 % | Dolphin | 3,005 | 0 / 0 | 0 of 4,636 | 638 (5, 1,030) | 0 | 477 / 15,125 | 0 |
+
+18/18 PASS. Each set's `.slp` pre-frames and post-frames are equal to Dolphin's (pre-frame 0 differing, post-frame
+"no difference"). Both `.slp` files name the characters asked for. Engine rc was 0 every time.
+Totals: 50,648 checksummed frames compared, 0 desyncs, 76,833 snapshot checks (8,758 of them after a rollback load), 0
+mismatches, 8,758 rollbacks up to 7 frames deep (the window), 15,371 resimulated frames, and 733 frames with non-zero seed bits (Peach / Luigi /
+G&W cells). Measured drop rates were 1.02 / 1.99 / 3.18 % of 259,307 relayed datagrams. Four games ended early, when one side lost its
+4 stocks (the random pads self-destruct). Both sides agree on the game end, so those cells compared fewer frames.
+"Black" is the heartbeat's `match presents ... black` count, under 40 draws in a presented frame (section 19.4); with
+MELEE_SNAP_CHECK the engine presents only about 6 frames a second, so it says little here.
+
+**Why 120 ms one-way.** The first pair (Peach vs Luigi, 1 %, 30 ms one-way, `~/melee_out/dolphinpeer/smoke`) was clean:
+3,314/3,314 equal, 51 seed-bit frames. But it had **0 rollbacks and 0 loads**. With MELEE_SNAP_CHECK=1 on this laptop (i7-1370P)
+every tick runs over 16 ms (3,600 of 3,696; about 19,000 pages compared per save, up to 74 ms a tick), so both sides run at
+the engine's ~15 fps. At 30 ms the peer's input always comes before the engine needs it, and nothing is predicted. The
+load-side check then never runs, and a matrix at that lag would test only saves. At 120 ms one-way (240 ms RTT)
+every cell rolled back (171-638 per set). Slippi's pad packets repeat every unacked input, so loss alone (without
+lag) rarely makes an input late. The same check cost was finding 7 of section 19.5 on Windows (2,800-5,500 slow ticks per game).
+Here it is nearly every tick.
+
+**Not covered.** Zelda/Sheik on Dolphin's side (19.5 finding 5) and doubles (19.5) are not here. The Ishiiruka build is
+not covered either. Jitter was 0, so no datagrams were reordered. Evidence: `~/melee_out/dolphinpeer/{snaptest,smoke,probe,matrix}` (summary.tsv,
+per-cell result.txt / engine.log / cap.txt / slpdiff.txt) on the laptop.

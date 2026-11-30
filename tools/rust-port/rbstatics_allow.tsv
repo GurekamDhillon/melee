@@ -1,4 +1,53 @@
 # path	static	why a rollback load cannot rewind it into a double free
+# thread_local rows (not rewound by a load: the sim must never read one, and a heap-owning one must never grow in the game arena inside the tick)
+melee/src/audio.rs	thread_local LAST	a log rate limiter (an Instant); the sim never reads it, no heap
+melee/src/play_net.rs	thread_local SLP_AFTER	the --slp spec, set at start-up, taken once after the match ends (outside the tick)
+melee_core/src/effprof.rs	thread_local OWNER	the efficiency profiler's thread flag (diagnostics); the sim never reads it, no heap
+melee_core/src/frameprof.rs	thread_local WRITER	the frame profiler's writer flag (diagnostics); the sim never reads it, no heap
+melee_core/src/gcdecode.rs	thread_local PROF_TAB	decode profile counters (diagnostics), a fixed array, no heap; the sim never reads it
+melee_core/src/tracy.rs	thread_local NAMES	tracy feature builds only (profiling names, leaked once per name); never in an online build
+melee_engine/src/arena.rs	thread_local FOREIGN	the allocator's routing flag (a non-game thread): per thread by design, set once, no heap
+melee_engine/src/arena.rs	thread_local GAME_THREAD	the allocator's routing flag (the thread in a GameScope): per thread by design, no heap
+melee_engine/src/arena.rs	thread_local ZERO_ALL	the asset path's zeroing flag, on only inside one decode (set and cleared in it), no heap
+melee_engine/src/arena.rs	thread_local ASSET_BLOCKS	MELEE_ASSET_DIGEST diagnostics: made and pushed under SysScope (system heap), taken at the decode's end
+melee_engine/src/arena.rs	thread_local PROF_NS	MELEE_DECODE_PROF counters (diagnostics), no heap; the sim never reads it
+melee_engine/src/asset.rs	thread_local SRC_FOR_DIGEST	MELEE_ASSET_DIGEST diagnostics: an address for the digest log, no heap
+melee_engine/src/asset.rs	thread_local APPLY_SPLIT	asset apply timings (log only), no heap
+melee_engine/src/asset.rs	thread_local BUMP0	fault_watch's working-set log (log only), no heap
+melee_engine/src/dat_custom.rs	thread_local ARTICLE_TABLES	a decode's side list: filled and taken (mem::take, freed) inside the same decode call, which no load can split; empty between ticks (side_lists_empty)
+melee_engine/src/dat_custom.rs	thread_local ARTICLE_STATES	a decode's side list (as ARTICLE_TABLES): taken by fix_articles in the same call
+melee_engine/src/dat_custom.rs	thread_local ARTICLE_DYNAMICS	a decode's side list (as ARTICLE_TABLES): taken by fix_articles in the same call
+melee_engine/src/dat_custom.rs	thread_local ARTICLE_HURTBONES	a decode's side list (as ARTICLE_TABLES): taken by fix_articles in the same call
+melee_engine/src/dat_custom.rs	thread_local ARTICLE_JOINT_ROWS	a decode's side list (as ARTICLE_TABLES): taken by fix_articles in the same call
+melee_engine/src/dat_custom.rs	thread_local ARTICLE_TYPED	a decode's side list (as ARTICLE_TABLES): taken by fix_articles in the same call
+melee_engine/src/dat_custom.rs	thread_local HEIHO_HEALTH	a decode's side list (as ARTICLE_TABLES): taken by fix_articles in the same call
+melee_engine/src/dat_custom.rs	thread_local DYNAMICS_FIX	a decode's side list (as ARTICLE_TABLES): taken by fix_dynamics in the same call
+melee_engine/src/dat_custom.rs	thread_local BANKS	the particle-bank memo of one decode: reset before and after it (reset_banks, end_prepare), never across a tick
+melee_engine/src/dat_custom.rs	thread_local PREP_EFFECTS	a prepared decode's kept effects: made by begin_prepare, taken by end_prepare in the same call
+melee_engine/src/dat_custom.rs	thread_local PREP_LOADING	a prepared decode's loading kind: set by begin_prepare, cleared by end_prepare; no heap
+melee_engine/src/dat_custom.rs	thread_local PREP_GRKIND	as PREP_LOADING
+melee_engine/src/dat_custom.rs	thread_local PREP_GRKIND_USED	as PREP_LOADING
+melee_engine/src/dat_custom.rs	thread_local PREP_RESOLVED	as PREP_LOADING
+melee_engine/src/dat_custom.rs	thread_local IMAGE_RELATIVE	a recorded decode's word list (recheap::paused, off the recording), taken at its end
+melee_engine/src/gxbridge.rs	thread_local BUF	readable()'s scratch buffer: grown under SysScope (system heap, Nov 29: it grew in the arena from the render pass before); the sim never reads it
+melee_engine/src/live_referee.rs	thread_local SEEN	referee feature only: a log de-dup; every referee entry point runs under SysScope (system heap)
+melee_engine/src/logq.rs	thread_local WORKER	the log queue's worker-thread flag, no heap
+melee_engine/src/mex_guest.rs	thread_local WALK_CB	a callback trampoline's target: set and restored around one call, no heap
+melee_engine/src/recheap.rs	thread_local CUR	the current decode recording: set and cleared inside one decode, no heap
+melee_fighter/src/bridge.rs	thread_local EV	a callback trampoline's target: set and restored around one call, no heap
+melee_fighter/src/bridge.rs	thread_local COLL	a callback trampoline's target: set and restored around one call, no heap
+melee_gx/src/render.rs	thread_local GUARD	the renderer's wgpu error collector (render thread, not the sim): set and restored around one guarded call
+melee_gx/src/render.rs	thread_local WARMING	the renderer's pipeline-warm flag (GPU side), no heap; the sim never reads it
+melee_gx/src/render.rs	thread_local ASYNC	the renderer's async-compile flag (GPU side), no heap; the sim never reads it
+melee_modes/src/tu/explore.rs	thread_local MAPS	a pointer to a host struct leaked once per thread (set-once maps, log flags): a rewind cannot apply (TLS), and it is the same pointer every frame
+melee_modes/src/tu/subspace_model.rs	thread_local ST	as explore.rs MAPS: a pointer to a host struct leaked once per thread
+melee_modhost/src/lib.rs	thread_local LAST	a log rate limiter (an Instant); no heap
+melee_net/src/transport.rs	thread_local RX_AT	the transport's receive time (net timing, host side); the sim never reads it
+melee_platform/src/main_loop.rs	thread_local TIMER	the waitable timer handle for precise_sleep, made once per thread
+melee_platform/src/main_loop.rs	thread_local EVENT_LOOP	the window's event loop, made once before the game runs; never in the tick
+melee_runtime/src/dat.rs	thread_local PARSE_SPLIT	parse timings (log only), no heap
+melee_runtime/src/referee_leaf.rs	thread_local INSIDE	referee re-entry flag, set and cleared around one call; no heap
+melee_runtime/src/tu/lobj.rs	thread_local HOOK	a fn pointer set once (the ext hook install), no heap
 melee_core/src/codes.rs	DISC_WRITES	set once at mount (mex_host install), then only read
 melee_core/src/ct.rs	SEEN	log_stub: render pass inside the engine tick (GameScope: arena, rewound with its header); env-gated
 melee_core/src/fptrace.rs	FNS	--cfg fptrace builds only; traced functions run inside the engine tick (arena)

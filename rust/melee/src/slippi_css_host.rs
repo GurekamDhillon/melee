@@ -205,7 +205,16 @@ pub fn start_rematch() -> Option<i32> {
     eprintln!("online css: rematch: game {} against {}, last game {}", game + 1, if opp.is_empty() { "?" } else { &opp }, ["none", "won", "lost"][winner.min(2) as usize]);
     std::thread::spawn(move || one_session(|| {
         if sc::cancelled(sess) {
+            // round 3: this returned with the set's kept link never taken (its keeper held the port and KEEPING for
+            // 120 s, an exiting match process with it) and the panel left on "connecting". The link is taken and
+            // closed (the opponent is told), and a hold-Z leaves the select idle.
             eprintln!("online css: rematch: cancelled before the take-over");
+            if let Some(spec) = &kept {
+                close_kept(spec, port);
+            }
+            if sc::with(|o| o.disconnect) {
+                sc::go_idle_if(sess, |_| {});
+            }
             return;
         }
         // test hook (menu_rematch_three.sh --start-early): the take-over waits, so the select's Start lands while the
@@ -249,6 +258,22 @@ pub fn start_rematch() -> Option<i32> {
         }
     }));
     Some(mode)
+}
+
+/// The set's kept link, taken and closed without a game on it (a cancel before the take-over): its keeper ends now,
+/// and the opponent is told.
+fn close_kept(spec: &str, port: u16) {
+    match crate::slippi_link::take(spec, crate::slippi_link::bind_ip(), port, |udp| Box::new(udp)) {
+        Ok(mut t) => {
+            t.cl.disconnect(0);
+            for _ in 0..20 {
+                t.cl.poll();
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            eprintln!("online css: rematch: the set's link taken and closed");
+        }
+        Err(e) => eprintln!("online css: rematch: the set's link could not be taken to close it: {e}"),
+    }
 }
 
 /// The set's kept link taken over for the next game's select, at the address the set's link was bound at (the
@@ -690,6 +715,36 @@ mod session_tests {
         assert!(r.is_err(), "no handoff: an Err");
         assert!(t.elapsed() < Duration::from_secs(2), "ended at the stop ({:?})", t.elapsed());
         assert!(!crate::slippi_link::keeping());
+    }
+
+    /// Round 3 review (HIGH): a set's next-game select cancelled before its take-over returned with the kept link
+    /// never taken (its keeper held the port and KEEPING for 120 s) and the panel left on "connecting".
+    #[test]
+    fn a_cancel_before_the_take_over_closes_the_kept_link() {
+        let _g = turn();
+        crate::slippi_link::set_inprocess(true);
+        crate::slippi_link::set_bind_ip(0x7F000001);
+        let udp = UdpTransport::open(0x7F000001, 0).expect("bind");
+        let port = udp.local_port();
+        let peer = melee_net::transport::Addr::new(0x7F000001, port.wrapping_add(1));
+        let spec = crate::slippi_link::hand_back(Client::new(Box::new(udp), 0, peer, 1)).expect("hand back");
+        assert!(crate::slippi_link::keeping(), "the set's link is kept for the select");
+        let mode = melee_modes::tu::slippi_online::MODE_DIRECT;
+        std::env::set_var("MELEE_SLIPPI_REMATCH", format!("127.0.0.1:{};{port};0;1;{mode};;0;1;{spec}", port.wrapping_add(1)));
+        // the select is cancelled (hold Z) before the take-over thread gets its turn
+        one_session(|| {
+            assert_eq!(start_rematch(), Some(mode));
+            sc::with(|o| {
+                o.disconnect = true;
+                o.cancel = true;
+            });
+        });
+        let t = Instant::now();
+        while (crate::slippi_link::keeping() || sc::with(|o| o.conn) != sc::CONN_IDLE) && t.elapsed() < Duration::from_secs(3) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!crate::slippi_link::keeping(), "the kept link was taken and closed");
+        assert_eq!(sc::with(|o| o.conn), sc::CONN_IDLE, "the select is idle, not left on connecting");
     }
 
     /// Round 3 (MEDIUM): one session at a time from the search through the lock-in: a second waits for the first

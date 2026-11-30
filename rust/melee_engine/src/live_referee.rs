@@ -2136,6 +2136,9 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
     let mut retail_si: Vec<(&'static str, [u32; 8])> = vec![];
     // a stand-in's scratch object stored into a typed pointer field stays the scratch bytes (paired at the compare),
     // not a record the space makes of them
+    // the referee-only remap rules (off for m-ex mods): zero bytes into a pointer field, usize-widened u32 fields
+    s.space.zero_ptr_bytes = true;
+    s.space.layouts.widen_usize = true;
     s.space.no_materialize = if standin_at.is_empty() { vec![] } else { vec![(SCRATCH_BASE, SCRATCH_BASE + 32 * 0x4000)] };
     let extra_b: Option<(u32, &'static str)> = FN_BOUNDARY.iter().find(|b| b.0 == name).and_then(|b| s.by_name.get(b.1).map(|&a| (a, b.1)));
     // Init Player Data reads the Fighter pool's object size (HSD_ObjAllocData.size, .bss 0x80458FD0 + 0x20) to zero the

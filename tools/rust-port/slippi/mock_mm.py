@@ -179,6 +179,14 @@ class Server:
                     log(f"message {kind}")
         except (EOFError, OSError, ValueError) as e:
             log(f"client closed ({type(e).__name__})")
+        finally:
+            # a closed connection leaves the queue, as Slippi's service drops the ticket of a socket that went away
+            with self.lock:
+                gone = [q for q in self.queue if q[0] is c]
+                for q in gone:
+                    self.queue.remove(q)
+            if gone:
+                log(f"left the queue: {gone[0][1].get('user', {}).get('connectCode')}")
 
     @staticmethod
     def compatible(a, b):

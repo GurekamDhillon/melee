@@ -183,7 +183,7 @@ pub fn yougame_side(
     let p = peers[0].chosen.unwrap_or(j.peer);
     log(&format!("yougame: the opponent answered via {}", peers[0].via));
     let paired = Paired {
-        hold: 0,
+        hold: None,
         decider: j.seat == 0,
         local_port: j.seat,
         remote_port: j.opp_seat,

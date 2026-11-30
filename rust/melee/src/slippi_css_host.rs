@@ -327,7 +327,9 @@ fn run(args: &[String], sess: u64) -> Result<(), String> {
     };
     // matched, but cancelled meanwhile: this search's port hold goes before the next search may run
     if sc::cancelled(sess) {
-        crate::slippi_np::release_port_of(found.paired.hold);
+        if let Some(h) = &found.paired.hold {
+            h.release();
+        }
     }
     drop(guard);
     eprintln!("online css: session: the opponent came from {}", found.side.name());
@@ -349,7 +351,9 @@ fn link(p: &crate::slippi_np::Paired, port: u16, max_s: u64, sess: u64) -> Resul
     if sc::cancelled(sess) {
         eprintln!("online css: session: cancelled after matchmaking");
         // the search's STUN hold on the netplay port goes too (its own only: Nov 29 review, it leaked here)
-        crate::slippi_np::release_port_of(p.hold);
+        if let Some(h) = &p.hold {
+            h.release();
+        }
         if sc::with(|o| o.disconnect) {
             sc::go_idle_if(sess, |_| {});
         }
@@ -361,7 +365,9 @@ fn link(p: &crate::slippi_np::Paired, port: u16, max_s: u64, sess: u64) -> Resul
         o.opp_code = p.opp_code.as_str().into();
     });
     // the search's STUN socket on this port (Hero's): closed now, its NAT mapping stays for the link
-    crate::slippi_np::release_port_of(p.hold);
+    if let Some(h) = &p.hold {
+        h.release();
+    }
     // the port can still be held a moment by the process before (the last game's match window): retry the bind
     let mut udp = UdpTransport::open(p.bind_ip, port);
     let bind_t = Instant::now();

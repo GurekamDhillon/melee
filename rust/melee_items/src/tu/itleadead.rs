@@ -1431,10 +1431,7 @@ pub fn it_802eaaec_inline(ip2: &Item) -> f32 {
 }
 
 // Moved here from itgreatfoxlaser.rs (upstream moved them into src/melee/it/kinds/itleadead.c).
-/// `s32 it_802EAF28(Item_GObj*)`: the C reads `xDD4_itemVar.likelike.x38`, the s32 at item var +0x38 over the laser's s16 `x38`
-/// and `x3A`; in the x86-32 PC build (the goldens) that is `x38 | x3A << 16`. Natively `likelike.x38` sits on the laser's
-/// `x34/x36` (its 8-byte `x20` pointer moved the s16s by 4), so the word is rebuilt from the laser view (the x86-64 mtu oracle
-/// reads the native slot: tests/tu_itgreatfoxlaser.rs checks op 0 against this rule).
+/// `HSD_GObj* it_802EAF28(Item_GObj*)` (itleadead.c): `leadead.x38`, through the view that stores it (see `it_802eaf28`).
 #[inline(never)]
 pub unsafe extern "C" fn it_802EAF28(item_gobj: *mut HSD_GObj) -> i32 {
     core::hint::black_box(0x39169BB8u32); // fn identity (tools/rust-port/fn_identity.py)
@@ -1442,10 +1439,12 @@ pub unsafe extern "C" fn it_802EAF28(item_gobj: *mut HSD_GObj) -> i32 {
     it_802eaf28(&*GET_ITEM(item_gobj))
 }
 
-/// `it_802EAF28` (itgreatfoxlaser.c): the s32 at item var +0x38 (`likelike.x38` in the C), `x38 | x3A << 16` of the laser view
-/// (little-endian x86-32, as the PC build that records the goldens).
+/// `it_802EAF28` (itleadead.c): `leadead.x38`, the fighter this ReDead holds (ftCo_800C74F4 only tests it against 0).
+/// The word at item var +0x38 is that pointer on the GameCube. The port used to read it through the laser view's s16
+/// `x38` / `x3A`, which natively are the pointer's high half (native +0x3C), 0 for a held fighter allocated below 4 GiB.
+/// Here the pointer is folded to 32 bits, 0 exactly when it is NULL, and equal to it when it fits (x86-32).
 pub fn it_802eaf28(ip: &Item) -> i32 {
     melee_core::ct!("it_802eaf28");
-    let v = unsafe { &ip.xDD4_itemVar.greatfoxlaser };
-    ((v.x38 as u16 as u32) | ((v.x3A as u16 as u32) << 16)) as i32
+    let p = unsafe { ip.xDD4_itemVar.leadead.x38 } as usize as u64;
+    (p as u32 | (p >> 32) as u32) as i32
 }

@@ -231,3 +231,88 @@ ones (entry in one function, reader in another), and only an inter-procedural or
   out.
 - **Long arrays:** arrays of pointer-holding records longer than 64 elements stay one leaf (4 visits).
 - **Not scanned:** `melee_runtime`, `melee_engine` and the bin crates. The scope was the TU crates.
+
+## Round 2: every live split word decided (port/unionaudit2, rust-port 64b29b074)
+
+### Rerun
+
+`unionaudit.py` on 64b29b074: the probe again agrees with the model on all 2039 records (0 size and 0 field
+mismatches). 216 unions, 20 with drift, 554 split and 633 clobber words. Live split words: high 20, medium 216,
+low 80. Tier A: 8 words (Kongo 6, ftCommon 1, Pikachu 1). Clobber words: high 19, medium 251, low 103. These are the
+kongospline numbers, except that the Kinoko mushroom patch (f77cf3224) moved one clobber word from low to medium.
+The tier-A and high verdicts above were re-checked against the current code. grkongo.rs, the Pikachu, Yoshi-egg and
+Captain TUs and grhomerun.rs have no union-access changes since 7a9885d87 (only referee hooks). a51835429 (the BigBlue
+cars) adds no union access. So every documented verdict still holds.
+
+316 live words, made of 52,231 flows, are too many to read one by one, so three more passes turn them into a short
+list. The scripts are in `tools/rust-port/unionaudit/`: `orphans.py` (with `orphans_tu.py`), `foreign.py`, `pieces.py` and `xwrite.py`. Each takes the
+worktree and the `--out` directory of a `unionaudit.py` run, and reuses its probe and scan.
+
+1. **Orphan reads** (`orphans.py`): a leaf that is read through view V, never written through V, and written through
+   another view of the same GC word. The value can only come from that other view, so this is the bug's signature.
+   There are 322 such leaves and 90 of them are split. With the per-kind unions restricted to writers in the
+   reader's TU, 43 remain (table below).
+2. **Foreign reads** (`foreign.py`): in a per-kind union (FighterVars, ItemVars, GroundVars, Fighter_MotionVars), a TU
+   that reads view V but never writes it, at a GC word where V's native offset differs from another view's. This is
+   the ftKb_Hat shape, where a reader names another kind's view. 127 reads. Each was checked against the C's kind
+   guard (`FTAI_KIND`, `switch (kind)`, `FTKB_IS_KIRBY`) and against the view the C uses.
+3. **Stage pieces** (`pieces.py`): the C's `StageCallbacks` tables give the four callbacks of each Ground piece. The
+   port's functions of those names, with their same-file callees, are the piece's code. A piece is live when its
+   code writes a GC word at one native offset and reads it at another. 13 pieces are live (table below). Kongo's
+   pieces are not, since fcda141a3 and e1f2325b1.
+4. **Cross-object item writes** (`xwrite.py`): writes through an item view on a base that is not the
+   item's own (`(*new_ip)`, `(*item2)`...), which is the turnip shape. There are 32. Each targets an item of the
+   view's own kind (the item's spawn or link, a child laser, a ReDead's held fighter) or `pokemon_spawn`. That last
+   view has no pointer, so its native offsets equal its GC offsets.
+
+The per-state unions (ftCommon_MotionVars, Fighter_MotionVars, ft*_MotionVars) also need an entry-order argument.
+Pass 1 finds every state that reads a word its own view never stores. The remaining case is a state that stores the
+word but reads it before its entry does. That case was checked by hand for every high row: the Yoshi-egg entry
+ftCo_800BBED4, Kirby's ftKb_SpecialNYs_8010AC78 and Pikachu's SpecialLw entries all store before they install the
+reading callbacks.
+
+### Decision table
+
+Decisions: (1) one view, (2) a `PATCHES` entry, (3) not a bug. GC offsets are relative to the union (add 0xC4 for
+Ground, 0xDD4 for Item, 0x2340 for `mv`, 0x222C for `fv`). The native offsets are rustc's.
+
+| union | GC | views @native | writers | readers | decision | evidence | fix |
+|---|---|---|---|---|---|---|---|
+| Item_ItemVars | 0x38 | `leadead.x38` (ptr) @0x38; `greatfoxlaser.x38` / `x3A` (s16) @0x3C / 0x3E | it_802EAAEC (ReDead grab), it_802EAC8C / it_802E8BCC (release) | it_802EAF28 via ftCo_800C74F4 (a fighter hit by a ReDead: capture unless the ReDead already holds one) | **(1)** | The C (itleadead.c:1156) returns `leadead.x38`. The port read the laser's s16 pair, which natively is the pointer's high half: 0 for a held fighter allocated below 4 GiB, so a second fighter could be captured. On this laptop the heap sits above 4 GiB, so no replay changes. | this branch |
+| Item_ItemVars | 0x20 | `oldottosea.x20` (ptr) @0x20; `freeze.x20` (ptr) @0x28 | the extern it_802E37A4 already stores `oldottosea.x20` | the Topi (itwhitebea / itoldottosea) reads `whitebea.x20` / `oldottosea.x20` @0x20 | (3) for the sim | The folded `it_802e37a4` (itwhitebea.rs) still stores `freeze.x20` @0x28. It is reached only from `it_freeze_clear_linked_item` / `it_freeze_logic17_destroyed` (itkinds13.rs), which only oracle_round13 calls, and the x86-64 C oracle has the same native slot (R13_FREEZE_CLEARLINKED fails when the helper is moved to one view). Candidate for deletion with its oracle cases. | none |
+| GroundVars | 0x4 / 0x8 (Ground+0xC8/+0xCC) | `greens.x4` / `x8_blocks` (ptr) @0x8 / 0x10; `corneria.xC8` / `xCC` (ptr) @0x8 / 0x10 | grGreens_80214674 (alloc, greens view) | grGreens_80214804 (free, corneria view, as in the C) | (1), no behaviour change | The two views agree natively only because both put a pointer after 4 bytes of flags. Now freed through the greens view. | this branch |
+| GroundVars | 0x18..0x28 | `corneria2.xDC..xEC` (ptr) @0x18..0x38; `starfox.linked_gobj` / `article_gobjs[]` at the same native offsets; `arwing.*`, `corneria.*` and `smashtaunt.*` elsewhere | Ground_LinkStarFoxArwing / Ground_ClearStarFoxArwingGObjs (starfox view) | grCorneria_801DED50 (corneria2) | (3) | The starfox view stores these words at the corneria2 reader's native offsets. The arwing and corneria writes go through `(*gr)` / `(*ship_gp)`, which are other pieces. | none |
+| GroundVars | 0x18 | `venom.x18.linked_gobj` @0x18 = `starfox.linked_gobj` | Ground_LinkStarFoxArwing | grVenom_80205F30 | (3) | Same native offset. `smashtaunt` / `venom2` are other pieces. | none |
+| GroundVars | 0x34..0x54 | `icemt1.x34[]` (item ptrs) @0x68+8i; `icemt.x34` / `x100` / `x108` (records) @0x34..0x44 | grIceMt_801F8CDC through `icemt1.x34.as_mut_ptr()` (map 1/2/4 inits) | destroy_items (`icemt1.x34[i]`, i < 2 or 4) | (3) | The items are stored and freed through icemt1 (the pointer store is the scan's blind spot). The `x100` records are the C's `(u8*)gp + 0x100` / `&icemt1.x34[2]` overlay, ported to the icemt shorts. Natively they overlap `icemt1.x1C..x24`, joints that both the C and the port only store (refresh_joints reads `x4..x10`). | none |
+| GroundVars | 0x4..0x18 | `izumi.*` @+4..+0x10 vs `izumi3.*` @0..+4 | grIzumi_801CBE64 (main piece) / grIzumi_801CCBDC (platform) | grIzumi_801CC0D4 (main) / grIzumi_801CC358 (platform) | (3) | Two objects: the platforms that 801CCBDC creates run 801CC358 on their own gp. The `izumi2` / `izumi3.xDC` dual write is documented above. | none |
+| GroundVars | 0x4..0x8 | `inishie2.xC8` / `xCA` / `xCC` (s16) vs `inishie22.xC8` / `xCC` (ptr) @+4 / +8 | grInishie2_801FD0B4 / 801FD3CC (store the creator into the new piece) | grInishie2_801FD224 / 801FD448 (the new piece reads it) | (3) | Each word is stored and read through one view (grinishie2.c:338-480 does the same). The writer and reader are different pieces: `new_gp` / `gp_2` against `gp`. | none |
+| GroundVars | 0x8 | `inishie1.xCC` @0 vs `inishie12.xCC` / `inishie13.xCC` @+4 | grInishie1_801FAD84 (blocks), 801FBAA0 (hatena) | the block / hatena pieces themselves | (3) | Cross-object writes use the target piece's own view (grinishie1.c:331-770). | none |
+| GroundVars | 0x18..0x28 | `display.*` vs `stadium.*` | stadium piece (801D13E0 / 801D4548) | display piece (801D3460 reads `stadium.xDE` of map gobj 2) | (3) | Different pieces. Each reads the other through the other's own view. | none |
+| GroundVars | 0x4 / 0x8 | `arwing.xC8` / `xCC` @0 / 0 vs `corneria.xC8` / `xCC` @+4 / +8 | grCorneria_801E0F34 (on `wgobj`, an Arwing) | grCorneria_801DD9A8 (Corneria main) | (3) | 801E0F34 is called on the Arwing gobj (grcorneria.c:451, 1925, 2619). | none |
+| GroundVars | 0x4 | `zebes5.xC8` @0 vs `zebes3.xC8` @+4 | grZebes_801DAE70 (a new acid piece) | grZebes_801D881C | (3) | 801DAE70 creates a new gobj and stores through its gp. | none |
+| GroundVars | 0x14..0x44 | `bigblue.x0_u.*` vs `car.*` (11 words, high) | grBigBlueRoute_8020CD20 (`addr_of_mut!((*gp).u.bigblue) as *mut UnkFlagStruct`) | grBigBlueRoute_8020C238 / 8020C85C (`car`) | (3) | The route TU uses only `u.car` apart from that cast, which counts as a write of the whole view. It sets the flag byte at GC 0 (native 0 in both views). grbigblue.rs never uses `u.car`. | none |
+| GroundVars | 0x10 / 0x8 | `unk.text_gobj` @0x10, `homerun.xD4` @0x20, `homerun.xCC` @0x10 | grHomeRun_8021CB20 (stores and uses text_gobj, then `homerun.xCC = NULL`) | 801D680 binds the whole view (`&raw mut (*gp).u.homerun`) and reads no xD4 | (3) | The text gobj is only used within 8021CB20, before `homerun.xCC = NULL` clobbers its native slot. Nothing reads GC +0xD4 again. | none |
+| GroundVars | Kongo, 6 tier-A words | see "Live candidates" | | | (3) / (1) done | Verdicts unchanged. pieces.py finds no Kongo piece that mixes native offsets now. | fcda141a3, e1f2325b1 |
+| ftCommon_MotionVars | 0xC..0x30 | `common` / `walk` / `guard` / `itemthrow` / `capture*` / `thrownkirby` / `bury` / `warpstar` vs `yoshiegg.*` @+4 | many states | ftCo_800BBCC0 / fn_8010AA64 (the egg's accessory callback) | (3) | ftCo_800BBED4 and ftKb_SpecialNYs_8010AC78 store `yoshiegg.x8..scale` before installing the callback (unchanged). | none |
+| ftCommon_MotionVars | 0xC | `thrown.xC` (u8) @0xC; `capturewait.xC` @0xC; `fighterthrow.victim` @0x10 | ftCo_CaptureWait (`capturewait.xC = true`, ftCo_CaptureWait.c:305) | ftCo_800DE5A4 (Thrown*) | (3) | Thrown never stores xC: it inherits the capture state's flag, and capturewait.xC has the same native offset. fighterthrow is the thrower's state, not the victim's. | none |
+| ftCommon_MotionVars | 0x4 | `capturelikelike.x4` @8 (the C: `*(int*)&mushroom.x4`) | ftco_800c78b0 | ftCo_CaptureLikelike_Anim | (1) already | Port-side one view (ftco_800c78b0.rs:60). `mushroom.x4` @0x68 is read only in the Kinoko states, after their entries store it. | earlier |
+| ftCommon_MotionVars | 0x0 | `thrownkirby.thrower_gobj` @0x40 (patch) vs every state's x0 @0 | tk() | ThrownKirby | (2) already | The thrownkirby PATCHES entry. No later state reads the thrower through another view. | earlier |
+| ftCommon_MotionVars | 0x2C / 0x30 | `unk_800D34E0.x6C` / `x70` @0x2C / 0x30 = `unk_800D331C.x6C` / `x70` | ftCo_800D331C | ftCo_800D34E0 | (3) | Same native offsets (ft_0D31.c:142-178). | none |
+| ftPikachu_MotionVars | 0x4 | `specialhi.x4` @4 vs `speciallw.x4` @8 | Thunder / Quick Attack | SpecialLw anims | (3) | Unchanged: the SpecialLw entries store `x4 = 1`; thunder_flag_set picks the view. | none |
+| Fighter_MotionVars | 0x0 | `dk.unk5.x0`, `ss.unk7.x0`, `pr.specialn.*` (orphans) | turn / ss.unk2..6 / the `sn!()` macro | ftDk_HeavyTurn_IASA, itsamusgrapple, Rollout | (3) | DK's HeavyTurn is a Turn state: `turn.has_turned` @0 is the same word. Samus's views have x0 @0. Rollout stores through `sn!(fp)`, a macro the scan does not follow. | none |
+| Fighter_MotionVars | 0x28..0x30 | `mh.dmg0.x28..x30` @0x30..0x38 = `unk0.x28..x30`; `ch.grab.x28..` @0x88+ | ftMh_* / ftCh_* | func_80151484_inline1 | (2) already | The ftMasterHand PATCHES design (sound handles on unk0's slots, item pointers past 0x88). | earlier |
+| Fighter_FighterVars | kb / dk / ss / mt / lk / pe / pr / pp / sk / zd foreign reads | various | the kind's own TU | ftCo_0A01 (CPU), ftcpuattack, ftCo_Catch* / CaptureWait, ftdynamics, ItemParasolOpen, itclimbersstring, itseakchain | (3) | Every read is behind a kind guard that matches its view (ftCo_0A01.c:5864-5915, ftCo_CaptureWait.c:52-60, ftCo_8009DC54 Jigglypuff only). The one shape that was wrong, `gw.x2238` read for a Kirby, is fixed (15c2c16d9, `kb.hat.kind`). | 15c2c16d9 |
+| Item_ItemVars | generic readers | `bombhei.xDEC`, `egg` / `foods` / `heart` / `tomato.heal_amount`, `star.xvel`, `mato` / `it_266F` / `yaku.x4` | the kind's TU | it_26B1 (`switch (kind)`), itsword, grMaterial callbacks | (3) | Kind-switched as in the C. The material items keep their jobj at native 8 in all three views. | none |
+| ItemSpecialAttributes | 10 medium pairs (g_shell, link_hookshot, mewtwo_shadowball against other kinds) | | none (read-only DAT data: the "writers" are `&mut` borrows) | each kind's TU | (3) | Different item kinds' attribute blocks. No object is read through two views. | none |
+| ECBSource_x4 | 0x4..0x10 | `x0.x10C_joint[]` (ptr) vs `x0_1.*` (f32) | mpColl_SetECBSource_JObj / _Fixed | mpColl_LoadECB_JObj / _Fixed | (3) | Tagged by the ECB kind: the setter and the loader of one kind use one view. The gamewatchchef / koopaflame / lgunbeam hits are name collisions (`.x4.x0`). | none |
+| WaitStruct_u | 0x4 | `i.y` @4, `p.y` @8 | GcDecode (decodes `i`) | get_anim_id_with (`i`) | (3) | `p` is never touched. The Ground_801C4640 "writer" is another struct's `.u.p`. | none |
+| GroundVars, the rest (pieces.py: 0 other live pieces) | | | | | (3) | No other stage piece's own code reaches one GC word at two native offsets. The remaining medium flows are cross-piece or cross-stage, or come from helper-name collisions. | none |
+| Item_ItemVars / Fighter_FighterVars / Fighter_MotionVars low (76 words) | | | | | (3) | Per-kind TUs that never meet. Passes 2 and 4 found no cross-kind read or write of a drifting word other than the rows above. | none |
+
+### Pre-existing test failures (not from this branch)
+
+`cargo test -p melee_items --test oracle_round5` fails at R5H_PEACHTURNIP_EVTUNK case 3, and `--test oracle_round13`
+at R13_80285300 case 0. Both fail the same way on a clean 64b29b074 (checked by reverting this branch's diff). The
+turnip one predates this branch: it is probably the c28807b1c layout change against an x86-64 C oracle. kinds_itleadead
+passes. Its op 77 now compares `pi(leadead.x38)`, the C oracle's return, and checks that the port's i32 is 0 exactly
+when that pointer is NULL.

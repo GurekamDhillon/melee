@@ -1521,3 +1521,69 @@ Here it is nearly every tick.
 **Not covered.** Zelda/Sheik on Dolphin's side (19.5 finding 5) and doubles (19.5) are not here. The Ishiiruka build is
 not covered either. Jitter was 0, so no datagrams were reordered. Evidence: `~/melee_out/dolphinpeer/{snaptest,smoke,probe,matrix}` (summary.tsv,
 per-cell result.txt / engine.log / cap.txt / slpdiff.txt) on the laptop.
+
+### 19.7 Slippi Dolphin's time sync for Slippi-wire matches (2026-11-30, port/timesync; WIP)
+
+**Why.** The owner had two laggy online games (Nov 29) that felt worse than Slippi. The Slippi-wire default was the
+old rule: hold up to 5 frames on any offset over 10 ms, all match.
+
+**The rule ported** (`melee_net::time_sync`, `Rule::Slippi`, now the Slippi-wire default). Source:
+`CEXISlippi::shouldSkipOnlineFrame` / `shouldAdvanceOnlineFrame` in project-slippi/dolphin 0653df8
+(`Source/Core/Core/HW/EXI/EXI_DeviceSlippi.cpp`; the offset comes from `SlippiNetplayClient::CalcTimeOffsetUs`).
+- *Holds* happen only on check frames (every 30th) up to online frame 120: over 10 ms ahead, up to 5 frames.
+  **After frame 120 there are no time-sync holds.** Mainline's "t2 / max 1 frame" branch is behind the same
+  `frame <= 120` gate, so it never runs. The brief's "1-frame mid-match cap" is that dead branch.
+- *Catch-up* (the behind side) after frame 120: more than 26.7 ms behind, up to 3 extra frames, one on each 5th frame.
+- *Speed nudge* (`MAIN_EMULATION_SPEED`), set at every unheld check: inside -250..8000 us it does nothing. Behind,
+  up to +1 % (reached at 3 frames). Ahead, up to -0.5 %. It scales only the tick clock: `slippi_np`'s tick period,
+  and `FixedStep` in the window loop through `Game::tick_speed_ppm`. Each due slot still runs exactly one sim tick:
+  no interpolation, no change to a tick's work, nothing on the wire.
+- *Kept:* the old start (no start hold, 120 s / 10 s silence limits). *Not ported:* the bot-runahead exemption and
+  the "poor performance" banner counters.
+- *Switches:* `MELEE_TIMESYNC=old|hero|slippi`; `MELEE_TIMESYNC_OLD=1` and `MELEE_TIMESYNC_NEW=1` still work.
+  P2P Direct keeps Hero's rule.
+- The summaries now print the rule, the in-match stall runs and the longest run (`RbStats::stall_runs/stall_max`),
+  and the speed range.
+
+**Engine vs engine** (`np_pair.sh`, slippi-netplay, loopback, padgen seeds 11/12, 3600-frame target). RTT is twice
+`--lag-ms`. Values are for both sides of 2 pairs per row:
+
+| RTT / jitter / loss | rule | desyncs | stall runs | time-sync held frames per side | catch-up | speed range | fight ticks > 16 ms |
+|---|---|---|---|---|---|---|---|
+| 0 / 4 ms / 1 % | old | 0 | 0 | 0-1 | 0 | 1.0 | 0 |
+| 0 / 4 / 1 | slippi | 0 | 0 | 0 | 0 | 0.999-1.002 | 0 |
+| 60 / 10 / 2 | old | 0 | 0 | 13-15 | 0 | 1.0 | 2+2 (seed 11, frames 328/410) |
+| 60 / 10 / 2 | slippi | 0 | 0 | 0-3 | 0 | 0.996-1.007 | 2+2 (seed 11, the same frames 328/411) |
+| 120 / 20 / 3 | old | 0 | 0 | 9-19 | 0 | 1.0 | 1 (55 ms) |
+| 120 / 20 / 3 | slippi | 0 | 0 | 1-3 | 0 | 0.996-1.007 | 0 |
+
+All the checksum CSVs were equal. Most of the old rule's mid-match holds go away. The Slippi rule's few held frames
+all fall in the opening.
+
+**Engine vs local Slippi Dolphin** (`dolphin_peer.sh`, Fox vs Falco, FD, 2-game Unranked sets, 2400 game frames,
+the same seed per old/slippi pair, 2 sets at a time; evidence in `scratch/timesync2/dm/`):
+
+| cell (RTT / jitter / loss, decider) | rule | result | desyncs | our stall runs (longest) | our held frames per game | Dolphin TS halts / rollback-limit halts | our ticks > 16 ms |
+|---|---|---|---|---|---|---|---|
+| 0/4/1 dolphin | old / slippi | PASS / PASS | 0 / 0 | 1 (1) / 1 (1) | 7,7 / 7,7 | 0/0 / 0/0 | 4 / 3 |
+| 60/10/2 engine | old / slippi | PASS / PASS | 0 / 0 | 1 (1) / 1 (1) | 6,6 / 5,5 | 0/0 / 0/2 | 0 / 1 |
+| 120/20/3 dolphin | old / slippi | PASS / PASS | 0 / 0 | 4 (2) / 2 (2) | 7,6 / 3,3 | 2/0 / 1/4 | 1 / 1 |
+| 60/10/2 dolphin | old / slippi | PASS / PASS | 0 / 0 | 3 (1) / 1 (1) | 8,5 / 5,5 | 0/34 / 0/0 | 6 / 1 |
+| 120/20/3 engine | old / slippi | PASS / PASS | 0 / 0 | 2 (1) / 5 (1) | 7,6 / 4,2 | 0/0 / 1/0 | 0 / 0 |
+| 0/4/1 engine | old / slippi | PASS / PASS | 0 / 0 | 1 (1) / 1 (1) | 7,8 / 7,7 | 1/0 / 0/0 | 0 / 2 |
+
+Every set had 0 desyncs, equal `.slp` files and 0 non-loopback sockets. Against this same-clock loopback Dolphin the
+old rule seldom held after the opening, so the gap between the rules is small here. The catch-up ran 3 frames in two
+games. The nudge stayed within 0.995-1.010.
+
+**Fight ticks over 16 ms: not met under either rule.** Sporadic 16-102 ms ticks showed up in both rules, at the
+same online frames for the same seed (engine vs engine). They are tick work (sim and rollback), not pacing. The
+machine was loaded: 2 Dolphins plus 2 games, another lane's game, and the GPU training job. The time-sync change
+does not cause them. A quiet, serial run is needed to settle the zero-lag bar.
+
+**Left to do.** `cargo check -p melee --features real-net` and `-p melee_engine --features referee`,
+`RELEASE=1 tools/rust-port/gate.sh`, a quiet serial run for the 16 ms bar, and more seeds per cell. No sim code
+changed, so the regression sweep should not be needed. The changes are pacing, stats and log lines only. The
+`melee_net` time_sync unit tests (10) and the `FixedStep` speed test pass.
+Side note: the window loop's tick clock is 60.00 Hz, while Dolphin's is 59.94. That puts us about one frame per
+1000 ahead of a Dolphin peer, which the old rule paid for with holds and the nudge now absorbs.

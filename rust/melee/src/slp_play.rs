@@ -90,6 +90,10 @@ struct SlpPlay {
     /// The present check (as retail_flow's PresentCheck, logged at exit): presents with a new frame, presents that
     /// showed the previous one again, (unused), new frames under 40 draws. Ticks never shown = ticks - fresh frames.
     pcheck: [u64; 4],
+    /// Experimental live win-probability eval bar (off by default, render-only).
+    evalbar: crate::evalbar::EvalBar,
+    /// Optional one-shot screenshot (`MELEE_EVALBAR_SHOT=[TICK,]PATH`) capturing the composed window with the bar.
+    evalbar_shot: Option<(u64, String)>,
 }
 
 struct Live {
@@ -149,6 +153,10 @@ impl SlpPlay {
         let f = self.e.frames;
         replay_frame();
         let alive = self.e.tick();
+        {
+            let _s = melee_engine::arena::SysScope::enter();
+            self.evalbar.observe(alive);
+        }
         if let Some(fr) = melee_engine::gxbridge::take_frame() {
             self.frame = Some(fr);
             self.packed = melee_engine::gxbridge::shim().gx.packed.take();
@@ -283,7 +291,18 @@ impl Game for SlpPlay {
         p.set_content_aspect(melee_engine::view::aspect());
         let pose = if frame.is_some() { melee_engine::gxbridge::shim().gx.pose.take() } else { None };
         p.set_match_scene(true);
+        p.evalbar = self.evalbar.view();
         p.present_posed(&melee_engine::gxbridge::shim().gx.state, frame, pose, packed, self.interp.then_some(alpha));
+        if let Some((at_tick, ref path)) = self.evalbar_shot {
+            if self.e.frames as u64 >= at_tick {
+                let (w, h, px) = p.screenshot_window();
+                match melee_platform::gfx::write_png(std::path::Path::new(path), w, h, &px) {
+                    Ok(()) => log(&format!("evalbar shot: {path} ({w}x{h} at engine tick {})", self.e.frames)),
+                    Err(e) => log(&format!("evalbar shot {path}: {e}")),
+                }
+                self.evalbar_shot = None;
+            }
+        }
         if let Some(e) = p.renderer.gpu_fault() {
             self.failed = Some(format!("GPU error, stopping: {e}"));
             self.quit = true;
@@ -415,6 +434,14 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
     };
     let ctl = crate::replay_ctl::Ctl::from_args(args).unwrap_or_else(crate::replay_ctl::Ctl::new);
     log(&format!("{} frames, controls: {}", last_frame + 124, ctl.state()));
+    let evalbar_shot = std::env::var("MELEE_EVALBAR_SHOT").ok().filter(|v| !v.trim().is_empty()).map(|v| {
+        if let Some((t, p)) = v.split_once(',') {
+            if let Ok(tk) = t.trim().parse::<u64>() {
+                return (tk, p.trim().to_string());
+            }
+        }
+        (600, v.trim().to_string())
+    });
     let game = SlpPlay {
         e,
         presenter: None,
@@ -433,6 +460,8 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
         live,
         max_frames: get("--max-frames").and_then(|v| v.parse().ok()),
         pcheck: [0; 4],
+        evalbar: crate::evalbar::EvalBar::from_args(args),
+        evalbar_shot,
     };
     let title = std::env::var("MELEE_WINDOW_TITLE").unwrap_or_else(|_| format!("{} replay", crate::play::window_title(None)));
     let scripted = std::env::var_os("MELEE_PAD_SCRIPT").is_some_and(|v| !v.is_empty());

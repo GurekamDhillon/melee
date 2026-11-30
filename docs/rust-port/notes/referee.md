@@ -962,8 +962,10 @@ With the tables mapped, retail runs the stages' animation setup and stops one le
 - **HSD object pools.** HSD_ObjAlloc / HSD_ObjFree on a pool's .bss HSD_ObjAllocData (aobj, fobj, robj, rvalue, fighter
   parts, item dynamic bones) run as native callees on the engine's pool (`pool_callee`). They pop / push the free list as
   objalloc.c does, and every byte they change (the pool record, a freed object's link word) goes into the undo journal,
-  so the Rust run starts from the same pool and takes the same object. An empty free list (retail would carve a new block
-  from the heap) and the limit flags are not checkable. This was also phase 3's largest not-checkable class: about 510 k
+  so the Rust run starts from the same pool and takes the same object. An empty free list is topped up natively first, by
+  a batch of 256 (objalloc.c's own HSD_ObjAllocAddFree, not journaled, kept), so every pop of a check comes off one free
+  list the undo restores whole: with one AddFree(1) per empty pop the undo kept only the first block, the Rust run carved
+  others, and the stage inits compared with every AObj / FObj pointer different. The limit flags are not checkable. This was also phase 3's largest not-checkable class: about 510 k
   calls of 102 functions on the 52 replays (ftAnim_*, lb_8000C1C0, the HSD animation paths).
 - **memset** (MSL) fills by words where aligned. __fill_mem fills a block under 32 bytes byte by byte (its `stbu` tail),
   and remap maps a pointer field only as its whole word, so HSD_AObjAlloc's memset of a new AObj faulted at +0x14.
@@ -975,7 +977,19 @@ With the tables mapped, retail runs the stages' animation setup and stops one le
   on the others, so the pick goes by the object's map_id inside grlast.c's text. On the word mapping retail read
   `lv_gobj[i]` as a native pointer's low word and faulted at grAnime_801C8098+0x2C (`lwz r31,0x2c(r3)`).
 
-Before → after: see coverage-map.md 8.3 for the stages family. Code 19 (FD DesyncProof) on hero Game_20251031T213013, MAX
+Also found on the way (each a not-checkable or crashing case the new depth exposed):
+- **remap raw identity mapping.** handle_for's raw_pointee branch returned the identity address whenever a region already
+  started at the buffer's base, without checking that it covered the pointer. A re-parsed archive keeps its older,
+  shorter image at the same address, so retail HSD_FObjInterpretAnim's `fobj->ad + 1` store faulted under
+  Fighter_procAnim (1,098 calls in check20). The region now grows to the buffer unless that would overlap another.
+- **holds_joint before the first fighter.** The key-data walk learned the joint object kind from the first fighter gobj and
+  assumed a joint before that. Since the codes 11-14 hooks, a stage proc's check can come first, and Ground_801C461C's
+  stage light gobj (an HSD_LObj) was walked as a joint (SIGSEGV in KeyData::jobj on every replay of the 52). Before a
+  fighter is seen, the object's class (hsdJObj) decides.
+
+Before → after: see coverage-map.md 8.3 for the stages family. On hero Game_20260502T230601 (the 10.12 debug replay):
+grAnime_801C7FF8 0 / 5 → 5 / 5 matching, grAnime_801C8098 35 / 41 → 41 / 41, grAnime_801C8138 0 / 1 → 3 / 3,
+grLast_8021A91C 0 / 1 → 1 / 1. Code 19 (FD DesyncProof) on hero Game_20251031T213013, MAX
 8000: grLast_8021AAB0 6,415 → 6,421 of 6,423 compared, all match, own branches 6/8 → 7/8 (the transformation frames from
 ~1885 now run through grAnime_801C8098 / 801C7C1C and the pools). The last 2 stop on the particle generator list
 hsd_804D78FC (generator.c, effects: left not checkable, projects-ff).
@@ -995,4 +1009,10 @@ with the reason "m-ex fighter kind" count at least the drop and F's mismatches d
 replay (hero Game_20260502T224457, kind 35): Fighter_procInput 36,639 → 35,754, ftCo_Turn_IASA 6,655 → 6,589,
 ftCo_DamageFall_IASA 7,631 → 7,630, ftDrawCommon_80080E18 31,229 → 30,839.
 
-**Phase 4 (task 2)**: coverage-map.md 8.3.
+**Phase 4 (task 2)**: coverage-map.md 8.3. Generator (gen_entry_hooks.py): the set's TUs (19 ftCo / pl TUs, 31 character
+TUs, gm_17DB, gm_16A2, gm_16a2, lb_0219, ftcamera; +474 hooks, 5,142 in total); KEEP for the per-frame `Check*Remove` item
+checks the teardown SKIP dropped (ftGw_*_ItemCheck*Remove, ftMt_SpecialN_CheckShadowBallRemove,
+ftNs_AttackS4_CheckNessBatRemove, ...); gm_1601_GetUnkData's return not compared (the address of gm_16A2's .bss block
+lbl_8046B488, not registered). Mapping: HSD_RObj.u picks its jobj member when the owner's flags say REFTYPE_JOBJ
+(robj.h ROBJ_TYPE_MASK; the native layout leads with `limit`, so lb_8000C1C0 / it_802742F4 stored the constraint joint as
+a raw word once the RObj pool answered); remap names a pointer member of a union by its pointee.

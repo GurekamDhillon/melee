@@ -643,7 +643,8 @@ pub fn panel_lines(o: &Online, user: &(String, String)) -> [String; LINES] {
     if !name.is_empty() || !code.is_empty() {
         l[L_USER] = "User".into();
         l[L_USER + 1] = printable(name, 31);
-        if !code.is_empty() {
+        // LoadCSSText's user display: the connect code in Direct only (the code is what the opponent types there)
+        if !code.is_empty() && o.mode == so::MODE_DIRECT {
             l[L_USER + 2] = "Connect Code".into();
             l[L_USER + 3] = code_text(code, 10);
         }
@@ -805,6 +806,9 @@ mod tests {
         let u = Online { mode: so::MODE_UNRANKED, conn: CONN_MATCHMAKING, ..Default::default() };
         let l = panel_lines(&u, &("Name".into(), "TEST#123".into()));
         assert_eq!((l[L_HEADER].as_str(), l[L_STATUS + 1].as_str()), ("Unranked Mode", "Searching for opponent"));
+        assert_eq!((l[L_USER].as_str(), l[L_USER + 1].as_str(), l[L_USER + 3].as_str()), ("User", "Name", ""));
+        let d = Online { mode: so::MODE_DIRECT, ..u.clone() };
+        let l = panel_lines(&d, &("Name".into(), "TEST#123".into()));
         assert_eq!((l[L_USER].as_str(), l[L_USER + 1].as_str(), l[L_USER + 3].as_str()), ("User", "Name", "TEST\u{FF03}123"));
         let idl = Online { mode: so::MODE_DIRECT, conn: CONN_IDLE, chosen: true, ..Default::default() };
         assert_eq!(panel_lines(&idl, &none)[L_STATUS + 1], "Press START to search");

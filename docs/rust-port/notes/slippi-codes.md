@@ -549,3 +549,11 @@ That is the code's whole effect: each insert only writes the bytes listed above.
 
 **Score.** Checked-match: 2-10, 11, 12, 13, 14, 15-18, 19 (with T1 + T2), 21, 22, 24-29 = **26 of 29** (was 22). Thin:
 12, 13 (one call per stage load), 15, 21. Not reachable: 1 NeutralSpawn, 20 / 23 Stadium file hooks (O1, O7).
+
+**Checks** (cf9457b6c + docs): full regression sweep (`hard_desync_sweep.sh`, regress.tsv, JOBS 3, the branch's
+non-referee fast exe) against `_build/agents/baseline-rows-1f6a41680.csv`: 1,593 rows, 1,593 same (status,
+first_divergence, first_hard), 0 worse. `RELEASE=1 tools/rust-port/gate.sh`: GATE OK (4 goldens, synctest, audio,
+lints incl. rbstatics 54 / 54 reviewed, snapguard). `cargo check -p melee --features real-net` and
+`cargo check -p melee_engine --features referee`: clean. The engine changes are referee-only (`referee_alloc!`,
+`referee_boundary!`, `referee_native!` expand to nothing without the feature); mu-netplay's loopback bind and the
+same-stage test hook are netcode test plumbing.

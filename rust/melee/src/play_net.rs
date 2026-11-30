@@ -195,20 +195,24 @@ pub struct SlippiSim {
     pub mixed: std::collections::BTreeMap<i32, [u8; 4]>,
     /// the local and remote ports of a Slippi-wire match (for the seed-bits log line); None outside one
     pub ports: Option<(usize, usize)>,
-    /// online frames already logged with non-zero seed bits that read the peer's byte, and the count of them
+    /// online frames already logged with non-zero seed bits, and the counts of them: all, those whose mix read the
+    /// peer's pad byte (our side rolled: a forced resim when the byte comes), those the peer rolled (its seed read ours)
     pub seed_logged: std::collections::BTreeSet<i32>,
     pub seed_count: u32,
+    pub seed_peer_byte: u32,
+    pub seed_peer_roll: u32,
 }
 
 impl SlippiSim {
-    /// TriggerSendInput section 11 mixed pad bytes for online frame `of` (`rolling` = the ports that rolled).
-    /// When the mix read the peer's byte, the seed bits are non-zero and the byte is a real one (a byte not received
-    /// yet counts 0 here; the frame is resimulated, and logged, once it arrives), log it once per frame: the owner's
-    /// real games then show every Peach/Luigi/G&W random special whose seed depended on the peer's pad.
+    /// TriggerSendInput section 11 mixed pad bytes for online frame `of` (`rolling` = the ports that rolled: a fresh
+    /// Peach/Luigi/G&W B press). When the seed bits are non-zero and every byte the mix read is a real one (the peer's
+    /// byte counts 0 until its pad comes; that frame is resimulated, and logged, then), log it once per frame: the
+    /// owner's real games then show every random special whose seed came from the other side's pad.
     pub fn note_seed_bits(&mut self, of: i32, rolling: u8, bytes: [u8; 4]) {
         let Some((lp, rp)) = self.ports else { return };
         let used = if rolling & rolling.wrapping_sub(1) != 0 { 0xF } else { 0xF & !rolling };
-        if used & (1 << (rp & 3)) == 0 || bytes[rp & 3] == 0 {
+        let peer_byte = used & (1 << (rp & 3)) != 0;
+        if peer_byte && bytes[rp & 3] == 0 {
             return;
         }
         let bits = (0..4).filter(|p| used & (1 << p) != 0).fold(0u8, |a, p| a ^ bytes[p]);
@@ -220,10 +224,21 @@ impl SlippiSim {
             self.seed_logged.pop_first();
         }
         self.seed_count += 1;
+        self.seed_peer_byte += peer_byte as u32;
+        let peer_roll = rolling & (1 << (rp & 3)) != 0;
+        self.seed_peer_roll += peer_roll as u32;
+        let who = match (rolling & (1 << (lp & 3)) != 0, peer_roll) {
+            (true, true) => "both sides",
+            (true, false) => "our side",
+            _ => "the peer",
+        };
         if self.seed_count <= 40 || self.seed_count % 100 == 0 {
             log(&format!(
-                "netplay: Slippi: non-zero seed bits {bits:02X} from the peer's pad at online frame {of} (rolling ports mask {rolling:X}; bytes ours {:02X} peer {:02X}; {} such frames this game)",
-                bytes[lp & 3], bytes[rp & 3], self.seed_count
+                "netplay: Slippi: non-zero seed bits {bits:02X} at online frame {of}: {who} rolled (ports mask {rolling:X}), bytes ours {:02X} peer {:02X}{}; {} such frames this game",
+                bytes[lp & 3],
+                bytes[rp & 3],
+                if peer_byte { ", the peer's byte in the mix" } else { "" },
+                self.seed_count
             ));
         }
     }
@@ -2449,7 +2464,10 @@ impl NetDriver {
             crate::desynccap::end_game(&|| String::new());
             crate::slp_export::stop();
             if let Some(sl) = g.slippi.as_ref() {
-                log(&format!("netplay {tag}: Slippi: {} frames with non-zero seed bits from the peer's pad", sl.seed_count));
+                log(&format!(
+                    "netplay {tag}: Slippi: {} frames with non-zero seed bits ({} read the peer's pad byte, {} the peer's own rolls)",
+                    sl.seed_count, sl.seed_peer_byte, sl.seed_peer_roll
+                ));
             }
             let sr = self.slippi.as_mut().unwrap();
             if let Some(p) = &sr.out {

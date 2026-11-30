@@ -184,9 +184,9 @@ def ours_games(path):
         m = re.search(r"rollbacks [0-9.]+/s \(total (\d+), max (\d+) frames\)", ln) or             re.search(r"final hashes \(through game frame \d+\), rollbacks (\d+) \(max depth (\d+)", ln)
         if m:
             cur["rollbacks"], cur["maxdepth"] = int(m.group(1)), int(m.group(2))
-        m = re.search(r"Slippi: (\d+) frames with non-zero seed bits from the peer's pad", ln)
+        m = re.search(r"Slippi: (\d+) frames with non-zero seed bits \((\d+) read the peer's pad byte, (\d+) the peer's own rolls\)", ln)
         if m:
-            cur["seed"] = int(m.group(1))
+            cur["seed"], cur["seed_pb"], cur["seed_pr"] = int(m.group(1)), int(m.group(2)), int(m.group(3))
         m = re.search(r"stalls (\d+), waits", ln)
         if m:
             cur["stalls"] = int(m.group(1))
@@ -314,9 +314,12 @@ def main():
         tot["d_txstale"] = tot.get("d_txstale", 0) + dts[1]
         tot["o_txstale"] = tot.get("o_txstale", 0) + ots[1]
         tot["o_txwrong"] = tot.get("o_txwrong", 0) + ots[2]
-        print(f"    seed bits: ours logged {g.get('seed', '-')} frames with non-zero seed bits from the peer's pad; "
+        print(f"    seed bits: ours logged {g.get('seed', '-')} frames with non-zero seed bits ({g.get('seed_pb', '-')} read the "
+              f"peer's byte, {g.get('seed_pr', '-')} the peer's rolls); "
               f"max rollback depth ours {g.get('maxdepth')}")
         tot["seed"] = tot.get("seed", 0) + (g.get("seed") or 0)
+        tot["seed_pb"] = tot.get("seed_pb", 0) + (g.get("seed_pb") or 0)
+        tot["seed_pr"] = tot.get("seed_pr", 0) + (g.get("seed_pr") or 0)
         tot["maxdepth"] = max(tot.get("maxdepth", 0), g.get("maxdepth") or 0)
         tot["games"] += 1 if g.get("finals") is not None or d["tx"] else 0
         tot["compared"] += len(common)
@@ -347,7 +350,7 @@ def main():
     row = (f"ROW\tgames {tot['games']}/{want if want else '-'}\tframes compared {tot['compared']}\t"
            f"ours soft {tot['o_soft']} hard {tot['o_hard']} stale {tot['o_stale']}\tdolphin soft {tot['d_soft']} hard {tot['d_hard']}\t"
            f"offline differing {tot['off_bad']}\ttx stale dolphin {tot.get('d_txstale', 0)} ours {tot.get('o_txstale', 0)}\t"
-           f"seed-bit frames {tot.get('seed', 0)} max depth {tot.get('maxdepth', 0)}\twrong picks {tot.get('pick_bad', 0)}\tslp games differing {tot.get('slp_bad', 0)}\trollbacks ours {tot['o_rb']} dolphin {tot['d_rb']}\tdisconnects {len(disc)}\t"
+           f"seed-bit frames {tot.get('seed', 0)} (peer byte {tot.get('seed_pb', 0)}, peer rolls {tot.get('seed_pr', 0)}) max depth {tot.get('maxdepth', 0)}\twrong picks {tot.get('pick_bad', 0)}\tslp games differing {tot.get('slp_bad', 0)}\trollbacks ours {tot['o_rb']} dolphin {tot['d_rb']}\tdisconnects {len(disc)}\t"
            f"non-loopback sockets {len(bad)}\t{'PASS' if ok else 'FAIL'}")
     print(row)
     return 0 if ok else 1

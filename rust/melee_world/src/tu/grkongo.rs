@@ -981,6 +981,7 @@ pub unsafe extern "C" fn grKongo_801D69AC(_arg: *mut HSD_GObj) { melee_core::ct!
 
 pub unsafe extern "C" fn grKongo_801D69B0(gobj: *mut HSD_GObj) {
     melee_core::ct!("grKongo_801D69B0");
+    melee_core::referee_native!(grKongo_801D69B0, [R(gobj, "HSD_GObj")], v, grKongo_801D69B0(gobj)); // referee: Slippi code 13 (notes/slippi-codes.md 7.6)
     // Slippi "Reset Kongo Log Bridge" (Slippi Recording set, C2 0x801D69B0, the function's first instruction): the loop
     // below resets each log's angle but not its velocity (+0x10), which the first physics step applies, and the side
     // platforms (spawn points) ride the logs. All 15 velocities to 0.0 first.

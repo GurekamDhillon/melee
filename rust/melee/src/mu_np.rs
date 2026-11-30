@@ -223,7 +223,9 @@ pub fn build_descriptor(o: &P2pOptions) -> Descriptor {
 
 /// The match scenario of a descriptor (as `slippi_np::online_scene` makes one from Slippi's selections).
 pub fn scene_of(d: &Descriptor) -> Result<String, String> {
-    if !STAGE_POOL.contains(&d.stage) {
+    // test hook MELEE_P2P_TEST_SAME_STAGE=1 (both peers; the codes 11-14 referee loopback, tools/rust-port/referee/codes1114_pair.sh):
+    // any stage, and every game of the session on the first game's stage (melee_net::mu_net::link)
+    if !STAGE_POOL.contains(&d.stage) && !melee_net::mu_net::link::test_same_stage() {
         return Err(format!("stage {:#x} is not one of the legal six", d.stage));
     }
     let p = &d.players;
@@ -246,13 +248,16 @@ pub fn establish(o: &P2pOptions, tag: &str, args: &[String]) -> Result<Link, Str
     let (identity, created) = load_identity(&o.identity)?;
     eprintln!("p2p: identity {} ({} {})", hex(&identity.public_key()), if created { "created" } else { "from" }, o.identity);
     let desc = build_descriptor(o);
-    let mut tp = UdpTransport::open(0, o.port);
+    // peers all on loopback (the tests): bind 127.0.0.1, which raises no Windows Firewall prompt for a new exe path
+    // (slippi_np::direct_bind_ip); any other peer: every interface
+    let bind = if !o.peers.is_empty() && o.peers.iter().all(|a| a.ip6 == 0 && a.ip >> 24 == 127) { 0x7F00_0001 } else { 0 };
+    let mut tp = UdpTransport::open(bind, o.port);
     for _ in 0..10 {
         if tp.is_ok() || o.port == 0 {
             break;
         }
         std::thread::sleep(Duration::from_millis(200));
-        tp = UdpTransport::open(0, o.port);
+        tp = UdpTransport::open(bind, o.port);
     }
     let tp = tp.map_err(|e| format!("the UDP port {} could not be opened: {e}", o.port))?;
     let limit = o.connect_seconds.map_or(DEFAULT_LIMIT, |s| Duration::from_secs(s as u64));
@@ -331,6 +336,10 @@ pub fn mu_netplay(args: &[String]) -> ExitCode {
         }
     };
     eprintln!("p2p: {tag}: ready after {:.2}s", t0.elapsed().as_secs_f32());
+    // DOL referee native-records mode (MELEE_REFEREE_NATIVE, with MELEE_REFEREE_GECKO=ini:<Slippi's netplay ini>): retail
+    // functions checked on this peer's live records, every game of the session (notes/slippi-codes.md 7.6)
+    #[cfg(feature = "referee")]
+    melee_engine::live_referee::init(&[]);
     let mut game: Option<EngineGame> = None;
     let mut all_ok = true;
     let mut games_played = 0;
@@ -338,6 +347,8 @@ pub fn mu_netplay(args: &[String]) -> ExitCode {
         let d = link.descriptor().cloned().unwrap_or_else(|| link.conn.descriptor().clone());
         let r = play_one(args, &o, tag, t0, frames, &mut link, &d, game.take());
         games_played += 1;
+        #[cfg(feature = "referee")]
+        melee_engine::live_referee::report();
         all_ok &= r.ok;
         if r.failed {
             break;

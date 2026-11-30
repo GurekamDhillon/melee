@@ -91,7 +91,9 @@ pub unsafe fn CreateGObj(r#where: i32, classifier: u16, p_link: u8, priority: u8
 /// `GObj_Create`.
 pub unsafe fn GObj_Create(classifier: u16, p_link: u8, priority: u8) -> *mut HSD_GObj {
     melee_core::ct!("GObj_Create");
-    CreateGObj(0, classifier, p_link, priority, null_mut())
+    let g = CreateGObj(0, classifier, p_link, priority, null_mut());
+    melee_core::referee_alloc!(GObj_Create, 0, g);
+    g
 }
 
 /// `HSD_GObjFree`.

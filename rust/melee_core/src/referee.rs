@@ -157,6 +157,10 @@ pub struct NativeHooks {
     /// The retail function a native code pointer stands for (a callback read out of a table or record): its symbol
     /// name, for the call-site hooks `referee_call_dyn!` (item state callbacks, stage gobj procs).
     pub name_of: fn(usize) -> Option<&'static str>,
+    /// An engine allocator returned `ptr` (`referee_alloc!`: GObj_Create, HSD_MemAlloc, HSD_ObjAlloc; `key` the size or
+    /// the pool descriptor): inside an open check of an allocating function the checker pairs it with the scratch
+    /// object retail's run got from the same allocator (live_referee.rs, notes/slippi-codes.md 7.6).
+    pub alloc: fn(&'static str, usize, usize),
 }
 
 #[cfg(feature = "referee")]
@@ -267,6 +271,23 @@ macro_rules! referee_call_dyn {
 #[macro_export]
 macro_rules! referee_call_dyn {
     ($p:expr, [$($t:tt)*], $ret:ident, $call:expr) => { $call };
+}
+
+/// An allocation the native-records checker may pair with retail's: `referee_alloc!(name, key, ptr)` where an engine
+/// allocator returns (`key`: the size, or the pool descriptor's address). Without the feature it expands to nothing.
+#[cfg(feature = "referee")]
+#[macro_export]
+macro_rules! referee_alloc {
+    ($name:ident, $key:expr, $p:expr) => {
+        if let Some(h) = $crate::referee::native() {
+            (h.alloc)(stringify!($name), $key as usize, $p as usize);
+        }
+    };
+}
+#[cfg(not(feature = "referee"))]
+#[macro_export]
+macro_rules! referee_alloc {
+    ($($t:tt)*) => {};
 }
 
 /// A boundary callee of native-records mode: `referee_boundary!(name, [args])` at the top of the Rust function.

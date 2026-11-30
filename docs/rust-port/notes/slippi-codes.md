@@ -314,10 +314,10 @@ states of the six hero online replays), **checked-mismatch** (found, fixed, rech
 | 8 | UCF 0.84 Shield SDI | shield SDI from pad history | hand port | checked-match | 407 calls | S |
 | 9 | UCF 0.84 Tumble | tumble wiggle-out | hand port | checked-match | 2,139 calls; 9 not checkable (Fighter.dat_attrs) | S |
 | 10 | FreezeGlitchFix | IC freeze glitch (one nop) | hand port (`FREEZE_FIX`) | not checkable | 7 calls, all touch Fighter.dat_attrs (void*) | S |
-| 11 | Init Stage Data | zero 516 bytes of the Ground after alloc | hand port | not run (allocation at stage setup) | none | S |
-| 12 | Reset Castle Wind | reset two stage statics | ported 2026-11-27 | not run (stage setup) | no 3.x Castle game in the run | 3.20 only (absent 3.17 to 3.19) |
-| 13 | Reset Kongo Log Bridge | zero 15 log velocities | ported 2026-11-27 | not run (stage setup) | no 3.x Kongo replay exists | 3.20 only |
-| 14 | Init Player Data | zero the Fighter after alloc | hand port | not run (allocation) | none | S |
+| 11 | Init Stage Data | zero 516 bytes of the Ground after alloc | hand port | **checked-match (7.6)**; was not run | loopback + slpcheck: X C2 801C154C in every compared Ground_GetStageGObj call, 0 mismatches; 511 of 516 GC bytes compared per Ground | S |
+| 12 | Reset Castle Wind | reset two stage statics | ported 2026-11-27 | **checked-match, thin (7.6)**; was not run | loopback on Peach's Castle, 3 games in one process: X C2 801CD37C 3 / 3 per side; game 2 changes the wind mode 0 -> 1 | 3.20 only (absent 3.17 to 3.19) |
+| 13 | Reset Kongo Log Bridge | zero 15 log velocities | ported 2026-11-27 | **checked-match, thin (7.6)**; was not run | loopback on Kongo Jungle: X C2 801D69B0 3 / 3 per side; game 2 zeroes 15 non-zero velocities | 3.20 only |
+| 14 | Init Player Data | zero the Fighter after alloc | hand port | **checked-match (7.6)**; was not run | loopback + slpcheck: X C2 80068EEC in every compared Fighter_Create call, 0 mismatches; 9,084 of 9,196 GC bytes compared per Fighter | S |
 | 15 | BrawlOffscreenDamage | offscreen = outside camera bounds | hand port | checked-match (thin) | 1,333 calls, 0 mismatches; 20,903 not checkable (camera .bss) | S |
 | 16 | FreezeDeadUpFall InitHitVelocity | star-KO fall velocity | hand port | checked-match | 93 calls; 1 not checkable | S |
 | 17 | FreezeDeadUpFall UpdateFallVelocity | gravity on mv | hand port | checked-mismatch, fixed f6a7f2166, rechecked: checked-match | 5 of 94 differed (stfs truncates the double, port rounded); 94/94 after | S |
@@ -373,7 +373,7 @@ path both (section 3). Checked by replay (130 v320 files, 128 no hard desync), n
 | O3 | 10 FreezeGlitchFix, 25 Nana (and part of 3, 9) | **closed 2026-11-28 (7.4)**: checked-match; was not checkable (`dat_attrs` void*, a field with no native counterpart) | map Fighter.dat_attrs to the kind's attribute record in remap; give Fighter+0x1FDC a shadow word (referee.md 10.3 per-kind unions) |
 | O4 | 19 FD DesyncProof (3 variants) | 2026-11-29 (7.5): checked-match on the 3.19 / 3.20 wrapper once T1 + T2 land (U's tables); the transformation frames wait for T3; the 3.17 nop variant ran 5,487 / 5,487 on ext ...d6d01919 (before the transformation only) | sync `selected_stage` (.data through Stage_80225194) so the grLast hook runs; then run the nop variant (Ishiiruka 3.4.6 ini via `MELEE_REFEREE_GECKO=ini:`) and the 3.5.1+ wrapper on an FD replay of each version |
 | O5 | 21, 22 Stadium | **closed 2026-11-29 (7.5)**: 22 checked-match, 21 checked-match but thin (4 calls: GrPsxIsValid runs once per transformation) | the gm scene block is synced now (10.5); the remaining blocker is `selected_stage` (.sdata 0x804D49E8), as O4 |
-| O6 | 11, 14 Init Stage / Player Data; 12, 13 Castle / Kongo | not run, not reachable | allocation and stage setup: a loopback run of two games in one process (the codes matter for the second game), comparing the zeroed Ground / Fighter bytes with retail's after the call; needs a Kongo and a Castle 3.20 replay (none in the sets) |
+| O6 | 11, 14 Init Stage / Player Data; 12, 13 Castle / Kongo | **closed 2026-11-29 (7.6)**: checked-match on the loopback harness (codes1114_pair.sh); was not run, not reachable | allocation and stage setup: a loopback run of two games in one process (the codes matter for the second game), comparing the zeroed Ground / Fighter bytes with retail's after the call; needs a Kongo and a Castle 3.20 replay (none in the sets) |
 | O7 | 20, 23 Stadium file hooks | not run | the DVD / lbFile layer is synchronous in the port: compare archive slot state after the call in a harness, or accept replay evidence |
 | O8 | 24 WhispyBlowDirFix | **closed 2026-11-28 (7.4)**: hooked, checked-match after an order fix; was not run | register `ftLib_GetOpponentsDir` under its Rust name in `referee_native!` (the hook is missing, not the function) |
 | O9 | 27 PreventWobbling Init Air | **closed 2026-11-28 (7.4)**: 58 calls on IC replays; was not reached | pick replays with an air chain-grab; count calls of 800DB880 in the slpcheck report |
@@ -458,7 +458,7 @@ retail code, including their inserts, now runs inside the compared Fighter_procI
 800C9A44 in 203, 800998A4 in 8, all matching). Each drop is listed in check20_exceptions.tsv, and a listed drop passes only
 while the outer function's compared calls rise (projects-ff's rule). An unlisted drop fails.
 
-**m-ex fighters are out of scope** (2026-11-29, port/refbreadth4; referee.md 10.13). An m-ex fighter (kind 33 and up) indexes
+**m-ex fighters are out of scope** (2026-11-29, port/refbreadth4; referee.md 10.14). An m-ex fighter (kind 33 and up) indexes
 main.dol's per-kind tables past their 33 entries, so retail read the next table (ftData_SpecialAirS[35] is
 ftData_SpecialAirN[2]: the 0x165 / 0x15C Fighter_ChangeMotionState leads). Such a call is not checkable ("m-ex fighter
 kind N: main.dol per-kind table ..."). The guard's second exception kind (projects-ff): a drop in F passes when HEAD's N
@@ -466,7 +466,7 @@ lines for F with that reason count at least the drop and F's mismatches did not 
 Game_20260502T224457, kind 35): Fighter_procInput 36,639 -> 35,754, ftCo_Turn_IASA 6,655 -> 6,589, ftCo_DamageFall_IASA
 7,631 -> 7,630, ftDrawCommon_80080E18 31,229 -> 30,839. Code 4 and code 18 stay checked-match on the vanilla fighters.
 Code 19 (grLast_8021AAB0): the backdrop transformation frames (from ~1885) are now compared (stage animation tables and the
-HSD object pools; referee.md 10.13); on hero Game_20251031T213013 (MAX 8000) 6,421 of 6,423 compared, all match.
+HSD object pools; referee.md 10.14); on hero Game_20251031T213013 (MAX 8000) 6,421 of 6,423 compared, all match.
 
 **Left for code 4.** 3,361 of the 40,000 calls are "read faulted Fighter+0x219c at Fighter_procInput+0xae4": input_cb holds
 a native code pointer with no retail name (MELEE_REFEREE_FNLOG: low-heap addresses 0x81FF.... to 0x8200...., no exe
@@ -475,3 +475,95 @@ symbol), on the Ice Climbers games. Not looked at further.
 **Score.** Checked-match on port/leads2 HEAD: 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 16, 17, 18, 21, 22, 24, 25, 26, 27, 28, 29 =
 **21 of 29** (was 18). With T1 + T2 in U's tables, 19 joins: **22 of 29**. Thin: 15 and 21. Not reachable: 1, 11, 12, 13,
 14, 20, 23. Code 20 (CustomZeroBuffer, C2 801C65C8) did run twice inside grStadium_801D4548, both not checkable.
+
+### 7.6 Codes 11-14: the loopback harness (2026-11-29, port/codes1114; open item O6)
+
+**What the four codes are.** All four are in Slippi's *Recording* set (they run in every console core list and online,
+not only with a peer), and all four hook a setup function that runs once per object or stage load:
+
+| # | code | C2 hook | what the insert does |
+|---|---|---|---|
+| 11 | Init Stage Data | 801C154C Ground_GetStageGObj+0x7C | right after `HSD_MemAlloc(0x204)`, `memzero` the new Ground (516 bytes) |
+| 12 | Reset Castle Wind | 801CD37C grCastle_801CD37C+0 | grCs_804D45E0 = 0x3C8EFA35, grCs_804D45E4 = 1 (the boot values) |
+| 13 | Reset Kongo Log Bridge | 801D69B0 grKongo_801D69B0+0 | velocity (+0x10) of the 15 log entries of grKg_803E188C = 0.0 |
+| 14 | Init Player Data | 80068EEC Fighter_Create+0x54 | right after the Fighter's `HSD_ObjAlloc`, `memzero` it (size read from the pool descriptor, .bss 0x80458FD0 + 0x20) |
+
+Why "two games in one process": 12 and 13 reset statics that outlive a game, and 11 / 14 zero heap blocks that a
+fresh heap already holds as zero. In a fresh process (every slpcheck replay) the engine's statics already have their
+boot values, so a missing reset cannot show; it shows in the second game on the stage. Castle and Kongo are not legal
+online stages, so no 3.x replay of them exists (7.2): the games have to be made.
+
+**Why they were not checkable (before).** On HEAD 4b05497b6 with the harness below (Castle, 2 games): Fighter_Create
+4 calls / 0 compared, Ground_GetStageGObj 20 / 0, both "read .bss 804CE380 (HSD_GObjLibInitData) at CreateGObj+0x2c"
+(retail's GObj_Create runs the guest's object pools); grCastle_801CD37C and grKongo_801D69B0 had no hook (0 calls).
+
+**The harness** (`tools/rust-port/referee/codes1114_pair.sh OUT STAGE [GAMES] [FRAMES]`). Two headless `melee
+mu-netplay` peers (P2P Direct: Slippi online rules, `slippi_np::online_codes` on, rollback session, checksums compared
+every frame) on 127.0.0.1, `--p2p-games N`: every game in the same process through `Engine::next_vs` (the console's
+mode loop; the engine's statics carry over as the console's do). Side A (`REF_BOTH=1`: both) runs the live referee
+with Slippi's netplay ini (d0ce23a, `MELEE_REFEREE_GECKO=ini:`). Scripted pads (`--padgen 7`), hidden windows, no OS
+input. Needs a `--features referee,real-net` build (mu-netplay is behind real-net). Pieces:
+- `MELEE_P2P_TEST_SAME_STAGE=1` (both peers; melee_net `link::test_same_stage`): any stage id, and every game of the
+  session on it (the next-game descriptor keeps the stage instead of drawing from the legal six).
+- mu-netplay binds 127.0.0.1 when every peer is a loopback address (no Firewall prompt for a new exe path).
+- The live referee survives rollback loads and a second game: its state is a pointer set once to a system-heap block,
+  and every entry point allocates under `arena::SysScope` (before, `Option<St>` lived in the statics a load rewinds, and
+  its maps were allocated in the game arena `next_vs` reuses). `init` and `report` are called by mu-netplay.
+
+**Referee changes** (live_referee.rs, all inside `--features referee`):
+- Hooks: `referee_native!` on grCastle_801CD37C and grKongo_801D69B0 (Ground_GetStageGObj and Fighter_Create had entry
+  hooks already). Sync: grCs_804D45E0 (word) and grCs_804D45E4 (byte) native in place; grKg_803E188C as halves (+0..4)
+  and words (+8..0x18) per entry (the JObj pointer at +4 is not mapped; retail does not read it before the boundary).
+- Per-function boundaries (`FN_BOUNDARY`): each check ends at the first callee after its insert (Castle at
+  Ground_GetYakumonoParam, Kongo at Ground_801C3FA4, the two allocators at GObj_InitUserData), with `referee_boundary!`
+  there. Only those four checks use them, so the boundary list other checks share is unchanged.
+- Allocation pairing (`ALLOC_SITES`: Ground_GetStageGObj, Fighter_Create). In those two checks retail's GObj_Create /
+  HSD_MemAlloc / HSD_ObjAlloc are the referee's own callees: each returns a scratch object of raw GC bytes filled 0xA5
+  (GObj_SetupGXLink is a no-op). The engine's allocators report their results (`referee_alloc!` in GObj_Create,
+  HSD_MemAlloc, HSD_ObjAlloc; melee_core::referee `NativeHooks::alloc`), paired with the scratch objects by allocator and
+  key (size; pool descriptor). At the boundary every GC byte of the record retail wrote is compared with the engine's
+  object read through the layout tables: bytes and bools as values, pointers as "both null, or the engine's points to the
+  object paired with the scratch retail stored" (Fighter.x2D8 dat_attrs_backup). The GObj_InitUserData arguments are
+  compared through the same pairing (the remove callback is skipped: a guest code address against a native fn).
+  Rust-only writes to a neighbour gobj's link words (HSD_GObj next / prev / next_gx / prev_gx) are not counted in these
+  two checks: the engine's own GObj_Create / GObj_SetupGXLink write them, retail's stand-ins link nothing. New report
+  line `A`: objects paired, GC bytes compared, bytes skipped (no native field). `MELEE_REFEREE_WROTE=1` prints each
+  byte an FN_BOUNDARY check's retail run wrote, with its value before, retail's and Rust's.
+
+**Results** (fast build of port/codes1114, netplay ini, every run 0 soft / 0 hard desyncs, 0 rollbacks).
+
+| # | code | before | after: loopback, 3 games per process, both sides | after: slpcheck, own lists | verdict |
+|---|---|---|---|---|---|
+| 11 | Init Stage Data | 20 calls, 0 compared (CreateGObj .bss) | Ground_GetStageGObj Castle 18 / 18 / 18 match, Kongo 21 / 21 / 21 per side; X C2 801C154C in every one | hero Game_20251031T213013 9 / 9, T213206 4 / 4, v320 6b050266...98d 4 / 4; A: 511 of 516 GC bytes per Ground compared, 5 skipped | **checked-match** |
+| 12 | Reset Castle Wind | no hook | grCastle_801CD37C 3 / 3 / 3 per side (one call per game); X C2 801CD37C 3 / 3 | (no Castle replay) | **checked-match, thin** (one call per stage load) |
+| 13 | Reset Kongo Log Bridge | no hook | grKongo_801D69B0 3 / 3 / 3 per side; X C2 801D69B0 3 / 3 | (no Kongo replay) | **checked-match, thin** |
+| 14 | Init Player Data | 4 calls, 0 compared | Fighter_Create Castle 6 / 6 / 6, Kongo 6 / 6 / 6 per side; X C2 80068EEC in every one | hero 3 / 3, 2 / 2, v320 2 / 2; A: 9,084 of 9,196 GC bytes per Fighter compared (112 without a native field) | **checked-match** |
+
+The second game is the real test of 12 and 13 (`MELEE_REFEREE_WROTE=1`, game 2 of the 2,400-frame runs): Castle's
+wind mode was 0 at entry and the insert set it to 1 (step already at 0x3C8EFA35); Kongo's 15 velocities were all
+non-zero and the insert zeroed them (60 changed bytes). Rust wrote the same bytes in both. Frame numbers in the report
+are the debug frame counter, which stays at the last game's final frame during the next game's setup (-1 in game 1).
+
+**Negative controls.**
+- Engine codes off (`MELEE_SLIPPI_NO_ONLINE_CODES=1`, both peers; the guest image keeps the inserts): Castle game 1
+  match, game 2 mismatch `grCs_804D45E4: retail 01 rust 00`; Kongo game 1 match, game 2 mismatch on all 15 velocities
+  (`grKg_803E188C+0x10: retail 00.. rust 3B8F9AB5`, ...). So a missing reset is caught, and only from the second game.
+- Vanilla guest image (an empty ini): every Ground_GetStageGObj (12) and Fighter_Create (4) call mismatches (retail
+  leaves the 0xA5 fill, Rust's object is zero), so the field compare is live. Kongo then matched: a Rust-only write
+  into a synced word region (grKg_803E188C) is not seen, only bytes retail wrote are compared there (a referee limit
+  of word / byte sync regions; with the netplay list retail writes every byte the Rust code writes before the boundary).
+
+**What the boundary leaves out.** The checks cover the insert and the retail code before the first callee after it,
+not the rest of the stage / fighter set-up (which builds gobjs, joints and archives; not in reach of the referee).
+That is the code's whole effect: each insert only writes the bytes listed above.
+
+**Score.** Checked-match: 2-10, 11, 12, 13, 14, 15-18, 19 (with T1 + T2), 21, 22, 24-29 = **26 of 29** (was 22). Thin:
+12, 13 (one call per stage load), 15, 21. Not reachable: 1 NeutralSpawn, 20 / 23 Stadium file hooks (O1, O7).
+
+**Checks** (cf9457b6c + docs): full regression sweep (`hard_desync_sweep.sh`, regress.tsv, JOBS 3, the branch's
+non-referee fast exe) against `_build/agents/baseline-rows-1f6a41680.csv`: 1,593 rows, 1,593 same (status,
+first_divergence, first_hard), 0 worse. `RELEASE=1 tools/rust-port/gate.sh`: GATE OK (4 goldens, synctest, audio,
+lints incl. rbstatics 54 / 54 reviewed, snapguard). `cargo check -p melee --features real-net` and
+`cargo check -p melee_engine --features referee`: clean. The engine changes are referee-only (`referee_alloc!`,
+`referee_boundary!`, `referee_native!` expand to nothing without the feature); mu-netplay's loopback bind and the
+same-stage test hook are netcode test plumbing.

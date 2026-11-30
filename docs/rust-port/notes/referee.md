@@ -916,7 +916,20 @@ merge (cb5d5e788) against the 1f6a41680 laptop baseline: 0 rows changed each tim
 1f6a41680 itself moved to match). check20 (check20_cmp.py, BASE = a referee build of 1f6a41680): PASS;
 grLast_8021AAB0 0 -> 7,992 compared, all match (code 19 checked-match).
 
-### 10.13 Breadth 4: stage animation tables, the object pools, the four leads, the "other" bucket's phase 4 (2026-11-29, port/refbreadth4)
+### 10.13 Stage / player init checks: per-function boundaries and allocation pairing (2026-11-29, port/codes1114)
+
+For Slippi codes 11-14 (slippi-codes.md 7.6). `FN_BOUNDARY` gives four checks a boundary of their own (the first
+callee after the code's insert: grCastle_801CD37C -> Ground_GetYakumonoParam, grKongo_801D69B0 -> Ground_801C3FA4,
+Ground_GetStageGObj / Fighter_Create -> GObj_InitUserData); the shared `MELEE_REFEREE_BOUNDARY` list is unchanged.
+`ALLOC_SITES` (Ground_GetStageGObj, Fighter_Create): retail's GObj_Create / HSD_MemAlloc / HSD_ObjAlloc return scratch
+objects (raw GC bytes, 0xA5 fill), paired with the engine's allocations (`referee_alloc!`, `NativeHooks::alloc`) by
+allocator and key, and compared field by field through the layout tables at the boundary (report line `A`). The
+checker's state is a pointer set once plus `arena::SysScope` allocations, so it survives rollback loads and
+`Engine::next_vs`; mu-netplay runs it (`tools/rust-port/referee/codes1114_pair.sh`, two games or more in one process).
+Limit: in word / byte sync regions (`add_words`, `add_raw`) only bytes retail wrote are compared; a Rust-only write
+there is not seen (no record to watch).
+
+### 10.14 Breadth 4: stage animation tables, the object pools, the four leads, the "other" bucket's phase 4 (2026-11-29, port/refbreadth4)
 
 Coverage numbers: coverage-map.md 8.3. Tools on the laptop (`~/melee_out/refbreadth4`): `rank4.py` (the set), `ref_run.sh`,
 `famtable.py`, `newmism.py`, `tools/dis.py` (retail disassembly of the private main.dol through llvm-mc).

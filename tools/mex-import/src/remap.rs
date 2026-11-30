@@ -94,6 +94,16 @@ pub struct Layouts {
     /// offset, the accessed GC offset): GC byte k maps to the native byte of its word. The DOL referee: _StaticPlayer.xDB0 (u8[0xE0]), the
     /// stats block pl_8003FAA8 and the bonus code keep as u32 / f32 words.
     pub word_field: Option<fn(&str, u32, u32) -> bool>,
+    /// Whether a pointer-table field (`Kind::PtrTo("T*")`: a `T**` the native decoder builds as a null-terminated table,
+    /// build.rs's ptr_table forms) maps as a pointer: a load hands the guest a table of the entries' handles
+    /// ([`GuestSpace`]'s `tables`). Off (the default, the m-ex guest): the field is padding, as before it was in the
+    /// layout. The DOL referee turns it on (UnkStageDat_x8_t.anims, which retail grAnime_801C7C1C read as NULL).
+    pub ptr_tables: bool,
+    /// The host's records kept natively as little-endian 32-bit words at their GC offsets when no member is picked
+    /// (`union_pick`): GC byte k maps to the native byte of its word. The DOL referee: ItemSpecialAttributes, an
+    /// article's special attributes, which the engine copies from the image with each word swapped (dat_custom.rs
+    /// fix_articles); its first member (ItCapsuleAttr) covers 8 bytes, so retail read everything past +8 as padding.
+    pub word_record: Option<fn(&str) -> bool>,
 }
 
 /// Where one GameCube byte of a record lives natively.
@@ -123,7 +133,7 @@ impl Layouts {
             by_name.entry(n).or_insert((sz, f));
         }
         let gc_size = melee_types::GC_RECORDS.iter().map(|r| (r.0, r.1)).collect();
-        Layouts { by_name, gc_size, union_pick: None, access: core::cell::Cell::new(0), raw_field: None, word_field: None }
+        Layouts { by_name, gc_size, union_pick: None, access: core::cell::Cell::new(0), raw_field: None, word_field: None, ptr_tables: false, word_record: None }
     }
     /// Register a record the generated tables do not have (a TU-local struct with its own `gc_layout!`, such as
     /// grpstadium.rs's TextWrapper): its GC size, native size and fields. An existing record is kept.
@@ -256,6 +266,10 @@ impl Layouts {
         if BYTE_UNIONS.contains(&rec) {
             return if (off as usize) < nsz { Loc::Byte(off as usize) } else { Loc::Pad };
         }
+        if self.word_record.is_some_and(|f| f(rec)) && obj.and_then(|o| self.union_pick.and_then(|f| f(rec, off, o))).is_none() {
+            let w = (off & !3) as usize + 3 - (off & 3) as usize;
+            return if w < nsz { Loc::Byte(w) } else { Loc::Pad };
+        }
         // a tagged union: the member the owner's tag names (`obj` is the union's own native address here; the tag
         // sits in the owner record, `tag_back` bytes before it natively)
         let mut pick = 0usize;
@@ -314,6 +328,7 @@ impl Layouts {
             Kind::Scalar => Loc::Mismatch,
             Kind::Bool => Loc::Bool(nat),
             Kind::Ptr => Loc::Ptr(nat, rel, None),
+            Kind::PtrTo(r) if r.ends_with('*') && !self.ptr_tables => Loc::Pad,
             Kind::PtrTo(r) => Loc::Ptr(nat, rel, Some(r)),
             // SAFETY: `nat` is inside the native object `obj` starts (locate_at's contract).
             Kind::Rec(r) => match self.locate_at(r, rel, obj.map(|o| unsafe { o.add(nat) })) {
@@ -366,6 +381,8 @@ pub struct Rewrite {
 const AUTO_BASE: u32 = 0x9000_0000;
 /// Elements of an auto-registered object's array the guest may reach.
 const ARRAY_REACH: u32 = 64;
+/// Most entries a native pointer table is read for (they end with a null entry).
+const MAX_PTR_TABLE: usize = 1024;
 
 /// Records a Gecko list allocates bigger than the GC struct: (record, allocated size). The bytes past the struct are
 /// plain guest scratch (zero at each check, not compared: no native counterpart). Slippi's Recording/ExtendPlayerBlock
@@ -442,11 +459,14 @@ pub struct GuestSpace {
     pub journal: Option<Vec<(usize, u8, u32)>>,
     /// Stores that landed in a native region's padding shadow (no native byte): counted, not journaled.
     pub pad_stores: u32,
+    /// Guest tables made for native pointer tables (`Kind::PtrTo("T*")`, Layouts::ptr_tables): native table -> its
+    /// guest copy's base (big-endian words, each the handle of the native entry, then the null word).
+    tables: HashMap<usize, u32>,
 }
 
 impl GuestSpace {
     pub fn new() -> GuestSpace {
-        GuestSpace { layouts: Layouts::new(), regions: vec![], next: AUTO_BASE, trace: None, ptr_override: HashMap::new(), fn_native: None, fn_guest: None, void_pointee: None, ptr_native: None, raw_pointee: None, spans: HashMap::new(), owned: Vec::new(), journal: None, pad_stores: 0 }
+        GuestSpace { layouts: Layouts::new(), regions: vec![], next: AUTO_BASE, trace: None, ptr_override: HashMap::new(), fn_native: None, fn_guest: None, void_pointee: None, ptr_native: None, raw_pointee: None, spans: HashMap::new(), owned: Vec::new(), journal: None, pad_stores: 0, tables: HashMap::new() }
     }
 
     /// Drop every region and override (the hooks and the layouts stay): a fresh space for the next run.
@@ -458,6 +478,7 @@ impl GuestSpace {
         self.owned.clear();
         self.journal = None;
         self.pad_stores = 0;
+        self.tables.clear();
     }
 
     /// Is `ea..ea+n` inside a registered region (no auto-registration)?
@@ -671,6 +692,31 @@ impl GuestSpace {
                 return unsafe { self.add_native(None, want, p as *mut u8) }.map_err(|_| Fault::Mem(0));
             }
         }
+        // a pointer table (`T**`, null-terminated natively: GcDecoder::ptr_table / ptr_table_arrays): a guest table of
+        // the entries' handles, made once per space. Each entry registers as a T (an array of T for ptr_table_arrays:
+        // the guest indexes past element 0 through find_mut's span)
+        if let Some(elem) = pointee.and_then(|r| r.strip_suffix('*')).filter(|e| self.layouts.ptr_tables && self.layouts.has(e)) {
+            if let Some(&b) = self.tables.get(&p) {
+                return Ok(b);
+            }
+            let mut words = vec![];
+            for k in 0..MAX_PTR_TABLE {
+                // SAFETY: add_native's contract: a pointer field reachable from a registered object is valid; the
+                // decoder's table ends with a null entry
+                let e = unsafe { (p as *const usize).add(k).read_unaligned() };
+                if e == 0 {
+                    break;
+                }
+                words.push(self.handle_for(e, Some(elem))?);
+            }
+            words.push(0);
+            let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_be_bytes()).collect();
+            let b = self.next;
+            self.next = self.next.wrapping_add((bytes.len() as u32 + 0x1F) & !0xF);
+            self.add_bytes(b, bytes);
+            self.tables.insert(p, b);
+            return Ok(b);
+        }
         for r in &self.regions {
             match &r.backing {
                 Backing::Native { ptr, .. } if *ptr as usize == p => return Ok(r.base),
@@ -716,6 +762,10 @@ impl GuestSpace {
             if let Backing::Native { ptr, .. } = r.backing {
                 return Some(ptr as usize);
             }
+        }
+        // a guest pointer table stands for its native table (a guest store of the handle back into a field)
+        if let Some((&p, _)) = self.tables.iter().find(|(_, &b)| b == h) {
+            return Some(p);
         }
         // A guest address inside a bytes region -> the native address of that byte (the Vec's
         // heap buffer; regions never resize).

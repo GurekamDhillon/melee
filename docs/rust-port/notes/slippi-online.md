@@ -1434,4 +1434,4 @@ process handling), and `dolphin_drive.py --pipe` with the corrected CSS targets 
 
 **Checks.** rbstatics now also covers `thread_local!` (every crate, 43 statics reviewed); it found `gxbridge::readable`'s
 buffer growing in the game arena from the render pass, fixed (SysScope). The regression sweep over regress.tsv (1,593
-replays, JOBS 2): all 1,593 rows identical to a new baseline from rust-port dc3312a76 (`_build/agents/baseline-rows-dc3312a76.csv`; 1,392 match, 201 diverged, the same as baseline-rows-1f6a41680). Evidence: `_build/agents/dolphinmatrix/runs/<stage>/<cell>/`.
+replays, JOBS 2): all 1,593 rows identical to a new baseline from rust-port dc3312a76 (`_build/agents/baseline-rows-dc3312a76.csv`; 1,392 match, 201 diverged, the same as baseline-rows-1f6a41680). Evidence: `_build/dolphinpeer/matrix-1130/<stage>/<cell>/` (summary.txt per set, results.tsv per stage, retro-txstale.txt).

@@ -41,9 +41,41 @@ fn arg(a: &[String], k: &str) -> Option<String> {
 /// (Host state: on the system heap, never rewound by a rollback load.)
 static LAST: melee_engine::arena::SysStatic<Option<(Vec<String>, i32)>> = melee_engine::arena::SysStatic::new(|| None);
 
+/// `LAST` for the process the window relaunches into (`MELEE_SLIPPI_INPROCESS=0`: a set's next game, or the select
+/// after an Unranked game, `browser.rs` `slippi_relaunch_select`): `mode`, then the arguments, unit-separated.
+pub const LAST_ENV: &str = "MELEE_SLIPPI_LAST_SEARCH";
+const SEP: char = '\u{1f}';
+pub fn last_search_env() -> Option<String> {
+    LAST.with(|l| l.as_ref().map(|(a, m)| encode_last(a, *m)))
+}
+fn encode_last(args: &[String], mode: i32) -> String {
+    std::iter::once(mode.to_string()).chain(args.iter().cloned()).collect::<Vec<_>>().join(&SEP.to_string())
+}
+fn decode_last(v: &str) -> Option<(Vec<String>, i32)> {
+    let mut it = v.split(SEP);
+    let mode = it.next()?.parse().ok()?;
+    let args: Vec<String> = it.map(str::to_string).collect();
+    (!args.is_empty()).then_some((args, mode))
+}
+/// The relaunched process takes the search it came from, so Start on its idle select (after a Z cancel or the
+/// opponent leaving) searches again as the first process's would (Nov 29 review: "no search to repeat"). The variable
+/// stays set: the processes this one starts (the match, the select after it) inherit it.
+fn adopt_last_search() {
+    let Some(v) = std::env::var(LAST_ENV).ok().filter(|v| !v.is_empty()) else { return };
+    if let Some(last) = decode_last(&v) {
+        LAST.with(|l| {
+            if l.is_none() {
+                eprintln!("online css: session: the search to repeat came with this process ({} mode {})", LAST_ENV, last.1);
+                *l = Some(last);
+            }
+        });
+    }
+}
+
 /// Once per tick: the idle select asked to search again (Start after a hold-Z disconnect).
 pub fn poll() {
     if sc::take_search_again() {
+        adopt_last_search();
         let last = LAST.with(|l| l.clone());
         match last {
             Some((args, mode)) => {
@@ -64,6 +96,8 @@ pub fn start(args: Vec<String>, mode: i32) {
         return;
     }
     LAST.with(|l| *l = Some((args.clone(), mode)));
+    // inherited by a match process and the select it relaunches (`MELEE_SLIPPI_INPROCESS=0`), see adopt_last_search
+    std::env::set_var(LAST_ENV, encode_last(&args, mode));
     set_user_from(&args);
     sc::wait_start(mode, &arg(&args, "--slippi-search").unwrap_or_default());
     HANDOFF.with(|h| *h = None);
@@ -122,6 +156,7 @@ fn search(args: Vec<String>, mode: i32) {
 pub fn start_rematch() -> Option<i32> {
     let v = std::env::var("MELEE_SLIPPI_REMATCH").ok().filter(|v| !v.is_empty())?;
     std::env::remove_var("MELEE_SLIPPI_REMATCH");
+    adopt_last_search();
     let f: Vec<&str> = v.split(';').collect();
     if f.len() < 8 {
         eprintln!("online css: rematch: malformed {v}");
@@ -487,5 +522,16 @@ mod tests {
         let t = take_kept(&spec, &p, port);
         assert!(t.is_ok(), "take-over: {:?}", t.err());
         drop(spectator);
+    }
+}
+
+#[cfg(test)]
+mod last_tests {
+    #[test]
+    fn last_search_round_trips() {
+        let a: Vec<String> = ["--slippi-mm", "ws://127.0.0.1:1/v1/queue", "--slippi-port", "51441", "--slippi-search", ""].iter().map(|s| s.to_string()).collect();
+        assert_eq!(super::decode_last(&super::encode_last(&a, 2)), Some((a, 2)));
+        assert_eq!(super::decode_last("x"), None);
+        assert_eq!(super::decode_last("2"), None);
     }
 }

@@ -873,6 +873,10 @@ impl RetailPlay {
         }
         let Ok(exe) = std::env::current_exe() else { return false };
         let mut cmd = std::process::Command::new(exe);
+        // the search this window came from, for a search again on the relaunched select (slippi_css_host::LAST_ENV)
+        if let Some(last) = crate::slippi_css_host::last_search_env() {
+            cmd.env(crate::slippi_css_host::LAST_ENV, last);
+        }
         cmd.args(&args).env("MELEE_BOOT_MENU", "1").env(kv.0, kv.1).env_remove("MELEE_SCENE").env_remove("MELEE_SLIPPI_SET").env_remove("MELEE_SLIPPI_AFTER");
         match pad {
             Some(p) => cmd.env("MELEE_PAD_SCRIPT", p),

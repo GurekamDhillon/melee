@@ -50,3 +50,10 @@ melee_engine/src/cow.rs	STATE_BUF	allocated in the system heap (SysScope) at a c
 melee_engine/src/live_referee.rs	FT_TUS	referee feature only: splits.txt ranges built once on first use, then only read; never in the rewound arena
 melee_engine/src/live_referee.rs	MV_VIEW_MAP	referee feature only: the generated MV_VIEWS table indexed once on first use, then only read; never in the rewound arena
 melee_engine/src/live_referee.rs	GR_VIEW_MAP	referee feature only: the generated GR_VIEWS table indexed once on first use, then only read; never in the rewound arena
+melee/src/slippi_menus.rs	LAYER	OnceLock set once when the menus load (before any match), then only read
+melee_engine/src/heap24.rs	ST	MELEE_HEAP24 diagnostics only (shadow allocator log), off in every normal and online run
+melee_core/src/ct.rs	ST	calltrace feature only (golden call traces), off in every normal build
+melee_core/src/heaptrace.rs	TABLE	MELEE_HEAP_LEAKS diagnostics only (goldens, never synctest), off in every normal run
+melee_core/src/mvshadow.rs	ST	mvshadow feature only, off in every normal build
+melee_core/src/referee.rs	ST	referee feature only (offline DOL referee capture), off in every normal build
+melee_modes/src/tu/slippi_css.rs	SHOWN	the panel's drawn lines: game thread only (text_think on the select, never in a match); no host thread touches it

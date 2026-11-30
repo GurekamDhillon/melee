@@ -1,0 +1,9 @@
+[package]
+name = "melee_hoststate"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Host-written state that game crates read, kept out of the rollback image (a host crate in snapmask)"
+
+[dependencies]

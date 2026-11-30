@@ -16,6 +16,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
+/// How long a cancelled search waits for its searches to end (see `pair`).
+const CANCEL_WAIT: Duration = Duration::from_secs(6); // past join_to's 5 s connect: a search mid-connect still ends inside it
+
 /// What a YouGame-side search found: the link and the room it keeps (begin / finish go through it).
 pub struct Found {
     pub paired: Paired,
@@ -180,6 +183,7 @@ pub fn yougame_side(
     let p = peers[0].chosen.unwrap_or(j.peer);
     log(&format!("yougame: the opponent answered via {}", peers[0].via));
     let paired = Paired {
+        hold: None,
         decider: j.seat == 0,
         local_port: j.seat,
         remote_port: j.opp_seat,
@@ -287,7 +291,18 @@ pub fn pair(route: ym::Route, mode: i32, sub: &[String], max_s: u64, agent: bool
         if cancel() {
             { stop.store(true, Ordering::SeqCst); sstop.store(true, Ordering::SeqCst); }
             coord.lock().unwrap().stop();
-            log("online search: cancelled");
+            // wait for the searches to end (each leaves its queue and lets go of the netplay port: the matchmaking
+            // loops ask `leave` every LEAVE_POLL), so a Start right after the cancel searches on a free port and is
+            // the only search queued (Nov 29 review). Capped: a search stuck past it ends on its own later, and it
+            // releases only its own port hold.
+            let t = std::time::Instant::now();
+            let mut left = pending;
+            while left > 0 && t.elapsed() < CANCEL_WAIT {
+                if rx.recv_timeout(Duration::from_millis(20)).is_ok() {
+                    left -= 1;
+                }
+            }
+            log(&format!("online search: cancelled ({} of {pending} searches ended in {} ms)", pending - left, t.elapsed().as_millis()));
             return Err("Cancelled".into());
         }
         if blend {

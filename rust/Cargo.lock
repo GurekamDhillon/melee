@@ -1552,6 +1552,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "melee_hoststate"
+version = "0.1.0"
+
+[[package]]
 name = "melee_items"
 version = "0.1.0"
 dependencies = [
@@ -1697,6 +1701,7 @@ dependencies = [
  "melee_data",
  "melee_fighter",
  "melee_fptrace",
+ "melee_hoststate",
  "melee_items",
  "melee_runtime",
  "melee_types",

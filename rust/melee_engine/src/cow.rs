@@ -202,7 +202,11 @@ pub mod bg {
     static STOP: AtomicBool = AtomicBool::new(false);
     static FAULTS: AtomicUsize = AtomicUsize::new(0);
     static mut HANDLER: *mut c_void = core::ptr::null_mut();
-    static mut THREAD: Option<std::thread::JoinHandle<()>> = None;
+    /// The helper thread. Host state (`SysStatic`, the handle on the system heap): `begin` starts it before the
+    /// capture copies the engine's statics, so a plain static would be in every snapshot of this base as
+    /// `Some(handle)` and a load would bring a taken handle back (round 3 review: safe only while `finish` runs from
+    /// the base's drop alone).
+    static THREAD: crate::arena::SysStatic<Option<std::thread::JoinHandle<()>>> = crate::arena::SysStatic::new(|| None);
     static mut STATE_BUF: Vec<AtomicU8> = Vec::new();
 
     unsafe fn state(i: usize) -> &'static AtomicU8 {
@@ -275,7 +279,7 @@ pub mod bg {
             return Err("VirtualProtect failed".into());
         }
         let _s = crate::arena::SysScope::enter();
-        THREAD = std::thread::Builder::new()
+        let helper = std::thread::Builder::new()
             .name("snapshot-base-copy".into())
             .spawn(move || {
                 let mut i = 0;
@@ -290,7 +294,9 @@ pub mod bg {
                 }
             })
             .ok();
-        if THREAD.is_none() {
+        let none = helper.is_none();
+        THREAD.with(|t| *t = helper);
+        if none {
             // no helper: the handler alone copies (pages never written stay read-only until `end`)
         }
         Ok(())
@@ -313,10 +319,8 @@ pub mod bg {
 
     /// Wait for the helper to finish (every page copied, the range writable again).
     pub fn finish() {
-        unsafe {
-            if let Some(t) = THREAD.take() {
-                let _ = t.join();
-            }
+        if let Some(t) = THREAD.with(|t| t.take()) {
+            let _ = t.join();
         }
     }
 

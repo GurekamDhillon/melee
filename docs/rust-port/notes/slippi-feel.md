@@ -169,3 +169,20 @@ too.
   before = `MELEE_PERF_OVERLAY_ONLINE=0`). The shots are of the render target (1280x960, 1707x960, 1920x1440,
   2560x1440), and the panel scales with height (`overlay::layout`, one 8x8 cell per 480 lines). The crops are in
   `scratch/slippifeel/crops-{720,1080}.png` and are not committed.
+
+## Round 3: who owns a search (Nov 29)
+
+The review's four findings, each fixed in its own commit, with a test:
+
+| # | Finding | Fix | Test |
+|---|---------|-----|------|
+| 4 | `slippi_np::HOLD` (`Mutex<Option<PortHold>>`), `room_keeper::KEEPER`, and in melee_modes `slippi_css::ONLINE` / `USER` and `slippi_online::CODE_DONE` were plain statics in game crates, which a rollback load rewinds (`snapmask`: every melee* crate but the four host crates). A host thread writing one while a match's snapshots were alive would get an old heap header back: a double free. This predates the slippifeel work. The normal flow never triggers it, but a late search thread could. | The first two are now `SysStatic`. The melee_modes ones keep their text inline (`Text`, no heap) in a `HostCell`: a pointer set once at start to a `Mutex` off the image. `rbstatics_lint.py` now sees this class: it names Arc, Rc and JoinHandle, follows struct fields for locked values, and scans `tu/slippi_*.rs`. | `shared_text_is_inline_and_cut_on_a_boundary`; the lint flags all five on the old tree |
+| 1 | `Paired.hold` was a number with no drop. A matched `Paired` dropped unlinked (the cancel drain, a late Blend result, a timeout, an `Err` after the STUN) leaked the port. | `HoldRef` owns the hold. A drop or `release()` lets it go, its own only. `PortHold` joins its thread on drop. | `slippi_np::hold_tests` (3) |
+| 2 | The search lock was let go after matchmaking, so link and lock_in, with their unchecked panel writes, ran beside the next search. The 8 s bind retry ignored the cancel, and a late room start or close could hit a newer search's room. | `one_session` holds the lock from search to handoff or give-up (a set's next game too). `with_session` is the one host-thread writer: it refuses an older session and any write while a `RollbackLive` game exists. The bind retry ends at a cancel. | `host_writes_are_for_their_session_and_never_during_a_match`, `a_cancel_ends_the_busy_port_retry_at_once`, `one_session_at_a_time` |
+| 3 | `css_decide` cancelled on a held B after both lock-ins, leaving LOCKED set for good. | `exit_of`: once accepted, the match goes on. | `back_held_after_both_locked_in_goes_on_to_the_match` |
+
+Checks: `RELEASE=1 tools/rust-port/gate.sh` GATE OK (rbstatics 63/63 reviewed). `cargo check -p melee --features
+real-net` ok. The unit tests pass. `menu_rematch_three.sh --a-quits 400` PASS in-process, with one panel sound and
+no write refused, so the rollback guard is gone before the next game's select writes. `menu_zcancel_research.sh`
+PASS: the cancelled search ended in 67 ms, and Start searched again and reached a match. The same set with
+`MELEE_SLIPPI_INPROCESS=0` (relaunched windows, TCP handoff) PASS.

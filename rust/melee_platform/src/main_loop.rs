@@ -70,6 +70,11 @@ pub trait Game {
     fn perf_readout(&mut self) -> Option<Option<u32>> {
         None
     }
+    /// The tick clock's rate off 1.0, in parts per million (netplay time sync: Slippi's emulation-speed nudge, at most
+    /// +1 % / -0.5 %), read after every tick. Pacing only: each due slot still runs exactly one tick.
+    fn tick_speed_ppm(&mut self) -> i32 {
+        0
+    }
     /// A live change of the frame pacing (the game's settings overlay), taken once. Presentation only.
     fn take_pacing(&mut self) -> Option<Pacing> {
         None
@@ -214,12 +219,22 @@ pub struct FixedStep {
     acc: u64, // ns * TICK_HZ
     pub ticks: u64,
     pub dropped: u64,
+    /// the clock's rate off 1.0 in ppm (netplay time sync's speed nudge; 0 normally), and the sub-unit remainder of
+    /// the scaled time (millionths of an `acc` unit) so a nudged clock does not drift either
+    pub speed_ppm: i32,
+    frac: u64,
 }
 
 impl FixedStep {
     /// Add elapsed real time; return how many ticks are due (at most [`MAX_CATCH_UP`]).
     pub fn advance(&mut self, dt: Duration) -> u32 {
-        self.acc += dt.as_nanos() as u64 * TICK_HZ;
+        if self.speed_ppm == 0 {
+            self.acc += dt.as_nanos() as u64 * TICK_HZ;
+        } else {
+            let t = dt.as_nanos() * TICK_HZ as u128 * (1_000_000 + self.speed_ppm as i64) as u128 + self.frac as u128;
+            self.acc += (t / 1_000_000) as u64;
+            self.frac = (t % 1_000_000) as u64;
+        }
         let due = self.acc / NS;
         self.acc %= NS;
         let run = due.min(MAX_CATCH_UP as u64);
@@ -242,13 +257,41 @@ impl FixedStep {
     }
     /// Time until the next tick is due.
     pub fn until_next(&self) -> Duration {
-        Duration::from_nanos((NS - self.acc).div_ceil(TICK_HZ))
+        if self.speed_ppm == 0 {
+            return Duration::from_nanos((NS - self.acc).div_ceil(TICK_HZ));
+        }
+        let rate = TICK_HZ as u128 * (1_000_000 + self.speed_ppm as i64) as u128;
+        Duration::from_nanos(((NS - self.acc) as u128 * 1_000_000).div_ceil(rate) as u64)
+    }
+    /// Set the clock's rate (clamped to +-5 %; the time sync asks at most +1 % / -0.5 %).
+    pub fn set_speed_ppm(&mut self, ppm: i32) {
+        self.speed_ppm = ppm.clamp(-50_000, 50_000);
+        self.frac = 0;
     }
 }
 
 #[cfg(test)]
 mod display_tests {
     use super::*;
+
+    #[test]
+    fn a_nudged_clock_runs_one_tick_per_due_slot_at_the_scaled_rate() {
+        let mut c = FixedStep::default();
+        // 10 s in 1 ms steps: 600 ticks at 1.0, 606 at +1 %, 597 at -0.5 %; never more than one tick per 1 ms step
+        for (ppm, want) in [(0, 600), (10_000, 606), (-5_000, 597)] {
+            c = FixedStep::default();
+            c.set_speed_ppm(ppm);
+            let mut n = 0;
+            for _ in 0..10_000 {
+                let k = c.advance(Duration::from_millis(1));
+                assert!(k <= 1);
+                n += k;
+            }
+            assert_eq!(n, want, "ppm {ppm}");
+        }
+        c.set_speed_ppm(10_000);
+        assert!(c.until_next() < Duration::from_nanos(16_666_667));
+    }
 
     #[test]
     fn fullscreen_parse_and_toggle() {
@@ -464,6 +507,8 @@ struct App<G: Game> {
     vrr_votes: (Option<bool>, u32),
     /// Presents dropped because a tick came due first (their in-between pose was already stale).
     stale: u64,
+    /// tick clock speed changes logged (the first 20)
+    speed_logged: u32,
     /// Once-per-tick mode: the sim tick the last present showed (no redraw until a newer one exists).
     presented_tick: u64,
     /// When the pending redraw request was made (its RedrawRequested clears it): the present-gap log says how late
@@ -736,6 +781,14 @@ impl<G: Game> App<G> {
             }
             if let Some(p) = self.game.take_pacing() {
                 self.apply_pacing(p);
+            }
+            let ppm = self.game.tick_speed_ppm();
+            if ppm != self.clock.speed_ppm {
+                if self.speed_logged < 20 {
+                    self.speed_logged += 1;
+                    plog!("gw: tick clock speed {:+.4} % (time sync)", ppm as f64 / 1e4);
+                }
+                self.clock.set_speed_ppm(ppm);
             }
             let el = t.elapsed();
             drop(ztick);
@@ -1457,6 +1510,7 @@ pub fn run_windowed<G: Game>(game: G, pads: PadSystem, cfg: WindowConfig) -> Res
         vrr_last: None,
         vrr_votes: (None, 0),
         stale: 0,
+        speed_logged: 0,
         redraw_asked: None,
         last_present_end: None,
         match_gaps: Vec::new(),

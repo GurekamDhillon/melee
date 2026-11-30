@@ -1995,8 +1995,8 @@ impl NetDriver {
                 sr.finals.keys().next_back().map_or(-1, |&k| k - 2),
                 (sr.link.net_ping_us() / 1000) as u64,
                 format!(
-                    "; Slippi: compared {} ({} soft, {} HARD); start hold {} ticks; time sync held {} advanced {} frames{}",
-                    sr.compared, sr.soft, sr.hard, st.start_hold, sr.ts.held, sr.ts.advanced, if sr.ts.old { " (old rule)" } else { "" }
+                    "; Slippi: compared {} ({} soft, {} HARD); start hold {} ticks; stall runs {} (longest {} ticks); time sync ({} rule) held {} advanced {} frames, speed {:.4}..{:.4} ({} changes)",
+                    sr.compared, sr.soft, sr.hard, st.start_hold, st.stall_runs, st.stall_max, sr.ts.rule.name(), sr.ts.held, sr.ts.advanced, sr.ts.speed_min, sr.ts.speed_max, sr.ts.nudges
                 ),
             ),
             None => (self.finals.len(), self.finals.last().map_or(-1, |x| x.0 - 1 - FIRST), self.net.as_ref().map_or(0, |n| n.net_rtt_ms() as u64), String::new()),
@@ -2093,6 +2093,15 @@ pub struct SlippiRun {
 }
 
 impl NetDriver {
+    /// The tick clock's rate off 1.0 in ppm (Slippi's speed nudge, `melee_net::time_sync`): non-zero only while a
+    /// Slippi-wire match is running. Pacing only: the main loop still runs one tick per due slot.
+    pub fn tick_speed_ppm(&self) -> i32 {
+        match (&self.phase, self.slippi.as_ref()) {
+            (NetPhase::InMatch(_), Some(sr)) if self.end_frame.is_none() && self.error.is_none() && sr.done_at.is_none() => sr.ts.speed_ppm(),
+            _ => 0,
+        }
+    }
+
     /// A Slippi-wire match's checksum comparisons so far: (soft, hard) desyncs (Hero's "Desync Risk" / "DESYNC DETECTED").
     pub fn slippi_desyncs(&self) -> Option<(u32, u32)> {
         #[cfg(feature = "real-net")]
@@ -2175,7 +2184,7 @@ impl NetDriver {
             compared_upto: 0,
             soft: 0,
             hard: 0,
-            ts: melee_net::time_sync::TimeSync::new(melee_net::time_sync::slippi_old_rule()),
+            ts: melee_net::time_sync::TimeSync::with_rule(melee_net::time_sync::slippi_rule()),
             last_rx: None,
             loop_t: None,
             frames: arg(&sub, "--frames").and_then(|v| v.parse().ok()),
@@ -2280,7 +2289,7 @@ impl NetDriver {
             err = Some(format!("link {:?}", sr.link.status));
         }
         // a peer still loading gets FIRST_PAD_S (the start hold waits for it); after its first pad, SILENCE_S
-        let (first_s, quiet_s) = if sr.ts.old { (120, 10) } else { (melee_net::time_sync::FIRST_PAD_S, melee_net::time_sync::SILENCE_S) };
+        let (first_s, quiet_s) = if !sr.ts.hero_start() { (120, 10) } else { (melee_net::time_sync::FIRST_PAD_S, melee_net::time_sync::SILENCE_S) };
         let silent = match sr.last_rx {
             Some(t) => t.elapsed() > Duration::from_secs(quiet_s),
             None => sr.loop_t.is_some_and(|t| t.elapsed() > Duration::from_secs(first_s)),
@@ -2302,7 +2311,7 @@ impl NetDriver {
         }
         let f = s.current_frame();
         // start in step: online frame 2 waits for the peer's first pad (a peer still loading the stage)
-        s.start_hold = !sr.ts.old && sr.last_rx.is_none();
+        s.start_hold = sr.ts.hero_start() && sr.last_rx.is_none();
         let step = {
             let link = &sr.link;
             sr.ts.step(online(f), || link.time_offset_us())

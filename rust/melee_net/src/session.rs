@@ -392,6 +392,9 @@ pub struct RbStats {
     /// ticks held at the start until the peer's first input: the start hold at online frame 2 ([`RbSession::start_hold`]),
     /// or without it the rollback window filling before that input (the peer still loading)
     pub start_hold: i32,
+    /// in-match stalls (the rollback window full, not the start): how many runs of stalled ticks, and the longest
+    pub stall_runs: i32,
+    pub stall_max: i32,
 }
 
 /// The snapshot ring (gw_snap.c's session slots): `k + 2` slots, k = maxb + 1.
@@ -1106,6 +1109,10 @@ impl<G: RbGame> RbSession<G> {
         }
         if self.plan.new_frame && self.stall_run.1 > 0 {
             // a stall run ended: where, how long, and why (the first 40 runs; the count is in the stats)
+            if self.stall_run.2 == 1 {
+                self.stats.stall_runs += 1;
+                self.stats.stall_max = self.stats.stall_max.max(self.stall_run.1);
+            }
             if self.stalls_logged < 40 {
                 self.stalls_logged += 1;
                 let (f, k, why) = self.stall_run;

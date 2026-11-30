@@ -1944,6 +1944,10 @@ impl Game for RetailPlay {
         }
     }
 
+    fn tick_speed_ppm(&mut self) -> i32 {
+        self.net.as_ref().map_or(0, |n| n.tick_speed_ppm())
+    }
+
     fn take_pacing(&mut self) -> Option<melee_platform::main_loop::Pacing> {
         self.pacing.take()
     }

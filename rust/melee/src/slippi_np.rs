@@ -725,7 +725,7 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
     let mut done_at: Option<Instant> = None;
     let mut ticks = 0u64;
     let mut ended = false;
-    let mut ts = melee_net::time_sync::TimeSync::new(melee_net::time_sync::slippi_old_rule());
+    let mut ts = melee_net::time_sync::TimeSync::with_rule(melee_net::time_sync::slippi_rule());
     let mut forced_resims = 0u32;
     let shift = num("--script-shift", 0) as i32;
     // --padgen SEED: the session's deterministic pad generator instead of the (1800-frame) scenario script, for long matches
@@ -733,8 +733,8 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
     let start_at = std::env::var("MELEE_NP_START_AT").ok().and_then(|v| v.parse::<i32>().ok());
     // no remote pad for this long ends the run with a report instead of a silent stall: generous until the first pad
     // (the peer may still be loading), short after it
-    let first_pad_s = num("--first-pad-seconds", if ts.old { 120 } else { melee_net::time_sync::FIRST_PAD_S as i64 }) as u64;
-    let silence_s = num("--silence-seconds", if ts.old { 10 } else { melee_net::time_sync::SILENCE_S as i64 }) as u64;
+    let first_pad_s = num("--first-pad-seconds", if !ts.hero_start() { 120 } else { melee_net::time_sync::FIRST_PAD_S as i64 }) as u64;
+    let silence_s = num("--silence-seconds", if !ts.hero_start() { 10 } else { melee_net::time_sync::SILENCE_S as i64 }) as u64;
     let mut last_rx: Option<Instant> = None;
     let loop_t = Instant::now();
     let mut failed = false;
@@ -766,7 +766,8 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
         let late = Instant::now().saturating_duration_since(next_tick).as_micros() as u64;
         late_sum += late;
         late_max = late_max.max(late);
-        next_tick += tick;
+        // Slippi's speed nudge: the tick period scaled by the time sync's speed (pacing only; one frame per tick)
+        next_tick += ts.period(tick);
         ticks += 1;
         work_t = Some(Instant::now());
         if t0.elapsed().as_secs() > max_s {
@@ -833,7 +834,7 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
         // local controller: the script, known `delay` frames ahead
         let f = s.current_frame();
         // start in step: online frame 2 waits for the peer's first pad
-        s.start_hold = !ts.old && last_rx.is_none();
+        s.start_hold = ts.hero_start() && last_rx.is_none();
         let step = ts.step(online(f), || cl.time_offset_us());
         if step.hold > 0 {
             s.request_wait(step.hold);
@@ -1026,8 +1027,8 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
     eprintln!("melee: {tag}: peer: {}", crate::desynccap::peer_build_line());
     let last = finals.keys().next_back().copied().unwrap_or(0);
     eprintln!(
-        "melee: {tag}: {} final checksums (online frames 1..{last}), {compared} compared with the peer: {soft} soft, {hard} HARD desyncs; rollbacks {} (max depth {}), resim {}, stalls {}, waits {}; start hold {} ticks; time sync held {} advanced {}{}; ping {} us (pad acks {} us); pads sent {} received {}; enet resent {}",
-        finals.len(), st.rollbacks, st.depth_max, st.resim, st.stall_ticks, st.waits, st.start_hold, ts.held, ts.advanced, if ts.old { " (old rule)" } else { "" }, cl.net_ping_us(), cl.ping_us(), cl.stats.pads_sent, cl.stats.pads_received,
+        "melee: {tag}: {} final checksums (online frames 1..{last}), {compared} compared with the peer: {soft} soft, {hard} HARD desyncs; rollbacks {} (max depth {}), resim {}, stalls {} ticks in {} runs (longest {}), waits {}; start hold {} ticks; time sync ({} rule) held {} advanced {}, speed {:.4}..{:.4} ({} changes); ping {} us (pad acks {} us); pads sent {} received {}; enet resent {}",
+        finals.len(), st.rollbacks, st.depth_max, st.resim, st.stall_ticks, st.stall_runs, st.stall_max, st.waits, st.start_hold, ts.rule.name(), ts.held, ts.advanced, ts.speed_min, ts.speed_max, ts.nudges, cl.net_ping_us(), cl.ping_us(), cl.stats.pads_sent, cl.stats.pads_received,
         cl.host.peers.iter().map(|p| p.stats_resent).sum::<u64>()
     );
     if !failed && hard == 0 && soft == 0 && compared > 0 && (last >= frames || ended) {

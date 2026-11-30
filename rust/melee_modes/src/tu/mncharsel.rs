@@ -2584,7 +2584,10 @@ pub unsafe extern "C" fn mnCharSel_CursorThink(gobj: *mut HSD_GObj) {
                 }
             }
 
-            if (*mnCharSel_804D6CB0).match_type as u32 >= REG_CLASSIC && (trigger & (PAD_L | PAD_R)) != 0 {
+            // not on the online select (its event-style door, match type 0xE, passes the test): Slippi's CSS has no
+            // C-stick toggle on L / R and plays nothing there (Nov 29: a "plip" on every shoulder press). The flag is
+            // read only in 1P modes (fighter.rs, camera.rs: gm_IsCurrently1PMode), never in an online match.
+            if (*mnCharSel_804D6CB0).match_type as u32 >= REG_CLASSIC && (trigger & (PAD_L | PAD_R)) != 0 && !super::slippi_css::active() {
                 gm_CStickSmashTargetTest = (gm_CStickSmashTargetTest == 0) as i32;
                 sfxMove();
             }

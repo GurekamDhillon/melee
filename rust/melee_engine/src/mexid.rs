@@ -4,7 +4,6 @@
 //! whose files change starts from fresh preferences. The stage entries, the peer list exchange and the scene tokens
 //! are not here: this port's netplay handshake has its own identity (play_net.rs).
 use std::collections::HashMap;
-use std::sync::Mutex;
 
 /// `MX_CK_MEX0`: m-ex slot s is CharacterKind 0x22 + s
 const CK_MEX0: i32 = 0x22;
@@ -85,7 +84,11 @@ struct State {
     read: Reader,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { table: None, files: Vec::new(), read: disc_read });
+/// Host state (system heap, `SysStatic`): the table is built on its first lookup, which can come after a rollback
+/// base was captured; a plain `Mutex<State>` in this game crate's image would then be rewound to the empty state with
+/// the built table's Vecs leaked, or, with `files` grown meanwhile, to an old Vec header (a double free). Round 3
+/// review, Nov 29.
+static STATE: crate::arena::SysStatic<State> = crate::arena::SysStatic::new(|| State { table: None, files: Vec::new(), read: disc_read });
 
 /// mx_file: a file's content hash (never 0 for a present file), 0 when absent; cached by lower-cased path
 fn file(s: &mut State, path: Option<&str>) -> u64 {
@@ -184,12 +187,13 @@ fn build(s: &mut State) -> Vec<Entry> {
 }
 
 fn with_table<R>(f: impl FnOnce(&[Entry]) -> R) -> R {
-    let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
-    if s.table.is_none() {
-        let t = build(&mut s);
-        s.table = Some(t);
-    }
-    f(s.table.as_deref().unwrap())
+    STATE.with(|s| {
+        if s.table.is_none() {
+            let t = build(s);
+            s.table = Some(t);
+        }
+        f(s.table.as_deref().unwrap())
+    })
 }
 
 /// gw_MexId_FindFighter + gw_MexId_Hash: the first entry of CharacterKind `ck`
@@ -205,10 +209,11 @@ pub fn Fighters() -> Vec<Entry> {
 /// Forget the table and the file hashes (the C clears `mx_local.built` in its tests); `read` replaces the disc
 /// reader, None restores it.
 pub fn reset(read: Option<Reader>) {
-    let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
-    s.table = None;
-    s.files.clear();
-    s.read = read.unwrap_or(disc_read);
+    STATE.with(|s| {
+        s.table = None;
+        s.files.clear();
+        s.read = read.unwrap_or(disc_read);
+    });
 }
 
 #[cfg(test)]

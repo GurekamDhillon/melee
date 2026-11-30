@@ -2077,7 +2077,16 @@ unsafe fn holds_joint(g: *const melee_types::HSD_GObj) -> bool {
         let _ = JOINT_KIND.set((*g).obj_kind);
         return true;
     }
-    JOINT_KIND.get().is_none_or(|&k| k == (*g).obj_kind)
+    match JOINT_KIND.get() {
+        Some(&k) => k == (*g).obj_kind,
+        // no fighter seen yet (a stage proc's check can come first since the codes 11-14 hooks): the object's class
+        // decides. Assuming a joint walked the stage light gobj's HSD_LObj as one under Ground_801C461C (SIGSEGV in
+        // KeyData::jobj on every replay of the 52)
+        None => {
+            let o = (*g).hsd_obj as *const melee_types::_HSD_Class;
+            !o.is_null() && (*o).class_info as usize == core::ptr::addr_of!(melee_runtime::tu::jobj::hsdJObj) as usize
+        }
+    }
 }
 
 fn off_thread() -> bool {

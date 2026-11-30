@@ -1364,3 +1364,74 @@ same exe:
   new has 0. All hashes equal, and the replay matches.
 - Presents: one fresh frame per tick at 60 a second (heartbeat presents/s 60 ±1 in fights). Repeat presents only in the
   start hold and the end. Tick work under 16 ms on every new run (max 13.6 ms).
+
+### 19.5 The expanded Dolphin-peer matrix (2026-11-29/30, port/dolphinmatrix)
+
+Our build (fast profile, 235a982cc for the character / swap / loss stages, a45891b96 for the reruns and the seed-bit
+stage; both rust-port dc3312a76 plus a log line) against the local-only Slippi Dolphin of section 19, loopback only,
+`MELEE_SNAP_CHECK=1` on our side of every set. The runner is `tools/rust-port/slippi/dolphin_matrix.sh` (cell lists from
+`--gen chars|swaps|net|seed`; one `dolphin_peer.sh` set per cell, 2 at a time). Every row below had 0 non-loopback
+sockets, 0 disconnects, the `.slp` pre-frames and post-frames equal to Dolphin's, and 0 stale TX checksums either way.
+
+| stage | cells | games | frames compared (all equal) | result |
+|---|---|---|---|---|
+| 1. characters: all 26, each once on Dolphin's side (Sheik through Slippi's Zelda/Sheik selector) and 25 on ours, 6 legal stages rotated, RTT 0/60/120, deciders alternating | 26 + 2 reruns | 28 | 95,768 + 5,255 | 0 desyncs. 24 PASS first time; c01 took Mario for Dr. Mario (finding 2; PASS on the rerun); c16 crashed in the NVIDIA driver (finding 4); its rerun asked Dolphin for Zelda and got Sheik (finding 5), frames equal |
+| 2. port swaps: our client as port 1 (decider) and port 2, Unranked and Direct, Marth vs Sheik, BF, 60/10 ms, 2-game sets | 4 + 2 Direct reruns | 8 | 20,311 + 22,066 | 0 desyncs. The first Direct pair hung on our stage select (finding 6); with the fix both Direct sets PASS, the loser's pick played (stages 31/28 and 28/3) |
+| 3. doubles | - | - | - | not possible yet (below) |
+| 4. loss 1/2/3/5 % with 0..20 ms jitter (each way), 60 ms RTT, both deciders, 2-game sets | 8 | 16 | 49,805 | 8/8 PASS |
+| 5. seed bits: Peach/Luigi/G&W on both sides (9 pairs at 120/20 ms, 2 at 180/30 ms), Dolphin's pads changed every 1-2 frames (`DPEER_HOLD=1,2`) | 11 | 11 | 30,168 | 11/11 PASS: 1,474 frames with non-zero seed bits (472 read Dolphin's byte: our rolls, each a forced resim when its pad came; 1,016 Dolphin's own rolls), our rollbacks up to 7 frames deep (the window) in 3 sets |
+
+**Findings.**
+1. *The TX stale-checksum check* (`dolphin_peer_summary.py`, every pad packet against the sender's own finalized checksums,
+   section 18.2's rule): 0 stale and 0 other wrong values in every packet of this matrix, both directions, and over the 115
+   saved games of batches 1 and 3 and quitout2 (478,624 Dolphin packets, 396,304 of ours). So the owner's Nov 28 stale value
+   does not come from the mainline-based Dolphin's TX path as this harness drives it; the Ishiiruka build real players run
+   is still untested here (section 19, "Not done").
+2. *The Nov 28 batches did not play the characters they name.* `dolphin_drive.py` aimed the CSS hand at the icon centre
+   plus a hotspot of (0, +5.5). The game's hit test is the token's (`mncharsel.rs`: the 804A0BD0 model's x8/xC follow the
+   804A0BC0 cursor at (+2.7, -2.0)). The old target sat on the top/mid row edge: in batch 3, 11 of 18 sets put Dolphin on the
+   icon one row up (Falco -> Dr. Mario, Fox -> Mario, Ice Climbers -> Bowser, Young Link -> Ganondorf), exactly the sets whose
+   hand settled above y 15.0. So those batches covered 8 characters, not 4, without anyone noticing. Fixed (targets = icon
+   centre - (2.7, -2.0)); the summary now reads both characters from the `.slp` and fails a set on a wrong pick.
+3. *An exe in a fresh folder fetched Slippi's menu files from raw.githubusercontent.com* (`--slippi-menus on`,
+   `melee_data::sysfiles` with no `SlippiSys/` beside the exe). The socket check caught it in the first smoke run.
+   `dolphin_peer.sh` now points our side at the shared cache (`MELEE_SLIPPI_SYS_DIR`) and refuses to run without it.
+4. *An access violation in the NVIDIA Vulkan driver* on our "pipeline compile 2" thread (read of 0x8, inside the driver,
+   called from melee+0xD506BE), c16 G&W vs Zelda, FD, 0 ms, at about online frame 1000 with 2 games, 2 Dolphins and a
+   replay sweep running. The crash handler's stage 1 wrote `crash.rs`'s FixedBuf statics, and the next snapshot load's
+   `MELEE_SNAP_CHECK` then panicked on them (the `melee` crate counts as game in the snapshot mask, so its statics are
+   compared). Not reproduced on the rerun. Not a sync problem; recorded for the renderer lane.
+5. *Asked for Zelda, Dolphin's side came out Sheik* (c16 rerun; both `.slp` files say Sheik, so both sims agreed). Not
+   explained yet. Zelda on our side played (c09); Zelda on Dolphin's side is not covered.
+6. *Direct's first game: our select sends slot 0 to the stage select; Slippi's does not.* Our `slippi_css.rs` (Hero's rule)
+   makes slot 0 pick the first stage. ssbm-asm `Slippi Online Scene/main.asm` CSSSceneDecide_Adv_IsDirect: "First match is
+   random" (ISWINNER_NULL goes to the splash screen), and in the runs Dolphin as slot 0 went straight into the game on the
+   mock's stage. Against Dolphin both ways it agreed (Dolphin as waiter took our pick, stage 28), so it is not a desync, but
+   it is a difference a real Dolphin player sees. Not changed here (slippi_css.rs belongs to port/slippifeel2; Hero's rule).
+   The harness's Direct pads now go through the stage select (seek Dream Land, A), as `menus/slippi_set_a_g1.txt` does.
+7. *`MELEE_SNAP_CHECK=1` costs a lot of tick time*: 2,800-5,500 ticks over 16 ms per game (every save and load compared in
+   full). The sets still agree; time-sensitive results (stalls, black frames) should be read from runs without it.
+
+**Seed bits: what our side logs now.** `play_net.rs` `SlippiSim::note_seed_bits`: every frame whose seed bits are non-zero
+is logged once ("non-zero seed bits XX at online frame F: our side / the peer / both sides rolled ..., the peer's byte in
+the mix"; the first 40, then every 100th) and the match's end line counts them ("N frames with non-zero seed bits (A read
+the peer's pad byte, B the peer's own rolls)"). A frame whose mix needs the peer's byte waits until that byte is real (a
+predicted byte counts 0), so a logged frame never shows a prediction. The stock Dolphin peer needed no test-only change:
+Slippi Dolphin always sends random byte 8 (`RXB_NEXT_PAD_RNG_BITS`), so Peach/Luigi/G&W with the drivers' random B presses
+roll on both sides, and `force_resim_from` resimulates from each of our rolls once Dolphin's byte comes.
+
+**Doubles: what is missing.** (a) Our online menu keeps Teams locked (`melee_modes/src/tu/slippi_online.rs` ROWS: only
+Unranked and Direct open), and the session's Slippi wire path is 2-port (`play_net.rs` local/remote port, one link).
+(b) `mock_mm.py` pairs two joins; Teams needs four players in one match message. (c) The harness runs one Dolphin with
+one pipe pad (`GCPad1`); a 4-player match needs 3 Dolphins (or 2 of ours and 2 Dolphins), each with its own user dir, pipe
+and driver, which is about 3 GB more memory per set. Order: (a) first; the harness side is small once ours can play Teams.
+
+**Linux (the laptop).** `MELEE_SNAP_CHECK` there reads the host-only mask from the executable's own `.symtab`
+(`snapmask.rs`): run an unstripped build, or carry a `.snapmask` written by `melee --write-snapmask` beside a stripped one;
+without either every page is compared and host noise fails the check. `np_dolphin_pair_linux.sh` takes it from the
+environment (export `MELEE_SNAP_CHECK=1`); `dolphin_peer.sh` and this matrix are Windows-only (PowerShell socket watch and
+process handling), and `dolphin_drive.py --pipe` with the corrected CSS targets is shared.
+
+**Checks.** rbstatics now also covers `thread_local!` (every crate, 43 statics reviewed); it found `gxbridge::readable`'s
+buffer growing in the game arena from the render pass, fixed (SysScope). The regression sweep over regress.tsv (1,593
+replays, JOBS 2): all 1,593 rows identical to a new baseline from rust-port dc3312a76 (`_build/agents/baseline-rows-dc3312a76.csv`; 1,392 match, 201 diverged, the same as baseline-rows-1f6a41680). Evidence: `_build/agents/dolphinmatrix/runs/<stage>/<cell>/`.

@@ -9,8 +9,9 @@
 //! vectors, `VEC2/VEC3_SQ_LEN(fp->...)`, are NOT fused: the console's MWCC leaves them as fmuls + fadds),
 //! `ftCo_Damage_CalcAngle`'s `x148 * q + 1`, `angle += scale * f30`, and `ftCo_Ucf084Sdi`.
 //!
-//! `ftCo_8008DA4C`: C returns an uninitialised `result` when `dmg.x1838_percentTemp == 0`; the
-//! port returns false there (callers in `ftCo_8008DCE0` ignore it). `ftCo_8008D8E8` is declared
+//! `ftCo_8008DA4C`: C returns an uninitialised `result` when `dmg.x1838_percentTemp == 0`. Retail
+//! returns a nonzero word there on every path, so the port returns true (see the function; callers in
+//! `ftCo_8008DCE0` ignore it, the others then run `ftCo_800C0408`). `ftCo_8008D8E8` is declared
 //! `bool` in C, so its 0..3 level collapses to 0/1.
 //! Checked against the C (whole TU, shipping contraction) by tests/tu_ftCo_Damage.rs.
 use crate::types::*;
@@ -264,7 +265,15 @@ pub fn ftCo_Damage_CalcKnockback(f: &mut Fighter) {
     }
 }
 
-/// static `ftCo_8008DA4C` (see the module note on the uninitialised `result`).
+/// static `ftCo_8008DA4C`. When `dmg.x1838_percentTemp == 0` the C's `result` is never assigned; retail
+/// returns whatever the register holds, and that is nonzero at every call site:
+/// - the out-of-line body (bl from `ftCo_8008EB58` 8008EC5C and `ftCo_8008EC90` 8008ED6C / 8008EF4C / 8008F120)
+///   keeps `result` in r0 and starts with `mflr r0`, so it returns its own return address (8008DAFC `mr r3, r0`);
+/// - `ftCo_8008E9D0` inlines it with `result` in r31, which that path never writes, so the test at 8008EB24 reads
+///   the caller's r31: the gobj in both callers (`Fighter_procCollResolve` 8006D204 and `ftCo_8008EC90` 8008ECA4,
+///   `mr r31, r3`).
+/// So a 0-percent hit always runs `ftCo_800C0408` after it (the DOL referee's branch counts show it: lunar2
+/// ...a5722e, 8008DA68 taken 5 times, 8008F128 then falls through to `bl ftCo_800C0408`).
 pub fn ftCo_8008DA4C(g: G, element: u32, arg2: i32) -> bool {
     melee_core::ct!("ftCo_8008DA4C");
     let f = fp(g);
@@ -277,7 +286,7 @@ pub fn ftCo_8008DA4C(g: G, element: u32, arg2: i32) -> bool {
             _ => ext::ftCo_800BFFD0(f, 4, 0),
         }
     } else {
-        false
+        true
     }
 }
 
@@ -732,6 +741,7 @@ fn inlineB0(f: &Fighter) -> bool {
 
 pub fn ftCo_8008EB58(g: G) {
     melee_core::ct!("ftCo_8008EB58");
+    melee_core::referee_native!(ftCo_8008EB58, [R(g, "HSD_GObj")], v, ftCo_8008EB58(g)); // referee: entry hook (by hand, port/refrisk)
     let f = fp(g);
     let c = cd();
     let kb_applied = f.dmg.kb_applied;

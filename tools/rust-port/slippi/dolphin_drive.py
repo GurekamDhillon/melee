@@ -137,6 +137,8 @@ def main():
     ap.add_argument("--lras", action="store_true", help="after --frames in-game frames, hold L+R+A+START until the game ends (LRAS: ends the game for both sides)")
     ap.add_argument("--sd", action="store_true", help="after --frames in-game frames, run off the stage (stick held to one side, no buttons; the side flips every 6 s) until the game ends on stocks")
     ap.add_argument("--css-timeout", type=int, default=180, help="seconds to wait for the CSS after a game")
+    ap.add_argument("--hold", default="3,12", help="MIN,MAX: frames each random in-game pad is held (default 3,12; 1,2 changes "
+                    "it almost every frame, so the peer's repeat-the-last-pad prediction misses and it rolls back deeper)")
     a = ap.parse_args()
     d = Dolphin(a.name, a.state, a.pipe)
     d.open()
@@ -287,6 +289,7 @@ def play_game(d, a, s, seed):
         rng = (rng * 1103515245 + 12345) & 0x7FFFFFFF
         return (rng >> 8) % n
     buttons = ["A", "B", "X", "Z", "L", "R"]
+    hold_min, hold_max = (max(1, int(v)) for v in a.hold.split(","))
     start = s[0]
     held = set()
     while True:
@@ -337,7 +340,7 @@ def play_game(d, a, s, seed):
                 held.add(b)
         d.cmd(f"SET MAIN {r(101) / 100:.2f} {r(101) / 100:.2f}")
         d.cmd(f"SET C {0.5 if r(4) else r(101) / 100:.2f} 0.5")
-        d.frames(3 + r(10))
+        d.frames(hold_min + r(hold_max - hold_min + 1))
     for b in held:
         d.cmd(f"RELEASE {b}")
     d.cmd("SET MAIN 0.5 0.5")

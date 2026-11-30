@@ -14,6 +14,7 @@
 # --ours-lras N: our side quits instead, through its client pause, at online frame N of each game (MELEE_NP_LRAS_AT).
 # TITLE_PREFIX (env) names our window ("<prefix>: <scenario>", default "dolphinpeer agent"). --decider: the mock makes the first queued player the host (Slippi's decider).
 # OURS_EXTRA_ARGS (env): more `play` options for our side (e.g. --shot-dir DIR with MELEE_SHOT_WAITSCREEN=1).
+# DPEER_HOLD (env) MIN,MAX: frames Dolphin's random pads are held (dolphin_drive.py --hold; default 3,12).
 # OURS_ENV (env): more MELEE_* settings for our side, space-separated VAR=value (e.g. MELEE_SNAP_CHECK=1); others refused.
 # --mode direct: Slippi Direct instead of Unranked: our side walks to Direct and searches for DPEER#001
 # (MELEE_SLIPPI_DIRECT_CODE), Dolphin's code entry autocompletes OURS#001 from its throwaway direct-codes.json.
@@ -210,7 +211,7 @@ netwatch > "$O/netwatch.txt" 2>&1 &
 watch=$!
 python -I "$here/dolphin_drive.py" --name "$tag" --state "$Ow\\d_state.txt" --mode "$mode" --play "$theirs" --games $games \
   --pads $seed --frames $([ "$gframes" -gt 0 ] && echo $gframes || echo 40000) $([ "$gframes" -gt 0 ] && echo --$endhow) \
-  --timeout 600 --css-timeout 240 > "$O/drive.log" 2>&1 &
+  --timeout 600 --css-timeout 240 ${DPEER_HOLD:+--hold "$DPEER_HOLD"} > "$O/drive.log" 2>&1 &
 drv=$!
 if [ "$first" = dolphin ]; then
   for i in $(seq 600); do grep -q "join from DPEER" "$O/mm.log" && break; kill -0 $drv 2>/dev/null || break; sleep 0.5; done

@@ -998,8 +998,10 @@ impl<G: Game> ApplicationHandler for App<G> {
             WindowEvent::Focused(f) => {
                 if !f {
                     // the window loses the key's release with the focus: a Ctrl+F press owned now would keep the next
-                    // plain F (X) from the pads (Nov 29 reviews)
+                    // plain F (X) from the pads (Nov 29 reviews); a Ctrl released while unfocused is never reported
+                    // either, so the modifiers go too (the next ModifiersChanged restores them)
                     self.perf_key = false;
+                    self.mods = ModifiersState::empty();
                 }
                 if melee_core::frameprof::on() {
                     profile_window(melee_core::frameprof::Text::new().s(if f { "focus gained" } else { "focus lost" }));

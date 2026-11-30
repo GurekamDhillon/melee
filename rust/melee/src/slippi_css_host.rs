@@ -410,6 +410,8 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64) 
         }
         if sent.is_some() && theirs.is_some() {
             LOCKED.store(true, std::sync::atomic::Ordering::SeqCst);
+            // from here the match wins over a late Z (the keeper below never reads the cancel): the select leaves
+            sc::with(|o| o.accepted = true);
             break;
         }
         if t0.elapsed().as_secs() > max_s {

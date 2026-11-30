@@ -66,6 +66,7 @@ pub unsafe extern "C" fn ftCo_800974C4_cb(g: *mut HSD_GObj) { melee_core::ct!("f
 
 pub fn ftCo_80096D9C(g: G) {
     melee_core::ct!("ftCo_80096D9C");
+    melee_core::referee_native!(ftCo_80096D9C, [R(g, "HSD_GObj")], v, ftCo_80096D9C(g)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { fp(g).mv.co.lift.x0 = 0 };
     ext::Fighter_ChangeMotionState(g, ftCo_MS_LiftWait as i32, Ft_MF_None as u32, 0.0, 1.0, 0.0, core::ptr::null_mut());
     fp(g).take_dmg_cb = Some(ftCo_800974C4_cb);
@@ -87,6 +88,7 @@ pub fn ftCo_LiftWait_Phys(g: G) {
 
 pub fn ftCo_80096E68(g: G) {
     melee_core::ct!("ftCo_80096E68");
+    melee_core::referee_native!(ftCo_80096E68, [R(g, "HSD_GObj")], v, ftCo_80096E68(g)); // referee: entry hook (gen_entry_hooks.py)
     let it = fp(g).item_gobj;
     if !it.is_null() {
         let mut v = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
@@ -104,6 +106,7 @@ pub fn ftCo_LiftWait_Coll(g: G) {
 
 pub fn ftCo_80096EF8(g: G) -> bool {
     melee_core::ct!("ftCo_80096EF8");
+    melee_core::referee_native!(ftCo_80096EF8, [R(g, "HSD_GObj")], i, ftCo_80096EF8(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.input.lstick[0].x * f.facing_dir >= cd().x228 {
         ftCo_80096F48(g);
@@ -114,6 +117,7 @@ pub fn ftCo_80096EF8(g: G) -> bool {
 
 pub fn ftCo_80096F48(g: G) {
     melee_core::ct!("ftCo_80096F48");
+    melee_core::referee_native!(ftCo_80096F48, [R(g, "HSD_GObj")], v, ftCo_80096F48(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     let msid = if unsafe { f.mv.co.lift.x0 } == 0 { ftCo_MS_LiftWalk1 } else { ftCo_MS_LiftWalk2 };
     unsafe { f.mv.co.lift.x0 ^= 1 };
@@ -147,6 +151,7 @@ pub fn ftCo_LiftWalk_Coll(g: G) {
 
 pub fn ftCo_800970E0(g: G) -> bool {
     melee_core::ct!("ftCo_800970E0");
+    melee_core::referee_native!(ftCo_800970E0, [R(g, "HSD_GObj")], i, ftCo_800970E0(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     if f.input.lstick[0].x * f.facing_dir <= cd().x22C {
         ftCo_80097130(g);
@@ -157,6 +162,7 @@ pub fn ftCo_800970E0(g: G) -> bool {
 
 pub fn ftCo_80097130(g: G) {
     melee_core::ct!("ftCo_80097130");
+    melee_core::referee_native!(ftCo_80097130, [R(g, "HSD_GObj")], v, ftCo_80097130(g)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(g);
     unsafe {
         f.mv.co.lift.x4 = cd().x230;
@@ -215,6 +221,7 @@ pub fn ftCo_LiftTurn_Coll(g: G) {
 
 pub fn ftCo_800974C4(g: G) {
     melee_core::ct!("ftCo_800974C4");
+    melee_core::referee_native!(ftCo_800974C4, [R(g, "HSD_GObj")], v, ftCo_800974C4(g)); // referee: entry hook (gen_entry_hooks.py)
     let it = fp(g).item_gobj;
     if !it.is_null() {
         let mut v = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
@@ -224,6 +231,7 @@ pub fn ftCo_800974C4(g: G) {
 
 pub fn ftCo_8009750C(g: G) {
     melee_core::ct!("ftCo_8009750C");
+    melee_core::referee_native!(ftCo_8009750C, [R(g, "HSD_GObj")], v, ftCo_8009750C(g)); // referee: entry hook (gen_entry_hooks.py)
     let it = fp(g).item_gobj;
     if !it.is_null() && ext::itIsHeavy(it) {
         let mut v = Vec3 { x: 0.0, y: 0.0, z: 0.0 };

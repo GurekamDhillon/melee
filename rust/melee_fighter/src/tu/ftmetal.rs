@@ -58,6 +58,7 @@ fn bone<'a>(f: &Fighter, i: i32) -> &'a mut FighterBone {
 /// classes (the inverse of the metal switch).
 pub fn ft_800C8170(f: &mut Fighter) {
     melee_core::ct!("ft_800C8170");
+    melee_core::referee_native!(ft_800C8170, [R(f as *const _ as *mut u8, "Fighter")], v, ft_800C8170(f)); // referee: entry hook (gen_entry_hooks.py)
     for i in 0..parts_num(f) {
         let b = bone(f, i);
         let bits = unsafe { b.x8.x0 };
@@ -112,6 +113,7 @@ fn enable_metal(f: &mut Fighter) {
 /// `ftCo_800C8348(gobj, timer, health)`: start (or refresh) metal.
 pub fn ftCo_800C8348(gobj: *mut HSD_GObj, timer: i32, health: i32) {
     melee_core::ct!("ftCo_800C8348");
+    melee_core::referee_native!(ftCo_800C8348, [R(gobj, "HSD_GObj"), I(timer), I(health)], v, ftCo_800C8348(gobj, timer, health)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(gobj);
     f.metal_timer = timer;
     f.metal_health = health;
@@ -125,6 +127,7 @@ pub fn ftCo_800C8348(gobj: *mut HSD_GObj, timer: i32, health: i32) {
 /// `ftCo_800C8438(gobj)`: reset metal to the fighter's always-metal default.
 pub fn ftCo_800C8438(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftCo_800C8438");
+    melee_core::referee_native!(ftCo_800C8438, [R(gobj, "HSD_GObj")], v, ftCo_800C8438(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(gobj);
     let am = f.is_always_metal();
     f.set_is_metal(am);
@@ -141,6 +144,7 @@ pub fn ftCo_800C8438(gobj: *mut HSD_GObj) {
 /// `ftCo_800C8540(gobj)`: end metal (unless always metal).
 pub fn ftCo_800C8540(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftCo_800C8540");
+    melee_core::referee_native!(ftCo_800C8540, [R(gobj, "HSD_GObj")], v, ftCo_800C8540(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(gobj);
     f.metal_timer = 0;
     f.metal_health = 0;
@@ -157,6 +161,7 @@ pub fn ftCo_800C8540(gobj: *mut HSD_GObj) {
 /// DObj desc onto its part and record the DObjs in `fp->x203C`.
 pub fn ft_800C85B8(gobj: *mut HSD_GObj) {
     melee_core::ct!("ft_800C85B8");
+    melee_core::referee_native!(ft_800C85B8, [R(gobj, "HSD_GObj")], v, ft_800C85B8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let f = fp(gobj);
     let joint = unsafe { (*f.ft_data).x5C } as *mut HSD_Joint;
     let mut sp20 = joint;

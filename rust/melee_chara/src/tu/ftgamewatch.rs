@@ -131,6 +131,7 @@ pub unsafe extern "C" fn cb_ftGw_Init_OnDamage(g: *mut HSD_GObj) {
 
 pub fn ftGw_Init_OnLoad(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_Init_OnLoad");
+    melee_core::referee_native!(ftGw_Init_OnLoad, [R(gobj, "HSD_GObj")], v, ftGw_Init_OnLoad(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let items = (*(*fp).ft_data).x48_items;
@@ -168,6 +169,7 @@ pub fn ftGw_Init_OnLoad(gobj: *mut HSD_GObj) {
 /// Removes every item G&W owns (damage / death).
 pub fn ftGw_Init_OnDamage(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_Init_OnDamage");
+    melee_core::referee_native!(ftGw_Init_OnDamage, [R(gobj, "HSD_GObj")], v, ftGw_Init_OnDamage(gobj)); // referee: entry hook (gen_entry_hooks.py)
     a11::ftGw_Attack11_ItemGreenhouseRemove(gobj);
     alw3::ftGw_AttackLw3_ItemManholeOnDamage(gobj);
     as4::ftGw_AttackS4_ItemTorchOnDamage(gobj);
@@ -181,6 +183,7 @@ pub fn ftGw_Init_OnDamage(gobj: *mut HSD_GObj) {
 
 pub fn ftGw_Init_8014A538(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_Init_8014A538");
+    melee_core::referee_native!(ftGw_Init_8014A538, [R(gobj, "HSD_GObj")], v, ftGw_Init_8014A538(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).ground_or_air == GA_Air {
@@ -199,17 +202,20 @@ pub fn ftGw_Init_8014A538(gobj: *mut HSD_GObj) {
 
 pub fn ftGw_Init_OnItemPickup(gobj: *mut HSD_GObj, flag: i32) {
     melee_core::ct!("ftGw_Init_OnItemPickup");
+    melee_core::referee_native!(ftGw_Init_OnItemPickup, [R(gobj, "HSD_GObj"), I(flag)], v, ftGw_Init_OnItemPickup(gobj, flag)); // referee: entry hook (gen_entry_hooks.py)
     Fighter_OnItemPickup(gobj, flag, 1, 1);
 }
 
 pub fn ftGw_Init_OnItemDrop(gobj: *mut HSD_GObj, drop_item_flag: i32) {
     melee_core::ct!("ftGw_Init_OnItemDrop");
+    melee_core::referee_native!(ftGw_Init_OnItemDrop, [R(gobj, "HSD_GObj"), I(drop_item_flag)], v, ftGw_Init_OnItemDrop(gobj, drop_item_flag)); // referee: entry hook (gen_entry_hooks.py)
     Fighter_OnItemDrop(gobj, drop_item_flag, 1, 1);
 }
 
 /// Set the Oil Panic color overlay.
 pub fn ftGw_Init_UnkMotionStates4(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_Init_UnkMotionStates4");
+    melee_core::referee_native!(ftGw_Init_UnkMotionStates4, [R(gobj, "HSD_GObj")], v, ftGw_Init_UnkMotionStates4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).u.gw.x2238_panicCharge >= ftGw_Panic_Full as i32 {
@@ -221,6 +227,7 @@ pub fn ftGw_Init_UnkMotionStates4(gobj: *mut HSD_GObj) {
 /// `COPY_ATTRS(gobj, ftGameWatchAttributes)`.
 pub fn ftGw_Init_LoadSpecialAttrs(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_Init_LoadSpecialAttrs");
+    melee_core::referee_native!(ftGw_Init_LoadSpecialAttrs, [R(gobj, "HSD_GObj")], v, ftGw_Init_LoadSpecialAttrs(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         *((*fp).dat_attrs as *mut ftGameWatchAttributes) =
@@ -231,6 +238,7 @@ pub fn ftGw_Init_LoadSpecialAttrs(gobj: *mut HSD_GObj) {
 /// Apply color to G&W's items: `item_mod->x0_unk = attrs.COLOR[FT_COSTUME_VIS_IDX(fp)]`.
 pub fn ftGw_Init_8014A7F4(gobj: *mut HSD_GObj, item_mod: *mut ItemModStruct) {
     melee_core::ct!("ftGw_Init_8014A7F4");
+    melee_core::referee_native!(ftGw_Init_8014A7F4, [R(gobj, "HSD_GObj"), R(item_mod, "ItemModStruct")], v, ftGw_Init_8014A7F4(gobj, item_mod)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let attrs = (*fp).dat_attrs as *const ftGameWatchAttributes;
@@ -241,6 +249,7 @@ pub fn ftGw_Init_8014A7F4(gobj: *mut HSD_GObj, item_mod: *mut ItemModStruct) {
 /// Apply the outline color to G&W's items.
 pub fn ftGw_Init_8014A814(gobj: *mut HSD_GObj, item_mod: *mut ItemModStruct) {
     melee_core::ct!("ftGw_Init_8014A814");
+    melee_core::referee_native!(ftGw_Init_8014A814, [R(gobj, "HSD_GObj"), R(item_mod, "ItemModStruct")], v, ftGw_Init_8014A814(gobj, item_mod)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let attrs = (*fp).dat_attrs as *const ftGameWatchAttributes;
@@ -251,6 +260,7 @@ pub fn ftGw_Init_8014A814(gobj: *mut HSD_GObj, item_mod: *mut ItemModStruct) {
 /// OnAbsorb callback.
 pub fn ftGw_Init_OnAbsorb(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_Init_OnAbsorb");
+    melee_core::referee_native!(ftGw_Init_OnAbsorb, [R(gobj, "HSD_GObj")], v, ftGw_Init_OnAbsorb(gobj)); // referee: entry hook (gen_entry_hooks.py)
     slw::ftGw_SpecialLw_AbsorbThink_DecideAction(gobj);
 }
 
@@ -261,6 +271,7 @@ pub static mut ftGw_CostumeList: [melee_types::UnkCostumeStruct; 4] = unsafe { c
 /// `ftGw_Init_OnDeath` (src/melee/ft/kinds/ftGameWatch/ftgamewatch.c).
 pub fn ftGw_Init_OnDeath(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_Init_OnDeath");
+    melee_core::referee_native!(ftGw_Init_OnDeath, [R(gobj, "HSD_GObj")], v, ftGw_Init_OnDeath(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftParts_80074A4C(gobj, 0 /* 0U */, 0);
@@ -296,6 +307,7 @@ pub fn ftGw_Init_OnDeath(gobj: *mut HSD_GObj) {
 /// `ftGw_Init_OnItemInvisible` (src/melee/ft/kinds/ftGameWatch/ftgamewatch.c).
 pub fn ftGw_Init_OnItemInvisible(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_Init_OnItemInvisible");
+    melee_core::referee_native!(ftGw_Init_OnItemInvisible, [R(gobj, "HSD_GObj")], v, ftGw_Init_OnItemInvisible(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnItemInvisible(gobj, 1);
     }
@@ -304,6 +316,7 @@ pub fn ftGw_Init_OnItemInvisible(gobj: *mut HSD_GObj) {
 /// `ftGw_Init_OnItemVisible` (src/melee/ft/kinds/ftGameWatch/ftgamewatch.c).
 pub fn ftGw_Init_OnItemVisible(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_Init_OnItemVisible");
+    melee_core::referee_native!(ftGw_Init_OnItemVisible, [R(gobj, "HSD_GObj")], v, ftGw_Init_OnItemVisible(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnItemVisible(gobj, 1);
     }

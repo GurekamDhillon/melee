@@ -40,17 +40,20 @@ pub const ftGn_Init_CostumeStrings: [[&str; 2]; 5] = [
 
 pub fn ftGn_Init_OnItemPickup(gobj: *mut HSD_GObj, flag: i32) {
     melee_core::ct!("ftGn_Init_OnItemPickup");
+    melee_core::referee_native!(ftGn_Init_OnItemPickup, [R(gobj, "HSD_GObj"), I(flag)], v, ftGn_Init_OnItemPickup(gobj, flag)); // referee: entry hook (gen_entry_hooks.py)
     Fighter_OnItemPickup(gobj, flag, 1, 1);
 }
 
 pub fn ftGn_Init_OnItemDrop(gobj: *mut HSD_GObj, bool1: i32) {
     melee_core::ct!("ftGn_Init_OnItemDrop");
+    melee_core::referee_native!(ftGn_Init_OnItemDrop, [R(gobj, "HSD_GObj"), I(bool1)], v, ftGn_Init_OnItemDrop(gobj, bool1)); // referee: entry hook (gen_entry_hooks.py)
     Fighter_OnItemDrop(gobj, bool1, 1, 1);
 }
 
 /// Ganondorf shares Captain Falcon's attribute block layout.
 pub fn ftGn_Init_OnLoad(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGn_Init_OnLoad");
+    melee_core::referee_native!(ftGn_Init_OnLoad, [R(gobj, "HSD_GObj")], v, ftGn_Init_OnLoad(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         crate::tu::ftcaptain::ftCa_Init_OnLoadForGanon((*gobj).user_data as *mut Fighter);
     }
@@ -58,6 +61,7 @@ pub fn ftGn_Init_OnLoad(gobj: *mut HSD_GObj) {
 
 pub fn ftGn_Init_LoadSpecialAttrs(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGn_Init_LoadSpecialAttrs");
+    melee_core::referee_native!(ftGn_Init_LoadSpecialAttrs, [R(gobj, "HSD_GObj")], v, ftGn_Init_LoadSpecialAttrs(gobj)); // referee: entry hook (gen_entry_hooks.py)
     crate::tu::ftcaptain::ftCa_Init_LoadSpecialAttrs(gobj);
 }
 
@@ -68,6 +72,7 @@ pub static mut ftGn_CostumeList: [melee_types::UnkCostumeStruct; 5] = unsafe { c
 /// `ftGn_Init_OnDeath` (src/melee/ft/kinds/ftGanon/ftganon.c).
 pub fn ftGn_Init_OnDeath(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGn_Init_OnDeath");
+    melee_core::referee_native!(ftGn_Init_OnDeath, [R(gobj, "HSD_GObj")], v, ftGn_Init_OnDeath(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftParts_80074A4C(gobj, 0, 0);
@@ -80,6 +85,7 @@ pub fn ftGn_Init_OnDeath(gobj: *mut HSD_GObj) {
 /// `ftGn_Init_OnItemInvisible` (src/melee/ft/kinds/ftGanon/ftganon.c).
 pub fn ftGn_Init_OnItemInvisible(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGn_Init_OnItemInvisible");
+    melee_core::referee_native!(ftGn_Init_OnItemInvisible, [R(gobj, "HSD_GObj")], v, ftGn_Init_OnItemInvisible(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnItemInvisible(gobj, 1 /* true */);
     }
@@ -88,6 +94,7 @@ pub fn ftGn_Init_OnItemInvisible(gobj: *mut HSD_GObj) {
 /// `ftGn_Init_OnItemVisible` (src/melee/ft/kinds/ftGanon/ftganon.c).
 pub fn ftGn_Init_OnItemVisible(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGn_Init_OnItemVisible");
+    melee_core::referee_native!(ftGn_Init_OnItemVisible, [R(gobj, "HSD_GObj")], v, ftGn_Init_OnItemVisible(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnItemVisible(gobj, 1 /* true */);
     }
@@ -96,6 +103,7 @@ pub fn ftGn_Init_OnItemVisible(gobj: *mut HSD_GObj) {
 /// `ftGn_Init_OnKnockbackEnter` (src/melee/ft/kinds/ftGanon/ftganon.c).
 pub fn ftGn_Init_OnKnockbackEnter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGn_Init_OnKnockbackEnter");
+    melee_core::referee_native!(ftGn_Init_OnKnockbackEnter, [R(gobj, "HSD_GObj")], v, ftGn_Init_OnKnockbackEnter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::ftAnim_ApplyPartAnim(gobj, 3, 3, 0.0_f32);
         st::ftAnim_ApplyPartAnim(gobj, 4, 3, 0.0_f32);
@@ -105,6 +113,7 @@ pub fn ftGn_Init_OnKnockbackEnter(gobj: *mut HSD_GObj) {
 /// `ftGn_Init_OnKnockbackExit` (src/melee/ft/kinds/ftGanon/ftganon.c).
 pub fn ftGn_Init_OnKnockbackExit(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGn_Init_OnKnockbackExit");
+    melee_core::referee_native!(ftGn_Init_OnKnockbackExit, [R(gobj, "HSD_GObj")], v, ftGn_Init_OnKnockbackExit(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::ftAnim_ApplyPartAnim(gobj, 3, 2, 0.0_f32);
         st::ftAnim_ApplyPartAnim(gobj, 4, 2, 0.0_f32);

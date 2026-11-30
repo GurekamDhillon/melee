@@ -205,3 +205,38 @@ fn command_slots_are_console_words() {
     let c = core::mem::offset_of!(ColorOverlay, x28_colanim);
     assert!(matches!(l.locate("ColorOverlay", 0x28), Loc::Byte(b) | Loc::Ptr(b, ..) if b >= c), "x28_colanim");
 }
+
+/// A pointer-table field (`UnkStageDat_x8_t.anims`, a `HSD_AnimJoint**` the decoder builds null-terminated) is padding
+/// unless the host opts in (`Layouts::ptr_tables`, the m-ex guest's default), and then a guest table of the entries'
+/// handles: retail grAnime_801C7C1C reads `x8[map].anims[set]` and indexes that array (notes/referee.md 10.16).
+#[test]
+fn pointer_tables_map_as_handle_tables() {
+    use melee_types::{HSD_AnimJoint, UnkStageDat_x8_t};
+    let mut arrays: Vec<Box<[HSD_AnimJoint; 3]>> = (0..2).map(|_| Box::new([HSD_AnimJoint::zeroed(); 3])).collect();
+    let mut table: Vec<*mut HSD_AnimJoint> = arrays.iter_mut().map(|a| a.as_mut_ptr()).collect();
+    table.push(core::ptr::null_mut());
+    let mut x8 = UnkStageDat_x8_t::zeroed();
+    x8.anims = table.as_mut_ptr();
+    let mut gs = GuestSpace::new();
+    let h = unsafe { gs.add_native(None, "UnkStageDat_x8_t", &mut x8 as *mut _ as *mut u8) }.unwrap();
+    assert_eq!(gs.layouts.locate("UnkStageDat_x8_t", 4), Loc::Pad, "off: padding, as before the field was in the layout");
+    assert_eq!(gs.ld32(h + 4).unwrap(), 0);
+    gs.layouts.ptr_tables = true;
+    let t = gs.ld32(h + 4).unwrap();
+    assert_ne!(t, 0);
+    assert_eq!(gs.ld32(h + 4).unwrap(), t, "one guest table per native table");
+    let e0 = gs.ld32(t).unwrap();
+    let e1 = gs.ld32(t + 4).unwrap();
+    assert_eq!(gs.ld32(t + 8).unwrap(), 0, "the null entry ends the table");
+    assert_eq!(gs.native(e0), Some(arrays[0].as_ptr() as usize));
+    assert_eq!(gs.native(e1), Some(arrays[1].as_ptr() as usize));
+    // the guest indexes past element 0 of an entry's array (`anims[set][part]`): a store lands in native element 2
+    let gc = <HSD_AnimJoint as GcDecode>::GC_BYTES;
+    let flags_at = mex_import::remap::Layouts::new().locate("HSD_AnimJoint", gc - 4);
+    assert!(matches!(flags_at, Loc::Byte(_)), "HSD_AnimJoint's last word is a scalar: {flags_at:?}");
+    gs.st32(e1 + 2 * gc + gc - 4, 0x0102_0304).unwrap();
+    assert_eq!(gs.ld32(e1 + 2 * gc + gc - 4).unwrap(), 0x0102_0304);
+    // a stored table handle names the native table again
+    gs.st32(h + 4, t).unwrap();
+    assert_eq!(x8.anims, table.as_mut_ptr());
+}

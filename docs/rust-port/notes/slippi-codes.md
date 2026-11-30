@@ -458,6 +458,16 @@ retail code, including their inserts, now runs inside the compared Fighter_procI
 800C9A44 in 203, 800998A4 in 8, all matching). Each drop is listed in check20_exceptions.tsv, and a listed drop passes only
 while the outer function's compared calls rise (projects-ff's rule). An unlisted drop fails.
 
+**m-ex fighters are out of scope** (2026-11-29, port/refbreadth4; referee.md 10.16). An m-ex fighter (kind 33 and up) indexes
+main.dol's per-kind tables past their 33 entries, so retail read the next table (ftData_SpecialAirS[35] is
+ftData_SpecialAirN[2]: the 0x165 / 0x15C Fighter_ChangeMotionState leads). Such a call is not checkable ("m-ex fighter
+kind N: main.dol per-kind table ..."). The guard's second exception kind (projects-ff): a drop in F passes when HEAD's N
+lines for F with that reason count at least the drop and F's mismatches did not rise. One check20 replay carries one (hero
+Game_20260502T224457, kind 35): Fighter_procInput 36,639 -> 35,754, ftCo_Turn_IASA 6,655 -> 6,589, ftCo_DamageFall_IASA
+7,631 -> 7,630, ftDrawCommon_80080E18 31,229 -> 30,839. Code 4 and code 18 stay checked-match on the vanilla fighters.
+Code 19 (grLast_8021AAB0): the backdrop transformation frames (from ~1885) are now compared (stage animation tables and the
+HSD object pools; referee.md 10.16); on hero Game_20251031T213013 (MAX 8000) 6,421 of 6,423 compared, all match.
+
 **Left for code 4.** 3,361 of the 40,000 calls are "read faulted Fighter+0x219c at Fighter_procInput+0xae4": input_cb holds
 a native code pointer with no retail name (MELEE_REFEREE_FNLOG: low-heap addresses 0x81FF.... to 0x8200...., no exe
 symbol), on the Ice Climbers games. Not looked at further.

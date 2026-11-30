@@ -49,6 +49,7 @@ pub unsafe extern "C" fn ftCo_8009BC58_cb(g: *mut HSD_GObj) {
 
 pub fn ftCo_8009B4D0(g: G) -> bool {
     melee_core::ct!("ftCo_8009B4D0");
+    melee_core::referee_native!(ftCo_8009B4D0, [R(g, "HSD_GObj")], i, ftCo_8009B4D0(g)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ft_8008A1FC(g) {
         ftCo_8009B518(g);
         return true;
@@ -66,11 +67,13 @@ fn inline_a0(g: G, cb: fn(G, i32)) {
 
 pub fn ftCo_8009B518(g: G) {
     melee_core::ct!("ftCo_8009B518");
+    melee_core::referee_native!(ftCo_8009B518, [R(g, "HSD_GObj")], v, ftCo_8009B518(g)); // referee: entry hook (gen_entry_hooks.py)
     inline_a0(g, ext::ftCo_8009C5A4);
 }
 
 pub fn ftCo_8009B56C(g: G) {
     melee_core::ct!("ftCo_8009B56C");
+    melee_core::referee_native!(ftCo_8009B56C, [R(g, "HSD_GObj")], v, ftCo_8009B56C(g)); // referee: entry hook (gen_entry_hooks.py)
     inline_a0(g, ext::ftCo_8009C640);
 }
 

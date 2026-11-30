@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 /// Scalar pointees typed in the native layouts (see remap.rs `SCALAR_POINTEES`, which must list the same names).
 const SCALAR_POINTEES: [&str; 6] = ["u8", "i8", "s8", "c_char", "u32", "i32"];
+/// Marks a pointer-table field's type (a ptr_table / ptr_table_arrays decode) for intern(): `Kind::PtrTo("T*")`.
+const TABLE: &str = "@table ";
 
 fn main() {
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -94,6 +96,23 @@ fn native(gen: &Path) -> String {
                 fields.push((field.to_string(), ty.to_string(), off));
             }
             continue;
+        }
+        // a pointer table (`v.f = d.ptr_table::<T>(at + 0xN) as *mut *mut T;`, `d.ptr_table_arrays::<T>`: the
+        // null-terminated native table of T* the decoder builds; UnkStageDat_x8_t.anims / matanims / shapeanims / x18,
+        // DynamicModelDesc's anim tables, SceneDesc.models / lights, ftData.x1C; 12 fields): the field, typed
+        // `*mut *mut T`, which intern() makes `Kind::PtrTo("T*")`. Without it the field was missing from the layout and a
+        // guest load there read the padding's zero: retail grAnime_801C7C1C / 801C8138 read UnkStageDat_x8_t[map].anims
+        // as NULL while the native table was set, so retail added no animation (the stage inits, code 19's backdrop).
+        // remap maps such a field only for a host that opts in (Layouts::ptr_tables); for the others it stays padding.
+        for form in [" = d.ptr_table::<", " = d.ptr_table_arrays::<"] {
+            let Some((field, r)) = rest.split_once(form) else { continue };
+            let Some((elem, r)) = r.split_once(">(at + 0x") else { continue };
+            let Some((off, r)) = r.split_once(") as ") else { continue };
+            let (Ok(off), ty) = (u32::from_str_radix(off, 16), r.trim_end_matches(';').trim()) else { continue };
+            let fields = &mut recs[ci].1;
+            if ty == format!("*mut *mut {elem}") && !fields.iter().any(|f| f.0 == field) {
+                fields.push((field.to_string(), format!("{TABLE}{ty}"), off));
+            }
         }
         let Some((field, rest)) = rest.split_once(" = <") else { continue };
         let Some((ty, rest)) = rest.split_once(" as GcDecode>::gc_decode(d, at + 0x") else { continue };
@@ -191,6 +210,11 @@ fn native(gen: &Path) -> String {
         if let Some(&i) = ix.get(t) {
             return i;
         }
+        let key = t;
+        let (table, t) = match t.strip_prefix(TABLE) {
+            Some(r) => (true, r),
+            None => (false, t),
+        };
         let mut rt = t;
         for _ in 0..8 {
             match al.get(rt) {
@@ -211,7 +235,12 @@ fn native(gen: &Path) -> String {
             }
             p
         });
-        let kind = if let Some(p) = pointee.filter(|p| names.contains(*p)) {
+        // a pointer table (a ptr_table decode above, its type marked TABLE): `Kind::PtrTo("T*")`. Other `*mut *mut T`
+        // fields (counted arrays of pointers) stay Kind::Ptr
+        let table_of = table.then(|| pointee.and_then(|p| p.strip_prefix("*mut ")).filter(|p| names.contains(*p))).flatten();
+        let kind = if let Some(p) = table_of {
+            format!("Kind::PtrTo({:?})", format!("{}*", gcn.get(p).cloned().unwrap_or_else(|| p.to_string())))
+        } else if let Some(p) = pointee.filter(|p| names.contains(*p)) {
             format!("Kind::PtrTo({:?})", gcn.get(p).cloned().unwrap_or_else(|| p.to_string()))
         } else if let Some(p) = pointee.filter(|p| SCALAR_POINTEES.contains(p)) {
             // a byte / word pointer (u8* anim_loops, i8* FigaTree.nodes, u32* CommandInfo.x8.ptr): typed by its scalar,
@@ -231,8 +260,8 @@ fn native(gen: &Path) -> String {
             "Kind::Scalar".to_string()
         };
         let i = tys.len();
-        tys.push(t_decl.to_string());
-        ix.insert(t_decl.to_string(), i);
+        tys.push(key.to_string());
+        ix.insert(key.to_string(), i);
         writeln!(out, "static T{i}: Ty = Ty {{ gc: <{t_decl} as GcDecode>::GC_BYTES, nat: size_of::<{t_decl}>(), kind: {kind} }};").unwrap();
         i
     }

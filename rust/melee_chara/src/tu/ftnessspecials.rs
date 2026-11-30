@@ -58,6 +58,7 @@ pub unsafe extern "C" fn cb_ftNs_SpecialS_ItemPKFireSpawn(g: *mut HSD_GObj) {
 /// Accessory4 callback (subaction event 0x60): spawns the PK Fire item once `throw_flags_b0` is set.
 pub fn ftNs_SpecialS_ItemPKFireSpawn(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialS_ItemPKFireSpawn");
+    melee_core::referee_native!(ftNs_SpecialS_ItemPKFireSpawn, [R(gobj, "HSD_GObj")], v, ftNs_SpecialS_ItemPKFireSpawn(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let ness_attr = (*fp).dat_attrs as *const ftNessAttributes;
@@ -100,6 +101,7 @@ pub fn ftNs_SpecialS_ItemPKFireSpawn(gobj: *mut HSD_GObj) {
 /// 0x80116C94: grounded PK Fire enter.
 pub fn ftNs_SpecialS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialS_Enter");
+    melee_core::referee_native!(ftNs_SpecialS_Enter, [R(gobj, "HSD_GObj")], v, ftNs_SpecialS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).x2210.throw_flags = 0;
@@ -113,6 +115,7 @@ pub fn ftNs_SpecialS_Enter(gobj: *mut HSD_GObj) {
 /// 0x80116D04: aerial PK Fire enter.
 pub fn ftNs_SpecialAirS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialAirS_Enter");
+    melee_core::referee_native!(ftNs_SpecialAirS_Enter, [R(gobj, "HSD_GObj")], v, ftNs_SpecialAirS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).x2210.throw_flags = 0;

@@ -199,6 +199,8 @@ struct St {
     native_callees: Vec<&'static str>,
     boundary_at: HashMap<u32, &'static str>,
     native_at: HashMap<u32, &'static str>,
+    /// the checked call's fighter argument when it is an m-ex fighter (kind 33 and up; see Live::ld)
+    mex_kind: Option<i32>,
     space: GuestSpace,
     stats: BTreeMap<&'static str, FnStats>,
     cov: BTreeMap<u32, (u64, u64)>,
@@ -445,6 +447,21 @@ pub fn init(gecko: &[u8]) {
             native_at.entry(a).or_insert(n);
         }
     }
+    // the HSD object pools (objalloc.c HSD_ObjAlloc / HSD_ObjFree on a pool's .bss HSD_ObjAllocData: aobj / fobj / robj
+    // / rvalue, fighter parts, item dynamic bones): the native pool answers, its bytes journaled (`pool_callee`), so the
+    // retail run and the Rust run take the same object off the free list
+    // memset (MSL; __fill_mem) by words where aligned: a block under 32 bytes is filled byte by byte (the `stbu` tail of
+    // __fill_mem), and remap maps a pointer field only as its whole word, so HSD_AObjAlloc's memset of a new AObj
+    // (+0x14, a pointer) faulted once the pools answered
+    // ifMagnify_802FC998 (is the player's magnifier bubble showing): the port computes the off-screen flag in logic
+    // (ifMagnify_UpdateLogicOffscreen, ifmagnify.c TARGET_PC: logic read a stale render-pass flag and two runs of a replay
+    // parted on a 1% hit), so the engine's answer stands for the render-written is_offscreen retail reads in the synced
+    // ifMagnify_804A1DE0 (never set in a headless run): fn_80037F00's dmg.x18d8.x11_b1 (notes/referee.md 10.16)
+    for n in ["HSD_ObjAlloc", "HSD_ObjFree", "memset", "ifMagnify_802FC998"] {
+        if let Some(&a) = by_name.get(n) {
+            native_at.entry(a).or_insert(n);
+        }
+    }
     // the pad rumble queue (HSD_PadRumble*: the rumble library's .bss, motor commands only): no-ops as the sound calls.
     // Fighter_ChangeMotionState stops its rumble (HSD_PadRumbleRemoveId) on every state change and was not checkable on
     // every call.
@@ -487,6 +504,13 @@ pub fn init(gecko: &[u8]) {
         space.layouts.add_record("ptr->HSD_CObj", 4, core::mem::size_of::<usize>(), &F_COBJ);
     }
     space.layouts.union_pick = Some(union_pick);
+    // pointer tables (T**: UnkStageDat_x8_t.anims / matanims / shapeanims / x18, ...) map as guest tables of handles
+    // (remap Layouts::ptr_tables); before, they were not in the layout and retail grAnime_801C7C1C / 801C8138 read the
+    // stage's anims table as NULL (notes/referee.md 10.16)
+    space.layouts.ptr_tables = true;
+    // an article's special attributes: native words (the word-swapped copy, dat_custom.rs fix_articles) unless the item
+    // kind's typed record names a member (special_attrs_record)
+    space.layouts.word_record = Some(|r| r == "ItemSpecialAttributes");
     // Item.xC74: a Struct2070 word kept in GC byte order (ftColl_80077464 copies fp->x2070.x2070_int there, item.c reads it
     // back into xD90): its bytes map raw (ftColl_80077464 mismatched with every byte swapped)
     space.layouts.raw_field = Some(|rec, off| rec == "Item" && off == 0xC74);
@@ -512,6 +536,7 @@ pub fn init(gecko: &[u8]) {
             native_callees,
             boundary_at,
             native_at,
+            mex_kind: None,
             space,
             stats: BTreeMap::new(),
             cov: BTreeMap::new(),
@@ -925,6 +950,29 @@ fn void_pointee(rec: &'static str, off: u32, obj: *mut u8, _p: usize) -> Option<
     }
 }
 
+thread_local! {
+    /// The live items' special-attribute blocks the engine decoded as their kind's record (dat_custom.rs
+    /// typed_article_attrs: Sheik's chain, Ness's yoyo, Link's boomerang / hookshot / arrow, Samus's grapple beam, the
+    /// Climbers' string), by native address -> the ItemSpecialAttributes member; rebuilt by each sync. The rest are
+    /// word-swapped copies (Layouts::word_record).
+    static SPECIAL_ATTRS: core::cell::RefCell<HashMap<usize, &'static str>> = core::cell::RefCell::new(HashMap::new());
+}
+
+/// The typed special-attribute record of an item kind (dat_custom.rs typed_article_attrs' candidates).
+fn special_attrs_record(kind: i32) -> Option<&'static str> {
+    use melee_types::*;
+    Some(match kind as ItemKind {
+        It_Kind_Seak_Chain => "itSeakChain_Attrs",
+        It_Kind_Ness_Yoyo => "itYoyoAttributes",
+        It_Kind_Link_Boomerang | It_Kind_CLink_Boomerang => "itLinkBoomerangAttributes",
+        It_Kind_Link_HShot | It_Kind_CLink_HShot => "itLinkHookshotAttributes",
+        It_Kind_Link_Arrow | It_Kind_CLink_Arrow => "itLinkArrowAttributes",
+        It_Kind_Samus_GBeam => "itSamusGrappleAttributes",
+        It_Kind_IceClimber_GumStrings => "itClimbersStringAttributes",
+        _ => return None,
+    })
+}
+
 /// The GC record `Fighter.dat_attrs` points at for a kind (`PUSH_ATTRS(fp, T)` in each ft<Kind>_OnLoad).
 fn fighter_attrs_record(kind: melee_types::FighterKind) -> Option<&'static str> {
     use melee_types::*;
@@ -1053,10 +1101,32 @@ fn union_pick(rec: &str, off: u32, obj: *const u8) -> Option<&'static str> {
             let ip = unsafe { obj.sub(core::mem::offset_of!(melee_types::Item, xDD4_itemVar)) } as *const melee_types::Item;
             crate::referee_item_vars::item_vars_record(unsafe { (*ip).kind } as i32)
         }
+        "ItemSpecialAttributes" => SPECIAL_ATTRS.with_borrow(|m| m.get(&(obj as usize)).copied()),
+        // HSD_RObj.u by the reference type in the owner's flags (robj.h ROBJ_TYPE_MASK): REFTYPE_JOBJ is the constraint's
+        // joint pointer (HSD_RObjSetConstraintObj); the native layout leads with the float member (`limit`), so retail's
+        // `robj->u.jobj = o` under lb_8000C1C0 / it_802742F4 landed as a raw word once the RObj pool answered
+        "HSD_RObj_u" => {
+            let r = unsafe { obj.sub(core::mem::offset_of!(melee_types::HSD_RObj, u)) } as *const melee_types::HSD_RObj;
+            (unsafe { (*r).flags } & 0x7000_0000 == 0x1000_0000).then_some("HSD_JObj")
+        }
         "GroundVars" if unsafe { melee_world::tu::ground::stage_info.grkind } == melee_types::Gr_Kind_BigBlue => Some("grBigBlue_GroundVars"),
         // the other stages: the member the running function's Rust port names (referee_gr_views.rs, gen_gr_views.py:
         // Randall, ShyGuys, grStadium_Display, Map_GroundVars, ...), else the word mapping
-        "GroundVars" => gr_view(CUR_PC.load(core::sync::atomic::Ordering::Relaxed)),
+        "GroundVars" => {
+            let pc = CUR_PC.load(core::sync::atomic::Ordering::Relaxed);
+            gr_view(pc).or_else(|| {
+                // Final Destination's two members by the object: grLast_8021B920 / 8021B2E8 name both (gen_gr_views.py
+                // skips them), but u.last (the HSD_Generator at xE0) is map gobj 7's and u.map (lv_gobj[], the
+                // backdrop's level gobjs) every other's (grlast.c: `GET_GROUND(Ground_GetMapGObj(7))->u.last.xE0`).
+                // On the word mapping retail read lv_gobj[i] as a native pointer's low word and faulted in
+                // grAnime_801C8098 (code 19's transformation frames, from slippi ~1885)
+                if !(0x8021_A620..0x8021_C750).contains(&pc) {
+                    return None;
+                }
+                let gp = unsafe { obj.sub(core::mem::offset_of!(melee_types::Ground, u)) } as *const melee_types::Ground;
+                Some(if unsafe { (*gp).map_id } == 7 { "Last_GroundVars" } else { "Map_GroundVars" })
+            })
+        }
         "grBigBlue_GroundVars_x0" if off < 4 => Some("grBigBlue_GroundVars_x0_x0"),
         "grBigBlue_GroundVars_x0" => {
             // obj is Ground.u (bigblue.x0_u is at its start)
@@ -1615,6 +1685,27 @@ unsafe fn sync(s: &mut St) {
         use melee_runtime::tu::gobj_native as gn;
         if !gn::HSD_GObjPLinkHead.is_null() {
             let n = (gn::HSD_GObjLibInitData.p_link_max as u32 + 1).min(64);
+            // the live items' typed special attributes (SPECIAL_ATTRS)
+            SPECIAL_ATTRS.with_borrow_mut(|m| {
+                m.clear();
+                for i in 0..n {
+                    let mut g = *gn::HSD_GObjPLinkHead.add(i as usize);
+                    let mut guard = 0;
+                    while !g.is_null() && guard < 4096 {
+                        if (*g).classifier as i32 == melee_types::HSD_GOBJ_CLASS_ITEM && !(*g).user_data.is_null() {
+                            let ip = (*g).user_data as *mut melee_types::Item;
+                            let a = (*ip).xC4_article_data;
+                            if let (false, Some(r)) = (a.is_null(), special_attrs_record((*ip).kind as i32)) {
+                                if !(*a).x4_specialAttributes.is_null() {
+                                    m.insert((*a).x4_specialAttributes as usize, r);
+                                }
+                            }
+                        }
+                        g = (*g).next;
+                        guard += 1;
+                    }
+                }
+            });
             let mut b = vec![0u8; 4 * n as usize];
             for i in 0..n {
                 let g = *gn::HSD_GObjPLinkHead.add(i as usize);
@@ -1893,6 +1984,16 @@ impl Live<'_> {
                 let w = sym_at(self.s, ea);
                 return Err(self.fail(format!("read unmapped {ea:08X} ({w})")));
             };
+            // an m-ex fighter (kind 33 and up, the replay's m-ex slots): main.dol's per-kind tables (ftdata.c .data:
+            // ftData_SpecialN / SpecialAirS / ..., 33 words each) end before its kind, so retail reads the next table
+            // (hero Game_20260801T225437, kind 35: ftData_SpecialAirS[35] is ftData_SpecialAirN[2], ftCa_SpecialAirN_Enter,
+            // msid 0x15C, where the engine runs the m-ex fighter's own special, 0x165; notes/referee.md 10.16)
+            if let Some(k) = self.s.mex_kind {
+                if (0x803C_0EC0..0x803C_2800).contains(&ea) {
+                    let w = sym_at(self.s, ea);
+                    return Err(self.fail(format!("m-ex fighter kind {k}: main.dol per-kind table ({w})")));
+                }
+            }
             let o = (ea - r.base) as usize;
             let v = r.bytes[o..o + n as usize].iter().fold(0u64, |v, b| (v << 8) | *b as u64);
             match r.kind {
@@ -2062,7 +2163,16 @@ unsafe fn holds_joint(g: *const melee_types::HSD_GObj) -> bool {
         let _ = JOINT_KIND.set((*g).obj_kind);
         return true;
     }
-    JOINT_KIND.get().is_none_or(|&k| k == (*g).obj_kind)
+    match JOINT_KIND.get() {
+        Some(&k) => k == (*g).obj_kind,
+        // no fighter seen yet (a stage proc's check can come first since the codes 11-14 hooks): the object's class
+        // decides. Assuming a joint walked the stage light gobj's HSD_LObj as one under Ground_801C461C (SIGSEGV in
+        // KeyData::jobj on every replay of the 52)
+        None => {
+            let o = (*g).hsd_obj as *const melee_types::_HSD_Class;
+            !o.is_null() && (*o).class_info as usize == core::ptr::addr_of!(melee_runtime::tu::jobj::hsdJObj) as usize
+        }
+    }
 }
 
 fn off_thread() -> bool {
@@ -2152,6 +2262,7 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
     let mut cpu = Cpu::default();
     let (mut gi, mut fi) = (3usize, 1usize);
     let mut bad = None;
+    s.mex_kind = None;
     for a in args {
         match *a {
             Arg::I(v) => {
@@ -2172,6 +2283,10 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
                         let fp = unsafe { (*g).user_data } as *mut melee_types::Fighter;
                         if !fp.is_null() {
                             unsafe { map_common_motion_table(s, (*fp).x1C_actionStateList) };
+                            let k = unsafe { (*fp).kind } as i32;
+                            if k >= melee_types::Ft_Kind_Mex0 as i32 {
+                                s.mex_kind = Some(k);
+                            }
                         }
                     }
                 }
@@ -2605,6 +2720,29 @@ unsafe fn native_callee(s: &mut St, name: &str, cpu: &mut Cpu) -> Result<(), Str
             cpu.gpr[3] = r as u32;
             return Ok(());
         }
+        "HSD_ObjAlloc" | "HSD_ObjFree" => return pool_callee(s, name, cpu),
+        "ifMagnify_802FC998" => {
+            cpu.gpr[3] = melee_world::tu::ifmagnify::ifMagnify_802FC998(cpu.gpr[3] as i32) as u32;
+            return Ok(());
+        }
+        "memset" => {
+            let (d, c, n) = (cpu.gpr[3], cpu.gpr[4] & 0xFF, cpu.gpr[5]);
+            if n > 0x1_0000 {
+                return Err(format!("memset: {n:#x} bytes"));
+            }
+            let w = c * 0x0101_0101;
+            let mut live = Live { s, nc: None, data_reads: BTreeSet::new(), gecko_reads: BTreeSet::new() };
+            let mut k = 0;
+            while k < n {
+                let a = d.wrapping_add(k);
+                let r = if a % 4 == 0 && k + 4 <= n { live.st(a, 4, w as u64).map(|_| 4) } else { live.st(a, 1, c as u64).map(|_| 1) };
+                match r {
+                    Ok(m) => k += m,
+                    Err(_) => return Err(live.nc.take().unwrap_or_else(|| format!("memset: store faulted {a:08X}"))),
+                }
+            }
+            return Ok(());
+        }
         "audio no-op" | "rumble no-op" | "slippi: not recording" => {
             cpu.gpr[3] = 0;
             return Ok(());
@@ -2615,6 +2753,77 @@ unsafe fn native_callee(s: &mut St, name: &str, cpu: &mut Cpu) -> Result<(), Str
         for (k, &o) in old.iter().enumerate() {
             j.push((seed as usize + k, o, 0x804D_5F90 + k as u32));
         }
+    }
+    Ok(())
+}
+
+/// The native pool for a retail HSD_ObjAllocData (.bss, symbols.txt) and the record its objects are: the pools whose
+/// .bss made the HSD animation / object paths not checkable (HSD_AObjAlloc, HSD_FObjFree, HSD_RObjAlloc under
+/// ftAnim_*, lb_8000C1C0, grAnime_801C7C1C; notes/referee.md 10.16).
+unsafe fn pool_of(a: u32) -> Option<(*mut melee_types::HSD_ObjAllocData, &'static str)> {
+    use core::ptr::addr_of_mut;
+    use melee_runtime::tu as rt;
+    Some(match a {
+        0x804C_0880 => (addr_of_mut!(rt::aobj::aobj_alloc_data), "HSD_AObj"),
+        0x804C_08D8 => (rt::fobj::fobj_alloc_data.as_mut_ptr(), "HSD_FObj"),
+        0x804C_2368 => (addr_of_mut!(rt::robj::robj_alloc_data), "HSD_RObj"),
+        0x804C_2394 => (addr_of_mut!(rt::robj::rvalue_alloc_data), "HSD_Rvalue"),
+        0x8045_9028 => (addr_of_mut!(melee_fighter::tu::fighter::fighter_parts_alloc_data), "FighterBone"),
+        0x804A_0C0C => (addr_of_mut!(melee_items::tu::item::item_dynamic_bones_alloc_data), "DynamicBoneTable"),
+        _ => return None,
+    })
+}
+
+/// HSD_ObjAlloc (r3 = the pool) / HSD_ObjFree (r3 = the pool, r4 = the object) on the native pool, as objalloc.c does
+/// it on a warm pool: pop / push the free list, used / free / peak. Every byte it changes (the pool record, a freed
+/// object's link word) goes into the undo journal, so the Rust run starts from the same pool and takes the same object.
+/// An empty pool is topped up natively first (as objalloc.c does); a limit flag set is not checkable.
+/// Objects an empty pool is topped up by in a check (pool_callee).
+const POOL_TOPUP: u32 = 256;
+
+unsafe fn pool_callee(s: &mut St, name: &str, cpu: &mut Cpu) -> Result<(), String> {
+    use core::ptr::{read_unaligned, write_unaligned};
+    let (d, rec) = pool_of(cpu.gpr[3]).ok_or_else(|| format!("{name}: pool {:08X} has no native pool", cpu.gpr[3]))?;
+    if (*d).num_limit_flag() != 0 || (*d).heap_limit_flag() != 0 {
+        return Err(format!("{name}: pool {:08X} has a limit", cpu.gpr[3]));
+    }
+    // an empty pool: objalloc.c's own top-up (HSD_ObjAllocAddFree) runs natively first and stays (not journaled), for a
+    // batch of POOL_TOPUP objects: every pop of the check then comes off one free list, which the undo restores whole, and
+    // the Rust run takes the same objects in the same order (one AddFree(1) per empty pop: the undo kept only the first
+    // block, and the Rust run's own top-ups carved others). The native pool keeps the spare entries (objalloc.rs
+    // HSD_ObjAllocTopUp does the same for the render pools). Without it the stage inits (grAnime_801C7C1C's AObjs at
+    // frame -1) were not checkable ("pool is empty")
+    if name == "HSD_ObjAlloc" && ((*d).free == 0 || (*d).freehead.is_null()) {
+        melee_runtime::tu::objalloc::HSD_ObjAllocAddFree(d, POOL_TOPUP);
+    }
+    let n = core::mem::size_of::<melee_types::HSD_ObjAllocData>();
+    let mut old: Vec<(usize, u8, u32)> = (0..n).map(|k| (d as usize + k, *(d as *const u8).add(k), cpu.gpr[3] + k as u32)).collect();
+    if name == "HSD_ObjAlloc" {
+        let cur = (*d).freehead;
+        if (*d).free == 0 || cur.is_null() {
+            return Err(format!("HSD_ObjAlloc: pool {:08X} is empty", cpu.gpr[3]));
+        }
+        (*d).freehead = read_unaligned(cur as *const *mut melee_types::HSD_ObjAllocLink);
+        (*d).used = (*d).used.wrapping_add(1);
+        (*d).free = (*d).free.wrapping_sub(1);
+        if (*d).used > (*d).peak {
+            (*d).peak = (*d).used;
+        }
+        cpu.gpr[3] = s.space.handle(cur as usize, Some(rec)).map_err(|_| format!("HSD_ObjAlloc: no {rec} handle"))?;
+    } else {
+        let o = match s.space.native(cpu.gpr[4]) {
+            Some(o) if o != 0 => o,
+            _ => return Err(format!("HSD_ObjFree: object {:08X} has no native object", cpu.gpr[4])),
+        };
+        let w = core::mem::size_of::<usize>();
+        old.extend((0..w).map(|k| (o + k, *(o as *const u8).add(k), cpu.gpr[4] + k as u32)));
+        write_unaligned(o as *mut *mut melee_types::HSD_ObjAllocLink, (*d).freehead);
+        (*d).freehead = o as *mut melee_types::HSD_ObjAllocLink;
+        (*d).free = (*d).free.wrapping_add(1);
+        (*d).used = (*d).used.wrapping_sub(1);
+    }
+    if let Some(j) = &mut s.space.journal {
+        j.extend(old);
     }
     Ok(())
 }

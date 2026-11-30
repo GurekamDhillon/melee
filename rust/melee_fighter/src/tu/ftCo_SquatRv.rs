@@ -93,6 +93,7 @@ pub fn ftCo_SquatRv_CheckInput(g: G) -> bool {
 /// static `ftCo_SquatRv_Enter`.
 pub fn ftCo_SquatRv_Enter(g: G) {
     melee_core::ct!("ftCo_SquatRv_Enter");
+    melee_core::referee_native!(ftCo_SquatRv_Enter, [R(g, "HSD_GObj")], v, ftCo_SquatRv_Enter(g)); // referee: entry hook (gen_entry_hooks.py)
     // mod host site (hooks-v1 0x800D6620, melee_core::modhook): one None check when no mod hooks it
     melee_core::mod_hook!(0x800D6620, [melee_core::modhook::Arg::Fighter(g as _)], ftCo_SquatRv_Enter__orig(g));
     #[allow(unused_unsafe)] unsafe { ftCo_SquatRv_Enter__orig(g) }

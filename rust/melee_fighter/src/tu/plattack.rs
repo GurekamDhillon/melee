@@ -10,6 +10,7 @@ pub use crate::stale::ATTACK_COUNTER as unk_804D6480;
 /// `plAttack_80037590`
 pub fn plAttack_80037590() {
     melee_core::ct!("plAttack_80037590");
+    melee_core::referee_native!(plAttack_80037590, [], v, plAttack_80037590()); // referee: entry hook (gen_entry_hooks.py)
     unsafe { unk_804D6480 = 1 };
 }
 
@@ -30,6 +31,7 @@ fn clearAttackStats(s: &mut plAttackStats) {
 /// `plAttack_8003759C`: resets the player's stats
 pub fn plAttack_8003759C(slot: u32) {
     melee_core::ct!("plAttack_8003759C");
+    melee_core::referee_native!(plAttack_8003759C, [I(slot)], v, plAttack_8003759C(slot)); // referee: entry hook (gen_entry_hooks.py)
     let stats = unsafe { &mut *Player_GetActionStats(slot as i32) };
 
     clearAttackStats(&mut stats.attacks);
@@ -64,6 +66,7 @@ pub fn plAttack_8003759C(slot: u32) {
 /// `plAttack_80037B08`: returns the old counter, skipping 0 on wrap
 pub fn plAttack_80037B08() -> u16 {
     melee_core::ct!("plAttack_80037B08");
+    melee_core::referee_native!(plAttack_80037B08, [], i, plAttack_80037B08()); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let before = unk_804D6480;
         unk_804D6480 = unk_804D6480.wrapping_add(1);

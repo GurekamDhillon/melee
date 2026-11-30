@@ -86,6 +86,10 @@ pub struct Online {
     /// The opponent was found gone as the select came back for the set's next game (the kept link already closed):
     /// the panel plays the disconnect sound once, as a drop seen on the select does (`text_think`).
     pub left_sound: bool,
+    /// Both lock-ins went through and the session is handing the link to the match (`slippi_css_host` LOCKED): the
+    /// match goes on whatever Z does from here (a late hold-Z or drain must not freeze the select on "Starting the
+    /// match" with LOCKED left set, Nov 29 review).
+    pub accepted: bool,
 }
 
 pub static ONLINE: std::sync::Mutex<Online> = std::sync::Mutex::new(Online {
@@ -111,6 +115,7 @@ pub static ONLINE: std::sync::Mutex<Online> = std::sync::Mutex::new(Online {
     start_locks: false,
     chosen: false,
     left_sound: false,
+    accepted: false,
 });
 
 pub fn with<R>(f: impl FnOnce(&mut Online) -> R) -> R {
@@ -360,11 +365,10 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
     if conn != CONN_SUCCESS {
         return trigger & !START;
     }
-    // a disconnect is draining (hold Z, or a Z cancel the link outran into "connected"): the session closes the link
-    // and goes idle within ~40 ms. Nothing locks in or leaves the screen meanwhile (Nov 29 review: Start there fell
-    // through to the lock-in / stage select / GO, and the select left for the menu with no match coming).
-    if with(|o| o.disconnect) {
-        return trigger & !START;
+    match connected_gate(with(|o| (o.accepted, o.disconnect)), local && remote && ready) {
+        Gate::Go => return trigger | START,
+        Gate::Hold => return trigger & !START,
+        Gate::On => {}
     }
     // connected: hold Z to disconnect (the session drops the link; the screen stays up, idle)
     let gone = with(|o| {
@@ -422,6 +426,33 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
         eprintln!("online css: locked in fighter {ck} colour {color} stage {}", stage.map_or("unset".to_string(), |s| s.to_string()));
     }
     trigger & !START
+}
+
+/// What the connected select does with this frame's Start (pure, tested).
+#[derive(Debug, PartialEq)]
+pub enum Gate {
+    /// The match goes on: START reaches the vanilla path, which leaves the screen.
+    Go,
+    /// Nothing locks in or leaves.
+    Hold,
+    /// The usual connected handling (hold Z, lock-in, the stage pick).
+    On,
+}
+
+/// `(accepted, disconnect)` and whether both are locked in with a fighter chosen:
+/// * the session accepted both lock-ins: the match goes on (a Z after it does nothing; the session is already
+///   handing the link over and never reads the cancel again);
+/// * a disconnect is draining (hold Z, or a Z cancel the link outran into "connected"): the session closes the link
+///   and goes idle within ~40 ms, and nothing locks in or leaves meanwhile (Nov 29 review: Start there fell through to
+///   the lock-in / stage select / GO, and the select left for the menu with no match coming).
+pub fn connected_gate((accepted, disconnect): (bool, bool), both_ready: bool) -> Gate {
+    if accepted {
+        return if both_ready { Gate::Go } else { Gate::Hold };
+    }
+    if disconnect {
+        return Gate::Hold;
+    }
+    Gate::On
 }
 
 /// No unselect or costume change once locked in (Hero `mu_slippi_css_block_unselect`).
@@ -764,6 +795,17 @@ unsafe fn text_think() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accepted_lock_in_beats_a_late_z() {
+        // locked in, Z completes after the session accepted both lock-ins: the match goes on
+        assert_eq!(connected_gate((true, true), true), Gate::Go);
+        assert_eq!(connected_gate((true, false), true), Gate::Go);
+        // a disconnect draining before any acceptance: no lock-in, no exit
+        assert_eq!(connected_gate((false, true), true), Gate::Hold);
+        assert_eq!(connected_gate((false, true), false), Gate::Hold);
+        assert_eq!(connected_gate((false, false), true), Gate::On);
+    }
 
     #[test]
     fn sound_edges() {

@@ -789,3 +789,44 @@ excluded TUs above, and these not-checkable reasons: HSD_TObj+0x68 (TObjUpdateFu
 the HSD object allocators' .bss (fobj / robj / aobj / HSD_Mtx alloc_data under HSD_ObjAlloc / HSD_ObjFree: the ftAnim_*
 and lb_8000C1C0 paths), Slippi inserts storing into their own Gecko blocks (ftCo_SquatRv_CheckInput), CpuFighter fields
 with no native counterpart (ftCo_800B0918 Fighter+0x1ECC).
+
+### 8.3 The "other" bucket, phase 4, and the stage animation tables (port/refbreadth4)
+
+**Set.** The next 500 functions of the "other" bucket by calls in the tier-1 online count, ranked on phase 3's final referee
+pass (`~/melee_out/refbreadth4/rank4.py`), with phase 2's and phase 3's sets left out (452 distinct names; 88.7% of the
+bucket's remaining unchecked online calls, 3.56 M). Render, audio, items, stages and collision / hit are out, as before.
+Before this lane: 260 hooked (never compared on their own), 240 unhooked.
+
+**What was done** (referee.md 10.16): the set's TUs through gen_entry_hooks.py (+474 hooks, 5,142 in total; effects, HUD /
+text, file / archive / heap / DVD / card IO, menus, debug, the scene loop and the GObj / class plumbing left out), plus task
+1's mappings, which reach every family: pointer tables (UnkStageDat_x8_t.anims, ...), the HSD object pools and memset as
+native callees, Final Destination's GroundVars by object, ItemSpecialAttributes as native words or the kind's typed
+record, HSD_RObj.u by reference type, and the m-ex rule (kind >= 33 out of scope).
+
+**Measured** on the same 52 subset replays (52 reports; the 48 with a status line all `match`, the other 4 lost theirs to
+a duplicated run's log cleanup), before = rust-port d549267c1 (phase 3's end), after = port/refbreadth4 d0421f50a's
+referee code (dev14; the later merges of rust-port add codes 1 / 11-14 / 20 / 23 and refrisk, not measured here). "fns w/
+mismatch" counts functions with at least one mismatching call.
+
+| family | (a) executed | (a) before | (a) after | (a) calls | (a) fns w/ mismatch | (b) in scope | (b) before | (b) after | (b) calls | (b) fns w/ mismatch |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| items | 1,139 | 500 (43.9%) | 500 (43.9%) | 92.41% -> 92.42% | 16 -> 13 | 1,028 | 467 (45.4%) | 467 (45.4%) | 95.94% -> 95.95% | 15 -> 12 |
+| stages | 748 | 243 (32.5%) | 248 (33.2%) | 92.33% -> 92.33% | 33 -> 16 | 393 | 189 (48.1%) | 194 (49.4%) | 92.89% -> 92.89% | 21 -> 13 |
+| collision + hit | 406 | 235 (57.9%) | 236 (58.1%) | 98.26% -> 98.26% | 10 -> 9 | 399 | 230 (57.6%) | 230 (57.6%) | 98.26% -> 98.26% | 10 -> 9 |
+| other families | 5,495 | 2,552 (46.4%) | 2,608 (47.5%) | 39.13% -> 39.16% | 115 -> 92 | 5,403 | 2,515 (46.5%) | 2,571 (47.6%) | 39.15% -> 39.17% | 115 -> 92 |
+| **all** | **7,788** | **3,530 (45.3%)** | **3,592 (46.1%)** | **40.84% -> 40.86%** | **174 -> 130** | **7,223** | **3,401 (47.1%)** | **3,462 (47.9%)** | **40.85% -> 40.88%** | **161 -> 126** |
+
+Stages (task 1): the family's gain is mostly in correctness. Mismatching stage functions 33 -> 16 ((b) 21 -> 13): the
+anims artifact (grAnime_801C7FF8 / 8098 / 8138, the stage inits grStory_801E31C0, grIzumi_801CBE10, grLast_8021A91C,
+grOldPupupu_*) now matches, and 5 more stage functions are compared. Inside "other", (b): common fighter states 621 -> 650
+(51 mismatching, was 65), lb misc 58 -> 63, math 5 -> 0 mismatching. Referee totals (S lines): functions compared 3,660 ->
+3,725, compared calls 37.0 M -> 37.9 M, mismatching functions 179 -> 132, mismatched calls 185,685 -> 181,213.
+
+**The phase-4 set itself:** 36 of its 452 names compared after (7.2% of their online calls), 206 hooked but with no calls of
+their own (they run inside a compared outer check: the nesting limit, 51.9% of the calls), 95 hooked and not checkable
+(23.1%; the largest cause, 22 names: HSD_TObj+0x68, TObjUpdateFunc's imagetbl, a counted native pointer table the
+null-terminated table mapping cannot read safely), 116 unhooked (17.9%; mostly the IO / HUD / effects TUs left out).
+
+**m-ex fighters** (kind >= 33) are out of the referee's scope: main.dol's per-kind tables end at kind 32, so a check whose
+fighter is an m-ex one and that reads ftdata.c's tables is not checkable (referee.md 10.16; check20's second exception
+kind, slippi-codes.md 7.5).

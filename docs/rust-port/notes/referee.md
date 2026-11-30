@@ -1053,3 +1053,18 @@ ftNs_AttackS4_CheckNessBatRemove, ...); gm_1601_GetUnkData's return not compared
 lbl_8046B488, not registered). Mapping: HSD_RObj.u picks its jobj member when the owner's flags say REFTYPE_JOBJ
 (robj.h ROBJ_TYPE_MASK; the native layout leads with `limit`, so lb_8000C1C0 / it_802742F4 stored the constraint joint as
 a raw word once the RObj pool answered); remap names a pointer member of a union by its pointee.
+
+
+**New mismatches after** (functions mismatching after, not before; 8 on the 52 replays). No engine bug:
+| function(s) | verdict | cause |
+|---|---|---|
+| HSD_AObjLoadDesc (61 of 102,293), HSD_JObjAddAnimAll (129 of 32,358), grAnime_801C7C1C (3 of 3): "HSD_AObj+0x18 rust wrote", JObj+0x4 | referee artifact, newly reached | HSD_AObjDesc.obj_id decodes as `v.obj_id = if d.is_reloc(..) { d.ptr::<HSD_Joint>(..) } else { .. }`, a form build.rs does not parse, so it is not in the native layout and retail reads 0 (no `aobj->jobj`, no ref_INC). Visible now that the AObj pool answers. Mapping it would stop at HSD_IDGetDataFromTable's .bss hash table; left as a lead |
+| ftGw_AttackAirN_ItemTurtleOnLand / ItemSparkyOnLand (8 of 8 each; new hooks) | artifact, 10.12 | Fighter+0x21d4 / 0x21d8 callback words: the Rust callbacks' exe names are not the retail ones |
+| ftCo_ThrowF_Anim (6 of 2,994: dmg.x18d8.x10 bit 0x01), ftKb_SpecialNDrink_Anim (3 of 103: mv+0x0), lbAnim_InitFrames (1 of 95,653) | open leads | not traced |
+
+Regression: full 1,593-row sweep (chunked under fullsweep.lock, JOBS 8) of the non-referee exe at fd53d227e (every engine
+and remap change of this lane; later commits are referee-feature code and rust-port merges) against the 1f6a41680
+baseline: 0 rows changed (1,390 match, 203 diverged). check20 PASS against referee bases built at 64b29b074 (head
+d0421f50a), 7fbee8075 (head 393a326f9) and d44565476 (head 2627f8688), with the m-ex exception kind. gate.sh: goldens,
+synctest, audio, sfx, baselines, viewlogic and rbstatics OK; the semantics lint cannot run on the laptop (clippy
++toolchain).

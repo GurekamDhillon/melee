@@ -152,10 +152,10 @@ impl Opening {
 }
 
 // Action-state classes, as in coach/conv_bench.py (slippi-js isInHitstun / isGrabbed / isDown / isDead).
-fn is_dead(a: i32) -> bool {
+pub(crate) fn is_dead(a: i32) -> bool {
     (0..=10).contains(&a)
 }
-fn is_disadv(a: i32) -> bool {
+pub(crate) fn is_disadv(a: i32) -> bool {
     (75..=91).contains(&a) || a == 38 || (223..=232).contains(&a) || ((266..=304).contains(&a) && a != 293)
 }
 fn is_down_tech(a: i32) -> bool {
@@ -204,6 +204,10 @@ impl Detector {
     /// Some conversion (either side) is in progress.
     pub fn in_conv(&self) -> bool {
         self.act.iter().any(|a| a.is_some())
+    }
+
+    pub(crate) fn is_active(&self, attacker: usize) -> bool {
+        self.act.get(attacker).is_some_and(|a| a.is_some())
     }
 
     /// Feed one frame; returns the openings that started on it (at most one per attacker).
@@ -358,7 +362,7 @@ pub fn default_data_path() -> PathBuf {
     PathBuf::from("livecoach.bin")
 }
 
-fn local_port_pref() -> i32 {
+pub(crate) fn local_port_pref() -> i32 {
     for k in ["MELEE_LIVECOACH_PORT", "MELEE_LOBBY_STATUS_PORT"] {
         if let Some(p) = std::env::var(k).ok().and_then(|v| v.trim().parse::<i32>().ok()).filter(|p| (1..=4).contains(p)) {
             return p - 1;

@@ -292,6 +292,7 @@ impl Overlay {
             toggle("livecoach", "Live coach", false, true, "Punish callouts and kill-range warnings beside the eval bar (off in ranked)."),
             toggle("livecoach_habits", "Coach: opponent habits", true, true, "Tech, ledge and out-of-shield reads of this session's opponent (with Live coach; off in ranked)."),
             toggle("livecoach_habits_save", "Coach: save habits", false, true, "Keep habit counts between sessions (hashed opponent ids only)."),
+            toggle("results_moments", "Results: key moments", false, true, "Show top 3 win% moments and match verdict on the results screen (off in ranked)."),
         ];
         let game = vec![
             toggle("skip_intro", "Skip intro movie", false, false, "Boot straight to the title."),
@@ -643,8 +644,12 @@ impl Overlay {
         }
         b.rect(&p, a, x + 10.0, y + 62.0, w - 20.0, 1.0, div, 0.0);
         let rows = &self.pages[self.page].rows;
+        const VIS: usize = 8;
+        let off = (self.row + 1).saturating_sub(VIS).min(rows.len().saturating_sub(VIS));
+        let end = (off + VIS).min(rows.len());
         let mut ry = y + 70.0;
-        for (i, r) in rows.iter().enumerate() {
+        for (i, r) in rows[off..end].iter().enumerate() {
+            let i = off + i;
             let sel = i == self.row;
             if sel {
                 b.rect(&p, a, x + 8.0, ry - 3.0, w - 16.0, 30.0, accent & 0xFFFF_FF00 | 0x38, 0.0);
@@ -665,6 +670,10 @@ impl Overlay {
             }
             ry += 34.0;
         }
+        if rows.len() > VIS {
+            let ind = format!("{}-{}/{}", off + 1, end, rows.len());
+            b.text(&p, a, x + w - 14.0, y + 43.0, cmd::ROLE_LABEL, muted, cmd::ALIGN_RIGHT, 0.0, &ind);
+        }
         b.rect(&p, a, x + 10.0, y + h - 46.0, w - 20.0, 1.0, div, 0.0);
         if let Some(r) = rows.get(self.row) {
             b.text(&p, a, x + 14.0, y + h - 38.0, cmd::ROLE_LABEL, muted, cmd::ALIGN_LEFT, w - 28.0, &r.help);
@@ -677,14 +686,22 @@ impl Overlay {
 
     /// The overlay alone as a frame (no UI mod host): (re)builds the own batch. None while closed.
     pub fn own_frame(&mut self) -> Option<(&melee_gx::ui::UiFrame, &mut Atlas)> {
-        if !self.open && !self.shown {
+        self.own_frame_with(false, |_, _| {})
+    }
+
+    /// Own batch shared with an optional companion overlay (e.g. results-screen key moments).
+    pub fn own_frame_with(&mut self, extra_active: bool, mut extra: impl FnMut(&mut Batch, &Atlas)) -> Option<(&melee_gx::ui::UiFrame, &mut Atlas)> {
+        if !self.open && !extra_active && !self.shown {
             return None;
         }
         let mut own = self.own.take().unwrap_or_else(|| (Batch::with_capacity(2048), Atlas::new()));
         own.0.begin();
         self.draw(&mut own.0, &own.1);
+        if extra_active {
+            extra(&mut own.0, &own.1);
+        }
         own.0.finish(false);
-        self.shown = self.open;
+        self.shown = self.open || extra_active;
         self.own = Some(own);
         let o = self.own.as_mut().unwrap();
         Some((&o.0.frame, &mut o.1))

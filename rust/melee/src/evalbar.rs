@@ -985,6 +985,8 @@ pub struct EvalBar {
     samples_us: Vec<u32>,
     /// The live coach (livecoach.rs): rides along with the eval bar's call sites, toggled on its own.
     pub coach: crate::livecoach::LiveCoach,
+    /// Post-match key moments overlay (results_moments.rs): rides along with the eval bar, toggled on its own.
+    pub results_moments: crate::results_moments::ResultsMoments,
 }
 
 impl EvalBar {
@@ -997,6 +999,10 @@ impl EvalBar {
             || crate::cfg::flag("evalbar_show_ratings", false);
         let mut eb = Self::new(want, ranked);
         eb.coach = crate::livecoach::LiveCoach::from_args(args, ranked);
+        eb.results_moments = crate::results_moments::ResultsMoments::from_args(args, ranked);
+        if eb.results_moments.is_enabled() {
+            eb.ensure_loaded();
+        }
         eb.show_ratings = show_ratings && !ranked;
         eb
     }
@@ -1027,6 +1033,7 @@ impl EvalBar {
             max_ns: 0,
             samples_us: Vec::new(),
             coach: crate::livecoach::LiveCoach::new(false, ranked),
+            results_moments: crate::results_moments::ResultsMoments::new(false, ranked),
         };
         if eb.enabled {
             eb.ensure_loaded();
@@ -1034,14 +1041,15 @@ impl EvalBar {
         eb
     }
 
-    /// True if `EvalBar` is enabled (used e.g. to decide whether to extract replay connect codes).
+    /// True if `EvalBar` or its companions need replay connect codes.
     pub fn wants_codes(&self) -> bool {
-        self.enabled && !self.ranked
+        !self.ranked && (self.enabled || self.results_moments.is_enabled())
     }
 
     /// Provide per-port connect codes explicitly (e.g. from `.slp` replay metadata) and control file updates.
     pub fn set_match_codes(&mut self, codes: [Option<String>; 4], allow_write: bool) {
         self.coach.set_codes(codes.clone());
+        self.results_moments.set_codes(codes.clone());
         self.override_codes = Some(codes);
         self.allow_rating_write = allow_write;
         self.active = None;
@@ -1234,10 +1242,17 @@ impl EvalBar {
     /// Observe the current frame after an engine tick (strictly read-only on sim state; no-op when off/ranked/menus).
     pub fn observe(&mut self, in_match: bool) {
         self.coach.observe(in_match);
-        if !self.enabled || self.ranked || is_ranked_now() || !in_match {
+        let rm_on = self.results_moments.is_enabled();
+        let want_eval = (self.enabled || rm_on) && !self.ranked && !is_ranked_now();
+        if !want_eval || !in_match {
             self.view = None;
             if !in_match {
-                self.finalize_active_match();
+                self.results_moments.finish_match();
+                if self.enabled {
+                    self.finalize_active_match();
+                } else {
+                    self.active = None;
+                }
                 self.prev_stocks = None;
                 self.prev_prob = None;
             }
@@ -1258,7 +1273,11 @@ impl EvalBar {
             .as_ref()
             .is_none_or(|a| a.ports != (p1_port, p2_port));
         if need_new {
-            self.finalize_active_match();
+            if self.enabled {
+                self.finalize_active_match();
+            } else {
+                self.active = None;
+            }
             self.begin_match(p1_port, p2_port, &fr, match_result);
         }
 
@@ -1280,6 +1299,13 @@ impl EvalBar {
         let t0 = Instant::now();
         let (_, p1_prob) = model.eval_frame_with_extra(&fr, &extra);
         let elapsed_ns = t0.elapsed().as_nanos().min(u64::MAX as u128) as u64;
+
+        self.results_moments.observe_frame(&fr, p1_port, p2_port, p1_prob);
+
+        if !self.enabled {
+            self.view = None;
+            return;
+        }
 
         self.frames += 1;
         self.total_ns = self.total_ns.saturating_add(elapsed_ns);

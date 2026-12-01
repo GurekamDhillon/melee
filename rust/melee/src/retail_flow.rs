@@ -353,6 +353,8 @@ pub struct RetailPlay {
     /// MELEE_PRESENT_DUMP's count so far.
     dumped: u64,
     dump_buf: Vec<(std::path::PathBuf, (u32, u32, Vec<u8>))>,
+    /// Optional one-shot screenshot (`MELEE_RESULTS_MOMENTS_SHOT=PATH`) on results screen.
+    rm_shot: Option<String>,
     /// `--np-spectate`: the match host's spectate service (spectate.rs).
     pub spec_server: Option<crate::spectate::SpecServer>,
     /// `--spectate`: this run is a spectator; the feed's records arrive from the host.
@@ -398,7 +400,7 @@ impl RetailPlay {
             shot_ages: if shot_ages.is_empty() { vec![90] } else { shot_ages },
             shot_pending: None, scene_tick: false, sss_hover_logged: -1, quit: false, failed: None, interp: false, skip_intro: false, audio_on: false, audio: None,
             rec: None, feed: None, net: None, sync: None, hosted: false, hosted_g: None, rollback_mode: false, detach: Default::default(), delay_line: crate::input_delay::DelayLine::new(0), hud_rates: Default::default(), arm: false, practice: None, evalbar: crate::evalbar::EvalBar::new(false, false), settings: None, hud_request: None, perf: None, pacing: None, video: Vec::new(),
-            lab: None, lab_gfx: None, lab_clock: 0, lab_cmds: Vec::new(), lab_cmds_host: 0, lab_frame: None, lab_seed: 12345, lab_audio_held: false, lab_launch: false, dumped: 0, dump_buf: Vec::new(),
+            lab: None, lab_gfx: None, lab_clock: 0, lab_cmds: Vec::new(), lab_cmds_host: 0, lab_frame: None, lab_seed: 12345, lab_audio_held: false, lab_launch: false, dumped: 0, dump_buf: Vec::new(), rm_shot: std::env::var("MELEE_RESULTS_MOMENTS_SHOT").ok().filter(|v| !v.trim().is_empty()),
             spec_server: None, spec_client: None, ctl: None, rticks: 0, seek_base: None, seek_snaps: Vec::new(), browser: Default::default(), exit_req: None, room_report: None, boot_menu: std::env::var("MELEE_BOOT_MENU").is_ok_and(|v| v == "1"),
             envoy_fx: Default::default(),
             menu_cam: Default::default(),
@@ -1145,8 +1147,19 @@ impl RetailPlay {
         }
         // gd-ui-v1 present (A3 order: events, gd_ui_frame, node trees), after the logic frame
         let _zh_ui = melee_core::frameprof::SlowSpan::new(melee_core::frameprof::Kind::Note, 300, "tick: ui present (mod frame)");
+        let rm_show = self.cur.1 == melee_types::GS_RESULTS as u8 && self.evalbar.results_moments.has_summary();
         match (self.ui.as_mut(), self.settings.as_mut()) {
-            (Some(u), Some(o)) => u.present_with(&pres_frame, |b, a| o.draw(b, a)),
+            (Some(u), o_opt) if o_opt.is_some() || rm_show => {
+                let rm = &self.evalbar.results_moments;
+                u.present_with(&pres_frame, |b, a| {
+                    if let Some(o) = o_opt {
+                        o.draw(b, a);
+                    }
+                    if rm_show {
+                        rm.draw(b, a, true);
+                    }
+                });
+            }
             (Some(u), None) => u.present(&pres_frame),
             (None, Some(o)) if self.headless && o.open => {
                 // headless: build the frame anyway (the quad count, and MELEE_OVERLAY_SHOT's CPU raster)
@@ -1414,6 +1427,7 @@ impl RetailPlay {
                 "livecoach_habits" => self.evalbar.coach.set_habits(on),
                 "livecoach_habits_save" => self.evalbar.coach.set_habits_save(on),
                 "evalbar_show_ratings" => self.evalbar.set_show_ratings(on),
+                "results_moments" => self.evalbar.results_moments.set_enabled(on),
                 "vsync" | "fps_cap" | "interp" => {
                     let p = self.pacing.get_or_insert_with(Default::default);
                     match c.key.as_str() {
@@ -1805,8 +1819,20 @@ impl RetailPlay {
                 melee_core::frameprof::add(melee_core::frameprof::C::UiNs, t.elapsed().as_nanos() as u64);
             }
         } else if let Some(o) = self.settings.as_mut() {
-            // the overlay alone: its own batch (nothing at all while it stays closed; one empty frame after it closes)
-            if let Some((f, a)) = o.own_frame() {
+            // the overlay alone (plus results key moments when on the results scene): its own batch
+            let rm_show = self.cur.1 == melee_types::GS_RESULTS as u8 && self.evalbar.results_moments.has_summary();
+            let rm = &self.evalbar.results_moments;
+            if let Some((f, a)) = o.own_frame_with(rm_show, |b, a| {
+                if rm_show {
+                    rm.draw(b, a, true);
+                }
+            }) {
+                ui_set = true;
+                p.renderer.set_ui(Some(f), a);
+            }
+        } else {
+            let rm_show = self.cur.1 == melee_types::GS_RESULTS as u8 && self.evalbar.results_moments.has_summary();
+            if let Some((f, a)) = self.evalbar.results_moments.own_frame(rm_show, true) {
                 ui_set = true;
                 p.renderer.set_ui(Some(f), a);
             }
@@ -1844,6 +1870,17 @@ impl RetailPlay {
             }
         }
         self.emit_shot();
+        if self.cur.1 == melee_types::GS_RESULTS as u8 && self.age >= 200 {
+            if let Some(path) = self.rm_shot.take() {
+                if let Some(pr) = self.presenter.as_mut() {
+                    let (w, h, px) = pr.screenshot_window();
+                    match write_png(std::path::Path::new(&path), w, h, &px) {
+                        Ok(()) => log(&format!("results moments shot: {path} ({w}x{h} at results age {})", self.age)),
+                        Err(e) => log(&format!("results moments shot {path}: {e}")),
+                    }
+                }
+            }
+        }
         if let Some(e) = self.presenter.as_ref().and_then(|p| p.renderer.gpu_fault()) {
             self.failed = Some(format!("GPU error, stopping: {e}"));
             self.quit = true;

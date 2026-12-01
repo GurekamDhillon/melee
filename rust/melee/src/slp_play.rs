@@ -138,6 +138,8 @@ struct SlpPlay {
     evalbar: crate::evalbar::EvalBar,
     /// Optional one-shot screenshot (`MELEE_EVALBAR_SHOT=[TICK,]PATH`) capturing the composed window with the bar.
     evalbar_shot: Option<(u64, String)>,
+    /// Optional one-shot screenshot (`MELEE_RESULTS_MOMENTS_SHOT=PATH`) at replay end.
+    results_shot: Option<String>,
 }
 
 struct Live {
@@ -217,6 +219,7 @@ impl SlpPlay {
                 use std::io::Write;
                 let _ = w.flush();
             }
+            self.evalbar.observe(false);
             self.end_age = Some(0);
             return false;
         }
@@ -337,7 +340,19 @@ impl Game for SlpPlay {
         p.set_match_scene(true);
         p.evalbar = self.evalbar.view();
         p.livecoach = self.evalbar.coach_view();
+        if let Some((f, a)) = self.evalbar.results_moments.own_frame(self.end_age.is_some(), false) {
+            p.renderer.set_ui(Some(f), a);
+        }
         p.present_posed(&melee_engine::gxbridge::shim().gx.state, frame, pose, packed, self.interp.then_some(alpha));
+        if self.end_age.is_some_and(|age| age >= 5) {
+            if let Some(path) = self.results_shot.take() {
+                let (w, h, px) = p.screenshot_window();
+                match melee_platform::gfx::write_png(std::path::Path::new(&path), w, h, &px) {
+                    Ok(()) => log(&format!("results moments shot: {path} ({w}x{h} at replay end)")),
+                    Err(e) => log(&format!("results moments shot {path}: {e}")),
+                }
+            }
+        }
         if let Some((at_tick, ref path)) = self.evalbar_shot {
             if self.e.frames as u64 >= at_tick {
                 let (w, h, px) = p.screenshot_window();
@@ -487,6 +502,7 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
         }
         (600, v.trim().to_string())
     });
+    let results_shot = std::env::var("MELEE_RESULTS_MOMENTS_SHOT").ok().filter(|v| !v.trim().is_empty());
     let mut evalbar = crate::evalbar::EvalBar::from_args(args);
     if evalbar.wants_codes() || evalbar.coach.wants_codes() {
         if let Ok(raw) = melee_data::slp::read_replay(path) {
@@ -513,6 +529,7 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
         pcheck: [0; 4],
         evalbar,
         evalbar_shot,
+        results_shot,
     };
     let title = std::env::var("MELEE_WINDOW_TITLE").unwrap_or_else(|_| format!("{} replay", crate::play::window_title(None)));
     let scripted = std::env::var_os("MELEE_PAD_SCRIPT").is_some_and(|v| !v.is_empty());

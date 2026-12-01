@@ -1429,6 +1429,7 @@ impl RetailPlay {
                 "livecoach_habits_save" => self.evalbar.coach.set_habits_save(on),
                 "evalbar_show_ratings" => self.evalbar.set_show_ratings(on),
                 "results_moments" => self.evalbar.results_moments.set_enabled(on),
+                "threatzones" => self.evalbar.threatzones.set_enabled(on),
                 "vsync" | "fps_cap" | "interp" => {
                     let p = self.pacing.get_or_insert_with(Default::default);
                     match c.key.as_str() {
@@ -1852,6 +1853,7 @@ impl RetailPlay {
         p.renderer.ui_tilt = self.menu_cam.update(self.ui.as_ref(), melee_gx::fx::intensity_from_env(self.net.is_some()));
         p.evalbar = self.evalbar.view();
         p.livecoach = self.evalbar.coach_view();
+        self.evalbar.threatzones.submit(&mut p.renderer);
         p.present_posed(&melee_engine::gxbridge::shim().gx.state, frame, pose, packed, a);
         // MELEE_PRESENT_DUMP="TICK,N": the window as shown for N consecutive presents from tick TICK, in-between
         // (interpolated) presents included: present_<tick>_<k>_<alpha>.png in the shot dir (interpolation evidence)

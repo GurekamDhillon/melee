@@ -987,6 +987,8 @@ pub struct EvalBar {
     pub coach: crate::livecoach::LiveCoach,
     /// Post-match key moments overlay (results_moments.rs): rides along with the eval bar, toggled on its own.
     pub results_moments: crate::results_moments::ResultsMoments,
+    /// World-space threat zone & reach overlay (threatzones.rs): rides along with the eval bar, toggled on its own.
+    pub threatzones: crate::threatzones::ThreatZones,
 }
 
 impl EvalBar {
@@ -1000,6 +1002,7 @@ impl EvalBar {
         let mut eb = Self::new(want, ranked);
         eb.coach = crate::livecoach::LiveCoach::from_args(args, ranked);
         eb.results_moments = crate::results_moments::ResultsMoments::from_args(args, ranked);
+        eb.threatzones = crate::threatzones::ThreatZones::from_args(args, ranked);
         if eb.results_moments.is_enabled() {
             eb.ensure_loaded();
         }
@@ -1034,6 +1037,7 @@ impl EvalBar {
             samples_us: Vec::new(),
             coach: crate::livecoach::LiveCoach::new(false, ranked),
             results_moments: crate::results_moments::ResultsMoments::new(false, ranked),
+            threatzones: crate::threatzones::ThreatZones::new(false, ranked),
         };
         if eb.enabled {
             eb.ensure_loaded();
@@ -1043,13 +1047,14 @@ impl EvalBar {
 
     /// True if `EvalBar` or its companions need replay connect codes.
     pub fn wants_codes(&self) -> bool {
-        !self.ranked && (self.enabled || self.results_moments.is_enabled())
+        !self.ranked && (self.enabled || self.results_moments.is_enabled() || self.threatzones.wants_codes())
     }
 
     /// Provide per-port connect codes explicitly (e.g. from `.slp` replay metadata) and control file updates.
     pub fn set_match_codes(&mut self, codes: [Option<String>; 4], allow_write: bool) {
         self.coach.set_codes(codes.clone());
         self.results_moments.set_codes(codes.clone());
+        self.threatzones.set_codes(codes.clone());
         self.override_codes = Some(codes);
         self.allow_rating_write = allow_write;
         self.active = None;
@@ -1242,6 +1247,7 @@ impl EvalBar {
     /// Observe the current frame after an engine tick (strictly read-only on sim state; no-op when off/ranked/menus).
     pub fn observe(&mut self, in_match: bool) {
         self.coach.observe(in_match);
+        self.threatzones.observe(in_match);
         let rm_on = self.results_moments.is_enabled();
         let want_eval = (self.enabled || rm_on) && !self.ranked && !is_ranked_now();
         if !want_eval || !in_match {

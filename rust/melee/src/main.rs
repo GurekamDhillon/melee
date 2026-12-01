@@ -113,6 +113,7 @@ mod evalbar;
 mod livecoach;
 mod livecoach_habits;
 mod results_moments;
+mod threatzones;
 mod warm_pass;
 
 /// What the frame driver needs from a simulation, per frame.

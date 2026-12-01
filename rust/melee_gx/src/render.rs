@@ -509,6 +509,9 @@ pub struct Renderer {
     pub ui_tilt: [f32; 2],
     /// The interpolated present's phase for the fx world layer (None: draw the adopted tick as is).
     pub fx_phase: Option<crate::fx::FxPhase>,
+    /// World-space behind-HUD overlay (threatzones): None until first used.
+    pub(crate) world_overlay: Option<Box<crate::world_overlay::WorldOverlayGpu>>,
+    pub(crate) world_overlay_frame: crate::world_overlay::WorldOverlayFrame,
 }
 
 /// The GPU texture an EFB copy writes (at the internal resolution: `dst_w * scale` x `dst_h * scale`).
@@ -1816,6 +1819,8 @@ impl Renderer {
             fx_widen: 1.0,
             ui_tilt: [0.0; 2],
             fx_phase: None,
+            world_overlay: None,
+            world_overlay_frame: Default::default(),
         };
         // The EFB copy pipelines are built here, at boot, not at their first use: the first copy comes a few ticks
         // into the first fight, and building them there (shader + pipeline creation) took 18-27 ms of that frame's
@@ -2708,6 +2713,19 @@ impl Renderer {
         tex_bg
     }
 
+    /// Set (or replace) the world-space behind-HUD overlay triangles (`verts` are swapped to avoid allocations).
+    pub fn set_world_overlay(&mut self, frame: &mut crate::world_overlay::WorldOverlayFrame) {
+        self.world_overlay_frame.cam = frame.cam;
+        std::mem::swap(&mut self.world_overlay_frame.verts, &mut frame.verts);
+        frame.verts.clear();
+    }
+
+    /// Clear any active world-space behind-HUD overlay triangles.
+    pub fn clear_world_overlay(&mut self) {
+        self.world_overlay_frame.cam = None;
+        self.world_overlay_frame.verts.clear();
+    }
+
     /// Draw the last [`Renderer::prepare`]d frame: `draws` must be that frame (same draws, same order). Each
     /// draw's uniform block is copied from `draws`, then `fill(i, block)` may rewrite it (interpolated
     /// matrices); the blocks are uploaded once and the pass is recorded with redundant state changes skipped.
@@ -2767,6 +2785,29 @@ impl Renderer {
         if draws.iter().any(|d| d.copy.is_some()) {
             self.copy_pipeline();
         }
+        let wo_info = if !self.world_overlay_frame.verts.is_empty() {
+            if let Some(mut cam) = self.world_overlay_frame.cam {
+                if let Some(v) = self.fx_phase.and_then(|p| p.view) {
+                    cam.view = v;
+                }
+                let samples = self.samples;
+                let widen = self.fx_widen;
+                let device = &self.device;
+                let queue = &self.queue;
+                let wo = self.world_overlay.get_or_insert_with(|| Box::new(crate::world_overlay::WorldOverlayGpu::new(device, samples)));
+                let n_verts = wo.upload(device, queue, samples, &cam, widen, &self.world_overlay_frame.verts);
+                if n_verts > 0 {
+                    let split = crate::world_overlay::find_world_end(draws, &cam);
+                    Some((cam, n_verts, split))
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         let color_view = self.color.create_view(&Default::default());
         let depth_view = self.depth.create_view(&Default::default());
         let msaa_view = self.msaa.as_ref().map(|t| t.create_view(&Default::default()));
@@ -2800,7 +2841,17 @@ impl Renderer {
                     timestamp_writes: None,
                     occlusion_query_set: None,
                 });
-                record_draws(&mut pass, fc, draws, start..end, dims);
+                if let (Some((ref cam, n_verts, split)), Some(wo)) = (wo_info.as_ref(), self.world_overlay.as_deref()) {
+                    if *split >= start && *split <= end {
+                        record_draws(&mut pass, fc, draws, start..*split, dims);
+                        wo.record(&mut pass, cam, self.width, self.height, *n_verts);
+                        record_draws(&mut pass, fc, draws, *split..end, dims);
+                    } else {
+                        record_draws(&mut pass, fc, draws, start..end, dims);
+                    }
+                } else {
+                    record_draws(&mut pass, fc, draws, start..end, dims);
+                }
             }
             if end == draws.len() {
                 break;

@@ -140,6 +140,9 @@ struct SlpPlay {
     evalbar_shot: Option<(u64, String)>,
     /// Optional one-shot screenshot (`MELEE_RESULTS_MOMENTS_SHOT=PATH`) at replay end.
     results_shot: Option<String>,
+    /// Multi-shot list (`MELEE_THREATZONES_SHOTS="TICK=PATH,..."`), sorted ascending by engine tick.
+    threat_shots: std::collections::VecDeque<(u64, String)>,
+    threat_shots_exit: bool,
 }
 
 struct Live {
@@ -282,7 +285,13 @@ impl Game for SlpPlay {
             }
             self.ctl.apply_camera();
             for _ in 0..self.ctl.steps() {
+                if self.threat_shots.front().is_some_and(|(tk, _)| self.e.frames as u64 >= *tk) {
+                    break;
+                }
                 if !self.step() {
+                    break;
+                }
+                if self.threat_shots.front().is_some_and(|(tk, _)| self.e.frames as u64 >= *tk) {
                     break;
                 }
                 if self.max_frames.is_some_and(|n| self.e.frames as u64 >= n) {
@@ -340,6 +349,7 @@ impl Game for SlpPlay {
         p.set_match_scene(true);
         p.evalbar = self.evalbar.view();
         p.livecoach = self.evalbar.coach_view();
+        self.evalbar.threatzones.submit(&mut p.renderer);
         if let Some((f, a)) = self.evalbar.results_moments.own_frame(self.end_age.is_some(), false, 0) {
             p.renderer.set_ui(Some(f), a);
         }
@@ -362,6 +372,18 @@ impl Game for SlpPlay {
                 }
                 self.evalbar_shot = None;
             }
+        }
+        while self.threat_shots.front().is_some_and(|(tk, _)| self.e.frames as u64 >= *tk) {
+            if let Some((_tk, path)) = self.threat_shots.pop_front() {
+                let (w, h, px) = p.screenshot_window();
+                match melee_platform::gfx::write_png(std::path::Path::new(&path), w, h, &px) {
+                    Ok(()) => log(&format!("threatzones shot: {path} ({w}x{h} at engine tick {})", self.e.frames)),
+                    Err(e) => log(&format!("threatzones shot {path}: {e}")),
+                }
+            }
+        }
+        if self.threat_shots_exit && self.threat_shots.is_empty() {
+            self.quit = true;
         }
         if let Some(e) = p.renderer.gpu_fault() {
             self.failed = Some(format!("GPU error, stopping: {e}"));
@@ -503,6 +525,21 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
         (600, v.trim().to_string())
     });
     let results_shot = std::env::var("MELEE_RESULTS_MOMENTS_SHOT").ok().filter(|v| !v.trim().is_empty());
+    let mut threat_shots_vec: Vec<(u64, String)> = std::env::var("MELEE_THREATZONES_SHOTS")
+        .ok()
+        .map(|s| {
+            s.split(',')
+                .filter_map(|item| {
+                    let (t, p) = item.trim().split_once('=')?;
+                    Some((t.trim().parse::<u64>().ok()?, p.trim().to_string()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    threat_shots_vec.sort_by_key(|x| x.0);
+    let threat_shots_exit = !threat_shots_vec.is_empty()
+        && std::env::var("MELEE_THREATZONES_SHOTS_EXIT").is_ok_and(|v| v.trim() == "1");
+    let threat_shots: std::collections::VecDeque<(u64, String)> = threat_shots_vec.into();
     let mut evalbar = crate::evalbar::EvalBar::from_args(args);
     if evalbar.wants_codes() || evalbar.coach.wants_codes() {
         if let Ok(raw) = melee_data::slp::read_replay(path) {
@@ -530,6 +567,8 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
         evalbar,
         evalbar_shot,
         results_shot,
+        threat_shots,
+        threat_shots_exit,
     };
     let title = std::env::var("MELEE_WINDOW_TITLE").unwrap_or_else(|_| format!("{} replay", crate::play::window_title(None)));
     let scripted = std::env::var_os("MELEE_PAD_SCRIPT").is_some_and(|v| !v.is_empty());

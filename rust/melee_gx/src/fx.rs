@@ -848,7 +848,7 @@ impl FxGpu {
 }
 
 /// The GX projection rows for `cam` (reversed z as the GX shaders have it; x widened for true widescreen).
-fn proj_rows(cam: &Camera, widen: f32) -> [[f32; 4]; 4] {
+pub(crate) fn proj_rows(cam: &Camera, widen: f32) -> [[f32; 4]; 4] {
     let p = cam.proj;
     let mut m = if p[0] as u32 == 1 {
         // GX_ORTHOGRAPHIC

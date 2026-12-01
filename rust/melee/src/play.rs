@@ -1293,6 +1293,7 @@ impl Play {
             p.set_match_scene(true);
             p.evalbar = self.evalbar.view();
             p.livecoach = self.evalbar.coach_view();
+            self.evalbar.threatzones.submit(&mut p.renderer);
             p.present_posed(&melee_engine::gxbridge::shim().gx.state, frame, pose, packed, alpha);
             return;
         }
@@ -1301,6 +1302,7 @@ impl Play {
             let p = self.presenter.as_mut().unwrap();
             p.evalbar = None;
             p.livecoach = None;
+            p.renderer.clear_world_overlay();
             p.present_frames(&self.shim.gx.state, None, None);
             return;
         }
@@ -1309,6 +1311,7 @@ impl Play {
         let p = self.presenter.as_mut().unwrap();
         p.evalbar = None;
         p.livecoach = None;
+        p.renderer.clear_world_overlay();
         p.present_frames(&self.shim.gx.state, frame, None);
         self.shim.log.clear();
     }

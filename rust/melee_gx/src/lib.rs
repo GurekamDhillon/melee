@@ -33,6 +33,7 @@ pub mod texture;
 pub mod ui;
 pub mod vfx;
 pub mod ui_font;
+pub mod world_overlay;
 
 pub use api::{Gx, GxColor, GxLightObj};
 pub use resources::GxData;

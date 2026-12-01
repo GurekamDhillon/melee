@@ -104,7 +104,7 @@ fn wr(b: &mut [u8], o: usize, v: f32) {
     b[o..o + 4].copy_from_slice(&v.to_le_bytes());
 }
 
-fn proj_of(d: &DrawCmd) -> Option<[[f32; 4]; 4]> {
+pub(crate) fn proj_of(d: &DrawCmd) -> Option<[[f32; 4]; 4]> {
     let b = base(d);
     if d.uniform.len() < b + 64 {
         return None;
@@ -118,7 +118,7 @@ fn proj_of(d: &DrawCmd) -> Option<[[f32; 4]; 4]> {
     Some(p)
 }
 
-fn is_ortho(p: &[[f32; 4]; 4]) -> bool {
+pub(crate) fn is_ortho(p: &[[f32; 4]; 4]) -> bool {
     p[3][3] == 1.0
 }
 
@@ -288,17 +288,17 @@ fn nametag_layer(p: &[[f32; 4]; 4]) -> bool {
 
 /// A perspective frustum authored to be filled by a 4:3 quad (lb/lbbgflash.c's screen flash and the wipes on it): no
 /// off-centre shift and y over x scale exactly 4/3 (the game's own cameras are 73:60).
-fn fullscreen_4x3(p: &[[f32; 4]; 4]) -> bool {
+pub(crate) fn fullscreen_4x3(p: &[[f32; 4]; 4]) -> bool {
     p[0][2] == 0.0 && p[1][2] == 0.0 && p[0][0] > 0.0 && ((p[1][1] / p[0][0]) - 4.0 / 3.0).abs() < 1e-4
 }
 
 /// A perspective layer pinned to a screen corner: the frustum's off-centre shifts at +-1 on both axes.
-fn corner_pinned(p: &[[f32; 4]; 4]) -> bool {
+pub(crate) fn corner_pinned(p: &[[f32; 4]; 4]) -> bool {
     (p[0][2].abs() - 1.0).abs() < 1e-3 && (p[1][2].abs() - 1.0).abs() < 1e-3
 }
 
 /// The draw's viewport covers the whole logical 640x480 screen (header: render w, h, logical w, h).
-fn full_viewport(d: &DrawCmd) -> bool {
+pub(crate) fn full_viewport(d: &DrawCmd) -> bool {
     if d.uniform.len() < 16 {
         return false;
     }

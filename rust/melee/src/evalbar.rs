@@ -1041,6 +1041,7 @@ impl EvalBar {
 
     /// Provide per-port connect codes explicitly (e.g. from `.slp` replay metadata) and control file updates.
     pub fn set_match_codes(&mut self, codes: [Option<String>; 4], allow_write: bool) {
+        self.coach.set_codes(codes.clone());
         self.override_codes = Some(codes);
         self.allow_rating_write = allow_write;
         self.active = None;

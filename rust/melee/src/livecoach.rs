@@ -169,6 +169,9 @@ pub struct Pl {
     pub percent: f32,
     pub stocks: i32,
     pub airborne: bool,
+    /// Position x and facing (+1 right / -1 left): habit classifiers only (toward / away).
+    pub x: f32,
+    pub facing: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -196,6 +199,11 @@ pub struct OpenEvent {
 impl Detector {
     pub fn reset(&mut self) {
         *self = Self::default();
+    }
+
+    /// Some conversion (either side) is in progress.
+    pub fn in_conv(&self) -> bool {
+        self.act.iter().any(|a| a.is_some())
     }
 
     /// Feed one frame; returns the openings that started on it (at most one per attacker).
@@ -278,6 +286,22 @@ impl core::fmt::Write for LineBuf {
 
 pub const CALLOUT_COLOR: [u8; 4] = [235, 238, 245, 255];
 pub const DANGER_COLOR: [u8; 4] = [250, 120, 90, 255];
+pub const HABIT_COLOR: [u8; 4] = [140, 210, 255, 255];
+/// How long a habit read stays up (frames).
+pub const HABIT_FRAMES: u32 = 60;
+/// Line priorities: kill-range warning > habit read > punish callout.
+const PRIO_CALLOUT: u8 = 0;
+const PRIO_HABIT: u8 = 1;
+const PRIO_DANGER: u8 = 2;
+
+/// `Tech: away 4/6`
+pub fn habit_line(s: crate::livecoach_habits::Sit, opt: usize, k: u32, n: u32) -> CoachLineView {
+    use core::fmt::Write;
+    make_line(HABIT_COLOR, 0, |w| {
+        let _ = write!(w, "{}: {} {}/{}", s.name(), s.opt(opt), k, n);
+    })
+    .0
+}
 
 fn make_line(color: [u8; 4], frames: u32, f: impl FnOnce(&mut LineBuf)) -> (CoachLineView, u32) {
     let mut lb = LineBuf { b: [0; COACH_LINE_MAX], len: 0 };
@@ -370,6 +394,8 @@ fn capture() -> Option<[(i32, i32, Pl); 2]> {
                     percent: fp.dmg.x1830_percent,
                     stocks: melee_fighter::stale::stocks(port),
                     airborne: fp.ground_or_air != melee_types::GA_Ground,
+                    x: fp.cur_pos.x,
+                    facing: fp.facing_dir,
                 },
             );
             n += 1;
@@ -387,12 +413,13 @@ pub struct Brain {
     prev_local: Option<Pl>,
     /// Session early-death counts, [opponent char][local char].
     early: [[u16; NCH]; NCH],
-    line: Option<(CoachLineView, u32, bool)>,
+    line: Option<(CoachLineView, u32, u8)>,
+    habit: crate::livecoach_habits::Tracker,
 }
 
 impl Default for Brain {
     fn default() -> Self {
-        Self { det: Detector::default(), ports: None, danger_stock: -1, prev_local: None, early: [[0; NCH]; NCH], line: None }
+        Self { det: Detector::default(), ports: None, danger_stock: -1, prev_local: None, early: [[0; NCH]; NCH], line: None, habit: Default::default() }
     }
 }
 
@@ -403,10 +430,18 @@ impl Brain {
         self.danger_stock = -1;
         self.prev_local = None;
         self.line = None;
+        self.habit.reset();
     }
 
     /// One frame: `fr` = the two fighters (port, char, state), `local` = index (0/1) of the local player.
-    pub fn step(&mut self, table: &CoachTable, fr: [(i32, i32, Pl); 2], local: usize) -> [Option<OpenEvent>; 2] {
+    /// `habits` = the current opponent's counts when habit tracking is on (updated in place).
+    pub fn step(
+        &mut self,
+        table: &CoachTable,
+        fr: [(i32, i32, Pl); 2],
+        local: usize,
+        habits: Option<&mut crate::livecoach_habits::Habits>,
+    ) -> ([Option<OpenEvent>; 2], crate::livecoach_habits::HabitStep) {
         let ports = (fr[0].0, fr[1].0);
         if self.ports != Some(ports) {
             self.end_match();
@@ -435,13 +470,30 @@ impl Brain {
         if self.line.is_some_and(|l| l.1 == 0) {
             self.line = None;
         }
-        let danger_up = self.line.is_some_and(|l| l.2);
+        let prio = self.line.map_or(None, |l| Some(l.2));
 
         let evs = self.det.step([fr[0].2, fr[1].2]);
         if let Some(ev) = evs[local] {
-            if !danger_up {
+            if prio.is_none_or(|p| p <= PRIO_CALLOUT) {
                 if let Some(c) = table.conversion(lcu, ocu, ev.kind, ev.start_pct) {
-                    self.line = Some((callout_line(&ev, oc, &c), CALLOUT_FRAMES, false));
+                    self.line = Some((callout_line(&ev, oc, &c), CALLOUT_FRAMES, PRIO_CALLOUT));
+                }
+            }
+        }
+
+        // Opponent habits: count finished choices; show the read when a situation starts.
+        let mut hs = crate::livecoach_habits::HabitStep::default();
+        if let Some(h) = habits {
+            hs = self.habit.step(fr[opp].2, me.x, self.det.in_conv());
+            if let Some((s, o)) = hs.sample {
+                h.add(s, o);
+            }
+            if let Some(s) = hs.trigger {
+                let prio = self.line.map(|l| l.2);
+                if prio.is_none_or(|p| p <= PRIO_HABIT) {
+                    if let Some((o, k, n)) = h.read(s) {
+                        self.line = Some((habit_line(s, o, k, n), HABIT_FRAMES, PRIO_HABIT));
+                    }
                 }
             }
         }
@@ -452,11 +504,11 @@ impl Brain {
                     self.danger_stock = me.stocks;
                     let n = self.early[ocu][lcu];
                     let early = (n > 0).then(|| (early_death_pct(&k), n));
-                    self.line = Some((danger_line(oc, &k, early), DANGER_FRAMES, true));
+                    self.line = Some((danger_line(oc, &k, early), DANGER_FRAMES, PRIO_DANGER));
                 }
             }
         }
-        evs
+        (evs, hs)
     }
 
     pub fn view(&self) -> Option<CoachLineView> {
@@ -476,12 +528,118 @@ pub struct LiveCoach {
     max_ns: u64,
     log: bool,
     logged_line: bool,
+    /// Opponent habit tracking (`livecoach_habits`, default on with the coach).
+    habits_on: bool,
+    habits_save: bool,
+    book: crate::livecoach_habits::Book,
+    book_loaded: bool,
+    /// Per-match resolution (done once when the pair of ports changes): local index and the opponent's book slot.
+    match_ports: Option<(i32, i32)>,
+    local: usize,
+    opp_slot: Option<usize>,
+    /// Per-port connect codes from a replay (else `MELEE_SLIPPI_CONNECT_CODES`); the local code from `--player`.
+    codes: Option<[Option<String>; 4]>,
+    player_code: Option<String>,
+    salt: Option<Option<String>>,
+    /// `MELEE_LIVECOACH_TRACE=1`: log the opponent's action changes (debugging the classifiers).
+    trace: bool,
+    trace_prev: i32,
 }
 
 impl LiveCoach {
     pub fn from_args(args: &[String], ranked: bool) -> Self {
         let want = args.iter().any(|a| a == "--livecoach") || crate::cfg::flag("livecoach", false);
-        Self::new(want, ranked)
+        let mut lc = Self::new(want, ranked);
+        lc.player_code = args.iter().position(|a| a == "--player").and_then(|i| args.get(i + 1)).filter(|c| c.contains('#')).cloned();
+        lc
+    }
+
+    /// Codes per port from replay metadata (never logged).
+    pub fn set_codes(&mut self, codes: [Option<String>; 4]) {
+        self.codes = Some(codes);
+        self.match_ports = None;
+    }
+
+    pub fn wants_codes(&self) -> bool {
+        self.enabled && !self.ranked
+    }
+
+    pub fn set_habits(&mut self, on: bool) {
+        self.habits_on = on;
+        self.match_ports = None;
+    }
+
+    pub fn set_habits_save(&mut self, on: bool) {
+        self.habits_save = on;
+    }
+
+    fn port_code(&self, port: i32) -> Option<String> {
+        let p = usize::try_from(port).ok().filter(|&p| p < 4)?;
+        if let Some(c) = &self.codes {
+            return c[p].clone().filter(|s| !s.trim().is_empty());
+        }
+        let raw = std::env::var("MELEE_SLIPPI_CONNECT_CODES").ok()?;
+        raw.split('\t').nth(p).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    }
+
+    fn salt(&mut self) -> Option<String> {
+        self.salt
+            .get_or_insert_with(|| crate::evalbar::load_or_create_salt(&crate::evalbar::default_ratings_path()).ok())
+            .clone()
+    }
+
+    /// Match start: decide the local seat and the opponent's habit slot (allocates here only, not per frame).
+    fn begin_match(&mut self, fr: &[(i32, i32, Pl); 2]) {
+        self.match_ports = Some((fr[0].0, fr[1].0));
+        let codes = [self.port_code(fr[0].0), self.port_code(fr[1].0)];
+        // own code: --player (replays), else the Slippi login the session uses (never logged)
+        let own = self.player_code.clone().or_else(|| {
+            let c = melee_modes::tu::slippi_css::user().1;
+            (!c.trim().is_empty()).then_some(c)
+        });
+        let mut how = "port preference";
+        let mut local = None;
+        if let Some(own) = own.as_deref() {
+            if codes.iter().any(|c| c.is_some()) {
+                if let Some(salt) = self.salt() {
+                    let mine = crate::evalbar::hash_connect_code(&salt, own);
+                    for i in 0..2 {
+                        if mine.is_some() && codes[i].as_deref().and_then(|c| crate::evalbar::hash_connect_code(&salt, c)) == mine {
+                            local = Some(i);
+                            how = "own connect code";
+                        }
+                    }
+                }
+            }
+        }
+        self.local = local.unwrap_or_else(|| {
+            let want = local_port_pref();
+            if fr[1].0 == want { 1 } else { 0 }
+        });
+        let opp = 1 - self.local;
+        self.opp_slot = None;
+        if self.habits_on {
+            if !self.book_loaded {
+                self.book_loaded = true;
+                if self.habits_save {
+                    self.book = crate::livecoach_habits::load_book(&crate::livecoach_habits::default_habits_path());
+                }
+            }
+            let key = match codes[opp].as_deref().and_then(|c| self.salt().and_then(|s| crate::evalbar::hash_connect_code(&s, c))) {
+                Some(h) => h,
+                None => format!("p{}/{}", fr[opp].0 + 1, fr[opp].1),
+            };
+            self.opp_slot = Some(self.book.slot(&key));
+        }
+        if self.log {
+            eprintln!(
+                "livecoach: match: local port {} ({how}), opponent port {} ({}), habits {}",
+                fr[self.local].0 + 1,
+                fr[opp].0 + 1,
+                char_name(fr[opp].1),
+                if self.opp_slot.is_some() { "on" } else { "off" }
+            );
+        }
     }
 
     pub fn new(want: bool, ranked: bool) -> Self {
@@ -499,6 +657,18 @@ impl LiveCoach {
             max_ns: 0,
             log: std::env::var("MELEE_LIVECOACH_LOG").is_ok_and(|v| matches!(v.trim(), "1" | "true" | "on" | "yes")),
             logged_line: false,
+            habits_on: crate::cfg::flag("livecoach_habits", true),
+            habits_save: crate::cfg::flag("livecoach_habits_save", false),
+            book: Default::default(),
+            book_loaded: false,
+            match_ports: None,
+            local: 0,
+            opp_slot: None,
+            codes: None,
+            player_code: None,
+            salt: None,
+            trace: std::env::var("MELEE_LIVECOACH_TRACE").is_ok_and(|v| v.trim() == "1"),
+            trace_prev: -1,
         };
         if lc.enabled {
             lc.ensure_loaded();
@@ -538,17 +708,38 @@ impl LiveCoach {
     pub fn observe(&mut self, in_match: bool) {
         if !self.active() || !in_match {
             self.brain.end_match();
+            self.match_ports = None;
             return;
         }
-        let Some(table) = self.table.as_ref() else { return };
+        if self.table.is_none() {
+            return;
+        }
         let t0 = Instant::now();
         let Some(fr) = capture() else {
             self.brain.end_match();
             return;
         };
-        let want = local_port_pref();
-        let local = if fr[1].0 == want { 1 } else { 0 };
-        let evs = self.brain.step(table, fr, local);
+        if self.match_ports != Some((fr[0].0, fr[1].0)) {
+            self.begin_match(&fr);
+        }
+        let Some(table) = self.table.as_ref() else { return };
+        let local = self.local;
+        if self.trace {
+            let a = fr[1 - local].2.action;
+            if self.trace_prev != a {
+                eprintln!("livecoach: trace frame {} opp action {} -> {}", self.frames, self.trace_prev, a);
+                self.trace_prev = a;
+            }
+        }
+        let habits = match self.opp_slot {
+            Some(i) => self.book.entries.get_mut(i).map(|e| &mut e.1),
+            None => None,
+        };
+        let had = habits.is_some();
+        let (evs, hs) = self.brain.step(table, fr, local, habits);
+        if had && hs.sample.is_some() {
+            self.book.dirty = true;
+        }
         let ns = t0.elapsed().as_nanos().min(u64::MAX as u128) as u64;
         self.frames += 1;
         self.total_ns = self.total_ns.saturating_add(ns);
@@ -556,6 +747,17 @@ impl LiveCoach {
         if self.log {
             for e in evs.iter().flatten() {
                 eprintln!("livecoach: opening port {} ({}) -> {:?} at {:.0}%", fr[e.attacker].0 + 1, char_name(fr[e.attacker].1), e.kind, e.start_pct);
+            }
+            if let (Some((s, o)), Some(i)) = (hs.sample, self.opp_slot) {
+                let h = &self.book.entries[i].1;
+                eprintln!(
+                    "livecoach: habit frame {} {}: {} -> {:?} (n={})",
+                    self.frames,
+                    s.name(),
+                    s.opt(o),
+                    &h.c[s as usize][..],
+                    h.total(s)
+                );
             }
             match self.brain.view() {
                 Some(v) if !self.logged_line => {
@@ -575,6 +777,23 @@ impl LiveCoach {
 
 impl Drop for LiveCoach {
     fn drop(&mut self) {
+        if self.log {
+            use crate::livecoach_habits::Sit;
+            for (n, (_, h)) in self.book.entries.iter().enumerate() {
+                for s in [Sit::Tech, Sit::Getup, Sit::Ledge, Sit::Oos, Sit::Approach] {
+                    if h.total(s) > 0 {
+                        eprintln!("livecoach: habits opponent #{} {}: {:?}", n + 1, s.name(), &h.c[s as usize][..]);
+                    }
+                }
+            }
+        }
+        if self.habits_save && self.book.dirty {
+            let p = crate::livecoach_habits::default_habits_path();
+            match crate::livecoach_habits::save_book(&p, &self.book) {
+                Ok(()) => eprintln!("livecoach: habits saved (hashes only)"),
+                Err(e) => eprintln!("livecoach: habits save failed ({e})"),
+            }
+        }
         if self.frames > 0 {
             eprintln!(
                 "livecoach: {} frames, mean {:.2} us, max {:.1} us",
@@ -595,7 +814,7 @@ mod tests {
     const CAPTURE: i32 = 223; // grabbed
 
     fn pl(action: i32, percent: f32, air: bool) -> Pl {
-        Pl { action, percent, stocks: 4, airborne: air }
+        Pl { action, percent, stocks: 4, airborne: air, ..Default::default() }
     }
 
     fn run(det: &mut Detector, frames: &[[Pl; 2]]) -> Vec<(usize, OpenEvent)> {
@@ -662,7 +881,7 @@ mod tests {
             [pl(WAIT, 0.0, false), pl(WAIT, 100.0, false)],
             [pl(WAIT, 0.0, false), pl(DMG_FLY, 118.0, true)],
             [pl(WAIT, 0.0, false), dead],
-            [pl(WAIT, 0.0, false), Pl { action: DMG_FLY, percent: 12.0, stocks: 3, airborne: true }],
+            [pl(WAIT, 0.0, false), Pl { action: DMG_FLY, percent: 12.0, stocks: 3, airborne: true, ..Default::default() }],
         ];
         let ev = run(&mut d, &f);
         assert_eq!(ev.len(), 2);
@@ -715,28 +934,28 @@ mod tests {
     fn brain_callout_danger_once_per_stock_and_session_count() {
         let t = CoachTable::from_bytes(&table_bytes()).unwrap();
         let mut b = Brain::default();
-        let fox = |a, p, s| (0, 1, Pl { action: a, percent: p, stocks: s, airborne: false });
-        let marth = |a, p| (1, 18, Pl { action: a, percent: p, stocks: 4, airborne: false });
-        b.step(&t, [fox(WAIT, 0.0, 4), marth(WAIT, 85.0)], 0);
-        b.step(&t, [fox(WAIT, 0.0, 4), marth(DMG_FLY, 97.0)], 0);
+        let fox = |a, p, s| (0, 1, Pl { action: a, percent: p, stocks: s, airborne: false, ..Default::default() });
+        let marth = |a, p| (1, 18, Pl { action: a, percent: p, stocks: 4, airborne: false, ..Default::default() });
+        b.step(&t, [fox(WAIT, 0.0, 4), marth(WAIT, 85.0)], 0, None);
+        b.step(&t, [fox(WAIT, 0.0, 4), marth(DMG_FLY, 97.0)], 0, None);
         assert!(b.view().unwrap().as_str().starts_with("Neutral win @ 85% vs Marth"));
         for _ in 0..CALLOUT_FRAMES {
-            b.step(&t, [fox(WAIT, 0.0, 4), marth(DMG_FLY, 97.0)], 0);
+            b.step(&t, [fox(WAIT, 0.0, 4), marth(DMG_FLY, 97.0)], 0, None);
         }
         assert!(b.view().is_none(), "callout expires");
         // crossing 72%: warn once per stock
-        b.step(&t, [fox(WAIT, 60.0, 4), marth(DMG_FLY, 97.0)], 0);
-        b.step(&t, [fox(WAIT, 73.0, 4), marth(DMG_FLY, 97.0)], 0);
+        b.step(&t, [fox(WAIT, 60.0, 4), marth(DMG_FLY, 97.0)], 0, None);
+        b.step(&t, [fox(WAIT, 73.0, 4), marth(DMG_FLY, 97.0)], 0, None);
         assert_eq!(b.view().unwrap().as_str(), "Kill range vs Marth (>= 72%)");
         for _ in 0..DANGER_FRAMES + 5 {
-            b.step(&t, [fox(WAIT, 74.0, 4), marth(DMG_FLY, 97.0)], 0);
+            b.step(&t, [fox(WAIT, 74.0, 4), marth(DMG_FLY, 97.0)], 0, None);
         }
         assert!(b.view().is_none(), "warning shown once per stock");
         // die at 74% (above early threshold 65%) -> not counted; next stock die at 60% -> counted
-        b.step(&t, [fox(5, 0.0, 3), marth(WAIT, 97.0)], 0);
-        b.step(&t, [fox(WAIT, 60.0, 3), marth(WAIT, 97.0)], 0);
-        b.step(&t, [fox(5, 0.0, 2), marth(WAIT, 97.0)], 0);
-        b.step(&t, [fox(WAIT, 80.0, 2), marth(WAIT, 97.0)], 0);
+        b.step(&t, [fox(5, 0.0, 3), marth(WAIT, 97.0)], 0, None);
+        b.step(&t, [fox(WAIT, 60.0, 3), marth(WAIT, 97.0)], 0, None);
+        b.step(&t, [fox(5, 0.0, 2), marth(WAIT, 97.0)], 0, None);
+        b.step(&t, [fox(WAIT, 80.0, 2), marth(WAIT, 97.0)], 0, None);
         assert_eq!(b.view().unwrap().as_str(), "Kill range vs Marth (>= 72%) | died below 65% x1 this session");
     }
 }

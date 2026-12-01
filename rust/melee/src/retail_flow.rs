@@ -1411,6 +1411,8 @@ impl RetailPlay {
                 "overlay" => self.hud_request = Some(on),
                 "evalbar" => self.evalbar.set_enabled(on),
                 "livecoach" => self.evalbar.coach.set_enabled(on),
+                "livecoach_habits" => self.evalbar.coach.set_habits(on),
+                "livecoach_habits_save" => self.evalbar.coach.set_habits_save(on),
                 "evalbar_show_ratings" => self.evalbar.set_show_ratings(on),
                 "vsync" | "fps_cap" | "interp" => {
                     let p = self.pacing.get_or_insert_with(Default::default);

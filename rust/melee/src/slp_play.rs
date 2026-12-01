@@ -488,7 +488,7 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
         (600, v.trim().to_string())
     });
     let mut evalbar = crate::evalbar::EvalBar::from_args(args);
-    if evalbar.wants_codes() {
+    if evalbar.wants_codes() || evalbar.coach.wants_codes() {
         if let Ok(raw) = melee_data::slp::read_replay(path) {
             evalbar.set_match_codes(extract_slp_connect_codes(&raw), false);
         }

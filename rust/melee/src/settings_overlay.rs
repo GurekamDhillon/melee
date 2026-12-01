@@ -290,6 +290,8 @@ impl Overlay {
             toggle("evalbar", "Win-prob eval bar", false, true, "Live win-probability bar at the screen edge (off in ranked)."),
             toggle("evalbar_show_ratings", "Eval bar ratings", false, true, "Show each player's rating and uncertainty under the eval bar (rated model only)."),
             toggle("livecoach", "Live coach", false, true, "Punish callouts and kill-range warnings beside the eval bar (off in ranked)."),
+            toggle("livecoach_habits", "Coach: opponent habits", true, true, "Tech, ledge and out-of-shield reads of this session's opponent (with Live coach; off in ranked)."),
+            toggle("livecoach_habits_save", "Coach: save habits", false, true, "Keep habit counts between sessions (hashed opponent ids only)."),
         ];
         let game = vec![
             toggle("skip_intro", "Skip intro movie", false, false, "Boot straight to the title."),

@@ -983,6 +983,8 @@ pub struct EvalBar {
     total_ns: u64,
     max_ns: u64,
     samples_us: Vec<u32>,
+    /// The live coach (livecoach.rs): rides along with the eval bar's call sites, toggled on its own.
+    pub coach: crate::livecoach::LiveCoach,
 }
 
 impl EvalBar {
@@ -994,6 +996,7 @@ impl EvalBar {
                 .is_ok_and(|v| matches!(v.trim(), "1" | "true" | "on" | "yes"))
             || crate::cfg::flag("evalbar_show_ratings", false);
         let mut eb = Self::new(want, ranked);
+        eb.coach = crate::livecoach::LiveCoach::from_args(args, ranked);
         eb.show_ratings = show_ratings && !ranked;
         eb
     }
@@ -1023,6 +1026,7 @@ impl EvalBar {
             total_ns: 0,
             max_ns: 0,
             samples_us: Vec::new(),
+            coach: crate::livecoach::LiveCoach::new(false, ranked),
         };
         if eb.enabled {
             eb.ensure_loaded();
@@ -1228,6 +1232,7 @@ impl EvalBar {
 
     /// Observe the current frame after an engine tick (strictly read-only on sim state; no-op when off/ranked/menus).
     pub fn observe(&mut self, in_match: bool) {
+        self.coach.observe(in_match);
         if !self.enabled || self.ranked || is_ranked_now() || !in_match {
             self.view = None;
             if !in_match {
@@ -1335,6 +1340,11 @@ impl EvalBar {
             p1_rating: (p1_pre.r.round() as i32, p1_pre.rd.round() as i32),
             p2_rating: (p2_pre.r.round() as i32, p2_pre.rd.round() as i32),
         });
+    }
+
+    /// The live coach's current line (None: off, ranked, or nothing to say).
+    pub fn coach_view(&self) -> Option<melee_platform::overlay::CoachLineView> {
+        self.coach.view()
     }
 
     pub fn view(&self) -> Option<EvalBarView> {

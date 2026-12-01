@@ -197,6 +197,41 @@ pub fn evalbar_quads(out: &mut Vec<OverlayQuad>, v: EvalBarView, tw: u32, th: u3
     }
 }
 
+/// Longest live-coach line in bytes (ASCII).
+pub const COACH_LINE_MAX: usize = 80;
+
+/// One live-coach prompt (render-only): fixed-size ASCII text so building it each frame never allocates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CoachLineView {
+    pub text: [u8; COACH_LINE_MAX],
+    pub len: u8,
+    pub color: [u8; 4],
+}
+
+impl CoachLineView {
+    pub fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.text[..(self.len as usize).min(COACH_LINE_MAX)]).unwrap_or("")
+    }
+}
+
+/// The live-coach line: small text right-aligned just left of the eval bar, level with the bar's top, so it
+/// stays at the screen edge and off the action.
+pub fn coach_quads(out: &mut Vec<OverlayQuad>, v: &CoachLineView, tw: u32, th: u32) {
+    if tw < 64 || th < 64 || v.len == 0 {
+        return;
+    }
+    let text = v.as_str();
+    let s = ((th as f32 / 720.0).round()).max(1.0);
+    let bs = ((th as f32 / 480.0).round()).max(1.0);
+    let lw = text.len() as f32 * 8.0 * s;
+    let lh = 8.0 * s;
+    let bar_left = tw as f32 - 8.0 * bs - 10.0 * bs - 4.0 * bs;
+    let x = (bar_left - 6.0 * s - lw).max(4.0 * s);
+    let y = ((th as f32 - (th as f32 * 0.68).round()) * 0.5).floor();
+    out.push(OverlayQuad { x: x - 3.0 * s, y: y - 3.0 * s, w: lw + 6.0 * s, h: lh + 6.0 * s, c: [12, 14, 18, 170] });
+    text_quads(out, text, x, y, s, v.color);
+}
+
 /// Frame-time statistics over the last overlay period.
 #[derive(Default)]
 pub struct FrameWindow {

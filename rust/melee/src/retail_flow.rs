@@ -1410,6 +1410,7 @@ impl RetailPlay {
                 "action:quit" => self.exit_req = Some(false),
                 "overlay" => self.hud_request = Some(on),
                 "evalbar" => self.evalbar.set_enabled(on),
+                "livecoach" => self.evalbar.coach.set_enabled(on),
                 "evalbar_show_ratings" => self.evalbar.set_show_ratings(on),
                 "vsync" | "fps_cap" | "interp" => {
                     let p = self.pacing.get_or_insert_with(Default::default);
@@ -1819,6 +1820,7 @@ impl RetailPlay {
         self.envoy_fx.present(&mut p.renderer, self.net.is_some(), self.ui.is_some());
         p.renderer.ui_tilt = self.menu_cam.update(self.ui.as_ref(), melee_gx::fx::intensity_from_env(self.net.is_some()));
         p.evalbar = self.evalbar.view();
+        p.livecoach = self.evalbar.coach_view();
         p.present_posed(&melee_engine::gxbridge::shim().gx.state, frame, pose, packed, a);
         // MELEE_PRESENT_DUMP="TICK,N": the window as shown for N consecutive presents from tick TICK, in-between
         // (interpolated) presents included: present_<tick>_<k>_<alpha>.png in the shot dir (interpolation evidence)

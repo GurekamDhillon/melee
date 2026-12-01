@@ -110,6 +110,7 @@ mod script_events;
 mod cov1p;
 mod envoy_store;
 mod evalbar;
+mod livecoach;
 mod warm_pass;
 
 /// What the frame driver needs from a simulation, per frame.

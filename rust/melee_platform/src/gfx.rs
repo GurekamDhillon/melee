@@ -53,6 +53,8 @@ pub struct Presenter {
     pub hud: Option<Vec<crate::overlay::Line>>,
     /// Optional win-probability eval bar (None: off), render-only over the swapchain (overlay.rs).
     pub evalbar: Option<crate::overlay::EvalBarView>,
+    /// Optional live-coach line (None: off), render-only beside the eval bar (overlay.rs).
+    pub livecoach: Option<crate::overlay::CoachLineView>,
     /// Per re-posed present: us of the solver's evaluation and of the uniform patching (MELEE_SHOW_FPS exit line).
     pub interp_us: [Vec<u32>; 2],
     interp_total: melee_gx::interp::Stats,
@@ -207,7 +209,7 @@ impl Presenter {
             melee_core::frameprof::info("gpu", &format!("{} ({:?}, driver {})", ai.name, ai.backend, ai.driver_info));
             melee_core::frameprof::info("swapchain", &format!("present mode {:?}, frame latency {}, {}x{}, render scale {}, MSAA {}x", config.present_mode, config.desired_maximum_frame_latency, config.width, config.height, renderer.scale, renderer.samples));
         }
-        Ok(Self { renderer, surface, config, auto_scale, aspect: 4.0 / 3.0, presented: 0, skipped: 0, acquire_issues: 0, last_acquire: String::new(), prev: None, cur: None, prepared: false, blended: false, pending: None, pending_fx: None, pending_cut: false, arrive_gap: 1, solver: melee_gx::interp::Solver::with_mode(std::env::var("MELEE_INTERP_MODE").ok().and_then(|v| melee_gx::interp::Mode::parse(&v)).unwrap_or_default()), true_wide: std::env::var("MELEE_WIDESCREEN_MODE").map_or(true, |v| v != "camera") && std::env::var("MELEE_WIDESCREEN").is_ok_and(|v| v == "1"), times: Default::default(), hud: None, evalbar: None, interp_us: Default::default(), interp_total: Default::default(), force_phase: None, shot: false, last: [0; 3], last_fresh: false, adopt_us: 0, drop_us: 0, offthread_drop: None, dropper: None, modes: caps.present_modes.clone(), last_present: None, interval_ms: 16.7, split: std::env::var("MELEE_PRESENT_SPLIT").map_or(true, |v| !matches!(v.trim(), "0" | "off" | "false" | "no")), deferred: 0, fresh: 0, undrawn: false })
+        Ok(Self { renderer, surface, config, auto_scale, aspect: 4.0 / 3.0, presented: 0, skipped: 0, acquire_issues: 0, last_acquire: String::new(), prev: None, cur: None, prepared: false, blended: false, pending: None, pending_fx: None, pending_cut: false, arrive_gap: 1, solver: melee_gx::interp::Solver::with_mode(std::env::var("MELEE_INTERP_MODE").ok().and_then(|v| melee_gx::interp::Mode::parse(&v)).unwrap_or_default()), true_wide: std::env::var("MELEE_WIDESCREEN_MODE").map_or(true, |v| v != "camera") && std::env::var("MELEE_WIDESCREEN").is_ok_and(|v| v == "1"), times: Default::default(), hud: None, evalbar: None, livecoach: None, interp_us: Default::default(), interp_total: Default::default(), force_phase: None, shot: false, last: [0; 3], last_fresh: false, adopt_us: 0, drop_us: 0, offthread_drop: None, dropper: None, modes: caps.present_modes.clone(), last_present: None, interval_ms: 16.7, split: std::env::var("MELEE_PRESENT_SPLIT").map_or(true, |v| !matches!(v.trim(), "0" | "off" | "false" | "no")), deferred: 0, fresh: 0, undrawn: false })
     }
 
     pub fn format(&self) -> wgpu::TextureFormat {
@@ -558,6 +560,9 @@ impl Presenter {
         if let Some(eb) = self.evalbar {
             crate::overlay::evalbar_quads(&mut hud, eb, self.config.width, self.config.height);
         }
+        if let Some(lc) = self.livecoach.as_ref() {
+            crate::overlay::coach_quads(&mut hud, lc, self.config.width, self.config.height);
+        }
         self.renderer.blit_overlay_to(&view, self.config.format, self.config.width, self.config.height, &hud);
         tex.present();
         self.presented += 1;
@@ -622,6 +627,9 @@ impl Presenter {
         if let Some(eb) = self.evalbar {
             crate::overlay::evalbar_quads(&mut hud, eb, w, h);
         }
+        if let Some(lc) = self.livecoach.as_ref() {
+            crate::overlay::coach_quads(&mut hud, lc, w, h);
+        }
         let mut px = self.renderer.read_composed_size(w, h, &hud);
         for p in px.chunks_mut(4) {
             p[3] = 255;
@@ -632,10 +640,13 @@ impl Presenter {
     /// The EFB as RGBA8 with alpha forced opaque (what the window shows, before scaling).
     /// With the HUD overlay on, the shot shows it too (drawn over the EFB at its size; the EFB itself is untouched).
     pub fn screenshot(&mut self) -> Vec<u8> {
-        let mut px = if self.hud.is_some() || self.evalbar.is_some() {
+        let mut px = if self.hud.is_some() || self.evalbar.is_some() || self.livecoach.is_some() {
             let mut hud = self.hud.as_ref().map_or(Vec::new(), |l| crate::overlay::layout(l, self.renderer.width, self.renderer.height));
             if let Some(eb) = self.evalbar {
                 crate::overlay::evalbar_quads(&mut hud, eb, self.renderer.width, self.renderer.height);
+            }
+            if let Some(lc) = self.livecoach.as_ref() {
+                crate::overlay::coach_quads(&mut hud, lc, self.renderer.width, self.renderer.height);
             }
             self.renderer.read_composed(&hud)
         } else {

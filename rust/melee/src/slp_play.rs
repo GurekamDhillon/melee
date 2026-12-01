@@ -336,6 +336,7 @@ impl Game for SlpPlay {
         let pose = if frame.is_some() { melee_engine::gxbridge::shim().gx.pose.take() } else { None };
         p.set_match_scene(true);
         p.evalbar = self.evalbar.view();
+        p.livecoach = self.evalbar.coach_view();
         p.present_posed(&melee_engine::gxbridge::shim().gx.state, frame, pose, packed, self.interp.then_some(alpha));
         if let Some((at_tick, ref path)) = self.evalbar_shot {
             if self.e.frames as u64 >= at_tick {

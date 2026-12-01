@@ -1292,6 +1292,7 @@ impl Play {
             let pose = if frame.is_some() { melee_engine::gxbridge::shim().gx.pose.take() } else { None };
             p.set_match_scene(true);
             p.evalbar = self.evalbar.view();
+            p.livecoach = self.evalbar.coach_view();
             p.present_posed(&melee_engine::gxbridge::shim().gx.state, frame, pose, packed, alpha);
             return;
         }
@@ -1299,6 +1300,7 @@ impl Play {
             // no tick since the last present: show the last frame again
             let p = self.presenter.as_mut().unwrap();
             p.evalbar = None;
+            p.livecoach = None;
             p.present_frames(&self.shim.gx.state, None, None);
             return;
         }
@@ -1306,6 +1308,7 @@ impl Play {
         let frame = self.shim.take_frame();
         let p = self.presenter.as_mut().unwrap();
         p.evalbar = None;
+        p.livecoach = None;
         p.present_frames(&self.shim.gx.state, frame, None);
         self.shim.log.clear();
     }

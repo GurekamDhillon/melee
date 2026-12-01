@@ -406,7 +406,7 @@ impl Brain {
     }
 
     /// One frame: `fr` = the two fighters (port, char, state), `local` = index (0/1) of the local player.
-    pub fn step(&mut self, table: &CoachTable, fr: [(i32, i32, Pl); 2], local: usize) {
+    pub fn step(&mut self, table: &CoachTable, fr: [(i32, i32, Pl); 2], local: usize) -> [Option<OpenEvent>; 2] {
         let ports = (fr[0].0, fr[1].0);
         if self.ports != Some(ports) {
             self.end_match();
@@ -456,6 +456,7 @@ impl Brain {
                 }
             }
         }
+        evs
     }
 
     pub fn view(&self) -> Option<CoachLineView> {
@@ -547,12 +548,15 @@ impl LiveCoach {
         };
         let want = local_port_pref();
         let local = if fr[1].0 == want { 1 } else { 0 };
-        self.brain.step(table, fr, local);
+        let evs = self.brain.step(table, fr, local);
         let ns = t0.elapsed().as_nanos().min(u64::MAX as u128) as u64;
         self.frames += 1;
         self.total_ns = self.total_ns.saturating_add(ns);
         self.max_ns = self.max_ns.max(ns);
         if self.log {
+            for e in evs.iter().flatten() {
+                eprintln!("livecoach: opening port {} ({}) -> {:?} at {:.0}%", fr[e.attacker].0 + 1, char_name(fr[e.attacker].1), e.kind, e.start_pct);
+            }
             match self.brain.view() {
                 Some(v) if !self.logged_line => {
                     eprintln!("livecoach: line: {}", v.as_str());

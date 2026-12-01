@@ -173,7 +173,7 @@ pub struct Pl {
 
 #[derive(Clone, Copy, Debug)]
 struct Conv {
-    start_pct: f32,
+    /// Frames since the victim was last in hitstun / grabbed / teching (counts once grounded).
     reset: u32,
 }
 
@@ -215,7 +215,7 @@ impl Detector {
             match self.act[a].as_mut() {
                 None => {
                     if dis || hit {
-                        self.act[a] = Some(Conv { start_pct: pv.percent, reset: 0 });
+                        self.act[a] = Some(Conv { reset: 0 });
                         opened[a] = Some(pv.percent);
                     }
                 }

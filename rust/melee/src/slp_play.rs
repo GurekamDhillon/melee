@@ -340,7 +340,7 @@ impl Game for SlpPlay {
         p.set_match_scene(true);
         p.evalbar = self.evalbar.view();
         p.livecoach = self.evalbar.coach_view();
-        if let Some((f, a)) = self.evalbar.results_moments.own_frame(self.end_age.is_some(), false) {
+        if let Some((f, a)) = self.evalbar.results_moments.own_frame(self.end_age.is_some(), false, 0) {
             p.renderer.set_ui(Some(f), a);
         }
         p.present_posed(&melee_engine::gxbridge::shim().gx.state, frame, pose, packed, self.interp.then_some(alpha));

@@ -26,23 +26,27 @@ const PENDING_CAP: usize = 16;
 const SETTLE_LIMIT_FRAMES: i32 = 180;
 const QUIT_MAX_PERCENT: f32 = 5.0;
 const QUIT_WINDOW_FRAMES: i32 = 180;
+const MIN_WORTH: f32 = 0.03;
+const SHORT_MATCH_FRAMES: i32 = 1800;
 const LABEL_CAP: usize = 64;
 const VERDICT_CAP: usize = 96;
 
-// Atlas colour tokens (menu/atlas/tokens.json)
-const COL_SCRIM: u32 = 0x05070A_98;
-const COL_GROUND: u32 = 0x0D1015_EB;
-const COL_PLATE: u32 = 0x1A1F29_EC;
-const COL_LINE: u32 = 0x323A4B_E0;
-const COL_LINE2: u32 = 0x4A5570_D8;
-const COL_IVORY: u32 = 0xF1EBDC_FF;
-const COL_TEXT2: u32 = 0xC8C4B8_FF;
-const COL_MUTED: u32 = 0x9AA2B4_FF;
-const COL_JADE: u32 = 0x4FD6AA_FF;
-const COL_JADE_BG: u32 = 0x1F6E57_58;
-const COL_ROSE: u32 = 0xEF4F7D_FF;
-const COL_ROSE_BG: u32 = 0x6E1F34_58;
-const COL_EMBER: u32 = 0xFF7A3D_FF;
+// Melee gmResult-native silver bevel, deep obsidian, gold header, crisp white/silver text & win/loss pills.
+const COL_SCRIM: u32 = 0x04060A_A0;
+const COL_PANEL_BG: u32 = 0x080B11_EA;
+const COL_ROW_BG: u32 = 0x111621_E2;
+const COL_OUTER_BEVEL: u32 = 0xACB6C8_EB;
+const COL_INNER_BEVEL: u32 = 0x485264_DC;
+const COL_ROW_RIM: u32 = 0x3D4658_B8;
+const COL_DIVIDER: u32 = 0x8F99AB_CC;
+const COL_GOLD: u32 = 0xEAC548_FF;
+const COL_WHITE: u32 = 0xF5F7FA_FF;
+const COL_TEXT2: u32 = 0xDCE1EA_FF;
+const COL_SILVER: u32 = 0xA8B1C2_FF;
+const COL_WIN: u32 = 0x5BE0B2_FF;
+const COL_WIN_BG: u32 = 0x164E3E_7A;
+const COL_LOSS: u32 = 0xF25C84_FF;
+const COL_LOSS_BG: u32 = 0x5C192C_7A;
 
 #[derive(Clone, Copy, Debug, Default)]
 struct WinSample {
@@ -90,7 +94,9 @@ struct PendingMoment {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Moment {
+    #[allow(dead_code)]
     pub kind: MomentKind,
+    #[allow(dead_code)]
     pub is_mine: bool,
     pub start_frame: i32,
     pub delta_me: f32,
@@ -193,6 +199,7 @@ pub struct ResultsMoments {
     cands: [Moment; CAND_CAP],
     n_cands: usize,
     frames_seen: u32,
+    first_raw_frame: Option<i32>,
     last_raw_frame: i32,
     my_nw: u32,
     opp_nw: u32,
@@ -201,6 +208,10 @@ pub struct ResultsMoments {
     opp_kills: u32,
     my_dmg: f32,
     my_sds: u32,
+    my_deaths: u32,
+    my_death_pct_sum: f32,
+    my_last_stocks: i32,
+    opp_last_stocks: i32,
 
     // Frozen post-match summary shown on the results screen.
     summary: Option<MatchSummary>,
@@ -253,6 +264,7 @@ impl ResultsMoments {
             cands: [Moment::default(); CAND_CAP],
             n_cands: 0,
             frames_seen: 0,
+            first_raw_frame: None,
             last_raw_frame: 0,
             my_nw: 0,
             opp_nw: 0,
@@ -261,6 +273,10 @@ impl ResultsMoments {
             opp_kills: 0,
             my_dmg: 0.0,
             my_sds: 0,
+            my_deaths: 0,
+            my_death_pct_sum: 0.0,
+            my_last_stocks: 0,
+            opp_last_stocks: 0,
             summary: None,
             own: None,
             shown: false,
@@ -310,6 +326,7 @@ impl ResultsMoments {
         self.pending = [None; PENDING_CAP];
         self.n_cands = 0;
         self.frames_seen = 0;
+        self.first_raw_frame = None;
         self.last_raw_frame = 0;
         self.my_nw = 0;
         self.opp_nw = 0;
@@ -318,6 +335,10 @@ impl ResultsMoments {
         self.opp_kills = 0;
         self.my_dmg = 0.0;
         self.my_sds = 0;
+        self.my_deaths = 0;
+        self.my_death_pct_sum = 0.0;
+        self.my_last_stocks = 0;
+        self.opp_last_stocks = 0;
     }
 
     fn port_code(&self, port: u8) -> Option<String> {
@@ -442,6 +463,9 @@ impl ResultsMoments {
             self.local = self.resolve_local_seat(p1_port, p2_port);
             self.summary = None;
         }
+        if self.first_raw_frame.is_none() {
+            self.first_raw_frame = Some(fr.frame);
+        }
         self.last_raw_frame = fr.frame;
 
         let p_me = if self.local == 0 { p1_prob } else { 1.0 - p1_prob };
@@ -480,6 +504,10 @@ impl ResultsMoments {
         }
 
         let prev_pl = self.prev_pl.replace(cur);
+        if prev_pl.is_none() || (cur[0].stocks > 0 || cur[1].stocks > 0) {
+            self.my_last_stocks = cur[self.local].stocks;
+            self.opp_last_stocks = cur[1 - self.local].stocks;
+        }
         let evs = self.det.step(cur);
 
         // Settle any pending kills whose victim finished respawning, reached deadline, or entered a new conv.
@@ -536,6 +564,8 @@ impl ResultsMoments {
                         self.my_dmg += (oc.end_pct - oc.start_pct).max(0.0);
                     } else {
                         self.opp_kills += 1;
+                        self.my_deaths += 1;
+                        self.my_death_pct_sum += cv.percent.max(oc.end_pct);
                     }
                     let pm = PendingMoment {
                         kind: if oc.opening == Opening::Trade { MomentKind::Trade } else { MomentKind::Conv },
@@ -714,8 +744,16 @@ impl ResultsMoments {
             }
         }
 
-        let n = self.n_cands;
-        self.cands[..n].sort_by(|a, b| {
+        let mut keep = 0usize;
+        for i in 0..self.n_cands {
+            if self.cands[i].delta_me.abs() >= MIN_WORTH {
+                self.cands[keep] = self.cands[i];
+                keep += 1;
+            }
+        }
+        self.n_cands = keep;
+
+        self.cands[..keep].sort_by(|a, b| {
             b.delta_me
                 .abs()
                 .partial_cmp(&a.delta_me.abs())
@@ -724,14 +762,19 @@ impl ResultsMoments {
         });
 
         let mut moments = [None; 3];
-        let take = n.min(3);
+        let take = keep.min(3);
         for i in 0..take {
             moments[i] = Some(self.cands[i]);
         }
 
+        let match_frames = (self.last_raw_frame - self.first_raw_frame.unwrap_or(self.last_raw_frame)).max(0);
+        let won = self.my_last_stocks > self.opp_last_stocks && self.opp_last_stocks == 0;
         let mut vb = FixedBuf::<VERDICT_CAP>::new();
         format_verdict(
             &mut vb,
+            match_frames,
+            won,
+            take,
             self.my_nw,
             self.opp_nw,
             self.my_openings,
@@ -739,7 +782,13 @@ impl ResultsMoments {
             self.opp_kills,
             self.my_dmg,
             self.my_sds,
+            self.my_deaths,
+            self.my_death_pct_sum,
         );
+        if take == 0 && vb.len == 0 {
+            self.summary = None;
+            return;
+        }
         self.summary = Some(MatchSummary {
             moments,
             n_moments: take,
@@ -748,118 +797,191 @@ impl ResultsMoments {
         });
     }
 
-    /// Draw the results-screen key moments card into `b` (`640x480` band space, `LAYER_OVERLAY`).
-    /// `compact = true` places the card in the open right columns of `gmResult` (never covering P1/P2 stats);
-    /// `compact = false` places a wider bottom-center card for `slp_play`'s end-of-replay freeze.
-    pub fn draw(&self, b: &mut Batch, a: &Atlas, compact: bool) {
-        let Some(sum) = self.summary() else { return };
+    /// Bitmask of active entrants on `gmResult` (fallback to the two tracked ports if unavailable).
+    pub fn default_port_mask(&self) -> u8 {
+        (1u8 << (self.ports.0 & 3)) | (1u8 << (self.ports.1 & 3))
+    }
+
+    fn draw_bevel_panel(b: &mut Batch, x: f32, y: f32, w: f32, h: f32, r: f32) {
+        let mut p = Pen::new(0xFFFE);
+        p.layer = LAYER_OVERLAY;
+        b.shape(&p, gu::SHAPE_SHADOW, x, y + 2.0, w, h, r, 0.0, 6.0, COL_SCRIM, 0);
+        b.shape(&p, gu::SHAPE_BOX, x, y, w, h, r, 1.5, 0.0, 0, COL_OUTER_BEVEL);
+        b.shape(
+            &p,
+            gu::SHAPE_BOX,
+            x + 1.5,
+            y + 1.5,
+            (w - 3.0).max(2.0),
+            (h - 3.0).max(2.0),
+            (r - 1.5).max(2.0),
+            1.0,
+            0.0,
+            COL_PANEL_BG,
+            COL_INNER_BEVEL,
+        );
+    }
+
+    fn draw_pill(b: &mut Batch, a: &Atlas, px: f32, py: f32, pill_w: f32, pill_h: f32, delta_me: f32, font_px: u32) {
+        let mut p = Pen::new(0xFFFE);
+        p.layer = LAYER_OVERLAY;
+        let pct = (delta_me * 100.0).round() as i32;
+        let gain = pct >= 0;
+        let accent = if gain { COL_WIN } else { COL_LOSS };
+        let pill_bg = if gain { COL_WIN_BG } else { COL_LOSS_BG };
+        let r_delta = ROLE_BODY | TEXT_MONO | TEXT_BOLD | ((font_px as i32) << 16);
+
+        b.shape(&p, gu::SHAPE_BOX, px, py, pill_w, pill_h, 2.5, 0.75, 0.0, pill_bg, accent);
+
+        let tri_x = px + 4.5;
+        let tri_y = py + (pill_h - 4.5) * 0.5;
+        if gain {
+            b.rect(&p, a, tri_x + 2.0, tri_y, 1.0, 1.0, accent, 0.0);
+            b.rect(&p, a, tri_x + 1.0, tri_y + 1.0, 3.0, 1.5, accent, 0.0);
+            b.rect(&p, a, tri_x, tri_y + 2.5, 5.0, 2.0, accent, 0.0);
+        } else {
+            b.rect(&p, a, tri_x, tri_y, 5.0, 2.0, accent, 0.0);
+            b.rect(&p, a, tri_x + 1.0, tri_y + 2.0, 3.0, 1.5, accent, 0.0);
+            b.rect(&p, a, tri_x + 2.0, tri_y + 3.5, 1.0, 1.0, accent, 0.0);
+        }
+
+        let mut dbuf = FixedBuf::<12>::new();
+        if pct > 0 {
+            let _ = write!(dbuf, "+{pct}%");
+        } else {
+            let _ = write!(dbuf, "-{}%", pct.abs());
+        }
+        let ds = std::str::from_utf8(&dbuf.b[..dbuf.len]).unwrap_or("0%");
+        b.text(&p, a, px + pill_w - 3.5, py + (pill_h - font_px as f32) * 0.5, r_delta, accent, ALIGN_RIGHT, 0.0, ds);
+    }
+
+    fn draw_bottom_strip(&self, b: &mut Batch, a: &Atlas, sum: &MatchSummary) {
         let mut p = Pen::new(0xFFFE);
         p.layer = LAYER_OVERLAY;
 
-        let n_rows = sum.n_moments.max(1);
+        let (x, y, w, h) = (18.0f32, 457.5f32, 604.0f32, 20.5f32);
+        Self::draw_bevel_panel(b, x, y, w, h, 4.5);
+
+        let r_tag = ROLE_LABEL | TEXT_BOLD | (8 << 16);
+        b.rect(&p, a, x + 7.0, y + 4.5, 2.5, h - 9.0, COL_GOLD, 0.0);
+        b.text(&p, a, x + 13.0, y + 6.0, r_tag, COL_GOLD, ALIGN_LEFT, 0.0, "KEY MOMENTS");
+
+        let mut cx = x + 84.0;
+        let verdict = sum.verdict_str();
+        let chip_budget = sum.n_moments.min(2) as f32 * 82.0;
+        let max_vw = (x + w - 10.0 - chip_budget - cx).max(90.0);
+        if !verdict.is_empty() {
+            let r_v = ROLE_BODY | TEXT_BODY | (9 << 16);
+            let (vn, vw) = melee_gx::ui_font::fit(&a.faces, cmd::style(r_v), verdict, max_vw);
+            b.text(&p, a, cx, y + 5.5, r_v, COL_WHITE, ALIGN_LEFT, 0.0, slice_chars(verdict, vn));
+            cx += vw + 10.0;
+        }
+
+        let r_t = ROLE_BODY | TEXT_MONO | (8 << 16);
+        let max_cx = x + w - 8.0;
+        for i in 0..sum.n_moments {
+            let Some(m) = sum.moments[i] else { continue };
+            if cx + 76.0 > max_cx {
+                break;
+            }
+            b.rect(&p, a, cx - 4.0, y + 5.0, 1.0, h - 10.0, COL_DIVIDER, 0.0);
+            let mut tbuf = [0u8; 8];
+            let ts = m.time_str(&mut tbuf);
+            b.text(&p, a, cx + 1.0, y + 6.0, r_t, COL_SILVER, ALIGN_LEFT, 0.0, ts);
+            Self::draw_pill(b, a, cx + 28.0, y + 3.0, 42.0, 14.5, m.delta_me, 8);
+            cx += 78.0;
+        }
+    }
+
+    /// Draw the results-screen key moments overlay in `640x480` band space (`LAYER_OVERLAY`).
+    /// - `!compact` (`slp_play`): bottom-center card.
+    /// - `compact` with P3/P4 empty (`port_mask & 0b1100 == 0`): inside the empty right columns (`x=374..602`).
+    /// - `compact` with P3 or P4 occupied (`3-4p` or split-port 1v1): bottom strip below `gmResult`'s outer rail (`y=457.5..478`).
+    pub fn draw(&self, b: &mut Batch, a: &Atlas, compact: bool, port_mask: u8) {
+        let Some(sum) = self.summary() else { return };
+        let mask = if port_mask == 0 { self.default_port_mask() } else { port_mask };
+        if compact && (mask & 0b1100) != 0 {
+            self.draw_bottom_strip(b, a, sum);
+            return;
+        }
+
+        let mut p = Pen::new(0xFFFE);
+        p.layer = LAYER_OVERLAY;
+
+        let verdict = sum.verdict_str();
+        let has_verdict = !verdict.is_empty();
+        let n_rows = sum.n_moments;
         let (x, y, w, row_h, row_gap, hdr_h, pad_x, pad_bot, verdict_px, lbl_px, time_px, pill_w) = if compact {
-            let cx = if self.ports.0 >= 2 && self.ports.1 >= 2 { 196.0 } else { 374.0 };
-            (cx, 146.0f32, 250.0f32, 22.0f32, 3.0f32, 37.0f32, 8.0f32, 8.0f32, 10u32, 9u32, 9u32, 42.0f32)
+            let hh = if has_verdict {
+                if n_rows > 0 { 35.0f32 } else { 32.0f32 }
+            } else {
+                21.0f32
+            };
+            (374.0f32, 144.0f32, 228.0f32, 20.0f32, 2.5f32, hh, 8.0f32, 6.0f32, 9u32, 9u32, 8u32, 40.0f32)
         } else {
-            let ww = 444.0f32;
+            let ww = 456.0f32;
             let rh = 22.0f32;
             let rg = 3.0f32;
-            let hh = 38.0f32;
-            let pb = 8.0f32;
+            let hh = if has_verdict { 38.0f32 } else { 23.0f32 };
+            let pb = 7.0f32;
             let total_h = hh + n_rows as f32 * rh + (n_rows.saturating_sub(1)) as f32 * rg + pb;
-            ((640.0 - ww) * 0.5, 468.0 - total_h, ww, rh, rg, hh, 12.0f32, pb, 11u32, 11u32, 10u32, 56.0f32)
+            ((640.0 - ww) * 0.5, 468.0 - total_h, ww, rh, rg, hh, 12.0f32, pb, 11u32, 11u32, 10u32, 54.0f32)
         };
         let h = hdr_h + n_rows as f32 * row_h + (n_rows.saturating_sub(1)) as f32 * row_gap + pad_bot;
 
-        // Soft drop shadow + grounded card shell + crisp 1px border (Atlas tokens).
-        b.shape(&p, gu::SHAPE_SHADOW, x, y + 2.0, w, h, 7.0, 0.0, 7.0, COL_SCRIM, 0);
-        b.shape(&p, gu::SHAPE_BOX, x, y, w, h, 7.0, 1.0, 0.0, COL_GROUND, COL_LINE2);
-        // Subtle top accent bar.
-        b.rect(&p, a, x + pad_x, y + 1.0, 44.0, 2.0, COL_EMBER, 0.0);
+        Self::draw_bevel_panel(b, x, y, w, h, 6.0);
+        // Subtle Melee-gold header rule & tag.
+        b.rect(&p, a, x + pad_x, y + 3.0, 48.0, 1.5, COL_GOLD, 0.0);
+        let r_tag = ROLE_LABEL | TEXT_BOLD | (8 << 16);
+        b.text(&p, a, x + pad_x, y + 7.5, r_tag, COL_GOLD, ALIGN_LEFT, 0.0, "KEY MOMENTS");
 
-        // Header: "KEY MOMENTS" tag + one-line verdict cleanly below.
-        let r_tag = ROLE_LABEL | TEXT_BOLD | (9 << 16);
-        b.text(&p, a, x + pad_x, y + 7.0, r_tag, COL_MUTED, ALIGN_LEFT, 0.0, "KEY MOMENTS");
+        if has_verdict {
+            let r_verdict = ROLE_BODY | TEXT_BODY | ((verdict_px as i32) << 16);
+            let max_vw = w - 2.0 * pad_x;
+            let (vn, _) = melee_gx::ui_font::fit(&a.faces, cmd::style(r_verdict), verdict, max_vw);
+            b.text(&p, a, x + pad_x, y + 18.5, r_verdict, COL_WHITE, ALIGN_LEFT, 0.0, slice_chars(verdict, vn));
+        }
 
-        let r_verdict = ROLE_BODY | TEXT_BODY | ((verdict_px as i32) << 16);
-        let verdict = sum.verdict_str();
-        let max_vw = w - 2.0 * pad_x;
-        let (vn, _) = melee_gx::ui_font::fit(&a.faces, cmd::style(r_verdict), verdict, max_vw);
-        b.text(&p, a, x + pad_x, y + 19.0, r_verdict, COL_TEXT2, ALIGN_LEFT, 0.0, slice_chars(verdict, vn));
-
-        b.rect(&p, a, x + pad_x, y + hdr_h - 3.0, w - 2.0 * pad_x, 1.0, COL_LINE, 0.0);
-
-        if sum.n_moments == 0 {
-            b.text(&p, a, x + pad_x, y + hdr_h + 4.0, ROLE_BODY | ((lbl_px as i32) << 16), COL_MUTED, ALIGN_LEFT, 0.0, "No major win% swings.");
+        if n_rows == 0 {
             return;
         }
+        b.rect(&p, a, x + pad_x, y + hdr_h - 3.5, w - 2.0 * pad_x, 1.0, COL_DIVIDER, 0.0);
 
         let rx = x + pad_x;
         let rw = w - 2.0 * pad_x;
         let r_time = ROLE_BODY | TEXT_MONO | ((time_px as i32) << 16);
         let r_lbl = ROLE_BODY | ((lbl_px as i32) << 16);
-        let r_delta = ROLE_BODY | TEXT_MONO | TEXT_BOLD | ((time_px as i32) << 16);
 
-        for i in 0..sum.n_moments {
+        for i in 0..n_rows {
             let Some(m) = sum.moments[i] else { continue };
             let ry = y + hdr_h + i as f32 * (row_h + row_gap);
             let pct = (m.delta_me * 100.0).round() as i32;
             let gain = pct >= 0;
-            let accent = if pct == 0 { COL_MUTED } else if gain { COL_JADE } else { COL_ROSE };
-            let pill_bg = if pct == 0 { 0x262C3A_90 } else if gain { COL_JADE_BG } else { COL_ROSE_BG };
+            let accent = if gain { COL_WIN } else { COL_LOSS };
 
-            // Sub-card surface + left sentiment accent stripe.
-            b.shape(&p, gu::SHAPE_BOX, rx, ry, rw, row_h, 4.0, 0.0, 0.0, COL_PLATE, 0);
-            b.shape(&p, gu::SHAPE_BOX, rx + 4.0, ry + 4.0, 3.0, row_h - 8.0, 1.5, 0.0, 0.0, accent, 0);
+            // Recessed Metallic Row Plate + thin left accent strip.
+            b.shape(&p, gu::SHAPE_BOX, rx, ry, rw, row_h, 3.0, 0.75, 0.0, COL_ROW_BG, COL_ROW_RIM);
+            b.rect(&p, a, rx + 3.0, ry + 3.5, 2.5, row_h - 7.0, accent, 0.0);
 
-            // Monospace timestamp.
             let mut tbuf = [0u8; 8];
             let ts = m.time_str(&mut tbuf);
-            b.text(&p, a, rx + 11.0, ry + 5.5, r_time, COL_MUTED, ALIGN_LEFT, 0.0, ts);
+            b.text(&p, a, rx + 9.0, ry + (row_h - time_px as f32) * 0.5, r_time, COL_SILVER, ALIGN_LEFT, 0.0, ts);
 
-            // Right delta pill.
-            let pill_h = 16.0f32;
-            let px = rx + rw - pill_w - 4.0;
+            let pill_h = (row_h - 5.0).max(14.0);
+            let px = rx + rw - pill_w - 3.5;
             let py = ry + (row_h - pill_h) * 0.5;
-            b.shape(&p, gu::SHAPE_BOX, px, py, pill_w, pill_h, 3.0, 0.0, 0.0, pill_bg, 0);
+            Self::draw_pill(b, a, px, py, pill_w, pill_h, m.delta_me, time_px);
 
-            // Crisp analytic up/down triangle inside the pill's left side (flat bar for 0%).
-            let tri_x = px + 5.0;
-            let tri_y = py + 5.5;
-            if pct == 0 {
-                b.rect(&p, a, tri_x, tri_y + 2.0, 5.0, 1.5, accent, 0.0);
-            } else if gain {
-                b.rect(&p, a, tri_x + 2.0, tri_y, 1.0, 1.0, accent, 0.0);
-                b.rect(&p, a, tri_x + 1.0, tri_y + 1.0, 3.0, 1.5, accent, 0.0);
-                b.rect(&p, a, tri_x, tri_y + 2.5, 5.0, 2.0, accent, 0.0);
-            } else {
-                b.rect(&p, a, tri_x, tri_y, 5.0, 2.0, accent, 0.0);
-                b.rect(&p, a, tri_x + 1.0, tri_y + 2.0, 3.0, 1.5, accent, 0.0);
-                b.rect(&p, a, tri_x + 2.0, tri_y + 3.5, 1.0, 1.0, accent, 0.0);
-            }
-
-            let mut dbuf = FixedBuf::<12>::new();
-            if pct > 0 {
-                let _ = write!(dbuf, "+{pct}%");
-            } else if pct < 0 {
-                let _ = write!(dbuf, "-{}%", pct.abs());
-            } else {
-                let _ = write!(dbuf, "0%");
-            }
-            let ds = std::str::from_utf8(&dbuf.b[..dbuf.len]).unwrap_or("0%");
-            b.text(&p, a, px + pill_w - 4.0, py + 3.0, r_delta, accent, ALIGN_RIGHT, 0.0, ds);
-
-            // One-line label fitted cleanly between timestamp and delta pill (zero truncation audit warnings).
-            let lx = rx + if compact { 40.0 } else { 47.0 };
-            let max_lw = (px - 6.0) - lx;
+            let lx = rx + if compact { 35.0 } else { 44.0 };
+            let max_lw = (px - 5.0) - lx;
             let lbl = m.label_str();
             let (ln, _) = melee_gx::ui_font::fit(&a.faces, cmd::style(r_lbl), lbl, max_lw);
-            b.text(&p, a, lx, ry + 5.0, r_lbl, COL_IVORY, ALIGN_LEFT, 0.0, slice_chars(lbl, ln));
+            b.text(&p, a, lx, ry + (row_h - lbl_px as f32) * 0.5, r_lbl, COL_TEXT2, ALIGN_LEFT, 0.0, slice_chars(lbl, ln));
         }
     }
 
     /// Standalone UI frame for callers without `settings_overlay::Overlay` (`slp_play` / fallback).
-    pub fn own_frame(&mut self, show: bool, compact: bool) -> Option<(&UiFrame, &mut Atlas)> {
+    pub fn own_frame(&mut self, show: bool, compact: bool, port_mask: u8) -> Option<(&UiFrame, &mut Atlas)> {
         let active = show && self.has_summary();
         if !active && !self.shown {
             return None;
@@ -867,7 +989,7 @@ impl ResultsMoments {
         let mut own = self.own.take().unwrap_or_else(|| (Batch::with_capacity(512), Atlas::new()));
         own.0.begin();
         if active {
-            self.draw(&mut own.0, &mut own.1, compact);
+            self.draw(&mut own.0, &mut own.1, compact, port_mask);
         }
         own.0.finish(false);
         self.shown = active;
@@ -940,38 +1062,57 @@ fn build_moment(pm: &PendingMoment, local: usize, p_after_me: f32) -> Moment {
 #[allow(clippy::too_many_arguments)]
 fn format_verdict(
     out: &mut FixedBuf<VERDICT_CAP>,
+    match_frames: i32,
+    won: bool,
+    n_moments: usize,
     my_nw: u32,
     opp_nw: u32,
     my_openings: u32,
     my_kills: u32,
-    opp_kills: u32,
+    _opp_kills: u32,
     my_dmg: f32,
     my_sds: u32,
+    my_deaths: u32,
+    my_death_pct_sum: f32,
 ) {
-    let ko_w = if my_kills == 1 { "KO" } else { "KOs" };
     let tot_nw = my_nw + opp_nw;
-    if my_openings < 3 || tot_nw == 0 {
-        let _ = write!(out, "Match finished ({my_kills}-{opp_kills} KOs)");
+    // Very short (< ~30s) or empty matches: never emit "Match finished (X-Y KOs)" filler.
+    if match_frames < SHORT_MATCH_FRAMES || my_openings < 3 || tot_nw == 0 {
+        if n_moments > 0 && my_openings >= 2 && tot_nw > 0 {
+            let nw_pct = ((100.0 * my_nw as f32 / tot_nw as f32).round()) as u32;
+            let _ = write!(out, "Short match · {nw_pct}% neutral");
+        }
         return;
     }
+
     let nw_pct = ((100.0 * my_nw as f32 / tot_nw as f32).round()) as u32;
     let dpo = my_dmg / my_openings.max(1) as f32;
-    if nw_pct >= 55 && my_sds >= 2 {
-        let _ = write!(out, "Won neutral {nw_pct}% but {my_sds} SDs cost the game");
-    } else if nw_pct >= 55 && my_kills > 0 {
-        let opk = my_openings as f32 / my_kills as f32;
-        if opk >= 6.5 {
-            let _ = write!(out, "Won neutral {nw_pct}% but needed {opk:.1} openings/kill");
+    let ko_w = if my_kills == 1 { "KO" } else { "KOs" };
+    let avg_death = if my_deaths > 0 { my_death_pct_sum / my_deaths as f32 } else { 999.0 };
+    let opk = if my_kills > 0 { my_openings as f32 / my_kills as f32 } else { 99.0 };
+
+    if my_sds >= 2 {
+        if nw_pct >= 50 {
+            let _ = write!(out, "Won neutral {nw_pct}%, but {my_sds} SDs cost the game");
         } else {
-            let _ = write!(out, "Won neutral {nw_pct}% · {dpo:.0} dmg/op · {opk:.1} op/kill");
+            let _ = write!(out, "{my_sds} SDs cost the game · {nw_pct}% neutral");
         }
+    } else if nw_pct >= 55 && my_kills > 0 && opk >= 6.5 {
+        let _ = write!(out, "Won neutral {nw_pct}% but needed {opk:.0} openings per kill");
+    } else if won && my_kills >= 2 && opk <= 3.5 {
+        let _ = write!(out, "Clean win: {my_kills} {ko_w} from {my_openings} openings");
+    } else if dpo >= 18.0 && my_deaths >= 2 && avg_death < 85.0 {
+        let _ = write!(out, "Punish solid; died early ({avg_death:.0}%)");
+    } else if my_deaths >= 2 && avg_death < 80.0 {
+        let _ = write!(out, "Died early ({avg_death:.0}% avg) · {nw_pct}% neutral");
     } else if nw_pct < 45 && dpo >= 18.0 {
-        let _ = write!(out, "Neutral {nw_pct}% but punished hard ({dpo:.0} dmg/op)");
+        let _ = write!(out, "Punish solid ({dpo:.0} dmg/op); lost neutral ({nw_pct}%)");
     } else if nw_pct < 45 {
-        let _ = write!(out, "Neutral {nw_pct}% · {dpo:.0} dmg/opening ({my_kills} {ko_w})");
+        let _ = write!(out, "Lost neutral ({nw_pct}%) · {dpo:.0} dmg/op ({my_kills} {ko_w})");
+    } else if nw_pct >= 55 && my_kills > 0 {
+        let _ = write!(out, "Won neutral {nw_pct}% · {opk:.1} op/kill ({dpo:.0} dmg/op)");
     } else if my_kills > 0 {
-        let opk = my_openings as f32 / my_kills as f32;
-        let _ = write!(out, "Neutral {nw_pct}% · {dpo:.0} dmg/op · {opk:.1} op/kill");
+        let _ = write!(out, "Even neutral ({nw_pct}%) · {dpo:.0} dmg/op ({opk:.1} op/kill)");
     } else {
         let _ = write!(out, "Neutral {nw_pct}% · {dpo:.0} dmg/opening (0 KOs)");
     }
@@ -1013,11 +1154,9 @@ mod tests {
     #[test]
     fn conversion_kill_sd_and_top3_sort() {
         let mut rm = ResultsMoments::new(true, false);
-        // Neutral frames 0..80
         for f in 0..80 {
             rm.observe_frame(&frame(f, 14, 0.0, 4, 14, 40.0, 4), 0, 1, 0.50);
         }
-        // Local player (port 1) opens Marth at 40% -> 3 hits -> KO at 104%, +31% win%
         rm.observe_frame(&frame(80, 14, 0.0, 4, 88, 52.0, 4), 0, 1, 0.54);
         rm.observe_frame(&frame(95, 14, 0.0, 4, 88, 74.0, 4), 0, 1, 0.62);
         rm.observe_frame(&frame(110, 14, 0.0, 4, 88, 104.0, 4), 0, 1, 0.72);
@@ -1033,7 +1172,7 @@ mod tests {
         // Local player SDs at 42% (-25%)
         rm.observe_frame(&frame(350, 14, 42.0, 4, 14, 0.0, 3), 0, 1, 0.72);
         rm.observe_frame(&frame(351, 5, 42.0, 3, 14, 0.0, 3), 0, 1, 0.68);
-        for f in 352..380 {
+        for f in 352..1900 {
             rm.observe_frame(&frame(f, 14, 0.0, 3, 14, 0.0, 3), 0, 1, 0.47);
         }
 
@@ -1047,7 +1186,42 @@ mod tests {
         assert!(m1.delta_me.abs() >= m2.delta_me.abs());
         assert!(m0.label_str().contains("kill at 104%"), "got: {}", m0.label_str());
         assert!(m1.label_str().contains("Self-destructed at 42%"), "got: {}", m1.label_str());
-        assert!(!sum.verdict_str().is_empty());
+        assert!(!sum.verdict_str().contains("Match finished"));
+    }
+
+    #[test]
+    fn small_worth_under_three_percent_hidden_and_short_empty_hidden() {
+        // Under 30s with only a tiny 1% swing -> both moment and short empty verdict filtered -> summary is None.
+        let mut rm = ResultsMoments::new(true, false);
+        for f in 0..80 {
+            rm.observe_frame(&frame(f, 14, 0.0, 4, 14, 0.0, 4), 0, 1, 0.50);
+        }
+        rm.observe_frame(&frame(80, 14, 0.0, 4, 88, 3.0, 4), 0, 1, 0.505);
+        for f in 81..140 {
+            rm.observe_frame(&frame(f, 14, 0.0, 4, 14, 3.0, 4), 0, 1, 0.505);
+        }
+        rm.finish_match();
+        assert!(rm.summary().is_none());
+
+        // Long match (> 30s, >= 3 openings) with only <3% swings -> verdict-only summary (0 moments).
+        let mut rm2 = ResultsMoments::new(true, false);
+        for k in 0..3 {
+            let base = k * 700;
+            for f in base..(base + 60) {
+                rm2.observe_frame(&frame(f, 14, 0.0, 4, 14, (k * 3) as f32, 4), 0, 1, 0.50);
+            }
+            rm2.observe_frame(&frame(base + 60, 14, 0.0, 4, 88, ((k + 1) * 3) as f32, 4), 0, 1, 0.51);
+            for f in (base + 61)..(base + 700) {
+                rm2.observe_frame(&frame(f, 14, 0.0, 4, 14, ((k + 1) * 3) as f32, 4), 0, 1, 0.51);
+            }
+        }
+        rm2.finish_match();
+        let sum2 = rm2.summary().expect("verdict-only summary");
+        assert_eq!(sum2.n_moments, 0);
+        assert!(!sum2.verdict_str().is_empty());
+        assert!(!sum2.verdict_str().contains("Match finished"));
+        let (fc, _ac) = rm2.own_frame(true, true, 0b0011).expect("verdict-only render");
+        assert!(!fc.quads.is_empty());
     }
 
     #[test]
@@ -1056,34 +1230,32 @@ mod tests {
         for f in 0..90 {
             rm.observe_frame(&frame(f, 14, 0.0, 4, 14, 0.0, 4), 0, 1, 0.50);
         }
-        // Quit stock 1 at 0% within 180f
         rm.observe_frame(&frame(90, 5, 0.0, 3, 14, 0.0, 4), 0, 1, 0.25);
         for f in 91..140 {
             rm.observe_frame(&frame(f, 14, 0.0, 3, 14, 0.0, 4), 0, 1, 0.25);
         }
         rm.finish_match();
-        let sum = rm.summary().unwrap();
-        assert_eq!(sum.n_moments, 0);
+        assert!(rm.summary().is_none());
     }
 
     #[test]
-    fn render_quads_and_no_audit_warnings() {
+    fn render_quads_and_all_layouts_no_audit_warnings() {
         let mut rm = ResultsMoments::new(true, false);
         for f in 0..80 {
             rm.observe_frame(&frame(f, 14, 0.0, 4, 14, 40.0, 4), 0, 1, 0.50);
         }
         rm.observe_frame(&frame(80, 14, 0.0, 4, 88, 95.0, 4), 0, 1, 0.65);
         rm.observe_frame(&frame(95, 14, 0.0, 4, 5, 95.0, 3), 0, 1, 0.78);
-        for f in 96..130 {
+        for f in 96..1900 {
             rm.observe_frame(&frame(f, 14, 0.0, 4, 14, 0.0, 3), 0, 1, 0.80);
         }
         rm.finish_match();
 
-        let (frame, _atlas) = rm.own_frame(true, false).expect("own frame");
-        assert!(!frame.quads.is_empty());
-        assert!(rm.own.as_ref().unwrap().0.audit.as_ref().map_or(true, |au| au.out.is_empty()));
-        let (frame_c, _atlas_c) = rm.own_frame(true, true).expect("compact frame");
-        assert!(!frame_c.quads.is_empty());
+        for (compact, mask) in [(false, 0b0011), (true, 0b0011), (true, 0b0101), (true, 0b1111)] {
+            let (fr, _atlas) = rm.own_frame(true, compact, mask).expect("frame");
+            assert!(!fr.quads.is_empty());
+            assert!(rm.own.as_ref().unwrap().0.audit.as_ref().map_or(true, |au| au.out.is_empty()));
+        }
     }
 
     #[test]
@@ -1092,19 +1264,17 @@ mod tests {
         for f in 0..80 {
             rm.observe_frame(&frame(f, 14, 0.0, 2, 14, 24.0, 2), 0, 1, 0.60);
         }
-        // P2 loses stock 2 while P1 stays at 2 stocks
         rm.observe_frame(&frame(80, 14, 0.0, 2, 5, 24.0, 1), 0, 1, 0.78);
         for f in 81..290 {
             rm.observe_frame(&frame(f, 14, 0.0, 2, 14, 0.0, 1), 0, 1, 0.78);
         }
-        // P2 loses final stock -> GAME!
         rm.observe_frame(&frame(290, 14, 0.0, 2, 5, 18.0, 0), 0, 1, 0.99);
-        // Post-GAME! teardown zeros P1 from 2 -> 0: must not count as Self-destructed
         rm.observe_frame(&frame(291, 0, 0.0, 0, 0, 0.0, 0), 0, 1, 1.0);
         rm.finish_match();
-        let sum = rm.summary().unwrap();
         assert_eq!(rm.my_sds, 0);
         assert_eq!(rm.opp_kills, 0);
-        assert!(sum.moments.iter().flatten().all(|m| !m.label_str().contains("Self-destructed")));
+        if let Some(sum) = rm.summary() {
+            assert!(sum.moments.iter().flatten().all(|m| !m.label_str().contains("Self-destructed")));
+        }
     }
 }

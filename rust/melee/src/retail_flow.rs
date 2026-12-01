@@ -1148,6 +1148,7 @@ impl RetailPlay {
         // gd-ui-v1 present (A3 order: events, gd_ui_frame, node trees), after the logic frame
         let _zh_ui = melee_core::frameprof::SlowSpan::new(melee_core::frameprof::Kind::Note, 300, "tick: ui present (mod frame)");
         let rm_show = self.cur.1 == melee_types::GS_RESULTS as u8 && self.evalbar.results_moments.has_summary();
+        let rm_ports = if rm_show { results_port_mask() } else { 0 };
         match (self.ui.as_mut(), self.settings.as_mut()) {
             (Some(u), o_opt) if o_opt.is_some() || rm_show => {
                 let rm = &self.evalbar.results_moments;
@@ -1156,7 +1157,7 @@ impl RetailPlay {
                         o.draw(b, a);
                     }
                     if rm_show {
-                        rm.draw(b, a, true);
+                        rm.draw(b, a, true, rm_ports);
                     }
                 });
             }
@@ -1821,10 +1822,11 @@ impl RetailPlay {
         } else if let Some(o) = self.settings.as_mut() {
             // the overlay alone (plus results key moments when on the results scene): its own batch
             let rm_show = self.cur.1 == melee_types::GS_RESULTS as u8 && self.evalbar.results_moments.has_summary();
+            let rm_ports = if rm_show { results_port_mask() } else { 0 };
             let rm = &self.evalbar.results_moments;
             if let Some((f, a)) = o.own_frame_with(rm_show, |b, a| {
                 if rm_show {
-                    rm.draw(b, a, true);
+                    rm.draw(b, a, true, rm_ports);
                 }
             }) {
                 ui_set = true;
@@ -1832,7 +1834,8 @@ impl RetailPlay {
             }
         } else {
             let rm_show = self.cur.1 == melee_types::GS_RESULTS as u8 && self.evalbar.results_moments.has_summary();
-            if let Some((f, a)) = self.evalbar.results_moments.own_frame(rm_show, true) {
+            let rm_ports = if rm_show { results_port_mask() } else { 0 };
+            if let Some((f, a)) = self.evalbar.results_moments.own_frame(rm_show, true, rm_ports) {
                 ui_set = true;
                 p.renderer.set_ui(Some(f), a);
             }
@@ -2211,4 +2214,20 @@ impl Hosted {
     pub fn set_input(&mut self, frame: i32, pads: [melee_types::PADStatus; 4]) {
         self.inputs.insert(frame + melee_net::session::FIRST, pads);
     }
+}
+
+/// Live entrant bitmask (`bit p` set when slot `p` is occupied on `gmResult`, i.e. not NO ENTRANT).
+fn results_port_mask() -> u8 {
+    let mut mask = 0u8;
+    unsafe {
+        let me = melee_modes::tu::gmresult::fn_80175A94_get_match_end();
+        if !me.is_null() {
+            for p in 0..4usize {
+                if (*me).player_standings[p].pkind != 3 {
+                    mask |= 1u8 << p;
+                }
+            }
+        }
+    }
+    mask
 }

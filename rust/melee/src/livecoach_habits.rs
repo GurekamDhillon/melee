@@ -81,6 +81,16 @@ const DOWN_WAIT: [i32; 2] = [184, 192];
 fn is_down(a: i32) -> bool {
     (183..=198).contains(&a)
 }
+/// Whether entering `DownBound` (`183`/`191`) from `prev` was techable (airborne tumble/fall).
+///
+/// Verified against Melee's `ftCo_DamageFly_Coll` / `ftCo_Damage_Coll` and `coach/highlights.py`:
+/// - Techable: airborne `DamageFall (38)`, `DamageFly* (87..=91)`, and `ShieldBreakFall (247)`
+///   (hitstun does NOT disable teching in these states).
+/// - Forced: grounded knockdowns (`!prev.airborne`), non-tumble `Damage* (75..=86)`,
+///   `Capture`/`Thrown`, and forced re-bounds (e.g. `335`).
+fn was_techable_before_downbound(prev: Pl) -> bool {
+    prev.airborne && (prev.action == 38 || (87..=91).contains(&prev.action) || prev.action == 247)
+}
 fn is_tech(a: i32) -> bool {
     (199..=204).contains(&a)
 }
@@ -124,7 +134,7 @@ pub struct HabitStep {
 /// Per-match classifier state for the opponent (pure; unit-tested on synthetic sequences).
 #[derive(Default)]
 pub struct Tracker {
-    prev: Option<i32>,
+    prev: Option<Pl>,
     /// Missed tech seen; the next getup choice is pending.
     down_open: bool,
     /// Frames left in the "dropped from ledge, is it a ledgedash?" window (0 = none).
@@ -149,7 +159,8 @@ impl Tracker {
     pub fn step(&mut self, opp: Pl, me_x: f32, conv: bool) -> HabitStep {
         let a = opp.action;
         let mut out = HabitStep::default();
-        let Some(p) = self.prev.replace(a) else { return out };
+        let Some(prev) = self.prev.replace(opp) else { return out };
+        let p = prev.action;
         if is_dead(a) {
             self.down_open = false;
             self.drop_win = 0;
@@ -173,7 +184,9 @@ impl Tracker {
                     out.sample = Some((Sit::Tech, if toward(dir, opp.x, me_x) { 1 } else { 2 }));
                 }
                 _ if DOWN_BOUND.contains(&a) => {
-                    out.sample = Some((Sit::Tech, 3));
+                    if was_techable_before_downbound(prev) {
+                        out.sample = Some((Sit::Tech, 3));
+                    }
                     self.down_open = true;
                     out.trigger = Some(Sit::Getup);
                 }
@@ -399,7 +412,12 @@ mod tests {
     use super::*;
 
     fn pl(action: i32, x: f32, facing: f32) -> Pl {
-        Pl { action, x, facing, ..Default::default() }
+        let airborne = action == 38 || (87..=91).contains(&action) || action == 247;
+        Pl { action, x, facing, airborne, ..Default::default() }
+    }
+
+    fn pl_air(action: i32, airborne: bool) -> Pl {
+        Pl { action, x: 0.0, facing: 1.0, airborne, ..Default::default() }
     }
 
     /// Feed actions (opponent at x=0 facing right, local player at x=me_x); collect samples and triggers.
@@ -408,6 +426,17 @@ mod tests {
         let (mut s, mut tr) = (vec![], vec![]);
         for &a in acts {
             let o = t.step(pl(a, 0.0, facing), me_x, false);
+            s.extend(o.sample);
+            tr.extend(o.trigger);
+        }
+        (s, tr)
+    }
+
+    fn run_pl(frames: &[Pl], me_x: f32) -> (Vec<(Sit, usize)>, Vec<Sit>) {
+        let mut t = Tracker::default();
+        let (mut s, mut tr) = (vec![], vec![]);
+        for &f in frames {
+            let o = t.step(f, me_x, false);
             s.extend(o.sample);
             tr.extend(o.trigger);
         }
@@ -433,6 +462,37 @@ mod tests {
         // hit while down: no getup sample
         let (s, _) = run(&[38, 183, 185, 186], 1.0, 10.0);
         assert_eq!(s, vec![(Sit::Tech, 3)]);
+    }
+
+    #[test]
+    fn missed_tech_excludes_forced_knockdowns() {
+        // Techable: airborne DamageFall (38), DamageFly* (87..=91), ShieldBreakFall (247) -> DownBound (183/191)
+        for &prev_act in &[38, 87, 88, 89, 90, 91, 247] {
+            for &down_act in &[183, 191] {
+                let (s, tr) = run_pl(&[pl_air(prev_act, true), pl_air(down_act, false)], 10.0);
+                assert_eq!(s, vec![(Sit::Tech, 3)], "prev={prev_act} -> {down_act}");
+                assert_eq!(tr, vec![Sit::Getup]);
+            }
+        }
+        // Forced: grounded 38/88, non-tumble Damage (75..=86), Capture/Thrown (224/242), forced rebound (335)
+        for &(prev_act, air) in &[
+            (38, false),
+            (88, false),
+            (75, true),
+            (80, true),
+            (86, false),
+            (224, false),
+            (242, false),
+            (335, true),
+            (335, false),
+        ] {
+            let (s, tr) = run_pl(
+                &[pl_air(prev_act, air), pl_air(183, false), pl_air(184, false), pl_air(186, false)],
+                10.0,
+            );
+            assert_eq!(s, vec![(Sit::Getup, 0)], "forced prev={prev_act} air={air} must not emit Sit::Tech");
+            assert_eq!(tr, vec![Sit::Getup]);
+        }
     }
 
     #[test]

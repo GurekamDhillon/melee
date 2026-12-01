@@ -136,6 +136,7 @@ fn search(args: Vec<String>, mode: i32) {
     }
     LAST.with(|l| *l = Some((args.clone(), mode)));
     std::env::remove_var("MELEE_SLIPPI_MM_NAMES");
+    std::env::remove_var("MELEE_SLIPPI_MM_CONNECT_CODES");
     let search = arg(&args, "--slippi-search").unwrap_or_default();
     // begin() clears the screen state: the chosen flag is kept (the fighter stays picked)
     let (chosen, locks) = sc::with(|o| (o.chosen, o.start_locks));
@@ -545,20 +546,34 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
     // the match's name tags (Slippi's online names over the fighters): matchmaking's names, else this login's name or
     // code and the opponent's code (`play_net::apply_name_tags`; never logged)
     let mm: Vec<String> = std::env::var("MELEE_SLIPPI_MM_NAMES").unwrap_or_default().split(char::from(9)).map(str::to_string).collect();
+    let mm_codes: Vec<String> = std::env::var("MELEE_SLIPPI_MM_CONNECT_CODES").unwrap_or_default().split(char::from(9)).map(str::to_string).collect();
     let mut tags: [String; 4] = Default::default();
+    let mut codes: [String; 4] = Default::default();
     for (i, t) in tags.iter_mut().enumerate() {
         *t = mm.get(i).cloned().unwrap_or_default();
+        codes[i] = mm_codes.get(i).cloned().unwrap_or_default();
     }
     let (un, uc) = sc::user();
     let lp = p.local_port as usize;
     let rp = p.remote_port as usize;
-    if lp < 4 && tags[lp].trim().is_empty() {
-        tags[lp] = if un.trim().is_empty() { uc } else { un };
+    if lp < 4 {
+        if tags[lp].trim().is_empty() {
+            tags[lp] = if un.trim().is_empty() { uc.clone() } else { un };
+        }
+        if codes[lp].trim().is_empty() {
+            codes[lp] = uc;
+        }
     }
-    if rp < 4 && tags[rp].trim().is_empty() {
-        tags[rp] = opp.clone();
+    if rp < 4 {
+        if tags[rp].trim().is_empty() {
+            tags[rp] = opp.clone();
+        }
+        if codes[rp].trim().is_empty() {
+            codes[rp] = opp.clone();
+        }
     }
     std::env::set_var("MELEE_SLIPPI_TAGS", tags.join("\t"));
+    std::env::set_var("MELEE_SLIPPI_CONNECT_CODES", codes.join("\t"));
     HANDOFF_GAME.store(game, std::sync::atomic::Ordering::Relaxed);
     // Slippi's match block: pausing only in Direct (Unranked / Ranked set disable_pausing)
     if mode == melee_modes::tu::slippi_online::MODE_DIRECT {

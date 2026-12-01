@@ -55,6 +55,50 @@ pub(crate) fn csv_row(f: usize, r: &[u32; 16]) -> String {
     s
 }
 
+/// Extract per-port Slippi connect codes (`metadata.players.<0..3>.names.code`) from `.slp` UBJSON bytes.
+pub(crate) fn extract_slp_connect_codes(raw: &[u8]) -> [Option<String>; 4] {
+    let mut out: [Option<String>; 4] = [None, None, None, None];
+    let md_key = b"U\x08metadata";
+    let Some(md_pos) = raw.windows(md_key.len()).rposition(|w| w == md_key) else {
+        return out;
+    };
+    let md = &raw[md_pos..];
+    let pl_key = b"U\x07players{";
+    let Some(pl_pos) = md.windows(pl_key.len()).position(|w| w == pl_key) else {
+        return out;
+    };
+    let pl_slice = &md[pl_pos + pl_key.len()..];
+    let code_key = b"U\x04codeSU";
+    // Find each `"U\x01<port>{"` entry in `players{...}` and extract `U\x04codeSU<len><bytes>` within it.
+    let mut port_starts: Vec<(usize, usize)> = Vec::new();
+    for p in 0..4u8 {
+        let pat = [b'U', 1, b'0' + p, b'{'];
+        if let Some(pos) = pl_slice.windows(pat.len()).position(|w| w == pat) {
+            port_starts.push((pos, p as usize));
+        }
+    }
+    port_starts.sort_unstable();
+    for idx in 0..port_starts.len() {
+        let (start, port) = port_starts[idx];
+        let end = port_starts.get(idx + 1).map(|&(p, _)| p).unwrap_or(pl_slice.len());
+        let seg = &pl_slice[start..end];
+        if let Some(ck) = seg.windows(code_key.len()).position(|w| w == code_key) {
+            let len_idx = ck + code_key.len();
+            if let Some(&len) = seg.get(len_idx) {
+                let s0 = len_idx + 1;
+                let s1 = s0 + len as usize;
+                if let Some(bytes) = seg.get(s0..s1) {
+                    let s = String::from_utf8_lossy(bytes).trim().to_string();
+                    if !s.is_empty() {
+                        out[port] = Some(s);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Before each engine tick of a replay (gmscene.c: `Replay_Tick`, then the forced seed): the fighters read the
 /// recorded inputs through the `Replay_*` platform hooks `install_replay` set.
 pub(crate) fn replay_frame() {
@@ -442,6 +486,12 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
         }
         (600, v.trim().to_string())
     });
+    let mut evalbar = crate::evalbar::EvalBar::from_args(args);
+    if evalbar.wants_codes() {
+        if let Ok(raw) = melee_data::slp::read_replay(path) {
+            evalbar.set_match_codes(extract_slp_connect_codes(&raw), false);
+        }
+    }
     let game = SlpPlay {
         e,
         presenter: None,
@@ -460,7 +510,7 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
         live,
         max_frames: get("--max-frames").and_then(|v| v.parse().ok()),
         pcheck: [0; 4],
-        evalbar: crate::evalbar::EvalBar::from_args(args),
+        evalbar,
         evalbar_shot,
     };
     let title = std::env::var("MELEE_WINDOW_TITLE").unwrap_or_else(|_| format!("{} replay", crate::play::window_title(None)));

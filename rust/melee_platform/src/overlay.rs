@@ -103,6 +103,12 @@ pub struct EvalBarView {
     pub p2_color: [u8; 4],
     /// Whether to draw a compact percentage label beneath the bar.
     pub show_pct: bool,
+    /// Whether to draw each player's rating and uncertainty beneath the bar.
+    pub show_ratings: bool,
+    /// P1 `(rating, rd)` rounded to integers for display.
+    pub p1_rating: (i32, i32),
+    /// P2 `(rating, rd)` rounded to integers for display.
+    pub p2_rating: (i32, i32),
 }
 
 /// Thin vertical win-probability bar along the right screen edge (P1 colour bottom vs P2 colour top, 50% mark).
@@ -153,15 +159,41 @@ pub fn evalbar_quads(out: &mut Vec<OverlayQuad>, v: EvalBarView, tw: u32, th: u3
     });
 
     // Optional compact P1 win percentage pill just below the bar.
+    let mut next_y = y0 + bar_h + pad + 4.0 * s;
     if v.show_pct {
         let pct = (prob * 100.0).round() as i32;
         let label = format!("{pct}%");
         let lw = label.len() as f32 * 8.0 * s;
         let lh = 8.0 * s;
         let px = (x0 + bar_w * 0.5 - lw * 0.5).min(tw as f32 - lw - 4.0 * s).max(4.0 * s);
-        let py = (y0 + bar_h + pad + 4.0 * s).min(th as f32 - lh - 4.0 * s);
+        let py = next_y.min(th as f32 - lh - 4.0 * s);
         out.push(OverlayQuad { x: px - 2.0 * s, y: py - 2.0 * s, w: lw + 4.0 * s, h: lh + 4.0 * s, c: [12, 14, 18, 185] });
         text_quads(out, &label, px, py, s, WHITE);
+        next_y = py + lh + 4.0 * s;
+    }
+
+    // Optional per-player rating +- RD readout beneath the bar (off by default).
+    if v.show_ratings {
+        let l1 = format!("{}+-{}", v.p1_rating.0, v.p1_rating.1);
+        let l2 = format!("{}+-{}", v.p2_rating.0, v.p2_rating.1);
+        let cols = l1.len().max(l2.len()) as f32;
+        let lw = cols * 8.0 * s;
+        let lh = 8.0 * s;
+        let gap = 2.0 * s;
+        let box_h = 2.0 * lh + gap;
+        let ry = next_y.min(th as f32 - box_h - 4.0 * s).max(4.0 * s);
+        let rx = (tw as f32 - lw - 4.0 * s).max(4.0 * s);
+        out.push(OverlayQuad {
+            x: rx - 2.0 * s,
+            y: ry - 2.0 * s,
+            w: lw + 4.0 * s,
+            h: box_h + 4.0 * s,
+            c: [12, 14, 18, 185],
+        });
+        let c1 = [v.p1_color[0], v.p1_color[1], v.p1_color[2], 255];
+        let c2 = [v.p2_color[0], v.p2_color[1], v.p2_color[2], 255];
+        text_quads(out, &l1, rx + (lw - l1.len() as f32 * 8.0 * s), ry, s, c1);
+        text_quads(out, &l2, rx + (lw - l2.len() as f32 * 8.0 * s), ry + lh + gap, s, c2);
     }
 }
 
@@ -213,7 +245,15 @@ mod tests {
 
     #[test]
     fn evalbar_layout_proportions_and_midpoint() {
-        let base = EvalBarView { p1_prob: 0.5, p1_color: [235, 65, 65, 235], p2_color: [65, 145, 245, 235], show_pct: false };
+        let base = EvalBarView {
+            p1_prob: 0.5,
+            p1_color: [235, 65, 65, 235],
+            p2_color: [65, 145, 245, 235],
+            show_pct: false,
+            show_ratings: false,
+            p1_rating: (1500, 350),
+            p2_rating: (1500, 350),
+        };
         let mut q = Vec::new();
         evalbar_quads(&mut q, base, 640, 480);
         // Frame + P2 fill + P1 fill + 50% mark
@@ -235,5 +275,25 @@ mod tests {
         evalbar_quads(&mut q0, EvalBarView { p1_prob: 0.0, ..base }, 640, 480);
         assert_eq!(q0.len(), 3);
         assert_eq!(q0[1].c, base.p2_color);
+    }
+
+    #[test]
+    fn evalbar_ratings_quads_toggle() {
+        let off = EvalBarView {
+            p1_prob: 0.62,
+            p1_color: [235, 65, 65, 235],
+            p2_color: [65, 145, 245, 235],
+            show_pct: true,
+            show_ratings: false,
+            p1_rating: (1456, 57),
+            p2_rating: (1612, 95),
+        };
+        let mut q_off = Vec::new();
+        evalbar_quads(&mut q_off, off, 640, 480);
+        let mut q_on = Vec::new();
+        evalbar_quads(&mut q_on, EvalBarView { show_ratings: true, ..off }, 640, 480);
+        assert!(q_on.len() > q_off.len() + 2);
+        assert!(q_on.iter().any(|r| r.c == [235, 65, 65, 255]));
+        assert!(q_on.iter().any(|r| r.c == [65, 145, 245, 255]));
     }
 }

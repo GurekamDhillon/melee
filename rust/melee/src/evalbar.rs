@@ -14,10 +14,14 @@
 //! - Model weights are loaded from a local file (`MELEE_EVALBAR_MODEL`, settings.cfg `evalbar_model`,
 //!   or `%APPDATA%\gdmelee\evalbar.bin`); never bundled in the repository.
 
+use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use melee_platform::overlay::EvalBarView;
+use ring::digest::{digest, SHA256};
+use ring::rand::{SecureRandom, SystemRandom};
 
 pub const MAGIC: &[u8; 8] = b"GMEVAL01";
 pub const VERSION: u32 = 1;
@@ -368,12 +372,12 @@ impl EvalModel {
         Self::sigmoid(self.forward_logit(num, cat))
     }
 
-    /// Encode one raw frame and return `(p_raw, p_sym)`.
+    /// Encode one raw frame with explicit extra features and return `(p_raw, p_sym)`.
     #[inline]
-    pub fn eval_frame(&self, f: &FrameRaw) -> (f32, f32) {
+    pub fn eval_frame_with_extra(&self, f: &FrameRaw, extra: &[f32; MAX_NEXTRA]) -> (f32, f32) {
         let mut num = [0.0f32; MAX_NIN];
         let mut cat = [0usize; 5];
-        encode_features(f, self.nextra, &self.neutral_extra, &mut num, &mut cat);
+        encode_features(f, self.nextra, extra, &mut num, &mut cat);
         let p_raw = self.predict_raw(&num, &cat);
         let mut m_num = [0.0f32; MAX_NIN];
         let mut m_cat = [0usize; 5];
@@ -381,6 +385,406 @@ impl EvalModel {
         let p_sym = 0.5 * (p_raw + (1.0 - self.predict_raw(&m_num, &m_cat)));
         (p_raw, p_sym)
     }
+
+    /// Encode one raw frame using the model's neutral extra features and return `(p_raw, p_sym)`.
+    #[inline]
+    pub fn eval_frame(&self, f: &FrameRaw) -> (f32, f32) {
+        self.eval_frame_with_extra(f, &self.neutral_extra)
+    }
+}
+
+pub const GLICKO_R0: f64 = 1500.0;
+pub const GLICKO_RD0: f64 = 350.0;
+pub const GLICKO_RD_MIN: f64 = 35.0;
+pub const GLICKO_C_DAY: f64 = 6.0;
+pub const GLICKO_Q: f64 = std::f64::consts::LN_10 / 400.0;
+pub const GLICKO_Q2: f64 = GLICKO_Q * GLICKO_Q;
+pub const GLICKO_G_SCALE: f64 = 3.0 * GLICKO_Q2 / (std::f64::consts::PI * std::f64::consts::PI);
+
+/// Per-player causal Glicko-1 rating state stored in `evalbar_ratings.json`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlayerRating {
+    pub r: f64,
+    pub rd: f64,
+    pub n: u32,
+    pub last_day: i64,
+}
+
+impl Default for PlayerRating {
+    fn default() -> Self {
+        Self { r: GLICKO_R0, rd: GLICKO_RD0, n: 0, last_day: 0 }
+    }
+}
+
+/// Proleptic Gregorian UTC ordinal day matching Python `datetime.date.toordinal()` (`1970-01-01` = `719163`).
+pub fn utc_day_ordinal_now() -> i64 {
+    let secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    719_163 + (secs / 86_400) as i64
+}
+
+#[inline]
+fn glicko_g(rd: f64) -> f64 {
+    1.0 / (1.0 + GLICKO_G_SCALE * rd * rd).sqrt()
+}
+
+/// Decay rating deviation toward `GLICKO_RD0` across inactive days, matching `coach/skill_elo_full.py`.
+pub fn glicko_decay_rd(pr: PlayerRating, day: i64) -> PlayerRating {
+    if pr.last_day > 0 && day > pr.last_day {
+        let dt = (day - pr.last_day) as f64;
+        let rd = GLICKO_RD0.min(pr.rd.hypot(GLICKO_C_DAY * dt.sqrt()));
+        PlayerRating { rd, ..pr }
+    } else {
+        pr
+    }
+}
+
+/// Apply one two-player Glicko-1 update (`y_a = 1.0` if `a` won, `0.0` if `b` won).
+pub fn glicko_update(a: PlayerRating, b: PlayerRating, y_a: f64, day: i64) -> (PlayerRating, PlayerRating) {
+    let a = glicko_decay_rd(a, day);
+    let b = glicko_decay_rd(b, day);
+
+    let gb = glicko_g(b.rd);
+    let ea = 1.0 / (1.0 + 10.0f64.powf(-gb * (a.r - b.r) / 400.0));
+    let inv_va = 1.0 / (a.rd * a.rd) + GLICKO_Q2 * gb * gb * ea * (1.0 - ea);
+    let new_ra = a.r + (GLICKO_Q / inv_va) * gb * (y_a - ea);
+    let new_rda = GLICKO_RD_MIN.max((1.0 / inv_va).sqrt());
+
+    let ga = glicko_g(a.rd);
+    let eb = 1.0 / (1.0 + 10.0f64.powf(-ga * (b.r - a.r) / 400.0));
+    let inv_vb = 1.0 / (b.rd * b.rd) + GLICKO_Q2 * ga * ga * eb * (1.0 - eb);
+    let new_rb = b.r + (GLICKO_Q / inv_vb) * ga * ((1.0 - y_a) - eb);
+    let new_rdb = GLICKO_RD_MIN.max((1.0 / inv_vb).sqrt());
+
+    (
+        PlayerRating { r: new_ra, rd: new_rda, n: a.n.saturating_add(1), last_day: day },
+        PlayerRating { r: new_rb, rd: new_rdb, n: b.n.saturating_add(1), last_day: day },
+    )
+}
+
+/// Encode pre-game Glicko-1 features `[r1, r2, rd1, rd2, n1, n2]` matching `coach/prep.encode_extra`.
+pub fn encode_glicko_extra(p1: PlayerRating, p2: PlayerRating) -> [f32; MAX_NEXTRA] {
+    [
+        ((p1.r - GLICKO_R0) / 400.0) as f32,
+        ((p2.r - GLICKO_R0) / 400.0) as f32,
+        (p1.rd / GLICKO_RD0) as f32,
+        (p2.rd / GLICKO_RD0) as f32,
+        ((p1.n as f64).ln_1p() / 5.0) as f32,
+        ((p2.n as f64).ln_1p() / 5.0) as f32,
+    ]
+}
+
+/// Normalize a Slippi connect code (trim, fullwidth `#` -> ASCII `#`, uppercase ASCII).
+pub fn normalize_connect_code(raw: &str) -> String {
+    raw.trim().replace('\u{FF03}', "#").to_ascii_uppercase()
+}
+
+/// Salted 16-hex SHA-256 hash matching `seed_evalbar_ratings.py::hash_local`.
+pub fn hash_connect_code(salt: &str, raw_code: &str) -> Option<String> {
+    let norm = normalize_connect_code(raw_code);
+    if norm.is_empty() {
+        return None;
+    }
+    let msg = format!("{salt}:{norm}");
+    let d = digest(&SHA256, msg.as_bytes());
+    let mut hex = String::with_capacity(16);
+    for &b in &d.as_ref()[..8] {
+        use std::fmt::Write as _;
+        let _ = write!(hex, "{b:02x}");
+    }
+    Some(hex)
+}
+
+fn write_atomic_bytes(path: &Path, data: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    }
+    let tmp = PathBuf::from(format!("{}.tmp", path.display()));
+    {
+        let mut f = std::fs::File::create(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
+        f.write_all(data).map_err(|e| format!("{}: {e}", tmp.display()))?;
+        let _ = f.sync_all();
+    }
+    std::fs::rename(&tmp, path).map_err(|e| format!("rename {} -> {}: {e}", tmp.display(), path.display()))?;
+    Ok(())
+}
+
+/// Load or create the local salt (`evalbar_salt.txt` beside `evalbar_ratings.json`).
+pub fn load_or_create_salt(ratings_path: &Path) -> Result<String, String> {
+    let salt_path = ratings_path.with_file_name("evalbar_salt.txt");
+    if let Ok(existing) = std::fs::read_to_string(&salt_path) {
+        let s = existing.trim().to_string();
+        if !s.is_empty() {
+            return Ok(s);
+        }
+    }
+    let rng = SystemRandom::new();
+    let mut raw = [0u8; 32];
+    rng.fill(&mut raw).map_err(|_| "system rng failed".to_string())?;
+    let mut salt = String::with_capacity(64);
+    for &b in &raw {
+        use std::fmt::Write as _;
+        let _ = write!(salt, "{b:02x}");
+    }
+    let mut line = salt.clone();
+    line.push('\n');
+    write_atomic_bytes(&salt_path, line.as_bytes())?;
+    Ok(salt)
+}
+
+// Self-contained JSON parser shared by `RatingsStore` and the local golden test vector.
+#[derive(Debug)]
+enum JVal {
+    Num(f64),
+    Arr(Vec<JVal>),
+    Obj(Vec<(String, JVal)>),
+    Other,
+}
+
+impl JVal {
+    fn num(&self) -> f64 {
+        match self {
+            JVal::Num(x) => *x,
+            _ => panic!("expected number"),
+        }
+    }
+    fn opt_num(&self) -> Option<f64> {
+        match self {
+            JVal::Num(x) if x.is_finite() => Some(*x),
+            _ => None,
+        }
+    }
+    fn arr(&self) -> &[JVal] {
+        match self {
+            JVal::Arr(v) => v,
+            _ => panic!("expected array"),
+        }
+    }
+    fn opt_obj(&self) -> Option<&[(String, JVal)]> {
+        match self {
+            JVal::Obj(m) => Some(m),
+            _ => None,
+        }
+    }
+    fn get(&self, key: &str) -> &JVal {
+        match self {
+            JVal::Obj(m) => &m.iter().find(|(k, _)| k == key).unwrap_or_else(|| panic!("missing key {key}")).1,
+            _ => panic!("expected object"),
+        }
+    }
+}
+
+fn try_parse_json(src: &str) -> Result<JVal, String> {
+    struct P<'a> {
+        b: &'a [u8],
+        i: usize,
+    }
+    impl<'a> P<'a> {
+        fn ws(&mut self) {
+            while self.i < self.b.len() && self.b[self.i].is_ascii_whitespace() {
+                self.i += 1;
+            }
+        }
+        fn str(&mut self) -> Result<String, String> {
+            if self.b.get(self.i) != Some(&b'"') {
+                return Err("expected '\"'".into());
+            }
+            self.i += 1;
+            let mut s = String::new();
+            while self.i < self.b.len() && self.b[self.i] != b'"' {
+                if self.b[self.i] == b'\\' {
+                    self.i += 1;
+                    let esc = *self.b.get(self.i).ok_or("unterminated escape")?;
+                    match esc {
+                        b'"' | b'\\' | b'/' => s.push(esc as char),
+                        b'n' => s.push('\n'),
+                        b'r' => s.push('\r'),
+                        b't' => s.push('\t'),
+                        _ => s.push(esc as char),
+                    }
+                    self.i += 1;
+                } else {
+                    s.push(self.b[self.i] as char);
+                    self.i += 1;
+                }
+            }
+            if self.b.get(self.i) != Some(&b'"') {
+                return Err("unterminated string".into());
+            }
+            self.i += 1;
+            Ok(s)
+        }
+        fn val(&mut self) -> Result<JVal, String> {
+            self.ws();
+            let &c = self.b.get(self.i).ok_or("unexpected EOF")?;
+            match c {
+                b'{' => {
+                    self.i += 1;
+                    let mut m = Vec::new();
+                    loop {
+                        self.ws();
+                        if self.b.get(self.i) == Some(&b'}') {
+                            self.i += 1;
+                            return Ok(JVal::Obj(m));
+                        }
+                        let k = self.str()?;
+                        self.ws();
+                        if self.b.get(self.i) != Some(&b':') {
+                            return Err("expected ':'".into());
+                        }
+                        self.i += 1;
+                        let v = self.val()?;
+                        m.push((k, v));
+                        self.ws();
+                        if self.b.get(self.i) == Some(&b',') {
+                            self.i += 1;
+                        }
+                    }
+                }
+                b'[' => {
+                    self.i += 1;
+                    let mut a = Vec::new();
+                    loop {
+                        self.ws();
+                        if self.b.get(self.i) == Some(&b']') {
+                            self.i += 1;
+                            return Ok(JVal::Arr(a));
+                        }
+                        a.push(self.val()?);
+                        self.ws();
+                        if self.b.get(self.i) == Some(&b',') {
+                            self.i += 1;
+                        }
+                    }
+                }
+                b'"' => {
+                    let _ = self.str()?;
+                    Ok(JVal::Other)
+                }
+                b'-' | b'0'..=b'9' => {
+                    let start = self.i;
+                    while self.i < self.b.len()
+                        && matches!(self.b[self.i], b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9')
+                    {
+                        self.i += 1;
+                    }
+                    let s = std::str::from_utf8(&self.b[start..self.i]).map_err(|_| "bad utf8")?;
+                    let n = s.parse::<f64>().map_err(|_| format!("bad number {s}"))?;
+                    Ok(JVal::Num(n))
+                }
+                _ => {
+                    let start = self.i;
+                    while self.i < self.b.len() && self.b[self.i].is_ascii_alphabetic() {
+                        self.i += 1;
+                    }
+                    if self.i == start {
+                        return Err("unexpected token".into());
+                    }
+                    Ok(JVal::Other)
+                }
+            }
+        }
+    }
+    P { b: src.as_bytes(), i: 0 }.val()
+}
+
+/// Persistent local-salted Glicko-1 ratings store (`%APPDATA%\gdmelee\evalbar_ratings.json`).
+pub struct RatingsStore {
+    pub path: PathBuf,
+    pub salt: String,
+    pub players: BTreeMap<String, PlayerRating>,
+}
+
+impl RatingsStore {
+    pub fn load_or_init(path: &Path) -> Result<Self, String> {
+        let salt = load_or_create_salt(path)?;
+        let mut players = BTreeMap::new();
+        if path.is_file() {
+            let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let root = try_parse_json(&text)?;
+            let map_entries = root
+                .opt_obj()
+                .and_then(|m| m.iter().find(|(k, _)| k == "players").and_then(|(_, v)| v.opt_obj()))
+                .or_else(|| root.opt_obj())
+                .ok_or("ratings JSON root must be an object")?;
+            for (h, val) in map_entries {
+                if let Some(fields) = val.opt_obj() {
+                    let find_num = |name: &str| fields.iter().find(|(k, _)| k == name).and_then(|(_, v)| v.opt_num());
+                    if let (Some(r), Some(rd), Some(n), Some(last_day)) =
+                        (find_num("r"), find_num("rd"), find_num("n"), find_num("last_day"))
+                    {
+                        players.insert(
+                            h.clone(),
+                            PlayerRating {
+                                r,
+                                rd: rd.clamp(GLICKO_RD_MIN, GLICKO_RD0),
+                                n: n.max(0.0).round() as u32,
+                                last_day: last_day.round() as i64,
+                            },
+                        );
+                    }
+                }
+            }
+        }
+        Ok(Self { path: path.to_path_buf(), salt, players })
+    }
+
+    pub fn lookup_decayed(&self, hash: Option<&str>, day: i64) -> PlayerRating {
+        match hash.and_then(|h| self.players.get(h)) {
+            Some(&pr) => glicko_decay_rd(pr, day),
+            None => PlayerRating::default(),
+        }
+    }
+
+    pub fn save_atomic(&self) -> Result<(), String> {
+        use std::fmt::Write as _;
+        let mut s = String::with_capacity(32 + self.players.len() * 64);
+        s.push_str("{\"version\":1,\"players\":{");
+        for (idx, (h, pr)) in self.players.iter().enumerate() {
+            if idx > 0 {
+                s.push(',');
+            }
+            let _ = write!(
+                s,
+                "\"{h}\":{{\"r\":{:.6},\"rd\":{:.6},\"n\":{},\"last_day\":{}}}",
+                pr.r, pr.rd, pr.n, pr.last_day
+            );
+        }
+        s.push_str("}}");
+        write_atomic_bytes(&self.path, s.as_bytes())
+    }
+}
+
+/// Default ratings path (`%APPDATA%\gdmelee\evalbar_ratings.json` on Windows, `~/.config/gdmelee/evalbar_ratings.json` on Unix).
+pub fn default_ratings_path() -> PathBuf {
+    if let Ok(p) = std::env::var("MELEE_EVALBAR_RATINGS_FILE") {
+        let t = p.trim();
+        if !t.is_empty() {
+            return PathBuf::from(t);
+        }
+    }
+    if let Some(p) = crate::cfg::text("evalbar_ratings_file") {
+        return PathBuf::from(p);
+    }
+    #[cfg(windows)]
+    if let Ok(app) = std::env::var("APPDATA") {
+        if !app.is_empty() {
+            return PathBuf::from(app).join("gdmelee").join("evalbar_ratings.json");
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
+            if !xdg.is_empty() {
+                return PathBuf::from(xdg).join("gdmelee").join("evalbar_ratings.json");
+            }
+        }
+        if let Ok(home) = std::env::var("HOME") {
+            if !home.is_empty() {
+                return PathBuf::from(home).join(".config").join("gdmelee").join("evalbar_ratings.json");
+            }
+        }
+    }
+    PathBuf::from("evalbar_ratings.json")
 }
 
 /// Default local model path (`%APPDATA%\gdmelee\evalbar.bin` on Windows, `~/.config/gdmelee/evalbar.bin` on Unix).
@@ -416,28 +820,41 @@ pub fn default_model_path() -> PathBuf {
     PathBuf::from("evalbar.bin")
 }
 
-/// True if this launch is a Ranked match (eval bar is strictly forbidden in ranked).
-pub fn is_ranked(args: &[String]) -> bool {
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        if a == "--mm-mode" && it.next().is_some_and(|v| v.eq_ignore_ascii_case("ranked")) {
-            return true;
-        }
-        if a.eq_ignore_ascii_case("--mm-mode=ranked") || a.eq_ignore_ascii_case("--ranked") {
-            return true;
-        }
-    }
+/// True if the live environment currently indicates a Ranked match (`MODE_RANKED == 0`).
+pub fn is_ranked_now() -> bool {
     if std::env::var("MELEE_MM_MODE").is_ok_and(|v| v.trim().eq_ignore_ascii_case("ranked")) {
         return true;
     }
     if std::env::var("MELEE_RANKED").is_ok_and(|v| matches!(v.trim(), "1" | "true" | "on" | "yes")) {
         return true;
     }
+    if std::env::var("MELEE_SLIPPI_SET").is_ok_and(|v| v.trim_start().starts_with("0;")) {
+        return true;
+    }
     false
 }
 
+/// True if this launch is a Ranked match (eval bar is strictly forbidden in ranked).
+pub fn is_ranked(args: &[String]) -> bool {
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if (a == "--mm-mode" || a == "--slippi-mm-mode")
+            && it.next().is_some_and(|v| v.eq_ignore_ascii_case("ranked"))
+        {
+            return true;
+        }
+        if a.eq_ignore_ascii_case("--mm-mode=ranked")
+            || a.eq_ignore_ascii_case("--slippi-mm-mode=ranked")
+            || a.eq_ignore_ascii_case("--ranked")
+        {
+            return true;
+        }
+    }
+    is_ranked_now()
+}
+
 /// Strictly read-only snapshot of live 1v1 engine state (returns `None` for teams or != 2 fighters).
-fn capture_live_frame() -> Option<(FrameRaw, u8, u8)> {
+fn capture_live_frame() -> Option<(FrameRaw, u8, u8, u8)> {
     // SAFETY: read-only access to the engine's VS scene controller and active fighter entities.
     unsafe {
         let ctrl = &*core::ptr::addr_of!(melee_runtime::tu::gmvs_state::controller);
@@ -446,6 +863,7 @@ fn capture_live_frame() -> Option<(FrameRaw, u8, u8)> {
         }
         let stage = ctrl.start.stkind as i32;
         let frame = (ctrl.state.frame_count as i32 - 123).max(0);
+        let match_result = ctrl.state.match_result;
 
         let mut active: [(u8, PlayerRaw); 2] = [(0, PlayerRaw::default()); 2];
         let mut count = 0usize;
@@ -487,16 +905,76 @@ fn capture_live_frame() -> Option<(FrameRaw, u8, u8)> {
         if count != 2 {
             return None;
         }
-        Some((FrameRaw { frame, stage, p1: active[0].1, p2: active[1].1 }, active[0].0, active[1].0))
+        Some((FrameRaw { frame, stage, p1: active[0].1, p2: active[1].1 }, active[0].0, active[1].0, match_result))
     }
+}
+
+/// Determine `Some(1.0)` if P1 clearly won, `Some(0.0)` if P2 clearly won, or `None` for quits/no-contest/ties.
+pub fn determine_clear_winner(
+    last_frame: i32,
+    last_stocks: (i32, i32),
+    last_percent: (f32, f32),
+    last_match_result: u8,
+    saw_lras_or_quit: bool,
+) -> Option<f64> {
+    if saw_lras_or_quit || last_match_result == 7 || last_match_result == 8 || last_frame < 120 {
+        return None;
+    }
+    let (s1, s2) = last_stocks;
+    let (p1, p2) = last_percent;
+    match last_match_result {
+        // 2 = GAME! (KO), 3 = Sudden Death / tiebreak KO
+        2 | 3 => {
+            if s1 == 0 && s2 > 0 {
+                Some(0.0)
+            } else if s2 == 0 && s1 > 0 {
+                Some(1.0)
+            } else {
+                None
+            }
+        }
+        // 1 = TIME!
+        1 => {
+            if s1 != s2 {
+                Some(if s1 > s2 { 1.0 } else { 0.0 })
+            } else if (p1 - p2).abs() > 1e-3 {
+                Some(if p1 < p2 { 1.0 } else { 0.0 })
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+struct ActiveMatch {
+    ports: (u8, u8),
+    p1_hash: Option<String>,
+    p2_hash: Option<String>,
+    p1_pre: PlayerRating,
+    p2_pre: PlayerRating,
+    extra: [f32; MAX_NEXTRA],
+    day: i64,
+    last_frame: i32,
+    last_stocks: (i32, i32),
+    last_percent: (f32, f32),
+    last_match_result: u8,
+    saw_lras_or_quit: bool,
+    end_committed: bool,
 }
 
 /// Harness-owned live eval bar controller (never in a static or rollback snapshot).
 pub struct EvalBar {
     enabled: bool,
     ranked: bool,
+    show_ratings: bool,
+    allow_rating_write: bool,
+    override_codes: Option<[Option<String>; 4]>,
     model: Option<EvalModel>,
     load_tried: bool,
+    ratings: Option<RatingsStore>,
+    ratings_tried: bool,
+    active: Option<ActiveMatch>,
     view: Option<EvalBarView>,
     log_events: bool,
     prev_stocks: Option<(i32, i32)>,
@@ -511,7 +989,13 @@ impl EvalBar {
     pub fn from_args(args: &[String]) -> Self {
         let ranked = is_ranked(args);
         let want = args.iter().any(|a| a == "--evalbar") || crate::cfg::flag("evalbar", false);
-        Self::new(want, ranked)
+        let show_ratings = args.iter().any(|a| a == "--evalbar-show-ratings")
+            || std::env::var("MELEE_EVALBAR_SHOW_RATINGS")
+                .is_ok_and(|v| matches!(v.trim(), "1" | "true" | "on" | "yes"))
+            || crate::cfg::flag("evalbar_show_ratings", false);
+        let mut eb = Self::new(want, ranked);
+        eb.show_ratings = show_ratings && !ranked;
+        eb
     }
 
     pub fn new(want_enabled: bool, ranked: bool) -> Self {
@@ -523,8 +1007,14 @@ impl EvalBar {
         let mut eb = Self {
             enabled,
             ranked,
+            show_ratings: false,
+            allow_rating_write: true,
+            override_codes: None,
             model: None,
             load_tried: false,
+            ratings: None,
+            ratings_tried: false,
+            active: None,
             view: None,
             log_events,
             prev_stocks: None,
@@ -540,11 +1030,24 @@ impl EvalBar {
         eb
     }
 
+    /// True if `EvalBar` is enabled (used e.g. to decide whether to extract replay connect codes).
+    pub fn wants_codes(&self) -> bool {
+        self.enabled && !self.ranked
+    }
+
+    /// Provide per-port connect codes explicitly (e.g. from `.slp` replay metadata) and control file updates.
+    pub fn set_match_codes(&mut self, codes: [Option<String>; 4], allow_write: bool) {
+        self.override_codes = Some(codes);
+        self.allow_rating_write = allow_write;
+        self.active = None;
+    }
+
     /// Live toggle from the in-game settings overlay (refused in ranked).
     pub fn set_enabled(&mut self, on: bool) {
-        if self.ranked {
+        if self.ranked || is_ranked_now() {
             self.enabled = false;
             self.view = None;
+            self.active = None;
             return;
         }
         self.enabled = on;
@@ -552,9 +1055,19 @@ impl EvalBar {
             self.ensure_loaded();
         } else {
             self.view = None;
+            self.active = None;
             self.prev_stocks = None;
             self.prev_prob = None;
         }
+    }
+
+    /// Live toggle for showing player ratings + RD beneath the eval bar (off by default).
+    pub fn set_show_ratings(&mut self, on: bool) {
+        if self.ranked || is_ranked_now() {
+            self.show_ratings = false;
+            return;
+        }
+        self.show_ratings = on;
     }
 
     fn ensure_loaded(&mut self) {
@@ -574,28 +1087,192 @@ impl EvalBar {
         }
     }
 
-    /// Observe the current frame after an engine tick (strictly read-only; no-op when off/ranked/menus).
+    fn ensure_ratings(&mut self) -> Option<&RatingsStore> {
+        if !self.ratings_tried {
+            self.ratings_tried = true;
+            let path = default_ratings_path();
+            match RatingsStore::load_or_init(&path) {
+                Ok(store) => {
+                    eprintln!(
+                        "evalbar: loaded ratings store {} ({} players)",
+                        store.path.display(),
+                        store.players.len()
+                    );
+                    self.ratings = Some(store);
+                }
+                Err(e) => {
+                    eprintln!("evalbar: ratings store unavailable ({e}); using 1500 +-350");
+                }
+            }
+        }
+        self.ratings.as_ref()
+    }
+
+    fn port_code(&self, port: u8) -> Option<String> {
+        let p = port as usize;
+        if p >= 4 {
+            return None;
+        }
+        if let Some(ref ov) = self.override_codes {
+            return ov[p].clone().filter(|s| !s.trim().is_empty());
+        }
+        let raw = std::env::var("MELEE_SLIPPI_CONNECT_CODES").ok()?;
+        raw.split('\t').nth(p).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    }
+
+    fn begin_match(&mut self, p1_port: u8, p2_port: u8, fr: &FrameRaw, match_result: u8) {
+        let nextra = self.model.as_ref().map_or(0, |m| m.nextra);
+        let neutral = self.model.as_ref().map_or([0.0; MAX_NEXTRA], |m| m.neutral_extra);
+        let day = utc_day_ordinal_now();
+
+        let (p1_hash, p2_hash, p1_pre, p2_pre, extra) = if nextra == MAX_NEXTRA {
+            let c1 = self.port_code(p1_port);
+            let c2 = self.port_code(p2_port);
+            if let Some(store) = self.ensure_ratings() {
+                let h1 = c1.as_deref().and_then(|c| hash_connect_code(&store.salt, c));
+                let h2 = c2.as_deref().and_then(|c| hash_connect_code(&store.salt, c));
+                let r1 = store.lookup_decayed(h1.as_deref(), day);
+                let r2 = store.lookup_decayed(h2.as_deref(), day);
+                let ex = encode_glicko_extra(r1, r2);
+                (h1, h2, r1, r2, ex)
+            } else {
+                let d = PlayerRating::default();
+                (None, None, d, d, encode_glicko_extra(d, d))
+            }
+        } else {
+            let d = PlayerRating::default();
+            (None, None, d, d, neutral)
+        };
+
+        if self.log_events && nextra == MAX_NEXTRA {
+            eprintln!(
+                "evalbar: match ratings P1({:.0} +-{:.0}, n={}) vs P2({:.0} +-{:.0}, n={})",
+                p1_pre.r, p1_pre.rd, p1_pre.n, p2_pre.r, p2_pre.rd, p2_pre.n
+            );
+        }
+
+        self.active = Some(ActiveMatch {
+            ports: (p1_port, p2_port),
+            p1_hash,
+            p2_hash,
+            p1_pre,
+            p2_pre,
+            extra,
+            day,
+            last_frame: fr.frame,
+            last_stocks: (fr.p1.stocks, fr.p2.stocks),
+            last_percent: (fr.p1.percent, fr.p2.percent),
+            last_match_result: match_result,
+            saw_lras_or_quit: match_result == 7,
+            end_committed: false,
+        });
+    }
+
+    fn finalize_active_match(&mut self) {
+        let Some(mut act) = self.active.take() else {
+            return;
+        };
+        if act.end_committed || !self.allow_rating_write || self.ranked || is_ranked_now() {
+            return;
+        }
+        let nextra = self.model.as_ref().map_or(0, |m| m.nextra);
+        if nextra != MAX_NEXTRA {
+            return;
+        }
+        let (Some(h1), Some(h2)) = (act.p1_hash.as_deref(), act.p2_hash.as_deref()) else {
+            return;
+        };
+        if h1 == h2 {
+            return;
+        }
+        let Some(y1) = determine_clear_winner(
+            act.last_frame,
+            act.last_stocks,
+            act.last_percent,
+            act.last_match_result,
+            act.saw_lras_or_quit,
+        ) else {
+            return;
+        };
+
+        let path = default_ratings_path();
+        let mut store = match RatingsStore::load_or_init(&path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("evalbar: ratings update skipped ({e})");
+                return;
+            }
+        };
+        let cur1 = store.players.get(h1).copied().unwrap_or_default();
+        let cur2 = store.players.get(h2).copied().unwrap_or_default();
+        let (new1, new2) = glicko_update(cur1, cur2, y1, act.day);
+        store.players.insert(h1.to_string(), new1);
+        store.players.insert(h2.to_string(), new2);
+        match store.save_atomic() {
+            Ok(()) => {
+                act.end_committed = true;
+                if self.log_events {
+                    eprintln!(
+                        "evalbar: updated ratings P1({:.0} +-{:.0}, n={}) P2({:.0} +-{:.0}, n={})",
+                        new1.r, new1.rd, new1.n, new2.r, new2.rd, new2.n
+                    );
+                }
+                self.ratings = Some(store);
+                self.ratings_tried = true;
+            }
+            Err(e) => {
+                eprintln!("evalbar: failed saving ratings ({e})");
+            }
+        }
+    }
+
+    /// Observe the current frame after an engine tick (strictly read-only on sim state; no-op when off/ranked/menus).
     pub fn observe(&mut self, in_match: bool) {
-        if !self.enabled || self.ranked || !in_match {
+        if !self.enabled || self.ranked || is_ranked_now() || !in_match {
             self.view = None;
             if !in_match {
+                self.finalize_active_match();
                 self.prev_stocks = None;
                 self.prev_prob = None;
             }
             return;
         }
         self.ensure_loaded();
-        let Some(model) = self.model.as_ref() else {
+        let Some(nextra) = self.model.as_ref().map(|m| m.nextra) else {
             self.view = None;
             return;
         };
-        let Some((fr, p1_port, p2_port)) = capture_live_frame() else {
+        let Some((fr, p1_port, p2_port, match_result)) = capture_live_frame() else {
             self.view = None;
             return;
         };
 
+        let need_new = self
+            .active
+            .as_ref()
+            .is_none_or(|a| a.ports != (p1_port, p2_port));
+        if need_new {
+            self.finalize_active_match();
+            self.begin_match(p1_port, p2_port, &fr, match_result);
+        }
+
+        let (extra, p1_pre, p2_pre) = {
+            let act = self.active.as_mut().unwrap();
+            act.last_frame = fr.frame;
+            act.last_stocks = (fr.p1.stocks, fr.p2.stocks);
+            act.last_percent = (fr.p1.percent, fr.p2.percent);
+            if match_result != 0 {
+                act.last_match_result = match_result;
+            }
+            if match_result == 7 {
+                act.saw_lras_or_quit = true;
+            }
+            (act.extra, act.p1_pre, act.p2_pre)
+        };
+
+        let model = self.model.as_ref().unwrap();
         let t0 = Instant::now();
-        let (_, p1_prob) = model.eval_frame(&fr);
+        let (_, p1_prob) = model.eval_frame_with_extra(&fr, &extra);
         let elapsed_ns = t0.elapsed().as_nanos().min(u64::MAX as u128) as u64;
 
         self.frames += 1;
@@ -654,16 +1331,20 @@ impl EvalBar {
             p1_color: PORT_COLORS[(p1_port as usize).min(3)],
             p2_color: PORT_COLORS[(p2_port as usize).min(3)],
             show_pct: true,
+            show_ratings: self.show_ratings && nextra == MAX_NEXTRA,
+            p1_rating: (p1_pre.r.round() as i32, p1_pre.rd.round() as i32),
+            p2_rating: (p2_pre.r.round() as i32, p2_pre.rd.round() as i32),
         });
     }
 
     pub fn view(&self) -> Option<EvalBarView> {
-        if self.enabled && !self.ranked { self.view } else { None }
+        if self.enabled && !self.ranked && !is_ranked_now() { self.view } else { None }
     }
 }
 
 impl Drop for EvalBar {
     fn drop(&mut self) {
+        self.finalize_active_match();
         if self.frames > 0 {
             let mean_us = (self.total_ns as f64 / self.frames as f64) / 1e3;
             let max_us = self.max_ns as f64 / 1e3;
@@ -796,126 +1477,144 @@ mod tests {
         eb.set_enabled(true);
         assert!(eb.view().is_none());
         assert!(is_ranked(&["play".into(), "--mm-mode".into(), "ranked".into()]));
+        assert!(is_ranked(&["play".into(), "--slippi-mm-mode".into(), "ranked".into()]));
+        assert!(is_ranked(&["play".into(), "--slippi-mm-mode=ranked".into()]));
         assert!(!is_ranked(&["play".into(), "--mm-mode".into(), "unranked".into()]));
     }
 
-    // Minimal self-contained JSON value parser for the local golden test vector.
-    #[derive(Debug)]
-    enum JVal {
-        Num(f64),
-        Arr(Vec<JVal>),
-        Obj(Vec<(String, JVal)>),
-        Other,
+    #[test]
+    fn glicko_20_games_matches_python() {
+        let cases: [(&str, &str, f64, i64, f64, f64, f64, f64); 20] = [
+            ("P001#1", "P002#2", 1.0, 739676, 1662.21200261, 290.23050609, 1337.78799739, 290.23050609),
+            ("P003#3", "P004#4", 0.0, 739676, 1337.78799739, 290.23050609, 1662.21200261, 290.23050609),
+            ("P001#1", "P003#3", 1.0, 739677, 1720.18203352, 260.32084234, 1279.81796648, 260.32084234),
+            ("P002#2", "P004#4", 1.0, 739677, 1566.71680601, 260.32084234, 1433.28319399, 260.32084234),
+            ("P005#5", "P001#1", 0.0, 739680, 1399.49925988, 287.78746013, 1784.88994980, 236.70924135),
+            ("P005#5", "P002#2", 1.0, 739680, 1583.02098435, 247.11993084, 1414.49533003, 231.10107311),
+            ("P001#1", "P004#4", 1.0, 739685, 1822.27280301, 220.25710620, 1390.05193642, 238.24933618),
+            ("P003#3", "P002#2", 0.0, 739685, 1197.20853053, 225.98338159, 1482.45122468, 207.78094952),
+            ("P001#1", "P002#2", 1.0, 739695, 1855.54272111, 205.78270370, 1452.12366804, 195.84548044),
+            ("P004#4", "P005#5", 0.0, 739707, 1328.43025718, 215.08762974, 1648.47782349, 221.08657420),
+            ("P001#1", "P003#3", 0.0, 739707, 1672.03600128, 202.86949029, 1426.04816494, 222.60756936),
+            ("P002#2", "P005#5", 1.0, 739721, 1564.54200300, 182.71827917, 1507.72607988, 199.95976555),
+            ("P001#1", "P005#5", 1.0, 739721, 1723.93899009, 185.50448823, 1457.61019831, 182.52909376),
+            ("P003#3", "P004#4", 1.0, 739737, 1499.06092414, 199.72288891, 1259.46941639, 194.87703129),
+            ("P001#1", "P002#2", 1.0, 739737, 1769.66028570, 171.80506294, 1519.99067083, 169.74106859),
+            ("P001#1", "P004#4", 1.0, 739768, 1780.55833066, 170.67536645, 1246.31168554, 191.54390179),
+            ("P002#2", "P003#3", 0.0, 739768, 1455.19604071, 159.59454802, 1585.48003420, 180.37850290),
+            ("P005#5", "P003#3", 1.0, 739782, 1554.16834699, 172.04791531, 1495.37748023, 167.13810104),
+            ("P001#1", "P002#2", 0.0, 739798, 1663.11215547, 165.28930120, 1557.85653482, 155.94331274),
+            ("P004#4", "P001#1", 0.0, 739798, 1227.52265767, 185.84297904, 1677.52499371, 160.04025700),
+        ];
+        let mut map: BTreeMap<&str, PlayerRating> = BTreeMap::new();
+        let mut max_err = 0.0f64;
+        for (a, b, y, day, exp_ra, exp_rda, exp_rb, exp_rdb) in cases {
+            let pa = map.get(a).copied().unwrap_or_default();
+            let pb = map.get(b).copied().unwrap_or_default();
+            let (na, nb) = glicko_update(pa, pb, y, day);
+            for d in [
+                (na.r - exp_ra).abs(),
+                (na.rd - exp_rda).abs(),
+                (nb.r - exp_rb).abs(),
+                (nb.rd - exp_rdb).abs(),
+            ] {
+                if d > max_err {
+                    max_err = d;
+                }
+            }
+            map.insert(a, na);
+            map.insert(b, nb);
+        }
+        assert!(max_err < 1e-3, "Glicko-1 20-game max error {max_err} >= 1e-3");
+        assert!(max_err < 1e-6, "Glicko-1 20-game max error {max_err} >= 1e-6");
+        let p1 = map["P001#1"];
+        assert_eq!(p1.n, 11);
+        assert_eq!(p1.last_day, 739798);
     }
-    impl JVal {
-        fn num(&self) -> f64 {
-            match self {
-                JVal::Num(x) => *x,
-                _ => panic!("expected number"),
-            }
-        }
-        fn arr(&self) -> &[JVal] {
-            match self {
-                JVal::Arr(v) => v,
-                _ => panic!("expected array"),
-            }
-        }
-        fn get(&self, key: &str) -> &JVal {
-            match self {
-                JVal::Obj(m) => &m.iter().find(|(k, _)| k == key).unwrap_or_else(|| panic!("missing key {key}")).1,
-                _ => panic!("expected object"),
-            }
-        }
+
+    #[test]
+    fn rated_feature_encoding_and_mirror_order() {
+        let p1 = PlayerRating { r: 1700.0, rd: 70.0, n: 100, last_day: 739798 };
+        let p2 = PlayerRating { r: 1300.0, rd: 175.0, n: 10, last_day: 739790 };
+        let extra = encode_glicko_extra(p1, p2);
+        assert!((extra[0] - 0.5).abs() < 1e-6);
+        assert!((extra[1] + 0.5).abs() < 1e-6);
+        assert!((extra[2] - 0.2).abs() < 1e-6);
+        assert!((extra[3] - 0.5).abs() < 1e-6);
+        assert!((extra[4] - (101.0f64.ln() / 5.0) as f32).abs() < 1e-6);
+        assert!((extra[5] - (11.0f64.ln() / 5.0) as f32).abs() < 1e-6);
+
+        let f = FrameRaw::default();
+        let mut num = [0.0f32; MAX_NIN];
+        let mut cat = [0usize; 5];
+        encode_features(&f, MAX_NEXTRA, &extra, &mut num, &mut cat);
+        assert_eq!(&num[NNUM..NNUM + MAX_NEXTRA], &extra);
+
+        let mut m_num = [0.0f32; MAX_NIN];
+        let mut m_cat = [0usize; 5];
+        mirror_features(&num, &cat, MAX_NEXTRA, &mut m_num, &mut m_cat);
+        assert_eq!(m_num[NNUM], extra[1]);
+        assert_eq!(m_num[NNUM + 1], extra[0]);
+        assert_eq!(m_num[NNUM + 2], extra[3]);
+        assert_eq!(m_num[NNUM + 3], extra[2]);
+        assert_eq!(m_num[NNUM + 4], extra[5]);
+        assert_eq!(m_num[NNUM + 5], extra[4]);
     }
-    fn parse_json(src: &str) -> JVal {
-        struct P<'a> {
-            b: &'a [u8],
-            i: usize,
-        }
-        impl<'a> P<'a> {
-            fn ws(&mut self) {
-                while self.i < self.b.len() && self.b[self.i].is_ascii_whitespace() {
-                    self.i += 1;
-                }
-            }
-            fn str(&mut self) -> String {
-                assert_eq!(self.b[self.i], b'"');
-                self.i += 1;
-                let mut s = String::new();
-                while self.b[self.i] != b'"' {
-                    if self.b[self.i] == b'\\' {
-                        self.i += 1;
-                    }
-                    s.push(self.b[self.i] as char);
-                    self.i += 1;
-                }
-                self.i += 1;
-                s
-            }
-            fn val(&mut self) -> JVal {
-                self.ws();
-                match self.b[self.i] {
-                    b'{' => {
-                        self.i += 1;
-                        let mut m = Vec::new();
-                        loop {
-                            self.ws();
-                            if self.b[self.i] == b'}' {
-                                self.i += 1;
-                                return JVal::Obj(m);
-                            }
-                            let k = self.str();
-                            self.ws();
-                            assert_eq!(self.b[self.i], b':');
-                            self.i += 1;
-                            let v = self.val();
-                            m.push((k, v));
-                            self.ws();
-                            if self.b[self.i] == b',' {
-                                self.i += 1;
-                            }
-                        }
-                    }
-                    b'[' => {
-                        self.i += 1;
-                        let mut a = Vec::new();
-                        loop {
-                            self.ws();
-                            if self.b[self.i] == b']' {
-                                self.i += 1;
-                                return JVal::Arr(a);
-                            }
-                            a.push(self.val());
-                            self.ws();
-                            if self.b[self.i] == b',' {
-                                self.i += 1;
-                            }
-                        }
-                    }
-                    b'"' => {
-                        let _ = self.str();
-                        JVal::Other
-                    }
-                    b'-' | b'0'..=b'9' => {
-                        let start = self.i;
-                        while self.i < self.b.len()
-                            && matches!(self.b[self.i], b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9')
-                        {
-                            self.i += 1;
-                        }
-                        let s = std::str::from_utf8(&self.b[start..self.i]).unwrap();
-                        JVal::Num(s.parse::<f64>().unwrap())
-                    }
-                    _ => {
-                        while self.i < self.b.len() && self.b[self.i].is_ascii_alphabetic() {
-                            self.i += 1;
-                        }
-                        JVal::Other
-                    }
-                }
-            }
-        }
-        P { b: src.as_bytes(), i: 0 }.val()
+
+    #[test]
+    fn ratings_file_roundtrip_and_atomic_save() {
+        let dir = std::env::temp_dir().join(format!("evalbar_rt_{}_{}", std::process::id(), utc_day_ordinal_now()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("evalbar_ratings.json");
+
+        let mut store = RatingsStore::load_or_init(&path).expect("init store");
+        assert!(store.players.is_empty());
+        assert_eq!(store.salt.len(), 64);
+
+        let h1 = hash_connect_code(&store.salt, " ab\u{FF03}123 ").expect("hash1");
+        let h1_norm = hash_connect_code(&store.salt, "AB#123").expect("hash1_norm");
+        assert_eq!(h1, h1_norm);
+        assert_eq!(h1.len(), 16);
+        assert!(hash_connect_code(&store.salt, "   ").is_none());
+
+        let h2 = hash_connect_code(&store.salt, "CD#456").expect("hash2");
+        let (u1, u2) = glicko_update(PlayerRating::default(), PlayerRating::default(), 1.0, 739800);
+        store.players.insert(h1.clone(), u1);
+        store.players.insert(h2.clone(), u2);
+        store.save_atomic().expect("save atomic");
+
+        let json_txt = std::fs::read_to_string(&path).expect("read json");
+        let salt_txt = std::fs::read_to_string(dir.join("evalbar_salt.txt")).expect("read salt");
+        assert!(!json_txt.contains("AB#123") && !json_txt.contains("CD#456"));
+        assert!(!salt_txt.contains("AB#123") && !salt_txt.contains("CD#456"));
+
+        let reloaded = RatingsStore::load_or_init(&path).expect("reload store");
+        assert_eq!(reloaded.salt, store.salt);
+        assert_eq!(reloaded.players.len(), 2);
+        assert!((reloaded.players[&h1].r - u1.r).abs() < 1e-4);
+        assert!((reloaded.players[&h1].rd - u1.rd).abs() < 1e-4);
+        assert_eq!(reloaded.players[&h1].n, u1.n);
+        assert_eq!(reloaded.players[&h1].last_day, u1.last_day);
+        assert!((reloaded.players[&h2].r - u2.r).abs() < 1e-4);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn match_end_skips_quits_nocontest_and_ranked() {
+        // Clear KO wins
+        assert_eq!(determine_clear_winner(1000, (0, 2), (120.0, 30.0), 2, false), Some(0.0));
+        assert_eq!(determine_clear_winner(1000, (1, 0), (45.0, 140.0), 2, false), Some(1.0));
+        // TIME! by stocks then percent
+        assert_eq!(determine_clear_winner(28800, (3, 2), (80.0, 10.0), 1, false), Some(1.0));
+        assert_eq!(determine_clear_winner(28800, (2, 2), (40.0, 95.0), 1, false), Some(1.0));
+        assert_eq!(determine_clear_winner(28800, (2, 2), (50.0, 50.0), 1, false), None);
+        // Skips LRAS / no-contest / retry / too short / unfinished
+        assert_eq!(determine_clear_winner(1000, (0, 2), (0.0, 0.0), 7, false), None);
+        assert_eq!(determine_clear_winner(1000, (0, 2), (0.0, 0.0), 2, true), None);
+        assert_eq!(determine_clear_winner(1000, (0, 2), (0.0, 0.0), 8, false), None);
+        assert_eq!(determine_clear_winner(90, (0, 2), (0.0, 0.0), 2, false), None);
+        assert_eq!(determine_clear_winner(1000, (2, 2), (30.0, 40.0), 0, false), None);
     }
 
     fn parse_player(o: &JVal) -> PlayerRaw {
@@ -962,7 +1661,7 @@ mod tests {
 
         let model = EvalModel::load(&model_path).expect("load evalbar.bin");
         let text = std::fs::read_to_string(&golden_path).expect("read evalbar_golden.json");
-        let root = parse_json(&text);
+        let root = try_parse_json(&text).expect("parse golden JSON");
         let frames = root.get("frames").arr();
         assert_eq!(frames.len(), 200, "expected 200 golden frames");
 

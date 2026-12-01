@@ -1410,6 +1410,7 @@ impl RetailPlay {
                 "action:quit" => self.exit_req = Some(false),
                 "overlay" => self.hud_request = Some(on),
                 "evalbar" => self.evalbar.set_enabled(on),
+                "evalbar_show_ratings" => self.evalbar.set_show_ratings(on),
                 "vsync" | "fps_cap" | "interp" => {
                     let p = self.pacing.get_or_insert_with(Default::default);
                     match c.key.as_str() {

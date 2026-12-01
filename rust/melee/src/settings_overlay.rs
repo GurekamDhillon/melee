@@ -288,6 +288,7 @@ impl Overlay {
             toggle("lcancel_indicator", "L-cancel indicator", false, true, "Per player: L-cancel timing of the last landing (F5)."),
             toggle("no_screen_shake", "No screen shake", false, true, "The rendered camera only; the game's camera is untouched (F7)."),
             toggle("evalbar", "Win-prob eval bar", false, true, "Live win-probability bar at the screen edge (off in ranked)."),
+            toggle("evalbar_show_ratings", "Eval bar ratings", false, true, "Show each player's rating and uncertainty under the eval bar (rated model only)."),
         ];
         let game = vec![
             toggle("skip_intro", "Skip intro movie", false, false, "Boot straight to the title."),

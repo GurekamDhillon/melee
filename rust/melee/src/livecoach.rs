@@ -559,7 +559,7 @@ impl LiveCoach {
             }
             match self.brain.view() {
                 Some(v) if !self.logged_line => {
-                    eprintln!("livecoach: line: {}", v.as_str());
+                    eprintln!("livecoach: line at match frame {}: {}", self.frames, v.as_str());
                     self.logged_line = true;
                 }
                 None => self.logged_line = false,

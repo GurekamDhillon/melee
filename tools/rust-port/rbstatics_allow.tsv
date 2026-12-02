@@ -107,3 +107,4 @@ melee_core/src/heaptrace.rs	TABLE	MELEE_HEAP_LEAKS diagnostics only (goldens, ne
 melee_core/src/mvshadow.rs	ST	mvshadow feature only, off in every normal build
 melee_core/src/referee.rs	ST	referee feature only (offline DOL referee capture), off in every normal build
 melee_modes/src/tu/slippi_css.rs	SHOWN	the panel's drawn lines: game thread only (text_think on the select, never in a match); no host thread touches it
+melee_audio/src/sim.rs	thread_local NET	the rollback sound-start ledger: must outlive loads (the sound is not rolled back either); a fixed array, no heap; the only value the game sees is a repeated start's handle, the one its first run of that frame got

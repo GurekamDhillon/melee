@@ -232,7 +232,7 @@ struct Macro {
     ground_at: Option<u32>,
 }
 
-fn sgn(x: f32) -> i8 {
+fn dir_sign(x: f32) -> i8 {
     if x < 0.0 {
         -1
     } else {
@@ -243,8 +243,8 @@ fn sgn(x: f32) -> i8 {
 impl Macro {
     fn new(act: i32, me: Option<SimFighter>, opp: Option<SimFighter>) -> Self {
         let dir = match (me, opp) {
-            (Some(m), Some(o)) => sgn(o.x - m.x),
-            (Some(m), None) => sgn(m.facing),
+            (Some(m), Some(o)) => dir_sign(o.x - m.x),
+            (Some(m), None) => dir_sign(m.facing),
             _ => 1,
         };
         Macro { act, dir, started_air: me.is_some_and(|m| m.airborne), ..Default::default() }
@@ -255,7 +255,7 @@ impl Macro {
         let d = self.dir as i32;
         let st = |v: i32| v.clamp(-127, 127) as i8;
         let air = me.is_some_and(|m| m.airborne);
-        let face = me.map_or(d, |m| sgn(m.facing) as i32);
+        let face = me.map_or(d, |m| dir_sign(m.facing) as i32);
         if air && self.air_at.is_none() && rel > 0 {
             self.air_at = Some(rel);
         }

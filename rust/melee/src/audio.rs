@@ -50,6 +50,15 @@ pub struct Audio {
 impl Drop for Audio {
     fn drop(&mut self) {
         eprintln!("play: {}", self.summary());
+        // MELEE_AUDIO_CAPTURE_WAV=<file>: a headless run's capture written when the sound closes (a netplay run ends
+        // before `--audio-wav` is written; the rollback audio check, tools/rust-port/netplay/audio_clicks.py)
+        if let (Some(p), Some(c)) = (std::env::var_os("MELEE_AUDIO_CAPTURE_WAV"), self.capture.as_ref()) {
+            let p = p.to_string_lossy().into_owned();
+            match crate::write_wav(&p, c) {
+                Ok(()) => eprintln!("play: audio capture of {} sub-frames written to {p}", c.len() / 320),
+                Err(e) => eprintln!("play: {p}: {e}"),
+            }
+        }
     }
 }
 

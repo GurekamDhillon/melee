@@ -164,6 +164,168 @@ pub fn sound_obj_procs() {
 }
 
 static VCLOCK: Mutex<u32> = Mutex::new(0);
+// ------------------------------------------------------------------------------------------------ rollback
+
+/// Netplay rollback without doubled sounds (Slippi Dolphin's rule: the sound that played is never played again).
+///
+/// The sound is a host crate a snapshot load skips: it is not rolled back. A rollback's resimulated frames call the
+/// game's sound starts again, and before Dec 2026 each one started a second voice of a sound already playing (every
+/// rollback re-fired the window's SFX, ~70% of frames rolled back at 83 ms: the online crackle). Starts are now kept
+/// per game frame: a resimulated frame's start that the first run of that frame made too is answered with that run's
+/// handle and starts nothing; a start the corrected inputs add plays from then on (late, as Slippi's); a start of the
+/// rolled-back run that the resimulation does not repeat is keyed off at the next new frame.
+///
+/// Game thread only; a thread_local with a fixed table (no heap: it is written inside the game scope).
+#[derive(Clone, Copy)]
+struct NetStart {
+    frame: i32,
+    id: i32,
+    track: i32,
+    handle: i32,
+    tentative: bool,
+}
+
+const NET_STARTS: usize = 192;
+
+struct NetLedger {
+    on: bool,
+    cur: i32,
+    cur_resim: bool,
+    newest: i32,
+    starts: [Option<NetStart>; NET_STARTS],
+    next: usize,
+    /// resimulated starts answered from the ledger, starts made during a resimulation, mispredicted starts cut
+    pub deduped: u64,
+    pub late: u64,
+    pub cut: u64,
+    pub resim_frames: u64,
+    pub new_frames: u64,
+}
+
+thread_local! {
+    static NET: std::cell::RefCell<NetLedger> = const {
+        std::cell::RefCell::new(NetLedger { on: false, cur: 0, cur_resim: false, newest: i32::MIN, starts: [None; NET_STARTS], next: 0, deduped: 0, late: 0, cut: 0, resim_frames: 0, new_frames: 0 })
+    };
+}
+
+/// A rollback game is running (`dedupe`: answer resimulated starts from the ledger; false: count them only, the old
+/// behaviour). Off: every start plays, as offline.
+pub fn net_audio_on(on: bool, dedupe: bool) {
+    NET.with(|n| {
+        let mut n = n.borrow_mut();
+        if !on {
+            *n = NetLedger { on: false, cur: 0, cur_resim: false, newest: i32::MIN, starts: [None; NET_STARTS], next: 0, deduped: 0, late: 0, cut: 0, resim_frames: 0, new_frames: 0 };
+            return;
+        }
+        n.on = dedupe;
+        if n.newest == i32::MIN {
+            n.newest = i32::MIN + 1;
+        }
+    });
+}
+
+/// Before the game runs frame `f` (`resim`: a rollback's rerun of a frame that ran before).
+pub fn net_frame_begin(f: i32, resim: bool) {
+    let cut: Option<[i32; NET_STARTS]> = NET.with(|n| {
+        let mut n = n.borrow_mut();
+        if n.newest == i32::MIN {
+            return None;
+        }
+        if resim {
+            n.resim_frames += 1;
+        } else {
+            n.new_frames += 1;
+            if n.new_frames % 1200 == 0 {
+                eprintln!(
+                    "audio: rollback sound: {} new frames, {} resimulated; {} repeated starts {}, {} starts made in a resimulation, {} mispredicted starts cut",
+                    n.new_frames, n.resim_frames, n.deduped, if n.on { "skipped" } else { "PLAYED AGAIN (old)" }, n.late, n.cut
+                );
+            }
+        }
+        if f <= n.newest {
+            for e in n.starts.iter_mut().flatten() {
+                if e.frame >= f {
+                    e.tentative = true;
+                }
+            }
+        }
+        n.cur = f;
+        n.cur_resim = resim;
+        n.newest = n.newest.max(f);
+        if resim {
+            return None;
+        }
+        // a new frame: the resimulation is over; what it did not start again is cut
+        let mut out = [-1; NET_STARTS];
+        let mut k = 0;
+        let on = n.on;
+        let mut cut = 0;
+        for slot in n.starts.iter_mut() {
+            if slot.is_some_and(|e| e.tentative) {
+                if on {
+                    out[k] = slot.unwrap().handle;
+                    k += 1;
+                    cut += 1;
+                }
+                *slot = None;
+            }
+        }
+        n.cut += cut;
+        (k > 0).then_some(out)
+    });
+    if let Some(hs) = cut {
+        with(|s| {
+            for &h in hs.iter().filter(|&&h| h >= 0) {
+                s.audio_sfx_key_off(h);
+            }
+        });
+    }
+}
+
+/// A sound start (`lb_start`) during a rollback game: whether it repeats a start of the frame's first run, and (when
+/// deduplicating) that run's handle to answer with instead of starting a voice. Called with the sound held.
+pub(crate) fn net_start_repeat(id: i32, track: i32) -> (bool, Option<i32>) {
+    NET.with(|n| {
+        let mut n = n.borrow_mut();
+        if n.newest == i32::MIN {
+            return (false, None);
+        }
+        let cur = n.cur;
+        let on = n.on;
+        let hit = n.starts.iter_mut().flatten().find(|e| e.tentative && e.frame == cur && e.id == id && e.track == track).map(|e| {
+            e.tentative = false;
+            e.handle
+        });
+        match hit {
+            Some(h) => {
+                n.deduped += 1;
+                (true, on.then_some(h))
+            }
+            None => {
+                if n.cur_resim {
+                    n.late += 1;
+                }
+                (false, None)
+            }
+        }
+    })
+}
+
+/// Record a start made in the current frame (after [`net_start_repeat`] found none). Repeats counted in the old mode
+/// are not recorded again.
+pub(crate) fn net_start_made(id: i32, track: i32, handle: i32, repeat: bool) {
+    NET.with(|n| {
+        let mut n = n.borrow_mut();
+        if n.newest == i32::MIN || repeat {
+            return;
+        }
+        let i = n.next;
+        let cur = n.cur;
+        n.starts[i] = Some(NetStart { frame: cur, id, track, handle, tentative: false });
+        n.next = (i + 1) % NET_STARTS;
+    });
+}
+
 
 /// A deterministic DSP schedule for headless runs: 10 sub-frames per 3 video frames (5 ms
 /// against 1/60 s), no device. The C build paces AX by the device or the wall clock instead, so

@@ -17,3 +17,7 @@ and the release build `build/cargo/release/melee.exe`.
 - `play_pair.sh NAME LAG_MS LOSS_PCT [--headless] [play args]`: two `melee play --netplay` peers (windowed unless
   `--headless`, scripted pads `np_fight.txt` / `np_fight2.txt`), per-frame hash compare, the host's `.mrpl` replayed.
 - `idle.sh CMD...`: run a command at idle priority.
+- `audio_clicks.py`: the rollback audio check (doubled SFX). Run a `play --headless --netplay` pair with `--np-lag-ms 40`
+  and `MELEE_AUDIO_CAPTURE_WAV=<file>` per peer; `audio_clicks.py --log PEER.log` fails if resimulated frames started
+  their sounds again (`audio: rollback sound: ... PLAYED AGAIN`); `--compare BEFORE.wav AFTER.wav` against a run with
+  `MELEE_NP_OLD_RESIM_AUDIO=1` (the old behaviour).

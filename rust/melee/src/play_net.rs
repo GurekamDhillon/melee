@@ -152,6 +152,27 @@ fn old_black_frames() -> bool {
     *V.get_or_init(|| std::env::var("MELEE_NP_OLD_BLACK_FRAMES").is_ok_and(|v| v == "1"))
 }
 
+/// `MELEE_NP_OLD_RESIM_AUDIO=1`: a rollback's resimulated frames start their sounds again (every rollback doubled the
+/// window's SFX; before Dec 2026). Counted, for the before/after check (`audio: rollback sound:` lines).
+fn old_resim_audio() -> bool {
+    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *V.get_or_init(|| std::env::var("MELEE_NP_OLD_RESIM_AUDIO").is_ok_and(|v| v == "1"))
+}
+
+/// The sound's rollback ledger (`melee_audio::sim::net_frame_begin`) is on while a rollback game lives.
+pub struct NetAudio(());
+impl NetAudio {
+    fn on() -> Self {
+        melee_audio::sim::net_audio_on(true, !old_resim_audio());
+        NetAudio(())
+    }
+}
+impl Drop for NetAudio {
+    fn drop(&mut self) {
+        melee_audio::sim::net_audio_on(false, false);
+    }
+}
+
 pub struct ModesGame {
     pub e: Engine,
     base: RefCell<Option<Base>>,
@@ -176,6 +197,8 @@ pub struct ModesGame {
     pub lookahead_ring: Option<std::sync::Arc<crate::lookahead_worker::SpscRing<128>>>,
     pub lookahead_rb: Option<i32>,
     pub lookahead_ports: (u8, u8),
+    /// Resimulated frames do not start their sounds again (audio is never rolled back, as Slippi's).
+    _net_audio: NetAudio,
     /// This game takes rollback snapshots: while it lives, host threads leave the online select's state alone
     /// (`slippi_css::with_session`). Made in `new`, before the first snapshot. It is the LAST field on purpose: fields
     /// drop in declaration order, so on a plain drop it goes after `base` (the snapshots); `into_engine` drops the
@@ -271,7 +294,7 @@ impl ModesGame {
     pub fn new(e: Engine) -> Self {
         // the snapshot base is captured at the match's first frames: its copy buffers are made ahead (helper thread)
         melee_engine::snapshot::prewarm();
-        ModesGame { f0: e.frames, _live: melee_modes::tu::slippi_css::rollback_live(), e, base: RefCell::new(None), raw: None, held: None, detach: Detacher::default(), slippi: None, show_next: false, shown_resim: 0, hashed: Default::default(), lookahead_ring: None, lookahead_rb: None, lookahead_ports: (0, 1) }
+        ModesGame { f0: e.frames, _live: melee_modes::tu::slippi_css::rollback_live(), e, base: RefCell::new(None), raw: None, held: None, detach: Detacher::default(), slippi: None, show_next: false, shown_resim: 0, hashed: Default::default(), lookahead_ring: None, lookahead_rb: None, lookahead_ports: (0, 1), _net_audio: NetAudio::on() }
     }
     fn with_base<R>(&self, f: impl FnOnce(&Base) -> R) -> R {
         if self.base.borrow().is_none() {
@@ -487,6 +510,8 @@ impl RbGame for ModesGame {
         }
         // the define audio's start ledger (geno_host: real-time clips, keyed by start frame)
         melee_engine::geno_host::net_frame(self.frame() + 1, resim);
+        // the sound starts' ledger: a resimulated frame's repeats start nothing, a new frame cuts what was mispredicted
+        melee_audio::sim::net_frame_begin(self.frame() + 1, resim);
         // Slippi online: the pads TriggerSendInput section 11 mixes for this frame (as EngineGame::run_frame)
         if let (Some(sl), Some(st)) = (self.slippi.as_ref(), melee_core::slippi_online::state()) {
             let bits = sl.bits.get(&(self.frame() + 1)).copied().unwrap_or([0; 4]);

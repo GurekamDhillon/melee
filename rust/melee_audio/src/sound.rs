@@ -1138,7 +1138,14 @@ impl Sound {
     pub fn lb_start(&mut self, id: i32, vol: i32, pan: i32, track: i32, channel: i32) -> i32 {
         let vol = vol.wrapping_mul(2).clamp(0, 0xFF);
         let pan = pan.wrapping_mul(2).clamp(0, 0xFF);
-        self.audio_sfx_start_param(id, vol as u8, pan as u8, track, channel)
+        // netplay: a rollback's rerun of a start that already played answers with its handle (sim::net_frame_begin)
+        let (repeat, answer) = crate::sim::net_start_repeat(id, track);
+        if let Some(h) = answer {
+            return h;
+        }
+        let h = self.audio_sfx_start_param(id, vol as u8, pan as u8, track, channel);
+        crate::sim::net_start_made(id, track, h, repeat);
+        h
     }
 
     /// lbAudioAx_800237A8(id, vol, pan). (The m-ex id range of TARGET_PC goes through the same

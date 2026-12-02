@@ -69,6 +69,13 @@ pub fn actionable(f: SimFighter) -> bool {
     if matches!(m, 75..=91 | 181 | 183..=198 | 205 | 239..=243) && !f.allow_interrupt {
         return false;
     }
+    if m >= 341 && !f.allow_interrupt {
+        // Keep Fox/Falco Shine cancelable wait/loop states actionable; treat other committed specials as non-actionable.
+        let is_spacie_shine = (f.char_id == 1 || f.char_id == 22) && matches!(m, 360..=369);
+        if !is_spacie_shine {
+            return false;
+        }
+    }
     !(f.attacking && !f.allow_interrupt)
 }
 
@@ -368,7 +375,7 @@ impl ActionMacro {
         };
 
         // Helper: if started grounded/shield, press Y for 1f (or jumpsquat for full-hop), then run closure once airborne.
-        let mut jump_then = |p: &mut PADStatus, f: &mut dyn FnMut(&mut PADStatus, u32)| {
+        let jump_then = |p: &mut PADStatus, f: &mut dyn FnMut(&mut PADStatus, u32)| {
             if self.started_air {
                 f(p, rel);
             } else if let Some(a) = self.air_at {

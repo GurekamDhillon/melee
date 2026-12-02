@@ -140,6 +140,25 @@ if [ "$engine" = tu ] && [ -z "$only" ] && [ "${SIM_ISOLATION:-1}" = 1 ]; then
     echo "ok   sim isolation policy+ensemble: skipped (no local behavior.bin)"
   fi
 fi
+# live look-ahead (M3, lookahead-m3-brief.md task 5): with the sim-worker attached the live match must stay
+# byte-identical (golden rows, depth-7 synctest with snapshot and hash checks), the worker must mirror it (hash_bad=0),
+# killing the worker mid-match must not stall the game, and ranked must never start one. Only an exe built with
+# --features private-lookahead has the worker; others skip. LOOKAHEAD_CHECK=0 skips it.
+if [ "$engine" = tu ] && [ -z "$only" ] && [ "${LOOKAHEAD_CHECK:-1}" = 1 ]; then
+  if grep -aq 'sim-worker: requires a build with' "$exe"; then
+    echo "ok   look-ahead: skipped (exe built without private-lookahead)"
+  else
+    pre_fd=$(awk -F'	' '$1=="pad_falcon_fox_fd"{print $2}' tools/rust-port/engine/pre_draws.tsv 2>/dev/null)
+    MELEE_LOOKAHEAD=1 MELEE_ENGINE_PRE_DRAWS="${pre_fd:-0}" "$exe" golden --engine tu --iso "$GW_ISO_VANILLA" --scenario pad_falcon_fox_fd --frames 3601 --out "$tmp/la_fd.csv" >"$tmp/la_golden.log" 2>&1 || true
+    [ -f "$tmp/la_fd.csv" ] || : > "$tmp/la_fd.csv"
+    if cmp -s "$tmp/pad_falcon_fox_fd.csv" "$tmp/la_fd.csv" && grep -q 'sim-worker summary: .* hash_bad=0 updates=[1-9]' "$tmp/la_golden.log"; then echo "ok   look-ahead golden: rows byte-identical to the run without, $(grep -o 'hash_ok=[0-9]* hash_bad=0 updates=[0-9]*' "$tmp/la_golden.log")"; else echo "FAIL look-ahead golden (see $tmp/la_golden.log)"; fail=1; fi
+    if MELEE_LOOKAHEAD=1 MELEE_SNAP_CHECK=1 MELEE_HASH_VERIFY=1 "$exe" synctest --engine tu --depth 7 --frames 600 --golden docs/rust-port/golden/pad_falcon_fox_fd.csv >"$tmp/la_synctest.log" 2>&1 && grep -q 'sim-worker summary: .* hash_bad=0 updates=[1-9]' "$tmp/la_synctest.log"; then echo "ok   look-ahead synctest: $(grep 'melee: engine synctest' "$tmp/la_synctest.log" | cut -c8-), worker $(grep -o 'rb=[0-9]* hash_ok=[0-9]* hash_bad=0' "$tmp/la_synctest.log")"; else echo "FAIL look-ahead synctest (see $tmp/la_synctest.log)"; fail=1; fi
+    t0=$(date +%s)
+    if MELEE_LOOKAHEAD=1 MELEE_LOOKAHEAD_KILL_AT=300 MELEE_SNAP_CHECK=1 MELEE_HASH_VERIFY=1 "$exe" synctest --engine tu --depth 7 --frames 600 --golden docs/rust-port/golden/pad_falcon_fox_fd.csv >"$tmp/la_kill.log" 2>&1 && grep -q 'killing sim-worker' "$tmp/la_kill.log"; then echo "ok   look-ahead kill: worker killed at frame 300, synctest finished in $(( $(date +%s) - t0 )) s"; else echo "FAIL look-ahead kill (see $tmp/la_kill.log)"; fail=1; fi
+    MELEE_LOOKAHEAD=1 MELEE_MM_MODE=ranked "$exe" golden --engine tu --iso "$GW_ISO_VANILLA" --scenario pad_falcon_fox_fd --frames 120 --out "$tmp/la_ranked.csv" >"$tmp/la_ranked.log" 2>&1 || true
+    if grep -q 'never allowed in ranked' "$tmp/la_ranked.log" && ! grep -q 'started sim-worker' "$tmp/la_ranked.log"; then echo "ok   look-ahead ranked: refused, no worker"; else echo "FAIL look-ahead ranked (see $tmp/la_ranked.log)"; fail=1; fi
+  fi
+fi
 # sfx parity on the live play path (tools/rust-port/sfx/sfx_check.sh): no sound requested without a voice or its bank
 if [ "$engine" = tu ] && [ -z "$only" ]; then
   if EXE="$exe" OUT="$tmp/sfx" bash tools/rust-port/sfx/sfx_check.sh >"$tmp/sfx.log" 2>&1; then echo "ok   sfx: $(grep '^ok' "$tmp/sfx.log" | wc -l) checks (see sfx_check.sh)"; else echo "FAIL sfx (see $tmp/sfx.log)"; grep '^FAIL' "$tmp/sfx.log"; fail=1; fi

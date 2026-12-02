@@ -828,10 +828,21 @@ impl RetailPlay {
                 }
                 if matches!(nd.phase, NetPhase::PreMatch) && !nd.lab {
                     nd.begin_match(self.e.take().unwrap());
+                    if let NetPhase::InMatch(g) = &mut nd.phase {
+                        if let Some(ring) = self.evalbar.threatzones.lookahead_ring() {
+                            g.lookahead_ports = self.evalbar.threatzones.resolve_ports_now().unwrap_or((0, 1));
+                            g.lookahead_ring = Some(ring);
+                        }
+                    }
                     return self.step(four);
                 }
             } else if let Some(ps) = self.sync.as_mut() {
-                ps.g = Some(Box::new(ModesGame::new(self.e.take().unwrap())));
+                let mut g = ModesGame::new(self.e.take().unwrap());
+                if let Some(ring) = self.evalbar.threatzones.lookahead_ring() {
+                    g.lookahead_ports = self.evalbar.threatzones.resolve_ports_now().unwrap_or((0, 1));
+                    g.lookahead_ring = Some(ring);
+                }
+                ps.g = Some(Box::new(g));
                 return self.step(four);
             } else if self.hosted && self.feed.is_none() {
                 self.hosted_g = Some(Hosted { g: Box::new(ModesGame::new(self.e.take().unwrap())), keep: Default::default(), inputs: Default::default(), logged: 0 });
@@ -1054,7 +1065,28 @@ impl RetailPlay {
         // MELEE_BOOT_TIMES' slow-tick line counts the tick's page faults (one system call a tick, only then)
         static BOOT_TIMES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         let flt0 = if *BOOT_TIMES.get_or_init(|| std::env::var_os("MELEE_BOOT_TIMES").is_some()) { melee_engine::archive::page_faults() as u64 } else { 0 };
+        let la_pre_seed = if self.evalbar.threatzones.lookahead_active() {
+            crate::lookahead_worker::current_logic_seed()
+        } else {
+            0
+        };
+        let la_was_vs = matches!(self.cur.1, 2 | 3);
         let entered = if lab_hold { false } else { let _zh = melee_core::frameprof::SlowSpan::new(melee_core::frameprof::Kind::Note, 2000, "tick: step"); self.step(four) };
+        if la_was_vs && !lab_hold && self.net.is_none() && self.sync.is_none() && self.hosted_g.is_none() && self.lab.is_none() {
+            if let Some((e, (lp, op))) = self.engine().zip(self.evalbar.threatzones.resolve_ports_now()) {
+                if !e.ended && e.mode_scene().1 == crate::play_net::SCENE_VS && self.evalbar.threatzones.lookahead_active() {
+                    let f_idx = e.frames as i32 - 1;
+                    let nh = e.neutral_row()[0];
+                    let flags = crate::lookahead_worker::MSG_HAS_SEED
+                        | crate::lookahead_worker::WorkerFrameMsg::pack_ports(lp, op);
+                    self.evalbar.threatzones.push_lookahead_frame(
+                        crate::lookahead_worker::WorkerFrameMsg::from_pads(
+                            f_idx, -1, nh, la_pre_seed, flags, &four,
+                        ),
+                    );
+                }
+            }
+        }
         self.scene_tick = entered && !self.headless;
         tick_log(self.tick_no, self.engine().map_or(0, |e| e.frames as u64), self.cur, &four);
         melee_engine::asset::scene_prefetch(self.cur.1 as i32);
@@ -1268,6 +1300,29 @@ impl RetailPlay {
                 log(&format!("tick {}: event {}", self.tick_no, unsafe { (*melee_modes::tu::gmmain_lib::gmMainLib_804D3EE0).vs.unk_530.unk_535 }));
             }
             self.arm = now.1 == crate::play_net::SCENE_VS;
+            if now.1 == crate::play_net::SCENE_VS && !la_was_vs && self.evalbar.threatzones.lookahead_active() {
+                let (lp, op) = self.evalbar.threatzones.resolve_ports_now().unwrap_or((0, 1));
+                let init_seed = crate::lookahead_worker::invert_hsd_rand(la_pre_seed);
+                let pd = if self.audio_on { 1 } else { 0 };
+                if let Some(spec) = crate::lookahead_worker::MatchBootSpec::from_live_vs(self.iso.clone(), init_seed, pd, lp, op) {
+                    if self.evalbar.threatzones.ensure_lookahead_started(&spec).is_some() {
+                        let f_idx = if self.net.is_some() || self.sync.is_some() {
+                            melee_net::session::FIRST - 1
+                        } else {
+                            0
+                        };
+                        let nh = self.engine().map_or(0, |en| en.neutral_row()[0]);
+                        let flags = crate::lookahead_worker::WorkerFrameMsg::pack_ports(lp, op);
+                        self.evalbar.threatzones.push_lookahead_frame(
+                            crate::lookahead_worker::WorkerFrameMsg::from_pads(
+                                f_idx, -1, nh, 0, flags, &four,
+                            ),
+                        );
+                    }
+                }
+            } else if prev.1 == crate::play_net::SCENE_VS && now.1 != crate::play_net::SCENE_VS {
+                self.evalbar.threatzones.stop_lookahead_detached();
+            }
             // the Envoy run disarms on the way back to the main menu (envoy-redesign.md 1.3); VS from there is retail
             if now.0 == melee_types::GM_MENU as u8 && prev.0 != melee_types::GM_MENU as u8 {
                 unsafe {
@@ -1430,6 +1485,7 @@ impl RetailPlay {
                 "evalbar_show_ratings" => self.evalbar.set_show_ratings(on),
                 "results_moments" => self.evalbar.results_moments.set_enabled(on),
                 "threatzones" => self.evalbar.threatzones.set_enabled(on),
+                "lookahead" => self.evalbar.threatzones.set_lookahead_enabled(on),
                 "vsync" | "fps_cap" | "interp" => {
                     let p = self.pacing.get_or_insert_with(Default::default);
                     match c.key.as_str() {

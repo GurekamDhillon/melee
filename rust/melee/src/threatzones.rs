@@ -153,6 +153,10 @@ impl Default for SmoothedZone {
 pub struct ThreatZones {
     enabled: bool,
     ranked: bool,
+    lookahead_enabled: bool,
+    lookahead_unrated: bool,
+    lookahead_params: crate::lookahead_worker::LookaheadParams,
+    lookahead_draw_branches: usize,
     in_match: bool,
     log: bool,
     player_code: Option<String>,
@@ -161,12 +165,25 @@ pub struct ThreatZones {
     ray_dir: [(f32, f32); RAYS],
     cache: Vec<FighterMoveTable>,
     zones: [SmoothedZone; 2],
+    future_valid: bool,
+    future_cx: f32,
+    future_cy: f32,
+    future_fade: f32,
+    future_port: u8,
+    future_far: [f32; RAYS],
+    future_near: [f32; RAYS],
+    future_prob: [f32; RAYS],
+    #[cfg(feature = "private-lookahead")]
+    lookahead: Option<crate::lookahead_worker::LookaheadClient>,
     build_verts: Vec<WorldVert>,
     upload_frame: WorldOverlayFrame,
     frames: u64,
     obs_ticks: u64,
     total_ns: u64,
     max_ns: u64,
+    future_frames: u64,
+    future_total_ns: u64,
+    future_max_ns: u64,
     peak_verts: usize,
     spot_checked: u64,
     logged_ticks: u8,
@@ -186,6 +203,19 @@ impl ThreatZones {
             .and_then(|i| args.get(i + 1))
             .filter(|c| c.contains('#'))
             .cloned();
+        let env_la = std::env::var("MELEE_LOOKAHEAD")
+            .is_ok_and(|v| matches!(v.trim(), "1" | "true" | "on" | "yes"));
+        let want_la = env_la
+            || args.iter().any(|a| a == "--lookahead")
+            || crate::cfg::flag("lookahead", false);
+        if want_la {
+            let (ok, why) = crate::lookahead_worker::lookahead_allowed(args, tz.lookahead_unrated);
+            if ok {
+                tz.lookahead_enabled = true;
+            } else if let Some(msg) = why {
+                eprintln!("lookahead: {msg}");
+            }
+        }
         tz
     }
 
@@ -202,6 +232,11 @@ impl ThreatZones {
             .and_then(|s| s.trim().parse::<u8>().ok())
             .filter(|&p| (1..=4).contains(&p))
             .map(|p| p - 1);
+        let lookahead_params = crate::lookahead_worker::LookaheadParams::from_env();
+        let lookahead_draw_branches = std::env::var("MELEE_LOOKAHEAD_DRAW_BRANCHES")
+            .ok()
+            .and_then(|v| v.trim().parse::<usize>().ok())
+            .map_or(3, |n| n.clamp(1, crate::lookahead_worker::MAX_FUTURE_BRANCHES));
         let mut ray_dir = [(1.0f32, 0.0f32); RAYS];
         for (i, d) in ray_dir.iter_mut().enumerate() {
             let theta = (i as f32) * (std::f32::consts::TAU / RAYS as f32);
@@ -210,6 +245,10 @@ impl ThreatZones {
         Self {
             enabled,
             ranked,
+            lookahead_enabled: false,
+            lookahead_unrated: lookahead_params.unrated_opt_in,
+            lookahead_params,
+            lookahead_draw_branches,
             in_match: false,
             log,
             player_code: None,
@@ -218,6 +257,16 @@ impl ThreatZones {
             ray_dir,
             cache: Vec::new(),
             zones: [SmoothedZone::default(); 2],
+            future_valid: false,
+            future_cx: 0.0,
+            future_cy: 0.0,
+            future_fade: 0.0,
+            future_port: 1,
+            future_far: [0.0; RAYS],
+            future_near: [0.0; RAYS],
+            future_prob: [0.0; RAYS],
+            #[cfg(feature = "private-lookahead")]
+            lookahead: None,
             build_verts: Vec::with_capacity(INITIAL_VERT_CAP),
             upload_frame: WorldOverlayFrame {
                 cam: None,
@@ -227,6 +276,9 @@ impl ThreatZones {
             obs_ticks: 0,
             total_ns: 0,
             max_ns: 0,
+            future_frames: 0,
+            future_total_ns: 0,
+            future_max_ns: 0,
             peak_verts: 0,
             spot_checked: 0,
             logged_ticks: 0,
@@ -237,8 +289,21 @@ impl ThreatZones {
         self.enabled && !self.ranked
     }
 
+    pub fn is_lookahead_enabled(&self) -> bool {
+        self.lookahead_active()
+    }
+
+    #[inline]
+    pub fn lookahead_active(&self) -> bool {
+        crate::lookahead_worker::lookahead_feature_enabled()
+            && self.lookahead_enabled
+            && !self.ranked
+            && !crate::evalbar::is_ranked_now()
+            && (!crate::lookahead_worker::is_unrated_now() || self.lookahead_unrated)
+    }
+
     pub fn wants_codes(&self) -> bool {
-        self.is_enabled() && self.player_code.is_some()
+        (self.is_enabled() || self.lookahead_active()) && self.player_code.is_some()
     }
 
     pub fn set_codes(&mut self, codes: [Option<String>; 4]) {
@@ -247,7 +312,7 @@ impl ThreatZones {
 
     #[inline]
     pub fn active(&self) -> bool {
-        self.enabled && !self.ranked && !crate::evalbar::is_ranked_now()
+        (self.enabled || self.lookahead_active()) && !self.ranked && !crate::evalbar::is_ranked_now()
     }
 
     /// Live toggle from Settings -> OVERLAYS (refused in ranked).
@@ -259,10 +324,35 @@ impl ThreatZones {
             return;
         }
         self.enabled = on;
-        if !on {
+        if !on && !self.lookahead_active() {
             self.in_match = false;
             self.reset_state();
         }
+    }
+
+    /// Live toggle for future look-ahead from Settings -> OVERLAYS (refused in ranked/feature-off).
+    pub fn set_lookahead_enabled(&mut self, on: bool) {
+        if !crate::lookahead_worker::lookahead_feature_enabled()
+            || self.ranked
+            || crate::evalbar::is_ranked_now()
+            || (crate::lookahead_worker::is_unrated_now() && !self.lookahead_unrated)
+        {
+            self.lookahead_enabled = false;
+            self.stop_lookahead_detached();
+            return;
+        }
+        self.lookahead_enabled = on;
+        if !on {
+            self.stop_lookahead_detached();
+        }
+    }
+
+    fn reset_future_state(&mut self) {
+        self.future_valid = false;
+        self.future_fade = 0.0;
+        self.future_far = [0.0; RAYS];
+        self.future_near = [0.0; RAYS];
+        self.future_prob = [0.0; RAYS];
     }
 
     fn reset_state(&mut self) {
@@ -270,6 +360,85 @@ impl ThreatZones {
         self.upload_frame.cam = None;
         self.upload_frame.verts.clear();
         self.zones = [SmoothedZone::default(); 2];
+        self.reset_future_state();
+    }
+
+    #[cfg(feature = "private-lookahead")]
+    pub fn ensure_lookahead_started(
+        &mut self,
+        spec: &crate::lookahead_worker::MatchBootSpec,
+    ) -> Option<std::sync::Arc<crate::lookahead_worker::SpscRing<128>>> {
+        if !self.lookahead_active() {
+            return None;
+        }
+        if let Some(ref c) = self.lookahead {
+            return Some(c.ring_arc());
+        }
+        match crate::lookahead_worker::LookaheadClient::start(spec, self.lookahead_params) {
+            Ok(c) => {
+                let r = c.ring_arc();
+                self.lookahead = Some(c);
+                Some(r)
+            }
+            Err(e) => {
+                eprintln!("lookahead: {e}");
+                None
+            }
+        }
+    }
+
+    #[cfg(not(feature = "private-lookahead"))]
+    pub fn ensure_lookahead_started(
+        &mut self,
+        _spec: &crate::lookahead_worker::MatchBootSpec,
+    ) -> Option<std::sync::Arc<crate::lookahead_worker::SpscRing<128>>> {
+        None
+    }
+
+    #[cfg(feature = "private-lookahead")]
+    #[inline]
+    pub fn push_lookahead_frame(&mut self, msg: crate::lookahead_worker::WorkerFrameMsg) {
+        if let Some(ref mut c) = self.lookahead {
+            c.push_frame(msg);
+        }
+    }
+
+    #[cfg(not(feature = "private-lookahead"))]
+    #[inline]
+    pub fn push_lookahead_frame(&mut self, _msg: crate::lookahead_worker::WorkerFrameMsg) {}
+
+    /// A match ended in the game: the worker ends on a reaper thread, the game thread never waits for it.
+    pub fn stop_lookahead_detached(&mut self) {
+        #[cfg(feature = "private-lookahead")]
+        if let Some(mut c) = self.lookahead.take() {
+            c.shutdown_detached();
+        }
+        self.reset_future_state();
+    }
+
+    pub fn stop_lookahead(&mut self) {
+        #[cfg(feature = "private-lookahead")]
+        if let Some(mut c) = self.lookahead.take() {
+            c.shutdown();
+        }
+        self.reset_future_state();
+    }
+
+    #[cfg(feature = "private-lookahead")]
+    pub fn lookahead_ring(&self) -> Option<std::sync::Arc<crate::lookahead_worker::SpscRing<128>>> {
+        self.lookahead.as_ref().map(|c| c.ring_arc())
+    }
+
+    #[cfg(not(feature = "private-lookahead"))]
+    pub fn lookahead_ring(&self) -> Option<std::sync::Arc<crate::lookahead_worker::SpscRing<128>>> {
+        None
+    }
+
+    /// Resolve `(local_port, opp_port)` for a live 1v1 match using the same policy as `ThreatZones::observe`.
+    pub fn resolve_ports_now(&self) -> Option<(u8, u8)> {
+        let snaps = unsafe { capture_live_snaps() }?.1;
+        let li = self.pick_local_idx(&snaps);
+        Some((snaps[li].port, snaps[1 - li].port))
     }
 
     fn port_code(&self, port: u8) -> Option<String> {
@@ -314,6 +483,7 @@ impl ThreatZones {
             self.build_verts.clear();
             if !in_match {
                 self.zones = [SmoothedZone::default(); 2];
+                self.stop_lookahead_detached();
             }
             return;
         }
@@ -326,6 +496,7 @@ impl ThreatZones {
 
         let Some((match_frame, snaps)) = (unsafe { capture_live_snaps() }) else {
             self.zones = [SmoothedZone::default(); 2];
+            self.future_fade = (self.future_fade - 0.12).max(0.0);
             return;
         };
 
@@ -334,12 +505,15 @@ impl ThreatZones {
         let opp = &snaps[opp_idx];
         let me = &snaps[local_idx];
 
-        // Ensure move tables are cached once per fighter kind/scale (never per-frame work after first frame).
-        let opp_table_idx = self.ensure_move_table(opp);
-        let me_table_idx = self.ensure_move_table(me);
+        // Ensure move tables are cached once per fighter kind/scale (only needed when static threat zones are enabled).
+        let (opp_table_idx, me_table_idx) = if self.enabled {
+            (self.ensure_move_table(opp), self.ensure_move_table(me))
+        } else {
+            (0, 0)
+        };
 
         // Optional diagnostic spot-check comparing live active hitboxes vs extracted FK hitboxes.
-        if self.log && (opp.active_len > 0 || me.active_len > 0) {
+        if self.enabled && self.log && (opp.active_len > 0 || me.active_len > 0) {
             self.maybe_spot_check(opp, opp_table_idx, match_frame);
             self.maybe_spot_check(me, me_table_idx, match_frame);
             if self.logged_ticks < 24 {
@@ -375,27 +549,60 @@ impl ThreatZones {
         }
 
         // Update smoothed polar envelopes.
-        update_fighter_zone(
-            &mut self.zones[1],
-            opp,
-            &self.cache[opp_table_idx],
-            &self.ray_dir,
-        );
-        update_fighter_zone(
-            &mut self.zones[0],
-            me,
-            &self.cache[me_table_idx],
-            &self.ray_dir,
-        );
+        if self.enabled {
+            update_fighter_zone(
+                &mut self.zones[1],
+                opp,
+                &self.cache[opp_table_idx],
+                &self.ray_dir,
+            );
+            update_fighter_zone(
+                &mut self.zones[0],
+                me,
+                &self.cache[me_table_idx],
+                &self.ray_dir,
+            );
+        }
 
-        // Layer order (back-to-front within our overlay):
-        // 1. Opponent soft threat region (outer soft fill + fast core + subtle rim).
-        // 2. Player's own reach outline (faint ribbon + subtle halo, no heavy fill).
-        // 3. Opponent live active `fp.x914` hitbox outlines on top for instant clarity.
-        if self.zones[1].fade > 0.02 {
+        // Update future look-ahead polar envelopes (lock-free triple-buffer poll, zero allocation).
+        if self.lookahead_active() {
+            let ft0 = Instant::now();
+            self.update_future_zone(match_frame, opp);
+            let fns = ft0.elapsed().as_nanos().min(u64::MAX as u128) as u64;
+            self.future_frames += 1;
+            self.future_total_ns = self.future_total_ns.saturating_add(fns);
+            if fns > self.future_max_ns {
+                self.future_max_ns = fns;
+            }
+        } else {
+            self.future_fade = (self.future_fade - 0.12).max(0.0);
+            if self.future_fade == 0.0 {
+                self.future_valid = false;
+            }
+        }
+
+        // Layer order (back-to-front within our overlay, strictly behind Melee's HUD):
+        // 1. Future far + near threat zones (fading with time, tinted by option likelihood).
+        // 2. Current opponent soft threat region (outer soft fill + fast core + subtle rim).
+        // 3. Player's own reach outline (faint ribbon + subtle halo, no heavy fill).
+        // 4. Opponent live active `fp.x914` hitbox outlines on top for instant clarity.
+        if self.future_fade > 0.02 {
+            emit_future_zones(
+                &mut self.build_verts,
+                self.future_port,
+                self.future_cx,
+                self.future_cy,
+                self.future_fade,
+                &self.future_far,
+                &self.future_near,
+                &self.future_prob,
+                &self.ray_dir,
+            );
+        }
+        if self.enabled && self.zones[1].fade > 0.02 {
             emit_opponent_zone(&mut self.build_verts, &self.zones[1], &self.ray_dir);
         }
-        if self.zones[0].fade > 0.02 {
+        if self.enabled && self.zones[0].fade > 0.02 {
             emit_player_reach(&mut self.build_verts, &self.zones[0], &self.ray_dir);
         }
         emit_active_hitboxes(&mut self.build_verts, opp);
@@ -512,14 +719,151 @@ impl ThreatZones {
     }
 }
 
+impl ThreatZones {
+    fn update_future_zone(&mut self, match_frame: i32, opp: &LiveFighterSnap) {
+        self.future_port = opp.port;
+        if is_dead_or_captured(opp) {
+            self.future_fade = (self.future_fade - 0.14).max(0.0);
+            if self.future_fade == 0.0 {
+                self.future_valid = false;
+            }
+            return;
+        }
+
+        #[cfg(feature = "private-lookahead")]
+        let snap_opt = self.lookahead.as_mut().and_then(|c| c.poll_snapshot()).copied();
+        #[cfg(not(feature = "private-lookahead"))]
+        let snap_opt: Option<crate::lookahead_worker::FutureThreatSnapshot> = None;
+
+        let Some(snap) = snap_opt else {
+            self.future_fade = (self.future_fade - 0.12).max(0.0);
+            if self.future_fade == 0.0 {
+                self.future_valid = false;
+            }
+            return;
+        };
+
+        let age = match_frame - snap.origin_frame;
+        if age < -2 || age >= snap.horizon as i32 || age > 24 || snap.branch_len == 0 {
+            self.future_fade = (self.future_fade - 0.12).max(0.0);
+            if self.future_fade == 0.0 {
+                self.future_valid = false;
+            }
+            return;
+        }
+
+        let start_step = age.max(0) as usize;
+        let cx = opp.x;
+        let cy = opp.y + BODY_CENTER_Y * opp.scale_y;
+        let mut target_far = [0.0f32; RAYS];
+        let mut target_near = [0.0f32; RAYS];
+        let mut target_prob = [0.0f32; RAYS];
+
+        let min_body = 5.0 * opp.scale_y;
+        for i in 0..RAYS {
+            target_far[i] = min_body;
+        }
+
+        let n_branches = (snap.branch_len as usize)
+            .min(self.lookahead_draw_branches)
+            .min(crate::lookahead_worker::MAX_FUTURE_BRANCHES);
+        for bi in 0..n_branches {
+            let br = &snap.branches[bi];
+            let s_end = (br.step_len as usize).min(snap.horizon as usize);
+            if start_step >= s_end {
+                continue;
+            }
+            let w = br.weight.clamp(0.0, 1.0);
+            for s in start_step..s_end {
+                let dt = (s - start_step + 1) as f32;
+                let t_decay = (-dt / 12.0).exp();
+                let is_near = dt <= 7.0;
+                let st = &br.steps[s];
+                let n_caps = (st.cap_len as usize).min(crate::lookahead_worker::MAX_CAPS_PER_STEP);
+                for ci in 0..n_caps {
+                    let c = &st.caps[ci];
+                    let is_body = (c.flags & crate::lookahead_worker::FUTURE_CAP_BODY) != 0;
+                    let r_eff = if is_body {
+                        c.radius * (0.45 + 0.35 * w)
+                    } else {
+                        c.radius * (0.65 + 0.35 * w)
+                    };
+                    let prob_score = if is_body { w * t_decay * 0.45 } else { w * t_decay };
+                    let swept = (c.flags & crate::lookahead_worker::FUTURE_CAP_SWEPT) != 0;
+
+                    let mut project_pt = |px: f32, py: f32| {
+                        for (i, &(dx, dy)) in self.ray_dir.iter().enumerate() {
+                            let d = ray_circle_far_t(cx, cy, dx, dy, px, py, r_eff);
+                            if d > min_body + 0.5 {
+                                if d > target_far[i] {
+                                    target_far[i] = d;
+                                }
+                                if is_near && d > target_near[i] {
+                                    target_near[i] = d;
+                                }
+                                if prob_score > target_prob[i] {
+                                    target_prob[i] = prob_score;
+                                }
+                            }
+                        }
+                    };
+
+                    project_pt(c.x0, c.y0);
+                    if swept {
+                        project_pt((c.x0 + c.x1) * 0.5, (c.y0 + c.y1) * 0.5);
+                        project_pt(c.x1, c.y1);
+                    }
+                }
+            }
+        }
+
+        smooth_polar_ring(&mut target_far, 2);
+        smooth_polar_ring(&mut target_near, 2);
+        smooth_polar_ring(&mut target_prob, 2);
+
+        let jumped = !self.future_valid
+            || ((cx - self.future_cx).powi(2) + (cy - self.future_cy).powi(2)) > (30.0 * 30.0);
+        update_smoothed_polar(
+            &mut self.future_valid,
+            &mut self.future_cx,
+            &mut self.future_cy,
+            &mut self.future_far,
+            &target_far,
+            cx,
+            cy,
+            0.24,
+        );
+        if jumped {
+            self.future_near = target_near;
+            self.future_prob = target_prob;
+            self.future_fade = 1.0;
+        } else {
+            for i in 0..RAYS {
+                self.future_near[i] += 0.28 * (target_near[i] - self.future_near[i]);
+                self.future_prob[i] += 0.25 * (target_prob[i] - self.future_prob[i]);
+            }
+            self.future_fade += 0.25 * (1.0 - self.future_fade);
+        }
+    }
+}
+
 impl Drop for ThreatZones {
     fn drop(&mut self) {
+        self.stop_lookahead();
         if self.frames > 0 {
             let avg_us = (self.total_ns as f64 / self.frames as f64) / 1e3;
             let max_us = self.max_ns as f64 / 1e3;
             eprintln!(
                 "threatzones: {} frames, avg {avg_us:.1} us, max {max_us:.1} us, peak_verts {}",
                 self.frames, self.peak_verts
+            );
+        }
+        if self.future_frames > 0 {
+            let avg_us = (self.future_total_ns as f64 / self.future_frames as f64) / 1e3;
+            let max_us = self.future_max_ns as f64 / 1e3;
+            eprintln!(
+                "lookahead-draw: {} frames, avg {avg_us:.1} us, max {max_us:.1} us",
+                self.future_frames
             );
         }
     }
@@ -907,6 +1251,101 @@ fn emit_polar_ribbon(
         let v0_out = vert(cx + ray_dir[i].0 * r0_out, cy + ray_dir[i].1 * r0_out, rgb, a_out);
         push_quad(out, v0_in, v1_in, v1_out, v0_out);
     }
+}
+
+fn prob_tint(base: [u8; 3], p: f32) -> [u8; 3] {
+    let t = p.clamp(0.0, 1.0);
+    // Low-likelihood options cool slightly; high-likelihood options shift warm gold toward the port color.
+    let warm = [255.0f32, 200.0, 75.0];
+    let cool = [145.0f32, 165.0, 215.0];
+    let mix = |a: f32, b: f32, k: f32| (a + (b - a) * k).round().clamp(0.0, 255.0) as u8;
+    if t >= 0.35 {
+        let k = ((t - 0.35) / 0.65) * 0.55;
+        [
+            mix(base[0] as f32, warm[0], k),
+            mix(base[1] as f32, warm[1], k),
+            mix(base[2] as f32, warm[2], k),
+        ]
+    } else {
+        let k = ((0.35 - t) / 0.35) * 0.45;
+        [
+            mix(base[0] as f32, cool[0], k),
+            mix(base[1] as f32, cool[1], k),
+            mix(base[2] as f32, cool[2], k),
+        ]
+    }
+}
+
+fn emit_future_polar_band(
+    out: &mut Vec<WorldVert>,
+    cx: f32,
+    cy: f32,
+    radii: &[f32; RAYS],
+    probs: &[f32; RAYS],
+    ray_dir: &[(f32, f32); RAYS],
+    base_rgb: [u8; 3],
+    fade: f32,
+    a_center: f32,
+    a_edge_base: f32,
+    a_edge_prob: f32,
+    a_rim: f32,
+) {
+    let vc = vert(cx, cy, base_rgb, (a_center * fade) as u8);
+    for i in 0..RAYS {
+        let j = (i + 1) & (RAYS - 1);
+        let r0 = radii[i];
+        let r1 = radii[j];
+        if r0 <= 0.2 && r1 <= 0.2 {
+            continue;
+        }
+        let p0 = probs[i].clamp(0.0, 1.0);
+        let p1 = probs[j].clamp(0.0, 1.0);
+        let c0 = prob_tint(base_rgb, p0);
+        let c1 = prob_tint(base_rgb, p1);
+        let a0 = ((a_edge_base + a_edge_prob * p0) * fade).clamp(0.0, 255.0) as u8;
+        let a1 = ((a_edge_base + a_edge_prob * p1) * fade).clamp(0.0, 255.0) as u8;
+        let v0 = vert(cx + ray_dir[i].0 * r0, cy + ray_dir[i].1 * r0, c0, a0);
+        let v1 = vert(cx + ray_dir[j].0 * r1, cy + ray_dir[j].1 * r1, c1, a1);
+        push_tri(out, vc, v0, v1);
+
+        if a_rim > 1.0 && r0 > 6.5 && r1 > 6.5 {
+            let ar0 = ((a_rim * (0.45 + 0.55 * p0)) * fade).clamp(0.0, 255.0) as u8;
+            let ar1 = ((a_rim * (0.45 + 0.55 * p1)) * fade).clamp(0.0, 255.0) as u8;
+            let ri0 = (r0 - 0.18).max(0.0);
+            let ro0 = r0 + 0.18;
+            let ri1 = (r1 - 0.18).max(0.0);
+            let ro1 = r1 + 0.18;
+            push_quad(
+                out,
+                vert(cx + ray_dir[i].0 * ri0, cy + ray_dir[i].1 * ri0, c0, ar0),
+                vert(cx + ray_dir[j].0 * ri1, cy + ray_dir[j].1 * ri1, c1, ar1),
+                vert(cx + ray_dir[j].0 * ro1, cy + ray_dir[j].1 * ro1, c1, ar1),
+                vert(cx + ray_dir[i].0 * ro0, cy + ray_dir[i].1 * ro0, c0, ar0),
+            );
+        }
+    }
+}
+
+fn emit_future_zones(
+    out: &mut Vec<WorldVert>,
+    port: u8,
+    cx: f32,
+    cy: f32,
+    fade: f32,
+    far: &[f32; RAYS],
+    near: &[f32; RAYS],
+    probs: &[f32; RAYS],
+    ray_dir: &[(f32, f32); RAYS],
+) {
+    let base_rgb = PORT_RGB[(port as usize).min(3)];
+    // Far horizon (8..18f): faint outer envelope + soft feathered rim.
+    emit_future_polar_band(
+        out, cx, cy, far, probs, ray_dir, base_rgb, fade, 6.0, 12.0, 14.0, 34.0,
+    );
+    // Near horizon (1..7f): more solid imminent threat region + brighter rim.
+    emit_future_polar_band(
+        out, cx, cy, near, probs, ray_dir, base_rgb, fade, 14.0, 22.0, 28.0, 74.0,
+    );
 }
 
 fn emit_opponent_zone(out: &mut Vec<WorldVert>, zone: &SmoothedZone, ray_dir: &[(f32, f32); RAYS]) {
@@ -1857,9 +2296,15 @@ mod tests {
         tz.set_enabled(true);
         assert!(!tz.is_enabled());
 
-        let tz2 = ThreatZones::from_args(&["play".into(), "--threatzones".into()], true);
+        let tz2 = ThreatZones::from_args(&["play".into(), "--threatzones".into(), "--lookahead".into()], true);
         assert!(!tz2.is_enabled());
+        assert!(!tz2.is_lookahead_enabled());
         assert!(!tz2.active());
+        tz.set_lookahead_enabled(true);
+        assert!(!tz.is_lookahead_enabled());
+
+        assert_eq!(crate::lookahead_worker::lookahead_allowed(&["play".into(), "--mm-mode".into(), "ranked".into()], true).0, false);
+        assert_eq!(crate::lookahead_worker::lookahead_allowed(&["play".into(), "--mm-mode".into(), "unranked".into()], false).0, false);
     }
 
     #[test]

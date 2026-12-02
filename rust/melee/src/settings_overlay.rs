@@ -293,6 +293,8 @@ impl Overlay {
             toggle("livecoach_habits", "Coach: opponent habits", true, true, "Tech, ledge and out-of-shield reads of this session's opponent (with Live coach; off in ranked)."),
             toggle("livecoach_habits_save", "Coach: save habits", false, true, "Keep habit counts between sessions (hashed opponent ids only)."),
             toggle("threatzones", "Coach: threat zones", false, true, "World-space opponent threat zone and own reach overlay (off in ranked)."),
+            #[cfg(feature = "private-lookahead")]
+            toggle("lookahead", "Coach: look-ahead", false, true, "Live future threat zones from shadow sim worker (offline/replays/Direct; never in ranked)."),
             toggle("results_moments", "Results: key moments", false, true, "Show top 3 win% moments and match verdict on the results screen (off in ranked)."),
         ];
         let game = vec![

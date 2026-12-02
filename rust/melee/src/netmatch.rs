@@ -126,6 +126,9 @@ pub mod engine_game {
         /// Slippi online (`slippi-netplay --trace`): the pads and seed bits each online frame last ran with (a resimulated
         /// frame overwrites its entry, so a finalized frame holds its confirmed pads).
         pub slippi_trace: Option<std::collections::BTreeMap<i32, String>>,
+        /// Optional Look-Ahead M3 SPSC frame sink (harness-owned `Arc`, never in the game arena).
+        pub lookahead_ring: Option<std::sync::Arc<crate::lookahead_worker::SpscRing<128>>>,
+        pub lookahead_rb: Option<i32>,
     }
 
     #[derive(Clone)]
@@ -137,7 +140,7 @@ pub mod engine_game {
 
     impl EngineGame {
         pub fn new(e: Engine) -> Self {
-            EngineGame { e, base: RefCell::new(None), live: false, live_seed: None, rows: Default::default(), slippi_ck: Default::default(), slippi_rec: Default::default(), hard_end: None, slippi_over: Default::default(), slippi_bits: Default::default(), slippi_chars: [u32::MAX; 4], slippi_trace: None, slippi_mixed: Default::default() }
+            EngineGame { e, base: RefCell::new(None), live: false, live_seed: None, rows: Default::default(), slippi_ck: Default::default(), slippi_rec: Default::default(), hard_end: None, slippi_over: Default::default(), slippi_bits: Default::default(), slippi_chars: [u32::MAX; 4], slippi_trace: None, slippi_mixed: Default::default(), lookahead_ring: None, lookahead_rb: None }
         }
         fn with_base<R>(&self, f: impl FnOnce(&Base) -> R) -> R {
             if self.base.borrow().is_none() {
@@ -219,6 +222,13 @@ pub mod engine_game {
             timed(1, || self.with_base(|b| b.load(&s.mem)));
             self.e.frames = s.frames;
             self.e.ended = s.ended;
+            if self.lookahead_ring.is_some() {
+                let next_f = self.frame() + 1;
+                self.lookahead_rb = Some(match self.lookahead_rb {
+                    Some(prev) => prev.min(next_f),
+                    None => next_f,
+                });
+            }
         }
         fn diff_snaps(&self, a: &EngSnap, b: &EngSnap) {
             self.with_base(|bs| for l in bs.diff(&a.mem, &b.mem, 60) { eprintln!("  {l}"); });
@@ -296,7 +306,25 @@ pub mod engine_game {
                     eprintln!("melee: Slippi: the game is over at online frame {of} (game end id {id} since frame {}): no more stalls or rollbacks", self.slippi_over.end_frame);
                 }
             }
+            let la_seed = if self.lookahead_ring.is_some() {
+                crate::lookahead_worker::current_logic_seed()
+            } else {
+                0
+            };
             timed(4, || self.e.tick());
+            if let Some(ref ring) = self.lookahead_ring {
+                let f_num = self.frame();
+                let rb = self.lookahead_rb.take().unwrap_or(-1);
+                let nh = if self.e.ended { 0 } else { self.e.neutral_row()[0] };
+                let _ = ring.try_push(crate::lookahead_worker::WorkerFrameMsg::from_pads(
+                    f_num,
+                    rb,
+                    nh,
+                    la_seed,
+                    crate::lookahead_worker::MSG_HAS_SEED,
+                    &p,
+                ));
+            }
             // the hang watchdog's frame counter (synctest / rollback runs never reach the play loops' beat)
             crate::hang::pulse();
             if slp {
@@ -392,9 +420,40 @@ pub mod engine_game {
         let mut churned = 0u32;
         let iso_every: i32 = arg("--sim-isolation-every").and_then(|v| v.parse().ok()).unwrap_or(0);
         let (mut iso_runs, mut iso_ticks) = (0u64, 0u64);
+        #[cfg(feature = "private-lookahead")]
+        let mut sync_la: Option<crate::lookahead_worker::LookaheadClient> = {
+            let want_la = std::env::var("MELEE_LOOKAHEAD")
+                .is_ok_and(|v| matches!(v.trim(), "1" | "true" | "on" | "yes"))
+                || args.iter().any(|a| a == "--lookahead");
+            if want_la {
+                let params = crate::lookahead_worker::LookaheadParams::from_env();
+                let (ok, why) = crate::lookahead_worker::lookahead_allowed(args, params.unrated_opt_in);
+                if !ok {
+                    if let Some(w) = why {
+                        eprintln!("lookahead: {w}");
+                    }
+                    None
+                } else {
+                    let seed: u32 = std::env::var("MELEE_TEST_SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(12345);
+                    let pd: u32 = std::env::var("MELEE_ENGINE_PRE_DRAWS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+                    crate::lookahead_worker::MatchBootSpec::from_live_vs(iso.clone(), seed, pd, 0, 1)
+                        .and_then(|s| crate::lookahead_worker::LookaheadClient::start(&s, params).ok())
+                }
+            } else {
+                None
+            }
+        };
+        #[cfg(feature = "private-lookahead")]
+        if let Some(ref la) = sync_la {
+            g.lookahead_ring = Some(la.ring_arc());
+        }
         while run < frames && !g.e.ended {
             st.tick(&mut g, &mut |f| script(f));
             run += 1;
+            #[cfg(feature = "private-lookahead")]
+            if let Some(ref mut la) = sync_la {
+                let _ = la.poll_snapshot();
+            }
             // `--sim-isolation-every N` (look-ahead isolation proof): a burst of speculative branches between session
             // ticks, while the session holds its rollback snapshots; every later hash check must still pass
             if iso_every > 0 && run % iso_every == 0 && !g.e.ended {
@@ -451,6 +510,10 @@ pub mod engine_game {
         }
         if iso_every > 0 {
             eprintln!("melee: sim isolation: {iso_runs} bursts, {iso_ticks} speculative ticks between session ticks");
+        }
+        #[cfg(feature = "private-lookahead")]
+        if let Some(mut la) = sync_la.take() {
+            la.shutdown();
         }
         if churn > 0 {
             eprintln!("melee: synctest thread churn: {churned} threads started and ended mid-session");

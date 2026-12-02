@@ -143,6 +143,7 @@ struct SlpPlay {
     /// Multi-shot list (`MELEE_THREATZONES_SHOTS="TICK=PATH,..."`), sorted ascending by engine tick.
     threat_shots: std::collections::VecDeque<(u64, String)>,
     threat_shots_exit: bool,
+    lookahead_ports: (u8, u8),
 }
 
 struct Live {
@@ -202,6 +203,23 @@ impl SlpPlay {
         let f = self.e.frames;
         replay_frame();
         let alive = self.e.tick();
+        if self.evalbar.threatzones.lookahead_active() {
+            let nh = if alive { self.e.neutral_row()[0] } else { 0 };
+            let flags = crate::lookahead_worker::MSG_REPLAY_HOOK
+                | crate::lookahead_worker::WorkerFrameMsg::pack_ports(
+                    self.lookahead_ports.0,
+                    self.lookahead_ports.1,
+                );
+            let msg = crate::lookahead_worker::WorkerFrameMsg::from_pads(
+                f as i32,
+                -1,
+                nh,
+                0,
+                flags,
+                &[melee_types::PADStatus::zeroed(); 4],
+            );
+            self.evalbar.threatzones.push_lookahead_frame(msg);
+        }
         {
             let _s = melee_engine::arena::SysScope::enter();
             self.evalbar.observe(alive);
@@ -546,6 +564,31 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
             evalbar.set_match_codes(extract_slp_connect_codes(&raw), false);
         }
     }
+    let lookahead_ports = evalbar.threatzones.resolve_ports_now().unwrap_or((0, 1));
+    if evalbar.threatzones.lookahead_active() {
+        let pd: u32 = if audio.is_some() {
+            1
+        } else {
+            std::env::var("MELEE_ENGINE_PRE_DRAWS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(1)
+        };
+        let spec = crate::lookahead_worker::MatchBootSpec {
+            iso: iso.clone(),
+            replay_slp: Some(path.to_string()),
+            scenario: String::new(),
+            seed,
+            pre_draws: pd,
+            codes_arg: None,
+            sim_view: melee_engine::view::sim_view(),
+            local_port: lookahead_ports.0,
+            opp_port: lookahead_ports.1,
+            r_me: 1500.0,
+            r_opp: 1500.0,
+        };
+        let _ = evalbar.threatzones.ensure_lookahead_started(&spec);
+    }
     let game = SlpPlay {
         e,
         presenter: None,
@@ -569,6 +612,7 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
         results_shot,
         threat_shots,
         threat_shots_exit,
+        lookahead_ports,
     };
     let title = std::env::var("MELEE_WINDOW_TITLE").unwrap_or_else(|_| format!("{} replay", crate::play::window_title(None)));
     let scripted = std::env::var_os("MELEE_PAD_SCRIPT").is_some_and(|v| !v.is_empty());

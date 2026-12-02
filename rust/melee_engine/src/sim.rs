@@ -87,6 +87,7 @@ pub struct SimHitbox {
     pub radius: f32,
     pub dmg: f32,
     pub swept: bool,
+    pub is_grab: bool,
 }
 
 /// The state a driver sees: the fighters of the four ports (leaders) after the previous tick.
@@ -142,14 +143,22 @@ pub fn read_hitboxes(port: usize, out: &mut [SimHitbox; 4]) -> usize {
             return 0;
         }
         let fp = &*((*g).user_data as *const melee_types::Fighter);
+        let scale_y = if fp.x34_scale.y.is_finite() && fp.x34_scale.y > 0.05 {
+            fp.x34_scale.y
+        } else {
+            1.0
+        };
         let mut n = 0;
         for h in &fp.x914 {
             if h.state == melee_types::HitCapsule_Disabled || n >= out.len() {
                 continue;
             }
+            let r_scale = if h.x43_b1() != 0 { 1.0 } else { scale_y };
+            let radius = (h.scale * r_scale).clamp(0.1, 40.0);
             let swept = h.state == melee_types::HitCapsule_Unk3;
             let (x1, y1) = if swept { (h.x58.x, h.x58.y) } else { (h.x4C.x, h.x4C.y) };
-            out[n] = SimHitbox { x0: h.x4C.x, y0: h.x4C.y, x1, y1, radius: h.scale, dmg: h.damage, swept };
+            let is_grab = h.element == melee_types::HitElement_Catch as u32;
+            out[n] = SimHitbox { x0: h.x4C.x, y0: h.x4C.y, x1, y1, radius, dmg: h.damage, swept, is_grab };
             n += 1;
         }
         n

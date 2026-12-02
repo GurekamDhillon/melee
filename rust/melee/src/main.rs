@@ -92,6 +92,9 @@ mod live_out;
 mod spectate;
 mod replay_ctl;
 mod slp_play;
+mod json_lite;
+mod behavior_model;
+mod sim_macros;
 mod sim_cf;
 mod slippi_spectate;
 mod replays;
@@ -688,6 +691,7 @@ fn main_inner() -> ExitCode {
         Some("crash-test") => crash::crash_test(args.get(1).map(String::as_str).unwrap_or("panic")),
         Some("golden") => golden(&args),
         Some("cf") => sim_cf::cf(&args),
+        Some("behavior-check") => behavior_model::cli_check(&args),
         Some("geno-tests") => geno_suite::run(&args),
         Some("mexid") => geno_suite::mexid(&args),
         Some("slpcheck") => slpcheck::slpcheck(&args),
@@ -1167,6 +1171,19 @@ fn golden_engine(args: &[String]) -> ExitCode {
     // `--sim-isolation-every N` (the look-ahead isolation proof, gate.sh): every N frames a burst of speculative
     // branches runs and is thrown away (melee_engine::sim); the rows must stay byte-identical to a run without it
     let iso_every: usize = get("--sim-isolation-every").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let iso_policy = args.iter().any(|a| a == "--sim-isolation-policy");
+    let iso_bmodel: Option<behavior_model::BehaviorModel> = if iso_policy {
+        let p = get("--sim-isolation-behavior").map(std::path::PathBuf::from).unwrap_or_else(behavior_model::default_behavior_model_path);
+        match behavior_model::BehaviorModel::load_from_file(&p) {
+            Ok(m) => Some(m),
+            Err(er) => {
+                eprintln!("melee: --sim-isolation-policy: failed to load {}: {er}", p.display());
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        None
+    };
     let mut iso_base: Option<melee_engine::snapshot::Base> = None;
     let mut iso_runs = 0u64;
     let mut iso_ticks = 0u64;
@@ -1227,6 +1244,18 @@ fn golden_engine(args: &[String]) -> ExitCode {
                 Err(er) => {
                     eprintln!("melee: sim isolation FAILED at frame {f}: {er}");
                     return ExitCode::FAILURE;
+                }
+            }
+            if let Some(bm) = &iso_bmodel {
+                match sim_macros::policy_ensemble_isolation_probe(&mut e, base, bm, f as i32) {
+                    Ok(pt) => {
+                        iso_runs += 1;
+                        iso_ticks += pt;
+                    }
+                    Err(er) => {
+                        eprintln!("melee: sim policy/ensemble isolation FAILED at frame {f}: {er}");
+                        return ExitCode::FAILURE;
+                    }
                 }
             }
         }

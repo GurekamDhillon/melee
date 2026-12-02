@@ -70,6 +70,7 @@ pub struct SimFighter {
     pub sframe: f32,
     pub hitstun: f32,
     pub hitlag: f32,
+    pub jumpsquat: f32,
     pub combo: i32,
     pub allow_interrupt: bool,
     /// Any hitbox active this frame.
@@ -124,6 +125,7 @@ pub fn read_fighter(port: usize) -> Option<SimFighter> {
             sframe: fp.cur_anim_frame,
             hitstun: *(&fp.mv as *const _ as *const f32),
             hitlag: fp.dmg.x195c_hitlag_frames,
+            jumpsquat: fp.co_attrs.jump_startup_time,
             combo: fp.x2090 as i32,
             allow_interrupt: fp.allow_interrupt() != 0,
             attacking: fp.x914.iter().any(|h| h.state != melee_types::HitCapsule_Disabled),
@@ -277,6 +279,9 @@ impl<'s, 'e> Sim<'s, 'e> {
         // statics the load just rewound
         crate::engine::set_speculative(true);
         set_suppress(true);
+        if std::env::var_os("MELEE_NO_RECLAIM").is_none() {
+            crate::archive::set_reclaim(true);
+        }
         s.stats.branches += 1;
         Sim { s, scripts: [InputScript::Host, InputScript::Host, InputScript::Host, InputScript::Host], rel: 0 }
     }
@@ -374,6 +379,39 @@ impl<'s, 'e> Sim<'s, 'e> {
         }
         done
     }
+}
+
+/// Process & engine memory diagnostics: `(rss_bytes, peak_rss_bytes, arena_used_bytes, live_archives, retired_archives, archive_arena_bytes)`.
+pub fn mem_stats() -> (u64, u64, usize, usize, usize, usize) {
+    let mut rss = 0u64;
+    let mut peak_rss = 0u64;
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct Pmc {
+            cb: u32,
+            page_faults: u32,
+            peak_ws: usize,
+            ws: usize,
+            rest: [usize; 6],
+        }
+        extern "system" {
+            fn GetCurrentProcess() -> *mut core::ffi::c_void;
+            fn K32GetProcessMemoryInfo(p: *mut core::ffi::c_void, c: *mut Pmc, cb: u32) -> i32;
+        }
+        let mut c = Pmc { cb: core::mem::size_of::<Pmc>() as u32, page_faults: 0, peak_ws: 0, ws: 0, rest: [0; 6] };
+        if unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) } != 0 {
+            rss = c.ws as u64;
+            peak_rss = c.peak_ws as u64;
+        }
+    }
+    let arena_used = crate::arena::used_range().1;
+    let (live_arc, ret_arc, _raw_arc, cost_arc) = if crate::host::Host::is_booted() {
+        crate::archive::stats()
+    } else {
+        (0, 0, 0, 0)
+    };
+    (rss, peak_rss, arena_used, live_arc, ret_arc, cost_arc)
 }
 
 /// The isolation probe the gate runs (`golden` / `synctest --sim-isolation-every N`): at the current state, run

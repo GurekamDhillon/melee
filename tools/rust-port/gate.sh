@@ -126,6 +126,19 @@ if [ "$engine" = tu ] && [ -z "$only" ] && [ "${SIM_ISOLATION:-1}" = 1 ]; then
   "$exe" golden --iso "$GW_ISO_VANILLA" --scenario pad_falcon_fox_fd --frames 1800 --audio --audio-preroll 29 --audio-wav "$tmp/iso_a.wav" --sim-isolation-every 60 --out "$tmp/iso_a.csv" >"$tmp/iso_audio.log" 2>&1
   ah=$(python tools/rust-port/wavhash.py "$tmp/iso_a.wav" 2>/dev/null)
   if [ "$ah" = "6106 0xf4956676e79a4037" ] && grep -q 'melee: sim isolation: [1-9]' "$tmp/iso_audio.log"; then echo "ok   sim isolation audio: mix hash unchanged"; else echo "FAIL sim isolation audio: got '$ah' (see $tmp/iso_audio.log)"; fail=1; fi
+  bmodel="${MELEE_BEHAVIOR_MODEL:-}"
+  [ -n "$bmodel" ] && [ -f "$bmodel" ] || bmodel="${APPDATA:-}/gdmelee/behavior.bin"
+  [ -f "$bmodel" ] || bmodel="$ws/_build/coach-v0/part4-m3/export/behavior.bin"
+  if [ -f "$bmodel" ]; then
+    pre_fd=$(awk -F'	' '$1=="pad_falcon_fox_fd"{print $2}' tools/rust-port/engine/pre_draws.tsv 2>/dev/null)
+    MELEE_ENGINE_PRE_DRAWS="${pre_fd:-0}" "$exe" golden --engine tu --iso "$GW_ISO_VANILLA" --scenario pad_falcon_fox_fd --frames 1801 --sim-isolation-every 60 --sim-isolation-policy --sim-isolation-behavior "$bmodel" --out "$tmp/iso_policy.csv" >"$tmp/iso_policy.log" 2>&1 || true
+    want_p=${counts[pad_falcon_fox_fd]:-0}; [ "$want_p" -gt 1801 ] && want_p=1801
+    [ -f "$tmp/iso_policy.csv" ] || : > "$tmp/iso_policy.csv"
+    n_p=$(python tools/rust-port/compare_golden.py "docs/rust-port/golden/pad_falcon_fox_fd.csv" "$tmp/iso_policy.csv" --allow-short --print-count 2>/dev/null | awk '/^COUNT/{print $2}'); n_p=${n_p:-0}
+    if [ "$n_p" -lt "$want_p" ] || ! grep -q 'melee: sim isolation: [1-9]' "$tmp/iso_policy.log"; then echo "FAIL sim isolation policy+ensemble: $n_p frames match (want $want_p; see $tmp/iso_policy.log)"; fail=1; else echo "ok   sim isolation policy+ensemble: $n_p frames match, $(grep -o '[0-9]* bursts, [0-9]* speculative ticks' "$tmp/iso_policy.log")"; fi
+  else
+    echo "ok   sim isolation policy+ensemble: skipped (no local behavior.bin)"
+  fi
 fi
 # sfx parity on the live play path (tools/rust-port/sfx/sfx_check.sh): no sound requested without a voice or its bank
 if [ "$engine" = tu ] && [ -z "$only" ]; then

@@ -109,6 +109,24 @@ if [ "$engine" = tu ] && [ -z "$only" ]; then
   ah=$(python tools/rust-port/wavhash.py "$tmp/a.wav" 2>/dev/null)
   if [ "$ah" = "6106 0xf4956676e79a4037" ]; then echo "ok   audio: 6106 sub-frames, mix hash equal to the C capture"; else echo "FAIL audio: got '$ah', want '6106 0xf4956676e79a4037'"; fail=1; fi
 fi
+# look-ahead isolation (melee_engine::sim, lookahead-foundation-plan.md 1.4): speculative branches run and are thrown
+# away mid-match must leave the match byte-identical. Every 30 frames 4 branches x 25 frames on each golden scenario
+# (rows vs the golden CSV), every 17 frames 3 branches inside a depth-7 rollback synctest with MELEE_SNAP_CHECK and
+# MELEE_HASH_VERIFY, and the audio golden with branches every 60 frames (mix hash unchanged). SIM_ISOLATION=0 skips it.
+if [ "$engine" = tu ] && [ -z "$only" ] && [ "${SIM_ISOLATION:-1}" = 1 ]; then
+  for s in pad_falcon_fox_fd pad_marth_sheik_bf cpu_fox_falco_dl cpu_peach_samus_ys_items; do
+    pre=$(awk -F'	' -v s="$s" '$1==s{print $2}' tools/rust-port/engine/pre_draws.tsv 2>/dev/null)
+    MELEE_ENGINE_PRE_DRAWS="${pre:-0}" "$exe" golden --engine tu --iso "$GW_ISO_VANILLA" --scenario "$s" --frames 3601 --sim-isolation-every 30 --out "$tmp/iso_$s.csv" >"$tmp/iso_$s.log" 2>&1 || true
+    want=${counts[$s]:-0}
+    [ -f "$tmp/iso_$s.csv" ] || : > "$tmp/iso_$s.csv"
+    n=$(python tools/rust-port/compare_golden.py "docs/rust-port/golden/$s.csv" "$tmp/iso_$s.csv" --allow-short --print-count 2>/dev/null | awk '/^COUNT/{print $2}'); n=${n:-0}
+    if [ "$n" -lt "$want" ] || ! grep -q 'melee: sim isolation: [1-9]' "$tmp/iso_$s.log"; then echo "FAIL sim isolation golden $s: $n frames match (without: $want; see $tmp/iso_$s.log)"; fail=1; else echo "ok   sim isolation golden $s: $n frames match, $(grep -o '[0-9]* bursts, [0-9]* speculative ticks' "$tmp/iso_$s.log")"; fi
+  done
+  if MELEE_SNAP_CHECK=1 MELEE_HASH_VERIFY=1 "$exe" synctest --engine tu --depth 7 --frames 600 --sim-isolation-every 17 --golden docs/rust-port/golden/pad_falcon_fox_fd.csv >"$tmp/iso_synctest.log" 2>&1 && grep -q 'melee: sim isolation: [1-9]' "$tmp/iso_synctest.log"; then echo "ok   sim isolation synctest: $(grep 'melee: engine synctest' "$tmp/iso_synctest.log" | cut -c8-)"; else echo "FAIL sim isolation synctest (see $tmp/iso_synctest.log)"; fail=1; fi
+  "$exe" golden --iso "$GW_ISO_VANILLA" --scenario pad_falcon_fox_fd --frames 1800 --audio --audio-preroll 29 --audio-wav "$tmp/iso_a.wav" --sim-isolation-every 60 --out "$tmp/iso_a.csv" >"$tmp/iso_audio.log" 2>&1
+  ah=$(python tools/rust-port/wavhash.py "$tmp/iso_a.wav" 2>/dev/null)
+  if [ "$ah" = "6106 0xf4956676e79a4037" ] && grep -q 'melee: sim isolation: [1-9]' "$tmp/iso_audio.log"; then echo "ok   sim isolation audio: mix hash unchanged"; else echo "FAIL sim isolation audio: got '$ah' (see $tmp/iso_audio.log)"; fail=1; fi
+fi
 # sfx parity on the live play path (tools/rust-port/sfx/sfx_check.sh): no sound requested without a voice or its bank
 if [ "$engine" = tu ] && [ -z "$only" ]; then
   if EXE="$exe" OUT="$tmp/sfx" bash tools/rust-port/sfx/sfx_check.sh >"$tmp/sfx.log" 2>&1; then echo "ok   sfx: $(grep '^ok' "$tmp/sfx.log" | wc -l) checks (see sfx_check.sh)"; else echo "FAIL sfx (see $tmp/sfx.log)"; grep '^FAIL' "$tmp/sfx.log"; fail=1; fi

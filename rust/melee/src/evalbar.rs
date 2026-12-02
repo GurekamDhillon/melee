@@ -854,7 +854,7 @@ pub fn is_ranked(args: &[String]) -> bool {
 }
 
 /// Strictly read-only snapshot of live 1v1 engine state (returns `None` for teams or != 2 fighters).
-fn capture_live_frame() -> Option<(FrameRaw, u8, u8, u8)> {
+pub(crate) fn capture_live_frame() -> Option<(FrameRaw, u8, u8, u8)> {
     // SAFETY: read-only access to the engine's VS scene controller and active fighter entities.
     unsafe {
         let ctrl = &*core::ptr::addr_of!(melee_runtime::tu::gmvs_state::controller);

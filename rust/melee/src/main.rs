@@ -92,6 +92,7 @@ mod live_out;
 mod spectate;
 mod replay_ctl;
 mod slp_play;
+mod sim_cf;
 mod slippi_spectate;
 mod replays;
 mod np_lockstep;
@@ -686,6 +687,7 @@ fn main_inner() -> ExitCode {
         }
         Some("crash-test") => crash::crash_test(args.get(1).map(String::as_str).unwrap_or("panic")),
         Some("golden") => golden(&args),
+        Some("cf") => sim_cf::cf(&args),
         Some("geno-tests") => geno_suite::run(&args),
         Some("mexid") => geno_suite::mexid(&args),
         Some("slpcheck") => slpcheck::slpcheck(&args),
@@ -1162,6 +1164,12 @@ fn golden_engine(args: &[String]) -> ExitCode {
     // the practice aids from settings / MELEE_<KEY> / flags: goldens re-run with them on must not change
     let mut practice = practice::Practice::new(practice::Opts::from_args(args));
     melee_engine::nantrap::install();
+    // `--sim-isolation-every N` (the look-ahead isolation proof, gate.sh): every N frames a burst of speculative
+    // branches runs and is thrown away (melee_engine::sim); the rows must stay byte-identical to a run without it
+    let iso_every: usize = get("--sim-isolation-every").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let mut iso_base: Option<melee_engine::snapshot::Base> = None;
+    let mut iso_runs = 0u64;
+    let mut iso_ticks = 0u64;
     for f in 0..frames {
         melee_core::ct::begin_frame(f as i64);
         if melee_core::ct::ENABLED {
@@ -1208,6 +1216,19 @@ fn golden_engine(args: &[String]) -> ExitCode {
         melee_core::nanwatch::end_tick(f as i32);
         if !alive {
             break;
+        }
+        if iso_every > 0 && f > 0 && f % iso_every == 0 {
+            let base = iso_base.get_or_insert_with(melee_engine::snapshot::Base::capture);
+            match melee_engine::sim::isolation_probe(&mut e, base, [0, 0, -1, -1], 4, 25) {
+                Ok(st) => {
+                    iso_runs += 1;
+                    iso_ticks += st.ticks;
+                }
+                Err(er) => {
+                    eprintln!("melee: sim isolation FAILED at frame {f}: {er}");
+                    return ExitCode::FAILURE;
+                }
+            }
         }
         practice.observe();
         if audio {
@@ -1282,6 +1303,9 @@ fn golden_engine(args: &[String]) -> ExitCode {
             let _ = f.write_all(&csv.as_bytes()[csv_written..]);
             csv_written = csv.len();
         }
+    }
+    if iso_every > 0 {
+        eprintln!("melee: sim isolation: {iso_runs} bursts, {iso_ticks} speculative ticks, live state unchanged after each");
     }
     if !practice.log.is_empty() {
         let ok = practice.log.iter().filter(|l| l.1.success).count();

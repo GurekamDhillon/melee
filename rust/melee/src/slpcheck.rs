@@ -212,12 +212,21 @@ struct Cap {
 }
 
 static mut CAP: [Option<Cap>; 4] = [None; 4];
+/// `melee cf`'s parity check: clear the captured post-frame states (before a tick), and read one port's (after it)
+/// as (action, x, y, facing, percent, stocks).
+pub(crate) fn cap_clear() {
+    unsafe { CAP = [None; 4] };
+}
+pub(crate) fn cap_post(port: usize) -> Option<(u16, f32, f32, f32, f32, u8)> {
+    unsafe { CAP[port & 3] }.map(|c| (c.action, c.x, c.y, c.facing, c.percent, c.stocks))
+}
+
 /// Slippi 1.x/2.x recorded post-frame at `Fighter_procMap`, 3.x at `Fighter_UnkCallCameraCallback` (gw_Replay_TraceAtProcMap)
 static mut AT_PROC_MAP: bool = false;
 
 /// Route the fighter code's trace hook (`ftReplay_TraceFighter`, run at the end of `Fighter_procMap`, the end of the
 /// frame's collision work as Slippi's post-frame is) into [`CAP`]. Before this only the replay input hooks were set.
-fn install_capture(at_proc_map: bool) {
+pub(crate) fn install_capture(at_proc_map: bool) {
     use melee_fighter::platform::hook as h;
     unsafe {
         AT_PROC_MAP = at_proc_map;

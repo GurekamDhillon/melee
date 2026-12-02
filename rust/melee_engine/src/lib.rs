@@ -59,6 +59,7 @@ pub mod scenario;
 pub mod seams;
 pub mod seams_gen;
 pub mod view;
+pub mod sim;
 pub mod snapshot;
 pub mod snapmask;
 pub mod workers;

@@ -390,9 +390,29 @@ pub mod engine_game {
         // runtime's thread bookkeeping (std's statics) broke a later thread start or the session's end.
         let churn: i32 = std::env::var("MELEE_SNAP_THREAD_CHURN").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
         let mut churned = 0u32;
+        let iso_every: i32 = arg("--sim-isolation-every").and_then(|v| v.parse().ok()).unwrap_or(0);
+        let (mut iso_runs, mut iso_ticks) = (0u64, 0u64);
         while run < frames && !g.e.ended {
             st.tick(&mut g, &mut |f| script(f));
             run += 1;
+            // `--sim-isolation-every N` (look-ahead isolation proof): a burst of speculative branches between session
+            // ticks, while the session holds its rollback snapshots; every later hash check must still pass
+            if iso_every > 0 && run % iso_every == 0 && !g.e.ended {
+                if g.base.borrow().is_none() {
+                    *g.base.borrow_mut() = Some(Base::capture());
+                }
+                let b = g.base.borrow();
+                match melee_engine::sim::isolation_probe(&mut g.e, b.as_ref().unwrap(), [0, 0, -1, -1], 3, 25) {
+                    Ok(x) => {
+                        iso_runs += 1;
+                        iso_ticks += x.ticks;
+                    }
+                    Err(er) => {
+                        eprintln!("melee: sim isolation FAILED at frame {run}: {er}");
+                        return std::process::ExitCode::FAILURE;
+                    }
+                }
+            }
             if churn > 0 && run % churn == 0 {
                 let _s = melee_engine::arena::SysScope::enter();
                 let work = move || {
@@ -428,6 +448,9 @@ pub mod engine_game {
         {
             let t = |i: usize| t_ns()[i].load(std::sync::atomic::Ordering::Relaxed) as f64 / 1e6 / run.max(1) as f64;
             eprintln!("melee: per tick ms: save {:.3} load {:.3} state_hash {:.3} game_hash {:.3} run_frame(tick) {:.3}; total {:.3}", t(0), t(1), t(2), t(3), t(4), t0.elapsed().as_secs_f64() * 1e3 / run.max(1) as f64);
+        }
+        if iso_every > 0 {
+            eprintln!("melee: sim isolation: {iso_runs} bursts, {iso_ticks} speculative ticks between session ticks");
         }
         if churn > 0 {
             eprintln!("melee: synctest thread churn: {churned} threads started and ended mid-session");

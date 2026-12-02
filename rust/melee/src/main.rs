@@ -1218,6 +1218,7 @@ fn golden_engine(args: &[String]) -> ExitCode {
                         opp_port: 1,
                         r_me: 1500.0,
                         r_opp: 1500.0,
+                        follow_args: Vec::new(),
                     })
                 } else {
                     lookahead_worker::MatchBootSpec::from_live_vs(iso.clone(), seed, pd, 0, 1)

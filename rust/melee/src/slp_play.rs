@@ -586,6 +586,7 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
             opp_port: lookahead_ports.1,
             r_me: 1500.0,
             r_opp: 1500.0,
+            follow_args: Vec::new(),
         };
         let _ = evalbar.threatzones.ensure_lookahead_started(&spec);
     }

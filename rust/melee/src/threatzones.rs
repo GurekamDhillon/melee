@@ -37,6 +37,8 @@ const CAPSULE_CAP_SEGS: usize = 12;
 const INITIAL_VERT_CAP: usize = 8192;
 
 /// Standard Melee port RGB colors matching `evalbar.rs` (P1 red, P2 blue, P3 yellow, P4 green).
+/// Future (look-ahead) zones: teal, a hue none of the port colours (red, blue, yellow, green) or the purple stages use.
+const FUTURE_RGB: [u8; 3] = [60, 245, 215];
 const PORT_RGB: [[u8; 3]; 4] = [
     [235, 65, 65],
     [65, 145, 245],
@@ -154,6 +156,8 @@ pub struct ThreatZones {
     enabled: bool,
     ranked: bool,
     lookahead_enabled: bool,
+    /// the worker follows the whole session (retail_flow's follow mode): not stopped when a match ends
+    pub keep_lookahead: bool,
     lookahead_unrated: bool,
     lookahead_params: crate::lookahead_worker::LookaheadParams,
     lookahead_draw_branches: usize,
@@ -236,7 +240,7 @@ impl ThreatZones {
         let lookahead_draw_branches = std::env::var("MELEE_LOOKAHEAD_DRAW_BRANCHES")
             .ok()
             .and_then(|v| v.trim().parse::<usize>().ok())
-            .map_or(3, |n| n.clamp(1, crate::lookahead_worker::MAX_FUTURE_BRANCHES));
+            .map_or(1, |n| n.clamp(1, crate::lookahead_worker::MAX_FUTURE_BRANCHES));
         let mut ray_dir = [(1.0f32, 0.0f32); RAYS];
         for (i, d) in ray_dir.iter_mut().enumerate() {
             let theta = (i as f32) * (std::f32::consts::TAU / RAYS as f32);
@@ -246,6 +250,7 @@ impl ThreatZones {
             enabled,
             ranked,
             lookahead_enabled: false,
+            keep_lookahead: false,
             lookahead_unrated: lookahead_params.unrated_opt_in,
             lookahead_params,
             lookahead_draw_branches,
@@ -483,7 +488,10 @@ impl ThreatZones {
             self.build_verts.clear();
             if !in_match {
                 self.zones = [SmoothedZone::default(); 2];
-                self.stop_lookahead_detached();
+                // a follow-mode worker (retail_flow) mirrors the whole session, menus included: it stays up between matches
+                if !self.keep_lookahead {
+                    self.stop_lookahead_detached();
+                }
             }
             return;
         }
@@ -1253,28 +1261,6 @@ fn emit_polar_ribbon(
     }
 }
 
-fn prob_tint(base: [u8; 3], p: f32) -> [u8; 3] {
-    let t = p.clamp(0.0, 1.0);
-    // Low-likelihood options cool slightly; high-likelihood options shift warm gold toward the port color.
-    let warm = [255.0f32, 200.0, 75.0];
-    let cool = [145.0f32, 165.0, 215.0];
-    let mix = |a: f32, b: f32, k: f32| (a + (b - a) * k).round().clamp(0.0, 255.0) as u8;
-    if t >= 0.35 {
-        let k = ((t - 0.35) / 0.65) * 0.55;
-        [
-            mix(base[0] as f32, warm[0], k),
-            mix(base[1] as f32, warm[1], k),
-            mix(base[2] as f32, warm[2], k),
-        ]
-    } else {
-        let k = ((0.35 - t) / 0.35) * 0.45;
-        [
-            mix(base[0] as f32, cool[0], k),
-            mix(base[1] as f32, cool[1], k),
-            mix(base[2] as f32, cool[2], k),
-        ]
-    }
-}
 
 fn emit_future_polar_band(
     out: &mut Vec<WorldVert>,
@@ -1289,6 +1275,7 @@ fn emit_future_polar_band(
     a_edge_base: f32,
     a_edge_prob: f32,
     a_rim: f32,
+    dashed: bool,
 ) {
     let vc = vert(cx, cy, base_rgb, (a_center * fade) as u8);
     for i in 0..RAYS {
@@ -1300,21 +1287,22 @@ fn emit_future_polar_band(
         }
         let p0 = probs[i].clamp(0.0, 1.0);
         let p1 = probs[j].clamp(0.0, 1.0);
-        let c0 = prob_tint(base_rgb, p0);
-        let c1 = prob_tint(base_rgb, p1);
+        // likelihood shows as opacity only: a tint would muddy the one future hue
+        let (c0, c1) = (base_rgb, base_rgb);
         let a0 = ((a_edge_base + a_edge_prob * p0) * fade).clamp(0.0, 255.0) as u8;
         let a1 = ((a_edge_base + a_edge_prob * p1) * fade).clamp(0.0, 255.0) as u8;
         let v0 = vert(cx + ray_dir[i].0 * r0, cy + ray_dir[i].1 * r0, c0, a0);
         let v1 = vert(cx + ray_dir[j].0 * r1, cy + ray_dir[j].1 * r1, c1, a1);
         push_tri(out, vc, v0, v1);
 
-        if a_rim > 1.0 && r0 > 6.5 && r1 > 6.5 {
+        // dashed rim (every other pair of rays): reads as "might happen", apart from the solid current-zone rim
+        if a_rim > 1.0 && r0 > 6.5 && r1 > 6.5 && !(dashed && (i / 2) % 2 == 1) {
             let ar0 = ((a_rim * (0.45 + 0.55 * p0)) * fade).clamp(0.0, 255.0) as u8;
             let ar1 = ((a_rim * (0.45 + 0.55 * p1)) * fade).clamp(0.0, 255.0) as u8;
-            let ri0 = (r0 - 0.18).max(0.0);
-            let ro0 = r0 + 0.18;
-            let ri1 = (r1 - 0.18).max(0.0);
-            let ro1 = r1 + 0.18;
+            let ri0 = (r0 - 0.3).max(0.0);
+            let ro0 = r0 + 0.3;
+            let ri1 = (r1 - 0.3).max(0.0);
+            let ro1 = r1 + 0.3;
             push_quad(
                 out,
                 vert(cx + ray_dir[i].0 * ri0, cy + ray_dir[i].1 * ri0, c0, ar0),
@@ -1337,14 +1325,16 @@ fn emit_future_zones(
     probs: &[f32; RAYS],
     ray_dir: &[(f32, f32); RAYS],
 ) {
-    let base_rgb = PORT_RGB[(port as usize).min(3)];
-    // Far horizon (8..18f): faint outer envelope + soft feathered rim.
+    // One hue for every port's future zones (teal), apart from the port-coloured current zones; the port is unused.
+    let _ = port;
+    let base_rgb = FUTURE_RGB;
+    // Far horizon (8..18f): faint envelope, dashed rim.
     emit_future_polar_band(
-        out, cx, cy, far, probs, ray_dir, base_rgb, fade, 6.0, 12.0, 14.0, 34.0,
+        out, cx, cy, far, probs, ray_dir, base_rgb, fade, 6.0, 14.0, 18.0, 70.0, true,
     );
-    // Near horizon (1..7f): more solid imminent threat region + brighter rim.
+    // Near horizon (1..7f): the imminent threat, brighter fill and a solid bright rim.
     emit_future_polar_band(
-        out, cx, cy, near, probs, ray_dir, base_rgb, fade, 14.0, 22.0, 28.0, 74.0,
+        out, cx, cy, near, probs, ray_dir, base_rgb, fade, 26.0, 44.0, 52.0, 190.0, false,
     );
 }
 

@@ -407,6 +407,8 @@ pub struct MatchBootSpec {
     pub opp_port: u8,
     pub r_me: f32,
     pub r_opp: f32,
+    /// Live follow mode (`sim-worker --follow ...`): the live boot's parameters; the worker then takes every tick.
+    pub follow_args: Vec<String>,
 }
 
 impl MatchBootSpec {
@@ -438,6 +440,7 @@ impl MatchBootSpec {
             opp_port,
             r_me: 1500.0,
             r_opp: 1500.0,
+            follow_args: Vec::new(),
         })
     }
 }
@@ -579,6 +582,8 @@ impl LookaheadClient {
 
         if let Some(ref slp) = spec.replay_slp {
             cmd.arg("--slp").arg(slp);
+        } else if !spec.follow_args.is_empty() {
+            cmd.args(&spec.follow_args);
         } else {
             cmd.arg("--scenario").arg(&spec.scenario);
         }
@@ -779,7 +784,7 @@ impl LookaheadClient {
                     let r = std::io::BufReader::new(err);
                     for line in r.lines().map_while(Result::ok) {
                         // the worker's engine chatter is dropped; its own lines (ready, mem, summary, mismatches) kept
-                        if line.starts_with("sim-worker") || line.contains("panicked") || line.starts_with("melee: crash") {
+                        if line.starts_with("sim-worker") || line.starts_with("la-diag") || line.starts_with("NHD") || line.contains("panicked") || line.starts_with("melee: crash") {
                             melee_engine::logq::line(format!("[sim-worker:{pid}] {line}"));
                         }
                     }
@@ -1369,10 +1374,13 @@ pub fn sim_worker_main(args: &[String]) -> ExitCode {
             melee_core::codes::set(w, lgl);
         }
     }
-    if let Some(seed_s) = get("--seed") {
+    // --follow: the worker boots the way the live game booted (Engine::boot_modes with the same boot statics) and is
+    // then stepped tick by tick from the live game's first tick, menus included, so it never reconstructs a match
+    let follow = args.iter().any(|a| a == "--follow");
+    if let Some(seed_s) = get("--seed").filter(|_| !follow) {
         unsafe { std::env::set_var("MELEE_TEST_SEED", seed_s) };
     }
-    if let Some(pd_s) = get("--pre-draws") {
+    if let Some(pd_s) = get("--pre-draws").filter(|_| !follow) {
         unsafe { std::env::set_var("MELEE_ENGINE_PRE_DRAWS", pd_s) };
     }
     unsafe { std::env::set_var("MELEE_ENGINE_HEADLESS", "1") };
@@ -1412,6 +1420,14 @@ pub fn sim_worker_main(args: &[String]) -> ExitCode {
                 return ExitCode::FAILURE;
             }
         }
+    } else if follow {
+        match follow_boot(&iso, &get) {
+            Ok(e) => e,
+            Err(e) => {
+                eprintln!("sim-worker: follow boot: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
     } else {
         let scn_str = get("--scenario").unwrap_or_else(|| {
             "p1=falcon/human;p2=fox/human;p3=none;p4=none;stage=fd;match=time;minutes=0;items=off".into()
@@ -1444,14 +1460,17 @@ pub fn sim_worker_main(args: &[String]) -> ExitCode {
     }
 
     let cps = crate::frametime::calibrate_cps();
-    let base = melee_engine::snapshot::Base::capture();
-    let errs: [i8; 4] = core::array::from_fn(|p| {
-        if melee_engine::sim::read_fighter(p).is_some() { 0 } else { -1 }
-    });
-    let raw_stage = crate::evalbar::capture_live_frame().map_or(31, |x| x.0.stage);
+    // follow mode: the snapshot base is taken once the match scene is up (its first frame re-creates the host heap
+    // block, which a base must not straddle: retail_flow's ARM_FRAMES) and dropped when the scene ends
+    let mut base = (!follow).then(melee_engine::snapshot::Base::capture);
+    let read_errs = || -> [i8; 4] {
+        core::array::from_fn(|p| if melee_engine::sim::read_fighter(p).is_some() { 0 } else { -1 })
+    };
+    let mut errs: [i8; 4] = read_errs();
+    let mut raw_stage = crate::evalbar::capture_live_frame().map_or(31, |x| x.0.stage);
 
     eprintln!(
-        "sim-worker ready: prio={prio_hex:#x} H={horizon} K={top_k} U={update_every} replay={replay_mode} ports=({local_port},{opp_port}) stage={raw_stage}"
+        "sim-worker ready: prio={prio_hex:#x} H={horizon} K={top_k} U={update_every} replay={replay_mode} follow={follow} ports=({local_port},{opp_port}) stage={raw_stage}"
     );
 
     // Spawn a dedicated stdin reader thread so the worker always drains to the newest queued frame.
@@ -1595,7 +1614,7 @@ pub fn sim_worker_main(args: &[String]) -> ExitCode {
             } else {
                 None
             };
-            if let Some(rb_f) = target_rb {
+            if let (Some(rb_f), Some(base)) = (target_rb.filter(|_| !follow), base.as_ref()) {
                 if let Some(slot) = ring[(rb_f.rem_euclid(RING_SLOTS as i32)) as usize].as_ref().filter(|x| x.0 == rb_f) {
                     base.load(&slot.1);
                     engine.frames = slot.2;
@@ -1607,7 +1626,7 @@ pub fn sim_worker_main(args: &[String]) -> ExitCode {
                 }
             }
 
-            if !replay_mode {
+            if let (false, false, Some(base)) = (replay_mode, follow, base.as_ref()) {
                 let slot_idx = (msg.frame.rem_euclid(RING_SLOTS as i32)) as usize;
                 ring[slot_idx] = Some((msg.frame, base.save(), engine.frames, engine.ended, trackers));
             }
@@ -1625,13 +1644,45 @@ pub fn sim_worker_main(args: &[String]) -> ExitCode {
                 engine.set_pads(Some(last_pads));
             }
 
-            let alive = engine.tick();
+            let alive = if follow {
+                let mode_before = engine.mode_scene().0;
+                engine.tick_modes();
+                // retail_flow's tick: the Envoy run disarms on the way back to the main menu
+                let mode_now = engine.mode_scene().0;
+                if mode_now == melee_types::GM_MENU as u8 && mode_before != melee_types::GM_MENU as u8 {
+                    unsafe {
+                        melee_modes::tu::envoy::ARMED = 0;
+                        melee_modes::tu::envoy::LAB[0] = 0;
+                        melee_modes::tu::envoy::LAB_TIME = [0; 2];
+                    }
+                }
+                true
+            } else {
+                engine.tick()
+            };
             frames_stepped += 1;
+            if follow {
+                let in_vs = !engine.ended && engine.mode_scene().1 == crate::play_net::SCENE_VS;
+                if in_vs && base.is_none() && engine.frames >= 1 {
+                    base = Some(melee_engine::snapshot::Base::capture());
+                    errs = read_errs();
+                    raw_stage = crate::evalbar::capture_live_frame().map_or(31, |x| x.0.stage);
+                    trackers = [crate::behavior_model::DecisionHistoryTracker::default(); 2];
+                    last_eval_frame = i32::MIN / 2;
+                    eprintln!("sim-worker: follow: match scene up at tick {} (stage {raw_stage}), base captured", msg.frame);
+                } else if !in_vs && base.is_some() {
+                    base = None;
+                    eprintln!("sim-worker: follow: match scene left at tick {}", msg.frame);
+                }
+            }
             cur_frame = msg.frame;
             if replay_mode && alive {
                 acc.score_frame(&mut pending, cur_frame, opp_port, &bmodel);
             }
 
+            if msg.frame < 8 && std::env::var_os("MELEE_LOOKAHEAD_DIAG").is_some() {
+                eprintln!("la-diag worker f={} seed_in={:08X} flags={:#x} row={:08X?}", msg.frame, msg.rng_seed, msg.flags, engine.neutral_row());
+            }
             if msg.nhv1_hash != 0 && alive {
                 let got = engine.neutral_row()[0];
                 if got == msg.nhv1_hash {
@@ -1673,7 +1724,7 @@ pub fn sim_worker_main(args: &[String]) -> ExitCode {
                 log_mem(&format!("f{frames_stepped}"));
             }
 
-            if !alive || engine.ended {
+            if !follow && (!alive || engine.ended) {
                 break 'outer;
             }
         }
@@ -1690,13 +1741,25 @@ pub fn sim_worker_main(args: &[String]) -> ExitCode {
             }
             continue;
         }
+        let Some(base) = base.as_ref() else {
+            // follow mode outside a match: nothing to look ahead at; the overlay is cleared once
+            if !cleared {
+                cleared = true;
+                seq += 1;
+                let empty = FutureThreatSnapshot { seq, origin_frame: cur_frame, ..Default::default() };
+                if write_snapshot(&mut stdout, &empty).is_err() {
+                    break 'outer;
+                }
+            }
+            continue;
+        };
         cleared = false;
         if cur_frame >= 0 && cur_frame >= last_eval_frame + update_every {
             last_eval_frame = cur_frame;
             seq += 1;
             if let Some((snap, wall_ms, cpu_ms)) = compute_future_snapshot(
                 &mut engine,
-                &base,
+                base,
                 &bmodel,
                 &trackers[1],
                 match_frame,
@@ -1759,4 +1822,61 @@ pub fn sim_worker_main(args: &[String]) -> ExitCode {
         seq
     );
     ExitCode::SUCCESS
+}
+
+/// `--follow`: boot as `retail_flow::boot` did in the live game (its boot statics and scenario come on the command line),
+/// so the worker's engine starts as the live one did and is then stepped with every live tick's pads.
+#[cfg(feature = "private-lookahead")]
+fn follow_boot(iso: &str, get: &dyn Fn(&str) -> Option<String>) -> Result<melee_engine::Engine, String> {
+    let num = |k: &str| get(k).and_then(|v| v.parse::<i64>().ok());
+    let first = num("--first").ok_or("--first missing")? as u8;
+    if let Some(hex) = get("--scn") {
+        let bytes: Vec<u8> = (0..hex.len() / 2)
+            .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16))
+            .collect::<Result<_, _>>()
+            .map_err(|e| format!("--scn: {e}"))?;
+        if bytes.len() != core::mem::size_of::<melee_engine::scenario::Scenario>() {
+            return Err("--scn: size differs (another exe?)".into());
+        }
+        // the same exe as the live game (current_exe), so the plain-data struct's layout is the same
+        let scn: melee_engine::scenario::Scenario =
+            unsafe { core::ptr::read_unaligned(bytes.as_ptr() as *const melee_engine::scenario::Scenario) };
+        melee_engine::scenario::install(scn);
+    }
+    unsafe {
+        melee_engine::engine::RENDER = false;
+        melee_engine::engine::PLAY_VIEW = true;
+        melee_engine::engine::ENTRY_RUNS_FRAME = true;
+        melee_engine::engine::SKIP_MEMCARD = num("--skip-memcard").unwrap_or(-1) as i32;
+        melee_engine::engine::BOOT_GAME_MODE = num("--boot-game-mode").unwrap_or(-1) as i32;
+        melee_engine::engine::CARD_ON = num("--card") == Some(1);
+        melee_engine::engine::BOOT_SKIP_INTRO = num("--skip-intro") == Some(1);
+    }
+    if num("--audio-hooks") == Some(1) {
+        crate::engine_audio::attach(false);
+        unsafe { melee_modes::tu::ext_hook::AUDIO_ROUTE = Some(crate::engine_audio::route_by_name) };
+    }
+    let disc = crate::engine_disc(iso)?;
+    let e = melee_engine::Engine::boot_modes(disc, 64 << 20, melee_platform::PadSystem::headless(), first)?;
+    // retail_flow::apply_rules (the --stocks / --time-secs / --items presets)
+    unsafe {
+        let gr = melee_modes::tu::gmmain_lib::gmMainLib_GetGameRules();
+        let gp = melee_modes::tu::gmmain_lib::gmMainLib_GetGamePrefs();
+        if let Some(n) = num("--rules-stocks") {
+            (*gr).mode = 1;
+            (*gr).stock_count = n.clamp(1, 99) as u8;
+        }
+        if let Some(s) = num("--rules-time") {
+            if num("--rules-stocks").is_none() {
+                (*gr).mode = 0;
+            }
+            let minutes = ((s.max(1) + 59) / 60) as u8;
+            (*gr).time_limit = minutes;
+            (*gr).stock_time_limit = minutes;
+        }
+        if let Some(i) = num("--rules-items") {
+            (*gp).item_freq = if i == 0 { 0xFF } else { (i - 1) as u8 };
+        }
+    }
+    Ok(e)
 }

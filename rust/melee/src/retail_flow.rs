@@ -267,6 +267,11 @@ pub struct RetailPlay {
     video: Vec<(String, String)>,
     iso: String,
     mods_dir: Option<String>,
+    /// look-ahead follow mode: the boot's parameters for `sim-worker --follow`, the plain ticks run so far, and
+    /// whether the worker follows this session (0 undecided, 1 following, 2 not: look-ahead was off at the first tick)
+    la_boot_args: Vec<String>,
+    la_ticks: i32,
+    la_follow: u8,
     presets: Presets,
     e: Option<melee_engine::Engine>,
     frame: Option<Vec<melee_gx::draw::DrawCmd>>,
@@ -395,7 +400,7 @@ impl RetailPlay {
             crate::settings_overlay::prefetch_devices(); // off the match's first tick (the overlay is built there)
         }
         RetailPlay {
-            iso, mods_dir, presets, e: None, frame: None, packed: None, presenter: None, frame_aspect: 4.0 / 3.0, headless, tick_no: 0, handed_tick: 0, pcheck: PresentCheck::default(), wait: WaitScreen::default(), wait_shot: 0, age: 0, menu_at: None, cur: (0xFF, 0xFF), scene_no: 0,
+            iso, mods_dir, presets, la_boot_args: Vec::new(), la_ticks: 0, la_follow: 0, e: None, frame: None, packed: None, presenter: None, frame_aspect: 4.0 / 3.0, headless, tick_no: 0, handed_tick: 0, pcheck: PresentCheck::default(), wait: WaitScreen::default(), wait_shot: 0, age: 0, menu_at: None, cur: (0xFF, 0xFF), scene_no: 0,
             matches: 0, quit_after, max_frames, shot_dir,
             shot_ages: if shot_ages.is_empty() { vec![90] } else { shot_ages },
             shot_pending: None, scene_tick: false, sss_hover_logged: -1, quit: false, failed: None, interp: false, skip_intro: false, audio_on: false, audio: None,
@@ -474,7 +479,13 @@ impl RetailPlay {
         // memory-card scene (gmboot.c / gmscmemcard.c: load the save, or offer to create one), which then hands over
         // to the opening or the title. A scenario launch stays save-less (the C's scene launches skip the card).
         let mut card = false;
+        let mut la_scn_hex = None;
         if let Some(scn) = self.presets.scenario.take() {
+            {
+                let p = &scn as *const melee_engine::scenario::Scenario as *const u8;
+                let b = unsafe { core::slice::from_raw_parts(p, core::mem::size_of::<melee_engine::scenario::Scenario>()) };
+                la_scn_hex = Some(b.iter().map(|x| format!("{x:02x}")).collect::<String>());
+            }
             first = melee_engine::scenario::boot_mode(&scn);
             // `skipmemcard=0` opts a scene launch back into the card (gw_SceneLaunch_SkipMemcard)
             let skip = std::env::var("MELEE_SCENE").map(|v| melee_engine::scenario::skip_memcard(&v)).unwrap_or(-1);
@@ -497,6 +508,32 @@ impl RetailPlay {
             melee_engine::engine::BOOT_SKIP_INTRO = self.skip_intro;
         }
         let t_pre = t_boot.elapsed();
+        {
+            // what a look-ahead worker needs to boot as this engine is about to (lookahead_worker::follow_boot)
+            let mut a: Vec<String> = vec!["--follow".into(), "--first".into(), first.to_string()];
+            unsafe {
+                a.extend(["--skip-memcard".into(), melee_engine::engine::SKIP_MEMCARD.to_string()]);
+                a.extend(["--boot-game-mode".into(), melee_engine::engine::BOOT_GAME_MODE.to_string()]);
+            }
+            a.extend(["--card".into(), (card as u8).to_string(), "--skip-intro".into(), (self.skip_intro as u8).to_string()]);
+            a.extend(["--audio-hooks".into(), (self.audio.is_some() as u8).to_string()]);
+            if let Some(h) = la_scn_hex.take() {
+                a.extend(["--scn".into(), h]);
+            }
+            if let Some(n) = self.presets.stocks {
+                a.extend(["--rules-stocks".into(), n.to_string()]);
+            }
+            if let Some(n) = self.presets.time_secs {
+                a.extend(["--rules-time".into(), n.to_string()]);
+            }
+            if let Some(n) = self.presets.items {
+                a.extend(["--rules-items".into(), n.to_string()]);
+            }
+            if let Some(d) = self.mods_dir.as_ref() {
+                a.extend(["--mods".into(), d.clone()]);
+            }
+            self.la_boot_args = a;
+        }
         let e = melee_engine::Engine::boot_modes(disc, 64 << 20, PadSystem::headless(), first)?;
         if std::env::var_os("MELEE_BOOT_TIMES").is_some() {
             let pn = melee_engine::archive::PARSE_NS.load(std::sync::atomic::Ordering::Relaxed);
@@ -554,6 +591,10 @@ impl RetailPlay {
     /// Returns whether a new scene was entered.
     fn step(&mut self, mut four: [melee_types::PADStatus; 4]) -> bool {
         use crate::play_net::*;
+        // a look-ahead follow worker starts only on a plain offline session's first tick (see the plain tick below)
+        if self.la_follow == 0 && (self.net.is_some() || self.sync.is_some() || self.hosted || self.feed.is_some() || self.spec_client.is_some()) {
+            self.la_follow = 2;
+        }
         if let Some(nd) = self.net.as_mut() {
             // the test's results presses outlast the results: a START that reaches the stage select picked the stage under
             // the cursor (Random), so match 2's stage changed from run to run. The scripts pick with A, so
@@ -858,6 +899,36 @@ impl RetailPlay {
                 }
             }
         }
+        #[cfg(feature = "private-lookahead")]
+        if self.la_follow == 0 {
+            self.la_follow = 2;
+            // follow mode is the offline session's (the plain tick below); netplay, synctest, hosted and replay feeds keep
+            // their match-start boot (their session ticks the engine elsewhere)
+            let plain = self.net.is_none() && self.sync.is_none() && self.hosted_g.is_none() && !self.hosted && self.feed.is_none() && self.spec_client.is_none();
+            if plain && self.la_ticks == 0 && self.evalbar.threatzones.lookahead_active() && !self.la_boot_args.is_empty() {
+                let spec = crate::lookahead_worker::MatchBootSpec {
+                    iso: self.iso.clone(),
+                    replay_slp: None,
+                    scenario: String::new(),
+                    seed: 0,
+                    pre_draws: 0,
+                    codes_arg: None,
+                    sim_view: melee_engine::view::sim_view(),
+                    local_port: 0,
+                    opp_port: 1,
+                    r_me: 1500.0,
+                    r_opp: 1500.0,
+                    follow_args: self.la_boot_args.clone(),
+                };
+                if self.evalbar.threatzones.ensure_lookahead_started(&spec).is_some() {
+                    self.la_follow = 1;
+                    self.evalbar.threatzones.keep_lookahead = true;
+                }
+            } else if plain && self.evalbar.threatzones.lookahead_active() {
+                log("lookahead: turned on after the session started; it follows from the next launch");
+            }
+        }
+        let la_seed = if self.la_follow == 1 { crate::lookahead_worker::current_logic_seed() } else { 0 };
         let e = self.e.as_mut().unwrap();
         let vs_tick = !e.ended && e.mode_scene().1 == SCENE_VS;
         e.set_pads(Some(four));
@@ -865,6 +936,23 @@ impl RetailPlay {
         let entered = e.tick_modes();
         crate::slp_export::end_tick(!e.ended && e.mode_scene().1 == SCENE_VS);
         let hash = if vs_tick { melee_modhost::session_hash(e.neutral_row()[0]) | 1 } else { 0 };
+        if self.la_follow == 1 {
+            let e = self.e.as_ref().unwrap();
+            let nh = if vs_tick { e.neutral_row()[0] } else { 0 };
+            let mut flags = crate::lookahead_worker::MSG_HAS_SEED;
+            if vs_tick {
+                if let Some((lp, op)) = self.evalbar.threatzones.resolve_ports_now() {
+                    flags |= crate::lookahead_worker::WorkerFrameMsg::pack_ports(lp, op);
+                }
+            }
+            if self.la_ticks < 8 && std::env::var_os("MELEE_LOOKAHEAD_DIAG").is_some() {
+                eprintln!("la-diag live tick={} vs={vs_tick} seed_pre={la_seed:08X} nh={nh:08X}", self.la_ticks);
+            }
+            let msg = crate::lookahead_worker::WorkerFrameMsg::from_pads(self.la_ticks, -1, nh, la_seed, flags, &four);
+            self.evalbar.threatzones.push_lookahead_frame(msg);
+        }
+        self.la_ticks += 1;
+        let e = self.e.as_mut().unwrap();
         if vs_tick {
             hash_log(e.frames as u64, hash);
         }
@@ -1072,11 +1160,14 @@ impl RetailPlay {
         };
         let la_was_vs = matches!(self.cur.1, 2 | 3);
         let entered = if lab_hold { false } else { let _zh = melee_core::frameprof::SlowSpan::new(melee_core::frameprof::Kind::Note, 2000, "tick: step"); self.step(four) };
-        if la_was_vs && !lab_hold && self.net.is_none() && self.sync.is_none() && self.hosted_g.is_none() && self.lab.is_none() {
+        if self.la_follow != 1 && la_was_vs && !lab_hold && self.net.is_none() && self.sync.is_none() && self.hosted_g.is_none() && self.lab.is_none() {
             if let Some((e, (lp, op))) = self.engine().zip(self.evalbar.threatzones.resolve_ports_now()) {
                 if !e.ended && e.mode_scene().1 == crate::play_net::SCENE_VS && self.evalbar.threatzones.lookahead_active() {
                     let f_idx = e.frames as i32 - 1;
                     let nh = e.neutral_row()[0];
+                    if f_idx < 8 && std::env::var_os("MELEE_LOOKAHEAD_DIAG").is_some() {
+                        eprintln!("la-diag live f={f_idx} seed_pre={la_pre_seed:08X} row={:08X?}", e.neutral_row());
+                    }
                     let flags = crate::lookahead_worker::MSG_HAS_SEED
                         | crate::lookahead_worker::WorkerFrameMsg::pack_ports(lp, op);
                     self.evalbar.threatzones.push_lookahead_frame(
@@ -1300,7 +1391,7 @@ impl RetailPlay {
                 log(&format!("tick {}: event {}", self.tick_no, unsafe { (*melee_modes::tu::gmmain_lib::gmMainLib_804D3EE0).vs.unk_530.unk_535 }));
             }
             self.arm = now.1 == crate::play_net::SCENE_VS;
-            if now.1 == crate::play_net::SCENE_VS && !la_was_vs && self.evalbar.threatzones.lookahead_active() {
+            if self.la_follow != 1 && now.1 == crate::play_net::SCENE_VS && !la_was_vs && self.evalbar.threatzones.lookahead_active() {
                 let (lp, op) = self.evalbar.threatzones.resolve_ports_now().unwrap_or((0, 1));
                 let init_seed = crate::lookahead_worker::invert_hsd_rand(la_pre_seed);
                 let pd = if self.audio_on { 1 } else { 0 };
@@ -1320,7 +1411,7 @@ impl RetailPlay {
                         );
                     }
                 }
-            } else if prev.1 == crate::play_net::SCENE_VS && now.1 != crate::play_net::SCENE_VS {
+            } else if self.la_follow != 1 && prev.1 == crate::play_net::SCENE_VS && now.1 != crate::play_net::SCENE_VS {
                 self.evalbar.threatzones.stop_lookahead_detached();
             }
             // the Envoy run disarms on the way back to the main menu (envoy-redesign.md 1.3); VS from there is retail

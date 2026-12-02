@@ -144,6 +144,12 @@ struct SlpPlay {
     threat_shots: std::collections::VecDeque<(u64, String)>,
     threat_shots_exit: bool,
     lookahead_ports: (u8, u8),
+    /// the owner's pad this tick (takeover: what drives his port in your control)
+    own_pad: melee_types::PADStatus,
+    /// "Take over from here" (takeover.rs): Some once on and the match's two ports are known.
+    to: Option<crate::takeover::Takeover>,
+    /// set while the feature is on and `to` is not built yet: (args, the replay's connect codes)
+    to_pending: Option<(Vec<String>, [Option<String>; 4])>,
 }
 
 struct Live {
@@ -201,8 +207,35 @@ impl SlpPlay {
             return false;
         }
         let f = self.e.frames;
+        let control = self.to.as_ref().is_some_and(|t| t.control);
+        if control && self.to.as_ref().is_some_and(|t| t.over) {
+            return false;
+        }
         replay_frame();
+        if let (true, Some(t)) = (control, self.to.as_mut()) {
+            t.pre_tick(&mut self.e, self.own_pad);
+        }
         let alive = self.e.tick();
+        if control {
+            if let Some(fr) = melee_engine::gxbridge::take_frame() {
+                self.frame = Some(fr);
+                self.packed = melee_engine::gxbridge::shim().gx.packed.take();
+            }
+            if let (true, Some(w)) = (alive, self.hash_out.as_mut()) {
+                use std::io::Write;
+                let _ = w.write_all(csv_row(f as usize, &self.e.neutral_row()).as_bytes());
+            }
+            if !alive {
+                if let Some(t) = self.to.as_mut() {
+                    t.on_over();
+                }
+                return false;
+            }
+            return true;
+        }
+        if let Some(t) = self.to.as_mut() {
+            t.after_replay_tick(&self.e);
+        }
         if self.evalbar.threatzones.lookahead_active() {
             let nh = if alive { self.e.neutral_row()[0] } else { 0 };
             let flags = crate::lookahead_worker::MSG_REPLAY_HOOK
@@ -248,8 +281,65 @@ impl SlpPlay {
     }
 }
 
+impl SlpPlay {
+    /// Takeover: build it once the match's two fighters exist, then act on the owner's chords.
+    fn takeover_input(&mut self, st: &[melee_types::PADStatus]) {
+        if self.to.is_none() && self.e.frames > 0 {
+            if let Some((args, codes)) = self.to_pending.take() {
+                let ports: Vec<usize> = (0..4).filter(|&p| melee_engine::sim::read_fighter(p).is_some()).collect();
+                self.to = crate::takeover::Takeover::new(&args, &codes, &ports);
+            }
+        }
+        let Some(t) = self.to.as_mut() else { return };
+        let mut pad = t.pick_pad(st);
+        let act = t.input(&mut pad, self.ctl.paused);
+        self.own_pad = pad;
+        use crate::takeover::Action;
+        match act {
+            Action::None => {}
+            Action::TakeOver => {
+                if self.end_age.is_none() {
+                    t.take_over(&mut self.e);
+                    self.ctl.paused = false;
+                }
+            }
+            Action::Rewind => {
+                t.rewind(&mut self.e);
+                self.ctl.paused = false;
+            }
+            Action::Pause => {
+                self.ctl.paused = !self.ctl.paused;
+                t.on_pause(self.ctl.paused);
+            }
+            Action::Step => self.ctl.step += 1,
+            Action::Seek(d) => {
+                let now = self.e.frames as i64;
+                let target = (now + d).max(1) as u32;
+                if d < 0 {
+                    if t.seek_back(&mut self.e, target) {
+                        log(&format!("takeover seek back to engine tick {target} (from {now})"));
+                        while self.e.frames < target && self.step() {}
+                    }
+                } else {
+                    self.ctl.seek = Some(crate::replay_ctl::Seek::Tick(target as usize));
+                }
+            }
+            Action::NextMoment => match t.next_moment_tick(&self.e) {
+                Some(tk) => {
+                    log(&format!("next lowlight: seek to engine tick {tk}"));
+                    self.ctl.seek = Some(crate::replay_ctl::Seek::Tick(tk as usize));
+                }
+                None => log("next lowlight: none left"),
+            },
+        }
+    }
+}
+
 impl Drop for SlpPlay {
     fn drop(&mut self) {
+        if let Some(t) = self.to.as_ref() {
+            t.summary();
+        }
         let c = self.pcheck;
         let ticks = self.e.frames as u64;
         log(&format!(
@@ -268,6 +358,7 @@ impl Game for SlpPlay {
         pads.read(&mut st); // the replay's own inputs drive the match; the pads are read only to keep the queue drained
         crate::hang::beat();
         self.tick_no += 1;
+        self.takeover_input(&st);
         // the window's keys always go to the replay controls (no UI here holds them)
         match pads.ui_keys.as_mut() {
             Some(q) => {
@@ -367,6 +458,7 @@ impl Game for SlpPlay {
         p.set_match_scene(true);
         p.evalbar = self.evalbar.view();
         p.livecoach = self.evalbar.coach_view();
+        p.takeover = self.to.as_ref().map(|t| t.view());
         self.evalbar.threatzones.submit(&mut p.renderer);
         if let Some((f, a)) = self.evalbar.results_moments.own_frame(self.end_age.is_some(), false, 0) {
             p.renderer.set_ui(Some(f), a);
@@ -448,6 +540,13 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
         return ExitCode::from(2);
     };
     crate::crash::note_disc(&iso);
+    // takeover: the snapshots need the rollback allocator mode (as play.rs's seekable playback), set before the boot
+    let takeover = crate::takeover::enabled(args);
+    if takeover {
+        crate::play_net::prepare_rollback_run();
+        let _s = melee_engine::arena::GameScope::enter();
+        let _ = melee_engine::gxbridge::shim();
+    }
     // golden's setup, in golden's order: the mods, the sound, the replay (codes, seed, scene), the boot, the player
     if let Err(er) = crate::set_engine_mods(args) {
         eprintln!("play: mods: {er}");
@@ -614,6 +713,9 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
         threat_shots,
         threat_shots_exit,
         lookahead_ports,
+        own_pad: melee_types::PADStatus::zeroed(),
+        to: None,
+        to_pending: takeover.then(|| (args.to_vec(), melee_data::slp::read_replay(path).map(|raw| extract_slp_connect_codes(&raw)).unwrap_or_default())),
     };
     let title = std::env::var("MELEE_WINDOW_TITLE").unwrap_or_else(|_| format!("{} replay", crate::play::window_title(None)));
     let scripted = std::env::var_os("MELEE_PAD_SCRIPT").is_some_and(|v| !v.is_empty());

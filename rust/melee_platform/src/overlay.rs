@@ -332,3 +332,48 @@ mod tests {
         assert!(q_on.iter().any(|r| r.c == [65, 145, 245, 255]));
     }
 }
+
+/// "Take over from here" (melee/src/takeover.rs): the mode label (top centre) and the controls hint bar (bottom
+/// centre), in the menu's Atlas tokens (plate / line / ivory / muted; the label's colour carries the mode). Fixed-size
+/// ASCII like [`CoachLineView`]: building it each frame never allocates. Render-only.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TakeoverView {
+    pub label: CoachLineView,
+    pub hint: CoachLineView,
+}
+
+/// Atlas `plate` (panel), `line` (rule), `muted` (hint text).
+const ATLAS_PLATE: [u8; 4] = [0x1a, 0x1f, 0x29, 230];
+const ATLAS_LINE: [u8; 4] = [0x32, 0x3a, 0x4b, 255];
+const ATLAS_MUTED: [u8; 4] = [0x9a, 0xa2, 0xb4, 255];
+
+pub fn takeover_quads(out: &mut Vec<OverlayQuad>, v: &TakeoverView, tw: u32, th: u32) {
+    if tw < 64 || th < 64 {
+        return;
+    }
+    let s = ((th as f32 / 540.0).round()).max(1.0);
+    let lh = 8.0 * s;
+    let (px, py) = (8.0 * s, 5.0 * s);
+    // the mode label: top centre, a plate with a coloured rule under it
+    if v.label.len > 0 {
+        let t = v.label.as_str();
+        let w = t.len() as f32 * 8.0 * s;
+        let x = ((tw as f32 - w) * 0.5).floor();
+        let y = (10.0 * s).floor();
+        out.push(OverlayQuad { x: x - px, y: y - py, w: w + 2.0 * px, h: lh + 2.0 * py, c: ATLAS_PLATE });
+        out.push(OverlayQuad { x: x - px, y: y + lh + py, w: w + 2.0 * px, h: s.max(2.0), c: v.label.color });
+        text_quads(out, t, x, y, s, v.label.color);
+    }
+    // the hint bar: bottom centre, smaller text
+    if v.hint.len > 0 {
+        let t = v.hint.as_str();
+        let hs = ((th as f32 / 720.0).round()).max(1.0);
+        let w = t.len() as f32 * 8.0 * hs;
+        let hl = 8.0 * hs;
+        let x = ((tw as f32 - w) * 0.5).floor();
+        let y = (th as f32 - 14.0 * hs - hl).floor();
+        out.push(OverlayQuad { x: x - 8.0 * hs, y: y - 5.0 * hs, w: w + 16.0 * hs, h: hl + 10.0 * hs, c: ATLAS_PLATE });
+        out.push(OverlayQuad { x: x - 8.0 * hs, y: y - 5.0 * hs, w: w + 16.0 * hs, h: hs, c: ATLAS_LINE });
+        text_quads(out, t, x, y, hs, if v.hint.color[3] == 0 { ATLAS_MUTED } else { v.hint.color });
+    }
+}

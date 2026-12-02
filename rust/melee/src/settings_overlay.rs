@@ -295,6 +295,7 @@ impl Overlay {
             toggle("threatzones", "Coach: threat zones", false, true, "World-space opponent threat zone and own reach overlay (off in ranked)."),
             #[cfg(feature = "private-lookahead")]
             toggle("lookahead", "Coach: look-ahead", false, true, "Live future threat zones from shadow sim worker (offline/replays/Direct; never in ranked)."),
+            toggle("takeover", "Coach: take over replays", false, true, "While a replay plays: Z+D-pad up takes over your character, Z+D-pad down rewinds (never online or ranked)."),
             toggle("results_moments", "Results: key moments", false, true, "Show top 3 win% moments and match verdict on the results screen (off in ranked)."),
         ];
         let game = vec![

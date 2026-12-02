@@ -95,6 +95,7 @@ mod slp_play;
 mod json_lite;
 mod behavior_model;
 mod sim_macros;
+mod takeover;
 mod sim_cf;
 mod slippi_spectate;
 mod replays;

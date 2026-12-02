@@ -56,6 +56,81 @@ pub(crate) fn csv_row(f: usize, r: &[u32; 16]) -> String {
 }
 
 /// Extract per-port Slippi connect codes (`metadata.players.<0..3>.names.code`) from `.slp` UBJSON bytes.
+/// Takeover's own-port match: per port, the metadata connect code plus the Game Start's connect code and display
+/// name (Shift-JIS, fullwidth in Slippi's files), decoded to text; `takeover::norm_code` compares them.
+fn takeover_codes(raw: &[u8]) -> [Vec<String>; 4] {
+    let md = extract_slp_connect_codes(raw);
+    let mut out: [Vec<String>; 4] = Default::default();
+    for p in 0..4 {
+        out[p].extend(md[p].clone());
+    }
+    let key = b"raw[$U#l";
+    let Some(i) = raw.windows(key.len()).position(|w| w == key) else { return out };
+    let r = i + 12;
+    if raw.get(r) != Some(&0x35) {
+        return out;
+    }
+    let n = raw[r + 1] as usize;
+    let mut gs_len = None;
+    let mut k = r + 2;
+    while k + 2 < r + 1 + n && k + 2 < raw.len() {
+        if raw[k] == 0x36 {
+            gs_len = Some(u16::from_be_bytes([raw[k + 1], raw[k + 2]]) as usize);
+        }
+        k += 3;
+    }
+    let g = r + 1 + n;
+    let (Some(len), Some(&0x36)) = (gs_len, raw.get(g)) else { return out };
+    let Some(gs) = raw.get(g..g + 1 + len) else { return out };
+    for p in 0..4 {
+        for (off, w) in [(0x221 + 10 * p, 10), (0x1A5 + 31 * p, 31)] {
+            if let Some(b) = gs.get(off..off + w) {
+                let s = sjis_text(b);
+                if !s.trim().is_empty() && !out[p].contains(&s) {
+                    out[p].push(s);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The Shift-JIS subset Slippi writes in codes and names: ASCII, fullwidth digits/letters, '#' and the ideographic space.
+fn sjis_text(b: &[u8]) -> String {
+    let mut s = String::new();
+    let mut i = 0;
+    while i < b.len() && b[i] != 0 {
+        let c = b[i];
+        if c < 0x80 {
+            s.push(c as char);
+            i += 1;
+            continue;
+        }
+        let d = b.get(i + 1).copied().unwrap_or(0);
+        let ch = match (c, d) {
+            (0x82, 0x4F..=0x58) => (b'0' + d - 0x4F) as char,
+            (0x82, 0x60..=0x79) => (b'A' + d - 0x60) as char,
+            (0x82, 0x81..=0x9A) => (b'a' + d - 0x81) as char,
+            (0x81, 0x94) => '#',
+            (0x81, 0x40) => ' ',
+            _ => '?',
+        };
+        s.push(ch);
+        i += 2;
+    }
+    s
+}
+
+/// The sync check's recording (takeover playback): the post-frame states, when the file parses.
+fn sync_check(path: &str) -> Option<SyncCheck> {
+    let data = melee_data::slp::read_replay(path).ok()?;
+    let file = melee_data::slp::parse(&data, true).ok()?;
+    let ports: Vec<usize> = (0..4).filter(|&p| file.post.iter().any(|q| q.port as usize == p && !q.follower)).collect();
+    let posts = (0..4).map(|p| if ports.contains(&p) { file.post_by_port(p) } else { Vec::new() }).collect();
+    crate::slpcheck::install_capture(file.version[0] < 3);
+    Some(SyncCheck { posts, first: file.first_frame, ports, bad: None })
+}
+
 pub(crate) fn extract_slp_connect_codes(raw: &[u8]) -> [Option<String>; 4] {
     let mut out: [Option<String>; 4] = [None, None, None, None];
     let md_key = b"U\x08metadata";
@@ -149,7 +224,16 @@ struct SlpPlay {
     /// "Take over from here" (takeover.rs): Some once on and the match's two ports are known.
     to: Option<crate::takeover::Takeover>,
     /// set while the feature is on and `to` is not built yet: (args, the replay's connect codes)
-    to_pending: Option<(Vec<String>, [Option<String>; 4])>,
+    to_pending: Option<(Vec<String>, [Vec<String>; 4])>,
+    /// takeover playback's sync check: the recorded post-frame states per port, and the first frame that differed
+    sync: Option<SyncCheck>,
+}
+
+struct SyncCheck {
+    posts: Vec<Vec<Option<melee_data::slp::Post>>>,
+    first: i32,
+    ports: Vec<usize>,
+    bad: Option<i32>,
 }
 
 struct Live {
@@ -215,7 +299,14 @@ impl SlpPlay {
         if let (true, Some(t)) = (control, self.to.as_mut()) {
             t.pre_tick(&mut self.e, self.own_pad);
         }
+        let checking = !control && self.sync.as_ref().is_some_and(|c| c.bad.is_none());
+        if checking {
+            crate::slpcheck::cap_clear();
+        }
         let alive = self.e.tick();
+        if checking && alive {
+            self.check_sync();
+        }
         if control {
             if let Some(fr) = melee_engine::gxbridge::take_frame() {
                 self.frame = Some(fr);
@@ -227,7 +318,7 @@ impl SlpPlay {
             }
             if !alive {
                 if let Some(t) = self.to.as_mut() {
-                    t.on_over();
+                    t.on_over(&self.e);
                 }
                 return false;
             }
@@ -299,9 +390,21 @@ impl SlpPlay {
             Action::None => {}
             Action::TakeOver => {
                 if self.end_age.is_none() {
-                    t.take_over(&mut self.e);
-                    self.ctl.paused = false;
+                    if t.ready_to_take_over(self.ctl.paused) {
+                        t.take_over(&mut self.e);
+                        self.ctl.paused = false;
+                    } else {
+                        self.ctl.paused = true;
+                    }
                 }
+            }
+            Action::PickSwap => t.pick_swap(self.ctl.paused),
+            Action::PickConfirm => {
+                t.pick_confirm();
+                if self.end_age.is_none() {
+                    t.take_over(&mut self.e);
+                }
+                self.ctl.paused = false;
             }
             Action::Rewind => {
                 t.rewind(&mut self.e);
@@ -316,10 +419,7 @@ impl SlpPlay {
                 let now = self.e.frames as i64;
                 let target = (now + d).max(1) as u32;
                 if d < 0 {
-                    if t.seek_back(&mut self.e, target) {
-                        log(&format!("takeover seek back to engine tick {target} (from {now})"));
-                        while self.e.frames < target && self.step() {}
-                    }
+                    self.seek_back_to(target);
                 } else {
                     self.ctl.seek = Some(crate::replay_ctl::Seek::Tick(target as usize));
                 }
@@ -331,6 +431,50 @@ impl SlpPlay {
                 }
                 None => log("next lowlight: none left"),
             },
+        }
+    }
+}
+
+impl SlpPlay {
+    /// The sync check after a replay tick: each port's engine post-frame (x, y within 1 unit, percent within 0.5, stocks) against the
+    /// recording's, as slpcheck compares; the first difference is logged once and shown in the mode label.
+    fn check_sync(&mut self) {
+        let Some(c) = self.sync.as_mut() else { return };
+        let fr = unsafe { crate::r_in() }.frame;
+        // from GO (frame 0): during the entry this engine's own recordings place the entry platform a frame apart
+        if fr < 0 {
+            return;
+        }
+        let mut bad = None;
+        for &p in &c.ports {
+            let Some(Some(r)) = c.posts[p].get((fr - c.first).max(0) as usize).filter(|_| fr >= c.first) else { continue };
+            // not the action id: the capture point sees an action change one frame after the recording does
+            let Some((_action, x, y, _facing, pct, stocks)) = crate::slpcheck::cap_post(p) else { continue };
+            // a tolerance, not bit equality: this engine's own recordings carry small capture-point differences (the
+            // entry platform's y on the first frames), which slpcheck reports but which do not make a replay untrue
+            if (x - r.x).abs() > 1.0 || (y - r.y).abs() > 1.0 || (pct - r.percent).abs() > 0.5 || stocks != r.stocks {
+                bad = Some((p, format!("x {x} y {y} {pct}% {stocks} stocks"), format!("x {} y {} {}% {} stocks", r.x, r.y, r.percent, r.stocks)));
+                break;
+            }
+        }
+        if let Some((p, ea, ra)) = bad {
+            c.bad = Some(fr);
+            log(&format!("OUT OF SYNC at replay frame {fr} (engine tick {}): port {} differs from the recording (engine {ea}, recorded {ra}); this playback is not trustworthy past here", self.e.frames, p + 1));
+            let paused = self.ctl.paused;
+            if let Some(t) = self.to.as_mut() {
+                t.set_out_of_sync(fr, paused);
+            }
+        }
+    }
+
+    /// Takeover seek back: load the nearest snapshot at or before `target` and play forward to it (unpaced, hashed).
+    fn seek_back_to(&mut self, target: u32) {
+        let now = self.e.frames;
+        let Some(t) = self.to.as_mut() else { return };
+        if t.seek_back(&mut self.e, target) {
+            let from = self.e.frames;
+            while self.e.frames < target && self.step() {}
+            log(&format!("takeover seek back to engine tick {} (from {now}, snapshot {from})", self.e.frames));
         }
     }
 }
@@ -384,12 +528,18 @@ impl Game for SlpPlay {
                     Seek::Rel(d) if d > 0 => Some(now + d as usize),
                     _ => None,
                 };
-                match target.filter(|&t| t > now) {
-                    Some(t) => {
+                // takeover keeps seek snapshots: backward seeks (window keys, --replay-ctl) go through them too
+                let back = match s {
+                    Seek::Rel(d) if d < 0 => Some((now as i64 + d).max(1) as usize),
+                    _ => target.filter(|&t| t < now),
+                };
+                match (target.filter(|&t| t > now), back) {
+                    (Some(t), _) => {
                         log(&format!("seek forward to engine tick {t}"));
                         while (self.e.frames as usize) < t && self.step() {}
                     }
-                    None => log("seek back: a Slippi replay plays forward only"),
+                    (None, Some(b)) if self.to.as_ref().is_some_and(|t| !t.control) => self.seek_back_to(b as u32),
+                    _ => log("seek back: a Slippi replay plays forward only"),
                 }
             }
             self.ctl.apply_camera();
@@ -715,7 +865,8 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
         lookahead_ports,
         own_pad: melee_types::PADStatus::zeroed(),
         to: None,
-        to_pending: takeover.then(|| (args.to_vec(), melee_data::slp::read_replay(path).map(|raw| extract_slp_connect_codes(&raw)).unwrap_or_default())),
+        to_pending: takeover.then(|| (args.to_vec(), melee_data::slp::read_replay(path).map(|raw| takeover_codes(&raw)).unwrap_or_default())),
+        sync: takeover.then(|| sync_check(path)).flatten(),
     };
     let title = std::env::var("MELEE_WINDOW_TITLE").unwrap_or_else(|_| format!("{} replay", crate::play::window_title(None)));
     let scripted = std::env::var_os("MELEE_PAD_SCRIPT").is_some_and(|v| !v.is_empty());

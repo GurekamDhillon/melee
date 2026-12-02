@@ -34,6 +34,7 @@ const D_DOWN: u16 = 0x0004;
 const D_UP: u16 = 0x0008;
 const Z: u16 = 0x0010;
 const START: u16 = 0x1000;
+const A_BTN: u16 = 0x0100;
 /// Ticks between replay-mode seek snapshots.
 const SNAP_EVERY: u32 = 300;
 /// 5 s back / forward.
@@ -75,6 +76,9 @@ pub enum Action {
     Step,
     Seek(i64),
     NextMoment,
+    /// the port picker: D-pad left/right swaps the pick, A confirms (and takes over)
+    PickSwap,
+    PickConfirm,
 }
 
 #[derive(Clone)]
@@ -108,6 +112,11 @@ pub struct Takeover {
     pub rewinds: u32,
     pub rewind_ms_max: f64,
     snap_ms_max: f64,
+    /// own port came from MELEE_TAKEOVER_PORT or a code match; false: ask at takeover time
+    port_known: bool,
+    pub picking: bool,
+    /// the first replay frame whose post-frame state differed from the recording
+    out_of_sync: Option<i32>,
 }
 
 fn line(s: &str, color: [u8; 4]) -> CoachLineView {
@@ -152,8 +161,8 @@ fn parse_moments(path: &str) -> Vec<i32> {
 }
 
 impl Takeover {
-    /// `codes`: the replay's connect codes per port; `ports`: the ports in the match.
-    pub fn new(args: &[String], codes: &[Option<String>; 4], ports: &[usize]) -> Option<Takeover> {
+    /// `codes`: the replay's connect codes and display names per port (any form); `ports`: the ports in the match.
+    pub fn new(args: &[String], codes: &[Vec<String>; 4], ports: &[usize]) -> Option<Takeover> {
         if ports.len() != 2 {
             log(&format!("off: needs a 1v1 replay ({} players)", ports.len()));
             return None;
@@ -164,11 +173,17 @@ impl Takeover {
             (!c.trim().is_empty()).then_some(c)
         });
         let by_pref = std::env::var("MELEE_TAKEOVER_PORT").ok().and_then(|v| v.trim().parse::<usize>().ok()).filter(|p| (1..=4).contains(p)).map(|p| p - 1).filter(|p| ports.contains(p));
-        let by_code = own_code.as_deref().and_then(|own| ports.iter().copied().find(|&p| codes[p].as_deref().is_some_and(|c| c.eq_ignore_ascii_case(own.trim()))));
-        let (own, how) = match (by_pref, by_code) {
-            (Some(p), _) => (p, "MELEE_TAKEOVER_PORT"),
-            (None, Some(p)) => (p, "own connect code"),
-            _ => (ports[0], "first player (no own code found)"),
+        let own_norm = own_code.as_deref().map(norm_code).filter(|c| !c.is_empty());
+        let by_code = own_norm.as_deref().and_then(|own| ports.iter().copied().find(|&p| codes[p].iter().any(|c| norm_code(c) == own)));
+        for &p in ports {
+            // the owner's code by name; any other code only as a short hash
+            let shown: Vec<String> = codes[p].iter().map(|c| if Some(norm_code(c)) == own_norm { "OWN CODE".to_string() } else { format!("#{:08x}", fnv(&norm_code(c))) }).collect();
+            log(&format!("port {} carries {}", p + 1, if shown.is_empty() { "no code or name".to_string() } else { shown.join(", ") }));
+        }
+        let (own, how, port_known) = match (by_pref, by_code) {
+            (Some(p), _) => (p, "MELEE_TAKEOVER_PORT", true),
+            (None, Some(p)) => (p, "own connect code", true),
+            _ => (ports[0], "not found: asks at takeover", false),
         };
         let opp = if ports[0] == own { ports[1] } else { ports[0] };
         let want = std::env::var("MELEE_TAKEOVER_OPP").unwrap_or_else(|_| "model".into());
@@ -221,13 +236,18 @@ impl Takeover {
             rewinds: 0,
             rewind_ms_max: 0.0,
             snap_ms_max: 0.0,
+            port_known,
+            picking: false,
+            out_of_sync: None,
         };
         t.refresh_view(false);
         Some(t)
     }
 
     fn refresh_view(&mut self, paused: bool) {
-        let (label, color) = if self.control {
+        let (label, color) = if self.picking {
+            (format!("Which port is you? D-pad to choose, A to confirm: port {}", self.own + 1), SUN)
+        } else if self.control {
             let opp = match self.mode {
                 OppMode::Model => format!("model {:.0}", self.rating),
                 m => m.label().to_string(),
@@ -236,8 +256,14 @@ impl Takeover {
         } else {
             (format!("REPLAY{}", if paused { " - PAUSED" } else { "" }), IVORY)
         };
-        self.view.label = line(&label, if paused || self.over { SUN } else { color });
-        let hint = if self.control {
+        let label = match self.out_of_sync {
+            Some(f) if !self.picking => format!("{label} - OUT OF SYNC at frame {f}"),
+            _ => label,
+        };
+        self.view.label = line(&label, if paused || self.over || self.picking || self.out_of_sync.is_some() { SUN } else { color });
+        let hint = if self.picking {
+            "D-pad left/right: port  -  A: confirm and take over"
+        } else if self.control {
             "Z+D-pad down: rewind  -  Start: pause"
         } else if !self.moments.is_empty() {
             "Z+D-pad up: take over  -  Start: pause  -  D-pad L/R: 5 s  -  Z+D-pad right: next lowlight"
@@ -266,7 +292,15 @@ impl Takeover {
         let new = b & !self.prev;
         self.prev = b;
         let z = b & Z != 0;
-        let a = if self.control {
+        let a = if self.picking {
+            if new & (D_LEFT | D_RIGHT) != 0 {
+                Action::PickSwap
+            } else if new & A_BTN != 0 {
+                Action::PickConfirm
+            } else {
+                Action::None
+            }
+        } else if self.control {
             if z && new & D_DOWN != 0 {
                 Action::Rewind
             } else if new & START != 0 {
@@ -289,6 +323,9 @@ impl Takeover {
         };
         // the chords never reach the game: Start always, Z + D-pad on the press
         pad.button &= !START;
+        if self.picking {
+            pad.button = 0;
+        }
         if z && b & (D_UP | D_DOWN | D_LEFT | D_RIGHT) != 0 {
             pad.button &= !(Z | D_UP | D_DOWN | D_LEFT | D_RIGHT);
         }
@@ -317,7 +354,9 @@ impl Takeover {
 
     /// Replay mode, after each tick: a seek snapshot every 300 ticks.
     pub fn after_replay_tick(&mut self, e: &melee_engine::Engine) {
-        if self.control || e.ended || e.frames == 0 || e.frames % SNAP_EVERY != 0 || self.seek_snaps.iter().any(|s| s.frames == e.frames) {
+        // the first playable tick (match start) too, so an early seek back has somewhere to land
+        let first = self.seek_snaps.is_empty();
+        if self.control || e.ended || e.frames == 0 || (!first && e.frames % SNAP_EVERY != 0) || self.seek_snaps.iter().any(|s| s.frames == e.frames) {
             return;
         }
         let t = Instant::now();
@@ -327,17 +366,20 @@ impl Takeover {
         let ms = t.elapsed().as_secs_f64() * 1e3;
         if ms > self.snap_ms_max {
             self.snap_ms_max = ms;
-            log(&format!("seek snapshot at tick {}: {ms:.2} ms (slowest so far)", e.frames));
+            log(&format!("seek snapshot at tick {}: {ms:.2} ms (slowest so far), {} KiB", e.frames, self.seek_snaps.last().map_or(0, |s| s.mem.bytes() / 1024)));
         }
     }
 
-    /// Seek back: load the nearest snapshot at or before `target` ticks; the caller plays forward to it. False when
-    /// there is none.
+    /// Seek back: load the nearest snapshot at or before `target` ticks (the earliest one when `target` is before it);
+    /// the caller plays forward to it. False when there is none at all.
     pub fn seek_back(&mut self, e: &mut melee_engine::Engine, target: u32) -> bool {
-        let Some(s) = self.seek_snaps.iter().rev().find(|s| s.frames <= target).cloned() else {
+        let Some(s) = self.seek_snaps.iter().rev().find(|s| s.frames <= target).or(self.seek_snaps.first()).cloned() else {
             log(&format!("seek back to tick {target}: no snapshot yet"));
             return false;
         };
+        if s.frames >= e.frames {
+            return false; // already at (or before) the earliest snapshot
+        }
         self.load(e, &s);
         true
     }
@@ -363,6 +405,35 @@ impl Takeover {
         self.driver = self.model.map(|m| PolicyDriver::new(m, self.raw_stage, unsafe { crate::r_in() }.frame, self.rating, self.rating, DecisionHistoryTracker::default(), None));
     }
 
+    /// Takeover asked for: false (and the port picker up) while the own port is not known yet.
+    pub fn ready_to_take_over(&mut self, paused: bool) -> bool {
+        if self.port_known {
+            return true;
+        }
+        self.picking = true;
+        self.refresh_view(paused);
+        false
+    }
+
+    pub fn pick_swap(&mut self, paused: bool) {
+        std::mem::swap(&mut self.own, &mut self.opp);
+        self.refresh_view(paused);
+    }
+
+    pub fn pick_confirm(&mut self) {
+        self.picking = false;
+        self.port_known = true;
+        log(&format!("port picked: you are port {}, opponent port {}", self.own + 1, self.opp + 1));
+    }
+
+    /// The sync check found a mismatch (logged once by the caller).
+    pub fn set_out_of_sync(&mut self, frame: i32, paused: bool) {
+        if self.out_of_sync.is_none() {
+            self.out_of_sync = Some(frame);
+            self.refresh_view(paused);
+        }
+    }
+
     pub fn take_over(&mut self, e: &mut melee_engine::Engine) {
         if self.control || e.ended {
             return;
@@ -378,14 +449,15 @@ impl Takeover {
         self.reset_driver();
         self.refresh_view(false);
         log(&format!(
-            "TAKEOVER at replay frame {} (engine tick {}): port {} is yours, opponent {} as {}; anchor hash {:08x} ({:.2} ms)",
+            "TAKEOVER at replay frame {} (engine tick {}): port {} is yours, opponent {} as {}; anchor hash {:08x} ({:.2} ms); {}",
             unsafe { crate::r_in() }.frame,
             e.frames,
             self.own + 1,
             self.opp + 1,
             self.mode.label(),
             row_hash(&self.anchor_row),
-            t.elapsed().as_secs_f64() * 1e3
+            t.elapsed().as_secs_f64() * 1e3,
+            stocks_line(self.own, self.opp)
         ));
     }
 
@@ -441,9 +513,9 @@ impl Takeover {
         self.refresh_view(paused);
     }
 
-    pub fn on_over(&mut self) {
+    pub fn on_over(&mut self, e: &melee_engine::Engine) {
         self.over = true;
-        log(&format!("the match ended in your control at engine tick; Z+D-pad down rewinds"));
+        log(&format!("the match ended in your control at engine tick {} (replay frame {}); {}; Z+D-pad down rewinds", e.frames, unsafe { crate::r_in() }.frame, stocks_line(self.own, self.opp)));
         self.refresh_view(false);
     }
 
@@ -460,4 +532,40 @@ impl Takeover {
 
 fn row_hash(r: &[u32; 16]) -> u32 {
     r.iter().fold(0x811c9dc5u32, |h, &x| (h ^ x).wrapping_mul(0x0100_0193))
+}
+
+/// A connect code or name in a comparable form: fullwidth forms to ASCII (Slippi writes codes as Shift-JIS
+/// fullwidth, the fullwidth '#' included), upper case, no spaces or NULs.
+pub fn norm_code(s: &str) -> String {
+    s.chars()
+        .map(|c| match c as u32 {
+            0xFF01..=0xFF5E => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
+            0x3000 => ' ',
+            _ => c,
+        })
+        .filter(|c| !c.is_whitespace() && *c != '\0')
+        .flat_map(|c| c.to_uppercase())
+        .collect()
+}
+
+fn fnv(s: &str) -> u32 {
+    s.bytes().fold(0x811c9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x01000193))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn codes_normalise() {
+        assert_eq!(super::norm_code("\u{ff50}\u{ff45}\u{ff41}\u{ff43}\u{ff03}\u{ff14}\u{ff16}\u{ff16}"), "PEAC#466");
+        assert_eq!(super::norm_code(" peac#466\0"), "PEAC#466");
+    }
+}
+
+/// "you N stocks P%, opponent ..." from the fighters' state (the takeover and match-end logs).
+fn stocks_line(own: usize, opp: usize) -> String {
+    let f = |p: usize| match crate::slpcheck::cap_post(p) {
+        Some((_, _, _, _, pct, st)) => format!("{st} stocks {pct:.0}%"),
+        None => "?".into(),
+    };
+    format!("you {}, opponent {}", f(own), f(opp))
 }

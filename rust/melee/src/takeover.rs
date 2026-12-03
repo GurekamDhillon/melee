@@ -117,6 +117,10 @@ pub struct Takeover {
     pub picking: bool,
     /// the first replay frame whose post-frame state differed from the recording
     out_of_sync: Option<i32>,
+    /// the physical pad channel the owner drives with: fixed by his first chord (never the replay port's channel)
+    src: Option<usize>,
+    cand: usize,
+    trace: bool,
 }
 
 fn line(s: &str, color: [u8; 4]) -> CoachLineView {
@@ -239,6 +243,9 @@ impl Takeover {
             port_known,
             picking: false,
             out_of_sync: None,
+            src: None,
+            cand: 0,
+            trace: std::env::var("MELEE_TAKEOVER_TRACE").is_ok_and(|v| v.trim() == "1"),
         };
         t.refresh_view(false);
         Some(t)
@@ -277,12 +284,17 @@ impl Takeover {
         self.view
     }
 
-    /// The owner's pad this tick: his port's, else the first connected one.
-    pub fn pick_pad(&self, st: &[PADStatus]) -> PADStatus {
-        if st.get(self.own).is_some_and(|p| p.err == 0) {
-            return st[self.own];
+    /// The owner's pad this tick, from his physical controller: the channel his first chord came from, else the
+    /// first connected channel with input held, else the first connected one. Never the replay port's channel: the
+    /// picked port says which fighter he plays, not which controller he holds.
+    pub fn pick_pad(&mut self, st: &[PADStatus]) -> PADStatus {
+        if let Some(c) = self.src.filter(|&c| st.get(c).is_some_and(|p| p.err == 0)) {
+            return st[c];
         }
-        st.iter().copied().find(|p| p.err == 0).unwrap_or_else(PADStatus::zeroed)
+        let live = |p: &PADStatus| p.button != 0 || p.stickX.unsigned_abs() > 20 || p.stickY.unsigned_abs() > 20;
+        let c = st.iter().position(|p| p.err == 0 && live(p)).or_else(|| st.iter().position(|p| p.err == 0));
+        self.cand = c.unwrap_or(0);
+        c.map_or_else(PADStatus::zeroed, |c| st[c])
     }
 
     /// Edge-detect the chords on the owner's pad; `pad` comes back with the chord's buttons taken out (what the game
@@ -321,6 +333,10 @@ impl Takeover {
         } else {
             Action::None
         };
+        if self.src.is_none() && !matches!(a, Action::None) {
+            self.src = Some(self.cand);
+            log(&format!("your controller: pad channel {}", self.cand + 1));
+        }
         // the chords never reach the game: Start always, Z + D-pad on the press
         pad.button &= !START;
         if self.picking {
@@ -448,6 +464,12 @@ impl Takeover {
         self.apply_opp_kind();
         self.reset_driver();
         self.refresh_view(false);
+        let opp_src = match self.mode {
+            OppMode::Model => "model",
+            OppMode::Cpu => "CPU 9",
+            OppMode::Recorded => "recorded inputs",
+        };
+        log(&format!("routing: port {} <- your pad (channel {}), port {} <- {opp_src}", self.own + 1, self.src.map_or(self.cand, |c| c) + 1, self.opp + 1));
         log(&format!(
             "TAKEOVER at replay frame {} (engine tick {}): port {} is yours, opponent {} as {}; anchor hash {:08x} ({:.2} ms); {}",
             unsafe { crate::r_in() }.frame,
@@ -504,6 +526,14 @@ impl Takeover {
             if let Some(d) = self.driver.as_mut() {
                 pads[self.opp] = PADStatus { err: 0, ..d.pad(self.rel, me, you) };
             }
+        }
+        if self.trace && self.rel % 30 == 0 {
+            let f = |p: usize| melee_engine::sim::read_fighter(p).map_or(String::from("-"), |x| format!("x {:.1} act {}", x.x, x.action));
+            log(&format!(
+                "trace rel {}: port {} pad btn {:04x} sx {} [{}]; port {} pad btn {:04x} sx {} [{}]",
+                self.rel, self.own + 1, pads[self.own].button, pads[self.own].stickX, f(self.own),
+                self.opp + 1, pads[self.opp].button, pads[self.opp].stickX, f(self.opp)
+            ));
         }
         self.rel += 1;
         e.set_pads(Some(pads));

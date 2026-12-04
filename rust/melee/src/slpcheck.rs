@@ -212,21 +212,12 @@ struct Cap {
 }
 
 static mut CAP: [Option<Cap>; 4] = [None; 4];
-/// `melee cf`'s parity check: clear the captured post-frame states (before a tick), and read one port's (after it)
-/// as (action, x, y, facing, percent, stocks).
-pub(crate) fn cap_clear() {
-    unsafe { CAP = [None; 4] };
-}
-pub(crate) fn cap_post(port: usize) -> Option<(u16, f32, f32, f32, f32, u8)> {
-    unsafe { CAP[port & 3] }.map(|c| (c.action, c.x, c.y, c.facing, c.percent, c.stocks))
-}
-
 /// Slippi 1.x/2.x recorded post-frame at `Fighter_procMap`, 3.x at `Fighter_UnkCallCameraCallback` (gw_Replay_TraceAtProcMap)
 static mut AT_PROC_MAP: bool = false;
 
 /// Route the fighter code's trace hook (`ftReplay_TraceFighter`, run at the end of `Fighter_procMap`, the end of the
 /// frame's collision work as Slippi's post-frame is) into [`CAP`]. Before this only the replay input hooks were set.
-pub(crate) fn install_capture(at_proc_map: bool) {
+fn install_capture(at_proc_map: bool) {
     use melee_fighter::platform::hook as h;
     unsafe {
         AT_PROC_MAP = at_proc_map;
@@ -383,128 +374,6 @@ struct First {
     replay: String,
 }
 
-/// Apply the replay's seed, UCF mode flags, Gecko-derived codes, and stage-conditional `MELEE_ENGINE_PRE_DRAWS`
-/// before booting `Engine::boot_vs`. Returns the replay's widescreen code if present.
-pub(crate) fn apply_replay_setup(
-    data: &[u8],
-    file: &slp::Slp,
-    pl: &mut melee_data::player::Player,
-    stage: u16,
-    vanilla_spawn: bool,
-    wobble_off: bool,
-    slippi_stage_off: bool,
-) -> Option<slp::Widescreen> {
-    let seed = file.seed;
-    // gw_Replay_ApplyMatch returns r.seed as the match's RNG seed: the Game Start block's Random Seed
-    pl.r.seed = seed;
-    // A 3.x file whose Gecko list lacks UCF 0.84's 1.0 cardinals (C2 8006B460, Fighter_procInput+0x750) carries the
-    // 0.7x UCF set (also no SDI/shield SDI/extended shield drop/DBOOC codes): run its UCF ports as 0.73 (slpfuzz pilot:
-    // all 9 such files diverged on a 0.9875 stick dash taken as 1.0)
-    let no_card = !file.gecko.is_empty() && !slp::gecko_has(&file.gecko, 0x8006_B460);
-    // SLPCHECK_UCF07=card: only drop the 1.0 cardinals, keep the rest of 0.84; =off: ignore the list (old behaviour)
-    match std::env::var("SLPCHECK_UCF07").as_deref() {
-        Ok("off") => {}
-        Ok("card") => pl.r.no_ucf_cardinals = no_card,
-        _ => {
-            pl.r.ucf_073_list = no_card;
-            pl.r.ucf08_dashback = no_card && slp::ucf08_dashback_code(&file.gecko);
-        }
-    }
-    // The 0.7x list's tumble code (C2 800908F4, ftCo_DamageFall_IASA+0xCC, 23 lines) is UCF 0.84's tumble rule (timer 1
-    // counts when |prev x| < x210 and the raw x moved > 75 over two polls) reading the HSD pad queue (804C1F78, entries
-    // qnum-1 and qnum-3) instead of UCF's own history: one poll per frame, so the same raw values. Answer 84 to the
-    // tumble check only (the rest of the 0.7x set stays 0.73).
-    unsafe {
-        use melee_fighter::tu::ftCo_DamageFall::ext::hook as dfh;
-        let on = no_card && slp::gecko_has(&file.gecko, 0x8009_08F4) && std::env::var("SLPCHECK_UCF07").is_err();
-        dfh::Replay_UcfVersion = if on { Some(|p| match unsafe { crate::r_in() }.ucf_version(p) { 73 => 84, v => v }) } else { None };
-        UCF07_TUMBLE = on;
-    }
-    // The engine's seam answers 0 for Replay_ApplyMatch (the RNG was zeroed at the match start); answer the file's seed.
-    unsafe {
-        SLP_SEED = seed;
-        melee_modes::tu::gmvs::ext::hook::Replay_ApplyMatch = Some(|_| unsafe { SLP_SEED });
-        // gmvs only calls Replay_ApplyMatch when Replay_Active(), which the engine's seam answers 0 (and answering 1
-        // would also force Neutral Spawn, against SLPCHECK_VANILLA_SPAWN), so the seed was never applied: the fighters were
-        // created from whatever the boot left in the RNG instead of the file's seed (the first Frame Start resync comes
-        // later). A match started from the character select carries a real seed, so its export diverged (the
-        // CSS-started .slp drift, notes/net.md); a direct `--match` start has the same RNG at creation as slpcheck's boot,
-        // so it matched without the seed.
-        // Replay_RecordMatch runs right after, before anything draws: load the seed there.
-        // The item-spawn mask (StartMeleeRules.x20) the console played with: the random item spawner picks among the kinds
-        // it enables, so a non-full mask (rec_mario9-pikachu9_ps_pokeball: containers + Poke Ball) picked other kinds here
-        // (a Box where the console spawned a Capsule at slippi 77). Same point as the seed: before anything spawns.
-        SLP_ITEM_MASK = file.info.as_ref().filter(|g| g.item_spawn() >= 0).map(|g| g.item_mask());
-        melee_modes::tu::gmvs::ext::hook::Replay_RecordMatch = Some(|d, _| unsafe {
-            *melee_modes::tu::globals::HSD_RandSeedPtr = SLP_SEED;
-            if let Some(m) = SLP_ITEM_MASK {
-                (*(d as *mut melee_types::StartMeleeData)).rules.x20 = m;
-            }
-        });
-    }
-    // SAFETY: single-threaded start-up, before the engine reads them.
-    unsafe {
-        std::env::set_var("MELEE_TEST_SEED", seed.to_string());
-        if std::env::var_os("MELEE_ENGINE_PRE_DRAWS").is_none() {
-            // the console's stage load draws once more for the stages with several BGM tracks (Pokemon Stadium, Battlefield,
-            // Final Destination): measured on 125 replays, the engine is exactly one draw short before the first pre-frame there
-            let pre = if matches!(stage, 3 | 31 | 32) { "1" } else { "0" };
-            std::env::set_var("MELEE_ENGINE_PRE_DRAWS", pre);
-        }
-        // A port recorded with the UCF dashback word (1) played on a console running Slippi's UCF 0.84 codes, which include
-        // the DBOOC SquatRv fix (m-ex `ucf_dbooc_squatrv_fix`, ftCo_SquatRv_CheckInput): 325cee5d, Fox's crouch held at
-        // (0.7875, -0.6125) on the first frame of a turn stays SquatWait on the console (Dolphin oracle and Post-Frame).
-        // Not Slippi 1.x (2019): that era's UCF was 0.7x, before the 0.8 DBOOC fix; its replays (Gang-Steals 1.7.1) go
-        // Squat -> SquatRv where the fix holds SquatWait (action 41 on the console, 40 with the fix).
-        let ucf = file.version[0] >= 2 && (file.gecko.is_empty() || slp::gecko_has(&file.gecko, 0x800D_65EC)) && file.info.as_ref().is_some_and(|g| (0..4).any(|i| g.player(i).ptype < 2 && file.dashback[i] == 1));
-        if ucf && std::env::var_os("MELEE_MEX").is_none() {
-            std::env::set_var("MELEE_MEX", "ucf_dbooc_squatrv_fix");
-        }
-    }
-    // our own export says which codes its match ran (`gameplayCodes`): without Neutral Spawn the fighters stood on the
-    // stage's spawn joints, so the replay is played that way too (Battlefield and Dream Land move port 1 otherwise)
-    crate::apply_recorded_spawn(data);
-    // SLPCHECK_VANILLA_SPAWN=1: no Slippi Neutral Spawn at all (as if the replay were not one)
-    if !vanilla_spawn {
-        crate::replay_modes_active(file.version[0] as i32 * 10000 + file.version[1] as i32 * 100 + file.version[2] as i32);
-    }
-    // the replay's own widescreen camera code (if its Gecko list has one) changes the logic's off-screen test
-    // the sim view this port's export recorded (metadata `simView`); a console replay names none (the fixed C view)
-    crate::slp_export::apply_sim_view(data);
-    let ws = slp::widescreen_code(&file.gecko);
-    melee_core::codes::set_replay_widescreen(ws.map(|w| (w.left, w.right, w.num, w.den)));
-    // Slippi's "Disable Wobbling" (C2 800DB880 / C2 800DBBD4, CaptureWait/CaptureDamage, with C2 8008F090): the 4th Ice Climbers
-    // hit on the grabbed fighter breaks the grab. slpfuzz5: every Ice Climbers file in the keep set carries it and diverged on the
-    // break (CaptureCut on the console, CaptureDamage in the engine). SLPCHECK_WOBBLE=off: leave it out.
-    if slp::gecko_has(&file.gecko, 0x800D_B880) && !wobble_off {
-        melee_core::codes::enable(melee_core::codes::NO_WOBBLE);
-    }
-    melee_core::codes::set_ps_camera_independent_monitor(slp::ps_camera_independent_monitor_code(&file.gecko));
-    melee_core::codes::set_ps_preload_transformations(slp::ps_preload_transformations(file));
-    melee_core::codes::set_ps_freeze_at_entry(slp::ps_freeze_at_entry_code(&file.gecko));
-    // SLPCHECK_SLIPPI_STAGE=off: run without the Castle wind / Kongo log / Stadium file hooks of the list
-    melee_core::codes::set_slippi_stage(if slippi_stage_off { 0 } else { slp::slippi_stage_word(&file.gecko) });
-    ws
-}
-
-pub(crate) fn apply_post_boot_replay_hooks(resync_pre: bool) {
-    // UCF's own raw history is only pushed with the 1.0 cardinals on: the 0.7x tumble check reads the pad queue's raw x
-    // from the replay. Set after the engine boot: `melee_link::install` (Engine::boot_vs) links this hook to the fighter's
-    // own `ftUcf_PadRaw` and overwrote the earlier assignment, so the check saw a zero stick move and never left tumble
-    // (Lunar set: DamageFall/DamageFly where the console went to Fall).
-    if unsafe { UCF07_TUMBLE } {
-        unsafe { melee_fighter::tu::ftCo_DamageFall::ext::hook::ftUcf_PadRaw = Some(|p, w, b| unsafe { crate::r_in() }.raw_stick_back(p, w, b)) };
-    }
-    unsafe {
-        RESEED_PRE = resync_pre;
-        FS_OFFSET = 0;
-    }
-}
-
-pub(crate) fn set_reseed_pre(v: bool) {
-    unsafe { RESEED_PRE = v };
-}
-
 pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
     use std::process::ExitCode;
     // `--list`: many replays, N at a time (slpbatch.rs)
@@ -598,15 +467,95 @@ pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
     melee_engine::live_referee::init(&file.gecko);
     pl.frame = -124; // gw_Replay_ApplyMatch arms the counter: the first Replay_Tick makes it -123
     let seed = file.seed;
-    let ws = apply_replay_setup(
-        &data,
-        &file,
-        &mut pl,
-        sm.stage as u16,
-        std::env::var_os("SLPCHECK_VANILLA_SPAWN").is_some(),
-        std::env::var("SLPCHECK_WOBBLE").as_deref() == Ok("off"),
-        std::env::var("SLPCHECK_SLIPPI_STAGE").as_deref() == Ok("off"),
-    );
+    // gw_Replay_ApplyMatch returns r.seed as the match's RNG seed: the Game Start block's Random Seed
+    pl.r.seed = seed;
+    // A 3.x file whose Gecko list lacks UCF 0.84's 1.0 cardinals (C2 8006B460, Fighter_procInput+0x750) carries the
+    // 0.7x UCF set (also no SDI/shield SDI/extended shield drop/DBOOC codes): run its UCF ports as 0.73 (slpfuzz pilot:
+    // all 9 such files diverged on a 0.9875 stick dash taken as 1.0)
+    let no_card = !file.gecko.is_empty() && !slp::gecko_has(&file.gecko, 0x8006_B460);
+    // SLPCHECK_UCF07=card: only drop the 1.0 cardinals, keep the rest of 0.84; =off: ignore the list (old behaviour)
+    match std::env::var("SLPCHECK_UCF07").as_deref() {
+        Ok("off") => {}
+        Ok("card") => pl.r.no_ucf_cardinals = no_card,
+        _ => {
+            pl.r.ucf_073_list = no_card;
+            pl.r.ucf08_dashback = no_card && slp::ucf08_dashback_code(&file.gecko);
+        }
+    }
+    // The 0.7x list's tumble code (C2 800908F4, ftCo_DamageFall_IASA+0xCC, 23 lines) is UCF 0.84's tumble rule (timer 1
+    // counts when |prev x| < x210 and the raw x moved > 75 over two polls) reading the HSD pad queue (804C1F78, entries
+    // qnum-1 and qnum-3) instead of UCF's own history: one poll per frame, so the same raw values. Answer 84 to the
+    // tumble check only (the rest of the 0.7x set stays 0.73).
+    unsafe {
+        use melee_fighter::tu::ftCo_DamageFall::ext::hook as dfh;
+        let on = no_card && slp::gecko_has(&file.gecko, 0x8009_08F4) && std::env::var("SLPCHECK_UCF07").is_err();
+        dfh::Replay_UcfVersion = if on { Some(|p| match unsafe { crate::r_in() }.ucf_version(p) { 73 => 84, v => v }) } else { None };
+        UCF07_TUMBLE = on;
+    }
+    // The engine's seam answers 0 for Replay_ApplyMatch (the RNG was zeroed at the match start); answer the file's seed.
+    unsafe {
+        SLP_SEED = seed;
+        melee_modes::tu::gmvs::ext::hook::Replay_ApplyMatch = Some(|_| unsafe { SLP_SEED });
+        // gmvs only calls Replay_ApplyMatch when Replay_Active(), which the engine's seam answers 0 (and answering 1
+        // would also force Neutral Spawn, against SLPCHECK_VANILLA_SPAWN), so the seed was never applied: the fighters were
+        // created from whatever the boot left in the RNG instead of the file's seed (the first Frame Start resync comes
+        // later). A match started from the character select carries a real seed, so its export diverged (the
+        // CSS-started .slp drift, notes/net.md); a direct `--match` start has the same RNG at creation as slpcheck's boot,
+        // so it matched without the seed.
+        // Replay_RecordMatch runs right after, before anything draws: load the seed there.
+        // The item-spawn mask (StartMeleeRules.x20) the console played with: the random item spawner picks among the kinds
+        // it enables, so a non-full mask (rec_mario9-pikachu9_ps_pokeball: containers + Poke Ball) picked other kinds here
+        // (a Box where the console spawned a Capsule at slippi 77). Same point as the seed: before anything spawns.
+        SLP_ITEM_MASK = file.info.as_ref().filter(|g| g.item_spawn() >= 0).map(|g| g.item_mask());
+        melee_modes::tu::gmvs::ext::hook::Replay_RecordMatch = Some(|d, _| unsafe {
+            *melee_modes::tu::globals::HSD_RandSeedPtr = SLP_SEED;
+            if let Some(m) = SLP_ITEM_MASK {
+                (*(d as *mut melee_types::StartMeleeData)).rules.x20 = m;
+            }
+        });
+    }
+    // SAFETY: single-threaded start-up, before the engine reads them.
+    unsafe {
+        std::env::set_var("MELEE_TEST_SEED", seed.to_string());
+        if std::env::var_os("MELEE_ENGINE_PRE_DRAWS").is_none() {
+            // the console's stage load draws once more for the stages with several BGM tracks (Pokemon Stadium, Battlefield,
+            // Final Destination): measured on 125 replays, the engine is exactly one draw short before the first pre-frame there
+            let pre = if matches!(sm.stage, 3 | 31 | 32) { "1" } else { "0" };
+            std::env::set_var("MELEE_ENGINE_PRE_DRAWS", pre);
+        }
+        // A port recorded with the UCF dashback word (1) played on a console running Slippi's UCF 0.84 codes, which include
+        // the DBOOC SquatRv fix (m-ex `ucf_dbooc_squatrv_fix`, ftCo_SquatRv_CheckInput): 325cee5d, Fox's crouch held at
+        // (0.7875, -0.6125) on the first frame of a turn stays SquatWait on the console (Dolphin oracle and Post-Frame).
+        // Not Slippi 1.x (2019): that era's UCF was 0.7x, before the 0.8 DBOOC fix; its replays (Gang-Steals 1.7.1) go
+        // Squat -> SquatRv where the fix holds SquatWait (action 41 on the console, 40 with the fix).
+        let ucf = file.version[0] >= 2 && (file.gecko.is_empty() || slp::gecko_has(&file.gecko, 0x800D_65EC)) && file.info.as_ref().is_some_and(|g| (0..4).any(|i| g.player(i).ptype < 2 && file.dashback[i] == 1));
+        if ucf && std::env::var_os("MELEE_MEX").is_none() {
+            std::env::set_var("MELEE_MEX", "ucf_dbooc_squatrv_fix");
+        }
+    }
+    // our own export says which codes its match ran (`gameplayCodes`): without Neutral Spawn the fighters stood on the
+    // stage's spawn joints, so the replay is played that way too (Battlefield and Dream Land move port 1 otherwise)
+    crate::apply_recorded_spawn(&data);
+    // SLPCHECK_VANILLA_SPAWN=1: no Slippi Neutral Spawn at all (as if the replay were not one)
+    if std::env::var_os("SLPCHECK_VANILLA_SPAWN").is_none() {
+        crate::replay_modes_active(file.version[0] as i32 * 10000 + file.version[1] as i32 * 100 + file.version[2] as i32);
+    }
+    // the replay's own widescreen camera code (if its Gecko list has one) changes the logic's off-screen test
+    // the sim view this port's export recorded (metadata `simView`); a console replay names none (the fixed C view)
+    crate::slp_export::apply_sim_view(&data);
+    let ws = slp::widescreen_code(&file.gecko);
+    melee_core::codes::set_replay_widescreen(ws.map(|w| (w.left, w.right, w.num, w.den)));
+    // Slippi's "Disable Wobbling" (C2 800DB880 / C2 800DBBD4, CaptureWait/CaptureDamage, with C2 8008F090): the 4th Ice Climbers
+    // hit on the grabbed fighter breaks the grab. slpfuzz5: every Ice Climbers file in the keep set carries it and diverged on the
+    // break (CaptureCut on the console, CaptureDamage in the engine). SLPCHECK_WOBBLE=off: leave it out.
+    if slp::gecko_has(&file.gecko, 0x800D_B880) && std::env::var("SLPCHECK_WOBBLE").as_deref() != Ok("off") {
+        melee_core::codes::enable(melee_core::codes::NO_WOBBLE);
+    }
+    melee_core::codes::set_ps_camera_independent_monitor(slp::ps_camera_independent_monitor_code(&file.gecko));
+    melee_core::codes::set_ps_preload_transformations(slp::ps_preload_transformations(&file));
+    melee_core::codes::set_ps_freeze_at_entry(slp::ps_freeze_at_entry_code(&file.gecko));
+    // SLPCHECK_SLIPPI_STAGE=off: run without the Castle wind / Kongo log / Stadium file hooks of the list
+    melee_core::codes::set_slippi_stage(if std::env::var("SLPCHECK_SLIPPI_STAGE").as_deref() == Ok("off") { 0 } else { slp::slippi_stage_word(&file.gecko) });
     if let Some(w) = ws {
         sm.notes = format!("{}{}widescreen code {}..{} x{}/{}", sm.notes, if sm.notes.is_empty() { "" } else { "; " }, w.left, w.right, w.num, w.den);
     }
@@ -630,8 +579,14 @@ pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
     };
     crate::install_replay(pl);
     install_capture(file.version[0] < 3);
-    apply_post_boot_replay_hooks(!args.iter().any(|a| a == "--no-pre-reseed"));
-    unsafe { SEED_PROBE = std::env::var_os("SLPCHECK_SEEDS").is_some(); SEED_FIRST = None };
+    // UCF's own raw history is only pushed with the 1.0 cardinals on: the 0.7x tumble check reads the pad queue's raw x
+    // from the replay. Set after the engine boot: `melee_link::install` (Engine::boot_vs) links this hook to the fighter's
+    // own `ftUcf_PadRaw` and overwrote the earlier assignment, so the check saw a zero stick move and never left tumble
+    // (Lunar set: DamageFall/DamageFly where the console went to Fall).
+    if unsafe { UCF07_TUMBLE } {
+        unsafe { melee_fighter::tu::ftCo_DamageFall::ext::hook::ftUcf_PadRaw = Some(|p, w, b| unsafe { crate::r_in() }.raw_stick_back(p, w, b)) };
+    }
+    unsafe { RESEED_PRE = !args.iter().any(|a| a == "--no-pre-reseed"); SEED_PROBE = std::env::var_os("SLPCHECK_SEEDS").is_some(); SEED_FIRST = None; FS_OFFSET = 0 };
     let ports: Vec<usize> = (0..4).filter(|&i| conv.scn.players[i].is_some()).collect();
     let posts: Vec<Vec<Option<slp::Post>>> = (0..4).map(|p| if ports.contains(&p) { file.post_by_port(p) } else { Vec::new() }).collect();
     let max_ticks: usize = get("--frames").and_then(|s| s.parse().ok()).unwrap_or(usize::MAX);

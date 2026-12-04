@@ -40,31 +40,6 @@ pub fn mark() -> Mark {
     Mark { wall: Instant::now(), cyc: sys::thread_cycles() }
 }
 
-/// Calibrate thread cycles per second (~40 ms spin) for accurate per-thread CPU timing on Windows.
-pub fn calibrate_cps() -> f64 {
-    let a = mark();
-    while a.wall.elapsed().as_millis() < 40 {
-        std::hint::spin_loop();
-    }
-    let b = mark();
-    if b.cyc > a.cyc {
-        (b.cyc - a.cyc) as f64 / b.wall.duration_since(a.wall).as_secs_f64()
-    } else {
-        0.0
-    }
-}
-
-/// Elapsed `(wall_ms, cpu_ms)` between two marks using a calibrated `cps`.
-pub fn elapsed_ms(a: Mark, b: Mark, cps: f64) -> (f64, f64) {
-    let w = b.wall.duration_since(a.wall).as_secs_f64() * 1e3;
-    let c = if cps > 0.0 {
-        b.cyc.saturating_sub(a.cyc) as f64 / cps * 1e3
-    } else {
-        w
-    };
-    (w, c)
-}
-
 struct Row {
     fr: i32,
     sim_wall: f32,

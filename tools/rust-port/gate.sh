@@ -109,56 +109,6 @@ if [ "$engine" = tu ] && [ -z "$only" ]; then
   ah=$(python tools/rust-port/wavhash.py "$tmp/a.wav" 2>/dev/null)
   if [ "$ah" = "6106 0xf4956676e79a4037" ]; then echo "ok   audio: 6106 sub-frames, mix hash equal to the C capture"; else echo "FAIL audio: got '$ah', want '6106 0xf4956676e79a4037'"; fail=1; fi
 fi
-# look-ahead isolation (melee_engine::sim, lookahead-foundation-plan.md 1.4): speculative branches run and are thrown
-# away mid-match must leave the match byte-identical. Every 30 frames 4 branches x 25 frames on each golden scenario
-# (rows vs the golden CSV), every 17 frames 3 branches inside a depth-7 rollback synctest with MELEE_SNAP_CHECK and
-# MELEE_HASH_VERIFY, and the audio golden with branches every 60 frames (mix hash unchanged). SIM_ISOLATION=0 skips it.
-if [ "$engine" = tu ] && [ -z "$only" ] && [ "${SIM_ISOLATION:-1}" = 1 ]; then
-  for s in pad_falcon_fox_fd pad_marth_sheik_bf cpu_fox_falco_dl cpu_peach_samus_ys_items; do
-    pre=$(awk -F'	' -v s="$s" '$1==s{print $2}' tools/rust-port/engine/pre_draws.tsv 2>/dev/null)
-    MELEE_ENGINE_PRE_DRAWS="${pre:-0}" "$exe" golden --engine tu --iso "$GW_ISO_VANILLA" --scenario "$s" --frames 3601 --sim-isolation-every 30 --out "$tmp/iso_$s.csv" >"$tmp/iso_$s.log" 2>&1 || true
-    want=${counts[$s]:-0}
-    [ -f "$tmp/iso_$s.csv" ] || : > "$tmp/iso_$s.csv"
-    n=$(python tools/rust-port/compare_golden.py "docs/rust-port/golden/$s.csv" "$tmp/iso_$s.csv" --allow-short --print-count 2>/dev/null | awk '/^COUNT/{print $2}'); n=${n:-0}
-    if [ "$n" -lt "$want" ] || ! grep -q 'melee: sim isolation: [1-9]' "$tmp/iso_$s.log"; then echo "FAIL sim isolation golden $s: $n frames match (without: $want; see $tmp/iso_$s.log)"; fail=1; else echo "ok   sim isolation golden $s: $n frames match, $(grep -o '[0-9]* bursts, [0-9]* speculative ticks' "$tmp/iso_$s.log")"; fi
-  done
-  if MELEE_SNAP_CHECK=1 MELEE_HASH_VERIFY=1 "$exe" synctest --engine tu --depth 7 --frames 600 --sim-isolation-every 17 --golden docs/rust-port/golden/pad_falcon_fox_fd.csv >"$tmp/iso_synctest.log" 2>&1 && grep -q 'melee: sim isolation: [1-9]' "$tmp/iso_synctest.log"; then echo "ok   sim isolation synctest: $(grep 'melee: engine synctest' "$tmp/iso_synctest.log" | cut -c8-)"; else echo "FAIL sim isolation synctest (see $tmp/iso_synctest.log)"; fail=1; fi
-  "$exe" golden --iso "$GW_ISO_VANILLA" --scenario pad_falcon_fox_fd --frames 1800 --audio --audio-preroll 29 --audio-wav "$tmp/iso_a.wav" --sim-isolation-every 60 --out "$tmp/iso_a.csv" >"$tmp/iso_audio.log" 2>&1
-  ah=$(python tools/rust-port/wavhash.py "$tmp/iso_a.wav" 2>/dev/null)
-  if [ "$ah" = "6106 0xf4956676e79a4037" ] && grep -q 'melee: sim isolation: [1-9]' "$tmp/iso_audio.log"; then echo "ok   sim isolation audio: mix hash unchanged"; else echo "FAIL sim isolation audio: got '$ah' (see $tmp/iso_audio.log)"; fail=1; fi
-  bmodel="${MELEE_BEHAVIOR_MODEL:-}"
-  [ -n "$bmodel" ] && [ -f "$bmodel" ] || bmodel="${APPDATA:-}/gdmelee/behavior.bin"
-  [ -f "$bmodel" ] || bmodel="$ws/_build/coach-v0/part4-m3/export/behavior.bin"
-  if [ -f "$bmodel" ]; then
-    pre_fd=$(awk -F'	' '$1=="pad_falcon_fox_fd"{print $2}' tools/rust-port/engine/pre_draws.tsv 2>/dev/null)
-    MELEE_ENGINE_PRE_DRAWS="${pre_fd:-0}" "$exe" golden --engine tu --iso "$GW_ISO_VANILLA" --scenario pad_falcon_fox_fd --frames 1801 --sim-isolation-every 60 --sim-isolation-policy --sim-isolation-behavior "$bmodel" --out "$tmp/iso_policy.csv" >"$tmp/iso_policy.log" 2>&1 || true
-    want_p=${counts[pad_falcon_fox_fd]:-0}; [ "$want_p" -gt 1801 ] && want_p=1801
-    [ -f "$tmp/iso_policy.csv" ] || : > "$tmp/iso_policy.csv"
-    n_p=$(python tools/rust-port/compare_golden.py "docs/rust-port/golden/pad_falcon_fox_fd.csv" "$tmp/iso_policy.csv" --allow-short --print-count 2>/dev/null | awk '/^COUNT/{print $2}'); n_p=${n_p:-0}
-    if [ "$n_p" -lt "$want_p" ] || ! grep -q 'melee: sim isolation: [1-9]' "$tmp/iso_policy.log"; then echo "FAIL sim isolation policy+ensemble: $n_p frames match (want $want_p; see $tmp/iso_policy.log)"; fail=1; else echo "ok   sim isolation policy+ensemble: $n_p frames match, $(grep -o '[0-9]* bursts, [0-9]* speculative ticks' "$tmp/iso_policy.log")"; fi
-  else
-    echo "ok   sim isolation policy+ensemble: skipped (no local behavior.bin)"
-  fi
-fi
-# live look-ahead (M3, lookahead-m3-brief.md task 5): with the sim-worker attached the live match must stay
-# byte-identical (golden rows, depth-7 synctest with snapshot and hash checks), the worker must mirror it (hash_bad=0),
-# killing the worker mid-match must not stall the game, and ranked must never start one. Only an exe built with
-# --features private-lookahead has the worker; others skip. LOOKAHEAD_CHECK=0 skips it.
-if [ "$engine" = tu ] && [ -z "$only" ] && [ "${LOOKAHEAD_CHECK:-1}" = 1 ]; then
-  if grep -aq 'sim-worker: requires a build with' "$exe"; then
-    echo "ok   look-ahead: skipped (exe built without private-lookahead)"
-  else
-    pre_fd=$(awk -F'	' '$1=="pad_falcon_fox_fd"{print $2}' tools/rust-port/engine/pre_draws.tsv 2>/dev/null)
-    MELEE_LOOKAHEAD=1 MELEE_ENGINE_PRE_DRAWS="${pre_fd:-0}" "$exe" golden --engine tu --iso "$GW_ISO_VANILLA" --scenario pad_falcon_fox_fd --frames 3601 --out "$tmp/la_fd.csv" >"$tmp/la_golden.log" 2>&1 || true
-    [ -f "$tmp/la_fd.csv" ] || : > "$tmp/la_fd.csv"
-    if cmp -s "$tmp/pad_falcon_fox_fd.csv" "$tmp/la_fd.csv" && grep -q 'sim-worker summary: .* hash_bad=0 updates=[1-9]' "$tmp/la_golden.log"; then echo "ok   look-ahead golden: rows byte-identical to the run without, $(grep -o 'hash_ok=[0-9]* hash_bad=0 updates=[0-9]*' "$tmp/la_golden.log")"; else echo "FAIL look-ahead golden (see $tmp/la_golden.log)"; fail=1; fi
-    if MELEE_LOOKAHEAD=1 MELEE_SNAP_CHECK=1 MELEE_HASH_VERIFY=1 "$exe" synctest --engine tu --depth 7 --frames 600 --golden docs/rust-port/golden/pad_falcon_fox_fd.csv >"$tmp/la_synctest.log" 2>&1 && grep -q 'sim-worker summary: .* hash_bad=0 updates=[1-9]' "$tmp/la_synctest.log"; then echo "ok   look-ahead synctest: $(grep 'melee: engine synctest' "$tmp/la_synctest.log" | cut -c8-), worker $(grep -o 'rb=[0-9]* hash_ok=[0-9]* hash_bad=0' "$tmp/la_synctest.log")"; else echo "FAIL look-ahead synctest (see $tmp/la_synctest.log)"; fail=1; fi
-    t0=$(date +%s)
-    if MELEE_LOOKAHEAD=1 MELEE_LOOKAHEAD_KILL_AT=300 MELEE_SNAP_CHECK=1 MELEE_HASH_VERIFY=1 "$exe" synctest --engine tu --depth 7 --frames 600 --golden docs/rust-port/golden/pad_falcon_fox_fd.csv >"$tmp/la_kill.log" 2>&1 && grep -q 'killing sim-worker' "$tmp/la_kill.log"; then echo "ok   look-ahead kill: worker killed at frame 300, synctest finished in $(( $(date +%s) - t0 )) s"; else echo "FAIL look-ahead kill (see $tmp/la_kill.log)"; fail=1; fi
-    MELEE_LOOKAHEAD=1 MELEE_MM_MODE=ranked "$exe" golden --engine tu --iso "$GW_ISO_VANILLA" --scenario pad_falcon_fox_fd --frames 120 --out "$tmp/la_ranked.csv" >"$tmp/la_ranked.log" 2>&1 || true
-    if grep -q 'never allowed in ranked' "$tmp/la_ranked.log" && ! grep -q 'started sim-worker' "$tmp/la_ranked.log"; then echo "ok   look-ahead ranked: refused, no worker"; else echo "FAIL look-ahead ranked (see $tmp/la_ranked.log)"; fail=1; fi
-  fi
-fi
 # sfx parity on the live play path (tools/rust-port/sfx/sfx_check.sh): no sound requested without a voice or its bank
 if [ "$engine" = tu ] && [ -z "$only" ]; then
   if EXE="$exe" OUT="$tmp/sfx" bash tools/rust-port/sfx/sfx_check.sh >"$tmp/sfx.log" 2>&1; then echo "ok   sfx: $(grep '^ok' "$tmp/sfx.log" | wc -l) checks (see sfx_check.sh)"; else echo "FAIL sfx (see $tmp/sfx.log)"; grep '^FAIL' "$tmp/sfx.log"; fail=1; fi

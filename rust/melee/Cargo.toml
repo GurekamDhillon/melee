@@ -19,8 +19,6 @@ profile-tracy = ["melee_core/profile-tracy"]
 real-net = ["melee_net/real-net"]
 # Never enabled here: the melee_corev1 package builds these sources as a core v1 cdylib with it (src/corev1.rs)
 corev1 = ["melee_engine/corev1", "melee_gx/corev1", "melee_platform/corev1"]
-# Private live look-ahead shadow worker (never enabled in public/release builds or ranked)
-private-lookahead = []
 
 [dependencies]
 melee_core.workspace = true

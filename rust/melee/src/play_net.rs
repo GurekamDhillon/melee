@@ -193,10 +193,6 @@ pub struct ModesGame {
     /// `state_hash` ran and nothing has run since: the next `save` may skip the host block's write-watch scan
     /// (`Base::save_after_hash`). Cleared by everything that runs or loads the game.
     hashed: core::cell::Cell<bool>,
-    /// Optional Look-Ahead M3 SPSC frame sink (harness-owned `Arc`, never in the game arena).
-    pub lookahead_ring: Option<std::sync::Arc<crate::lookahead_worker::SpscRing<128>>>,
-    pub lookahead_rb: Option<i32>,
-    pub lookahead_ports: (u8, u8),
     /// Resimulated frames do not start their sounds again (audio is never rolled back, as Slippi's).
     _net_audio: NetAudio,
     /// This game takes rollback snapshots: while it lives, host threads leave the online select's state alone
@@ -294,7 +290,7 @@ impl ModesGame {
     pub fn new(e: Engine) -> Self {
         // the snapshot base is captured at the match's first frames: its copy buffers are made ahead (helper thread)
         melee_engine::snapshot::prewarm();
-        ModesGame { f0: e.frames, _live: melee_modes::tu::slippi_css::rollback_live(), e, base: RefCell::new(None), raw: None, held: None, detach: Detacher::default(), slippi: None, show_next: false, shown_resim: 0, hashed: Default::default(), lookahead_ring: None, lookahead_rb: None, lookahead_ports: (0, 1), _net_audio: NetAudio::on() }
+        ModesGame { f0: e.frames, _live: melee_modes::tu::slippi_css::rollback_live(), e, base: RefCell::new(None), raw: None, held: None, detach: Detacher::default(), slippi: None, show_next: false, shown_resim: 0, hashed: Default::default(), _net_audio: NetAudio::on() }
     }
     fn with_base<R>(&self, f: impl FnOnce(&Base) -> R) -> R {
         if self.base.borrow().is_none() {
@@ -429,13 +425,6 @@ impl RbGame for ModesGame {
         self.with_base(|b| b.load(&s.mem));
         self.e.frames = s.frames;
         self.e.ended = s.ended;
-        if self.lookahead_ring.is_some() {
-            let next_f = self.frame() + 1;
-            self.lookahead_rb = Some(match self.lookahead_rb {
-                Some(prev) => prev.min(next_f),
-                None => next_f,
-            });
-        }
     }
     fn state_hash(&self) -> u32 {
         let _zh = melee_core::frameprof::SlowSpan::new(melee_core::frameprof::Kind::Note, 300, "netplay: state hash");
@@ -539,26 +528,8 @@ impl RbGame for ModesGame {
                 log(&format!("netplay: Slippi: the game is over at online frame {of} (game end id {id} since frame {}): no more stalls or rollbacks", sl.over.end_frame));
             }
         }
-        let la_seed = if self.lookahead_ring.is_some() {
-            crate::lookahead_worker::current_logic_seed()
-        } else {
-            0
-        };
         self.step(p);
         crate::slp_export::end_frame();
-        if let Some(ref ring) = self.lookahead_ring {
-            let f_num = self.frame();
-            let rb = self.lookahead_rb.take().unwrap_or(-1);
-            let nh = if self.e.ended { 0 } else { self.e.neutral_row()[0] };
-            let flags = crate::lookahead_worker::MSG_HAS_SEED
-                | crate::lookahead_worker::WorkerFrameMsg::pack_ports(
-                    self.lookahead_ports.0,
-                    self.lookahead_ports.1,
-                );
-            let _ = ring.try_push(crate::lookahead_worker::WorkerFrameMsg::from_pads(
-                f_num, rb, nh, la_seed, flags, &p,
-            ));
-        }
         if self.slippi.is_some() && melee_core::slippi_online::state().is_some() {
             let sf = self.frame();
             let rmask = melee_core::slippi_online::state().map_or(0, |st| st.last_rolling);

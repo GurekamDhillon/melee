@@ -366,8 +366,6 @@ pub struct Play {
     interp: bool,
     /// A tick ran since the last present (the stand-in / menu scenes redraw only then).
     dirty: bool,
-    /// Experimental live win-probability eval bar (off by default, render-only).
-    evalbar: crate::evalbar::EvalBar,
 }
 
 fn log(msg: &str) {
@@ -960,10 +958,6 @@ impl Play {
         }
         m.e.set_pads(Some(pads));
         let alive = m.e.tick();
-        {
-            let _s = melee_engine::arena::SysScope::enter();
-            self.evalbar.observe(alive);
-        }
         if let Some(f) = melee_engine::gxbridge::take_frame() {
             m.frame = Some(f);
             m.packed = melee_engine::gxbridge::shim().gx.packed.take();
@@ -1291,27 +1285,18 @@ impl Play {
             p.set_content_aspect(melee_engine::view::aspect());
             let pose = if frame.is_some() { melee_engine::gxbridge::shim().gx.pose.take() } else { None };
             p.set_match_scene(true);
-            p.evalbar = self.evalbar.view();
-            p.livecoach = self.evalbar.coach_view();
-            self.evalbar.threatzones.submit(&mut p.renderer);
             p.present_posed(&melee_engine::gxbridge::shim().gx.state, frame, pose, packed, alpha);
             return;
         }
         if !std::mem::take(&mut self.dirty) {
             // no tick since the last present: show the last frame again
             let p = self.presenter.as_mut().unwrap();
-            p.evalbar = None;
-            p.livecoach = None;
-            p.renderer.clear_world_overlay();
             p.present_frames(&self.shim.gx.state, None, None);
             return;
         }
         self.draw_frame();
         let frame = self.shim.take_frame();
         let p = self.presenter.as_mut().unwrap();
-        p.evalbar = None;
-        p.livecoach = None;
-        p.renderer.clear_world_overlay();
         p.present_frames(&self.shim.gx.state, frame, None);
         self.shim.log.clear();
     }
@@ -1646,7 +1631,6 @@ pub fn play(args: &[String]) -> ExitCode {
         dirty: true,
         shot_ticks: get("--shot-ticks").map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect()).unwrap_or_default(),
         shot_ages: get("--shot-ages").map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect()).unwrap_or_default(),
-        evalbar: crate::evalbar::EvalBar::new(false, false),
     };
     let mut game = game;
     // `--match falcon,fox[,fox,...][,STAGE]`: skip the menus (a hands-off test of the match path). Fighters as the scene
@@ -1884,7 +1868,6 @@ pub fn play(args: &[String]) -> ExitCode {
         rp.hosted = hosted;
         rp.lab_seed = seed;
         rp.practice = Some(crate::practice::Practice::new(crate::practice::Opts::from_args(args)));
-        rp.evalbar = crate::evalbar::EvalBar::from_args(args);
         rp.delay_line = crate::input_delay::DelayLine::from_args(&args);
         if rp.delay_line.frames > 0 {
             log(&format!("offline input delay {} frames (matches only)", rp.delay_line.frames));
@@ -2089,7 +2072,6 @@ pub fn play(args: &[String]) -> ExitCode {
     }
     // the launcher's own controls, when it started us (launcher_compat.rs)
     crate::launcher_compat::apply_input(&mut pads);
-    game.evalbar = crate::evalbar::EvalBar::from_args(args);
     match run_windowed(game, pads, cfg) {
         Ok((ticks, _)) => {
             log(&format!("closed after {ticks} ticks"));

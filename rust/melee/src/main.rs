@@ -92,11 +92,6 @@ mod live_out;
 mod spectate;
 mod replay_ctl;
 mod slp_play;
-mod json_lite;
-mod behavior_model;
-mod sim_macros;
-mod takeover;
-mod sim_cf;
 mod slippi_spectate;
 mod replays;
 mod np_lockstep;
@@ -114,12 +109,6 @@ mod pose_dump;
 mod script_events;
 mod cov1p;
 mod envoy_store;
-mod evalbar;
-mod livecoach;
-mod livecoach_habits;
-mod lookahead_worker;
-mod results_moments;
-mod threatzones;
 mod warm_pass;
 
 /// What the frame driver needs from a simulation, per frame.
@@ -692,9 +681,6 @@ fn main_inner() -> ExitCode {
         }
         Some("crash-test") => crash::crash_test(args.get(1).map(String::as_str).unwrap_or("panic")),
         Some("golden") => golden(&args),
-        Some("cf") => sim_cf::cf(&args),
-        Some("sim-worker") => lookahead_worker::sim_worker_main(&args),
-        Some("behavior-check") => behavior_model::cli_check(&args),
         Some("geno-tests") => geno_suite::run(&args),
         Some("mexid") => geno_suite::mexid(&args),
         Some("slpcheck") => slpcheck::slpcheck(&args),
@@ -1171,65 +1157,6 @@ fn golden_engine(args: &[String]) -> ExitCode {
     // the practice aids from settings / MELEE_<KEY> / flags: goldens re-run with them on must not change
     let mut practice = practice::Practice::new(practice::Opts::from_args(args));
     melee_engine::nantrap::install();
-    // `--sim-isolation-every N` (the look-ahead isolation proof, gate.sh): every N frames a burst of speculative
-    // branches runs and is thrown away (melee_engine::sim); the rows must stay byte-identical to a run without it
-    let iso_every: usize = get("--sim-isolation-every").and_then(|v| v.parse().ok()).unwrap_or(0);
-    let iso_policy = args.iter().any(|a| a == "--sim-isolation-policy");
-    let iso_bmodel: Option<behavior_model::BehaviorModel> = if iso_policy {
-        let p = get("--sim-isolation-behavior").map(std::path::PathBuf::from).unwrap_or_else(behavior_model::default_behavior_model_path);
-        match behavior_model::BehaviorModel::load_from_file(&p) {
-            Ok(m) => Some(m),
-            Err(er) => {
-                eprintln!("melee: --sim-isolation-policy: failed to load {}: {er}", p.display());
-                return ExitCode::FAILURE;
-            }
-        }
-    } else {
-        None
-    };
-    let mut iso_base: Option<melee_engine::snapshot::Base> = None;
-    let mut iso_runs = 0u64;
-    let mut iso_ticks = 0u64;
-    #[cfg(feature = "private-lookahead")]
-    let mut golden_la: Option<lookahead_worker::LookaheadClient> = {
-        let want_la = std::env::var("MELEE_LOOKAHEAD")
-            .is_ok_and(|v| matches!(v.trim(), "1" | "true" | "on" | "yes"))
-            || args.iter().any(|a| a == "--lookahead");
-        if want_la {
-            let params = lookahead_worker::LookaheadParams::from_env();
-            let (ok, why) = lookahead_worker::lookahead_allowed(args, params.unrated_opt_in);
-            if !ok {
-                if let Some(w) = why {
-                    eprintln!("lookahead: {w}");
-                }
-                None
-            } else {
-                let seed: u32 = std::env::var("MELEE_TEST_SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(12345);
-                let pd: u32 = std::env::var("MELEE_ENGINE_PRE_DRAWS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
-                let spec = if replay {
-                    get("--slp").map(|slp| lookahead_worker::MatchBootSpec {
-                        iso: iso.clone(),
-                        replay_slp: Some(slp),
-                        scenario: String::new(),
-                        seed,
-                        pre_draws: pd,
-                        codes_arg: None,
-                        sim_view: melee_engine::view::sim_view(),
-                        local_port: 0,
-                        opp_port: 1,
-                        r_me: 1500.0,
-                        r_opp: 1500.0,
-                        follow_args: Vec::new(),
-                    })
-                } else {
-                    lookahead_worker::MatchBootSpec::from_live_vs(iso.clone(), seed, pd, 0, 1)
-                };
-                spec.and_then(|s| lookahead_worker::LookaheadClient::start(&s, params).ok())
-            }
-        } else {
-            None
-        }
-    };
     for f in 0..frames {
         melee_core::ct::begin_frame(f as i64);
         if melee_core::ct::ENABLED {
@@ -1271,59 +1198,11 @@ fn golden_engine(args: &[String]) -> ExitCode {
             }
             e.set_pads(Some(pads));
         }
-        #[cfg(feature = "private-lookahead")]
-        let la_pads: [melee_types::PADStatus; 4] = if golden_la.is_some() && !replay {
-            if idle || pause.is_some() {
-                let mut pads = [melee_types::PADStatus::zeroed(); 4];
-                pads[2].err = -1;
-                pads[3].err = -1;
-                if pause.is_some_and(|(a, b)| f == a + 1 || f == b + 1) {
-                    pads[0].button = 0x1000;
-                }
-                pads
-            } else if pads::script_pad(0, 0).is_some() {
-                core::array::from_fn(|p| raw_pad_status(pads::script_pad(p, f as i32).unwrap_or_default(), p))
-            } else if scenario.starts_with("pad_") {
-                core::array::from_fn(|p| raw_pad_status(pads::pad_fixed(p, f as i32), p))
-            } else {
-                let mut pads = [melee_types::PADStatus::zeroed(); 4];
-                pads[2].err = -1;
-                pads[3].err = -1;
-                pads
-            }
-        } else {
-            [melee_types::PADStatus::zeroed(); 4]
-        };
         melee_core::nanwatch::arm();
         let alive = e.tick();
         melee_core::nanwatch::end_tick(f as i32);
         if !alive {
             break;
-        }
-        if iso_every > 0 && f > 0 && f % iso_every == 0 {
-            let base = iso_base.get_or_insert_with(melee_engine::snapshot::Base::capture);
-            match melee_engine::sim::isolation_probe(&mut e, base, [0, 0, -1, -1], 4, 25) {
-                Ok(st) => {
-                    iso_runs += 1;
-                    iso_ticks += st.ticks;
-                }
-                Err(er) => {
-                    eprintln!("melee: sim isolation FAILED at frame {f}: {er}");
-                    return ExitCode::FAILURE;
-                }
-            }
-            if let Some(bm) = &iso_bmodel {
-                match sim_macros::policy_ensemble_isolation_probe(&mut e, base, bm, f as i32) {
-                    Ok(pt) => {
-                        iso_runs += 1;
-                        iso_ticks += pt;
-                    }
-                    Err(er) => {
-                        eprintln!("melee: sim policy/ensemble isolation FAILED at frame {f}: {er}");
-                        return ExitCode::FAILURE;
-                    }
-                }
-            }
         }
         practice.observe();
         if audio {
@@ -1354,14 +1233,6 @@ fn golden_engine(args: &[String]) -> ExitCode {
             }
         }
         let r = e.neutral_row();
-        #[cfg(feature = "private-lookahead")]
-        if let Some(ref mut la) = golden_la {
-            let flags = if replay { lookahead_worker::MSG_REPLAY_HOOK } else { 0 };
-            la.push_frame(lookahead_worker::WorkerFrameMsg::from_pads(
-                f as i32, -1, r[0], 0, flags, &la_pads,
-            ));
-            let _ = la.poll_snapshot();
-        }
         if let Some(spec) = melee_core::env_flag!("MELEE_ENGINE_DUMP").then(|| std::env::var("MELEE_ENGINE_DUMP").ok()).flatten() {
             // MELEE_ENGINE_DUMP=FRAME:FILE: the Fighter records in the legacy `--dump-state` form ("p1 fp.NAME HEX"), to diff by field.
             if let Some((n, file)) = spec.split_once(':') {
@@ -1406,13 +1277,6 @@ fn golden_engine(args: &[String]) -> ExitCode {
             let _ = f.write_all(&csv.as_bytes()[csv_written..]);
             csv_written = csv.len();
         }
-    }
-    if iso_every > 0 {
-        eprintln!("melee: sim isolation: {iso_runs} bursts, {iso_ticks} speculative ticks, live state unchanged after each");
-    }
-    #[cfg(feature = "private-lookahead")]
-    if let Some(mut la) = golden_la.take() {
-        la.shutdown();
     }
     if !practice.log.is_empty() {
         let ok = practice.log.iter().filter(|l| l.1.success).count();

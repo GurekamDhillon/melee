@@ -38,6 +38,13 @@ pub unsafe fn ftLib_GetPartJObj(gobj: *mut HSD_GObj, part: u32) -> *mut HSD_JObj
 pub unsafe fn ftLib_GetGroundAir(gobj: *mut HSD_GObj) -> i32 {
     melee_core::ct!("ftLib_GetGroundAir");
     melee_core::referee_native!(ftLib_GetGroundAir, [R(gobj, "HSD_GObj")], i, ftLib_GetGroundAir(gobj)); // referee: entry hook (gen_entry_hooks.py)
+    // The C reads GET_FIGHTER(gobj)->ground_or_air (GC +0xE0) of any gobj, and itmariocape's
+    // it_2725_Logic41_PickedUp passes the cape item's own gobj. On the console that word of an Item is
+    // xD4_dynamicBones[0].dyn_desc.count (0xD4 + 8 + 4); the native layouts differ, so the same cast read another
+    // Item field here (0x1C5 where retail returned 0: the live referee, referee.md 10.17)
+    if (*gobj).classifier as i32 == HSD_GOBJ_CLASS_ITEM {
+        return (*((*gobj).user_data as *mut Item)).xD4_dynamicBones[0].dyn_desc.count as i32;
+    }
     (*GET_FIGHTER(gobj)).ground_or_air as i32
 }
 

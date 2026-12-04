@@ -298,7 +298,16 @@ pub unsafe fn it_802A2428(obj: *mut HSD_GObj) {
     let jobj = HSD_GObjGetHSDObj(obj) as *mut HSD_JObj;
     let item_owner = GET_ITEM((*item).owner);
     if !item_owner.is_null() {
-        let temp_f1 = (*item_owner).scl * (*(*item).xCC_item_attr).x60_scale;
+        // GET_ITEM(item->owner) reads the owner's user data as an Item, but the owner of Link's hookshot and Samus'
+        // grapple beam is the fighter: on the console `item_owner->scl` is the word at GC offset 0x38 of the
+        // Fighter, x34_scale.y. The native layouts differ, so the same cast read another Fighter field here
+        // (-1.0 where retail read 1.0: the live referee, it_802A2428 Item+0x38 / HSD_JObj+0x2c..0x34, referee.md 10.17)
+        let owner_scl = if (*(*item).owner).classifier as i32 == melee_types::HSD_GOBJ_CLASS_FIGHTER {
+            (*((*(*item).owner).user_data as *mut Fighter)).x34_scale.y
+        } else {
+            (*item_owner).scl
+        };
+        let temp_f1 = owner_scl * (*(*item).xCC_item_attr).x60_scale;
         (*item).scl = temp_f1;
         ext::it_80272F7C(jobj, temp_f1);
     }

@@ -1068,3 +1068,79 @@ baseline: 0 rows changed (1,390 match, 203 diverged). check20 PASS against refer
 d0421f50a), 7fbee8075 (head 393a326f9) and d44565476 (head 2627f8688), with the m-ex exception kind. gate.sh: goldens,
 synctest, audio, sfx, baselines, viewlogic and rbstatics OK; the semantics lint cannot run on the laptop (clippy
 +toolchain).
+### 10.17 The goalpost: every online-reachable fight-scene function, against main.dol (2026-12-04, port/refgoal)
+
+Goalpost (owner): all code reachable online during a fight scene is checked against retail main.dol (vanilla only, no
+m-ex or mods), and every mismatch is resolved. This section fixes the denominator and gives the first full status.
+
+**Definition.** "Fight scene, online-reachable": a main.dol function that can run between GO and game end in a Slippi
+online 1v1 / doubles under vanilla online rules (items off, legal stages, the Slippi online code set) and can affect
+sim state, the checksum or the replay. Two sources, combined:
+- static: `tools/rust-port/covmap/reach.py` walks main.dol from the VS scene (gm_Scene_Vs_OnEnter / _OnFrame,
+  gm_Scene_SuddenDeath_OnEnter, the scene loop gm_801A4D34) through `bl`, tail `b`, code-built addresses (lis/addi/ori,
+  r13 / r2 relative) and every word of initialised data that points at code or data (action-state tables, item / stage /
+  collision callbacks, per-kind ftData tables, GObj procs). A function passed as r4 to GObj_SetupGXLink* is a render edge,
+  not followed from logic;
+- observed: the 1,045-replay tier-1 online count (data/covmap_counts.tsv). An observed function the static pass does not
+  reach is in scope only when some static caller chain ends in scope (a pointer the pass cannot see); 2 such functions.
+
+Out of scope, each with its reason (goalpost.tsv `out_reason`): items not created by a moveset (items off; the Shy Guys
+of Yoshi's Story stay in: grzakogenerator.c creates them), non-legal stages, single-player fighters, single-player modes
+and menus, CPU AI (ftcpu: Slippi online has no CPU players), render TUs and render-only callbacks, audio, the platform
+layer the port replaces (DVD / card / OS / heap / archive / GX / VI / pad hardware), boot and mode setup, the DevText
+overlay, debugger / C runtime IO. Cut nodes are reached but not followed.
+
+Status of an in-scope function (`tools/rust-port/covmap/goalpost.py`): **compared** (the live referee compared at least
+one call), **mismatching** (compared, at least one mismatch), **covered by a compared parent** (not hooked or not compared
+itself, but its retail code ran inside a compared call: the C lines, which the referee records only for compared calls,
+hit its address range, so every byte it wrote was compared as the parent's), **unchecked: hooked, not checkable**,
+**unchecked**.
+
+**Numbers** (12 full referee passes of tier-1 replays: lunar2 x6, lunar ness / zelda / pichu / roy / kirby / mewtwo,
+hero Game_20260718T231440; data/goalpost.tsv, one row per function, names and addresses only):
+
+| | functions | share | share of observed calls |
+|---|---:|---:|---:|
+| in scope | 9,577 | | |
+| compared (incl. mismatching) | 2,717 | 28.4% | 72.2% |
+| of which mismatching | 51 | 0.5% | 0.2% |
+| covered by a compared parent | 696 | 7.3% | 13.9% |
+| unchecked: hooked, not checkable | 550 | 5.7% | 0.1% |
+| unchecked | 5,563 | 58.1% | 13.6% |
+| out of scope | 5,000 | | |
+
+So 3,413 of 9,577 (35.6%) are checked, carrying 86.1% of the observed calls. 3,093 in-scope functions are static only
+(never observed in 1,045 replays): character specials of the six characters these 12 replays do not play (Yoshi, DK,
+Bowser, Jigglypuff, Luigi, Dr. Mario, Falco, Ganon, Pichu's own, ...), rare item / stage paths, HUD (if, 120) and
+effects (97). The family table is goalpost.py's output.
+
+**Triage of the mismatches** (2 or more replays, or the large ones; first frame in the report):
+
+| function(s) | verdict | cause / fix |
+|---|---|---|
+| it_802A2428 (36 of 53: Item+0x38 scl, JObj scale; Link hookshot / Samus grapple) | **engine bug, fixed** | `GET_ITEM(item->owner)->scl` on a fighter-owned item: on the console that is the Fighter's GC +0x38, x34_scale.y; the native cast read another Fighter field (-1.0 for 1.0). itlinkhookshot.rs reads x34_scale.y when the owner is a fighter. After: 14 / 14 (lunar2 …c10c) |
+| ftLib_GetGroundAir (3 of 2,000: returned 0x1C5 for 0) | **engine bug, fixed** | itmariocape's it_2725_Logic41_PickedUp passes the cape item's own gobj; GC +0xE0 of an Item is xD4_dynamicBones[0].dyn_desc.count. ftlib.rs reads that for an item gobj. After: 2,000 / 2,000 (lunar ness …008f) |
+| it_8027B4A4 / it_8027B508 (9 of 95 / 1 of 2: _StaticPlayer+0x294, +0x2c8 hit stats) | **engine bug, fixed** | pl_800384DC reinterprets its int arg as `union Struct2070`; on the console the attack id lands in x2073. The native int put it in x2070, so item hits never counted (match stats only, not sim). it_279C.rs passes the GC int's bytes (gc_int_as_2070); the mtu hook traces the int's value (specs.py arg_trace_r). After: 9 / 9 (lunar2 …9b8) |
+| Fighter_ChangeMotionState (43 of 43) | **referee bug, fixed** | its own `referee_boundary!` at the top of its body counted as a boundary call of its own check, so the Rust run ended before the body. live_referee.rs drops the checked function from its own boundary list. After: the body compares; the 11 / 11 left are the callback words below |
+| Fighter+0x219c..0x21ec callback words: ftCo_800DE7C0, ftCo_80093BC0, ftCo_DamageFall_IASA, ftCo_GuardSetOff_Anim, Fighter_procCollPos, ftFx_SpecialLw_CreateLoopGFX, ftPp_SpecialS_0/1_Coll, ftZd_SpecialN_Anim, ftPe_SpecialAirN(Hit)_Anim, ftGw_AttackAirN_Item*OnLand, Fighter_ChangeMotionState | artifact: Windows code-pointer naming | the referee names a Rust code pointer by its exe symbol; the fast profile's PDB carries publics only (wrong neighbours) and the lane bin ships without it (no name), so a correct callback compares as a different function. NOICF did not help. Lead: name callbacks through fn_identity's black_box ids instead of symbols |
+| ftCo_8009DD94 / ftCo_8009E0A8 / Fighter_procDynamics (all calls: JObj +0x14 flags, +0x44.. matrix), Ground_801C461C / ftCo_8009F480 (rust wrote JObj+0x10..) | open lead, 10.5 matrix family | ftdynamics.rs matches ftdynamics.c line for line; the difference is lazy (retail: dirty flag, recompute on read) vs eager (port) JObj matrix recompute. Sim-neutral so far (every pass's slpcheck matches) |
+| HSD_AObjLoadDesc, HSD_JObjAddAnimAll, lbAnim_8001E6D8, lbAnim_InitFrames, grAnime_801C7FF8 (VsSceneController+0x55240, HSD_FObj+0x0, AObj+0x18) | artifact, 10.16 | AObjDesc.obj_id / the FObj pool words are not in the native layout; retail and Rust objects are not paired |
+| grStadium_801D1EF8 / 801D1390 / 801D2344 / 801D2528 / 801D2A60 / 801D4548, fn_801D5074 (Ground+0xe0..0x100, 2 PS replays) | referee mapping gap, 10.10 | Ground.u stays on the word mapping where the function names both grStadium_GroundVars and grStadium_Display; gen_gr_views.py needs the view per function (S1 in ctl/referee_requests.md). Not fixed here |
+| Fighter_procMap, ftCo_AttackAir_Coll, ftCo_LandingAir_EnterWithLag (HSD_GObj+0x24) | benign: render state | GObj+0x24 is the low word of gxlink_prios, read only by the render pass |
+| Ground_801C2090 (40 of 46: fog colour alpha 0x00 vs 0xFF), Ground_801C205C | benign: render state | the stage fog colour (grlast); read only by render. The alpha byte's decode is a render lead |
+| Player_80032610 (2 of 4, frame -1: returned FFFFFFFF vs 000000FF) | referee artifact | an s8 return compared as a word: the low byte matches |
+| Stage_80225074 (frame -1: StageInfo, seed) | benign: setup | the per-frame online seed (Slippi) overwrites it before frame 0 |
+| ftCo_ThrowF_Anim / ftCo_ThrowHi_Anim (Fighter+0x18e8: dmg.x18d8.x10 0 vs 1) | open lead (10.16) | not traced |
+| ftCo_8008EC90 (_StaticPlayer+0xb2c), it_8027B0C4 (Item+0xda4), mpColl_80046904 (1 of 5,691), Camera_RequestQuake (Camera+0x9c), it_2725_Logic39_Destroyed (Pikachu thunder: Fighter+0x2344 mv), it_8027B730 (Shy Guys, newly in scope: Item+0xdd8.. xDD4 union) | open leads | not traced in this lane |
+
+Lane fixes are verified in the referee build on the replays above (verify/ runs: it_802A2428 14 / 14,
+ftLib_GetGroundAir 2,000 / 2,000, it_8027B4A4 9 / 9); every slpcheck of the lane (12 passes, 3 verify runs) matches.
+The mtu oracle tests that call through these casts (tu_itlinkhookshot, native_ftlib, tu_it_279C) compare against the C
+built natively, which shares the native-layout cast; tu_it_279C's hook trace is adjusted, the other two were not run
+(no raw cargo in lanes) and may need their expected data refreshed.
+
+**What remains.** (1) The 5,563 unchecked: mostly static-only character specials of uncovered characters (add one replay
+per character: Yoshi, DK, Bowser, Jigglypuff, Luigi, Dr. Mario, Falco, Ganon, Young Link), items per kind (918) and
+stages (293); (2) the 550 hooked but not checkable (top N reasons in goalpost.tsv `top_notcheck`); (3) the code-pointer
+naming on Windows, which hides callback-word mismatches; (4) the open leads above, the 10.5 matrix family first by call
+share; (5) the Stadium views (10.10 S1).

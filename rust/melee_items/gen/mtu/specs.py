@@ -155,6 +155,8 @@ add("it_279C", "src/melee/it/it_279C.c", custom_stubs=EF_CUSTOM, paren_stubs=["H
                "pub static mut KL: [i32; 32] = [0; 32]; pub static mut S70: [Struct2070; 2] = unsafe { core::mem::zeroed() }; pub static mut S74: [Struct2074; 2] = unsafe { core::mem::zeroed() };"),
     manual_data=['it_803F7A48', 'it_803F7A98', 'it_803F7AC8', 'it_803F7AD8', 'it_803F7B08', 'it_803F7B48', 'it_803F7B58', 'it_803F7BB0', 'it_803F7BC0', 'it_803F7C00', 'it_803F7C10', 'it_803F7C40', 'it_803F7C70', 'it_803F7CA0', 'it_803F7CF8', 'it_803F7D60', 'it_803F7DC8', 'it_803F7DE8', 'it_803F7E08', 'it_803F7E28', 'it_803F7E78', 'it_803F7EE8', 'it_803F7F48', 'it_803F7F58', 'it_803F7FB8', 'it_803F7FC8', 'it_803F7FF8', 'it_803F8058', 'it_803F80C8', 'it_803F80F8', 'it_803F8128', 'it_803F8180', 'it_803F8190', 'it_803F8200', 'it_803F8250', 'it_803F8270', 'it_803F82A0', 'it_803F82B0', 'it_803F82F0'],
     null_ret_ok=["ft_80089768"],
+    # the port passes pl_800384DC's int as the GC int's bytes (it_279C.rs gc_int_as_2070): trace the int's value
+    arg_trace_r={"pl_800384DC": {1: "i32::from_ne_bytes(a1.to_be_bytes()) as u32"}},
     ret={"gm_801BEC54": ("((rnd() & 1) ? (void*) KL : (void*) 0)", "if rnd() & 1 != 0 { (&raw mut KL) as *mut c_void } else { core::ptr::null_mut() }"),
          "gm_8016AEB8": ("((rnd() % 4 == 0) ? (int) (fv() % 40) : (int) (rnd() % 3))", "if rnd() % 4 == 0 { (fv() % 40) as i32 } else { (rnd() % 3) as i32 }"),
          "db_GetCurrentlySelectedPokemon": ("(int) (fv() % 32)", "(fv() % 32) as i32"),

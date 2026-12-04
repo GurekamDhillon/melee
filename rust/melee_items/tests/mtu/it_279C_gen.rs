@@ -168,7 +168,7 @@ pub fn install() {
         plAttack_80037B08 = Some(|| { t(1155); fv() as _ });
         plStale_IncrementAttackInstance = Some(|| { t(1156); fv() as _ });
         pl_80037DF4 = Some(|a0, a1| { t(1157); t(pi(a0)); t(pi(a1)); });
-        pl_800384DC = Some(|a0, a1, a2| { t(1158); t(pi(a0)); t(a1 as u32); t(pi(a2)); });
+        pl_800384DC = Some(|a0, a1, a2| { t(1158); t(pi(a0)); t(i32::from_ne_bytes(a1.to_be_bytes()) as u32); t(pi(a2)); });
         pl_8003E70C = Some(|a0| { t(1159); t(pi(a0)); });
         pl_8003EB30 = Some(|a0, a1, a2, a3, a4, a5| { t(1160); t(a0.to_bits()); t(a1 as u32); t(a2 as u32); t(a3 as u32); t(a4 as u32); t(a5 as u32); });
     }

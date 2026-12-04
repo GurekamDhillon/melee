@@ -661,6 +661,9 @@ characters. The S lines are the ones agg.py reads; there was no count pass, so t
 | step 6 (7a9885d87) | 981 | 36 | 945 | 2,316 of 1.93 M |
 | step 7: item / mv views, command slots, callbacks | 982 | 10 | 972 | 87 of 1.95 M |
 
+The goalpost denominator (fight scene, online-reachable, with per-function status) is referee.md 10.17 and
+data/goalpost.tsv.
+
 ## 8. Breadth lane 2 (2026-11-29, port/refbreadth2): moveset items, legal stages, collision and hit, per family
 
 **Denominators (a new count pass; the desktop's covmap data was deleted).** The cov build (build_cov.sh, `--features

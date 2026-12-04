@@ -657,7 +657,7 @@ fn build_retail_fn_map(s: &mut St, dol: &Dol) {
             let mut sym = None;
             backtrace::resolve(sym_probe(p), |x| {
                 if sym.is_none() {
-                    sym = x.name().map(|n| format!("{n:#}").rsplit("::").next().unwrap_or("").to_string());
+                    sym = x.name().map(|n| sym_last(&format!("{n:#}")));
                 }
             });
             let rn = func_at(s, a).map(|f| f.name.clone()).unwrap_or_default();
@@ -794,6 +794,12 @@ unsafe fn map_stage_tables(s: &mut St) {
 /// The address to symbolise for a code pointer `p` (a function's first byte): backtrace::resolve takes a return
 /// address and looks up the byte before it, which for a function's entry is the previous function (every
 /// MELEE_REFEREE_FNMAPCHECK lookup named the wrong neighbour). One byte in names the function itself.
+/// The last path segment of a demangled exe symbol. A generic C-ABI shim instantiated with a TU function demangles as
+/// `shim<..::itNessbat_UnkMotion0_Anim>` on Windows: the closing `>` is not part of the name.
+fn sym_last(n: &str) -> String {
+    n.rsplit("::").next().unwrap_or("").trim_end_matches('>').to_string()
+}
+
 fn sym_probe(p: usize) -> *mut core::ffi::c_void {
     (p + 1) as *mut core::ffi::c_void
 }
@@ -819,7 +825,7 @@ fn name_of(p: usize) -> Option<&'static str> {
         backtrace::resolve(sym_probe(p), |x| {
             if sym.is_none() {
                 if let Some(nm) = x.name() {
-                    sym = format!("{nm:#}").rsplit("::").next().map(str::to_string);
+                    sym = Some(sym_last(&format!("{nm:#}")));
                 }
             }
         });
@@ -2591,6 +2597,10 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
     if let Some((_, b)) = extra_b {
         boundaries.push(b);
     }
+    // a check of a boundary callee itself (Fighter_ChangeMotionState's own entry hook): its `referee_boundary!` at
+    // the top of its Rust body is its own entry, not a call, while retail's run counts a boundary only after the first
+    // instruction. Counting it ended the Rust run before the body (every compared call mismatched, referee.md 10.17)
+    boundaries.retain(|b| *b != name);
     s.open = Some(Open {
         name,
         frame: fr,
@@ -3196,7 +3206,8 @@ fn code_name(s: &St, p: usize) -> Option<String> {
             if let Some(n) = sym.name() {
                 // a C-ABI callback shim is named after the retail function it runs (ftCo_Thrown.rs `fn_800DE798_cb`, stored
                 // in fp->x21EC by ftCo_800DE7C0)
-                out = format!("{n:#}").rsplit("::").next().map(|n| n.strip_suffix("_cb").unwrap_or(n).to_string());
+                let n = sym_last(&format!("{n:#}"));
+                out = Some(n.strip_suffix("_cb").unwrap_or(&n).to_string());
             }
         }
     });

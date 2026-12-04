@@ -56,7 +56,7 @@ def family(tu):
 # items are the ones a moveset creates (ItemKind's character range 48..157 without the Master / Crazy Hand items, and
 # the three regular items Peach's down-B pulls: Bob-omb, Mr. Saturn, Beam Sword); the six legal stages plus the shared
 # ground code; no single-player modes, Pokemon, or the bosses / wire frames / Sandbag / Giga Bowser.
-OFFLINE_FT = r"^melee/ft/(chara|kinds)/ft(MasterHand|CrazyHand|Boy|Girl|GKoopa|Sandbag)/|^melee/ft/chara/ft(masterhand|crazyhand|boy|girl|gkoopa|sandbag)"
+OFFLINE_FT = r"^melee/ft/(chara|kinds)/ft(MasterHand|CrazyHand|Boy|Girl|GKoopa|GigaKoopa|ZakoBoy|ZakoGirl|Sandbag)/|^melee/ft/chara/ft(masterhand|crazyhand|boy|girl|gkoopa|sandbag)"
 ONLINE_IT_KINDS = ("itbombhei itdosei itsword itmariofireball itkirbycutterbeam itfoxlaser itfoxillusion itlinkbomb "
                    "itlinkboomerang itlinkhookshot itlinkarrow itnesspkfire itnesspkfirepillar itnesspkflash "
                    "itnesspkthunderball itnesspkthundertrail itkoopaflame itnessbat it_2ADA itkirbyhammer itfoxblaster "
@@ -68,7 +68,9 @@ ONLINE_IT_KINDS = ("itbombhei itdosei itsword itmariofireball itkirbycutterbeam 
                    "itmewtwoshadowball itgamewatchgreenhouse itgamewatchmanhole itgamewatchfire itgamewatchparachute "
                    "itgamewatchturtle itgamewatchbreath itkirbygamewatchchefpan itgamewatchjudge itgamewatchpanic "
                    "itgamewatchrescue itgamewatchchef itclinkmilk itkirby_2F23 it_2F28 ityoshitongue "
-                   "itkirbyyoshispecialn ityoshiegglay").split()
+                   "itkirbyyoshispecialn ityoshiegglay "
+                   # the Shy Guys of Yoshi's Story (legal): stage items grzakogenerator.c creates
+                   "itheiho").split()
 ONLINE_GR = ("ground grdisplay grdatfiles granime grmaterial grlib grdynamicattr grzakogenerator stage "
              "grbattle grlast groldpupupu grizumi grstory grpstadium").split()
 OFFLINE_GM = r"^melee/(gm/(gmclassic|gmadventure|gmallstar|gmmultiman|gmhomerun|gmevent|gmtrainingmode|gmtoy\w*|gmtou\w*|gmstaffroll|gmopening\w*|gmmovieend|gmhowto|gmregclear|gmgover|gmtiny|gmgiant|gmstamina|gmsupersudden|gmfixedcamera|gmsinglebutton|gminvisible|gmslomo|gmlightning|gmprogressive\w*|gmhanyu\w*|gmomake15|gmapproach)\.c|ty/|mn/mn(event|hyaku|gallery|snap|soundtest|info\w*))"

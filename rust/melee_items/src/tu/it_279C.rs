@@ -1338,8 +1338,18 @@ pub unsafe extern "C" fn it_8027B4A4(item_gobj1: *mut HSD_GObj, item_gobj2: *mut
     melee_core::referee_native!(it_8027B4A4, [R(item_gobj1, "HSD_GObj"), R(item_gobj2, "HSD_GObj")], v, it_8027B4A4(item_gobj1, item_gobj2)); // referee: entry hook (gen_entry_hooks.py)
     if ext::it_8026B6C8(item_gobj2) != 0 {
         let temp_r31 = ext::ft_800898A8(item_gobj1) as *mut c_void;
-        ext::pl_800384DC(item_gobj1, (*ext::ft_80089884(item_gobj1)).x0.x2073 as i32, temp_r31);
+        ext::pl_800384DC(item_gobj1, gc_int_as_2070((*ext::ft_80089884(item_gobj1)).x0.x2073 as i32), temp_r31);
     }
+}
+
+/// pl_800384DC's `arg1` is an int the callee reinterprets as a `union Struct2070` (`ev = *(union Struct2070*)&arg1`):
+/// on the console the attack id passed as an int lands in its last byte, x2073. The native union keeps the GC byte
+/// order, so the int's native bits must be the GC int's bytes; passing the id as a plain i32 put it in x2070 and
+/// pl_800384DC saw attack id 0 (no hit stats for item hits: the live referee, it_8027B4A4 _StaticPlayer+0x294,
+/// referee.md 10.17)
+#[inline]
+fn gc_int_as_2070(v: i32) -> i32 {
+    i32::from_ne_bytes(v.to_be_bytes())
 }
 
 /// `it_8027B508`: the owner's player-state update from the item's attack data.
@@ -1351,7 +1361,7 @@ pub unsafe extern "C" fn it_8027B508(item_gobj1: *mut HSD_GObj, item_gobj2: *mut
     if ext::it_8026B6C8(item_gobj2) != 0 {
         let item1 = item_of(item_gobj1);
         if ext::ftLib_IsFighter((*item1).owner) != 0 {
-            ext::pl_800384DC((*item1).owner, (*item1).xD90.x0.x2073 as i32, &raw mut (*item1).xD94 as *mut c_void);
+            ext::pl_800384DC((*item1).owner, gc_int_as_2070((*item1).xD90.x0.x2073 as i32), &raw mut (*item1).xD94 as *mut c_void);
         }
     }
 }

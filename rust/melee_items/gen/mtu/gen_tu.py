@@ -580,8 +580,11 @@ def build(stem, spec, want_ext):
                                       for i, p in enumerate(ptys)]
         rparams = ", ".join(f"a{i}: {rust_ty(p)}" for i, p in enumerate(ptys))
         rret = "" if rcls == "void" else f" -> {rust_ty(rt)}"
-        body_r = [f"t({sid[n]});"] + [(f"t(fi32(a{i} as u32));" if i in f32a else r_trace(arg_class(p), f"a{i}"))
-                                      for i, p in enumerate(ptys)]
+        # arg_trace_r: a Rust-side trace expression for an argument whose native bits differ from the C oracle's by
+        # design (an int the callee reinterprets as a GC-ordered union: it_279C's pl_800384DC)
+        atr = spec.get("arg_trace_r", {}).get(n, {})
+        body_r = [f"t({sid[n]});"] + [(f"t({atr[i]});" if i in atr else f"t(fi32(a{i} as u32));" if i in f32a
+                                       else r_trace(arg_class(p), f"a{i}")) for i, p in enumerate(ptys)]
         if n in eff:
             body_c.append(eff[n][0])
             body_r.append(eff[n][1])

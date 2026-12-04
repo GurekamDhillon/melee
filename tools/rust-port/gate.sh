@@ -103,6 +103,12 @@ done
 if [ "$engine" = tu ] && [ -z "$only" ]; then
   if "$exe" synctest --engine tu --depth 4 --frames "${SYNCTEST_FRAMES:-240}" --golden docs/rust-port/golden/pad_falcon_fox_fd.csv >"$tmp/synctest.log" 2>&1; then echo "ok   synctest: $(grep 'melee: engine synctest' "$tmp/synctest.log" | cut -c8-)"; else echo "FAIL synctest (see $tmp/synctest.log)"; fail=1; fi
 fi
+# own online replays play back exactly (tools/rust-port/slippi/own_slp_check.sh, notes/net.md "Slippi export"): six
+# loopback online matches with rollbacks record their .slp live; each must be what Slippi Dolphin records (first frame
+# -123, Game Start after InitOnlinePlay, names and codes) and play back to the live match's checksums
+if [ "$engine" = tu ] && [ -z "$only" ] && [ "${OWN_SLP:-1}" != 0 ]; then
+  if EXE="$exe" bash tools/rust-port/slippi/own_slp_check.sh "$tmp/own-slp" >"$tmp/own-slp.log" 2>&1; then echo "ok   own-slp: 6 loopback matches record and play back exactly"; else echo "FAIL own-slp (see $tmp/own-slp.log)"; grep -E 'FAIL|^  ' "$tmp/own-slp.log" | head -20; fail=1; fi
+fi
 # engine audio: the game's own sound calls mix to exactly the C build's capture (melee/tests/audio_match.rs pins the same hash)
 if [ "$engine" = tu ] && [ -z "$only" ]; then
   "$exe" golden --iso "$GW_ISO_VANILLA" --scenario pad_falcon_fox_fd --frames 1800 --audio --audio-preroll 29 --audio-wav "$tmp/a.wav" --out "$tmp/a.csv" >"$tmp/audio.log" 2>&1

@@ -490,6 +490,16 @@ fn pair_with(args: &[String], max_s: u64, stop: Option<&std::sync::atomic::Atomi
             }
         }
         std::env::set_var("MELEE_SLIPPI_MM_NAMES", names.join("\t"));
+        // the players' Slippi identities by port (display name, connect code, uid) and the match id, for the match's
+        // .slp (slp_export writes them where Slippi Dolphin's SendGameInfo does; never logged)
+        let mut ids: [String; 4] = Default::default();
+        for p in &m.players {
+            if let Some(e) = ids.get_mut(p.port.saturating_sub(1) as usize) {
+                *e = format!("{}\u{1F}{}\u{1F}{}", p.display_name, p.connect_code, p.uid);
+            }
+        }
+        std::env::set_var("MELEE_SLIPPI_MM_IDS", ids.join("\t"));
+        std::env::set_var("MELEE_SLIPPI_MATCH_ID", &m.match_id);
         let fb = rfb.and_then(|f| addr_parse(&f, 51441));
         (m.is_host, li, ri, peer, opp, fb, hold)
     } else {
@@ -635,10 +645,28 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
     // the scene load blocks this thread: keep servicing the ENet host meanwhile (Slippi's netplay thread does), or a
     // boot longer than the peer's ENet timeout (30 s) loses the link, and the peer's early pads and pings go unacked
     let boot_t = Instant::now();
-    // desync capture: the match is recorded in memory (the live exporter) so a desync's inputs can be replayed
+    // `--slp FILE`: the match recorded live from the session's confirmed frames, as the online select's match records it
+    // (own_slp_check.sh); otherwise kept in memory for a desync capture only (its inputs can be replayed).
+    // `--slp-ids "NAME|CODE,NAME|CODE"`: the players' identities by port for that file (tests: fake ones only)
     {
         let iso = arg(args, "--iso").or_else(|| std::env::var("GW_ISO_VANILLA").ok());
-        crate::slp_export::arm_for_desync(iso.as_deref());
+        if let Some(i) = arg(args, "--iso") {
+            std::env::set_var("GW_ISO_VANILLA", i); // the match boots this disc too (netmatch reads GW_ISO_VANILLA)
+        }
+        if let Some(v) = arg(args, "--slp-ids") {
+            let ids: Vec<String> = v.split(',').map(|e| e.replacen('|', "\u{1F}", 1) + "\u{1F}").collect();
+            std::env::set_var("MELEE_SLIPPI_IDS", ids.join("\t"));
+        }
+        match arg(args, "--slp") {
+            Some(p) => {
+                crate::slp_export::install(&p, "network", ["P1".into(), "P2".into(), "P3".into(), "P4".into()]);
+                if let Some(i) = iso.as_deref() {
+                    crate::slp_export::set_disc(i);
+                }
+                crate::slp_export::live_rollback();
+            }
+            None => crate::slp_export::arm_for_desync(iso.as_deref()),
+        }
     }
     let booted = {
         struct Pump(*mut Client);

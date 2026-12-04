@@ -756,6 +756,7 @@ impl RetailPlay {
         std::env::remove_var("MELEE_SLIPPI_SET");
         std::env::remove_var("MELEE_SLIPPI_AFTER");
         std::env::remove_var("MELEE_SLIPPI_TAGS");
+        std::env::remove_var("MELEE_SLIPPI_IDS");
     }
 
     /// Back to the online select in this window (`slippi_relaunch_select`'s in-process form): `kv` is the environment

@@ -136,6 +136,8 @@ fn search(args: Vec<String>, mode: i32) {
     }
     LAST.with(|l| *l = Some((args.clone(), mode)));
     std::env::remove_var("MELEE_SLIPPI_MM_NAMES");
+    std::env::remove_var("MELEE_SLIPPI_MM_IDS");
+    std::env::remove_var("MELEE_SLIPPI_MATCH_ID");
     let search = arg(&args, "--slippi-search").unwrap_or_default();
     // begin() clears the screen state: the chosen flag is kept (the fighter stays picked)
     let (chosen, locks) = sc::with(|o| (o.chosen, o.start_locks));
@@ -552,6 +554,17 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
     let (un, uc) = sc::user();
     let lp = p.local_port as usize;
     let rp = p.remote_port as usize;
+    // the same players' identities for the match's .slp (`slp_export`: display name, connect code, uid by port):
+    // matchmaking's, else this login's name and code and the opponent's code (never logged)
+    let mut ids: Vec<String> = std::env::var("MELEE_SLIPPI_MM_IDS").unwrap_or_default().split(char::from(9)).map(str::to_string).collect();
+    ids.resize(4, String::new());
+    if lp < 4 && ids[lp].is_empty() {
+        ids[lp] = format!("{un}\u{1F}{uc}\u{1F}");
+    }
+    if rp < 4 && ids[rp].is_empty() {
+        ids[rp] = format!("\u{1F}{opp}\u{1F}");
+    }
+    std::env::set_var("MELEE_SLIPPI_IDS", ids.join("\t"));
     if lp < 4 && tags[lp].trim().is_empty() {
         tags[lp] = if un.trim().is_empty() { uc } else { un };
     }

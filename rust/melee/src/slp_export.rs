@@ -68,6 +68,10 @@ struct Match {
     seen: Vec<(u8, u8, f32, u8)>,
     /// the Game End's LRAS initiator as of the newest confirmed frame (a rollback run); None: read it at the end
     lras: Option<i8>,
+    /// a rollback run: the session has run its first frame. Before it, the scene's first tick runs outside the session
+    /// (play_net's hand-over after ARM_FRAMES, `EngineGame::slippi_pre_tick`) and is recorded as it runs: Slippi
+    /// Dolphin's frame -123
+    session_started: bool,
 }
 
 pub struct Exporter {
@@ -90,6 +94,101 @@ pub struct Exporter {
     /// armed only for desync diagnostics (`arm_for_desync`): the match is written only if a hard desync was seen
     desync_only: bool,
     desynced: bool,
+    /// the online players' identities written into the open match's file (Game Start and metadata)
+    ids: Option<OnlineIds>,
+}
+
+/// The online players' Slippi identities by port (display name, connect code, uid) and the match id and game number, as
+/// matchmaking or the select gave them: `MELEE_SLIPPI_IDS` (port order, tab-separated, each `name\x1Fcode\x1Fuid`),
+/// `MELEE_SLIPPI_MATCH_ID`, the game of `MELEE_SLIPPI_SET`. They go into the player's own .slp where Slippi Dolphin
+/// writes them (SendGameInfo: display names, connect codes, uids, match id, game number; metadata `names`); never logged.
+struct OnlineIds {
+    name: [String; 4],
+    code: [String; 4],
+    uid: [String; 4],
+    match_id: String,
+    game: u32,
+}
+
+fn online_ids() -> Option<OnlineIds> {
+    // the select's handoff (completed with the login's and the opponent's codes), else matchmaking's own list
+    let v = ["MELEE_SLIPPI_IDS", "MELEE_SLIPPI_MM_IDS"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))?;
+    let mut ids = OnlineIds { name: Default::default(), code: Default::default(), uid: Default::default(), match_id: std::env::var("MELEE_SLIPPI_MATCH_ID").unwrap_or_default(), game: 0 };
+    for (p, e) in v.split('\t').take(4).enumerate() {
+        let mut f = e.split('\u{1F}');
+        ids.name[p] = f.next().unwrap_or("").to_string();
+        ids.code[p] = f.next().unwrap_or("").to_string();
+        ids.uid[p] = f.next().unwrap_or("").to_string();
+    }
+    // the set's game (MELEE_SLIPPI_SET `mode;opp;game`); a game outside a set is the first
+    ids.game = std::env::var("MELEE_SLIPPI_SET").ok().and_then(|s| s.split(';').nth(2)?.parse::<u32>().ok()).unwrap_or(1).max(1);
+    Some(ids)
+}
+
+/// Slippi Dolphin's ConvertStringForGame (the display name into the match state, 15 characters, 31 bytes): Shift-JIS,
+/// ASCII punctuation as its fullwidth form; letters, digits and the space stay one byte. Zero padded, as the field is.
+fn game_text(s: &str, out: &mut [u8]) {
+    let mut b: Vec<u8> = Vec::new();
+    for c in s.chars().take(15) {
+        match c {
+            'A'..='Z' | 'a'..='z' | '0'..='9' | ' ' => b.push(c as u8),
+            c if c.is_ascii() => {
+                if let Some(w) = sjis_punct(c) {
+                    b.extend_from_slice(&w.to_be_bytes());
+                }
+            }
+            c => b.extend_from_slice(&sjis_char(c)),
+        }
+    }
+    let n = b.len().min(out.len() - 1);
+    out[..n].copy_from_slice(&b[..n]);
+}
+
+/// Slippi Dolphin's ConvertConnectCodeForGame: the '#' as Shift-JIS fullwidth (81 94), 10 bytes.
+fn code_text(s: &str, out: &mut [u8]) {
+    let mut b: Vec<u8> = Vec::new();
+    for c in s.bytes() {
+        if c == b'#' {
+            b.extend_from_slice(&[0x81, 0x94]);
+        } else {
+            b.push(c);
+        }
+    }
+    let n = b.len().min(out.len() - 1);
+    out[..n].copy_from_slice(&b[..n]);
+}
+
+/// The fullwidth Shift-JIS form Dolphin's convertNarrowSpecialShiftJIS gives ASCII punctuation.
+fn sjis_punct(c: char) -> Option<u16> {
+    const T: &[(char, u16)] = &[
+        ('!', 0x8149), ('"', 0x8168), ('#', 0x8194), ('$', 0x8190), ('%', 0x8193), ('&', 0x8195), ('\'', 0x8166), ('(', 0x8169),
+        (')', 0x816a), ('*', 0x8196), ('+', 0x817b), (',', 0x8143), ('-', 0x817c), ('.', 0x8144), ('/', 0x815e), (':', 0x8146),
+        (';', 0x8147), ('<', 0x8183), ('=', 0x8181), ('>', 0x8184), ('?', 0x8148), ('@', 0x8197), ('[', 0x816d), ('\\', 0x815f),
+        (']', 0x816e), ('^', 0x814f), ('_', 0x8151), ('`', 0x814d), ('{', 0x816f), ('|', 0x8162), ('}', 0x8170), ('~', 0x8160),
+    ];
+    T.iter().find(|t| t.0 == c).map(|t| t.1)
+}
+
+/// One non-ASCII character in Shift-JIS (code page 932, as Dolphin's UTF8ToSHIFTJIS); nothing when it has no form there.
+#[cfg(windows)]
+fn sjis_char(c: char) -> Vec<u8> {
+    extern "system" {
+        fn WideCharToMultiByte(cp: u32, flags: u32, w: *const u16, wn: i32, out: *mut u8, on: i32, def: *const u8, used: *mut i32) -> i32;
+    }
+    let mut w = [0u16; 2];
+    let ws = c.encode_utf16(&mut w);
+    let mut o = [0u8; 8];
+    let mut used = 0i32;
+    // SAFETY: valid buffers of the given lengths
+    let n = unsafe { WideCharToMultiByte(932, 0, ws.as_ptr(), ws.len() as i32, o.as_mut_ptr(), o.len() as i32, core::ptr::null(), &mut used) };
+    if n <= 0 || used != 0 {
+        return Vec::new();
+    }
+    o[..n as usize].to_vec()
+}
+#[cfg(not(windows))]
+fn sjis_char(_c: char) -> Vec<u8> {
+    Vec::new()
 }
 
 /// The exporter, made once on the system heap: a rollback load rewinds the statics and the game arena (the snapshot), so
@@ -269,6 +368,24 @@ impl Exporter {
         // Frame Start event as SyncRNG did
         ev[0x1A4] = if melee_core::slippi_online::state().is_some() { 8 } else { 2 };
         ev[0x2BD] = 1; // English
+        // the online players' Slippi identities, where SendGameInfo writes them from the match state (online only)
+        let ids = if melee_core::slippi_online::state().is_some() { online_ids() } else { None };
+        if let Some(ids) = ids.as_ref() {
+            for p in 0..4 {
+                if gi[0x61 + 0x24 * p] != 0 {
+                    continue; // SendGameInfo: only players whose status is human
+                }
+                game_text(&ids.name[p], &mut ev[0x1A5 + 31 * p..0x1A5 + 31 * (p + 1)]);
+                code_text(&ids.code[p], &mut ev[0x221 + 10 * p..0x221 + 10 * (p + 1)]);
+                let u = ids.uid[p].as_bytes();
+                let n = u.len().min(28);
+                ev[0x249 + 29 * p..0x249 + 29 * p + n].copy_from_slice(&u[..n]);
+            }
+            let m = ids.match_id.as_bytes();
+            let n = m.len().min(50);
+            ev[0x2BE..0x2BE + n].copy_from_slice(&m[..n]);
+            put32(&mut ev, 0x2F1, ids.game);
+        }
         raw.extend_from_slice(&ev);
         // the Slippi spectator feed (slippi_spectate.rs): the game's start, then each group as the file gets it
         crate::slippi_spectate::start_game();
@@ -292,7 +409,8 @@ impl Exporter {
             *p = gi[0x61 + 0x24 * i] != 3;
         }
         let timed = gi[0] & 3 == 2;
-        self.m = Some(Match { raw, frame: -124, present, timer_secs: sm.rules.time_limit, timed, start_at: iso_now(), started: false, seed_at_tick: 0, pads: [melee_types::PADStatus::zeroed(); 4], pre: Vec::new(), post: Vec::new(), chars: Default::default(), last: [None; 4], frames: 0, start_frame: self.cur, pending: Default::default(), seen: Vec::new(), lras: None });
+        self.ids = ids;
+        self.m = Some(Match { raw, frame: -124, present, timer_secs: sm.rules.time_limit, timed, start_at: iso_now(), started: false, seed_at_tick: 0, pads: [melee_types::PADStatus::zeroed(); 4], pre: Vec::new(), post: Vec::new(), chars: Default::default(), last: [None; 4], frames: 0, start_frame: self.cur, pending: Default::default(), seen: Vec::new(), lras: None, session_started: false });
     }
 
     /// The file's bytes for the match `m` (Game End appended to `m.raw`; `spectate`: also tells the spectator feed).
@@ -355,7 +473,15 @@ impl Exporter {
             ub_key(&mut o, "names");
             o.push(b'{');
             ub_key(&mut o, "netplay");
-            ub_str(&mut o, &self.names[p]);
+            // an online match: the display name and connect code, as Slippi Dolphin's metadata names them
+            match self.ids.as_ref() {
+                Some(ids) => {
+                    ub_str(&mut o, &ids.name[p]);
+                    ub_key(&mut o, "code");
+                    ub_str(&mut o, &ids.code[p]);
+                }
+                None => ub_str(&mut o, &self.names[p]),
+            }
             o.push(b'}');
             o.push(b'}');
         }
@@ -413,7 +539,7 @@ pub fn install(spec: &str, played_on: &str, names: [String; 4]) {
     use melee_fighter::platform::hook as h;
     unsafe {
         let _s = melee_engine::arena::SysScope::enter();
-        EXP = Box::into_raw(Box::new(Exporter { spec: spec.to_string(), played_on: played_on.to_string(), names, m: None, count: 0, written: Vec::new(), gecko: Vec::new(), rb: false, cur: 0, stopped: false, desync_only: false, desynced: false }));
+        EXP = Box::into_raw(Box::new(Exporter { spec: spec.to_string(), played_on: played_on.to_string(), names, m: None, count: 0, written: Vec::new(), gecko: Vec::new(), rb: false, cur: 0, stopped: false, desync_only: false, desynced: false, ids: None }));
         melee_modes::tu::gmvs::ext::hook::Replay_RecordMatch = Some(record_match);
         h::Replay_RecordInput = Some(record_input);
         h::Replay_Tracing = Some(|| exp().map_or(0, |x| x.m.is_some() as i32));
@@ -455,6 +581,11 @@ fn record_match(sm: *mut c_void, seed: u32) {
         x.m = None;
     }
     x.end_match(true);
+    // FN_ShouldRecord (Recording/ShouldRecord.asm): Slippi records VS, online, Target Test and Home-Run games, never the
+    // title screen's attract demo (four CPUs, the VS scene of GM_OPENING_MV)
+    if unsafe { melee_modes::tu::gm_1A3F::gm_GetCurrentGameMode() } == melee_types::GM_OPENING_MV as u8 {
+        return;
+    }
     let sm = unsafe { &*(sm as *const melee_types::StartMeleeData) };
     x.start(sm, seed);
 }
@@ -587,6 +718,7 @@ pub fn begin_frame(frame: i32, pads: &[melee_types::PADStatus; 4]) {
     let Some(x) = exp().filter(|x| x.rb && !x.stopped) else { return };
     x.cur = frame;
     if let Some(m) = x.m.as_mut() {
+        m.session_started = true;
         m.pads = *pads;
         m.seed_at_tick = seed_now();
         m.pre.clear();
@@ -628,10 +760,16 @@ pub fn confirm(upto: i32) {
     }
 }
 
+/// A rollback run whose match has started but whose session has not run a frame yet: the scene's first tick runs now,
+/// outside the session, and is recorded per tick (it is never rolled back).
+fn pre_session(x: &Exporter) -> bool {
+    !x.stopped && x.m.as_ref().is_some_and(|m| !m.session_started)
+}
+
 /// Before an engine tick: the controllers and the RNG seed the tick starts from (the Frame Start seed).
 pub fn begin_tick(pads: &[melee_types::PADStatus; 4]) {
     let _s = melee_engine::arena::SysScope::enter();
-    if exp().is_some_and(|x| x.rb) {
+    if exp().is_some_and(|x| x.rb && !pre_session(x)) {
         return; // a live (rollback) match: begin_frame / end_frame
     }
     if let Some(m) = exp().and_then(|e| e.m.as_mut()) {
@@ -645,7 +783,7 @@ pub fn begin_tick(pads: &[melee_types::PADStatus; 4]) {
 /// After an engine tick: a tick that ran the fighters is one Slippi frame; leaving the match scene ends the file.
 pub fn end_tick(in_match: bool) {
     let _s = melee_engine::arena::SysScope::enter();
-    if exp().is_some_and(|x| x.rb) {
+    if exp().is_some_and(|x| x.rb && !pre_session(x)) {
         return;
     }
     let Some(x) = exp() else { return };

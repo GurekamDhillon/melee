@@ -193,6 +193,35 @@ Moved verbatim from RUST_PORT.md (original lines noted per block). Current truth
   peers' exports of one match are byte-identical.
 - Launcher seam: `--replay-dir D` -> `MELEE_SLP_DIR=D --slp auto` (his users' Replays folder).
 
+### Own online replays play back exactly (port/ownreplays, 2026-12-04)
+Every online `.slp` the engine had written (53 local files, Nov 29 - Dec 4) diverged in its own playback at frame -119,
+and Slippi Dolphin would not have recorded the same file. Three faults, each checked against Dolphin-peer pairs of one
+match (`_build/dolphinpeer`):
+- the first tick was missing: the scene's first tick (Slippi frame -123, global frame 0) runs before the rollback session
+  (`slippi_pre_tick`, play_net's hand-over), and `begin_tick` / `end_tick` returned at once in live-rollback mode, so the
+  file started at the session's first frame and numbered every frame one lower than Dolphin (a shift of one makes our
+  and Dolphin's Pre-/Post-Frame and Frame Start events of one match byte-equal). Now recorded per tick until the
+  session's first `begin_frame`;
+- Game Start was written before InitOnlinePlay: gmvs `fn_8016E730` called `Replay_RecordMatch` before the online block,
+  so the seed was the RNG state of the moment (not rng_offset) and the match block lacked friendly fire, +0x9, the item
+  mask and per player slot 0 / spawn point i / CPU level 1. SendGameInfo (0x8016E74C) records after InitOnlinePlay
+  (0x8016E748); so does gmvs now, online;
+- playback never armed the codes the match ran: our files carry `gameplayCodes`, no Gecko list. An Ice Climbers file
+  diverged at 4542 without Disable Wobbling (see gameplay-codes.md).
+- SendGameInfo's display names, connect codes, uids, match id and game number are written now (Shift-JIS, as Dolphin's
+  ConvertStringForGame / ConvertConnectCodeForGame) with metadata `names.netplay` / `names.code`, from matchmaking's
+  players (`MELEE_SLIPPI_MM_IDS`) or the select's login and opponent (`MELEE_SLIPPI_IDS`). Never logged.
+- the title screen's attract demo (GM_OPENING_MV's VS scene) is not recorded (Slippi's FN_ShouldRecord).
+- `play --replay` and `golden --slp` start the match from the file's seed and item mask (`slpcheck::arm_match_start`), as
+  slpcheck does: per-frame hashes equal slpcheck's on a new file and a repaired one.
+Files written before the fix are read in the fixed form (`melee_data::slp::repair_own_online`, in `read_replay`):
+rng_offset comes back exactly from the first Frame Start seed (fmix32 is invertible: global frame 1 there), the block
+fields are the constants InitOnlinePlay writes, and the missing tick is rebuilt from the next one (neutral pads; post
+rows copied: the fighters are frozen in Entry there). All 53 then play back to the end. Gate:
+`tools/rust-port/slippi/own_slp_check.sh` (six loopback matches, 40 ms each way, fake identities): Game Start, the first
+frame, the names, both peers' files agree, slpcheck matches, and the live match's checksums equal the playback's at
+Slippi frame = online frame - 124.
+
 ### Netplay from the retail CSS (`--np-css`) and rematches
 - `melee play --netplay host|join ... --np-css`: after the room handshake both peers boot straight into VS mode
   (`MELEE_RETAIL_FIRST=2`, no memory card: a card's unlocks would differ per machine) and play the character select,

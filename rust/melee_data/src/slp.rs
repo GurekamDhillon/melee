@@ -719,10 +719,160 @@ pub fn to_slp(d: Vec<u8>) -> Result<Vec<u8>, String> {
     slpz::decompress(&mut dc, &d).map_err(|e| format!("slpz: {e:?}"))
 }
 
-/// Reads a replay file (`.slp` or `.slpz`, by content) as `.slp` bytes.
+/// Reads a replay file (`.slp` or `.slpz`, by content) as `.slp` bytes. An online replay this engine wrote before the
+/// first-frame fix (2026-12-04) is read as the fixed exporter writes it ([`repair_own_online`]).
 pub fn read_replay(path: impl AsRef<std::path::Path>) -> std::io::Result<Vec<u8>> {
     let path = path.as_ref();
-    to_slp(std::fs::read(path)?).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, format!("{}: {e}", path.display())))
+    let d = to_slp(std::fs::read(path)?).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, format!("{}: {e}", path.display())))?;
+    Ok(match repair_own_online(&d) {
+        Some(r) => {
+            eprintln!("slp: {}: an online replay of this engine from before 2026-12-04: its Game Start seed and first frame are restored", path.file_name().map_or(String::new(), |n| n.to_string_lossy().to_string()));
+            r
+        }
+        None => d,
+    })
+}
+
+/// murmur3's fmix32 (Slippi 3.20.0 SyncRNG, ssbm-asm e03af7f) and its inverse.
+pub fn fmix32(mut h: u32) -> u32 {
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x85EB_CA6B);
+    h ^= h >> 13;
+    h = h.wrapping_mul(0xC2B2_AE35);
+    h ^ (h >> 16)
+}
+fn fmix32_inv(mut h: u32) -> u32 {
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x7ED1_B41D); // 0xC2B2AE35^-1 mod 2^32
+    h ^= (h >> 13) ^ (h >> 26);
+    h = h.wrapping_mul(0xA5CB_9243); // 0x85EBCA6B^-1 mod 2^32
+    h ^ (h >> 16)
+}
+
+/// An online `.slp` this engine's live exporter wrote before 2026-12-04, as the fixed exporter writes it; None for any
+/// other file. Those files (Game Start major scene 8, our own `gameplayCodes` metadata) had two recording faults:
+/// - the scene's first tick (Slippi frame -123, which the rollback session never runs) was not recorded, so every frame
+///   was numbered one lower than Slippi Dolphin numbers it and playback ran one tick behind (Entry diverged at -119);
+/// - Game Start was written before InitOnlinePlay's writes (gmvs `fn_8016E730`): the seed was the RNG state of the moment
+///   instead of the match's rng_offset, and the match block lacked the online rules (friendly fire, +0x9, the item mask,
+///   per player slot 0, spawn point = player index, CPU level 1). Fountain of Dreams' platforms then moved apart.
+/// Both are recoverable: SyncRNG's seed at global frame g is fmix32(rotl(g, 16) + rng_offset), so the first recorded Frame
+/// Start seed (global frame 1) gives rng_offset exactly, and the missing first tick ran on neutral pads from the state
+/// the old first frame's pre-frames show. Its post-frames are copied from the next frame's (the fighters are frozen in
+/// Entry; only the misc action-state timer and a state flag byte can differ there).
+pub fn repair_own_online(d: &[u8]) -> Option<Vec<u8>> {
+    let key = b"raw[$U#l";
+    let at = d.windows(key.len()).position(|w| w == key)? + key.len();
+    let n = u32::from_be_bytes(d.get(at..at + 4)?.try_into().ok()?) as usize;
+    let raw = d.get(at + 4..at + 4 + n)?;
+    let tail = &d[at + 4 + n..];
+    if gd_gameplay_codes(tail).is_none() || raw.first() != Some(&0x35) {
+        return None;
+    }
+    let ps = *raw.get(1)? as usize;
+    let mut sz = [0usize; 256];
+    for k in 0..(ps - 1) / 3 {
+        let q = 2 + 3 * k;
+        sz[*raw.get(q)? as usize] = u16::from_be_bytes([*raw.get(q + 1)?, *raw.get(q + 2)?]) as usize;
+    }
+    let mut evs: Vec<&[u8]> = Vec::new();
+    let mut p = 1 + ps;
+    while p < raw.len() {
+        let s = sz[raw[p] as usize];
+        if s == 0 {
+            return None;
+        }
+        evs.push(raw.get(p..p + 1 + s)?);
+        p += 1 + s;
+    }
+    let frame = |e: &[u8]| i32::from_be_bytes(e[1..5].try_into().unwrap());
+    let gs = evs.iter().position(|e| e[0] == 0x36)?;
+    if evs[gs].get(gs::MAJOR_SCENE) != Some(&8) {
+        return None;
+    }
+    let first = evs.iter().position(|e| e[0] == 0x3A)?;
+    if frame(evs[first]) != -123 || evs[first].len() < 9 {
+        return None;
+    }
+    let x = fmix32_inv(u32::from_be_bytes(evs[first][5..9].try_into().unwrap()));
+    if x >> 16 != 1 {
+        return None; // global frame 0 at -123: a fixed file (or not SyncRNG's form)
+    }
+    let off = x & 0xFFFF;
+    let s0 = fmix32(off);
+    let mut out: Vec<Vec<u8>> = Vec::with_capacity(evs.len() + 8);
+    for (i, e) in evs.iter().enumerate() {
+        let mut v = e.to_vec();
+        if i == gs {
+            v[gs::SEED..gs::SEED + 4].copy_from_slice(&off.to_be_bytes());
+            let b = gs::INFO;
+            v[b + 1] |= 0x01; // friendly fire
+            v[b + 9] = 1;
+            v[b + 0x20..b + 0x28].copy_from_slice(&[0xFF, 0xFF, 0xFF, 0xF8, 0, 0, 0, 0x0F]);
+            for k in 0..2 {
+                let o = b + 0x60 + 0x24 * k;
+                v[o + 4] = 0; // slot
+                v[o + 5] = k as u8; // spawn point
+                v[o + 0xF] = 1; // CPU level
+            }
+        }
+        if i == first {
+            // the restored first tick: Frame Start, pre-frames on neutral pads, post-frames, Bookend
+            let framed = |f: &[u8]| matches!(f[0], 0x37 | 0x38 | 0x3A | 0x3B | 0x3C) && f.len() >= 9;
+            for f in evs[first..].iter().take_while(|f| f[0] != 0x3A || frame(f) == -123).filter(|f| framed(f) && frame(f) == -123) {
+                let mut w = f.to_vec();
+                match w[0] {
+                    0x3A => {
+                        w[5..9].copy_from_slice(&s0.to_be_bytes());
+                        if w.len() >= 13 {
+                            w[9..13].copy_from_slice(&0u32.to_be_bytes());
+                        }
+                    }
+                    0x37 => {
+                        w[7..11].copy_from_slice(&s0.to_be_bytes());
+                        for (lo, hi) in [(0x19, 0x3C), (0x40, 0x43)] {
+                            if let Some(r) = w.get_mut(lo..hi.min(f.len())) {
+                                r.fill(0);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                out.push(w);
+            }
+        }
+        if matches!(v[0], 0x37 | 0x38 | 0x3A | 0x3B | 0x3C) && v.len() >= 5 {
+            let f = frame(&v) + 1;
+            v[1..5].copy_from_slice(&f.to_be_bytes());
+            if v[0] == 0x3C && v.len() >= 9 {
+                let l = i32::from_be_bytes(v[5..9].try_into().unwrap()) + 1;
+                v[5..9].copy_from_slice(&l.to_be_bytes());
+            }
+            if v[0] == 0x3A && v.len() >= 13 {
+                let c = u32::from_be_bytes(v[9..13].try_into().unwrap()) + 1;
+                v[9..13].copy_from_slice(&c.to_be_bytes());
+            }
+        }
+        out.push(v);
+    }
+    let mut r = raw[..1 + ps].to_vec();
+    for e in &out {
+        r.extend_from_slice(e);
+    }
+    let mut o = d[..at].to_vec();
+    o.extend_from_slice(&(r.len() as u32).to_be_bytes());
+    o.extend_from_slice(&r);
+    let mut t = tail.to_vec();
+    let lk = b"U\x09lastFramel";
+    if let Some(i) = t.windows(lk.len()).position(|w| w == lk) {
+        let j = i + lk.len();
+        if let Some(b) = t.get_mut(j..j + 4) {
+            let v = i32::from_be_bytes((&*b).try_into().unwrap()) + 1;
+            b.copy_from_slice(&v.to_be_bytes());
+        }
+    }
+    o.extend_from_slice(&t);
+    Some(o)
 }
 
 /// `.slp` bytes as `.slpz` (compression level 3, the crate's default). Tests and the pack example; the engine only writes `.slp`.
@@ -733,6 +883,13 @@ pub fn compress_slp(slp: &[u8]) -> Result<Vec<u8>, String> {
 
 #[cfg(test)]
 mod slpz_tests {
+    #[test]
+    fn fmix32_inverse() {
+        for x in [0u32, 1, 0x0001_6A86, 0xDEAD_BEEF, u32::MAX] {
+            assert_eq!(super::fmix32_inv(super::fmix32(x)), x);
+        }
+    }
+
     use super::*;
 
     /// A minimal valid .slp: header, event payloads (0x35: 3 events), Game Start, one Pre-frame, Game End, metadata.

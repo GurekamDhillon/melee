@@ -2225,8 +2225,10 @@ pub unsafe fn fn_8016E730(arg0: *mut StartMeleeData) {
     }
     // gameplay codes: per-match state (hand-warmers from this match's rules, LGL counters)
     melee_core::codes::match_begin((*arg0).rules.is_stock() != 0, (*arg0).rules.timer_enabled() != 0, (*arg0).rules.time_limit);
-    // MELEE_SLP_RECORD: the same point, for the port's own replays
-    ext::Replay_RecordMatch(arg0 as *mut c_void, *HSD_RandSeedPtr);
+    // MELEE_SLP_RECORD: the same point, for the port's own replays (Slippi online: after InitOnlinePlay, below)
+    if melee_core::slippi_online::state().is_none() {
+        ext::Replay_RecordMatch(arg0 as *mut c_void, *HSD_RandSeedPtr);
+    }
     ext::db_Setup();
     // Slippi online mode (off by default): InitOnlinePlay's seed and SyncRNG proc, at its hook 0x8016E748 (after db_Setup)
     if let Some(st) = melee_core::slippi_online::state() {
@@ -2251,6 +2253,11 @@ pub unsafe fn fn_8016E730(arg0: *mut StartMeleeData) {
         *HSD_RandSeedPtr = st.rng_offset;
         let g = melee_runtime::tu::gobjplink::GObj_Create(4, 7, 0);
         melee_runtime::tu::gobjproc::HSD_GObj_SetupProc(g, Some(slippi_sync_rng), 0);
+        // Slippi's SendGameInfo (Recording/SendGameInfo.asm, hook 0x8016E74C) records the game after InitOnlinePlay
+        // (0x8016E748): the match block with the online rules above and the seed = rng_offset. Recorded before them, the
+        // .slp held the RNG state of the moment and the offline block, and its playback drew other values from frame
+        // -123 on (Fountain of Dreams' platforms).
+        ext::Replay_RecordMatch(arg0 as *mut c_void, *HSD_RandSeedPtr);
     }
     ext::gm_SetDbPauseInputHandlers(Some(gm_AnyControllerPressedStart), Some(gm_AnyControllerPressedZ));
     ext::gm_SetPreGObjProcCallback(Some(db_RunEveryFrame_ptr));

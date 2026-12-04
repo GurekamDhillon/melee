@@ -1344,6 +1344,25 @@ pub(crate) fn apply_recorded_spawn(data: &[u8]) {
     }
 }
 
+/// A replay our exporter wrote carries the gameplay codes its match ran (`gameplayCodes`); it has no Gecko list, so
+/// nothing else says them, and playback without them took another path wherever one decides (031147: an Ice Climbers
+/// grab Disable Wobbling broke on the live run held on in playback). The match rules among them are armed; UCF and Neutral
+/// Spawn have their own replay sources (Game Start's toggles, [`apply_recorded_spawn`]). An online one (major scene 8)
+/// also ran the rest of the Slippi online set its live match arms (`slippi_np::online_codes`): the Stadium camera-
+/// independent monitor and freeze, the Castle / Kongo / Stadium file hooks. Call after the Gecko-derived codes.
+pub(crate) fn apply_recorded_codes(data: &[u8], online: bool) {
+    use melee_core::codes as c;
+    let Some((w, lgl)) = melee_data::slp::gd_gameplay_codes(data).and_then(|s| c::decode(&s)) else { return };
+    let rules = w & (c::FROZEN_PS | c::FROZEN_STAGES | c::NO_WOBBLE | c::LGL | c::HANDWARMERS | c::FREEZE_FIX);
+    c::set(c::word() | rules, if rules & c::LGL != 0 { lgl } else { c::lgl_limit() });
+    if online {
+        c::set_ps_camera_independent_monitor(true);
+        c::set_ps_freeze_at_entry(w & c::FROZEN_PS != 0);
+        c::set_slippi_stage(c::STAGE_CASTLE_WIND | c::STAGE_KONGO_LOG | c::STAGE_PS_FILES);
+    }
+    eprintln!("melee: replay gameplay codes (gameplayCodes): {}{}", c::describe(rules, lgl), if online { " + the Slippi online set" } else { "" });
+}
+
 pub(crate) fn slp_open(path: &str, gdlp: Option<melee_data::gdlp::Identity>) -> Result<(melee_data::player::Player, melee_engine::scenario::Scenario, u32), String> {
     let data = melee_data::slp::read_replay(path).map_err(|e| format!("{path}: {e}"))?;
     // the replay's own widescreen camera code, armed before the match boots (CObjLoad reads it)
@@ -1356,6 +1375,7 @@ pub(crate) fn slp_open(path: &str, gdlp: Option<melee_data::gdlp::Identity>) -> 
     melee_core::codes::set_ps_freeze_at_entry(parsed.as_ref().is_some_and(|f| melee_data::slp::ps_freeze_at_entry_code(&f.gecko)));
     melee_core::codes::set_slippi_stage(parsed.as_ref().map_or(0, |f| melee_data::slp::slippi_stage_word(&f.gecko)));
     apply_recorded_spawn(&data);
+    apply_recorded_codes(&data, parsed.as_ref().is_some_and(|f| f.major_scene == 8));
     let mut pl = melee_data::player::Player::new(melee_data::player::Env { resync: true, identity: gdlp, ..Default::default() });
     if pl.env.slippi_codes.is_none() && parsed.as_ref().is_some_and(|f| melee_data::slp::online_codeset(&f.gecko)) {
         pl.env.slippi_codes = Some("online".into());
@@ -1384,6 +1404,10 @@ pub(crate) fn slp_open(path: &str, gdlp: Option<melee_data::gdlp::Identity>) -> 
         for n in &c.notes {
             eprintln!("melee: slp: {n}");
         }
+        // the match starts from the file's seed and item mask, as slpcheck plays it: gmvs asks Replay_ApplyMatch for the
+        // seed (the engine's seam answered 0, so every stage's creation draws ran from seed 0), and Replay_RecordMatch's
+        // point, before anything draws, takes the seed and the item-spawn mask again
+        slpcheck::arm_match_start(s.seed, s.info.as_ref().filter(|g| g.item_spawn() >= 0).map(|g| g.item_mask()));
         (c.scn, s.seed)
     };
     Ok((pl, scn, seed))

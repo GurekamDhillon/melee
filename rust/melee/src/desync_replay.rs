@@ -53,7 +53,9 @@ pub fn read_pads(d: &[u8]) -> Result<BTreeMap<i32, [Option<RbInput>; 4]>, String
                 pad_r: tr(0x37),
                 ..Default::default()
             };
-            out.entry(frame + 123).or_default()[port] = Some(i);
+            // tick 0 = the session's first frame, Slippi frame -122 (-123 is the scene's first tick, run before the
+            // session by `slippi_pre_tick`); an older file without that frame is read in this form (slp::read_replay)
+            out.entry(frame + 122).or_default()[port] = Some(i);
         }
         at += 1 + sz;
     }

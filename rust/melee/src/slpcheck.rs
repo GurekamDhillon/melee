@@ -493,27 +493,7 @@ pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
         UCF07_TUMBLE = on;
     }
     // The engine's seam answers 0 for Replay_ApplyMatch (the RNG was zeroed at the match start); answer the file's seed.
-    unsafe {
-        SLP_SEED = seed;
-        melee_modes::tu::gmvs::ext::hook::Replay_ApplyMatch = Some(|_| unsafe { SLP_SEED });
-        // gmvs only calls Replay_ApplyMatch when Replay_Active(), which the engine's seam answers 0 (and answering 1
-        // would also force Neutral Spawn, against SLPCHECK_VANILLA_SPAWN), so the seed was never applied: the fighters were
-        // created from whatever the boot left in the RNG instead of the file's seed (the first Frame Start resync comes
-        // later). A match started from the character select carries a real seed, so its export diverged (the
-        // CSS-started .slp drift, notes/net.md); a direct `--match` start has the same RNG at creation as slpcheck's boot,
-        // so it matched without the seed.
-        // Replay_RecordMatch runs right after, before anything draws: load the seed there.
-        // The item-spawn mask (StartMeleeRules.x20) the console played with: the random item spawner picks among the kinds
-        // it enables, so a non-full mask (rec_mario9-pikachu9_ps_pokeball: containers + Poke Ball) picked other kinds here
-        // (a Box where the console spawned a Capsule at slippi 77). Same point as the seed: before anything spawns.
-        SLP_ITEM_MASK = file.info.as_ref().filter(|g| g.item_spawn() >= 0).map(|g| g.item_mask());
-        melee_modes::tu::gmvs::ext::hook::Replay_RecordMatch = Some(|d, _| unsafe {
-            *melee_modes::tu::globals::HSD_RandSeedPtr = SLP_SEED;
-            if let Some(m) = SLP_ITEM_MASK {
-                (*(d as *mut melee_types::StartMeleeData)).rules.x20 = m;
-            }
-        });
-    }
+    arm_match_start(seed, file.info.as_ref().filter(|g| g.item_spawn() >= 0).map(|g| g.item_mask()));
     // SAFETY: single-threaded start-up, before the engine reads them.
     unsafe {
         std::env::set_var("MELEE_TEST_SEED", seed.to_string());
@@ -556,6 +536,8 @@ pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
     melee_core::codes::set_ps_freeze_at_entry(slp::ps_freeze_at_entry_code(&file.gecko));
     // SLPCHECK_SLIPPI_STAGE=off: run without the Castle wind / Kongo log / Stadium file hooks of the list
     melee_core::codes::set_slippi_stage(if std::env::var("SLPCHECK_SLIPPI_STAGE").as_deref() == Ok("off") { 0 } else { slp::slippi_stage_word(&file.gecko) });
+    // our own export's recorded codes (no Gecko list says them)
+    crate::apply_recorded_codes(&data, file.major_scene == 8);
     if let Some(w) = ws {
         sm.notes = format!("{}{}widescreen code {}..{} x{}/{}", sm.notes, if sm.notes.is_empty() { "" } else { "; " }, w.left, w.right, w.num, w.den);
     }
@@ -939,5 +921,31 @@ impl Nudge {
             f => { eprintln!("slpcheck: nudge: unknown field {f}"); return; }
         };
         eprintln!("NUDGE applied frame {fr} slot {} {} old={:08x} new={:08x} act={}", self.slot, self.field, old.to_bits(), new.to_bits(), fp.motion_id);
+    }
+}
+
+/// The match start of a replay's playback (slpcheck, `play --replay`, `golden --slp`): gmvs asks `Replay_ApplyMatch`
+/// for the seed when `Replay_Active()`; the engine's seam answers 0.
+/// gmvs only calls Replay_ApplyMatch when Replay_Active(), which slpcheck's seam answered 0 before (answering 1 would
+/// also force Neutral Spawn, against SLPCHECK_VANILLA_SPAWN), so the seed was never applied: the fighters were created
+/// from whatever the boot left in the RNG instead of the file's seed (the first Frame Start resync comes later). A match
+/// started from the character select carries a real seed, so its export diverged (the CSS-started .slp drift,
+/// notes/net.md); a direct `--match` start has the same RNG at creation as slpcheck's boot, so it matched without it.
+/// Replay_RecordMatch runs right after, before anything draws: the seed is loaded there too.
+/// The item-spawn mask (StartMeleeRules.x20) the console played with: the random item spawner picks among the kinds it
+/// enables, so a non-full mask (rec_mario9-pikachu9_ps_pokeball: containers + Poke Ball) picked other kinds here (a Box
+/// where the console spawned a Capsule at slippi 77). Same point as the seed: before anything spawns.
+pub(crate) fn arm_match_start(seed: u32, item_mask: Option<u64>) {
+    // SAFETY: single-threaded start-up, before the engine boots.
+    unsafe {
+        SLP_SEED = seed;
+        SLP_ITEM_MASK = item_mask;
+        melee_modes::tu::gmvs::ext::hook::Replay_ApplyMatch = Some(|_| unsafe { SLP_SEED });
+        melee_modes::tu::gmvs::ext::hook::Replay_RecordMatch = Some(|d, _| unsafe {
+            *melee_modes::tu::globals::HSD_RandSeedPtr = SLP_SEED;
+            if let Some(m) = SLP_ITEM_MASK {
+                (*(d as *mut melee_types::StartMeleeData)).rules.x20 = m;
+            }
+        });
     }
 }

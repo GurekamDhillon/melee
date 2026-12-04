@@ -28,8 +28,10 @@ means nothing on. The log prints `gw: gameplay codes: ...`. An unknown name exit
   - the Frozen PS byte (0x1A2).
   - metadata `gameplayCodes` (`<hex word>[:<lgl limit>]`) and `gameplayCodesNames`.
 
-  Not done: playback reading `gameplayCodes` back. UCF and Frozen PS come back through the Slippi fields that
-  melee_data already honours. For the other codes, playing our own file needs the same `--codes`.
+  Playback reads `gameplayCodes` back (main.rs `apply_recorded_codes`, 2026-12-04: slpcheck, `play --replay`,
+  `golden --slp`): the match rules among them (Frozen PS / stages, Disable Wobbling, LGL, Handwarmers, Freeze Fix) are
+  armed, and an online file (major scene 8) also gets the rest of the live online set (Stadium monitor and freeze, the
+  Castle / Kongo / Stadium file hooks). UCF and Neutral Spawn come back through their own Slippi fields.
 
 ## The codes, with the behaviour each one reproduces
 

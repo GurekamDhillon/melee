@@ -780,9 +780,10 @@ triggers and pre-frame seed from frame -39, plus the post-frame state):
 
 The catch-up path ran about 5,300 extra frames in 24 forced matches without a desync, decider or guest, on both stages:
 it is not what desynced live, and needs no fix. Slippi Dolphin mainline catches up itself ("Advancing on frame 30
-due to time sync" in its log), so both sides running extra frames is normal play. The engine's .slp numbers frames
-one lower than Dolphin's and records its own stick a frame or two early before frame -39 (the game state is unaffected);
-`slp_inputs_diff.py` finds the shift itself and counts those apart.
+due to time sync" in its log), so both sides running extra frames is normal play. The engine's .slp numbered frames
+one lower than Dolphin's until 2026-12-04 (it dropped the scene's first tick, see net.md "Own online replays") and records
+its own stick a frame or two early before frame -39 (the game state is unaffected); `slp_inputs_diff.py` finds the shift
+itself and counts those apart.
 
 ## 18. Desync capture (2026-11-27, port/desynccap)
 
@@ -797,7 +798,7 @@ another one when the first was a Soft (so at most two per game and side). No pla
 data: only character ids, colours, team, stage, rng_offset and the like.
 
 - `report.json`: `kind` (soft / hard), `tag` (decider / guest), `online_frame` (the compare's frame number),
-  `slippi_frame` (= online frame - 125, the .slp's frame number of the same state), `session_online_frame_at_detection`,
+  `slippi_frame` (= online frame - 124, the .slp's frame number of the same state; - 125 in captures before 2026-12-04), `session_online_frame_at_detection`,
   `local_checksum`, `remote_checksum`, `build_id`, `slippi_app_version` (what the matchmaking join sent; null on a direct
   link), `match` (stage, players with character / colour / team, rng_offset, alt_stage_mode, decider, local port, rules,
   the scene string), `codes` (the gameplay codes word, LGL limit, codeset), `rollback` (session stats at detection),

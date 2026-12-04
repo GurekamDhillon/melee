@@ -295,7 +295,7 @@ fn build_report(s: &State, kind: Compare, tag: &str, fr: i32, lv: u32, rv: u32, 
 
 /// `bits.txt`: the seed-bit bytes of the frames where a port rolled a random special (TriggerSendInput section 11 read
 /// the pads' 9th byte), one line per frame, `<tick> <b0> <b1> <b2> <b3>` with the tick counted from 0 at the match's
-/// first tick (Slippi frame -123), bytes in hex. The .slp has no such byte; a replay needs them to draw the same seeds.
+/// first session frame (Slippi frame -122; -123 is the scene tick before the session), bytes in hex. The .slp has no such byte; a replay needs them to draw the same seeds.
 pub fn bits_text(mixed: impl Iterator<Item = (i32, [u8; 4])>) -> String {
     let mut t = String::new();
     for (sf, b) in mixed {
@@ -304,10 +304,10 @@ pub fn bits_text(mixed: impl Iterator<Item = (i32, [u8; 4])>) -> String {
     t
 }
 
-/// The Slippi frame number whose post-frame state online frame `of`'s checksum covers: online frame 2 is the state
-/// after the first tick (Slippi frame -123).
+/// The Slippi frame number whose post-frame state online frame `of`'s checksum covers: online frame 1 is the state after
+/// the scene's first tick (Slippi frame -123, run before the session), online frame 2 after the session's first frame.
 pub fn slippi_frame(of: i32) -> i32 {
-    of - 125
+    of - 124
 }
 
 fn write_async(s: &mut State, dir: std::path::PathBuf, report: String, slp: Option<Vec<u8>>, bits: String) {

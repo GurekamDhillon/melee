@@ -942,7 +942,7 @@ impl RetailPlay {
                 "--netplay" => {
                     if cur.get(i + 1).is_some_and(|m| m == "join") { 3 } else { 2 }
                 }
-                "--replay" | "--spectate" | "--max-frames" | "--quit-after-matches" | "--record" => 2,
+                "--replay" | "--spectate" | "--max-frames" | "--quit-after-matches" | "--record" | crate::ladder_relay::FLAG => 2,
                 "--np-css" | "--np-lab" | "--quit-at-results" => 1,
                 _ => 0,
             };

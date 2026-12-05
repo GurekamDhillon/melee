@@ -33,17 +33,56 @@ pub fn set_path(s: &melee_links::SetRef) -> String {
     format!("/ladder/api/sets/{}", s.id())
 }
 
+/// The configured ladder base: `https://melee.rs` (port 443), or `http://127.0.0.1:<port>` under
+/// `MELEE_LADDER_API_LOOPBACK=<port>` (the tests' mock; never another host). Everything the game fetches or connects
+/// to for the ladder is on this one host and port (ladder_relay.rs checks the relay URL against it).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Base {
+    /// https / wss (else the loopback mock's plain http / ws)
+    pub secure: bool,
+    pub host: String,
+    pub port: u16,
+}
+
+impl Base {
+    /// melee.rs itself.
+    pub fn real() -> Base {
+        Base { secure: true, host: HOST.into(), port: 443 }
+    }
+    /// A loopback mock at 127.0.0.1:`port` (tests).
+    pub fn loopback(port: u16) -> Base {
+        Base { secure: false, host: "127.0.0.1".into(), port }
+    }
+}
+
+/// The ladder base of this process (see [`Base`]).
+pub fn base() -> Base {
+    match std::env::var("MELEE_LADDER_API_LOOPBACK").ok().and_then(|p| p.parse::<u16>().ok()) {
+        Some(port) => Base::loopback(port),
+        None => Base::real(),
+    }
+}
+
 /// GET `path` from melee.rs (or the loopback mock) and parse the JSON.
 pub fn get(path: &str) -> Result<Json, String> {
+    get_at(&base(), path)
+}
+
+/// GET `path` from `base` and parse the JSON. A non-secure base is reached on 127.0.0.1 only.
+pub fn get_at(base: &Base, path: &str) -> Result<Json, String> {
     let start = std::time::Instant::now();
     let caps = melee_core::inlimits::HTTP_LADDER;
-    if let Some(port) = std::env::var("MELEE_LADDER_API_LOOPBACK").ok().and_then(|p| p.parse::<u16>().ok()) {
-        let s = std::net::TcpStream::connect_timeout(&(std::net::Ipv4Addr::LOCALHOST, port).into(), TIMEOUT).map_err(|e| format!("loopback ladder API: {e}"))?;
+    if !base.secure {
+        let ip: std::net::Ipv4Addr = base.host.parse().map_err(|_| "the plain-http ladder base must be 127.0.0.1".to_string())?;
+        if !ip.is_loopback() {
+            return Err("the plain-http ladder base must be 127.0.0.1".into());
+        }
+        let s = std::net::TcpStream::connect_timeout(&(ip, base.port).into(), TIMEOUT).map_err(|e| format!("loopback ladder API: {e}"))?;
         s.set_read_timeout(Some(melee_core::inlimits::http_read_timeout(&caps, start, TIMEOUT))).map_err(|e| e.to_string())?;
         return get_over_caps(s, HOST, path, &caps, start);
     }
-    let s = melee_net::https::connect(HOST, 443, TIMEOUT)?;
-    get_over_caps(s, HOST, path, &caps, start)
+    let s = melee_net::https::connect(&base.host, base.port, TIMEOUT)?;
+    get_over_caps(s, &base.host, path, &caps, start)
 }
 
 /// [`get`] over a connected stream.

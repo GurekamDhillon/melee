@@ -42,7 +42,7 @@ melee://v1/<verb>[/<path>][?<params>]
 | `replay?url=https://...[&sha256=H][...]` | Download | melee.rs (and subdomains, default port) is trusted; any other host asks first. Fetches over HTTPS (no redirects, 32 MB cap, must be a Slippi replay), a hash mismatch aborts and saves nothing; saved as `<replay folder>/links/<sha256>.slp`, then played. Needs a `real-net` build (TLS); without it nothing is resolved or contacted |
 | `ladder/set/mrs:<id>` | Network | confirmation, then `GET https://melee.rs/ladder/api/sets/<id>` and the set's screen (see "Ladder screens"; the endpoint name is a guess) |
 | `recap/<share_id>` | View | `GET https://melee.rs/ladder/api/recaps/<share_id>` and the recap's screen (see "Ladder screens") |
-| `spectate?code=ABCD-123` | Network | Hero's "Watch live": confirmation, then a screen saying how to watch the player in the Slippi Launcher (Slippi has no connect code -> stream lookup; see "spectate?code=" below), while the game waits up to 5 min for the game file the Launcher writes into its Spectate folder and relaunches into it as a live replay. B / Esc stops the wait. The game opens no connection |
+| `spectate?code=ABCD-123` | Network | confirmation, then our own ladder relay first ("Through the ladder relay" below): the ladder site maps the code to a live set and the relay's frames play here as a live replay. On a 404 or any error, Hero's "Watch live": a screen saying how to watch the player in the Slippi Launcher (Slippi has no connect code -> stream lookup; see "spectate?code=" below), while the game waits up to 5 min for the game file the Launcher writes into its Spectate folder and relaunches into it as a live replay. B / Esc stops the wait. The game opens no connection |
 
 The download URL is `https://host[:port]/path` only: no user info, no query, no fragment (a signed URL is a secret), a
 DNS name with a dot (no IP literal, no `localhost`), no `.`/`..` path segment. The fetch refuses a name that resolves
@@ -128,6 +128,34 @@ Replay folders: `slp_dir` (`MELEE_SLP_DIR` / settings.cfg, default `Replays`) pl
 (`MELEE_LINK_REPLAY_DIRS` / settings.cfg, `;`-separated); 4 levels deep, `.slp` / `.slpz`, newest first, at most
 200,000 files; symlinked folders are not followed. A `sha256=` search goes through the hash index below; a
 `session=` search still reads the files.
+
+## Through the ladder relay (ladder-spectate, 2026-12-05)
+
+`rust/melee/src/ladder_relay.rs`. After the confirmation, a background job asks the ladder site
+`GET /ladder/api/spectate/<TAG-123>` (ladder_api's client, the same `HTTP_LADDER` caps, status 200 only). The site
+(melee-autobracket, branch `ladder-spectate`) answers `{"event_id", "set_id", "watch_url"}` only for a player in a set
+its public live view lets anyone watch (`routes::live::watchable`); everything else is one 404. The screen says
+"Looking for <code>'s live set on melee.rs..."; B / Esc stops it.
+
+- Host rule: `watch_url` must be `wss://` / `https://` on the ladder base's host and port (`ladder_api::Base`:
+  melee.rs:443; the tests' loopback base takes plain `ws://127.0.0.1:<its port>` only), no user info, exactly
+  `/v1/live/<event>/<set>` with decimal ids, no query or fragment. Only the two ids are kept; the URL connected to is
+  rebuilt from the base (`watch_url`). No redirect is followed (lookup: 200 only; upgrade: 101 only).
+- The relay's viewer messages (`start_game`, `game_event`, `end_game`: what `--relay-url` sends) go through
+  `melee_net::slippi_spectate::Watcher` into `<replay folder>/links/relay-<event>-<set>.slp`, written as
+  `melee slp-spectate` writes a feed (raw length 0 in progress, `.part` + rename). Once the game's first frames are in,
+  the game relaunches into `--replay <file> --ladder-relay <event>/<set>`: the player (slp_play live mode) reads the
+  file as it grows while a thread of its own reconnects to the relay and keeps writing it to the game's end (30 s idle
+  or 1 h at most, a few reconnects). Only the two ids cross the command line.
+- A 404, an error (no `real-net` build, network, not JSON), a refused URL, or a relay that fails before the first
+  frames: the Spectate-folder screen below, as before.
+- Not done: a viewer that joins mid-game gets the relay's head and its last 600 messages, so a join more than about 10 s
+  into a game has a gap the replay player cannot bridge; only the first game is followed. The site's relay carries
+  bracket sets (the host's engine streams them); ladder sets reach the site through Slippi broadcasts and have no relay
+  ingest yet, so for them the lookup 404s and the fallback runs.
+- Tests: `cargo test -p melee --bin melee ladder_relay` (host rule; one loopback mock serving both the lookup and the
+  relay: 200 -> frames in the file and followed to the end, 404 / not JSON / redirect -> fallback with no relay
+  connection, a foreign or other-port URL -> refused with no connection, a 302 upgrade, the stop flag).
 
 ## Ladder screens
 

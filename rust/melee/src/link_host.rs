@@ -15,11 +15,13 @@
 //! the link's frames (`browser.rs` relaunch, as the browser's Replays tab); `recap` and `ladder/set` fetch the
 //! document from melee.rs in the background (ladder_api.rs; a `real-net` build) and show it on a minimal screen of
 //! this file's own (the confirmation's box: a title, the lines, "B / Esc: close"; it owns the pads while up);
-//! `spectate?code=` follows Hero's "Watch live": Slippi has no public connect code -> stream lookup (a viewer gets only
+//! `spectate?code=` asks our own ladder relay first (ladder_relay.rs: the ladder site maps the code to a live set anyone
+//! may watch, and its frames play here as a live replay); on a 404 or an error it falls back to
+//! Hero's "Watch live": Slippi has no public connect code -> stream lookup (a viewer gets only
 //! the broadcasts sent to their own Spectator ID), so after the confirmation a screen says how to watch the player in
 //! the Slippi Launcher's Spectate tab, and a background job waits for the game file the Launcher writes into its
-//! Spectate folder, then relaunches into it as a live replay (slp_play live mode). B / Escape stops the wait. This
-//! game opens no connection for it (links.rs `wait_for_live`).
+//! Spectate folder, then relaunches into it as a live replay (slp_play live mode). B / Escape stops the wait. The
+//! fallback opens no connection (links.rs `wait_for_live`).
 use super::{RetailPlay, SysHeap};
 use melee_links::{Link, Range};
 use melee_modhost::ui::cmd::{self as cmd, Batch};
@@ -48,6 +50,10 @@ enum Done {
     Replay(std::path::PathBuf),
     /// a screen to show: title, lines
     Screen(String, Vec<String>),
+    /// `spectate?code=` found the player live on the ladder relay: its first frames are in the file (ladder_relay.rs)
+    LiveRelay(std::path::PathBuf, crate::ladder_relay::LiveSet),
+    /// `spectate?code=` is not on the ladder relay (404, an error, a refused URL): the Spectate folder wait instead
+    Fallback(melee_links::ConnectCode, String),
 }
 
 /// A background job: a replay search or a download (then the replay at `range`), or a ladder API fetch (a screen).
@@ -194,6 +200,17 @@ impl RetailPlay {
                         let extra = crate::links::replay_extra(&path, &j.range);
                         self.relaunch(&extra, None, false, "a melee:// replay");
                     }
+                    Ok(Done::LiveRelay(path, live)) => {
+                        log(&format!("{}: live set {}, playing it", j.what, live.arg()));
+                        self.links.screen = None;
+                        let extra = crate::ladder_relay::replay_extra(&path, live);
+                        self.relaunch(&extra, None, false, "a melee:// live set");
+                    }
+                    Ok(Done::Fallback(code, why)) => {
+                        log(&format!("{}: not on the ladder relay ({why}); the Slippi Launcher's Spectate folder instead", j.what));
+                        self.links.screen = None;
+                        self.link_spectate_folder(code);
+                    }
                     Err(e) => {
                         log(&format!("{}: {e}", j.what));
                         self.links.screen = None;
@@ -275,9 +292,46 @@ impl RetailPlay {
                 let fallback = format!("Ladder set {}", s.link_form());
                 self.link_fetch("ladder set fetch", path, fallback, "Loading the set from melee.rs...");
             }
-            // Slippi cannot look a broadcast up by connect code (melee-links.md, "spectate?code="): the player watches it in
-            // the Slippi Launcher, which writes it into its Spectate folder, and the game plays the new file live
+            // first our own ladder relay (ladder_relay.rs): the ladder site maps the code to a live set anyone may
+            // watch; a 404 or an error falls back to the Slippi Launcher's Spectate folder (link_spectate_folder)
             Link::Spectate(c) => {
+                let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let (tx, rx) = std::sync::mpsc::channel();
+                let dir = crate::links::replay_dirs().into_iter().next().unwrap_or_else(|| "Replays".into()).join("links");
+                let (code, st) = (c.clone(), stop.clone());
+                let spawned = std::thread::Builder::new().name("melee-links-relay".into()).spawn(move || {
+                    let base = crate::ladder_api::base();
+                    let r = match crate::ladder_relay::job(&code, &base, &dir, &st, crate::links::SPECTATE_WAIT) {
+                        crate::ladder_relay::Outcome::Live { path, live } => Done::LiveRelay(path, live),
+                        crate::ladder_relay::Outcome::Fallback(why) => Done::Fallback(code, why),
+                    };
+                    let _ = tx.send(Ok(r));
+                });
+                match spawned {
+                    Ok(_) => {
+                        log("spectate: looking the code up on the ladder relay");
+                        self.links.job = Some(Job { what: "spectate lookup", rx, range: Range::default(), stop: Some(stop) });
+                        let who = c.display();
+                        self.links.screen = Some(Screen {
+                            title: format!("Spectate {who}"),
+                            lines: vec![format!("Looking for {who}'s live set on {}...", crate::ladder_api::HOST), "It plays here as soon as a game is on.".into()],
+                        });
+                    }
+                    Err(e) => {
+                        log(&format!("spectate: {e}; the Spectate folder instead"));
+                        self.link_spectate_folder(c);
+                    }
+                }
+            }
+        }
+    }
+
+    /// `spectate?code=` without the ladder relay. Slippi cannot look a broadcast up by connect code (melee-links.md,
+    /// "spectate?code="): the player watches it in the Slippi Launcher, which writes it into its Spectate folder, and
+    /// the game plays the new file live.
+    fn link_spectate_folder(&mut self, c: melee_links::ConnectCode) {
+        {
+            {
                 let Some(dir) = crate::links::spectate_dir() else {
                     log("spectate: no Slippi Launcher Spectate folder (no HOME, no setting)");
                     self.link_status("Watch this player in the Slippi Launcher's Spectate tab (no Spectate folder found here).");

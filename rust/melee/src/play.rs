@@ -1454,6 +1454,11 @@ pub fn play(args: &[String]) -> ExitCode {
     melee_modes::tu::slippi_css::init_host_cells();
     // `--replay FILE.slp`: a Slippi replay, played by the sim's Slippi player in this window (slp_play.rs)
     if let Some(p) = args.iter().position(|a| a == "--replay").and_then(|i| args.get(i + 1)).filter(|p| crate::slp_play::is_slp(p)) {
+        // `--ladder-relay E/S` (a melee:// spectate through the ladder relay, ladder_relay.rs): the file keeps growing
+        // from the relay while it plays
+        if let Some(r) = args.iter().position(|a| a == crate::ladder_relay::FLAG).and_then(|i| args.get(i + 1)) {
+            crate::ladder_relay::follow_in_background(r, p);
+        }
         return crate::slp_play::play(args, p);
     }
     // `--replay FILE`: the file's play options decide the boot (the command line's window options still apply)

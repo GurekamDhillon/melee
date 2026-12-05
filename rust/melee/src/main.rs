@@ -45,6 +45,7 @@ mod crash;
 mod hang;
 mod launcher_compat;
 mod ladder_api;
+mod ladder_relay;
 mod links;
 #[cfg(test)]
 mod http_mock;

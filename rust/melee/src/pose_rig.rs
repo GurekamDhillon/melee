@@ -13,7 +13,10 @@
 //!   `db/dbcamera.c`): it keeps the current view, and nothing moves it after that (its fly controls are develop-mode
 //!   only). From that frame the rig is "locked".
 //! * **Frames.** `MELEE_POSE_RIG_FRAMES` (default 600) locked frames run, then the process exits cleanly. A
-//!   `MELEE_FRAME_DUMP` only writes locked frames.
+//!   `MELEE_FRAME_DUMP` writes exactly the locked frames, numbered 1..N with no gap ([`DumpSeq`]): each locked tick
+//!   holds the next tick back until the present has drawn that tick's own frame and the dump has read it back
+//!   (synchronously), so a frame is never skipped, repeated or taken from another tick. Nothing else may render
+//!   meanwhile: the first-run warm pass (warm_pass.rs) is not started while the rig or a frame dump is on.
 //!
 //! The log reports the lock and, at the end, a summary: per port the frames off the action, the largest position
 //! drift from the lock frame (the drawn position: the step's own, before the pin), and the camera's largest drift.
@@ -298,6 +301,93 @@ impl Tracker {
     }
 }
 
+/// Presents in a row that may fail to show a pending locked frame before the run fails (it never happens when the
+/// decode hands each tick's frame to its present; a wrong frame is a failure, never a silent skip).
+const DUMP_STALL_MAX: u32 = 30;
+
+/// The rig's frame dump: locked frame k (1..=N) is requested by its tick and written by the present that drew it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DumpSeq {
+    /// (locked frame, tick) waiting for its present.
+    pub pending: Option<(u32, u64)>,
+    /// Frames written: always 1..=written, in order.
+    pub written: u32,
+    stalls: u32,
+}
+
+impl DumpSeq {
+    /// Locked frame `k` was stepped at `tick`. It must be the next one, with the previous one written.
+    pub fn request(&mut self, k: u32, tick: u64) -> Result<(), String> {
+        if let Some((p, _)) = self.pending {
+            return Err(format!("frame dump: locked frame {k} came before frame {p} was written"));
+        }
+        if k != self.written + 1 {
+            return Err(format!("frame dump: locked frame {k} after {} written", self.written));
+        }
+        self.pending = Some((k, tick));
+        Ok(())
+    }
+    /// The present drew the frame of `presented` (None: no new frame). Some(k): write locked frame k now.
+    pub fn ready(&mut self, presented: Option<u64>) -> Result<Option<u32>, String> {
+        let Some((k, tick)) = self.pending else { return Ok(None) };
+        if presented == Some(tick) {
+            self.stalls = 0;
+            return Ok(Some(k));
+        }
+        self.stalls += 1;
+        if self.stalls > DUMP_STALL_MAX {
+            return Err(format!("frame dump: locked frame {k} (tick {tick}) was not drawn in {DUMP_STALL_MAX} presents (last drawn: {presented:?})"));
+        }
+        Ok(None)
+    }
+    /// Locked frame `k` is on disk.
+    pub fn wrote(&mut self, k: u32) {
+        debug_assert_eq!(self.pending.map(|p| p.0), Some(k));
+        self.pending = None;
+        self.written = k;
+    }
+}
+
+/// Connected components (8-neighbour) of the pixels that are not `key` in an RGBA buffer: (components of at least
+/// `min_area` pixels, smaller ones). The silhouette check: one component per fighter.
+pub fn blobs(rgba: &[u8], w: usize, h: usize, key: [u8; 3], min_area: usize) -> (usize, usize) {
+    let fg = |i: usize| rgba[i * 4..i * 4 + 3] != key;
+    let mut seen = vec![false; w * h];
+    let (mut big, mut small) = (0, 0);
+    let mut stack = Vec::new();
+    for start in 0..w * h {
+        if seen[start] || !fg(start) {
+            continue;
+        }
+        seen[start] = true;
+        stack.push(start);
+        let mut area = 0usize;
+        while let Some(i) = stack.pop() {
+            area += 1;
+            let (x, y) = ((i % w) as isize, (i / w) as isize);
+            for dy in -1..=1isize {
+                for dx in -1..=1isize {
+                    let (nx, ny) = (x + dx, y + dy);
+                    if (dx, dy) == (0, 0) || nx < 0 || ny < 0 || nx >= w as isize || ny >= h as isize {
+                        continue;
+                    }
+                    let j = ny as usize * w + nx as usize;
+                    if !seen[j] && fg(j) {
+                        seen[j] = true;
+                        stack.push(j);
+                    }
+                }
+            }
+        }
+        if area >= min_area {
+            big += 1;
+        } else {
+            small += 1;
+        }
+    }
+    (big, small)
+}
+
 /// The rig while a run uses it.
 pub struct Rig {
     pub cfg: Config,
@@ -307,13 +397,16 @@ pub struct Rig {
     placed: Vec<bool>,
     lock_frame: u32,
     done: bool,
+    /// `MELEE_FRAME_DUMP` is on: each locked frame is requested from the present ([`DumpSeq`]).
+    pub dumping: bool,
+    pub dump: DumpSeq,
 }
 
 impl Rig {
     pub fn new(cfg: Config) -> Rig {
         let n = cfg.chars.len();
         log(&format!("on: {} on {}, input {}, {} locked frames, spots {:?}", cfg.chars.join(","), cfg.stage, cfg.input.name(), cfg.frames, cfg.xs));
-        Rig { sticks: vec![Stick::default(); n], tracker: Tracker::default(), placed: vec![false; n], lock_frame: 0, done: false, cfg }
+        Rig { sticks: vec![Stick::default(); n], tracker: Tracker::default(), placed: vec![false; n], lock_frame: 0, done: false, dumping: false, dump: DumpSeq::default(), cfg }
     }
 
     pub fn dump_open(&self) -> bool {
@@ -328,8 +421,9 @@ impl Rig {
         }
     }
 
-    /// After a match step: measure, then pin, lock the camera, and say when the run is over. Returns true to quit.
-    pub fn after_step(&mut self, frame: u32) -> (bool, bool) {
+    /// After a match step at `tick`: measure, then pin, lock the camera, request the locked frame's dump, and say when
+    /// the run is over: (quit, failed).
+    pub fn after_step(&mut self, frame: u32, tick: u64) -> (bool, bool) {
         if self.done {
             return (true, false);
         }
@@ -343,6 +437,13 @@ impl Rig {
         }
         let cam = unsafe { camera() };
         let ev = self.tracker.observe(self.cfg.input, self.cfg.frames, &motions, &pos, cam);
+        if self.dumping && self.dump_open() {
+            if let Err(e) = self.dump.request(self.tracker.locked, tick) {
+                log(&format!("FAILED: {e}"));
+                self.done = true;
+                return (true, true);
+            }
+        }
         // the pin, for the next frame's step (the drawn position is the step's: the spot plus one frame of run speed)
         for i in 0..n {
             unsafe { self.pin(i) };
@@ -372,6 +473,14 @@ impl Rig {
             Event::Done => {
                 self.summary(frame);
                 self.done = true;
+                if self.dumping {
+                    let d = &self.dump;
+                    if d.written != self.cfg.frames || d.pending.is_some() {
+                        log(&format!("FAILED: frame dump wrote {} of {} locked frames", d.written, self.cfg.frames));
+                        return (true, true);
+                    }
+                    log(&format!("frame dump: {} locked frames written, 00001..{:05}", d.written, d.written));
+                }
                 (true, false)
             }
         }
@@ -569,6 +678,55 @@ mod tests {
         assert_eq!(t.off_action, [0, 1]);
         assert_eq!(t.max_pos_dev, [0.0, 0.5]);
         assert_eq!(t.max_cam_dev, 0.25);
+    }
+
+    #[test]
+    fn dump_seq_is_contiguous_and_takes_only_its_own_tick() {
+        let mut d = DumpSeq::default();
+        assert_eq!(d.ready(Some(5)), Ok(None)); // nothing pending: nothing written
+        d.request(1, 100).unwrap();
+        // a present of an older tick (or none) does not write frame 1
+        assert_eq!(d.ready(Some(99)), Ok(None));
+        assert_eq!(d.ready(None), Ok(None));
+        assert_eq!(d.ready(Some(100)), Ok(Some(1)));
+        d.wrote(1);
+        // the next tick before frame 2 was written, a skipped number, or a repeat: errors
+        d.request(2, 101).unwrap();
+        assert!(d.request(3, 102).is_err());
+        assert_eq!(d.ready(Some(101)), Ok(Some(2)));
+        d.wrote(2);
+        assert!(d.request(4, 103).is_err());
+        assert!(d.request(2, 103).is_err());
+        d.request(3, 103).unwrap();
+        for _ in 0..DUMP_STALL_MAX {
+            assert_eq!(d.ready(Some(102)), Ok(None));
+        }
+        assert!(d.ready(Some(102)).is_err());
+        assert_eq!(d.written, 2);
+    }
+
+    fn img(w: usize, h: usize, rects: &[(usize, usize, usize, usize)]) -> Vec<u8> {
+        let mut px = [0u8, 255, 0, 255].repeat(w * h);
+        for &(x0, y0, rw, rh) in rects {
+            for y in y0..y0 + rh {
+                for x in x0..x0 + rw {
+                    px[(y * w + x) * 4..(y * w + x) * 4 + 3].copy_from_slice(&[0x11, 0x11, 0x11]);
+                }
+            }
+        }
+        px
+    }
+
+    #[test]
+    fn blobs_count_connected_shapes() {
+        let key = [0, 255, 0];
+        assert_eq!(blobs(&img(40, 20, &[]), 40, 20, key, 4), (0, 0));
+        // four separate shapes, one speck
+        let px = img(40, 20, &[(1, 1, 4, 10), (8, 2, 3, 3), (15, 5, 5, 5), (30, 0, 2, 20), (36, 18, 1, 1)]);
+        assert_eq!(blobs(&px, 40, 20, key, 4), (4, 1));
+        // touching diagonally: one shape (8-neighbour)
+        let px = img(10, 10, &[(0, 0, 3, 3), (3, 3, 3, 3)]);
+        assert_eq!(blobs(&px, 10, 10, key, 4), (1, 0));
     }
 
     #[test]

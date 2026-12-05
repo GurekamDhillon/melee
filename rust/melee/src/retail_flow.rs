@@ -381,6 +381,9 @@ pub struct RetailPlay {
     pub(crate) room_report: Option<std::path::PathBuf>,
     /// `MELEE_POSE_RIG=1` (pose_rig.rs): the offline pose rig, None otherwise.
     pose_rig: Option<crate::pose_rig::Rig>,
+    /// The tick whose frame `frame` holds, and the tick whose frame the last present drew (None: no new frame).
+    frame_tick: u64,
+    presented_tick: Option<u64>,
 }
 
 impl RetailPlay {
@@ -410,7 +413,7 @@ impl RetailPlay {
             shot_pending: None, scene_tick: false, sss_hover_logged: -1, quit: false, failed: None, interp: false, skip_intro: false, audio_on: false, audio: None,
             rec: None, feed: None, net: None, sync: None, hosted: false, hosted_g: None, rollback_mode: false, detach: Default::default(), delay_line: crate::input_delay::DelayLine::new(0), hud_rates: Default::default(), arm: false, practice: None, settings: None, hud_request: None, perf: None, pacing: None, video: Vec::new(),
             lab: None, lab_gfx: None, lab_clock: 0, lab_cmds: Vec::new(), lab_cmds_host: 0, lab_frame: None, lab_seed: 12345, lab_audio_held: false, lab_launch: false, dumped: 0, last_dump_frame: None, dump_buf: Vec::new(),
-            spec_server: None, spec_client: None, ctl: None, rticks: 0, seek_base: None, seek_snaps: Vec::new(), browser: Default::default(), exit_req: None, room_report: None, pose_rig: None, boot_menu: std::env::var("MELEE_BOOT_MENU").is_ok_and(|v| v == "1"),
+            spec_server: None, spec_client: None, ctl: None, rticks: 0, seek_base: None, seek_snaps: Vec::new(), browser: Default::default(), exit_req: None, room_report: None, pose_rig: None, frame_tick: 0, presented_tick: None, boot_menu: std::env::var("MELEE_BOOT_MENU").is_ok_and(|v| v == "1"),
             envoy_fx: Default::default(),
             menu_cam: Default::default(),
             ui: match melee_modhost::ui::PresHost::from_env() {
@@ -466,7 +469,9 @@ impl RetailPlay {
                     Ok(s) => {
                         log(&format!("MELEE_POSE_RIG: VS match (no menus): {}", cfg.scene()));
                         self.presets.scenario = Some(s);
-                        self.pose_rig = Some(crate::pose_rig::Rig::new(cfg));
+                        let mut rig = crate::pose_rig::Rig::new(cfg);
+                        rig.dumping = frame_dump().is_some();
+                        self.pose_rig = Some(rig);
                     }
                     Err(e) => log(&format!("pose rig: off: scene: {e}")),
                 }
@@ -1121,7 +1126,8 @@ impl RetailPlay {
         // the pose rig after its match frame: measure, pin, lock the camera, end the run
         if rig_on && entered_vs(self) {
             let frame = melee_modes::tu_ext::gm_GetFrameCount();
-            let (quit, failed) = { let _h = SysHeap::enter(); self.pose_rig.as_mut().unwrap().after_step(frame) };
+            let tick = self.tick_no as u64;
+            let (quit, failed) = { let _h = SysHeap::enter(); self.pose_rig.as_mut().unwrap().after_step(frame, tick) };
             if failed {
                 self.failed = Some("pose rig: no lock".into());
             }
@@ -1166,6 +1172,7 @@ impl RetailPlay {
             if let (Some(old), Some(p)) = (self.frame.take(), self.presenter.as_mut()) {
                 p.render_copies(&melee_engine::gxbridge::shim().gx.state, &old, self.packed.take());
             }
+            self.frame_tick = self.tick_no as u64;
             if self.rollback_mode {
                 // a snapshot load rewrites the arena: keep a detached copy (no Vec or Arc shared with the arena)
                 self.frame = Some(self.detach.detach(f));
@@ -1735,11 +1742,33 @@ impl RetailPlay {
 
     /// `MELEE_FRAME_DUMP` in a match ([`frame_dump_present`]; frames numbered by `gm_GetFrameCount`).
     fn emit_frame_dump(&mut self) {
-        if self.cur.1 != 2 {
+        // the pose rig dumps its locked frames only, numbered 1..N (pose_rig::DumpSeq): the frame its tick asked for,
+        // read back right after the present that drew that very tick's frame
+        if let Some(r) = self.pose_rig.as_mut() {
+            let res = r.dump.ready(if self.cur.1 == 2 { self.presented_tick } else { None });
+            let k = match res {
+                Ok(Some(k)) => k,
+                Ok(None) => return,
+                Err(e) => {
+                    log(&format!("pose rig: FAILED: {e}"));
+                    self.failed = Some("pose rig: frame dump".into());
+                    self.quit = true;
+                    return;
+                }
+            };
+            let Some(p) = self.presenter.as_mut() else { return };
+            let Some((dir, _)) = frame_dump() else { return };
+            match frame_dump_write(p, &dir, k) {
+                Ok(()) => r.dump.wrote(k),
+                Err(e) => {
+                    log(&format!("pose rig: FAILED: frame dump: {e}"));
+                    self.failed = Some("pose rig: frame dump".into());
+                    self.quit = true;
+                }
+            }
             return;
         }
-        // the pose rig dumps its locked frames only (the warm-up's camera still moves)
-        if self.pose_rig.as_ref().is_some_and(|r| !r.dump_open()) {
+        if self.cur.1 != 2 {
             return;
         }
         if let Some(p) = self.presenter.as_mut() {
@@ -1800,12 +1829,14 @@ impl RetailPlay {
         // A pending screenshot is of the newest sim frame, never an interpolated one (unless MELEE_SHOT_PHASE asks for
         // an in-between: the new frame drawn at that phase between it and the previous tick's)
         let shot_phase = std::env::var("MELEE_SHOT_PHASE").ok().and_then(|v| v.parse::<f64>().ok());
-        let a = if self.shot_pending.is_some() { shot_phase.filter(|_| self.interp) } else { self.interp.then_some(alpha) };
+        // the pose rig's frames are its ticks' own frames, never an in-between pose
+        let a = if self.pose_rig.is_some() { None } else if self.shot_pending.is_some() { shot_phase.filter(|_| self.interp) } else { self.interp.then_some(alpha) };
         if let Some(p) = self.presenter.as_mut() {
             p.force_phase = if self.shot_pending.is_some() { a } else { None };
             p.shot = self.shot_pending.is_some();
         }
         let frame = self.frame.take();
+        self.presented_tick = frame.is_some().then_some(self.frame_tick);
         self.pcheck.presents_hb += 1;
         if matches!(self.cur.1, 2 | 3) {
             self.pcheck.present(frame.as_ref().map(|f| f.len()), self.tick_no);
@@ -1977,7 +2008,8 @@ impl Game for RetailPlay {
     }
 
     fn present_now(&self) -> bool {
-        self.shot_pending.is_some() || self.scene_tick
+        // a pose rig frame waiting for its dump holds the next tick back until it is written
+        self.shot_pending.is_some() || self.scene_tick || self.pose_rig.as_ref().is_some_and(|r| r.dump.pending.is_some())
     }
     fn boot_ready(&mut self) -> bool {
         // boot the engine here, before the first tick (it would boot inside it): its boot hints then get the hold's
@@ -2245,23 +2277,45 @@ pub fn frame_dump_present(p: &mut Presenter, f: u32, last: &mut Option<u32>) {
         return;
     }
     *last = Some(f);
+    if let Err(e) = frame_dump_write(p, &dir, f) {
+        log(&format!("frame dump: {e}"));
+    }
+}
+
+/// Write the EFB as it stands (read back synchronously: the frame the last present drew) as `<dir>/<n>.png`.
+/// `MELEE_FRAME_DUMP_FORMAT=blobs` (silhouette mode only, a check) writes `<dir>/<n>.blobs` instead: no image, one
+/// line with the frame's silhouette blob count (8-connected non-key regions of at least 64 px times the scale squared)
+/// and the census.
+pub fn frame_dump_write(p: &mut Presenter, dir: &std::path::Path, n: u32) -> Result<(), String> {
     let (w, h) = (p.renderer.width, p.renderer.height);
     let mut px = p.renderer.read_color();
     for q in px.chunks_mut(4) {
         q[3] = 255;
     }
-    let path = dir.join(format!("{f:05}.png"));
-    if let Err(e) = write_png(&path, w, h, &px) {
-        log(&format!("frame dump: {e}"));
-        return;
+    let sil = melee_gx::silhouette::Silhouette::get();
+    static BLOBS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *BLOBS.get_or_init(|| std::env::var("MELEE_FRAME_DUMP_FORMAT").is_ok_and(|v| v.trim() == "blobs")) {
+        let s = sil.ok_or("MELEE_FRAME_DUMP_FORMAT=blobs needs MELEE_SILHOUETTE=1")?;
+        let min = 64 * ((w as usize * h as usize) / (640 * 480)).max(1);
+        let (big, small) = crate::pose_rig::blobs(&px, w as usize, h as usize, s.key, min);
+        let (c, other) = s.census(&px);
+        let path = dir.join(format!("{n:05}.blobs"));
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        std::fs::write(&path, format!("blobs {big} specks {small} size {w}x{h} key {} p1 {} p2 {} p3 {} p4 {} other {other}
+", c[0], c[1], c[2], c[3], c[4])).map_err(|e| format!("{}: {e}", path.display()))?;
+        log(&format!("frame dump: {} blobs {big} specks {small}", path.display()));
+        return Ok(());
     }
-    match melee_gx::silhouette::Silhouette::get() {
+    let path = dir.join(format!("{n:05}.png"));
+    write_png(&path, w, h, &px)?;
+    match sil {
         Some(s) => {
-            let (n, other) = s.census(&px);
-            log(&format!("frame dump: {} {w}x{h} silhouette key {} p1 {} p2 {} p3 {} p4 {} other {other}", path.display(), n[0], n[1], n[2], n[3], n[4]));
+            let (c, other) = s.census(&px);
+            log(&format!("frame dump: {} {w}x{h} silhouette key {} p1 {} p2 {} p3 {} p4 {} other {other}", path.display(), c[0], c[1], c[2], c[3], c[4]));
         }
         None => log(&format!("frame dump: {} {w}x{h}", path.display())),
     }
+    Ok(())
 }
 
 /// `MELEE_FRAME_DUMP=<dir>` with `MELEE_FRAME_DUMP_EVERY=<n>` (default 1): the frame dump's folder and stride.

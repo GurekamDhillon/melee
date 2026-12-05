@@ -93,6 +93,12 @@ impl SettingsWindow {
                     let v: i32 = c.value.parse().unwrap_or(100);
                     let _ = melee_audio::output::save_volume(v);
                 }
+                crate::settings_overlay::LINK_HANDLER => {
+                    let (now, note) = crate::links::apply_handler_row(c.value == "1");
+                    self.o.set_value(&c.key, now);
+                    self.o.set_note(&c.key, note);
+                    continue;
+                }
                 _ => {}
             }
             let his = port_ini::to_port(&c.key, &c.value, &self.ini);

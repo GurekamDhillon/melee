@@ -197,9 +197,11 @@ mod imp {
 mod imp {
     use super::*;
     use std::os::windows::fs::OpenOptionsExt;
-    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE};
-    use windows_sys::Win32::Storage::FileSystem::{FlushFileBuffers, ReadFile, WriteFile, FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX};
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_FILE_NOT_FOUND, ERROR_IO_PENDING, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
+    use windows_sys::Win32::Storage::FileSystem::{FlushFileBuffers, ReadFile, WriteFile, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX};
     use windows_sys::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, WaitNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT};
+    use windows_sys::Win32::System::Threading::{CreateEventW, WaitForSingleObject, INFINITE};
+    use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain([0]).collect()
@@ -233,18 +235,22 @@ mod imp {
 
     pub struct Server {
         h: HANDLE,
+        /// The manual-reset event the overlapped connect / read / write wait on.
+        ev: HANDLE,
         name: String,
     }
 
-    // SAFETY: the handle is used by one thread at a time (serve takes &self from the listener thread only).
+    // SAFETY: the handles are used by one thread at a time (serve takes &self from the listener thread only).
     unsafe impl Send for Server {}
 
     pub fn bind(ep: &str) -> io::Result<Bound> {
         let w = wide(ep);
+        // overlapped: every read and write on a connection waits at most until the connection's deadline, so a client
+        // that connects and stays silent cannot hold the one instance
         let h = unsafe {
             CreateNamedPipeW(
                 w.as_ptr(),
-                PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE | FILE_FLAG_OVERLAPPED,
                 PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
                 1,
                 4096,
@@ -261,48 +267,94 @@ mod imp {
             }
             return Err(io::Error::from_raw_os_error(e as i32));
         }
-        Ok(Bound::Listening(Server { h, name: ep.to_string() }))
+        let ev = unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) };
+        if ev.is_null() {
+            let e = io::Error::last_os_error();
+            unsafe { CloseHandle(h) };
+            return Err(e);
+        }
+        Ok(Bound::Listening(Server { h, ev, name: ep.to_string() }))
     }
 
-    /// The pipe handle as Read + Write for one connection.
-    struct Conn(HANDLE);
+    /// One overlapped operation on `h`: `start` issues it with the OVERLAPPED; then wait on `ev` until `deadline`
+    /// (None: forever). On a timeout the I/O is cancelled (and its completion awaited, so the OVERLAPPED and the buffer
+    /// outlive it) and the result is TimedOut. Returns the bytes transferred.
+    fn overlapped(h: HANDLE, ev: HANDLE, deadline: Option<std::time::Instant>, start: impl FnOnce(*mut OVERLAPPED) -> i32) -> io::Result<u32> {
+        let mut ov: OVERLAPPED = unsafe { std::mem::zeroed() };
+        ov.hEvent = ev;
+        let mut n = 0u32;
+        if start(&mut ov) != 0 {
+            // finished at once
+            if unsafe { GetOverlappedResult(h, &ov, &mut n, 0) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            return Ok(n);
+        }
+        let e = unsafe { GetLastError() };
+        if e != ERROR_IO_PENDING {
+            return Err(io::Error::from_raw_os_error(e as i32));
+        }
+        let ms = match deadline {
+            None => INFINITE,
+            Some(d) => d.saturating_duration_since(std::time::Instant::now()).as_millis().min(u32::MAX as u128 - 1) as u32,
+        };
+        if unsafe { WaitForSingleObject(ev, ms) } != WAIT_OBJECT_0 {
+            unsafe { CancelIoEx(h, &ov) };
+            // wait for the cancelled (or just completed) operation before `ov` and the buffer go away
+            unsafe { GetOverlappedResult(h, &ov, &mut n, 1) };
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "the link client sent nothing in time"));
+        }
+        if unsafe { GetOverlappedResult(h, &ov, &mut n, 0) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(n)
+    }
+
+    /// The pipe handle as Read + Write for one connection; every operation ends by `deadline`.
+    struct Conn {
+        h: HANDLE,
+        ev: HANDLE,
+        deadline: std::time::Instant,
+    }
     impl Read for Conn {
         fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
-            let mut n = 0u32;
-            if unsafe { ReadFile(self.0, b.as_mut_ptr(), b.len().min(u32::MAX as usize) as u32, &mut n, std::ptr::null_mut()) } == 0 {
-                let e = unsafe { GetLastError() };
-                // ERROR_BROKEN_PIPE (109): the client closed its end
-                if e == 109 {
-                    return Ok(0);
-                }
-                return Err(io::Error::from_raw_os_error(e as i32));
+            let len = b.len().min(u32::MAX as usize) as u32;
+            let p = b.as_mut_ptr();
+            match overlapped(self.h, self.ev, Some(self.deadline), |ov| unsafe { ReadFile(self.h, p, len, std::ptr::null_mut(), ov) }) {
+                Ok(n) => Ok(n as usize),
+                // the client closed its end
+                Err(e) if e.raw_os_error() == Some(ERROR_BROKEN_PIPE as i32) => Ok(0),
+                Err(e) => Err(e),
             }
-            Ok(n as usize)
         }
     }
     impl Write for Conn {
         fn write(&mut self, b: &[u8]) -> io::Result<usize> {
-            let mut n = 0u32;
-            if unsafe { WriteFile(self.0, b.as_ptr(), b.len().min(u32::MAX as usize) as u32, &mut n, std::ptr::null_mut()) } == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(n as usize)
+            let len = b.len().min(u32::MAX as usize) as u32;
+            let p = b.as_ptr();
+            overlapped(self.h, self.ev, Some(self.deadline), |ov| unsafe { WriteFile(self.h, p, len, std::ptr::null_mut(), ov) }).map(|n| n as usize)
         }
         fn flush(&mut self) -> io::Result<()> {
-            unsafe { FlushFileBuffers(self.0) };
+            unsafe { FlushFileBuffers(self.h) };
             Ok(())
         }
     }
 
     impl Server {
-        /// Answer clients one at a time on the one pipe instance, forever. (A client that connects and never writes
-        /// holds the pipe: the next client's WaitNamedPipe times out after [`TIMEOUT`]; a read timeout needs
-        /// overlapped I/O, left for later.)
+        /// Answer clients one at a time on the one pipe instance, forever. Each connection gets [`TIMEOUT`] in all to
+        /// send its line and take the answer (overlapped I/O with a wait timeout); a silent or slow client is cut off
+        /// and the pipe serves the next one.
         pub fn serve(&self, mut handler: impl FnMut(&str) -> String) -> io::Error {
             loop {
-                let ok = unsafe { ConnectNamedPipe(self.h, std::ptr::null_mut()) } != 0 || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED;
+                let ok = match overlapped(self.h, self.ev, None, |ov| unsafe { ConnectNamedPipe(self.h, ov) }) {
+                    Ok(_) => true,
+                    // a client connected between CreateNamedPipe / DisconnectNamedPipe and this call
+                    Err(e) if e.raw_os_error() == Some(ERROR_PIPE_CONNECTED as i32) => true,
+                    Err(_) => false,
+                };
                 if ok {
-                    let _ = answer(&mut Conn(self.h), &mut handler);
+                    let mut c = Conn { h: self.h, ev: self.ev, deadline: std::time::Instant::now() + TIMEOUT };
+                    let _ = answer(&mut c, &mut handler);
                 }
                 unsafe { DisconnectNamedPipe(self.h) };
                 if !ok {
@@ -318,6 +370,7 @@ mod imp {
     impl Drop for Server {
         fn drop(&mut self) {
             unsafe { CloseHandle(self.h) };
+            unsafe { CloseHandle(self.ev) };
         }
     }
 }

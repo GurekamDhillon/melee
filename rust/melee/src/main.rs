@@ -44,9 +44,11 @@ mod port_ini;
 mod crash;
 mod hang;
 mod launcher_compat;
+mod ladder_api;
 mod links;
 #[cfg(test)]
 mod http_mock;
+mod replay_index;
 mod lobby_status;
 mod display;
 mod prof;

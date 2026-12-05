@@ -1406,6 +1406,12 @@ impl RetailPlay {
                         melee_audio::ax::set_sfx_volume(v);
                     }
                 }
+                crate::settings_overlay::LINK_HANDLER => {
+                    let n = crate::links::apply_handler_row(on);
+                    let o = self.settings.as_mut().unwrap();
+                    o.set_value(&c.key, n.0);
+                    o.set_note(&c.key, n.1);
+                }
                 "action:menu" => self.exit_req = Some(true),
                 "action:quit" => self.exit_req = Some(false),
                 "overlay" => self.hud_request = Some(on),

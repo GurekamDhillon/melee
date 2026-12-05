@@ -69,6 +69,8 @@ pub(crate) fn replay_frame() {
 struct SlpPlay {
     e: melee_engine::Engine,
     presenter: Option<Presenter>,
+    /// The game frame `MELEE_FRAME_DUMP` last wrote.
+    last_dump_frame: Option<u32>,
     frame: Option<Vec<melee_gx::draw::DrawCmd>>,
     packed: Option<melee_gx::render::Packed>,
     audio: Option<crate::audio::Audio>,
@@ -174,22 +176,8 @@ impl SlpPlay {
     }
 }
 
-impl Drop for SlpPlay {
-    fn drop(&mut self) {
-        let c = self.pcheck;
-        let ticks = self.e.frames as u64;
-        log(&format!(
-            "present check: {ticks} engine ticks, {} fresh frames, {} repeat presents, {} ticks never shown, {} BLACK frames",
-            c[0],
-            c[1],
-            ticks.saturating_sub(c[0]),
-            c[3]
-        ));
-    }
-}
-
-impl Game for SlpPlay {
-    fn tick(&mut self, pads: &mut PadSystem) {
+impl SlpPlay {
+    fn tick_inner(&mut self, pads: &mut PadSystem) {
         let mut st = [pad_disconnected(); PAD_CHANMAX];
         pads.read(&mut st); // the replay's own inputs drive the match; the pads are read only to keep the queue drained
         crate::hang::beat();
@@ -253,6 +241,34 @@ impl Game for SlpPlay {
             a.tick();
         }
     }
+}
+
+impl Drop for SlpPlay {
+    fn drop(&mut self) {
+        let c = self.pcheck;
+        let ticks = self.e.frames as u64;
+        log(&format!(
+            "present check: {ticks} engine ticks, {} fresh frames, {} repeat presents, {} ticks never shown, {} BLACK frames",
+            c[0],
+            c[1],
+            ticks.saturating_sub(c[0]),
+            c[3]
+        ));
+    }
+}
+
+impl Game for SlpPlay {
+    fn tick(&mut self, pads: &mut PadSystem) {
+        self.tick_inner(pads);
+        // MELEE_FRAME_DUMP: every frame in flight is read back and written before the run ends
+        if self.quit {
+            if let Err(e) = crate::frame_dump::finish(self.presenter.as_ref()) {
+                eprintln!("play: frame dump: FAILED: {e}");
+                self.failed = Some(format!("frame dump: {e}"));
+            }
+        }
+    }
+
 
     fn set_interp(&mut self, on: bool) {
         self.interp = on;
@@ -291,7 +307,16 @@ impl Game for SlpPlay {
         p.set_content_aspect(melee_engine::view::aspect());
         let pose = if frame.is_some() { melee_engine::gxbridge::shim().gx.pose.take() } else { None };
         p.set_match_scene(true);
+        let fresh = frame.is_some();
         p.present_posed(&melee_engine::gxbridge::shim().gx.state, frame, pose, packed, self.interp.then_some(alpha));
+        // MELEE_FRAME_DUMP (retail_flow::frame_dump_present): the replay's frames by game frame, once each
+        if fresh {
+            crate::retail_flow::frame_dump_present(p, melee_modes::tu_ext::gm_GetFrameCount(), &mut self.last_dump_frame);
+        }
+        if let Err(e) = crate::frame_dump::pump(p) {
+            self.failed = Some(format!("frame dump: {e}"));
+            self.quit = true;
+        }
         if let Some(e) = p.renderer.gpu_fault() {
             self.failed = Some(format!("GPU error, stopping: {e}"));
             self.quit = true;
@@ -426,6 +451,7 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
     let game = SlpPlay {
         e,
         presenter: None,
+        last_dump_frame: None,
         frame: None,
         packed: None,
         audio,

@@ -131,6 +131,19 @@ pub static mut MAP_DRAW: Option<unsafe fn(G, i32)> = None;
 /// The fighter whose main model pass is drawing now (null otherwise): the body-group tint's owner.
 pub static mut DRAW_FIGHTER: G = core::ptr::null_mut();
 
+/// Render-only silhouette mode (melee_gx `silhouette`, `MELEE_SILHOUETTE=1`): the draw class of the GX draws from
+/// here on (0 the world, n port n). Installed by the engine only with the mode on; None otherwise (nothing encoded).
+pub static mut SILHOUETTE_CLASS: Option<fn(u32)> = None;
+
+/// Mark the fighter's own model draws (body, its sword / cape joints, the accessory) as port `player_idx + 1`;
+/// Nana shares Popo's port. Effects, trails, held items and the shadow stay world draws.
+#[inline]
+fn sil_class(g: G, on: bool) {
+    if let Some(f) = unsafe { SILHOUETTE_CLASS } {
+        f(if on { fp(g).player_idx as u32 + 1 } else { 0 });
+    }
+}
+
 /// `ftDrawCommon_800805C8`: debug overlays, then (bit 7) the model itself.
 pub fn ftDrawCommon_800805C8(g: G, arg1: i32, arg2: bool) {
     melee_core::ct!("ftDrawCommon_800805C8");
@@ -256,14 +269,18 @@ pub fn ftDrawCommon_800805C8(g: G, arg1: i32, arg2: bool) {
         let mut sp78: Mtx = [[0.0; 4]; 3];
         let mtx = opt(ftDrawCommon_8008051C(g, &mut sp78));
         unsafe { DRAW_FIGHTER = g };
+        sil_class(g, true);
         ext::HSD_JObjDispAll(unsafe { (*g).hsd_obj } as *mut HSD_JObj, mtx, ext::HSD_GObj_80390EB8(arg1), 0);
+        sil_class(g, false);
         unsafe { DRAW_FIGHTER = core::ptr::null_mut() };
         ext::Mex_OnModelRenderDispatch_UnkMtxFunc0(f.kind as i32, g, arg1, mtx);
         ext::ftCo_800C8AF0(fpp);
         ext::ftCo_8009F7F8(fpp);
     }
     if !f.x20A0_accessory.is_null() {
+        sil_class(g, true);
         ext::HSD_JObjDispAll(f.x20A0_accessory, core::ptr::null_mut(), ext::HSD_GObj_80390EB8(arg1), 0);
+        sil_class(g, false);
     }
     ext::ftCo_800C2600(g, arg1);
 }
@@ -315,7 +332,9 @@ fn pass(g: G, flag_index: i32, b3: u8) {
         let ret = ext::HSD_GObj_80390EB8(flag_index);
         let mut sp: Mtx = [[0.0; 4]; 3];
         let mtx = opt(ftDrawCommon_8008051C(g, &mut sp));
+        sil_class(g, true);
         ext::HSD_JObjDispAll(j, mtx, ret, 0);
+        sil_class(g, false);
     }
 }
 

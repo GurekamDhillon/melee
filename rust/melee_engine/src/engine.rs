@@ -339,6 +339,10 @@ impl Engine {
                 // render-only pose tags for frame interpolation (melee_runtime pose_capture; off unless the presenter asks)
                 melee_runtime::pose_capture::TAG = Some(|s, t| crate::gxbridge::shim().gx.pose_tag(s, t));
                 melee_runtime::pose_capture::CAMERA = Some(|c| crate::gxbridge::shim().gx.pose_cam(c));
+                // silhouette mode (MELEE_SILHOUETTE=1, render-only): the fighter callbacks mark their model draws by port
+                if melee_gx::silhouette::Silhouette::on() {
+                    melee_fighter::tu::ftdrawcommon::SILHOUETTE_CLASS = Some(|c| crate::gxbridge::shim().gx.draw_class(c));
+                }
                 // the PC matrix palette (pobj.c geno_pal_pobj_v1, a mod's `engine.pobj_palette`): Aurora's LOAD_PALETTE
                 melee_runtime::tu::pobj::native::ext::hook::GXAuroraLoadPalette = Some(|n, k, d| unsafe { crate::gxbridge::GXAuroraLoadPalette(n, k, d) });
                 melee_runtime::tu::pobj::native::ext::hook::GXAuroraEndPalette = Some(crate::gxbridge::GXAuroraEndPalette);

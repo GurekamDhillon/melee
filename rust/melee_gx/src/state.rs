@@ -609,6 +609,9 @@ pub struct GxState {
     /// PoseFrame that the loaded matrix came from (0: unknown), and the current camera record.
     pub pose_tags: [u32; 10],
     pub pose_cam: u32,
+    /// Render-only draw class (silhouette mode, [`crate::render::Silhouette`]): 0 the world, 1..=6 a fighter of that
+    /// port. Only ever set when the mode is on (the DRAW_CLASS subcommand is not encoded otherwise).
+    pub draw_class: u32,
 }
 
 impl Default for GxState {
@@ -621,6 +624,7 @@ impl Default for GxState {
             pn_mtx: [PnMtx::default(); MAX_PN_MTX],
             pose_tags: [0; 10],
             pose_cam: 0,
+            draw_class: 0,
             current_pn_mtx: 0,
             proj: [[0.0; 4]; 4],
             proj_type: GX_PERSPECTIVE,
@@ -1030,6 +1034,8 @@ impl GxState {
                 }
             }
             0x2001 => self.pose_cam = r.u32(),
+            // DRAW_CLASS: u32 class (silhouette mode only)
+            0x2002 => self.draw_class = r.u32(),
             _ => self.warnings.push(format!("Unknown/unsupported Aurora subcommand: {sub:04X}")),
         }
     }
@@ -1856,6 +1862,7 @@ impl GxState {
         self.palette = None; // a palette never outlives the frame
         self.pose_tags = [0; 10];
         self.pose_cam = 0;
+        self.draw_class = 0;
         let next = match self.spares.list.take() {
             Some(l) if l.capacity() >= cap => l,
             _ => Vec::with_capacity(cap),

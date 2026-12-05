@@ -6,7 +6,18 @@
 //! committed or shipped: the list is local GPU state, derived from the disc on the player's machine.
 //!
 //! MELEE_WARM_PASS=1 forces it on. Off with MELEE_WARM_PASS=0, and for every agent/test run (MELEE_WINDOW_HIDDEN, MELEE_TURBO, MELEE_PROFILE, MELEE_PAD_SCRIPT,
-//! --headless, --max-frames, --replay, --record set) and inside a warm child itself.
+//! --headless, --max-frames, --replay, --record set) and inside a warm child itself. Never while a capture is running
+//! (MELEE_POSE_RIG, MELEE_FRAME_DUMP, MELEE_SILHOUETTE): the helper inherited them and wrote its own CPU match's frames
+//! into the capture's folder (Dec 5: the pose rig's dump held helper 1's Fox vs Falco frames before, inside and after
+//! the rig's window). A helper's environment drops them too.
+
+/// Capture variables: while any is set no helper starts (not even with MELEE_WARM_PASS=1), and a helper never inherits
+/// one (its frames would land in the capture). Prefix match.
+const CAPTURE_VARS: &[&str] = &["MELEE_POSE_RIG", "MELEE_FRAME_DUMP", "MELEE_SILHOUETTE"];
+
+fn capture_on() -> bool {
+    std::env::vars_os().any(|(k, v)| !v.is_empty() && k.to_str().is_some_and(|k| CAPTURE_VARS.iter().any(|c| k.starts_with(c))))
+}
 
 /// Below this many records the list counts as a first run (a full pass leaves several hundred).
 const SMALL: usize = 150;
@@ -43,6 +54,10 @@ fn skipped(args: &[String]) -> bool {
 pub fn maybe_start(iso: &str, args: &[String]) {
     // MELEE_WARM_PASS=1 forces the pass (a test of it from a hidden/scripted run)
     if std::env::var_os("MELEE_WARM_CHILD").is_some() || (!std::env::var("MELEE_WARM_PASS").is_ok_and(|v| v == "1") && skipped(args)) {
+        return;
+    }
+    if capture_on() {
+        eprintln!("warm pass: off: a capture (pose rig / frame dump / silhouette) is running; nothing else may render");
         return;
     }
     // a helper is a child process: none under the YouGame app (its sandbox), and the helpers' matches took the CPU
@@ -127,9 +142,15 @@ fn child_command(exe: &std::path::Path, iso: &str, i: usize, (a, b, st): (&str, 
         .env("MELEE_VOLUME", "0")
         .env("MELEE_FULLSCREEN", "off")
         .env("MELEE_WINDOW_TITLE", format!("melee warm pass {}/{}", i + 1, MATCHES.len()))
+        .env_remove("MELEE_SCENE")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
+    for (k, _) in std::env::vars_os() {
+        if k.to_str().is_some_and(|k| CAPTURE_VARS.iter().any(|v| k.starts_with(v))) {
+            c.env_remove(k);
+        }
+    }
     match log {
         Some(l) => c.env("MELEE_LOG_FILE", l),
         None => c.env_remove("MELEE_LOG_FILE"),
@@ -162,6 +183,22 @@ mod tests {
         assert_eq!(env_of(&c, "MELEE_WINDOW_HIDDEN"), Some(Some(OsStr::new("1"))));
         assert_eq!(env_of(&c, "MELEE_WINDOW_UNFOCUSED"), Some(Some(OsStr::new("1"))));
         assert_eq!(env_of(&c, "MELEE_WARM_CHILD"), Some(Some(OsStr::new("1"))));
+    }
+
+    #[test]
+    fn helper_never_inherits_a_capture() {
+        // set in this test process only; the helper command must remove each one
+        for k in ["MELEE_POSE_RIG", "MELEE_POSE_RIG_CHARS", "MELEE_FRAME_DUMP", "MELEE_FRAME_DUMP_EVERY", "MELEE_SILHOUETTE"] {
+            std::env::set_var(k, "1");
+        }
+        assert!(capture_on());
+        let c = child_command(Path::new("melee.exe"), "game.iso", 0, MATCHES[0], None);
+        for k in ["MELEE_POSE_RIG", "MELEE_POSE_RIG_CHARS", "MELEE_FRAME_DUMP", "MELEE_FRAME_DUMP_EVERY", "MELEE_SILHOUETTE", "MELEE_SCENE"] {
+            assert_eq!(env_of(&c, k), Some(None), "{k}");
+        }
+        for k in ["MELEE_POSE_RIG", "MELEE_POSE_RIG_CHARS", "MELEE_FRAME_DUMP", "MELEE_FRAME_DUMP_EVERY", "MELEE_SILHOUETTE"] {
+            std::env::remove_var(k);
+        }
     }
 
     #[test]

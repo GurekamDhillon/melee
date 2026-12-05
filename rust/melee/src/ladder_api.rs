@@ -6,8 +6,8 @@
 //! * `ladder/set/mrs:<id>` -> `GET https://melee.rs/ladder/api/sets/<id>` (the endpoint name is this client's guess:
 //!   docs/rust-port/notes/melee-links.md says so; the ids are `[A-Za-z0-9_-]` only, so they go into the path as-is)
 //!
-//! The answer is untrusted: at most [`MAX_BODY`] bytes, status 200 only (no redirects), nesting at most [`MAX_DEPTH`]
-//! (the parser recurses), and what is shown is capped in lines and characters with control characters removed.
+//! The answer is untrusted: at most [`MAX_BODY`] bytes, status 200 only (no redirects), nesting within the shared
+//! `melee_core::inlimits::JSON_MAX_DEPTH` (the parser checks it), and what is shown is capped in lines and characters with control characters removed.
 //! Needs a `real-net` build (TLS); without it nothing is resolved or contacted. `MELEE_LADDER_API_LOOPBACK=<port>`
 //! sends the request as plain HTTP to 127.0.0.1:<port> instead (the tests' mock server; never another host).
 use melee_net::slippi_mm::Json;
@@ -17,8 +17,6 @@ use std::time::Duration;
 pub const HOST: &str = "melee.rs";
 /// The largest answer read.
 pub const MAX_BODY: usize = 256 << 10;
-/// The deepest nesting parsed.
-pub const MAX_DEPTH: usize = 32;
 /// Lines a screen shows at most, and characters per line.
 pub const MAX_LINES: usize = 14;
 pub const MAX_COLS: usize = 70;
@@ -64,33 +62,11 @@ pub fn get_over(mut s: impl Read + Write, host: &str, path: &str) -> Result<Json
     parse(body)
 }
 
-/// Parse an answer body: UTF-8, nesting at most [`MAX_DEPTH`], JSON.
+/// Parse an answer body: UTF-8, then `slippi_mm::Json`, which refuses what is over the shared caps
+/// (`melee_core::inlimits::JSON_MAX_BYTES` / `JSON_MAX_DEPTH`, hardening) before it can recurse too deep.
 pub fn parse(body: &[u8]) -> Result<Json, String> {
     let t = std::str::from_utf8(body).map_err(|_| "the answer is not UTF-8")?;
-    let (mut depth, mut in_str, mut esc) = (0usize, false, false);
-    for c in t.bytes() {
-        if in_str {
-            match (esc, c) {
-                (true, _) => esc = false,
-                (false, b'\\') => esc = true,
-                (false, b'"') => in_str = false,
-                _ => {}
-            }
-            continue;
-        }
-        match c {
-            b'"' => in_str = true,
-            b'{' | b'[' => {
-                depth += 1;
-                if depth > MAX_DEPTH {
-                    return Err("the answer is nested too deeply".into());
-                }
-            }
-            b'}' | b']' => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-    }
-    Json::parse(t).ok_or_else(|| "the answer is not JSON".into())
+    Json::parse(t).ok_or_else(|| "the answer is not JSON (or over the size / nesting caps)".into())
 }
 
 /// Printable text: control characters dropped, at most `n` characters (an ellipsis when cut).
@@ -223,8 +199,10 @@ mod tests {
         big.extend(std::iter::repeat_n(b'a', MAX_BODY + 100));
         let (a, _t) = serve_once(big);
         assert!(get_over(std::net::TcpStream::connect(a).unwrap(), HOST, "/x").unwrap_err().contains("larger"));
-        // deep nesting is refused before the recursive parser sees it; brackets inside strings do not count
-        assert!(parse("[".repeat(10_000).as_bytes()).unwrap_err().contains("deeply"));
+        // deep nesting is refused by the parser's shared cap (no stack overflow); brackets inside strings do not count
+        let lim = melee_core::inlimits::JSON_MAX_DEPTH as usize;
+        assert!(parse("[".repeat(100_000).as_bytes()).unwrap_err().contains("not JSON"));
+        assert!(parse(format!("{}{}", "[".repeat(lim + 1), "]".repeat(lim + 1)).as_bytes()).is_err());
         assert!(parse(format!("{{\"a\":\"{}\"}}", "[".repeat(100)).as_bytes()).is_ok());
     }
 

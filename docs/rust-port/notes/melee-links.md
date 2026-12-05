@@ -86,9 +86,10 @@ Replay folders: `slp_dir` (`MELEE_SLP_DIR` / settings.cfg, default `Replays`) pl
 There was no ladder client in the game (no `/ladder/api` code on any branch), so `rust/melee/src/ladder_api.rs` is the
 smallest one, built from the replay download's pieces: `melee_net::https::connect` (TLS, public addresses only; a
 `real-net` build, else "needs a build with the `real-net` feature" and nothing is contacted), one HTTP/1.0 GET
-(`Accept: application/json`, no redirects, status 200 only, 404 = "Not found on melee.rs."), at most 256 KB, nesting at
-most 32 (checked before the recursive `slippi_mm::Json` parser runs), 15 s timeouts. The fetch runs on a background
-thread (the link job, as the replay search); the status line says "Loading ... from melee.rs...".
+(`Accept: application/json`, no redirects, status 200 only, 404 = "Not found on melee.rs."), at most 256 KB, nesting
+at the shared `melee_core::inlimits::JSON_MAX_DEPTH` (hardening; `slippi_mm::Json` checks it, so `[[[[...` cannot
+overflow the stack), 15 s timeouts. The fetch runs on a background thread (the link job, as the replay search); the
+status line says "Loading ... from melee.rs...".
 
 The screen is link_host.rs's own (the confirmation's box on the MODAL layer, no new UI system): the title (`title` or
 `name`, else "Recap <id>" / "Ladder set mrs:<id>"), then the document's other fields in order (`Key: value`; a list of

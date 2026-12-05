@@ -129,13 +129,49 @@ mod imp {
         s.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
-    struct Handles([H; 3]);
+    struct Handles([H; 3], std::sync::Arc<std::sync::atomic::AtomicBool>);
     impl Drop for Handles {
         fn drop(&mut self) {
-            for h in self.0.iter().rev() {
-                if !h.is_null() {
+            for (i, h) in self.0.iter().enumerate().rev() {
+                // the request handle was already closed by the watchdog when the flag is set
+                if !h.is_null() && !(i == 2 && self.1.load(std::sync::atomic::Ordering::SeqCst)) {
                     unsafe { WinHttpCloseHandle(*h) };
                 }
+            }
+        }
+    }
+
+    /// Closes the request handle when the total deadline passes, which makes any blocked WinHTTP call (send, wait
+    /// for the headers, a read) return at once. WinHTTP's own timeouts are per operation, so a server that drips
+    /// bytes would otherwise hold us far past the deadline. Dropping it stops the watcher (and joins it).
+    struct Watchdog(std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>, Option<std::thread::JoinHandle<()>>);
+    impl Watchdog {
+        fn start(req: H, deadline: std::time::Duration, fired: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Watchdog {
+            let st = std::sync::Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+            let (st2, rq) = (st.clone(), req as usize);
+            let th = std::thread::spawn(move || {
+                let (m, cv) = &*st2;
+                let end = std::time::Instant::now() + deadline;
+                let mut done = m.lock().unwrap();
+                while !*done {
+                    let now = std::time::Instant::now();
+                    if now >= end {
+                        fired.store(true, std::sync::atomic::Ordering::SeqCst);
+                        unsafe { WinHttpCloseHandle(rq as H) };
+                        return;
+                    }
+                    done = cv.wait_timeout(done, end - now).unwrap().0;
+                }
+            });
+            Watchdog(st, Some(th))
+        }
+    }
+    impl Drop for Watchdog {
+        fn drop(&mut self) {
+            *self.0 .0.lock().unwrap() = true;
+            self.0 .1.notify_all();
+            if let Some(t) = self.1.take() {
+                let _ = t.join();
             }
         }
     }
@@ -146,9 +182,18 @@ mod imp {
         (unsafe { WinHttpQueryHeaders(req, q | QUERY_FLAG_NUMBER, std::ptr::null(), &mut v as *mut u32 as *mut c_void, &mut sz, std::ptr::null_mut()) } != 0).then_some(v)
     }
 
+    /// A header read as text, parsed as a whole number of seconds (Retry-After is not a plain number to WinHTTP).
+    fn text_num(req: H, q: u32) -> Option<u32> {
+        let mut buf = [0u16; 64];
+        let mut sz = (buf.len() * 2) as u32;
+        if unsafe { WinHttpQueryHeaders(req, q, std::ptr::null(), buf.as_mut_ptr() as *mut c_void, &mut sz, std::ptr::null_mut()) } == 0 {
+            return None;
+        }
+        String::from_utf16_lossy(&buf[..(sz as usize / 2).min(buf.len())]).trim_matches(|c: char| !c.is_ascii_digit()).parse().ok()
+    }
+
     pub fn get(url: &str, caps: &super::HttpCaps, progress: &mut dyn FnMut(usize, usize) -> bool, ok: &dyn Fn(&str, bool) -> bool) -> Resp {
         let (max, start) = (caps.max_body, std::time::Instant::now());
-        let late = || start.elapsed() > caps.deadline;
         let secure = url.starts_with("https://");
         let rest = &url[if secure { 8 } else { 7 }..];
         let hend = rest.find(['/', '?']).unwrap_or(rest.len());
@@ -160,7 +205,9 @@ mod imp {
             },
             None => (hostport, if secure { 443 } else { 80 }),
         };
-        let mut hs = Handles([std::ptr::null_mut(); 3]);
+        let fired = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let late = || start.elapsed() > caps.deadline || fired.load(std::sync::atomic::Ordering::SeqCst);
+        let mut hs = Handles([std::ptr::null_mut(); 3], fired.clone());
         unsafe {
             let ua = w(super::user_agent());
             hs.0[0] = WinHttpOpen(ua.as_ptr(), 4 /* automatic proxy */, std::ptr::null(), std::ptr::null(), 0);
@@ -183,7 +230,11 @@ mod imp {
             if req.is_null() {
                 return Resp::fail(format!("cannot open the request ({})", GetLastError()));
             }
+            let _dog = Watchdog::start(req, caps.deadline.saturating_sub(start.elapsed()), fired.clone());
             if WinHttpSendRequest(req, std::ptr::null(), 0, std::ptr::null(), 0, 0, 0) == 0 || WinHttpReceiveResponse(req, std::ptr::null_mut()) == 0 {
+                if late() {
+                    return Resp::fail("the answer took too long");
+                }
                 return Resp::fail(format!("no answer ({})", GetLastError()));
             }
             // the final address after redirects must still be one we allow
@@ -197,7 +248,7 @@ mod imp {
                 }
             }
             let Some(status) = num(req, QUERY_STATUS_CODE) else { return Resp::fail("no status") };
-            let retry_after = num(req, QUERY_RETRY_AFTER).unwrap_or(0);
+            let retry_after = text_num(req, QUERY_RETRY_AFTER).unwrap_or(0);
             let expect = num(req, QUERY_CONTENT_LENGTH).unwrap_or(0) as usize;
             // a declared length over the cap: refused before any of the body is read
             if expect > max {

@@ -2718,7 +2718,7 @@ mod live_guard_tests {
     /// declaration order, so the guard is declared last; this keeps a later field from going in after it unseen.
     #[test]
     fn live_guard_drops_last() {
-        let src = include_str!("play_net.rs");
+        let src = include_str!("play_net.rs").replace("\r\n", "\n"); // CRLF when checked out on Windows
         let at = src.find("pub struct ModesGame {").expect("the struct");
         let body = &src[at..at + src[at..].find("\n}\n").expect("its end")];
         let last = body.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with("//")).last().unwrap();

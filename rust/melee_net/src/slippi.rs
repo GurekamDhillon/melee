@@ -1234,13 +1234,14 @@ mod tests {
     #[test]
     fn synced_state_layout() {
         let mut state = melee_core::slippi_online::SyncedState { seconds: 0x0000_0123, ..Default::default() };
-        state.fighters[1] = melee_core::slippi_online::SyncedFighter { stocks: 2, percent: 0x0A0B };
+        // percent under 999 (SYNCED_STATE decode clamps since 450aa2097; 0x0A0B came back as 999)
+        state.fighters[1] = melee_core::slippi_online::SyncedFighter { stocks: 2, percent: 0x030B };
         let m = SyncedMsg { port: 1, match_id: "ab".into(), game_idx: 2, tiebreak_idx: 0, state };
         let b = m.encode();
         // id, port, string (u32 len + bytes), game, tiebreak, seconds, 4 x (u8, u16)
         assert_eq!(&b[..12], &[0x86, 1, 0, 0, 0, 2, b'a', b'b', 0, 0, 0, 2]);
         assert_eq!(b.len(), 1 + 1 + 6 + 4 + 4 + 4 + 12);
-        assert_eq!(&b[b.len() - 9..b.len() - 6], &[2, 0x0A, 0x0B]);
+        assert_eq!(&b[b.len() - 9..b.len() - 6], &[2, 0x03, 0x0B]);
         assert_eq!(SyncedMsg::decode(&b), Some(m));
     }
 

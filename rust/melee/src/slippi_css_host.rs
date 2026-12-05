@@ -117,7 +117,7 @@ fn set_user_from(args: &[String]) {
     // and shown on the screen only, never logged
     let (name, code) = match arg(args, "--slippi-user-json") {
         Some(path) => {
-            let acct = std::fs::read_to_string(&path).ok().and_then(|t| melee_net::slippi_mm::Json::parse(&t));
+            let acct = melee_core::inlimits::read_json_file(&path).ok().and_then(|t| melee_net::slippi_mm::Json::parse(&t));
             let field = |k: &str| acct.as_ref().and_then(|j| j.get(k)).and_then(|v| v.str()).map(str::to_string).unwrap_or_default();
             (field("displayName"), field("connectCode"))
         }

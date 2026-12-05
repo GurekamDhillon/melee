@@ -68,7 +68,7 @@ pub fn desync_replay(args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     };
     let dir = std::path::Path::new(dir);
-    let Some(rep) = std::fs::read_to_string(dir.join("report.json")).ok().and_then(|t| Json::parse(&t)) else {
+    let Some(rep) = melee_core::inlimits::read_json_file(&dir.join("report.json")).ok().and_then(|t| Json::parse(&t)) else {
         eprintln!("desync-replay: {}: no readable report.json", dir.display());
         return ExitCode::from(2);
     };

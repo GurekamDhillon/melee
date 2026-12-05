@@ -361,7 +361,13 @@ pub fn build() -> Vec<Art> {
     }
     let mut out: Vec<Art> = Vec::new();
     unsafe {
-        let dec = crate::archive::decode(file.as_mut_ptr(), file.len());
+        let dec = match crate::archive::decode(file.as_mut_ptr(), file.len()) {
+            Ok(d) => d,
+            Err(e) => {
+                eprintln!("fighter art: MnSlChr refused: {e}");
+                return Vec::new();
+            }
+        };
         let tbl = dec.native_root("MnSelectChrDataTable").unwrap_or(core::ptr::null_mut()) as *const MnSelectChrDataTable;
         if tbl.is_null() {
             eprintln!("fighter art: MnSlChr has no MnSelectChrDataTable");

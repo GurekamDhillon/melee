@@ -81,7 +81,7 @@ fn reg() -> &'static mut Registry {
                 let mut ids = ids.clone();
                 ids.sort();
                 for id in &ids {
-                    let Ok(t) = std::fs::read(dir.join(id).join("geno.json")) else { continue };
+                    let Ok(t) = melee_core::inlimits::read_capped(&dir.join(id).join("geno.json"), melee_core::inlimits::JSON_MAX_BYTES) else { continue };
                     if t.len() > 1 << 20 {
                         continue;
                     }
@@ -413,7 +413,7 @@ pub fn Reload(msg: &mut String) -> i32 {
     let mut ids = unsafe { BOOT_MODS.as_ref().map(|b| b.1.clone()).unwrap_or_default() };
     ids.sort();
     for id in &ids {
-        let Ok(t) = std::fs::read(dir.join(id).join("geno.json")) else { continue };
+        let Ok(t) = melee_core::inlimits::read_capped(&dir.join(id).join("geno.json"), melee_core::inlimits::JSON_MAX_BYTES) else { continue };
         if next.parse_text(&t, id, &env) < 0 {
             next.log.clear();
             *msg = format!("{id}/geno.json does not parse - kept the old data");
@@ -1327,7 +1327,7 @@ pub fn netplay_identity(dir: &std::path::Path, ids: &[&str]) -> u64 {
     let mut ids = ids.to_vec();
     ids.sort();
     for id in &ids {
-        let Ok(t) = std::fs::read(dir.join(id).join("geno.json")) else { continue };
+        let Ok(t) = melee_core::inlimits::read_capped(&dir.join(id).join("geno.json"), melee_core::inlimits::JSON_MAX_BYTES) else { continue };
         if t.len() <= 1 << 20 {
             r.parse_text(&t, id, &env);
         }

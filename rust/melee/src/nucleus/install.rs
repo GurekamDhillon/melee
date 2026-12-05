@@ -171,7 +171,7 @@ pub fn enabled_edit(mods: &Path, id: &str, on: bool, also_off: &[String]) -> boo
 }
 
 fn json_targets(mods: &Path, id: &str) -> (Vec<String>, Vec<String>) {
-    let Ok(t) = std::fs::read_to_string(mods.join(id).join("mod.json")) else { return (vec![], vec![]) };
+    let Ok(t) = melee_core::inlimits::read_json_file(&mods.join(id).join("mod.json")) else { return (vec![], vec![]) };
     let Ok(j) = crate::cosmetics_import::Json::parse(&t) else { return (vec![], vec![]) };
     let arr = |v: Option<&crate::cosmetics_import::Json>| -> Vec<String> {
         match v {

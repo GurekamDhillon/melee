@@ -416,6 +416,9 @@ impl Mod {
         p = t.skip_ws(p + 1);
         let mut n = 0;
         while t.at(p) != 0 && t.at(p) != b']' {
+            // a `}` where an entry should be: skip_value does not move past it, and this loop spun forever pushing an
+            // error per turn (a hang that filled memory, found by the JSON fuzz pass of `melee hardening-check`)
+            let before = p;
             if t.at(p) != b'{' {
                 errors.push(format!("{list}[{n}]: not an object"));
                 p = t.skip_value(p);
@@ -485,6 +488,10 @@ impl Mod {
             if t.at(p) == b',' {
                 p = t.skip_ws(p + 1);
             }
+            if p == before {
+                errors.push(format!("{list}[{n}]: syntax error"));
+                return p;
+            }
         }
         if t.at(p) == b']' {
             p += 1;
@@ -521,6 +528,7 @@ impl Mod {
             } else if t.at(p) == b'[' {
                 p = t.skip_ws(p + 1);
                 while t.at(p) != 0 && t.at(p) != b']' {
+                    let before = p;
                     if t.at(p) == b'"' {
                         let Some((val, np)) = t.string(p, TEXT_MAX) else { return false };
                         p = np;
@@ -531,6 +539,9 @@ impl Mod {
                     p = t.skip_ws(p);
                     if t.at(p) == b',' {
                         p = t.skip_ws(p + 1);
+                    }
+                    if p == before {
+                        return false; // `[}`: skip_value stays put on a stray `}` (this loop spun forever)
                     }
                 }
                 if t.at(p) != b']' {
@@ -594,7 +605,14 @@ impl Mod {
 /// `read_text_file`: None when missing, unreadable or over 1 MiB. The result is what the C string
 /// functions see (up to the first NUL).
 fn read_text_file(path: &Path) -> Option<Bytes> {
-    let d = std::fs::read(path).ok()?;
+    use std::io::Read;
+    // checked before reading: a huge file is refused without being loaded (it was read whole, then refused)
+    let f = std::fs::File::open(path).ok()?;
+    if f.metadata().ok()?.len() > 1 << 20 {
+        return None;
+    }
+    let mut d = Vec::new();
+    f.take((1 << 20) + 1).read_to_end(&mut d).ok()?;
     if d.len() > 1 << 20 {
         return None;
     }
@@ -1425,6 +1443,18 @@ impl Overlay {
 #[cfg(test)]
 mod anim_override_tests {
     use super::*;
+
+    /// Hardening regression (JSON fuzz pass): a stray `}` inside a list never advanced the parser: `anim_overrides`
+    /// spun forever adding an error per turn (memory grew without bound), a plain list spun forever.
+    #[test]
+    fn stray_brace_in_a_list_ends_the_parse() {
+        for j in [&br#"{"anim_overrides":[}],"name":"x"}"#[..], br#"{"script_overrides":[{"a":1}x}]}"#, br#"{"requires":[}]}"#, br#"{"conflicts":["a",}"#] {
+            let mut m = Mod::default();
+            let mut log = Vec::new();
+            let _ = m.parse_json(j, &mut log);
+            assert!(m.anim_override_errors.len() < 8 && m.script_override_errors.len() < 8, "{}", String::from_utf8_lossy(j));
+        }
+    }
 
     #[test]
     fn parses_anim_overrides() {

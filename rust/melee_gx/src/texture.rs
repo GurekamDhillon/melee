@@ -54,15 +54,15 @@ fn avg_diff(lhs: &[u8], rhs: &[u8], w: u32, h: u32) -> f32 {
 
 /// Aurora `arb_mip_check`.
 fn arb_mip_check(mut w: u32, mut h: u32, mips: u32, data: &[u8]) -> bool {
-    if mips < 2 {
+    // a mip count from a file's LOD range can be anything: past 10 levels (or past the data) there is no check to make
+    // (it asserted, a stop in a shipped build)
+    if !(2..=10).contains(&mips) || mipped_texel_count(w, h, mips) * 4 > data.len() {
         return false;
     }
-    assert!(mips <= 10, "arb_mip_check: unsupported mip count {mips}");
     let mut levels = Vec::with_capacity(mips as usize);
     let mut off = 0usize;
     for _ in 0..mips {
         let sz = (w * h * 4) as usize;
-        assert!(off + sz <= data.len(), "arb_mip_check: expected {} bytes, got {}", off + sz, data.len());
         levels.push((off, w, h));
         off += sz;
         w = (w >> 1).max(1);
@@ -402,7 +402,9 @@ pub fn convert_texture(format: u32, width: u32, height: u32, mips: u32, data: &[
         GX_TF_RGB5A3 => decode_tiled(Tiled::RGB5A3, width, height, mips, data),
         GX_TF_RGBA8 => decode_rgba8(width, height, mips, data),
         GX_TF_CMPR => decode_cmpr(width, height, mips, data),
-        _ => panic!("convert_texture: unknown texture format {format}"),
+        // a format number from a file the hardware does not have: transparent texels (it panicked: a stop in a
+        // shipped build)
+        _ => vec![0u8; mipped_texel_count(width.min(1024), height.min(1024), mips.min(11)) * 4],
     };
     // to_wgpu(format) is RGBA8Unorm for every non-index GC format.
     let rgba = !matches!(format, GX_TF_C4 | GX_TF_C8 | GX_TF_C14X2);
@@ -504,5 +506,18 @@ mod tests {
         assert_eq!(expand3(7), 255);
         assert_eq!(expand(5, 0), 0);
         assert_eq!(expand(5, 16), 0x84);
+    }
+
+    /// Hardening regressions: a format number the hardware does not have panicked, and a mip count past 10 tripped
+    /// arb_mip_check's assert (both from a file's texture descriptor); now transparent texels / no check.
+    #[test]
+    fn bad_texture_descriptors_do_not_stop() {
+        let data = vec![0x55u8; 64];
+        let c = convert_texture(7, 8, 8, 1, &data);
+        assert_eq!(c.data.len(), 8 * 8 * 4);
+        assert!(c.data.iter().all(|&b| b == 0));
+        let c = convert_texture(GX_TF_RGBA8, 8, 8, 16, &data);
+        assert!(!c.has_arbitrary_mips);
+        assert!(!arb_mip_check(8, 8, 4, &data)); // shorter than its levels: no check (it asserted)
     }
 }

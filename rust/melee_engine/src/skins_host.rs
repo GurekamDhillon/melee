@@ -711,7 +711,7 @@ pub fn build(mods: &[SkinMod], base_fn: &dyn Fn(i32) -> i32, tg: &dyn Targets) -
     for m in mods {
         read += 1;
         // gn_read_file: at most 1 MiB
-        let text = std::fs::read(m.dir.join("mod.json")).ok().filter(|t| t.len() <= 1 << 20);
+        let text = melee_core::inlimits::read_capped(&m.dir.join("mod.json"), 1 << 20).ok();
         let n = match text {
             Some(t) => read_text(&mut reg, &m.id, &m.payload, &t, tg),
             None => {

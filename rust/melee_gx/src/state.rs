@@ -1835,7 +1835,7 @@ impl GxState {
             return None;
         }
         if matches!(fmt, GX_TF_C4 | GX_TF_C8 | GX_TF_C14X2) {
-            let t = &self.loaded_tluts[obj.tlut as usize];
+            let t = self.loaded_tluts.get(obj.tlut as usize)?; // a slot past the table: no texture
             let td = t.data.as_ref()?;
             Some(texture::convert_texture_palette(fmt, w, h, mips, data, t.format, t.num_entries, td))
         } else {

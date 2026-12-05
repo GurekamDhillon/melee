@@ -1,10 +1,10 @@
 //! `melee hardening-check [--fuzz-iters N] [--fuzz-seed S] [--fuzz-start I] [--iso DISC]`: the boundary checks of
 //! match settings that come from peers and files (one line per group, exit 1 on the first failure), then a
 //! deterministic randomised pass over the archive decoder with mutated retail files (needs the disc; skipped without
-//! one), the hand-made archives that used to over-allocate (melee_engine::dat_regress), and short JSON and WebSocket
-//! passes. The gate runs it; each fuzz case prints its index first, so a stop names the case to run again.
+//! one), the hand-made archives that used to over-allocate (melee_engine::dat_regress), and short JSON, WebSocket and
+//! GX texture-descriptor passes. The gate runs it; each fuzz case prints its index first, so a stop names the case to run again.
 //!
-//! Long runs: `--fuzz-supervise --fuzz-kind dat|json|ws --fuzz-secs S` (child processes, a stop is a finding and the
+//! Long runs: `--fuzz-supervise --fuzz-kind dat|json|ws|tex --fuzz-secs S` (child processes, a stop is a finding and the
 //! run goes on from the next case); `--retail-sweep` decodes every archive on the disc under the caps. The fuzz
 //! passes and the regression cases run with the allocation watch on (main.rs `Hooked`): a single request over 1 GiB
 //! stops the process with its size, and each pass reports the largest request it saw and the peak RSS.
@@ -572,7 +572,235 @@ fn fuzz_ws(args: &[String]) -> Result<String, String> {
     ))
 }
 
-/// `--fuzz-kind dat|json|ws` (default dat).
+/// Bytes of the texture pass's image / palette area (registered with the GX layer as host memory): the largest
+/// texture (1024 x 1024 RGBA8 with its mips, ~5.6 MiB) fits, so a descriptor's data can be whole, short or cut.
+const TEX_AREA: usize = 8 << 20;
+
+/// One random value from `edges` (most of the time) or any `u32`.
+fn pick(rng: &mut Rng, edges: &[u32]) -> u32 {
+    if rng.below(8) == 0 { rng.next() as u32 } else { edges[rng.below(edges.len())] }
+}
+fn pick_f32(rng: &mut Rng) -> f32 {
+    [0.0, 1.0, 2.5, 10.0, 10.5, 11.0, 15.0, 16.0, 255.0, -1.0, -100.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::MAX, f32::from_bits(rng.next() as u32)][rng.below(16)]
+}
+
+/// The texture passes' setup, once: a host (booted if no pass did), every hook the TObj setup calls in the engine's
+/// order (engine.rs: the TU functions such as HSD_StateRegisterTexGen, then the engine's seams over them, then the GX
+/// bridge: GXInitTexObj and friends, GXLoadTexMtxImm), and the image / palette area ([`TEX_AREA`] bytes on the system
+/// heap, living for the run, registered with the GX layer as host memory). The texture passes run last: the archive /
+/// JSON / WebSocket passes run before with the plain install.
+fn tex_setup() -> Result<*mut u8, String> {
+    static AREA: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    if let Some(&p) = AREA.get() {
+        return Ok(p as *mut u8);
+    }
+    if melee_engine::Host::try_get().is_none() {
+        melee_engine::Host::boot(melee_engine::gcm::Gcm::empty(), 64 << 20)?;
+        melee_link::install_retail();
+    }
+    melee_link::install();
+    melee_engine::install();
+    melee_engine::gxbridge_gen::install_gx();
+    let area: &'static mut [u8] = Box::leak(vec![0u8; TEX_AREA].into_boxed_slice());
+    melee_engine::gxbridge::register_host_range(area.as_ptr(), TEX_AREA);
+    Ok(*AREA.get_or_init(|| area.as_mut_ptr() as usize) as *mut u8)
+}
+
+/// Run one TObj chain through `HSD_TObjSetup`, decode the FIFO and convert every loaded texture map as a draw would:
+/// how many maps gave a texture, and their texel bytes.
+unsafe fn tex_setup_and_decode(head: *mut melee_types::HSD_TObj) -> (usize, u64) {
+    melee_runtime::tu::tobj::native::HSD_TObjSetup(head);
+    let g = &mut melee_engine::gxbridge::shim().gx;
+    g.draw_done();
+    let (mut n, mut bytes) = (0, 0u64);
+    for id in 0..melee_gx::state::MAX_TEXTURES {
+        if let Some(c) = g.state.decode_texture(id) {
+            n += 1;
+            bytes += c.data.len() as u64;
+        }
+    }
+    (n, bytes)
+}
+
+/// Hand-made texture descriptors that stopped the game (found by the texture fuzz pass), each through
+/// `HSD_TObjSetup` and the decode as [`fuzz_textures`] runs them: none may stop. Synthetic only.
+fn texture_regressions() -> Result<String, String> {
+    use melee_types::{HSD_ImageDesc, HSD_TObj, _HSD_TexLODDesc, _HSD_Tlut};
+    let base = tex_setup()?;
+    watch_on(ALLOC_LIMIT);
+    peak_reset(); // the area itself (8 MiB) is the harness's
+    let img = |fmt: u32| HSD_ImageDesc { image_ptr: base.cast(), width: 16, height: 16, format: fmt, mipmap: 0, minLOD: 0.0, maxLOD: 0.0 };
+    let tobj = |id: u32| {
+        let mut t = HSD_TObj::zeroed();
+        t.id = id;
+        t.src = 4; // GX_TG_TEX0
+        t.mtxid = 30; // GX_TEXMTX0
+        t.tlut_no = -1;
+        t
+    };
+    struct Case {
+        name: &'static str,
+        image: Option<HSD_ImageDesc>,
+        tlut: Option<_HSD_Tlut>,
+        lod: Option<_HSD_TexLODDesc>,
+        id: u32,
+        chain: usize,
+    }
+    let tl = |fmt: u32, n: u16| _HSD_Tlut { lut: base.cast(), fmt, tlut_name: 0, n_entries: n };
+    let lod = |min: u32| _HSD_TexLODDesc { minFilt: min, LODBias: 0.0, bias_clamp: 0, edgeLODEnable: 0, max_anisotropy: 0 };
+    let cases = [
+        Case { name: "unknown image format 7 (tobj.c:1655 panic)", image: Some(img(7)), tlut: None, lod: None, id: 0, chain: 1 },
+        Case { name: "image format 0xBF8111B9", image: Some(img(0xBF81_11B9)), tlut: None, lod: None, id: 0, chain: 1 },
+        Case { name: "no image descriptor (tobj.c:1578 assert)", image: None, tlut: None, lod: None, id: 0, chain: 1 },
+        Case { name: "no image data (tobj.c:1579 assert)", image: Some(HSD_ImageDesc { image_ptr: core::ptr::null_mut(), ..img(1) }), tlut: None, lod: None, id: 0, chain: 1 },
+        Case { name: "C8 without a palette (tobj.c:1595 assert)", image: Some(img(9)), tlut: None, lod: None, id: 0, chain: 1 },
+        Case { name: "palette format 3 (tlut_texture_format panic)", image: Some(img(9)), tlut: Some(tl(3, 16)), lod: None, id: 0, chain: 1 },
+        Case { name: "min filter 6 (GX2HW_FILT_CONV index)", image: Some(img(1)), tlut: None, lod: Some(lod(6)), id: 0, chain: 1 },
+        Case { name: "min filter 0xC0D0BEEF", image: Some(img(1)), tlut: None, lod: Some(lod(0xC0D0_BEEF)), id: 0, chain: 1 },
+        Case { name: "texmap id 8 (TEX_MODE0_IDS index)", image: Some(img(1)), tlut: None, lod: None, id: 8, chain: 1 },
+        Case { name: "texmap id 0xFE", image: Some(img(1)), tlut: None, lod: None, id: 0xFE, chain: 1 },
+        Case { name: "eight 256-entry palettes (TLUT slots 16-23 past the state's 20)", image: Some(img(8)), tlut: Some(tl(2, 256)), lod: None, id: 0, chain: 8 },
+    ];
+    let mut lines = Vec::new();
+    for c in &cases {
+        eprintln!("texture regression: {}", c.name);
+        // each TObj its own descriptors (DifferentTluts compares entry counts only, so equal palettes share a slot;
+        // the long chain gives each a different count)
+        let mut images: Vec<Option<HSD_ImageDesc>> = (0..c.chain).map(|_| c.image).collect();
+        let mut tluts: Vec<Option<_HSD_Tlut>> = (0..c.chain).map(|k| c.tlut.map(|t| _HSD_Tlut { n_entries: t.n_entries + k as u16, ..t })).collect();
+        let mut lods: Vec<Option<_HSD_TexLODDesc>> = (0..c.chain).map(|_| c.lod).collect();
+        let mut ts: Vec<HSD_TObj> = (0..c.chain).map(|k| tobj(if c.chain > 1 { k as u32 } else { c.id })).collect();
+        for k in 0..c.chain {
+            ts[k].imagedesc = images[k].as_mut().map_or(core::ptr::null_mut(), |p| p as *mut _);
+            ts[k].tlut = tluts[k].as_mut().map_or(core::ptr::null_mut(), |p| p as *mut _);
+            ts[k].lod = lods[k].as_mut().map_or(core::ptr::null_mut(), |p| p as *mut _);
+            ts[k].next = if k + 1 < c.chain { &mut ts[k + 1] as *mut _ } else { core::ptr::null_mut() };
+        }
+        melee_engine::gxbridge::forget_range(base as usize, base as usize + TEX_AREA);
+        let (n, _) = unsafe { tex_setup_and_decode(ts.as_mut_ptr()) };
+        lines.push(format!("{}: {n} map(s) decode (this set's and earlier sets' still loaded)", c.name));
+    }
+    for l in &lines {
+        println!("     {l}");
+    }
+    Ok(format!("{} hand-made descriptor sets, largest allocation {}", cases.len(), mib(watch_peak())))
+}
+
+/// Texture descriptors as a file gives them (HSD image descriptors: size, format, mipmap flag, LOD range; palettes:
+/// format, entry count; LOD descriptors: filters, bias, anisotropy; the TObj's texmap id, wraps and filter), with
+/// image and palette data of random bytes that may be shorter than the texture, through the path the game uses:
+/// `HSD_TObjSetup` (GXInitTlutObj / GXLoadTlut / GXInitTexObj(CI) / GXInitTexObjLOD / GXLoadTexObj on the GX layer),
+/// the FIFO decoded into the GX state, and each loaded texture map converted to RGBA8 as a draw would
+/// (`GxState::decode_texture`: convert_texture / convert_texture_palette). Nothing may stop or ask for more than
+/// [`ALLOC_LIMIT`] at once. Synthetic only: no disc data.
+fn fuzz_textures(args: &[String]) -> Result<String, String> {
+    use melee_types::{HSD_ImageDesc, HSD_TObj, _HSD_TexLODDesc, _HSD_Tlut};
+    let o = opts(args);
+    let base = tex_setup()?;
+    let area = unsafe { std::slice::from_raw_parts_mut(base, TEX_AREA) };
+    watch_on(ALLOC_LIMIT);
+    let mut rng = Rng(o.seed | 1);
+    let t0 = std::time::Instant::now();
+    let (mut i, mut maps, mut decoded, mut worst, mut texel_bytes) = (0usize, 0usize, 0usize, 0usize, 0u64);
+    // GX_TF_* (0-14 with gaps), the Z formats, and numbers the hardware does not have
+    let fmts = [0u32, 1, 2, 3, 4, 5, 6, 8, 9, 10, 14, 0x11, 0x13, 0x16, 7, 11, 12, 13, 15, 0x40, 0xFF];
+    let sizes = [0u32, 1, 2, 3, 4, 7, 8, 9, 16, 31, 32, 33, 64, 100, 128, 255, 256, 512, 640, 1000, 1023, 1024, 1025, 2048, 4096, 32768, 65535];
+    while o.more(i, t0) {
+        // the case, all drawn from the generator first, so a case index alone reproduces it
+        // mostly a short chain; sometimes a long one (more palettes than the TLUT slots the setup hands out)
+        let n_tobj = if rng.below(10) == 0 { 4 + rng.below(7) } else { 1 + rng.below(3) };
+        let mut images: Vec<HSD_ImageDesc> = Vec::with_capacity(n_tobj);
+        let mut tluts: Vec<_HSD_Tlut> = Vec::with_capacity(n_tobj);
+        let mut lods: Vec<_HSD_TexLODDesc> = Vec::with_capacity(n_tobj);
+        let mut tobjs: Vec<HSD_TObj> = Vec::with_capacity(n_tobj);
+        let mut fills: Vec<(usize, usize, u64)> = Vec::new();
+        let at = |rng: &mut Rng, fills: &mut Vec<(usize, usize, u64)>, want: usize| -> *mut u8 {
+            // mostly a place with room for `want`, sometimes near the end of the area (the data is cut short)
+            let off = if rng.below(6) == 0 { TEX_AREA - rng.below(want.clamp(1, TEX_AREA)) } else { rng.below(TEX_AREA - want.min(TEX_AREA) + 1) } & !31;
+            let len = want.min(TEX_AREA - off);
+            fills.push((off, len, rng.next()));
+            unsafe { base.add(off) }
+        };
+        for k in 0..n_tobj {
+            let fmt = pick(&mut rng, &fmts);
+            let (w, hh) = (if rng.below(3) == 0 { 1 + rng.below(1024) as u32 } else { pick(&mut rng, &sizes) }, if rng.below(3) == 0 { 1 + rng.below(1024) as u32 } else { pick(&mut rng, &sizes) });
+            let mipmap = pick(&mut rng, &[0, 1, 1, 2]);
+            let (min_lod, max_lod) = (pick_f32(&mut rng), pick_f32(&mut rng));
+            let want = melee_gx::texture::texture_source_size(fmt, w.min(1024), hh.min(1024), if mipmap != 0 { 11 } else { 1 }).max(32);
+            let want = if rng.below(4) == 0 { rng.below(want + 1) } else { want };
+            let img = match rng.below(40) {
+                0 => core::ptr::null_mut(),
+                1 => 0x1D200 as *mut u8, // an unrelocated DAT offset: not readable memory
+                _ => at(&mut rng, &mut fills, want),
+            };
+            images.push(HSD_ImageDesc { image_ptr: img.cast(), width: w as u16, height: hh as u16, format: fmt, mipmap, minLOD: min_lod, maxLOD: max_lod });
+            let n_entries = pick(&mut rng, &[0, 1, 2, 15, 16, 17, 255, 256, 257, 1024, 4096, 16383, 16384, 65535]) as u16;
+            let lut_len = n_entries as usize * 2 + rng.below(64);
+            let lut = if rng.below(30) == 0 { core::ptr::null_mut() } else { at(&mut rng, &mut fills, lut_len) };
+            tluts.push(_HSD_Tlut { lut: lut.cast(), fmt: pick(&mut rng, &[0, 1, 2, 2, 3, 4, 0xFF]), tlut_name: 0, n_entries });
+            lods.push(_HSD_TexLODDesc {
+                minFilt: pick(&mut rng, &[0, 1, 2, 3, 4, 5, 6, 7, 0xFF]),
+                LODBias: pick_f32(&mut rng),
+                bias_clamp: rng.below(3) as u8,
+                edgeLODEnable: rng.below(3) as u8,
+                max_anisotropy: pick(&mut rng, &[0, 1, 2, 3, 4]),
+            });
+            let mut t = HSD_TObj::zeroed();
+            t.id = pick(&mut rng, &[0, 1, 2, 3, 4, 5, 6, 7, 7, 8, 9, 0x20, 0xFE, 0xFF]);
+            t.src = pick(&mut rng, &[4, 5, 6, 7, 0, 1]);
+            t.mtxid = pick(&mut rng, &[30, 33, 36, 60, 0]);
+            t.coord = pick(&mut rng, &[0, 1, 2, 7, 8]);
+            t.wrap_s = pick(&mut rng, &[0, 1, 2, 3]);
+            t.wrap_t = pick(&mut rng, &[0, 1, 2, 3]);
+            t.magFilt = pick(&mut rng, &[0, 1, 2]);
+            t.tlut_no = -1;
+            let _ = k;
+            tobjs.push(t);
+        }
+        let with_lod: Vec<bool> = (0..n_tobj).map(|_| rng.below(3) != 0).collect();
+        i += 1;
+        if i - 1 < o.start {
+            continue;
+        }
+        let fmt_list: Vec<String> = images.iter().map(|d| format!("{}x{} f{:#x} m{}", d.width, d.height, d.format, d.mipmap)).collect();
+        eprintln!("fuzz case {}: textures ({})", i - 1, fmt_list.join(", "));
+        // the bytes: random, from each place's own seed
+        for &(off, len, seed) in &fills {
+            let mut r = Rng(seed | 1);
+            for c in area[off..off + len].chunks_mut(8) {
+                let v = r.next().to_le_bytes();
+                c.copy_from_slice(&v[..c.len()]);
+            }
+        }
+        // link the chain (the vectors no longer move)
+        for k in 0..n_tobj {
+            tobjs[k].imagedesc = &mut images[k];
+            tobjs[k].tlut = &mut tluts[k];
+            tobjs[k].lod = if with_lod[k] { &mut lods[k] } else { core::ptr::null_mut() };
+            tobjs[k].next = if k + 1 < n_tobj { &mut tobjs[k + 1] as *mut HSD_TObj } else { core::ptr::null_mut() };
+        }
+        case_start(i - 1);
+        // the GX layer's copies of the area from earlier cases are stale
+        melee_engine::gxbridge::forget_range(base as usize, base as usize + TEX_AREA);
+        peak_reset();
+        let (n, bytes) = unsafe { tex_setup_and_decode(tobjs.as_mut_ptr()) };
+        maps += melee_gx::state::MAX_TEXTURES;
+        decoded += n;
+        texel_bytes += bytes;
+        worst = worst.max(watch_peak());
+        case_end();
+    }
+    Ok(format!(
+        "{i} descriptor sets from seed {:#x}: {decoded} of {maps} texture maps decoded ({:.1} MiB of texels), {:.1} s; largest allocation {}, peak RSS {} KiB",
+        o.seed,
+        texel_bytes as f64 / (1 << 20) as f64,
+        t0.elapsed().as_secs_f32(),
+        mib(worst),
+        peak_rss_kib()
+    ))
+}
+
+/// `--fuzz-kind dat|json|ws|tex` (default dat).
 fn fuzz_kind(args: &[String]) -> String {
     let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
     get("--fuzz-kind").unwrap_or_else(|| "dat".into())
@@ -581,6 +809,7 @@ fn fuzz_one(args: &[String]) -> (&'static str, Result<String, String>) {
     match fuzz_kind(args).as_str() {
         "json" => ("json fuzz", fuzz_json(args)),
         "ws" => ("websocket fuzz", fuzz_ws(args)),
+        "tex" => ("texture fuzz", fuzz_textures(args)),
         _ => ("archive fuzz", fuzz_archives(args)),
     }
 }
@@ -746,6 +975,8 @@ pub fn run(args: &[String]) -> ExitCode {
     };
     ok &= check("json fuzz", fuzz_json(&with_iters("3000")));
     ok &= check("websocket fuzz", fuzz_ws(&with_iters("200")));
+    ok &= check("texture regressions", texture_regressions());
+    ok &= check("texture fuzz", fuzz_textures(&with_iters("300")));
     println!("{}", if ok { "HARDENING OK" } else { "HARDENING FAILED" });
     if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }

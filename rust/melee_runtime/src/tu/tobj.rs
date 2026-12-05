@@ -793,6 +793,12 @@ pub unsafe extern "C" fn DifferentTluts(a:*mut HSD_Tlut,b:*mut HSD_Tlut)->i32{
     melee_core::ct!("DifferentTluts");
     logic::different_tluts(&logic::HsdTlut{n_entries:(*a).n_entries,..Default::default()},&logic::HsdTlut{n_entries:(*b).n_entries,..Default::default()}) as i32
 }
+/// A TObj [`HSD_TObjSetup`] could not set up (a file's descriptor without its image, palette or a known format): the
+/// first 16 are logged.
+fn tobj_skipped(why:&str){
+    static SAID:core::sync::atomic::AtomicU32=core::sync::atomic::AtomicU32::new(0);
+    if SAID.fetch_add(1,core::sync::atomic::Ordering::Relaxed)<16{eprintln!("tobj: a texture without what {why} asks for: drawn without it");}
+}
 #[inline(never)]
 pub unsafe extern "C" fn HSD_TObjSetup(mut p:*mut HSD_TObj){
     core::hint::black_box(0xD1DEBEE4u32); // fn identity (tools/rust-port/fn_identity.py)
@@ -804,12 +810,20 @@ pub unsafe extern "C" fn HSD_TObjSetup(mut p:*mut HSD_TObj){
     let mut texobj=GXTexObj::zeroed();let mut tlutobj=GXTlutObj::zeroed();
     while !p.is_null(){
         let image=(*p).imagedesc;
+        // tobj.c asserts a descriptor's image, image data and (for an index format) palette, and a known format: a file's
+        // TObj without them is skipped here (it draws without its texture), logged, instead of stopping (hardening;
+        // render state only, the simulation never reads it)
+        let bad=if (*p).id==GX_TEXMAP_NULL{None}else if image.is_null(){Some("tobj.c:1578 imagedesc")}else if (*image).image_ptr.is_null(){Some("tobj.c:1579 image_ptr")}
+            else{match (*image).format{GX_TF_C4|GX_TF_C8|GX_TF_C14X2=>{if (*p).tlut_no==-1&&(*p).tlut.is_null()||(*p).tlut_no!=-1&&(*p).tluttbl.is_null(){Some("tobj.c:1595 tlut")}else{None}}
+                GX_TF_I4|GX_TF_I8|GX_TF_IA4|GX_TF_IA8|GX_TF_RGB565|GX_TF_RGB5A3|GX_TF_RGBA8|GX_TF_CMPR=>None,_=>Some("tobj.c:1655 format")}};
+        if let Some(why)=bad{tobj_skipped(why);p=(*p).next;continue;}
         if (*p).id!=GX_TEXMAP_NULL{
-            TObjSetupMtx(p);assert!(!image.is_null(),"tobj.c:1578 imagedesc");assert!(!(*image).image_ptr.is_null(),"tobj.c:1579 image_ptr");
+            TObjSetupMtx(p);
             let lod=(*p).lod.as_ref().unwrap_or(&default_lod);let mut min=lod.minFilt;let im=&*image;
             match im.format{
                 GX_TF_C4|GX_TF_C8|GX_TF_C14X2=>{
-                    let tl=if (*p).tlut_no!=-1{*(*p).tluttbl.offset((*p).tlut_no as isize)}else{(*p).tlut};assert!(!tl.is_null(),"tobj.c:1595 tlut");
+                    let tl=if (*p).tlut_no!=-1{*(*p).tluttbl.offset((*p).tlut_no as isize)}else{(*p).tlut};
+                    if tl.is_null(){tobj_skipped("tobj.c:1595 tlut");p=(*p).next;continue;}
                     let mut i=0;while i<count&&DifferentTluts(tluts[i],tl)!=0{i+=1;}
                     if i<count{(*tl).tlut_name=(*tluts[i]).tlut_name;}
                     else if count<8{
@@ -821,7 +835,7 @@ pub unsafe extern "C" fn HSD_TObjSetup(mut p:*mut HSD_TObj){
                 }
                 GX_TF_I4|GX_TF_I8|GX_TF_IA4|GX_TF_IA8|GX_TF_RGB565|GX_TF_RGB5A3|GX_TF_RGBA8|GX_TF_CMPR=>
                     ext::GXInitTexObj(&mut texobj,im.image_ptr as *mut c_void,im.width,im.height,im.format,(*p).wrap_s,(*p).wrap_t,(im.mipmap!=0) as u8),
-                _=>panic!("tobj.c:1655 format"),
+                _=>unreachable!("tobj.c:1655 format (checked above)"),
             }
             if im.mipmap==0{min&=1;}
             ext::GXInitTexObjLOD(&mut texobj,min,(*p).magFilt,im.minLOD,im.maxLOD,lod.LODBias,lod.bias_clamp,lod.edgeLODEnable,lod.max_anisotropy);ext::GXLoadTexObj(&mut texobj,(*p).id);

@@ -970,6 +970,49 @@ mod tests {
         assert!(s.set_draw_done_callback(None).is_some());
     }
 
+    /// Hardening regressions from the texture-descriptor fuzz pass (melee hardening-check --fuzz-kind tex): a file's
+    /// LOD descriptor with a min filter past GX_LIN_MIP_LIN indexed past GX2HW_FILT_CONV, a TObj id past GX_TEXMAP7
+    /// indexed the texmap register tables, a TLUT slot past the 20 the state keeps (a fifth 256-entry palette is
+    /// GX_BIGTLUT0 + 4) asserted in the FIFO decode and indexed the TLUT table in decode_texture, and a palette format
+    /// the hardware does not have panicked in tlut_texture_format: all stops. Now: GX_NEAR, not loaded, not loaded / no
+    /// texture, transparent entries.
+    #[test]
+    fn bad_texture_slots_and_filters_do_not_stop() {
+        let mut s = GxShim::new();
+        let img: crate::resources::GxData = vec![0x5Au8; 8 * 8].into();
+        let lut: crate::resources::GxData = vec![0xFFu8; 32].into();
+        // min filter 6, 7, u32::MAX (GX_LIN_MIP_LIN is 5)
+        let mut t = TexObj::default();
+        s.init_tex_obj(&mut t, Some(img.clone()), 8, 8, GX_TF_I8, 0, 0, false);
+        for f in [6, 7, u32::MAX] {
+            GxShim::init_tex_obj_lod(&mut t, f, GX_LINEAR, 0.0, 0.0, 0.0, false, false, GX_ANISO_1);
+        }
+        // texmap ids past 7 and the null id: nothing loaded
+        for id in [8, 9, 0xFE, 0xFF, u32::MAX] {
+            s.load_tex_obj(&mut t, id);
+        }
+        // TLUT slot 20 and past, a palette format 3 / 0xFF loaded into a real slot
+        let mut tl = TlutObj::default();
+        s.init_tlut_obj(&mut tl, Some(lut.clone()), 3, 16);
+        s.load_tlut(&tl, 20);
+        s.load_tlut(&tl, u32::MAX);
+        s.load_tlut(&tl, 1);
+        let mut ci = TexObj::default();
+        s.init_tex_obj_ci(&mut ci, Some(img.clone()), 8, 8, GX_TF_C8, 0, 0, false, 1);
+        s.load_tex_obj(&mut ci, 0);
+        // a C4 texture naming TLUT slot 23 (GX_BIGTLUT0 + 7)
+        let mut far = TexObj::default();
+        s.init_tex_obj_ci(&mut far, Some(img), 8, 8, GX_TF_C4, 0, 0, false, 23);
+        s.load_tex_obj(&mut far, 1);
+        s.gx.draw_done();
+        let c = s.gx.state.decode_texture(0).expect("the C8 texture with an unknown palette format decodes");
+        assert_eq!(c.data.len(), 8 * 8 * 4);
+        assert!(c.data.iter().all(|&b| b == 0), "an unknown palette format gives transparent entries");
+        assert!(s.gx.state.decode_texture(1).is_none(), "a TLUT slot past the table: no texture");
+        assert_eq!(crate::texture::tlut_texture_format(0xFF), crate::texture::TF_NONE);
+        assert_eq!(crate::texture::convert_tlut(crate::texture::TF_NONE, 4, &[0xFF; 8]), vec![0u8; 16]);
+    }
+
     #[test]
     fn projection_shake_and_getters() {
         let mut s = GxShim::new();

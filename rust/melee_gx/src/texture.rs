@@ -412,23 +412,27 @@ pub fn convert_texture(format: u32, width: u32, height: u32, mips: u32, data: &[
     Converted { width, height, mips, data: data_out, has_arbitrary_mips }
 }
 
-/// Aurora `tlut_texture_format`: GX_TL_* -> the GX_TF_* it decodes as.
+/// Aurora `tlut_texture_format`: GX_TL_* -> the GX_TF_* it decodes as. A palette format the hardware does not have
+/// (a file's HSD_Tlut `fmt` can hold any u32) gives [`TF_NONE`]: it panicked, a stop in a shipped build.
 pub fn tlut_texture_format(tlut_fmt: u32) -> u32 {
     match tlut_fmt {
         GX_TL_IA8 => GX_TF_IA8,
         GX_TL_RGB565 => GX_TF_RGB565,
         GX_TL_RGB5A3 => GX_TF_RGB5A3,
-        _ => panic!("tlut_texture_format: unsupported tlut format {tlut_fmt}"),
+        _ => TF_NONE,
     }
 }
+/// No texture format: what [`tlut_texture_format`] answers for a palette format the hardware does not have.
+pub const TF_NONE: u32 = u32::MAX;
 
-/// Aurora `convert_tlut`: `entries` u16 palette entries -> RGBA8.
+/// Aurora `convert_tlut`: `entries` u16 palette entries -> RGBA8. Any other format (an unknown palette format,
+/// [`TF_NONE`]) gives transparent entries instead of panicking.
 pub fn convert_tlut(tex_format: u32, entries: u32, data: &[u8]) -> Vec<u8> {
     match tex_format {
         GX_TF_IA8 => decode_linear(Tiled::IA8, entries, data),
         GX_TF_RGB565 => decode_linear(Tiled::RGB565, entries, data),
         GX_TF_RGB5A3 => decode_linear(Tiled::RGB5A3, entries, data),
-        _ => panic!("convert_tlut: unsupported tlut format {tex_format}"),
+        _ => vec![0u8; entries as usize * 4],
     }
 }
 

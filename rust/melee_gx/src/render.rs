@@ -2237,7 +2237,7 @@ impl Renderer {
         let prof = melee_core::frameprof::on().then(std::time::Instant::now);
         // a registered override (cosmetics: a skin's portrait / stock icon) is uploaded instead, at its own size
         let ovr = if crate::tex_override::active() {
-            let tl = if pal { tlut_data.as_deref().map(|t| &t[..(d.tluts[o.tlut as usize].num_entries as usize * 2).min(t.len())]) } else { None };
+            let tl = if pal { tlut_data.as_deref().zip(d.tluts.get(o.tlut as usize)).map(|(t, s)| &t[..(s.num_entries as usize * 2).min(t.len())]) } else { None };
             crate::tex_override::lookup(&crate::tex_override::key(fmt, w, h, data, tl))
         } else {
             None
@@ -2250,7 +2250,8 @@ impl Renderer {
             conv_data = if let Some(c) = self.tex_ready.remove(&key) {
                 c // converted ahead (convert_ahead), from the same bytes
             } else if matches!(fmt, GX_TF_C4 | GX_TF_C8 | GX_TF_C14X2) {
-                let t = &d.tluts[o.tlut as usize];
+                // a TLUT slot past the table (a file's texture names one) draws without its texture
+                let t = d.tluts.get(o.tlut as usize)?;
                 texture::convert_texture_palette(fmt, w, h, mips, data, t.format, t.num_entries, t.data.as_deref()?)
             } else {
                 texture::convert_texture(fmt, w, h, mips, data)

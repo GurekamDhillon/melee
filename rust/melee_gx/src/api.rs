@@ -195,6 +195,19 @@ const TEX_IMAGE2_IDS: [u32; 8] = [0x90, 0x91, 0x92, 0x93, 0xB0, 0xB1, 0xB2, 0xB3
 const TEX_IMAGE3_IDS: [u32; 8] = [0x94, 0x95, 0x96, 0x97, 0xB4, 0xB5, 0xB6, 0xB7];
 const TEX_TLUT_IDS: [u32; 8] = [0x98, 0x99, 0x9A, 0x9B, 0xB8, 0xB9, 0xBA, 0xBB];
 const GX2HW_FILT_CONV: [u32; 6] = [0x00, 0x04, 0x01, 0x05, 0x02, 0x06];
+/// `GX2HW_FILT_CONV[min_filt]`; a filter number past GX_LIN_MIP_LIN (a file's LOD descriptor can hold any u32: it
+/// indexed past the table, a stop) is GX_NEAR.
+fn hw_min_filter(min_filt: u32) -> u32 {
+    GX2HW_FILT_CONV.get(min_filt as usize).copied().unwrap_or(0)
+}
+/// A texture map id or TLUT slot past the hardware's from a file (an HSD TObj's `id`) is not loaded; the first 16 are
+/// logged. It indexed the register-id tables (a stop).
+fn bad_slot(what: &str, n: u32) {
+    static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    if SAID.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 16 {
+        eprintln!("gx: {what} {n} does not exist: not loaded");
+    }
+}
 
 const AURORA_LOAD_VIEWPORT_RENDER: u16 = 0x0001;
 const AURORA_LOAD_SCISSOR_RENDER: u16 = 0x0002;
@@ -1956,7 +1969,7 @@ impl Gx {
         let lb = ((32.0f32 * b) as i32 as u32) & 0xFF;
         set_field(&mut o.mode0, 8, 9, lb);
         set_field(&mut o.mode0, 1, 4, (mag_filt == GX_LINEAR) as u32);
-        set_field(&mut o.mode0, 3, 5, GX2HW_FILT_CONV[min_filt as usize]);
+        set_field(&mut o.mode0, 3, 5, hw_min_filter(min_filt));
         set_field(&mut o.mode0, 1, 8, (!edge_lod) as u32);
         o.mode0 &= 0xFFFD_FFFF;
         o.mode0 &= 0xFFFB_FFFF;
@@ -1977,11 +1990,14 @@ impl Gx {
         o.tlut = tlut;
     }
     pub fn init_tex_obj_filter(o: &mut TexObj, min_filt: u32, mag_filt: u32) {
-        set_field(&mut o.mode0, 3, 5, GX2HW_FILT_CONV[min_filt as usize]);
+        set_field(&mut o.mode0, 3, 5, hw_min_filter(min_filt));
         set_field(&mut o.mode0, 1, 4, (mag_filt == GX_LINEAR) as u32);
     }
     pub fn load_tex_obj(&mut self, o: &mut TexObj, id: u32) {
         let i = id as usize;
+        if i >= TEX_MODE0_IDS.len() {
+            return bad_slot("texture map", id);
+        }
         set_field(&mut o.mode0, 8, 24, TEX_MODE0_IDS[i]);
         set_field(&mut o.mode1, 8, 24, TEX_MODE1_IDS[i]);
         set_field(&mut o.image0, 8, 24, TEX_IMAGE0_IDS[i]);
@@ -2028,6 +2044,9 @@ impl Gx {
         set_field(&mut o.load_tlut0, 8, 24, 0x64);
     }
     pub fn load_tlut(&mut self, o: &TlutObj, idx: u32) {
+        if idx as usize >= crate::state::MAX_TLUTS {
+            return bad_slot("TLUT slot", idx);
+        }
         self.flush_texture_state();
         self.write_ras_reg(o.load_tlut0);
         let mut l1 = 0;

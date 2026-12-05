@@ -21,6 +21,7 @@ pub mod blob;
 pub mod early;
 pub mod enet;
 pub mod hash;
+pub mod https;
 #[cfg(feature = "mu-net")]
 pub mod mu_net;
 pub mod net;

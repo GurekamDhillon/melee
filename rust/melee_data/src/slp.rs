@@ -17,6 +17,11 @@ mod gs {
     pub const FROZEN_PS: usize = 0x1A2;
     pub const MINOR_SCENE: usize = 0x1A3;
     pub const MAJOR_SCENE: usize = 0x1A4;
+    /// 3.14.0+: the match id (51 bytes, NUL-padded), the game number and the tiebreaker number (u32 BE each)
+    pub const MATCH_ID: usize = 0x2BE;
+    pub const MATCH_ID_LEN: usize = 51;
+    pub const GAME_NUMBER: usize = 0x2F1;
+    pub const TIEBREAKER: usize = 0x2F5;
 }
 
 /// What one player slot of the Game Info Block says (spec "Game Info Block", index = port - 1).
@@ -181,6 +186,9 @@ pub struct Slp {
     pub post: Vec<Post>,
     /// `true` when the raw element ran off the end of the file (a recording cut short).
     pub truncated: bool,
+    /// 3.14.0+: (match id, game number, tiebreaker number) when the match id is set (online games; the melee://
+    /// replay link's `session=&game=&tb=`).
+    pub match_id: Option<(String, u32, u32)>,
 }
 
 impl Slp {
@@ -272,6 +280,14 @@ pub fn parse(d: &[u8], want_post: bool) -> Result<Slp, String> {
                 s.frozen_ps = ev.get(gs::FROZEN_PS).copied().unwrap_or(0) != 0;
                 s.minor_scene = ev.get(gs::MINOR_SCENE).copied().unwrap_or(0);
                 s.major_scene = ev.get(gs::MAJOR_SCENE).copied().unwrap_or(0);
+                if let (Some(id), Some(g), Some(t)) = (ev.get(gs::MATCH_ID..gs::MATCH_ID + gs::MATCH_ID_LEN), be32(ev, gs::GAME_NUMBER), be32(ev, gs::TIEBREAKER)) {
+                    let n = id.iter().position(|&b| b == 0).unwrap_or(id.len());
+                    if let Ok(m) = std::str::from_utf8(&id[..n]) {
+                        if !m.is_empty() {
+                            s.match_id = Some((m.to_string(), g, t));
+                        }
+                    }
+                }
             }
             0x10 => {
                 // Message Splitter: 0x1 fixed 512-byte block, 0x201 actual size, 0x203 internal command, 0x204 last message

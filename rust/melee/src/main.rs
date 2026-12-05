@@ -44,6 +44,7 @@ mod port_ini;
 mod crash;
 mod hang;
 mod launcher_compat;
+mod links;
 mod lobby_status;
 mod display;
 mod prof;
@@ -638,6 +639,10 @@ fn main_inner() -> ExitCode {
     if args.windows(2).any(|w| w[0] == "--engine" && w[1] == "legacy") {
         eprintln!("melee: --engine legacy was removed with the vs_match model (consolidation step 19); the engine is the only game loop");
         return ExitCode::from(2);
+    }
+    // melee:// links and their named per-verb flags (links.rs, docs/rust-port/notes/melee-links.md)
+    if links::is_cmd(&args) {
+        return links::cli(&args);
     }
     match args.first().map(String::as_str) {
         // The launcher's Settings button (and its standby copy): our settings overlay in a window of its own, editing

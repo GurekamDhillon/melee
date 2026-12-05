@@ -40,6 +40,8 @@ melee_platform = { path = "../melee_platform" }
 melee_net = { path = "../melee_net" }
 # Saves, settings, mods and replays: the .slp / .gdlp player (`golden --slp`).
 melee_data = { path = "../melee_data" }
+# melee:// links: the parser / validator, the single-instance forwarding and the opt-in registration (links.rs)
+melee_links = { path = "../melee_links" }
 # m-ex fighters: the PPC interpreter + GC->native field rewrite for gdmod ftFunction code.
 mex_import = { path = "../../tools/mex-import" }
 winit = "0.30"

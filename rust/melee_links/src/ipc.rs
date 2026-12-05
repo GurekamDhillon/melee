@@ -1,0 +1,454 @@
+//! Single instance: a second copy started with a link forwards it to the running one and exits.
+//!
+//! * Linux / Unix: a Unix socket, `$XDG_RUNTIME_DIR/melee-links.sock`, mode 0600 (the directory itself is the user's
+//!   own, 0700). No `XDG_RUNTIME_DIR` = no forwarding (each copy acts on its own links).
+//! * Windows: a named pipe, `\\.\pipe\melee-links-<user>`, one instance (`FILE_FLAG_FIRST_PIPE_INSTANCE`: a second
+//!   server cannot take it over), remote clients rejected.
+//! * `MELEE_LINK_IPC` overrides the endpoint (a socket path / a pipe name): tests, and two installs side by side.
+//!
+//! The exchange is one line each way: the client writes the link and `\n` (at most [`crate::MAX_LINK`] bytes), the
+//! server answers one line (`ok ...` or `unsupported ...`). The server reads with a timeout and a byte cap, so a
+//! client that never finishes cannot hold it. The running copy parses the link again: nothing is trusted because it
+//! came over the socket.
+use std::io::{self, Read, Write};
+use std::time::Duration;
+
+/// The environment variable that overrides the endpoint.
+pub const ENV: &str = "MELEE_LINK_IPC";
+/// How long either side waits for the other's line.
+pub const TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Where the running copy listens, if anywhere.
+pub fn endpoint() -> Option<String> {
+    if let Some(v) = std::env::var_os(ENV).filter(|v| !v.is_empty()) {
+        return v.into_string().ok();
+    }
+    default_endpoint()
+}
+
+#[cfg(unix)]
+fn default_endpoint() -> Option<String> {
+    let d = std::env::var_os("XDG_RUNTIME_DIR")?;
+    let d = std::path::PathBuf::from(d);
+    d.is_absolute().then(|| d.join("melee-links.sock").to_string_lossy().into_owned())
+}
+
+#[cfg(windows)]
+fn default_endpoint() -> Option<String> {
+    let user: String = std::env::var("USERNAME").unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(64).collect();
+    Some(format!(r"\\.\pipe\melee-links-{}", if user.is_empty() { "user" } else { &user }))
+}
+
+#[cfg(not(any(unix, windows)))]
+fn default_endpoint() -> Option<String> {
+    None
+}
+
+/// What forwarding did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Sent {
+    /// A running copy took the link and answered this line.
+    Reply(String),
+    /// No copy is listening: act on the link here.
+    NoServer,
+}
+
+/// Read one line (without the `\n`), at most `cap` bytes; `None` on an over-long or non-UTF-8 line.
+fn read_line(r: &mut dyn Read, cap: usize) -> io::Result<Option<String>> {
+    let mut buf = Vec::with_capacity(256);
+    let mut b = [0u8; 512];
+    loop {
+        let n = match r.read(&mut b) {
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&b[..n]);
+        if let Some(p) = buf.iter().position(|&c| c == b'\n') {
+            buf.truncate(p);
+            break;
+        }
+        if buf.len() > cap {
+            return Ok(None);
+        }
+    }
+    if buf.last() == Some(&b'\r') {
+        buf.pop();
+    }
+    if buf.len() > cap {
+        return Ok(None);
+    }
+    Ok(String::from_utf8(buf).ok())
+}
+
+/// One request on an accepted connection: read the link, answer `handler`'s line. An empty request (a probe) gets no
+/// answer.
+fn answer(s: &mut (impl Read + Write), handler: &mut dyn FnMut(&str) -> String) -> io::Result<()> {
+    let reply = match read_line(s, crate::MAX_LINK)? {
+        Some(l) if l.is_empty() => return Ok(()),
+        Some(l) => handler(&l),
+        None => "unsupported link: too long or not UTF-8".to_string(),
+    };
+    let reply: String = reply.chars().filter(|c| !c.is_control()).take(200).collect();
+    s.write_all(reply.as_bytes())?;
+    s.write_all(b"\n")?;
+    s.flush()
+}
+
+/// Forward `link` to the running copy at [`endpoint`].
+pub fn forward(link: &str) -> io::Result<Sent> {
+    match endpoint() {
+        Some(e) => forward_to(&e, link),
+        None => Ok(Sent::NoServer),
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Unix
+
+#[cfg(unix)]
+mod imp {
+    use super::*;
+    use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+    use std::os::unix::net::{UnixListener, UnixStream};
+
+    pub fn forward_to(ep: &str, link: &str) -> io::Result<Sent> {
+        let mut s = match UnixStream::connect(ep) {
+            Ok(s) => s,
+            // nothing there, or a stale socket of a copy that is gone
+            Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused) => return Ok(Sent::NoServer),
+            Err(e) => return Err(e),
+        };
+        s.set_read_timeout(Some(TIMEOUT))?;
+        s.set_write_timeout(Some(TIMEOUT))?;
+        s.write_all(link.as_bytes())?;
+        s.write_all(b"\n")?;
+        let reply = read_line(&mut s, 512)?.unwrap_or_default();
+        Ok(Sent::Reply(reply))
+    }
+
+    /// A bound endpoint, or the news that another copy holds it.
+    pub enum Bound {
+        Listening(Server),
+        /// A running copy answers there.
+        Busy,
+    }
+
+    pub struct Server {
+        l: UnixListener,
+        path: String,
+    }
+
+    pub fn bind(ep: &str) -> io::Result<Bound> {
+        let l = match UnixListener::bind(ep) {
+            Ok(l) => l,
+            Err(e) if e.kind() == io::ErrorKind::AddrInUse => {
+                if UnixStream::connect(ep).is_ok() {
+                    return Ok(Bound::Busy);
+                }
+                // stale: remove it only when it is a socket (never some other file the override names)
+                let m = std::fs::symlink_metadata(ep)?;
+                if !m.file_type().is_socket() {
+                    return Err(io::Error::new(io::ErrorKind::AlreadyExists, "the link endpoint is not a socket"));
+                }
+                std::fs::remove_file(ep)?;
+                UnixListener::bind(ep)?
+            }
+            Err(e) => return Err(e),
+        };
+        std::fs::set_permissions(ep, std::fs::Permissions::from_mode(0o600))?;
+        Ok(Bound::Listening(Server { l, path: ep.to_string() }))
+    }
+
+    impl Server {
+        /// Answer connections one at a time, forever (or until accept fails).
+        pub fn serve(&self, mut handler: impl FnMut(&str) -> String) -> io::Error {
+            loop {
+                match self.l.accept() {
+                    Ok((mut s, _)) => {
+                        let _ = s.set_read_timeout(Some(TIMEOUT));
+                        let _ = s.set_write_timeout(Some(TIMEOUT));
+                        let _ = answer(&mut s, &mut handler);
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                    Err(e) => return e,
+                }
+            }
+        }
+        pub fn path(&self) -> &str {
+            &self.path
+        }
+    }
+
+    impl Drop for Server {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Windows (written for the desktop to test; not built on Linux)
+
+#[cfg(windows)]
+mod imp {
+    use super::*;
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::{FlushFileBuffers, ReadFile, WriteFile, FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX};
+    use windows_sys::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, WaitNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT};
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain([0]).collect()
+    }
+
+    pub fn forward_to(ep: &str, link: &str) -> io::Result<Sent> {
+        let open = || std::fs::OpenOptions::new().read(true).write(true).custom_flags(0).open(ep);
+        let mut f = match open() {
+            Ok(f) => f,
+            Err(e) if e.raw_os_error() == Some(ERROR_FILE_NOT_FOUND as i32) => return Ok(Sent::NoServer),
+            Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) => {
+                // the one instance is serving another client: wait for it once
+                let w = wide(ep);
+                if unsafe { WaitNamedPipeW(w.as_ptr(), TIMEOUT.as_millis() as u32) } == 0 {
+                    return Err(io::Error::new(io::ErrorKind::TimedOut, "the running copy is busy"));
+                }
+                open()?
+            }
+            Err(e) => return Err(e),
+        };
+        f.write_all(link.as_bytes())?;
+        f.write_all(b"\n")?;
+        let reply = read_line(&mut f, 512)?.unwrap_or_default();
+        Ok(Sent::Reply(reply))
+    }
+
+    pub enum Bound {
+        Listening(Server),
+        Busy,
+    }
+
+    pub struct Server {
+        h: HANDLE,
+        name: String,
+    }
+
+    // SAFETY: the handle is used by one thread at a time (serve takes &self from the listener thread only).
+    unsafe impl Send for Server {}
+
+    pub fn bind(ep: &str) -> io::Result<Bound> {
+        let w = wide(ep);
+        let h = unsafe {
+            CreateNamedPipeW(
+                w.as_ptr(),
+                PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                1,
+                4096,
+                4096,
+                0,
+                std::ptr::null(),
+            )
+        };
+        if h == INVALID_HANDLE_VALUE {
+            let e = unsafe { GetLastError() };
+            // the first instance exists: another copy is serving
+            if e == ERROR_ACCESS_DENIED || e == ERROR_PIPE_BUSY {
+                return Ok(Bound::Busy);
+            }
+            return Err(io::Error::from_raw_os_error(e as i32));
+        }
+        Ok(Bound::Listening(Server { h, name: ep.to_string() }))
+    }
+
+    /// The pipe handle as Read + Write for one connection.
+    struct Conn(HANDLE);
+    impl Read for Conn {
+        fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+            let mut n = 0u32;
+            if unsafe { ReadFile(self.0, b.as_mut_ptr(), b.len().min(u32::MAX as usize) as u32, &mut n, std::ptr::null_mut()) } == 0 {
+                let e = unsafe { GetLastError() };
+                // ERROR_BROKEN_PIPE (109): the client closed its end
+                if e == 109 {
+                    return Ok(0);
+                }
+                return Err(io::Error::from_raw_os_error(e as i32));
+            }
+            Ok(n as usize)
+        }
+    }
+    impl Write for Conn {
+        fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+            let mut n = 0u32;
+            if unsafe { WriteFile(self.0, b.as_ptr(), b.len().min(u32::MAX as usize) as u32, &mut n, std::ptr::null_mut()) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(n as usize)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            unsafe { FlushFileBuffers(self.0) };
+            Ok(())
+        }
+    }
+
+    impl Server {
+        /// Answer clients one at a time on the one pipe instance, forever. (A client that connects and never writes
+        /// holds the pipe: the next client's WaitNamedPipe times out after [`TIMEOUT`]; a read timeout needs
+        /// overlapped I/O, left for later.)
+        pub fn serve(&self, mut handler: impl FnMut(&str) -> String) -> io::Error {
+            loop {
+                let ok = unsafe { ConnectNamedPipe(self.h, std::ptr::null_mut()) } != 0 || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED;
+                if ok {
+                    let _ = answer(&mut Conn(self.h), &mut handler);
+                }
+                unsafe { DisconnectNamedPipe(self.h) };
+                if !ok {
+                    return io::Error::last_os_error();
+                }
+            }
+        }
+        pub fn path(&self) -> &str {
+            &self.name
+        }
+    }
+
+    impl Drop for Server {
+        fn drop(&mut self) {
+            unsafe { CloseHandle(self.h) };
+        }
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+mod imp {
+    use super::*;
+    pub fn forward_to(_ep: &str, _link: &str) -> io::Result<Sent> {
+        Ok(Sent::NoServer)
+    }
+    pub enum Bound {
+        Listening(Server),
+        Busy,
+    }
+    pub struct Server;
+    pub fn bind(_ep: &str) -> io::Result<Bound> {
+        Err(io::Error::new(io::ErrorKind::Unsupported, "no link forwarding on this platform"))
+    }
+    impl Server {
+        pub fn serve(&self, _handler: impl FnMut(&str) -> String) -> io::Error {
+            io::Error::new(io::ErrorKind::Unsupported, "no link forwarding on this platform")
+        }
+        pub fn path(&self) -> &str {
+            ""
+        }
+    }
+}
+
+pub use imp::{bind, forward_to, Bound, Server};
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn tmp(name: &str) -> String {
+        let d = std::env::temp_dir().join(format!("melee-links-ipc-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d.join("l.sock").to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn forward_roundtrip_mode_and_stale_socket() {
+        let ep = tmp("rt");
+        assert_eq!(forward_to(&ep, "melee://v1/recap/a").unwrap(), Sent::NoServer, "nothing listening");
+        let Bound::Listening(srv) = bind(&ep).unwrap() else { panic!("busy") };
+        let mode = std::fs::metadata(&ep).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert!(matches!(bind(&ep).unwrap(), Bound::Busy), "a live server keeps the endpoint");
+        let (tx, rx) = std::sync::mpsc::channel();
+        let t = std::thread::spawn(move || {
+            srv.serve(|l| {
+                tx.send(l.to_string()).unwrap();
+                format!("ok {l}\nINJECTED")
+            });
+        });
+        // the probe in bind() connected and sent nothing: it got no reply and reached no handler
+        assert_eq!(forward_to(&ep, "melee://v1/recap/abc").unwrap(), Sent::Reply("ok melee://v1/recap/abcINJECTED".into()), "a reply is one line");
+        assert_eq!(rx.recv().unwrap(), "melee://v1/recap/abc");
+        // an over-long request is refused without reaching the handler
+        let long = "a".repeat(crate::MAX_LINK + 10);
+        let Sent::Reply(r) = forward_to(&ep, &long).unwrap() else { panic!() };
+        assert!(r.starts_with("unsupported"), "{r}");
+        assert!(rx.try_recv().is_err());
+        drop(t); // the thread serves until the process ends
+        // a stale socket file (no listener) is replaced
+        let ep2 = tmp("stale");
+        {
+            let l = std::os::unix::net::UnixListener::bind(&ep2).unwrap();
+            drop(l); // the file stays, nobody listens
+        }
+        assert!(std::path::Path::new(&ep2).exists());
+        assert_eq!(forward_to(&ep2, "x").unwrap(), Sent::NoServer);
+        assert!(matches!(bind(&ep2).unwrap(), Bound::Listening(_)));
+        // a regular file at the endpoint is never removed
+        let ep3 = tmp("file");
+        std::fs::write(&ep3, "keep").unwrap();
+        assert!(bind(&ep3).is_err());
+        assert_eq!(std::fs::read_to_string(&ep3).unwrap(), "keep");
+    }
+
+    /// Two processes: this test binary runs again as the second copy (MELEE_LINKS_TEST_CHILD), forwards its link to
+    /// the first over the socket, and exits with the reply's verdict; with nobody listening it reports NoServer.
+    #[test]
+    fn second_process_forwards_and_exits() {
+        if let Ok(link) = std::env::var("MELEE_LINKS_TEST_CHILD") {
+            let code = match forward(&link) {
+                Ok(Sent::Reply(r)) if r.starts_with("ok") => 0,
+                Ok(Sent::Reply(_)) => 3,
+                Ok(Sent::NoServer) => 4,
+                Err(_) => 5,
+            };
+            std::process::exit(code);
+        }
+        let ep = tmp("two");
+        let child = |link: &str| {
+            let t = std::time::Instant::now();
+            let st = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "ipc::tests::second_process_forwards_and_exits", "--nocapture", "--test-threads=1"])
+                .env("MELEE_LINKS_TEST_CHILD", link)
+                .env(ENV, &ep)
+                .status()
+                .unwrap();
+            (st.code(), t.elapsed())
+        };
+        assert_eq!(child("melee://v1/recap/a").0, Some(4), "no running copy: the second acts itself");
+        let Bound::Listening(srv) = bind(&ep).unwrap() else { panic!("busy") };
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut rl = crate::RateLimit::default();
+            srv.serve(|l| {
+                if !rl.allow(std::time::Instant::now()) {
+                    return "busy".into();
+                }
+                match crate::parse(l) {
+                    Ok(link) => {
+                        tx.send(link.to_uri()).unwrap();
+                        format!("ok {}", link.verb())
+                    }
+                    Err(e) => e.to_string(),
+                }
+            });
+        });
+        let (code, took) = child("melee://v1/spectate?code=abcd-123");
+        assert_eq!(code, Some(0));
+        assert!(took < TIMEOUT * 2, "the second copy exits at once ({took:?})");
+        assert_eq!(rx.recv_timeout(TIMEOUT).unwrap(), "melee://v1/spectate?code=ABCD-123");
+        assert_eq!(child("melee://v1/recap/b").0, Some(3), "within the second: refused by the rate limit");
+        std::thread::sleep(crate::RateLimit::PERIOD);
+        assert_eq!(child("melee://v1/recap/..").0, Some(3), "the running copy re-validates");
+        assert!(rx.try_recv().is_err());
+    }
+}

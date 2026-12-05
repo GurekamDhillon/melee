@@ -1,0 +1,15 @@
+[package]
+name = "melee_links"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The melee:// link standard v1 (docs/rust-port/notes/melee-links.md): parser and validator into a typed enum, the single-instance forwarding (Unix socket / named pipe) and the opt-in OS registration"
+
+# No dependencies on Linux: the parser is plain std, so it can be fuzzed and reviewed on its own.
+[target.'cfg(windows)'.dependencies]
+# ipc.rs (named pipe) and register.rs (HKCU\Software\Classes\melee): the version melee and melee_data use
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Registry"] }
+
+[lints]
+workspace = true

@@ -87,6 +87,8 @@ struct SlpPlay {
     live: Option<Live>,
     /// `--max-frames N`: stop after N engine ticks (benchmarks; the window closes at once).
     max_frames: Option<u64>,
+    /// `--replay-end F` (a melee:// link's `end=`): pause once at match frame F (engine tick F + 124)
+    end_pause: Option<u64>,
     /// The present check (as retail_flow's PresentCheck, logged at exit): presents with a new frame, presents that
     /// showed the previous one again, (unused), new frames under 40 draws. Ticks never shown = ticks - fresh frames.
     pcheck: [u64; 4],
@@ -228,6 +230,12 @@ impl Game for SlpPlay {
             self.ctl.apply_camera();
             for _ in 0..self.ctl.steps() {
                 if !self.step() {
+                    break;
+                }
+                if self.end_pause.is_some_and(|n| self.e.frames as u64 >= n) {
+                    log(&format!("--replay-end: paused at engine tick {}", self.e.frames));
+                    self.end_pause = None;
+                    self.ctl.paused = true;
                     break;
                 }
                 if self.max_frames.is_some_and(|n| self.e.frames as u64 >= n) {
@@ -432,6 +440,7 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
         failed: None,
         live,
         max_frames: get("--max-frames").and_then(|v| v.parse().ok()),
+        end_pause: get("--replay-end").and_then(|v| v.parse::<u64>().ok()).map(|f| f + 124),
         pcheck: [0; 4],
     };
     let title = std::env::var("MELEE_WINDOW_TITLE").unwrap_or_else(|_| format!("{} replay", crate::play::window_title(None)));

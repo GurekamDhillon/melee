@@ -70,6 +70,8 @@ const ARM_FRAMES: u32 = 1;
 
 #[path = "browser.rs"]
 mod browser;
+#[path = "link_host.rs"]
+mod link_host;
 
 fn log(msg: &str) {
     eprintln!("play: {msg}");
@@ -250,6 +252,8 @@ impl WaitScreen {
 pub struct RetailPlay {
     /// The online match's wait screen (host state, see [`WaitScreen`]).
     wait: WaitScreen,
+    /// melee:// links: the confirmation, a search / download in flight (link_host.rs; host state)
+    links: link_host::Host,
     /// MELEE_SHOT_WAITSCREEN's state: 0 none yet, 1 the cover shot, 2 the first frame's
     wait_shot: u8,
     /// The practice aids (crate::practice), all off by default.
@@ -391,7 +395,7 @@ impl RetailPlay {
             crate::settings_overlay::prefetch_devices(); // off the match's first tick (the overlay is built there)
         }
         RetailPlay {
-            iso, mods_dir, presets, e: None, frame: None, packed: None, presenter: None, frame_aspect: 4.0 / 3.0, headless, tick_no: 0, handed_tick: 0, pcheck: PresentCheck::default(), wait: WaitScreen::default(), wait_shot: 0, age: 0, menu_at: None, cur: (0xFF, 0xFF), scene_no: 0,
+            iso, mods_dir, presets, e: None, frame: None, packed: None, presenter: None, frame_aspect: 4.0 / 3.0, headless, tick_no: 0, handed_tick: 0, pcheck: PresentCheck::default(), wait: WaitScreen::default(), links: Default::default(), wait_shot: 0, age: 0, menu_at: None, cur: (0xFF, 0xFF), scene_no: 0,
             matches: 0, quit_after, max_frames, shot_dir,
             shot_ages: if shot_ages.is_empty() { vec![90] } else { shot_ages },
             shot_pending: None, scene_tick: false, sss_hover_logged: -1, quit: false, failed: None, interp: false, skip_intro: false, audio_on: false, audio: None,
@@ -1021,6 +1025,8 @@ impl RetailPlay {
         // UI's synced signals wait for the next tick that runs (melee_modes envoy::LAB_HELD)
         let lab_hold = self.net.is_none() && self.sync.is_none() && self.feed.is_none() && gameplay && !unsafe { melee_modes::tu::envoy::lab_tick_runs(self.tick_no as u64) };
         unsafe { melee_modes::tu::envoy::LAB_HELD = lab_hold };
+        // melee:// links (link_host.rs): an open confirmation takes the pads before the overlay and the game see them
+        self.link_input(pads, &live_pads, &mut four);
         let overlay_keys = self.settings_input(pads, &live_pads, &mut four);
         if let Some(u) = self.ui.as_mut() {
             u.set_native_modal(self.settings.as_ref().is_some_and(|o| o.open));
@@ -1804,6 +1810,8 @@ impl RetailPlay {
         let wait = if matches!(self.cur.1, 2 | 3) { self.net.as_ref().and_then(|n| n.start_wait()) } else { None };
         let had = self.wait.shown;
         self.wait.apply(&mut p.renderer, WaitScreen::text(wait), ui_set);
+        // a melee:// link's confirmation / status line over everything (nothing while neither is up)
+        self.links.draw(&mut p.renderer, ui_set || self.wait.shown);
         if had && !self.wait.shown {
             log(&format!("wait screen: off at tick {} (the peer's first input in)", self.tick_no));
         }

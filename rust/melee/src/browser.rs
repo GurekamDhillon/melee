@@ -294,7 +294,7 @@ impl RetailPlay {
         self.ui.as_mut().unwrap().set_list(mui::LIST_SKINS, v);
     }
 
-    fn browser_offline(&self) -> bool {
+    pub(super) fn browser_offline(&self) -> bool {
         // not `rollback_mode`: a loaded Lab mod turns that on too (the snapshot allocator), and the LAB is launched from
         // here; a replay / spectate run has a feed or a spectate client
         self.net.is_none() && self.sync.is_none() && self.feed.is_none() && self.spec_client.is_none()
@@ -924,7 +924,7 @@ impl RetailPlay {
         self.relaunch(&[], None, true, "the main menu");
     }
 
-    fn relaunch(&mut self, extra: &[String], scene: Option<&str>, to_menu: bool, what: &str) -> Option<std::process::Child> {
+    pub(super) fn relaunch(&mut self, extra: &[String], scene: Option<&str>, to_menu: bool, what: &str) -> Option<std::process::Child> {
         if melee_platform::yougame::refuse_child(&format!("relaunch for {what}")) {
             self.ui_status(1, "not available in the YouGame app");
             return None;

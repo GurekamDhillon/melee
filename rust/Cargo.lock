@@ -1404,6 +1404,7 @@ dependencies = [
  "melee_gx",
  "melee_items",
  "melee_link",
+ "melee_links",
  "melee_modes",
  "melee_modhost",
  "melee_net",
@@ -1688,6 +1689,13 @@ dependencies = [
  "melee_items",
  "melee_link_abi",
  "melee_types",
+]
+
+[[package]]
+name = "melee_links"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

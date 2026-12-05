@@ -10,19 +10,68 @@ use melee_gx::state::GxState;
 use std::sync::Arc;
 use winit::window::Window;
 
+/// The swapchain acquire thread (acquire.rs): one `get_current_texture` per request, reconfiguring after a Lost /
+/// Outdated surface as the present used to; an acquire of 50 ms or more is reported as slow.
+fn acquirer(surface: Arc<wgpu::Surface<'static>>, device: wgpu::Device, config: Arc<std::sync::Mutex<wgpu::SurfaceConfiguration>>) -> crate::acquire::Acquirer<wgpu::SurfaceTexture> {
+    use crate::acquire::Acquired;
+    // MELEE_TEST_ACQUIRE_STALL=N:MS (tests only): from the Nth acquire on, every acquire waits MS and fails with a
+    // Timeout, as on the Dec 5 laptop once its iGPU hung (1.05 s each)
+    let stall = std::env::var("MELEE_TEST_ACQUIRE_STALL").ok().and_then(|v| {
+        let (n, ms) = v.split_once(':')?;
+        Some((n.trim().parse::<u64>().ok()?, std::time::Duration::from_millis(ms.trim().parse().ok()?)))
+    });
+    if let Some((n, ms)) = stall {
+        crate::plog!("gw: video: MELEE_TEST_ACQUIRE_STALL: acquires from #{n} on wait {} ms and time out", ms.as_millis());
+    }
+    let mut count = 0u64;
+    crate::acquire::Acquirer::new(move || {
+        let ta = std::time::Instant::now();
+        count += 1;
+        if let Some((n, ms)) = stall.filter(|s| count >= s.0) {
+            std::thread::sleep(ms);
+            return Acquired { image: None, took: ta.elapsed(), issue: Some(format!("Timeout (MELEE_TEST_ACQUIRE_STALL from #{n})")) };
+        }
+        let (image, issue) = match surface.get_current_texture() {
+            Ok(t) => (Some(t), None),
+            Err(e @ (wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated)) => {
+                surface.configure(&device, &config.lock().unwrap());
+                match surface.get_current_texture() {
+                    Ok(t) => (Some(t), Some(format!("{e:?} (reconfigured)"))),
+                    Err(e2) => (None, Some(format!("{e:?} then {e2:?}"))),
+                }
+            }
+            Err(e) => (None, Some(format!("{e:?}"))),
+        };
+        let took = ta.elapsed();
+        let issue = issue.or_else(|| (took >= std::time::Duration::from_millis(50)).then(|| "slow".to_string()));
+        Acquired { image, took, issue }
+    })
+}
+
 /// EFB size (GXNtsc480*: fbWidth x efbHeight).
 pub const EFB_WIDTH: u32 = 640;
 pub const EFB_HEIGHT: u32 = 480;
 
 pub struct Presenter {
     pub renderer: Renderer,
-    surface: wgpu::Surface<'static>,
+    surface: Arc<wgpu::Surface<'static>>,
     config: wgpu::SurfaceConfiguration,
+    /// The swapchain images, acquired on a helper thread (acquire.rs: a stalled swapchain never holds the tick), and
+    /// the configuration that thread reconfigures with after a Lost / Outdated acquire.
+    acq: crate::acquire::Acquirer<wgpu::SurfaceTexture>,
+    acq_config: Arc<std::sync::Mutex<wgpu::SurfaceConfiguration>>,
+    /// The image this present draws to, taken before any GPU work: wgpu-core holds the device's fence lock for the
+    /// whole acquire (up to 1 s), and a submit needs that lock, so nothing is submitted while an acquire is out.
+    held: Option<wgpu::SurfaceTexture>,
+    /// A resize / vsync switch came while an acquire was out: configure once it answers (see `reconfigure`).
+    reconfig_pending: bool,
     /// Frames presented / swapchain images that could not be acquired (skipped).
     pub presented: u64,
     pub skipped: u64,
     /// Acquires that failed or took 50 ms or more, and the last one's description.
     acquire_issues: u64,
+    /// The acquire thread's stall count at the last stall logged.
+    stalls_noted: u64,
     last_acquire: String,
     /// The internal scale follows the window (no `MELEE_RENDER_SCALE`).
     auto_scale: bool,
@@ -91,6 +140,14 @@ const SPLIT_BELOW_MS: f32 = 2.5;
 
 impl Drop for Presenter {
     fn drop(&mut self) {
+        if self.renderer.gpu_fault().is_some() {
+            self.acq.abandon(); // an image of a lost device must not be dropped (wgpu fatal error)
+            std::mem::forget(self.held.take());
+        }
+        // the acquire thread's share of the surface is released here, on this thread, while the window still exists;
+        // every image goes back before the surface itself
+        self.acq.shutdown();
+        drop(self.held.take());
         if std::env::var_os("MELEE_SHOW_FPS").is_none() {
             return;
         }
@@ -139,7 +196,7 @@ impl Presenter {
         let m = present_mode(on, &self.modes);
         if m != self.config.present_mode {
             self.config.present_mode = m;
-            self.surface.configure(&self.renderer.device, &self.config);
+            self.reconfigure();
             crate::plog!("gw: video: present mode {m:?} (live)");
         }
     }
@@ -158,7 +215,7 @@ impl Presenter {
     pub fn new(window: Arc<Window>) -> Result<Self, String> {
         let instance = Renderer::instance();
         let size = window.inner_size();
-        let surface = instance.create_surface(window).map_err(|e| format!("create_surface: {e}"))?;
+        let surface = Arc::new(instance.create_surface(window).map_err(|e| format!("create_surface: {e}"))?);
         let mut renderer = Renderer::with_instance(&instance, Some(&surface), EFB_WIDTH, EFB_HEIGHT)?;
         // Render the 3D scene at the window's resolution (the EFB's 4:3 coordinates scaled), not at 640x480 upscaled.
         let auto_scale = Renderer::env_scale().is_none();
@@ -205,7 +262,9 @@ impl Presenter {
             melee_core::frameprof::info("gpu", &format!("{} ({:?}, driver {})", ai.name, ai.backend, ai.driver_info));
             melee_core::frameprof::info("swapchain", &format!("present mode {:?}, frame latency {}, {}x{}, render scale {}, MSAA {}x", config.present_mode, config.desired_maximum_frame_latency, config.width, config.height, renderer.scale, renderer.samples));
         }
-        Ok(Self { renderer, surface, config, auto_scale, aspect: 4.0 / 3.0, presented: 0, skipped: 0, acquire_issues: 0, last_acquire: String::new(), prev: None, cur: None, prepared: false, blended: false, pending: None, pending_fx: None, pending_cut: false, arrive_gap: 1, solver: melee_gx::interp::Solver::with_mode(std::env::var("MELEE_INTERP_MODE").ok().and_then(|v| melee_gx::interp::Mode::parse(&v)).unwrap_or_default()), true_wide: std::env::var("MELEE_WIDESCREEN_MODE").map_or(true, |v| v != "camera") && std::env::var("MELEE_WIDESCREEN").is_ok_and(|v| v == "1"), times: Default::default(), hud: None, interp_us: Default::default(), interp_total: Default::default(), force_phase: None, shot: false, last: [0; 3], last_fresh: false, adopt_us: 0, drop_us: 0, offthread_drop: None, dropper: None, modes: caps.present_modes.clone(), last_present: None, interval_ms: 16.7, split: std::env::var("MELEE_PRESENT_SPLIT").map_or(true, |v| !matches!(v.trim(), "0" | "off" | "false" | "no")), deferred: 0, fresh: 0, undrawn: false })
+        let acq_config = Arc::new(std::sync::Mutex::new(config.clone()));
+        let acq = acquirer(surface.clone(), renderer.device.clone(), acq_config.clone());
+        Ok(Self { renderer, surface, config, acq, acq_config, held: None, reconfig_pending: false, auto_scale, aspect: 4.0 / 3.0, presented: 0, skipped: 0, acquire_issues: 0, stalls_noted: 0, last_acquire: String::new(), prev: None, cur: None, prepared: false, blended: false, pending: None, pending_fx: None, pending_cut: false, arrive_gap: 1, solver: melee_gx::interp::Solver::with_mode(std::env::var("MELEE_INTERP_MODE").ok().and_then(|v| melee_gx::interp::Mode::parse(&v)).unwrap_or_default()), true_wide: std::env::var("MELEE_WIDESCREEN_MODE").map_or(true, |v| v != "camera") && std::env::var("MELEE_WIDESCREEN").is_ok_and(|v| v == "1"), times: Default::default(), hud: None, interp_us: Default::default(), interp_total: Default::default(), force_phase: None, shot: false, last: [0; 3], last_fresh: false, adopt_us: 0, drop_us: 0, offthread_drop: None, dropper: None, modes: caps.present_modes.clone(), last_present: None, interval_ms: 16.7, split: std::env::var("MELEE_PRESENT_SPLIT").map_or(true, |v| !matches!(v.trim(), "0" | "off" | "false" | "no")), deferred: 0, fresh: 0, undrawn: false })
     }
 
     pub fn format(&self) -> wgpu::TextureFormat {
@@ -218,7 +277,7 @@ impl Presenter {
         }
         self.config.width = width;
         self.config.height = height;
-        self.surface.configure(&self.renderer.device, &self.config);
+        self.reconfigure();
         if self.auto_scale {
             self.renderer.set_scale(Renderer::scale_for_window_aspect(width, height, self.aspect));
             self.blended = true; // the targets were recreated: re-render the current frame
@@ -247,6 +306,9 @@ impl Presenter {
 
     /// Render `frame` (if the game finished one) into the EFB, then present the EFB.
     pub fn present(&mut self, state: &GxState, frame: Option<&[DrawCmd]>) {
+        if !self.acquire_ready() {
+            return; // the swapchain has no image yet: the frame is not drawn (the ticks go on)
+        }
         if let Some(draws) = frame {
             self.renderer.render_frame(state, draws);
             self.prepared = false;
@@ -374,6 +436,11 @@ impl Presenter {
             self.adopt_us = ta.elapsed().as_micros() as u32;
             self.fresh += 1;
         }
+        if !self.acquire_ready() {
+            // the swapchain has no image yet: the adopted frame is drawn at the next present that has one
+            self.undrawn |= self.cur.is_some();
+            return;
+        }
         if defer {
             self.deferred += 1;
             self.undrawn = true;
@@ -480,6 +547,9 @@ impl Presenter {
         if !draws.iter().any(|d| d.copy.is_some()) {
             return;
         }
+        if self.acq.out() {
+            return; // an acquire holds wgpu's fence lock: a submit now would wait for it (copies of a stalled frame are lost)
+        }
         if let Some(p) = packed {
             self.renderer.set_packed(p);
         }
@@ -514,46 +584,101 @@ impl Presenter {
         s
     }
 
-    fn swap_present(&mut self) {
-        let za = melee_core::tracy::zone("acquire (get_current_texture)");
-        let prof = melee_core::frameprof::on().then(std::time::Instant::now);
-        let ta = std::time::Instant::now();
-        let tex = match self.surface.get_current_texture() {
-            Ok(t) => t,
-            Err(e @ (wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated)) => {
-                self.note_acquire(&format!("{e:?}"), ta.elapsed(), "reconfigured");
-                self.surface.configure(&self.renderer.device, &self.config);
-                match self.surface.get_current_texture() {
-                    Ok(t) => t,
-                    Err(e2) => {
-                        self.skipped += 1;
-                        self.note_acquire(&format!("{e:?} then {e2:?}"), ta.elapsed(), "frame skipped");
-                        return;
-                    }
+    /// Configure the swapchain with `self.config` (resize, vsync switch). A configure needs every image back, so with an
+    /// acquire out it waits for the next present that finds none out (waiting here held the main thread for the rest
+    /// of a stalled acquire: an 876 ms gap when a window was moved during a stall).
+    fn reconfigure(&mut self) {
+        if self.acq.out() {
+            self.reconfig_pending = true;
+            return;
+        }
+        self.apply_config();
+    }
+
+    fn apply_config(&mut self) {
+        self.reconfig_pending = false;
+        if let Some(t) = self.held.take() {
+            if self.renderer.gpu_fault().is_some() {
+                std::mem::forget(t);
+            }
+        }
+        *self.acq_config.lock().unwrap() = self.config.clone();
+        self.surface.configure(&self.renderer.device, &self.config);
+    }
+
+    /// Have this present's swapchain image in hand before any GPU work (see `held`): an answer that is in, or a wait
+    /// of at most acquire::WAIT for it. False: no image (failed, or not answered in time): skip this present.
+    fn acquire_ready(&mut self) -> bool {
+        if self.renderer.gpu_fault().is_some() {
+            self.acq.abandon(); // the caller stops on `gpu_fault`; presenting on a lost device is a wgpu fatal error
+            std::mem::forget(self.held.take());
+            return false;
+        }
+        if self.reconfig_pending {
+            if self.acq.out() {
+                // the image that answers is returned unused, then the swapchain is reconfigured; this present is skipped
+                match self.acq.take() {
+                    crate::acquire::Take::Pending { .. } => return false,
+                    crate::acquire::Take::Image(t, ..) => drop(t),
+                    crate::acquire::Take::Failed(..) => {}
                 }
             }
-            Err(e) => {
-                self.skipped += 1;
-                self.note_acquire(&format!("{e:?}"), ta.elapsed(), "frame skipped");
-                return;
-            }
-        };
-        let acq = ta.elapsed();
-        if acq >= std::time::Duration::from_millis(50) {
-            self.note_acquire("slow", acq, "presented");
+            self.apply_config();
+            return false;
         }
-        drop(za);
-        let _zp = melee_core::tracy::zone("present (blit + overlay + submit + present)");
-        let acquired = prof.map(|t| {
+        if self.held.is_some() {
+            return true;
+        }
+        let _za = melee_core::tracy::zone("acquire (get_current_texture)");
+        let prof = melee_core::frameprof::on().then(std::time::Instant::now);
+        let got = self.acq.take();
+        if let Some(t) = prof {
             melee_core::frameprof::add(melee_core::frameprof::C::AcquireNs, t.elapsed().as_nanos() as u64);
-            std::time::Instant::now()
-        });
+        }
+        match got {
+            crate::acquire::Take::Image(t, issue, took) => {
+                if let Some(what) = issue {
+                    self.note_acquire(&what, took, "presented");
+                }
+                self.held = Some(t);
+                true
+            }
+            crate::acquire::Take::Failed(what, took) => {
+                self.skipped += 1;
+                self.note_acquire(&what, took, "frame skipped");
+                false
+            }
+            crate::acquire::Take::Pending { out_for, stalled } => {
+                self.skipped += 1;
+                // once per stall (the first present that finds the acquire out past acquire::STALL)
+                if stalled && self.acq.stalls != self.stalls_noted {
+                    self.stalls_noted = self.acq.stalls;
+                    self.note_acquire("still out", out_for, "frames skipped until it answers; ticks keep running");
+                }
+                false
+            }
+        }
+    }
+
+    fn swap_present(&mut self) {
+        let Some(tex) = self.held.take() else {
+            return; // `acquire_ready` said no (the callers check it before drawing)
+        };
+        let _zp = melee_core::tracy::zone("present (blit + overlay + submit + present)");
+        let acquired = melee_core::frameprof::on().then(std::time::Instant::now);
         let view = tex.texture.create_view(&Default::default());
         let mut hud = self.hud.as_ref().map_or(Vec::new(), |l| crate::overlay::layout(l, self.config.width, self.config.height));
         if melee_core::frameprof::overlay_on() {
             crate::overlay::profile_readout(&mut hud, self.config.width, self.config.height);
         }
         self.renderer.blit_overlay_to(&view, self.config.format, self.config.width, self.config.height, &hud);
+        if self.renderer.gpu_fault().is_some() {
+            // the device was lost during this present (the Dec 5 ladder run panicked in Surface::present here)
+            drop(view);
+            std::mem::forget(tex);
+            self.acq.abandon();
+            return;
+        }
         tex.present();
         self.presented += 1;
         if let Some(t) = acquired {
@@ -565,7 +690,7 @@ impl Presenter {
         if *GPU_SYNC.get_or_init(|| std::env::var("MELEE_GPU_SYNC").is_ok_and(|v| v == "1")) {
             let t = std::time::Instant::now();
             let _ = self.renderer.device.poll(wgpu::PollType::wait_indefinitely());
-            if prof.is_some() {
+            if acquired.is_some() {
                 melee_core::frameprof::add(melee_core::frameprof::C::AcquireNs, t.elapsed().as_nanos() as u64);
             }
         }
@@ -582,7 +707,7 @@ impl Presenter {
 
     /// The present-gap log's note: skipped acquires so far and the last acquire problem.
     pub fn present_note(&self) -> String {
-        format!("{} presented, {} acquires skipped, last acquire issue: {}", self.presented, self.skipped, if self.last_acquire.is_empty() { "none" } else { &self.last_acquire })
+        format!("{} presented, {} acquires skipped ({} not answered in time, {} stalls), last acquire issue: {}", self.presented, self.skipped, self.acq.pending_skips, self.acq.stalls, if self.last_acquire.is_empty() { "none" } else { &self.last_acquire })
     }
 
     /// DXGI's frame statistics of the swapchain (D3D12 backend only): frames shown (PresentCount), refreshes

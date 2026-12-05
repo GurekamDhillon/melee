@@ -87,6 +87,7 @@ melee_platform/src/log.rs	CAPTURE	test-only capture mode: outside it no line tak
 melee/src/anim_hot.rs	SEEN	the developer's animation hot reload (MELEE_ANIM_HOT): never in a rollback session
 melee/src/crash.rs	ISO_PATH	OnceLock set once at start-up
 melee/src/crash.rs	LOG_PATH	OnceLock set once at start-up
+melee/src/retail_flow.rs	FRAME_DUMP	OnceLock of the MELEE_FRAME_DUMP folder, read from the env at boot (outside the tick); the sim never reads it
 melee/src/crash.rs	PATH	OnceLock set once (crash handler setup)
 melee/src/engine_audio.rs	WAV	the headless audio dump (golden --audio), which never rolls back
 melee/src/geno_suite.rs	FAIL_MSG	the Geno test suite (melee geno-suite), which never rolls back

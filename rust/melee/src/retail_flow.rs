@@ -2220,8 +2220,8 @@ pub fn frame_dump_present(p: &mut Presenter, f: u32, last: &mut Option<u32>) {
 
 /// `MELEE_FRAME_DUMP=<dir>` with `MELEE_FRAME_DUMP_EVERY=<n>` (default 1): the frame dump's folder and stride.
 pub fn frame_dump() -> Option<(PathBuf, u32)> {
-    static D: std::sync::OnceLock<Option<(PathBuf, u32)>> = std::sync::OnceLock::new();
-    D.get_or_init(|| {
+    static FRAME_DUMP: std::sync::OnceLock<Option<(PathBuf, u32)>> = std::sync::OnceLock::new();
+    FRAME_DUMP.get_or_init(|| {
         let dir = std::env::var_os("MELEE_FRAME_DUMP").filter(|v| !v.is_empty())?;
         let every = std::env::var("MELEE_FRAME_DUMP_EVERY").ok().and_then(|v| v.trim().parse::<u32>().ok()).filter(|&n| n > 0).unwrap_or(1);
         Some((PathBuf::from(dir), every))

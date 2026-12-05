@@ -6,7 +6,9 @@
 //! * `ladder/set/mrs:<id>` -> `GET https://melee.rs/ladder/api/sets/<id>` (the endpoint name is this client's guess:
 //!   docs/rust-port/notes/melee-links.md says so; the ids are `[A-Za-z0-9_-]` only, so they go into the path as-is)
 //!
-//! The answer is untrusted: at most [`MAX_BODY`] bytes, status 200 only (no redirects), nesting within the shared
+//! The answer is untrusted: read under the shared `melee_core::inlimits::HTTP_LADDER` caps (a declared length over
+//! [`MAX_BODY`] refused before the body, a body without one stopped at it, headers within `HTTP_MAX_HEAD`, the whole
+//! request within 30 s however slowly the server sends), status 200 only (no redirects), nesting within the shared
 //! `melee_core::inlimits::JSON_MAX_DEPTH` (the parser checks it), and what is shown is capped in lines and characters with control characters removed.
 //! Needs a `real-net` build (TLS); without it nothing is resolved or contacted. `MELEE_LADDER_API_LOOPBACK=<port>`
 //! sends the request as plain HTTP to 127.0.0.1:<port> instead (the tests' mock server; never another host).
@@ -15,11 +17,12 @@ use std::io::{Read, Write};
 use std::time::Duration;
 
 pub const HOST: &str = "melee.rs";
-/// The largest answer read.
-pub const MAX_BODY: usize = 256 << 10;
+/// The largest answer read (the shared cap's).
+pub const MAX_BODY: usize = melee_core::inlimits::HTTP_LADDER.max_body;
 /// Lines a screen shows at most, and characters per line.
 pub const MAX_LINES: usize = 14;
 pub const MAX_COLS: usize = 70;
+/// Connect timeout and per-read timeout (the whole request is under the cap's deadline too).
 const TIMEOUT: Duration = Duration::from_secs(15);
 
 pub fn recap_path(id: &melee_links::ShareId) -> String {
@@ -32,34 +35,36 @@ pub fn set_path(s: &melee_links::SetRef) -> String {
 
 /// GET `path` from melee.rs (or the loopback mock) and parse the JSON.
 pub fn get(path: &str) -> Result<Json, String> {
+    let start = std::time::Instant::now();
+    let caps = melee_core::inlimits::HTTP_LADDER;
     if let Some(port) = std::env::var("MELEE_LADDER_API_LOOPBACK").ok().and_then(|p| p.parse::<u16>().ok()) {
         let s = std::net::TcpStream::connect_timeout(&(std::net::Ipv4Addr::LOCALHOST, port).into(), TIMEOUT).map_err(|e| format!("loopback ladder API: {e}"))?;
-        s.set_read_timeout(Some(TIMEOUT)).map_err(|e| e.to_string())?;
-        return get_over(s, HOST, path);
+        s.set_read_timeout(Some(melee_core::inlimits::http_read_timeout(&caps, start, TIMEOUT))).map_err(|e| e.to_string())?;
+        return get_over_caps(s, HOST, path, &caps, start);
     }
     let s = melee_net::https::connect(HOST, 443, TIMEOUT)?;
-    get_over(s, HOST, path)
+    get_over_caps(s, HOST, path, &caps, start)
 }
 
 /// [`get`] over a connected stream.
-pub fn get_over(mut s: impl Read + Write, host: &str, path: &str) -> Result<Json, String> {
+pub fn get_over(s: impl Read + Write, host: &str, path: &str) -> Result<Json, String> {
+    get_over_caps(s, host, path, &melee_core::inlimits::HTTP_LADDER, std::time::Instant::now())
+}
+
+/// [`get_over`] under `caps`, the deadline counted from `start`.
+pub fn get_over_caps(mut s: impl Read + Write, host: &str, path: &str, caps: &melee_core::inlimits::HttpCaps, start: std::time::Instant) -> Result<Json, String> {
     let req = format!("GET {path} HTTP/1.0\r\nHost: {host}\r\nUser-Agent: melee-links/1\r\nAccept: application/json\r\nConnection: close\r\n\r\n");
     s.write_all(req.as_bytes()).map_err(|e| format!("{host}: {e}"))?;
-    let mut buf = Vec::new();
-    s.take((MAX_BODY + 16 * 1024) as u64 + 1).read_to_end(&mut buf).map_err(|e| format!("{host}: {e}"))?;
-    let head_end = buf.windows(4).position(|w| w == b"\r\n\r\n").ok_or("no HTTP response")?;
-    let head = std::str::from_utf8(&buf[..head_end]).map_err(|_| "a response header that is not text")?;
-    let code = head.split("\r\n").next().unwrap_or("").split(' ').nth(1).unwrap_or("");
-    match code {
-        "200" => {}
-        "404" => return Err("Not found on melee.rs.".into()),
+    let a = melee_core::inlimits::read_http_answer(&mut s, caps, start, &mut |_, _| false).map_err(|e| match e {
+        melee_core::inlimits::HttpErr::TooLarge { .. } => format!("{host}: the answer is larger than {} KB ({e})", caps.max_body >> 10),
+        e => format!("{host}: {e}"),
+    })?;
+    match a.status {
+        200 => {}
+        404 => return Err("Not found on melee.rs.".into()),
         c => return Err(format!("{host}: HTTP {c} (redirects are not followed)")),
     }
-    let body = &buf[head_end + 4..];
-    if body.len() > MAX_BODY {
-        return Err(format!("{host}: the answer is larger than {} KB", MAX_BODY >> 10));
-    }
-    parse(body)
+    parse(&a.body)
 }
 
 /// Parse an answer body: UTF-8, then `slippi_mm::Json`, which refuses what is over the shared caps
@@ -204,6 +209,44 @@ mod tests {
         assert!(parse("[".repeat(100_000).as_bytes()).unwrap_err().contains("not JSON"));
         assert!(parse(format!("{}{}", "[".repeat(lim + 1), "]".repeat(lim + 1)).as_bytes()).is_err());
         assert!(parse(format!("{{\"a\":\"{}\"}}", "[".repeat(100)).as_bytes()).is_ok());
+    }
+
+    /// The three HTTP caps on the ladder API fetch (both endpoints' paths), each against a loopback server that
+    /// misbehaves (http_mock.rs).
+    #[test]
+    fn ladder_http_caps() {
+        use crate::http_mock::{serve, Bad};
+        use melee_core::inlimits::HTTP_LADDER as CAPS;
+        use std::time::Instant;
+        let conn = |a| {
+            let s = std::net::TcpStream::connect(a).unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            s
+        };
+        let recap = recap_path(&melee_links::ShareId::parse("Ab_9-x").unwrap());
+        let set = set_path(&melee_links::SetRef::parse("mrs:x1_y").unwrap());
+        for path in [recap.as_str(), set.as_str()] {
+            // a declared length over the cap: refused on the header, the held-open body is never waited for
+            let (a, _t) = serve(Bad::Declared(CAPS.max_body as u64 + 1));
+            let t = Instant::now();
+            let e = get_over(conn(a), HOST, path).unwrap_err();
+            assert!(e.contains("larger than") && e.contains("declared"), "{e}");
+            assert!(t.elapsed() < Duration::from_secs(2));
+            // no length (close-delimited, then chunked), running over: stopped at the cap
+            for chunked in [false, true] {
+                let (a, t) = serve(Bad::Endless { chunked });
+                let e = get_over(conn(a), HOST, path).unwrap_err();
+                assert!(e.contains("larger than"), "{e}");
+                assert!(t.join().unwrap() < (16 << 20), "the server was stopped");
+            }
+            // a slow drip (a byte every 100 ms, every read well within the per-read timeout): the deadline stops it
+            let (a, _t) = serve(Bad::Drip(Duration::from_millis(100)));
+            let caps = CAPS.deadline(Duration::from_millis(800));
+            let t = Instant::now();
+            let e = get_over_caps(conn(a), HOST, path, &caps, t).unwrap_err();
+            assert!(e.contains("too long"), "{e}");
+            assert!(t.elapsed() < Duration::from_secs(3));
+        }
     }
 
     #[test]

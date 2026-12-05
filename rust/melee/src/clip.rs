@@ -335,11 +335,18 @@ pub fn clip(args: &[String]) -> ExitCode {
             Err(e) => fail(format!("selftest: {e}")),
         };
     }
+    if has("--batch") {
+        return batch(args);
+    }
     let (Some(path), Some(out)) = (get("--replay"), get("--out")) else {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
-    let auto = has("--auto");
+    // --scan: the batch's first stage (pick, then play the whole replay with the check, no drawing, no GPU);
+    // --verified: a batch render of a game the scan already verified (stops after its last clip)
+    let scan = has("--scan");
+    let verified = has("--verified");
+    let auto = has("--auto") || scan;
     let from: Option<i32> = get("--from").and_then(|v| v.parse().ok());
     let to: Option<i32> = get("--to").and_then(|v| v.parse().ok());
     let last_secs: Option<f64> = get("--last").and_then(|v| v.parse().ok());
@@ -364,14 +371,19 @@ pub fn clip(args: &[String]) -> ExitCode {
     let min_score: f64 = get("--min-score").and_then(|v| v.parse().ok()).unwrap_or(100.0);
 
     // the encoder first: no point playing a replay we cannot encode
-    let ff = match find_ffmpeg() {
-        Ok(f) => f,
-        Err(e) => return fail(e),
+    let ff = if scan {
+        std::path::PathBuf::new()
+    } else {
+        let ff = match find_ffmpeg() {
+            Ok(f) => f,
+            Err(e) => return fail(e),
+        };
+        if let Err(e) = nvenc_preflight(&ff, enc) {
+            return fail(e);
+        }
+        log(&format!("ffmpeg {} ({enc} opens)", ff.display()));
+        ff
     };
-    if let Err(e) = nvenc_preflight(&ff, enc) {
-        return fail(e);
-    }
-    log(&format!("ffmpeg {} ({enc} opens)", ff.display()));
 
     let data = match melee_data::slp::read_replay(&path) {
         Ok(d) => d,
@@ -456,7 +468,9 @@ pub fn clip(args: &[String]) -> ExitCode {
         if std::env::var_os("MELEE_ENGINE_PRE_DRAWS").is_none() {
             std::env::set_var("MELEE_ENGINE_PRE_DRAWS", "1");
         }
-        melee_engine::engine::RENDER = true;
+        // a scan draws nothing: no GX frames (the simulation does not read them: slpcheck without --render hashes as
+        // `play --replay` does, row for row)
+        melee_engine::engine::RENDER = !scan;
     }
     if melee_engine::view::sim_view().is_none() {
         melee_engine::view::set_sim_view((1920.0f32 / 1080.0f32).to_bits());
@@ -474,6 +488,39 @@ pub fn clip(args: &[String]) -> ExitCode {
         Err(er) => return fail(format!("boot: {er}")),
     };
     crate::engine_audio::start_stage_bgm();
+    if scan {
+        // the whole replay with the check, nothing drawn
+        let t0 = Instant::now();
+        loop {
+            crate::hang::beat();
+            verify.begin();
+            crate::slp_play::replay_frame();
+            let alive = e.tick();
+            let fr = unsafe { crate::r_in() }.frame;
+            if alive && fr <= last {
+                if let Some(d) = verify.check(fr) {
+                    println!("replay desynced at frame {fr} ({d})");
+                    return ExitCode::from(EXIT_DESYNC);
+                }
+            }
+            audio.tick();
+            if !alive {
+                if fr < last {
+                    println!("replay desynced at frame {fr} (the match ended {} frames before the recording)", last - fr);
+                    return ExitCode::from(EXIT_DESYNC);
+                }
+                break;
+            }
+            if fr >= last {
+                break;
+            }
+        }
+        println!("SCAN verified {} clips in {:.1} s ({} frames)", jobs.len(), t0.elapsed().as_secs_f64(), last + 124);
+        for j in &jobs {
+            println!("SCAN clip {}", j.note);
+        }
+        return ExitCode::SUCCESS;
+    }
 
     // the GPU: an NVIDIA adapter, nothing else
     let mut r = match melee_gx::render::Renderer::new(640, 480) {
@@ -667,7 +714,10 @@ pub fn clip(args: &[String]) -> ExitCode {
                     }
                 }
                 done.push(Encoded { job: act.job, frames: act.frames, a0: act.a0, a1: a_after, secs: act.t0.elapsed().as_secs_f64(), stages });
-                println!("{} of {} clips encoded ({}){}", done.len(), jobs.len(), jobs[act.job].note, if done.len() == jobs.len() { "; checking the rest of the game" } else { "" });
+                println!("{} of {} clips encoded ({}){}", done.len(), jobs.len(), jobs[act.job].note, if done.len() == jobs.len() && !verified { "; checking the rest of the game" } else { "" });
+                if verified && done.len() == jobs.len() {
+                    break; // the scan checked the whole game already
+                }
             }
         }
         if !alive {
@@ -712,7 +762,11 @@ pub fn clip(args: &[String]) -> ExitCode {
         println!("replay desynced at frame {fr} (the match ended {} frames before the recording); no clip written", last - fr);
         return ExitCode::from(EXIT_DESYNC);
     }
-    log(&format!("the whole replay played back exactly (-123..{last}, {} fighter-frames checked) in {t_all:.1} s", verify.compared));
+    if verified {
+        log(&format!("played -123..{last_clip} exactly ({} fighter-frames checked; the scan verified the whole game) in {t_all:.1} s", verify.compared));
+    } else {
+        log(&format!("the whole replay played back exactly (-123..{last}, {} fighter-frames checked) in {t_all:.1} s", verify.compared));
+    }
     // mux each clip with its audio (s16 stereo, 32 kHz -> AAC 48 kHz)
     let cap = audio.capture.take().unwrap_or_default();
     for d in &done {
@@ -756,6 +810,262 @@ pub fn clip(args: &[String]) -> ExitCode {
         );
     }
     ExitCode::SUCCESS
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Batch: many games, two stages. Scan workers (`clip --scan`, one game per process: the engine is a process-wide
+// singleton) pick and verify each game with no drawing and no GPU; a game whose whole replay played back exactly is
+// queued for a render worker (`clip --auto --verified`), which plays it again up to its last clip and encodes. Renders
+// re-simulate from frame -123 (undrawn, ~300+ ticks/s): resuming from a savestate taken by the scan would need the
+// rollback snapshot to be written to disk and loaded into a fresh process, which it is not built for.
+
+/// Concurrent render+NVENC workers by default (measured on the RTX 5070: see CLIPS-REPORT.md).
+pub const DEFAULT_RENDER_JOBS: usize = 4;
+/// RAM one scan worker needs (MB, measured with headroom).
+const SCAN_MB: u64 = 900;
+
+/// Physical cores and free RAM (MB), from WMI (Windows); None when unknown.
+fn machine() -> (Option<usize>, Option<u64>) {
+    #[cfg(windows)]
+    {
+        let q = "(Get-CimInstance Win32_Processor | Measure-Object NumberOfCores -Sum).Sum; (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory";
+        if let Ok(o) = Command::new("powershell").args(["-NoProfile", "-Command", q]).stdin(Stdio::null()).stderr(Stdio::null()).output() {
+            let t = String::from_utf8_lossy(&o.stdout).to_string();
+            let mut l = t.lines().map(str::trim).filter(|l| !l.is_empty());
+            let cores = l.next().and_then(|v| v.parse::<usize>().ok());
+            let free = l.next().and_then(|v| v.parse::<u64>().ok()).map(|kb| kb / 1024);
+            return (cores, free);
+        }
+    }
+    (None, None)
+}
+
+/// The owner is in a game (scratch/owner-play.sh holds the light-run lock as "owner-play"): start nothing new.
+fn owner_playing() -> bool {
+    std::env::var_os("MELEE_OWNER_PLAY_LOCK").filter(|v| !v.is_empty()).is_some_and(|p| std::fs::read_to_string(p).is_ok_and(|t| t.trim() == "owner-play"))
+}
+
+struct Worker {
+    game: usize,
+    child: std::process::Child,
+    lines: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    fps: std::sync::Arc<std::sync::Mutex<f64>>,
+    threads: Vec<std::thread::JoinHandle<()>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Game {
+    Waiting,
+    Scanning,
+    Nothing(String),
+    Desync(String),
+    Queued(usize),
+    Rendering(usize),
+    Done(usize),
+    Failed(String),
+}
+
+fn spawn_worker(exe: &std::path::Path, args: &[String], game: usize, log_path: std::path::PathBuf) -> Result<Worker, String> {
+    let mut cmd = Command::new(exe);
+    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0000_4000 | 0x0800_0000); // BELOW_NORMAL_PRIORITY_CLASS | CREATE_NO_WINDOW
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("{}: {e}", exe.display()))?;
+    let lines = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let fps = std::sync::Arc::new(std::sync::Mutex::new(0.0f64));
+    let (so, se) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
+    let l2 = lines.clone();
+    let t1 = std::thread::spawn(move || {
+        use std::io::BufRead;
+        for l in std::io::BufReader::new(so).lines().map_while(Result::ok) {
+            l2.lock().unwrap().push(l);
+        }
+    });
+    let f2 = fps.clone();
+    let t2 = std::thread::spawn(move || {
+        use std::io::{BufRead, Write};
+        let mut log = std::fs::File::create(&log_path).ok().map(std::io::BufWriter::new);
+        for l in std::io::BufReader::new(se).lines().map_while(Result::ok) {
+            // "play: frame dump: 120 captured: last 60 at 211.9/s; ..."
+            if let Some(v) = l.split(" last 60 at ").nth(1).and_then(|r| r.split('/').next()).and_then(|v| v.parse::<f64>().ok()) {
+                *f2.lock().unwrap() = v;
+            }
+            if let Some(w) = log.as_mut() {
+                let _ = writeln!(w, "{l}");
+            }
+        }
+    });
+    Ok(Worker { game, child, lines, fps, threads: vec![t1, t2] })
+}
+
+/// `melee clip --batch --out DIR --replay FILE|FOLDER [--replay ..] [--scan-jobs N] [--render-jobs K] [clip options]`.
+pub fn batch(args: &[String]) -> ExitCode {
+    let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
+    let Some(out) = get("--out") else {
+        eprintln!("usage: melee clip --batch --out DIR --replay FILE|FOLDER [--replay ..] [--scan-jobs N] [--render-jobs K] [--iso ..] [--max N] [--min-score S] [--size WxH] [--codec ..]");
+        return ExitCode::from(2);
+    };
+    // the games: each --replay, a folder's .slp / .slpz files
+    let mut games: Vec<std::path::PathBuf> = Vec::new();
+    for (i, a) in args.iter().enumerate() {
+        if a != "--replay" {
+            continue;
+        }
+        let Some(p) = args.get(i + 1).map(std::path::PathBuf::from) else { continue };
+        if p.is_dir() {
+            let mut v: Vec<_> = std::fs::read_dir(&p).into_iter().flatten().flatten().map(|e| e.path()).filter(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("slp") || e.eq_ignore_ascii_case("slpz"))).collect();
+            v.sort();
+            games.extend(v);
+        } else {
+            games.push(p);
+        }
+    }
+    if games.is_empty() {
+        eprintln!("clip: batch: no .slp files given");
+        return ExitCode::from(2);
+    }
+    let Ok(exe) = std::env::current_exe() else { return ExitCode::FAILURE };
+    // what every worker gets
+    let mut pass: Vec<String> = Vec::new();
+    for k in ["--iso", "--size", "--scale", "--fps", "--codec", "--bitrate", "--msaa", "--max", "--min-score"] {
+        if let Some(v) = get(k) {
+            pass.extend([k.to_string(), v]);
+        }
+    }
+    let (cores, free_mb) = machine();
+    let by_ram = free_mb.map_or(8, |m| (m.saturating_sub(4096) / SCAN_MB).max(1) as usize);
+    let n_scan = get("--scan-jobs").and_then(|v| v.parse::<usize>().ok()).unwrap_or_else(|| cores.unwrap_or(4).saturating_sub(2).max(1).min(by_ram)).max(1);
+    let k_render = get("--render-jobs").and_then(|v| v.parse::<usize>().ok()).unwrap_or(DEFAULT_RENDER_JOBS).max(1);
+    let logs = std::path::Path::new(&out).join(".partial").join("logs");
+    let _ = std::fs::create_dir_all(&logs);
+    eprintln!("clip: batch: {} games; {n_scan} scan workers ({} cores, {} MB free), {k_render} render workers; low priority", games.len(), cores.map_or("?".into(), |c| c.to_string()), free_mb.map_or("?".into(), |m| m.to_string()));
+    let name = |g: &std::path::Path| g.file_stem().map_or("game".into(), |s| s.to_string_lossy().to_string());
+    let mut state = vec![Game::Waiting; games.len()];
+    let mut scans: Vec<Worker> = Vec::new();
+    let mut renders: Vec<Worker> = Vec::new();
+    let (mut found, mut rendered) = (0usize, 0usize);
+    let t0 = Instant::now();
+    let mut last_line = Instant::now() - std::time::Duration::from_secs(10);
+    let mut paused_said = false;
+    loop {
+        // finished workers
+        for w in std::mem::take(&mut scans) {
+            let mut w = w;
+            match w.child.try_wait() {
+                Ok(None) => scans.push(w),
+                st => {
+                    for t in w.threads.drain(..) {
+                        let _ = t.join();
+                    }
+                    let lines = w.lines.lock().unwrap().clone();
+                    let last = lines.iter().rev().find(|l| !l.starts_with("SCAN clip")).cloned().unwrap_or_default();
+                    let code = st.ok().flatten().and_then(|s| s.code()).unwrap_or(-1);
+                    state[w.game] = match code {
+                        0 => {
+                            let n = lines.iter().filter(|l| l.starts_with("SCAN clip")).count();
+                            found += n;
+                            Game::Queued(n)
+                        }
+                        3 => Game::Nothing(last),
+                        4 => Game::Desync(last),
+                        c => Game::Failed(format!("scan exit {c}: {last}")),
+                    };
+                }
+            }
+        }
+        for w in std::mem::take(&mut renders) {
+            let mut w = w;
+            match w.child.try_wait() {
+                Ok(None) => renders.push(w),
+                st => {
+                    for t in w.threads.drain(..) {
+                        let _ = t.join();
+                    }
+                    let lines = w.lines.lock().unwrap().clone();
+                    let code = st.ok().flatten().and_then(|s| s.code()).unwrap_or(-1);
+                    let n = match &state[w.game] {
+                        Game::Rendering(n) => *n,
+                        _ => 0,
+                    };
+                    state[w.game] = match code {
+                        0 => Game::Done(n),
+                        c => Game::Failed(format!("render exit {c}: {}", lines.last().cloned().unwrap_or_default())),
+                    };
+                }
+            }
+        }
+        // clips encoded so far: the workers' "k of M clips encoded" lines
+        let live: usize = renders.iter().map(|w| w.lines.lock().unwrap().iter().filter(|l| l.contains(" clips encoded")).count()).sum();
+        let finished: usize = state.iter().map(|g| if let Game::Done(n) = g { *n } else { 0 }).sum();
+        rendered = rendered.max(finished + live);
+        // new work, unless the owner is in a game
+        let paused = owner_playing();
+        if paused && !paused_said {
+            eprintln!("\nclip: batch: the owner is playing: nothing new starts until the game closes");
+        }
+        paused_said = paused;
+        if !paused {
+            while renders.len() < k_render {
+                let Some(g) = state.iter().position(|s| matches!(s, Game::Queued(_))) else { break };
+                let Game::Queued(n) = state[g] else { break };
+                let mut a = vec!["clip".to_string(), "--auto".into(), "--verified".into(), "--replay".into(), games[g].to_string_lossy().to_string(), "--out".into(), out.clone()];
+                a.extend(pass.iter().cloned());
+                match spawn_worker(&exe, &a, g, logs.join(format!("{}.render.log", name(&games[g])))) {
+                    Ok(w) => {
+                        state[g] = Game::Rendering(n);
+                        renders.push(w);
+                    }
+                    Err(e) => state[g] = Game::Failed(e),
+                }
+            }
+            while scans.len() < n_scan {
+                let Some(g) = state.iter().position(|s| *s == Game::Waiting) else { break };
+                let mut a = vec!["clip".to_string(), "--scan".into(), "--replay".into(), games[g].to_string_lossy().to_string(), "--out".into(), out.clone()];
+                a.extend(pass.iter().cloned());
+                match spawn_worker(&exe, &a, g, logs.join(format!("{}.scan.log", name(&games[g])))) {
+                    Ok(w) => {
+                        state[g] = Game::Scanning;
+                        scans.push(w);
+                    }
+                    Err(e) => state[g] = Game::Failed(e),
+                }
+            }
+        }
+        let scanned = state.iter().filter(|s| !matches!(s, Game::Waiting | Game::Scanning)).count();
+        let total_clips: usize = state.iter().map(|g| match g { Game::Queued(n) | Game::Rendering(n) | Game::Done(n) => *n, _ => 0 }).sum();
+        let busy = !scans.is_empty() || !renders.is_empty() || state.iter().any(|s| matches!(s, Game::Waiting | Game::Queued(_)));
+        if last_line.elapsed().as_secs_f64() >= 2.0 || !busy {
+            let fps: f64 = renders.iter().map(|w| *w.fps.lock().unwrap()).sum();
+            eprint!("\rgames scanned {scanned}/{}, clips found {found}, clips rendered {rendered}/{total_clips}, {fps:.0} fps, {:.0} s   ", games.len(), t0.elapsed().as_secs_f64());
+            last_line = Instant::now();
+        }
+        if !busy {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    eprintln!();
+    let secs = t0.elapsed().as_secs_f64();
+    let count = |f: &dyn Fn(&Game) -> bool| state.iter().filter(|g| f(g)).count();
+    println!("batch: {} games in {:.0} s ({:.1} games/min): clips made {rendered}, games with clips {}, nothing clip-worthy {}, desynced {}, failed {}", games.len(), secs, games.len() as f64 / secs * 60.0, count(&|g| matches!(g, Game::Done(_))), count(&|g| matches!(g, Game::Nothing(_))), count(&|g| matches!(g, Game::Desync(_))), count(&|g| matches!(g, Game::Failed(_))));
+    for (g, st) in games.iter().zip(&state) {
+        match st {
+            Game::Done(n) => println!("  {}: {n} clips", name(g)),
+            Game::Nothing(l) | Game::Desync(l) => println!("  {}: {l}", name(g)),
+            Game::Failed(l) => println!("  {}: FAILED: {l}", name(g)),
+            _ => {}
+        }
+    }
+    if count(&|g| matches!(g, Game::Failed(_))) > 0 {
+        ExitCode::FAILURE
+    } else if rendered == 0 {
+        ExitCode::from(EXIT_NOTHING)
+    } else {
+        ExitCode::SUCCESS
+    }
 }
 
 /// The picker's checks on hand-built conversions (`melee clip --selftest`, and `cargo test`): which clear the bar.

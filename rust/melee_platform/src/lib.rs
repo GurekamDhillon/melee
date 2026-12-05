@@ -22,6 +22,7 @@ pub mod gamepads;
 pub mod script;
 pub mod pad_read;
 pub mod main_loop;
+pub mod acquire;
 pub mod gfx;
 pub mod overlay;
 pub mod yougame;

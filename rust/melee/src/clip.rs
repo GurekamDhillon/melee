@@ -867,8 +867,70 @@ struct Worker {
     threads: Vec<std::thread::JoinHandle<()>>,
 }
 
+/// The `raw` element's events (to its declared length; a file still being written runs to the end).
+fn raw_events(d: &[u8]) -> Option<&[u8]> {
+    const KEY: &[u8] = b"Uraw[$U#l";
+    let at = d.windows(KEY.len()).position(|w| w == KEY)? + KEY.len();
+    let declared = u32::from_be_bytes(d.get(at..at + 4)?.try_into().ok()?) as usize;
+    let start = at + 4;
+    let end = if declared == 0 { d.len() } else { (start + declared).min(d.len()) };
+    d.get(start..end)
+}
+
+/// A game's identity: Event Payloads plus the whole Game Start event (players, characters, stage, seed).
+fn game_key(raw: &[u8]) -> Option<&[u8]> {
+    if raw.first() != Some(&0x35) {
+        return None;
+    }
+    let psize = *raw.get(1)? as usize;
+    let table = raw.get(2..1 + psize)?;
+    let gs = table.chunks_exact(3).find(|e| e[0] == 0x36).map(|e| u16::from_be_bytes([e[1], e[2]]) as usize)?;
+    let gs_at = 1 + psize;
+    if raw.get(gs_at) != Some(&0x36) {
+        return None;
+    }
+    raw.get(..gs_at + 1 + gs)
+}
+
+/// Slippi sometimes saves one game twice: a full copy and an early-cut one whose events are a prefix of
+/// the full copy's. For each file, the index of the copy kept in its place (the longest), or None.
+/// `load` gives a file's bytes; every file is read once for its key, and only files that share a key again.
+fn duplicates(n: usize, load: &dyn Fn(usize) -> Option<Vec<u8>>) -> Vec<Option<usize>> {
+    let mut keys: Vec<Option<(Vec<u8>, usize)>> = Vec::with_capacity(n);
+    for i in 0..n {
+        keys.push(load(i).and_then(|d| raw_events(&d).and_then(|r| game_key(r).map(|k| (k.to_vec(), r.len())))));
+    }
+    let mut out = vec![None; n];
+    let mut seen = vec![false; n];
+    for i in 0..n {
+        let Some((k, _)) = &keys[i] else { continue };
+        if seen[i] {
+            continue;
+        }
+        let group: Vec<usize> = (i..n).filter(|&j| keys[j].as_ref().is_some_and(|(kj, _)| kj == k)).collect();
+        for &j in &group {
+            seen[j] = true;
+        }
+        if group.len() < 2 {
+            continue;
+        }
+        // longest first (ties: the first file); each shorter copy is a duplicate of the longest one it prefixes
+        let mut order = group.clone();
+        order.sort_by_key(|&j| (std::cmp::Reverse(keys[j].as_ref().map_or(0, |x| x.1)), j));
+        let raws: Vec<Option<Vec<u8>>> = order.iter().map(|&j| load(j).and_then(|d| raw_events(&d).map(<[u8]>::to_vec))).collect();
+        for (a, &ja) in order.iter().enumerate() {
+            let Some(ra) = &raws[a] else { continue };
+            if let Some(b) = (0..a).find(|&b| out[order[b]].is_none() && raws[b].as_ref().is_some_and(|rb| rb.starts_with(ra))) {
+                out[ja] = Some(order[b]);
+            }
+        }
+    }
+    out
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum Game {
+    Duplicate(usize),
     Waiting,
     Scanning,
     Nothing(String),
@@ -958,6 +1020,17 @@ pub fn batch(args: &[String]) -> ExitCode {
     eprintln!("clip: batch: {} games; {n_scan} scan workers ({} cores, {} MB free), {k_render} render workers; low priority", games.len(), cores.map_or("?".into(), |c| c.to_string()), free_mb.map_or("?".into(), |m| m.to_string()));
     let name = |g: &std::path::Path| g.file_stem().map_or("game".into(), |s| s.to_string_lossy().to_string());
     let mut state = vec![Game::Waiting; games.len()];
+    // the same game saved twice: keep the longest copy only
+    let dups = duplicates(games.len(), &|i| melee_data::slp::read_replay(&games[i]).ok());
+    for (i, d) in dups.iter().enumerate() {
+        if let Some(j) = d {
+            state[i] = Game::Duplicate(*j);
+        }
+    }
+    let n_dups = dups.iter().flatten().count();
+    if n_dups > 0 {
+        eprintln!("clip: batch: {n_dups} duplicate files (the same game saved twice): skipped");
+    }
     let mut scans: Vec<Worker> = Vec::new();
     let mut renders: Vec<Worker> = Vec::new();
     let (mut found, mut rendered) = (0usize, 0usize);
@@ -1064,12 +1137,13 @@ pub fn batch(args: &[String]) -> ExitCode {
     eprintln!();
     let secs = t0.elapsed().as_secs_f64();
     let count = |f: &dyn Fn(&Game) -> bool| state.iter().filter(|g| f(g)).count();
-    println!("batch: {} games in {:.0} s ({:.1} games/min): clips made {rendered}, games with clips {}, nothing clip-worthy {}, desynced {}, failed {}", games.len(), secs, games.len() as f64 / secs * 60.0, count(&|g| matches!(g, Game::Done(_))), count(&|g| matches!(g, Game::Nothing(_))), count(&|g| matches!(g, Game::Desync(_))), count(&|g| matches!(g, Game::Failed(_))));
+    println!("batch: {} games in {:.0} s ({:.1} games/min): clips made {rendered}, games with clips {}, nothing clip-worthy {}, desynced {}, failed {}, duplicates skipped: {n_dups}", games.len(), secs, games.len() as f64 / secs * 60.0, count(&|g| matches!(g, Game::Done(_))), count(&|g| matches!(g, Game::Nothing(_))), count(&|g| matches!(g, Game::Desync(_))), count(&|g| matches!(g, Game::Failed(_))));
     for (g, st) in games.iter().zip(&state) {
         match st {
             Game::Done(n) => println!("  {}: {n} clips", name(g)),
             Game::Nothing(l) | Game::Desync(l) => println!("  {}: {l}", name(g)),
             Game::Failed(l) => println!("  {}: FAILED: {l}", name(g)),
+            Game::Duplicate(j) => println!("  {}: duplicate of {}", name(g), games[*j].file_name().map_or(String::new(), |f| f.to_string_lossy().to_string())),
             _ => {}
         }
     }
@@ -1171,9 +1245,45 @@ pub fn selftest() -> Result<(), String> {
         ck_eq!(moment(cs[1].clone()).kind, "early-kill");
         Ok(())
     }
+    fn duplicate_files() -> Result<(), String> {
+        // a synthetic .slp: Event Payloads (0x36 -> 8 bytes, 0x38 -> 4 bytes), Game Start with a seed, `frames` posts
+        fn file(seed: u8, frames: usize, cut: usize, finalised: bool) -> Vec<u8> {
+            let mut raw = vec![0x35, 7, 0x36, 0x00, 0x08, 0x38, 0x00, 0x04];
+            raw.extend([0x36, 3, 18, 0, 0, 2, 9, 31, seed]);
+            for f in 0..frames {
+                raw.extend([0x38, f as u8, (f >> 8) as u8, 7, 1]);
+            }
+            raw.truncate(raw.len() - cut);
+            let mut d = b"{Uraw[$U#l".to_vec();
+            d.extend((if finalised { raw.len() as u32 } else { 0 }).to_be_bytes());
+            d.extend(raw);
+            if finalised {
+                d.extend(b"Umetadata{}}");
+            }
+            d
+        }
+        let files = [
+            file(1, 300, 2, false), // game A, cut early mid-event (not finalised)
+            file(1, 900, 0, true),  // game A in full
+            file(2, 900, 0, true),  // game B: same players and stage, another seed
+            file(1, 500, 0, false), // game A again, cut at 500
+            file(3, 400, 0, true),  // game C, alone
+            b"not a replay".to_vec(),
+        ];
+        let d = duplicates(files.len(), &|i| Some(files[i].clone()));
+        ck_eq!(d, vec![Some(1usize), None, None, Some(1), None, None]);
+        // the same start but different frames is two games, not a copy
+        let mut other = file(1, 900, 0, true);
+        let n = other.len();
+        other[n - 20] ^= 0xFF;
+        let two = [file(1, 900, 0, true), other];
+        ck_eq!(duplicates(2, &|i| Some(two[i].clone())), vec![None::<usize>, None]);
+        Ok(())
+    }
     the_bar()?;
     pick_best_without_overlap()?;
     conversions_from_rows()?;
+    duplicate_files()?;
     Ok(())
 }
 

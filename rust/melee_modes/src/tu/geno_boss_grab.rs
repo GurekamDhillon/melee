@@ -384,7 +384,7 @@ fn load_ir(file: &'static str, build: fn(&J) -> Result<Define, String>) -> Optio
     // built on a helper thread: its allocations stay outside the game arena
     let r = std::thread::spawn(move || {
         let dir = crate::tu::geno_boss_ir::ir_dir().ok_or_else(|| "no boss IR directory".to_string())?;
-        let text = std::fs::read_to_string(dir.join(file)).map_err(|_| format!("{file}: not readable"))?;
+        let text = melee_core::inlimits::read_json_file(&dir.join(file)).map_err(|_| format!("{file}: not readable"))?;
         let j = crate::tu::geno_boss_ir::parse_json(&text)?;
         build(&j)
     })
@@ -712,7 +712,7 @@ mod tests {
     fn bucculus_chew_from_ir() {
         let _s = crate::tu::geno_boss::s_test_lock();
         let Some(dir) = crate::tu::geno_boss_ir::ir_dir() else { return };
-        let Ok(text) = std::fs::read_to_string(dir.join("enemies/bucculus.brawl.ir.json")) else { return };
+        let Ok(text) = melee_core::inlimits::read_json_file(&dir.join("enemies/bucculus.brawl.ir.json")) else { return };
         let d = bucculus_define(&crate::tu::geno_boss_ir::parse_json(&text).unwrap()).unwrap();
         let w = World { slots: [Some(5.0), None, None, None], airborne: false, out_of_area: false };
         gb::begin(&d, w, 5, 1000, 9);
@@ -747,7 +747,7 @@ mod tests {
     #[test]
     fn lowers_local_tabuu_grabs() {
         let Some(dir) = crate::tu::geno_boss_ir::ir_dir() else { return };
-        let Ok(text) = std::fs::read_to_string(dir.join("tabuu.brawl.ir.json")) else { return };
+        let Ok(text) = melee_core::inlimits::read_json_file(&dir.join("tabuu.brawl.ir.json")) else { return };
         let j = crate::tu::geno_boss_ir::parse_json(&text).unwrap();
         let d = tabuu_define(&j).unwrap();
         let grabs: Vec<&Op> = d.motions.iter().flat_map(|m| m.timeline.iter().map(|e| &e.op)).filter(|o| matches!(o, Op::Grab { .. })).collect();

@@ -56,10 +56,13 @@ impl J {
     }
 }
 
+/// Errors past [`melee_core::inlimits::JSON_MAX_BYTES`] or [`melee_core::inlimits::JSON_MAX_DEPTH`] too (it recursed once
+/// per bracket: `[[[[...` in an IR file overflowed the stack).
 pub fn parse_json(s: &str) -> Result<J, String> {
+    melee_core::inlimits::json_size_ok(s.len())?;
     let b = s.as_bytes();
     let mut i = 0;
-    let v = value(b, &mut i)?;
+    let v = value(b, &mut i, 0)?;
     ws(b, &mut i);
     if i != b.len() {
         return Err(format!("json: trailing data at {i}"));
@@ -73,7 +76,10 @@ fn ws(b: &[u8], i: &mut usize) {
     }
 }
 
-fn value(b: &[u8], i: &mut usize) -> Result<J, String> {
+fn value(b: &[u8], i: &mut usize, depth: u32) -> Result<J, String> {
+    if depth >= melee_core::inlimits::JSON_MAX_DEPTH {
+        return Err(format!("json: nested deeper than {} at {i}", melee_core::inlimits::JSON_MAX_DEPTH));
+    }
     ws(b, i);
     let c = *b.get(*i).ok_or("json: eof")?;
     match c {
@@ -86,7 +92,7 @@ fn value(b: &[u8], i: &mut usize) -> Result<J, String> {
                     *i += 1;
                     return Ok(J::Obj(v));
                 }
-                let k = match value(b, i)? {
+                let k = match value(b, i, depth + 1)? {
                     J::Str(s) => s,
                     _ => return Err(format!("json: key at {i}")),
                 };
@@ -95,7 +101,7 @@ fn value(b: &[u8], i: &mut usize) -> Result<J, String> {
                     return Err(format!("json: ':' at {i}"));
                 }
                 *i += 1;
-                v.push((k, value(b, i)?));
+                v.push((k, value(b, i, depth + 1)?));
                 ws(b, i);
                 match b.get(*i) {
                     Some(b',') => *i += 1,
@@ -113,7 +119,7 @@ fn value(b: &[u8], i: &mut usize) -> Result<J, String> {
                     *i += 1;
                     return Ok(J::Arr(v));
                 }
-                v.push(value(b, i)?);
+                v.push(value(b, i, depth + 1)?);
                 ws(b, i);
                 match b.get(*i) {
                     Some(b',') => *i += 1,
@@ -1098,7 +1104,7 @@ pub fn ir_motions(ir: &J) -> std::vec::Vec<(String, i32, bool)> {
 /// The start status a boss's IR names (its first spawn's `spawned_by` status), for the VM host.
 pub fn ir_start_status(file: &str) -> Option<i32> {
     let dir = ir_dir()?;
-    let j = parse_json(&std::fs::read_to_string(dir.join(file)).ok()?).ok()?;
+    let j = parse_json(&melee_core::inlimits::read_json_file(&dir.join(file)).ok()?).ok()?;
     let b = j.get("boss");
     b.get("spawns").arr().iter().filter_map(|s| s.get("spawned_by").arr().first()).filter_map(|s| Lx::status_ix(s.str())).next().map(|v| v as i32)
 }
@@ -1106,7 +1112,7 @@ pub fn ir_start_status(file: &str) -> Option<i32> {
 /// Load a boss with motions taken from its own IR (no host model: timeline lengths, 60 frames otherwise).
 pub fn load_with_ir_motions(file: &str) -> Result<Define, String> {
     let dir = ir_dir().ok_or("no boss IR directory (MELEE_BOSS_IR_DIR / MELEE_BRAWL_LOCAL)")?;
-    let text = std::fs::read_to_string(dir.join(file)).map_err(|_| format!("{file}: not readable"))?;
+    let text = melee_core::inlimits::read_json_file(&dir.join(file)).map_err(|_| format!("{file}: not readable"))?;
     let j = parse_json(&text)?;
     let ms = ir_motions(&j);
     let hm: std::vec::Vec<HostMotion> = ms.iter().map(|m| HostMotion { name: &m.0, len: m.1, looping: m.2 }).collect();
@@ -1368,7 +1374,7 @@ pub fn ir_dir() -> Option<std::path::PathBuf> {
 /// Load `<ir dir>/<file>` and lower it. Errors name the problem, never the path.
 pub fn load(file: &str, motions: &[HostMotion]) -> Result<Define, String> {
     let dir = ir_dir().ok_or("no boss IR directory (MELEE_BOSS_IR_DIR / MELEE_BRAWL_LOCAL)")?;
-    let text = std::fs::read_to_string(dir.join(file)).map_err(|_| format!("{file}: not readable"))?;
+    let text = melee_core::inlimits::read_json_file(&dir.join(file)).map_err(|_| format!("{file}: not readable"))?;
     let j = parse_json(&text)?;
     lower(&j, motions)
 }
@@ -1440,7 +1446,7 @@ mod tests {
         let _s = crate::tu::geno_boss::s_test_lock();
         let Some(dir) = ir_dir() else { return };
         for f in ["rayquaza", "ridley", "galleom", "duon", "tabuu", "porky", "metaridley"] {
-            let Ok(t) = std::fs::read_to_string(dir.join(format!("{f}.brawl.ir.json"))) else { continue };
+            let Ok(t) = melee_core::inlimits::read_json_file(&dir.join(format!("{f}.brawl.ir.json"))) else { continue };
             let j = parse_json(&t).unwrap();
             let ms = ir_motions(&j);
             let hm: std::vec::Vec<HostMotion> = ms.iter().map(|m| HostMotion { name: &m.0, len: m.1, looping: m.2 }).collect();

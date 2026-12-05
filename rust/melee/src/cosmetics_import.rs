@@ -149,7 +149,9 @@ impl Json {
         matches!(self, Json::Bool(true))
     }
 
+    /// Errors past [`melee_core::inlimits::JSON_MAX_BYTES`] or [`melee_core::inlimits::JSON_MAX_DEPTH`] too.
     pub fn parse(s: &str) -> Result<Json, String> {
+        melee_core::inlimits::json_size_ok(s.len())?;
         let b = s.as_bytes();
         let mut i = 0;
         let v = val(b, &mut i, 0)?;
@@ -178,7 +180,7 @@ fn sep(b: &[u8], i: &mut usize, first: bool) -> Result<(), String> {
 }
 
 fn val(b: &[u8], i: &mut usize, depth: u32) -> Result<Json, String> {
-    if depth > 64 {
+    if depth >= melee_core::inlimits::JSON_MAX_DEPTH {
         return Err("nested too deep".into());
     }
     ws(b, i);

@@ -46,10 +46,13 @@ impl Json {
         if let Json::Arr(a) = self { a } else { &[] }
     }
 
+    /// None on a syntax error, input over [`melee_core::inlimits::JSON_MAX_BYTES`], or nesting deeper than
+    /// [`melee_core::inlimits::JSON_MAX_DEPTH`] (a server's `[[[[...` would otherwise overflow the stack).
     pub fn parse(s: &str) -> Option<Json> {
+        melee_core::inlimits::json_size_ok(s.len()).ok()?;
         let b = s.as_bytes();
         let mut i = 0;
-        let v = parse_value(b, &mut i)?;
+        let v = parse_value(b, &mut i, 0)?;
         skip_ws(b, &mut i);
         (i == b.len()).then_some(v)
     }
@@ -97,7 +100,10 @@ fn parse_str(b: &[u8], i: &mut usize) -> Option<String> {
     None
 }
 
-fn parse_value(b: &[u8], i: &mut usize) -> Option<Json> {
+fn parse_value(b: &[u8], i: &mut usize, depth: u32) -> Option<Json> {
+    if depth >= melee_core::inlimits::JSON_MAX_DEPTH {
+        return None;
+    }
     skip_ws(b, i);
     match *b.get(*i)? {
         b'{' => {
@@ -115,7 +121,7 @@ fn parse_value(b: &[u8], i: &mut usize) -> Option<Json> {
                     return None;
                 }
                 *i += 1;
-                v.push((k, parse_value(b, i)?));
+                v.push((k, parse_value(b, i, depth + 1)?));
                 skip_ws(b, i);
                 match b.get(*i) {
                     Some(b',') => *i += 1,
@@ -133,7 +139,7 @@ fn parse_value(b: &[u8], i: &mut usize) -> Option<Json> {
                     *i += 1;
                     return Some(Json::Arr(v));
                 }
-                v.push(parse_value(b, i)?);
+                v.push(parse_value(b, i, depth + 1)?);
                 skip_ws(b, i);
                 match b.get(*i) {
                     Some(b',') => *i += 1,
@@ -420,6 +426,8 @@ pub struct Ws {
     s: Stream,
     buf: Vec<u8>,
     mask: u32,
+    /// Bytes of an oversized frame still to be thrown away as they arrive ([`melee_core::inlimits::WS_MAX_FRAME`]).
+    skip: u64,
 }
 
 impl Ws {
@@ -481,7 +489,7 @@ impl Ws {
         let s = if tls { Self::tls(host, s)? } else { Stream::Plain(s) };
         let key = "R0QtbWVsZWUtc2xpcHBpMw=="; // any 16 bytes, base64
         let req = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n{extra}\r\n");
-        let mut ws = Ws { s, buf: Vec::new(), mask: 0x5EED_1234 };
+        let mut ws = Ws { s, buf: Vec::new(), mask: 0x5EED_1234, skip: 0 };
         ws.s.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
         loop {
             if let Some(p) = ws.buf.windows(4).position(|w| w == b"\r\n\r\n") {
@@ -491,6 +499,9 @@ impl Ws {
                     return Err(format!("upgrade refused: {}", head.lines().next().unwrap_or("")));
                 }
                 return Ok(ws);
+            }
+            if ws.buf.len() > melee_core::inlimits::WS_MAX_HANDSHAKE {
+                return Err(format!("upgrade answer over {} bytes", melee_core::inlimits::WS_MAX_HANDSHAKE));
             }
             ws.fill()?;
         }
@@ -578,45 +589,91 @@ impl Ws {
         self.send_frame(1, t.as_bytes())
     }
 
-    /// The next text message (pings answered, other frames skipped); `Err` on close or timeout.
+    /// The next text message (pings answered, other frames skipped); `Err` on close or timeout. A frame longer than
+    /// [`melee_core::inlimits::WS_MAX_FRAME`] (or a text message over [`melee_core::inlimits::WS_MAX_MESSAGE`]) is
+    /// dropped unread, with a log line: its bytes are discarded as they arrive, never buffered.
     pub fn recv_text(&mut self) -> Result<String, String> {
         loop {
-            if self.buf.len() >= 2 {
-                let (b0, b1) = (self.buf[0], self.buf[1]);
-                let (mut n, mut p) = ((b1 & 0x7F) as usize, 2usize);
-                if n == 126 && self.buf.len() >= 4 {
-                    n = u16::from_be_bytes([self.buf[2], self.buf[3]]) as usize;
-                    p = 4;
-                } else if n == 127 && self.buf.len() >= 10 {
-                    n = u64::from_be_bytes(self.buf[2..10].try_into().unwrap()) as usize;
-                    p = 10;
+            if self.skip > 0 {
+                let k = (self.buf.len() as u64).min(self.skip) as usize;
+                self.buf.drain(..k);
+                self.skip -= k as u64;
+                if self.skip > 0 {
+                    self.fill()?;
+                    continue;
                 }
-                let masked = b1 & 0x80 != 0;
-                let need = p + if masked { 4 } else { 0 } + n;
-                if (b1 & 0x7F) < 126 || p > 2 {
-                    if self.buf.len() >= need {
-                        let mut data: Vec<u8> = self.buf[need - n..need].to_vec();
-                        if masked {
-                            let m: [u8; 4] = self.buf[p..p + 4].try_into().unwrap();
-                            data.iter_mut().enumerate().for_each(|(i, b)| *b ^= m[i % 4]);
-                        }
-                        self.buf.drain(..need);
-                        match b0 & 0x0F {
-                            1 => return String::from_utf8(data).map_err(|e| e.to_string()),
-                            8 => {
-                                let code = if data.len() >= 2 { u16::from_be_bytes([data[0], data[1]]) } else { 1005 };
-                                return Err(format!("server closed the connection (code {code})"));
-                            }
-                            9 => self.send_frame(10, &data)?,
-                            _ => {}
-                        }
-                        continue;
+            }
+            match next_frame(&self.buf) {
+                Frame::Partial => {}
+                Frame::Oversize { header, len } => {
+                    eprintln!("ws: dropped a {len}-byte frame (opcode {:#x}): over the {}-byte cap", self.buf[0] & 0x0F, melee_core::inlimits::WS_MAX_FRAME);
+                    self.buf.drain(..header);
+                    self.skip = len;
+                    continue;
+                }
+                Frame::Whole { op, header, len, mask } => {
+                    let mut data: Vec<u8> = self.buf[header..header + len].to_vec();
+                    if let Some(m) = mask {
+                        data.iter_mut().enumerate().for_each(|(i, b)| *b ^= m[i % 4]);
                     }
+                    self.buf.drain(..header + len);
+                    match op {
+                        1 if data.len() > melee_core::inlimits::WS_MAX_MESSAGE => {
+                            eprintln!("ws: dropped a {}-byte text message: over the {}-byte cap", data.len(), melee_core::inlimits::WS_MAX_MESSAGE);
+                        }
+                        1 => return String::from_utf8(data).map_err(|e| e.to_string()),
+                        8 => {
+                            let code = if data.len() >= 2 { u16::from_be_bytes([data[0], data[1]]) } else { 1005 };
+                            return Err(format!("server closed the connection (code {code})"));
+                        }
+                        9 => self.send_frame(10, &data)?,
+                        _ => {}
+                    }
+                    continue;
                 }
             }
             self.fill()?;
         }
     }
+}
+
+/// One WebSocket frame at the start of a receive buffer ([`next_frame`]).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Frame {
+    /// Not all of the header or payload has arrived.
+    Partial,
+    /// A frame whose payload is longer than [`melee_core::inlimits::WS_MAX_FRAME`]: `header` bytes, then `len` to skip.
+    Oversize { header: usize, len: u64 },
+    /// A whole frame: opcode, header bytes (with the mask key), payload bytes, the mask key if masked.
+    Whole { op: u8, header: usize, len: usize, mask: Option<[u8; 4]> },
+}
+
+/// Read the frame at the start of `buf` (RFC 6455 5.2). The payload length is checked against
+/// [`melee_core::inlimits::WS_MAX_FRAME`] as soon as the header is in, before anything is buffered for it.
+pub fn next_frame(buf: &[u8]) -> Frame {
+    if buf.len() < 2 {
+        return Frame::Partial;
+    }
+    let (b0, b1) = (buf[0], buf[1]);
+    let (len, mut p) = match b1 & 0x7F {
+        126 if buf.len() >= 4 => (u16::from_be_bytes([buf[2], buf[3]]) as u64, 4usize),
+        127 if buf.len() >= 10 => (u64::from_be_bytes(buf[2..10].try_into().unwrap()), 10),
+        126 | 127 => return Frame::Partial,
+        n => (n as u64, 2),
+    };
+    let masked = b1 & 0x80 != 0;
+    if masked {
+        p += 4;
+    }
+    if len > melee_core::inlimits::WS_MAX_FRAME {
+        return if buf.len() >= p { Frame::Oversize { header: p, len } } else { Frame::Partial };
+    }
+    let len = len as usize;
+    if buf.len() < p + len {
+        return Frame::Partial;
+    }
+    let mask = masked.then(|| buf[p - 4..p].try_into().unwrap());
+    Frame::Whole { op: b0 & 0x0F, header: p, len, mask }
 }
 
 /// Join the queue and wait for `match` (or `error`), up to `timeout`.
@@ -890,6 +947,72 @@ mod tests {
         let g = r#"{"type":"get-ticket-resp","matchId":"x","isHost":true,"players":[{"port":1,"isLocalPlayer":true,"ipAddress":"1.2.3.4:5"},{"port":2,"isLocalPlayer":false,"ipAddress":"1.2.3.4:6","ipAddressLan":"10.0.0.2:6"}]}"#;
         let m = MatchResult::from_json(&Json::parse(g).unwrap()).unwrap();
         assert_eq!(m.remote_addresses(), vec![(1, "10.0.0.2:6".to_string(), Some("1.2.3.4:6".to_string()))]);
+    }
+
+    #[test]
+    fn json_depth_and_size_caps() {
+        let deep = |n: usize| format!("{}1{}", "[".repeat(n), "]".repeat(n));
+        assert!(Json::parse(&deep(melee_core::inlimits::JSON_MAX_DEPTH as usize - 1)).is_some());
+        assert!(Json::parse(&deep(melee_core::inlimits::JSON_MAX_DEPTH as usize)).is_none());
+        // used to recurse once per bracket: a stack overflow (process abort) on a server's answer
+        assert!(Json::parse(&"[".repeat(1 << 20)).is_none());
+        assert!(Json::parse(&"{\"a\":".repeat(100_000)).is_none());
+        let big = format!("\"{}\"", "x".repeat(melee_core::inlimits::JSON_MAX_BYTES));
+        assert!(Json::parse(&big).is_none());
+    }
+
+    #[test]
+    fn frame_header_caps() {
+        let cap = melee_core::inlimits::WS_MAX_FRAME;
+        assert_eq!(next_frame(&[0x81]), Frame::Partial);
+        assert_eq!(next_frame(&[0x81, 2, b'h', b'i']), Frame::Whole { op: 1, header: 2, len: 2, mask: None });
+        // 64-bit length 2^63: no allocation, no overflow; the header is reported so the payload can be skipped
+        let mut h = vec![0x81, 127];
+        h.extend_from_slice(&(1u64 << 63).to_be_bytes());
+        assert_eq!(next_frame(&h), Frame::Oversize { header: 10, len: 1 << 63 });
+        let mut h = vec![0x82, 0x80 | 127];
+        h.extend_from_slice(&(cap + 1).to_be_bytes());
+        assert_eq!(next_frame(&h), Frame::Partial); // the mask key is not in yet
+        h.extend_from_slice(&[1, 2, 3, 4]);
+        assert_eq!(next_frame(&h), Frame::Oversize { header: 14, len: cap + 1 });
+        let mut h = vec![0x81, 126];
+        h.extend_from_slice(&65535u16.to_be_bytes());
+        assert_eq!(next_frame(&h), Frame::Partial);
+    }
+
+    /// A loopback server sends an oversized text frame (2 MiB), then a normal one: the client drops the first with a
+    /// log line, without buffering it, and returns the second.
+    #[test]
+    fn oversize_frame_dropped_on_the_wire() {
+        use std::io::{BufRead, BufReader};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let srv = std::thread::spawn(move || {
+            let (mut c, _) = l.accept().unwrap();
+            let mut r = BufReader::new(c.try_clone().unwrap());
+            let mut line = String::new();
+            while r.read_line(&mut line).unwrap() > 0 && line != "\r\n" {
+                line.clear();
+            }
+            c.write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n").unwrap();
+            let n = (melee_core::inlimits::WS_MAX_FRAME + (1 << 20)) as usize;
+            let mut f = vec![0x81, 127];
+            f.extend_from_slice(&(n as u64).to_be_bytes());
+            c.write_all(&f).unwrap();
+            let chunk = vec![b'z'; 1 << 16];
+            let mut left = n;
+            while left > 0 {
+                let k = left.min(chunk.len());
+                c.write_all(&chunk[..k]).unwrap();
+                left -= k;
+            }
+            c.write_all(&[0x81, 2, b'o', b'k']).unwrap();
+            std::thread::sleep(Duration::from_millis(200));
+        });
+        let mut ws = Ws::connect(&format!("ws://127.0.0.1:{port}/"), Duration::from_secs(5)).unwrap();
+        assert_eq!(ws.recv_text().unwrap(), "ok");
+        assert!(ws.buf.capacity() < (melee_core::inlimits::WS_MAX_FRAME as usize), "buffered {} bytes", ws.buf.capacity());
+        srv.join().unwrap();
     }
 
     #[test]

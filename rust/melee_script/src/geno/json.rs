@@ -5,6 +5,8 @@
 
 pub const JDOC_NODES: usize = 32768;
 pub const JDOC_ARENA: usize = 524288;
+/// Longest text [`Doc::parse`] reads (melee_core's `inlimits::JSON_MAX_BYTES`; this crate does not depend on melee_core).
+pub const JDOC_MAX_BYTES: usize = 16 << 20;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Ty {
@@ -233,6 +235,9 @@ impl Doc {
     /// Parse `text`; the root node or -1 (`err` says why).
     pub fn parse(text: &[u8]) -> (Doc, i32) {
         let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
+        if end > JDOC_MAX_BYTES {
+            return (Doc { n: Vec::new(), na: 0, err: "document too large", s: Vec::new(), p: 0 }, -1);
+        }
         let mut d = Doc { n: Vec::new(), na: 0, err: "", s: text[..end].to_vec(), p: 0 };
         if d.s.starts_with(&[0xEF, 0xBB, 0xBF]) {
             d.p = 3;

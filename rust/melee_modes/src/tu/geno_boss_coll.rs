@@ -269,7 +269,7 @@ const BOSSES: [(&str, &str, &str, &str); 3] = [
 pub fn ir_joints(name: &str) -> Result<PartColl, String> {
     let (_, _, _, file) = BOSSES.iter().find(|b| b.0 == name).ok_or("unknown boss")?;
     let dir = super::geno_boss_ir::ir_dir().ok_or("no IR folder")?;
-    let t = std::fs::read_to_string(dir.join(file)).map_err(|e| format!("IR not readable ({})", e.kind()))?;
+    let t = melee_core::inlimits::read_json_file(&dir.join(file)).map_err(|e| format!("IR not readable ({})", e.kind()))?;
     // the analyst files carry bare `NaN` numbers (Python's json), which the tiny reader does not take
     let ir = super::geno_boss_ir::parse_json(&t.replace("NaN", "null"))?;
     let boss = ir.get("boss");

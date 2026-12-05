@@ -1334,7 +1334,7 @@ pub fn geno() -> Option<&'static crate::tu::geno_boss::Define> {
         let r = std::thread::spawn(move || {
             if name == "petey" {
                 let dir = crate::tu::geno_boss_ir::ir_dir().ok_or("no boss IR directory")?;
-                let text = std::fs::read_to_string(dir.join("petey.brawl.ir.json")).map_err(|_| "petey.brawl.ir.json: not readable".to_string())?;
+                let text = melee_core::inlimits::read_json_file(&dir.join("petey.brawl.ir.json")).map_err(|_| "petey.brawl.ir.json: not readable".to_string())?;
                 let j = crate::tu::geno_boss_ir::parse_json(&text)?;
                 let ms = petey_motions(&j);
                 let hm: std::vec::Vec<crate::tu::geno_boss_ir::HostMotion> = ms.iter().map(|m| crate::tu::geno_boss_ir::HostMotion { name: &m.0, len: m.1, looping: m.2 }).collect();

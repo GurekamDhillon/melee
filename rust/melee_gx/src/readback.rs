@@ -52,6 +52,23 @@ impl Captured {
     }
 }
 
+impl Captured {
+    /// Write the top-left `cols` x `rows` pixels (RGBA8, tight rows) straight from the mapped buffer to `w` (no
+    /// intermediate frame copy; the clip encoder's pipe). `cols` / `rows` are clamped to the frame.
+    pub fn write_rows(&self, w: &mut dyn std::io::Write, cols: u32, rows: u32) -> std::io::Result<()> {
+        let (cols, rows) = (cols.min(self.width) as usize, rows.min(self.height) as usize);
+        let data = self.buf.slice(..).get_mapped_range();
+        if self.padded as usize == cols * 4 {
+            return w.write_all(&data[..cols * 4 * rows]);
+        }
+        for y in 0..rows {
+            let o = y * self.padded as usize;
+            w.write_all(&data[o..o + cols * 4])?;
+        }
+        Ok(())
+    }
+}
+
 impl Drop for Captured {
     fn drop(&mut self) {
         self.buf.unmap();

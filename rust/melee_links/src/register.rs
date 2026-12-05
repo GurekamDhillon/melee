@@ -157,6 +157,27 @@ pub fn unregister_linux(data: &Path, config: &Path) -> Result<Vec<String>, Strin
     Ok(notes)
 }
 
+/// Whether melee:// is registered on Linux (the settings row's state): the .desktop file is there and mimeapps.list
+/// makes it the default.
+pub fn is_registered_linux(data: &Path, config: &Path) -> bool {
+    data.join("applications").join(DESKTOP_FILE).is_file()
+        && std::fs::read_to_string(config.join("mimeapps.list")).is_ok_and(|t| mimeapps_unset(&t, DESKTOP_FILE) != t)
+}
+
+/// Whether `HKCU\Software\Classes\melee\shell\open\command` exists. (Written for the desktop to test; not built on
+/// Linux.)
+#[cfg(windows)]
+pub fn is_registered_windows() -> bool {
+    use windows_sys::Win32::System::Registry::{RegCloseKey, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ};
+    let path: Vec<u16> = r"Software\Classes\melee\shell\open\command".encode_utf16().chain([0]).collect();
+    let mut k: HKEY = std::ptr::null_mut();
+    let r = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, path.as_ptr(), 0, KEY_READ, &mut k) };
+    if r == 0 {
+        unsafe { RegCloseKey(k) };
+    }
+    r == 0
+}
+
 /// The Windows `shell\open\command` value for `exe`.
 pub fn windows_command(exe: &str) -> String {
     format!("\"{exe}\" --link \"%1\"")
@@ -251,14 +272,17 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         let (data, config) = (d.join("data"), d.join("config"));
         // without xdg-mime: the mimeapps.list line is written here
+        assert!(!is_registered_linux(&data, &config));
         let n = register_linux(Path::new("/opt/melee/melee"), &data, &config, false).unwrap();
         assert_eq!(n.len(), 2, "{n:?}");
+        assert!(is_registered_linux(&data, &config));
         assert!(data.join("applications").join(DESKTOP_FILE).is_file());
         let list = std::fs::read_to_string(config.join("mimeapps.list")).unwrap();
         assert!(list.contains("x-scheme-handler/melee=melee-links.desktop;"));
         unregister_linux(&data, &config).unwrap();
         assert!(!data.join("applications").join(DESKTOP_FILE).exists());
         assert!(!std::fs::read_to_string(config.join("mimeapps.list")).unwrap().contains("melee"));
+        assert!(!is_registered_linux(&data, &config));
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -78,6 +78,7 @@ pub fn online_codes(alt_stage_mode: u8) {
 
 /// The recovery game's starting percent per slot (`apply` after the scene boots, before its first frame).
 pub fn apply_recovery_percent(r: &melee_core::slippi_online::SyncedState) {
+    let r = &r.clamped();
     melee_fighter::slippi_online::set_start_seconds(r.seconds);
     for (i, f) in r.fighters.iter().enumerate() {
         melee_fighter::slippi_online::set_start_percent(i as i32, f.percent);
@@ -89,7 +90,7 @@ fn recovery_in(args: &[String]) -> Option<melee_core::slippi_online::SyncedState
     arg(args, "--recovery-in").and_then(|a| melee_core::slippi_online::SyncedState::from_arg(&a))
 }
 
-pub const LEGAL_STAGES: [u16; 6] = [0x02, 0x03, 0x08, 0x1C, 0x1F, 0x20];
+pub const LEGAL_STAGES: [u16; 6] = melee_net::validate::SLIPPI_LEGAL_STAGES;
 
 /// `pause_allowed`: Dolphin's match block byte 2 bit 0x8 (`disable_pausing`) is set in every mode but Direct
 /// (`prepareOnlineMatchState`; Hero's slippi_online.cpp does the same). A pause the peer's game does not take is a
@@ -102,6 +103,9 @@ pub fn online_scene(sel: &[Selections; 2], pause_allowed: bool) -> Result<(Strin
 /// slot of the match block and the synced seconds into its timer word. (The percent is not a scene token: the caller
 /// sets it before the first frame, `apply_recovery_percent`.)
 pub fn online_scene_from(sel: &[Selections; 2], pause_allowed: bool, recover: Option<&melee_core::slippi_online::SyncedState>) -> Result<(String, u16), String> {
+    // both players' fighters, colours, ports, teams and stage picks within the online set (one check for Direct,
+    // Unranked, Ranked and the select's handoff); a refused match never builds a scene
+    melee_net::validate::validate_pair(sel).map_err(|e| format!("the match selections were refused: {e}"))?;
     let stage = sel.iter().find(|s| s.is_stage_selected).map_or(0x1F, |s| s.stage_id);
     // internal stage ids (`stage=ext:N`): the legal set of Slippi's online modes (Fountain of Dreams, Pokemon Stadium,
     // Yoshi's Story, Dreamland, Battlefield, Final Destination); others are not tested on the engine
@@ -114,7 +118,7 @@ pub fn online_scene_from(sel: &[Selections; 2], pause_allowed: bool, recover: Op
     let mirror = sel[0].character_id == sel[1].character_id && sel[0].character_color == sel[1].character_color;
     for (i, s) in sel.iter().enumerate() {
         let shade = if mirror && i == 1 { "/shade1" } else { "" };
-        let stocks = recover.map_or(String::new(), |r| format!("/stocks{}", r.fighters[i].stocks));
+        let stocks = recover.map_or(String::new(), |r| format!("/stocks{}", r.clamped().fighters[i].stocks.max(1)));
         t += &format!("p{}=ck:{}/human/c{}{shade}{stocks};", i + 1, s.character_id, s.character_color);
     }
     // tests against the local mock only (MELEE_SLIPPI_MM_URL): MELEE_SLIPPI_TEST_STOCKS shortens a match that must
@@ -122,7 +126,7 @@ pub fn online_scene_from(sel: &[Selections; 2], pause_allowed: bool, recover: Op
     let stocks = std::env::var("MELEE_SLIPPI_TEST_STOCKS").ok().filter(|_| std::env::var_os("MELEE_SLIPPI_MM_URL").is_some()).and_then(|v| v.parse::<u8>().ok()).filter(|n| (1..=4).contains(n)).unwrap_or(4);
     t += &format!("p3=none;p4=none;stage=ext:{stage};match=stock;stocks={stocks};minutes=8;items=off;pause={}", pause_allowed as u8);
     if let Some(r) = recover {
-        t += &format!(";seconds={}", r.seconds);
+        t += &format!(";seconds={}", r.clamped().seconds);
     }
     Ok((t, stage))
 }

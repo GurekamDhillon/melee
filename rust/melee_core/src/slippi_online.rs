@@ -204,7 +204,18 @@ impl SyncedState {
             let (st, pc) = it.next()?.split_once(',')?;
             *f = SyncedFighter { stocks: st.parse().ok()?, percent: pc.parse().ok()? };
         }
-        it.next().is_none().then_some(s)
+        it.next().is_none().then_some(s.clamped())
+    }
+
+    /// Within the online match's own limits: at most 4 stocks, 999 percent and the 8:00 timer (the recovery game
+    /// starts from these numbers, so they stay in the range the HUD and the timer conversion take).
+    pub fn clamped(mut self) -> SyncedState {
+        self.seconds = self.seconds.min(8 * 60);
+        for f in &mut self.fighters {
+            f.stocks = f.stocks.min(4);
+            f.percent = f.percent.min(999);
+        }
+        self
     }
 }
 

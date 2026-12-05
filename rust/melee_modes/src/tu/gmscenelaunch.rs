@@ -114,9 +114,15 @@ pub unsafe fn SceneLaunch_SeedPlayers(vs: *mut VsModeData, dummy_fallback: i32) 
     let players = &mut (*vs).start.players;
     let mut seeded = 0;
     for i in 0..GM_MAX {
-        let ckind = ext::SceneLaunch_PlayerCKind(i as i32);
+        let mut ckind = ext::SceneLaunch_PlayerCKind(i as i32);
         if i >= 4 {
             ext::gm_SetupPlayerDefaults(&raw mut players[i]);
+        }
+        // the slot holds an i8: a kind past it is not a fighter, and the slot stays empty (no wrap into a real kind)
+        if ckind > i8::MAX as i32 {
+            ext::OSReport(&std::format!("SceneLaunch: p{} kind {ckind} is out of range; slot left empty
+", i + 1));
+            ckind = -1;
         }
         if ckind < 0 {
             // Extra slots must not inherit Multi-Man/previous-match state.

@@ -123,7 +123,7 @@ impl Scenario {
                 // Team Attack (GameRules.friendly_fire); slpcheck sets it from the replay's Game Start
                 "teamattack" => s.friendly_fire = v.starts_with('1') as i32,
                 "pause" => s.pause = v.starts_with('1') as i32,
-                "stocks" => s.rule_stocks = v.parse().map_err(|_| "stocks")?,
+                "stocks" => s.rule_stocks = v.parse::<i32>().map_err(|_| "stocks")?.clamp(1, 99),
                 // gw_sl_modes (pc/platform/gw_runtime.c): the 1P modes a scene launches through their OnLoad (gm_OnePSceneDirect)
                 "at" => s.entry_state = match v { "css" => 0, "sss" => 1, "match" => 2, _ => return Err(format!("at={v}")) },
                 // VS and Geno's LAB (geno_lab_mode.h GM_LAB = GM_COUNT + 2): the modes that seed players and take at=
@@ -141,10 +141,11 @@ impl Scenario {
                 "step" => s.onep_step = v.parse().map_err(|_| "step")?,
                 "difficulty" => s.onep_level = v.parse().map_err(|_| "difficulty")?,
                 "match" => s.rule_match = if v == "stock" { 1 } else { 0 },
-                "minutes" => s.rule_minutes = v.parse().map_err(|_| "minutes")?,
+                "minutes" => s.rule_minutes = v.parse::<i32>().map_err(|_| "minutes")?.clamp(0, 99),
                 // the timer in seconds (a desync recovery game starts at the synced timer: Slippi's match block timer word)
                 "seconds" => {
-                    let n: i32 = v.parse().map_err(|_| "seconds")?;
+                    // the rules menu's range (99 minutes): the minutes below cannot overflow
+                    let n: i32 = v.parse::<i32>().map_err(|_| "seconds")?.clamp(0, 99 * 60);
                     s.time_limit = n;
                     s.rule_minutes = (n + 59) / 60;
                 }
@@ -159,7 +160,8 @@ impl Scenario {
                     // gw_sl_parse_char: ck:N, then a Geno define by key or name ("geno:<key>" names only a define), then
                     // a retail name
                     let ck = match name.strip_prefix("ck:") {
-                        Some(n) => n.parse().map_err(|_| format!("fighter {v}"))?,
+                        // a CharacterKind fits the game's i8 slot (retail 0..=0x21, m-ex and Geno kinds up to 0x7F)
+                        Some(n) => n.parse::<i32>().ok().filter(|k| (0..=MAX_CKIND).contains(k)).ok_or_else(|| format!("fighter {v}"))?,
                         None => {
                             let g = crate::geno_host::DefineResolve(name.strip_prefix("geno:").unwrap_or(name));
                             if g >= 0 {
@@ -179,7 +181,7 @@ impl Scenario {
                     // teamN, stocksN, hmpN, cN (color)
                     let (mut slot_type, mut cpu_level, mut cpu_idle) = (0, -1, false);
                     let (mut team, mut stocks, mut handicap, mut color, mut sub_color) = (-1, -1, -1, -1, -1);
-                    let digits = |t: &str, pre: &str| t.strip_prefix(pre).filter(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit())).map(|r| r.parse::<i32>().unwrap());
+                    let digits = |t: &str, pre: &str| t.strip_prefix(pre).filter(|r| !r.is_empty() && r.len() <= 4 && r.bytes().all(|b| b.is_ascii_digit())).map(|r| r.parse::<i32>().unwrap());
                     for t in it {
                         if t == "human" || t == "hu" { slot_type = 0; }
                         else if t == "cpu" { slot_type = 1; }
@@ -210,6 +212,44 @@ impl Scenario {
 /// launch that saves, as the C's `skipmemcard=0`).
 pub fn skip_memcard(scene: &str) -> i32 {
     scene.split(';').filter_map(|kv| kv.split_once('=')).filter(|(k, _)| *k == "skipmemcard").map(|(_, v)| v.starts_with('1') as i32).last().unwrap_or(-1)
+}
+
+/// The largest CharacterKind a scene may name: the game keeps it in an i8 (`PlayerInitData.ckind`).
+pub const MAX_CKIND: i32 = 0x7F;
+
+/// A kind the seeder may put in a slot: a retail kind (0..=0x21, 0x21 = none), else a mounted m-ex slot or Geno
+/// define. Anything else reads as an empty slot (-1), with a log line, rather than reaching the kind tables.
+pub fn checked_ckind(slot: i32, ck: i32) -> i32 {
+    if ck < 0 || (0..=0x21).contains(&ck) {
+        return ck;
+    }
+    if ck <= MAX_CKIND && (crate::mex_host::SlotInternal(ck - 0x22) >= 0 || crate::geno_host::DefineBaseCK(ck) >= 0) {
+        return ck;
+    }
+    eprintln!("scene: p{} kind {ck} is not a fighter here; the slot stays empty", slot + 1);
+    -1
+}
+
+impl Scenario {
+    /// The fighters and rules of a scene that came from a file or a peer: kinds fit the game's slot, costumes, teams
+    /// and stocks are small numbers, the stage is a VS stage id.
+    pub fn check_external(&self) -> Result<(), String> {
+        for (i, p) in self.players.iter().enumerate() {
+            let Some(p) = p else { continue };
+            // a kind past the retail ones is checked against the mounted content when the seeder asks
+            // ([`checked_ckind`]); here only its range
+            if p.ckind > MAX_CKIND {
+                return Err(format!("p{}: kind {}", i + 1, p.ckind));
+            }
+            if !(-1..=0x3F).contains(&p.color) || !(-1..=2).contains(&p.team) || !(-1..=99).contains(&p.stocks) || !(-1..=9).contains(&p.cpu_level) || !(-1..=7).contains(&p.sub_color) {
+                return Err(format!("p{}: colour {} team {} stocks {} level {} shade {}", i + 1, p.color, p.team, p.stocks, p.cpu_level, p.sub_color));
+            }
+        }
+        if !(-1..=32).contains(&self.stage) {
+            return Err(format!("stage {}", self.stage));
+        }
+        Ok(())
+    }
 }
 
 static mut SCN: Option<Scenario> = None;
@@ -312,7 +352,7 @@ fn install_geno() {
         t::SceneLaunch_EntryStateId = Some(entry_state_id);
         t::SceneLaunch_StageExternal = Some(|| SCN.as_ref().map_or(-1, |s| s.stage));
         t::SceneLaunch_ItemFreq = Some(item_freq);
-        t::SceneLaunch_PlayerCKind = Some(|n| p(n).map_or(-1, |x| x.ckind));
+        t::SceneLaunch_PlayerCKind = Some(|n| p(n).map_or(-1, |x| checked_ckind(n, x.ckind)));
         t::SceneLaunch_PlayerSlotType = Some(|n| p(n).map_or(-1, |x| x.slot_type));
         t::SceneLaunch_LoadForTest = Some(|t| { let s = if t.is_null() { None } else { Some(core::ffi::CStr::from_ptr(t).to_string_lossy().into_owned()) }; load_for_test(s.as_deref()) });
     }
@@ -331,7 +371,7 @@ fn install_onep() {
             step.min(max)
         });
         c::SceneLaunch_OnePLevel = Some(|| SCN.as_ref().map_or(2, |s| if s.onep_level < 0 { 2 } else { s.onep_level }));
-        c::SceneLaunch_PlayerCKind = Some(|n| p(n).map_or(-1, |x| x.ckind));
+        c::SceneLaunch_PlayerCKind = Some(|n| p(n).map_or(-1, |x| checked_ckind(n, x.ckind)));
         c::SceneLaunch_PlayerColor = Some(|n| p(n).map_or(-1, |x| crate::skins_host::scene_color(n, x.ckind, x.color)));
         c::SceneLaunch_PlayerStocks = Some(|n| p(n).map_or(-1, |x| x.stocks));
     }
@@ -367,7 +407,7 @@ pub fn install(mut s: Scenario) {
             if let Some(s) = SCN.as_mut() {
                 resolve_pending(s);
             }
-            p(n).map_or(-1, |x| x.ckind)
+            p(n).map_or(-1, |x| checked_ckind(n, x.ckind))
         });
         h::SceneLaunch_PlayerSlotType = Some(|n| p(n).map_or(-1, |x| x.slot_type));
         h::SceneLaunch_PlayerCpuLevel = Some(|n| p(n).map_or(-1, |x| x.cpu_level));

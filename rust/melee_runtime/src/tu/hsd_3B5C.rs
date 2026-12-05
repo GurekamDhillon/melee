@@ -4,7 +4,7 @@ use melee_core::fp::Fmadd as _;
 use melee_types::{JpegState,JpegOutput};
 use melee_core::fp::fmadds;
 use crate::cabi::shl;
-use super::hsd_3B34::{jpeg_fail,jpeg_try};
+use super::hsd_3B34::{bail,jpeg_fail,jpeg_failed,jpeg_try};
 pub static lbl_80431638:[u8;64]=[0,1,8,16,9,2,3,10,17,24,32,25,18,11,4,5,12,19,26,33,40,48,41,34,27,20,13,6,7,14,21,28,35,42,49,56,57,50,43,36,29,22,15,23,30,37,44,51,58,59,52,45,38,31,39,46,53,60,61,54,47,55,62,63];
 pub static lbl_80431678:[u16;12]=[0,2,3,4,5,6,14,30,62,126,254,510];
 pub static lbl_80431690:[u8;12]=[2,3,3,3,3,3,4,5,6,7,8,9];
@@ -23,12 +23,12 @@ pub unsafe fn hsd_803B5C4C_read(mut bits:i32,mut bit_count:i32)->i32 {
     loop {
         if hsd_804D79C4==0 {
             hsd_804D79C4=8;
-            if hsd_804D79B8>=hsd_804D79BC.wrapping_offset(hsd_804D79C0 as isize){jpeg_fail();}
+            if hsd_804D79B8>=hsd_804D79BC.wrapping_offset(hsd_804D79C0 as isize){jpeg_fail();return 0;}
             hsd_804D79C8=*hsd_804D79B8;hsd_804D79B8=hsd_804D79B8.add(1);
             if hsd_804D79C8==255 {
                 // Source checks the stuffed byte before checking its end pointer.
-                if *hsd_804D79B8!=0 {jpeg_fail();}
-                if hsd_804D79B8>=hsd_804D79BC.wrapping_offset(hsd_804D79C0 as isize){jpeg_fail();}
+                if *hsd_804D79B8!=0 {jpeg_fail();return 0;}
+                if hsd_804D79B8>=hsd_804D79BC.wrapping_offset(hsd_804D79C0 as isize){jpeg_fail();return 0;}
                 hsd_804D79B8=hsd_804D79B8.add(1);
             }
         }
@@ -42,7 +42,7 @@ pub unsafe fn hsd_803B5D70(ac:i32,component:i32)->i32 {
     melee_core::ct!("hsd_803B5D70");
     let mut index=0;let mut code=0i32;
     for bit_len in 1..=16 {
-        code=code.wrapping_mul(2)|hsd_803B5C4C(1);
+        code=code.wrapping_mul(2)|hsd_803B5C4C(1);bail!(0);
         loop {
             let (length,word,value)=if ac==0 {
                 let words=if component==0{&lbl_80431678}else{&lbl_8043169C};let lengths=if component==0{&lbl_80431690}else{&lbl_804316B4};
@@ -61,18 +61,18 @@ pub unsafe fn hsd_803B5D70(ac:i32,component:i32)->i32 {
 pub unsafe fn hsd_803B5EA0(component:i32) {
     melee_core::ct!("hsd_803B5EA0");
     let work=core::ptr::addr_of_mut!(hsd_804D2E70.work);
-    let value_bits=hsd_803B5D70(0,component);
-    let dc=if value_bits>0 {let mut v=hsd_803B5C4C(value_bits);if v as u32 & shl(1,(value_bits-1) as u32)==0 {v=v.wrapping_sub(shl(1,value_bits as u32).wrapping_sub(1) as i32);}v}else{0};
+    let value_bits=hsd_803B5D70(0,component);bail!();
+    let dc=if value_bits>0 {let mut v=hsd_803B5C4C(value_bits);bail!();if v as u32 & shl(1,(value_bits-1) as u32)==0 {v=v.wrapping_sub(shl(1,value_bits as u32).wrapping_sub(1) as i32);}v}else{0};
     (*work).prev_dc[component as usize]=(*work).prev_dc[component as usize].wrapping_add(dc);(*work).coeff[0]=(*work).prev_dc[component as usize];
     let mut coefficient=1;
     while coefficient<64 {
-        let run_bits=hsd_803B5D70(1,component);
+        let run_bits=hsd_803B5D70(1,component);bail!();
         if run_bits==0 {while coefficient<64 {(*work).coeff[lbl_80431638[coefficient] as usize]=0;coefficient+=1;}return;}
-        let zeros=hsd_803B5C4C(run_bits).wrapping_sub(1) as u32;
-        for _ in 0..zeros {if coefficient>=64{jpeg_fail();}(*work).coeff[lbl_80431638[coefficient] as usize]=0;coefficient+=1;}
-        let value_bits=hsd_803B5D70(1,component);let mut ac=hsd_803B5C4C(value_bits);
+        let zeros=hsd_803B5C4C(run_bits).wrapping_sub(1) as u32;bail!();
+        for _ in 0..zeros {if coefficient>=64{jpeg_fail();return;}(*work).coeff[lbl_80431638[coefficient] as usize]=0;coefficient+=1;}
+        let value_bits=hsd_803B5D70(1,component);bail!();let mut ac=hsd_803B5C4C(value_bits);bail!();
         if ac as u32 & shl(1,(value_bits-1) as u32)==0 {ac=ac.wrapping_sub(shl(1,value_bits as u32).wrapping_sub(1) as i32);}
-        if coefficient>=64{jpeg_fail();}(*work).coeff[lbl_80431638[coefficient] as usize]=ac;coefficient+=1;
+        if coefficient>=64{jpeg_fail();return;}(*work).coeff[lbl_80431638[coefficient] as usize]=ac;coefficient+=1;
     }
 }
 pub unsafe fn fn_803B61B4(block:*mut i32) {
@@ -130,25 +130,25 @@ pub unsafe fn fn_803B6820(dst:*mut u8,x:i32,y:i32,width:i32,_unused_height:i32) 
 unsafe fn marker(wanted:u16) {
     let end=hsd_804D79BC.wrapping_offset(hsd_804D79C0 as isize);
     loop {let value=u16::from_be_bytes([*hsd_804D79B8,*hsd_804D79B8.add(1)]);if value==wanted{return;}
-        hsd_804D79B8=hsd_804D79B8.add(1);if hsd_804D79B8>=end {jpeg_fail();}
+        hsd_804D79B8=hsd_804D79B8.add(1);if hsd_804D79B8>=end {jpeg_fail();return;}
     }
 }
 pub unsafe fn hsd_803B6BE4_inline(src:*mut i8,size:i32,dst:*mut core::ffi::c_void)->i32 {
     melee_core::ct!("hsd_803B6BE4_inline");
     hsd_804D79C0=size;hsd_804D79B8=src.cast();hsd_804D79BC=src.cast();hsd_804D2E70.work.prev_dc=[0;3];hsd_804D79C4=0;
     jpeg_try(||{
-        for c in 0..2 {marker(0xffdb);hsd_804D79B8=hsd_804D79B8.add(5);
+        for c in 0..2 {marker(0xffdb);bail!(0);hsd_804D79B8=hsd_804D79B8.add(5);
             for i in 0..64 {let v=*hsd_804D79B8;hsd_804D79B8=hsd_804D79B8.add(1);if c==0{QUANT.luma[lbl_80431638[i] as usize]=v;}else{QUANT.chroma[lbl_80431638[i] as usize]=v;}}
         }
-        marker(0xffc0);hsd_804D79B8=hsd_804D79B8.add(5);
+        marker(0xffc0);bail!(0);hsd_804D79B8=hsd_804D79B8.add(5);
         let height=u16::from_be_bytes([*hsd_804D79B8,*hsd_804D79B8.add(1)]) as i32;hsd_804D79B8=hsd_804D79B8.add(2);
         let width=u16::from_be_bytes([*hsd_804D79B8,*hsd_804D79B8.add(1)]) as i32;hsd_804D79B8=hsd_804D79B8.add(12);
-        marker(0xffda);hsd_804D79B8=hsd_804D79B8.add(14);
+        marker(0xffda);bail!(0);hsd_804D79B8=hsd_804D79B8.add(14);
         let work=core::ptr::addr_of_mut!(hsd_804D2E70.work);
         for y in (0..height).step_by(16) {for x in (0..width).step_by(16) {
             for block in 0..6 {
                 let (out,q,c)=if block<4 {(core::ptr::addr_of_mut!((*work).luma).cast::<i32>().add(block*64),core::ptr::addr_of!(QUANT.luma),0)}else if block==4{(core::ptr::addr_of_mut!((*work).cb).cast(),core::ptr::addr_of!(QUANT.chroma),1)}else{(core::ptr::addr_of_mut!((*work).cr).cast(),core::ptr::addr_of!(QUANT.chroma),2)};
-                hsd_803B5EA0(c);for i in 0..64 {*out.add(i)=(*work).coeff[i].wrapping_mul((*q)[i] as i32);}fn_803B61B4(out);
+                hsd_803B5EA0(c);bail!(0);for i in 0..64 {*out.add(i)=(*work).coeff[i].wrapping_mul((*q)[i] as i32);}fn_803B61B4(out);
             }
             fn_803B6820(dst.cast(),x,y,width,height);
         }}width.wrapping_mul(height).wrapping_mul(2)

@@ -622,6 +622,23 @@ pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
     let nudge = Nudge::from_env();
     crate::prof::set_gated(std::env::var_os("MELEE_SAMPLE_GATE").is_some_and(|v| v != "0"));
     melee_engine::nantrap::install();
+    // a shipped build stops at a panic (panic = "abort"): the row for this file is written from the hook first, as
+    // the catch below writes it in an unwinding (test) build, so a batch still gets one row per file
+    if cfg!(panic = "abort") {
+        let (a, n, base, disc) = (args.to_vec(), name.clone(), sm.clone(), iso.clone());
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let f = LAST_FRAME.load(std::sync::atomic::Ordering::Relaxed);
+            let mut snap = base.clone();
+            snap.last_frame = f;
+            snap.status = format!("panic@{}", f + 1);
+            let m = info.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| info.payload().downcast_ref::<String>().cloned()).unwrap_or_else(|| "panic".into());
+            snap.panic = m.replace(&disc, "<disc>");
+            let _ = finish(&a, &n, &snap);
+            prev(info);
+        }));
+    }
+    LAST_FRAME.store(last_frame, std::sync::atomic::Ordering::Relaxed);
     let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut ticks = 0usize;
         loop {
@@ -706,6 +723,7 @@ pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
             }
             ticks += 1;
             last_frame = fr;
+            LAST_FRAME.store(fr, std::sync::atomic::Ordering::Relaxed);
             if let Some(f) = nh_csv.as_mut() {
                 use std::io::Write;
                 let r = e.neutral_row();
@@ -802,7 +820,10 @@ fn gecko_hash(g: &[u8]) -> String {
     format!("{:08x}", h as u32)
 }
 
-#[derive(Default)]
+/// The last frame run, for the panic hook's row.
+static LAST_FRAME: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+#[derive(Default, Clone)]
 struct Summary {
     status: String,
     version: String,

@@ -58,6 +58,8 @@ fn pool() -> Option<&'static Pool> {
                 };
                 // SAFETY: the caller of `run` waits for `left` to reach 0 before `f` goes out of scope
                 let f = unsafe { &*job.f };
+                // unwinding builds (tests) only: the part's panic is counted and `run` re-raises it on the caller; a
+                // shipped build (panic = "abort") stops at the panic itself
                 if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(job.i))).is_err() {
                     p.panicked.fetch_add(1, Relaxed);
                 }

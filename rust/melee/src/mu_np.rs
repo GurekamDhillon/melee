@@ -229,6 +229,16 @@ pub fn scene_of(d: &Descriptor) -> Result<String, String> {
         return Err(format!("stage {:#x} is not one of the legal six", d.stage));
     }
     let p = &d.players;
+    // the same fighter / colour / rules ranges as a Slippi peer's selections
+    for (i, s) in p.iter().take(2).enumerate() {
+        let n = melee_net::validate::costume_count(s.character as i32).ok_or_else(|| format!("player {}: fighter {} is not a VS fighter", i + 1, s.character))?;
+        if s.color as u32 >= n as u32 {
+            return Err(format!("player {}: colour {} of fighter {}", i + 1, s.color, s.character));
+        }
+    }
+    if !melee_net::validate::STOCKS.contains(&(d.stocks as i32)) || d.timer_seconds as u64 > *melee_net::validate::TIME_SECS.end() as u64 {
+        return Err(format!("rules: {} stocks, {} s", d.stocks, d.timer_seconds));
+    }
     let mirror = p[0].character == p[1].character && p[0].color == p[1].color;
     let mut t = String::new();
     for (i, s) in p.iter().take(2).enumerate() {

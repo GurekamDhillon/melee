@@ -1018,17 +1018,29 @@ impl RoomEnv for PlayEnv {
     }
     fn scene_check(&self, p: &ParsedScene) -> Result<(), String> {
         for t in [&p.host_tok, &p.guest_tok] {
-            let ck = self.ck_for_token(t);
-            // a retail VS fighter, or a mounted Geno define (the mods identity check made both peers mount the same)
-            if !(0..=25).contains(&ck) && !(ck >= 34 && melee_engine::geno_host::DefineBaseCK(ck) >= 0) {
+            if !np_fighter_ok(self.ck_for_token(t)) {
                 return Err(format!("fighter {t} is not a VS fighter"));
             }
         }
         if !(1..=32).contains(&melee_net::app::lobby::LobbyEnv::ext_for_token(self, &p.stage_tok)) {
             return Err(format!("stage {} is not a VS stage", p.stage_tok));
         }
+        // the host's rules (stocks, timer, items, CPU seats) within the rules menu's ranges, the CPUs VS fighters
+        if !melee_net::validate::STOCKS.contains(&p.stocks) || !(0..=99).contains(&p.minutes) || !(0..=0x3F).contains(&p.host_color) || !(0..=0x3F).contains(&p.guest_color) {
+            return Err(format!("rules: {} stocks, {} minutes, colours {} {}", p.stocks, p.minutes, p.host_color, p.guest_color));
+        }
+        if p.extras.iter().any(|e| e.starts_with("np_rules=")) {
+            let r = HostRules::from_scene(p).ok_or("the host's rules do not parse")?;
+            melee_net::validate::check_rules(r.stocks, r.time_secs, r.items.as_deref(), &r.cpus, &np_fighter_ok).map_err(|e| format!("the host's rules: {e}"))?;
+        }
         Ok(())
     }
+}
+
+/// A fighter of our netplay: a retail VS fighter, or a mounted Geno define (the mods identity check made both peers
+/// mount the same).
+pub fn np_fighter_ok(ck: i32) -> bool {
+    (0..=25).contains(&ck) || ((34..=melee_engine::scenario::MAX_CKIND).contains(&ck) && melee_engine::geno_host::DefineBaseCK(ck) >= 0)
 }
 
 /// The host's rules as the agreed scene carries them (`;np_rules=s<stocks>,t<secs>,i<items>`, `-` = the default):
@@ -1241,7 +1253,7 @@ pub fn scenario_of_scene(sc: &str) -> Result<melee_engine::scenario::Scenario, S
     players[1] = Some(spec(ck(&p.guest_tok), p.guest_color));
     // the host's CPU seats (np_rules c): ports 3 and 4, in the order given
     for (i, &(c, level)) in HostRules::from_scene(&p).map(|r| r.cpus).unwrap_or_default().iter().enumerate().take(2) {
-        if c < 0 || !(1..=9).contains(&level) {
+        if !np_fighter_ok(c) || !(1..=9).contains(&level) {
             return Err(format!("netplay scene: bad CPU seat ck {c} level {level}"));
         }
         players[2 + i] = Some(PlayerSpec { slot_type: 1, cpu_level: level, ..spec(c, -1) });

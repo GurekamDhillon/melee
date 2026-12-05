@@ -299,6 +299,11 @@ impl Engine {
         }
         crate::cdata::install_cdata();
         crate::install();
+        // every archive goes through the bounds-checked host parser; the raw C-style parse is never the fallback
+        if unsafe { melee_runtime::tu::archive::host_parse.is_none() } {
+            eprintln!("engine: the archive host parser is not installed; stopping");
+            std::process::abort();
+        }
         unsafe {
             PADS = Some(pads);
             controller::ext::hook::PADRead = Some(pad_read);

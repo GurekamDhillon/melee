@@ -58,6 +58,9 @@ overflow-checks = false
 [profile.release]
 overflow-checks = false
 debug = 1
+# A panic stops the process: no unwinding out of game code with its statics and guest heap half-written. (Tests,
+# build scripts and proc macros unwind whatever this says; `fast`, `perf` and `cov` inherit it.)
+panic = "abort"
 
 # `cargo build -p melee --profile fast` (tools/rust-port/cargo_fast.sh, PROFILE=fast for gate.sh and the golden scripts): the
 # agents' edit-build-test loop. Same opt-level and overflow-checks as release (so the same floating-point code: Rust never
@@ -74,6 +77,7 @@ debug = 0
 # (9 min vs 4); output bit-identical (notes/perf.md). Release stays as it was so everyday builds stay fast.
 [profile.perf]
 inherits = "release"
+panic = "abort"
 lto = "fat"
 codegen-units = 1
 

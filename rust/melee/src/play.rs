@@ -1505,14 +1505,22 @@ pub fn play(args: &[String]) -> ExitCode {
                 a.push(args[i].clone());
                 i += 1;
             }
-            let mut it = r.args.iter();
+            // the file's (or the stream's) options: only the match settings a recording writes, each value checked;
+            // paths, addresses, mods and output options come from this command line alone (the spectator's own --mods
+            // is the one the handshake checked)
+            let (kept, dropped) = melee_net::validate::replay_args_allowed(&r.args);
+            if !dropped.is_empty() {
+                eprintln!("play: replay options ignored: {}", dropped.join(" "));
+            }
+            let mut it = kept.iter();
             while let Some(x) = it.next() {
                 if x == "--match" && r.meta("np_scene").is_some() {
                     it.next(); // a netplay match comes from its agreed scene
                     continue;
                 }
-                if x == "--mods" && spec_target.is_some() {
-                    it.next(); // the host's mods path: the spectator's own --mods (handshake-checked to be the same set) applies
+                // our own command line wins over the file's for a setting both name
+                if matches!(x.as_str(), "--stocks" | "--time-secs" | "--items" | "--match") && a.iter().any(|y| y == x) {
+                    it.next();
                     continue;
                 }
                 a.push(x.clone());

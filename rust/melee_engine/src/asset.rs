@@ -1048,7 +1048,9 @@ fn worker_main() {
             Some(b) if !hdr_ok(&b) => Err(NoPlan::Unsafe),
             Some(b) => {
                 let t0 = std::time::Instant::now();
-                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prepare(&b, job.loading, job.grkind))).unwrap_or(Err(NoPlan::Unsafe));
+                // no unwind recovery: a shipped build stops at a panic (panic = "abort"), and a half-made plan is
+                // never used; a file that cannot be planned answers Err from `prepare` itself
+                let r = prepare(&b, job.loading, job.grkind);
                 if crate::arena::rb_diag() {
                     crate::arena::rb_diag_log(&format!("asset worker prepare entry {:#x} (KB)", job.entry), b.len() >> 10, t0.elapsed().as_micros() as u64);
                 }

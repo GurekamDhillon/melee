@@ -1318,8 +1318,14 @@ pub fn ptcl_cmd(d: &mut GcDecoder<'_>, b: &Bounds, off: u32) -> *mut c_void {
             // versions 0x40..0x43: `num` is the index base (generator ids run from `num`; the C points the list `3 - num` words
             // before the table), `count` the number of records
             0x40..=0x43 => (3, 3, d.u32_at(off + 8) as usize),
-            v => panic!("particle cmd bank {off:#x}: unknown version {v:#x}"),
+            // not a bank this game reads: an empty one (no generators), not a stop
+            v => {
+                eprintln!("dat: particle cmd bank {off:#x}: unknown version {v:#x}; read as empty");
+                (2, 2, 0)
+            }
         };
+        // the record table lies inside the bank: a count past it is the file's error, cut to what is there
+        let count = count.min((b.extent(off) as usize / 4).saturating_sub(first));
         let slots = hdr + count;
         let rel: Vec<u32> = (0..count).map(|i| d.u32_at(off + 4 * (first + i) as u32)).collect();
         let mut starts: Vec<u32> = rel.iter().copied().filter(|&r| r != 0).collect();

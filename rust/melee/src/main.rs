@@ -65,6 +65,7 @@ mod audio;
 mod stage_anim;
 mod frametime;
 mod slpcheck;
+mod hardening;
 // the DOL referee's move matrix (notes/referee.md 10.18): scratch referee builds only
 #[cfg(feature = "referee")]
 mod matrix;
@@ -687,6 +688,7 @@ fn main_inner() -> ExitCode {
         Some("geno-tests") => geno_suite::run(&args),
         Some("mexid") => geno_suite::mexid(&args),
         Some("slpcheck") => slpcheck::slpcheck(&args),
+        Some("hardening-check") => hardening::run(&args),
         #[cfg(feature = "referee")]
         Some("matrix") => matrix::matrix(&args),
         Some("desync-replay") => desync_replay::desync_replay(&args),
@@ -1333,6 +1335,8 @@ fn golden(args: &[String]) -> ExitCode {
 /// A replay's Gecko list can set `DbLevel` (`melee_data::slp::db_level_code`); both copies of it (staling and the debug
 /// gates) follow, and a replay without the code gets the retail `DbLKind_NoDebugRom`.
 pub(crate) fn set_replay_db_level(v: Option<i32>) {
+    // DbLKind: Master (0) .. Develop (4); a replay's code value outside that is held to it
+    let v = v.map(|x| x.clamp(melee_fighter::platform::DBLKIND_MASTER, melee_fighter::platform::DBLKIND_DEVELOP));
     unsafe {
         melee_fighter::stale::DB_LEVEL = v.unwrap_or(0);
         melee_fighter::platform::DB_LEVEL = v.unwrap_or(melee_fighter::platform::DBLKIND_NO_DEBUG_ROM);
@@ -1402,7 +1406,9 @@ pub(crate) fn slp_open(path: &str, gdlp: Option<melee_data::gdlp::Identity>) -> 
     let (scn, seed) = if gdlp.is_some() {
         // a .gdlp carries the older scene string; keep its two-fighter path
         let scene = pl.r.scene.clone();
-        (melee_engine::scenario::Scenario::parse(&scene)?, pl.r.seed)
+        let scn = melee_engine::scenario::Scenario::parse(&scene)?;
+        scn.check_external().map_err(|e| format!("{path}: the replay's scene was refused: {e}"))?;
+        (scn, pl.r.seed)
     } else {
         let s = melee_data::slp::parse(&data, false)?;
         let c = slpcheck::convert(&s)?;

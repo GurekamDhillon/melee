@@ -103,6 +103,11 @@ done
 if [ "$engine" = tu ] && [ -z "$only" ]; then
   if "$exe" synctest --engine tu --depth 4 --frames "${SYNCTEST_FRAMES:-240}" --golden docs/rust-port/golden/pad_falcon_fox_fd.csv >"$tmp/synctest.log" 2>&1; then echo "ok   synctest: $(grep 'melee: engine synctest' "$tmp/synctest.log" | cut -c8-)"; else echo "FAIL synctest (see $tmp/synctest.log)"; fail=1; fi
 fi
+# boundary checks (melee hardening-check, src/hardening.rs): peers' and files' match settings refused or clamped, the
+# JPEG codec's failure path, and a fixed-seed pass of mutated retail archives through the parser and the decoder
+if [ "$engine" = tu ] && [ -z "$only" ]; then
+  if "$exe" hardening-check --iso "$GW_ISO_VANILLA" --fuzz-iters "${HARDENING_FUZZ:-400}" >"$tmp/hardening.log" 2>&1; then echo "ok   hardening: $(grep -c '^ok ' "$tmp/hardening.log") groups; $(grep '^ok   archive fuzz' "$tmp/hardening.log" | cut -c19-)"; else echo "FAIL hardening (see $tmp/hardening.log)"; grep -E '^FAIL|^fuzz case' "$tmp/hardening.log" | tail -3; fail=1; fi
+fi
 # own online replays play back exactly (tools/rust-port/slippi/own_slp_check.sh, notes/net.md "Slippi export"): six
 # loopback online matches with rollbacks record their .slp live; each must be what Slippi Dolphin records (first frame
 # -123, Game Start after InitOnlinePlay, names and codes) and play back to the live match's checksums

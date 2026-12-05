@@ -10,7 +10,8 @@
 //!   engine functions the C passes as callbacks.
 //! * **varargs**: `grAnime_801C752C` takes its single vararg as a raw 64-bit word (`va`, a `f64`'s bits for the
 //!   float types).
-//! * **setjmp/longjmp**: `grAnime_801C8318` catches an unwind instead; `fn_801C82E8` raises it (`C-unwind`).
+//! * **setjmp/longjmp**: `fn_801C82E8` answers once per walk (a flag), so `grAnime_801C8318` gets the first AObj
+//!   without unwinding.
 //! State-oracle checked against the C (tests/gro_granime.rs, gen/oracle/gr_oracle.py).
 #![allow(non_snake_case, non_upper_case_globals, unused_unsafe, static_mut_refs, clippy::missing_safety_doc)]
 
@@ -148,8 +149,6 @@ pub mod ext {
 pub static mut grAnime_804D6958: f32 = 0.0;
 pub static mut grAnime_804D695C: f32 = 0.0;
 
-/// The raised "longjmp" of `fn_801C82E8` (`grAnime_8049EE40`'s jmp_buf has no counterpart).
-struct LongJmp;
 
 const ARG_TYPE_DOBJ: u32 = 3;
 const ARG_TYPE_MOBJ: u32 = 8;
@@ -932,11 +931,21 @@ pub unsafe fn grAnime_801C8138(gobj: *mut HSD_GObj, arg1: enum_t, arg2: i32) {
     ext::HSD_JObjAnimAll(jobj);
 }
 
-/// `fn_801C82E8`: the `longjmp` back to `grAnime_801C8318` (an unwind here). `HSD_ForeachAnim` calls it as
-/// `func(aobj, arg)` (the engine's own convention, not [`AnimCallback`]).
+/// `grAnime_801C8318`'s walk: 0 none, 1 running, 2 answered (the rest of the walk is skipped: the C `longjmp`s
+/// out of it).
+static mut WALK_801C82E8: u8 = 0;
+
+/// `fn_801C82E8`: the `longjmp` back to `grAnime_801C8318`. Here the first call stores the AObj and the later
+/// calls of the same walk do nothing, so the walk's result is the C's without unwinding (a shipped build aborts on a
+/// panic). `HSD_ForeachAnim` calls it as `func(aobj, arg)` (the engine's own convention, not [`AnimCallback`]).
 pub unsafe extern "C-unwind" fn fn_801C82E8(arg0: *mut HSD_AObj, arg1: *mut *mut HSD_AObj) {
+    if WALK_801C82E8 == 2 {
+        return;
+    }
+    if WALK_801C82E8 == 1 {
+        WALK_801C82E8 = 2;
+    }
     *arg1 = arg0;
-    std::panic::resume_unwind(Box::new(LongJmp));
 }
 
 pub unsafe fn grAnime_801C8318(gobj: *mut HSD_GObj, arg1: i32, arg2: u32) -> *mut HSD_AObj {
@@ -959,21 +968,16 @@ pub unsafe fn grAnime_801C8318(gobj: *mut HSD_GObj, arg1: i32, arg2: u32) -> *mu
     }
     // if (setjmp(grAnime_8049EE40) == 0) { HSD_ForeachAnim(...) }
     let sp14_ptr = &mut sp14 as *mut *mut HSD_AObj;
-    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        ext::HSD_ForeachAnim(
-            jobj as *mut c_void,
-            JOBJ_TYPE as u32,
-            var_r30,
-            fn_801C82E8 as *mut c_void,
-            AOBJ_ARG_AV as u32,
-            &[sp14_ptr as usize],
-        );
-    }));
-    if let Err(e) = r {
-        if !e.is::<LongJmp>() {
-            std::panic::resume_unwind(e);
-        }
-    }
+    WALK_801C82E8 = 1;
+    ext::HSD_ForeachAnim(
+        jobj as *mut c_void,
+        JOBJ_TYPE as u32,
+        var_r30,
+        fn_801C82E8 as *mut c_void,
+        AOBJ_ARG_AV as u32,
+        &[sp14_ptr as usize],
+    );
+    WALK_801C82E8 = 0;
     core::ptr::read_volatile(&sp14)
 }
 

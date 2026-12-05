@@ -211,7 +211,8 @@ impl SyncedMsg {
         for f in &mut state.fighters {
             *f = melee_core::slippi_online::SyncedFighter { stocks: r.u8()?, percent: r.u16()? };
         }
-        Some(SyncedMsg { port, match_id, game_idx, tiebreak_idx, state })
+        // the peer's numbers start the recovery game: kept to the online match's limits
+        Some(SyncedMsg { port, match_id, game_idx, tiebreak_idx, state: state.clamped() })
     }
 }
 
@@ -224,6 +225,8 @@ pub fn encode_ack(frame: i32, port: u8) -> Vec<u8> {
 pub const LINK_MAGIC: &[u8] = b"SLNK1";
 
 pub const REASON_PEER_RESTARTED: u32 = 0xFFFF_FFF0;
+/// `Note::Disconnected` reason (and the word sent) when the peer's selections are outside the online set.
+pub const REASON_BAD_SELECTIONS: u32 = 0xFFFF_FFF1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -833,6 +836,13 @@ impl Client {
     /// The opponent's selections on the select (`SLIPPI_MATCH_SELECTIONS` in `OnData`: merged, the pad state reset
     /// for the next game).
     fn accept_selections(&mut self, s: Selections) {
+        // a fighter, colour, port, team or stage outside the online set: the match is refused (the link closes)
+        if let Err(e) = crate::validate::validate_selections(&s) {
+            eprintln!("slippi: the opponent's selections were refused ({e}); disconnecting");
+            self.disconnect(REASON_BAD_SELECTIONS);
+            self.notes.push_back(Note::Disconnected { reason: REASON_BAD_SELECTIONS });
+            return;
+        }
         self.remote.selections = Some(s);
         self.has_game_started = false;
         self.remote.head_frame = 0;
@@ -1223,7 +1233,7 @@ mod tests {
 
     #[test]
     fn synced_state_layout() {
-        let mut state = melee_core::slippi_online::SyncedState { seconds: 0x0102_0304, ..Default::default() };
+        let mut state = melee_core::slippi_online::SyncedState { seconds: 0x0000_0123, ..Default::default() };
         state.fighters[1] = melee_core::slippi_online::SyncedFighter { stocks: 2, percent: 0x0A0B };
         let m = SyncedMsg { port: 1, match_id: "ab".into(), game_idx: 2, tiebreak_idx: 0, state };
         let b = m.encode();
@@ -1242,5 +1252,40 @@ mod tests {
         assert_eq!(b.len(), PAD_HEADER + 18);
         assert_eq!(PadMsg::decode(&b), Some(m));
         assert_eq!(encode_ack(7, 1), vec![0x81, 0, 0, 0, 7, 1]);
+    }
+
+    struct Null;
+    impl Transport for Null {
+        fn send(&mut self, _: &Addr, d: &[u8]) -> i32 {
+            d.len() as i32
+        }
+        fn recv(&mut self, _: &mut Addr, _: &mut [u8]) -> i32 {
+            0
+        }
+    }
+
+    #[test]
+    fn bad_selections_disconnect() {
+        let good = Selections { character_id: 9, character_color: 2, is_character_selected: true, player_idx: 1, stage_id: 0x1F, is_stage_selected: true, rng_offset: 1, team_id: 0, alt_stage_mode: 0 };
+        let mut c = Client::new(Box::new(Null), 0, Addr::new(0x7F00_0001, 2), 1);
+        c.accept_selections(good);
+        assert_eq!(c.next_note(), Some(Note::Selections(good)));
+        for bad in [Selections { character_id: 200, ..good }, Selections { character_color: 9, ..good }, Selections { stage_id: 0x40, ..good }] {
+            let mut c = Client::new(Box::new(Null), 0, Addr::new(0x7F00_0001, 2), 1);
+            c.status = Status::Connected;
+            c.accept_selections(bad);
+            assert_eq!(c.status, Status::Disconnected);
+            assert_eq!(c.next_note(), Some(Note::Disconnected { reason: REASON_BAD_SELECTIONS }));
+            assert!(c.remote.selections.is_none());
+        }
+    }
+
+    #[test]
+    fn synced_state_is_clamped() {
+        let mut state = melee_core::slippi_online::SyncedState { seconds: u32::MAX, ..Default::default() };
+        state.fighters[0] = melee_core::slippi_online::SyncedFighter { stocks: 200, percent: 60000 };
+        let m = SyncedMsg { port: 1, match_id: "x".into(), game_idx: 0, tiebreak_idx: 0, state };
+        let d = SyncedMsg::decode(&m.encode()).unwrap().state;
+        assert_eq!((d.seconds, d.fighters[0].stocks, d.fighters[0].percent), (480, 4, 999));
     }
 }

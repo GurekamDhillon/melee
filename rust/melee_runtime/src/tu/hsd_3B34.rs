@@ -14,15 +14,21 @@ pub static mut hsd_804D79A8:i32=0;
 pub static mut hsd_804D79AC:i32=0;
 pub static mut hsd_804D79B0:[u8;8]=[0;8];
 pub static mut lbl_804D6398:i32=3;
-const JPEG_EXHAUSTED:u64=0x4a5045475f454f46;
-/// Replacement for the TU-local setjmp/longjmp boundary. Preserve all partial state.
-pub fn jpeg_fail()->! { melee_core::ct!("jpeg_fail"); std::panic::resume_unwind(Box::new(JPEG_EXHAUSTED)) }
+/// The TU-local setjmp/longjmp boundary: `jpeg_fail` marks the codec failed and every function on the way back
+/// returns at once (each call that can fail is followed by a `jpeg_failed` check), so the partial state is the one
+/// the C's `longjmp` leaves, without unwinding (a shipped build aborts on a panic).
+static mut JPEG_FAILED:bool=false;
+pub fn jpeg_fail() { melee_core::ct!("jpeg_fail"); unsafe{JPEG_FAILED=true;} }
+#[inline] pub fn jpeg_failed()->bool { unsafe{JPEG_FAILED} }
 pub fn jpeg_try(f:impl FnOnce()->i32)->Option<i32> {
     melee_core::ct!("jpeg_try");
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
-        Ok(v)=>Some(v),Err(e)=>if e.downcast_ref::<u64>()==Some(&JPEG_EXHAUSTED){None}else{std::panic::resume_unwind(e)},
-    }
+    unsafe{JPEG_FAILED=false;}
+    let v=f();
+    if unsafe{JPEG_FAILED} {unsafe{JPEG_FAILED=false;}None} else {Some(v)}
 }
+/// Return from the enclosing function when the codec has failed (the C's `longjmp` out of it).
+macro_rules! bail { () => { if jpeg_failed() {return;} }; ($v:expr) => { if jpeg_failed() {return $v;} }; }
+pub(crate) use bail;
 pub mod ext {
     pub static mut HSD_803B3344:Option<unsafe fn(u8)>=None;
     pub static mut HSD_803B3398:Option<unsafe fn(*mut core::ffi::c_void,usize)>=None;
@@ -104,7 +110,7 @@ pub unsafe fn hsd_803B3CD8_write_bits(value:i32,length:i32,work:*mut *mut JpegWo
     for bit in (0..length).rev() {
         hsd_804D79B0[0]=hsd_804D79B0[0].wrapping_shl(1);hsd_804D79AC=hsd_804D79AC.wrapping_add(1);
         if value as u32 & shl(1,bit as u32)!=0 {hsd_804D79B0[0]|=1;}
-        if hsd_804D79AC==8 {hsd_803B3CD8_write_byte(hsd_804D79B0[0],work);if hsd_804D79B0[0]==255 {hsd_803B3CD8_write_byte(0,work);}hsd_804D79AC=0;hsd_804D79B0[0]=0;}
+        if hsd_804D79AC==8 {hsd_803B3CD8_write_byte(hsd_804D79B0[0],work);bail!();if hsd_804D79B0[0]==255 {hsd_803B3CD8_write_byte(0,work);bail!();}hsd_804D79AC=0;hsd_804D79B0[0]=0;}
     }
 }
 pub unsafe fn jpeg_write_run_payload(run:i32,length:i32,work:*mut *mut JpegWork) { melee_core::ct!("jpeg_write_run_payload");hsd_803B3CD8_write_bits(run.wrapping_add(1),length,work)}
@@ -115,14 +121,14 @@ pub unsafe fn jpeg_encode_component(component:i32,ac_value_out:*mut i32,run_out:
     let ac_code=if c==0{&TABLES.ac_code_luma}else{&TABLES.ac_code_chroma};let ac_length=if c==0{&TABLES.ac_length_luma}else{&TABLES.ac_length_chroma};
     *value_out=(*work).coef[0].wrapping_sub((*work).prev_dc[c]);*run_out=0;
     let len=hsd_803B3CD8_bit_length((*value_out).wrapping_abs());(*work).prev_dc[c]=(*work).coef[0];
-    hsd_803B3CD8_write_bits(dc_code[len as usize] as i32,dc_length[len as usize] as i32,&mut work);
-    if len!=0 {if *value_out<0 {*value_out=(*value_out).wrapping_sub(1);}hsd_803B3CD8_write_bits(*value_out,len,&mut work);}
+    hsd_803B3CD8_write_bits(dc_code[len as usize] as i32,dc_length[len as usize] as i32,&mut work);bail!();
+    if len!=0 {if *value_out<0 {*value_out=(*value_out).wrapping_sub(1);}hsd_803B3CD8_write_bits(*value_out,len,&mut work);bail!();}
     *index_out=1;while *index_out<64 {
         let coefficient=(*work).coef[lbl_80431638[*index_out as usize] as usize];*ac_value_out=coefficient;
         if coefficient!=0 {
-            let len=jpeg_run_bit_length(*run_out);hsd_803B3CD8_write_bits(ac_code[len as usize] as i32,ac_length[len as usize] as i32,&mut work);jpeg_write_run_payload(*run_out,len,&mut work);
-            let len=hsd_803B3CD8_bit_length((*ac_value_out).wrapping_abs());hsd_803B3CD8_write_bits(ac_code[len as usize] as i32,ac_length[len as usize] as i32,&mut work);
-            if *ac_value_out<0 {*ac_value_out=(*ac_value_out).wrapping_sub(1);}hsd_803B3CD8_write_bits(*ac_value_out,len,&mut work);*run_out=0;
+            let len=jpeg_run_bit_length(*run_out);hsd_803B3CD8_write_bits(ac_code[len as usize] as i32,ac_length[len as usize] as i32,&mut work);bail!();jpeg_write_run_payload(*run_out,len,&mut work);bail!();
+            let len=hsd_803B3CD8_bit_length((*ac_value_out).wrapping_abs());hsd_803B3CD8_write_bits(ac_code[len as usize] as i32,ac_length[len as usize] as i32,&mut work);bail!();
+            if *ac_value_out<0 {*ac_value_out=(*ac_value_out).wrapping_sub(1);}hsd_803B3CD8_write_bits(*ac_value_out,len,&mut work);bail!();*run_out=0;
         }else{*run_out+=1;}*index_out+=1;
     }
     if *run_out!=0 {hsd_803B3CD8_write_bits(ac_code[0] as i32,ac_length[0] as i32,&mut work);}
@@ -130,28 +136,28 @@ pub unsafe fn jpeg_encode_component(component:i32,ac_value_out:*mut i32,run_out:
 pub unsafe fn hsd_803B3CD8(component:i32) { melee_core::ct!("hsd_803B3CD8");let(mut a,mut r,mut v,mut i)=(0,0,0,0);jpeg_encode_component(component,&mut a,&mut r,&mut v,&mut i);}
 pub unsafe fn hsd_803B46D4() {
     melee_core::ct!("hsd_803B46D4");
-    for b in [255,224,0,16] {write_byte(b);}
-    write_bulk(b"JFIF\0".as_ptr() as *mut _,5);
-    for b in [1,2,1,0,72,0,72,0,0] {write_byte(b);}
+    for b in [255,224,0,16] {write_byte(b);bail!();}
+    write_bulk(b"JFIF\0".as_ptr() as *mut _,5);bail!();
+    for b in [1,2,1,0,72,0,72,0,0] {write_byte(b);bail!();}
 }
 pub unsafe fn hsd_803B4A2C() {
     melee_core::ct!("hsd_803B4A2C");
-    for c in 0..2 {for b in [255,219,0,67,c] {write_byte(b);}let q=if c==0{&TABLES.quant_luma}else{&TABLES.quant_chroma};
-        for i in 0..64 {write_byte(sdiv(q[lbl_80431638[i] as usize] as i32,lbl_804D6398) as u8);}
+    for c in 0..2 {for b in [255,219,0,67,c] {write_byte(b);bail!();}let q=if c==0{&TABLES.quant_luma}else{&TABLES.quant_chroma};
+        for i in 0..64 {write_byte(sdiv(q[lbl_80431638[i] as usize] as i32,lbl_804D6398) as u8);bail!();}
     }
 }
 pub unsafe fn hsd_803B4D64(width:u32,height:u32) {
     melee_core::ct!("hsd_803B4D64");
-    for b in [255,192,0,17,8,(height>>8) as u8,height as u8,(width>>8) as u8,width as u8,3,0,34,0,1,17,1,2,17,1] {write_byte(b);}
+    for b in [255,192,0,17,8,(height>>8) as u8,height as u8,(width>>8) as u8,width as u8,3,0,34,0,1,17,1,2,17,1] {write_byte(b);bail!();}
 }
 pub unsafe fn hsd_803B51C8_inline(image:*mut u8,image_height:i32,image_width:i32,output:*const i8,output_capacity:i32,metadata:*const JpegMetadata,comment:*mut JpegComment,huff_dc_luma:*mut JpegHuffDc,huff_dc_chroma:*mut JpegHuffDc,huff_ac_luma:*mut JpegHuffAc,huff_ac_chroma:*mut JpegHuffAc)->i32 {
     melee_core::ct!("hsd_803B51C8_inline");
     hsd_804D79A8=output_capacity;hsd_804D79AC=0;hsd_804D79A0=output as *mut u8;hsd_804D79A4=output as *mut u8;hsd_804D2648.prev_dc=[0;3];
     jpeg_try(||{
-        write_byte(255);write_byte(216);hsd_803B46D4();
+        write_byte(255);bail!(0);write_byte(216);bail!(0);hsd_803B46D4();bail!(0);
         *comment=(*metadata).comment;let n=(*comment).data.iter().position(|&b|b==0).unwrap()+1;
-        for b in [255,254,((n+2)>>8) as u8,(n+2) as u8] {ext::hsd_803B3344(b);}ext::hsd_803B3398(comment.cast(),n);
-        hsd_803B4A2C();
+        for b in [255,254,((n+2)>>8) as u8,(n+2) as u8] {ext::hsd_803B3344(b);bail!(0);}ext::hsd_803B3398(comment.cast(),n);bail!(0);
+        hsd_803B4A2C();bail!(0);
         for stage in 0..4 {
             let (p,n,c)=match stage {
                 0=>{*huff_dc_luma=(*metadata).huff_dc_luma;(huff_dc_luma.cast(),28,0)},
@@ -159,20 +165,20 @@ pub unsafe fn hsd_803B51C8_inline(image:*mut u8,image_height:i32,image_width:i32
                 2=>{*huff_ac_luma=(*metadata).huff_ac_luma;(huff_ac_luma.cast(),178,16)},
                 _=>{*huff_ac_chroma=(*metadata).huff_ac_chroma;(huff_ac_chroma.cast(),178,17)},
             };
-            for b in [255,196,0,(n+3) as u8,c] {ext::hsd_803B3344(b);}ext::hsd_803B3398(p,n);
+            for b in [255,196,0,(n+3) as u8,c] {ext::hsd_803B3344(b);bail!(0);}ext::hsd_803B3398(p,n);bail!(0);
         }
-        hsd_803B4D64(image_width as u32,image_height as u32);
-        for b in [255,218,0,12,3,0,0,1,17,2,17,0,63,0] {write_byte(b);}
+        hsd_803B4D64(image_width as u32,image_height as u32);bail!(0);
+        for b in [255,218,0,12,3,0,0,1,17,2,17,0,63,0] {write_byte(b);bail!(0);}
         let work=core::ptr::addr_of_mut!(hsd_804D2648);
         for y in (0..image_height).step_by(16) {for x in (0..image_width).step_by(16) {
             hsd_803B3408(image,x,y,image_width,image_height);
             for block in 0..6 {
                 let (src,quant,c)=if block<4 {(core::ptr::addr_of_mut!((*work).x118).cast::<i32>().add(block*64),&TABLES.quant_luma,0)}else if block==4 {(core::ptr::addr_of_mut!((*work).x518).cast(),&TABLES.quant_chroma,1)}else{(core::ptr::addr_of_mut!((*work).x618).cast(),&TABLES.quant_chroma,2)};
-                fn_803B376C(src.cast());for i in 0..64 {(*work).coef[i]=sdiv(*src.add(i),sdiv(quant[i] as i32,lbl_804D6398));}hsd_803B3CD8(c);
+                fn_803B376C(src.cast());for i in 0..64 {(*work).coef[i]=sdiv(*src.add(i),sdiv(quant[i] as i32,lbl_804D6398));}hsd_803B3CD8(c);bail!(0);
             }
         }}
-        if hsd_804D79AC!=0 {let bits=8-hsd_804D79AC;hsd_804D79B0[0]=shl(hsd_804D79B0[0] as u32,bits as u32) as u8;hsd_804D79B0[0]|=shl(1,bits as u32).wrapping_sub(1) as u8;write_byte(hsd_804D79B0[0]);hsd_804D79B0[0]=0;hsd_804D79AC=0;}
-        write_byte(255);write_byte(217);hsd_804D79A0.offset_from(hsd_804D79A4) as i32
+        if hsd_804D79AC!=0 {let bits=8-hsd_804D79AC;hsd_804D79B0[0]=shl(hsd_804D79B0[0] as u32,bits as u32) as u8;hsd_804D79B0[0]|=shl(1,bits as u32).wrapping_sub(1) as u8;write_byte(hsd_804D79B0[0]);bail!(0);hsd_804D79B0[0]=0;hsd_804D79AC=0;}
+        write_byte(255);bail!(0);write_byte(217);bail!(0);hsd_804D79A0.offset_from(hsd_804D79A4) as i32
     }).unwrap_or(0)
 }
 /// The C integer image address becomes a native pointer (no 64-bit truncation).

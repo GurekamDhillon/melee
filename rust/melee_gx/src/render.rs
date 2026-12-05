@@ -3299,6 +3299,17 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) c: vec4<f32> };
         read_texture(&self.device, &self.queue, &self.color, self.width, self.height)
     }
 
+    /// Start an asynchronous readback of the EFB as it stands (the frame the last present drew) into `ring`
+    /// (readback.rs); returns the frames whose readback has finished meanwhile, oldest first.
+    pub fn readback_submit(&self, ring: &mut crate::readback::Ring, tag: u32) -> Result<Vec<crate::readback::Captured>, String> {
+        ring.submit(&self.device, &self.queue, &self.color, self.width, self.height, tag)
+    }
+
+    /// The finished readbacks of `ring` (`wait`: all of them, waiting for the GPU).
+    pub fn readback_collect(&self, ring: &mut crate::readback::Ring, wait: bool) -> Result<Vec<crate::readback::Captured>, String> {
+        ring.collect(&self.device, wait)
+    }
+
     /// `MELEE_GX_COPYDUMP=<prepared frame>`: write every EFB copy target as `gxcopy_<dest>.ppm` in the working directory.
     fn dump_copies(&self) {
         let Some(n) = std::env::var("MELEE_GX_COPYDUMP").ok().and_then(|v| v.parse::<u64>().ok()) else { return };

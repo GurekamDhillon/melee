@@ -67,6 +67,7 @@ mod play;
 mod corev1;
 mod retail_flow;
 mod pose_rig;
+mod frame_dump;
 mod envoy_fx;
 mod audio;
 mod stage_anim;

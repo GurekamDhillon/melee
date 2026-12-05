@@ -176,22 +176,8 @@ impl SlpPlay {
     }
 }
 
-impl Drop for SlpPlay {
-    fn drop(&mut self) {
-        let c = self.pcheck;
-        let ticks = self.e.frames as u64;
-        log(&format!(
-            "present check: {ticks} engine ticks, {} fresh frames, {} repeat presents, {} ticks never shown, {} BLACK frames",
-            c[0],
-            c[1],
-            ticks.saturating_sub(c[0]),
-            c[3]
-        ));
-    }
-}
-
-impl Game for SlpPlay {
-    fn tick(&mut self, pads: &mut PadSystem) {
+impl SlpPlay {
+    fn tick_inner(&mut self, pads: &mut PadSystem) {
         let mut st = [pad_disconnected(); PAD_CHANMAX];
         pads.read(&mut st); // the replay's own inputs drive the match; the pads are read only to keep the queue drained
         crate::hang::beat();
@@ -255,6 +241,34 @@ impl Game for SlpPlay {
             a.tick();
         }
     }
+}
+
+impl Drop for SlpPlay {
+    fn drop(&mut self) {
+        let c = self.pcheck;
+        let ticks = self.e.frames as u64;
+        log(&format!(
+            "present check: {ticks} engine ticks, {} fresh frames, {} repeat presents, {} ticks never shown, {} BLACK frames",
+            c[0],
+            c[1],
+            ticks.saturating_sub(c[0]),
+            c[3]
+        ));
+    }
+}
+
+impl Game for SlpPlay {
+    fn tick(&mut self, pads: &mut PadSystem) {
+        self.tick_inner(pads);
+        // MELEE_FRAME_DUMP: every frame in flight is read back and written before the run ends
+        if self.quit {
+            if let Err(e) = crate::frame_dump::finish(self.presenter.as_ref()) {
+                eprintln!("play: frame dump: FAILED: {e}");
+                self.failed = Some(format!("frame dump: {e}"));
+            }
+        }
+    }
+
 
     fn set_interp(&mut self, on: bool) {
         self.interp = on;
@@ -298,6 +312,10 @@ impl Game for SlpPlay {
         // MELEE_FRAME_DUMP (retail_flow::frame_dump_present): the replay's frames by game frame, once each
         if fresh {
             crate::retail_flow::frame_dump_present(p, melee_modes::tu_ext::gm_GetFrameCount(), &mut self.last_dump_frame);
+        }
+        if let Err(e) = crate::frame_dump::pump(p) {
+            self.failed = Some(format!("frame dump: {e}"));
+            self.quit = true;
         }
         if let Some(e) = p.renderer.gpu_fault() {
             self.failed = Some(format!("GPU error, stopping: {e}"));

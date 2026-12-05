@@ -1694,6 +1694,11 @@ impl RetailPlay {
         }
         self.save_replay();
         crate::slp_export::finish();
+        // MELEE_FRAME_DUMP: every frame in flight read back and written before the run ends
+        if let Err(e) = crate::frame_dump::finish(self.presenter.as_ref()) {
+            log(&format!("frame dump: FAILED: {e}"));
+            self.failed.get_or_insert(format!("frame dump: {e}"));
+        }
         if let Some(f) = &self.failed {
             log(&format!("failed: {f}"));
             crate::play_net::RUN_FAILED.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -1758,7 +1763,7 @@ impl RetailPlay {
             };
             let Some(p) = self.presenter.as_mut() else { return };
             let Some((dir, _)) = frame_dump() else { return };
-            match frame_dump_write(p, &dir, k) {
+            match crate::frame_dump::capture(p, &dir, k) {
                 Ok(()) => r.dump.wrote(k),
                 Err(e) => {
                     log(&format!("pose rig: FAILED: frame dump: {e}"));
@@ -1935,6 +1940,13 @@ impl RetailPlay {
         }
         self.emit_shot();
         self.emit_frame_dump();
+        if let Some(p) = self.presenter.as_ref() {
+            if let Err(e) = crate::frame_dump::pump(p) {
+                log(&format!("frame dump: FAILED: {e}"));
+                self.failed = Some(format!("frame dump: {e}"));
+                self.quit = true;
+            }
+        }
         if let Some(e) = self.presenter.as_ref().and_then(|p| p.renderer.gpu_fault()) {
             self.failed = Some(format!("GPU error, stopping: {e}"));
             self.quit = true;
@@ -2268,54 +2280,18 @@ impl Hosted {
     }
 }
 
-/// After a match present: write the frame if `MELEE_FRAME_DUMP` wants game frame `f` (every Nth, each frame once).
-/// The EFB at the internal resolution (640x480 times `MELEE_RENDER_SCALE`) as `<dir>/<frame>.png`; in silhouette
-/// mode the log line carries the frame's pixel census (any pixel in neither the key nor a fighter colour is a defect).
+/// After a match present: capture the frame if `MELEE_FRAME_DUMP` wants game frame `f` (every Nth, each frame once).
+/// The EFB at the internal resolution (640x480 times `MELEE_RENDER_SCALE`) as `<dir>/<frame>.png` (frame_dump.rs:
+/// read back, encoded and written off the game thread).
 pub fn frame_dump_present(p: &mut Presenter, f: u32, last: &mut Option<u32>) {
     let Some((dir, every)) = frame_dump() else { return };
     if f == 0 || f % every != 0 || *last == Some(f) {
         return;
     }
     *last = Some(f);
-    if let Err(e) = frame_dump_write(p, &dir, f) {
+    if let Err(e) = crate::frame_dump::capture(p, &dir, f) {
         log(&format!("frame dump: {e}"));
     }
-}
-
-/// Write the EFB as it stands (read back synchronously: the frame the last present drew) as `<dir>/<n>.png`.
-/// `MELEE_FRAME_DUMP_FORMAT=blobs` (silhouette mode only, a check) writes `<dir>/<n>.blobs` instead: no image, one
-/// line with the frame's silhouette blob count (8-connected non-key regions of at least 64 px times the scale squared)
-/// and the census.
-pub fn frame_dump_write(p: &mut Presenter, dir: &std::path::Path, n: u32) -> Result<(), String> {
-    let (w, h) = (p.renderer.width, p.renderer.height);
-    let mut px = p.renderer.read_color();
-    for q in px.chunks_mut(4) {
-        q[3] = 255;
-    }
-    let sil = melee_gx::silhouette::Silhouette::get();
-    static BLOBS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *BLOBS.get_or_init(|| std::env::var("MELEE_FRAME_DUMP_FORMAT").is_ok_and(|v| v.trim() == "blobs")) {
-        let s = sil.ok_or("MELEE_FRAME_DUMP_FORMAT=blobs needs MELEE_SILHOUETTE=1")?;
-        let min = 64 * ((w as usize * h as usize) / (640 * 480)).max(1);
-        let (big, small) = crate::pose_rig::blobs(&px, w as usize, h as usize, s.key, min);
-        let (c, other) = s.census(&px);
-        let path = dir.join(format!("{n:05}.blobs"));
-        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        std::fs::write(&path, format!("blobs {big} specks {small} size {w}x{h} key {} p1 {} p2 {} p3 {} p4 {} other {other}
-", c[0], c[1], c[2], c[3], c[4])).map_err(|e| format!("{}: {e}", path.display()))?;
-        log(&format!("frame dump: {} blobs {big} specks {small}", path.display()));
-        return Ok(());
-    }
-    let path = dir.join(format!("{n:05}.png"));
-    write_png(&path, w, h, &px)?;
-    match sil {
-        Some(s) => {
-            let (c, other) = s.census(&px);
-            log(&format!("frame dump: {} {w}x{h} silhouette key {} p1 {} p2 {} p3 {} p4 {} other {other}", path.display(), c[0], c[1], c[2], c[3], c[4]));
-        }
-        None => log(&format!("frame dump: {} {w}x{h}", path.display())),
-    }
-    Ok(())
 }
 
 /// `MELEE_FRAME_DUMP=<dir>` with `MELEE_FRAME_DUMP_EVERY=<n>` (default 1): the frame dump's folder and stride.

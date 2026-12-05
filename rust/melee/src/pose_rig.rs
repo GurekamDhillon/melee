@@ -14,8 +14,8 @@
 //!   only). From that frame the rig is "locked".
 //! * **Frames.** `MELEE_POSE_RIG_FRAMES` (default 600) locked frames run, then the process exits cleanly. A
 //!   `MELEE_FRAME_DUMP` writes exactly the locked frames, numbered 1..N with no gap ([`DumpSeq`]): each locked tick
-//!   holds the next tick back until the present has drawn that tick's own frame and the dump has read it back
-//!   (synchronously), so a frame is never skipped, repeated or taken from another tick. Nothing else may render
+//!   holds the next tick back until the present has drawn that tick's own frame and its readback copy is queued right
+//!   behind it on the GPU (frame_dump.rs), so a frame is never skipped, repeated or taken from another tick. Nothing else may render
 //!   meanwhile: the first-run warm pass (warm_pass.rs) is not started while the rig or a frame dump is on.
 //!
 //! The log reports the lock and, at the end, a summary: per port the frames off the action, the largest position
@@ -479,7 +479,7 @@ impl Rig {
                         log(&format!("FAILED: frame dump wrote {} of {} locked frames", d.written, self.cfg.frames));
                         return (true, true);
                     }
-                    log(&format!("frame dump: {} locked frames written, 00001..{:05}", d.written, d.written));
+                    log(&format!("frame dump: {} locked frames captured, 00001..{:05} (written by the end of the run)", d.written, d.written));
                 }
                 (true, false)
             }

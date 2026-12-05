@@ -23,6 +23,7 @@ pub mod corev1;
 pub mod draw;
 pub mod fx;
 pub mod interp;
+pub mod readback;
 pub mod render;
 pub mod resources;
 pub mod shader;

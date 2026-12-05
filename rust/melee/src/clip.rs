@@ -1,21 +1,24 @@
-//! `melee clip`: a range of a Slippi replay rendered headless on the GPU and encoded by the GPU's hardware encoder
+//! `melee clip`: stretches of a Slippi replay rendered headless on the GPU and encoded by the GPU's hardware encoder
 //! (the highlight-clips proof of concept). Offline only: nothing here runs unless the command is invoked.
 //!
-//! * **Playback** is `melee play --replay`'s setup (slp_play.rs: `slp_open`, `replay_modes_active`, `Engine::boot_vs`,
-//!   `install_replay`, the same audio boot), with no window and no pacing: the ticks run as fast as the GPU allows.
-//!   Frames before `--from` are simulated and not drawn (except a short warm-up for the EFB copies), so the sim is the
-//!   playback's own, tick for tick.
-//! * **Render**: the wgpu renderer on a headless target ([`melee_gx::render::Renderer::new`]), which must be an NVIDIA
-//!   adapter. No CPU / software adapter is ever used: anything else fails loudly.
-//! * **Video**: each frame of the range goes through the frame dump's async readback ring ([`crate::frame_dump::Dump::pipe`])
-//!   straight into an ffmpeg child's stdin as raw RGB0, encoded by `h264_nvenc` (or `hevc_nvenc` / `av1_nvenc`,
-//!   `--codec`). The CPU only moves bytes; the colour conversion and the encode are NVENC's. No software encoder
-//!   fallback: a missing ffmpeg, encoder or NVIDIA GPU stops the run with a message.
-//! * **Audio**: the headless mix (crate::audio, the 32 kHz capture) of the same ticks, written as a WAV and muxed in as
-//!   AAC by a second ffmpeg pass (`-c:v copy`; audio on the CPU is fine).
+//! * **Playback** is `melee play --replay`'s path (slp_play.rs): the same display setup (widescreen in the renderer mode,
+//!   so the simulation is a 4:3 session's, as the viewer's), `slp_open`, `replay_modes_active`, `Engine::boot_vs`,
+//!   `install_replay`, the same audio boot, and per tick `replay_frame` then `Engine::tick`. No window, no pacing.
+//!   Rendering never touches the simulation: ticks outside the clips are simulated and simply not drawn.
+//! * **Replay check** (the replay tier's, [`crate::slpcheck::Verify`]): every frame's fighters against the file's
+//!   Post-Frame rows, to the end of the replay. A desync stops the run and no clip is written ("replay desynced at
+//!   frame N", exit 4).
+//! * **Render**: the headless wgpu renderer, NVIDIA only (anything else, a CPU adapter included, fails loudly). Each
+//!   frame is drawn as the presenter draws it: perspective draws widened for the content aspect (melee_gx `interp::
+//!   Widen`, the solver's patch), then the EFB blitted (scaled) into an output texture of `--size` (default 1920x1080).
+//! * **Video**: the output texture goes through the frame dump's async readback ring ([`crate::frame_dump::Dump::pipe`])
+//!   into an ffmpeg child's stdin as raw RGB0, encoded by `h264_nvenc` (`--codec hevc|av1` for the others). No
+//!   software encoder fallback: a missing ffmpeg, encoder or NVIDIA GPU stops the run with a message.
+//! * **Audio**: the headless mix of the same ticks, muxed in as AAC (second ffmpeg pass, `-c:v copy`).
+//! * **`--auto`**: picks the moments itself from the file's Post-Frame rows ([`moments`], [`pick`]): conversions by
+//!   damage, hits and kill, early kills. Nothing over the bar: no file, "no clip-worthy moment found", exit 3.
 //!
-//! `--from` / `--to` are Slippi frame numbers (the replay's own, the first being -123); `--last SECS` instead takes the
-//! replay's last SECS seconds.
+//! Frame numbers are the replay's own (Slippi frames, the first being -123).
 use std::io::Read;
 use std::process::{Command, ExitCode, Stdio};
 use std::time::Instant;
@@ -24,10 +27,155 @@ fn log(m: &str) {
     eprintln!("clip: {m}");
 }
 
-const USAGE: &str = "usage: melee clip --iso DISC.iso --replay FILE.slp (--from F --to F | --last SECS) --out CLIP.mp4 [--scale N] [--fps 60] [--codec h264|hevc|av1] [--bitrate 20M] [--msaa N]";
+const USAGE: &str = "usage: melee clip --iso DISC.iso --replay FILE.slp (--auto [--max N] [--min-score S] | --from F --to F | --last SECS) --out CLIP.mp4|DIR [--size 1920x1080] [--scale N] [--fps 60] [--codec h264|hevc|av1] [--bitrate 20M] [--msaa N] [--hash-out CSV]";
 
-/// Frames drawn (not captured) before `--from`, so EFB copies the first frames sample exist.
+/// Exit codes: nothing clip-worthy (`--auto`), and a replay that does not play back exactly.
+pub const EXIT_NOTHING: u8 = 3;
+pub const EXIT_DESYNC: u8 = 4;
+
+/// Frames drawn (not captured) before a clip, so the EFB copies and the widening's previous frame exist.
 const WARM: i32 = 10;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Moments: conversions from the Post-Frame rows (the Slippi stats' rules: a conversion starts when the victim is hit
+// out of a neutral state, goes on while they are in hitstun / grabbed, and ends 45 frames after they are free again or
+// when they lose a stock)
+
+/// Action states (Slippi stats' ranges): damaged, the tumble fall, grabbed, command-grabbed, dead.
+fn in_punish(a: u16) -> bool {
+    (0x4B..=0x5B).contains(&a) || a == 0x26 || (0xDF..=0xE8).contains(&a) || ((0x10A..=0x130).contains(&a) && a != 0x125) || (0x147..=0x152).contains(&a)
+}
+
+/// Frames free of hitstun after which a conversion is over.
+const RESET_FRAMES: u32 = 45;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Moment {
+    /// "kill-combo", "early-kill", "combo", "kill"
+    pub kind: &'static str,
+    /// The victim's port (0..3).
+    pub victim: usize,
+    /// The opening hit's frame and the last hit's (or the kill's).
+    pub start: i32,
+    pub end: i32,
+    pub damage: f32,
+    pub hits: u32,
+    pub kill: bool,
+    /// The victim's percent when the stock was lost (kills).
+    pub kill_pct: Option<f32>,
+    pub score: f64,
+}
+
+/// One conversion's raw numbers (before kind and score).
+#[derive(Clone, Debug)]
+pub struct Conv {
+    pub victim: usize,
+    pub start: i32,
+    pub end: i32,
+    pub damage: f32,
+    pub hits: u32,
+    pub kill: bool,
+    pub kill_pct: Option<f32>,
+}
+
+/// The score; 100 is the bar the owner set: a conversion of 40% or more, a kill ending a conversion of 3+ hits, or a
+/// kill under 60%.
+pub fn score(c: &Conv) -> f64 {
+    // damage carries the bar (40% = 100); hits only rank (a long low-damage string does not clear it alone)
+    let mut s = 2.5 * c.damage as f64 + 0.5 * c.hits as f64;
+    if c.kill {
+        s += if c.kill_pct.is_some_and(|p| p < 60.0) || c.hits >= 3 { 100.0 } else { 30.0 };
+    }
+    s
+}
+
+fn kind(c: &Conv) -> &'static str {
+    match (c.kill, c.kill_pct.is_some_and(|p| p < 60.0), c.hits >= 3) {
+        (true, true, _) => "early-kill",
+        (true, _, true) => "kill-combo",
+        (true, _, _) => "kill",
+        _ => "combo",
+    }
+}
+
+pub fn moment(c: Conv) -> Moment {
+    Moment { kind: kind(&c), victim: c.victim, start: c.start, end: c.end, damage: c.damage, hits: c.hits, kill: c.kill, kill_pct: c.kill_pct, score: score(&c) }
+}
+
+/// Every conversion in the file (per victim port), from its Post-Frame rows.
+pub fn conversions(file: &melee_data::slp::Slp) -> Vec<Conv> {
+    let mut out = Vec::new();
+    for port in 0..4 {
+        let rows = file.post_by_port(port);
+        if rows.iter().all(Option::is_none) {
+            continue;
+        }
+        let mut cur: Option<Conv> = None;
+        let mut free = 0u32;
+        let mut prev: Option<melee_data::slp::Post> = None;
+        for p in rows.iter().flatten() {
+            let Some(q) = prev.replace(*p) else { continue };
+            let gained = p.percent - q.percent;
+            let lost_stock = p.stocks < q.stocks;
+            if lost_stock {
+                if let Some(mut c) = cur.take() {
+                    c.kill = true;
+                    c.kill_pct = Some(q.percent);
+                    c.end = p.frame;
+                    out.push(c);
+                } else {
+                    // a kill with no conversion open (a self-destruct or a one-hit kill from far): a one-hit "conversion"
+                    out.push(Conv { victim: port, start: p.frame, end: p.frame, damage: 0.0, hits: 0, kill: true, kill_pct: Some(q.percent) });
+                }
+                free = 0;
+                continue;
+            }
+            let punished = in_punish(p.action);
+            if gained > 0.0 {
+                let c = cur.get_or_insert(Conv { victim: port, start: p.frame, end: p.frame, damage: 0.0, hits: 0, kill: false, kill_pct: None });
+                c.damage += gained;
+                c.hits += 1;
+                c.end = p.frame;
+            } else if punished && cur.is_none() && !in_punish(q.action) {
+                // grabbed (no damage yet): the conversion opens at the grab
+                cur = Some(Conv { victim: port, start: p.frame, end: p.frame, damage: 0.0, hits: 0, kill: false, kill_pct: None });
+            }
+            if punished || gained > 0.0 {
+                free = 0;
+            } else if cur.is_some() {
+                free += 1;
+                if free > RESET_FRAMES {
+                    out.extend(cur.take().filter(|c| c.hits > 0));
+                    free = 0;
+                }
+            }
+        }
+        out.extend(cur.take().filter(|c| c.hits > 0));
+    }
+    out
+}
+
+/// The moments to clip: those scoring at least `min_score`, best first, at most `max`, whose spans (`pre` frames
+/// before the opening, `post` after the end) do not overlap. Also the best moment overall (for the "nothing" line).
+pub fn pick(convs: Vec<Conv>, min_score: f64, max: usize, pre: i32, post: i32) -> (Vec<Moment>, Option<Moment>) {
+    let mut ms: Vec<Moment> = convs.into_iter().map(moment).collect();
+    ms.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal).then(a.start.cmp(&b.start)));
+    let best = ms.first().cloned();
+    let mut chosen: Vec<Moment> = Vec::new();
+    for m in ms {
+        if chosen.len() >= max || m.score < min_score {
+            break;
+        }
+        let (a, b) = (m.start - pre, m.end + post);
+        if chosen.iter().all(|c| b < c.start - pre || a > c.end + post) {
+            chosen.push(m);
+        }
+    }
+    (chosen, best)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The encoder
 
 /// ffmpeg: `MELEE_FFMPEG`, else `ffmpeg(.exe)` on PATH.
 fn find_ffmpeg() -> Result<std::path::PathBuf, String> {
@@ -41,7 +189,6 @@ fn find_ffmpeg() -> Result<std::path::PathBuf, String> {
         .ok_or_else(|| "ffmpeg not found: put it on PATH or set MELEE_FFMPEG (the NVENC encoders are required)".to_string())
 }
 
-/// Run ffmpeg to completion; Err carries its stderr.
 fn ffmpeg_run(ff: &std::path::Path, args: &[String]) -> Result<(), String> {
     let out = Command::new(ff).args(args).stdin(Stdio::null()).output().map_err(|e| format!("{}: {e}", ff.display()))?;
     if out.status.success() {
@@ -51,31 +198,99 @@ fn ffmpeg_run(ff: &std::path::Path, args: &[String]) -> Result<(), String> {
     }
 }
 
-/// The hardware encoder really opens on this machine: a tenth of a second of black through it. A missing encoder or
-/// NVIDIA GPU / driver fails here, before anything is played.
+/// The hardware encoder really opens here: a tenth of a second of black through it.
 fn nvenc_preflight(ff: &std::path::Path, enc: &str) -> Result<(), String> {
     let a: Vec<String> = ["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=256x144:r=60:d=0.1", "-pix_fmt", "rgb0", "-c:v", enc, "-f", "null", "-"].iter().map(|s| s.to_string()).collect();
     ffmpeg_run(ff, &a).map_err(|e| format!("the hardware encoder {enc} did not open (an NVIDIA GPU with NVENC and an ffmpeg built with it are required; no software fallback): {e}"))
 }
 
+/// One clip to make.
+struct Job {
+    from: i32,
+    to: i32,
+    out: String,
+    note: String,
+}
+
+/// A clip being encoded.
+struct Active {
+    job: usize,
+    child: std::process::Child,
+    stderr: std::thread::JoinHandle<String>,
+    dump: crate::frame_dump::Dump,
+    a0: usize,
+    t0: Instant,
+    frames: u32,
+}
+
+/// A finished clip's video (audio muxed later, once the whole replay checked out).
+struct Encoded {
+    job: usize,
+    frames: u32,
+    a0: usize,
+    a1: usize,
+    secs: f64,
+    stages: String,
+}
+
+/// `MELEE_CAM_LOG=<frame>`: the game camera and the projection at that replay frame (`melee play --replay` logs it too):
+/// the clip's view must equal the viewer's.
+pub(crate) fn cam_log(fr: i32) {
+    let Some(want) = std::env::var("MELEE_CAM_LOG").ok().and_then(|v| v.trim().parse::<i32>().ok()) else { return };
+    if fr != want {
+        return;
+    }
+    let c = unsafe { &*std::ptr::addr_of!(melee_world::tu::camera::game_camera) };
+    let t = &c.transform;
+    let a = melee_engine::view::aspect();
+    eprintln!(
+        "CAMLOG f{fr} pos {:.4} {:.4} {:.4} interest {:.4} {:.4} {:.4} fov {:.4} | content aspect {a:.4} renderer widen {} factor {:.4} sim aspect {:.4}",
+        t.position.x, t.position.y, t.position.z, t.interest.x, t.interest.y, t.interest.z, t.fov,
+        melee_engine::view::renderer_widen(),
+        melee_gx::interp::Widen::for_aspect(a).map_or(1.0, |w| w.factor),
+        f32::from_bits(melee_engine::view::aspect_bits() as u32),
+    );
+}
+
+fn parse_size(v: &str) -> Option<(u32, u32)> {
+    let (w, h) = v.trim().split_once(['x', 'X'])?;
+    let (w, h) = (w.trim().parse::<u32>().ok()?, h.trim().parse::<u32>().ok()?);
+    (w >= 64 && h >= 64 && w <= 7680 && h <= 4320).then_some((w & !1, h & !1))
+}
+
 pub fn clip(args: &[String]) -> ExitCode {
     let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
+    let has = |k: &str| args.iter().any(|a| a == k);
     let fail = |m: String| {
         eprintln!("clip: FAILED: {m}");
         ExitCode::FAILURE
     };
+    if has("--selftest") {
+        return match selftest() {
+            Ok(()) => {
+                println!("clip: selftest: picker checks pass");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(format!("selftest: {e}")),
+        };
+    }
     let (Some(path), Some(out)) = (get("--replay"), get("--out")) else {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
+    let auto = has("--auto");
     let from: Option<i32> = get("--from").and_then(|v| v.parse().ok());
     let to: Option<i32> = get("--to").and_then(|v| v.parse().ok());
     let last_secs: Option<f64> = get("--last").and_then(|v| v.parse().ok());
-    if (from.is_none() || to.is_none()) && last_secs.is_none() {
+    if !auto && (from.is_none() || to.is_none()) && last_secs.is_none() {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     }
-    let scale: u32 = get("--scale").and_then(|v| v.parse().ok()).unwrap_or(2).clamp(1, melee_gx::render::Renderer::MAX_SCALE);
+    let Some(size) = get("--size").map_or(Some((1920, 1080)), |v| parse_size(&v)) else {
+        return fail("--size: want WxH, e.g. 1920x1080".into());
+    };
+    // the EFB at least as tall as the output (480 lines per scale step), so the blit only scales down
+    let scale: u32 = get("--scale").and_then(|v| v.parse().ok()).unwrap_or(size.1.div_ceil(480)).clamp(1, melee_gx::render::Renderer::MAX_SCALE);
     let fps: u32 = get("--fps").and_then(|v| v.parse().ok()).filter(|&f| f > 0).unwrap_or(60);
     let enc = match get("--codec").as_deref().unwrap_or("h264") {
         "h264" | "h264_nvenc" => "h264_nvenc",
@@ -84,11 +299,8 @@ pub fn clip(args: &[String]) -> ExitCode {
         o => return fail(format!("--codec {o}: want h264, hevc or av1 (NVENC only)")),
     };
     let bitrate = get("--bitrate");
-    // SAFETY: single-threaded start-up, before the renderer reads it.
-    if let Some(m) = get("--msaa") {
-        unsafe { std::env::set_var("MELEE_MSAA", m) };
-    }
-    unsafe { std::env::set_var("MELEE_RENDER_SCALE", scale.to_string()) };
+    let max: usize = get("--max").and_then(|v| v.parse().ok()).unwrap_or(3).max(1);
+    let min_score: f64 = get("--min-score").and_then(|v| v.parse().ok()).unwrap_or(100.0);
 
     // the encoder first: no point playing a replay we cannot encode
     let ff = match find_ffmpeg() {
@@ -100,11 +312,67 @@ pub fn clip(args: &[String]) -> ExitCode {
     }
     log(&format!("ffmpeg {} ({enc} opens)", ff.display()));
 
+    let data = match melee_data::slp::read_replay(&path) {
+        Ok(d) => d,
+        Err(e) => return fail(format!("--replay {path}: {e}")),
+    };
+    let file = match melee_data::slp::parse(&data, true) {
+        Ok(f) => f,
+        Err(e) => return fail(format!("--replay {path}: {e}")),
+    };
+    let last = file.last_frame;
+    let game = std::path::Path::new(&path).file_stem().map_or("clip".into(), |s| s.to_string_lossy().to_string());
+    // the clips to make
+    let mut jobs: Vec<Job> = Vec::new();
+    if auto {
+        let (pre, post) = (2 * fps as i32, (1.5 * fps as f64) as i32);
+        let convs = conversions(&file);
+        let n = convs.len();
+        let (chosen, best) = pick(convs, min_score, max, pre, post);
+        if chosen.is_empty() {
+            match best {
+                Some(b) => println!("no clip-worthy moment found (best: {} {:.0})", b.kind, b.score),
+                None => println!("no clip-worthy moment found (best: none, no conversion in the replay)"),
+            }
+            return ExitCode::from(EXIT_NOTHING);
+        }
+        log(&format!("{n} conversions; {} clip-worthy picked (min score {min_score})", chosen.len()));
+        std::fs::create_dir_all(&out).ok();
+        for (i, m) in chosen.iter().enumerate() {
+            let (a, b) = ((m.start - pre).max(-123), (m.end + post).min(last));
+            let name = format!("{game}_{}_{}_{a}-{b}.mp4", i + 1, m.kind);
+            let note = format!("#{} {} damage {:.0}% hits {} frames {a}..{b}{} score {:.0}", i + 1, m.kind, m.damage, m.hits, m.kill_pct.map_or(String::new(), |p| format!(" kill at {p:.0}%")), m.score);
+            jobs.push(Job { from: a, to: b, out: std::path::Path::new(&out).join(name).to_string_lossy().to_string(), note });
+        }
+    } else {
+        let (a, b) = match (from, to) {
+            (Some(a), Some(b)) => (a, b),
+            _ => (last - (last_secs.unwrap_or(20.0) * fps as f64).round() as i32 + 1, last),
+        };
+        let (a, b) = (a.max(-123), b.min(last));
+        if b < a {
+            return fail(format!("empty range {a}..{b} (the replay's frames are -123..{last})"));
+        }
+        jobs.push(Job { from: a, to: b, out: out.clone(), note: format!("frames {a}..{b}") });
+    }
+    jobs.sort_by_key(|j| j.from);
+    for j in &jobs {
+        log(&format!("to make: {} -> {}", j.note, j.out));
+    }
+
     let Ok(iso) = crate::iso_path(args) else {
         return fail("no disc image (--iso or GW_ISO_VANILLA)".into());
     };
     crate::crash::note_disc(&iso);
-    // slp_play::play's setup, in its order: the mods, the sound, the replay, the boot, the player
+    // `melee play --replay`'s setup, in its order. The display first: widescreen in the renderer mode at the output's
+    // shape (the session's sim view stays 4:3, as the viewer's; the presenter-side widening draws it wide).
+    let mut dargs: Vec<String> = vec!["--widescreen".into(), "--widescreen-mode".into(), "renderer".into(), "--window".into(), format!("{}x{}", size.0, size.1), "--render-scale".into(), scale.to_string()];
+    if let Some(m) = get("--msaa") {
+        dargs.extend(["--msaa".into(), m]);
+    }
+    if let Err(e) = crate::display::setup(&dargs) {
+        return fail(e);
+    }
     if let Err(er) = crate::set_engine_mods(args) {
         return fail(format!("mods: {er}"));
     }
@@ -121,16 +389,6 @@ pub fn clip(args: &[String]) -> ExitCode {
         Ok(x) => x,
         Err(e) => return fail(format!("--replay {path}: {e}")),
     };
-    let last = pl.r.last;
-    let (from, to) = match (from, to) {
-        (Some(a), Some(b)) => (a, b),
-        _ => (last - (last_secs.unwrap_or(20.0) * fps as f64).round() as i32 + 1, last),
-    };
-    let (from, to) = (from.max(-123), to.min(last));
-    if to < from {
-        return fail(format!("empty range {from}..{to} (the replay's frames are -123..{last})"));
-    }
-    log(&format!("{path}: frames -123..{last}; clip {from}..{to} ({} frames) at scale {scale}, {fps} fps, {enc}", to - from + 1));
     // SAFETY: single-threaded start-up, before the engine reads them.
     unsafe {
         std::env::set_var("MELEE_TEST_SEED", seed.to_string());
@@ -143,6 +401,11 @@ pub fn clip(args: &[String]) -> ExitCode {
         melee_engine::view::set_sim_view((1920.0f32 / 1080.0f32).to_bits());
     }
     crate::replay_modes_active(pl.slippi_version());
+    // the replay tier's check (observation only), routed before the boot as slpcheck does
+    let mut verify = match crate::slpcheck::Verify::new(&data) {
+        Ok(v) => v,
+        Err(e) => return fail(format!("--replay {path}: {e}")),
+    };
     let booted = crate::engine_disc(&iso).and_then(|disc| melee_engine::Engine::boot_vs(disc, 64 << 20, melee_platform::PadSystem::headless(), scn));
     crate::install_replay(pl);
     let mut e = match booted {
@@ -160,7 +423,7 @@ pub fn clip(args: &[String]) -> ExitCode {
     if ai.vendor != 0x10DE || ai.device_type == wgpu::DeviceType::Cpu {
         return fail(format!("the renderer's adapter is {} (vendor {:04x}, {:?}, {:?}): clips render on an NVIDIA GPU only", ai.name, ai.vendor, ai.device_type, ai.backend));
     }
-    log(&format!("GPU {} ({:?}, driver {})", ai.name, ai.backend, ai.driver_info));
+    log(&format!("GPU {} ({:?}, driver {}); output {}x{}, EFB scale {scale}", ai.name, ai.backend, ai.driver_info, size.0, size.1));
     // GX decode on its thread (slp_play / slpcheck); wait_frame: each tick's own frame
     if std::env::var_os("MELEE_GX_SYNC").is_none() {
         melee_engine::gxbridge::enable_async();
@@ -168,166 +431,346 @@ pub fn clip(args: &[String]) -> ExitCode {
         sh.gx.set_pipe_factory(r.pipe_factory());
         sh.wait_frame = true;
     }
+    // the output picture: the EFB blitted into it at --size, as the window shows it
+    let out_fmt = wgpu::TextureFormat::Rgba8Unorm;
+    let out_tex = r.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("clip output"),
+        size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: out_fmt,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let out_view = out_tex.create_view(&Default::default());
+    let mut solver = melee_gx::interp::Solver::default();
+    solver.match_scene = true;
+    let mut prev: Option<melee_gx::interp::Frame> = None;
 
-    let tmp_video = format!("{out}.video.tmp.mp4");
-    let tmp_wav = format!("{out}.audio.tmp.wav");
-    let mut child: Option<(std::process::Child, std::thread::JoinHandle<String>)> = None;
-    let mut dump: Option<crate::frame_dump::Dump> = None;
-    let mut dims = (0u32, 0u32);
-    let (mut a0, mut a1) = (None::<usize>, None::<usize>);
+    let mut hash_out = get("--hash-out").and_then(|p| std::fs::File::create(p).ok()).map(std::io::BufWriter::new);
+    if let Some(w) = hash_out.as_mut() {
+        use std::io::Write;
+        let _ = w.write_all(crate::slp_play::CSV_HEADER.as_bytes());
+    }
+    let tmp = |j: &Job, ext: &str| format!("{}.tmp.{ext}", j.out);
+    let mut active: Option<Active> = None;
+    let mut done: Vec<Encoded> = Vec::new();
+    let mut next = 0usize;
+    let first_draw = jobs.first().map_or(i32::MAX, |j| j.from - WARM);
+    let last_clip = jobs.iter().map(|j| j.to).max().unwrap_or(last);
     let t_start = Instant::now();
-    let mut t_first: Option<Instant> = None;
-    let mut frames = 0u32;
     let mut err: Option<String> = None;
+    let mut desync: Option<(i32, String)> = None;
+    let mut ended_at = None;
     loop {
         crate::hang::beat();
+        verify.begin();
+        let f = e.frames;
         crate::slp_play::replay_frame();
         let alive = e.tick();
         let fr = unsafe { crate::r_in() }.frame;
+        if let (true, Some(w)) = (alive, hash_out.as_mut()) {
+            use std::io::Write;
+            let _ = w.write_all(crate::slp_play::csv_row(f as usize, &e.neutral_row()).as_bytes());
+        }
+        cam_log(fr);
+        if alive && fr <= last {
+            if let Some(d) = verify.check(fr) {
+                desync = Some((fr, d));
+                break;
+            }
+        }
         let frame = melee_engine::gxbridge::take_frame();
         let packed = melee_engine::gxbridge::shim().gx.packed.take();
-        if fr == from {
-            a0 = audio.capture.as_ref().map(Vec::len);
-        }
+        let pose = melee_engine::gxbridge::shim().gx.pose.take();
+        // a clip starts at this tick: its audio starts before this tick's mix
+        let starting = active.is_none() && jobs.get(next).is_some_and(|j| j.from == fr);
+        let a_before = audio.capture.as_ref().map_or(0, Vec::len);
         audio.tick();
-        if fr == to {
-            a1 = audio.capture.as_ref().map(Vec::len);
-        }
+        let a_after = audio.capture.as_ref().map_or(0, Vec::len);
+        // draw: from a little before the first clip to the end of the last (the presenter's path, no window)
         let mut render_us = 0;
-        if fr >= from - WARM {
-            if let Some(f) = frame {
-                r.set_target(scale, melee_engine::view::aspect());
+        let mut drew = false;
+        if fr >= first_draw && fr <= last_clip {
+            if let Some(draws) = frame {
+                let t = Instant::now();
+                let aspect = melee_engine::view::aspect();
+                r.set_target(scale, aspect);
+                let widen = if melee_engine::view::renderer_widen() { melee_gx::interp::Widen::for_aspect(aspect) } else { None };
+                r.fx_widen = widen.map_or(1.0, |w| w.factor);
                 if let Some(pk) = packed {
                     r.set_packed(pk);
                 }
-                let t = Instant::now();
-                r.render_frame(&melee_engine::gxbridge::shim().gx.state, &f);
+                let state = &melee_engine::gxbridge::shim().gx.state;
+                let cur = melee_gx::interp::Frame { draws, pose, packed: None };
+                r.prepare(state, &cur.draws);
+                r.pin(&cur.draws);
+                solver.plan(prev.as_ref(), &cur, widen.is_some());
+                if widen.is_some() {
+                    let sv = &mut solver;
+                    let mut fill = |i: usize, out: &mut [u8]| sv.patch(&cur, i, out, widen, false);
+                    r.draw_prepared(state, &cur.draws, Some(&mut fill));
+                } else {
+                    r.draw_prepared(state, &cur.draws, None);
+                }
+                r.blit_to(&out_view, out_fmt, size.0, size.1);
+                if let Some(old) = prev.replace(cur) {
+                    r.forget(&old.draws);
+                }
                 render_us = t.elapsed().as_micros() as u32;
+                drew = true;
             }
         }
         if let Some(g) = r.gpu_fault() {
             err = Some(format!("GPU error: {g}"));
             break;
         }
-        if fr >= from && fr <= to {
-            if dump.is_none() {
-                // the encoder starts at the first frame: the target's size is known now (even, for NVENC)
-                dims = (r.width & !1, r.height & !1);
-                let mut a: Vec<String> = ["-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb0"].iter().map(|s| s.to_string()).collect();
-                a.extend(["-video_size".into(), format!("{}x{}", dims.0, dims.1), "-framerate".into(), fps.to_string(), "-i".into(), "-".into()]);
-                a.extend(["-c:v", enc, "-preset", "p5", "-tune", "hq", "-rc", "vbr"].iter().map(|s| s.to_string()));
-                match &bitrate {
-                    Some(b) => a.extend(["-b:v".into(), b.clone()]),
-                    None => a.extend(["-cq", "19", "-b:v", "0"].iter().map(|s| s.to_string())),
+        if starting {
+            let j = &jobs[next];
+            let mut a: Vec<String> = ["-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb0"].iter().map(|s| s.to_string()).collect();
+            a.extend(["-video_size".into(), format!("{}x{}", size.0, size.1), "-framerate".into(), fps.to_string(), "-i".into(), "-".into()]);
+            a.extend(["-c:v", enc, "-preset", "p5", "-tune", "hq", "-rc", "vbr"].iter().map(|s| s.to_string()));
+            match &bitrate {
+                Some(b) => a.extend(["-b:v".into(), b.clone()]),
+                None => a.extend(["-cq", "19", "-b:v", "0"].iter().map(|s| s.to_string())),
+            }
+            a.extend(["-an".into(), "-f".into(), "mp4".into(), tmp(j, "mp4")]);
+            let mut c = match Command::new(&ff).args(&a).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn() {
+                Ok(c) => c,
+                Err(er) => {
+                    err = Some(format!("ffmpeg: {er}"));
+                    break;
                 }
-                a.extend(["-an".into(), "-f".into(), "mp4".into(), tmp_video.clone()]);
-                let spawned = Command::new(&ff).args(&a).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn();
-                let mut c = match spawned {
-                    Ok(c) => c,
+            };
+            let stdin = c.stdin.take().expect("ffmpeg stdin");
+            let mut se = c.stderr.take().expect("ffmpeg stderr");
+            let rd = std::thread::spawn(move || {
+                let mut s = String::new();
+                let _ = se.read_to_string(&mut s);
+                s
+            });
+            log(&format!("encoding {} ({}x{} from EFB {}x{}) with {enc}", j.note, size.0, size.1, r.width, r.height));
+            active = Some(Active { job: next, child: c, stderr: rd, dump: crate::frame_dump::Dump::pipe(Box::new(stdin), size.0, size.1), a0: a_before, t0: Instant::now(), frames: 0 });
+            next += 1;
+        }
+        if let Some(act) = active.as_mut() {
+            if !drew && act.frames == 0 {
+                err = Some(format!("no picture at the clip's first frame {fr}"));
+                break;
+            }
+            // a tick with no new GX frame shows the previous picture again (the output texture still holds it)
+            if let Err(er) = act.dump.capture_src(&r, Some((&out_tex, size.0, size.1)), render_us, act.frames) {
+                err = Some(format!("capture: {er}"));
+                break;
+            }
+            act.frames += 1;
+            if fr >= jobs[act.job].to {
+                let mut act = active.take().unwrap();
+                let fin = act.dump.finish_r(Some(&r));
+                let stages = act.dump.stages.clone();
+                drop(act.dump);
+                let st = act.child.wait();
+                let se = act.stderr.join().unwrap_or_default();
+                if let Err(er) = fin {
+                    err = Some(format!("frame pipe: {er}"));
+                    break;
+                }
+                match st {
+                    Ok(s) if s.success() => {}
+                    Ok(s) => {
+                        err = Some(format!("ffmpeg ({enc}) exited with {s}: {}", se.trim()));
+                        break;
+                    }
                     Err(er) => {
                         err = Some(format!("ffmpeg: {er}"));
                         break;
                     }
-                };
-                let stdin = c.stdin.take().expect("ffmpeg stdin");
-                let mut se = c.stderr.take().expect("ffmpeg stderr");
-                let rd = std::thread::spawn(move || {
-                    let mut s = String::new();
-                    let _ = se.read_to_string(&mut s);
-                    s
-                });
-                log(&format!("encoding {}x{} (EFB {}x{}) with {enc}", dims.0, dims.1, r.width, r.height));
-                dump = Some(crate::frame_dump::Dump::pipe(Box::new(stdin), dims.0, dims.1));
-                child = Some((c, rd));
-                t_first = Some(Instant::now());
-            }
-            if r.width < dims.0 || r.height < dims.1 {
-                err = Some(format!("the render target shrank to {}x{} mid-clip (encoding {}x{})", r.width, r.height, dims.0, dims.1));
-                break;
-            }
-            if let Err(er) = dump.as_mut().unwrap().capture_r(&r, render_us, (fr - from) as u32) {
-                err = Some(format!("capture: {er}"));
-                break;
-            }
-            frames += 1;
-        } else if let Some(d) = dump.as_mut() {
-            if let Err(er) = d.pump_r(&r) {
-                err = Some(format!("capture: {er}"));
-                break;
+                }
+                done.push(Encoded { job: act.job, frames: act.frames, a0: act.a0, a1: a_after, secs: act.t0.elapsed().as_secs_f64(), stages });
             }
         }
-        if !alive || fr >= to {
-            if fr < to {
-                log(&format!("the replay ended at frame {fr}, before --to {to}"));
-            }
+        if !alive {
+            ended_at = Some(fr);
+            break;
+        }
+        if fr >= last {
             break;
         }
     }
-    let t_sim = t_start.elapsed();
-    // every frame in flight read back and piped; the writer closes ffmpeg's stdin
-    let mut stages = String::new();
-    if let Some(d) = dump.as_mut() {
-        if let Err(er) = d.finish_r(Some(&r)) {
-            err.get_or_insert(format!("frame pipe: {er}"));
-        }
-        stages = d.stages.clone();
+    let t_all = t_start.elapsed().as_secs_f64();
+    if let Some(w) = hash_out.as_mut() {
+        use std::io::Write;
+        let _ = w.flush();
     }
-    drop(dump);
-    if let Some((mut c, rd)) = child.take() {
-        let st = c.wait();
-        let se = rd.join().unwrap_or_default();
-        match st {
-            Ok(s) if s.success() => {}
-            Ok(s) => {
-                err.get_or_insert(format!("ffmpeg ({enc}) exited with {s}: {}", se.trim()));
-            }
-            Err(er) => {
-                err.get_or_insert(format!("ffmpeg: {er}"));
-            }
+    // whatever went wrong, nothing half-made stays behind
+    let cleanup = |jobs: &[Job]| {
+        for j in jobs {
+            let _ = std::fs::remove_file(tmp(j, "mp4"));
+            let _ = std::fs::remove_file(tmp(j, "wav"));
         }
+    };
+    if let Some(mut act) = active.take() {
+        let _ = act.dump.finish_r(Some(&r));
+        drop(act.dump);
+        let _ = act.child.wait();
     }
-    let t_enc = t_first.map(|t| t.elapsed());
+    if let Some((fr, what)) = desync {
+        cleanup(&jobs);
+        println!("replay desynced at frame {fr} ({what}); no clip written (verified {} fighter-frames before it)", verify.compared);
+        return ExitCode::from(EXIT_DESYNC);
+    }
     if let Some(er) = err {
-        let _ = std::fs::remove_file(&tmp_video);
+        cleanup(&jobs);
         return fail(er);
     }
-    if frames == 0 {
-        return fail("no frame of the range was played".into());
+    if let Some(fr) = ended_at.filter(|&f| f < last) {
+        // the engine's match ended before the recording did: the playback is not the recorded game
+        cleanup(&jobs);
+        println!("replay desynced at frame {fr} (the match ended {} frames before the recording); no clip written", last - fr);
+        return ExitCode::from(EXIT_DESYNC);
     }
-    // the audio of the same ticks (s16 stereo, 32 kHz), muxed in as AAC
+    log(&format!("the whole replay played back exactly (-123..{last}, {} fighter-frames checked) in {t_all:.1} s", verify.compared));
+    // mux each clip with its audio (s16 stereo, 32 kHz -> AAC 48 kHz)
     let cap = audio.capture.take().unwrap_or_default();
-    let (s0, s1) = (a0.unwrap_or(0) & !1, a1.unwrap_or(cap.len()).min(cap.len()) & !1);
-    let mut mux: Vec<String> = ["-hide_banner", "-loglevel", "error", "-y", "-i"].iter().map(|s| s.to_string()).collect();
-    mux.push(tmp_video.clone());
-    let have_audio = s1 > s0;
-    if have_audio {
-        if let Err(er) = crate::write_wav(&tmp_wav, &cap[s0..s1]) {
-            let _ = std::fs::remove_file(&tmp_video);
-            return fail(format!("{tmp_wav}: {er}"));
+    for d in &done {
+        let j = &jobs[d.job];
+        let (s0, s1) = (d.a0 & !1, d.a1.min(cap.len()) & !1);
+        let mut mux: Vec<String> = ["-hide_banner", "-loglevel", "error", "-y", "-i"].iter().map(|s| s.to_string()).collect();
+        mux.push(tmp(j, "mp4"));
+        if s1 > s0 {
+            if let Err(er) = crate::write_wav(&tmp(j, "wav"), &cap[s0..s1]) {
+                cleanup(&jobs);
+                return fail(format!("{}: {er}", tmp(j, "wav")));
+            }
+            mux.extend(["-i".into(), tmp(j, "wav"), "-map".into(), "0:v:0".into(), "-map".into(), "1:a:0".into(), "-c:a".into(), "aac".into(), "-b:a".into(), "192k".into(), "-ar".into(), "48000".into()]);
+        } else {
+            log("WARNING: no audio was captured for the clip; it is silent");
         }
-        mux.extend(["-i".into(), tmp_wav.clone(), "-map".into(), "0:v:0".into(), "-map".into(), "1:a:0".into(), "-c:a".into(), "aac".into(), "-b:a".into(), "192k".into(), "-ar".into(), "48000".into()]);
-    } else {
-        log("WARNING: no audio was captured for the range; the clip is silent");
+        mux.extend(["-c:v".into(), "copy".into(), "-movflags".into(), "+faststart".into(), j.out.clone()]);
+        let res = ffmpeg_run(&ff, &mux);
+        let _ = std::fs::remove_file(tmp(j, "mp4"));
+        let _ = std::fs::remove_file(tmp(j, "wav"));
+        if let Err(er) = res {
+            cleanup(&jobs);
+            return fail(format!("mux: {er}"));
+        }
+        let mb = std::fs::metadata(&j.out).map_or(0.0, |m| m.len() as f64 / 1e6);
+        log(&format!("stages: {}", d.stages));
+        println!(
+            "clip: {} | {} frames, {:.2} s, encode {:.1} fps, {mb:.2} MB, {}x{} {enc}{} -> {}",
+            j.note,
+            d.frames,
+            d.frames as f64 / fps as f64,
+            if d.secs > 0.0 { d.frames as f64 / d.secs } else { 0.0 },
+            size.0,
+            size.1,
+            if s1 > s0 { " + aac" } else { "" },
+            j.out
+        );
     }
-    mux.extend(["-c:v".into(), "copy".into(), "-movflags".into(), "+faststart".into(), out.clone()]);
-    let res = ffmpeg_run(&ff, &mux);
-    let _ = std::fs::remove_file(&tmp_video);
-    let _ = std::fs::remove_file(&tmp_wav);
-    if let Err(er) = res {
-        return fail(format!("mux: {er}"));
-    }
-    let size = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
-    let enc_s = t_enc.map_or(0.0, |d| d.as_secs_f64());
-    log(&format!("stages: {stages}"));
-    log(&format!("playback to the clip's end {:.2} s (incl. the {} frames before it, simulated undrawn)", t_sim.as_secs_f64(), (from + 123).max(0)));
-    println!(
-        "clip: {frames} frames, {:.2} s, encode {:.1} fps, {:.2} MB, {}x{} {enc}{} -> {out}",
-        frames as f64 / fps as f64,
-        if enc_s > 0.0 { frames as f64 / enc_s } else { 0.0 },
-        size as f64 / 1e6,
-        dims.0,
-        dims.1,
-        if have_audio { " + aac" } else { "" },
-    );
     ExitCode::SUCCESS
+}
+
+/// The picker's checks on hand-built conversions (`melee clip --selftest`, and `cargo test`): which clear the bar.
+pub fn selftest() -> Result<(), String> {
+    macro_rules! ck {
+        ($c:expr) => { if !$c { return Err(format!("check failed: {}", stringify!($c))); } };
+        ($c:expr, $($m:tt)*) => { if !$c { return Err(format!("check failed: {}: {}", stringify!($c), format!($($m)*))); } };
+    }
+    macro_rules! ck_eq {
+        ($a:expr, $b:expr) => { if $a != $b { return Err(format!("check failed: {} == {} ({:?} vs {:?})", stringify!($a), stringify!($b), $a, $b)); } };
+    }
+
+    fn conv(damage: f32, hits: u32, kill: bool, kill_pct: Option<f32>, start: i32) -> Conv {
+        Conv { victim: 1, start, end: start + 60, damage, hits, kill, kill_pct }
+    }
+
+    fn the_bar() -> Result<(), String> {
+        let bar = 100.0;
+        // over: a 40% conversion; a 3-hit conversion ending in a kill; a kill under 60%
+        ck!(score(&conv(40.0, 1, false, None, 0)) >= bar);
+        ck!(score(&conv(55.0, 6, false, None, 0)) >= bar);
+        ck!(score(&conv(18.0, 3, true, Some(130.0), 0)) >= bar);
+        ck!(score(&conv(12.0, 1, true, Some(45.0), 0)) >= bar);
+        // under: a 25% three-hit string, a two-hit kill at 110%, a lone hit, a 1-hit kill at high percent
+        ck!(score(&conv(25.0, 3, false, None, 0)) < bar);
+        ck!(score(&conv(20.0, 2, true, Some(110.0), 0)) < bar);
+        ck!(score(&conv(14.0, 1, false, None, 0)) < bar);
+        ck!(score(&conv(17.0, 1, true, Some(140.0), 0)) < bar);
+        ck!(score(&conv(26.0, 9, false, None, 0)) < bar);
+        ck_eq!(kind(&conv(12.0, 1, true, Some(45.0), 0)), "early-kill");
+        ck_eq!(kind(&conv(18.0, 3, true, Some(130.0), 0)), "kill-combo");
+        ck_eq!(kind(&conv(55.0, 6, false, None, 0)), "combo");
+        Ok(())
+    }
+
+    fn pick_best_without_overlap() -> Result<(), String> {
+        let cs = vec![
+            conv(45.0, 4, false, None, 1000),        // 114.5, overlaps the kill-combo below
+            conv(30.0, 4, true, Some(120.0), 1100),  // 75 + 2 + 100 = 177
+            conv(60.0, 7, false, None, 3000),        // 153.5
+            conv(41.0, 2, false, None, 5000),        // 103.5
+            conv(20.0, 2, false, None, 7000),        // 51: under the bar
+        ];
+        let (chosen, best) = pick(cs.clone(), 100.0, 3, 120, 90);
+        let starts: Vec<i32> = chosen.iter().map(|m| m.start).collect();
+        ck_eq!(starts, vec![1100, 3000, 5000]);
+        ck_eq!(best.as_ref().map(|m| m.start), Some(1100));
+        let (one, _) = pick(cs.clone(), 100.0, 1, 120, 90);
+        ck_eq!(one.len(), 1);
+        // nothing over the bar: no clip, the best still named
+        let (none, best) = pick(vec![conv(20.0, 2, false, None, 0), conv(14.0, 1, false, None, 500)], 100.0, 3, 120, 90);
+        ck!(none.is_empty());
+        ck_eq!(best.as_ref().map(|m| m.kind), Some("combo"));
+        // --min-score lowers the bar
+        let (low, _) = pick(vec![conv(20.0, 2, false, None, 0)], 50.0, 3, 120, 90);
+        ck_eq!(low.len(), 1);
+        Ok(())
+    }
+
+    fn conversions_from_rows() -> Result<(), String> {
+        use melee_data::slp::{Post, Slp};
+        let row = |frame: i32, action: u16, percent: f32, stocks: u8| Post { frame, port: 1, follower: false, char_id: 0, action, x: 0.0, y: 0.0, facing: 1.0, percent, shield: 60.0, last_attack: 0, combo: 0, last_hit_by: 0, stocks, state_frame: None, flags: None, misc_as: None, airborne: None, jumps: None, hitlag: None };
+        let mut post = Vec::new();
+        let mut pct = 0.0;
+        for f in -123..600 {
+            // three hits at 100, 120, 140 (12% each), hitstun between; free from 160; a kill at 400 (one hit at 390)
+            let (mut act, mut stocks) = (0x0E, 4); // Wait
+            if [100, 120, 140, 390].contains(&f) {
+                pct += 12.0;
+            }
+            if (100..160).contains(&f) || (390..400).contains(&f) {
+                act = 0x4B;
+            }
+            if f >= 400 {
+                stocks = 3;
+                act = 0x0E;
+                if f == 400 {
+                    pct = 0.0;
+                }
+            }
+            post.push(row(f, act, pct, stocks));
+        }
+        let file = Slp { version: [3, 18, 0, 0], info: None, seed: 0, dashback: [0; 4], shield_drop: [0; 4], pal: false, frozen_ps: false, minor_scene: 0, major_scene: 0, gecko: Vec::new(), sizes: Vec::new(), first_frame: -123, last_frame: 599, post, truncated: false, match_id: None };
+        let cs = conversions(&file);
+        ck_eq!(cs.len(), 2usize);
+        ck_eq!((cs[0].start, cs[0].end, cs[0].hits, cs[0].kill), (100, 140, 3, false));
+        ck!((cs[0].damage - 36.0).abs() < 1e-3);
+        ck!(cs[1].kill && cs[1].hits == 1 && cs[1].kill_pct == Some(48.0));
+        ck_eq!(moment(cs[1].clone()).kind, "early-kill");
+        Ok(())
+    }
+    the_bar()?;
+    pick_best_without_overlap()?;
+    conversions_from_rows()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn picker() {
+        super::selftest().unwrap();
+    }
 }

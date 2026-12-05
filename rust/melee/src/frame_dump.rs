@@ -364,6 +364,12 @@ impl Dump {
 
     /// [`Dump::capture`] from a bare renderer (headless): `render_us` is the frame's render time.
     pub fn capture_r(&mut self, r: &Renderer, render_us: u32, n: u32) -> Result<(), String> {
+        self.capture_src(r, None, render_us, n)
+    }
+
+    /// [`Dump::capture_r`] reading back `src` (an RGBA8 texture of `r`'s device, `w` x `h`) instead of the EFB: the
+    /// clip's output texture the EFB was blitted (scaled) into.
+    pub fn capture_src(&mut self, r: &Renderer, src: Option<(&wgpu::Texture, u32, u32)>, render_us: u32, n: u32) -> Result<(), String> {
         let now = Instant::now();
         if let Some(l) = self.last_capture.replace(now) {
             self.pace.push(now - l);
@@ -397,7 +403,10 @@ impl Dump {
             return Ok(());
         }
         let t0 = Instant::now();
-        let done = r.readback_submit(&mut self.ring, n)?;
+        let done = match src {
+            Some((t, w, h)) => self.ring.submit(&r.device, &r.queue, t, w, h, n)?,
+            None => r.readback_submit(&mut self.ring, n)?,
+        };
         self.submit.push(t0.elapsed());
         self.send(done)
     }

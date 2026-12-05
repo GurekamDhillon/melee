@@ -113,12 +113,14 @@ impl Decoded {
     }
 }
 
-/// Parse and decode the (not yet relocated) file image at `src`, whose header was checked; the decoded roots point
-/// into it. Touches no game state: dat_custom keeps its writes as effects while a prepare is on, else does them.
+/// Parse and decode the (not yet relocated) file image at `src`; the decoded roots point into it. Touches no game
+/// state: dat_custom keeps its writes as effects while a prepare is on, else does them. `Err` (nothing kept) when the
+/// header, the tables or a relocation do not fit the file (`DatArchive::parse`), or when a count read from the file
+/// asks for more memory than the file can describe (gcdecode's allocation caps, `ARRAY_CAP_MIN`).
 ///
 /// # Safety
 /// `src` points at `file_size` readable bytes.
-pub unsafe fn decode(src: *mut u8, file_size: usize) -> Decoded {
+pub unsafe fn decode(src: *mut u8, file_size: usize) -> Result<Decoded, String> {
     let file = core::slice::from_raw_parts(src, file_size);
     let prof = decode_prof_on();
     if prof {
@@ -129,7 +131,7 @@ pub unsafe fn decode(src: *mut u8, file_size: usize) -> Decoded {
     }
     let pf0 = if prof { page_faults() } else { 0 };
     let tp0 = std::time::Instant::now();
-    let dat = DatArchive::parse(file).unwrap_or_else(|e| panic!("host_parse: {e}"));
+    let dat = DatArchive::parse(file).map_err(|e| format!("{e}"))?;
     let tp1 = std::time::Instant::now();
     let h = dat.header;
     let mut offset = HEADER_BYTES as u32;
@@ -197,7 +199,14 @@ pub unsafe fn decode(src: *mut u8, file_size: usize) -> Decoded {
             tp4 = std::time::Instant::now();
             psum = d.prof_summary();
         }
-        d.finish()
+        let (arena, issues, failed) = d.finish_checked();
+        if let Some(why) = failed {
+            // the side lists name objects of this decode, freed with its arena: the fix-ups must not run
+            crate::dat_custom::clear_side_lists();
+            drop(arena);
+            return Err(why);
+        }
+        (arena, issues)
     };
     let tp5 = std::time::Instant::now();
     crate::dat_custom::fix_articles();
@@ -238,7 +247,7 @@ pub unsafe fn decode(src: *mut u8, file_size: usize) -> Decoded {
     }
     crate::hwwatch::flush("decode end");
     crate::hwwatch::check_issues(&issues);
-    Decoded { dat, roots, arena, issues, reloc, public, externs, effects: Vec::new() }
+    Ok(Decoded { dat, roots, arena, issues, reloc, public, externs, effects: Vec::new() })
 }
 
 unsafe fn host_parse_timed(archive: *mut HSD_Archive, src: *mut u8, file_size: usize) -> i32 {
@@ -269,10 +278,18 @@ unsafe fn host_parse_timed(archive: *mut HSD_Archive, src: *mut u8, file_size: u
             // the thread-local map kept pointing at it: lookups after a rollback probed a stale or rewritten table
             // (an endless probe after a stage switch) and skipped building banks the resimulation must build.
             crate::dat_custom::reset_banks();
-            let mut d = decode(src, file_size);
+            let d = decode(src, file_size);
             crate::dat_custom::reset_banks();
-            d.effects = Vec::new();
-            Box::new(d)
+            match d {
+                Ok(mut d) => {
+                    d.effects = Vec::new();
+                    Box::new(d)
+                }
+                Err(why) => {
+                    eprintln!("engine: host_parse: archive of {file_size:#x} bytes refused: {why}");
+                    return -1;
+                }
+            }
         }
     };
     let Decoded { dat, roots, arena, issues, reloc, public, externs, effects } = *dec;

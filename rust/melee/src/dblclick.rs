@@ -35,7 +35,8 @@ pub fn env_defaults(exe_dir: &Path, appdata: Option<&str>) -> Vec<(&'static str,
         ("MELEE_FULLSCREEN", "borderless".to_string()),
         ("MELEE_SLP_DIR", exe_dir.join("Replays").display().to_string()),
         ("MELEE_LOG_FILE", exe_dir.join(LOG_FILE).display().to_string()),
-        ("YOUGAME_SLIPPI_UDP_PORT", "51441".to_string()),
+        // the netplay port: never the Slippi spectator feed's 51441 (live_out::NETPLAY_PORT_DEFAULT)
+        ("YOUGAME_SLIPPI_UDP_PORT", crate::live_out::NETPLAY_PORT_DEFAULT.to_string()),
         // `--slippi-menus on` is also read from the process's own command line, which is empty here
         ("MELEE_SLIPPI_MENUS", "on".to_string()),
     ];

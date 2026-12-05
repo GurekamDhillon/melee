@@ -550,7 +550,9 @@ impl RetailPlay {
         // window, pad script, or a local mock named). Its fields are read by `establish` and never printed.
         let agent = std::env::var_os("MELEE_PAD_SCRIPT").is_some() || env("MELEE_WINDOW_HIDDEN").is_some_and(|v| v == "1") || env("MELEE_SLIPPI_MM_URL").is_some();
         if let Some(grant) = env("YOUGAME_SLIPPI_USER_JSON").filter(|_| !agent) {
-            let port = env("YOUGAME_SLIPPI_UDP_PORT").unwrap_or_else(|| "51441".into());
+            // the netplay port: never the Slippi spectator feed's 51441 (live_out::NETPLAY_PORT_DEFAULT;
+            // slippi_css_host::start moves a named one off the feed's)
+            let port = env("YOUGAME_SLIPPI_UDP_PORT").unwrap_or_else(|| crate::live_out::NETPLAY_PORT_DEFAULT.to_string());
             let mut args: Vec<String> = ["--slippi-mm", SLIPPI_MM_REAL, "--slippi-mm-real", "--slippi-user-json", &grant, "--slippi-port", &port].iter().map(|s| s.to_string()).collect();
             match mode {
                 melee_modes::tu::slippi_online::MODE_DIRECT => match env("MELEE_SLIPPI_DIRECT_CODE") {
@@ -593,7 +595,7 @@ impl RetailPlay {
         };
         if let (Some(r), None) = (yg_route, env("MELEE_SLIPPI_MM_URL")) {
             // YouGame's rooms alone: no Slippi pool to name
-            let port = env("YOUGAME_SLIPPI_UDP_PORT").or_else(|| env("MELEE_SLIPPI_NP_PORT")).unwrap_or_else(|| "51441".into());
+            let port = env("YOUGAME_SLIPPI_UDP_PORT").or_else(|| env("MELEE_SLIPPI_NP_PORT")).unwrap_or_else(|| crate::live_out::NETPLAY_PORT_DEFAULT.to_string());
             let args: Vec<String> = ["--slippi-port", &port, "--slippi-route", r].iter().map(|s| s.to_string()).collect();
             return crate::slippi_css_host::start(args, mode);
         }
@@ -710,6 +712,8 @@ impl RetailPlay {
                 self.net = Some(n);
                 // the match's .slp (--slp): recorded live from the session's confirmed frames
                 crate::slp_export::arm_for_desync(Some(&self.iso));
+                // the Slippi online feed (served since the boot, live_out::serve_online) is fed by the exporter
+                crate::live_out::ensure_exporter(&self.iso);
                 crate::slp_export::live_rollback();
                 // the match process had no pad script (generated pads, MELEE_SLIPPI_NP_PADGEN, in tests) and no frame limit
                 super::set_pad_swap(None);

@@ -1990,6 +1990,7 @@ pub fn play(args: &[String]) -> ExitCode {
                 relay_url: get("--relay-url"),
                 relay_key: get("--relay-key"),
                 nick: get("--spectate-nick").unwrap_or_else(|| "GD Melee".into()),
+                bind_retry_secs: 0,
             };
             if let Err(e) = crate::live_out::start(o) {
                 eprintln!("play: live output: {e}");
@@ -1999,17 +2000,36 @@ pub fn play(args: &[String]) -> ExitCode {
                 crate::slp_export::install("", "network", ["P1".into(), "P2".into(), "P3".into(), "P4".into()]);
             }
         }
-        // the Slippi spectator feed of the exported match (slippi_spectate.rs): read-only, loopback, off under YouGame
-        if crate::slp_export::active() {
-            crate::slippi_spectate::start();
-        } else if slippi_wire && net.is_some() {
+        // the Slippi online feed (live_out.rs, the server `--spectate-port` uses; the Launcher's Broadcast reads it at
+        // 127.0.0.1:51441): served by a Slippi-wire match (launcher's Direct, a relaunched online match) and by the online
+        // menus' process from its boot, so Broadcast can connect before the first search. Off in agent runs unless
+        // MELEE_SLIPPI_SPECTATE_PORT asks (live_out::feed_decision).
+        let recorded = crate::slp_export::active();
+        if slippi_wire && net.is_some() && !recorded {
             // no --slp: the Slippi-wire match is still kept in memory and written only if a hard desync is seen (YouGame
-            // sandbox, or MELEE_DESYNC_SLP); after the spectator feed's check so that feed stays off
+            // sandbox, or MELEE_DESYNC_SLP); armed before the online feed's exporter check, which would else take its place
             crate::slp_export::arm_for_desync(Some(&game.iso));
+        }
+        let online_feed = if slippi_wire && net.is_some() {
+            let np = get("--slippi-port").and_then(|v| v.parse::<u16>().ok());
+            let on = crate::live_out::serve_online(np);
+            crate::live_out::ensure_exporter(&game.iso);
+            on
+        } else {
+            online_inproc && crate::live_out::serve_online(None)
+        };
+        // the Slippi spectator feed of the exported match (slippi_spectate.rs): read-only, loopback, off under YouGame;
+        // not where the online feed serves (one Launcher feed per run, both fed by the same exporter)
+        if recorded && !online_feed {
+            crate::slippi_spectate::start();
         }
         rp.net = net;
         let code = crate::retail_flow::run(rp, has("--headless"));
         crate::slippi_spectate::stop();
+        if online_feed {
+            // the last game's end to the Launcher, then dolphin_closed (as Dolphin closing)
+            crate::live_out::finish(2);
+        }
         if live_child {
             crate::live_out::finish(get("--live-linger").and_then(|v| v.parse().ok()).unwrap_or(10));
         }

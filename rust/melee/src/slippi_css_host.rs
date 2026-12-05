@@ -106,6 +106,8 @@ pub fn start(args: Vec<String>, mode: i32) {
         eprintln!("online css: session: the match is on its way; no new search");
         return;
     }
+    // the netplay port never shares the Slippi spectator feed's (both UDP; the feed stays where the Launcher looks)
+    let args = crate::live_out::args_clear_of_feed(args);
     LAST.with(|l| *l = Some((args.clone(), mode)));
     set_user_from(&args);
     sc::wait_start(mode, &arg(&args, "--slippi-search").unwrap_or_default());

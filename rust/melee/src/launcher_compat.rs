@@ -218,7 +218,13 @@ pub fn lobby_code_ok(code: &str) -> bool {
 /// agent run (`MELEE_SLIPPI_MM_URL`, a pad script, a hidden window or `MELEE_LAUNCHER_TEST`) never reaches Slippi's
 /// servers: it needs the loopback mock and a test code (`MELEE_SLIPPI_TEST_CODE`).
 fn lobby_direct_args(code: &str, character: u8, user_dir: Option<&str>, env: &dyn Fn(&str) -> Option<String>) -> Result<Vec<String>, String> {
-    let port = env("MELEE_SLIPPI_NP_PORT").or_else(|| env("YOUGAME_SLIPPI_UDP_PORT")).unwrap_or_else(|| "51441".into());
+    // the netplay port, never the Slippi spectator feed's (live_out::netplay_port_clear: the feed stays at 51441,
+    // where the Launcher's Broadcast looks)
+    let port = env("MELEE_SLIPPI_NP_PORT").or_else(|| env("YOUGAME_SLIPPI_UDP_PORT")).unwrap_or_else(|| crate::live_out::NETPLAY_PORT_DEFAULT.to_string());
+    let port = match port.parse::<u16>() {
+        Ok(p) => crate::live_out::netplay_port_clear(p, crate::live_out::online_feed().ok().map(|f| f.1)).to_string(),
+        Err(_) => port,
+    };
     let mut out: Vec<String> = Vec::new();
     let agent = env("MELEE_PAD_SCRIPT").is_some() || env("MELEE_WINDOW_HIDDEN").is_some_and(|v| v == "1") || env("MELEE_LAUNCHER_TEST").is_some();
     if let Some(url) = env("MELEE_SLIPPI_MM_URL") {
@@ -781,7 +787,7 @@ volume 5
         let p = plan_env(&s(&["--iso", "d.iso", "--user-dir", "U", "--lobby-direct", "AB#1"]), Path::new("."), &|_| None, &envs(&[]));
         assert!(p.refused.is_empty(), "{:?}", p.refused);
         let user = Path::new("U").join("user.json").display().to_string();
-        assert_eq!(p.play_args[3..], s(&["--slippi-mm", SLIPPI_MM_REAL, "--slippi-mm-real", "--slippi-user-json", &user, "--slippi-port", "51441", "--slippi-mm-mode", "direct", "--slippi-search", "AB#1", "--slippi-char", "2"]));
+        assert_eq!(p.play_args[3..], s(&["--slippi-mm", SLIPPI_MM_REAL, "--slippi-mm-real", "--slippi-user-json", &user, "--slippi-port", "41441", "--slippi-mm-mode", "direct", "--slippi-search", "AB#1", "--slippi-char", "2"]));
     }
 
     #[test]

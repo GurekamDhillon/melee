@@ -40,11 +40,46 @@ fn log(m: &str) {
     eprintln!("live: {m}");
 }
 
-/// The message log every consumer reads (cursor = index), and whether the output is closing.
+/// The message log every consumer reads, and whether the output is closing. A message's cursor is `base` + its index:
+/// a long-lived output (the Slippi online feed, one per menus process, many games) drops the games before the previous
+/// one at each game's start, so its memory stays about two games.
 #[derive(Default)]
 struct Log {
     msgs: Vec<Arc<str>>,
+    base: usize,
     closed: bool,
+    /// the cursor of the running game's `start_game` (None between games), and of the game before it
+    cur_start: Option<usize>,
+    prev_start: usize,
+}
+
+impl Log {
+    /// One past the newest message's cursor.
+    fn end(&self) -> usize {
+        self.base + self.msgs.len()
+    }
+    fn at(&self, cursor: usize) -> &Arc<str> {
+        &self.msgs[cursor - self.base]
+    }
+    /// Where a consumer resumes: its cursor if the log still holds it (or one past the end), else the running game's
+    /// start (between games: the end).
+    fn resume(&self, want: usize) -> usize {
+        if want >= self.base && want <= self.end() {
+            want
+        } else {
+            self.cur_start.unwrap_or(self.end())
+        }
+    }
+    /// A game starts at `cursor`: the messages before the previous game's start go.
+    fn game_starts(&mut self, cursor: usize) {
+        let keep = self.prev_start.max(self.base);
+        if keep > self.base {
+            self.msgs.drain(..keep - self.base);
+            self.base = keep;
+        }
+        self.prev_start = cursor;
+        self.cur_start = Some(cursor);
+    }
 }
 
 type Shared = Arc<Mutex<Log>>;
@@ -139,7 +174,12 @@ struct Hub {
 impl Hub {
     fn push(&mut self, ty: &str, payload: Option<&[u8]>) {
         let mut l = self.log.lock().unwrap();
-        let c = l.msgs.len();
+        let c = l.end();
+        match ty {
+            "start_game" => l.game_starts(c),
+            "end_game" => l.cur_start = None,
+            _ => {}
+        }
         let m = match payload {
             Some(p) => format!("{{\"type\":\"{ty}\",\"cursor\":{c},\"next_cursor\":{},\"payload\":\"{}\"}}", c + 1, b64(p)),
             None => format!("{{\"type\":\"{ty}\",\"cursor\":{c},\"next_cursor\":{}}}", c + 1),
@@ -177,6 +217,9 @@ pub struct Opts {
     pub relay_url: Option<String>,
     pub relay_key: Option<String>,
     pub nick: String,
+    /// The Slippi port's bind: 0 = once, an error returned (`play --spectate-port`); N = retried on the hub's thread for
+    /// up to N seconds while another process lets it go (the online feed: a relaunch), a failure only logged.
+    pub bind_retry_secs: u64,
 }
 
 /// SysStatic: `start` can run inside a rollback session, so the handle list must not live where a load rewinds it.
@@ -200,32 +243,45 @@ pub fn start(o: Opts) -> Result<(), String> {
     {
         let sh = shared.clone();
         let nick = o.nick.clone();
+        let retry = o.bind_retry_secs;
         // the ENet host lives on its thread (its transport is not Send): the bind result comes back here
         let (ok_tx, ok_rx) = channel::<Result<(), String>>();
         hs.push(
             std::thread::Builder::new()
                 .name("live-hub".into())
                 .spawn(move || {
+                    let deadline = Instant::now() + Duration::from_secs(retry);
                     let enet = match bind {
-                        Some((ip, p)) => match melee_net::transport::UdpTransport::open(u32::from(ip), p) {
-                            Ok(tp) => {
-                                let h = melee_net::enet::Host::new(Box::new(tp), 32, 3);
-                                log(&format!("Slippi spectate server on udp {ip}:{}", h.local_port()));
-                                Some(h)
-                            }
-                            Err(e) => {
-                                let _ = ok_tx.send(Err(format!("slippi spectate port {p}: {e}")));
-                                return;
+                        Some((ip, p)) => loop {
+                            match melee_net::transport::UdpTransport::open(u32::from(ip), p) {
+                                Ok(tp) => {
+                                    let h = melee_net::enet::Host::new(Box::new(tp), 32, 3);
+                                    log(&format!("Slippi spectate server on udp {ip}:{}", h.local_port()));
+                                    break Some(h);
+                                }
+                                Err(e) if retry == 0 => {
+                                    let _ = ok_tx.send(Err(format!("slippi spectate port {p}: {e}")));
+                                    return;
+                                }
+                                Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(250)),
+                                Err(e) => {
+                                    log(&format!("Slippi spectate server: udp {ip}:{p} stayed busy for {retry} s ({e}); no feed this run (is Slippi Dolphin or another copy running?)"));
+                                    break None;
+                                }
                             }
                         },
                         None => None,
                     };
-                    let _ = ok_tx.send(Ok(()));
+                    if retry == 0 {
+                        let _ = ok_tx.send(Ok(()));
+                    }
                     hub_thread(rx, sh, enet, nick)
                 })
                 .map_err(|e| e.to_string())?,
         );
-        ok_rx.recv().map_err(|e| e.to_string())??;
+        if retry == 0 {
+            ok_rx.recv().map_err(|e| e.to_string())??;
+        }
     }
     if let (Some(url), Some(k)) = (o.relay_url.clone(), key) {
         let sh = shared.clone();
@@ -250,7 +306,7 @@ pub fn finish(secs: u64) {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
-    log(&format!("closed ({} messages)", l.lock().unwrap().msgs.len()));
+    log(&format!("closed ({} messages)", l.lock().unwrap().end()));
 }
 
 // -------------------------------------------------------------------------------------------- A: Slippi (ENet)
@@ -273,7 +329,7 @@ fn hub_thread(rx: Receiver<In>, log_: Shared, mut enet: Option<melee_net::enet::
         }
         let (n, closed) = {
             let l = log_.lock().unwrap();
-            (l.msgs.len(), l.closed)
+            (l.end(), l.closed)
         };
         let Some(h) = enet.as_mut() else {
             if closed {
@@ -298,8 +354,9 @@ fn hub_thread(rx: Receiver<In>, log_: Shared, mut enet: Option<melee_net::enet::
                     let Some(j) = melee_net::slippi_mm::Json::parse(&t) else { continue };
                     if j.get("type").and_then(|v| v.str()) == Some("connect_request") {
                         let want = j.get("cursor").and_then(|v| v.num()).unwrap_or(0.0).max(0.0) as usize;
-                        // a cursor this stream never reached (another session's): from the start of this match
-                        let c = if want <= n { want } else { 0 };
+                        // a cursor this stream never reached (another session's) or no longer holds: from the start of
+                        // the running game (a one-match output keeps everything: cursor 0 is its start)
+                        let c = log_.lock().unwrap().resume(want);
                         let r = format!("{{\"type\":\"connect_reply\",\"nick\":{},\"version\":\"3.18.0\",\"cursor\":{c}}}", melee_net::slippi_mm::quote(&nick));
                         h.send(peer, 0, r.as_bytes(), true);
                         log(&format!("slippi: handshake, cursor {want} -> {c}"));
@@ -313,13 +370,18 @@ fn hub_thread(rx: Receiver<In>, log_: Shared, mut enet: Option<melee_net::enet::
             let l = log_.lock().unwrap();
             for (&p, sp) in peers.iter_mut() {
                 let Some(next) = sp.next.as_mut() else { continue };
+                if *next < l.base {
+                    let to = l.resume(*next);
+                    log(&format!("slippi: client behind the kept games: skipped to cursor {to} (gap {}..{})", *next, to));
+                    *next = to;
+                }
                 if n - *next > behind {
                     log(&format!("slippi: client too slow, {} messages behind: skipped to the newest (gap {}..{})", n - *next, *next, n - 1));
                     *next = n - 1;
                     sp.gap_logged = true;
                 }
                 while *next < n && h.backlog(p) < 512 {
-                    if !h.send(p, 0, l.msgs[*next].as_bytes(), true) {
+                    if !h.send(p, 0, l.at(*next).as_bytes(), true) {
                         break;
                     }
                     *next += 1;
@@ -402,7 +464,7 @@ fn relay_thread(url: String, key: ring::signature::Ed25519KeyPair, log_: Shared)
         if log_.lock().unwrap().closed {
             // closing: a few tries more to deliver the rest, then give up
             if first_close.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(8) {
-                log(&format!("relay: closed with {} of {} messages delivered", next, log_.lock().unwrap().msgs.len()));
+                log(&format!("relay: closed with {} of {} messages delivered", next, log_.lock().unwrap().end()));
                 return;
             }
         }
@@ -427,8 +489,10 @@ fn relay_thread(url: String, key: ring::signature::Ed25519KeyPair, log_: Shared)
                 continue;
             }
         };
-        let n = log_.lock().unwrap().msgs.len();
-        next = resume.min(n);
+        next = {
+            let l = log_.lock().unwrap();
+            l.resume(resume.min(l.end()))
+        };
         backoff = Duration::from_millis(500);
         log(&format!("relay: connected to {url}, resuming at cursor {next} (server asked {resume})"));
         ws.set_timeouts(None, Some(Duration::from_secs(5)));
@@ -436,12 +500,15 @@ fn relay_thread(url: String, key: ring::signature::Ed25519KeyPair, log_: Shared)
         let err = loop {
             let (batch, closed, n) = {
                 let l = log_.lock().unwrap();
-                let n = l.msgs.len();
+                let n = l.end();
+                if next < l.base {
+                    next = l.resume(next);
+                }
                 if n - next > behind {
                     log(&format!("relay: {} messages behind (slow link): skipped to the newest (gap {}..{})", n - next, next, n - 1));
                     next = n - 1;
                 }
-                (l.msgs[next..n.min(next + 64)].to_vec(), l.closed, n)
+                (l.msgs[next - l.base..n.min(next + 64) - l.base].to_vec(), l.closed, n)
             };
             if batch.is_empty() {
                 if closed {
@@ -474,6 +541,147 @@ fn relay_thread(url: String, key: ring::signature::Ed25519KeyPair, log_: Shared)
         log(&format!("relay: connection lost at cursor {next}: {err}; reconnecting"));
         std::thread::sleep(backoff);
     }
+}
+
+// -------------------------------------------------------------------------------------------- C: the Slippi online feed
+
+/// The netplay (Slippi wire) UDP port when nothing names one (`YOUGAME_SLIPPI_UDP_PORT`, `MELEE_SLIPPI_NP_PORT`).
+/// Slippi Dolphin binds its netplay port at 41000 + rand % 10000 and tells matchmaking which (any port works: the
+/// server is told it, and sees the hole punch from it); 51441 is its spectator feed's, which the Slippi Launcher's
+/// Broadcast reads at 127.0.0.1:51441. So our netplay default sits in Dolphin's range, clear of the feed.
+pub const NETPLAY_PORT_DEFAULT: u16 = 41441;
+/// The feed's port (slippi-js `Ports.DEFAULT`, what the Launcher's Broadcast dials).
+pub const FEED_PORT_DEFAULT: u16 = 51441;
+/// Asks for the feed (any run, agents' included): a port number; `off` / `0` turns it off.
+pub const FEED_ENV: &str = "MELEE_SLIPPI_SPECTATE_PORT";
+/// The feed's bind address (default 127.0.0.1: loopback, no firewall prompt, nobody off this machine).
+pub const FEED_BIND_ENV: &str = "MELEE_SLIPPI_SPECTATE_BIND";
+
+/// Whether a Slippi online run serves the Slippi spectator feed (live_out's server, as `play --spectate-port`), and
+/// where: `env` reads the process environment (a closure for the tests), `setting(port)` the `slippi_spectator` /
+/// `slippi_spectator_port` settings. Rules, in order:
+/// 1. `MELEE_SLIPPI_SPECTATE_PORT=N` serves on N; `off`, `0`, `no` never: an explicit ask wins, agent runs included.
+/// 2. An agent or scripted run (`browser.rs`'s test: a pad script, a hidden window, a local matchmaking mock; or
+///    `MELEE_LAUNCHER_TEST`) serves nothing.
+/// 3. The YouGame sandbox (no loopback) serves nothing.
+/// 4. The `slippi_spectator` setting off serves nothing; else its port (default 51441).
+pub fn feed_decision(env: &dyn Fn(&str) -> Option<String>, sandboxed: bool, setting: &dyn Fn() -> Option<u16>) -> Result<(std::net::Ipv4Addr, u16), &'static str> {
+    let bind = || env(FEED_BIND_ENV).and_then(|b| b.parse().ok()).unwrap_or(std::net::Ipv4Addr::LOCALHOST);
+    if let Some(v) = env(FEED_ENV) {
+        return match v.trim().to_ascii_lowercase().as_str() {
+            "off" | "0" | "no" | "false" => Err("off (MELEE_SLIPPI_SPECTATE_PORT)"),
+            t => t.parse::<u16>().map(|p| (bind(), p)).map_err(|_| "off (MELEE_SLIPPI_SPECTATE_PORT is not a port)"),
+        };
+    }
+    let agent = env("MELEE_PAD_SCRIPT").is_some() || env("MELEE_WINDOW_HIDDEN").is_some_and(|v| v == "1") || env("MELEE_SLIPPI_MM_URL").is_some() || env("MELEE_LAUNCHER_TEST").is_some();
+    if agent {
+        return Err("off in an agent or scripted run (MELEE_SLIPPI_SPECTATE_PORT=N asks for it)");
+    }
+    if sandboxed {
+        return Err("off under YouGame (its sandbox has no loopback)");
+    }
+    setting().map(|p| (bind(), p)).ok_or("off in settings (slippi_spectator=0)")
+}
+
+/// `feed_decision` for this process.
+pub fn online_feed() -> Result<(std::net::Ipv4Addr, u16), &'static str> {
+    let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let setting = || {
+        if !crate::cfg::flag("slippi_spectator", true) {
+            return None;
+        }
+        u16::try_from(crate::cfg::open().get_int("slippi_spectator_port", FEED_PORT_DEFAULT as i32)).ok().filter(|&p| p != 0)
+    };
+    feed_decision(&env, melee_platform::yougame::sandboxed(), &setting)
+}
+
+/// The netplay port, moved off the feed's: the feed must sit where the Launcher looks (51441), and any netplay port
+/// works with matchmaking (it is told the port). Both are UDP (ENet over UDP for the feed), so a shared number is a
+/// real clash: Linux refuses 127.0.0.1:P next to 0.0.0.0:P, and Windows let the two share it only by accident (the
+/// Nov 28 10048, notes/slippi-online.md 19.3).
+pub fn netplay_port_clear(netplay: u16, feed: Option<u16>) -> u16 {
+    match feed {
+        Some(f) if f == netplay => {
+            let to = if NETPLAY_PORT_DEFAULT != f { NETPLAY_PORT_DEFAULT } else { NETPLAY_PORT_DEFAULT + 1 };
+            log(&format!("the netplay port {netplay} is the Slippi spectator feed's: netplay moves to {to} (the feed stays put; the Launcher's Broadcast reads 127.0.0.1:{FEED_PORT_DEFAULT})"));
+            to
+        }
+        _ => netplay,
+    }
+}
+
+/// `play`'s `--slippi-port` in `args` moved off the feed's (`netplay_port_clear`), for the online select's searches
+/// (`slippi_css_host::start`) and the launcher's Direct (`launcher_compat`).
+pub fn args_clear_of_feed(mut args: Vec<String>) -> Vec<String> {
+    let feed = online_feed().ok().map(|f| f.1);
+    if let Some(i) = args.iter().position(|a| a == "--slippi-port") {
+        if let Some(p) = args.get(i + 1).and_then(|v| v.parse::<u16>().ok()) {
+            let to = netplay_port_clear(p, feed);
+            if to != p {
+                args[i + 1] = to.to_string();
+            }
+        }
+    }
+    args
+}
+
+/// The online feed's server in this process: (bind, port) once started. On the system heap (`start` may run while a
+/// rollback run is up: a load must never rewind it into "not serving" and start a second server).
+static ONLINE: melee_engine::arena::SysStatic<Option<(std::net::Ipv4Addr, u16)>> = melee_engine::arena::SysStatic::new(|| None);
+
+/// The port the online feed serves on in this process, if it does.
+pub fn online_port() -> Option<u16> {
+    ONLINE.with(|o| o.map(|x| x.1))
+}
+
+/// Serve the Slippi online feed in this process (once; later calls only report it): live_out's ENet server, the same
+/// messages `play --spectate-port` serves, fed by the Slippi exporter (`slp_export`) from the confirmed frames.
+/// `netplay`: this process's netplay port, if known (a feed on it is refused). Never fails the run: a busy port is
+/// retried for 5 s on the hub's thread (a relaunch's previous process letting it go), then only logged.
+/// True when the feed is (now) served here.
+pub fn serve_online(netplay: Option<u16>) -> bool {
+    if online_port().is_some() {
+        return true;
+    }
+    let (ip, port) = match online_feed() {
+        Ok(f) => f,
+        Err(why) => {
+            log(&format!("Slippi online feed {why}"));
+            return false;
+        }
+    };
+    if netplay == Some(port) {
+        log(&format!("Slippi online feed: port {port} is this run's netplay port; no feed (MELEE_SLIPPI_SPECTATE_PORT or slippi_spectator_port moves it)"));
+        return false;
+    }
+    if crate::slippi_spectate::running() && crate::slippi_spectate::port() == port {
+        log(&format!("Slippi online feed: port {port} is already served by the recording's spectator server"));
+        return false;
+    }
+    let _s = melee_engine::arena::SysScope::enter();
+    let o = Opts { slippi_port: Some(port), bind: ip.to_string(), relay_url: None, relay_key: None, nick: "Slippi Online".into(), bind_retry_secs: 5 };
+    match start(o) {
+        Ok(()) => {
+            ONLINE.with(|x| *x = Some((ip, port)));
+            log(&format!("Slippi online feed on udp {ip}:{port} (the Launcher's Broadcast reads 127.0.0.1:{FEED_PORT_DEFAULT})"));
+            true
+        }
+        Err(e) => {
+            log(&format!("Slippi online feed: {e}"));
+            false
+        }
+    }
+}
+
+/// An online match starts with the feed served here: the exporter must run (it is what feeds the server). A match
+/// recorded (`--slp`) or armed for desync capture has one; else one that writes nothing (as the live child's).
+pub fn ensure_exporter(iso: &str) {
+    if online_port().is_none() || crate::slp_export::active() {
+        return;
+    }
+    crate::slp_export::install("", "network", ["P1".into(), "P2".into(), "P3".into(), "P4".into()]);
+    crate::slp_export::set_disc(iso);
+    crate::slp_export::live_rollback();
 }
 
 #[cfg(test)]
@@ -516,5 +724,69 @@ mod tests {
         let canon = format!("GET\n/v1/live?x=1\n{}\n{}\n{EMPTY_SHA256}", get("x-ab-time:"), get("x-ab-nonce:"));
         let pk = UnparsedPublicKey::new(&ED25519, k.public_key().as_ref());
         assert!(pk.verify(canon.as_bytes(), &unhex(&get("x-ab-sig:")).unwrap()).is_ok());
+    }
+
+    fn env_of(kv: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let m: Vec<(String, String)> = kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        move |k: &str| m.iter().find(|(a, _)| a == k).map(|(_, v)| v.clone())
+    }
+
+    /// The feed is on by default in a player's run, off in every agent/scripted run unless asked for, and an explicit
+    /// ask wins (agent runs included).
+    #[test]
+    fn online_feed_is_off_in_agent_runs_unless_asked() {
+        let on = || Some(FEED_PORT_DEFAULT);
+        let lo = std::net::Ipv4Addr::LOCALHOST;
+        assert_eq!(feed_decision(&env_of(&[]), false, &on), Ok((lo, 51441)));
+        for agent in [("MELEE_PAD_SCRIPT", "p.txt"), ("MELEE_WINDOW_HIDDEN", "1"), ("MELEE_SLIPPI_MM_URL", "ws://127.0.0.1:1/v1/queue"), ("MELEE_LAUNCHER_TEST", "1")] {
+            assert!(feed_decision(&env_of(&[agent]), false, &on).is_err(), "{agent:?}");
+            assert_eq!(feed_decision(&env_of(&[agent, (FEED_ENV, "52001")]), false, &on), Ok((lo, 52001)), "{agent:?}");
+        }
+        // a visible window is not an agent's
+        assert!(feed_decision(&env_of(&[("MELEE_WINDOW_HIDDEN", "0")]), false, &on).is_ok());
+        for off in ["off", "0", "no", "x"] {
+            assert!(feed_decision(&env_of(&[(FEED_ENV, off)]), false, &on).is_err(), "{off}");
+        }
+        assert!(feed_decision(&env_of(&[]), true, &on).is_err(), "YouGame sandbox");
+        assert!(feed_decision(&env_of(&[]), false, &|| None).is_err(), "settings off");
+        assert_eq!(feed_decision(&env_of(&[(FEED_ENV, "52002"), (FEED_BIND_ENV, "127.0.0.2")]), false, &on), Ok(("127.0.0.2".parse().unwrap(), 52002)));
+    }
+
+    /// The netplay port never shares the feed's number (both UDP): it moves, the feed stays where the Launcher looks.
+    #[test]
+    fn netplay_port_moves_off_the_feed() {
+        assert_ne!(NETPLAY_PORT_DEFAULT, FEED_PORT_DEFAULT);
+        assert_eq!(netplay_port_clear(51441, Some(51441)), NETPLAY_PORT_DEFAULT);
+        assert_eq!(netplay_port_clear(41441, Some(41441)), 41442);
+        assert_eq!(netplay_port_clear(51441, None), 51441);
+        assert_eq!(netplay_port_clear(43270, Some(51441)), 43270);
+    }
+
+    /// A long-lived output keeps the running and the previous game; cursors stay absolute, and a consumer whose cursor
+    /// was dropped resumes at the running game's start.
+    #[test]
+    fn log_keeps_two_games_with_absolute_cursors() {
+        let log: Shared = Arc::new(Mutex::new(Log::default()));
+        let mut hub = Hub { log: log.clone(), sizes: [0; 256] };
+        let mut start = vec![0x35, 7, 0x36, 0, 1, 0x3C, 0, 1];
+        start.extend([0x36, 0xAA]);
+        for _ in 0..3 {
+            hub.take(In::Start(start.clone()));
+            hub.take(In::Data(vec![0x3C, 0xBB]));
+            hub.take(In::End(vec![0x3C, 0xCC]));
+        }
+        let l = log.lock().unwrap();
+        // each game: start_game, its events, a frame, the end's events, end_game = 5 messages
+        assert_eq!(l.end(), 15);
+        assert_eq!(l.base, 5, "game 1 dropped when game 3 started");
+        assert!(l.at(5).contains("\"cursor\":5,") && l.at(5).contains("start_game"));
+        assert_eq!(l.resume(0), 15, "between games, a dropped cursor resumes at the end");
+        assert_eq!(l.resume(7), 7);
+        assert_eq!(l.resume(99), 15);
+        drop(l);
+        hub.take(In::Start(start.clone()));
+        let l = log.lock().unwrap();
+        assert_eq!(l.base, 10);
+        assert_eq!(l.resume(3), 15, "in a game, a dropped cursor resumes at its start");
     }
 }

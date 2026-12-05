@@ -512,7 +512,12 @@ impl Exporter {
         }
         // an exporter armed only for desync diagnostics keeps the match when a hard desync was seen, else drops it
         if self.desync_only && !self.desynced {
-            crate::slippi_spectate::end_game(false);
+            if crate::live_out::online_port().is_some() {
+                // the Slippi online feed (live_out.rs) had the game's start and frames: it gets its Game End too
+                let _ = self.encode(&mut m, quit, true);
+            } else {
+                crate::slippi_spectate::end_game(false);
+            }
             return;
         }
         let o = self.encode(&mut m, quit, true);

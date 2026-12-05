@@ -613,6 +613,8 @@ It now hashes contents (`rust/melee_data/src/netid.rs`):
 - The DL->FoD CSS hang itself was fixed in 9e070c9e4 (lbdvd preload waits fire the compaction alarm); no repro since.
 
 ## Slippi spectating (port/slpspectate, 2026-11-22)
+- Online play (2026-12-05): a Slippi online session serves live_out.rs's feed on 127.0.0.1:51441 instead (one feed per run;
+  the netplay default moved to 41441), see notes/slippi-online.md 19.8.
 - Broadcast: while a match is exported as `.slp` (`--slp`, the launcher's `--replay-dir`), melee/src/slippi_spectate.rs serves
   Slippi Dolphin's spectator feed on 127.0.0.1 (settings `slippi_spectator` default on, off under YouGame; `slippi_spectator_port`
   default 51441), as Hero's `slippi_spectate.cpp`: ENet, JSON `connect_request` / `connect_reply` / `start_game` /

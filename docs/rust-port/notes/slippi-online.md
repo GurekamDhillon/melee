@@ -1588,3 +1588,46 @@ changed, so the regression sweep should not be needed. The changes are pacing, s
 `melee_net` time_sync unit tests (10) and the `FixedStep` speed test pass.
 Side note: the window loop's tick clock is 60.00 Hz, while Dolphin's is 59.94. That puts us about one frame per
 1000 ahead of a Dolphin peer, which the old rule paid for with holds and the nudge now absorbs.
+
+### 19.8 The Slippi spectator feed for online play (2026-12-05, slippi-spectate-feed)
+
+**Goal.** A Slippi online game played by the Rust client must be served on the Slippi spectator feed, so the player's
+own Slippi Launcher "Broadcast" picks it up and the melee.rs ladder can record it. The Launcher dials
+`127.0.0.1:Ports.DEFAULT` = 51441 (slippi-launcher `share_gameplay_block.tsx`, `const ip = "127.0.0.1"; const port =
+Ports.DEFAULT`), once, and `broadcast_manager.ts` ends the broadcast when that Dolphin connection drops (no reconnect).
+
+**Design.** The feed is live_out.rs's server (part C), the same hub and messages `play --spectate-port` serves, fed by
+the Slippi exporter (`slp_export`) from the confirmed frames. No second implementation.
+- Where it starts: the online menus' process (`--slippi-menus on`, in-process matches) starts it at its boot, so
+  Broadcast can connect before the first search and stays connected across every game of the session; a Slippi-wire
+  match process (the launcher's Direct, `MELEE_SLIPPI_INPROCESS=0`'s relaunched match) starts it at its start. Each
+  online match makes sure an exporter runs (`ensure_exporter`): the `--slp` one, the desync-capture one (which now also
+  hands the feed its Game End), else one that writes nothing. A long-lived feed keeps the running and the previous game
+  only (cursors stay absolute; a dropped cursor resumes at the running game's start).
+- Port and transport: ENet over **UDP**, bound to **127.0.0.1:51441** by default (`slippi_spectator_port`;
+  `MELEE_SLIPPI_SPECTATE_BIND` changes the address). A busy port is retried for 5 s on the hub's thread, then only
+  logged: the match never fails for the feed.
+- One feed per run: where it serves, `slippi_spectate.rs` (the `--slp` recording's feed, same port by default) does not
+  start; where it does not, `slippi_spectate` behaves as before.
+- The netplay port: the feed is UDP like the netplay link, so a shared number is a real clash (Linux refuses
+  127.0.0.1:P beside 0.0.0.0:P; Windows let them share it only by accident, 19.3). Slippi Dolphin binds netplay at
+  41000 + rand % 10000 and tells matchmaking the port, so any port works. The netplay default is now
+  `live_out::NETPLAY_PORT_DEFAULT` = **41441** (browser.rs, launcher_compat.rs, dblclick.rs). A named netplay port equal
+  to the feed's (e.g. a YouGame `YOUGAME_SLIPPI_UDP_PORT=51441`) moves to 41441 (41442 if the feed is on 41441) with the
+  log line "the netplay port P is the Slippi spectator feed's: netplay moves to Q": in `slippi_css_host::start` (every
+  online-select search) and `launcher_compat` (Direct). The feed stays where the Launcher looks.
+- Agent runs (`live_out::feed_decision`): off in any agent or scripted run (`MELEE_PAD_SCRIPT`, `MELEE_WINDOW_HIDDEN=1`,
+  `MELEE_SLIPPI_MM_URL`, `MELEE_LAUNCHER_TEST`) unless `MELEE_SLIPPI_SPECTATE_PORT=N` asks (`off`/`0` turns it off in
+  any run); off under the YouGame sandbox and with `slippi_spectator=0`. A relaunch drops only `MELEE_PAD_SCRIPT`; every
+  agent online path also has a mock URL or a hidden window, which the child keeps.
+
+**Checks.** Unit tests `live_out::tests::online_feed_is_off_in_agent_runs_unless_asked`,
+`netplay_port_moves_off_the_feed`, `log_keeps_two_games_with_absolute_cursors`.
+`tools/rust-port/slippi/menu_spectate_feed.sh OUT plain|clash` (loopback mock, both peers hidden, `GDWS_LANE=` runs every
+game process through gdws `run_game`): a mock Launcher-side client (`melee slp-spectate`) connects to A's feed before
+the search; it must watch the game to its end and its event stream must equal A's `.slp` raw byte for byte; B (an agent
+run) must serve nothing; `clash` names the feed's port as A's netplay port, which must move. Both PASS on Linux
+(130807 bytes equal; the mock saw A join from 41441 in `clash`).
+
+**Not tested here.** The real Slippi Launcher's Broadcast against our feed (needs the owner's machine, Launcher and
+login). Relaunch mode restarts the feed per process, which ends a running Broadcast (the Launcher does not reconnect).

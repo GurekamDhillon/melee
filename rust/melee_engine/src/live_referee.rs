@@ -518,7 +518,11 @@ pub fn init(gecko: &[u8]) {
     space.layouts.word_record = Some(|r| r == "ItemSpecialAttributes");
     // Item.xC74: a Struct2070 word kept in GC byte order (ftColl_80077464 copies fp->x2070.x2070_int there, item.c reads it
     // back into xD90): its bytes map raw (ftColl_80077464 mismatched with every byte swapped)
-    space.layouts.raw_field = Some(|rec, off| rec == "Item" && off == 0xC74);
+    // Item.xC88 / xDA4_word: raw copies of the attacker's Struct2074_x10 flag word (ftcoll.c `item->xC88 =
+    // fp->x2074.x10.x2084`, it_8027B070 / it_8027B1F4 / it_8027B288 into xDA4_word; ft_80089768 clears its bits through
+    // &xD94 as bytes): GC byte order natively, as the union itself (BYTE_UNIONS). On the u32 mapping retail saw the
+    // flag bytes at +2 / +3 and the stale pad bytes at +0 / +1 (it_8027B0C4: Item+0xda4, notes/referee.md 10.19)
+    space.layouts.raw_field = Some(|rec, off| rec == "Item" && matches!(off, 0xC74 | 0xC88 | 0xDA4));
     // _StaticPlayer.xDB0 (u8[0xE0]): the per-player stats block (pl_8003FAA8, Fighter_procPlayer, fn_8003EE2C) keeps
     // u32 / f32 words natively; mapped as words (retail's counters landed in the other end of each word)
     // (its last word, +0xE8C, is flag bytes: those stay byte for byte)

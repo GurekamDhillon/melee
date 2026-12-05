@@ -1264,8 +1264,8 @@ the Bowser, Pikachu, Peach, Sheik, Yoshi, Mario, Game & Watch and Mewtwo grids w
 | mapping gap (new) | ftCo_8009F480, Ground_801C461C | 996 / 54 | a light gobj's hsd_obj is an HSD_LObj, mapped as a joint for every gobj (the hsd_obj rule in void_pointee); HSD_LObjAnimAll writes land at "HSD_JObj+0x10". Sheik / Zelda jab-family cases on Fountain of Dreams only |
 | benign | ftCo_800D105C | 1,223 / 1,223 | the unnamed padding words (_48, _60, _B0) of _ftPurinAttributes in disagreeing byte order; Jigglypuff is a victim; no code reads them |
 | benign: union aliasing | ftCo_ThrowF_Anim, ftCo_800DD724, ftCo_ThrowHi_Anim | 13 / 13 | Kirby's throws write mv throw_.xC through the fighterthrow view; Rust keeps the value in its own field |
-| open lead (10.17) | it_8027B0C4 | 196 / 185 | Item+0xda4 halfword: retail 0x0000, Rust 0x0008 |
-| open lead (new) | ftCo_800DE2A8 | 8 / 8 | Ice Climbers dash grab: Fighter+0x18e8 (dmg.x18d8's flag byte) retail 0, Rust 1; written in a callee (ftColl_80078710 -> pl_80038144 -> fn_80037F00) that is not hooked separately |
+| open lead (10.17); resolved in 10.19: referee mapping | it_8027B0C4 | 196 / 185 | Item+0xda4 halfword: retail 0x0000, Rust 0x0008 |
+| open lead (new); resolved in 10.19: referee mapping | ftCo_800DE2A8 | 8 / 8 | Ice Climbers dash grab: Fighter+0x18e8 (dmg.x18d8's flag byte) retail 0, Rust 1; written in a callee (ftColl_80078710 -> pl_80038144 -> fn_80037F00) that is not hooked separately |
 
 No engine (gameplay) bug was confirmed: every mismatch the matrix found that was not an artifact was in the referee's
 mapping (fixed above, or the two gaps).
@@ -1290,3 +1290,60 @@ mapping (fixed above, or the two gaps).
   and 734 hooked but never checkable (void returns with no watched record).
 - Items on (the item kinds' 170 new compared came from the fighters' own articles only), and the remaining legal
   stage situations (platforms, Randall, the Stadium transformations by time).
+
+### 10.19 The two open matrix leads: both referee mapping, not engine bugs (2026-12-04, port/refleads)
+
+Both leads of 10.18 trace to one record the referee mapped with the wrong byte order: **Struct2074_x10**, the attack's
+flag bytes (Fighter.x2074.x10: x2084_b0..x2085_b4; the C union of `u32 x2084` and the bitfield bytes). The engine keeps
+the bitfield bytes natively in GC byte order (melee_types `bf_0`, as Struct2070 and Fighter_x2210) and copies the word
+raw (`x2084` into Item.xC88 / Item.xDA4_word, the whole Struct2074 as ft_800898B4_t into dmg.x18d8), but the referee
+mapped the union through its first member, the u32, byte-swapped. So a flag in native byte 0 reached retail in GC byte
+3, and the u32 copies in the Item likewise. The engine's own state is right: every reader goes through the bitfield
+bytes or copies the bytes as they are, so no gameplay or replay is affected (it is stats-only data besides:
+pl_80038144 / fn_80037F00 fill the victim's hit record for the match stats).
+
+**ftCo_800DE2A8 (Ice Climbers dash grab, Fighter+0x18e8).** Rerun: `melee matrix --attacker ics --stage
+fd,bf,dl,ys,fod,ps --moves dash_grab --other-sits stand_lo,shield_hi,ledge_hi` (24 cases, 205 s), then the one case
+`--stage dl --case ics-dl-dash_grab-stand_lo` with `MELEE_REFEREE_FNS=ftCo_800DE2A8 MELEE_REFEREE_TRACE=244` (the
+single case puts the throw on frame 244, the full run on 274). The write is fn_80037F00's struct copy
+`fp->dmg.x18d8 = *ev` (ev = the thrower's &x2074, through ftCo_800DDDE4 -> ftColl_80078710 -> ftColl_8007861C ->
+pl_80038144 -> fn_80037F00):
+
+    rtrace fn_80037F00+0x74 80037F74 Store { s: 0, a: 29, ea: Disp(6376), size: 4 } ... r0 00000001
+    livereferee: ftCo_800DE2A8 frame 244 ... Fighter+0x18e8: retail [0:00 1:00] rust [0:01 1:00]
+
+Retail stored the word 0x00000001 at +0x18e8: the thrower's x2084_b7 (the "this attack already hit" bit fn_80037F00
+sets on the attacker's record, native byte 0 = 0x01) handed to the guest as GC byte 3. The C and the Rust copy the same
+bytes; only the mapping moved them. Only a thrower whose flag byte is non-zero at the release shows it (here the Ice Climbers' record had x2084_b7
+already set by an earlier hit; which one was not traced); a zero byte maps the same either way.
+
+**it_8027B0C4 (Item+0xda4, 196 calls / 185 cases in the grid).** Item.xDA4_word is the u32 copy of x2084 (it_8027B070,
+it_8027B1F4, it_8027B288; item.c copies xC88 into it), and the no-fighter branch clears its bits through
+ft_80089768(&xD94) byte by byte. On the u32 mapping GC bytes 0..1 of the word were the native pad bytes 2..3 (never
+written by the engine: they keep the previous pooled item's bytes), which retail then cleared or overwrote. The
+reproduced case: `ics-dl-dash_grab-ledge_hi` in the full dash_grab run, frame 1474, `Item+0xda4: retail [1:00 0:00]
+rust [1:C8 0:D8]` (stale pool bytes; alone, `--case` does not reproduce it: the pool is fresh). The grid's
+"retail 0x0000, Rust 0x0008" was the same offset with another stale value.
+
+**Fix (referee only).** tools/mex-import/src/remap.rs: `Struct2074_x10` joins BYTE_UNIONS (byte k is native byte k, as
+Fighter_x2210); live_referee.rs: Item.xC88 and Item.xDA4 join `raw_field` (as Item.xC74, the punned Struct2070 word).
+No engine code changed, so no slpcheck was needed.
+
+**Evidence** (same args, before / after the fix; `_build/refleads-matrix/ics-dg` and `ics-dg-after`):
+
+| function | before (compared / mismatch) | after |
+|---|---:|---:|
+| ftCo_800DE2A8 | 6 / 5 | 6 / 0 |
+| it_8027B0C4 | 3 / 1 | 3 / 0 |
+| all functions | 201,403 compared, 578 mismatching calls | 201,403 compared, 572 |
+
+The remaining mismatches of that run are 10.18's classes (callback words at Fighter+0x21a0..0x21ec: ftCo_80093BC0,
+ftCo_800DE7C0, ftCo_800DD724, ftCo_Throw*_Anim, Fighter_ChangeMotionState; Pokemon Stadium's views: fn_801D5074,
+grStadium_801D1EF8), unchanged. A second after-run with many item creations, `--attacker mario --stage ys` (all nine situations, 450
+cases; `_build/refleads-matrix/mario-ys-after`): it_8027B0C4 120 compared, 120 match; the rest are 10.18's
+classes (callback words, ftCo_800D105C's padding words, it_802742F4's pool allocation).
+
+**Goalpost.** The two functions leave the mismatching column: 73 -> 71 mismatching, 4,512 -> 4,514 compared (by the fix;
+goalpost-matrix.tsv is not re-aggregated, the grid's per-attacker reports were deleted with the 10.18 lane). 10.17's
+ftCo_ThrowF_Anim / ftCo_ThrowHi_Anim lead (Fighter+0x18e8, dmg.x18d8.x10 0 vs 1) has the same signature and is
+expected to be this mapping too (the throws reach fn_80037F00 through ftCo_800DD724 -> ftCo_800DE2A8); not rerun.

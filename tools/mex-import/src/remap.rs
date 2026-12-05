@@ -56,7 +56,10 @@ mod gen {
 
 /// Unions of per-owner variables kept as native 32-bit words (see [`Layouts::locate`]).
 /// Unions accessed natively through a GC-byte-order bitfield member (see [`Layouts::locate`]).
-const BYTE_UNIONS: [&str; 1] = ["Fighter_x2210"];
+/// Struct2074_x10 (Fighter.x2074.x10, the attack's flag bytes x2084 / x2085, copied as the u32 `x2084` into
+/// Item.xC88 / xDA4_word and as the ft_800898B4_t record into dmg.x18d8): the engine sets the bits through the
+/// bitfield bytes and copies the word raw, so byte k is native byte k (notes/referee.md 10.19).
+const BYTE_UNIONS: [&str; 2] = ["Fighter_x2210", "Struct2074_x10"];
 /// Native offsets of the first CommandInfo slot (`event_return[0]`) in CommandInfo and in a ColorOverlay (x10_ptr2):
 /// the slots are u32 words from there (lbcommand.rs `er`; see [`Layouts::locate_at`]).
 const CI_SLOT0: usize = core::mem::offset_of!(melee_types::CommandInfo, event_return);

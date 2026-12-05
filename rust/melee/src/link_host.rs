@@ -12,8 +12,11 @@
 //! Links are refused during an online session, a replay, a spectate or a synctest (the pads must not be taken there).
 //!
 //! What each verb does now: a replay (by hash or Slippi game id) or a download relaunches into the replay player with
-//! the link's frames (`browser.rs` relaunch, as the browser's Replays tab); `recap`, `ladder/set` and `spectate` have
-//! no screen yet: they log a TODO and show "not available yet" (after the confirmation, for the Network ones).
+//! the link's frames (`browser.rs` relaunch, as the browser's Replays tab); `recap` and `ladder/set` fetch the
+//! document from melee.rs in the background (ladder_api.rs; a `real-net` build) and show it on a minimal screen of
+//! this file's own (the confirmation's box: a title, the lines, "B / Esc: close"; it owns the pads while up);
+//! `spectate` still has no code -> address lookup: it logs a TODO and shows "not available yet" after the
+//! confirmation.
 use super::{RetailPlay, SysHeap};
 use melee_links::{Link, Range};
 use melee_modhost::ui::cmd::{self as cmd, Batch};
@@ -36,11 +39,25 @@ struct Prompt {
     opened: Instant,
 }
 
-/// A background job: a replay search or a download, then the replay at `range`.
+/// What a background job produced.
+enum Done {
+    /// a replay to play at the job's range
+    Replay(std::path::PathBuf),
+    /// a screen to show: title, lines
+    Screen(String, Vec<String>),
+}
+
+/// A background job: a replay search or a download (then the replay at `range`), or a ladder API fetch (a screen).
 struct Job {
     what: &'static str,
-    rx: std::sync::mpsc::Receiver<Result<std::path::PathBuf, String>>,
+    rx: std::sync::mpsc::Receiver<Result<Done, String>>,
     range: Range,
+}
+
+/// The link screen (a recap, a ladder set): up until B / Escape (or A / Enter).
+struct Screen {
+    title: String,
+    lines: Vec<String>,
 }
 
 #[derive(Default)]
@@ -48,6 +65,7 @@ pub struct Host {
     started: bool,
     prompt: Option<Prompt>,
     job: Option<Job>,
+    screen: Option<Screen>,
     status: Option<(String, u32)>,
     /// pad buttons and keys of the previous tick (edges)
     prev: [u16; 4],
@@ -105,12 +123,30 @@ impl RetailPlay {
             }
             return;
         }
+        if self.links.screen.is_some() {
+            // the screen owns the pads too
+            for f in four.iter_mut() {
+                let err = f.err;
+                *f = PADStatus::zeroed();
+                f.err = err;
+            }
+            if ed & (PAD_BUTTON_A | PAD_BUTTON_B) != 0 || enter || esc {
+                log("screen closed");
+                self.links.screen = None;
+            }
+            return;
+        }
         if let Some(j) = self.links.job.as_ref() {
             match j.rx.try_recv() {
                 Ok(r) => {
                     let j = self.links.job.take().unwrap();
                     match r {
-                        Ok(path) => {
+                        Ok(Done::Screen(title, lines)) => {
+                            log(&format!("{}: done, screen \"{title}\" ({} lines)", j.what, lines.len()));
+                            self.links.status = None;
+                            self.links.screen = Some(Screen { title, lines });
+                        }
+                        Ok(Done::Replay(path)) => {
                             log(&format!("{}: done, playing the replay", j.what));
                             let extra = crate::links::replay_extra(&path, &j.range);
                             self.relaunch(&extra, None, false, "a melee:// replay");
@@ -154,6 +190,26 @@ impl RetailPlay {
         self.ui_status(1, text);
     }
 
+    /// Fetch a ladder API document in the background; the job shows it as a screen.
+    fn link_fetch(&mut self, what: &'static str, path: String, fallback: String, loading: &str) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        log(&format!("{what}: GET {}{path}", crate::ladder_api::HOST));
+        let spawned = std::thread::Builder::new().name("melee-links-api".into()).spawn(move || {
+            let r = crate::ladder_api::get(&path).map(|j| {
+                let (t, l) = crate::ladder_api::lines(&j, &fallback);
+                Done::Screen(t, l)
+            });
+            let _ = tx.send(r);
+        });
+        match spawned {
+            Ok(_) => {
+                self.links.job = Some(Job { what, rx, range: Range::default() });
+                self.links.status = Some((loading.to_string(), STATUS_TICKS * 10));
+            }
+            Err(e) => self.link_status(&format!("{what}: {e}")),
+        }
+    }
+
     /// Act on a link (a View link at once, the others after a yes).
     fn link_act(&mut self, link: Link) {
         match link {
@@ -161,7 +217,7 @@ impl RetailPlay {
                 let (tx, rx) = std::sync::mpsc::channel();
                 let dirs = crate::links::replay_dirs();
                 let spawned = std::thread::Builder::new().name("melee-links-find".into()).spawn(move || {
-                    let _ = tx.send(crate::links::find_replay(&sel, &dirs));
+                    let _ = tx.send(crate::links::find_replay(&sel, &dirs).map(Done::Replay));
                 });
                 match spawned {
                     Ok(_) => {
@@ -176,7 +232,7 @@ impl RetailPlay {
                 let dir = crate::links::replay_dirs().into_iter().next().unwrap_or_else(|| "Replays".into());
                 let host = url.host().to_string();
                 let spawned = std::thread::Builder::new().name("melee-links-dl".into()).spawn(move || {
-                    let _ = tx.send(crate::links::download(&url, sha256, &dir));
+                    let _ = tx.send(crate::links::download(&url, sha256, &dir).map(Done::Replay));
                 });
                 match spawned {
                     Ok(_) => {
@@ -186,15 +242,15 @@ impl RetailPlay {
                     Err(e) => self.link_status(&format!("download: {e}")),
                 }
             }
-            // TODO(melee-links): a recap screen (the share id's recap from melee.rs) does not exist yet
             Link::Recap(id) => {
-                log(&format!("TODO recap/{}: no recap screen yet", id.as_str()));
-                self.link_status("Recaps are not available in this build yet.");
+                let path = crate::ladder_api::recap_path(&id);
+                let fallback = format!("Recap {}", id.as_str());
+                self.link_fetch("recap fetch", path, fallback, "Loading the recap from melee.rs...");
             }
-            // TODO(melee-links): the ladder's match screen for an mrs: set does not exist yet
             Link::LadderSet(s) => {
-                log(&format!("TODO ladder/set/{}: no ladder match screen yet", s.link_form()));
-                self.link_status("The ladder match screen is not available in this build yet.");
+                let path = crate::ladder_api::set_path(&s);
+                let fallback = format!("Ladder set {}", s.link_form());
+                self.link_fetch("ladder set fetch", path, fallback, "Loading the set from melee.rs...");
             }
             // TODO(melee-links): spectating by connect code needs a Slippi spectate lookup by code (slippi_spectate.rs
             // takes an address); none exists yet
@@ -211,6 +267,13 @@ impl Host {
     pub(super) fn draw(&mut self, r: &mut melee_gx::render::Renderer, ui_set: bool) {
         let _h = SysHeap::enter();
         let lines: Vec<(String, i32, u32)> = match (&self.prompt, &self.status) {
+            (None, _) if self.screen.is_some() => {
+                let sc = self.screen.as_ref().unwrap();
+                let mut v = vec![(sc.title.clone(), 3, 0xFFFF_FFFF)];
+                v.extend(sc.lines.iter().map(|l| (l.clone(), 0, 0xE0E0_E0FF)));
+                v.push(("B / Esc: close".into(), 0, 0xFFD0_60FF));
+                v
+            }
             (Some(p), _) => {
                 let why = match p.link.safety() {
                     melee_links::Safety::Network => "This connects to other players or an online service.".to_string(),

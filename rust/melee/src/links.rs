@@ -230,18 +230,39 @@ pub fn sha256(d: &[u8]) -> Sha256 {
     Sha256(o)
 }
 
+/// A replay file's link hash (the `.slp` bytes'; an `.slpz` hashed as the `.slp` it holds).
+pub fn replay_hash(p: &Path) -> Option<Sha256> {
+    slp_bytes(p).map(|d| sha256(&d))
+}
+
+#[cfg(test)]
+pub fn replay_files_for_bench(dirs: &[PathBuf]) -> Vec<PathBuf> {
+    replay_files(dirs)
+}
+
 /// Find the replay a View link names in `dirs`.
 pub fn find_replay(sel: &ReplaySel, dirs: &[PathBuf]) -> Result<PathBuf, String> {
+    find_replay_in(sel, dirs, &crate::replay_index::path())
+}
+
+/// [`find_replay`] with the hash index at `index`.
+pub fn find_replay_in(sel: &ReplaySel, dirs: &[PathBuf], index: &Path) -> Result<PathBuf, String> {
     let t = std::time::Instant::now();
     let files = replay_files(dirs);
     let n = files.len();
+    let mut how = String::new();
     let hit = match sel {
-        ReplaySel::Sha256(h) => files.into_iter().find(|p| slp_bytes(p).is_some_and(|d| sha256(&d) == *h)),
+        ReplaySel::Sha256(h) => {
+            // the hash index (replay_index.rs): only new or changed files are read
+            let (hit, st) = crate::replay_index::find(h, &files, index, replay_hash);
+            how = format!(" (index: {} cached, {} hashed, {} pruned)", st.cached, st.hashed, st.pruned);
+            hit
+        }
         ReplaySel::Game(g) => files.into_iter().find(|p| {
             slp_bytes(p).and_then(|d| melee_data::slp::parse(&d, false).ok()).and_then(|s| s.match_id).is_some_and(|(m, game, tb)| m == g.session() && game == g.game && tb == g.tb)
         }),
     };
-    log(&format!("searched {n} replays in {} folder(s) in {} ms: {}", dirs.len(), t.elapsed().as_millis(), if hit.is_some() { "found" } else { "not found" }));
+    log(&format!("searched {n} replays in {} folder(s) in {} ms{how}: {}", dirs.len(), t.elapsed().as_millis(), if hit.is_some() { "found" } else { "not found" }));
     hit.ok_or_else(|| match sel {
         ReplaySel::Sha256(h) => format!("Replay {} is not in your replay folders.", &h.hex()[..12]),
         ReplaySel::Game(g) => format!("Slippi game {} game {} is not in your replay folders.", g.session(), g.game),
@@ -375,29 +396,66 @@ pub fn accept(line: &str, rl: &mut melee_links::RateLimit) -> String {
 // ---------------------------------------------------------------------------------------------------------------
 // registration
 
+/// Whether this game handles melee:// links (the settings row's state).
+pub fn registered() -> bool {
+    #[cfg(windows)]
+    {
+        melee_links::register::is_registered_windows()
+    }
+    #[cfg(not(windows))]
+    {
+        match (melee_links::register::data_home(), melee_links::register::config_home()) {
+            (Some(d), Some(c)) => melee_links::register::is_registered_linux(&d, &c),
+            _ => false,
+        }
+    }
+}
+
+/// Register (`on`) or unregister melee:// for this executable: `--register-links` / `--unregister-links` and the
+/// settings row "Handle melee:// links". Returns what was done, line by line.
+pub fn set_registered(on: bool) -> Result<Vec<String>, String> {
+    #[cfg(windows)]
+    {
+        if on {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            melee_links::register::register_windows(&exe)
+        } else {
+            melee_links::register::unregister_windows()
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let data = melee_links::register::data_home().ok_or("no XDG_DATA_HOME or HOME")?;
+        let config = melee_links::register::config_home().ok_or("no XDG_CONFIG_HOME or HOME")?;
+        if on {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            melee_links::register::register_linux(&exe, &data, &config, true)
+        } else {
+            melee_links::register::unregister_linux(&data, &config)
+        }
+    }
+}
+
+/// The settings row "Handle melee:// links" turned `on` / off: (un)register, and return the row's state afterwards
+/// and its note.
+pub fn apply_handler_row(on: bool) -> (bool, String) {
+    match set_registered(on) {
+        Ok(notes) => {
+            for n in &notes {
+                log(n);
+            }
+            log(&format!("settings: melee:// links {}", if on { "registered" } else { "unregistered" }));
+            (on, if on { "melee:// links open in this game".into() } else { "melee:// links are not handled".into() })
+        }
+        Err(e) => {
+            log(&format!("settings: melee:// registration failed: {e}"));
+            (registered(), format!("failed: {e}"))
+        }
+    }
+}
+
 fn register(on: bool) -> ExitCode {
-    let r: Result<Vec<String>, String> = (|| {
-        #[cfg(windows)]
-        {
-            if on {
-                let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-                melee_links::register::register_windows(&exe)
-            } else {
-                melee_links::register::unregister_windows()
-            }
-        }
-        #[cfg(not(windows))]
-        {
-            let data = melee_links::register::data_home().ok_or("no XDG_DATA_HOME or HOME")?;
-            let config = melee_links::register::config_home().ok_or("no XDG_CONFIG_HOME or HOME")?;
-            if on {
-                let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-                melee_links::register::register_linux(&exe, &data, &config, true)
-            } else {
-                melee_links::register::unregister_linux(&data, &config)
-            }
-        }
-    })();
+    let r = set_registered(on);
     match r {
         Ok(notes) => {
             for n in notes {
@@ -506,9 +564,13 @@ mod tests {
         std::fs::write(dir.join("one.slp"), &a).unwrap();
         std::fs::write(dir.join("2026-11").join("Game_two.SLP"), &b).unwrap();
         std::fs::write(dir.join("notes.txt"), &b).unwrap();
-        let found = find_replay(&ReplaySel::Sha256(sha256(&b)), &[dir.clone()]).unwrap();
+        let ix = dir.join("index").join("replay_index.tsv");
+        let found = find_replay_in(&ReplaySel::Sha256(sha256(&b)), &[dir.clone()], &ix).unwrap();
         assert_eq!(found, dir.join("2026-11").join("Game_two.SLP"));
-        assert!(find_replay(&ReplaySel::Sha256(sha256(b"nothing")), &[dir.clone()]).is_err());
+        assert!(find_replay_in(&ReplaySel::Sha256(sha256(b"nothing")), &[dir.clone()], &ix).is_err());
+        // the index now holds both replays: the warm search answers from it
+        assert_eq!(crate::replay_index::Index::load(&ix).len(), 2);
+        assert_eq!(find_replay_in(&ReplaySel::Sha256(sha256(&a)), &[dir.clone()], &ix).unwrap(), dir.join("one.slp"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

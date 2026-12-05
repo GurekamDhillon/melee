@@ -197,6 +197,16 @@ impl Overlay {
     }
 }
 
+/// "Handle melee:// links": the OS registration itself is the state (links.rs `registered`), not settings.cfg; a change
+/// runs `--register-links` / `--unregister-links`'s code (the caller applies the live change `link_handler`).
+fn link_handler_row() -> Row {
+    let on = crate::links::registered();
+    Row { key: LINK_HANDLER.into(), label: "Handle melee:// links".into(), kind: Kind::Toggle, value: on as i32, live: true, help: "Opt-in: melee:// links from a browser open in this game.".into(), note: String::new() }
+}
+
+/// The settings row key of "Handle melee:// links" (never written to settings.cfg).
+pub const LINK_HANDLER: &str = "link_handler";
+
 fn toggle(key: &str, label: &str, dflt: bool, live: bool, help: &str) -> Row {
     let v = cfg_val(key).map_or(dflt, |v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "yes" | "true"));
     Row { key: key.into(), label: label.into(), kind: Kind::Toggle, value: v as i32, live, help: help.into(), note: String::new() }
@@ -292,6 +302,7 @@ impl Overlay {
             toggle("skip_intro", "Skip intro movie", false, false, "Boot straight to the title."),
             choice("input_delay", "Offline input delay", &[("0", "0"), ("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5"), ("6", "6"), ("7", "7"), ("8", "8")], "0", false, "Frames, offline matches only: practise netplay's delay."),
             toggle("early_inputs", "Netplay early inputs", true, false, "Send stick and button changes before the frame they are for."),
+            link_handler_row(),
         ];
         let mut custom = vec![
             choice("ui_theme", "Appearance", &[("Instrument", "0"), ("Arcade", "1"), ("Brutalist", "2"), ("Neon", "3")], "0", true, "This overlay's style (gd-ui-v1 themes)."),
@@ -436,7 +447,7 @@ impl Overlay {
         let (key, value, live) = (r.key.clone(), r.stored(), r.live);
         let env = format!("MELEE_{}", key.to_ascii_uppercase());
         let env_set = std::env::var_os(&env).is_some_and(|v| !v.is_empty());
-        if self.save && key != "volume" {
+        if self.save && key != "volume" && key != LINK_HANDLER {
             let mut s = melee_data::settings::Settings::new(melee_data::settings::default_path());
             s.set_str(&key, &value);
         }
@@ -845,5 +856,30 @@ mod tests {
         press(&mut o, 0);
         press(&mut o, PAD_BUTTON_A);
         assert_eq!(o.take_changes(), vec![Change { key: "action:quit".into(), value: "1".into(), live: true }]);
+    }
+
+    #[test]
+    fn link_handler_row_on_the_game_page() {
+        let mut o = Overlay::new(40);
+        o.save = false;
+        assert!(o.select_page("GAME"));
+        let i = o.rows().iter().position(|r| r.key == LINK_HANDLER).expect("the GAME page has the row");
+        assert_eq!(o.rows()[i].label, "Handle melee:// links");
+        o.open = true;
+        o.row = i;
+        let before = o.rows()[i].value;
+        // A toggles it: a live change, never a settings.cfg key (the OS registration is the state)
+        let idle = [PADStatus::zeroed(); 4];
+        for b in [PAD_BUTTON_A, 0] {
+            let mut l = idle;
+            l[0] = pad(b);
+            let mut four = l;
+            o.input(&l, &mut four, true, false, &[]);
+        }
+        let want = if before == 0 { "1" } else { "0" };
+        assert_eq!(o.take_changes(), vec![Change { key: LINK_HANDLER.into(), value: want.into(), live: true }]);
+        // the caller reverts it when the registration failed
+        o.set_value(LINK_HANDLER, before != 0);
+        assert_eq!(o.rows()[i].value, before);
     }
 }

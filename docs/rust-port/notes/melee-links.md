@@ -40,9 +40,9 @@ melee://v1/<verb>[/<path>][?<params>]
 | `replay?sha256=H[&start&end]` | View | finds the file in the replay folders, plays it seeked to `start` and paused at `end` (`--replay-seek mS --replay-end E`) |
 | `replay?session=&game=&tb=[...]` | View | the same, found by the Slippi match id |
 | `replay?url=https://...[&sha256=H][...]` | Download | melee.rs (and subdomains, default port) is trusted; any other host asks first. Fetches over HTTPS (no redirects, 32 MB cap, must be a Slippi replay), a hash mismatch aborts and saves nothing; saved as `<replay folder>/links/<sha256>.slp`, then played. Needs a `real-net` build (TLS); without it nothing is resolved or contacted |
-| `ladder/set/mrs:<id>` | Network | stub: confirmation, then a log line `TODO ladder/set/...` and "not available in this build yet" (no ladder match screen exists) |
-| `recap/<share_id>` | View | stub: log `TODO recap/...` (no recap screen exists) |
-| `spectate?code=ABCD-123` | Network | stub: confirmation, then `TODO spectate ...` (spectating needs an address; no lookup by connect code exists) |
+| `ladder/set/mrs:<id>` | Network | confirmation, then `GET https://melee.rs/ladder/api/sets/<id>` and the set's screen (see "Ladder screens"; the endpoint name is a guess) |
+| `recap/<share_id>` | View | `GET https://melee.rs/ladder/api/recaps/<share_id>` and the recap's screen (see "Ladder screens") |
+| `spectate?code=ABCD-123` | Network | **still a stub**: confirmation, then `TODO spectate ...` and "not available in this build yet". Spectating (`melee spectate TARGET`, slippi_spectate.rs) needs an address; there is no connect code -> address lookup (Slippi's or the ladder's) in the game to call |
 
 The download URL is `https://host[:port]/path` only: no user info, no query, no fragment (a signed URL is a secret), a
 DNS name with a dot (no IP literal, no `localhost`), no `.`/`..` path segment. The fetch refuses a name that resolves
@@ -78,7 +78,42 @@ Without play options a link starts the game as a double-click does (dblclick.rs)
 
 Replay folders: `slp_dir` (`MELEE_SLP_DIR` / settings.cfg, default `Replays`) plus `link_replay_dirs`
 (`MELEE_LINK_REPLAY_DIRS` / settings.cfg, `;`-separated); 4 levels deep, `.slp` / `.slpz`, newest first, at most
-200,000 files; symlinked folders are not followed. There is no hash index yet: a search reads the files.
+200,000 files; symlinked folders are not followed. A `sha256=` search goes through the hash index below; a
+`session=` search still reads the files.
+
+## Ladder screens
+
+There was no ladder client in the game (no `/ladder/api` code on any branch), so `rust/melee/src/ladder_api.rs` is the
+smallest one, built from the replay download's pieces: `melee_net::https::connect` (TLS, public addresses only; a
+`real-net` build, else "needs a build with the `real-net` feature" and nothing is contacted), one HTTP/1.0 GET
+(`Accept: application/json`, no redirects, status 200 only, 404 = "Not found on melee.rs."), at most 256 KB, nesting at
+most 32 (checked before the recursive `slippi_mm::Json` parser runs), 15 s timeouts. The fetch runs on a background
+thread (the link job, as the replay search); the status line says "Loading ... from melee.rs...".
+
+The screen is link_host.rs's own (the confirmation's box on the MODAL layer, no new UI system): the title (`title` or
+`name`, else "Recap <id>" / "Ladder set mrs:<id>"), then the document's other fields in order (`Key: value`; a list of
+objects as one line per item; at most 14 lines of 70 characters, control characters removed), and "B / Esc: close".
+The API schema is not pinned here, so the screen shows what the JSON holds rather than a designed layout: a real
+ladder match screen (players, games, report buttons) is still to do once the API is fixed. The set endpoint
+`/ladder/api/sets/<id>` is this client's assumption (the recap endpoint is the one given); the desktop should
+confirm it against the ladder server.
+
+Tests: `MELEE_LADDER_API_LOOPBACK=<port>` sends the request as plain HTTP to 127.0.0.1:<port> (never another host);
+the unit tests use loopback mock servers only.
+
+## Replay hash index
+
+`rust/melee/src/replay_index.rs`: an incremental SHA-256 cache for `replay?sha256=` (and `melee replay --sha256`).
+
+- File: `<exe dir>/melee_data/links/replay_index.tsv` (`MELEE_REPLAY_INDEX` overrides): a header
+  `melee-replay-index v1`, then `<sha256>\t<size>\t<mtime ns>\t<path>` per replay.
+- An entry counts only while the file's (path, size, mtime) match. A search first answers from every matching entry;
+  only new or changed files are read and hashed (newest first, until the match). Entries of files no longer in the
+  folders are pruned. The index is written back (temp file + rename) when anything changed.
+- Untrusted input: read with a 64 MB cap (larger: ignored and rebuilt), lines capped at 4096 bytes (a longer one is
+  skipped), at most 200,000 entries; a bad line is dropped (that file is hashed again), a missing header or an empty
+  file rebuilds it. A broken or unwritable index is never an error, only a cold search. Paths with a tab or newline,
+  or not UTF-8, are not stored.
 
 ## Single instance
 
@@ -87,7 +122,10 @@ If a copy is running (`melee play`, the retail flow, not headless), a second cop
 - Linux: a Unix socket `$XDG_RUNTIME_DIR/melee-links.sock`, mode 0600 (no `XDG_RUNTIME_DIR`: no forwarding). A stale
   socket is replaced (only when it is a socket). A copy that finds another listening retries every 2 s.
 - Windows: a named pipe `\\.\pipe\melee-links-<user>`, one instance (`FILE_FLAG_FIRST_PIPE_INSTANCE`), remote clients
-  rejected. Written, not yet built or run (no Windows target on the laptop): the desktop tests it.
+  rejected. Overlapped I/O (`FILE_FLAG_OVERLAPPED`, one manual-reset event): each connection gets 2 s in all to send
+  its line and take the answer; a wait that runs out cancels the read (`CancelIoEx`, then waits for the cancellation),
+  disconnects that client and serves the next, so a silent client cannot hold the pipe. Written, not yet built or run
+  (no Windows target on the laptop): the desktop tests it.
 - `MELEE_LINK_IPC` overrides the endpoint (tests).
 - One line each way: the link, then `ok <verb>` or the refusal. The running copy parses the link again.
 
@@ -99,7 +137,10 @@ If a copy is running (`melee play`, the retail flow, not headless), a second cop
   only when it names this file). Tested with `XDG_DATA_HOME` / `XDG_CONFIG_HOME` in a temp folder.
 - Windows: `HKCU\Software\Classes\melee` (`URL Protocol`, `DefaultIcon`, `shell\open\command` = `"<exe>" --link "%1"`);
   unregister deletes the key. Written, not yet built or run.
-- There is no settings-overlay row for it yet (TODO: "Handle melee:// links" on the GAME page calling the same code).
+- Settings: "Handle melee:// links" (ON / OFF) on the GAME page of the settings overlay (and the launcher's settings
+  window). Its state is the registration itself (Linux: the .desktop file and the mimeapps.list default; Windows: the
+  HKCU key), never a settings.cfg key. Changing it runs the same code as `--register-links` / `--unregister-links`
+  (`links::set_registered`); a failure puts the row back and shows the error as its note.
 
 ## Tests
 
@@ -107,6 +148,10 @@ If a copy is running (`melee play`, the retail flow, not headless), a second cop
   the rate limit, registration in a temp home, the socket (mode, stale socket, over-long request), two processes (the
   test binary re-runs itself as the second copy), and a bounded fuzz run (`MELEE_LINKS_FUZZ_ITERS`, default 100,000;
   `MELEE_LINKS_FUZZ_SEED`): no panic, and every accepted link keeps its invariants and round-trips through `to_uri`.
+- `cargo test -p melee links ladder_api replay_index settings_overlay`: the ladder fetch and screen lines against a
+  loopback mock (path, 404, redirect, not JSON, too big, too deep, capped lines), the hash index (incremental,
+  changed / new / deleted files, corrupt and hostile index files, the caps), the settings row. The index bench:
+  `MELEE_INDEX_BENCH_DIR=<folder> cargo test -p melee --release bench -- --ignored --nocapture`.
 - `cargo test -p melee links`: the download against a loopback HTTP server (hash match, mismatch aborts, redirect,
   short body, not a replay), the replay search, the relaunch arguments, the listener's accept.
 - In the game: `tools/rust-port/links/ipc_check.sh` (a headless running copy, links forwarded to it, the log).

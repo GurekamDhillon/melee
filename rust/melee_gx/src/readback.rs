@@ -117,10 +117,19 @@ impl Ring {
         self.reclaim();
         if self.free.is_empty() {
             self.full_waits += 1;
-            // the leases are with the caller's workers: they come back as those finish
+            // Leases come back as the caller's workers finish them. Buffers still in flight only finish mapping when the
+            // device is polled: with every buffer in flight and no poll here, the map callbacks never ran and this loop
+            // waited forever (the clip encoder's hang, 2026-12-05). Callers should make room first ([`Ring::make_room`]);
+            // this only keeps the device polled so a full ring cannot deadlock.
             while self.free.is_empty() {
+                if !self.flight.is_empty() {
+                    let _ = device.poll(wgpu::PollType::Poll);
+                }
                 std::thread::sleep(std::time::Duration::from_micros(200));
                 self.reclaim();
+                if self.free.is_empty() && !self.flight.is_empty() {
+                    return Err("readback ring full: every buffer is in flight (call make_room before submit)".into());
+                }
             }
         }
         let i = self.free.pop().expect("a free slot");
@@ -163,6 +172,32 @@ impl Ring {
             out.extend(self.take_oldest(device)?);
         }
         Ok(out)
+    }
+
+    /// Whether a buffer is free for the next [`Ring::submit`].
+    pub fn has_room(&mut self) -> bool {
+        self.reclaim();
+        !self.free.is_empty()
+    }
+
+    /// Before a submit: until a buffer is free, hand back finished readbacks (waiting on the GPU for the oldest one in
+    /// flight) through `deliver`, which passes them on (its leases come back as they are written). `deliver` must not
+    /// hold the frames itself. Leased-out buffers are waited for (they come back as the workers finish).
+    pub fn make_room(&mut self, device: &wgpu::Device, deliver: &mut dyn FnMut(Vec<Captured>) -> Result<(), String>) -> Result<(), String> {
+        let mut counted = false;
+        while !self.has_room() {
+            if !counted {
+                self.full_waits += 1;
+                counted = true;
+            }
+            if self.flight.is_empty() {
+                std::thread::sleep(std::time::Duration::from_micros(200));
+                continue;
+            }
+            let c = self.take_oldest(device)?;
+            deliver(c.into_iter().collect())?;
+        }
+        Ok(())
     }
 
     fn take_oldest(&mut self, device: &wgpu::Device) -> Result<Option<Captured>, String> {

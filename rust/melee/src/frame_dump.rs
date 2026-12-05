@@ -403,6 +403,21 @@ impl Dump {
             return Ok(());
         }
         let t0 = Instant::now();
+        // a buffer free before the submit: finished readbacks go to the workers now, waiting on the GPU for the oldest
+        // if every buffer is in flight (a full ring that is never polled never drains)
+        {
+            let Some(tx) = self.tx.as_ref() else { return Err("no workers".into()) };
+            let (sent, qw) = (&mut self.sent, &mut self.queue_wait);
+            self.ring.make_room(&r.device, &mut |v| {
+                for c in v {
+                    let t = Instant::now();
+                    tx.send(c).map_err(|_| "the workers stopped".to_string())?;
+                    *sent += 1;
+                    qw.push(t.elapsed());
+                }
+                Ok(())
+            })?;
+        }
         let done = match src {
             Some((t, w, h)) => self.ring.submit(&r.device, &r.queue, t, w, h, n)?,
             None => r.readback_submit(&mut self.ring, n)?,

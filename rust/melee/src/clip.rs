@@ -32,6 +32,8 @@ const USAGE: &str = "usage: melee clip --iso DISC.iso --replay FILE.slp (--auto 
 /// Exit codes: nothing clip-worthy (`--auto`), and a replay that does not play back exactly.
 pub const EXIT_NOTHING: u8 = 3;
 pub const EXIT_DESYNC: u8 = 4;
+/// The encoder accepted no frame for WATCHDOG_S seconds (the watchdog stopped the run).
+pub const EXIT_STALL: i32 = 5;
 
 /// Frames drawn (not captured) before a clip, so the EFB copies and the widening's previous frame exist.
 const WARM: i32 = 10;
@@ -221,6 +223,65 @@ struct Active {
     a0: usize,
     t0: Instant,
     frames: u32,
+}
+
+/// Seconds a clip being encoded may go without accepting a frame before the run is stopped.
+const WATCHDOG_S: u64 = 10;
+
+/// The encoder watchdog's view of the game thread (see `clip`): the clip being encoded, its frames, the last progress.
+#[derive(Default)]
+struct Watch {
+    active: std::sync::atomic::AtomicBool,
+    clip: std::sync::atomic::AtomicU32,
+    frame: std::sync::atomic::AtomicU32,
+    pid: std::sync::atomic::AtomicU32,
+    /// ms since `epoch` at the last accepted frame
+    last_ms: std::sync::atomic::AtomicU64,
+    epoch: std::sync::OnceLock<Instant>,
+}
+
+impl Watch {
+    fn now_ms(&self) -> u64 {
+        self.epoch.get_or_init(Instant::now).elapsed().as_millis() as u64
+    }
+    fn start(&self, clip: u32) {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.clip.store(clip, Relaxed);
+        self.frame.store(0, Relaxed);
+        self.last_ms.store(self.now_ms(), Relaxed);
+        self.active.store(true, Relaxed);
+    }
+    fn progress(&self, frames: u32) {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.frame.store(frames, Relaxed);
+        self.last_ms.store(self.now_ms(), Relaxed);
+    }
+    fn stop(&self) {
+        self.active.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+    /// The watchdog thread: a stall stops the encoder and the whole run, and removes the half-made files.
+    fn run(&self, parts: Vec<String>) {
+        use std::sync::atomic::Ordering::Relaxed;
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            if !self.active.load(Relaxed) || self.now_ms().saturating_sub(self.last_ms.load(Relaxed)) < WATCHDOG_S * 1000 {
+                continue;
+            }
+            println!("encoder stalled at clip {} frame {} (no frame accepted for {WATCHDOG_S} s); stopping, no clip written", self.clip.load(Relaxed), self.frame.load(Relaxed));
+            let pid = self.pid.load(Relaxed);
+            if pid != 0 {
+                #[cfg(windows)]
+                let _ = Command::new("taskkill").args(["/F", "/T", "/PID", &pid.to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+                #[cfg(not(windows))]
+                let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            for p in &parts {
+                let _ = std::fs::remove_file(p);
+            }
+            std::process::exit(EXIT_STALL);
+        }
+    }
 }
 
 /// A finished clip's video (audio muxed later, once the whole replay checked out).
@@ -453,7 +514,21 @@ pub fn clip(args: &[String]) -> ExitCode {
         use std::io::Write;
         let _ = w.write_all(crate::slp_play::CSV_HEADER.as_bytes());
     }
-    let tmp = |j: &Job, ext: &str| format!("{}.tmp.{ext}", j.out);
+    // half-made files live in <out dir>\.partial\ with a `.part` extension (no player opens them as video); a clip moves
+    // into the output folder only once the whole game verified and its mux finished
+    let tmp = |j: &Job, ext: &str| {
+        let o = std::path::Path::new(&j.out);
+        let dir = o.parent().map_or_else(|| std::path::PathBuf::from(".partial"), |d| d.join(".partial"));
+        let _ = std::fs::create_dir_all(&dir);
+        dir.join(format!("{}.{ext}.part", o.file_name().map_or("clip".into(), |n| n.to_string_lossy()))).to_string_lossy().to_string()
+    };
+    // the watchdog: a clip being encoded that accepts no frame for WATCHDOG_S stops the run (it never hangs silently)
+    let watch = std::sync::Arc::new(Watch::default());
+    {
+        let w = watch.clone();
+        let parts: Vec<String> = jobs.iter().flat_map(|j| [tmp(j, "mp4"), tmp(j, "wav"), tmp(j, "mux")]).collect();
+        let _ = std::thread::Builder::new().name("clip watchdog".into()).spawn(move || w.run(parts));
+    }
     let mut active: Option<Active> = None;
     let mut done: Vec<Encoded> = Vec::new();
     let mut next = 0usize;
@@ -536,6 +611,7 @@ pub fn clip(args: &[String]) -> ExitCode {
                 None => a.extend(["-cq", "19", "-b:v", "0"].iter().map(|s| s.to_string())),
             }
             a.extend(["-an".into(), "-f".into(), "mp4".into(), tmp(j, "mp4")]);
+            watch.start(next as u32 + 1);
             let mut c = match Command::new(&ff).args(&a).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn() {
                 Ok(c) => c,
                 Err(er) => {
@@ -551,6 +627,7 @@ pub fn clip(args: &[String]) -> ExitCode {
                 s
             });
             log(&format!("encoding {} ({}x{} from EFB {}x{}) with {enc}", j.note, size.0, size.1, r.width, r.height));
+            watch.pid.store(c.id(), std::sync::atomic::Ordering::Relaxed);
             active = Some(Active { job: next, child: c, stderr: rd, dump: crate::frame_dump::Dump::pipe(Box::new(stdin), size.0, size.1), a0: a_before, t0: Instant::now(), frames: 0 });
             next += 1;
         }
@@ -565,7 +642,9 @@ pub fn clip(args: &[String]) -> ExitCode {
                 break;
             }
             act.frames += 1;
+            watch.progress(act.frames);
             if fr >= jobs[act.job].to {
+                watch.stop();
                 let mut act = active.take().unwrap();
                 let fin = act.dump.finish_r(Some(&r));
                 let stages = act.dump.stages.clone();
@@ -588,6 +667,7 @@ pub fn clip(args: &[String]) -> ExitCode {
                     }
                 }
                 done.push(Encoded { job: act.job, frames: act.frames, a0: act.a0, a1: a_after, secs: act.t0.elapsed().as_secs_f64(), stages });
+                println!("{} of {} clips encoded ({}){}", done.len(), jobs.len(), jobs[act.job].note, if done.len() == jobs.len() { "; checking the rest of the game" } else { "" });
             }
         }
         if !alive {
@@ -608,8 +688,10 @@ pub fn clip(args: &[String]) -> ExitCode {
         for j in jobs {
             let _ = std::fs::remove_file(tmp(j, "mp4"));
             let _ = std::fs::remove_file(tmp(j, "wav"));
+            let _ = std::fs::remove_file(tmp(j, "mux"));
         }
     };
+    watch.stop();
     if let Some(mut act) = active.take() {
         let _ = act.dump.finish_r(Some(&r));
         drop(act.dump);
@@ -636,19 +718,23 @@ pub fn clip(args: &[String]) -> ExitCode {
     for d in &done {
         let j = &jobs[d.job];
         let (s0, s1) = (d.a0 & !1, d.a1.min(cap.len()) & !1);
-        let mut mux: Vec<String> = ["-hide_banner", "-loglevel", "error", "-y", "-i"].iter().map(|s| s.to_string()).collect();
-        mux.push(tmp(j, "mp4"));
+        let mut mux: Vec<String> = ["-hide_banner", "-loglevel", "error", "-y"].iter().map(|s| s.to_string()).collect();
+        mux.extend(["-f".into(), "mp4".into(), "-i".into(), tmp(j, "mp4")]);
         if s1 > s0 {
             if let Err(er) = crate::write_wav(&tmp(j, "wav"), &cap[s0..s1]) {
                 cleanup(&jobs);
                 return fail(format!("{}: {er}", tmp(j, "wav")));
             }
-            mux.extend(["-i".into(), tmp(j, "wav"), "-map".into(), "0:v:0".into(), "-map".into(), "1:a:0".into(), "-c:a".into(), "aac".into(), "-b:a".into(), "192k".into(), "-ar".into(), "48000".into()]);
+            mux.extend(["-f".into(), "wav".into(), "-i".into(), tmp(j, "wav"), "-map".into(), "0:v:0".into(), "-map".into(), "1:a:0".into(), "-c:a".into(), "aac".into(), "-b:a".into(), "192k".into(), "-ar".into(), "48000".into()]);
         } else {
             log("WARNING: no audio was captured for the clip; it is silent");
         }
-        mux.extend(["-c:v".into(), "copy".into(), "-movflags".into(), "+faststart".into(), j.out.clone()]);
-        let res = ffmpeg_run(&ff, &mux);
+        mux.extend(["-c:v".into(), "copy".into(), "-movflags".into(), "+faststart".into(), "-f".into(), "mp4".into(), tmp(j, "mux")]);
+        // the finished clip moves into the output folder in one rename (a player never sees it half-written)
+        let res = ffmpeg_run(&ff, &mux).and_then(|()| {
+            let _ = std::fs::remove_file(&j.out);
+            std::fs::rename(tmp(j, "mux"), &j.out).map_err(|e| format!("{} -> {}: {e}", tmp(j, "mux"), j.out))
+        });
         let _ = std::fs::remove_file(tmp(j, "mp4"));
         let _ = std::fs::remove_file(tmp(j, "wav"));
         if let Err(er) = res {

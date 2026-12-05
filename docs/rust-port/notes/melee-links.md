@@ -42,7 +42,7 @@ melee://v1/<verb>[/<path>][?<params>]
 | `replay?url=https://...[&sha256=H][...]` | Download | melee.rs (and subdomains, default port) is trusted; any other host asks first. Fetches over HTTPS (no redirects, 32 MB cap, must be a Slippi replay), a hash mismatch aborts and saves nothing; saved as `<replay folder>/links/<sha256>.slp`, then played. Needs a `real-net` build (TLS); without it nothing is resolved or contacted |
 | `ladder/set/mrs:<id>` | Network | confirmation, then `GET https://melee.rs/ladder/api/sets/<id>` and the set's screen (see "Ladder screens"; the endpoint name is a guess) |
 | `recap/<share_id>` | View | `GET https://melee.rs/ladder/api/recaps/<share_id>` and the recap's screen (see "Ladder screens") |
-| `spectate?code=ABCD-123` | Network | **still a stub**: confirmation, then `TODO spectate ...` and "not available in this build yet". Spectating (`melee spectate TARGET`, slippi_spectate.rs) needs an address; there is no connect code -> address lookup (Slippi's or the ladder's) in the game to call |
+| `spectate?code=ABCD-123` | Network | Hero's "Watch live": confirmation, then a screen saying how to watch the player in the Slippi Launcher (Slippi has no connect code -> stream lookup; see "spectate?code=" below), while the game waits up to 5 min for the game file the Launcher writes into its Spectate folder and relaunches into it as a live replay. B / Esc stops the wait. The game opens no connection |
 
 The download URL is `https://host[:port]/path` only: no user info, no query, no fragment (a signed URL is a secret), a
 DNS name with a dot (no IP literal, no `localhost`), no `.`/`..` path segment. The fetch refuses a name that resolves
@@ -75,6 +75,54 @@ A link is only a wrapper over the named flags: both build the same `Link` throug
 (`melee_links::from_flags`; an unknown flag is an error there). `melee spectate TARGET` (an address) is unchanged.
 Without play options a link starts the game as a double-click does (dblclick.rs), or `play` alone when
 `GW_ISO_VANILLA` is set.
+
+## spectate?code= (melee-links-3, 2026-12-05)
+
+**There is no public way to turn a Slippi connect code into a stream.** What Slippi has (Slippi Launcher v2.15.2,
+project-slippi/slippi-launcher, and Slippi Ishiiruka `slippi` branch):
+
+- Broadcasts are addressed to one viewer. The broadcaster's Launcher connects to Slippi's broadcast WebSocket
+  (`SLIPPI_WS_SERVER`, protocol `broadcast-protocol`) with the header `target: config.viewerId`
+  (src/broadcast/broadcast_manager.ts:141-145) and sends `start-broadcast` (:195-205). The viewer ID is the viewer's
+  "Spectator ID", which is their Firebase uid (src/renderer/pages/spectate/create.tsx:25 `userId={user.uid}`); the
+  viewer copies it from "Your Spectator ID" and gives it to the broadcaster ("First give this ID to the person whose
+  gameplay you want to watch. Then after they have started their broadcast, click Refresh.",
+  spectator_id_block.messages.ts:5-7). The broadcaster pastes it in the "Spectator ID" dialog, which only checks it
+  (`validateUserId`, uid -> name and code, start_broadcast_dialog.tsx:41-54; graphql_endpoints.ts:50 `validateUserIdQuery($fbUid)`).
+- The viewer's Launcher connects with protocol `spectate-protocol` and its own auth token (spectate_manager.ts:93-102,
+  :184-187) and sends `list-broadcasts` (:196); the answer lists only broadcasts sent to that viewer ("No users are
+  broadcasting to you", spectate_page.messages.ts:3). An item is `{ id, name, broadcaster: { name, uid } }`
+  (src/broadcast/types.ts:4-11): no connect code. Watching is `watch-broadcast` by `broadcastId`
+  (spectate_manager.ts:230-274), written by an `SlpFileWriter` into the Spectate folder (`spectateSlpPath`, default
+  `<rootSlpPath>/Spectate`, default_settings.ts:32) and played by a Dolphin it launches.
+- Spectate Remote Control (Launcher, opt-in, `enableSpectateRemoteControl` default false, port 49809,
+  default_settings.ts:39-40) is a WebSocket on 127.0.0.1 only (src/remote/spectate_remote_server.ts:165-167, protocol
+  `spectate-protocol`) with `list-broadcasts-request`, `spectate-broadcast-request {broadcastId, dolphinId?}`,
+  `stop-broadcast-request` (:27-31, :228-268) and `new-file-event` / `game-end-event` (:20-25). It drives the same
+  signed-in viewer list (broadcasts sent to you, by id), so it cannot select by connect code either.
+- Slippi Dolphin's own spectator server is the local ENet feed the broadcaster's Launcher (and overlays) read
+  (Ishiiruka Source/Core/Core/Slippi/SlippiSpectate.cpp:270-292, `m_spectator_local_port`, MAX_CLIENTS 4 in
+  SlippiSpectate.h:22; `connect_request` at SlippiSpectate.cpp:210). It needs a reachable address, not a code; ours is
+  melee/src/slippi_spectate.rs (net.md, "Slippi spectating").
+- Slippi's GraphQL (used by the Launcher) maps a uid to a user (connect code, name); nothing in it lists or opens a
+  broadcast, and there is no code -> uid -> broadcast path for a third party.
+
+So the link does what Slippi supports, as Hero's launcher does ("Watch live", melee-unlocked
+port/app/launcher_replays.inl:549-617, port/linux/launcher/launcher_linux.cpp:390-462): after the confirmation a
+screen says "Slippi cannot find a broadcast by connect code. 1. Give ABCD#123 your Spectator ID (Slippi Launcher,
+Spectate tab). 2. When ABCD#123 broadcasts to you, click Watch there. The game plays it here as it arrives", and a
+background job (`links::wait_for_live`, checks every 500 ms, up to 5 min) waits for a new `.slp` in the Launcher's
+Spectate folder; files already there are skipped unless written in the last 10 s (the game going on now, Hero's rule).
+The new file is played with `--replay` (slp_play live mode: raw length 0, read again as it grows). B / Escape closes the
+screen and stops the wait. The folder is `link_spectate_dir` (settings.cfg / `MELEE_LINK_SPECTATE_DIR`), else the
+Launcher `Settings` file's `spectateSlpPath` (or `rootSlpPath`/Spectate), else `<home>/Slippi/Spectate`
+(`Documents\Slippi\Spectate` on Windows). Only those two keys are taken from the Settings file; nothing from it is
+logged. The game opens no connection and runs no Launcher, Dolphin or service for this; the Launcher's real servers
+are the user's own, in the Launcher.
+
+Not done: the file is not checked to contain the linked player (any new game in the folder is played); the Spectate
+Remote Control is not driven (it would need the user's opt-in and still cannot pick by code); a second game of the
+same broadcast is not followed (open the link again, or use the Replays tab).
 
 Replay folders: `slp_dir` (`MELEE_SLP_DIR` / settings.cfg, default `Replays`) plus `link_replay_dirs`
 (`MELEE_LINK_REPLAY_DIRS` / settings.cfg, `;`-separated); 4 levels deep, `.slp` / `.slpz`, newest first, at most

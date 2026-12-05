@@ -465,6 +465,114 @@ fn register(on: bool) -> ExitCode {
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// spectate?code=: the Slippi Launcher's Spectate folder (Hero's "Watch live")
+//
+// Slippi has no public way to turn a connect code into a stream: a viewer sees only the broadcasts sent to their own
+// Spectator ID, and the broadcaster has to paste that ID (docs/rust-port/notes/melee-links.md, "spectate?code=").
+// So the link does what Slippi supports and Hero's launcher does: the player watches the broadcast in the Slippi
+// Launcher's Spectate tab, the Launcher writes it into its Spectate folder as it arrives, and the game plays the new
+// file there while it is still being written (slp_play live mode). This code opens no connection of its own.
+
+/// How long a `spectate?code=` link waits for the broadcast's first game file.
+pub const SPECTATE_WAIT: std::time::Duration = std::time::Duration::from_secs(300);
+/// A game file written this recently when the wait starts is the game going on now (Hero's rule), not an old one.
+const LIVE_RECENT: std::time::Duration = std::time::Duration::from_secs(10);
+/// The largest Launcher `Settings` file read.
+const MAX_SETTINGS_BYTES: u64 = 1 << 20;
+
+/// The folder the Slippi Launcher writes the broadcasts it watches into: `link_spectate_dir` (settings.cfg /
+/// `MELEE_LINK_SPECTATE_DIR`), else the Launcher's own `spectateSlpPath` (or `rootSlpPath`/Spectate) setting, else
+/// the Launcher's default (`<home>/Slippi/Spectate`; `Documents\Slippi\Spectate` on Windows).
+pub fn spectate_dir() -> Option<PathBuf> {
+    if let Some(d) = crate::cfg::text("link_spectate_dir") {
+        return Some(PathBuf::from(d));
+    }
+    for f in launcher_settings_files() {
+        let Ok(m) = std::fs::metadata(&f) else { continue };
+        if m.len() > MAX_SETTINGS_BYTES {
+            continue;
+        }
+        if let Some(d) = std::fs::read_to_string(&f).ok().and_then(|t| spectate_dir_from_settings(&t)) {
+            return Some(d);
+        }
+    }
+    default_spectate_dir()
+}
+
+/// The Slippi Launcher's `Settings` file (electron-settings, `fileName: "Settings"` in its settings_manager.ts) on
+/// this OS. Only the two folder keys are ever taken from it.
+fn launcher_settings_files() -> Vec<PathBuf> {
+    let mut v = Vec::new();
+    if cfg!(windows) {
+        if let Some(a) = std::env::var_os("APPDATA") {
+            v.push(PathBuf::from(a).join("Slippi Launcher").join("Settings"));
+        }
+    } else if cfg!(target_os = "macos") {
+        if let Some(h) = std::env::var_os("HOME") {
+            v.push(PathBuf::from(h).join("Library/Application Support/Slippi Launcher/Settings"));
+        }
+    } else if let Some(c) = melee_links::register::config_home() {
+        v.push(c.join("Slippi Launcher").join("Settings"));
+    }
+    v
+}
+
+/// The spectate folder a Launcher `Settings` file names: `spectateSlpPath`, else `rootSlpPath`/Spectate (both under
+/// `settings`, or at the top level in older files). `None` when neither is a nonempty string.
+pub fn spectate_dir_from_settings(text: &str) -> Option<PathBuf> {
+    let j = melee_net::slippi_mm::Json::parse(text)?;
+    let s = j.get("settings").filter(|s| matches!(s, melee_net::slippi_mm::Json::Obj(_))).unwrap_or(&j);
+    let key = |k: &str| s.get(k).and_then(|v| v.str()).map(str::trim).filter(|v| !v.is_empty()).map(PathBuf::from);
+    key("spectateSlpPath").or_else(|| key("rootSlpPath").map(|r| r.join("Spectate")))
+}
+
+/// The Launcher's default spectate folder (default_settings.ts: `getDefaultRootSlpPath()`/Spectate).
+fn default_spectate_dir() -> Option<PathBuf> {
+    let root = if cfg!(windows) {
+        PathBuf::from(std::env::var_os("USERPROFILE")?).join("Documents")
+    } else {
+        PathBuf::from(std::env::var_os("HOME")?)
+    };
+    Some(root.join("Slippi").join("Spectate"))
+}
+
+/// The `.slp` files directly in `dir` with their write times (the Launcher writes one file per game there).
+fn live_files(dir: &Path) -> Vec<(PathBuf, std::time::SystemTime)> {
+    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+    rd.flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("slp")))
+        .filter_map(|p| std::fs::metadata(&p).and_then(|m| m.modified()).ok().map(|t| (p, t)))
+        .collect()
+}
+
+/// Wait up to `within` for a game file to appear in `dir`, checking every `poll`; `stop` ends the wait early. Files
+/// there at the start are skipped unless written in the last few seconds (a game going on now). Returns the newest.
+pub fn wait_for_live(dir: &Path, within: std::time::Duration, poll: std::time::Duration, stop: &std::sync::atomic::AtomicBool) -> Result<PathBuf, String> {
+    let now = std::time::SystemTime::now();
+    let seen: Vec<PathBuf> = live_files(dir)
+        .into_iter()
+        .filter(|(_, t)| now.duration_since(*t).is_ok_and(|age| age > LIVE_RECENT))
+        .map(|(p, _)| p)
+        .collect();
+    let t0 = std::time::Instant::now();
+    loop {
+        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err("Stopped waiting for the broadcast.".into());
+        }
+        let newest = live_files(dir).into_iter().filter(|(p, _)| !seen.contains(p)).max_by_key(|(_, t)| *t);
+        if let Some((p, _)) = newest {
+            return Ok(p);
+        }
+        if t0.elapsed() >= within {
+            return Err(format!("No broadcast game appeared in the Slippi Launcher's Spectate folder within {} minutes.", within.as_secs() / 60));
+        }
+        std::thread::sleep(poll);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -634,5 +742,49 @@ mod tests {
         assert!(!is_cmd(&s(&["spectate", "127.0.0.1:7000"])), "the existing spectate command");
         assert!(!is_cmd(&s(&["replays"])));
         assert!(!is_cmd(&s(&["play"])));
+    }
+
+    #[test]
+    fn spectate_dir_from_launcher_settings() {
+        let d = spectate_dir_from_settings(r#"{"settings":{"isoPath":"x","rootSlpPath":"/r","spectateSlpPath":"/s/Spec"}}"#);
+        assert_eq!(d, Some(PathBuf::from("/s/Spec")));
+        assert_eq!(spectate_dir_from_settings(r#"{"settings":{"rootSlpPath":"/r","spectateSlpPath":""}}"#), Some(PathBuf::from("/r/Spectate")));
+        assert_eq!(spectate_dir_from_settings(r#"{"spectateSlpPath":"/flat"}"#), Some(PathBuf::from("/flat")));
+        assert_eq!(spectate_dir_from_settings(r#"{"settings":{"isoPath":"x"}}"#), None);
+        assert_eq!(spectate_dir_from_settings("not json"), None);
+    }
+
+    #[test]
+    fn wait_for_live_takes_only_a_new_game_file() {
+        use std::sync::atomic::AtomicBool;
+        use std::time::Duration;
+        let d = tmp("spectate-live");
+        let old = d.join("Game_old.slp");
+        std::fs::write(&old, fake_slp(4)).unwrap();
+        let f = std::fs::File::options().write(true).open(&old).unwrap();
+        f.set_modified(std::time::SystemTime::now() - Duration::from_secs(3600)).unwrap();
+        drop(f);
+        std::fs::write(d.join("notes.txt"), b"x").unwrap();
+        let stop = AtomicBool::new(false);
+        // only the old game: nothing new within the wait
+        let e = wait_for_live(&d, Duration::from_millis(60), Duration::from_millis(10), &stop).unwrap_err();
+        assert!(e.contains("No broadcast game"), "{e}");
+        // a game file that appears during the wait is taken
+        let d2 = d.clone();
+        let w = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            std::fs::write(d2.join("Game_live.slp"), fake_slp(0)).unwrap();
+        });
+        let got = wait_for_live(&d, Duration::from_secs(5), Duration::from_millis(10), &stop).unwrap();
+        w.join().unwrap();
+        assert_eq!(got.file_name().unwrap(), "Game_live.slp");
+        // a game written moments ago when the wait starts is the one going on now
+        let got = wait_for_live(&d, Duration::from_secs(1), Duration::from_millis(10), &stop).unwrap();
+        assert_eq!(got.file_name().unwrap(), "Game_live.slp");
+        // stop ends the wait
+        std::fs::remove_file(d.join("Game_live.slp")).unwrap();
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(wait_for_live(&d, Duration::from_secs(5), Duration::from_millis(10), &stop).unwrap_err().contains("Stopped"));
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

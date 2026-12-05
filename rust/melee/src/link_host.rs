@@ -15,8 +15,11 @@
 //! the link's frames (`browser.rs` relaunch, as the browser's Replays tab); `recap` and `ladder/set` fetch the
 //! document from melee.rs in the background (ladder_api.rs; a `real-net` build) and show it on a minimal screen of
 //! this file's own (the confirmation's box: a title, the lines, "B / Esc: close"; it owns the pads while up);
-//! `spectate` still has no code -> address lookup: it logs a TODO and shows "not available yet" after the
-//! confirmation.
+//! `spectate?code=` follows Hero's "Watch live": Slippi has no public connect code -> stream lookup (a viewer gets only
+//! the broadcasts sent to their own Spectator ID), so after the confirmation a screen says how to watch the player in
+//! the Slippi Launcher's Spectate tab, and a background job waits for the game file the Launcher writes into its
+//! Spectate folder, then relaunches into it as a live replay (slp_play live mode). B / Escape stops the wait. This
+//! game opens no connection for it (links.rs `wait_for_live`).
 use super::{RetailPlay, SysHeap};
 use melee_links::{Link, Range};
 use melee_modhost::ui::cmd::{self as cmd, Batch};
@@ -52,6 +55,8 @@ struct Job {
     what: &'static str,
     rx: std::sync::mpsc::Receiver<Result<Done, String>>,
     range: Range,
+    /// set to end a job that waits (the spectate folder watch) when its screen is closed
+    stop: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
 /// The link screen (a recap, a ladder set): up until B / Escape (or A / Enter).
@@ -133,35 +138,21 @@ impl RetailPlay {
             if ed & (PAD_BUTTON_A | PAD_BUTTON_B) != 0 || enter || esc {
                 log("screen closed");
                 self.links.screen = None;
+                if let Some(stop) = self.links.job.as_ref().and_then(|j| j.stop.clone()) {
+                    // the screen of a waiting job (the spectate folder watch): closing it ends the wait
+                    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                    self.links.job = None;
+                    self.link_status("Stopped waiting for the broadcast.");
+                }
+                return;
+            }
+            if self.links.job.as_ref().is_some_and(|j| j.stop.is_some()) {
+                self.link_poll_job();
             }
             return;
         }
-        if let Some(j) = self.links.job.as_ref() {
-            match j.rx.try_recv() {
-                Ok(r) => {
-                    let j = self.links.job.take().unwrap();
-                    match r {
-                        Ok(Done::Screen(title, lines)) => {
-                            log(&format!("{}: done, screen \"{title}\" ({} lines)", j.what, lines.len()));
-                            self.links.status = None;
-                            self.links.screen = Some(Screen { title, lines });
-                        }
-                        Ok(Done::Replay(path)) => {
-                            log(&format!("{}: done, playing the replay", j.what));
-                            let extra = crate::links::replay_extra(&path, &j.range);
-                            self.relaunch(&extra, None, false, "a melee:// replay");
-                        }
-                        Err(e) => {
-                            log(&format!("{}: {e}", j.what));
-                            self.link_status(&e);
-                        }
-                    }
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => {}
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    self.links.job = None;
-                }
-            }
+        if self.links.job.is_some() {
+            self.link_poll_job();
             return;
         }
         let Some(uri) = crate::links::take() else { return };
@@ -185,6 +176,38 @@ impl RetailPlay {
         }
     }
 
+    /// Take a finished background job's result: a replay to play, a screen to show, or an error line.
+    fn link_poll_job(&mut self) {
+        let Some(j) = self.links.job.as_ref() else { return };
+        match j.rx.try_recv() {
+            Ok(r) => {
+                let j = self.links.job.take().unwrap();
+                match r {
+                    Ok(Done::Screen(title, lines)) => {
+                        log(&format!("{}: done, screen \"{title}\" ({} lines)", j.what, lines.len()));
+                        self.links.status = None;
+                        self.links.screen = Some(Screen { title, lines });
+                    }
+                    Ok(Done::Replay(path)) => {
+                        log(&format!("{}: done, playing the replay", j.what));
+                        self.links.screen = None;
+                        let extra = crate::links::replay_extra(&path, &j.range);
+                        self.relaunch(&extra, None, false, "a melee:// replay");
+                    }
+                    Err(e) => {
+                        log(&format!("{}: {e}", j.what));
+                        self.links.screen = None;
+                        self.link_status(&e);
+                    }
+                }
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.links.job = None;
+            }
+        }
+    }
+
     fn link_status(&mut self, text: &str) {
         self.links.status = Some((text.to_string(), STATUS_TICKS));
         self.ui_status(1, text);
@@ -203,7 +226,7 @@ impl RetailPlay {
         });
         match spawned {
             Ok(_) => {
-                self.links.job = Some(Job { what, rx, range: Range::default() });
+                self.links.job = Some(Job { what, rx, range: Range::default(), stop: None });
                 self.links.status = Some((loading.to_string(), STATUS_TICKS * 10));
             }
             Err(e) => self.link_status(&format!("{what}: {e}")),
@@ -221,7 +244,7 @@ impl RetailPlay {
                 });
                 match spawned {
                     Ok(_) => {
-                        self.links.job = Some(Job { what: "replay search", rx, range });
+                        self.links.job = Some(Job { what: "replay search", rx, range, stop: None });
                         self.links.status = Some(("Looking for the replay...".into(), STATUS_TICKS));
                     }
                     Err(e) => self.link_status(&format!("replay search: {e}")),
@@ -236,7 +259,7 @@ impl RetailPlay {
                 });
                 match spawned {
                     Ok(_) => {
-                        self.links.job = Some(Job { what: "replay download", rx, range });
+                        self.links.job = Some(Job { what: "replay download", rx, range, stop: None });
                         self.links.status = Some((format!("Downloading the replay from {host}..."), STATUS_TICKS * 10));
                     }
                     Err(e) => self.link_status(&format!("download: {e}")),
@@ -252,11 +275,40 @@ impl RetailPlay {
                 let fallback = format!("Ladder set {}", s.link_form());
                 self.link_fetch("ladder set fetch", path, fallback, "Loading the set from melee.rs...");
             }
-            // TODO(melee-links): spectating by connect code needs a Slippi spectate lookup by code (slippi_spectate.rs
-            // takes an address); none exists yet
+            // Slippi cannot look a broadcast up by connect code (melee-links.md, "spectate?code="): the player watches it in
+            // the Slippi Launcher, which writes it into its Spectate folder, and the game plays the new file live
             Link::Spectate(c) => {
-                log(&format!("TODO spectate {}: no spectate-by-code yet", c.display()));
-                self.link_status("Spectating by connect code is not available in this build yet.");
+                let Some(dir) = crate::links::spectate_dir() else {
+                    log("spectate: no Slippi Launcher Spectate folder (no HOME, no setting)");
+                    self.link_status("Watch this player in the Slippi Launcher's Spectate tab (no Spectate folder found here).");
+                    return;
+                };
+                let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let (tx, rx) = std::sync::mpsc::channel();
+                let (d, st) = (dir.clone(), stop.clone());
+                let spawned = std::thread::Builder::new().name("melee-links-live".into()).spawn(move || {
+                    let r = crate::links::wait_for_live(&d, crate::links::SPECTATE_WAIT, Duration::from_millis(500), &st);
+                    let _ = tx.send(r.map(Done::Replay));
+                });
+                match spawned {
+                    Ok(_) => {
+                        log("spectate: waiting for a game file in the Slippi Launcher's Spectate folder");
+                        self.links.job = Some(Job { what: "spectate wait", rx, range: Range::default(), stop: Some(stop) });
+                        let who = c.display();
+                        let mins = crate::links::SPECTATE_WAIT.as_secs() / 60;
+                        self.links.screen = Some(Screen {
+                            title: format!("Spectate {who}"),
+                            lines: vec![
+                                "Slippi cannot find a broadcast by connect code.".into(),
+                                format!("1. Give {who} your Spectator ID (Slippi Launcher, Spectate tab)."),
+                                format!("2. When {who} broadcasts to you, click Watch there."),
+                                format!("The game plays it here as it arrives (waiting {mins} minutes)."),
+                                format!("Spectate folder: {}", crate::ladder_api::clean(&dir.display().to_string(), 72)),
+                            ],
+                        });
+                    }
+                    Err(e) => self.link_status(&format!("spectate: {e}")),
+                }
             }
         }
     }

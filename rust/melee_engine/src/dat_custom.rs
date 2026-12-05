@@ -1311,6 +1311,7 @@ fn native_buf(n: usize) -> *mut u8 {
 pub fn ptcl_cmd(d: &mut GcDecoder<'_>, b: &Bounds, off: u32) -> *mut c_void {
     use melee_types::HSD_PSCmdList;
     memo((b.1, off), || {
+        const HDR: usize = 0x3C; // HSD_PSCmdList up to `cmdList`
         let version = d.u16_at(off);
         // (slot count of the header, index of the first record slot, record count)
         let (hdr, first, count) = match version {
@@ -1328,11 +1329,14 @@ pub fn ptcl_cmd(d: &mut GcDecoder<'_>, b: &Bounds, off: u32) -> *mut c_void {
         let count = count.min((b.extent(off) as usize / 4).saturating_sub(first));
         let slots = hdr + count;
         let rel: Vec<u32> = (0..count).map(|i| d.u32_at(off + 4 * (first + i) as u32)).collect();
-        let mut starts: Vec<u32> = rel.iter().copied().filter(|&r| r != 0).collect();
+        // a record offset past the data block is the file's error: no record (a null slot). It was kept: `off + r`
+        // wrapped, and the record's length (`stop - at`) with it, into a multi-GB image
+        let dlen = d.data_len() as u64;
+        let in_data = |r: u32| (off as u64 + r as u64 + HDR as u64) <= dlen;
+        let mut starts: Vec<u32> = rel.iter().copied().filter(|&r| r != 0 && in_data(r)).collect();
         starts.sort_unstable();
         starts.dedup();
         let end_of_bank = off + b.extent(off);
-        const HDR: usize = 0x3C; // HSD_PSCmdList up to `cmdList`
         let rec_len = |r: u32| -> usize {
             let at = off + r;
             let stop = match starts.binary_search(&r) {
@@ -1342,6 +1346,9 @@ pub fn ptcl_cmd(d: &mut GcDecoder<'_>, b: &Bounds, off: u32) -> *mut c_void {
             (stop.max(at + HDR as u32) - at) as usize
         };
         let total = slots * 8 + starts.iter().map(|&r| (rec_len(r) + 7) & !7).sum::<usize>();
+        if !d.reserve(off, total) {
+            return core::ptr::null_mut(); // over the decode's allocation cap: the file is refused
+        }
         let img = native_buf(total);
         let w = |at: usize, v: isize| unsafe { (img.add(at) as *mut isize).write(v) };
         w(0, version as isize);
@@ -1366,7 +1373,7 @@ pub fn ptcl_cmd(d: &mut GcDecoder<'_>, b: &Bounds, off: u32) -> *mut c_void {
             cur += (len + 7) & !7;
         }
         for (i, &r) in rel.iter().enumerate() {
-            w(8 * (first + i), if r == 0 { 0 } else { placed[&r] as isize });
+            w(8 * (first + i), placed.get(&r).map_or(0, |&c| c as isize));
         }
         img as *mut c_void
     })
@@ -1376,7 +1383,11 @@ pub fn ptcl_cmd(d: &mut GcDecoder<'_>, b: &Bounds, off: u32) -> *mut c_void {
 /// texture / palette slots become offsets from the image start to the (raw, big-endian) image bytes.
 pub fn ptcl_tex(d: &mut GcDecoder<'_>, b: &Bounds, off: u32) -> *mut c_void {
     memo((b.1, off), || {
-        let n = d.u32_at(off) as usize;
+        // the group table and each group's slot table lie in the data block: counts past it are the file's error, cut
+        // to what is there (a u32 group count of 0xFFFFFFFF asked for a 16 GB table, a slot count for 32 GB per group)
+        let dlen = d.data_len() as u64;
+        let room = move |at: u64| dlen.saturating_sub(at) / 4;
+        let n = (d.u32_at(off) as u64).min(room(off as u64 + 4)) as usize;
         let rel: Vec<u32> = (0..n).map(|i| d.u32_at(off + 4 + 4 * i as u32)).collect();
         // slot count of group record `g`: `num`, plus the palette entries `psInitDataBankLocate` relocates
         let slots_of = |d: &mut GcDecoder<'_>, g: u32| -> usize {
@@ -1385,18 +1396,21 @@ pub fn ptcl_tex(d: &mut GcDecoder<'_>, b: &Bounds, off: u32) -> *mut c_void {
             let palnum = d.u16_at(off + g + 0x14) as u32;
             let palflag = d.u16_at(off + g + 0x16) as u32;
             let end = if fmt != 8 && fmt.wrapping_sub(9) > 1 {
-                num
+                num as u64
             } else if palflag & 1 != 0 {
-                num + 1
+                num as u64 + 1
             } else if palnum != 0 {
-                num + palnum
+                num as u64 + palnum as u64
             } else {
-                num.wrapping_mul(2)
+                num as u64 * 2
             };
-            end as usize
+            end.min(room(off as u64 + g as u64 + 0x18)) as usize
         };
         let sizes: Vec<usize> = rel.iter().map(|&g| if g == 0 { 0 } else { 24 + 8 * slots_of(d, g).max(1) }).collect();
         let total = 8 + 8 * n + sizes.iter().sum::<usize>();
+        if !d.reserve(off, total) {
+            return core::ptr::null_mut(); // groups sharing slot tables past the decode's cap: the file is refused
+        }
         let img = native_buf(total);
         let base = img as usize;
         unsafe { (img as *mut isize).write(n as isize) };
@@ -1445,7 +1459,10 @@ fn efdat(d: &mut GcDecoder<'_>, b: &Bounds, off: u32) -> *mut c_void {
         (img.add(8) as *mut *mut c_void).write(tex);
         if n > 0 {
             let descs = d.array::<EF_EffectDesc>(off + 8, n);
-            core::ptr::copy_nonoverlapping(descs as *const u8, img.add(16), n * sz);
+            // a decode past its allocation cap gets a one-record array back (and is refused): nothing to copy
+            if d.failure().is_none() {
+                core::ptr::copy_nonoverlapping(descs as *const u8, img.add(16), n * sz);
+            }
         }
     }
     img as *mut c_void
@@ -1637,7 +1654,8 @@ fn ef_behavior(d: &mut GcDecoder<'_>, off: u32) -> *mut c_void {
     let (mn, pn) = (d.u32_at(off) as i32, d.u32_at(off + 8) as i32);
     let mut bytes = |d: &mut GcDecoder<'_>, at: u32, n: i32| -> *mut u8 {
         match d.target(at) {
-            Some(t) if n > 0 => Box::leak((0..n as u32).map(|i| d.u8_at(t + i)).collect::<Vec<u8>>().into_boxed_slice()).as_mut_ptr(),
+            // `num` is the file's s32: up to 2^31 - 1 bytes (a 2 GB array) unless held to the decode's allocation cap
+            Some(t) if n > 0 && d.reserve(t, n as usize) => Box::leak((0..n as u32).map(|i| d.u8_at(t + i)).collect::<Vec<u8>>().into_boxed_slice()).as_mut_ptr(),
             _ => core::ptr::null_mut(),
         }
     };
@@ -1750,8 +1768,8 @@ pub fn begin_prepare(loading: i32, grkind: i32) {
     BANKS.with_borrow_mut(|m| *m = None);
 }
 
-/// Empty every side list (their entries point at objects of a decode that is over).
-fn clear_side_lists() {
+/// Empty every side list (their entries point at objects of a decode that is over, or failed).
+pub(crate) fn clear_side_lists() {
     drop(ARTICLE_TABLES.with_borrow_mut(core::mem::take));
     drop(ARTICLE_STATES.with_borrow_mut(core::mem::take));
     drop(ARTICLE_DYNAMICS.with_borrow_mut(core::mem::take));

@@ -170,6 +170,22 @@ const SHARED_SLACK: usize = 65536;
 /// Issues a decoder keeps (see [`GcDecoder::issue`]).
 pub const MAX_ISSUES: usize = 256;
 
+/// The allocation caps of one decode (hardening: a count read from a file, e.g. a `u32` record count set to
+/// 0xFFFFFFFF, asked for 2 GB and 64 GB arrays). Counts the bytes do not bound are still honoured for retail garbage
+/// (a spline's `numcv` read as ~95k records past the data, `n_tluttbl` ~47000): an array may run past the data block, but
+/// no single array may take more than [`ARRAY_CAP_MIN`] + [`CAP_PER_DATA_BYTE`] x the data block's size in native bytes,
+/// and all of one decode's arrays no more than [`TOTAL_CAP_MIN`] + [`CAP_PER_DATA_BYTE`] x that. Past a cap the decode
+/// is marked failed ([`GcDecoder::failure`]; the archive host refuses the file): it follows no more pointers, and the
+/// array is one record.
+pub const ARRAY_CAP_MIN: usize = 32 << 20;
+/// See [`ARRAY_CAP_MIN`].
+pub const TOTAL_CAP_MIN: usize = 256 << 20;
+/// See [`ARRAY_CAP_MIN`].
+pub const CAP_PER_DATA_BYTE: usize = 32;
+/// After a failure, arrays up to this many native bytes are still allocated whole (a custom decoder's fixed-size
+/// tables, read right away); longer ones are one record.
+const FAILED_ARRAY_MAX: usize = 2048;
+
 /// [`GcDecoder::array`] takes [`GcDecoder::array_zero_tail`] for arrays this long (shorter ones: the plain loop).
 const ZERO_TAIL_MIN: usize = 4096;
 /// The zero-tail path on (default). Set once before any decode (an env read allocates: the asset service's init reads
@@ -216,6 +232,12 @@ pub struct GcDecoder<'a> {
     /// byte-blob pointers (`char*`, `u8*`, `void*`: names, display lists, vertex arrays, image data, animation
     /// streams) point into it instead of being copied or read as null.
     raw_base: usize,
+    /// Native bytes of every array allocated so far (see [`ARRAY_CAP_MIN`]).
+    array_bytes: usize,
+    /// The largest single array so far: (native bytes, records, element type). Diagnostics for the caps.
+    largest: (usize, usize, &'static str),
+    /// Why the decode failed (an allocation cap was hit): the archive host refuses the file.
+    failed: Option<String>,
 }
 
 impl<'a> GcDecoder<'a> {
@@ -223,7 +245,8 @@ impl<'a> GcDecoder<'a> {
     /// data offset of every pointer word.
     pub fn new(data: &'a [u8], relocs: &'a RelocSet) -> Self {
         Self { dropped_issues: 0, shared: FxMap::default(), data, relocs, rbits: reloc_bits(relocs), scans: FxMap::default(), memo: FxMap::default(), arr_memo: FxMap::default(), queue: Vec::new(), arena: GcArena { owned: Vec::new() },
-               issues: Vec::new(), cur: ("(root)", 0), raw: false, bounds: Vec::new(), roots: Vec::new(), raw_base: 0 }
+               issues: Vec::new(), cur: ("(root)", 0), raw: false, bounds: Vec::new(), roots: Vec::new(), raw_base: 0,
+               array_bytes: 0, largest: (0, 0, ""), failed: None }
     }
 
     /// Decoder over a MEMORY IMAGE (a savestate's bytes, not a relocated archive): `data` holds
@@ -547,6 +570,9 @@ impl<'a> GcDecoder<'a> {
 
     /// The relocated target of the pointer word at `at`; None for null or not relocated.
     pub fn target(&mut self, at: u32) -> Option<u32> {
+        if self.failed.is_some() {
+            return None; // the file is refused: decode nothing more
+        }
         let v = self.u32_at(at);
         if !self.has_reloc(at) {
             if v != 0 {
@@ -602,6 +628,9 @@ impl<'a> GcDecoder<'a> {
         let first = (target / stride) as usize;
         if !self.shared.contains_key(&key) {
             let len = self.data.len() / stride as usize + slack;
+            if !self.charge::<T>(target, len) {
+                return None;
+            }
             // every `gc_zeroed` is the all-zero bit pattern (null pointers, 0, 0.0, false, None): one zeroed
             // allocation (the arena hands out untouched zero pages for it in play) instead of writing `len` values
             let v: Vec<T> = unsafe {
@@ -654,8 +683,65 @@ impl<'a> GcDecoder<'a> {
         Some(unsafe { base.add(first) })
     }
 
-    /// `n` consecutive `T`s at `target` (GC stride `T::GC_BYTES`) as one native array.
+    /// The caps of one decode ([`ARRAY_CAP_MIN`]): (largest single array, all arrays) in native bytes.
+    pub fn caps(&self) -> (usize, usize) {
+        let per = self.data.len().saturating_mul(CAP_PER_DATA_BYTE);
+        (ARRAY_CAP_MIN.saturating_add(per), TOTAL_CAP_MIN.saturating_add(per))
+    }
+
+    /// Account an array of `n` `T`s at `target` against the caps. False: it does not fit (or the decode has already
+    /// failed and it is not small); the decode is then marked failed, follows no more pointers, and the caller
+    /// allocates one record instead.
+    fn charge<T>(&mut self, target: u32, n: usize) -> bool {
+        let bytes = n.saturating_mul(core::mem::size_of::<T>().max(1));
+        if bytes > self.largest.0 {
+            self.largest = (bytes, n, core::any::type_name::<T>());
+        }
+        if self.failed.is_some() {
+            // a failed decode follows no more pointers ([`GcDecoder::target`]): what still asks for an array is the
+            // custom decoders' own small tables, which they read at once
+            return bytes <= FAILED_ARRAY_MAX;
+        }
+        let (one, all) = self.caps();
+        let total = self.array_bytes.saturating_add(bytes);
+        if bytes <= one && total <= all {
+            self.array_bytes = total;
+            return true;
+        }
+        let ty = core::any::type_name::<T>();
+        let ty = ty.rsplit("::").next().unwrap_or(ty);
+        let (ct, cat) = self.cur;
+        let ct = ct.rsplit("::").next().unwrap_or(ct);
+        self.failed = Some(if bytes > one {
+            format!("{n} x {ty} at {target:#x} ({bytes} bytes, in {ct} @ {cat:#x}) is over the {one}-byte array cap of a {}-byte data block", self.data.len())
+        } else {
+            format!("{n} x {ty} at {target:#x} ({bytes} bytes, in {ct} @ {cat:#x}) takes the decode past its {all}-byte cap")
+        });
+        n <= 1
+    }
+
+    /// Account `bytes` a custom decoder allocates itself for the data at `target` (a native image of a bank) against the
+    /// same caps as the arrays ([`ARRAY_CAP_MIN`]). False: over a cap (or after a failure, unless small); the decode is
+    /// failed and the caller must not allocate it.
+    pub fn reserve(&mut self, target: u32, bytes: usize) -> bool {
+        self.charge::<u8>(target, bytes)
+    }
+
+    /// Why the decode failed, if it did: an array over an allocation cap ([`ARRAY_CAP_MIN`]).
+    pub fn failure(&self) -> Option<&str> {
+        self.failed.as_deref()
+    }
+
+    /// Diagnostics: the largest single array of the decode so far (native bytes, records, element type), and the
+    /// native bytes of all its arrays.
+    pub fn largest_array(&self) -> ((usize, usize, &'static str), usize) {
+        (self.largest, self.array_bytes)
+    }
+
+    /// `n` consecutive `T`s at `target` (GC stride `T::GC_BYTES`) as one native array. Past an allocation cap
+    /// ([`ARRAY_CAP_MIN`]) the decode fails and the array is one record.
     pub fn array<T: GcDecode>(&mut self, target: u32, n: usize) -> *mut T {
+        let n = if self.charge::<T>(target, n) { n } else { n.min(1) };
         let tprof = (n >= 64 && PROF.load(core::sync::atomic::Ordering::Relaxed)).then(std::time::Instant::now);
         let v: Vec<T> = if n >= ZERO_TAIL_MIN && ZERO_TAIL.load(core::sync::atomic::Ordering::Relaxed) {
             self.array_zero_tail::<T>(target, n)
@@ -822,14 +908,20 @@ impl<'a> GcDecoder<'a> {
     }
 
     /// Finish decoding: the arena owning every object, and the issues found.
-    pub fn finish(mut self) -> (GcArena, Vec<String>) {
+    pub fn finish(self) -> (GcArena, Vec<String>) {
+        let (a, i, _) = self.finish_checked();
+        (a, i)
+    }
+
+    /// [`GcDecoder::finish`], plus why the decode failed (an allocation cap, [`ARRAY_CAP_MIN`]), if it did.
+    pub fn finish_checked(mut self) -> (GcArena, Vec<String>, Option<String>) {
         self.run();
         let arena = core::mem::replace(&mut self.arena, GcArena { owned: Vec::new() });
         if self.dropped_issues > 0 {
             let n = self.dropped_issues;
             self.issues.push(format!("... and {n} more issues (not kept)"));
         }
-        (arena, core::mem::take(&mut self.issues))
+        (arena, core::mem::take(&mut self.issues), self.failed.take())
     }
 }
 
@@ -1016,6 +1108,70 @@ mod tests {
         let p = <*mut u32>::gc_decode(&mut d, 0);
         assert!(p.is_null());
         assert_eq!(d.finish().1.len(), 1);
+    }
+
+    /// A 64-byte record `{ u32* arr; u32 count; Node* next }` with `count` from the file.
+    fn counted(count: u32) -> (Vec<u8>, RelocSet) {
+        let mut data = vec![0u8; 64];
+        data[0..4].copy_from_slice(&16u32.to_be_bytes());
+        data[4..8].copy_from_slice(&count.to_be_bytes());
+        data[8..12].copy_from_slice(&32u32.to_be_bytes());
+        (data, [0u32, 8].into_iter().collect())
+    }
+
+    /// Hardening regression: a `u32` count of 0xFFFFFFFF sized a 32 GiB (`u64`) / 16 GiB (`u32`, through the shared
+    /// window's fallback) array. Now the decode fails, the array is one record, and no pointer is followed after.
+    #[test]
+    fn count_past_the_cap_fails_without_allocating() {
+        for count in [u32::MAX, 0x7FFF_FFFF, 0x1000_0000] {
+            let (data, relocs) = counted(count);
+            let mut d = GcDecoder::new(&data, &relocs);
+            let n = d.u32_at(4) as usize;
+            let a = d.ptr_array::<u64>(0, n);
+            assert!(!a.is_null());
+            assert!(d.failure().is_some(), "count {count:#x}");
+            // the shared-window path (u32 <= 16 bytes) on a fresh decoder
+            let mut e = GcDecoder::new(&data, &relocs);
+            assert!(!e.ptr_array::<u32>(0, count as usize).is_null());
+            assert!(e.failure().is_some() && e.largest_array().1 < 1 << 20);
+            // once failed, the decode follows no pointer: the next array is not reached at all
+            assert!(d.ptr_array::<u32>(0, count as usize).is_null());
+            assert!(d.largest_array().1 < 1 << 20, "count {count:#x}: {} bytes charged", d.largest_array().1);
+            assert!(d.target(8).is_none(), "a failed decode follows no pointer");
+            let (_, _, f) = d.finish_checked();
+            assert!(f.unwrap().contains("cap"));
+        }
+    }
+
+    /// Retail garbage counts stay legal: a spline's `numcv` read as ~95k records past a small data block.
+    #[test]
+    fn garbage_counts_under_the_cap_still_decode() {
+        let (data, relocs) = counted(95_000);
+        let mut d = GcDecoder::new(&data, &relocs);
+        let p = d.ptr_array::<[f32; 3]>(0, 95_000 * 3 + 4);
+        assert!(!p.is_null());
+        assert!(d.failure().is_none());
+        assert_eq!(unsafe { (*p.add(95_000 * 3 + 3))[2] }, 0.0);
+    }
+
+    /// The decode's total cap: many arrays each under the single-array cap.
+    #[test]
+    fn total_cap() {
+        let data = vec![0u8; 64];
+        let relocs = RelocSet::default();
+        let mut d = GcDecoder::new(&data, &relocs);
+        let (one, all) = d.caps();
+        let n = one - 1024;
+        let mut k = 0;
+        while d.failure().is_none() {
+            d.array::<u8>(4 * k as u32, n);
+            k += 1;
+            assert!(k * n <= all + n, "past the total cap without failing");
+        }
+        assert!(d.failure().unwrap().contains("past its"));
+        // after the failure: a small table still comes back whole, a big one as one record
+        assert!(d.reserve(0, 64));
+        assert!(!d.reserve(0, 1 << 20));
     }
 }
 

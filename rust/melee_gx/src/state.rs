@@ -388,7 +388,10 @@ impl TexObj {
     }
     pub fn mip_count(&self) -> u32 {
         if self.has_mips() {
-            ((self.max_lod() as u32) + 1).max(1)
+            // no more levels than the size has (a file's LOD range can claim 16: past 11 it tripped arb_mip_check's
+            // assert and the texture's level count)
+            let top = 32 - self.width().max(self.height()).max(1).leading_zeros();
+            ((self.max_lod() as u32) + 1).clamp(1, top)
         } else {
             1
         }

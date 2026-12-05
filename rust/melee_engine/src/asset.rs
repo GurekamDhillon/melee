@@ -255,7 +255,17 @@ pub fn prepare(file: &[u8], loading: i32, grkind: i32) -> Result<Plan, NoPlan> {
         }
         crate::dat_custom::begin_prepare(loading, grkind);
         let _ = crate::dat_custom::take_image_relative();
-        let mut d = unsafe { archive::decode(raw as *mut u8, len) };
+        let mut d = match unsafe { archive::decode(raw as *mut u8, len) } {
+            Ok(d) => d,
+            Err(why) => {
+                // a refused file has no plan: its load decodes in place and fails there (host_parse answers -1)
+                let _ = crate::dat_custom::end_prepare();
+                drop(why);
+                drop(_g);
+                recheap::release_slot(slot);
+                return Err(NoPlan::Unsafe);
+            }
+        };
         let (eff, r, g) = crate::dat_custom::end_prepare();
         d.effects = eff;
         resolved = r;
@@ -1670,8 +1680,17 @@ pub unsafe fn load(src: *mut u8, len: usize) -> Option<Box<Decoded>> {
             SRC_FOR_DIGEST.with(|c| c.set(src as usize));
             crate::arena::set_asset_path(true, digest_on());
             crate::dat_custom::begin_prepare(loading, grkind);
-            let mut d = archive::decode(src, len);
+            let d = archive::decode(src, len);
             let (eff, _, _) = crate::dat_custom::end_prepare();
+            let mut d = match d {
+                Ok(d) => d,
+                Err(why) => {
+                    // refused (a bad header or an allocation cap): host_parse's own decode says why and answers -1
+                    drop(why);
+                    end_asset_path(len, "direct");
+                    return None;
+                }
+            };
             d.effects = eff;
             let b = Box::new(d);
             end_asset_path(len, "direct");

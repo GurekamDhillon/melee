@@ -349,7 +349,7 @@ pub fn vm_records(name: &str) -> &'static [SpawnRecord] {
     let recs = std::thread::spawn(move || {
         let dir = crate::tu::geno_boss_ir::ir_dir()?;
         let f = format!("{n}.brawl.ir.json");
-        let text = std::fs::read_to_string(dir.join(&f)).or_else(|_| std::fs::read_to_string(dir.join("enemies").join(&f))).ok()?;
+        let text = melee_core::inlimits::read_json_file(&dir.join(&f)).or_else(|_| melee_core::inlimits::read_json_file(&dir.join("enemies").join(&f))).ok()?;
         let j = crate::tu::geno_boss_ir::parse_json(&text).ok()?;
         Some(lower_records(j.get("boss")))
     })
@@ -477,7 +477,7 @@ mod tests {
     /// Every motion an IR's timelines name, with its length (stand-in host motions for a boss with no Melee host).
     fn ir_motions(file: &str) -> Option<(J, ())> {
         let dir = crate::tu::geno_boss_ir::ir_dir()?;
-        let text = std::fs::read_to_string(dir.join(file)).ok()?;
+        let text = melee_core::inlimits::read_json_file(&dir.join(file)).ok()?;
         // the analyst IRs write unread floats as NaN, which the IR reader does not take
         Some((crate::tu::geno_boss_ir::parse_json(&text.replace("NaN", "null")).ok()?, ()))
     }

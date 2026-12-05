@@ -451,7 +451,7 @@ impl catalog::SyncIo for Io<'_> {
 
 fn sync_thread(sh: Arc<Shared>) {
     // what the last session saved; a cache from an older schema (or with no state beside it) is discarded and synced again
-    let st = std::fs::read_to_string(sh.p("state.json")).ok();
+    let st = melee_core::inlimits::read_json_file(&sh.p("state.json")).ok();
     let state = st.as_deref().map(SyncState::from_json);
     let stale = state.as_ref().is_none_or(|s| s.stale);
     let mut cat = None;
@@ -459,7 +459,7 @@ fn sync_thread(sh: Arc<Shared>) {
         if std::fs::remove_file(sh.p("catalog.jsonl")).is_ok() {
             sh.log("catalog: the cache is from an older version and was discarded; syncing again".into());
         }
-    } else if let Ok(t) = std::fs::read_to_string(sh.p("catalog.jsonl")) {
+    } else if let Ok(t) = melee_core::inlimits::read_capped(&sh.p("catalog.jsonl"), 4 * melee_core::inlimits::JSON_MAX_BYTES).map(|b| String::from_utf8_lossy(&b).into_owned()) {
         cat = Some(Catalog::load_text(&t));
     }
     {
@@ -685,7 +685,7 @@ fn pic_thread(sh: Arc<Shared>) {
 
 fn files_thread(sh: Arc<Shared>) {
     let n = install::clean_staging(&sh.mods);
-    let loaded = match std::fs::read_to_string(sh.p("queue.json")) {
+    let loaded = match melee_core::inlimits::read_json_file(&sh.p("queue.json")) {
         Ok(t) => match Queue::from_json(&t) {
             Some(q) => Some(q),
             None => {

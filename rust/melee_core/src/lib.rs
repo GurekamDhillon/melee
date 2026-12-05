@@ -18,6 +18,7 @@ pub mod frameprof;
 pub mod gc;
 pub mod gcdecode;
 pub mod hash;
+pub mod inlimits;
 pub mod host_volume;
 pub mod heaptrace;
 pub mod heap24;

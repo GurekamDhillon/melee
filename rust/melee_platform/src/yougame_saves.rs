@@ -344,7 +344,9 @@ impl Json {
     pub fn as_arr(&self) -> Option<&[Json]> {
         if let Json::Arr(a) = self { Some(a) } else { None }
     }
+    /// None past [`melee_core::inlimits::JSON_MAX_BYTES`] too (nesting is held to 32).
     pub fn parse(t: &str) -> Option<Json> {
+        melee_core::inlimits::json_size_ok(t.len()).ok()?;
         let b = t.as_bytes();
         let mut i = 0;
         let v = value(b, &mut i, 0)?;

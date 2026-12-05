@@ -365,7 +365,7 @@ fn pair_with(args: &[String], max_s: u64, stop: Option<&std::sync::atomic::Atomi
             let Some(path) = arg(args, "--user-json") else {
                 return Err((2, format!("--mm-real needs --user-json (a copy of the account's Slippi user.json)")));
             };
-            let acct = std::fs::read_to_string(&path).ok().and_then(|t| melee_net::slippi_mm::Json::parse(&t));
+            let acct = melee_core::inlimits::read_json_file(&path).ok().and_then(|t| melee_net::slippi_mm::Json::parse(&t));
             let field = |k: &str| acct.as_ref().and_then(|j| j.get(k)).and_then(|v| v.str()).map(str::to_string);
             match (field("uid"), field("playKey"), field("connectCode")) {
                 (Some(u), Some(k), Some(c)) => {

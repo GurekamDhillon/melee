@@ -511,9 +511,24 @@ pub fn GXSetTevIndirect(stage: u32, ind_stage: u32, fmt: u32, bias: u32, mtx: u3
 }
 
 // ---- textures
+/// GX textures are at most 1024 x 1024 (the hardware keeps `width - 1` / `height - 1` in 10 bits). A texture
+/// descriptor from a file with a larger size (an `HSD_ImageDesc` u16 up to 65535) gets no image data: it used to size a
+/// conversion buffer of up to 65535 x 65535 x 4 bytes (16 GiB). The first 16 are logged.
+fn tex_dims_ok(w: u16, h: u16) -> bool {
+    if w <= 1024 && h <= 1024 {
+        return true;
+    }
+    // a counter, not a list (no heap-owning static a rollback load could rewind): the first 16 are logged
+    static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    if SAID.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 16 {
+        eprintln!("gx: a {w}x{h} texture is past the 1024x1024 GX limit: drawn without its image");
+    }
+    false
+}
+
 pub unsafe fn GXInitTexObj(o: *mut c_void, image: *mut c_void, w: u16, h: u16, fmt: u32, ws: u32, wt: u32, mip: u8) { let _sys = SysScope::enter();
     let want = get_tex_buffer_size(w, h, fmt, mip != 0, if mip != 0 { 11 } else { 0 }) as usize;
-    let d = tex_data_at(image, want.max(32));
+    let d = if tex_dims_ok(w, h) { tex_data_at(image, want.max(32)) } else { None };
     let t = objs().tex.entry(o as usize).or_default();
     shim().init_tex_obj(t, d, w, h, fmt, ws, wt, mip != 0);
     t.guest = image as usize as u64;
@@ -523,6 +538,9 @@ pub unsafe fn GXInitTexObj(o: *mut c_void, image: *mut c_void, w: u16, h: u16, f
 /// renderer's key is the one that draw will compute. Presentation only (the GX objects table is not touched).
 pub unsafe fn preload_tex(image: *const u8, w: u16, h: u16, fmt: u32, levels: u32) { let _sys = SysScope::enter();
     let mip = levels > 1;
+    if !tex_dims_ok(w, h) {
+        return;
+    }
     let want = get_tex_buffer_size(w, h, fmt, mip, if mip { 11 } else { 0 }) as usize;
     let Some(d) = tex_data_at(image as *const c_void, want.max(32)) else { return };
     let mut t = TexObj::default();
@@ -534,7 +552,7 @@ pub unsafe fn preload_tex(image: *const u8, w: u16, h: u16, fmt: u32, levels: u3
 
 pub unsafe fn GXInitTexObjCI(o: *mut c_void, image: *mut c_void, w: u16, h: u16, fmt: u32, ws: u32, wt: u32, mip: u8, tlut: u32) { let _sys = SysScope::enter();
     let want = get_tex_buffer_size(w, h, fmt, mip != 0, if mip != 0 { 11 } else { 0 }) as usize;
-    let d = tex_data_at(image, want.max(32));
+    let d = if tex_dims_ok(w, h) { tex_data_at(image, want.max(32)) } else { None };
     let t = objs().tex.entry(o as usize).or_default();
     shim().init_tex_obj_ci(t, d, w, h, fmt, ws, wt, mip != 0, tlut);
     t.guest = image as usize as u64;

@@ -42,6 +42,7 @@ pub mod pagewatch;
 pub mod hwwatch;
 pub mod crash;
 pub mod dat_custom;
+pub mod dat_regress;
 pub mod dat_types;
 pub mod extattr;
 pub mod dvd;

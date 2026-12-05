@@ -438,12 +438,43 @@ unsafe impl std::alloc::GlobalAlloc for DebugAlloc {
 fn rollback_pinned() -> bool {
     melee_engine::arena::active() && melee_engine::cow::active()
 }
+/// Allocation watch for `melee hardening-check` (off otherwise: one relaxed load per allocation). While on, the
+/// largest single request is kept in [`ALLOC_PEAK`], and a request over [`ALLOC_LIMIT`] (0: none) stops the process with
+/// a line naming its size, before anything is allocated: a fuzz case that asks for gigabytes is a finding, not a
+/// machine out of memory (Linux overcommits a zeroed request, so it would otherwise "succeed" untouched).
+pub(crate) static ALLOC_WATCH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(crate) static ALLOC_PEAK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub(crate) static ALLOC_LIMIT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+#[cold]
+fn alloc_watch(n: usize) {
+    ALLOC_PEAK.fetch_max(n, std::sync::atomic::Ordering::Relaxed);
+    let lim = ALLOC_LIMIT.load(std::sync::atomic::Ordering::Relaxed);
+    if lim != 0 && n > lim {
+        // no formatting machinery (this is inside the allocator): digits by hand, one write, then stop
+        let mut b = *b"melee: ALLOCATION OVER LIMIT: 00000000000000000000 bytes\n";
+        let mut v = n;
+        for i in (30..50).rev() {
+            b[i] = b'0' + (v % 10) as u8;
+            v /= 10;
+        }
+        use std::io::Write;
+        let _ = std::io::stderr().write_all(&b);
+        std::process::abort();
+    }
+}
+#[inline(always)]
+fn watch(n: usize) {
+    if ALLOC_WATCH.load(std::sync::atomic::Ordering::Relaxed) {
+        alloc_watch(n);
+    }
+}
 /// [`DebugAlloc`] with the live-heap sampler's hooks (`heapprof`, off unless MELEE_HEAP_SAMPLE is set).
 struct Hooked;
 unsafe impl std::alloc::GlobalAlloc for Hooked {
     #[inline]
     unsafe fn alloc(&self, l: std::alloc::Layout) -> *mut u8 {
         melee_core::effprof::alloc(melee_engine::arena::active); // `--features effprof`: heap allocations per tick
+        watch(l.size());
         let p = DebugAlloc.alloc(l);
         if heapprof::enabled() {
             heapprof::on_alloc(p, l.size());
@@ -460,6 +491,7 @@ unsafe impl std::alloc::GlobalAlloc for Hooked {
     #[inline]
     unsafe fn alloc_zeroed(&self, l: std::alloc::Layout) -> *mut u8 {
         melee_core::effprof::alloc(melee_engine::arena::active);
+        watch(l.size());
         let p = DebugAlloc.alloc_zeroed(l);
         if heapprof::enabled() {
             heapprof::on_alloc(p, l.size());
@@ -469,6 +501,7 @@ unsafe impl std::alloc::GlobalAlloc for Hooked {
     #[inline]
     unsafe fn realloc(&self, p: *mut u8, l: std::alloc::Layout, n: usize) -> *mut u8 {
         melee_core::effprof::alloc(melee_engine::arena::active);
+        watch(n);
         let q = DebugAlloc.realloc(p, l, n);
         if heapprof::enabled() && !q.is_null() {
             heapprof::on_free(p);

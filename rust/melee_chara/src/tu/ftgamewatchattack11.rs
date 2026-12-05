@@ -136,6 +136,7 @@ pub unsafe extern "C" fn cb_ftGw_Attack11_ItemGreenhouseExitHitlag(g: *mut HSD_G
 /// Create the Insecticide Spray item.
 pub fn ftGw_Attack11_ItemGreenhouseSetup(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_Attack11_ItemGreenhouseSetup");
+    melee_core::referee_native!(ftGw_Attack11_ItemGreenhouseSetup, [R(gobj, "HSD_GObj")], v, ftGw_Attack11_ItemGreenhouseSetup(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let mut sp10 = Vec { x: 0.0, y: 0.0, z: 0.0 };
         let fp = fpp(gobj);
@@ -164,6 +165,7 @@ pub fn ftGw_Attack11_ItemGreenhouseSetup(gobj: *mut HSD_GObj) {
 /// Decide the jab attack: tell the sprayer which jab state G&W is in.
 pub fn ftGw_Attack11_DecideAction(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_Attack11_DecideAction");
+    melee_core::referee_native!(ftGw_Attack11_DecideAction, [R(gobj, "HSD_GObj")], v, ftGw_Attack11_DecideAction(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.gw.x224C_greenhouseGObj.is_null() {
@@ -195,6 +197,7 @@ pub fn ftGw_Attack11_DecideAction(gobj: *mut HSD_GObj) {
 /// Set flags on the Insecticide Sprayer (clear the pointer after ending its hitlag).
 pub fn ftGw_Attack11_ItemGreenhouseSetFlag(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_Attack11_ItemGreenhouseSetFlag");
+    melee_core::referee_native!(ftGw_Attack11_ItemGreenhouseSetFlag, [R(gobj, "HSD_GObj")], v, ftGw_Attack11_ItemGreenhouseSetFlag(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         ftGw_Attack11_ItemGreenhouseExitHitlag(gobj);
@@ -217,6 +220,7 @@ pub fn ftGw_Attack11_ItemGreenhouseRemove(gobj: *mut HSD_GObj) {
 /// Apply hitlag to the Insecticide Sprayer.
 pub fn ftGw_Attack11_ItemGreenhouseEnterHitlag(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_Attack11_ItemGreenhouseEnterHitlag");
+    melee_core::referee_native!(ftGw_Attack11_ItemGreenhouseEnterHitlag, [R(gobj, "HSD_GObj")], v, ftGw_Attack11_ItemGreenhouseEnterHitlag(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.gw.x224C_greenhouseGObj.is_null() {
@@ -228,6 +232,7 @@ pub fn ftGw_Attack11_ItemGreenhouseEnterHitlag(gobj: *mut HSD_GObj) {
 /// Remove hitlag from the Insecticide Sprayer.
 pub fn ftGw_Attack11_ItemGreenhouseExitHitlag(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_Attack11_ItemGreenhouseExitHitlag");
+    melee_core::referee_native!(ftGw_Attack11_ItemGreenhouseExitHitlag, [R(gobj, "HSD_GObj")], v, ftGw_Attack11_ItemGreenhouseExitHitlag(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.gw.x224C_greenhouseGObj.is_null() {
@@ -239,6 +244,7 @@ pub fn ftGw_Attack11_ItemGreenhouseExitHitlag(gobj: *mut HSD_GObj) {
 /// Mr. Game & Watch's Jab Motion State handler.
 pub fn ftGw_Attack11_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_Attack11_Enter");
+    melee_core::referee_native!(ftGw_Attack11_Enter, [R(gobj, "HSD_GObj")], v, ftGw_Attack11_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !melee_fighter::tu::ftpickupitem::ftpickupitem_80094790(gobj) {
@@ -272,12 +278,14 @@ pub fn ftGw_Attack11_Coll(gobj: *mut HSD_GObj) {
 // ---- folded from chars (consolidation step 20/21) ----
 pub fn ftGw_Attack11_ItemGreenhouse_CheckAll(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftGw_Attack11_ItemGreenhouse_CheckAll");
+    melee_core::referee_native!(ftGw_Attack11_ItemGreenhouse_CheckAll, [R(gobj, "HSD_GObj")], i, ftGw_Attack11_ItemGreenhouse_CheckAll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &*((*gobj).user_data as *const Fighter) };
     crate::chars::ftGameWatch::outside(fp, ftGw_MS_Attack11 as u32, ftGw_MS_Attack100End as u32)
 }
 
 pub fn ftGw_Attack11_ItemGreenhouse_CheckAttack11(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftGw_Attack11_ItemGreenhouse_CheckAttack11");
+    melee_core::referee_native!(ftGw_Attack11_ItemGreenhouse_CheckAttack11, [R(gobj, "HSD_GObj")], i, ftGw_Attack11_ItemGreenhouse_CheckAttack11(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &*((*gobj).user_data as *const Fighter) };
     fp.motion_id as u32 != ftGw_MS_Attack11 as u32
 }

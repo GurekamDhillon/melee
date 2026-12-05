@@ -82,6 +82,7 @@ unsafe fn spawn_effect(gobj: *mut HSD_GObj, fp: *mut Fighter) {
 
 pub fn ftDk_SpecialHi_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftDk_SpecialHi_Enter");
+    melee_core::referee_native!(ftDk_SpecialHi_Enter, [R(gobj, "HSD_GObj")], v, ftDk_SpecialHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let a = da(fp);
@@ -99,6 +100,7 @@ pub fn ftDk_SpecialHi_Enter(gobj: *mut HSD_GObj) {
 
 pub fn ftDk_SpecialAirHi_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftDk_SpecialAirHi_Enter");
+    melee_core::referee_native!(ftDk_SpecialAirHi_Enter, [R(gobj, "HSD_GObj")], v, ftDk_SpecialAirHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let a = da(fp);

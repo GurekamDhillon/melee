@@ -138,6 +138,7 @@ pub unsafe extern "C" fn cb_fn_8010B2E8(g: G) {
 
 pub fn fn_8010B1F4(gobj: G) {
     melee_core::ct!("fn_8010B1F4");
+    melee_core::referee_native!(fn_8010B1F4, [R(gobj, "HSD_GObj")], v, fn_8010B1F4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).x2219_b0() == 0 {
@@ -162,6 +163,7 @@ pub fn fn_8010B1F4(gobj: G) {
 
 pub fn fn_8010B2E8(gobj: G) {
     melee_core::ct!("fn_8010B2E8");
+    melee_core::referee_native!(fn_8010B2E8, [R(gobj, "HSD_GObj")], v, fn_8010B2E8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).cmd_vars[0] = 0;
@@ -199,6 +201,7 @@ unsafe fn setup_start_accessory(gobj: G, scale: *mut Vec3) {
 
 pub fn ftKb_SpecialNMs_8010B2FC(gobj: G) {
     melee_core::ct!("ftKb_SpecialNMs_8010B2FC");
+    melee_core::referee_native!(ftKb_SpecialNMs_8010B2FC, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNMs_8010B2FC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let mut scale: Vec3 = core::mem::zeroed();
         {
@@ -219,6 +222,7 @@ pub fn ftKb_SpecialNMs_8010B2FC(gobj: G) {
 
 pub fn ftKb_SpecialNMs_8010B4A0(gobj: G) {
     melee_core::ct!("ftKb_SpecialNMs_8010B4A0");
+    melee_core::referee_native!(ftKb_SpecialNMs_8010B4A0, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNMs_8010B4A0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         {
             let fp = fpp(gobj);
@@ -314,6 +318,7 @@ pub fn ftKb_MsSpecialAirNStart_Coll(gobj: G) {
 
 pub fn ftKb_SpecialNMs_8010B868(gobj: G) {
     melee_core::ct!("ftKb_SpecialNMs_8010B868");
+    melee_core::referee_native!(ftKb_SpecialNMs_8010B868, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNMs_8010B868(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_8007D5D4(&mut *fp);
@@ -324,6 +329,7 @@ pub fn ftKb_SpecialNMs_8010B868(gobj: G) {
 
 pub fn ftKb_SpecialNMs_8010B8E0(gobj: G) {
     melee_core::ct!("ftKb_SpecialNMs_8010B8E0");
+    melee_core::referee_native!(ftKb_SpecialNMs_8010B8E0, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNMs_8010B8E0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_8007D7FC(&mut *fp);
@@ -397,6 +403,7 @@ pub fn ftKb_MsSpecialAirNLoop_Coll(gobj: G) {
 
 pub fn ftKb_SpecialNMs_8010BB50(gobj: G) {
     melee_core::ct!("ftKb_SpecialNMs_8010BB50");
+    melee_core::referee_native!(ftKb_SpecialNMs_8010BB50, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNMs_8010BB50(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_8007D5D4(&mut *fp);
@@ -407,6 +414,7 @@ pub fn ftKb_SpecialNMs_8010BB50(gobj: G) {
 
 pub fn ftKb_SpecialNMs_8010BBC8(gobj: G) {
     melee_core::ct!("ftKb_SpecialNMs_8010BBC8");
+    melee_core::referee_native!(ftKb_SpecialNMs_8010BBC8, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNMs_8010BBC8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_8007D7FC(&mut *fp);
@@ -417,6 +425,7 @@ pub fn ftKb_SpecialNMs_8010BBC8(gobj: G) {
 
 pub fn ftKb_SpecialNMs_8010BC40(gobj: G) {
     melee_core::ct!("ftKb_SpecialNMs_8010BC40");
+    melee_core::referee_native!(ftKb_SpecialNMs_8010BC40, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNMs_8010BC40(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let i = if (*fp).u.kb.hat.kind as u32 == Ft_Kind_Mars as u32 { // retail: the word at fp+0x2238 (u.gw.x2238_panicCharge in the source) = Kirby's hat.kind on GC
@@ -430,6 +439,7 @@ pub fn ftKb_SpecialNMs_8010BC40(gobj: G) {
 
 pub fn ftKb_SpecialNMs_8010BC90(gobj: G) {
     melee_core::ct!("ftKb_SpecialNMs_8010BC90");
+    melee_core::referee_native!(ftKb_SpecialNMs_8010BC90, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNMs_8010BC90(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let i = if (*fp).u.kb.hat.kind as u32 == Ft_Kind_Mars as u32 { // retail: the word at fp+0x2238 (u.gw.x2238_panicCharge in the source) = Kirby's hat.kind on GC
@@ -512,6 +522,7 @@ unsafe fn end_msid(fp: *mut Fighter, ms0: u32, fe0: u32) -> i32 {
 
 pub fn ftKb_SpecialNPe_8010BF90(gobj: G) {
     melee_core::ct!("ftKb_SpecialNPe_8010BF90");
+    melee_core::referee_native!(ftKb_SpecialNPe_8010BF90, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNPe_8010BF90(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let msid = end_msid(fp, ftKb_MS_MsSpecialAirNEnd0 as u32, ftKb_MS_FeSpecialAirNEnd0 as u32);
@@ -525,6 +536,7 @@ pub fn ftKb_SpecialNPe_8010BF90(gobj: G) {
 
 pub fn ftKb_SpecialNPe_8010C06C(gobj: G) {
     melee_core::ct!("ftKb_SpecialNPe_8010C06C");
+    melee_core::referee_native!(ftKb_SpecialNPe_8010C06C, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNPe_8010C06C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let msid = end_msid(fp, ftKb_MS_MsSpecialNEnd0 as u32, ftKb_MS_FeSpecialNEnd0 as u32);
@@ -538,6 +550,7 @@ pub fn ftKb_SpecialNPe_8010C06C(gobj: G) {
 
 pub fn ftKb_SpecialNPe_8010C148(gobj: G) {
     melee_core::ct!("ftKb_SpecialNPe_8010C148");
+    melee_core::referee_native!(ftKb_SpecialNPe_8010C148, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNPe_8010C148(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let msid = end_msid(fp, ftKb_MS_MsSpecialNEnd0 as u32, ftKb_MS_FeSpecialNEnd0 as u32);
@@ -548,6 +561,7 @@ pub fn ftKb_SpecialNPe_8010C148(gobj: G) {
 
 pub fn ftKb_SpecialNPe_8010C1E8(gobj: G) {
     melee_core::ct!("ftKb_SpecialNPe_8010C1E8");
+    melee_core::referee_native!(ftKb_SpecialNPe_8010C1E8, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNPe_8010C1E8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let msid = end_msid(fp, ftKb_MS_MsSpecialAirNEnd0 as u32, ftKb_MS_FeSpecialAirNEnd0 as u32);

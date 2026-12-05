@@ -65,6 +65,9 @@ mod audio;
 mod stage_anim;
 mod frametime;
 mod slpcheck;
+// the DOL referee's move matrix (notes/referee.md 10.18): scratch referee builds only
+#[cfg(feature = "referee")]
+mod matrix;
 mod desynccap;
 mod desync_replay;
 mod slpbatch;
@@ -684,6 +687,8 @@ fn main_inner() -> ExitCode {
         Some("geno-tests") => geno_suite::run(&args),
         Some("mexid") => geno_suite::mexid(&args),
         Some("slpcheck") => slpcheck::slpcheck(&args),
+        #[cfg(feature = "referee")]
+        Some("matrix") => matrix::matrix(&args),
         Some("desync-replay") => desync_replay::desync_replay(&args),
         Some("dolphin-wide") => dolphin_oracle::dolphin_wide(&args),
         Some("diff") => diff::diff(&args),

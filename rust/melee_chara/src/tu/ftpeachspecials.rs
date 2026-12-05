@@ -121,6 +121,7 @@ pub unsafe extern "C" fn cb_ftCommon_8007F7B4(g: G) {
 /// `reset` (static): the `x21EC` hook set by the Enter functions.
 pub fn reset(gobj: G) {
     melee_core::ct!("reset");
+    melee_core::referee_native!(reset, [R(gobj, "HSD_GObj")], v, reset(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -138,6 +139,7 @@ pub fn reset(gobj: G) {
 
 pub fn ftPe_SpecialS_Enter(gobj: G) {
     melee_core::ct!("ftPe_SpecialS_Enter");
+    melee_core::referee_native!(ftPe_SpecialS_Enter, [R(gobj, "HSD_GObj")], v, ftPe_SpecialS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -151,6 +153,7 @@ pub fn ftPe_SpecialS_Enter(gobj: G) {
 
 pub fn ftPe_SpecialAirS_Enter(gobj: G) {
     melee_core::ct!("ftPe_SpecialAirS_Enter");
+    melee_core::referee_native!(ftPe_SpecialAirS_Enter, [R(gobj, "HSD_GObj")], v, ftPe_SpecialAirS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -164,6 +167,7 @@ pub fn ftPe_SpecialAirS_Enter(gobj: G) {
 /// `doAirEnd0` (static): the `hurtbox_detect_cb` of the air jump.
 pub fn doAirEnd0(gobj: G) {
     melee_core::ct!("doAirEnd0");
+    melee_core::referee_native!(doAirEnd0, [R(gobj, "HSD_GObj")], v, doAirEnd0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).x221C_b5() != 0 {
@@ -294,6 +298,7 @@ pub fn ftPe_SpecialAirSJump_Coll(gobj: G) {
 /// `enterAirJump` (static): launch into the jump arc.
 pub fn enterAirJump(gobj: G) {
     melee_core::ct!("enterAirJump");
+    melee_core::referee_native!(enterAirJump, [R(gobj, "HSD_GObj")], v, enterAirJump(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let mut fp = fpp(gobj);
         let da = da(fp);
@@ -342,12 +347,14 @@ pub fn doPostEnd_SmallerStack(gobj: G) {
 /// `enterEndSmash` (static).
 pub fn enterEndSmash(gobj: G) {
     melee_core::ct!("enterEndSmash");
+    melee_core::referee_native!(enterEndSmash, [R(gobj, "HSD_GObj")], v, enterEndSmash(gobj)); // referee: entry hook (gen_entry_hooks.py)
     st::Fighter_ChangeMotionState(gobj, ftPe_MS_SpecialSEnd as i32, Ft_MF_None, 0.0, 1.0, 0.0, core::ptr::null_mut());
     doPostEnd(gobj);
 }
 
 pub fn enterAirEndSmash(gobj: G) {
     melee_core::ct!("enterAirEndSmash");
+    melee_core::referee_native!(enterAirEndSmash, [R(gobj, "HSD_GObj")], v, enterAirEndSmash(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -384,6 +391,7 @@ pub fn ftPe_SpecialAirSStart_Phys(gobj: *mut HSD_GObj) {
 /// `enterStart` (static) (src/melee/ft/kinds/ftPeach/ftpeachspecials.c).
 pub fn enterStart(gobj: *mut HSD_GObj) {
     melee_core::ct!("enterStart");
+    melee_core::referee_native!(enterStart, [R(gobj, "HSD_GObj")], v, enterStart(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_AirToGroundStateChange(gobj, fp, 354 /* ftPe_MS_SpecialSStart */, 0xC4C5084u32 /* start_mf */);
 }
@@ -419,6 +427,7 @@ pub fn ftPe_SpecialAirSEnd_Phys(gobj: *mut HSD_GObj) {
 /// `enterAirEnd` (src/melee/ft/kinds/ftPeach/ftpeachspecials.c).
 pub fn enterAirEnd(gobj: *mut HSD_GObj) {
     melee_core::ct!("enterAirEnd");
+    melee_core::referee_native!(enterAirEnd, [R(gobj, "HSD_GObj")], v, enterAirEnd(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_GroundToAirStateChange(gobj, fp, 358 /* ftPe_MS_SpecialAirSEnd_0 */, 0x5000u32 /* end_mf */);
 }
@@ -426,6 +435,7 @@ pub fn enterAirEnd(gobj: *mut HSD_GObj) {
 /// `enterEnd` (src/melee/ft/kinds/ftPeach/ftpeachspecials.c).
 pub fn enterEnd(gobj: *mut HSD_GObj) {
     melee_core::ct!("enterEnd");
+    melee_core::referee_native!(enterEnd, [R(gobj, "HSD_GObj")], v, enterEnd(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_AirToGroundStateChange(gobj, fp, 355 /* ftPe_MS_SpecialSEnd */, 0x5000u32 /* end_mf */);
 }
@@ -433,6 +443,7 @@ pub fn enterEnd(gobj: *mut HSD_GObj) {
 /// `enterAirStart` (static) (src/melee/ft/kinds/ftPeach/ftpeachspecials.c).
 pub fn enterAirStart(gobj: *mut HSD_GObj) {
     melee_core::ct!("enterAirStart");
+    melee_core::referee_native!(enterAirStart, [R(gobj, "HSD_GObj")], v, enterAirStart(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).self_vel.x = f32::from_bits(0x00000000) /* 0 */;

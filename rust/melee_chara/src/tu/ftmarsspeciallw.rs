@@ -54,6 +54,7 @@ pub unsafe extern "C" fn cb_ftMs_SpecialLw_80139140(g: *mut HSD_GObj) {
 
 pub fn ftMs_SpecialLw_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMs_SpecialLw_Enter");
+    melee_core::referee_native!(ftMs_SpecialLw_Enter, [R(gobj, "HSD_GObj")], v, ftMs_SpecialLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).self_vel.y = 0.0;
@@ -66,6 +67,7 @@ pub fn ftMs_SpecialLw_Enter(gobj: *mut HSD_GObj) {
 
 pub fn ftMs_SpecialAirLw_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMs_SpecialAirLw_Enter");
+    melee_core::referee_native!(ftMs_SpecialAirLw_Enter, [R(gobj, "HSD_GObj")], v, ftMs_SpecialAirLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -155,6 +157,7 @@ unsafe fn rearm_shield(gobj: *mut HSD_GObj) {
 
 pub fn ftMs_SpecialLw_80138D38(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMs_SpecialLw_80138D38");
+    melee_core::referee_native!(ftMs_SpecialLw_80138D38, [R(gobj, "HSD_GObj")], v, ftMs_SpecialLw_80138D38(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_GroundToAirStateChange(gobj, &mut *fp, 371, ftMs_MF_SpecialLw_Coll);
@@ -164,6 +167,7 @@ pub fn ftMs_SpecialLw_80138D38(gobj: *mut HSD_GObj) {
 
 pub fn ftMs_SpecialLw_80138DD0(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMs_SpecialLw_80138DD0");
+    melee_core::referee_native!(ftMs_SpecialLw_80138DD0, [R(gobj, "HSD_GObj")], v, ftMs_SpecialLw_80138DD0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_AirToGroundStateChange(gobj, &mut *fp, 369, ftMs_MF_SpecialLw_Coll);
@@ -236,6 +240,7 @@ pub fn ftMs_SpecialLw_80139140_inline(gobj: *mut HSD_GObj) {
 /// Shield-hit callback: take the countered damage, spawn the effect and enter the hit state.
 pub fn ftMs_SpecialLw_80139140(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMs_SpecialLw_80139140");
+    melee_core::referee_native!(ftMs_SpecialLw_80139140, [R(gobj, "HSD_GObj")], v, ftMs_SpecialLw_80139140(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -279,6 +284,7 @@ pub fn ftMs_SpecialAirLwHit_Phys(gobj: *mut HSD_GObj) {
 /// `ftMs_SpecialLw_80139080` (src/melee/ft/kinds/ftMars/ftmarsspeciallw.c).
 pub fn ftMs_SpecialLw_80139080(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMs_SpecialLw_80139080");
+    melee_core::referee_native!(ftMs_SpecialLw_80139080, [R(gobj, "HSD_GObj")], v, ftMs_SpecialLw_80139080(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_GroundToAirStateChange(gobj, fp, 372, 0xC4C508Eu32 /* ftMs_MF_SpecialLwHit_Coll */);
 }
@@ -286,6 +292,7 @@ pub fn ftMs_SpecialLw_80139080(gobj: *mut HSD_GObj) {
 /// `ftMs_SpecialLw_801390E0` (src/melee/ft/kinds/ftMars/ftmarsspeciallw.c).
 pub fn ftMs_SpecialLw_801390E0(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMs_SpecialLw_801390E0");
+    melee_core::referee_native!(ftMs_SpecialLw_801390E0, [R(gobj, "HSD_GObj")], v, ftMs_SpecialLw_801390E0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_AirToGroundStateChange(gobj, fp, 370, 0xC4C508Eu32 /* ftMs_MF_SpecialLwHit_Coll */);
 }

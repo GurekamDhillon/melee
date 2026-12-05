@@ -105,6 +105,7 @@ unsafe fn ms_for(fp: *mut Fighter, kp: u32, gk: u32) -> i32 {
 
 pub fn ftKb_SpecialNKp_800FA588(gobj: G) {
     melee_core::ct!("ftKb_SpecialNKp_800FA588");
+    melee_core::referee_native!(ftKb_SpecialNKp_800FA588, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNKp_800FA588(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let mut pos: Vec3 = core::mem::zeroed();
         let mut offset: Vec3 = core::mem::zeroed();
@@ -172,6 +173,7 @@ pub fn ftKb_SpecialNKp_800FA588(gobj: G) {
 
 pub fn ftKb_SpecialNKp_800FA7D4(gobj: G) {
     melee_core::ct!("ftKb_SpecialNKp_800FA7D4");
+    melee_core::referee_native!(ftKb_SpecialNKp_800FA7D4, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNKp_800FA7D4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -190,6 +192,7 @@ pub fn ftKb_SpecialNKp_800FA7D4(gobj: G) {
 
 pub fn ftKb_SpecialNKp_800FA83C(gobj: G) -> i32 {
     melee_core::ct!("ftKb_SpecialNKp_800FA83C");
+    melee_core::referee_native!(ftKb_SpecialNKp_800FA83C, [R(gobj, "HSD_GObj")], i, ftKb_SpecialNKp_800FA83C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = fpp(gobj);
@@ -203,6 +206,7 @@ pub fn ftKb_SpecialNKp_800FA83C(gobj: G) -> i32 {
 
 pub fn ftKb_SpecialNKp_800FA878(gobj: G) -> i32 {
     melee_core::ct!("ftKb_SpecialNKp_800FA878");
+    melee_core::referee_native!(ftKb_SpecialNKp_800FA878, [R(gobj, "HSD_GObj")], i, ftKb_SpecialNKp_800FA878(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = fpp(gobj);
@@ -228,6 +232,7 @@ unsafe fn start_vars(gobj: G, air: bool) {
 
 pub fn ftKb_SpecialNKp_800FA8B4(gobj: G) {
     melee_core::ct!("ftKb_SpecialNKp_800FA8B4");
+    melee_core::referee_native!(ftKb_SpecialNKp_800FA8B4, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNKp_800FA8B4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let msid = ms_for(fpp(gobj), ftKb_MS_KpSpecialNStart as u32, ftKb_MS_GkSpecialNStart as u32);
         st::Fighter_ChangeMotionState(gobj, msid, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());
@@ -237,6 +242,7 @@ pub fn ftKb_SpecialNKp_800FA8B4(gobj: G) {
 
 pub fn ftKb_SpecialNKp_800FA958(gobj: G) {
     melee_core::ct!("ftKb_SpecialNKp_800FA958");
+    melee_core::referee_native!(ftKb_SpecialNKp_800FA958, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNKp_800FA958(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let msid = ms_for(fpp(gobj), ftKb_MS_KpSpecialAirNStart as u32, ftKb_MS_GkSpecialAirNStart as u32);
         st::Fighter_ChangeMotionState(gobj, msid, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());

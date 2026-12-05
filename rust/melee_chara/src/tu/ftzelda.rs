@@ -74,6 +74,7 @@ pub mod ext {
 
 pub fn ftZd_Init_OnLoad(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_Init_OnLoad");
+    melee_core::referee_native!(ftZd_Init_OnLoad, [R(gobj, "HSD_GObj")], v, ftZd_Init_OnLoad(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = (*gobj).user_data as *mut Fighter;
         let item_list = (*(*fp).ft_data).x48_items;
@@ -85,27 +86,32 @@ pub fn ftZd_Init_OnLoad(gobj: *mut HSD_GObj) {
 
 pub fn ftZd_Init_801393AC(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_Init_801393AC");
+    melee_core::referee_native!(ftZd_Init_801393AC, [R(gobj, "HSD_GObj")], v, ftZd_Init_801393AC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::ftZd_SpecialLw_8013B5EC(gobj);
 }
 
 pub fn ftZd_Init_OnItemPickup(gobj: *mut HSD_GObj, flag: i32) {
     melee_core::ct!("ftZd_Init_OnItemPickup");
+    melee_core::referee_native!(ftZd_Init_OnItemPickup, [R(gobj, "HSD_GObj"), I(flag)], v, ftZd_Init_OnItemPickup(gobj, flag)); // referee: entry hook (gen_entry_hooks.py)
     ftinl::Fighter_OnItemPickup(gobj, flag, 1, 1);
 }
 
 pub fn ftZd_Init_OnItemDrop(gobj: *mut HSD_GObj, flag: i32) {
     melee_core::ct!("ftZd_Init_OnItemDrop");
+    melee_core::referee_native!(ftZd_Init_OnItemDrop, [R(gobj, "HSD_GObj"), I(flag)], v, ftZd_Init_OnItemDrop(gobj, flag)); // referee: entry hook (gen_entry_hooks.py)
     ftinl::Fighter_OnItemDrop(gobj, flag, 1, 1);
 }
 
 pub fn ftZd_Init_LoadSpecialAttrs(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_Init_LoadSpecialAttrs");
+    melee_core::referee_native!(ftZd_Init_LoadSpecialAttrs, [R(gobj, "HSD_GObj")], v, ftZd_Init_LoadSpecialAttrs(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { ftinl::copy_attrs::<ftZelda_DatAttrs>(gobj) }
 }
 
 /// `Zelda_RemoveDress`.
 pub fn ftZd_Init_801395C8(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_Init_801395C8");
+    melee_core::referee_native!(ftZd_Init_801395C8, [R(gobj, "HSD_GObj")], v, ftZd_Init_801395C8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let result = ext::ftParts_80074A74(gobj, 1);
     if result == -1 {
         ext::ftParts_80074A4C(gobj, 1, 0);
@@ -121,6 +127,7 @@ pub static mut ftZd_CostumeList: [melee_types::UnkCostumeStruct; 5] = unsafe { c
 /// `ftZd_Init_OnDeath` (src/melee/ft/kinds/ftZelda/ftzelda.c).
 pub fn ftZd_Init_OnDeath(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_Init_OnDeath");
+    melee_core::referee_native!(ftZd_Init_OnDeath, [R(gobj, "HSD_GObj")], v, ftZd_Init_OnDeath(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftParts_80074A4C(gobj, 0, 0);
@@ -132,6 +139,7 @@ pub fn ftZd_Init_OnDeath(gobj: *mut HSD_GObj) {
 /// `ftZd_Init_OnKnockbackEnter` (src/melee/ft/kinds/ftZelda/ftzelda.c).
 pub fn ftZd_Init_OnKnockbackEnter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_Init_OnKnockbackEnter");
+    melee_core::referee_native!(ftZd_Init_OnKnockbackEnter, [R(gobj, "HSD_GObj")], v, ftZd_Init_OnKnockbackEnter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnKnockbackEnter(gobj, 1);
     }
@@ -140,6 +148,7 @@ pub fn ftZd_Init_OnKnockbackEnter(gobj: *mut HSD_GObj) {
 /// `ftZd_Init_OnKnockbackExit` (src/melee/ft/kinds/ftZelda/ftzelda.c).
 pub fn ftZd_Init_OnKnockbackExit(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_Init_OnKnockbackExit");
+    melee_core::referee_native!(ftZd_Init_OnKnockbackExit, [R(gobj, "HSD_GObj")], v, ftZd_Init_OnKnockbackExit(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnKnockbackExit(gobj, 1);
     }
@@ -148,6 +157,7 @@ pub fn ftZd_Init_OnKnockbackExit(gobj: *mut HSD_GObj) {
 /// `ftZd_Init_OnItemInvisible` (src/melee/ft/kinds/ftZelda/ftzelda.c).
 pub fn ftZd_Init_OnItemInvisible(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_Init_OnItemInvisible");
+    melee_core::referee_native!(ftZd_Init_OnItemInvisible, [R(gobj, "HSD_GObj")], v, ftZd_Init_OnItemInvisible(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnItemInvisible(gobj, 1);
     }
@@ -156,6 +166,7 @@ pub fn ftZd_Init_OnItemInvisible(gobj: *mut HSD_GObj) {
 /// `ftZd_Init_OnItemVisible` (src/melee/ft/kinds/ftZelda/ftzelda.c).
 pub fn ftZd_Init_OnItemVisible(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_Init_OnItemVisible");
+    melee_core::referee_native!(ftZd_Init_OnItemVisible, [R(gobj, "HSD_GObj")], v, ftZd_Init_OnItemVisible(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnItemVisible(gobj, 1);
     }

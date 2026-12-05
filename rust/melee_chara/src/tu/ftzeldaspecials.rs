@@ -107,6 +107,7 @@ unsafe fn joint(fp: *mut Fighter, part: usize) -> *mut core::ffi::c_void {
 /// `ftZd_Init_801393AC` (ft/kinds/ftZelda/ftzelda.c): not ported yet (a callback address only here).
 pub unsafe extern "C" fn ftZd_Init_801393AC(_gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_Init_801393AC");
+    melee_core::referee_native!(ftZd_Init_801393AC, [R(_gobj, "HSD_GObj")], v, ftZd_Init_801393AC(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     { unsafe { crate::tu::ftzelda::ftZd_Init_801393AC(_gobj as _); } return; };
 }
 
@@ -132,6 +133,7 @@ unsafe fn spawn_din_fire_on_window(gobj: *mut HSD_GObj, fp: *mut Fighter, sa: *m
 /// `ftZd_SpecialS_Enter` (343, Zelda's side B on the ground).
 pub fn ftZd_SpecialS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_SpecialS_Enter");
+    melee_core::referee_native!(ftZd_SpecialS_Enter, [R(gobj, "HSD_GObj")], v, ftZd_SpecialS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let temp_f1: f32 = 0.0;
         let fp = fpp(gobj);
@@ -152,6 +154,7 @@ pub fn ftZd_SpecialS_Enter(gobj: *mut HSD_GObj) {
 /// `ftZd_SpecialAirS_Enter` (346, the aerial side B: stops vertical velocity).
 pub fn ftZd_SpecialAirS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_SpecialAirS_Enter");
+    melee_core::referee_native!(ftZd_SpecialAirS_Enter, [R(gobj, "HSD_GObj")], v, ftZd_SpecialAirS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let temp_f1: f32 = 0.0;
         let fp = fpp(gobj);

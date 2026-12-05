@@ -122,6 +122,7 @@ pub unsafe extern "C" fn cb_ftGw_SpecialS_ItemJudgementExitHitlag(g: *mut HSD_GO
 /// Create the Judgement item (and the number-9 effect item).
 pub fn ftGw_SpecialS_ItemJudgementSetup(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialS_ItemJudgementSetup");
+    melee_core::referee_native!(ftGw_SpecialS_ItemJudgementSetup, [R(gobj, "HSD_GObj")], v, ftGw_SpecialS_ItemJudgementSetup(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let mut sp20 = Vec { x: 0.0, y: 0.0, z: 0.0 };
         let fp = fpp(gobj);
@@ -156,6 +157,7 @@ pub fn ftGw_SpecialS_ItemJudgementSetup(gobj: *mut HSD_GObj) {
 /// Set Judgement flags + clear pointers.
 pub fn ftGw_SpecialS_ItemJudgementSetFlag(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialS_ItemJudgementSetFlag");
+    melee_core::referee_native!(ftGw_SpecialS_ItemJudgementSetFlag, [R(gobj, "HSD_GObj")], v, ftGw_SpecialS_ItemJudgementSetFlag(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         ftGw_SpecialS_ItemJudgementExitHitlag(gobj);
@@ -180,6 +182,7 @@ pub fn ftGw_SpecialS_ItemJudgementRemove(gobj: *mut HSD_GObj) {
 /// Apply hitlag to the Judgement item (static in the C).
 pub fn ftGw_SpecialS_ItemJudgementEnterHitlag(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialS_ItemJudgementEnterHitlag");
+    melee_core::referee_native!(ftGw_SpecialS_ItemJudgementEnterHitlag, [R(gobj, "HSD_GObj")], v, ftGw_SpecialS_ItemJudgementEnterHitlag(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.gw.x2264_judgementGObj.is_null() {
@@ -191,6 +194,7 @@ pub fn ftGw_SpecialS_ItemJudgementEnterHitlag(gobj: *mut HSD_GObj) {
 /// Remove hitlag for the Judgement item (static in the C).
 pub fn ftGw_SpecialS_ItemJudgementExitHitlag(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialS_ItemJudgementExitHitlag");
+    melee_core::referee_native!(ftGw_SpecialS_ItemJudgementExitHitlag, [R(gobj, "HSD_GObj")], v, ftGw_SpecialS_ItemJudgementExitHitlag(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.gw.x2264_judgementGObj.is_null() {
@@ -205,6 +209,7 @@ pub fn ftGw_SpecialS_ItemJudgementExitHitlag(gobj: *mut HSD_GObj) {
 /// build compiles with `-ftrivial-auto-var-init=zero`, so they are zero here.
 pub fn ftGw_SpecialS_GetRandomInt(gobj: *mut HSD_GObj) -> i32 {
     melee_core::ct!("ftGw_SpecialS_GetRandomInt");
+    melee_core::referee_native!(ftGw_SpecialS_GetRandomInt, [R(gobj, "HSD_GObj")], i, ftGw_SpecialS_GetRandomInt(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let sa = (*fp).dat_attrs as *const ftGameWatchAttributes;
@@ -242,6 +247,7 @@ pub fn ftGw_SpecialS_GetRandomInt(gobj: *mut HSD_GObj) -> i32 {
 /// Grounded Judgement Motion State handler.
 pub fn ftGw_SpecialS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialS_Enter");
+    melee_core::referee_native!(ftGw_SpecialS_Enter, [R(gobj, "HSD_GObj")], v, ftGw_SpecialS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fpp(gobj)).self_vel.y = 0.0;
@@ -263,6 +269,7 @@ pub fn ftGw_SpecialS_Enter(gobj: *mut HSD_GObj) {
 /// Aerial Judgement Motion State handler.
 pub fn ftGw_SpecialAirS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialAirS_Enter");
+    melee_core::referee_native!(ftGw_SpecialAirS_Enter, [R(gobj, "HSD_GObj")], v, ftGw_SpecialAirS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let gaw_attrs = (*fp).dat_attrs as *const ftGameWatchAttributes;
@@ -330,6 +337,7 @@ pub fn ftGw_SpecialAirS_Coll(gobj: *mut HSD_GObj) {
 /// Ground -> air Judgement Motion State handler (static in the C).
 pub fn ftGw_SpecialS_GroundToAir(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialS_GroundToAir");
+    melee_core::referee_native!(ftGw_SpecialS_GroundToAir, [R(gobj, "HSD_GObj")], v, ftGw_SpecialS_GroundToAir(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_8007D5D4(&mut *fp);
@@ -352,6 +360,7 @@ pub fn ftGw_SpecialS_GroundToAir(gobj: *mut HSD_GObj) {
 /// Air -> ground Judgement Motion State handler (static in the C).
 pub fn ftGw_SpecialAirS_AirToGround(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialAirS_AirToGround");
+    melee_core::referee_native!(ftGw_SpecialAirS_AirToGround, [R(gobj, "HSD_GObj")], v, ftGw_SpecialAirS_AirToGround(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).u.gw.x2234 = 0;
@@ -372,6 +381,7 @@ pub fn ftGw_SpecialAirS_AirToGround(gobj: *mut HSD_GObj) {
 // ---- folded from chars (consolidation step 20/21) ----
 pub fn ftGw_SpecialS_ItemCheckJudgementRemove(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftGw_SpecialS_ItemCheckJudgementRemove");
+    melee_core::referee_native!(ftGw_SpecialS_ItemCheckJudgementRemove, [R(gobj, "HSD_GObj")], i, ftGw_SpecialS_ItemCheckJudgementRemove(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &*((*gobj).user_data as *const Fighter) };
     crate::chars::ftGameWatch::outside(fp, ftGw_MS_SpecialS1 as u32, ftGw_MS_SpecialAirS9 as u32)
 }

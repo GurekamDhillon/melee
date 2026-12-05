@@ -282,7 +282,6 @@ pub fn ftSk_SpecialNStart_IASA(_gobj: *mut HSD_GObj) { melee_core::ct!("ftSk_Spe
 
 /// `doIasa` (static): B released -> End (needles go out at the accessory callback); L/R -> Cancel.
 unsafe fn doIasa(gobj: *mut HSD_GObj, end_msid: i32, cancel_msid: i32) {
-    melee_core::referee_native!(doIasa, [R(gobj, "HSD_GObj"), I(end_msid), I(cancel_msid)], v, doIasa(gobj, end_msid, cancel_msid)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpp(gobj);
     if ((*fp).input.held_buttons[0] as i32 & HSD_PAD_B) == 0 {
         (*fp).mv.sk.specialn.x0 = 0;

@@ -133,6 +133,7 @@ pub const ftZd_MF_SpecialN_Coll: u32 = ftCommon_GroundAirColl_MF
 /// `ftZd_SpecialN_8013A830` (accessory callback; stored into `accessory4_cb`).
 pub unsafe extern "C" fn ftZd_SpecialN_8013A830(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_SpecialN_8013A830");
+    melee_core::referee_native!(ftZd_SpecialN_8013A830, [R(gobj, "HSD_GObj")], v, ftZd_SpecialN_8013A830(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpp(gobj);
     if (*fp).x2219_b0() == 0 {
         ext::efSync_Spawn(1268, gobj, joint(fp, FtPart_TransN as usize));
@@ -145,6 +146,7 @@ pub unsafe extern "C" fn ftZd_SpecialN_8013A830(gobj: *mut HSD_GObj) {
 /// `ftZd_SpecialN_8013A8AC` (accessory callback; the air variant's).
 pub unsafe extern "C" fn ftZd_SpecialN_8013A8AC(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_SpecialN_8013A8AC");
+    melee_core::referee_native!(ftZd_SpecialN_8013A8AC, [R(gobj, "HSD_GObj")], v, ftZd_SpecialN_8013A8AC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = fpp(gobj);
     if (*fp).x2219_b0() == 0 {
         ext::efSync_Spawn(1269, gobj, joint(fp, FtPart_TransN as usize));
@@ -165,6 +167,7 @@ pub unsafe extern "C" fn ftZd_SpecialN_8013ADB0_cb(gobj: *mut HSD_GObj) {
 /// `ftZd_Init_801393AC` (ft/kinds/ftZelda/ftzelda.c): death / take-damage callback, not ported yet.
 pub unsafe extern "C" fn ftZd_Init_801393AC(_gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_Init_801393AC");
+    melee_core::referee_native!(ftZd_Init_801393AC, [R(_gobj, "HSD_GObj")], v, ftZd_Init_801393AC(_gobj)); // referee: entry hook (gen_entry_hooks.py)
     { unsafe { crate::tu::ftzelda::ftZd_Init_801393AC(_gobj as _); } return; };
 }
 
@@ -179,6 +182,7 @@ unsafe fn start_action_helper(gobj: *mut HSD_GObj) {
 /// `ftZd_SpecialN_Enter` (ftzeldaspecialn.c, 8013A7xx block).
 pub fn ftZd_SpecialN_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_SpecialN_Enter");
+    melee_core::referee_native!(ftZd_SpecialN_Enter, [R(gobj, "HSD_GObj")], v, ftZd_SpecialN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let temp_f1: f32 = 0.0;
         let fp = fpp(gobj);
@@ -192,6 +196,7 @@ pub fn ftZd_SpecialN_Enter(gobj: *mut HSD_GObj) {
 /// `ftZd_SpecialAirN_Enter`.
 pub fn ftZd_SpecialAirN_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_SpecialAirN_Enter");
+    melee_core::referee_native!(ftZd_SpecialAirN_Enter, [R(gobj, "HSD_GObj")], v, ftZd_SpecialAirN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let sa = da_of(fp);
@@ -262,6 +267,7 @@ pub fn ftZd_SpecialAirN_Coll(gobj: *mut HSD_GObj) {
 /// `ftZd_SpecialN_8013AC88`: ground-to-air transition, reflect hit if the window is open.
 pub fn ftZd_SpecialN_8013AC88(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_SpecialN_8013AC88");
+    melee_core::referee_native!(ftZd_SpecialN_8013AC88, [R(gobj, "HSD_GObj")], v, ftZd_SpecialN_8013AC88(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         ground_to_air(gobj, fp, 342, ftZd_MF_SpecialN_Coll);
@@ -276,6 +282,7 @@ pub fn ftZd_SpecialN_8013AC88(gobj: *mut HSD_GObj) {
 /// `ftZd_SpecialN_8013AD1C`: air-to-ground transition.
 pub fn ftZd_SpecialN_8013AD1C(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_SpecialN_8013AD1C");
+    melee_core::referee_native!(ftZd_SpecialN_8013AD1C, [R(gobj, "HSD_GObj")], v, ftZd_SpecialN_8013AD1C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         air_to_ground(gobj, fp, 341, ftZd_MF_SpecialN_Coll);
@@ -335,6 +342,7 @@ pub fn ftZd_SpecialN_Phys(gobj: *mut HSD_GObj) {
 /// `ftZd_SpecialN_8013ADB0` (src/melee/ft/kinds/ftZelda/ftzeldaspecialn.c).
 pub fn ftZd_SpecialN_8013ADB0(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_SpecialN_8013ADB0");
+    melee_core::referee_native!(ftZd_SpecialN_8013ADB0, [R(gobj, "HSD_GObj")], v, ftZd_SpecialN_8013ADB0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         return;
     }

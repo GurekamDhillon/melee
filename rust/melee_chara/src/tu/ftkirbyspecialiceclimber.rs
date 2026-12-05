@@ -94,6 +94,7 @@ pub unsafe extern "C" fn cb_fn_801090D4(g: G) {
 
 pub fn ftKb_SpecialNIc_80108CE8(gobj: G, it_gobj: G) {
     melee_core::ct!("ftKb_SpecialNIc_80108CE8");
+    melee_core::referee_native!(ftKb_SpecialNIc_80108CE8, [R(gobj, "HSD_GObj"), R(it_gobj, "HSD_GObj")], v, ftKb_SpecialNIc_80108CE8(gobj, it_gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let ft = fpp(gobj);
         if it_gobj == (*ft).u.kb.xC0 {
@@ -112,6 +113,7 @@ pub unsafe extern "C" fn cb_ftKb_SpecialNIc_80108D04(g: G) {
 
 pub fn ftKb_SpecialNIc_80108D04(gobj: G) {
     melee_core::ct!("ftKb_SpecialNIc_80108D04");
+    melee_core::referee_native!(ftKb_SpecialNIc_80108D04, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNIc_80108D04(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.kb.xC0.is_null() {
@@ -139,6 +141,7 @@ unsafe fn attach_hat_accessory(gobj: G) {
 
 pub fn ftKb_SpecialNIc_80108D64(gobj: G) {
     melee_core::ct!("ftKb_SpecialNIc_80108D64");
+    melee_core::referee_native!(ftKb_SpecialNIc_80108D64, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNIc_80108D64(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).x2210.throw_flags = 0;
@@ -153,6 +156,7 @@ pub fn ftKb_SpecialNIc_80108D64(gobj: G) {
 
 pub fn ftKb_SpecialNIc_80108E14(gobj: G) {
     melee_core::ct!("ftKb_SpecialNIc_80108E14");
+    melee_core::referee_native!(ftKb_SpecialNIc_80108E14, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNIc_80108E14(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = (*fp).dat_attrs as *const ftKb_DatAttrs;
@@ -216,6 +220,7 @@ pub fn ftKb_PpSpecialAirN_Coll(gobj: G) {
 
 pub fn fn_801090D4(gobj: G) {
     melee_core::ct!("fn_801090D4");
+    melee_core::referee_native!(fn_801090D4, [R(gobj, "HSD_GObj")], v, fn_801090D4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let cmd = (*fp).cmd_vars[0];
@@ -254,6 +259,7 @@ pub fn fn_801090D4(gobj: G) {
 
 pub fn ftKb_SpecialNYs_80109238(gobj: G) -> Fighter_Part {
     melee_core::ct!("ftKb_SpecialNYs_80109238");
+    melee_core::referee_native!(ftKb_SpecialNYs_80109238, [R(gobj, "HSD_GObj")], i, ftKb_SpecialNYs_80109238(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { melee_fighter::hooks::ftparts_get_bone_index(&*fpp(gobj), FtPart_TransN2 as i32) as Fighter_Part }
 }
 

@@ -123,6 +123,7 @@ unsafe fn start_vars(fp: *mut Fighter) {
 
 pub fn ftNs_SpecialLwStart_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialLwStart_Enter");
+    melee_core::referee_native!(ftNs_SpecialLwStart_Enter, [R(gobj, "HSD_GObj")], v, ftNs_SpecialLwStart_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         start_vars(fp);
@@ -133,6 +134,7 @@ pub fn ftNs_SpecialLwStart_Enter(gobj: *mut HSD_GObj) {
 
 pub fn ftNs_SpecialAirLwStart_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialAirLwStart_Enter");
+    melee_core::referee_native!(ftNs_SpecialAirLwStart_Enter, [R(gobj, "HSD_GObj")], v, ftNs_SpecialAirLwStart_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let a = attrs(fp);
@@ -218,6 +220,7 @@ pub fn ftNs_SpecialAirLwStart_Coll(gobj: *mut HSD_GObj) {
 
 pub fn ftNs_SpecialLwStart_GroundToAir(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialLwStart_GroundToAir");
+    melee_core::referee_native!(ftNs_SpecialLwStart_GroundToAir, [R(gobj, "HSD_GObj")], v, ftNs_SpecialLwStart_GroundToAir(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_GroundToAirStateChange(gobj, &mut *fp, ftNs_MS_SpecialAirLwStart as i32, FTNESS_SPECIALLW_COLL_FLAG);
@@ -226,6 +229,7 @@ pub fn ftNs_SpecialLwStart_GroundToAir(gobj: *mut HSD_GObj) {
 
 pub fn ftNs_SpecialAirLwStart_AirToGround(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialAirLwStart_AirToGround");
+    melee_core::referee_native!(ftNs_SpecialAirLwStart_AirToGround, [R(gobj, "HSD_GObj")], v, ftNs_SpecialAirLwStart_AirToGround(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_AirToGroundStateChange(gobj, &mut *fp, ftNs_MS_SpecialLwStart as i32, FTNESS_SPECIALLW_COLL_FLAG);
@@ -310,6 +314,7 @@ unsafe fn create_absorb_hit(gobj: *mut HSD_GObj) {
 
 pub fn ftNs_SpecialLwHold_GroundToAir(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialLwHold_GroundToAir");
+    melee_core::referee_native!(ftNs_SpecialLwHold_GroundToAir, [R(gobj, "HSD_GObj")], v, ftNs_SpecialLwHold_GroundToAir(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_GroundToAirStateChange(gobj, &mut *fp, ftNs_MS_SpecialAirLwHold as i32, FTNESS_SPECIALLW_COLL_FLAG);
@@ -319,6 +324,7 @@ pub fn ftNs_SpecialLwHold_GroundToAir(gobj: *mut HSD_GObj) {
 
 pub fn ftNs_SpecialAirLwHold_AirToGround(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialAirLwHold_AirToGround");
+    melee_core::referee_native!(ftNs_SpecialAirLwHold_AirToGround, [R(gobj, "HSD_GObj")], v, ftNs_SpecialAirLwHold_AirToGround(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_AirToGroundStateChange(gobj, &mut *fp, ftNs_MS_SpecialLwHold as i32, FTNESS_SPECIALLW_COLL_FLAG);
@@ -329,6 +335,7 @@ pub fn ftNs_SpecialAirLwHold_AirToGround(gobj: *mut HSD_GObj) {
 
 pub fn ftNs_SpecialLwHold_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialLwHold_Enter");
+    melee_core::referee_native!(ftNs_SpecialLwHold_Enter, [R(gobj, "HSD_GObj")], v, ftNs_SpecialLwHold_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_ChangeMotionState(gobj, ftNs_MS_SpecialLwHold as i32, Ft_MF_KeepGfx, 0.0, 1.0, 0.0, null());
         create_absorb_hit(gobj);
@@ -337,6 +344,7 @@ pub fn ftNs_SpecialLwHold_Enter(gobj: *mut HSD_GObj) {
 
 pub fn ftNs_SpecialAirLwHold_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialAirLwHold_Enter");
+    melee_core::referee_native!(ftNs_SpecialAirLwHold_Enter, [R(gobj, "HSD_GObj")], v, ftNs_SpecialAirLwHold_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_ChangeMotionState(gobj, ftNs_MS_SpecialAirLwHold as i32, Ft_MF_KeepGfx, 0.0, 1.0, 0.0, null());
         create_absorb_hit(gobj);
@@ -420,6 +428,7 @@ pub fn ftNs_SpecialAirLwTurn_Coll(gobj: *mut HSD_GObj) {
 
 pub fn ftNs_SpecialLwTurn_GroundToAir(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialLwTurn_GroundToAir");
+    melee_core::referee_native!(ftNs_SpecialLwTurn_GroundToAir, [R(gobj, "HSD_GObj")], v, ftNs_SpecialLwTurn_GroundToAir(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_GroundToAirStateChange(gobj, &mut *fp, ftNs_MS_SpecialAirLwTurn as i32, FTNESS_SPECIALLW_COLL_FLAG);
@@ -428,6 +437,7 @@ pub fn ftNs_SpecialLwTurn_GroundToAir(gobj: *mut HSD_GObj) {
 
 pub fn ftNs_SpecialAirLwTurn_AirToGround(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialAirLwTurn_AirToGround");
+    melee_core::referee_native!(ftNs_SpecialAirLwTurn_AirToGround, [R(gobj, "HSD_GObj")], v, ftNs_SpecialAirLwTurn_AirToGround(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_AirToGroundStateChange(gobj, &mut *fp, ftNs_MS_SpecialLwTurn as i32, FTNESS_SPECIALLW_COLL_FLAG);
@@ -438,6 +448,7 @@ pub fn ftNs_SpecialAirLwTurn_AirToGround(gobj: *mut HSD_GObj) {
 /// Decide grounded or aerial Hold after a Turn/Hit; returns C `bool` (false = went to End).
 pub fn ftNs_SpecialLwHold_GroundOrAir(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftNs_SpecialLwHold_GroundOrAir");
+    melee_core::referee_native!(ftNs_SpecialLwHold_GroundOrAir, [R(gobj, "HSD_GObj")], i, ftNs_SpecialLwHold_GroundOrAir(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).mv.ns.speciallw.releaseLag <= 0 && (*fp).mv.ns.speciallw.isRelease != 0 {
@@ -516,6 +527,7 @@ pub fn ftNs_SpecialAirLwHit_Coll(gobj: *mut HSD_GObj) {
 
 pub fn ftNs_SpecialLwHit_GroundToAir(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialLwHit_GroundToAir");
+    melee_core::referee_native!(ftNs_SpecialLwHit_GroundToAir, [R(gobj, "HSD_GObj")], v, ftNs_SpecialLwHit_GroundToAir(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_GroundToAirStateChange(gobj, &mut *fp, ftNs_MS_SpecialAirLwHit as i32, FTNESS_SPECIALLW_COLL_FLAG);
@@ -525,6 +537,7 @@ pub fn ftNs_SpecialLwHit_GroundToAir(gobj: *mut HSD_GObj) {
 
 pub fn ftNs_SpecialAirLwHit_AirToGround(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialAirLwHit_AirToGround");
+    melee_core::referee_native!(ftNs_SpecialAirLwHit_AirToGround, [R(gobj, "HSD_GObj")], v, ftNs_SpecialAirLwHit_AirToGround(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_AirToGroundStateChange(gobj, &mut *fp, ftNs_MS_SpecialLwHit as i32, FTNESS_SPECIALLW_COLL_FLAG);
@@ -536,6 +549,7 @@ pub fn ftNs_SpecialAirLwHit_AirToGround(gobj: *mut HSD_GObj) {
 /// PSI Magnet `OnAbsorb` hook: heal Ness by the absorbed damage, face the hit and restart Hit.
 pub fn ftNs_AbsorbThink_DecideAction(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_AbsorbThink_DecideAction");
+    melee_core::referee_native!(ftNs_AbsorbThink_DecideAction, [R(gobj, "HSD_GObj")], v, ftNs_AbsorbThink_DecideAction(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let sa = attrs(fp);
@@ -617,6 +631,7 @@ pub fn ftNs_SpecialAirLwEnd_Coll(gobj: *mut HSD_GObj) {
 
 pub fn ftNs_SpecialLwEnd_GroundToAir(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialLwEnd_GroundToAir");
+    melee_core::referee_native!(ftNs_SpecialLwEnd_GroundToAir, [R(gobj, "HSD_GObj")], v, ftNs_SpecialLwEnd_GroundToAir(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_GroundToAirStateChange(gobj, &mut *fp, ftNs_MS_SpecialAirLwEnd as i32, FTNESS_SPECIALLW_END_FLAG);
@@ -625,6 +640,7 @@ pub fn ftNs_SpecialLwEnd_GroundToAir(gobj: *mut HSD_GObj) {
 
 pub fn ftNs_SpecialAirLwEnd_AirToGround(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialAirLwEnd_AirToGround");
+    melee_core::referee_native!(ftNs_SpecialAirLwEnd_AirToGround, [R(gobj, "HSD_GObj")], v, ftNs_SpecialAirLwEnd_AirToGround(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_AirToGroundStateChange(gobj, &mut *fp, ftNs_MS_SpecialLwEnd as i32, FTNESS_SPECIALLW_END_FLAG);
@@ -634,11 +650,13 @@ pub fn ftNs_SpecialAirLwEnd_AirToGround(gobj: *mut HSD_GObj) {
 
 pub fn ftNs_SpecialLwEnd_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialLwEnd_Enter");
+    melee_core::referee_native!(ftNs_SpecialLwEnd_Enter, [R(gobj, "HSD_GObj")], v, ftNs_SpecialLwEnd_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     st::Fighter_ChangeMotionState(gobj, ftNs_MS_SpecialLwEnd as i32, 0, 0.0, 1.0, 0.0, null());
 }
 
 pub fn ftNs_SpecialAirLwEnd_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialAirLwEnd_Enter");
+    melee_core::referee_native!(ftNs_SpecialAirLwEnd_Enter, [R(gobj, "HSD_GObj")], v, ftNs_SpecialAirLwEnd_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     st::Fighter_ChangeMotionState(gobj, ftNs_MS_SpecialAirLwEnd as i32, 0, 0.0, 1.0, 0.0, null());
 }
 

@@ -240,3 +240,35 @@ fn pointer_tables_map_as_handle_tables() {
     gs.st32(h + 4, t).unwrap();
     assert_eq!(x8.anims, table.as_mut_ptr());
 }
+
+/// A pointer field holding an address the host cannot read (a stale or mistyped field: Yoshi's egg, it_802742F4, read
+/// 0x1010000000B through one and took the process down) faults the guest load when the host gives `readable`, and is
+/// not registered as an object (notes/referee.md 10.18).
+#[test]
+fn unreadable_pointer_faults_the_guest() {
+    use melee_types::HSD_JObj;
+    let bad = 0x0101_0000_000Busize;
+    let mut j: Box<HSD_JObj> = {
+        let gc = vec![0u8; HSD_JObj::GC_BYTES as usize];
+        let relocs = RelocSet::default();
+        let mut d = GcDecoder::new(&gc, &relocs);
+        Box::new(HSD_JObj::gc_decode(&mut d, 0))
+    };
+    j.child = bad as *mut HSD_JObj;
+    let nat = core::mem::offset_of!(HSD_JObj, child);
+    let mut gs = GuestSpace::new();
+    let at = (0..HSD_JObj::GC_BYTES).step_by(4).find(|&o| matches!(gs.layouts.locate("HSD_JObj", o), Loc::Ptr(n, 0, _) if n == nat)).expect("HSD_JObj.child's GC offset");
+    gs.readable = Some(|p, _| p != 0x0101_0000_000B);
+    let h = unsafe { gs.add_native(None, "HSD_JObj", &mut *j as *mut HSD_JObj as *mut u8) }.unwrap();
+    assert!(gs.ld32(h + at).is_err(), "an unreadable pointee faults the load");
+    // a readable pointee still registers
+    let mut k: Box<HSD_JObj> = {
+        let gc = vec![0u8; HSD_JObj::GC_BYTES as usize];
+        let relocs = RelocSet::default();
+        let mut d = GcDecoder::new(&gc, &relocs);
+        Box::new(HSD_JObj::gc_decode(&mut d, 0))
+    };
+    j.child = &mut *k;
+    let c = gs.ld32(h + at).unwrap();
+    assert_eq!(gs.native(c), Some(&*k as *const HSD_JObj as usize));
+}

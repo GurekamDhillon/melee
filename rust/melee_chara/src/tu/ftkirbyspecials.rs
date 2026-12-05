@@ -82,12 +82,14 @@ unsafe fn set_effect_hitlag_callbacks(fp: *mut Fighter) {
 /// `ftKb_SpecialN_800F5800`: current position (the root module's Fighter-only half).
 pub fn ftKb_SpecialN_800F5800(gobj: *mut HSD_GObj, vec: &mut Vec3) {
     melee_core::ct!("ftKb_SpecialN_800F5800");
+    melee_core::referee_native!(ftKb_SpecialN_800F5800, [R(gobj, "HSD_GObj"), P(vec as *const _ as *const u8, 12)], v, ftKb_SpecialN_800F5800(gobj, vec)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { crate::chars::ftKirby::ftkirbyspecials::ftKb_SpecialN_800F5800(&*fpp(gobj), vec) }
 }
 
 /// `ftKb_SpecialAirLw_800F539C`: clear the hat item pointer.
 pub fn ftKb_SpecialAirLw_800F539C(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialAirLw_800F539C");
+    melee_core::referee_native!(ftKb_SpecialAirLw_800F539C, [R(gobj, "HSD_GObj")], v, ftKb_SpecialAirLw_800F539C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         (*fpp(gobj)).u.kb.hat.x0 = core::ptr::null_mut();
     }
@@ -123,6 +125,7 @@ pub fn fn_800F53AC_CleanupItem(gobj: *mut HSD_GObj) {
 /// `fn_800F53AC` (accessory4 callback: hat item spawn / cleanup).
 pub fn fn_800F53AC(gobj: *mut HSD_GObj) {
     melee_core::ct!("fn_800F53AC");
+    melee_core::referee_native!(fn_800F53AC, [R(gobj, "HSD_GObj")], v, fn_800F53AC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let mut pos = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
@@ -162,6 +165,7 @@ pub unsafe extern "C" fn cb_fn_800F53AC(g: *mut HSD_GObj) {
 
 pub fn ftKb_SpecialAirLw_800F5524(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialAirLw_800F5524");
+    melee_core::referee_native!(ftKb_SpecialAirLw_800F5524, [R(gobj, "HSD_GObj")], v, ftKb_SpecialAirLw_800F5524(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.kb.hat.x0.is_null() {
@@ -206,6 +210,7 @@ pub fn ftKb_SpecialAirS_Coll(gobj: *mut HSD_GObj) {
 /// Fills the victim collision box from the Kirby attributes (`ftKb_SpecialN_800F5820`).
 pub fn ftKb_SpecialN_800F5820(gobj: *mut HSD_GObj, victim_coll_box: *mut ftCollisionBox, victim_scale_x: f32) {
     melee_core::ct!("ftKb_SpecialN_800F5820");
+    melee_core::referee_native!(ftKb_SpecialN_800F5820, [R(gobj, "HSD_GObj"), R(victim_coll_box, "ftCollisionBox"), F(victim_scale_x)], v, ftKb_SpecialN_800F5820(gobj, victim_coll_box, victim_scale_x)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = (*fp).dat_attrs as *const ftKb_DatAttrs;
@@ -221,6 +226,7 @@ pub fn ftKb_SpecialN_800F5820(gobj: *mut HSD_GObj, victim_coll_box: *mut ftColli
 /// `ftKb_SpecialN_800F5874`: the two radians of the Kirby common-data ext attrs.
 pub fn ftKb_SpecialN_800F5874(arg0: *mut Vec2) {
     melee_core::ct!("ftKb_SpecialN_800F5874");
+    melee_core::referee_native!(ftKb_SpecialN_800F5874, [P(arg0, 8)], v, ftKb_SpecialN_800F5874(arg0)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let cd = (*crate::tu::ftkirbyspecialn::ftKb_KirbyFtData()).ext_attr as *const ftCommonData;
         (*arg0).x = (*cd).x9C_radians;
@@ -273,6 +279,7 @@ pub fn ftKb_SpecialAirS_Phys(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialS_Enter` (src/melee/ft/kinds/ftKirby/ftkirbyspecials.c).
 pub fn ftKb_SpecialS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialS_Enter");
+    melee_core::referee_native!(ftKb_SpecialS_Enter, [R(gobj, "HSD_GObj")], v, ftKb_SpecialS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).cmd_vars[0] = 0_u32;
@@ -285,6 +292,7 @@ pub fn ftKb_SpecialS_Enter(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialAirS_Enter` (src/melee/ft/kinds/ftKirby/ftkirbyspecials.c).
 pub fn ftKb_SpecialAirS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialAirS_Enter");
+    melee_core::referee_native!(ftKb_SpecialAirS_Enter, [R(gobj, "HSD_GObj")], v, ftKb_SpecialAirS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).cmd_vars[0] = 0_u32;

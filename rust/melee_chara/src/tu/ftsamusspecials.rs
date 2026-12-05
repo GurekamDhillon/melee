@@ -63,6 +63,7 @@ pub mod ext {
 /// `ftSs_SpecialS_Enter`
 pub unsafe extern "C" fn ftSs_SpecialS_Enter(mut gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSs_SpecialS_Enter");
+    melee_core::referee_native!(ftSs_SpecialS_Enter, [R(gobj, "HSD_GObj")], v, ftSs_SpecialS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut fp: *mut Fighter = HSD_GObjGetUserData(gobj) as *mut Fighter;
     let mut samus_attr: *mut _ftSamusAttributes = getFtSpecialAttrs(fp) as *mut _ftSamusAttributes;
     (*fp).gr_vel = (*fp).gr_vel / (*samus_attr).x2C;
@@ -80,6 +81,7 @@ pub unsafe extern "C" fn ftSs_SpecialS_Enter(mut gobj: *mut HSD_GObj) {
 /// `ftSs_SpecialAirS_Enter`
 pub unsafe extern "C" fn ftSs_SpecialAirS_Enter(mut gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSs_SpecialAirS_Enter");
+    melee_core::referee_native!(ftSs_SpecialAirS_Enter, [R(gobj, "HSD_GObj")], v, ftSs_SpecialAirS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut fp: *mut Fighter = HSD_GObjGetUserData(gobj) as *mut Fighter;
     let mut samus_attr: *mut _ftSamusAttributes = getFtSpecialAttrs(fp) as *mut _ftSamusAttributes;
     (*fp).self_vel.x = (*fp).self_vel.x / (*samus_attr).x2C;
@@ -253,6 +255,7 @@ pub fn ftSs_SpecialSSmash_Coll(gobj: *mut HSD_GObj) {
 /// `ftSs_SpecialS_8012A640` (src/melee/ft/kinds/ftSamus/ftsamusspecials.c).
 pub fn ftSs_SpecialS_8012A640(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSs_SpecialS_8012A640");
+    melee_core::referee_native!(ftSs_SpecialS_8012A640, [R(gobj, "HSD_GObj")], v, ftSs_SpecialS_8012A640(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::efLib_DestroyAll(gobj);

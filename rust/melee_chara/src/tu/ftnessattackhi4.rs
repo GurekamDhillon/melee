@@ -219,6 +219,7 @@ pub unsafe extern "C" fn cb_ftNs_AttackHi4_YoyoItemSetUnk2(g: *mut HSD_GObj) {
 
 pub fn ftNs_AttackHi4_YoyoUpdateHitPos(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_AttackHi4_YoyoUpdateHitPos");
+    melee_core::referee_native!(ftNs_AttackHi4_YoyoUpdateHitPos, [R(gobj, "HSD_GObj")], v, ftNs_AttackHi4_YoyoUpdateHitPos(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let hitbox = &mut (*fp).x914[0] as *mut HitCapsule;
@@ -233,6 +234,7 @@ pub fn ftNs_AttackHi4_YoyoUpdateHitPos(gobj: *mut HSD_GObj) {
 
 pub fn ftNs_AttackHi4_YoyoCheckTimedRehit(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_AttackHi4_YoyoCheckTimedRehit");
+    melee_core::referee_native!(ftNs_AttackHi4_YoyoCheckTimedRehit, [R(gobj, "HSD_GObj")], v, ftNs_AttackHi4_YoyoCheckTimedRehit(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).cmd_vars[0] == 0 && (*fp).mv.ns.attackhi4.yoyoRehitTimer > 0 {
@@ -248,6 +250,7 @@ pub fn ftNs_AttackHi4_YoyoCheckTimedRehit(gobj: *mut HSD_GObj) {
 /// `ftNs_AttackHi4_YoyoApplyDamage` (static): scale the Yo-Yo hitbox damage by the charge.
 pub fn ftNs_AttackHi4_YoyoApplyDamage(unk_float: f32, gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_AttackHi4_YoyoApplyDamage");
+    melee_core::referee_native!(ftNs_AttackHi4_YoyoApplyDamage, [F(unk_float), R(gobj, "HSD_GObj")], v, ftNs_AttackHi4_YoyoApplyDamage(unk_float, gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let a = attrs(fp);
@@ -274,6 +277,7 @@ fn push_ecb(coll: &mut CollData, b: &Vec3) {
 /// Returns the environment-hit bit set of a swept Yo-Yo probe (see the C `retval`).
 pub fn ftNs_AttackHi4_YoyoCheckEnvColl(gobj: *mut HSD_GObj, ecb_unk: &Vec3, ecb_unk2: &Vec3, float_unk: f32) -> i32 {
     melee_core::ct!("ftNs_AttackHi4_YoyoCheckEnvColl");
+    melee_core::referee_native!(ftNs_AttackHi4_YoyoCheckEnvColl, [R(gobj, "HSD_GObj"), P(ecb_unk as *const _ as *const u8, 12), P(ecb_unk2 as *const _ as *const u8, 12), F(float_unk)], i, ftNs_AttackHi4_YoyoCheckEnvColl(gobj, ecb_unk, ecb_unk2, float_unk)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let mut coll: Box<CollData> = Box::new(CollData::zeroed());
@@ -335,6 +339,7 @@ unsafe fn hand_pos(fp: *mut Fighter) -> Vec3 {
 
 pub fn ftNs_AttackHi4_YoyoSetUnkPos(gobj: *mut HSD_GObj, pos: &mut Vec3) {
     melee_core::ct!("ftNs_AttackHi4_YoyoSetUnkPos");
+    melee_core::referee_native!(ftNs_AttackHi4_YoyoSetUnkPos, [R(gobj, "HSD_GObj"), P(pos as *const _ as *const u8, 12)], v, ftNs_AttackHi4_YoyoSetUnkPos(gobj, pos)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         *pos = hand_pos(fpp(gobj));
     }
@@ -342,6 +347,7 @@ pub fn ftNs_AttackHi4_YoyoSetUnkPos(gobj: *mut HSD_GObj, pos: &mut Vec3) {
 
 pub fn ftNs_AttackHi4_YoyoSetHitPos(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_AttackHi4_YoyoSetHitPos");
+    melee_core::referee_native!(ftNs_AttackHi4_YoyoSetHitPos, [R(gobj, "HSD_GObj")], v, ftNs_AttackHi4_YoyoSetHitPos(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).u.ns.yoyo_hitbox_pos = hand_pos(fp);
@@ -362,6 +368,7 @@ pub fn blend_hit_pos(target: &Vec3, cur: &Vec3, w: f32) -> Vec3 {
 
 pub fn ftNs_AttackHi4_YoyoSetHitPosUnk(gobj: *mut HSD_GObj, pos_unk: f32) {
     melee_core::ct!("ftNs_AttackHi4_YoyoSetHitPosUnk");
+    melee_core::referee_native!(ftNs_AttackHi4_YoyoSetHitPosUnk, [R(gobj, "HSD_GObj"), F(pos_unk)], v, ftNs_AttackHi4_YoyoSetHitPosUnk(gobj, pos_unk)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let sp3c = hand_pos(fp);
@@ -373,6 +380,7 @@ pub fn ftNs_AttackHi4_YoyoSetHitPosUnk(gobj: *mut HSD_GObj, pos_unk: f32) {
 /// C `bool`: the Yo-Yo can be charged (nothing in the way and floor under the string).
 pub fn ftNs_AttackHi4_YoyoCheckNoObstruct(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftNs_AttackHi4_YoyoCheckNoObstruct");
+    melee_core::referee_native!(ftNs_AttackHi4_YoyoCheckNoObstruct, [R(gobj, "HSD_GObj")], i, ftNs_AttackHi4_YoyoCheckNoObstruct(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let ecb_x = 0.0_f32;
@@ -402,6 +410,7 @@ pub fn ftNs_AttackHi4_YoyoCheckNoObstruct(gobj: *mut HSD_GObj) -> bool {
 
 pub fn ftNs_AttackHi4_YoyoApplySmash(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_AttackHi4_YoyoApplySmash");
+    melee_core::referee_native!(ftNs_AttackHi4_YoyoApplySmash, [R(gobj, "HSD_GObj")], v, ftNs_AttackHi4_YoyoApplySmash(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).mv.ns.attackhi4.yoyoCurrentFrame = 0;
@@ -443,6 +452,7 @@ pub fn charge_damage_scale(mul: f32, frames: f32, duration: f32) -> f32 {
 
 pub fn ftNs_AttackHi4_YoyoSetChargeDamage(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_AttackHi4_YoyoSetChargeDamage");
+    melee_core::referee_native!(ftNs_AttackHi4_YoyoSetChargeDamage, [R(gobj, "HSD_GObj")], v, ftNs_AttackHi4_YoyoSetChargeDamage(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).mv.ns.attackhi4.yoyoCurrentFrame = 14;
@@ -525,6 +535,7 @@ pub fn ftNs_AttackHi4_YoyoThink_IsRemove(gobj: *mut HSD_GObj) -> bool {
 
 pub fn ftNs_AttackHi4_YoyoSetUnkRate(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_AttackHi4_YoyoSetUnkRate");
+    melee_core::referee_native!(ftNs_AttackHi4_YoyoSetUnkRate, [R(gobj, "HSD_GObj")], v, ftNs_AttackHi4_YoyoSetUnkRate(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let a = attrs(fp);
@@ -541,6 +552,7 @@ pub fn ftNs_AttackHi4_YoyoSetUnkRate(gobj: *mut HSD_GObj) {
 
 pub fn ftNs_AttackHi4_YoyoCreateItem(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_AttackHi4_YoyoCreateItem");
+    melee_core::referee_native!(ftNs_AttackHi4_YoyoCreateItem, [R(gobj, "HSD_GObj")], v, ftNs_AttackHi4_YoyoCreateItem(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let mut sp10 = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
@@ -562,6 +574,7 @@ pub fn ftNs_AttackHi4_YoyoCreateItem(gobj: *mut HSD_GObj) {
 
 pub fn ftNs_AttackHi4_YoyoItemSetFlag(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_AttackHi4_YoyoItemSetFlag");
+    melee_core::referee_native!(ftNs_AttackHi4_YoyoItemSetFlag, [R(gobj, "HSD_GObj")], v, ftNs_AttackHi4_YoyoItemSetFlag(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         ftNs_AttackHi4_YoyoItemSetUnk2(gobj);
@@ -571,6 +584,7 @@ pub fn ftNs_AttackHi4_YoyoItemSetFlag(gobj: *mut HSD_GObj) {
 
 pub fn ftNs_AttackHi4_YoyoItemDespawn(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_AttackHi4_YoyoItemDespawn");
+    melee_core::referee_native!(ftNs_AttackHi4_YoyoItemDespawn, [R(gobj, "HSD_GObj")], v, ftNs_AttackHi4_YoyoItemDespawn(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.ns.yoyo_gobj.is_null() {
@@ -583,6 +597,7 @@ pub fn ftNs_AttackHi4_YoyoItemDespawn(gobj: *mut HSD_GObj) {
 
 pub fn ftNs_AttackHi4_YoyoItemSetUnk(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_AttackHi4_YoyoItemSetUnk");
+    melee_core::referee_native!(ftNs_AttackHi4_YoyoItemSetUnk, [R(gobj, "HSD_GObj")], v, ftNs_AttackHi4_YoyoItemSetUnk(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.ns.yoyo_gobj.is_null() {
@@ -593,6 +608,7 @@ pub fn ftNs_AttackHi4_YoyoItemSetUnk(gobj: *mut HSD_GObj) {
 
 pub fn ftNs_AttackHi4_YoyoItemSetUnk2(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_AttackHi4_YoyoItemSetUnk2");
+    melee_core::referee_native!(ftNs_AttackHi4_YoyoItemSetUnk2, [R(gobj, "HSD_GObj")], v, ftNs_AttackHi4_YoyoItemSetUnk2(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.ns.yoyo_gobj.is_null() {
@@ -612,6 +628,7 @@ pub unsafe fn set_yoyo_callbacks(fp: *mut Fighter) {
 
 pub fn ftNs_AttackHi4_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_AttackHi4_Enter");
+    melee_core::referee_native!(ftNs_AttackHi4_Enter, [R(gobj, "HSD_GObj")], v, ftNs_AttackHi4_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).set_allow_interrupt(0);
@@ -745,6 +762,7 @@ pub fn ftNs_AttackHi4Charge_Coll(gobj: *mut HSD_GObj) {
 
 pub fn ftNs_AttackHi4Charge_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_AttackHi4Charge_Enter");
+    melee_core::referee_native!(ftNs_AttackHi4Charge_Enter, [R(gobj, "HSD_GObj")], v, ftNs_AttackHi4Charge_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::Fighter_ChangeMotionState(
@@ -855,6 +873,7 @@ pub fn ftNs_AttackHi4Release_Enter(gobj: *mut HSD_GObj) {
 /// fptosi saturating (NaN -> 0), which is Rust's `as i32`.
 pub fn ftNs_AttackHi4_YoyoStartTimedRehit(fp: &mut Fighter) {
     melee_core::ct!("ftNs_AttackHi4_YoyoStartTimedRehit");
+    melee_core::referee_native!(ftNs_AttackHi4_YoyoStartTimedRehit, [R(fp as *const _ as *mut u8, "Fighter")], v, ftNs_AttackHi4_YoyoStartTimedRehit(fp)); // referee: entry hook (gen_entry_hooks.py)
     let a: &ftNessAttributes = da(fp);
     unsafe { fp.mv.ns.attackhi4.yoyoRehitTimer = melee_core::ppc::fctiwz_f32(a.xB4_YOYO_REHIT_RATE) };
 }
@@ -862,6 +881,7 @@ pub fn ftNs_AttackHi4_YoyoStartTimedRehit(fp: &mut Fighter) {
 /// `ftNs_AttackHi4_YoyoSetVarAll` (src/melee/ft/kinds/ftNess/ftnessattackhi4.c).
 pub fn ftNs_AttackHi4_YoyoSetVarAll(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_AttackHi4_YoyoSetVarAll");
+    melee_core::referee_native!(ftNs_AttackHi4_YoyoSetVarAll, [R(gobj, "HSD_GObj")], v, ftNs_AttackHi4_YoyoSetVarAll(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).cmd_vars[1] = 0_u32;

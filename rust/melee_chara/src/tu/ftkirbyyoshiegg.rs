@@ -140,6 +140,7 @@ pub unsafe extern "C" fn cb_fn_8010B148(g: *mut HSD_GObj) {
 /// `fn_8010AA64` (static): the egg shrinks back to Kirby's scale over `x10` frames.
 pub fn fn_8010AA64(gobj: *mut HSD_GObj) {
     melee_core::ct!("fn_8010AA64");
+    melee_core::referee_native!(fn_8010AA64, [R(gobj, "HSD_GObj")], v, fn_8010AA64(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let jobj = (*gobj).hsd_obj as *mut HSD_JObj;
@@ -184,6 +185,7 @@ pub fn inlineB0(gobj: *mut HSD_GObj, hurt: &mut ftHurtboxInit) {
 
 pub fn ftKb_SpecialNYs_8010AC78(victim: *mut HSD_GObj, gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialNYs_8010AC78");
+    melee_core::referee_native!(ftKb_SpecialNYs_8010AC78, [R(victim, "HSD_GObj"), R(gobj, "HSD_GObj")], v, ftKb_SpecialNYs_8010AC78(victim, gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(victim);
         let jobj = (*victim).hsd_obj as *mut HSD_JObj;
@@ -298,16 +300,19 @@ pub fn ftCo_KirbyYoshiEgg_Coll(gobj: *mut HSD_GObj) {
 
 pub fn fn_8010B124(gobj: *mut HSD_GObj) {
     melee_core::ct!("fn_8010B124");
+    melee_core::referee_native!(fn_8010B124, [R(gobj, "HSD_GObj")], v, fn_8010B124(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { st::ftCommon_8007D7FC(&mut *fpp(gobj)) }
 }
 
 pub fn fn_8010B148(gobj: *mut HSD_GObj) {
     melee_core::ct!("fn_8010B148");
+    melee_core::referee_native!(fn_8010B148, [R(gobj, "HSD_GObj")], v, fn_8010B148(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { st::ftCommon_8007D5D4(&mut *fpp(gobj)) }
 }
 
 pub fn fn_8010B16C(gobj: *mut HSD_GObj) {
     melee_core::ct!("fn_8010B16C");
+    melee_core::referee_native!(fn_8010B16C, [R(gobj, "HSD_GObj")], v, fn_8010B16C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         // `grab_timer -= x1838_percentTemp * f()`: the IR is fmuladd(-x1838, f(), grab_timer).
@@ -322,5 +327,6 @@ pub fn fn_8010B16C(gobj: *mut HSD_GObj) {
 
 pub fn fn_8010B1D4(gobj: *mut HSD_GObj) {
     melee_core::ct!("fn_8010B1D4");
+    melee_core::referee_native!(fn_8010B1D4, [R(gobj, "HSD_GObj")], v, fn_8010B1D4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::Fighter_UpdateModelScale(gobj);
 }

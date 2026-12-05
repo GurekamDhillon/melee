@@ -99,6 +99,7 @@ pub unsafe extern "C" fn cb_ftGw_AttackS4_ItemTorchExitHitlag(g: *mut HSD_GObj) 
 /// Spawn the Fire Attack Torch and set up callbacks.
 pub fn ftGw_ItemTorchSetup(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_ItemTorchSetup");
+    melee_core::referee_native!(ftGw_ItemTorchSetup, [R(gobj, "HSD_GObj")], v, ftGw_ItemTorchSetup(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let mut sp10 = Vec { x: 0.0, y: 0.0, z: 0.0 };
         let fp = fpp(gobj);
@@ -121,6 +122,7 @@ pub fn ftGw_ItemTorchSetup(gobj: *mut HSD_GObj) {
 /// Set flags on the Torch (clear the pointer after ending its hitlag).
 pub fn ftGw_AttackS4_ItemTorchSetFlag(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_AttackS4_ItemTorchSetFlag");
+    melee_core::referee_native!(ftGw_AttackS4_ItemTorchSetFlag, [R(gobj, "HSD_GObj")], v, ftGw_AttackS4_ItemTorchSetFlag(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         ftGw_AttackS4_ItemTorchExitHitlag(gobj);
@@ -131,6 +133,7 @@ pub fn ftGw_AttackS4_ItemTorchSetFlag(gobj: *mut HSD_GObj) {
 /// Remove the Torch on damage.
 pub fn ftGw_AttackS4_ItemTorchOnDamage(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_AttackS4_ItemTorchOnDamage");
+    melee_core::referee_native!(ftGw_AttackS4_ItemTorchOnDamage, [R(gobj, "HSD_GObj")], v, ftGw_AttackS4_ItemTorchOnDamage(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.gw.x2254_fireGObj.is_null() {
@@ -143,6 +146,7 @@ pub fn ftGw_AttackS4_ItemTorchOnDamage(gobj: *mut HSD_GObj) {
 /// Apply hitlag to the Torch.
 pub fn ftGw_AttackS4_ItemTorchEnterHitlag(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_AttackS4_ItemTorchEnterHitlag");
+    melee_core::referee_native!(ftGw_AttackS4_ItemTorchEnterHitlag, [R(gobj, "HSD_GObj")], v, ftGw_AttackS4_ItemTorchEnterHitlag(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.gw.x2254_fireGObj.is_null() {
@@ -154,6 +158,7 @@ pub fn ftGw_AttackS4_ItemTorchEnterHitlag(gobj: *mut HSD_GObj) {
 /// End hitlag for the Torch.
 pub fn ftGw_AttackS4_ItemTorchExitHitlag(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_AttackS4_ItemTorchExitHitlag");
+    melee_core::referee_native!(ftGw_AttackS4_ItemTorchExitHitlag, [R(gobj, "HSD_GObj")], v, ftGw_AttackS4_ItemTorchExitHitlag(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.gw.x2254_fireGObj.is_null() {
@@ -172,6 +177,7 @@ pub fn ftGw_AttackS4_Coll(gobj: *mut HSD_GObj) {
 // ---- folded from chars (consolidation step 20/21) ----
 pub fn ftGw_AttackS4_ItemCheckTorchRemove(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftGw_AttackS4_ItemCheckTorchRemove");
+    melee_core::referee_native!(ftGw_AttackS4_ItemCheckTorchRemove, [R(gobj, "HSD_GObj")], i, ftGw_AttackS4_ItemCheckTorchRemove(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &*((*gobj).user_data as *const Fighter) };
     fp.motion_id as u32 != ftGw_MS_AttackS4 as u32
 }
@@ -193,6 +199,7 @@ pub fn ftGw_AttackS4_Phys(gobj: *mut HSD_GObj) {
 /// `ftGw_AttackS4_Enter` (src/melee/ft/kinds/ftGameWatch/ftgamewatchattacks4.c).
 pub fn ftGw_AttackS4_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_AttackS4_Enter");
+    melee_core::referee_native!(ftGw_AttackS4_Enter, [R(gobj, "HSD_GObj")], v, ftGw_AttackS4_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).set_allow_interrupt(0);

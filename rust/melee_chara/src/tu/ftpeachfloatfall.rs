@@ -36,6 +36,7 @@ unsafe fn fpp(gobj: *mut HSD_GObj) -> *mut Fighter {
 
 pub fn ftPe_UpdateFloatDir(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPe_UpdateFloatDir");
+    melee_core::referee_native!(ftPe_UpdateFloatDir, [R(gobj, "HSD_GObj")], v, ftPe_UpdateFloatDir(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = (*fp).dat_attrs as *const ftPe_DatAttrs;

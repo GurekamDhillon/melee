@@ -60,6 +60,7 @@ pub unsafe extern "C" fn cb_ftCo_800DB464(g: *mut HSD_GObj) {
 /// `fn_8010A930(gobj, attacker_gobj)`: enter the Yoshi-capture state (motion 0x14B).
 pub fn fn_8010A930(gobj: *mut HSD_GObj, attacker_gobj: *mut HSD_GObj) {
     melee_core::ct!("fn_8010A930");
+    melee_core::referee_native!(fn_8010A930, [R(gobj, "HSD_GObj"), R(attacker_gobj, "HSD_GObj")], v, fn_8010A930(gobj, attacker_gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let attacker_fp = fpp(attacker_gobj);
@@ -87,6 +88,7 @@ pub fn ftCo_CaptureKirbyYoshi_Coll(_gobj: *mut HSD_GObj) { melee_core::ct!("ftCo
 /// `ftKb_SpecialNYs_8010AA2C`: hide Kirby while he is inside Yoshi's egg, then ftColl_8007B62C(gobj, 2).
 pub fn ftKb_SpecialNYs_8010AA2C(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialNYs_8010AA2C");
+    melee_core::referee_native!(ftKb_SpecialNYs_8010AA2C, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNYs_8010AA2C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).set_invisible(1);

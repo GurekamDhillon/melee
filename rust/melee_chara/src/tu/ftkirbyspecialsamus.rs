@@ -69,6 +69,7 @@ pub static ftKb_Init_803CB6C0: [u32; 6] = [260006, 260009, 260012, 260015, 26001
 /// Charge Shot status readout for the HUD. Returns -1 when no shot is charging.
 pub fn ftKb_SpecialNSs_800FCC14(gobj: G, out1: &mut i32, out2: &mut i32) -> i32 {
     melee_core::ct!("ftKb_SpecialNSs_800FCC14");
+    melee_core::referee_native!(ftKb_SpecialNSs_800FCC14, [R(gobj, "HSD_GObj"), P(out1 as *const _ as *const u8, 4), P(out2 as *const _ as *const u8, 4)], i, ftKb_SpecialNSs_800FCC14(gobj, out1, out2)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = fpp(gobj);
@@ -86,6 +87,7 @@ pub fn ftKb_SpecialNSs_800FCC14(gobj: G, out1: &mut i32, out2: &mut i32) -> i32 
 
 pub fn ftKb_SpecialNSs_800FCC6C(gobj: G) -> bool {
     melee_core::ct!("ftKb_SpecialNSs_800FCC6C");
+    melee_core::referee_native!(ftKb_SpecialNSs_800FCC6C, [R(gobj, "HSD_GObj")], i, ftKb_SpecialNSs_800FCC6C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = fpp(gobj);
@@ -100,6 +102,7 @@ pub fn ftKb_SpecialNSs_800FCC6C(gobj: G) -> bool {
 
 pub fn ftKb_SpecialNSs_800FCCBC(gobj: G) -> bool {
     melee_core::ct!("ftKb_SpecialNSs_800FCCBC");
+    melee_core::referee_native!(ftKb_SpecialNSs_800FCCBC, [R(gobj, "HSD_GObj")], i, ftKb_SpecialNSs_800FCCBC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = fpp(gobj);
@@ -144,6 +147,7 @@ pub fn ftKb_ChargeShot_inline(gobj: G) {
 
 pub fn ftKb_SpecialNSs_800FCD04(gobj: G) {
     melee_core::ct!("ftKb_SpecialNSs_800FCD04");
+    melee_core::referee_native!(ftKb_SpecialNSs_800FCD04, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNSs_800FCD04(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = fpp(gobj);
@@ -157,6 +161,7 @@ pub fn ftKb_SpecialNSs_800FCD04(gobj: G) {
 
 pub fn ftKb_SpecialNSs_800FCD60(gobj: G) {
     melee_core::ct!("ftKb_SpecialNSs_800FCD60");
+    melee_core::referee_native!(ftKb_SpecialNSs_800FCD60, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNSs_800FCD60(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = fpp(gobj);
@@ -189,6 +194,7 @@ pub fn facing_to_angle(fp: &Fighter) -> f64 {
 /// Fires the charged shot (cmd_vars[1] == 1).
 pub fn ftKb_SpecialNSs_800FCDE0(gobj: G) {
     melee_core::ct!("ftKb_SpecialNSs_800FCDE0");
+    melee_core::referee_native!(ftKb_SpecialNSs_800FCDE0, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNSs_800FCDE0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = &*((*fp).dat_attrs as *const ftKb_DatAttrs);
@@ -372,6 +378,7 @@ pub fn ftKb_SsSpecialNHold_Coll(gobj: G) {
 /// `ftKb_SpecialNSs_800FCF74` (src/melee/ft/kinds/ftKirby/ftkirbyspecialsamus.c).
 pub fn ftKb_SpecialNSs_800FCF74(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialNSs_800FCF74");
+    melee_core::referee_native!(ftKb_SpecialNSs_800FCF74, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNSs_800FCF74(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::Fighter_ChangeMotionState(gobj, 407 /* ftKb_MS_SsSpecialNStart */, 0u32, 0.0_f32, 1.0_f32, 0.0_f32, core::ptr::null_mut());
@@ -390,6 +397,7 @@ pub fn ftKb_SpecialNSs_800FCF74(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialNSs_800FD020` (src/melee/ft/kinds/ftKirby/ftkirbyspecialsamus.c).
 pub fn ftKb_SpecialNSs_800FD020(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialNSs_800FD020");
+    melee_core::referee_native!(ftKb_SpecialNSs_800FD020, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNSs_800FD020(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::Fighter_ChangeMotionState(gobj, 411 /* ftKb_MS_SsSpecialAirNStart */, 0u32, 0.0_f32, 1.0_f32, 0.0_f32, core::ptr::null_mut());

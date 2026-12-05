@@ -55,6 +55,7 @@ unsafe fn fpp(gobj: *mut HSD_GObj) -> *mut Fighter {
 
 pub fn ftDk_SpecialAirS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftDk_SpecialAirS_Enter");
+    melee_core::referee_native!(ftDk_SpecialAirS_Enter, [R(gobj, "HSD_GObj")], v, ftDk_SpecialAirS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = (*fp).dat_attrs as *mut ftDonkeyAttributes;
@@ -107,6 +108,7 @@ pub fn ftDk_SpecialAirS_Coll(gobj: *mut HSD_GObj) {
 /// `doAirTransition` (static, forward-declared then defined below the Coll functions).
 pub fn doAirTransition(gobj: *mut HSD_GObj) {
     melee_core::ct!("doAirTransition");
+    melee_core::referee_native!(doAirTransition, [R(gobj, "HSD_GObj")], v, doAirTransition(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_GroundToAirStateChange(gobj, &mut *fp, ftDk_MS_SpecialAirS as i32, coll_mf);
@@ -119,6 +121,7 @@ pub fn doAirTransition(gobj: *mut HSD_GObj) {
 /// `doGroundTransition` (static).
 pub fn doGroundTransition(gobj: *mut HSD_GObj) {
     melee_core::ct!("doGroundTransition");
+    melee_core::referee_native!(doGroundTransition, [R(gobj, "HSD_GObj")], v, doGroundTransition(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_AirToGroundStateChange(gobj, &mut *fp, ftDk_MS_SpecialS as i32, coll_mf);
@@ -139,6 +142,7 @@ unsafe fn set_effect_hitlag_callbacks(fp: *mut Fighter) {
 /// `ftDk_SpecialS_Enter` (src/melee/ft/kinds/ftDonkey/ftdonkeyspecials.c).
 pub fn ftDk_SpecialS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftDk_SpecialS_Enter");
+    melee_core::referee_native!(ftDk_SpecialS_Enter, [R(gobj, "HSD_GObj")], v, ftDk_SpecialS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::Fighter_ChangeMotionState(gobj, 379 /* ftDk_MS_SpecialS */, 0u32, 0.0_f32, 1.0_f32, 0.0_f32, core::ptr::null_mut());

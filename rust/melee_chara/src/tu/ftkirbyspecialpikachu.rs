@@ -56,6 +56,7 @@ pub const coll_mf: u32 = (Ft_MF_KeepGfx
 /// `doEnter` (static): enter the Pikachu or Pichu variant of the state, clearing the cmd vars.
 pub fn doEnter(gobj: G, pk_msid: i32, pc_msid: i32) {
     melee_core::ct!("doEnter");
+    melee_core::referee_native!(doEnter, [R(gobj, "HSD_GObj"), I(pk_msid), I(pc_msid)], v, doEnter(gobj, pk_msid, pc_msid)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let mut msid = pk_msid;
@@ -74,11 +75,13 @@ pub fn doEnter(gobj: G, pk_msid: i32, pc_msid: i32) {
 
 pub fn ftKb_SpecialNPk_800F9FD4(gobj: G) {
     melee_core::ct!("ftKb_SpecialNPk_800F9FD4");
+    melee_core::referee_native!(ftKb_SpecialNPk_800F9FD4, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNPk_800F9FD4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     doEnter(gobj, ftKb_MS_PkSpecialN as i32, ftKb_MS_PcSpecialN as i32);
 }
 
 pub fn ftKb_SpecialNPk_800FA064(gobj: G) {
     melee_core::ct!("ftKb_SpecialNPk_800FA064");
+    melee_core::referee_native!(ftKb_SpecialNPk_800FA064, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNPk_800FA064(gobj)); // referee: entry hook (gen_entry_hooks.py)
     doEnter(gobj, ftKb_MS_PkSpecialAirN as i32, ftKb_MS_PcSpecialAirN as i32);
 }
 

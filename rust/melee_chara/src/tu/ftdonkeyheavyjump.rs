@@ -26,6 +26,7 @@ pub fn ftDk_HeavyJump_Phys(gobj: *mut HSD_GObj) {
 
 pub fn ftDk_MS_348_800E04A4(gobj: *mut HSD_GObj, arg1: i32) {
     melee_core::ct!("ftDk_MS_348_800E04A4");
+    melee_core::referee_native!(ftDk_MS_348_800E04A4, [R(gobj, "HSD_GObj"), I(arg1)], v, ftDk_MS_348_800E04A4(gobj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = (*gobj).user_data as *mut Fighter;
         let donkey_attr = (*fp).x2CC;

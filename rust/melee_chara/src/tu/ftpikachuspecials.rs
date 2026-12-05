@@ -77,6 +77,7 @@ pub fn ftPk_SpecialSEnd_Phys(gobj: G) {
 
 pub fn ftPk_SpecialS_Enter(gobj: G) {
     melee_core::ct!("ftPk_SpecialS_Enter");
+    melee_core::referee_native!(ftPk_SpecialS_Enter, [R(gobj, "HSD_GObj")], v, ftPk_SpecialS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let sa = da(fp);
@@ -89,6 +90,7 @@ pub fn ftPk_SpecialS_Enter(gobj: G) {
 
 pub fn ftPk_SpecialAirS_Enter(gobj: G) {
     melee_core::ct!("ftPk_SpecialAirS_Enter");
+    melee_core::referee_native!(ftPk_SpecialAirS_Enter, [R(gobj, "HSD_GObj")], v, ftPk_SpecialAirS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let sa = da(fp);
@@ -102,6 +104,7 @@ pub fn ftPk_SpecialAirS_Enter(gobj: G) {
 
 pub fn ftPk_SpecialS_ZeroVelocity(gobj: G) {
     melee_core::ct!("ftPk_SpecialS_ZeroVelocity");
+    melee_core::referee_native!(ftPk_SpecialS_ZeroVelocity, [R(gobj, "HSD_GObj")], v, ftPk_SpecialS_ZeroVelocity(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).self_vel.x = 0.0;
@@ -213,6 +216,7 @@ pub fn ftPk_SpecialAirSHold_IASA(gobj: G) {
 
 pub fn ftPk_SpecialS_ChangeMotion_Unk04(gobj: G) {
     melee_core::ct!("ftPk_SpecialS_ChangeMotion_Unk04");
+    melee_core::referee_native!(ftPk_SpecialS_ChangeMotion_Unk04, [R(gobj, "HSD_GObj")], v, ftPk_SpecialS_ChangeMotion_Unk04(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_ChangeMotionState(gobj, 344, Ft_MF_KeepSfx as u32, 0.0, 1.0, 0.0, core::ptr::null_mut());
         let fp = fpp(gobj);
@@ -222,6 +226,7 @@ pub fn ftPk_SpecialS_ChangeMotion_Unk04(gobj: G) {
 
 pub fn ftPk_SpecialS_ChangeMotion_Unk05(gobj: G) {
     melee_core::ct!("ftPk_SpecialS_ChangeMotion_Unk05");
+    melee_core::referee_native!(ftPk_SpecialS_ChangeMotion_Unk05, [R(gobj, "HSD_GObj")], v, ftPk_SpecialS_ChangeMotion_Unk05(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_ChangeMotionState(gobj, 349, Ft_MF_KeepSfx as u32, 0.0, 1.0, 0.0, core::ptr::null_mut());
         let fp = fpp(gobj);
@@ -268,6 +273,7 @@ pub fn ftPk_SpecialAirS0_IASA(_gobj: G) { melee_core::ct!("ftPk_SpecialAirS0_IAS
 
 pub fn ftPk_SpecialS_ChangeMotion_Unk08(gobj: G) {
     melee_core::ct!("ftPk_SpecialS_ChangeMotion_Unk08");
+    melee_core::referee_native!(ftPk_SpecialS_ChangeMotion_Unk08, [R(gobj, "HSD_GObj")], v, ftPk_SpecialS_ChangeMotion_Unk08(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_ChangeMotionState(gobj, 347, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());
         let fp = fpp(gobj);
@@ -279,6 +285,7 @@ pub fn ftPk_SpecialS_ChangeMotion_Unk08(gobj: G) {
 
 pub fn ftPk_SpecialS_ChangeMotion_Unk09(gobj: G) {
     melee_core::ct!("ftPk_SpecialS_ChangeMotion_Unk09");
+    melee_core::referee_native!(ftPk_SpecialS_ChangeMotion_Unk09, [R(gobj, "HSD_GObj")], v, ftPk_SpecialS_ChangeMotion_Unk09(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_ChangeMotionState(gobj, 352, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());
         let fp = fpp(gobj);
@@ -322,6 +329,7 @@ pub fn ftPk_SpecialAirS1_Coll(gobj: G) {
 
 pub fn ftPk_SpecialS_ChangeMotion_Unk10(gobj: G) {
     melee_core::ct!("ftPk_SpecialS_ChangeMotion_Unk10");
+    melee_core::referee_native!(ftPk_SpecialS_ChangeMotion_Unk10, [R(gobj, "HSD_GObj")], v, ftPk_SpecialS_ChangeMotion_Unk10(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let sa = da(fp);
@@ -353,6 +361,7 @@ pub fn ftPk_SpecialAirSEnd_Coll(gobj: G) {
 
 pub fn ftPk_SpecialS_ChangeMotion_Unk11(gobj: G) {
     melee_core::ct!("ftPk_SpecialS_ChangeMotion_Unk11");
+    melee_core::referee_native!(ftPk_SpecialS_ChangeMotion_Unk11, [R(gobj, "HSD_GObj")], v, ftPk_SpecialS_ChangeMotion_Unk11(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let sa = da(fp);
@@ -364,6 +373,7 @@ pub fn ftPk_SpecialS_ChangeMotion_Unk11(gobj: G) {
 
 pub fn ftPk_SpecialS_ChangeMotion_Unk12(gobj: G) {
     melee_core::ct!("ftPk_SpecialS_ChangeMotion_Unk12");
+    melee_core::referee_native!(ftPk_SpecialS_ChangeMotion_Unk12, [R(gobj, "HSD_GObj")], v, ftPk_SpecialS_ChangeMotion_Unk12(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let sa = da(fp);
@@ -377,6 +387,7 @@ pub fn ftPk_SpecialS_ChangeMotion_Unk12(gobj: G) {
 /// `ftPk_SpecialS_ChangeMotion_Unk00` (src/melee/ft/kinds/ftPikachu/ftpikachuspecials.c).
 pub fn ftPk_SpecialS_ChangeMotion_Unk00(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPk_SpecialS_ChangeMotion_Unk00");
+    melee_core::referee_native!(ftPk_SpecialS_ChangeMotion_Unk00, [R(gobj, "HSD_GObj")], v, ftPk_SpecialS_ChangeMotion_Unk00(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_GroundToAirStateChange(gobj, fp, 348, 0xC4C5284u32 /* transition_flags0 */);
 }
@@ -384,6 +395,7 @@ pub fn ftPk_SpecialS_ChangeMotion_Unk00(gobj: *mut HSD_GObj) {
 /// `ftPk_SpecialS_ChangeMotion_Unk01` (src/melee/ft/kinds/ftPikachu/ftpikachuspecials.c).
 pub fn ftPk_SpecialS_ChangeMotion_Unk01(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPk_SpecialS_ChangeMotion_Unk01");
+    melee_core::referee_native!(ftPk_SpecialS_ChangeMotion_Unk01, [R(gobj, "HSD_GObj")], v, ftPk_SpecialS_ChangeMotion_Unk01(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_AirToGroundStateChange(gobj, fp, 343, 0xC4C5284u32 /* transition_flags0 */);
 }
@@ -403,6 +415,7 @@ pub fn ftPk_SpecialAirSHold_Phys(gobj: *mut HSD_GObj) {
 /// `ftPk_SpecialS_ChangeMotion_Unk02` (src/melee/ft/kinds/ftPikachu/ftpikachuspecials.c).
 pub fn ftPk_SpecialS_ChangeMotion_Unk02(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPk_SpecialS_ChangeMotion_Unk02");
+    melee_core::referee_native!(ftPk_SpecialS_ChangeMotion_Unk02, [R(gobj, "HSD_GObj")], v, ftPk_SpecialS_ChangeMotion_Unk02(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_GroundToAirStateChange(gobj, fp, 349, 0xC4C5286u32 /* transition_flags1 */);
 }
@@ -410,6 +423,7 @@ pub fn ftPk_SpecialS_ChangeMotion_Unk02(gobj: *mut HSD_GObj) {
 /// `ftPk_SpecialS_ChangeMotion_Unk03` (src/melee/ft/kinds/ftPikachu/ftpikachuspecials.c).
 pub fn ftPk_SpecialS_ChangeMotion_Unk03(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPk_SpecialS_ChangeMotion_Unk03");
+    melee_core::referee_native!(ftPk_SpecialS_ChangeMotion_Unk03, [R(gobj, "HSD_GObj")], v, ftPk_SpecialS_ChangeMotion_Unk03(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_AirToGroundStateChange(gobj, fp, 344, 0xC4C5286u32 /* transition_flags1 */);
 }
@@ -429,6 +443,7 @@ pub fn ftPk_SpecialAirS0_Phys(gobj: *mut HSD_GObj) {
 /// `ftPk_SpecialS_ChangeMotion_Unk06` (src/melee/ft/kinds/ftPikachu/ftpikachuspecials.c).
 pub fn ftPk_SpecialS_ChangeMotion_Unk06(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPk_SpecialS_ChangeMotion_Unk06");
+    melee_core::referee_native!(ftPk_SpecialS_ChangeMotion_Unk06, [R(gobj, "HSD_GObj")], v, ftPk_SpecialS_ChangeMotion_Unk06(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_GroundToAirStateChange(gobj, fp, 352, 0xC4C5086u32 /* transition_flags2 */);
 }
@@ -436,6 +451,7 @@ pub fn ftPk_SpecialS_ChangeMotion_Unk06(gobj: *mut HSD_GObj) {
 /// `ftPk_SpecialS_ChangeMotion_Unk07` (src/melee/ft/kinds/ftPikachu/ftpikachuspecials.c).
 pub fn ftPk_SpecialS_ChangeMotion_Unk07(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPk_SpecialS_ChangeMotion_Unk07");
+    melee_core::referee_native!(ftPk_SpecialS_ChangeMotion_Unk07, [R(gobj, "HSD_GObj")], v, ftPk_SpecialS_ChangeMotion_Unk07(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_AirToGroundStateChange(gobj, fp, 347, 0xC4C5086u32 /* transition_flags2 */);
 }

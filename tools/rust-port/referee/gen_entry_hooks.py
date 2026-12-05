@@ -165,6 +165,12 @@ FILES = [
     "melee_world/src/tu/gm_16a2.rs",
     "melee_modes/src/tu/lb_0219.rs",
     "melee_fighter/src/tu/ftcamera.rs",
+] + [
+    # the move matrix (notes/referee.md 10.18): every TU of the 26 legal fighters, so their specials' Enter / helper
+    # functions (called directly, not through a state table, so never named by a dynamic call) are checked too; the
+    # single-player fighters (Master / Crazy Hand, Giga Bowser, the wireframes, Sandbag) left out
+    f"melee_chara/src/tu/{f}" for f in sorted(os.listdir(os.path.join(RUST, "melee_chara/src/tu")))
+    if f.startswith("ft") and f.endswith(".rs") and not re.match(r"ft(boy|girl|crazyhand|masterhand|gkoopa|sandbag|mariostrings|inl)", f)
 ]
 MARK = "// referee: entry hook (gen_entry_hooks.py)"
 # a top-level one-line function: (head, _, name, params, ret, body)
@@ -184,7 +190,10 @@ KEEP = re.compile(r"Check\w*Remove$")
 RET_IGNORE = {"fn_80165AC0", "fn_80165FA4", "fn_801661E0",
               # returns the address of gm_16A2's .bss block lbl_8046B488, which the sync does not register (retail's
               # guest address against the native static)
-              "gm_1601_GetUnkData"}
+              "gm_1601_GetUnkData",
+              # declared u32 with no return statement: retail's r3 is whatever HSD_JObjSetTranslate left there; its one
+              # caller (the shadow ball's UnkMotion7 physics) drops it (notes/referee.md 10.18)
+              "it_802C4D10"}
 SCALARS = set()
 GOBJ = {"HSD_GObj", "Fighter_GObj", "Item_GObj", "Ground_GObj"}
 SIG = re.compile(r'(?m)^((?:pub(?:\(crate\))? )?(?:unsafe )?(?:extern "C" )?fn (\w+)\s*\(([^)]*(?:\([^)]*\)[^)]*)*)\)\s*(?:->\s*([^{()]+?))?\s*\{)[ \t]*\n')
@@ -271,7 +280,22 @@ def main():
     strip = "--strip" in sys.argv
     recs = records()
     SCALARS = scalar_aliases()
-    syms = set(re.findall(r"(?m)^(\w+) = \.text:", open(os.path.join(ROOT, "config/GALE01/symbols.txt")).read()))
+    symtxt = open(os.path.join(ROOT, "config/GALE01/symbols.txt")).read()
+    syms = set(re.findall(r"(?m)^(\w+) = \.text:", symtxt))
+    # a static (scope:local) is hooked only in the Rust file of its own C TU (splits.txt): `reset` is ftpeachspecials.c's
+    # (8011C2F4), and the Rust statics of that name in ftpeachspecialn / ftyoshispeciallw / itmariocape (inlined in
+    # retail, no symbol) ran Peach's side-B reset as their retail side (notes/referee.md 10.18)
+    tu_text = [(int(a, 16), int(b, 16), os.path.splitext(os.path.basename(t))[0].lower()) for t, a, b in re.findall(
+        r"(?m)^(\S+\.c):\n\s*\.text\s+start:0x([0-9A-F]+) end:0x([0-9A-F]+)", open(os.path.join(ROOT, "config/GALE01/splits.txt")).read())]
+    # (a name several TUs define is keyed only as name@ADDR by the referee and stays as it was)
+    count = {}
+    for n in re.findall(r"(?m)^(\w+) = \.text:", symtxt):
+        count[n] = count.get(n, 0) + 1
+    local_tu = {}
+    for n, a in re.findall(r"(?m)^(\w+) = \.text:0x([0-9A-F]+); // type:function size:0x[0-9A-F]+ scope:local", symtxt):
+        if count[n] == 1:
+            a = int(a, 16)
+            local_tu[n] = next((t for lo, hi, t in tu_text if lo <= a < hi), None)
     # the seam ports named in lower case (ftcoll_8007925c for ftColl_8007925C): the retail name by address suffix
     lower = {x.lower(): x for x in syms if re.search(r"_[0-9A-F]{8}$", x)}
     hooked = hooked_elsewhere()
@@ -291,6 +315,8 @@ def main():
             def plan(fname, params, ret):
                 name = fname if fname in syms else lower.get(fname) if re.search(r"_[0-9a-f]{8}$", fname) else None
                 if name is None or name in hooked:
+                    return None
+                if name in local_tu and local_tu[name] != os.path.splitext(os.path.basename(rel))[0].lower():
                     return None
                 # object teardown: retail would run on a record the native code is freeing (JObjRelease under
                 # HSD_GObjFree read freed memory); allocator / class plumbing likewise
@@ -351,7 +377,8 @@ def main():
         if src != old:
             stale += 1
             if "--check" not in sys.argv:
-                open(p, "w", newline="\n").write(src)
+                # utf8 both ways: a Windows code page write died mid-file on a non-ASCII comment and truncated the TU
+                open(p, "w", encoding="utf8", newline="\n").write(src)
     if "--check" in sys.argv:
         print("up to date" if not stale else f"stale: {stale} files")
         sys.exit(1 if stale else 0)

@@ -250,7 +250,6 @@ pub unsafe extern "C" fn inlineA0(gobj: *mut Item_GObj) {
 /// `reset` (static inline)
 #[inline]
 unsafe fn reset(gobj: *mut Item_GObj) {
-    melee_core::referee_native!(reset, [R(gobj, "HSD_GObj")], v, reset(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     if !(*ip).owner.is_null() {
         ext::ftMr_SpecialS_Reset((*ip).owner);

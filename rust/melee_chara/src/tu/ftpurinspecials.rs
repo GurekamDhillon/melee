@@ -32,6 +32,7 @@ pub fn ftPr_SpecialS_Phys(gobj: *mut HSD_GObj) {
 /// `ftPr_SpecialS_8013D590` (src/melee/ft/kinds/ftPurin/ftpurinspecials.c).
 pub fn ftPr_SpecialS_8013D590(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPr_SpecialS_8013D590");
+    melee_core::referee_native!(ftPr_SpecialS_8013D590, [R(gobj, "HSD_GObj")], v, ftPr_SpecialS_8013D590(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_GroundToAirStateChange(gobj, fp, 364 /* ftPr_MS_SpecialAirS */, 0xC4C508Au32 /* ftPr_MF_SpecialS_Coll */);
 }
@@ -61,6 +62,7 @@ pub fn ftPr_SpecialAirS_Coll(gobj: *mut HSD_GObj) {
 /// `ftPr_SpecialS_8013D5F0` (src/melee/ft/kinds/ftPurin/ftpurinspecials.c).
 pub fn ftPr_SpecialS_8013D5F0(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPr_SpecialS_8013D5F0");
+    melee_core::referee_native!(ftPr_SpecialS_8013D5F0, [R(gobj, "HSD_GObj")], v, ftPr_SpecialS_8013D5F0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftCommon_AirToGroundStateChange(gobj, &mut *fp, 363 /* ftPr_MS_SpecialS */, 0xC4C508Au32 /* ftPr_MF_SpecialS_Coll */);
@@ -71,6 +73,7 @@ pub fn ftPr_SpecialS_8013D5F0(gobj: *mut HSD_GObj) {
 /// `ftPr_SpecialS_Enter` (src/melee/ft/kinds/ftPurin/ftpurinspecials.c).
 pub fn ftPr_SpecialS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPr_SpecialS_Enter");
+    melee_core::referee_native!(ftPr_SpecialS_Enter, [R(gobj, "HSD_GObj")], v, ftPr_SpecialS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = (*gobj).user_data as *mut Fighter;
         st::Fighter_ChangeMotionState(gobj, melee_types::ftPr_MS_SpecialS as i32, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());
@@ -82,6 +85,7 @@ pub fn ftPr_SpecialS_Enter(gobj: *mut HSD_GObj) {
 /// `ftPr_SpecialAirS_Enter` (src/melee/ft/kinds/ftPurin/ftpurinspecials.c).
 pub fn ftPr_SpecialAirS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPr_SpecialAirS_Enter");
+    melee_core::referee_native!(ftPr_SpecialAirS_Enter, [R(gobj, "HSD_GObj")], v, ftPr_SpecialAirS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = (*gobj).user_data as *mut Fighter;
         st::Fighter_ChangeMotionState(gobj, melee_types::ftPr_MS_SpecialAirS as i32, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());

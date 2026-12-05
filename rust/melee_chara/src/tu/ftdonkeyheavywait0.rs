@@ -26,6 +26,7 @@ pub mod ext {
 
 pub fn ftDk_MS_341_800DF938(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftDk_MS_341_800DF938");
+    melee_core::referee_native!(ftDk_MS_341_800DF938, [R(gobj, "HSD_GObj")], i, ftDk_MS_341_800DF938(gobj)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ft_8008A1FC(gobj) {
         ftDk_MS_341_800DF980(gobj);
         true
@@ -37,6 +38,7 @@ pub fn ftDk_MS_341_800DF938(gobj: *mut HSD_GObj) -> bool {
 /// Enter the cargo wait state.
 pub fn ftDk_MS_341_800DF980(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftDk_MS_341_800DF980");
+    melee_core::referee_native!(ftDk_MS_341_800DF980, [R(gobj, "HSD_GObj")], v, ftDk_MS_341_800DF980(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = (*gobj).user_data as *mut Fighter;
         if (*fp).ground_or_air == GA_Air {

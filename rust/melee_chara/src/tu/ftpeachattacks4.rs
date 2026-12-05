@@ -28,6 +28,7 @@ pub mod ext {
 
 pub fn ftPe_AttackS4_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftPe_AttackS4_Enter");
+    melee_core::referee_native!(ftPe_AttackS4_Enter, [R(gobj, "HSD_GObj")], v, ftPe_AttackS4_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = (*gobj).user_data as *mut Fighter;
         (*fp).set_allow_interrupt(0);

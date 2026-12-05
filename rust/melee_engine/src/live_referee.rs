@@ -221,6 +221,10 @@ struct St {
     init_written: std::collections::HashSet<u32>,
     /// the scratch objects retail's allocators handed out in the current check (`site`)
     scratch: Vec<Scratch>,
+    /// `pause(true)`: no checks start (the move-matrix harness's setup ticks, melee/src/matrix.rs)
+    paused: bool,
+    /// every mismatch line since the last `take_case_log` (the matrix harness keeps a case's lines; capped)
+    case_log: Vec<String>,
 }
 
 /// The checks that end at a callee of their own (not `MELEE_REFEREE_BOUNDARY`'s list, which every check shares): the
@@ -472,6 +476,7 @@ pub fn init(gecko: &[u8]) {
     let num = |k: &str, d: i64| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
     let mut space = GuestSpace::new();
     space.void_pointee = Some(void_pointee);
+    space.readable = Some(mapped);
     // Pokemon Stadium's monitor text record (grpstadium.rs TextWrapper: an HSD_ImageDesc, then the static and dynamic
     // HSD_Text windows), the user_data of the text gobjs grStadium_801D2344 / 801D3460 / 801D3F40 read through
     // u.display.xD4; not in the generated tables (its own gc_layout!)
@@ -557,6 +562,8 @@ pub fn init(gecko: &[u8]) {
             ins_run: BTreeSet::new(),
             init_written: Default::default(),
             scratch: vec![],
+            paused: false,
+            case_log: vec![],
         }));
     }
     let s = st().unwrap();
@@ -812,6 +819,11 @@ fn name_of(p: usize) -> Option<&'static str> {
     if off_thread() {
         return None;
     }
+    // called from game code inside a tick (referee_call_dyn!): the cache entries and the leaked names belong on the
+    // system heap. Without the scope they were game-arena blocks, and a snapshot load (the move-matrix harness,
+    // matrix.rs) rewound them under the stats map: report() panicked on a stats key whose bytes had changed
+    // (Jigglypuff pilot) and the retail_fn / name_cache maps pointed at freed blocks.
+    let _sys = crate::arena::SysScope::enter();
     let s = st()?;
     if p == 0 {
         return None;
@@ -975,6 +987,11 @@ fn special_attrs_record(kind: i32) -> Option<&'static str> {
         It_Kind_Link_Arrow | It_Kind_CLink_Arrow => "itLinkArrowAttributes",
         It_Kind_Samus_GBeam => "itSamusGrappleAttributes",
         It_Kind_IceClimber_GumStrings => "itClimbersStringAttributes",
+        // Mr. Game & Watch's chef (and Kirby's copy): the block is rebuilt natively as [8-byte pointer][the words]
+        // (dat_custom.rs gw_article_attr), so the launch-table entries sit 4 bytes later than the word mapping puts
+        // them. Before: itGamewatchchef_UnkMotion0_Anim / _Phys read another entry's spin and velocity in every
+        // chef case (notes/referee.md 10.18)
+        It_Kind_GameWatch_Chef | It_Kind_Kirby_GameWatchChef => "itGamewatchchefAttributes",
         _ => return None,
     })
 }
@@ -1156,6 +1173,24 @@ fn union_pick(rec: &str, off: u32, obj: *const u8) -> Option<&'static str> {
         "grBigBlue_CarLane_x0" => Some("grBigBlue_CarLane_x0_x0_1"),
         // a MotionVars view's own union (ftCommon_MotionVars, ftKoopa_MotionVars, ...): the member the running
         // function's accesses name (ftCo_8008DCE0: mv.co.damage)
+        // Bowser: unk1 declares pointers at x0 / x8 (8 bytes natively, moving GC +0xc onto specials.x10); the engine
+        // stores every access through the all-word specials view (ftkoopaspecials.rs), as the C's words. Before:
+        // ftKp_SpecialSHit_IASA / SpecialAirSHit_IASA mismatched at Fighter+0x2348 / 0x234c in every Koopa Klaw case
+        "ftKoopa_MotionVars" => Some("ftKoopa_SpecialSVars"),
+        // Pikachu / Pichu in Thunder (SpecialLwStart..SpecialAirLwEnd): the C stores the thunder flag through
+        // specialhi.x4, GC +4, the word speciallw.x4 is; speciallw's x0 is a pointer, so natively the two differ and
+        // the engine keeps the flag in speciallw.x4 (thunder_flag_set, ftpikachuspeciallw.rs). Before:
+        // ftPk_SpecialLw_SetState_Unk0, ftPk_SpecialLw_8012765C, ftPk_SpecialLwLoop0_Anim and
+        // it_2725_Logic39_Destroyed (10.17's open lead) mismatched at Fighter+0x2344 (notes/referee.md 10.18)
+        "ftPikachu_MotionVars"
+            if {
+                let fp = unsafe { obj.sub(core::mem::offset_of!(melee_types::Fighter, mv)) } as *const melee_types::Fighter;
+                let ms = unsafe { (*fp).motion_id as i32 };
+                (melee_types::ftPk_MS_SpecialLwStart as i32..=melee_types::ftPk_MS_SpecialAirLwEnd as i32).contains(&ms)
+            } =>
+        {
+            Some("ftPikachu_SpecialLwVars")
+        }
         r => match mv_view(CUR_PC.load(core::sync::atomic::Ordering::Relaxed)) {
             Some((v, m)) if v == r => m,
             _ => None,
@@ -1402,7 +1437,26 @@ unsafe fn sync(s: &mut St) {
     {
         use melee_fighter::platform as pf;
         let mut b = vec![0u8; 4 * 0x44];
-        for port in 0..4i32 {
+        // no replay (the move-matrix harness, melee/src/matrix.rs): the fighters read the engine's own game pads, so
+        // retail reads the same record (GC layout of HSD_PadStatus)
+        let live_pads = pf::Replay_Active() == 0;
+        if live_pads {
+            let gs = &*core::ptr::addr_of!(melee_runtime::tu::controller::HSD_PadGameStatus);
+            for (port, p) in gs.iter().enumerate() {
+                let o = port * 0x44;
+                for (k, v) in [p.button, p.last_button, p.trigger, p.repeat, p.release, p.repeat_count as u32].iter().enumerate() {
+                    b[o + 4 * k..o + 4 * k + 4].copy_from_slice(&v.to_be_bytes());
+                }
+                let bytes = [p.stickX as u8, p.stickY as u8, p.subStickX as u8, p.subStickY as u8, p.analogL, p.analogR, p.analogA, p.analogB];
+                b[o + 0x18..o + 0x20].copy_from_slice(&bytes);
+                for (k, v) in [p.nml_stickX, p.nml_stickY, p.nml_subStickX, p.nml_subStickY, p.nml_analogL, p.nml_analogR, p.nml_analogA, p.nml_analogB].iter().enumerate() {
+                    b[o + 0x20 + 4 * k..o + 0x24 + 4 * k].copy_from_slice(&v.to_bits().to_be_bytes());
+                }
+                b[o + 0x40] = p.cross_dir;
+                b[o + 0x41] = p.err as u8;
+            }
+        }
+        for port in (0..4i32).filter(|_| !live_pads) {
             let o = port as usize * 0x44;
             let w = |b: &mut Vec<u8>, at: usize, v: u32| b[o + at..o + at + 4].copy_from_slice(&v.to_be_bytes());
             w(&mut b, 0x0, pf::Replay_Buttons(port, 0));
@@ -1701,6 +1755,9 @@ unsafe fn sync(s: &mut St) {
                         if (*g).classifier as i32 == melee_types::HSD_GOBJ_CLASS_ITEM && !(*g).user_data.is_null() {
                             let ip = (*g).user_data as *mut melee_types::Item;
                             let a = (*ip).xC4_article_data;
+                            // an item still being made (its gobj linked before Item_80267978 fills the record: Link's
+                            // boomerang, it_802A013C) holds garbage there; read it only if mapped (notes/referee.md 10.18)
+                            let a = if mapped(a as usize, pointee_size(a)) { a } else { core::ptr::null_mut() };
                             if let (false, Some(r)) = (a.is_null(), special_attrs_record((*ip).kind as i32)) {
                                 if !(*a).x4_specialAttributes.is_null() {
                                     m.insert((*a).x4_specialAttributes as usize, r);
@@ -2123,6 +2180,11 @@ fn cur_frame() -> i32 {
 }
 
 /// Whether [p, p + n) is mapped memory (mincore on its pages; non-unix hosts: assumed).
+/// The size of what a raw pointer points at (no reference made).
+fn pointee_size<T>(_: *mut T) -> usize {
+    core::mem::size_of::<T>()
+}
+
 fn mapped(p: usize, n: usize) -> bool {
     #[cfg(unix)]
     {
@@ -2148,7 +2210,14 @@ fn mapped(p: usize, n: usize) -> bool {
         };
         ok
     }
-    #[cfg(not(unix))]
+    // Windows: ReadProcessMemory on this process (gxbridge::readable), which fails instead of faulting. Before it
+    // answered true and the watched-record snapshot of Jigglypuff's ftParts_800750C8 check (a record typed bigger than
+    // its object, as on Linux above) faulted on the first matrix case with a Jigglypuff in the match.
+    #[cfg(windows)]
+    {
+        p != 0 && crate::gxbridge::readable(p, n.max(1))
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = (p, n);
         true
@@ -2194,7 +2263,7 @@ fn wants(name: &'static str) -> bool {
         return false;
     }
     let Some(s) = st() else { return false };
-    if s.open.is_some() {
+    if s.open.is_some() || s.paused {
         return false;
     }
     let f = cur_frame();
@@ -2238,10 +2307,19 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
         return None;
     };
     s.stats.entry(name).or_default().calls += 1;
+    // MELEE_REFEREE_STEPLOG=1: each check's entry and sync (a crash inside the checker names its function)
+    let steplog = steplog_on();
+    if steplog {
+        eprintln!("livereferee: pre {name} frame {fr}");
+    }
     s.space.clear();
     s.space.fn_guest = Some(fn_guest);
     s.space.fn_native = Some(fn_native);
     s.space.void_pointee = Some(void_pointee);
+    // a pointer field the guest loads is registered only if the host can read the object: a stale or mistyped field
+    // faults the check, not the process (yoshi up-B egg, it_802742F4 under it_802B2A10, read a garbage pointer
+    // through a registered HSD_RObj, notes/referee.md 10.18)
+    s.space.readable = Some(mapped);
     s.space.raw_pointee = Some(raw_pointee);
     s.space.add_bytes(STACK_BASE, vec![0; STACK_SIZE as usize]);
     // the sync table calls hooked engine functions (Ground_GetMapGObj for Big Blue's car manager): their hooks stay off
@@ -2251,6 +2329,9 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
     IN_NATIVE.store(true, core::sync::atomic::Ordering::Relaxed);
     unsafe { sync(s) };
     IN_NATIVE.store(false, core::sync::atomic::Ordering::Relaxed);
+    if steplog {
+        eprintln!("livereferee: synced {name}");
+    }
     s.scratch.clear();
     let site = ALLOC_SITES.contains(&name);
     // STANDINS of this check: entry address -> (callee, what retail gets back)
@@ -2533,6 +2614,9 @@ fn pre(name: &'static str, args: &[Arg]) -> Option<usize> {
     }
     s.boundary_at = boundary_at;
     s.native_at = native_at;
+    if steplog {
+        eprintln!("livereferee: retail ran {name}: {n} insns");
+    }
     let out = out.unwrap();
     // what retail wrote, then undo it (in reverse store order)
     let j = s.space.journal.take().unwrap_or_default();
@@ -3098,6 +3182,15 @@ unsafe fn pair_compare(s: &mut St, o: &mut Open) {
             continue;
         }
         let r = &sc.retail;
+        // an object retail did not write before the boundary while the engine's is all zero: the Ground block of a
+        // Ground_GetStageGObj (boundary GObj_InitUserData) under a vanilla guest. The engine clears it as Slippi's
+        // Init Stage Data code does (alloc_user_data_ground); vanilla retail leaves it to the caller, so its scratch
+        // keeps the 0xA5 fill. Replays ran the guest with the Slippi codes, the move matrix without (Dream Land's
+        // mid-match stage objects, notes/referee.md 10.18): nothing written on either side, nothing to compare
+        if r.iter().all(|&b| b == 0xA5) && (0..ns).all(|k| *((rp + k) as *const u8) == 0) {
+            skip += gs as u64;
+            continue;
+        }
         let mut diffs: Vec<String> = vec![];
         let mut k = 0u32;
         while k < gs {
@@ -3218,6 +3311,9 @@ fn post(_t: usize, ret: Ret) {
     let _sys = crate::arena::SysScope::enter();
     let Some(s) = st() else { return };
     let Some(mut o) = s.open.take() else { return };
+    if steplog_on() {
+        eprintln!("livereferee: rust ran {}", o.name);
+    }
     // MELEE_REFEREE_NEGCTL=1: flip one bit of the first byte retail wrote (a negative control: must be a mismatch)
     if std::env::var_os("MELEE_REFEREE_NEGCTL").is_some() {
         if let Some(e) = o.wrote.values_mut().next() {
@@ -3444,7 +3540,47 @@ fn post(_t: usize, ret: Ret) {
         if e.mismatches.len() < 40 {
             e.mismatches.push(format!("frame {}: {}", o.frame, mism.join(" | ")));
         }
+        if s.case_log.len() < 200 {
+            s.case_log.push(format!("M	{}	frame {}: {}", o.name, o.frame, mism.join(" | ")));
+        }
     }
+}
+
+static STEPLOG: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// MELEE_REFEREE_STEPLOG=1, or `set_steplog(true)` (the matrix harness's MELEE_MATRIX_STEPLOG_CASE): a line per
+/// check step (entry, sync, retail ran, rust ran), so a crash inside the checker names its function.
+fn steplog_on() -> bool {
+    STEPLOG.load(core::sync::atomic::Ordering::Relaxed) || std::env::var_os("MELEE_REFEREE_STEPLOG").is_some()
+}
+
+pub fn set_steplog(on: bool) {
+    STEPLOG.store(on, core::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the native-records mode is on (MELEE_REFEREE_NATIVE was set and `init` ran).
+pub fn active() -> bool {
+    st().is_some()
+}
+
+/// Stop (true) or resume (false) starting checks: the move-matrix harness (melee/src/matrix.rs) pauses the referee
+/// while it boots, places the fighters and settles them, so only the cases' own frames are checked.
+pub fn pause(on: bool) {
+    if let Some(s) = st() {
+        s.paused = on;
+    }
+}
+
+/// The mismatch lines (`M	<function>	frame N: ...`) since the previous call; the matrix harness keeps a case's.
+pub fn take_case_log() -> Vec<String> {
+    let _sys = crate::arena::SysScope::enter();
+    st().map(|s| std::mem::take(&mut s.case_log)).unwrap_or_default()
+}
+
+/// Per function: (compared, mismatched) so far (the matrix harness's per-case new-coverage count).
+pub fn compared_counts() -> Vec<(&'static str, u64, u64)> {
+    let _sys = crate::arena::SysScope::enter();
+    st().map(|s| s.stats.iter().map(|(n, e)| (*n, e.compared, e.mismatched)).collect()).unwrap_or_default()
 }
 
 /// Write the report (called at the end of the run).

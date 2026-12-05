@@ -19,6 +19,7 @@ unsafe fn fpp(gobj: *mut HSD_GObj) -> *mut Fighter {
 
 pub fn ftNs_AttackLw4_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_AttackLw4_Enter");
+    melee_core::referee_native!(ftNs_AttackLw4_Enter, [R(gobj, "HSD_GObj")], v, ftNs_AttackLw4_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).set_allow_interrupt(0);
@@ -121,6 +122,7 @@ pub fn ftNs_AttackLw4Charge_Coll(gobj: *mut HSD_GObj) {
 
 pub fn ftNs_AttackLw4Charge_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_AttackLw4Charge_Enter");
+    melee_core::referee_native!(ftNs_AttackLw4Charge_Enter, [R(gobj, "HSD_GObj")], v, ftNs_AttackLw4Charge_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::Fighter_ChangeMotionState(

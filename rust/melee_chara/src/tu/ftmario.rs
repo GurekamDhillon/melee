@@ -57,6 +57,7 @@ unsafe fn fpp(gobj: *mut HSD_GObj) -> *mut Fighter {
 /// `PUSH_ATTRS(fp, ftMario_DatAttrs)`: copy ext_attr into the backup, point dat_attrs at it.
 pub fn ftMr_Init_OnLoadForDrMario(fp: *mut Fighter) {
     melee_core::ct!("ftMr_Init_OnLoadForDrMario");
+    melee_core::referee_native!(ftMr_Init_OnLoadForDrMario, [R(fp, "Fighter")], v, ftMr_Init_OnLoadForDrMario(fp)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let backup = (*fp).dat_attrs_backup;
         let src = (*(*fp).ft_data).ext_attr as *const ftMario_DatAttrs;
@@ -67,6 +68,7 @@ pub fn ftMr_Init_OnLoadForDrMario(fp: *mut Fighter) {
 
 pub fn ftMr_Init_OnLoad(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMr_Init_OnLoad");
+    melee_core::referee_native!(ftMr_Init_OnLoad, [R(gobj, "HSD_GObj")], v, ftMr_Init_OnLoad(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let items = (*(*fp).ft_data).x48_items;
@@ -80,22 +82,26 @@ pub fn ftMr_Init_OnLoad(gobj: *mut HSD_GObj) {
 
 pub fn ftMr_Init_OnTakeDamage(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMr_Init_OnTakeDamage");
+    melee_core::referee_native!(ftMr_Init_OnTakeDamage, [R(gobj, "HSD_GObj")], v, ftMr_Init_OnTakeDamage(gobj)); // referee: entry hook (gen_entry_hooks.py)
     crate::tu::ftmariospecials::ftMr_SpecialS_RemoveCape(gobj);
 }
 
 pub fn ftMr_Init_OnItemPickup(gobj: *mut HSD_GObj, flag: i32) {
     melee_core::ct!("ftMr_Init_OnItemPickup");
+    melee_core::referee_native!(ftMr_Init_OnItemPickup, [R(gobj, "HSD_GObj"), I(flag)], v, ftMr_Init_OnItemPickup(gobj, flag)); // referee: entry hook (gen_entry_hooks.py)
     Fighter_OnItemPickup(gobj, flag, 1, 1);
 }
 
 pub fn ftMr_Init_OnItemDrop(gobj: *mut HSD_GObj, flag: i32) {
     melee_core::ct!("ftMr_Init_OnItemDrop");
+    melee_core::referee_native!(ftMr_Init_OnItemDrop, [R(gobj, "HSD_GObj"), I(flag)], v, ftMr_Init_OnItemDrop(gobj, flag)); // referee: entry hook (gen_entry_hooks.py)
     Fighter_OnItemDrop(gobj, flag, 1, 1);
 }
 
 /// `COPY_ATTRS(gobj, ftMario_DatAttrs)`.
 pub fn ftMr_Init_LoadSpecialAttrs(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMr_Init_LoadSpecialAttrs");
+    melee_core::referee_native!(ftMr_Init_LoadSpecialAttrs, [R(gobj, "HSD_GObj")], v, ftMr_Init_LoadSpecialAttrs(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         *((*fp).dat_attrs as *mut ftMario_DatAttrs) = *((*(*fp).ft_data).ext_attr as *const ftMario_DatAttrs);
@@ -117,6 +123,7 @@ pub fn ftMr_Init_GetMotionFileString(arg0: u32) -> &'static str {
 // ---- folded from chars (consolidation step 20/21) ----
 pub fn ftMr_Init_UnkDemoCallbacks0(arg0: i32, arg1: &mut i32, arg2: &mut i32) {
     melee_core::ct!("ftMr_Init_UnkDemoCallbacks0");
+    melee_core::referee_native!(ftMr_Init_UnkDemoCallbacks0, [I(arg0), P(arg1 as *const _ as *const u8, 4), P(arg2 as *const _ as *const u8, 4)], v, ftMr_Init_UnkDemoCallbacks0(arg0, arg1, arg2)); // referee: entry hook (gen_entry_hooks.py)
     if arg0 != 10 {
         if arg0 >= 10 {
             return;
@@ -135,6 +142,7 @@ pub fn ftMr_Init_UnkDemoCallbacks0(arg0: i32, arg1: &mut i32, arg2: &mut i32) {
 /// `ftMr_Init_OnDeath` (src/melee/ft/kinds/ftMario/ftmario.c).
 pub fn ftMr_Init_OnDeath(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMr_Init_OnDeath");
+    melee_core::referee_native!(ftMr_Init_OnDeath, [R(gobj, "HSD_GObj")], v, ftMr_Init_OnDeath(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftParts_80074A4C(gobj, 0, 0);
@@ -150,6 +158,7 @@ pub fn ftMr_Init_OnDeath(gobj: *mut HSD_GObj) {
 /// `ftMr_Init_OnKnockbackEnter` (src/melee/ft/kinds/ftMario/ftmario.c).
 pub fn ftMr_Init_OnKnockbackEnter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMr_Init_OnKnockbackEnter");
+    melee_core::referee_native!(ftMr_Init_OnKnockbackEnter, [R(gobj, "HSD_GObj")], v, ftMr_Init_OnKnockbackEnter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnKnockbackEnter(gobj, 1);
     }
@@ -158,6 +167,7 @@ pub fn ftMr_Init_OnKnockbackEnter(gobj: *mut HSD_GObj) {
 /// `ftMr_Init_OnKnockbackExit` (src/melee/ft/kinds/ftMario/ftmario.c).
 pub fn ftMr_Init_OnKnockbackExit(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMr_Init_OnKnockbackExit");
+    melee_core::referee_native!(ftMr_Init_OnKnockbackExit, [R(gobj, "HSD_GObj")], v, ftMr_Init_OnKnockbackExit(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnKnockbackExit(gobj, 1);
     }
@@ -166,6 +176,7 @@ pub fn ftMr_Init_OnKnockbackExit(gobj: *mut HSD_GObj) {
 /// `ftMr_Init_OnItemInvisible` (src/melee/ft/kinds/ftMario/ftmario.c).
 pub fn ftMr_Init_OnItemInvisible(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMr_Init_OnItemInvisible");
+    melee_core::referee_native!(ftMr_Init_OnItemInvisible, [R(gobj, "HSD_GObj")], v, ftMr_Init_OnItemInvisible(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnItemInvisible(gobj, 1);
     }
@@ -174,6 +185,7 @@ pub fn ftMr_Init_OnItemInvisible(gobj: *mut HSD_GObj) {
 /// `ftMr_Init_OnItemVisible` (src/melee/ft/kinds/ftMario/ftmario.c).
 pub fn ftMr_Init_OnItemVisible(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMr_Init_OnItemVisible");
+    melee_core::referee_native!(ftMr_Init_OnItemVisible, [R(gobj, "HSD_GObj")], v, ftMr_Init_OnItemVisible(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_OnItemVisible(gobj, 1);
     }

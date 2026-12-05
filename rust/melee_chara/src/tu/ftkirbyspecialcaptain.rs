@@ -73,6 +73,7 @@ pub const ftKb_Ca_transition_flags: u32 = Ft_MF_KeepGfx
 /// `ftKb_SpecialNCa_800F99BC`: enter Falcon Punch (ground); Ganondorf's hat uses the Warlock Punch id.
 pub fn ftKb_SpecialNCa_800F99BC(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialNCa_800F99BC");
+    melee_core::referee_native!(ftKb_SpecialNCa_800F99BC, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNCa_800F99BC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let mut msid = ftKb_MS_CaSpecialN;
         let fp = fpp(gobj);
@@ -91,6 +92,7 @@ pub fn ftKb_SpecialNCa_800F99BC(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialNCa_800F9A54`: the aerial entry.
 pub fn ftKb_SpecialNCa_800F9A54(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialNCa_800F9A54");
+    melee_core::referee_native!(ftKb_SpecialNCa_800F9A54, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNCa_800F9A54(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let mut msid = ftKb_MS_CaSpecialAirN;
         let fp = fpp(gobj);

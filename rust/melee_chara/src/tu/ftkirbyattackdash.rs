@@ -47,6 +47,7 @@ pub fn ftKb_AttackDashAir_Phys(gobj: *mut HSD_GObj) {
 /// `ftKb_AttackDashAir_800F21C0`: rotation X of part 0.
 pub fn ftKb_AttackDashAir_800F21C0(gobj: *mut HSD_GObj) -> f32 {
     melee_core::ct!("ftKb_AttackDashAir_800F21C0");
+    melee_core::referee_native!(ftKb_AttackDashAir_800F21C0, [R(gobj, "HSD_GObj")], f, ftKb_AttackDashAir_800F21C0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { melee_fighter::tu::ftparts::ftPartGetRotX(&*fpp(gobj), 0) }
 }
 
@@ -54,6 +55,7 @@ pub fn ftKb_AttackDashAir_800F21C0(gobj: *mut HSD_GObj) -> f32 {
 /// `fn_800F1FDC` (src/melee/ft/kinds/ftKirby/ftkirbyattackdash.c).
 pub fn fn_800F1FDC(gobj: *mut HSD_GObj) {
     melee_core::ct!("fn_800F1FDC");
+    melee_core::referee_native!(fn_800F1FDC, [R(gobj, "HSD_GObj")], v, fn_800F1FDC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_8007D7FC(fp);
     st::Fighter_ChangeMotionState(gobj, 351 /* ftKb_MS_AttackDash */, 0xC4C5082u32 /* 0x0C4C5082U */, fp.cur_anim_frame, fp.frame_speed_mul, 0.0_f32, core::ptr::null_mut());
@@ -68,6 +70,7 @@ pub fn ftKb_AttackDash_Phys(gobj: *mut HSD_GObj) {
 /// `fn_800F20C4` (src/melee/ft/kinds/ftKirby/ftkirbyattackdash.c).
 pub fn fn_800F20C4(gobj: *mut HSD_GObj) {
     melee_core::ct!("fn_800F20C4");
+    melee_core::referee_native!(fn_800F20C4, [R(gobj, "HSD_GObj")], v, fn_800F20C4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_8007D5D4(fp);
     st::Fighter_ChangeMotionState(gobj, 352 /* ftKb_MS_AttackDashAir */, 0xC4C5082u32 /* 0x0C4C5082 */, fp.cur_anim_frame, fp.frame_speed_mul, 0.0_f32, core::ptr::null_mut());
@@ -84,6 +87,7 @@ pub fn ftKb_AttackDashAir_Anim(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialN_800F1F68` (src/melee/ft/kinds/ftKirby/ftkirbyattackdash.c).
 pub fn ftKb_SpecialN_800F1F68(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialN_800F1F68");
+    melee_core::referee_native!(ftKb_SpecialN_800F1F68, [R(gobj, "HSD_GObj")], v, ftKb_SpecialN_800F1F68(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).set_allow_interrupt(0);

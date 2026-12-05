@@ -67,6 +67,7 @@ fn cabs(x: f32) -> f32 {
 
 pub fn ftMs_SpecialAirHi_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMs_SpecialAirHi_Enter");
+    melee_core::referee_native!(ftMs_SpecialAirHi_Enter, [R(gobj, "HSD_GObj")], v, ftMs_SpecialAirHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -206,6 +207,7 @@ pub fn ftMs_SpecialAirHi_Coll(gobj: *mut HSD_GObj) {
 /// `ftMs_SpecialHi_80138884` (src/melee/ft/kinds/ftMars/ftmarsspecialhi.c).
 pub fn ftMs_SpecialHi_80138884(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMs_SpecialHi_80138884");
+    melee_core::referee_native!(ftMs_SpecialHi_80138884, [R(gobj, "HSD_GObj")], v, ftMs_SpecialHi_80138884(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftCo_LandingFallSpecial_Enter(gobj, 0 /* false */, (*((*fp).dat_attrs as *const melee_types::MarsAttributes)).x2C);
@@ -215,6 +217,7 @@ pub fn ftMs_SpecialHi_80138884(gobj: *mut HSD_GObj) {
 /// `ftMs_SpecialHi_Enter` (src/melee/ft/kinds/ftMars/ftmarsspecialhi.c).
 pub fn ftMs_SpecialHi_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMs_SpecialHi_Enter");
+    melee_core::referee_native!(ftMs_SpecialHi_Enter, [R(gobj, "HSD_GObj")], v, ftMs_SpecialHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).cmd_vars[2] = 0_u32;

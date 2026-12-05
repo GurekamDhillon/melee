@@ -152,6 +152,7 @@ unsafe fn slope_rot(fp: *mut Fighter) -> f32 {
 
 pub fn fn_800F21E8(gobj: G) {
     melee_core::ct!("fn_800F21E8");
+    melee_core::referee_native!(fn_800F21E8, [R(gobj, "HSD_GObj")], v, fn_800F21E8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -176,6 +177,7 @@ pub fn fn_800F21E8(gobj: G) {
 
 pub fn ftKb_AttackDashAir_800F22D4(gobj: G) {
     melee_core::ct!("ftKb_AttackDashAir_800F22D4");
+    melee_core::referee_native!(ftKb_AttackDashAir_800F22D4, [R(gobj, "HSD_GObj")], v, ftKb_AttackDashAir_800F22D4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { ext::ftPartSetRotX(fpp(gobj), 0, 0.0) }
 }
 
@@ -196,11 +198,13 @@ unsafe fn enter(gobj: G, msid: u32) {
 
 pub fn ftKb_SpecialHi_Enter(gobj: G) {
     melee_core::ct!("ftKb_SpecialHi_Enter");
+    melee_core::referee_native!(ftKb_SpecialHi_Enter, [R(gobj, "HSD_GObj")], v, ftKb_SpecialHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { enter(gobj, ftKb_MS_SpecialHi1 as u32) }
 }
 
 pub fn ftKb_SpecialAirHi_Enter(gobj: G) {
     melee_core::ct!("ftKb_SpecialAirHi_Enter");
+    melee_core::referee_native!(ftKb_SpecialAirHi_Enter, [R(gobj, "HSD_GObj")], v, ftKb_SpecialAirHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { enter(gobj, ftKb_MS_SpecialAirHi1 as u32) }
 }
 

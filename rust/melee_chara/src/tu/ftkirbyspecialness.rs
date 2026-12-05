@@ -106,6 +106,7 @@ pub fn ftKb_NsSpecialNStart_Anim_inline(gobj: G, flash_pos: &mut Vec3) {
 
 pub fn ftKb_SpecialNNs_800FED38(gobj: G) {
     melee_core::ct!("ftKb_SpecialNNs_800FED38");
+    melee_core::referee_native!(ftKb_SpecialNNs_800FED38, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNNs_800FED38(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         change_ms(gobj, ftKb_MS_NsSpecialNStart as i32, Ft_MF_None as u32);
@@ -118,6 +119,7 @@ pub fn ftKb_SpecialNNs_800FED38(gobj: G) {
 
 pub fn ftKb_SpecialNNs_800FEDD0(gobj: G) {
     melee_core::ct!("ftKb_SpecialNNs_800FEDD0");
+    melee_core::referee_native!(ftKb_SpecialNNs_800FEDD0, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNNs_800FEDD0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         change_ms(gobj, ftKb_MS_NsSpecialAirNStart as i32, Ft_MF_None as u32);

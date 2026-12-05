@@ -152,6 +152,7 @@ pub unsafe extern "C" fn cb_ftGw_SpecialLw_ItemPanicExitHitlag(g: *mut HSD_GObj)
 /// Create the Oil Panic item.
 pub fn ftGw_SpecialLw_ItemPanicSetup(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialLw_ItemPanicSetup");
+    melee_core::referee_native!(ftGw_SpecialLw_ItemPanicSetup, [R(gobj, "HSD_GObj")], v, ftGw_SpecialLw_ItemPanicSetup(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).u.gw.x2268_panicGObj.is_null() {
@@ -172,6 +173,7 @@ pub fn ftGw_SpecialLw_ItemPanicSetup(gobj: *mut HSD_GObj) {
 /// Set Oil Panic flags + clear pointers.
 pub fn ftGw_SpecialLw_ItemPanicSetFlag(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialLw_ItemPanicSetFlag");
+    melee_core::referee_native!(ftGw_SpecialLw_ItemPanicSetFlag, [R(gobj, "HSD_GObj")], v, ftGw_SpecialLw_ItemPanicSetFlag(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         ftGw_SpecialLw_ItemPanicExitHitlag(gobj);
@@ -196,6 +198,7 @@ pub fn ftGw_SpecialLw_ItemPanicRemove(gobj: *mut HSD_GObj) {
 /// Apply hitlag to the Oil Panic item.
 pub fn ftGw_SpecialLw_ItemPanicEnterHitlag(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialLw_ItemPanicEnterHitlag");
+    melee_core::referee_native!(ftGw_SpecialLw_ItemPanicEnterHitlag, [R(gobj, "HSD_GObj")], v, ftGw_SpecialLw_ItemPanicEnterHitlag(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.gw.x2268_panicGObj.is_null() {
@@ -207,6 +210,7 @@ pub fn ftGw_SpecialLw_ItemPanicEnterHitlag(gobj: *mut HSD_GObj) {
 /// Remove hitlag for the Oil Panic item.
 pub fn ftGw_SpecialLw_ItemPanicExitHitlag(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialLw_ItemPanicExitHitlag");
+    melee_core::referee_native!(ftGw_SpecialLw_ItemPanicExitHitlag, [R(gobj, "HSD_GObj")], v, ftGw_SpecialLw_ItemPanicExitHitlag(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.gw.x2268_panicGObj.is_null() {
@@ -218,6 +222,7 @@ pub fn ftGw_SpecialLw_ItemPanicExitHitlag(gobj: *mut HSD_GObj) {
 /// Update the Oil Panic charge level indicator models.
 pub fn ftGw_SpecialLw_UpdateBucketModel(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialLw_UpdateBucketModel");
+    melee_core::referee_native!(ftGw_SpecialLw_UpdateBucketModel, [R(gobj, "HSD_GObj")], v, ftGw_SpecialLw_UpdateBucketModel(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftParts_80074B0C(gobj, 5, 2);
@@ -237,6 +242,7 @@ pub fn ftGw_SpecialLw_UpdateBucketModel(gobj: *mut HSD_GObj) {
 /// Grounded Oil Panic Start Motion State handler.
 pub fn ftGw_SpecialLw_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialLw_Enter");
+    melee_core::referee_native!(ftGw_SpecialLw_Enter, [R(gobj, "HSD_GObj")], v, ftGw_SpecialLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).u.gw.x2238_panicCharge >= ftGw_Panic_Full as i32 {
@@ -253,6 +259,7 @@ pub fn ftGw_SpecialLw_Enter(gobj: *mut HSD_GObj) {
 /// Aerial Oil Panic Start Motion State handler.
 pub fn ftGw_SpecialAirLw_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialAirLw_Enter");
+    melee_core::referee_native!(ftGw_SpecialAirLw_Enter, [R(gobj, "HSD_GObj")], v, ftGw_SpecialAirLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let sa = (*fp).dat_attrs as *const ftGameWatchAttributes;
@@ -399,6 +406,7 @@ unsafe fn update_vars_coll(gobj: *mut HSD_GObj) {
 /// Ground -> air Oil Panic Motion State handler.
 pub fn ftGw_SpecialLw_GroundToAir(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialLw_GroundToAir");
+    melee_core::referee_native!(ftGw_SpecialLw_GroundToAir, [R(gobj, "HSD_GObj")], v, ftGw_SpecialLw_GroundToAir(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_GroundToAirStateChange(gobj, &mut *fp, ftGw_MS_SpecialAirLw as i32, transition_flags0);
@@ -409,6 +417,7 @@ pub fn ftGw_SpecialLw_GroundToAir(gobj: *mut HSD_GObj) {
 /// Air -> ground Oil Panic Motion State handler.
 pub fn ftGw_SpecialAirLw_AirToGround(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialAirLw_AirToGround");
+    melee_core::referee_native!(ftGw_SpecialAirLw_AirToGround, [R(gobj, "HSD_GObj")], v, ftGw_SpecialAirLw_AirToGround(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_AirToGroundStateChange(gobj, &mut *fp, ftGw_MS_SpecialLw as i32, transition_flags0);
@@ -432,6 +441,7 @@ unsafe fn update_vars_action(gobj: *mut HSD_GObj) {
 /// Restart the grounded loop at `anim_frame` (one frame early, as the C).
 pub fn ftGw_SpecialLw_UpdateAction(gobj: *mut HSD_GObj, anim_frame: f32) {
     melee_core::ct!("ftGw_SpecialLw_UpdateAction");
+    melee_core::referee_native!(ftGw_SpecialLw_UpdateAction, [R(gobj, "HSD_GObj"), F(anim_frame)], v, ftGw_SpecialLw_UpdateAction(gobj, anim_frame)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_ChangeMotionState(
             gobj,
@@ -450,6 +460,7 @@ pub fn ftGw_SpecialLw_UpdateAction(gobj: *mut HSD_GObj, anim_frame: f32) {
 /// Restart the aerial loop at `anim_frame` (one frame early, as the C).
 pub fn ftGw_SpecialAirLw_UpdateAction(gobj: *mut HSD_GObj, anim_frame: f32) {
     melee_core::ct!("ftGw_SpecialAirLw_UpdateAction");
+    melee_core::referee_native!(ftGw_SpecialAirLw_UpdateAction, [R(gobj, "HSD_GObj"), F(anim_frame)], v, ftGw_SpecialAirLw_UpdateAction(gobj, anim_frame)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_ChangeMotionState(
             gobj,
@@ -526,6 +537,7 @@ pub fn ftGw_SpecialAirLwCatch_IASA(_gobj: *mut HSD_GObj) { melee_core::ct!("ftGw
 /// Check to enter grounded or aerial Oil Panic Fill (the absorb think).
 pub fn ftGw_SpecialLw_AbsorbThink_DecideAction(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialLw_AbsorbThink_DecideAction");
+    melee_core::referee_native!(ftGw_SpecialLw_AbsorbThink_DecideAction, [R(gobj, "HSD_GObj")], v, ftGw_SpecialLw_AbsorbThink_DecideAction(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).u.gw.x2238_panicCharge += (*fp).AbsorbAttr.x1A48_hitsTaken;
@@ -603,6 +615,7 @@ pub fn ftGw_SpecialAirLwShoot_Coll(gobj: *mut HSD_GObj) {
 /// Ground -> air Oil Panic Release Motion State handler.
 pub fn ftGw_SpecialLwShoot_GroundToAir(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialLwShoot_GroundToAir");
+    melee_core::referee_native!(ftGw_SpecialLwShoot_GroundToAir, [R(gobj, "HSD_GObj")], v, ftGw_SpecialLwShoot_GroundToAir(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_GroundToAirStateChange(gobj, &mut *fp, ftGw_MS_SpecialAirLwShoot as i32, transition_flags0);
@@ -614,6 +627,7 @@ pub fn ftGw_SpecialLwShoot_GroundToAir(gobj: *mut HSD_GObj) {
 /// Air -> ground Oil Panic Release Motion State handler.
 pub fn ftGw_SpecialAirLwShoot_AirToGround(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialAirLwShoot_AirToGround");
+    melee_core::referee_native!(ftGw_SpecialAirLwShoot_AirToGround, [R(gobj, "HSD_GObj")], v, ftGw_SpecialAirLwShoot_AirToGround(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_AirToGroundStateChange(gobj, &mut *fp, ftGw_MS_SpecialLwShoot as i32, transition_flags0);
@@ -660,6 +674,7 @@ pub fn ftGw_SpecialAirLwShoot_ReleaseOil(gobj: *mut HSD_GObj) {
 // ---- folded from chars (consolidation step 20/21) ----
 pub fn ftGw_SpecialLw_ItemCheckPanicRemove(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftGw_SpecialLw_ItemCheckPanicRemove");
+    melee_core::referee_native!(ftGw_SpecialLw_ItemCheckPanicRemove, [R(gobj, "HSD_GObj")], i, ftGw_SpecialLw_ItemCheckPanicRemove(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &*((*gobj).user_data as *const Fighter) };
     crate::chars::ftGameWatch::outside(fp, ftGw_MS_SpecialLwShoot as u32, ftGw_MS_SpecialAirLwShoot as u32)
 }
@@ -688,6 +703,7 @@ pub fn ftGw_SpecialAirLwCatch_Phys(gobj: *mut HSD_GObj) {
 /// `ftGw_SpecialLwCatch_GroundToAir` (src/melee/ft/kinds/ftGameWatch/ftgamewatchspeciallw.c).
 pub fn ftGw_SpecialLwCatch_GroundToAir(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialLwCatch_GroundToAir");
+    melee_core::referee_native!(ftGw_SpecialLwCatch_GroundToAir, [R(gobj, "HSD_GObj")], v, ftGw_SpecialLwCatch_GroundToAir(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_GroundToAirStateChange(gobj, fp, 379 /* ftGw_MS_SpecialAirLwCatch */, 0xC4C508Eu32 /* transition_flags0 */);
 }
@@ -695,6 +711,7 @@ pub fn ftGw_SpecialLwCatch_GroundToAir(gobj: *mut HSD_GObj) {
 /// `ftGw_SpecialAirLwCatch_AirToGround` (src/melee/ft/kinds/ftGameWatch/ftgamewatchspeciallw.c).
 pub fn ftGw_SpecialAirLwCatch_AirToGround(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialAirLwCatch_AirToGround");
+    melee_core::referee_native!(ftGw_SpecialAirLwCatch_AirToGround, [R(gobj, "HSD_GObj")], v, ftGw_SpecialAirLwCatch_AirToGround(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_AirToGroundStateChange(gobj, fp, 376 /* ftGw_MS_SpecialLwCatch */, 0xC4C508Eu32 /* transition_flags0 */);
 }

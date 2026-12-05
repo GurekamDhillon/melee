@@ -200,6 +200,7 @@ pub fn ftCa_SpecialAirN_Phys(gobj: *mut HSD_GObj) {
 /// `ftCa_SpecialN_Enter` (src/melee/ft/kinds/ftCaptain/ftcaptainspecialn.c).
 pub fn ftCa_SpecialN_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftCa_SpecialN_Enter");
+    melee_core::referee_native!(ftCa_SpecialN_Enter, [R(gobj, "HSD_GObj")], v, ftCa_SpecialN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).cmd_vars[1] = 0_u32;
@@ -215,6 +216,7 @@ pub fn ftCa_SpecialN_Enter(gobj: *mut HSD_GObj) {
 /// `ftCa_SpecialAirN_Enter` (src/melee/ft/kinds/ftCaptain/ftcaptainspecialn.c).
 pub fn ftCa_SpecialAirN_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftCa_SpecialAirN_Enter");
+    melee_core::referee_native!(ftCa_SpecialAirN_Enter, [R(gobj, "HSD_GObj")], v, ftCa_SpecialAirN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).cmd_vars[1] = 0_u32;

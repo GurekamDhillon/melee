@@ -338,6 +338,7 @@ pub fn ftKb_PrWallBounceEffect(gobj: G, fp: *mut Fighter, dir: f32, pos: &mut Ve
 /// `fn_80100E0C`: deal-damage callback; bounce back with the Hit state.
 pub fn fn_80100E0C(gobj: G) {
     melee_core::ct!("fn_80100E0C");
+    melee_core::referee_native!(fn_80100E0C, [R(gobj, "HSD_GObj")], v, fn_80100E0C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     const MF: u32 = (1 << 1) | (1 << 4) | (1 << 7) | (1 << 9) | (1 << 18) | (1 << 19) | (1 << 22) | (1 << 26) | (1 << 27);
     unsafe {
         let fp = fpp(gobj);
@@ -375,6 +376,7 @@ pub fn fn_80100E0C(gobj: G) {
 
 pub fn fn_80100F60(gobj: G) {
     melee_core::ct!("fn_80100F60");
+    melee_core::referee_native!(fn_80100F60, [R(gobj, "HSD_GObj")], v, fn_80100F60(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::ft_80089824(gobj);
     ext::ft_800892A0(gobj);
 }
@@ -382,6 +384,7 @@ pub fn fn_80100F60(gobj: G) {
 /// Rollout hit capsule: disable below the speed threshold, otherwise scale damage with speed.
 pub fn ftKb_SpecialNPr_80100F94(gobj: G) {
     melee_core::ct!("ftKb_SpecialNPr_80100F94");
+    melee_core::referee_native!(ftKb_SpecialNPr_80100F94, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNPr_80100F94(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = &*da_of(fp);
@@ -410,6 +413,7 @@ pub fn ftKb_SpecialNPr_80100F94(gobj: G) {
 /// End of the roll: switch to the End state (ground when `!unk`, air when `unk`).
 pub fn ftKb_SpecialNPr_801010D4(gobj: G, unk: bool, flags: u32, anim_start: f32) {
     melee_core::ct!("ftKb_SpecialNPr_801010D4");
+    melee_core::referee_native!(ftKb_SpecialNPr_801010D4, [R(gobj, "HSD_GObj"), I(unk), I(flags), F(anim_start)], v, ftKb_SpecialNPr_801010D4(gobj, unk, flags, anim_start)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = &*da_of(fp);
@@ -439,6 +443,7 @@ pub fn ftKb_SpecialNPr_801010D4(gobj: G, unk: bool, flags: u32, anim_start: f32)
 /// Initialise the roll state (shared by the ground and air entries).
 pub fn ftKb_SpecialNPr_8010131C(gobj: G) {
     melee_core::ct!("ftKb_SpecialNPr_8010131C");
+    melee_core::referee_native!(ftKb_SpecialNPr_8010131C, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNPr_8010131C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let jobj = jobj_of(gobj);
         let fp = fpp(gobj);
@@ -464,6 +469,7 @@ pub fn ftKb_SpecialNPr_8010131C(gobj: G) {
 /// Wrap the roll angle and play the roll sfx when it crosses the turn point.
 pub fn ftKb_SpecialNPr_8010140C(gobj: G, arg1: bool) {
     melee_core::ct!("ftKb_SpecialNPr_8010140C");
+    melee_core::referee_native!(ftKb_SpecialNPr_8010140C, [R(gobj, "HSD_GObj"), I(arg1)], v, ftKb_SpecialNPr_8010140C(gobj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         while sn!(fp).x14 < 0.0 {
@@ -488,6 +494,7 @@ pub fn ftKb_SpecialNPr_8010140C(gobj: G, arg1: bool) {
 /// Ground Rollout entry.
 pub fn ftKb_SpecialNPr_80101560(gobj: G) {
     melee_core::ct!("ftKb_SpecialNPr_80101560");
+    melee_core::referee_native!(ftKb_SpecialNPr_80101560, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNPr_80101560(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = &*da_of(fp);
@@ -506,6 +513,7 @@ pub fn ftKb_SpecialNPr_80101560(gobj: G) {
 /// Air Rollout entry.
 pub fn ftKb_SpecialNPr_80101618(gobj: G) {
     melee_core::ct!("ftKb_SpecialNPr_80101618");
+    melee_core::referee_native!(ftKb_SpecialNPr_80101618, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNPr_80101618(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = &*da_of(fp);
@@ -1348,6 +1356,7 @@ pub fn ftKb_PrSpecialNHit_Coll(gobj: G) {
 /// `fn_80105978`: x21F8 callback; mirror the roll when the fighter is mirrored.
 pub fn fn_80105978(gobj: G) {
     melee_core::ct!("fn_80105978");
+    melee_core::referee_native!(fn_80105978, [R(gobj, "HSD_GObj")], v, fn_80105978(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         rot_y(fp, 0, M_PI_2 * (*fp).facing_dir as f64);

@@ -65,6 +65,7 @@ const ftPk_SpecialN_Cmd3: usize = 3;
 /// `doEnter` (static).
 pub fn doEnter(gobj: G, msid: ftPikachu_MotionState) {
     melee_core::ct!("doEnter");
+    melee_core::referee_native!(doEnter, [R(gobj, "HSD_GObj"), I(msid)], v, doEnter(gobj, msid)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::Fighter_ChangeMotionState(gobj, msid as i32, Ft_MF_None, 0.0, 1.0, 0.0, core::ptr::null_mut());
@@ -78,11 +79,13 @@ pub fn doEnter(gobj: G, msid: ftPikachu_MotionState) {
 
 pub fn ftPk_SpecialN_Enter(gobj: G) {
     melee_core::ct!("ftPk_SpecialN_Enter");
+    melee_core::referee_native!(ftPk_SpecialN_Enter, [R(gobj, "HSD_GObj")], v, ftPk_SpecialN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     doEnter(gobj, ftPk_MS_SpecialN);
 }
 
 pub fn ftPk_SpecialAirN_Enter(gobj: G) {
     melee_core::ct!("ftPk_SpecialAirN_Enter");
+    melee_core::referee_native!(ftPk_SpecialAirN_Enter, [R(gobj, "HSD_GObj")], v, ftPk_SpecialAirN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     doEnter(gobj, ftPk_MS_SpecialAirN);
 }
 
@@ -161,16 +164,19 @@ unsafe fn spawn_effect(gobj: G, gfx_id: i32) {
 
 pub fn ftPk_SpecialN_SpawnEffect0(gobj: G) {
     melee_core::ct!("ftPk_SpecialN_SpawnEffect0");
+    melee_core::referee_native!(ftPk_SpecialN_SpawnEffect0, [R(gobj, "HSD_GObj")], v, ftPk_SpecialN_SpawnEffect0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { spawn_effect(gobj, 1214) }
 }
 
 pub fn ftPk_SpecialN_SpawnEffect1(gobj: G) {
     melee_core::ct!("ftPk_SpecialN_SpawnEffect1");
+    melee_core::referee_native!(ftPk_SpecialN_SpawnEffect1, [R(gobj, "HSD_GObj")], v, ftPk_SpecialN_SpawnEffect1(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { spawn_effect(gobj, 1215) }
 }
 
 pub fn ftPk_SpecialN_80124DC8(gobj: G) {
     melee_core::ct!("ftPk_SpecialN_80124DC8");
+    melee_core::referee_native!(ftPk_SpecialN_80124DC8, [R(gobj, "HSD_GObj")], v, ftPk_SpecialN_80124DC8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let pika_attr = da(fp);

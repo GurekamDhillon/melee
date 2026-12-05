@@ -90,6 +90,7 @@ pub unsafe extern "C" fn cb_ftLg_SpecialLw_UpdateRot(g: *mut HSD_GObj) {
 /// Luigi Cyclone Rotation Update (0x801445C4).
 pub fn ftLg_SpecialLw_UpdateRot(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialLw_UpdateRot");
+    melee_core::referee_native!(ftLg_SpecialLw_UpdateRot, [R(gobj, "HSD_GObj")], v, ftLg_SpecialLw_UpdateRot(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { ext::ftPartSetRotX(fpp(gobj), 0, 0.0) }
 }
 
@@ -122,6 +123,7 @@ pub fn ftLuigi_SpecialLw_SetGFX(gobj: *mut HSD_GObj) {
 /// Luigi's grounded Cyclone Motion State handler (0x801445F0).
 pub fn ftLg_SpecialLw_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialLw_Enter");
+    melee_core::referee_native!(ftLg_SpecialLw_Enter, [R(gobj, "HSD_GObj")], v, ftLg_SpecialLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let luigi_attrs = (*fp).dat_attrs as *const ftLuigiAttributes;
@@ -140,6 +142,7 @@ pub fn ftLg_SpecialLw_Enter(gobj: *mut HSD_GObj) {
 /// Luigi's aerial Cyclone Motion State handler (0x80144708).
 pub fn ftLg_SpecialAirLw_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialAirLw_Enter");
+    melee_core::referee_native!(ftLg_SpecialAirLw_Enter, [R(gobj, "HSD_GObj")], v, ftLg_SpecialAirLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let luigi_attrs = (*fp).dat_attrs as *const ftLuigiAttributes;

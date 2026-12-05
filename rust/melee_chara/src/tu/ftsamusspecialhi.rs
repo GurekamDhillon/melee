@@ -66,6 +66,7 @@ pub mod ext {
 /// `ftSs_SpecialHi_Enter`
 pub unsafe extern "C" fn ftSs_SpecialHi_Enter(mut gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSs_SpecialHi_Enter");
+    melee_core::referee_native!(ftSs_SpecialHi_Enter, [R(gobj, "HSD_GObj")], v, ftSs_SpecialHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut fp: *mut Fighter = HSD_GObjGetUserData(gobj) as *mut Fighter;
     let mut __: [u8; 8] = [0; 8];
     ext::Fighter_ChangeMotionState(gobj, 353, 0 as u32, 0.0f32, 1.0f32, 0.0f32, null_mut());
@@ -82,6 +83,7 @@ pub unsafe extern "C" fn ftSs_SpecialHi_Enter(mut gobj: *mut HSD_GObj) {
 /// `ftSs_SpecialAirHi_Enter`
 pub unsafe extern "C" fn ftSs_SpecialAirHi_Enter(mut gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSs_SpecialAirHi_Enter");
+    melee_core::referee_native!(ftSs_SpecialAirHi_Enter, [R(gobj, "HSD_GObj")], v, ftSs_SpecialAirHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let mut fp: *mut Fighter = HSD_GObjGetUserData(gobj) as *mut Fighter;
     let mut samus_attr: *mut _ftSamusAttributes = (*fp).dat_attrs as *mut _ftSamusAttributes;
     ext::Fighter_ChangeMotionState(gobj, 354, 0 as u32, 0.0f32, 1.0f32, 0.0f32, null_mut());

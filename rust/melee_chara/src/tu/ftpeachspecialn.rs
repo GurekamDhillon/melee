@@ -162,6 +162,7 @@ pub unsafe extern "C" fn cb_onUnkHit(g: G) {
 /// `onAccessory4` (static): spawns Toad on the script's accessory pulse.
 pub fn onAccessory4(gobj: G) {
     melee_core::ct!("onAccessory4");
+    melee_core::referee_native!(onAccessory4, [R(gobj, "HSD_GObj")], v, onAccessory4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).cmd_vars[cmd_accessory4] != 0 {
@@ -200,6 +201,7 @@ pub fn doHitAccessory4(gobj: G) {
 
 pub fn onHitAccessory4(gobj: G) {
     melee_core::ct!("onHitAccessory4");
+    melee_core::referee_native!(onHitAccessory4, [R(gobj, "HSD_GObj")], v, onHitAccessory4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         doHitAccessory4(gobj);
@@ -209,6 +211,7 @@ pub fn onHitAccessory4(gobj: G) {
 
 pub fn ftPe_SpecialN_DoDeath2(gobj: G) {
     melee_core::ct!("ftPe_SpecialN_DoDeath2");
+    melee_core::referee_native!(ftPe_SpecialN_DoDeath2, [R(gobj, "HSD_GObj")], v, ftPe_SpecialN_DoDeath2(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         onExitHitlag(gobj);
@@ -220,6 +223,7 @@ pub fn ftPe_SpecialN_DoDeath2(gobj: G) {
 
 pub fn ftPe_SpecialN_OnDeath2(gobj: G) {
     melee_core::ct!("ftPe_SpecialN_OnDeath2");
+    melee_core::referee_native!(ftPe_SpecialN_OnDeath2, [R(gobj, "HSD_GObj")], v, ftPe_SpecialN_OnDeath2(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.pe.toad_gobj.is_null() {
@@ -231,6 +235,7 @@ pub fn ftPe_SpecialN_OnDeath2(gobj: G) {
 
 pub fn onEnterHitlag(gobj: G) {
     melee_core::ct!("onEnterHitlag");
+    melee_core::referee_native!(onEnterHitlag, [R(gobj, "HSD_GObj")], v, onEnterHitlag(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.pe.toad_gobj.is_null() {
@@ -241,6 +246,7 @@ pub fn onEnterHitlag(gobj: G) {
 
 pub fn onExitHitlag(gobj: G) {
     melee_core::ct!("onExitHitlag");
+    melee_core::referee_native!(onExitHitlag, [R(gobj, "HSD_GObj")], v, onExitHitlag(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.pe.toad_gobj.is_null() {
@@ -265,6 +271,7 @@ pub fn reset(gobj: G) {
 
 pub fn ftPe_SpecialN_Enter(gobj: G) {
     melee_core::ct!("ftPe_SpecialN_Enter");
+    melee_core::referee_native!(ftPe_SpecialN_Enter, [R(gobj, "HSD_GObj")], v, ftPe_SpecialN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         (*fpp(gobj)).self_vel.y = 0.0;
         st::Fighter_ChangeMotionState(gobj, ftPe_MS_SpecialN as i32, Ft_MF_None, 0.0, 1.0, 0.0, core::ptr::null_mut());
@@ -275,6 +282,7 @@ pub fn ftPe_SpecialN_Enter(gobj: G) {
 
 pub fn ftPe_SpecialAirN_Enter(gobj: G) {
     melee_core::ct!("ftPe_SpecialAirN_Enter");
+    melee_core::referee_native!(ftPe_SpecialAirN_Enter, [R(gobj, "HSD_GObj")], v, ftPe_SpecialAirN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -288,6 +296,7 @@ pub fn ftPe_SpecialAirN_Enter(gobj: G) {
 /// `doAnim` (static): absorb-shield window, then `cb` once the animation ends.
 pub fn doAnim(gobj: G, cb: fn(G)) {
     melee_core::ct!("doAnim");
+    melee_core::referee_native!(doAnim, [R(gobj, "HSD_GObj"), R(cb as *mut u8, "")], v, doAnim(gobj, cb)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -381,6 +390,7 @@ pub fn setupColl(gobj: G) {
 /// `doColl` (static).
 pub fn doColl(gobj: G) {
     melee_core::ct!("doColl");
+    melee_core::referee_native!(doColl, [R(gobj, "HSD_GObj")], v, doColl(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_GroundToAirStateChange(gobj, &mut *fp, ftPe_MS_SpecialAirN as i32, coll_mf);
@@ -394,6 +404,7 @@ pub fn doColl(gobj: G) {
 /// `doAirColl` (static).
 pub fn doAirColl(gobj: G) {
     melee_core::ct!("doAirColl");
+    melee_core::referee_native!(doAirColl, [R(gobj, "HSD_GObj")], v, doAirColl(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).u.pe.specialairn_used = 0;
@@ -434,6 +445,7 @@ pub fn ftPe_SpecialAirNHit_IASA(_gobj: G) { melee_core::ct!("ftPe_SpecialAirNHit
 /// `onUnkHit` (static): the absorb shield was hit; switch to the Hit motion.
 pub fn onUnkHit(gobj: G) {
     melee_core::ct!("onUnkHit");
+    melee_core::referee_native!(onUnkHit, [R(gobj, "HSD_GObj")], v, onUnkHit(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).mv.pe.specialn.facing_dir = melee_core::ppc::fctiwz_f32((*fp).specialn_facing_dir);
@@ -460,6 +472,7 @@ pub fn ftPe_SpecialAirNHit_Phys(gobj: *mut HSD_GObj) {
 // ---- folded from chars (consolidation step 20/21) ----
 pub fn ftPe_SpecialN_IsActive(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftPe_SpecialN_IsActive");
+    melee_core::referee_native!(ftPe_SpecialN_IsActive, [R(gobj, "HSD_GObj")], i, ftPe_SpecialN_IsActive(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &*((*gobj).user_data as *const Fighter) };
     let m = fp.motion_id as i32;
     !(m >= ftPe_MS_SpecialN as i32 && m <= ftPe_MS_SpecialAirNHit as i32)
@@ -503,6 +516,7 @@ pub fn ftPe_SpecialAirNHit_Coll(gobj: *mut HSD_GObj) {
 /// `doHitColl` (static) (src/melee/ft/kinds/ftPeach/ftpeachspecialn.c).
 pub fn doHitColl(gobj: *mut HSD_GObj) {
     melee_core::ct!("doHitColl");
+    melee_core::referee_native!(doHitColl, [R(gobj, "HSD_GObj")], v, doHitColl(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftCommon_GroundToAirStateChange(gobj, &mut *fp, 368 /* ftPe_MS_SpecialAirNHit */, 0xC4C508Cu32 /* coll_mf */);
@@ -513,6 +527,7 @@ pub fn doHitColl(gobj: *mut HSD_GObj) {
 /// `doAirHitColl` (src/melee/ft/kinds/ftPeach/ftpeachspecialn.c).
 pub fn doAirHitColl(gobj: *mut HSD_GObj) {
     melee_core::ct!("doAirHitColl");
+    melee_core::referee_native!(doAirHitColl, [R(gobj, "HSD_GObj")], v, doAirHitColl(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).u.pe.specialairn_used = (0_i32 /* false */);
@@ -524,6 +539,7 @@ pub fn doAirHitColl(gobj: *mut HSD_GObj) {
 /// `setupHitColl` (static) (src/melee/ft/kinds/ftPeach/ftpeachspecialn.c).
 pub fn setupHitColl(gobj: *mut HSD_GObj) {
     melee_core::ct!("setupHitColl");
+    melee_core::referee_native!(setupHitColl, [R(gobj, "HSD_GObj")], v, setupHitColl(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         if (!(*fp).u.pe.toad_gobj.is_null()) {

@@ -604,7 +604,7 @@ pub fn finish_frame() { let _sys = SysScope::enter();
 /// the snapshots' write-watched arena costs ~1 ms (the kernel sizes the whole region), and Pokemon Stadium's first
 /// frame asks for dozens of textures (zero-hitch: ~9 ms of a netplay match-start tick).
 #[cfg(windows)]
-fn readable(p: usize, n: usize) -> bool {
+pub(crate) fn readable(p: usize, n: usize) -> bool {
     extern "system" {
         fn GetCurrentProcess() -> *mut c_void;
         fn ReadProcessMemory(h: *mut c_void, base: *const c_void, buf: *mut c_void, n: usize, read: *mut usize) -> i32;

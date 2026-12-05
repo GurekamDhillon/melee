@@ -121,6 +121,7 @@ pub unsafe extern "C" fn cb_fn_80106DB0(g: *mut HSD_GObj) {
 /// Returns `false` when a needle is held (`xB8 != 0`), else `true`.
 pub fn ftKb_SpecialNSk_80105FF0(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftKb_SpecialNSk_80105FF0");
+    melee_core::referee_native!(ftKb_SpecialNSk_80105FF0, [R(gobj, "HSD_GObj")], i, ftKb_SpecialNSk_80105FF0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         // The C loads `GET_FIGHTER(gobj)` before the NULL test (a harmless GC low-memory read).
         if !gobj.is_null() {
@@ -136,6 +137,7 @@ pub fn ftKb_SpecialNSk_80105FF0(gobj: *mut HSD_GObj) -> bool {
 
 pub fn ftKb_SpecialNSk_80106020(gobj: *mut HSD_GObj) -> i32 {
     melee_core::ct!("ftKb_SpecialNSk_80106020");
+    melee_core::referee_native!(ftKb_SpecialNSk_80106020, [R(gobj, "HSD_GObj")], i, ftKb_SpecialNSk_80106020(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let ft = fpp(gobj);
@@ -148,6 +150,7 @@ pub fn ftKb_SpecialNSk_80106020(gobj: *mut HSD_GObj) -> i32 {
 /// Release every stored needle (one thrown per stored charge) when the held one is dropped.
 pub fn ftKb_SpecialNSk_8010603C(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialNSk_8010603C");
+    melee_core::referee_native!(ftKb_SpecialNSk_8010603C, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNSk_8010603C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -189,6 +192,7 @@ unsafe fn enter_tail(gobj: *mut HSD_GObj, fp: *mut Fighter) {
 
 pub fn ftKb_SpecialNSk_8010612C(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialNSk_8010612C");
+    melee_core::referee_native!(ftKb_SpecialNSk_8010612C, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNSk_8010612C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::Fighter_ChangeMotionState(gobj, ftKb_MS_SkSpecialNStart as i32, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());
@@ -198,6 +202,7 @@ pub fn ftKb_SpecialNSk_8010612C(gobj: *mut HSD_GObj) {
 
 pub fn ftKb_SpecialNSk_801061E4(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialNSk_801061E4");
+    melee_core::referee_native!(ftKb_SpecialNSk_801061E4, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNSk_801061E4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::Fighter_ChangeMotionState(gobj, ftKb_MS_SkSpecialAirNStart as i32, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());
@@ -368,6 +373,7 @@ pub fn perm_randi(n: i32) -> i32 {
 /// The scripted needle throw (accessory4 callback of the End states).
 pub fn fn_80106DB0(gobj: *mut HSD_GObj) {
     melee_core::ct!("fn_80106DB0");
+    melee_core::referee_native!(fn_80106DB0, [R(gobj, "HSD_GObj")], v, fn_80106DB0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);

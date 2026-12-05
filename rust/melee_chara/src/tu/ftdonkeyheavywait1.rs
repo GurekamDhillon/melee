@@ -41,6 +41,7 @@ pub fn ftDk_HeavyWait1_IASA(gobj: *mut HSD_GObj) {
 /// Start the kneebend landing (also the ground-collision callback of the heavy fall states).
 pub fn ftDk_MS_346_800E05E4(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftDk_MS_346_800E05E4");
+    melee_core::referee_native!(ftDk_MS_346_800E05E4, [R(gobj, "HSD_GObj")], v, ftDk_MS_346_800E05E4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = (*gobj).user_data as *mut Fighter;
         let a = (*fp).x2CC;

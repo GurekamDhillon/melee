@@ -99,6 +99,7 @@ pub fn ftKb_LgSpecialAirN_IASA(gobj: G) {
 
 pub fn fn_800F98F4(gobj: G) {
     melee_core::ct!("fn_800F98F4");
+    melee_core::referee_native!(fn_800F98F4, [R(gobj, "HSD_GObj")], v, fn_800F98F4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         // `ftCheckThrowB0`: test and clear.
@@ -182,6 +183,7 @@ pub fn ftKb_LgSpecialN_IASA(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialNLg_800F9614` (src/melee/ft/kinds/ftKirby/ftkirbyspecialluigi.c).
 pub fn ftKb_SpecialNLg_800F9614(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialNLg_800F9614");
+    melee_core::referee_native!(ftKb_SpecialNLg_800F9614, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNLg_800F9614(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).cmd_vars[0] = 0_u32;
@@ -195,6 +197,7 @@ pub fn ftKb_SpecialNLg_800F9614(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialNLg_800F9684` (src/melee/ft/kinds/ftKirby/ftkirbyspecialluigi.c).
 pub fn ftKb_SpecialNLg_800F9684(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialNLg_800F9684");
+    melee_core::referee_native!(ftKb_SpecialNLg_800F9684, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNLg_800F9684(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).cmd_vars[0] = 0_u32;

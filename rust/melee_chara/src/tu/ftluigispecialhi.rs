@@ -62,6 +62,7 @@ fn stick_get_dir(x1: f32, x2: f32) -> f32 {
 /// Luigi's aerial Super Jump Punch Motion State handler.
 pub fn ftLg_SpecialAirHi_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialAirHi_Enter");
+    melee_core::referee_native!(ftLg_SpecialAirHi_Enter, [R(gobj, "HSD_GObj")], v, ftLg_SpecialAirHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let attrs = (*fp).dat_attrs as *const ftLuigiAttributes;
@@ -187,6 +188,7 @@ pub fn ftLg_SpecialAirHi_Phys(gobj: *mut HSD_GObj) {
 /// Luigi's Super Jump Punch Landing check.
 pub fn ftLg_SpecialHi_CheckLanding(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialHi_CheckLanding");
+    melee_core::referee_native!(ftLg_SpecialHi_CheckLanding, [R(gobj, "HSD_GObj")], v, ftLg_SpecialHi_CheckLanding(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::ftCo_LandingFallSpecial_Enter(
             gobj,
@@ -234,6 +236,7 @@ pub fn ftLg_SpecialAirHi_Coll(gobj: *mut HSD_GObj) {
 /// `ftLg_SpecialHi_Enter` (src/melee/ft/kinds/ftLuigi/ftluigispecialhi.c).
 pub fn ftLg_SpecialHi_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftLg_SpecialHi_Enter");
+    melee_core::referee_native!(ftLg_SpecialHi_Enter, [R(gobj, "HSD_GObj")], v, ftLg_SpecialHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).cmd_vars[0] = 0_u32;

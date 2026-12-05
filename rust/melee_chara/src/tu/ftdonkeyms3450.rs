@@ -32,6 +32,7 @@ unsafe fn fpp(gobj: *mut HSD_GObj) -> *mut Fighter {
 /// `ifSomething` (static).
 pub fn ifSomething(gobj: *mut HSD_GObj) {
     melee_core::ct!("ifSomething");
+    melee_core::referee_native!(ifSomething, [R(gobj, "HSD_GObj")], v, ifSomething(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let a = (*fp).x2CC;
@@ -42,6 +43,7 @@ pub fn ifSomething(gobj: *mut HSD_GObj) {
 /// Starts the cargo turn when the common turn check fires.
 pub fn ftDk_MS_345_800E0134(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftDk_MS_345_800E0134");
+    melee_core::referee_native!(ftDk_MS_345_800E0134, [R(gobj, "HSD_GObj")], i, ftDk_MS_345_800E0134(gobj)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ftCo_800C97A8(gobj) {
         ifSomething(gobj);
         return true;

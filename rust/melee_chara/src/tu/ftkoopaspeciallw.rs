@@ -63,6 +63,7 @@ unsafe fn set_effect_hitlag_callbacks(fp: *mut Fighter) {
 /// `fn_80134518` (static): the landing-quake effect at the feet, spawned once.
 pub fn fn_80134518(gobj: *mut HSD_GObj) {
     melee_core::ct!("fn_80134518");
+    melee_core::referee_native!(fn_80134518, [R(gobj, "HSD_GObj")], v, fn_80134518(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).x2219_b0() == 0 {
@@ -77,6 +78,7 @@ pub fn fn_80134518(gobj: *mut HSD_GObj) {
 /// `fn_80134590` (static): the spin effect on the root bone, spawned once.
 pub fn fn_80134590(gobj: *mut HSD_GObj) {
     melee_core::ct!("fn_80134590");
+    melee_core::referee_native!(fn_80134590, [R(gobj, "HSD_GObj")], v, fn_80134590(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).x2219_b0() == 0 {
@@ -106,6 +108,7 @@ pub unsafe extern "C" fn cb_fn_80134518(g: *mut HSD_GObj) {
 
 pub fn ftKp_SpecialAirLw_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKp_SpecialAirLw_Enter");
+    melee_core::referee_native!(ftKp_SpecialAirLw_Enter, [R(gobj, "HSD_GObj")], v, ftKp_SpecialAirLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = (*fp).dat_attrs as *const ftKoopaAttributes;
@@ -173,6 +176,7 @@ pub fn ftKp_SpecialLw_Enter_inline(fp: &mut Fighter) {
 /// `ftKp_SpecialLw_Enter` (src/melee/ft/kinds/ftKoopa/ftkoopaspeciallw.c).
 pub fn ftKp_SpecialLw_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKp_SpecialLw_Enter");
+    melee_core::referee_native!(ftKp_SpecialLw_Enter, [R(gobj, "HSD_GObj")], v, ftKp_SpecialLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).self_vel.y = f32::from_bits(0x00000000) /* 0.0f */;
@@ -187,6 +191,7 @@ pub fn ftKp_SpecialLw_Enter(gobj: *mut HSD_GObj) {
 /// `ftKp_SpecialLw_80134988` (src/melee/ft/kinds/ftKoopa/ftkoopaspeciallw.c).
 pub fn ftKp_SpecialLw_80134988(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKp_SpecialLw_80134988");
+    melee_core::referee_native!(ftKp_SpecialLw_80134988, [R(gobj, "HSD_GObj")], v, ftKp_SpecialLw_80134988(gobj)); // referee: entry hook (gen_entry_hooks.py)
     st::Fighter_ChangeMotionState(gobj, 362 /* ftKp_MS_SpecialAirLw */, 0xC4C5088u32 /* 0x0C4C5088 */, 30.0_f32, 1.0_f32, 0.0_f32, core::ptr::null_mut());
 }
 
@@ -227,6 +232,7 @@ pub fn ftKp_SpecialLw_Anim(gobj: *mut HSD_GObj) {
 /// `ftKp_SpecialLw_80134A5C` (src/melee/ft/kinds/ftKoopa/ftkoopaspeciallw.c).
 pub fn ftKp_SpecialLw_80134A5C(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKp_SpecialLw_80134A5C");
+    melee_core::referee_native!(ftKp_SpecialLw_80134A5C, [R(gobj, "HSD_GObj")], v, ftKp_SpecialLw_80134A5C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).gr_vel = f32::from_bits(0x00000000) /* 0.0f */;

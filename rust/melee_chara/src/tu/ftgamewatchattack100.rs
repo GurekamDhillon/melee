@@ -25,6 +25,7 @@ unsafe fn fpp(gobj: *mut HSD_GObj) -> *mut Fighter {
 /// Mr. Game & Watch's Rapid Jab Start Action State handler.
 pub fn ftGw_Attack100Start_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_Attack100Start_Enter");
+    melee_core::referee_native!(ftGw_Attack100Start_Enter, [R(gobj, "HSD_GObj")], v, ftGw_Attack100Start_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         co::ftCo_800D6B00(gobj, ftGw_MS_Attack100Start as i32);
@@ -119,6 +120,7 @@ pub fn ftGw_Attack100Start_Anim(gobj: *mut HSD_GObj) {
 /// `ftGw_Attack100Loop_Enter` (src/melee/ft/kinds/ftGameWatch/ftgamewatchattack100.c).
 pub fn ftGw_Attack100Loop_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_Attack100Loop_Enter");
+    melee_core::referee_native!(ftGw_Attack100Loop_Enter, [R(gobj, "HSD_GObj")], v, ftGw_Attack100Loop_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::Fighter_ChangeMotionState(gobj, 343 /* ftGw_MS_Attack100Loop */, 0u32, 0.0_f32, 1.0_f32, 0.0_f32, core::ptr::null_mut());
@@ -129,6 +131,7 @@ pub fn ftGw_Attack100Loop_Enter(gobj: *mut HSD_GObj) {
 /// `ftGw_Attack100End_Enter` (src/melee/ft/kinds/ftGameWatch/ftgamewatchattack100.c).
 pub fn ftGw_Attack100End_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_Attack100End_Enter");
+    melee_core::referee_native!(ftGw_Attack100End_Enter, [R(gobj, "HSD_GObj")], v, ftGw_Attack100End_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::Fighter_ChangeMotionState(gobj, 344 /* ftGw_MS_Attack100End */, 0u32, 0.0_f32, 1.0_f32, 0.0_f32, core::ptr::null_mut());

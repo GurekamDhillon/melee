@@ -89,6 +89,7 @@ pub unsafe extern "C" fn cb_fn_800F9260(g: G) {
 
 pub fn ftKb_SpecialN_800F9110(gobj: G) {
     melee_core::ct!("ftKb_SpecialN_800F9110");
+    melee_core::referee_native!(ftKb_SpecialN_800F9110, [R(gobj, "HSD_GObj")], v, ftKb_SpecialN_800F9110(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let mut msid = ftKb_MS_MrSpecialN as i32;
@@ -133,6 +134,7 @@ unsafe fn pick_pill(gobj: G) -> i32 {
 
 pub fn fn_800F9260(gobj: G) {
     melee_core::ct!("fn_800F9260");
+    melee_core::referee_native!(fn_800F9260, [R(gobj, "HSD_GObj")], v, fn_800F9260(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).u.kb.hat.kind as u32 != Ft_Kind_Kirby as u32 {
@@ -158,6 +160,7 @@ pub fn fn_800F9260(gobj: G) {
 
 pub fn ftKb_SpecialNMr_800F93CC(gobj: G) {
     melee_core::ct!("ftKb_SpecialNMr_800F93CC");
+    melee_core::referee_native!(ftKb_SpecialNMr_800F93CC, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNMr_800F93CC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let mut msid = ftKb_MS_MrSpecialAirN as i32;
@@ -193,6 +196,7 @@ pub fn ftKb_MrSpecialAirN_Coll(gobj: G) {
 
 pub fn ftKb_SpecialNLg_800F951C(gobj: G) {
     melee_core::ct!("ftKb_SpecialNLg_800F951C");
+    melee_core::referee_native!(ftKb_SpecialNLg_800F951C, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNLg_800F951C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_8007D5D4(&mut *fp);
@@ -209,6 +213,7 @@ pub fn ftKb_SpecialNLg_800F951C(gobj: G) {
 
 pub fn ftKb_SpecialNLg_800F9598(gobj: G) {
     melee_core::ct!("ftKb_SpecialNLg_800F9598");
+    melee_core::referee_native!(ftKb_SpecialNLg_800F9598, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNLg_800F9598(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_8007D7FC(&mut *fp);

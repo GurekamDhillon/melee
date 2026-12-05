@@ -136,6 +136,7 @@ unsafe fn punch_lunge(fp: *mut Fighter) {
 /// `ftKb_SpecialNDk_800FF8EC`: enter the ground Giant Punch charge (or the full-charge swing).
 pub fn ftKb_SpecialNDk_800FF8EC(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialNDk_800FF8EC");
+    melee_core::referee_native!(ftKb_SpecialNDk_800FF8EC, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNDk_800FF8EC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = (*fp).dat_attrs as *const ftKb_DatAttrs;
@@ -167,6 +168,7 @@ pub fn ftKb_SpecialNDk_800FF8EC(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialNDk_800FFA10`: the aerial entry (same, without the ground-to-air `ftCommon_8007D7FC`).
 pub fn ftKb_SpecialNDk_800FFA10(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialNDk_800FFA10");
+    melee_core::referee_native!(ftKb_SpecialNDk_800FFA10, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNDk_800FFA10(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = (*fp).dat_attrs as *const ftKb_DatAttrs;
@@ -614,6 +616,7 @@ pub fn ftKb_DkSpecialAirNCancel_Anim(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialNPr_80100DE0` (src/melee/ft/kinds/ftKirby/ftkirbyspecialdonkey.c).
 pub fn ftKb_SpecialNPr_80100DE0(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialNPr_80100DE0");
+    melee_core::referee_native!(ftKb_SpecialNPr_80100DE0, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNPr_80100DE0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).u.kb.xBC = 0_i32;

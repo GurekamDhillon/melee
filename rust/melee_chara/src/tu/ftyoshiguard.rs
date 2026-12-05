@@ -85,6 +85,7 @@ fn common() -> &'static ftCommonData {
 /// `ftYs_Init_8012BDA0`: the intangible hurtbox set at on-load of the shield.
 pub fn ftYs_Init_8012BDA0(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftYs_Init_8012BDA0");
+    melee_core::referee_native!(ftYs_Init_8012BDA0, [R(gobj, "HSD_GObj")], v, ftYs_Init_8012BDA0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         ext::ftColl_8007B0C0(gobj, HurtCapsule_Intangible as i32);
@@ -102,6 +103,7 @@ pub fn ftYs_Init_8012BDA0(gobj: *mut HSD_GObj) {
 /// `ftYs_Init_8012BE3C`: the shield's hip effect, then the Disabled hurtbox set.
 pub fn ftYs_Init_8012BE3C(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftYs_Init_8012BE3C");
+    melee_core::referee_native!(ftYs_Init_8012BE3C, [R(gobj, "HSD_GObj")], v, ftYs_Init_8012BE3C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftParts_80074B0C(gobj, 0, 0);
@@ -146,6 +148,7 @@ fn ftYs_Init_8012BECC_sub(gobj: *mut HSD_GObj) {
 /// `ftYs_Init_8012BECC`: enter the guard-on state at frame 0 and reset the shield.
 pub fn ftYs_Init_8012BECC(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftYs_Init_8012BECC");
+    melee_core::referee_native!(ftYs_Init_8012BECC, [R(gobj, "HSD_GObj")], v, ftYs_Init_8012BECC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     st::Fighter_ChangeMotionState(gobj, ftYs_MS_GuardOn_0 as i32, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());
     st::ftAnim_8006EBA4(gobj);
     g::ftCo_80092450(gobj);
@@ -238,6 +241,7 @@ fn inlineA0(gobj: *mut HSD_GObj) {
 /// `ftYs_Shield_8012C1D4`: enter the guard-hold state (Yoshi's `ftCo_800928CC`).
 pub fn ftYs_Shield_8012C1D4(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftYs_Shield_8012C1D4");
+    melee_core::referee_native!(ftYs_Shield_8012C1D4, [R(gobj, "HSD_GObj")], v, ftYs_Shield_8012C1D4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::Fighter_ChangeMotionState(gobj, ftYs_MS_GuardHold as i32, MF_NONE, 0.0, 1.0, 0.0, core::ptr::null_mut());
@@ -296,6 +300,7 @@ pub fn ftYs_GuardHold_Coll(gobj: *mut HSD_GObj) {
 /// `ftYs_Shield_8012C49C`: the guard-off state, then the hurtbox set.
 pub fn ftYs_Shield_8012C49C(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftYs_Shield_8012C49C");
+    melee_core::referee_native!(ftYs_Shield_8012C49C, [R(gobj, "HSD_GObj")], v, ftYs_Shield_8012C49C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     st::Fighter_ChangeMotionState(gobj, 343, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());
     ftYs_Init_8012BE3C(gobj);
 }
@@ -335,6 +340,7 @@ pub fn ftYs_GuardOff_Coll(gobj: *mut HSD_GObj) {
 /// `ftYs_Shield_8012C600`: the guard-damage knockback and the hitlag callbacks.
 pub fn ftYs_Shield_8012C600(gobj: *mut HSD_GObj, arg1: bool) {
     melee_core::ct!("ftYs_Shield_8012C600");
+    melee_core::referee_native!(ftYs_Shield_8012C600, [R(gobj, "HSD_GObj"), I(arg1)], v, ftYs_Shield_8012C600(gobj, arg1)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::Fighter_ChangeMotionState(gobj, 0x158, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());
@@ -392,6 +398,7 @@ pub fn ftYs_GuardDamage_Coll(gobj: *mut HSD_GObj) {
 /// `ftYs_Shield_8012C850`: the reflect-start state, with its timers and flags.
 pub fn ftYs_Shield_8012C850(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftYs_Shield_8012C850");
+    melee_core::referee_native!(ftYs_Shield_8012C850, [R(gobj, "HSD_GObj")], v, ftYs_Shield_8012C850(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::Fighter_ChangeMotionState(gobj, ftYs_MS_GuardOn_1 as i32, 16, (*fp).cur_anim_frame, 1.0, 0.0, core::ptr::null_mut());
@@ -429,6 +436,7 @@ fn ftYs_Shield_8012C914_inline(gobj: *mut HSD_GObj) {
 /// `ftYs_Shield_8012C914`: the guard-on state entered from the reflect, then the reset.
 pub fn ftYs_Shield_8012C914(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftYs_Shield_8012C914");
+    melee_core::referee_native!(ftYs_Shield_8012C914, [R(gobj, "HSD_GObj")], v, ftYs_Shield_8012C914(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::Fighter_ChangeMotionState(gobj, ftYs_MS_GuardOn_1 as i32, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());
@@ -494,6 +502,7 @@ pub fn ftYs_GuardOn_1_Coll(gobj: *mut HSD_GObj) {
 /// `ftYs_Shield_8012CC1C`: shield-button press with shield health left drops into the guard-off.
 pub fn ftYs_Shield_8012CC1C(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftYs_Shield_8012CC1C");
+    melee_core::referee_native!(ftYs_Shield_8012CC1C, [R(gobj, "HSD_GObj")], i, ftYs_Shield_8012CC1C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if ((*fp).input.held_buttons[0] & HSD_PAD_LR) != 0 && (*fp).shield_health >= 0.0 {

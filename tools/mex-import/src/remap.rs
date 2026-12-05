@@ -449,6 +449,10 @@ pub struct GuestSpace {
     /// gobj's class, `HSD_GObj.hsd_obj` a joint): (owner record, GC offset, owner object, the pointer).
     pub void_pointee: Option<fn(&'static str, u32, *mut u8, usize) -> Option<&'static str>>,
     pub fn_guest: Option<fn(usize) -> Option<u32>>,
+    /// Can the host read `len` bytes at a native pointer? Checked before a pointer loaded from a native field is
+    /// registered as an object (`handle_for`): a stale or wrongly typed field (a union member read under the wrong
+    /// tag) then faults the guest instead of the host. None: every such pointer is trusted.
+    pub readable: Option<fn(usize, usize) -> bool>,
     /// A guest address stored into a typed pointer field that names no native object of that record (inside another
     /// object: Tails' `gen->userfunc = &fp->fv + 0x64`, guest hook words a `_PSUserFunc` is made of): the native object
     /// the host stands in for it, as (space, guest address, pointee record).
@@ -487,7 +491,7 @@ pub struct GuestSpace {
 
 impl GuestSpace {
     pub fn new() -> GuestSpace {
-        GuestSpace { layouts: Layouts::new(), regions: vec![], next: AUTO_BASE, trace: None, ptr_override: HashMap::new(), fn_native: None, fn_guest: None, void_pointee: None, ptr_native: None, raw_pointee: None, spans: HashMap::new(), owned: Vec::new(), journal: None, pad_stores: 0, ptr_zero: HashMap::new(), zero_ptr_bytes: false, no_materialize: Vec::new(), tables: HashMap::new() }
+        GuestSpace { layouts: Layouts::new(), regions: vec![], next: AUTO_BASE, trace: None, ptr_override: HashMap::new(), fn_native: None, fn_guest: None, readable: None, void_pointee: None, ptr_native: None, raw_pointee: None, spans: HashMap::new(), owned: Vec::new(), journal: None, pad_stores: 0, ptr_zero: HashMap::new(), zero_ptr_bytes: false, no_materialize: Vec::new(), tables: HashMap::new() }
     }
 
     /// Drop every region and override (the hooks and the layouts stay): a fresh space for the next run.
@@ -722,6 +726,9 @@ impl GuestSpace {
                 return Ok(r.base);
             }
             if self.regions.iter().any(|r| matches!(&r.backing, Backing::Native { ptr, .. } if *ptr as usize == p)) {
+                if !self.native_readable(want, p) {
+                    return Err(Fault::Mem(0));
+                }
                 // SAFETY: GuestSpace::add_native's contract: pointers reachable from a registered object are valid.
                 return unsafe { self.add_native(None, want, p as *mut u8) }.map_err(|_| Fault::Mem(0));
             }
@@ -783,9 +790,14 @@ impl GuestSpace {
         match pointee {
             // SAFETY: GuestSpace::add_native's contract: pointers reachable from a registered
             // object are valid.
-            Some(rec) if self.layouts.has(rec) => unsafe { self.add_native(None, rec, p as *mut u8) }.map_err(|_| Fault::Mem(0)),
+            Some(rec) if self.layouts.has(rec) && self.native_readable(rec, p) => unsafe { self.add_native(None, rec, p as *mut u8) }.map_err(|_| Fault::Mem(0)),
             _ => Err(Fault::Mem(0)),
         }
+    }
+
+    /// The host's `readable` answer for a native `rec` at `p` (true without a host check).
+    fn native_readable(&self, rec: &str, p: usize) -> bool {
+        self.readable.is_none_or(|f| f(p, self.layouts.native_size(rec).unwrap_or(1).max(1)))
     }
 
     fn native_of(&self, h: u32) -> Option<usize> {

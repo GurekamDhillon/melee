@@ -70,6 +70,7 @@ unsafe fn SetActionFromFacingDirection(gobj: G, left_id: u32, right_id: u32) {
 
 pub fn ftPr_SpecialHi_Enter(gobj: G) {
     melee_core::ct!("ftPr_SpecialHi_Enter");
+    melee_core::referee_native!(ftPr_SpecialHi_Enter, [R(gobj, "HSD_GObj")], v, ftPr_SpecialHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         SetActionFromFacingDirection(gobj, 365, 367);
         st::ftAnim_8006EBA4(gobj);
@@ -79,6 +80,7 @@ pub fn ftPr_SpecialHi_Enter(gobj: G) {
 
 pub fn ftPr_SpecialAirHi_Enter(gobj: G) {
     melee_core::ct!("ftPr_SpecialAirHi_Enter");
+    melee_core::referee_native!(ftPr_SpecialAirHi_Enter, [R(gobj, "HSD_GObj")], v, ftPr_SpecialAirHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         SetActionFromFacingDirection(gobj, 366, 368);
         st::ftAnim_8006EBA4(gobj);
@@ -143,6 +145,7 @@ pub fn ftPr_SpecialAirHi_Coll(gobj: G) {
 
 pub fn ftPr_SpecialHi_8013CD34(gobj: G) {
     melee_core::ct!("ftPr_SpecialHi_8013CD34");
+    melee_core::referee_native!(ftPr_SpecialHi_8013CD34, [R(gobj, "HSD_GObj")], v, ftPr_SpecialHi_8013CD34(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_8007D5D4(&mut *fp);
@@ -173,6 +176,7 @@ pub fn ftPr_SpecialHi_8013CD34(gobj: G) {
 
 pub fn ftPr_SpecialHi_8013CDD8(fighter_gobj: G) {
     melee_core::ct!("ftPr_SpecialHi_8013CDD8");
+    melee_core::referee_native!(ftPr_SpecialHi_8013CDD8, [R(fighter_gobj, "HSD_GObj")], v, ftPr_SpecialHi_8013CDD8(fighter_gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fighter = fpp(fighter_gobj);
         st::ftCommon_8007D7FC(&mut *fighter);
@@ -203,6 +207,7 @@ pub fn ftPr_SpecialHi_8013CDD8(fighter_gobj: G) {
 
 pub fn ftPr_SpecialHi_8013CE7C(fighter_gobj: G) {
     melee_core::ct!("ftPr_SpecialHi_8013CE7C");
+    melee_core::referee_native!(ftPr_SpecialHi_8013CE7C, [R(fighter_gobj, "HSD_GObj")], v, ftPr_SpecialHi_8013CE7C(fighter_gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fighter = fpp(fighter_gobj);
         (*fighter).accessory4_cb = None;

@@ -88,6 +88,7 @@ unsafe fn enter_tail(gobj: *mut HSD_GObj, fp: *mut Fighter) {
 
 pub fn ftKp_SpecialHi_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKp_SpecialHi_Enter");
+    melee_core::referee_native!(ftKp_SpecialHi_Enter, [R(gobj, "HSD_GObj")], v, ftKp_SpecialHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::Fighter_ChangeMotionState(gobj, 0x167, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());
@@ -101,6 +102,7 @@ pub fn ftKp_SpecialHi_Enter(gobj: *mut HSD_GObj) {
 
 pub fn ftKp_SpecialAirHi_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKp_SpecialAirHi_Enter");
+    melee_core::referee_native!(ftKp_SpecialAirHi_Enter, [R(gobj, "HSD_GObj")], v, ftKp_SpecialAirHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);

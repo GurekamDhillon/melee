@@ -274,7 +274,7 @@ unsafe fn Item_InitSpawnCommonFields(spawn: *mut SpawnItem, parent: *mut HSD_GOb
 pub unsafe extern "C" fn it_802C4D10(gobj: *mut Item_GObj) -> u32 {
     core::hint::black_box(0x2C375C58u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("it_802C4D10");
-    melee_core::referee_native!(it_802C4D10, [R(gobj, "HSD_GObj")], i, it_802C4D10(gobj)); // referee: entry hook (gen_entry_hooks.py)
+    melee_core::referee_native!(it_802C4D10, [R(gobj, "HSD_GObj")], v, it_802C4D10(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let ip = GET_ITEM(gobj);
     let attr = (*(*ip).xC4_article_data).x4_specialAttributes as *mut itMewtwoShadowball_DatAttrs;
     let child = itGetJObjGrandchild(gobj);

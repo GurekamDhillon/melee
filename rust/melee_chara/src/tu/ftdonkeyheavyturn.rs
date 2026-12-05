@@ -62,6 +62,7 @@ pub fn ftDk_HeavyTurn_IASA(gobj: *mut HSD_GObj) {
 /// Re-enter the cargo turn (also the air-collision landing callback of the heavy states).
 pub fn ftDk_MS_345_800E0294(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftDk_MS_345_800E0294");
+    melee_core::referee_native!(ftDk_MS_345_800E0294, [R(gobj, "HSD_GObj")], v, ftDk_MS_345_800E0294(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = (*gobj).user_data as *mut Fighter;
         let a = (*fp).x2CC;

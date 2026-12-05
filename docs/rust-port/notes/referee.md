@@ -1144,3 +1144,149 @@ per character: Yoshi, DK, Bowser, Jigglypuff, Luigi, Dr. Mario, Falco, Ganon, Yo
 stages (293); (2) the 550 hooked but not checkable (top N reasons in goalpost.tsv `top_notcheck`); (3) the code-pointer
 naming on Windows, which hides callback-word mismatches; (4) the open leads above, the 10.5 matrix family first by call
 share; (5) the Stadium views (10.10 S1).
+
+### 10.18 The move matrix: brute-forcing the never-observed specials (2026-12-04, port/refmatrix)
+
+10.17 left 3,093 in-scope functions that 1,045 real replays never reach: mostly the specials of the characters the
+tier-1 set barely plays. Replays cannot be made to reach them, so the referee now drives the game itself.
+
+**Harness.** `melee matrix` (rust/melee/src/matrix.rs), compiled only with `--features referee` (the scratch referee
+build; the release and owner builds do not contain it). One process per attacker: for each stage of `--stage` a
+headless 4-player VS match (attacker in port 1, three victims: Jigglypuff, Bowser, Fox, or Mario in place of the
+attacker's own character), vanilla on both sides (no Gecko list on the guest image, no codes in the engine), items
+off, 4 stocks, 8 minutes. The first stage boots, the next ones are `Engine::next_vs`. Per stage:
+- the referee is paused (`live_referee::pause`) through the boot, the 130-frame countdown and the setup, so nothing the
+  harness writes is ever an input or an output of a check;
+- setup: each fighter is placed by position and facing, then the game's own `ftCo_Fall_Enter` and a collision reset
+  (`mpColl_80043680`) put it in the air, and it lands by itself over 60 settle frames. Centre base: attacker at x 0
+  facing right, victims at +14 and +32 (facing it) and -16 (behind). Ledge base: the attacker 25 units in from the
+  right ledge, one victim hanging on it (CliffWait, checked in the setup line), the others standing;
+- each base is a snapshot (`snapshot::Base`, the rollback snapshot); every case loads it, writes only the percents
+  (`Player_SetHUDDamage` and `dmg.x1830_percent`, between ticks, with the referee paused), then runs the case's pads
+  for 120 frames (longer for the long holds) with the referee on.
+
+Moves (attacker facing right; 50): jab, jab combo, the three tilts, the three smashes (C-stick) and a charged forward
+smash, dash attack, the five aerials, neutral B (tap, hold, mash, hold to full, charge cancel, turn while charging,
+air hold, swallow-and-use, then item throw), side B (tap, follow-ups, hold), up B (aimed, held and steered, from the
+air, after a double jump), down B (tap, hold, jump-cancel, twice, then item throw), the four throws with pummels, dash
+grab, cargo carry (walk, jump, throw), shield, roll, spot dodge, air dodge, taunt. Situations (9): victims standing,
+shielding, airborne (jump and double jump), on the ledge, each at 0% and 120%, and "attacked" (the victims jab the
+attacker, at 80%, through its move). The first stage runs every situation; the other five run stand_lo, shield_hi and
+ledge_hi (`--other-sits`): the attacker's code is mostly stage-blind, the stage's own code runs in every case.
+
+Referee settings: `MELEE_REFEREE_MAX=300`, `MELEE_REFEREE_SPREAD=50` per process (a function's first 50 calls, then
+log-spaced up to 300), so the common code saturates within the first cases and the rest of the run is the new code.
+
+**Output and rerun.** `<out>/cases.tsv` (case, frames, mismatches, functions newly compared, ms), the referee report
+(`report.txt`, flushed every 25 cases), `current.txt` (the case running; a crash leaves its name) and, for each case
+with a mismatch only, `fail/<attacker>-<stage>-<move>-<situation>.txt`: the scene, the base, the pad spans of the
+attacker and the victims, the referee lines (`M` / `P`) and the rerun command. The whole run is deterministic from the
+boot, so the saved "snapshot" is the recipe: `melee matrix --attacker A --stage S --case <case>` rebuilds it and runs
+the one case in about 20 seconds (`MELEE_REFEREE_LOG=1`, `MELEE_REFEREE_TRACE=<frame>`,
+`MELEE_MATRIX_STEPLOG_CASE=<case>` for detail; case frames are engine frames 190 and up). `--after <case>` resumes a
+crashed run past the case `current.txt` names; `--tag` keeps its files apart.
+
+**Driver.** `tools/rust-port/covmap/matrix.py plan OUT` prints one run per attacker (args and env for the workspace's
+`run_game`, which bounds the parallelism and runs below normal priority); `matrix.py agg goalpost.tsv OUT new.tsv
+summary.md` folds every `report*.txt` into the goalpost statuses (compared / mismatching from the S lines, covered from
+the C lines) with a `matrix` column (new-compared, new-covered, new-mismatching) and lists the mismatches by function,
+attacker and move.
+
+**Entry hooks for every legal fighter's TUs.** The state callbacks (Anim / Phys / Coll / IASA) are checked through the
+dynamic call sites, but the specials' Enter functions and helpers are called directly and were never hooked: the first
+pilot compared DK's SpecialLw states but not `ftDk_SpecialN_Enter`. gen_entry_hooks.py now covers every melee_chara TU
+of the 26 legal fighters (single-player fighters left out): +740 hooks.
+
+**Referee fixes the matrix found.**
+- `mapped()` answered true on Windows: the watched-record snapshot of a record typed bigger than its object faulted
+  (Jigglypuff's ftParts_800750C8 under ftPr_Init_UnkIntBoolFunc0, the case the Linux mincore / process_vm_readv path
+  already handled). Now ReadProcessMemory (gxbridge::readable).
+- `name_of` (called by game code inside a tick, `referee_call_dyn!`) allocated its cache entries and leaked names in
+  the game arena; a snapshot load rewound them under the stats map (report() panicked on a key whose bytes changed).
+  Now on the system heap like every other entry point. Replay passes never load a snapshot, so they never saw it.
+- Without a replay, the HSD game-pad block the sync table gives retail is built from the engine's own
+  HSD_PadGameStatus (before: the replay seams, all zero).
+- Retail's Gecko-free Ground block: the engine clears the Ground user data at alloc (`alloc_user_data_ground`, as
+  Slippi's Init Stage Data code does); vanilla retail leaves the scratch fill. `pair_compare` now skips an object
+  neither side wrote (the guest still all 0xA5 and the native all 0). Ground_GetStageGObj on Dream Land matches.
+- The guest's pointer loads check the native object is readable (`GuestSpace::readable`, set to `mapped`): a
+  garbage pointer the game holds in an item still being built (Yoshi's egg, it_802742F4 under it_802B2A10) became
+  a native record and the next sync faulted. Unreadable now faults the guest load (Fault::Mem) as an unmapped
+  address does (tools/mex-import/tests/remap.rs `unreadable_pointer_faults_the_guest`).
+- The sync's special-attributes walk reads an item's article pointer only if it is mapped (Link's boomerang,
+  it_802A013C: the gobj is linked before Item_80267978 fills the record).
+- Union member views: Bowser's motion vars map as `ftKoopa_SpecialSVars` (the first member, unk1, declares
+  pointers; ftKp_SpecialSHit_IASA / SpecialAirSHit_IASA in every Koopa Klaw case), Pikachu's and Pichu's in Thunder
+  as `ftPikachu_SpecialLwVars` (ftPk_SpecialLw_SetState_Unk0, ftPk_SpecialLw_8012765C, ftPk_SpecialLwLoop0_Anim and
+  10.17's open lead it_2725_Logic39_Destroyed, Fighter+0x2344), and the Game & Watch chef's special attributes
+  (and Kirby's copy) as `itGamewatchchefAttributes` (native [8-byte pointer][words]; itGamewatchchef_UnkMotion0_Anim
+  / _Phys read another launch entry, 300 calls in 15 cases).
+- gen_entry_hooks.py: a file-local (static) name that is unique in symbols.txt is hooked only in the Rust file of
+  its own C TU (splits.txt). Before, Peach's `reset` and Sheik's `doIasa` hooks in other TUs resolved to the other
+  TU's static and mismatched on every call (Peach 433 -> 388 cases with mismatches, Sheik Dream Land 95 -> 90 with
+  no doIasa left). `it_802C4D10` joins RET_IGNORE (declared u32 with no return; its one caller drops the value;
+  Mewtwo 345 -> 324). Files are written UTF-8 (the Windows code page truncated grpstadium.rs mid-write once).
+
+**The full grid (2026-12-04).** 26 attackers x 6 legal stages, 31,200 cases (1,200 per attacker: 450 on Final
+Destination, 150 on each other stage), three processes at a time below normal priority (the workspace runner caps a
+lane at 3). One attacker is 575-635 s of process time (0.5 s a case), the grid about 4.4 h of process time, 1.6 h of
+wall time. Free RAM stayed above 12 GB with three running; the outputs are 48 MB in all (fail files and reports).
+
+Pilot (Donkey Kong, Jigglypuff, Yoshi; 3,600 cases): checked 3,464 -> 3,798 (+334), new-compared 453, about 480 s per
+attacker with three in parallel. Full grid (data/goalpost-matrix.tsv: data/goalpost.tsv with the matrix folded in and
+a `matrix` column):
+
+| status | replays only (10.17) | + matrix |
+|---|---:|---:|
+| compared | 2,717 | 4,512 |
+| mismatching | 51 | 73 |
+| covered by a compared parent | 696 | 409 |
+| unchecked: hooked, not checkable | 550 | 734 |
+| unchecked | 5,563 | 3,849 |
+| checked (compared + mismatching + covered) | 3,464 (36.2%) | 4,994 (52.1%) |
+
+(10.17's 3,413 counted the 51 mismatching inside the 2,717; the goalpost rows say 2,717 compared plus 51 mismatching,
+3,464.) Of the 3,093 static-only functions (never reached by a replay), 480 are now checked. Matrix changes:
+new-compared 1,803, new-hooked-not-checkable 199, new-covered 35, new-mismatching 22, mismatching again 20. The gain
+by family: common fighter states 225, item kinds 170, then every character's own TUs (Kirby 116, Yoshi 100, Bowser
+88, Game & Watch 85, Jigglypuff 81, Luigi 82, ...), collision 75, fighter core 65. Reports from before a referee fix
+are counted with the fixed functions' mismatches as artifacts (`matrix.py agg --ignore
+Ground_GetStageGObj,it_2725_Logic39_Destroyed,ftPk_SpecialLw_SetState_Unk0,ftPk_SpecialLw_8012765C,ftPk_SpecialLwLoop0_Anim`;
+the Bowser, Pikachu, Peach, Sheik, Yoshi, Mario, Game & Watch and Mewtwo grids were rerun on the fixed builds).
+
+**Triage** (42 functions with a mismatch in the grid; the 10.17 classes; calls and cases summed per function):
+
+| class | functions | calls / cases | reason |
+|---|---|---|---|
+| artifact: callback words (Fighter+0x21a0..0x21fc) | ftCo_800DE7C0, ftCo_80093BC0, Fighter_ChangeMotionState, ftCo_GuardSetOff_Anim, ftPk_SpecialS_Enter, ftPk_SpecialAirS_Enter, ftPe_SpecialS_Enter, ftPe_SpecialAirS_Enter, ftPe_SpecialN_Anim, ftPe_SpecialAirN_Anim, ftPe_SpecialAirNHit_Anim, ftPp_SpecialS_0_Coll, ftPp_SpecialS_1_Coll, ftMt_SpecialHi_SetEndGFX, ftPr_SpecialS_8013DC64, ftZd_SpecialN_Anim, ftZd_SpecialAirN_Anim, ftGw_AttackAirN_ItemSparkyOnLand, ftGw_AttackAirN_ItemTurtleOnLand, ftDk_SpecialLwStart_Anim, ftDk_SpecialLwLoop_Anim, ftFx_SpecialHi_CreateLaunchGFX, ftCo_ThrowB_Anim, ftCo_Dash_IASA, ftCo_Fall_IASA_Inner | 5,513 / 4,356 | retail stores a PPC function address, Rust its native fn; the words differ by design (10.17) |
+| artifact: pool allocation inside a non-ALLOC_SITES check | it_802742F4, it_80274F48, lb_8000C2F8, HSD_JObjAddAnimAll, ftCommon_8007E690, Item_80268BE0, it_8026FCF8 | 869 / 866 | robj_alloc_data / VsSceneController+0x551e8 free lists and pointer identity of freshly pooled objects |
+| mapping gap (known, 10.10) | fn_801D5074, grStadium_801D1EF8 | 5,980 / 52 | Pokemon Stadium's transformation stage views |
+| mapping gap (new) | ftCo_8009F480, Ground_801C461C | 996 / 54 | a light gobj's hsd_obj is an HSD_LObj, mapped as a joint for every gobj (the hsd_obj rule in void_pointee); HSD_LObjAnimAll writes land at "HSD_JObj+0x10". Sheik / Zelda jab-family cases on Fountain of Dreams only |
+| benign | ftCo_800D105C | 1,223 / 1,223 | the unnamed padding words (_48, _60, _B0) of _ftPurinAttributes in disagreeing byte order; Jigglypuff is a victim; no code reads them |
+| benign: union aliasing | ftCo_ThrowF_Anim, ftCo_800DD724, ftCo_ThrowHi_Anim | 13 / 13 | Kirby's throws write mv throw_.xC through the fighterthrow view; Rust keeps the value in its own field |
+| open lead (10.17) | it_8027B0C4 | 196 / 185 | Item+0xda4 halfword: retail 0x0000, Rust 0x0008 |
+| open lead (new) | ftCo_800DE2A8 | 8 / 8 | Ice Climbers dash grab: Fighter+0x18e8 (dmg.x18d8's flag byte) retail 0, Rust 1; written in a callee (ftColl_80078710 -> pl_80038144 -> fn_80037F00) that is not hooked separately |
+
+No engine (gameplay) bug was confirmed: every mismatch the matrix found that was not an artifact was in the referee's
+mapping (fixed above, or the two gaps).
+
+**Harness limitations.**
+- Sheik and Zelda: the second `next_vs` stage change asserts `lbmemory.c:186 memp_kouho` (the heap is exhausted by
+  the transforming pair's two fighter files). They run one process per stage (`--stage X --tag X --sits
+  stand_lo,shield_hi,ledge_hi`, `report-X.txt`; Final Destination with all nine situations).
+- Dream Land's ledge: the victim does not catch the ledge from the constant corner (77.27, 0.01) even with 20
+  placements (setup line: p2 motion 29, falling); the ledge_hi cases there run with a falling victim.
+- One case is one 120-frame window from one base: moves that need a hit (throws need a grab, follow-ups need the
+  first part to land) only reach their later states when the geometry works out, and charge states longer than the
+  window are covered only by the long holds.
+
+**What remains.**
+- The light-gobj mapping gap (name hsd_obj by its class when it is an HSD_LObj, checking ftDrawCommon_80080E18
+  still matches; a0645175f's warning) and Pokemon Stadium's views (10.10).
+- ftCo_800DE2A8 (Fighter+0x18e8) and it_8027B0C4 (Item+0xda4): reruns with `MELEE_REFEREE_TRACE` on the fail file's
+  frame (`fail/ics-*-dash_grab-*.txt`).
+- 3,849 in-scope functions are still unchecked (2,585 of them static only): mostly code no fight can reach from these
+  bases (item kinds not spawned with items off, the stages' other states, the single-player fighters' shared code),
+  and 734 hooked but never checkable (void returns with no watched record).
+- Items on (the item kinds' 170 new compared came from the fighters' own articles only), and the remaining legal
+  stage situations (platforms, Randall, the Stadium transformations by time).

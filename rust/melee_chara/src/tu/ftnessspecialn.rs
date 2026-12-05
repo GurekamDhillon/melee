@@ -108,6 +108,7 @@ unsafe fn fpp(gobj: *mut HSD_GObj) -> *mut Fighter {
 /// C `bool`: Ness is charging a live PK Flash (grounded or aerial Hold motion).
 pub fn ftNs_SpecialN_CheckSpecialNHold(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftNs_SpecialN_CheckSpecialNHold");
+    melee_core::referee_native!(ftNs_SpecialN_CheckSpecialNHold, [R(gobj, "HSD_GObj")], i, ftNs_SpecialN_CheckSpecialNHold(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = fpp(gobj);
@@ -125,6 +126,7 @@ pub fn ftNs_SpecialN_CheckSpecialNHold(gobj: *mut HSD_GObj) -> bool {
 /// Clear Ness's callbacks and PK Flash's item GObj pointer.
 pub fn ftNs_SpecialN_SetNULL(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialN_SetNULL");
+    melee_core::referee_native!(ftNs_SpecialN_SetNULL, [R(gobj, "HSD_GObj")], v, ftNs_SpecialN_SetNULL(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if gobj.is_null() {
             return;
@@ -144,6 +146,7 @@ pub fn ftNs_SpecialN_SetNULL(gobj: *mut HSD_GObj) {
 /// Clear PK Flash's owner pointer, Ness's pointer to the item, and reset callbacks.
 pub fn ftNs_SpecialN_ItemPKFlushSetNULL(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialN_ItemPKFlushSetNULL");
+    melee_core::referee_native!(ftNs_SpecialN_ItemPKFlushSetNULL, [R(gobj, "HSD_GObj")], v, ftNs_SpecialN_ItemPKFlushSetNULL(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if gobj.is_null() {
             return;
@@ -196,6 +199,7 @@ unsafe fn reset_pkflash_attrs(fp: *mut Fighter) {
 
 pub fn ftNs_SpecialNStart_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialNStart_Enter");
+    melee_core::referee_native!(ftNs_SpecialNStart_Enter, [R(gobj, "HSD_GObj")], v, ftNs_SpecialNStart_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::Fighter_ChangeMotionState(gobj, ftNs_MS_SpecialNStart as i32, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());
@@ -207,6 +211,7 @@ pub fn ftNs_SpecialNStart_Enter(gobj: *mut HSD_GObj) {
 
 pub fn ftNs_SpecialAirNStart_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNs_SpecialAirNStart_Enter");
+    melee_core::referee_native!(ftNs_SpecialAirNStart_Enter, [R(gobj, "HSD_GObj")], v, ftNs_SpecialAirNStart_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::Fighter_ChangeMotionState(gobj, ftNs_MS_SpecialAirNStart as i32, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());

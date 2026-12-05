@@ -171,6 +171,7 @@ pub unsafe extern "C" fn cb_ftKb_SpecialNFx_CreateBlasterShot(g: *mut HSD_GObj) 
 /// `ftKb_SpecialNFx_800FDC00`: world position of the blaster muzzle (part 44, offset (0, 1.45, 5.016)).
 pub fn ftKb_SpecialNFx_800FDC00(gobj: *mut HSD_GObj, vec: *mut Vec3) {
     melee_core::ct!("ftKb_SpecialNFx_800FDC00");
+    melee_core::referee_native!(ftKb_SpecialNFx_800FDC00, [R(gobj, "HSD_GObj"), P(vec, 12)], v, ftKb_SpecialNFx_800FDC00(gobj, vec)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = fpp(gobj);
@@ -189,6 +190,7 @@ pub fn ftKb_SpecialNFx_800FDC00(gobj: *mut HSD_GObj, vec: *mut Vec3) {
 /// `ftKb_SpecialNFx_800FDC70`: the same for the hand (FtPart_R3rdNa), offset (0, 1.45, 0.016).
 pub fn ftKb_SpecialNFx_800FDC70(gobj: *mut HSD_GObj, vec: *mut Vec3) {
     melee_core::ct!("ftKb_SpecialNFx_800FDC70");
+    melee_core::referee_native!(ftKb_SpecialNFx_800FDC70, [R(gobj, "HSD_GObj"), P(vec, 12)], v, ftKb_SpecialNFx_800FDC70(gobj, vec)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = fpp(gobj);
@@ -206,6 +208,7 @@ pub fn ftKb_SpecialNFx_800FDC70(gobj: *mut HSD_GObj, vec: *mut Vec3) {
 
 pub fn ftKb_SpecialNFx_OnChangeAction(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialNFx_OnChangeAction");
+    melee_core::referee_native!(ftKb_SpecialNFx_OnChangeAction, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNFx_OnChangeAction(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::ft_800892A0(gobj);
     melee_fighter::ft0892::ft_80089824(gobj);
 }
@@ -213,6 +216,7 @@ pub fn ftKb_SpecialNFx_OnChangeAction(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialNFx_800FDD14`: true when no blaster item is attached (or no fighter).
 pub fn ftKb_SpecialNFx_800FDD14(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftKb_SpecialNFx_800FDD14");
+    melee_core::referee_native!(ftKb_SpecialNFx_800FDD14, [R(gobj, "HSD_GObj")], i, ftKb_SpecialNFx_800FDD14(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let ft = fpp(gobj);
@@ -230,6 +234,7 @@ pub fn ftKb_SpecialNFx_800FDD14(gobj: *mut HSD_GObj) -> bool {
 /// `ftKb_SpecialNFx_800FDD4C`: the ftFox SpecialN index (0..) matching Kirby's current motion, 9 if none.
 pub fn ftKb_SpecialNFx_800FDD4C(gobj: *mut HSD_GObj) -> ftFx_SpecialNIndex {
     melee_core::ct!("ftKb_SpecialNFx_800FDD4C");
+    melee_core::referee_native!(ftKb_SpecialNFx_800FDD4C, [R(gobj, "HSD_GObj")], i, ftKb_SpecialNFx_800FDD4C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let mut msid: u32 = 9;
         if !gobj.is_null() {
@@ -273,6 +278,7 @@ pub fn ftKb_SpecialNFx_800FDD4C(gobj: *mut HSD_GObj) -> ftFx_SpecialNIndex {
 /// `ftKb_SpecialNFx_800FDDF4`: x2071_b6 while in a blaster/throw motion, else true.
 pub fn ftKb_SpecialNFx_800FDDF4(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftKb_SpecialNFx_800FDDF4");
+    melee_core::referee_native!(ftKb_SpecialNFx_800FDDF4, [R(gobj, "HSD_GObj")], i, ftKb_SpecialNFx_800FDDF4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = fpp(gobj);
@@ -329,6 +335,7 @@ pub fn ftKb_SpecialNFx_800FDDF4(gobj: *mut HSD_GObj) -> bool {
 /// `ftKb_SpecialNFx_800FDEB4`: forget the blaster item (without destroying it).
 pub fn ftKb_SpecialNFx_800FDEB4(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialNFx_800FDEB4");
+    melee_core::referee_native!(ftKb_SpecialNFx_800FDEB4, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNFx_800FDEB4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let ft = fpp(gobj);
@@ -342,6 +349,7 @@ pub fn ftKb_SpecialNFx_800FDEB4(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialNFx_800FDEE0`: destroy the blaster item.
 pub fn ftKb_SpecialNFx_800FDEE0(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialNFx_800FDEE0");
+    melee_core::referee_native!(ftKb_SpecialNFx_800FDEE0, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNFx_800FDEE0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = fpp(gobj);
@@ -356,6 +364,7 @@ pub fn ftKb_SpecialNFx_800FDEE0(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialNFx_800FDF30`: on the script's cmd_vars[2] pulse, fire the blaster shot.
 pub fn ftKb_SpecialNFx_800FDF30(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialNFx_800FDF30");
+    melee_core::referee_native!(ftKb_SpecialNFx_800FDF30, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNFx_800FDF30(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = (*fp).dat_attrs as *const ftKb_DatAttrs;
@@ -405,6 +414,7 @@ pub fn ftKb_SpecialNFx_800FDF30(gobj: *mut HSD_GObj) {
 
 pub fn ftKb_SpecialNFx_CreateBlasterShot(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialNFx_CreateBlasterShot");
+    melee_core::referee_native!(ftKb_SpecialNFx_CreateBlasterShot, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNFx_CreateBlasterShot(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ftKb_SpecialNFx_800FDF30(gobj);
 }
 
@@ -440,6 +450,7 @@ fn blaster_assert(line: u32) -> ! {
 /// `ftKb_SpecialNFx_800FE100`: ground entry; spawns the blaster item.
 pub fn ftKb_SpecialNFx_800FE100(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialNFx_800FE100");
+    melee_core::referee_native!(ftKb_SpecialNFx_800FE100, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNFx_800FE100(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = (*fp).dat_attrs as *const ftKb_DatAttrs;
@@ -481,6 +492,7 @@ pub fn ftKbGetAirStartMotionId(gobj: *mut HSD_GObj) -> u32 {
 /// `ftKb_SpecialNFx_800FE240`: aerial entry.
 pub fn ftKb_SpecialNFx_800FE240(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialNFx_800FE240");
+    melee_core::referee_native!(ftKb_SpecialNFx_800FE240, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNFx_800FE240(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = (*fp).dat_attrs as *const ftKb_DatAttrs;
@@ -731,6 +743,7 @@ pub fn ftKb_FxSpecialAirNEnd_IASA(_gobj: *mut HSD_GObj) { melee_core::ct!("ftKb_
 /// `ftKb_SpecialNNs_800FEC78`: true while Kirby (Ness hat) holds PK Flash charge.
 pub fn ftKb_SpecialNNs_800FEC78(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftKb_SpecialNNs_800FEC78");
+    melee_core::referee_native!(ftKb_SpecialNNs_800FEC78, [R(gobj, "HSD_GObj")], i, ftKb_SpecialNNs_800FEC78(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = fpp(gobj);
@@ -748,6 +761,7 @@ pub fn ftKb_SpecialNNs_800FEC78(gobj: *mut HSD_GObj) -> bool {
 /// `ftKb_SpecialNNs_800FECBC`: forget the PK Flash item.
 pub fn ftKb_SpecialNNs_800FECBC(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialNNs_800FECBC");
+    melee_core::referee_native!(ftKb_SpecialNNs_800FECBC, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNNs_800FECBC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = fpp(gobj);
@@ -761,6 +775,7 @@ pub fn ftKb_SpecialNNs_800FECBC(gobj: *mut HSD_GObj) {
 /// `ftKb_SpecialNNs_800FECE8`: destroy the PK Flash item.
 pub fn ftKb_SpecialNNs_800FECE8(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftKb_SpecialNNs_800FECE8");
+    melee_core::referee_native!(ftKb_SpecialNNs_800FECE8, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNNs_800FECE8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = fpp(gobj);

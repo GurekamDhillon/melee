@@ -94,6 +94,7 @@ unsafe fn enter_common(gobj: *mut HSD_GObj, full_ms: i32, start_ms: i32) {
 
 pub fn ftDk_SpecialN_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftDk_SpecialN_Enter");
+    melee_core::referee_native!(ftDk_SpecialN_Enter, [R(gobj, "HSD_GObj")], v, ftDk_SpecialN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         enter_common(gobj, ftDk_MS_SpecialNFull as i32, ftDk_MS_SpecialNStart as i32);
@@ -106,6 +107,7 @@ pub fn ftDk_SpecialN_Enter(gobj: *mut HSD_GObj) {
 
 pub fn ftDk_SpecialAirN_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftDk_SpecialAirN_Enter");
+    melee_core::referee_native!(ftDk_SpecialAirN_Enter, [R(gobj, "HSD_GObj")], v, ftDk_SpecialAirN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         enter_common(gobj, ftDk_MS_SpecialAirNFull as i32, ftDk_MS_SpecialAirNStart as i32);
         setCallbacks(gobj);

@@ -34,11 +34,13 @@ unsafe fn enter(gobj: G, left_id: u32, right_id: u32) {
 
 pub fn ftPr_SpecialLw_Enter(gobj: G) {
     melee_core::ct!("ftPr_SpecialLw_Enter");
+    melee_core::referee_native!(ftPr_SpecialLw_Enter, [R(gobj, "HSD_GObj")], v, ftPr_SpecialLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { enter(gobj, ftPr_MS_SpecialLwL as u32, ftPr_MS_SpecialLwR as u32) }
 }
 
 pub fn ftPr_SpecialAirLw_Enter(gobj: G) {
     melee_core::ct!("ftPr_SpecialAirLw_Enter");
+    melee_core::referee_native!(ftPr_SpecialAirLw_Enter, [R(gobj, "HSD_GObj")], v, ftPr_SpecialAirLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { enter(gobj, ftPr_MS_SpecialAirLwL as u32, ftPr_MS_SpecialAirLwR as u32) }
 }
 
@@ -75,6 +77,7 @@ pub fn ftPr_SpecialAirLw_Coll(gobj: G) {
 
 pub fn ftPr_SpecialLw_8013D104(gobj: G) {
     melee_core::ct!("ftPr_SpecialLw_8013D104");
+    melee_core::referee_native!(ftPr_SpecialLw_8013D104, [R(gobj, "HSD_GObj")], v, ftPr_SpecialLw_8013D104(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_8007D5D4(&mut *fp);
@@ -85,6 +88,7 @@ pub fn ftPr_SpecialLw_8013D104(gobj: G) {
 
 pub fn ftPr_SpecialLw_8013D19C(gobj: G) {
     melee_core::ct!("ftPr_SpecialLw_8013D19C");
+    melee_core::referee_native!(ftPr_SpecialLw_8013D19C, [R(gobj, "HSD_GObj")], v, ftPr_SpecialLw_8013D19C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_8007D7FC(&mut *fp);

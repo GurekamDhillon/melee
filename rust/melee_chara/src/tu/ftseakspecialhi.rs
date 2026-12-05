@@ -188,6 +188,7 @@ unsafe fn handle_teleport_collisions(
 /// `fn_80112ED8` (static): the accessory callback after the Vanish starts.
 pub fn fn_80112ED8(gobj: *mut HSD_GObj) {
     melee_core::ct!("fn_80112ED8");
+    melee_core::referee_native!(fn_80112ED8, [R(gobj, "HSD_GObj")], v, fn_80112ED8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).x2219_b0() == 0 {
@@ -202,6 +203,7 @@ pub fn fn_80112ED8(gobj: *mut HSD_GObj) {
 /// `ftSk_SpecialHi_80112F48` (static): spawn the vanish item at the hip.
 pub fn ftSk_SpecialHi_80112F48(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialHi_80112F48");
+    melee_core::referee_native!(ftSk_SpecialHi_80112F48, [R(gobj, "HSD_GObj")], v, ftSk_SpecialHi_80112F48(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let mut pos = hip_pos(fp);
@@ -213,6 +215,7 @@ pub fn ftSk_SpecialHi_80112F48(gobj: *mut HSD_GObj) {
 /// `ftSk_SpecialHi_80112FA8` (static): the hip effect, once per vanish.
 pub fn ftSk_SpecialHi_80112FA8(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialHi_80112FA8");
+    melee_core::referee_native!(ftSk_SpecialHi_80112FA8, [R(gobj, "HSD_GObj")], v, ftSk_SpecialHi_80112FA8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let mut pos = hip_pos(fp);
@@ -227,6 +230,7 @@ pub fn ftSk_SpecialHi_80112FA8(gobj: *mut HSD_GObj) {
 /// `fn_80113038` (static): the accessory callback while travelling.
 pub fn fn_80113038(gobj: *mut HSD_GObj) {
     melee_core::ct!("fn_80113038");
+    melee_core::referee_native!(fn_80113038, [R(gobj, "HSD_GObj")], v, fn_80113038(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).x2219_b0() == 0 {
@@ -316,6 +320,7 @@ pub fn ftSk_SpecialAirHiStart_0_Coll(gobj: *mut HSD_GObj) {
 /// `ftSk_SpecialHi_80113324` (static): the grounded Vanish landing.
 pub fn ftSk_SpecialHi_80113324(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialHi_80113324");
+    melee_core::referee_native!(ftSk_SpecialHi_80113324, [R(gobj, "HSD_GObj")], v, ftSk_SpecialHi_80113324(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_8007D60C(&mut *fp);
@@ -327,6 +332,7 @@ pub fn ftSk_SpecialHi_80113324(gobj: *mut HSD_GObj) {
 /// `ftSk_SpecialHi_80113390` (static): the aerial Vanish landing.
 pub fn ftSk_SpecialHi_80113390(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialHi_80113390");
+    melee_core::referee_native!(ftSk_SpecialHi_80113390, [R(gobj, "HSD_GObj")], v, ftSk_SpecialHi_80113390(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_AirToGroundStateChange(gobj, &mut *fp, 0x163, ftSk_MF_SpecialHi_Coll);
@@ -430,6 +436,7 @@ pub fn ftSk_SpecialAirHiStart_1_Coll(gobj: *mut HSD_GObj) {
 /// `ftSk_SpecialHi_8011374C` (static): AS_SheikUpBGroundtoAirFall.
 pub fn ftSk_SpecialHi_8011374C(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialHi_8011374C");
+    melee_core::referee_native!(ftSk_SpecialHi_8011374C, [R(gobj, "HSD_GObj")], v, ftSk_SpecialHi_8011374C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_8007D60C(&mut *fp);
@@ -442,6 +449,7 @@ pub fn ftSk_SpecialHi_8011374C(gobj: *mut HSD_GObj) {
 /// `ftSk_SpecialHi_801137C8` (static): AS_SheikUpBLand.
 pub fn ftSk_SpecialHi_801137C8(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialHi_801137C8");
+    melee_core::referee_native!(ftSk_SpecialHi_801137C8, [R(gobj, "HSD_GObj")], v, ftSk_SpecialHi_801137C8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_8007D7FC(&mut *fp);
@@ -465,6 +473,7 @@ unsafe fn inline_a0(gobj: *mut HSD_GObj) {
 /// `ftSk_SpecialHi_80113838` (static): AS_SheikUpBTravelGround.
 pub fn ftSk_SpecialHi_80113838(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialHi_80113838");
+    melee_core::referee_native!(ftSk_SpecialHi_80113838, [R(gobj, "HSD_GObj")], v, ftSk_SpecialHi_80113838(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let attributes = da(fp);
@@ -505,6 +514,7 @@ pub fn ftSk_SpecialHi_80113838(gobj: *mut HSD_GObj) {
 /// `ftSk_SpecialHi_80113A30` (static): AS_SheikUpBTravelAir.
 pub fn ftSk_SpecialHi_80113A30(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialHi_80113A30");
+    melee_core::referee_native!(ftSk_SpecialHi_80113A30, [R(gobj, "HSD_GObj")], v, ftSk_SpecialHi_80113A30(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let attributes = da(fp);
@@ -600,6 +610,7 @@ unsafe fn ftSk_SpecialHi_80113EAC_inline(gobj: *mut HSD_GObj) {
 /// `ftSk_SpecialHi_80113EAC` (static): the grounded Vanish travel after the wall.
 pub fn ftSk_SpecialHi_80113EAC(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialHi_80113EAC");
+    melee_core::referee_native!(ftSk_SpecialHi_80113EAC, [R(gobj, "HSD_GObj")], v, ftSk_SpecialHi_80113EAC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let attributes = da(fp);
@@ -626,6 +637,7 @@ unsafe fn ftSk_SpecialHi_80113F68_inline(gobj: *mut HSD_GObj) {
 /// `ftSk_SpecialHi_80113F68` (static): AS_SheikUpBFall.
 pub fn ftSk_SpecialHi_80113F68(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialHi_80113F68");
+    melee_core::referee_native!(ftSk_SpecialHi_80113F68, [R(gobj, "HSD_GObj")], v, ftSk_SpecialHi_80113F68(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let attributes = da(fp);
@@ -678,6 +690,7 @@ pub fn ftSk_SpecialHi_Coll(gobj: *mut HSD_GObj) {
 /// `ftSk_SpecialHi_80113E40` (src/melee/ft/kinds/ftSeak/ftseakspecialhi.c).
 pub fn ftSk_SpecialHi_80113E40(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialHi_80113E40");
+    melee_core::referee_native!(ftSk_SpecialHi_80113E40, [R(gobj, "HSD_GObj")], v, ftSk_SpecialHi_80113E40(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftCommon_8007D60C(&mut *fp);
@@ -689,6 +702,7 @@ pub fn ftSk_SpecialHi_80113E40(gobj: *mut HSD_GObj) {
 /// `ftSk_SpecialHi_Enter` (src/melee/ft/kinds/ftSeak/ftseakspecialhi.c).
 pub fn ftSk_SpecialHi_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialHi_Enter");
+    melee_core::referee_native!(ftSk_SpecialHi_Enter, [R(gobj, "HSD_GObj")], v, ftSk_SpecialHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).cmd_vars[0] = 0_u32;
@@ -701,6 +715,7 @@ pub fn ftSk_SpecialHi_Enter(gobj: *mut HSD_GObj) {
 /// `ftSk_SpecialAirHi_Enter` (src/melee/ft/kinds/ftSeak/ftseakspecialhi.c).
 pub fn ftSk_SpecialAirHi_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftSk_SpecialAirHi_Enter");
+    melee_core::referee_native!(ftSk_SpecialAirHi_Enter, [R(gobj, "HSD_GObj")], v, ftSk_SpecialAirHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).cmd_vars[0] = 0_u32;

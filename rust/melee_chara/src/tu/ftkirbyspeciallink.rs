@@ -173,6 +173,7 @@ const CL_STATES: [u32; 6] = [
 
 pub fn ftKb_SpecialNLk800FB394(gobj: G) -> ftLk_SpecialNIndex {
     melee_core::ct!("ftKb_SpecialNLk800FB394");
+    melee_core::referee_native!(ftKb_SpecialNLk800FB394, [R(gobj, "HSD_GObj")], i, ftKb_SpecialNLk800FB394(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let mut idx = ftLk_SpecialNIndex_None;
         if !gobj.is_null() {
@@ -197,16 +198,19 @@ pub fn ftKb_SpecialNLk800FB394(gobj: G) -> ftLk_SpecialNIndex {
 
 pub fn ftKb_SpecialNLk800FB418(gobj: G) {
     melee_core::ct!("ftKb_SpecialNLk800FB418");
+    melee_core::referee_native!(ftKb_SpecialNLk800FB418, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNLk800FB418(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { unset_arrow(gobj) }
 }
 
 pub fn ftKb_SpecialNLk800FB444(gobj: G) {
     melee_core::ct!("ftKb_SpecialNLk800FB444");
+    melee_core::referee_native!(ftKb_SpecialNLk800FB444, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNLk800FB444(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { unset_bow(gobj) }
 }
 
 pub fn ftKb_SpecialNLk800FB470(gobj: G) -> bool {
     melee_core::ct!("ftKb_SpecialNLk800FB470");
+    melee_core::referee_native!(ftKb_SpecialNLk800FB470, [R(gobj, "HSD_GObj")], i, ftKb_SpecialNLk800FB470(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = fpp(gobj);
@@ -231,6 +235,7 @@ pub fn ftKb_SpecialNLk800FB470(gobj: G) -> bool {
 
 pub fn ftKb_SpecialNLk800FB500(gobj: G) -> bool {
     melee_core::ct!("ftKb_SpecialNLk800FB500");
+    melee_core::referee_native!(ftKb_SpecialNLk800FB500, [R(gobj, "HSD_GObj")], i, ftKb_SpecialNLk800FB500(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -252,6 +257,7 @@ pub fn ftKb_SpecialNLk800FB500(gobj: G) -> bool {
 
 pub fn ftKb_SpecialNLk800FB5F4(gobj: G) -> bool {
     melee_core::ct!("ftKb_SpecialNLk800FB5F4");
+    melee_core::referee_native!(ftKb_SpecialNLk800FB5F4, [R(gobj, "HSD_GObj")], i, ftKb_SpecialNLk800FB5F4(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -274,6 +280,7 @@ pub fn ftKb_SpecialNLk800FB5F4(gobj: G) -> bool {
 
 pub fn ftKb_SpecialNLk800FB6DC(gobj: G) {
     melee_core::ct!("ftKb_SpecialNLk800FB6DC");
+    melee_core::referee_native!(ftKb_SpecialNLk800FB6DC, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNLk800FB6DC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -312,6 +319,7 @@ pub unsafe extern "C" fn cb_ftKb_SpecialNLk800FB840(g: G) {
 
 pub fn ftKb_SpecialNLk800FB800(gobj: G) {
     melee_core::ct!("ftKb_SpecialNLk800FB800");
+    melee_core::referee_native!(ftKb_SpecialNLk800FB800, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNLk800FB800(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.kb.x74.is_null() {
@@ -323,6 +331,7 @@ pub fn ftKb_SpecialNLk800FB800(gobj: G) {
 
 pub fn ftKb_SpecialNLk800FB840(gobj: G) {
     melee_core::ct!("ftKb_SpecialNLk800FB840");
+    melee_core::referee_native!(ftKb_SpecialNLk800FB840, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNLk800FB840(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if !(*fp).u.kb.x78.is_null() {
@@ -334,6 +343,7 @@ pub fn ftKb_SpecialNLk800FB840(gobj: G) {
 
 pub fn ftKb_SpecialNLk800FB880(gobj: G) {
     melee_core::ct!("ftKb_SpecialNLk800FB880");
+    melee_core::referee_native!(ftKb_SpecialNLk800FB880, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNLk800FB880(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);
@@ -359,6 +369,7 @@ pub fn ftKb_SpecialNLk800FB880(gobj: G) {
 
 pub fn ftKb_SpecialNLk800FBA00(gobj: G) {
     melee_core::ct!("ftKb_SpecialNLk800FBA00");
+    melee_core::referee_native!(ftKb_SpecialNLk800FBA00, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNLk800FBA00(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = da(fp);

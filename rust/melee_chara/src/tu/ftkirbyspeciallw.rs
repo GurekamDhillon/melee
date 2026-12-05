@@ -137,6 +137,7 @@ unsafe fn set_cbs2(fp: *mut Fighter) {
 /// `ftKb_SpecialHi_800F331C`: step the stone fade-in / fade-out counter and set part visibility.
 pub fn ftKb_SpecialHi_800F331C(gobj: G) {
     melee_core::ct!("ftKb_SpecialHi_800F331C");
+    melee_core::referee_native!(ftKb_SpecialHi_800F331C, [R(gobj, "HSD_GObj")], v, ftKb_SpecialHi_800F331C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         match (*fp).mv.kb.specialhi.x8.i {
@@ -166,6 +167,7 @@ pub fn ftKb_SpecialHi_800F331C(gobj: G) {
 
 pub fn ftKb_SpecialHi_800F346C(gobj: G) {
     melee_core::ct!("ftKb_SpecialHi_800F346C");
+    melee_core::referee_native!(ftKb_SpecialHi_800F346C, [R(gobj, "HSD_GObj")], v, ftKb_SpecialHi_800F346C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let dat_attr = da(fp);
@@ -196,6 +198,7 @@ pub fn ftKb_SpecialHi_800F346C(gobj: G) {
 
 pub fn ftKb_SpecialHi_800F3570(gobj: G) {
     melee_core::ct!("ftKb_SpecialHi_800F3570");
+    melee_core::referee_native!(ftKb_SpecialHi_800F3570, [R(gobj, "HSD_GObj")], v, ftKb_SpecialHi_800F3570(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let p = &ftKb_Init_803CB4EC;
@@ -248,6 +251,7 @@ pub fn ftKb_SpecialHi_800F3570(gobj: G) {
 
 pub fn ftKb_SpecialHi_800F36DC(gobj: G) {
     melee_core::ct!("ftKb_SpecialHi_800F36DC");
+    melee_core::referee_native!(ftKb_SpecialHi_800F36DC, [R(gobj, "HSD_GObj")], v, ftKb_SpecialHi_800F36DC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let p = &ftKb_Init_803CB4EC;
@@ -265,6 +269,7 @@ pub fn ftKb_SpecialHi_800F36DC(gobj: G) {
 
 pub fn ftKb_SpecialHi_800F37EC(gobj: G) {
     melee_core::ct!("ftKb_SpecialHi_800F37EC");
+    melee_core::referee_native!(ftKb_SpecialHi_800F37EC, [R(gobj, "HSD_GObj")], v, ftKb_SpecialHi_800F37EC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let dat_attr = da(fp);
@@ -331,6 +336,7 @@ pub fn ftKb_SpecialHi_800F37EC(gobj: G) {
 
 pub fn ftKb_SpecialHi_800F3B28(gobj: G) {
     melee_core::ct!("ftKb_SpecialHi_800F3B28");
+    melee_core::referee_native!(ftKb_SpecialHi_800F3B28, [R(gobj, "HSD_GObj")], v, ftKb_SpecialHi_800F3B28(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let dat_attr = da(fp);
@@ -412,11 +418,13 @@ unsafe fn enter(gobj: G, msid: u32) {
 
 pub fn ftKb_SpecialLw_Enter(gobj: G) {
     melee_core::ct!("ftKb_SpecialLw_Enter");
+    melee_core::referee_native!(ftKb_SpecialLw_Enter, [R(gobj, "HSD_GObj")], v, ftKb_SpecialLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { enter(gobj, ftKb_MS_SpecialLw1 as u32) }
 }
 
 pub fn ftKb_SpecialAirLw_Enter(gobj: G) {
     melee_core::ct!("ftKb_SpecialAirLw_Enter");
+    melee_core::referee_native!(ftKb_SpecialAirLw_Enter, [R(gobj, "HSD_GObj")], v, ftKb_SpecialAirLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { enter(gobj, ftKb_MS_SpecialAirLwStart as u32) }
 }
 
@@ -719,6 +727,7 @@ pub fn ftKb_SpecialAirLwEnd_Coll(gobj: G) {
 
 pub fn ftKb_SpecialAirLw_800F5318(gobj: G) {
     melee_core::ct!("ftKb_SpecialAirLw_800F5318");
+    melee_core::referee_native!(ftKb_SpecialAirLw_800F5318, [R(gobj, "HSD_GObj")], v, ftKb_SpecialAirLw_800F5318(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         ext::ftCommon_8007F5CC(gobj, 1);

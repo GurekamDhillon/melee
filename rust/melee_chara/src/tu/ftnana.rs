@@ -66,6 +66,7 @@ unsafe fn fpp(gobj: *mut HSD_GObj) -> *mut Fighter {
 
 pub fn ftNn_Init_OnLoad(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNn_Init_OnLoad");
+    melee_core::referee_native!(ftNn_Init_OnLoad, [R(gobj, "HSD_GObj")], v, ftNn_Init_OnLoad(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).set_x2222_b4(1);
@@ -77,6 +78,7 @@ pub fn ftNn_Init_OnLoad(gobj: *mut HSD_GObj) {
 
 pub fn ftNn_Init_OnDeath(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNn_Init_OnDeath");
+    melee_core::referee_native!(ftNn_Init_OnDeath, [R(gobj, "HSD_GObj")], v, ftNn_Init_OnDeath(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = (*fp).dat_attrs as *const ftIceClimberAttributes;
@@ -94,16 +96,19 @@ pub fn ftNn_Init_OnDeath(gobj: *mut HSD_GObj) {
 
 pub fn ftNn_Init_80122FAC(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNn_Init_80122FAC");
+    melee_core::referee_native!(ftNn_Init_80122FAC, [R(gobj, "HSD_GObj")], v, ftNn_Init_80122FAC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     crate::tu::ftnanaspecials::ftNn_Init_801238E4(gobj);
 }
 
 pub fn ftNn_Init_LoadSpecialAttrs(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftNn_Init_LoadSpecialAttrs");
+    melee_core::referee_native!(ftNn_Init_LoadSpecialAttrs, [R(gobj, "HSD_GObj")], v, ftNn_Init_LoadSpecialAttrs(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { copy_attrs::<ftIceClimberAttributes>(gobj) }
 }
 
 pub fn ftNn_Init_8012300C(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftNn_Init_8012300C");
+    melee_core::referee_native!(ftNn_Init_8012300C, [R(gobj, "HSD_GObj")], i, ftNn_Init_8012300C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).is_sleeping() == 0 && (*fp).x2219_b5() == 0 {
@@ -122,6 +127,7 @@ pub fn ftNn_Init_8012300C(gobj: *mut HSD_GObj) -> bool {
 
 pub fn ftNn_Init_8012309C(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftNn_Init_8012309C");
+    melee_core::referee_native!(ftNn_Init_8012309C, [R(gobj, "HSD_GObj")], i, ftNn_Init_8012309C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe { crate::chars::ftNana::ftnana::ftNn_Init_8012309C(&*fpp(gobj)) }
 }
 

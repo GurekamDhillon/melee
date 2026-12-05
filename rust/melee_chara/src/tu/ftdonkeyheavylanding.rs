@@ -73,6 +73,7 @@ pub mod ext {
 /// `checkSomething` (static).
 pub fn checkSomething(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("checkSomething");
+    melee_core::referee_native!(checkSomething, [R(gobj, "HSD_GObj")], i, checkSomething(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = (*gobj).user_data as *mut Fighter;
         if ext::ftCo_8008E984(fp) {
@@ -88,6 +89,7 @@ pub fn checkSomething(gobj: *mut HSD_GObj) -> bool {
 /// `doSomething` (static).
 pub fn doSomething(gobj: *mut HSD_GObj) {
     melee_core::ct!("doSomething");
+    melee_core::referee_native!(doSomething, [R(gobj, "HSD_GObj")], v, doSomething(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = (*gobj).user_data as *mut Fighter;
         let a = (*fp).x2CC;
@@ -97,6 +99,7 @@ pub fn doSomething(gobj: *mut HSD_GObj) {
 
 pub fn ftDk_MS_349_800E06D8(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftDk_MS_349_800E06D8");
+    melee_core::referee_native!(ftDk_MS_349_800E06D8, [R(gobj, "HSD_GObj")], v, ftDk_MS_349_800E06D8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = (*gobj).user_data as *mut Fighter;
         if checkSomething(gobj) {

@@ -69,6 +69,7 @@ pub(crate) unsafe fn gc_f32(da: *const ftYs_DatAttrs, gc: usize) -> f32 {
 /// Spawn the two Yoshi Bomb stars either side of Yoshi's TransN joint.
 pub fn fn_8012E644(gobj: *mut HSD_GObj) {
     melee_core::ct!("fn_8012E644");
+    melee_core::referee_native!(fn_8012E644, [R(gobj, "HSD_GObj")], v, fn_8012E644(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = &*((*fp).dat_attrs as *const ftYoshiAttributes);
@@ -110,6 +111,7 @@ unsafe fn set_vars(gobj: *mut HSD_GObj) {
 
 pub fn ftYs_SpecialLw_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftYs_SpecialLw_Enter");
+    melee_core::referee_native!(ftYs_SpecialLw_Enter, [R(gobj, "HSD_GObj")], v, ftYs_SpecialLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         ext::ftCommon_8007D5D4(fp);
@@ -121,6 +123,7 @@ pub fn ftYs_SpecialLw_Enter(gobj: *mut HSD_GObj) {
 
 pub fn ftYs_SpecialAirLw_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftYs_SpecialAirLw_Enter");
+    melee_core::referee_native!(ftYs_SpecialAirLw_Enter, [R(gobj, "HSD_GObj")], v, ftYs_SpecialAirLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         ext::Fighter_ChangeMotionState(gobj, ftYs_MS_SpecialAirLw as i32, Ft_MF_None, 0.0, 1.0, 0.0, core::ptr::null_mut());
         ext::ftAnim_8006EBA4(gobj);
@@ -165,6 +168,7 @@ pub fn ftYs_SpecialAirLw_Coll(gobj: *mut HSD_GObj) {
 /// `ftYs_SpecialS_8012EA04` (src/melee/ft/kinds/ftYoshi/ftyoshispeciallw.c).
 pub fn ftYs_SpecialS_8012EA04(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftYs_SpecialS_8012EA04");
+    melee_core::referee_native!(ftYs_SpecialS_8012EA04, [R(gobj, "HSD_GObj")], v, ftYs_SpecialS_8012EA04(gobj)); // referee: entry hook (gen_entry_hooks.py)
     st::Fighter_ChangeMotionState(gobj, 368 /* ftYs_MS_SpecialAirLw */, 0xC4C5088u32 /* Ft_MF_SkipHit | Ft_MF_SkipMatAnim | Ft_MF_SkipColAnim | Ft_MF_UpdateCmd | Ft_MF_SkipItemVis | Ft_MF_Unk19 | Ft_MF_SkipModelPartVis | Ft_MF_SkipModelFlags | Ft_MF_Unk27 */, 20.0_f32, 1.0_f32, 0.0_f32, core::ptr::null_mut());
 }
 
@@ -203,6 +207,7 @@ pub fn ftYs_SpecialLw_Anim(gobj: *mut HSD_GObj) {
 /// `ftYs_SpecialS_8012EAD8` (src/melee/ft/kinds/ftYoshi/ftyoshispeciallw.c).
 pub fn ftYs_SpecialS_8012EAD8(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftYs_SpecialS_8012EAD8");
+    melee_core::referee_native!(ftYs_SpecialS_8012EAD8, [R(gobj, "HSD_GObj")], v, ftYs_SpecialS_8012EAD8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).gr_vel = f32::from_bits(0x00000000) /* 0.0f */;

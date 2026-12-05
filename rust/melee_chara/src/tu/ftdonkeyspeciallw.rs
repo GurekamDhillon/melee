@@ -73,6 +73,7 @@ unsafe fn set_effect_hitlag_callbacks(fp: *mut Fighter) {
 /// `callback` (static): the x21EC hook of the loop.
 pub fn callback(gobj: *mut HSD_GObj) {
     melee_core::ct!("callback");
+    melee_core::referee_native!(callback, [R(gobj, "HSD_GObj")], v, callback(gobj)); // referee: entry hook (gen_entry_hooks.py)
     ext::ft_80089824(gobj);
     ext::ft_800892A0(gobj);
 }
@@ -102,6 +103,7 @@ pub fn ftDonkey_8010DE88_inner(gobj: *mut HSD_GObj) {
 /// `doAnim` (static): enter the loop.
 pub fn doAnim(gobj: *mut HSD_GObj) {
     melee_core::ct!("doAnim");
+    melee_core::referee_native!(doAnim, [R(gobj, "HSD_GObj")], v, doAnim(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).x21EC = Some(callback_cb);
@@ -142,6 +144,7 @@ pub fn ftDk_SpecialLwEnd1_IASA(_gobj: *mut HSD_GObj) { melee_core::ct!("ftDk_Spe
 
 pub fn ftDk_SpecialLw_8010E0CC(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftDk_SpecialLw_8010E0CC");
+    melee_core::referee_native!(ftDk_SpecialLw_8010E0CC, [R(gobj, "HSD_GObj")], v, ftDk_SpecialLw_8010E0CC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).x2219_b0() == 0 {
@@ -155,6 +158,7 @@ pub fn ftDk_SpecialLw_8010E0CC(gobj: *mut HSD_GObj) {
 
 pub fn ftDk_SpecialLw_8010E148(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftDk_SpecialLw_8010E148");
+    melee_core::referee_native!(ftDk_SpecialLw_8010E148, [R(gobj, "HSD_GObj")], v, ftDk_SpecialLw_8010E148(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).x2219_b0() == 0 {
@@ -234,6 +238,7 @@ pub fn ftDk_SpecialLwEnd0_Coll(gobj: *mut HSD_GObj) {
 /// `doTransition` (static) (src/melee/ft/kinds/ftDonkey/ftdonkeyspeciallw.c).
 pub fn doTransition(gobj: *mut HSD_GObj) {
     melee_core::ct!("doTransition");
+    melee_core::referee_native!(doTransition, [R(gobj, "HSD_GObj")], v, doTransition(gobj)); // referee: entry hook (gen_entry_hooks.py)
     st::Fighter_ChangeMotionState(gobj, 385 /* ftDk_MS_SpecialLwEnd0 */, 0u32, 0.0_f32, 1.0_f32, 0.0_f32, core::ptr::null_mut());
 }
 
@@ -262,6 +267,7 @@ pub fn ftDk_SpecialLwEnd1_Coll(gobj: *mut HSD_GObj) {
 /// `ftDk_SpecialLw_Enter` (src/melee/ft/kinds/ftDonkey/ftdonkeyspeciallw.c).
 pub fn ftDk_SpecialLw_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftDk_SpecialLw_Enter");
+    melee_core::referee_native!(ftDk_SpecialLw_Enter, [R(gobj, "HSD_GObj")], v, ftDk_SpecialLw_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         (*fp).mv.dk.speciallw.x0 = 0_i32;

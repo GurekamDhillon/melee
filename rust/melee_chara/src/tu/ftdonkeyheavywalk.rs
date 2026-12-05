@@ -55,6 +55,7 @@ pub mod ext {
 /// Starts the walk when the stick is past the walk threshold in the facing direction.
 pub fn ftDk_MS_341_800DFA98(gobj: *mut HSD_GObj) -> bool {
     melee_core::ct!("ftDk_MS_341_800DFA98");
+    melee_core::referee_native!(ftDk_MS_341_800DFA98, [R(gobj, "HSD_GObj")], i, ftDk_MS_341_800DFA98(gobj)); // referee: entry hook (gen_entry_hooks.py)
     if ext::ftWalkCommon_800DFC70(gobj) {
         ftDk_MS_341_800DFAE4(gobj, 0.0);
         true
@@ -65,6 +66,7 @@ pub fn ftDk_MS_341_800DFA98(gobj: *mut HSD_GObj) -> bool {
 
 pub fn ftDk_MS_341_800DFAE4(gobj: *mut HSD_GObj, argf: f32) {
     melee_core::ct!("ftDk_MS_341_800DFAE4");
+    melee_core::referee_native!(ftDk_MS_341_800DFAE4, [R(gobj, "HSD_GObj"), F(argf)], v, ftDk_MS_341_800DFAE4(gobj, argf)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = (*gobj).user_data as *mut Fighter;
         let a = (*fp).x2CC;

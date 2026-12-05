@@ -72,6 +72,7 @@ pub unsafe extern "C" fn cb_ftGw_SpecialN_CreateSausage(g: *mut HSD_GObj) {
 /// Spawn one Chef sausage (static in the C); picks a sausage kind that is neither of the last two.
 pub fn ftGw_SpecialN_CreateSausage(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialN_CreateSausage");
+    melee_core::referee_native!(ftGw_SpecialN_CreateSausage, [R(gobj, "HSD_GObj")], v, ftGw_SpecialN_CreateSausage(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let gaw_attrs = (*fp).dat_attrs as *const ftGameWatchAttributes;
@@ -109,6 +110,7 @@ pub fn ftGw_SpecialN_CreateSausage(gobj: *mut HSD_GObj) {
 /// Grounded Chef Action State handler.
 pub fn ftGw_SpecialN_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialN_Enter");
+    melee_core::referee_native!(ftGw_SpecialN_Enter, [R(gobj, "HSD_GObj")], v, ftGw_SpecialN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         (*fpp(gobj)).self_vel.y = 0.0;
         st::Fighter_ChangeMotionState(gobj, ftGw_MS_SpecialN as i32, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());
@@ -120,6 +122,7 @@ pub fn ftGw_SpecialN_Enter(gobj: *mut HSD_GObj) {
 /// Aerial Chef Action State handler.
 pub fn ftGw_SpecialAirN_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialAirN_Enter");
+    melee_core::referee_native!(ftGw_SpecialAirN_Enter, [R(gobj, "HSD_GObj")], v, ftGw_SpecialAirN_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         (*fpp(gobj)).self_vel.y = 0.0;
         st::Fighter_ChangeMotionState(gobj, ftGw_MS_SpecialAirN as i32, 0, 0.0, 1.0, 0.0, core::ptr::null_mut());
@@ -223,6 +226,7 @@ pub fn ftGw_SpecialAirN_Coll(gobj: *mut HSD_GObj) {
 /// Ground -> air Chef Motion State handler.
 pub fn ftGw_SpecialN_GroundToAir(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialN_GroundToAir");
+    melee_core::referee_native!(ftGw_SpecialN_GroundToAir, [R(gobj, "HSD_GObj")], v, ftGw_SpecialN_GroundToAir(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_GroundToAirStateChange(gobj, &mut *fp, ftGw_MS_SpecialAirN as i32, transition_flags);
@@ -233,6 +237,7 @@ pub fn ftGw_SpecialN_GroundToAir(gobj: *mut HSD_GObj) {
 /// Air -> ground Chef Motion State handler.
 pub fn ftGw_SpecialAirN_AirToGround(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftGw_SpecialAirN_AirToGround");
+    melee_core::referee_native!(ftGw_SpecialAirN_AirToGround, [R(gobj, "HSD_GObj")], v, ftGw_SpecialAirN_AirToGround(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_AirToGroundStateChange(gobj, &mut *fp, ftGw_MS_SpecialN as i32, transition_flags);
@@ -243,6 +248,7 @@ pub fn ftGw_SpecialAirN_AirToGround(gobj: *mut HSD_GObj) {
 /// Re-enter the Chef loop at `anim_frame` (grounded).
 pub fn ftGw_SpecialN_Loop(gobj: *mut HSD_GObj, anim_frame: f32) {
     melee_core::ct!("ftGw_SpecialN_Loop");
+    melee_core::referee_native!(ftGw_SpecialN_Loop, [R(gobj, "HSD_GObj"), F(anim_frame)], v, ftGw_SpecialN_Loop(gobj, anim_frame)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_ChangeMotionState(
             gobj,
@@ -265,6 +271,7 @@ pub fn ftGw_SpecialN_Loop(gobj: *mut HSD_GObj, anim_frame: f32) {
 /// Re-enter the Chef loop at `anim_frame` (aerial).
 pub fn ftGw_SpecialAirN_Loop(gobj: *mut HSD_GObj, anim_frame: f32) {
     melee_core::ct!("ftGw_SpecialAirN_Loop");
+    melee_core::referee_native!(ftGw_SpecialAirN_Loop, [R(gobj, "HSD_GObj"), F(anim_frame)], v, ftGw_SpecialAirN_Loop(gobj, anim_frame)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         st::Fighter_ChangeMotionState(
             gobj,

@@ -155,6 +155,7 @@ pub fn ftMewtwo_SpecialAirS_SetGrab(gobj: *mut HSD_GObj) {
 /// Grounded Confusion Motion State handler.
 pub fn ftMt_SpecialS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMt_SpecialS_Enter");
+    melee_core::referee_native!(ftMt_SpecialS_Enter, [R(gobj, "HSD_GObj")], v, ftMt_SpecialS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         (*fp).x2210.throw_flags = 0;
@@ -171,6 +172,7 @@ pub fn ftMt_SpecialS_Enter(gobj: *mut HSD_GObj) {
 /// Aerial Confusion Motion State handler.
 pub fn ftMt_SpecialAirS_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMt_SpecialAirS_Enter");
+    melee_core::referee_native!(ftMt_SpecialAirS_Enter, [R(gobj, "HSD_GObj")], v, ftMt_SpecialAirS_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let a = (*fp).dat_attrs as *const ftMewtwoAttributes;
@@ -242,6 +244,7 @@ pub fn ftMewtwo_SpecialS_SetReflect(gobj: *mut HSD_GObj) {
 
 pub fn ftMt_SpecialS_GroundToAir(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMt_SpecialS_GroundToAir");
+    melee_core::referee_native!(ftMt_SpecialS_GroundToAir, [R(gobj, "HSD_GObj")], v, ftMt_SpecialS_GroundToAir(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_GroundToAirStateChange(gobj, &mut *fp, ftMt_MS_SpecialAirS as i32, FTMEWTWO_SPECIALS_COLL_FLAG);
@@ -254,6 +257,7 @@ pub fn ftMt_SpecialS_GroundToAir(gobj: *mut HSD_GObj) {
 
 pub fn ftMt_SpecialAirS_AirToGround(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMt_SpecialAirS_AirToGround");
+    melee_core::referee_native!(ftMt_SpecialAirS_AirToGround, [R(gobj, "HSD_GObj")], v, ftMt_SpecialAirS_AirToGround(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         st::ftCommon_AirToGroundStateChange(gobj, &mut *fp, ftMt_MS_SpecialS as i32, FTMEWTWO_SPECIALS_COLL_FLAG);
@@ -267,6 +271,7 @@ pub fn ftMt_SpecialAirS_AirToGround(gobj: *mut HSD_GObj) {
 /// Confusion reflect think function (`accessory4_cb`).
 pub fn ftMt_SpecialS_ReflectThink(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMt_SpecialS_ReflectThink");
+    melee_core::referee_native!(ftMt_SpecialS_ReflectThink, [R(gobj, "HSD_GObj")], v, ftMt_SpecialS_ReflectThink(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let a = (*fp).dat_attrs as *const ftMewtwoAttributes;
@@ -315,6 +320,7 @@ pub fn ftMt_SpecialAirS_IASA(gobj: *mut HSD_GObj) {
 /// `ftMt_SpecialS_OnReflect` (src/melee/ft/kinds/ftMewtwo/ftmewtwospecials.c).
 pub fn ftMt_SpecialS_OnReflect(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMt_SpecialS_OnReflect");
+    melee_core::referee_native!(ftMt_SpecialS_OnReflect, [R(gobj, "HSD_GObj")], v, ftMt_SpecialS_OnReflect(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         return;
     }
@@ -357,6 +363,7 @@ pub fn ftMt_SpecialAirS_Phys(gobj: *mut HSD_GObj) {
 /// `ftMt_SpecialS_SetFlags` (static) (src/melee/ft/kinds/ftMewtwo/ftmewtwospecials.c).
 pub fn ftMt_SpecialS_SetFlags(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftMt_SpecialS_SetFlags");
+    melee_core::referee_native!(ftMt_SpecialS_SetFlags, [R(gobj, "HSD_GObj")], v, ftMt_SpecialS_SetFlags(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftCommon_8007E2F4(&mut *fp, (511 /* (s16) (0x1FF) */ as i16));

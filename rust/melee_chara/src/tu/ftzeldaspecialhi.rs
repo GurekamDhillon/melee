@@ -129,6 +129,7 @@ pub const transition_flags1: u32 = transition_flags0 | Ft_MF_KeepColAnimHitStatu
 
 pub fn ftZd_SpecialHi_801396AC(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_SpecialHi_801396AC");
+    melee_core::referee_native!(ftZd_SpecialHi_801396AC, [R(gobj, "HSD_GObj")], v, ftZd_SpecialHi_801396AC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         ftZd_SpecialHi_801396E0(gobj);
@@ -138,6 +139,7 @@ pub fn ftZd_SpecialHi_801396AC(gobj: *mut HSD_GObj) {
 
 pub fn ftZd_SpecialHi_801396E0(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_SpecialHi_801396E0");
+    melee_core::referee_native!(ftZd_SpecialHi_801396E0, [R(gobj, "HSD_GObj")], v, ftZd_SpecialHi_801396E0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         if (*fp).x2219_b0() == 0 {
@@ -156,6 +158,7 @@ pub fn ftZd_SpecialHi_801396E0(gobj: *mut HSD_GObj) {
 
 pub fn ftZd_SpecialHi_8013979C(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_SpecialHi_8013979C");
+    melee_core::referee_native!(ftZd_SpecialHi_8013979C, [R(gobj, "HSD_GObj")], v, ftZd_SpecialHi_8013979C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         {
@@ -188,6 +191,7 @@ pub fn ftZelda_SpecialHi_StartAction_Helper(fp: *mut Fighter) {
 
 pub fn ftZd_SpecialHi_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_SpecialHi_Enter");
+    melee_core::referee_native!(ftZd_SpecialHi_Enter, [R(gobj, "HSD_GObj")], v, ftZd_SpecialHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let mut fp = fpp(gobj);
         (*fp).gr_vel = 0.0;
@@ -205,6 +209,7 @@ pub fn ftZd_SpecialHi_Enter(gobj: *mut HSD_GObj) {
 
 pub fn ftZd_SpecialAirHi_Enter(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_SpecialAirHi_Enter");
+    melee_core::referee_native!(ftZd_SpecialAirHi_Enter, [R(gobj, "HSD_GObj")], v, ftZd_SpecialAirHi_Enter(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         {
             let fp = fpp(gobj);
@@ -367,6 +372,7 @@ pub fn ftZd_SpecialAirHiStart_1_Coll(gobj: *mut HSD_GObj) {
 
 pub fn ftZd_SpecialHi_80139F6C(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_SpecialHi_80139F6C");
+    melee_core::referee_native!(ftZd_SpecialHi_80139F6C, [R(gobj, "HSD_GObj")], v, ftZd_SpecialHi_80139F6C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         ext::ftCommon_8007D60C(fp);
@@ -396,6 +402,7 @@ fn zd_sqrt(var_f4: f32) -> f32 {
 
 pub fn ftZd_SpecialHi_8013A058(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_SpecialHi_8013A058");
+    melee_core::referee_native!(ftZd_SpecialHi_8013A058, [R(gobj, "HSD_GObj")], v, ftZd_SpecialHi_8013A058(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let mut fp = fpp(gobj);
         let mut attributes = &*((*fp).dat_attrs as *const ftZelda_DatAttrs);
@@ -448,6 +455,7 @@ pub fn ftZd_SpecialHi_8013A058(gobj: *mut HSD_GObj) {
 
 pub fn ftZd_SpecialHi_8013A244(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_SpecialHi_8013A244");
+    melee_core::referee_native!(ftZd_SpecialHi_8013A244, [R(gobj, "HSD_GObj")], v, ftZd_SpecialHi_8013A244(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let mut fp = fpp(gobj);
         let mut temp_f2 = (*fp).input.lstick[0].x;
@@ -535,6 +543,7 @@ pub fn ftZd_SpecialAirHi_Phys(gobj: *mut HSD_GObj) {
 
 pub fn ftZd_SpecialHi_8013A6A8(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_SpecialHi_8013A6A8");
+    melee_core::referee_native!(ftZd_SpecialHi_8013A6A8, [R(gobj, "HSD_GObj")], v, ftZd_SpecialHi_8013A6A8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp0 = fpp(gobj);
         let attributes = &*((*fp0).dat_attrs as *const ftZelda_DatAttrs);
@@ -557,6 +566,7 @@ pub fn ftZd_SpecialHi_8013A6A8(gobj: *mut HSD_GObj) {
 
 pub fn ftZd_SpecialHi_8013A764(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_SpecialHi_8013A764");
+    melee_core::referee_native!(ftZd_SpecialHi_8013A764, [R(gobj, "HSD_GObj")], v, ftZd_SpecialHi_8013A764(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp0 = fpp(gobj);
         let sa = &*((*fp0).dat_attrs as *const ftZelda_DatAttrs);
@@ -632,6 +642,7 @@ pub fn ftZd_SpecialHi_Phys(gobj: *mut HSD_GObj) {
 /// `ftZd_SpecialHi_8013A648` (src/melee/ft/kinds/ftZelda/ftzeldaspecialhi.c).
 pub fn ftZd_SpecialHi_8013A648(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_SpecialHi_8013A648");
+    melee_core::referee_native!(ftZd_SpecialHi_8013A648, [R(gobj, "HSD_GObj")], v, ftZd_SpecialHi_8013A648(gobj)); // referee: entry hook (gen_entry_hooks.py)
     let fp = unsafe { &mut *((*gobj).user_data as *mut Fighter) };
     st::ftCommon_8007D60C(fp);
     st::Fighter_ChangeMotionState(gobj, 354, 0xC4C508Au32 /* transition_flags0 */, fp.cur_anim_frame, 1.0_f32, 0.0_f32, core::ptr::null_mut());
@@ -640,6 +651,7 @@ pub fn ftZd_SpecialHi_8013A648(gobj: *mut HSD_GObj) {
 /// `ftZd_SpecialHi_80139FE8` (src/melee/ft/kinds/ftZelda/ftzeldaspecialhi.c).
 pub fn ftZd_SpecialHi_80139FE8(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_SpecialHi_80139FE8");
+    melee_core::referee_native!(ftZd_SpecialHi_80139FE8, [R(gobj, "HSD_GObj")], v, ftZd_SpecialHi_80139FE8(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftCommon_8007D7FC(&mut *fp);
@@ -671,6 +683,7 @@ pub fn ftZd_SpecialHiStart_0_Coll(gobj: *mut HSD_GObj) {
 /// `ftZd_SpecialHi_80139B44` (src/melee/ft/kinds/ftZelda/ftzeldaspecialhi.c).
 pub fn ftZd_SpecialHi_80139B44(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_SpecialHi_80139B44");
+    melee_core::referee_native!(ftZd_SpecialHi_80139B44, [R(gobj, "HSD_GObj")], v, ftZd_SpecialHi_80139B44(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftCommon_8007D60C(&mut *fp);
@@ -682,6 +695,7 @@ pub fn ftZd_SpecialHi_80139B44(gobj: *mut HSD_GObj) {
 /// `ftZd_SpecialHi_80139BB0` (src/melee/ft/kinds/ftZelda/ftzeldaspecialhi.c).
 pub fn ftZd_SpecialHi_80139BB0(gobj: *mut HSD_GObj) {
     melee_core::ct!("ftZd_SpecialHi_80139BB0");
+    melee_core::referee_native!(ftZd_SpecialHi_80139BB0, [R(gobj, "HSD_GObj")], v, ftZd_SpecialHi_80139BB0(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp: *mut Fighter = (*gobj).user_data as *mut Fighter;
         st::ftCommon_AirToGroundStateChange(gobj, &mut *fp, 349, 0xC4C508Eu32 /* transition_flags1 */);

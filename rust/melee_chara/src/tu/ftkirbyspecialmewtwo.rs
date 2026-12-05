@@ -115,6 +115,7 @@ unsafe fn set_cbs(gobj: G) {
 /// Charge readout for the HUD. Returns -1 when there is no shadow ball.
 pub fn ftKb_SpecialNMt_80106F44(gobj: G, out_charge: &mut i32, out_max: &mut i32) -> i32 {
     melee_core::ct!("ftKb_SpecialNMt_80106F44");
+    melee_core::referee_native!(ftKb_SpecialNMt_80106F44, [R(gobj, "HSD_GObj"), P(out_charge as *const _ as *const u8, 4), P(out_max as *const _ as *const u8, 4)], i, ftKb_SpecialNMt_80106F44(gobj, out_charge, out_max)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = fpp(gobj);
@@ -148,6 +149,7 @@ fn is_mt_special_n_motion(msid: i32) -> bool {
 
 pub fn ftKb_SpecialNMt_80106F9C(gobj: G) -> bool {
     melee_core::ct!("ftKb_SpecialNMt_80106F9C");
+    melee_core::referee_native!(ftKb_SpecialNMt_80106F9C, [R(gobj, "HSD_GObj")], i, ftKb_SpecialNMt_80106F9C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = (*gobj).user_data as *mut Fighter;
@@ -162,6 +164,7 @@ pub fn ftKb_SpecialNMt_80106F9C(gobj: G) -> bool {
 
 pub fn ftKb_SpecialNMt_80106FEC(gobj: G) -> bool {
     melee_core::ct!("ftKb_SpecialNMt_80106FEC");
+    melee_core::referee_native!(ftKb_SpecialNMt_80106FEC, [R(gobj, "HSD_GObj")], i, ftKb_SpecialNMt_80106FEC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if !gobj.is_null() {
             let fp = (*gobj).user_data as *mut Fighter;
@@ -183,6 +186,7 @@ pub fn ftKb_SpecialNMt_80106FEC(gobj: G) -> bool {
 /// Clears the Mewtwo copy ability state and effects.
 pub fn ftKb_SpecialNMt_80107040(gobj: G) {
     melee_core::ct!("ftKb_SpecialNMt_80107040");
+    melee_core::referee_native!(ftKb_SpecialNMt_80107040, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNMt_80107040(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if gobj.is_null() {
             return;
@@ -216,6 +220,7 @@ unsafe fn release_ball(gobj: G) {
 /// Full cleanup of the Mewtwo copy ability state.
 pub fn ftKb_SpecialNMt_8010709C(gobj: G) {
     melee_core::ct!("ftKb_SpecialNMt_8010709C");
+    melee_core::referee_native!(ftKb_SpecialNMt_8010709C, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNMt_8010709C(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if gobj.is_null() {
             return;
@@ -231,6 +236,7 @@ pub fn ftKb_SpecialNMt_8010709C(gobj: G) {
 /// Mewtwo copy cleanup with charge check.
 pub fn ftKb_SpecialNMt_80107130(gobj: G) {
     melee_core::ct!("ftKb_SpecialNMt_80107130");
+    melee_core::referee_native!(ftKb_SpecialNMt_80107130, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNMt_80107130(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         if gobj.is_null() {
             return;
@@ -266,6 +272,7 @@ pub fn ftKb_SpecialNMt_SetRecoil(gobj: G) {
 /// Fires the shadow ball (cmd_vars[1] == 1 on the End states).
 pub fn ftKb_SpecialNMt_801071FC(gobj: G) {
     melee_core::ct!("ftKb_SpecialNMt_801071FC");
+    melee_core::referee_native!(ftKb_SpecialNMt_801071FC, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNMt_801071FC(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = &*da_of(fp);
@@ -294,6 +301,7 @@ pub fn ftKb_SpecialNMt_801071FC(gobj: G) {
 /// Charge-step sfx ladder (cmd_vars[2] != 0 while charging).
 pub fn ftKb_SpecialNMt_80107410(gobj: G) {
     melee_core::ct!("ftKb_SpecialNMt_80107410");
+    melee_core::referee_native!(ftKb_SpecialNMt_80107410, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNMt_80107410(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let sfx_table = &ftKb_Init_803CB828;
         let fp = fpp(gobj);
@@ -333,6 +341,7 @@ pub fn ftKb_SpecialNMt_80107410(gobj: G) {
 /// Ground Shadow Ball entry (from the copy ability's neutral B).
 pub fn ftKb_SpecialNMt_80107568(gobj: G) {
     melee_core::ct!("ftKb_SpecialNMt_80107568");
+    melee_core::referee_native!(ftKb_SpecialNMt_80107568, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNMt_80107568(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = &*da_of(fp);
@@ -352,6 +361,7 @@ pub fn ftKb_SpecialNMt_80107568(gobj: G) {
 /// Air Shadow Ball entry.
 pub fn ftKb_SpecialNMt_80107638(gobj: G) {
     melee_core::ct!("ftKb_SpecialNMt_80107638");
+    melee_core::referee_native!(ftKb_SpecialNMt_80107638, [R(gobj, "HSD_GObj")], v, ftKb_SpecialNMt_80107638(gobj)); // referee: entry hook (gen_entry_hooks.py)
     unsafe {
         let fp = fpp(gobj);
         let da = &*da_of(fp);

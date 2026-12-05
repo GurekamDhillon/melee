@@ -1346,6 +1346,9 @@ pub fn ptcl_cmd(d: &mut GcDecoder<'_>, b: &Bounds, off: u32) -> *mut c_void {
             (stop.max(at + HDR as u32) - at) as usize
         };
         let total = slots * 8 + starts.iter().map(|&r| (rec_len(r) + 7) & !7).sum::<usize>();
+        if !d.reserve(off, total) {
+            return core::ptr::null_mut(); // over the decode's allocation cap: the file is refused
+        }
         let img = native_buf(total);
         let w = |at: usize, v: isize| unsafe { (img.add(at) as *mut isize).write(v) };
         w(0, version as isize);
@@ -1354,9 +1357,6 @@ pub fn ptcl_cmd(d: &mut GcDecoder<'_>, b: &Bounds, off: u32) -> *mut c_void {
         } else {
             w(8, d.u32_at(off + 4) as isize);
             w(16, count as isize);
-        }
-        if !d.reserve(off, total) {
-            return core::ptr::null_mut(); // over the decode's allocation cap: the file is refused
         }
         let mut cur = slots * 8;
         let mut placed: HashMap<u32, usize> = HashMap::new();

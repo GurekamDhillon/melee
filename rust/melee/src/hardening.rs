@@ -735,8 +735,17 @@ pub fn run(args: &[String]) -> ExitCode {
     ok &= check("jpeg", jpeg_cases());
     ok &= check("archive fuzz", fuzz_archives(args));
     ok &= check("dat regressions", dat_regressions());
-    ok &= check("json fuzz", fuzz_json(&[args, &["--fuzz-iters".to_string(), "3000".to_string()]].concat()));
-    ok &= check("websocket fuzz", fuzz_ws(&[args, &["--fuzz-iters".to_string(), "200".to_string()]].concat()));
+    // fixed counts for the short passes (the gate's --fuzz-iters is the archive pass's)
+    let with_iters = |n: &str| {
+        let mut a: Vec<String> = args.to_vec();
+        if let Some(i) = a.iter().position(|x| x == "--fuzz-iters") {
+            a.drain(i..(i + 2).min(a.len()));
+        }
+        a.extend(["--fuzz-iters".to_string(), n.to_string()]);
+        a
+    };
+    ok &= check("json fuzz", fuzz_json(&with_iters("3000")));
+    ok &= check("websocket fuzz", fuzz_ws(&with_iters("200")));
     println!("{}", if ok { "HARDENING OK" } else { "HARDENING FAILED" });
     if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }

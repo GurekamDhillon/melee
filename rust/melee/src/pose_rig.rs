@@ -78,6 +78,36 @@ pub struct Config {
     pub frames: u32,
     /// The rig spots (x), one per port.
     pub xs: Vec<f32>,
+    /// `MELEE_POSE_RIG_FRAME`: how the camera is set at the lock.
+    pub frame: Frame,
+    /// `MELEE_POSE_RIG_MARGIN`: the empty border around the subject box, as a fraction of its height (each side).
+    pub margin: f32,
+    /// `MELEE_POSE_RIG_ZOOM`: a multiplier on the fit (1.0 = the fit).
+    pub zoom: f32,
+}
+
+/// The camera framing of the locked frames.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Frame {
+    /// The game's settled VS camera, frozen as it is.
+    Game,
+    /// The frozen camera is moved so the fighters' box fills the frame (straight-on, margin and zoom applied).
+    Fit,
+}
+
+/// Extra reach of the model beyond the ECB (arms, legs, a sword), added on every side of a fighter's box.
+const MODEL_PAD_X: f32 = 5.0;
+const MODEL_PAD_Y: f32 = 0.7;
+/// The model stands well above a running fighter's ECB (it is crouched): the top gets this share of the ECB height too.
+const MODEL_TOP_SHARE: f32 = 0.6;
+
+/// The camera distance (straight-on, eye at +z) that fits a box of `w` x `h` with `margin` on every side at the vertical
+/// `fov` (degrees), assuming the frame is at least `min_aspect` (w/h) wide, and then `zoom`.
+pub fn fit_distance(w: f32, h: f32, fov_deg: f32, margin: f32, zoom: f32, min_aspect: f32) -> f32 {
+    let t = (fov_deg.to_radians() * 0.5).tan();
+    let by_h = h * (1.0 + 2.0 * margin) * 0.5 / t;
+    let by_w = w * (1.0 + 2.0 * margin) * 0.5 / (t * min_aspect);
+    by_h.max(by_w) / zoom
 }
 
 pub const DEFAULT_CHARS: &str = "fox,marth,falcon,falco";
@@ -130,14 +160,39 @@ impl Config {
                 xs
             }
         };
-        Ok(Some(Config { chars, input, stage, frames, xs }))
+        let frame = if chars.len() == 1 { Frame::Fit } else { Frame::Game };
+        Ok(Some(Config { chars, input, stage, frames, xs, frame, margin: 0.12, zoom: 1.0 }))
+    }
+
+    /// `MELEE_POSE_RIG_FRAME` (`fit`, `game`), `_MARGIN` (0..=1) and `_ZOOM` (> 0).
+    pub fn with_framing(mut self, frame: Option<&str>, margin: Option<&str>, zoom: Option<&str>) -> Result<Config, String> {
+        match frame.map(|v| v.trim().to_ascii_lowercase()).filter(|v| !v.is_empty()).as_deref() {
+            None => {}
+            Some("fit") => self.frame = Frame::Fit,
+            Some("game") => self.frame = Frame::Game,
+            Some(v) => return Err(format!("MELEE_POSE_RIG_FRAME={v}: wants fit or game")),
+        }
+        if let Some(v) = margin.filter(|v| !v.trim().is_empty()) {
+            self.margin = v.trim().parse::<f32>().ok().filter(|m| (0.0..=1.0).contains(m)).ok_or_else(|| format!("MELEE_POSE_RIG_MARGIN={v}: wants 0..1"))?;
+        }
+        if let Some(v) = zoom.filter(|v| !v.trim().is_empty()) {
+            self.zoom = v.trim().parse::<f32>().ok().filter(|z| z.is_finite() && *z > 0.0 && *z <= 50.0).ok_or_else(|| format!("MELEE_POSE_RIG_ZOOM={v}: wants a number above 0"))?;
+        }
+        Ok(self)
     }
 
     /// From `MELEE_POSE_RIG*`; a bad value is logged and leaves the rig off.
     pub fn from_env() -> Option<Config> {
         let v = |k: &str| std::env::var(k).ok();
         match Config::parse(v("MELEE_POSE_RIG").as_deref(), v("MELEE_POSE_RIG_CHARS").as_deref(), v("MELEE_POSE_RIG_INPUT").as_deref(), v("MELEE_POSE_RIG_STAGE").as_deref(), v("MELEE_POSE_RIG_FRAMES").as_deref(), v("MELEE_POSE_RIG_X").as_deref()) {
-            Ok(c) => c,
+            Ok(Some(c)) => match c.with_framing(v("MELEE_POSE_RIG_FRAME").as_deref(), v("MELEE_POSE_RIG_MARGIN").as_deref(), v("MELEE_POSE_RIG_ZOOM").as_deref()) {
+                Ok(c) => Some(c),
+                Err(e) => {
+                    log(&format!("off: {e}"));
+                    None
+                }
+            },
+            Ok(None) => None,
             Err(e) => {
                 log(&format!("off: {e}"));
                 None
@@ -247,6 +302,18 @@ fn dev(a: &[f32], b: &[f32]) -> f32 {
 }
 
 impl Tracker {
+    /// Frames in a row every fighter has been in the action (0 while any is not).
+    pub fn loop_streak(&self) -> u32 {
+        self.loop_streak
+    }
+
+    /// The camera the lock now expects (the framing moved it after the lock was taken).
+    pub fn rebase_cam(&mut self, cam: [f32; 7]) {
+        if let Some(r) = self.reference.as_mut() {
+            r.1 = cam;
+        }
+    }
+
     pub fn is_locked(&self) -> bool {
         self.reference.is_some()
     }
@@ -388,6 +455,23 @@ pub fn blobs(rgba: &[u8], w: usize, h: usize, key: [u8; 3], min_area: usize) -> 
     (big, small)
 }
 
+/// The bounding box of the pixels that are not `key`: (x0, y0, x1, y1) inclusive, None when there are none.
+pub fn fg_bbox(rgba: &[u8], w: usize, h: usize, key: [u8; 3]) -> Option<(usize, usize, usize, usize)> {
+    let mut b: Option<(usize, usize, usize, usize)> = None;
+    for y in 0..h {
+        for x in 0..w {
+            let i = y * w + x;
+            if rgba[i * 4..i * 4 + 3] != key {
+                b = Some(match b {
+                    None => (x, y, x, y),
+                    Some((a, c, d, e)) => (a.min(x), c.min(y), d.max(x), e.max(y)),
+                });
+            }
+        }
+    }
+    b
+}
+
 /// The rig while a run uses it.
 pub struct Rig {
     pub cfg: Config,
@@ -400,13 +484,15 @@ pub struct Rig {
     /// `MELEE_FRAME_DUMP` is on: each locked frame is requested from the present ([`DumpSeq`]).
     pub dumping: bool,
     pub dump: DumpSeq,
+    /// The fighters' box over the run loop (x0, y0, x1, y1), ECB extents plus the model pad.
+    bbox: Option<[f32; 4]>,
 }
 
 impl Rig {
     pub fn new(cfg: Config) -> Rig {
         let n = cfg.chars.len();
         log(&format!("on: {} on {}, input {}, {} locked frames, spots {:?}", cfg.chars.join(","), cfg.stage, cfg.input.name(), cfg.frames, cfg.xs));
-        Rig { sticks: vec![Stick::default(); n], tracker: Tracker::default(), placed: vec![false; n], lock_frame: 0, done: false, dumping: false, dump: DumpSeq::default(), cfg }
+        Rig { sticks: vec![Stick::default(); n], tracker: Tracker::default(), placed: vec![false; n], lock_frame: 0, done: false, dumping: false, dump: DumpSeq::default(), bbox: None, cfg }
     }
 
     pub fn dump_open(&self) -> bool {
@@ -436,6 +522,19 @@ impl Rig {
             pos.push(f.as_ref().map(|f| [f.cur_pos.x, f.cur_pos.y]));
         }
         let cam = unsafe { camera() };
+        if !self.tracker.is_locked() && self.tracker.loop_streak() > 0 {
+            for i in 0..n {
+                if let Some(f) = unsafe { fighter(i as i32) } {
+                    let e = &f.coll_data.ecb;
+                    let (x, y) = (f.cur_pos.x, f.cur_pos.y);
+                    let b = [x + e.left.x.min(e.right.x) - MODEL_PAD_X, y + e.bottom.y.min(e.top.y) - MODEL_PAD_Y, x + e.left.x.max(e.right.x) + MODEL_PAD_X, y + e.bottom.y.max(e.top.y) + MODEL_PAD_Y + MODEL_TOP_SHARE * (e.top.y - e.bottom.y).abs()];
+                    self.bbox = Some(match self.bbox {
+                        None => b,
+                        Some(o) => [o[0].min(b[0]), o[1].min(b[1]), o[2].max(b[2]), o[3].max(b[3])],
+                    });
+                }
+            }
+        }
         let ev = self.tracker.observe(self.cfg.input, self.cfg.frames, &motions, &pos, cam);
         if self.dumping && self.dump_open() {
             if let Err(e) = self.dump.request(self.tracker.locked, tick) {
@@ -456,6 +555,9 @@ impl Rig {
                     melee_world::tu::camera::Camera_8003006C();
                 }
                 self.lock_frame = frame;
+                if self.cfg.frame == Frame::Fit {
+                    self.fit_camera();
+                }
                 let cam2 = unsafe { camera() };
                 let p: Vec<String> = pos.iter().map(|p| p.map_or("-".into(), |p| format!("({:.3}, {:.3})", p[0], p[1]))).collect();
                 log(&format!(
@@ -483,6 +585,28 @@ impl Rig {
                 }
                 (true, false)
             }
+        }
+    }
+
+    /// Frame the frozen debug camera on the fighters' box: interest at its centre, eye straight out on +z (the stage
+    /// is seen face-on), distance from the box height (or its width when that is wider than 4:3) with the margin and zoom.
+    fn fit_camera(&mut self) {
+        let Some([x0, y0, x1, y1]) = self.bbox else {
+            log("fit: no fighter box measured, camera left as the game's");
+            return;
+        };
+        unsafe {
+            let cam = &mut melee_world::tu::camera::cm_80453004;
+            let (cx, cy) = ((x0 + x1) * 0.5, (y0 + y1) * 0.5);
+            let d = fit_distance(x1 - x0, y1 - y0, cam.free_fov, self.cfg.margin, self.cfg.zoom, 4.0 / 3.0);
+            cam.free_int_pos.x = cx;
+            cam.free_int_pos.y = cy;
+            cam.free_int_pos.z = 0.0;
+            cam.free_eye_pos.x = cx;
+            cam.free_eye_pos.y = cy;
+            cam.free_eye_pos.z = d;
+            self.tracker.rebase_cam([cx, cy, d, cx, cy, 0.0, cam.free_fov]);
+            log(&format!("fit: box x {x0:.2}..{x1:.2} y {y0:.2}..{y1:.2}, margin {}, zoom {}: eye ({cx:.3}, {cy:.3}, {d:.3}) interest ({cx:.3}, {cy:.3}, 0)", self.cfg.margin, self.cfg.zoom));
         }
     }
 

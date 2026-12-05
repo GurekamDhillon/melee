@@ -158,7 +158,8 @@ fn encode(format: Format, w: u32, h: u32, rgba: &mut [u8]) -> Result<(Vec<u8>, S
             let min = 64 * ((w as usize * h as usize) / (640 * 480)).max(1);
             let (big, small) = crate::pose_rig::blobs(rgba, w as usize, h as usize, s.key, min);
             let (c, other) = s.census(rgba);
-            let line = format!("blobs {big} specks {small} size {w}x{h} key {} p1 {} p2 {} p3 {} p4 {} other {other}\n", c[0], c[1], c[2], c[3], c[4]);
+            let bb = crate::pose_rig::fg_bbox(rgba, w as usize, h as usize, s.key).map_or("none".to_string(), |b| format!("{},{},{},{}", b.0, b.1, b.2, b.3));
+            let line = format!("blobs {big} specks {small} size {w}x{h} key {} p1 {} p2 {} p3 {} p4 {} other {other} bbox {}\n", c[0], c[1], c[2], c[3], c[4], bb);
             (line.into_bytes(), format!(" blobs {big} specks {small}"))
         }
         Format::Bench | Format::BenchBest => {

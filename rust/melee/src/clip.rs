@@ -27,7 +27,7 @@ fn log(m: &str) {
     eprintln!("clip: {m}");
 }
 
-const USAGE: &str = "usage: melee clip --iso DISC.iso --replay FILE.slp (--auto [--max N] [--min-score S] | --from F --to F | --last SECS) --out CLIP.mp4|DIR [--size 1920x1080] [--scale N] [--fps 60] [--codec h264|hevc|av1] [--bitrate 20M] [--msaa N] [--hash-out CSV]";
+const USAGE: &str = "usage: melee clip --iso DISC.iso --replay FILE.slp (--auto [--max N] [--min-score S] | --from F --to F | --last SECS) --out CLIP.mp4|DIR [--size 1920x1080] [--scale N] [--fps 60] [--codec h264|hevc|av1] [--bitrate 20M] [--msaa N] [--hash-out CSV] | --replay FILE.slp --moments [--moments-n N] (numbers only)";
 
 /// Exit codes: nothing clip-worthy (`--auto`), and a replay that does not play back exactly.
 pub const EXIT_NOTHING: u8 = 3;
@@ -346,7 +346,7 @@ pub fn clip(args: &[String]) -> ExitCode {
     // --verified: a batch render of a game the scan already verified (stops after its last clip)
     let scan = has("--scan");
     let verified = has("--verified");
-    let auto = has("--auto") || scan;
+    let auto = has("--auto") || scan || has("--moments");
     let from: Option<i32> = get("--from").and_then(|v| v.parse().ok());
     let to: Option<i32> = get("--to").and_then(|v| v.parse().ok());
     let last_secs: Option<f64> = get("--last").and_then(|v| v.parse().ok());
@@ -371,7 +371,7 @@ pub fn clip(args: &[String]) -> ExitCode {
     let min_score: f64 = get("--min-score").and_then(|v| v.parse().ok()).unwrap_or(100.0);
 
     // the encoder first: no point playing a replay we cannot encode
-    let ff = if scan {
+    let ff = if scan || has("--moments") {
         std::path::PathBuf::new()
     } else {
         let ff = match find_ffmpeg() {
@@ -401,6 +401,20 @@ pub fn clip(args: &[String]) -> ExitCode {
         let (pre, post) = (2 * fps as i32, (1.5 * fps as f64) as i32);
         let convs = conversions(&file);
         let n = convs.len();
+        // --moments: every conversion's numbers (no engine, no video), best first
+        if has("--moments") {
+            let mut ms: Vec<Moment> = convs.iter().cloned().map(moment).collect();
+            ms.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+            for m in ms.iter().take(get("--moments-n").and_then(|v| v.parse().ok()).unwrap_or(10)) {
+                println!("MOMENT score {:.1} {} victim p{} frames {}..{} damage {:.2} hits {} kill {} kill_pct {:?}", m.score, m.kind, m.victim + 1, m.start, m.end, m.damage, m.hits, m.kill, m.kill_pct);
+            }
+            if let Some(m) = ms.first() {
+                for p in file.post_by_port(m.victim as usize).iter().flatten().filter(|p| p.frame >= m.start - 3 && p.frame <= m.end + 3) {
+                    println!("ROW f {} pct {:.2} stocks {} action 0x{:X}", p.frame, p.percent, p.stocks, p.action);
+                }
+            }
+            return ExitCode::SUCCESS;
+        }
         let (chosen, best) = pick(convs, min_score, max, pre, post);
         if chosen.is_empty() {
             match best {

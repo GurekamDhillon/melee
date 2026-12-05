@@ -354,6 +354,8 @@ pub struct RetailPlay {
     pub lab_launch: bool,
     /// MELEE_PRESENT_DUMP's count so far.
     dumped: u64,
+    /// The game frame `MELEE_FRAME_DUMP` last wrote (a frame shown twice is dumped once).
+    last_dump_frame: Option<u32>,
     dump_buf: Vec<(std::path::PathBuf, (u32, u32, Vec<u8>))>,
     /// `--np-spectate`: the match host's spectate service (spectate.rs).
     pub spec_server: Option<crate::spectate::SpecServer>,
@@ -400,7 +402,7 @@ impl RetailPlay {
             shot_ages: if shot_ages.is_empty() { vec![90] } else { shot_ages },
             shot_pending: None, scene_tick: false, sss_hover_logged: -1, quit: false, failed: None, interp: false, skip_intro: false, audio_on: false, audio: None,
             rec: None, feed: None, net: None, sync: None, hosted: false, hosted_g: None, rollback_mode: false, detach: Default::default(), delay_line: crate::input_delay::DelayLine::new(0), hud_rates: Default::default(), arm: false, practice: None, settings: None, hud_request: None, perf: None, pacing: None, video: Vec::new(),
-            lab: None, lab_gfx: None, lab_clock: 0, lab_cmds: Vec::new(), lab_cmds_host: 0, lab_frame: None, lab_seed: 12345, lab_audio_held: false, lab_launch: false, dumped: 0, dump_buf: Vec::new(),
+            lab: None, lab_gfx: None, lab_clock: 0, lab_cmds: Vec::new(), lab_cmds_host: 0, lab_frame: None, lab_seed: 12345, lab_audio_held: false, lab_launch: false, dumped: 0, last_dump_frame: None, dump_buf: Vec::new(),
             spec_server: None, spec_client: None, ctl: None, rticks: 0, seek_base: None, seek_snaps: Vec::new(), browser: Default::default(), exit_req: None, room_report: None, boot_menu: std::env::var("MELEE_BOOT_MENU").is_ok_and(|v| v == "1"),
             envoy_fx: Default::default(),
             menu_cam: Default::default(),
@@ -522,7 +524,7 @@ impl RetailPlay {
             melee_engine::gxbridge::enable_async();
             log(&format!("GX decode on its thread{}", if melee_engine::arena::trim() { "" } else { " (rollback run: jobs wait out snapshots)" }));
             // screenshots show exactly their tick: take each frame when it is decoded
-            melee_engine::gxbridge::shim().wait_frame = self.shot_dir.is_some() && std::env::var_os("MELEE_SHOT_NOWAIT").is_none();
+            melee_engine::gxbridge::shim().wait_frame = (self.shot_dir.is_some() || frame_dump().is_some()) && std::env::var_os("MELEE_SHOT_NOWAIT").is_none();
         }
         Ok(e)
     }
@@ -1689,6 +1691,16 @@ impl RetailPlay {
         }
     }
 
+    /// `MELEE_FRAME_DUMP` in a match ([`frame_dump_present`]; frames numbered by `gm_GetFrameCount`).
+    fn emit_frame_dump(&mut self) {
+        if self.cur.1 != 2 {
+            return;
+        }
+        if let Some(p) = self.presenter.as_mut() {
+            frame_dump_present(p, melee_modes::tu_ext::gm_GetFrameCount(), &mut self.last_dump_frame);
+        }
+    }
+
     fn emit_shot(&mut self) {
         let (Some(name), Some(dir), Some(p)) = (self.shot_pending.take(), self.shot_dir.as_ref(), self.presenter.as_mut()) else { return };
         // with UI mods (or the wait screen's cover) the shot is the window as shown (window-space panels sit outside the EFB)
@@ -1845,6 +1857,7 @@ impl RetailPlay {
             }
         }
         self.emit_shot();
+        self.emit_frame_dump();
         if let Some(e) = self.presenter.as_ref().and_then(|p| p.renderer.gpu_fault()) {
             self.failed = Some(format!("GPU error, stopping: {e}"));
             self.quit = true;
@@ -2175,4 +2188,43 @@ impl Hosted {
     pub fn set_input(&mut self, frame: i32, pads: [melee_types::PADStatus; 4]) {
         self.inputs.insert(frame + melee_net::session::FIRST, pads);
     }
+}
+
+/// After a match present: write the frame if `MELEE_FRAME_DUMP` wants game frame `f` (every Nth, each frame once).
+/// The EFB at the internal resolution (640x480 times `MELEE_RENDER_SCALE`) as `<dir>/<frame>.png`; in silhouette
+/// mode the log line carries the frame's pixel census (any pixel in neither the key nor a fighter colour is a defect).
+pub fn frame_dump_present(p: &mut Presenter, f: u32, last: &mut Option<u32>) {
+    let Some((dir, every)) = frame_dump() else { return };
+    if f == 0 || f % every != 0 || *last == Some(f) {
+        return;
+    }
+    *last = Some(f);
+    let (w, h) = (p.renderer.width, p.renderer.height);
+    let mut px = p.renderer.read_color();
+    for q in px.chunks_mut(4) {
+        q[3] = 255;
+    }
+    let path = dir.join(format!("{f:05}.png"));
+    if let Err(e) = write_png(&path, w, h, &px) {
+        log(&format!("frame dump: {e}"));
+        return;
+    }
+    match melee_gx::silhouette::Silhouette::get() {
+        Some(s) => {
+            let (n, other) = s.census(&px);
+            log(&format!("frame dump: {} {w}x{h} silhouette key {} p1 {} p2 {} p3 {} p4 {} other {other}", path.display(), n[0], n[1], n[2], n[3], n[4]));
+        }
+        None => log(&format!("frame dump: {} {w}x{h}", path.display())),
+    }
+}
+
+/// `MELEE_FRAME_DUMP=<dir>` with `MELEE_FRAME_DUMP_EVERY=<n>` (default 1): the frame dump's folder and stride.
+pub fn frame_dump() -> Option<(PathBuf, u32)> {
+    static D: std::sync::OnceLock<Option<(PathBuf, u32)>> = std::sync::OnceLock::new();
+    D.get_or_init(|| {
+        let dir = std::env::var_os("MELEE_FRAME_DUMP").filter(|v| !v.is_empty())?;
+        let every = std::env::var("MELEE_FRAME_DUMP_EVERY").ok().and_then(|v| v.trim().parse::<u32>().ok()).filter(|&n| n > 0).unwrap_or(1);
+        Some((PathBuf::from(dir), every))
+    })
+    .clone()
 }

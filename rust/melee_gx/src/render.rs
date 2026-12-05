@@ -861,7 +861,8 @@ fn can_merge(p: &DrawCmd, d: &DrawCmd) -> bool {
     if p.copy.is_some() || d.copy.is_some() || p.instance_count != 1 || d.instance_count != 1 || p.info.line_mode != 0 || d.info.line_mode != 0 {
         return false;
     }
-    if p.indices.is_empty() != d.indices.is_empty() || p.fmt != d.fmt || p.current_pn_mtx != d.current_pn_mtx {
+    // (silhouette mode: never across draw classes, a fighter's draw and the world's take different colours; always 0 otherwise)
+    if p.indices.is_empty() != d.indices.is_empty() || p.fmt != d.fmt || p.current_pn_mtx != d.current_pn_mtx || p.class != d.class {
         return false;
     }
     // no merge across palettes (Aurora: a palette load dirties the immediates)
@@ -993,6 +994,8 @@ pub struct PipeFactory {
     unsaved: std::sync::atomic::AtomicUsize,
     /// Per-frame buffers handed back for the next frames (see [`Recycle`]).
     pub recycle: std::sync::Arc<Recycle>,
+    /// Silhouette mode's pipelines ([`crate::silhouette`]), by (pipeline key, draw class): never made with the mode off.
+    sil_pipelines: std::sync::Mutex<FxMap<(PipelineKey, u32), wgpu::RenderPipeline>>,
 }
 
 /// Spare per-frame buffers on their way back to the thread that fills them: the packing's vertex / array / index / draw
@@ -1248,6 +1251,70 @@ impl PipeFactory {
             write: (pc.color_update, pc.alpha_update),
             bias: (pc.polygon_offset.to_bits(), pc.polygon_offset_scale.to_bits(), pc.polygon_offset_clamp.to_bits()),
         }
+    }
+
+    /// Silhouette mode: the pipeline of `pc` drawing the flat colour of `class` (0 the world's key, n port n's),
+    /// blending off; made synchronously (an async miss would leave a fighter out of its frame).
+    pub fn get_sil(&self, pc: &crate::shader::PipelineConfig, class: u32, sil: &crate::silhouette::Silhouette) -> Result<wgpu::RenderPipeline, String> {
+        let key = (self.key(pc), class);
+        if let Some(p) = self.sil_pipelines.lock().unwrap().get(&key) {
+            return Ok(p.clone());
+        }
+        let src = crate::shader::build_shader_source(&pc.shader, u32::MAX);
+        let flat = crate::silhouette::flat_wgsl(&src, sil.color_of(class)).ok_or_else(|| "silhouette: no fragment output to replace".to_string())?;
+        let wgsl = adapt_wgsl(&flat);
+        let (pipeline, errs) = guarded(|| {
+            let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("GX silhouette shader"), source: wgpu::ShaderSource::Wgsl(wgsl.clone().into()) });
+            let cull = match pc.cull_mode {
+                GX_CULL_FRONT => Some(wgpu::Face::Front),
+                GX_CULL_BACK => Some(wgpu::Face::Back),
+                _ => None,
+            };
+            let mut write_mask = wgpu::ColorWrites::empty();
+            if pc.color_update {
+                write_mask |= wgpu::ColorWrites::ALL;
+            }
+            let bias_const = -pc.polygon_offset;
+            self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("GX silhouette pipeline"),
+                layout: Some(&self.layout),
+                vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_main"), compilation_options: Default::default(), buffers: &[] },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    strip_index_format: None,
+                    front_face: wgpu::FrontFace::Cw,
+                    cull_mode: cull,
+                    unclipped_depth: false,
+                    polygon_mode: wgpu::PolygonMode::Fill,
+                    conservative: false,
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: pc.depth_compare && pc.depth_update,
+                    depth_compare: if pc.depth_compare { compare(pc.depth_func) } else { wgpu::CompareFunction::Always },
+                    stencil: Default::default(),
+                    bias: wgpu::DepthBiasState {
+                        constant: if bias_const < 0.0 { bias_const.floor() as i32 } else { bias_const.ceil() as i32 },
+                        slope_scale: -pc.polygon_offset_scale,
+                        clamp: pc.polygon_offset_clamp,
+                    },
+                }),
+                multisample: wgpu::MultisampleState { count: self.samples, ..Default::default() },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("fs_main"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format: COLOR_FORMAT, blend: None, write_mask })],
+                }),
+                multiview: None,
+                cache: self.cache.as_ref(),
+            })
+        });
+        if let Some(e) = errs.first() {
+            return Err(format!("{e}\n--- WGSL ---\n{wgsl}"));
+        }
+        self.sil_pipelines.lock().unwrap().insert(key, pipeline.clone());
+        Ok(pipeline)
     }
 
     /// The pipeline of `pc` (created and cached on a miss; Err: the WGSL failed validation, with the source).
@@ -1684,7 +1751,8 @@ impl Renderer {
         // not the adapter's: an adapter-reported 8x then fails texture creation, "Sample count 8 is not supported").
         // low-spec: MSAA stays off unless the player asked for it (MELEE_MSAA_EXPLICIT, set by the double-click start when
         // MELEE_MSAA / settings.txt named a count)
-        let want = if lowspec && std::env::var_os("MELEE_MSAA_EXPLICIT").is_none() { 1 } else { Self::env_msaa() };
+        // silhouette mode: no MSAA (a resolved edge pixel would be a blend of the key and a fighter colour)
+        let want = if crate::silhouette::Silhouette::on() || (lowspec && std::env::var_os("MELEE_MSAA_EXPLICIT").is_none()) { 1 } else { Self::env_msaa() };
         let mask = supported_msaa_mask(&adapter, device.features());
         SUPPORTED_MSAA.store(mask, std::sync::atomic::Ordering::Relaxed);
         let samples = clamp_msaa(want, mask);
@@ -1760,7 +1828,7 @@ impl Renderer {
         let empty_view = empty.create_view(&Default::default());
         let empty_sampler = device.create_sampler(&wgpu::SamplerDescriptor::default());
         let (cache, cache_path) = warmlist::open_driver_cache(&device, &adapter_info);
-        let pipes = std::sync::Arc::new(PipeFactory { device: device.clone(), layout: layout.clone(), samples, pipelines: Default::default(), wgsl_hashes: Default::default(), asyncq: Default::default(), pending: Default::default(), cache, cache_path, unsaved: Default::default(), recycle: Default::default() });
+        let pipes = std::sync::Arc::new(PipeFactory { device: device.clone(), layout: layout.clone(), samples, pipelines: Default::default(), wgsl_hashes: Default::default(), asyncq: Default::default(), pending: Default::default(), cache, cache_path, unsaved: Default::default(), recycle: Default::default(), sil_pipelines: Default::default() });
         // compile every pipeline earlier runs needed, off the frame path, while the game boots
         pipes.start_warm();
         let mut r = Self {
@@ -2543,6 +2611,19 @@ impl Renderer {
             let tq = profiling.then(std::time::Instant::now);
             let p = if d.config.cull_mode == GX_CULL_ALL {
                 None
+            } else if let Some(sil) = crate::silhouette::Silhouette::get() {
+                // silhouette mode: the flat pipeline of the draw's class, or nothing (a translucent world draw)
+                if crate::silhouette::Silhouette::keeps(d.class, &d.config) {
+                    match self.pipes.get_sil(&d.config, d.class, sil) {
+                        Ok(p) => Some(p),
+                        Err(e) => {
+                            self.shader_errors.push(e);
+                            None
+                        }
+                    }
+                } else {
+                    None
+                }
             } else {
                 // the few configs a frame alternates between, newest first: same Arc, else equal (cheap fields first)
                 let hit = last_pipe.iter().position(|(cfg, _)| std::sync::Arc::ptr_eq(cfg, &d.config)).or_else(|| last_pipe.iter().position(|(cfg, _)| same_config(cfg, &d.config)));
@@ -2775,8 +2856,14 @@ impl Renderer {
         let fc = &self.frames[slot];
         let dims = (self.width, self.height, self.width as f32 / self.base.0 as f32, self.height as f32 / self.base.1 as f32);
         // One EFB pass per run of draws between EFB copies; a copy with `clear` starts the next pass cleared.
+        let sil = crate::silhouette::Silhouette::get();
+        // silhouette mode: every clear is the key colour (the world behind everything)
+        let clear_rgba = |cc: [f32; 4]| match sil {
+            Some(s) => wgpu::Color { r: s.key[0] as f64 / 255.0, g: s.key[1] as f64 / 255.0, b: s.key[2] as f64 / 255.0, a: 1.0 },
+            None => wgpu::Color { r: cc[0] as f64, g: cc[1] as f64, b: cc[2] as f64, a: cc[3] as f64 },
+        };
         let cc = state.clear_color;
-        let mut clear = Some((wgpu::Color { r: cc[0] as f64, g: cc[1] as f64, b: cc[2] as f64, a: cc[3] as f64 }, state.clear_depth_value()));
+        let mut clear = Some((clear_rgba(cc), state.clear_depth_value()));
         let mut start = 0;
         loop {
             let end = draws[start..].iter().position(|d| d.copy.is_some()).map_or(draws.len(), |k| start + k);
@@ -2875,13 +2962,12 @@ impl Renderer {
                 pass.draw(0..3, 0..1);
             }
             if c.clear {
-                let cc = c.clear_color;
-                clear = Some((wgpu::Color { r: cc[0] as f64, g: cc[1] as f64, b: cc[2] as f64, a: cc[3] as f64 }, c.clear_depth));
+                clear = Some((clear_rgba(c.clear_color), c.clear_depth));
             }
             start = end + 1;
         }
         self.queue.submit([enc.finish()]);
-        if self.fx.is_some() {
+        if self.fx.is_some() && sil.is_none() {
             self.fx_world();
         }
         self.dump_copies();

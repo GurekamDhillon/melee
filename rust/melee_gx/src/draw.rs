@@ -46,6 +46,8 @@ pub struct DrawCmd {
     /// Render-only pose tags of the position matrix slots and the camera (see `GxState::pose_tags`).
     pub pose: [u32; 10],
     pub cam: u32,
+    /// Render-only draw class (silhouette mode): 0 the world, n a fighter of port n (`GxState::draw_class`).
+    pub class: u32,
 }
 
 /// One GXCopyTex: the EFB rectangle `src` (x, y, w, h in EFB pixels) to a `dst_w` x `dst_h` texture of copy format
@@ -90,6 +92,7 @@ impl DrawCmd {
             palette: None,
             pose: [0; 10],
             cam: 0,
+            class: 0,
         }
     }
 }
@@ -292,5 +295,6 @@ pub fn build_draw(
         palette,
         pose: st.pose_tags,
         cam: st.pose_cam,
+        class: st.draw_class,
     })
 }

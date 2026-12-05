@@ -1840,6 +1840,11 @@ impl Gx {
         self.write_aurora(0x2001);
         self.w32(id);
     }
+    /// Render-only (silhouette mode): the draw class of the draws from here on (0 the world, n a fighter of port n).
+    pub fn draw_class(&mut self, class: u32) {
+        self.write_aurora(0x2002);
+        self.w32(class);
+    }
     /// `GXAuroraEndPalette` (GX_AURORA_END_PALETTE).
     pub fn end_palette(&mut self) {
         self.write_aurora(0x0045);

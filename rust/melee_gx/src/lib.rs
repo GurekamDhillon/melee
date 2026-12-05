@@ -27,6 +27,7 @@ pub mod render;
 pub mod resources;
 pub mod shader;
 pub mod shim;
+pub mod silhouette;
 pub mod state;
 pub mod tex_override;
 pub mod texture;

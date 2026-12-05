@@ -69,6 +69,8 @@ pub(crate) fn replay_frame() {
 struct SlpPlay {
     e: melee_engine::Engine,
     presenter: Option<Presenter>,
+    /// The game frame `MELEE_FRAME_DUMP` last wrote.
+    last_dump_frame: Option<u32>,
     frame: Option<Vec<melee_gx::draw::DrawCmd>>,
     packed: Option<melee_gx::render::Packed>,
     audio: Option<crate::audio::Audio>,
@@ -291,7 +293,12 @@ impl Game for SlpPlay {
         p.set_content_aspect(melee_engine::view::aspect());
         let pose = if frame.is_some() { melee_engine::gxbridge::shim().gx.pose.take() } else { None };
         p.set_match_scene(true);
+        let fresh = frame.is_some();
         p.present_posed(&melee_engine::gxbridge::shim().gx.state, frame, pose, packed, self.interp.then_some(alpha));
+        // MELEE_FRAME_DUMP (retail_flow::frame_dump_present): the replay's frames by game frame, once each
+        if fresh {
+            crate::retail_flow::frame_dump_present(p, melee_modes::tu_ext::gm_GetFrameCount(), &mut self.last_dump_frame);
+        }
         if let Some(e) = p.renderer.gpu_fault() {
             self.failed = Some(format!("GPU error, stopping: {e}"));
             self.quit = true;
@@ -426,6 +433,7 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
     let game = SlpPlay {
         e,
         presenter: None,
+        last_dump_frame: None,
         frame: None,
         packed: None,
         audio,

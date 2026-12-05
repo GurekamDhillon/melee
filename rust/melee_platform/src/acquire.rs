@@ -1,4 +1,5 @@
-//! Swapchain acquires on a helper thread, so a stalled swapchain never holds the main thread (the tick and netplay).
+//! Swapchain acquires and presents on a helper thread, so a stalled swapchain never holds the main thread (the tick
+//! and netplay).
 //!
 //! wgpu 27 waits up to 1 s in `Surface::get_current_texture` (wgpu-core `FRAME_TIMEOUT_MS`, not configurable). On the
 //! owner's Hyprland laptop (Dec 5 ladder run) every acquire timed out after ~1.05 s once the iGPU hung: the main loop ran
@@ -11,6 +12,13 @@
 //! lock for the whole acquire (`Surface::get_current_texture`) and `Queue::submit` takes that lock, so a submit made
 //! while an acquire is out waits for it (a first version acquired ahead on this thread and moved the stall into the
 //! draw: p99 90 ms in a hidden Hyprland pair). The caller submits nothing while [`Acquirer::out`].
+//!
+//! The present goes to the same thread ([`Acquirer::present`]): wgpu-core 27 holds the device's snatch lock (write)
+//! across `vkQueuePresentKHR` (`Surface::present`), and NVIDIA's X11 path (XWayland) blocks there ~1 s per present
+//! once the window is not shown (present-check, Dec 5: 6-7 ticks/s with every acquire on time). A present that is
+//! out counts like an acquire that is out: the caller does no GPU work, and presents skip once it passes [`STALL`].
+//! The next acquire is only asked for by [`Acquirer::take`]: one asked for right after the present would be out
+//! between presents, when the caller renders the EFB copies of frames it never shows.
 //!
 //! Generic over the acquire itself (`T` is the image) so the scheduling is tested without a GPU.
 use std::sync::mpsc;
@@ -35,21 +43,38 @@ pub struct Acquired<T> {
     pub issue: Option<String>,
 }
 
+/// A job for the thread: present this image, or acquire the next.
+enum Job<T> {
+    Present(T),
+    Acquire,
+}
+
+/// The thread's answer to a [`Job`].
+enum Answer<T> {
+    Presented(Duration),
+    Acquired(Acquired<T>),
+}
+
 /// What [`Acquirer::take`] found.
 pub enum Take<T> {
     /// An image to present (the acquire's issue, if it was slow, and how long the acquire took).
     Image(T, Option<String>, Duration),
     /// The acquire answered without an image (its issue, how long it took): the frame is skipped.
     Failed(String, Duration),
-    /// No answer within this present's wait (`stalled`: out longer than [`STALL`]): the frame is skipped.
+    /// No answer within this present's wait (`stalled`: the acquire, or the last present, out longer than [`STALL`]):
+    /// the frame is skipped.
     Pending { out_for: Duration, stalled: bool },
 }
 
 pub struct Acquirer<T: Send + 'static> {
-    req: Option<mpsc::Sender<()>>,
-    got: mpsc::Receiver<Acquired<T>>,
-    /// When the request now out was sent (None: none out).
+    req: Option<mpsc::Sender<Job<T>>>,
+    got: mpsc::Receiver<Answer<T>>,
+    /// When the job now out was sent (None: none out).
     out_since: Option<Instant>,
+    /// The job out is a present (not an acquire).
+    out_present: bool,
+    /// The last present that took [`STALL`] or longer, until [`Acquirer::take_slow_present`].
+    slow_present: Option<Duration>,
     /// Longest wait of one present for an acquire under [`STALL`].
     pub wait: Duration,
     /// Presents skipped because the acquire had not answered, and the stalls (acquires out past [`STALL`]).
@@ -68,15 +93,24 @@ impl<T: Send + 'static> Drop for Acquirer<T> {
 }
 
 impl<T: Send + 'static> Acquirer<T> {
-    /// A helper thread that runs `acquire` once per request.
-    pub fn new(mut acquire: impl FnMut() -> Acquired<T> + Send + 'static) -> Self {
-        let (req, rx) = mpsc::channel::<()>();
+    /// A helper thread that runs `acquire` once per [`Acquirer::take`] that has none out, and `present` once per
+    /// [`Acquirer::present`].
+    pub fn new(mut acquire: impl FnMut() -> Acquired<T> + Send + 'static, mut present: impl FnMut(T) + Send + 'static) -> Self {
+        let (req, rx) = mpsc::channel::<Job<T>>();
         let (tx, got) = mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("swapchain acquire".into())
             .spawn(move || {
-                while rx.recv().is_ok() {
-                    if let Err(e) = tx.send(acquire()) {
+                while let Ok(job) = rx.recv() {
+                    let answer = match job {
+                        Job::Present(img) => {
+                            let t = Instant::now();
+                            present(img);
+                            Answer::Presented(t.elapsed())
+                        }
+                        Job::Acquire => Answer::Acquired(acquire()),
+                    };
+                    if let Err(e) = tx.send(answer) {
                         // the presenter is gone: never drop the image here (discarding it on a lost device is a
                         // wgpu fatal error, and a panic aborts the process)
                         std::mem::forget(e.0);
@@ -86,59 +120,105 @@ impl<T: Send + 'static> Acquirer<T> {
             })
             .expect("spawn the swapchain acquire thread");
         let wait = std::env::var("MELEE_ACQUIRE_WAIT_MS").ok().and_then(|v| v.parse::<u64>().ok()).map_or(WAIT, Duration::from_millis);
-        Self { req: Some(req), got, out_since: None, wait, pending_skips: 0, stalls: 0, stalled: false, abandoned: false, thread: Some(thread) }
+        Self { req: Some(req), got, out_since: None, out_present: false, slow_present: None, wait, pending_skips: 0, stalls: 0, stalled: false, abandoned: false, thread: Some(thread) }
     }
 
-    /// An acquire is running (asked for, its answer not taken): the device's fence lock is held, don't submit.
-    pub fn out(&self) -> bool {
+    /// An acquire or a present is running (sent, its answer not taken): it holds wgpu's device locks, don't submit.
+    /// A present that has finished is taken here.
+    pub fn out(&mut self) -> bool {
+        // an acquire's answer is left for `take`
+        if self.out_present {
+            if let Ok(Answer::Presented(took)) = self.got.try_recv() {
+                self.presented(took);
+            }
+        }
         self.out_since.is_some()
     }
 
-    /// Ask for the next image, unless a request is already out.
+    /// Ask for the next image, unless a job is already out.
     pub fn request(&mut self) {
+        self.send(Job::Acquire, false);
+    }
+
+    /// Present `img` (an image [`Acquirer::take`] gave) on the thread. The caller has taken every answer: no job is
+    /// out after a `take` that returned an image.
+    pub fn present(&mut self, img: T) {
+        debug_assert!(self.out_since.is_none());
+        self.send(Job::Present(img), true);
+    }
+
+    /// How long the last slow present took (once).
+    pub fn take_slow_present(&mut self) -> Option<Duration> {
+        self.slow_present.take()
+    }
+
+    fn send(&mut self, job: Job<T>, present: bool) {
         if self.out_since.is_some() {
             return;
         }
         if let Some(r) = &self.req {
-            if r.send(()).is_ok() {
-                self.out_since = Some(Instant::now());
+            match r.send(job) {
+                Ok(()) => {
+                    self.out_since = Some(Instant::now());
+                    self.out_present = present;
+                }
+                Err(e) => std::mem::forget(e.0),
             }
         }
     }
 
-    /// The image for this present: the answer if it is in, else a wait of at most [`Acquirer::wait`] (never past
-    /// [`STALL`] since the request; [`STALLED_POLL`] once past it). Sends the request first if none is out.
+    fn presented(&mut self, took: Duration) {
+        self.out_since = None;
+        self.stalled = false;
+        if took >= STALL {
+            self.slow_present = Some(took);
+        }
+    }
+
+
+    /// The image for this present: the answer if it is in, else a wait of at most [`Acquirer::wait`] in all (never
+    /// past [`STALL`] since the job now out was sent; [`STALLED_POLL`] once past it). Sends the request first if none
+    /// is out; a present still out is waited for first, then the acquire is asked for in the same wait.
     pub fn take(&mut self) -> Take<T> {
-        self.request();
-        let Some(since) = self.out_since else {
-            return Take::Failed("the acquire thread is gone".into(), Duration::ZERO);
-        };
-        let out_for = since.elapsed();
-        let wait = if out_for >= STALL { STALLED_POLL } else { self.wait.min(STALL - out_for) };
-        match self.got.recv_timeout(wait) {
-            Ok(a) => {
-                self.out_since = None;
-                self.stalled = false;
-                match a.image {
-                    Some(img) => Take::Image(img, a.issue, a.took),
-                    None => Take::Failed(a.issue.unwrap_or_else(|| "no image".into()), a.took),
+        let start = Instant::now();
+        loop {
+            self.request();
+            let Some(since) = self.out_since else {
+                return Take::Failed("the acquire thread is gone".into(), Duration::ZERO);
+            };
+            let out_for = since.elapsed();
+            let wait = if out_for >= STALL { STALLED_POLL } else { self.wait.saturating_sub(start.elapsed()).min(STALL - out_for) };
+            match self.got.recv_timeout(wait) {
+                Ok(Answer::Presented(took)) => {
+                    self.presented(took);
+                    continue;
+                }
+                Ok(Answer::Acquired(a)) => return self.answered(a),
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    let out_for = since.elapsed();
+                    let stalled = out_for >= STALL;
+                    if stalled && !self.stalled {
+                        self.stalls += 1;
+                    }
+                    self.stalled = stalled;
+                    self.pending_skips += 1;
+                    return Take::Pending { out_for, stalled };
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    self.out_since = None;
+                    self.req = None;
+                    return Take::Failed("the acquire thread is gone".into(), Duration::ZERO);
                 }
             }
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                let out_for = since.elapsed();
-                let stalled = out_for >= STALL;
-                if stalled && !self.stalled {
-                    self.stalls += 1;
-                }
-                self.stalled = stalled;
-                self.pending_skips += 1;
-                Take::Pending { out_for, stalled }
-            }
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                self.out_since = None;
-                self.req = None;
-                Take::Failed("the acquire thread is gone".into(), Duration::ZERO)
-            }
+        }
+    }
+
+    fn answered(&mut self, a: Acquired<T>) -> Take<T> {
+        self.out_since = None;
+        self.stalled = false;
+        match a.image {
+            Some(img) => Take::Image(img, a.issue, a.took),
+            None => Take::Failed(a.issue.unwrap_or_else(|| "no image".into()), a.took),
         }
     }
 
@@ -153,8 +233,10 @@ impl<T: Send + 'static> Acquirer<T> {
         // the answers still in, before the caller releases the surface (wgpu-hal panics on a surface destroyed while
         // one of its images is out); after a lost device they are forgotten instead (a discard is fatal there)
         while let Ok(a) = self.got.try_recv() {
-            if self.abandoned {
-                std::mem::forget(a.image);
+            if let Answer::Acquired(a) = a {
+                if self.abandoned {
+                    std::mem::forget(a.image);
+                }
             }
         }
         self.out_since = None;
@@ -167,7 +249,9 @@ impl<T: Send + 'static> Acquirer<T> {
         self.req = None;
         self.out_since = None;
         while let Ok(a) = self.got.try_recv() {
-            std::mem::forget(a.image);
+            if let Answer::Acquired(a) = a {
+                std::mem::forget(a.image);
+            }
         }
     }
 }
@@ -196,7 +280,7 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(2));
                 Acquired { image: Some(()), took: t.elapsed(), issue: None }
             }
-        });
+        }, |()| {});
         let tick = Duration::from_micros(16_667);
         let t0 = Instant::now();
         let (mut ticks, mut sent, mut worst) = (0u32, 0u32, Duration::ZERO);
@@ -227,12 +311,51 @@ mod tests {
         assert!(presented[0] >= 27 && presented[2] >= 17, "presents before / during / after: {presented:?}");
     }
 
+    /// The same loop against a present that blocks 1 s while `stalled` (NVIDIA on XWayland with the window not shown,
+    /// Dec 5 present-check): the ticks stay on time, frames skip while the present is out, and the slow present is
+    /// reported.
+    #[test]
+    fn a_blocking_present_never_holds_ticks() {
+        let stalled = Arc::new(AtomicBool::new(false));
+        let s = stalled.clone();
+        let mut acq = Acquirer::new(
+            || Acquired { image: Some(()), took: Duration::ZERO, issue: None },
+            move |()| {
+                if s.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(1000));
+                }
+            },
+        );
+        let tick = Duration::from_micros(16_667);
+        let t0 = Instant::now();
+        let (mut worst, mut presented, mut slow) = (Duration::ZERO, [0u32; 2], 0);
+        for i in 0..180u32 {
+            stalled.store((30..90).contains(&i), Ordering::Relaxed);
+            if let Some(d) = (t0 + tick * i).checked_duration_since(Instant::now()) {
+                std::thread::sleep(d);
+            }
+            let start = Instant::now();
+            assert!(!acq.out() || i >= 30, "a healthy present was still out at the next frame");
+            if let Take::Image((), ..) = acq.take() {
+                acq.present(());
+                presented[usize::from(i >= 30)] += 1;
+            }
+            slow += acq.take_slow_present().is_some() as u32;
+            worst = worst.max(start.elapsed());
+        }
+        let secs = t0.elapsed().as_secs_f64();
+        assert!(secs < 3.3, "180 ticks took {secs:.2} s (the present held the loop)");
+        assert!(worst < Duration::from_millis(16), "a frame took {worst:?}");
+        assert!(acq.stalls >= 1 && slow >= 1, "stalls {}, slow presents {slow}", acq.stalls);
+        assert!(presented[0] == 30, "presents before the stall: {presented:?}");
+    }
+
     #[test]
     fn a_healthy_acquire_is_waited_for_like_vsync() {
         let mut acq = Acquirer::new(|| {
             std::thread::sleep(Duration::from_millis(10));
             Acquired { image: Some(7u8), took: Duration::from_millis(10), issue: None }
-        });
+        }, |_| {});
         for _ in 0..5 {
             assert!(matches!(acq.take(), Take::Image(7, None, _)));
             assert!(!acq.out());
@@ -256,7 +379,7 @@ mod tests {
         let mut acq = Acquirer::new(move || {
             std::thread::sleep(Duration::from_millis(40));
             Acquired { image: Some(Img(d.clone())), took: Duration::from_millis(40), issue: None }
-        });
+        }, drop);
         acq.request();
         acq.shutdown();
         assert_eq!(dropped.load(Ordering::SeqCst), 1);

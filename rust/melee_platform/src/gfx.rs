@@ -23,7 +23,16 @@ fn acquirer(surface: Arc<wgpu::Surface<'static>>, device: wgpu::Device, config: 
     if let Some((n, ms)) = stall {
         crate::plog!("gw: video: MELEE_TEST_ACQUIRE_STALL: acquires from #{n} on wait {} ms and time out", ms.as_millis());
     }
-    let mut count = 0u64;
+    // MELEE_TEST_PRESENT_STALL=N:MS (tests only): from the Nth present on, every present blocks MS first, as NVIDIA's
+    // X11 path does with the window not shown (Dec 5 present-check: ~970 ms each)
+    let pstall = std::env::var("MELEE_TEST_PRESENT_STALL").ok().and_then(|v| {
+        let (n, ms) = v.split_once(':')?;
+        Some((n.trim().parse::<u64>().ok()?, std::time::Duration::from_millis(ms.trim().parse().ok()?)))
+    });
+    if let Some((n, ms)) = pstall {
+        crate::plog!("gw: video: MELEE_TEST_PRESENT_STALL: presents from #{n} on block {} ms", ms.as_millis());
+    }
+    let (mut count, mut presents) = (0u64, 0u64);
     crate::acquire::Acquirer::new(move || {
         let ta = std::time::Instant::now();
         count += 1;
@@ -45,6 +54,12 @@ fn acquirer(surface: Arc<wgpu::Surface<'static>>, device: wgpu::Device, config: 
         let took = ta.elapsed();
         let issue = issue.or_else(|| (took >= std::time::Duration::from_millis(50)).then(|| "slow".to_string()));
         Acquired { image, took, issue }
+    }, move |t: wgpu::SurfaceTexture| {
+        presents += 1;
+        if let Some((_, ms)) = pstall.filter(|s| presents >= s.0) {
+            std::thread::sleep(ms);
+        }
+        t.present();
     })
 }
 
@@ -548,7 +563,7 @@ impl Presenter {
             return;
         }
         if self.acq.out() {
-            return; // an acquire holds wgpu's fence lock: a submit now would wait for it (copies of a stalled frame are lost)
+            return; // an acquire or present holds wgpu's device locks: a submit now would wait for it (copies of a stalled frame are lost)
         }
         if let Some(p) = packed {
             self.renderer.set_packed(p);
@@ -632,6 +647,9 @@ impl Presenter {
         let _za = melee_core::tracy::zone("acquire (get_current_texture)");
         let prof = melee_core::frameprof::on().then(std::time::Instant::now);
         let got = self.acq.take();
+        if let Some(took) = self.acq.take_slow_present() {
+            self.note_acquire("present slow", took, "ticks kept running");
+        }
         if let Some(t) = prof {
             melee_core::frameprof::add(melee_core::frameprof::C::AcquireNs, t.elapsed().as_nanos() as u64);
         }
@@ -679,7 +697,10 @@ impl Presenter {
             self.acq.abandon();
             return;
         }
-        tex.present();
+        drop(view);
+        // on the helper thread: wgpu holds the device's snatch lock across vkQueuePresentKHR, which blocks ~1 s per
+        // present on NVIDIA's X11 path with the window not shown (acquire.rs)
+        self.acq.present(tex);
         self.presented += 1;
         if let Some(t) = acquired {
             melee_core::frameprof::add(melee_core::frameprof::C::PresentNs, t.elapsed().as_nanos() as u64);
@@ -699,7 +720,8 @@ impl Presenter {
     /// An acquire that failed or blocked: logged (the first 40, then every 600th) and kept for the present-gap log.
     fn note_acquire(&mut self, what: &str, took: std::time::Duration, outcome: &str) {
         self.acquire_issues += 1;
-        self.last_acquire = format!("acquire {what} after {:.1} ms ({outcome})", took.as_secs_f64() * 1e3);
+        let what = if what.starts_with("present") { what.to_string() } else { format!("acquire {what}") };
+        self.last_acquire = format!("{what} after {:.1} ms ({outcome})", took.as_secs_f64() * 1e3);
         if self.acquire_issues <= 40 || self.acquire_issues % 600 == 0 {
             crate::plog!("gw: video: {} [{} so far]", self.last_acquire, self.acquire_issues);
         }

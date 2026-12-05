@@ -10,7 +10,15 @@
 //! asked for, naming this client: `GDMelee/<version> (GD's Melee Rust port; +https://github.com/GurekamDhillon/melee)`.
 //! Timeouts (resolve 10 s, connect 10 s, send 20 s, receive 30 s) are the C client's: offline, a request fails in
 //! seconds and the worker backs off; the game thread never waits on any of it.
+//!
+//! Every answer is read under its use case's `melee_core::inlimits::HttpCaps` (hardening): a declared Content-Length
+//! over the body cap is refused before the body, a body without one (or chunked) is stopped at the cap, and the whole
+//! request has a deadline, checked after every read, so a server that drips a byte every few seconds cannot hold a
+//! worker past it. Linux / macOS: curl's own `--max-filesize` / `--max-time` plus this process reading curl's output
+//! through a pipe under the same caps (curl is stopped at the cap or the deadline); Windows: WinHTTP's per-call
+//! timeouts plus the same checks in the read loop.
 
+use melee_core::inlimits::HttpCaps;
 use std::sync::OnceLock;
 
 pub struct Resp {
@@ -61,10 +69,11 @@ pub fn host_ok(host: &str, secure: bool) -> bool {
     OVERRIDE_HOST.get().is_some_and(|o| o == host)
 }
 
-/// GET `url`, at most `max` bytes of body. `progress(got, expected or 0)` after every read; true abandons it.
-pub fn get(url: &str, max: usize, progress: &mut dyn FnMut(usize, usize) -> bool) -> Resp {
+/// GET `url` under `caps` (`melee_core::inlimits::HTTP_NUCLEUS_*`). `progress(got, expected or 0)` after every
+/// read; true abandons it.
+pub fn get(url: &str, caps: &HttpCaps, progress: &mut dyn FnMut(usize, usize) -> bool) -> Resp {
     match split(url) {
-        Some((h, s)) if host_ok(&h, s) => imp::get(url, max, progress, &host_ok),
+        Some((h, s)) if host_ok(&h, s) => imp::get(url, caps, progress, &host_ok),
         _ => Resp::fail("address not allowed"),
     }
 }
@@ -72,13 +81,13 @@ pub fn get(url: &str, max: usize, progress: &mut dyn FnMut(usize, usize) -> bool
 /// Slippi's public system files (slippi_menus.rs): only `raw.githubusercontent.com` over https, only under
 /// `project-slippi/Ishiiruka/`. In-process on Windows (WinHTTP), so it works in the YouGame sandbox (no child
 /// processes there). The caller checks the sha256.
-pub fn get_slippi_sys(url: &str, max: usize) -> Result<Vec<u8>, String> {
+pub fn get_slippi_sys(url: &str, caps: &HttpCaps) -> Result<Vec<u8>, String> {
     const ALLOWED: &str = "https://raw.githubusercontent.com/project-slippi/Ishiiruka/";
     if !url.starts_with(ALLOWED) || url.contains(['\'', '"', ' ', '\n', '?', '#']) {
         return Err("address not allowed".into());
     }
     let ok = |h: &str, s: bool| s && h == "raw.githubusercontent.com";
-    let r = imp::get(url, max, &mut |_, _| false, &ok);
+    let r = imp::get(url, caps, &mut |_, _| false, &ok);
     match r.status {
         200 => Ok(r.body),
         0 => Err(format!("download failed ({})", r.err)),
@@ -137,7 +146,9 @@ mod imp {
         (unsafe { WinHttpQueryHeaders(req, q | QUERY_FLAG_NUMBER, std::ptr::null(), &mut v as *mut u32 as *mut c_void, &mut sz, std::ptr::null_mut()) } != 0).then_some(v)
     }
 
-    pub fn get(url: &str, max: usize, progress: &mut dyn FnMut(usize, usize) -> bool, ok: &dyn Fn(&str, bool) -> bool) -> Resp {
+    pub fn get(url: &str, caps: &super::HttpCaps, progress: &mut dyn FnMut(usize, usize) -> bool, ok: &dyn Fn(&str, bool) -> bool) -> Resp {
+        let (max, start) = (caps.max_body, std::time::Instant::now());
+        let late = || start.elapsed() > caps.deadline;
         let secure = url.starts_with("https://");
         let rest = &url[if secure { 8 } else { 7 }..];
         let hend = rest.find(['/', '?']).unwrap_or(rest.len());
@@ -159,7 +170,9 @@ mod imp {
             if hs.0[0].is_null() {
                 return Resp::fail(format!("cannot start WinHTTP ({})", GetLastError()));
             }
-            WinHttpSetTimeouts(hs.0[0], 10000, 10000, 20000, 30000);
+            // no single wait past the deadline either
+            let ms = |c: i32| c.min(caps.deadline.as_millis().min(i32::MAX as u128) as i32).max(1);
+            WinHttpSetTimeouts(hs.0[0], ms(10000), ms(10000), ms(20000), ms(30000));
             let dec: u32 = 3; // WINHTTP_DECOMPRESSION_FLAG_ALL
             WinHttpSetOption(hs.0[0], OPTION_DECOMPRESSION, &dec as *const u32 as *const c_void, 4);
             hs.0[1] = WinHttpConnect(hs.0[0], w(host).as_ptr(), port, 0);
@@ -186,23 +199,35 @@ mod imp {
             let Some(status) = num(req, QUERY_STATUS_CODE) else { return Resp::fail("no status") };
             let retry_after = num(req, QUERY_RETRY_AFTER).unwrap_or(0);
             let expect = num(req, QUERY_CONTENT_LENGTH).unwrap_or(0) as usize;
+            // a declared length over the cap: refused before any of the body is read
+            if expect > max {
+                return Resp::fail(format!("answer is larger than allowed ({expect} bytes declared)"));
+            }
             let mut body: Vec<u8> = Vec::new();
             let mut buf = vec![0u8; 65536];
             loop {
+                if late() {
+                    return Resp::fail("the answer took too long");
+                }
                 let mut got = 0u32;
-                if WinHttpReadData(req, buf.as_mut_ptr() as *mut c_void, buf.len() as u32, &mut got) == 0 {
-                    return Resp::fail(format!("connection lost ({})", GetLastError()));
+                // never more than one byte past the cap
+                let room = (max + 1 - body.len().min(max)).min(buf.len()) as u32;
+                if WinHttpReadData(req, buf.as_mut_ptr() as *mut c_void, room, &mut got) == 0 {
+                    return Resp::fail(if late() { "the answer took too long".to_string() } else { format!("connection lost ({})", GetLastError()) });
                 }
                 if got == 0 {
                     break;
                 }
                 body.extend_from_slice(&buf[..got as usize]);
-                if progress(body.len(), expect) {
-                    return Resp::fail("stopped");
-                }
                 if body.len() > max {
                     return Resp::fail("answer is larger than allowed");
                 }
+                if progress(body.len(), expect) {
+                    return Resp::fail("stopped");
+                }
+            }
+            if late() {
+                return Resp::fail("the answer took too long");
             }
             Resp { status, body, retry_after, err: String::new() }
         }
@@ -211,37 +236,168 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
-    use super::Resp;
-    /// The system curl (no progress: curl runs to the end).
-    pub fn get(url: &str, max: usize, _progress: &mut dyn FnMut(usize, usize) -> bool, ok: &dyn Fn(&str, bool) -> bool) -> Resp {
+    use super::{HttpCaps, Resp};
+    use std::io::Read;
+    use std::time::Instant;
+
+    /// The system curl. Its body comes through a pipe, read here under `caps`: curl refuses a declared length over the
+    /// cap (`--max-filesize`, before the body) and stops at the deadline (`--max-time`); this side stops curl at one
+    /// byte past the cap whatever curl does (a body without a length) and at the deadline (checked after every read).
+    pub fn get(url: &str, caps: &HttpCaps, progress: &mut dyn FnMut(usize, usize) -> bool, ok: &dyn Fn(&str, bool) -> bool) -> Resp {
         if url.contains(['\'', '\n']) {
             return Resp::fail("address not allowed");
         }
+        let start = Instant::now();
+        let max = caps.max_body;
         let dir = std::env::temp_dir();
-        let id = std::process::id();
-        let (body, hdr) = (dir.join(format!("gd-nucleus-{id}.body")), dir.join(format!("gd-nucleus-{id}.hdr")));
-        let out = std::process::Command::new("curl")
-            .args(["-sS", "-L", "--max-time", "120", "--connect-timeout", "10", "--max-filesize", &max.to_string(), "--proto", "=https,http", "--proto-redir", "=https", "-A", super::user_agent(), "-D"])
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let hdr = dir.join(format!("gd-nucleus-{}-{}.hdr", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        let secs = format!("{:.3}", caps.deadline.as_secs_f64().max(0.001));
+        let child = std::process::Command::new("curl")
+            .args(["-sS", "-N", "-L", "--max-redirs", "5", "--max-time", &secs, "--connect-timeout", "10", "--max-filesize", &max.to_string(), "--proto", "=https,http", "--proto-redir", "=https", "-A", super::user_agent(), "-D"])
             .arg(&hdr)
-            .arg("-o")
-            .arg(&body)
-            .args(["-w", "%{http_code} %{url_effective}", url])
-            .output();
-        let Ok(out) = out else { return Resp::fail("curl is not available") };
-        let w = String::from_utf8_lossy(&out.stdout).to_string();
+            .args(["-o", "-", "-w", "%{stderr}\ngd-nucleus %{http_code} %{url_effective}\n", url])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn();
+        let Ok(mut child) = child else { return Resp::fail("curl is not available") };
+        let mut out = child.stdout.take().expect("piped");
+        let mut body: Vec<u8> = Vec::new();
+        let mut buf = vec![0u8; 64 << 10];
+        let mut stop: Option<String> = None;
+        loop {
+            if start.elapsed() > caps.deadline {
+                stop = Some("the answer took too long".into());
+                break;
+            }
+            let room = (max + 1 - body.len().min(max)).min(buf.len());
+            match out.read(&mut buf[..room]) {
+                Ok(0) => break,
+                Ok(n) => body.extend_from_slice(&buf[..n]),
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => {
+                    stop = Some(format!("reading curl: {e}"));
+                    break;
+                }
+            }
+            if body.len() > max {
+                stop = Some("answer is larger than allowed".into());
+                break;
+            }
+            if progress(body.len(), 0) {
+                stop = Some("stopped".into());
+                break;
+            }
+            if start.elapsed() > caps.deadline {
+                stop = Some("the answer took too long".into());
+                break;
+            }
+        }
+        if stop.is_some() {
+            let _ = child.kill();
+        }
+        drop(out);
+        let mut err = String::new();
+        if let Some(mut e) = child.stderr.take() {
+            // curl's own messages and the -w line: small, but capped all the same
+            let _ = (&mut e).take(64 << 10).read_to_string(&mut err);
+        }
+        let status = child.wait();
+        let head = melee_core::inlimits::read_capped(&hdr, 4 * caps.max_head).ok();
+        let _ = std::fs::remove_file(&hdr);
+        if let Some(why) = stop {
+            return Resp::fail(why);
+        }
+        let w = err.lines().rev().find_map(|l| l.strip_prefix("gd-nucleus ")).unwrap_or("").to_string();
         let mut it = w.split_whitespace();
         let code: u32 = it.next().and_then(|c| c.parse().ok()).unwrap_or(0);
         let fin = it.next().unwrap_or("");
-        let r = if code > 0 && !fin.is_empty() && !super::split(fin).is_some_and(|(h, s)| ok(&h, s)) {
-            Resp::fail("redirected to an address that is not allowed")
-        } else if code == 0 {
-            Resp::fail("no answer (is curl installed?)")
-        } else {
-            let ra = std::fs::read_to_string(&hdr).unwrap_or_default().lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("retry-after:").and_then(|v| v.trim().parse().ok())).unwrap_or(0);
-            Resp { status: code, body: std::fs::read(&body).unwrap_or_default(), retry_after: ra, err: String::new() }
-        };
-        let _ = std::fs::remove_file(&body);
-        let _ = std::fs::remove_file(&hdr);
-        r
+        let curl_exit = status.ok().and_then(|s| s.code());
+        if code > 0 && !fin.is_empty() && !super::split(fin).is_some_and(|(h, s)| ok(&h, s)) {
+            return Resp::fail("redirected to an address that is not allowed");
+        }
+        match curl_exit {
+            Some(0) => {}
+            // CURLE_FILESIZE_EXCEEDED: the declared length was over the cap
+            Some(63) => return Resp::fail("answer is larger than allowed (declared)"),
+            // CURLE_OPERATION_TIMEDOUT
+            Some(28) => return Resp::fail("the answer took too long"),
+            _ if code == 0 => return Resp::fail("no answer (is curl installed?)"),
+            Some(c) => return Resp::fail(format!("download failed (curl {c}): {}", err.lines().find(|l| !l.is_empty() && !l.starts_with("gd-nucleus")).unwrap_or("").chars().take(120).collect::<String>())),
+            None => return Resp::fail("curl was stopped"),
+        }
+        // a header block past the cap: refused
+        let Some(head) = head else { return Resp::fail("the answer's headers are too large") };
+        let ra = String::from_utf8_lossy(&head).lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("retry-after:").and_then(|v| v.trim().parse().ok())).unwrap_or(0);
+        Resp { status: code, body, retry_after: ra, err: String::new() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::http_mock::{serve, Bad};
+    use melee_core::inlimits::{HttpCaps, HTTP_NUCLEUS_API, HTTP_NUCLEUS_FILE, HTTP_NUCLEUS_PIC, HTTP_SLIPPI_SYS};
+    use std::time::{Duration, Instant};
+
+    fn have_curl() -> bool {
+        cfg!(windows) || std::process::Command::new("curl").arg("--version").output().is_ok_and(|o| o.status.success())
+    }
+    fn fetch(a: std::net::SocketAddr, caps: &HttpCaps) -> super::Resp {
+        // the loopback mock only (the allow-list check here accepts 127.0.0.1 alone)
+        super::imp::get(&format!("http://{a}/x"), caps, &mut |_, _| false, &|h, _| h == "127.0.0.1")
+    }
+
+    /// The three HTTP caps on the Nucleus / Slippi-system-file fetch (API, picture, mod file and Slippi caps), each
+    /// against a loopback server that misbehaves (http_mock.rs).
+    #[test]
+    fn nucleus_http_caps() {
+        if !have_curl() {
+            eprintln!("skipped: no curl");
+            return;
+        }
+        for caps in [HTTP_NUCLEUS_API, HTTP_NUCLEUS_PIC, HTTP_SLIPPI_SYS] {
+            // a declared length over the cap: refused on the header (the held-open body is never waited for)
+            let (a, _t) = serve(Bad::Declared(caps.max_body as u64 + 1));
+            let t = Instant::now();
+            let r = fetch(a, &caps);
+            assert_eq!(r.status, 0);
+            assert!(r.err.contains("larger than allowed"), "{}", r.err);
+            assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+            // no length (close-delimited, then chunked), running over: stopped at the cap
+            for chunked in [false, true] {
+                let (a, t) = serve(Bad::Endless { chunked });
+                let r = fetch(a, &caps);
+                assert!(r.err.contains("larger than allowed"), "{}", r.err);
+                assert!(r.body.is_empty());
+                assert!(t.join().unwrap() < 4 * caps.max_body as u64 + (16 << 20), "the server was stopped");
+            }
+        }
+        // a mod file's cap: declared over it
+        let caps = HTTP_NUCLEUS_FILE.body(1 << 20);
+        let (a, _t) = serve(Bad::Declared(caps.max_body as u64 + 1));
+        assert!(fetch(a, &caps).err.contains("larger than allowed"));
+        // a slow drip (a byte every 100 ms): the total deadline stops it, not the per-read timeouts
+        for caps in [HTTP_NUCLEUS_API, HTTP_NUCLEUS_FILE, HTTP_SLIPPI_SYS] {
+            let caps = caps.deadline(Duration::from_millis(1500));
+            let (a, _t) = serve(Bad::Drip(Duration::from_millis(100)));
+            let t = Instant::now();
+            let r = fetch(a, &caps);
+            assert!(r.err.contains("too long"), "{}", r.err);
+            assert!(t.elapsed() < Duration::from_secs(4), "{:?}", t.elapsed());
+        }
+        // a well-behaved answer still arrives
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let a = l.local_addr().unwrap();
+        let th = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let (mut s, _) = l.accept().unwrap();
+            let mut b = [0u8; 4096];
+            let _ = s.read(&mut b);
+            let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nRetry-After: 7\r\nConnection: close\r\n\r\nhello");
+        });
+        let r = fetch(a, &HTTP_NUCLEUS_API);
+        th.join().unwrap();
+        assert_eq!((r.status, r.body.as_slice(), r.retry_after, r.err.as_str()), (200, &b"hello"[..], 7, ""));
     }
 }

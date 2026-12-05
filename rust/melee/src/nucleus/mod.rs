@@ -35,7 +35,7 @@ use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 /// Pictures: fitted inside a fixed canvas (aspect kept, centred, transparent around): what the browser's slots hold.
 pub const PIC_W: u32 = 96;
 pub const PIC_H: u32 = 72;
-const PIC_MAX_BYTES: usize = 6 << 20;
+use melee_core::inlimits::{HTTP_NUCLEUS_API, HTTP_NUCLEUS_FILE, HTTP_NUCLEUS_PIC};
 const PICS: usize = 200;
 const WANT_TICKS: u64 = 180;
 const DL_CAP: u64 = 400 << 20;
@@ -415,7 +415,7 @@ fn sleep_unless(sh: &Shared, ms: u64) {
 struct Io<'a>(&'a Shared);
 impl catalog::SyncIo for Io<'_> {
     fn fetch(&self, url: &str) -> http::Resp {
-        let r = http::get(url, catalog::MAX_BODY, &mut |_, _| self.0.quit.load(Relaxed));
+        let r = http::get(url, &HTTP_NUCLEUS_API, &mut |_, _| self.0.quit.load(Relaxed));
         if r.status == 0 {
             self.0.log(format!("net: {}", if r.err.is_empty() { "no answer" } else { &r.err }));
         }
@@ -640,7 +640,7 @@ fn pic_thread(sh: Arc<Shared>) {
             Ok(b) => (Some(b), true, 200),
             Err(_) if sh.stopped() => (None, false, 1),
             Err(_) => {
-                let r = http::get(&url, PIC_MAX_BYTES, &mut |_, _| sh.stopped());
+                let r = http::get(&url, &HTTP_NUCLEUS_PIC, &mut |_, _| sh.stopped());
                 ((r.status == 200 && r.body.len() >= 16).then_some(r.body), false, r.status)
             }
         };
@@ -738,7 +738,7 @@ fn dl(sh: &Shared, url: &str, max: usize, tag: &str, pct: (u32, u32)) -> Result<
     if let Ok(b) = std::fs::read(&path) {
         return Ok(b);
     }
-    let r = http::get(url, max, &mut |got, exp| {
+    let r = http::get(url, &HTTP_NUCLEUS_FILE.body(max), &mut |got, exp| {
         if sh.stopped() {
             sh.lock().interrupt = true;
             return true;
@@ -792,7 +792,7 @@ fn queue_step(sh: &Shared, disc: &mut Option<melee_engine::gcm::Gcm>) -> bool {
     let mut msg = String::new();
     let mut ok = false;
     if !have {
-        let r = http::get(&format!("{}/mods/{id}", sh.api), catalog::MAX_BODY, &mut |_, _| sh.stopped());
+        let r = http::get(&format!("{}/mods/{id}", sh.api), &HTTP_NUCLEUS_API, &mut |_, _| sh.stopped());
         if r.status == 200 {
             catalog::apply_one(&Io(sh), &r.body);
         } else if sh.lock().cat.find(id).is_none() {
@@ -954,7 +954,7 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
                 if let Ok(b) = std::fs::read(&path) {
                     return Some(b);
                 }
-                let r = http::get(&catalog::media_full(u), PIC_MAX_BODY_ART, &mut |_, _| sh.stopped());
+                let r = http::get(&catalog::media_full(u), &HTTP_NUCLEUS_PIC.body(PIC_MAX_BODY_ART), &mut |_, _| sh.stopped());
                 (r.status == 200).then(|| {
                     let _ = queue::write_atomic(&path, &r.body);
                     r.body

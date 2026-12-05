@@ -12,7 +12,7 @@ pub const POLL_SECONDS: i64 = 600;
 pub const OVERLAP_SECONDS: i64 = 900;
 pub const PAGE_LIMIT: u32 = 100;
 pub const MAX_FILES_PER_MOD: usize = 40;
-pub const MAX_BODY: usize = 4 << 20;
+pub const MAX_BODY: usize = melee_core::inlimits::HTTP_NUCLEUS_API.max_body;
 pub const CACHE_SCHEMA: i64 = 4;
 pub const SHOTS: usize = 3;
 

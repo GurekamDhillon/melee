@@ -251,44 +251,38 @@ pub fn find_replay(sel: &ReplaySel, dirs: &[PathBuf]) -> Result<PathBuf, String>
 // ---------------------------------------------------------------------------------------------------------------
 // download
 
-/// The largest download accepted.
-pub const MAX_DOWNLOAD: usize = 32 << 20;
+/// The largest download accepted (the shared cap, `melee_core::inlimits::HTTP_REPLAY_LINK`).
+pub const MAX_DOWNLOAD: usize = melee_core::inlimits::HTTP_REPLAY_LINK.max_body;
+/// Connect timeout and per-read timeout (the whole download is under the cap's deadline too).
 const DL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// Fetch `url` over HTTPS, check it is a replay and (when given) that its hash is `sha`, and save it as
 /// `<dir>/links/<sha256>.slp`. A hash mismatch saves nothing.
 pub fn download(url: &HttpsUrl, sha: Option<Sha256>, dir: &Path) -> Result<PathBuf, String> {
+    let start = std::time::Instant::now();
     let s = melee_net::https::connect(url.host(), url.port(), DL_TIMEOUT)?;
-    download_over(s, url, sha, dir)
+    download_over_caps(s, url, sha, dir, &melee_core::inlimits::HTTP_REPLAY_LINK, start)
 }
 
 /// [`download`] over an already connected stream (the tests' loopback server).
-pub fn download_over(mut s: impl std::io::Read + std::io::Write, url: &HttpsUrl, sha: Option<Sha256>, dir: &Path) -> Result<PathBuf, String> {
-    use std::io::Read as _;
-    // HTTP/1.0: no chunked body, the server closes when done
+pub fn download_over(s: impl std::io::Read + std::io::Write, url: &HttpsUrl, sha: Option<Sha256>, dir: &Path) -> Result<PathBuf, String> {
+    download_over_caps(s, url, sha, dir, &melee_core::inlimits::HTTP_REPLAY_LINK, std::time::Instant::now())
+}
+
+/// [`download_over`] under `caps`, the deadline counted from `start`: a declared length over the body cap is refused
+/// before the body, a body without one is stopped at the cap, and the whole answer must arrive within the deadline.
+pub fn download_over_caps(mut s: impl std::io::Read + std::io::Write, url: &HttpsUrl, sha: Option<Sha256>, dir: &Path, caps: &melee_core::inlimits::HttpCaps, start: std::time::Instant) -> Result<PathBuf, String> {
+    // HTTP/1.0: the server closes when done (a chunked answer is still read, under the same caps)
     let req = format!("GET {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: melee-links/1\r\nAccept: application/octet-stream\r\nConnection: close\r\n\r\n", url.path(), url.host());
     s.write_all(req.as_bytes()).map_err(|e| format!("{}: {e}", url.host()))?;
-    let mut buf = Vec::new();
-    std::io::Read::by_ref(&mut s).take((MAX_DOWNLOAD + 16 * 1024) as u64 + 1).read_to_end(&mut buf).map_err(|e| format!("{}: {e}", url.host()))?;
-    let head_end = buf.windows(4).position(|w| w == b"\r\n\r\n").ok_or("no HTTP response")?;
-    let head = std::str::from_utf8(&buf[..head_end]).map_err(|_| "a response header that is not text")?;
-    let mut lines = head.split("\r\n");
-    let status = lines.next().unwrap_or("");
-    let code = status.split(' ').nth(1).unwrap_or("");
-    if code != "200" {
-        return Err(format!("{}: HTTP {code} (redirects are not followed)", url.host()));
+    let a = melee_core::inlimits::read_http_answer(&mut s, caps, start, &mut |_, _| false).map_err(|e| match e {
+        melee_core::inlimits::HttpErr::TooLarge { .. } => format!("{}: larger than {} MB ({e})", url.host(), caps.max_body >> 20),
+        e => format!("{}: {e}", url.host()),
+    })?;
+    if a.status != 200 {
+        return Err(format!("{}: HTTP {} (redirects are not followed)", url.host(), a.status));
     }
-    let body = &buf[head_end + 4..];
-    if body.len() > MAX_DOWNLOAD {
-        return Err(format!("{}: larger than {} MB", url.host(), MAX_DOWNLOAD >> 20));
-    }
-    for l in lines {
-        if let Some((k, v)) = l.split_once(':') {
-            if k.trim().eq_ignore_ascii_case("content-length") && v.trim().parse::<usize>().ok() != Some(body.len()) {
-                return Err(format!("{}: the download was cut short", url.host()));
-            }
-        }
-    }
+    let body = &a.body[..];
     // a .slp, or an .slpz decompressed to one; anything else is refused
     let slp = melee_data::slp::to_slp(body.to_vec()).ok().filter(|d| d.starts_with(b"{U\x03raw")).ok_or("the download is not a Slippi replay")?;
     let got = sha256(&slp);
@@ -461,6 +455,42 @@ mod tests {
 
     fn url() -> HttpsUrl {
         HttpsUrl::parse("https://replays.example.com/a/b.slp").unwrap()
+    }
+
+    /// The three HTTP caps on the replay download, each against a loopback server that misbehaves (http_mock.rs).
+    #[test]
+    fn download_http_caps() {
+        use crate::http_mock::{serve, Bad};
+        use melee_core::inlimits::HTTP_REPLAY_LINK as CAPS;
+        use std::time::{Duration, Instant};
+        let dir = tmp("dlcaps");
+        let conn = |a| {
+            let s = std::net::TcpStream::connect(a).unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            s
+        };
+        // a declared length over the cap: refused on the header, the held-open body is never waited for
+        let (a, _t) = serve(Bad::Declared(CAPS.max_body as u64 + 1));
+        let t = Instant::now();
+        let e = download_over(conn(a), &url(), None, &dir).unwrap_err();
+        assert!(e.contains("larger than") && e.contains("declared"), "{e}");
+        assert!(t.elapsed() < Duration::from_secs(2));
+        // no length (close-delimited, then chunked), running over: stopped at the cap
+        for chunked in [false, true] {
+            let (a, t) = serve(Bad::Endless { chunked });
+            let e = download_over(conn(a), &url(), None, &dir).unwrap_err();
+            assert!(e.contains("larger than"), "{e}");
+            assert!(t.join().unwrap() < 4 * CAPS.max_body as u64, "the server was stopped");
+        }
+        // a slow drip (a byte every 100 ms, every read well within the per-read timeout): the total deadline stops it
+        let (a, _t) = serve(Bad::Drip(Duration::from_millis(100)));
+        let caps = CAPS.deadline(Duration::from_millis(800));
+        let t = Instant::now();
+        let e = download_over_caps(conn(a), &url(), None, &dir, &caps, t).unwrap_err();
+        assert!(e.contains("too long"), "{e}");
+        assert!(t.elapsed() < Duration::from_secs(3));
+        assert!(!dir.join("links").exists(), "nothing saved");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

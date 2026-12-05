@@ -45,6 +45,8 @@ mod crash;
 mod hang;
 mod launcher_compat;
 mod links;
+#[cfg(test)]
+mod http_mock;
 mod lobby_status;
 mod display;
 mod prof;

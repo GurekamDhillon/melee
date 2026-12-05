@@ -77,6 +77,11 @@ fn log(msg: &str) {
     eprintln!("play: {msg}");
 }
 
+/// The tick ran a frame of a live VS match (the pose rig's after-step point).
+fn entered_vs(rp: &RetailPlay) -> bool {
+    rp.cur.1 == melee_types::GS_VS as u8 && rp.engine().is_some_and(|e| !e.ended && e.mode_scene().1 == crate::play_net::SCENE_VS)
+}
+
 pub fn scene_name(kind: u8) -> &'static str {
     match kind as u32 {
         0 => "title",
@@ -374,6 +379,8 @@ pub struct RetailPlay {
     boot_menu: bool,
     /// Set while relaunching for a match whose YouGame room this process keeps (`room_keeper`): the report file.
     pub(crate) room_report: Option<std::path::PathBuf>,
+    /// `MELEE_POSE_RIG=1` (pose_rig.rs): the offline pose rig, None otherwise.
+    pose_rig: Option<crate::pose_rig::Rig>,
 }
 
 impl RetailPlay {
@@ -403,7 +410,7 @@ impl RetailPlay {
             shot_pending: None, scene_tick: false, sss_hover_logged: -1, quit: false, failed: None, interp: false, skip_intro: false, audio_on: false, audio: None,
             rec: None, feed: None, net: None, sync: None, hosted: false, hosted_g: None, rollback_mode: false, detach: Default::default(), delay_line: crate::input_delay::DelayLine::new(0), hud_rates: Default::default(), arm: false, practice: None, settings: None, hud_request: None, perf: None, pacing: None, video: Vec::new(),
             lab: None, lab_gfx: None, lab_clock: 0, lab_cmds: Vec::new(), lab_cmds_host: 0, lab_frame: None, lab_seed: 12345, lab_audio_held: false, lab_launch: false, dumped: 0, last_dump_frame: None, dump_buf: Vec::new(),
-            spec_server: None, spec_client: None, ctl: None, rticks: 0, seek_base: None, seek_snaps: Vec::new(), browser: Default::default(), exit_req: None, room_report: None, boot_menu: std::env::var("MELEE_BOOT_MENU").is_ok_and(|v| v == "1"),
+            spec_server: None, spec_client: None, ctl: None, rticks: 0, seek_base: None, seek_snaps: Vec::new(), browser: Default::default(), exit_req: None, room_report: None, pose_rig: None, boot_menu: std::env::var("MELEE_BOOT_MENU").is_ok_and(|v| v == "1"),
             envoy_fx: Default::default(),
             menu_cam: Default::default(),
             ui: match melee_modhost::ui::PresHost::from_env() {
@@ -448,6 +455,23 @@ impl RetailPlay {
         let mut first = std::env::var("MELEE_RETAIL_FIRST").ok().and_then(|v| v.parse::<u8>().ok()).unwrap_or(boot_pick);
         // MELEE_SCENE="mode=classic;p1=fox;step=N;difficulty=D" (the C build's 1P scene launch, gw_runtime.c): the mode's
         // OnLoad skips its character select and starts at stage N
+        // MELEE_POSE_RIG=1 (pose_rig.rs): its own VS scene, ahead of MELEE_SCENE; offline only
+        if let Some(cfg) = crate::pose_rig::Config::from_env() {
+            if self.net.is_some() || self.sync.is_some() || self.feed.is_some() || self.hosted || self.spec_client.is_some() || self.rollback_mode {
+                log("pose rig: refused: it is offline only (netplay, replay playback, SyncTest, spectating and hosted states run without it)");
+            } else if self.presets.scenario.is_some() {
+                log("pose rig: refused: a match preset (--match) is already set");
+            } else {
+                match melee_engine::scenario::Scenario::parse(&cfg.scene()) {
+                    Ok(s) => {
+                        log(&format!("MELEE_POSE_RIG: VS match (no menus): {}", cfg.scene()));
+                        self.presets.scenario = Some(s);
+                        self.pose_rig = Some(crate::pose_rig::Rig::new(cfg));
+                    }
+                    Err(e) => log(&format!("pose rig: off: scene: {e}")),
+                }
+            }
+        }
         if self.presets.scenario.is_none() {
             if let Ok(v) = std::env::var("MELEE_SCENE") {
                 match melee_engine::scenario::Scenario::parse(&v) {
@@ -1006,6 +1030,13 @@ impl RetailPlay {
         let gameplay = matches!(self.cur.1, 2 | 3);
         four = self.delay_line.apply(four, gameplay && self.net.is_none() && self.feed.is_none() && self.sync.is_none());
         let in_vs = self.engine().is_some_and(|e| !e.ended && e.mode_scene().1 == crate::play_net::SCENE_VS);
+        // the pose rig drives its ports' pads in the match (pose_rig.rs); offline only, never with a session
+        let rig_on = self.pose_rig.is_some() && self.net.is_none() && self.sync.is_none() && self.feed.is_none() && !self.hosted;
+        if rig_on && in_vs {
+            if let Some(r) = self.pose_rig.as_mut() {
+                r.pads(&mut four);
+            }
+        }
         if let Some(pr) = self.practice.as_mut() {
             let _h = SysHeap::enter();
             pr.keys(pads);
@@ -1086,6 +1117,17 @@ impl RetailPlay {
         if let Some(pr) = self.practice.as_mut() {
             let _h = SysHeap::enter();
             pr.observe();
+        }
+        // the pose rig after its match frame: measure, pin, lock the camera, end the run
+        if rig_on && entered_vs(self) {
+            let frame = melee_modes::tu_ext::gm_GetFrameCount();
+            let (quit, failed) = { let _h = SysHeap::enter(); self.pose_rig.as_mut().unwrap().after_step(frame) };
+            if failed {
+                self.failed = Some("pose rig: no lock".into());
+            }
+            if quit {
+                self.quit = true;
+            }
         }
         let t_step = t_step.elapsed();
         drop(zstep);
@@ -1694,6 +1736,10 @@ impl RetailPlay {
     /// `MELEE_FRAME_DUMP` in a match ([`frame_dump_present`]; frames numbered by `gm_GetFrameCount`).
     fn emit_frame_dump(&mut self) {
         if self.cur.1 != 2 {
+            return;
+        }
+        // the pose rig dumps its locked frames only (the warm-up's camera still moves)
+        if self.pose_rig.as_ref().is_some_and(|r| !r.dump_open()) {
             return;
         }
         if let Some(p) = self.presenter.as_mut() {

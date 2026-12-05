@@ -55,7 +55,7 @@ struct Log {
 
 impl Log {
     /// One past the newest message's cursor.
-    fn end(&self) -> usize {
+    fn end_cursor(&self) -> usize {
         self.base + self.msgs.len()
     }
     fn at(&self, cursor: usize) -> &Arc<str> {
@@ -64,10 +64,10 @@ impl Log {
     /// Where a consumer resumes: its cursor if the log still holds it (or one past the end), else the running game's
     /// start (between games: the end).
     fn resume(&self, want: usize) -> usize {
-        if want >= self.base && want <= self.end() {
+        if want >= self.base && want <= self.end_cursor() {
             want
         } else {
-            self.cur_start.unwrap_or(self.end())
+            self.cur_start.unwrap_or(self.end_cursor())
         }
     }
     /// A game starts at `cursor`: the messages before the previous game's start go.
@@ -174,7 +174,7 @@ struct Hub {
 impl Hub {
     fn push(&mut self, ty: &str, payload: Option<&[u8]>) {
         let mut l = self.log.lock().unwrap();
-        let c = l.end();
+        let c = l.end_cursor();
         match ty {
             "start_game" => l.game_starts(c),
             "end_game" => l.cur_start = None,
@@ -306,7 +306,7 @@ pub fn finish(secs: u64) {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
-    log(&format!("closed ({} messages)", l.lock().unwrap().end()));
+    log(&format!("closed ({} messages)", l.lock().unwrap().end_cursor()));
 }
 
 // -------------------------------------------------------------------------------------------- A: Slippi (ENet)
@@ -329,7 +329,7 @@ fn hub_thread(rx: Receiver<In>, log_: Shared, mut enet: Option<melee_net::enet::
         }
         let (n, closed) = {
             let l = log_.lock().unwrap();
-            (l.end(), l.closed)
+            (l.end_cursor(), l.closed)
         };
         let Some(h) = enet.as_mut() else {
             if closed {
@@ -464,7 +464,7 @@ fn relay_thread(url: String, key: ring::signature::Ed25519KeyPair, log_: Shared)
         if log_.lock().unwrap().closed {
             // closing: a few tries more to deliver the rest, then give up
             if first_close.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(8) {
-                log(&format!("relay: closed with {} of {} messages delivered", next, log_.lock().unwrap().end()));
+                log(&format!("relay: closed with {} of {} messages delivered", next, log_.lock().unwrap().end_cursor()));
                 return;
             }
         }
@@ -491,7 +491,7 @@ fn relay_thread(url: String, key: ring::signature::Ed25519KeyPair, log_: Shared)
         };
         next = {
             let l = log_.lock().unwrap();
-            l.resume(resume.min(l.end()))
+            l.resume(resume.min(l.end_cursor()))
         };
         backoff = Duration::from_millis(500);
         log(&format!("relay: connected to {url}, resuming at cursor {next} (server asked {resume})"));
@@ -500,7 +500,7 @@ fn relay_thread(url: String, key: ring::signature::Ed25519KeyPair, log_: Shared)
         let err = loop {
             let (batch, closed, n) = {
                 let l = log_.lock().unwrap();
-                let n = l.end();
+                let n = l.end_cursor();
                 if next < l.base {
                     next = l.resume(next);
                 }
@@ -777,7 +777,7 @@ mod tests {
         }
         let l = log.lock().unwrap();
         // each game: start_game, its events, a frame, the end's events, end_game = 5 messages
-        assert_eq!(l.end(), 15);
+        assert_eq!(l.end_cursor(), 15);
         assert_eq!(l.base, 5, "game 1 dropped when game 3 started");
         assert!(l.at(5).contains("\"cursor\":5,") && l.at(5).contains("start_game"));
         assert_eq!(l.resume(0), 15, "between games, a dropped cursor resumes at the end");

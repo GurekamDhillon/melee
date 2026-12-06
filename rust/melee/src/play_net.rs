@@ -53,7 +53,13 @@ pub fn prepare_rollback_run() {
     // tick's shown frame (`ModesGame::take_tick_frame`, the ticket check); a quiet resimulation is decoded on the thread
     // in order for its state only and closes no frame (`Gx::discard`). The thread's jobs wait out every snapshot save
     // and load (`arena::bg_job_begin`), and a load leaves its host-only statics alone (snapmask).
-    if std::env::var("MELEE_GX_SYNC").is_ok_and(|v| v == "1") {
+    // Without the statics' host mask (a Windows exe with neither its .pdb nor its .snapmask sidecar) a load would rewrite
+    // the decode thread's flags too: the decode stays in the tick then (rv25 M5).
+    let mask = melee_engine::snapmask::available();
+    if std::env::var("MELEE_GX_SYNC").is_ok_and(|v| v == "1") || (!mask && std::env::var("MELEE_GX_SYNC").map_or(true, |v| v != "0")) {
+        if !mask {
+            log("rollback run: no host mask for the statics (no .pdb or .snapmask next to the exe): GX decode stays in the tick");
+        }
         std::env::set_var("MELEE_GX_SYNC", "1");
     } else {
         std::env::remove_var("MELEE_GX_SYNC");

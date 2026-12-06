@@ -45,6 +45,16 @@ impl HostMask {
 /// the system heap (`SysStatic`), not in a plain static a rollback load would rewind.
 static GAME_SPANS: crate::arena::SysStatic<Option<Option<std::sync::Arc<Vec<(usize, usize)>>>>> = crate::arena::SysStatic::new(|| None);
 
+/// The statics' host-only bytes are known (the PDB, the `.snapmask` sidecar or the ELF symbol table): a rollback load
+/// leaves them alone. Without it a load restores every statics byte, host threads' flags included (the async GX decode's
+/// JOB_BUSY, std's locks), so a rollback run then keeps its GX decode in the tick.
+pub fn available() -> bool {
+    #[cfg(any(windows, target_os = "linux"))]
+    return game_spans_cached().is_some();
+    #[cfg(not(any(windows, target_os = "linux")))]
+    false
+}
+
 #[cfg(any(windows, target_os = "linux"))]
 fn game_spans_cached() -> Option<std::sync::Arc<Vec<(usize, usize)>>> {
     GAME_SPANS.with(|c| {

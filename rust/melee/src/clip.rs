@@ -27,7 +27,7 @@ fn log(m: &str) {
     eprintln!("clip: {m}");
 }
 
-const USAGE: &str = "usage: melee clip --iso DISC.iso --replay FILE.slp (--auto [--max N] [--min-score S] | --from F --to F | --last SECS) --out CLIP.mp4|DIR [--size 1920x1080] [--scale N] [--fps 60] [--codec h264|hevc|av1] [--bitrate 20M] [--msaa N] [--hash-out CSV] | --replay FILE.slp --moments [--moments-n N] (numbers only)";
+const USAGE: &str = "usage: melee clip --iso DISC.iso --replay FILE.slp (--auto [--max N] [--min-score S] | --from F --to F | --last SECS) --out CLIP.mp4|DIR [--size 1920x1080] [--scale N] [--fps 60] [--codec h264|hevc|av1] [--bitrate 20M] [--msaa N] [--hash-out CSV] [--music on|off|file:TRACK] | --replay FILE.slp --moments [--moments-n N] (numbers only)";
 
 /// Exit codes: nothing clip-worthy (`--auto`), and a replay that does not play back exactly.
 pub const EXIT_NOTHING: u8 = 3;
@@ -367,6 +367,20 @@ pub fn clip(args: &[String]) -> ExitCode {
         o => return fail(format!("--codec {o}: want h264, hevc or av1 (NVENC only)")),
     };
     let bitrate = get("--bitrate");
+    // --music: on (the game's), off (no background music: the mixer's music-stream gain at 0, every sound effect,
+    // voice and crowd kept), file:TRACK (the game's music off, the owner's track looped / trimmed under the SFX)
+    let music = match get("--music").as_deref().unwrap_or("on") {
+        "on" => Music::On,
+        "off" => Music::Off,
+        m if m.starts_with("file:") => {
+            let f = std::path::PathBuf::from(&m[5..]);
+            if !f.is_file() {
+                return fail(format!("--music {m}: no such file"));
+            }
+            Music::File(f)
+        }
+        o => return fail(format!("--music {o}: want on, off or file:TRACK")),
+    };
     let max: usize = get("--max").and_then(|v| v.parse().ok()).unwrap_or(3).max(1);
     let min_score: f64 = get("--min-score").and_then(|v| v.parse().ok()).unwrap_or(100.0);
 
@@ -466,6 +480,11 @@ pub fn clip(args: &[String]) -> ExitCode {
     let mut audio = match crate::audio::Audio::boot(&iso, true) {
         Ok(a) => {
             crate::engine_audio::attach(false);
+            // the mixer's music-stream gain (melee_audio::ax: the HPS stream voices only), not a filter afterwards
+            if music != Music::On {
+                melee_audio::ax::set_music_volume(0);
+                log(&format!("music: the game's music off{}", if let Music::File(f) = &music { format!(", the bed {}", f.display()) } else { String::new() }));
+            }
             // SAFETY: single-threaded start-up, before the engine reads it (slp_play: the stage BGM pick's draw)
             unsafe { std::env::set_var("MELEE_ENGINE_PRE_DRAWS", "0") };
             a
@@ -793,7 +812,22 @@ pub fn clip(args: &[String]) -> ExitCode {
                 cleanup(&jobs);
                 return fail(format!("{}: {er}", tmp(j, "wav")));
             }
-            mux.extend(["-f".into(), "wav".into(), "-i".into(), tmp(j, "wav"), "-map".into(), "0:v:0".into(), "-map".into(), "1:a:0".into(), "-c:a".into(), "aac".into(), "-b:a".into(), "192k".into(), "-ar".into(), "48000".into()]);
+            mux.extend(["-f".into(), "wav".into(), "-i".into(), tmp(j, "wav")]);
+            // MELEE_CLIP_RMS: the clip's audio level per quarter second (numbers only, for checks)
+            if std::env::var_os("MELEE_CLIP_RMS").is_some() {
+                for (k, w) in cap[s0..s1].chunks(16000).enumerate() {
+                    let rms = (w.iter().map(|&v| (v as f64) * (v as f64)).sum::<f64>() / w.len().max(1) as f64).sqrt();
+                    println!("RMS clip {} t {:.2} {:.1}", j.from, k as f64 * 0.25, rms);
+                }
+            }
+            if let Music::File(f) = &music {
+                // the owner's track: looped, cut at the clip's end, at -10 dB under the game's sound
+                mux.extend(["-stream_loop".into(), "-1".into(), "-i".into(), f.to_string_lossy().to_string()]);
+                mux.extend(["-filter_complex".into(), "[2:a]aresample=48000,aformat=channel_layouts=stereo,volume=0.32[bed];[1:a]aresample=48000[fx];[fx][bed]amix=inputs=2:duration=first:normalize=0[a]".into(), "-map".into(), "0:v:0".into(), "-map".into(), "[a]".into()]);
+            } else {
+                mux.extend(["-map".into(), "0:v:0".into(), "-map".into(), "1:a:0".into()]);
+            }
+            mux.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "192k".into(), "-ar".into(), "48000".into()]);
         } else {
             log("WARNING: no audio was captured for the clip; it is silent");
         }
@@ -929,6 +963,13 @@ fn duplicates(n: usize, load: &dyn Fn(usize) -> Option<Vec<u8>>) -> Vec<Option<u
 }
 
 #[derive(Clone, Debug, PartialEq)]
+enum Music {
+    On,
+    Off,
+    File(std::path::PathBuf),
+}
+
+#[derive(Clone, Debug, PartialEq)]
 enum Game {
     Duplicate(usize),
     Waiting,
@@ -1006,7 +1047,7 @@ pub fn batch(args: &[String]) -> ExitCode {
     let Ok(exe) = std::env::current_exe() else { return ExitCode::FAILURE };
     // what every worker gets
     let mut pass: Vec<String> = Vec::new();
-    for k in ["--iso", "--size", "--scale", "--fps", "--codec", "--bitrate", "--msaa", "--max", "--min-score"] {
+    for k in ["--iso", "--size", "--scale", "--fps", "--codec", "--bitrate", "--msaa", "--max", "--min-score", "--music"] {
         if let Some(v) = get(k) {
             pass.extend([k.to_string(), v]);
         }

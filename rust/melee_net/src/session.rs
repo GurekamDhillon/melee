@@ -423,6 +423,11 @@ impl<T: Clone> Snaps<T> {
 
 /// The session (the C's file-static `rb`), generic over the game's snapshot.
 pub struct RbSession<G: RbGame> {
+    /// Live input by game frame instead of by poll (a scripted test peer): asked once for each new local frame, in
+    /// order, for the input of frame `next + delay`. The poll latch ([`Self::pad_latch`]) samples once per render tick,
+    /// so a frame's input depended on where wall-clock time-sync waits and catch-up ticks fell: two runs of the same
+    /// script and seed played different matches (rv25). None: the latch, as on a real pad.
+    pub frame_input: Option<Box<dyn FnMut(i32) -> RbInput>>,
     pub cfg: RbConfig,
     pub on: bool,
     in_match: bool,
@@ -511,6 +516,7 @@ impl<G: RbGame> RbSession<G> {
     /// rb_init with `cfg` (the session is ON).
     pub fn new(cfg: RbConfig) -> Self {
         RbSession {
+            frame_input: None,
             cfg: cfg.clamped(),
             on: true,
             in_match: false,
@@ -899,6 +905,20 @@ impl<G: RbGame> RbSession<G> {
         lt.err = err as i8;
     }
 
+    /// One pad poll as a frame's live input (what [`Self::live_sample`] makes of a single [`Self::pad_latch`]).
+    #[allow(clippy::too_many_arguments)]
+    pub fn input_of_pad(button: u16, sx: i8, sy: i8, cx: i8, cy: i8, l: u8, r: u8, a: u8, b: u8, err: i8) -> RbInput {
+        let mut inp = rb_neutral_raw();
+        inp.buttons = button as u32;
+        inp.raw = [sx, sy, cx, cy];
+        inp.pad_l = l;
+        inp.pad_r = r;
+        inp.pad_a = a;
+        inp.pad_b = b;
+        inp.pad_err = err;
+        inp
+    }
+
     /// rb_live_sample: this frame's live sample, for `next + D`.
     fn live_sample(&mut self, next: i32) {
         let ff = next + self.cfg.delay;
@@ -915,7 +935,9 @@ impl<G: RbGame> RbSession<G> {
             }
             let mut inp = rb_neutral_raw();
             let lt = &mut self.latch[p];
-            if lt.have {
+            if let Some(f) = self.frame_input.as_mut().filter(|_| !self.slot_remote[s]) {
+                inp = f(ff);
+            } else if lt.have {
                 inp.buttons = lt.bacc as u32;
                 inp.raw = [lt.sx, lt.sy, lt.cx, lt.cy];
                 inp.pad_l = lt.lpk;

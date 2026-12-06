@@ -282,6 +282,8 @@ pub struct RetailPlay {
     /// A rollback run under async GX decode: the ticket of the tick's shown frame (ticket, tag, the tick's newest game
     /// frame), fetched by the present (`play_net::TickFrame::Ticket`), so the decode runs off the tick.
     pending: Option<(u64, u64, u64)>,
+    /// A scripted netplay match's pad script, fed by game frame (see `np_script_in`).
+    np_script: Option<std::rc::Rc<std::cell::RefCell<melee_platform::script::PadScript>>>,
     /// The ticket check of the frames the present fetched (`fetch_pending`).
     tickets: crate::play_net::TicketCheck,
     presenter: Option<Presenter>,
@@ -413,7 +415,7 @@ impl RetailPlay {
             crate::settings_overlay::prefetch_devices(); // off the match's first tick (the overlay is built there)
         }
         RetailPlay {
-            iso, mods_dir, presets, e: None, frame: None, packed: None, pending: None, tickets: Default::default(), presenter: None, frame_aspect: 4.0 / 3.0, headless, tick_no: 0, handed_tick: 0, pcheck: PresentCheck::default(), wait: WaitScreen::default(), links: Default::default(), wait_shot: 0, age: 0, menu_at: None, cur: (0xFF, 0xFF), scene_no: 0,
+            iso, mods_dir, presets, e: None, frame: None, packed: None, pending: None, np_script: None, tickets: Default::default(), presenter: None, frame_aspect: 4.0 / 3.0, headless, tick_no: 0, handed_tick: 0, pcheck: PresentCheck::default(), wait: WaitScreen::default(), links: Default::default(), wait_shot: 0, age: 0, menu_at: None, cur: (0xFF, 0xFF), scene_no: 0,
             matches: 0, quit_after, max_frames, shot_dir,
             shot_ages: if shot_ages.is_empty() { vec![90] } else { shot_ages },
             shot_pending: None, scene_tick: false, sss_hover_logged: -1, quit: false, failed: None, interp: false, skip_intro: false, audio_on: false, audio: None,
@@ -1104,7 +1106,9 @@ impl RetailPlay {
         // MELEE_BOOT_TIMES' slow-tick line counts the tick's page faults (one system call a tick, only then)
         static BOOT_TIMES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         let flt0 = if *BOOT_TIMES.get_or_init(|| std::env::var_os("MELEE_BOOT_TIMES").is_some()) { melee_engine::archive::page_faults() as u64 } else { 0 };
+        self.np_script_in(pads);
         let entered = if lab_hold { false } else { let _zh = melee_core::frameprof::SlowSpan::new(melee_core::frameprof::Kind::Note, 2000, "tick: step"); self.step(four) };
+        self.np_script_out(pads);
         self.scene_tick = entered && !self.headless;
         tick_log(self.tick_no, self.engine().map_or(0, |e| e.frames as u64), self.cur, &four);
         melee_engine::asset::scene_prefetch(self.cur.1 as i32);
@@ -1837,6 +1841,42 @@ impl RetailPlay {
         if self.tick_no + 1 == at {
             let rc = unsafe { melee_modes::tu::stage_hop::switch_to(kind) };
             log(&format!("profile test: stage switch to ground kind {kind} at tick {at}: rc {rc}"));
+        }
+    }
+
+    /// A scripted netplay match (`MELEE_PAD_SCRIPT`): the session takes the script's frames by game frame, one per new
+    /// local frame (`RbSession::frame_input`), not one per render tick through the poll latch, so the same script and
+    /// seed play the same match whatever the timing (rv25: a tick that ran no new frame, a time-sync wait, or ran two,
+    /// a catch-up, moved every later input). The script continues from where the match left it.
+    /// MELEE_NP_SCRIPT_BY_TICK=1 keeps the per-tick latch.
+    fn np_script_in(&mut self, pads: &PadSystem) {
+        let in_match = self.net.as_ref().is_some_and(|n| matches!(n.phase, crate::play_net::NetPhase::InMatch(_)));
+        if !in_match || std::env::var("MELEE_NP_SCRIPT_BY_TICK").is_ok_and(|v| v == "1") {
+            if self.np_script.take().is_some() {
+                if let Some(nd) = self.net.as_ref() {
+                    nd.sess.borrow_mut().frame_input = None;
+                }
+            }
+            return;
+        }
+        let (Some(sc), None) = (pads.script.as_ref(), self.np_script.as_ref()) else { return };
+        let shared = std::rc::Rc::new(std::cell::RefCell::new(sc.clone()));
+        let f = shared.clone();
+        if let Some(nd) = self.net.as_ref() {
+            nd.sess.borrow_mut().frame_input = Some(Box::new(move |_frame| {
+                let mut st = [melee_types::PADStatus::zeroed(); 4];
+                f.borrow_mut().apply(&mut st);
+                let p = &st[0];
+                melee_net::session::RbSession::<crate::play_net::ModesGame>::input_of_pad(p.button, p.stickX, p.stickY, p.substickX, p.substickY, p.triggerLeft, p.triggerRight, p.analogA, p.analogB, p.err)
+            }));
+            log("netplay: the pad script feeds the match by game frame (MELEE_NP_SCRIPT_BY_TICK=1: by render tick)");
+        }
+        self.np_script = Some(shared);
+    }
+    /// The main pad script follows the match's (see [`Self::np_script_in`]).
+    fn np_script_out(&mut self, pads: &mut PadSystem) {
+        if let Some(sc) = self.np_script.as_ref() {
+            pads.script = Some(sc.borrow().clone());
         }
     }
 

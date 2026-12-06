@@ -113,6 +113,11 @@ fi
 if [ "$engine" = tu ] && [ -z "$only" ]; then
   if "$exe" gx-ticket-check >"$tmp/gxticket.log" 2>&1; then echo "ok   gx tickets: $(grep -c '^ok ' "$tmp/gxticket.log") checks"; else echo "FAIL gx ticket check (see $tmp/gxticket.log)"; grep FAIL "$tmp/gxticket.log" | head -3; fail=1; fi
 fi
+# scripted netplay plays the same game whatever the timing and the GX decode path (tools/rust-port/netplay/np_det_check.sh,
+# rv25): a headless pair and a hidden-window pair (async GX, presented by ticket) on the same scripts and seed
+if [ "$engine" = tu ] && [ -z "$only" ] && [ "${NP_DET:-1}" != 0 ]; then
+  if bash tools/rust-port/netplay/np_det_check.sh "$exe" "$tmp/npdet" >"$tmp/npdet.log" 2>&1; then echo "ok   np script determinism: $(grep -c 'with different hashes' "$tmp/npdet.log") comparisons, headless = windowed (async GX)"; else echo "FAIL np script determinism (see $tmp/npdet.log)"; grep FAIL "$tmp/npdet.log" | head -3; fail=1; fi
+fi
 # own online replays play back exactly (tools/rust-port/slippi/own_slp_check.sh, notes/net.md "Slippi export"): six
 # loopback online matches with rollbacks record their .slp live; each must be what Slippi Dolphin records (first frame
 # -123, Game Start after InitOnlinePlay, names and codes) and play back to the live match's checksums

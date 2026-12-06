@@ -279,7 +279,7 @@ fn watches_two_broadcasts_through_a_drop_and_writes_identical_files() {
     let notices = Arc::new(Mutex::new(Vec::<Notice>::new()));
     let viewer = {
         let (stop, notices) = (stop.clone(), notices.clone());
-        std::thread::spawn(move || run(&cfg, &stop, &mut |n| notices.lock().unwrap().push(n.clone())))
+        std::thread::spawn(move || { let _ = run(&cfg, &stop, &mut |n| notices.lock().unwrap().push(n.clone())); })
     };
     let t0 = Instant::now();
     loop {
@@ -473,7 +473,7 @@ fn run_until(cfg: Config, secs: u64, until: impl Fn() -> bool) {
     {
         let stop = stop.clone();
         std::thread::spawn(move || {
-            run(&cfg, &stop, &mut |_| {});
+            let _ = run(&cfg, &stop, &mut |_| {});
             let _ = tx.send(());
         });
     }

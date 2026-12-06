@@ -263,11 +263,44 @@ pub fn watch(to: std::net::SocketAddr, out: &str, games: u32, limit: Duration) -
 /// The server is `--server` or `SLIPPI_WS_SERVER`; the token is read from the file on every connect, never logged.
 pub fn viewer_cmd(args: &[String]) -> std::process::ExitCode {
     use melee_net::slippi_viewer as sv;
-    const USAGE: &str = "usage: melee slippi-viewer --token-file PATH --out-dir DIR [--server wss://...] [--notify http://127.0.0.1:PORT/PATH] [--poll-secs N]";
+    use melee_net::slippi_token as st;
+    const USAGE: &str = "usage: melee slippi-viewer (--refresh-token-file PATH --firebase-api-key-file PATH | --token-file PATH) --out-dir DIR [--server wss://...] [--notify http://127.0.0.1:PORT/PATH] [--poll-secs N]";
     let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
-    let (Some(token), Some(out)) = (get("--token-file"), get("--out-dir")) else {
+    let Some(out) = get("--out-dir") else {
         eprintln!("{USAGE}");
         return std::process::ExitCode::from(2);
+    };
+    // one sign-in source: a refresh token the viewer keeps exchanging, or an ID token someone else keeps fresh
+    let (token, refresh) = match (get("--token-file"), get("--refresh-token-file")) {
+        (Some(_), Some(_)) => {
+            eprintln!("slippi-viewer: --token-file and --refresh-token-file are mutually exclusive
+{USAGE}");
+            return std::process::ExitCode::from(2);
+        }
+        (None, None) => {
+            eprintln!("{USAGE}");
+            return std::process::ExitCode::from(2);
+        }
+        (Some(t), None) => (t, None),
+        (None, Some(r)) => {
+            let Some(kf) = get("--firebase-api-key-file") else {
+                eprintln!("slippi-viewer: --refresh-token-file needs --firebase-api-key-file (the Slippi Launcher's Firebase web API key)
+{USAGE}");
+                return std::process::ExitCode::from(2);
+            };
+            let key = match st::read_secret(std::path::Path::new(&kf)) {
+                Ok(k) => k,
+                Err(e) => {
+                    eprintln!("slippi-viewer: API key file {e}");
+                    return std::process::ExitCode::from(2);
+                }
+            };
+            if let Err(e) = st::read_secret(std::path::Path::new(&r)) {
+                eprintln!("slippi-viewer: refresh token file {e}");
+                return std::process::ExitCode::from(2);
+            }
+            (String::new(), Some(st::RefreshConfig::new(r, key)))
+        }
     };
     let Some(server) = get("--server").or_else(|| std::env::var("SLIPPI_WS_SERVER").ok()).filter(|s| !s.is_empty()) else {
         eprintln!("slippi-viewer: no server: --server URL or SLIPPI_WS_SERVER (Slippi's broadcast WebSocket)\n{USAGE}");
@@ -277,11 +310,14 @@ pub fn viewer_cmd(args: &[String]) -> std::process::ExitCode {
         eprintln!("slippi-viewer: {e}");
         return std::process::ExitCode::from(2);
     }
-    if let Err(e) = sv::read_token(std::path::Path::new(&token)) {
-        eprintln!("slippi-viewer: {e}");
-        return std::process::ExitCode::from(2);
+    if refresh.is_none() {
+        if let Err(e) = sv::read_token(std::path::Path::new(&token)) {
+            eprintln!("slippi-viewer: {e}");
+            return std::process::ExitCode::from(2);
+        }
     }
     let mut cfg = sv::Config::new(server.clone(), token, out.clone());
+    cfg.refresh = refresh;
     // never faster than the Launcher's auto refresh
     if let Some(s) = get("--poll-secs").and_then(|s| s.parse::<u64>().ok()) {
         cfg.poll = Duration::from_secs(s).max(sv::LAUNCHER_POLL);
@@ -303,11 +339,18 @@ pub fn viewer_cmd(args: &[String]) -> std::process::ExitCode {
     });
     eprintln!("slippi-viewer: {server} -> {out}, list every {} s", cfg.poll.as_secs());
     let stop = std::sync::atomic::AtomicBool::new(false);
-    sv::run(&cfg, &stop, &mut |n| {
+    let r = sv::run(&cfg, &stop, &mut |n| {
         eprintln!("slippi-viewer: {}", n.line());
         if let (Some(tx), Some(j)) = (&notify, n.json()) {
             let _ = tx.send(j);
         }
     });
-    std::process::ExitCode::SUCCESS
+    match r {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        // the refresh failed for 24 h: exit non-zero so the supervisor restarts it and alerts
+        Err(e) => {
+            eprintln!("slippi-viewer: exiting: {e}");
+            std::process::ExitCode::FAILURE
+        }
+    }
 }

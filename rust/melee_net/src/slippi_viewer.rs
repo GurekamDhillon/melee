@@ -26,6 +26,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::slippi_mm::{quote, Json, Target, Ws, READ_TIMED_OUT};
+use crate::slippi_token::{permission_warning, RefreshConfig, Tick, Tokens};
 use crate::yougame_relay::unb64;
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -660,6 +661,8 @@ pub struct Config {
     pub dead_after: Duration,
     /// Broadcasts watched at once.
     pub max_broadcasts: usize,
+    /// Keep the sign-in alive from the account's refresh token (`--refresh-token-file`); `token_file` is then unused.
+    pub refresh: Option<RefreshConfig>,
 }
 
 /// The Launcher's Spectate page auto refresh (use_auto_refresh.ts `AUTO_REFRESH_INTERVAL_MS`).
@@ -678,6 +681,7 @@ impl Config {
             max_message: MAX_MESSAGE,
             dead_after: LAUNCHER_POLL * 2 + Duration::from_secs(15),
             max_broadcasts: MAX_BROADCASTS,
+            refresh: None,
         }
     }
 }
@@ -724,24 +728,57 @@ fn nap(d: Duration, stop: &AtomicBool) {
 
 /// Watch until `stop` is set: connect, list, watch every broadcast sent to this viewer, write its games, poll the
 /// list every `poll`; on any disconnect reconnect with backoff and pick every broadcast up at its cursor. Each
-/// notice goes to `notice` (the log line and `--notify` are the caller's).
-pub fn run(cfg: &Config, stop: &AtomicBool, notice: &mut dyn FnMut(&Notice)) {
+/// notice goes to `notice` (the log line and `--notify` are the caller's). With `cfg.refresh` the ID token is kept
+/// fresh from the refresh token ([`Tokens`]); `Err` when that has failed for `give_up_after` (24 h), so the service
+/// exits non-zero and its supervisor restarts it and says so.
+pub fn run(cfg: &Config, stop: &AtomicBool, notice: &mut dyn FnMut(&Notice)) -> Result<(), String> {
     let mut v = Viewer::new(&cfg.out_dir);
     v.set_max_message(cfg.max_message);
     v.set_max_broadcasts(cfg.max_broadcasts);
     let target = match server_target(&cfg.server) {
         Ok(t) => t,
         Err(e) => {
-            notice(&Notice::Log(e));
-            return;
+            notice(&Notice::Log(e.clone()));
+            return Err(e);
         }
+    };
+    let mut tokens = Tokens::new(&cfg.token_file, cfg.refresh.clone());
+    let secret_file = cfg.refresh.as_ref().map_or(cfg.token_file.as_path(), |r| r.refresh_file.as_path());
+    if let Some(w) = permission_warning(secret_file) {
+        notice(&Notice::Log(format!("warning: {w}")));
+    }
+    // a refresh when one is due; Err only to give up
+    let tick = |tokens: &mut Tokens, notice: &mut dyn FnMut(&Notice)| -> Result<(), String> {
+        match tokens.tick() {
+            Tick::Nothing => {}
+            Tick::Refreshed { valid_for, rotated } => notice(&Notice::Log(format!(
+                "token refreshed (valid {} min{})",
+                valid_for.as_secs() / 60,
+                if rotated { "; the new refresh token is saved" } else { "" }
+            ))),
+            Tick::Failed(why) => notice(&Notice::Log(format!("{why}; retrying in {} s", tokens.retry_in().as_secs()))),
+            Tick::GiveUp(why) => {
+                notice(&Notice::Log(why.clone()));
+                return Err(why);
+            }
+        }
+        Ok(())
     };
     let mut backoff = cfg.backoff_min;
     let emit = |ns: Vec<Notice>, notice: &mut dyn FnMut(&Notice)| ns.iter().for_each(|n| notice(n));
     while !stop.load(Ordering::Relaxed) {
-        let token = match read_token(&cfg.token_file) {
+        if let Err(e) = tick(&mut tokens, notice) {
+            emit(v.close_all("token refresh gave up"), notice);
+            return Err(e);
+        }
+        let token = match tokens.token() {
             Ok(t) => t,
             Err(e) => {
+                // a refresh that has not succeeded yet waits for its own retry, not the link backoff
+                if tokens.refreshing() {
+                    nap(tokens.retry_in().max(Duration::from_millis(50)), stop);
+                    continue;
+                }
                 notice(&Notice::Log(e));
                 nap(backoff, stop);
                 backoff = (backoff * 2).min(cfg.backoff_max);
@@ -753,6 +790,10 @@ pub fn run(cfg: &Config, stop: &AtomicBool, notice: &mut dyn FnMut(&Notice)) {
         let mut ws = match ws {
             Ok(w) => w,
             Err(e) => {
+                // refused for the token: refresh before the next try
+                if e.starts_with("upgrade refused") && (e.contains(" 401") || e.contains(" 403")) {
+                    tokens.mark_stale();
+                }
                 notice(&Notice::Log(format!("connect failed: {e}; retrying in {} s", backoff.as_secs_f32())));
                 nap(backoff, stop);
                 backoff = (backoff * 2).min(cfg.backoff_max);
@@ -778,6 +819,12 @@ pub fn run(cfg: &Config, stop: &AtomicBool, notice: &mut dyn FnMut(&Notice)) {
             if stop.load(Ordering::Relaxed) {
                 ws.close();
                 break;
+            }
+            // about 5 minutes before the ID token expires, a new one (used at the next connect)
+            if let Err(e) = tick(&mut tokens, notice) {
+                ws.close();
+                emit(v.close_all("token refresh gave up"), notice);
+                return Err(e);
             }
             if last_list.elapsed() >= cfg.poll {
                 last_list = Instant::now();
@@ -810,6 +857,10 @@ pub fn run(cfg: &Config, stop: &AtomicBool, notice: &mut dyn FnMut(&Notice)) {
         if stop.load(Ordering::Relaxed) {
             break;
         }
+        // dropped without a close frame: the Launcher's 1006, which it takes for an expired token
+        if !why.starts_with("server closed the connection") || why.contains("(code 1006)") {
+            tokens.mark_stale();
+        }
         // a link that held a while starts the backoff over (the Launcher reconnects at once after an abnormal close)
         if since.elapsed() >= Duration::from_secs(60) {
             backoff = cfg.backoff_min;
@@ -819,6 +870,7 @@ pub fn run(cfg: &Config, stop: &AtomicBool, notice: &mut dyn FnMut(&Notice)) {
         backoff = (backoff * 2).min(cfg.backoff_max);
     }
     emit(v.close_all("viewer stopped"), notice);
+    Ok(())
 }
 
 /// POST `body` (JSON) to an `http://host:port/path` URL. Plain HTTP only: the ladder server is on the same machine.

@@ -607,6 +607,11 @@ fn main_inner() -> ExitCode {
             }
         };
     }
+    // The headless Slippi broadcast viewer (a server's service): dispatched before anything that touches saves, the
+    // YouGame bridge or a window, so it runs with no GPU, display or ISO.
+    if std::env::args().nth(1).as_deref() == Some("slippi-viewer") {
+        return slippi_spectate::viewer_cmd(&std::env::args().skip(1).collect::<Vec<_>>());
+    }
     // A plain double-click (no arguments): Slippi online play with defaults (dblclick.rs). Any command runs as before.
     let double_click = std::env::args().len() == 1;
     let dbl_args = if double_click {

@@ -50,6 +50,15 @@ impl Json {
     /// [`melee_core::inlimits::JSON_MAX_DEPTH`] (a server's `[[[[...` would otherwise overflow the stack).
     pub fn parse(s: &str) -> Option<Json> {
         melee_core::inlimits::json_size_ok(s.len()).ok()?;
+        Self::parse_capped(s, usize::MAX)
+    }
+
+    /// [`Json::parse`] with its own size cap `max` instead of [`melee_core::inlimits::JSON_MAX_BYTES`] (a reader that
+    /// already capped the input, as the broadcast viewer's catch-up messages; the depth cap stays).
+    pub fn parse_capped(s: &str, max: usize) -> Option<Json> {
+        if s.len() > max {
+            return None;
+        }
         let b = s.as_bytes();
         let mut i = 0;
         let v = parse_value(b, &mut i, 0)?;
@@ -428,6 +437,10 @@ pub struct Ws {
     mask: u32,
     /// Bytes of an oversized frame still to be thrown away as they arrive ([`melee_core::inlimits::WS_MAX_FRAME`]).
     skip: u64,
+    /// The largest frame / text message kept ([`Ws::set_max_message`]; default the inlimits caps).
+    max_msg: usize,
+    /// A fragmented text message being put together (RFC 6455 5.4: a text frame without FIN, then continuations).
+    frag: Option<Vec<u8>>,
 }
 
 impl Ws {
@@ -486,10 +499,12 @@ impl Ws {
         let s = TcpStream::connect_timeout(&addr, timeout).map_err(|e| e.to_string())?;
         s.set_nodelay(true).ok();
         s.set_read_timeout(Some(timeout)).ok();
+        s.set_write_timeout(Some(timeout)).ok();
+        let deadline = std::time::Instant::now() + timeout;
         let s = if tls { Self::tls(host, s)? } else { Stream::Plain(s) };
         let key = "R0QtbWVsZWUtc2xpcHBpMw=="; // any 16 bytes, base64
         let req = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n{extra}\r\n");
-        let mut ws = Ws { s, buf: Vec::new(), mask: 0x5EED_1234, skip: 0 };
+        let mut ws = Ws { s, buf: Vec::new(), mask: 0x5EED_1234, skip: 0, max_msg: melee_core::inlimits::WS_MAX_MESSAGE, frag: None };
         ws.s.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
         loop {
             if let Some(p) = ws.buf.windows(4).position(|w| w == b"\r\n\r\n") {
@@ -502,6 +517,10 @@ impl Ws {
             }
             if ws.buf.len() > melee_core::inlimits::WS_MAX_HANDSHAKE {
                 return Err(format!("upgrade answer over {} bytes", melee_core::inlimits::WS_MAX_HANDSHAKE));
+            }
+            // a server dripping the answer a byte at a time stops at the connect timeout, not one per read
+            if std::time::Instant::now() > deadline {
+                return Err("upgrade answer timed out".into());
             }
             ws.fill()?;
         }
@@ -544,6 +563,12 @@ impl Ws {
             #[cfg(feature = "real-net")]
             Stream::Tls(s) => s.sock.set_read_timeout(t).ok(),
         };
+    }
+
+    /// Raise (or lower) the frame / message cap for this connection: a Slippi broadcast catch-up answer can carry a
+    /// whole game's events in one message (several MB), which the default 1 MiB cap would drop.
+    pub fn set_max_message(&mut self, n: usize) {
+        self.max_msg = n;
     }
 
     /// Close the connection (a close frame; errors ignored).
@@ -593,7 +618,20 @@ impl Ws {
     /// [`melee_core::inlimits::WS_MAX_FRAME`] (or a text message over [`melee_core::inlimits::WS_MAX_MESSAGE`]) is
     /// dropped unread, with a log line: its bytes are discarded as they arrive, never buffered.
     pub fn recv_text(&mut self) -> Result<String, String> {
+        self.recv_text_until(None)
+    }
+
+    /// [`Ws::recv_text`] that gives up with [`READ_TIMED_OUT`] after `d` even while bytes or control frames keep
+    /// arriving (a caller's loop gets its turn; buffered data and a message being put together are kept).
+    pub fn recv_text_within(&mut self, d: Duration) -> Result<String, String> {
+        self.recv_text_until(Some(std::time::Instant::now() + d))
+    }
+
+    fn recv_text_until(&mut self, deadline: Option<std::time::Instant>) -> Result<String, String> {
         loop {
+            if deadline.is_some_and(|t| std::time::Instant::now() > t) {
+                return Err(READ_TIMED_OUT.into());
+            }
             if self.skip > 0 {
                 let k = (self.buf.len() as u64).min(self.skip) as usize;
                 self.buf.drain(..k);
@@ -603,23 +641,54 @@ impl Ws {
                     continue;
                 }
             }
-            match next_frame(&self.buf) {
+            match next_frame_capped(&self.buf, self.max_msg as u64) {
                 Frame::Partial => {}
                 Frame::Oversize { header, len } => {
-                    eprintln!("ws: dropped a {len}-byte frame (opcode {:#x}): over the {}-byte cap", self.buf[0] & 0x0F, melee_core::inlimits::WS_MAX_FRAME);
+                    eprintln!("ws: dropped a {len}-byte frame (opcode {:#x}): over the {}-byte cap", self.buf[0] & 0x0F, self.max_msg);
                     self.buf.drain(..header);
                     self.skip = len;
+                    // a dropped piece spoils the message it belongs to
+                    self.frag = None;
                     continue;
                 }
-                Frame::Whole { op, header, len, mask } => {
+                Frame::Whole { op, header, len, mask, fin } => {
                     let mut data: Vec<u8> = self.buf[header..header + len].to_vec();
                     if let Some(m) = mask {
                         data.iter_mut().enumerate().for_each(|(i, b)| *b ^= m[i % 4]);
                     }
                     self.buf.drain(..header + len);
+                    // RFC 6455 5.5: control frames are whole and at most 125 bytes (a 64 MiB ping is not echoed)
+                    if op & 0x08 != 0 && (!fin || len > 125) {
+                        return Err(format!("protocol error: a {len}-byte control frame (opcode {op:#x})"));
+                    }
+                    // a new data frame while a fragmented message is open: that message is broken, drop it
+                    if (op == 1 || op == 2) && self.frag.take().is_some() {
+                        eprintln!("ws: dropped an unfinished fragmented message");
+                    }
+                    // fragments: a text frame without FIN starts a message, continuations (op 0) add to it
+                    let (op, data) = match (op, fin) {
+                        (1, false) => {
+                            self.frag = Some(data);
+                            continue;
+                        }
+                        (0, _) => {
+                            let Some(mut m) = self.frag.take() else { continue };
+                            if m.len().saturating_add(data.len()) > self.max_msg {
+                                eprintln!("ws: dropped a fragmented text message: over the {}-byte cap", self.max_msg);
+                                continue;
+                            }
+                            m.extend_from_slice(&data);
+                            if !fin {
+                                self.frag = Some(m);
+                                continue;
+                            }
+                            (1, m)
+                        }
+                        x => (x.0, data),
+                    };
                     match op {
-                        1 if data.len() > melee_core::inlimits::WS_MAX_MESSAGE => {
-                            eprintln!("ws: dropped a {}-byte text message: over the {}-byte cap", data.len(), melee_core::inlimits::WS_MAX_MESSAGE);
+                        1 if data.len() > self.max_msg => {
+                            eprintln!("ws: dropped a {}-byte text message: over the {}-byte cap", data.len(), self.max_msg);
                         }
                         1 => return String::from_utf8(data).map_err(|e| e.to_string()),
                         8 => {
@@ -644,13 +713,18 @@ pub enum Frame {
     Partial,
     /// A frame whose payload is longer than [`melee_core::inlimits::WS_MAX_FRAME`]: `header` bytes, then `len` to skip.
     Oversize { header: usize, len: u64 },
-    /// A whole frame: opcode, header bytes (with the mask key), payload bytes, the mask key if masked.
-    Whole { op: u8, header: usize, len: usize, mask: Option<[u8; 4]> },
+    /// A whole frame: opcode, header bytes (with the mask key), payload bytes, the mask key if masked, the FIN bit.
+    Whole { op: u8, header: usize, len: usize, mask: Option<[u8; 4]>, fin: bool },
 }
 
 /// Read the frame at the start of `buf` (RFC 6455 5.2). The payload length is checked against
 /// [`melee_core::inlimits::WS_MAX_FRAME`] as soon as the header is in, before anything is buffered for it.
 pub fn next_frame(buf: &[u8]) -> Frame {
+    next_frame_capped(buf, melee_core::inlimits::WS_MAX_FRAME)
+}
+
+/// [`next_frame`] with the payload cap `cap` instead of [`melee_core::inlimits::WS_MAX_FRAME`].
+pub fn next_frame_capped(buf: &[u8], cap: u64) -> Frame {
     if buf.len() < 2 {
         return Frame::Partial;
     }
@@ -665,15 +739,16 @@ pub fn next_frame(buf: &[u8]) -> Frame {
     if masked {
         p += 4;
     }
-    if len > melee_core::inlimits::WS_MAX_FRAME {
+    if len > cap {
         return if buf.len() >= p { Frame::Oversize { header: p, len } } else { Frame::Partial };
     }
     let len = len as usize;
-    if buf.len() < p + len {
+    let Some(end) = p.checked_add(len) else { return Frame::Partial };
+    if buf.len() < end {
         return Frame::Partial;
     }
     let mask = masked.then(|| buf[p - 4..p].try_into().unwrap());
-    Frame::Whole { op: b0 & 0x0F, header: p, len, mask }
+    Frame::Whole { op: b0 & 0x0F, header: p, len, mask, fin: b0 & 0x80 != 0 }
 }
 
 /// Join the queue and wait for `match` (or `error`), up to `timeout`.
@@ -965,7 +1040,7 @@ mod tests {
     fn frame_header_caps() {
         let cap = melee_core::inlimits::WS_MAX_FRAME;
         assert_eq!(next_frame(&[0x81]), Frame::Partial);
-        assert_eq!(next_frame(&[0x81, 2, b'h', b'i']), Frame::Whole { op: 1, header: 2, len: 2, mask: None });
+        assert_eq!(next_frame(&[0x81, 2, b'h', b'i']), Frame::Whole { op: 1, header: 2, len: 2, mask: None, fin: true });
         // 64-bit length 2^63: no allocation, no overflow; the header is reported so the payload can be skipped
         let mut h = vec![0x81, 127];
         h.extend_from_slice(&(1u64 << 63).to_be_bytes());

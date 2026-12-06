@@ -187,6 +187,14 @@ impl Drop for SysScope {
     }
 }
 
+/// Set this thread's system-heap flag (what [`SysScope`] sets); returns the previous one. Thread-local: unlike
+/// [`set_active`] it never touches the game thread's mode from another thread, and putting the returned value back
+/// restores exactly what was there (a switch built on `active()` + `set_active` cleared the global mode when entered
+/// under a `SysScope`, where `active()` reads false while the game scope is on).
+pub fn set_foreign(on: bool) -> bool {
+    FOREIGN.with(|f| f.replace(on))
+}
+
 /// True while the engine code runs (allocations go to the arena), on the game thread.
 #[inline]
 pub fn active() -> bool {

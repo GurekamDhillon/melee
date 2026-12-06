@@ -188,11 +188,7 @@ impl Audio {
         crate::engine_audio::boot_sound(iso, false)?;
         apply_mix_settings();
         // the device / mixer allocations are the harness's, never the game arena's (melee_audio::output::HOST_HEAP)
-        let _ = melee_audio::output::HOST_HEAP.set(|on| {
-            let prev = melee_engine::arena::active();
-            melee_engine::arena::set_active(on);
-            prev
-        });
+        crate::engine_audio::host_heap_switch();
         // a core v1.1 host plays the mix: it is captured per tick and handed over (corev1.rs), no device of our own
         if headless || HOST_MIX.load(std::sync::atomic::Ordering::Relaxed) {
             return Ok(Audio { out: None, dev_open: false, capture: Some(Vec::new()), resume_cd: 0, in_match: false.into(), ducked: false.into(), last_underruns: 0, seg: Default::default() });

@@ -382,7 +382,7 @@ pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
     }
     let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
     let Some(path) = get("--slp") else {
-        eprintln!("usage: melee slpcheck --slp FILE [--frames N] [--iso DISC.iso] [--csv SUMMARY.csv] [--no-resync] [--gecko] [--cpu-slots | --cpu-ai] [--time [--time-csv FILE]] [--render [--render-scale N]]");
+        eprintln!("usage: melee slpcheck --slp FILE [--frames N] [--iso DISC.iso] [--csv SUMMARY.csv] [--no-resync] [--play-seeds] [--gecko] [--cpu-slots | --cpu-ai] [--time [--time-csv FILE]] [--render [--render-scale N]]");
         return ExitCode::from(2);
     };
     let iso = get("--iso").or_else(|| std::env::var("GW_ISO_VANILLA").ok());
@@ -572,6 +572,7 @@ pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
     let ports: Vec<usize> = (0..4).filter(|&i| conv.scn.players[i].is_some()).collect();
     let posts: Vec<Vec<Option<slp::Post>>> = (0..4).map(|p| if ports.contains(&p) { file.post_by_port(p) } else { Vec::new() }).collect();
     let max_ticks: usize = get("--frames").and_then(|s| s.parse().ok()).unwrap_or(usize::MAX);
+    let play_seeds = args.iter().any(|a| a == "--play-seeds");
     let dump = std::env::var_os("SLPCHECK_DUMP").is_some();
     let mut first: Option<First> = None;
     let mut per_field: [Option<i32>; 12] = [None; 12];
@@ -669,7 +670,14 @@ pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
             // wrong values. The forced value is recovered from the recorded Pre-Frame seed by stepping the LCG back (up to 64 draws)
             // to the nearest value with the Frame Start low half, the frame offset kept from frame to frame.
             let pre = ports.iter().find_map(|&p| pl.input(p as i32, false).map(|i| i.seed).filter(|&s| s != 0));
-            if pl.r.online && sd != 0 && !pl.r.fs_forced {
+            if play_seeds {
+                // `--play-seeds`: the seed every frame as `play --replay` / `golden --slp` / `clip` force it
+                // (slp_play::replay_frame), so this check covers their playback too
+                let ps = pl.playback_seed();
+                if ps != 0 {
+                    melee_runtime::tu::random::global::state().set_logic_seed(ps);
+                }
+            } else if pl.r.online && sd != 0 && !pl.r.fs_forced {
                 let forced = pre.and_then(|rec| online_forced_seed(rec, sd, unsafe { &mut FS_OFFSET })).unwrap_or(sd.wrapping_add(unsafe { FS_OFFSET }));
                 if std::env::var_os("SLPCHECK_PREDBG").is_some() && forced != sd { eprintln!("PREDBG f{fr} sd={sd:08x} forced={forced:08x}"); }
                 melee_runtime::tu::random::global::state().set_logic_seed(forced);

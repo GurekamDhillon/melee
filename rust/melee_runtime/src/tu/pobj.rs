@@ -189,9 +189,9 @@ pub static mut DISCARD_OFF:bool=false;
 /// render-only pose capture runs (it records the matrices this skips).
 #[inline(always)]
 pub unsafe fn mtx_discarded()->bool{!DISCARD_OFF&&(DISCARD_HEADLESS||ext::gx_suppress_draws!=0)&&!crate::pose_capture::on()}
-/// No frame is ever presented (no GX bridge): material, texture and vertex-descriptor setup may be skipped too
-/// (`HSD_DObjDisp`, `HSD_PObjDisp`). They write GX state, HSD's render-state caches and render-only object fields
-/// (TObj ids / texture matrices, LObj flags), none of which the simulation reads.
+/// No frame is ever presented (no GX bridge): the vertex-descriptor setup and display-list call may be skipped too
+/// (`HSD_PObjDisp`). They write GX state only. The material setup in `HSD_DObjDisp` is not skipped: it leaves bytes in
+/// game memory that the simulation reads back (dobj.rs).
 #[inline(always)]
 pub unsafe fn draws_headless()->bool{!DISCARD_OFF&&DISCARD_HEADLESS&&!crate::pose_capture::on()}
 unsafe fn kind(p:*const HSD_PObj)->u16 {(*p).flags&0x3000}

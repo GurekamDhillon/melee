@@ -306,6 +306,36 @@ fn fake_network_matches_all_local() {
     }
 }
 
+/// rv26: a pad script fed by game frame (RbSession::frame_input) is asked once per frame, in order, and every local
+/// port takes that frame's pad (asked per local slot, it advanced the script once per port).
+#[test]
+fn frame_input_once_per_frame_for_every_local_port() {
+    let _g = GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut m = Match::new();
+    m.live = true;
+    let mut s: RbSession<Match> = RbSession::new(RbConfig { src: InputSource::Live, remote_mask: 0, ..RbConfig::default() });
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let a = asked.clone();
+    s.frame_input = Some(Box::new(move |ff| {
+        a.borrow_mut().push(ff);
+        rb_gen(7, 0, a.borrow().len() as i32)
+    }));
+    s.scene_begin(2);
+    for _ in 0..300 {
+        run_tick(&mut s, &mut m, None);
+    }
+    let asked = asked.borrow();
+    assert!(asked.len() > 250, "{} frames asked", asked.len());
+    assert!(asked.windows(2).all(|w| w[1] == w[0] + 1), "frames asked out of order or twice: {:?}", &asked[..20.min(asked.len())]);
+    for (k, &ff) in asked.iter().enumerate().take(200) {
+        let want = rb_gen(7, 0, k as i32 + 1);
+        for port in 0..2 {
+            let got = s.input_for(port, false, ff);
+            assert!(got.is_none() || got.unwrap().buttons == want.buttons, "port {port} frame {ff}: not the frame's pad");
+        }
+    }
+}
+
 // ---- two peers over gw_net on the simnet --------------------------------------------------------
 
 type Sess = RbSession<Match>;

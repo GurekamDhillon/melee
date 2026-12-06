@@ -582,6 +582,9 @@ fn establish_inner(args: &[String], t0: Instant, max_s: u64) -> Result<Linked, L
     cl.connect_timeout_ms = 30000;
     // connect, then exchange MATCH_SELECTIONS (the decider's rng_offset is the match's)
     let rng_offset = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(1) ^ 0x9E37_79B9) % 0xFFFF;
+    // test hook (MELEE_SLIPPI_TEST_RNG_OFFSET=<hex>): a fixed offset, so a scripted loopback pair can play the same match
+    // twice (the offset seeds the match's random numbers; Slippi picks it at random)
+    let rng_offset = std::env::var("MELEE_SLIPPI_TEST_RNG_OFFSET").ok().and_then(|v| u32::from_str_radix(v.trim().trim_start_matches("0x"), 16).ok()).map_or(rng_offset, |v| v % 0xFFFF);
     // ours: --char (external id; default Falcon on port 1, Fox on port 2), --color, --stage (external id; FD)
     let mine = Selections {
         character_id: num("--char", if local_port == 0 { 0x00 } else { 0x02 }) as u8,

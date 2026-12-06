@@ -2280,6 +2280,12 @@ impl NetDriver {
                     t += &format!("{},{:08X}\n", k as i64 * 1_000_000 + (f - 1 - FIRST) as i64, h);
                 }
             }
+            // a Slippi-wire match: its final checksums by online frame
+            if let Some(sr) = &self.slippi {
+                for (&f, &h) in &sr.finals {
+                    t += &format!("{f},{h:08X}\n");
+                }
+            }
             if let Err(e) = std::fs::write(p, t) {
                 log(&format!("{p}: {e}"));
             }
@@ -2488,7 +2494,8 @@ impl NetDriver {
             phase: NetPhase::PreMatch,
             started_at: None,
             finals: Vec::new(),
-            hash_out: None,
+            // --np-hash-out: the per-frame final hashes, as a native match writes them (scripted runs compare them)
+            hash_out: arg(args, "--np-hash-out"),
             rec_next: FIRST,
             end_frame: None,
             linger: 0,

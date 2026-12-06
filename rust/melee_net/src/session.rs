@@ -922,6 +922,9 @@ impl<G: RbGame> RbSession<G> {
     /// rb_live_sample: this frame's live sample, for `next + D`.
     fn live_sample(&mut self, next: i32) {
         let ff = next + self.cfg.delay;
+        // frame_input is asked once per frame and its pad goes to every local port (one script drives them all, as the
+        // poll broadcasts it): asked per local slot it advanced the script once per port (rv26)
+        let mut by_frame: Option<RbInput> = None;
         for s in (0..SLOTS).step_by(2) {
             let p = s >> 1;
             if !self.slot_present[s] || at(&self.truth[s], ff).is_some() {
@@ -936,7 +939,7 @@ impl<G: RbGame> RbSession<G> {
             let mut inp = rb_neutral_raw();
             let lt = &mut self.latch[p];
             if let Some(f) = self.frame_input.as_mut().filter(|_| !self.slot_remote[s]) {
-                inp = f(ff);
+                inp = *by_frame.get_or_insert_with(|| f(ff));
             } else if lt.have {
                 inp.buttons = lt.bacc as u32;
                 inp.raw = [lt.sx, lt.sy, lt.cx, lt.cy];

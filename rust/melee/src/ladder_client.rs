@@ -11,10 +11,16 @@
 //!
 //! The player's Slippi connect code is linked on the site automatically on the first Queue when the account has none
 //! (the `connectCode` field of the Slippi login file the game already plays with; no other field is read).
+//!
+//! Games reach the site by the direct report (part 3; site `ladder/upload.rs`): at the first sign-in the thread makes
+//! this install's Ed25519 key (ladder_auth.rs `InstallKey`) and registers its public half; after each game of a ladder
+//! set the game thread hands over the finished .slp ([`game_over`]) and the thread uploads it, signed over the file's
+//! SHA-256, the set, the game number, the time, a nonce, the opponent as Slippi's matchmaking showed them, and how the
+//! game ended. Sign out revokes the key on the site and deletes it.
 use crate::ladder_api::{self, Base};
 use crate::ladder_auth::{self as auth, Account, Oidc, TokenErr};
 use melee_net::slippi_mm::Json;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -38,6 +44,50 @@ pub enum Cmd {
     InMatch(bool),
     /// Offer the current set's connect again (the Queue row while matched: `Connect`).
     Connect,
+    /// A ladder game ended: upload what [`game_over`] queued.
+    Upload,
+}
+
+/// A finished ladder game waiting for its upload.
+struct Job {
+    set_id: i64,
+    slp: Vec<u8>,
+    opp_uid: String,
+    opp_code: String,
+    /// `game`, `left` (the opponent disconnected) or `desync`
+    end: &'static str,
+    tries: u32,
+}
+
+static JOBS: Mutex<Vec<Job>> = Mutex::new(Vec::new());
+/// The set the game connected for (0: none): its games are uploaded.
+static IN_SET: AtomicI64 = AtomicI64::new(0);
+
+/// A ladder set's game is being played (slp_export keeps the finished match for the upload).
+pub fn in_set() -> bool {
+    IN_SET.load(Ordering::Relaxed) != 0
+}
+
+/// The game thread, when a Slippi online game ends (play_net.rs): `end` is `game`, `left` or `desync`, `remote_port`
+/// the opponent's port (0-based). Takes the match slp_export kept and queues the upload; no network here.
+pub fn game_over(end: &'static str, remote_port: usize) {
+    let set_id = IN_SET.load(Ordering::Relaxed);
+    if set_id == 0 {
+        return;
+    }
+    let Some(slp) = crate::slp_export::take_ladder_match() else {
+        log("a ladder game ended with no recording: not uploaded");
+        return;
+    };
+    // the opponent as matchmaking gave them (MELEE_SLIPPI_IDS: port order, `name\x1Fcode\x1Fuid`)
+    let ids = std::env::var("MELEE_SLIPPI_IDS").or_else(|_| std::env::var("MELEE_SLIPPI_MM_IDS")).unwrap_or_default();
+    let opp = ids.split('\t').nth(remote_port).unwrap_or("");
+    let mut f = opp.split('\u{1F}');
+    let (_, opp_code, opp_uid) = (f.next(), f.next().unwrap_or("").to_string(), f.next().unwrap_or("").to_string());
+    if let Ok(mut j) = JOBS.lock() {
+        j.push(Job { set_id, slp, opp_uid, opp_code, end, tries: 0 });
+    }
+    send(Cmd::Upload);
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -203,7 +253,9 @@ pub fn snapshot() -> Option<View> {
 
 /// A pairing to connect to, once per set.
 pub fn take_connect() -> Option<Connect> {
-    HANDLE.get()?.view.try_lock().ok()?.connect.take()
+    let c = HANDLE.get()?.view.try_lock().ok()?.connect.take()?;
+    IN_SET.store(c.set_id, Ordering::Relaxed);
+    Some(c)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -218,11 +270,13 @@ struct Worker {
     in_match: bool,
     /// Sets already offered for a connect.
     offered: Vec<i64>,
+    /// Games uploaded per set (the next one's signed game number).
+    uploaded: std::collections::HashMap<i64, i64>,
 }
 
 impl Worker {
     fn new(view: Arc<Mutex<View>>, cancel: Arc<AtomicBool>) -> Worker {
-        Worker { view, cancel, oidc: None, acc: None, base: ladder_api::base(), in_match: false, offered: Vec::new() }
+        Worker { view, cancel, oidc: None, acc: None, base: ladder_api::base(), in_match: false, offered: Vec::new(), uploaded: Default::default() }
     }
 
     fn set(&self, f: impl FnOnce(&mut View)) {
@@ -276,6 +330,16 @@ impl Worker {
                 if self.signed_in() && matches!(self.get().queue, Queue::Queued { .. }) {
                     let _ = self.api("DELETE", "/ladder/api/queue", None);
                 }
+                // the install key goes with the sign-in: revoked on the site, then deleted here
+                if let Some(id) = auth::load_key().and_then(|k| k.id) {
+                    match self.api("DELETE", &format!("/ladder/api/keys/{id}"), None) {
+                        Ok((204 | 404, _)) => log("the install key is revoked"),
+                        Ok((s, _)) => log(&format!("revoking the install key: HTTP {s}")),
+                        Err(e) => log(&format!("revoking the install key: {e}")),
+                    }
+                }
+                auth::forget_key();
+                IN_SET.store(0, Ordering::Relaxed);
                 auth::forget();
                 self.acc = None;
                 self.cancel.store(false, Ordering::SeqCst);
@@ -292,6 +356,7 @@ impl Worker {
                 self.poll();
             }
             Cmd::InMatch(on) => self.in_match = on,
+            Cmd::Upload => self.upload_all(),
             Cmd::Connect => {
                 if let Queue::Matched(m) = self.get().queue {
                     self.offered.retain(|&s| s != m.set_id);
@@ -303,6 +368,9 @@ impl Worker {
 
     /// The timed wake: a poll when queued or matched (never in a match).
     fn tick(&mut self) {
+        if !self.in_match && JOBS.lock().is_ok_and(|j| !j.is_empty()) {
+            self.upload_all();
+        }
         if !self.in_match && self.signed_in() && matches!(self.get().queue, Queue::Queued { .. } | Queue::Matched(_)) {
             self.poll();
         }
@@ -338,6 +406,7 @@ impl Worker {
                 self.acc = Some(acc);
                 log("signed in");
                 self.fetch_me();
+                self.install_key();
             }
             Err(e) => {
                 log(&format!("sign-in: {e}"));
@@ -435,6 +504,101 @@ impl Worker {
                 if self.acc.is_some() {
                     self.set(|v| v.acct = Acct::SignedIn { name: String::new(), code: None });
                 }
+            }
+        }
+    }
+
+    /// This install's key, registered with the account (made and registered on first use).
+    fn install_key(&mut self) -> Option<auth::InstallKey> {
+        let mut k = match auth::load_key() {
+            Some(k) => k,
+            None => auth::InstallKey::generate().map_err(|e| log(&format!("install key: {e}"))).ok()?,
+        };
+        if k.id.is_none() {
+            let body = format!("{{\"public_key\":\"{}\",\"label\":\"melee-rs\"}}", k.public_hex());
+            match self.api("POST", "/ladder/api/keys", Some(&body)) {
+                Ok((200, Some(j))) => k.id = j.get("id").and_then(Json::num).map(|n| n as i64),
+                Ok((s, j)) => {
+                    log(&format!("registering the install key: HTTP {s} {}", j.as_ref().and_then(|j| j.get("code")).and_then(Json::str).unwrap_or("-")));
+                    return None;
+                }
+                Err(e) => {
+                    log(&format!("registering the install key: {e}"));
+                    return None;
+                }
+            }
+            if let Err(e) = auth::save_key(&k) {
+                log(&format!("the install key is not kept: {e}"));
+            }
+            log("the install key is registered");
+        }
+        Some(k)
+    }
+
+    /// Upload every queued game (never during a match: they wait for the menus).
+    fn upload_all(&mut self) {
+        if self.in_match {
+            return;
+        }
+        let jobs: Vec<Job> = JOBS.lock().map(|mut j| std::mem::take(&mut *j)).unwrap_or_default();
+        let mut again = Vec::new();
+        for mut job in jobs {
+            match self.upload(&job) {
+                Ok(()) => {}
+                Err(retry) if retry && job.tries < 5 => {
+                    job.tries += 1;
+                    again.push(job);
+                }
+                Err(_) => log(&format!("set {}: a game is not uploaded", job.set_id)),
+            }
+        }
+        if let Ok(mut j) = JOBS.lock() {
+            j.extend(again);
+        }
+    }
+
+    /// One signed upload. `Err(true)`: try again later (offline); `Err(false)`: refused.
+    fn upload(&mut self, job: &Job) -> Result<(), bool> {
+        let key = self.install_key().ok_or(true)?;
+        let key_id = key.id.ok_or(true)?;
+        let game_no = self.uploaded.get(&job.set_id).copied().unwrap_or(0) + 1;
+        let sha = auth::hex(ring::digest::digest(&ring::digest::SHA256, &job.slp).as_ref());
+        let time = auth::now_unix();
+        let nonce = auth::nonce().map_err(|_| true)?;
+        let msg = auth::upload_message(&sha, job.set_id, game_no, time, &nonce, &job.opp_uid, &job.opp_code, job.end);
+        let headers = [
+            ("X-Ladder-Key", key_id.to_string()),
+            ("X-Ladder-Set", job.set_id.to_string()),
+            ("X-Ladder-Game", game_no.to_string()),
+            ("X-Ladder-Time", time.to_string()),
+            ("X-Ladder-Nonce", nonce),
+            ("X-Ladder-Opponent-Uid", job.opp_uid.clone()),
+            ("X-Ladder-Opponent-Code", job.opp_code.clone()),
+            ("X-Ladder-End", job.end.to_string()),
+            ("X-Ladder-Signature", key.sign_hex(msg.as_bytes())),
+        ];
+        let t = self.token().ok_or(true)?;
+        let r = ladder_api::call_raw(&self.base, "POST", "/ladder/api/games", &t, "application/octet-stream", &headers, &job.slp);
+        match r {
+            Ok((200, j)) => {
+                self.uploaded.insert(job.set_id, game_no);
+                let get = |k: &str| j.as_ref().and_then(|j| j.get(k)).map(|v| format!("{v:?}")).unwrap_or_default();
+                log(&format!("set {}: game {game_no} ({}) uploaded: state {} held {}", job.set_id, job.end, get("state"), get("held")));
+                Ok(())
+            }
+            Ok((s, j)) => {
+                let code = j.as_ref().and_then(|j| j.get("code")).and_then(Json::str).unwrap_or("-").to_string();
+                log(&format!("set {}: game {game_no} upload refused: HTTP {s} {code}", job.set_id));
+                if code == "unknown_key" || code == "revoked_key" {
+                    // the site no longer knows this key: a new one next time
+                    auth::forget_key();
+                    return Err(true);
+                }
+                Err(s == 401 && code == "-")
+            }
+            Err(e) => {
+                log(&format!("set {}: upload: {e}", job.set_id));
+                Err(true)
             }
         }
     }
@@ -555,8 +719,9 @@ pub fn ui_tick(o: &mut crate::settings_overlay::Overlay, in_match: bool) {
     let Some(v) = snapshot() else { return };
     let prev_matched = LAST.with(|l| matches!(l.borrow().0.queue, Queue::Matched(_)));
     if prev_matched && !matches!(v.queue, Queue::Matched(_)) {
-        // the set is over: the stage pick is the online set's again
+        // the set is over: the stage pick is the online set's again, and games are no longer uploaded
         melee_modes::tu::slippi_css::set_ladder_stages(&[]);
+        IN_SET.store(0, Ordering::Relaxed);
     }
     let text = status_text(&v, auth::now_unix());
     o.set_label(LADDER_ACCOUNT, match v.acct {

@@ -534,10 +534,15 @@ pub fn load() -> Option<Account> {
 /// Write the account atomically (temp file + rename), 0600 on Unix.
 pub fn save(acc: &Account) -> Result<(), String> {
     let p = account_path().ok_or("no config dir")?;
+    write_private(&p, acc.to_json().as_bytes()).map_err(|e| format!("account file: {e}"))
+}
+
+/// Written atomically (a temp file renamed over), mode 0600 on Unix; the directory is made if missing.
+fn write_private(p: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(d) = p.parent() {
         std::fs::create_dir_all(d).map_err(|e| format!("config dir: {}", e.kind()))?;
     }
-    let tmp = p.with_extension("json.tmp");
+    let tmp = p.with_extension("tmp");
     {
         let mut o = std::fs::OpenOptions::new();
         o.write(true).create(true).truncate(true);
@@ -546,23 +551,141 @@ pub fn save(acc: &Account) -> Result<(), String> {
             use std::os::unix::fs::OpenOptionsExt;
             o.mode(0o600);
         }
-        let mut f = o.open(&tmp).map_err(|e| format!("account file: {}", e.kind()))?;
-        f.write_all(acc.to_json().as_bytes()).map_err(|e| format!("account file: {}", e.kind()))?;
+        let mut f = o.open(&tmp).map_err(|e| e.kind().to_string())?;
+        f.write_all(bytes).map_err(|e| e.kind().to_string())?;
         let _ = f.sync_all();
     }
-    std::fs::rename(&tmp, &p).map_err(|e| format!("account file: {}", e.kind()))
+    std::fs::rename(&tmp, p).map_err(|e| e.kind().to_string())
 }
 
-/// Sign out: the file goes.
+/// Sign out: the file goes (the install key too: `forget_key`, after the site revoked it).
 pub fn forget() {
     if let Some(p) = account_path() {
         let _ = std::fs::remove_file(p);
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// The install's signing key (site: ladder/upload.rs). Made at the first sign-in, its public half registered with the
+// account; every game upload is signed with it. The private half lives next to the account file and is never logged.
+
+/// An Ed25519 key for this install, and the id the site gave it (once registered).
+pub struct InstallKey {
+    seed: [u8; 32],
+    pub id: Option<i64>,
+}
+
+impl std::fmt::Debug for InstallKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "InstallKey {{ id: {:?}, .. }}", self.id)
+    }
+}
+
+pub fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn unhex(s: &str) -> Option<Vec<u8>> {
+    if s.len() % 2 != 0 {
+        return None;
+    }
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect()
+}
+
+impl InstallKey {
+    pub fn generate() -> Result<InstallKey, String> {
+        use ring::rand::SecureRandom;
+        let mut seed = [0u8; 32];
+        ring::rand::SystemRandom::new().fill(&mut seed).map_err(|_| "no system randomness".to_string())?;
+        Ok(InstallKey { seed, id: None })
+    }
+
+    fn pair(&self) -> ring::signature::Ed25519KeyPair {
+        ring::signature::Ed25519KeyPair::from_seed_unchecked(&self.seed).expect("a 32-byte seed")
+    }
+
+    pub fn public_hex(&self) -> String {
+        use ring::signature::KeyPair;
+        hex(self.pair().public_key().as_ref())
+    }
+
+    pub fn sign_hex(&self, msg: &[u8]) -> String {
+        hex(self.pair().sign(msg).as_ref())
+    }
+
+    fn to_json(&self) -> String {
+        let id = self.id.map_or("null".to_string(), |i| i.to_string());
+        format!("{{\"seed\":\"{}\",\"id\":{id}}}", hex(&self.seed))
+    }
+}
+
+/// `ladder-key.json` beside the account file.
+pub fn key_path() -> Option<PathBuf> {
+    Some(account_path()?.with_file_name("ladder-key.json"))
+}
+
+pub fn load_key() -> Option<InstallKey> {
+    let t = melee_core::inlimits::read_json_file(&key_path()?).ok()?;
+    let j = Json::parse(&t)?;
+    let seed: [u8; 32] = unhex(j.get("seed")?.str()?)?.try_into().ok()?;
+    let id = j.get("id").and_then(Json::num).map(|n| n as i64);
+    Some(InstallKey { seed, id })
+}
+
+pub fn save_key(k: &InstallKey) -> Result<(), String> {
+    let p = key_path().ok_or("no config dir")?;
+    write_private(&p, k.to_json().as_bytes()).map_err(|e| format!("key file: {e}"))
+}
+
+pub fn forget_key() {
+    if let Some(p) = key_path() {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+/// What an upload's signature covers (the site's `ladder::upload::message`, field for field).
+#[allow(clippy::too_many_arguments)]
+pub fn upload_message(sha256_hex: &str, set_id: i64, game_no: i64, time: i64, nonce: &str, opp_uid: &str, opp_code: &str, end: &str) -> String {
+    format!("melee-rs ladder upload v1
+{sha256_hex}
+{set_id}
+{game_no}
+{time}
+{nonce}
+{opp_uid}
+{opp_code}
+{end}")
+}
+
+/// A fresh upload nonce: 24 letters and digits.
+pub fn nonce() -> Result<String, String> {
+    Ok(random_b64(18)?.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { 'x' }).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn install_key_signs_what_its_public_half_verifies() {
+        let k = InstallKey::generate().unwrap();
+        let m = upload_message("ab", 7, 2, 1000, "n0nce", "uid", "BBBB#002", "left");
+        assert_eq!(m, "melee-rs ladder upload v1
+ab
+7
+2
+1000
+n0nce
+uid
+BBBB#002
+left");
+        let sig = unhex(&k.sign_hex(m.as_bytes())).unwrap();
+        let pk = unhex(&k.public_hex()).unwrap();
+        ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, pk).verify(m.as_bytes(), &sig).unwrap();
+        assert!(!format!("{k:?}").contains(&hex(&k.seed)));
+        let n = nonce().unwrap();
+        assert!(n.len() == 24 && n.bytes().all(|b| b.is_ascii_alphanumeric()), "{n}");
+    }
 
     #[test]
     fn issuer_rules() {

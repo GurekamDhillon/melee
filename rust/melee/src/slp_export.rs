@@ -514,13 +514,20 @@ impl Exporter {
         if self.desync_only && !self.desynced {
             if crate::live_out::online_port().is_some() {
                 // the Slippi online feed (live_out.rs) had the game's start and frames: it gets its Game End too
-                let _ = self.encode(&mut m, quit, true);
+                let o = self.encode(&mut m, quit, true);
+                keep_for_ladder(&o);
             } else {
+                if crate::ladder_client::in_set() {
+                    // a ladder set's game: the client uploads it (ladder_client::game_over), written or not
+                    let o = self.encode(&mut m, quit, false);
+                    keep_for_ladder(&o);
+                }
                 crate::slippi_spectate::end_game(false);
             }
             return;
         }
         let o = self.encode(&mut m, quit, true);
+        keep_for_ladder(&o);
         if self.spec.is_empty() {
             // the live relay output's exporter (live_out.rs) with no --slp: nothing to write
             return;
@@ -572,6 +579,22 @@ pub fn set_disc(iso: &str) {
     let end = (n + 8).min(body.len());
     x.gecko = body[..end].to_vec();
     eprintln!("gw: slp: Gecko List from the disc's codes.gct: {} codes, {} bytes", melee_data::slp::gecko_codes(&x.gecko).len(), x.gecko.len());
+}
+
+/// The last finished online match's bytes while a ladder set is on (ladder_client::game_over takes them).
+static LADDER_LAST: std::sync::Mutex<Option<Vec<u8>>> = std::sync::Mutex::new(None);
+
+fn keep_for_ladder(o: &[u8]) {
+    if crate::ladder_client::in_set() {
+        if let Ok(mut l) = LADDER_LAST.try_lock() {
+            *l = Some(o.to_vec());
+        }
+    }
+}
+
+/// The match [`keep_for_ladder`] kept, once.
+pub fn take_ladder_match() -> Option<Vec<u8>> {
+    LADDER_LAST.try_lock().ok()?.take()
 }
 
 pub fn active() -> bool {

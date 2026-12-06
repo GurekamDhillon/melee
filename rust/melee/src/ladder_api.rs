@@ -71,6 +71,13 @@ pub fn base() -> Base {
 /// optional JSON body. Returns the status and the parsed body (`None` when empty, e.g. 204). Redirects are not
 /// followed; the token never appears in an error.
 pub fn call(base: &Base, method: &str, path: &str, bearer: &str, body: Option<&str>) -> Result<(u16, Option<Json>), String> {
+    let body = body.unwrap_or("");
+    let ctype = if body.is_empty() { "" } else { "application/json" };
+    call_raw(base, method, path, bearer, ctype, &[], body.as_bytes())
+}
+
+/// [`call`] with any body (`ctype` empty: none sent) and extra request headers (lines with a line break are dropped).
+pub fn call_raw(base: &Base, method: &str, path: &str, bearer: &str, ctype: &str, headers: &[(&str, String)], body: &[u8]) -> Result<(u16, Option<Json>), String> {
     let start = std::time::Instant::now();
     let caps = melee_core::inlimits::HTTP_LADDER;
     let mut s: Box<dyn melee_net::https::Stream> = if base.secure {
@@ -84,14 +91,14 @@ pub fn call(base: &Base, method: &str, path: &str, bearer: &str, body: Option<&s
         t.set_read_timeout(Some(TIMEOUT)).map_err(|e| e.to_string())?;
         Box::new(t)
     };
-    let body = body.unwrap_or("");
-    let ctype = if body.is_empty() { "" } else { "Content-Type: application/json\r\n" };
-    let req = format!(
-        "{method} {path} HTTP/1.0\r\nHost: {}\r\nUser-Agent: melee-ladder/1\r\nAccept: application/json\r\nAuthorization: Bearer {bearer}\r\n{ctype}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+    let ctype = if ctype.is_empty() { String::new() } else { format!("Content-Type: {ctype}\r\n") };
+    let extra: String = headers.iter().filter(|(k, v)| !k.contains(['\r', '\n']) && !v.contains(['\r', '\n'])).map(|(k, v)| format!("{k}: {v}\r\n")).collect();
+    let head = format!(
+        "{method} {path} HTTP/1.0\r\nHost: {}\r\nUser-Agent: melee-ladder/1\r\nAccept: application/json\r\nAuthorization: Bearer {bearer}\r\n{ctype}{extra}Content-Length: {}\r\nConnection: close\r\n\r\n",
         base.host,
         body.len()
     );
-    s.write_all(req.as_bytes()).map_err(|e| format!("{}: {}", base.host, e.kind()))?;
+    s.write_all(head.as_bytes()).and_then(|()| s.write_all(body)).map_err(|e| format!("{}: {}", base.host, e.kind()))?;
     let a = melee_core::inlimits::read_http_answer(&mut s, &caps, start, &mut |_, _| false).map_err(|e| format!("{}: {e}", base.host))?;
     let j = if a.body.iter().all(|b| b.is_ascii_whitespace()) { None } else { Some(parse(&a.body)?) };
     Ok((a.status, j))

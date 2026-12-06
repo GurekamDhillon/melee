@@ -28,11 +28,12 @@ fail=0
 run headless --headless --no-audio || fail=1
 run windowed || fail=1
 grep -q "GX decode on its thread" "$out/windowed-host.log" || { echo "FAIL windowed: the GX decode did not run on its thread"; fail=1; }
+# the runs stop at --max-frames (render ticks), so each finalises as many frames as its timing allowed: compare the
+# frames both finalised
 for f in headless-guest windowed-host windowed-guest; do
-  n=$(($(wc -l <"$out/headless-host.csv") - 1))
+  c=$(join -t, <(tail -n +2 "$out/headless-host.csv" | sort -t, -k1,1) <(tail -n +2 "$out/$f.csv" | sort -t, -k1,1) | wc -l)
   d=$(join -t, <(tail -n +2 "$out/headless-host.csv" | sort -t, -k1,1) <(tail -n +2 "$out/$f.csv" | sort -t, -k1,1) | awk -F, '$2!=$3' | wc -l)
-  m=$(($(wc -l <"$out/$f.csv") - 1))
-  echo "headless-host vs $f: $n / $m frames, $d with different hashes"
-  [ "$d" -eq 0 ] && [ "$n" -eq "$m" ] && [ "$n" -gt 1000 ] || { echo "FAIL $f"; fail=1; }
+  echo "headless-host vs $f: $c frames in both, $d with different hashes"
+  [ "$d" -eq 0 ] && [ "$c" -gt 1000 ] || { echo "FAIL $f"; fail=1; }
 done
 exit $fail

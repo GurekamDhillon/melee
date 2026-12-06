@@ -380,7 +380,9 @@ pub fn viewer_cmd(args: &[String]) -> std::process::ExitCode {
         });
         tx
     });
-    eprintln!("slippi-viewer: {server} -> {out}, list every {} s", cfg.poll.as_secs());
+    // the server URL is private (the journal is not): log its scheme only
+    let scheme = server.split_once("://").map_or("?", |(s, _)| s);
+    eprintln!("slippi-viewer: {scheme}://<server> -> {out}, list every {} s", cfg.poll.as_secs());
     let stop = std::sync::atomic::AtomicBool::new(false);
     let r = sv::run(&cfg, &stop, &mut |n| {
         eprintln!("slippi-viewer: {}", n.line());

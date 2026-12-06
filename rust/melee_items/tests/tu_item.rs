@@ -193,6 +193,11 @@ unsafe fn setup_stem() {
     m::Item_804A0E24.last_kind = rnd() as i32; m::Item_804A0E24.previous_kind = rnd() as i32; m::Item_804A0E24.rare_spawned = (rnd() & 1) as _;
 }
 
+    // The C oracle's HSD_ObjAlloc mock hands out &DBT[..] (800 bytes) for an Item (0x1530 bytes) and the C never zeroes
+    // a cell, so Item_8026862C's fresh-cell clear (item_alloc_data.free == 0, console heap behaviour; there is no C
+    // counterpart to compare) would write past DBT. Pretend every pool cell is a reused one for the op, and put the
+    // pool counter back before the state is hashed (item_alloc_data is a hashed region).
+    m::item_alloc_data.free = 1;
 }
 
 unsafe fn hash_stem() {
@@ -619,6 +624,7 @@ ret = m::Item_IsGrabbable(a0) as u32;
  }
                     _ => unreachable!(),
                 }
+m::item_alloc_data.free = 0;
                 hash_world(ft);
                 hash_stem();
                 c.line(op, k, ret);

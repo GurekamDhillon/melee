@@ -14,6 +14,12 @@ use crate::Sound;
 pub const CLASS_FIGHTER: i32 = 4;
 pub const CLASS_ITEM: i32 = 6;
 
+/// The sound objects' list is made with this capacity at boot and normally never reallocates during a match: its
+/// header is in a host static, and a run whose rollback loads restore every statics byte (no host mask:
+/// MELEE_SNAP_CHECK_NOMASK, a stripped exe with no .snapmask) would otherwise put back a pointer to a buffer a later
+/// growth freed. The C's object count is bounded by its GObj heap; far more than any match makes.
+pub const OBJS_CAP: usize = 256;
+
 /// What the sound objects read from the game. All optional; an unset one answers as the C would
 /// with nothing there (no owner class: the object frees itself on its first step).
 #[derive(Clone, Copy, Debug, Default)]
@@ -244,7 +250,7 @@ impl Sound {
     fn push_obj(&mut self, ob: SoundObj) {
         let objs = &mut self.lb.objs;
         if objs.len() == objs.capacity() {
-            crate::output::on_host_heap(|| objs.reserve(objs.len().max(16)));
+            crate::output::on_host_heap(|| objs.reserve(objs.len().max(OBJS_CAP)));
         }
         objs.push(ob);
     }
@@ -263,7 +269,7 @@ impl Sound {
         let objs = &mut self.lb.objs;
         objs.clear();
         if objs.capacity() < s.objs.len() {
-            crate::output::on_host_heap(|| objs.reserve(s.objs.len().max(16)));
+            crate::output::on_host_heap(|| objs.reserve(s.objs.len().max(OBJS_CAP)));
         }
         objs.extend_from_slice(&s.objs);
         self.lb.obj_seq = s.seq;

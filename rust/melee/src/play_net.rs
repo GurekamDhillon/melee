@@ -284,9 +284,17 @@ pub struct ModesSnap {
 }
 
 /// The sound objects for a snapshot, copied on the system heap (the snapshot outlives any arena state).
-fn save_sound_objs() -> Option<std::sync::Arc<melee_audio::posobj::SoundObjsSave>> {
+pub(crate) fn save_sound_objs() -> Option<std::sync::Arc<melee_audio::posobj::SoundObjsSave>> {
     let _s = melee_engine::arena::SysScope::enter();
     melee_audio::sim::save_sound_objs().map(std::sync::Arc::new)
+}
+
+/// A load: the sound objects as [`save_sound_objs`] copied them.
+pub(crate) fn load_sound_objs(snd: &Option<std::sync::Arc<melee_audio::posobj::SoundObjsSave>>) {
+    let _s = melee_engine::arena::SysScope::enter();
+    if let Some(snd) = snd {
+        melee_audio::sim::load_sound_objs(snd);
+    }
 }
 
 impl ModesSnap {
@@ -435,12 +443,7 @@ impl RbGame for ModesGame {
         self.with_base(|b| b.load(&s.mem));
         self.e.frames = s.frames;
         self.e.ended = s.ended;
-        {
-            let _s = melee_engine::arena::SysScope::enter();
-            if let Some(snd) = &s.snd {
-                melee_audio::sim::load_sound_objs(snd);
-            }
-        }
+        load_sound_objs(&s.snd);
     }
     fn state_hash(&self) -> u32 {
         let _zh = melee_core::frameprof::SlowSpan::new(melee_core::frameprof::Kind::Note, 300, "netplay: state hash");

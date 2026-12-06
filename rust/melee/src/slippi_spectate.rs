@@ -87,6 +87,24 @@ pub fn start() {
     }
 }
 
+/// The feed on `port` whatever the settings say (`slippi-netplay --spectator-port`: test runs that capture the
+/// broadcast for `slpconform`). Loopback only, like [`start`]; off under YouGame.
+pub fn start_on(port: u16) {
+    if RUNNING.load(Ordering::Acquire) || port == 0 || melee_platform::yougame::sandboxed() {
+        return;
+    }
+    QUEUE.with(|q| q.clear());
+    STOP.store(false, Ordering::Release);
+    RUNNING.store(true, Ordering::Release);
+    match std::thread::Builder::new().name("slippi spectator".into()).spawn(move || serve(port)) {
+        Ok(h) => THREAD.with(|t| *t = Some(h)),
+        Err(e) => {
+            RUNNING.store(false, Ordering::Release);
+            log(&format!("no thread: {e}"));
+        }
+    }
+}
+
 /// The run ends: `end_game` with `dolphin_closed`, the last messages out, the thread joined.
 pub fn stop() {
     if !RUNNING.load(Ordering::Acquire) {
@@ -162,8 +180,9 @@ fn serve(port: u16) {
     PORT.store(0, Ordering::Relaxed);
 }
 
-/// `melee slp-spectate --connect HOST:PORT --out FILE.slp [--games N] [--seconds S]`: watch a feed into a `.slp`.
-/// Exit 0 when the games were watched to their end.
+/// `melee slp-spectate --connect HOST:PORT --out FILE.slp [--games N] [--seconds S] [--capture FILE.jsonl]`: watch a
+/// feed into a `.slp`. `--capture` also keeps every message received, one per line, as sent (`melee slpconform
+/// --stream` checks it against the file). Exit 0 when the games were watched to their end.
 pub fn watch_cmd(args: &[String]) -> std::process::ExitCode {
     let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
     let Some(to) = get("--connect").and_then(|s| s.parse::<std::net::SocketAddr>().ok()) else {
@@ -176,6 +195,13 @@ pub fn watch_cmd(args: &[String]) -> std::process::ExitCode {
     };
     let games: u32 = get("--games").and_then(|s| s.parse().ok()).unwrap_or(1);
     let secs: u64 = get("--seconds").and_then(|s| s.parse().ok()).unwrap_or(600);
+    if let Some(c) = get("--capture") {
+        if let Err(e) = std::fs::write(&c, b"") {
+            eprintln!("slp-spectate: {c}: {e}");
+            return std::process::ExitCode::from(2);
+        }
+        CAPTURE.with(|k| *k = Some(c));
+    }
     match watch(to, &out, games, Duration::from_secs(secs)) {
         Ok(n) => {
             eprintln!("slp-spectate: {n} game(s) watched");
@@ -184,6 +210,20 @@ pub fn watch_cmd(args: &[String]) -> std::process::ExitCode {
         Err(e) => {
             eprintln!("slp-spectate: {e}");
             std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+/// `--capture`'s file, if any.
+static CAPTURE: SysStatic<Option<String>> = SysStatic::new(|| None);
+
+fn capture(msg: &[u8]) {
+    use std::io::Write;
+    if let Some(p) = CAPTURE.with(|k| k.clone()) {
+        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&p) {
+            let _ = f.write_all(msg);
+            let _ = f.write_all(b"
+");
         }
     }
 }
@@ -220,7 +260,10 @@ pub fn watch(to: std::net::SocketAddr, out: &str, games: u32, limit: Duration) -
                     host.send(peer, 0, connect_request(w.next_cursor).as_bytes(), true);
                 }
                 melee_net::enet::Event::Disconnect { .. } => return Err(format!("the feed closed the link ({} games)", w.games)),
-                melee_net::enet::Event::Receive { data, .. } => match w.message(&data) {
+                melee_net::enet::Event::Receive { data, .. } => match {
+                    capture(&data);
+                    w.message(&data)
+                } {
                     Seen::Reply { nick, version, cursor } => eprintln!("slp-spectate: feed \"{nick}\" {version}, from cursor {cursor}"),
                     Seen::GameStart => eprintln!("slp-spectate: game {} starts", w.games + 1),
                     Seen::Events(_) => {

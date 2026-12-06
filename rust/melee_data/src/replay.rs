@@ -312,6 +312,8 @@ pub fn parse_into(rp: &mut Replay, d: &[u8], want_post: bool) -> Result<(), Pars
         k += 3;
     }
     let mut have_in = false;
+    // the Gecko list (Message Splitter 0x10 blocks of internal command 0x3D), for the codes the Game Start does not flag
+    let mut gecko = Vec::new();
     for pass in 0..2 {
         let mut c = pos + 1 + tl;
         while c < end {
@@ -432,11 +434,18 @@ pub fn parse_into(rp: &mut Replay, d: &[u8], want_post: bool) -> Result<(), Pars
                         r.present = true;
                     }
                 }
+                0x10 if pass == 0 && sz >= 0x204 && b[0x203] == 0x3D => {
+                    // as slp.rs: 0x1 the 512-byte block, 0x201 its used size, 0x203 the internal command
+                    let n = (((b[0x201] as usize) << 8) | b[0x202] as usize).min(512);
+                    gecko.extend_from_slice(&b[1..1 + n]);
+                }
                 _ => {}
             }
             c += 1 + sz;
         }
         if pass == 0 {
+            // Slippi's FreezePokemon (04 801D45FC) ran on the console even when the Game Start byte is 0 (3.20.0)
+            rp.frozen_ps |= crate::slp::ps_freeze_pokemon_code(&gecko);
             if rp.first > rp.last || rp.first < -123 || (rp.last as i64 - rp.first as i64) > 3_600_000 {
                 return Err(ParseError::BadRange);
             }

@@ -379,6 +379,18 @@ confirmed input always wins** (a misprediction rolls back exactly as before), so
 - Scripted tests: a pad script changes exactly at a poll, so nothing ever changes between polls.
   `MELEE_TEST_EARLY_LEAD_MS=N` makes the sampler send the script's next pad (`PadScript::peek_next`) N ms before the
   poll that takes it: the same inputs reach the game either way, only when the peer learns them differs.
+  **A scripted native run without it shows `the peer's early pads were IGNORED`** (checked on loopback, `--np-lag-ms 40`,
+  1800 frames, scripted pads: no lead: both sides IGNORED after 64 guesses, wrong 60 and 64 of 64; with
+  `MELEE_TEST_EARLY_LEAD_MS=8`: nobody ignored, right 140 / wrong 6 and right 186 / wrong 114 of the predicted frames).
+  It is harness configuration, not a game bug: the sampler reads the script between polls and sees the pad the game
+  already took, so its early pad is a stale guess and the trust rule drops it, as designed. Every scripted native test
+  that wants early inputs working sets `MELEE_TEST_EARLY_LEAD_MS=8`; a run without it should be read as early inputs
+  off. Real controllers are unaffected.
+- A run that ends on `--max-frames` (or a closed window) in the middle of a match still writes its end-of-match summary
+  line and the `--np-hash-out` CSV (`NetDriver::write_evidence_at_exit`, from `RetailPlay::on_quit`), and for a Slippi-wire
+  match the `--slippi-out` CSV; the log says `the run ended mid-match; writing the evidence`.
+- The connection timeout (`--np-timeout`, 60 s) reports what it was waiting for when the room has no status line yet
+  (`waiting for the guest's first packet: none arrived`, `waiting for the host's answer: no reply to our hello`).
 
 ### Measured (play_pair.sh, windowed peers on loopback, Falcon v Fox FD, `MELEE_TEST_EARLY_LEAD_MS=8`, jitter 10 ms)
 Rollbacks per 1000 match frames, host / guest (match lengths differ run to run, so per 1000 frames):

@@ -244,7 +244,8 @@ impl Default for LbState {
             cur_hps: String::new(),
             ssm_dir: "/audio/us/",
             vol: crate::lbvol::Vol::default(),
-            objs: Vec::new(),
+            // made once, with the sound (before any snapshot base): see `Sound::push_obj`
+            objs: Vec::with_capacity(crate::posobj::OBJS_CAP),
             env: Default::default(),
             obj_seq: 0,
         }

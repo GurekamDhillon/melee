@@ -60,7 +60,7 @@ pub(crate) fn csv_row(f: usize, r: &[u32; 16]) -> String {
 pub(crate) fn replay_frame() {
     let pl = unsafe { crate::r_in() };
     pl.tick();
-    let sd = pl.resync_seed();
+    let sd = pl.playback_seed();
     if sd != 0 {
         melee_runtime::tu::random::global::state().set_logic_seed(sd);
     }
@@ -153,6 +153,7 @@ impl SlpPlay {
         let f = self.e.frames;
         replay_frame();
         let alive = self.e.tick();
+        crate::clip::cam_log(unsafe { crate::r_in() }.frame); // MELEE_CAM_LOG (the clip's view check)
         if let Some(fr) = melee_engine::gxbridge::take_frame() {
             self.frame = Some(fr);
             self.packed = melee_engine::gxbridge::shim().gx.packed.take();

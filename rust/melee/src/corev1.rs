@@ -262,11 +262,8 @@ extern "C" fn run() -> i32 {
     // a run that loads snapshots: the transcoder holds none of the game's buffers (melee_gx corev1 ROLLBACK)
     let snapshots = snapshots && std::env::var("MELEE_COREV1_NOHOLD").map_or(true, |v| v != "0");
     melee_gx::corev1::ROLLBACK.store(snapshots, std::sync::atomic::Ordering::Relaxed);
-    let _ = melee_gx::corev1::HOST_HEAP.set(|on| {
-        let prev = melee_engine::arena::active();
-        melee_engine::arena::set_active(on);
-        prev
-    });
+    // thread-local (arena::set_foreign), as engine_audio::host_heap_switch
+    let _ = melee_gx::corev1::HOST_HEAP.set(|on| !melee_engine::arena::set_foreign(!on));
     let t = unsafe { melee_gx::corev1::Transcoder::new(mem, len, Box::new(move |b: &[u8]| submit(b.as_ptr(), b.len() as u32))) };
     melee_gx::corev1::install(t);
     hlog(&format!("MEM1 {} MB at {mem:p}", len >> 20));

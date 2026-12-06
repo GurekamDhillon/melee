@@ -365,6 +365,45 @@ fn compare(c: &Cap, p: &slp::Post) -> Vec<(usize, String, String)> {
     d
 }
 
+/// The replay-tier check for other playbacks (`melee clip`): each frame's fighters against the file's Post-Frame rows,
+/// as `slpcheck` compares them (the same trace hook and [`compare`]). Observation only: the trace hook reads the
+/// fighters and changes nothing (a `play --replay` hash log equals slpcheck's row for row).
+pub(crate) struct Verify {
+    first_frame: i32,
+    posts: Vec<Vec<Option<slp::Post>>>,
+    pub compared: u64,
+}
+
+impl Verify {
+    /// Parse `data` and route the trace hook; call before the engine boots (as slpcheck does).
+    pub fn new(data: &[u8]) -> Result<Verify, String> {
+        let file = slp::parse(data, true)?;
+        install_capture(file.version[0] < 3);
+        let posts = (0..4).map(|p| file.post_by_port(p)).collect();
+        Ok(Verify { first_frame: file.first_frame, posts, compared: 0 })
+    }
+
+    /// Before each engine tick.
+    pub fn begin(&self) {
+        unsafe { CAP = [None; 4] };
+    }
+
+    /// After the tick that ran replay frame `fr`: the first difference, as "port N field engine=.. replay=..".
+    pub fn check(&mut self, fr: i32) -> Option<String> {
+        for port in 0..4 {
+            let Some(Some(p)) = self.posts[port].get((fr - self.first_frame).max(0) as usize).filter(|_| fr >= self.first_frame) else { continue };
+            let Some(c) = (unsafe { CAP[port] }) else {
+                return Some(format!("port {} absent (replay action {})", port + 1, p.action));
+            };
+            self.compared += 1;
+            if let Some((k, ev, rv)) = compare(&c, p).into_iter().next() {
+                return Some(format!("port {} field {} engine={ev} replay={rv}", port + 1, FIELDS[k]));
+            }
+        }
+        None
+    }
+}
+
 #[derive(Clone, Debug)]
 struct First {
     frame: i32,

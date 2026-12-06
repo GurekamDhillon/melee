@@ -15,6 +15,7 @@
 //!   default compression unless a format is set), for comparison.
 //!
 //! The end of the run ([`finish`]) waits for every frame in flight and every write, and reports the per-stage times.
+use melee_gx::render::Renderer;
 use melee_platform::gfx::Presenter;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{sync_channel, SyncSender};
@@ -179,6 +180,12 @@ impl Times {
     fn push(&mut self, t: std::time::Duration) {
         self.v.push(t.as_micros().min(u32::MAX as u128) as u32);
     }
+    fn mean_ms(&self) -> f64 {
+        if self.v.is_empty() {
+            return 0.0;
+        }
+        self.v.iter().map(|&x| x as f64).sum::<f64>() / self.v.len() as f64 / 1e3
+    }
     fn line(&self, name: &str) -> String {
         if self.v.is_empty() {
             return format!("{name} -");
@@ -228,6 +235,12 @@ pub struct Dump {
     sent: u64,
     window: Option<Instant>,
     failed: Option<String>,
+    /// Pipe mode ([`Dump::pipe`]): the frames go, in order, to one writer (the clip encoder's stdin), cropped to this.
+    pipe: Option<(u32, u32)>,
+    /// The last [`Dump::finish`]'s timing line.
+    pub summary: String,
+    /// Pipe mode: the per-stage means of the last [`Dump::finish`].
+    pub stages: String,
 }
 
 fn env_n(k: &str, d: usize, max: usize) -> usize {
@@ -285,11 +298,79 @@ impl Dump {
             tx = Some(s);
         }
         log(&format!("{} format {:?}{} into {}", if sync { "synchronous (MELEE_FRAME_DUMP_SYNC=1)" } else { "asynchronous" }, format, if sync { String::new() } else { format!(", ring {ring}, {threads} workers, queue {queue}") }, dir.display()));
-        Dump { dir, format, sync, ring: melee_gx::readback::Ring::new(ring), tx, workers, stats, render: Times::default(), submit: Times::default(), collect: Times::default(), queue_wait: Times::default(), sync_readback: Times::default(), sync_encode: Times::default(), sync_write: Times::default(), pace: Times::default(), last_capture: None, first_capture: None, captured: 0, sent: 0, window: None, failed: None }
+        Dump::assemble(dir, format, sync, ring, tx, workers, stats, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn assemble(dir: PathBuf, format: Format, sync: bool, ring: usize, tx: Option<SyncSender<Job>>, workers: Vec<std::thread::JoinHandle<()>>, stats: Arc<Mutex<WorkerStats>>, pipe: Option<(u32, u32)>) -> Dump {
+        Dump { dir, format, sync, ring: melee_gx::readback::Ring::new(ring), tx, workers, stats, render: Times::default(), submit: Times::default(), collect: Times::default(), queue_wait: Times::default(), sync_readback: Times::default(), sync_encode: Times::default(), sync_write: Times::default(), pace: Times::default(), last_capture: None, first_capture: None, captured: 0, sent: 0, window: None, failed: None, pipe, summary: String::new(), stages: String::new() }
+    }
+
+    /// Pipe mode (`melee clip`): every frame, in capture order, written as raw RGBA rows (the top-left `cols` x `rows`)
+    /// to `out` by one writer thread straight from the mapped readback buffer. The same ring, bounded queue and
+    /// no-drop backpressure as the file dump: a slow reader (the encoder) slows the run, it never loses a frame.
+    /// Stats: "encode" is 0 here (no CPU encode), "write" is the pipe write (the encoder's backpressure).
+    pub fn pipe(out: Box<dyn std::io::Write + Send>, cols: u32, rows: u32) -> Dump {
+        let queue = env_n("MELEE_FRAME_DUMP_QUEUE", 16, 256);
+        let ring = env_n("MELEE_FRAME_DUMP_RING", 8, 32);
+        let stats = Arc::new(Mutex::new(WorkerStats::default()));
+        let (s, r) = sync_channel::<Job>(queue);
+        let st = stats.clone();
+        let mut out = std::io::BufWriter::with_capacity(4 << 20, out);
+        let h = std::thread::Builder::new().name("clip pipe".into()).spawn(move || {
+            let mut broken = false;
+            while let Ok(c) = r.recv() {
+                if broken {
+                    continue; // drain: the ring's buffers go back, the game thread is not left waiting
+                }
+                let t0 = Instant::now();
+                let res = c.write_rows(&mut out, cols, rows);
+                drop(c);
+                let t1 = Instant::now();
+                let mut s = st.lock().unwrap();
+                s.encode.push(std::time::Duration::ZERO);
+                s.write.push(t1 - t0);
+                s.done += 1;
+                match res {
+                    Ok(()) => s.bytes += cols as u64 * rows as u64 * 4,
+                    Err(e) => {
+                        s.errors.push(format!("pipe: {e}"));
+                        broken = true;
+                    }
+                }
+            }
+            if !broken {
+                if let Err(e) = std::io::Write::flush(&mut out) {
+                    st.lock().unwrap().errors.push(format!("pipe flush: {e}"));
+                }
+            }
+            drop(out); // closes the encoder's stdin
+        });
+        let workers = match h {
+            Ok(h) => vec![h],
+            Err(e) => {
+                log(&format!("pipe writer did not start: {e}"));
+                Vec::new()
+            }
+        };
+        log(&format!("pipe {cols}x{rows} RGBA, ring {ring}, queue {queue}"));
+        Dump::assemble(PathBuf::new(), Format::Raw, false, ring, Some(s), workers, stats, Some((cols, rows)))
     }
 
     /// Capture the EFB as frame `n` (the frame the last present drew). Err: the capture failed (the run should stop).
     pub fn capture(&mut self, p: &mut Presenter, n: u32) -> Result<(), String> {
+        let us = p.last[0] + p.last[1];
+        self.capture_r(&p.renderer, us, n)
+    }
+
+    /// [`Dump::capture`] from a bare renderer (headless): `render_us` is the frame's render time.
+    pub fn capture_r(&mut self, r: &Renderer, render_us: u32, n: u32) -> Result<(), String> {
+        self.capture_src(r, None, render_us, n)
+    }
+
+    /// [`Dump::capture_r`] reading back `src` (an RGBA8 texture of `r`'s device, `w` x `h`) instead of the EFB: the
+    /// clip's output texture the EFB was blitted (scaled) into.
+    pub fn capture_src(&mut self, r: &Renderer, src: Option<(&wgpu::Texture, u32, u32)>, render_us: u32, n: u32) -> Result<(), String> {
         let now = Instant::now();
         if let Some(l) = self.last_capture.replace(now) {
             self.pace.push(now - l);
@@ -305,12 +386,12 @@ impl Dump {
             self.window = Some(now);
         }
         // the present's own prepare + draw (the render)
-        self.render.v.push(p.last[0] + p.last[1]);
+        self.render.v.push(render_us);
         if self.sync {
             let t0 = Instant::now();
-            let mut px = p.renderer.read_color();
+            let mut px = r.read_color();
             let t1 = Instant::now();
-            let (b, note) = encode(self.format, p.renderer.width, p.renderer.height, &mut px)?;
+            let (b, note) = encode(self.format, r.width, r.height, &mut px)?;
             let t2 = Instant::now();
             write_file(&self.dir, n, self.format, &b)?;
             let t3 = Instant::now();
@@ -323,18 +404,40 @@ impl Dump {
             return Ok(());
         }
         let t0 = Instant::now();
-        let done = p.renderer.readback_submit(&mut self.ring, n)?;
+        // a buffer free before the submit: finished readbacks go to the workers now, waiting on the GPU for the oldest
+        // if every buffer is in flight (a full ring that is never polled never drains)
+        {
+            let Some(tx) = self.tx.as_ref() else { return Err("no workers".into()) };
+            let (sent, qw) = (&mut self.sent, &mut self.queue_wait);
+            self.ring.make_room(&r.device, &mut |v| {
+                for c in v {
+                    let t = Instant::now();
+                    tx.send(c).map_err(|_| "the workers stopped".to_string())?;
+                    *sent += 1;
+                    qw.push(t.elapsed());
+                }
+                Ok(())
+            })?;
+        }
+        let done = match src {
+            Some((t, w, h)) => self.ring.submit(&r.device, &r.queue, t, w, h, n)?,
+            None => r.readback_submit(&mut self.ring, n)?,
+        };
         self.submit.push(t0.elapsed());
         self.send(done)
     }
 
     /// Between captures: hand finished readbacks to the workers (cheap; nothing waits).
     pub fn pump(&mut self, p: &Presenter) -> Result<(), String> {
+        self.pump_r(&p.renderer)
+    }
+
+    pub fn pump_r(&mut self, r: &Renderer) -> Result<(), String> {
         if self.sync || self.ring.in_flight() == 0 {
             return Ok(());
         }
         let t0 = Instant::now();
-        let done = p.renderer.readback_collect(&mut self.ring, false)?;
+        let done = r.readback_collect(&mut self.ring, false)?;
         if !done.is_empty() {
             self.collect.push(t0.elapsed());
         }
@@ -357,10 +460,14 @@ impl Dump {
 
     /// The end of the run: every readback, encode and write done. Logs the per-stage times; Err lists a failure.
     pub fn finish(&mut self, p: Option<&Presenter>) -> Result<(), String> {
+        self.finish_r(p.map(|p| &p.renderer))
+    }
+
+    pub fn finish_r(&mut self, p: Option<&Renderer>) -> Result<(), String> {
         let mut res = Ok(());
         if !self.sync {
             if let Some(p) = p {
-                match p.renderer.readback_collect(&mut self.ring, true) {
+                match p.readback_collect(&mut self.ring, true) {
                     Ok(d) => {
                         if let Err(e) = self.send(d) {
                             res = Err(e);
@@ -383,12 +490,12 @@ impl Dump {
         let span = self.first_capture.zip(self.last_capture).map_or(0.0, |(a, b)| (b - a).as_secs_f64());
         let fps = if span > 0.0 { (self.captured.saturating_sub(1)) as f64 / span } else { 0.0 };
         let (enc, wr) = if self.sync { (&self.sync_encode, &self.sync_write) } else { (&s.encode, &s.write) };
-        log(&format!(
+        self.summary = format!(
             "timing: {} frames {:?} {}x{}; {:.1} captures/s; {}; {}; {}; {}; {}; {}; {}; ring full waits {}; {:.1} MB written",
             self.captured,
             self.format,
-            p.map_or(0, |p| p.renderer.width),
-            p.map_or(0, |p| p.renderer.height),
+            self.pipe.map_or_else(|| p.map_or(0, |p| p.width), |d| d.0),
+            self.pipe.map_or_else(|| p.map_or(0, |p| p.height), |d| d.1),
             fps,
             self.render.line("render"),
             if self.sync { self.sync_readback.line("readback (sync)") } else { self.submit.line("readback submit") },
@@ -399,7 +506,24 @@ impl Dump {
             self.pace.line("capture pace"),
             self.ring.full_waits,
             if self.sync { 0.0 } else { s.bytes as f64 / 1e6 },
-        ));
+        );
+        log(&self.summary);
+        if self.pipe.is_some() {
+            // the clip's per-stage means (per captured frame): readback = submit + collect on the game thread, pipe =
+            // the writer's write into the encoder, encode backpressure = the game thread's wait for queue room
+            let n = self.captured.max(1) as f64;
+            let collect_total: f64 = self.collect.v.iter().map(|&x| x as f64).sum::<f64>() / 1e3 + 0.0; // an empty sum is -0.0
+            self.stages = format!(
+                "render {:.2} ms, readback {:.2} ms (submit {:.2} + collect {:.2}), pipe {:.2} ms, encode backpressure {:.2} ms (queue wait; ring full waits {}) per frame",
+                self.render.mean_ms(),
+                self.submit.mean_ms() + collect_total / n,
+                self.submit.mean_ms(),
+                collect_total / n,
+                s.write.mean_ms(),
+                self.queue_wait.v.iter().map(|&x| x as f64).sum::<f64>() / 1e3 / n + 0.0,
+                self.ring.full_waits,
+            );
+        }
         drop(s);
         if let Err(e) = &res {
             self.failed = Some(e.clone());

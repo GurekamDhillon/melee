@@ -153,6 +153,7 @@ impl SlpPlay {
         let f = self.e.frames;
         replay_frame();
         let alive = self.e.tick();
+        crate::clip::cam_log(unsafe { crate::r_in() }.frame); // MELEE_CAM_LOG (the clip's view check)
         if let Some(fr) = melee_engine::gxbridge::take_frame() {
             self.frame = Some(fr);
             self.packed = melee_engine::gxbridge::shim().gx.packed.take();

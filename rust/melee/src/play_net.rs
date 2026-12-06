@@ -489,8 +489,11 @@ impl RbGame for ModesGame {
             self.shown_resim += 1;
         }
         melee_engine::gxbridge::shim().set_suppress_draws(quiet);
-        // and its GX FIFO is dropped, not decoded: the frame is recycled unseen (`step`), and the decode is render-only
+        // and its GX FIFO is decoded for state only (no draws, no frame): the frame is never seen, but the next shown
+        // frame starts from the GX state it left (the shadow registers and HSD's state caches dedupe against it).
+        // Cleared at the end of the frame, on unwind too.
         melee_engine::gxbridge::shim().set_discard_frame(quiet);
+        let _discard = DiscardGuard;
         unsafe { melee_runtime::tu::pobj::ext::gx_suppress_draws = quiet as i32 };
         // MELEE_NP_TEST_DESYNC=<game frame>: this peer's logic RNG is perturbed before that frame (the desync check's test)
         static TEST_DESYNC: std::sync::OnceLock<Option<i32>> = std::sync::OnceLock::new();
@@ -570,8 +573,16 @@ impl RbGame for ModesGame {
             sl.rec.insert(sf + 1 - FIRST + 1, rec);
         }
         melee_engine::gxbridge::shim().set_suppress_draws(false);
-        melee_engine::gxbridge::shim().set_discard_frame(false);
         unsafe { melee_runtime::tu::pobj::ext::gx_suppress_draws = 0 };
+    }
+}
+
+/// Clears `Gx::discard` when [`ModesGame::run_frame`] ends, on unwind too: a frame left discarding would decode every
+/// later frame for state only (nothing drawn).
+struct DiscardGuard;
+impl Drop for DiscardGuard {
+    fn drop(&mut self) {
+        melee_engine::gxbridge::shim().set_discard_frame(false);
     }
 }
 

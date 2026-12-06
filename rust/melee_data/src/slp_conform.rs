@@ -39,10 +39,10 @@ pub const RULES: &[(&str, &str, &str, &str)] = &[
     ("events.sizes", "per field", "SPEC.md: Event Payloads + each event's table; slippi-js slpReader.ts", "every event's command is in the table, the walk ends exactly at the raw end, and Game Start / Game End / Frame Start / Frame Bookend sizes cover every field the file's version has (3.14.0 Game Start >= 0x2F8, 3.13.0 Game End >= 6, 3.10.0 Frame Start >= 0xC, 3.7.0 Frame Bookend >= 8)"),
     ("events.order", "0.1.0 / 3.3.0", "SPEC.md: Game Start, Game End, Message Splitter (0x10)", "Game Start exactly once right after Event Payloads; Game End exactly once, the last event; Message Splitter blocks carry the Gecko List (0x3D)"),
     ("gs.version", "0.1.0 (ladder floor 3.0.0)", "SPEC.md: Game Start 0x1 version", "version >= 3.0.0 (Frame Bookend era; replay tier 1)"),
-    ("gs.players", "0.1.0", "SPEC.md: Game Info Block player type (0 human, 1 CPU, 2 demo, 3 empty)", "every slot type 0..=3; at least 2 players; a network game has humans only; metadata players = the present slots"),
-    ("gs.connect_codes", "3.9.0", "SPEC.md: Game Start 0x221 + 0xA*i connect code; metadata players.N.names.code", "network game: each human has a code NAME#NUM (Shift JIS, fullwidth #), equal to its metadata names.code"),
+    ("gs.players", "0.1.0", "SPEC.md: Game Info Block player type (0 human, 1 CPU, 2 demo, 3 empty)", "every slot type 0..=3; at least 2 players; an online game (Game Start major scene 8, 3.7.0) has humans only; metadata players name present slots only (Slippi Dolphin leaves the object empty in some files)"),
+    ("gs.connect_codes", "3.9.0", "SPEC.md: Game Start 0x221 + 0xA*i connect code, 0x1A4 major scene; metadata players.N.names.code", "online game (major scene 8; playedOn network alone is also a console over the network): each human has a code NAME#NUM (Shift JIS, fullwidth #), equal to its metadata names.code"),
     ("gs.match_id", "3.14.0", "SPEC.md: Game Start 0x2BE session id, 0x2F1 game number, 0x2F5 tiebreaker", "session id is printable ASCII, NUL padded; with an id the game number is >= 1 (a game outside a session is not defined by the spec: its numbers are reported, not checked)"),
-    ("frames.continuity", "3.0.0 / 3.7.0", "SPEC.md: frames start at -123, Frame Bookend latest finalized frame; slippi-js slpParser.ts rollback", "first frame -123; a new frame is the previous highest + 1 (no gaps); a frame seen again is a rollback and must be after the latest finalized frame; every frame occurrence has pre (0x37) and post (0x38) for each present player and a bookend; latest finalized never goes back and never passes the frame; metadata lastFrame = the last frame"),
+    ("frames.continuity", "3.0.0 / 3.7.0", "SPEC.md: frames start at -123, Frame Bookend latest finalized frame; slippi-js slpParser.ts rollback", "first frame -123; a new frame is the previous highest + 1 (no gaps); a frame seen again is a rollback and must be after the highest latest finalized frame so far; every frame occurrence has pre (0x37) and post (0x38) for each present player and a bookend; latest finalized never passes its frame (it may step back: Slippi Dolphin 3.x files do; counted); metadata lastFrame = the last frame"),
     ("game_end", "0.1.0 / 2.0.0 / 3.13.0", "SPEC.md: Game End; slippi-js types.ts GameEndMethod", "method is 1 TIME!, 2 GAME!, 7 No Contest (3 Resolved before 2.0.0); LRAS initiator -1..3; placements (3.13.0) -1 for absent slots and 0..n-1, each once, for present ones"),
     ("playback.slpcheck", "n/a (our engine)", "docs/rust-port/notes/slpcheck.md", "melee slpcheck plays the file and every compared fighter-frame matches its Post-Frame data (status match)"),
     ("stream.cursor", "n/a (broadcast protocol)", "slippi-js src/console/dolphinConnection.ts", "every game message's cursor equals the previous message's next_cursor"),
@@ -402,7 +402,9 @@ pub fn check(d: &[u8]) -> Vec<Outcome> {
         return o;
     };
     let played_on = meta.as_ref().and_then(|m| m.get("playedOn")).and_then(Ub::as_str).unwrap_or("").to_string();
-    let network = played_on == "network";
+    // online play: Game Start major scene 8 (3.7.0). playedOn "network" alone is not it: a console streaming over
+    // the network writes it too, with no connect codes.
+    let network = gs.get(0x1A4) == Some(&8);
     let present: Vec<usize> = (0..4).filter(|&i| ptype(gs, i) != 3).collect();
     // players
     {
@@ -418,25 +420,25 @@ pub fn check(d: &[u8]) -> Vec<Outcome> {
         if network {
             for &i in &present {
                 if ptype(gs, i) != 0 {
-                    bad.push(format!("network game: p{} is type {} (not human)", i + 1, ptype(gs, i)));
+                    bad.push(format!("online game: p{} is type {} (not human)", i + 1, ptype(gs, i)));
                 }
             }
         }
         if let Some(Ub::Obj(pl)) = meta.as_ref().and_then(|m| m.get("players")) {
             let mut keys: Vec<usize> = pl.iter().filter_map(|(k, _)| k.parse().ok()).collect();
             keys.sort();
-            if keys != present {
-                bad.push(format!("metadata players {keys:?} != present slots {present:?}"));
+            if keys.iter().any(|k| !present.contains(k)) {
+                bad.push(format!("metadata players {keys:?} name a slot not in the game {present:?}"));
             }
         }
         let types: Vec<String> = present.iter().map(|&i| format!("p{}:{}", i + 1, ["human", "cpu", "demo", "empty"][ptype(gs, i).min(3) as usize])).collect();
-        o.push(out("gs.players", bad.is_empty(), if bad.is_empty() { format!("{} ({})", types.join(" "), if network { "network" } else { played_on.as_str() }) } else { bad.join("; ") }));
+        o.push(out("gs.players", bad.is_empty(), if bad.is_empty() { format!("{} ({})", types.join(" "), if network { "online" } else { played_on.as_str() }) } else { bad.join("; ") }));
     }
     // connect codes
     if vn < v(3, 9, 0) {
         o.push(na("gs.connect_codes", format!("version {} < 3.9.0", vs(f.version))));
     } else if !network {
-        o.push(na("gs.connect_codes", format!("not a network game (playedOn {played_on:?})")));
+        o.push(na("gs.connect_codes", format!("not an online game (major scene {}, playedOn {played_on:?})", gs.get(0x1A4).copied().unwrap_or(0))));
     } else {
         let mut bad = Vec::new();
         let mut codes = Vec::new();
@@ -520,7 +522,7 @@ fn frames(f: &File, present: &[usize], vn: u32, meta: Option<&Ub>) -> Outcome {
     let mut first: Option<i32> = None;
     let mut top = i32::MIN;
     let mut finalized = i32::MIN;
-    let (mut occurrences, mut rollbacks) = (0u32, 0u32);
+    let (mut occurrences, mut rollbacks, mut steps_back) = (0u32, 0u32, 0u32);
     // pre/post seen for the open frame: bit per port
     let (mut pre, mut post) = (0u8, 0u8);
     let mut open: Option<i32> = None;
@@ -576,7 +578,7 @@ fn frames(f: &File, present: &[usize], vn: u32, meta: Option<&Ub>) -> Outcome {
                         note(&mut bad, format!("frame {fr}: latest finalized {lf} is ahead of it"));
                     }
                     if lf < finalized {
-                        note(&mut bad, format!("frame {fr}: latest finalized went back {finalized} -> {lf}"));
+                        steps_back += 1;
                     }
                     finalized = finalized.max(lf);
                 }
@@ -598,7 +600,7 @@ fn frames(f: &File, present: &[usize], vn: u32, meta: Option<&Ub>) -> Outcome {
             note(&mut bad, format!("metadata lastFrame {lf} != last frame {top}"));
         }
     }
-    let d = format!("frames -123..{top}, {occurrences} frame occurrences, {rollbacks} rolled back");
+    let d = format!("frames -123..{top}, {occurrences} frame occurrences, {rollbacks} rolled back, latest finalized stepped back {steps_back} times");
     if bad.is_empty() {
         out(R, true, d)
     } else {
@@ -729,6 +731,7 @@ mod tests {
         let mut gs = vec![0u8; 1 + 0x2F8];
         gs[0] = 0x36;
         gs[1..5].copy_from_slice(&[3, 18, 0, 0]);
+        gs[0x1A4] = 8; // online
         for i in 0..4 {
             gs[0x66 + 0x24 * i] = if i < 2 { 0 } else { 3 };
         }
@@ -856,7 +859,7 @@ mod tests {
     }
 
     #[test]
-    fn codes_and_players_are_checked_on_network_games() {
+    fn codes_and_players_are_checked_on_online_games() {
         let d = make(10, |e| e[1][0x221 + 3] = b'-');
         assert_eq!(failing(&d), vec!["gs.connect_codes"]);
         let d = make(10, |e| e[1][0x66 + 0x24] = 1);
@@ -893,6 +896,37 @@ mod tests {
         let v = UbReader { d, p: 0 }.value(0).unwrap();
         assert_eq!(v.get("a"), Some(&Ub::Int(-1)));
         assert_eq!(v.get("b"), Some(&Ub::Arr(vec![Ub::Int(1), Ub::Int(2), Ub::Int(3)])));
+    }
+
+    /// `SLPCONFORM_LIST=paths.txt cargo test -p melee_data --lib slp_conform::tests::list -- --ignored --nocapture`:
+    /// the pure rules over local replays (numbers only: one verdict line per rule failure, totals per rule). For
+    /// runs without a game slot; `melee slpconform` adds the playback and broadcast rules.
+    #[test]
+    #[ignore]
+    fn list() {
+        let Ok(l) = std::env::var("SLPCONFORM_LIST") else { return };
+        let mut tally: BTreeMap<&'static str, [u32; 3]> = BTreeMap::new();
+        let mut files = 0;
+        for p in std::fs::read_to_string(l).unwrap().lines().filter(|x| !x.trim().is_empty()) {
+            let Ok(d) = crate::slp::read_replay(p.trim()) else { continue };
+            files += 1;
+            let name = std::path::Path::new(p.trim()).file_name().unwrap().to_string_lossy().to_string();
+            for o in check(&d) {
+                let k = match o.verdict {
+                    Verdict::Pass => 0,
+                    Verdict::Fail => 1,
+                    Verdict::NotApplicable => 2,
+                };
+                tally.entry(o.rule).or_default()[k] += 1;
+                if o.verdict == Verdict::Fail {
+                    println!("FAIL {name} {} {}", o.rule, o.detail);
+                }
+            }
+        }
+        println!("{files} files");
+        for (r, [p, f, n]) in tally {
+            println!("{r:<19} pass {p} fail {f} n/a {n}");
+        }
     }
 
     #[test]

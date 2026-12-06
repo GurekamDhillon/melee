@@ -75,14 +75,42 @@ the Slippi Launcher broadcasting to the ladder's Spectator ID is ingested as now
 and broadcasting, the set counts from their stream (the one-sided rule). Two of our clients with no Launcher produce no
 stream: their set goes void as a no-show.
 
-**Proposed fallback (not built; needs the owner's OK): direct report.** After each game our client already writes the
-`.slp`. It would `POST /ladder/api/games` (bearer token, the finished file, at most a few MB) for the set it is in;
-the site runs the same `ingest` as the watcher's `game-end-event`, as a copy from stream `client:<account>`, so the
-cross-check, ruleset checks and ratings are unchanged and there is still one ingest code path. Presence for the
-no-show rule comes from the queue/status polls. Open point for the owner: a game uploaded by a player is as trusted as
-a broadcast (both are the player's machine's word), but the connect-code proof today is the Slippi uid in a
-*broadcast*; an uploaded game could only be accepted for a code already proven, or prove it by the Game Start uid
-alone.
+**Built (owner's OK, Dec 6): the direct report.** Site side: `ladder/upload.rs` in the site repo; client side:
+`ladder_auth.rs` (`InstallKey`), `ladder_client.rs` (`game_over`, `upload`), `slp_export.rs` (`take_ladder_match`),
+`play_net.rs` (the call at a Slippi online game's end).
+
+- **Per-install key.** At the first sign-in the client makes an Ed25519 key (ring), keeps the private half in
+  `ladder-key.json` beside the account file (0600, atomic, never logged) and registers the public half:
+  `POST /ladder/api/keys` (bearer). `GET /ladder/api/keys` lists an account's keys, `DELETE /ladder/api/keys/{id}`
+  revokes one; Sign out revokes this install's key and deletes it. No UI for the list yet.
+- **Signed upload.** After each game of the set the game connected for, `POST /ladder/api/games` with the `.slp` as
+  the body and `X-Ladder-Key / Set / Game / Time / Nonce / Opponent-Uid / Opponent-Code / End / Signature`. The
+  signature covers `melee-rs ladder upload v1`, sha256(.slp), set, game number, time, nonce, the opponent's uid and
+  code as Slippi's matchmaking gave them (`MELEE_SLIPPI_IDS`), and `End` (`game`, `left`: the opponent
+  disconnected, `desync`). The site refuses, each with a `code`: `unsigned`, `unknown_key`, `revoked_key`,
+  `bad_signature`, `stale_time` (over `upload_skew_secs`, 300), `nonce_reused`, `not_in_set`, `bad_replay`,
+  `wrong_game`, `opponent_mismatch` (the signed opponent is not the replay's), `uid_mismatch` (a replay uid is not
+  the proven uid of that code), `too_large`, `bad_end`, `bad_game_no`.
+- **Both players must agree.** A game counts at once only with a copy from each side: two uploads (same Game Start
+  identity, result, stage, stocks and, when both carry one, the same per-frame trace), an upload and the opponent's
+  broadcast, or two broadcasts as before. Copies that disagree put the game and set in the existing disputed path.
+- **Lone upload** (the stock-Slippi opponent did not broadcast): the opponent gets `Confirm` / `Dispute` on the set
+  page (`POST /ladder/api/sets/{set}/games/{game}/confirm|dispute`); confirm counts it, dispute sends it to the
+  organisers, no answer within `lone_upload_secs` (24 h) counts it.
+- **Uid proof.** An upload counts only for a code whose proven uid is the replay's uid for the uploader's port. With
+  no proven uid the upload is **held** (kept, not counted, not refused) until the uid is vouched for: by the
+  opponent's signed upload in the same set (another account and key) naming that uid, or by the opponent's broadcast
+  of the same game. When the set ends counted, the vouched uid becomes the code's proven uid; held games of a set
+  still on are released then and follow the rules above.
+- **Disconnects follow Slippi.** `left`: the player who left loses that game; `desync`: never counted (replay it);
+  both sides reporting `left` for one game: a broken link, replayed; two disconnects by one player in a set forfeit
+  the set (`forfeit: two disconnects`).
+- **Re-simulation.** Disagreements, disputes and `verify_sample_pct` (10 %) of the other uploads go to the site's
+  verifier (`AppState::resim`); a divergence, early end or crash marks the game disputed. With the verifier off the
+  answer is `skipped` and nothing changes (staging today: `verifier=off`).
+
+What still works with no client upload: a player who keeps the Slippi Launcher broadcasting to the ladder's
+Spectator ID is ingested as before, and our game serves Slippi Dolphin's spectator feed on 51441.
 
 ## 4. Never on the fight thread
 
@@ -94,6 +122,10 @@ alone.
 
 ## On-screen strings (for owner approval)
 
-Labels: `LADDER` (page), `Sign in`, `Sign out`, `Queue`, `Leave queue`, `Status`, `Account`.
-Values: `Signed out`, `Signing in`, `Idle`, `Searching`, `Matched`, `Cooldown`, `Ruleset`, `Offline`, `Error`,
-the opponent's name and code, numbers (`0:42`, `1-0`).
+Approved (Dec 6): labels `LADDER` (page), `Sign in`, `Sign out`, `Queue`, `Leave queue`, `Status`, `Account`;
+values `Signed out`, `Signing in`, `Idle`, `Searching`, `Matched`, `Cooldown`, `Ruleset`, `Offline`, `Error`, the
+opponent's name and code, numbers (`0:42`, `1-0`).
+
+Waiting for approval: the queue row's `Connect` (matched), the refusal values `Members only`, `No code`, `In set`,
+`Code in use`; the sign-in browser page's `Signed in` / `Sign-in failed`; the site's set page `Confirm`, `Dispute`,
+`Held`.

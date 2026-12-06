@@ -375,6 +375,9 @@ pub mod ext {
             ((*mi).unset.expect("MObjInfo.unset"))(mobj, rendermode);
         }
         ext::HSD_MObjSetCurrent(null_mut());
+        // A rendered run with the Envoy body tint (installed by envoy_tint::commit, on a present: never headless)
+        // invalidates here where a headless run does not. That only resets the render-state caches (state_native /
+        // tev_native statics, HSD_ClearVtxDesc), which decide which GX calls are sent, not any game memory.
         if lab_override != 0 {
             ext::HSD_StateInvalidate(-1i32 as _);
         }

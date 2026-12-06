@@ -2758,6 +2758,17 @@ impl NetDriver {
             let won = if (err.is_some() && !end_now) || sr.hard > 0 || sr.disc.is_some() { -1 } else { match_winner() };
             LAST_WINNER.store(won, std::sync::atomic::Ordering::Relaxed);
             room_report(&format!("end {won}"));
+            // a ladder set's game goes to the site (ladder_client.rs: queued here, uploaded off this thread); how it
+            // ended as Slippi rules it: a hard desync is replayed, the peer gone is their loss
+            let sr = self.slippi.as_ref().unwrap();
+            let end = if sr.hard > 0 {
+                "desync"
+            } else if sr.disc.is_some() || (err.is_some() && !end_now) {
+                "left"
+            } else {
+                "game"
+            };
+            crate::ladder_client::game_over(end, sr.remote_port as usize);
             // the Melee Unlocked lobby's match history (a --lobby-direct game only)
             crate::lobby_status::publish_result(won, sr.local_port as i32);
             if let Some(e) = err.filter(|_| !end_now) {

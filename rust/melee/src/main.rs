@@ -46,6 +46,8 @@ mod crash;
 mod hang;
 mod launcher_compat;
 mod ladder_api;
+mod ladder_auth;
+mod ladder_client;
 mod ladder_relay;
 mod links;
 #[cfg(test)]

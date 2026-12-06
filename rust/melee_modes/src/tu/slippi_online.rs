@@ -174,6 +174,12 @@ pub fn code_entry_pending() -> bool {
 pub fn code_entry_active() -> bool {
     CODE_STATE.load(Ordering::Relaxed) == 2
 }
+/// Direct's code set by the host instead of the code screen (the ladder's pairing, melee/src/ladder_client.rs): the
+/// same slot the code screen's confirm fills, taken with the pick.
+pub fn set_direct_code(code: &str) {
+    CODE_DONE.with(|d| *d = Some(code.into()));
+}
+
 /// The connect code typed for Direct (the host takes it with the pick).
 pub fn take_direct_code() -> Option<String> {
     CODE_DONE.with(|d| d.take()).map(|t| t.to_string())

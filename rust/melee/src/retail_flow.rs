@@ -1440,6 +1440,10 @@ impl RetailPlay {
             }
             self.settings = Some(o);
         }
+        // the ladder's rows and strip (ladder_client.rs: reads its thread's view without waiting; nothing but the
+        // match flag while a fight is on)
+        let fight = matches!(self.cur.1 as u32, melee_types::GS_VS | 3) || self.net.is_some();
+        crate::ladder_client::ui_tick(self.settings.as_mut().unwrap(), fight);
         let o = self.settings.as_mut().unwrap();
         // Shift+Tab under YouGame (own window) opens this menu too: one F1 press.
         let f1 = (pads.focused && pads.keys_down.contains(&winit::keyboard::KeyCode::F1)) || melee_platform::yougame::take_menu_request();
@@ -1480,6 +1484,8 @@ impl RetailPlay {
                 }
                 "action:menu" => self.exit_req = Some(true),
                 "action:quit" => self.exit_req = Some(false),
+                "action:ladder_account" => crate::ladder_client::account_action(),
+                "action:ladder_queue" => crate::ladder_client::queue_action(),
                 "overlay" => self.hud_request = Some(on),
                 "vsync" | "fps_cap" | "interp" => {
                     let p = self.pacing.get_or_insert_with(Default::default);

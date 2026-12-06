@@ -1,0 +1,131 @@
+# Ladder client (port/ladderclient, 2026-12-06)
+
+Goal: the player signs in once, presses Queue in the game, is paired, the game connects to the opponent over Slippi
+Direct by itself, the set is played, and the games reach the ladder site. Stock Slippi players keep the site flow
+they have today (docs/ladder.md in the site repo). Our client adds automation on top of Slippi's protocols; it is
+never a separate ecosystem.
+
+## 1. Sign-in from the client
+
+**Chosen: OAuth 2.0 authorization code + PKCE (S256) with a loopback redirect** (RFC 8252 section 7.3), against the
+site's Zitadel, as a Zitadel *native* app (no client secret).
+
+- The game opens the system browser once on `<issuer>/oauth/v2/authorize` with `redirect_uri
+  http://127.0.0.1:<port>/callback`, a random `state` and a PKCE challenge. A one-shot listener on 127.0.0.1 (never
+  another address) takes the redirect, checks `state`, answers a bare page, and closes. The code is exchanged at
+  `<issuer>/oauth/v2/token` with the verifier.
+- Port: 47311 first (the one to register in Zitadel), an OS-chosen port if it is taken (Zitadel accepts any loopback
+  port for a native app in dev mode; else the fixed one is the only one that works).
+- Scopes: `openid profile offline_access` plus the project audience scope
+  `urn:zitadel:iam:org:project:id:<project_id>:aud`. `offline_access` gives a refresh token, so the browser opens
+  once; later the game refreshes on its own.
+- What the site gets: `Authorization: Bearer <JWT>`. The access token when the app issues JWT access tokens (the
+  recommended app setting), else the ID token. The site checks either the same way: signature against the issuer's
+  JWKS, `iss`, `aud` containing the native app's client id, `exp`, `sub`. Same `sub` as the web sign-in, so the same
+  account, Discord binding and connect-code link.
+- Stored in the user's config dir (`%APPDATA%\melee-rs\ladder-account.json`, `$XDG_CONFIG_HOME/melee-rs/...`,
+  `~/Library/Application Support/melee-rs/...`; `MELEE_LADDER_ACCOUNT` moves it for tests), mode 0600 on Unix,
+  written atomically. Tokens are never logged, never on screen, never in an error string. Sign out deletes the file.
+- The site accepts the bearer token on the ladder API only (`/ladder/api/me`, `link`, `queue`): a separate extractor
+  (`LadderUser`: the cookie session, else a bearer token), so a bearer token never reaches `/account/` or `/admin/`.
+  No CSRF check for bearer requests (no ambient credential), and no proxy-header trust (the token proves itself).
+
+Rejected:
+- *Device code flow*: the player would read a code off the game screen and type it into a browser: more steps, and
+  it needs the device grant turned on in Zitadel. Kept as the fallback if loopback is blocked on some machine.
+- *Custom URI scheme redirect* (`melee://`): our link handler is opt-in and a scheme can be claimed by another app;
+  loopback needs no registration on the player's machine.
+- *Embedded web view*: RFC 8252 forbids it for native apps (the app could read the password).
+- *Reusing oauth2-proxy's cookie*: a browser cookie, not something a native client may hold.
+- *Our own API keys pasted from the site*: a manual step, and one more secret to manage.
+
+## 2. Queue in the game
+
+- A **LADDER page in the settings overlay** (F1, or hold D-pad Down + Start). Rows: `Sign in` / `Sign out`,
+  `Queue` / `Leave queue`, and a status row whose value shows `Searching`, `Matched`, the opponent's name and code,
+  the set's score, `Cooldown`. The overlay is the in-game menu every scene already has; the Slippi online submenu's
+  rows come from Slippi's menu files and are not ours to add to.
+- A **status strip** on menu scenes (never in a match) while queued or matched: `Searching 0:42`,
+  `<opponent> <code> 1-0`.
+- **Auto-connect.** On `matched`, in the menus, with the online menus on: the game picks Direct with the opponent's
+  code, exactly as if the player had typed it on the code screen (`slippi_online::set_direct_code` + `repick`), and
+  opens the online select. Start with a fighter chosen searches, as in Slippi; there is no code to type. The opponent
+  is either stock Slippi (they type our code, which the site shows them) or our client (it auto-picks too). The set's
+  next games come back on the same link (the existing Direct rematch path).
+- **Ruleset.** The site's `matched` answer now carries `ruleset {best_of, stocks, timer_secs, legal_stages}`. Slippi
+  Direct plays 4 stocks and 8 minutes; if the site asks for anything else the game does not auto-connect and shows
+  `Ruleset`. The loser's stage pick on the online stage select is limited to the ladder's legal stages (intersected
+  with Slippi's online set) while a ladder set is on. Best of 3 is counted by the site.
+
+Rejected: a new Slippi online row (needs Slippi's menu files edited); a separate ladder scene (a lot of menu code for
+three rows); polling from the menu code (would block a frame).
+
+## 3. Games reach the site
+
+**Slippi's own path does not work for an automatic client.** A broadcast is a WebSocket to Slippi's broadcast server
+signed with the *player's* Slippi (Firebase) ID token (Launcher `broadcast_manager.ts`: `authorization: Bearer
+<authToken>` from the Launcher's Firebase sign-in). Our client has no such token: Slippi Dolphin and our game hold only
+the netplay login file (uid, play key), which that server does not take. Getting one would mean a Slippi email and
+password typed into our game (and Slippi accounts made with Google sign-in cannot do even that), or reading the
+Launcher's stored session, which we will not do. So an in-client broadcast would need a second sign-in to Slippi and
+would still miss many players.
+
+What works today with no new code: our game serves Slippi Dolphin's spectator feed on 51441, so a player who keeps
+the Slippi Launcher broadcasting to the ladder's Spectator ID is ingested as now; and when the opponent is stock Slippi
+and broadcasting, the set counts from their stream (the one-sided rule). Two of our clients with no Launcher produce no
+stream: their set goes void as a no-show.
+
+**Built (owner's OK, Dec 6): the direct report.** Site side: `ladder/upload.rs` in the site repo; client side:
+`ladder_auth.rs` (`InstallKey`), `ladder_client.rs` (`game_over`, `upload`), `slp_export.rs` (`take_ladder_match`),
+`play_net.rs` (the call at a Slippi online game's end).
+
+- **Per-install key.** At the first sign-in the client makes an Ed25519 key (ring), keeps the private half in
+  `ladder-key.json` beside the account file (0600, atomic, never logged) and registers the public half:
+  `POST /ladder/api/keys` (bearer). `GET /ladder/api/keys` lists an account's keys, `DELETE /ladder/api/keys/{id}`
+  revokes one; Sign out revokes this install's key and deletes it. No UI for the list yet.
+- **Signed upload.** After each game of the set the game connected for, `POST /ladder/api/games` with the `.slp` as
+  the body and `X-Ladder-Key / Set / Game / Time / Nonce / Opponent-Uid / Opponent-Code / End / Signature`. The
+  signature covers `melee-rs ladder upload v1`, sha256(.slp), set, game number, time, nonce, the opponent's uid and
+  code as Slippi's matchmaking gave them (`MELEE_SLIPPI_IDS`), and `End` (`game`, `left`: the opponent
+  disconnected, `desync`). The site refuses, each with a `code`: `unsigned`, `unknown_key`, `revoked_key`,
+  `bad_signature`, `stale_time` (over `upload_skew_secs`, 300), `nonce_reused`, `not_in_set`, `bad_replay`,
+  `wrong_game`, `opponent_mismatch` (the signed opponent is not the replay's), `uid_mismatch` (a replay uid is not
+  the proven uid of that code), `too_large`, `bad_end`, `bad_game_no`.
+- **Both players must agree.** A game counts at once only with a copy from each side: two uploads (same Game Start
+  identity, result, stage, stocks and, when both carry one, the same per-frame trace), an upload and the opponent's
+  broadcast, or two broadcasts as before. Copies that disagree put the game and set in the existing disputed path.
+- **Lone upload** (the stock-Slippi opponent did not broadcast): the opponent gets `Confirm` / `Dispute` on the set
+  page (`POST /ladder/api/sets/{set}/games/{game}/confirm|dispute`); confirm counts it, dispute sends it to the
+  organisers, no answer within `lone_upload_secs` (24 h) counts it.
+- **Uid proof.** An upload counts only for a code whose proven uid is the replay's uid for the uploader's port. With
+  no proven uid the upload is **held** (kept, not counted, not refused) until the uid is vouched for: by the
+  opponent's signed upload in the same set (another account and key) naming that uid, or by the opponent's broadcast
+  of the same game. When the set ends counted, the vouched uid becomes the code's proven uid; held games of a set
+  still on are released then and follow the rules above.
+- **Disconnects follow Slippi.** `left`: the player who left loses that game; `desync`: never counted (replay it);
+  both sides reporting `left` for one game: a broken link, replayed; two disconnects by one player in a set forfeit
+  the set (`forfeit: two disconnects`).
+- **Re-simulation.** Disagreements, disputes and `verify_sample_pct` (10 %) of the other uploads go to the site's
+  verifier (`AppState::resim`); a divergence, early end or crash marks the game disputed. With the verifier off the
+  answer is `skipped` and nothing changes (staging today: `verifier=off`).
+
+What still works with no client upload: a player who keeps the Slippi Launcher broadcasting to the ladder's
+Spectator ID is ingested as before, and our game serves Slippi Dolphin's spectator feed on 51441.
+
+## 4. Never on the fight thread
+
+- One background thread (`ladder_client`) owns all network: sign-in, refresh, status polls (every 3 s while queued
+  or matched, none while idle or signed out), join and leave. The game thread only sends it commands over a channel
+  and reads a snapshot with `try_lock` (a busy lock skips the frame's update, it never waits).
+- During a match the thread does nothing but keep its last state (no polls), so nothing competes with the fight.
+- The browser is opened by a spawned process; the loopback listener runs on the worker thread with a 5 minute limit.
+
+## On-screen strings (for owner approval)
+
+Approved (Dec 6): labels `LADDER` (page), `Sign in`, `Sign out`, `Queue`, `Leave queue`, `Status`, `Account`;
+values `Signed out`, `Signing in`, `Idle`, `Searching`, `Matched`, `Cooldown`, `Ruleset`, `Offline`, `Error`, the
+opponent's name and code, numbers (`0:42`, `1-0`).
+
+Waiting for approval: the queue row's `Connect` (matched), the refusal values `Members only`, `No code`, `In set`,
+`Code in use`; the sign-in browser page's `Signed in` / `Sign-in failed`; the site's set page `Confirm`, `Dispute`,
+`Held`.

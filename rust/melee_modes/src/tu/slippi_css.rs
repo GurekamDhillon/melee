@@ -395,7 +395,19 @@ static mut STATES: [GameModeState; 3] = unsafe {
 /// Dream Land, Battlefield, Final Destination. The online stage select picks only these; the match's setup refuses others.
 pub const ONLINE_STAGES: [u16; 6] = [0x02, 0x03, 0x08, 0x1C, 0x1F, 0x20];
 pub fn stage_allowed(stage: u16) -> bool {
-    ONLINE_STAGES.contains(&stage)
+    let ladder = LADDER_STAGES.load(core::sync::atomic::Ordering::Relaxed);
+    // the bit as `Ppc::pshl` defines it (0 past the width): no undefined shift for any stage id
+    ONLINE_STAGES.contains(&stage) && (ladder == 0 || ladder & melee_core::ppc::Ppc::pshl(1u64, i64::from(stage)) != 0)
+}
+
+/// While a ladder set is on (melee/src/ladder_client.rs): the site's legal stages as a bit per external stage id, the
+/// stage pick limited to them as well as to `ONLINE_STAGES`. 0: no limit. Host-set, menu-only (never read by a match).
+static LADDER_STAGES: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
+/// Limit the online stage pick to `stages` (their overlap with `ONLINE_STAGES`); an empty overlap sets no limit.
+pub fn set_ladder_stages(stages: &[u16]) {
+    let m = stages.iter().filter(|&&s| ONLINE_STAGES.contains(&s)).fold(0u64, |m, &s| m | melee_core::ppc::Ppc::pshl(1u64, i64::from(s)));
+    LADDER_STAGES.store(m, core::sync::atomic::Ordering::Relaxed);
 }
 
 /// The online stage select is on screen (the loser's pick).
@@ -1204,6 +1216,11 @@ mod tests {
         let l = panel_lines(&gone, &none);
         assert_eq!((l[L_PLAYING].as_str(), l[L_STATUS + 1].as_str()), ("", "Searching for opponent"));
         assert!(stage_allowed(0x1F) && stage_allowed(0x02) && !stage_allowed(0x15) && !stage_allowed(0));
+        // a ladder set's legal stages narrow the pick; ids outside the online set never widen it
+        set_ladder_stages(&[0x1F, 0x20, 0x15]);
+        assert!(stage_allowed(0x1F) && stage_allowed(0x20) && !stage_allowed(0x02) && !stage_allowed(0x15));
+        set_ladder_stages(&[]);
+        assert!(stage_allowed(0x02));
     }
 
     #[test]

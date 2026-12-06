@@ -436,7 +436,7 @@ def emit(stem):
           "                setup_world();", "                CUR_OP = op as i32;", "                setup_stem();", "                let mut ret = 0u32;", "                match op {"]
     for i, o in enumerate(ops):
         r.append(f"                    {i} => {{ {o['r']} }}")
-    r += ["                    _ => unreachable!(),", "                }", "                hash_world(ft);", "                hash_stem();",
+    r += ["                    _ => unreachable!(),", "                }", cfg.get("post", ("", ""))[1], "                hash_world(ft);", "                hash_stem();",
           "                c.line(op, k, ret);", "                total += 1;", "            }", "        }", "        assert_eq!(c.done(), total);", "    }", "}", ""]
     # the Rust side of setup_world lives in the shared harness file; the test uses it directly
     rt = "\n".join(r).replace("setup_world_unused", "setup_world_unused")

@@ -27,11 +27,13 @@ fn log(m: &str) {
     eprintln!("clip: {m}");
 }
 
-const USAGE: &str = "usage: melee clip --iso DISC.iso --replay FILE.slp (--auto [--max N] [--min-score S] | --from F --to F | --last SECS) --out CLIP.mp4|DIR [--size 1920x1080] [--scale N] [--fps 60] [--codec h264|hevc|av1] [--bitrate 20M] [--msaa N] [--hash-out CSV] [--music on|off|file:TRACK] | --replay FILE.slp --moments [--moments-n N] (numbers only)";
+const USAGE: &str = "usage: melee clip --iso DISC.iso --replay FILE.slp (--auto [--max N] [--min-score S] | --from F --to F | --last SECS) --out CLIP.mp4|DIR [--size 1920x1080] [--scale N] [--fps 60] [--codec h264|hevc|av1] [--bitrate 20M] [--msaa N] [--hash-out CSV] [--music on|off|file:TRACK] [--include-cpu] [--throw-followups N] | --replay FILE.slp --moments [--moments-n N] (numbers only)";
 
 /// Exit codes: nothing clip-worthy (`--auto`), and a replay that does not play back exactly.
 pub const EXIT_NOTHING: u8 = 3;
 pub const EXIT_DESYNC: u8 = 4;
+/// A CPU game (any port's Game Start player type is CPU): skipped without --include-cpu.
+pub const EXIT_CPU: u8 = 6;
 /// The encoder accepted no frame for WATCHDOG_S seconds (the watchdog stopped the run).
 pub const EXIT_STALL: i32 = 5;
 
@@ -78,6 +80,10 @@ pub struct Conv {
     pub hits: u32,
     pub kill: bool,
     pub kill_pct: Option<f32>,
+    /// Damage from pummels and throws (not in `damage` under the strict rules).
+    pub grab_damage: f32,
+    /// The first damage was a throw (a combo then needs [`THROW_FOLLOWUPS`] real hits after it).
+    pub opened_by_throw: bool,
 }
 
 /// The score; 100 is the bar the owner set: a conversion of 40% or more, a kill ending a conversion of 3+ hits, or a
@@ -104,8 +110,63 @@ pub fn moment(c: Conv) -> Moment {
     Moment { kind: kind(&c), victim: c.victim, start: c.start, end: c.end, damage: c.damage, hits: c.hits, kill: c.kill, kill_pct: c.kill_pct, score: score(&c) }
 }
 
+/// Real hits a conversion opened by a throw needs after it to count (`--throw-followups`).
+pub const THROW_FOLLOWUPS: u32 = 2;
+
+/// What the victim's motion state says about a percent gain: a grab's pummel, a throw, or neither (a real hit).
+/// Ranges from the engine's own motion-state table (melee_types gen.rs, `ftCommon_MotionState`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum GrabPart {
+    Pummel,
+    Throw,
+}
+
+fn grab_part(a: u16) -> Option<GrabPart> {
+    use melee_types as t;
+    let a = a as i32;
+    // held: ftCo_MS_CapturePulledHi (223) ..= ftCo_MS_CaptureFoot (232); the pummel lands in CaptureDamageHi/Lw
+    if (t::ftCo_MS_CapturePulledHi..=t::ftCo_MS_CaptureFoot).contains(&a) {
+        return Some(GrabPart::Pummel);
+    }
+    // thrown: ftCo_MS_ThrownF (239) ..= ftCo_MS_ThrownlwWomen (243), ftCo_MS_ThrownFF (271) ..= ftCo_MS_ThrownFLw (274),
+    // and the command grabs ftCo_MS_CaptureCaptain (275) ..= ftCo_MS_ThrownMewtwoAir (304)
+    if (t::ftCo_MS_ThrownF..=t::ftCo_MS_ThrownlwWomen).contains(&a) || (t::ftCo_MS_ThrownFF..=t::ftCo_MS_ThrownFLw).contains(&a) || (t::ftCo_MS_CaptureCaptain..=t::ftCo_MS_ThrownMewtwoAir).contains(&a) {
+        return Some(GrabPart::Throw);
+    }
+    None
+}
+
+/// The detector's rules: `strict` = pummels and throws are not combo hits, a throw only opens a combo
+/// (`throw_followups` real hits must follow); not strict = every percent gain is a hit (the first detector).
+#[derive(Clone, Copy, Debug)]
+pub struct Rules {
+    pub strict: bool,
+    pub throw_followups: u32,
+}
+
+impl Default for Rules {
+    fn default() -> Self {
+        Rules { strict: true, throw_followups: THROW_FOLLOWUPS }
+    }
+}
+
 /// Every conversion in the file (per victim port), from its Post-Frame rows.
 pub fn conversions(file: &melee_data::slp::Slp) -> Vec<Conv> {
+    conversions_with(file, Rules::default())
+}
+
+pub fn conversions_with(file: &melee_data::slp::Slp, rules: Rules) -> Vec<Conv> {
+    let keep = |c: &Conv| {
+        if c.kill {
+            return true;
+        }
+        if !rules.strict {
+            return c.hits > 0;
+        }
+        // a grab and throw (or chain grabs) alone is not a combo; a throw opener needs its follow-ups
+        c.hits > 0 && !(c.opened_by_throw && c.hits < rules.throw_followups)
+    };
+    let open = |port: usize, frame: i32| Conv { victim: port, start: frame, end: frame, damage: 0.0, hits: 0, kill: false, kill_pct: None, grab_damage: 0.0, opened_by_throw: false };
     let mut out = Vec::new();
     for port in 0..4 {
         let rows = file.post_by_port(port);
@@ -127,32 +188,49 @@ pub fn conversions(file: &melee_data::slp::Slp) -> Vec<Conv> {
                     out.push(c);
                 } else {
                     // a kill with no conversion open (a self-destruct or a one-hit kill from far): a one-hit "conversion"
-                    out.push(Conv { victim: port, start: p.frame, end: p.frame, damage: 0.0, hits: 0, kill: true, kill_pct: Some(q.percent) });
+                    out.push(Conv { kill: true, kill_pct: Some(q.percent), ..open(port, p.frame) });
                 }
                 free = 0;
                 continue;
             }
             let punished = in_punish(p.action);
             if gained > 0.0 {
-                let c = cur.get_or_insert(Conv { victim: port, start: p.frame, end: p.frame, damage: 0.0, hits: 0, kill: false, kill_pct: None });
-                c.damage += gained;
-                c.hits += 1;
+                let c = cur.get_or_insert_with(|| open(port, p.frame));
                 c.end = p.frame;
+                // the victim's state this frame or the one before: a throw's damage lands as Thrown* ends
+                let part = match (grab_part(q.action), grab_part(p.action)) {
+                    (Some(GrabPart::Throw), _) | (_, Some(GrabPart::Throw)) => Some(GrabPart::Throw),
+                    (a, b) => a.or(b),
+                };
+                if part.is_some() {
+                    c.grab_damage += gained;
+                }
+                match part {
+                    Some(g) if rules.strict => {
+                        if g == GrabPart::Throw && c.hits == 0 {
+                            c.opened_by_throw = true;
+                        }
+                    }
+                    _ => {
+                        c.damage += gained;
+                        c.hits += 1;
+                    }
+                }
             } else if punished && cur.is_none() && !in_punish(q.action) {
                 // grabbed (no damage yet): the conversion opens at the grab
-                cur = Some(Conv { victim: port, start: p.frame, end: p.frame, damage: 0.0, hits: 0, kill: false, kill_pct: None });
+                cur = Some(open(port, p.frame));
             }
             if punished || gained > 0.0 {
                 free = 0;
             } else if cur.is_some() {
                 free += 1;
                 if free > RESET_FRAMES {
-                    out.extend(cur.take().filter(|c| c.hits > 0));
+                    out.extend(cur.take().filter(keep));
                     free = 0;
                 }
             }
         }
-        out.extend(cur.take().filter(|c| c.hits > 0));
+        out.extend(cur.take().filter(keep));
     }
     out
 }
@@ -338,10 +416,23 @@ pub fn clip(args: &[String]) -> ExitCode {
     if has("--batch") {
         return batch(args);
     }
+    if has("--pick-stats") {
+        return pick_stats(args);
+    }
     let (Some(path), Some(out)) = (get("--replay"), get("--out")) else {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
+    // a CPU game is skipped before anything starts (Game Start alone), unless --include-cpu
+    if !has("--include-cpu") && !has("--moments") {
+        match melee_data::slp::read_replay(&path) {
+            Ok(d) if cpu_file(&d) => {
+                eprintln!("clip: skip: CPU game ({path}; --include-cpu keeps it)");
+                return ExitCode::from(EXIT_CPU);
+            }
+            _ => {}
+        }
+    }
     // --scan: the batch's first stage (pick, then play the whole replay with the check, no drawing, no GPU);
     // --verified: a batch render of a game the scan already verified (stops after its last clip)
     let scan = has("--scan");
@@ -383,6 +474,7 @@ pub fn clip(args: &[String]) -> ExitCode {
     };
     let max: usize = get("--max").and_then(|v| v.parse().ok()).unwrap_or(3).max(1);
     let min_score: f64 = get("--min-score").and_then(|v| v.parse().ok()).unwrap_or(100.0);
+    let rules = Rules { strict: true, throw_followups: get("--throw-followups").and_then(|v| v.parse().ok()).unwrap_or(THROW_FOLLOWUPS) };
 
     // the encoder first: no point playing a replay we cannot encode
     let ff = if scan || has("--moments") {
@@ -413,7 +505,7 @@ pub fn clip(args: &[String]) -> ExitCode {
     let mut jobs: Vec<Job> = Vec::new();
     if auto {
         let (pre, post) = (2 * fps as i32, (1.5 * fps as f64) as i32);
-        let convs = conversions(&file);
+        let convs = conversions_with(&file, rules);
         let n = convs.len();
         // --moments: every conversion's numbers (no engine, no video), best first
         if has("--moments") {
@@ -929,11 +1021,40 @@ fn game_key(raw: &[u8]) -> Option<&[u8]> {
 /// Slippi sometimes saves one game twice: a full copy and an early-cut one whose events are a prefix of
 /// the full copy's. For each file, the index of the copy kept in its place (the longest), or None.
 /// `load` gives a file's bytes; every file is read once for its key, and only files that share a key again.
+#[cfg_attr(not(test), allow(dead_code))]
 fn duplicates(n: usize, load: &dyn Fn(usize) -> Option<Vec<u8>>) -> Vec<Option<usize>> {
-    let mut keys: Vec<Option<(Vec<u8>, usize)>> = Vec::with_capacity(n);
-    for i in 0..n {
-        keys.push(load(i).and_then(|d| raw_events(&d).and_then(|r| game_key(r).map(|k| (k.to_vec(), r.len())))));
-    }
+    let keys: Vec<Option<(Vec<u8>, usize)>> = (0..n).map(|i| load(i).and_then(|d| head(&d)).map(|h| (h.key, h.len))).collect();
+    dup_groups(&keys, load)
+}
+
+/// What the batch reads of every file before anything runs: its game key, its events' length, a CPU in it.
+struct Head {
+    key: Vec<u8>,
+    len: usize,
+    cpu: bool,
+}
+
+fn head(d: &[u8]) -> Option<Head> {
+    let raw = raw_events(d)?;
+    let key = game_key(raw)?;
+    Some(Head { key: key.to_vec(), len: raw.len(), cpu: cpu_game(key) })
+}
+
+/// Game Start's player types (Game Info Block +0x60 + 0x24 * slot + 1: 0 human, 1 CPU, 2 demo, 3 empty):
+/// any CPU port makes it a CPU game. `key` is [`game_key`]'s slice (Event Payloads, then Game Start).
+fn cpu_game(key: &[u8]) -> bool {
+    let Some(&psize) = key.get(1) else { return false };
+    let info = 1 + psize as usize + 5;
+    (0..4).any(|i| key.get(info + 0x60 + 0x24 * i + 1) == Some(&1))
+}
+
+/// A whole replay file is a CPU game (the single-clip check; read from Game Start alone).
+fn cpu_file(d: &[u8]) -> bool {
+    raw_events(d).and_then(game_key).is_some_and(cpu_game)
+}
+
+fn dup_groups(keys: &[Option<(Vec<u8>, usize)>], load: &dyn Fn(usize) -> Option<Vec<u8>>) -> Vec<Option<usize>> {
+    let n = keys.len();
     let mut out = vec![None; n];
     let mut seen = vec![false; n];
     for i in 0..n {
@@ -971,6 +1092,7 @@ enum Music {
 
 #[derive(Clone, Debug, PartialEq)]
 enum Game {
+    Cpu,
     Duplicate(usize),
     Waiting,
     Scanning,
@@ -1047,10 +1169,13 @@ pub fn batch(args: &[String]) -> ExitCode {
     let Ok(exe) = std::env::current_exe() else { return ExitCode::FAILURE };
     // what every worker gets
     let mut pass: Vec<String> = Vec::new();
-    for k in ["--iso", "--size", "--scale", "--fps", "--codec", "--bitrate", "--msaa", "--max", "--min-score", "--music"] {
+    for k in ["--iso", "--size", "--scale", "--fps", "--codec", "--bitrate", "--msaa", "--max", "--min-score", "--music", "--throw-followups"] {
         if let Some(v) = get(k) {
             pass.extend([k.to_string(), v]);
         }
+    }
+    if args.iter().any(|a| a == "--include-cpu") {
+        pass.push("--include-cpu".into());
     }
     let (cores, free_mb) = machine();
     let by_ram = free_mb.map_or(8, |m| (m.saturating_sub(4096) / SCAN_MB).max(1) as usize);
@@ -1061,8 +1186,25 @@ pub fn batch(args: &[String]) -> ExitCode {
     eprintln!("clip: batch: {} games; {n_scan} scan workers ({} cores, {} MB free), {k_render} render workers; low priority", games.len(), cores.map_or("?".into(), |c| c.to_string()), free_mb.map_or("?".into(), |m| m.to_string()));
     let name = |g: &std::path::Path| g.file_stem().map_or("game".into(), |s| s.to_string_lossy().to_string());
     let mut state = vec![Game::Waiting; games.len()];
+    let include_cpu = args.iter().any(|a| a == "--include-cpu");
     // the same game saved twice: keep the longest copy only
-    let dups = duplicates(games.len(), &|i| melee_data::slp::read_replay(&games[i]).ok());
+    // CPU games first (Game Start alone, before any scan): skipped unless --include-cpu
+    let heads: Vec<Option<Head>> = games.iter().map(|g| melee_data::slp::read_replay(g).ok().and_then(|d| head(&d))).collect();
+    let mut n_cpu = 0usize;
+    if !include_cpu {
+        for (i, h) in heads.iter().enumerate() {
+            if h.as_ref().is_some_and(|h| h.cpu) {
+                state[i] = Game::Cpu;
+                n_cpu += 1;
+            }
+        }
+        if n_cpu > 0 {
+            eprintln!("clip: batch: {n_cpu} CPU games: skipped (--include-cpu keeps them)");
+        }
+    }
+    let keys: Vec<Option<(Vec<u8>, usize)>> = heads.iter().zip(&state).map(|(h, st)| h.as_ref().filter(|_| *st != Game::Cpu).map(|h| (h.key.clone(), h.len))).collect();
+    drop(heads);
+    let dups = dup_groups(&keys, &|i| melee_data::slp::read_replay(&games[i]).ok());
     for (i, d) in dups.iter().enumerate() {
         if let Some(j) = d {
             state[i] = Game::Duplicate(*j);
@@ -1178,12 +1320,13 @@ pub fn batch(args: &[String]) -> ExitCode {
     eprintln!();
     let secs = t0.elapsed().as_secs_f64();
     let count = |f: &dyn Fn(&Game) -> bool| state.iter().filter(|g| f(g)).count();
-    println!("batch: {} games in {:.0} s ({:.1} games/min): clips made {rendered}, games with clips {}, nothing clip-worthy {}, desynced {}, failed {}, duplicates skipped: {n_dups}", games.len(), secs, games.len() as f64 / secs * 60.0, count(&|g| matches!(g, Game::Done(_))), count(&|g| matches!(g, Game::Nothing(_))), count(&|g| matches!(g, Game::Desync(_))), count(&|g| matches!(g, Game::Failed(_))));
+    println!("batch: {} games in {:.0} s ({:.1} games/min): clips made {rendered}, games with clips {}, nothing clip-worthy {}, desynced {}, failed {}, duplicates skipped: {n_dups}, CPU games skipped: {n_cpu}", games.len(), secs, games.len() as f64 / secs * 60.0, count(&|g| matches!(g, Game::Done(_))), count(&|g| matches!(g, Game::Nothing(_))), count(&|g| matches!(g, Game::Desync(_))), count(&|g| matches!(g, Game::Failed(_))));
     for (g, st) in games.iter().zip(&state) {
         match st {
             Game::Done(n) => println!("  {}: {n} clips", name(g)),
             Game::Nothing(l) | Game::Desync(l) => println!("  {}: {l}", name(g)),
             Game::Failed(l) => println!("  {}: FAILED: {l}", name(g)),
+            Game::Cpu => println!("  {}: skip: CPU game", name(g)),
             Game::Duplicate(j) => println!("  {}: duplicate of {}", name(g), games[*j].file_name().map_or(String::new(), |f| f.to_string_lossy().to_string())),
             _ => {}
         }
@@ -1208,7 +1351,7 @@ pub fn selftest() -> Result<(), String> {
     }
 
     fn conv(damage: f32, hits: u32, kill: bool, kill_pct: Option<f32>, start: i32) -> Conv {
-        Conv { victim: 1, start, end: start + 60, damage, hits, kill, kill_pct }
+        Conv { victim: 1, start, end: start + 60, damage, hits, kill, kill_pct, grab_damage: 0.0, opened_by_throw: false }
     }
 
     fn the_bar() -> Result<(), String> {
@@ -1286,6 +1429,53 @@ pub fn selftest() -> Result<(), String> {
         ck_eq!(moment(cs[1].clone()).kind, "early-kill");
         Ok(())
     }
+    fn grabs_are_not_combos() -> Result<(), String> {
+        use melee_data::slp::{Post, Slp};
+        use melee_types as t;
+        let row = |frame: i32, action: i32, percent: f32| Post { frame, port: 1, follower: false, char_id: 0, action: action as u16, x: 0.0, y: 0.0, facing: 1.0, percent, shield: 60.0, last_attack: 0, combo: 0, last_hit_by: 0, stocks: 4, state_frame: None, flags: None, misc_as: None, airborne: None, jumps: None, hitlag: None };
+        // grabbed at 100, five pummels (3% each, 110..150), a forward throw (8% at 170), then `hits` aerial hits (10%
+        // each, every 15 frames from 185) in DamageAir1 hitstun, then free
+        let game = |hits: i32| {
+            let mut post = Vec::new();
+            let mut pct = 0.0;
+            for f in -123..700 {
+                let mut act = 0x0E; // Wait
+                if (100..160).contains(&f) {
+                    act = if (110..=150).contains(&f) && f % 10 == 0 { t::ftCo_MS_CaptureDamageHi } else { t::ftCo_MS_CaptureWaitHi };
+                    if (110..=150).contains(&f) && f % 10 == 0 {
+                        pct += 3.0;
+                    }
+                }
+                if (160..=170).contains(&f) {
+                    act = t::ftCo_MS_ThrownF;
+                    if f == 170 {
+                        pct += 8.0;
+                    }
+                }
+                if (171..185 + 15 * hits).contains(&f) {
+                    act = if f <= 184 { t::ftCo_MS_DamageFlyN } else { t::ftCo_MS_DamageAir1 };
+                    if f >= 185 && (f - 185) % 15 == 0 {
+                        pct += 10.0;
+                    }
+                }
+                post.push(row(f, act, pct));
+            }
+            Slp { version: [3, 18, 0, 0], info: None, seed: 0, dashback: [0; 4], shield_drop: [0; 4], pal: false, frozen_ps: false, minor_scene: 0, major_scene: 0, gecko: Vec::new(), sizes: Vec::new(), first_frame: -123, last_frame: 699, post, truncated: false, match_id: None }
+        };
+        // grab + 5 pummels + throw: no combo (the first detector made it a 6-hit, 23% one)
+        ck_eq!(conversions(&game(0)).len(), 0usize);
+        let old = conversions_with(&game(0), Rules { strict: false, throw_followups: 0 });
+        ck_eq!((old.len(), old[0].hits), (1usize, 6u32));
+        // a throw then one aerial: under the two follow-ups, still no combo
+        ck_eq!(conversions(&game(1)).len(), 0usize);
+        // a throw then three aerials: a combo of 3 hits and their 30%, the grab's 23% kept apart
+        let cs = conversions(&game(3));
+        ck_eq!(cs.len(), 1usize);
+        ck_eq!((cs[0].hits, cs[0].opened_by_throw, cs[0].start), (3u32, true, 100));
+        ck!((cs[0].damage - 30.0).abs() < 1e-3 && (cs[0].grab_damage - 23.0).abs() < 1e-3);
+        ck_eq!(moment(cs[0].clone()).kind, "combo");
+        Ok(())
+    }
     fn duplicate_files() -> Result<(), String> {
         // a synthetic .slp: Event Payloads (0x36 -> 8 bytes, 0x38 -> 4 bytes), Game Start with a seed, `frames` posts
         fn file(seed: u8, frames: usize, cut: usize, finalised: bool) -> Vec<u8> {
@@ -1321,9 +1511,36 @@ pub fn selftest() -> Result<(), String> {
         ck_eq!(duplicates(2, &|i| Some(two[i].clone())), vec![None::<usize>, None]);
         Ok(())
     }
+    fn cpu_games() -> Result<(), String> {
+        // Event Payloads (0x36 -> 5 + 312 bytes), then Game Start with the four slots' player types
+        fn file(types: [u8; 4]) -> Vec<u8> {
+            let gs = 5 + 312;
+            let mut raw = vec![0x35, 4, 0x36, (gs >> 8) as u8, gs as u8];
+            let mut ev = vec![0u8; 1 + gs];
+            ev[0] = 0x36;
+            ev[1..5].copy_from_slice(&[3, 18, 0, 0]);
+            for (i, t) in types.iter().enumerate() {
+                ev[5 + 0x60 + 0x24 * i + 1] = *t;
+            }
+            raw.extend(ev);
+            let mut d = b"{Uraw[$U#l".to_vec();
+            d.extend(0u32.to_be_bytes());
+            d.extend(raw);
+            d
+        }
+        ck!(cpu_file(&file([0, 1, 3, 3])), "human vs CPU is a CPU game");
+        ck!(cpu_file(&file([1, 1, 3, 3])), "CPU vs CPU is a CPU game");
+        ck!(cpu_file(&file([0, 0, 3, 1])), "a CPU on port 4");
+        ck!(!cpu_file(&file([0, 0, 3, 3])), "human vs human is not");
+        ck!(!cpu_file(&file([3, 0, 0, 3])), "humans on ports 2 and 3 are not");
+        ck!(!cpu_file(b"not a replay"));
+        Ok(())
+    }
     the_bar()?;
+    cpu_games()?;
     pick_best_without_overlap()?;
     conversions_from_rows()?;
+    grabs_are_not_combos()?;
     duplicate_files()?;
     Ok(())
 }
@@ -1334,4 +1551,82 @@ mod tests {
     fn picker() {
         super::selftest().unwrap();
     }
+}
+
+/// `clip --pick-stats --replay DIR|FILE.. [--limit N]`: the picker's numbers over many replays (3.x, no CPU games),
+/// the first detector against the strict one. Rows only: no engine, no video.
+fn pick_stats(args: &[String]) -> ExitCode {
+    let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
+    let limit: usize = get("--limit").and_then(|v| v.parse().ok()).unwrap_or(200);
+    let n_follow: u32 = get("--throw-followups").and_then(|v| v.parse().ok()).unwrap_or(THROW_FOLLOWUPS);
+    let mut files: Vec<std::path::PathBuf> = Vec::new();
+    for (i, a) in args.iter().enumerate() {
+        if a != "--replay" {
+            continue;
+        }
+        let Some(p) = args.get(i + 1).map(std::path::PathBuf::from) else { continue };
+        if p.is_dir() {
+            let mut stack = vec![p];
+            while let Some(d) = stack.pop() {
+                for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+                    let f = e.path();
+                    if f.is_dir() {
+                        stack.push(f);
+                    } else if f.extension().is_some_and(|x| x.eq_ignore_ascii_case("slp")) {
+                        files.push(f);
+                    }
+                }
+            }
+        } else {
+            files.push(p);
+        }
+    }
+    files.sort();
+    let (pre, post) = (120, 90);
+    let (mut games, mut cpu, mut old_v, mut skipped) = (0usize, 0usize, 0usize, 0usize);
+    let (mut before, mut after, mut old_combos, mut old_grabby, mut games_before, mut games_after) = (0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
+    let (mut kinds_before, mut kinds_after) = (std::collections::BTreeMap::new(), std::collections::BTreeMap::new());
+    for f in &files {
+        if games >= limit {
+            break;
+        }
+        let Ok(d) = melee_data::slp::read_replay(f) else { skipped += 1; continue };
+        if cpu_file(&d) {
+            cpu += 1;
+            continue;
+        }
+        let Ok(file) = melee_data::slp::parse(&d, true) else { skipped += 1; continue };
+        if file.version[0] < 3 {
+            old_v += 1;
+            continue;
+        }
+        games += 1;
+        let old = conversions_with(&file, Rules { strict: false, throw_followups: 0 });
+        let new = conversions_with(&file, Rules { strict: true, throw_followups: n_follow });
+        let (pb, _) = pick(old.clone(), 100.0, 3, pre, post);
+        let (pa, _) = pick(new, 100.0, 3, pre, post);
+        before += pb.len();
+        after += pa.len();
+        games_before += usize::from(!pb.is_empty());
+        games_after += usize::from(!pa.is_empty());
+        for m in &pb {
+            *kinds_before.entry(m.kind).or_insert(0usize) += 1;
+            if m.kind.contains("combo") {
+                old_combos += 1;
+                if let Some(c) = old.iter().find(|c| c.victim == m.victim && c.start == m.start) {
+                    if c.grab_damage * 2.0 > c.damage {
+                        old_grabby += 1;
+                    }
+                }
+            }
+        }
+        for m in &pa {
+            *kinds_after.entry(m.kind).or_insert(0usize) += 1;
+        }
+    }
+    println!("STATS games {games} (3.x, human only; skipped: {cpu} CPU, {old_v} pre-3.0, {skipped} unreadable), throw follow-ups {n_follow}");
+    println!("STATS clip-worthy moments before {before} (in {games_before} games) after {after} (in {games_after} games)");
+    println!("STATS kinds before {kinds_before:?} after {kinds_after:?}");
+    println!("STATS old picked combos {old_combos}, mostly grab/pummel/throw damage {old_grabby}");
+    ExitCode::SUCCESS
 }

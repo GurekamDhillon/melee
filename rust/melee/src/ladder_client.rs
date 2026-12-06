@@ -59,7 +59,8 @@ struct Job {
     tries: u32,
 }
 
-static JOBS: Mutex<Vec<Job>> = Mutex::new(Vec::new());
+/// A host static off the rollback image (SysStatic): the game thread pushes, the ladder thread drains.
+static JOBS: melee_engine::arena::SysStatic<Vec<Job>> = melee_engine::arena::SysStatic::new(Vec::new);
 /// The set the game connected for (0: none): its games are uploaded.
 static IN_SET: AtomicI64 = AtomicI64::new(0);
 
@@ -71,6 +72,7 @@ pub fn in_set() -> bool {
 /// The game thread, when a Slippi online game ends (play_net.rs): `end` is `game`, `left` or `desync`, `remote_port`
 /// the opponent's port (0-based). Takes the match slp_export kept and queues the upload; no network here.
 pub fn game_over(end: &'static str, remote_port: usize) {
+    let _s = melee_engine::arena::SysScope::enter();
     let set_id = IN_SET.load(Ordering::Relaxed);
     if set_id == 0 {
         return;
@@ -84,9 +86,7 @@ pub fn game_over(end: &'static str, remote_port: usize) {
     let opp = ids.split('\t').nth(remote_port).unwrap_or("");
     let mut f = opp.split('\u{1F}');
     let (_, opp_code, opp_uid) = (f.next(), f.next().unwrap_or("").to_string(), f.next().unwrap_or("").to_string());
-    if let Ok(mut j) = JOBS.lock() {
-        j.push(Job { set_id, slp, opp_uid, opp_code, end, tries: 0 });
-    }
+    JOBS.with(|j| j.push(Job { set_id, slp, opp_uid, opp_code, end, tries: 0 }));
     send(Cmd::Upload);
 }
 
@@ -247,7 +247,7 @@ pub fn send(c: Cmd) {
 }
 
 /// The last view, if the lock is free this instant (the game thread never waits).
-pub fn snapshot() -> Option<View> {
+pub fn view_now() -> Option<View> {
     HANDLE.get()?.view.try_lock().ok().map(|v| v.clone())
 }
 
@@ -368,7 +368,7 @@ impl Worker {
 
     /// The timed wake: a poll when queued or matched (never in a match).
     fn tick(&mut self) {
-        if !self.in_match && JOBS.lock().is_ok_and(|j| !j.is_empty()) {
+        if !self.in_match && JOBS.with(|j| !j.is_empty()) {
             self.upload_all();
         }
         if !self.in_match && self.signed_in() && matches!(self.get().queue, Queue::Queued { .. } | Queue::Matched(_)) {
@@ -540,7 +540,7 @@ impl Worker {
         if self.in_match {
             return;
         }
-        let jobs: Vec<Job> = JOBS.lock().map(|mut j| std::mem::take(&mut *j)).unwrap_or_default();
+        let jobs: Vec<Job> = JOBS.with(std::mem::take);
         let mut again = Vec::new();
         for mut job in jobs {
             match self.upload(&job) {
@@ -552,9 +552,7 @@ impl Worker {
                 Err(_) => log(&format!("set {}: a game is not uploaded", job.set_id)),
             }
         }
-        if let Ok(mut j) = JOBS.lock() {
-            j.extend(again);
-        }
+        JOBS.with(|j| j.extend(again));
     }
 
     /// One signed upload. `Err(true)`: try again later (offline); `Err(false)`: refused.
@@ -705,6 +703,8 @@ thread_local! {
 
 /// Once per tick on the game thread. `in_match`: a fight is on (only the match flag is sent then: no reads, no text).
 pub fn ui_tick(o: &mut crate::settings_overlay::Overlay, in_match: bool) {
+    // `LAST` and the view's strings live on the system heap, never in the game arena a load rewinds
+    let _s = melee_engine::arena::SysScope::enter();
     use crate::settings_overlay::{LADDER_ACCOUNT, LADDER_QUEUE};
     start();
     let was = LAST.with(|l| l.borrow().1);
@@ -716,7 +716,7 @@ pub fn ui_tick(o: &mut crate::settings_overlay::Overlay, in_match: bool) {
         o.ticker = None;
         return;
     }
-    let Some(v) = snapshot() else { return };
+    let Some(v) = view_now() else { return };
     let prev_matched = LAST.with(|l| matches!(l.borrow().0.queue, Queue::Matched(_)));
     if prev_matched && !matches!(v.queue, Queue::Matched(_)) {
         // the set is over: the stage pick is the online set's again, and games are no longer uploaded
@@ -747,6 +747,7 @@ pub fn ui_tick(o: &mut crate::settings_overlay::Overlay, in_match: bool) {
 
 /// The LADDER page's account row: sign in, or sign out (also cancels a sign-in waiting for the browser).
 pub fn account_action() {
+    let _s = melee_engine::arena::SysScope::enter();
     match LAST.with(|l| l.borrow().0.acct.clone()) {
         Acct::SignedIn { .. } | Acct::SigningIn => send(Cmd::SignOut),
         _ => send(Cmd::SignIn),
@@ -755,6 +756,7 @@ pub fn account_action() {
 
 /// The LADDER page's queue row: join, leave, or (matched) connect again.
 pub fn queue_action() {
+    let _s = melee_engine::arena::SysScope::enter();
     match LAST.with(|l| l.borrow().0.queue.clone()) {
         Queue::Queued { .. } => send(Cmd::Leave),
         Queue::Matched(_) => send(Cmd::Connect),

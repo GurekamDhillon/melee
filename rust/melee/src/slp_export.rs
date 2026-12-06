@@ -582,19 +582,18 @@ pub fn set_disc(iso: &str) {
 }
 
 /// The last finished online match's bytes while a ladder set is on (ladder_client::game_over takes them).
-static LADDER_LAST: std::sync::Mutex<Option<Vec<u8>>> = std::sync::Mutex::new(None);
+/// A SysStatic: off the rollback image (a load never rewinds its buffer).
+static LADDER_LAST: melee_engine::arena::SysStatic<Option<Vec<u8>>> = melee_engine::arena::SysStatic::new(|| None);
 
 fn keep_for_ladder(o: &[u8]) {
     if crate::ladder_client::in_set() {
-        if let Ok(mut l) = LADDER_LAST.try_lock() {
-            *l = Some(o.to_vec());
-        }
+        LADDER_LAST.with(|l| *l = Some(o.to_vec()));
     }
 }
 
 /// The match [`keep_for_ladder`] kept, once.
 pub fn take_ladder_match() -> Option<Vec<u8>> {
-    LADDER_LAST.try_lock().ok()?.take()
+    LADDER_LAST.with(Option::take)
 }
 
 pub fn active() -> bool {

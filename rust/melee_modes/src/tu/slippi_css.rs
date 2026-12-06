@@ -396,7 +396,8 @@ static mut STATES: [GameModeState; 3] = unsafe {
 pub const ONLINE_STAGES: [u16; 6] = [0x02, 0x03, 0x08, 0x1C, 0x1F, 0x20];
 pub fn stage_allowed(stage: u16) -> bool {
     let ladder = LADDER_STAGES.load(core::sync::atomic::Ordering::Relaxed);
-    ONLINE_STAGES.contains(&stage) && (ladder == 0 || (stage < 64 && ladder & (1u64 << stage) != 0))
+    // the bit as `Ppc::pshl` defines it (0 past the width): no undefined shift for any stage id
+    ONLINE_STAGES.contains(&stage) && (ladder == 0 || ladder & melee_core::ppc::Ppc::pshl(1u64, i64::from(stage)) != 0)
 }
 
 /// While a ladder set is on (melee/src/ladder_client.rs): the site's legal stages as a bit per external stage id, the
@@ -405,7 +406,7 @@ static LADDER_STAGES: core::sync::atomic::AtomicU64 = core::sync::atomic::Atomic
 
 /// Limit the online stage pick to `stages` (their overlap with `ONLINE_STAGES`); an empty overlap sets no limit.
 pub fn set_ladder_stages(stages: &[u16]) {
-    let m = stages.iter().filter(|&&s| s < 64 && ONLINE_STAGES.contains(&s)).fold(0u64, |m, &s| m | 1u64 << s);
+    let m = stages.iter().filter(|&&s| ONLINE_STAGES.contains(&s)).fold(0u64, |m, &s| m | melee_core::ppc::Ppc::pshl(1u64, i64::from(s)));
     LADDER_STAGES.store(m, core::sync::atomic::Ordering::Relaxed);
 }
 

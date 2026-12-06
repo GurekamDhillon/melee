@@ -12,6 +12,9 @@ fn player(file: &str) -> Player {
     let mut p = Player::new(Env { resync: true, ..Default::default() });
     p.load_slp(&path, &data, false);
     assert!(p.active, "{file} loads");
+    // the VS scene's match start (gw_Replay_ApplyMatch) arms playback, as the player oracle drives it
+    let mut mbuf = vec![0u8; 0x138 + 16];
+    p.apply_match(&mut mbuf, &mut |_| 0);
     p
 }
 

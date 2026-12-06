@@ -912,8 +912,17 @@ pub struct BgPause(());
 impl BgPause {
     pub fn enter() -> BgPause {
         BG_PAUSE.store(true, SeqCst);
+        // spin briefly (a decode chunk is tens of microseconds), then back off: a long wait yielded in a hot loop
+        let mut n = 0u32;
         while BG_BUSY.load(SeqCst) || JOB_BUSY.load(SeqCst) {
-            std::thread::yield_now();
+            n += 1;
+            if n < 64 {
+                std::hint::spin_loop();
+            } else if n < 256 {
+                std::thread::yield_now();
+            } else {
+                std::thread::sleep(std::time::Duration::from_micros(50));
+            }
         }
         BgPause(())
     }

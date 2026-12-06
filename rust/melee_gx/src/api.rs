@@ -243,13 +243,24 @@ pub struct AsyncFrame {
     pub tag: u64,
 }
 
+/// The frame a rollback step leaves for its present (`want`, as (ticket, tag)), given the newest ticket before and
+/// after the step: a frame closed by the step replaces it; a step that closed none (a quiet frame, the match-end tick)
+/// leaves it as it was (a ticket already handed out is never taken back).
+pub fn latch_ticket(want: Option<(u64, u64)>, before: u64, after: u64, tag: u64) -> Option<(u64, u64)> {
+    if after > before {
+        Some((after, tag))
+    } else {
+        want
+    }
+}
+
 enum Job {
     /// FIFO bytes and the handle table they refer to; true: a discarded frame's, decoded for state only.
     Process(Vec<u8>, Resources, bool),
     /// GXCopyDisp of a discarded frame: no frame is handed over (`GxState::end_unshown_frame`).
     EndUnshown,
     /// A frame nobody shows (a rollback's resimulated one): its Vecs become the decoder's spares, the rest is freed here.
-    Recycle(Vec<crate::draw::DrawCmd>),
+    Recycle(Vec<crate::draw::DrawCmd>, Option<crate::render::Packed>),
     /// GXCopyDisp: hand the draws decoded so far over as a frame (its ticket and tag).
     End(Option<std::sync::Arc<melee_core::pose::PoseFrame>>, u64, u64),
 }
@@ -436,8 +447,12 @@ impl Gx {
                             let _ = ptx.send(buf);
                             true
                         }
-                        Job::Recycle(f) => {
+                        Job::Recycle(f, packed) => {
                             st.spares.harvest(f);
+                            // its packing's buffers too (dropped on the game thread before, rv25 L6)
+                            if let (Some(p), Some(fac)) = (packed, pipes.lock().unwrap().as_ref()) {
+                                fac.recycle.put_pack(p.into_bufs());
+                            }
                             true
                         }
                         Job::EndUnshown => {
@@ -446,6 +461,9 @@ impl Gx {
                             true
                         }
                         Job::End(pose, ticket, tag) => {
+                            // closing the frame (the draw list, pipeline warm-up, the packing) touches only this thread's
+                            // state and the system heap: snapshot work need not wait for it (rv25 M5)
+                            ungate();
                             if warn { for w in &st.warnings { eprintln!("gx warn: {w}"); } }
                             st.warnings.clear();
                             let f = pipes.lock().unwrap().clone();
@@ -491,7 +509,7 @@ impl Gx {
     pub fn recycle_frame(&mut self, f: Vec<crate::draw::DrawCmd>) {
         match &self.worker {
             Some(w) if f.capacity() != 0 => {
-                if let Err(e) = w.tx.send(Job::Recycle(f)) {
+                if let Err(e) = w.tx.send(Job::Recycle(f, None)) {
                     drop(e.0);
                 }
             }
@@ -534,10 +552,8 @@ impl Gx {
                 while w.held.front().is_some_and(|f| f.ticket < ticket) {
                     let f = w.held.pop_front().unwrap();
                     w.taken = w.taken.max(f.ticket);
-                    if f.draws.capacity() != 0 {
-                        if let Err(e) = w.tx.send(Job::Recycle(f.draws)) {
-                            drop(e.0);
-                        }
+                    if let Err(e) = w.tx.send(Job::Recycle(f.draws, Some(f.packed))) {
+                        drop(e.0);
                     }
                 }
                 if w.held.front().is_some_and(|f| f.ticket == ticket) {
@@ -562,22 +578,36 @@ impl Gx {
     /// Async mode: the newest frame the worker finished since the last call (the copy-clear is mirrored into `state`).
     /// `wait`: block until the last closed frame is done (a screenshot of exactly this tick).
     pub fn take_async_frame(&mut self, wait: bool) -> Option<Vec<crate::draw::DrawCmd>> {
-        let w = self.worker.as_mut()?;
-        let mut last = None;
-        while let Ok(f) = w.frames.try_recv() {
-            w.got += 1;
-            last = Some(f);
-        }
-        while wait && w.got < w.sent {
-            match w.frames.recv() {
-                Ok(f) => {
-                    w.got += 1;
-                    last = Some(f);
+        let f = {
+            let w = self.worker.as_mut()?;
+            // frames held for a ticket take come first (older); every frame but the newest goes back unseen
+            fn keep(w: &mut Worker, last: &mut Option<AsyncFrame>, f: AsyncFrame) {
+                w.taken = w.taken.max(f.ticket);
+                if let Some(old) = last.replace(f) {
+                    if let Err(e) = w.tx.send(Job::Recycle(old.draws, Some(old.packed))) {
+                        drop(e.0);
+                    }
                 }
-                Err(_) => break,
             }
-        }
-        let f = last?;
+            let mut last = None;
+            while let Some(f) = w.held.pop_front() {
+                keep(w, &mut last, f);
+            }
+            while let Ok(f) = w.frames.try_recv() {
+                w.got += 1;
+                keep(w, &mut last, f);
+            }
+            while wait && w.got < w.sent {
+                match w.frames.recv() {
+                    Ok(f) => {
+                        w.got += 1;
+                        keep(w, &mut last, f);
+                    }
+                    Err(_) => break,
+                }
+            }
+            last?
+        };
         Some(self.adopt(f))
     }
     /// Async mode, one frame per closed frame: the frame `behind` closes before the last one, waiting for it if the

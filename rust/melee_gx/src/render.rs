@@ -1011,6 +1011,13 @@ pub struct Recycle {
     lists: std::sync::Mutex<Vec<Vec<DrawCmd>>>,
 }
 
+impl Packed {
+    /// Its buffers, for a later packing ([`Recycle::put_pack`]): a frame dropped unseen gives them back.
+    pub fn into_bufs(self) -> PackBufs {
+        PackBufs { draws: self.draws, vbuf: self.vbuf, abuf: self.abuf, ibuf: self.ibuf }
+    }
+}
+
 /// The buffers of one [`Packed`], emptied.
 #[derive(Default)]
 pub struct PackBufs {

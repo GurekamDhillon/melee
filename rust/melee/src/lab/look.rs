@@ -129,9 +129,10 @@ fn look_prof() -> bool {
     *P.get_or_init(|| std::env::var("MELEE_LOOK_PROF").is_ok_and(|v| v == "1"))
 }
 
+/// The lookahead's frames draw nothing and close no GX frame (`play_net::set_quiet`: decoded for state only; under
+/// async decode a suppressed-but-closed frame would queue a whole frame nobody takes).
 fn suppress(on: bool) {
-    melee_engine::gxbridge::shim().set_suppress_draws(on);
-    unsafe { melee_runtime::tu::pobj::ext::gx_suppress_draws = on as i32 };
+    crate::play_net::set_quiet(on);
 }
 
 impl LabRun {
@@ -233,6 +234,8 @@ impl LabRun {
             // the loads restore these statics: set them after
             melee_engine::engine::set_speculative(true);
             suppress(true);
+            // drawn again however the slice ends (an unwind included)
+            let _quiet = crate::play_net::QuietGuard::clear_on_drop();
             loop {
                 let (dact, ddead) = look_state(job.def);
                 let (aact, adead) = look_state(job.att);

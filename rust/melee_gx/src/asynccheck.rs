@@ -88,6 +88,31 @@ pub fn run() -> Result<Vec<String>, String> {
         return Err(format!("in-order tickets: {} and {} draws (expected 1 and 4), last tag {}", fa.len(), fb.len(), s.gx.taken_tag));
     }
     out.push("ok   consecutive tickets come out in order, each its own frame".into());
+    // rv25 H2: a step that closes no frame (the match-end tick) keeps what the tick left and never takes back a ticket
+    // the present already fetched
+    use crate::api::latch_ticket;
+    let t = s.gx.last_ticket();
+    if latch_ticket(None, t, t, 999) != None || latch_ticket(Some((t, 107)), t, t, 999) != Some((t, 107)) {
+        return Err("a step that closed no frame changed the ticket to present".into());
+    }
+    if latch_ticket(Some((t, 107)), t, t + 1, 108) != Some((t + 1, 108)) {
+        return Err("a step that closed a frame did not hand it over".into());
+    }
+    shim_frame(&mut s, 1, 108);
+    if latch_ticket(None, t, s.gx.last_ticket(), 108) != Some((t + 1, 108)) {
+        return Err("the newest closed ticket after a drawn step is not the step's".into());
+    }
+    out.push("ok   a step that closes no frame hands over no ticket (the match-end tick)".into());
+    // rv25 M3: the plain take after a rollback game drains frames held for ticket takes, keeps only the newest
+    shim_frame(&mut s, 1, 109);
+    shim_frame(&mut s, 2, 110);
+    let (c, d) = (s.gx.last_ticket() - 2, s.gx.last_ticket());
+    let _ = s.gx.take_async_frame_ticket(c, true).ok_or("ticket c gave no frame")?; // 109, 110 now held / queued
+    let f = s.gx.take_async_frame(true).ok_or("the plain take gave no frame")?;
+    if f.len() != 2 || s.gx.taken_ticket != d || s.gx.take_async_frame_ticket(d, false).is_some() || s.gx.take_async_frame(false).is_some() {
+        return Err(format!("the plain take after ticket takes: {} draws, ticket {} (expected 2, {d}), or a frame left behind", f.len(), s.gx.taken_ticket));
+    }
+    out.push("ok   the plain take drains the frames held for ticket takes and hands out the newest".into());
     Ok(out)
 }
 
@@ -96,7 +121,7 @@ mod tests {
     #[test]
     fn async_tickets_hand_out_exactly_the_shown_frame() {
         match super::run() {
-            Ok(lines) => assert_eq!(lines.len(), 4),
+            Ok(lines) => assert_eq!(lines.len(), 6),
             Err(e) => panic!("{e}"),
         }
     }

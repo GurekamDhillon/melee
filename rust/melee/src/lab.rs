@@ -326,8 +326,8 @@ impl LabRun {
 
     /// One engine frame with these pads (a resimulated one is not drawn).
     fn step_engine(&mut self, pads: [PADStatus; 4], resim: bool) {
-        melee_engine::gxbridge::shim().set_suppress_draws(resim);
-        unsafe { melee_runtime::tu::pobj::ext::gx_suppress_draws = resim as i32 };
+        // a resimulated frame draws nothing and closes no GX frame (decoded for state only); drawn again on scope exit
+        let _quiet = crate::play_net::QuietGuard::set(resim);
         self.ai_hold();
         let t = std::time::Instant::now();
         self.g.step(pads);
@@ -335,8 +335,6 @@ impl LabRun {
             self.perf.steps += 1;
             self.perf.step_ns += t.elapsed().as_nanos() as u64;
         }
-        melee_engine::gxbridge::shim().set_suppress_draws(false);
-        unsafe { melee_runtime::tu::pobj::ext::gx_suppress_draws = 0 };
     }
 
     // ------------------------------------------------------------------------------------------------ commands

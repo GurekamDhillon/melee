@@ -216,6 +216,18 @@ pub fn take_frame() -> Option<Vec<DrawCmd>> { let _sys = SysScope::enter();
     shim().take_frame()
 }
 
+/// The pose record of the frame being closed, as a copy on the system heap. `pose_capture` builds it in the game
+/// scope (its Vecs are arena blocks a rollback load rewinds); the frame carries it to the decode thread and may be dropped
+/// after a load (a superseded frame), which would free arena blocks the load had handed out again (rv25 H1). The
+/// arena original is freed here, in the game scope, before any load can happen. Only with render interpolation on.
+fn take_pose() -> Option<std::sync::Arc<melee_core::pose::PoseFrame>> {
+    let f = melee_runtime::pose_capture::take()?;
+    let c = { let _s = SysScope::enter(); std::sync::Arc::new(f.clone()) };
+    let _g = crate::arena::GameScope::enter();
+    drop(f);
+    Some(c)
+}
+
 /// Async decode: the ticket of the newest frame closed so far (0 when decoding in the tick; see `Gx::last_ticket`).
 pub fn last_ticket() -> u64 { let _sys = SysScope::enter();
     shim().gx.last_ticket()
@@ -604,7 +616,7 @@ pub unsafe fn GXGetTexObjHeight(o: *const c_void) -> u16 { let _sys = SysScope::
 // ---- copies and the frame
 pub fn GXPixModeSync() { let _sys = SysScope::enter();  shim().pix_mode_sync() }
 pub fn GXCopyDisp(_dest: *mut c_void, clear: u8) { let _sys = SysScope::enter();
-    shim().gx.frame_pose = melee_runtime::pose_capture::take().map(std::sync::Arc::new);
+    shim().gx.frame_pose = take_pose();
     shim().copy_disp(clear != 0)
 }
 pub fn GXCopyTex(dest: *mut c_void, clear: u8) { let _sys = SysScope::enter();  shim().copy_tex(dest as usize as u64, clear != 0) }
@@ -633,7 +645,7 @@ pub fn finish_frame() { let _sys = SysScope::enter();
         let z = if (*vi).clear_z == 0 { 0x00FF_FFFF } else { (*vi).clear_z };
         GXSetCopyClear((*vi).clear_clr, z);
     }
-    shim().gx.frame_pose = melee_runtime::pose_capture::take().map(std::sync::Arc::new);
+    shim().gx.frame_pose = take_pose();
     shim().copy_disp(true)
 }
 

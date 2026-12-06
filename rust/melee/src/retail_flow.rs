@@ -778,7 +778,9 @@ impl RetailPlay {
                 ps.tick(four);
                 let g = ps.g.as_mut().unwrap();
                 if let Some(t) = g.take_tick_frame() {
-                    Self::hand_tick_frame(&mut self.frame, &mut self.pending, &mut self.tickets, t);
+                    if Self::hand_tick_frame(&mut self.frame, &mut self.pending, &mut self.tickets, t) {
+                        self.pcheck.unshown();
+                    }
                     self.frame_aspect = melee_engine::view::aspect();
                 }
                 if let Some(r) = self.rec.as_mut() {
@@ -801,7 +803,6 @@ impl RetailPlay {
                     if !bad.is_empty() {
                         self.failed = Some("synctest mismatches".into());
                     }
-                    self.tickets.report("present");
                     let (e, _) = ps.g.take().unwrap().into_engine();
                     self.e = Some(e);
                 }
@@ -824,6 +825,8 @@ impl RetailPlay {
                 h.g.drop_frame();
             } else if let Some(f) = h.g.take_frame() {
                 self.frame = Some(f);
+                // async decode: the thread's packing of exactly these draws (rv25 L6; a detached sync frame has none)
+                self.packed = melee_engine::gxbridge::shim().gx.is_async().then(|| melee_engine::gxbridge::shim().gx.packed.take()).flatten();
                 self.frame_aspect = melee_engine::view::aspect();
             }
             // each match tick once, as the plain path logs it (a re-run frame is not logged again)
@@ -1178,10 +1181,8 @@ impl RetailPlay {
         let _zh_cap = melee_core::frameprof::SlowSpan::new(melee_core::frameprof::Kind::Note, 300, "tick: frame capture");
         // a rollback game (netplay, synctest, Lab, hosted states) hands its tick's frame over itself (by ticket under async
         // decode): taking "the newest frame the thread finished" here would show another frame (the Nov 27 flicker)
-        let rb_game = self.lab.is_some()
-            || self.hosted_g.is_some()
-            || self.sync.as_ref().is_some_and(|p| p.g.is_some())
-            || self.net.as_ref().is_some_and(|n| matches!(n.phase, crate::play_net::NetPhase::InMatch(_)));
+        // (a pending ticket too: the game may have ended this tick, its frame still to be fetched by the present, rv25 M3)
+        let rb_game = self.pending.is_some() || self.rb_game();
         if let Some(f) = (!rb_game).then(melee_engine::gxbridge::take_frame).flatten() {
             // a frame no present showed (several ticks ran first): its EFB copies still have to happen
             if let (Some(old), Some(p)) = (self.frame.take(), self.presenter.as_mut()) {
@@ -1839,6 +1840,14 @@ impl RetailPlay {
         }
     }
 
+    /// A rollback game (netplay match, synctest, Lab, hosted states) runs: it hands its frames over itself.
+    fn rb_game(&self) -> bool {
+        self.lab.is_some()
+            || self.hosted_g.is_some()
+            || self.sync.as_ref().is_some_and(|p| p.g.is_some())
+            || self.net.as_ref().is_some_and(|n| matches!(n.phase, crate::play_net::NetPhase::InMatch(_)))
+    }
+
     /// A rollback tick's frame for the present: a ready one replaces `frame`; a ticket (async decode) is fetched by the
     /// present. True when an unpresented frame was replaced.
     /// (`frame` and `pending` of a RetailPlay: a free function, as the callers hold its session borrowed.)
@@ -1910,6 +1919,10 @@ impl RetailPlay {
             p.shot = self.shot_pending.is_some();
         }
         self.fetch_pending();
+        if !self.rb_game() {
+            // the rollback game ended and its last frame is fetched: one ticket line per match (rv25 L6)
+            self.tickets.report("present");
+        }
         let frame = self.frame.take();
         self.presented_tick = frame.is_some().then_some(self.frame_tick);
         self.pcheck.presents_hb += 1;

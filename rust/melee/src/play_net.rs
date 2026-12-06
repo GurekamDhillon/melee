@@ -343,17 +343,16 @@ impl ModesGame {
         self.e.set_pads(Some(pads));
         let tag = self.e.frames as u64 + 1;
         melee_engine::gxbridge::shim().gx.frame_tag = tag;
+        let before = melee_engine::gxbridge::last_ticket();
         self.e.tick();
         if melee_engine::gxbridge::shim().gx.is_async() {
             // async decode: the frame is decoded on the GX thread in order (a quiet resimulation's for its state only,
             // closing no frame). A drawn frame closes one: remember its ticket, the newest replaces the older (which is
             // then dropped unseen when the present asks for this one: never "the newest the thread happens to have").
-            if !melee_engine::gxbridge::shim().suppress_draws || old_black_frames() {
-                let t = melee_engine::gxbridge::last_ticket();
-                if t != 0 && self.want.map_or(true, |(w, _)| t > w) {
-                    self.want = Some((t, tag));
-                }
-            }
+            // Only a ticket closed by THIS step: a tick that closes none (the match-end tick, engine.rs `!more`) must
+            // not take the last one back after the present already fetched it (rv25 H2).
+            let after = melee_engine::gxbridge::last_ticket();
+            self.want = melee_gx::api::latch_ticket(self.want, before, after, tag);
             return;
         }
         let f = {
@@ -587,13 +586,10 @@ impl RbGame for ModesGame {
         if resim && shown {
             self.shown_resim += 1;
         }
-        melee_engine::gxbridge::shim().set_suppress_draws(quiet);
         // and its GX FIFO is decoded for state only (no draws, no frame): the frame is never seen, but the next shown
         // frame starts from the GX state it left (the shadow registers and HSD's state caches dedupe against it).
         // Cleared at the end of the frame, on unwind too.
-        melee_engine::gxbridge::shim().set_discard_frame(quiet);
-        let _discard = DiscardGuard;
-        unsafe { melee_runtime::tu::pobj::ext::gx_suppress_draws = quiet as i32 };
+        let _quiet = QuietGuard::set(quiet);
         // MELEE_NP_TEST_DESYNC=<game frame>: this peer's logic RNG is perturbed before that frame (the desync check's test)
         static TEST_DESYNC: std::sync::OnceLock<Option<i32>> = std::sync::OnceLock::new();
         if let Some(f) = *TEST_DESYNC.get_or_init(|| std::env::var("MELEE_NP_TEST_DESYNC").ok().and_then(|v| v.parse().ok())) {
@@ -671,17 +667,35 @@ impl RbGame for ModesGame {
             sl.ck.insert(sf + 1 - FIRST + 1, ck);
             sl.rec.insert(sf + 1 - FIRST + 1, rec);
         }
-        melee_engine::gxbridge::shim().set_suppress_draws(false);
-        unsafe { melee_runtime::tu::pobj::ext::gx_suppress_draws = 0 };
     }
 }
 
-/// Clears `Gx::discard` when [`ModesGame::run_frame`] ends, on unwind too: a frame left discarding would decode every
-/// later frame for state only (nothing drawn).
-struct DiscardGuard;
-impl Drop for DiscardGuard {
+/// A frame nobody sees (a quiet resimulation, a Lab rewind or lookahead frame): its display lists are skipped
+/// (`gx_suppress_draws`, the shim's `suppress_draws`) and its GX FIFO is decoded for state only, closing no frame
+/// (`Gx::discard`: under async decode a drawn-but-suppressed frame would otherwise queue a whole frame nobody takes).
+pub fn set_quiet(on: bool) {
+    let s = melee_engine::gxbridge::shim();
+    s.set_suppress_draws(on);
+    s.set_discard_frame(on);
+    unsafe { melee_runtime::tu::pobj::ext::gx_suppress_draws = on as i32 };
+}
+
+/// [`set_quiet`] for a scope: everything back to drawn when it ends, on unwind too (a frame left discarding would
+/// decode every later frame for state only, nothing drawn).
+pub struct QuietGuard;
+impl QuietGuard {
+    pub fn set(on: bool) -> QuietGuard {
+        set_quiet(on);
+        QuietGuard
+    }
+    /// Only the clean-up (the scope switches quiet on and off itself, e.g. across snapshot loads).
+    pub fn clear_on_drop() -> QuietGuard {
+        QuietGuard
+    }
+}
+impl Drop for QuietGuard {
     fn drop(&mut self) {
-        melee_engine::gxbridge::shim().set_discard_frame(false);
+        set_quiet(false);
     }
 }
 

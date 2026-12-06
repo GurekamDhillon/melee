@@ -60,7 +60,7 @@ pub(crate) fn csv_row(f: usize, r: &[u32; 16]) -> String {
 pub(crate) fn replay_frame() {
     let pl = unsafe { crate::r_in() };
     pl.tick();
-    let sd = pl.resync_seed();
+    let sd = pl.playback_seed();
     if sd != 0 {
         melee_runtime::tu::random::global::state().set_logic_seed(sd);
     }

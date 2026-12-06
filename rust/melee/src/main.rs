@@ -73,6 +73,7 @@ mod audio;
 mod stage_anim;
 mod frametime;
 mod slpcheck;
+mod slpconform;
 mod hardening;
 // the DOL referee's move matrix (notes/referee.md 10.18): scratch referee builds only
 #[cfg(feature = "referee")]
@@ -733,6 +734,7 @@ fn main_inner() -> ExitCode {
         Some("geno-tests") => geno_suite::run(&args),
         Some("mexid") => geno_suite::mexid(&args),
         Some("slpcheck") => slpcheck::slpcheck(&args),
+        Some("slpconform") => slpconform::slpconform(&args),
         Some("hardening-check") => hardening::run(&args),
         #[cfg(feature = "referee")]
         Some("matrix") => matrix::matrix(&args),

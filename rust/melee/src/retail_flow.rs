@@ -1693,6 +1693,13 @@ impl RetailPlay {
             sc.bye();
         }
         self.save_replay();
+        // a run capped (--max-frames) or closed mid-match still writes its netplay summary and hash CSVs
+        if let Some(nd) = self.net.as_ref() {
+            static FLUSHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if !FLUSHED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                nd.write_evidence_at_exit();
+            }
+        }
         crate::slp_export::finish();
         // MELEE_FRAME_DUMP: every frame in flight read back and written before the run ends
         if let Err(e) = crate::frame_dump::finish(self.presenter.as_ref()) {

@@ -898,6 +898,14 @@ second game (the state resets per game in `set_match`).
   statics), and the game's own end-of-match code does the rest. The rendered loop shows the existing "DESYNC DETECTED" notice
   (retail_flow, from `slippi_desyncs`); the capture report is written first; the link closes, or goes on to the next game of a
   set, as for any ended game. Soft is a warning only, as before. The winner reported to the select is -1 for a Hard (already so).
+- **A lost peer ends the game the same way** (2026-12-05, `SlippiRun::disc`, rendered loop): an ENet disconnect, a dead link,
+  or silence (`SILENCE_S`) used to fail the run (rc 1, "the peer disconnected", no in-game end). Now it is Slippi's
+  `ODB_IS_DISCONNECTED` path (StartEngineLoop.asm 258-294): the same `FN_END_GAME` as a Hard (quit-out by the local port,
+  GAME! 90 frames), the session stops awaiting the peer's pads (`game_over`), then the normal end: `.slp` closed, report
+  written, winner -1 (Slippi reports -3 to Dolphin; our select takes -1 for every unclean end), rc 0. A disconnect after the
+  game is already over is unchanged (our GAME! goes on). Loopback test: peer exits at online frame 400 (`MELEE_SLIPPI_NP_QUIT_AT`),
+  the survivor logs `DISCONNECTED at online frame 409 ... the game ends` after its stall window, game over at frame 417 and GAME!
+  94 frames later. Not done: the "DISCONNECTED" HUD text and its sound, and the 30-frame GAME! of a player who chose to leave.
 - Not done: the error sound (3).
 - Recovery (ranked only; never reachable in our client, `--mm-mode ranked` is refused): `DesyncWatch` keeps the last non-Hard
   compared frame's record; a game that ended on a Hard in ranked sends `SYNCED_STATE`, waits for the peer's, merges as Slippi does

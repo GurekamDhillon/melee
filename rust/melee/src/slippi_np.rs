@@ -756,6 +756,7 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
     let mut next_tick = Instant::now();
     let mut done_at: Option<Instant> = None;
     let mut ticks = 0u64;
+    let mut ping_seen_us = 0i64;
     let mut ended = false;
     let mut ts = melee_net::time_sync::TimeSync::with_rule(melee_net::time_sync::slippi_rule());
     let mut forced_resims = 0u32;
@@ -982,6 +983,9 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
                 }
             }
         }
+        if cl.net_ping_us() > 0 {
+            ping_seen_us = cl.net_ping_us();
+        }
         if ticks % 600 == 0 {
             eprintln!("melee: {tag}: frame {} confirmed {} compared {compared} ping {} us (pad acks {} us) offset {} us rollbacks {}", online(s.current_frame()), online(conf), cl.net_ping_us(), cl.ping_us(), cl.time_offset_us(), s.stats.rollbacks);
         }
@@ -1053,6 +1057,8 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
             std::thread::sleep(Duration::from_millis(5));
         }
     }
+    // read before the link closes: closing resets the peer entry's round trip to 0
+    let ping_final = crate::play_net::shown_ping(cl.net_ping_us(), ping_seen_us);
     cl.disconnect(0);
     eprintln!("melee: {tag}: tick wake lateness mean {} us, max {} us over {ticks} ticks", late_sum / ticks.max(1) as u64, late_max);
     eprintln!("melee: {tag}: tick work (poll + sim + send) mean {} us, max {} us; after the first 200 ticks max {fight_max} us, {fight_slow} over 16 ms", work_sum / ticks.max(1), work_max);
@@ -1060,7 +1066,7 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
     let last = finals.keys().next_back().copied().unwrap_or(0);
     eprintln!(
         "melee: {tag}: {} final checksums (online frames 1..{last}), {compared} compared with the peer: {soft} soft, {hard} HARD desyncs; rollbacks {} (max depth {}), resim {}, stalls {} ticks in {} runs (longest {}), waits {}; start hold {} ticks; time sync ({} rule) held {} advanced {}, speed {:.4}..{:.4} ({} changes); ping {} us (pad acks {} us); pads sent {} received {}; enet resent {}",
-        finals.len(), st.rollbacks, st.depth_max, st.resim, st.stall_ticks, st.stall_runs, st.stall_max, st.waits, st.start_hold, ts.rule.name(), ts.held, ts.advanced, ts.speed_min, ts.speed_max, ts.nudges, cl.net_ping_us(), cl.ping_us(), cl.stats.pads_sent, cl.stats.pads_received,
+        finals.len(), st.rollbacks, st.depth_max, st.resim, st.stall_ticks, st.stall_runs, st.stall_max, st.waits, st.start_hold, ts.rule.name(), ts.held, ts.advanced, ts.speed_min, ts.speed_max, ts.nudges, ping_final, cl.ping_us(), cl.stats.pads_sent, cl.stats.pads_received,
         cl.host.peers.iter().map(|p| p.stats_resent).sum::<u64>()
     );
     if !failed && hard == 0 && soft == 0 && compared > 0 && (last >= frames || ended) {

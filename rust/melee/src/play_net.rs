@@ -1366,6 +1366,20 @@ pub struct RoomParams {
     peer: Option<melee_net::transport::Addr>,
 }
 
+/// The reason shown when the connection wait times out: the room's own status line, or (it is empty until the first
+/// message arrives) what was being waited for.
+pub fn timeout_reason(status: &str, host: bool, rendezvous: bool) -> String {
+    if !status.trim().is_empty() {
+        return status.trim().to_string();
+    }
+    match (host, rendezvous) {
+        (true, false) => "waiting for the guest's first packet: none arrived".into(),
+        (true, true) => "waiting for the guest through the rendezvous server: no guest arrived".into(),
+        (false, false) => "waiting for the host's answer: no reply to our hello".into(),
+        (false, true) => "waiting for the host through the rendezvous server: no answer".into(),
+    }
+}
+
 /// Open a room on mux channel `ch` (HELLO / ACCEPT / the scene blob) and wait until it is connected. The first room
 /// (`code`: Some for a match-code guest, "" for a match-code host) goes through the rendezvous server when there is one.
 fn open_room(p: &mut RoomParams, ch: u32, code: Option<String>) -> Result<(Room, Rc<RefCell<Sess>>, Rc<RefCell<NetLog>>), String> {
@@ -1384,7 +1398,7 @@ fn open_room(p: &mut RoomParams, ch: u32, code: Option<String>) -> Result<(Room,
     let mut shown = String::new();
     loop {
         if t0.elapsed().as_secs() > p.timeout {
-            let st = room.sh.borrow().status.clone();
+            let st = timeout_reason(&room.sh.borrow().status, p.host, p.rdv.is_some());
             let hint = if p.host {
                 "nobody connected; check that the guest has your address and port, that UDP to it is allowed through the firewall / forwarded by the router, or use a match code (--np-server)"
             } else {
@@ -1970,7 +1984,7 @@ impl NetDriver {
         };
         crate::np_hud::NetHud {
             host: self.host,
-            ping_ms: self.slippi.as_ref().map_or_else(|| net.map_or(0, |n| n.net_rtt_ms()), |sr| (sr.link.net_ping_us() / 1000) as u32),
+            ping_ms: self.slippi.as_ref().map_or_else(|| net.map_or(0, |n| n.net_rtt_ms()), |sr| (sr.shown_ping_us() / 1000) as u32),
             auto_rtt_ms: net.map_or(0, |n| n.rtt_ms()),
             silent_ms: net.map_or(0, |n| n.silent_ms()),
             delay: s.cfg.delay,
@@ -1992,7 +2006,7 @@ impl NetDriver {
         let s = self.sess.try_borrow().ok()?;
         let d = s.start_wait()?;
         let ping = match &self.slippi {
-            Some(sr) => sr.link.net_ping_us() > 0,
+            Some(sr) => sr.shown_ping_us() > 0,
             None => self.net.as_ref().is_some_and(|n| n.net_rtt_ms() > 0),
         };
         Some((d, ping || s.link_ping_ms > 0))
@@ -2003,7 +2017,7 @@ impl NetDriver {
         let s = self.sess.borrow();
         let st = s.stats;
         let ping = match &self.slippi {
-            Some(sr) => (sr.link.net_ping_us() / 1000) as u64,
+            Some(sr) => (sr.shown_ping_us() / 1000) as u64,
             None => self.net.as_ref().map_or(0, |n| n.net_rtt_ms() as u64),
         };
         let d = st.rollbacks - self.last_rb.0;
@@ -2030,7 +2044,7 @@ impl NetDriver {
             Some(sr) => (
                 sr.finals.len(),
                 sr.finals.keys().next_back().map_or(-1, |&k| k - 2),
-                (sr.link.net_ping_us() / 1000) as u64,
+                (sr.shown_ping_us() / 1000) as u64,
                 format!(
                     "; Slippi: compared {} ({} soft, {} HARD); start hold {} ticks; stall runs {} (longest {} ticks); time sync ({} rule) held {} advanced {} frames, speed {:.4}..{:.4} ({} changes)",
                     sr.compared, sr.soft, sr.hard, st.start_hold, st.stall_runs, st.stall_max, sr.ts.rule.name(), sr.ts.held, sr.ts.advanced, sr.ts.speed_min, sr.ts.speed_max, sr.ts.nudges
@@ -2071,6 +2085,20 @@ impl NetDriver {
         )
     }
 
+    /// The run ends while a match is still going (`--max-frames`, a closed window): its evidence is written all the
+    /// same, the end-of-match summary and the hash CSVs, as the normal end does.
+    pub fn write_evidence_at_exit(&self) {
+        if !matches!(self.phase, NetPhase::InMatch(_)) {
+            return;
+        }
+        log(&format!("netplay {}: the run ended mid-match; writing the evidence", self.tag()));
+        log(&self.summary());
+        self.write_hashes();
+        if let Some(sr) = &self.slippi {
+            sr.write_out();
+        }
+    }
+
     pub fn write_hashes(&self) {
         if let Some(p) = &self.hash_out {
             let mut t = String::from("frame,hash\n");
@@ -2088,6 +2116,11 @@ impl NetDriver {
 }
 
 // ------------------------------------------------------------------------------------------------ Slippi wire
+
+/// The round trip to show: the live ENet figure, else the newest one seen (the link's own reads 0 once it closed).
+pub fn shown_ping(live_us: i64, seen_us: i64) -> i64 {
+    if live_us > 0 { live_us } else { seen_us.max(0) }
+}
 
 /// A rendered match over the Slippi wire (`play --slippi-mm ...`): the headless `slippi-netplay` frame loop's network
 /// half, driven one render tick at a time by the retail flow (the window, renderer, audio and pads stay the game's).
@@ -2123,6 +2156,12 @@ pub struct SlippiRun {
     /// test hook `MELEE_NP_LRAS_AT=N`: this side's client pause, then L+R+A+Start (a quit-out)
     lras_at: Option<i32>,
     done_at: Option<Instant>,
+    /// the peer is gone (ENet disconnect, a dead link, or silence): Slippi's ODB_IS_DISCONNECTED. The game ends through
+    /// FN_END_GAME as a quit-out by this player (StartEngineLoop.asm 258-294) instead of failing the run
+    disc: Option<String>,
+    /// the newest non-zero ENet round trip (us): the link's own figure resets with the peer entry when the link closes,
+    /// which is before the end-of-match summary is written (the host, closing first, read 0 ms)
+    ping_seen_us: i64,
     /// tick work (poll + session frames + send): max, and ticks over 16 ms
     work_max_us: u64,
     work_slow: u32,
@@ -2146,6 +2185,33 @@ impl NetDriver {
             return self.mu_desyncs();
         }
         self.slippi.as_ref().map(|sr| (sr.soft, sr.hard))
+    }
+}
+
+impl SlippiRun {
+    /// `--slippi-out`: the final checksums (`frame,checksum`)
+    pub fn write_out(&self) {
+        if let Some(p) = &self.out {
+            let mut t = String::from("frame,checksum
+");
+            for (f, v) in &self.finals {
+                t += &format!("{f},{v:08X}
+");
+            }
+            if let Err(e) = std::fs::write(p, t) {
+                log(&format!("{p}: {e}"));
+            }
+        }
+    }
+
+    fn note_ping(&mut self) {
+        let p = self.link.net_ping_us();
+        if p > 0 {
+            self.ping_seen_us = p;
+        }
+    }
+    pub fn shown_ping_us(&self) -> i64 {
+        shown_ping(self.link.net_ping_us(), self.ping_seen_us)
     }
 }
 
@@ -2231,6 +2297,8 @@ impl NetDriver {
             start_logged: false,
             lras_at: std::env::var("MELEE_NP_LRAS_AT").ok().and_then(|v| v.parse().ok()),
             done_at: None,
+            disc: None,
+            ping_seen_us: 0,
             work_max_us: 0,
             work_slow: 0,
             watch: Default::default(),
@@ -2293,6 +2361,7 @@ impl NetDriver {
         // the game is over for good (StartEngineLoop.asm ODB_IS_GAME_OVER), or the peer has moved on (its next lock-in is
         // held): the peer may leave the scene before our GAME! ends, so silence or its leaving is the end, not an error
         let over = g.slippi.as_ref().is_some_and(|sl| sl.over.over) || sr.link.has_next_selections();
+        let mut lost: Option<String> = None;
         sr.link.poll();
         while let Some(n) = sr.link.next_note() {
             match n {
@@ -2315,15 +2384,15 @@ impl NetDriver {
                 Note::Disconnected { reason } => {
                     if over && sr.done_at.is_none() {
                         log(&format!("netplay {tag}: the peer left after the game was over (reason {reason}); our GAME! goes on"));
-                    } else if sr.done_at.is_none() {
-                        err = Some(format!("the peer disconnected (reason {reason})"));
+                    } else if sr.done_at.is_none() && sr.disc.is_none() {
+                        lost = Some(format!("the peer disconnected (reason {reason})"));
                     }
                 }
                 _ => {}
             }
         }
-        if err.is_none() && sr.done_at.is_none() && !over && matches!(sr.link.status, Status::Failed | Status::Disconnected) {
-            err = Some(format!("link {:?}", sr.link.status));
+        if lost.is_none() && sr.disc.is_none() && sr.done_at.is_none() && !over && matches!(sr.link.status, Status::Failed | Status::Disconnected) {
+            lost = Some(format!("link {:?}", sr.link.status));
         }
         // a peer still loading gets FIRST_PAD_S (the start hold waits for it); after its first pad, SILENCE_S
         let (first_s, quiet_s) = if !sr.ts.hero_start() { (120, 10) } else { (melee_net::time_sync::FIRST_PAD_S, melee_net::time_sync::SILENCE_S) };
@@ -2331,9 +2400,17 @@ impl NetDriver {
             Some(t) => t.elapsed() > Duration::from_secs(quiet_s),
             None => sr.loop_t.is_some_and(|t| t.elapsed() > Duration::from_secs(first_s)),
         };
-        if err.is_none() && silent && sr.done_at.is_none() && !over {
-            err = Some("no pads from the peer".into());
+        if lost.is_none() && sr.disc.is_none() && silent && sr.done_at.is_none() && !over {
+            lost = Some("no pads from the peer".into());
         }
+        // Slippi: a lost peer ends the game, in every mode (ssbm-asm 9817968): FN_END_GAME (a quit-out by the local player,
+        // a 90-frame GAME!), the pads of the peer no longer awaited; the .slp and the report are written as for any end
+        if let Some(why) = lost {
+            log(&format!("netplay {tag}: DISCONNECTED at online frame {}: {why}; the game ends (quit-out by port {}, GAME! {} frames)", online(s.current_frame()), sr.local_port, melee_core::slippi_online::END_GAME_THINK_FRAMES));
+            g.slippi.as_mut().unwrap().hard_end = Some(sr.local_port as i8);
+            sr.disc = Some(why);
+        }
+        let over = over || sr.disc.is_some();
         if self.started_at.is_none() && sr.last_rx.is_some() {
             self.started_at = Some(Instant::now());
             log(&format!("netplay {tag}: Slippi match started (delay {})", sr.delay));
@@ -2421,8 +2498,12 @@ impl NetDriver {
             }
             l.push(b'T', online(f), l.sample_us, t);
         }
+        if sr.disc.is_some() {
+            s.game_over = true; // the lost peer's pads are not awaited
+        }
         if sr.done_at.is_none() {
-            s.link_ping_ms = (sr.link.net_ping_us() / 1000) as u32;
+            sr.note_ping();
+            s.link_ping_ms = (sr.shown_ping_us() / 1000) as u32;
             run_tick(&mut s, &mut **g, None);
             // behind the peer: one extra frame this tick (only when this tick ran its new frame)
             if extra > 0 && s.current_frame() > f {
@@ -2430,7 +2511,7 @@ impl NetDriver {
             }
             if !s.game_over && over {
                 s.game_over = true;
-                if !g.slippi.as_ref().is_some_and(|sl| sl.over.over) {
+                if sr.disc.is_none() && !g.slippi.as_ref().is_some_and(|sl| sl.over.over) {
                     log(&format!("netplay {tag}: the peer locked in for the next game before our game was over (online frame {}): playing out the end without its pads", online(s.current_frame())));
                 }
             }
@@ -2521,13 +2602,7 @@ impl NetDriver {
                 ));
             }
             let sr = self.slippi.as_mut().unwrap();
-            if let Some(p) = &sr.out {
-                let mut t = String::from("frame,checksum\n");
-                for (f, v) in &sr.finals {
-                    t += &format!("{f},{v:08X}\n");
-                }
-                let _ = std::fs::write(p, t);
-            }
+            sr.write_out();
             log(&format!(
                 "netplay {tag}: Slippi: {} final checksums, {} compared with the peer: {} soft, {} HARD desyncs; tick work max {} us, {} of {} ticks over 16 ms",
                 sr.finals.len(),
@@ -2539,22 +2614,23 @@ impl NetDriver {
                 sr.work_n
             ));
             let compared = sr.compared;
+            let disc = sr.disc.clone();
             // a Direct set's game: the link stays for the next game (Slippi Dolphin keeps one client through the set;
             // retail_flow hands it back to the select), else it closes
-            if end_now && err.is_none() && compared > 0 && crate::slippi_css_host::set_goes_on() {
+            if end_now && err.is_none() && compared > 0 && disc.is_none() && crate::slippi_css_host::set_goes_on() {
                 sr.link.end_game();
             } else {
                 sr.link.disconnect(0);
             }
             sr.out = None;
-            let won = if (err.is_some() && !end_now) || sr.hard > 0 { -1 } else { match_winner() };
+            let won = if (err.is_some() && !end_now) || sr.hard > 0 || sr.disc.is_some() { -1 } else { match_winner() };
             LAST_WINNER.store(won, std::sync::atomic::Ordering::Relaxed);
             room_report(&format!("end {won}"));
             // the Melee Unlocked lobby's match history (a --lobby-direct game only)
             crate::lobby_status::publish_result(won, sr.local_port as i32);
             if let Some(e) = err.filter(|_| !end_now) {
                 self.fail(e);
-            } else if compared == 0 {
+            } else if compared == 0 && disc.is_none() {
                 self.fail("Slippi: no clean compare".into());
             } else {
                 self.end_frame = Some(cur);
@@ -2724,5 +2800,32 @@ mod live_guard_tests {
         let last = body.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with("//")).last().unwrap();
         assert!(last.starts_with("_live:"), "the RollbackLive guard is ModesGame's last field (found {last:?})");
         assert!(body.find("base:").unwrap() < body.find("_live:").unwrap());
+    }
+}
+
+#[cfg(test)]
+mod netedge_tests {
+    use super::*;
+
+    /// The 61 s connection timeout printed "()" when the room had no status line yet.
+    #[test]
+    fn timeout_reason_is_never_empty() {
+        for host in [true, false] {
+            for rdv in [true, false] {
+                assert!(!timeout_reason("", host, rdv).trim().is_empty());
+                assert!(!timeout_reason("  \n", host, rdv).trim().is_empty());
+            }
+        }
+        assert_eq!(timeout_reason("Waiting for an opponent to join...", true, true), "Waiting for an opponent to join...");
+        assert!(timeout_reason("", true, false).contains("guest"));
+        assert!(timeout_reason("", false, false).contains("host"));
+    }
+
+    /// The host closes its link first; the link's own round trip reads 0 from then on, and the summary said "ping 0 ms".
+    #[test]
+    fn ping_survives_the_link_closing() {
+        assert_eq!(shown_ping(0, 1500), 1500);
+        assert_eq!(shown_ping(2000, 1500), 2000);
+        assert_eq!(shown_ping(0, 0), 0);
     }
 }

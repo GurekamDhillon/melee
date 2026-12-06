@@ -459,7 +459,7 @@ pub fn ext_real(name: &str, args: &[u64]) -> Option<u64> {
 
 /// Frames are drawn and presented (`Engine::boot_host` installs the GX bridge and `finish_frame` drains it): the
 /// gate of every bridge binding here. Headless runs (no `RENDER`, or `MELEE_ENGINE_HEADLESS`) get no-ops instead.
-fn draws() -> bool {
+pub(crate) fn draws() -> bool {
     unsafe { crate::engine::RENDER && !melee_runtime::tu::gobj_native::HEADLESS_RENDER }
 }
 

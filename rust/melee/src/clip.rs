@@ -47,7 +47,14 @@ const WARM: i32 = 10;
 
 /// Action states (Slippi stats' ranges): damaged, the tumble fall, grabbed, command-grabbed, dead.
 fn in_punish(a: u16) -> bool {
-    (0x4B..=0x5B).contains(&a) || a == 0x26 || (0xDF..=0xE8).contains(&a) || ((0x10A..=0x130).contains(&a) && a != 0x125) || (0x147..=0x152).contains(&a)
+    use melee_types as t;
+    let s = a as i32;
+    // dying (ftCo_MS_DeadDown 0 ..= ftCo_MS_DeadUpFallHitCameraIce 10: the stock goes when it ends), thrown
+    // (ftCo_MS_ThrownF 239 ..= ftCo_MS_ThrownlwWomen 243), frozen (ftCo_MS_DamageIce 325 ..= ftCo_MS_DamageIceJump 326)
+    (t::ftCo_MS_DeadDown..=t::ftCo_MS_DeadUpFallHitCameraIce).contains(&s)
+        || (t::ftCo_MS_ThrownF..=t::ftCo_MS_ThrownlwWomen).contains(&s)
+        || (t::ftCo_MS_DamageIce..=t::ftCo_MS_DamageIceJump).contains(&s)
+        || (0x4B..=0x5B).contains(&a) || a == 0x26 || (0xDF..=0xE8).contains(&a) || ((0x10A..=0x130).contains(&a) && a != 0x125) || (0x147..=0x152).contains(&a)
 }
 
 /// Frames free of hitstun after which a conversion is over.
@@ -91,14 +98,15 @@ pub struct Conv {
 pub fn score(c: &Conv) -> f64 {
     // damage carries the bar (40% = 100); hits only rank (a long low-damage string does not clear it alone)
     let mut s = 2.5 * c.damage as f64 + 0.5 * c.hits as f64;
-    if c.kill {
+    if c.kill && (c.hits > 0 || c.grab_damage > 0.0) {
         s += if c.kill_pct.is_some_and(|p| p < 60.0) || c.hits >= 3 { 100.0 } else { 30.0 };
     }
     s
 }
 
 fn kind(c: &Conv) -> &'static str {
-    match (c.kill, c.kill_pct.is_some_and(|p| p < 60.0), c.hits >= 3) {
+    let caused = c.hits > 0 || c.grab_damage > 0.0;
+    match (c.kill, caused && c.kill_pct.is_some_and(|p| p < 60.0), c.hits >= 3) {
         (true, true, _) => "early-kill",
         (true, _, true) => "kill-combo",
         (true, _, _) => "kill",
@@ -129,8 +137,9 @@ fn grab_part(a: u16) -> Option<GrabPart> {
         return Some(GrabPart::Pummel);
     }
     // thrown: ftCo_MS_ThrownF (239) ..= ftCo_MS_ThrownlwWomen (243), ftCo_MS_ThrownFF (271) ..= ftCo_MS_ThrownFLw (274),
-    // and the command grabs ftCo_MS_CaptureCaptain (275) ..= ftCo_MS_ThrownMewtwoAir (304)
-    if (t::ftCo_MS_ThrownF..=t::ftCo_MS_ThrownlwWomen).contains(&a) || (t::ftCo_MS_ThrownFF..=t::ftCo_MS_ThrownFLw).contains(&a) || (t::ftCo_MS_CaptureCaptain..=t::ftCo_MS_ThrownMewtwoAir).contains(&a) {
+    // and the command grabs ftCo_MS_CaptureCaptain (275) ..= ftCo_MS_ThrownKirby (292), ftCo_MS_CaptureMewtwo (301) ..=
+    // ftCo_MS_ThrownMewtwoAir (304); not BarrelWait, Bury*, DamageSong*, DamageBind (293 ..= 300) between them
+    if (t::ftCo_MS_ThrownF..=t::ftCo_MS_ThrownlwWomen).contains(&a) || (t::ftCo_MS_ThrownFF..=t::ftCo_MS_ThrownFLw).contains(&a) || (t::ftCo_MS_CaptureCaptain..=t::ftCo_MS_ThrownKirby).contains(&a) || (t::ftCo_MS_CaptureMewtwo..=t::ftCo_MS_ThrownMewtwoAir).contains(&a) {
         return Some(GrabPart::Throw);
     }
     None
@@ -310,6 +319,8 @@ const WATCHDOG_S: u64 = 10;
 #[derive(Default)]
 struct Watch {
     active: std::sync::atomic::AtomicBool,
+    /// the watchdog fired: whatever the main thread sees next (a dead pipe, ffmpeg's exit), the run is a stall
+    fired: std::sync::atomic::AtomicBool,
     clip: std::sync::atomic::AtomicU32,
     frame: std::sync::atomic::AtomicU32,
     pid: std::sync::atomic::AtomicU32,
@@ -345,6 +356,7 @@ impl Watch {
             if !self.active.load(Relaxed) || self.now_ms().saturating_sub(self.last_ms.load(Relaxed)) < WATCHDOG_S * 1000 {
                 continue;
             }
+            self.fired.store(true, Relaxed);
             println!("encoder stalled at clip {} frame {} (no frame accepted for {WATCHDOG_S} s); stopping, no clip written", self.clip.load(Relaxed), self.frame.load(Relaxed));
             let pid = self.pid.load(Relaxed);
             if pid != 0 {
@@ -419,7 +431,7 @@ pub fn clip(args: &[String]) -> ExitCode {
     if has("--pick-stats") {
         return pick_stats(args);
     }
-    let (Some(path), Some(out)) = (get("--replay"), get("--out")) else {
+    let (Some(path), Some(out)) = (get("--replay"), get("--out").or_else(|| has("--moments").then(String::new))) else {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
@@ -500,7 +512,8 @@ pub fn clip(args: &[String]) -> ExitCode {
         Err(e) => return fail(format!("--replay {path}: {e}")),
     };
     let last = file.last_frame;
-    let game = std::path::Path::new(&path).file_stem().map_or("clip".into(), |s| s.to_string_lossy().to_string());
+    // --name: the batch's unique name for the game (two folders can hold the same file name)
+    let game = get("--name").unwrap_or_else(|| std::path::Path::new(&path).file_stem().map_or("clip".into(), |s| s.to_string_lossy().to_string()));
     // the clips to make
     let mut jobs: Vec<Job> = Vec::new();
     if auto {
@@ -804,7 +817,7 @@ pub fn clip(args: &[String]) -> ExitCode {
             next += 1;
         }
         if let Some(act) = active.as_mut() {
-            if !drew && act.frames == 0 {
+            if !drew && act.frames == 0 && alive {
                 err = Some(format!("no picture at the clip's first frame {fr}"));
                 break;
             }
@@ -816,13 +829,14 @@ pub fn clip(args: &[String]) -> ExitCode {
             act.frames += 1;
             watch.progress(act.frames);
             if fr >= jobs[act.job].to {
-                watch.stop();
+                // the watchdog stays armed until ffmpeg has the tail and has finished: a stall there is a stall too
                 let mut act = active.take().unwrap();
                 let fin = act.dump.finish_r(Some(&r));
                 let stages = act.dump.stages.clone();
                 drop(act.dump);
                 let st = act.child.wait();
                 let se = act.stderr.join().unwrap_or_default();
+                watch.stop();
                 if let Err(er) = fin {
                     err = Some(format!("frame pipe: {er}"));
                     break;
@@ -866,16 +880,26 @@ pub fn clip(args: &[String]) -> ExitCode {
             let _ = std::fs::remove_file(tmp(j, "mux"));
         }
     };
-    watch.stop();
     if let Some(mut act) = active.take() {
-        let _ = act.dump.finish_r(Some(&r));
+        // stopped mid-clip (an error, a GPU fault, a desync): the clip is dropped, so the encoder goes first (its
+        // pipe breaks, the writers stop), no wait on a GPU that may be lost; the watchdog stays armed meanwhile
+        watch.progress(act.frames);
+        let _ = act.child.kill();
+        let _ = act.dump.finish_r(None);
         drop(act.dump);
         let _ = act.child.wait();
+        let _ = act.stderr.join();
     }
+    watch.stop();
     if let Some((fr, what)) = desync {
         cleanup(&jobs);
         println!("replay desynced at frame {fr} ({what}); no clip written (verified {} fighter-frames before it)", verify.compared);
         return ExitCode::from(EXIT_DESYNC);
+    }
+    if watch.fired.load(std::sync::atomic::Ordering::Relaxed) {
+        // the watchdog stopped the encoder: exit as a stall (5), whichever thread gets here first
+        cleanup(&jobs);
+        std::process::exit(EXIT_STALL);
     }
     if let Some(er) = err {
         cleanup(&jobs);
@@ -995,7 +1019,7 @@ struct Worker {
 
 /// The `raw` element's events (to its declared length; a file still being written runs to the end).
 fn raw_events(d: &[u8]) -> Option<&[u8]> {
-    const KEY: &[u8] = b"Uraw[$U#l";
+    const KEY: &[u8] = b"U\x03raw[$U#l";
     let at = d.windows(KEY.len()).position(|w| w == KEY)? + KEY.len();
     let declared = u32::from_be_bytes(d.get(at..at + 4)?.try_into().ok()?) as usize;
     let start = at + 4;
@@ -1184,7 +1208,8 @@ pub fn batch(args: &[String]) -> ExitCode {
     let logs = std::path::Path::new(&out).join(".partial").join("logs");
     let _ = std::fs::create_dir_all(&logs);
     eprintln!("clip: batch: {} games; {n_scan} scan workers ({} cores, {} MB free), {k_render} render workers; low priority", games.len(), cores.map_or("?".into(), |c| c.to_string()), free_mb.map_or("?".into(), |m| m.to_string()));
-    let name = |g: &std::path::Path| g.file_stem().map_or("game".into(), |s| s.to_string_lossy().to_string());
+    let stems = unique_stems(&games);
+    let name_of = |i: usize| stems[i].clone();
     let mut state = vec![Game::Waiting; games.len()];
     let include_cpu = args.iter().any(|a| a == "--include-cpu");
     // the same game saved twice: keep the longest copy only
@@ -1240,6 +1265,7 @@ pub fn batch(args: &[String]) -> ExitCode {
                             Game::Queued(n)
                         }
                         3 => Game::Nothing(last),
+                        6 => Game::Cpu,
                         4 => Game::Desync(last),
                         c => Game::Failed(format!("scan exit {c}: {last}")),
                     };
@@ -1281,9 +1307,9 @@ pub fn batch(args: &[String]) -> ExitCode {
             while renders.len() < k_render {
                 let Some(g) = state.iter().position(|s| matches!(s, Game::Queued(_))) else { break };
                 let Game::Queued(n) = state[g] else { break };
-                let mut a = vec!["clip".to_string(), "--auto".into(), "--verified".into(), "--replay".into(), games[g].to_string_lossy().to_string(), "--out".into(), out.clone()];
+                let mut a = vec!["clip".to_string(), "--auto".into(), "--verified".into(), "--replay".into(), games[g].to_string_lossy().to_string(), "--name".into(), name_of(g), "--out".into(), out.clone()];
                 a.extend(pass.iter().cloned());
-                match spawn_worker(&exe, &a, g, logs.join(format!("{}.render.log", name(&games[g])))) {
+                match spawn_worker(&exe, &a, g, logs.join(format!("{}.render.log", name_of(g)))) {
                     Ok(w) => {
                         state[g] = Game::Rendering(n);
                         renders.push(w);
@@ -1293,9 +1319,9 @@ pub fn batch(args: &[String]) -> ExitCode {
             }
             while scans.len() < n_scan {
                 let Some(g) = state.iter().position(|s| *s == Game::Waiting) else { break };
-                let mut a = vec!["clip".to_string(), "--scan".into(), "--replay".into(), games[g].to_string_lossy().to_string(), "--out".into(), out.clone()];
+                let mut a = vec!["clip".to_string(), "--scan".into(), "--replay".into(), games[g].to_string_lossy().to_string(), "--name".into(), name_of(g), "--out".into(), out.clone()];
                 a.extend(pass.iter().cloned());
-                match spawn_worker(&exe, &a, g, logs.join(format!("{}.scan.log", name(&games[g])))) {
+                match spawn_worker(&exe, &a, g, logs.join(format!("{}.scan.log", name_of(g)))) {
                     Ok(w) => {
                         state[g] = Game::Scanning;
                         scans.push(w);
@@ -1321,23 +1347,59 @@ pub fn batch(args: &[String]) -> ExitCode {
     let secs = t0.elapsed().as_secs_f64();
     let count = |f: &dyn Fn(&Game) -> bool| state.iter().filter(|g| f(g)).count();
     println!("batch: {} games in {:.0} s ({:.1} games/min): clips made {rendered}, games with clips {}, nothing clip-worthy {}, desynced {}, failed {}, duplicates skipped: {n_dups}, CPU games skipped: {n_cpu}", games.len(), secs, games.len() as f64 / secs * 60.0, count(&|g| matches!(g, Game::Done(_))), count(&|g| matches!(g, Game::Nothing(_))), count(&|g| matches!(g, Game::Desync(_))), count(&|g| matches!(g, Game::Failed(_))));
-    for (g, st) in games.iter().zip(&state) {
+    for (i, st) in state.iter().enumerate() {
+        let g = i;
         match st {
-            Game::Done(n) => println!("  {}: {n} clips", name(g)),
-            Game::Nothing(l) | Game::Desync(l) => println!("  {}: {l}", name(g)),
-            Game::Failed(l) => println!("  {}: FAILED: {l}", name(g)),
-            Game::Cpu => println!("  {}: skip: CPU game", name(g)),
-            Game::Duplicate(j) => println!("  {}: duplicate of {}", name(g), games[*j].file_name().map_or(String::new(), |f| f.to_string_lossy().to_string())),
+            Game::Done(n) => println!("  {}: {n} clips", name_of(g)),
+            Game::Nothing(l) | Game::Desync(l) => println!("  {}: {l}", name_of(g)),
+            Game::Failed(l) => println!("  {}: FAILED: {l}", name_of(g)),
+            Game::Cpu => println!("  {}: skip: CPU game", name_of(g)),
+            Game::Duplicate(j) => println!("  {}: duplicate of {}", name_of(g), games[*j].file_name().map_or(String::new(), |f| f.to_string_lossy().to_string())),
             _ => {}
         }
     }
-    if count(&|g| matches!(g, Game::Failed(_))) > 0 {
-        ExitCode::FAILURE
+    ExitCode::from(batch_exit(&state, rendered))
+}
+
+/// The batch's exit code: 1 when a game failed, 0 when clips were made, 4 when the games played only desynced
+/// (none came out nothing-clip-worthy), else 3 (nothing clip-worthy).
+fn batch_exit(state: &[Game], rendered: usize) -> u8 {
+    if state.iter().any(|g| matches!(g, Game::Failed(_))) {
+        1
+    } else if rendered == 0 && state.iter().any(|g| matches!(g, Game::Desync(_))) && !state.iter().any(|g| matches!(g, Game::Nothing(_))) {
+        EXIT_DESYNC
     } else if rendered == 0 {
-        ExitCode::from(EXIT_NOTHING)
+        EXIT_NOTHING
     } else {
-        ExitCode::SUCCESS
+        0
     }
+}
+
+/// Each game's name in the batch's logs and clip names: its file stem, or where two games share one (the same
+/// name in two folders, foo.slp next to foo.slpz), the stem plus its folder, its extension, then its index.
+fn unique_stems(games: &[std::path::PathBuf]) -> Vec<String> {
+    let stem = |g: &std::path::PathBuf| g.file_stem().map_or("game".into(), |s| s.to_string_lossy().to_string());
+    let count = |names: &[String], n: &String| names.iter().filter(|m| m.eq_ignore_ascii_case(n)).count();
+    let plain: Vec<String> = games.iter().map(stem).collect();
+    let mut out: Vec<String> = games
+        .iter()
+        .zip(&plain)
+        .map(|(g, n)| {
+            if count(&plain, n) < 2 {
+                return n.clone();
+            }
+            let dir = g.parent().and_then(|d| d.file_name()).map_or(String::new(), |d| format!("_{}", d.to_string_lossy()));
+            let ext = g.extension().filter(|e| !e.eq_ignore_ascii_case("slp")).map_or(String::new(), |e| format!("_{}", e.to_string_lossy()));
+            format!("{n}{dir}{ext}")
+        })
+        .collect();
+    let snapshot = out.clone();
+    for (i, n) in out.iter_mut().enumerate() {
+        if count(&snapshot, n) > 1 {
+            *n = format!("{n}_{}", i + 1);
+        }
+    }
+    out
 }
 
 /// The picker's checks on hand-built conversions (`melee clip --selftest`, and `cargo test`): which clear the bar.
@@ -1476,6 +1538,104 @@ pub fn selftest() -> Result<(), String> {
         ck_eq!(moment(cs[0].clone()).kind, "combo");
         Ok(())
     }
+    fn review_dec5() -> Result<(), String> {
+        use melee_data::slp::{Post, Slp};
+        use melee_types as t;
+        let row = |frame: i32, action: i32, percent: f32, stocks: u8| Post { frame, port: 1, follower: false, char_id: 0, action: action as u16, x: 0.0, y: 0.0, facing: 1.0, percent, shield: 60.0, last_attack: 0, combo: 0, last_hit_by: 0, stocks, state_frame: None, flags: None, misc_as: None, airborne: None, jumps: None, hitlag: None };
+        let slp = |post: Vec<Post>| Slp { version: [3, 18, 0, 0], info: None, seed: 0, dashback: [0; 4], shield_drop: [0; 4], pal: false, frozen_ps: false, minor_scene: 0, major_scene: 0, gecko: Vec::new(), sizes: Vec::new(), first_frame: -123, last_frame: 699, post, truncated: false, match_id: None };
+        let mut fails: Vec<String> = Vec::new();
+        let r: Result<(), String> = (|| {
+        // (5) a 3-hit string into a star KO: ~70 frames of DeadUpStar before the stock goes; one killing conversion
+        let mut post = Vec::new();
+        let mut pct = 20.0;
+        for f in -123..700 {
+            let (mut act, mut stocks) = (0x0E, 4);
+            if [100, 115, 130].contains(&f) {
+                pct += 15.0;
+            }
+            if (100..131).contains(&f) {
+                act = t::ftCo_MS_DamageFlyN;
+            }
+            if (131..200).contains(&f) {
+                act = t::ftCo_MS_DeadUpStar;
+            }
+            if f >= 200 {
+                stocks = 3;
+                if f == 200 {
+                    pct = 0.0;
+                }
+            }
+            post.push(row(f, act, pct, stocks));
+        }
+        let cs = conversions(&slp(post));
+        ck_eq!(cs.len(), 1usize);
+        ck_eq!((cs[0].hits, cs[0].kill, cs[0].start), (3u32, true, 100));
+            Ok(())
+        })();
+        if let Err(e) = r {
+            fails.push(e);
+        }
+        let r: Result<(), String> = (|| {
+        // (6) hit out of Sing (DamageSongWait): a real hit, not a throw
+        let mut post = Vec::new();
+        let mut pct = 0.0;
+        for f in -123..700 {
+            let mut act = 0x0E;
+            if (100..141).contains(&f) {
+                act = t::ftCo_MS_DamageSongWait;
+            }
+            if [141, 156, 171].contains(&f) {
+                pct += 12.0;
+            }
+            if (141..190).contains(&f) {
+                act = t::ftCo_MS_DamageFlyN;
+            }
+            post.push(row(f, act, pct, 4));
+        }
+        let cs = conversions(&slp(post));
+        ck_eq!(cs.len(), 1usize);
+        ck_eq!((cs[0].hits, cs[0].opened_by_throw), (3u32, false));
+            Ok(())
+        })();
+        if let Err(e) = r {
+            fails.push(e);
+        }
+        let r: Result<(), String> = (|| {
+        // (7) a self-destruct from neutral at 30%: no clip-worthy moment
+        let post: Vec<Post> = (-123..700).map(|f| row(f, 0x0E, if f < 300 { 30.0 } else { 0.0 }, if f < 300 { 4 } else { 3 })).collect();
+        let (picked, _) = pick(conversions(&slp(post)), 100.0, 3, 120, 90);
+        ck!(picked.is_empty(), "an SD at 30% was picked: {picked:?}");
+            Ok(())
+        })();
+        if let Err(e) = r {
+            fails.push(e);
+        }
+        let r: Result<(), String> = (|| {
+        // (9) a batch where every game desynced: exit 4 (EXIT_DESYNC), not 3
+        ck_eq!(batch_exit(&[Game::Desync("d".into()), Game::Desync("d".into()), Game::Cpu], 0), EXIT_DESYNC);
+        ck_eq!(batch_exit(&[Game::Desync("d".into()), Game::Nothing("n".into())], 0), EXIT_NOTHING);
+        ck_eq!(batch_exit(&[Game::Done(2), Game::Desync("d".into())], 2), 0u8);
+            Ok(())
+        })();
+        if let Err(e) = r {
+            fails.push(e);
+        }
+        let r: Result<(), String> = (|| {
+        // (3) the same stem in two folders, and foo.slp next to foo.slpz: distinct names
+        let games: Vec<std::path::PathBuf> = ["a/day1/Game_1.slp", "a/day2/Game_1.slp", "b/foo.slp", "b/foo.slpz", "c/x.slp"].iter().map(std::path::PathBuf::from).collect();
+        let st = unique_stems(&games);
+        let mut u = st.clone();
+        u.sort();
+        u.dedup();
+        ck_eq!(u.len(), 5usize);
+        ck_eq!(st[4], "x".to_string());
+            Ok(())
+        })();
+        if let Err(e) = r {
+            fails.push(e);
+        }
+        if fails.is_empty() { Ok(()) } else { Err(format!("{} review checks failed: {}", fails.len(), fails.join(" | "))) }
+    }
     fn duplicate_files() -> Result<(), String> {
         // a synthetic .slp: Event Payloads (0x36 -> 8 bytes, 0x38 -> 4 bytes), Game Start with a seed, `frames` posts
         fn file(seed: u8, frames: usize, cut: usize, finalised: bool) -> Vec<u8> {
@@ -1485,7 +1645,7 @@ pub fn selftest() -> Result<(), String> {
                 raw.extend([0x38, f as u8, (f >> 8) as u8, 7, 1]);
             }
             raw.truncate(raw.len() - cut);
-            let mut d = b"{Uraw[$U#l".to_vec();
+            let mut d = b"{U\x03raw[$U#l".to_vec();
             d.extend((if finalised { raw.len() as u32 } else { 0 }).to_be_bytes());
             d.extend(raw);
             if finalised {
@@ -1523,7 +1683,7 @@ pub fn selftest() -> Result<(), String> {
                 ev[5 + 0x60 + 0x24 * i + 1] = *t;
             }
             raw.extend(ev);
-            let mut d = b"{Uraw[$U#l".to_vec();
+            let mut d = b"{U\x03raw[$U#l".to_vec();
             d.extend(0u32.to_be_bytes());
             d.extend(raw);
             d
@@ -1541,6 +1701,7 @@ pub fn selftest() -> Result<(), String> {
     pick_best_without_overlap()?;
     conversions_from_rows()?;
     grabs_are_not_combos()?;
+    review_dec5()?;
     duplicate_files()?;
     Ok(())
 }

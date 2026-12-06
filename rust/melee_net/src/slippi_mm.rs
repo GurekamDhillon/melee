@@ -484,7 +484,7 @@ impl Ws {
                 }
                 SocketAddrV4::new(ip, port).into()
             }
-            Target::Real => (host, port).to_socket_addrs().map_err(|e| format!("resolve {host}: {e}"))?.next().ok_or("no address")?,
+            Target::Real => (host, port).to_socket_addrs().map_err(|e| format!("resolve the server host: {e}"))?.next().ok_or("no address")?,
             Target::Lan => {
                 if tls {
                     return Err("wss:// is a real server: it needs --mm-real".into());
@@ -879,7 +879,7 @@ pub fn join_enet(server: &str, bind_ip: u32, req: &JoinRequest, timeout: Duratio
             }
             SocketAddrV4::new(ip, port).into()
         }
-        Target::Real => (host, port).to_socket_addrs().map_err(|e| format!("resolve {host}: {e}"))?.find(|a| a.is_ipv4()).ok_or("no IPv4 address")?,
+        Target::Real => (host, port).to_socket_addrs().map_err(|e| format!("resolve the server host: {e}"))?.find(|a| a.is_ipv4()).ok_or("no IPv4 address")?,
         Target::Lan => {
             let ip: Ipv4Addr = host.parse().map_err(|_| "the matchmaking host must be a literal IPv4 address".to_string())?;
             if !lan_ok(ip) {

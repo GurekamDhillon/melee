@@ -314,6 +314,7 @@ pub fn parse(d: &[u8], want_post: bool) -> Result<Slp, String> {
         s.first_frame = 0;
         s.last_frame = -1;
     }
+    s.frozen_ps |= ps_freeze_pokemon_code(&s.gecko);
     Ok(s)
 }
 
@@ -409,6 +410,16 @@ pub fn ps_preload_transformations(f: &Slp) -> bool {
         return (10700..20000).contains(&v);
     }
     ps_preload_transformations_code(&f.gecko)
+}
+
+/// True when the list's last 04 write to 0x801D45FC is Slippi's FreezePokemon (`External/Frozen PS/Core/
+/// FreezePokemon.asm`): `b 0x801D4FD8` (0x480009DC) right after case 0's countdown decrement in grStadium_801D4548, so
+/// the stadium never transforms. The console ran it whatever the Game Start frozen byte says: Slippi 3.17 console
+/// files carry the write exactly when the byte is 1 (124 / 124 Stadium files, 0 of 482 without), but the owner's
+/// Slippi 3.20.0 major-scene-14 files carry it with the byte 0 (122 Stadium files), and their stadium never
+/// transforms (the engine's did at ~4,050 frames: e320).
+pub fn ps_freeze_pokemon_code(g: &[u8]) -> bool {
+    gecko_walk(g).iter().rev().find(|(k, a, _, _)| *k & 0xFE == 0x04 && *a == 0x801D_45FC).is_some_and(|(_, _, v, _)| *v == 0x4800_09DC)
 }
 
 /// True when the list freezes Pokemon Stadium at grStadium_801D4548's entry (IngameCheckIfFrozen, C2 0x801D457C).
@@ -672,6 +683,16 @@ mod tests {
         assert!(!fd_backdrop_nop_code(&list(&[0x0421_AAE4, 0x6000_0000, 0x0421_AAE4, 0x4800_0839])));
         assert!(fd_backdrop_nop_code(&list(&[0x0421_AAE4, 0x4800_0839, 0x0421_AAE4, 0x6000_0000])));
         assert_eq!(slippi_stage_word(&list(&[0x0421_AAE4, 0x3860_0000])), 0);
+    }
+
+    #[test]
+    fn freeze_pokemon_code() {
+        // FreezePokemon: 04 801D45FC 480009DC (b 0x801D4FD8, the epilogue)
+        assert!(ps_freeze_pokemon_code(&list(&[0x041D_45FC, 0x4800_09DC])));
+        // absent; another value at the address; a later write restoring the original wins
+        assert!(!ps_freeze_pokemon_code(&list(&[0x041D_4610, 0x4800_004C])));
+        assert!(!ps_freeze_pokemon_code(&list(&[0x041D_45FC, 0x6000_0000])));
+        assert!(!ps_freeze_pokemon_code(&list(&[0x041D_45FC, 0x4800_09DC, 0x041D_45FC, 0x4080_0010])));
     }
 
     #[test]

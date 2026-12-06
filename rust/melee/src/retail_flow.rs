@@ -1430,7 +1430,8 @@ impl RetailPlay {
         }
         // the ladder's rows and strip (ladder_client.rs: reads its thread's view without waiting; nothing but the
         // match flag while a fight is on)
-        let fight = matches!(self.cur.1 as u32, melee_types::GS_VS | 3) || self.net.is_some();
+        // only the fight itself: between the games of an online set the menus run and queued games upload
+        let fight = matches!(self.cur.1 as u32, melee_types::GS_VS | 3);
         crate::ladder_client::ui_tick(self.settings.as_mut().unwrap(), fight);
         let o = self.settings.as_mut().unwrap();
         // Shift+Tab under YouGame (own window) opens this menu too: one F1 press.

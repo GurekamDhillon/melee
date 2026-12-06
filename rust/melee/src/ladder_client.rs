@@ -56,7 +56,161 @@ struct Job {
     opp_code: String,
     /// `game`, `left` (the opponent disconnected) or `desync`
     end: &'static str,
+    /// The game's number in its set, fixed when it was queued (signed as is).
+    game_no: i64,
     tries: u32,
+}
+
+/// The spool: every queued game is kept on disk until the site took it or refused it for good, so a quit, a crash or
+/// an offline spell does not lose it. One file per game (`job-<set>-<game>.slp`: a text header, a blank line, the
+/// .slp bytes) in `ladder-spool` beside the account file, and `counts.txt` with the games queued per set.
+mod spool {
+    use super::Job;
+    use std::path::{Path, PathBuf};
+
+    const MAGIC: &str = "MLSPOOL1";
+    /// Sets whose game counts are kept.
+    const KEEP_SETS: usize = 16;
+
+    pub fn dir() -> Option<PathBuf> {
+        Some(crate::ladder_auth::account_path()?.with_file_name("ladder-spool"))
+    }
+
+    fn file(dir: &Path, set_id: i64, game_no: i64) -> PathBuf {
+        dir.join(format!("job-{set_id}-{game_no}.slp"))
+    }
+
+    fn field(s: &str) -> String {
+        s.chars().filter(|c| !c.is_control()).collect()
+    }
+
+    pub fn write(dir: &Path, j: &Job) -> Result<(), String> {
+        std::fs::create_dir_all(dir).map_err(|e| e.kind().to_string())?;
+        let mut b = format!("{MAGIC}\n{}\n{}\n{}\n{}\n{}\n\n", j.set_id, j.game_no, j.end, field(&j.opp_uid), field(&j.opp_code)).into_bytes();
+        b.extend_from_slice(&j.slp);
+        let p = file(dir, j.set_id, j.game_no);
+        let tmp = p.with_extension("tmp");
+        std::fs::write(&tmp, &b).map_err(|e| e.kind().to_string())?;
+        std::fs::rename(&tmp, &p).map_err(|e| e.kind().to_string())
+    }
+
+    pub fn remove(dir: &Path, set_id: i64, game_no: i64) {
+        let _ = std::fs::remove_file(file(dir, set_id, game_no));
+    }
+
+    pub fn remove_all(dir: &Path) {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn parse(b: &[u8]) -> Option<Job> {
+        let mut at = 0;
+        let mut line = || {
+            let n = b[at..].iter().position(|&c| c == b'\n')?;
+            let l = std::str::from_utf8(&b[at..at + n]).ok()?;
+            at += n + 1;
+            Some(l)
+        };
+        if line()? != MAGIC {
+            return None;
+        }
+        let set_id = line()?.parse().ok()?;
+        let game_no = line()?.parse().ok()?;
+        let end = match line()? {
+            "game" => "game",
+            "left" => "left",
+            "desync" => "desync",
+            _ => return None,
+        };
+        let opp_uid = line()?.to_string();
+        let opp_code = line()?.to_string();
+        if !line()?.is_empty() {
+            return None;
+        }
+        Some(Job { set_id, slp: b[at..].to_vec(), opp_uid, opp_code, end, game_no, tries: 0 })
+    }
+
+    /// Every readable job, oldest set and game first. Damaged files are deleted.
+    pub fn load(dir: &Path) -> Vec<Job> {
+        let mut v = Vec::new();
+        let Ok(rd) = std::fs::read_dir(dir) else { return v };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.extension().and_then(|x| x.to_str()) != Some("slp") {
+                continue;
+            }
+            match std::fs::read(&p).ok().and_then(|b| parse(&b)) {
+                Some(j) => v.push(j),
+                None => {
+                    let _ = std::fs::remove_file(&p);
+                }
+            }
+        }
+        v.sort_by_key(|j| (j.set_id, j.game_no));
+        v
+    }
+
+    pub fn load_counts(dir: &Path) -> Vec<(i64, i64)> {
+        let t = std::fs::read_to_string(dir.join("counts.txt")).unwrap_or_default();
+        t.lines().filter_map(|l| l.split_once(' ')).filter_map(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).collect()
+    }
+
+    /// The next game number of `set_id`, counted and kept.
+    pub fn next_no(dir: &Path, counts: &mut Vec<(i64, i64)>, set_id: i64) -> i64 {
+        let n = match counts.iter_mut().find(|c| c.0 == set_id) {
+            Some(c) => {
+                c.1 += 1;
+                c.1
+            }
+            None => {
+                counts.push((set_id, 1));
+                1
+            }
+        };
+        if counts.len() > KEEP_SETS {
+            counts.remove(0);
+        }
+        let t: String = counts.iter().map(|(a, b)| format!("{a} {b}\n")).collect();
+        let _ = std::fs::create_dir_all(dir);
+        let _ = std::fs::write(dir.join("counts.txt"), t);
+        n
+    }
+}
+
+/// Games queued per set (the next one's number), loaded from the spool on first use.
+static COUNTS: Mutex<Option<Vec<(i64, i64)>>> = Mutex::new(None);
+
+fn next_game_no(set_id: i64) -> i64 {
+    let mut g = COUNTS.lock().unwrap_or_else(|e| e.into_inner());
+    let c = g.get_or_insert_with(|| spool::dir().map(|d| spool::load_counts(&d)).unwrap_or_default());
+    match spool::dir() {
+        Some(d) => spool::next_no(&d, c, set_id),
+        None => match c.iter_mut().find(|x| x.0 == set_id) {
+            Some(x) => {
+                x.1 += 1;
+                x.1
+            }
+            None => {
+                c.push((set_id, 1));
+                1
+            }
+        },
+    }
+}
+
+fn spool_done(j: &Job) {
+    if let Some(d) = spool::dir() {
+        spool::remove(&d, j.set_id, j.game_no);
+    }
+}
+
+/// Uploads wait only for a fight itself (no network reads then); between the games of a set they go.
+fn upload_due(in_match: bool, pending: bool) -> bool {
+    !in_match && pending
+}
+
+/// A match flag change: does it start an upload (the fight just ended)?
+fn match_ended(was: bool, now: bool) -> bool {
+    was && !now
 }
 
 /// A host static off the rollback image (SysStatic): the game thread pushes, the ladder thread drains.
@@ -86,7 +240,16 @@ pub fn game_over(end: &'static str, remote_port: usize) {
     let opp = ids.split('\t').nth(remote_port).unwrap_or("");
     let mut f = opp.split('\u{1F}');
     let (_, opp_code, opp_uid) = (f.next(), f.next().unwrap_or("").to_string(), f.next().unwrap_or("").to_string());
-    JOBS.with(|j| j.push(Job { set_id, slp, opp_uid, opp_code, end, tries: 0 }));
+    let job = Job { set_id, slp, opp_uid, opp_code, end, game_no: next_game_no(set_id), tries: 0 };
+    match spool::dir() {
+        Some(d) => {
+            if let Err(e) = spool::write(&d, &job) {
+                log(&format!("set {set_id}: the game is not kept on disk: {e}"));
+            }
+        }
+        None => log("no config dir: the game is not kept on disk"),
+    }
+    JOBS.with(|j| j.push(job));
     send(Cmd::Upload);
 }
 
@@ -270,13 +433,11 @@ struct Worker {
     in_match: bool,
     /// Sets already offered for a connect.
     offered: Vec<i64>,
-    /// Games uploaded per set (the next one's signed game number).
-    uploaded: std::collections::HashMap<i64, i64>,
 }
 
 impl Worker {
     fn new(view: Arc<Mutex<View>>, cancel: Arc<AtomicBool>) -> Worker {
-        Worker { view, cancel, oidc: None, acc: None, base: ladder_api::base(), in_match: false, offered: Vec::new(), uploaded: Default::default() }
+        Worker { view, cancel, oidc: None, acc: None, base: ladder_api::base(), in_match: false, offered: Vec::new() }
     }
 
     fn set(&self, f: impl FnOnce(&mut View)) {
@@ -301,6 +462,7 @@ impl Worker {
             if self.acc.is_some() {
                 log("a stored sign-in was found");
                 self.fetch_me();
+                self.resume_spool();
             }
         }
         loop {
@@ -340,6 +502,12 @@ impl Worker {
                 }
                 auth::forget_key();
                 IN_SET.store(0, Ordering::Relaxed);
+                // queued games belong to this account: they go with the sign-in
+                JOBS.with(|j| j.clear());
+                if let Some(d) = spool::dir() {
+                    spool::remove_all(&d);
+                }
+                *COUNTS.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 auth::forget();
                 self.acc = None;
                 self.cancel.store(false, Ordering::SeqCst);
@@ -355,7 +523,12 @@ impl Worker {
                 }
                 self.poll();
             }
-            Cmd::InMatch(on) => self.in_match = on,
+            Cmd::InMatch(on) => {
+                let was = std::mem::replace(&mut self.in_match, on);
+                if match_ended(was, on) {
+                    self.upload_all();
+                }
+            }
             Cmd::Upload => self.upload_all(),
             Cmd::Connect => {
                 if let Queue::Matched(m) = self.get().queue {
@@ -368,7 +541,7 @@ impl Worker {
 
     /// The timed wake: a poll when queued or matched (never in a match).
     fn tick(&mut self) {
-        if !self.in_match && JOBS.with(|j| !j.is_empty()) {
+        if upload_due(self.in_match, JOBS.with(|j| !j.is_empty())) {
             self.upload_all();
         }
         if !self.in_match && self.signed_in() && matches!(self.get().queue, Queue::Queued { .. } | Queue::Matched(_)) {
@@ -407,6 +580,7 @@ impl Worker {
                 log("signed in");
                 self.fetch_me();
                 self.install_key();
+                self.resume_spool();
             }
             Err(e) => {
                 log(&format!("sign-in: {e}"));
@@ -535,21 +709,44 @@ impl Worker {
         Some(k)
     }
 
-    /// Upload every queued game (never during a match: they wait for the menus).
+    /// Games kept on disk by an earlier run (or an earlier sign-in) join the queue, then go up.
+    fn resume_spool(&mut self) {
+        let Some(d) = spool::dir() else { return };
+        let found = spool::load(&d);
+        if found.is_empty() {
+            return;
+        }
+        log(&format!("{} game(s) kept on disk are queued again", found.len()));
+        JOBS.with(|j| {
+            for f in found {
+                if !j.iter().any(|x| x.set_id == f.set_id && x.game_no == f.game_no) {
+                    j.push(f);
+                }
+            }
+        });
+        self.upload_all();
+    }
+
+    /// Upload every queued game (not during a fight: no network reads then; between games of a set they go).
     fn upload_all(&mut self) {
-        if self.in_match {
+        if !upload_due(self.in_match, true) || !self.signed_in() {
             return;
         }
         let jobs: Vec<Job> = JOBS.with(std::mem::take);
         let mut again = Vec::new();
         for mut job in jobs {
             match self.upload(&job) {
-                Ok(()) => {}
-                Err(retry) if retry && job.tries < 5 => {
+                Ok(()) => spool_done(&job),
+                Err(true) if job.tries < 5 => {
                     job.tries += 1;
                     again.push(job);
                 }
-                Err(_) => log(&format!("set {}: a game is not uploaded", job.set_id)),
+                // out of tries: stays on disk for the next start
+                Err(true) => log(&format!("set {}: a game is not uploaded yet (kept)", job.set_id)),
+                Err(false) => {
+                    log(&format!("set {}: a game is refused for good", job.set_id));
+                    spool_done(&job);
+                }
             }
         }
         JOBS.with(|j| j.extend(again));
@@ -559,7 +756,7 @@ impl Worker {
     fn upload(&mut self, job: &Job) -> Result<(), bool> {
         let key = self.install_key().ok_or(true)?;
         let key_id = key.id.ok_or(true)?;
-        let game_no = self.uploaded.get(&job.set_id).copied().unwrap_or(0) + 1;
+        let game_no = job.game_no;
         let sha = auth::hex(ring::digest::digest(&ring::digest::SHA256, &job.slp).as_ref());
         let time = auth::now_unix();
         let nonce = auth::nonce().map_err(|_| true)?;
@@ -579,7 +776,6 @@ impl Worker {
         let r = ladder_api::call_raw(&self.base, "POST", "/ladder/api/games", &t, "application/octet-stream", &headers, &job.slp);
         match r {
             Ok((200, j)) => {
-                self.uploaded.insert(job.set_id, game_no);
                 let get = |k: &str| j.as_ref().and_then(|j| j.get(k)).map(|v| format!("{v:?}")).unwrap_or_default();
                 log(&format!("set {}: game {game_no} ({}) uploaded: state {} held {}", job.set_id, job.end, get("state"), get("held")));
                 Ok(())
@@ -785,6 +981,61 @@ pub fn status_text(v: &View, now: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn tmpdir(n: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("melee-spool-test-{n}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    fn job(set_id: i64, game_no: i64, end: &'static str) -> Job {
+        Job { set_id, slp: vec![0, 10, 255, b'\n', 7], opp_uid: "uid1".into(), opp_code: "ZEST#2".into(), end, game_no, tries: 0 }
+    }
+
+    #[test]
+    fn spool_write_reload_delete() {
+        let d = tmpdir("a");
+        spool::write(&d, &job(7, 1, "game")).unwrap();
+        spool::write(&d, &job(7, 2, "left")).unwrap();
+        let v = spool::load(&d);
+        assert_eq!(v.len(), 2);
+        assert_eq!((v[0].set_id, v[0].game_no, v[0].end, v[0].opp_code.as_str(), v[0].opp_uid.as_str()), (7, 1, "game", "ZEST#2", "uid1"));
+        assert_eq!(v[0].slp, vec![0, 10, 255, b'\n', 7]);
+        assert_eq!((v[1].game_no, v[1].end), (2, "left"));
+        // a success or a permanent refusal deletes the file (spool::remove, via spool_done)
+        spool::remove(&d, 7, 1);
+        let v = spool::load(&d);
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].game_no, 2);
+        // a damaged file is dropped
+        std::fs::write(d.join("job-9-1.slp"), b"junk").unwrap();
+        assert_eq!(spool::load(&d).len(), 1);
+        assert!(!d.join("job-9-1.slp").exists());
+        spool::remove(&d, 7, 2);
+        assert!(spool::load(&d).is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn spool_game_numbers_survive_restart() {
+        let d = tmpdir("b");
+        let mut c = Vec::new();
+        assert_eq!(spool::next_no(&d, &mut c, 5), 1);
+        assert_eq!(spool::next_no(&d, &mut c, 5), 2);
+        assert_eq!(spool::next_no(&d, &mut c, 6), 1);
+        let mut again = spool::load_counts(&d);
+        assert_eq!(spool::next_no(&d, &mut again, 5), 3);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn uploads_hold_only_for_a_fight() {
+        assert!(!upload_due(true, true));
+        assert!(upload_due(false, true));
+        assert!(!upload_due(false, false));
+        assert!(match_ended(true, false));
+        assert!(!match_ended(false, true) && !match_ended(false, false) && !match_ended(true, true));
+    }
 
     #[test]
     fn queue_answers() {

@@ -87,7 +87,31 @@ pub fn install() {
         melee_modes::tu::gmmultiman::ext::H_TestTargetTestCKind = Some(no_target_test_ckind);
         // menuguard: the menu refuses the modes the port does not run yet (melee_modes/src/menuguard.rs)
         melee_modes::menuguard::ENABLED = true;
-        {
+        if !draws() {
+            // headless: no frame is ever presented (finish_frame never runs), so these GX calls feed nothing. Bound
+            // to no-ops instead of the bridge, which would build a shim, copy textures to the system heap and queue
+            // draws nobody drains. None of them writes game memory (the bridge keeps its state on the system heap)
+            use melee_modes::tu_ext as m;
+            m::HOOK_GXBegin = Some(|_, _, _| ());
+            m::HOOK_GXClearVtxDesc = Some(|| ());
+            m::HOOK_GXLoadPosMtxImm = Some(|_, _| ());
+            m::HOOK_GXPosition3f32 = Some(|_, _, _| ());
+            m::HOOK_GXSetAlphaCompare = Some(|_, _, _, _, _| ());
+            m::HOOK_GXSetBlendMode = Some(|_, _, _, _| ());
+            m::HOOK_GXSetChanCtrl = Some(|_, _, _, _, _, _, _| ());
+            m::HOOK_GXSetColorUpdate = Some(|_| ());
+            m::HOOK_GXSetCullMode = Some(|_| ());
+            m::HOOK_GXSetCurrentMtx = Some(|_| ());
+            m::HOOK_GXSetNumChans = Some(|_| ());
+            m::HOOK_GXSetNumTevStages = Some(|_| ());
+            m::HOOK_GXSetNumTexGens = Some(|_| ());
+            m::HOOK_GXSetProjection = Some(|_, _| ());
+            m::HOOK_GXSetTevOp = Some(|_, _| ());
+            m::HOOK_GXSetTevOrder = Some(|_, _, _, _| ());
+            m::HOOK_GXSetVtxAttrFmt = Some(|_, _, _, _, _| ());
+            m::HOOK_GXSetVtxDesc = Some(|_, _| ());
+            m::HOOK_GXSetZMode = Some(|_, _, _| ());
+        } else {
             // ...except the GX calls of those TUs (the attract demo's own draws): the GX bridge, as every other
             // TU's GX calls, not the seams.txt "off" no-op the by-name path falls to
             use crate::gxbridge as g;
@@ -257,12 +281,20 @@ pub fn install() {
             mt::H_OSSetPeriodicAlarm = Some(|a, _, _, h| unsafe { MOVIE_ALARM = (h, a) });
             mt::H_OSCancelAlarm = Some(|_| unsafe { MOVIE_ALARM = (None, core::ptr::null_mut()) });
             // the frame's three I8 planes (lbMthp_8001F67C) go to GX like any texture; the decoder rewrites them in
-            // place every frame and DCStoreRange's them (fn_8001EF5C), so that is where the cached copy goes stale
+            // place every frame and DCStoreRange's them (fn_8001EF5C), so that is where the cached copy goes stale.
+            // Headless: no-ops (the bridge never writes the game's GXTexObj; its copies would only pile up unread)
             use crate::gxbridge as gb;
-            mt::H_GXInitTexObj = Some(|o, img, w, h, f, ws, wt, m| unsafe { gb::GXInitTexObj(o as _, img, w, h, f as u32, ws as u32, wt as u32, m) });
-            mt::H_GXInitTexObjLOD = Some(|o, mn, mg, a, b, c, d, e, an| unsafe { gb::GXInitTexObjLOD(o as _, mn as u32, mg as u32, a, b, c, d, e, an as u32) });
-            mt::H_GXLoadTexObj = Some(|o, id| unsafe { gb::GXLoadTexObj(o as _, id as u32) });
-            mt::H_DCStoreRange = Some(|p, n| gb::forget_range(p as usize, p as usize + n as usize));
+            if !draws() {
+                mt::H_GXInitTexObj = Some(|_, _, _, _, _, _, _, _| ());
+                mt::H_GXInitTexObjLOD = Some(|_, _, _, _, _, _, _, _, _| ());
+                mt::H_GXLoadTexObj = Some(|_, _| ());
+                mt::H_DCStoreRange = Some(|_, _| ());
+            } else {
+                mt::H_GXInitTexObj = Some(|o, img, w, h, f, ws, wt, m| unsafe { gb::GXInitTexObj(o as _, img, w, h, f as u32, ws as u32, wt as u32, m) });
+                mt::H_GXInitTexObjLOD = Some(|o, mn, mg, a, b, c, d, e, an| unsafe { gb::GXInitTexObjLOD(o as _, mn as u32, mg as u32, a, b, c, d, e, an as u32) });
+                mt::H_GXLoadTexObj = Some(|o, id| unsafe { gb::GXLoadTexObj(o as _, id as u32) });
+                mt::H_DCStoreRange = Some(|p, n| gb::forget_range(p as usize, p as usize + n as usize));
+            }
         }
         use melee_modes::tu::lb_0195::ext::hook as l;
         l::OSCancelAlarm = Some(|_| {});
@@ -425,6 +457,12 @@ pub fn ext_real(name: &str, args: &[u64]) -> Option<u64> {
     None
 }
 
+/// Frames are drawn and presented (`Engine::boot_host` installs the GX bridge and `finish_frame` drains it): the
+/// gate of every bridge binding here. Headless runs (no `RENDER`, or `MELEE_ENGINE_HEADLESS`) get no-ops instead.
+fn draws() -> bool {
+    unsafe { crate::engine::RENDER && !melee_runtime::tu::gobj_native::HEADLESS_RENDER }
+}
+
 /// The callees the generated table cannot spell (C varargs, inlines of other calls, the engine's DVD); checked first.
 fn ext_hand(name: &str, args: &[u64]) -> Option<u64> {
     Some(match name {
@@ -432,7 +470,7 @@ fn ext_hand(name: &str, args: &[u64]) -> Option<u64> {
         "View_SceneBegin" => { crate::view::scene_begin(args.first().copied().unwrap_or(u64::MAX) as u32 as i32); 0 }
         "View_AspectBits" => crate::view::aspect_bits() as u32 as u64,
         // GX calls reached by name (string-hook TUs): the bridge / the SDK size formula, not the "off" zero
-        "GXSetScissor" => { crate::gxbridge::GXSetScissor(args[0] as u32, args[1] as u32, args[2] as u32, args[3] as u32); 0 }
+        "GXSetScissor" => { if draws() { crate::gxbridge::GXSetScissor(args[0] as u32, args[1] as u32, args[2] as u32, args[3] as u32); } 0 }
         "GXGetTexBufferSize" => gx_tex_buffer_size(args[0] as u16, args[1] as u16, args[2] as u32, args[3] as u8, args[4] as u8) as u64,
         // ft/ftdemo.c (melee_fighter tu::ftdemo, snake_case names the dispatcher cannot match)
         "ftDemo_ObjAllocInit" => { melee_fighter::tu::ftdemo::ftdemo_obj_alloc_init(); 0 }

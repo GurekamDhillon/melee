@@ -236,6 +236,11 @@ pub struct AsyncFrame {
     /// The renderer's CPU packing of `draws` (see [`crate::render::pack`]).
     pub packed: crate::render::Packed,
     pub pose: Option<std::sync::Arc<melee_core::pose::PoseFrame>>,
+    /// The frame's ticket: the count of frames closed (`Gx::end_frame`) up to and including this one, 1-based. A rollback
+    /// run asks for exactly the ticket of its tick's shown frame ([`Gx::take_async_frame_ticket`]).
+    pub ticket: u64,
+    /// What the producer tagged the frame with ([`Gx::frame_tag`]): a rollback run's game frame, for the ticket check.
+    pub tag: u64,
 }
 
 enum Job {
@@ -245,8 +250,8 @@ enum Job {
     EndUnshown,
     /// A frame nobody shows (a rollback's resimulated one): its Vecs become the decoder's spares, the rest is freed here.
     Recycle(Vec<crate::draw::DrawCmd>),
-    /// GXCopyDisp: hand the draws decoded so far over as a frame.
-    End(Option<std::sync::Arc<melee_core::pose::PoseFrame>>),
+    /// GXCopyDisp: hand the draws decoded so far over as a frame (its ticket and tag).
+    End(Option<std::sync::Arc<melee_core::pose::PoseFrame>>, u64, u64),
 }
 
 /// The decode thread: it owns the `GxState` while async decoding is on.
@@ -271,6 +276,14 @@ pub struct Gx {
     pipes: std::sync::Arc<std::sync::Mutex<Option<std::sync::Arc<crate::render::PipeFactory>>>>,
     /// Async mode: the packing of the frame [`Gx::take_async_frame`] returned last, for the renderer.
     pub packed: Option<crate::render::Packed>,
+    /// Async mode: the ticket and tag of the frame last handed out (see [`AsyncFrame::ticket`]).
+    pub taken_ticket: u64,
+    pub taken_tag: u64,
+    /// The producer's tag for the frames it closes from now on (a rollback run sets its game frame before each one).
+    pub frame_tag: u64,
+    /// Async mode: decode the FIFO in chunks of this many bytes while a frame is still being written (at display-list
+    /// boundaries), so the decode thread works alongside the game thread instead of after it. 0: only at GXDrawDone.
+    pub chunk: usize,
     /// The pose record of the frame being built (set before GXCopyDisp), and of the frame last taken.
     pub frame_pose: Option<std::sync::Arc<melee_core::pose::PoseFrame>>,
     pub pose: Option<std::sync::Arc<melee_core::pose::PoseFrame>>,
@@ -304,6 +317,10 @@ impl Gx {
             worker: None,
             pipes: Default::default(),
             packed: None,
+            taken_ticket: 0,
+            taken_tag: 0,
+            frame_tag: 0,
+            chunk: 0,
             frame_pose: None,
             pose: None,
             sh: Shadow::default(),
@@ -428,7 +445,7 @@ impl Gx {
                             st.end_unshown_frame();
                             true
                         }
-                        Job::End(pose) => {
+                        Job::End(pose, ticket, tag) => {
                             if warn { for w in &st.warnings { eprintln!("gx warn: {w}"); } }
                             st.warnings.clear();
                             let f = pipes.lock().unwrap().clone();
@@ -446,7 +463,7 @@ impl Gx {
                                 }
                                 None => crate::render::pack(&draws),
                             };
-                            let f = AsyncFrame { draws, clear_color: st.clear_color, clear_depth: st.clear_depth, packed, pose };
+                            let f = AsyncFrame { draws, clear_color: st.clear_color, clear_depth: st.clear_depth, packed, pose, ticket, tag };
                             ftx.send(f).is_ok()
                         }
                     };
@@ -490,9 +507,57 @@ impl Gx {
                 let _ = w.tx.send(Job::EndUnshown);
                 return;
             }
-            let _ = w.tx.send(Job::End(self.frame_pose.take()));
             w.sent += 1;
+            let _ = w.tx.send(Job::End(self.frame_pose.take(), w.sent, self.frame_tag));
         }
+    }
+    /// Async mode: the ticket of the newest frame closed so far (0: none, or not async). A discarded frame closes none.
+    pub fn last_ticket(&self) -> u64 {
+        self.worker.as_ref().map_or(0, |w| w.sent)
+    }
+    /// Async mode: exactly the frame of `ticket` (see [`AsyncFrame::ticket`]), waiting for the decode thread to finish it
+    /// when `wait`. Frames closed before it are dropped unseen (their Vecs go back to the decode thread); frames after
+    /// it stay held for a later call. None when that frame is gone (taken or dropped already), not yet done and
+    /// `!wait`, or `ticket` was never closed. Call on the system heap scope.
+    pub fn take_async_frame_ticket(&mut self, ticket: u64, wait: bool) -> Option<Vec<crate::draw::DrawCmd>> {
+        let f = {
+            let w = self.worker.as_mut()?;
+            if ticket == 0 || ticket > w.sent {
+                return None;
+            }
+            while let Ok(f) = w.frames.try_recv() {
+                w.got += 1;
+                w.held.push_back(f);
+            }
+            loop {
+                // older frames first: drop those before the ticket, stop at it
+                while w.held.front().is_some_and(|f| f.ticket < ticket) {
+                    let f = w.held.pop_front().unwrap();
+                    w.taken = w.taken.max(f.ticket);
+                    if f.draws.capacity() != 0 {
+                        if let Err(e) = w.tx.send(Job::Recycle(f.draws)) {
+                            drop(e.0);
+                        }
+                    }
+                }
+                if w.held.front().is_some_and(|f| f.ticket == ticket) {
+                    let f = w.held.pop_front().unwrap();
+                    w.taken = w.taken.max(f.ticket);
+                    break f;
+                }
+                if w.held.front().is_some() || !wait || w.got >= w.sent {
+                    return None; // past it (gone), or not done and no waiting
+                }
+                match w.frames.recv() {
+                    Ok(f) => {
+                        w.got += 1;
+                        w.held.push_back(f);
+                    }
+                    Err(_) => return None,
+                }
+            }
+        };
+        Some(self.adopt(f))
     }
     /// Async mode: the newest frame the worker finished since the last call (the copy-clear is mirrored into `state`).
     /// `wait`: block until the last closed frame is done (a screenshot of exactly this tick).
@@ -548,6 +613,8 @@ impl Gx {
         Some(self.adopt(f))
     }
     fn adopt(&mut self, f: AsyncFrame) -> Vec<crate::draw::DrawCmd> {
+        self.taken_ticket = f.ticket;
+        self.taken_tag = f.tag;
         self.packed = Some(f.packed);
         self.pose = f.pose;
         self.state.clear_color = f.clear_color;
@@ -2200,6 +2267,10 @@ impl Gx {
             self.send_flush_prim();
         }
         self.wdata(list);
+        // async: hand the decode thread what is written so far (a display list ends on a command boundary)
+        if self.chunk != 0 && self.fifo.len() >= self.chunk && self.dl.is_none() && !self.in_begin && self.worker.is_some() {
+            self.drain();
+        }
     }
 
     // ------------------------------------------------------------------ GXVert.cpp

@@ -279,6 +279,11 @@ pub struct RetailPlay {
     frame: Option<Vec<melee_gx::draw::DrawCmd>>,
     /// The decode thread's packed vertex/index data for `frame` (async GX, see `boot`).
     packed: Option<melee_gx::render::Packed>,
+    /// A rollback run under async GX decode: the ticket of the tick's shown frame (ticket, tag, the tick's newest game
+    /// frame), fetched by the present (`play_net::TickFrame::Ticket`), so the decode runs off the tick.
+    pending: Option<(u64, u64, u64)>,
+    /// The ticket check of the frames the present fetched (`fetch_pending`).
+    tickets: crate::play_net::TicketCheck,
     presenter: Option<Presenter>,
     /// The content aspect of `frame` (melee_engine view::aspect when it was taken).
     frame_aspect: f32,
@@ -408,7 +413,7 @@ impl RetailPlay {
             crate::settings_overlay::prefetch_devices(); // off the match's first tick (the overlay is built there)
         }
         RetailPlay {
-            iso, mods_dir, presets, e: None, frame: None, packed: None, presenter: None, frame_aspect: 4.0 / 3.0, headless, tick_no: 0, handed_tick: 0, pcheck: PresentCheck::default(), wait: WaitScreen::default(), links: Default::default(), wait_shot: 0, age: 0, menu_at: None, cur: (0xFF, 0xFF), scene_no: 0,
+            iso, mods_dir, presets, e: None, frame: None, packed: None, pending: None, tickets: Default::default(), presenter: None, frame_aspect: 4.0 / 3.0, headless, tick_no: 0, handed_tick: 0, pcheck: PresentCheck::default(), wait: WaitScreen::default(), links: Default::default(), wait_shot: 0, age: 0, menu_at: None, cur: (0xFF, 0xFF), scene_no: 0,
             matches: 0, quit_after, max_frames, shot_dir,
             shot_ages: if shot_ages.is_empty() { vec![90] } else { shot_ages },
             shot_pending: None, scene_tick: false, sss_hover_logged: -1, quit: false, failed: None, interp: false, skip_intro: false, audio_on: false, audio: None,
@@ -607,8 +612,8 @@ impl RetailPlay {
                         _ => {}
                     }
                     if let NetPhase::InMatch(g) = &mut nd.phase {
-                        if let Some(f) = g.take_frame() {
-                            if self.frame.replace(f).is_some() {
+                        if let Some(t) = g.take_tick_frame() {
+                            if Self::hand_tick_frame(&mut self.frame, &mut self.pending, &mut self.tickets, t) {
                                 self.pcheck.unshown();
                             }
                             self.frame_aspect = melee_engine::view::aspect();
@@ -772,8 +777,8 @@ impl RetailPlay {
             if ps.g.is_some() {
                 ps.tick(four);
                 let g = ps.g.as_mut().unwrap();
-                if let Some(f) = g.take_frame() {
-                    self.frame = Some(f);
+                if let Some(t) = g.take_tick_frame() {
+                    Self::hand_tick_frame(&mut self.frame, &mut self.pending, &mut self.tickets, t);
                     self.frame_aspect = melee_engine::view::aspect();
                 }
                 if let Some(r) = self.rec.as_mut() {
@@ -796,6 +801,7 @@ impl RetailPlay {
                     if !bad.is_empty() {
                         self.failed = Some("synctest mismatches".into());
                     }
+                    self.tickets.report("present");
                     let (e, _) = ps.g.take().unwrap().into_engine();
                     self.e = Some(e);
                 }
@@ -1170,7 +1176,13 @@ impl RetailPlay {
         let zcap = melee_core::tracy::zone("capture / decode");
         let _cap = melee_core::frameprof::on().then(std::time::Instant::now);
         let _zh_cap = melee_core::frameprof::SlowSpan::new(melee_core::frameprof::Kind::Note, 300, "tick: frame capture");
-        if let Some(f) = melee_engine::gxbridge::take_frame() {
+        // a rollback game (netplay, synctest, Lab, hosted states) hands its tick's frame over itself (by ticket under async
+        // decode): taking "the newest frame the thread finished" here would show another frame (the Nov 27 flicker)
+        let rb_game = self.lab.is_some()
+            || self.hosted_g.is_some()
+            || self.sync.as_ref().is_some_and(|p| p.g.is_some())
+            || self.net.as_ref().is_some_and(|n| matches!(n.phase, crate::play_net::NetPhase::InMatch(_)));
+        if let Some(f) = (!rb_game).then(melee_engine::gxbridge::take_frame).flatten() {
             // a frame no present showed (several ticks ran first): its EFB copies still have to happen
             if let (Some(old), Some(p)) = (self.frame.take(), self.presenter.as_mut()) {
                 p.render_copies(&melee_engine::gxbridge::shim().gx.state, &old, self.packed.take());
@@ -1690,6 +1702,7 @@ impl RetailPlay {
         if !self.quit {
             return;
         }
+        self.tickets.report("present");
         if let (Some(ss), Some(r)) = (self.spec_server.as_mut(), self.rec.as_ref()) {
             ss.drain(&r.1, 8);
         }
@@ -1820,6 +1833,45 @@ impl RetailPlay {
         }
     }
 
+    /// A rollback tick's frame for the present: a ready one replaces `frame`; a ticket (async decode) is fetched by the
+    /// present. True when an unpresented frame was replaced.
+    /// (`frame` and `pending` of a RetailPlay: a free function, as the callers hold its session borrowed.)
+    fn hand_tick_frame(frame: &mut Option<Vec<melee_gx::draw::DrawCmd>>, pending: &mut Option<(u64, u64, u64)>, tickets: &mut crate::play_net::TicketCheck, t: crate::play_net::TickFrame) -> bool {
+        let had = frame.is_some() || pending.is_some();
+        if pending.take().is_some() {
+            tickets.superseded += 1;
+        }
+        match t {
+            crate::play_net::TickFrame::Ready(f) => *frame = Some(f),
+            crate::play_net::TickFrame::Ticket { ticket, tag, newest } => {
+                *frame = None;
+                *pending = Some((ticket, tag, newest));
+            }
+        }
+        had
+    }
+
+    /// The present's frame under async decode: exactly the pending ticket's, waiting for the GX thread when it is not
+    /// done yet (the tick did not wait: the decode ran alongside it). Checked: the frame must be the one asked for, and
+    /// that the tick's newest drawn frame.
+    fn fetch_pending(&mut self) {
+        let Some((ticket, tag, newest)) = self.pending.take() else { return };
+        let t0 = std::time::Instant::now();
+        match melee_engine::gxbridge::take_frame_ticket(ticket, true) {
+            Some((f, gt, gg)) => {
+                let us = t0.elapsed().as_micros() as u64;
+                let c = &mut self.tickets;
+                c.note((gt, gg), (ticket, tag), newest);
+                c.wait_us += us;
+                c.wait_max_us = c.wait_max_us.max(us);
+                self.frame = Some(f);
+                // the decode thread's packing of exactly these draws (they are not copied: system heap already)
+                self.packed = melee_engine::gxbridge::shim().gx.packed.take();
+            }
+            None => self.tickets.missing += 1,
+        }
+    }
+
     fn present_inner(&mut self, window: &Arc<Window>, alpha: f64) {
         if self.presenter.is_none() {
             match Presenter::new(window.clone()) {
@@ -1851,6 +1903,7 @@ impl RetailPlay {
             p.force_phase = if self.shot_pending.is_some() { a } else { None };
             p.shot = self.shot_pending.is_some();
         }
+        self.fetch_pending();
         let frame = self.frame.take();
         self.presented_tick = frame.is_some().then_some(self.frame_tick);
         self.pcheck.presents_hb += 1;

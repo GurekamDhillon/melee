@@ -761,6 +761,19 @@ fn main_inner() -> ExitCode {
         // `melee clip`: a replay range rendered headless and encoded with NVENC (clip.rs); offline, off unless invoked
         Some("clip") => clip::clip(&args),
         Some("hardening-check") => hardening::run(&args),
+        // `melee gx-ticket-check`: the async GX decode hands out exactly the frame asked for (gate; no GPU, no disc)
+        Some("gx-ticket-check") => match melee_gx::asynccheck::run() {
+            Ok(lines) => {
+                for l in lines {
+                    println!("{l}");
+                }
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                println!("FAIL gx ticket check: {e}");
+                ExitCode::FAILURE
+            }
+        },
         #[cfg(feature = "referee")]
         Some("matrix") => matrix::matrix(&args),
         Some("desync-replay") => desync_replay::desync_replay(&args),

@@ -17,6 +17,7 @@
 #![allow(non_upper_case_globals)]
 
 pub mod api;
+pub mod asynccheck;
 pub mod consts;
 #[cfg(feature = "corev1")]
 pub mod corev1;

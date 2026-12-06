@@ -199,12 +199,33 @@ fn objs() -> &'static mut Objs {
 /// save and load (`arena::bg_job_begin`), which rewrite the statics the job writes. The channels are made here, on the
 /// system heap.
 pub fn enable_async() { let _sys = SysScope::enter();
-    shim().gx.enable_async_gated(crate::arena::mark_foreign_thread, crate::arena::bg_job_begin, crate::arena::bg_job_end)
+    shim().gx.enable_async_gated(crate::arena::mark_foreign_thread, crate::arena::bg_job_begin, crate::arena::bg_job_end);
+    // MELEE_GX_CHUNK_KB=<n>: hand the thread the FIFO every n KB at display-list boundaries while a frame is written
+    // (0: only at GXDrawDone); a rollback run's decode then overlaps its tick
+    let kb = std::env::var("MELEE_GX_CHUNK_KB").ok().and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(if crate::arena::trim() { 0 } else { ASYNC_CHUNK_KB });
+    shim().gx.chunk = kb << 10;
 }
+/// The rollback default of `MELEE_GX_CHUNK_KB`. Every snapshot save and load waits for the thread's current job
+/// (`arena::BgPause`): a whole frame's FIFO as one job (~4.5 ms on Fountain of Dreams) stalled the rollback tick behind
+/// it. Slippi wire 60 ms / 1 % FoD, in-fight ticks over 16 ms (host/guest): one job per frame 884/813, 64 KB 125/95,
+/// 16 KB 29/58 (sync decode 128/139).
+const ASYNC_CHUNK_KB: usize = 16;
 
 /// The finished frame (`GXCopyDisp` ends it), for the presenter.
 pub fn take_frame() -> Option<Vec<DrawCmd>> { let _sys = SysScope::enter();
     shim().take_frame()
+}
+
+/// Async decode: the ticket of the newest frame closed so far (0 when decoding in the tick; see `Gx::last_ticket`).
+pub fn last_ticket() -> u64 { let _sys = SysScope::enter();
+    shim().gx.last_ticket()
+}
+
+/// Async decode: exactly the frame of `ticket` (waiting for it when `wait`), the ticket and tag it carries; frames closed
+/// before it are dropped unseen (`Gx::take_async_frame_ticket`).
+pub fn take_frame_ticket(ticket: u64, wait: bool) -> Option<(Vec<DrawCmd>, u64, u64)> { let _sys = SysScope::enter();
+    let s = shim();
+    s.gx.take_async_frame_ticket(ticket, wait).map(|f| (f, s.gx.taken_ticket, s.gx.taken_tag))
 }
 
 fn col(c: _GXColor) -> GxColor {

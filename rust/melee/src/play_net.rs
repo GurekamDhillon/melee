@@ -47,10 +47,13 @@ pub const SCENE_VS: u8 = 2;
 /// Allocator / renderer modes a run that snapshots the engine needs (and a replay of such a run repeats).
 pub fn prepare_rollback_run() {
     melee_engine::arena::set_trim(false);
-    // GX decode stays in the tick in rollback runs. The Nov 23 off-thread decode (05170ab54, committed as "NOT
-    // merge-ready": a snapshot check failed after a load) flickered in the owner's online fights only (2026-11-27;
-    // offline clean, MELEE_GX_SYNC=1 online clean). Kept off until that blocker is solved; MELEE_GX_SYNC=0 opts back in.
-    if std::env::var_os("MELEE_GX_SYNC").map_or(true, |v| v != "0") {
+    // GX decode runs on its thread in rollback runs (MELEE_GX_SYNC=1 keeps it in the tick). The Nov 27 online flicker of
+    // the first try (05170ab54) came from taking "the newest frame the thread finished": in a rollback tick that can be
+    // a resimulated frame or an older tick's. Now every drawn frame has a ticket and the present takes exactly its
+    // tick's shown frame (`ModesGame::take_tick_frame`, the ticket check); a quiet resimulation is decoded on the thread
+    // in order for its state only and closes no frame (`Gx::discard`). The thread's jobs wait out every snapshot save
+    // and load (`arena::bg_job_begin`), and a load leaves its host-only statics alone (snapmask).
+    if std::env::var("MELEE_GX_SYNC").is_ok_and(|v| v == "1") {
         std::env::set_var("MELEE_GX_SYNC", "1");
     } else {
         std::env::remove_var("MELEE_GX_SYNC");
@@ -182,6 +185,11 @@ pub struct ModesGame {
     raw: Option<Vec<melee_gx::draw::DrawCmd>>,
     /// a detached frame waiting for `take_frame` (a frozen redraw's)
     held: Option<Vec<melee_gx::draw::DrawCmd>>,
+    /// Async GX decode: the ticket of the newest drawn frame (`gxbridge::last_ticket`) and the game frame it was tagged
+    /// with. Only this frame is ever presented ([`TickFrame::Ticket`]); frames closed before it are dropped unseen.
+    want: Option<(u64, u64)>,
+    /// The ticket check of the frames taken here (`take_frame`); the present's are the caller's.
+    pub tickets: TicketCheck,
     detach: Detacher,
     /// A Slippi-wire match (`play --slippi-mm`): the online seed-bit mix and desync checksum per frame, as
     /// `netmatch::engine_game::EngineGame` keeps them for the headless `slippi-netplay`.
@@ -308,7 +316,9 @@ impl ModesGame {
     pub fn new(e: Engine) -> Self {
         // the snapshot base is captured at the match's first frames: its copy buffers are made ahead (helper thread)
         melee_engine::snapshot::prewarm();
-        ModesGame { f0: e.frames, _live: melee_modes::tu::slippi_css::rollback_live(), e, base: RefCell::new(None), raw: None, held: None, detach: Detacher::default(), slippi: None, show_next: false, shown_resim: 0, hashed: Default::default(), _net_audio: NetAudio::on() }
+        ModesGame { f0: e.frames, _live: melee_modes::tu::slippi_css::rollback_live(), e, base: RefCell::new(None), raw: None, held: None,
+            want: None,
+            tickets: TicketCheck::default(), detach: Detacher::default(), slippi: None, show_next: false, shown_resim: 0, hashed: Default::default(), _net_audio: NetAudio::on() }
     }
     fn with_base<R>(&self, f: impl FnOnce(&Base) -> R) -> R {
         if self.base.borrow().is_none() {
@@ -322,6 +332,7 @@ impl ModesGame {
             log(&format!("netplay: {} ticks ended on a resimulated frame (a rollback with no new frame): drawn and shown", self.shown_resim));
         }
         let f = self.take_frame();
+        self.tickets.report("in-tick takes");
         drop(self.base.into_inner());
         (self.e, f)
     }
@@ -330,7 +341,21 @@ impl ModesGame {
         self.hashed.set(false);
         self.held = None;
         self.e.set_pads(Some(pads));
+        let tag = self.e.frames as u64 + 1;
+        melee_engine::gxbridge::shim().gx.frame_tag = tag;
         self.e.tick();
+        if melee_engine::gxbridge::shim().gx.is_async() {
+            // async decode: the frame is decoded on the GX thread in order (a quiet resimulation's for its state only,
+            // closing no frame). A drawn frame closes one: remember its ticket, the newest replaces the older (which is
+            // then dropped unseen when the present asks for this one: never "the newest the thread happens to have").
+            if !melee_engine::gxbridge::shim().suppress_draws || old_black_frames() {
+                let t = melee_engine::gxbridge::last_ticket();
+                if t != 0 && self.want.map_or(true, |(w, _)| t > w) {
+                    self.want = Some((t, tag));
+                }
+            }
+            return;
+        }
         let f = {
             let _s = melee_engine::arena::GameScope::enter();
             melee_engine::gxbridge::take_frame()
@@ -374,18 +399,41 @@ impl ModesGame {
 
     /// Lets go of the tick's newest frame without copying it (its blocks are the arena's, freed in the game scope).
     pub fn drop_frame(&mut self) {
+        self.want = None; // its ticket's frame is dropped with the next one asked for
         if let Some(f) = self.raw.take() {
             let _s = melee_engine::arena::SysScope::enter();
             melee_engine::gxbridge::shim().gx.recycle_frame(f);
         }
     }
 
-    /// The tick's newest frame as a detached copy (after the session's frames of this tick).
+    /// The tick's newest frame as a detached copy (after the session's frames of this tick). Async decode: waits for
+    /// exactly that frame (see [`Self::take_tick_frame`] to wait at the present instead).
     pub fn take_frame(&mut self) -> Option<Vec<melee_gx::draw::DrawCmd>> {
-        if let Some(f) = self.held.take() {
-            return Some(f);
+        match self.take_tick_frame()? {
+            TickFrame::Ready(f) => Some(f),
+            TickFrame::Ticket { ticket, tag, newest } => {
+                let Some((f, gt, gg)) = melee_engine::gxbridge::take_frame_ticket(ticket, true) else {
+                    self.tickets.missing += 1;
+                    return None;
+                };
+                self.tickets.note((gt, gg), (ticket, tag), newest);
+                Some(f)
+            }
         }
-        self.raw.take().map(|f| self.detach.detach(f))
+    }
+
+    /// The tick's newest frame: ready (sync decode: a detached copy; a frozen redraw's), or under async decode the
+    /// ticket of the frame the GX thread is decoding, for the present to wait on (`gxbridge::take_frame_ticket`). The
+    /// frame is on the system heap (the thread allocates there), so a snapshot load cannot touch it.
+    pub fn take_tick_frame(&mut self) -> Option<TickFrame> {
+        if let Some(f) = self.held.take() {
+            self.want = None;
+            return Some(TickFrame::Ready(f));
+        }
+        if let Some((ticket, tag)) = self.want.take() {
+            return Some(TickFrame::Ticket { ticket, tag, newest: melee_engine::gxbridge::last_ticket() });
+        }
+        self.raw.take().map(|f| TickFrame::Ready(self.detach.detach(f)))
     }
 
     /// Draw the current state without advancing it (the LAB's frozen redraw after a load / rewind / position change):
@@ -399,16 +447,67 @@ impl ModesGame {
         }
         let s = RbGame::save(self);
         unsafe { melee_modes::tu::gmscene::RENDER_ONLY = true };
-        // async decode: take exactly this redraw's frame (not the newest one the thread finished)
+        // async decode: take exactly this redraw's frame (by its ticket)
         let wait = std::mem::replace(&mut melee_engine::gxbridge::shim().wait_frame, true);
+        self.want = None;
         self.step(pads);
         melee_engine::gxbridge::shim().wait_frame = wait;
         unsafe { melee_modes::tu::gmscene::RENDER_ONLY = false };
-        let f = self.raw.take().map(|f| self.detach.detach(f));
+        let f = match self.want.take() {
+            Some((t, _)) => melee_engine::gxbridge::take_frame_ticket(t, true).map(|(f, _, _)| f),
+            None => self.raw.take().map(|f| self.detach.detach(f)),
+        };
         RbGame::load(self, &s);
         if f.is_some() {
             self.held = f;
         }
+    }
+}
+
+/// [`ModesGame::take_tick_frame`]'s answer.
+pub enum TickFrame {
+    Ready(Vec<melee_gx::draw::DrawCmd>),
+    /// Async decode: the frame of `ticket`, closed by game frame `tag`; `newest` is the newest ticket the GX thread had
+    /// been given when the tick handed it out (the tick's shown frame is the newest drawn one: `ticket == newest`).
+    Ticket { ticket: u64, tag: u64, newest: u64 },
+}
+
+/// The ticket check (async decode in a rollback run): every presented frame must be the one its tick asked for, closed
+/// by the tick's newest game frame. Kept in values on the system heap (a load rewinds statics), logged by `report`.
+#[derive(Default)]
+pub struct TicketCheck {
+    pub presented: u64,
+    pub mismatched: u64,
+    pub missing: u64,
+    pub superseded: u64,
+    pub wait_us: u64,
+    pub wait_max_us: u64,
+}
+impl TicketCheck {
+    /// A frame was handed out: asked for `want` (ticket, tag) when the newest frame closed was ticket `newest`; it
+    /// carried `got` (ticket, tag). All must agree: the frame is the one asked for, and that is the tick's newest drawn.
+    pub fn note(&mut self, got: (u64, u64), want: (u64, u64), newest: u64) {
+        self.presented += 1;
+        if got != want || want.0 != newest {
+            self.mismatched += 1;
+            debug_assert!(false, "async GX: presented ticket/frame {got:?}, asked {want:?}, newest ticket {newest}");
+            if self.mismatched <= 5 {
+                log(&format!("gx ticket check: MISMATCH: presented ticket/game frame {got:?}, asked for {want:?}, the newest ticket {newest}"));
+            }
+        }
+    }
+}
+impl TicketCheck {
+    /// One log line with the counters since the last one (none when nothing was counted), and a fresh count.
+    pub fn report(&mut self, who: &str) {
+        let c = std::mem::take(self);
+        if c.presented + c.missing + c.superseded == 0 {
+            return;
+        }
+        log(&format!(
+            "gx ticket check ({who}): {} frames presented by ticket, {} mismatches, {} missing, {} superseded unseen; waited {:.2} ms in all (max {:.2} ms)",
+            c.presented, c.mismatched, c.missing, c.superseded, c.wait_us as f64 / 1e3, c.wait_max_us as f64 / 1e3
+        ));
     }
 }
 

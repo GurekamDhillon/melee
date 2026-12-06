@@ -108,6 +108,11 @@ fi
 if [ "$engine" = tu ] && [ -z "$only" ]; then
   if "$exe" hardening-check --iso "$GW_ISO_VANILLA" --fuzz-iters "${HARDENING_FUZZ:-400}" >"$tmp/hardening.log" 2>&1; then echo "ok   hardening: $(grep -c '^ok ' "$tmp/hardening.log") groups; $(grep '^ok   archive fuzz' "$tmp/hardening.log" | cut -c19-)"; else echo "FAIL hardening (see $tmp/hardening.log)"; grep -E '^FAIL|^fuzz case' "$tmp/hardening.log" | tail -3; fail=1; fi
 fi
+# async GX decode in rollback runs (melee gx-ticket-check, melee_gx/src/asynccheck.rs): the present gets exactly its tick's
+# shown frame by ticket, quiet resimulated frames close none and their state reaches the decoder
+if [ "$engine" = tu ] && [ -z "$only" ]; then
+  if "$exe" gx-ticket-check >"$tmp/gxticket.log" 2>&1; then echo "ok   gx tickets: $(grep -c '^ok ' "$tmp/gxticket.log") checks"; else echo "FAIL gx ticket check (see $tmp/gxticket.log)"; grep FAIL "$tmp/gxticket.log" | head -3; fail=1; fi
+fi
 # own online replays play back exactly (tools/rust-port/slippi/own_slp_check.sh, notes/net.md "Slippi export"): six
 # loopback online matches with rollbacks record their .slp live; each must be what Slippi Dolphin records (first frame
 # -123, Game Start after InitOnlinePlay, names and codes) and play back to the live match's checksums

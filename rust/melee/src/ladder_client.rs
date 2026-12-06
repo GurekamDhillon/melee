@@ -177,24 +177,25 @@ mod spool {
 }
 
 /// Games queued per set (the next one's number), loaded from the spool on first use.
-static COUNTS: Mutex<Option<Vec<(i64, i64)>>> = Mutex::new(None);
+static COUNTS: melee_engine::arena::SysStatic<Option<Vec<(i64, i64)>>> = melee_engine::arena::SysStatic::new(|| None);
 
 fn next_game_no(set_id: i64) -> i64 {
-    let mut g = COUNTS.lock().unwrap_or_else(|e| e.into_inner());
-    let c = g.get_or_insert_with(|| spool::dir().map(|d| spool::load_counts(&d)).unwrap_or_default());
-    match spool::dir() {
-        Some(d) => spool::next_no(&d, c, set_id),
-        None => match c.iter_mut().find(|x| x.0 == set_id) {
-            Some(x) => {
-                x.1 += 1;
-                x.1
-            }
-            None => {
-                c.push((set_id, 1));
-                1
-            }
-        },
-    }
+    COUNTS.with(|g| {
+        let c = g.get_or_insert_with(|| spool::dir().map(|d| spool::load_counts(&d)).unwrap_or_default());
+        match spool::dir() {
+            Some(d) => spool::next_no(&d, c, set_id),
+            None => match c.iter_mut().find(|x| x.0 == set_id) {
+                Some(x) => {
+                    x.1 += 1;
+                    x.1
+                }
+                None => {
+                    c.push((set_id, 1));
+                    1
+                }
+            },
+        }
+    })
 }
 
 fn spool_done(j: &Job) {
@@ -507,7 +508,7 @@ impl Worker {
                 if let Some(d) = spool::dir() {
                     spool::remove_all(&d);
                 }
-                *COUNTS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                COUNTS.with(|c| *c = None);
                 auth::forget();
                 self.acc = None;
                 self.cancel.store(false, Ordering::SeqCst);

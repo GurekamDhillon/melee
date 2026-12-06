@@ -6,6 +6,7 @@
 //! ```text
 //! melee slippi-netplay --host --port 51600 --peer 127.0.0.1:51601 [--delay 2] [--lag-ms N] [--loss-pct P] [--frames N] [--out F.csv]
 //! melee slippi-netplay --join --port 51601 --peer 127.0.0.1:51600 [...]
+//! [--slp FILE.slp [--slp-ids "NAME|CODE,NAME|CODE"]] [--spectator-port N]   (the match's replay; its broadcast)
 //! ```
 //! Direct and local only: no matchmaking, STUN or Slippi service is contacted; the peer address is given.
 
@@ -671,6 +672,11 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
             }
             None => crate::slp_export::arm_for_desync(iso.as_deref()),
         }
+        // `--spectator-port N`: the Slippi broadcast of this match on 127.0.0.1:N (tests: `slp-spectate --capture`
+        // records it for `slpconform --stream`); fed by the same exporter as `--slp`
+        if let Some(p) = arg(args, "--spectator-port").and_then(|v| v.parse::<u16>().ok()) {
+            crate::slippi_spectate::start_on(p);
+        }
     }
     let booted = {
         struct Pump(*mut Client);
@@ -998,6 +1004,7 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
     }
     crate::desynccap::end_game(&|| crate::desynccap::bits_text(game.slippi_mixed.iter().map(|(a, b)| (*a, *b))));
     crate::slp_export::stop();
+    crate::slippi_spectate::stop();
     let st = s.stats;
     if let Some(p) = arg(args, "--out") {
         let mut t = String::from("frame,checksum\n");

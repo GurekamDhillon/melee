@@ -569,7 +569,24 @@ fn arena_misuse(what: &str, p: usize, n: usize) {
         l.s(b"melee:   at melee.exe+").hex((*a as usize).wrapping_sub(base)).out();
     }
 }
+/// Linux (glibc): pin malloc's mmap threshold at 4 MB. glibc raises it on every free of a bigger mmapped block (up to
+/// 32 MB, and the trim threshold to twice that): the snapshot prewarm's ~26 MB capture buffers, freed after each
+/// netplay match, lifted it so far that every later block under ~26 MB (the pipeline cache's data, asset buffers, a
+/// fresh helper thread's buffers) came from malloc arenas that were never trimmed, and RSS grew 15-35 MB per match in
+/// long sessions. A fixed value turns the adjustment off: blocks of 4 MB or more are mapped and unmapped, the 1-2 MB
+/// per-tick GX draw lists stay on the heap. Windows' heap has no such threshold.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn pin_malloc_threshold() {
+    extern "C" {
+        fn mallopt(param: i32, value: i32) -> i32;
+    }
+    const M_MMAP_THRESHOLD: i32 = -3;
+    // SAFETY: a plain glibc call, made before any other thread exists
+    unsafe { mallopt(M_MMAP_THRESHOLD, 4 << 20) };
+}
 fn main() -> ExitCode {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    pin_malloc_threshold();
     melee_core::effprof::init(); // `--features effprof` + MELEE_EFFPROF=<report>: before any game scope (notes/efficiency.md)
     let code = main_inner();
     melee_core::heap24::finish(); // MELEE_HEAP24's per-heap summary (a no-op when it is off)

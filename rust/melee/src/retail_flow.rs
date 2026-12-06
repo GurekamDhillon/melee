@@ -284,6 +284,10 @@ pub struct RetailPlay {
     pending: Option<(u64, u64, u64)>,
     /// A scripted netplay match's pad script, fed by game frame (see `np_script_in`).
     np_script: Option<std::rc::Rc<std::cell::RefCell<melee_platform::script::PadScript>>>,
+    /// The tick's local pad was taken by the settings overlay / a link confirmation / the UI (np_script_in).
+    np_ui_took: std::rc::Rc<std::cell::Cell<bool>>,
+    /// The pad script's position before this tick's poll (np_script_in).
+    script_pos0: Option<(usize, i32, i32)>,
     /// The ticket check of the frames the present fetched (`fetch_pending`).
     tickets: crate::play_net::TicketCheck,
     presenter: Option<Presenter>,
@@ -415,7 +419,7 @@ impl RetailPlay {
             crate::settings_overlay::prefetch_devices(); // off the match's first tick (the overlay is built there)
         }
         RetailPlay {
-            iso, mods_dir, presets, e: None, frame: None, packed: None, pending: None, np_script: None, tickets: Default::default(), presenter: None, frame_aspect: 4.0 / 3.0, headless, tick_no: 0, handed_tick: 0, pcheck: PresentCheck::default(), wait: WaitScreen::default(), links: Default::default(), wait_shot: 0, age: 0, menu_at: None, cur: (0xFF, 0xFF), scene_no: 0,
+            iso, mods_dir, presets, e: None, frame: None, packed: None, pending: None, np_script: None, np_ui_took: Default::default(), script_pos0: None, tickets: Default::default(), presenter: None, frame_aspect: 4.0 / 3.0, headless, tick_no: 0, handed_tick: 0, pcheck: PresentCheck::default(), wait: WaitScreen::default(), links: Default::default(), wait_shot: 0, age: 0, menu_at: None, cur: (0xFF, 0xFF), scene_no: 0,
             matches: 0, quit_after, max_frames, shot_dir,
             shot_ages: if shot_ages.is_empty() { vec![90] } else { shot_ages },
             shot_pending: None, scene_tick: false, sss_hover_logged: -1, quit: false, failed: None, interp: false, skip_intro: false, audio_on: false, audio: None,
@@ -1025,7 +1029,14 @@ impl RetailPlay {
             }
         }
         let mut st = [pad_disconnected(); PAD_CHANMAX];
+        // a scripted netplay match takes its script by game frame (np_script_in): where the script was before this
+        // tick's poll is where a match starting this tick starts it, and while one runs the poll does not move it (the
+        // early-input peek below then sees the match's next frame, rv26 M5)
+        self.script_pos0 = pads.script.as_ref().map(|s| s.pos());
         pads.read(&mut st);
+        if let (Some(sc), Some(m)) = (pads.script.as_mut(), self.np_script.as_ref()) {
+            sc.set_pos(m.borrow().pos());
+        }
         if let Some(nd) = self.net.as_mut() {
             nd.pre_tick(pads);
         }
@@ -1106,7 +1117,8 @@ impl RetailPlay {
         // MELEE_BOOT_TIMES' slow-tick line counts the tick's page faults (one system call a tick, only then)
         static BOOT_TIMES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         let flt0 = if *BOOT_TIMES.get_or_init(|| std::env::var_os("MELEE_BOOT_TIMES").is_some()) { melee_engine::archive::page_faults() as u64 } else { 0 };
-        self.np_script_in(pads);
+        let ui_took = four[0].button != live_pads[0].button || four[0].stickX != live_pads[0].stickX || four[0].stickY != live_pads[0].stickY;
+        self.np_script_in(pads, ui_took);
         let entered = if lab_hold { false } else { let _zh = melee_core::frameprof::SlowSpan::new(melee_core::frameprof::Kind::Note, 2000, "tick: step"); self.step(four) };
         self.np_script_out(pads);
         self.scene_tick = entered && !self.headless;
@@ -1849,8 +1861,10 @@ impl RetailPlay {
     /// seed play the same match whatever the timing (rv25: a tick that ran no new frame, a time-sync wait, or ran two,
     /// a catch-up, moved every later input). The script continues from where the match left it.
     /// MELEE_NP_SCRIPT_BY_TICK=1 keeps the per-tick latch.
-    fn np_script_in(&mut self, pads: &PadSystem) {
-        let in_match = self.net.as_ref().is_some_and(|n| matches!(n.phase, crate::play_net::NetPhase::InMatch(_)));
+    fn np_script_in(&mut self, pads: &PadSystem, ui_took: bool) {
+        // native netplay and Slippi wire take input by frame (live_sample, tick_slippi); the MU Direct path submits
+        // its own, so its script stays on the poll (rv26 M3)
+        let in_match = self.net.as_ref().is_some_and(|n| matches!(n.phase, crate::play_net::NetPhase::InMatch(_)) && n.mu.is_none());
         if !in_match || std::env::var("MELEE_NP_SCRIPT_BY_TICK").is_ok_and(|v| v == "1") {
             if self.np_script.take().is_some() {
                 if let Some(nd) = self.net.as_ref() {
@@ -1859,14 +1873,29 @@ impl RetailPlay {
             }
             return;
         }
+        self.np_ui_took.set(ui_took);
         let (Some(sc), None) = (pads.script.as_ref(), self.np_script.as_ref()) else { return };
-        let shared = std::rc::Rc::new(std::cell::RefCell::new(sc.clone()));
+        let mut sc = sc.clone();
+        if let Some(p) = self.script_pos0 {
+            sc.set_pos(p); // from before this tick's poll: no script frame is lost at the start (rv26 M5)
+        }
+        let shared = std::rc::Rc::new(std::cell::RefCell::new(sc));
         let f = shared.clone();
+        let took = self.np_ui_took.clone();
+        let no_start = std::env::var("MELEE_NP_SCRIPT_NO_START").is_ok_and(|v| v == "1");
         if let Some(nd) = self.net.as_ref() {
             nd.sess.borrow_mut().frame_input = Some(Box::new(move |_frame| {
                 let mut st = [melee_types::PADStatus::zeroed(); 4];
                 f.borrow_mut().apply(&mut st);
-                let p = &st[0];
+                let mut p = st[0];
+                // what the tick's pad goes through on the poll path (rv26 M4): the settings overlay / link confirmation /
+                // UI took the pad this tick (the game sees it neutral), MELEE_NP_SCRIPT_NO_START drops START in a match
+                if took.get() {
+                    p = melee_types::PADStatus::zeroed();
+                }
+                if no_start {
+                    p.button &= !0x1000;
+                }
                 melee_net::session::RbSession::<crate::play_net::ModesGame>::input_of_pad(p.button, p.stickX, p.stickY, p.substickX, p.substickY, p.triggerLeft, p.triggerRight, p.analogA, p.analogB, p.err)
             }));
             log("netplay: the pad script feeds the match by game frame (MELEE_NP_SCRIPT_BY_TICK=1: by render tick)");
@@ -1875,8 +1904,8 @@ impl RetailPlay {
     }
     /// The main pad script follows the match's (see [`Self::np_script_in`]).
     fn np_script_out(&mut self, pads: &mut PadSystem) {
-        if let Some(sc) = self.np_script.as_ref() {
-            pads.script = Some(sc.borrow().clone());
+        if let (Some(m), Some(sc)) = (self.np_script.as_ref(), pads.script.as_mut()) {
+            sc.set_pos(m.borrow().pos());
         }
     }
 
@@ -1969,18 +1998,9 @@ impl RetailPlay {
         if matches!(self.cur.1, 2 | 3) {
             self.pcheck.present(frame.as_ref().map(|f| f.len()), self.tick_no);
         }
-        let mut pose = if frame.is_some() { melee_engine::gxbridge::shim().gx.pose.take() } else { None };
-        if self.rollback_mode {
-            // the pose record lives in the arena: a snapshot load (lab load / rewind, rollback) rewrites it while the
-            // interpolator still holds the previous one, so the presenter gets a system-heap copy (as frames are
-            // detached, play_net::Detacher) and the arena original is freed inside the game scope
-            pose = pose.map(|a| {
-                let c = std::sync::Arc::new((*a).clone());
-                let _s = melee_engine::arena::GameScope::enter();
-                drop(a);
-                c
-            });
-        }
+        // (the pose record is the frame's copy on the system heap already: gxbridge::take_pose; rv26 H2 — the old copy
+        // here dropped that Arc in the game scope, which leaks a system block per presented frame in a rollback run)
+        let pose = if frame.is_some() { melee_engine::gxbridge::shim().gx.pose.take() } else { None };
         let p = self.presenter.as_mut().unwrap();
         if frame.is_some() {
             // ticks since the last handed frame: more than one after a stall (a burst kept only the newest frame)
@@ -2101,6 +2121,7 @@ impl Game for RetailPlay {
     fn set_interp(&mut self, on: bool) {
         self.interp = on;
         melee_runtime::pose_capture::ON.store(on, std::sync::atomic::Ordering::Relaxed);
+        melee_engine::gxbridge::apply_chunk(); // no mid-frame GX chunks with pose capture (gxbridge::apply_chunk)
     }
 
     fn present(&mut self, window: &Arc<Window>, alpha: f64) {

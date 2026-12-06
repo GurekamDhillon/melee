@@ -2607,9 +2607,11 @@ impl NetDriver {
         }
         let extra = step.advance as i32;
         for ff in (sr.last_local + 1).max(f)..=f + sr.delay + extra {
-            let mut i = match sr.padgen {
-                Some(gs) => melee_net::session::rb_gen(gs, lp * 2, ff),
-                None => input_of(local),
+            let mut i = match (sr.padgen, s.frame_input.as_mut()) {
+                (Some(gs), _) => melee_net::session::rb_gen(gs, lp * 2, ff),
+                // a pad script by game frame (RetailPlay::np_script_in), once per local frame in order (rv26 M3)
+                (None, Some(f)) => f(ff),
+                (None, None) => input_of(local),
             };
             // test hook: MELEE_NP_START_AT=N holds Start (PAD_BUTTON_START 0x1000) on online frames N..N+3 (a stray
             // Start: in Unranked the match must not pause; see slippi_np's online_scene pause_allowed)

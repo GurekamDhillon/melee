@@ -1,0 +1,41 @@
+#!/bin/bash
+export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are invisible
+# Render interpolation (a shipped display setting) in rollback runs (rv25/rv26 H1/H2): the pose record pose_capture
+# builds every rendered frame must stay off the snapshots' memory and must not leak. A hidden-window synctest (depth 5,
+# Fountain of Dreams, CPUs) and a loopback --netplay pair with MELEE_INTERP=1: no crash, 0 neutral mismatches / desyncs,
+# and (GX in the tick) the system heap flat after warm-up. 06fa3580f aborts here (double free) in both GX modes.
+#   bash tools/rust-port/interp_rollback_check.sh EXE OUTDIR      (needs GW_ISO_VANILLA and a GPU; loopback only)
+set -u
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+exe=$1; out=$2; mkdir -p "$out"
+export MELEE_VOLUME=3 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_INPUT=n MELEE_INTERP=1 MELEE_MEM_EVERY=300
+max_kb=${INTERP_SYS_GROWTH_KB:-16384}
+fail=0
+# system heap KB at the first mem line from tick 600 on, and at the last: the growth
+growth() { grep -o "mem after .*system heap [0-9]* KB" "$1" | awk -v n=0 '{for(i=1;i<=NF;i++) if($i=="heap") v=$(i+1); a[++n]=v} END{if(n<3){print -1; exit} print a[n]-a[2]}'; }
+# async GX (the default): no crash, 0 neutral mismatches; GX in the tick (MELEE_GX_SYNC=1): the same, and a flat system
+# heap (the async run's heap swings with the decode thread's queue of unshown frames, so the leak is measured in the tick)
+for mode in async sync; do
+  env $([ $mode = sync ] && echo MELEE_GX_SYNC=1) MELEE_WINDOW_TITLE="interp check: synctest $mode" MELEE_PLAY_SYNCTEST=5 \
+    timeout 600 "$exe" play --iso "$GW_ISO_VANILLA" --match fox/cpu9,falco/cpu9,2 --max-frames 1500 >"$out/synctest-$mode.log" 2>&1
+  rc=$?
+  bad=$(grep -o "[0-9]* neutral mismatches" "$out/synctest-$mode.log" | tail -1 | cut -d' ' -f1)
+  g=$(growth "$out/synctest-$mode.log")
+  echo "synctest $mode (interp on): exit $rc, ${bad:-?} neutral mismatches, system heap +${g} KB after warm-up"
+  ok=1; [ $rc -eq 0 ] && [ "${bad:-1}" = 0 ] || ok=0
+  [ $mode = sync ] && { [ "$g" -ge 0 ] && [ "$g" -le "$max_kb" ] || ok=0; }
+  [ $ok = 1 ] || { echo "FAIL synctest $mode with interpolation"; grep -m3 "panicked\|double free\|ERROR" "$out/synctest-$mode.log"; fail=1; }
+done
+port=$((51600 + RANDOM % 300))
+common=(play --iso "$GW_ISO_VANILLA" --time-secs 20 --np-lag-ms 30 --np-loss-pct 1 --max-frames 2400)
+MELEE_WINDOW_TITLE="interp check: host" MELEE_PAD_SCRIPT="$here/netplay/np_fight.txt" timeout 300 "$exe" "${common[@]}" --netplay host --np-bind 127.0.0.1 --np-port $port --match fox,2 --np-seed 4242 --np-hash-out "$out/host.csv" >"$out/host.log" 2>&1 &
+h=$!
+sleep 1
+MELEE_WINDOW_TITLE="interp check: guest" MELEE_PAD_SCRIPT="$here/netplay/np_fight2.txt" timeout 300 "$exe" "${common[@]}" --netplay join "127.0.0.1:$port" --np-bind 127.0.0.1 --match falco --np-hash-out "$out/guest.csv" >"$out/guest.log" 2>&1
+rg=$?
+wait $h; rh=$?
+d=$(join -t, <(tail -n +2 "$out/host.csv" | sort -t, -k1,1) <(tail -n +2 "$out/guest.csv" | sort -t, -k1,1) | awk -F, '$2!=$3' | wc -l)
+c=$(join -t, <(tail -n +2 "$out/host.csv" | sort -t, -k1,1) <(tail -n +2 "$out/guest.csv" | sort -t, -k1,1) | wc -l)
+echo "netplay pair (interp on, async GX): exit $rh/$rg, $c frames in both, $d with different hashes"
+[ $rh -eq 0 ] && [ $rg -eq 0 ] && [ "$d" -eq 0 ] && [ "$c" -gt 1000 ] || { echo "FAIL netplay with interpolation"; fail=1; }
+exit $fail

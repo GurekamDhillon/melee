@@ -191,6 +191,15 @@ impl PadScript {
     }
 
     /// The segment the next `apply` will deliver (None: no script), without consuming it.
+    /// Where the script is (segment, frames left in it, frames waited in an `until` / `seek` one): a copy of the script
+    /// set to it continues exactly from there ([`Self::set_pos`]), without cloning the segments.
+    pub fn pos(&self) -> (usize, i32, i32) {
+        (self.cursor, self.left, self.waited)
+    }
+    pub fn set_pos(&mut self, p: (usize, i32, i32)) {
+        (self.cursor, self.left, self.waited) = p;
+    }
+
     pub fn peek_next(&self) -> Option<Segment> {
         if self.segments.is_empty() {
             return None;

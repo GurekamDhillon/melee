@@ -203,7 +203,20 @@ pub fn enable_async() { let _sys = SysScope::enter();
     // MELEE_GX_CHUNK_KB=<n>: hand the thread the FIFO every n KB at display-list boundaries while a frame is written
     // (0: only at GXDrawDone); a rollback run's decode then overlaps its tick
     let kb = std::env::var("MELEE_GX_CHUNK_KB").ok().and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(if crate::arena::trim() { 0 } else { ASYNC_CHUNK_KB });
-    shim().gx.chunk = kb << 10;
+    CHUNK.store(kb << 10, core::sync::atomic::Ordering::Relaxed);
+    apply_chunk();
+}
+
+/// The chunk size `enable_async` chose (on the system heap side: a plain atomic the snapshots never hold a pointer into).
+static CHUNK: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+/// Mid-frame chunks are off while render interpolation's pose capture runs: in a rollback run with both on, the decode
+/// thread lost its place in the FIFO within the first frames of the match (a vertex-count overrun, then an indexed draw
+/// past its array) where whole-frame jobs (and chunks with interpolation off, and chunks outside rollback) decode
+/// cleanly. Cause not found (rv26 gate step `interp_rollback_check.sh`); whole-frame jobs keep it correct.
+pub fn apply_chunk() { let _sys = SysScope::enter();
+    let on = !melee_runtime::pose_capture::on();
+    shim().gx.chunk = if on { CHUNK.load(core::sync::atomic::Ordering::Relaxed) } else { 0 };
 }
 /// The rollback default of `MELEE_GX_CHUNK_KB`. Every snapshot save and load waits for the thread's current job
 /// (`arena::BgPause`): a whole frame's FIFO as one job (~4.5 ms on Fountain of Dreams) stalled the rollback tick behind
@@ -218,12 +231,22 @@ pub fn take_frame() -> Option<Vec<DrawCmd>> { let _sys = SysScope::enter();
 
 /// The pose record of the frame being closed, as a copy on the system heap. `pose_capture` builds it in the game
 /// scope (its Vecs are arena blocks a rollback load rewinds); the frame carries it to the decode thread and may be dropped
-/// after a load (a superseded frame), which would free arena blocks the load had handed out again (rv25 H1). The
-/// arena original is freed here, in the game scope, before any load can happen. Only with render interpolation on.
+/// after a load (a superseded frame), which would free arena blocks the load had handed out again (rv25 H1). Only with
+/// render interpolation on.
+/// The GX entry points run in a [`SysScope`] (FOREIGN set: allocations go to the system heap), but `pose_capture::take`
+/// leaves the next frame's Vecs in its builder, a static a load rewinds, and the original's are the game's: both the take
+/// and the original's drop run with FOREIGN cleared (game memory, as the capture itself), only the copy is made on the
+/// system heap (rv26 H1: a system-heap Vec in the builder was freed and a load put its pointer back).
 fn take_pose() -> Option<std::sync::Arc<melee_core::pose::PoseFrame>> {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            crate::arena::set_foreign(self.0);
+        }
+    }
+    let _game = Restore(crate::arena::set_foreign(false));
     let f = melee_runtime::pose_capture::take()?;
     let c = { let _s = SysScope::enter(); std::sync::Arc::new(f.clone()) };
-    let _g = crate::arena::GameScope::enter();
     drop(f);
     Some(c)
 }

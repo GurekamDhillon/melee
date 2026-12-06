@@ -121,6 +121,11 @@ if [ "$engine" = tu ] && [ -z "$only" ]; then
   gm2=$(env -u MELEE_GX_SYNC "$nm" gx-mode 2>&1 | grep '^gx-mode:'); rm -rf "$tmp/nomask"
   case "$gm1|$gm2" in "gx-mode: thread"*"|gx-mode: tick (host mask: none)") echo "ok   rollback GX mode: $gm1; without its mask: $gm2";; *) echo "FAIL rollback GX mode: '$gm1' / without its mask '$gm2'"; fail=1;; esac
 fi
+# render interpolation in rollback runs (tools/rust-port/interp_rollback_check.sh, rv26 H1/H2): a synctest (async GX and
+# GX in the tick) and a loopback netplay pair with MELEE_INTERP=1: no crash, no mismatch, a flat system heap
+if [ "$engine" = tu ] && [ -z "$only" ] && [ "${INTERP_CHECK:-1}" != 0 ]; then
+  if bash tools/rust-port/interp_rollback_check.sh "$exe" "$tmp/interp" >"$tmp/interp.log" 2>&1; then echo "ok   interpolation in rollback runs: $(grep -c '^synctest\|^netplay' "$tmp/interp.log") runs ($(grep -o 'system heap +[-0-9]* KB' "$tmp/interp.log" | tail -1))"; else echo "FAIL interpolation in rollback runs (see $tmp/interp.log)"; grep 'FAIL\|panicked\|double free' "$tmp/interp.log" | head -4; fail=1; fi
+fi
 # scripted netplay plays the same game whatever the timing and the GX decode path (tools/rust-port/netplay/np_det_check.sh,
 # rv25): a headless pair and a hidden-window pair (async GX, presented by ticket) on the same scripts and seed
 if [ "$engine" = tu ] && [ -z "$only" ] && [ "${NP_DET:-1}" != 0 ]; then

@@ -277,6 +277,16 @@ pub struct ModesSnap {
     mem: SnapRef,
     frames: u32,
     ended: bool,
+    /// The sound objects (host state the memory snapshot skips), put back by a load as Slippi's savestate puts back
+    /// their GObjs: an object of a mispredicted frame never outlives the rollback with an owner the load took away.
+    /// Shared (an Arc): a snapshot clone copies nothing, wherever it runs.
+    snd: Option<std::sync::Arc<melee_audio::posobj::SoundObjsSave>>,
+}
+
+/// The sound objects for a snapshot, copied on the system heap (the snapshot outlives any arena state).
+fn save_sound_objs() -> Option<std::sync::Arc<melee_audio::posobj::SoundObjsSave>> {
+    let _s = melee_engine::arena::SysScope::enter();
+    melee_audio::sim::save_sound_objs().map(std::sync::Arc::new)
 }
 
 impl ModesSnap {
@@ -337,7 +347,7 @@ impl ModesGame {
     /// A snapshot sharing `prev`'s unchanged pages (the Lab's rewind ring), and the bytes newly copied.
     pub fn save_after(&self, prev: Option<&ModesSnap>) -> (ModesSnap, usize) {
         let (mem, n) = self.with_base(|b| b.save_after(prev.map(|p| &*p.mem)));
-        (ModesSnap { mem, frames: self.e.frames, ended: self.e.ended }, n)
+        (ModesSnap { mem, frames: self.e.frames, ended: self.e.ended, snd: save_sound_objs() }, n)
     }
 
     /// Distinct page bytes held by a set of snapshots.
@@ -411,7 +421,7 @@ impl RbGame for ModesGame {
     fn save(&self) -> ModesSnap {
         let _zh = melee_core::frameprof::SlowSpan::new(melee_core::frameprof::Kind::Note, 300, "netplay: snapshot save");
         let after_hash = self.hashed.replace(false);
-        ModesSnap { mem: self.with_base(|b| if after_hash { b.save_after_hash() } else { b.save() }), frames: self.e.frames, ended: self.e.ended }
+        ModesSnap { mem: self.with_base(|b| if after_hash { b.save_after_hash() } else { b.save() }), frames: self.e.frames, ended: self.e.ended, snd: save_sound_objs() }
     }
     fn load(&mut self, s: &ModesSnap) {
         self.hashed.set(false);
@@ -425,6 +435,12 @@ impl RbGame for ModesGame {
         self.with_base(|b| b.load(&s.mem));
         self.e.frames = s.frames;
         self.e.ended = s.ended;
+        {
+            let _s = melee_engine::arena::SysScope::enter();
+            if let Some(snd) = &s.snd {
+                melee_audio::sim::load_sound_objs(snd);
+            }
+        }
     }
     fn state_hash(&self) -> u32 {
         let _zh = melee_core::frameprof::SlowSpan::new(melee_core::frameprof::Kind::Note, 300, "netplay: state hash");

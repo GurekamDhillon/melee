@@ -136,6 +136,9 @@ pub struct Overlay {
     pub last_quads: usize,
     /// The launcher's settings window (settings_window.rs): the panel centred in its own window.
     pub window_mode: bool,
+    /// A one-line strip drawn while the overlay is closed (the ladder's status on menu scenes; ladder_client.rs).
+    /// The caller clears it during matches.
+    pub ticker: Option<String>,
 }
 
 fn cfg_val(key: &str) -> Option<String> {
@@ -206,6 +209,9 @@ fn link_handler_row() -> Row {
 
 /// The settings row key of "Handle melee:// links" (never written to settings.cfg).
 pub const LINK_HANDLER: &str = "link_handler";
+/// The LADDER page's action rows (retail_flow.rs sends them to ladder_client.rs as `action:<key>`).
+pub const LADDER_ACCOUNT: &str = "ladder_account";
+pub const LADDER_QUEUE: &str = "ladder_queue";
 
 fn toggle(key: &str, label: &str, dflt: bool, live: bool, help: &str) -> Row {
     let v = cfg_val(key).map_or(dflt, |v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "yes" | "true"));
@@ -336,11 +342,14 @@ impl Overlay {
             act("menu", "Return to main menu", "Leave this scene for the main menu (a relaunched mode relaunches to the menus)."),
             act("quit", "Quit game", "Close the game."),
         ];
+        // LADDER (ladder_client.rs): labels and the status line are set each tick from the ladder thread's view; the
+        // words are labels only (docs/rust-port/notes/ladder-client.md lists them)
+        let ladder = vec![act(LADDER_ACCOUNT, "Sign in", ""), act(LADDER_QUEUE, "Queue", "")];
         let theme = custom[0].stored().parse().unwrap_or(0);
         let palette = custom[1].stored().parse().unwrap_or(0);
         Overlay {
             open: false,
-            pages: vec![Page { name: "SESSION", rows: session }, Page { name: "VIDEO", rows: video }, Page { name: "AUDIO", rows: audio }, Page { name: "OVERLAYS", rows: overlays }, Page { name: "GAME", rows: game }, Page { name: "CUSTOMIZE", rows: custom }],
+            pages: vec![Page { name: "SESSION", rows: session }, Page { name: "LADDER", rows: ladder }, Page { name: "VIDEO", rows: video }, Page { name: "AUDIO", rows: audio }, Page { name: "OVERLAYS", rows: overlays }, Page { name: "GAME", rows: game }, Page { name: "CUSTOMIZE", rows: custom }],
             page: 0,
             row: 0,
             owner: None,
@@ -359,6 +368,7 @@ impl Overlay {
             last_quads: 0,
             window_mode: false,
             devices_pending,
+            ticker: None,
         }
     }
 
@@ -368,6 +378,7 @@ impl Overlay {
         self.window_mode = true;
         self.fill_devices();
         self.open = true;
+        self.pages.retain(|p| p.name != "LADDER");
         if let Some(s) = self.pages.iter_mut().find(|p| p.name == "SESSION") {
             s.rows.retain(|r| r.key == "quit");
             if let Some(r) = s.rows.first_mut() {
@@ -420,6 +431,24 @@ impl Overlay {
                 if r.key == key {
                     r.note = note.clone();
                 }
+            }
+        }
+    }
+
+    /// A row's label (the LADDER rows change with the ladder's state).
+    pub fn set_label(&mut self, key: &str, label: &str) {
+        for r in self.pages.iter_mut().flat_map(|p| p.rows.iter_mut()) {
+            if r.key == key && r.label != label {
+                r.label = label.into();
+            }
+        }
+    }
+
+    /// An action row's sub-line (an action row shows its help there).
+    pub fn set_help(&mut self, key: &str, help: &str) {
+        for r in self.pages.iter_mut().flat_map(|p| p.rows.iter_mut()) {
+            if r.key == key && r.help != help {
+                r.help = help.into();
             }
         }
     }
@@ -612,6 +641,17 @@ impl Overlay {
     pub fn draw(&mut self, b: &mut Batch, a: &Atlas) {
         if !self.open {
             self.last_quads = 0;
+            if let Some(s) = self.ticker.as_deref().filter(|s| !s.is_empty()) {
+                // the closed overlay's strip: top right, one line, the theme's panel and accent
+                let t = &palette_theme(self.theme, self.palette);
+                let mut p = Pen::new(0xFFFF);
+                p.layer = cmd::LAYER_MODAL;
+                let w = a.measure(s, cmd::style(ROLE_VALUE)) + 20.0;
+                let (x, y) = (640.0 - w - 8.0, 8.0);
+                b.rect(&p, a, x, y, w, 22.0, t[theme::TOK_PANEL_BG as usize] & 0xFFFF_FF00 | 0xD8, 0.0);
+                b.rect(&p, a, x, y, 3.0, 22.0, t[theme::TOK_ACCENT as usize], 0.0);
+                b.text(&p, a, x + 10.0, y + 4.0, ROLE_VALUE, t[theme::TOK_TEXT as usize], cmd::ALIGN_LEFT, 0.0, s);
+            }
             return;
         }
         let q0 = b.len();
@@ -683,14 +723,14 @@ impl Overlay {
 
     /// The overlay alone as a frame (no UI mod host): (re)builds the own batch. None while closed.
     pub fn own_frame(&mut self) -> Option<(&melee_gx::ui::UiFrame, &mut Atlas)> {
-        if !self.open && !self.shown {
+        if !self.open && !self.shown && self.ticker.is_none() {
             return None;
         }
         let mut own = self.own.take().unwrap_or_else(|| (Batch::with_capacity(2048), Atlas::new()));
         own.0.begin();
         self.draw(&mut own.0, &own.1);
         own.0.finish(false);
-        self.shown = self.open;
+        self.shown = self.open || self.ticker.is_some();
         self.own = Some(own);
         let o = self.own.as_mut().unwrap();
         Some((&o.0.frame, &mut o.1))
@@ -778,8 +818,8 @@ mod tests {
         let mut four = l;
         assert!(o.input(&l, &mut four, true, false, &[]));
         assert_eq!(four[1].button, 0);
-        // R three times (SESSION, VIDEO, AUDIO): OVERLAYS; A toggles the HUD
-        for b in [PAD_TRIGGER_R, 0, PAD_TRIGGER_R, 0, PAD_TRIGGER_R, 0, PAD_BUTTON_A, 0] {
+        // R four times (SESSION, LADDER, VIDEO, AUDIO): OVERLAYS; A toggles the HUD
+        for b in [PAD_TRIGGER_R, 0, PAD_TRIGGER_R, 0, PAD_TRIGGER_R, 0, PAD_TRIGGER_R, 0, PAD_BUTTON_A, 0] {
             let mut l = idle;
             l[1] = pad(b);
             let mut four = l;

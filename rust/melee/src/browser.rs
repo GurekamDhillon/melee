@@ -541,6 +541,19 @@ impl RetailPlay {
                 self.e.as_mut().unwrap().goto_mode(melee_types::GM_HANYU_CSS as u8);
             }
         }
+        // a ladder pairing (ladder_client.rs): Direct with the opponent's code, as if it had been typed on the code
+        // screen, the stage pick limited to the set's legal stages; the online select opens and Start searches
+        if self.e.is_some() && self.cur.0 as u32 == melee_types::GM_MENU && melee_modes::tu::slippi_online::enabled() {
+            if let Some(c) = crate::ladder_client::take_connect() {
+                use melee_modes::tu::slippi_online as so;
+                log(&format!("online menu: ladder set {}: Direct with {}", c.set_id, c.code));
+                melee_modes::tu::slippi_css::set_ladder_stages(&c.stages);
+                so::set_direct_code(&c.code);
+                so::repick(so::MODE_DIRECT);
+                melee_modes::tu::slippi_css::begin(so::MODE_DIRECT, "");
+                self.e.as_mut().unwrap().goto_mode(melee_types::GM_HANYU_CSS as u8);
+            }
+        }
         let Some(mode) = melee_modes::tu::slippi_online::take_pick() else { return };
         let name = melee_modes::tu::slippi_online::mode_name(mode);
         let typed = melee_modes::tu::slippi_online::take_direct_code();

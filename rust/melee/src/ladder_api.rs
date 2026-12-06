@@ -55,12 +55,46 @@ impl Base {
     }
 }
 
-/// The ladder base of this process (see [`Base`]).
+/// The ladder base of this process (see [`Base`]): `MELEE_LADDER_API_LOOPBACK=<port>` (tests), else
+/// `MELEE_LADDER_API_HOST=<host>` (a staging site, https only), else melee.rs.
 pub fn base() -> Base {
-    match std::env::var("MELEE_LADDER_API_LOOPBACK").ok().and_then(|p| p.parse::<u16>().ok()) {
-        Some(port) => Base::loopback(port),
+    if let Some(port) = std::env::var("MELEE_LADDER_API_LOOPBACK").ok().and_then(|p| p.parse::<u16>().ok()) {
+        return Base::loopback(port);
+    }
+    match std::env::var("MELEE_LADDER_API_HOST").ok().filter(|h| !h.is_empty() && h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')) {
+        Some(host) => Base { secure: true, host: host.to_ascii_lowercase(), port: 443 },
         None => Base::real(),
     }
+}
+
+/// One ladder API call as the signed-in game (ladder_client.rs): `method` `path` with `Authorization: Bearer`, an
+/// optional JSON body. Returns the status and the parsed body (`None` when empty, e.g. 204). Redirects are not
+/// followed; the token never appears in an error.
+pub fn call(base: &Base, method: &str, path: &str, bearer: &str, body: Option<&str>) -> Result<(u16, Option<Json>), String> {
+    let start = std::time::Instant::now();
+    let caps = melee_core::inlimits::HTTP_LADDER;
+    let mut s: Box<dyn melee_net::https::Stream> = if base.secure {
+        melee_net::https::connect(&base.host, base.port, TIMEOUT)?
+    } else {
+        let ip: std::net::Ipv4Addr = base.host.parse().map_err(|_| "the plain-http ladder base must be 127.0.0.1".to_string())?;
+        if !ip.is_loopback() {
+            return Err("the plain-http ladder base must be 127.0.0.1".into());
+        }
+        let t = std::net::TcpStream::connect_timeout(&(ip, base.port).into(), TIMEOUT).map_err(|e| format!("loopback ladder API: {}", e.kind()))?;
+        t.set_read_timeout(Some(TIMEOUT)).map_err(|e| e.to_string())?;
+        Box::new(t)
+    };
+    let body = body.unwrap_or("");
+    let ctype = if body.is_empty() { "" } else { "Content-Type: application/json\r\n" };
+    let req = format!(
+        "{method} {path} HTTP/1.0\r\nHost: {}\r\nUser-Agent: melee-ladder/1\r\nAccept: application/json\r\nAuthorization: Bearer {bearer}\r\n{ctype}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        base.host,
+        body.len()
+    );
+    s.write_all(req.as_bytes()).map_err(|e| format!("{}: {}", base.host, e.kind()))?;
+    let a = melee_core::inlimits::read_http_answer(&mut s, &caps, start, &mut |_, _| false).map_err(|e| format!("{}: {e}", base.host))?;
+    let j = if a.body.iter().all(|b| b.is_ascii_whitespace()) { None } else { Some(parse(&a.body)?) };
+    Ok((a.status, j))
 }
 
 /// GET `path` from melee.rs (or the loopback mock) and parse the JSON.

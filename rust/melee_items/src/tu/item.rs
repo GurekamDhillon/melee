@@ -1314,10 +1314,23 @@ unsafe extern "C" fn Item_8026862C__orig(spawnItem: *mut SpawnItem) -> *mut HSD_
         let idx = (kind - It_Kind_Old_Kuri) as usize;
         ext::GObj_SetupGXLink(gobj, ext::it_803F4CA8[idx].x0_renderFunc, 6, 0);
     }
+    // TARGET_PC: a fresh Item record starts zeroed; a reused one keeps its previous occupant's bytes, as on the
+    // console. Item_8026862C has no memset (decomp item.c) and Slippi's codes add none, so some fields are read before
+    // they are written (Item.xD4C for a Fan, xC2C on the first landing in it_80277040, xDC0, xCAC_angle). Measured
+    // in the Slippi Dolphin oracle (CPU match, items on, probes after HSD_ObjAlloc and before HSD_ObjFree in
+    // Item_OnUserDataRemove): 270 of 288 reused records were byte-for-byte the last free of that address (link word
+    // aside), xC2C non-zero in 143 of them; most new pool cells (19 of 22) were all zero. HSD_ObjAlloc's free list is a
+    // faithful port, so a reused record already matches; a new cell comes from OSAllocFromHeap, whose native bytes
+    // (render scratch, other layouts) the console never had. HSD_ObjAlloc takes a new cell exactly when the pool's
+    // free count is 0 (HSD_ObjAllocAddFree(data, 1)), so only those are cleared.
+    let fresh_cell = item_alloc_data.free == 0;
     let user_data = ext::HSD_ObjAlloc(&raw mut item_alloc_data);
     if user_data.is_null() {
         ext::HSD_GObjFree(gobj);
         return null_mut();
+    }
+    if fresh_cell {
+        core::ptr::write_bytes(user_data as *mut u8, 0, core::mem::size_of::<Item>());
     }
     ext::GObj_InitUserData(gobj, 6, Some(Item_OnUserDataRemove), user_data);
     Item_80267AA8(gobj, spawnItem);

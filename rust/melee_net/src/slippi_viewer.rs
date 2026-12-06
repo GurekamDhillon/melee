@@ -18,7 +18,7 @@
 //! the protocol state without a socket; [`run`] is the connection loop (reconnect with backoff, resume by cursor).
 //!
 //! The token is read from a file on every (re)connect and never logged.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -264,13 +264,20 @@ impl SlpWriter {
     }
 
     fn flush_pending(&mut self) -> std::io::Result<()> {
+        let p = std::mem::take(&mut self.pending);
         if let Some(c) = &mut self.cur {
-            if !self.pending.is_empty() {
-                c.file.write_all(&self.pending)?;
+            if !p.is_empty() {
+                c.file.write_all(&p)?;
             }
         }
-        self.pending.clear();
         Ok(())
+    }
+
+    /// Forget a partial event and the size table: a game's start or end on the broadcast (`start_game` /
+    /// `end_game`), so bytes left by a broadcaster that dropped mid-event cannot eat the next game's first events.
+    pub fn reset_stream(&mut self) {
+        self.prev.clear();
+        self.sizes = None;
     }
 
     fn put(&mut self, raw: &[u8]) {
@@ -285,8 +292,20 @@ impl SlpWriter {
         // slippi-js replaces an open file without ending it (a Message Sizes before the last game's Game End):
         // that file is left as it is, raw length 0 and no metadata
         std::fs::create_dir_all(&self.folder)?;
-        let path = self.folder.join(game_file_name(now));
-        let mut file = File::create(&path)?;
+        // one-second names: two games in one catch-up batch (or a quick rematch) share a second. slippi-js would
+        // overwrite the first; here the second gets `-2`, `-3`, ... (as slp_export names a clash)
+        let name = game_file_name(now);
+        let (mut path, mut k) = (self.folder.join(&name), 1);
+        let mut file = loop {
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(f) => break f,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && k < 1000 => {
+                    k += 1;
+                    path = self.folder.join(format!("{}-{k}.slp", name.trim_end_matches(".slp")));
+                }
+                Err(e) => return Err(e),
+            }
+        };
         file.write_all(HEADER)?;
         self.cur = Some(OpenSlp { path: path.clone(), file, raw_len: 0, start: now, last_frame: -124, players: BTreeMap::new() });
         ev.push(FileEvent::New(path));
@@ -443,7 +462,14 @@ pub const MISSES_BEFORE_STOP: u32 = 2;
 pub struct Viewer {
     out_dir: PathBuf,
     open: BTreeMap<String, Open>,
+    max_message: usize,
+    max_broadcasts: usize,
 }
+
+/// Broadcasts watched at once by default (each holds a file open while its game goes on).
+pub const MAX_BROADCASTS: usize = 512;
+/// The largest server message read by default (a catch-up `events` answer can carry a whole game).
+pub const MAX_MESSAGE: usize = 64 << 20;
 
 /// A broadcast id as a folder name.
 fn dir_name(id: &str) -> String {
@@ -466,14 +492,25 @@ fn json_text(j: &Json) -> Option<String> {
     match j {
         Json::Str(s) => Some(quote(s)),
         Json::Num(n) if n.fract() == 0.0 && n.abs() < 9.0e15 => Some(format!("{}", *n as i64)),
-        Json::Num(n) => Some(format!("{n}")),
+        // JSON has no inf / NaN to send back
+        Json::Num(n) if n.is_finite() => Some(format!("{n}")),
         _ => None,
     }
 }
 
 impl Viewer {
     pub fn new(out_dir: impl Into<PathBuf>) -> Viewer {
-        Viewer { out_dir: out_dir.into(), open: BTreeMap::new() }
+        Viewer { out_dir: out_dir.into(), open: BTreeMap::new(), max_message: MAX_MESSAGE, max_broadcasts: MAX_BROADCASTS }
+    }
+
+    /// At most `n` broadcasts watched at once; more listed ones wait for a free slot (a later list).
+    pub fn set_max_broadcasts(&mut self, n: usize) {
+        self.max_broadcasts = n.max(1);
+    }
+
+    /// The largest server message parsed (the socket's cap should match).
+    pub fn set_max_message(&mut self, n: usize) {
+        self.max_message = n;
     }
 
     /// Broadcasts being watched.
@@ -497,14 +534,14 @@ impl Viewer {
     /// One server message. Returns messages to send and notices.
     pub fn on_text(&mut self, t: &str, now: SystemTime) -> (Vec<String>, Vec<Notice>) {
         let (mut send, mut out) = (Vec::new(), Vec::new());
-        let Some(j) = Json::parse(t) else {
+        let Some(j) = Json::parse_capped(t, self.max_message) else {
             out.push(Notice::Log(format!("unreadable server message ({} bytes)", t.len())));
             return (send, out);
         };
         let s = |j: Option<&Json>| j.and_then(Json::str).unwrap_or("").to_string();
         match j.get("type").and_then(Json::str) {
             Some("list-broadcasts-resp") => {
-                let mut seen = Vec::new();
+                let mut seen = BTreeSet::new();
                 for x in j.get("broadcasts").map(Json::arr).unwrap_or(&[]) {
                     let id = s(x.get("id"));
                     if id.is_empty() {
@@ -517,9 +554,12 @@ impl Viewer {
                         broadcaster_name: s(bc.and_then(|b| b.get("name"))),
                         broadcaster_uid: s(bc.and_then(|b| b.get("uid"))),
                     };
-                    seen.push(id.clone());
+                    seen.insert(id.clone());
                     if let Some(o) = self.open.get_mut(&id) {
                         o.missed = 0;
+                        continue;
+                    }
+                    if self.open.len() >= self.max_broadcasts {
                         continue;
                     }
                     let dir = self.out_dir.join(dir_name(&id));
@@ -530,7 +570,7 @@ impl Viewer {
                 let gone: Vec<String> = self
                     .open
                     .iter_mut()
-                    .filter(|(id, _)| !seen.contains(id))
+                    .filter(|(id, _)| !seen.contains(*id))
                     .filter_map(|(id, o)| {
                         o.missed += 1;
                         (o.missed >= MISSES_BEFORE_STOP).then(|| id.clone())
@@ -547,12 +587,19 @@ impl Viewer {
             Some("events") => {
                 let id = s(j.get("broadcastId"));
                 let Some(o) = self.open.get_mut(&id) else { return (send, out) };
-                o.cursor = j.get("cursor").and_then(json_text);
+                // a message without a usable cursor keeps the last one (else a reconnect would replay the game)
+                if let Some(c) = j.get("cursor").and_then(json_text) {
+                    o.cursor = Some(c);
+                }
                 for e in j.get("events").map(Json::arr).unwrap_or(&[]) {
                     match e.get("type").and_then(Json::str) {
-                        Some("start_game") => o.started = true,
+                        Some("start_game") => {
+                            o.writer.reset_stream();
+                            o.started = true;
+                        }
                         Some("end_game") => {
                             Self::end_file(o, &mut out);
+                            o.writer.reset_stream();
                             o.started = false;
                         }
                         Some("game_event") if o.started => {
@@ -609,6 +656,10 @@ pub struct Config {
     pub backoff_max: Duration,
     /// The largest server message kept.
     pub max_message: usize,
+    /// No message from the server for this long (the list is answered every `poll`): the link is dead, redial.
+    pub dead_after: Duration,
+    /// Broadcasts watched at once.
+    pub max_broadcasts: usize,
 }
 
 /// The Launcher's Spectate page auto refresh (use_auto_refresh.ts `AUTO_REFRESH_INTERVAL_MS`).
@@ -624,7 +675,9 @@ impl Config {
             // the Launcher's broadcaster retries from 2 s, doubling (broadcast_manager.ts)
             backoff_min: Duration::from_secs(2),
             backoff_max: Duration::from_secs(300),
-            max_message: 64 << 20,
+            max_message: MAX_MESSAGE,
+            dead_after: LAUNCHER_POLL * 2 + Duration::from_secs(15),
+            max_broadcasts: MAX_BROADCASTS,
         }
     }
 }
@@ -647,12 +700,17 @@ fn request_headers(token: &str) -> String {
     format!("Sec-WebSocket-Protocol: spectate-protocol\r\napi-version: 2\r\nauthorization: Bearer {token}\r\n")
 }
 
-fn target_for(url: &str) -> Target {
-    let host = url.strip_prefix("ws://").unwrap_or("");
-    if host.starts_with("127.") {
-        Target::Loopback
-    } else {
-        Target::Real
+/// Which servers the viewer may reach: `wss://` anywhere (TLS: the bearer token is never sent in the clear), plain
+/// `ws://` only to a literal 127.x address (a local test server).
+pub fn server_target(url: &str) -> Result<Target, String> {
+    if url.starts_with("wss://") {
+        return Ok(Target::Real);
+    }
+    let Some(rest) = url.strip_prefix("ws://") else { return Err("the server must be a wss:// URL".into()) };
+    let host = rest.split(['/', ':']).next().unwrap_or("");
+    match host.parse::<std::net::Ipv4Addr>() {
+        Ok(ip) if ip.is_loopback() => Ok(Target::Loopback),
+        _ => Err(format!("plain ws:// would send the token unencrypted: only ws://127.0.0.1 (a local test server) or wss://, not {host:?}")),
     }
 }
 
@@ -669,6 +727,15 @@ fn nap(d: Duration, stop: &AtomicBool) {
 /// notice goes to `notice` (the log line and `--notify` are the caller's).
 pub fn run(cfg: &Config, stop: &AtomicBool, notice: &mut dyn FnMut(&Notice)) {
     let mut v = Viewer::new(&cfg.out_dir);
+    v.set_max_message(cfg.max_message);
+    v.set_max_broadcasts(cfg.max_broadcasts);
+    let target = match server_target(&cfg.server) {
+        Ok(t) => t,
+        Err(e) => {
+            notice(&Notice::Log(e));
+            return;
+        }
+    };
     let mut backoff = cfg.backoff_min;
     let emit = |ns: Vec<Notice>, notice: &mut dyn FnMut(&Notice)| ns.iter().for_each(|n| notice(n));
     while !stop.load(Ordering::Relaxed) {
@@ -681,7 +748,7 @@ pub fn run(cfg: &Config, stop: &AtomicBool, notice: &mut dyn FnMut(&Notice)) {
                 continue;
             }
         };
-        let ws = Ws::connect_with(&cfg.server, Duration::from_secs(10), target_for(&cfg.server), &request_headers(&token));
+        let ws = Ws::connect_with(&cfg.server, Duration::from_secs(10), target, &request_headers(&token));
         drop(token);
         let mut ws = match ws {
             Ok(w) => w,
@@ -699,6 +766,7 @@ pub fn run(cfg: &Config, stop: &AtomicBool, notice: &mut dyn FnMut(&Notice)) {
         let mut first: Vec<String> = v.on_connected();
         first.push(list_message());
         let mut last_list = Instant::now();
+        let mut last_rx = Instant::now();
         let mut why = String::new();
         for m in first {
             if let Err(e) = ws.send_text(&m) {
@@ -718,8 +786,14 @@ pub fn run(cfg: &Config, stop: &AtomicBool, notice: &mut dyn FnMut(&Notice)) {
                     break;
                 }
             }
-            match ws.recv_text() {
+            if last_rx.elapsed() >= cfg.dead_after {
+                why = format!("no message from the server for {} s", last_rx.elapsed().as_secs());
+                break;
+            }
+            // bounded: pings or a slow drip cannot keep the stop flag and the list poll from their turn
+            match ws.recv_text_within(Duration::from_millis(250)) {
                 Ok(t) => {
+                    last_rx = Instant::now();
                     let (send, ns) = v.on_text(&t, SystemTime::now());
                     emit(ns, notice);
                     for m in send {
@@ -762,9 +836,17 @@ pub fn http_post(url: &str, body: &str, timeout: Duration) -> Result<u16, String
         body.len()
     );
     s.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
-    let mut head = [0u8; 64];
-    let n = s.read(&mut head).map_err(|e| e.to_string())?;
-    let line = String::from_utf8_lossy(&head[..n]);
+    let mut head = Vec::new();
+    let mut b = [0u8; 64];
+    while !head.contains(&b'\n') && head.len() < 256 {
+        match s.read(&mut b) {
+            Ok(0) => break,
+            Ok(n) => head.extend_from_slice(&b[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    let line = String::from_utf8_lossy(&head);
     line.split_whitespace().nth(1).and_then(|c| c.parse().ok()).ok_or_else(|| "no HTTP status".into())
 }
 

@@ -357,3 +357,253 @@ fn watches_two_broadcasts_through_a_drop_and_writes_identical_files() {
     drop(g);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Regressions from the Dec 5 review (agy, slpviewer-hydrogen.md). Each failed before its fix.
+
+use melee_net::slippi_mm::{next_frame_capped, Frame, Ws};
+use melee_net::slippi_viewer::{http_post, server_target, SlpWriter, Viewer};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+fn tmp(tag: &str) -> std::path::PathBuf {
+    let d = std::env::temp_dir().join(format!("slpviewer-reg-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+const LIST_ONE: &str = r#"{"type":"list-broadcasts-resp","broadcasts":[{"id":"b1","name":"Netplay","broadcaster":{"name":"N","uid":"u"}}]}"#;
+
+fn events_msg(id: &str, cursor: Option<&str>, evs: &[String]) -> String {
+    let c = cursor.map(|c| format!(r#","cursor":"{c}""#)).unwrap_or_default();
+    format!(r#"{{"type":"events","broadcastId":"{id}"{c},"events":[{}]}}"#, evs.join(","))
+}
+
+fn ge(d: &[u8]) -> String {
+    format!(r#"{{"type":"game_event","payload":"{}"}}"#, b64(d))
+}
+
+/// Finding 1: a catch-up message over the 16 MiB general JSON cap (but under the viewer's 64 MiB) is read and its
+/// cursor kept.
+#[test]
+fn reg_a_catch_up_over_16_mib_is_read() {
+    let d = tmp("big");
+    let mut v = Viewer::new(&d);
+    v.on_text(LIST_ONE, SystemTime::now());
+    let pad = vec![0u8; 13 << 20]; // 17+ MiB of base64
+    let m = events_msg("b1", Some("c-big"), &[ge(&pad)]);
+    assert!(m.len() > 16 << 20);
+    v.on_text(&m, SystemTime::now());
+    assert_eq!(v.on_connected(), vec![r#"{"type":"watch-broadcast","broadcastId":"b1","startCursor":"c-big"}"#.to_string()]);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Finding 2: two games in one batch (one `now`, one second) get two files; the first is not truncated.
+#[test]
+fn reg_same_second_games_do_not_overwrite() {
+    let d = tmp("same");
+    let mut w = SlpWriter::new(&d);
+    let t = UNIX_EPOCH + std::time::Duration::from_secs(1_764_896_523);
+    let game = [vec![0x35, 4, 0x39, 0, 1], vec![0x39, 7]].concat();
+    let ev1 = w.write(&game, t).unwrap();
+    let ev2 = w.write(&game, t).unwrap();
+    assert_eq!(ev1.len(), 2);
+    assert_eq!(ev2.len(), 2);
+    let mut names: Vec<String> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+    names.sort();
+    assert_eq!(names, vec!["Game_20251205T010203-2.slp".to_string(), "Game_20251205T010203.slp".to_string()]);
+    for n in names {
+        let f = std::fs::read(d.join(n)).unwrap();
+        assert_eq!(&f[11..15], &(game.len() as u32).to_be_bytes());
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Finding 3: plain ws:// is loopback only (the bearer token never goes out unencrypted); wss:// is the real server.
+#[test]
+fn reg_plain_ws_is_loopback_only() {
+    use melee_net::slippi_mm::Target;
+    assert_eq!(server_target("ws://127.0.0.1:9000/x"), Ok(Target::Loopback));
+    assert_eq!(server_target("wss://example.invalid/ws"), Ok(Target::Real));
+    assert!(server_target("ws://example.invalid/ws").is_err());
+    assert!(server_target("ws://10.0.0.5:9000").is_err());
+    assert!(server_target("http://example.invalid").is_err());
+}
+
+/// A loopback WebSocket server: the handshake, then `f` owns the socket. Returns the port and a connection count.
+fn ws_server(f: impl Fn(TcpStream) + Send + Sync + 'static) -> (u16, Arc<Mutex<u32>>) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let n = Arc::new(Mutex::new(0u32));
+    let (n2, f) = (n.clone(), Arc::new(f));
+    std::thread::spawn(move || {
+        for s in l.incoming() {
+            let mut s = s.unwrap();
+            *n2.lock().unwrap() += 1;
+            let f = f.clone();
+            std::thread::spawn(move || {
+                let mut b = Vec::new();
+                let mut t = [0u8; 4096];
+                while !b.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match s.read(&mut t) {
+                        Ok(0) | Err(_) => return,
+                        Ok(k) => b.extend_from_slice(&t[..k]),
+                    }
+                }
+                s.write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: x\r\n\r\n").unwrap();
+                f(s);
+            });
+        }
+    });
+    (port, n)
+}
+
+fn token_cfg(tag: &str, port: u16) -> (Config, std::path::PathBuf) {
+    let d = tmp(tag);
+    std::fs::write(d.join("token"), TOKEN).unwrap();
+    let mut cfg = Config::new(format!("ws://127.0.0.1:{port}"), d.join("token"), d.join("out"));
+    cfg.backoff_min = Duration::from_millis(50);
+    (cfg, d)
+}
+
+/// Run the viewer until `until` holds (or `secs`), then stop it; the stop must take effect within 3 s.
+fn run_until(cfg: Config, secs: u64, until: impl Fn() -> bool) {
+    let stop = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = std::sync::mpsc::channel();
+    {
+        let stop = stop.clone();
+        std::thread::spawn(move || {
+            run(&cfg, &stop, &mut |_| {});
+            let _ = tx.send(());
+        });
+    }
+    let t0 = Instant::now();
+    while !until() && t0.elapsed() < Duration::from_secs(secs) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    stop.store(true, Ordering::Relaxed);
+    rx.recv_timeout(Duration::from_secs(3)).expect("the viewer stops within 3 s of being told to");
+}
+
+/// Finding 4a: a server that only sends pings (every 50 ms) neither keeps the viewer from stopping nor holds a
+/// dead link forever: with no message for `dead_after`, the viewer reconnects.
+#[test]
+fn reg_pings_do_not_starve_stop_or_hide_a_dead_link() {
+    let (port, conns) = ws_server(|mut s| {
+        let mut sink = [0u8; 4096];
+        s.set_read_timeout(Some(Duration::from_millis(1))).unwrap();
+        for _ in 0..400 {
+            let _ = s.read(&mut sink);
+            if s.write_all(&frame(9, true, b"p")).is_err() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    });
+    let (mut cfg, d) = token_cfg("ping", port);
+    cfg.dead_after = Duration::from_millis(600);
+    let c = conns.clone();
+    run_until(cfg, 8, move || *c.lock().unwrap() >= 2);
+    assert!(*conns.lock().unwrap() >= 2, "a silent link (pings only) is dropped and redialled");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Finding 4b: a control frame over 125 bytes (or fragmented) is a protocol error: the link is dropped, not echoed.
+#[test]
+fn reg_oversized_ping_drops_the_link() {
+    let (port, conns) = ws_server(|mut s| {
+        let _ = s.write_all(&frame(9, true, &vec![b'x'; 4096]));
+        std::thread::sleep(Duration::from_secs(5));
+    });
+    let (cfg, d) = token_cfg("bigping", port);
+    let c = conns.clone();
+    run_until(cfg, 4, move || *c.lock().unwrap() >= 2);
+    assert!(*conns.lock().unwrap() >= 2, "the link with the oversized ping was dropped");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Finding 5: a partial event left when a game ends does not eat the next game.
+#[test]
+fn reg_a_partial_event_does_not_leak_into_the_next_game() {
+    let d = tmp("leak");
+    let mut v = Viewer::new(&d);
+    v.on_text(LIST_ONE, SystemTime::now());
+    let sizes = vec![0x35, 7, 0x38, 0, 0x50, 0x39, 0, 1];
+    let mut post = vec![0u8; 0x51];
+    post[0] = 0x38;
+    let start = r#"{"type":"start_game"}"#.to_string();
+    let end = r#"{"type":"end_game"}"#.to_string();
+    // game 1: the broadcaster drops after 20 bytes of a post-frame event
+    v.on_text(&events_msg("b1", Some("1"), &[start.clone(), ge(&sizes), ge(&post[..20]), end.clone()]), SystemTime::now());
+    // game 2, whole
+    let g2 = [sizes.clone(), post.clone(), vec![0x39, 3]].concat();
+    let (_, ns) = v.on_text(&events_msg("b1", Some("2"), &[start, ge(&g2), end]), SystemTime::now());
+    let p = ns.iter().find_map(|n| if let Notice::GameEnd { path, .. } = n { Some(path.clone()) } else { None }).expect("game 2 ended");
+    let f = std::fs::read(p).unwrap();
+    assert!(f[15..15 + g2.len()] == g2[..], "game 2's events are intact");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Finding 6: an events message without a cursor (or with a number JSON cannot write back) keeps the last cursor.
+#[test]
+fn reg_a_missing_cursor_keeps_the_last_one() {
+    let d = tmp("cursor");
+    let mut v = Viewer::new(&d);
+    v.on_text(LIST_ONE, SystemTime::now());
+    v.on_text(&events_msg("b1", Some("c1"), &[]), SystemTime::now());
+    v.on_text(&events_msg("b1", None, &[]), SystemTime::now());
+    v.on_text(r#"{"type":"events","broadcastId":"b1","cursor":1e999,"events":[]}"#, SystemTime::now());
+    assert_eq!(v.on_connected(), vec![r#"{"type":"watch-broadcast","broadcastId":"b1","startCursor":"c1"}"#.to_string()]);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Finding 7: the broadcasts watched at once are capped.
+#[test]
+fn reg_open_broadcasts_are_capped() {
+    let d = tmp("cap");
+    let mut v = Viewer::new(&d);
+    v.set_max_broadcasts(3);
+    let items: Vec<String> = (0..50).map(|i| format!(r#"{{"id":"b{i}","name":"n","broadcaster":{{"name":"x","uid":"u"}}}}"#)).collect();
+    let (send, _) = v.on_text(&format!(r#"{{"type":"list-broadcasts-resp","broadcasts":[{}]}}"#, items.join(",")), SystemTime::now());
+    assert_eq!(send.len(), 3);
+    assert_eq!(v.watching(), 3);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Finding 8a: a whole text frame in the middle of a fragmented one ends the fragment; a later continuation is not
+/// glued onto it.
+#[test]
+fn reg_stale_fragments_are_dropped() {
+    let (port, _) = ws_server(|mut s| {
+        let _ = s.write_all(&[frame(1, false, b"AAA"), frame(1, true, b"{\"a\":1}"), frame(0, true, b"BBB"), frame(1, true, b"{\"b\":2}")].concat());
+        std::thread::sleep(Duration::from_secs(2));
+    });
+    let mut ws = Ws::connect(&format!("ws://127.0.0.1:{port}/"), Duration::from_secs(3)).unwrap();
+    assert_eq!(ws.recv_text().unwrap(), "{\"a\":1}");
+    assert_eq!(ws.recv_text().unwrap(), "{\"b\":2}");
+}
+
+/// Finding 8b: a frame length near u64::MAX with a cap that admits it does not overflow.
+#[test]
+fn reg_frame_length_does_not_overflow() {
+    let mut h = vec![0x81, 127];
+    h.extend_from_slice(&(u64::MAX - 3).to_be_bytes());
+    assert_eq!(next_frame_capped(&h, u64::MAX), Frame::Partial);
+}
+
+/// Finding 10: an HTTP status line split over two reads is still read.
+#[test]
+fn reg_notify_status_split_over_reads() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        let (mut s, _) = l.accept().unwrap();
+        let mut b = [0u8; 4096];
+        let _ = s.read(&mut b);
+        s.write_all(b"HTT").unwrap();
+        s.flush().unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        s.write_all(b"P/1.1 204 No Content\r\n\r\n").unwrap();
+    });
+    assert_eq!(http_post(&format!("http://127.0.0.1:{port}/ladder/internal/slp"), "{}", Duration::from_secs(3)), Ok(204));
+}

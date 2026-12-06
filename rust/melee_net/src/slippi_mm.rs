@@ -50,6 +50,15 @@ impl Json {
     /// [`melee_core::inlimits::JSON_MAX_DEPTH`] (a server's `[[[[...` would otherwise overflow the stack).
     pub fn parse(s: &str) -> Option<Json> {
         melee_core::inlimits::json_size_ok(s.len()).ok()?;
+        Self::parse_capped(s, usize::MAX)
+    }
+
+    /// [`Json::parse`] with its own size cap `max` instead of [`melee_core::inlimits::JSON_MAX_BYTES`] (a reader that
+    /// already capped the input, as the broadcast viewer's catch-up messages; the depth cap stays).
+    pub fn parse_capped(s: &str, max: usize) -> Option<Json> {
+        if s.len() > max {
+            return None;
+        }
         let b = s.as_bytes();
         let mut i = 0;
         let v = parse_value(b, &mut i, 0)?;
@@ -490,6 +499,8 @@ impl Ws {
         let s = TcpStream::connect_timeout(&addr, timeout).map_err(|e| e.to_string())?;
         s.set_nodelay(true).ok();
         s.set_read_timeout(Some(timeout)).ok();
+        s.set_write_timeout(Some(timeout)).ok();
+        let deadline = std::time::Instant::now() + timeout;
         let s = if tls { Self::tls(host, s)? } else { Stream::Plain(s) };
         let key = "R0QtbWVsZWUtc2xpcHBpMw=="; // any 16 bytes, base64
         let req = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n{extra}\r\n");
@@ -506,6 +517,10 @@ impl Ws {
             }
             if ws.buf.len() > melee_core::inlimits::WS_MAX_HANDSHAKE {
                 return Err(format!("upgrade answer over {} bytes", melee_core::inlimits::WS_MAX_HANDSHAKE));
+            }
+            // a server dripping the answer a byte at a time stops at the connect timeout, not one per read
+            if std::time::Instant::now() > deadline {
+                return Err("upgrade answer timed out".into());
             }
             ws.fill()?;
         }
@@ -603,7 +618,20 @@ impl Ws {
     /// [`melee_core::inlimits::WS_MAX_FRAME`] (or a text message over [`melee_core::inlimits::WS_MAX_MESSAGE`]) is
     /// dropped unread, with a log line: its bytes are discarded as they arrive, never buffered.
     pub fn recv_text(&mut self) -> Result<String, String> {
+        self.recv_text_until(None)
+    }
+
+    /// [`Ws::recv_text`] that gives up with [`READ_TIMED_OUT`] after `d` even while bytes or control frames keep
+    /// arriving (a caller's loop gets its turn; buffered data and a message being put together are kept).
+    pub fn recv_text_within(&mut self, d: Duration) -> Result<String, String> {
+        self.recv_text_until(Some(std::time::Instant::now() + d))
+    }
+
+    fn recv_text_until(&mut self, deadline: Option<std::time::Instant>) -> Result<String, String> {
         loop {
+            if deadline.is_some_and(|t| std::time::Instant::now() > t) {
+                return Err(READ_TIMED_OUT.into());
+            }
             if self.skip > 0 {
                 let k = (self.buf.len() as u64).min(self.skip) as usize;
                 self.buf.drain(..k);
@@ -629,6 +657,14 @@ impl Ws {
                         data.iter_mut().enumerate().for_each(|(i, b)| *b ^= m[i % 4]);
                     }
                     self.buf.drain(..header + len);
+                    // RFC 6455 5.5: control frames are whole and at most 125 bytes (a 64 MiB ping is not echoed)
+                    if op & 0x08 != 0 && (!fin || len > 125) {
+                        return Err(format!("protocol error: a {len}-byte control frame (opcode {op:#x})"));
+                    }
+                    // a new data frame while a fragmented message is open: that message is broken, drop it
+                    if (op == 1 || op == 2) && self.frag.take().is_some() {
+                        eprintln!("ws: dropped an unfinished fragmented message");
+                    }
                     // fragments: a text frame without FIN starts a message, continuations (op 0) add to it
                     let (op, data) = match (op, fin) {
                         (1, false) => {
@@ -637,7 +673,7 @@ impl Ws {
                         }
                         (0, _) => {
                             let Some(mut m) = self.frag.take() else { continue };
-                            if m.len() + data.len() > self.max_msg {
+                            if m.len().saturating_add(data.len()) > self.max_msg {
                                 eprintln!("ws: dropped a fragmented text message: over the {}-byte cap", self.max_msg);
                                 continue;
                             }
@@ -707,7 +743,8 @@ pub fn next_frame_capped(buf: &[u8], cap: u64) -> Frame {
         return if buf.len() >= p { Frame::Oversize { header: p, len } } else { Frame::Partial };
     }
     let len = len as usize;
-    if buf.len() < p + len {
+    let Some(end) = p.checked_add(len) else { return Frame::Partial };
+    if buf.len() < end {
         return Frame::Partial;
     }
     let mask = masked.then(|| buf[p - 4..p].try_into().unwrap());

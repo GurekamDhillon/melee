@@ -273,6 +273,10 @@ pub fn viewer_cmd(args: &[String]) -> std::process::ExitCode {
         eprintln!("slippi-viewer: no server: --server URL or SLIPPI_WS_SERVER (Slippi's broadcast WebSocket)\n{USAGE}");
         return std::process::ExitCode::from(2);
     };
+    if let Err(e) = sv::server_target(&server) {
+        eprintln!("slippi-viewer: {e}");
+        return std::process::ExitCode::from(2);
+    }
     if let Err(e) = sv::read_token(std::path::Path::new(&token)) {
         eprintln!("slippi-viewer: {e}");
         return std::process::ExitCode::from(2);
@@ -281,6 +285,7 @@ pub fn viewer_cmd(args: &[String]) -> std::process::ExitCode {
     // never faster than the Launcher's auto refresh
     if let Some(s) = get("--poll-secs").and_then(|s| s.parse::<u64>().ok()) {
         cfg.poll = Duration::from_secs(s).max(sv::LAUNCHER_POLL);
+        cfg.dead_after = cfg.poll * 2 + Duration::from_secs(15);
     }
     // --notify: a thread posts the notices, so a slow listener never holds up the stream
     let notify = get("--notify").map(|url| {

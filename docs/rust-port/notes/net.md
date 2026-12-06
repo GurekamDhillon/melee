@@ -645,8 +645,11 @@ melee slippi-viewer --token-file PATH --out-dir DIR [--server wss://...] [--noti
 ```
 - `--server` (or `SLIPPI_WS_SERVER`): Slippi's broadcast WebSocket. It is a build-time secret of the Launcher (its public
   source only has `SLIPPI_WS_SERVER=example`), so the owner supplies it; `wss://` needs a `real-net` build (owner builds).
+  Plain `ws://` is refused except to a literal 127.x address (a local test server): the bearer token never goes out
+  unencrypted.
 - `--token-file`: the viewer account's Firebase ID token, one line. Re-read on every (re)connect; never logged.
-- `--out-dir`: one folder per broadcast (`DIR/<broadcastId>/`), a `Game_yyyyMMddTHHmmss.slp` per game (UTC). The Launcher
+- `--out-dir`: one folder per broadcast (`DIR/<broadcastId>/`), a `Game_yyyyMMddTHHmmss.slp` per game (UTC; a second
+  game in the same second, as in one catch-up batch, gets `-2`, `-3`: a file is never overwritten). The Launcher
   writes every broadcast into one Spectate folder; two broadcasts of one game start in the same second and collide there
   (docs/ladder.md in the ladder repo), so this keeps them apart.
 - `--poll-secs`: the list interval, never under 30 s (the Launcher's auto refresh).
@@ -675,12 +678,20 @@ remote-control clients do the same); a broadcast missing from two lists in a row
 file ended). On any disconnect: reconnect after 2 s, doubling to 5 min (the broadcaster's own retry,
 broadcast_manager.ts:18, :162-172), reset after a link that held 60 s; the Launcher reconnects at once with a fresh
 token after an abnormal close (1006, "auth token expired", spectate_manager.ts:139-144) and drops everything after a
-normal one, but the viewer always resumes, so a server restart loses no game. Messages up to 64 MiB are kept and
-fragmented messages are joined (slippi_mm `Ws` gained both: a catch-up `events` answer carries a whole game).
+normal one, but the viewer always resumes, so a server restart loses no game. An `events` message without a usable
+cursor keeps the last one. A `start_game` / `end_game` forgets a partial event and the size table, so a broadcaster
+that dropped mid-event cannot eat the next game. Messages up to 64 MiB are read and parsed (`Json::parse_capped`) and
+fragmented messages are joined (slippi_mm `Ws` gained both: a catch-up `events` answer carries a whole game). A dead
+link is noticed: no message for `2 x poll + 15 s` (the list is answered every poll; pings do not count) redials. Each
+read waits at most 250 ms, so pings or a slow drip never hold up the stop flag or the poll; control frames over 125
+bytes or fragmented are a protocol error (no echo of a huge ping); the handshake has one deadline (10 s). At most 512
+broadcasts are watched at once.
 
 **Tests**: melee_net/tests/slippi_viewer.rs, a fake broadcast server on loopback: two broadcasts at once, 3000-frame
 synthetic recording, fragmented messages with a ping between pieces, a 2 MB catch-up message, the connection dropped
-mid-game with no close frame. Asserts one socket at a time, the three headers, resume with `startCursor`, and each
+mid-game with no close frame; and the review's regressions (`reg_*`: a 17 MiB catch-up, two games in one second,
+`ws://` off loopback, a ping-only server, a 4 KB ping, a partial event across games, a missing cursor, the broadcast
+cap, stale fragments, a frame-length overflow, a split HTTP status line). Asserts one socket at a time, the three headers, resume with `startCursor`, and each
 file byte-identical to the source events with slippi-js's header and metadata; the token is in no notice. Unit tests
 in slippi_viewer.rs (writer, names, ISO time, the two-miss close).
 
@@ -699,7 +710,7 @@ Wants=network-online.target
 [Service]
 User=ladder
 Environment=SLIPPI_WS_SERVER=wss://<from the owner>
-ExecStart=/opt/melee/melee slippi-viewer --token-file /etc/ladder/slippi-token --out-dir /var/lib/ladder/spectate --notify http://127.0.0.1:8080/ladder/internal/slp
+ExecStart=/opt/melee/melee slippi-viewer --token-file /etc/ladder/slippi-token --out-dir /var/lib/ladder/spectate --notify http://127.0.0.1:8791/ladder/internal/slp
 Restart=always
 RestartSec=5
 NoNewPrivileges=yes
@@ -714,7 +725,10 @@ WantedBy=multi-user.target
 `journalctl -u slippi-viewer`. A stop (SIGTERM) leaves the game in progress as Slippi leaves a live file (raw length
 0, no metadata): readers that take a live Dolphin file read it.
 
-**What the ladder server changes** (melee-autobracket `crates/ladder_viewer`, not changed here): instead of a client
+**What the ladder server changes** (melee-autobracket `crates/ladder_viewer`; done there in e60a7ee,
+`[ladder.viewer] source = "slippi-viewer"`, a separate loopback listener `notify_listen`, default `127.0.0.1:8791`,
+path `/ladder/internal/slp`; `--notify` must be `http://<notify_listen>/ladder/internal/slp` and `--out-dir` the
+ladder's `out_dir`): instead of a client
 of the Launcher's Spectate Remote Control (`ws://127.0.0.1:49809`, `list-broadcasts-request` /
 `spectate-broadcast-request` / `new-file-event` / `game-end-event`), it takes `--notify` POSTs (JSON, one per event,
 `Content-Type: application/json`):
@@ -727,4 +741,4 @@ of the Launcher's Spectate Remote Control (`ws://127.0.0.1:49809`, `list-broadca
 now in every event, so the ladder maps a file to a player without a list call. Watching is automatic (every
 broadcast sent to the viewer), so `WatchPolicy` / `one_per_set` and `max_watching` become filters on which files to
 ingest. Without `--notify`, scanning `--out-dir/*/Game_*.slp` (a finished file has a non-zero raw length at offset
-11) is enough. Its config section changes from `[ladder.viewer] url` to the out dir and the notify listen address.
+11) is enough.

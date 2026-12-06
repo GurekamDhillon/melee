@@ -32,6 +32,7 @@ pub mod sim;
 pub mod slippi;
 pub mod slippi_mm;
 pub mod slippi_spectate;
+pub mod slippi_viewer;
 pub mod time_sync;
 pub mod transport;
 pub mod validate;

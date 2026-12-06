@@ -572,6 +572,11 @@ impl GxShim {
         }
         self.suppress_draws = on;
     }
+    /// A frame that is never shown (a quiet rollback resimulation): its GX FIFO is dropped instead of decoded into
+    /// draws that would be thrown away (`Gx::discard`). Render-only: the decoder's output is never read by the game.
+    pub fn set_discard_frame(&mut self, on: bool) {
+        self.gx.discard = on;
+    }
     fwd!(clear_vtx_desc => clear_vtx_desc());
     fwd!(invalidate_vtx_cache => invalidate_vtx_cache());
     fwd!(enable_tex_offsets => enable_tex_offsets(coord: u32, line: bool, point: bool));
@@ -953,6 +958,30 @@ mod tests {
         s.set_suppress_draws(false);
         s.call_display_list(&[0u8; 32]);
         assert_eq!(s.stats.dlists, 1);
+    }
+
+    #[test]
+    fn discarded_frame_is_not_decoded() {
+        let quad = |s: &mut GxShim| {
+            s.set_num_tex_gens(0);
+            s.set_tev_order(GX_TEVSTAGE0, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, GX_COLOR0A0);
+            s.set_vtx_desc(GX_VA_POS, GX_DIRECT);
+            s.set_vtx_attr_fmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+            s.begin(GX_QUADS, GX_VTXFMT0, 4);
+            for _ in 0..4 {
+                s.gx.position3f32(0.0, 0.0, 0.0);
+            }
+            s.end();
+            s.copy_disp(true);
+            s.take_frame().expect("frame").len()
+        };
+        let mut s = GxShim::new();
+        s.set_discard_frame(true);
+        assert_eq!(quad(&mut s), 0, "a discarded frame decodes no draws");
+        assert!(s.gx.pending().is_empty());
+        s.set_discard_frame(false);
+        assert_eq!(quad(&mut s), 1, "the next shown frame decodes as before");
+        assert_eq!(s.stats.copies, 2);
     }
 
     #[test]

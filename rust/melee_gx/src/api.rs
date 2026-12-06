@@ -283,6 +283,9 @@ pub struct Gx {
     in_begin: bool,
     begin_auto: bool,
     begin_size_offset: usize,
+    /// A frame no one will see (a quiet rollback resimulation, [`crate::shim::GxShim::set_discard_frame`]): the FIFO
+    /// is dropped at each drain instead of decoded. Decoding is render-only, so nothing the game reads changes.
+    pub discard: bool,
 }
 
 impl Default for Gx {
@@ -311,6 +314,7 @@ impl Gx {
             in_begin: false,
             begin_auto: false,
             begin_size_offset: 0,
+            discard: false,
         };
         gx.init();
         gx.drain();
@@ -539,6 +543,11 @@ impl Gx {
     pub fn drain(&mut self) {
         #[cfg(feature = "corev1")]
         if crate::corev1::drain(&self.fifo, &self.res) {
+            self.res.clear();
+            self.fifo.clear();
+            return;
+        }
+        if self.discard {
             self.res.clear();
             self.fifo.clear();
             return;

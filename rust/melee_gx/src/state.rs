@@ -612,6 +612,11 @@ pub struct GxState {
     /// Render-only draw class (silhouette mode, [`crate::render::Silhouette`]): 0 the world, 1..=6 a fighter of that
     /// port. Only ever set when the mode is on (the DRAW_CLASS subcommand is not encoded otherwise).
     pub draw_class: u32,
+    /// A frame no one will see (a quiet rollback resimulation, `Gx::discard`): its FIFO is decoded for state only.
+    /// Every register, matrix, texture / TLUT / array load and viewport lands in this state as on a shown frame (the
+    /// next shown frame starts from it, and the producer's dedupes - the shadow registers, HSD's state caches, the
+    /// indirect guard - assume it did), but no draw or EFB-copy marker is built.
+    pub state_only: bool,
 }
 
 impl Default for GxState {
@@ -706,6 +711,7 @@ impl Default for GxState {
             palette: None,
             warnings: Vec::new(),
             spares: Spares::default(),
+            state_only: false,
         }
     }
 }
@@ -871,6 +877,10 @@ impl GxState {
             r.take(have);
             return;
         }
+        if self.state_only {
+            r.take(total);
+            return;
+        }
         let mut verts = self.spares.bytes(total);
         verts.extend_from_slice(r.take(total));
         if let Some(d) = crate::draw::build_draw(self, prim, fmt, vtx_count, verts, indices) {
@@ -974,7 +984,8 @@ impl GxState {
                 };
                 // The marker borrows the last draw's config (it has no pipeline of its own); a copy before any draw
                 // was ever made copies an EFB nothing has drawn to and is dropped.
-                if let Some((cfg, _)) = self.last_config.clone() {
+                // (none for a state-only frame)
+                if let Some((cfg, _)) = self.last_config.clone().filter(|_| !self.state_only) {
                     self.draws.push(crate::draw::DrawCmd::copy_marker(cfg, c));
                 }
             }
@@ -1004,8 +1015,12 @@ impl GxState {
                 let index_count = r.u32() as usize;
                 let fmt = (cmd & GX_VAT_MASK) as u32;
                 // Index data is host-endian (little-endian here).
-                let idx: Vec<u16> =
-                    r.take(index_count * 2).chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+                let raw = r.take(index_count * 2);
+                let idx: Vec<u16> = if self.state_only {
+                    Vec::new() // draw_prim only skips the vertices
+                } else {
+                    raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
+                };
                 if index_count != 0 {
                     self.draw_prim(GX_TRIANGLES, fmt, vtx_count, r, Some(idx));
                 } else {
@@ -1849,6 +1864,19 @@ impl GxState {
         }
     }
 
+    /// The end of a frame no one sees (`state_only`): what lives only for a frame is reset as by [`Self::take_draws`],
+    /// but no draw list changes hands and the draw-list size hint does not decay.
+    pub fn end_unshown_frame(&mut self) {
+        self.draws.clear();
+        self.reset_frame_scoped();
+    }
+    fn reset_frame_scoped(&mut self) {
+        self.palette = None; // a palette never outlives the frame
+        self.pose_tags = [0; 10];
+        self.pose_cam = 0;
+        self.draw_class = 0;
+    }
+
     /// Take the draws decoded so far.
     pub fn take_draws(&mut self) -> Vec<crate::draw::DrawCmd> {
         // the next frame starts with this one's capacity (a growing Vec of these big records re-copied every draw
@@ -1859,10 +1887,7 @@ impl GxState {
         // (an eighth of headroom: consecutive shown frames differ by a few draws, and one over the capacity doubles it)
         self.draws_hint = self.draws.len().max(self.draws_hint - self.draws_hint / 256);
         let cap = self.draws_hint + self.draws_hint / 8;
-        self.palette = None; // a palette never outlives the frame
-        self.pose_tags = [0; 10];
-        self.pose_cam = 0;
-        self.draw_class = 0;
+        self.reset_frame_scoped();
         let next = match self.spares.list.take() {
             Some(l) if l.capacity() >= cap => l,
             _ => Vec::with_capacity(cap),

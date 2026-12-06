@@ -239,8 +239,10 @@ pub struct AsyncFrame {
 }
 
 enum Job {
-    /// FIFO bytes and the handle table they refer to.
-    Process(Vec<u8>, Resources),
+    /// FIFO bytes and the handle table they refer to; true: a discarded frame's, decoded for state only.
+    Process(Vec<u8>, Resources, bool),
+    /// GXCopyDisp of a discarded frame: no frame is handed over (`GxState::end_unshown_frame`).
+    EndUnshown,
     /// A frame nobody shows (a rollback's resimulated one): its Vecs become the decoder's spares, the rest is freed here.
     Recycle(Vec<crate::draw::DrawCmd>),
     /// GXCopyDisp: hand the draws decoded so far over as a frame.
@@ -283,6 +285,10 @@ pub struct Gx {
     in_begin: bool,
     begin_auto: bool,
     begin_size_offset: usize,
+    /// A frame no one will see (a quiet rollback resimulation, [`crate::shim::GxShim::set_discard_frame`]): the FIFO
+    /// is decoded for state only at each drain (no draws, no copy markers) and GXCopyDisp hands over no frame.
+    /// Decoding is render-only, so nothing the game reads changes.
+    pub discard: bool,
 }
 
 impl Default for Gx {
@@ -311,6 +317,7 @@ impl Gx {
             in_begin: false,
             begin_auto: false,
             begin_size_offset: 0,
+            discard: false,
         };
         gx.init();
         gx.drain();
@@ -397,14 +404,16 @@ impl Gx {
                 while let Ok(job) = jobs.recv() {
                     gate();
                     let go = match job {
-                        Job::Process(mut buf, res) => {
+                        Job::Process(mut buf, res, state_only) => {
                             // spare Vecs of retired frames for this job's draws (one lock per pool, when low)
                             if st.spares.bytes.len() < SPARE_LOW || st.spares.idx.len() < SPARE_LOW / 2 {
                                 if let Some(f) = pipes.lock().unwrap().as_ref() {
                                     f.recycle.take_spares(&mut st.spares.bytes, SPARE_TOP, &mut st.spares.idx, SPARE_TOP / 2);
                                 }
                             }
+                            st.state_only = state_only;
                             st.process(&buf, &res);
+                            st.state_only = false;
                             drop(res);
                             buf.clear();
                             let _ = ptx.send(buf);
@@ -412,6 +421,11 @@ impl Gx {
                         }
                         Job::Recycle(f) => {
                             st.spares.harvest(f);
+                            true
+                        }
+                        Job::EndUnshown => {
+                            st.warnings.clear();
+                            st.end_unshown_frame();
                             true
                         }
                         Job::End(pose) => {
@@ -470,6 +484,12 @@ impl Gx {
     /// Async mode: close the current frame (see [`Gx::enable_async`]).
     pub fn end_frame(&mut self) {
         if let Some(w) = &mut self.worker {
+            if self.discard {
+                // no frame comes of a discarded one (an empty frame here could be the newest the present takes)
+                self.frame_pose = None;
+                let _ = w.tx.send(Job::EndUnshown);
+                return;
+            }
             let _ = w.tx.send(Job::End(self.frame_pose.take()));
             w.sent += 1;
         }
@@ -547,11 +567,15 @@ impl Gx {
             let next = w.pool.try_recv().unwrap_or_else(|_| Vec::with_capacity(1 << 16));
             let buf = std::mem::replace(&mut self.fifo, next);
             let res = std::mem::take(&mut self.res);
-            let _ = w.tx.send(Job::Process(buf, res));
+            let _ = w.tx.send(Job::Process(buf, res, self.discard));
             return;
         }
         let buf = std::mem::take(&mut self.fifo);
+        // a discarded frame's FIFO is decoded for its state only (`GxState::state_only`): dropping it left the decoder
+        // behind the producer's shadow registers and HSD's state caches, which went on deduping against it
+        self.state.state_only = self.discard;
         self.state.process(&buf, &self.res);
+        self.state.state_only = false;
         self.res.clear();
         self.fifo = buf;
         self.fifo.clear();

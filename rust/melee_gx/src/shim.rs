@@ -485,6 +485,14 @@ impl GxShim {
         self.gx.draw_done();
         #[cfg(feature = "corev1")]
         crate::corev1::frame_end(_clear);
+        if self.gx.discard {
+            // a discarded frame (state-only decode) hands over no frame and leaves the draw-list size hint alone
+            self.gx.state.warnings.clear();
+            self.gx.state.end_unshown_frame();
+            self.gx.frame_pose = None;
+            self.stats.copies = self.stats.copies.wrapping_add(1);
+            return;
+        }
         let draws = self.gx.state.take_draws();
         if std::env::var_os("MELEE_GX_WARN").is_some() { for w in &self.gx.state.warnings { eprintln!("gx warn: {w}"); } }
         self.gx.state.warnings.clear();
@@ -571,6 +579,12 @@ impl GxShim {
             crate::corev1::set_quiet(on);
         }
         self.suppress_draws = on;
+    }
+    /// A frame that is never shown (a quiet rollback resimulation): its GX FIFO is decoded for state only, never into
+    /// draws that would be thrown away, and its GXCopyDisp hands over no frame (`Gx::discard`). Render-only: the
+    /// decoder's output is never read by the game.
+    pub fn set_discard_frame(&mut self, on: bool) {
+        self.gx.discard = on;
     }
     fwd!(clear_vtx_desc => clear_vtx_desc());
     fwd!(invalidate_vtx_cache => invalidate_vtx_cache());
@@ -953,6 +967,56 @@ mod tests {
         s.set_suppress_draws(false);
         s.call_display_list(&[0u8; 32]);
         assert_eq!(s.stats.dlists, 1);
+    }
+
+    #[test]
+    fn discarded_frame_is_not_decoded() {
+        let quad = |s: &mut GxShim| {
+            s.set_num_tex_gens(0);
+            s.set_tev_order(GX_TEVSTAGE0, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, GX_COLOR0A0);
+            s.set_vtx_desc(GX_VA_POS, GX_DIRECT);
+            s.set_vtx_attr_fmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+            s.begin(GX_QUADS, GX_VTXFMT0, 4);
+            for _ in 0..4 {
+                s.gx.position3f32(0.0, 0.0, 0.0);
+            }
+            s.end();
+            s.copy_disp(true);
+            s.take_frame().map(|f| f.len())
+        };
+        let mut s = GxShim::new();
+        s.set_discard_frame(true);
+        assert_eq!(quad(&mut s), None, "a discarded frame builds no draws and hands over no frame");
+        assert!(s.gx.pending().is_empty());
+        s.set_discard_frame(false);
+        assert_eq!(quad(&mut s), Some(1), "the next shown frame decodes as before");
+        assert_eq!(s.stats.copies, 2);
+    }
+
+    /// rv23 H1/H2: state written in a discarded frame reaches the decoder. The producer's shadow registers dedupe
+    /// (GXSetPixelFmt writes BP 0x43 only on a change) and HSD's state caches skip repeats, so a shown frame after a
+    /// rollback does not write that state again: a dropped FIFO left the decoder on the old values.
+    #[test]
+    fn discarded_frame_state_reaches_the_decoder() {
+        let mut s = GxShim::new();
+        s.set_pixel_fmt(GX_PF_RGB8_Z24, GX_ZC_LINEAR);
+        s.set_blend_mode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_CLEAR);
+        s.copy_disp(true);
+        let _ = s.take_frame();
+        assert_eq!(s.gx.state.pixel_fmt, GX_PF_RGB8_Z24);
+        s.set_discard_frame(true);
+        s.set_pixel_fmt(GX_PF_RGBA6_Z24, GX_ZC_LINEAR);
+        s.set_blend_mode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
+        s.copy_disp(true);
+        assert!(s.take_frame().is_none());
+        s.set_discard_frame(false);
+        // the shown frame repeats the format: the shadow dedupes it, nothing is written
+        s.set_pixel_fmt(GX_PF_RGBA6_Z24, GX_ZC_LINEAR);
+        assert!(s.gx.pending().is_empty(), "GXSetPixelFmt with an unchanged format writes nothing");
+        s.copy_disp(true);
+        let _ = s.take_frame();
+        assert_eq!(s.gx.state.pixel_fmt, GX_PF_RGBA6_Z24, "the discarded frame's pixel format reached GxState");
+        assert_eq!(s.gx.state.blend_mode, GX_BM_BLEND, "the discarded frame's blend mode reached GxState");
     }
 
     #[test]

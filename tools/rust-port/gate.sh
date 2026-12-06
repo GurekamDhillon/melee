@@ -114,6 +114,11 @@ fi
 if [ "$engine" = tu ] && [ -z "$only" ] && [ "${OWN_SLP:-1}" != 0 ]; then
   if EXE="$exe" bash tools/rust-port/slippi/own_slp_check.sh "$tmp/own-slp" >"$tmp/own-slp.log" 2>&1; then echo "ok   own-slp: 6 loopback matches record and play back exactly"; else echo "FAIL own-slp (see $tmp/own-slp.log)"; grep -E 'FAIL|^  ' "$tmp/own-slp.log" | head -20; fail=1; fi
 fi
+# own offline replays play back exactly (tools/rust-port/slippi/own_offline_slp_check.sh): hidden CPU matches on Dream
+# Land (Whispy) recorded by `play --headless --slp`, checked by slpcheck and by the play / golden / clip seed path
+if [ "$engine" = tu ] && [ -z "$only" ] && [ "${OWN_SLP:-1}" != 0 ]; then
+  if EXE="$exe" bash tools/rust-port/slippi/own_offline_slp_check.sh "$tmp/own-offline-slp" >"$tmp/own-offline-slp.log" 2>&1; then echo "ok   own-offline-slp: Dream Land CPU recordings play back exactly ($(grep -c '^ok ' "$tmp/own-offline-slp.log") checks)"; else echo "FAIL own-offline-slp (see $tmp/own-offline-slp.log)"; grep -E 'FAIL' "$tmp/own-offline-slp.log" | head -10; fail=1; fi
+fi
 # engine audio: the game's own sound calls mix to exactly the C build's capture (melee/tests/audio_match.rs pins the same hash)
 if [ "$engine" = tu ] && [ -z "$only" ]; then
   "$exe" golden --iso "$GW_ISO_VANILLA" --scenario pad_falcon_fox_fd --frames 1800 --audio --audio-preroll 29 --audio-wav "$tmp/a.wav" --out "$tmp/a.csv" >"$tmp/audio.log" 2>&1

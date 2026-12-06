@@ -481,6 +481,25 @@ impl Player {
         arrived
     }
 
+    /// The seed a playback (`play --replay`, `golden --slp`, `clip`) forces at the start of this frame, or 0:
+    /// [`Self::resync_seed`], except on the first frame of an offline replay that carries a Frame Start event.
+    ///
+    /// There `resync_seed` (gw_Replay_ResyncSeed, kept as the C wrote it: the player oracle pins it) answers the Game
+    /// Start seed. That is the seed before the stage load, not the one the frame starts from: the stage load draws
+    /// 5-8 times after it (console recordings and ours alike), and the engine's boot from the Game Start seed already
+    /// made those draws. Forcing it wound the RNG back, and whatever drew on frame -123 drew different values. Dream
+    /// Land's Whispy draws its first wait there (grOldPupupu_802113E0, state 0), so his timers ran off the recording's
+    /// and our own CPU games on Dream Land desynced (syn04 at frame 605, syn09 at 758). The Frame Start seed is the
+    /// recorded frame-start state itself (slpcheck, which forces nothing on an offline replay, reaches it unforced).
+    pub fn playback_seed(&self) -> u32 {
+        if self.active && !self.live && self.env.slippi_local_port < 0 && self.frame == FIRST_FRAME && !self.r.online {
+            if self.r.fs_has.first() == Some(&true) && self.r.fs_seed[0] != 0 {
+                return self.r.fs_seed[0];
+            }
+        }
+        self.resync_seed()
+    }
+
     /// `gw_Replay_ResyncSeed`: the seed to force at the start of this frame, or 0.
     pub fn resync_seed(&self) -> u32 {
         if self.live || self.env.slippi_local_port >= 0 {

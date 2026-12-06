@@ -113,6 +113,14 @@ fi
 if [ "$engine" = tu ] && [ -z "$only" ]; then
   if "$exe" gx-ticket-check >"$tmp/gxticket.log" 2>&1; then echo "ok   gx tickets: $(grep -c '^ok ' "$tmp/gxticket.log") checks"; else echo "FAIL gx ticket check (see $tmp/gxticket.log)"; grep FAIL "$tmp/gxticket.log" | head -3; fail=1; fi
 fi
+# the rollback GX mode (melee gx-mode, play_net::rollback_gx_mode): this exe (its host mask known) decodes on the thread; a
+# copy without its mask (Linux: stripped, no .snapmask; Windows: no .pdb / .snapmask beside it) keeps the decode in the tick
+if [ "$engine" = tu ] && [ -z "$only" ]; then
+  gm1=$(env -u MELEE_GX_SYNC "$exe" gx-mode 2>&1 | grep '^gx-mode:'); nm="$tmp/nomask/$(basename "$exe")"; mkdir -p "$tmp/nomask"; cp "$exe" "$nm"
+  case "$(uname -s)" in Linux) strip --strip-all "$nm" 2>/dev/null ;; esac
+  gm2=$(env -u MELEE_GX_SYNC "$nm" gx-mode 2>&1 | grep '^gx-mode:'); rm -rf "$tmp/nomask"
+  case "$gm1|$gm2" in "gx-mode: thread"*"|gx-mode: tick (host mask: none)") echo "ok   rollback GX mode: $gm1; without its mask: $gm2";; *) echo "FAIL rollback GX mode: '$gm1' / without its mask '$gm2'"; fail=1;; esac
+fi
 # scripted netplay plays the same game whatever the timing and the GX decode path (tools/rust-port/netplay/np_det_check.sh,
 # rv25): a headless pair and a hidden-window pair (async GX, presented by ticket) on the same scripts and seed
 if [ "$engine" = tu ] && [ -z "$only" ] && [ "${NP_DET:-1}" != 0 ]; then

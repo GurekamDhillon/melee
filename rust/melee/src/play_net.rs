@@ -45,28 +45,48 @@ pub fn log_line(msg: &str) {
 pub const SCENE_VS: u8 = 2;
 
 /// Allocator / renderer modes a run that snapshots the engine needs (and a replay of such a run repeats).
-pub fn prepare_rollback_run() {
+pub fn prepare_rollback_run(headless: bool) {
     melee_engine::arena::set_trim(false);
-    // GX decode runs on its thread in rollback runs (MELEE_GX_SYNC=1 keeps it in the tick). The Nov 27 online flicker of
-    // the first try (05170ab54) came from taking "the newest frame the thread finished": in a rollback tick that can be
-    // a resimulated frame or an older tick's. Now every drawn frame has a ticket and the present takes exactly its
-    // tick's shown frame (`ModesGame::take_tick_frame`, the ticket check); a quiet resimulation is decoded on the thread
-    // in order for its state only and closes no frame (`Gx::discard`). The thread's jobs wait out every snapshot save
-    // and load (`arena::bg_job_begin`), and a load leaves its host-only statics alone (snapmask).
-    // Without the statics' host mask (a Windows exe with neither its .pdb nor its .snapmask sidecar) a load would rewrite
-    // the decode thread's flags too: the decode stays in the tick then (rv25 M5).
-    let mask = melee_engine::snapmask::available();
-    if std::env::var("MELEE_GX_SYNC").is_ok_and(|v| v == "1") || (!mask && std::env::var("MELEE_GX_SYNC").map_or(true, |v| v != "0")) {
-        if !mask {
-            log("rollback run: no host mask for the statics (no .pdb or .snapmask next to the exe): GX decode stays in the tick");
-        }
-        std::env::set_var("MELEE_GX_SYNC", "1");
-    } else {
-        std::env::remove_var("MELEE_GX_SYNC");
-    }
+    rollback_gx_mode(headless);
     // the sound is game state (a static, its buffers in the arena) a load restores: the mix stays on the game thread
     // (the mixer thread would hold the sound's lock while a snapshot copies it)
     std::env::set_var("MELEE_AUDIO_GAME_THREAD", "1");
+}
+
+/// The GX decode mode of a run that takes rollback snapshots, decided once here for every such path (the play flow's
+/// netplay, Slippi, synctest, Lab, hosted states, seekable replays and in-process online loop through
+/// [`prepare_rollback_run`]; `melee synctest`), with one log line: the statics' host mask source, the exe's file name and
+/// the mode. Sets MELEE_GX_SYNC to what the decode setup reads (`1`: in the tick; unset: on the thread).
+///
+/// On the thread (async): every drawn frame has a ticket and the present takes exactly its tick's shown frame
+/// (`ModesGame::take_tick_frame`); a quiet resimulation is decoded on the thread in order for its state only and closes no
+/// frame (`Gx::discard`); the thread's jobs wait out every snapshot save and load (`arena::bg_job_begin`), and a load
+/// leaves the host-only statics alone. Without that mask (a Windows exe with neither its .pdb nor its .snapmask, a
+/// stripped Linux exe without a sidecar) a load would rewrite the thread's flags and std's locks: in the tick (rv25 M5).
+/// Returns true for the thread.
+pub fn rollback_gx_mode(headless: bool) -> bool {
+    let src = melee_engine::snapmask::source();
+    let env = std::env::var("MELEE_GX_SYNC").ok();
+    let thread = melee_gx::api::rollback_async_decode(env.as_deref(), src != melee_engine::snapmask::MaskSource::None, headless);
+    if thread {
+        std::env::remove_var("MELEE_GX_SYNC");
+    } else {
+        std::env::set_var("MELEE_GX_SYNC", "1");
+    }
+    let exe = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_else(|| "?".into());
+    let why = match (headless, env.as_deref(), src) {
+        (true, _, _) => "headless",
+        (_, Some("1"), _) => "MELEE_GX_SYNC=1",
+        (_, Some("0"), _) => "MELEE_GX_SYNC=0",
+        (_, _, melee_engine::snapmask::MaskSource::None) => "no host mask: a load would rewrite the decode thread's statics",
+        _ => "host mask present",
+    };
+    log(&format!(
+        "rollback run: statics host mask from {} ({exe}); GX decode {} ({why})",
+        src.name(),
+        if thread { "on its thread, presented by ticket" } else { "in the tick" }
+    ));
+    thread
 }
 
 // ------------------------------------------------------------------------------------------------ frames

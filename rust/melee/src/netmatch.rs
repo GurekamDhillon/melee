@@ -345,6 +345,8 @@ pub mod engine_game {
         });
         // MELEE_PROFILE=1: the frame profiler's game-side points run here too (the bit-identity check of the profiler)
         crate::profile::start(&crate::display::current(), args);
+        // a run that snapshots: its GX mode is decided and logged as for the play flow's (headless: in the tick)
+        crate::play_net::rollback_gx_mode(true);
         let scenario = arg("--scenario").unwrap_or_else(|| "pad_falcon_fox_fd".into());
         let golden = match arg("--golden").map(|p| super::golden_hashes(&p)).transpose() {
             Ok(g) => g,

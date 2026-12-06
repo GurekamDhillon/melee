@@ -243,6 +243,19 @@ pub struct AsyncFrame {
     pub tag: u64,
 }
 
+/// The GX decode mode of a run that takes rollback snapshots: true = on the decode thread (presented by ticket), false =
+/// in the tick. `gx_sync` is MELEE_GX_SYNC (`1` forces the tick, `0` forces the thread), `mask`: the statics' host-only
+/// mask is known (without it a load rewrites the thread's flags and std's locks), `headless`: no presenter (headless runs
+/// never decode on a thread).
+pub fn rollback_async_decode(gx_sync: Option<&str>, mask: bool, headless: bool) -> bool {
+    match gx_sync {
+        _ if headless => false,
+        Some("1") => false,
+        Some("0") => true,
+        _ => mask,
+    }
+}
+
 /// The frame a rollback step leaves for its present (`want`, as (ticket, tag)), given the newest ticket before and
 /// after the step: a frame closed by the step replaces it; a step that closed none (a quiet frame, the match-end tick)
 /// leaves it as it was (a ticket already handed out is never taken back).

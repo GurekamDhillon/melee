@@ -113,6 +113,24 @@ pub fn run() -> Result<Vec<String>, String> {
         return Err(format!("the plain take after ticket takes: {} draws, ticket {} (expected 2, {d}), or a frame left behind", f.len(), s.gx.taken_ticket));
     }
     out.push("ok   the plain take drains the frames held for ticket takes and hands out the newest".into());
+    // the rollback GX mode's decision table (MELEE_GX_SYNC, the statics' host mask, headless)
+    use crate::api::rollback_async_decode as mode;
+    let table = [
+        (None, true, false, true),
+        (None, false, false, false),
+        (Some("1"), true, false, false),
+        (Some("0"), false, false, true),
+        (Some("0"), true, true, false),
+        (None, true, true, false),
+        (Some("x"), true, false, true),
+        (Some("x"), false, false, false),
+    ];
+    for (env, mask, headless, want) in table {
+        if mode(env, mask, headless) != want {
+            return Err(format!("rollback GX mode: MELEE_GX_SYNC {env:?}, mask {mask}, headless {headless}: thread {} (expected {want})", !want));
+        }
+    }
+    out.push(format!("ok   rollback GX mode: {} decision table rows", table.len()));
     Ok(out)
 }
 
@@ -121,7 +139,7 @@ mod tests {
     #[test]
     fn async_tickets_hand_out_exactly_the_shown_frame() {
         match super::run() {
-            Ok(lines) => assert_eq!(lines.len(), 6),
+            Ok(lines) => assert_eq!(lines.len(), 7),
             Err(e) => panic!("{e}"),
         }
     }

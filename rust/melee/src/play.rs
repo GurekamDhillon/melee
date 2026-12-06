@@ -1826,7 +1826,7 @@ pub fn play(args: &[String]) -> ExitCode {
         }
         let rollback_mode = net.is_some() || sync_k.is_some() || seekable || feed.as_ref().map_or(false, |f| f.r.flags & 1 != 0) || lab_mod || hosted || online_inproc;
         if rollback_mode {
-            crate::play_net::prepare_rollback_run();
+            crate::play_net::prepare_rollback_run(has("--headless"));
             // the GX shim (a static the snapshots restore) with all its buffers and Arcs in the arena from the start
             let _s = melee_engine::arena::GameScope::enter();
             let _ = melee_engine::gxbridge::shim();

@@ -763,6 +763,12 @@ fn main_inner() -> ExitCode {
         // `melee clip`: a replay range rendered headless and encoded with NVENC (clip.rs); offline, off unless invoked
         Some("clip") => clip::clip(&args),
         Some("hardening-check") => hardening::run(&args),
+        // `melee gx-mode [--headless]`: the GX decode mode a rollback run of this exe would take, and why (gate.sh)
+        Some("gx-mode") => {
+            let thread = play_net::rollback_gx_mode(args.iter().any(|a| a == "--headless"));
+            println!("gx-mode: {} (host mask: {})", if thread { "thread" } else { "tick" }, melee_engine::snapmask::source().name());
+            ExitCode::SUCCESS
+        }
         // `melee gx-ticket-check`: the async GX decode hands out exactly the frame asked for (gate; no GPU, no disc)
         Some("gx-ticket-check") => match melee_gx::asynccheck::run() {
             Ok(lines) => {

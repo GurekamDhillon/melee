@@ -43,30 +43,65 @@ impl HostMask {
 
 /// The game spans (RVAs), read once per process: a 100+ MB PDB is not parsed again for every snapshot base. Kept on
 /// the system heap (`SysStatic`), not in a plain static a rollback load would rewind.
-static GAME_SPANS: crate::arena::SysStatic<Option<Option<std::sync::Arc<Vec<(usize, usize)>>>>> = crate::arena::SysStatic::new(|| None);
+static GAME_SPANS: crate::arena::SysStatic<Option<Option<(std::sync::Arc<Vec<(usize, usize)>>, MaskSource)>>> = crate::arena::SysStatic::new(|| None);
+
+/// Where the statics' host mask came from ([`source`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MaskSource {
+    /// `<exe>.snapmask`, written from the PDB at package time (`melee --write-snapmask`).
+    Sidecar,
+    /// `<exe>.pdb` beside the exe (Windows).
+    Pdb,
+    /// The exe's own `.symtab` (Linux, unstripped).
+    ElfSymtab,
+    /// None: a rollback load restores every statics byte.
+    None,
+}
+impl MaskSource {
+    pub fn name(self) -> &'static str {
+        match self {
+            MaskSource::Sidecar => "the .snapmask sidecar",
+            MaskSource::Pdb => "the PDB",
+            MaskSource::ElfSymtab => "the exe's symbol table",
+            MaskSource::None => "none",
+        }
+    }
+}
+
+/// Where this process's host mask comes from (read once; [`MaskSource::None`] when there is none).
+pub fn source() -> MaskSource {
+    #[cfg(any(windows, target_os = "linux"))]
+    {
+        game_spans_cached_src().map_or(MaskSource::None, |(_, s)| s)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    MaskSource::None
+}
 
 /// The statics' host-only bytes are known (the PDB, the `.snapmask` sidecar or the ELF symbol table): a rollback load
 /// leaves them alone. Without it a load restores every statics byte, host threads' flags included (the async GX decode's
 /// JOB_BUSY, std's locks), so a rollback run then keeps its GX decode in the tick.
 pub fn available() -> bool {
-    #[cfg(any(windows, target_os = "linux"))]
-    return game_spans_cached().is_some();
-    #[cfg(not(any(windows, target_os = "linux")))]
-    false
+    source() != MaskSource::None
 }
 
 #[cfg(any(windows, target_os = "linux"))]
 fn game_spans_cached() -> Option<std::sync::Arc<Vec<(usize, usize)>>> {
+    game_spans_cached_src().map(|(g, _)| g)
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn game_spans_cached_src() -> Option<(std::sync::Arc<Vec<(usize, usize)>>, MaskSource)> {
     GAME_SPANS.with(|c| {
         c.get_or_insert_with(|| {
             let exe = std::env::current_exe().ok()?;
-            let (mut g, from) = match read_sidecar(&exe) {
-                Some(g) => (g, "the .snapmask sidecar"),
+            let (mut g, src) = match read_sidecar(&exe) {
+                Some(g) => (g, MaskSource::Sidecar),
                 #[cfg(windows)]
-                None => (game_spans(&std::fs::read(exe.with_extension("pdb")).ok()?)?, "the PDB"),
+                None => (game_spans(&std::fs::read(exe.with_extension("pdb")).ok()?)?, MaskSource::Pdb),
                 #[cfg(target_os = "linux")]
                 None => match game_spans_elf(&std::fs::read(&exe).ok()?) {
-                    Some(g) => (g, "the exe's symbol table"),
+                    Some(g) => (g, MaskSource::ElfSymtab),
                     None => {
                         // a stripped exe with no matching sidecar: loads restore every statics byte (std's too)
                         eprintln!(
@@ -79,10 +114,10 @@ fn game_spans_cached() -> Option<std::sync::Arc<Vec<(usize, usize)>>> {
                 },
             };
             if std::env::var_os("MELEE_SNAP_CHECK").is_some() {
-                eprintln!("snapmask: {} game spans from {from}", g.len());
+                eprintln!("snapmask: {} game spans from {}", g.len(), src.name());
             }
             g.sort_unstable();
-            Some(std::sync::Arc::new(g))
+            Some((std::sync::Arc::new(g), src))
         })
         .clone()
     })

@@ -674,7 +674,8 @@ pub fn final_frames(d: &[u8]) -> Result<(BTreeMap<(i32, u8, u8, u8), Vec<u8>>, V
 }
 
 /// `pair.agree`: the two players' files of one game: the same match (Game Info Block and seed, Game Start
-/// 0x5..0x141) and, frame by frame, byte-equal Pre-Frame and Post-Frame events for every port.
+/// 0x5..0x141) and, frame by frame, byte-equal Pre-Frame and Post-Frame events for every port; the files may end up
+/// to 7 frames apart (a stopped game: one side finalized frames the other never did).
 pub fn agree(a: &[u8], b: &[u8]) -> Outcome {
     const R: &str = "pair.agree";
     let (fa, ga) = match final_frames(a) {
@@ -689,24 +690,30 @@ pub fn agree(a: &[u8], b: &[u8]) -> Outcome {
     let ka: std::collections::BTreeSet<_> = fa.keys().collect();
     let kb: std::collections::BTreeSet<_> = fb.keys().collect();
     let common: Vec<_> = ka.intersection(&kb).collect();
-    let only = ka.symmetric_difference(&kb).count();
+    let frames = |m: &BTreeMap<(i32, u8, u8, u8), Vec<u8>>| (m.keys().next().map_or(0, |k| k.0), m.keys().next_back().map_or(0, |k| k.0));
+    let (ra, rb) = (frames(&fa), frames(&fb));
+    // a game stopped (not ended together, e.g. at a frame limit or a disconnect) leaves one file up to Slippi's
+    // rollback window (7 frames) longer: allowed only past the shorter file's last frame
+    let tail = ra.1.min(rb.1);
+    let only = ka.symmetric_difference(&kb).filter(|k| k.0 <= tail).count();
+    let ragged = (ra.1 - rb.1).abs();
     let mut diff = common.iter().filter(|k| fa[**k] != fb[**k]).map(|k| k.0);
     let first = diff.next();
     let ndiff = first.map_or(0, |_| 1 + diff.count());
-    let frames = |m: &BTreeMap<(i32, u8, u8, u8), Vec<u8>>| (m.keys().next().map_or(0, |k| k.0), m.keys().next_back().map_or(0, |k| k.0));
-    let (ra, rb) = (frames(&fa), frames(&fb));
-    let d = format!("A frames {}..{}, B {}..{}, {} common events, {ndiff} differ{}, {only} in one file only, Game Start info {}", ra.0, ra.1, rb.0, rb.1, common.len(), first.map_or(String::new(), |f| format!(" (first at frame {f})")), if info_eq { "equal" } else { "DIFFERS" });
-    out(R, info_eq && ndiff == 0 && only == 0, d)
+    let d = format!("A frames {}..{}, B {}..{}, {} common events, {ndiff} differ{}, {only} in one file only before frame {tail}, ends {ragged} frame(s) apart, Game Start info {}", ra.0, ra.1, rb.0, rb.1, common.len(), first.map_or(String::new(), |f| format!(" (first at frame {f})")), if info_eq { "equal" } else { "DIFFERS" });
+    out(R, info_eq && ndiff == 0 && only == 0 && ragged <= 7 && ra.0 == rb.0, d)
 }
 
-/// `pair.checksums`: two `frame,checksum` CSVs (`slippi-netplay --out`) have the same rows.
+/// `pair.checksums`: two `frame,checksum` CSVs (`slippi-netplay --out`) have the same rows (one may run up to 7 rows
+/// longer: frames the other side never finalized).
 pub fn checksums(a: &str, b: &str) -> Outcome {
     const R: &str = "pair.checksums";
     let rows = |t: &str| t.lines().skip(1).filter(|l| !l.is_empty()).map(str::to_string).collect::<Vec<_>>();
     let (ra, rb) = (rows(a), rows(b));
     let n = ra.len().min(rb.len());
     let first = ra.iter().zip(&rb).position(|(x, y)| x != y);
-    let ok = first.is_none() && n > 0 && ra.len() == rb.len();
+    // one side may have finalized up to 7 more frames (Slippi's rollback window) when the game was stopped
+    let ok = first.is_none() && n > 0 && ra.len().abs_diff(rb.len()) <= 7;
     out(R, ok, match first {
         Some(i) => format!("{n} common rows, first difference {} vs {}", ra[i], rb[i]),
         None => format!("{} vs {} rows, equal over {n}", ra.len(), rb.len()),
@@ -882,6 +889,8 @@ mod tests {
     fn the_two_players_files_agree_unless_a_frame_differs() {
         let a = make(30, |_| {});
         assert_eq!(agree(&a, &a).verdict, Verdict::Pass);
+        assert_eq!(agree(&a, &make(27, |_| {})).verdict, Verdict::Pass, "3 frames apart");
+        assert_eq!(agree(&a, &make(20, |_| {})).verdict, Verdict::Fail, "10 frames apart");
         let b = make(30, |e| e[3 + 10 * 6 + 2][20] ^= 1);
         let r = agree(&a, &b);
         assert_eq!(r.verdict, Verdict::Fail);

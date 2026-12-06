@@ -735,12 +735,9 @@ fn main_inner() -> ExitCode {
         Some("geno-tests") => geno_suite::run(&args),
         Some("mexid") => geno_suite::mexid(&args),
         Some("slpcheck") => slpcheck::slpcheck(&args),
-<<<<<<< HEAD
         Some("slpconform") => slpconform::slpconform(&args),
-=======
         // `melee clip`: a replay range rendered headless and encoded with NVENC (clip.rs); offline, off unless invoked
         Some("clip") => clip::clip(&args),
->>>>>>> pub/rust-port
         Some("hardening-check") => hardening::run(&args),
         #[cfg(feature = "referee")]
         Some("matrix") => matrix::matrix(&args),

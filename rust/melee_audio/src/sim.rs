@@ -282,6 +282,17 @@ pub fn net_frame_begin(f: i32, resim: bool) {
     }
 }
 
+/// A rollback snapshot's copy of the sound objects (None before [`install`]). See [`Sound::save_objs`].
+pub fn save_sound_objs() -> Option<crate::posobj::SoundObjsSave> {
+    with(|s| s.save_objs())
+}
+
+/// A rollback load: the sound objects as [`save_sound_objs`] saw them. The voices are not touched (the ledger above
+/// cuts what the corrected timeline does not start again).
+pub fn load_sound_objs(snap: &crate::posobj::SoundObjsSave) {
+    with(|s| s.load_objs(snap));
+}
+
 /// A sound start (`lb_start`) during a rollback game: whether it repeats a start of the frame's first run, and (when
 /// deduplicating) that run's handle to answer with instead of starting a voice. Called with the sound held.
 pub(crate) fn net_start_repeat(id: i32, track: i32) -> (bool, Option<i32>) {

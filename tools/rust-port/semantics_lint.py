@@ -14,12 +14,13 @@ Rules (reported as `rule<TAB>file:line<TAB>detail`):
   I3 float -> int        any `as` cast from f32/f64 to an integer: ppc::fctiwz_f32 / fctiwz / fcvt_u32 (all widths,
                          u32 included, so every conversion site is explicit)
 I1-I3 come from the crates' MIR (exact spans, literal operands already folded), via int_audit.mir_sites; M1 from
-clippy's JSON output. Both run on the nightly toolchain (SEMLINT_TOOLCHAIN, default nightly-2026-02-14; clippy and
+clippy's JSON output. Both run on the nightly toolchain (SEMLINT_TOOLCHAIN, default nightly-2026-02-14, via `rustup run`; SEMLINT_CARGO
+names a cargo binary instead; clippy and
 -Zunpretty=mir) in their own target subdirectory ($CARGO_TARGET_DIR/semlint), so they never disturb the stable build.
 Scope: every file of CRATES below except raw/, c2r/, tests/, melee_core/src/{ppc,fp}.rs (the helpers), and the
 host files listed in semantics_allow.tsv (`<rule or *>\t<path glob>\t<reason>`; one row per intentional exception).
 A stamp (hash of the scoped sources, clippy.toml, this file and the allow-list) skips an unchanged tree."""
-import argparse, fnmatch, hashlib, json, os, re, subprocess, sys
+import argparse, fnmatch, hashlib, json, os, re, shutil, subprocess, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -109,12 +110,28 @@ def env():
     return e, td
 
 
-def tc():
-    return "+" + os.environ.get("SEMLINT_TOOLCHAIN", "nightly-2026-02-14")
+def tc_name():
+    return os.environ.get("SEMLINT_TOOLCHAIN", "nightly-2026-02-14")
+
+
+def cargo():
+    """The nightly cargo command. SEMLINT_CARGO (a cargo binary) wins; else `rustup run <toolchain> cargo`, with rustup
+    from PATH or ~/.cargo/bin (a machine whose PATH has only a system cargo: `cargo +toolchain` needs the rustup proxy,
+    and putting ~/.cargo/bin on PATH globally would let rust-toolchain.toml switch every build); else `cargo +toolchain`."""
+    c = os.environ.get("SEMLINT_CARGO")
+    if c:
+        return [c]
+    rup = shutil.which("rustup")
+    if not rup:
+        home = Path.home() / ".cargo" / "bin"
+        rup = next((str(home / n) for n in ("rustup", "rustup.exe") if (home / n).exists()), None)
+    if rup:
+        return [rup, "run", tc_name(), "cargo"]
+    return ["cargo", "+" + tc_name()]
 
 
 def clippy_sites(e):
-    cmd = ["cargo", tc(), "clippy", "--message-format=json", "--profile", "fast"]
+    cmd = cargo() + ["clippy", "--message-format=json", "--profile", "fast"]
     for c in CRATES:
         cmd += ["-p", c]
     cmd += ["--lib", "--", "-A", "clippy::all", "-W", "clippy::disallowed_methods"]
@@ -144,7 +161,7 @@ def mir_sites(e):
     e = dict(e)
     e.pop("RUSTC_WRAPPER", None)  # sccache cannot cache an -Zunpretty run (no rlib to zip)
     for c in CRATES:
-        cmd = ["cargo", tc(), "rustc", "-p", c, "--lib", "--profile", "fast", "--", "-Zunpretty=mir",
+        cmd = cargo() + ["rustc", "-p", c, "--lib", "--profile", "fast", "--", "-Zunpretty=mir",
                "-Zmir-include-spans=on",
                "-Zinline-mir=no"]
         p = subprocess.run(cmd, cwd=RUST, env=e, capture_output=True, text=True, errors="replace")

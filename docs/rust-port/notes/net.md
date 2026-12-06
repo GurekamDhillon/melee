@@ -645,3 +645,164 @@ It now hashes contents (`rust/melee_data/src/netid.rs`):
 - Not done: the Slippi Launcher reading our feed (real Launcher / slippi-js against our ENet is untested here); watching a remote
   player's broadcast needs the Slippi Launcher and Slippi's broadcast servers (real servers, real people), so our part is the
   Spectate-folder file it writes. Menu frames are not fed (our export has no menu events).
+
+## Slippi broadcast viewer (slpviewer, 2026-12-05)
+`melee slippi-viewer` receives Slippi broadcasts headlessly: the Slippi Launcher's Spectate page without the Launcher,
+a window, a GPU or an ISO. The ladder server runs it on Linux in place of a signed-in Launcher with Spectate Remote
+Control. Code: `melee_net::slippi_viewer` (protocol state `Viewer`, file writer `SlpWriter`, loop `run`); CLI in
+melee/src/slippi_spectate.rs (`viewer_cmd`), dispatched in main.rs before saves, YouGame or any window.
+
+```
+melee slippi-viewer (--refresh-token-file PATH --firebase-api-key-file PATH | --token-file PATH) --out-dir DIR
+                    [--server wss://...] [--notify http://127.0.0.1:PORT/PATH] [--poll-secs N]
+```
+- `--server` (or `SLIPPI_WS_SERVER`): Slippi's broadcast WebSocket. It is a build-time secret of the Launcher (its public
+  source only has `SLIPPI_WS_SERVER=example`), so the owner supplies it; `wss://` needs a `real-net` build (owner builds).
+  Plain `ws://` is refused except to a literal 127.x address (a local test server): the bearer token never goes out
+  unencrypted.
+- `--refresh-token-file` + `--firebase-api-key-file` (the service's way): the viewer account's Firebase refresh token
+  and the Slippi project's Firebase web API key, one line each. The viewer signs itself in and stays signed in (below).
+- `--token-file`: instead, a one-hour Firebase ID token that something else keeps fresh; re-read on every (re)connect.
+  The two are mutually exclusive (the CLI refuses both at once). Neither token is ever logged.
+- `--out-dir`: one folder per broadcast (`DIR/<broadcastId>/`), a `Game_yyyyMMddTHHmmss.slp` per game (UTC; a second
+  game in the same second, as in one catch-up batch, gets `-2`, `-3`: a file is never overwritten). The Launcher
+  writes every broadcast into one Spectate folder; two broadcasts of one game start in the same second and collide there
+  (docs/ladder.md in the ladder repo), so this keeps them apart.
+- `--poll-secs`: the list interval, never under 30 s (the Launcher's auto refresh).
+- Logs one line per broadcast start / stop and per game file; nothing on stdout.
+
+**Protocol** (Launcher src/broadcast/spectate_manager.ts, as the viewer speaks it): one WebSocket, subprotocol
+`spectate-protocol`, headers `api-version: 2` and `authorization: Bearer <token>` (:98-101, :186); nothing else is
+sent (the `websocket` npm client adds no User-Agent or Origin, and neither do we). `{"type":"list-broadcasts"}` (:194-198)
+-> `list-broadcasts-resp` `{broadcasts:[{id,name,broadcaster:{name,uid}}]}` (:162-169, types.ts:4-11);
+`{"type":"watch-broadcast","broadcastId"}` (:264-269) -> `events` `{broadcastId,cursor,events:[{type,payload}]}`
+(:46-88): `start_game` opens the game, `game_event` payloads (base64) go to the writer only while a game is open,
+`end_game` ends the file. The message's `cursor` is kept; after a reconnect every open broadcast is watched again
+with `startCursor` (:115-128). `{"type":"close-broadcast","broadcastId"}` stops one (:201-210).
+
+**Files** are slippi-js's `SlpFileWriter` / `SlpFile` / `SlpStream` (AUTO mode), so a file is what the Launcher writes:
+a new file at each Message Sizes (0x35) event, whole events only (a partial one waits for the next payload; bytes of
+unknown or zero-size commands and `HELO\0` are skipped), the event written then the file ended at Game End (0x39);
+header `{U\x03raw[$U#l` + length 0 while the game goes on, then the metadata (`startAt` ISO ms, `lastFrame`,
+`consoleNick` "unknown", `players{i{characters{id:frames}, names{netplay, code}}}`, `playedOn` "network") and the
+raw length patched at offset 11. Names are decoded from Shift-JIS for ASCII, fullwidth forms and kana; a name with
+kanji gets U+FFFD where slippi-js (full cp932) has the character: only that metadata string differs.
+
+**Behaviour as one Launcher viewer.** One connection; the list on connect and every 30 s
+(use_auto_refresh.ts:5 `AUTO_REFRESH_INTERVAL_MS`); every listed broadcast watched (the Launcher's user clicks Watch;
+remote-control clients do the same); a broadcast missing from two lists in a row is closed (`close-broadcast`, the
+file ended). On any disconnect: reconnect after 2 s, doubling to 5 min (the broadcaster's own retry,
+broadcast_manager.ts:18, :162-172), reset after a link that held 60 s; the Launcher reconnects at once with a fresh
+token after an abnormal close (1006, "auth token expired", spectate_manager.ts:139-144) and drops everything after a
+normal one, but the viewer always resumes, so a server restart loses no game. An `events` message without a usable
+cursor keeps the last one. A `start_game` / `end_game` forgets a partial event and the size table, so a broadcaster
+that dropped mid-event cannot eat the next game. Messages up to 64 MiB are read and parsed (`Json::parse_capped`) and
+fragmented messages are joined (slippi_mm `Ws` gained both: a catch-up `events` answer carries a whole game). A dead
+link is noticed: no message for `2 x poll + 15 s` (the list is answered every poll; pings do not count) redials. Each
+read waits at most 250 ms, so pings or a slow drip never hold up the stop flag or the poll; control frames over 125
+bytes or fragmented are a protocol error (no echo of a huge ping); the handshake has one deadline (10 s). At most 512
+broadcasts are watched at once.
+
+**Tests**: melee_net/tests/slippi_viewer.rs, a fake broadcast server on loopback: two broadcasts at once, 3000-frame
+synthetic recording, fragmented messages with a ping between pieces, a 2 MB catch-up message, the connection dropped
+mid-game with no close frame; and the review's regressions (`reg_*`: a 17 MiB catch-up, two games in one second,
+`ws://` off loopback, a ping-only server, a 4 KB ping, a partial event across games, a missing cursor, the broadcast
+cap, stale fragments, a frame-length overflow, a split HTTP status line). Asserts one socket at a time, the three headers, resume with `startCursor`, and each
+file byte-identical to the source events with slippi-js's header and metadata; the token is in no notice. Unit tests
+in slippi_viewer.rs (writer, names, ISO time, the two-miss close).
+
+**Staying signed in** (`melee_net::slippi_token`, slpviewer 2026-12-05). A Firebase ID token lasts an hour; the
+Launcher renews it through the Firebase SDK (`getIdToken()`, auth.service.ts:158). With `--refresh-token-file` the
+viewer does the same exchange itself: `POST https://securetoken.googleapis.com/v1/token?key=<web API key>`, form body
+`grant_type=refresh_token&refresh_token=...`, answer `id_token`, `expires_in` (s), `refresh_token`.
+- When: at start, then 5 minutes before the ID token expires (a new token waits for the next connect; the link is
+  not dropped for it), and after a drop without a close frame or an upgrade refused with 401/403 (the Launcher's
+  1006 "auth token expired", spectate_manager.ts:139-144).
+- Rotation: a new `refresh_token` in the answer is written back atomically (a temp file beside it, mode 0600,
+  fsync, rename over). The folder must be writable by the service (the unit below).
+- Failure: retried from 5 s, doubling to 10 min; each failure is one line, `token refresh failed (HTTP n)` (or the
+  network error kind), never a body. After 24 h of failures the viewer exits 1, so systemd restarts it and the
+  failure shows in `systemctl status` / alerts.
+- Secrets: neither token, the API key nor an answer's body is in a log line, notice or error. On Unix the token file
+  gets a startup warning when group or others can read it. Only `https://securetoken.googleapis.com` is contacted (TLS
+  via `melee_net::https`, public addresses only, certificate checked); the library's endpoint override, for tests,
+  takes only `http://127.x`.
+- The web API key is not in the public Launcher source (`.env.example`: `FIREBASE_API_KEY=example`; the build
+  injects it), so it comes from `--firebase-api-key-file`. It is a public client key (it ships inside every
+  Launcher), not a secret; the owner's steps below take it from his own Launcher's stored login, which names it.
+- Tests: melee_net/tests/slippi_viewer_refresh.rs (fake token endpoint and broadcast server on loopback): refresh
+  before expiry without a reconnect, rotation saved (no temp file left, 0600 on Unix) and used next, a fresh token
+  on the connect after a drop, `HTTP 400` logged without its body and the give-up, endpoints off Google's host or
+  loopback refused before any connection; no token, key or body text in any log line.
+
+**Getting the refresh token (the owner, on his own PC; agents never read these files).** The Launcher keeps its
+Firebase login in its IndexedDB (multi_account.service.ts: one database per signed-in account,
+`firebaseLocalStorageDb:app-account-<uid>`); each entry has the key `firebase:authUser:<web API key>:...` and the
+account's `refreshToken`.
+1. In the Slippi Launcher, be signed in to the ladder's Slippi account only (sign out of other accounts). Sign out of
+   it and back in once, so the login is freshly written.
+2. Quit the Launcher completely (tray icon too).
+3. In PowerShell, run (it copies the store, writes the two files, and prints only counts and lengths):
+   ```powershell
+   $src = Get-ChildItem "$env:APPDATA\Slippi Launcher\IndexedDB" -Directory | Where-Object Name -like '*.indexeddb.leveldb'
+   $dst = "$env:USERPROFILE\slippi-viewer-login"; New-Item -ItemType Directory -Force $dst | Out-Null
+   $text = ($src | Get-ChildItem -File | ForEach-Object { [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($_.FullName)) }) -join "`n"
+   $rt  = [regex]::Matches($text, 'AMf-vB[0-9A-Za-z_-]{100,}') | ForEach-Object Value | Select-Object -Unique
+   $key = [regex]::Matches($text, 'AIza[0-9A-Za-z_-]{35}') | ForEach-Object Value | Select-Object -Unique
+   "refresh tokens found: $(@($rt).Count) (lengths $(@($rt | ForEach-Object Length) -join ', ')); API keys found: $(@($key).Count)"
+   Set-Content -NoNewline -Encoding ascii "$dst\slippi-refresh-token" @($rt)[-1]
+   Set-Content -NoNewline -Encoding ascii "$dst\firebase-api-key" @($key)[0]
+   ```
+   Expect 1 refresh token and 1 API key. More than one refresh token: another account is still stored; sign it out,
+   repeat 1-3. None: the store keeps it compressed; repeat step 1 (a fresh sign-in is written uncompressed) and 3.
+4. Copy the two files to the VPS over SSH (`scp`), into `/etc/ladder/slippi-refresh-token` and
+   `/etc/ladder/firebase-api-key`; then on the VPS `chown ladder: /etc/ladder/slippi-*` and `chmod 600` them, and
+   delete `%USERPROFILE%\slippi-viewer-login`.
+5. Keep the Launcher signed in or not, as you like: signing out of the Launcher does not end the viewer's session.
+   Changing the account's password does (Firebase revokes its refresh tokens); then repeat 1-4.
+
+**Running on Linux** (systemd, a user without a login shell; `/etc/ladder` owned by it, mode 700, so a rotated
+refresh token can be written back):
+```
+# /etc/systemd/system/slippi-viewer.service
+[Unit]
+Description=Slippi broadcast viewer (melee slippi-viewer)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ladder
+Environment=SLIPPI_WS_SERVER=wss://<from the owner>
+ExecStart=/opt/melee/melee slippi-viewer --refresh-token-file /etc/ladder/slippi-refresh-token --firebase-api-key-file /etc/ladder/firebase-api-key --out-dir /var/lib/ladder/spectate --notify http://127.0.0.1:8791/ladder/internal/slp
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ladder/spectate /etc/ladder
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
+```
+`chown -R ladder: /etc/ladder; chmod 700 /etc/ladder; chmod 600 /etc/ladder/slippi-refresh-token
+/etc/ladder/firebase-api-key`; `systemctl enable --now slippi-viewer`; logs in
+`journalctl -u slippi-viewer`. A stop (SIGTERM) leaves the game in progress as Slippi leaves a live file (raw length
+0, no metadata): readers that take a live Dolphin file read it.
+
+**What the ladder server changes** (melee-autobracket `crates/ladder_viewer`; done there in e60a7ee,
+`[ladder.viewer] source = "slippi-viewer"`, a separate loopback listener `notify_listen`, default `127.0.0.1:8791`,
+path `/ladder/internal/slp`; `--notify` must be `http://<notify_listen>/ladder/internal/slp` and `--out-dir` the
+ladder's `out_dir`): instead of a client
+of the Launcher's Spectate Remote Control (`ws://127.0.0.1:49809`, `list-broadcasts-request` /
+`spectate-broadcast-request` / `new-file-event` / `game-end-event`), it takes `--notify` POSTs (JSON, one per event,
+`Content-Type: application/json`):
+- `{"op":"broadcast-start-event","broadcastId","name","broadcaster":{"name","uid"},"dir"}`
+- `{"op":"new-file-event","broadcastId","name","broadcaster":{...},"filePath"}`: a game began; the file grows
+- `{"op":"game-end-event","broadcastId","name","broadcaster":{...},"filePath"}`: the file is complete
+- `{"op":"broadcast-stop-event","broadcastId","name","broadcaster":{...},"reason"}`
+
+`new-file-event` / `game-end-event` keep the remote control's names and `filePath`; the broadcaster (name, uid) is
+now in every event, so the ladder maps a file to a player without a list call. Watching is automatic (every
+broadcast sent to the viewer), so `WatchPolicy` / `one_per_set` and `max_watching` become filters on which files to
+ingest. Without `--notify`, scanning `--out-dir/*/Game_*.slp` (a finished file has a non-zero raw length at offset
+11) is enough.

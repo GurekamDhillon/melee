@@ -255,8 +255,16 @@ pub fn install(iso: &str, trace: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// The sound's "allocate on the system heap" switch (`melee_audio::output::HOST_HEAP`): the sound is host state a rollback
+/// load leaves alone, so what it allocates inside a game frame must not come from the game arena. Set once per process.
+pub fn host_heap_switch() {
+    // thread-local (arena::set_foreign): the switch is also thrown under a SysScope and on the sound's own threads
+    let _ = melee_audio::output::HOST_HEAP.set(|on| !melee_engine::arena::set_foreign(!on));
+}
+
 /// Boot the sound stack from the disc and what the positional objects read from the game (no engine hooks yet: the menus use this alone).
 pub fn boot_sound(iso: &str, trace: bool) -> Result<(), String> {
+    host_heap_switch();
     let mut snd = melee_audio::Sound::new();
     // under a core v1 host the disc is the host's (gcm HOST_READ): the sound reads it through the engine's disc too
     #[cfg(feature = "corev1")]
@@ -476,5 +484,53 @@ impl melee_audio::disc::StreamSource for HostStream {
         // a read past the end is cut short, as the console's
         let n = self.0 .0.entry_len(self.1).map_or(0, |l| (l.saturating_sub(off) as usize).min(len));
         self.0 .0.read_entry(self.1, off, n).unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod rollback_tests {
+    use melee_audio::sim;
+
+    /// The tests flip the process-wide game-scope flag: one at a time.
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// The sound's system-heap switch thrown under a `SysScope` (play_net's snapshot save / load of the sound objects)
+    /// leaves the game scope as it was. Built on `arena::active()` + `set_active` it read false there and put false
+    /// back: the rest of the frame ran with the game arena off.
+    #[test]
+    fn host_heap_switch_keeps_the_game_scope() {
+        let _l = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        super::host_heap_switch();
+        let _g = melee_engine::arena::GameScope::enter();
+        assert!(melee_engine::arena::active());
+        {
+            let _s = melee_engine::arena::SysScope::enter();
+            melee_audio::output::on_host_heap(|| assert!(!melee_engine::arena::active()));
+        }
+        assert!(melee_engine::arena::active(), "the game scope was switched off");
+        melee_audio::output::on_host_heap(|| assert!(!melee_engine::arena::active()));
+        assert!(melee_engine::arena::active());
+    }
+
+    /// The sound is host state (melee_audio's statics are host-only: a rollback load leaves them alone), so the sound
+    /// objects' storage must never be served from the game arena a load rewrites. Before Dec 2026 the list grew inside
+    /// the game frame and its buffer landed in the arena: a load put back old bytes (and the arena's free lists) under
+    /// a header it left alone, and the pan step read owners out of stale or reused memory (the 40 ms soak's crash in
+    /// `obj_pan_from_owner`).
+    #[test]
+    fn sound_objects_never_live_in_the_game_arena() {
+        let _l = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        super::host_heap_switch();
+        sim::install(melee_audio::Sound::new());
+        let ptr = {
+            let _g = melee_engine::arena::GameScope::enter();
+            for i in 0..40 {
+                // mode 6: a sweep (no owner read); the list grows (reallocates) inside the game frame
+                sim::lbaudioax_800263e8(1.0, 0x1000 + i, 6, 0x100, 127, 127, 0, 127, 60, 0, -1);
+            }
+            sim::with(|s| s.lb.objs.as_ptr() as usize).unwrap()
+        };
+        sim::uninstall();
+        assert!(!melee_engine::arena::contains(ptr as *const u8), "the sound objects' buffer is in the game arena");
     }
 }

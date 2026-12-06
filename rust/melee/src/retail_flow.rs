@@ -370,7 +370,8 @@ pub struct RetailPlay {
     pub ctl: Option<crate::replay_ctl::Ctl>,
     rticks: u64,
     seek_base: Option<melee_engine::snapshot::Base>,
-    seek_snaps: Vec<(usize, melee_engine::snapshot::SnapRef, u32, bool)>,
+    /// (feed tick, memory, frames, ended, the sound objects: host state the memory snapshot skips, as `ModesSnap`'s)
+    seek_snaps: Vec<(usize, melee_engine::snapshot::SnapRef, u32, bool, Option<std::sync::Arc<melee_audio::posobj::SoundObjsSave>>)>,
     /// gd-ui-v1.2 host side of the in-game browser (browser.rs).
     browser: browser::State,
     /// The settings overlay's SESSION exit picked this tick (true: main menu, false: quit), run after the step.
@@ -1152,7 +1153,9 @@ impl RetailPlay {
             }
         }
         if let Some(au) = self.audio.as_mut() {
-            // a rollback run: the sound state is a static the load restores, so what it allocates must be in the arena too
+            // a rollback run ticks the audio inside the game scope. The sound itself is host state a load leaves alone
+            // (melee_audio's statics are host-only, snapmask.rs): what of it must outlive a load is kept on the system
+            // heap where it is made (the capture below, the sound objects' list, `output::on_host_heap`)
             let _s = self.rollback_mode.then(melee_engine::arena::GameScope::enter);
             let t = std::time::Instant::now();
             au.set_fight(matches!(self.cur.1, 2 | 3)); // vs, suddendeath (scene_name)
@@ -1635,7 +1638,7 @@ impl RetailPlay {
         let base = self.seek_base.get_or_insert_with(melee_engine::snapshot::Base::capture);
         let e = self.e.as_ref().unwrap();
         let snap = base.save();
-        self.seek_snaps.push((at, snap, e.frames, e.ended));
+        self.seek_snaps.push((at, snap, e.frames, e.ended, crate::play_net::save_sound_objs()));
         self.seek_snaps.sort_by_key(|s| s.0);
     }
 
@@ -1676,6 +1679,7 @@ impl RetailPlay {
         base.load(&sn.1);
         e.frames = sn.2;
         e.ended = sn.3;
+        crate::play_net::load_sound_objs(&sn.4);
         f.at = sn.0;
         c.ff_to = Some(target);
         log(&format!("replay ctl: seek to tick {target}: snapshot of tick {} loaded (from {at})", sn.0));

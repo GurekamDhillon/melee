@@ -338,26 +338,12 @@ pub mod ext {
         }
         let mobj = (*dobj).mobj;
         ext::HSD_MObjSetCurrent(mobj);
-        // No frame is ever presented (pobj::draws_headless): the material setup and unset (HSD_MObjSetup ->
-        // HSD_TObjSetup / HSD_TObjAssignResources, and the fighter / item / stage material classes ftMaterial_800BF2B8,
-        // fn_80277D8C, fn_801C8EF8), the Lab tint and the body-group tint only write GX and render-only state. The PObj
-        // walk still runs: its matrix setups set up the joints the simulation reads back (pobj::mtx_discarded).
-        // ScriptParts_Draw above still runs: its 2 (the Lab hides this part) skips those joint setups too.
-        if crate::tu::pobj::draws_headless() {
-            let mut p = (*dobj).pobj;
-            while !p.is_null() {
-                let pi = (*(p as *mut HSD_Class)).class_info as *mut HSD_PObjInfo;
-                let disp: unsafe extern "C" fn(*mut HSD_PObj, *mut [f32; 4], *mut [f32; 4], u32) =
-                    core::mem::transmute((*pi).disp.expect("PObjInfo.disp"));
-                disp(p, vmtx, pmtx, rendermode);
-                p = (*p).next;
-            }
-            ext::HSD_MObjSetCurrent(null_mut());
-            if lab_override != 0 {
-                ext::HSD_StateInvalidate(-1i32 as _);
-            }
-            return;
-        }
+        // The material setup and unset run headless too (no pobj::draws_headless skip here). They are not
+        // render-only: HSD_MObjSetup and the material classes (ftMaterial_800BF2B8, fn_80277D8C, fn_801C8EF8:
+        // HSD_TObjSetup / HSD_TObjAssignResources, the TEV expressions) leave bytes in game memory that a later record
+        // takes over uninitialised, and the simulation reads them (an item's xD4C, never set for a Fan: a Fan dropped in
+        // the air lands on the floor when it is non-zero and breaks when it is 0). Skipped headless, a --headless replay
+        // of a rendered session diverged (an --np-css soak's game 8: the Fan broke where the live game had it land).
         if lab_override == 0 && rendermode & 0x400_0000 == 0 {
             let mi = (*(mobj as *mut HSD_Class)).class_info as *mut HSD_MObjInfo;
             ((*mi).setup.expect("MObjInfo.setup"))(mobj, rendermode);

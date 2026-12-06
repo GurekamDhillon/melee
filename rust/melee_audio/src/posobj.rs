@@ -14,6 +14,12 @@ use crate::Sound;
 pub const CLASS_FIGHTER: i32 = 4;
 pub const CLASS_ITEM: i32 = 6;
 
+/// The sound objects' list is made with this capacity at boot and normally never reallocates during a match: its
+/// header is in a host static, and a run whose rollback loads restore every statics byte (no host mask:
+/// MELEE_SNAP_CHECK_NOMASK, a stripped exe with no .snapmask) would otherwise put back a pointer to a buffer a later
+/// growth freed. The C's object count is bounded by its GObj heap; far more than any match makes.
+pub const OBJS_CAP: usize = 256;
+
 /// What the sound objects read from the game. All optional; an unset one answers as the C would
 /// with nothing there (no owner class: the object frees itself on its first step).
 #[derive(Clone, Copy, Debug, Default)]
@@ -50,6 +56,13 @@ pub struct SoundObj {
     pub x3c: f32,
     pub track: i32,
     pub x44: bool,
+}
+
+/// The sound objects of one rollback snapshot ([`Sound::save_objs`]).
+#[derive(Clone, Debug, Default)]
+pub struct SoundObjsSave {
+    objs: Vec<SoundObj>,
+    seq: usize,
 }
 
 fn cvtt(f: f32) -> i32 {
@@ -218,9 +231,9 @@ impl Sound {
         let (vol, pan) = (ob.vol, ob.pan);
         if mode == 9 {
             ob.voice = voice;
-            self.lb.objs.push(ob);
+            self.push_obj(ob);
         } else {
-            self.lb.objs.push(ob);
+            self.push_obj(ob);
             let v = if track == 0 {
                 self.lb_audio_ax_800237a8(sfx, vol, pan)
             } else {
@@ -229,6 +242,37 @@ impl Sound {
             self.lb.objs.last_mut().unwrap().voice = v;
         }
         Some(handle)
+    }
+
+    /// Add an object. The list is host state (the sound's statics are host-only: a rollback load leaves them alone), so
+    /// it grows on the system heap even inside a game frame: in the game arena a load would rewind its bytes (and hand
+    /// its block back to the game) under a header the load does not touch.
+    fn push_obj(&mut self, ob: SoundObj) {
+        let objs = &mut self.lb.objs;
+        if objs.len() == objs.capacity() {
+            crate::output::on_host_heap(|| objs.reserve(objs.len().max(OBJS_CAP)));
+        }
+        objs.push(ob);
+    }
+
+    /// The sound objects as a rollback snapshot keeps them. In the C each object is a GObj on the game heap, which
+    /// Slippi's savestate backs up (only the synth's statics are excluded): a rollback puts the object list back as it
+    /// was at the saved frame, while the voices themselves (the synth) are never rolled back. An object made in a
+    /// mispredicted frame then never outlives the load, so its owner (an item the corrected timeline never made, or
+    /// one it freed) is never read; the resimulation makes its own objects again.
+    pub fn save_objs(&self) -> SoundObjsSave {
+        crate::output::on_host_heap(|| SoundObjsSave { objs: self.lb.objs.clone(), seq: self.lb.obj_seq })
+    }
+
+    /// Put the sound objects back as [`Sound::save_objs`] saw them (a rollback load).
+    pub fn load_objs(&mut self, s: &SoundObjsSave) {
+        let objs = &mut self.lb.objs;
+        objs.clear();
+        if objs.capacity() < s.objs.len() {
+            crate::output::on_host_heap(|| objs.reserve(s.objs.len().max(OBJS_CAP)));
+        }
+        objs.extend_from_slice(&s.objs);
+        self.lb.obj_seq = s.seq;
     }
 
     /// `lbAudioAx_800264E4(obj)`: the object's voice handle, -1 for none.
@@ -330,6 +374,39 @@ mod tests {
         s.lb_audio_ax_800263e8(1.0, 9, 6, 0x100, 127, 127, 0, 127, 60, 0, -1);
         assert!(s.lb_audio_ax_80026510(9));
         assert!(!s.lb_audio_ax_80026510(9));
+    }
+
+    /// A rollback load puts the object list back as it was at the saved frame (Slippi: the objects are GObjs on the
+    /// backed-up heap). An object a mispredicted frame made for an owner the corrected timeline never has (an item's
+    /// GObj, freed or reused by the load) is gone, so the pan step never reads that owner again.
+    #[test]
+    fn rollback_load_drops_objects_of_mispredicted_frames() {
+        const LIVE: usize = 0x100;
+        const GONE: usize = 0x200;
+        fn class(g: usize) -> i32 {
+            assert_ne!(g, GONE, "the pan step read an owner the rollback took away");
+            CLASS_ITEM
+        }
+        fn pos(_: usize) -> [f32; 3] { [0.0, 0.0, 0.0] }
+        fn cam() -> (f32, f32, f32) { (-100.0, 0.0, 100.0) }
+        let mut s = Sound::new();
+        s.lb.env = PosEnv { class_of: Some(class), fighter_pos: None, item_pos: Some(pos), camera: Some(cam), randi: None };
+        let a = s.lb_audio_ax_800263e8(1.0, LIVE, 0, 0x100, 127, 127, 0, 127, 600, 0, -1).unwrap();
+        s.step_sound_objs();
+        let snap = s.save_objs();
+        // a mispredicted frame: an item's sound object, and the live owner's object freed
+        let b = s.lb_audio_ax_800263e8(1.0, GONE, 0, 0x101, 127, 127, 0, 127, 600, 0, -1).unwrap();
+        assert!(s.lb_audio_ax_80026510(LIVE));
+        assert_eq!(s.lb.objs.len(), 1);
+        // the load: the corrected timeline never made the item
+        s.load_objs(&snap);
+        assert_eq!(s.lb.objs.iter().map(|o| (o.id_handle, o.owner, o.cur)).collect::<Vec<_>>(), vec![(a, LIVE, 1)]);
+        for _ in 0..10 {
+            s.step_sound_objs();
+        }
+        assert_eq!(s.lb.objs.len(), 1);
+        // the resimulation's next object gets the handle the mispredicted one had (the C's GObj address, rolled back)
+        assert_eq!(s.lb_audio_ax_800263e8(1.0, LIVE, 6, 0x102, 127, 127, 0, 127, 60, 0, -1), Some(b));
     }
 
     #[test]

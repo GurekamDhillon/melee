@@ -3,8 +3,13 @@
 //! queue, and the status polls. The game thread never waits on it: it sends a [`Cmd`] over a channel and reads the
 //! last [`View`] with `try_lock` (a busy lock skips that frame's read).
 //!
-//! Polls: every [`POLL_QUEUED`] while queued, every [`POLL_MATCHED`] while matched, none while idle, signed out or in
-//! a match ([`Cmd::InMatch`]); the account is looked up once at start and after a sign-in.
+//! Polls: every [`POLL_QUEUED`] while queued, every [`POLL_MATCHED`] while matched, every [`POLL_IDLE`] while signed in
+//! and idle (a bracket set can become ready at any time), none while signed out or in a match ([`Cmd::InMatch`]); the
+//! account is looked up once at start and after a sign-in.
+//!
+//! Bracket sets (site `ladder/bracket.rs`): a signed-in player's ready bracket set comes back as `matched` with an
+//! `event`, and is connected and uploaded exactly like a ladder set (its id is the site's set row; its ruleset is the
+//! event's, so an event Slippi Direct cannot play shows `Ruleset`). The site refuses the ladder queue meanwhile.
 //!
 //! On a pairing the view carries a [`Connect`] once per set: the game thread takes it in the menus and picks Slippi
 //! Direct with the opponent's code (browser.rs `ladder_connect`), as if the player had typed it.
@@ -27,6 +32,8 @@ use std::time::Duration;
 
 pub const POLL_QUEUED: Duration = Duration::from_secs(3);
 pub const POLL_MATCHED: Duration = Duration::from_secs(5);
+/// Signed in and idle: often enough to notice a bracket set becoming ready.
+pub const POLL_IDLE: Duration = Duration::from_secs(20);
 /// With nothing to poll the thread still wakes this often (token upkeep).
 const IDLE_WAKE: Duration = Duration::from_secs(60);
 
@@ -287,6 +294,8 @@ pub struct Matched {
     /// `[me, opponent]`
     pub wins: [i64; 2],
     pub ruleset: Option<Ruleset>,
+    /// A bracket set's event name (the site's `event.name`); `None` for a ladder set.
+    pub event: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -344,6 +353,7 @@ pub fn parse_queue(j: &Json) -> Option<Queue> {
                 },
             });
             let s = |k: &str| j.get(k).and_then(Json::str).map(|s| ladder_api::clean(s, 24)).unwrap_or_default();
+            let event = j.get("event").and_then(|e| e.get("name")).and_then(Json::str).map(|n| ladder_api::clean(n, 24)).filter(|n| !n.is_empty());
             Queue::Matched(Matched {
                 set_id: i("set_id")?,
                 opponent: s("opponent"),
@@ -351,6 +361,7 @@ pub fn parse_queue(j: &Json) -> Option<Queue> {
                 best_of: j.get("best_of").and_then(Json::num).unwrap_or(3.0) as u8,
                 wins,
                 ruleset,
+                event,
             })
         }
         _ => return None,
@@ -368,7 +379,7 @@ fn refusal_label(code: Option<&str>) -> &'static str {
     match code {
         Some("not_member") => "Members only",
         Some("no_code") | Some("bad_code") => "No code",
-        Some("in_set") => "In set",
+        Some("in_set") | Some("in_bracket") => "In set",
         Some("cooldown") => "Cooldown",
         Some("code_in_use") => "Code in use",
         _ => "Error",
@@ -467,12 +478,7 @@ impl Worker {
             }
         }
         loop {
-            let wait = match (self.in_match, &self.get().queue) {
-                (true, _) => IDLE_WAKE,
-                (false, Queue::Queued { .. }) => POLL_QUEUED,
-                (false, Queue::Matched(_)) => POLL_MATCHED,
-                _ => IDLE_WAKE,
-            };
+            let wait = poll_every(self.in_match, self.signed_in(), &self.get().queue);
             match rx.recv_timeout(wait) {
                 Ok(c) => self.handle(c),
                 Err(RecvTimeoutError::Timeout) => self.tick(),
@@ -545,7 +551,8 @@ impl Worker {
         if upload_due(self.in_match, JOBS.with(|j| !j.is_empty())) {
             self.upload_all();
         }
-        if !self.in_match && self.signed_in() && matches!(self.get().queue, Queue::Queued { .. } | Queue::Matched(_)) {
+        // idle too: a bracket set may have become ready
+        if !self.in_match && self.signed_in() {
             self.poll();
         }
     }
@@ -929,11 +936,7 @@ pub fn ui_tick(o: &mut crate::settings_overlay::Overlay, in_match: bool) {
         Acct::SignedIn { name, code } => format!("{name} {}", code.as_deref().unwrap_or("")).trim().to_string(),
         _ => String::new(),
     });
-    o.set_label(LADDER_QUEUE, match v.queue {
-        Queue::Queued { .. } => "Leave queue",
-        Queue::Matched(_) => "Connect",
-        _ => "Queue",
-    });
+    o.set_label(LADDER_QUEUE, queue_label(&v.queue));
     o.set_help(LADDER_QUEUE, &text);
     o.ticker = match (&v.acct, &v.queue) {
         (Acct::SignedIn { .. }, Queue::Queued { .. } | Queue::Matched(_)) => Some(text),
@@ -961,7 +964,27 @@ pub fn queue_action() {
     }
 }
 
-/// The status as shown: a label and numbers (`Searching 0:42`, `Matched`, `Cooldown 12:00`).
+/// How long the worker waits for a command before its timed wake ([`Worker::tick`]).
+fn poll_every(in_match: bool, signed_in: bool, q: &Queue) -> Duration {
+    match (in_match, signed_in, q) {
+        (true, _, _) | (false, false, _) => IDLE_WAKE,
+        (false, true, Queue::Queued { .. }) => POLL_QUEUED,
+        (false, true, Queue::Matched(_)) => POLL_MATCHED,
+        (false, true, _) => POLL_IDLE,
+    }
+}
+
+/// The LADDER page's queue row label: a ladder pairing and a bracket set alike are `Connect`.
+pub fn queue_label(q: &Queue) -> &'static str {
+    match q {
+        Queue::Queued { .. } => "Leave queue",
+        Queue::Matched(_) => "Connect",
+        _ => "Queue",
+    }
+}
+
+/// The status as shown: a label and numbers (`Searching 0:42`, `Matched`, `Cooldown 12:00`); a bracket set leads with
+/// its event's name (data, not copy).
 pub fn status_text(v: &View, now: i64) -> String {
     let mmss = |s: i64| format!("{}:{:02}", s.max(0) / 60, s.max(0) % 60);
     let base = match (&v.acct, &v.queue) {
@@ -970,7 +993,10 @@ pub fn status_text(v: &View, now: i64) -> String {
         (Acct::SigningIn, _) => "Signing in".to_string(),
         (_, Queue::Idle) => "Idle".to_string(),
         (_, Queue::Queued { joined_at }) => format!("Searching {}", mmss(now - joined_at)),
-        (_, Queue::Matched(m)) => format!("{} {} {}-{}", m.opponent, m.opponent_code, m.wins[0], m.wins[1]),
+        (_, Queue::Matched(m)) => match &m.event {
+            Some(e) => format!("{e} {} {} {}-{}", m.opponent, m.opponent_code, m.wins[0], m.wins[1]),
+            None => format!("{} {} {}-{}", m.opponent, m.opponent_code, m.wins[0], m.wins[1]),
+        },
         (_, Queue::Cooldown { until }) => format!("Cooldown {}", mmss(until - now)),
     };
     match v.error {
@@ -1057,10 +1083,47 @@ mod tests {
         assert!(code_ok("ZEST#2") && code_ok("AB#1234") && !code_ok("ZEST2") && !code_ok("ABCDE#1") && !code_ok("AB#") && !code_ok("A B#1"));
         let mut v = View { acct: Acct::SignedIn { name: "Maple".into(), code: None }, queue: Queue::Queued { joined_at: 100 }, error: None, connect: None };
         assert_eq!(status_text(&v, 142), "Searching 0:42");
-        v.queue = Queue::Matched(Matched { set_id: 1, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [1, 0], ruleset: None });
+        v.queue = Queue::Matched(Matched { set_id: 1, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [1, 0], ruleset: None, event: None });
         assert_eq!(status_text(&v, 0), "Zest ZEST#2 1-0");
         v.error = Some("Offline");
         assert_eq!(status_text(&v, 0), "Zest ZEST#2 1-0  Offline");
         assert_eq!(refusal_label(Some("not_member")), "Members only");
     }
+
+    /// A ready bracket set as the site sends it (`ladder/bracket.rs`): matched, with the event and the event's ruleset.
+    #[test]
+    fn bracket_set_status() {
+        let j = Json::parse(r#"{"state":"matched","set_id":41,"opponent":"Zest","opponent_code":"ZEST#2","best_of":5,"wins":[2,1],"opponent_main":null,"ruleset":{"best_of":5,"stocks":4,"timer_secs":480,"legal_stages":[2,31,32]},"event":{"id":9,"name":"Weekly 12","set":3,"direct":true}}"#).unwrap();
+        let Some(Queue::Matched(m)) = parse_queue(&j) else { panic!() };
+        assert_eq!((m.set_id, m.best_of, m.wins, m.event.as_deref()), (41, 5, [2, 1], Some("Weekly 12")));
+        let r = m.ruleset.clone().unwrap();
+        assert!(r.direct_can_play());
+        assert_eq!(r.legal_stages, vec![2, 31, 32]);
+        // a ladder set has no event
+        let l = Json::parse(r#"{"state":"matched","set_id":7,"opponent":"Zest","opponent_code":"ZEST#2","wins":[0,0]}"#).unwrap();
+        let Some(Queue::Matched(l)) = parse_queue(&l) else { panic!() };
+        assert_eq!(l.event, None);
+        // an event Slippi Direct cannot play: shown, not connectable (the `Ruleset` path in Worker::apply)
+        let j3 = Json::parse(r#"{"state":"matched","set_id":42,"opponent":"Zest","opponent_code":"ZEST#2","wins":[0,0],"ruleset":{"best_of":3,"stocks":3,"timer_secs":480,"legal_stages":[31]},"event":{"id":9,"name":"Weekly 12","set":4,"direct":false}}"#).unwrap();
+        let Some(Queue::Matched(m3)) = parse_queue(&j3) else { panic!() };
+        assert!(!m3.ruleset.unwrap().direct_can_play());
+        // the queue refusal while a bracket set is in play reads as `In set`
+        assert_eq!(refusal_label(Some("in_bracket")), "In set");
+    }
+
+    /// The LADDER panel for a bracket set: `Connect`, the event name first, the score; idle and signed in still polls.
+    #[test]
+    fn bracket_set_panel() {
+        let m = Matched { set_id: 41, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [1, 0], ruleset: None, event: Some("Weekly 12".into()) };
+        let v = View { acct: Acct::SignedIn { name: "Maple".into(), code: Some("MAPL#1".into()) }, queue: Queue::Matched(m), error: None, connect: None };
+        assert_eq!(status_text(&v, 0), "Weekly 12 Zest ZEST#2 1-0");
+        assert_eq!(queue_label(&v.queue), "Connect");
+        assert_eq!(queue_label(&Queue::Idle), "Queue");
+        assert_eq!(queue_label(&Queue::Queued { joined_at: 0 }), "Leave queue");
+        assert_eq!(poll_every(false, true, &Queue::Idle), POLL_IDLE);
+        assert_eq!(poll_every(false, true, &v.queue), POLL_MATCHED);
+        assert_eq!(poll_every(false, false, &Queue::Idle), IDLE_WAKE);
+        assert_eq!(poll_every(true, true, &v.queue), IDLE_WAKE);
+    }
 }
+

@@ -30,8 +30,11 @@ pub trait Game {
     fn tick(&mut self, pads: &mut PadSystem);
     /// Draw. `alpha` in [0,1): how far into the next tick real time is.
     fn present(&mut self, _window: &Arc<Window>, _alpha: f64) {}
-    /// Render-only interpolation switched on/off (MELEE_INTERP=1; off by default).
-    fn set_interp(&mut self, _on: bool) {}
+    /// Render-only interpolation switched on/off (MELEE_INTERP=1; off by default). Returns what the game applied: a
+    /// game may refuse to turn it on (a rollback run whose GX decode is on its thread), and the loop then keeps it off.
+    fn set_interp(&mut self, on: bool) -> bool {
+        on
+    }
     /// The window's client area changed (physical pixels); reconfigure a swapchain here.
     fn resized(&mut self, _width: u32, _height: u32) {}
     /// Return true to end the loop (checked after every tick).
@@ -539,6 +542,20 @@ fn quantile(v: &mut [u32], q: f64) -> f64 {
     v[((v.len() - 1) as f64 * q).round() as usize] as f64 / 1e3
 }
 
+/// The loop's interpolation switch: `cur` the applied state, `want` the asked one (the fps sample's or a live pacing
+/// change's); `set` asks the game, which returns what it applied. Returns (applied, wanted from now on): a refusal leaves
+/// both off, so the next fps sample does not ask again and the loop's state matches the game's (rv45).
+pub fn interp_switch(set: impl FnOnce(bool) -> bool, cur: bool, want: bool) -> (bool, bool) {
+    if want == cur {
+        return (cur, want);
+    }
+    let got = set(want);
+    if got != want {
+        plog!("gw: video: interpolation {}: the game kept it {}", if want { "on" } else { "off" }, if got { "on" } else { "off" });
+    }
+    (got, if got != want { got } else { want })
+}
+
 fn env_bool(k: &str) -> Option<bool> {
     let v = std::env::var(k).ok()?.to_ascii_lowercase();
     Some(!matches!(v.as_str(), "" | "0" | "off" | "false" | "no"))
@@ -612,11 +629,8 @@ impl<G: Game> App<G> {
             self.next_present = None;
         }
         if let Some(i) = p.interp {
-            self.interp_env = i;
-            if i != self.interp {
-                self.interp = i;
-                self.game.set_interp(i);
-            }
+            let game = &mut self.game;
+            (self.interp, self.interp_env) = interp_switch(|on| game.set_interp(on), self.interp, i);
         }
         plog!("gw: video: pacing (live): fps cap {}, vsync {}, interp {}", if self.fps_cap > 0.0 { format!("{:.0}", self.fps_cap) } else { "none".into() }, if self.vsync { "on" } else { "off" }, if self.interp_env { "on" } else { "off" });
     }
@@ -840,11 +854,8 @@ impl<G: Game> App<G> {
         self.fps_ticks0 = self.clock.ticks;
         let (sim_ms, ren_ms) = (std::mem::take(&mut self.tick_time).as_secs_f64() * 1e3, std::mem::take(&mut self.present_time).as_secs_f64() * 1e3);
         // interpolation is off unless forced on (MELEE_INTERP=1): one rendered frame per sim tick
-        let want = self.interp_env;
-        if want != self.interp {
-            self.interp = want;
-            self.game.set_interp(want);
-        }
+        let game = &mut self.game;
+        (self.interp, self.interp_env) = interp_switch(|on| game.set_interp(on), self.interp, self.interp_env);
         if melee_core::frameprof::on() {
             self.profile_pacing(fps);
         }

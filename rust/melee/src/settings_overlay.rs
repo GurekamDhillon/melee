@@ -425,6 +425,32 @@ impl Overlay {
         }
     }
 
+    /// Whether a row applies at once (live) or is saved for the next launch.
+    pub fn set_live(&mut self, key: &str, live: bool) {
+        for r in self.pages.iter_mut().flat_map(|p| p.rows.iter_mut()) {
+            if r.key == key {
+                r.live = live;
+            }
+        }
+    }
+
+    /// A row's (live, stored value, note), for checks.
+    pub fn row_state(&self, key: &str) -> Option<(bool, String, String)> {
+        self.pages.iter().flat_map(|p| p.rows.iter()).find(|r| r.key == key).map(|r| (r.live, r.stored(), r.note.clone()))
+    }
+
+    /// Step a row as the pad's left / right would (`d` -1 / +1), recording the change: for checks of what a caller gets.
+    pub fn step_row(&mut self, key: &str, d: i32) -> bool {
+        for (pi, p) in self.pages.iter().enumerate() {
+            if let Some(ri) = p.rows.iter().position(|r| r.key == key) {
+                (self.page, self.row) = (pi, ri);
+                self.change(d);
+                return true;
+            }
+        }
+        false
+    }
+
     pub fn set_note(&mut self, key: &str, note: String) {
         for p in &mut self.pages {
             for r in &mut p.rows {

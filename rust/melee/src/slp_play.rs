@@ -271,10 +271,11 @@ impl Game for SlpPlay {
     }
 
 
-    fn set_interp(&mut self, on: bool) {
+    fn set_interp(&mut self, on: bool) -> bool {
         let on = on && crate::play_net::pose_capture_allowed(on, "replay");
         self.interp = on;
         melee_runtime::pose_capture::ON.store(on, std::sync::atomic::Ordering::Relaxed);
+        on
     }
 
     fn present(&mut self, window: &Arc<Window>, alpha: f64) {

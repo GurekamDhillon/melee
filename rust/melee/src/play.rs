@@ -1360,11 +1360,12 @@ impl Game for Play {
         }
     }
 
-    fn set_interp(&mut self, on: bool) {
+    fn set_interp(&mut self, on: bool) -> bool {
         let on = on && crate::play_net::pose_capture_allowed(on, "play");
         log(&format!("render interpolation {}", if on { "on" } else { "off" }));
         self.interp = on;
         melee_runtime::pose_capture::ON.store(on, std::sync::atomic::Ordering::Relaxed);
+        on
     }
 
     fn present(&mut self, window: &Arc<Window>, alpha: f64) {

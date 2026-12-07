@@ -769,6 +769,19 @@ fn main_inner() -> ExitCode {
             println!("gx-mode: {} (host mask: {})", if thread { "thread" } else { "tick" }, melee_engine::snapmask::source().name());
             ExitCode::SUCCESS
         }
+        // `melee interp-switch-check`: render interpolation's refusal in rollback runs on the decode thread only (gate)
+        Some("interp-switch-check") => match play_net::interp_switch_check() {
+            Ok(lines) => {
+                for l in lines {
+                    println!("{l}");
+                }
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                println!("FAIL interp switch: {e}");
+                ExitCode::FAILURE
+            }
+        },
         // `melee gx-ticket-check`: the async GX decode hands out exactly the frame asked for (gate; no GPU, no disc)
         Some("gx-ticket-check") => match melee_gx::asynccheck::run() {
             Ok(lines) => {

@@ -1474,6 +1474,9 @@ impl RetailPlay {
         let fight = matches!(self.cur.1 as u32, melee_types::GS_VS | 3) || self.net.is_some();
         crate::ladder_client::ui_tick(self.settings.as_mut().unwrap(), fight);
         let o = self.settings.as_mut().unwrap();
+        // a rollback run whose GX decode is on its thread cannot switch interpolation on: its row saves for the next
+        // launch instead of applying (rv45)
+        crate::play_net::sync_interp_row(o, crate::play_net::interp_locked());
         // Shift+Tab under YouGame (own window) opens this menu too: one F1 press.
         let f1 = (pads.focused && pads.keys_down.contains(&winit::keyboard::KeyCode::F1)) || melee_platform::yougame::take_menu_request();
         let keys: Vec<u32> = if o.open { pads.ui_keys.as_mut().map(std::mem::take).unwrap_or_default() } else { Vec::new() };
@@ -2175,11 +2178,12 @@ impl Game for RetailPlay {
         self.tick_playback(pads);
     }
 
-    fn set_interp(&mut self, on: bool) {
+    fn set_interp(&mut self, on: bool) -> bool {
         let on = on && crate::play_net::pose_capture_allowed(on, "play");
         self.interp = on;
         melee_runtime::pose_capture::ON.store(on, std::sync::atomic::Ordering::Relaxed);
         melee_engine::gxbridge::apply_chunk(); // no mid-frame GX chunks with pose capture (gxbridge::apply_chunk)
+        on
     }
 
     fn present(&mut self, window: &Arc<Window>, alpha: f64) {

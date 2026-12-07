@@ -113,6 +113,11 @@ fi
 if [ "$engine" = tu ] && [ -z "$only" ]; then
   if "$exe" gx-ticket-check >"$tmp/gxticket.log" 2>&1; then echo "ok   gx tickets: $(grep -c '^ok ' "$tmp/gxticket.log") checks"; else echo "FAIL gx ticket check (see $tmp/gxticket.log)"; grep FAIL "$tmp/gxticket.log" | head -3; fail=1; fi
 fi
+# render interpolation's refusal (melee interp-switch-check, rv45): only in a rollback run whose GX decode is on its
+# thread (not a run without arena trim), the overlay's row then saves for the next launch, the loop keeps it off
+if [ "$engine" = tu ] && [ -z "$only" ]; then
+  if "$exe" interp-switch-check >"$tmp/interpsw.log" 2>&1; then echo "ok   interp switch: $(grep -c '^ok ' "$tmp/interpsw.log") checks"; else echo "FAIL interp switch check (see $tmp/interpsw.log)"; grep FAIL "$tmp/interpsw.log" | head -3; fail=1; fi
+fi
 # the rollback GX mode (melee gx-mode, play_net::rollback_gx_mode): this exe (its host mask known) decodes on the thread; a
 # copy without its mask (Linux: stripped, no .snapmask; Windows: no .pdb / .snapmask beside it) keeps the decode in the tick
 if [ "$engine" = tu ] && [ -z "$only" ]; then

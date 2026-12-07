@@ -172,6 +172,30 @@ pub fn notice_due(frames: u32, at_start: [i32; 4], now: [i32; 4]) -> bool {
     frames >= NOTICE_FRAMES || at_start.iter().zip(now.iter()).any(|(a, b)| *a > 0 && b < a)
 }
 
+/// Who shows a bracket set's procedure (scratch/bracket-strikes-plan.md G1; the site's docs/set-procedure.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProcFront {
+    /// A ladder set, or a set with no procedure: today's flow.
+    Off,
+    /// Both players on our build and the site hands the step to the game: declare on the select, strike on the stage
+    /// select, lock in by itself.
+    Guided,
+    /// The set page runs the procedure (a stock Slippi peer, or a step the game cannot show): today's Direct flow, the
+    /// site's stage applied by itself.
+    Fallback,
+}
+
+/// The front for a set (pure, tested): `matched_has_procedure` the queue's `procedure` on a bracket set; `site_front`
+/// the procedure state's `front` (`None`: not read yet); `peer_ours` the Direct peer's hello announced
+/// `FEAT_STRIKES | FEAT_DECLARE` (`Client::peer_is_ours`). Guided only when both say so.
+pub fn proc_front(matched_has_procedure: bool, site_front: Option<&str>, peer_ours: bool) -> ProcFront {
+    match (matched_has_procedure, site_front) {
+        (false, _) => ProcFront::Off,
+        (true, Some("game")) if peer_ours => ProcFront::Guided,
+        (true, _) => ProcFront::Fallback,
+    }
+}
+
 /// The opponent's name and code of a waiting or matched state.
 fn opponent(q: &Queue) -> Option<(String, String, Option<String>)> {
     match q {
@@ -814,6 +838,24 @@ mod tests {
         assert!(!lc::decided([1, 0], 3) && !lc::decided([1, 1], 3));
         assert!(lc::decided([2, 1], 3) && lc::decided([0, 2], 3));
         assert!(!lc::decided([2, 2], 5) && lc::decided([3, 1], 5));
+    }
+
+    /// G1: guided only when the site hands the step to the game AND the Direct peer is ours with both features.
+    #[test]
+    fn proc_front_table() {
+        use ProcFront::*;
+        for (has, front, ours, want) in [
+            (false, Some("game"), true, Off),
+            (false, None, false, Off),
+            (true, Some("game"), true, Guided),
+            (true, Some("game"), false, Fallback),
+            (true, Some("web"), true, Fallback),
+            (true, Some("web"), false, Fallback),
+            (true, None, true, Fallback),
+            (true, Some("later-kind"), true, Fallback),
+        ] {
+            assert_eq!(proc_front(has, front, ours), want, "{has} {front:?} {ours}");
+        }
     }
 
     #[test]

@@ -384,6 +384,21 @@ pub const FEAT_DECLARE: u32 = 1 << 1;
 pub const FEAT_HOVER_MIRROR: u32 = 1 << 2;
 /// What this build implements today: none of the bracket features yet (the hello itself says "our build").
 pub const OUR_FEATURES: u32 = 0;
+/// The features this process announces: [`OUR_FEATURES`], or `MELEE_NP_TEST_FEATURES` (tests only: `0` makes our build
+/// act as one without the bracket flow, the plan's fallback pair; a number or `0x` hex).
+pub fn our_features() -> u32 {
+    static V: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        let v = std::env::var("MELEE_NP_TEST_FEATURES").ok().and_then(|v| {
+            let v = v.trim();
+            v.strip_prefix("0x").map_or_else(|| v.parse().ok(), |h| u32::from_str_radix(h, 16).ok())
+        });
+        if let Some(f) = v {
+            eprintln!("slippi: TEST: our features are {f:#x} (MELEE_NP_TEST_FEATURES)");
+        }
+        v.unwrap_or(OUR_FEATURES)
+    })
+}
 const FEATURE_NAMES: [(u32, &str); 3] = [(FEAT_STRIKES, "strikes"), (FEAT_DECLARE, "declare"), (FEAT_HOVER_MIRROR, "hover mirror")];
 
 /// Our build's hello (`MSG_OUR_HELLO`, 0xDE), a session note only: it never touches pads, acks, selections, rollback
@@ -891,7 +906,7 @@ impl Client {
             eprintln!("slippi: TEST: not sending our hello (MELEE_NP_TEST_NO_HELLO)");
             return;
         }
-        let b = OurHello::encode(self.local_port, OUR_FEATURES);
+        let b = OurHello::encode(self.local_port, our_features());
         self.send(&b);
     }
 

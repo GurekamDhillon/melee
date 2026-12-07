@@ -416,7 +416,7 @@ pub fn start() {
 }
 
 /// TEST ONLY: parse `MELEE_LADDER_TEST_VIEW`, `;`-separated `key=value` items, for screenshots of the ladder menus:
-/// `acct=signed_out|signing_in|not_set_up|in:<name>:<code>`, `queue=idle|searching:<secs>|matched:<opp>:<code>:<wins>-<losses>[:ruleset]|cooldown:<secs>`,
+/// `acct=signed_out|signing_in|not_set_up|in:<name>:<code>`, `queue=idle|searching:<secs>|matched:<opp>:<code>:<wins>-<losses>[:ruleset|ok[:<event>]]|cooldown:<secs>`,
 /// `err=<label>`, `connect=1` (offer the matched set's Slippi Direct connect once, as the worker would).
 #[cfg(not(feature = "real-net"))]
 fn test_view(spec: &str, now: i64) -> Option<View> {
@@ -443,7 +443,7 @@ fn test_view(spec: &str, now: i64) -> Option<View> {
                     "matched" => {
                         let (a, b) = p.get(3)?.split_once('-')?;
                         let ruleset = if p.get(4) == Some(&"ruleset") { Ruleset { best_of: 3, stocks: 3, timer_secs: 480, legal_stages: vec![31] } } else { Ruleset { best_of: 3, stocks: 4, timer_secs: 480, legal_stages: vec![2, 3, 8, 28, 31, 32] } };
-                        Queue::Matched(Matched { set_id: 1, opponent: ladder_api::clean(p.get(1)?, 24), opponent_code: p.get(2).filter(|c| code_ok(c))?.to_string(), best_of: 3, wins: [a.parse().ok()?, b.parse().ok()?], ruleset: Some(ruleset) })
+                        Queue::Matched(Matched { set_id: 1, opponent: ladder_api::clean(p.get(1)?, 24), opponent_code: p.get(2).filter(|c| code_ok(c))?.to_string(), best_of: 3, wins: [a.parse().ok()?, b.parse().ok()?], ruleset: Some(ruleset), event: p.get(5).map(|e| ladder_api::clean(e, 24)) })
                     }
                     _ => return None,
                 }

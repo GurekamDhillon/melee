@@ -210,6 +210,14 @@ impl SpecServer {
             b'K' if d.len() >= 17 => {
                 let have = u32::from_le_bytes(d[5..9].try_into().unwrap()) as usize;
                 let echo = u64::from_le_bytes(d[9..17].try_into().unwrap());
+                // the slot limit again at confirmation: several hellos may have been pending at once
+                let full = self.peers.values().filter(|p| p.accepted).count() >= MAX_SPECTATORS;
+                if self.peers.get(&from).is_some_and(|p| p.cookie == echo && !p.accepted) && full {
+                    self.peers.remove(&from);
+                    self.refused += 1;
+                    self.send(from, b"Rspectator limit reached");
+                    return;
+                }
                 if let Some(p) = self.peers.get_mut(&from).filter(|p| p.cookie == echo) {
                     if !p.accepted {
                         p.accepted = true;
@@ -227,7 +235,8 @@ impl SpecServer {
                     }
                 }
             }
-            b'B' => {
+            // a bye carries the cookie too: a forged one cannot drop a spectator
+            b'B' if d.len() >= 13 && self.peers.get(&from).is_some_and(|p| p.cookie == u64::from_le_bytes(d[5..13].try_into().unwrap())) => {
                 if self.peers.remove(&from).is_some() {
                     log(&format!("host: spectator {from:?} left"));
                 }
@@ -585,7 +594,9 @@ impl SpecClient {
     }
 
     pub fn bye(&self) {
-        self.send(b"B");
+        let mut b = vec![b'B'];
+        b.extend_from_slice(&self.cookie.to_le_bytes());
+        self.send(&b);
     }
 }
 
@@ -657,5 +668,21 @@ mod tests {
         assert_eq!(srv.joined, 1);
         let got = recv(&sp);
         assert!(got.iter().any(|p| p[4] == b'D'), "stream after the cookie");
+        // a bye without the cookie is ignored; with it, the spectator leaves
+        let bye = |c: Option<u64>| {
+            let mut b = MAGIC.to_vec();
+            b.push(b'B');
+            if let Some(c) = c {
+                b.extend_from_slice(&c.to_le_bytes());
+            }
+            b
+        };
+        sp.send_to(&bye(None), to).unwrap();
+        sp.send_to(&bye(Some(cookie ^ 1)), to).unwrap();
+        srv.update(&rec, false);
+        assert_eq!(srv.peers.len(), 1);
+        sp.send_to(&bye(Some(cookie)), to).unwrap();
+        srv.update(&rec, false);
+        assert!(srv.peers.is_empty());
     }
 }

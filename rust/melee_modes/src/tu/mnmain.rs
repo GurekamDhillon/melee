@@ -1950,6 +1950,16 @@ pub unsafe extern "C" fn mn_80229A7C(
             // port: the Envoy row's own line, in the disc's font: retail's text and line header, our glyphs
             (*text).sis_buffer = envoy_desc_sis((*text).sis_buffer);
         }
+        // port: the ladder gate sent the player back with a reason (slippi_online.rs): it stands in the ladder row's
+        // description bar while the cursor stays there (SdMenu's text ids cannot hold run-time text)
+        if menu_kind as ::core::ffi::c_int == MENU_KIND_8 as ::core::ffi::c_int
+            && selection == super::slippi_online::row_of(super::slippi_online::MODE_RANKED) as ::core::ffi::c_int
+        {
+            if let Some(r) = super::slippi_online::ladder_reason() {
+                static mut REASON_BUF: [u8; 256] = [0; 256];
+                (*text).sis_buffer = line_sis((*text).sis_buffer, r.as_bytes(), &raw mut REASON_BUF as *mut u8);
+            }
+        }
     }
 }
 /// The Envoy row's description as SIS data: the header of the retail line it replaces (colour, scale; read from the
@@ -1957,7 +1967,11 @@ pub unsafe extern "C" fn mn_80229A7C(
 /// disc font's table), spaces 0x1A, and the retail tail (0x19 end of run, 0x0F, 0x0D, end).
 unsafe fn envoy_desc_sis(retail: *mut u8) -> *mut u8 {
     static mut BUF: [u8; 256] = [0; 256];
-    let buf = &raw mut BUF as *mut u8;
+    line_sis(retail, b"A co-op run of fights, picks and a boss.", &raw mut BUF as *mut u8)
+}
+/// A description line of our own in the disc's font (`envoy_desc_sis`'s recipe): the retail line's header, `line`'s
+/// glyphs, the retail tail; written into `buf` (256 bytes).
+unsafe fn line_sis(retail: *mut u8, line: &[u8], buf: *mut u8) -> *mut u8 {
     let mut n = 0usize;
     let mut put = |b: u8| { if n < 255 { *buf.add(n) = b; n += 1; } };
     let mut h = 0usize;
@@ -1966,7 +1980,7 @@ unsafe fn envoy_desc_sis(retail: *mut u8) -> *mut u8 {
         h += 1;
     }
     put(0x18);
-    for &c in b"A co-op run of fights, picks and a boss." {
+    for &c in line {
         if c == b' ' {
             put(0x1A);
             continue;
@@ -3160,6 +3174,10 @@ pub unsafe extern "C" fn mn_8022B3A0(mut state: u8_0) -> *mut HSD_GObj {
         user_data as *mut ::core::ffi::c_void,
     );
     (*user_data).menu_kind = mn_804A04F0.cur_menu;
+    // port: the ladder gate hides the online menu's rows (slippi_online.rs)
+    if mn_804A04F0.cur_menu as ::core::ffi::c_int == MENU_KIND_8 as ::core::ffi::c_int {
+        super::slippi_online::menu_built(user_data as *mut _);
+    }
     (*user_data).hovered_selection = mn_804A04F0.hovered_selection as MenuKind8;
     (*user_data).state = state as MenuState8;
     (*user_data).description = ::core::ptr::null_mut::<HSD_Text>();

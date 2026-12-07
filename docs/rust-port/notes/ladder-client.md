@@ -93,6 +93,44 @@ The owner moved the queue into Slippi's own Online menu. The F1 LADDER page keep
 - **Test hook** (non-real-net only): `MELEE_LADDER_TEST_VIEW` adds `queue=waiting:<name>:<code>:<secs>:me|opp` and
   `after=<secs>:<queue spec>`; `MELEE_LADDER_TEST_SCORE=1-0` seeds the tally.
 
+## 2c. The ladder flow (ladder-flow-proposal, owner Dec 6 night; supersedes "Picking it" and "The set" above)
+
+- **The gate** (`slippi_online.rs` `gate_*`, host `ladder_ranked.rs` `gate_step`). The Ladder row hides the online
+  menu's rows and draws a panel in their place (`Ladder`, then `Sign in on your browser` `2:59` `B Cancel`, or
+  `Checking account`, then `Signed in as <name>`). `Cmd::Gate` on the ladder thread: signed out, the browser sign-in
+  (3:00, `SIGN_IN_WITHIN`), then the account check (`/me`; a missing code is linked from the Slippi login; cooldown,
+  a ruleset Direct cannot play, membership); signed in, the check only (10 s cap in the game, N01). Ok: menu sound 1,
+  `Signed in as`, the select. A set ready: straight into the found moment. A fault: the online menu rebuilt on the
+  Ladder row with Melee's error sound and the fault's reason in the row's description bar (`mnmain.rs` `line_sis`).
+  B: A01 and the browser wait ends (`Cmd::CancelSignIn`); A again on F1 Sign in while signing in does the same.
+- **Faults** (`ladder_client.rs` `faults!`, A01-T01 as proposed): the code goes to the F1 Status (`Idle  A08`) and the
+  log, the reason to the screens and the strip. A refusal of Start on the select shows Slippi's error panel with the
+  reason; Z clears it.
+- **One select for the set.** The select does not queue on entry: Start queues, B leaves the search, Z leaves. The
+  header is `Ladder` (or the event's name) through the set; the Direct select's code line is hidden, `Searching for`
+  reads `Connecting to <name>`. A ladder set's games are each on a random legal stage, picked by the side that would
+  pick the stage at lock-in (`Press START to lock in`); a bracket set keeps its stage select. The set's connect gives
+  up after 60 s (C01).
+- **Leaving a set.** B never leaves a set's select (Melee's error sound). Hold Z (2 s) asks `Forfeit set?` with
+  `A Forfeit  B Back`; A forfeits (`POST /ladder/api/sets/{id}/forfeit`, G05) and shows the set-over screen.
+- **A drop between games** (`play_net` `note_drop`, `ladder_set_over`): the set's select comes back with the reason
+  (`Opponent left`, `Connection lost`, `Desync, replaying game`) and `Reconnecting to <name> 1:59`, dialling the same
+  code again until linked (`POST .../back` ends the site's wait) or 2:00 (the site's `rejoin.until` when it has one)
+  pass: then the set is forfeited (G04, the site's `forfeit: did not come back` by the side that dropped). Two drops
+  still forfeit at once (site).
+- **The set-over screen** (S15, on the ladder's select panel rather than over the results background): `Won 2-1` /
+  `Lost 1-2`, the site's word (`Counted`, `Pending`, `Under review`, `Not counted`; `GET /ladder/api/sets/{id}` after
+  the queued uploads), a note (`Set forfeited`, `You left the set`, `Result saved, sending later`, `Result
+  refused`). A or 4 s after the site's word (10 s at most): the online menu on the Ladder row.
+- **The last game** (coordinator follow-up, Dec 7): when the site's score plus the game just played decides the set
+  (`projected_over`), the link is not kept: the game's results are shown, then the set-over screen waits for the site's
+  word (`Pending`, asked again every 2 s, at most 15 s). Still pending then: back to the set's select, dialling the same
+  code (`Result pending`, G07), as the site still holds the set; not back together in 2:00: the online menu (no
+  forfeit claimed). The projection only chooses results-and-wait; leaving the set is always the site's word.
+- **Test hook** additions (non-real-net): `MELEE_LADDER_TEST_OVER=1` (the set-over screen at the set's connect), `gate=ok|set|<code>[:<secs>]`, `joinerr=<code>`,
+  `verdict=<state>:<me>-<opp>:<1|0>[:forfeit]`, `err=<code>`; `MELEE_LADDER_TEST_REJOIN=1` starts the between-games
+  wait at the set's connect; `MELEE_GATE_PLACE=x,y,font,step` moves the gate's text.
+
 ## 3. Games reach the site
 
 **Slippi's own path does not work for an automatic client.** A broadcast is a WebSocket to Slippi's broadcast server
@@ -165,7 +203,7 @@ Spectator ID is ingested as before, and our game serves Slippi Dolphin's spectat
 
   and reads a snapshot with `try_lock` (a busy lock skips the frame's update, it never waits).
 - During a match the thread does nothing but keep its last state (no polls), so nothing competes with the fight.
-- The browser is opened by a spawned process; the loopback listener runs on the worker thread with a 5 minute limit.
+- The browser is opened by a spawned process; the loopback listener runs on the worker thread with a 3 minute limit.
 
 ## On-screen strings (for owner approval)
 
@@ -180,3 +218,6 @@ New with 2b, waiting for approval: the row label `Ladder` (mixed case like the o
 Waiting for approval: the queue row's `Connect` (matched), the refusal values `Members only`, `No code`, `In set`,
 `Code in use`; the sign-in browser page's `Signed in` / `Sign-in failed`; the site's set page `Confirm`, `Dispute`,
 `Held`.
+
+New with 2c, waiting for approval: see the ladflow report (gate, faults, set-over, forfeit, reconnect strings) and
+the sign-in page's `Return to the game`.

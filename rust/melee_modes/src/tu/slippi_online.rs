@@ -44,12 +44,83 @@ static PICK: AtomicI32 = AtomicI32::new(-1);
 pub static LADDER_ON: AtomicBool = AtomicBool::new(false);
 /// Host-set, menu-only: the ladder account is signed in (picking the row then opens the select and queues).
 pub static LADDER_SIGNED_IN: AtomicBool = AtomicBool::new(false);
-/// The ladder row's request for the host ([`take_ranked`]): 0 none, [`RANKED_SIGN_IN`], [`RANKED_OPEN`].
+/// The ladder row's request for the host ([`take_ranked`]): 0 none, [`RANKED_GATE`], [`RANKED_OPEN`].
 static RANKED_REQ: AtomicI32 = AtomicI32::new(0);
-/// Picked while signed out: the host starts the browser sign-in, then queues and opens the select.
-pub const RANKED_SIGN_IN: i32 = 1;
-/// Picked while signed in: the online select opens on the ladder's panel and the host queues.
+/// Picked: the ladder gate opens (the browser sign-in when signed out, else the account check).
+pub const RANKED_GATE: i32 = 1;
+/// The gate let the player through: the ladder's select is open (idle: Start queues).
 pub const RANKED_OPEN: i32 = 2;
+
+/// The ladder gate (ladder-flow-proposal S3/S4, owner Dec 6: its own screen): the online menu's frame with the rows
+/// swapped for one panel, while the host signs in or checks the account. The host (melee/src/ladder_ranked.rs) writes
+/// the phase and the exit; the menu draws it and passes B on. Off the image, no heap (`slippi_css::HostCell`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Gate {
+    /// `GATE_*`.
+    pub phase: u8,
+    /// [`GATE_BROWSER`]: seconds left for the browser to come back.
+    pub secs: i32,
+    /// [`GATE_SIGNED_IN`]: the account's name.
+    pub name: super::slippi_css::Text<32>,
+    /// The menu's request for the host: [`GREQ_CANCEL`] (B).
+    pub req: u8,
+    /// The host's word to the menu: `GEXIT_*` (taken by the menu, once).
+    pub exit: u8,
+    /// A sound to play now (menu sounds: 0 back, 1 confirm, 3 error; -1 none), taken by the menu.
+    pub sfx: i8,
+    /// [`GEXIT_MENU`]: the reason for the description bar (never the code: that is the F1 Status's and the log's).
+    pub reason: super::slippi_css::Text<48>,
+}
+pub const GATE_OFF: u8 = 0;
+/// Waiting for the browser (the sign-in), with the time left; B cancels.
+pub const GATE_BROWSER: u8 = 1;
+/// Checking the account (normally under half a second); B cancels quietly.
+pub const GATE_CHECKING: u8 = 2;
+/// "Signed in as <name>", a moment before the select.
+pub const GATE_SIGNED_IN: u8 = 3;
+/// B on the gate.
+pub const GREQ_CANCEL: u8 = 1;
+/// Back to the online menu's rows, on the ladder row, the reason in the description bar.
+pub const GEXIT_MENU: u8 = 1;
+/// On to the ladder's select.
+pub const GEXIT_SELECT: u8 = 2;
+pub static GATE: super::slippi_css::HostCell<Gate> = super::slippi_css::HostCell::new(&melee_hoststate::LADDER_GATE, || Gate { sfx: -1, ..Default::default() });
+
+/// The gate's panel lines for a phase (pure, tested): `[header, line, timer, prompt]`.
+pub fn gate_lines(g: &Gate) -> [String; 4] {
+    let mmss = |s: i32| format!("{}:{:02}", s.max(0) / 60, s.max(0) % 60);
+    match g.phase {
+        GATE_BROWSER => ["Ladder".into(), "Sign in on your browser".into(), mmss(g.secs), "B Cancel".into()],
+        GATE_CHECKING => ["Ladder".into(), "Checking account".into(), String::new(), String::new()],
+        GATE_SIGNED_IN => ["Ladder".into(), format!("Signed in as {}", g.name.as_str()), String::new(), String::new()],
+        _ => Default::default(),
+    }
+}
+
+/// The description bar's reason for the ladder row (after the gate sent the player back): shown while the cursor
+/// stays on the row. Menu-thread only.
+static mut REASON: [u8; 48] = [0; 48];
+static mut REASON_LEN: usize = 0;
+/// The reason the ladder row's description shows instead of Slippi's line, if any.
+pub fn ladder_reason() -> Option<&'static str> {
+    unsafe {
+        let s = core::str::from_utf8(&(&*(&raw const REASON))[..REASON_LEN]).ok()?;
+        (!s.is_empty()).then_some(s)
+    }
+}
+fn set_reason(r: &str) {
+    unsafe {
+        let n = r.len().min(48);
+        (&mut *(&raw mut REASON))[..n].copy_from_slice(&r.as_bytes()[..n]);
+        REASON_LEN = n;
+    }
+}
+/// The online menu's data while it is up (set when it is built, mnmain.rs `mn_8022B3A0`): the gate hides its rows.
+pub static mut MENU_DATA: *mut MainMenuData = core::ptr::null_mut();
+/// The gate's text on the menu (its own SIS text, freed with the gate).
+static mut GATE_TEXT: *mut HSD_Text = core::ptr::null_mut();
+static mut GATE_SHOWN: [u8; 4] = [0; 4];
+static mut GATE_HASH: u64 = 0;
 /// The host asks the next main-menu entry to open on the online menu's ladder row (a ladder set is over).
 static OPEN_ONLINE: AtomicBool = AtomicBool::new(false);
 
@@ -152,6 +223,9 @@ pub unsafe extern "C" fn online_menu_think(_gp: *mut HSD_GObj) {
     let buttons = mn_80229624(4);
     mn_804A04F0.buttons = buttons as u64;
     let cur = mn_804A04F0.hovered_selection as i32;
+    if gate_think(buttons) {
+        return;
+    }
     if buttons & MenuInput_Confirm as u32 != 0 {
         if !row_unlocked(cur) {
             sfxBack();
@@ -160,17 +234,15 @@ pub unsafe extern "C" fn online_menu_think(_gp: *mut HSD_GObj) {
         sfxForward();
         let mode = ROWS[cur as usize];
         if mode == MODE_RANKED {
-            // our ladder (melee/src/ladder_ranked.rs), never Slippi's ranked matchmaking: PICK is not set
-            if !LADDER_SIGNED_IN.load(Ordering::Relaxed) {
-                eprintln!("online menu: picked the ladder, signed out: the browser sign-in");
-                RANKED_REQ.store(RANKED_SIGN_IN, Ordering::Relaxed);
-                return;
-            }
-            eprintln!("online menu: picked the ladder: its select");
-            RANKED_REQ.store(RANKED_OPEN, Ordering::Relaxed);
-            mn_804A04F0.entering_menu = 1;
-            super::slippi_css::begin(MODE_RANKED, "");
-            super::slippi_css::enter_from_menu();
+            // our ladder (melee/src/ladder_ranked.rs), never Slippi's ranked matchmaking: PICK is not set. The gate
+            // opens at once (rule 1: nothing happens without a screen); the host decides sign-in or account check.
+            eprintln!("online menu: picked the ladder: the gate ({})", if LADDER_SIGNED_IN.load(Ordering::Relaxed) { "account check" } else { "browser sign-in" });
+            set_reason("");
+            GATE.with(|g| {
+                *g = Gate { phase: if LADDER_SIGNED_IN.load(Ordering::Relaxed) { GATE_CHECKING } else { GATE_BROWSER }, secs: 180, sfx: -1, ..Default::default() };
+            });
+            RANKED_REQ.store(RANKED_GATE, Ordering::Relaxed);
+            gate_rows(true);
             return;
         }
         eprintln!("online menu: picked {} (mode {mode})", mode_name(mode));
@@ -187,11 +259,14 @@ pub unsafe extern "C" fn online_menu_think(_gp: *mut HSD_GObj) {
         super::slippi_css::enter_from_menu();
     } else if buttons & MenuInput_Back as u32 != 0 {
         sfxBack();
+        set_reason("");
         mn_804A04F0.entering_menu = 0;
         eprintln!("online menu: back to the 1P menu");
         mn_80229894(MENU_KIND_1P as s32, SEL_1P_2 as u16, 0);
     } else if buttons & (MenuInput_Up as u32 | MenuInput_Down as u32) != 0 {
         sfxMove();
+        // the gate's reason goes once the cursor leaves the ladder row
+        set_reason("");
         let step = if buttons & MenuInput_Up as u32 != 0 { count - 1 } else { 1 };
         let mut s = cur;
         for _ in 0..count {
@@ -202,6 +277,169 @@ pub unsafe extern "C" fn online_menu_think(_gp: *mut HSD_GObj) {
         }
         mn_804A04F0.hovered_selection = s as u16;
     }
+}
+
+/// The row joints the gate hid, with whether each was hidden before (restored exactly when the gate ends: a lock icon
+/// or a scrolled-off row stays as it was).
+static mut GATE_SAVED: [(usize, bool); 512] = [(0, false); 512];
+static mut GATE_SAVED_N: usize = 0;
+
+/// The online menu was built (`mn_8022B3A0`): its data for the gate, and no saved joints of an older menu.
+pub unsafe fn menu_built(d: *mut MainMenuData) {
+    MENU_DATA = d;
+    GATE_SAVED_N = 0;
+}
+
+/// The gate's rows: hidden while the gate is up (the online menu's frame and grid stay, so the cut is soft), shown
+/// again as they were when it ends ([`gate_think`]). The menu is not rebuilt: a rebuild of the same menu kind leaves
+/// the old menu's objects up (`mn_8022AD0C` only leaves when `cur_menu` changes).
+unsafe fn gate_rows(hide: bool) {
+    unsafe fn walk(j: *mut HSD_JObj, f: &mut dyn FnMut(*mut HSD_JObj)) {
+        let mut c = j;
+        while !c.is_null() {
+            f(c);
+            walk((*c).child, f);
+            c = (*c).next;
+        }
+    }
+    let saved = &mut *(&raw mut GATE_SAVED);
+    let n = &mut *(&raw mut GATE_SAVED_N);
+    if !hide {
+        for &(p, was) in saved[..*n].iter() {
+            let j = p as *mut HSD_JObj;
+            if !was {
+                (*j).flags &= !(JOBJ_HIDDEN as u32);
+            }
+        }
+        *n = 0;
+        return;
+    }
+    let d = MENU_DATA;
+    if d.is_null() || *n != 0 {
+        return;
+    }
+    for i in 0..ROWS.len() {
+        let j = (*d).tree[super::mnmain::mn_803EAE68[i] as usize];
+        if j.is_null() {
+            continue;
+        }
+        // the row's own joint and everything under it (not its siblings: the next row)
+        let mut each = |c: *mut HSD_JObj| {
+            if *n < saved.len() {
+                saved[*n] = (c as usize, (*c).flags & JOBJ_HIDDEN as u32 != 0);
+                *n += 1;
+                (*c).flags |= JOBJ_HIDDEN as u32;
+            }
+        };
+        each(j);
+        walk((*j).child, &mut each);
+    }
+}
+
+unsafe fn gate_text_free() {
+    if !GATE_TEXT.is_null() {
+        HSD_SisLib_803A5CC4(GATE_TEXT);
+        GATE_TEXT = core::ptr::null_mut();
+    }
+    GATE_HASH = 0;
+}
+
+/// The gate's panel where the rows were: the header, the line, the timer and the prompt (SIS text in the menu's own
+/// font and canvas, as the description bar's). Rebuilt only when a line changes.
+unsafe fn gate_draw(g: &Gate) {
+    use melee_runtime::tu::hsd_3A64 as sis;
+    let lines = gate_lines(g);
+    let hash = lines.iter().fold(0xcbf29ce484222325u64, |h, l| l.bytes().fold(h ^ 0xff, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3)));
+    if hash == GATE_HASH && !GATE_TEXT.is_null() {
+        return;
+    }
+    gate_text_free();
+    let t = sis::HSD_SisLib_803A6754(0, super::mnmain::mn_804D6BB4 as i32);
+    if t.is_null() {
+        return;
+    }
+    let tune = |i: usize, d: f32| -> f32 {
+        std::env::var("MELEE_GATE_PLACE").ok().and_then(|s| s.split(',').nth(i).and_then(|x| x.trim().parse().ok())).unwrap_or(d)
+    };
+    (*t).pos_x = tune(0, -13.0);
+    (*t).pos_y = tune(1, -6.0);
+    (*t).pos_z = 17.0;
+    (*t).box_size_x = 400.0;
+    (*t).box_size_y = 200.0;
+    let f = tune(2, 0.03);
+    (*t).font_size.x = f;
+    (*t).font_size.y = f;
+    (*t).default_alignment = 0;
+    (*t).default_kerning = 1;
+    let white = GXColor { r: 0xff, g: 0xff, b: 0xff, a: 0xff };
+    let gray = GXColor { r: 0xb4, g: 0xb4, b: 0xb4, a: 0xff };
+    let gold = GXColor { r: 0xf0, g: 0xc0, b: 0x50, a: 0xff };
+    let step = tune(3, 60.0);
+    // (line, y in the text's units, scale, colour): header, the line, the timer, the prompt
+    let place = [(0.0, 1.2, gold), (step * 1.4, 1.0, white), (step * 2.4, 1.0, white), (step * 3.8, 0.8, gray)];
+    for (l, &(y, s, c)) in lines.iter().zip(place.iter()) {
+        if l.is_empty() {
+            continue;
+        }
+        let n = sis::HSD_SisLib_803A6B98_bytes(t, 0.0, y, Some(&super::slippi_css::sis_text(l)));
+        sis::HSD_SisLib_803A7548(t, n, s, s);
+        sis::HSD_SisLib_803A74F0(t, n, &c);
+    }
+    GATE_TEXT = t;
+    GATE_HASH = hash;
+}
+
+/// The gate's part of the online menu's think. True while the gate has the menu (no row input). The host's exit: back
+/// to the rows on the ladder row (the menu rebuilt, the reason in the description bar), or on to the ladder's select.
+unsafe fn gate_think(buttons: u32) -> bool {
+    let g = GATE.with(|g| {
+        let c = *g;
+        g.exit = 0;
+        g.sfx = -1;
+        c
+    });
+    if g.sfx >= 0 {
+        lbAudioAx_80024030(g.sfx as i32);
+    }
+    match g.exit {
+        GEXIT_MENU => {
+            gate_text_free();
+            GATE.with(|x| x.phase = GATE_OFF);
+            set_reason(g.reason.as_str());
+            eprintln!("online menu: ladder gate: back to the online menu ({})", if g.reason.is_empty() { "-" } else { g.reason.as_str() });
+            // the rows back as they were, the cursor on the ladder row, and its description bar rebuilt with the
+            // reason (mnmain.rs `mn_80229A7C` asks `ladder_reason`); no menu rebuild (see `gate_rows`)
+            gate_rows(false);
+            let d = MENU_DATA;
+            mn_804A04F0.hovered_selection = row_of(MODE_RANKED) as u16;
+            if !d.is_null() {
+                super::mnmain::mn_80229A7C_dontinline(d as *mut core::ffi::c_void, MENU_KIND_8 as core::ffi::c_int, row_of(MODE_RANKED) as core::ffi::c_int);
+            }
+            return true;
+        }
+        GEXIT_SELECT => {
+            gate_text_free();
+            GATE.with(|x| x.phase = GATE_OFF);
+            eprintln!("online menu: ladder gate: on to the ladder's select");
+            // the rows stay hidden while the menu leaves; its joints go with it
+            GATE_SAVED_N = 0;
+            RANKED_REQ.store(RANKED_OPEN, Ordering::Relaxed);
+            mn_804A04F0.entering_menu = 1;
+            super::slippi_css::begin(MODE_RANKED, "");
+            super::slippi_css::enter_from_menu();
+            return true;
+        }
+        _ => {}
+    }
+    if g.phase == GATE_OFF {
+        return false;
+    }
+    if buttons & MenuInput_Back as u32 != 0 && g.req == 0 {
+        GATE.with(|x| x.req = GREQ_CANCEL);
+        eprintln!("online menu: ladder gate: B");
+    }
+    gate_draw(&g);
+    true
 }
 
 // ---- connect-code entry (plan step 7) ----------------------------------------------------------------------------

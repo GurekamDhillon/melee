@@ -312,7 +312,9 @@ pub fn rematch_env(match_args: &[String], winner_port: i32, link: &str) -> Optio
 pub fn set_goes_on() -> bool {
     let Some(set) = std::env::var("MELEE_SLIPPI_SET").ok().filter(|v| !v.is_empty()) else { return false };
     // a ladder set ends when one side has the majority (counted as the games end, ladder_client::record_game)
-    if crate::ladder_client::set_id() != 0 && crate::ladder_client::set_decided() {
+    // the site's word, or the last game most likely decided it (the site's score plus that game): then this game's
+    // results are shown and the set-over screen waits for the site (ladder_ranked.rs), never straight back to the select
+    if crate::ladder_client::set_id() != 0 && (crate::ladder_client::set_decided() || crate::ladder_client::projected_over()) {
         return false;
     }
     let played = set.split(';').nth(2).and_then(|g| g.parse::<u32>().ok()).unwrap_or(0) + 1;

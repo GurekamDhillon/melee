@@ -22,7 +22,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 /// The loopback port registered as the native app's redirect (`http://127.0.0.1:47311/callback`).
 pub const CALLBACK_PORT: u16 = 47311;
 /// How long the browser has to come back.
-pub const SIGN_IN_WITHIN: Duration = Duration::from_secs(300);
+pub const SIGN_IN_WITHIN: Duration = Duration::from_secs(180);
 /// Connect / per-read timeout of a token request.
 const TIMEOUT: Duration = Duration::from_secs(15);
 /// A token is refreshed this many seconds before it expires.
@@ -280,7 +280,9 @@ pub fn parse_callback(request_line: &str, state: &str) -> Callback {
 /// The page the browser shows after the redirect: a title and one label (no sentences).
 fn page(ok: bool) -> Vec<u8> {
     let label = if ok { "Signed in" } else { "Sign-in failed" };
-    let body = format!("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>melee.rs</title></head><body style=\"font-family:sans-serif;background:#111;color:#eee;display:flex;align-items:center;justify-content:center;height:90vh\"><h1>{label}</h1></body></html>");
+    // the game does not take the focus back by itself: the page says where to go (owner approval pending)
+    let back = "<p>Return to the game</p>";
+    let body = format!("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>melee.rs</title></head><body style=\"font-family:sans-serif;background:#111;color:#eee;display:flex;flex-direction:column;align-items:center;justify-content:center;height:90vh\"><h1>{label}</h1>{back}</body></html>");
     format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}", body.len()).into_bytes()
 }
 

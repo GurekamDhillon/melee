@@ -2506,7 +2506,9 @@ pub unsafe extern "C" fn mnCharSel_CursorThink(gobj: *mut HSD_GObj) {
                     if mnCharSel_804D6CF3 & mnCharSel_804D50C8[(*cursor).x4 as usize] != 0 {
                         let new_timer: u16 = (*cursor).xA.wrapping_add(1);
                         (*cursor).xA = new_timer;
-                        if new_timer > 0x1E {
+                        if new_timer > 0x1E && super::slippi_css::block_back() {
+                            super::slippi_css::refused_back(&mut (*cursor).xA);
+                        } else if new_timer > 0x1E {
                             mnCharSel_804D6CF6 = 2;
                         }
                     } else {
@@ -2572,7 +2574,9 @@ pub unsafe extern "C" fn mnCharSel_CursorThink(gobj: *mut HSD_GObj) {
                     if mnCharSel_804D6CF3 & mnCharSel_804D50C8[(*cursor).x4 as usize] != 0 {
                         let new_timer: u16 = (*cursor).xA.wrapping_add(1);
                         (*cursor).xA = new_timer;
-                        if new_timer > 0x1E {
+                        if new_timer > 0x1E && super::slippi_css::block_back() {
+                            super::slippi_css::refused_back(&mut (*cursor).xA);
+                        } else if new_timer > 0x1E {
                             mnCharSel_804D6CF6 = 2;
                         }
                     } else {
@@ -2819,7 +2823,9 @@ pub unsafe extern "C" fn mnCharSel_CursorThink(gobj: *mut HSD_GObj) {
 
                     if (*cursor).xC > 17.3f32 && (*cursor).x10 > 22.0f32 {
                         (*cursor).x8 = 1;
-                        if trigger & PAD_A != 0 {
+                        if trigger & PAD_A != 0 && super::slippi_css::block_back() {
+                            super::slippi_css::refused_back(&mut (*cursor).xA);
+                        } else if trigger & PAD_A != 0 {
                             mnCharSel_804D6CF6 = 2;
                             break 'update_display;
                         }

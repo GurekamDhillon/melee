@@ -1801,8 +1801,8 @@ impl RetailPlay {
 
     fn emit_shot(&mut self) {
         let (Some(name), Some(dir), Some(p)) = (self.shot_pending.take(), self.shot_dir.as_ref(), self.presenter.as_mut()) else { return };
-        // with UI mods (or the wait screen's cover) the shot is the window as shown (window-space panels sit outside the EFB)
-        let (w, h, px) = if self.ui.is_some() || self.wait.shown { p.screenshot_window() } else { (p.renderer.width, p.renderer.height, p.screenshot()) };
+        // with UI mods (or the wait screen's cover, or the settings overlay / ladder ticker) the shot is the window as shown (window-space panels sit outside the EFB)
+        let (w, h, px) = if self.ui.is_some() || self.wait.shown || self.settings.as_ref().is_some_and(|o| o.shown) { p.screenshot_window() } else { (p.renderer.width, p.renderer.height, p.screenshot()) };
         let path = dir.join(format!("retail_{name}.png"));
         match write_png(&path, w, h, &px) {
             Ok(()) => log(&format!("screenshot {}", path.display())),

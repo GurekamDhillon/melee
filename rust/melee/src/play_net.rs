@@ -775,7 +775,9 @@ pub fn replay_args(args: &[String]) -> Vec<String> {
         match a.as_str() {
             "--skip-intro" | "--teams" => out.push(a.clone()),
             "--match" if netplay => i += 1,
-            "--stocks" | "--time-secs" | "--items" | "--match" | "--mods" => {
+            // not --mods: its value is a local path (the user's folders) and goes into every .mrpl and to spectators; no
+            // reader uses it (validate::replay_args_allowed drops it). The mods digest is in the netplay handshake.
+            "--stocks" | "--time-secs" | "--items" | "--match" => {
                 if let Some(v) = args.get(i + 1) {
                     out.push(a.clone());
                     out.push(v.clone());
@@ -2873,5 +2875,17 @@ mod netedge_tests {
         assert_eq!(shown_ping(0, 1500), 1500);
         assert_eq!(shown_ping(2000, 1500), 2000);
         assert_eq!(shown_ping(0, 0), 0);
+    }
+}
+
+#[cfg(test)]
+mod replay_args_tests {
+    /// The --mods path is not recorded (security audit L6); the boot options are.
+    #[test]
+    fn mods_path_not_recorded() {
+        let a: Vec<String> = ["play", "--mods", "C:/Users/someone/mods", "--stocks", "4", "--skip-intro"].iter().map(|s| s.to_string()).collect();
+        let r = super::replay_args(&a);
+        assert_eq!(r, ["--stocks", "4", "--skip-intro"]);
+        assert!(!r.iter().any(|x| x.contains("Users") || x == "--mods"));
     }
 }

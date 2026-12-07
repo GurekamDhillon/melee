@@ -9,7 +9,8 @@
 //! The WGSL is Aurora's text (see [`crate::shader`]) put through [`adapt_wgsl`], two mechanical
 //! rewrites naga needs and Dawn does not: `var<immediate>` -> `var<push_constant>`, and pointer
 //! parameters into storage buffers (`ptr<storage, array<u32>>`, which naga rejects) -> a buffer
-//! selector (0 = vbuf, 1 = abuf). Loads read the same words either way.
+//! selector (0 = vbuf, 1 = abuf). Loads read the same words either way. It also drops the helper functions the
+//! entry points never call ([`prune_unused_fns`]), which naga would otherwise keep in every module's IR.
 use crate::consts::*;
 use crate::draw::DrawCmd;
 use crate::state::*;
@@ -24,8 +25,14 @@ pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const IMMEDIATE_SIZE: u32 = 64;
 const UNIFORM_ALIGN: u64 = 256;
 
-/// Rewrite Aurora's WGSL into the dialect naga/wgpu accepts (see the module docs).
+/// Rewrite Aurora's WGSL into the dialect naga/wgpu accepts (see the module docs), without the helper functions the
+/// entry points never call ([`prune_unused_fns`]).
 pub fn adapt_wgsl(src: &str) -> String {
+    prune_unused_fns(&adapt_wgsl_whole(src))
+}
+
+/// [`adapt_wgsl`] keeping every function (tests compare the two).
+pub fn adapt_wgsl_whole(src: &str) -> String {
     let mut s = src
         .replace("var<immediate>", "var<push_constant>")
         .replace("ptr<storage, array<u32>>", "u32")
@@ -51,6 +58,118 @@ pub fn adapt_wgsl(src: &str) -> String {
             out.push_str(line);
         }
     }
+    out
+}
+
+/// Drop the helper functions no entry point reaches. Aurora's text carries every vertex-fetch / TEV helper (~50
+/// functions, most of the source) in every shader, and naga keeps unused functions (its WGSL front end compacts with
+/// `KeepUnused::Yes`): each module then held the parsed and validated IR of all of them for as long as its pipelines
+/// live (wgpu-hal's Vulkan modules keep the IR to compile each stage), a system-heap climb with every new pipeline in
+/// a session (heapcreep). The pipeline code is the same: what is dropped is never called.
+/// A function is a top-level `fn name(` line through the next line that is exactly `}` (how the text is emitted); a
+/// helper is kept when its name appears as an identifier in a kept function; anything unexpected keeps the source.
+pub fn prune_unused_fns(src: &str) -> String {
+    fn ident(c: u8) -> bool {
+        c.is_ascii_alphanumeric() || c == b'_'
+    }
+    fn idents(s: &str) -> std::collections::HashSet<&str> {
+        let b = s.as_bytes();
+        let mut out = std::collections::HashSet::new();
+        let mut i = 0;
+        while i < b.len() {
+            if ident(b[i]) {
+                let a = i;
+                while i < b.len() && ident(b[i]) {
+                    i += 1;
+                }
+                out.insert(&s[a..i]);
+            } else {
+                i += 1;
+            }
+        }
+        out
+    }
+    // (name, byte range of the whole function including its closing line)
+    let mut fns: Vec<(&str, std::ops::Range<usize>)> = Vec::new();
+    let mut pos = 0;
+    let mut open: Option<(&str, usize)> = None;
+    for line in src.split_inclusive('\n') {
+        let start = pos;
+        pos += line.len();
+        match open {
+            None => {
+                if let Some(rest) = line.strip_prefix("fn ") {
+                    let Some(p) = rest.find('(') else { return src.to_string() };
+                    let name = rest[..p].trim();
+                    if name.is_empty() || !name.bytes().all(ident) {
+                        return src.to_string();
+                    }
+                    if line.contains('}') {
+                        return src.to_string(); // a one-line function: not how the text is emitted
+                    }
+                    open = Some((name, start));
+                }
+            }
+            Some((name, a)) => {
+                if line.trim_end() == "}" {
+                    let body = &src[a..pos];
+                    if body.matches('{').count() != body.matches('}').count() {
+                        return src.to_string(); // braces at column 0 inside a function: not how the text is emitted
+                    }
+                    fns.push((name, a..pos));
+                    open = None;
+                } else if line.starts_with("fn ") {
+                    return src.to_string();
+                }
+            }
+        }
+    }
+    if open.is_some() || fns.is_empty() {
+        return src.to_string();
+    }
+    let names: std::collections::HashSet<&str> = fns.iter().map(|f| f.0).collect();
+    if names.len() != fns.len() {
+        return src.to_string(); // overloads are not WGSL; keep it as it is
+    }
+    // roots: every function not a pure helper (the entry points, anything with an attribute line above it) and every
+    // name the text outside functions mentions
+    let mut outside = String::with_capacity(src.len());
+    let mut last = 0;
+    for (_, r) in &fns {
+        outside.push_str(&src[last..r.start]);
+        last = r.end;
+    }
+    outside.push_str(&src[last..]);
+    let mut keep: std::collections::HashSet<&str> = idents(&outside).into_iter().filter(|n| names.contains(n)).collect();
+    for (name, r) in &fns {
+        // an entry point: an attribute line (`@vertex`, `@fragment`, `@compute @workgroup_size(..)`) right above it
+        if src[..r.start].trim_end().rsplit('\n').next().is_some_and(|l| l.trim_start().starts_with('@')) {
+            keep.insert(name);
+        }
+    }
+    if keep.is_empty() {
+        return src.to_string();
+    }
+    let mut work: Vec<&str> = keep.iter().copied().collect();
+    while let Some(n) = work.pop() {
+        let r = &fns.iter().find(|f| f.0 == n).unwrap().1;
+        // the body (after the name) so a function's own name does not count as a call of itself
+        for id in idents(&src[r.start + 3 + n.len()..r.end]) {
+            if names.contains(id) && keep.insert(id) {
+                work.push(id);
+            }
+        }
+    }
+    let mut out = String::with_capacity(src.len());
+    let mut last = 0;
+    for (name, r) in &fns {
+        out.push_str(&src[last..r.start]);
+        if keep.contains(name) {
+            out.push_str(&src[r.clone()]);
+        }
+        last = r.end;
+    }
+    out.push_str(&src[last..]);
     out
 }
 
@@ -996,6 +1115,11 @@ pub struct PipeFactory {
     pub recycle: std::sync::Arc<Recycle>,
     /// Silhouette mode's pipelines ([`crate::silhouette`]), by (pipeline key, draw class): never made with the mode off.
     sil_pipelines: std::sync::Mutex<FxMap<(PipelineKey, u32), wgpu::RenderPipeline>>,
+    /// The GX shader modules by WGSL hash ([`PipelineKey::wgsl_hash`]), shared by every pipeline of that source (configs
+    /// that differ only in cull / blend / depth / write / bias state). A pipeline keeps its modules alive, and on Vulkan
+    /// each module holds its whole naga IR (wgpu-hal keeps it to compile one entry point per stage): one module per
+    /// pipeline kept that IR once per pipeline, a system-heap climb with every new pipeline in a session (heapcreep).
+    modules: std::sync::Mutex<FxMap<u64, wgpu::ShaderModule>>,
 }
 
 /// Spare per-frame buffers on their way back to the thread that fills them: the packing's vertex / array / index / draw
@@ -1330,10 +1454,14 @@ impl PipeFactory {
         let prof = (melee_core::frameprof::on() && !warmlist::WARMING.with(|w| w.get()) && !warmlist::ASYNC.with(|w| w.get())).then(std::time::Instant::now);
         let src = crate::shader::build_shader_source(&pc.shader, u32::MAX);
         let wgsl = adapt_wgsl(&src);
-        let (pipeline, errs) = guarded(|| {
-        let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("GX shader"),
-            source: wgpu::ShaderSource::Wgsl(wgsl.clone().into()),
+        // one shader module per WGSL source, shared by every pipeline made from it (see `modules`)
+        let shared = self.modules.lock().unwrap().get(&wgsl_hash).cloned();
+        let ((pipeline, module), errs) = guarded(|| {
+        let module = shared.clone().unwrap_or_else(|| {
+            self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("GX shader"),
+                source: wgpu::ShaderSource::Wgsl(wgsl.clone().into()),
+            })
         });
         let cull = match pc.cull_mode {
             GX_CULL_FRONT => Some(wgpu::Face::Front),
@@ -1349,7 +1477,7 @@ impl PipeFactory {
             write_mask |= wgpu::ColorWrites::ALPHA;
         }
         let bias_const = -pc.polygon_offset;
-        self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline = self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("GX pipeline"),
             layout: Some(&self.layout),
             vertex: wgpu::VertexState {
@@ -1391,10 +1519,14 @@ impl PipeFactory {
             }),
             multiview: None,
             cache: self.cache.as_ref(),
-        })
+        });
+        (pipeline, module)
         });
         if let Some(e) = errs.first() {
             return Err(format!("{e}\n--- WGSL ---\n{wgsl}"));
+        }
+        if shared.is_none() {
+            self.modules.lock().unwrap().entry(wgsl_hash).or_insert(module);
         }
         let fresh = self.pipelines.lock().unwrap().insert(key, pipeline.clone()).is_none();
         if fresh {
@@ -1828,7 +1960,7 @@ impl Renderer {
         let empty_view = empty.create_view(&Default::default());
         let empty_sampler = device.create_sampler(&wgpu::SamplerDescriptor::default());
         let (cache, cache_path) = warmlist::open_driver_cache(&device, &adapter_info);
-        let pipes = std::sync::Arc::new(PipeFactory { device: device.clone(), layout: layout.clone(), samples, pipelines: Default::default(), wgsl_hashes: Default::default(), asyncq: Default::default(), pending: Default::default(), cache, cache_path, unsaved: Default::default(), recycle: Default::default(), sil_pipelines: Default::default() });
+        let pipes = std::sync::Arc::new(PipeFactory { device: device.clone(), layout: layout.clone(), samples, pipelines: Default::default(), wgsl_hashes: Default::default(), asyncq: Default::default(), pending: Default::default(), cache, cache_path, unsaved: Default::default(), recycle: Default::default(), sil_pipelines: Default::default(), modules: Default::default() });
         // compile every pipeline earlier runs needed, off the frame path, while the game boots
         pipes.start_warm();
         let mut r = Self {

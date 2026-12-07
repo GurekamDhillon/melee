@@ -388,7 +388,7 @@ mod tests {
         let a = ans(b"HTTP/1.0 503 Busy\r\nContent-Length: 999999999\r\n\r\n", &caps).unwrap();
         assert_eq!((a.status, a.body.len()), (503, 0));
         // a 4xx: its body (a refusal's code), under the caps
-        let a = ans(b"HTTP/1.0 409 Conflict\r\nContent-Length: 20\r\n\r\n{\"code\":\"in_set\"}  ", &caps).unwrap();
+        let a = ans(b"HTTP/1.0 409 Conflict\r\nContent-Length: 19\r\n\r\n{\"code\":\"in_set\"}  ", &caps).unwrap();
         assert_eq!((a.status, a.body.as_slice()), (409, &b"{\"code\":\"in_set\"}  "[..]));
         assert!(matches!(ans(b"HTTP/1.0 400 Bad\r\nContent-Length: 999999999\r\n\r\n", &caps), Err(HttpErr::TooLarge { .. })));
 

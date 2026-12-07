@@ -116,6 +116,8 @@ mod spool {
         let _ = std::fs::remove_file(file(dir, set_id, game_no));
     }
 
+    /// Not used by sign-out any more (the spool survives it); kept for an explicit clean-up.
+    #[allow(dead_code)]
     pub fn remove_all(dir: &Path) {
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -766,12 +768,8 @@ impl Worker {
                 }
                 auth::forget_key();
                 IN_SET.store(0, Ordering::Relaxed);
-                // queued games belong to this account: they go with the sign-in
-                JOBS.with(|j| j.clear());
-                if let Some(d) = spool::dir() {
-                    spool::remove_all(&d);
-                }
-                COUNTS.with(|c| *c = None);
+                // queued games are KEPT (memory and spool): a sign-out, like a revoked or expired sign-in, must not
+                // lose games of a set the site still holds; they go up once an account is signed in again
                 auth::forget();
                 self.acc = None;
                 self.cancel.store(false, Ordering::SeqCst);

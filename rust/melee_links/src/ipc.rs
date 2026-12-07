@@ -413,6 +413,11 @@ mod imp {
     /// (None: forever). On a timeout the I/O is cancelled (and its completion awaited, so the OVERLAPPED and the buffer
     /// outlive it) and the result is TimedOut. Returns the bytes transferred.
     fn overlapped(h: HANDLE, ev: HANDLE, deadline: Option<std::time::Instant>, start: impl FnOnce(*mut OVERLAPPED) -> i32) -> io::Result<u32> {
+        // checked before every operation: one that completes at once (data already in the pipe) never waits, so a
+        // peer that keeps the pipe full would otherwise keep a read loop going past the deadline (review rv43 #1)
+        if deadline.is_some_and(|d| std::time::Instant::now() >= d) {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "the other end of the link pipe did not answer in time"));
+        }
         let mut ov: OVERLAPPED = unsafe { std::mem::zeroed() };
         ov.hEvent = ev;
         let mut n = 0u32;
@@ -612,6 +617,28 @@ mod win_tests {
         std::thread::sleep(TIMEOUT + std::time::Duration::from_millis(500));
         assert_eq!(forward_to(&ep, "melee://v1/recap/b").unwrap(), Sent::Reply("ok 18".into()), "the listener moved on");
         drop(stalled);
+        assert_eq!(rx.recv_timeout(TIMEOUT).unwrap(), "melee://v1/recap/b");
+        // a client that keeps the pipe full after its line (every drain read completes at once): cut off at the
+        // deadline all the same (review rv43 #1)
+        let t = std::time::Instant::now();
+        let mut flood = loop {
+            match std::fs::OpenOptions::new().read(true).write(true).open(&ep) {
+                Ok(f) => break f,
+                Err(_) if t.elapsed() < TIMEOUT => std::thread::sleep(std::time::Duration::from_millis(10)),
+                Err(e) => panic!("{e}"),
+            }
+        };
+        flood.write_all(b"melee://v1/recap/f\n").unwrap();
+        assert_eq!(rx.recv_timeout(TIMEOUT).unwrap(), "melee://v1/recap/f");
+        let w = std::thread::spawn(move || {
+            let junk = [b'x'; 4096];
+            let t = std::time::Instant::now();
+            // until the server disconnects (or long past any deadline)
+            while flood.write_all(&junk).is_ok() && t.elapsed() < TIMEOUT * 5 {}
+            t.elapsed()
+        });
+        assert!(w.join().unwrap() < TIMEOUT * 2, "the flooding client was cut off at the deadline");
+        assert_eq!(forward_to(&ep, "melee://v1/recap/c").unwrap(), Sent::Reply("ok 18".into()), "the listener moved on");
     }
 
     /// Review rv41 #2 on Windows: a server that takes the link and closes without answering is an error, not an empty

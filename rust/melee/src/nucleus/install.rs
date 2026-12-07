@@ -562,7 +562,7 @@ pub fn install_bundle(mods: &Path, post: &Post, zip: crate::cosmetics_import::Zi
         rmtree(&stage);
         let mut n = 0;
         let pre = format!("mods/{id}/");
-        for e in zip.entries.iter().filter(|e| e.name.len() > pre.len() && e.name[..pre.len()].eq_ignore_ascii_case(&pre)) {
+        for e in zip.entries.iter().filter(|e| e.name.len() > pre.len() && e.name.get(..pre.len()).is_some_and(|p| p.eq_ignore_ascii_case(&pre))) {
             let rel = &e.name[pre.len()..];
             if rel.ends_with('/') || !bundle_writable(rel) {
                 continue;
@@ -687,6 +687,10 @@ mod tests {
         }
         for bad in ["x.dll", "run.bat", "a.ps1", "b.lnk", "c.cmd", "d.vbs", "e.js", "f.scr", "x.exe", "g.zip", "h.py", "noext", "files/.nucleus-bundle", "a.json.exe"] {
             assert!(!bundle_writable(bad), "{bad}");
+        }
+        // a multi-byte character across the extension cut: no match, no panic
+        for odd in ["a\u{1f600}12345", "\u{e9}\u{e9}\u{e9}\u{e9}", "x\u{e9}son"] {
+            assert!(!bundle_writable(odd), "{odd}");
         }
     }
 }

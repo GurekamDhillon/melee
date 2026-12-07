@@ -151,7 +151,8 @@ pub fn ascii(s: &str, cap: usize) -> String {
 }
 
 pub fn has_ext(f: &str, ext: &str) -> bool {
-    f.len() >= ext.len() && f[f.len() - ext.len()..].eq_ignore_ascii_case(ext)
+    // on bytes: a name whose multi-byte character spans the cut is just not a match (a str slice there panics)
+    f.len() >= ext.len() && f.as_bytes()[f.len() - ext.len()..].eq_ignore_ascii_case(ext.as_bytes())
 }
 pub fn basename(p: &str) -> &str {
     p.rsplit(['/', '\\']).next().unwrap_or(p)

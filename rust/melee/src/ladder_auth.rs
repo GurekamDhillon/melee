@@ -700,7 +700,7 @@ left");
     #[test]
     fn pkce_and_encoding() {
         // RFC 7636 appendix B
-        assert_eq!(challenge("dBjftJeZ4CVP-mJ92IZOJP2qtPa3kHAAfaRCN7a_URw"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+        assert_eq!(challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
         assert_eq!(form_encode("a b/c?d=e&f"), "a%20b%2Fc%3Fd%3De%26f");
         assert_eq!(form_decode("a%20b+c%2F").as_deref(), Some("a b c/"));
         assert_eq!(form_decode("%zz"), None);

@@ -452,6 +452,12 @@ fn feat(c: &Caller<'_, PresData>, f: u32) -> bool {
     c.data().features & f != 0
 }
 
+/// Input the game reads (strip, pass, sim signals and commands) and Envoy's state (arming, party, saves, the Item
+/// Lab): first-party mods only (security audit M4 / review rv38), whatever features a mod declares.
+fn first_party(c: &Caller<'_, PresData>) -> bool {
+    c.data().features & crate::trust::FIRST_PARTY != 0
+}
+
 fn pad_bytes(p: &PADStatus, edges: u16) -> [u8; 16] {
     let mut o = [0u8; 16];
     o[0..2].copy_from_slice(&p.button.to_le_bytes());
@@ -1096,6 +1102,9 @@ fn linker(engine: &Engine, exts: &[Box<dyn PresExtension>]) -> Result<Linker<Pre
     // ---- the Envoy door (envoy-redesign.md 1.2-1.3; melee_modes::tu::envoy). Offline only.
     // register the camp scene: the main menu grows its Envoy row, and the row / the browser's Envoy mode open the scene
     f!("gd_ui_envoy_door", |c: Caller<'_, PresData>, scene: u32| -> i32 {
+        if !first_party(&c) {
+            return GD_ECAP;
+        }
         scene!(c);
         let m = c.data().module;
         let mut sh = c.data().ui().borrow_mut();
@@ -1136,12 +1145,18 @@ fn linker(engine: &Engine, exts: &[Box<dyn PresExtension>]) -> Result<Linker<Pre
     // the buttons a masked port still hands the game this present (PAD bits; PASS_STICK_X adds the main stick's X):
     // a scene that draws over a held retail scene asks for it each frame (the Envoy road's fork cursor is the sim's)
     f!("gd_ui_pass", |c: Caller<'_, PresData>, buttons: u32| -> i32 {
+        if !first_party(&c) {
+            return GD_ECAP;
+        }
         c.data().ui().borrow_mut().pass = buttons & (0xFFFF | PASS_STICK_X);
         GD_OK
     });
     // PAD bits taken off one port before the game sees it (the rest of the pad still reaches the game); 0 clears.
     // Local input only: what the game sees is what the rollback submit sends, so it stays deterministic.
     f!("gd_ui_strip", |c: Caller<'_, PresData>, port: u32, bits: u32| -> i32 {
+        if !first_party(&c) {
+            return GD_ECAP;
+        }
         if port > 3 || !feat(&c, FEATURE_UI_INPUT) {
             return GD_EINVAL;
         }
@@ -1151,6 +1166,9 @@ fn linker(engine: &Engine, exts: &[Box<dyn PresExtension>]) -> Result<Linker<Pre
     // a reserved PAD bit (SIM_SIGNAL_BITS) held on a port's pad for `frames` logic inputs (1-30): a UI choice the
     // sim must see as synced input (Envoy's Abandon from the pause overlay)
     f!("gd_ui_sim_signal", |c: Caller<'_, PresData>, port: u32, bits: u32, frames: u32| -> i32 {
+        if !first_party(&c) {
+            return GD_ECAP;
+        }
         if port > 3 || bits & !SIM_SIGNAL_BITS != 0 || bits == 0 || !feat(&c, FEATURE_UI_INPUT) {
             return GD_EINVAL;
         }
@@ -1161,6 +1179,9 @@ fn linker(engine: &Engine, exts: &[Box<dyn PresExtension>]) -> Result<Linker<Pre
     });
     // the Item Lab: a command (24 bits, envoy_data::lab) queued for the sim as synced input on a port (offline only)
     f!("gd_ui_sim_cmd", |c: Caller<'_, PresData>, port: u32, word: u32| -> i32 {
+        if !first_party(&c) {
+            return GD_ECAP;
+        }
         if port > 3 || !feat(&c, FEATURE_UI_INPUT) {
             return GD_EINVAL;
         }
@@ -1176,6 +1197,9 @@ fn linker(engine: &Engine, exts: &[Box<dyn PresExtension>]) -> Result<Linker<Pre
     });
     // the Item Lab's setup words (melee_modes envoy::LAB; set before arming with op 5). Offline only.
     f!("gd_ui_envoy_lab", |c: Caller<'_, PresData>, ptr: u32, n: u32| -> i32 {
+        if !first_party(&c) {
+            return GD_ECAP;
+        }
         if c.data().ui().borrow().session != Session::Offline {
             return GD_EOFFLINE;
         }
@@ -1190,8 +1214,16 @@ fn linker(engine: &Engine, exts: &[Box<dyn PresExtension>]) -> Result<Linker<Pre
     });
     // the Item Lab's time (envoy_data::lab TIME_*) and frame-advance steps to add; returns the steps still queued
     // the camp took the main menu's Item Lab door (gd_ui_envoy_state bit 11): clear it
-    f!("gd_ui_envoy_lab_door_taken", |_c: Caller<'_, PresData>| -> i32 { unsafe { melee_modes::tu::envoy::LAB_DOOR = 0 }; GD_OK });
-    f!("gd_ui_envoy_lab_time", |_c: Caller<'_, PresData>, mode: i32, steps: i32| -> i32 {
+    f!("gd_ui_envoy_lab_door_taken", |c: Caller<'_, PresData>| -> i32 {
+        if !first_party(&c) {
+            return GD_ECAP;
+        }
+        unsafe { melee_modes::tu::envoy::LAB_DOOR = 0 }; GD_OK
+    });
+    f!("gd_ui_envoy_lab_time", |c: Caller<'_, PresData>, mode: i32, steps: i32| -> i32 {
+        if !first_party(&c) {
+            return GD_ECAP;
+        }
         unsafe {
             let t = &mut melee_modes::tu::envoy::LAB_TIME;
             if (0..4).contains(&mode) {
@@ -1206,6 +1238,9 @@ fn linker(engine: &Engine, exts: &[Box<dyn PresExtension>]) -> Result<Linker<Pre
     });
     // Envoy V3: player 2 joined (1) or left (0) at the camp; a new run started after this is co-op. Offline only.
     f!("gd_ui_envoy_coop", |c: Caller<'_, PresData>, on: i32| -> i32 {
+        if !first_party(&c) {
+            return GD_ECAP;
+        }
         if c.data().ui().borrow().session != Session::Offline {
             return GD_EOFFLINE;
         }
@@ -1225,13 +1260,19 @@ fn linker(engine: &Engine, exts: &[Box<dyn PresExtension>]) -> Result<Linker<Pre
     // arm / disarm the run: op 0 disarm, 1 new run (forgets the saved run), 2 continue, 3 abandon (forget + disarm);
     // | 0x10: start the VS mode now (the camp on the main menu; the first CSS is the party pick, not the camp)
     // the camp's tag-button row: 0 Y, 1 X, 2 D-pad down (classic); returns the value now
-    f!("gd_ui_envoy_set_tag_button", |_c: Caller<'_, PresData>, b: i32| -> i32 {
+    f!("gd_ui_envoy_set_tag_button", |c: Caller<'_, PresData>, b: i32| -> i32 {
+        if !first_party(&c) {
+            return GD_ECAP;
+        }
         if (0..=2).contains(&b) {
             unsafe { melee_modes::tu::envoy::TAG_BUTTON = b };
         }
         melee_modes::tu::envoy::tag_button()
     });
     f!("gd_ui_envoy_arm", |c: Caller<'_, PresData>, op: i32| -> i32 {
+        if !first_party(&c) {
+            return GD_ECAP;
+        }
         use melee_modes::tu::envoy as ev;
         let sh = c.data().ui().borrow();
         if sh.session != Session::Offline {
@@ -1297,7 +1338,10 @@ fn linker(engine: &Engine, exts: &[Box<dyn PresExtension>]) -> Result<Linker<Pre
         GD_OK
     });
     // the camp's fighter picker: the party for a new run (melee_modes::tu::envoy::PICK; -1 none)
-    f!("gd_ui_envoy_party", |_c: Caller<'_, PresData>, m1: i32, p1: i32, m2: i32, p2: i32| -> i32 {
+    f!("gd_ui_envoy_party", |c: Caller<'_, PresData>, m1: i32, p1: i32, m2: i32, p2: i32| -> i32 {
+        if !first_party(&c) {
+            return GD_ECAP;
+        }
         let ok = |k: i32| k == -1 || melee_modes::tu::envoy::taggable(k);
         if !(ok(m1) && ok(p1) && ok(m2) && ok(p2)) {
             eprintln!("envoy: party refused (not taggable) m1 {m1} p1 {p1} m2 {m2} p2 {p2}");
@@ -1589,7 +1633,7 @@ impl PresHost {
             }
         }
         let mi = self.mods.len() as u16;
-        let data = PresData { module: mi, ui: Some(self.shared.clone()), ext: self.exts.iter().find_map(|e| e.store_ext()), limits: crate::store_limits(), ..Default::default() };
+        let data = PresData { module: mi, ui: Some(self.shared.clone()), ext: self.exts.iter().find_map(|e| e.store_ext()), limits: crate::store_limits(1), ..Default::default() };
         crate::module_limits_ok(&module)?;
         let mut store = Store::new(&self.engine, data);
         store.limiter(|d| &mut d.limits);

@@ -471,22 +471,20 @@ impl SpecClient {
             }
             match d[4] {
                 b'R' => return Err(format!("spectate: the host refused: {}", String::from_utf8_lossy(&d[5..]))),
-                b'A' if d.len() >= 13 => {
-                    if !accepted {
-                        log("connected, waiting for the stream header");
-                    }
+                // the first `A` sets the cookie; a later one (a resend, or a forged one) never replaces it, so a
+                // spoofed `A` cannot make the host ignore our acks and bye (review rv40 #2)
+                b'A' if d.len() >= 13 && !accepted => {
+                    log("connected, waiting for the stream header");
                     c.cookie = u64::from_le_bytes(d[5..13].try_into().unwrap());
                     // confirm at once: the host sends nothing before this ack
-                    if !accepted {
-                        c.ack();
-                    }
+                    c.ack();
                     accepted = true;
                 }
                 b'A' => {}
-                _ => {
-                    accepted = true;
-                    c.on_data(d);
-                }
+                // stream bytes count only after the `A`: the host sends none before our ack echoes its cookie, so a
+                // `D` / `E` before it is forged (it would end the hellos with no cookie and corrupt the stream)
+                _ if accepted => c.on_data(d),
+                _ => {}
             }
             if let Some(r) = c.header()? {
                 log(&format!("joined: {} (stream at {} bytes)", r.meta.iter().map(|m| format!("{}={}", m.0, m.1)).collect::<Vec<_>>().join(" "), c.buf.len()));
@@ -684,5 +682,45 @@ mod tests {
         sp.send_to(&bye(Some(cookie)), to).unwrap();
         srv.update(&rec, false);
         assert!(srv.peers.is_empty());
+    }
+
+    /// Review rv40 #2: a spectator takes no stream bytes before the host's `A`, and a second `A` does not replace the
+    /// cookie it echoes. The fake host here plays the forger too (the spectator checks only the source address).
+    #[test]
+    fn spectator_ignores_forged_data_and_cookies() {
+        let host = UdpSocket::bind("127.0.0.1:0").unwrap();
+        host.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
+        let target = host.local_addr().unwrap().to_string();
+        let th = std::thread::spawn(move || SpecClient::connect(&target, 7, (9, "t".into()), Duration::from_secs(5)).map(|(c, _)| c.cookie));
+        let mut b = [0u8; 2048];
+        let (n, sp) = host.recv_from(&mut b).unwrap();
+        assert_eq!(b[4], b'H', "{n}");
+        let pkt = |kind: u8, body: &[u8]| {
+            let mut p = MAGIC.to_vec();
+            p.push(kind);
+            p.extend_from_slice(body);
+            p
+        };
+        // a forged stream header before the `A`: not taken (it would have finished the connect with cookie 0)
+        let rec = Replay { args: vec!["--x".into()], ..Default::default() };
+        let header = stream_header(&rec);
+        let mut d = 0u32.to_le_bytes().to_vec();
+        d.extend_from_slice(&header);
+        host.send_to(&pkt(b'D', &d), sp).unwrap();
+        host.send_to(&pkt(b'E', &0u32.to_le_bytes()), sp).unwrap();
+        // the real `A`, then a forged one
+        host.send_to(&pkt(b'A', &0x1111u64.to_le_bytes()), sp).unwrap();
+        let k = loop {
+            let (n, _) = host.recv_from(&mut b).unwrap();
+            if b[4] == b'K' {
+                break b[..n].to_vec();
+            }
+        };
+        assert_eq!(u32::from_le_bytes(k[5..9].try_into().unwrap()), 0, "the forged header was not taken");
+        assert_eq!(u64::from_le_bytes(k[9..17].try_into().unwrap()), 0x1111);
+        host.send_to(&pkt(b'A', &0x2222u64.to_le_bytes()), sp).unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        host.send_to(&pkt(b'D', &d), sp).unwrap();
+        assert_eq!(th.join().unwrap(), Ok(0x1111), "the first cookie stays");
     }
 }

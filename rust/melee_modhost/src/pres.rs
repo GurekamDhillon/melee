@@ -90,6 +90,8 @@ pub trait PresExtension {
 /// Per-mod presentation store data: what every `gd_ui` / `gd_lab` import sees (`Caller<PresData>`).
 #[derive(Default)]
 pub struct PresData {
+    /// The store's resource limits (`crate::store_limits`).
+    pub limits: wasmi::StoreLimits,
     /// Declared UI / LAB feature bits (the imports check them).
     pub features: u32,
     pub captures: u32,

@@ -1589,8 +1589,10 @@ impl PresHost {
             }
         }
         let mi = self.mods.len() as u16;
-        let data = PresData { module: mi, ui: Some(self.shared.clone()), ext: self.exts.iter().find_map(|e| e.store_ext()), ..Default::default() };
+        let data = PresData { module: mi, ui: Some(self.shared.clone()), ext: self.exts.iter().find_map(|e| e.store_ext()), limits: crate::store_limits(), ..Default::default() };
+        crate::module_limits_ok(&module)?;
         let mut store = Store::new(&self.engine, data);
+        store.limiter(|d| &mut d.limits);
         store.set_fuel(UI_FUEL).map_err(|e| e.to_string())?;
         let inst = linker(&self.engine, &self.exts)?
             .instantiate_and_start(&mut store, &module)

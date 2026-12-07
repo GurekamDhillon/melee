@@ -895,6 +895,15 @@ impl Client {
         self.send(&b);
     }
 
+    /// The active link changed before the match: the hello may have gone down with the old link (ENet drops a peer's
+    /// unacked reliable packets with it), so it goes out again on the new one. The peer ignores a repeat.
+    fn resend_hello(&mut self) {
+        if self.hello_sent && !self.in_game && self.remote.active.is_some() {
+            self.hello_sent = false;
+            self.send_hello();
+        }
+    }
+
     /// Test only, off unless `MELEE_NP_TEST_SEND_BUILD` is set: once, send a synthetic 0xE0 as Hero's build would
     /// (`1`: a Source Port, retail; `mod`: a Source Port running a mod; `static`: a Static Recomp; any other value: hex
     /// bytes of the whole packet).
@@ -1152,6 +1161,7 @@ impl Client {
             self.remote.active = None;
         } else if self.remote.active == Some(peer) {
             self.remote.active = self.remote.links.iter().copied().find(|&l| self.host.peers[l].state == PeerState::Connected);
+            self.resend_hello();
         }
         if self.remote.active.is_none() && self.status == Status::Connected {
             // once: the peer's DISCONNECT (its reason word), or ENet's timeout (0: a dead process, ~5-7 s on a fast link)
@@ -1174,7 +1184,10 @@ impl Client {
                 }
                 // duplicate links: the lower port keeps the link the pads arrive on and drops the others
                 if self.live_links() > 1 && self.local_port < m.port {
-                    self.remote.active = Some(peer);
+                    if self.remote.active != Some(peer) {
+                        self.remote.active = Some(peer);
+                        self.resend_hello();
+                    }
                     for l in self.remote.links.clone() {
                         if l != peer && self.host.peers[l].state == PeerState::Connected {
                             self.host.disconnect(l, 0);
@@ -1412,6 +1425,33 @@ mod tests {
         // the hand-off carries it
         let c2 = Client::import(Box::new(Null), &c.export()).unwrap();
         assert!(c2.peer_is_ours(FEAT_DECLARE) && !c2.hello_sent);
+    }
+
+    #[test]
+    fn our_hello_resent_on_link_switch() {
+        // two live links, the hello out on the first; that link going down before the match sends it again on the other
+        let mut c = Client::new(Box::new(Null), 0, Addr::new(0x7F00_0001, 2), 1);
+        for _ in 0..2 {
+            let l = c.host.connect(Addr::new(0x7F00_0001, 2), 3, 0).unwrap();
+            c.host.peers[l].state = PeerState::Connected;
+            c.remote.links.push(l);
+        }
+        let (a, b) = (c.remote.links[0], c.remote.links[1]);
+        c.status = Status::Connected;
+        c.remote.active = Some(a);
+        c.send_hello();
+        assert!(c.hello_sent);
+        let before = c.host.backlog(b);
+        c.on_disconnect(a, 0);
+        assert_eq!(c.remote.active, Some(b));
+        assert_eq!(c.status, Status::Connected);
+        assert!(c.hello_sent && c.host.backlog(b) == before + 1);
+        // in a match the link going down ends the session instead: nothing is sent
+        c.in_game = true;
+        let before = c.host.backlog(b);
+        c.on_disconnect(b, 0);
+        assert_eq!(c.remote.active, None);
+        assert_eq!(c.host.backlog(b), before);
     }
 
     #[test]

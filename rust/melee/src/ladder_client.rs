@@ -116,8 +116,6 @@ mod spool {
         let _ = std::fs::remove_file(file(dir, set_id, game_no));
     }
 
-    /// Not used by sign-out any more (the spool survives it); kept for an explicit clean-up.
-    #[allow(dead_code)]
     pub fn remove_all(dir: &Path) {
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -575,14 +573,9 @@ pub fn connect_pending() -> bool {
     HANDLE.get().and_then(|h| h.view.try_lock().ok()).is_some_and(|v| v.connect.is_some())
 }
 
-// The set's score and whether it is still on are THE SITE's: its queue answer (`wins`, the set leaving `matched`) and
-// its upload answer (`set`: state and wins). Never a local count (Dec 6: a local count ran ahead of a site that had
-// stored one game, and the client left a set the site still held open). A game's result is not in until the site says.
+// The set's score as this client played it: the site's score at the connect plus each game's result here, so the
+// set ends on time (Slippi's ranked sets: until one side has won the majority) without waiting on the site's count.
 static TALLY_SET: AtomicI64 = AtomicI64::new(0);
-/// The site said this client's set is no longer active (decided, disputed, cancelled): the set is over here too.
-static SITE_OVER: AtomicBool = AtomicBool::new(false);
-/// The set the player left (ended here, or the site closed it): the matched strip is not shown for it.
-static LEFT_SET: AtomicI64 = AtomicI64::new(0);
 static TALLY_ME: AtomicI64 = AtomicI64::new(0);
 static TALLY_OPP: AtomicI64 = AtomicI64::new(0);
 static TALLY_BEST_OF: AtomicI64 = AtomicI64::new(3);
@@ -592,39 +585,6 @@ fn tally_start(set_id: i64, wins: [i64; 2], best_of: u8) {
     TALLY_ME.store(wins[0], Ordering::Relaxed);
     TALLY_OPP.store(wins[1], Ordering::Relaxed);
     TALLY_BEST_OF.store(i64::from(best_of.max(1)), Ordering::Relaxed);
-    SITE_OVER.store(false, Ordering::Relaxed);
-}
-
-/// The site's word on the set (pure, tested): `wins` `[me, opponent]`, `state` the set's state when the answer carries
-/// it. Over when the state is not `active`, else (an answer with no state) when a side has the majority.
-pub fn site_over(state: Option<&str>, wins: [i64; 2], best_of: i64) -> bool {
-    match state {
-        Some(s) => s != "active",
-        None => decided(wins, best_of),
-    }
-}
-
-/// An answer of the site about the current set: its score, and whether it is over (a no-op for another set).
-fn site_says(set_id: i64, wins: [i64; 2], state: Option<&str>) {
-    if set_id == 0 || set_id != TALLY_SET.load(Ordering::Relaxed) {
-        return;
-    }
-    TALLY_ME.store(wins[0], Ordering::Relaxed);
-    TALLY_OPP.store(wins[1], Ordering::Relaxed);
-    let over = site_over(state, wins, TALLY_BEST_OF.load(Ordering::Relaxed));
-    if over && !SITE_OVER.swap(true, Ordering::Relaxed) {
-        log(&format!("set {set_id}: the site says the set is over ({}-{}, {})", wins[0], wins[1], state.unwrap_or("by the score")));
-    }
-}
-
-/// The `set` object of an upload answer: `{"state": .., "wins": [me, opponent]}`.
-fn site_says_from_upload(set_id: i64, j: Option<&Json>) {
-    let Some(s) = j.and_then(|j| j.get("set")) else { return };
-    let w = s.get("wins").map(Json::arr).unwrap_or(&[]);
-    let n = |i: usize| w.get(i).and_then(Json::num).map(|f| f as i64);
-    if let (Some(a), Some(b)) = (n(0), n(1)) {
-        site_says(set_id, [a, b], s.get("state").and_then(Json::str));
-    }
 }
 
 /// The current ladder set's score as played here, `[me, opponent]` (None: no ladder set).
@@ -634,11 +594,15 @@ pub fn tally() -> Option<[i64; 2]> {
 }
 
 /// A game of the ladder set ended here (play_net.rs): `won` the winning port (-1: none, a desync or a drop, which
-/// Slippi replays), `local` this side's port. Only logged: the score and the set's end are the site's (its answer to the
-/// upload, `site_says`); this client counts nothing.
+/// Slippi replays), `local` this side's port.
 pub fn record_game(won: i32, local: i32) {
-    let Some(t) = tally() else { return };
-    log(&format!("set {}: a game ended (winner port {won}, this side {local}); the site's score is {}-{} until it answers", IN_SET.load(Ordering::Relaxed), t[0], t[1]));
+    if tally().is_none() || won < 0 {
+        return;
+    }
+    let side = if won == local { &TALLY_ME } else { &TALLY_OPP };
+    side.fetch_add(1, Ordering::Relaxed);
+    let t = tally().unwrap_or_default();
+    log(&format!("set {}: {}-{} after this game", IN_SET.load(Ordering::Relaxed), t[0], t[1]));
 }
 
 /// The set is decided: one side has won the majority of its best-of.
@@ -646,19 +610,14 @@ pub fn decided(wins: [i64; 2], best_of: i64) -> bool {
     wins[0].max(wins[1]) > best_of.max(1) / 2
 }
 
-/// The ladder set this client is playing is over, as the SITE says (its link is not kept for another game; the select
-/// is left). False while the site has not answered about the last game.
+/// The ladder set this client is playing is decided (its link is not kept for another game).
 pub fn set_decided() -> bool {
-    tally().is_some() && SITE_OVER.load(Ordering::Relaxed)
+    tally().is_some_and(|t| decided(t, TALLY_BEST_OF.load(Ordering::Relaxed)))
 }
 
 /// The ladder set is over here: games are no longer uploaded for it, the stage pick is the online set's again.
 pub fn end_set() {
-    let was = IN_SET.swap(0, Ordering::Relaxed);
-    if was != 0 {
-        LEFT_SET.store(was, Ordering::Relaxed);
-    }
-    SITE_OVER.store(false, Ordering::Relaxed);
+    IN_SET.store(0, Ordering::Relaxed);
     TALLY_SET.store(0, Ordering::Relaxed);
     melee_modes::tu::slippi_css::set_ladder_stages(&[]);
 }
@@ -719,9 +678,6 @@ impl Worker {
             self.acc = auth::load();
             if self.acc.is_some() {
                 log("a stored sign-in was found");
-                // signed in from the first tick, while the site is asked who it is: the default view says "signed out",
-                // and the LADDER tab or row used in that moment started a second browser sign-in (Dec 6)
-                self.set(|v| v.acct = Acct::SignedIn { name: String::new(), code: None });
                 self.fetch_me();
                 self.resume_spool();
             }
@@ -743,14 +699,6 @@ impl Worker {
     fn handle(&mut self, c: Cmd) {
         log(&format!("{c:?}"));
         match c {
-            // a client that holds an account never opens the browser again: only a refresh that fails for good
-            // (`token`: invalid_grant) or a sign-out brings the sign-in back
-            Cmd::SignIn | Cmd::SignInJoin if self.acc.is_some() && !matches!(self.get().acct, Acct::SigningIn) => {
-                log("already signed in: no new browser sign-in");
-                if c == Cmd::SignInJoin && matches!(self.get().queue, Queue::Idle) {
-                    self.join();
-                }
-            }
             Cmd::SignIn => self.sign_in(false),
             Cmd::SignInJoin => self.sign_in(true),
             Cmd::Busy(b) => self.busy = b,
@@ -768,8 +716,12 @@ impl Worker {
                 }
                 auth::forget_key();
                 IN_SET.store(0, Ordering::Relaxed);
-                // queued games are KEPT (memory and spool): a sign-out, like a revoked or expired sign-in, must not
-                // lose games of a set the site still holds; they go up once an account is signed in again
+                // queued games belong to this account: they go with the sign-in
+                JOBS.with(|j| j.clear());
+                if let Some(d) = spool::dir() {
+                    spool::remove_all(&d);
+                }
+                COUNTS.with(|c| *c = None);
                 auth::forget();
                 self.acc = None;
                 self.cancel.store(false, Ordering::SeqCst);
@@ -913,9 +865,7 @@ impl Worker {
         log(&format!("refused: HTTP {status} {}", code.unwrap_or("-")));
         let label = refusal_label(code);
         self.set(|v| v.error = Some(label));
-        // a 401 here is the site refusing a request (api() already refreshed once): the account is kept, only a failed
-        // refresh signs it out (`token`)
-        if status == 401 && self.acc.is_none() {
+        if status == 401 {
             self.set(|v| v.acct = Acct::SignedOut);
         }
     }
@@ -934,9 +884,11 @@ impl Worker {
                 self.apply(q);
             }
             Ok((200, _)) | Ok((401, _)) => {
-                // the stored account stays: the player can sign out and in from the same row; no automatic browser
-                log("the site does not know this sign-in (kept; Sign out to start over)");
-                self.set(|v| v.error = Some("Error"));
+                log("the site does not know this sign-in");
+                self.set(|v| {
+                    v.acct = Acct::SignedOut;
+                    v.error = Some("Error");
+                });
             }
             Ok((s, j)) => self.refused(s, j.as_ref()),
             Err(e) => {
@@ -1045,7 +997,6 @@ impl Worker {
             Ok((200, j)) => {
                 let get = |k: &str| j.as_ref().and_then(|j| j.get(k)).map(|v| format!("{v:?}")).unwrap_or_default();
                 log(&format!("set {}: game {game_no} ({}) uploaded: state {} held {}", job.set_id, job.end, get("state"), get("held")));
-                site_says_from_upload(job.set_id, j.as_ref());
                 Ok(())
             }
             Ok((s, j)) => {
@@ -1132,16 +1083,6 @@ impl Worker {
         }
         let mut connect = None;
         let mut error = None;
-        // the site's own count of the set this client is in
-        let in_set = IN_SET.load(Ordering::Relaxed);
-        match &q {
-            Queue::Matched(m) if in_set != 0 && m.set_id == in_set => site_says(in_set, m.wins, Some("active")),
-            _ if in_set != 0 && matches!(&before, Queue::Matched(m) if m.set_id == in_set) => {
-                // the set left `matched`: decided or closed on the site
-                site_says(in_set, tally().unwrap_or_default(), Some("closed"));
-            }
-            _ => {}
-        }
         if let Queue::Matched(m) = &q {
             if !self.offered.contains(&m.set_id) {
                 self.offered.push(m.set_id);
@@ -1213,45 +1154,21 @@ pub fn ui_tick(o: &mut crate::settings_overlay::Overlay, fight: Fight, notice: O
         end_set();
     }
     let text = status_text(&v, auth::now_unix());
-    o.set_label(LADDER_ACCOUNT, account_label(&v.acct));
+    o.set_label(LADDER_ACCOUNT, match v.acct {
+        Acct::SignedIn { .. } | Acct::SigningIn => "Sign out",
+        _ => "Sign in",
+    });
     o.set_help(LADDER_ACCOUNT, &match &v.acct {
         Acct::SignedIn { name, code } => format!("{name} {}", code.as_deref().unwrap_or("")).trim().to_string(),
         _ => String::new(),
     });
     o.set_help(LADDER_STATUS, &text);
-    o.ticker = ticker_for(fight, &v, notice, text);
-    LAST.with(|l| l.borrow_mut().0 = v);
-}
-
-/// The LADDER tab's account row: Sign out while an account is held (or being signed in, which it cancels), else Sign in.
-pub fn account_label(a: &Acct) -> &'static str {
-    match a {
-        Acct::SignedIn { .. } | Acct::SigningIn => "Sign out",
-        _ => "Sign in",
-    }
-}
-
-/// The ticker for this tick (pure of the game: tested).
-fn ticker_for(fight: Fight, v: &View, notice: Option<String>, text: String) -> Option<String> {
-    match (fight, &v.acct, &v.queue) {
+    o.ticker = match (fight, &v.acct, &v.queue) {
         (Fight::Offline, ..) => notice,
-        // a set the player left or that ended: no matched strip for it, even while the site still lists it
-        (_, _, Queue::Matched(m)) if strip_hidden(m.set_id) => None,
         (_, Acct::SignedIn { .. }, Queue::Queued { .. } | Queue::Waiting(_) | Queue::Matched(_)) => Some(text),
         _ => None,
-    }
-}
-
-/// The matched strip / ticker is not shown for this set: the player left it, or it ended here.
-pub fn strip_hidden(set_id: i64) -> bool {
-    set_id != 0 && set_id == LEFT_SET.load(Ordering::Relaxed)
-}
-
-/// The player leaves the ladder (Z, sign out): the matched strip of that set goes.
-pub fn hide_strip(set_id: i64) {
-    if set_id != 0 {
-        LEFT_SET.store(set_id, Ordering::Relaxed);
-    }
+    };
+    LAST.with(|l| l.borrow_mut().0 = v);
 }
 
 /// The view the game thread last read (ladder_ranked.rs decides from it).
@@ -1264,12 +1181,7 @@ pub fn last_view() -> View {
 pub fn account_action() {
     let _s = melee_engine::arena::SysScope::enter();
     match LAST.with(|l| l.borrow().0.acct.clone()) {
-        Acct::SignedIn { .. } | Acct::SigningIn => {
-            if let Queue::Matched(m) = LAST.with(|l| l.borrow().0.queue.clone()) {
-                hide_strip(m.set_id);
-            }
-            send(Cmd::SignOut)
-        }
+        Acct::SignedIn { .. } | Acct::SigningIn => send(Cmd::SignOut),
         _ => send(Cmd::SignIn),
     }
 }
@@ -1313,8 +1225,6 @@ pub fn status_text(v: &View, now: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// The set statics are process-wide: the tests that use them run one at a time.
-    static TEST_LOCK: Mutex<()> = Mutex::new(());
 
     fn tmpdir(n: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("melee-spool-test-{n}-{}", std::process::id()));
@@ -1360,69 +1270,6 @@ mod tests {
         let mut again = spool::load_counts(&d);
         assert_eq!(spool::next_no(&d, &mut again, 5), 3);
         let _ = std::fs::remove_dir_all(&d);
-    }
-
-    /// Bug 3 (Dec 6): the set's score and end come from the site's answers, never a local count.
-    #[test]
-    fn the_site_decides_the_set() {
-        let _g = TEST_LOCK.lock().unwrap();
-        tally_start(9, [0, 0], 3);
-        IN_SET.store(9, Ordering::Relaxed);
-        assert!(!set_decided());
-        // our game 2 won locally changes nothing
-        record_game(0, 0);
-        record_game(0, 0);
-        assert_eq!(tally(), Some([0, 0]));
-        assert!(!set_decided());
-        // the site's upload answer: one game stored, set active
-        let j = Json::parse(r#"{"set_id":9,"state":"pending","set":{"state":"active","wins":[0,1]}}"#).unwrap();
-        site_says_from_upload(9, Some(&j));
-        assert_eq!(tally(), Some([0, 1]));
-        assert!(!set_decided());
-        // an answer for another set is ignored
-        site_says_from_upload(8, Some(&Json::parse(r#"{"set":{"state":"done","wins":[2,0]}}"#).unwrap()));
-        assert!(!set_decided());
-        // the site closes the set
-        let j = Json::parse(r#"{"set":{"state":"done","wins":[2,0]}}"#).unwrap();
-        site_says_from_upload(9, Some(&j));
-        assert!(set_decided());
-        assert_eq!(tally(), Some([2, 0]));
-        end_set();
-        assert!(!set_decided() && tally().is_none());
-    }
-
-    #[test]
-    fn signed_in_offers_sign_out_never_sign_in() {
-        assert_eq!(account_label(&Acct::SignedIn { name: String::new(), code: None }), "Sign out");
-        assert_eq!(account_label(&Acct::SignedIn { name: "Me".into(), code: Some("ME#1".into()) }), "Sign out");
-        assert_eq!(account_label(&Acct::SigningIn), "Sign out");
-        assert_eq!(account_label(&Acct::SignedOut), "Sign in");
-    }
-
-    #[test]
-    fn site_over_by_state_or_score() {
-        assert!(!site_over(Some("active"), [1, 1], 3) && site_over(Some("done"), [0, 0], 3) && site_over(Some("disputed"), [1, 0], 3));
-        assert!(!site_over(None, [1, 1], 3) && site_over(None, [2, 0], 3));
-    }
-
-    /// The matched strip is hidden once the player left the set, whatever the site still lists.
-    #[test]
-    fn strip_clears_when_the_set_ends() {
-        let _g = TEST_LOCK.lock().unwrap();
-        tally_start(12, [1, 0], 3);
-        IN_SET.store(12, Ordering::Relaxed);
-        assert!(!strip_hidden(12));
-        end_set();
-        assert!(strip_hidden(12) && !strip_hidden(13) && !strip_hidden(0));
-        let mut v = View { acct: Acct::SignedIn { name: "Me".into(), code: None }, ..View::default() };
-        v.queue = Queue::Matched(Matched { set_id: 12, opponent: "P".into(), opponent_code: "PEAC#463".into(), best_of: 3, wins: [1, 0], ruleset: None, event: None });
-        assert_eq!(ticker_for(Fight::None, &v, None, "text".into()), None);
-        // another set's strip shows
-        if let Queue::Matched(m) = &mut v.queue {
-            m.set_id = 13;
-        }
-        assert_eq!(ticker_for(Fight::None, &v, None, "text".into()), Some("text".into()));
-        LEFT_SET.store(0, Ordering::Relaxed);
     }
 
     #[test]

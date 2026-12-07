@@ -146,6 +146,26 @@ pub struct Presenter {
     pub fresh: u64,
     /// The current frame was prepared by a deferring present and is not on the EFB yet.
     undrawn: bool,
+    /// Offscreen present ([`crate::main_loop::offscreen_present`]: the warm pass's helpers): every present is drawn
+    /// into this texture (the swapchain's format and size) instead of a swapchain image, and the surface is never
+    /// configured. On Wayland a window is mapped (shown, whatever `set_visible` said) when its surface commits a
+    /// buffer, and every swapchain present commits one: without a swapchain the window is never mapped. The GX
+    /// pipelines (the warm list's records) render into the EFB and never depended on the swapchain.
+    offscreen: Option<wgpu::Texture>,
+}
+
+/// The offscreen present target: what a swapchain image of `config` would be.
+fn offscreen_target(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("offscreen present"),
+        size: wgpu::Extent3d { width: config.width.max(1), height: config.height.max(1), depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: config.format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    })
 }
 
 /// Mean present interval (ms) under which a fresh frame's prepare and draw go to separate presents: the one present
@@ -262,7 +282,13 @@ impl Presenter {
             alpha_mode: caps.alpha_modes.first().copied().unwrap_or(wgpu::CompositeAlphaMode::Auto),
             view_formats: vec![],
         };
-        surface.configure(&renderer.device, &config);
+        // offscreen: no swapchain at all (see `offscreen`); the surface only chose the adapter and the format
+        let offscreen = crate::main_loop::offscreen_present().then(|| offscreen_target(&renderer.device, &config));
+        if offscreen.is_some() {
+            crate::plog!("gw: video: offscreen present (MELEE_WINDOW_OFFSCREEN): frames go to a {}x{} {:?} texture, no swapchain; the window is never mapped", config.width, config.height, config.format);
+        } else {
+            surface.configure(&renderer.device, &config);
+        }
         // the HUD overlay's pipeline now, never lazily on the first frame with text (mid-fight)
         renderer.prepare_overlay(config.format);
         let ai = renderer.adapter.get_info();
@@ -279,7 +305,7 @@ impl Presenter {
         }
         let acq_config = Arc::new(std::sync::Mutex::new(config.clone()));
         let acq = acquirer(surface.clone(), renderer.device.clone(), acq_config.clone());
-        Ok(Self { renderer, surface, config, acq, acq_config, held: None, reconfig_pending: false, auto_scale, aspect: 4.0 / 3.0, presented: 0, skipped: 0, acquire_issues: 0, stalls_noted: 0, last_acquire: String::new(), prev: None, cur: None, prepared: false, blended: false, pending: None, pending_fx: None, pending_cut: false, arrive_gap: 1, solver: melee_gx::interp::Solver::with_mode(std::env::var("MELEE_INTERP_MODE").ok().and_then(|v| melee_gx::interp::Mode::parse(&v)).unwrap_or_default()), true_wide: std::env::var("MELEE_WIDESCREEN_MODE").map_or(true, |v| v != "camera") && std::env::var("MELEE_WIDESCREEN").is_ok_and(|v| v == "1"), times: Default::default(), hud: None, interp_us: Default::default(), interp_total: Default::default(), force_phase: None, shot: false, last: [0; 3], last_fresh: false, adopt_us: 0, drop_us: 0, offthread_drop: None, dropper: None, modes: caps.present_modes.clone(), last_present: None, interval_ms: 16.7, split: std::env::var("MELEE_PRESENT_SPLIT").map_or(true, |v| !matches!(v.trim(), "0" | "off" | "false" | "no")), deferred: 0, fresh: 0, undrawn: false })
+        Ok(Self { renderer, surface, config, acq, acq_config, held: None, reconfig_pending: false, auto_scale, aspect: 4.0 / 3.0, presented: 0, skipped: 0, acquire_issues: 0, stalls_noted: 0, last_acquire: String::new(), prev: None, cur: None, prepared: false, blended: false, pending: None, pending_fx: None, pending_cut: false, arrive_gap: 1, solver: melee_gx::interp::Solver::with_mode(std::env::var("MELEE_INTERP_MODE").ok().and_then(|v| melee_gx::interp::Mode::parse(&v)).unwrap_or_default()), true_wide: std::env::var("MELEE_WIDESCREEN_MODE").map_or(true, |v| v != "camera") && std::env::var("MELEE_WIDESCREEN").is_ok_and(|v| v == "1"), times: Default::default(), hud: None, interp_us: Default::default(), interp_total: Default::default(), force_phase: None, shot: false, last: [0; 3], last_fresh: false, adopt_us: 0, drop_us: 0, offthread_drop: None, dropper: None, modes: caps.present_modes.clone(), last_present: None, interval_ms: 16.7, split: std::env::var("MELEE_PRESENT_SPLIT").map_or(true, |v| !matches!(v.trim(), "0" | "off" | "false" | "no")), deferred: 0, fresh: 0, undrawn: false, offscreen })
     }
 
     pub fn format(&self) -> wgpu::TextureFormat {
@@ -617,6 +643,10 @@ impl Presenter {
                 std::mem::forget(t);
             }
         }
+        if self.offscreen.is_some() {
+            self.offscreen = Some(offscreen_target(&self.renderer.device, &self.config));
+            return;
+        }
         *self.acq_config.lock().unwrap() = self.config.clone();
         self.surface.configure(&self.renderer.device, &self.config);
     }
@@ -628,6 +658,9 @@ impl Presenter {
             self.acq.abandon(); // the caller stops on `gpu_fault`; presenting on a lost device is a wgpu fatal error
             std::mem::forget(self.held.take());
             return false;
+        }
+        if self.offscreen.is_some() {
+            return true; // no swapchain: the target is always there
         }
         if self.reconfig_pending {
             if self.acq.out() {
@@ -679,6 +712,16 @@ impl Presenter {
     }
 
     fn swap_present(&mut self) {
+        if let Some(t) = self.offscreen.as_ref() {
+            // what the swapchain image would get (blit, HUD), submitted; nothing is presented to the window
+            let view = t.create_view(&Default::default());
+            let hud = self.hud.as_ref().map_or(Vec::new(), |l| crate::overlay::layout(l, self.config.width, self.config.height));
+            self.renderer.blit_overlay_to(&view, self.config.format, self.config.width, self.config.height, &hud);
+            if self.renderer.gpu_fault().is_none() {
+                self.presented += 1;
+            }
+            return;
+        }
         let Some(tex) = self.held.take() else {
             return; // `acquire_ready` said no (the callers check it before drawing)
         };
@@ -749,6 +792,11 @@ impl Presenter {
     #[cfg(not(windows))]
     pub fn frame_stats(&self) -> Option<(u64, u64, f64)> {
         None
+    }
+
+    /// Whether this presenter draws into [`Presenter::offscreen`] instead of the window's swapchain.
+    pub fn is_offscreen(&self) -> bool {
+        self.offscreen.is_some()
     }
 
     /// The swapchain size (window pixels).

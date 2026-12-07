@@ -26,6 +26,13 @@ pub const MSG_PLAYER_DROP: u8 = 0x88;
 /// Hero's Melee Unlocked build announcement (`NP_MSG_MU_BUILD`). Receive only here: we never send it (bar the test
 /// hook), and never answer the pre-match ping a peer that announces capability bit 1 expects.
 pub const MSG_MU_BUILD: u8 = 0xE0;
+/// Our own build's hello (this engine, not Hero's): sent once when the link comes up, so two of our builds know each
+/// other (see [`OurHello`]). 0xDE is free in every id table a Slippi-wire peer may use: stock Slippi Dolphin
+/// (Ishiiruka and mainline `NetPlayProto.h`: 0x10-0x71 Dolphin netplay, 0x80-0x88 Slippi incl. the Ranked game-prep
+/// 0x85 / synced state 0x86, golf 0x90-0x94, 0xA0-0xA7, 0xB0-0xB1, 0xC0-0xC4, 0xD0-0xD1, 0xE0-0xE2, 0xF0-0xF2) and
+/// Hero's Melee Unlocked (0xE0 build, 0xE1 early pad, 0xE2 ping). Stock `OnData` sends any other id to `default:
+/// WARN_LOG("Unknown message received")` and goes on; so do Melee Unlocked (`default: log`) and our `on_data`.
+pub const MSG_OUR_HELLO: u8 = 0xDE;
 
 /// `SLIPPI_PAD_WIRE_SIZE`: the game's 8 pad bytes plus the owner's random byte.
 pub const PAD_WIRE: usize = 9;
@@ -364,6 +371,73 @@ impl PeerBuild {
     }
 }
 
+/// The [`OurHello`] tag after the id byte ("GD Melee Hello").
+pub const OUR_HELLO_TAG: &[u8; 4] = b"GDMH";
+/// The hello layout this build sends.
+pub const OUR_HELLO_VERSION: u8 = 1;
+/// Feature bits (bracket flow), reserved and named; a peer sets a bit once its build implements that feature.
+/// The set procedure's stage strikes on the stage select.
+pub const FEAT_STRIKES: u32 = 1 << 0;
+/// Blind fighter declaration before the strikes.
+pub const FEAT_DECLARE: u32 = 1 << 1;
+/// The non-chooser's read-only mirror of the chooser's stage-select hover.
+pub const FEAT_HOVER_MIRROR: u32 = 1 << 2;
+/// What this build implements today: none of the bracket features yet (the hello itself says "our build").
+pub const OUR_FEATURES: u32 = 0;
+const FEATURE_NAMES: [(u32, &str); 3] = [(FEAT_STRIKES, "strikes"), (FEAT_DECLARE, "declare"), (FEAT_HOVER_MIRROR, "hover mirror")];
+
+/// Our build's hello (`MSG_OUR_HELLO`, 0xDE), a session note only: it never touches pads, acks, selections, rollback
+/// state or replays. Layout (big-endian, as `sf::Packet`): id 0xDE, tag 'G' 'D' 'M' 'H', u8 version, u8 sender's
+/// player port, u32 feature bits. Version 1 is exactly that (11 bytes). A later version keeps this prefix and appends;
+/// a reader takes the prefix of any version >= 1 and skips what follows, and keeps unknown feature bits as they came.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OurHello {
+    pub version: u8,
+    pub port: u8,
+    pub features: u32,
+    /// the packet as received (carried over a link hand-off)
+    pub raw: Vec<u8>,
+}
+
+impl OurHello {
+    /// This build's hello from player `port`.
+    pub fn encode(port: u8, features: u32) -> Vec<u8> {
+        PacketW::default().u8(MSG_OUR_HELLO).bytes(OUR_HELLO_TAG).u8(OUR_HELLO_VERSION).u8(port).u32(features).0
+    }
+
+    /// `b` is the whole packet including the id byte. None when it is not one (another id, no tag, version 0, or
+    /// shorter than the v1 prefix): such a packet is ignored like any unknown message.
+    pub fn decode(b: &[u8]) -> Option<OurHello> {
+        let mut r = PacketR::new(b);
+        if r.u8()? != MSG_OUR_HELLO || r.take(4)? != OUR_HELLO_TAG {
+            return None;
+        }
+        let version = r.u8().filter(|&v| v >= 1)?;
+        let port = r.u8()?;
+        let features = r.u32()?;
+        Some(OurHello { version, port, features, raw: b.to_vec() })
+    }
+
+    pub fn has(&self, feature: u32) -> bool {
+        self.features & feature == feature
+    }
+
+    /// The set bits by name; a bit this build does not know is "bit N".
+    pub fn feature_names(&self) -> Vec<String> {
+        (0..32)
+            .map(|i| 1u32 << i)
+            .filter(|b| self.features & b != 0)
+            .map(|b| FEATURE_NAMES.iter().find(|(f, _)| *f == b).map_or_else(|| format!("bit {}", b.trailing_zeros()), |(_, n)| n.to_string()))
+            .collect()
+    }
+
+    /// "protocol v1, features none" / "protocol v2, features strikes, bit 9"
+    pub fn describe(&self) -> String {
+        let f = self.feature_names();
+        format!("protocol v{}, features {}", self.version, if f.is_empty() { "none".to_string() } else { f.join(", ") })
+    }
+}
+
 /// Called from the netplay thread when a peer's build message is first seen or changes: the remote player's port and
 /// what it said.
 pub static BUILD_HOOK: std::sync::OnceLock<fn(u8, &PeerBuild)> = std::sync::OnceLock::new();
@@ -393,6 +467,8 @@ struct Remote {
     offset_idx: usize,
     selections: Option<Selections>,
     build: Option<PeerBuild>,
+    /// The peer's [`OurHello`], once one came (None: stock Slippi Dolphin, Melee Unlocked, or an older build of ours).
+    hello: Option<OurHello>,
 }
 
 /// The netplay client (`SlippiNetplayClient`) for a direct 1v1: ENet host + Slippi messages.
@@ -422,6 +498,8 @@ pub struct Client {
     pub stats: ClientStats,
     /// Test hook (`MELEE_NP_TEST_SEND_BUILD`) already sent.
     test_build_sent: bool,
+    /// Our [`OurHello`] went out on this link (once per session, when it came up).
+    hello_sent: bool,
     /// When the last ENet ping for the displayed round trip went out (see [`Client::net_ping_us`]).
     last_probe_us: i64,
 }
@@ -462,6 +540,7 @@ impl Client {
                 offset_idx: 0,
                 selections: None,
                 build: None,
+                hello: None,
             },
             local_queue: VecDeque::new(),
             has_game_started: false,
@@ -477,6 +556,7 @@ impl Client {
             local_synced: None,
             stats: ClientStats::default(),
             test_build_sent: false,
+            hello_sent: false,
             last_probe_us: 0,
         };
         c.started_at_us = c.now_us();
@@ -600,6 +680,15 @@ impl Client {
             }
             None => w.u8(0),
         }
+        // our hello: sent already, and the peer's when one came
+        w.u8(self.hello_sent as u8);
+        match &self.remote.hello {
+            Some(h) => {
+                w.u8(1);
+                w.bytes(&h.raw);
+            }
+            None => w.u8(0),
+        }
         w.0
     }
 
@@ -690,17 +779,27 @@ impl Client {
         if !r.done() && r.u8()? == 1 {
             build = PeerBuild::parse(&r.bytes()?);
         }
+        let (mut hello_sent, mut hello) = (false, None);
+        if !r.done() {
+            hello_sent = r.u8()? != 0;
+            if r.u8()? == 1 {
+                hello = OurHello::decode(&r.bytes()?);
+            }
+        }
         if !r.done() {
             return None;
         }
         if let (Some(pb), Some(h)) = (&build, BUILD_HOOK.get()) {
             h(port, pb);
         }
+        if let Some(h) = &hello {
+            eprintln!("slippi: the peer runs our build ({}; carried over with the link)", h.describe());
+        }
         Some(Client {
             host,
             local_port,
             status,
-            remote: Remote { addr, fallback: has_fb.then_some(fb), fallback_started, port, links, active, head_frame, last_acked, ack_timers, ping_us, last_timing, offsets, offset_idx, selections, build },
+            remote: Remote { addr, fallback: has_fb.then_some(fb), fallback_started, port, links, active, head_frame, last_acked, ack_timers, ping_us, last_timing, offsets, offset_idx, selections, build, hello },
             local_queue,
             has_game_started,
             in_game,
@@ -716,6 +815,7 @@ impl Client {
             local_synced: None,
             stats,
             test_build_sent: true,
+            hello_sent,
             last_probe_us,
         })
     }
@@ -764,6 +864,35 @@ impl Client {
     /// The peer's parsed build message, if one came (None: stock Slippi Dolphin or another client).
     pub fn remote_build(&self) -> Option<&PeerBuild> {
         self.remote.build.as_ref()
+    }
+
+    /// The peer's [`OurHello`] for this session, if one came.
+    pub fn peer_hello(&self) -> Option<&OurHello> {
+        self.remote.hello.as_ref()
+    }
+
+    /// The peer runs our build and announced every bit of `feature` (`0`: our build at all). False for stock Slippi
+    /// Dolphin, Melee Unlocked, and before the peer's hello arrived (it comes right after the link is up, on the
+    /// reliable channel, so it is in before any selections the peer sends). Only logged today: later bracket features
+    /// gate on it and fall back to today's flow when it is false.
+    pub fn peer_is_ours(&self, feature: u32) -> bool {
+        self.remote.hello.as_ref().is_some_and(|h| h.has(feature))
+    }
+
+    /// Once per session, when the link comes up (before any selections or pads): our hello, reliable on channel 0.
+    /// A stock peer only logs an unknown id. `MELEE_NP_TEST_NO_HELLO` (tests) keeps it back, so that side looks like
+    /// a stock peer to the other.
+    fn send_hello(&mut self) {
+        if self.hello_sent {
+            return;
+        }
+        self.hello_sent = true;
+        if std::env::var_os("MELEE_NP_TEST_NO_HELLO").is_some() {
+            eprintln!("slippi: TEST: not sending our hello (MELEE_NP_TEST_NO_HELLO)");
+            return;
+        }
+        let b = OurHello::encode(self.local_port, OUR_FEATURES);
+        self.send(&b);
     }
 
     /// Test only, off unless `MELEE_NP_TEST_SEND_BUILD` is set: once, send a synthetic 0xE0 as Hero's build would
@@ -1006,6 +1135,7 @@ impl Client {
             if self.status == Status::Initiated {
                 self.status = Status::Connected;
                 self.notes.push_back(Note::Connected);
+                self.send_hello();
             }
         }
     }
@@ -1153,7 +1283,16 @@ impl Client {
                     }
                 }
             }
-            _ => {} // CONN_SELECTED, game-prep steps, suggestions, drops: not used in a direct 1v1
+            MSG_OUR_HELLO => {
+                // a session note only; a garbled one, or one from another port, is ignored like an unknown id
+                if let Some(h) = OurHello::decode(b).filter(|h| h.port == self.remote.port) {
+                    if self.remote.hello.as_ref() != Some(&h) {
+                        eprintln!("slippi: the peer runs our build ({})", h.describe());
+                        self.remote.hello = Some(h);
+                    }
+                }
+            }
+            _ => {} // CONN_SELECTED, game-prep steps, suggestions, drops, unknown ids: not used in a direct 1v1
         }
     }
 
@@ -1219,6 +1358,60 @@ mod tests {
         // control bytes in a name are masked
         let b = PeerBuild::parse(&[0xE0, b'M', b'U', b'B', 1, 0, 1, 0, 2, 0x1b, b'x', 0]).unwrap();
         assert_eq!(b.name, "?x");
+    }
+
+    #[test]
+    fn our_hello_codec() {
+        // v1 layout, round trip
+        let b = OurHello::encode(1, FEAT_STRIKES | FEAT_HOVER_MIRROR);
+        assert_eq!(b, vec![0xDE, b'G', b'D', b'M', b'H', 1, 1, 0, 0, 0, 5]);
+        let h = OurHello::decode(&b).unwrap();
+        assert_eq!((h.version, h.port, h.features), (1, 1, 5));
+        assert!(h.has(FEAT_STRIKES) && h.has(FEAT_HOVER_MIRROR) && !h.has(FEAT_DECLARE) && h.has(0));
+        assert_eq!(h.describe(), "protocol v1, features strikes, hover mirror");
+        assert_eq!(OurHello::decode(&OurHello::encode(0, OUR_FEATURES)).unwrap().describe(), "protocol v1, features none");
+        // a later version with unknown bits and appended fields: the prefix is read, the rest skipped
+        let h = OurHello::decode(&[0xDE, b'G', b'D', b'M', b'H', 7, 0, 0x80, 0, 0x02, 0x02, 9, 9, 9]).unwrap();
+        assert_eq!((h.version, h.port, h.features), (7, 0, 0x8000_0202));
+        assert!(h.has(FEAT_DECLARE) && !h.has(FEAT_STRIKES));
+        assert_eq!(h.describe(), "protocol v7, features declare, bit 9, bit 31");
+        // truncated anywhere before the end of the v1 prefix, a bad tag, version 0, another id: not a hello
+        for n in 0..b.len() {
+            assert!(OurHello::decode(&b[..n]).is_none(), "{n}");
+        }
+        assert!(OurHello::decode(&[0xDE, b'G', b'D', b'M', b'X', 1, 1, 0, 0, 0, 0]).is_none());
+        assert!(OurHello::decode(&[0xDE, b'G', b'D', b'M', b'H', 0, 1, 0, 0, 0, 0]).is_none());
+        assert!(OurHello::decode(&[0xE0, b'G', b'D', b'M', b'H', 1, 1, 0, 0, 0, 0]).is_none());
+        assert!(OurHello::decode(&[0xDE, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]).is_none());
+    }
+
+    #[test]
+    fn our_hello_id_is_free() {
+        // stock Slippi Dolphin (Ishiiruka + mainline NetPlayProto.h, Ranked included) and Melee Unlocked ids
+        let taken = [
+            0x10, 0x11, 0x30, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x5F, 0x60, 0x61, 0x62, 0x63, 0x64, 0x70, 0x71, 0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x90, 0x91,
+            0x92, 0x93, 0x94, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xB0, 0xB1, 0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xD0, 0xD1, 0xE0, 0xE1, 0xE2, 0xF0, 0xF1, 0xF2,
+        ];
+        assert!(!taken.contains(&MSG_OUR_HELLO));
+    }
+
+    #[test]
+    fn our_hello_receive() {
+        let mut c = Client::new(Box::new(Null), 0, Addr::new(0x7F00_0001, 2), 1);
+        assert!(!c.peer_is_ours(0) && c.peer_hello().is_none());
+        // unknown ids, garbled hellos and a hello from another port change nothing and make no note
+        for p in [vec![0xDD, 1, 2, 3], vec![0xEF], vec![0xDE], vec![0xDE, b'G', b'D', b'M', b'H', 1], OurHello::encode(3, 0), vec![0xE1, 0, 0, 0, 1, 1]] {
+            c.on_data(0, &p);
+        }
+        assert!(!c.peer_is_ours(0) && c.next_note().is_none());
+        assert_eq!(c.status, Status::Initiated);
+        c.on_data(0, &OurHello::encode(1, FEAT_DECLARE | 1 << 20));
+        assert!(c.peer_is_ours(0) && c.peer_is_ours(FEAT_DECLARE) && !c.peer_is_ours(FEAT_STRIKES) && !c.peer_is_ours(FEAT_DECLARE | FEAT_STRIKES));
+        assert_eq!(c.peer_hello().unwrap().version, 1);
+        assert!(c.next_note().is_none());
+        // the hand-off carries it
+        let c2 = Client::import(Box::new(Null), &c.export()).unwrap();
+        assert!(c2.peer_is_ours(FEAT_DECLARE) && !c2.hello_sent);
     }
 
     #[test]

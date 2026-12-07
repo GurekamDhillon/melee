@@ -9,6 +9,7 @@ export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are
 # delay + 1 and every frame asked once in order (and the GX decode on its thread when MELEE_GX_SYNC is unset); the two
 # delay-2 pairs the same checksums; the asymmetric pairs: the higher-delay peer saw the other's pressed pads arrive
 # before its session opened, at least once over the two pairs (the case rv31 fixed).
+# Each peer also logs the other's hello ("slippi: the peer runs our build", melee_net::slippi::OurHello).
 #   bash tools/rust-port/slippi/slippi_script_check.sh EXE OUTDIR      (needs GW_ISO_VANILLA and a GPU; loopback only)
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -41,6 +42,8 @@ pair() {  # name host_delay guest_delay host_script [env...]
     note="$note $side: first ${first:-none} (want $want), $errs repeated asks, ${hard:-no desync line}, pressed pads before the open ${pre:-0};"
     [ "$first" = "$want" ] && [ "$errs" -eq 0 ] && [ "${hard%%,*}" = "0 soft" ] && echo "$hard" | grep -q "0 HARD" || ok=0
     if [ -z "${MELEE_GX_SYNC:-}" ] && ! echo "$*" | grep -q MELEE_GX_SYNC=1; then grep -q "GX decode on its thread" "$L" || { ok=0; note="$note $side: GX decode NOT on its thread;"; }; fi
+    # each side saw the other's hello (0xDE, MSG_OUR_HELLO): our builds know each other
+    grep -q "slippi: the peer runs our build (protocol v" "$L" || { ok=0; note="$note $side: NO peer hello line;"; }
     [ "$dh" != "$dg" ] && [ "${pre:-0}" -gt 0 ] && early=$((early + 1))
   done
   echo "$name (delay $dh vs $dg): exit $rh/$rg, $cm frames in both, $d different;$note"

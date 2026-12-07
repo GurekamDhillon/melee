@@ -954,6 +954,25 @@ frames, `MELEE_NP_TEST_DESYNC=400` on the host): a normal pair logs "no Melee Un
 `"peer_build": null`; with `MELEE_NP_TEST_SEND_BUILD=static` on the host the guest logs the build line and its reports carry the
 object, the host's stay null.
 
+## Our build's hello (0xDE), sent once per session
+
+Two of our builds recognise each other with `MSG_OUR_HELLO` (0xDE, `melee_net::slippi::OurHello`). The client sends it once,
+reliable on channel 0, when the link comes up (`Client::on_connect`, before any selections or pads); the receive side stores it
+per session (`Client::peer_hello`, carried over a link hand-off in the `export` trailer) and logs
+`slippi: the peer runs our build (protocol v1, features ...)`. Layout: 0xDE, tag `GDMH`, u8 version (1), u8 sender's port, u32
+feature bits (bit 0 strikes, 1 declare, 2 hover mirror: reserved for the bracket flow; this build announces none). A later
+version keeps this prefix and appends; readers skip the rest and keep unknown bits; a short, untagged or version-0 packet is ignored.
+`Client::peer_is_ours(feature)` (`0`: our build at all) is the gate for later features; nothing else reads it yet.
+
+- Why 0xDE: free in stock Slippi Dolphin's tables (Ishiiruka and mainline `NetPlayProto.h`: 0x80-0x88 Slippi incl. Ranked, the
+  Dolphin netplay ids 0x10-0xF2) and Hero's (0xE0 build, **0xE1 early pad**, 0xE2 ping: 0xE1 would be read as an early pad).
+- Stock: `OnData` `default: WARN_LOG("Unknown message received with id : 222")` and goes on, on its netplay thread; no
+  disconnect, no state. Pads are on channel 1 (unsequenced), so a channel-0 packet never holds them up.
+- Not in the match: no rollback state, inputs, checksums, .slp or .mrpl content.
+- Test hook: `MELEE_NP_TEST_NO_HELLO=1` keeps that side's hello back (it then looks like a stock peer to the other).
+- Checks: unit tests `our_hello_codec`, `our_hello_id_is_free`, `our_hello_receive`; `tests/slippi.rs` loopback pairs assert both
+  sides detect each other; np_det_check's slippi-netplay pairs and slippi_script_check assert the log line on both peers.
+
 ### 18.2 A stale remote checksum (live, 2026-11-28, port/desync-fd)
 
 A real Slippi Dolphin peer (unranked, FoD, Falco vs Marth, build 8e974c2fd) ended our game with a Hard at online frame 5782:

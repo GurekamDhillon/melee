@@ -81,9 +81,12 @@ if [ "${NP_DET_HEADLESS:-1}" != 0 ]; then
     dd=$(printf '%s\n' "$j" | awk -F, 'NF==3 && $2!=$3' | wc -l)
     bad=$(grep -hE "session desyncs [1-9]|transport desyncs [1-9]|[1-9][0-9]* HARD desyncs|[1-9][0-9]* soft," "$out/$n-host.log" "$out/$n-guest.log" | wc -l)
     sh=$(side "$out/$n-host.log"); sg=$(side "$out/$n-guest.log")
-    echo "$n: exit $rh/$rg, $c frames in both, $dd different, $bad desync lines; first pad (online frame, frames held, buttons) host $sh (want $((hd + 1)) $seg0), guest $sg (want $((gd + 1)) $seg0)"
+    # Slippi wire: each side logs the other's hello (0xDE: our builds know each other)
+    local hello=ok
+    [ "$kind" = netplay ] || { grep -q "slippi: the peer runs our build (protocol v" "$out/$n-host.log" && grep -q "slippi: the peer runs our build (protocol v" "$out/$n-guest.log"; } || hello=MISSING
+    echo "$n: exit $rh/$rg, $c frames in both, $dd different, $bad desync lines, peer hello $hello; first pad (online frame, frames held, buttons) host $sh (want $((hd + 1)) $seg0), guest $sg (want $((gd + 1)) $seg0)"
     [ $rh -eq 0 ] && [ $rg -eq 0 ] && [ "$dd" -eq 0 ] && [ "$c" -gt 500 ] && [ "$bad" -eq 0 ] \
-      && [ "$sh" = "$((hd + 1)) $seg0" ] && [ "$sg" = "$((gd + 1)) $seg0" ] || { echo "FAIL $n"; fail=1; }
+      && [ "$sh" = "$((hd + 1)) $seg0" ] && [ "$sg" = "$((gd + 1)) $seg0" ] && [ $hello = ok ] || { echo "FAIL $n"; fail=1; }
   }
   hpair hl-netplay-d2 netplay 2 2
   hpair hl-netplay-d0 netplay 0 0

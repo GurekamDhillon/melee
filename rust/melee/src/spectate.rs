@@ -24,10 +24,12 @@
 //! Reliability is go-back-N on the byte stream: the host sends up to WINDOW chunks past the spectator's ack and goes back
 //! to the ack when it stops moving. Through melee_relay the same datagrams travel inside `GDMS` (see melee_relay).
 //!
-//! Return routability (protocol 2, security audit L5): a hello only earns `A` and a random cookie; no stream byte goes
-//! to an address until a `K` from it echoes the cookie, so a spoofed hello cannot aim the stream at a third party (the
-//! answer to one is a 13-byte `A`). An unconfirmed spectator is forgotten after 3 s. The spectator takes datagrams
-//! only from the host (or the relay) it dialled and holds at most [`MAX_STREAM`] bytes.
+//! Return routability (protocol 2, security audit L5): a hello only earns `A` and a cookie; no stream byte goes to an
+//! address until a `K` from it echoes the cookie, so a spoofed hello cannot aim the stream at a third party (the answer
+//! to one is a 13-byte `A`). The cookie is stateless, SYN-cookie style (review rv40 #3): a keyed hash of the address and
+//! a 3 s epoch under a per-server secret, so a hello stores nothing and a flood of forged hellos cannot fill a table and
+//! lock real spectators out; a cookie is good for 3-6 s. The spectator takes datagrams only from the host (or the
+//! relay) it dialled, takes stream bytes only after the `A`, and holds at most [`MAX_STREAM`] bytes.
 use crate::play_net::{Replay, REC_BYTES};
 use std::collections::HashMap;
 use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
@@ -37,13 +39,11 @@ const MAGIC: &[u8; 4] = b"GDSP";
 const VERSION: u8 = 2;
 /// The most stream bytes a spectator holds (the replay cap).
 const MAX_STREAM: usize = 64 << 20;
-/// How long a hello's address has to echo the cookie.
+/// A cookie's epoch: one echoed in the epoch it was made or the next is good (3-6 s to confirm).
 const CONFIRM: Duration = Duration::from_secs(3);
 const CHUNK: usize = 1100;
 const WINDOW: usize = 48;
 const MAX_SPECTATORS: usize = 16;
-/// Hellos not yet confirmed by a `K` echoing their cookie.
-const MAX_PENDING: usize = 64;
 /// A hello is padded to this size so the host's answers to an unconfirmed address are never larger than what it sent.
 const HELLO_MIN: usize = 160;
 
@@ -75,18 +75,16 @@ struct Peer {
     next: usize,
     last_ack: Instant,
     last_seen: Instant,
-    /// A `K` echoed the cookie: stream bytes may go to this address.
-    accepted: bool,
     done: bool,
     cookie: u64,
 }
 
-/// A fresh cookie for a hello (random; a constant one only if the system has no randomness).
-fn cookie() -> u64 {
+/// A per-server cookie key (random; a constant one only if the system has no randomness).
+fn cookie_key() -> ring::hmac::Key {
     use ring::rand::SecureRandom;
-    let mut b = [0u8; 8];
+    let mut b = [0u8; 32];
     let _ = ring::rand::SystemRandom::new().fill(&mut b);
-    u64::from_le_bytes(b)
+    ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &b)
 }
 
 /// The match host's spectate service.
@@ -97,7 +95,10 @@ pub struct SpecServer {
     relay_ka: Instant,
     build: u64,
     mods: u64,
+    /// Only spectators that echoed their cookie; a hello stores nothing (review rv40 #3).
     peers: HashMap<Key, Peer>,
+    secret: ring::hmac::Key,
+    born: Instant,
     stream: Vec<u8>,
     streamed_ticks: usize,
     ended: bool,
@@ -119,6 +120,8 @@ impl SpecServer {
             build,
             mods,
             peers: HashMap::new(),
+            secret: cookie_key(),
+            born: Instant::now(),
             stream: Vec::new(),
             streamed_ticks: 0,
             ended: false,
@@ -161,6 +164,31 @@ impl SpecServer {
         }
     }
 
+    /// The stateless cookie for `from` in `epoch` (CONFIRM periods since the server opened).
+    fn cookie(&self, from: Key, epoch: u64) -> u64 {
+        let mut m = epoch.to_le_bytes().to_vec();
+        match from {
+            Key::Direct(a) => {
+                m.push(b'D');
+                match a.ip().to_canonical() {
+                    std::net::IpAddr::V4(ip) => m.extend_from_slice(&ip.octets()),
+                    std::net::IpAddr::V6(ip) => m.extend_from_slice(&ip.octets()),
+                }
+                m.extend_from_slice(&a.port().to_le_bytes());
+            }
+            Key::Relayed(id) => {
+                m.push(b'R');
+                m.extend_from_slice(&id.to_le_bytes());
+            }
+        }
+        let t = ring::hmac::sign(&self.secret, &m);
+        u64::from_le_bytes(t.as_ref()[..8].try_into().unwrap())
+    }
+
+    fn epoch(&self) -> u64 {
+        (self.born.elapsed().as_millis() / CONFIRM.as_millis()) as u64
+    }
+
     fn on_packet(&mut self, from: Key, d: &[u8]) {
         if d.len() < 5 || &d[..4] != MAGIC {
             return;
@@ -178,7 +206,7 @@ impl SpecServer {
                     Some(format!("different build: spectator {build:015x}, host {:015x} (the sim must be bit-identical)", self.build))
                 } else if mods != self.mods {
                     Some(format!("different mods: spectator {mods:016x} ({desc}), host {:016x}", self.mods))
-                } else if !self.peers.contains_key(&from) && self.peers.values().filter(|p| p.accepted).count() >= MAX_SPECTATORS {
+                } else if !self.peers.contains_key(&from) && self.peers.len() >= MAX_SPECTATORS {
                     Some("spectator limit reached".into())
                 } else {
                     None
@@ -198,32 +226,33 @@ impl SpecServer {
                     self.send(from, &b);
                     return;
                 }
-                // unconfirmed hellos (a forged source address never confirms) hold no spectator slot and are capped
-                if !self.peers.contains_key(&from) && self.peers.values().filter(|p| !p.accepted).count() >= MAX_PENDING {
-                    return;
-                }
-                let p = self.peers.entry(from).or_insert_with(|| Peer { acked: 0, next: 0, last_ack: now, last_seen: now, accepted: false, done: false, cookie: cookie() });
+                // nothing is stored for a hello (a forged source address never confirms): the cookie is derived, and
+                // a joined spectator's resent hello gets the cookie it already holds
+                let c = self.peers.get(&from).map_or_else(|| self.cookie(from, self.epoch()), |p| p.cookie);
                 let mut b = vec![b'A'];
-                b.extend_from_slice(&p.cookie.to_le_bytes());
+                b.extend_from_slice(&c.to_le_bytes());
                 self.send(from, &b);
             }
             b'K' if d.len() >= 17 => {
                 let have = u32::from_le_bytes(d[5..9].try_into().unwrap()) as usize;
                 let echo = u64::from_le_bytes(d[9..17].try_into().unwrap());
-                // the slot limit again at confirmation: several hellos may have been pending at once
-                let full = self.peers.values().filter(|p| p.accepted).count() >= MAX_SPECTATORS;
-                if self.peers.get(&from).is_some_and(|p| p.cookie == echo && !p.accepted) && full {
-                    self.peers.remove(&from);
-                    self.refused += 1;
-                    self.send(from, b"Rspectator limit reached");
-                    return;
+                if !self.peers.contains_key(&from) {
+                    // a first echo: the cookie of this epoch or the one before, else nothing
+                    let e = self.epoch();
+                    if echo != self.cookie(from, e) && (e == 0 || echo != self.cookie(from, e - 1)) {
+                        return;
+                    }
+                    // the slot limit again at confirmation: several hellos may have been answered at once
+                    if self.peers.len() >= MAX_SPECTATORS {
+                        self.refused += 1;
+                        self.send(from, b"Rspectator limit reached");
+                        return;
+                    }
+                    self.peers.insert(from, Peer { acked: 0, next: 0, last_ack: now, last_seen: now, done: false, cookie: echo });
+                    self.joined += 1;
+                    log(&format!("host: spectator {from:?} joined ({} stream bytes so far, {} ticks)", self.stream.len(), self.streamed_ticks));
                 }
                 if let Some(p) = self.peers.get_mut(&from).filter(|p| p.cookie == echo) {
-                    if !p.accepted {
-                        p.accepted = true;
-                        self.joined += 1;
-                        log(&format!("host: spectator {from:?} joined ({} stream bytes so far, {} ticks)", self.stream.len(), self.streamed_ticks));
-                    }
                     p.last_seen = now;
                     if have > p.acked {
                         p.acked = have.min(self.stream.len());
@@ -303,9 +332,6 @@ impl SpecServer {
             let mut out = Vec::new();
             {
                 let p = self.peers.get_mut(&k).unwrap();
-                if !p.accepted {
-                    continue;
-                }
                 // go back to the ack when it stalls (a lost chunk)
                 if p.next > p.acked && now.duration_since(p.last_ack) > Duration::from_millis(250) {
                     p.next = p.acked;
@@ -329,11 +355,8 @@ impl SpecServer {
                 self.send(k, &b);
             }
         }
-        // a spectator silent for 15 s is gone; a hello nobody confirmed after CONFIRM is dropped quietly
+        // a spectator silent for 15 s is gone
         self.peers.retain(|k, p| {
-            if !p.accepted {
-                return now.duration_since(p.last_seen) < CONFIRM;
-            }
             let alive = now.duration_since(p.last_seen) < Duration::from_secs(15);
             if !alive {
                 log(&format!("host: spectator {k:?} timed out"));
@@ -347,7 +370,7 @@ impl SpecServer {
         let t0 = Instant::now();
         while t0.elapsed() < Duration::from_secs(secs) {
             self.update(rec, true);
-            if self.peers.values().all(|p| p.done || !p.accepted) {
+            if self.peers.values().all(|p| p.done) {
                 break;
             }
             std::thread::sleep(Duration::from_millis(5));
@@ -682,6 +705,57 @@ mod tests {
         sp.send_to(&bye(Some(cookie)), to).unwrap();
         srv.update(&rec, false);
         assert!(srv.peers.is_empty());
+    }
+
+    /// Review rv40 #3: hellos store nothing (stateless cookies), so a flood of forged ones cannot lock a real spectator
+    /// out; one address's cookie does not confirm another; a cookie from two epochs back is stale.
+    #[test]
+    fn hello_flood_stores_nothing() {
+        let mut srv = SpecServer::open("127.0.0.1", 0, None, None, 7, 9).unwrap();
+        let to: SocketAddr = format!("127.0.0.1:{}", srv.local_port()).parse().unwrap();
+        let rec = Replay { args: vec!["--x".into()], ..Default::default() };
+        // forged hellos from 1000 addresses (relayed ids stand in for spoofed sources)
+        for id in 0..1000 {
+            srv.on_packet(Key::Relayed(id), &hello(7, 9, true));
+        }
+        assert!(srv.peers.is_empty(), "no state for an unconfirmed hello");
+        // a real spectator still gets its cookie and joins
+        let sp = UdpSocket::bind("127.0.0.1:0").unwrap();
+        sp.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+        sp.send_to(&hello(7, 9, true), to).unwrap();
+        srv.update(&rec, false);
+        let got = recv(&sp);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0][4], b'A');
+        let cookie = u64::from_le_bytes(got[0][5..13].try_into().unwrap());
+        let k = |c: u64| {
+            let mut b = MAGIC.to_vec();
+            b.push(b'K');
+            b.extend_from_slice(&0u32.to_le_bytes());
+            b.extend_from_slice(&c.to_le_bytes());
+            b
+        };
+        // its cookie from another address joins nothing
+        srv.on_packet(Key::Relayed(5), &k(cookie));
+        assert!(srv.peers.is_empty());
+        sp.send_to(&k(cookie), to).unwrap();
+        srv.update(&rec, false);
+        assert_eq!(srv.joined, 1);
+        assert_eq!(srv.peers.len(), 1);
+        // a resent hello from the joined spectator gets the same cookie
+        sp.send_to(&hello(7, 9, true), to).unwrap();
+        srv.update(&rec, false);
+        let a = recv(&sp).into_iter().find(|p| p[4] == b'A').unwrap();
+        assert_eq!(u64::from_le_bytes(a[5..13].try_into().unwrap()), cookie);
+        // epochs: the current and the previous one confirm, an older one does not
+        srv.born -= CONFIRM * 5 + CONFIRM / 2; // mid-epoch, so the epoch does not turn during the checks
+        let e = srv.epoch();
+        assert!(e >= 5);
+        for (back, ok) in [(0, true), (1, true), (2, false)] {
+            let from = Key::Relayed(100 + back as u32);
+            srv.on_packet(from, &k(srv.cookie(from, e - back)));
+            assert_eq!(srv.peers.contains_key(&from), ok, "{back} epochs back");
+        }
     }
 
     /// Review rv40 #2: a spectator takes no stream bytes before the host's `A`, and a second `A` does not replace the

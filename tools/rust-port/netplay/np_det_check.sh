@@ -41,4 +41,33 @@ for f in headless-guest windowed-host windowed-guest; do
   echo "headless-host vs $f: $c frames in both, $d with different hashes"
   [ "$d" -eq 0 ] && [ "$c" -gt 1000 ] || { echo "FAIL $f"; fail=1; }
 done
+# the headless pairs (rv32): `melee netplay` (native) and `melee slippi-netplay` with a script pressing from its first
+# frame (MELEE_PAD_SCRIPT through the scenario script, both ports), delay 2 and delay 0: exit 0, host = guest final
+# hashes, the script's first frame on online frame delay + 1 on both sides, no session / transport desync
+# (NP_DET_HEADLESS=0 skips them)
+if [ "${NP_DET_HEADLESS:-1}" != 0 ]; then
+  export MELEE_PAD_SCRIPT="$here/np_press_early.txt" MELEE_PAD_CHANNELS=01
+  for kind in netplay slippi-netplay; do
+    for d in 2 0; do
+      n="hl-$kind-d$d"; p=$((51300 + RANDOM % 150)); q=$((p + 150))
+      if [ $kind = netplay ]; then
+        timeout 300 "$exe" netplay --host --port $p --delay $d --frames 600 --max-seconds 200 --out "$out/$n-host.csv" >"$out/$n-host.log" 2>&1 &
+        h=$!; sleep 1
+        timeout 300 "$exe" netplay --join "127.0.0.1:$p" --frames 600 --max-seconds 200 --out "$out/$n-guest.csv" >"$out/$n-guest.log" 2>&1
+      else
+        timeout 300 "$exe" slippi-netplay --host --port $p --peer "127.0.0.1:$q" --delay $d --frames 600 --max-seconds 200 --out "$out/$n-host.csv" >"$out/$n-host.log" 2>&1 &
+        h=$!; sleep 1
+        timeout 300 "$exe" slippi-netplay --join --port $q --peer "127.0.0.1:$p" --delay $d --frames 600 --max-seconds 200 --out "$out/$n-guest.csv" >"$out/$n-guest.log" 2>&1
+      fi
+      rg=$?; wait $h; rh=$?
+      c=$(join -t, <(tail -n +2 "$out/$n-host.csv" | sort -t, -k1,1) <(tail -n +2 "$out/$n-guest.csv" | sort -t, -k1,1) | wc -l)
+      dd=$(join -t, <(tail -n +2 "$out/$n-host.csv" | sort -t, -k1,1) <(tail -n +2 "$out/$n-guest.csv" | sort -t, -k1,1) | awk -F, '$2!=$3' | wc -l)
+      fh=$(grep -o "script's first frame goes to online frame [0-9-]*" "$out/$n-host.log" | head -1 | awk '{print $NF}')
+      fg=$(grep -o "script's first frame goes to online frame [0-9-]*" "$out/$n-guest.log" | head -1 | awk '{print $NF}')
+      bad=$(grep -hE "session desyncs [1-9]|transport desyncs [1-9]|[1-9][0-9]* HARD desyncs|[1-9][0-9]* soft," "$out/$n-host.log" "$out/$n-guest.log" | wc -l)
+      echo "$n: exit $rh/$rg, $c frames in both, $dd different, script's first frame at online ${fh:-none}/${fg:-none} (want $((d + 1))), $bad desync lines"
+      [ $rh -eq 0 ] && [ $rg -eq 0 ] && [ "$dd" -eq 0 ] && [ "$c" -gt 500 ] && [ "$fh" = $((d + 1)) ] && [ "$fg" = $((d + 1)) ] && [ "$bad" -eq 0 ] || { echo "FAIL $n"; fail=1; }
+    done
+  done
+fi
 exit $fail

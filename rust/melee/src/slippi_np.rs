@@ -790,6 +790,23 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
     // --padgen SEED: the session's deterministic pad generator instead of the (1800-frame) scenario script, for long matches
     let padgen = arg(args, "--padgen").and_then(|v| v.parse::<u32>().ok());
     let start_at = std::env::var("MELEE_NP_START_AT").ok().and_then(|v| v.parse::<i32>().ok());
+    // this side's pad for session frame `ff`, each frame once (last_local)
+    let lpi = local_port as usize;
+    let local_pad = move |ff: i32| {
+        let mut i = match padgen {
+            // the delay frames (online 1..=delay) are neutral, as tick_slippi and Slippi Dolphin send them (rv31)
+            _ if online(ff) <= delay => melee_net::session::rb_neutral_raw(),
+            Some(g) => melee_net::session::rb_gen(g, lpi * 2, ff),
+            None => script_input(lpi, ff - FIRST - shift),
+        };
+        // test hook: MELEE_NP_START_AT=N holds Start (PAD_BUTTON_START 0x1000) on online frames N..N+3 (a stray
+        // Start: in Unranked the match must not pause; see online_scene's pause_allowed)
+        if start_at.is_some_and(|n| (n..n + 4).contains(&online(ff))) {
+            i.buttons |= 0x1000;
+        }
+        i
+    };
+    let mut last_local = FIRST - 1;
     // no remote pad for this long ends the run with a report instead of a silent stall: generous until the first pad
     // (the peer may still be loading), short after it
     let first_pad_s = num("--first-pad-seconds", if !ts.hero_start() { 120 } else { melee_net::time_sync::FIRST_PAD_S as i64 }) as u64;
@@ -890,8 +907,10 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
         if ended {
             break;
         }
-        // local controller: the script, known `delay` frames ahead
-        let f = s.current_frame();
+        // local controller: the script, known `delay` frames ahead. The first tick runs before the session's first frame
+        // (current_frame() is FIRST - 1 there): from FIRST, so online 1..=delay + 1 go in and out on the first tick, as
+        // Slippi Dolphin's frame 1 (rv32: at delay 0 frame 1 was lost, at delay > 0 delay + 1 went out a tick late)
+        let f = s.current_frame().max(FIRST);
         // start in step: online frame 2 waits for the peer's first pad
         s.start_hold = ts.hero_start() && last_rx.is_none();
         let step = ts.step(online(f), || cl.time_offset_us());
@@ -899,19 +918,17 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
             s.request_wait(step.hold);
         }
         let extra = step.advance as i32;
-        for ff in f..=f + delay + extra {
-            let mut i = match padgen {
-                // the delay frames (online 1..=delay) are neutral, as tick_slippi and Slippi Dolphin send them (rv31)
-                _ if online(ff) <= delay => melee_net::session::rb_neutral_raw(),
-                Some(g) => melee_net::session::rb_gen(g, local_port as usize * 2, ff),
-                None => script_input(local_port as usize, ff - FIRST - shift),
-            };
-            // test hook: MELEE_NP_START_AT=N holds Start (PAD_BUTTON_START 0x1000) on online frames N..N+3 (a stray
-            // Start: in Unranked the match must not pause; see online_scene's pause_allowed)
-            if start_at.is_some_and(|n| (n..n + 4).contains(&online(ff))) {
-                i.buttons |= 0x1000;
+        if s.frame_input.is_none() {
+            // a frame live_sample reaches before this loop did (a catch-up tick): the same pad, never a placeholder
+            s.frame_input = Some(Box::new(move |ff| local_pad(ff)));
+        }
+        for ff in (last_local + 1).max(f)..=f + delay + extra {
+            let i = local_pad(ff);
+            if online(ff) == delay + 1 {
+                eprintln!("melee: {tag}: the script's first frame goes to online frame {}", online(ff));
             }
             s.submit_local_input(local_port as usize * 2, ff, &i);
+            last_local = ff;
         }
         let (ckf, ck) = finals.iter().next_back().map_or((0, 0), |(a, b)| (*a, *b));
         let sent_before = last_sent;
@@ -1211,10 +1228,14 @@ pub fn slippi_replay(args: &[String]) -> ExitCode {
             s.scene_begin(2);
             s.set_local_port(local);
             s.set_delay(delay);
+            // a frame live_sample reaches before the loop below did: the recorded pad, never a placeholder (rv32)
+            let mine: BTreeMap<i32, RbInput> = pads.iter().map(|(k, v)| (*k, v[local].0)).collect();
+            s.frame_input = Some(Box::new(move |ff| mine.get(&online(ff)).copied().unwrap_or_else(melee_net::session::rb_neutral_raw)));
             let mut tick = 0;
             while online(s.current_frame()) <= last && !game.halted() && tick < last * 4 {
                 tick += 1;
-                let f = s.current_frame();
+                // from FIRST on the first tick (current_frame() is FIRST - 1 before the first frame, rv32)
+                let f = s.current_frame().max(FIRST);
                 for ff in f..=f + delay {
                     if let Some(p) = pads.get(&online(ff)) {
                         s.submit_local_input(local * 2, ff, &p[local].0);

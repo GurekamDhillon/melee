@@ -248,6 +248,10 @@ fn netplay_with<G: NetGame + 'static>(args: &[String]) -> std::process::ExitCode
     let mut ticks = 0u64;
     let mut stop_logged = false;
     let shift = num("--script-shift", 0) as i32;
+    // this side's pad for session frame `ff` at delay `d`: neutral on the delay frames (online 1..=delay, the open's
+    // neutral fill, rv31), else the script's
+    let local_pad = move |ff: i32, d: i32| if ff - FIRST + 1 <= d { melee_net::session::rb_neutral_raw() } else { script_input(local_port, ff - FIRST - shift) };
+    let mut last_local = FIRST - 1;
     let trace = args.iter().any(|a| a == "--trace");
     loop {
         if let Some(l) = tick_len {
@@ -280,13 +284,23 @@ fn netplay_with<G: NetGame + 'static>(args: &[String]) -> std::process::ExitCode
             }
             eprintln!("melee: {tag}: started after {:.2}s", t0.elapsed().as_secs_f32());
         }
-        // The local controller: the script's sample for every frame up to the delayed one.
-        let f = s.current_frame();
+        // The local controller: the script's sample for every frame up to the delayed one, each frame once. The first
+        // tick runs before the session's first frame (current_frame() is FIRST - 1 there): from FIRST, so online
+        // delay + 1 goes in on the first tick (rv32: live_sample filled it with a neutral placeholder that the wire
+        // sent before the next tick put the script's pad there, a desync; at delay 0 FIRST was dropped).
+        let f = s.current_frame().max(FIRST);
         let d = s.cfg.delay;
-        for ff in f..=f + d {
-            // the delay frames (online 1..=delay, the open's neutral fill) stay neutral (rv31)
-            let i = if ff - FIRST + 1 <= d { melee_net::session::rb_neutral_raw() } else { script_input(local_port, ff - FIRST - shift) };
+        if s.frame_input.is_none() {
+            // a frame live_sample reaches before this loop did (a catch-up tick): the same pad, never a placeholder
+            s.frame_input = Some(Box::new(move |ff| local_pad(ff, d)));
+        }
+        for ff in (last_local + 1).max(f)..=f + d {
+            let i = local_pad(ff, d);
+            if ff - FIRST + 1 == d + 1 {
+                eprintln!("melee: {tag}: the script's first frame goes to online frame {}", ff - FIRST + 1);
+            }
             s.submit_local_input(local_port * 2, ff, &i);
+            last_local = ff;
         }
         let n_run = run_tick(&mut s, &mut game, None);
         if game.halted() != stop_logged {

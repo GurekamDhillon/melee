@@ -1,8 +1,8 @@
 //! One blocking HTTPS GET for the Nucleus browser (port of pc/platform/gw_nucleus_http.inc). Called only from the
 //! nucleus worker threads, never the game thread, never during a netplay session (the engine refuses then).
 //!
-//! Windows: WinHTTP (the system proxy and certificate store apply); redirects are followed and the FINAL address is
-//! checked against the allow-list. Elsewhere: the system `curl` program (the game links no TLS library); when it is
+//! Windows: WinHTTP (the system proxy and certificate store apply); WinHTTP's own redirect following is off, and each
+//! redirect (at most 5) is checked against the allow-list before it is requested (security audit L9). Elsewhere: the system `curl` program (the game links no TLS library); when it is
 //! missing the call fails with a message and the browser says it is offline.
 //!
 //! Only ssbmnucleus.net and its subdomains are contacted, over https. `MELEE_NUCLEUS_API` may name a loopback fixture
@@ -121,7 +121,11 @@ mod imp {
     const QUERY_CONTENT_LENGTH: u32 = 5;
     const QUERY_RETRY_AFTER: u32 = 36;
     const QUERY_FLAG_NUMBER: u32 = 0x2000_0000;
+    const QUERY_LOCATION: u32 = 33;
     const OPTION_URL: u32 = 34;
+    const OPTION_DISABLE_FEATURE: u32 = 63;
+    const DISABLE_REDIRECTS: u32 = 0x2;
+    const MAX_REDIRECTS: usize = 5;
     const OPTION_DECOMPRESSION: u32 = 118;
     const FLAG_SECURE: u32 = 0x0080_0000;
 
@@ -192,8 +196,49 @@ mod imp {
         String::from_utf16_lossy(&buf[..(sz as usize / 2).min(buf.len())]).trim_matches(|c: char| !c.is_ascii_digit()).parse().ok()
     }
 
+    /// A header as text (the Location of a redirect).
+    fn text(req: H, q: u32) -> Option<String> {
+        let mut buf = vec![0u16; 2048];
+        let mut sz = (buf.len() * 2) as u32;
+        if unsafe { WinHttpQueryHeaders(req, q, std::ptr::null(), buf.as_mut_ptr() as *mut c_void, &mut sz, std::ptr::null_mut()) } == 0 {
+            return None;
+        }
+        Some(String::from_utf16_lossy(&buf[..(sz as usize / 2).min(buf.len())]).trim_end_matches('\0').to_string())
+    }
+
+    /// A redirect's Location against the URL it answered: absolute, or a path on the same scheme and host.
+    pub(super) fn resolve(base: &str, loc: &str) -> Option<String> {
+        let loc = loc.trim();
+        if loc.starts_with("https://") || loc.starts_with("http://") {
+            return Some(loc.to_string());
+        }
+        if !loc.starts_with('/') || loc.starts_with("//") {
+            return None;
+        }
+        let scheme = if base.starts_with("https://") { 8 } else { 7 };
+        let end = base[scheme..].find(['/', '?', '#']).map_or(base.len(), |i| scheme + i);
+        Some(format!("{}{loc}", &base[..end]))
+    }
+
+    /// GET with redirects followed here, each one through `ok` before it is requested, all under one deadline.
     pub fn get(url: &str, caps: &super::HttpCaps, progress: &mut dyn FnMut(usize, usize) -> bool, ok: &dyn Fn(&str, bool) -> bool) -> Resp {
-        let (max, start) = (caps.max_body, std::time::Instant::now());
+        let start = std::time::Instant::now();
+        let mut url = url.to_string();
+        for _ in 0..=MAX_REDIRECTS {
+            match get_once(&url, caps, start, progress, ok) {
+                Ok(r) => return r,
+                Err(loc) => match resolve(&url, &loc) {
+                    Some(next) if super::split(&next).is_some_and(|(h, s)| ok(&h, s)) => url = next,
+                    _ => return Resp::fail("redirected to an address that is not allowed"),
+                },
+            }
+        }
+        Resp::fail("too many redirects")
+    }
+
+    /// One request; Err(Location) for a redirect, which is not followed here.
+    fn get_once(url: &str, caps: &super::HttpCaps, start: std::time::Instant, progress: &mut dyn FnMut(usize, usize) -> bool, ok: &dyn Fn(&str, bool) -> bool) -> Result<Resp, String> {
+        let max = caps.max_body;
         let secure = url.starts_with("https://");
         let rest = &url[if secure { 8 } else { 7 }..];
         let hend = rest.find(['/', '?']).unwrap_or(rest.len());
@@ -201,7 +246,7 @@ mod imp {
         let (host, port) = match hostport.rsplit_once(':') {
             Some((h, p)) => match p.parse::<u16>() {
                 Ok(p) => (h, p),
-                Err(_) => return Resp::fail("bad address"),
+                Err(_) => return Ok(Resp::fail("bad address")),
             },
             None => (hostport, if secure { 443 } else { 80 }),
         };
@@ -215,7 +260,7 @@ mod imp {
                 hs.0[0] = WinHttpOpen(ua.as_ptr(), 0 /* default proxy */, std::ptr::null(), std::ptr::null(), 0);
             }
             if hs.0[0].is_null() {
-                return Resp::fail(format!("cannot start WinHTTP ({})", GetLastError()));
+                return Ok(Resp::fail(format!("cannot start WinHTTP ({})", GetLastError())));
             }
             // no single wait past the deadline either
             let ms = |c: i32| c.min(caps.deadline.as_millis().min(i32::MAX as u128) as i32).max(1);
@@ -228,14 +273,18 @@ mod imp {
             }
             let req = hs.0[2];
             if req.is_null() {
-                return Resp::fail(format!("cannot open the request ({})", GetLastError()));
+                return Ok(Resp::fail(format!("cannot open the request ({})", GetLastError())));
+            }
+            // redirects come back to get(), which checks each address before it is requested
+            if WinHttpSetOption(req, OPTION_DISABLE_FEATURE, &DISABLE_REDIRECTS as *const u32 as *const c_void, 4) == 0 {
+                return Ok(Resp::fail(format!("cannot turn off redirects ({})", GetLastError())));
             }
             let _dog = Watchdog::start(req, caps.deadline.saturating_sub(start.elapsed()), fired.clone());
             if WinHttpSendRequest(req, std::ptr::null(), 0, std::ptr::null(), 0, 0, 0) == 0 || WinHttpReceiveResponse(req, std::ptr::null_mut()) == 0 {
                 if late() {
-                    return Resp::fail("the answer took too long");
+                    return Ok(Resp::fail("the answer took too long"));
                 }
-                return Resp::fail(format!("no answer ({})", GetLastError()));
+                return Ok(Resp::fail(format!("no answer ({})", GetLastError())));
             }
             // the final address after redirects must still be one we allow
             let mut fin = [0u16; 1200];
@@ -244,43 +293,49 @@ mod imp {
                 let f = String::from_utf16_lossy(&fin[..(fl as usize / 2).min(fin.len())]);
                 let f = f.trim_end_matches('\0');
                 if !super::split(f).is_some_and(|(h, s)| ok(&h, s)) {
-                    return Resp::fail("redirected to an address that is not allowed");
+                    return Ok(Resp::fail("redirected to an address that is not allowed"));
                 }
             }
-            let Some(status) = num(req, QUERY_STATUS_CODE) else { return Resp::fail("no status") };
+            let Some(status) = num(req, QUERY_STATUS_CODE) else { return Ok(Resp::fail("no status")) };
+            if matches!(status, 301 | 302 | 303 | 307 | 308) {
+                return match text(req, QUERY_LOCATION) {
+                    Some(l) if !l.is_empty() => Err(l),
+                    _ => Ok(Resp::fail("a redirect without an address")),
+                };
+            }
             let retry_after = text_num(req, QUERY_RETRY_AFTER).unwrap_or(0);
             let expect = num(req, QUERY_CONTENT_LENGTH).unwrap_or(0) as usize;
             // a declared length over the cap: refused before any of the body is read
             if expect > max {
-                return Resp::fail(format!("answer is larger than allowed ({expect} bytes declared)"));
+                return Ok(Resp::fail(format!("answer is larger than allowed ({expect} bytes declared)")));
             }
             let mut body: Vec<u8> = Vec::new();
             let mut buf = vec![0u8; 65536];
             loop {
                 if late() {
-                    return Resp::fail("the answer took too long");
+                    return Ok(Resp::fail("the answer took too long"));
                 }
                 let mut got = 0u32;
                 // never more than one byte past the cap
                 let room = (max + 1 - body.len().min(max)).min(buf.len()) as u32;
                 if WinHttpReadData(req, buf.as_mut_ptr() as *mut c_void, room, &mut got) == 0 {
-                    return Resp::fail(if late() { "the answer took too long".to_string() } else { format!("connection lost ({})", GetLastError()) });
+                    return Ok(Resp::fail(if late() { "the answer took too long".to_string() } else { format!("connection lost ({})", GetLastError()) }));
                 }
                 if got == 0 {
                     break;
                 }
                 body.extend_from_slice(&buf[..got as usize]);
                 if body.len() > max {
-                    return Resp::fail("answer is larger than allowed");
+                    return Ok(Resp::fail("answer is larger than allowed"));
                 }
                 if progress(body.len(), expect) {
-                    return Resp::fail("stopped");
+                    return Ok(Resp::fail("stopped"));
                 }
             }
             if late() {
-                return Resp::fail("the answer took too long");
+                return Ok(Resp::fail("the answer took too long"));
             }
-            Resp { status, body, retry_after, err: String::new() }
+            Ok(Resp { status, body, retry_after, err: String::new() })
         }
     }
 }
@@ -450,5 +505,57 @@ mod tests {
         let r = fetch(a, &HTTP_NUCLEUS_API);
         th.join().unwrap();
         assert_eq!((r.status, r.body.as_slice(), r.retry_after, r.err.as_str()), (200, &b"hello"[..], 7, ""));
+    }
+
+    /// A loopback server answering each connection with the next of `answers`; returns its address and how many
+    /// requests it served once it is done.
+    #[cfg(windows)]
+    fn answers(answers: Vec<&'static str>) -> (std::net::SocketAddr, std::thread::JoinHandle<usize>) {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.set_nonblocking(false).unwrap();
+        let a = l.local_addr().unwrap();
+        let th = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let mut n = 0;
+            for ans in answers {
+                l.set_nonblocking(true).unwrap();
+                let t = Instant::now();
+                let mut s = loop {
+                    match l.accept() {
+                        Ok((s, _)) => break s,
+                        Err(_) if t.elapsed() < Duration::from_secs(3) => std::thread::sleep(Duration::from_millis(5)),
+                        Err(_) => return n,
+                    }
+                };
+                s.set_nonblocking(false).unwrap();
+                let mut b = [0u8; 4096];
+                let _ = s.read(&mut b);
+                let _ = s.write_all(ans.as_bytes());
+                n += 1;
+            }
+            n
+        });
+        (a, th)
+    }
+
+    /// Redirects are followed by hand, each checked before it is requested (security audit L9): one off the allow-list
+    /// is refused without a request to it; one to an allowed path is followed.
+    #[cfg(windows)]
+    #[test]
+    fn redirects_are_checked_before_they_are_followed() {
+        let (a, th) = answers(vec!["HTTP/1.1 302 Found\r\nLocation: http://not-allowed.invalid/x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"]);
+        let r = fetch(a, &HTTP_NUCLEUS_API);
+        assert!(r.err.contains("not allowed"), "{}", r.err);
+        assert_eq!(th.join().unwrap(), 1);
+        let (a, th) = answers(vec![
+            "HTTP/1.1 301 Moved\r\nLocation: /y\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+        ]);
+        let r = fetch(a, &HTTP_NUCLEUS_API);
+        assert_eq!((r.status, r.body.as_slice(), r.err.as_str()), (200, &b"ok"[..], ""));
+        assert_eq!(th.join().unwrap(), 2);
+        assert_eq!(super::imp::resolve("https://h.example:8/a/b?c", "/z").as_deref(), Some("https://h.example:8/z"));
+        assert_eq!(super::imp::resolve("https://h.example/a", "//evil/x"), None);
+        assert_eq!(super::imp::resolve("https://h.example/a", "rel"), None);
     }
 }

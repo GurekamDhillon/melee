@@ -15,7 +15,6 @@ use crate::netmatch::{golden_hashes, NetGame};
 use crate::np_env::{ck_name, lobby_bot, NativeEnv};
 use melee_net::app::room::{Phase, Room, RoomEnv, RoomSettings};
 use melee_net::app::scene::parse_scene;
-use crate::netmatch::script_input;
 use melee_net::net::{Config, Net};
 use melee_net::rollback::{NetAdapter, NetLog};
 use melee_net::session::{run_tick, InputSource, RbConfig, RbSession, FIRST};
@@ -250,7 +249,9 @@ fn netplay_with<G: NetGame + 'static>(args: &[String]) -> std::process::ExitCode
     let shift = num("--script-shift", 0) as i32;
     // this side's pad for session frame `ff` at delay `d`: neutral on the delay frames (online 1..=delay, the open's
     // neutral fill, rv31), else the script's
-    let local_pad = move |ff: i32, d: i32| if ff - FIRST + 1 <= d { melee_net::session::rb_neutral_raw() } else { script_input(local_port, ff - FIRST - shift) };
+    // (a txt script from its index 0 on online delay + 1, rv36)
+    let local_pad = move |ff: i32, d: i32| if ff - FIRST + 1 <= d { melee_net::session::rb_neutral_raw() } else { crate::netmatch::script_input_online(local_port, ff - FIRST + 1, d, shift) };
+    let mut first_pad = crate::netmatch::FirstPadLog::default();
     let mut last_local = FIRST - 1;
     let trace = args.iter().any(|a| a == "--trace");
     loop {
@@ -296,9 +297,7 @@ fn netplay_with<G: NetGame + 'static>(args: &[String]) -> std::process::ExitCode
         }
         for ff in (last_local + 1).max(f)..=f + d {
             let i = local_pad(ff, d);
-            if ff - FIRST + 1 == d + 1 {
-                eprintln!("melee: {tag}: the script's first frame goes to online frame {}", ff - FIRST + 1);
-            }
+            first_pad.see(tag, ff - FIRST + 1, &i);
             s.submit_local_input(local_port * 2, ff, &i);
             last_local = ff;
         }
@@ -309,7 +308,7 @@ fn netplay_with<G: NetGame + 'static>(args: &[String]) -> std::process::ExitCode
                 let fr = game.frame() + 1;
                 for p in 0..2usize {
                     let u = s.input_any(p, fr).map(|i| (i.buttons, i.lx, i.ly, i.confirmed));
-                    let w = script_input(p, fr - FIRST);
+                    let w = crate::netmatch::script_input_online(p, fr - FIRST + 1, s.cfg.delay, shift);
                     eprintln!("melee: {tag}:   frame {fr} port {p} used {u:?} script {:?}", (w.buttons, w.lx, w.ly));
                 }
             }

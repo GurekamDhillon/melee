@@ -11,7 +11,7 @@
 //! Direct and local only: no matchmaking, STUN or Slippi service is contacted; the peer address is given.
 
 use crate::netmatch::engine_game::EngineGame;
-use crate::netmatch::{script_input, NetGame};
+use crate::netmatch::NetGame;
 use crate::netplay::Degraded;
 use melee_core::slippi_online::{compare, Compare};
 use melee_net::pad::RbInput;
@@ -751,6 +751,8 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
     s.scene_begin(2);
     s.set_local_port(local_port as usize);
     s.set_delay(delay);
+    // the session's delay (set_delay clamps to 0..=8): the local pads, the wire and the delay frames all use it (rv36 M2)
+    let delay = s.cfg.delay;
     cl.start_game();
     // test hook: MELEE_NP_LOAD_DELAY_MS=N starts this side's frames N ms late (a slower stage load, as a Slippi Dolphin
     // peer's): the link keeps polling, the peer's pads queue
@@ -797,7 +799,8 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
             // the delay frames (online 1..=delay) are neutral, as tick_slippi and Slippi Dolphin send them (rv31)
             _ if online(ff) <= delay => melee_net::session::rb_neutral_raw(),
             Some(g) => melee_net::session::rb_gen(g, lpi * 2, ff),
-            None => script_input(lpi, ff - FIRST - shift),
+            // a txt script from its index 0 on online delay + 1 (rv36)
+            None => crate::netmatch::script_input_online(lpi, online(ff), delay, shift),
         };
         // test hook: MELEE_NP_START_AT=N holds Start (PAD_BUTTON_START 0x1000) on online frames N..N+3 (a stray
         // Start: in Unranked the match must not pause; see online_scene's pause_allowed)
@@ -807,6 +810,7 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
         i
     };
     let mut last_local = FIRST - 1;
+    let mut first_pad = crate::netmatch::FirstPadLog::default();
     // no remote pad for this long ends the run with a report instead of a silent stall: generous until the first pad
     // (the peer may still be loading), short after it
     let first_pad_s = num("--first-pad-seconds", if !ts.hero_start() { 120 } else { melee_net::time_sync::FIRST_PAD_S as i64 }) as u64;
@@ -924,9 +928,7 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
         }
         for ff in (last_local + 1).max(f)..=f + delay + extra {
             let i = local_pad(ff);
-            if online(ff) == delay + 1 {
-                eprintln!("melee: {tag}: the script's first frame goes to online frame {}", online(ff));
-            }
+            first_pad.see(tag, online(ff), &i);
             s.submit_local_input(local_port as usize * 2, ff, &i);
             last_local = ff;
         }
@@ -1228,6 +1230,7 @@ pub fn slippi_replay(args: &[String]) -> ExitCode {
             s.scene_begin(2);
             s.set_local_port(local);
             s.set_delay(delay);
+            let delay = s.cfg.delay; // clamped to 0..=8 (rv36 M2)
             // a frame live_sample reaches before the loop below did: the recorded pad, never a placeholder (rv32)
             let mine: BTreeMap<i32, RbInput> = pads.iter().map(|(k, v)| (*k, v[local].0)).collect();
             s.frame_input = Some(Box::new(move |ff| mine.get(&online(ff)).copied().unwrap_or_else(melee_net::session::rb_neutral_raw)));

@@ -41,33 +41,55 @@ for f in headless-guest windowed-host windowed-guest; do
   echo "headless-host vs $f: $c frames in both, $d with different hashes"
   [ "$d" -eq 0 ] && [ "$c" -gt 1000 ] || { echo "FAIL $f"; fail=1; }
 done
-# the headless pairs (rv32): `melee netplay` (native) and `melee slippi-netplay` with a script pressing from its first
-# frame (MELEE_PAD_SCRIPT through the scenario script, both ports), delay 2 and delay 0: exit 0, host = guest final
-# hashes, the script's first frame on online frame delay + 1 on both sides, no session / transport desync
-# (NP_DET_HEADLESS=0 skips them)
+# the headless pairs (rv32, rv36): `melee netplay` (native) and `melee slippi-netplay` with a script pressing from its
+# first frame (MELEE_PAD_SCRIPT through the scenario script, both ports): exit 0, host = guest final hashes, no session /
+# transport / Slippi desync, and on each side the pads it actually submitted: the first non-neutral one on online frame
+# delay + 1, held for exactly the script's first segment (index 0 starts on delay + 1: no frame repeated or skipped).
+# Native: delay 2 and 0 (the guest takes the host's). Slippi: 2/2, 0/0 and asymmetric 0 vs 2 and 2 vs 4 with lag and
+# loss. (NP_DET_HEADLESS=0 skips them)
 if [ "${NP_DET_HEADLESS:-1}" != 0 ]; then
-  export MELEE_PAD_SCRIPT="$here/np_press_early.txt" MELEE_PAD_CHANNELS=01
-  for kind in netplay slippi-netplay; do
-    for d in 2 0; do
-      n="hl-$kind-d$d"; p=$((51300 + RANDOM % 150)); q=$((p + 150))
-      if [ $kind = netplay ]; then
-        timeout 300 "$exe" netplay --host --port $p --delay $d --frames 600 --max-seconds 200 --out "$out/$n-host.csv" >"$out/$n-host.log" 2>&1 &
-        h=$!; sleep 1
-        timeout 300 "$exe" netplay --join "127.0.0.1:$p" --frames 600 --max-seconds 200 --out "$out/$n-guest.csv" >"$out/$n-guest.log" 2>&1
-      else
-        timeout 300 "$exe" slippi-netplay --host --port $p --peer "127.0.0.1:$q" --delay $d --frames 600 --max-seconds 200 --out "$out/$n-host.csv" >"$out/$n-host.log" 2>&1 &
-        h=$!; sleep 1
-        timeout 300 "$exe" slippi-netplay --join --port $q --peer "127.0.0.1:$p" --delay $d --frames 600 --max-seconds 200 --out "$out/$n-guest.csv" >"$out/$n-guest.log" 2>&1
-      fi
-      rg=$?; wait $h; rh=$?
-      c=$(join -t, <(tail -n +2 "$out/$n-host.csv" | sort -t, -k1,1) <(tail -n +2 "$out/$n-guest.csv" | sort -t, -k1,1) | wc -l)
-      dd=$(join -t, <(tail -n +2 "$out/$n-host.csv" | sort -t, -k1,1) <(tail -n +2 "$out/$n-guest.csv" | sort -t, -k1,1) | awk -F, '$2!=$3' | wc -l)
-      fh=$(grep -o "script's first frame goes to online frame [0-9-]*" "$out/$n-host.log" | head -1 | awk '{print $NF}')
-      fg=$(grep -o "script's first frame goes to online frame [0-9-]*" "$out/$n-guest.log" | head -1 | awk '{print $NF}')
-      bad=$(grep -hE "session desyncs [1-9]|transport desyncs [1-9]|[1-9][0-9]* HARD desyncs|[1-9][0-9]* soft," "$out/$n-host.log" "$out/$n-guest.log" | wc -l)
-      echo "$n: exit $rh/$rg, $c frames in both, $dd different, script's first frame at online ${fh:-none}/${fg:-none} (want $((d + 1))), $bad desync lines"
-      [ $rh -eq 0 ] && [ $rg -eq 0 ] && [ "$dd" -eq 0 ] && [ "$c" -gt 500 ] && [ "$fh" = $((d + 1)) ] && [ "$fg" = $((d + 1)) ] && [ "$bad" -eq 0 ] || { echo "FAIL $n"; fail=1; }
-    done
-  done
+  scr="$here/np_press_early.txt"
+  export MELEE_PAD_SCRIPT="$scr" MELEE_PAD_CHANNELS=01
+  # the script's first segment: its length and buttons (hex, as the log prints them)
+  seg0=$(grep -v '^[[:space:]]*#' "$scr" | awk 'NF { printf "%s %04X", $1, strtonum("0x" $2); exit }')
+  # side LOG: the first pad's online frame, how long it is held and its buttons, from the log
+  side() {
+    local f b r
+    f=$(grep -o "script's first frame goes to online frame [0-9-]* (buttons [0-9A-F]*)" "$1" | head -1)
+    b=$(printf '%s' "$f" | grep -o 'buttons [0-9A-F]*' | awk '{print $2}')
+    f=$(printf '%s' "$f" | awk '{print $8}')
+    r=$(grep -o "script's first pad is held on online frames [0-9-]*\.\.[0-9-]* ([0-9]* frames)" "$1" | head -1 | grep -o '([0-9]*' | tr -d '(')
+    echo "${f:-none} ${r:-none} ${b:-none}"
+  }
+  hpair() { # NAME KIND HOST_DELAY GUEST_DELAY [extra args...]
+    local n=$1 kind=$2 hd=$3 gd=$4; shift 4
+    local p=$((51300 + RANDOM % 150)); local q=$((p + 150))
+    if [ "$kind" = netplay ]; then
+      timeout 300 "$exe" netplay --host --port $p --delay $hd --frames 600 --max-seconds 200 "$@" --out "$out/$n-host.csv" >"$out/$n-host.log" 2>&1 &
+      local h=$!; sleep 1
+      timeout 300 "$exe" netplay --join "127.0.0.1:$p" --frames 600 --max-seconds 200 "$@" --out "$out/$n-guest.csv" >"$out/$n-guest.log" 2>&1
+    else
+      timeout 300 "$exe" slippi-netplay --host --port $p --peer "127.0.0.1:$q" --delay $hd --frames 600 --max-seconds 200 "$@" --out "$out/$n-host.csv" >"$out/$n-host.log" 2>&1 &
+      local h=$!; sleep 1
+      timeout 300 "$exe" slippi-netplay --join --port $q --peer "127.0.0.1:$p" --delay $gd --frames 600 --max-seconds 200 "$@" --out "$out/$n-guest.csv" >"$out/$n-guest.log" 2>&1
+    fi
+    local rg=$? rh
+    wait $h; rh=$?
+    local j c dd bad sh sg
+    j=$(join -t, <(tail -n +2 "$out/$n-host.csv" | sort -t, -k1,1) <(tail -n +2 "$out/$n-guest.csv" | sort -t, -k1,1))
+    c=$(printf '%s\n' "$j" | grep -c ,)
+    dd=$(printf '%s\n' "$j" | awk -F, 'NF==3 && $2!=$3' | wc -l)
+    bad=$(grep -hE "session desyncs [1-9]|transport desyncs [1-9]|[1-9][0-9]* HARD desyncs|[1-9][0-9]* soft," "$out/$n-host.log" "$out/$n-guest.log" | wc -l)
+    sh=$(side "$out/$n-host.log"); sg=$(side "$out/$n-guest.log")
+    echo "$n: exit $rh/$rg, $c frames in both, $dd different, $bad desync lines; first pad (online frame, frames held, buttons) host $sh (want $((hd + 1)) $seg0), guest $sg (want $((gd + 1)) $seg0)"
+    [ $rh -eq 0 ] && [ $rg -eq 0 ] && [ "$dd" -eq 0 ] && [ "$c" -gt 500 ] && [ "$bad" -eq 0 ] \
+      && [ "$sh" = "$((hd + 1)) $seg0" ] && [ "$sg" = "$((gd + 1)) $seg0" ] || { echo "FAIL $n"; fail=1; }
+  }
+  hpair hl-netplay-d2 netplay 2 2
+  hpair hl-netplay-d0 netplay 0 0
+  hpair hl-slippi-d2 slippi-netplay 2 2
+  hpair hl-slippi-d0 slippi-netplay 0 0
+  hpair hl-slippi-d0v2 slippi-netplay 0 2 --lag-ms 30 --loss-pct 1
+  hpair hl-slippi-d2v4 slippi-netplay 2 4 --lag-ms 30 --loss-pct 1
 fi
 exit $fail

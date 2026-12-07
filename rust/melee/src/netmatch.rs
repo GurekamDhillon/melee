@@ -18,6 +18,47 @@ pub fn live_frame_seed(seed: u32, frame: i32) -> u32 {
     }
 }
 
+/// A netplay side's local pad for online frame `online` at input delay `delay` (rv36): a txt pad script (MELEE_PAD_SCRIPT)
+/// starts at its index 0 on online frame delay + 1, the first frame a local pad reaches the match (as RetailPlay's
+/// np_script_begin / PadScript feed on the live path); without one, pad_fixed's golden frame online - 1 as before.
+/// `shift` (--script-shift) moves either later.
+pub fn script_input_online(port: usize, online: i32, delay: i32, shift: i32) -> RbInput {
+    if crate::pads::script_pad(port, 0).is_some() {
+        script_input(port, online - delay - shift) // script_pad's index (g - 1): online - delay - 1
+    } else {
+        script_input(port, online - 1 - shift)
+    }
+}
+
+/// Logs the local pads a headless netplay side actually submits, in order, once each (rv36 M3): the first non-neutral
+/// pad's online frame and how many frames that first pad is held, so a check can hold them against the script.
+#[derive(Default)]
+pub struct FirstPadLog {
+    first: Option<(i32, (u32, [i8; 4]))>,
+    done: bool,
+}
+
+impl FirstPadLog {
+    pub fn see(&mut self, tag: &str, online: i32, i: &RbInput) {
+        if self.done {
+            return;
+        }
+        let k = (i.buttons, i.raw);
+        let n = melee_net::session::rb_neutral_raw();
+        match self.first {
+            None if k != (n.buttons, n.raw) => {
+                eprintln!("melee: {tag}: the script's first frame goes to online frame {online} (buttons {:04X})", i.buttons);
+                self.first = Some((online, k));
+            }
+            Some((a, p)) if k != p => {
+                eprintln!("melee: {tag}: the script's first pad is held on online frames {a}..{} ({} frames)", online - 1, online - a);
+                self.done = true;
+            }
+            _ => {}
+        }
+    }
+}
+
 /// The scenario script's sample as a session input (the "controller" of a scripted player).
 pub fn script_input(port: usize, g: i32) -> RbInput {
     let r = crate::pads::script_pad(port, g).unwrap_or_else(|| crate::pads::pad_fixed(port, g));

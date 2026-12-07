@@ -33,3 +33,6 @@ pub static POSE_CAPTURE: AtomicBool = AtomicBool::new(false);
 pub static SELECT_LADDER: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
 /// `slippi_online::GATE`'s cell (the ladder gate on the online menu, written by melee/src/ladder_ranked.rs).
 pub static LADDER_GATE: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
+/// `slippi_css::PROC`'s cell (a bracket set's procedure on the online select and its stage select, written by
+/// melee/src/ladder_ranked.rs from the ladder thread's view).
+pub static SELECT_PROC: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());

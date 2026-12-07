@@ -210,6 +210,7 @@ pub fn init_host_cells() {
     ONLINE.cell();
     USER.cell();
     LADDER.cell();
+    super::slippi_proc::PROC.cell();
     super::slippi_online::CODE_DONE.cell();
 }
 

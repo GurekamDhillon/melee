@@ -1392,7 +1392,7 @@ impl PipeFactory {
             return Ok(p.clone());
         }
         let src = crate::shader::build_shader_source(&pc.shader, u32::MAX);
-        let flat = crate::silhouette::flat_wgsl(&src, sil.color_of(class)).ok_or_else(|| "silhouette: no fragment output to replace".to_string())?;
+        let flat = crate::silhouette::flat_wgsl_cut(&src, sil.color_of(class), crate::silhouette::Cut::of(class, pc)).ok_or_else(|| "silhouette: no fragment output to replace".to_string())?;
         let wgsl = adapt_wgsl(&flat);
         let (pipeline, errs) = guarded(|| {
             let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("GX silhouette shader"), source: wgpu::ShaderSource::Wgsl(wgsl.clone().into()) });

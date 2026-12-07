@@ -201,10 +201,58 @@ pub fn hex(c: [u8; 3]) -> String {
 /// A generated GX shader with its fragment colour replaced by the constant `rgb` (opaque). The alpha compare
 /// (`discard`) and a Z-texture depth write above the output stay. None: the source has no known output form.
 pub fn flat_wgsl(src: &str, rgb: [u8; 3]) -> Option<String> {
+    flat_wgsl_cut(src, rgb, Cut::None)
+}
+
+/// How a blended effect or item draw keeps only its visible shape: an effect is a textured card (a swing trail, a
+/// puff of smoke) whose flat colour would otherwise fill the whole card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cut {
+    /// Every fragment (opaque draws, fighters, the world).
+    None,
+    /// Alpha blending: fragments under [`CUT`] alpha are dropped.
+    Alpha,
+    /// Additive blending (dst factor one): what it adds, its brightest channel (times alpha if alpha-scaled).
+    Additive { alpha: bool },
+}
+
+/// The coverage under which a cut fragment is dropped.
+pub const CUT: f32 = 0.35;
+
+impl Cut {
+    /// The cut of a draw of class `class` with this pipeline: effects and items when blended.
+    pub fn of(class: u32, pc: &PipelineConfig) -> Cut {
+        Self::of_blend(class, pc.blend_mode, pc.blend_fac_src, pc.blend_fac_dst)
+    }
+
+    /// [`Self::of`] given the blend mode and factors.
+    pub fn of_blend(class: u32, mode: u32, src: u32, dst: u32) -> Cut {
+        use crate::consts::*;
+        if !matches!(class, EFFECT | ITEM) || mode == GX_BM_NONE {
+            return Cut::None;
+        }
+        if dst == GX_BL_ONE {
+            Cut::Additive { alpha: src == GX_BL_SRCALPHA }
+        } else {
+            Cut::Alpha
+        }
+    }
+}
+
+/// [`flat_wgsl`] with fragments of low coverage dropped first ([`Cut`]).
+pub fn flat_wgsl_cut(src: &str, rgb: [u8; 3], cut: Cut) -> Option<String> {
     let c = format!("vec4f({:?}, {:?}, {:?}, 1.0)", rgb[0] as f32 / 255.0, rgb[1] as f32 / 255.0, rgb[2] as f32 / 255.0);
+    let test = match cut {
+        Cut::None => String::new(),
+        Cut::Alpha => format!("if (prev.a < {CUT:?}) {{ discard; }} "),
+        Cut::Additive { alpha } => {
+            let a = if alpha { " * prev.a" } else { "" };
+            format!("if (max(prev.r, max(prev.g, prev.b)){a} < {CUT:?}) {{ discard; }} ")
+        }
+    };
     let fs = src.find("fn fs_main(")?;
     let (head, body) = src.split_at(fs);
-    for (pat, rep) in [("out.color = prev;", format!("out.color = {c};")), ("return prev;", format!("return {c};"))] {
+    for (pat, rep) in [("out.color = prev;", format!("{test}out.color = {c};")), ("return prev;", format!("{test}return {c};"))] {
         if let Some(k) = body.rfind(pat) {
             return Some(format!("{head}{}{rep}{}", &body[..k], &body[k + pat.len()..]));
         }
@@ -279,5 +327,20 @@ mod tests {
         let src2 = "fn fs_main(in: VertexOutput) -> FragmentOutput {\n    var out: FragmentOutput;\n    out.color = prev;\n    out.depth = 0.5;\n    return out;\n}\n";
         let w2 = flat_wgsl(src2, [0, 255, 0]).unwrap();
         assert!(w2.contains("out.color = vec4f(0.0, 1.0, 0.0, 1.0);") && w2.contains("out.depth = 0.5;"), "{w2}");
+        let w3 = flat_wgsl_cut(src, [0, 255, 255], Cut::Alpha).unwrap();
+        assert!(w3.contains("if (prev.a < 0.35) { discard; } return vec4f(0.0, 1.0, 1.0, 1.0);"), "{w3}");
+        let w4 = flat_wgsl_cut(src2, [0, 255, 255], Cut::Additive { alpha: true }).unwrap();
+        assert!(w4.contains("if (max(prev.r, max(prev.g, prev.b)) * prev.a < 0.35) { discard; } out.color ="), "{w4}");
+    }
+
+    #[test]
+    fn blended_effects_are_cut_to_their_shape() {
+        use crate::consts::*;
+        let of = Cut::of_blend;
+        assert_eq!(of(EFFECT, GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO), Cut::None, "an opaque effect is whole");
+        assert_eq!(of(EFFECT, GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA), Cut::Alpha);
+        assert_eq!(of(1, GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA), Cut::None, "a fighter is never cut");
+        assert_eq!(of(ITEM, GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_ONE), Cut::Additive { alpha: true });
+        assert_eq!(of(EFFECT, GX_BM_BLEND, GX_BL_ONE, GX_BL_ONE), Cut::Additive { alpha: false });
     }
 }

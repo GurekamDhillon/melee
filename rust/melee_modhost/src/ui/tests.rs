@@ -270,7 +270,7 @@ fn steady_state_reuses_buffers() {
 
 fn shared() -> Shared {
     let mut s = Shared::new();
-    s.features.push(FEATURE_UI_INPUT);
+    s.features.push(FEATURE_UI_INPUT | crate::trust::FIRST_PARTY);
     s
 }
 
@@ -282,6 +282,9 @@ fn capture_rules() {
     assert_eq!(s.capture(0, 1, CAP_INJECT), Err(GD_ECAP), "INJECT needs UI_SIM_INPUT");
     assert_eq!(s.capture(0, 1, CAP_EXCLUSIVE | CAP_SHARED), Err(GD_EINVAL));
     assert!(s.capture(0, 0, CAP_KEYBOARD).is_ok());
+    // a third-party mod: no keyboard (security audit M4)
+    s.features.push(FEATURE_UI_INPUT);
+    assert_eq!(s.capture(1, 0, CAP_KEYBOARD), Err(GD_ECAP));
     s.caps.clear();
     // normal netplay: KEYBOARD refused, EXCLUSIVE refused in a match, allowed out of it
     s.session = Session::Netplay;
@@ -464,11 +467,28 @@ const WAT_HOST: &str = r#"
     (drop (call $req (i32.const 1) (i32.const 0) (i32.const 3))))
 )"#;
 
+/// A third-party mod that declares UI_HOST loads, but without it: no catalogs, no requests (security audit M4).
+#[test]
+fn third_party_gets_no_host_requests() {
+    let wasm = wat::parse_str(WAT_HOST).unwrap();
+    let mut h = PresHost::new();
+    h.load_as(&wasm, std::env::temp_dir(), false).unwrap();
+    assert!(!h.wants_host());
+    assert_eq!(h.mods[0].features & (FEATURE_UI_HOST | crate::trust::FIRST_PARTY), 0);
+    h.set_list(LIST_MODES, vec![b"lab\0Geno\0LAB".to_vec()]);
+    let f = PresFrame { session: Session::Offline, scene: (1, 1), match_frame: 0 };
+    h.present(&f);
+    assert!(h.take_requests().is_empty());
+    let m = &h.mods[0];
+    let mem = m.store.data().mem.unwrap();
+    assert_eq!(&mem.data(&m.store)[512..515], &[0, 0, 0], "no catalog record was copied");
+}
+
 #[test]
 fn host_catalogs_and_requests_v1_2() {
     let wasm = wat::parse_str(WAT_HOST).unwrap();
     let mut h = PresHost::new();
-    h.load(&wasm, std::env::temp_dir()).unwrap();
+    h.load_as(&wasm, std::env::temp_dir(), true).unwrap();
     assert!(h.wants_host());
     h.set_list(LIST_MODES, vec![b"a\0A".to_vec(), b"lab\0Geno\0LAB".to_vec()]);
     let f = PresFrame { session: Session::Offline, scene: (1, 1), match_frame: 0 };

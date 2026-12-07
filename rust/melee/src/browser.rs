@@ -106,8 +106,10 @@ fn log(msg: &str) {
     eprintln!("browser: {msg}");
 }
 
+/// A connect code / HOST:PORT a mod's request may pass on to the relaunched game: never one that starts with `-`, so it
+/// cannot be read as an option (security audit M4).
 fn code_ok(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b".:-_/[]".contains(&b))
+    !s.is_empty() && s.len() <= 64 && !s.starts_with('-') && s.bytes().all(|b| b.is_ascii_alphanumeric() || b".:-_/[]".contains(&b))
 }
 
 impl RetailPlay {
@@ -1014,6 +1016,20 @@ impl RetailPlay {
                 }
                 None
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod code_tests {
+    /// A mod's join / spectate argument cannot become an option of the relaunched game (security audit M4).
+    #[test]
+    fn code_ok_refuses_options() {
+        for ok in ["ABCD#123", "1.2.3.4:2626", "[::1]:2626", "room-7"] {
+            assert_eq!(super::code_ok(ok), !ok.contains('#'), "{ok}");
+        }
+        for bad in ["-x", "--mods", "--netplay", "-", "", "a b"] {
+            assert!(!super::code_ok(bad), "{bad}");
         }
     }
 }

@@ -287,6 +287,10 @@ impl Shared {
         if flags & CAP_INJECT != 0 && feats & FEATURE_UI_SIM_INPUT == 0 {
             return Err(GD_ECAP);
         }
+        // the keyboard is first-party only (security audit M4: a third-party mod could log what is typed)
+        if flags & CAP_KEYBOARD != 0 && feats & crate::trust::FIRST_PARTY == 0 {
+            return Err(GD_ECAP);
+        }
         // INJECT is offline only. KEYBOARD is local-only input, so it is also allowed in an online Lab session
         // (GAP-14: the command bar works in LabNetplay); normal netplay, synctest and replays refuse it.
         if flags & CAP_INJECT != 0 && self.session != Session::Offline {
@@ -1560,8 +1564,14 @@ impl PresHost {
         s
     }
 
-    /// Validate and instantiate one presentation module.
+    /// Validate and instantiate one presentation module; its sensitive capabilities only when it is first-party
+    /// ([`crate::trust`]).
     pub fn load(&mut self, bytes: &[u8], pkg_dir: std::path::PathBuf) -> Result<usize, String> {
+        self.load_as(bytes, pkg_dir, crate::trust::first_party(bytes))
+    }
+
+    /// [`PresHost::load`] with the first-party decision given (tests).
+    pub fn load_as(&mut self, bytes: &[u8], pkg_dir: std::path::PathBuf, first_party: bool) -> Result<usize, String> {
         if self.mods.len() >= MAX_UI_MODS {
             return Err(format!("ui mods loaded: limit {MAX_UI_MODS}"));
         }
@@ -1644,7 +1654,11 @@ impl PresHost {
         if all & FEATURE_UI_DRAW != 0 && inst.get_typed_func::<u32, ()>(&store, "gd_ui_frame").is_err() {
             return Err("export gd_ui_frame(u32): required with UI_DRAW".into());
         }
-        let features = all & (FEATURES_UI | FEATURES_LAB) & !FEATURE_UI_HTML & !FEATURE_UI_VECTOR;
+        let asked = all & (FEATURES_UI | FEATURES_LAB) & !FEATURE_UI_HTML & !FEATURE_UI_VECTOR;
+        let features = crate::trust::grant(asked, first_party);
+        if asked & crate::trust::SENSITIVE & !features != 0 {
+            eprintln!("modhost: ui: {id}: not a first-party mod: UI_HOST / SIM_INPUT / LAB_INPUT ({:#x}) and keyboard capture are not granted", asked & crate::trust::SENSITIVE);
+        }
         store.data_mut().mem = Some(mem);
         store.data_mut().features = features;
         {

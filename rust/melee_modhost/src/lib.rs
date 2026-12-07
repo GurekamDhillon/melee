@@ -21,6 +21,7 @@ use wasmi::{AsContextMut, Caller, Config, Engine, Extern, Func, FuncType, Linker
 
 pub mod lab;
 pub mod pres;
+pub mod trust;
 pub mod ui;
 
 pub const ABI_VERSION: u32 = 1 << 16; // 1.0

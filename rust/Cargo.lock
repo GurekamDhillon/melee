@@ -1731,6 +1731,7 @@ dependencies = [
  "melee_types",
  "melee_world",
  "png",
+ "ring",
  "taffy",
  "wasmi",
  "wat",

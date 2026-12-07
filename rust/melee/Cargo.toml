@@ -16,7 +16,7 @@ referee = ["melee_core/referee", "melee_engine/referee", "melee_runtime/referee"
 # Tracy instrumentation (docs/rust-port/notes/profiling.md): `--features profile-tracy`
 profile-tracy = ["melee_core/profile-tracy"]
 # slippi-netplay --mm-real (wss:// to Slippi's real matchmaking): TLS in melee_net
-real-net = ["melee_net/real-net"]
+real-net = ["melee_net/real-net", "melee_modhost/signed-only"]
 # Never enabled here: the melee_corev1 package builds these sources as a core v1 cdylib with it (src/corev1.rs)
 corev1 = ["melee_engine/corev1", "melee_gx/corev1", "melee_platform/corev1"]
 

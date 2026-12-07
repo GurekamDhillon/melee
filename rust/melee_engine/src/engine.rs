@@ -342,6 +342,7 @@ impl Engine {
                 // silhouette mode (MELEE_SILHOUETTE=1, render-only): the fighter callbacks mark their model draws by port
                 if melee_gx::silhouette::Silhouette::on() {
                     melee_fighter::tu::ftdrawcommon::SILHOUETTE_CLASS = Some(|c| crate::gxbridge::shim().gx.draw_class(c));
+                    melee_runtime::tu::gobj::RENDER_GOBJ_CLASS = Some(|k| crate::gxbridge::shim().gx.draw_class(melee_gx::silhouette::gobj_class(k)));
                 }
                 // the PC matrix palette (pobj.c geno_pal_pobj_v1, a mod's `engine.pobj_palette`): Aurora's LOAD_PALETTE
                 melee_runtime::tu::pobj::native::ext::hook::GXAuroraLoadPalette = Some(|n, k, d| unsafe { crate::gxbridge::GXAuroraLoadPalette(n, k, d) });

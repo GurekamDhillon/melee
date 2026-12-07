@@ -248,6 +248,10 @@ pub fn HSD_GObj_80390EB8(i: i32) -> u32 {
     HSD_GOBJ_804085F0[i as usize]
 }
 
+/// Render-only (silhouette mode, installed by the engine only with the mode on; None otherwise): told each GObj's
+/// classifier before its render callback runs, so the GX draw class can drop whole object classes (effects, items).
+pub static mut RENDER_GOBJ_CLASS: Option<fn(u16)> = None;
+
 /// `HSD_GObj_80390ED0` (`GObj_SetTextureCamera`): call the render callbacks of every GX link the
 /// camera `gobj` selects (`gxlink_prios`), for each camera index set in `mask`.
 pub unsafe fn HSD_GObj_80390ED0(gobj: *mut HSD_GObj, mut mask: u32) {
@@ -266,6 +270,9 @@ pub unsafe fn HSD_GObj_80390ED0(gobj: *mut HSD_GObj, mut mask: u32) {
                     let mut cur = *at(HSD_GObjGXLinkHead, j);
                     while !cur.is_null() {
                         if let Some(cb) = (*cur).render_cb {
+                            if let Some(f) = RENDER_GOBJ_CLASS {
+                                f((*cur).classifier);
+                            }
                             let saved = HSD_GObj_804D7814;
                             HSD_GObj_804D7814 = cur;
                             cb(cur, i as isize);
@@ -295,6 +302,9 @@ pub unsafe fn HSD_GObj_80390FC0() {
     let mut cur = *at(HSD_GObjGXLinkHead, HSD_GObjLibInitData.gx_link_max as usize + 1);
     while !cur.is_null() {
         if let Some(cb) = (*cur).render_cb {
+            if let Some(f) = RENDER_GOBJ_CLASS {
+                f((*cur).classifier);
+            }
             let saved = HSD_GObj_804D7818;
             HSD_GObj_804D7818 = cur;
             cb(cur, 0);

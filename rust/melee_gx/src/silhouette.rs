@@ -7,6 +7,7 @@
 //!   discards stay, so cut-out texels stay cut out), blending off. A world draw is kept only when it is opaque and
 //!   depth-tested and depth-writing (it can hide a fighter behind it); translucent world draws (effects, particles,
 //!   shadows, fog planes, screen flashes, the HUD) are left out, they could only paint the key colour over a fighter.
+//! * Effects and items (by their GObj class) draw nothing at all: an opaque one would paint the key over a fighter.
 //! * Every EFB clear is the key colour; MSAA and the post effects layer are off, so no pixel is a blend of two.
 //!
 //! With the mode off nothing here runs: no subcommand is encoded, no pipeline differs, the frame is byte-identical.
@@ -14,6 +15,18 @@ use crate::shader::PipelineConfig;
 
 /// The most fighter ports with their own colour (class 1..=PORTS).
 pub const PORTS: usize = 6;
+
+/// The draw class of objects that never draw in silhouette mode (effects, items): neither key nor fighter colour, so an
+/// opaque effect (Fox's reflector) cannot cut a key-coloured hole in a fighter.
+pub const DROP: u32 = u32::MAX;
+
+/// The draw class for a GObj of this classifier, before its render callback (a fighter's callback sets its own port).
+pub fn gobj_class(classifier: u16) -> u32 {
+    match classifier {
+        6 | 7 | 8 => DROP, // HSD_GOBJ_CLASS_ITEM, _ITEMLINK, _EFFECT
+        _ => 0,
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Silhouette {
@@ -103,7 +116,11 @@ impl Silhouette {
     /// Whether a draw is drawn at all in the mode: every fighter draw; a world draw only when it is opaque,
     /// colour-writing and depth-tested with depth writes (one that can stand in front of a fighter).
     pub fn keeps(class: u32, pc: &PipelineConfig) -> bool {
-        class != 0 || (pc.blend_mode == crate::consts::GX_BM_NONE && pc.color_update && pc.depth_compare && pc.depth_update)
+        Self::keeps_class(class, pc.blend_mode == crate::consts::GX_BM_NONE && pc.color_update && pc.depth_compare && pc.depth_update)
+    }
+    /// [`Self::keeps`] given whether the draw is opaque and depth-writing.
+    pub fn keeps_class(class: u32, opaque_depth: bool) -> bool {
+        class != DROP && (class != 0 || opaque_depth)
     }
 
     /// The pixel class of an RGBA8 frame's pixel: Some(0) the key, Some(n) port n's colour (the first port with
@@ -150,6 +167,17 @@ pub fn flat_wgsl(src: &str, rgb: [u8; 3]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn effects_and_items_never_draw() {
+        assert_eq!(gobj_class(8), DROP);
+        assert_eq!(gobj_class(6), DROP);
+        assert_eq!(gobj_class(3), 0);
+        assert!(!Silhouette::keeps_class(DROP, true), "an opaque effect is dropped, not drawn as the key");
+        assert!(Silhouette::keeps_class(0, true), "an opaque world draw still hides a fighter behind it");
+        assert!(!Silhouette::keeps_class(0, false));
+        assert!(Silhouette::keeps_class(1, false), "every fighter draw is kept");
+    }
 
     #[test]
     fn off_unless_set() {

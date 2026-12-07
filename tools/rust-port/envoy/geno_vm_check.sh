@@ -136,7 +136,7 @@ PY
     perf)
       rm -rf "$out/perf"; mkdir -p "$out/perf"; cp "$exe" "$out/perf/melee.exe"
       ( cd "$out/perf" && env MELEE_VOLUME=3 MELEE_WINDOW_HIDDEN=1 MELEE_FULLSCREEN=off MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1 \
-          MELEE_VS_BOSS="$boss" MELEE_PETEY_LOG=1 MELEE_PAD_SCRIPT="$out/fight.txt" MELEE_PROFILE=1 MELEE_WINDOW_TITLE="genovm geno_vm_check $boss perf" \
+          MELEE_VS_BOSS="$boss" MELEE_PETEY_LOG=1 MELEE_PAD_SCRIPT="$out/fight.txt" MELEE_PROFILE=1 MELEE_WINDOW_OFFSCREEN=0 MELEE_WINDOW_TITLE="genovm geno_vm_check $boss perf" \
           timeout 600 ./melee.exe play --iso "$iso" --max-frames "${FRAMES:-3000}" --match "falcon,fox/cpu1,FINAL DESTINATION" --time-secs 600 ) > "$out/perf.log" 2>&1
       cp "$out/perf.log" "$out/perfrun.log"; need perfrun "petey: vm actor $boss" "the VM ran in the real-time run"
       p=$(ls -t "$out/perf/profiles/"profile-*.csv 2>/dev/null | head -1)

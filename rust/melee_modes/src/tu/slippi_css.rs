@@ -1502,6 +1502,8 @@ mod tests {
 
     #[test]
     fn panel() {
+        // it sets LADDER_STAGES, as random_stage_is_legal does: unserialised, one saw the other's limit (Dec 7 gate)
+        let _g = STATE.lock().unwrap_or_else(|e| e.into_inner());
         let none = (String::new(), String::new());
         let mut o = Online { mode: so::MODE_DIRECT, conn: CONN_MATCHMAKING, search_code: "BBBB#002".into(), ..Default::default() };
         let l = panel_lines(&o, &none, &Ladder::default());

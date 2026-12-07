@@ -128,8 +128,13 @@ mod imp {
         };
         s.set_read_timeout(Some(TIMEOUT))?;
         s.set_write_timeout(Some(TIMEOUT))?;
-        s.write_all(link.as_bytes())?;
-        s.write_all(b"\n")?;
+        // an over-long link: the copy stops reading at MAX_LINK, answers and closes, so the rest of our write can
+        // meet a closed socket; its answer is still there to read
+        if let Err(e) = s.write_all(link.as_bytes()).and_then(|()| s.write_all(b"\n")) {
+            if !matches!(e.kind(), io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset) {
+                return Err(e);
+            }
+        }
         let reply = read_line(&mut s, 512)?.unwrap_or_default();
         Ok(Sent::Reply(reply))
     }

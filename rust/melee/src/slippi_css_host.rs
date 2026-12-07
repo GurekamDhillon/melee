@@ -289,6 +289,9 @@ fn take_kept(spec: &str, p: &crate::slippi_np::Paired, port: u16) -> Result<crat
     Ok(t)
 }
 
+/// `MELEE_SLIPPI_AFTER` for a ladder set's games: after the deciding one, the online menu (browser.rs).
+pub const AFTER_LADDER: &str = "ladder";
+
 /// The environment the match process takes back to the online select after its game (`start_rematch`): `None` when
 /// this match is not part of an online-select set (`MELEE_SLIPPI_SET`, set at the handoff: `mode;opp_code;game`).
 /// `link`: the match's link kept for the select (`slippi_link::hand_back`).
@@ -308,6 +311,12 @@ pub fn rematch_env(match_args: &[String], winner_port: i32, link: &str) -> Optio
 /// kept for the next game, not closed). Tests: `MELEE_SLIPPI_SET_GAMES` ends the set after that many games.
 pub fn set_goes_on() -> bool {
     let Some(set) = std::env::var("MELEE_SLIPPI_SET").ok().filter(|v| !v.is_empty()) else { return false };
+    // a ladder set ends when one side has the majority (counted as the games end, ladder_client::record_game)
+    // the site's word, or the last game most likely decided it (the site's score plus that game): then this game's
+    // results are shown and the set-over screen waits for the site (ladder_ranked.rs), never straight back to the select
+    if crate::ladder_client::set_id() != 0 && (crate::ladder_client::set_decided() || crate::ladder_client::projected_over()) {
+        return false;
+    }
     let played = set.split(';').nth(2).and_then(|g| g.parse::<u32>().ok()).unwrap_or(0) + 1;
     !std::env::var("MELEE_SLIPPI_SET_GAMES").ok().and_then(|v| v.parse::<u32>().ok()).is_some_and(|n| played >= n)
 }
@@ -592,7 +601,10 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
     std::env::set_var("MELEE_SLIPPI_SET", format!("{mode};{opp};{game}"));
     // Unranked (Slippi and Hero): the results, then back to the online select, idle; Start searches again
     // (the match process relaunches the menus with MELEE_SLIPPI_BACK, `slippi_after_back`)
-    if mode == melee_modes::tu::slippi_online::MODE_DIRECT {
+    if crate::ladder_client::set_id() != 0 {
+        // a ladder set's game: once the set is decided, the results, then the online menu (ladder_ranked.rs)
+        std::env::set_var("MELEE_SLIPPI_AFTER", AFTER_LADDER);
+    } else if mode == melee_modes::tu::slippi_online::MODE_DIRECT {
         std::env::remove_var("MELEE_SLIPPI_AFTER");
     } else {
         std::env::set_var("MELEE_SLIPPI_AFTER", mode.to_string());

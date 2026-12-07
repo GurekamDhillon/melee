@@ -327,6 +327,12 @@ pub unsafe extern "C" fn onEnter(scene: *mut GameModeState) {
     // Slippi online menus (OnMenuPrep): menu kind 8 becomes the online submenu (slippi_online.rs; off: nothing)
     super::slippi_online::install();
     super::slippi_css::install_major();
+    // a ladder set is over (melee/src/ladder_ranked.rs): back on the online menu's ladder row, as a cancel would be
+    if super::slippi_online::take_online_menu_request() {
+        eprintln!("online menu: the ladder set is over, back on the online menu");
+        open(data, MENU_KIND_8, super::slippi_online::row_of(super::slippi_online::MODE_RANKED) as u32);
+        return;
+    }
     let mut previous_mode: GameModeKind = ext::gm_GetPreviousGameMode() as GameModeKind;
     if previous_mode == GM_CHALLENGER_APPROACH {
         previous_mode = ext::gm_801737D8() as GameModeKind;

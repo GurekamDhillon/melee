@@ -2,8 +2,10 @@
 //!
 //! * Linux / Unix: a Unix socket, `$XDG_RUNTIME_DIR/melee-links.sock`, mode 0600 (the directory itself is the user's
 //!   own, 0700). No `XDG_RUNTIME_DIR` = no forwarding (each copy acts on its own links).
-//! * Windows: a named pipe, `\\.\pipe\melee-links-<user>`, one instance (`FILE_FLAG_FIRST_PIPE_INSTANCE`: a second
-//!   server cannot take it over), remote clients rejected.
+//! * Windows: a named pipe, `\\.\pipe\melee-links-<user SID>`, one instance (`FILE_FLAG_FIRST_PIPE_INSTANCE`: a second
+//!   server cannot take it over), remote clients rejected, a DACL for the current user only (read/write; the server also
+//!   checks the client process runs as that user); the client opens it for
+//!   identification only (no impersonation) and talks only to a server process of its own user (security audit L4).
 //! * `MELEE_LINK_IPC` overrides the endpoint (a socket path / a pipe name): tests, and two installs side by side.
 //!
 //! The exchange is one line each way: the client writes the link and `\n` (at most [`crate::MAX_LINK`] bytes), the
@@ -35,8 +37,10 @@ fn default_endpoint() -> Option<String> {
 
 #[cfg(windows)]
 fn default_endpoint() -> Option<String> {
-    let user: String = std::env::var("USERNAME").unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(64).collect();
-    Some(format!(r"\\.\pipe\melee-links-{}", if user.is_empty() { "user" } else { &user }))
+    // the user's SID (not the user name, which another account can share or guess and which the environment can change);
+    // the pipe's DACL and the client's server check are what keep other users out (imp::bind, imp::forward_to)
+    let sid = imp::user_sid()?;
+    Some(format!(r"\\.\pipe\melee-links-{sid}"))
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -98,6 +102,17 @@ fn answer(s: &mut (impl Read + Write), handler: &mut dyn FnMut(&str) -> String) 
     s.flush()
 }
 
+/// The running copy's answer line. An empty one (EOF before any byte: it crashed or closed without answering) is an
+/// error, so the caller acts on the link itself rather than taking it as refused (review rv41 #2); `write_err` is the
+/// broken-pipe error the write met, if any, reported in its place.
+fn reply(r: &mut dyn Read, write_err: Option<io::Error>) -> io::Result<Sent> {
+    match read_line(r, 512) {
+        Ok(Some(l)) if !l.is_empty() => Ok(Sent::Reply(l)),
+        Ok(_) => Err(write_err.unwrap_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "the running copy closed without answering"))),
+        Err(e) => Err(write_err.unwrap_or(e)),
+    }
+}
+
 /// Forward `link` to the running copy at [`endpoint`].
 pub fn forward(link: &str) -> io::Result<Sent> {
     match endpoint() {
@@ -124,10 +139,16 @@ mod imp {
         };
         s.set_read_timeout(Some(TIMEOUT))?;
         s.set_write_timeout(Some(TIMEOUT))?;
-        s.write_all(link.as_bytes())?;
-        s.write_all(b"\n")?;
-        let reply = read_line(&mut s, 512)?.unwrap_or_default();
-        Ok(Sent::Reply(reply))
+        // an over-long link: the copy stops reading at MAX_LINK, answers and closes, so the rest of our write can
+        // meet a closed socket; its answer is still there to read
+        let mut write_err = None;
+        if let Err(e) = s.write_all(link.as_bytes()).and_then(|()| s.write_all(b"\n")) {
+            if !matches!(e.kind(), io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset) {
+                return Err(e);
+            }
+            write_err = Some(e);
+        }
+        reply(&mut s, write_err)
     }
 
     /// A bound endpoint, or the news that another copy holds it.
@@ -197,18 +218,109 @@ mod imp {
 mod imp {
     use super::*;
     use std::os::windows::fs::OpenOptionsExt;
-    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_FILE_NOT_FOUND, ERROR_IO_PENDING, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
-    use windows_sys::Win32::Storage::FileSystem::{FlushFileBuffers, ReadFile, WriteFile, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX};
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_FILE_NOT_FOUND, ERROR_IO_PENDING, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, ERROR_PIPE_NOT_CONNECTED, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
+    use windows_sys::Win32::Storage::FileSystem::{ReadFile, WriteFile, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX};
     use windows_sys::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, WaitNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT};
     use windows_sys::Win32::System::Threading::{CreateEventW, WaitForSingleObject, INFINITE};
     use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
+    use windows_sys::Win32::Security::{EqualSid, GetTokenInformation, TokenUser, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER};
+    use windows_sys::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION;
+    use windows_sys::Win32::System::Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId};
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION};
 
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain([0]).collect()
     }
 
+    /// This process's user (TOKEN_USER), or another process's; the buffer holds the SID it points at.
+    struct UserOf(Vec<u64>);
+    impl UserOf {
+        fn of(process: HANDLE) -> Option<UserOf> {
+            let mut tok: HANDLE = std::ptr::null_mut();
+            if unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut tok) } == 0 {
+                return None;
+            }
+            let mut buf = vec![0u64; 64];
+            let mut n = 0u32;
+            let ok = unsafe { GetTokenInformation(tok, TokenUser, buf.as_mut_ptr().cast(), (buf.len() * 8) as u32, &mut n) };
+            unsafe { CloseHandle(tok) };
+            (ok != 0).then_some(UserOf(buf))
+        }
+        fn sid(&self) -> PSID {
+            unsafe { (*(self.0.as_ptr() as *const TOKEN_USER)).User.Sid }
+        }
+    }
+
+    /// The current user's SID as text (`S-1-5-21-...`).
+    pub fn user_sid() -> Option<String> {
+        let u = UserOf::of(unsafe { GetCurrentProcess() })?;
+        let mut p: windows_sys::core::PWSTR = std::ptr::null_mut();
+        if unsafe { ConvertSidToStringSidW(u.sid(), &mut p) } == 0 || p.is_null() {
+            return None;
+        }
+        let n = (0..).take_while(|&i| unsafe { *p.add(i) } != 0).count();
+        let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) });
+        unsafe { LocalFree(p.cast()) };
+        Some(s)
+    }
+
+    /// Whether process `pid` runs as this process's user (security audit L4: the pipe's server must be our own copy,
+    /// not another local user who created the name first).
+    fn same_user(pid: u32) -> bool {
+        let Some(me) = UserOf::of(unsafe { GetCurrentProcess() }) else { return false };
+        let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if h.is_null() {
+            return false;
+        }
+        let them = UserOf::of(h);
+        unsafe { CloseHandle(h) };
+        them.is_some_and(|t| unsafe { EqualSid(me.sid(), t.sid()) } != 0)
+    }
+
+    /// A security descriptor that lets only the current user open the pipe, in place of the default one that gives
+    /// Everyone read access.
+    struct OwnerOnly(PSECURITY_DESCRIPTOR);
+    impl OwnerOnly {
+        fn new() -> io::Result<OwnerOnly> {
+            let sid = user_sid().ok_or_else(|| io::Error::other("no user SID"))?;
+            let sddl = wide(&format!("D:P(A;;GRGW;;;{sid})"));
+            let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+            if unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), SDDL_REVISION_1, &mut sd, std::ptr::null_mut()) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(OwnerOnly(sd))
+        }
+    }
+    impl Drop for OwnerOnly {
+        fn drop(&mut self) {
+            unsafe { LocalFree(self.0) };
+        }
+    }
+
+    /// A manual-reset event for overlapped I/O, closed on drop.
+    struct Event(HANDLE);
+    impl Event {
+        fn new() -> io::Result<Event> {
+            let ev = unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) };
+            if ev.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(Event(ev))
+        }
+    }
+    impl Drop for Event {
+        fn drop(&mut self) {
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+
     pub fn forward_to(ep: &str, link: &str) -> io::Result<Sent> {
-        let open = || std::fs::OpenOptions::new().read(true).write(true).custom_flags(0).open(ep);
+        // identification only: the server learns who we are but cannot act as us; overlapped, so the write and the
+        // read below end by one deadline whatever the server does (review rv41 #1)
+        let open = || std::fs::OpenOptions::new().read(true).write(true).custom_flags(FILE_FLAG_OVERLAPPED).security_qos_flags(SECURITY_IDENTIFICATION).open(ep);
         let mut f = match open() {
             Ok(f) => f,
             Err(e) if e.raw_os_error() == Some(ERROR_FILE_NOT_FOUND as i32) => return Ok(Sent::NoServer),
@@ -222,10 +334,29 @@ mod imp {
             }
             Err(e) => return Err(e),
         };
-        f.write_all(link.as_bytes())?;
-        f.write_all(b"\n")?;
-        let reply = read_line(&mut f, 512)?.unwrap_or_default();
-        Ok(Sent::Reply(reply))
+        // the pipe's server must be this user's own copy (another user could have created the name first)
+        let mut pid = 0u32;
+        if unsafe { GetNamedPipeServerProcessId(f.as_raw_handle(), &mut pid) } == 0 || !same_user(pid) {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "the link pipe is not served by this user's game"));
+        }
+        let ev = Event::new()?;
+        let mut c = Conn { h: f.as_raw_handle() as HANDLE, ev: ev.0, deadline: std::time::Instant::now() + TIMEOUT };
+        // the link and its newline in one write; an over-long link: the copy stops reading at MAX_LINK, answers and
+        // drains or closes, so the write can meet a closed pipe; its answer is still read (as on Unix)
+        let mut msg = Vec::with_capacity(link.len() + 1);
+        msg.extend_from_slice(link.as_bytes());
+        msg.push(b'\n');
+        let mut write_err = None;
+        if let Err(e) = c.write_all(&msg) {
+            if e.kind() != io::ErrorKind::BrokenPipe {
+                return Err(e);
+            }
+            write_err = Some(e);
+        }
+        let r = reply(&mut c, write_err);
+        drop(c);
+        drop(f); // closing our end is what ends the server's drain (Conn::flush)
+        r
     }
 
     pub enum Bound {
@@ -245,6 +376,8 @@ mod imp {
 
     pub fn bind(ep: &str) -> io::Result<Bound> {
         let w = wide(ep);
+        let sd = OwnerOnly::new()?;
+        let sa = SECURITY_ATTRIBUTES { nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: sd.0, bInheritHandle: 0 };
         // overlapped: every read and write on a connection waits at most until the connection's deadline, so a client
         // that connects and stays silent cannot hold the one instance
         let h = unsafe {
@@ -256,7 +389,7 @@ mod imp {
                 4096,
                 4096,
                 0,
-                std::ptr::null(),
+                &sa,
             )
         };
         if h == INVALID_HANDLE_VALUE {
@@ -280,6 +413,11 @@ mod imp {
     /// (None: forever). On a timeout the I/O is cancelled (and its completion awaited, so the OVERLAPPED and the buffer
     /// outlive it) and the result is TimedOut. Returns the bytes transferred.
     fn overlapped(h: HANDLE, ev: HANDLE, deadline: Option<std::time::Instant>, start: impl FnOnce(*mut OVERLAPPED) -> i32) -> io::Result<u32> {
+        // checked before every operation: one that completes at once (data already in the pipe) never waits, so a
+        // peer that keeps the pipe full would otherwise keep a read loop going past the deadline (review rv43 #1)
+        if deadline.is_some_and(|d| std::time::Instant::now() >= d) {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "the other end of the link pipe did not answer in time"));
+        }
         let mut ov: OVERLAPPED = unsafe { std::mem::zeroed() };
         ov.hEvent = ev;
         let mut n = 0u32;
@@ -302,7 +440,7 @@ mod imp {
             unsafe { CancelIoEx(h, &ov) };
             // wait for the cancelled (or just completed) operation before `ov` and the buffer go away
             unsafe { GetOverlappedResult(h, &ov, &mut n, 1) };
-            return Err(io::Error::new(io::ErrorKind::TimedOut, "the link client sent nothing in time"));
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "the other end of the link pipe did not answer in time"));
         }
         if unsafe { GetOverlappedResult(h, &ov, &mut n, 0) } == 0 {
             return Err(io::Error::last_os_error());
@@ -334,9 +472,20 @@ mod imp {
             let p = b.as_ptr();
             overlapped(self.h, self.ev, Some(self.deadline), |ov| unsafe { WriteFile(self.h, p, len, std::ptr::null_mut(), ov) }).map(|n| n as usize)
         }
+        /// The server's end of a connection: wait, until the deadline, for the client to close its end (discarding
+        /// whatever else it sends, such as the tail of an over-long link), so the reply is read before
+        /// DisconnectNamedPipe drops it. FlushFileBuffers waited without a bound, and a client still blocked writing
+        /// that tail (or one that never reads) held it, and the listener, forever (review rv41 #1).
         fn flush(&mut self) -> io::Result<()> {
-            unsafe { FlushFileBuffers(self.h) };
-            Ok(())
+            let mut b = [0u8; 512];
+            loop {
+                match self.read(&mut b) {
+                    Ok(0) => return Ok(()),
+                    Ok(_) => {}
+                    Err(e) if e.raw_os_error() == Some(ERROR_PIPE_NOT_CONNECTED as i32) => return Ok(()),
+                    Err(e) => return Err(e),
+                }
+            }
         }
     }
 
@@ -352,7 +501,9 @@ mod imp {
                     Err(e) if e.raw_os_error() == Some(ERROR_PIPE_CONNECTED as i32) => true,
                     Err(_) => false,
                 };
-                if ok {
+                // the client must run as this user too (the DACL says so; this checks the process behind the handle)
+                let mut pid = 0u32;
+                if ok && unsafe { GetNamedPipeClientProcessId(self.h, &mut pid) } != 0 && same_user(pid) {
                     let mut c = Conn { h: self.h, ev: self.ev, deadline: std::time::Instant::now() + TIMEOUT };
                     let _ = answer(&mut c, &mut handler);
                 }
@@ -364,6 +515,15 @@ mod imp {
         }
         pub fn path(&self) -> &str {
             &self.name
+        }
+
+        /// Tests: take one connection, read its line and disconnect without an answer (a copy that crashed).
+        #[cfg(test)]
+        pub fn serve_once_without_answer(&self) {
+            let _ = overlapped(self.h, self.ev, None, |ov| unsafe { ConnectNamedPipe(self.h, ov) });
+            let mut c = Conn { h: self.h, ev: self.ev, deadline: std::time::Instant::now() + TIMEOUT };
+            let _ = read_line(&mut c, crate::MAX_LINK);
+            unsafe { DisconnectNamedPipe(self.h) };
         }
     }
 
@@ -400,6 +560,97 @@ mod imp {
 }
 
 pub use imp::{bind, forward_to, Bound, Server};
+
+#[cfg(all(test, windows))]
+mod win_tests {
+    use super::*;
+
+    /// The pipe forwards between two copies of one user, under the SID-named default endpoint's rules (audit L4).
+    #[test]
+    fn pipe_roundtrip_same_user() {
+        let sid = imp::user_sid().expect("user SID");
+        assert!(sid.starts_with("S-1-"), "{sid}");
+        assert!(default_endpoint().unwrap().ends_with(&sid));
+        let ep = format!(r"\\.\pipe\melee-links-test-{}", std::process::id());
+        assert_eq!(forward_to(&ep, "melee://v1/recap/a").unwrap(), Sent::NoServer, "nothing listening");
+        let Bound::Listening(srv) = bind(&ep).unwrap() else { panic!("busy") };
+        assert!(matches!(bind(&ep).unwrap(), Bound::Busy), "a second server cannot take the name");
+        let t = std::thread::spawn(move || {
+            srv.serve(|l| format!("ok {l}"));
+        });
+        assert_eq!(forward_to(&ep, "melee://v1/recap/a").unwrap(), Sent::Reply("ok melee://v1/recap/a".into()));
+        drop(t);
+    }
+
+    /// Review rv41 #1: an over-long link (past MAX_LINK plus the pipe's 4 KB buffer) gets its refusal instead of both
+    /// ends blocking, and a client that writes and never reads holds the one instance for TIMEOUT at most.
+    #[test]
+    fn pipe_long_link_and_stalled_client() {
+        use std::io::Write;
+        let ep = format!(r"\\.\pipe\melee-links-test-long-{}", std::process::id());
+        let Bound::Listening(srv) = bind(&ep).unwrap() else { panic!("busy") };
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            srv.serve(|l| {
+                tx.send(l.to_string()).unwrap();
+                format!("ok {}", l.len())
+            });
+        });
+        let long = "a".repeat(7 * 1024);
+        let t = std::time::Instant::now();
+        let Sent::Reply(r) = forward_to(&ep, &long).unwrap() else { panic!() };
+        assert!(r.starts_with("unsupported"), "{r}");
+        assert!(t.elapsed() < TIMEOUT, "{:?}", t.elapsed());
+        assert!(rx.try_recv().is_err(), "the long link reached no handler");
+        // a client that writes its line and never reads the answer, nor closes
+        // (retried: the one instance is briefly busy between the last client's disconnect and the next connect)
+        let t = std::time::Instant::now();
+        let mut stalled = loop {
+            match std::fs::OpenOptions::new().read(true).write(true).open(&ep) {
+                Ok(f) => break f,
+                Err(_) if t.elapsed() < TIMEOUT => std::thread::sleep(std::time::Duration::from_millis(10)),
+                Err(e) => panic!("{e}"),
+            }
+        };
+        stalled.write_all(b"melee://v1/recap/s\n").unwrap();
+        assert_eq!(rx.recv_timeout(TIMEOUT).unwrap(), "melee://v1/recap/s");
+        std::thread::sleep(TIMEOUT + std::time::Duration::from_millis(500));
+        assert_eq!(forward_to(&ep, "melee://v1/recap/b").unwrap(), Sent::Reply("ok 18".into()), "the listener moved on");
+        drop(stalled);
+        assert_eq!(rx.recv_timeout(TIMEOUT).unwrap(), "melee://v1/recap/b");
+        // a client that keeps the pipe full after its line (every drain read completes at once): cut off at the
+        // deadline all the same (review rv43 #1)
+        let t = std::time::Instant::now();
+        let mut flood = loop {
+            match std::fs::OpenOptions::new().read(true).write(true).open(&ep) {
+                Ok(f) => break f,
+                Err(_) if t.elapsed() < TIMEOUT => std::thread::sleep(std::time::Duration::from_millis(10)),
+                Err(e) => panic!("{e}"),
+            }
+        };
+        flood.write_all(b"melee://v1/recap/f\n").unwrap();
+        assert_eq!(rx.recv_timeout(TIMEOUT).unwrap(), "melee://v1/recap/f");
+        let w = std::thread::spawn(move || {
+            let junk = [b'x'; 4096];
+            let t = std::time::Instant::now();
+            // until the server disconnects (or long past any deadline)
+            while flood.write_all(&junk).is_ok() && t.elapsed() < TIMEOUT * 5 {}
+            t.elapsed()
+        });
+        assert!(w.join().unwrap() < TIMEOUT * 2, "the flooding client was cut off at the deadline");
+        assert_eq!(forward_to(&ep, "melee://v1/recap/c").unwrap(), Sent::Reply("ok 18".into()), "the listener moved on");
+    }
+
+    /// Review rv41 #2 on Windows: a server that takes the link and closes without answering is an error, not an empty
+    /// reply.
+    #[test]
+    fn pipe_closed_without_answer_is_an_error() {
+        let ep = format!(r"\\.\pipe\melee-links-test-closed-{}", std::process::id());
+        let Bound::Listening(srv) = bind(&ep).unwrap() else { panic!("busy") };
+        std::thread::spawn(move || srv.serve_once_without_answer());
+        assert!(forward_to(&ep, "melee://v1/recap/a").is_err());
+    }
+}
 
 #[cfg(all(test, unix))]
 mod tests {
@@ -451,6 +702,22 @@ mod tests {
         std::fs::write(&ep3, "keep").unwrap();
         assert!(bind(&ep3).is_err());
         assert_eq!(std::fs::read_to_string(&ep3).unwrap(), "keep");
+    }
+
+    /// Review rv41 #2: a running copy that accepts and closes without answering is an error (the caller then acts on
+    /// the link itself), not an empty reply.
+    #[test]
+    fn closed_without_answer_is_an_error() {
+        let ep = tmp("closed");
+        let l = std::os::unix::net::UnixListener::bind(&ep).unwrap();
+        let t = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut b = [0u8; 64];
+            let _ = s.read(&mut b);
+            drop(s);
+        });
+        assert!(forward_to(&ep, "melee://v1/recap/a").is_err());
+        t.join().unwrap();
     }
 
     /// Two processes: this test binary runs again as the second copy (MELEE_LINKS_TEST_CHILD), forwards its link to

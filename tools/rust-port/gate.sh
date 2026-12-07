@@ -219,6 +219,22 @@ fi
 if [ -f tools/rust-port/viewlogic_lint.py ]; then
   python tools/rust-port/viewlogic_lint.py || { echo "FAIL viewlogic lint"; fail=1; }
 fi
+# unit tests: the crates' own tests that need no C oracle (melee, melee_core, melee_net, melee_gx, melee_platform, the
+# melee_modes lib, melee_engine incl. its disc tests), `--profile fast`, in their own target dir (build/cargo-unit,
+# relative so MSYS passes it to cargo unchanged): `cargo test` links the bins with the dev-dependency features, which
+# must not replace the exe under test. melee_engine one test at a time (its harnesses share statics: vs_boot's two
+# boots segfault in parallel). The C-oracle suites (melee_modes tests/, the TU harnesses) stay in
+# tools/rust-port/oracle_tests.sh. UNIT=0 skips; UNIT_TARGET_DIR overrides the target dir.
+if [ "${UNIT:-1}" = 1 ] && [ -z "$only" ]; then
+  ut="${UNIT_TARGET_DIR:-../build/cargo-unit}"; ul="$tmp/unit.log"; : > "$ul"; uf=0; t0=$SECONDS
+  for ua in "-p melee -p melee_core -p melee_net -p melee_gx -p melee_platform" "-p melee_modes --lib" "-p melee_engine"; do
+    uenv=""; case "$ua" in *melee_engine*) uenv="RUST_TEST_THREADS=1" ;; esac
+    (cd rust && env $uenv CARGO_TARGET_DIR="$ut" cargo test --profile fast --no-fail-fast $ua) >>"$ul" 2>&1 || uf=1
+  done
+  un=$(grep -E '^test result: ok\.' "$ul" | awk '{s+=$4} END{print s+0}')
+  if [ $uf = 0 ]; then echo "ok   unit: $un tests pass (non-oracle crate tests, profile fast, $((SECONDS-t0)) s)"
+  else mkdir -p build && cp "$ul" build/gate-unit.log; echo "FAIL unit (see build/gate-unit.log)"; grep -E '^test .* FAILED$|^error(:| \[)|^ +`-p ' "$ul" | head -20; fail=1; fi
+fi
 # 4. rollback snapshot perf (tools/rust-port/perf/snapguard.sh, notes/perf.md "Snapshot perf guard"): depth-7 synctest
 #    save / load / total, min of 3 runs, within 25% of the committed baseline. Release only (the baseline's profile);
 #    SNAPGUARD=0 skips it.

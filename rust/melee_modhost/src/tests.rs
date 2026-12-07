@@ -60,6 +60,21 @@ fn refusals() {
     assert!(h.load(&mod_with(0x8006CC7C, POST, "1 1", "", ABI_VERSION)).unwrap_err().contains("already loaded"));
 }
 
+/// Memory and tables past the limits are refused before they are allocated (security audit L2): an exported 4 GiB
+/// memory and a 2^24-element table by the type check, a non-exported memory by the store limiter.
+#[test]
+fn oversized_memory_and_table_refused() {
+    let e = Host::new().load(&mod_with(0x8006CC7C, POST, "65536 65536", "", ABI_VERSION)).unwrap_err();
+    assert!(e.contains("memory"), "{e}");
+    let e = Host::new().load(&mod_with(0x8006CC7C, POST, "1 1", "(table $big 16777216 funcref)", ABI_VERSION)).unwrap_err();
+    assert!(e.contains("table") || e.contains("instantiate"), "{e}");
+    let e = Host::new().load(&module("(memory 30000)")).unwrap_err();
+    assert!(e.contains("instantiate"), "{e}");
+    let mut ui = crate::ui::PresHost::new();
+    let e = ui.load_as(&module(r#"(memory (export "memory") 65536 65536)"#), std::env::temp_dir(), true).unwrap_err();
+    assert!(e.contains("memory"), "{e}");
+}
+
 #[test]
 fn foreign_import_refused() {
     let b = module(r#"(import "env" "x" (func))"#);

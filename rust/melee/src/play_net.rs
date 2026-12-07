@@ -1063,7 +1063,9 @@ pub fn replay_args(args: &[String]) -> Vec<String> {
         match a.as_str() {
             "--skip-intro" | "--teams" => out.push(a.clone()),
             "--match" if netplay => i += 1,
-            "--stocks" | "--time-secs" | "--items" | "--match" | "--mods" => {
+            // not --mods: its value is a local path (the user's folders) and goes into every .mrpl and to spectators; no
+            // reader uses it (validate::replay_args_allowed drops it). The mods digest is in the netplay handshake.
+            "--stocks" | "--time-secs" | "--items" | "--match" => {
                 if let Some(v) = args.get(i + 1) {
                     out.push(a.clone());
                     out.push(v.clone());
@@ -2969,13 +2971,15 @@ impl NetDriver {
             let disc = sr.disc.clone();
             // a Direct set's game: the link stays for the next game (Slippi Dolphin keeps one client through the set;
             // retail_flow hands it back to the select), else it closes
+            let won = if (err.is_some() && !end_now) || sr.hard > 0 || sr.disc.is_some() { -1 } else { match_winner() };
+            // a ladder set's score as played here, before the set decides whether its link is kept
+            crate::ladder_client::record_game(won, sr.local_port as i32);
             if end_now && err.is_none() && compared > 0 && disc.is_none() && crate::slippi_css_host::set_goes_on() {
                 sr.link.end_game();
             } else {
                 sr.link.disconnect(0);
             }
             sr.out = None;
-            let won = if (err.is_some() && !end_now) || sr.hard > 0 || sr.disc.is_some() { -1 } else { match_winner() };
             LAST_WINNER.store(won, std::sync::atomic::Ordering::Relaxed);
             room_report(&format!("end {won}"));
             // a ladder set's game goes to the site (ladder_client.rs: queued here, uploaded off this thread); how it
@@ -2988,6 +2992,16 @@ impl NetDriver {
             } else {
                 "game"
             };
+            // the between-games wait's reason (ladder_ranked.rs): the opponent gone, our link, a desync
+            crate::ladder_client::note_drop(if sr.hard > 0 {
+                crate::ladder_client::DROP_DESYNC
+            } else if sr.disc.is_some() {
+                crate::ladder_client::DROP_OPPONENT
+            } else if end == "left" {
+                crate::ladder_client::DROP_OURS
+            } else {
+                0
+            });
             crate::ladder_client::game_over(end, sr.remote_port as usize);
             // the Melee Unlocked lobby's match history (a --lobby-direct game only)
             crate::lobby_status::publish_result(won, sr.local_port as i32);
@@ -3190,5 +3204,17 @@ mod netedge_tests {
         assert_eq!(shown_ping(0, 1500), 1500);
         assert_eq!(shown_ping(2000, 1500), 2000);
         assert_eq!(shown_ping(0, 0), 0);
+    }
+}
+
+#[cfg(test)]
+mod replay_args_tests {
+    /// The --mods path is not recorded (security audit L6); the boot options are.
+    #[test]
+    fn mods_path_not_recorded() {
+        let a: Vec<String> = ["play", "--mods", "C:/Users/someone/mods", "--stocks", "4", "--skip-intro"].iter().map(|s| s.to_string()).collect();
+        let r = super::replay_args(&a);
+        assert_eq!(r, ["--stocks", "4", "--skip-intro"]);
+        assert!(!r.iter().any(|x| x.contains("Users") || x == "--mods"));
     }
 }

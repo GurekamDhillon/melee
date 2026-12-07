@@ -29,3 +29,7 @@ pub static DIRECT_CODE: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
 /// switch). Host state: in a game crate a rollback load put back the value of the snapshot's time, so a load could
 /// turn capture off while the presenter, the GX decode setup and the pose builder ran on with it on (rv29 H1).
 pub static POSE_CAPTURE: AtomicBool = AtomicBool::new(false);
+/// `slippi_css::LADDER`'s cell (the ladder's panel on the online select, written by melee/src/ladder_ranked.rs).
+pub static SELECT_LADDER: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
+/// `slippi_online::GATE`'s cell (the ladder gate on the online menu, written by melee/src/ladder_ranked.rs).
+pub static LADDER_GATE: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());

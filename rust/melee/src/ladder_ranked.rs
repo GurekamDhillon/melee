@@ -1,0 +1,827 @@
+//! Slippi's Ranked row is our ladder (docs/rust-port/notes/ladder-client.md, part 2b; owner's design, Dec 6). The
+//! game-thread side: the online menu's ladder row, the ladder's panel on Slippi's online select, the found moment and
+//! the connect over Slippi Direct, the set's score between games, and the queue going on while the player plays
+//! another online mode or practises. The ladder thread (ladder_client.rs) owns every network call; this reads its last
+//! view (`ladder_client::last_view`, never waiting) once per tick, outside online fights.
+//!
+//! - **The row** opens the gate on the online menu (ladder-flow-proposal, owner Dec 6): signed out, "Sign in on your
+//!   browser" with 3:00 to go (B cancels, A01); then the account check; then the select with Melee's confirm sound. A
+//!   fault goes back to the online menu with Melee's error sound and its reason in the row's description bar (the code
+//!   in the log and the F1 Status). Slippi's ranked matchmaking is never started (`slippi_online::take_pick`).
+//! - **The panel** is Slippi's own (`slippi_css::panel_lines`): "Searching for opponent" with the time in the queue,
+//!   "Waiting on" the opponent with the ready check's time left, "Found:" and the opponent's name and code where
+//!   Slippi shows "Playing:", then the set's games over Slippi Direct with the score by the header. Start queues
+//!   on the idle select, Z leaves the queue, B leaves the search and the select.
+//! - **A pairing never interrupts a game.** On another mode's select, linked to an opponent, the ladder thread's polls
+//!   say busy, so the site's ready check waits (up to 3 minutes) and the ticker shows the match waiting; once that
+//!   select is free (the game over, back on it idle or searching) the ladder takes over. In an offline fight the
+//!   ticker counts down and the player leaves at the end of the current stock or after [`NOTICE_FRAMES`].
+//! - **The set** is played as a Direct set; its score and its end are the SITE's (its upload and queue answers,
+//!   `ladder_client::site_says`), never counted here: when the site says the set is over, the online menu on the
+//!   ladder row, and the matched strip is gone. Every game of a ladder set is on a random legal stage. Hold Z asks
+//!   "Forfeit set?". A game lost to a drop waits up to 2:00 for the next one (the set's select dials again), else the
+//!   set is forfeited (G04). The set's end is the set-over screen: the result and the site's word.
+//!
+//! Nothing here runs during an online fight.
+
+use super::RetailPlay;
+use crate::ladder_client::{self as lc, Acct, Cmd, Fight, Queue};
+use melee_modes::tu::slippi_css as sc;
+use melee_modes::tu::slippi_online as so;
+use std::cell::RefCell;
+
+/// The found moment on the select before the connect (Slippi's found state shows a moment before the link).
+pub const FOUND_FRAMES: u32 = 90;
+/// An offline fight's notice before the player is taken to the ladder's select (10 s).
+pub const NOTICE_FRAMES: u32 = 600;
+/// The "Opponent left" note after a pairing was dropped at its deadline (5 s).
+pub const EXPIRED_FRAMES: u32 = 300;
+/// A local request (Start / Z on the select) keeps its state this long, or until the ladder thread's view changes.
+pub const HOLD_FRAMES: u32 = 180;
+
+/// The queue state's kind (for the edges).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Kind {
+    #[default]
+    Idle,
+    Queued,
+    Waiting,
+    Matched,
+    Cooldown,
+}
+
+pub fn kind_of(q: &Queue) -> Kind {
+    match q {
+        Queue::Idle => Kind::Idle,
+        Queue::Queued { .. } => Kind::Queued,
+        Queue::Waiting(_) => Kind::Waiting,
+        Queue::Matched(_) => Kind::Matched,
+        Queue::Cooldown { .. } => Kind::Cooldown,
+    }
+}
+
+/// The gate's account check gives up after this long (10 s; N01).
+pub const GATE_CHECK_FRAMES: u32 = 600;
+/// "Signed in as" stays this long before the select (1 s).
+pub const GATE_OK_FRAMES: u32 = 60;
+/// The set's connect gives up after this long (60 s; C01).
+pub const CONNECT_FRAMES: u32 = 3600;
+/// The between-games wait for a player who dropped (2:00; the site's `rejoin.until` wins when it has one).
+pub const REJOIN_SECS: i64 = 120;
+/// The set-over screen leaves by itself this long after the site's final word (4 s). While the site says `Pending` it
+/// asks again every [`OVER_ASK_FRAMES`], up to [`OVER_MAX_FRAMES`] (15 s): then, after a played-out game, the set's
+/// select dials the opponent again (the site still holds the set: it decides, never this client's count).
+pub const OVER_FRAMES: u32 = 240;
+pub const OVER_MAX_FRAMES: u32 = 900;
+pub const OVER_ASK_FRAMES: u32 = 120;
+
+/// The gate on the online menu: the view's gate answer count when it began, its frames, the account check's frames,
+/// and the "Signed in as" frames.
+#[derive(Default, Clone, Copy)]
+struct GateSt {
+    seq0: u32,
+    check: u32,
+    ok: u32,
+}
+
+/// The between-games wait: the deadline (unix seconds), why, the dial done.
+#[derive(Clone, Copy)]
+struct RejoinSt {
+    set: i64,
+    until: i64,
+    why: lc::Fault,
+    dialled: bool,
+    retry: u32,
+}
+
+/// The set-over screen: the set, its frames, the frames since the site's word, the note (G04, G05, U01, U02).
+#[derive(Clone, Copy)]
+struct OverSt {
+    set: i64,
+    frames: u32,
+    word_at: Option<u32>,
+    note: Option<lc::Fault>,
+    tally: [i64; 2],
+    opp: [u8; 32],
+}
+
+#[derive(Default)]
+struct St {
+    gate: Option<GateSt>,
+    rejoin: Option<RejoinSt>,
+    over: Option<OverSt>,
+    /// The last fault shown (the select's error panel shows each once).
+    fault_seen: u32,
+    /// Frames the set's connect has been searching (C01).
+    connecting: u32,
+    /// A local request's state is kept (frames left) while the view still shows `hold_from`.
+    hold: u32,
+    hold_from: Kind,
+    /// The found moment: the set and its frames so far.
+    found: Option<(i64, u32)>,
+    /// After the connect: the Direct select searches as soon as it is up.
+    autosearch: bool,
+    /// Frames left of the "Opponent left" note.
+    expired: u32,
+    prev: Kind,
+    /// An offline fight's notice: frames so far and the stocks when it began.
+    notice: Option<(u32, [i32; 4])>,
+    busy: bool,
+}
+
+thread_local! {
+    static ST: RefCell<St> = RefCell::new(St::default());
+}
+
+/// What the Ladder row does for an account state (pure, tested): the browser only when signed out; with an account
+/// held the select opens at once (a pick while the sign-in is still on waits for it, it never starts another).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowPick {
+    SignIn,
+    Open,
+    Wait,
+}
+
+pub fn row_pick(a: &Acct) -> RowPick {
+    match a {
+        Acct::SignedIn { .. } => RowPick::Open,
+        Acct::SigningIn | Acct::NotSetUp => RowPick::Wait,
+        Acct::SignedOut => RowPick::SignIn,
+    }
+}
+
+/// The ladder select's phase and timer for a queue state (pure, tested): `(phase, secs, conn)`. A matched state on
+/// the ladder's select is the found moment (the set itself is played on the Direct select).
+pub fn panel_state(q: &Queue, now: i64) -> (u8, i32, u8) {
+    match q {
+        Queue::Queued { joined_at } => (sc::LP_SEARCHING, (now - joined_at).clamp(0, 99 * 60) as i32, sc::CONN_MATCHMAKING),
+        Queue::Waiting(w) => (sc::LP_WAITING, (w.until - now).clamp(0, 99 * 60) as i32, sc::CONN_OPPONENT_CONNECTING),
+        Queue::Matched(_) => (sc::LP_FOUND, 0, sc::CONN_OPPONENT_CONNECTING),
+        Queue::Idle | Queue::Cooldown { .. } => (sc::LP_IDLE, 0, sc::CONN_IDLE),
+    }
+}
+
+/// Another mode's select is linked to an opponent (pure, tested): the player is in another online game, which a
+/// pairing must not interrupt.
+pub fn busy_on(on_css: bool, mode: i32, conn: u8, in_ladder_set: bool) -> bool {
+    on_css && mode != so::MODE_RANKED && !in_ladder_set && matches!(conn, sc::CONN_OPPONENT_CONNECTING | sc::CONN_SUCCESS)
+}
+
+/// An offline fight's notice is over (pure, tested): its time is up, or a stock was lost since it began.
+pub fn notice_due(frames: u32, at_start: [i32; 4], now: [i32; 4]) -> bool {
+    frames >= NOTICE_FRAMES || at_start.iter().zip(now.iter()).any(|(a, b)| *a > 0 && b < a)
+}
+
+/// The opponent's name and code of a waiting or matched state.
+fn opponent(q: &Queue) -> Option<(String, String, Option<String>)> {
+    match q {
+        Queue::Waiting(w) => Some((w.opponent.clone(), w.opponent_code.clone(), None)),
+        Queue::Matched(m) => Some((m.opponent.clone(), m.opponent_code.clone(), m.event.clone())),
+        _ => None,
+    }
+}
+
+fn stocks() -> [i32; 4] {
+    let mut s = [0; 4];
+    for (i, v) in s.iter_mut().enumerate() {
+        *v = unsafe { melee_fighter::tu::player::Player_GetStocks(i as i32) };
+    }
+    s
+}
+
+fn log(m: &str) {
+    eprintln!("ladder: {m}");
+}
+
+impl RetailPlay {
+    /// What is on for the ladder: an online fight (a session's match), an offline one (training, a CPU), or neither.
+    pub(super) fn ladder_fight(&self) -> Fight {
+        if !matches!(self.cur.1 as u32, melee_types::GS_VS | 3) {
+            Fight::None
+        } else if self.net.is_some() || self.sync.is_some() || self.feed.is_some() {
+            // not `rollback_mode`: with the online menus it is on from the boot (slippi_link::inprocess), CPU and
+            // training fights included; an online match (in-process too) always has its `net`
+            Fight::Online
+        } else {
+            Fight::Offline
+        }
+    }
+
+    /// Once per tick, after the frame. `fight`: what is on (nothing runs in an online fight). Returns the offline
+    /// fight's notice for the ticker.
+    pub(super) fn ladder_ranked_tick(&mut self, fight: Fight) -> Option<String> {
+        let _s = melee_engine::arena::SysScope::enter();
+        if fight == Fight::Online || self.e.is_none() {
+            return None;
+        }
+        let v = lc::last_view();
+        let now = crate::ladder_auth::now_unix();
+        use std::sync::atomic::Ordering::Relaxed;
+        so::LADDER_ON.store(so::enabled() && !matches!(v.acct, Acct::NotSetUp), Relaxed);
+        so::LADDER_SIGNED_IN.store(matches!(v.acct, Acct::SignedIn { .. }), Relaxed);
+        let kind = kind_of(&v.queue);
+        let on_menu = self.cur.0 as u32 == melee_types::GM_MENU;
+        let on_css = sc::active();
+        let (mode, conn) = sc::with(|o| (o.mode, o.conn));
+        let mut st = ST.with(|s| std::mem::take(&mut *s.borrow_mut()));
+        let mut open = false;
+
+        // the ladder row's pick: the gate (the browser sign-in when signed out, the account check), then the select;
+        // the select never queues by itself (Start does, owner Dec 6)
+        match so::take_ranked() {
+            so::RANKED_GATE => {
+                match row_pick(&v.acct) {
+                    RowPick::SignIn => log("the ladder row, signed out: the browser sign-in, then the account check"),
+                    _ => log("the ladder row: the account check"),
+                }
+                st.gate = Some(GateSt { seq0: v.gate_seq, ..GateSt::default() });
+                lc::send(Cmd::Gate);
+            }
+            so::RANKED_OPEN => {
+                if kind == Kind::Matched && !lc::connect_pending() && lc::set_id() == 0 {
+                    // a set already paired (or a bracket set): offer its connect again
+                    lc::send(Cmd::Connect);
+                }
+            }
+            _ => {}
+        }
+        if let Some(g) = st.gate.as_mut() {
+            gate_step(g, &v, now);
+            if so::GATE.with(|x| x.phase) == so::GATE_OFF && so::GATE.with(|x| x.exit) == 0 {
+                st.gate = None;
+            }
+        }
+        // a sign-in revoked on the site (T01): the online menu says so at the next visit
+        if st.gate.is_none() && v.fault_seq != st.fault_seen && v.error == Some(lc::T01) {
+            so::GATE.with(|x| {
+                x.exit = so::GEXIT_MENU;
+                x.sfx = lc::T01.sfx;
+                x.reason = lc::T01.reason.into();
+            });
+        }
+        // the select's own requests: Start queues, Z leaves, B leaves the search, A on the set's end goes on
+        let req = sc::LADDER.with(|l| std::mem::take(&mut l.req));
+        match req {
+            sc::LREQ_BACK if matches!(kind, Kind::Queued | Kind::Waiting) => {
+                log("B on the ladder's select: out of the queue");
+                lc::send(Cmd::Leave);
+            }
+            sc::LREQ_FORFEIT => {
+                let set = lc::set_id();
+                log(&format!("set {set}: G05 the player forfeits the set"));
+                sc::with(|o| o.cancel = true);
+                if let Queue::Matched(m) = &v.queue {
+                    lc::hide_strip(m.set_id);
+                }
+                lc::send(Cmd::Forfeit(set));
+                st.rejoin = None;
+                ST.with(|s| *s.borrow_mut() = st);
+                self.ladder_over(set, Some(lc::G05), false);
+                return None;
+            }
+            sc::LREQ_DONE => {
+                if let Some(o) = st.over.take() {
+                    log(&format!("set {}: the set-over screen left", o.set));
+                }
+                ST.with(|s| *s.borrow_mut() = st);
+                self.ladder_over_leave();
+                return None;
+            }
+            sc::LREQ_JOIN => {
+                lc::send(Cmd::Join);
+                st.hold = HOLD_FRAMES;
+                st.hold_from = kind;
+            }
+            sc::LREQ_LEAVE => {
+                // the player leaves the ladder: its matched strip goes with it
+                if let Queue::Matched(m) = &v.queue {
+                    lc::hide_strip(m.set_id);
+                }
+                lc::send(Cmd::Leave);
+                st.hold = HOLD_FRAMES;
+                st.hold_from = kind;
+                st.found = None;
+            }
+            _ => {}
+        }
+        if st.hold > 0 && kind != st.hold_from {
+            st.hold = 0;
+        }
+        st.hold = st.hold.saturating_sub(1);
+        if st.prev == Kind::Waiting && kind == Kind::Queued {
+            log("the pairing was dropped at its deadline: searching again");
+            st.expired = EXPIRED_FRAMES;
+        }
+        st.expired = st.expired.saturating_sub(1);
+        st.prev = kind;
+
+        // in another online game: the polls say so
+        let busy = busy_on(on_css, mode, conn, lc::set_id() != 0);
+        if busy != st.busy {
+            st.busy = busy;
+            lc::send(Cmd::Busy(busy));
+            log(if busy { "another online game is on: a pairing waits for it" } else { "free for a pairing" });
+        }
+
+        // the SITE says the set is over (its upload answer or its queue) while the select waits for a next game: the
+        // select's link is closed and the player is back on the online menu (the client never leaves on its own count)
+        if on_css && mode == so::MODE_DIRECT && lc::set_id() != 0 && lc::set_decided() {
+            log("the site says the set is over: leaving the set's select");
+            sc::with(|o| o.cancel = true);
+            st.rejoin = None;
+            ST.with(|s| *s.borrow_mut() = st);
+            self.ladder_over(lc::set_id(), None, false);
+            return None;
+        }
+
+        // the set-over screen: the site's word, then the online menu (A, or by itself)
+        if let Some(o) = st.over.as_mut() {
+            o.frames += 1;
+            let verdict = v.verdict.filter(|x| x.set_id == o.set);
+            // a final word (Counted, Under review, Not counted) starts the count to leaving; Pending asks again
+            let final_word = verdict.is_some_and(|x| x.word != "Pending");
+            if final_word && o.word_at.is_none() {
+                o.word_at = Some(o.frames);
+            }
+            if !final_word && o.frames % OVER_ASK_FRAMES == 0 && o.frames < OVER_MAX_FRAMES && o.set != 0 {
+                lc::send(Cmd::Verdict(o.set));
+            }
+            let lines = over_lines(o.tally, verdict, o.note.or_else(lc::upload_note));
+            let leave = o.word_at.is_some_and(|w| o.frames >= w + OVER_FRAMES) || o.frames >= OVER_MAX_FRAMES;
+            if leave && on_css && !final_word && o.note.is_none() && lc::last_connect().is_some_and(|c| c.set_id == o.set) {
+                // the site still holds the set after a played-out game: back to the set's select, dialling again
+                let set = o.set;
+                log(&format!("set {set}: G07 the site's word is still pending: back to the set's select"));
+                st.over = None;
+                st.rejoin = Some(RejoinSt { set, until: now + REJOIN_SECS, why: lc::G07, dialled: false, retry: 0 });
+                ST.with(|s| *s.borrow_mut() = st);
+                return None;
+            }
+            let opp = o.opp;
+            sc::LADDER.with(|l| {
+                l.on = true;
+                l.phase = sc::LP_OVER;
+                l.mid_set = false;
+                l.confirm = false;
+                l.line1 = lines[0].as_str().into();
+                l.line2 = lines[1].as_str().into();
+                l.line3 = lines[2].as_str().into();
+                l.name = std::str::from_utf8(&opp).unwrap_or("").trim_end_matches('\0').into();
+            });
+            if leave && on_css {
+                log(&format!("set {}: the set-over screen leaves by itself", o.set));
+                st.over = None;
+                ST.with(|s| *s.borrow_mut() = st);
+                self.ladder_over_leave();
+                return None;
+            }
+            ST.with(|s| *s.borrow_mut() = st);
+            return None;
+        }
+
+        // the between-games wait: the set's Direct select dials the opponent again until they are back or the time is up
+        if let Some(r) = st.rejoin.as_mut() {
+            let until = match &v.queue {
+                Queue::Matched(m) if m.set_id == r.set => m.rejoin.map_or(r.until, |x| x.until),
+                _ => r.until,
+            };
+            r.until = until;
+            // the site ended the set meanwhile (the leaver's second drop, a forfeit): the set is no longer on here
+            let gone = lc::set_id() != r.set || lc::set_decided();
+            if on_css && !r.dialled {
+                if let Some(c) = lc::last_connect() {
+                    log(&format!("set {}: {} the set waits for the next game: dialling {} again", c.set_id, r.why.code, c.code));
+                    sc::set_ladder_stages(&c.stages);
+                    so::set_direct_code(&c.code);
+                    so::repick(so::MODE_DIRECT);
+                    st.autosearch = true;
+                }
+                r.dialled = true;
+            }
+            if on_css && mode == so::MODE_DIRECT && conn == sc::CONN_SUCCESS {
+                log(&format!("set {}: back together: the next game", lc::set_id()));
+                lc::send(Cmd::Back(r.set));
+                st.rejoin = None;
+            } else if r.why == lc::G07 && (now >= until || gone) {
+                // no one dropped: the set is not forfeited here; the site's word comes with the menu's strip
+                let set = r.set;
+                log(&format!("set {set}: G07 not back together in time: the online menu"));
+                sc::with(|o| o.cancel = true);
+                st.rejoin = None;
+                ST.with(|s| *s.borrow_mut() = st);
+                self.ladder_over_leave();
+                return None;
+            } else if now >= until || gone {
+                // the time is up, or the site no longer holds the set: the set is forfeited (G04)
+                let set = r.set;
+                log(&format!("set {set}: G04 nobody came back in time: the set is forfeited"));
+                sc::with(|o| o.cancel = true);
+                st.rejoin = None;
+                ST.with(|s| *s.borrow_mut() = st);
+                self.ladder_over(set, Some(lc::G04), false);
+                return None;
+            } else if on_css && mode == so::MODE_DIRECT && conn == sc::CONN_ERROR {
+                // a failed dial: again in 5 s
+                r.retry += 1;
+                if r.retry >= 300 {
+                    r.retry = 0;
+                    sc::with(|o| {
+                        o.conn = sc::CONN_IDLE;
+                        o.error.clear();
+                        o.search_again = true;
+                        o.start_locks = false;
+                    });
+                }
+            }
+        }
+
+        // a pairing to go to, never into a game
+        let mut notice = None;
+        let mut leave_fight = false;
+        if lc::connect_pending() && st.found.is_none() {
+            let go = match fight {
+                Fight::Offline => {
+                    let (n, s0) = st.notice.get_or_insert((0, stocks()));
+                    *n += 1;
+                    let (n, s0) = (*n, *s0);
+                    if let Some((name, code, _)) = opponent(&v.queue) {
+                        let left = (NOTICE_FRAMES.saturating_sub(n) / 60) as i64;
+                        notice = Some(format!("Matched {name} {code} 0:{left:02}"));
+                    }
+                    // the fight is left for the main menu as the overlay's "Return to main menu" does (a scene
+                    // switch from a fight straight into the select is not one the game makes); the online menu
+                    // then opens the ladder's select with the found moment
+                    leave_fight = notice_due(n, s0, stocks());
+                    false
+                }
+                _ if on_css && mode == so::MODE_RANKED => true,
+                _ if on_css => !busy && lc::set_id() == 0,
+                _ => on_menu,
+            };
+            if go {
+                st.notice = None;
+                st.found = Some((lc::set_id().max(1), 0));
+                sc::LADDER.with(|l| l.sound = true);
+                log("a pairing: the found moment on the ladder's select");
+                if !(on_css && mode == so::MODE_RANKED) {
+                    open = true;
+                }
+            }
+        } else if fight != Fight::Offline {
+            st.notice = None;
+        }
+        if leave_fight {
+            st.notice = None;
+            log("a pairing during an offline fight: leaving it for the ladder's select");
+            if let Some(a) = self.audio.as_mut() {
+                a.pause(false);
+                a.match_leave();
+            }
+            so::request_online_menu();
+            self.e.as_mut().unwrap().goto_mode(melee_types::GM_MENU as u8);
+        }
+        if open {
+            // the ladder's select (a new select session: another mode's idle search there is cancelled with it)
+            sc::begin(so::MODE_RANKED, "");
+            if !(on_css && sc::active()) {
+                self.e.as_mut().unwrap().goto_mode(melee_types::GM_HANYU_CSS as u8);
+            }
+        }
+        // the found moment, then the connect: Slippi Direct with the opponent's code, the set's stages
+        if let Some((set, n)) = st.found.as_mut() {
+            *n += 1;
+            if *n >= FOUND_FRAMES && sc::active() {
+                match lc::take_connect() {
+                    Some(c) => {
+                        log(&format!("set {}: connecting over Slippi Direct with {}", c.set_id, c.code));
+                        sc::set_ladder_stages(&c.stages);
+                        so::set_direct_code(&c.code);
+                        so::repick(so::MODE_DIRECT);
+                        st.autosearch = true;
+                    }
+                    None => log(&format!("set {set}: the connect was taken already")),
+                }
+                #[cfg(not(feature = "real-net"))]
+                lc::test_score();
+                // TEST ONLY (screenshots): the between-games wait as after a drop (`MELEE_LADDER_TEST_REJOIN=1`)
+                #[cfg(not(feature = "real-net"))]
+                if std::env::var_os("MELEE_LADDER_TEST_REJOIN").is_some() {
+                    st.rejoin = Some(RejoinSt { set: lc::set_id(), until: now + REJOIN_SECS, why: lc::G01, dialled: true, retry: 0 });
+                }
+                // TEST ONLY (screenshots): the set-over screen as after a played-out last game (`MELEE_LADDER_TEST_OVER=1`)
+                #[cfg(not(feature = "real-net"))]
+                if std::env::var_os("MELEE_LADDER_TEST_OVER").is_some() {
+                    st.found = None;
+                    let _ = so::take_pick();
+                    let set = lc::set_id();
+                    ST.with(|s| *s.borrow_mut() = st);
+                    self.ladder_over(set, None, false);
+                    return None;
+                }
+                st.found = None;
+            }
+        }
+        // the Direct select of the set is up: it searches at once (no Start needed: the code is known)
+        if st.autosearch && on_css && mode == so::MODE_DIRECT && conn == sc::CONN_IDLE {
+            st.autosearch = false;
+            sc::with(|o| {
+                o.search_again = true;
+                o.start_locks = false;
+            });
+        }
+
+        // the set's connect: 60 s, then the select says it could not (C01)
+        if on_css && mode == so::MODE_DIRECT && lc::set_id() != 0 && st.rejoin.is_none() && matches!(conn, sc::CONN_MATCHMAKING | sc::CONN_OPPONENT_CONNECTING) {
+            st.connecting += 1;
+            if st.connecting == CONNECT_FRAMES {
+                log(&format!("set {}: C01 {}", lc::set_id(), lc::C01.reason));
+                sc::with(|o| {
+                    o.cancel = true;
+                    o.conn = sc::CONN_ERROR;
+                    o.error = lc::C01.reason.into();
+                });
+                st.fault_seen = v.fault_seq;
+            }
+        } else {
+            st.connecting = 0;
+        }
+        // a refusal on the ladder's select (Start refused, the queue's fault): Slippi's error panel with the reason
+        if v.fault_seq != st.fault_seen {
+            st.fault_seen = v.fault_seq;
+            if let Some(f) = v.error {
+                if on_css && mode == so::MODE_RANKED && f.sfx >= 0 && conn != sc::CONN_ERROR {
+                    log(&format!("{} on the ladder's select: {}", f.code, f.reason));
+                    sc::with(|o| {
+                        o.conn = sc::CONN_ERROR;
+                        o.error = f.reason.into();
+                    });
+                }
+            }
+        }
+
+        // the panel
+        let in_set = lc::set_id() != 0 && mode == so::MODE_DIRECT;
+        let ranked = mode == so::MODE_RANKED;
+        let mut lad = sc::ladder();
+        lad.on = so::enabled() && (ranked || in_set);
+        lad.expired = st.expired > 0;
+        lad.mid_set = in_set;
+        if !in_set {
+            lad.confirm = false;
+        }
+        if let Some((name, code, event)) = opponent(&v.queue) {
+            lad.name = name.as_str().into();
+            lad.code = code.as_str().into();
+            lad.event = event.as_deref().unwrap_or("").into();
+        } else if !in_set {
+            lad.name.clear();
+            lad.code.clear();
+            lad.event.clear();
+        }
+        if ranked && st.hold == 0 {
+            let (phase, secs, c) = panel_state(&v.queue, now);
+            lad.phase = if st.found.is_some() { sc::LP_FOUND } else { phase };
+            lad.secs = secs;
+            let c = if st.found.is_some() { sc::CONN_OPPONENT_CONNECTING } else { c };
+            if on_css && conn != sc::CONN_ERROR {
+                sc::with(|o| {
+                    if o.mode == so::MODE_RANKED {
+                        o.conn = c;
+                    }
+                });
+            }
+        } else if in_set {
+            lad.phase = sc::LP_SET;
+            if let Some(r) = &st.rejoin {
+                lad.phase = sc::LP_REJOIN;
+                lad.secs = (r.until - now).clamp(0, 99 * 60) as i32;
+                lad.line1 = r.why.reason.into();
+            }
+        }
+        // a ladder set's games are on a random legal stage; a bracket set keeps its stage select
+        lad.random_stage = in_set && lad.event.is_empty();
+        let t = lc::tally().unwrap_or([0, 0]);
+        lad.wins = if in_set || ranked { [t[0].clamp(0, 99) as u8, t[1].clamp(0, 99) as u8] } else { [0, 0] };
+        sc::LADDER.with(|l| {
+            let (req, sound) = (l.req, l.sound);
+            *l = lad;
+            l.req = req;
+            l.sound = sound;
+        });
+        ST.with(|s| *s.borrow_mut() = st);
+        notice
+    }
+
+    /// A ladder game's results are done and the set's link is gone (`slippi_after_back`): a drop with the set still
+    /// on is the between-games wait (the set's select dials the opponent again, up to 2:00); else the set-over screen.
+    pub(super) fn ladder_set_over(&mut self) -> bool {
+        let set = lc::set_id();
+        let drop = lc::take_drop();
+        if set != 0 && !lc::set_decided() && lc::last_connect().is_some() {
+            if let Some(why) = lc::drop_fault(drop) {
+                log(&format!("set {set}: {} {}: the set waits up to {REJOIN_SECS} s for the next game", why.code, why.reason));
+                let now = crate::ladder_auth::now_unix();
+                ST.with(|s| s.borrow_mut().rejoin = Some(RejoinSt { set, until: now + REJOIN_SECS, why, dialled: false, retry: 0 }));
+                sc::begin(so::MODE_RANKED, "");
+                let Some(e) = self.e.as_mut() else { return false };
+                e.goto_mode(melee_types::GM_HANYU_CSS as u8);
+                return true;
+            }
+        }
+        self.ladder_over(set, None, true)
+    }
+
+    /// The set-over screen (S15) on the ladder's select: the result, the site's word (asked for now), a note; A or a
+    /// few seconds go on to the online menu (`ladder_over_leave`).
+    fn ladder_over(&mut self, set: i64, note: Option<lc::Fault>, scene: bool) -> bool {
+        // the result as far as known: the site's score, with the last game when the site has not counted it yet
+        let tally = lc::projected().or_else(lc::tally).unwrap_or([0, 0]);
+        log(&format!("set {set} over here ({tally:?}, {}): the set-over screen", note.map_or("-", |n| n.code)));
+        let mut opp = [0u8; 32];
+        let name = sc::ladder().name;
+        let n = name.as_str().as_bytes();
+        opp[..n.len().min(32)].copy_from_slice(&n[..n.len().min(32)]);
+        if note != Some(lc::G05) && set != 0 {
+            lc::send(Cmd::Verdict(set));
+        }
+        ST.with(|s| {
+            let mut s = s.borrow_mut();
+            s.over = Some(OverSt { set, frames: 0, word_at: None, note, tally, opp });
+            s.rejoin = None;
+            s.found = None;
+            s.autosearch = false;
+        });
+        let on_css = sc::active();
+        sc::begin(so::MODE_RANKED, "");
+        sc::with(|o| o.conn = sc::CONN_IDLE);
+        if scene || !on_css {
+            let Some(e) = self.e.as_mut() else { return false };
+            e.goto_mode(melee_types::GM_HANYU_CSS as u8);
+        }
+        true
+    }
+
+    /// The set-over screen is left: the set ends here, the online menu on the ladder row.
+    fn ladder_over_leave(&mut self) {
+        lc::end_set();
+        sc::LADDER.with(|l| *l = sc::Ladder::default());
+        so::request_online_menu();
+        if let Some(e) = self.e.as_mut() {
+            e.goto_mode(melee_types::GM_MENU as u8);
+        }
+    }
+}
+
+/// The set-over screen's lines (pure, tested): the result, the site's word, a note.
+pub fn over_lines(tally: [i64; 2], verdict: Option<lc::Verdict>, note: Option<lc::Fault>) -> [String; 3] {
+    let (wins, won) = match verdict {
+        Some(v) => (v.wins, v.won),
+        None => (tally, None),
+    };
+    let won = won.unwrap_or(wins[0] > wins[1]);
+    let result = format!("{} {}-{}", if won { "Won" } else { "Lost" }, wins[0], wins[1]);
+    let word = verdict.map_or("Pending", |v| v.word).to_string();
+    [result, word, note.map(|n| n.reason.to_string()).unwrap_or_default()]
+}
+
+/// The gate's step (once per tick while it is up): its phase and timer from the view, B, the answer.
+fn gate_step(g: &mut GateSt, v: &lc::View, now: i64) {
+    let req = so::GATE.with(|x| std::mem::take(&mut x.req));
+    let exit = |code: u8, f: Option<lc::Fault>, sfx: i8| {
+        so::GATE.with(|x| {
+            x.exit = code;
+            x.sfx = sfx;
+            x.reason = f.map_or("", |f| f.reason).into();
+        });
+    };
+    if so::GATE.with(|x| x.phase) == so::GATE_OFF {
+        return;
+    }
+    if req == so::GREQ_CANCEL {
+        if v.acct == Acct::SigningIn {
+            log("A01 the sign-in is cancelled (B on the gate)");
+            lc::send(Cmd::CancelSignIn);
+            exit(so::GEXIT_MENU, Some(lc::A01), lc::A01.sfx);
+        } else {
+            log("B on the account check: back to the online menu");
+            exit(so::GEXIT_MENU, None, 0);
+        }
+        so::GATE.with(|x| x.phase = so::GATE_OFF);
+        return;
+    }
+    if v.gate_seq != g.seq0 {
+        match v.gate_out {
+            lc::GateOut::Ok => {
+                if g.ok == 0 {
+                    let name = match &v.acct {
+                        Acct::SignedIn { name, .. } => name.clone(),
+                        _ => String::new(),
+                    };
+                    so::GATE.with(|x| {
+                        x.phase = so::GATE_SIGNED_IN;
+                        x.name = name.as_str().into();
+                        x.sfx = 1;
+                    });
+                }
+                g.ok += 1;
+                if g.ok >= GATE_OK_FRAMES {
+                    exit(so::GEXIT_SELECT, None, -1);
+                    so::GATE.with(|x| x.phase = so::GATE_OFF);
+                }
+            }
+            lc::GateOut::Set => {
+                exit(so::GEXIT_SELECT, None, 1);
+                so::GATE.with(|x| x.phase = so::GATE_OFF);
+            }
+            lc::GateOut::Fault(f) => {
+                exit(so::GEXIT_MENU, Some(f), f.sfx.max(0));
+                so::GATE.with(|x| x.phase = so::GATE_OFF);
+            }
+            lc::GateOut::None => {}
+        }
+        return;
+    }
+    if v.acct == Acct::SigningIn {
+        so::GATE.with(|x| {
+            x.phase = so::GATE_BROWSER;
+            x.secs = (v.sign_in_until - now).clamp(0, 5999) as i32;
+        });
+    } else {
+        so::GATE.with(|x| x.phase = so::GATE_CHECKING);
+        g.check += 1;
+        if g.check >= GATE_CHECK_FRAMES {
+            log("N01 the account check did not answer in 10 s");
+            exit(so::GEXIT_MENU, Some(lc::N01), lc::N01.sfx);
+            so::GATE.with(|x| x.phase = so::GATE_OFF);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ladder_client::{Matched, Waiting};
+
+    #[test]
+    fn the_row_never_opens_the_browser_with_an_account() {
+        assert_eq!(row_pick(&Acct::SignedIn { name: String::new(), code: None }), RowPick::Open);
+        assert_eq!(row_pick(&Acct::SignedIn { name: "Me".into(), code: Some("ME#1".into()) }), RowPick::Open);
+        assert_eq!(row_pick(&Acct::SigningIn), RowPick::Wait);
+        assert_eq!(row_pick(&Acct::SignedOut), RowPick::SignIn);
+    }
+
+    #[test]
+    fn panel_states() {
+        assert_eq!(panel_state(&Queue::Queued { joined_at: 100 }, 142), (sc::LP_SEARCHING, 42, sc::CONN_MATCHMAKING));
+        let w = Queue::Waiting(Waiting { set_id: 3, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), until: 1180, seen: [true, false] });
+        assert_eq!(panel_state(&w, 1000), (sc::LP_WAITING, 180, sc::CONN_OPPONENT_CONNECTING));
+        // past the deadline the timer shows 0:00 until the site drops the pairing
+        assert_eq!(panel_state(&w, 1300).1, 0);
+        let m = Queue::Matched(Matched { set_id: 3, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [0, 0], ruleset: None, event: None, rejoin: None });
+        assert_eq!(panel_state(&m, 0).0, sc::LP_FOUND);
+        assert_eq!(panel_state(&Queue::Idle, 0), (sc::LP_IDLE, 0, sc::CONN_IDLE));
+        assert_eq!(panel_state(&Queue::Cooldown { until: 5 }, 0).0, sc::LP_IDLE);
+        assert_eq!(opponent(&w).map(|o| o.1), Some("ZEST#2".into()));
+        assert_eq!(kind_of(&w), Kind::Waiting);
+    }
+
+    /// A pairing waits for another online game: linked on another mode's select (or in its fight, where nothing runs)
+    /// is busy; idle or still searching there is not, and the ladder's own select and set never are.
+    #[test]
+    fn busy_only_while_linked_elsewhere() {
+        assert!(busy_on(true, so::MODE_UNRANKED, sc::CONN_SUCCESS, false));
+        assert!(busy_on(true, so::MODE_UNRANKED, sc::CONN_OPPONENT_CONNECTING, false));
+        assert!(!busy_on(true, so::MODE_UNRANKED, sc::CONN_MATCHMAKING, false));
+        assert!(!busy_on(true, so::MODE_UNRANKED, sc::CONN_IDLE, false));
+        assert!(!busy_on(true, so::MODE_RANKED, sc::CONN_OPPONENT_CONNECTING, false));
+        assert!(!busy_on(true, so::MODE_DIRECT, sc::CONN_SUCCESS, true));
+        assert!(!busy_on(false, so::MODE_UNRANKED, sc::CONN_SUCCESS, false));
+    }
+
+    /// Practice: the player leaves at the end of the current stock or after the notice.
+    #[test]
+    fn practice_notice() {
+        assert!(!notice_due(10, [4, 4, 0, 0], [4, 4, 0, 0]));
+        assert!(notice_due(10, [4, 4, 0, 0], [4, 3, 0, 0]));
+        assert!(notice_due(NOTICE_FRAMES, [0; 4], [0; 4]));
+        // training has no stocks: only the time
+        assert!(!notice_due(NOTICE_FRAMES - 1, [0; 4], [0; 4]));
+    }
+
+    /// The set ends when one side has the majority, counted here.
+    #[test]
+    fn set_majority() {
+        assert!(!lc::decided([1, 0], 3) && !lc::decided([1, 1], 3));
+        assert!(lc::decided([2, 1], 3) && lc::decided([0, 2], 3));
+        assert!(!lc::decided([2, 2], 5) && lc::decided([3, 1], 5));
+    }
+
+    #[test]
+    fn set_over_lines() {
+        let v = lc::Verdict { set_id: 3, word: "Counted", wins: [2, 1], won: Some(true), forfeit: false };
+        assert_eq!(over_lines([1, 1], Some(v), None), ["Won 2-1".to_string(), "Counted".into(), String::new()]);
+        assert_eq!(over_lines([0, 1], None, Some(lc::G04)), ["Lost 0-1".to_string(), "Pending".into(), "Set forfeited".into()]);
+        let f = lc::Verdict { set_id: 3, word: "Counted", wins: [0, 0], won: Some(false), forfeit: true };
+        assert_eq!(over_lines([0, 0], Some(f), Some(lc::G05))[0], "Lost 0-0");
+    }
+}

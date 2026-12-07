@@ -262,11 +262,27 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::Arc;
 
+    /// The game runs with a 1 ms system timer (melee_audio::sim::raise_mixer_priority calls timeBeginPeriod(1) for
+    /// the whole process); a bare test binary has Windows' default ~15.6 ms one, under which take()'s 1-12 ms
+    /// recv_timeout waits round up past a 16 ms frame. The frame-time tests run under the game's timer.
+    fn game_timer() {
+        #[cfg(windows)]
+        {
+            #[link(name = "winmm")]
+            unsafe extern "system" {
+                fn timeBeginPeriod(ms: u32) -> u32;
+            }
+            // SAFETY: a plain Win32 call; the period is process-wide and lasts until the test process exits.
+            unsafe { timeBeginPeriod(1) };
+        }
+    }
+
     /// A 60 Hz loop of tick + "send inputs" + present against an acquire that takes 1.05 s while `stalled` (the Dec 5
     /// laptop): every tick still runs on time, every loop iteration stays under a 16 ms frame, and the inputs keep
     /// going out at 60/s. Before this module the same loop ran ~8 ticks per 1.15 s.
     #[test]
     fn a_stalled_swapchain_never_holds_ticks_or_netplay() {
+        game_timer();
         let stalled = Arc::new(AtomicBool::new(false));
         let acquires = Arc::new(AtomicU64::new(0));
         let (s, n) = (stalled.clone(), acquires.clone());
@@ -316,6 +332,7 @@ mod tests {
     /// reported.
     #[test]
     fn a_blocking_present_never_holds_ticks() {
+        game_timer();
         let stalled = Arc::new(AtomicBool::new(false));
         let s = stalled.clone();
         let mut acq = Acquirer::new(

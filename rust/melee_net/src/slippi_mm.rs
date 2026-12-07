@@ -385,11 +385,17 @@ pub fn join_message(r: &JoinRequest) -> String {
 pub enum Target {
     /// `ws://127.0.0.1:PORT/...` only (the default: the local mock).
     Loopback,
-    /// Any host, `ws://` or `wss://` (Slippi's real matchmaking; `--mm-real` only).
+    /// Any host over `wss://`, plain `ws://` to loopback only (Slippi's real matchmaking; `--mm-real` only).
     Real,
     /// `ws://` to a literal private IPv4 address (loopback, 10/8, 172.16/12, 192.168/16, link-local): a mock server on
     /// another machine of the same LAN, or across a WSL/VM virtual switch (`--mm-lan`, the cross-OS tests).
     Lan,
+}
+
+/// A host [`Target::Real`] may reach over plain `ws://`: a literal loopback address or `localhost`.
+fn plain_ok(host: &str) -> bool {
+    let h = host.trim_start_matches('[').trim_end_matches(']');
+    h.eq_ignore_ascii_case("localhost") || h.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 /// The address a [`Target::Lan`] connection may reach.
@@ -484,7 +490,14 @@ impl Ws {
                 }
                 SocketAddrV4::new(ip, port).into()
             }
-            Target::Real => (host, port).to_socket_addrs().map_err(|e| format!("resolve the server host: {e}"))?.next().ok_or("no address")?,
+            Target::Real => {
+                // the join carries the uid, playKey and connect code, YouGame's rooms URL a ticket: plain ws:// only to
+                // this machine (security audit L8)
+                if !tls && !plain_ok(host) {
+                    return Err("a real server must be wss:// (plain ws:// only to 127.0.0.1)".into());
+                }
+                (host, port).to_socket_addrs().map_err(|e| format!("resolve the server host: {e}"))?.next().ok_or("no address")?
+            }
             Target::Lan => {
                 if tls {
                     return Err("wss:// is a real server: it needs --mm-real".into());
@@ -1095,5 +1108,11 @@ mod tests {
         assert!(Ws::connect("ws://10.0.0.1:1/v1/queue", Duration::from_millis(10)).is_err());
         assert!(Ws::connect("ws://matchmaking.example:1/v1/queue", Duration::from_millis(10)).is_err());
         assert!(Ws::connect("wss://matchmaking.example/v1/queue", Duration::from_millis(10)).is_err());
+        // a real server only over TLS: plain ws:// is refused before anything is resolved (security audit L8)
+        for u in ["ws://matchmaking.slippi.gg/v1/queue", "ws://10.0.0.1:1/", "ws://8.8.8.8:80/", "ws://rooms.example:443/x"] {
+            let e = Ws::connect_to(u, Duration::from_millis(10), Target::Real).err().unwrap();
+            assert!(e.contains("must be wss://"), "{u}: {e}");
+        }
+        assert!(plain_ok("127.0.0.1") && plain_ok("localhost") && plain_ok("[::1]") && !plain_ok("10.0.0.1") && !plain_ok("example.com"));
     }
 }

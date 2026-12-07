@@ -270,7 +270,7 @@ fn steady_state_reuses_buffers() {
 
 fn shared() -> Shared {
     let mut s = Shared::new();
-    s.features.push(FEATURE_UI_INPUT);
+    s.features.push(FEATURE_UI_INPUT | crate::trust::FIRST_PARTY);
     s
 }
 
@@ -282,6 +282,9 @@ fn capture_rules() {
     assert_eq!(s.capture(0, 1, CAP_INJECT), Err(GD_ECAP), "INJECT needs UI_SIM_INPUT");
     assert_eq!(s.capture(0, 1, CAP_EXCLUSIVE | CAP_SHARED), Err(GD_EINVAL));
     assert!(s.capture(0, 0, CAP_KEYBOARD).is_ok());
+    // a third-party mod: no keyboard (security audit M4)
+    s.features.push(FEATURE_UI_INPUT);
+    assert_eq!(s.capture(1, 0, CAP_KEYBOARD), Err(GD_ECAP));
     s.caps.clear();
     // normal netplay: KEYBOARD refused, EXCLUSIVE refused in a match, allowed out of it
     s.session = Session::Netplay;
@@ -464,11 +467,56 @@ const WAT_HOST: &str = r#"
     (drop (call $req (i32.const 1) (i32.const 0) (i32.const 3))))
 )"#;
 
+/// A third-party mod that declares UI_HOST loads, but without it: no catalogs, no requests (security audit M4).
+#[test]
+fn third_party_gets_no_host_requests() {
+    let wasm = wat::parse_str(WAT_HOST).unwrap();
+    let mut h = PresHost::new();
+    h.load_as(&wasm, std::env::temp_dir(), false).unwrap();
+    assert!(!h.wants_host());
+    assert_eq!(h.mods[0].features & (FEATURE_UI_HOST | crate::trust::FIRST_PARTY), 0);
+    h.set_list(LIST_MODES, vec![b"lab\0Geno\0LAB".to_vec()]);
+    let f = PresFrame { session: Session::Offline, scene: (1, 1), match_frame: 0 };
+    h.present(&f);
+    assert!(h.take_requests().is_empty());
+    let m = &h.mods[0];
+    let mem = m.store.data().mem.unwrap();
+    assert_eq!(&mem.data(&m.store)[512..515], &[0, 0, 0], "no catalog record was copied");
+}
+
+const WAT_ENVOY: &str = r#"
+(module
+  (import "gd_ui" "gd_ui_envoy_set_tag_button" (func $tag (param i32) (result i32)))
+  (memory (export "memory") 1 1)
+  (global (export "gd_mod_manifest") i32 (i32.const 256))
+  (global (export "gdmod_ui_abi") i32 (i32.const 0x10002))
+  (data (i32.const 256) "GDMD\7c\00\00\00\00\00\01\00\00\00\01\00\01\00\00\00\00\00\01\00\00\00\01\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00ui.host")
+  (func (export "gd_ui_frame") (param i32)
+    (i32.store (i32.const 600) (call $tag (i32.const 99))))
+)"#;
+
+/// Envoy's state and the game's input are first-party only (review rv38): a third-party mod calling an Envoy
+/// mutator gets GD_ECAP; a first-party one gets the call (99 is out of range: it only reads the tag button back).
+#[test]
+fn envoy_and_input_calls_are_first_party_only() {
+    let wasm = wat::parse_str(WAT_ENVOY).unwrap();
+    let f = PresFrame { session: Session::Offline, scene: (1, 1), match_frame: 0 };
+    for (fp, want_ecap) in [(false, true), (true, false)] {
+        let mut h = PresHost::new();
+        h.load_as(&wasm, std::env::temp_dir(), fp).unwrap();
+        h.present(&f);
+        let m = &h.mods[0];
+        let mem = m.store.data().mem.unwrap();
+        let got = i32::from_le_bytes(mem.data(&m.store)[600..604].try_into().unwrap());
+        assert_eq!(got == GD_ECAP, want_ecap, "first_party {fp}: got {got}");
+    }
+}
+
 #[test]
 fn host_catalogs_and_requests_v1_2() {
     let wasm = wat::parse_str(WAT_HOST).unwrap();
     let mut h = PresHost::new();
-    h.load(&wasm, std::env::temp_dir()).unwrap();
+    h.load_as(&wasm, std::env::temp_dir(), true).unwrap();
     assert!(h.wants_host());
     h.set_list(LIST_MODES, vec![b"a\0A".to_vec(), b"lab\0Geno\0LAB".to_vec()]);
     let f = PresFrame { session: Session::Offline, scene: (1, 1), match_frame: 0 };

@@ -121,8 +121,16 @@ fn online_ids() -> Option<OnlineIds> {
         ids.uid[p] = f.next().unwrap_or("").to_string();
     }
     // the set's game (MELEE_SLIPPI_SET `mode;opp;game`); a game outside a set is the first
-    ids.game = std::env::var("MELEE_SLIPPI_SET").ok().and_then(|s| s.split(';').nth(2)?.parse::<u32>().ok()).unwrap_or(1).max(1);
+    ids.game = game_number(std::env::var("MELEE_SLIPPI_SET").ok().as_deref());
     Some(ids)
+}
+
+/// The Game Start game number (1-based, as Slippi's: it counts up inside one match id) of a `MELEE_SLIPPI_SET` value
+/// `mode;opp;index`, where `index` is the set's game INDEX (0: the first, `slippi_css_host::rematch_env` adds one per
+/// game). Reading the index as the number (with a floor of 1) wrote game 1 twice: indices 0 and 1 both became 1, so
+/// the site matched a set's second game to its first by game key. No set value: a lone game, number 1.
+fn game_number(set: Option<&str>) -> u32 {
+    set.and_then(|s| s.split(';').nth(2)?.parse::<u32>().ok()).map_or(1, |i| i.saturating_add(1))
 }
 
 /// Slippi Dolphin's ConvertStringForGame (the display name into the match state, 15 characters, 31 bytes): Shift-JIS,
@@ -938,4 +946,20 @@ pub fn snapshot_bytes() -> Option<Vec<u8>> {
 /// The frames the live recording holds so far (confirmed), for the report: (frames written, last Slippi frame number).
 pub fn recorded_frames() -> Option<(u32, i32)> {
     exp()?.m.as_ref().map(|m| (m.frames, m.frame))
+}
+
+#[cfg(test)]
+mod game_number_tests {
+    use super::game_number;
+
+    /// The Dec 6 ladder test: a Direct set's second game (index 1) carried game number 1 again.
+    #[test]
+    fn a_sets_game_numbers_count_up_from_one() {
+        assert_eq!(game_number(Some("5;PEAC#463;0")), 1);
+        assert_eq!(game_number(Some("5;PEAC#463;1")), 2);
+        assert_eq!(game_number(Some("5;PEAC#463;2")), 3);
+        assert_eq!(game_number(None), 1);
+        assert_eq!(game_number(Some("")), 1);
+        assert_eq!(game_number(Some("5;PEAC#463;x")), 1);
+    }
 }

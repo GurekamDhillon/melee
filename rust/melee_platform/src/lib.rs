@@ -29,6 +29,6 @@ pub mod yougame;
 pub mod yougame_mm;
 pub mod hostflags;
 
-pub use main_loop::{run_headless, run_windowed, window_hidden, with_event_loop, FixedStep, FullscreenMode, Game, WindowConfig};
+pub use main_loop::{offscreen_present, run_headless, run_windowed, window_hidden, with_event_loop, FixedStep, FullscreenMode, Game, WindowConfig};
 pub use pad::PADStatus;
 pub use pad_read::{InputMode, PadSystem, Source};

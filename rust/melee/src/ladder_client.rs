@@ -3,8 +3,19 @@
 //! queue, and the status polls. The game thread never waits on it: it sends a [`Cmd`] over a channel and reads the
 //! last [`View`] with `try_lock` (a busy lock skips that frame's read).
 //!
-//! Polls: every [`POLL_QUEUED`] while queued, every [`POLL_MATCHED`] while matched, none while idle, signed out or in
-//! a match ([`Cmd::InMatch`]); the account is looked up once at start and after a sign-in.
+//! Polls: every [`POLL_QUEUED`] while queued or waiting, every [`POLL_MATCHED`] while matched, every [`POLL_IDLE`] while
+//! signed in and idle (a bracket set can become ready at any time), none while signed out or in an online fight
+//! ([`Cmd::InMatch`]); the account is looked up once at start and after a sign-in. An offline fight (training, a CPU)
+//! is polled as the menus are: the queue goes on while the player practises, from this thread only.
+//!
+//! The ready check (site `ladder/queue.rs`): a pairing waits until both clients are seen, up to the site's
+//! `ready_secs` (3 minutes). A poll is the presence; while the player is still in another online game (connected on
+//! another mode's select: [`Cmd::Busy`]) the poll says `busy=1` and does not count. The site answers `waiting` (with
+//! who was seen) meanwhile, and drops the pairing at the deadline, both players back in the queue.
+//!
+//! Bracket sets (site `ladder/bracket.rs`): a signed-in player's ready bracket set comes back as `matched` with an
+//! `event`, and is connected and uploaded exactly like a ladder set (its id is the site's set row; its ruleset is the
+//! event's, so an event Slippi Direct cannot play shows `Ruleset`). The site refuses the ladder queue meanwhile.
 //!
 //! On a pairing the view carries a [`Connect`] once per set: the game thread takes it in the menus and picks Slippi
 //! Direct with the opponent's code (browser.rs `ladder_connect`), as if the player had typed it.
@@ -27,6 +38,8 @@ use std::time::Duration;
 
 pub const POLL_QUEUED: Duration = Duration::from_secs(3);
 pub const POLL_MATCHED: Duration = Duration::from_secs(5);
+/// Signed in and idle: often enough to notice a bracket set becoming ready.
+pub const POLL_IDLE: Duration = Duration::from_secs(20);
 /// With nothing to poll the thread still wakes this often (token upkeep).
 const IDLE_WAKE: Duration = Duration::from_secs(60);
 
@@ -40,12 +53,180 @@ pub enum Cmd {
     SignOut,
     Join,
     Leave,
-    /// A match is on (true) or over (false): no polls while it is on.
+    /// An online fight is on (true) or over (false): no polls while it is on.
     InMatch(bool),
+    /// The player is in another online game (connected on another mode's select): polls say `busy=1`, so a pairing
+    /// waits for them (the site's ready check).
+    Busy(bool),
+    /// The ladder gate (the online menu's Ladder row): signed out, the browser sign-in then the account check; signed
+    /// in, the account check. The answer is the view's `gate_out` (with `gate_seq` moved on).
+    Gate,
+    /// B on the gate, or A again on the LADDER tab while signing in: the browser wait ends (A01). Nothing else goes.
+    CancelSignIn,
     /// Offer the current set's connect again (the Queue row while matched: `Connect`).
     Connect,
     /// A ladder game ended: upload what [`game_over`] queued.
     Upload,
+    /// "Forfeit set?" answered A: the player leaves the set (the site's `forfeit`), then its verdict.
+    Forfeit(i64),
+    /// The set is over here: send what is queued, then read the site's word on it (the set-over screen).
+    Verdict(i64),
+    /// Linked again after a drop: the site's between-games wait ends (`POST /ladder/api/sets/{id}/back`).
+    Back(i64),
+}
+
+/// A ladder fault (ladder-flow-proposal, error table): the code for the F1 Status and the log, the reason for the
+/// screen (owner Dec 6: codes only in F1 and the log), and Melee's menu sound for it (0 back, 3 error, -1 none).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fault {
+    pub code: &'static str,
+    pub reason: &'static str,
+    pub sfx: i8,
+}
+
+macro_rules! faults {
+    ($($id:ident $code:literal $reason:literal $sfx:literal;)*) => {
+        $(pub const $id: Fault = Fault { code: $code, reason: $reason, sfx: $sfx };)*
+        /// Every fault, for the test hook and the tests.
+        pub const FAULTS: &[Fault] = &[$($id),*];
+    };
+}
+faults! {
+    A01 "A01" "Sign-in cancelled" 0;
+    A02 "A02" "Sign-in denied" 3;
+    A03 "A03" "Sign-in timed out" 3;
+    A04 "A04" "Could not open browser" 3;
+    A05 "A05" "Sign-in port busy" 3;
+    A06 "A06" "Sign-in failed" 3;
+    A07 "A07" "Account not found" 3;
+    A08 "A08" "Members only" 3;
+    A09 "A09" "No code. Log in to Slippi first" 3;
+    A10 "A10" "Code in use" 3;
+    N01 "N01" "Offline" 3;
+    N02 "N02" "Ladder is down" 3;
+    N03 "N03" "Bad answer from site" 3;
+    Q01 "Q01" "In set" 3;
+    Q02 "Q02" "Cooldown" 3;
+    Q03 "Q03" "Ruleset. Play this set on Slippi" 3;
+    Q04 "Q04" "Opponent left" 0;
+    Q05 "Q05" "Match missed" 3;
+    C01 "C01" "Could not connect" 3;
+    C02 "C02" "Opponent cancelled" 0;
+    G01 "G01" "Opponent left" 0;
+    G02 "G02" "Desync, replaying game" 3;
+    G03 "G03" "Connection lost" 3;
+    G04 "G04" "Set forfeited" 3;
+    G05 "G05" "You left the set" 0;
+    G06 "G06" "In set" 3;
+    G07 "G07" "Result pending" -1;
+    U01 "U01" "Result saved, sending later" -1;
+    U02 "U02" "Result refused" 3;
+    T01 "T01" "Signed out, sign in again" 3;
+}
+
+/// A sign-in's failure (ladder_auth.rs's words) as a fault (pure, tested).
+pub fn sign_in_fault(e: &str) -> Fault {
+    if e.contains("cancelled") {
+        A01
+    } else if e.contains("sign-in refused") {
+        A02
+    } else if e.contains("did not come back") {
+        A03
+    } else if e.contains("could not open the browser") {
+        A04
+    } else if e.contains("no loopback port") || e.contains("sign-in listener") {
+        A05
+    } else if e.contains("issuer: HTTP") || e.contains("no usable token") {
+        A06
+    } else {
+        N01
+    }
+}
+
+/// The gate's answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum GateOut {
+    #[default]
+    None,
+    /// Signed in, a member, a code linked, nothing pending: the select.
+    Ok,
+    /// A set ready (a pairing or a bracket set): straight to the found moment.
+    Set,
+    Fault(Fault),
+}
+
+/// The site's word on a finished set (`GET /ladder/api/sets/{id}`), for the set-over screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Verdict {
+    pub set_id: i64,
+    /// `Counted`, `Pending`, `Under review`, `Not counted`.
+    pub word: &'static str,
+    /// `[me, opponent]`.
+    pub wins: [i64; 2],
+    /// The set's winner is this account (None: no winner yet).
+    pub won: Option<bool>,
+    /// Ended by a forfeit (`forfeit: ...`).
+    pub forfeit: bool,
+}
+
+/// A set state's word (pure, tested).
+pub fn verdict_word(state: &str) -> &'static str {
+    match state {
+        "done" => "Counted",
+        "disputed" => "Under review",
+        "void" => "Not counted",
+        _ => "Pending",
+    }
+}
+
+/// `GET /ladder/api/sets/{id}` read for `me` (pure, tested).
+pub fn parse_verdict(set_id: i64, j: &Json, me: i64) -> Option<Verdict> {
+    let state = j.get("state")?.str()?;
+    let a = j.get("a").and_then(|s| s.get("account_id")).and_then(Json::num).map(|n| n as i64);
+    let w = match j.get("wins") {
+        Some(Json::Arr(w)) if w.len() == 2 => [w[0].num().unwrap_or(0.0) as i64, w[1].num().unwrap_or(0.0) as i64],
+        _ => [0, 0],
+    };
+    let wins = if a == Some(me) { w } else { [w[1], w[0]] };
+    let won = j.get("winner").and_then(Json::num).map(|n| n as i64 == me);
+    let forfeit = j.get("reason").and_then(Json::str).is_some_and(|r| r.starts_with("forfeit"));
+    Some(Verdict { set_id, word: verdict_word(state), wins, won, forfeit })
+}
+
+/// How the last ladder game ended for the between-games wait (play_net.rs, at the game's end): 0 played out,
+/// [`DROP_OPPONENT`], [`DROP_OURS`], [`DROP_DESYNC`].
+static LAST_DROP: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+pub const DROP_OPPONENT: u8 = 1;
+pub const DROP_OURS: u8 = 2;
+pub const DROP_DESYNC: u8 = 3;
+/// The game thread at a ladder game's end (atomics only: nothing else runs at a fight's end).
+pub fn note_drop(kind: u8) {
+    if IN_SET.load(Ordering::Relaxed) != 0 {
+        LAST_DROP.store(kind, Ordering::Relaxed);
+    }
+}
+/// How the last game ended (taken once).
+pub fn take_drop() -> u8 {
+    LAST_DROP.swap(0, Ordering::Relaxed)
+}
+/// The drop's fault (G01 opponent left, G03 our link, G02 a desync).
+pub fn drop_fault(kind: u8) -> Option<Fault> {
+    match kind {
+        DROP_OPPONENT => Some(G01),
+        DROP_OURS => Some(G03),
+        DROP_DESYNC => Some(G02),
+        _ => None,
+    }
+}
+
+/// The set's uploads, for the set-over screen: 0 all taken, 1 kept on disk for later (U01), 2 refused (U02).
+static UPLOAD_NOTE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+pub fn upload_note() -> Option<Fault> {
+    match UPLOAD_NOTE.load(Ordering::Relaxed) {
+        1 => Some(U01),
+        2 => Some(U02),
+        _ => None,
+    }
 }
 
 /// A finished ladder game waiting for its upload.
@@ -56,7 +237,164 @@ struct Job {
     opp_code: String,
     /// `game`, `left` (the opponent disconnected) or `desync`
     end: &'static str,
+    /// The game's number in its set, fixed when it was queued (signed as is).
+    game_no: i64,
     tries: u32,
+}
+
+/// The spool: every queued game is kept on disk until the site took it or refused it for good, so a quit, a crash or
+/// an offline spell does not lose it. One file per game (`job-<set>-<game>.slp`: a text header, a blank line, the
+/// .slp bytes) in `ladder-spool` beside the account file, and `counts.txt` with the games queued per set.
+mod spool {
+    use super::Job;
+    use std::path::{Path, PathBuf};
+
+    const MAGIC: &str = "MLSPOOL1";
+    /// Sets whose game counts are kept.
+    const KEEP_SETS: usize = 16;
+
+    pub fn dir() -> Option<PathBuf> {
+        Some(crate::ladder_auth::account_path()?.with_file_name("ladder-spool"))
+    }
+
+    fn file(dir: &Path, set_id: i64, game_no: i64) -> PathBuf {
+        dir.join(format!("job-{set_id}-{game_no}.slp"))
+    }
+
+    fn field(s: &str) -> String {
+        s.chars().filter(|c| !c.is_control()).collect()
+    }
+
+    pub fn write(dir: &Path, j: &Job) -> Result<(), String> {
+        std::fs::create_dir_all(dir).map_err(|e| e.kind().to_string())?;
+        let mut b = format!("{MAGIC}\n{}\n{}\n{}\n{}\n{}\n\n", j.set_id, j.game_no, j.end, field(&j.opp_uid), field(&j.opp_code)).into_bytes();
+        b.extend_from_slice(&j.slp);
+        let p = file(dir, j.set_id, j.game_no);
+        let tmp = p.with_extension("tmp");
+        std::fs::write(&tmp, &b).map_err(|e| e.kind().to_string())?;
+        std::fs::rename(&tmp, &p).map_err(|e| e.kind().to_string())
+    }
+
+    pub fn remove(dir: &Path, set_id: i64, game_no: i64) {
+        let _ = std::fs::remove_file(file(dir, set_id, game_no));
+    }
+
+    /// Not used by sign-out any more (the spool survives it); kept for an explicit clean-up.
+    #[allow(dead_code)]
+    pub fn remove_all(dir: &Path) {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn parse(b: &[u8]) -> Option<Job> {
+        let mut at = 0;
+        let mut line = || {
+            let n = b[at..].iter().position(|&c| c == b'\n')?;
+            let l = std::str::from_utf8(&b[at..at + n]).ok()?;
+            at += n + 1;
+            Some(l)
+        };
+        if line()? != MAGIC {
+            return None;
+        }
+        let set_id = line()?.parse().ok()?;
+        let game_no = line()?.parse().ok()?;
+        let end = match line()? {
+            "game" => "game",
+            "left" => "left",
+            "desync" => "desync",
+            _ => return None,
+        };
+        let opp_uid = line()?.to_string();
+        let opp_code = line()?.to_string();
+        if !line()?.is_empty() {
+            return None;
+        }
+        Some(Job { set_id, slp: b[at..].to_vec(), opp_uid, opp_code, end, game_no, tries: 0 })
+    }
+
+    /// Every readable job, oldest set and game first. Damaged files are deleted.
+    pub fn load(dir: &Path) -> Vec<Job> {
+        let mut v = Vec::new();
+        let Ok(rd) = std::fs::read_dir(dir) else { return v };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.extension().and_then(|x| x.to_str()) != Some("slp") {
+                continue;
+            }
+            match std::fs::read(&p).ok().and_then(|b| parse(&b)) {
+                Some(j) => v.push(j),
+                None => {
+                    let _ = std::fs::remove_file(&p);
+                }
+            }
+        }
+        v.sort_by_key(|j| (j.set_id, j.game_no));
+        v
+    }
+
+    pub fn load_counts(dir: &Path) -> Vec<(i64, i64)> {
+        let t = std::fs::read_to_string(dir.join("counts.txt")).unwrap_or_default();
+        t.lines().filter_map(|l| l.split_once(' ')).filter_map(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).collect()
+    }
+
+    /// The next game number of `set_id`, counted and kept.
+    pub fn next_no(dir: &Path, counts: &mut Vec<(i64, i64)>, set_id: i64) -> i64 {
+        let n = match counts.iter_mut().find(|c| c.0 == set_id) {
+            Some(c) => {
+                c.1 += 1;
+                c.1
+            }
+            None => {
+                counts.push((set_id, 1));
+                1
+            }
+        };
+        if counts.len() > KEEP_SETS {
+            counts.remove(0);
+        }
+        let t: String = counts.iter().map(|(a, b)| format!("{a} {b}\n")).collect();
+        let _ = std::fs::create_dir_all(dir);
+        let _ = std::fs::write(dir.join("counts.txt"), t);
+        n
+    }
+}
+
+/// Games queued per set (the next one's number), loaded from the spool on first use.
+static COUNTS: melee_engine::arena::SysStatic<Option<Vec<(i64, i64)>>> = melee_engine::arena::SysStatic::new(|| None);
+
+fn next_game_no(set_id: i64) -> i64 {
+    COUNTS.with(|g| {
+        let c = g.get_or_insert_with(|| spool::dir().map(|d| spool::load_counts(&d)).unwrap_or_default());
+        match spool::dir() {
+            Some(d) => spool::next_no(&d, c, set_id),
+            None => match c.iter_mut().find(|x| x.0 == set_id) {
+                Some(x) => {
+                    x.1 += 1;
+                    x.1
+                }
+                None => {
+                    c.push((set_id, 1));
+                    1
+                }
+            },
+        }
+    })
+}
+
+fn spool_done(j: &Job) {
+    if let Some(d) = spool::dir() {
+        spool::remove(&d, j.set_id, j.game_no);
+    }
+}
+
+/// Uploads wait only for a fight itself (no network reads then); between the games of a set they go.
+fn upload_due(in_match: bool, pending: bool) -> bool {
+    !in_match && pending
+}
+
+/// A match flag change: does it start an upload (the fight just ended)?
+fn match_ended(was: bool, now: bool) -> bool {
+    was && !now
 }
 
 /// A host static off the rollback image (SysStatic): the game thread pushes, the ladder thread drains.
@@ -86,7 +424,16 @@ pub fn game_over(end: &'static str, remote_port: usize) {
     let opp = ids.split('\t').nth(remote_port).unwrap_or("");
     let mut f = opp.split('\u{1F}');
     let (_, opp_code, opp_uid) = (f.next(), f.next().unwrap_or("").to_string(), f.next().unwrap_or("").to_string());
-    JOBS.with(|j| j.push(Job { set_id, slp, opp_uid, opp_code, end, tries: 0 }));
+    let job = Job { set_id, slp, opp_uid, opp_code, end, game_no: next_game_no(set_id), tries: 0 };
+    match spool::dir() {
+        Some(d) => {
+            if let Err(e) = spool::write(&d, &job) {
+                log(&format!("set {set_id}: the game is not kept on disk: {e}"));
+            }
+        }
+        None => log("no config dir: the game is not kept on disk"),
+    }
+    JOBS.with(|j| j.push(job));
     send(Cmd::Upload);
 }
 
@@ -123,14 +470,37 @@ pub struct Matched {
     /// `[me, opponent]`
     pub wins: [i64; 2],
     pub ruleset: Option<Ruleset>,
+    /// A bracket set's event name (the site's `event.name`); `None` for a ladder set.
+    pub event: Option<String>,
+    /// A player dropped in the last game and the set waits for them to come back for the next one (the site's
+    /// `rejoin`): until when, and whether it is this player who must.
+    pub rejoin: Option<Rejoin>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rejoin {
+    pub until: i64,
+    pub me: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Queue {
     Idle,
     Queued { joined_at: i64 },
+    /// Paired, one client not seen yet (the site's ready check): `until` is the deadline, `seen` `[me, opponent]`.
+    Waiting(Waiting),
     Matched(Matched),
     Cooldown { until: i64 },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Waiting {
+    pub set_id: i64,
+    pub opponent: String,
+    pub opponent_code: String,
+    pub until: i64,
+    /// `[me, opponent]`: who the site has seen since the pairing.
+    pub seen: [bool; 2],
 }
 
 /// A pairing to connect to: Slippi Direct with `code`, the stage pick limited to `stages`.
@@ -146,15 +516,24 @@ pub struct Connect {
 pub struct View {
     pub acct: Acct,
     pub queue: Queue,
-    /// The last refusal or failure, as a label (`Members only`, `No code`, `In set`, `Cooldown`, `Ruleset`,
-    /// `Offline`, `Error`); cleared by the next success.
-    pub error: Option<&'static str>,
+    /// The last refusal or failure; cleared by the next success. Its code goes to the F1 Status, its reason to the
+    /// screens.
+    pub error: Option<Fault>,
+    /// Moves on with every new fault (the select's error panel shows each once).
+    pub fault_seq: u32,
     pub connect: Option<Connect>,
+    /// The gate's answer, and its count (moves on with each answer).
+    pub gate_out: GateOut,
+    pub gate_seq: u32,
+    /// While signing in: when the browser wait ends (unix seconds).
+    pub sign_in_until: i64,
+    /// The site's word on the last set that ended here.
+    pub verdict: Option<Verdict>,
 }
 
 impl Default for View {
     fn default() -> Self {
-        View { acct: Acct::SignedOut, queue: Queue::Idle, error: None, connect: None }
+        View { acct: Acct::SignedOut, queue: Queue::Idle, error: None, fault_seq: 0, connect: None, gate_out: GateOut::None, gate_seq: 0, sign_in_until: 0, verdict: None }
     }
 }
 
@@ -165,6 +544,19 @@ pub fn parse_queue(j: &Json) -> Option<Queue> {
         "idle" => Queue::Idle,
         "queued" => Queue::Queued { joined_at: i("joined_at").unwrap_or(0) },
         "cooldown" => Queue::Cooldown { until: i("until").unwrap_or(0) },
+        "waiting" => {
+            let seen = match j.get("seen") {
+                Some(Json::Arr(a)) if a.len() == 2 => [a[0] == Json::Bool(true), a[1] == Json::Bool(true)],
+                _ => [false, false],
+            };
+            Queue::Waiting(Waiting {
+                set_id: i("set_id")?,
+                opponent: j.get("opponent").and_then(Json::str).map(|s| ladder_api::clean(s, 24)).unwrap_or_default(),
+                opponent_code: j.get("opponent_code").and_then(Json::str).filter(|c| code_ok(c))?.to_string(),
+                until: i("until").unwrap_or(0),
+                seen,
+            })
+        }
         "matched" => {
             let wins = match j.get("wins") {
                 Some(Json::Arr(a)) if a.len() == 2 => [a[0].num().unwrap_or(0.0) as i64, a[1].num().unwrap_or(0.0) as i64],
@@ -180,6 +572,8 @@ pub fn parse_queue(j: &Json) -> Option<Queue> {
                 },
             });
             let s = |k: &str| j.get(k).and_then(Json::str).map(|s| ladder_api::clean(s, 24)).unwrap_or_default();
+            let event = j.get("event").and_then(|e| e.get("name")).and_then(Json::str).map(|n| ladder_api::clean(n, 24)).filter(|n| !n.is_empty());
+            let rejoin = j.get("rejoin").and_then(|r| Some(Rejoin { until: r.get("until")?.num()? as i64, me: r.get("side").and_then(Json::str) == Some("me") }));
             Queue::Matched(Matched {
                 set_id: i("set_id")?,
                 opponent: s("opponent"),
@@ -187,6 +581,8 @@ pub fn parse_queue(j: &Json) -> Option<Queue> {
                 best_of: j.get("best_of").and_then(Json::num).unwrap_or(3.0) as u8,
                 wins,
                 ruleset,
+                event,
+                rejoin,
             })
         }
         _ => return None,
@@ -199,15 +595,16 @@ pub fn code_ok(c: &str) -> bool {
     c.len() <= melee_modes::tu::slippi_online::CODE_MAX && (1..=4).contains(&tag.len()) && tag.bytes().all(|b| b.is_ascii_alphanumeric()) && !num.is_empty() && num.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// The label of a refusal `code` from the site.
-fn refusal_label(code: Option<&str>) -> &'static str {
+/// The fault of a refusal `code` from the site (pure, tested); a 5xx with no code is the site being down.
+pub fn refusal_fault(code: Option<&str>, status: u16) -> Fault {
     match code {
-        Some("not_member") => "Members only",
-        Some("no_code") | Some("bad_code") => "No code",
-        Some("in_set") => "In set",
-        Some("cooldown") => "Cooldown",
-        Some("code_in_use") => "Code in use",
-        _ => "Error",
+        Some("not_member") => A08,
+        Some("no_code") | Some("bad_code") => A09,
+        Some("in_set") | Some("in_bracket") => Q01,
+        Some("cooldown") => Q02,
+        Some("code_in_use") => A10,
+        _ if status >= 500 => N02,
+        _ => N03,
     }
 }
 
@@ -225,7 +622,16 @@ static HANDLE: OnceLock<Handle> = OnceLock::new();
 /// Start the thread (first call); later calls do nothing. Cheap: no network on the caller's thread.
 pub fn start() {
     HANDLE.get_or_init(|| {
+        // the online menu's ladder row label (drawn from our font when the menu is built)
+        crate::ladder_label::install();
         let (tx, rx) = channel();
+        // TEST ONLY (never in a real-net build): MELEE_LADDER_TEST_VIEW pins the view, no thread and no network
+        #[cfg(not(feature = "real-net"))]
+        if let Some(v) = std::env::var("MELEE_LADDER_TEST_VIEW").ok().and_then(|s| test_view(&s, auth::now_unix())) {
+            drop(rx);
+            TEST_MODE.store(true, Ordering::Relaxed);
+            return Handle { tx: Mutex::new(tx), view: Arc::new(Mutex::new(v)), cancel: Arc::new(AtomicBool::new(false)) };
+        }
         let view = Arc::new(Mutex::new(View::default()));
         let cancel = Arc::new(AtomicBool::new(false));
         let (v, c) = (view.clone(), cancel.clone());
@@ -234,12 +640,200 @@ pub fn start() {
     });
 }
 
+/// TEST ONLY: parse `MELEE_LADDER_TEST_VIEW`, `;`-separated `key=value` items, for screenshots of the ladder menus:
+/// `acct=signed_out|signing_in|not_set_up|in:<name>:<code>`, `queue=idle|searching:<secs>|matched:<opp>:<code>:<wins>-<losses>[:ruleset|ok[:<event>]]|cooldown:<secs>`,
+/// `queue=waiting:<opp>:<code>:<secs left>:me|opp` (`me`: this player was seen and waits on the opponent),
+/// `err=<label>`, `connect=1` (offer the matched set's Slippi Direct connect once, as the worker would),
+/// `after=<secs>:<queue spec>` (the queue changes to that spec this many seconds after the start: a transition).
+#[cfg(not(feature = "real-net"))]
+fn test_view(spec: &str, now: i64) -> Option<View> {
+    let mut v = View::default();
+    let mut want_connect = false;
+    for item in spec.split(';').filter(|i| !i.is_empty()) {
+        let (k, val) = item.split_once('=')?;
+        let p: Vec<&str> = val.split(':').collect();
+        match k {
+            "acct" => {
+                v.acct = match p[0] {
+                    "signed_out" => Acct::SignedOut,
+                    "signing_in" => Acct::SigningIn,
+                    "not_set_up" => Acct::NotSetUp,
+                    "in" => Acct::SignedIn { name: ladder_api::clean(p.get(1)?, 24), code: p.get(2).map(|c| c.to_string()) },
+                    _ => return None,
+                }
+            }
+            "queue" => {
+                v.queue = match p[0] {
+                    "idle" => Queue::Idle,
+                    "searching" => Queue::Queued { joined_at: now - p.get(1)?.parse::<i64>().ok()? },
+                    "cooldown" => Queue::Cooldown { until: now + p.get(1)?.parse::<i64>().ok()? },
+                    "waiting" => Queue::Waiting(Waiting {
+                        set_id: 1,
+                        opponent: ladder_api::clean(p.get(1)?, 24),
+                        opponent_code: p.get(2).filter(|c| code_ok(c))?.to_string(),
+                        until: now + p.get(3)?.parse::<i64>().ok()?,
+                        seen: if p.get(4) == Some(&"me") { [true, false] } else { [false, true] },
+                    }),
+                    "matched" => {
+                        let (a, b) = p.get(3)?.split_once('-')?;
+                        let ruleset = if p.get(4) == Some(&"ruleset") { Ruleset { best_of: 3, stocks: 3, timer_secs: 480, legal_stages: vec![31] } } else { Ruleset { best_of: 3, stocks: 4, timer_secs: 480, legal_stages: vec![2, 3, 8, 28, 31, 32] } };
+                        Queue::Matched(Matched { set_id: 1, opponent: ladder_api::clean(p.get(1)?, 24), opponent_code: p.get(2).filter(|c| code_ok(c))?.to_string(), best_of: 3, wins: [a.parse().ok()?, b.parse().ok()?], ruleset: Some(ruleset), event: p.get(5).map(|e| ladder_api::clean(e, 24)), rejoin: None })
+                    }
+                    _ => return None,
+                }
+            }
+            "err" => {
+                v.error = Some(*FAULTS.iter().find(|f| f.code == val)?);
+                v.fault_seq = 1;
+            }
+            // `gate=ok|set|<code>[:<secs>]`: the gate's answer, that many seconds after the row (default 1; a browser
+            // sign-in only with a delay, else it waits)
+            "gate" => {
+                let out = match p[0] {
+                    "ok" => GateOut::Ok,
+                    "set" => GateOut::Set,
+                    c => GateOut::Fault(*FAULTS.iter().find(|f| f.code == c)?),
+                };
+                let delay = p.get(1).and_then(|s| s.parse::<i64>().ok());
+                TEST_GATE.with(|g| *g = Some((delay, out, 0)));
+            }
+            // `joinerr=<code>`: Start on the ladder's select is refused with that fault (else it searches)
+            "joinerr" => TEST_JOIN_ERR.with(|t| *t = FAULTS.iter().find(|f| f.code == val).copied()),
+            // `verdict=<state>:<me>-<opp>:<won 1|0>[:forfeit]`: the site's word on the set when it is asked
+            "verdict" => {
+                let (a, b) = p.get(1)?.split_once('-')?;
+                let v2 = Verdict { set_id: 1, word: verdict_word(p[0]), wins: [a.parse().ok()?, b.parse().ok()?], won: p.get(2).map(|w| *w == "1"), forfeit: p.get(3) == Some(&"forfeit") };
+                TEST_VERDICT.with(|t| *t = Some(v2));
+            }
+            "connect" => want_connect = val == "1",
+            // a later state: checked by `test_view_now` (the worker's poll in a real run)
+            "after" => {
+                let (secs, spec) = val.split_once(':')?;
+                let at = now + secs.parse::<i64>().ok()?;
+                let later = test_view(&format!("queue={spec}"), at)?;
+                TEST_AFTER.with(|a| *a = Some((at, later.queue)));
+            }
+            _ => return None,
+        }
+    }
+    if let (true, Queue::Matched(m)) = (want_connect, &v.queue) {
+        let stages = m.ruleset.as_ref().map(|r| r.legal_stages.clone()).unwrap_or_default();
+        v.connect = Some(Connect { set_id: m.set_id, code: m.opponent_code.clone(), stages });
+    }
+    Some(v)
+}
+
+/// TEST ONLY: the `after=` transition of `MELEE_LADDER_TEST_VIEW` (when, and the queue state then).
+#[cfg(not(feature = "real-net"))]
+static TEST_AFTER: melee_engine::arena::SysStatic<Option<(i64, Queue)>> = melee_engine::arena::SysStatic::new(|| None);
+/// TEST ONLY: the gate's answer (`gate=`): its delay, the answer, and when it is due once the row was picked (0: not yet).
+#[cfg(not(feature = "real-net"))]
+static TEST_GATE: melee_engine::arena::SysStatic<Option<(Option<i64>, GateOut, i64)>> = melee_engine::arena::SysStatic::new(|| None);
+/// TEST ONLY: the set's verdict (`verdict=`), given when the game asks for it.
+#[cfg(not(feature = "real-net"))]
+static TEST_VERDICT: melee_engine::arena::SysStatic<Option<Verdict>> = melee_engine::arena::SysStatic::new(|| None);
+/// TEST ONLY: Start's refusal (`joinerr=`).
+#[cfg(not(feature = "real-net"))]
+static TEST_JOIN_ERR: melee_engine::arena::SysStatic<Option<Fault>> = melee_engine::arena::SysStatic::new(|| None);
+/// The view is the test hook's (no thread, no network).
+#[cfg(not(feature = "real-net"))]
+static TEST_MODE: AtomicBool = AtomicBool::new(false);
+
+/// TEST ONLY: a command against the pinned view, as the worker would answer it (the gate, its cancel, the verdict).
+#[cfg(not(feature = "real-net"))]
+fn test_cmd(v: &mut View, c: Cmd) {
+    let now = auth::now_unix();
+    match c {
+        Cmd::Gate => {
+            if !matches!(v.acct, Acct::SignedIn { .. }) {
+                v.acct = Acct::SigningIn;
+                v.sign_in_until = now + auth::SIGN_IN_WITHIN.as_secs() as i64;
+            }
+            let browser = v.acct == Acct::SigningIn;
+            TEST_GATE.with(|g| {
+                if let Some((delay, _, due)) = g.as_mut() {
+                    *due = match (delay, browser) {
+                        (Some(d), _) => now + *d,
+                        (None, true) => i64::MAX,
+                        (None, false) => now + 1,
+                    };
+                }
+            });
+        }
+        Cmd::CancelSignIn if v.acct == Acct::SigningIn => {
+            v.acct = Acct::SignedOut;
+            v.error = Some(A01);
+            v.fault_seq += 1;
+            v.gate_out = GateOut::Fault(A01);
+            v.gate_seq += 1;
+        }
+        Cmd::Verdict(set) | Cmd::Forfeit(set) => v.verdict = TEST_VERDICT.with(|t| t.map(|x| Verdict { set_id: set, ..x })),
+        Cmd::Join => match TEST_JOIN_ERR.with(|t| *t) {
+            Some(f) => {
+                v.error = Some(f);
+                v.fault_seq += 1;
+            }
+            None if matches!(v.queue, Queue::Idle) => v.queue = Queue::Queued { joined_at: now },
+            None => {}
+        },
+        Cmd::Leave if matches!(v.queue, Queue::Queued { .. }) => v.queue = Queue::Idle,
+        _ => {}
+    }
+    log(&format!("test view: {c:?}"));
+}
+
+/// TEST ONLY: apply a due `after=` transition to the pinned view (a matched state offers its connect, as the worker's
+/// `apply` would).
+#[cfg(not(feature = "real-net"))]
+fn test_view_now(v: &mut View) {
+    let gate = TEST_GATE.with(|g| match g.as_ref() {
+        Some(&(_, out, due)) if due != 0 && auth::now_unix() >= due => {
+            *g = None;
+            Some(out)
+        }
+        _ => None,
+    });
+    if let Some(out) = gate {
+        if v.acct == Acct::SigningIn && !matches!(out, GateOut::Fault(_)) {
+            v.acct = Acct::SignedIn { name: "Maple".into(), code: Some("MAPL#1".into()) };
+        }
+        if let GateOut::Fault(f) = out {
+            if v.acct == Acct::SigningIn {
+                v.acct = Acct::SignedOut;
+            }
+            v.error = Some(f);
+            v.fault_seq += 1;
+        }
+        v.gate_out = out;
+        v.gate_seq += 1;
+        log(&format!("test view: the gate answers {out:?}"));
+    }
+    let due = TEST_AFTER.with(|a| if a.as_ref().is_some_and(|(t, _)| auth::now_unix() >= *t) { a.take() } else { None });
+    if let Some((_, q)) = due {
+        if let Queue::Matched(m) = &q {
+            let stages = m.ruleset.as_ref().map(|r| r.legal_stages.clone()).unwrap_or_default();
+            v.connect = Some(Connect { set_id: m.set_id, code: m.opponent_code.clone(), stages });
+        }
+        log(&format!("test view: queue now {q:?}"));
+        v.queue = q;
+    }
+}
+
 /// Send a command (never blocks the caller beyond the channel's lock).
 pub fn send(c: Cmd) {
     start();
     let h = HANDLE.get().unwrap();
-    if c == Cmd::SignOut {
+    if c == Cmd::SignOut || c == Cmd::CancelSignIn {
+        // the browser wait reads this flag (the worker itself is inside the wait)
         h.cancel.store(true, Ordering::SeqCst);
+    }
+    #[cfg(not(feature = "real-net"))]
+    if TEST_MODE.load(Ordering::Relaxed) {
+        let _s = melee_engine::arena::SysScope::enter();
+        if let Ok(mut v) = h.view.lock() {
+            test_cmd(&mut v, c);
+        }
+        return;
     }
     if let Ok(tx) = h.tx.try_lock() {
         let _ = tx.send(c);
@@ -248,14 +842,179 @@ pub fn send(c: Cmd) {
 
 /// The last view, if the lock is free this instant (the game thread never waits).
 pub fn view_now() -> Option<View> {
-    HANDLE.get()?.view.try_lock().ok().map(|v| v.clone())
+    #[allow(unused_mut)]
+    let mut g = HANDLE.get()?.view.try_lock().ok()?;
+    #[cfg(not(feature = "real-net"))]
+    test_view_now(&mut g);
+    Some(g.clone())
 }
 
-/// A pairing to connect to, once per set.
+/// A pairing to connect to, once per set. The set's score so far (the site's) starts the local tally.
 pub fn take_connect() -> Option<Connect> {
-    let c = HANDLE.get()?.view.try_lock().ok()?.connect.take()?;
+    let mut g = HANDLE.get()?.view.try_lock().ok()?;
+    let c = g.connect.take()?;
+    let (wins, best_of) = match &g.queue {
+        Queue::Matched(m) if m.set_id == c.set_id => (m.wins, m.best_of),
+        _ => ([0, 0], 3),
+    };
+    drop(g);
     IN_SET.store(c.set_id, Ordering::Relaxed);
+    tally_start(c.set_id, wins, best_of);
+    let _s = melee_engine::arena::SysScope::enter();
+    CUR_CONNECT.with(|k| *k = Some(c.clone()));
     Some(c)
+}
+
+/// The connect of the set being played (kept for the between-games wait's re-dial).
+static CUR_CONNECT: melee_engine::arena::SysStatic<Option<Connect>> = melee_engine::arena::SysStatic::new(|| None);
+/// The set's connect again (the same opponent's code and stages), while the set is on.
+pub fn last_connect() -> Option<Connect> {
+    let _s = melee_engine::arena::SysScope::enter();
+    CUR_CONNECT.with(|k| k.clone()).filter(|c| c.set_id == IN_SET.load(Ordering::Relaxed) && c.set_id != 0)
+}
+
+/// A pairing is waiting to be connected (the menus' side decides when: never during another game).
+pub fn connect_pending() -> bool {
+    HANDLE.get().and_then(|h| h.view.try_lock().ok()).is_some_and(|v| v.connect.is_some())
+}
+
+// The set's score and whether it is still on are THE SITE's: its queue answer (`wins`, the set leaving `matched`) and
+// its upload answer (`set`: state and wins). Never a local count (Dec 6: a local count ran ahead of a site that had
+// stored one game, and the client left a set the site still held open). A game's result is not in until the site says.
+static TALLY_SET: AtomicI64 = AtomicI64::new(0);
+/// The site said this client's set is no longer active (decided, disputed, cancelled): the set is over here too.
+static SITE_OVER: AtomicBool = AtomicBool::new(false);
+/// The set the player left (ended here, or the site closed it): the matched strip is not shown for it.
+static LEFT_SET: AtomicI64 = AtomicI64::new(0);
+static TALLY_ME: AtomicI64 = AtomicI64::new(0);
+static TALLY_OPP: AtomicI64 = AtomicI64::new(0);
+static TALLY_BEST_OF: AtomicI64 = AtomicI64::new(3);
+
+fn tally_start(set_id: i64, wins: [i64; 2], best_of: u8) {
+    TALLY_SET.store(set_id, Ordering::Relaxed);
+    TALLY_ME.store(wins[0], Ordering::Relaxed);
+    TALLY_OPP.store(wins[1], Ordering::Relaxed);
+    TALLY_BEST_OF.store(i64::from(best_of.max(1)), Ordering::Relaxed);
+    SITE_OVER.store(false, Ordering::Relaxed);
+    UPLOAD_NOTE.store(0, Ordering::Relaxed);
+    LAST_DROP.store(0, Ordering::Relaxed);
+    PROJ_SET.store(0, Ordering::Relaxed);
+}
+
+/// The site's word on the set (pure, tested): `wins` `[me, opponent]`, `state` the set's state when the answer carries
+/// it. Over when the state is not `active`, else (an answer with no state) when a side has the majority.
+pub fn site_over(state: Option<&str>, wins: [i64; 2], best_of: i64) -> bool {
+    match state {
+        Some(s) => s != "active",
+        None => decided(wins, best_of),
+    }
+}
+
+/// An answer of the site about the current set: its score, and whether it is over (a no-op for another set).
+fn site_says(set_id: i64, wins: [i64; 2], state: Option<&str>) {
+    if set_id == 0 || set_id != TALLY_SET.load(Ordering::Relaxed) {
+        return;
+    }
+    TALLY_ME.store(wins[0], Ordering::Relaxed);
+    TALLY_OPP.store(wins[1], Ordering::Relaxed);
+    let over = site_over(state, wins, TALLY_BEST_OF.load(Ordering::Relaxed));
+    if over && !SITE_OVER.swap(true, Ordering::Relaxed) {
+        log(&format!("set {set_id}: the site says the set is over ({}-{}, {})", wins[0], wins[1], state.unwrap_or("by the score")));
+    }
+}
+
+/// The `set` object of an upload answer: `{"state": .., "wins": [me, opponent]}`.
+fn site_says_from_upload(set_id: i64, j: Option<&Json>) {
+    let Some(s) = j.and_then(|j| j.get("set")) else { return };
+    let w = s.get("wins").map(Json::arr).unwrap_or(&[]);
+    let n = |i: usize| w.get(i).and_then(Json::num).map(|f| f as i64);
+    if let (Some(a), Some(b)) = (n(0), n(1)) {
+        site_says(set_id, [a, b], s.get("state").and_then(Json::str));
+    }
+}
+
+/// The current ladder set's score as played here, `[me, opponent]` (None: no ladder set).
+pub fn tally() -> Option<[i64; 2]> {
+    let s = TALLY_SET.load(Ordering::Relaxed);
+    (s != 0 && s == IN_SET.load(Ordering::Relaxed)).then(|| [TALLY_ME.load(Ordering::Relaxed), TALLY_OPP.load(Ordering::Relaxed)])
+}
+
+/// A game of the ladder set ended here (play_net.rs): `won` the winning port (-1: none, a desync or a drop, which
+/// Slippi replays), `local` this side's port. Only logged: the score and the set's end are the site's (its answer to the
+/// upload, `site_says`); this client counts nothing.
+pub fn record_game(won: i32, local: i32) {
+    let Some(t) = tally() else { return };
+    log(&format!("set {}: a game ended (winner port {won}, this side {local}); the site's score is {}-{} until it answers", IN_SET.load(Ordering::Relaxed), t[0], t[1]));
+    // what the site will most likely say: only for showing this game's results and waiting for the site's word
+    // (set_goes_on), never for leaving the set (the set-over screen waits for the site; ladder_ranked.rs)
+    let p = project(t, won, local);
+    PROJ_ME.store(p[0], Ordering::Relaxed);
+    PROJ_OPP.store(p[1], Ordering::Relaxed);
+    PROJ_SET.store(IN_SET.load(Ordering::Relaxed), Ordering::Relaxed);
+}
+
+/// The score with the last game added (pure, tested): `won` the winning port (-1 none), `local` this side's.
+pub fn project(t: [i64; 2], won: i32, local: i32) -> [i64; 2] {
+    match won {
+        w if w < 0 => t,
+        w if w == local => [t[0] + 1, t[1]],
+        _ => [t[0], t[1] + 1],
+    }
+}
+
+static PROJ_SET: AtomicI64 = AtomicI64::new(0);
+static PROJ_ME: AtomicI64 = AtomicI64::new(0);
+static PROJ_OPP: AtomicI64 = AtomicI64::new(0);
+
+/// The score with the last game in, until the site has counted it (`[me, opponent]`).
+pub fn projected() -> Option<[i64; 2]> {
+    let s = PROJ_SET.load(Ordering::Relaxed);
+    let p = [PROJ_ME.load(Ordering::Relaxed), PROJ_OPP.load(Ordering::Relaxed)];
+    let t = tally()?;
+    (s != 0 && s == IN_SET.load(Ordering::Relaxed) && p[0] + p[1] > t[0] + t[1]).then_some(p)
+}
+
+/// The last game most likely decided the set (the site's score plus that game): its results are shown and the set-over
+/// screen waits for the site's word, instead of going straight back to the select (the link is not kept; if the site
+/// says the set goes on, the set's select dials again).
+pub fn projected_over() -> bool {
+    projected().is_some_and(|p| decided(p, TALLY_BEST_OF.load(Ordering::Relaxed)))
+}
+
+/// The set is decided: one side has won the majority of its best-of.
+pub fn decided(wins: [i64; 2], best_of: i64) -> bool {
+    wins[0].max(wins[1]) > best_of.max(1) / 2
+}
+
+/// The ladder set this client is playing is over, as the SITE says (its link is not kept for another game; the select
+/// is left). False while the site has not answered about the last game.
+pub fn set_decided() -> bool {
+    tally().is_some() && SITE_OVER.load(Ordering::Relaxed)
+}
+
+/// The ladder set is over here: games are no longer uploaded for it, the stage pick is the online set's again.
+pub fn end_set() {
+    let was = IN_SET.swap(0, Ordering::Relaxed);
+    if was != 0 {
+        LEFT_SET.store(was, Ordering::Relaxed);
+    }
+    SITE_OVER.store(false, Ordering::Relaxed);
+    TALLY_SET.store(0, Ordering::Relaxed);
+    melee_modes::tu::slippi_css::set_ladder_stages(&[]);
+}
+
+/// The ladder set's id (0: none).
+pub fn set_id() -> i64 {
+    IN_SET.load(Ordering::Relaxed)
+}
+
+/// TEST ONLY (screenshots): a set's score as if games had been played (`MELEE_LADDER_TEST_SCORE=1-0`).
+#[cfg(not(feature = "real-net"))]
+pub fn test_score() {
+    if let Some((a, b)) = std::env::var("MELEE_LADDER_TEST_SCORE").ok().and_then(|v| v.split_once('-').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))) {
+        TALLY_ME.store(a, Ordering::Relaxed);
+        TALLY_OPP.store(b, Ordering::Relaxed);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -268,15 +1027,125 @@ struct Worker {
     acc: Option<Account>,
     base: Base,
     in_match: bool,
+    /// In another online game: polls say `busy=1`.
+    busy: bool,
     /// Sets already offered for a connect.
     offered: Vec<i64>,
-    /// Games uploaded per set (the next one's signed game number).
-    uploaded: std::collections::HashMap<i64, i64>,
+    /// The site's account id of the signed-in player (`/me`), for the set's verdict.
+    me_id: Option<i64>,
 }
 
 impl Worker {
     fn new(view: Arc<Mutex<View>>, cancel: Arc<AtomicBool>) -> Worker {
-        Worker { view, cancel, oidc: None, acc: None, base: ladder_api::base(), in_match: false, offered: Vec::new(), uploaded: Default::default() }
+        Worker { view, cancel, oidc: None, acc: None, base: ladder_api::base(), in_match: false, busy: false, offered: Vec::new(), me_id: None }
+    }
+
+    /// A fault: its code in the log, the view's error (the F1 Status shows the code, screens the reason).
+    fn fault(&self, f: Fault, why: &str) {
+        log(&format!("{} {} ({why})", f.code, f.reason));
+        self.set(|v| {
+            v.error = Some(f);
+            v.fault_seq = v.fault_seq.wrapping_add(1);
+        });
+    }
+
+    /// The gate's answer.
+    fn gate_done(&self, o: GateOut) {
+        if let GateOut::Fault(f) = o {
+            self.fault(f, "the gate");
+        }
+        log(&format!("gate: {o:?}"));
+        self.set(|v| {
+            v.gate_out = o;
+            v.gate_seq = v.gate_seq.wrapping_add(1);
+        });
+    }
+
+    /// The gate's account check (`/me`, at most the API's timeout; the game gives up at 10 s): a member with a code
+    /// linked (linked now from the Slippi login when missing) and nothing refused; a pairing or set ready goes straight
+    /// on. A revoked sign-in starts the browser sign-in instead (T01 -> the browser).
+    fn gate_check(&mut self) {
+        let out = match self.api("GET", "/ladder/api/me", None) {
+            Err(_) if self.acc.is_none() && self.oidc.is_some() => {
+                log("T01: the stored sign-in was revoked: the browser sign-in again");
+                return self.sign_in(true);
+            }
+            Err(e) => {
+                log(&format!("network: {e}"));
+                GateOut::Fault(N01)
+            }
+            Ok((200, Some(j))) if j.get("account_id").and_then(Json::num).is_some() => {
+                let name = j.get("name").and_then(Json::str).map(|s| ladder_api::clean(s, 24)).unwrap_or_default();
+                let code = j.get("code").and_then(Json::str).map(str::to_string);
+                self.me_id = j.get("account_id").and_then(Json::num).map(|n| n as i64);
+                let member = j.get("member") != Some(&Json::Bool(false));
+                let q = j.get("queue").and_then(parse_queue).unwrap_or(Queue::Idle);
+                self.set(|v| {
+                    v.acct = Acct::SignedIn { name, code: code.clone() };
+                    v.error = None;
+                });
+                self.apply(q.clone());
+                if !member {
+                    GateOut::Fault(A08)
+                } else if let Some(f) = if code.is_none() { self.link_code() } else { None } {
+                    GateOut::Fault(f)
+                } else {
+                    match &q {
+                        Queue::Cooldown { .. } => GateOut::Fault(Q02),
+                        Queue::Matched(m) if m.ruleset.as_ref().is_some_and(|r| !r.direct_can_play()) => GateOut::Fault(Q03),
+                        Queue::Matched(_) | Queue::Waiting(_) => GateOut::Set,
+                        _ => GateOut::Ok,
+                    }
+                }
+            }
+            Ok((200, Some(_))) | Ok((401, _)) => GateOut::Fault(A07),
+            Ok((200, None)) => GateOut::Fault(N03),
+            Ok((s, j)) => GateOut::Fault(refusal_fault(j.as_ref().and_then(|j| j.get("code")).and_then(Json::str), s)),
+        };
+        self.gate_done(out);
+    }
+
+    /// The account has no connect code: link the Slippi login's (the gate). `Some`: why it could not be.
+    fn link_code(&mut self) -> Option<Fault> {
+        let Some(c) = Self::slippi_code() else { return Some(A09) };
+        let body = format!("{{\"code\":{}}}", melee_net::slippi_mm::quote(&c));
+        match self.api("POST", "/ladder/api/link", Some(&body)) {
+            Ok((204, _)) => {
+                log("the Slippi connect code is linked");
+                self.set(|v| {
+                    if let Acct::SignedIn { code, .. } = &mut v.acct {
+                        *code = Some(c.clone());
+                    }
+                });
+                None
+            }
+            Ok((s, j)) => Some(refusal_fault(j.as_ref().and_then(|j| j.get("code")).and_then(Json::str), s)),
+            Err(_) => Some(N01),
+        }
+    }
+
+    /// The site's word on a set that ended here: what is queued goes first, then `GET /ladder/api/sets/{id}`.
+    fn verdict(&mut self, set: i64) {
+        self.upload_all();
+        if JOBS.with(|j| j.iter().any(|x| x.set_id == set)) && UPLOAD_NOTE.load(Ordering::Relaxed) == 0 {
+            UPLOAD_NOTE.store(1, Ordering::Relaxed);
+        }
+        if self.me_id.is_none() {
+            self.fetch_me();
+        }
+        let me = self.me_id.unwrap_or(-1);
+        match self.api("GET", &format!("/ladder/api/sets/{set}"), None) {
+            Ok((200, Some(j))) => match parse_verdict(set, &j, me) {
+                Some(v) => {
+                    log(&format!("set {set}: the site says {} {}-{} (won {:?})", v.word, v.wins[0], v.wins[1], v.won));
+                    self.set(|x| x.verdict = Some(v));
+                }
+                None => self.fault(N03, "the set's answer"),
+            },
+            Ok((s, _)) if s >= 500 => self.fault(N02, "the set's answer"),
+            Ok((s, _)) => log(&format!("set {set}: the site's set page answered HTTP {s}")),
+            Err(e) => self.fault(N01, &e),
+        }
     }
 
     fn set(&self, f: impl FnOnce(&mut View)) {
@@ -300,16 +1169,15 @@ impl Worker {
             self.acc = auth::load();
             if self.acc.is_some() {
                 log("a stored sign-in was found");
+                // signed in from the first tick, while the site is asked who it is: the default view says "signed out",
+                // and the LADDER tab or row used in that moment started a second browser sign-in (Dec 6)
+                self.set(|v| v.acct = Acct::SignedIn { name: String::new(), code: None });
                 self.fetch_me();
+                self.resume_spool();
             }
         }
         loop {
-            let wait = match (self.in_match, &self.get().queue) {
-                (true, _) => IDLE_WAKE,
-                (false, Queue::Queued { .. }) => POLL_QUEUED,
-                (false, Queue::Matched(_)) => POLL_MATCHED,
-                _ => IDLE_WAKE,
-            };
+            let wait = poll_every(self.in_match, self.signed_in(), &self.get().queue);
             match rx.recv_timeout(wait) {
                 Ok(c) => self.handle(c),
                 Err(RecvTimeoutError::Timeout) => self.tick(),
@@ -325,7 +1193,39 @@ impl Worker {
     fn handle(&mut self, c: Cmd) {
         log(&format!("{c:?}"));
         match c {
-            Cmd::SignIn => self.sign_in(),
+            // a client that holds an account never opens the browser again: only a refresh that fails for good
+            // (`token`: invalid_grant) or a sign-out brings the sign-in back
+            Cmd::SignIn if self.acc.is_some() && !matches!(self.get().acct, Acct::SigningIn) => {
+                log("already signed in: no new browser sign-in");
+            }
+            Cmd::SignIn => self.sign_in(false),
+            Cmd::Gate if self.acc.is_some() => self.gate_check(),
+            Cmd::Gate => self.sign_in(true),
+            // the wait itself read the cancel flag (`send`); nothing more to do here
+            Cmd::CancelSignIn => self.cancel.store(false, Ordering::SeqCst),
+            Cmd::Forfeit(set) => {
+                match self.api("POST", &format!("/ladder/api/sets/{set}/forfeit"), Some("{}")) {
+                    Ok((200, j)) => {
+                        log(&format!("set {set}: forfeited on the site"));
+                        site_says_from_upload(set, j.as_ref());
+                    }
+                    Ok((s, j)) => log(&format!("set {set}: the forfeit was refused: HTTP {s} {}", j.as_ref().and_then(|j| j.get("code")).and_then(Json::str).unwrap_or("-"))),
+                    Err(e) => self.fault(N01, &e),
+                }
+                self.verdict(set);
+            }
+            Cmd::Verdict(set) => self.verdict(set),
+            Cmd::Back(set) => match self.api("POST", &format!("/ladder/api/sets/{set}/back"), Some("{}")) {
+                Ok((204, _)) => log(&format!("set {set}: back together: the site's wait is over")),
+                Ok((s, _)) => log(&format!("set {set}: the site's wait: HTTP {s}")),
+                Err(e) => log(&format!("set {set}: the site's wait: {e}")),
+            },
+            Cmd::Busy(b) => self.busy = b,
+            Cmd::SignOut if IN_SET.load(Ordering::Relaxed) != 0 => {
+                // a set is on: its games are this account's (G06), the sign-out waits for the set's end
+                self.cancel.store(false, Ordering::SeqCst);
+                self.fault(G06, "sign out during a set");
+            }
             Cmd::SignOut => {
                 if self.signed_in() && matches!(self.get().queue, Queue::Queued { .. }) {
                     let _ = self.api("DELETE", "/ladder/api/queue", None);
@@ -340,6 +1240,8 @@ impl Worker {
                 }
                 auth::forget_key();
                 IN_SET.store(0, Ordering::Relaxed);
+                // queued games are KEPT (memory and spool): a sign-out, like a revoked or expired sign-in, must not
+                // lose games of a set the site still holds; they go up once an account is signed in again
                 auth::forget();
                 self.acc = None;
                 self.cancel.store(false, Ordering::SeqCst);
@@ -355,7 +1257,12 @@ impl Worker {
                 }
                 self.poll();
             }
-            Cmd::InMatch(on) => self.in_match = on,
+            Cmd::InMatch(on) => {
+                let was = std::mem::replace(&mut self.in_match, on);
+                if match_ended(was, on) {
+                    self.upload_all();
+                }
+            }
             Cmd::Upload => self.upload_all(),
             Cmd::Connect => {
                 if let Queue::Matched(m) = self.get().queue {
@@ -368,23 +1275,29 @@ impl Worker {
 
     /// The timed wake: a poll when queued or matched (never in a match).
     fn tick(&mut self) {
-        if !self.in_match && JOBS.with(|j| !j.is_empty()) {
+        if upload_due(self.in_match, JOBS.with(|j| !j.is_empty())) {
             self.upload_all();
         }
-        if !self.in_match && self.signed_in() && matches!(self.get().queue, Queue::Queued { .. } | Queue::Matched(_)) {
+        // idle too: a bracket set may have become ready
+        if !self.in_match && self.signed_in() {
             self.poll();
         }
     }
 
-    fn sign_in(&mut self) {
+    /// The browser sign-in (`gate`: the Ladder row's, which then checks the account and answers the gate).
+    fn sign_in(&mut self, gate: bool) {
         let Some(oidc) = self.oidc.clone() else {
-            self.set(|v| v.error = Some("Offline"));
+            self.fault(N01, "no issuer");
+            if gate {
+                self.gate_done(GateOut::Fault(N01));
+            }
             return;
         };
         self.cancel.store(false, Ordering::SeqCst);
         self.set(|v| {
             v.acct = Acct::SigningIn;
             v.error = None;
+            v.sign_in_until = auth::now_unix() + auth::SIGN_IN_WITHIN.as_secs() as i64;
         });
         let r = (|| {
             let p = auth::begin(&oidc)?;
@@ -405,17 +1318,25 @@ impl Worker {
                 }
                 self.acc = Some(acc);
                 log("signed in");
-                self.fetch_me();
+                if gate {
+                    self.gate_check();
+                } else {
+                    self.fetch_me();
+                }
                 self.install_key();
+                self.resume_spool();
             }
             Err(e) => {
                 log(&format!("sign-in: {e}"));
-                self.set(|v| {
-                    v.acct = Acct::SignedOut;
-                    v.error = Some("Error");
-                });
+                let f = sign_in_fault(&e);
+                self.set(|v| v.acct = Acct::SignedOut);
+                self.fault(f, "sign-in");
+                if gate {
+                    self.gate_done(GateOut::Fault(f));
+                }
             }
         }
+        self.cancel.store(false, Ordering::SeqCst);
     }
 
     /// The bearer token, refreshed when due. `None`: signed out (the view says so).
@@ -432,12 +1353,14 @@ impl Worker {
                     log("the stored sign-in was revoked: signed out");
                     auth::forget();
                     self.acc = None;
-                    self.set(|v| *v = View::default());
+                    self.set(|v| *v = View { fault_seq: v.fault_seq, gate_seq: v.gate_seq, ..View::default() });
+                    // T01: at the next menu, the online menu says so (ladder_ranked.rs)
+                    self.fault(T01, "refresh: invalid_grant");
                     return None;
                 }
                 Err(TokenErr::Failed(e)) => {
                     log(&format!("refresh: {e}"));
-                    self.set(|v| v.error = Some("Offline"));
+                    self.fault(N01, "refresh");
                     // an unexpired token may still work
                     if acc.expires_at <= auth::now_unix() {
                         return None;
@@ -463,16 +1386,15 @@ impl Worker {
     }
 
     fn offline(&self, e: &str) {
-        log(&format!("network: {e}"));
-        self.set(|v| v.error = Some("Offline"));
+        self.fault(N01, e);
     }
 
     fn refused(&self, status: u16, j: Option<&Json>) {
         let code = j.and_then(|j| j.get("code")).and_then(Json::str);
-        log(&format!("refused: HTTP {status} {}", code.unwrap_or("-")));
-        let label = refusal_label(code);
-        self.set(|v| v.error = Some(label));
-        if status == 401 {
+        self.fault(refusal_fault(code, status), &format!("refused: HTTP {status} {}", code.unwrap_or("-")));
+        // a 401 here is the site refusing a request (api() already refreshed once): the account is kept, only a failed
+        // refresh signs it out (`token`)
+        if status == 401 && self.acc.is_none() {
             self.set(|v| v.acct = Acct::SignedOut);
         }
     }
@@ -483,6 +1405,7 @@ impl Worker {
                 let name = j.get("name").and_then(Json::str).map(|s| ladder_api::clean(s, 24)).unwrap_or_default();
                 let code = j.get("code").and_then(Json::str).map(str::to_string);
                 let q = j.get("queue").and_then(parse_queue).unwrap_or(Queue::Idle);
+                self.me_id = j.get("account_id").and_then(Json::num).map(|n| n as i64);
                 log(&format!("signed in as account {}", j.get("account_id").and_then(Json::num).unwrap_or(0.0)));
                 self.set(|v| {
                     v.acct = Acct::SignedIn { name, code };
@@ -491,11 +1414,9 @@ impl Worker {
                 self.apply(q);
             }
             Ok((200, _)) | Ok((401, _)) => {
-                log("the site does not know this sign-in");
-                self.set(|v| {
-                    v.acct = Acct::SignedOut;
-                    v.error = Some("Error");
-                });
+                // the stored account stays: the player can sign out and in from the same row; no automatic browser
+                log("the site does not know this sign-in (kept; Sign out to start over)");
+                self.fault(A07, "/me");
             }
             Ok((s, j)) => self.refused(s, j.as_ref()),
             Err(e) => {
@@ -535,21 +1456,52 @@ impl Worker {
         Some(k)
     }
 
-    /// Upload every queued game (never during a match: they wait for the menus).
+    /// Games kept on disk by an earlier run (or an earlier sign-in) join the queue, then go up.
+    fn resume_spool(&mut self) {
+        let Some(d) = spool::dir() else { return };
+        let found = spool::load(&d);
+        if found.is_empty() {
+            return;
+        }
+        log(&format!("{} game(s) kept on disk are queued again", found.len()));
+        JOBS.with(|j| {
+            for f in found {
+                if !j.iter().any(|x| x.set_id == f.set_id && x.game_no == f.game_no) {
+                    j.push(f);
+                }
+            }
+        });
+        self.upload_all();
+    }
+
+    /// Upload every queued game (not during a fight: no network reads then; between games of a set they go).
     fn upload_all(&mut self) {
-        if self.in_match {
+        if !upload_due(self.in_match, true) || !self.signed_in() {
             return;
         }
         let jobs: Vec<Job> = JOBS.with(std::mem::take);
         let mut again = Vec::new();
         for mut job in jobs {
             match self.upload(&job) {
-                Ok(()) => {}
-                Err(retry) if retry && job.tries < 5 => {
+                Ok(()) => spool_done(&job),
+                Err(true) if job.tries < 5 => {
                     job.tries += 1;
                     again.push(job);
                 }
-                Err(_) => log(&format!("set {}: a game is not uploaded", job.set_id)),
+                // out of tries: stays on disk for the next start
+                Err(true) => {
+                    log(&format!("set {}: a game is not uploaded yet (kept)", job.set_id));
+                    if job.set_id == TALLY_SET.load(Ordering::Relaxed) {
+                        UPLOAD_NOTE.store(1, Ordering::Relaxed);
+                    }
+                }
+                Err(false) => {
+                    log(&format!("U02: set {}: a game is refused for good", job.set_id));
+                    if job.set_id == TALLY_SET.load(Ordering::Relaxed) {
+                        UPLOAD_NOTE.store(2, Ordering::Relaxed);
+                    }
+                    spool_done(&job);
+                }
             }
         }
         JOBS.with(|j| j.extend(again));
@@ -559,7 +1511,7 @@ impl Worker {
     fn upload(&mut self, job: &Job) -> Result<(), bool> {
         let key = self.install_key().ok_or(true)?;
         let key_id = key.id.ok_or(true)?;
-        let game_no = self.uploaded.get(&job.set_id).copied().unwrap_or(0) + 1;
+        let game_no = job.game_no;
         let sha = auth::hex(ring::digest::digest(&ring::digest::SHA256, &job.slp).as_ref());
         let time = auth::now_unix();
         let nonce = auth::nonce().map_err(|_| true)?;
@@ -579,9 +1531,9 @@ impl Worker {
         let r = ladder_api::call_raw(&self.base, "POST", "/ladder/api/games", &t, "application/octet-stream", &headers, &job.slp);
         match r {
             Ok((200, j)) => {
-                self.uploaded.insert(job.set_id, game_no);
                 let get = |k: &str| j.as_ref().and_then(|j| j.get(k)).map(|v| format!("{v:?}")).unwrap_or_default();
                 log(&format!("set {}: game {game_no} ({}) uploaded: state {} held {}", job.set_id, job.end, get("state"), get("held")));
+                site_says_from_upload(job.set_id, j.as_ref());
                 Ok(())
             }
             Ok((s, j)) => {
@@ -613,7 +1565,7 @@ impl Worker {
 
     fn join(&mut self) {
         if !self.signed_in() {
-            self.set(|v| v.error = Some("Error"));
+            self.fault(A07, "join while signed out");
             return;
         }
         if let Acct::SignedIn { code: None, .. } = self.get().acct {
@@ -645,7 +1597,8 @@ impl Worker {
     }
 
     fn poll(&mut self) {
-        match self.api("GET", "/ladder/api/queue", None) {
+        let path = if self.busy { "/ladder/api/queue?busy=1" } else { "/ladder/api/queue" };
+        match self.api("GET", path, None) {
             Ok((200, Some(j))) => match parse_queue(&j) {
                 Some(q) => self.apply(q),
                 None => log("the queue answer is not understood"),
@@ -660,19 +1613,30 @@ impl Worker {
         let before = self.get().queue;
         if before != q {
             match &q {
+                Queue::Waiting(w) => log(&format!("waiting: set {} vs {} {} (seen {:?}, {} s left)", w.set_id, w.opponent, w.opponent_code, w.seen, w.until - auth::now_unix())),
                 Queue::Matched(m) => log(&format!("matched: set {} vs {} {} ({}-{})", m.set_id, m.opponent, m.opponent_code, m.wins[0], m.wins[1])),
                 q => log(&format!("queue: {q:?}")),
             }
         }
         let mut connect = None;
         let mut error = None;
+        // the site's own count of the set this client is in
+        let in_set = IN_SET.load(Ordering::Relaxed);
+        match &q {
+            Queue::Matched(m) if in_set != 0 && m.set_id == in_set => site_says(in_set, m.wins, Some("active")),
+            _ if in_set != 0 && matches!(&before, Queue::Matched(m) if m.set_id == in_set) => {
+                // the set left `matched`: decided or closed on the site
+                site_says(in_set, tally().unwrap_or_default(), Some("closed"));
+            }
+            _ => {}
+        }
         if let Queue::Matched(m) = &q {
             if !self.offered.contains(&m.set_id) {
                 self.offered.push(m.set_id);
                 match &m.ruleset {
                     Some(r) if !r.direct_can_play() => {
                         log(&format!("set {}: the site's ruleset ({} stocks, {} s) is not Slippi Direct's: no auto-connect", m.set_id, r.stocks, r.timer_secs));
-                        error = Some("Ruleset");
+                        error = Some(Q03);
                     }
                     r => {
                         let stages = r.as_ref().map_or_else(|| melee_modes::tu::slippi_css::ONLINE_STAGES.to_vec(), |r| r.legal_stages.clone());
@@ -688,6 +1652,7 @@ impl Worker {
             }
             if error.is_some() {
                 v.error = error;
+                v.fault_seq = v.fault_seq.wrapping_add(1);
             }
         });
     }
@@ -701,12 +1666,25 @@ thread_local! {
     static LAST: std::cell::RefCell<(View, bool)> = std::cell::RefCell::new((View { acct: Acct::NotSetUp, ..View::default() }, false));
 }
 
-/// Once per tick on the game thread. `in_match`: a fight is on (only the match flag is sent then: no reads, no text).
-pub fn ui_tick(o: &mut crate::settings_overlay::Overlay, in_match: bool) {
+/// What the game is doing this tick, for the ladder (retail_flow.rs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fight {
+    /// Menus, select screens, results.
+    None,
+    /// An online fight: no polls, no reads, no text.
+    Online,
+    /// An offline fight (training, a CPU): the queue goes on; the ticker shows only a found match's notice.
+    Offline,
+}
+
+/// Once per tick on the game thread: the match flag for the worker, the LADDER page's rows, the ticker. `notice`: the
+/// ladder's notice for an offline fight (ladder_ranked.rs), shown on the ticker there.
+pub fn ui_tick(o: &mut crate::settings_overlay::Overlay, fight: Fight, notice: Option<String>) {
     // `LAST` and the view's strings live on the system heap, never in the game arena a load rewinds
     let _s = melee_engine::arena::SysScope::enter();
-    use crate::settings_overlay::{LADDER_ACCOUNT, LADDER_QUEUE};
+    use crate::settings_overlay::{LADDER_ACCOUNT, LADDER_STATUS};
     start();
+    let in_match = fight == Fight::Online;
     let was = LAST.with(|l| l.borrow().1);
     if was != in_match {
         LAST.with(|l| l.borrow_mut().1 = in_match);
@@ -718,66 +1696,122 @@ pub fn ui_tick(o: &mut crate::settings_overlay::Overlay, in_match: bool) {
     }
     let Some(v) = view_now() else { return };
     let prev_matched = LAST.with(|l| matches!(l.borrow().0.queue, Queue::Matched(_)));
-    if prev_matched && !matches!(v.queue, Queue::Matched(_)) {
-        // the set is over: the stage pick is the online set's again, and games are no longer uploaded
-        melee_modes::tu::slippi_css::set_ladder_stages(&[]);
-        IN_SET.store(0, Ordering::Relaxed);
+    if prev_matched && !matches!(v.queue, Queue::Matched(_)) && IN_SET.load(Ordering::Relaxed) != 0 {
+        // the set is over on the site: the stage pick is the online set's again, and games are no longer uploaded
+        log("the set is over on the site");
+        end_set();
     }
     let text = status_text(&v, auth::now_unix());
-    o.set_label(LADDER_ACCOUNT, match v.acct {
-        Acct::SignedIn { .. } | Acct::SigningIn => "Sign out",
-        _ => "Sign in",
-    });
+    o.set_label(LADDER_ACCOUNT, account_label(&v.acct));
     o.set_help(LADDER_ACCOUNT, &match &v.acct {
         Acct::SignedIn { name, code } => format!("{name} {}", code.as_deref().unwrap_or("")).trim().to_string(),
         _ => String::new(),
     });
-    o.set_label(LADDER_QUEUE, match v.queue {
-        Queue::Queued { .. } => "Leave queue",
-        Queue::Matched(_) => "Connect",
-        _ => "Queue",
-    });
-    o.set_help(LADDER_QUEUE, &text);
-    o.ticker = match (&v.acct, &v.queue) {
-        (Acct::SignedIn { .. }, Queue::Queued { .. } | Queue::Matched(_)) => Some(text),
-        _ => None,
-    };
+    o.set_help(LADDER_STATUS, &text);
+    // the strip is on screen: the reason, never the code (owner Dec 6: codes in the F1 Status and the log only)
+    o.ticker = ticker_for(fight, &v, notice, strip_text(&v, auth::now_unix()));
     LAST.with(|l| l.borrow_mut().0 = v);
+}
+
+/// The LADDER tab's account row: Sign out while an account is held (or being signed in, which it cancels), else Sign in.
+pub fn account_label(a: &Acct) -> &'static str {
+    match a {
+        Acct::SignedIn { .. } | Acct::SigningIn => "Sign out",
+        _ => "Sign in",
+    }
+}
+
+/// The ticker for this tick (pure of the game: tested).
+fn ticker_for(fight: Fight, v: &View, notice: Option<String>, text: String) -> Option<String> {
+    match (fight, &v.acct, &v.queue) {
+        (Fight::Offline, ..) => notice,
+        // a set the player left or that ended: no matched strip for it, even while the site still lists it
+        (_, _, Queue::Matched(m)) if strip_hidden(m.set_id) => None,
+        (_, Acct::SignedIn { .. }, Queue::Queued { .. } | Queue::Waiting(_) | Queue::Matched(_)) => Some(text),
+        _ => None,
+    }
+}
+
+/// The matched strip / ticker is not shown for this set: the player left it, or it ended here.
+pub fn strip_hidden(set_id: i64) -> bool {
+    set_id != 0 && set_id == LEFT_SET.load(Ordering::Relaxed)
+}
+
+/// The player leaves the ladder (Z, sign out): the matched strip of that set goes.
+pub fn hide_strip(set_id: i64) {
+    if set_id != 0 {
+        LEFT_SET.store(set_id, Ordering::Relaxed);
+    }
+}
+
+/// The view the game thread last read (ladder_ranked.rs decides from it).
+pub fn last_view() -> View {
+    let _s = melee_engine::arena::SysScope::enter();
+    LAST.with(|l| l.borrow().0.clone())
 }
 
 /// The LADDER page's account row: sign in, or sign out (also cancels a sign-in waiting for the browser).
 pub fn account_action() {
     let _s = melee_engine::arena::SysScope::enter();
     match LAST.with(|l| l.borrow().0.acct.clone()) {
-        Acct::SignedIn { .. } | Acct::SigningIn => send(Cmd::SignOut),
+        // A again while the browser is open: that sign-in ends (A01), nothing is signed out
+        Acct::SigningIn => send(Cmd::CancelSignIn),
+        Acct::SignedIn { .. } => {
+            if let Queue::Matched(m) = LAST.with(|l| l.borrow().0.queue.clone()) {
+                hide_strip(m.set_id);
+            }
+            send(Cmd::SignOut)
+        }
         _ => send(Cmd::SignIn),
     }
 }
 
-/// The LADDER page's queue row: join, leave, or (matched) connect again.
-pub fn queue_action() {
-    let _s = melee_engine::arena::SysScope::enter();
-    match LAST.with(|l| l.borrow().0.queue.clone()) {
-        Queue::Queued { .. } => send(Cmd::Leave),
-        Queue::Matched(_) => send(Cmd::Connect),
-        _ => send(Cmd::Join),
+
+/// How long the worker waits for a command before its timed wake ([`Worker::tick`]).
+fn poll_every(in_match: bool, signed_in: bool, q: &Queue) -> Duration {
+    match (in_match, signed_in, q) {
+        (true, _, _) | (false, false, _) => IDLE_WAKE,
+        (false, true, Queue::Queued { .. } | Queue::Waiting(_)) => POLL_QUEUED,
+        (false, true, Queue::Matched(_)) => POLL_MATCHED,
+        (false, true, _) => POLL_IDLE,
     }
 }
 
-/// The status as shown: a label and numbers (`Searching 0:42`, `Matched`, `Cooldown 12:00`).
+
+/// The status as shown: a label and numbers (`Searching 0:42`, `Matched`, `Cooldown 12:00`); a bracket set leads with
+/// its event's name (data, not copy).
+/// The F1 Status: the value and the last fault's code (`Idle  A08`).
 pub fn status_text(v: &View, now: i64) -> String {
+    status_with(v, now, true)
+}
+
+/// The strip on the menus: the value and the last fault's reason (`Searching 0:42  Offline`).
+pub fn strip_text(v: &View, now: i64) -> String {
+    status_with(v, now, false)
+}
+
+fn status_with(v: &View, now: i64, code: bool) -> String {
     let mmss = |s: i64| format!("{}:{:02}", s.max(0) / 60, s.max(0) % 60);
     let base = match (&v.acct, &v.queue) {
         (Acct::NotSetUp, _) => "Offline".to_string(),
         (Acct::SignedOut, _) => "Signed out".to_string(),
+        (Acct::SigningIn, _) if v.sign_in_until > 0 => format!("Signing in {}", mmss(v.sign_in_until - now)),
         (Acct::SigningIn, _) => "Signing in".to_string(),
         (_, Queue::Idle) => "Idle".to_string(),
         (_, Queue::Queued { joined_at }) => format!("Searching {}", mmss(now - joined_at)),
-        (_, Queue::Matched(m)) => format!("{} {} {}-{}", m.opponent, m.opponent_code, m.wins[0], m.wins[1]),
+        // paired, one side still in another game: the deadline counts down
+        (_, Queue::Waiting(w)) => format!("Matched {} {} {}", w.opponent, w.opponent_code, mmss(w.until - now)),
+        (_, Queue::Matched(m)) => match &m.event {
+            Some(e) => format!("{e} {} {} {}-{}", m.opponent, m.opponent_code, m.wins[0], m.wins[1]),
+            None => format!("{} {} {}-{}", m.opponent, m.opponent_code, m.wins[0], m.wins[1]),
+        },
         (_, Queue::Cooldown { until }) => format!("Cooldown {}", mmss(until - now)),
     };
     match v.error {
-        Some(e) => format!("{base}  {e}"),
+        Some(e) if code => format!("{base}  {}", e.code),
+        // the reason, unless the value says it already (`Cooldown 12:00`, `Offline`)
+        Some(e) if base.starts_with(e.reason) => base,
+        Some(e) => format!("{base}  {}", e.reason),
         None => base,
     }
 }
@@ -785,6 +1819,139 @@ pub fn status_text(v: &View, now: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The set statics are process-wide: the tests that use them run one at a time.
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    fn tmpdir(n: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("melee-spool-test-{n}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    fn job(set_id: i64, game_no: i64, end: &'static str) -> Job {
+        Job { set_id, slp: vec![0, 10, 255, b'\n', 7], opp_uid: "uid1".into(), opp_code: "ZEST#2".into(), end, game_no, tries: 0 }
+    }
+
+    #[test]
+    fn spool_write_reload_delete() {
+        let d = tmpdir("a");
+        spool::write(&d, &job(7, 1, "game")).unwrap();
+        spool::write(&d, &job(7, 2, "left")).unwrap();
+        let v = spool::load(&d);
+        assert_eq!(v.len(), 2);
+        assert_eq!((v[0].set_id, v[0].game_no, v[0].end, v[0].opp_code.as_str(), v[0].opp_uid.as_str()), (7, 1, "game", "ZEST#2", "uid1"));
+        assert_eq!(v[0].slp, vec![0, 10, 255, b'\n', 7]);
+        assert_eq!((v[1].game_no, v[1].end), (2, "left"));
+        // a success or a permanent refusal deletes the file (spool::remove, via spool_done)
+        spool::remove(&d, 7, 1);
+        let v = spool::load(&d);
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].game_no, 2);
+        // a damaged file is dropped
+        std::fs::write(d.join("job-9-1.slp"), b"junk").unwrap();
+        assert_eq!(spool::load(&d).len(), 1);
+        assert!(!d.join("job-9-1.slp").exists());
+        spool::remove(&d, 7, 2);
+        assert!(spool::load(&d).is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn spool_game_numbers_survive_restart() {
+        let d = tmpdir("b");
+        let mut c = Vec::new();
+        assert_eq!(spool::next_no(&d, &mut c, 5), 1);
+        assert_eq!(spool::next_no(&d, &mut c, 5), 2);
+        assert_eq!(spool::next_no(&d, &mut c, 6), 1);
+        let mut again = spool::load_counts(&d);
+        assert_eq!(spool::next_no(&d, &mut again, 5), 3);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Bug 3 (Dec 6): the set's score and end come from the site's answers, never a local count.
+    #[test]
+    fn the_site_decides_the_set() {
+        let _g = TEST_LOCK.lock().unwrap();
+        tally_start(9, [0, 0], 3);
+        IN_SET.store(9, Ordering::Relaxed);
+        assert!(!set_decided());
+        // our game 2 won locally changes nothing
+        record_game(0, 0);
+        record_game(0, 0);
+        assert_eq!(tally(), Some([0, 0]));
+        assert!(!set_decided());
+        // the site's upload answer: one game stored, set active
+        let j = Json::parse(r#"{"set_id":9,"state":"pending","set":{"state":"active","wins":[0,1]}}"#).unwrap();
+        site_says_from_upload(9, Some(&j));
+        assert_eq!(tally(), Some([0, 1]));
+        assert!(!set_decided());
+        // an answer for another set is ignored
+        site_says_from_upload(8, Some(&Json::parse(r#"{"set":{"state":"done","wins":[2,0]}}"#).unwrap()));
+        assert!(!set_decided());
+        // the site closes the set
+        let j = Json::parse(r#"{"set":{"state":"done","wins":[2,0]}}"#).unwrap();
+        site_says_from_upload(9, Some(&j));
+        assert!(set_decided());
+        assert_eq!(tally(), Some([2, 0]));
+        end_set();
+        assert!(!set_decided() && tally().is_none());
+    }
+
+    #[test]
+    fn signed_in_offers_sign_out_never_sign_in() {
+        assert_eq!(account_label(&Acct::SignedIn { name: String::new(), code: None }), "Sign out");
+        assert_eq!(account_label(&Acct::SignedIn { name: "Me".into(), code: Some("ME#1".into()) }), "Sign out");
+        assert_eq!(account_label(&Acct::SigningIn), "Sign out");
+        assert_eq!(account_label(&Acct::SignedOut), "Sign in");
+    }
+
+    #[test]
+    fn site_over_by_state_or_score() {
+        assert!(!site_over(Some("active"), [1, 1], 3) && site_over(Some("done"), [0, 0], 3) && site_over(Some("disputed"), [1, 0], 3));
+        assert!(!site_over(None, [1, 1], 3) && site_over(None, [2, 0], 3));
+    }
+
+    /// The matched strip is hidden once the player left the set, whatever the site still lists.
+    #[test]
+    fn strip_clears_when_the_set_ends() {
+        let _g = TEST_LOCK.lock().unwrap();
+        tally_start(12, [1, 0], 3);
+        IN_SET.store(12, Ordering::Relaxed);
+        assert!(!strip_hidden(12));
+        end_set();
+        assert!(strip_hidden(12) && !strip_hidden(13) && !strip_hidden(0));
+        let mut v = View { acct: Acct::SignedIn { name: "Me".into(), code: None }, ..View::default() };
+        v.queue = Queue::Matched(Matched { set_id: 12, opponent: "P".into(), opponent_code: "PEAC#463".into(), best_of: 3, wins: [1, 0], ruleset: None, event: None, rejoin: None });
+        assert_eq!(ticker_for(Fight::None, &v, None, "text".into()), None);
+        // another set's strip shows
+        if let Queue::Matched(m) = &mut v.queue {
+            m.set_id = 13;
+        }
+        assert_eq!(ticker_for(Fight::None, &v, None, "text".into()), Some("text".into()));
+        LEFT_SET.store(0, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn uploads_hold_only_for_a_fight() {
+        assert!(!upload_due(true, true));
+        assert!(upload_due(false, true));
+        assert!(!upload_due(false, false));
+        assert!(match_ended(true, false));
+        assert!(!match_ended(false, true) && !match_ended(false, false) && !match_ended(true, true));
+    }
+
+    #[cfg(not(feature = "real-net"))]
+    #[test]
+    fn test_view_spec() {
+        let v = test_view("acct=in:Maple:MAPL#1;queue=matched:Zest:ZEST#2:1-0;err=Q03;connect=1", 1000).unwrap();
+        assert_eq!(v.acct, Acct::SignedIn { name: "Maple".into(), code: Some("MAPL#1".into()) });
+        assert_eq!(v.error, Some(Q03));
+        assert_eq!(v.connect.as_ref().unwrap().code, "ZEST#2");
+        assert_eq!(v.connect.unwrap().stages.len(), 6);
+        let v = test_view("acct=in:Maple;queue=searching:42", 1000).unwrap();
+        assert_eq!(status_text(&v, 1000), "Searching 0:42");
+        assert!(test_view("queue=bogus", 0).is_none() && test_view("err=Nope", 0).is_none());
+    }
 
     #[test]
     fn queue_answers() {
@@ -803,12 +1970,121 @@ mod tests {
     #[test]
     fn codes_and_status() {
         assert!(code_ok("ZEST#2") && code_ok("AB#1234") && !code_ok("ZEST2") && !code_ok("ABCDE#1") && !code_ok("AB#") && !code_ok("A B#1"));
-        let mut v = View { acct: Acct::SignedIn { name: "Maple".into(), code: None }, queue: Queue::Queued { joined_at: 100 }, error: None, connect: None };
+        let mut v = View { acct: Acct::SignedIn { name: "Maple".into(), code: None }, queue: Queue::Queued { joined_at: 100 }, ..View::default() };
         assert_eq!(status_text(&v, 142), "Searching 0:42");
-        v.queue = Queue::Matched(Matched { set_id: 1, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [1, 0], ruleset: None });
+        v.queue = Queue::Matched(Matched { set_id: 1, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [1, 0], ruleset: None, event: None, rejoin: None });
         assert_eq!(status_text(&v, 0), "Zest ZEST#2 1-0");
-        v.error = Some("Offline");
-        assert_eq!(status_text(&v, 0), "Zest ZEST#2 1-0  Offline");
-        assert_eq!(refusal_label(Some("not_member")), "Members only");
+        v.error = Some(N01);
+        // the F1 Status carries the code, the strip the reason (owner Dec 6)
+        assert_eq!(status_text(&v, 0), "Zest ZEST#2 1-0  N01");
+        assert_eq!(strip_text(&v, 0), "Zest ZEST#2 1-0  Offline");
+        // a reason the value already says is not repeated
+        v.queue = Queue::Cooldown { until: 720 };
+        v.error = Some(Q02);
+        assert_eq!((status_text(&v, 0).as_str(), strip_text(&v, 0).as_str()), ("Cooldown 12:00  Q02", "Cooldown 12:00"));
+        // signing in counts down
+        let s = View { acct: Acct::SigningIn, sign_in_until: 180, ..View::default() };
+        assert_eq!(status_text(&s, 1), "Signing in 2:59");
+        assert_eq!(refusal_fault(Some("not_member"), 403), A08);
+    }
+
+    /// A ready bracket set as the site sends it (`ladder/bracket.rs`): matched, with the event and the event's ruleset.
+    #[test]
+    fn bracket_set_status() {
+        let j = Json::parse(r#"{"state":"matched","set_id":41,"opponent":"Zest","opponent_code":"ZEST#2","best_of":5,"wins":[2,1],"opponent_main":null,"ruleset":{"best_of":5,"stocks":4,"timer_secs":480,"legal_stages":[2,31,32]},"event":{"id":9,"name":"Weekly 12","set":3,"direct":true}}"#).unwrap();
+        let Some(Queue::Matched(m)) = parse_queue(&j) else { panic!() };
+        assert_eq!((m.set_id, m.best_of, m.wins, m.event.as_deref()), (41, 5, [2, 1], Some("Weekly 12")));
+        let r = m.ruleset.clone().unwrap();
+        assert!(r.direct_can_play());
+        assert_eq!(r.legal_stages, vec![2, 31, 32]);
+        // a ladder set has no event
+        let l = Json::parse(r#"{"state":"matched","set_id":7,"opponent":"Zest","opponent_code":"ZEST#2","wins":[0,0]}"#).unwrap();
+        let Some(Queue::Matched(l)) = parse_queue(&l) else { panic!() };
+        assert_eq!(l.event, None);
+        // an event Slippi Direct cannot play: shown, not connectable (the `Ruleset` path in Worker::apply)
+        let j3 = Json::parse(r#"{"state":"matched","set_id":42,"opponent":"Zest","opponent_code":"ZEST#2","wins":[0,0],"ruleset":{"best_of":3,"stocks":3,"timer_secs":480,"legal_stages":[31]},"event":{"id":9,"name":"Weekly 12","set":4,"direct":false}}"#).unwrap();
+        let Some(Queue::Matched(m3)) = parse_queue(&j3) else { panic!() };
+        assert!(!m3.ruleset.unwrap().direct_can_play());
+        // the queue refusal while a bracket set is in play reads as `In set`
+        assert_eq!(refusal_fault(Some("in_bracket"), 409), Q01);
+    }
+
+    /// The LADDER panel for a bracket set: `Connect`, the event name first, the score; idle and signed in still polls.
+    #[test]
+    fn bracket_set_panel() {
+        let m = Matched { set_id: 41, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [1, 0], ruleset: None, event: Some("Weekly 12".into()), rejoin: None };
+        let v = View { acct: Acct::SignedIn { name: "Maple".into(), code: Some("MAPL#1".into()) }, queue: Queue::Matched(m), ..View::default() };
+        assert_eq!(status_text(&v, 0), "Weekly 12 Zest ZEST#2 1-0");
+        assert_eq!(poll_every(false, true, &Queue::Idle), POLL_IDLE);
+        assert_eq!(poll_every(false, true, &v.queue), POLL_MATCHED);
+        assert_eq!(poll_every(false, false, &Queue::Idle), IDLE_WAKE);
+        assert_eq!(poll_every(true, true, &v.queue), IDLE_WAKE);
+    }
+
+    /// The error table's faults: unique codes, short reasons (Slippi's 30-letter wrap), the sounds as proposed.
+    #[test]
+    fn fault_table() {
+        let mut codes: Vec<&str> = FAULTS.iter().map(|f| f.code).collect();
+        codes.sort();
+        codes.dedup();
+        assert_eq!(codes.len(), FAULTS.len());
+        assert!(FAULTS.iter().all(|f| f.reason.len() <= 32 && f.code.len() == 3));
+        assert_eq!((A01.sfx, G05.sfx, Q04.sfx, U01.sfx, A08.sfx), (0, 0, 0, -1, 3));
+        assert_eq!(sign_in_fault("sign-in cancelled"), A01);
+        assert_eq!(sign_in_fault("sign-in refused (access_denied)"), A02);
+        assert_eq!(sign_in_fault("the browser did not come back in time"), A03);
+        assert_eq!(sign_in_fault("could not open the browser (NotFound)"), A04);
+        assert_eq!(sign_in_fault("no loopback port for the sign-in (AddrInUse)"), A05);
+        assert_eq!(sign_in_fault("issuer: HTTP 400"), A06);
+        assert_eq!(sign_in_fault("connect: timed out"), N01);
+        assert_eq!(refusal_fault(None, 502), N02);
+        assert_eq!(refusal_fault(None, 400), N03);
+        assert_eq!(refusal_fault(Some("code_in_use"), 409), A10);
+        assert_eq!(refusal_fault(Some("no_code"), 409), A09);
+        assert_eq!(refusal_fault(Some("cooldown"), 409), Q02);
+        assert_eq!((drop_fault(DROP_OPPONENT), drop_fault(DROP_OURS), drop_fault(DROP_DESYNC), drop_fault(0)), (Some(G01), Some(G03), Some(G02), None));
+    }
+
+    /// The set-over screen's word from the site's set page, read from either side.
+    #[test]
+    fn set_verdicts() {
+        let j = Json::parse(r#"{"id":7,"a":{"account_id":11},"b":{"account_id":22},"state":"done","wins":[2,1],"winner":11,"reason":"played"}"#).unwrap();
+        assert_eq!(parse_verdict(7, &j, 11), Some(Verdict { set_id: 7, word: "Counted", wins: [2, 1], won: Some(true), forfeit: false }));
+        assert_eq!(parse_verdict(7, &j, 22), Some(Verdict { set_id: 7, word: "Counted", wins: [1, 2], won: Some(false), forfeit: false }));
+        let f = Json::parse(r#"{"a":{"account_id":11},"b":{"account_id":22},"state":"done","wins":[0,1],"winner":22,"reason":"forfeit: left the set"}"#).unwrap();
+        assert!(parse_verdict(7, &f, 11).unwrap().forfeit);
+        let p = Json::parse(r#"{"a":{"account_id":11},"b":{"account_id":22},"state":"active","wins":[1,1],"winner":null}"#).unwrap();
+        assert_eq!(parse_verdict(7, &p, 22).map(|v| (v.word, v.won)), Some(("Pending", None)));
+        assert_eq!((verdict_word("disputed"), verdict_word("void")), ("Under review", "Not counted"));
+        // the site's between-games wait on the matched answer
+        let m = Json::parse(r#"{"state":"matched","set_id":7,"opponent":"Zest","opponent_code":"ZEST#2","wins":[1,0],"rejoin":{"until":1120,"side":"opponent"}}"#).unwrap();
+        let Some(Queue::Matched(m)) = parse_queue(&m) else { panic!() };
+        assert_eq!(m.rejoin, Some(Rejoin { until: 1120, me: false }));
+    }
+
+    /// The test hook's gate: the browser while signed out, the answer after its delay; B cancels with A01.
+    #[cfg(not(feature = "real-net"))]
+    #[test]
+    fn test_gate_hook() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut v = test_view("acct=signed_out;gate=A08:0", 1000).unwrap();
+        test_cmd(&mut v, Cmd::Gate);
+        assert_eq!(v.acct, Acct::SigningIn);
+        assert!(v.sign_in_until > 0);
+        test_view_now(&mut v);
+        assert_eq!((v.gate_seq, v.gate_out, v.acct.clone()), (1, GateOut::Fault(A08), Acct::SignedOut));
+        let mut v = test_view("acct=signed_out", 1000).unwrap();
+        test_cmd(&mut v, Cmd::Gate);
+        test_cmd(&mut v, Cmd::CancelSignIn);
+        assert_eq!((v.gate_out, v.error), (GateOut::Fault(A01), Some(A01)));
+    }
+
+    /// The last game added to the site's score (for showing the results and waiting, never for leaving the set).
+    #[test]
+    fn projection() {
+        assert_eq!(project([1, 0], 0, 0), [2, 0]);
+        assert_eq!(project([1, 0], 1, 0), [1, 1]);
+        assert_eq!(project([1, 1], -1, 0), [1, 1]);
+        assert!(decided(project([1, 0], 0, 0), 3) && !decided(project([1, 0], 1, 0), 3));
     }
 }

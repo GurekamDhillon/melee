@@ -97,6 +97,29 @@ struct Channel {
     frag_meta: BTreeMap<u16, (u16, u32, u32, u32, u32)>,
     /// The fragmented packet being put together, in order: (start sequence, bytes, fragments seen).
     assembling: Option<(u16, Vec<u8>, u32)>,
+    /// The payload bytes in `pending`.
+    pending_bytes: usize,
+}
+
+/// The most out-of-order reliable payload bytes held for one peer, all channels together (security audit L7: a peer
+/// could make us keep about 28k payloads per channel). A peer that passes it is disconnected. ENet's send window keeps
+/// an honest peer's unacknowledged data far below it.
+const MAX_PENDING_BYTES: usize = 4 << 20;
+
+impl Channel {
+    /// Keep `payload` at `seq` until it is next in order. False, keeping nothing, when it would take the peer's held
+    /// bytes (`held`, across its channels) past [`MAX_PENDING_BYTES`].
+    fn hold(&mut self, seq: u16, payload: &[u8], held: usize) -> bool {
+        let old = self.pending.get(&seq).map_or(0, Vec::len);
+        if held - old + payload.len() > MAX_PENDING_BYTES {
+            return false;
+        }
+        if let Some(o) = self.pending.insert(seq, payload.to_vec()) {
+            self.pending_bytes -= o.len();
+        }
+        self.pending_bytes += payload.len();
+        true
+    }
 }
 
 /// Largest packet a fragmented send may make (ENet's own default host limit is 32 MB; nothing here comes close).
@@ -869,12 +892,16 @@ impl Host {
                 if !live || channel as usize >= p.channels.len() {
                     return false;
                 }
+                let held: usize = p.channels.iter().map(|c| c.pending_bytes).sum();
                 let ch = &mut p.channels[channel as usize];
                 let ahead = seq.wrapping_sub(ch.in_reliable) as i16;
                 if ahead <= 0 || ahead as u32 >= 0x1000 * 7 {
                     return true; // already delivered (the ack is resent) or outside the window
                 }
-                ch.pending.insert(seq, payload.to_vec());
+                if !ch.hold(seq, payload, held) {
+                    Self::drop_flooding(&mut self.events, p, i);
+                    return true;
+                }
                 Self::deliver_in_order(&mut self.events, ch, i, channel);
                 true
             }
@@ -882,6 +909,7 @@ impl Host {
                 if !live || channel as usize >= p.channels.len() {
                     return false;
                 }
+                let held: usize = p.channels.iter().map(|c| c.pending_bytes).sum();
                 let ch = &mut p.channels[channel as usize];
                 let ahead = seq.wrapping_sub(ch.in_reliable) as i16;
                 if ahead <= 0 || ahead as u32 >= 0x1000 * 7 {
@@ -892,7 +920,10 @@ impl Host {
                 if count == 0 || num >= count || total as usize > MAX_PACKET || off as usize + payload.len() > total as usize {
                     return true; // malformed: dropped (acked, so the sender moves on)
                 }
-                ch.pending.insert(seq, payload.to_vec());
+                if !ch.hold(seq, payload, held) {
+                    Self::drop_flooding(&mut self.events, p, i);
+                    return true;
+                }
                 ch.frag_meta.insert(seq, meta);
                 Self::deliver_in_order(&mut self.events, ch, i, channel);
                 true
@@ -934,10 +965,26 @@ impl Host {
 
     /// Reliable commands in sequence order: whole packets are delivered, fragments are put together and delivered
     /// once their last one is in.
+    /// A peer that passed [`MAX_PENDING_BYTES`]: disconnected at once (as a DISCONNECT without ack would), its held
+    /// payloads freed.
+    fn drop_flooding(events: &mut VecDeque<Event>, p: &mut Peer, i: usize) {
+        eprintln!("enet: peer {i} held more than {} MB out of order; disconnected", MAX_PENDING_BYTES >> 20);
+        for c in p.channels.iter_mut() {
+            c.pending.clear();
+            c.frag_meta.clear();
+            c.pending_bytes = 0;
+        }
+        p.sent.clear();
+        p.out_reliable.clear();
+        p.state = PeerState::Zombie;
+        events.push_back(Event::Disconnect { peer: i, data: 0 });
+    }
+
     fn deliver_in_order(events: &mut VecDeque<Event>, ch: &mut Channel, i: usize, channel: u8) {
         loop {
             let next = ch.in_reliable.wrapping_add(1);
             let Some(d) = ch.pending.remove(&next) else { break };
+            ch.pending_bytes -= d.len();
             ch.in_reliable = next;
             match ch.frag_meta.remove(&next) {
                 None => {
@@ -1127,6 +1174,7 @@ impl Host {
                     let k = r.u16()?;
                     c.pending.insert(k, r.bytes()?);
                 }
+                c.pending_bytes = c.pending.values().map(Vec::len).sum();
                 p.channels.push(c);
             }
             p.peer_reliable_seq = r.u16()?;
@@ -1177,7 +1225,24 @@ pub fn ack_rtt_ms(rx: u32, echo16: u32) -> Option<u32> {
 
 #[cfg(test)]
 mod ack_rtt_tests {
-    use super::ack_rtt_ms;
+    use super::*;
+    /// Out-of-order payloads are counted as they are held and delivered; past the cap nothing is kept (audit L7).
+    #[test]
+    fn pending_bytes_are_capped() {
+        let mut c = Channel::default();
+        assert!(c.hold(5, &[0; 1000], 0));
+        assert!(c.hold(5, &[0; 400], c.pending_bytes)); // a resent sequence replaces, not adds
+        assert_eq!(c.pending_bytes, 400);
+        assert!(c.hold(6, &[0; 600], c.pending_bytes));
+        assert_eq!(c.pending_bytes, 1000);
+        assert!(!c.hold(7, &[0; 10], MAX_PENDING_BYTES - 5));
+        assert!(!c.pending.contains_key(&7));
+        c.in_reliable = 4;
+        let mut ev = VecDeque::new();
+        Host::deliver_in_order(&mut ev, &mut c, 0, 0);
+        assert_eq!((ev.len(), c.pending_bytes, c.in_reliable), (2, 0, 6));
+    }
+
     #[test]
     fn widen_and_hold() {
         // sent at 70000 (echo 70000 & 0xFFFF), the peer held it 15 ms and moved the echo to 70015; landed at 70019

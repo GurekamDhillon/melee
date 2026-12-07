@@ -746,14 +746,114 @@ pub fn is_slpz(d: &[u8]) -> bool {
     w(0) == 0 && 24 <= w(4) && w(4) <= w(8) && w(8) <= w(12) && w(12) <= w(16) && w(16) <= d.len()
 }
 
+/// The largest event stream an `.slpz` may declare (the replay cap, `links::MAX_REPLAY_BYTES`): zstd's output buffer is
+/// sized by this header field, so it is checked before anything is allocated.
+pub const SLPZ_MAX_EVENTS: usize = 64 << 20;
+
 /// Replay file bytes as `.slp` bytes: an `.slpz` is decompressed, anything else is returned unchanged. Every reader
 /// of a replay file goes through this (or `read_replay`), so `.slpz` works wherever `.slp` does.
+///
+/// The slpz crate's own `decompress` indexes the event table and the decompressed stream with values from the file
+/// (a 1-byte event table, a table size of 0, or a stream shorter than its event count abort the game), and reserves 32
+/// times the file size. So the file is checked here first ([`slpz_header_ok`]) and the stream is rebuilt by
+/// [`slpz_unorder`], which checks every count and offset; the output is byte-identical to the crate's for a valid file.
 pub fn to_slp(d: Vec<u8>) -> Result<Vec<u8>, String> {
     if !is_slpz(&d) {
         return Ok(d);
     }
-    let mut dc = slpz::Decompressor::new().ok_or("slpz: no decompressor")?;
-    slpz::decompress(&mut dc, &d).map_err(|e| format!("slpz: {e:?}"))
+    let (sizes_at, start_at, meta_at, events_at, events_len) = slpz_header_ok(&d)?;
+    let events = zstd::bulk::Decompressor::new()
+        .and_then(|mut z| z.decompress(&d[events_at..], events_len))
+        .map_err(|e| format!("slpz: decompression failed ({e})"))?;
+    let sizes = slpz_event_sizes(&d[sizes_at..start_at]).ok_or("slpz: bad event table")?;
+    // the .slp: raw header, its length (filled in below), event table, Game Start, the events, then the metadata
+    let mut slp = Vec::with_capacity(15 + (meta_at - sizes_at) + events.len() + (events_at - meta_at));
+    slp.extend_from_slice(b"{U\x03raw[$U#l");
+    slp.extend_from_slice(&[0u8; 4]);
+    slp.extend_from_slice(&d[sizes_at..meta_at]);
+    slpz_unorder(&events, &sizes, &mut slp)?;
+    let raw_len = u32::try_from(slp.len() - 15).map_err(|_| "slpz: too large")?;
+    slp[11..15].copy_from_slice(&raw_len.to_be_bytes());
+    slp.extend_from_slice(&d[meta_at..events_at]);
+    Ok(slp)
+}
+
+/// The section offsets of an `.slpz` that [`is_slpz`] accepted, checked for the decoder: (event table, Game Start,
+/// metadata, compressed events, declared event-stream size). The event table must hold its own size byte and whole
+/// (command, u16 size) triples, and the declared stream must be within [`SLPZ_MAX_EVENTS`].
+pub fn slpz_header_ok(d: &[u8]) -> Result<(usize, usize, usize, usize, usize), String> {
+    if !is_slpz(d) {
+        return Err("slpz: bad header".into());
+    }
+    let w = |i: usize| u32::from_be_bytes([d[i], d[i + 1], d[i + 2], d[i + 3]]) as usize;
+    let (a, b, m, e, n) = (w(4), w(8), w(12), w(16), w(20));
+    if b - a < 2 {
+        return Err("slpz: event table too short".into());
+    }
+    let info = d[a + 1] as usize;
+    // the size byte counts itself; the triples run to table offset `info` inclusive
+    if info < 1 || (info - 1) % 3 != 0 || info >= b - a {
+        return Err("slpz: bad event table size".into());
+    }
+    if n > SLPZ_MAX_EVENTS {
+        return Err(format!("slpz: declares {} MB of events (the cap is {} MB)", n >> 20, SLPZ_MAX_EVENTS >> 20));
+    }
+    Ok((a, b, m, e, n))
+}
+
+/// Payload size per command byte from an `.slpz` event table (`0x35`, size, then triples); None when it is malformed.
+fn slpz_event_sizes(t: &[u8]) -> Option<[u16; 256]> {
+    let info = *t.get(1)? as usize;
+    if info < 1 || (info - 1) % 3 != 0 {
+        return None;
+    }
+    let mut sizes = [0u16; 256];
+    for c in t.get(2..1 + info)?.chunks_exact(3) {
+        sizes[c[0] as usize] = u16::from_be_bytes([c[1], c[2]]);
+    }
+    Some(sizes)
+}
+
+/// Appends the `.slp` event stream rebuilt from an `.slpz`'s decompressed events: a u32 event count, the command
+/// bytes in order, then each command's payloads stored column by column. Every count, size and offset is checked:
+/// a stream that does not add up is an error, never an out-of-bounds index.
+fn slpz_unorder(b: &[u8], sizes: &[u16; 256], out: &mut Vec<u8>) -> Result<(), String> {
+    let bad = || "slpz: bad event stream".to_string();
+    let total = u32::from_be_bytes(b.get(0..4).ok_or_else(bad)?.try_into().unwrap()) as usize;
+    let order = b.get(4..4usize.checked_add(total).ok_or_else(bad)?).ok_or_else(bad)?;
+    let cols = &b[4 + total..];
+    let mut counts = [0u64; 256];
+    for &c in order {
+        counts[c as usize] += 1;
+    }
+    // where each command's columns start; their sum must be exactly the column data
+    let mut starts = [0u64; 256];
+    let mut sum = 0u64;
+    for i in 0..256 {
+        starts[i] = sum;
+        sum += sizes[i] as u64 * counts[i];
+    }
+    if sum != cols.len() as u64 {
+        return Err(bad());
+    }
+    let at = out.len();
+    out.try_reserve(total + cols.len()).map_err(|_| bad())?;
+    out.resize(at + total + cols.len(), 0);
+    let data = &mut out[at..];
+    let mut done = [0u64; 256];
+    let mut o = 0usize;
+    for &c in order {
+        let e = c as usize;
+        let (size, stride, base) = (sizes[e] as usize, counts[e] as usize, (starts[e] + done[e]) as usize);
+        data[o] = c;
+        for j in 0..size {
+            // base + j*stride < starts[e] + size*count <= cols.len(), as checked above
+            data[o + 1 + j] = cols[base + j * stride];
+        }
+        done[e] += 1;
+        o += 1 + size;
+    }
+    Ok(())
 }
 
 /// Reads a replay file (`.slp` or `.slpz`, by content) as `.slp` bytes. An online replay this engine wrote before the
@@ -952,6 +1052,54 @@ mod slpz_tests {
         assert!(is_slpz(&z));
         assert_eq!(to_slp(z).expect("decompress"), slp);
         assert_eq!(to_slp(slp.clone()).unwrap(), slp);
+    }
+
+    /// The same bytes the slpz crate's own decoder gives, for a valid file (ours replaces it for the checks).
+    #[test]
+    fn slpz_matches_crate_decoder() {
+        let z = compress_slp(&tiny()).unwrap();
+        let mut dc = slpz::Decompressor::new().unwrap();
+        assert_eq!(to_slp(z.clone()).unwrap(), slpz::decompress(&mut dc, &z).unwrap());
+    }
+
+    /// An .slpz header with the given section offsets and declared event size, then `body` from byte 24.
+    fn crafted(offs: [u32; 5], body: &[u8]) -> Vec<u8> {
+        let mut d = 0u32.to_be_bytes().to_vec();
+        for o in offs {
+            d.extend_from_slice(&o.to_be_bytes());
+        }
+        d.extend_from_slice(body);
+        d
+    }
+
+    /// Crafted .slpz files the crate's decoder aborts on (security audit M1) are errors here, not panics.
+    #[test]
+    fn crafted_slpz_is_an_error() {
+        // a 1-byte event table (is_slpz accepts w(4)+1 == w(8))
+        let d = crafted([24, 25, 25, 25, 0], &[0x35]);
+        assert!(is_slpz(&d) && to_slp(d).is_err());
+        // a table size of 0 (the crate computes (0 - 1) / 3)
+        let d = crafted([24, 26, 26, 26, 0], &[0x35, 0]);
+        assert!(to_slp(d).is_err());
+        // a table size that runs past the table
+        let d = crafted([24, 27, 27, 27, 0], &[0x35, 4, 0x36]);
+        assert!(to_slp(d).is_err());
+        // a declared event stream of 4 GiB
+        let d = crafted([24, 26, 26, 26, u32::MAX], &[0x35, 1]);
+        assert!(to_slp(d).unwrap_err().contains("cap"));
+        // a stream that is not zstd
+        let d = crafted([24, 26, 26, 26, 16], &[0x35, 1, 1, 2, 3, 4]);
+        assert!(to_slp(d).is_err());
+        // valid zstd whose stream is shorter than its count, or whose event count runs past it
+        let table = [0x35u8, 4, 0x36, 0, 4];
+        for stream in [vec![0u8, 1], vec![0, 0, 0, 9, 0x36], vec![0, 0, 0, 1, 0x36, 1, 2], vec![0xff, 0xff, 0xff, 0xff]] {
+            let z = zstd::bulk::compress(&stream, 3).unwrap();
+            let mut body = table.to_vec();
+            body.extend_from_slice(&z);
+            let e = (24 + table.len()) as u32;
+            let d = crafted([24, e, e, e, stream.len() as u32], &body);
+            assert!(to_slp(d).is_err(), "{stream:?}");
+        }
     }
 
     #[test]

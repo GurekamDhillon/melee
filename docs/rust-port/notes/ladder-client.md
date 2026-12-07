@@ -60,6 +60,77 @@ Rejected:
 Rejected: a new Slippi online row (needs Slippi's menu files edited); a separate ladder scene (a lot of menu code for
 three rows); polling from the menu code (would block a frame).
 
+## 2b. The ladder is Slippi's Ranked row (Dec 6, supersedes the Queue row above)
+
+The owner moved the queue into Slippi's own Online menu. The F1 LADDER page keeps account things only: `Sign in` /
+`Sign out` and a `Status` row (no Queue row any more).
+
+- **The row.** Slippi's Ranked row is our ladder (`melee_modes/src/tu/slippi_online.rs`). Its label in Slippi's
+  MnMaAll art is redrawn in memory at menu build (`ranked_label`, painter in `melee/src/ladder_label.rs`): `Ladder`
+  rasterized at run time from our bundled Inter Bold, sized and centred from the loaded strip's own text box and
+  outline width, written back into the IA4 texture. The file on disk is untouched and no art is committed. Builds
+  without the ladder keep the greyed, locked Ranked row. Nothing calls Slippi's ranked matchmaking: `take_pick`
+  refuses Ranked, and picking it goes to `ladder_ranked.rs` only.
+- **Picking it.** Signed out: the browser sign-in, then the queue (`Cmd::SignInJoin`). Signed in: the ladder's select
+  (Slippi's CSS in Ranked mode, our panel text). Start with a fighter chosen joins the queue, Z leaves. A ready bracket
+  set (or any pending pairing) opens the select straight away.
+- **Search and found.** The CSS panel shows `Searching for opponent 0:42` (Slippi's wording), then on a pairing
+  menu sound 1, `Found:` with the opponent's name and code in the nametag line, `Connecting to <name>`, and after
+  1.5 s the existing auto-connect over Slippi Direct with the set's legal stages.
+- **The set.** The local tally (`record_game`, seeded from the site's score) shows the score next to the header
+  (`1-0`) on the Direct select between games; when a side has a majority the set ends (`set_goes_on` false): results,
+  then the online menu on the Ladder row.
+- **Queued while playing.** The queue keeps going in Unranked and Direct; the client polls with `busy=1` while
+  linked or in an online fight, and never reads the network during an online fight. The site's ready check (site
+  commit 959084e): a new pairing is `pending` with a 3 minute deadline (`[ladder] ready_secs`, default 180); both
+  players see `waiting` with `seen` flags; a status poll without `busy` marks the player seen; at the deadline the set
+  is deleted and both are re-queued at their old place (the unseen one flagged `away` so the pair is not remade at
+  once). The client shows `Waiting on <name> 2:42` on the ladder select and `Matched <name> <code> 2:42` on the strip;
+  a dropped pairing shows `Opponent left` and searches again.
+- **Practice.** In an offline fight (training, CPU) a pairing shows `Matched <name> <code> 0:09` on the strip; the
+  fight is left at the next lost stock or after 10 s, for the main menu (the overlay's own route), then the ladder
+  select opens with the found moment.
+- **Test hook** (non-real-net only): `MELEE_LADDER_TEST_VIEW` adds `queue=waiting:<name>:<code>:<secs>:me|opp` and
+  `after=<secs>:<queue spec>`; `MELEE_LADDER_TEST_SCORE=1-0` seeds the tally.
+
+## 2c. The ladder flow (ladder-flow-proposal, owner Dec 6 night; supersedes "Picking it" and "The set" above)
+
+- **The gate** (`slippi_online.rs` `gate_*`, host `ladder_ranked.rs` `gate_step`). The Ladder row hides the online
+  menu's rows and draws a panel in their place (`Ladder`, then `Sign in on your browser` `2:59` `B Cancel`, or
+  `Checking account`, then `Signed in as <name>`). `Cmd::Gate` on the ladder thread: signed out, the browser sign-in
+  (3:00, `SIGN_IN_WITHIN`), then the account check (`/me`; a missing code is linked from the Slippi login; cooldown,
+  a ruleset Direct cannot play, membership); signed in, the check only (10 s cap in the game, N01). Ok: menu sound 1,
+  `Signed in as`, the select. A set ready: straight into the found moment. A fault: the online menu rebuilt on the
+  Ladder row with Melee's error sound and the fault's reason in the row's description bar (`mnmain.rs` `line_sis`).
+  B: A01 and the browser wait ends (`Cmd::CancelSignIn`); A again on F1 Sign in while signing in does the same.
+- **Faults** (`ladder_client.rs` `faults!`, A01-T01 as proposed): the code goes to the F1 Status (`Idle  A08`) and the
+  log, the reason to the screens and the strip. A refusal of Start on the select shows Slippi's error panel with the
+  reason; Z clears it.
+- **One select for the set.** The select does not queue on entry: Start queues, B leaves the search, Z leaves. The
+  header is `Ladder` (or the event's name) through the set; the Direct select's code line is hidden, `Searching for`
+  reads `Connecting to <name>`. A ladder set's games are each on a random legal stage, picked by the side that would
+  pick the stage at lock-in (`Press START to lock in`); a bracket set keeps its stage select. The set's connect gives
+  up after 60 s (C01).
+- **Leaving a set.** B never leaves a set's select (Melee's error sound). Hold Z (2 s) asks `Forfeit set?` with
+  `A Forfeit  B Back`; A forfeits (`POST /ladder/api/sets/{id}/forfeit`, G05) and shows the set-over screen.
+- **A drop between games** (`play_net` `note_drop`, `ladder_set_over`): the set's select comes back with the reason
+  (`Opponent left`, `Connection lost`, `Desync, replaying game`) and `Reconnecting to <name> 1:59`, dialling the same
+  code again until linked (`POST .../back` ends the site's wait) or 2:00 (the site's `rejoin.until` when it has one)
+  pass: then the set is forfeited (G04, the site's `forfeit: did not come back` by the side that dropped). Two drops
+  still forfeit at once (site).
+- **The set-over screen** (S15, on the ladder's select panel rather than over the results background): `Won 2-1` /
+  `Lost 1-2`, the site's word (`Counted`, `Pending`, `Under review`, `Not counted`; `GET /ladder/api/sets/{id}` after
+  the queued uploads), a note (`Set forfeited`, `You left the set`, `Result saved, sending later`, `Result
+  refused`). A or 4 s after the site's word (10 s at most): the online menu on the Ladder row.
+- **The last game** (coordinator follow-up, Dec 7): when the site's score plus the game just played decides the set
+  (`projected_over`), the link is not kept: the game's results are shown, then the set-over screen waits for the site's
+  word (`Pending`, asked again every 2 s, at most 15 s). Still pending then: back to the set's select, dialling the same
+  code (`Result pending`, G07), as the site still holds the set; not back together in 2:00: the online menu (no
+  forfeit claimed). The projection only chooses results-and-wait; leaving the set is always the site's word.
+- **Test hook** additions (non-real-net): `MELEE_LADDER_TEST_OVER=1` (the set-over screen at the set's connect), `gate=ok|set|<code>[:<secs>]`, `joinerr=<code>`,
+  `verdict=<state>:<me>-<opp>:<1|0>[:forfeit]`, `err=<code>`; `MELEE_LADDER_TEST_REJOIN=1` starts the between-games
+  wait at the set's connect; `MELEE_GATE_PLACE=x,y,font,step` moves the gate's text.
+
 ## 3. Games reach the site
 
 **Slippi's own path does not work for an automatic client.** A broadcast is a WebSocket to Slippi's broadcast server
@@ -112,13 +183,27 @@ stream: their set goes void as a no-show.
 What still works with no client upload: a player who keeps the Slippi Launcher broadcasting to the ladder's
 Spectator ID is ingested as before, and our game serves Slippi Dolphin's spectator feed on 51441.
 
+## 3b. Bracket sets (site `ladder/bracket.rs`)
+
+- A signed-in player's ready bracket set comes back from `GET /ladder/api/queue` as `matched`, with
+  `event {id, name, set, direct}` and the event's ruleset. The client treats it as a ladder pairing: the same
+  auto-connect (Slippi Direct with the opponent's code, the stage pick limited to the event's legal stages), the
+  same signed uploads to the set id the site gave, the same spool. An event Slippi Direct cannot play (not
+  4 stocks / 8:00) shows `Ruleset` and does not connect.
+- The status line leads with the event's name: `Weekly 12 Zest ZEST#2 1-0`. The queue row is `Connect`.
+- The site refuses the ladder queue while a bracket set is in play (`in_set`, or `in_bracket` when a code is
+  missing); both read `In set`.
+- Signed in and idle, the thread polls every 20 s so a bracket set that becomes ready shows without a Queue press.
+- Check-in stays on the website.
+
 ## 4. Never on the fight thread
 
-- One background thread (`ladder_client`) owns all network: sign-in, refresh, status polls (every 3 s while queued
-  or matched, none while idle or signed out), join and leave. The game thread only sends it commands over a channel
+- One background thread (`ladder_client`) owns all network: sign-in, refresh, status polls (every 3 s while queued,
+  5 s while matched, 20 s while signed in and idle, none while signed out), join and leave. The game thread only sends it commands over a channel
+
   and reads a snapshot with `try_lock` (a busy lock skips the frame's update, it never waits).
 - During a match the thread does nothing but keep its last state (no polls), so nothing competes with the fight.
-- The browser is opened by a spawned process; the loopback listener runs on the worker thread with a 5 minute limit.
+- The browser is opened by a spawned process; the loopback listener runs on the worker thread with a 3 minute limit.
 
 ## On-screen strings (for owner approval)
 
@@ -126,6 +211,13 @@ Approved (Dec 6): labels `LADDER` (page), `Sign in`, `Sign out`, `Queue`, `Leave
 values `Signed out`, `Signing in`, `Idle`, `Searching`, `Matched`, `Cooldown`, `Ruleset`, `Offline`, `Error`, the
 opponent's name and code, numbers (`0:42`, `1-0`).
 
+New with 2b, waiting for approval: the row label `Ladder` (mixed case like the other rows; `LADDER` was approved),
+`Waiting on <name>`, `Found:`, `Opponent left`, the strip's `Matched <name> <code> m:ss`, the site queue page's
+`Waiting`. Reused from Slippi: `Ranked Mode`, `Searching for opponent`, `Connecting to`, `Press Z to cancel`.
+
 Waiting for approval: the queue row's `Connect` (matched), the refusal values `Members only`, `No code`, `In set`,
 `Code in use`; the sign-in browser page's `Signed in` / `Sign-in failed`; the site's set page `Confirm`, `Dispute`,
 `Held`.
+
+New with 2c, waiting for approval: see the ladflow report (gate, faults, set-over, forfeit, reconnect strings) and
+the sign-in page's `Return to the game`.

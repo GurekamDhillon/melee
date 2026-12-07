@@ -258,7 +258,9 @@ pub fn read_http_answer(r: &mut dyn std::io::Read, caps: &HttpCaps, start: Insta
         headers.push((k.trim().to_string(), v.trim().to_string()));
     }
     let mut ans = HttpAnswer { status, headers, body: Vec::new() };
-    if !(200..300).contains(&status) || status == 204 {
+    // a 2xx answer's body, and a 4xx's (the caller's refusal code, OAuth's `invalid_grant`), under the same caps;
+    // never a redirect's or a 5xx's
+    if !((200..300).contains(&status) || (400..500).contains(&status)) || status == 204 {
         return Ok(ans);
     }
     let chunked = ans.header("transfer-encoding").is_some_and(|t| t.to_ascii_lowercase().contains("chunked"));
@@ -380,9 +382,16 @@ mod tests {
         let a = ans(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2;x=y\r\nde\r\n0\r\nT: 1\r\n\r\n", &caps).unwrap();
         assert_eq!(a.body, b"abcde");
         assert_eq!(ans(b"HTTP/1.0 200 OK\r\n\r\nabc", &caps).unwrap().body, b"abc");
-        // non-2xx: status and headers, no body read
+        // a redirect or a 5xx: status and headers, no body read
         let a = ans(b"HTTP/1.0 302 Found\r\nLocation: x\r\nContent-Length: 999999999\r\n\r\n", &caps).unwrap();
         assert_eq!((a.status, a.body.len()), (302, 0));
+        let a = ans(b"HTTP/1.0 503 Busy\r\nContent-Length: 999999999\r\n\r\n", &caps).unwrap();
+        assert_eq!((a.status, a.body.len()), (503, 0));
+        // a 4xx: its body (a refusal's code), under the caps
+        let a = ans(b"HTTP/1.0 409 Conflict\r\nContent-Length: 19\r\n\r\n{\"code\":\"in_set\"}  ", &caps).unwrap();
+        assert_eq!((a.status, a.body.as_slice()), (409, &b"{\"code\":\"in_set\"}  "[..]));
+        assert!(matches!(ans(b"HTTP/1.0 400 Bad\r\nContent-Length: 999999999\r\n\r\n", &caps), Err(HttpErr::TooLarge { .. })));
+
         // declared over the cap: refused before the body (none of it is there)
         assert_eq!(ans(b"HTTP/1.1 200 OK\r\nContent-Length: 18446744073709551615\r\n\r\n", &caps).unwrap_err(), HttpErr::TooLarge { declared: Some(u64::MAX), cap: 100 });
         // no length, over the cap; chunked over the cap (one chunk, many chunks)

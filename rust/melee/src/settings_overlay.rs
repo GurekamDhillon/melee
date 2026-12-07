@@ -139,6 +139,8 @@ pub struct Overlay {
     /// A one-line strip drawn while the overlay is closed (the ladder's status on menu scenes; ladder_client.rs).
     /// The caller clears it during matches.
     pub ticker: Option<String>,
+    /// The ticker goes to the bottom right (a select screen: its BACK banner holds the top right).
+    pub ticker_low: bool,
 }
 
 fn cfg_val(key: &str) -> Option<String> {
@@ -209,9 +211,10 @@ fn link_handler_row() -> Row {
 
 /// The settings row key of "Handle melee:// links" (never written to settings.cfg).
 pub const LINK_HANDLER: &str = "link_handler";
-/// The LADDER page's action rows (retail_flow.rs sends them to ladder_client.rs as `action:<key>`).
+/// The LADDER page's rows: the account (an action: retail_flow.rs sends it to ladder_client.rs as
+/// `action:ladder_account`) and the status (its sub-line). Queueing is the online menu's ladder row (ladder_ranked.rs).
 pub const LADDER_ACCOUNT: &str = "ladder_account";
-pub const LADDER_QUEUE: &str = "ladder_queue";
+pub const LADDER_STATUS: &str = "ladder_status";
 
 fn toggle(key: &str, label: &str, dflt: bool, live: bool, help: &str) -> Row {
     let v = cfg_val(key).map_or(dflt, |v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "yes" | "true"));
@@ -344,7 +347,7 @@ impl Overlay {
         ];
         // LADDER (ladder_client.rs): labels and the status line are set each tick from the ladder thread's view; the
         // words are labels only (docs/rust-port/notes/ladder-client.md lists them)
-        let ladder = vec![act(LADDER_ACCOUNT, "Sign in", ""), act(LADDER_QUEUE, "Queue", "")];
+        let ladder = vec![act(LADDER_ACCOUNT, "Sign in", ""), act(LADDER_STATUS, "Status", "")];
         let theme = custom[0].stored().parse().unwrap_or(0);
         let palette = custom[1].stored().parse().unwrap_or(0);
         Overlay {
@@ -369,6 +372,7 @@ impl Overlay {
             window_mode: false,
             devices_pending,
             ticker: None,
+            ticker_low: false,
         }
     }
 
@@ -673,7 +677,7 @@ impl Overlay {
                 let mut p = Pen::new(0xFFFF);
                 p.layer = cmd::LAYER_MODAL;
                 let w = a.measure(s, cmd::style(ROLE_VALUE)) + 20.0;
-                let (x, y) = (640.0 - w - 8.0, 8.0);
+                let (x, y) = (640.0 - w - 8.0, if self.ticker_low { 480.0 - 22.0 - 10.0 } else { 8.0 });
                 b.rect(&p, a, x, y, w, 22.0, t[theme::TOK_PANEL_BG as usize] & 0xFFFF_FF00 | 0xD8, 0.0);
                 b.rect(&p, a, x, y, 3.0, 22.0, t[theme::TOK_ACCENT as usize], 0.0);
                 b.text(&p, a, x + 10.0, y + 4.0, ROLE_VALUE, t[theme::TOK_TEXT as usize], cmd::ALIGN_LEFT, 0.0, s);
@@ -703,24 +707,26 @@ impl Overlay {
         let (text, muted, accent, ink, div) = (t[theme::TOK_TEXT as usize], t[theme::TOK_MUTED as usize], t[theme::TOK_ACCENT as usize], t[theme::TOK_ACCENT_INK as usize], t[theme::TOK_DIVIDER as usize]);
         b.text(&p, a, x + 14.0, y + 12.0, ROLE_BIG, text, cmd::ALIGN_LEFT, 0.0, "SETTINGS");
         b.text(&p, a, x + w - 14.0, y + 16.0, cmd::ROLE_LABEL, muted, cmd::ALIGN_RIGHT, 0.0, if self.window_mode { "L/R or Tab page  B close" } else { "L/R page  B close" });
-        // tabs
-        let mut tx = x + 10.0;
-        for (i, pg) in self.pages.iter().enumerate() {
-            let tw = a.measure(pg.name, cmd::style(0)) + 10.0;
+        // tabs: measured in the face they are drawn in, packed, and scrolled so the open page's tab is whole; a tab
+        // that would be cut at the panel's edge is not drawn (the strip had "CUS" for CUSTOMIZE)
+        let widths: Vec<f32> = self.pages.iter().map(|pg| a.measure(pg.name, cmd::style(cmd::ROLE_LABEL)) + TAB_PAD * 2.0).collect();
+        for (i, (pg, tx)) in self.pages.iter().zip(tab_layout(&widths, self.page, w - 20.0)).enumerate() {
+            let Some(tx) = tx else { continue };
+            let tx = x + 10.0 + tx;
             if i == self.page {
-                b.rect(&p, a, tx, y + 40.0, tw, 18.0, accent, 0.0);
+                b.rect(&p, a, tx, y + 40.0, widths[i], 18.0, accent, 0.0);
             }
-            b.text(&p, a, tx + 5.0, y + 43.0, cmd::ROLE_LABEL, if i == self.page { ink } else { muted }, cmd::ALIGN_LEFT, 0.0, pg.name);
-            tx += tw + 3.0;
+            b.text(&p, a, tx + TAB_PAD, y + 43.0, cmd::ROLE_LABEL, if i == self.page { ink } else { muted }, cmd::ALIGN_LEFT, 0.0, pg.name);
         }
         b.rect(&p, a, x + 10.0, y + 62.0, w - 20.0, 1.0, div, 0.0);
         let rows = &self.pages[self.page].rows;
         let mut ry = y + 70.0;
+        let pitch = row_pitch(rows.len(), h - 70.0 - 50.0);
         for (i, r) in rows.iter().enumerate() {
             let sel = i == self.row;
             if sel {
-                b.rect(&p, a, x + 8.0, ry - 3.0, w - 16.0, 30.0, accent & 0xFFFF_FF00 | 0x38, 0.0);
-                b.rect(&p, a, x + 8.0, ry - 3.0, 3.0, 30.0, accent, 0.0);
+                b.rect(&p, a, x + 8.0, ry - 3.0, w - 16.0, pitch - 4.0, accent & 0xFFFF_FF00 | 0x38, 0.0);
+                b.rect(&p, a, x + 8.0, ry - 3.0, 3.0, pitch - 4.0, accent, 0.0);
             }
             b.text(&p, a, x + 18.0, ry, ROLE_BODY, if sel { text } else { muted.max(text & 0xFFFF_FFC0) }, cmd::ALIGN_LEFT, 190.0, &r.label);
             let v = r.shown();
@@ -735,10 +741,11 @@ impl Overlay {
                 b.rect(&p, a, x + 200.0, ry + 18.0, 100.0, 3.0, div, 0.0);
                 b.rect(&p, a, x + 200.0, ry + 18.0, 100.0 * f, 3.0, accent, 0.0);
             }
-            ry += 34.0;
+            ry += pitch;
         }
         b.rect(&p, a, x + 10.0, y + h - 46.0, w - 20.0, 1.0, div, 0.0);
-        if let Some(r) = rows.get(self.row) {
+        // the help line; an action row's help is its sub-line already (the LADDER page showed the account twice)
+        if let Some(r) = rows.get(self.row).filter(|r| !matches!(r.kind, Kind::Action)) {
             b.text(&p, a, x + 14.0, y + h - 38.0, cmd::ROLE_LABEL, muted, cmd::ALIGN_LEFT, w - 28.0, &r.help);
         }
         if let Some((n, _)) = &self.notice {
@@ -761,6 +768,29 @@ impl Overlay {
         let o = self.own.as_mut().unwrap();
         Some((&o.0.frame, &mut o.1))
     }
+}
+
+/// A tab's padding each side of its name.
+const TAB_PAD: f32 = 5.0;
+/// The gap between tabs.
+const TAB_GAP: f32 = 2.0;
+
+/// The tab strip (pure, tested): each tab's x in the strip (`None`: not drawn, it would be cut at an edge), packed
+/// left to right and scrolled just enough that the open tab `sel` is whole within `avail`.
+pub fn tab_layout(widths: &[f32], sel: usize, avail: f32) -> Vec<Option<f32>> {
+    let mut xs = Vec::with_capacity(widths.len());
+    let mut x = 0.0;
+    for w in widths {
+        xs.push(x);
+        x += w + TAB_GAP;
+    }
+    let scroll = xs.get(sel).zip(widths.get(sel)).map_or(0.0, |(sx, sw)| (sx + sw - avail).max(0.0));
+    xs.iter().zip(widths).map(|(&tx, &tw)| Some(tx - scroll).filter(|&t| t >= 0.0 && t + tw <= avail + 0.5)).collect()
+}
+
+/// The row pitch: 34 as before, roomier (up to 40) when a page has few rows, so a row's sub-line has air below it.
+pub fn row_pitch(rows: usize, avail: f32) -> f32 {
+    (avail / rows.max(1) as f32).clamp(34.0, 40.0)
 }
 
 /// Palettes: (name, accent, border) RGBA; the first keeps the style's own colours.

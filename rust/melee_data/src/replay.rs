@@ -356,11 +356,11 @@ pub fn parse_into(rp: &mut Replay, d: &[u8], want_post: bool) -> Result<(), Pars
                         }
                     }
                 }
-                0x38 if pass == 1 && rp.post.is_some() => {
+                0x38 if pass == 1 && rp.post.is_some() && sz >= 0x21 => {
                     let frame = be32(&b[1..]) as i32;
                     let port = b[5] as usize;
                     let fol = (b[6] != 0) as usize;
-                    if frame >= rp.first && frame <= rp.last && port < 4 && sz >= 0x21 {
+                    if frame >= rp.first && frame <= rp.last && port < 4 {
                         let idx = (frame - rp.first) as usize * SLOTS + port * 2 + fol;
                         let q = &mut rp.post.as_mut().unwrap()[idx];
                         q.action = ((b[8] as u16) << 8) | b[9] as u16;
@@ -450,6 +450,12 @@ pub fn parse_into(rp: &mut Replay, d: &[u8], want_post: bool) -> Result<(), Pars
                 return Err(ParseError::BadRange);
             }
             let frames = (rp.last - rp.first + 1) as usize;
+            // every recorded frame holds a pre-frame (0x37) per fighter: a range far wider than the file's events can
+            // hold is a crafted file, refused before the per-frame arrays are sized by it (security audit L1: a 1 KB
+            // file asked for about 1.5 GB). 4x slack over one pre-frame per frame.
+            if frames as u64 * (1 + sizes[0x37] as u64) > (end - pos) as u64 * 4 {
+                return Err(ParseError::BadRange);
+            }
             rp.inputs = vec![Input::default(); frames * SLOTS];
             rp.fs_seed = vec![0; frames];
             rp.fs_has = vec![false; frames];
@@ -567,4 +573,47 @@ pub fn summary_line(name: &str, r: &Result<Replay, ParseError>) -> String {
         rp.ucf_shield[0], rp.ucf_shield[1], rp.ucf_shield[2], rp.ucf_shield[3],
         rp.scene, present, rp.parity_expected, hg, hi, hf, hp
     )
+}
+
+#[cfg(test)]
+mod crafted_tests {
+    use super::*;
+
+    /// A raw .slp block: the event-size table for `table`, then `events` (command byte included).
+    fn slp(table: &[(u8, u16)], events: &[Vec<u8>]) -> Vec<u8> {
+        let mut raw = vec![0x35, 1 + 3 * table.len() as u8];
+        for &(c, n) in table {
+            raw.push(c);
+            raw.extend_from_slice(&n.to_be_bytes());
+        }
+        for e in events {
+            raw.extend_from_slice(e);
+        }
+        let mut d = b"{U\x03raw[$U#l".to_vec();
+        d.extend_from_slice(&(raw.len() as u32).to_be_bytes());
+        d.extend_from_slice(&raw);
+        d
+    }
+
+    fn pre(frame: i32) -> Vec<u8> {
+        let mut e = vec![0u8; 1 + 0x40];
+        e[0] = 0x37;
+        e[1..5].copy_from_slice(&frame.to_be_bytes());
+        e
+    }
+
+    /// Two pre-frames 3.6M frames apart in a tiny file are refused, not sized into ~1.5 GB (security audit L1).
+    #[test]
+    fn sparse_frame_range_is_refused() {
+        let d = slp(&[(0x37, 0x40)], &[pre(-123), pre(3_599_000)]);
+        assert!(d.len() < 1024);
+        assert_eq!(parse(&d, false).err(), Some(ParseError::BadRange));
+    }
+
+    /// A post-frame (0x38) shorter than its fields is skipped, not read past (security audit L11).
+    #[test]
+    fn short_post_frame_is_not_read() {
+        let d = slp(&[(0x37, 0x40), (0x38, 2)], &[pre(-123), vec![0x38, 0, 0]]);
+        let _ = parse(&d, true);
+    }
 }

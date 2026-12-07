@@ -5218,6 +5218,10 @@ fn gd_icon(id: i32) -> bool {
 }
 
 unsafe fn gd_icons_add() {
+    // the online / Slippi and ladder stage selects can't pick a GD stage (not in Hero's online set): no placeholders there
+    if super::slippi_css::on_sss() {
+        return;
+    }
     GD_ROWS = [(-1, 0); 5];
     let mut k = 0usize;
     for g in crate::tu::explore::GD_STAGES.iter() {

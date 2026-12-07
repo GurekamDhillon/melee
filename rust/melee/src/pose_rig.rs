@@ -844,6 +844,9 @@ pub const MOVES: &[MoveDef] = &[
     mv("side_b", &[Hold(1, st(BB, 127, 0))]),
     mv("up_b", &[Hold(1, st(BB, 0, 127))]),
     mv("down_b", &[Hold(1, st(BB, 0, -127))]),
+    // Z in the air: the tether characters' Z-air (Link's and Young Link's hookshot, Samus's grapple beam; items,
+    // so the effects layer). Last, so the frames of the moves before it are the same with or without it.
+    mv("zair", &[UntilAir(bt(BX)), Hold(3, NEU), Hold(1, bt(BZ))]),
 ];
 
 pub fn move_by_name(s: &str) -> Option<&'static MoveDef> {

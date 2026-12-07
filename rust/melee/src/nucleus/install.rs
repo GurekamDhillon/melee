@@ -523,8 +523,11 @@ pub fn remove_post(mods: &Path, id: i64) -> usize {
 fn rel_ok(rel: &str) -> bool {
     !rel.is_empty() && !rel.starts_with(['/', '\\']) && !rel.contains(':') && rel.split(['/', '\\']).all(|c| !c.is_empty() && c != ".." && c != ".")
 }
+/// The files a GD mod zip may install: mod data the game reads (security audit L10: an allow-list, where a deny-list of
+/// `.exe .py .sha256 .zip` let `.dll .bat .ps1 .lnk` through). Anything else in the zip is skipped.
+const BUNDLE_EXTS: [&str; 14] = [".json", ".wasm", ".dat", ".usd", ".png", ".txt", ".md", ".bin", ".ssm", ".hps", ".gxtex", ".words", ".genoasm", ".lua"];
 fn bundle_writable(rel: &str) -> bool {
-    ![".exe", ".py", ".sha256", ".zip"].iter().any(|e| has_ext(rel, e))
+    BUNDLE_EXTS.iter().any(|e| has_ext(rel, e)) && !rel.rsplit(['/', '\\']).next().unwrap_or(rel).starts_with('.')
 }
 
 pub fn install_bundle(mods: &Path, post: &Post, zip: crate::cosmetics_import::Zip, env: &mut Env, log: &mut dyn FnMut(String)) -> Result<String, String> {
@@ -678,5 +681,12 @@ mod tests {
         assert!(!rel_ok("../x"));
         assert!(!rel_ok("C:/x"));
         assert!(!bundle_writable("melee-pc.exe"));
+        // an allow-list (security audit L10)
+        for ok in ["mod.json", "files/GrOp.dat", "files/GrOp.usd", "a.wasm", "art/x.PNG", "moves/a.genoasm", "README.md", "s.bin"] {
+            assert!(bundle_writable(ok), "{ok}");
+        }
+        for bad in ["x.dll", "run.bat", "a.ps1", "b.lnk", "c.cmd", "d.vbs", "e.js", "f.scr", "x.exe", "g.zip", "h.py", "noext", "files/.nucleus-bundle", "a.json.exe"] {
+            assert!(!bundle_writable(bad), "{bad}");
+        }
     }
 }

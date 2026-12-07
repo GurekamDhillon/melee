@@ -61,6 +61,10 @@ debug = 1
 # A panic stops the process: no unwinding out of game code with its statics and guest heap half-written. (Tests,
 # build scripts and proc macros unwind whatever this says; `fast`, `perf` and `cov` inherit it.)
 panic = "abort"
+# No build-machine paths in a shipped exe (security audit M3): panic locations and debug info name dependency sources
+# as `<crate>-<version>/...`, the toolchain as `/rustc/<hash>/...` and this workspace relative, instead of the
+# builder's user-profile (.cargo, .rustup) and checkout paths. `fast` and `perf` inherit it. Output code is unchanged.
+trim-paths = "all"
 
 # `cargo build -p melee --profile fast` (tools/rust-port/cargo_fast.sh, PROFILE=fast for gate.sh and the golden scripts): the
 # agents' edit-build-test loop. Same opt-level and overflow-checks as release (so the same floating-point code: Rust never

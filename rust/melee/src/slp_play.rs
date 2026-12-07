@@ -314,7 +314,13 @@ impl Game for SlpPlay {
         p.present_posed(&melee_engine::gxbridge::shim().gx.state, frame, pose, packed, self.interp.then_some(alpha));
         // MELEE_FRAME_DUMP (retail_flow::frame_dump_present): the replay's frames by game frame, once each
         if fresh {
-            crate::retail_flow::frame_dump_present(p, melee_modes::tu_ext::gm_GetFrameCount(), &mut self.last_dump_frame);
+            let f = melee_modes::tu_ext::gm_GetFrameCount();
+            crate::retail_flow::frame_dump_present(p, f, &mut self.last_dump_frame);
+            // MELEE_FRAME_DUMP_RANGE: nothing more to write once past its last frame
+            if crate::retail_flow::frame_dump().is_some() && crate::retail_flow::frame_dump_range().is_some_and(|(_, b)| f > b) && !self.quit {
+                eprintln!("play: frame dump: past MELEE_FRAME_DUMP_RANGE (frame {f}), ending the replay");
+                self.quit = true;
+            }
         }
         if let Err(e) = crate::frame_dump::pump(p) {
             self.failed = Some(format!("frame dump: {e}"));

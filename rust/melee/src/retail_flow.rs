@@ -2507,13 +2507,33 @@ impl Hosted {
 /// read back, encoded and written off the game thread).
 pub fn frame_dump_present(p: &mut Presenter, f: u32, last: &mut Option<u32>) {
     let Some((dir, every)) = frame_dump() else { return };
-    if f == 0 || f % every != 0 || *last == Some(f) {
+    if f == 0 || f % every != 0 || *last == Some(f) || frame_dump_range().is_some_and(|(a, b)| f < a || f > b) {
         return;
     }
     *last = Some(f);
     if let Err(e) = crate::frame_dump::capture(p, &dir, f) {
         log(&format!("frame dump: {e}"));
     }
+}
+
+/// `MELEE_FRAME_DUMP_RANGE=<a>-<b>`: only game frames a..=b (the dump's own numbers) are written; a replay
+/// playback (slp_play.rs) ends once it is past b. None: every frame. A malformed value is logged and ignored.
+pub fn frame_dump_range() -> Option<(u32, u32)> {
+    static RANGE: std::sync::OnceLock<Option<(u32, u32)>> = std::sync::OnceLock::new();
+    *RANGE.get_or_init(|| {
+        let v = std::env::var("MELEE_FRAME_DUMP_RANGE").ok().filter(|v| !v.trim().is_empty())?;
+        let r = parse_dump_range(&v);
+        if r.is_none() {
+            log(&format!("MELEE_FRAME_DUMP_RANGE={v}: wants <first>-<last> (game frames, first <= last); ignored"));
+        }
+        r
+    })
+}
+
+pub fn parse_dump_range(v: &str) -> Option<(u32, u32)> {
+    let (a, b) = v.trim().split_once('-')?;
+    let (a, b) = (a.trim().parse::<u32>().ok()?, b.trim().parse::<u32>().ok()?);
+    (a >= 1 && a <= b).then_some((a, b))
 }
 
 /// `MELEE_FRAME_DUMP=<dir>` with `MELEE_FRAME_DUMP_EVERY=<n>` (default 1): the frame dump's folder and stride.
@@ -2525,4 +2545,19 @@ pub fn frame_dump() -> Option<(PathBuf, u32)> {
         Some((PathBuf::from(dir), every))
     })
     .clone()
+}
+
+#[cfg(test)]
+mod dump_range_tests {
+    use super::parse_dump_range;
+
+    #[test]
+    fn dump_range_parses_first_dash_last() {
+        assert_eq!(parse_dump_range("100-140"), Some((100, 140)));
+        assert_eq!(parse_dump_range(" 7 - 7 "), Some((7, 7)));
+        assert_eq!(parse_dump_range("140-100"), None);
+        assert_eq!(parse_dump_range("0-5"), None);
+        assert_eq!(parse_dump_range("12"), None);
+        assert_eq!(parse_dump_range("a-b"), None);
+    }
 }

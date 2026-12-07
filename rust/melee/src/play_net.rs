@@ -2547,7 +2547,13 @@ impl NetDriver {
         if sr.last_local == FIRST - 1 && crate::slippi_np::TEST_LOOPBACK.load(std::sync::atomic::Ordering::Relaxed) {
             if let Some(ms) = std::env::var("MELEE_SLIPPI_TEST_OPEN_HOLD_MS").ok().and_then(|v| v.trim().parse::<u64>().ok()) {
                 log(&format!("netplay {tag}: MELEE_SLIPPI_TEST_OPEN_HOLD_MS: the first match tick waits {ms} ms"));
-                std::thread::sleep(std::time::Duration::from_millis(ms.min(2000)));
+                // polling the link meanwhile (the pads queue as notes, read below): a link not read during the hold
+                // took the peer's pads in only after it, then (with a lag shim) a lag later, after the open (rv36)
+                let t = Instant::now();
+                while t.elapsed() < std::time::Duration::from_millis(ms.min(2000)) {
+                    sr.link.poll();
+                    std::thread::sleep(std::time::Duration::from_millis(4));
+                }
             }
         }
         sr.link.poll();

@@ -136,7 +136,7 @@ impl NetDriver {
         let decider = link.conn.decider();
         log(&format!("netplay {}: P2P Direct match: seed {:08x}, delay {delay}, scene {scene}", if decider { "host" } else { "guest" }, d.rng_seed));
         let local = o.slot;
-        let rcfg = RbConfig { net: true, local_port: local, delay, src: InputSource::Live, ..RbConfig::default() };
+        let rcfg = RbConfig { net: true, local_port: local, delay, src: InputSource::Live, remote_sends_delay_frames: true, ..RbConfig::default() };
         let sess: Rc<RefCell<Sess>> = Rc::new(RefCell::new(Sess::new(rcfg)));
         melee_data::netid::freeze();
         let val = |k: &str| crate::mu_np::arg_value(args, k);

@@ -2448,7 +2448,7 @@ impl NetDriver {
         let scene = parse_scene(&room_scene).ok_or("slippi: the match scene does not parse")?;
         log(&format!("netplay {tag}: Slippi wire match: rng_offset {:#06x}, delay {delay}, scene {}", l.rng_offset, l.scene));
         let local_port = l.local_port as usize;
-        let rcfg = RbConfig { net: true, local_port, delay, src: InputSource::Live, ..RbConfig::default() };
+        let rcfg = RbConfig { net: true, local_port, delay, src: InputSource::Live, remote_sends_delay_frames: true, ..RbConfig::default() };
         let sess: Rc<RefCell<Sess>> = Rc::new(RefCell::new(Sess::new(rcfg)));
         melee_data::netid::freeze();
         let run = SlippiRun {
@@ -2541,6 +2541,15 @@ impl NetDriver {
         // held): the peer may leave the scene before our GAME! ends, so silence or its leaving is the end, not an error
         let over = g.slippi.as_ref().is_some_and(|sl| sl.over.over) || sr.link.has_next_selections();
         let mut lost: Option<String> = None;
+        // test hook (loopback test pairs only): MELEE_SLIPPI_TEST_OPEN_HOLD_MS=<ms> holds the match's first tick that long
+        // before reading the link, so the peer's first pads are in before this side's session opens (the lower-delay
+        // peer's frame-1 press of slippi_script_check's asymmetric pairs, rv31)
+        if sr.last_local == FIRST - 1 && crate::slippi_np::TEST_LOOPBACK.load(std::sync::atomic::Ordering::Relaxed) {
+            if let Some(ms) = std::env::var("MELEE_SLIPPI_TEST_OPEN_HOLD_MS").ok().and_then(|v| v.trim().parse::<u64>().ok()) {
+                log(&format!("netplay {tag}: MELEE_SLIPPI_TEST_OPEN_HOLD_MS: the first match tick waits {ms} ms"));
+                std::thread::sleep(std::time::Duration::from_millis(ms.min(2000)));
+            }
+        }
         sr.link.poll();
         while let Some(n) = sr.link.next_note() {
             match n {

@@ -363,6 +363,26 @@ fn local_pads_before_the_open_survive_it() {
     assert!(!asked.borrow().contains(&(FIRST + 2)), "frame_input asked again for a frame submitted before the open: {:?}", asked.borrow());
 }
 
+/// rv31: a remote pad that arrives before the open (a lower-delay peer's frame-1 press) survives the open's neutral fill
+/// of the delay frames, with the remote delay frames left to the wire (Slippi) or filled (native, symmetric delays).
+#[test]
+fn remote_pads_before_the_open_survive_it() {
+    let _g = GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
+    for wire in [true, false] {
+        let mut m = Match::new();
+        m.live = true;
+        let mut s: RbSession<Match> =
+            RbSession::new(RbConfig { src: InputSource::Live, delay: 2, remote_sends_delay_frames: wire, ..RbConfig::default() });
+        s.scene_begin(2);
+        let pad = rb_gen(13, 2, 1);
+        assert!(pad.buttons != 0 || pad.raw != [0; 4], "a pressed pad");
+        s.submit_remote_input(2, FIRST, &pad);
+        run_tick(&mut s, &mut m, None);
+        let got = s.local_input_for_send(2, FIRST).map(|i| (i.buttons, i.raw));
+        assert_eq!(got, Some((pad.buttons, pad.raw)), "wire {wire}: the remote frame-1 press after the open");
+    }
+}
+
 // ---- two peers over gw_net on the simnet --------------------------------------------------------
 
 type Sess = RbSession<Match>;

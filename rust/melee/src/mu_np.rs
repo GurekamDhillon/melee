@@ -477,7 +477,7 @@ fn play_one(args: &[String], o: &P2pOptions, tag: &str, t0: Instant, frames: i32
     let local = o.slot;
     let remote = 1 - o.slot;
     let delay = d.input_delay as i32;
-    let mut s: RbSession<EngineGame> = RbSession::new(RbConfig { net: true, local_port: local, delay, src: InputSource::Live, ..RbConfig::default() });
+    let mut s: RbSession<EngineGame> = RbSession::new(RbConfig { net: true, local_port: local, delay, src: InputSource::Live, remote_sends_delay_frames: true, ..RbConfig::default() });
     s.scene_begin(2);
     s.set_local_port(local);
     s.set_delay(delay);

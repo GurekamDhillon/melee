@@ -110,6 +110,11 @@ pub struct RbConfig {
     pub local_port: usize,
     /// MELEE_RB_HASHLOG: record every final curated hash in [`RbSession::hash_log`].
     pub hash_log: bool,
+    /// The peer sends its delay frames itself (the Slippi wire: every peer sends online 1..=delay + 1 on frame 1, the
+    /// first `delay` neutral by ITS delay, which may differ from ours). The open then leaves the remote slots to the
+    /// wire instead of filling and confirming `delay` neutral frames there (rv31: a lower-delay peer's frame-1 press
+    /// that arrived before the open was overwritten, a desync).
+    pub remote_sends_delay_frames: bool,
 }
 
 impl Default for RbConfig {
@@ -127,6 +132,7 @@ impl Default for RbConfig {
             net: false,
             local_port: 0,
             hash_log: false,
+            remote_sends_delay_frames: false,
         }
     }
 }
@@ -1207,12 +1213,9 @@ impl<G: RbGame> RbSession<G> {
             self.used[s] = [EMPTY; RING];
             self.truth[s] = [EMPTY; RING];
         }
-        for (sl, fr, inp) in std::mem::take(&mut self.pre_open) {
-            self.submit_remote_input(sl, fr, &inp);
-        }
         if src == InputSource::Live && self.cfg.delay > 0 {
             for s in 0..SLOTS {
-                if !self.slot_present[s] {
+                if !self.slot_present[s] || (self.slot_remote[s] && self.cfg.remote_sends_delay_frames) {
                     continue;
                 }
                 for f in FIRST..FIRST + self.cfg.delay {
@@ -1222,6 +1225,15 @@ impl<G: RbGame> RbSession<G> {
                     self.conf_slot[s] = FIRST + self.cfg.delay - 1;
                 }
             }
+        }
+        // the remote pads that came in before the open go in after the fill: never overwritten by it (rv31)
+        let pre = std::mem::take(&mut self.pre_open);
+        let pressed = pre.iter().filter(|e| e.2.buttons != 0 || e.2.raw != [0; 4]).count();
+        if std::env::var_os("MELEE_RB_OPEN_LOG").is_some() {
+            eprintln!("session: open with {} remote pads already in ({pressed} not neutral)", pre.len());
+        }
+        for (sl, fr, inp) in pre {
+            self.submit_remote_input(sl, fr, &inp);
         }
         for (sl, fr, inp) in std::mem::take(&mut self.pre_open_local) {
             let t = at_create(&mut self.truth[sl], fr);

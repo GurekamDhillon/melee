@@ -284,7 +284,8 @@ fn netplay_with<G: NetGame + 'static>(args: &[String]) -> std::process::ExitCode
         let f = s.current_frame();
         let d = s.cfg.delay;
         for ff in f..=f + d {
-            let i = script_input(local_port, ff - FIRST - shift);
+            // the delay frames (online 1..=delay, the open's neutral fill) stay neutral (rv31)
+            let i = if ff - FIRST + 1 <= d { melee_net::session::rb_neutral_raw() } else { script_input(local_port, ff - FIRST - shift) };
             s.submit_local_input(local_port * 2, ff, &i);
         }
         let n_run = run_tick(&mut s, &mut game, None);

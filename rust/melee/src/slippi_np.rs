@@ -41,6 +41,10 @@ fn arg(args: &[String], k: &str) -> Option<String> {
 fn sess(f: i32) -> i32 {
     f + FIRST - 1
 }
+/// The Slippi-wire link is a loopback test pair (no --mm-real / --mm-lan, a loopback peer): the MELEE_SLIPPI_TEST_*
+/// hooks that change a match apply only then.
+pub static TEST_LOOPBACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn online(s: i32) -> i32 {
     s - FIRST + 1
 }
@@ -586,6 +590,7 @@ fn establish_inner(args: &[String], t0: Instant, max_s: u64) -> Result<Linked, L
     // twice (the offset seeds the match's random numbers; Slippi picks it at random)
     // (loopback only, as the sibling test hooks: never with --mm-real / --mm-lan or a peer off this machine, rv29 M5)
     let test_ok = !args.iter().any(|a| a == "--mm-real" || a == "--mm-lan") && ((peer.ip6 == 0 && peer.ip >> 24 == 127) || peer.ip6 == 1);
+    TEST_LOOPBACK.store(test_ok, std::sync::atomic::Ordering::Relaxed);
     let rng_offset = match std::env::var("MELEE_SLIPPI_TEST_RNG_OFFSET").ok().and_then(|v| u32::from_str_radix(v.trim().trim_start_matches("0x"), 16).ok()) {
         Some(v) if test_ok => {
             eprintln!("slippi: test rng offset {:#06x} (MELEE_SLIPPI_TEST_RNG_OFFSET)", v % 0xFFFF);
@@ -742,7 +747,7 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
     }
     game.slippi_pre_tick();
     game.set_live(None);
-    let mut s: RbSession<EngineGame> = RbSession::new(RbConfig { net: true, local_port: local_port as usize, delay, src: InputSource::Live, ..RbConfig::default() });
+    let mut s: RbSession<EngineGame> = RbSession::new(RbConfig { net: true, local_port: local_port as usize, delay, src: InputSource::Live, remote_sends_delay_frames: true, ..RbConfig::default() });
     s.scene_begin(2);
     s.set_local_port(local_port as usize);
     s.set_delay(delay);
@@ -896,6 +901,8 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
         let extra = step.advance as i32;
         for ff in f..=f + delay + extra {
             let mut i = match padgen {
+                // the delay frames (online 1..=delay) are neutral, as tick_slippi and Slippi Dolphin send them (rv31)
+                _ if online(ff) <= delay => melee_net::session::rb_neutral_raw(),
                 Some(g) => melee_net::session::rb_gen(g, local_port as usize * 2, ff),
                 None => script_input(local_port as usize, ff - FIRST - shift),
             };
@@ -1200,7 +1207,7 @@ pub fn slippi_replay(args: &[String]) -> ExitCode {
             for &f in pads.keys() {
                 by_tick.entry(arrive(f)).or_default().push(f);
             }
-            let mut s: RbSession<EngineGame> = RbSession::new(RbConfig { net: true, local_port: local, delay, src: InputSource::Live, ..RbConfig::default() });
+            let mut s: RbSession<EngineGame> = RbSession::new(RbConfig { net: true, local_port: local, delay, src: InputSource::Live, remote_sends_delay_frames: true, ..RbConfig::default() });
             s.scene_begin(2);
             s.set_local_port(local);
             s.set_delay(delay);

@@ -2602,7 +2602,11 @@ impl NetDriver {
                 std::process::exit(3);
             }
         }
-        let f = s.current_frame();
+        // the match's first tick runs before the session's first frame: current_frame() is still FIRST - 1 (online 0)
+        // there, so the local pads went up to online delay only and online delay + 1 was sampled by live_sample, then
+        // overwritten by the next tick's pad (a live pad lost, a script shifted a frame, the wire's delay + 1 a tick
+        // late; rv30). Slippi Dolphin sends 1..=delay + 1 on frame 1.
+        let f = s.current_frame().max(FIRST);
         // start in step: online frame 2 waits for the peer's first pad (a peer still loading the stage)
         s.start_hold = sr.ts.hero_start() && sr.last_rx.is_none();
         let step = {

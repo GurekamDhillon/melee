@@ -454,6 +454,9 @@ pub struct RbSession<G: RbGame> {
     early: Vec<(i32, usize, i32, RbInput)>,
     /// rb_early: remote inputs that reached the transport before the open.
     pre_open: Vec<(usize, i32, RbInput)>,
+    /// Local pads submitted before the open (a Slippi-wire match's first tick submits online 1..=delay + 1 before its
+    /// first run_tick opens the session): the open put them in the truth it resets (rv30).
+    pre_open_local: Vec<(usize, i32, RbInput)>,
     latch: [Latch; 4],
     pend: Vec<(usize, i32, i64, RbInput)>,
     opened: bool,
@@ -533,6 +536,7 @@ impl<G: RbGame> RbSession<G> {
             hash_log: Vec::new(),
             early: Vec::new(),
             pre_open: Vec::new(),
+            pre_open_local: Vec::new(),
             latch: [Latch::default(); 4],
             pend: Vec::new(),
             opened: false,
@@ -581,6 +585,7 @@ impl<G: RbGame> RbSession<G> {
             self.on = false; // gw_Netplay_MatchOver: the app layer's
             self.in_match = false;
             self.pre_open.clear();
+            self.pre_open_local.clear();
             return;
         }
         if !self.on {
@@ -728,6 +733,13 @@ impl<G: RbGame> RbSession<G> {
         if !self.on || slot >= SLOTS {
             return;
         }
+        if !self.opened {
+            // the open resets the truth: these go in after it (rv30: lost, the first frame's pad was asked again)
+            if self.pre_open_local.len() < 256 {
+                self.pre_open_local.push((slot, frame, *input));
+            }
+            return;
+        }
         let t = at_create(&mut self.truth[slot], frame);
         t.input = *input;
         t.input.confirmed = 1;
@@ -750,6 +762,10 @@ impl<G: RbGame> RbSession<G> {
     pub fn local_input_for_send(&self, slot: usize, frame: i32) -> Option<RbInput> {
         if !self.on || slot >= SLOTS {
             return None;
+        }
+        if !self.opened {
+            // before the open: what was submitted, so the first tick sends 1..=delay + 1 as Slippi Dolphin's frame 1
+            return self.pre_open_local.iter().rev().find(|e| e.0 == slot && e.1 == frame).map(|e| e.2);
         }
         at(&self.truth[slot], frame).map(|e| e.input)
     }
@@ -1206,6 +1222,11 @@ impl<G: RbGame> RbSession<G> {
                     self.conf_slot[s] = FIRST + self.cfg.delay - 1;
                 }
             }
+        }
+        for (sl, fr, inp) in std::mem::take(&mut self.pre_open_local) {
+            let t = at_create(&mut self.truth[sl], fr);
+            t.input = inp;
+            t.input.confirmed = 1;
         }
         let mut q = 0;
         while q < self.early.len() {

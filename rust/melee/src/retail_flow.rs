@@ -1910,8 +1910,17 @@ impl RetailPlay {
         let f = shared.clone();
         let took = self.np_ui_took.clone();
         let no_start = std::env::var("MELEE_NP_SCRIPT_NO_START").is_ok_and(|v| v == "1");
+        // which game frames the feed was asked for: the first one is logged (online frame: delay + 1 for a feed from
+        // the match start), and a frame asked again or out of order is an error (np_det_check, slippi_script_check)
+        let mut last = None::<i32>;
         if let Some(nd) = self.net.as_ref() {
-            nd.sess.borrow_mut().frame_input = Some(Box::new(move |_frame| {
+            nd.sess.borrow_mut().frame_input = Some(Box::new(move |frame| {
+                match last {
+                    None => log(&format!("netplay: the pad script's first frame goes to online frame {}", frame - melee_net::session::FIRST + 1)),
+                    Some(l) if frame != l + 1 => log(&format!("netplay: ERROR the pad script was asked for frame {} after {} (once each, in order)", frame - melee_net::session::FIRST + 1, l - melee_net::session::FIRST + 1)),
+                    _ => {}
+                }
+                last = Some(frame);
                 let mut st = [melee_types::PADStatus::zeroed(); 4];
                 f.borrow_mut().apply(&mut st);
                 let mut p = st[0];

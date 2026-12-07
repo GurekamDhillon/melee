@@ -131,6 +131,11 @@ fi
 if [ "$engine" = tu ] && [ -z "$only" ] && [ "${NP_DET:-1}" != 0 ]; then
   if bash tools/rust-port/netplay/np_det_check.sh "$exe" "$tmp/npdet" >"$tmp/npdet.log" 2>&1; then echo "ok   np script determinism: $(grep -c 'with different hashes' "$tmp/npdet.log") comparisons, headless = windowed (async GX)"; else echo "FAIL np script determinism (see $tmp/npdet.log)"; grep FAIL "$tmp/npdet.log" | head -3; fail=1; fi
 fi
+# scripted Slippi-wire loopback pairs (tools/rust-port/slippi/slippi_script_check.sh, rv30): host = guest, two runs equal,
+# the script fed from online frame delay + 1, once per frame in order; delay 0 too (SLIPPI_SCRIPT_D0=0 skips it)
+if [ "$engine" = tu ] && [ -z "$only" ] && [ "${SLIPPI_SCRIPT:-1}" != 0 ]; then
+  if bash tools/rust-port/slippi/slippi_script_check.sh "$exe" "$tmp/slpscript" >"$tmp/slpscript.log" 2>&1; then echo "ok   scripted Slippi wire: $(grep -c ' frames in both' "$tmp/slpscript.log") comparisons, script from online frame delay + 1"; else echo "FAIL scripted Slippi wire (see $tmp/slpscript.log)"; grep FAIL "$tmp/slpscript.log" | head -4; fail=1; fi
+fi
 # own online replays play back exactly (tools/rust-port/slippi/own_slp_check.sh, notes/net.md "Slippi export"): six
 # loopback online matches with rollbacks record their .slp live; each must be what Slippi Dolphin records (first frame
 # -123, Game Start after InitOnlinePlay, names and codes) and play back to the live match's checksums

@@ -336,6 +336,33 @@ fn frame_input_once_per_frame_for_every_local_port() {
     }
 }
 
+/// rv30: local pads submitted before the session opens (a Slippi-wire match's first tick) survive the open and are
+/// what the sender sees, and frame_input is not asked for those frames again.
+#[test]
+fn local_pads_before_the_open_survive_it() {
+    let _g = GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut m = Match::new();
+    m.live = true;
+    let mut s: RbSession<Match> = RbSession::new(RbConfig { src: InputSource::Live, remote_mask: 0, delay: 2, ..RbConfig::default() });
+    s.scene_begin(2);
+    let pad = rb_gen(11, 0, 1);
+    s.submit_local_input(0, FIRST + 2, &pad);
+    s.submit_local_input(2, FIRST + 2, &pad); // both local ports (frame_input is asked for a frame any of them lacks)
+    assert_eq!(s.local_input_for_send(0, FIRST + 2).map(|i| i.buttons), Some(pad.buttons), "the sender sees it before the open");
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let a = asked.clone();
+    s.frame_input = Some(Box::new(move |ff| {
+        a.borrow_mut().push(ff);
+        rb_gen(12, 0, ff)
+    }));
+    for _ in 0..10 {
+        run_tick(&mut s, &mut m, None);
+    }
+    assert!(m.frame > FIRST + 2, "the match ran past the frame (at {})", m.frame);
+    assert_eq!(s.local_input_for_send(0, FIRST + 2).map(|i| i.buttons), Some(pad.buttons), "the pre-open pad is the frame's after the open");
+    assert!(!asked.borrow().contains(&(FIRST + 2)), "frame_input asked again for a frame submitted before the open: {:?}", asked.borrow());
+}
+
 // ---- two peers over gw_net on the simnet --------------------------------------------------------
 
 type Sess = RbSession<Match>;

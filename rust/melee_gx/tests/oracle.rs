@@ -365,3 +365,88 @@ fn ztex_wgsl_validates() {
     }
     assert!(n > 0);
 }
+
+/// `adapt_wgsl` drops the helper functions no entry point reaches (render.rs `prune_unused_fns`): the pruned text must
+/// compile to the same SPIR-V as the whole text once naga itself removes the unused functions, for every oracle
+/// config that validates (the pipelines draw the same), and it must actually be smaller. MELEE_GX_WGSL_DIR=<dir> also
+/// checks every `.wgsl` file there (whole adapted sources, e.g. dumped from a run).
+static RENUMBERED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+#[test]
+fn pruned_wgsl_compiles_the_same() {
+    use wgpu::naga;
+    let spv = |src: &str, compact: bool| -> Option<Vec<Vec<u32>>> {
+        let mut m = naga::front::wgsl::parse_str(src).ok()?;
+        if compact {
+            naga::compact::compact(&mut m, naga::compact::KeepUnused::No);
+        }
+        let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all()).validate(&m).ok()?;
+        let mut out = Vec::new();
+        for (stage, ep) in [(naga::ShaderStage::Vertex, "vs_main"), (naga::ShaderStage::Fragment, "fs_main")] {
+            let po = naga::back::spv::PipelineOptions { shader_stage: stage, entry_point: ep.into() };
+            out.push(naga::back::spv::write_vec(&m, &info, &Default::default(), Some(&po)).ok()?);
+        }
+        Some(out)
+    };
+    let check = |whole: &str, what: &str| -> bool {
+        let pruned = melee_gx::render::prune_unused_fns(whole);
+        // the reference: the whole text with naga's own unused-function removal (the words the driver got before
+        // carried the unused functions too, which no entry point calls)
+        if spv(whole, false).is_none() {
+            return false;
+        }
+        let full = spv(whole, true).unwrap_or_else(|| panic!("{what}: compacted whole text does not validate"));
+        assert!(pruned.len() < whole.len(), "{what}: nothing pruned");
+        let got = spv(&pruned, false).unwrap_or_else(|| panic!("{what}: the pruned text does not validate"));
+        // per stage: the same declarations (opcode and length of each, in any order: the dropped functions' types
+        // and constants came first in the whole text, so ids are numbered differently), the same constant values,
+        // and the same function bodies instruction by instruction
+        let shape = |w: &[u32]| -> (Vec<u32>, Vec<u32>, Vec<Vec<u32>>) {
+            let (mut decls, mut ops, mut consts, mut i) = (Vec::new(), Vec::new(), Vec::new(), 5);
+            while i < w.len() {
+                let (n, op) = ((w[i] >> 16) as usize, w[i] & 0xffff);
+                if op == 54 || !ops.is_empty() {
+                    ops.push(w[i]); // from the first OpFunction on
+                } else {
+                    decls.push(w[i]);
+                }
+                if op == 43 || op == 50 {
+                    consts.push(w[i + 3..i + n].to_vec()); // OpConstant / OpSpecConstant: the value words
+                }
+                i += n.max(1);
+            }
+            consts.sort();
+            decls.sort();
+            (decls, ops, consts)
+        };
+        for (g, f) in got.iter().zip(&full) {
+            assert_eq!(g.len(), f.len(), "{what}: SPIR-V size differs");
+            assert!(shape(g) == shape(f), "{what}: SPIR-V instructions differ");
+            if g != f {
+                RENUMBERED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        true
+    };
+    let text = data("shader_oracle.txt");
+    let lines: Vec<&str> = text.lines().filter(|l| !l.starts_with('#')).collect();
+    let mut n = 0;
+    for (i, pair) in lines.chunks(2).enumerate() {
+        let (cfg, na) = parse_config(pair[0]);
+        let whole = melee_gx::render::adapt_wgsl_whole(&shader::build_shader_source(&cfg, na));
+        n += check(&whole, &format!("oracle config {i}")) as usize;
+    }
+    assert!(n > 100, "{n} oracle configs checked");
+    if let Some(d) = std::env::var_os("MELEE_GX_WGSL_DIR") {
+        let mut k = 0;
+        for e in std::fs::read_dir(d).unwrap() {
+            let p = e.unwrap().path();
+            if p.extension().is_some_and(|x| x == "wgsl") {
+                let s = std::fs::read_to_string(&p).unwrap();
+                assert!(check(&s, &p.display().to_string()), "{}: does not validate", p.display());
+                k += 1;
+            }
+        }
+        eprintln!("MELEE_GX_WGSL_DIR: {k} files checked");
+    }
+    eprintln!("{n} oracle configs; stages with renumbered ids: {}", RENUMBERED.load(std::sync::atomic::Ordering::Relaxed));
+}

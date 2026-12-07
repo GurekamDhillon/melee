@@ -44,14 +44,26 @@ pub fn log_line(msg: &str) {
 /// The scene kind of the VS match (`GS_VS`, scene_name "vs").
 pub const SCENE_VS: u8 = 2;
 
-/// Allocator / renderer modes a run that snapshots the engine needs (and a replay of such a run repeats).
-pub fn prepare_rollback_run(headless: bool) {
+/// Allocator / renderer modes a run that snapshots the engine needs (and a replay of such a run repeats). The returned
+/// guard marks the process's run as a rollback run until it drops (the caller holds it for the whole run).
+#[must_use]
+pub fn prepare_rollback_run(headless: bool) -> RollbackRun {
     ROLLBACK_RUN.store(true, std::sync::atomic::Ordering::Relaxed);
     melee_engine::arena::set_trim(false);
     rollback_gx_mode(headless);
     // the sound is game state (a static, its buffers in the arena) a load restores: the mix stays on the game thread
     // (the mixer thread would hold the sound's lock while a snapshot copies it)
     std::env::set_var("MELEE_AUDIO_GAME_THREAD", "1");
+    RollbackRun(())
+}
+
+/// A rollback run in progress ([`prepare_rollback_run`]); dropping it ends it ([`is_rollback_run`] false again).
+pub struct RollbackRun(());
+
+impl Drop for RollbackRun {
+    fn drop(&mut self) {
+        ROLLBACK_RUN.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 /// The GX decode mode of a run that takes rollback snapshots, decided once here for every such path (the play flow's
@@ -133,6 +145,15 @@ pub fn pose_capture_allowed(on: bool, tag: &str) -> bool {
     false
 }
 
+/// Every game's `set_interp` (RetailPlay, play's engine match, SlpPlay): pose capture on when allowed, the GX chunks to
+/// it (no mid-frame chunks while it captures); returns what was applied.
+pub fn apply_interp(on: bool, tag: &str) -> bool {
+    let on = on && pose_capture_allowed(on, tag);
+    melee_runtime::pose_capture::ON.store(on, std::sync::atomic::Ordering::Relaxed);
+    melee_engine::gxbridge::apply_chunk();
+    on
+}
+
 /// The settings overlay's interpolation row in a run that cannot switch it on (`locked`): saved for the next launch
 /// instead of applied, with a note why, so the overlay never shows a live switch the run did not make (rv45 M2).
 pub fn sync_interp_row(o: &mut crate::settings_overlay::Overlay, locked: bool) {
@@ -167,13 +188,25 @@ pub fn interp_switch_check() -> Result<Vec<String>, String> {
     if o.row_state("interp").map(|r| r.0) != Some(true) {
         return Err("outside rollback the overlay's interpolation row is not live".into());
     }
-    out.push("ok   outside rollback, no trim, decode on its thread: interpolation allowed, its row live".into());
-    // the same process as a rollback run (the flag prepare_rollback_run sets; its GX mode is the thread already)
-    ROLLBACK_RUN.store(true, std::sync::atomic::Ordering::Relaxed);
-    if !interp_locked() || pose_capture_allowed(true, "check") || !pose_capture_allowed(false, "check") {
+    // the games' shared set_interp outside rollback: on, pose capture on, mid-frame chunks off while it captures
+    if !apply_interp(true, "check") || !melee_runtime::pose_capture::on() || melee_engine::gxbridge::shim().gx.chunk != 0 {
+        return Err("outside rollback the games' set_interp did not turn capture on with whole-frame jobs".into());
+    }
+    if apply_interp(false, "check") || melee_runtime::pose_capture::on() {
+        return Err("the games' set_interp did not turn capture off".into());
+    }
+    out.push("ok   outside rollback, no trim, decode on its thread: interpolation allowed (capture on, whole-frame jobs), its row live".into());
+    // a rollback run decoding in the tick allows it (the decision; this process's decode is on its thread)
+    if interp_refused(true, true, false) || interp_refused(false, true, true) || !interp_refused(true, true, true) || interp_refused(true, false, true) {
+        return Err("the decision table (on, rollback run, decode on its thread)".into());
+    }
+    out.push("ok   decision: refused only on + rollback run + decode on its thread (a rollback run in the tick allows it)".into());
+    // the same process as a rollback run: the real prepare_rollback_run guard (its GX mode is the thread already)
+    let run = prepare_rollback_run(false);
+    if !interp_locked() || pose_capture_allowed(true, "check") || !pose_capture_allowed(false, "check") || apply_interp(true, "check") || melee_runtime::pose_capture::on() {
         return Err("a rollback run on the decode thread did not refuse interpolation (or refused turning it off)".into());
     }
-    out.push("ok   rollback run, decode on its thread: interpolation refused, off allowed".into());
+    out.push("ok   rollback run, decode on its thread: interpolation refused (the games' set_interp too), off allowed".into());
     // the live switch: the overlay's row saves for the next launch, its change is not live (RetailPlay applies live ones only)
     sync_interp_row(&mut o, interp_locked());
     let before = o.row_state("interp").ok_or("no interpolation row")?;
@@ -195,6 +228,13 @@ pub fn interp_switch_check() -> Result<Vec<String>, String> {
         return Err("the loop with a game that accepts did not turn interpolation on".into());
     }
     out.push("ok   the loop keeps interpolation off after the game refused it (and asks no more); on when accepted".into());
+    // the run ends: a later run of the same process (links.rs: a match, then a replay) allows it again
+    drop(run);
+    if is_rollback_run() || interp_locked() || !apply_interp(true, "check") {
+        return Err("after the rollback run's guard dropped, interpolation was still refused".into());
+    }
+    let _ = apply_interp(false, "check");
+    out.push("ok   the rollback run's guard dropped: the next run of the process allows interpolation".into());
     Ok(out)
 }
 

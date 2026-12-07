@@ -1538,10 +1538,9 @@ pub fn run_windowed<G: Game>(game: G, pads: PadSystem, cfg: WindowConfig) -> Res
         let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
         let _ = writeln!(f, "S,0,{:.3},0,", unix.as_secs_f64() * 1e3);
     }
-    if app.interp_env {
-        app.interp = true;
-        app.game.set_interp(true);
-    }
+    // the startup switch as every later one: the loop follows what the game applied (rv46)
+    let game = &mut app.game;
+    (app.interp, app.interp_env) = interp_switch(|on| game.set_interp(on), app.interp, app.interp_env);
     // run_app is run_app_on_demand on Windows / X11 / Wayland; on demand, the loop survives for reuse
     with_event_loop(|el| {
         use winit::platform::run_on_demand::EventLoopExtRunOnDemand;

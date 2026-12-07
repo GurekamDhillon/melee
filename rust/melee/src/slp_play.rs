@@ -272,10 +272,10 @@ impl Game for SlpPlay {
 
 
     fn set_interp(&mut self, on: bool) -> bool {
-        let on = on && crate::play_net::pose_capture_allowed(on, "replay");
-        self.interp = on;
-        melee_runtime::pose_capture::ON.store(on, std::sync::atomic::Ordering::Relaxed);
-        on
+        // through apply_chunk too: the replay decodes on its thread without trim (16 KB mid-frame chunks), the
+        // combination whose FIFO decode lost its place with pose capture; whole-frame jobs while it is on (rv46)
+        self.interp = crate::play_net::apply_interp(on, "replay");
+        self.interp
     }
 
     fn present(&mut self, window: &Arc<Window>, alpha: f64) {

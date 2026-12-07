@@ -1361,10 +1361,9 @@ impl Game for Play {
     }
 
     fn set_interp(&mut self, on: bool) -> bool {
-        let on = on && crate::play_net::pose_capture_allowed(on, "play");
+        let on = crate::play_net::apply_interp(on, "play");
         log(&format!("render interpolation {}", if on { "on" } else { "off" }));
         self.interp = on;
-        melee_runtime::pose_capture::ON.store(on, std::sync::atomic::Ordering::Relaxed);
         on
     }
 
@@ -1827,12 +1826,15 @@ pub fn play(args: &[String]) -> ExitCode {
             log("online menus: the online matches run in this window (one process for the whole online loop)");
         }
         let rollback_mode = net.is_some() || sync_k.is_some() || seekable || feed.as_ref().map_or(false, |f| f.r.flags & 1 != 0) || lab_mod || hosted || online_inproc;
-        if rollback_mode {
-            crate::play_net::prepare_rollback_run(has("--headless"));
+        // held for the whole run (to this function's return): a later run of the same process (links.rs plays a match,
+        // then a replay) is not a rollback run (rv46)
+        let _rollback_run = rollback_mode.then(|| {
+            let g = crate::play_net::prepare_rollback_run(has("--headless"));
             // the GX shim (a static the snapshots restore) with all its buffers and Arcs in the arena from the start
             let _s = melee_engine::arena::GameScope::enter();
             let _ = melee_engine::gxbridge::shim();
-        }
+            g
+        });
         let seed = seed.unwrap_or_else(|| std::env::var("MELEE_TEST_SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(12345));
         std::env::set_var("MELEE_TEST_SEED", seed.to_string());
         let mut presets = presets;

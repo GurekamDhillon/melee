@@ -102,6 +102,17 @@ fn answer(s: &mut (impl Read + Write), handler: &mut dyn FnMut(&str) -> String) 
     s.flush()
 }
 
+/// The running copy's answer line. An empty one (EOF before any byte: it crashed or closed without answering) is an
+/// error, so the caller acts on the link itself rather than taking it as refused (review rv41 #2); `write_err` is the
+/// broken-pipe error the write met, if any, reported in its place.
+fn reply(r: &mut dyn Read, write_err: Option<io::Error>) -> io::Result<Sent> {
+    match read_line(r, 512) {
+        Ok(Some(l)) if !l.is_empty() => Ok(Sent::Reply(l)),
+        Ok(_) => Err(write_err.unwrap_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "the running copy closed without answering"))),
+        Err(e) => Err(write_err.unwrap_or(e)),
+    }
+}
+
 /// Forward `link` to the running copy at [`endpoint`].
 pub fn forward(link: &str) -> io::Result<Sent> {
     match endpoint() {
@@ -130,13 +141,14 @@ mod imp {
         s.set_write_timeout(Some(TIMEOUT))?;
         // an over-long link: the copy stops reading at MAX_LINK, answers and closes, so the rest of our write can
         // meet a closed socket; its answer is still there to read
+        let mut write_err = None;
         if let Err(e) = s.write_all(link.as_bytes()).and_then(|()| s.write_all(b"\n")) {
             if !matches!(e.kind(), io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset) {
                 return Err(e);
             }
+            write_err = Some(e);
         }
-        let reply = read_line(&mut s, 512)?.unwrap_or_default();
-        Ok(Sent::Reply(reply))
+        reply(&mut s, write_err)
     }
 
     /// A bound endpoint, or the news that another copy holds it.
@@ -564,6 +576,22 @@ mod tests {
         std::fs::write(&ep3, "keep").unwrap();
         assert!(bind(&ep3).is_err());
         assert_eq!(std::fs::read_to_string(&ep3).unwrap(), "keep");
+    }
+
+    /// Review rv41 #2: a running copy that accepts and closes without answering is an error (the caller then acts on
+    /// the link itself), not an empty reply.
+    #[test]
+    fn closed_without_answer_is_an_error() {
+        let ep = tmp("closed");
+        let l = std::os::unix::net::UnixListener::bind(&ep).unwrap();
+        let t = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut b = [0u8; 64];
+            let _ = s.read(&mut b);
+            drop(s);
+        });
+        assert!(forward_to(&ep, "melee://v1/recap/a").is_err());
+        t.join().unwrap();
     }
 
     /// Two processes: this test binary runs again as the second copy (MELEE_LINKS_TEST_CHILD), forwards its link to

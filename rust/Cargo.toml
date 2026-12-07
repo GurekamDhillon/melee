@@ -1,3 +1,6 @@
+# trim-paths: stable on the build toolchain (nightly-2026-11-13); the semantics lint's nightly-2026-02-14 still needs the opt-in
+cargo-features = ["trim-paths"]
+
 # Native Rust port of GD's Melee. See ../RUST_PORT.md and ../docs/rust-port/inventory.md.
 # One crate per port group (docs/rust-port/inventory.md "Port groups"); the groups are an order of
 # work, headers are cyclic in C, so later crates depend on earlier ones, never the reverse.

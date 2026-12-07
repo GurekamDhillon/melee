@@ -830,9 +830,9 @@ pub fn forfeit_step(confirm: bool, z_hold: u16, trigger: u32, held: u32) -> (boo
 pub fn random_legal_stage(seed: u32) -> u16 {
     let legal: std::vec::Vec<u16> = ONLINE_STAGES.iter().copied().filter(|&s| stage_allowed(s)).collect();
     if legal.is_empty() {
-        return ONLINE_STAGES[seed as usize % ONLINE_STAGES.len()];
+        return ONLINE_STAGES[melee_core::ppc::Ppc::prem(seed as usize, ONLINE_STAGES.len())];
     }
-    legal[seed as usize % legal.len()]
+    legal[melee_core::ppc::Ppc::prem(seed as usize, legal.len())]
 }
 
 /// B held mid-set does not leave the select (mncharsel's held-B exit asks; the proposal: B does nothing, Melee's error

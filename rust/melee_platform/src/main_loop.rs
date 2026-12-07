@@ -398,6 +398,20 @@ pub fn window_hidden() -> bool {
     }
 }
 
+/// `MELEE_WINDOW_OFFSCREEN=1` with [`window_hidden`] (the warm pass's helpers, warm_pass.rs): presents go to an
+/// offscreen texture and the window's surface never gets a swapchain (gfx.rs `Presenter::offscreen`). A hidden
+/// window alone is not hidden everywhere: on Wayland `set_visible(false)` is a no-op and a surface is mapped (shown)
+/// as soon as it commits a buffer, which every swapchain present does (Dec 6: the helpers' CPU matches covered the
+/// player's game on Hyprland). Without a swapchain nothing is ever committed, so the window is never mapped.
+/// Ignored without MELEE_WINDOW_HIDDEN: a window someone sees always presents.
+pub fn offscreen_present() -> bool {
+    offscreen_from(window_hidden(), std::env::var("MELEE_WINDOW_OFFSCREEN").ok().as_deref())
+}
+
+fn offscreen_from(hidden: bool, v: Option<&str>) -> bool {
+    hidden && v.is_some_and(|v| !matches!(v.trim().to_ascii_lowercase().as_str(), "" | "0" | "false" | "off" | "no"))
+}
+
 /// The winit fullscreen value for `mode` on `w`'s current monitor.
 fn winit_fullscreen(w: &Window, mode: FullscreenMode) -> Option<Fullscreen> {
     match mode {
@@ -1608,6 +1622,22 @@ pub fn ctrl_f_route(owned: bool, down: bool, repeat: bool, ctrl: bool, alt: bool
         return (false, true, down);
     }
     (false, false, false)
+}
+
+#[cfg(test)]
+mod offscreen_tests {
+    use super::offscreen_from;
+
+    #[test]
+    fn offscreen_needs_a_hidden_window_and_the_flag() {
+        assert!(offscreen_from(true, Some("1")));
+        assert!(offscreen_from(true, Some("on")));
+        for v in [None, Some(""), Some("0"), Some("off"), Some("false"), Some("no")] {
+            assert!(!offscreen_from(true, v), "{v:?}");
+        }
+        // a window someone sees always presents
+        assert!(!offscreen_from(false, Some("1")));
+    }
 }
 
 #[cfg(test)]

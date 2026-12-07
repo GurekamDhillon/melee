@@ -16,9 +16,9 @@
 //!   say busy, so the site's ready check waits (up to 3 minutes) and the ticker shows the match waiting; once that
 //!   select is free (the game over, back on it idle or searching) the ladder takes over. In an offline fight the
 //!   ticker counts down and the player leaves at the end of the current stock or after [`NOTICE_FRAMES`].
-//! - **The set** is played as a Direct set; its score is counted here as well as on the site
-//!   (`ladder_client::record_game`), so the set ends when one side has the majority: the results, then the online
-//!   menu on the ladder row.
+//! - **The set** is played as a Direct set; its score and its end are the SITE's (its upload and queue answers,
+//!   `ladder_client::site_says`), never counted here: when the site says the set is over, the online menu on the
+//!   ladder row, and the matched strip is gone.
 //!
 //! Nothing here runs during an online fight.
 
@@ -79,6 +79,23 @@ struct St {
 
 thread_local! {
     static ST: RefCell<St> = RefCell::new(St::default());
+}
+
+/// What the Ladder row does for an account state (pure, tested): the browser only when signed out; with an account
+/// held the select opens at once (a pick while the sign-in is still on waits for it, it never starts another).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowPick {
+    SignIn,
+    Open,
+    Wait,
+}
+
+pub fn row_pick(a: &Acct) -> RowPick {
+    match a {
+        Acct::SignedIn { .. } => RowPick::Open,
+        Acct::SigningIn | Acct::NotSetUp => RowPick::Wait,
+        Acct::SignedOut => RowPick::SignIn,
+    }
 }
 
 /// The ladder select's phase and timer for a queue state (pure, tested): `(phase, secs, conn)`. A matched state on
@@ -160,8 +177,15 @@ impl RetailPlay {
         // the ladder row's pick
         match so::take_ranked() {
             so::RANKED_SIGN_IN => {
-                log("the ladder row, signed out: the browser sign-in, then the queue");
-                lc::send(Cmd::SignInJoin);
+                // the menu's flag can be a tick behind the account: decide from the view
+                match row_pick(&v.acct) {
+                    RowPick::SignIn => {
+                        log("the ladder row, signed out: the browser sign-in, then the queue");
+                        lc::send(Cmd::SignInJoin);
+                    }
+                    RowPick::Open => log("the ladder row: signed in already, no browser; the select"),
+                    RowPick::Wait => log("the ladder row: a sign-in is on, no second one"),
+                }
                 st.sign_in_open = true;
             }
             so::RANKED_OPEN => {
@@ -195,6 +219,10 @@ impl RetailPlay {
                 st.hold_from = kind;
             }
             sc::LREQ_LEAVE => {
+                // the player leaves the ladder: its matched strip goes with it
+                if let Queue::Matched(m) = &v.queue {
+                    lc::hide_strip(m.set_id);
+                }
                 lc::send(Cmd::Leave);
                 st.hold = HOLD_FRAMES;
                 st.hold_from = kind;
@@ -219,6 +247,16 @@ impl RetailPlay {
             st.busy = busy;
             lc::send(Cmd::Busy(busy));
             log(if busy { "another online game is on: a pairing waits for it" } else { "free for a pairing" });
+        }
+
+        // the SITE says the set is over (its upload answer or its queue) while the select waits for a next game: the
+        // select's link is closed and the player is back on the online menu (the client never leaves on its own count)
+        if on_css && mode == so::MODE_DIRECT && lc::set_id() != 0 && lc::set_decided() {
+            log("the site says the set is over: leaving the set's select");
+            sc::with(|o| o.cancel = true);
+            ST.with(|s| *s.borrow_mut() = st);
+            self.ladder_set_over();
+            return None;
         }
 
         // a pairing to go to, never into a game
@@ -360,6 +398,14 @@ impl RetailPlay {
 mod tests {
     use super::*;
     use crate::ladder_client::{Matched, Waiting};
+
+    #[test]
+    fn the_row_never_opens_the_browser_with_an_account() {
+        assert_eq!(row_pick(&Acct::SignedIn { name: String::new(), code: None }), RowPick::Open);
+        assert_eq!(row_pick(&Acct::SignedIn { name: "Me".into(), code: Some("ME#1".into()) }), RowPick::Open);
+        assert_eq!(row_pick(&Acct::SigningIn), RowPick::Wait);
+        assert_eq!(row_pick(&Acct::SignedOut), RowPick::SignIn);
+    }
 
     #[test]
     fn panel_states() {

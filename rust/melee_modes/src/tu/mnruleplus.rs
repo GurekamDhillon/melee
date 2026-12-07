@@ -408,9 +408,7 @@ pub unsafe extern "C" fn fn_8023201C(mut gobj: *mut HSD_GObj) {
                 break;
             }
         }
-        mn_804A04F0.confirmed_selection = (*data)
-            .rule_values
-            .values[mn_804A04F0.hovered_selection as usize];
+        mn_804A04F0.confirmed_selection = rule_value_at(data, mn_804A04F0.hovered_selection as usize);
         return;
     } else if buttons & 2 != 0 {
         sfxMove();
@@ -427,9 +425,7 @@ pub unsafe extern "C" fn fn_8023201C(mut gobj: *mut HSD_GObj) {
                 break;
             }
         }
-        mn_804A04F0.confirmed_selection = (*data)
-            .rule_values
-            .values[mn_804A04F0.hovered_selection as usize];
+        mn_804A04F0.confirmed_selection = rule_value_at(data, mn_804A04F0.hovered_selection as usize);
         return;
     } else if mn_804A04F0.hovered_selection as i32
         != 5
@@ -1093,7 +1089,7 @@ pub unsafe extern "C" fn fn_80232F44(mut gobj: *mut HSD_GObj) {
         if (*data).hovered_selection as i32 != mn_804A04F0.hovered_selection as i32 {
             selection_changed = 1;
         }
-        if (*data).rule_values.values[mn_804A04F0.hovered_selection as usize]
+        if rule_value_at(data, mn_804A04F0.hovered_selection as usize)
             as i32
             != mn_804A04F0.confirmed_selection as i32
         {
@@ -1109,7 +1105,7 @@ pub unsafe extern "C" fn fn_80232F44(mut gobj: *mut HSD_GObj) {
         (*data).hovered_selection = mn_804A04F0.hovered_selection as u8;
     }
     if value_changed as i32 != 0 {
-        (*data).rule_values.values[(*data).hovered_selection as usize] = mn_804A04F0
+        *rule_value_ptr(data, (*data).hovered_selection as usize) = mn_804A04F0
             .confirmed_selection;
         data2 = (*gobj).user_data as *mut MenuRulesPlusData;
         (*gmMainLib_GetGameRules()).stock_time_limit = (*data2)
@@ -1251,9 +1247,7 @@ pub unsafe extern "C" fn mn_80233218(mut state: MenuState) -> *mut HSD_GObj {
                 as *mut *mut HSD_JObj, &[i, -1]);
         i += 1;
     }
-    mn_804A04F0.confirmed_selection = (*user_data)
-        .rule_values
-        .values[(*user_data).hovered_selection as usize];
+    mn_804A04F0.confirmed_selection = rule_value_at(user_data, (*user_data).hovered_selection as usize);
     if state as u8 as i32 != 0 {
         let mut anim_jobj: *mut HSD_JObj = (*user_data)
             .xC[2 as i32 as usize];
@@ -1523,3 +1517,38 @@ pub unsafe extern "C" fn mn_802339FC() {
     (*think).set_flags_3(HSD_GObj_804D783C as u8);
 }
 pub const NULL: i32 = 0;
+
+/// C indexes `rule_values.values[i]` with i up to 5 although the array holds 5
+/// bytes; row 5 (Random Stage) reads the adjacent field `x7` (offset 0x7), which
+/// vanilla never writes. Model it as a read of the struct bytes, not as 0.
+#[inline]
+pub unsafe fn rule_value_ptr(data: *mut MenuRulesPlusData, i: usize) -> *mut u8 {
+    debug_assert!(i <= 5);
+    (data as *mut u8).add(core::mem::offset_of!(MenuRulesPlusData, rule_values) + i)
+}
+
+#[inline]
+pub unsafe fn rule_value_at(data: *mut MenuRulesPlusData, i: usize) -> u8 {
+    *rule_value_ptr(data, i)
+}
+
+#[cfg(test)]
+mod rule_row5_tests {
+    use super::*;
+
+    #[test]
+    fn row5_reads_adjacent_x7_without_panic() {
+        let mut d: MenuRulesPlusData = unsafe { core::mem::zeroed() };
+        unsafe {
+            d.rule_values.values = [1, 2, 3, 4, 5];
+            d.x7 = 0x9C;
+            let p = &mut d as *mut MenuRulesPlusData;
+            for i in 0..5 {
+                assert_eq!(rule_value_at(p, i), (i + 1) as u8);
+            }
+            assert_eq!(rule_value_at(p, 5), 0x9C);
+            *rule_value_ptr(p, 5) = 7;
+            assert_eq!(d.x7, 7);
+        }
+    }
+}

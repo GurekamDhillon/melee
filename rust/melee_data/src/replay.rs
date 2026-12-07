@@ -356,11 +356,11 @@ pub fn parse_into(rp: &mut Replay, d: &[u8], want_post: bool) -> Result<(), Pars
                         }
                     }
                 }
-                0x38 if pass == 1 && rp.post.is_some() => {
+                0x38 if pass == 1 && rp.post.is_some() && sz >= 0x21 => {
                     let frame = be32(&b[1..]) as i32;
                     let port = b[5] as usize;
                     let fol = (b[6] != 0) as usize;
-                    if frame >= rp.first && frame <= rp.last && port < 4 && sz >= 0x21 {
+                    if frame >= rp.first && frame <= rp.last && port < 4 {
                         let idx = (frame - rp.first) as usize * SLOTS + port * 2 + fol;
                         let q = &mut rp.post.as_mut().unwrap()[idx];
                         q.action = ((b[8] as u16) << 8) | b[9] as u16;
@@ -608,5 +608,12 @@ mod crafted_tests {
         let d = slp(&[(0x37, 0x40)], &[pre(-123), pre(3_599_000)]);
         assert!(d.len() < 1024);
         assert_eq!(parse(&d, false).err(), Some(ParseError::BadRange));
+    }
+
+    /// A post-frame (0x38) shorter than its fields is skipped, not read past (security audit L11).
+    #[test]
+    fn short_post_frame_is_not_read() {
+        let d = slp(&[(0x37, 0x40), (0x38, 2)], &[pre(-123), vec![0x38, 0, 0]]);
+        let _ = parse(&d, true);
     }
 }

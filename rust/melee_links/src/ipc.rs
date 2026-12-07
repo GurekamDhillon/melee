@@ -3,7 +3,8 @@
 //! * Linux / Unix: a Unix socket, `$XDG_RUNTIME_DIR/melee-links.sock`, mode 0600 (the directory itself is the user's
 //!   own, 0700). No `XDG_RUNTIME_DIR` = no forwarding (each copy acts on its own links).
 //! * Windows: a named pipe, `\\.\pipe\melee-links-<user SID>`, one instance (`FILE_FLAG_FIRST_PIPE_INSTANCE`: a second
-//!   server cannot take it over), remote clients rejected, a DACL for the current user only; the client opens it for
+//!   server cannot take it over), remote clients rejected, a DACL for the current user only (read/write; the server also
+//!   checks the client process runs as that user); the client opens it for
 //!   identification only (no impersonation) and talks only to a server process of its own user (security audit L4).
 //! * `MELEE_LINK_IPC` overrides the endpoint (a socket path / a pipe name): tests, and two installs side by side.
 //!
@@ -210,7 +211,7 @@ mod imp {
     use windows_sys::Win32::Security::Authorization::{ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
     use windows_sys::Win32::Security::{EqualSid, GetTokenInformation, TokenUser, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER};
     use windows_sys::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION;
-    use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
+    use windows_sys::Win32::System::Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId};
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION};
 
     fn wide(s: &str) -> Vec<u16> {
@@ -262,13 +263,13 @@ mod imp {
         them.is_some_and(|t| unsafe { EqualSid(me.sid(), t.sid()) } != 0)
     }
 
-    /// A security descriptor that lets only the current user (and app containers running as that user: the YouGame
-    /// sandbox) open the pipe, in place of the default one that gives Everyone read access.
+    /// A security descriptor that lets only the current user open the pipe, in place of the default one that gives
+    /// Everyone read access.
     struct OwnerOnly(PSECURITY_DESCRIPTOR);
     impl OwnerOnly {
         fn new() -> io::Result<OwnerOnly> {
             let sid = user_sid().ok_or_else(|| io::Error::other("no user SID"))?;
-            let sddl = wide(&format!("D:P(A;;GA;;;{sid})(A;;GA;;;AC)"));
+            let sddl = wide(&format!("D:P(A;;GRGW;;;{sid})"));
             let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
             if unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), SDDL_REVISION_1, &mut sd, std::ptr::null_mut()) } == 0 {
                 return Err(io::Error::last_os_error());
@@ -435,7 +436,9 @@ mod imp {
                     Err(e) if e.raw_os_error() == Some(ERROR_PIPE_CONNECTED as i32) => true,
                     Err(_) => false,
                 };
-                if ok {
+                // the client must run as this user too (the DACL says so; this checks the process behind the handle)
+                let mut pid = 0u32;
+                if ok && unsafe { GetNamedPipeClientProcessId(self.h, &mut pid) } != 0 && same_user(pid) {
                     let mut c = Conn { h: self.h, ev: self.ev, deadline: std::time::Instant::now() + TIMEOUT };
                     let _ = answer(&mut c, &mut handler);
                 }

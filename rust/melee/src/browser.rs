@@ -541,19 +541,8 @@ impl RetailPlay {
                 self.e.as_mut().unwrap().goto_mode(melee_types::GM_HANYU_CSS as u8);
             }
         }
-        // a ladder pairing (ladder_client.rs): Direct with the opponent's code, as if it had been typed on the code
-        // screen, the stage pick limited to the set's legal stages; the online select opens and Start searches
-        if self.e.is_some() && self.cur.0 as u32 == melee_types::GM_MENU && melee_modes::tu::slippi_online::enabled() {
-            if let Some(c) = crate::ladder_client::take_connect() {
-                use melee_modes::tu::slippi_online as so;
-                log(&format!("online menu: ladder set {}: Direct with {}", c.set_id, c.code));
-                melee_modes::tu::slippi_css::set_ladder_stages(&c.stages);
-                so::set_direct_code(&c.code);
-                so::repick(so::MODE_DIRECT);
-                melee_modes::tu::slippi_css::begin(so::MODE_DIRECT, "");
-                self.e.as_mut().unwrap().goto_mode(melee_types::GM_HANYU_CSS as u8);
-            }
-        }
+        // a ladder pairing is ladder_ranked.rs's: the found moment on the ladder's select, then Direct with the
+        // opponent's code (its `repick` reaches the pick below)
         let Some(mode) = melee_modes::tu::slippi_online::take_pick() else { return };
         let name = melee_modes::tu::slippi_online::mode_name(mode);
         let typed = melee_modes::tu::slippi_online::take_direct_code();
@@ -848,6 +837,14 @@ impl RetailPlay {
     /// come from the online select (`MELEE_SLIPPI_AFTER`, set at its handoff).
     pub(super) fn slippi_after_back(&mut self) -> bool {
         let Some(mode) = std::env::var("MELEE_SLIPPI_AFTER").ok().filter(|v| !v.is_empty()) else { return false };
+        // a ladder set's last game (ladder_ranked.rs): the online menu, on the ladder row
+        if mode == crate::slippi_css_host::AFTER_LADDER {
+            if crate::slippi_link::inprocess() {
+                self.slippi_match_cleanup();
+            }
+            std::env::remove_var("MELEE_SLIPPI_AFTER");
+            return self.ladder_set_over();
+        }
         // tests: the select's pad script after the match
         let pad = std::env::var("MELEE_SLIPPI_BACK_PAD_SCRIPT").ok();
         if self.slippi_relaunch_select(("MELEE_SLIPPI_BACK", &mode), pad, "select") {

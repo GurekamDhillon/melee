@@ -3262,6 +3262,10 @@ pub unsafe extern "C" fn mn_8022B3A0(mut state: u8_0) -> *mut HSD_GObj {
             mn_8022F3D8(jobj.value as *mut HSD_JObj, 0x12 as u8_0, TOBJ_MASK);
             mn_8022F3D8(jobj.value as *mut HSD_JObj, 0x13 as u8_0, TOBJ_MASK);
             HSD_JObjAnim(jobj.value);
+            // port: the Slippi online menu's Ranked row is our ladder: its label art reads Ladder (slippi_online.rs)
+            if menu_kind as ::core::ffi::c_int == MENU_KIND_8 as ::core::ffi::c_int && i == super::slippi_online::row_of(super::slippi_online::MODE_RANKED) as ::core::ffi::c_int {
+                super::slippi_online::ranked_label(jobj.value);
+            }
             if i == hovered_selection as ::core::ffi::c_int {
                 HSD_JObjReqAnimAll(
                     cursor_parts[2 as ::core::ffi::c_int as usize],

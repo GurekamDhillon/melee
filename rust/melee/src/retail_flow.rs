@@ -9,6 +9,10 @@
 //! launcher does (`SceneLaunch_SeedVs`: the first match starts at once), and after its results the retail CSS follows.
 /// The render tick an Unranked match ended on, while its results are up (0: none); `slippi_after_back` follows.
 static SLIPPI_AFTER_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+thread_local! {
+    /// The ladder's notice for an offline fight (ladder_ranked.rs), for the ticker (game thread only).
+    static LADDER_NOTICE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
 
 use melee_platform::gfx::{write_png, Presenter};
 use melee_platform::pad::*;
@@ -70,6 +74,8 @@ const ARM_FRAMES: u32 = 1;
 
 #[path = "browser.rs"]
 mod browser;
+#[path = "ladder_ranked.rs"]
+mod ladder_ranked;
 #[path = "link_host.rs"]
 mod link_host;
 
@@ -1117,6 +1123,10 @@ impl RetailPlay {
             self.profile_test_stage();
         }
         self.session_exit();
+        // the online menu's ladder row and the ladder's select (ladder_ranked.rs; nothing in an online fight)
+        let fight = self.ladder_fight();
+        let notice = self.ladder_ranked_tick(fight);
+        LADDER_NOTICE.with(|n| *n.borrow_mut() = notice);
         self.slippi_online_pick();
         crate::slippi_css_host::poll();
         self.slippi_online_match();
@@ -1430,10 +1440,18 @@ impl RetailPlay {
         }
         // the ladder's rows and strip (ladder_client.rs: reads its thread's view without waiting; nothing but the
         // match flag while a fight is on)
-        // only the fight itself: between the games of an online set the menus run and queued games upload
-        let fight = matches!(self.cur.1 as u32, melee_types::GS_VS | 3);
-        crate::ladder_client::ui_tick(self.settings.as_mut().unwrap(), fight);
+        // only the fight itself: between the games of an online set the menus run and queued games upload; an
+        // offline fight (training, a CPU) keeps the queue going (ladder_ranked.rs)
+        let fight = self.ladder_fight();
+        let notice = LADDER_NOTICE.with(|n| n.borrow_mut().take());
+        crate::ladder_client::ui_tick(self.settings.as_mut().unwrap(), fight, notice);
         let o = self.settings.as_mut().unwrap();
+        // the ladder's own select shows its state in Slippi's panel; elsewhere on a select the ticker sits low (the
+        // select's BACK banner holds the top right)
+        if melee_modes::tu::slippi_css::active() && melee_modes::tu::slippi_css::ladder().on {
+            o.ticker = None;
+        }
+        o.ticker_low = self.cur.1 as u32 == melee_types::GS_CSS;
         // Shift+Tab under YouGame (own window) opens this menu too: one F1 press.
         let f1 = (pads.focused && pads.keys_down.contains(&winit::keyboard::KeyCode::F1)) || melee_platform::yougame::take_menu_request();
         let keys: Vec<u32> = if o.open { pads.ui_keys.as_mut().map(std::mem::take).unwrap_or_default() } else { Vec::new() };
@@ -1474,7 +1492,6 @@ impl RetailPlay {
                 "action:menu" => self.exit_req = Some(true),
                 "action:quit" => self.exit_req = Some(false),
                 "action:ladder_account" => crate::ladder_client::account_action(),
-                "action:ladder_queue" => crate::ladder_client::queue_action(),
                 "overlay" => self.hud_request = Some(on),
                 "vsync" | "fps_cap" | "interp" => {
                     let p = self.pacing.get_or_insert_with(Default::default);

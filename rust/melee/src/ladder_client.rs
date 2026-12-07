@@ -3,9 +3,15 @@
 //! queue, and the status polls. The game thread never waits on it: it sends a [`Cmd`] over a channel and reads the
 //! last [`View`] with `try_lock` (a busy lock skips that frame's read).
 //!
-//! Polls: every [`POLL_QUEUED`] while queued, every [`POLL_MATCHED`] while matched, every [`POLL_IDLE`] while signed in
-//! and idle (a bracket set can become ready at any time), none while signed out or in a match ([`Cmd::InMatch`]); the
-//! account is looked up once at start and after a sign-in.
+//! Polls: every [`POLL_QUEUED`] while queued or waiting, every [`POLL_MATCHED`] while matched, every [`POLL_IDLE`] while
+//! signed in and idle (a bracket set can become ready at any time), none while signed out or in an online fight
+//! ([`Cmd::InMatch`]); the account is looked up once at start and after a sign-in. An offline fight (training, a CPU)
+//! is polled as the menus are: the queue goes on while the player practises, from this thread only.
+//!
+//! The ready check (site `ladder/queue.rs`): a pairing waits until both clients are seen, up to the site's
+//! `ready_secs` (3 minutes). A poll is the presence; while the player is still in another online game (connected on
+//! another mode's select: [`Cmd::Busy`]) the poll says `busy=1` and does not count. The site answers `waiting` (with
+//! who was seen) meanwhile, and drops the pairing at the deadline, both players back in the queue.
 //!
 //! Bracket sets (site `ladder/bracket.rs`): a signed-in player's ready bracket set comes back as `matched` with an
 //! `event`, and is connected and uploaded exactly like a ladder set (its id is the site's set row; its ruleset is the
@@ -47,8 +53,13 @@ pub enum Cmd {
     SignOut,
     Join,
     Leave,
-    /// A match is on (true) or over (false): no polls while it is on.
+    /// An online fight is on (true) or over (false): no polls while it is on.
     InMatch(bool),
+    /// The player is in another online game (connected on another mode's select): polls say `busy=1`, so a pairing
+    /// waits for them (the site's ready check).
+    Busy(bool),
+    /// The ladder row picked while signed out: the browser sign-in, then the queue.
+    SignInJoin,
     /// Offer the current set's connect again (the Queue row while matched: `Connect`).
     Connect,
     /// A ladder game ended: upload what [`game_over`] queued.
@@ -302,8 +313,20 @@ pub struct Matched {
 pub enum Queue {
     Idle,
     Queued { joined_at: i64 },
+    /// Paired, one client not seen yet (the site's ready check): `until` is the deadline, `seen` `[me, opponent]`.
+    Waiting(Waiting),
     Matched(Matched),
     Cooldown { until: i64 },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Waiting {
+    pub set_id: i64,
+    pub opponent: String,
+    pub opponent_code: String,
+    pub until: i64,
+    /// `[me, opponent]`: who the site has seen since the pairing.
+    pub seen: [bool; 2],
 }
 
 /// A pairing to connect to: Slippi Direct with `code`, the stage pick limited to `stages`.
@@ -338,6 +361,19 @@ pub fn parse_queue(j: &Json) -> Option<Queue> {
         "idle" => Queue::Idle,
         "queued" => Queue::Queued { joined_at: i("joined_at").unwrap_or(0) },
         "cooldown" => Queue::Cooldown { until: i("until").unwrap_or(0) },
+        "waiting" => {
+            let seen = match j.get("seen") {
+                Some(Json::Arr(a)) if a.len() == 2 => [a[0] == Json::Bool(true), a[1] == Json::Bool(true)],
+                _ => [false, false],
+            };
+            Queue::Waiting(Waiting {
+                set_id: i("set_id")?,
+                opponent: j.get("opponent").and_then(Json::str).map(|s| ladder_api::clean(s, 24)).unwrap_or_default(),
+                opponent_code: j.get("opponent_code").and_then(Json::str).filter(|c| code_ok(c))?.to_string(),
+                until: i("until").unwrap_or(0),
+                seen,
+            })
+        }
         "matched" => {
             let wins = match j.get("wins") {
                 Some(Json::Arr(a)) if a.len() == 2 => [a[0].num().unwrap_or(0.0) as i64, a[1].num().unwrap_or(0.0) as i64],
@@ -400,6 +436,8 @@ static HANDLE: OnceLock<Handle> = OnceLock::new();
 /// Start the thread (first call); later calls do nothing. Cheap: no network on the caller's thread.
 pub fn start() {
     HANDLE.get_or_init(|| {
+        // the online menu's ladder row label (drawn from our font when the menu is built)
+        crate::ladder_label::install();
         let (tx, rx) = channel();
         // TEST ONLY (never in a real-net build): MELEE_LADDER_TEST_VIEW pins the view, no thread and no network
         #[cfg(not(feature = "real-net"))]
@@ -417,7 +455,9 @@ pub fn start() {
 
 /// TEST ONLY: parse `MELEE_LADDER_TEST_VIEW`, `;`-separated `key=value` items, for screenshots of the ladder menus:
 /// `acct=signed_out|signing_in|not_set_up|in:<name>:<code>`, `queue=idle|searching:<secs>|matched:<opp>:<code>:<wins>-<losses>[:ruleset|ok[:<event>]]|cooldown:<secs>`,
-/// `err=<label>`, `connect=1` (offer the matched set's Slippi Direct connect once, as the worker would).
+/// `queue=waiting:<opp>:<code>:<secs left>:me|opp` (`me`: this player was seen and waits on the opponent),
+/// `err=<label>`, `connect=1` (offer the matched set's Slippi Direct connect once, as the worker would),
+/// `after=<secs>:<queue spec>` (the queue changes to that spec this many seconds after the start: a transition).
 #[cfg(not(feature = "real-net"))]
 fn test_view(spec: &str, now: i64) -> Option<View> {
     let mut v = View::default();
@@ -440,6 +480,13 @@ fn test_view(spec: &str, now: i64) -> Option<View> {
                     "idle" => Queue::Idle,
                     "searching" => Queue::Queued { joined_at: now - p.get(1)?.parse::<i64>().ok()? },
                     "cooldown" => Queue::Cooldown { until: now + p.get(1)?.parse::<i64>().ok()? },
+                    "waiting" => Queue::Waiting(Waiting {
+                        set_id: 1,
+                        opponent: ladder_api::clean(p.get(1)?, 24),
+                        opponent_code: p.get(2).filter(|c| code_ok(c))?.to_string(),
+                        until: now + p.get(3)?.parse::<i64>().ok()?,
+                        seen: if p.get(4) == Some(&"me") { [true, false] } else { [false, true] },
+                    }),
                     "matched" => {
                         let (a, b) = p.get(3)?.split_once('-')?;
                         let ruleset = if p.get(4) == Some(&"ruleset") { Ruleset { best_of: 3, stocks: 3, timer_secs: 480, legal_stages: vec![31] } } else { Ruleset { best_of: 3, stocks: 4, timer_secs: 480, legal_stages: vec![2, 3, 8, 28, 31, 32] } };
@@ -450,6 +497,13 @@ fn test_view(spec: &str, now: i64) -> Option<View> {
             }
             "err" => v.error = Some(["Members only", "No code", "In set", "Cooldown", "Code in use", "Ruleset", "Offline", "Error"].into_iter().find(|l| *l == val)?),
             "connect" => want_connect = val == "1",
+            // a later state: checked by `test_view_now` (the worker's poll in a real run)
+            "after" => {
+                let (secs, spec) = val.split_once(':')?;
+                let at = now + secs.parse::<i64>().ok()?;
+                let later = test_view(&format!("queue={spec}"), at)?;
+                TEST_AFTER.with(|a| *a = Some((at, later.queue)));
+            }
             _ => return None,
         }
     }
@@ -458,6 +512,25 @@ fn test_view(spec: &str, now: i64) -> Option<View> {
         v.connect = Some(Connect { set_id: m.set_id, code: m.opponent_code.clone(), stages });
     }
     Some(v)
+}
+
+/// TEST ONLY: the `after=` transition of `MELEE_LADDER_TEST_VIEW` (when, and the queue state then).
+#[cfg(not(feature = "real-net"))]
+static TEST_AFTER: melee_engine::arena::SysStatic<Option<(i64, Queue)>> = melee_engine::arena::SysStatic::new(|| None);
+
+/// TEST ONLY: apply a due `after=` transition to the pinned view (a matched state offers its connect, as the worker's
+/// `apply` would).
+#[cfg(not(feature = "real-net"))]
+fn test_view_now(v: &mut View) {
+    let due = TEST_AFTER.with(|a| if a.as_ref().is_some_and(|(t, _)| auth::now_unix() >= *t) { a.take() } else { None });
+    if let Some((_, q)) = due {
+        if let Queue::Matched(m) = &q {
+            let stages = m.ruleset.as_ref().map(|r| r.legal_stages.clone()).unwrap_or_default();
+            v.connect = Some(Connect { set_id: m.set_id, code: m.opponent_code.clone(), stages });
+        }
+        log(&format!("test view: queue now {q:?}"));
+        v.queue = q;
+    }
 }
 
 /// Send a command (never blocks the caller beyond the channel's lock).
@@ -474,14 +547,93 @@ pub fn send(c: Cmd) {
 
 /// The last view, if the lock is free this instant (the game thread never waits).
 pub fn view_now() -> Option<View> {
-    HANDLE.get()?.view.try_lock().ok().map(|v| v.clone())
+    #[allow(unused_mut)]
+    let mut g = HANDLE.get()?.view.try_lock().ok()?;
+    #[cfg(not(feature = "real-net"))]
+    test_view_now(&mut g);
+    Some(g.clone())
 }
 
-/// A pairing to connect to, once per set.
+/// A pairing to connect to, once per set. The set's score so far (the site's) starts the local tally.
 pub fn take_connect() -> Option<Connect> {
-    let c = HANDLE.get()?.view.try_lock().ok()?.connect.take()?;
+    let mut g = HANDLE.get()?.view.try_lock().ok()?;
+    let c = g.connect.take()?;
+    let (wins, best_of) = match &g.queue {
+        Queue::Matched(m) if m.set_id == c.set_id => (m.wins, m.best_of),
+        _ => ([0, 0], 3),
+    };
+    drop(g);
     IN_SET.store(c.set_id, Ordering::Relaxed);
+    tally_start(c.set_id, wins, best_of);
     Some(c)
+}
+
+/// A pairing is waiting to be connected (the menus' side decides when: never during another game).
+pub fn connect_pending() -> bool {
+    HANDLE.get().and_then(|h| h.view.try_lock().ok()).is_some_and(|v| v.connect.is_some())
+}
+
+// The set's score as this client played it: the site's score at the connect plus each game's result here, so the
+// set ends on time (Slippi's ranked sets: until one side has won the majority) without waiting on the site's count.
+static TALLY_SET: AtomicI64 = AtomicI64::new(0);
+static TALLY_ME: AtomicI64 = AtomicI64::new(0);
+static TALLY_OPP: AtomicI64 = AtomicI64::new(0);
+static TALLY_BEST_OF: AtomicI64 = AtomicI64::new(3);
+
+fn tally_start(set_id: i64, wins: [i64; 2], best_of: u8) {
+    TALLY_SET.store(set_id, Ordering::Relaxed);
+    TALLY_ME.store(wins[0], Ordering::Relaxed);
+    TALLY_OPP.store(wins[1], Ordering::Relaxed);
+    TALLY_BEST_OF.store(i64::from(best_of.max(1)), Ordering::Relaxed);
+}
+
+/// The current ladder set's score as played here, `[me, opponent]` (None: no ladder set).
+pub fn tally() -> Option<[i64; 2]> {
+    let s = TALLY_SET.load(Ordering::Relaxed);
+    (s != 0 && s == IN_SET.load(Ordering::Relaxed)).then(|| [TALLY_ME.load(Ordering::Relaxed), TALLY_OPP.load(Ordering::Relaxed)])
+}
+
+/// A game of the ladder set ended here (play_net.rs): `won` the winning port (-1: none, a desync or a drop, which
+/// Slippi replays), `local` this side's port.
+pub fn record_game(won: i32, local: i32) {
+    if tally().is_none() || won < 0 {
+        return;
+    }
+    let side = if won == local { &TALLY_ME } else { &TALLY_OPP };
+    side.fetch_add(1, Ordering::Relaxed);
+    let t = tally().unwrap_or_default();
+    log(&format!("set {}: {}-{} after this game", IN_SET.load(Ordering::Relaxed), t[0], t[1]));
+}
+
+/// The set is decided: one side has won the majority of its best-of.
+pub fn decided(wins: [i64; 2], best_of: i64) -> bool {
+    wins[0].max(wins[1]) > best_of.max(1) / 2
+}
+
+/// The ladder set this client is playing is decided (its link is not kept for another game).
+pub fn set_decided() -> bool {
+    tally().is_some_and(|t| decided(t, TALLY_BEST_OF.load(Ordering::Relaxed)))
+}
+
+/// The ladder set is over here: games are no longer uploaded for it, the stage pick is the online set's again.
+pub fn end_set() {
+    IN_SET.store(0, Ordering::Relaxed);
+    TALLY_SET.store(0, Ordering::Relaxed);
+    melee_modes::tu::slippi_css::set_ladder_stages(&[]);
+}
+
+/// The ladder set's id (0: none).
+pub fn set_id() -> i64 {
+    IN_SET.load(Ordering::Relaxed)
+}
+
+/// TEST ONLY (screenshots): a set's score as if games had been played (`MELEE_LADDER_TEST_SCORE=1-0`).
+#[cfg(not(feature = "real-net"))]
+pub fn test_score() {
+    if let Some((a, b)) = std::env::var("MELEE_LADDER_TEST_SCORE").ok().and_then(|v| v.split_once('-').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))) {
+        TALLY_ME.store(a, Ordering::Relaxed);
+        TALLY_OPP.store(b, Ordering::Relaxed);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -494,13 +646,15 @@ struct Worker {
     acc: Option<Account>,
     base: Base,
     in_match: bool,
+    /// In another online game: polls say `busy=1`.
+    busy: bool,
     /// Sets already offered for a connect.
     offered: Vec<i64>,
 }
 
 impl Worker {
     fn new(view: Arc<Mutex<View>>, cancel: Arc<AtomicBool>) -> Worker {
-        Worker { view, cancel, oidc: None, acc: None, base: ladder_api::base(), in_match: false, offered: Vec::new() }
+        Worker { view, cancel, oidc: None, acc: None, base: ladder_api::base(), in_match: false, busy: false, offered: Vec::new() }
     }
 
     fn set(&self, f: impl FnOnce(&mut View)) {
@@ -545,7 +699,9 @@ impl Worker {
     fn handle(&mut self, c: Cmd) {
         log(&format!("{c:?}"));
         match c {
-            Cmd::SignIn => self.sign_in(),
+            Cmd::SignIn => self.sign_in(false),
+            Cmd::SignInJoin => self.sign_in(true),
+            Cmd::Busy(b) => self.busy = b,
             Cmd::SignOut => {
                 if self.signed_in() && matches!(self.get().queue, Queue::Queued { .. }) {
                     let _ = self.api("DELETE", "/ladder/api/queue", None);
@@ -608,7 +764,7 @@ impl Worker {
         }
     }
 
-    fn sign_in(&mut self) {
+    fn sign_in(&mut self, join: bool) {
         let Some(oidc) = self.oidc.clone() else {
             self.set(|v| v.error = Some("Offline"));
             return;
@@ -640,6 +796,10 @@ impl Worker {
                 self.fetch_me();
                 self.install_key();
                 self.resume_spool();
+                // the ladder row picked while signed out: on into the queue
+                if join && matches!(self.get().queue, Queue::Idle) {
+                    self.join();
+                }
             }
             Err(e) => {
                 log(&format!("sign-in: {e}"));
@@ -900,7 +1060,8 @@ impl Worker {
     }
 
     fn poll(&mut self) {
-        match self.api("GET", "/ladder/api/queue", None) {
+        let path = if self.busy { "/ladder/api/queue?busy=1" } else { "/ladder/api/queue" };
+        match self.api("GET", path, None) {
             Ok((200, Some(j))) => match parse_queue(&j) {
                 Some(q) => self.apply(q),
                 None => log("the queue answer is not understood"),
@@ -915,6 +1076,7 @@ impl Worker {
         let before = self.get().queue;
         if before != q {
             match &q {
+                Queue::Waiting(w) => log(&format!("waiting: set {} vs {} {} (seen {:?}, {} s left)", w.set_id, w.opponent, w.opponent_code, w.seen, w.until - auth::now_unix())),
                 Queue::Matched(m) => log(&format!("matched: set {} vs {} {} ({}-{})", m.set_id, m.opponent, m.opponent_code, m.wins[0], m.wins[1])),
                 q => log(&format!("queue: {q:?}")),
             }
@@ -956,12 +1118,25 @@ thread_local! {
     static LAST: std::cell::RefCell<(View, bool)> = std::cell::RefCell::new((View { acct: Acct::NotSetUp, ..View::default() }, false));
 }
 
-/// Once per tick on the game thread. `in_match`: a fight is on (only the match flag is sent then: no reads, no text).
-pub fn ui_tick(o: &mut crate::settings_overlay::Overlay, in_match: bool) {
+/// What the game is doing this tick, for the ladder (retail_flow.rs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fight {
+    /// Menus, select screens, results.
+    None,
+    /// An online fight: no polls, no reads, no text.
+    Online,
+    /// An offline fight (training, a CPU): the queue goes on; the ticker shows only a found match's notice.
+    Offline,
+}
+
+/// Once per tick on the game thread: the match flag for the worker, the LADDER page's rows, the ticker. `notice`: the
+/// ladder's notice for an offline fight (ladder_ranked.rs), shown on the ticker there.
+pub fn ui_tick(o: &mut crate::settings_overlay::Overlay, fight: Fight, notice: Option<String>) {
     // `LAST` and the view's strings live on the system heap, never in the game arena a load rewinds
     let _s = melee_engine::arena::SysScope::enter();
-    use crate::settings_overlay::{LADDER_ACCOUNT, LADDER_QUEUE};
+    use crate::settings_overlay::{LADDER_ACCOUNT, LADDER_STATUS};
     start();
+    let in_match = fight == Fight::Online;
     let was = LAST.with(|l| l.borrow().1);
     if was != in_match {
         LAST.with(|l| l.borrow_mut().1 = in_match);
@@ -973,10 +1148,10 @@ pub fn ui_tick(o: &mut crate::settings_overlay::Overlay, in_match: bool) {
     }
     let Some(v) = view_now() else { return };
     let prev_matched = LAST.with(|l| matches!(l.borrow().0.queue, Queue::Matched(_)));
-    if prev_matched && !matches!(v.queue, Queue::Matched(_)) {
-        // the set is over: the stage pick is the online set's again, and games are no longer uploaded
-        melee_modes::tu::slippi_css::set_ladder_stages(&[]);
-        IN_SET.store(0, Ordering::Relaxed);
+    if prev_matched && !matches!(v.queue, Queue::Matched(_)) && IN_SET.load(Ordering::Relaxed) != 0 {
+        // the set is over on the site: the stage pick is the online set's again, and games are no longer uploaded
+        log("the set is over on the site");
+        end_set();
     }
     let text = status_text(&v, auth::now_unix());
     o.set_label(LADDER_ACCOUNT, match v.acct {
@@ -987,13 +1162,19 @@ pub fn ui_tick(o: &mut crate::settings_overlay::Overlay, in_match: bool) {
         Acct::SignedIn { name, code } => format!("{name} {}", code.as_deref().unwrap_or("")).trim().to_string(),
         _ => String::new(),
     });
-    o.set_label(LADDER_QUEUE, queue_label(&v.queue));
-    o.set_help(LADDER_QUEUE, &text);
-    o.ticker = match (&v.acct, &v.queue) {
-        (Acct::SignedIn { .. }, Queue::Queued { .. } | Queue::Matched(_)) => Some(text),
+    o.set_help(LADDER_STATUS, &text);
+    o.ticker = match (fight, &v.acct, &v.queue) {
+        (Fight::Offline, ..) => notice,
+        (_, Acct::SignedIn { .. }, Queue::Queued { .. } | Queue::Waiting(_) | Queue::Matched(_)) => Some(text),
         _ => None,
     };
     LAST.with(|l| l.borrow_mut().0 = v);
+}
+
+/// The view the game thread last read (ladder_ranked.rs decides from it).
+pub fn last_view() -> View {
+    let _s = melee_engine::arena::SysScope::enter();
+    LAST.with(|l| l.borrow().0.clone())
 }
 
 /// The LADDER page's account row: sign in, or sign out (also cancels a sign-in waiting for the browser).
@@ -1005,34 +1186,17 @@ pub fn account_action() {
     }
 }
 
-/// The LADDER page's queue row: join, leave, or (matched) connect again.
-pub fn queue_action() {
-    let _s = melee_engine::arena::SysScope::enter();
-    match LAST.with(|l| l.borrow().0.queue.clone()) {
-        Queue::Queued { .. } => send(Cmd::Leave),
-        Queue::Matched(_) => send(Cmd::Connect),
-        _ => send(Cmd::Join),
-    }
-}
 
 /// How long the worker waits for a command before its timed wake ([`Worker::tick`]).
 fn poll_every(in_match: bool, signed_in: bool, q: &Queue) -> Duration {
     match (in_match, signed_in, q) {
         (true, _, _) | (false, false, _) => IDLE_WAKE,
-        (false, true, Queue::Queued { .. }) => POLL_QUEUED,
+        (false, true, Queue::Queued { .. } | Queue::Waiting(_)) => POLL_QUEUED,
         (false, true, Queue::Matched(_)) => POLL_MATCHED,
         (false, true, _) => POLL_IDLE,
     }
 }
 
-/// The LADDER page's queue row label: a ladder pairing and a bracket set alike are `Connect`.
-pub fn queue_label(q: &Queue) -> &'static str {
-    match q {
-        Queue::Queued { .. } => "Leave queue",
-        Queue::Matched(_) => "Connect",
-        _ => "Queue",
-    }
-}
 
 /// The status as shown: a label and numbers (`Searching 0:42`, `Matched`, `Cooldown 12:00`); a bracket set leads with
 /// its event's name (data, not copy).
@@ -1044,6 +1208,8 @@ pub fn status_text(v: &View, now: i64) -> String {
         (Acct::SigningIn, _) => "Signing in".to_string(),
         (_, Queue::Idle) => "Idle".to_string(),
         (_, Queue::Queued { joined_at }) => format!("Searching {}", mmss(now - joined_at)),
+        // paired, one side still in another game: the deadline counts down
+        (_, Queue::Waiting(w)) => format!("Matched {} {} {}", w.opponent, w.opponent_code, mmss(w.until - now)),
         (_, Queue::Matched(m)) => match &m.event {
             Some(e) => format!("{e} {} {} {}-{}", m.opponent, m.opponent_code, m.wins[0], m.wins[1]),
             None => format!("{} {} {}-{}", m.opponent, m.opponent_code, m.wins[0], m.wins[1]),
@@ -1181,9 +1347,6 @@ mod tests {
         let m = Matched { set_id: 41, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [1, 0], ruleset: None, event: Some("Weekly 12".into()) };
         let v = View { acct: Acct::SignedIn { name: "Maple".into(), code: Some("MAPL#1".into()) }, queue: Queue::Matched(m), error: None, connect: None };
         assert_eq!(status_text(&v, 0), "Weekly 12 Zest ZEST#2 1-0");
-        assert_eq!(queue_label(&v.queue), "Connect");
-        assert_eq!(queue_label(&Queue::Idle), "Queue");
-        assert_eq!(queue_label(&Queue::Queued { joined_at: 0 }), "Leave queue");
         assert_eq!(poll_every(false, true, &Queue::Idle), POLL_IDLE);
         assert_eq!(poll_every(false, true, &v.queue), POLL_MATCHED);
         assert_eq!(poll_every(false, false, &Queue::Idle), IDLE_WAKE);

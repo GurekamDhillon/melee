@@ -60,6 +60,39 @@ Rejected:
 Rejected: a new Slippi online row (needs Slippi's menu files edited); a separate ladder scene (a lot of menu code for
 three rows); polling from the menu code (would block a frame).
 
+## 2b. The ladder is Slippi's Ranked row (Dec 6, supersedes the Queue row above)
+
+The owner moved the queue into Slippi's own Online menu. The F1 LADDER page keeps account things only: `Sign in` /
+`Sign out` and a `Status` row (no Queue row any more).
+
+- **The row.** Slippi's Ranked row is our ladder (`melee_modes/src/tu/slippi_online.rs`). Its label in Slippi's
+  MnMaAll art is redrawn in memory at menu build (`ranked_label`, painter in `melee/src/ladder_label.rs`): `Ladder`
+  rasterized at run time from our bundled Inter Bold, sized and centred from the loaded strip's own text box and
+  outline width, written back into the IA4 texture. The file on disk is untouched and no art is committed. Builds
+  without the ladder keep the greyed, locked Ranked row. Nothing calls Slippi's ranked matchmaking: `take_pick`
+  refuses Ranked, and picking it goes to `ladder_ranked.rs` only.
+- **Picking it.** Signed out: the browser sign-in, then the queue (`Cmd::SignInJoin`). Signed in: the ladder's select
+  (Slippi's CSS in Ranked mode, our panel text). Start with a fighter chosen joins the queue, Z leaves. A ready bracket
+  set (or any pending pairing) opens the select straight away.
+- **Search and found.** The CSS panel shows `Searching for opponent 0:42` (Slippi's wording), then on a pairing
+  menu sound 1, `Found:` with the opponent's name and code in the nametag line, `Connecting to <name>`, and after
+  1.5 s the existing auto-connect over Slippi Direct with the set's legal stages.
+- **The set.** The local tally (`record_game`, seeded from the site's score) shows the score next to the header
+  (`1-0`) on the Direct select between games; when a side has a majority the set ends (`set_goes_on` false): results,
+  then the online menu on the Ladder row.
+- **Queued while playing.** The queue keeps going in Unranked and Direct; the client polls with `busy=1` while
+  linked or in an online fight, and never reads the network during an online fight. The site's ready check (site
+  commit 959084e): a new pairing is `pending` with a 3 minute deadline (`[ladder] ready_secs`, default 180); both
+  players see `waiting` with `seen` flags; a status poll without `busy` marks the player seen; at the deadline the set
+  is deleted and both are re-queued at their old place (the unseen one flagged `away` so the pair is not remade at
+  once). The client shows `Waiting on <name> 2:42` on the ladder select and `Matched <name> <code> 2:42` on the strip;
+  a dropped pairing shows `Opponent left` and searches again.
+- **Practice.** In an offline fight (training, CPU) a pairing shows `Matched <name> <code> 0:09` on the strip; the
+  fight is left at the next lost stock or after 10 s, for the main menu (the overlay's own route), then the ladder
+  select opens with the found moment.
+- **Test hook** (non-real-net only): `MELEE_LADDER_TEST_VIEW` adds `queue=waiting:<name>:<code>:<secs>:me|opp` and
+  `after=<secs>:<queue spec>`; `MELEE_LADDER_TEST_SCORE=1-0` seeds the tally.
+
 ## 3. Games reach the site
 
 **Slippi's own path does not work for an automatic client.** A broadcast is a WebSocket to Slippi's broadcast server
@@ -139,6 +172,10 @@ Spectator ID is ingested as before, and our game serves Slippi Dolphin's spectat
 Approved (Dec 6): labels `LADDER` (page), `Sign in`, `Sign out`, `Queue`, `Leave queue`, `Status`, `Account`;
 values `Signed out`, `Signing in`, `Idle`, `Searching`, `Matched`, `Cooldown`, `Ruleset`, `Offline`, `Error`, the
 opponent's name and code, numbers (`0:42`, `1-0`).
+
+New with 2b, waiting for approval: the row label `Ladder` (mixed case like the other rows; `LADDER` was approved),
+`Waiting on <name>`, `Found:`, `Opponent left`, the strip's `Matched <name> <code> m:ss`, the site queue page's
+`Waiting`. Reused from Slippi: `Ranked Mode`, `Searching for opponent`, `Connecting to`, `Press Z to cancel`.
 
 Waiting for approval: the queue row's `Connect` (matched), the refusal values `Members only`, `No code`, `In set`,
 `Code in use`; the sign-in browser page's `Signed in` / `Sign-in failed`; the site's set page `Confirm`, `Dispute`,

@@ -4,9 +4,12 @@
 //! submenu, whose art and descriptions come from Slippi's patched MnMaAll / SdMenu served by `--slippi-menus`.
 //!
 //! The rows are the art's own order (Ranked, Unranked, Direct, Teams, Party: the label of each row is baked into
-//! Slippi's MnMaAll slot by slot, so a row's slot is its mode id). Ranked is greyed and never starts matchmaking
-//! (Hero: a listing without a ladder keeps Ranked greyed and the page starts on Unranked). This round opens Unranked
-//! and Direct; Teams and Party stay locked. The YouGame page is a later round: `ROWS` is the one place it plugs in.
+//! Slippi's MnMaAll slot by slot, so a row's slot is its mode id). Slippi's Ranked row is our ladder's
+//! (melee/src/ladder_ranked.rs): its label art is redrawn as Ladder at run time ([`ranked_label`]) and picking it
+//! asks the host for the ladder ([`take_ranked`]), never Slippi's ranked matchmaking ([`take_pick`] refuses
+//! `MODE_RANKED` whatever set it). A build without the ladder keeps Ranked greyed with Slippi's own label (Hero: a
+//! listing without a ladder keeps Ranked greyed and the page starts on Unranked). Teams and Party stay locked. The
+//! YouGame page is a later round: `ROWS` is the one place it plugs in.
 //! Nothing here runs unless [`ENABLED`] is set (the host sets it only when the system files loaded).
 
 #![allow(non_snake_case, non_upper_case_globals, static_mut_refs, clippy::missing_safety_doc)]
@@ -36,13 +39,51 @@ pub const ROWS: [i32; 5] = [MODE_RANKED, MODE_UNRANKED, MODE_DIRECT, MODE_TEAMS,
 /// The row the player confirmed, as a mode id (-1: none yet). The host reads it with [`take_pick`].
 static PICK: AtomicI32 = AtomicI32::new(-1);
 
+/// Host-set, menu-only (never read by a match): the ladder is on in this build (melee/src/ladder_client.rs: an issuer
+/// and client id are configured), so the Ranked row is the ladder's and unlocked.
+pub static LADDER_ON: AtomicBool = AtomicBool::new(false);
+/// Host-set, menu-only: the ladder account is signed in (picking the row then opens the select and queues).
+pub static LADDER_SIGNED_IN: AtomicBool = AtomicBool::new(false);
+/// The ladder row's request for the host ([`take_ranked`]): 0 none, [`RANKED_SIGN_IN`], [`RANKED_OPEN`].
+static RANKED_REQ: AtomicI32 = AtomicI32::new(0);
+/// Picked while signed out: the host starts the browser sign-in, then queues and opens the select.
+pub const RANKED_SIGN_IN: i32 = 1;
+/// Picked while signed in: the online select opens on the ladder's panel and the host queues.
+pub const RANKED_OPEN: i32 = 2;
+/// The host asks the next main-menu entry to open on the online menu's ladder row (a ladder set is over).
+static OPEN_ONLINE: AtomicBool = AtomicBool::new(false);
+
+/// The ladder row's request, once.
+pub fn take_ranked() -> i32 {
+    RANKED_REQ.swap(0, Ordering::Relaxed)
+}
+
+/// The next main-menu entry opens on the online menu, on the ladder row (gmmenumode.rs).
+pub fn request_online_menu() {
+    OPEN_ONLINE.store(true, Ordering::Relaxed);
+}
+
+/// gmmenumode.rs: the main menu opens on the online menu's ladder row (once).
+pub fn take_online_menu_request() -> bool {
+    OPEN_ONLINE.swap(false, Ordering::Relaxed) && enabled()
+}
+
+/// The ladder row's label: the art's "Ranked" redrawn by the host as Ladder, in the other rows' format (see
+/// [`ranked_label`]). `(width, height, gx format, pixels)`: true when it wrote the image.
+pub static LABEL_PAINTER: std::sync::OnceLock<fn(u16, u16, u32, &mut [u8]) -> bool> = std::sync::OnceLock::new();
+
 pub fn enabled() -> bool {
     ENABLED.load(Ordering::Relaxed)
 }
 
 /// Whether `row` of the online submenu can be picked (Hero `mu_slippi_option_unlocked`, trimmed to this round).
 pub fn row_unlocked(row: i32) -> bool {
-    matches!(ROWS.get(row as usize), Some(&MODE_DIRECT) | Some(&MODE_UNRANKED))
+    match ROWS.get(row as usize) {
+        Some(&MODE_DIRECT) | Some(&MODE_UNRANKED) => true,
+        // the ladder's row, only in a build with the ladder (never Slippi's ranked)
+        Some(&MODE_RANKED) => LADDER_ON.load(Ordering::Relaxed),
+        _ => false,
+    }
 }
 
 /// The online menu's row of `mode` (0 if it has none).
@@ -118,6 +159,20 @@ pub unsafe extern "C" fn online_menu_think(_gp: *mut HSD_GObj) {
         }
         sfxForward();
         let mode = ROWS[cur as usize];
+        if mode == MODE_RANKED {
+            // our ladder (melee/src/ladder_ranked.rs), never Slippi's ranked matchmaking: PICK is not set
+            if !LADDER_SIGNED_IN.load(Ordering::Relaxed) {
+                eprintln!("online menu: picked the ladder, signed out: the browser sign-in");
+                RANKED_REQ.store(RANKED_SIGN_IN, Ordering::Relaxed);
+                return;
+            }
+            eprintln!("online menu: picked the ladder: its select");
+            RANKED_REQ.store(RANKED_OPEN, Ordering::Relaxed);
+            mn_804A04F0.entering_menu = 1;
+            super::slippi_css::begin(MODE_RANKED, "");
+            super::slippi_css::enter_from_menu();
+            return;
+        }
         eprintln!("online menu: picked {} (mode {mode})", mode_name(mode));
         // Direct asks for the opponent's connect code on Melee's name-entry keyboard first (Hero `load_code_entry`).
         // MELEE_SLIPPI_DIRECT_CODE (tests) skips the keyboard.
@@ -393,6 +448,84 @@ unsafe fn code_erase() {
     }
 }
 
+/// The ladder row's label strip (`label`: the row plate's part 1, its frame set by the menu; mnmain.rs): with the
+/// ladder on, the image the strip shows ("Ranked", Slippi's art) is redrawn in place as Ladder by the host's painter
+/// ([`LABEL_PAINTER`]): the loaded file's copy in memory only, never the file on disk. The texture cache keys on the
+/// bytes, so the redraw shows from the first frame; a second entry finds it redrawn already (the painter is
+/// idempotent). `MELEE_LABEL_LOG=1` logs every texture of the strip.
+pub unsafe fn ranked_label(label: *mut HSD_JObj) {
+    let log = std::env::var("MELEE_LABEL_LOG").is_ok_and(|v| v == "1");
+    if label.is_null() || !(LADDER_ON.load(Ordering::Relaxed) || log) {
+        return;
+    }
+    let mut stack = [core::ptr::null_mut::<HSD_JObj>(); 32];
+    let mut n = 1;
+    stack[0] = label;
+    let mut painted = 0;
+    while n > 0 {
+        n -= 1;
+        let j = stack[n];
+        if !(*j).child.is_null() && n < 32 {
+            stack[n] = (*j).child;
+            n += 1;
+        }
+        if !(*j).next.is_null() && j != label && n < 32 {
+            stack[n] = (*j).next;
+            n += 1;
+        }
+        if (*j).flags & (JOBJ_SPLINE as u32 | JOBJ_PTCL as u32) != 0 {
+            continue;
+        }
+        let mut d = (*j).u.dobj;
+        while !d.is_null() {
+            let m = (*d).mobj;
+            let mut t = if m.is_null() { core::ptr::null_mut() } else { (*m).tobj };
+            while !t.is_null() {
+                let im = (*t).imagedesc;
+                if !im.is_null() && !(*im).image_ptr.is_null() {
+                    let (w, h, f) = ((*im).width, (*im).height, (*im).format as u32);
+                    let len = gx_image_bytes(w, h, f);
+                    if log {
+                        eprintln!("online menu: ladder label: texture {w}x{h} format {f} ({len:?} bytes)");
+                        // MELEE_LABEL_DUMP=<dir>: the strip's texture bytes as loaded (a local look at its format, never kept)
+                        if let (Ok(d), Some(n)) = (std::env::var("MELEE_LABEL_DUMP"), len) {
+                            let px = core::slice::from_raw_parts((*im).image_ptr as *const u8, n);
+                            let _ = std::fs::write(std::path::Path::new(&d).join(format!("label-{w}x{h}-f{f}.bin")), px);
+                        }
+                    }
+                    if let (Some(p), true, Some(len)) = (LABEL_PAINTER.get(), LADDER_ON.load(Ordering::Relaxed), len) {
+                        let px = core::slice::from_raw_parts_mut((*im).image_ptr as *mut u8, len);
+                        if p(w, h, f, px) {
+                            painted += 1;
+                            if let (true, Ok(d)) = (log, std::env::var("MELEE_LABEL_DUMP")) {
+                                let _ = std::fs::write(std::path::Path::new(&d).join(format!("ladder-{w}x{h}-f{f}.bin")), &*px);
+                            }
+                        }
+                    }
+                }
+                t = (*t).next;
+            }
+            d = (*d).next;
+        }
+    }
+    if painted > 0 && log {
+        eprintln!("online menu: ladder label: {painted} texture(s) drawn as Ladder");
+    }
+}
+
+/// The size of a GX texture's level 0 (padded to whole blocks), for the formats a menu label can be in.
+pub fn gx_image_bytes(w: u16, h: u16, fmt: u32) -> Option<usize> {
+    let (bw, bh, bytes) = match fmt {
+        0 | 8 | 14 => (8, 8, 32),    // I4, C4, CMPR
+        1 | 2 | 9 => (8, 4, 32),     // I8, IA4, C8
+        3 | 4 | 5 | 10 => (4, 4, 32), // IA8, RGB565, RGB5A3, C14X2
+        6 => (4, 4, 64),             // RGBA8
+        _ => return None,
+    };
+    let (w, h) = (w as usize, h as usize);
+    Some(w.div_ceil(bw) * h.div_ceil(bh) * bytes)
+}
+
 pub fn mode_name(mode: i32) -> &'static str {
     match mode {
         MODE_RANKED => "Ranked",
@@ -431,7 +564,16 @@ mod tests {
     #[test]
     fn rows_and_locks() {
         assert_eq!(ROWS[0], MODE_RANKED);
+        LADDER_ON.store(false, Ordering::Relaxed);
         assert!(!row_unlocked(0) && !row_unlocked(row_of(MODE_RANKED) as i32));
+        // the ladder's row: unlocked with the ladder on, and still never Slippi's ranked matchmaking
+        LADDER_ON.store(true, Ordering::Relaxed);
+        assert!(row_unlocked(row_of(MODE_RANKED) as i32));
+        PICK.store(MODE_RANKED, Ordering::Relaxed);
+        assert_eq!(take_pick(), None);
+        LADDER_ON.store(false, Ordering::Relaxed);
+        assert_eq!(gx_image_bytes(64, 16, 0), Some(512));
+        assert_eq!(gx_image_bytes(10, 5, 3), Some(3 * 2 * 32));
         assert!(row_unlocked(1) && row_unlocked(2));
         assert!(!row_unlocked(3) && !row_unlocked(4));
         PICK.store(MODE_RANKED, Ordering::Relaxed);

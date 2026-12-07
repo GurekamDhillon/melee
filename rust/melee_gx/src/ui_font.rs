@@ -319,3 +319,46 @@ pub fn emit(faces: &[Face; N_FACES], st: TextStyle, s: &str, n: usize, x: f32, y
 pub fn empty_faces() -> [Face; N_FACES] {
     std::array::from_fn(|_| Face { glyphs: [Glyph::default(); N_GLYPHS], cap: 0.7, kern: Box::new([]) })
 }
+
+/// A line of text rasterized as coverage (0..1) in face `face` (`FACE_*`), sized so its capital height is `cap_px`
+/// pixels: `(width, height, baseline row, coverage)`, row-major. For art drawn at run time from our own fonts (the
+/// online menu's LADDER label, melee/src/ladder_label.rs); not used by the UI's own text, which is SDF.
+pub fn coverage(face: usize, text: &str, cap_px: f32) -> Option<(usize, usize, usize, Vec<f32>)> {
+    let font = FontRef::try_from_slice(FONT_FILES.get(face)?).ok()?;
+    // at a scale of the font's own height, a pixel is a font unit
+    let unit = ab_glyph::PxScale::from(font.height_unscaled());
+    let cap_units = -font.glyph_bounds(&ab_glyph::Glyph { id: font.glyph_id('H'), scale: unit, position: ab_glyph::point(0.0, 0.0) }).min.y;
+    if cap_units <= 0.0 || cap_px <= 0.0 {
+        return None;
+    }
+    // PxScale is the font's height (ascent - descent) in pixels: the scale that gives `cap_px` capitals
+    let height = cap_px * font.height_unscaled() / cap_units;
+    let sf = font.as_scaled(ab_glyph::PxScale::from(height));
+    let (asc, desc) = (sf.ascent().ceil(), (-sf.descent()).ceil());
+    let mut pen = 1.0f32;
+    let mut glyphs = Vec::new();
+    let mut prev = None;
+    for ch in text.chars() {
+        let id = font.glyph_id(ch);
+        if let Some(p) = prev {
+            pen += sf.kern(p, id);
+        }
+        glyphs.push(id.with_scale_and_position(sf.scale(), ab_glyph::point(pen, asc)));
+        pen += sf.h_advance(id);
+        prev = Some(id);
+    }
+    let (w, h) = ((pen.ceil() as usize) + 2, (asc + desc) as usize + 2);
+    let mut cov = vec![0.0f32; w * h];
+    for g in glyphs {
+        let Some(og) = font.outline_glyph(g) else { continue };
+        let b = og.px_bounds();
+        og.draw(|x, y, c| {
+            let (px, py) = (b.min.x as i32 + x as i32, b.min.y as i32 + y as i32);
+            if px >= 0 && py >= 0 && (px as usize) < w && (py as usize) < h {
+                let v = &mut cov[py as usize * w + px as usize];
+                *v = (*v + c).min(1.0);
+            }
+        });
+    }
+    Some((w, h, asc as usize, cov))
+}

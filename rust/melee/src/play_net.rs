@@ -64,10 +64,15 @@ pub fn prepare_rollback_run(headless: bool) {
 /// leaves the host-only statics alone. Without that mask (a Windows exe with neither its .pdb nor its .snapmask, a
 /// stripped Linux exe without a sidecar) a load would rewrite the thread's flags and std's locks: in the tick (rv25 M5).
 /// Returns true for the thread.
+///
+/// Render interpolation on (MELEE_INTERP, which `display::setup` exports from --interp / the saved settings before the
+/// run is prepared): in the tick, decided here up front; a live switch to it later is refused in a run already on the
+/// thread ([`pose_capture_allowed`]).
 pub fn rollback_gx_mode(headless: bool) -> bool {
     let src = melee_engine::snapmask::source();
     let env = std::env::var("MELEE_GX_SYNC").ok();
-    let thread = melee_gx::api::rollback_async_decode(env.as_deref(), src != melee_engine::snapmask::MaskSource::None, headless);
+    let interp = interp_setting();
+    let thread = melee_gx::api::rollback_async_decode(env.as_deref(), src != melee_engine::snapmask::MaskSource::None, headless, interp);
     if thread {
         std::env::remove_var("MELEE_GX_SYNC");
     } else {
@@ -76,6 +81,7 @@ pub fn rollback_gx_mode(headless: bool) -> bool {
     let exe = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_else(|| "?".into());
     let why = match (headless, env.as_deref(), src) {
         (true, _, _) => "headless",
+        _ if interp => "render interpolation on",
         (_, Some("1"), _) => "MELEE_GX_SYNC=1",
         (_, Some("0"), _) => "MELEE_GX_SYNC=0",
         (_, _, melee_engine::snapmask::MaskSource::None) => "no host mask: a load would rewrite the decode thread's statics",
@@ -87,6 +93,23 @@ pub fn rollback_gx_mode(headless: bool) -> bool {
         if thread { "on its thread, presented by ticket" } else { "in the tick" }
     ));
     thread
+}
+
+/// Render interpolation as the platform loop will start it (MELEE_INTERP, read as its `env_bool`).
+pub fn interp_setting() -> bool {
+    std::env::var("MELEE_INTERP").is_ok_and(|v| !matches!(v.to_ascii_lowercase().as_str(), "" | "0" | "off" | "false" | "no"))
+}
+
+/// Whether render interpolation's pose capture may turn on now: not in a rollback run (no arena trim) whose GX decode is
+/// on its thread, the combination whose decode lost its place in the FIFO. [`rollback_gx_mode`] keeps such a run in the
+/// tick when interpolation is on from the start; a live switch (the settings overlay's pacing) after the decode went to
+/// the thread is refused here, so the run stays as it is: interpolation off, decode on the thread.
+pub fn pose_capture_allowed(on: bool, tag: &str) -> bool {
+    if !on || melee_engine::arena::trim() || !melee_engine::gxbridge::shim().gx.is_async() {
+        return true;
+    }
+    log(&format!("{tag}: render interpolation stays off: this rollback run's GX decode is on its thread (interpolation decodes in the tick; set it before the run)"));
+    false
 }
 
 // ------------------------------------------------------------------------------------------------ frames

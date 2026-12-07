@@ -2176,6 +2176,7 @@ impl Game for RetailPlay {
     }
 
     fn set_interp(&mut self, on: bool) {
+        let on = on && crate::play_net::pose_capture_allowed(on, "play");
         self.interp = on;
         melee_runtime::pose_capture::ON.store(on, std::sync::atomic::Ordering::Relaxed);
         melee_engine::gxbridge::apply_chunk(); // no mid-frame GX chunks with pose capture (gxbridge::apply_chunk)

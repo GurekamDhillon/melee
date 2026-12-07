@@ -215,7 +215,9 @@ static CHUNK: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize:
 /// past its array) where whole-frame jobs (and chunks with interpolation off, and chunks outside rollback) decode
 /// cleanly. Cause not found (rv26 gate step `interp_rollback_check.sh`); whole-frame jobs keep it correct. Not the
 /// rewound capture flag either: with pose_capture::ON host state (rv29 H1) and chunks on, the synctest with async GX
-/// still lost its place (a netplay pair passed).
+/// still lost its place (a netplay pair passed). Since rollback_gx_mode keeps every rollback run with interpolation in the
+/// tick (and a live switch to it is refused on the thread), a rollback run never has both; this stays for the runs
+/// outside rollback that ask for chunks (MELEE_GX_CHUNK_KB) with interpolation on.
 pub fn apply_chunk() { let _sys = SysScope::enter();
     let on = !melee_runtime::pose_capture::on();
     shim().gx.chunk = if on { CHUNK.load(core::sync::atomic::Ordering::Relaxed) } else { 0 };

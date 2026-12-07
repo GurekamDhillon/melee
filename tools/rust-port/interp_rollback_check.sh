@@ -4,6 +4,8 @@ export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are
 # builds every rendered frame must stay off the snapshots' memory and must not leak. A hidden-window synctest (depth 5,
 # Fountain of Dreams, CPUs) and a loopback --netplay pair with MELEE_INTERP=1: no crash, 0 neutral mismatches / desyncs,
 # and (GX in the tick) the system heap flat after warm-up. 06fa3580f aborts here (double free) in both GX modes.
+# Interpolation keeps a rollback run's GX decode in the tick (play_net::rollback_gx_mode): every run must log "GX decode in
+# the tick (render interpolation on)" and never "GX decode on its thread" (the thread's FIFO loss with pose capture).
 #   bash tools/rust-port/interp_rollback_check.sh EXE OUTDIR      (needs GW_ISO_VANILLA and a GPU; loopback only)
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -13,16 +15,19 @@ max_kb=${INTERP_SYS_GROWTH_KB:-16384}
 fail=0
 # system heap KB at the first mem line from tick 600 on, and at the last: the growth
 growth() { grep -o "mem after .*system heap [0-9]* KB" "$1" | awk -v n=0 '{for(i=1;i<=NF;i++) if($i=="heap") v=$(i+1); a[++n]=v} END{if(n<3){print -1; exit} print a[n]-a[2]}'; }
-# async GX (the default): no crash, 0 neutral mismatches; GX in the tick (MELEE_GX_SYNC=1): the same, and a flat system
-# heap (the async run's heap swings with the decode thread's queue of unshown frames, so the leak is measured in the tick)
+# in_tick LOG: the run decided the tick for interpolation and never started the decode thread
+in_tick() { grep -q "GX decode in the tick (render interpolation on)" "$1" && ! grep -q "GX decode on its thread" "$1"; }
+# the default (MELEE_GX_SYNC unset, which would be the thread without interpolation) and MELEE_GX_SYNC=1: no crash, 0
+# neutral mismatches, GX in the tick, and in the second a flat system heap
 for mode in async sync; do
   env $([ $mode = sync ] && echo MELEE_GX_SYNC=1) MELEE_WINDOW_TITLE="interp check: synctest $mode" MELEE_PLAY_SYNCTEST=5 \
     timeout 600 "$exe" play --iso "$GW_ISO_VANILLA" --match fox/cpu9,falco/cpu9,2 --max-frames 1500 >"$out/synctest-$mode.log" 2>&1
   rc=$?
   bad=$(grep -o "[0-9]* neutral mismatches" "$out/synctest-$mode.log" | tail -1 | cut -d' ' -f1)
   g=$(growth "$out/synctest-$mode.log")
-  echo "synctest $mode (interp on): exit $rc, ${bad:-?} neutral mismatches, system heap +${g} KB after warm-up"
-  ok=1; [ $rc -eq 0 ] && [ "${bad:-1}" = 0 ] || ok=0
+  t=thread; in_tick "$out/synctest-$mode.log" && t=tick
+  echo "synctest $([ $mode = async ] && echo default || echo MELEE_GX_SYNC=1) (interp on): exit $rc, ${bad:-?} neutral mismatches, GX decode in the $t, system heap +${g} KB after warm-up"
+  ok=1; [ $rc -eq 0 ] && [ "${bad:-1}" = 0 ] && [ $t = tick ] || ok=0
   [ $mode = sync ] && { [ "$g" -ge 0 ] && [ "$g" -le "$max_kb" ] || ok=0; }
   [ $ok = 1 ] || { echo "FAIL synctest $mode with interpolation"; grep -m3 "panicked\|double free\|ERROR" "$out/synctest-$mode.log"; fail=1; }
 done
@@ -36,6 +41,7 @@ rg=$?
 wait $h; rh=$?
 d=$(join -t, <(tail -n +2 "$out/host.csv" | sort -t, -k1,1) <(tail -n +2 "$out/guest.csv" | sort -t, -k1,1) | awk -F, '$2!=$3' | wc -l)
 c=$(join -t, <(tail -n +2 "$out/host.csv" | sort -t, -k1,1) <(tail -n +2 "$out/guest.csv" | sort -t, -k1,1) | wc -l)
-echo "netplay pair (interp on, async GX): exit $rh/$rg, $c frames in both, $d with different hashes"
-[ $rh -eq 0 ] && [ $rg -eq 0 ] && [ "$d" -eq 0 ] && [ "$c" -gt 1000 ] || { echo "FAIL netplay with interpolation"; fail=1; }
+t=thread; in_tick "$out/host.log" && in_tick "$out/guest.log" && t=tick
+echo "netplay pair (interp on): exit $rh/$rg, $c frames in both, $d with different hashes, GX decode in the $t"
+[ $rh -eq 0 ] && [ $rg -eq 0 ] && [ "$d" -eq 0 ] && [ "$c" -gt 1000 ] && [ $t = tick ] || { echo "FAIL netplay with interpolation"; fail=1; }
 exit $fail

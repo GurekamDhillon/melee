@@ -119,7 +119,9 @@ if [ "$engine" = tu ] && [ -z "$only" ]; then
   gm1=$(env -u MELEE_GX_SYNC "$exe" gx-mode 2>&1 | grep '^gx-mode:'); nm="$tmp/nomask/$(basename "$exe")"; mkdir -p "$tmp/nomask"; cp "$exe" "$nm"
   case "$(uname -s)" in Linux) strip --strip-all "$nm" 2>/dev/null ;; esac
   gm2=$(env -u MELEE_GX_SYNC "$nm" gx-mode 2>&1 | grep '^gx-mode:'); rm -rf "$tmp/nomask"
-  case "$gm1|$gm2" in "gx-mode: thread"*"|gx-mode: tick (host mask: none)") echo "ok   rollback GX mode: $gm1; without its mask: $gm2";; *) echo "FAIL rollback GX mode: '$gm1' / without its mask '$gm2'"; fail=1;; esac
+  # render interpolation keeps the decode in the tick, even with the mask and MELEE_GX_SYNC=0
+  gm3=$(MELEE_INTERP=1 MELEE_GX_SYNC=0 "$exe" gx-mode 2>&1 | grep '^gx-mode:')
+  case "$gm1|$gm2|$gm3" in "gx-mode: thread"*"|gx-mode: tick (host mask: none)|gx-mode: tick"*) echo "ok   rollback GX mode: $gm1; without its mask: $gm2; with interpolation: $gm3";; *) echo "FAIL rollback GX mode: '$gm1' / without its mask '$gm2' / with interpolation '$gm3'"; fail=1;; esac
 fi
 # render interpolation in rollback runs (tools/rust-port/interp_rollback_check.sh, rv26 H1/H2): a synctest (async GX and
 # GX in the tick) and a loopback netplay pair with MELEE_INTERP=1: no crash, no mismatch, a flat system heap

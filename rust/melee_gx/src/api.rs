@@ -246,10 +246,13 @@ pub struct AsyncFrame {
 /// The GX decode mode of a run that takes rollback snapshots: true = on the decode thread (presented by ticket), false =
 /// in the tick. `gx_sync` is MELEE_GX_SYNC (`1` forces the tick, `0` forces the thread), `mask`: the statics' host-only
 /// mask is known (without it a load rewrites the thread's flags and std's locks), `headless`: no presenter (headless runs
-/// never decode on a thread).
-pub fn rollback_async_decode(gx_sync: Option<&str>, mask: bool, headless: bool) -> bool {
+/// never decode on a thread), `interp`: render interpolation is on (its pose capture with async decode in a rollback run
+/// fed the thread a stream it lost its place in: "unknown opcode", "XF: PosMtx sub-copy"; the tick's decode, the path
+/// interpolation always had, is kept for it, MELEE_GX_SYNC=0 included).
+pub fn rollback_async_decode(gx_sync: Option<&str>, mask: bool, headless: bool, interp: bool) -> bool {
     match gx_sync {
         _ if headless => false,
+        _ if interp => false,
         Some("1") => false,
         Some("0") => true,
         _ => mask,

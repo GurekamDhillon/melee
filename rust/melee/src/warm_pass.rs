@@ -2,7 +2,8 @@
 //! (melee_gx `warmlist`, `gpucache/`) is still small, the game starts a hidden helper process at below-normal
 //! priority that plays short CPU matches from the player's own disc across the stages and fighters, so their GPU
 //! pipelines are recorded into the warm list (and the driver's shader cache) without the player meeting them first on
-//! a frame. The game thread only spawns a thread here; the thread waits on the children. Nothing the pass produces is
+//! a frame. The helpers present offscreen (MELEE_WINDOW_OFFSCREEN: no swapchain), so their windows are never mapped
+//! on Wayland either, where a hidden window that presents is shown. The game thread only spawns a thread here; the thread waits on the children. Nothing the pass produces is
 //! committed or shipped: the list is local GPU state, derived from the disc on the player's machine.
 //!
 //! MELEE_WARM_PASS=1 forces it on. Off with MELEE_WARM_PASS=0, and for every agent/test run (MELEE_WINDOW_HIDDEN, MELEE_TURBO, MELEE_PROFILE, MELEE_PAD_SCRIPT,
@@ -135,6 +136,9 @@ fn child_command(exe: &std::path::Path, iso: &str, i: usize, (a, b, st): (&str, 
         .env("MELEE_WARM_CHILD", "1")
         .env_remove("MELEE_WARM_PASS")
         .env("MELEE_WINDOW_HIDDEN", "1")
+        // no swapchain: on Wayland a hidden window that presents is mapped all the same, and the helpers' CPU
+        // matches covered the player's game (Dec 6, Hyprland); offscreen, the window is never mapped (gfx.rs)
+        .env("MELEE_WINDOW_OFFSCREEN", "1")
         .env("MELEE_WINDOW_UNFOCUSED", "1")
         .env("MELEE_PAD_IGNORE_ADAPTER", "1")
         .env("MELEE_INPUT", "n")
@@ -182,6 +186,8 @@ mod tests {
         assert_eq!(env_of(&c, "MELEE_INPUT"), Some(Some(OsStr::new("n"))));
         assert_eq!(env_of(&c, "MELEE_WINDOW_HIDDEN"), Some(Some(OsStr::new("1"))));
         assert_eq!(env_of(&c, "MELEE_WINDOW_UNFOCUSED"), Some(Some(OsStr::new("1"))));
+        // never a swapchain: a Wayland window that presents is shown whatever MELEE_WINDOW_HIDDEN asked
+        assert_eq!(env_of(&c, "MELEE_WINDOW_OFFSCREEN"), Some(Some(OsStr::new("1"))));
         assert_eq!(env_of(&c, "MELEE_WARM_CHILD"), Some(Some(OsStr::new("1"))));
     }
 

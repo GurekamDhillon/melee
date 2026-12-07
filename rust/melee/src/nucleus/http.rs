@@ -54,11 +54,19 @@ pub fn set_override(base: &str) {
     }
 }
 
-/// "https://host[:port]/path" -> (host, secure)
+/// "https://host[:port]/path" -> (host, secure). The authority runs to the first '/', '?' or '#' (as curl and WinHTTP
+/// read it); one with userinfo ('@'), a backslash, a space or a control character is refused outright, so the host
+/// checked is the host contacted (review rv40 #1: "https://ssbmnucleus.net:443@169.254.169.254/" named another host
+/// to curl), and a port must be digits.
 pub fn split(url: &str) -> Option<(String, bool)> {
     let (rest, secure) = if let Some(r) = url.strip_prefix("https://") { (r, true) } else { (url.strip_prefix("http://")?, false) };
-    let n = rest.find(['/', ':', '?', '#']).unwrap_or(rest.len());
-    (n > 0 && n < 96).then(|| (rest[..n].to_string(), secure))
+    let auth = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
+    if auth.bytes().any(|b| b == b'@' || b == b'\\' || b <= b' ' || b == 0x7f) {
+        return None;
+    }
+    let (host, port) = auth.split_once(':').unwrap_or((auth, "0"));
+    let port_ok = !port.is_empty() && port.len() <= 5 && port.bytes().all(|b| b.is_ascii_digit());
+    (!host.is_empty() && host.len() < 96 && port_ok).then(|| (host.to_string(), secure))
 }
 
 pub fn host_ok(host: &str, secure: bool) -> bool {
@@ -100,6 +108,11 @@ fn follow(url: &str, caps: &HttpCaps, progress: &mut dyn FnMut(usize, usize) -> 
     let start = std::time::Instant::now();
     let mut url = url.to_string();
     for _ in 0..=MAX_REDIRECTS {
+        // no hop starts once the budget is spent (review rv40 #4): WinHTTP's watchdog would fire at once and curl would
+        // be started with a zero time limit
+        if start.elapsed() >= caps.deadline {
+            return Resp::fail("the answer took too long");
+        }
         match imp::get_once(&url, caps, start, progress, ok) {
             Ok(r) => return r,
             Err(loc) => match resolve(&url, &loc) {
@@ -265,7 +278,8 @@ mod imp {
                 return Ok(Resp::fail(format!("cannot start WinHTTP ({})", GetLastError())));
             }
             // no single wait past the deadline either
-            let ms = |c: i32| c.min(caps.deadline.as_millis().min(i32::MAX as u128) as i32).max(1);
+            let left = caps.deadline.saturating_sub(start.elapsed());
+            let ms = |c: i32| c.min(left.as_millis().min(i32::MAX as u128) as i32).max(1);
             WinHttpSetTimeouts(hs.0[0], ms(10000), ms(10000), ms(20000), ms(30000));
             let dec: u32 = 3; // WINHTTP_DECOMPRESSION_FLAG_ALL
             WinHttpSetOption(hs.0[0], OPTION_DECOMPRESSION, &dec as *const u32 as *const c_void, 4);
@@ -281,7 +295,13 @@ mod imp {
             if WinHttpSetOption(req, OPTION_DISABLE_FEATURE, &DISABLE_REDIRECTS as *const u32 as *const c_void, 4) == 0 {
                 return Ok(Resp::fail(format!("cannot turn off redirects ({})", GetLastError())));
             }
-            let _dog = Watchdog::start(req, caps.deadline.saturating_sub(start.elapsed()), fired.clone());
+            // the handle setup may have used the rest of the budget: never send with a watchdog already due (review
+            // rv43 #2)
+            let left = caps.deadline.saturating_sub(start.elapsed());
+            if left.is_zero() {
+                return Ok(Resp::fail("the answer took too long"));
+            }
+            let _dog = Watchdog::start(req, left, fired.clone());
             if WinHttpSendRequest(req, std::ptr::null(), 0, std::ptr::null(), 0, 0, 0) == 0 || WinHttpReceiveResponse(req, std::ptr::null_mut()) == 0 {
                 if late() {
                     return Ok(Resp::fail("the answer took too long"));
@@ -571,5 +591,46 @@ mod tests {
         assert_eq!(super::resolve("https://h.example:8/a/b?c", "/z").as_deref(), Some("https://h.example:8/z"));
         assert_eq!(super::resolve("https://h.example/a", "//evil/x"), None);
         assert_eq!(super::resolve("https://h.example/a", "rel"), None);
+    }
+
+    /// A spent budget starts no hop (review rv40 #4): the server is never contacted.
+    #[test]
+    fn no_hop_past_the_deadline() {
+        let (a, th) = answers(vec!["HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"]);
+        let r = fetch(a, &HTTP_NUCLEUS_API.deadline(Duration::ZERO));
+        assert!(r.err.contains("too long"), "{}", r.err);
+        assert_eq!(th.join().unwrap(), 0, "no request once the deadline has passed");
+    }
+
+    /// Userinfo in the authority is refused (review rv40 #1): curl reads "allowed.host:443@other" as user
+    /// "allowed.host", password "443", host "other". A redirect to such an address is refused without a request to it.
+    #[test]
+    fn userinfo_is_refused() {
+        use super::split;
+        for bad in [
+            "https://ssbmnucleus.net:443@169.254.169.254/latest",
+            "https://ssbmnucleus.net@evil.example/",
+            "https://raw.githubusercontent.com:x@[::1]/",
+            "https://a@ssbmnucleus.net/",
+            "https://ssbmnucleus.net\\@evil.example/",
+            "https://ssbmnucleus.net :443/",
+            "https://ssbmnucleus.net:/",
+            "https://ssbmnucleus.net:44x/",
+            "https:///x",
+        ] {
+            assert_eq!(split(bad), None, "{bad}");
+        }
+        assert_eq!(split("https://ssbmnucleus.net/x?a@b#c@d"), Some(("ssbmnucleus.net".into(), true)));
+        assert_eq!(split("https://api.ssbmnucleus.net:443/x"), Some(("api.ssbmnucleus.net".into(), true)));
+        assert_eq!(split("http://127.0.0.1:8080"), Some(("127.0.0.1".into(), false)));
+        let r = super::get("https://ssbmnucleus.net:443@127.0.0.1/", &HTTP_NUCLEUS_API, &mut |_, _| false);
+        assert!(r.err.contains("not allowed"), "{}", r.err);
+        if !have_curl() {
+            return;
+        }
+        let (a, th) = answers(vec!["HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1@127.0.0.1/x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"]);
+        let r = fetch(a, &HTTP_NUCLEUS_API);
+        assert!(r.err.contains("not allowed"), "{}", r.err);
+        assert_eq!(th.join().unwrap(), 1);
     }
 }

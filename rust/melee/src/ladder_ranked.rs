@@ -68,9 +68,12 @@ pub const GATE_OK_FRAMES: u32 = 60;
 pub const CONNECT_FRAMES: u32 = 3600;
 /// The between-games wait for a player who dropped (2:00; the site's `rejoin.until` wins when it has one).
 pub const REJOIN_SECS: i64 = 120;
-/// The set-over screen leaves by itself this long after the site's word (4 s), or at [`OVER_MAX_FRAMES`].
+/// The set-over screen leaves by itself this long after the site's final word (4 s). While the site says `Pending` it
+/// asks again every [`OVER_ASK_FRAMES`], up to [`OVER_MAX_FRAMES`] (15 s): then, after a played-out game, the set's
+/// select dials the opponent again (the site still holds the set: it decides, never this client's count).
 pub const OVER_FRAMES: u32 = 240;
-pub const OVER_MAX_FRAMES: u32 = 600;
+pub const OVER_MAX_FRAMES: u32 = 900;
+pub const OVER_ASK_FRAMES: u32 = 120;
 
 /// The gate on the online menu: the view's gate answer count when it began, its frames, the account check's frames,
 /// and the "Signed in as" frames.
@@ -335,11 +338,25 @@ impl RetailPlay {
         if let Some(o) = st.over.as_mut() {
             o.frames += 1;
             let verdict = v.verdict.filter(|x| x.set_id == o.set);
-            if verdict.is_some() && o.word_at.is_none() {
+            // a final word (Counted, Under review, Not counted) starts the count to leaving; Pending asks again
+            let final_word = verdict.is_some_and(|x| x.word != "Pending");
+            if final_word && o.word_at.is_none() {
                 o.word_at = Some(o.frames);
+            }
+            if !final_word && o.frames % OVER_ASK_FRAMES == 0 && o.frames < OVER_MAX_FRAMES && o.set != 0 {
+                lc::send(Cmd::Verdict(o.set));
             }
             let lines = over_lines(o.tally, verdict, o.note.or_else(lc::upload_note));
             let leave = o.word_at.is_some_and(|w| o.frames >= w + OVER_FRAMES) || o.frames >= OVER_MAX_FRAMES;
+            if leave && on_css && !final_word && o.note.is_none() && lc::last_connect().is_some_and(|c| c.set_id == o.set) {
+                // the site still holds the set after a played-out game: back to the set's select, dialling again
+                let set = o.set;
+                log(&format!("set {set}: G07 the site's word is still pending: back to the set's select"));
+                st.over = None;
+                st.rejoin = Some(RejoinSt { set, until: now + REJOIN_SECS, why: lc::G07, dialled: false, retry: 0 });
+                ST.with(|s| *s.borrow_mut() = st);
+                return None;
+            }
             let opp = o.opp;
             sc::LADDER.with(|l| {
                 l.on = true;
@@ -385,6 +402,15 @@ impl RetailPlay {
                 log(&format!("set {}: back together: the next game", lc::set_id()));
                 lc::send(Cmd::Back(r.set));
                 st.rejoin = None;
+            } else if r.why == lc::G07 && (now >= until || gone) {
+                // no one dropped: the set is not forfeited here; the site's word comes with the menu's strip
+                let set = r.set;
+                log(&format!("set {set}: G07 not back together in time: the online menu"));
+                sc::with(|o| o.cancel = true);
+                st.rejoin = None;
+                ST.with(|s| *s.borrow_mut() = st);
+                self.ladder_over_leave();
+                return None;
             } else if now >= until || gone {
                 // the time is up, or the site no longer holds the set: the set is forfeited (G04)
                 let set = r.set;
@@ -481,6 +507,16 @@ impl RetailPlay {
                 #[cfg(not(feature = "real-net"))]
                 if std::env::var_os("MELEE_LADDER_TEST_REJOIN").is_some() {
                     st.rejoin = Some(RejoinSt { set: lc::set_id(), until: now + REJOIN_SECS, why: lc::G01, dialled: true, retry: 0 });
+                }
+                // TEST ONLY (screenshots): the set-over screen as after a played-out last game (`MELEE_LADDER_TEST_OVER=1`)
+                #[cfg(not(feature = "real-net"))]
+                if std::env::var_os("MELEE_LADDER_TEST_OVER").is_some() {
+                    st.found = None;
+                    let _ = so::take_pick();
+                    let set = lc::set_id();
+                    ST.with(|s| *s.borrow_mut() = st);
+                    self.ladder_over(set, None, false);
+                    return None;
                 }
                 st.found = None;
             }
@@ -598,7 +634,8 @@ impl RetailPlay {
     /// The set-over screen (S15) on the ladder's select: the result, the site's word (asked for now), a note; A or a
     /// few seconds go on to the online menu (`ladder_over_leave`).
     fn ladder_over(&mut self, set: i64, note: Option<lc::Fault>, scene: bool) -> bool {
-        let tally = lc::tally().unwrap_or([0, 0]);
+        // the result as far as known: the site's score, with the last game when the site has not counted it yet
+        let tally = lc::projected().or_else(lc::tally).unwrap_or([0, 0]);
         log(&format!("set {set} over here ({tally:?}, {}): the set-over screen", note.map_or("-", |n| n.code)));
         let mut opp = [0u8; 32];
         let name = sc::ladder().name;

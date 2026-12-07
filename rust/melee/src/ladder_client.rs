@@ -118,6 +118,7 @@ faults! {
     G04 "G04" "Set forfeited" 3;
     G05 "G05" "You left the set" 0;
     G06 "G06" "In set" 3;
+    G07 "G07" "Result pending" -1;
     U01 "U01" "Result saved, sending later" -1;
     U02 "U02" "Result refused" 3;
     T01 "T01" "Signed out, sign in again" 3;
@@ -897,6 +898,7 @@ fn tally_start(set_id: i64, wins: [i64; 2], best_of: u8) {
     SITE_OVER.store(false, Ordering::Relaxed);
     UPLOAD_NOTE.store(0, Ordering::Relaxed);
     LAST_DROP.store(0, Ordering::Relaxed);
+    PROJ_SET.store(0, Ordering::Relaxed);
 }
 
 /// The site's word on the set (pure, tested): `wins` `[me, opponent]`, `state` the set's state when the answer carries
@@ -943,6 +945,40 @@ pub fn tally() -> Option<[i64; 2]> {
 pub fn record_game(won: i32, local: i32) {
     let Some(t) = tally() else { return };
     log(&format!("set {}: a game ended (winner port {won}, this side {local}); the site's score is {}-{} until it answers", IN_SET.load(Ordering::Relaxed), t[0], t[1]));
+    // what the site will most likely say: only for showing this game's results and waiting for the site's word
+    // (set_goes_on), never for leaving the set (the set-over screen waits for the site; ladder_ranked.rs)
+    let p = project(t, won, local);
+    PROJ_ME.store(p[0], Ordering::Relaxed);
+    PROJ_OPP.store(p[1], Ordering::Relaxed);
+    PROJ_SET.store(IN_SET.load(Ordering::Relaxed), Ordering::Relaxed);
+}
+
+/// The score with the last game added (pure, tested): `won` the winning port (-1 none), `local` this side's.
+pub fn project(t: [i64; 2], won: i32, local: i32) -> [i64; 2] {
+    match won {
+        w if w < 0 => t,
+        w if w == local => [t[0] + 1, t[1]],
+        _ => [t[0], t[1] + 1],
+    }
+}
+
+static PROJ_SET: AtomicI64 = AtomicI64::new(0);
+static PROJ_ME: AtomicI64 = AtomicI64::new(0);
+static PROJ_OPP: AtomicI64 = AtomicI64::new(0);
+
+/// The score with the last game in, until the site has counted it (`[me, opponent]`).
+pub fn projected() -> Option<[i64; 2]> {
+    let s = PROJ_SET.load(Ordering::Relaxed);
+    let p = [PROJ_ME.load(Ordering::Relaxed), PROJ_OPP.load(Ordering::Relaxed)];
+    let t = tally()?;
+    (s != 0 && s == IN_SET.load(Ordering::Relaxed) && p[0] + p[1] > t[0] + t[1]).then_some(p)
+}
+
+/// The last game most likely decided the set (the site's score plus that game): its results are shown and the set-over
+/// screen waits for the site's word, instead of going straight back to the select (the link is not kept; if the site
+/// says the set goes on, the set's select dials again).
+pub fn projected_over() -> bool {
+    projected().is_some_and(|p| decided(p, TALLY_BEST_OF.load(Ordering::Relaxed)))
 }
 
 /// The set is decided: one side has won the majority of its best-of.
@@ -2041,5 +2077,14 @@ mod tests {
         test_cmd(&mut v, Cmd::Gate);
         test_cmd(&mut v, Cmd::CancelSignIn);
         assert_eq!((v.gate_out, v.error), (GateOut::Fault(A01), Some(A01)));
+    }
+
+    /// The last game added to the site's score (for showing the results and waiting, never for leaving the set).
+    #[test]
+    fn projection() {
+        assert_eq!(project([1, 0], 0, 0), [2, 0]);
+        assert_eq!(project([1, 0], 1, 0), [1, 1]);
+        assert_eq!(project([1, 1], -1, 0), [1, 1]);
+        assert!(decided(project([1, 0], 0, 0), 3) && !decided(project([1, 0], 1, 0), 3));
     }
 }

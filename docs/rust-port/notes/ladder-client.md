@@ -122,7 +122,12 @@ The owner moved the queue into Slippi's own Online menu. The F1 LADDER page keep
   `Lost 1-2`, the site's word (`Counted`, `Pending`, `Under review`, `Not counted`; `GET /ladder/api/sets/{id}` after
   the queued uploads), a note (`Set forfeited`, `You left the set`, `Result saved, sending later`, `Result
   refused`). A or 4 s after the site's word (10 s at most): the online menu on the Ladder row.
-- **Test hook** additions (non-real-net): `gate=ok|set|<code>[:<secs>]`, `joinerr=<code>`,
+- **The last game** (coordinator follow-up, Dec 7): when the site's score plus the game just played decides the set
+  (`projected_over`), the link is not kept: the game's results are shown, then the set-over screen waits for the site's
+  word (`Pending`, asked again every 2 s, at most 15 s). Still pending then: back to the set's select, dialling the same
+  code (`Result pending`, G07), as the site still holds the set; not back together in 2:00: the online menu (no
+  forfeit claimed). The projection only chooses results-and-wait; leaving the set is always the site's word.
+- **Test hook** additions (non-real-net): `MELEE_LADDER_TEST_OVER=1` (the set-over screen at the set's connect), `gate=ok|set|<code>[:<secs>]`, `joinerr=<code>`,
   `verdict=<state>:<me>-<opp>:<1|0>[:forfeit]`, `err=<code>`; `MELEE_LADDER_TEST_REJOIN=1` starts the between-games
   wait at the set's connect; `MELEE_GATE_PLACE=x,y,font,step` moves the gate's text.
 

@@ -64,6 +64,9 @@ fn target(url: &str, agent: bool) -> Result<melee_net::slippi_mm::Target, String
         Ok(Target::Loopback)
     } else if agent {
         Err("an agent run reaches only a local rooms service".into())
+    } else if !url.starts_with("wss://") {
+        // the URL carries the ticket: a remote rooms service only over TLS (security audit L8)
+        Err("the rooms URL must be wss:// or https://".into())
     } else {
         Ok(Target::Real)
     }
@@ -388,5 +391,7 @@ mod url_tests {
         assert!(target(&l, true).is_ok());
         assert!(target(&rooms_url("https://rooms.example.test").unwrap(), true).is_err());
         assert!(target(&rooms_url("https://rooms.example.test").unwrap(), false).is_ok());
+        assert!(target(&rooms_url("http://rooms.example.test").unwrap(), false).is_err());
+        assert!(target(&rooms_url("ws://10.0.0.2:9000").unwrap(), false).is_err());
     }
 }

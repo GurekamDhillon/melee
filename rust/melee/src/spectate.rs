@@ -15,24 +15,37 @@
 //!
 //! Wire: UDP datagrams `GDSP` + kind byte + body.
 //!   spectator -> host  `H` u8 version, u64 build, u64 mods digest, mods description (UTF-8)   hello (resent until answered)
-//!   host -> spectator  `A`                                                                    accepted
+//!   host -> spectator  `A` u64 cookie                                                         answered (not yet sent data)
 //!                      `R` reason (UTF-8)                                                     refused (build / mods / full)
 //!                      `D` u32 offset, bytes                                                  stream bytes at offset
 //!                      `E` u32 total                                                          the stream is complete
-//!   spectator -> host  `K` u32 bytes held                                                     cumulative ack (also keepalive)
+//!   spectator -> host  `K` u32 bytes held, u64 cookie                                         cumulative ack (also keepalive)
 //!                      `B`                                                                    bye
 //! Reliability is go-back-N on the byte stream: the host sends up to WINDOW chunks past the spectator's ack and goes back
 //! to the ack when it stops moving. Through melee_relay the same datagrams travel inside `GDMS` (see melee_relay).
+//!
+//! Return routability (protocol 2, security audit L5): a hello only earns `A` and a random cookie; no stream byte goes
+//! to an address until a `K` from it echoes the cookie, so a spoofed hello cannot aim the stream at a third party (the
+//! answer to one is a 13-byte `A`). An unconfirmed spectator is forgotten after 3 s. The spectator takes datagrams
+//! only from the host (or the relay) it dialled and holds at most [`MAX_STREAM`] bytes.
 use crate::play_net::{Replay, REC_BYTES};
 use std::collections::HashMap;
 use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
 use std::time::{Duration, Instant};
 
 const MAGIC: &[u8; 4] = b"GDSP";
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
+/// The most stream bytes a spectator holds (the replay cap).
+const MAX_STREAM: usize = 64 << 20;
+/// How long a hello's address has to echo the cookie.
+const CONFIRM: Duration = Duration::from_secs(3);
 const CHUNK: usize = 1100;
 const WINDOW: usize = 48;
 const MAX_SPECTATORS: usize = 16;
+/// Hellos not yet confirmed by a `K` echoing their cookie.
+const MAX_PENDING: usize = 64;
+/// A hello is padded to this size so the host's answers to an unconfirmed address are never larger than what it sent.
+const HELLO_MIN: usize = 160;
 
 fn log(m: &str) {
     eprintln!("play: spectate: {m}");
@@ -62,8 +75,18 @@ struct Peer {
     next: usize,
     last_ack: Instant,
     last_seen: Instant,
+    /// A `K` echoed the cookie: stream bytes may go to this address.
     accepted: bool,
     done: bool,
+    cookie: u64,
+}
+
+/// A fresh cookie for a hello (random; a constant one only if the system has no randomness).
+fn cookie() -> u64 {
+    use ring::rand::SecureRandom;
+    let mut b = [0u8; 8];
+    let _ = ring::rand::SystemRandom::new().fill(&mut b);
+    u64::from_le_bytes(b)
 }
 
 /// The match host's spectate service.
@@ -148,14 +171,14 @@ impl SpecServer {
                 let ver = d[5];
                 let build = u64::from_le_bytes(d[6..14].try_into().unwrap());
                 let mods = u64::from_le_bytes(d[14..22].try_into().unwrap());
-                let desc = String::from_utf8_lossy(&d[22..]).into_owned();
+                let desc: String = String::from_utf8_lossy(&d[22..]).trim_end_matches('\0').chars().take(64).collect();
                 let why = if ver != VERSION {
                     Some(format!("spectate protocol {ver}, the host speaks {VERSION}"))
                 } else if build != self.build {
                     Some(format!("different build: spectator {build:015x}, host {:015x} (the sim must be bit-identical)", self.build))
                 } else if mods != self.mods {
                     Some(format!("different mods: spectator {mods:016x} ({desc}), host {:016x}", self.mods))
-                } else if !self.peers.contains_key(&from) && self.peers.len() >= MAX_SPECTATORS {
+                } else if !self.peers.contains_key(&from) && self.peers.values().filter(|p| p.accepted).count() >= MAX_SPECTATORS {
                     Some("spectator limit reached".into())
                 } else {
                     None
@@ -165,21 +188,42 @@ impl SpecServer {
                         self.refused += 1;
                         log(&format!("host: refused {from:?}: {w}"));
                     }
+                    // never a reply larger than the hello (the source address is not confirmed yet)
+                    let mut room = d.len().saturating_sub(5).min(w.len());
+                    while !w.is_char_boundary(room) {
+                        room -= 1;
+                    }
                     let mut b = vec![b'R'];
-                    b.extend_from_slice(w.as_bytes());
+                    b.extend_from_slice(&w.as_bytes()[..room]);
                     self.send(from, &b);
                     return;
                 }
-                if !self.peers.contains_key(&from) {
-                    self.joined += 1;
-                    log(&format!("host: spectator {from:?} joined ({} stream bytes so far, {} ticks)", self.stream.len(), self.streamed_ticks));
-                    self.peers.insert(from, Peer { acked: 0, next: 0, last_ack: now, last_seen: now, accepted: true, done: false });
+                // unconfirmed hellos (a forged source address never confirms) hold no spectator slot and are capped
+                if !self.peers.contains_key(&from) && self.peers.values().filter(|p| !p.accepted).count() >= MAX_PENDING {
+                    return;
                 }
-                self.send(from, b"A");
+                let p = self.peers.entry(from).or_insert_with(|| Peer { acked: 0, next: 0, last_ack: now, last_seen: now, accepted: false, done: false, cookie: cookie() });
+                let mut b = vec![b'A'];
+                b.extend_from_slice(&p.cookie.to_le_bytes());
+                self.send(from, &b);
             }
-            b'K' if d.len() >= 9 => {
+            b'K' if d.len() >= 17 => {
                 let have = u32::from_le_bytes(d[5..9].try_into().unwrap()) as usize;
-                if let Some(p) = self.peers.get_mut(&from) {
+                let echo = u64::from_le_bytes(d[9..17].try_into().unwrap());
+                // the slot limit again at confirmation: several hellos may have been pending at once
+                let full = self.peers.values().filter(|p| p.accepted).count() >= MAX_SPECTATORS;
+                if self.peers.get(&from).is_some_and(|p| p.cookie == echo && !p.accepted) && full {
+                    self.peers.remove(&from);
+                    self.refused += 1;
+                    self.send(from, b"Rspectator limit reached");
+                    return;
+                }
+                if let Some(p) = self.peers.get_mut(&from).filter(|p| p.cookie == echo) {
+                    if !p.accepted {
+                        p.accepted = true;
+                        self.joined += 1;
+                        log(&format!("host: spectator {from:?} joined ({} stream bytes so far, {} ticks)", self.stream.len(), self.streamed_ticks));
+                    }
                     p.last_seen = now;
                     if have > p.acked {
                         p.acked = have.min(self.stream.len());
@@ -191,7 +235,8 @@ impl SpecServer {
                     }
                 }
             }
-            b'B' => {
+            // a bye carries the cookie too: a forged one cannot drop a spectator
+            b'B' if d.len() >= 13 && self.peers.get(&from).is_some_and(|p| p.cookie == u64::from_le_bytes(d[5..13].try_into().unwrap())) => {
                 if self.peers.remove(&from).is_some() {
                     log(&format!("host: spectator {from:?} left"));
                 }
@@ -284,8 +329,11 @@ impl SpecServer {
                 self.send(k, &b);
             }
         }
-        // a spectator silent for 15 s is gone
+        // a spectator silent for 15 s is gone; a hello nobody confirmed after CONFIRM is dropped quietly
         self.peers.retain(|k, p| {
+            if !p.accepted {
+                return now.duration_since(p.last_seen) < CONFIRM;
+            }
             let alive = now.duration_since(p.last_seen) < Duration::from_secs(15);
             if !alive {
                 log(&format!("host: spectator {k:?} timed out"));
@@ -299,7 +347,7 @@ impl SpecServer {
         let t0 = Instant::now();
         while t0.elapsed() < Duration::from_secs(secs) {
             self.update(rec, true);
-            if self.peers.values().all(|p| p.done) {
+            if self.peers.values().all(|p| p.done || !p.accepted) {
                 break;
             }
             std::thread::sleep(Duration::from_millis(5));
@@ -334,6 +382,8 @@ pub struct SpecClient {
     /// ticks to run per render tick at most while catching up
     pub catch_up: usize,
     pub lost: bool,
+    /// The host's cookie from its `A`, echoed in every ack.
+    cookie: u64,
 }
 
 impl SpecClient {
@@ -371,7 +421,7 @@ impl SpecClient {
         let bind = if v6 { "[::]:0" } else { "0.0.0.0:0" };
         let sock = UdpSocket::bind(bind).map_err(|e| format!("spectate bind: {e}"))?;
         sock.set_read_timeout(Some(Duration::from_millis(50))).map_err(|e| e.to_string())?;
-        let mut c = SpecClient { sock, via, buf: Vec::new(), rec_at: 0, total: None, last_ack: Instant::now(), last_rx: Instant::now(), delay: 6, catch_up: 16, lost: false };
+        let mut c = SpecClient { sock, via, buf: Vec::new(), rec_at: 0, total: None, last_ack: Instant::now(), last_rx: Instant::now(), delay: 6, catch_up: 16, lost: false, cookie: 0 };
         let t0 = Instant::now();
         let mut relay_ok = code.is_none();
         let mut accepted = false;
@@ -392,12 +442,18 @@ impl SpecClient {
                     b.extend_from_slice(&build.to_le_bytes());
                     b.extend_from_slice(&mods.0.to_le_bytes());
                     b.extend_from_slice(mods.1.as_bytes());
+                    if b.len() < HELLO_MIN {
+                        b.resize(HELLO_MIN, 0);
+                    }
                     c.send(&b);
                 } else {
                     c.ack();
                 }
             }
-            let Ok((n, _)) = c.sock.recv_from(&mut rbuf) else { continue };
+            let Ok((n, from)) = c.sock.recv_from(&mut rbuf) else { continue };
+            if !c.from_peer(from) {
+                continue;
+            }
             let d = &rbuf[..n];
             if d.starts_with(b"GDMR") {
                 let t = String::from_utf8_lossy(&d[4..]).into_owned();
@@ -415,12 +471,18 @@ impl SpecClient {
             }
             match d[4] {
                 b'R' => return Err(format!("spectate: the host refused: {}", String::from_utf8_lossy(&d[5..]))),
-                b'A' => {
+                b'A' if d.len() >= 13 => {
                     if !accepted {
                         log("connected, waiting for the stream header");
                     }
+                    c.cookie = u64::from_le_bytes(d[5..13].try_into().unwrap());
+                    // confirm at once: the host sends nothing before this ack
+                    if !accepted {
+                        c.ack();
+                    }
                     accepted = true;
                 }
+                b'A' => {}
                 _ => {
                     accepted = true;
                     c.on_data(d);
@@ -432,6 +494,15 @@ impl SpecClient {
                 return Ok((c, r));
             }
         }
+    }
+
+    /// Whether a datagram from `a` is from the host (or relay) this spectator dialled.
+    fn from_peer(&self, a: SocketAddr) -> bool {
+        let want = match self.via {
+            Via::Direct(t) => t,
+            Via::Relay { relay } => relay,
+        };
+        a == want || (a.port() == want.port() && a.ip().to_canonical() == want.ip().to_canonical())
     }
 
     fn header_len(&self) -> Option<usize> {
@@ -453,6 +524,13 @@ impl SpecClient {
                 let off = u32::from_le_bytes(d[5..9].try_into().unwrap()) as usize;
                 // in order only (go-back-N); an old chunk is a duplicate
                 if off == self.buf.len() {
+                    if self.buf.len() + (d.len() - 9) > MAX_STREAM {
+                        if !self.lost {
+                            self.lost = true;
+                            log(&format!("ERROR: the stream passed {} MB; not taken", MAX_STREAM >> 20));
+                        }
+                        return;
+                    }
                     self.buf.extend_from_slice(&d[9..]);
                 }
                 if off <= self.buf.len() && self.last_ack.elapsed() > Duration::from_millis(5) {
@@ -471,6 +549,7 @@ impl SpecClient {
         self.last_ack = Instant::now();
         let mut b = vec![b'K'];
         b.extend_from_slice(&(self.buf.len() as u32).to_le_bytes());
+        b.extend_from_slice(&self.cookie.to_le_bytes());
         self.send(&b);
     }
 
@@ -479,7 +558,10 @@ impl SpecClient {
         let mut rbuf = [0u8; 2048];
         loop {
             match self.sock.recv_from(&mut rbuf) {
-                Ok((n, _)) => {
+                Ok((n, from)) => {
+                    if !self.from_peer(from) {
+                        continue;
+                    }
                     let d = rbuf[..n].to_vec();
                     let d = if d.starts_with(b"GDMS") { &d[4..] } else { &d[..] };
                     if d.len() >= 5 && &d[..4] == MAGIC {
@@ -512,6 +594,95 @@ impl SpecClient {
     }
 
     pub fn bye(&self) {
-        self.send(b"B");
+        let mut b = vec![b'B'];
+        b.extend_from_slice(&self.cookie.to_le_bytes());
+        self.send(&b);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn recv(s: &UdpSocket) -> Vec<Vec<u8>> {
+        let mut out = Vec::new();
+        let mut b = [0u8; 2048];
+        while let Ok((n, _)) = s.recv_from(&mut b) {
+            out.push(b[..n].to_vec());
+        }
+        out
+    }
+
+    fn hello(build: u64, mods: u64, pad: bool) -> Vec<u8> {
+        let mut b = MAGIC.to_vec();
+        b.extend_from_slice(&[b'H', VERSION]);
+        b.extend_from_slice(&build.to_le_bytes());
+        b.extend_from_slice(&mods.to_le_bytes());
+        b.extend_from_slice(b"test");
+        if pad {
+            b.resize(4 + HELLO_MIN, 0);
+        }
+        b
+    }
+
+    /// Security audit L5: nothing but the cookie reply goes to an address before it echoes the cookie, a refusal is
+    /// never larger than the hello, and a wrong cookie joins nothing.
+    #[test]
+    fn stream_waits_for_the_cookie() {
+        let mut srv = SpecServer::open("127.0.0.1", 0, None, None, 7, 9).unwrap();
+        let to: SocketAddr = format!("127.0.0.1:{}", srv.local_port()).parse().unwrap();
+        let sp = UdpSocket::bind("127.0.0.1:0").unwrap();
+        sp.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+        let rec = Replay { args: vec!["--x".into()], ..Default::default() };
+        // a refusal (wrong build) to a short hello: cut to the hello's size
+        let h = hello(8, 9, false);
+        sp.send_to(&h, to).unwrap();
+        srv.update(&rec, false);
+        let got = recv(&sp);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0][4], b'R');
+        assert!(got[0].len() <= h.len(), "{} > {}", got[0].len(), h.len());
+        // a good hello: only the cookie comes back
+        sp.send_to(&hello(7, 9, true), to).unwrap();
+        srv.update(&rec, false);
+        let got = recv(&sp);
+        assert_eq!(got.len(), 1, "only the cookie before a confirmation");
+        assert_eq!(got[0][4], b'A');
+        let cookie = u64::from_le_bytes(got[0][5..13].try_into().unwrap());
+        assert_eq!(srv.joined, 0);
+        // a wrong cookie: still nothing
+        let k = |c: u64| {
+            let mut b = MAGIC.to_vec();
+            b.push(b'K');
+            b.extend_from_slice(&0u32.to_le_bytes());
+            b.extend_from_slice(&c.to_le_bytes());
+            b
+        };
+        sp.send_to(&k(cookie ^ 1), to).unwrap();
+        srv.update(&rec, false);
+        assert!(recv(&sp).is_empty());
+        assert_eq!(srv.joined, 0);
+        // the right one: joined, and the stream flows
+        sp.send_to(&k(cookie), to).unwrap();
+        srv.update(&rec, false);
+        assert_eq!(srv.joined, 1);
+        let got = recv(&sp);
+        assert!(got.iter().any(|p| p[4] == b'D'), "stream after the cookie");
+        // a bye without the cookie is ignored; with it, the spectator leaves
+        let bye = |c: Option<u64>| {
+            let mut b = MAGIC.to_vec();
+            b.push(b'B');
+            if let Some(c) = c {
+                b.extend_from_slice(&c.to_le_bytes());
+            }
+            b
+        };
+        sp.send_to(&bye(None), to).unwrap();
+        sp.send_to(&bye(Some(cookie ^ 1)), to).unwrap();
+        srv.update(&rec, false);
+        assert_eq!(srv.peers.len(), 1);
+        sp.send_to(&bye(Some(cookie)), to).unwrap();
+        srv.update(&rec, false);
+        assert!(srv.peers.is_empty());
     }
 }

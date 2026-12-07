@@ -21,6 +21,7 @@ use wasmi::{AsContextMut, Caller, Config, Engine, Extern, Func, FuncType, Linker
 
 pub mod lab;
 pub mod pres;
+pub mod trust;
 pub mod ui;
 
 pub const ABI_VERSION: u32 = 1 << 16; // 1.0
@@ -159,6 +160,8 @@ struct OrigFrame {
 /// Per-store data the accessors see.
 #[derive(Default)]
 pub struct HostData {
+    /// The store's resource limits ([`store_limits`]).
+    limits: wasmi::StoreLimits,
     /// `gd_match_frame`: frame.begin calls since the host was loaded (rolls back with the arena).
     pub frame: i32,
     /// Messages from `gd_log` (drained to stderr after each hook).
@@ -236,6 +239,33 @@ static mut HOST: Option<Box<Host>> = None;
 /// Callers of the host functions currently running game code (`gd_orig_call_*`): a hook reached from there runs in
 /// that context (wasmi re-entrancy through `Caller`), never through a second borrow of the store.
 static mut CTX: Vec<*mut c_void> = Vec::new();
+
+/// The most table elements a module may define (its `__indirect_function_table` holds one per address-taken function).
+pub const MAX_TABLE_ELEMS: u64 = 65536;
+
+/// Every store's resource limits (security audit L2): no memory past [`MAX_PAGES`] and no table past
+/// [`MAX_TABLE_ELEMS`], enforced by wasmi when a memory or table is created or grown, so a module declaring a 4 GiB
+/// memory or a 2^32-element table is refused before anything is allocated.
+pub fn store_limits(modules: usize) -> wasmi::StoreLimits {
+    wasmi::StoreLimitsBuilder::new().memory_size(MAX_PAGES as usize * 65536).memories(modules).tables(4 * modules).table_elements(MAX_TABLE_ELEMS as usize).build()
+}
+
+/// The module's exported memory and tables against the limits, before it is instantiated (the clearer refusal; the
+/// store limiter catches a non-exported one).
+pub(crate) fn module_limits_ok(module: &Module) -> Result<(), String> {
+    for e in module.exports() {
+        match e.ty() {
+            wasmi::ExternType::Memory(mt) if mt.maximum() != Some(mt.minimum()) || mt.minimum() > MAX_PAGES => {
+                return Err(format!("memory: must be fixed (min = max) and at most {MAX_PAGES} pages, got min {} max {:?}", mt.minimum(), mt.maximum()));
+            }
+            wasmi::ExternType::Table(tt) if tt.minimum() > MAX_TABLE_ELEMS => {
+                return Err(format!("table {}: {} elements (at most {MAX_TABLE_ELEMS})", e.name(), tt.minimum()));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
 
 pub fn engine_config() -> Config {
     let mut c = Config::default();
@@ -937,7 +967,9 @@ fn row_sig(addr: u32) -> Option<Sig> {
 impl Host {
     pub fn new() -> Host {
         let engine = Engine::new(&engine_config());
-        Host { store: Store::new(&engine, HostData::default()), mods: Vec::new(), chains: BTreeMap::new() }
+        let mut store = Store::new(&engine, HostData { limits: store_limits(MAX_MODS), ..HostData::default() });
+        store.limiter(|d| &mut d.limits);
+        Host { store, mods: Vec::new(), chains: BTreeMap::new() }
     }
 
     /// Validate and instantiate one module. Any failure refuses the whole mod with a message naming the check.
@@ -958,6 +990,7 @@ impl Host {
                 return Err(format!("import gd::{}: only functions may be imported", imp.name()));
             }
         }
+        module_limits_ok(&module)?;
         let inst = linker(&engine)?
             .instantiate_and_start(&mut self.store, &module)
             .map_err(|e| format!("imports / instantiate: {e} (an import gdmod.h declares but this host lacks is refused)"))?;

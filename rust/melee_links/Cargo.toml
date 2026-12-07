@@ -9,7 +9,7 @@ description = "The melee:// link standard v1 (docs/rust-port/notes/melee-links.m
 # No dependencies on Linux: the parser is plain std, so it can be fuzzed and reviewed on its own.
 [target.'cfg(windows)'.dependencies]
 # ipc.rs (named pipe, overlapped I/O with a wait timeout) and register.rs (HKCU\Software\Classes\melee): the version melee and melee_data use
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_Threading"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_Threading"] }
 
 [lints]
 workspace = true

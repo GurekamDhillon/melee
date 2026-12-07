@@ -2,8 +2,10 @@
 //!
 //! * Linux / Unix: a Unix socket, `$XDG_RUNTIME_DIR/melee-links.sock`, mode 0600 (the directory itself is the user's
 //!   own, 0700). No `XDG_RUNTIME_DIR` = no forwarding (each copy acts on its own links).
-//! * Windows: a named pipe, `\\.\pipe\melee-links-<user>`, one instance (`FILE_FLAG_FIRST_PIPE_INSTANCE`: a second
-//!   server cannot take it over), remote clients rejected.
+//! * Windows: a named pipe, `\\.\pipe\melee-links-<user SID>`, one instance (`FILE_FLAG_FIRST_PIPE_INSTANCE`: a second
+//!   server cannot take it over), remote clients rejected, a DACL for the current user only (read/write; the server also
+//!   checks the client process runs as that user); the client opens it for
+//!   identification only (no impersonation) and talks only to a server process of its own user (security audit L4).
 //! * `MELEE_LINK_IPC` overrides the endpoint (a socket path / a pipe name): tests, and two installs side by side.
 //!
 //! The exchange is one line each way: the client writes the link and `\n` (at most [`crate::MAX_LINK`] bytes), the
@@ -35,8 +37,10 @@ fn default_endpoint() -> Option<String> {
 
 #[cfg(windows)]
 fn default_endpoint() -> Option<String> {
-    let user: String = std::env::var("USERNAME").unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(64).collect();
-    Some(format!(r"\\.\pipe\melee-links-{}", if user.is_empty() { "user" } else { &user }))
+    // the user's SID (not the user name, which another account can share or guess and which the environment can change);
+    // the pipe's DACL and the client's server check are what keep other users out (imp::bind, imp::forward_to)
+    let sid = imp::user_sid()?;
+    Some(format!(r"\\.\pipe\melee-links-{sid}"))
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -202,13 +206,86 @@ mod imp {
     use windows_sys::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, WaitNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT};
     use windows_sys::Win32::System::Threading::{CreateEventW, WaitForSingleObject, INFINITE};
     use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
+    use windows_sys::Win32::Security::{EqualSid, GetTokenInformation, TokenUser, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER};
+    use windows_sys::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION;
+    use windows_sys::Win32::System::Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId};
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION};
 
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain([0]).collect()
     }
 
+    /// This process's user (TOKEN_USER), or another process's; the buffer holds the SID it points at.
+    struct UserOf(Vec<u64>);
+    impl UserOf {
+        fn of(process: HANDLE) -> Option<UserOf> {
+            let mut tok: HANDLE = std::ptr::null_mut();
+            if unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut tok) } == 0 {
+                return None;
+            }
+            let mut buf = vec![0u64; 64];
+            let mut n = 0u32;
+            let ok = unsafe { GetTokenInformation(tok, TokenUser, buf.as_mut_ptr().cast(), (buf.len() * 8) as u32, &mut n) };
+            unsafe { CloseHandle(tok) };
+            (ok != 0).then_some(UserOf(buf))
+        }
+        fn sid(&self) -> PSID {
+            unsafe { (*(self.0.as_ptr() as *const TOKEN_USER)).User.Sid }
+        }
+    }
+
+    /// The current user's SID as text (`S-1-5-21-...`).
+    pub fn user_sid() -> Option<String> {
+        let u = UserOf::of(unsafe { GetCurrentProcess() })?;
+        let mut p: windows_sys::core::PWSTR = std::ptr::null_mut();
+        if unsafe { ConvertSidToStringSidW(u.sid(), &mut p) } == 0 || p.is_null() {
+            return None;
+        }
+        let n = (0..).take_while(|&i| unsafe { *p.add(i) } != 0).count();
+        let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) });
+        unsafe { LocalFree(p.cast()) };
+        Some(s)
+    }
+
+    /// Whether process `pid` runs as this process's user (security audit L4: the pipe's server must be our own copy,
+    /// not another local user who created the name first).
+    fn same_user(pid: u32) -> bool {
+        let Some(me) = UserOf::of(unsafe { GetCurrentProcess() }) else { return false };
+        let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if h.is_null() {
+            return false;
+        }
+        let them = UserOf::of(h);
+        unsafe { CloseHandle(h) };
+        them.is_some_and(|t| unsafe { EqualSid(me.sid(), t.sid()) } != 0)
+    }
+
+    /// A security descriptor that lets only the current user open the pipe, in place of the default one that gives
+    /// Everyone read access.
+    struct OwnerOnly(PSECURITY_DESCRIPTOR);
+    impl OwnerOnly {
+        fn new() -> io::Result<OwnerOnly> {
+            let sid = user_sid().ok_or_else(|| io::Error::other("no user SID"))?;
+            let sddl = wide(&format!("D:P(A;;GRGW;;;{sid})"));
+            let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+            if unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), SDDL_REVISION_1, &mut sd, std::ptr::null_mut()) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(OwnerOnly(sd))
+        }
+    }
+    impl Drop for OwnerOnly {
+        fn drop(&mut self) {
+            unsafe { LocalFree(self.0) };
+        }
+    }
+
     pub fn forward_to(ep: &str, link: &str) -> io::Result<Sent> {
-        let open = || std::fs::OpenOptions::new().read(true).write(true).custom_flags(0).open(ep);
+        // identification only: the server learns who we are but cannot act as us
+        let open = || std::fs::OpenOptions::new().read(true).write(true).custom_flags(0).security_qos_flags(SECURITY_IDENTIFICATION).open(ep);
         let mut f = match open() {
             Ok(f) => f,
             Err(e) if e.raw_os_error() == Some(ERROR_FILE_NOT_FOUND as i32) => return Ok(Sent::NoServer),
@@ -222,6 +299,11 @@ mod imp {
             }
             Err(e) => return Err(e),
         };
+        // the pipe's server must be this user's own copy (another user could have created the name first)
+        let mut pid = 0u32;
+        if unsafe { GetNamedPipeServerProcessId(f.as_raw_handle(), &mut pid) } == 0 || !same_user(pid) {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "the link pipe is not served by this user's game"));
+        }
         f.write_all(link.as_bytes())?;
         f.write_all(b"\n")?;
         let reply = read_line(&mut f, 512)?.unwrap_or_default();
@@ -245,6 +327,8 @@ mod imp {
 
     pub fn bind(ep: &str) -> io::Result<Bound> {
         let w = wide(ep);
+        let sd = OwnerOnly::new()?;
+        let sa = SECURITY_ATTRIBUTES { nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: sd.0, bInheritHandle: 0 };
         // overlapped: every read and write on a connection waits at most until the connection's deadline, so a client
         // that connects and stays silent cannot hold the one instance
         let h = unsafe {
@@ -256,7 +340,7 @@ mod imp {
                 4096,
                 4096,
                 0,
-                std::ptr::null(),
+                &sa,
             )
         };
         if h == INVALID_HANDLE_VALUE {
@@ -352,7 +436,9 @@ mod imp {
                     Err(e) if e.raw_os_error() == Some(ERROR_PIPE_CONNECTED as i32) => true,
                     Err(_) => false,
                 };
-                if ok {
+                // the client must run as this user too (the DACL says so; this checks the process behind the handle)
+                let mut pid = 0u32;
+                if ok && unsafe { GetNamedPipeClientProcessId(self.h, &mut pid) } != 0 && same_user(pid) {
                     let mut c = Conn { h: self.h, ev: self.ev, deadline: std::time::Instant::now() + TIMEOUT };
                     let _ = answer(&mut c, &mut handler);
                 }
@@ -400,6 +486,28 @@ mod imp {
 }
 
 pub use imp::{bind, forward_to, Bound, Server};
+
+#[cfg(all(test, windows))]
+mod win_tests {
+    use super::*;
+
+    /// The pipe forwards between two copies of one user, under the SID-named default endpoint's rules (audit L4).
+    #[test]
+    fn pipe_roundtrip_same_user() {
+        let sid = imp::user_sid().expect("user SID");
+        assert!(sid.starts_with("S-1-"), "{sid}");
+        assert!(default_endpoint().unwrap().ends_with(&sid));
+        let ep = format!(r"\\.\pipe\melee-links-test-{}", std::process::id());
+        assert_eq!(forward_to(&ep, "melee://v1/recap/a").unwrap(), Sent::NoServer, "nothing listening");
+        let Bound::Listening(srv) = bind(&ep).unwrap() else { panic!("busy") };
+        assert!(matches!(bind(&ep).unwrap(), Bound::Busy), "a second server cannot take the name");
+        let t = std::thread::spawn(move || {
+            srv.serve(|l| format!("ok {l}"));
+        });
+        assert_eq!(forward_to(&ep, "melee://v1/recap/a").unwrap(), Sent::Reply("ok melee://v1/recap/a".into()));
+        drop(t);
+    }
+}
 
 #[cfg(all(test, unix))]
 mod tests {

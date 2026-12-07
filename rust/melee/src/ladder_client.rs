@@ -73,6 +73,12 @@ pub enum Cmd {
     Verdict(i64),
     /// Linked again after a drop: the site's between-games wait ends (`POST /ladder/api/sets/{id}/back`).
     Back(i64),
+    /// A bracket set's procedure move (`POST /ladder/api/sets/{set}/procedure/moves`, docs/set-procedure.md): `kind`
+    /// `character` (`value` the external fighter id), `strike`, `ban` or `pick` (`value` a stage id). A 409 replaces
+    /// the procedure state with the site's (P01 in the log, no sound).
+    ProcMove { set: i64, rev: u32, game_no: u8, kind: &'static str, value: i32 },
+    /// Keep a game played on another stage (`POST /ladder/api/sets/{set}/games/{game}/keep`): both keep -> it counts.
+    ProcKeep { set: i64, game: u8 },
 }
 
 /// A ladder fault (ladder-flow-proposal, error table): the code for the F1 Status and the log, the reason for the
@@ -475,6 +481,9 @@ pub struct Matched {
     /// A player dropped in the last game and the set waits for them to come back for the next one (the site's
     /// `rejoin`): until when, and whether it is this player who must.
     pub rejoin: Option<Rejoin>,
+    /// A bracket set's procedure (the queue's `procedure`: preset and version); `None` for a ladder set, whose games
+    /// stay on a random stage.
+    pub procedure: Option<(String, u16)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -529,11 +538,14 @@ pub struct View {
     pub sign_in_until: i64,
     /// The site's word on the last set that ended here.
     pub verdict: Option<Verdict>,
+    /// A bracket set's procedure as the site last answered it (ladder_proc.rs; the procedure thread's long poll and the
+    /// moves' answers). `None`: no procedure set, or not read yet.
+    pub procedure: Option<crate::ladder_proc::ProcState>,
 }
 
 impl Default for View {
     fn default() -> Self {
-        View { acct: Acct::SignedOut, queue: Queue::Idle, error: None, fault_seq: 0, connect: None, gate_out: GateOut::None, gate_seq: 0, sign_in_until: 0, verdict: None }
+        View { acct: Acct::SignedOut, queue: Queue::Idle, error: None, fault_seq: 0, connect: None, gate_out: GateOut::None, gate_seq: 0, sign_in_until: 0, verdict: None, procedure: None }
     }
 }
 
@@ -574,6 +586,7 @@ pub fn parse_queue(j: &Json) -> Option<Queue> {
             let s = |k: &str| j.get(k).and_then(Json::str).map(|s| ladder_api::clean(s, 24)).unwrap_or_default();
             let event = j.get("event").and_then(|e| e.get("name")).and_then(Json::str).map(|n| ladder_api::clean(n, 24)).filter(|n| !n.is_empty());
             let rejoin = j.get("rejoin").and_then(|r| Some(Rejoin { until: r.get("until")?.num()? as i64, me: r.get("side").and_then(Json::str) == Some("me") }));
+            let procedure = j.get("procedure").filter(|p| **p != Json::Null).and_then(|p| Some((ladder_api::clean(p.get("preset")?.str()?, 32), p.get("version").and_then(Json::num).unwrap_or(1.0) as u16)));
             Queue::Matched(Matched {
                 set_id: i("set_id")?,
                 opponent: s("opponent"),
@@ -583,6 +596,7 @@ pub fn parse_queue(j: &Json) -> Option<Queue> {
                 ruleset,
                 event,
                 rejoin,
+                procedure,
             })
         }
         _ => return None,
@@ -677,7 +691,7 @@ fn test_view(spec: &str, now: i64) -> Option<View> {
                     "matched" => {
                         let (a, b) = p.get(3)?.split_once('-')?;
                         let ruleset = if p.get(4) == Some(&"ruleset") { Ruleset { best_of: 3, stocks: 3, timer_secs: 480, legal_stages: vec![31] } } else { Ruleset { best_of: 3, stocks: 4, timer_secs: 480, legal_stages: vec![2, 3, 8, 28, 31, 32] } };
-                        Queue::Matched(Matched { set_id: 1, opponent: ladder_api::clean(p.get(1)?, 24), opponent_code: p.get(2).filter(|c| code_ok(c))?.to_string(), best_of: 3, wins: [a.parse().ok()?, b.parse().ok()?], ruleset: Some(ruleset), event: p.get(5).map(|e| ladder_api::clean(e, 24)), rejoin: None })
+                        Queue::Matched(Matched { set_id: 1, opponent: ladder_api::clean(p.get(1)?, 24), opponent_code: p.get(2).filter(|c| code_ok(c))?.to_string(), best_of: 3, wins: [a.parse().ok()?, b.parse().ok()?], ruleset: Some(ruleset), event: p.get(5).map(|e| ladder_api::clean(e, 24)), rejoin: None, procedure: None })
                     }
                     _ => return None,
                 }
@@ -1033,11 +1047,13 @@ struct Worker {
     offered: Vec<i64>,
     /// The site's account id of the signed-in player (`/me`), for the set's verdict.
     me_id: Option<i64>,
+    /// The bearer token for the procedure thread (refreshed by this thread's calls).
+    proc_token: Arc<Mutex<Option<String>>>,
 }
 
 impl Worker {
     fn new(view: Arc<Mutex<View>>, cancel: Arc<AtomicBool>) -> Worker {
-        Worker { view, cancel, oidc: None, acc: None, base: ladder_api::base(), in_match: false, busy: false, offered: Vec::new(), me_id: None }
+        Worker { view, cancel, oidc: None, acc: None, base: ladder_api::base(), in_match: false, busy: false, offered: Vec::new(), me_id: None, proc_token: Arc::new(Mutex::new(None)) }
     }
 
     /// A fault: its code in the log, the view's error (the F1 Status shows the code, screens the reason).
@@ -1165,6 +1181,11 @@ impl Worker {
                 self.set(|v| v.acct = Acct::NotSetUp);
             }
         }
+        {
+            // the procedure's long poll: its own thread and HTTP connections, never this one's (ladder_client G2)
+            let (v, t, base) = (self.view.clone(), self.proc_token.clone(), self.base.clone());
+            let _ = std::thread::Builder::new().name("ladder-proc".into()).spawn(move || proc_loop(v, t, base));
+        }
         if self.oidc.is_some() {
             self.acc = auth::load();
             if self.acc.is_some() {
@@ -1264,6 +1285,30 @@ impl Worker {
                 }
             }
             Cmd::Upload => self.upload_all(),
+            Cmd::ProcMove { set, rev, game_no, kind, value } => {
+                let body = crate::ladder_proc::move_body(rev, game_no, kind, value);
+                let path = format!("/ladder/api/sets/{set}/procedure/moves");
+                match self.api_h("POST", &path, Some(&body), &proc_headers()) {
+                    Ok((200, Some(j))) => {
+                        log(&format!("procedure: set {set} game {game_no}: {kind} {value} accepted"));
+                        self.proc_state(&j);
+                    }
+                    Ok((409, Some(j))) => {
+                        let code = j.get("code").and_then(Json::str).unwrap_or("-");
+                        log(&format!("P01 procedure: set {set} game {game_no}: {kind} {value} refused ({code}): the site's state replaces ours"));
+                        if let Some(st) = j.get("state") {
+                            self.proc_state(st);
+                        }
+                    }
+                    Ok((s, j)) => log(&format!("procedure: set {set}: {kind} {value}: HTTP {s} {}", j.as_ref().and_then(|j| j.get("code")).and_then(Json::str).unwrap_or("-"))),
+                    Err(e) => self.fault(N01, &e),
+                }
+            }
+            Cmd::ProcKeep { set, game } => match self.api_h("POST", &format!("/ladder/api/sets/{set}/games/{game}/keep"), Some("{}"), &proc_headers()) {
+                Ok((204, _)) => log(&format!("procedure: set {set}: game {game} kept on its stage")),
+                Ok((s, _)) => log(&format!("procedure: set {set}: keep game {game}: HTTP {s}")),
+                Err(e) => log(&format!("procedure: set {set}: keep game {game}: {e}")),
+            },
             Cmd::Connect => {
                 if let Queue::Matched(m) = self.get().queue {
                     self.offered.retain(|&s| s != m.set_id);
@@ -1368,7 +1413,11 @@ impl Worker {
                 }
             }
         }
-        self.acc.as_ref()?.bearer().map(str::to_string)
+        let t = self.acc.as_ref()?.bearer().map(str::to_string);
+        if let Ok(mut g) = self.proc_token.lock() {
+            g.clone_from(&t);
+        }
+        t
     }
 
     /// One API call with the token; a 401 refreshes once and tries again.
@@ -1383,6 +1432,32 @@ impl Worker {
         }
         let t = self.token().ok_or("signed out")?;
         ladder_api::call(&self.base, method, path, &t, body)
+    }
+
+    /// [`Self::api`] with extra request headers (the procedure's `X-Procedure-Steps`).
+    fn api_h(&mut self, method: &str, path: &str, body: Option<&str>, headers: &[(&str, String)]) -> Result<(u16, Option<Json>), String> {
+        let base = self.base.clone();
+        let call = |t: &str| {
+            let b = body.unwrap_or("");
+            ladder_api::call_raw(&base, method, path, t, if b.is_empty() { "" } else { "application/json" }, headers, b.as_bytes())
+        };
+        let t = self.token().ok_or("signed out")?;
+        let r = call(&t)?;
+        if r.0 != 401 {
+            return Ok(r);
+        }
+        if let Some(a) = self.acc.as_mut() {
+            a.expires_at = 0;
+        }
+        let t = self.token().ok_or("signed out")?;
+        call(&t)
+    }
+
+    /// A procedure state from a move's answer (200, or a 409's `state`): it replaces the view's when it is newer.
+    fn proc_state(&self, j: &Json) {
+        if let Some(st) = crate::ladder_proc::parse(j) {
+            store_proc(&self.view, st);
+        }
     }
 
     fn offline(&self, e: &str) {
@@ -1630,6 +1705,14 @@ impl Worker {
             }
             _ => {}
         }
+        // the procedure thread polls a bracket set's procedure while the set is matched (never a ladder set's)
+        let proc_set = match &q {
+            Queue::Matched(m) if m.procedure.is_some() => m.set_id,
+            _ => 0,
+        };
+        if PROC_SET.swap(proc_set, Ordering::Relaxed) != proc_set {
+            log(&format!("procedure: {}", if proc_set != 0 { format!("set {proc_set} has a procedure: following it") } else { "no procedure set".into() }));
+        }
         if let Queue::Matched(m) = &q {
             if !self.offered.contains(&m.set_id) {
                 self.offered.push(m.set_id);
@@ -1659,6 +1742,129 @@ impl Worker {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// The procedure thread (scratch/bracket-strikes-plan.md G2): a bracket set's procedure, long-polled while the set is
+// matched and no online fight runs. Moves go on the command thread (`Cmd::ProcMove`); both write the view's state.
+
+/// The bracket set whose procedure is followed (0: none). Set by the worker from the queue's `matched.procedure`.
+static PROC_SET: AtomicI64 = AtomicI64::new(0);
+/// An online fight is on (the game thread, every tick): the procedure thread sends nothing then.
+static PROC_FIGHT: AtomicBool = AtomicBool::new(false);
+
+/// `X-Procedure-Steps` when this build shows the steps itself (its hello's features carry them); none otherwise, so
+/// the site runs the procedure on the set page (`front: "web"`).
+pub fn proc_headers() -> Vec<(&'static str, String)> {
+    let f = melee_net::slippi::our_features();
+    let need = melee_net::slippi::FEAT_STRIKES | melee_net::slippi::FEAT_DECLARE;
+    if f & need == need {
+        vec![("X-Procedure-Steps", crate::ladder_proc::STEPS_HEADER.to_string())]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Keep `st` in the view if it is newer than the held one (same set, revision not older; or another set). Logs each
+/// new revision (outside fights only: neither writer runs in one).
+fn store_proc(view: &Arc<Mutex<View>>, st: crate::ladder_proc::ProcState) {
+    let mut v = view.lock().unwrap_or_else(|e| e.into_inner());
+    if !crate::ladder_proc::newer(v.procedure.as_ref(), &st) {
+        return;
+    }
+    if v.procedure.as_ref().is_none_or(|h| h.rev != st.rev || h.set_id != st.set_id) {
+        let step = st.step.map_or("-".to_string(), |s| format!("{} {:?} left {}", s.kind.as_str(), s.who, s.left));
+        log(&format!(
+            "procedure: set {} rev {} game {} {:?} front {} step {step} chosen {:?} chars {:?} missed {:?}{}",
+            st.set_id,
+            st.rev,
+            st.game_no,
+            st.phase,
+            if st.front_game { "game" } else { "web" },
+            st.chosen_stage,
+            st.chars,
+            st.missed,
+            st.last_auto.map_or(String::new(), |(k, me)| format!(" last_auto {} {}", k.as_str(), if me { "me" } else { "opponent" }))
+        ));
+    }
+    v.procedure = Some(st);
+}
+
+/// The procedure thread: a long poll of the followed set's procedure (`GET .../procedure?rev=N&wait=W`), its own
+/// connections, the token the worker keeps fresh. Nothing while no set is followed or an online fight runs; a failed
+/// poll backs off 1 s, 2 s, 5 s, and N01 is logged after 30 s of failures.
+fn proc_loop(view: Arc<Mutex<View>>, token: Arc<Mutex<Option<String>>>, base: Base) {
+    use crate::ladder_proc as lp;
+    let mut failures = 0u32;
+    let mut failing_since: Option<std::time::Instant> = None;
+    let mut n01 = false;
+    loop {
+        let set = PROC_SET.load(Ordering::Relaxed);
+        if set == 0 || PROC_FIGHT.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(200));
+            continue;
+        }
+        let held = view.lock().ok().and_then(|v| v.procedure.clone()).filter(|p| p.set_id == set);
+        let (pause, wait) = lp::next_wait(held.as_ref().map(|p| p.phase), failures);
+        std::thread::sleep(pause);
+        // the pause may have run into a fight (the lock-in at `ready`): nothing goes out then
+        if PROC_FIGHT.load(Ordering::Relaxed) || PROC_SET.load(Ordering::Relaxed) != set {
+            continue;
+        }
+        let Some(t) = token.lock().ok().and_then(|g| g.clone()) else {
+            std::thread::sleep(Duration::from_secs(1));
+            continue;
+        };
+        let rev = held.as_ref().map_or(u32::MAX, |p| p.rev);
+        let path = format!("/ladder/api/sets/{set}/procedure?rev={rev}&wait={wait}");
+        let r = ladder_api::call_raw(&base, "GET", &path, &t, "", &proc_headers(), &[]);
+        if PROC_FIGHT.load(Ordering::Relaxed) {
+            // an answer that came in after a fight started is dropped (read again after the game)
+            continue;
+        }
+        match r {
+            Ok((200, Some(j))) => match lp::parse(&j) {
+                Some(st) => {
+                    failures = 0;
+                    failing_since = None;
+                    n01 = false;
+                    store_proc(&view, st);
+                }
+                None => {
+                    log("procedure: the state is not understood");
+                    failures += 1;
+                }
+            },
+            Ok((404, _)) => {
+                log(&format!("procedure: set {set} has no procedure on the site"));
+                PROC_SET.compare_exchange(set, 0, Ordering::Relaxed, Ordering::Relaxed).ok();
+            }
+            Ok((s, _)) => {
+                log(&format!("procedure: set {set}: HTTP {s}"));
+                failures += 1;
+            }
+            Err(e) => {
+                if failures == 0 {
+                    log(&format!("procedure: set {set}: {e}"));
+                }
+                failures += 1;
+            }
+        }
+        if failures > 0 {
+            let since = *failing_since.get_or_insert_with(std::time::Instant::now);
+            if !n01 && since.elapsed() >= Duration::from_secs(30) {
+                n01 = true;
+                log(&format!("{} {} (the procedure did not answer for 30 s)", N01.code, N01.reason));
+            }
+        }
+    }
+}
+
+/// The followed bracket set's procedure as last read (the game thread; never waits on the lock).
+pub fn procedure() -> Option<crate::ladder_proc::ProcState> {
+    let set = PROC_SET.load(Ordering::Relaxed);
+    let _s = melee_engine::arena::SysScope::enter();
+    LAST.with(|l| l.borrow().0.procedure.clone()).filter(|p| p.set_id == set && set != 0)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // The game thread's side: the LADDER rows, the strip, the match flag (retail_flow.rs, once per tick)
 
 thread_local! {
@@ -1685,6 +1891,8 @@ pub fn ui_tick(o: &mut crate::settings_overlay::Overlay, fight: Fight, notice: O
     use crate::settings_overlay::{LADDER_ACCOUNT, LADDER_STATUS};
     start();
     let in_match = fight == Fight::Online;
+    // the procedure thread reads this before every request: no procedure poll while an online fight runs
+    PROC_FIGHT.store(in_match, Ordering::Relaxed);
     let was = LAST.with(|l| l.borrow().1);
     if was != in_match {
         LAST.with(|l| l.borrow_mut().1 = in_match);
@@ -1921,7 +2129,7 @@ mod tests {
         end_set();
         assert!(strip_hidden(12) && !strip_hidden(13) && !strip_hidden(0));
         let mut v = View { acct: Acct::SignedIn { name: "Me".into(), code: None }, ..View::default() };
-        v.queue = Queue::Matched(Matched { set_id: 12, opponent: "P".into(), opponent_code: "PEAC#463".into(), best_of: 3, wins: [1, 0], ruleset: None, event: None, rejoin: None });
+        v.queue = Queue::Matched(Matched { set_id: 12, opponent: "P".into(), opponent_code: "PEAC#463".into(), best_of: 3, wins: [1, 0], ruleset: None, event: None, rejoin: None, procedure: None });
         assert_eq!(ticker_for(Fight::None, &v, None, "text".into()), None);
         // another set's strip shows
         if let Queue::Matched(m) = &mut v.queue {
@@ -1972,7 +2180,7 @@ mod tests {
         assert!(code_ok("ZEST#2") && code_ok("AB#1234") && !code_ok("ZEST2") && !code_ok("ABCDE#1") && !code_ok("AB#") && !code_ok("A B#1"));
         let mut v = View { acct: Acct::SignedIn { name: "Maple".into(), code: None }, queue: Queue::Queued { joined_at: 100 }, ..View::default() };
         assert_eq!(status_text(&v, 142), "Searching 0:42");
-        v.queue = Queue::Matched(Matched { set_id: 1, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [1, 0], ruleset: None, event: None, rejoin: None });
+        v.queue = Queue::Matched(Matched { set_id: 1, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [1, 0], ruleset: None, event: None, rejoin: None, procedure: None });
         assert_eq!(status_text(&v, 0), "Zest ZEST#2 1-0");
         v.error = Some(N01);
         // the F1 Status carries the code, the strip the reason (owner Dec 6)
@@ -2012,7 +2220,7 @@ mod tests {
     /// The LADDER panel for a bracket set: `Connect`, the event name first, the score; idle and signed in still polls.
     #[test]
     fn bracket_set_panel() {
-        let m = Matched { set_id: 41, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [1, 0], ruleset: None, event: Some("Weekly 12".into()), rejoin: None };
+        let m = Matched { set_id: 41, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [1, 0], ruleset: None, event: Some("Weekly 12".into()), rejoin: None, procedure: None };
         let v = View { acct: Acct::SignedIn { name: "Maple".into(), code: Some("MAPL#1".into()) }, queue: Queue::Matched(m), ..View::default() };
         assert_eq!(status_text(&v, 0), "Weekly 12 Zest ZEST#2 1-0");
         assert_eq!(poll_every(false, true, &Queue::Idle), POLL_IDLE);

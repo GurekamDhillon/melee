@@ -48,6 +48,7 @@ mod launcher_compat;
 mod ladder_api;
 mod ladder_auth;
 mod ladder_client;
+mod ladder_proc;
 mod ladder_label;
 mod ladder_relay;
 mod links;

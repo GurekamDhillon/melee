@@ -801,7 +801,7 @@ mod tests {
         assert_eq!(panel_state(&w, 1000), (sc::LP_WAITING, 180, sc::CONN_OPPONENT_CONNECTING));
         // past the deadline the timer shows 0:00 until the site drops the pairing
         assert_eq!(panel_state(&w, 1300).1, 0);
-        let m = Queue::Matched(Matched { set_id: 3, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [0, 0], ruleset: None, event: None, rejoin: None });
+        let m = Queue::Matched(Matched { set_id: 3, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [0, 0], ruleset: None, event: None, rejoin: None, procedure: None });
         assert_eq!(panel_state(&m, 0).0, sc::LP_FOUND);
         assert_eq!(panel_state(&Queue::Idle, 0), (sc::LP_IDLE, 0, sc::CONN_IDLE));
         assert_eq!(panel_state(&Queue::Cooldown { until: 5 }, 0).0, sc::LP_IDLE);

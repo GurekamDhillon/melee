@@ -2752,7 +2752,7 @@ impl Renderer {
                 None
             } else if let Some(sil) = crate::silhouette::Silhouette::get() {
                 // silhouette mode: the flat pipeline of the draw's class, or nothing (a translucent world draw)
-                if crate::silhouette::Silhouette::keeps(d.class, &d.config) {
+                if sil.keeps(d.class, &d.config) {
                     match self.pipes.get_sil(&d.config, d.class, sil) {
                         Ok(p) => Some(p),
                         Err(e) => {

@@ -7,7 +7,11 @@
 //!   discards stay, so cut-out texels stay cut out), blending off. A world draw is kept only when it is opaque and
 //!   depth-tested and depth-writing (it can hide a fighter behind it); translucent world draws (effects, particles,
 //!   shadows, fog planes, screen flashes, the HUD) are left out, they could only paint the key colour over a fighter.
-//! * Effects and items (by their GObj class) draw nothing at all: an opaque one would paint the key over a fighter.
+//! * Effects and items (by their GObj class) have classes of their own. `MELEE_SILHOUETTE_LAYER=fighters` (default):
+//!   they draw nothing, so an opaque effect (Fox's reflector) cannot paint the key over a fighter; `effects`: the
+//!   fighters draw nothing and every effect and item draw is kept, in `MELEE_SILHOUETTE_FX_COLOR` (default #00FFFF)
+//!   and `MELEE_SILHOUETTE_ITEM_COLOR` (default #FF8800; projectiles are items). A deterministic run (the pose rig)
+//!   rendered once per layer gives the fighter alone, the effect alone, and (their union) both, with no holes.
 //! * Every EFB clear is the key colour; MSAA and the post effects layer are off, so no pixel is a blend of two.
 //!
 //! With the mode off nothing here runs: no subcommand is encoded, no pipeline differs, the frame is byte-identical.
@@ -16,16 +20,26 @@ use crate::shader::PipelineConfig;
 /// The most fighter ports with their own colour (class 1..=PORTS).
 pub const PORTS: usize = 6;
 
-/// The draw class of objects that never draw in silhouette mode (effects, items): neither key nor fighter colour, so an
-/// opaque effect (Fox's reflector) cannot cut a key-coloured hole in a fighter.
-pub const DROP: u32 = u32::MAX;
+/// The draw class of effects (HSD_GOBJ_CLASS_EFFECT) and of items (HSD_GOBJ_CLASS_ITEM, _ITEMLINK; projectiles).
+pub const EFFECT: u32 = 0x100;
+pub const ITEM: u32 = 0x101;
 
 /// The draw class for a GObj of this classifier, before its render callback (a fighter's callback sets its own port).
 pub fn gobj_class(classifier: u16) -> u32 {
     match classifier {
-        6 | 7 | 8 => DROP, // HSD_GOBJ_CLASS_ITEM, _ITEMLINK, _EFFECT
+        6 | 7 => ITEM,
+        8 => EFFECT,
         _ => 0,
     }
+}
+
+/// `MELEE_SILHOUETTE_LAYER`: what the frame shows besides the world's key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layer {
+    /// The fighters; effects and items draw nothing.
+    Fighters,
+    /// Effects and items; the fighters draw nothing.
+    Effects,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,6 +49,10 @@ pub struct Silhouette {
     /// Each port's fighter colour (`MELEE_SILHOUETTE_COLORS`, a comma list by port, falling back to
     /// `MELEE_SILHOUETTE_COLOR`, default #111111).
     pub ports: [[u8; 3]; PORTS],
+    pub layer: Layer,
+    /// The effects' and the items' colours (the effects layer).
+    pub fx: [u8; 3],
+    pub item: [u8; 3],
 }
 
 /// `#rrggbb` or `rrggbb` (case-insensitive).
@@ -50,6 +68,26 @@ pub fn parse_hex(s: &str) -> Option<[u8; 3]> {
 impl Silhouette {
     pub const DEFAULT_KEY: [u8; 3] = [0x00, 0xFF, 0x00];
     pub const DEFAULT_COLOR: [u8; 3] = [0x11, 0x11, 0x11];
+    pub const DEFAULT_FX: [u8; 3] = [0x00, 0xFF, 0xFF];
+    pub const DEFAULT_ITEM: [u8; 3] = [0xFF, 0x88, 0x00];
+
+    /// `MELEE_SILHOUETTE_LAYER` (`fighters`, `effects`) and the effect and item colours.
+    pub fn with_layer(mut self, layer: Option<&str>, fx: Option<&str>, item: Option<&str>) -> Result<Self, String> {
+        self.layer = match layer.map(|v| v.trim().to_ascii_lowercase()).filter(|v| !v.is_empty()).as_deref() {
+            None | Some("fighters") | Some("fighter") => Layer::Fighters,
+            Some("effects") | Some("effect") | Some("fx") => Layer::Effects,
+            Some(v) => return Err(format!("MELEE_SILHOUETTE_LAYER={v}: wants fighters or effects")),
+        };
+        for (name, v, slot) in [("MELEE_SILHOUETTE_FX_COLOR", fx, &mut self.fx), ("MELEE_SILHOUETTE_ITEM_COLOR", item, &mut self.item)] {
+            if let Some(v) = v.filter(|v| !v.trim().is_empty()) {
+                *slot = parse_hex(v).ok_or_else(|| format!("{name}: '{v}' is not a #rrggbb colour"))?;
+            }
+        }
+        if self.fx == self.key || self.item == self.key {
+            return Err("silhouette: the effect or item colour equals the key".into());
+        }
+        Ok(self)
+    }
 
     /// The mode from its variables' values (None: off). A malformed colour is an error, not a silent default.
     pub fn parse(on: Option<&str>, color: Option<&str>, colors: Option<&str>, key: Option<&str>) -> Result<Option<Self>, String> {
@@ -76,7 +114,7 @@ impl Silhouette {
         if ports.contains(&key) {
             return Err(format!("silhouette: a fighter colour equals the key #{:02x}{:02x}{:02x}", key[0], key[1], key[2]));
         }
-        Ok(Some(Self { key, ports }))
+        Ok(Some(Self { key, ports, layer: Layer::Fighters, fx: Self::DEFAULT_FX, item: Self::DEFAULT_ITEM }))
     }
 
     /// The mode from the environment, read once per process. A bad value is reported and the mode stays off.
@@ -84,7 +122,9 @@ impl Silhouette {
         static S: std::sync::OnceLock<Option<Silhouette>> = std::sync::OnceLock::new();
         S.get_or_init(|| {
             let v = |k: &str| std::env::var(k).ok();
-            match Self::parse(v("MELEE_SILHOUETTE").as_deref(), v("MELEE_SILHOUETTE_COLOR").as_deref(), v("MELEE_SILHOUETTE_COLORS").as_deref(), v("MELEE_SILHOUETTE_KEY").as_deref()) {
+            match Self::parse(v("MELEE_SILHOUETTE").as_deref(), v("MELEE_SILHOUETTE_COLOR").as_deref(), v("MELEE_SILHOUETTE_COLORS").as_deref(), v("MELEE_SILHOUETTE_KEY").as_deref())
+                .and_then(|s| s.map(|s| s.with_layer(v("MELEE_SILHOUETTE_LAYER").as_deref(), v("MELEE_SILHOUETTE_FX_COLOR").as_deref(), v("MELEE_SILHOUETTE_ITEM_COLOR").as_deref())).transpose())
+            {
                 Ok(s) => {
                     if let Some(s) = &s {
                         eprintln!("gx: silhouette mode on: key {}, ports {}", hex(s.key), s.ports.iter().map(|c| hex(*c)).collect::<Vec<_>>().join(","));
@@ -109,18 +149,26 @@ impl Silhouette {
     pub fn color_of(&self, class: u32) -> [u8; 3] {
         match class {
             0 => self.key,
+            EFFECT => self.fx,
+            ITEM => self.item,
             n => self.ports[(n as usize - 1).min(PORTS - 1)],
         }
     }
 
     /// Whether a draw is drawn at all in the mode: every fighter draw; a world draw only when it is opaque,
     /// colour-writing and depth-tested with depth writes (one that can stand in front of a fighter).
-    pub fn keeps(class: u32, pc: &PipelineConfig) -> bool {
-        Self::keeps_class(class, pc.blend_mode == crate::consts::GX_BM_NONE && pc.color_update && pc.depth_compare && pc.depth_update)
+    pub fn keeps(&self, class: u32, pc: &PipelineConfig) -> bool {
+        Self::keeps_class(self.layer, class, pc.blend_mode == crate::consts::GX_BM_NONE && pc.color_update && pc.depth_compare && pc.depth_update)
     }
-    /// [`Self::keeps`] given whether the draw is opaque and depth-writing.
-    pub fn keeps_class(class: u32, opaque_depth: bool) -> bool {
-        class != DROP && (class != 0 || opaque_depth)
+    /// [`Self::keeps`] given the layer and whether the draw is opaque and depth-writing. A world draw only when
+    /// opaque (it can hide what is behind it); the fighters in the fighters layer; effects and items in the effects
+    /// layer (all of them: a translucent flame is still its shape).
+    pub fn keeps_class(layer: Layer, class: u32, opaque_depth: bool) -> bool {
+        match class {
+            0 => opaque_depth,
+            EFFECT | ITEM => layer == Layer::Effects,
+            _ => layer == Layer::Fighters,
+        }
     }
 
     /// The pixel class of an RGBA8 frame's pixel: Some(0) the key, Some(n) port n's colour (the first port with
@@ -170,13 +218,24 @@ mod tests {
 
     #[test]
     fn effects_and_items_never_draw() {
-        assert_eq!(gobj_class(8), DROP);
-        assert_eq!(gobj_class(6), DROP);
+        use Layer::*;
+        assert_eq!(gobj_class(8), EFFECT);
+        assert_eq!(gobj_class(6), ITEM);
         assert_eq!(gobj_class(3), 0);
-        assert!(!Silhouette::keeps_class(DROP, true), "an opaque effect is dropped, not drawn as the key");
-        assert!(Silhouette::keeps_class(0, true), "an opaque world draw still hides a fighter behind it");
-        assert!(!Silhouette::keeps_class(0, false));
-        assert!(Silhouette::keeps_class(1, false), "every fighter draw is kept");
+        assert!(!Silhouette::keeps_class(Fighters, EFFECT, true), "an opaque effect is dropped, not drawn as the key");
+        assert!(!Silhouette::keeps_class(Fighters, ITEM, true));
+        assert!(Silhouette::keeps_class(Fighters, 0, true), "an opaque world draw still hides a fighter behind it");
+        assert!(!Silhouette::keeps_class(Fighters, 0, false));
+        assert!(Silhouette::keeps_class(Fighters, 1, false), "every fighter draw is kept");
+        assert!(Silhouette::keeps_class(Effects, EFFECT, false), "a translucent effect is its shape");
+        assert!(Silhouette::keeps_class(Effects, ITEM, true));
+        assert!(!Silhouette::keeps_class(Effects, 1, true), "no fighter in the effects layer");
+        let s = Silhouette::parse(Some("1"), None, None, None).unwrap().unwrap();
+        assert_eq!(s.layer, Fighters);
+        let s = s.with_layer(Some("effects"), None, Some("#123456")).unwrap();
+        assert_eq!((s.layer, s.color_of(EFFECT), s.color_of(ITEM)), (Effects, Silhouette::DEFAULT_FX, [0x12, 0x34, 0x56]));
+        assert!(s.clone().with_layer(Some("both"), None, None).is_err());
+        assert!(s.with_layer(None, Some("#00ff00"), None).is_err(), "an effect colour equal to the key is refused");
     }
 
     #[test]

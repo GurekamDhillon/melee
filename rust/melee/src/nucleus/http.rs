@@ -54,11 +54,19 @@ pub fn set_override(base: &str) {
     }
 }
 
-/// "https://host[:port]/path" -> (host, secure)
+/// "https://host[:port]/path" -> (host, secure). The authority runs to the first '/', '?' or '#' (as curl and WinHTTP
+/// read it); one with userinfo ('@'), a backslash, a space or a control character is refused outright, so the host
+/// checked is the host contacted (review rv40 #1: "https://ssbmnucleus.net:443@169.254.169.254/" named another host
+/// to curl), and a port must be digits.
 pub fn split(url: &str) -> Option<(String, bool)> {
     let (rest, secure) = if let Some(r) = url.strip_prefix("https://") { (r, true) } else { (url.strip_prefix("http://")?, false) };
-    let n = rest.find(['/', ':', '?', '#']).unwrap_or(rest.len());
-    (n > 0 && n < 96).then(|| (rest[..n].to_string(), secure))
+    let auth = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
+    if auth.bytes().any(|b| b == b'@' || b == b'\\' || b <= b' ' || b == 0x7f) {
+        return None;
+    }
+    let (host, port) = auth.split_once(':').unwrap_or((auth, "0"));
+    let port_ok = !port.is_empty() && port.len() <= 5 && port.bytes().all(|b| b.is_ascii_digit());
+    (!host.is_empty() && host.len() < 96 && port_ok).then(|| (host.to_string(), secure))
 }
 
 pub fn host_ok(host: &str, secure: bool) -> bool {
@@ -571,5 +579,37 @@ mod tests {
         assert_eq!(super::resolve("https://h.example:8/a/b?c", "/z").as_deref(), Some("https://h.example:8/z"));
         assert_eq!(super::resolve("https://h.example/a", "//evil/x"), None);
         assert_eq!(super::resolve("https://h.example/a", "rel"), None);
+    }
+
+    /// Userinfo in the authority is refused (review rv40 #1): curl reads "allowed.host:443@other" as user
+    /// "allowed.host", password "443", host "other". A redirect to such an address is refused without a request to it.
+    #[test]
+    fn userinfo_is_refused() {
+        use super::split;
+        for bad in [
+            "https://ssbmnucleus.net:443@169.254.169.254/latest",
+            "https://ssbmnucleus.net@evil.example/",
+            "https://raw.githubusercontent.com:x@[::1]/",
+            "https://a@ssbmnucleus.net/",
+            "https://ssbmnucleus.net\\@evil.example/",
+            "https://ssbmnucleus.net :443/",
+            "https://ssbmnucleus.net:/",
+            "https://ssbmnucleus.net:44x/",
+            "https:///x",
+        ] {
+            assert_eq!(split(bad), None, "{bad}");
+        }
+        assert_eq!(split("https://ssbmnucleus.net/x?a@b#c@d"), Some(("ssbmnucleus.net".into(), true)));
+        assert_eq!(split("https://api.ssbmnucleus.net:443/x"), Some(("api.ssbmnucleus.net".into(), true)));
+        assert_eq!(split("http://127.0.0.1:8080"), Some(("127.0.0.1".into(), false)));
+        let r = super::get("https://ssbmnucleus.net:443@127.0.0.1/", &HTTP_NUCLEUS_API, &mut |_, _| false);
+        assert!(r.err.contains("not allowed"), "{}", r.err);
+        if !have_curl() {
+            return;
+        }
+        let (a, th) = answers(vec!["HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1@127.0.0.1/x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"]);
+        let r = fetch(a, &HTTP_NUCLEUS_API);
+        assert!(r.err.contains("not allowed"), "{}", r.err);
+        assert_eq!(th.join().unwrap(), 1);
     }
 }

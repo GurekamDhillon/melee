@@ -491,6 +491,7 @@ impl RetailPlay {
                         self.presets.scenario = Some(s);
                         let mut rig = crate::pose_rig::Rig::new(cfg);
                         rig.dumping = frame_dump().is_some();
+                        rig.dump_dir = frame_dump().map(|d| d.0);
                         self.pose_rig = Some(rig);
                     }
                     Err(e) => log(&format!("pose rig: off: scene: {e}")),

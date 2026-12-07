@@ -5,7 +5,11 @@
 //! * **Input.** The rig writes the pads of P1..Pn itself, the in-engine way (no OS input, no pad script file):
 //!   `run_right` flicks the stick to full right (a dash) and holds it, so each fighter dashes into Run and stays in
 //!   Run's loop. A fighter caught walking or standing (a stick already held when the countdown ended) gets the stick
-//!   back to neutral for two frames and a fresh flick. `walk_right` holds the stick at half tilt.
+//!   back to neutral for two frames and a fresh flick. `walk_right` holds the stick at half tilt. `moves` (one
+//!   fighter) stands still until the lock, then performs each move of `MELEE_POSE_RIG_MOVES` (`all`, or names
+//!   separated by commas; [`MOVES`]) in turn: it waits for the fighter to stand facing right, plays the move's pad
+//!   script, then holds neutral until the fighter stands again. Each move's locked frames (the dump's numbers) go to
+//!   the log and to `moves.json` in the `MELEE_FRAME_DUMP` folder, and the run ends after the last move.
 //! * **Pin.** After every step each fighter's x is put back on its rig spot (evenly spaced across the stage), so it
 //!   runs on the spot. Its ground speed is left alone: Run's animation rate follows it.
 //! * **Camera.** Once every fighter has looped its action for a while and the normal camera has settled on the four,
@@ -36,6 +40,8 @@ pub enum Held {
     RunRight,
     /// Walk to the right at half tilt (any of the three walks).
     WalkRight,
+    /// One fighter performs a list of moves ([`MoveRun`]); before the lock it stands (Wait).
+    Moves,
 }
 
 /// `ftCo_MS_*` (ftCommon_MotionState).
@@ -45,12 +51,13 @@ const MS_WALK_FAST: i32 = melee_types::ftCo_MS_WalkFast as i32;
 const MS_RUN: i32 = melee_types::ftCo_MS_Run as i32;
 
 impl Held {
-    pub const NAMES: &'static str = "run_right, walk_right";
+    pub const NAMES: &'static str = "run_right, walk_right, moves";
 
     pub fn parse(s: &str) -> Option<Held> {
         match s.trim().to_ascii_lowercase().as_str() {
             "run_right" | "run" => Some(Held::RunRight),
             "walk_right" | "walk" => Some(Held::WalkRight),
+            "moves" => Some(Held::Moves),
             _ => None,
         }
     }
@@ -58,6 +65,7 @@ impl Held {
         match self {
             Held::RunRight => "run_right",
             Held::WalkRight => "walk_right",
+            Held::Moves => "moves",
         }
     }
     /// The fighter is in the action this input loops.
@@ -65,6 +73,7 @@ impl Held {
         match self {
             Held::RunRight => motion == MS_RUN,
             Held::WalkRight => (MS_WALK_SLOW..=MS_WALK_FAST).contains(&motion),
+            Held::Moves => motion == MS_WAIT,
         }
     }
 }
@@ -84,6 +93,8 @@ pub struct Config {
     pub margin: f32,
     /// `MELEE_POSE_RIG_ZOOM`: a multiplier on the fit (1.0 = the fit).
     pub zoom: f32,
+    /// `MELEE_POSE_RIG_MOVES` (input `moves` only).
+    pub moves: Vec<&'static MoveDef>,
 }
 
 /// The camera framing of the locked frames.
@@ -101,6 +112,14 @@ const MODEL_PAD_Y: f32 = 0.7;
 /// The model stands well above a running fighter's ECB (it is crouched): the top gets this share of the ECB height too.
 const MODEL_TOP_SHARE: f32 = 0.6;
 
+/// A `moves` run's box around the standing fighter (stage units): at least this half width (or this many fighter
+/// heights), this height above the ground (or this many heights), and this much below it.
+const MOVES_HALF_W: f32 = 40.0;
+const MOVES_W_PER_H: f32 = 2.2;
+const MOVES_TALL: f32 = 90.0;
+const MOVES_TALL_PER_H: f32 = 5.0;
+const MOVES_BELOW: f32 = 3.0;
+
 /// The camera distance (straight-on, eye at +z) that fits a box of `w` x `h` with `margin` on every side at the vertical
 /// `fov` (degrees), assuming the frame is at least `min_aspect` (w/h) wide, and then `zoom`.
 pub fn fit_distance(w: f32, h: f32, fov_deg: f32, margin: f32, zoom: f32, min_aspect: f32) -> f32 {
@@ -112,6 +131,8 @@ pub fn fit_distance(w: f32, h: f32, fov_deg: f32, margin: f32, zoom: f32, min_as
 
 pub const DEFAULT_CHARS: &str = "fox,marth,falcon,falco";
 pub const DEFAULT_FRAMES: u32 = 600;
+/// The locked-frame ceiling of a `moves` run (it ends after its last move).
+pub const MOVES_FRAMES_MAX: u32 = 216_000;
 
 /// The rig spots: `n` fighters evenly spaced over the stage's middle (FD's ledges are at about +-85.6, Battlefield's
 /// +-68.4; other stages a narrower span), the outer ones well inside the ledges.
@@ -146,7 +167,12 @@ impl Config {
         if melee_engine::scenario::stage_by_name(&stage).is_none() {
             return Err(format!("MELEE_POSE_RIG_STAGE={stage}: not a stage name the scene launch knows (fd, bf, dl, ys, fod, ps)"));
         }
+        if input == Held::Moves && chars.len() != 1 {
+            return Err(format!("MELEE_POSE_RIG_INPUT=moves wants one fighter, got {:?}", chars.join(",")));
+        }
         let frames = match frames.filter(|v| !v.trim().is_empty()) {
+            // moves: the run ends after the last move; this is only the ceiling
+            None if input == Held::Moves => MOVES_FRAMES_MAX,
             None => DEFAULT_FRAMES,
             Some(v) => v.trim().parse::<u32>().ok().filter(|n| (1..=216_000).contains(n)).ok_or_else(|| format!("MELEE_POSE_RIG_FRAMES={v}: wants 1..216000"))?,
         };
@@ -161,7 +187,8 @@ impl Config {
             }
         };
         let frame = if chars.len() == 1 { Frame::Fit } else { Frame::Game };
-        Ok(Some(Config { chars, input, stage, frames, xs, frame, margin: 0.12, zoom: 1.0 }))
+        let moves = if input == Held::Moves { MOVES.iter().collect() } else { Vec::new() };
+        Ok(Some(Config { chars, input, stage, frames, xs, frame, margin: 0.12, zoom: 1.0, moves }))
     }
 
     /// `MELEE_POSE_RIG_FRAME` (`fit`, `game`), `_MARGIN` (0..=1) and `_ZOOM` (> 0).
@@ -181,11 +208,19 @@ impl Config {
         Ok(self)
     }
 
+    /// `MELEE_POSE_RIG_MOVES` (input `moves` only; `all` or unset: every move).
+    pub fn with_moves(mut self, moves: Option<&str>) -> Result<Config, String> {
+        if self.input == Held::Moves {
+            self.moves = parse_moves(moves)?;
+        }
+        Ok(self)
+    }
+
     /// From `MELEE_POSE_RIG*`; a bad value is logged and leaves the rig off.
     pub fn from_env() -> Option<Config> {
         let v = |k: &str| std::env::var(k).ok();
         match Config::parse(v("MELEE_POSE_RIG").as_deref(), v("MELEE_POSE_RIG_CHARS").as_deref(), v("MELEE_POSE_RIG_INPUT").as_deref(), v("MELEE_POSE_RIG_STAGE").as_deref(), v("MELEE_POSE_RIG_FRAMES").as_deref(), v("MELEE_POSE_RIG_X").as_deref()) {
-            Ok(Some(c)) => match c.with_framing(v("MELEE_POSE_RIG_FRAME").as_deref(), v("MELEE_POSE_RIG_MARGIN").as_deref(), v("MELEE_POSE_RIG_ZOOM").as_deref()) {
+            Ok(Some(c)) => match c.with_framing(v("MELEE_POSE_RIG_FRAME").as_deref(), v("MELEE_POSE_RIG_MARGIN").as_deref(), v("MELEE_POSE_RIG_ZOOM").as_deref()).and_then(|c| c.with_moves(v("MELEE_POSE_RIG_MOVES").as_deref())) {
                 Ok(c) => Some(c),
                 Err(e) => {
                     log(&format!("off: {e}"));
@@ -233,6 +268,7 @@ impl Stick {
         p.err = 0;
         match held {
             Held::WalkRight => p.stickX = HALF,
+            Held::Moves => {}
             Held::RunRight => {
                 if self.neutral > 0 {
                     self.neutral -= 1;
@@ -486,13 +522,21 @@ pub struct Rig {
     pub dump: DumpSeq,
     /// The fighters' box over the run loop (x0, y0, x1, y1), ECB extents plus the model pad.
     bbox: Option<[f32; 4]>,
+    /// Input `moves`: the move driver.
+    pub moverun: Option<MoveRun>,
+    /// The `MELEE_FRAME_DUMP` folder (moves.json goes there).
+    pub dump_dir: Option<std::path::PathBuf>,
 }
 
 impl Rig {
     pub fn new(cfg: Config) -> Rig {
         let n = cfg.chars.len();
         log(&format!("on: {} on {}, input {}, {} locked frames, spots {:?}", cfg.chars.join(","), cfg.stage, cfg.input.name(), cfg.frames, cfg.xs));
-        Rig { sticks: vec![Stick::default(); n], tracker: Tracker::default(), placed: vec![false; n], lock_frame: 0, done: false, dumping: false, dump: DumpSeq::default(), bbox: None, cfg }
+        let moverun = (cfg.input == Held::Moves).then(|| MoveRun::new(cfg.moves.clone()));
+        if let Some(m) = &moverun {
+            log(&format!("moves: {}", m.moves.iter().map(|m| m.name).collect::<Vec<_>>().join(", ")));
+        }
+        Rig { sticks: vec![Stick::default(); n], tracker: Tracker::default(), placed: vec![false; n], lock_frame: 0, done: false, dumping: false, dump: DumpSeq::default(), bbox: None, moverun, dump_dir: None, cfg }
     }
 
     pub fn dump_open(&self) -> bool {
@@ -501,6 +545,10 @@ impl Rig {
 
     /// Before a match step: the rig ports' pads.
     pub fn pads(&mut self, four: &mut [PADStatus; 4]) {
+        if let Some(m) = &self.moverun {
+            four[0] = m.pad(self.tracker.is_locked()).to_pad();
+            return;
+        }
         for i in 0..self.cfg.chars.len() {
             let m = unsafe { fighter(i as i32) }.map(|f| f.motion_id as i32);
             four[i] = self.sticks[i].pad(self.cfg.input, m);
@@ -541,6 +589,28 @@ impl Rig {
                 log(&format!("FAILED: {e}"));
                 self.done = true;
                 return (true, true);
+            }
+        }
+        if let Some(mr) = self.moverun.as_mut() {
+            let k = self.tracker.locked;
+            if self.tracker.is_locked() && k >= 1 && k <= self.cfg.frames && !mr.done() {
+                let f = unsafe { fighter(0) };
+                let motion = f.as_ref().map(|f| f.motion_id as i32);
+                let grounded = f.as_ref().is_some_and(|f| f.ground_or_air == melee_types::GA_Ground);
+                let facing = f.as_ref().map_or(1.0, |f| f.facing_dir);
+                mr.observe(k, motion, grounded, facing);
+                if mr.done() {
+                    // the last move's last frame is the last locked frame: the run ends TAIL ticks later
+                    self.cfg.frames = k;
+                    let ok = mr.records.iter().filter(|r| r.ok).count();
+                    log(&format!("moves: {ok} of {} ended on their own; {k} locked frames", mr.records.len()));
+                    if let Some(dir) = &self.dump_dir {
+                        let p = dir.join("moves.json");
+                        if let Err(e) = std::fs::write(&p, mr.json(&self.cfg.chars[0])) {
+                            log(&format!("moves.json: not written: {e}"));
+                        }
+                    }
+                }
             }
         }
         // the pin, for the next frame's step (the drawn position is the step's: the spot plus one frame of run speed)
@@ -591,10 +661,19 @@ impl Rig {
     /// Frame the frozen debug camera on the fighters' box: interest at its centre, eye straight out on +z (the stage
     /// is seen face-on), distance from the box height (or its width when that is wider than 4:3) with the margin and zoom.
     fn fit_camera(&mut self) {
-        let Some([x0, y0, x1, y1]) = self.bbox else {
+        let Some([mut x0, mut y0, mut x1, mut y1]) = self.bbox else {
             log("fit: no fighter box measured, camera left as the game's");
             return;
         };
+        if self.cfg.input == Held::Moves {
+            let h = (y1 - y0).max(1.0);
+            let cx = (x0 + x1) * 0.5;
+            let half = MOVES_HALF_W.max(MOVES_W_PER_H * h);
+            x0 = cx - half;
+            x1 = cx + half;
+            y0 -= MOVES_BELOW;
+            y1 = y1.max(y0 + MOVES_TALL.max(MOVES_TALL_PER_H * h));
+        }
         unsafe {
             let cam = &mut melee_world::tu::camera::cm_80453004;
             let (cx, cy) = ((x0 + x1) * 0.5, (y0 + y1) * 0.5);
@@ -615,6 +694,13 @@ impl Rig {
         let f = self.cfg.frames;
         let mut ok = t.max_cam_dev <= 0.01;
         let mut ports = Vec::new();
+        if let Some(m) = &self.moverun {
+            let bad: Vec<&str> = m.records.iter().filter(|r| !r.ok).map(|r| r.name).collect();
+            ok &= bad.is_empty();
+            log(&format!("{}: {f} locked frames (match frames {}..{}); {} {}: {} moves, not ended on their own: [{}]; camera drift {:.5}", if ok { "DONE ok" } else { "DONE with notes" }, self.lock_frame + 1, self.lock_frame + f, self.cfg.chars[0], self.cfg.input.name(), m.records.len(), bad.join(", "), t.max_cam_dev));
+            let _ = frame;
+            return;
+        }
         for i in 0..self.cfg.chars.len() {
             ok &= t.off_action[i] == 0 && t.max_pos_dev[i] <= 0.01;
             let p = t.last_pos.get(i).copied().unwrap_or([f32::NAN; 2]);
@@ -664,6 +750,335 @@ unsafe fn camera() -> [f32; 7] {
     melee_runtime::tu::cobj_world::HSD_CObjGetInterest(c, &mut int);
     let fov = melee_runtime::tu::cobj_world::HSD_CObjGetFov(c);
     [eye.x, eye.y, eye.z, int.x, int.y, int.z, fov]
+}
+
+// ---------------------------------------------------------------- moves: one fighter performs a list of moves
+
+/// One frame's pad in a move script: buttons, main stick, C-stick, analog R (a stick unit of 80 is 1.0).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct P {
+    pub b: u16,
+    pub x: i8,
+    pub y: i8,
+    pub cx: i8,
+    pub cy: i8,
+    pub r: u8,
+}
+
+const BA: u16 = 0x100;
+const BB: u16 = 0x200;
+const BX: u16 = 0x400;
+const BZ: u16 = 0x10;
+const BR: u16 = 0x20;
+const BDUP: u16 = 0x8;
+
+const NEU: P = P { b: 0, x: 0, y: 0, cx: 0, cy: 0, r: 0 };
+const fn bt(b: u16) -> P {
+    P { b, x: 0, y: 0, cx: 0, cy: 0, r: 0 }
+}
+const fn st(b: u16, x: i8, y: i8) -> P {
+    P { b, x, y, cx: 0, cy: 0, r: 0 }
+}
+const fn cs(cx: i8, cy: i8) -> P {
+    P { b: 0, x: 0, y: 0, cx, cy, r: 0 }
+}
+const SHIELD: P = P { b: BR, x: 0, y: 0, cx: 0, cy: 0, r: 255 };
+const fn sh(x: i8, y: i8) -> P {
+    P { b: BR, x, y, cx: 0, cy: 0, r: 255 }
+}
+
+/// A step of a move script.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// This pad for n frames.
+    Hold(u16, P),
+    /// This pad until the fighter is airborne (at most [`UNTIL_AIR_MAX`] frames).
+    UntilAir(P),
+}
+use Step::{Hold, UntilAir};
+
+const UNTIL_AIR_MAX: u32 = 20;
+
+/// A named move: its script, run from a standing, right-facing fighter. After the script the pad is neutral until the
+/// fighter stands again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MoveDef {
+    pub name: &'static str,
+    pub steps: &'static [Step],
+}
+
+const fn mv(name: &'static str, steps: &'static [Step]) -> MoveDef {
+    MoveDef { name, steps }
+}
+
+/// Every move, in the order `all` runs them. The ones that leave something behind (Peach's turnip, Link's bomb,
+/// Zelda's change to Sheik) come last.
+pub const MOVES: &[MoveDef] = &[
+    mv("idle", &[Hold(90, NEU)]),
+    mv("jab", &[Hold(1, bt(BA))]),
+    mv("ftilt", &[Hold(1, st(BA, 45, 0))]),
+    // a slow tilt up (under the tap-jump flick), then A
+    mv("utilt", &[Hold(6, st(0, 0, 30)), Hold(1, st(BA, 0, 56))]),
+    // crouch first, then A with the stick still down: a down tilt, never a down smash
+    mv("dtilt", &[Hold(6, st(0, 0, -80)), Hold(1, st(BA, 0, -80))]),
+    mv("dash_attack", &[Hold(5, st(0, 127, 0)), Hold(1, st(BA, 127, 0))]),
+    mv("fsmash", &[Hold(1, cs(127, 0))]),
+    mv("usmash", &[Hold(1, cs(0, 127))]),
+    mv("dsmash", &[Hold(1, cs(0, -127))]),
+    mv("crouch", &[Hold(40, st(0, 0, -80))]),
+    mv("shield", &[Hold(40, SHIELD)]),
+    mv("spotdodge", &[Hold(3, SHIELD), Hold(4, sh(0, -80))]),
+    mv("roll_f", &[Hold(3, SHIELD), Hold(4, sh(80, 0))]),
+    mv("roll_b", &[Hold(3, SHIELD), Hold(4, sh(-80, 0))]),
+    mv("grab", &[Hold(1, bt(BZ))]),
+    mv("taunt", &[Hold(1, bt(BDUP))]),
+    mv("jump", &[UntilAir(bt(BX)), Hold(6, bt(BX))]),
+    mv("shorthop", &[Hold(1, bt(BX))]),
+    mv("nair", &[UntilAir(bt(BX)), Hold(3, NEU), Hold(1, bt(BA))]),
+    mv("fair", &[UntilAir(bt(BX)), Hold(3, NEU), Hold(1, cs(127, 0))]),
+    mv("bair", &[UntilAir(bt(BX)), Hold(3, NEU), Hold(1, cs(-127, 0))]),
+    mv("uair", &[UntilAir(bt(BX)), Hold(3, NEU), Hold(1, cs(0, 127))]),
+    mv("dair", &[UntilAir(bt(BX)), Hold(3, NEU), Hold(1, cs(0, -127))]),
+    mv("airdodge", &[UntilAir(bt(BX)), Hold(4, NEU), Hold(1, SHIELD)]),
+    mv("neutral_b", &[Hold(1, bt(BB))]),
+    mv("side_b", &[Hold(1, st(BB, 127, 0))]),
+    mv("up_b", &[Hold(1, st(BB, 0, 127))]),
+    mv("down_b", &[Hold(1, st(BB, 0, -127))]),
+];
+
+pub fn move_by_name(s: &str) -> Option<&'static MoveDef> {
+    MOVES.iter().find(|m| m.name == s)
+}
+
+/// `MELEE_POSE_RIG_MOVES`: `all` (default) or names separated by commas.
+pub fn parse_moves(v: Option<&str>) -> Result<Vec<&'static MoveDef>, String> {
+    match v.map(str::trim).filter(|v| !v.is_empty() && !v.eq_ignore_ascii_case("all")) {
+        None => Ok(MOVES.iter().collect()),
+        Some(v) => v
+            .split(',')
+            .map(|n| {
+                let n = n.trim().to_ascii_lowercase();
+                move_by_name(&n).ok_or_else(|| format!("MELEE_POSE_RIG_MOVES: {n:?} is not a move ({})", MOVES.iter().map(|m| m.name).collect::<Vec<_>>().join(", ")))
+            })
+            .collect(),
+    }
+}
+
+/// Frames the fighter must stand (Wait, on the ground) before a move starts.
+const PRE_WAIT: u32 = 8;
+/// A move that has not ended (the fighter standing again) this many frames after its first input is cut there.
+const MOVE_MAX: u32 = 480;
+/// Waiting this long for the fighter to stand before a move: tap the shield every [`NUDGE_EVERY`] frames (it cancels
+/// a held charge) ...
+const NUDGE_AFTER: u32 = 180;
+const NUDGE_EVERY: u32 = 60;
+/// ... and give the move up after this many.
+const PRE_MAX: u32 = 900;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    /// Neutral until the fighter has stood for [`PRE_WAIT`] frames.
+    Settle,
+    /// One frame of a light tilt to the right: a fighter facing left turns round.
+    Turn,
+    /// The script.
+    Script,
+    /// Neutral until the fighter stands again.
+    Finish,
+    Done,
+}
+
+/// One move's result: locked frames `start..=end` (the dump's numbering) hold it, from its first input to the first
+/// frame standing again.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MoveRecord {
+    pub name: &'static str,
+    pub start: u32,
+    pub end: u32,
+    /// It ended on its own (false: cut at [`MOVE_MAX`], or skipped when the fighter never stood).
+    pub ok: bool,
+    pub note: &'static str,
+    /// The motion states it passed through, in order (each once per stretch).
+    pub motions: Vec<i32>,
+    /// The fighter left the ground during it.
+    pub air: bool,
+}
+
+/// The move driver: pure, so the tests drive it with made-up motions.
+#[derive(Clone, Debug)]
+pub struct MoveRun {
+    pub moves: Vec<&'static MoveDef>,
+    idx: usize,
+    phase: Phase,
+    step: usize,
+    step_frames: u32,
+    frames_in: u32,
+    wait_streak: u32,
+    pre: u32,
+    start: u32,
+    /// The first frame of the move off Wait (a script that starts with a slow stick tilt stands a few frames first).
+    first_active: Option<u32>,
+    motions: Vec<i32>,
+    air: bool,
+    pub records: Vec<MoveRecord>,
+}
+
+impl MoveRun {
+    pub fn new(moves: Vec<&'static MoveDef>) -> MoveRun {
+        MoveRun { moves, idx: 0, phase: Phase::Settle, step: 0, step_frames: 0, frames_in: 0, wait_streak: 0, pre: 0, start: 0, first_active: None, motions: Vec::new(), air: false, records: Vec::new() }
+    }
+
+    pub fn done(&self) -> bool {
+        self.phase == Phase::Done || self.idx >= self.moves.len()
+    }
+
+    /// The move under way (or next), for the log.
+    pub fn current(&self) -> Option<&'static str> {
+        self.moves.get(self.idx).map(|m| m.name)
+    }
+
+    /// The pad for the next step. `locked`: the camera is frozen (no move starts before).
+    pub fn pad(&self, locked: bool) -> P {
+        if !locked {
+            return NEU;
+        }
+        match self.phase {
+            Phase::Settle => {
+                if self.pre >= NUDGE_AFTER && self.pre % NUDGE_EVERY == 0 {
+                    SHIELD
+                } else {
+                    NEU
+                }
+            }
+            Phase::Turn => st(0, 40, 0),
+            Phase::Script => match self.moves[self.idx].steps.get(self.step) {
+                Some(Hold(_, p)) | Some(UntilAir(p)) => *p,
+                None => NEU,
+            },
+            Phase::Finish | Phase::Done => NEU,
+        }
+    }
+
+    fn close(&mut self, end: u32, ok: bool, note: &'static str) {
+        let name = self.moves[self.idx].name;
+        if let Some(a) = self.first_active.take() {
+            self.start = self.start.max(a.min(end));
+        }
+        log(&format!("move {name}: frames {}..{end}{}", self.start, if ok { String::new() } else { format!(" ({note})") }));
+        self.records.push(MoveRecord { name, start: self.start, end, ok, note, motions: std::mem::take(&mut self.motions), air: self.air });
+        self.idx += 1;
+        self.phase = if self.idx >= self.moves.len() { Phase::Done } else { Phase::Settle };
+        self.wait_streak = 0;
+        self.pre = 0;
+    }
+
+    /// After a locked step: the fighter's state after it, and the locked frame it was (the dump's number).
+    pub fn observe(&mut self, locked: u32, motion: Option<i32>, grounded: bool, facing: f32) {
+        if self.done() {
+            self.phase = Phase::Done;
+            return;
+        }
+        let standing = motion == Some(MS_WAIT) && grounded;
+        match self.phase {
+            Phase::Settle => {
+                self.wait_streak = if standing { self.wait_streak + 1 } else { 0 };
+                self.pre += 1;
+                if self.wait_streak >= PRE_WAIT {
+                    if facing < 0.0 {
+                        self.phase = Phase::Turn;
+                    } else {
+                        self.phase = Phase::Script;
+                        self.step = 0;
+                        self.step_frames = 0;
+                        self.frames_in = 0;
+                        self.air = false;
+                        self.first_active = None;
+                        self.motions.clear();
+                    }
+                } else if self.pre >= PRE_MAX {
+                    self.start = locked;
+                    self.close(locked, false, "skipped: the fighter never stood still");
+                }
+            }
+            Phase::Turn => {
+                self.phase = Phase::Settle;
+                self.wait_streak = 0;
+            }
+            Phase::Script | Phase::Finish => {
+                if self.phase == Phase::Script && self.step == 0 && self.step_frames == 0 {
+                    self.start = locked;
+                }
+                self.frames_in += 1;
+                self.air |= !grounded;
+                if self.first_active.is_none() && motion.is_some_and(|m| m != MS_WAIT) {
+                    self.first_active = Some(locked);
+                }
+                if let Some(m) = motion {
+                    if self.motions.last() != Some(&m) {
+                        self.motions.push(m);
+                    }
+                }
+                if self.phase == Phase::Script {
+                    self.step_frames += 1;
+                    let next = match self.moves[self.idx].steps.get(self.step) {
+                        Some(Hold(n, _)) => self.step_frames >= *n as u32,
+                        Some(UntilAir(_)) => !grounded || self.step_frames >= UNTIL_AIR_MAX,
+                        None => true,
+                    };
+                    if next {
+                        self.step += 1;
+                        self.step_frames = 0;
+                    }
+                    if self.step >= self.moves[self.idx].steps.len() {
+                        self.phase = Phase::Finish;
+                    }
+                } else if standing {
+                    self.close(locked, true, "");
+                    return;
+                }
+                if self.frames_in >= MOVE_MAX {
+                    self.close(locked, false, "cut: still going after the frame limit");
+                }
+            }
+            Phase::Done => {}
+        }
+    }
+
+    /// moves.json: the character and each move's frame range.
+    pub fn json(&self, chara: &str) -> String {
+        let mut s = format!("{{\"char\": \"{chara}\", \"moves\": [");
+        for (i, r) in self.records.iter().enumerate() {
+            let ms: Vec<String> = r.motions.iter().map(|m| m.to_string()).collect();
+            s.push_str(&format!(
+                "{}\n  {{\"name\": \"{}\", \"start\": {}, \"end\": {}, \"frames\": {}, \"ok\": {}, \"air\": {}, \"note\": \"{}\", \"motions\": [{}]}}",
+                if i == 0 { "" } else { "," },
+                r.name,
+                r.start,
+                r.end,
+                r.end + 1 - r.start.min(r.end),
+                r.ok,
+                r.air,
+                r.note,
+                ms.join(", ")
+            ));
+        }
+        s.push_str("\n]}\n");
+        s
+    }
+}
+
+impl P {
+    pub fn to_pad(self) -> PADStatus {
+        let mut p = PADStatus::zeroed();
+        p.err = 0;
+        p.button = self.b;
+        p.stickX = self.x;
+        p.stickY = self.y;
+        p.substickX = self.cx;
+        p.substickY = self.cy;
+        p.triggerRight = self.r;
+        p
+    }
 }
 
 #[cfg(test)]
@@ -861,5 +1276,117 @@ mod tests {
             ev = t.observe(Held::RunRight, 10, &[Some(MS_WAIT)], &[Some([0.0, 0.0])], cam(0.0));
         }
         assert_eq!(ev, Event::Fail);
+    }
+
+    #[test]
+    fn moves_parse() {
+        let c = parse("1", Some("fox"), Some("moves"), None, None, None).unwrap().unwrap();
+        assert_eq!(c.input, Held::Moves);
+        assert_eq!(c.frames, MOVES_FRAMES_MAX);
+        assert_eq!(c.moves.len(), MOVES.len());
+        assert!(parse("1", Some("fox,marth"), Some("moves"), None, None, None).is_err());
+        let c = c.with_moves(Some("jab, fair")).unwrap();
+        assert_eq!(c.moves.iter().map(|m| m.name).collect::<Vec<_>>(), ["jab", "fair"]);
+        assert!(parse_moves(Some("jab,moonwalk")).is_err());
+        let names: std::collections::HashSet<_> = MOVES.iter().map(|m| m.name).collect();
+        assert_eq!(names.len(), MOVES.len(), "move names are unique");
+    }
+
+    #[test]
+    fn move_driver_runs_each_move_once_and_records_its_frames() {
+        let mut m = MoveRun::new(vec![move_by_name("jab").unwrap(), move_by_name("nair").unwrap()]);
+        assert_eq!(m.pad(false), NEU);
+        let mut k = 0;
+        let mut step = |m: &mut MoveRun, motion: i32, grounded: bool, facing: f32| {
+            k += 1;
+            m.observe(k, Some(motion), grounded, facing);
+            k
+        };
+        // facing left: it settles, turns, settles again
+        for _ in 0..PRE_WAIT {
+            step(&mut m, MS_WAIT, true, -1.0);
+        }
+        assert_eq!(m.pad(true), st(0, 40, 0));
+        step(&mut m, 18, true, 1.0);
+        for _ in 0..PRE_WAIT {
+            step(&mut m, MS_WAIT, true, 1.0);
+        }
+        // jab: A for one frame, then neutral until it stands
+        assert_eq!(m.pad(true), bt(BA));
+        let s = step(&mut m, 44, true, 1.0);
+        assert_eq!(m.pad(true), NEU);
+        for _ in 0..10 {
+            step(&mut m, 44, true, 1.0);
+        }
+        let e = step(&mut m, MS_WAIT, true, 1.0);
+        assert_eq!(m.records.len(), 1);
+        assert_eq!((m.records[0].start, m.records[0].end, m.records[0].ok), (s, e, true));
+        assert_eq!(m.records[0].motions, [44, MS_WAIT]);
+        // nair: jump held until airborne, three neutral frames, then A
+        for _ in 0..PRE_WAIT {
+            step(&mut m, MS_WAIT, true, 1.0);
+        }
+        assert_eq!(m.pad(true), bt(BX));
+        step(&mut m, 24, true, 1.0);
+        assert_eq!(m.pad(true), bt(BX));
+        step(&mut m, 25, false, 1.0);
+        for _ in 0..3 {
+            assert_eq!(m.pad(true), NEU);
+            step(&mut m, 25, false, 1.0);
+        }
+        assert_eq!(m.pad(true), bt(BA));
+        step(&mut m, 65, false, 1.0);
+        step(&mut m, 42, true, 1.0);
+        assert!(!m.done());
+        step(&mut m, MS_WAIT, true, 1.0);
+        assert!(m.done());
+        assert!(m.records[1].air && m.records[1].ok);
+        assert!(m.json("fox").contains("\"name\": \"nair\""));
+    }
+
+    #[test]
+    fn a_move_starts_at_its_first_frame_off_wait() {
+        let mut m = MoveRun::new(vec![move_by_name("utilt").unwrap()]);
+        let mut k = 0;
+        for _ in 0..PRE_WAIT {
+            k += 1;
+            m.observe(k, Some(MS_WAIT), true, 1.0);
+        }
+        for _ in 0..6 {
+            k += 1;
+            m.observe(k, Some(MS_WAIT), true, 1.0);
+        }
+        k += 1;
+        m.observe(k, Some(56), true, 1.0);
+        let s = k;
+        k += 1;
+        m.observe(k, Some(MS_WAIT), true, 1.0);
+        assert_eq!((m.records[0].start, m.records[0].end), (s, k));
+    }
+
+    #[test]
+    fn move_driver_cuts_a_move_that_never_ends_and_skips_one_that_never_starts() {
+        let mut m = MoveRun::new(vec![move_by_name("neutral_b").unwrap(), move_by_name("jab").unwrap()]);
+        let mut k = 0;
+        for _ in 0..PRE_WAIT {
+            k += 1;
+            m.observe(k, Some(MS_WAIT), true, 1.0);
+        }
+        for _ in 0..MOVE_MAX {
+            k += 1;
+            m.observe(k, Some(300), true, 1.0);
+        }
+        assert_eq!(m.records.len(), 1);
+        assert!(!m.records[0].ok);
+        // stuck: the shield is tapped now and then, then the move is given up
+        let mut nudged = false;
+        for _ in 0..PRE_MAX {
+            nudged |= m.pad(true) == SHIELD;
+            k += 1;
+            m.observe(k, Some(300), true, 1.0);
+        }
+        assert!(nudged);
+        assert!(m.done());
+        assert_eq!(m.records[1].note, "skipped: the fighter never stood still");
     }
 }

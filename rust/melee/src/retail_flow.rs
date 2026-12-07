@@ -1430,7 +1430,8 @@ impl RetailPlay {
         }
         // the ladder's rows and strip (ladder_client.rs: reads its thread's view without waiting; nothing but the
         // match flag while a fight is on)
-        let fight = matches!(self.cur.1 as u32, melee_types::GS_VS | 3) || self.net.is_some();
+        // only the fight itself: between the games of an online set the menus run and queued games upload
+        let fight = matches!(self.cur.1 as u32, melee_types::GS_VS | 3);
         crate::ladder_client::ui_tick(self.settings.as_mut().unwrap(), fight);
         let o = self.settings.as_mut().unwrap();
         // Shift+Tab under YouGame (own window) opens this menu too: one F1 press.
@@ -1800,8 +1801,8 @@ impl RetailPlay {
 
     fn emit_shot(&mut self) {
         let (Some(name), Some(dir), Some(p)) = (self.shot_pending.take(), self.shot_dir.as_ref(), self.presenter.as_mut()) else { return };
-        // with UI mods (or the wait screen's cover) the shot is the window as shown (window-space panels sit outside the EFB)
-        let (w, h, px) = if self.ui.is_some() || self.wait.shown { p.screenshot_window() } else { (p.renderer.width, p.renderer.height, p.screenshot()) };
+        // with UI mods (or the wait screen's cover, or the settings overlay / ladder ticker) the shot is the window as shown (window-space panels sit outside the EFB)
+        let (w, h, px) = if self.ui.is_some() || self.wait.shown || self.settings.as_ref().is_some_and(|o| o.shown) { p.screenshot_window() } else { (p.renderer.width, p.renderer.height, p.screenshot()) };
         let path = dir.join(format!("retail_{name}.png"));
         match write_png(&path, w, h, &px) {
             Ok(()) => log(&format!("screenshot {}", path.display())),

@@ -112,10 +112,24 @@ stream: their set goes void as a no-show.
 What still works with no client upload: a player who keeps the Slippi Launcher broadcasting to the ladder's
 Spectator ID is ingested as before, and our game serves Slippi Dolphin's spectator feed on 51441.
 
+## 3b. Bracket sets (site `ladder/bracket.rs`)
+
+- A signed-in player's ready bracket set comes back from `GET /ladder/api/queue` as `matched`, with
+  `event {id, name, set, direct}` and the event's ruleset. The client treats it as a ladder pairing: the same
+  auto-connect (Slippi Direct with the opponent's code, the stage pick limited to the event's legal stages), the
+  same signed uploads to the set id the site gave, the same spool. An event Slippi Direct cannot play (not
+  4 stocks / 8:00) shows `Ruleset` and does not connect.
+- The status line leads with the event's name: `Weekly 12 Zest ZEST#2 1-0`. The queue row is `Connect`.
+- The site refuses the ladder queue while a bracket set is in play (`in_set`, or `in_bracket` when a code is
+  missing); both read `In set`.
+- Signed in and idle, the thread polls every 20 s so a bracket set that becomes ready shows without a Queue press.
+- Check-in stays on the website.
+
 ## 4. Never on the fight thread
 
-- One background thread (`ladder_client`) owns all network: sign-in, refresh, status polls (every 3 s while queued
-  or matched, none while idle or signed out), join and leave. The game thread only sends it commands over a channel
+- One background thread (`ladder_client`) owns all network: sign-in, refresh, status polls (every 3 s while queued,
+  5 s while matched, 20 s while signed in and idle, none while signed out), join and leave. The game thread only sends it commands over a channel
+
   and reads a snapshot with `try_lock` (a busy lock skips the frame's update, it never waits).
 - During a match the thread does nothing but keep its last state (no polls), so nothing competes with the fight.
 - The browser is opened by a spawned process; the loopback listener runs on the worker thread with a 5 minute limit.

@@ -3,8 +3,13 @@
 //! queue, and the status polls. The game thread never waits on it: it sends a [`Cmd`] over a channel and reads the
 //! last [`View`] with `try_lock` (a busy lock skips that frame's read).
 //!
-//! Polls: every [`POLL_QUEUED`] while queued, every [`POLL_MATCHED`] while matched, none while idle, signed out or in
-//! a match ([`Cmd::InMatch`]); the account is looked up once at start and after a sign-in.
+//! Polls: every [`POLL_QUEUED`] while queued, every [`POLL_MATCHED`] while matched, every [`POLL_IDLE`] while signed in
+//! and idle (a bracket set can become ready at any time), none while signed out or in a match ([`Cmd::InMatch`]); the
+//! account is looked up once at start and after a sign-in.
+//!
+//! Bracket sets (site `ladder/bracket.rs`): a signed-in player's ready bracket set comes back as `matched` with an
+//! `event`, and is connected and uploaded exactly like a ladder set (its id is the site's set row; its ruleset is the
+//! event's, so an event Slippi Direct cannot play shows `Ruleset`). The site refuses the ladder queue meanwhile.
 //!
 //! On a pairing the view carries a [`Connect`] once per set: the game thread takes it in the menus and picks Slippi
 //! Direct with the opponent's code (browser.rs `ladder_connect`), as if the player had typed it.
@@ -27,6 +32,8 @@ use std::time::Duration;
 
 pub const POLL_QUEUED: Duration = Duration::from_secs(3);
 pub const POLL_MATCHED: Duration = Duration::from_secs(5);
+/// Signed in and idle: often enough to notice a bracket set becoming ready.
+pub const POLL_IDLE: Duration = Duration::from_secs(20);
 /// With nothing to poll the thread still wakes this often (token upkeep).
 const IDLE_WAKE: Duration = Duration::from_secs(60);
 
@@ -56,7 +63,162 @@ struct Job {
     opp_code: String,
     /// `game`, `left` (the opponent disconnected) or `desync`
     end: &'static str,
+    /// The game's number in its set, fixed when it was queued (signed as is).
+    game_no: i64,
     tries: u32,
+}
+
+/// The spool: every queued game is kept on disk until the site took it or refused it for good, so a quit, a crash or
+/// an offline spell does not lose it. One file per game (`job-<set>-<game>.slp`: a text header, a blank line, the
+/// .slp bytes) in `ladder-spool` beside the account file, and `counts.txt` with the games queued per set.
+mod spool {
+    use super::Job;
+    use std::path::{Path, PathBuf};
+
+    const MAGIC: &str = "MLSPOOL1";
+    /// Sets whose game counts are kept.
+    const KEEP_SETS: usize = 16;
+
+    pub fn dir() -> Option<PathBuf> {
+        Some(crate::ladder_auth::account_path()?.with_file_name("ladder-spool"))
+    }
+
+    fn file(dir: &Path, set_id: i64, game_no: i64) -> PathBuf {
+        dir.join(format!("job-{set_id}-{game_no}.slp"))
+    }
+
+    fn field(s: &str) -> String {
+        s.chars().filter(|c| !c.is_control()).collect()
+    }
+
+    pub fn write(dir: &Path, j: &Job) -> Result<(), String> {
+        std::fs::create_dir_all(dir).map_err(|e| e.kind().to_string())?;
+        let mut b = format!("{MAGIC}\n{}\n{}\n{}\n{}\n{}\n\n", j.set_id, j.game_no, j.end, field(&j.opp_uid), field(&j.opp_code)).into_bytes();
+        b.extend_from_slice(&j.slp);
+        let p = file(dir, j.set_id, j.game_no);
+        let tmp = p.with_extension("tmp");
+        std::fs::write(&tmp, &b).map_err(|e| e.kind().to_string())?;
+        std::fs::rename(&tmp, &p).map_err(|e| e.kind().to_string())
+    }
+
+    pub fn remove(dir: &Path, set_id: i64, game_no: i64) {
+        let _ = std::fs::remove_file(file(dir, set_id, game_no));
+    }
+
+    pub fn remove_all(dir: &Path) {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn parse(b: &[u8]) -> Option<Job> {
+        let mut at = 0;
+        let mut line = || {
+            let n = b[at..].iter().position(|&c| c == b'\n')?;
+            let l = std::str::from_utf8(&b[at..at + n]).ok()?;
+            at += n + 1;
+            Some(l)
+        };
+        if line()? != MAGIC {
+            return None;
+        }
+        let set_id = line()?.parse().ok()?;
+        let game_no = line()?.parse().ok()?;
+        let end = match line()? {
+            "game" => "game",
+            "left" => "left",
+            "desync" => "desync",
+            _ => return None,
+        };
+        let opp_uid = line()?.to_string();
+        let opp_code = line()?.to_string();
+        if !line()?.is_empty() {
+            return None;
+        }
+        Some(Job { set_id, slp: b[at..].to_vec(), opp_uid, opp_code, end, game_no, tries: 0 })
+    }
+
+    /// Every readable job, oldest set and game first. Damaged files are deleted.
+    pub fn load(dir: &Path) -> Vec<Job> {
+        let mut v = Vec::new();
+        let Ok(rd) = std::fs::read_dir(dir) else { return v };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.extension().and_then(|x| x.to_str()) != Some("slp") {
+                continue;
+            }
+            match std::fs::read(&p).ok().and_then(|b| parse(&b)) {
+                Some(j) => v.push(j),
+                None => {
+                    let _ = std::fs::remove_file(&p);
+                }
+            }
+        }
+        v.sort_by_key(|j| (j.set_id, j.game_no));
+        v
+    }
+
+    pub fn load_counts(dir: &Path) -> Vec<(i64, i64)> {
+        let t = std::fs::read_to_string(dir.join("counts.txt")).unwrap_or_default();
+        t.lines().filter_map(|l| l.split_once(' ')).filter_map(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).collect()
+    }
+
+    /// The next game number of `set_id`, counted and kept.
+    pub fn next_no(dir: &Path, counts: &mut Vec<(i64, i64)>, set_id: i64) -> i64 {
+        let n = match counts.iter_mut().find(|c| c.0 == set_id) {
+            Some(c) => {
+                c.1 += 1;
+                c.1
+            }
+            None => {
+                counts.push((set_id, 1));
+                1
+            }
+        };
+        if counts.len() > KEEP_SETS {
+            counts.remove(0);
+        }
+        let t: String = counts.iter().map(|(a, b)| format!("{a} {b}\n")).collect();
+        let _ = std::fs::create_dir_all(dir);
+        let _ = std::fs::write(dir.join("counts.txt"), t);
+        n
+    }
+}
+
+/// Games queued per set (the next one's number), loaded from the spool on first use.
+static COUNTS: melee_engine::arena::SysStatic<Option<Vec<(i64, i64)>>> = melee_engine::arena::SysStatic::new(|| None);
+
+fn next_game_no(set_id: i64) -> i64 {
+    COUNTS.with(|g| {
+        let c = g.get_or_insert_with(|| spool::dir().map(|d| spool::load_counts(&d)).unwrap_or_default());
+        match spool::dir() {
+            Some(d) => spool::next_no(&d, c, set_id),
+            None => match c.iter_mut().find(|x| x.0 == set_id) {
+                Some(x) => {
+                    x.1 += 1;
+                    x.1
+                }
+                None => {
+                    c.push((set_id, 1));
+                    1
+                }
+            },
+        }
+    })
+}
+
+fn spool_done(j: &Job) {
+    if let Some(d) = spool::dir() {
+        spool::remove(&d, j.set_id, j.game_no);
+    }
+}
+
+/// Uploads wait only for a fight itself (no network reads then); between the games of a set they go.
+fn upload_due(in_match: bool, pending: bool) -> bool {
+    !in_match && pending
+}
+
+/// A match flag change: does it start an upload (the fight just ended)?
+fn match_ended(was: bool, now: bool) -> bool {
+    was && !now
 }
 
 /// A host static off the rollback image (SysStatic): the game thread pushes, the ladder thread drains.
@@ -86,7 +248,16 @@ pub fn game_over(end: &'static str, remote_port: usize) {
     let opp = ids.split('\t').nth(remote_port).unwrap_or("");
     let mut f = opp.split('\u{1F}');
     let (_, opp_code, opp_uid) = (f.next(), f.next().unwrap_or("").to_string(), f.next().unwrap_or("").to_string());
-    JOBS.with(|j| j.push(Job { set_id, slp, opp_uid, opp_code, end, tries: 0 }));
+    let job = Job { set_id, slp, opp_uid, opp_code, end, game_no: next_game_no(set_id), tries: 0 };
+    match spool::dir() {
+        Some(d) => {
+            if let Err(e) = spool::write(&d, &job) {
+                log(&format!("set {set_id}: the game is not kept on disk: {e}"));
+            }
+        }
+        None => log("no config dir: the game is not kept on disk"),
+    }
+    JOBS.with(|j| j.push(job));
     send(Cmd::Upload);
 }
 
@@ -123,6 +294,8 @@ pub struct Matched {
     /// `[me, opponent]`
     pub wins: [i64; 2],
     pub ruleset: Option<Ruleset>,
+    /// A bracket set's event name (the site's `event.name`); `None` for a ladder set.
+    pub event: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -180,6 +353,7 @@ pub fn parse_queue(j: &Json) -> Option<Queue> {
                 },
             });
             let s = |k: &str| j.get(k).and_then(Json::str).map(|s| ladder_api::clean(s, 24)).unwrap_or_default();
+            let event = j.get("event").and_then(|e| e.get("name")).and_then(Json::str).map(|n| ladder_api::clean(n, 24)).filter(|n| !n.is_empty());
             Queue::Matched(Matched {
                 set_id: i("set_id")?,
                 opponent: s("opponent"),
@@ -187,6 +361,7 @@ pub fn parse_queue(j: &Json) -> Option<Queue> {
                 best_of: j.get("best_of").and_then(Json::num).unwrap_or(3.0) as u8,
                 wins,
                 ruleset,
+                event,
             })
         }
         _ => return None,
@@ -204,7 +379,7 @@ fn refusal_label(code: Option<&str>) -> &'static str {
     match code {
         Some("not_member") => "Members only",
         Some("no_code") | Some("bad_code") => "No code",
-        Some("in_set") => "In set",
+        Some("in_set") | Some("in_bracket") => "In set",
         Some("cooldown") => "Cooldown",
         Some("code_in_use") => "Code in use",
         _ => "Error",
@@ -226,12 +401,63 @@ static HANDLE: OnceLock<Handle> = OnceLock::new();
 pub fn start() {
     HANDLE.get_or_init(|| {
         let (tx, rx) = channel();
+        // TEST ONLY (never in a real-net build): MELEE_LADDER_TEST_VIEW pins the view, no thread and no network
+        #[cfg(not(feature = "real-net"))]
+        if let Some(v) = std::env::var("MELEE_LADDER_TEST_VIEW").ok().and_then(|s| test_view(&s, auth::now_unix())) {
+            drop(rx);
+            return Handle { tx: Mutex::new(tx), view: Arc::new(Mutex::new(v)), cancel: Arc::new(AtomicBool::new(false)) };
+        }
         let view = Arc::new(Mutex::new(View::default()));
         let cancel = Arc::new(AtomicBool::new(false));
         let (v, c) = (view.clone(), cancel.clone());
         let _ = std::thread::Builder::new().name("ladder".into()).spawn(move || Worker::new(v, c).run(rx));
         Handle { tx: Mutex::new(tx), view, cancel }
     });
+}
+
+/// TEST ONLY: parse `MELEE_LADDER_TEST_VIEW`, `;`-separated `key=value` items, for screenshots of the ladder menus:
+/// `acct=signed_out|signing_in|not_set_up|in:<name>:<code>`, `queue=idle|searching:<secs>|matched:<opp>:<code>:<wins>-<losses>[:ruleset|ok[:<event>]]|cooldown:<secs>`,
+/// `err=<label>`, `connect=1` (offer the matched set's Slippi Direct connect once, as the worker would).
+#[cfg(not(feature = "real-net"))]
+fn test_view(spec: &str, now: i64) -> Option<View> {
+    let mut v = View::default();
+    let mut want_connect = false;
+    for item in spec.split(';').filter(|i| !i.is_empty()) {
+        let (k, val) = item.split_once('=')?;
+        let p: Vec<&str> = val.split(':').collect();
+        match k {
+            "acct" => {
+                v.acct = match p[0] {
+                    "signed_out" => Acct::SignedOut,
+                    "signing_in" => Acct::SigningIn,
+                    "not_set_up" => Acct::NotSetUp,
+                    "in" => Acct::SignedIn { name: ladder_api::clean(p.get(1)?, 24), code: p.get(2).map(|c| c.to_string()) },
+                    _ => return None,
+                }
+            }
+            "queue" => {
+                v.queue = match p[0] {
+                    "idle" => Queue::Idle,
+                    "searching" => Queue::Queued { joined_at: now - p.get(1)?.parse::<i64>().ok()? },
+                    "cooldown" => Queue::Cooldown { until: now + p.get(1)?.parse::<i64>().ok()? },
+                    "matched" => {
+                        let (a, b) = p.get(3)?.split_once('-')?;
+                        let ruleset = if p.get(4) == Some(&"ruleset") { Ruleset { best_of: 3, stocks: 3, timer_secs: 480, legal_stages: vec![31] } } else { Ruleset { best_of: 3, stocks: 4, timer_secs: 480, legal_stages: vec![2, 3, 8, 28, 31, 32] } };
+                        Queue::Matched(Matched { set_id: 1, opponent: ladder_api::clean(p.get(1)?, 24), opponent_code: p.get(2).filter(|c| code_ok(c))?.to_string(), best_of: 3, wins: [a.parse().ok()?, b.parse().ok()?], ruleset: Some(ruleset), event: p.get(5).map(|e| ladder_api::clean(e, 24)) })
+                    }
+                    _ => return None,
+                }
+            }
+            "err" => v.error = Some(["Members only", "No code", "In set", "Cooldown", "Code in use", "Ruleset", "Offline", "Error"].into_iter().find(|l| *l == val)?),
+            "connect" => want_connect = val == "1",
+            _ => return None,
+        }
+    }
+    if let (true, Queue::Matched(m)) = (want_connect, &v.queue) {
+        let stages = m.ruleset.as_ref().map(|r| r.legal_stages.clone()).unwrap_or_default();
+        v.connect = Some(Connect { set_id: m.set_id, code: m.opponent_code.clone(), stages });
+    }
+    Some(v)
 }
 
 /// Send a command (never blocks the caller beyond the channel's lock).
@@ -270,13 +496,11 @@ struct Worker {
     in_match: bool,
     /// Sets already offered for a connect.
     offered: Vec<i64>,
-    /// Games uploaded per set (the next one's signed game number).
-    uploaded: std::collections::HashMap<i64, i64>,
 }
 
 impl Worker {
     fn new(view: Arc<Mutex<View>>, cancel: Arc<AtomicBool>) -> Worker {
-        Worker { view, cancel, oidc: None, acc: None, base: ladder_api::base(), in_match: false, offered: Vec::new(), uploaded: Default::default() }
+        Worker { view, cancel, oidc: None, acc: None, base: ladder_api::base(), in_match: false, offered: Vec::new() }
     }
 
     fn set(&self, f: impl FnOnce(&mut View)) {
@@ -301,15 +525,11 @@ impl Worker {
             if self.acc.is_some() {
                 log("a stored sign-in was found");
                 self.fetch_me();
+                self.resume_spool();
             }
         }
         loop {
-            let wait = match (self.in_match, &self.get().queue) {
-                (true, _) => IDLE_WAKE,
-                (false, Queue::Queued { .. }) => POLL_QUEUED,
-                (false, Queue::Matched(_)) => POLL_MATCHED,
-                _ => IDLE_WAKE,
-            };
+            let wait = poll_every(self.in_match, self.signed_in(), &self.get().queue);
             match rx.recv_timeout(wait) {
                 Ok(c) => self.handle(c),
                 Err(RecvTimeoutError::Timeout) => self.tick(),
@@ -340,6 +560,12 @@ impl Worker {
                 }
                 auth::forget_key();
                 IN_SET.store(0, Ordering::Relaxed);
+                // queued games belong to this account: they go with the sign-in
+                JOBS.with(|j| j.clear());
+                if let Some(d) = spool::dir() {
+                    spool::remove_all(&d);
+                }
+                COUNTS.with(|c| *c = None);
                 auth::forget();
                 self.acc = None;
                 self.cancel.store(false, Ordering::SeqCst);
@@ -355,7 +581,12 @@ impl Worker {
                 }
                 self.poll();
             }
-            Cmd::InMatch(on) => self.in_match = on,
+            Cmd::InMatch(on) => {
+                let was = std::mem::replace(&mut self.in_match, on);
+                if match_ended(was, on) {
+                    self.upload_all();
+                }
+            }
             Cmd::Upload => self.upload_all(),
             Cmd::Connect => {
                 if let Queue::Matched(m) = self.get().queue {
@@ -368,10 +599,11 @@ impl Worker {
 
     /// The timed wake: a poll when queued or matched (never in a match).
     fn tick(&mut self) {
-        if !self.in_match && JOBS.with(|j| !j.is_empty()) {
+        if upload_due(self.in_match, JOBS.with(|j| !j.is_empty())) {
             self.upload_all();
         }
-        if !self.in_match && self.signed_in() && matches!(self.get().queue, Queue::Queued { .. } | Queue::Matched(_)) {
+        // idle too: a bracket set may have become ready
+        if !self.in_match && self.signed_in() {
             self.poll();
         }
     }
@@ -407,6 +639,7 @@ impl Worker {
                 log("signed in");
                 self.fetch_me();
                 self.install_key();
+                self.resume_spool();
             }
             Err(e) => {
                 log(&format!("sign-in: {e}"));
@@ -535,21 +768,44 @@ impl Worker {
         Some(k)
     }
 
-    /// Upload every queued game (never during a match: they wait for the menus).
+    /// Games kept on disk by an earlier run (or an earlier sign-in) join the queue, then go up.
+    fn resume_spool(&mut self) {
+        let Some(d) = spool::dir() else { return };
+        let found = spool::load(&d);
+        if found.is_empty() {
+            return;
+        }
+        log(&format!("{} game(s) kept on disk are queued again", found.len()));
+        JOBS.with(|j| {
+            for f in found {
+                if !j.iter().any(|x| x.set_id == f.set_id && x.game_no == f.game_no) {
+                    j.push(f);
+                }
+            }
+        });
+        self.upload_all();
+    }
+
+    /// Upload every queued game (not during a fight: no network reads then; between games of a set they go).
     fn upload_all(&mut self) {
-        if self.in_match {
+        if !upload_due(self.in_match, true) || !self.signed_in() {
             return;
         }
         let jobs: Vec<Job> = JOBS.with(std::mem::take);
         let mut again = Vec::new();
         for mut job in jobs {
             match self.upload(&job) {
-                Ok(()) => {}
-                Err(retry) if retry && job.tries < 5 => {
+                Ok(()) => spool_done(&job),
+                Err(true) if job.tries < 5 => {
                     job.tries += 1;
                     again.push(job);
                 }
-                Err(_) => log(&format!("set {}: a game is not uploaded", job.set_id)),
+                // out of tries: stays on disk for the next start
+                Err(true) => log(&format!("set {}: a game is not uploaded yet (kept)", job.set_id)),
+                Err(false) => {
+                    log(&format!("set {}: a game is refused for good", job.set_id));
+                    spool_done(&job);
+                }
             }
         }
         JOBS.with(|j| j.extend(again));
@@ -559,7 +815,7 @@ impl Worker {
     fn upload(&mut self, job: &Job) -> Result<(), bool> {
         let key = self.install_key().ok_or(true)?;
         let key_id = key.id.ok_or(true)?;
-        let game_no = self.uploaded.get(&job.set_id).copied().unwrap_or(0) + 1;
+        let game_no = job.game_no;
         let sha = auth::hex(ring::digest::digest(&ring::digest::SHA256, &job.slp).as_ref());
         let time = auth::now_unix();
         let nonce = auth::nonce().map_err(|_| true)?;
@@ -579,7 +835,6 @@ impl Worker {
         let r = ladder_api::call_raw(&self.base, "POST", "/ladder/api/games", &t, "application/octet-stream", &headers, &job.slp);
         match r {
             Ok((200, j)) => {
-                self.uploaded.insert(job.set_id, game_no);
                 let get = |k: &str| j.as_ref().and_then(|j| j.get(k)).map(|v| format!("{v:?}")).unwrap_or_default();
                 log(&format!("set {}: game {game_no} ({}) uploaded: state {} held {}", job.set_id, job.end, get("state"), get("held")));
                 Ok(())
@@ -732,11 +987,7 @@ pub fn ui_tick(o: &mut crate::settings_overlay::Overlay, in_match: bool) {
         Acct::SignedIn { name, code } => format!("{name} {}", code.as_deref().unwrap_or("")).trim().to_string(),
         _ => String::new(),
     });
-    o.set_label(LADDER_QUEUE, match v.queue {
-        Queue::Queued { .. } => "Leave queue",
-        Queue::Matched(_) => "Connect",
-        _ => "Queue",
-    });
+    o.set_label(LADDER_QUEUE, queue_label(&v.queue));
     o.set_help(LADDER_QUEUE, &text);
     o.ticker = match (&v.acct, &v.queue) {
         (Acct::SignedIn { .. }, Queue::Queued { .. } | Queue::Matched(_)) => Some(text),
@@ -764,7 +1015,27 @@ pub fn queue_action() {
     }
 }
 
-/// The status as shown: a label and numbers (`Searching 0:42`, `Matched`, `Cooldown 12:00`).
+/// How long the worker waits for a command before its timed wake ([`Worker::tick`]).
+fn poll_every(in_match: bool, signed_in: bool, q: &Queue) -> Duration {
+    match (in_match, signed_in, q) {
+        (true, _, _) | (false, false, _) => IDLE_WAKE,
+        (false, true, Queue::Queued { .. }) => POLL_QUEUED,
+        (false, true, Queue::Matched(_)) => POLL_MATCHED,
+        (false, true, _) => POLL_IDLE,
+    }
+}
+
+/// The LADDER page's queue row label: a ladder pairing and a bracket set alike are `Connect`.
+pub fn queue_label(q: &Queue) -> &'static str {
+    match q {
+        Queue::Queued { .. } => "Leave queue",
+        Queue::Matched(_) => "Connect",
+        _ => "Queue",
+    }
+}
+
+/// The status as shown: a label and numbers (`Searching 0:42`, `Matched`, `Cooldown 12:00`); a bracket set leads with
+/// its event's name (data, not copy).
 pub fn status_text(v: &View, now: i64) -> String {
     let mmss = |s: i64| format!("{}:{:02}", s.max(0) / 60, s.max(0) % 60);
     let base = match (&v.acct, &v.queue) {
@@ -773,7 +1044,10 @@ pub fn status_text(v: &View, now: i64) -> String {
         (Acct::SigningIn, _) => "Signing in".to_string(),
         (_, Queue::Idle) => "Idle".to_string(),
         (_, Queue::Queued { joined_at }) => format!("Searching {}", mmss(now - joined_at)),
-        (_, Queue::Matched(m)) => format!("{} {} {}-{}", m.opponent, m.opponent_code, m.wins[0], m.wins[1]),
+        (_, Queue::Matched(m)) => match &m.event {
+            Some(e) => format!("{e} {} {} {}-{}", m.opponent, m.opponent_code, m.wins[0], m.wins[1]),
+            None => format!("{} {} {}-{}", m.opponent, m.opponent_code, m.wins[0], m.wins[1]),
+        },
         (_, Queue::Cooldown { until }) => format!("Cooldown {}", mmss(until - now)),
     };
     match v.error {
@@ -785,6 +1059,74 @@ pub fn status_text(v: &View, now: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn tmpdir(n: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("melee-spool-test-{n}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    fn job(set_id: i64, game_no: i64, end: &'static str) -> Job {
+        Job { set_id, slp: vec![0, 10, 255, b'\n', 7], opp_uid: "uid1".into(), opp_code: "ZEST#2".into(), end, game_no, tries: 0 }
+    }
+
+    #[test]
+    fn spool_write_reload_delete() {
+        let d = tmpdir("a");
+        spool::write(&d, &job(7, 1, "game")).unwrap();
+        spool::write(&d, &job(7, 2, "left")).unwrap();
+        let v = spool::load(&d);
+        assert_eq!(v.len(), 2);
+        assert_eq!((v[0].set_id, v[0].game_no, v[0].end, v[0].opp_code.as_str(), v[0].opp_uid.as_str()), (7, 1, "game", "ZEST#2", "uid1"));
+        assert_eq!(v[0].slp, vec![0, 10, 255, b'\n', 7]);
+        assert_eq!((v[1].game_no, v[1].end), (2, "left"));
+        // a success or a permanent refusal deletes the file (spool::remove, via spool_done)
+        spool::remove(&d, 7, 1);
+        let v = spool::load(&d);
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].game_no, 2);
+        // a damaged file is dropped
+        std::fs::write(d.join("job-9-1.slp"), b"junk").unwrap();
+        assert_eq!(spool::load(&d).len(), 1);
+        assert!(!d.join("job-9-1.slp").exists());
+        spool::remove(&d, 7, 2);
+        assert!(spool::load(&d).is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn spool_game_numbers_survive_restart() {
+        let d = tmpdir("b");
+        let mut c = Vec::new();
+        assert_eq!(spool::next_no(&d, &mut c, 5), 1);
+        assert_eq!(spool::next_no(&d, &mut c, 5), 2);
+        assert_eq!(spool::next_no(&d, &mut c, 6), 1);
+        let mut again = spool::load_counts(&d);
+        assert_eq!(spool::next_no(&d, &mut again, 5), 3);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn uploads_hold_only_for_a_fight() {
+        assert!(!upload_due(true, true));
+        assert!(upload_due(false, true));
+        assert!(!upload_due(false, false));
+        assert!(match_ended(true, false));
+        assert!(!match_ended(false, true) && !match_ended(false, false) && !match_ended(true, true));
+    }
+
+    #[cfg(not(feature = "real-net"))]
+    #[test]
+    fn test_view_spec() {
+        let v = test_view("acct=in:Maple:MAPL#1;queue=matched:Zest:ZEST#2:1-0;err=Ruleset;connect=1", 1000).unwrap();
+        assert_eq!(v.acct, Acct::SignedIn { name: "Maple".into(), code: Some("MAPL#1".into()) });
+        assert_eq!(v.error, Some("Ruleset"));
+        assert_eq!(v.connect.as_ref().unwrap().code, "ZEST#2");
+        assert_eq!(v.connect.unwrap().stages.len(), 6);
+        let v = test_view("acct=in:Maple;queue=searching:42", 1000).unwrap();
+        assert_eq!(status_text(&v, 1000), "Searching 0:42");
+        assert!(test_view("queue=bogus", 0).is_none() && test_view("err=Nope", 0).is_none());
+    }
 
     #[test]
     fn queue_answers() {
@@ -805,10 +1147,47 @@ mod tests {
         assert!(code_ok("ZEST#2") && code_ok("AB#1234") && !code_ok("ZEST2") && !code_ok("ABCDE#1") && !code_ok("AB#") && !code_ok("A B#1"));
         let mut v = View { acct: Acct::SignedIn { name: "Maple".into(), code: None }, queue: Queue::Queued { joined_at: 100 }, error: None, connect: None };
         assert_eq!(status_text(&v, 142), "Searching 0:42");
-        v.queue = Queue::Matched(Matched { set_id: 1, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [1, 0], ruleset: None });
+        v.queue = Queue::Matched(Matched { set_id: 1, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [1, 0], ruleset: None, event: None });
         assert_eq!(status_text(&v, 0), "Zest ZEST#2 1-0");
         v.error = Some("Offline");
         assert_eq!(status_text(&v, 0), "Zest ZEST#2 1-0  Offline");
         assert_eq!(refusal_label(Some("not_member")), "Members only");
     }
+
+    /// A ready bracket set as the site sends it (`ladder/bracket.rs`): matched, with the event and the event's ruleset.
+    #[test]
+    fn bracket_set_status() {
+        let j = Json::parse(r#"{"state":"matched","set_id":41,"opponent":"Zest","opponent_code":"ZEST#2","best_of":5,"wins":[2,1],"opponent_main":null,"ruleset":{"best_of":5,"stocks":4,"timer_secs":480,"legal_stages":[2,31,32]},"event":{"id":9,"name":"Weekly 12","set":3,"direct":true}}"#).unwrap();
+        let Some(Queue::Matched(m)) = parse_queue(&j) else { panic!() };
+        assert_eq!((m.set_id, m.best_of, m.wins, m.event.as_deref()), (41, 5, [2, 1], Some("Weekly 12")));
+        let r = m.ruleset.clone().unwrap();
+        assert!(r.direct_can_play());
+        assert_eq!(r.legal_stages, vec![2, 31, 32]);
+        // a ladder set has no event
+        let l = Json::parse(r#"{"state":"matched","set_id":7,"opponent":"Zest","opponent_code":"ZEST#2","wins":[0,0]}"#).unwrap();
+        let Some(Queue::Matched(l)) = parse_queue(&l) else { panic!() };
+        assert_eq!(l.event, None);
+        // an event Slippi Direct cannot play: shown, not connectable (the `Ruleset` path in Worker::apply)
+        let j3 = Json::parse(r#"{"state":"matched","set_id":42,"opponent":"Zest","opponent_code":"ZEST#2","wins":[0,0],"ruleset":{"best_of":3,"stocks":3,"timer_secs":480,"legal_stages":[31]},"event":{"id":9,"name":"Weekly 12","set":4,"direct":false}}"#).unwrap();
+        let Some(Queue::Matched(m3)) = parse_queue(&j3) else { panic!() };
+        assert!(!m3.ruleset.unwrap().direct_can_play());
+        // the queue refusal while a bracket set is in play reads as `In set`
+        assert_eq!(refusal_label(Some("in_bracket")), "In set");
+    }
+
+    /// The LADDER panel for a bracket set: `Connect`, the event name first, the score; idle and signed in still polls.
+    #[test]
+    fn bracket_set_panel() {
+        let m = Matched { set_id: 41, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [1, 0], ruleset: None, event: Some("Weekly 12".into()) };
+        let v = View { acct: Acct::SignedIn { name: "Maple".into(), code: Some("MAPL#1".into()) }, queue: Queue::Matched(m), error: None, connect: None };
+        assert_eq!(status_text(&v, 0), "Weekly 12 Zest ZEST#2 1-0");
+        assert_eq!(queue_label(&v.queue), "Connect");
+        assert_eq!(queue_label(&Queue::Idle), "Queue");
+        assert_eq!(queue_label(&Queue::Queued { joined_at: 0 }), "Leave queue");
+        assert_eq!(poll_every(false, true, &Queue::Idle), POLL_IDLE);
+        assert_eq!(poll_every(false, true, &v.queue), POLL_MATCHED);
+        assert_eq!(poll_every(false, false, &Queue::Idle), IDLE_WAKE);
+        assert_eq!(poll_every(true, true, &v.queue), IDLE_WAKE);
+    }
 }
+

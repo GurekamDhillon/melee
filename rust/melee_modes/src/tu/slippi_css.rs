@@ -90,6 +90,15 @@ pub struct Online {
     /// match goes on whatever Z does from here (a late hold-Z or drain must not freeze the select on "Starting the
     /// match" with LOCKED left set, Nov 29 review).
     pub accepted: bool,
+    /// The Direct peer's hello (`Client::peer_hello`, 0xDE): its feature bits, once it came (`None`: not yet, or a
+    /// stock peer). Written by the session thread; the bracket procedure's front (melee/src/ladder_ranked.rs) reads it.
+    pub peer_feats: Option<u32>,
+    /// The opponent's lock-in came (their selections), and its stage when it carried one (B8, the fallback's check).
+    pub theirs_in: bool,
+    pub theirs_stage: Option<u16>,
+    /// The lock-in is held back (the fallback's non-chooser waits for the chooser's stage, B8): the session sends it
+    /// once this is false.
+    pub hold_lock: bool,
 }
 
 /// Text kept inline, with no heap buffer: the select's shared state ([`Online`], [`USER`]) is written by host threads
@@ -309,6 +318,10 @@ pub static ONLINE: HostCell<Online> = HostCell::new(&melee_hoststate::SELECT_ONL
     chosen: false,
     left_sound: false,
     accepted: false,
+    peer_feats: None,
+    theirs_in: false,
+    theirs_stage: None,
+    hold_lock: false,
 });
 
 pub fn with<R>(f: impl FnOnce(&mut Online) -> R) -> R {
@@ -500,14 +513,20 @@ unsafe extern "C" fn sss_prep(state: *mut GameModeState) {
     (*sss).vs = CSS_DATA.vs;
     super::gm_1601::gm_80167FC4(sss);
     ON_SSS.store(true, Ordering::Relaxed);
-    eprintln!("online css: stage select (the loser's pick)");
+    if super::slippi_proc::enter_sss() {
+        eprintln!("online css: stage select (the set's procedure: strikes, bans and picks)");
+    } else {
+        eprintln!("online css: stage select (the loser's pick)");
+    }
 }
 
 /// The pick (Hero's SSS lock-in callback): the stage is kept and the select comes back, which locks in with it.
 unsafe extern "C" fn sss_decide(state: *mut GameModeState) {
     let sss = super::gm_1A3F::gm_GetGameModeStateExitData(state) as *mut SSSData;
     ON_SSS.store(false, Ordering::Relaxed);
-    let picked = if (*sss).start_game != 0 { Some((*sss).vs.start.rules.stkind as u16) } else { None };
+    let strikes = super::slippi_proc::leave_sss();
+    // the procedure's stage select never picks: the site settles the stage (the chooser locks in with it)
+    let picked = if (*sss).start_game != 0 && !strikes { Some((*sss).vs.start.rules.stkind as u16) } else { None };
     // never outside the online set (the select refuses those; anything else is dropped and picked again)
     let picked = picked.filter(|&s| stage_allowed(s));
     with(|o| {
@@ -769,6 +788,72 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
     });
     // the search's Start locked the fighter in (Slippi: one press, then the match loads by itself)
     let auto = with(|o| core::mem::take(&mut o.start_locks));
+    // a bracket set's procedure (scratch/bracket-strikes-plan.md G4-G7): never on a ladder set or outside a set
+    let pr = super::slippi_proc::proc();
+    if direct && lad.on && lad.mid_set && pr.front != super::slippi_proc::PF_OFF {
+        use super::slippi_proc as sp;
+        let chooser = winner == WINNER_LOST;
+        match pr.front {
+            // the peer's hello is not known yet (the link just came up): nothing locks in for that moment
+            sp::PF_PENDING => return trigger & !START,
+            sp::PF_GUIDED => {
+                let act = sp::guided_css(&pr, trigger, ready, ck, color, chooser, local || with(|o| o.lock.is_some()));
+                match act {
+                    sp::CssAct::None => {}
+                    sp::CssAct::Sfx(id) => super::mnmain::ext::lbAudioAx_80024030(id),
+                    sp::CssAct::Req(r, id) => {
+                        sp::PROC.with(|p| {
+                            p.req = r;
+                            p.pending = true;
+                        });
+                        super::mnmain::ext::lbAudioAx_80024030(id);
+                        eprintln!("online css: procedure: {r:?}");
+                    }
+                    sp::CssAct::ToSss => {
+                        with(|o| {
+                            o.to_sss = true;
+                            o.chose_stage = None;
+                        });
+                        eprintln!("online css: procedure: a stage step: to the stage select");
+                        return trigger | START;
+                    }
+                    sp::CssAct::Lock { ck, color, stage } => {
+                        with(|o| {
+                            o.lock = Some((ck, color));
+                            o.lock_stage = stage;
+                        });
+                        super::mnmain::ext::lbAudioAx_80024030(1);
+                        eprintln!("online css: procedure: ready: locked in by itself, fighter {ck} colour {color} stage {}", stage.map_or("unset".to_string(), |s| s.to_string()));
+                    }
+                }
+                return trigger & !START;
+            }
+            _ => {
+                // the fallback: the set page settles the game first; then the chooser's stage is the site's
+                if pr.b8.is_some() {
+                    if trigger & (HSD_PAD_A as u32) != 0 && pr.req == sp::ProcReq::None {
+                        sp::PROC.with(|p| p.req = sp::ProcReq::Keep);
+                        super::mnmain::ext::lbAudioAx_80024030(1);
+                        eprintln!("online css: procedure: B8: A, the chooser's stage is played (Keep)");
+                    }
+                    return trigger & !START;
+                }
+                if !sp::fallback_may_lock(&pr) {
+                    if trigger & START != 0 {
+                        super::mnmain::ext::lbAudioAx_80024030(3);
+                    }
+                    return trigger & !START;
+                }
+                if let Some(st) = sp::fallback_stage(chooser, pr.chosen) {
+                    if chose != Some(st) {
+                        eprintln!("online css: procedure: the set page's stage {st} goes with the lock-in");
+                        with(|o| o.chose_stage = Some(st));
+                        chose = Some(st);
+                    }
+                }
+            }
+        }
+    }
     let mut advance = trigger & START != 0 || (auto && !local);
     if auto {
         eprintln!("online css: connected; the search's Start locks in (no second press)");
@@ -913,7 +998,7 @@ pub fn connected_gate((accepted, disconnect): (bool, bool), both_ready: bool) ->
 
 /// No unselect or costume change once locked in (Hero `mu_slippi_css_block_unselect`).
 pub fn block_unselect() -> bool {
-    active() && (with(|o| o.lock.is_some()) || ladder().confirm || ladder().phase == LP_OVER)
+    active() && (with(|o| o.lock.is_some()) || ladder().confirm || ladder().phase == LP_OVER || super::slippi_proc::declared())
 }
 
 /// An unselect (A on the coin, B) or colour change refused while locked in.
@@ -998,7 +1083,13 @@ pub fn human_error(e: &str) -> std::string::String {
 /// fullwidth forms, the encoder's own path) pass through.
 pub fn sis_text(s: &str) -> std::vec::Vec<u8> {
     let mut out = std::vec::Vec::with_capacity(s.len() * 2);
+    // the middle dot of "Game 1 \u{B7} Stage strikes": Shift-JIS's (0x81 0x45), which the font has
+    let s = s.replace('\u{B7}', "\u{1}");
     for &b in s.as_bytes() {
+        if b == 1 {
+            out.extend_from_slice(&[0x81, 0x45]);
+            continue;
+        }
         match sjis_punct(b) {
             Some(lo) => out.extend_from_slice(&[0x81, lo]),
             None => out.push(b),
@@ -1062,6 +1153,28 @@ fn mmss(s: i32) -> String {
 
 /// The panel's lines for a state (pure, tested). `lad`: the ladder's part (melee/src/ladder_ranked.rs).
 pub fn panel_lines(o: &Online, user: &(String, String), lad: &Ladder) -> [String; LINES] {
+    panel_lines_proc(o, user, lad, &super::slippi_proc::Proc::default())
+}
+
+/// [`panel_lines`] with a bracket set's procedure (`slippi_proc::css_lines`) over the set's lines.
+pub fn panel_lines_proc(o: &Online, user: &(String, String), lad: &Ladder, pr: &super::slippi_proc::Proc) -> [String; LINES] {
+    let mut l = panel_lines_set(o, user, lad);
+    if lad.on && lad.mid_set && !lad.confirm && o.conn == CONN_SUCCESS && o.mode == so::MODE_DIRECT {
+        let p = super::slippi_proc::css_lines(pr, o.local_ready);
+        for i in 0..3 {
+            if !p[i].is_empty() {
+                l[L_STATUS + i] = printable(&p[i], 34);
+                l[L_SPIN + i] = if p[i].starts_with("Waiting") { SPIN_WAIT.into() } else { String::new() };
+            }
+        }
+        if !p[3].is_empty() {
+            l[L_PROMPT] = printable(&p[3], 34);
+        }
+    }
+    l
+}
+
+fn panel_lines_set(o: &Online, user: &(String, String), lad: &Ladder) -> [String; LINES] {
     let mut l = panel_lines_base(o, user, lad);
     if !lad.on {
         return l;
@@ -1279,7 +1392,8 @@ unsafe fn text_think() {
         super::mnmain::ext::lbAudioAx_80024030(1);
         eprintln!("online css: ladder: found, sound 1");
     }
-    let (mut lines, lock, conn, left) = with(|o| (panel_lines(o, &u, &lad), o.lock.is_some(), o.conn, core::mem::take(&mut o.left_sound)));
+    let pr = super::slippi_proc::proc();
+    let (mut lines, lock, conn, left) = with(|o| (panel_lines_proc(o, &u, &lad, &pr), o.lock.is_some(), o.conn, core::mem::take(&mut o.left_sound)));
     // Hero's sounds: lock-in lost -> "back" (0); any -> error -> "error" (3); connected -> any -> "back"; and the
     // opponent found gone on a set's way back (the connected -> idle drop this select did not see itself)
     let sfx = sound_edge(PREV_LOCK, lock, PREV_CONN, conn, left);

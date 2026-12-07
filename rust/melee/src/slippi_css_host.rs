@@ -450,6 +450,7 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
     let (mut sent, mut theirs) = (None::<(u8, u8)>, None::<Selections>);
     let mut mine_sel = Selections::default();
     let mut lock_at: Option<(i32, Option<u16>, u32)> = None;
+    let mut hello_seen = false;
     loop {
         cl.poll();
         while let Some(n) = cl.next_note() {
@@ -457,8 +458,22 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
                 if s.is_character_selected && theirs.is_none() {
                     eprintln!("online css: session: the opponent locked in fighter {} colour {}", s.character_id, s.character_color);
                     theirs = Some(s);
-                    sc::with_session(sess, |o| o.remote_ready = true);
+                    // the chooser's stage, for the fallback's check (B8): the non-chooser can hold its own lock-in for it
+                    sc::with_session(sess, |o| {
+                        o.remote_ready = true;
+                        o.theirs_in = true;
+                        o.theirs_stage = s.is_stage_selected.then_some(s.stage_id);
+                    });
                 }
+            }
+        }
+        // the peer's hello (0xDE): its feature bits for the bracket procedure's front (ladder_ranked.rs, plan G1)
+        if !hello_seen {
+            if let Some(h) = cl.peer_hello() {
+                hello_seen = true;
+                let f = h.features;
+                eprintln!("online css: session: the peer is our build, features {f:#x}");
+                sc::with_session(sess, |o| o.peer_feats = Some(f));
             }
         }
         let (cancel, lock) = (sc::cancelled(sess), sc::with(|o| o.lock));
@@ -488,7 +503,9 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
             Status::Failed => return Err(format!("the opponent's link {:?}", cl.status)),
             _ => {}
         }
-        if let (Some((ck, color)), None, Status::Connected) = (lock, sent, cl.status) {
+        // the fallback's non-chooser holds its lock-in until the chooser's came (B8, plan G7); never otherwise
+        let held = sc::with(|o| o.hold_lock);
+        if let (Some((ck, color)), None, Status::Connected, false) = (lock, sent, cl.status, held) {
             let stage = sc::with(|o| o.lock_stage);
             // this side's rng offset goes with the lock-in (Slippi's selections carry it; the decider's is the match's):
             // the match goes on on this link, nothing is sent again

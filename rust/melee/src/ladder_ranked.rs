@@ -127,7 +127,39 @@ struct St {
     /// An offline fight's notice: frames so far and the stocks when it began.
     notice: Option<(u32, [i32; 4])>,
     busy: bool,
+    /// The bracket procedure's host side (G2-G8).
+    proc: ProcSt,
 }
+
+/// The bracket procedure's host side (scratch/bracket-strikes-plan.md G2-G8): what this side asked and has not seen
+/// answered, the declared colour, the last state for its notes, B8's Keep.
+#[derive(Default)]
+struct ProcSt {
+    /// A move sent on this revision (frames since): the select's request is pending until the revision moves on.
+    sent: Option<(u32, u32)>,
+    /// The colour this player declared with, for that game.
+    color: Option<(u8, u8)>,
+    /// The last state seen (notes) and the current note: kind, this player's, frames left.
+    prev: Option<crate::ladder_proc::ProcState>,
+    note: (u8, bool, u16),
+    /// Frames the set's Direct link has been up with no hello from the peer (a stock peer after `HELLO_FRAMES`).
+    linked: u32,
+    /// Frames a procedure set waited for the site's first state.
+    unread: u32,
+    /// B8: the game whose chooser's stage this player keeps (its Keep goes once the site offers it), and the game the
+    /// held lock-in was let go for.
+    keep_game: Option<u8>,
+    released: Option<u8>,
+    /// The last front logged.
+    front: u8,
+}
+
+/// A procedure set's link is up this long with no hello from the peer: a stock Slippi peer (1 s).
+pub const HELLO_FRAMES: u32 = 60;
+/// A procedure set's first state is awaited this long before the select falls back to the set page (10 s).
+pub const UNREAD_FRAMES: u32 = 600;
+/// A move's answer is awaited this long before the select may send again (5 s).
+pub const SENT_FRAMES: u32 = 300;
 
 thread_local! {
     static ST: RefCell<St> = RefCell::new(St::default());
@@ -583,6 +615,9 @@ impl RetailPlay {
             }
         }
 
+        // a bracket set's procedure on the set's select and its stage select
+        proc_tick(&mut st.proc, &v, now, (on_css || sc::on_sss()) && mode == so::MODE_DIRECT && lc::set_id() != 0, conn);
+
         // the panel
         let in_set = lc::set_id() != 0 && mode == so::MODE_DIRECT;
         let ranked = mode == so::MODE_RANKED;
@@ -694,6 +729,137 @@ impl RetailPlay {
             e.goto_mode(melee_types::GM_MENU as u8);
         }
     }
+}
+
+/// The bracket procedure's host step, once per menu tick (plan G2-G8): the front, `slippi_css::PROC` from the site's
+/// state, the select's requests to the ladder thread, B8's hold, the notes. `on_set` the set's Direct select is up.
+fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
+    use crate::ladder_proc as lp;
+    use melee_modes::tu::slippi_proc as sp;
+    let matched = match &v.queue {
+        Queue::Matched(m) if m.set_id == lc::set_id() && m.set_id != 0 => Some(m),
+        _ => None,
+    };
+    let has = matched.is_some_and(|m| m.procedure.is_some());
+    if !has || !on_set {
+        if sp::PROC.with(|p| p.front != sp::PF_OFF) {
+            sp::PROC.with(|p| *p = sp::Proc::default());
+        }
+        sc::with(|o| o.hold_lock = false);
+        if !has {
+            *ps = ProcSt::default();
+        }
+        return;
+    }
+    let name = matched.map_or("", |m| m.opponent.as_str());
+    let st = lc::procedure();
+    let (peer, chooser, theirs_in, theirs_stage) = sc::with(|o| {
+        (o.peer_feats, o.winner == sc::WINNER_LOST || (o.winner == sc::WINNER_NULL && o.local_index == 0), o.theirs_in, o.theirs_stage)
+    });
+    if conn == sc::CONN_SUCCESS && peer.is_none() {
+        ps.linked = ps.linked.saturating_add(1);
+    } else if conn != sc::CONN_SUCCESS {
+        ps.linked = 0;
+    }
+    ps.unread = if st.is_none() { ps.unread.saturating_add(1) } else { 0 };
+    let need = melee_net::slippi::FEAT_STRIKES | melee_net::slippi::FEAT_DECLARE;
+    let peer_ours = peer.is_some_and(|f| f & need == need) && melee_net::slippi::our_features() & need == need;
+    let front = match &st {
+        // the link is coming up, or the site's first state is on its way: nothing locks in for that moment
+        _ if conn == sc::CONN_SUCCESS && peer.is_none() && ps.linked < HELLO_FRAMES => sp::PF_PENDING,
+        None if ps.unread < UNREAD_FRAMES => sp::PF_PENDING,
+        None => sp::PF_FALLBACK,
+        Some(s) => match proc_front(true, Some(if s.front_game { "game" } else { "web" }), peer_ours) {
+            ProcFront::Guided => sp::PF_GUIDED,
+            _ => sp::PF_FALLBACK,
+        },
+    };
+    if front != ps.front {
+        log(&format!("procedure: set {}: front {} (site {}, peer {})", lc::set_id(), ["off", "guided", "fallback", "pending"][front as usize], st.as_ref().map_or("-", |s| if s.front_game { "game" } else { "web" }), peer.map_or("not ours yet".to_string(), |f| format!("{f:#x}"))));
+        ps.front = front;
+    }
+    let Some(st) = st else {
+        sp::PROC.with(|p| *p = sp::Proc { front, name: name.into(), ..Default::default() });
+        return;
+    };
+    // notes: a timed-out turn the site played, an organiser's change (2 s)
+    if let Some((n, me)) = lp::note_of(ps.prev.as_ref(), &st) {
+        log(&format!("procedure: note {n} ({})", if me { "mine" } else { "the opponent's" }));
+        ps.note = (n, me, sp::NOTE_FRAMES);
+    }
+    ps.note.2 = ps.note.2.saturating_sub(1);
+    if ps.prev.as_ref().is_none_or(|p| p.rev != st.rev || p.phase != st.phase) {
+        // the moment the set waits for this player or the other
+        if st.phase == lp::Phase::RejoinWait {
+            log(&format!("procedure: set {}: the set waits for {}", st.set_id, if st.rejoin.is_some_and(|r| r.1) { "this player" } else { "the opponent" }));
+        }
+    }
+    // a move on its way: pending until the revision moves on (or its answer is overdue)
+    if let Some((rev, n)) = ps.sent.as_mut() {
+        *n += 1;
+        if *rev != st.rev || *n >= SENT_FRAMES {
+            ps.sent = None;
+        }
+    }
+    let mut cell = lp::to_cell(&st, front, name, now);
+    cell.note = ps.note.0;
+    cell.note_mine = ps.note.1;
+    cell.note_frames = ps.note.2;
+    cell.pending = ps.sent.is_some();
+    cell.my_color = ps.color.filter(|c| c.0 == st.game_no).map_or(0, |c| c.1);
+    // B8 (the fallback's non-chooser): hold the lock-in for the chooser's; a stage other than the set's asks first
+    let game = st.game_no;
+    let fallback_wait = front == sp::PF_FALLBACK && !chooser && st.chosen_stage.is_some() && ps.released != Some(game);
+    let hold = fallback_wait && !(theirs_in && !sp::b8_needed(theirs_stage, st.chosen_stage));
+    if fallback_wait && theirs_in && sp::b8_needed(theirs_stage, st.chosen_stage) {
+        cell.b8 = theirs_stage;
+    }
+    if sc::with(|o| std::mem::replace(&mut o.hold_lock, hold)) != hold {
+        log(&format!("procedure: B8: the lock-in is {}", if hold { "held for the chooser's" } else { "let go" }));
+    }
+    // the select's request (taken once) -> the ladder thread
+    let req = sp::PROC.with(|p| std::mem::take(&mut p.req));
+    match req {
+        sp::ProcReq::Declare { ck, color } if st.my_turn().is_some_and(|t| t.0 == lp::StepKind::Character) && ps.sent.is_none() => {
+            log(&format!("procedure: set {} game {game}: declares fighter {ck}", st.set_id));
+            ps.color = Some((game, color));
+            cell.my_color = color;
+            ps.sent = Some((st.rev, 0));
+            lc::send(Cmd::ProcMove { set: st.set_id, rev: st.rev, game_no: game, kind: "character", value: i32::from(ck) });
+        }
+        sp::ProcReq::Stage { id } if ps.sent.is_none() => {
+            let kind = match st.my_turn() {
+                Some((lp::StepKind::Strike, _)) => Some("strike"),
+                Some((lp::StepKind::Ban, _)) => Some("ban"),
+                Some((lp::StepKind::Pick, _)) => Some("pick"),
+                _ => None,
+            };
+            if let Some(kind) = kind {
+                log(&format!("procedure: set {} game {game}: {kind} stage {id}", st.set_id));
+                ps.sent = Some((st.rev, 0));
+                lc::send(Cmd::ProcMove { set: st.set_id, rev: st.rev, game_no: game, kind, value: i32::from(id) });
+            }
+        }
+        sp::ProcReq::Keep => {
+            log(&format!("procedure: set {} game {game}: B8: the chooser's stage is played; Keep once the site offers it", st.set_id));
+            ps.keep_game = Some(game);
+            ps.released = Some(game);
+            sc::with(|o| o.hold_lock = false);
+            cell.b8 = None;
+        }
+        sp::ProcReq::None => {}
+        r => log(&format!("procedure: {r:?} dropped (not this player's step, or one already on its way)")),
+    }
+    cell.pending = ps.sent.is_some();
+    // the Keep goes once the site offers it for that game
+    if let (Some(g), Some((kg, me, _))) = (ps.keep_game, st.keep) {
+        if g == kg && !me {
+            lc::send(Cmd::ProcKeep { set: st.set_id, game: g });
+            ps.keep_game = None;
+        }
+    }
+    sp::PROC.with(|p| *p = sp::Proc { req: sp::ProcReq::None, ..cell });
+    ps.prev = Some(st);
 }
 
 /// The set-over screen's lines (pure, tested): the result, the site's word, a note.

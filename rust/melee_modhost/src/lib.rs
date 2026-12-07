@@ -246,8 +246,8 @@ pub const MAX_TABLE_ELEMS: u64 = 65536;
 /// Every store's resource limits (security audit L2): no memory past [`MAX_PAGES`] and no table past
 /// [`MAX_TABLE_ELEMS`], enforced by wasmi when a memory or table is created or grown, so a module declaring a 4 GiB
 /// memory or a 2^32-element table is refused before anything is allocated.
-pub fn store_limits() -> wasmi::StoreLimits {
-    wasmi::StoreLimitsBuilder::new().memory_size(MAX_PAGES as usize * 65536).table_elements(MAX_TABLE_ELEMS as usize).build()
+pub fn store_limits(modules: usize) -> wasmi::StoreLimits {
+    wasmi::StoreLimitsBuilder::new().memory_size(MAX_PAGES as usize * 65536).memories(modules).tables(4 * modules).table_elements(MAX_TABLE_ELEMS as usize).build()
 }
 
 /// The module's exported memory and tables against the limits, before it is instantiated (the clearer refusal; the
@@ -967,7 +967,7 @@ fn row_sig(addr: u32) -> Option<Sig> {
 impl Host {
     pub fn new() -> Host {
         let engine = Engine::new(&engine_config());
-        let mut store = Store::new(&engine, HostData { limits: store_limits(), ..HostData::default() });
+        let mut store = Store::new(&engine, HostData { limits: store_limits(MAX_MODS), ..HostData::default() });
         store.limiter(|d| &mut d.limits);
         Host { store, mods: Vec::new(), chains: BTreeMap::new() }
     }

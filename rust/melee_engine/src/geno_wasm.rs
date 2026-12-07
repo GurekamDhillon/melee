@@ -49,6 +49,9 @@ struct Ctx {
     slot_name: Vec<String>,
     slot_type: Vec<i32>,
     targets: Vec<String>,
+    /// Memory, table and instance caps on the store (security audit L2): an unexported memory or table cannot
+    /// allocate past them either.
+    limits: wasmi::StoreLimits,
 }
 
 type Res<T> = Result<T, wasmi::Error>;
@@ -259,6 +262,10 @@ fn has_start_section(b: &[u8]) -> bool {
         p += 1;
         let (mut n, mut shift) = (0usize, 0);
         while p < b.len() {
+            if shift > 28 {
+                // a section size longer than 5 LEB128 bytes: malformed, refused (as if it had a start section)
+                return true;
+            }
             let x = b[p];
             p += 1;
             n |= ((x & 0x7f) as usize) << shift;
@@ -333,8 +340,10 @@ impl GenoWasm {
             slot_name: self.slot_name.clone(),
             slot_type: self.slot_type.clone(),
             targets: self.targets.clone(),
+            limits: wasmi::StoreLimitsBuilder::new().memory_size(MAX_PAGES as usize * 65536).memories(1).tables(4).table_elements(65536).instances(1).build(),
         };
         let mut s = Store::new(&self.engine, ctx);
+        s.limiter(|c| &mut c.limits);
         let _ = s.set_fuel(FUEL);
         s
     }

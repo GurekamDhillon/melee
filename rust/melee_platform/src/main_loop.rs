@@ -392,7 +392,8 @@ impl Default for WindowConfig {
 
 /// `MELEE_WINDOW_HIDDEN=1` (agents' test runs; `0` opts out): the window is created invisible, never focused, never on
 /// the taskbar, never fullscreen, and nothing shows it later. It still renders every frame (shots, GIFs and frame-time
-/// logs work); the game's audio takes the headless mix (no output device). `MELEE_WINDOW_UNFOCUSED=hidden` is the
+/// logs work), offscreen unless MELEE_WINDOW_OFFSCREEN=0 ([`offscreen_present`]); the game's audio takes the headless
+/// mix (no output device). `MELEE_WINDOW_UNFOCUSED=hidden` is the
 /// older spelling of the same.
 pub fn window_hidden() -> bool {
     match std::env::var("MELEE_WINDOW_HIDDEN") {
@@ -401,18 +402,22 @@ pub fn window_hidden() -> bool {
     }
 }
 
-/// `MELEE_WINDOW_OFFSCREEN=1` with [`window_hidden`] (the warm pass's helpers, warm_pass.rs): presents go to an
-/// offscreen texture and the window's surface never gets a swapchain (gfx.rs `Presenter::offscreen`). A hidden
-/// window alone is not hidden everywhere: on Wayland `set_visible(false)` is a no-op and a surface is mapped (shown)
-/// as soon as it commits a buffer, which every swapchain present does (Dec 6: the helpers' CPU matches covered the
-/// player's game on Hyprland). Without a swapchain nothing is ever committed, so the window is never mapped.
-/// Ignored without MELEE_WINDOW_HIDDEN: a window someone sees always presents.
+/// Offscreen present: on whenever [`window_hidden`] is (every agent and test run, the warm pass's helpers), unless
+/// `MELEE_WINDOW_OFFSCREEN` says no (`0`/`false`/`off`/`no`). Presents go to an offscreen texture and the window's
+/// surface never gets a swapchain (gfx.rs `Presenter::offscreen`). A hidden window alone is not hidden everywhere: on
+/// Wayland `set_visible(false)` is a no-op and a surface is mapped (shown) as soon as it commits a buffer, which every
+/// swapchain present does (Dec 6: the helpers' CPU matches covered the player's game on Hyprland; Dec 7: a repo
+/// script's hidden test window covered the owner's screen). Without a swapchain nothing is ever committed, so the
+/// window is never mapped. Screenshots read the EFB / composed target, so they still work. A run that measures
+/// presenting itself (frame times with vsync, acquire timing, zero-hitch profiles) sets `MELEE_WINDOW_OFFSCREEN=0`.
+/// Ignored without MELEE_WINDOW_HIDDEN: a window someone sees always presents (`MELEE_WINDOW_OFFSCREEN=1` alone does
+/// nothing).
 pub fn offscreen_present() -> bool {
     offscreen_from(window_hidden(), std::env::var("MELEE_WINDOW_OFFSCREEN").ok().as_deref())
 }
 
 fn offscreen_from(hidden: bool, v: Option<&str>) -> bool {
-    hidden && v.is_some_and(|v| !matches!(v.trim().to_ascii_lowercase().as_str(), "" | "0" | "false" | "off" | "no"))
+    hidden && !v.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "off" | "no"))
 }
 
 /// The winit fullscreen value for `mode` on `w`'s current monitor.
@@ -1639,14 +1644,19 @@ mod offscreen_tests {
     use super::offscreen_from;
 
     #[test]
-    fn offscreen_needs_a_hidden_window_and_the_flag() {
-        assert!(offscreen_from(true, Some("1")));
-        assert!(offscreen_from(true, Some("on")));
-        for v in [None, Some(""), Some("0"), Some("off"), Some("false"), Some("no")] {
+    fn a_hidden_window_is_offscreen_unless_the_flag_says_no() {
+        // hidden implies offscreen: unset, empty or any true value
+        for v in [None, Some(""), Some("1"), Some("on"), Some("true"), Some("yes")] {
+            assert!(offscreen_from(true, v), "{v:?}");
+        }
+        // an explicit no (timing runs that measure the real present)
+        for v in [Some("0"), Some("off"), Some("false"), Some("no"), Some(" OFF "), Some("False")] {
             assert!(!offscreen_from(true, v), "{v:?}");
         }
-        // a window someone sees always presents
-        assert!(!offscreen_from(false, Some("1")));
+        // a window someone sees always presents, whatever the flag says
+        for v in [None, Some(""), Some("1"), Some("0")] {
+            assert!(!offscreen_from(false, v), "{v:?}");
+        }
     }
 }
 

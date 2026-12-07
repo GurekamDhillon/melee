@@ -93,7 +93,7 @@ run1() {
   local args=(play --iso "$GW_ISO_VANILLA" --widescreen --windowed --window 1280x720 --max-frames "$frames")
   [ "$scen" = boss ] && args=(play --iso "$GW_ISO_VANILLA" --max-frames "$frames" --match "falcon,fox/cpu1,FINAL DESTINATION" --time-secs 600)
   ( cd "$d" && env MELEE_WINDOW_HIDDEN=1 MELEE_VOLUME=3 MELEE_WINDOW_TITLE="perf-ab $side $scen $lab $i" MELEE_FULLSCREEN=off \
-      MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_PAD_NO_PAUSE=1 MELEE_PROFILE=1 MELEE_CARD_PATH="$d/card" \
+      MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_PAD_NO_PAUSE=1 MELEE_PROFILE=1 MELEE_WINDOW_OFFSCREEN=0 MELEE_CARD_PATH="$d/card" \
       MELEE_ENVOY_DIR="$d/save" MELEE_BRAWL_LOCAL="${MELEE_BRAWL_LOCAL:-$ws/_build/brawl}" MELEE_PAD_SCRIPT="$pads/$pad" "$@" \
       timeout "${TMO:-900}" "$d/melee.exe" "${args[@]}" ) > "$d/run.log" 2>&1
   local rc=$? p; p=$(ls -t "$d"/profiles/profile-*.csv 2>/dev/null | head -1)

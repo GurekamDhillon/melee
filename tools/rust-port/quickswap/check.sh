@@ -23,7 +23,7 @@ export MELEE_WASM_MODS="$out/mods" MELEE_TAG_INPLACE=1 MELEE_TAG_PARTNER="$partn
 export MELEE_PAD_SCRIPT="${PAD:-$here/swap_p1.txt}"
 fail=0
 if [ -z "${SKIP_PLAY:-}" ]; then
-  ( cd "$out/bin" && MELEE_PROFILE=1 MELEE_WINDOW_TITLE="quickswap $build $which play $p1+$partner" \
+  ( cd "$out/bin" && MELEE_PROFILE=1 MELEE_WINDOW_OFFSCREEN=0 MELEE_WINDOW_TITLE="quickswap $build $which play $p1+$partner" \
       timeout "${TIMEOUT:-400}" ./melee.exe play --iso "$iso" --max-frames "$frames" \
       --match "$p1,fox/cpu1,$stage" --time-secs 600 >"$out/play.log" 2>&1 )
   echo "1. play exit $?"

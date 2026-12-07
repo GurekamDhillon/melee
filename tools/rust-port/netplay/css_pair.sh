@@ -25,7 +25,7 @@ common=(play --iso "$GW_ISO_VANILLA" --np-css --time-secs 60 --quit-after-matche
 # NP_PERF=1 (frame times of the host): the host at normal priority with MELEE_PROFILE=1, the guest headless without
 # audio at idle priority, so only one peer renders and the guest never competes with the host for the CPU
 hrun=(bash "$here/idle.sh"); gx=(); hpro=()
-[ -n "${NP_PERF:-}" ] && { hrun=(); gx=(--headless --no-audio); hpro=(MELEE_PROFILE=1); }
+[ -n "${NP_PERF:-}" ] && { hrun=(); gx=(--headless --no-audio); hpro=(MELEE_PROFILE=1 MELEE_WINDOW_OFFSCREEN=0); }
 # NP_HOST_ENV="A=1 B=2": extra environment for the host only (e.g. MELEE_SAMPLE=report.txt MELEE_SAMPLE_SLOW_MS=14)
 hpro+=(${NP_HOST_ENV:-})
 env "${hpro[@]}" MELEE_WINDOW_TITLE="netplay css: $name host" MELEE_PAD_SCRIPT="$out/np_css_host.txt" "${hrun[@]}" "$exe" "${common[@]}" \

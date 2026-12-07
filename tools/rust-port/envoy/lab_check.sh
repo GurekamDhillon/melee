@@ -75,7 +75,7 @@ if on flow; then
 fi
 if on perf; then
   exe_banner "lab_check perf"
-  run perf MELEE_PROFILE=1
+  run perf MELEE_PROFILE=1 MELEE_WINDOW_OFFSCREEN=0
   pf=$(ls -t "$(dirname "$exe")/profiles/"profile-*.csv 2>/dev/null | head -1)
   if [ -n "$pf" ]; then python "$repo/tools/rust-port/perf/zero_hitch_check.py" "$pf" --label "lab all items" || fail=1
   else echo "FAIL perf: no profile"; fail=1; fi

@@ -12,7 +12,7 @@
 
 #![no_std]
 
-use core::sync::atomic::{AtomicPtr, AtomicU32, AtomicU64};
+use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64};
 
 /// The online select's session number (`slippi_css::session`).
 pub static SELECT_SESSION: AtomicU64 = AtomicU64::new(0);
@@ -24,3 +24,8 @@ pub static SELECT_ONLINE: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
 pub static SELECT_USER: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
 /// `slippi_online::CODE_DONE`'s cell.
 pub static DIRECT_CODE: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
+
+/// Render interpolation's pose capture is on (`melee_runtime::pose_capture::ON`; set by the presenter's interpolation
+/// switch). Host state: in a game crate a rollback load put back the value of the snapshot's time, so a load could
+/// turn capture off while the presenter, the GX decode setup and the pose builder ran on with it on (rv29 H1).
+pub static POSE_CAPTURE: AtomicBool = AtomicBool::new(false);

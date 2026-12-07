@@ -2615,6 +2615,9 @@ impl NetDriver {
         let extra = step.advance as i32;
         for ff in (sr.last_local + 1).max(f)..=f + sr.delay + extra {
             let mut i = match (sr.padgen, s.frame_input.as_mut()) {
+                // the delay frames (online 1..=delay) are neutral, as Slippi Dolphin (and mu_play) send them: the peer
+                // never gets ours for them, so our own record must not hold another pad (rv29 H2)
+                _ if online(ff) <= sr.delay => melee_net::session::rb_neutral_raw(),
                 (Some(gs), _) => melee_net::session::rb_gen(gs, lp * 2, ff),
                 // a pad script by game frame (RetailPlay::np_script_in), once per local frame in order (rv26 M3)
                 (None, Some(f)) => f(ff),

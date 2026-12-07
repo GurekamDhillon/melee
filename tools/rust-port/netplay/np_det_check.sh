@@ -28,6 +28,10 @@ fail=0
 run headless --headless --no-audio || fail=1
 run windowed || fail=1
 grep -q "GX decode on its thread" "$out/windowed-host.log" || { echo "FAIL windowed: the GX decode did not run on its thread"; fail=1; }
+# the feed starts with the match (rv29 H2: installed a tick late, the script's first frame was lost)
+for f in headless-host headless-guest windowed-host windowed-guest; do
+  grep -q "pad script feeds the match by game frame from the match start" "$out/$f.log" || { echo "FAIL $f: the script feed did not start with the match"; fail=1; }
+done
 # the runs stop at --max-frames (render ticks), so each finalises as many frames as its timing allowed: compare the
 # frames both finalised
 for f in headless-guest windowed-host windowed-guest; do

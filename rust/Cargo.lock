@@ -1776,6 +1776,7 @@ dependencies = [
  "backtrace",
  "melee_core",
  "melee_fptrace",
+ "melee_hoststate",
  "melee_types",
 ]
 

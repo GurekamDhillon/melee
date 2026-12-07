@@ -6,13 +6,14 @@
 //! authored channels of a joint are sampled by running a copy of each `HSD_FObj` forward with this module's own
 //! interpreter (the same keyframe rules as fobj.c's `HSD_FObjInterpretAnim`), never the game's FObj.
 #![allow(static_mut_refs, clippy::missing_safety_doc)]
-use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use core::sync::atomic::Ordering::Relaxed;
 use melee_core::pose::*;
 use melee_types::*;
 use std::collections::HashMap;
 
-/// Capture on (set by the windowed presenter while interpolation is on).
-pub static ON: AtomicBool = AtomicBool::new(false);
+/// Capture on (set by the windowed presenter while interpolation is on). Host state (`melee_hoststate`): a rollback load
+/// must not put back an older value (rv29 H1).
+pub use melee_hoststate::POSE_CAPTURE as ON;
 /// Emits the GX stream's pose tag for matrix slot `slot` (0..9): 1-based slot record index.
 pub static mut TAG: Option<fn(u32, u32)> = None;
 /// Emits the GX stream's camera tag (1-based camera index).

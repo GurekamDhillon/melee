@@ -213,7 +213,9 @@ static CHUNK: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize:
 /// Mid-frame chunks are off while render interpolation's pose capture runs: in a rollback run with both on, the decode
 /// thread lost its place in the FIFO within the first frames of the match (a vertex-count overrun, then an indexed draw
 /// past its array) where whole-frame jobs (and chunks with interpolation off, and chunks outside rollback) decode
-/// cleanly. Cause not found (rv26 gate step `interp_rollback_check.sh`); whole-frame jobs keep it correct.
+/// cleanly. Cause not found (rv26 gate step `interp_rollback_check.sh`); whole-frame jobs keep it correct. Not the
+/// rewound capture flag either: with pose_capture::ON host state (rv29 H1) and chunks on, the synctest with async GX
+/// still lost its place (a netplay pair passed).
 pub fn apply_chunk() { let _sys = SysScope::enter();
     let on = !melee_runtime::pose_capture::on();
     shim().gx.chunk = if on { CHUNK.load(core::sync::atomic::Ordering::Relaxed) } else { 0 };

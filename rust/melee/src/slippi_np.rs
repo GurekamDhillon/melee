@@ -584,7 +584,19 @@ fn establish_inner(args: &[String], t0: Instant, max_s: u64) -> Result<Linked, L
     let rng_offset = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(1) ^ 0x9E37_79B9) % 0xFFFF;
     // test hook (MELEE_SLIPPI_TEST_RNG_OFFSET=<hex>): a fixed offset, so a scripted loopback pair can play the same match
     // twice (the offset seeds the match's random numbers; Slippi picks it at random)
-    let rng_offset = std::env::var("MELEE_SLIPPI_TEST_RNG_OFFSET").ok().and_then(|v| u32::from_str_radix(v.trim().trim_start_matches("0x"), 16).ok()).map_or(rng_offset, |v| v % 0xFFFF);
+    // (loopback only, as the sibling test hooks: never with --mm-real / --mm-lan or a peer off this machine, rv29 M5)
+    let test_ok = !args.iter().any(|a| a == "--mm-real" || a == "--mm-lan") && ((peer.ip6 == 0 && peer.ip >> 24 == 127) || peer.ip6 == 1);
+    let rng_offset = match std::env::var("MELEE_SLIPPI_TEST_RNG_OFFSET").ok().and_then(|v| u32::from_str_radix(v.trim().trim_start_matches("0x"), 16).ok()) {
+        Some(v) if test_ok => {
+            eprintln!("slippi: test rng offset {:#06x} (MELEE_SLIPPI_TEST_RNG_OFFSET)", v % 0xFFFF);
+            v % 0xFFFF
+        }
+        Some(_) => {
+            eprintln!("slippi: MELEE_SLIPPI_TEST_RNG_OFFSET ignored (loopback test peers only)");
+            rng_offset
+        }
+        None => rng_offset,
+    };
     // ours: --char (external id; default Falcon on port 1, Fox on port 2), --color, --stage (external id; FD)
     let mine = Selections {
         character_id: num("--char", if local_port == 0 { 0x00 } else { 0x02 }) as u8,

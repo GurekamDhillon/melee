@@ -286,6 +286,8 @@ pub struct RetailPlay {
     np_script: Option<std::rc::Rc<std::cell::RefCell<melee_platform::script::PadScript>>>,
     /// The tick's local pad was taken by the settings overlay / a link confirmation / the UI (np_script_in).
     np_ui_took: std::rc::Rc<std::cell::Cell<bool>>,
+    /// The pad script as it stood before this tick's poll, for a match that begins in this tick (np_script_begin).
+    np_script_seed: Option<melee_platform::script::PadScript>,
     /// The pad script's position before this tick's poll (np_script_in).
     script_pos0: Option<(usize, i32, i32)>,
     /// The ticket check of the frames the present fetched (`fetch_pending`).
@@ -419,7 +421,7 @@ impl RetailPlay {
             crate::settings_overlay::prefetch_devices(); // off the match's first tick (the overlay is built there)
         }
         RetailPlay {
-            iso, mods_dir, presets, e: None, frame: None, packed: None, pending: None, np_script: None, np_ui_took: Default::default(), script_pos0: None, tickets: Default::default(), presenter: None, frame_aspect: 4.0 / 3.0, headless, tick_no: 0, handed_tick: 0, pcheck: PresentCheck::default(), wait: WaitScreen::default(), links: Default::default(), wait_shot: 0, age: 0, menu_at: None, cur: (0xFF, 0xFF), scene_no: 0,
+            iso, mods_dir, presets, e: None, frame: None, packed: None, pending: None, np_script: None, np_ui_took: Default::default(), np_script_seed: None, script_pos0: None, tickets: Default::default(), presenter: None, frame_aspect: 4.0 / 3.0, headless, tick_no: 0, handed_tick: 0, pcheck: PresentCheck::default(), wait: WaitScreen::default(), links: Default::default(), wait_shot: 0, age: 0, menu_at: None, cur: (0xFF, 0xFF), scene_no: 0,
             matches: 0, quit_after, max_frames, shot_dir,
             shot_ages: if shot_ages.is_empty() { vec![90] } else { shot_ages },
             shot_pending: None, scene_tick: false, sss_hover_logged: -1, quit: false, failed: None, interp: false, skip_intro: false, audio_on: false, audio: None,
@@ -875,6 +877,10 @@ impl RetailPlay {
                 }
                 if matches!(nd.phase, NetPhase::PreMatch) && !nd.lab {
                     nd.begin_match(self.e.take().unwrap());
+                    // the script feed from this tick on: its first frame is the match's first (rv29 H2)
+                    if self.np_script_wanted() {
+                        self.np_script_begin(true);
+                    }
                     return self.step(four);
                 }
             } else if let Some(ps) = self.sync.as_mut() {
@@ -1117,7 +1123,13 @@ impl RetailPlay {
         // MELEE_BOOT_TIMES' slow-tick line counts the tick's page faults (one system call a tick, only then)
         static BOOT_TIMES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         let flt0 = if *BOOT_TIMES.get_or_init(|| std::env::var_os("MELEE_BOOT_TIMES").is_some()) { melee_engine::archive::page_faults() as u64 } else { 0 };
-        let ui_took = four[0].button != live_pads[0].button || four[0].stickX != live_pads[0].stickX || four[0].stickY != live_pads[0].stickY;
+        // the pad the game gets is not the polled one: an input owner (settings overlay, link confirmation, UI) took or
+        // changed port 0 this tick; every field, as their masking zeroes C-stick, triggers and analog A/B too (rv29 M4)
+        let ui_took = {
+            let (a, b) = (&four[0], &live_pads[0]);
+            (a.button, a.stickX, a.stickY, a.substickX, a.substickY, a.triggerLeft, a.triggerRight, a.analogA, a.analogB, a.err)
+                != (b.button, b.stickX, b.stickY, b.substickX, b.substickY, b.triggerLeft, b.triggerRight, b.analogA, b.analogB, b.err)
+        };
         self.np_script_in(pads, ui_took);
         let entered = if lab_hold { false } else { let _zh = melee_core::frameprof::SlowSpan::new(melee_core::frameprof::Kind::Note, 2000, "tick: step"); self.step(four) };
         self.np_script_out(pads);
@@ -1862,23 +1874,38 @@ impl RetailPlay {
     /// a catch-up, moved every later input). The script continues from where the match left it.
     /// MELEE_NP_SCRIPT_BY_TICK=1 keeps the per-tick latch.
     fn np_script_in(&mut self, pads: &PadSystem, ui_took: bool) {
-        // native netplay and Slippi wire take input by frame (live_sample, tick_slippi); the MU Direct path submits
-        // its own, so its script stays on the poll (rv26 M3)
-        let in_match = self.net.as_ref().is_some_and(|n| matches!(n.phase, crate::play_net::NetPhase::InMatch(_)) && n.mu.is_none());
-        if !in_match || std::env::var("MELEE_NP_SCRIPT_BY_TICK").is_ok_and(|v| v == "1") {
-            if self.np_script.take().is_some() {
-                if let Some(nd) = self.net.as_ref() {
-                    nd.sess.borrow_mut().frame_input = None;
+        self.np_ui_took.set(ui_took);
+        // the script as it was before this tick's poll: a match that begins inside this tick's step takes it from there
+        // (np_script_begin, rv29 H2), a running one from the tick it is first seen in match
+        self.np_script_seed = match (self.np_script.is_some(), pads.script.as_ref()) {
+            (false, Some(sc)) if self.net.is_some() => {
+                let mut sc = sc.clone();
+                if let Some(p) = self.script_pos0 {
+                    sc.set_pos(p);
                 }
+                Some(sc)
             }
+            _ => None,
+        };
+        if self.np_script_wanted() {
+            self.np_script_begin(false);
+        } else {
+            self.np_script_end();
+        }
+    }
+    /// A netplay match that takes its script by frame runs: native netplay and Slippi wire (live_sample, tick_slippi);
+    /// the MU Direct path submits its own pads, so its script stays on the poll (rv26 M3). MELEE_NP_SCRIPT_BY_TICK=1:
+    /// never.
+    fn np_script_wanted(&self) -> bool {
+        self.net.as_ref().is_some_and(|n| matches!(n.phase, crate::play_net::NetPhase::InMatch(_)) && n.mu.is_none())
+            && !std::env::var("MELEE_NP_SCRIPT_BY_TICK").is_ok_and(|v| v == "1")
+    }
+    /// Install the match's script feed (once per match) from the script as it stood before this tick's poll.
+    fn np_script_begin(&mut self, at_start: bool) {
+        if self.np_script.is_some() {
             return;
         }
-        self.np_ui_took.set(ui_took);
-        let (Some(sc), None) = (pads.script.as_ref(), self.np_script.as_ref()) else { return };
-        let mut sc = sc.clone();
-        if let Some(p) = self.script_pos0 {
-            sc.set_pos(p); // from before this tick's poll: no script frame is lost at the start (rv26 M5)
-        }
+        let Some(sc) = self.np_script_seed.take() else { return };
         let shared = std::rc::Rc::new(std::cell::RefCell::new(sc));
         let f = shared.clone();
         let took = self.np_ui_took.clone();
@@ -1898,12 +1925,31 @@ impl RetailPlay {
                 }
                 melee_net::session::RbSession::<crate::play_net::ModesGame>::input_of_pad(p.button, p.stickX, p.stickY, p.substickX, p.substickY, p.triggerLeft, p.triggerRight, p.analogA, p.analogB, p.err)
             }));
-            log("netplay: the pad script feeds the match by game frame (MELEE_NP_SCRIPT_BY_TICK=1: by render tick)");
+            log(&format!(
+                "netplay: the pad script feeds the match by game frame from {} (MELEE_NP_SCRIPT_BY_TICK=1: by render tick)",
+                if at_start { "the match start" } else { "mid-match" }
+            ));
         }
         self.np_script = Some(shared);
     }
-    /// The main pad script follows the match's (see [`Self::np_script_in`]).
+    /// The match's script feed ends (the match ended, a script swap): the session no longer asks for it.
+    fn np_script_end(&mut self) {
+        if self.np_script.take().is_some() {
+            if let Some(nd) = self.net.as_ref() {
+                nd.sess.borrow_mut().frame_input = None;
+            }
+        }
+    }
+    /// The main pad script follows the match's (see [`Self::np_script_in`]); when the match ended in this tick the feed
+    /// ends here, not a tick later (rv29 M3: it rewound the main script once more).
     fn np_script_out(&mut self, pads: &mut PadSystem) {
+        if !self.np_script_wanted() {
+            if let (Some(m), Some(sc)) = (self.np_script.as_ref(), pads.script.as_mut()) {
+                sc.set_pos(m.borrow().pos()); // the menus go on from where the match left the script
+            }
+            self.np_script_end();
+            return;
+        }
         if let (Some(m), Some(sc)) = (self.np_script.as_ref(), pads.script.as_mut()) {
             sc.set_pos(m.borrow().pos());
         }
@@ -2100,6 +2146,8 @@ impl RetailPlay {
 impl Game for RetailPlay {
     fn tick(&mut self, pads: &mut PadSystem) {
         if let Some(swap) = PAD_SWAP.with(|g| g.take()) {
+            // a new script: a running match's feed of the old one ends (it would set the new one's position, rv29 M3)
+            self.np_script_end();
             pads.script = swap.and_then(|p| {
                 std::env::set_var("MELEE_PAD_SCRIPT", &p);
                 melee_platform::script::PadScript::from_env()

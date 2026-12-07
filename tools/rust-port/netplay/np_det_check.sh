@@ -22,7 +22,18 @@ run() {
     --netplay join "127.0.0.1:$port" --np-bind 127.0.0.1 --match falco --np-hash-out "$out/$name-guest.csv" >"$out/$name-guest.log" 2>&1
   local rg=$?
   wait $h; local rh=$?
-  [ $rh -eq 0 ] && [ $rg -eq 0 ] || { echo "FAIL $name: exit host $rh guest $rg"; return 1; }
+  # Each side stops at its own --max-frames, mid-match, and its Net sends QUIT as it closes. The pair runs within a
+  # tick of each other, so the side that is one tick short can take that QUIT first and end with "peer quit", exit 1
+  # (Dec 7, Windows desktop: about half the windowed runs, swapchain or offscreen alike). That is the run's end, not a
+  # failure: accept it when it is that side's only failure and the peer did stop at its own cap. The hash comparison
+  # below still needs > 1000 shared frames with equal hashes.
+  capped() { # RC THIS_LOG PEER_LOG
+    [ "$1" -eq 0 ] && return 0
+    [ "$1" -eq 1 ] && [ "$(grep -c '^play: failed: ' "$2")" -eq 1 ] && grep -q '^play: failed: connection lost: peer quit' "$2" \
+      && grep -q '^play: max frames reached' "$3" && echo "note $name: $(basename "$2" .log) ended on the peer's QUIT at the peer's --max-frames cap (accepted)"
+  }
+  capped $rh "$out/$name-host.log" "$out/$name-guest.log" && capped $rg "$out/$name-guest.log" "$out/$name-host.log" \
+    || { echo "FAIL $name: exit host $rh guest $rg"; return 1; }
 }
 fail=0
 run headless --headless --no-audio || fail=1

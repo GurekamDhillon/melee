@@ -401,12 +401,63 @@ static HANDLE: OnceLock<Handle> = OnceLock::new();
 pub fn start() {
     HANDLE.get_or_init(|| {
         let (tx, rx) = channel();
+        // TEST ONLY (never in a real-net build): MELEE_LADDER_TEST_VIEW pins the view, no thread and no network
+        #[cfg(not(feature = "real-net"))]
+        if let Some(v) = std::env::var("MELEE_LADDER_TEST_VIEW").ok().and_then(|s| test_view(&s, auth::now_unix())) {
+            drop(rx);
+            return Handle { tx: Mutex::new(tx), view: Arc::new(Mutex::new(v)), cancel: Arc::new(AtomicBool::new(false)) };
+        }
         let view = Arc::new(Mutex::new(View::default()));
         let cancel = Arc::new(AtomicBool::new(false));
         let (v, c) = (view.clone(), cancel.clone());
         let _ = std::thread::Builder::new().name("ladder".into()).spawn(move || Worker::new(v, c).run(rx));
         Handle { tx: Mutex::new(tx), view, cancel }
     });
+}
+
+/// TEST ONLY: parse `MELEE_LADDER_TEST_VIEW`, `;`-separated `key=value` items, for screenshots of the ladder menus:
+/// `acct=signed_out|signing_in|not_set_up|in:<name>:<code>`, `queue=idle|searching:<secs>|matched:<opp>:<code>:<wins>-<losses>[:ruleset]|cooldown:<secs>`,
+/// `err=<label>`, `connect=1` (offer the matched set's Slippi Direct connect once, as the worker would).
+#[cfg(not(feature = "real-net"))]
+fn test_view(spec: &str, now: i64) -> Option<View> {
+    let mut v = View::default();
+    let mut want_connect = false;
+    for item in spec.split(';').filter(|i| !i.is_empty()) {
+        let (k, val) = item.split_once('=')?;
+        let p: Vec<&str> = val.split(':').collect();
+        match k {
+            "acct" => {
+                v.acct = match p[0] {
+                    "signed_out" => Acct::SignedOut,
+                    "signing_in" => Acct::SigningIn,
+                    "not_set_up" => Acct::NotSetUp,
+                    "in" => Acct::SignedIn { name: ladder_api::clean(p.get(1)?, 24), code: p.get(2).map(|c| c.to_string()) },
+                    _ => return None,
+                }
+            }
+            "queue" => {
+                v.queue = match p[0] {
+                    "idle" => Queue::Idle,
+                    "searching" => Queue::Queued { joined_at: now - p.get(1)?.parse::<i64>().ok()? },
+                    "cooldown" => Queue::Cooldown { until: now + p.get(1)?.parse::<i64>().ok()? },
+                    "matched" => {
+                        let (a, b) = p.get(3)?.split_once('-')?;
+                        let ruleset = if p.get(4) == Some(&"ruleset") { Ruleset { best_of: 3, stocks: 3, timer_secs: 480, legal_stages: vec![31] } } else { Ruleset { best_of: 3, stocks: 4, timer_secs: 480, legal_stages: vec![2, 3, 8, 28, 31, 32] } };
+                        Queue::Matched(Matched { set_id: 1, opponent: ladder_api::clean(p.get(1)?, 24), opponent_code: p.get(2).filter(|c| code_ok(c))?.to_string(), best_of: 3, wins: [a.parse().ok()?, b.parse().ok()?], ruleset: Some(ruleset) })
+                    }
+                    _ => return None,
+                }
+            }
+            "err" => v.error = Some(["Members only", "No code", "In set", "Cooldown", "Code in use", "Ruleset", "Offline", "Error"].into_iter().find(|l| *l == val)?),
+            "connect" => want_connect = val == "1",
+            _ => return None,
+        }
+    }
+    if let (true, Queue::Matched(m)) = (want_connect, &v.queue) {
+        let stages = m.ruleset.as_ref().map(|r| r.legal_stages.clone()).unwrap_or_default();
+        v.connect = Some(Connect { set_id: m.set_id, code: m.opponent_code.clone(), stages });
+    }
+    Some(v)
 }
 
 /// Send a command (never blocks the caller beyond the channel's lock).
@@ -1062,6 +1113,19 @@ mod tests {
         assert!(!upload_due(false, false));
         assert!(match_ended(true, false));
         assert!(!match_ended(false, true) && !match_ended(false, false) && !match_ended(true, true));
+    }
+
+    #[cfg(not(feature = "real-net"))]
+    #[test]
+    fn test_view_spec() {
+        let v = test_view("acct=in:Maple:MAPL#1;queue=matched:Zest:ZEST#2:1-0;err=Ruleset;connect=1", 1000).unwrap();
+        assert_eq!(v.acct, Acct::SignedIn { name: "Maple".into(), code: Some("MAPL#1".into()) });
+        assert_eq!(v.error, Some("Ruleset"));
+        assert_eq!(v.connect.as_ref().unwrap().code, "ZEST#2");
+        assert_eq!(v.connect.unwrap().stages.len(), 6);
+        let v = test_view("acct=in:Maple;queue=searching:42", 1000).unwrap();
+        assert_eq!(status_text(&v, 1000), "Searching 0:42");
+        assert!(test_view("queue=bogus", 0).is_none() && test_view("err=Nope", 0).is_none());
     }
 
     #[test]

@@ -237,6 +237,20 @@ pub struct Ladder {
     pub req: u8,
     /// A pairing was found: the panel plays the found sound once (in its own frame).
     pub sound: bool,
+    /// A ladder set is on (its games, the wait between them): B does not leave the select (Melee's error sound), and
+    /// holding Z asks "Forfeit set?" instead of dropping the link (ladder-flow-proposal, owner Dec 6).
+    pub mid_set: bool,
+    /// The "Forfeit set?" question is up: A forfeits ([`LREQ_FORFEIT`]), B goes back.
+    pub confirm: bool,
+    /// A ladder set (not a bracket set): every game on a random legal stage, no stage select (owner Dec 6).
+    pub random_stage: bool,
+    /// [`LP_REJOIN`]: why the set waits (`Opponent left`, `Connection lost`, ...). [`LP_OVER`]: the result line
+    /// (`Won 2-0`).
+    pub line1: Text<32>,
+    /// [`LP_OVER`]: the site's word (`Counted`, `Pending`, `Under review`).
+    pub line2: Text<32>,
+    /// [`LP_OVER`]: a problem of the set (`Set forfeited`, `Result saved, sending later`).
+    pub line3: Text<32>,
 }
 /// No ladder panel state (idle: Start queues).
 pub const LP_IDLE: u8 = 0;
@@ -252,6 +266,18 @@ pub const LP_SET: u8 = 4;
 pub const LREQ_JOIN: u8 = 1;
 /// Z while searching or waiting: leave the queue.
 pub const LREQ_LEAVE: u8 = 2;
+/// The set's games are over or it waits for a dropped player: the between-games wait ("Reconnecting to").
+pub const LP_REJOIN: u8 = 5;
+/// The set is over: the result and the site's word (A or a few seconds: back to the online menu).
+pub const LP_OVER: u8 = 6;
+/// "Forfeit set?" answered A: the player leaves the set.
+pub const LREQ_FORFEIT: u8 = 3;
+/// A (or Start) on the set-over panel: back to the online menu at once.
+pub const LREQ_DONE: u8 = 4;
+/// B on the ladder's select before a set: the queue is left with the select (owner Dec 6: B leaves like Slippi).
+pub const LREQ_BACK: u8 = 5;
+/// Frames Z is held mid-set before "Forfeit set?" shows (2 s, the proposal's hold).
+pub const FORFEIT_HOLD: u16 = 120;
 
 pub static LADDER: HostCell<Ladder> = HostCell::new(&melee_hoststate::SELECT_LADDER, Ladder::default);
 pub fn ladder() -> Ladder {
@@ -569,6 +595,10 @@ unsafe extern "C" fn css_decide(state: *mut GameModeState) {
     }
     if exit == Exit::Cancel {
         eprintln!("online css: cancelled, back to the online menu");
+        if with(|o| o.mode) == so::MODE_RANKED {
+            // B on the ladder's select: the queue goes with it (owner Dec 6: B leaves like Slippi's)
+            LADDER.with(|l| l.req = LREQ_BACK);
+        }
         super::gm_1A3F::gm_ChangeGameModeAfterCurrentScene(GM_MENU as i32);
         return;
     }
@@ -620,6 +650,7 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
         (o.conn, o.local_ready, o.remote_ready, o.mode)
     });
     text_think();
+    let lad = ladder();
     if trigger & START != 0 && !local {
         eprintln!("online css: Start (connection {conn}, fighter chosen {ready}, fighter {ck})");
     }
@@ -629,6 +660,34 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
         ranked_inputs(trigger, conn, ready && ck >= 0);
         return trigger & !START;
     }
+    // a ladder set's games: hold Z asks "Forfeit set?" (A forfeits, B goes back); Z never drops the link by itself
+    let (trigger, held) = if lad.on && lad.mid_set {
+        let (confirm, z, req, sfx) = with(|o| {
+            let r = forfeit_step(lad.confirm, o.z_hold, trigger, held);
+            o.z_hold = r.1;
+            r
+        });
+        if confirm != lad.confirm || req.is_some() {
+            LADDER.with(|l| {
+                l.confirm = confirm;
+                if let Some(r) = req {
+                    l.req = r;
+                }
+            });
+            eprintln!("online css: ladder set: {}", if req.is_some() { "forfeit confirmed" } else if confirm { "hold Z: Forfeit set?" } else { "forfeit declined" });
+        }
+        let _ = z;
+        if let Some(id) = sfx {
+            super::mnmain::ext::lbAudioAx_80024030(id);
+        }
+        if confirm || req.is_some() {
+            // the question is up (or just answered): nothing locks in or leaves this frame
+            return trigger & !START;
+        }
+        (trigger & !Z, held & !Z)
+    } else {
+        (trigger, held)
+    };
     if conn == CONN_IDLE {
         // Hero's MU_SLP_MM_IDLE case: Start with a fighter chosen searches again (the host restarts the session)
         if trigger & START != 0 && ready && ck >= 0 {
@@ -699,7 +758,7 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
     }
     let direct = mode == so::MODE_DIRECT;
     // a session's first game: the player in slot 0 picks the stage, as the loser of a game picks the next one
-    let (winner, chose) = with(|o| {
+    let (winner, mut chose) = with(|o| {
         if direct && o.winner == WINNER_NULL {
             o.winner = if o.local_index == 0 { WINNER_LOST } else { WINNER_WON };
             o.chose_stage = None;
@@ -717,6 +776,15 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
         advance = true; // back from the stage select: the pick locks in
     }
     if advance && !local && ready && ck >= 0 {
+        if direct && winner == WINNER_LOST && chose.is_none() && lad.on && lad.random_stage {
+            // the ladder: every game on a random legal stage, no stage select (owner Dec 6); only this side (the one
+            // Direct lets pick) sends a stage, so both play the same one
+            let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.subsec_nanos());
+            let st = random_legal_stage(seed);
+            with(|o| o.chose_stage = Some(st));
+            chose = Some(st);
+            eprintln!("online css: ladder: random legal stage {st}");
+        }
         if direct && winner == WINNER_LOST && chose.is_none() {
             with(|o| o.to_sss = true);
             return trigger | START; // the vanilla path leaves the screen; css_decide goes on to the stage select
@@ -732,10 +800,76 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
     trigger & !START
 }
 
+/// One frame of the mid-set Z hold and the "Forfeit set?" question (pure, tested): `(confirm, z_hold, request, sound)`.
+/// Z held [`FORFEIT_HOLD`] frames asks (sound 1); on the question A forfeits ([`LREQ_FORFEIT`]) and B goes back
+/// (sound 0).
+pub fn forfeit_step(confirm: bool, z_hold: u16, trigger: u32, held: u32) -> (bool, u16, Option<u8>, Option<i32>) {
+    const A: u32 = HSD_PAD_A as u32;
+    const B: u32 = HSD_PAD_B as u32;
+    const Z: u32 = HSD_PAD_Z as u32;
+    if confirm {
+        if trigger & A != 0 {
+            return (false, 0, Some(LREQ_FORFEIT), None);
+        }
+        if trigger & B != 0 {
+            return (false, 0, None, Some(0));
+        }
+        return (true, 0, None, None);
+    }
+    if held & Z == 0 {
+        return (false, 0, None, None);
+    }
+    let n = z_hold.saturating_add(1);
+    if n >= FORFEIT_HOLD {
+        return (true, 0, None, Some(1));
+    }
+    (false, n, None, None)
+}
+
+/// A random stage of the set's legal ones (the online set narrowed to the site's list): Random's own pool.
+pub fn random_legal_stage(seed: u32) -> u16 {
+    let legal: std::vec::Vec<u16> = ONLINE_STAGES.iter().copied().filter(|&s| stage_allowed(s)).collect();
+    if legal.is_empty() {
+        return ONLINE_STAGES[seed as usize % ONLINE_STAGES.len()];
+    }
+    legal[seed as usize % legal.len()]
+}
+
+/// B held mid-set does not leave the select (mncharsel's held-B exit asks; the proposal: B does nothing, Melee's error
+/// sound).
+pub fn block_back() -> bool {
+    active() && ladder().on && ladder().mid_set
+}
+
+/// The held-B exit refused mid-set (`timer`: the cursor's B-hold count, restarted so the sound repeats only while held).
+pub fn refused_back(timer: &mut u16) {
+    *timer = 0;
+    unsafe { super::mnmain::ext::lbAudioAx_80024030(3) };
+    eprintln!("online css: ladder set: B does not leave the set (hold Z to leave)");
+}
+
 /// The ladder select's Start and Z (pure but for the shared state; tested).
 pub fn ranked_inputs(trigger: u32, conn: u8, chosen: bool) {
     const START: u32 = HSD_PAD_START as u32;
     const Z: u32 = HSD_PAD_Z as u32;
+    const A: u32 = HSD_PAD_A as u32;
+    if ladder().phase == LP_OVER {
+        // the set-over panel: A or Start back to the online menu at once
+        if trigger & (A | START) != 0 {
+            LADDER.with(|l| l.req = LREQ_DONE);
+            eprintln!("online css: ladder: set over, A");
+        }
+        return;
+    }
+    if conn == CONN_ERROR && trigger & Z != 0 {
+        // Slippi's error panel: Z clears it, the idle select (Start queues again)
+        with(|o| {
+            o.conn = CONN_IDLE;
+            o.error.clear();
+        });
+        eprintln!("online css: ladder: Z, error cleared");
+        return;
+    }
     if conn == CONN_IDLE && trigger & START != 0 && chosen {
         LADDER.with(|l| l.req = LREQ_JOIN);
         eprintln!("online css: ladder: Start, queueing");
@@ -778,7 +912,7 @@ pub fn connected_gate((accepted, disconnect): (bool, bool), both_ready: bool) ->
 
 /// No unselect or costume change once locked in (Hero `mu_slippi_css_block_unselect`).
 pub fn block_unselect() -> bool {
-    active() && with(|o| o.lock.is_some())
+    active() && (with(|o| o.lock.is_some()) || ladder().confirm || ladder().phase == LP_OVER)
 }
 
 /// An unselect (A on the coin, B) or colour change refused while locked in.
@@ -800,8 +934,8 @@ const L_PLAYING: usize = 6;
 const L_OPP: usize = 7;
 const L_USER: usize = 8; // "User", the name, "Connect Code", the code (Hero FN_InitUserDisplay)
 const L_SPIN: usize = 12; // L_SPIN..L_SPIN + 3: the status lines' spinners, SPIN_WAIT / SPIN_DONE / empty (Hero ST_SPIN1..3)
-/// The score's place: after the header ("Ranked Mode" at 70).
-const LADDER_SCORE_X: f32 = 205.0;
+/// The score's place: after the header ("Ladder" at 70).
+const LADDER_SCORE_X: f32 = 150.0;
 const L_SCORE: usize = 15; // a ladder set's score (Slippi's ranked sets show it by the header)
 const SPIN_WAIT: &str = "wait";
 const SPIN_DONE: &str = "done";
@@ -939,7 +1073,67 @@ pub fn panel_lines(o: &Online, user: &(String, String), lad: &Ladder) -> [String
         _ => printable(&lad.name, 16),
     };
     if o.conn != CONN_ERROR {
-        l[L_HEADER] = if lad.event.is_empty() { "Ranked Mode".into() } else { printable(&lad.event, 24) };
+        // the select's header stays the ladder's (or the event's) through the whole set: the Direct link under it is
+        // never named (owner Dec 6: one select for the set)
+        l[L_HEADER] = if lad.event.is_empty() { "Ladder".into() } else { printable(&lad.event, 24) };
+    }
+    // the user box: the name only (the connect code is Direct's, which the ladder dials by itself)
+    l[L_USER + 2].clear();
+    l[L_USER + 3].clear();
+    if lad.phase == LP_OVER {
+        // the set is over: the result, the site's word, a problem of the set; the opponent where Slippi names them
+        for i in 0..4 {
+            l[L_STATUS + i].clear();
+        }
+        for s in l[L_SPIN..L_SPIN + 3].iter_mut() {
+            s.clear();
+        }
+        l[L_STATUS] = printable(&lad.line1, 30);
+        l[L_STATUS + 1] = printable(&lad.line2, 30);
+        l[L_STATUS + 2] = printable(&lad.line3, 30);
+        l[L_PROMPT].clear();
+        l[L_PLAYING].clear();
+        l[L_OPP] = who;
+        l[L_SCORE].clear();
+        return l;
+    }
+    if !ranked {
+        // the set's Direct link, named as the ladder's: "Connecting to" the opponent, never "Searching for" a code
+        let name = if lad.name.is_empty() { code_text(&lad.code, 10) } else { printable(&lad.name, 16) };
+        for i in 1..4 {
+            if l[L_STATUS + i - 1].starts_with("Searching for ") {
+                l[L_STATUS + i - 1] = format!("Connecting to {name}");
+            }
+        }
+        if lad.random_stage {
+            for i in 0..3 {
+                if l[L_STATUS + i] == "Press START to select stage" {
+                    l[L_STATUS + i] = "Press START to lock in".into();
+                }
+            }
+        }
+        if lad.phase == LP_REJOIN && o.conn != CONN_ERROR && o.conn != CONN_SUCCESS {
+            // between games, a player dropped: the reason, and the re-dial with the time left
+            l[L_STATUS] = printable(&lad.line1, 30);
+            l[L_SPIN].clear();
+            l[L_STATUS + 1] = format!("Reconnecting to {name} {}", mmss(lad.secs));
+            l[L_SPIN + 1] = SPIN_WAIT.into();
+            l[L_STATUS + 2].clear();
+            l[L_SPIN + 2].clear();
+            l[L_PLAYING].clear();
+            l[L_OPP].clear();
+        }
+        if lad.mid_set && o.conn != CONN_ERROR {
+            l[L_PROMPT] = "Hold Z to leave set".into();
+        }
+        if lad.confirm {
+            for i in 0..3 {
+                l[L_STATUS + i].clear();
+                l[L_SPIN + i].clear();
+            }
+            l[L_STATUS] = "Forfeit set?".into();
+            l[L_PROMPT] = "A Forfeit  B Back".into();
+        }
     }
     if ranked {
         match lad.phase {
@@ -1365,7 +1559,7 @@ mod tests {
         let mut lad = Ladder { on: true, phase: LP_SEARCHING, secs: 42, ..Default::default() };
         let mut o = Online { mode: so::MODE_RANKED, conn: CONN_MATCHMAKING, chosen: true, ..Default::default() };
         let l = panel_lines(&o, &none, &lad);
-        assert_eq!(l[L_HEADER], "Ranked Mode");
+        assert_eq!(l[L_HEADER], "Ladder");
         assert_eq!((l[L_STATUS + 1].as_str(), l[L_SPIN + 1].as_str()), ("Searching for opponent 0:42", SPIN_WAIT));
         assert_eq!(l[L_PROMPT], "Press Z to cancel");
         assert_eq!((l[L_PLAYING].as_str(), l[L_SCORE].as_str()), ("", ""));
@@ -1385,7 +1579,7 @@ mod tests {
         lad.wins = [1, 0];
         let d = Online { mode: so::MODE_DIRECT, conn: CONN_SUCCESS, opp_code: "ZEST#2".into(), chosen: true, ..Default::default() };
         let l = panel_lines(&d, &none, &lad);
-        assert_eq!((l[L_HEADER].as_str(), l[L_PLAYING].as_str(), l[L_OPP].as_str(), l[L_SCORE].as_str()), ("Ranked Mode", "Playing:", "Zest ZEST\u{FF03}2", "1-0"));
+        assert_eq!((l[L_HEADER].as_str(), l[L_PLAYING].as_str(), l[L_OPP].as_str(), l[L_SCORE].as_str()), ("Ladder", "Playing:", "Zest ZEST\u{FF03}2", "1-0"));
         lad.event = "Weekly 12".into();
         assert_eq!(panel_lines(&d, &none, &lad)[L_HEADER], "Weekly 12");
         // the pairing dropped at its deadline: searching again, with the note
@@ -1405,7 +1599,82 @@ mod tests {
         ranked_inputs(HSD_PAD_Z as u32, CONN_MATCHMAKING, true);
         assert_eq!((ladder().req, with(|o| o.conn)), (LREQ_LEAVE, CONN_IDLE));
         assert!(!with(|o| o.search_again), "never a Slippi search");
+        // Slippi's error panel on the ladder's select: Z clears it to the idle select
+        with(|o| {
+            o.conn = CONN_ERROR;
+            o.error = "Cooldown 12:00".into();
+        });
+        ranked_inputs(HSD_PAD_Z as u32, CONN_ERROR, true);
+        assert_eq!(with(|o| (o.conn, o.error.is_empty())), (CONN_IDLE, true));
+        // the set-over panel: A goes back to the online menu
+        LADDER.with(|l| *l = Ladder { on: true, phase: LP_OVER, ..Default::default() });
+        ranked_inputs(HSD_PAD_A as u32, CONN_IDLE, true);
+        assert_eq!(ladder().req, LREQ_DONE);
         LADDER.with(|l| *l = Ladder::default());
+    }
+
+    /// One select for the set (owner Dec 6): the Direct link under the ladder's select is never named; the set's
+    /// stage is random (no stage select); between games a drop shows the wait; the set-over panel; Forfeit set?.
+    #[test]
+    fn ladder_set_panels() {
+        let none = (String::new(), String::new());
+        let me = ("Maple".to_string(), "MAPL#1".to_string());
+        let mut lad = Ladder { on: true, phase: LP_SET, name: "Zest".into(), code: "ZEST#2".into(), mid_set: true, random_stage: true, ..Default::default() };
+        // the connect: "Connecting to" the name, not "Searching for" the code; no connect code in the user box
+        let d = Online { mode: so::MODE_DIRECT, conn: CONN_MATCHMAKING, search_code: "ZEST#2".into(), chosen: true, ..Default::default() };
+        let l = panel_lines(&d, &me, &lad);
+        assert_eq!((l[L_HEADER].as_str(), l[L_STATUS + 1].as_str()), ("Ladder", "Connecting to Zest"));
+        assert_eq!((l[L_USER + 1].as_str(), l[L_USER + 2].as_str(), l[L_USER + 3].as_str()), ("Maple", "", ""));
+        assert_eq!(l[L_PROMPT], "Hold Z to leave set");
+        // the stage pick is random: the loser locks in like the winner
+        let c = Online { mode: so::MODE_DIRECT, conn: CONN_SUCCESS, chosen: true, winner: WINNER_LOST, ..Default::default() };
+        assert_eq!(panel_lines(&c, &none, &lad)[L_STATUS + 1], "Press START to lock in");
+        // a bracket set keeps the loser's stage select
+        let b = Ladder { random_stage: false, ..lad };
+        assert_eq!(panel_lines(&c, &none, &b)[L_STATUS + 1], "Press START to select stage");
+        // between games: the reason and the re-dial with its time
+        lad.phase = LP_REJOIN;
+        lad.line1 = "Opponent left".into();
+        lad.secs = 102;
+        let l = panel_lines(&d, &none, &lad);
+        assert_eq!((l[L_STATUS].as_str(), l[L_STATUS + 1].as_str(), l[L_PROMPT].as_str()), ("Opponent left", "Reconnecting to Zest 1:42", "Hold Z to leave set"));
+        // Forfeit set?
+        lad.confirm = true;
+        let l = panel_lines(&c, &none, &lad);
+        assert_eq!((l[L_STATUS].as_str(), l[L_STATUS + 1].as_str(), l[L_PROMPT].as_str()), ("Forfeit set?", "", "A Forfeit  B Back"));
+        // the set is over
+        let over = Ladder { on: true, phase: LP_OVER, name: "Zest".into(), code: "ZEST#2".into(), line1: "Won 2-0".into(), line2: "Counted".into(), wins: [2, 0], ..Default::default() };
+        let r = Online { mode: so::MODE_RANKED, conn: CONN_IDLE, chosen: true, ..Default::default() };
+        let l = panel_lines(&r, &none, &over);
+        assert_eq!((l[L_HEADER].as_str(), l[L_STATUS].as_str(), l[L_STATUS + 1].as_str(), l[L_STATUS + 2].as_str()), ("Ladder", "Won 2-0", "Counted", ""));
+        assert_eq!((l[L_OPP].as_str(), l[L_PROMPT].as_str(), l[L_SCORE].as_str()), ("Zest ZEST\u{FF03}2", "", ""));
+    }
+
+    #[test]
+    fn forfeit_question() {
+        let (a, b, z) = (HSD_PAD_A as u32, HSD_PAD_B as u32, HSD_PAD_Z as u32);
+        // Z held: nothing until the hold is full, then the question (sound 1)
+        assert_eq!(forfeit_step(false, 0, z, z), (false, 1, None, None));
+        assert_eq!(forfeit_step(false, FORFEIT_HOLD - 1, 0, z), (true, 0, None, Some(1)));
+        // let go: the count restarts
+        assert_eq!(forfeit_step(false, 50, 0, 0), (false, 0, None, None));
+        // the question: A forfeits, B goes back (sound 0), anything else waits
+        assert_eq!(forfeit_step(true, 0, a, a), (false, 0, Some(LREQ_FORFEIT), None));
+        assert_eq!(forfeit_step(true, 0, b, b), (false, 0, None, Some(0)));
+        assert_eq!(forfeit_step(true, 0, z, z), (true, 0, None, None));
+    }
+
+    #[test]
+    fn random_stage_is_legal() {
+        let _g = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        set_ladder_stages(&[0x1F, 0x20, 0x15]);
+        for seed in 0..50 {
+            assert!([0x1F, 0x20].contains(&random_legal_stage(seed)));
+        }
+        set_ladder_stages(&[]);
+        for seed in 0..50 {
+            assert!(ONLINE_STAGES.contains(&random_legal_stage(seed)));
+        }
     }
 
     #[test]

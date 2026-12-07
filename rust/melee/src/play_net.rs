@@ -2671,6 +2671,16 @@ impl NetDriver {
             } else {
                 "game"
             };
+            // the between-games wait's reason (ladder_ranked.rs): the opponent gone, our link, a desync
+            crate::ladder_client::note_drop(if sr.hard > 0 {
+                crate::ladder_client::DROP_DESYNC
+            } else if sr.disc.is_some() {
+                crate::ladder_client::DROP_OPPONENT
+            } else if end == "left" {
+                crate::ladder_client::DROP_OURS
+            } else {
+                0
+            });
             crate::ladder_client::game_over(end, sr.remote_port as usize);
             // the Melee Unlocked lobby's match history (a --lobby-direct game only)
             crate::lobby_status::publish_result(won, sr.local_port as i32);

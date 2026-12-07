@@ -26,3 +26,5 @@ pub static SELECT_USER: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
 pub static DIRECT_CODE: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
 /// `slippi_css::LADDER`'s cell (the ladder's panel on the online select, written by melee/src/ladder_ranked.rs).
 pub static SELECT_LADDER: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
+/// `slippi_online::GATE`'s cell (the ladder gate on the online menu, written by melee/src/ladder_ranked.rs).
+pub static LADDER_GATE: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());

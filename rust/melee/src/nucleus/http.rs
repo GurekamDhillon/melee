@@ -108,6 +108,11 @@ fn follow(url: &str, caps: &HttpCaps, progress: &mut dyn FnMut(usize, usize) -> 
     let start = std::time::Instant::now();
     let mut url = url.to_string();
     for _ in 0..=MAX_REDIRECTS {
+        // no hop starts once the budget is spent (review rv40 #4): WinHTTP's watchdog would fire at once and curl would
+        // be started with a zero time limit
+        if start.elapsed() >= caps.deadline {
+            return Resp::fail("the answer took too long");
+        }
         match imp::get_once(&url, caps, start, progress, ok) {
             Ok(r) => return r,
             Err(loc) => match resolve(&url, &loc) {
@@ -579,6 +584,15 @@ mod tests {
         assert_eq!(super::resolve("https://h.example:8/a/b?c", "/z").as_deref(), Some("https://h.example:8/z"));
         assert_eq!(super::resolve("https://h.example/a", "//evil/x"), None);
         assert_eq!(super::resolve("https://h.example/a", "rel"), None);
+    }
+
+    /// A spent budget starts no hop (review rv40 #4): the server is never contacted.
+    #[test]
+    fn no_hop_past_the_deadline() {
+        let (a, th) = answers(vec!["HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"]);
+        let r = fetch(a, &HTTP_NUCLEUS_API.deadline(Duration::ZERO));
+        assert!(r.err.contains("too long"), "{}", r.err);
+        assert_eq!(th.join().unwrap(), 0, "no request once the deadline has passed");
     }
 
     /// Userinfo in the authority is refused (review rv40 #1): curl reads "allowed.host:443@other" as user

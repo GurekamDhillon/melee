@@ -105,8 +105,8 @@ fn stage_item_effect_files() {
     // symbol answering inside the raw image before)
     let ptcl = unsafe { melee_runtime::tu::archive::HSD_ArchiveGetPublicAddress(rec, c("map_ptcl").as_ptr()) } as usize;
     assert!(ptcl != 0 && !(ptcl > img.raw && ptcl < img.raw + img.raw_len));
-    // a public symbol outside the type table is a hard stop that names it (the table grows: ALDYakuAll, once the
-    // example, is decoded since 65d986b52, so take whichever public of the file the table does not know)
+    // a public symbol outside the type table reads as absent (null, logged once naming it) instead of a stop: the
+    // lookup runs inside no-unwind game code (2fb5f89a0). Take whichever public of the file the table does not know.
     let unknown = DatArchive::parse(&orig).unwrap().publics.iter().map(|p| p.name.clone())
         .find(|n| melee_engine::dat_types::type_of(n).is_none());
     if let Some(sym) = unknown {
@@ -114,10 +114,10 @@ fn stage_item_effect_files() {
             // the engine function directly: the TU's `extern "C"` entry cannot unwind
             melee_engine::archive::host_public_address(rec, c(&sym).as_ptr())
         });
-        let msg = *r.expect_err("must stop").downcast::<String>().unwrap();
-        assert!(msg.contains(sym.as_str()), "{msg}");
+        let p = r.unwrap_or_else(|_| panic!("{sym}: an untyped public must read as absent, not stop"));
+        assert_eq!(p, Some(core::ptr::null_mut()), "{sym}: an untyped public must read as absent");
     } else {
-        eprintln!("GrNLa.dat: every public symbol is in the type table; the hard stop is not exercised");
+        eprintln!("GrNLa.dat: every public symbol is in the type table; the untyped path is not exercised");
     }
 
     let (rec, orig, _) = unsafe { load("ItCo.dat") };

@@ -18,7 +18,7 @@ use melee_runtime::cabi;
 
 // ---- folded from lb.rs (consolidation steps 21/22) ----
 /// lbaudio_ax.c `calcPan_fp`: linear pan from left to right over `end` steps, clamped to 0..127.
-/// All f32 operations (no fused site); `end == 0` gives NaN -> 0 via gwtool's saturation.
+/// All f32 operations (no fused site); `end == 0` gives NaN, which `(s32)` (fctiwz) turns into 0x80000000.
 pub fn calcPan_fp(mut current: i32, end: i32, left: i32, right: i32) -> i32 {
     melee_core::ct!("calcPan_fp");
     if current > end {
@@ -44,7 +44,7 @@ pub fn calcPan_fp(mut current: i32, end: i32, left: i32, right: i32) -> i32 {
 // ---- folded from lb_r10.rs (consolidation steps 21/22) ----
 /// lbaudio_ax.c `fn_80025E38_fp` (static): the volume fade from `start_vol` to `end_vol` over
 /// `end_frame` frames, `VOL_MAX` (0x7F) once past the end. No fused site (lower.py: 0 fmuladd);
-/// the float -> int conversion saturates (NaN -> 0), as gwtool's lowering does.
+/// the float -> int conversion is fctiwz (saturating, NaN -> 0x80000000), as gwtool's lowering does.
 pub fn fn_80025E38_fp(gobj: Option<&HSD_GObj>) -> bool {
     melee_core::ct!("fn_80025E38_fp");
     if let Some(g) = gobj {

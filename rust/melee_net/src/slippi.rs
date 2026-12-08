@@ -382,8 +382,9 @@ pub const FEAT_STRIKES: u32 = 1 << 0;
 pub const FEAT_DECLARE: u32 = 1 << 1;
 /// The non-chooser's read-only mirror of the chooser's stage-select hover.
 pub const FEAT_HOVER_MIRROR: u32 = 1 << 2;
-/// What this build implements today: none of the bracket features yet (the hello itself says "our build").
-pub const OUR_FEATURES: u32 = 0;
+/// What this build implements: the bracket procedure's strikes and declarations (scratch/bracket-strikes-plan.md G10).
+/// Not the hover mirror (G9, not built).
+pub const OUR_FEATURES: u32 = FEAT_STRIKES | FEAT_DECLARE;
 /// The features this process announces: [`OUR_FEATURES`], or `MELEE_NP_TEST_FEATURES` (tests only: `0` makes our build
 /// act as one without the bracket flow, the plan's fallback pair; a number or `0x` hex).
 pub fn our_features() -> u32 {
@@ -1397,7 +1398,8 @@ mod tests {
         assert_eq!((h.version, h.port, h.features), (1, 1, 5));
         assert!(h.has(FEAT_STRIKES) && h.has(FEAT_HOVER_MIRROR) && !h.has(FEAT_DECLARE) && h.has(0));
         assert_eq!(h.describe(), "protocol v1, features strikes, hover mirror");
-        assert_eq!(OurHello::decode(&OurHello::encode(0, OUR_FEATURES)).unwrap().describe(), "protocol v1, features none");
+        assert_eq!(OurHello::decode(&OurHello::encode(0, 0)).unwrap().describe(), "protocol v1, features none");
+        assert_eq!(OurHello::decode(&OurHello::encode(0, OUR_FEATURES)).unwrap().describe(), "protocol v1, features strikes, declare");
         // a later version with unknown bits and appended fields: the prefix is read, the rest skipped
         let h = OurHello::decode(&[0xDE, b'G', b'D', b'M', b'H', 7, 0, 0x80, 0, 0x02, 0x02, 9, 9, 9]).unwrap();
         assert_eq!((h.version, h.port, h.features), (7, 0, 0x8000_0202));

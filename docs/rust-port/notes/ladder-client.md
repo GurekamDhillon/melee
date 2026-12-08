@@ -196,6 +196,46 @@ Spectator ID is ingested as before, and our game serves Slippi Dolphin's spectat
 - Signed in and idle, the thread polls every 20 s so a bracket set that becomes ready shows without a Queue press.
 - Check-in stays on the website.
 
+## 3c. Bracket procedure (port/strikes, Dec 7; scratch/bracket-strikes-plan.md G1-G10)
+
+A bracket set's stage striking, bans, picks and fighter declarations, as the site runs them (site repo
+`docs/set-procedure.md`, JSON frozen Dec 7). The site decides every step, the coin and every timeout; the game shows
+the step and sends the player's move.
+
+- **Who shows it** (`ladder_ranked::proc_front`): the queue's `matched` carries `procedure {preset, version}` for a
+  bracket set that has one. *Guided* (in the game) only when the site's `front` is `game` (both clients sent
+  `X-Procedure-Steps: character,strike,ban,pick`) and the Direct peer's hello (0xDE) announced `FEAT_STRIKES |
+  FEAT_DECLARE`; *fallback* (the set page) otherwise: a stock Slippi peer (no hello 1 s after the link is up), or a step
+  this build cannot draw. Until the hello and the first state are in, nothing locks in (*pending*).
+- **The client** (`ladder_proc.rs`, `ladder_client.rs`): a `ladder-proc` thread long-polls
+  `GET /ladder/api/sets/{id}/procedure?rev=N&wait=10` while the set is matched and no online fight runs; at
+  `ready` / `playing` it checks every 3 s without waiting, so no poll is open when the match starts; an answer that
+  lands in a fight is dropped. Moves and Keep go on the command thread; a 409 replaces the state (P01 in the log).
+  Every request is presence for the site, so a player's two missed turns are cleared by its own client's next poll.
+- **The select** (`tu/slippi_proc.rs`, `PROC` host cell): Start declares the door's fighter on this player's character
+  step (game 1 blind, both; later games the winner, then the loser, who sees the winner's fighter); Start off its turn
+  is refused. A strike / ban / pick step sends both players to the stage select. At `ready` the select locks in by
+  itself with the declared fighter and colour (a timed-out game-1 declaration: the fighter at the door), Slippi's
+  chooser with the site's chosen stage, the other side with none. The select of a game just played waits for the
+  site's next state (it never locks in on the last game's `ready`).
+- **The strike screen** (`mnstagesel.rs`, only when the stage select opened for the procedure): A on an open stage at
+  this player's step asks the site; anything else (Random included) is refused; B does nothing; stages out of the
+  pool, struck or banned are hidden; a strip shows the game, the score, whose turn with the clock, the coin, and each
+  closed stage with who closed it. It goes back to the select with no pick when the stage steps are over.
+- **Fallback**: the select shows `Continue on melee.rs` and the set's link, and waits for `ready`; then Slippi's chooser
+  locks in with the site's stage by itself. The other side holds its lock-in until the chooser's selections came; a
+  stage other than the set's asks first (B8: `<name> picked <stage>.` / `Set stage: <stage>` / `A Play it anyway`),
+  and A sends a Keep for that game once the site offers it.
+- **Notes** (2 s): `Time's up: random strike/ban/pick`, `Changed by organiser`, `Paused by organiser`; and
+  `Waiting for <name> m:ss` while the set waits for the other player.
+- **Not built: G9**, the non-chooser's live mirror of the chooser's hover (`FEAT_HOVER_MIRROR` stays unannounced). The
+  site's marks after each move are what the other player sees.
+- **Tests**: unit tests in `ladder_proc.rs`, `slippi_proc.rs`, `ladder_ranked.rs` (front, cues); end to end
+  `tools/rust-port/slippi/menu_bracket_procedure.sh` (guided, one missed turn, two missed turns, fallback) against the
+  site repo's `ladder_game_demo` (its `/demo-game/token` signs in the second client). Test pads follow the procedure
+  with `untilp <cue mask>` and `seekopen` lines (`melee_platform/src/script.rs`). `MELEE_NP_TEST_FEATURES=0` makes one
+  side a build without the bracket flow; `MELEE_SLIPPI_TEST_STOCKS` is accepted as the event's stocks in test builds.
+
 ## 4. Never on the fight thread
 
 - One background thread (`ladder_client`) owns all network: sign-in, refresh, status polls (every 3 s while queued,

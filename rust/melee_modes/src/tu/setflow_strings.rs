@@ -14,21 +14,21 @@ pub enum S {
     Counterpick, Game, BanPick, Won, Banned, PickingNow, Ban, WonHere, Pick, LockedIn, Choosing, LockIn, LockInQ,
     Confirm, Back, CountingGame, SetUnderReview, NextLoserPicks, IfNeeded, SetOver, Wins, Continue, Connection,
     SetPaused, Disconnected, Reconnecting, HoldZToLeave, LeavingForfeits, WaitingForResult, DiscArt, ContinueOnSite,
-    ForfeitSet, AForfeitBBack,
+    ForfeitSet, AForfeitBBack, BestOf,
 }
 
 impl S {
-    pub const ALL: [S; 44] = [
+    pub const ALL: [S; 45] = [
         S::YourStrike, S::Left, S::StrikingNow, S::Strikes, S::You, S::Opponent, S::Strike, S::Undo, S::IsStriking,
         S::WaitingFor, S::YourPick, S::Counterpick, S::Game, S::BanPick, S::Won, S::Banned, S::PickingNow, S::Ban,
         S::WonHere, S::Pick, S::LockedIn, S::Choosing, S::LockIn, S::LockInQ, S::Confirm, S::Back, S::CountingGame,
         S::SetUnderReview, S::NextLoserPicks, S::IfNeeded, S::SetOver, S::Wins, S::Continue, S::Connection,
         S::SetPaused, S::Disconnected, S::Reconnecting, S::HoldZToLeave, S::LeavingForfeits, S::WaitingForResult,
-        S::DiscArt, S::ContinueOnSite, S::ForfeitSet, S::AForfeitBBack,
+        S::DiscArt, S::ContinueOnSite, S::ForfeitSet, S::AForfeitBBack, S::BestOf,
     ];
 }
 
-const TABLE: [(S, &str); 44] = [
+const TABLE: [(S, &str); 45] = [
     (S::YourStrike, "YOUR STRIKE"),
     (S::Left, "{n} left"),
     (S::StrikingNow, "striking now"),
@@ -73,10 +73,12 @@ const TABLE: [(S, &str); 44] = [
     (S::ContinueOnSite, "Continue on melee.rs"),
     (S::ForfeitSet, "Forfeit set?"),
     (S::AForfeitBBack, "A Forfeit  B Back"),
+    // the score strip's meta plate (the mockups' "BO3"); a placeholder until the owner approves it
+    (S::BestOf, "BO{n}"),
 ];
 
 /// Entries the owner has not yet approved.
-pub const PLACEHOLDERS: &[S] = &[S::WaitingForResult, S::DiscArt, S::ContinueOnSite, S::ForfeitSet, S::AForfeitBBack];
+pub const PLACEHOLDERS: &[S] = &[S::WaitingForResult, S::DiscArt, S::ContinueOnSite, S::ForfeitSet, S::AForfeitBBack, S::BestOf];
 
 pub fn approved(k: S) -> bool {
     !PLACEHOLDERS.contains(&k)
@@ -134,7 +136,7 @@ mod tests {
 
     #[test]
     fn placeholders_are_exactly_the_non_approved_keys() {
-        let want = [S::WaitingForResult, S::DiscArt, S::ContinueOnSite, S::ForfeitSet, S::AForfeitBBack];
+        let want = [S::WaitingForResult, S::DiscArt, S::ContinueOnSite, S::ForfeitSet, S::AForfeitBBack, S::BestOf];
         assert_eq!(PLACEHOLDERS, &want[..]);
         for k in S::ALL {
             assert_eq!(approved(k), !PLACEHOLDERS.contains(&k), "{:?}", k);
@@ -150,6 +152,7 @@ mod tests {
         assert_eq!(fill(S::Won, "Dream Land").as_str(), "won · Dream Land");
         assert_eq!(fill(S::Banned, "Yoshi's Story").as_str(), "banned Yoshi's Story");
         assert_eq!(fill(S::CountingGame, "3").as_str(), "COUNTING GAME 3…");
+        assert_eq!(fill(S::BestOf, "3").as_str(), "BO3");
         assert_eq!(fill(S::Undo, "x").as_str(), "UNDO"); // no slot: unchanged
     }
 

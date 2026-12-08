@@ -176,12 +176,14 @@ static FLASH: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new
 pub fn enter_sss() -> bool {
     let on = guided();
     STRIKES.store(on, core::sync::atomic::Ordering::Relaxed);
+    board_clear();
     FLASH.store(0, core::sync::atomic::Ordering::Relaxed);
     on
 }
 
 /// The online stage select closes (`slippi_css::sss_decide`): whether it was the strike screen.
 pub fn leave_sss() -> bool {
+    board_clear();
     STRIKES.swap(false, core::sync::atomic::Ordering::Relaxed)
 }
 
@@ -190,9 +192,14 @@ pub fn declared() -> bool {
     PROC.with(|p| p.front == PF_GUIDED && (p.my_char.is_some() || (p.pending && matches!(p.req, ProcReq::Declare { .. }))))
 }
 
-/// A on the strike screen (mnstagesel.rs): the hovered stage (None: Random or nothing). The press is the procedure's,
-/// never the stage select's own pick.
+/// The strike board's confirmed move (`ConfirmAct::Send`, [`board_frame`]): the stage (None: nothing). Only a confirm
+/// calls this, so an A on a stage never sends by itself; the press is the procedure's, never the stage select's own
+/// pick.
 pub fn sss_a(hover: Option<u16>) {
+    sss_a_with(hover, &mut |sfx| unsafe { super::mnmain::ext::lbAudioAx_80024030(sfx) });
+}
+
+fn sss_a_with(hover: Option<u16>, sound: &mut dyn FnMut(i32)) {
     let p = proc();
     let (req, sfx) = sss_input(&p, hover);
     if let Some(r) = req {
@@ -205,7 +212,129 @@ pub fn sss_a(hover: Option<u16>) {
     } else {
         eprintln!("online sss: procedure: A on {hover:?} refused (step {} mine {} pending {})", p.step, p.mine, p.pending);
     }
-    unsafe { super::mnmain::ext::lbAudioAx_80024030(sfx) };
+    sound(sfx);
+}
+
+// ---- the strike board's input (set-flow screens plan, Task 9) -------------------------------------------------------
+
+/// The strike board's "LOCK IN?" question (`confirm_step` with `auto_ask = false`): the stage asked, and the double
+/// tap. Off the image ([`HostCell`]).
+pub static BOARD_CONFIRM: HostCell<super::setflow_confirm::Confirm<u16>> =
+    HostCell::new(&melee_hoststate::SELECT_BOARD, super::setflow_confirm::Confirm::default);
+/// The tile my cursor is on: an index into the board's laid-out tiles (the in-pool stages, `ONLINE_STAGES` order).
+pub static BOARD_HOVER: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+
+/// The board's cursor (pure): `hover` moved by this frame's d-pad left / right (`trigger`) or a stick flick
+/// (`stick_x`, passed only on the frame the stick crosses [`FLICK`]); it wraps. On my step it skips the tiles that are
+/// not open and stays put if none is; off my step nothing is skipped (I can look; A is refused there by `sss_input`).
+pub fn board_nav(hover: usize, open: &[bool], my_step: bool, trigger: u32, stick_x: i8) -> usize {
+    let n = open.len();
+    if n == 0 {
+        return 0;
+    }
+    let hover = hover.min(n - 1);
+    let dir: isize = if trigger & HSD_PAD_DPADRIGHT as u32 != 0 || stick_x > FLICK {
+        1
+    } else if trigger & HSD_PAD_DPADLEFT as u32 != 0 || stick_x < -FLICK {
+        -1
+    } else {
+        return hover;
+    };
+    let at = |k: usize| (hover as isize + dir * k as isize).rem_euclid(n as isize) as usize;
+    if !my_step {
+        return at(1);
+    }
+    (1..=n).map(at).find(|&i| open[i]).unwrap_or(hover)
+}
+
+/// A stick flick: past this on the x axis (the retail cursor's dead zone is 0x1E; a flick is a firm push).
+pub const FLICK: i8 = 0x40;
+
+/// The stick's side on the last board frame (-1, 0, 1): a flick moves once per push.
+static BOARD_STICK: core::sync::atomic::AtomicI8 = core::sync::atomic::AtomicI8::new(0);
+
+/// One strike-screen frame of the board's input (mnstagesel's `mnStageSel_Scene_OnFrame`, every frame while
+/// `sss_active`, before the stage select reads its pads). Returns whether this frame's B is the question's (masked from
+/// the stage select's own B).
+pub fn board_frame(trigger: u32, stick_x: i8) -> bool {
+    // unit tests drive this through mnstagesel's pad reader with no sound system up
+    #[cfg(test)]
+    return board_frame_with(trigger, stick_x, &mut |_| {});
+    #[cfg(not(test))]
+    board_frame_with(trigger, stick_x, &mut |sfx| unsafe { super::mnmain::ext::lbAudioAx_80024030(sfx) })
+}
+
+/// The board's laid-out tiles (as `setflow_view::board` lays them out: the in-pool stages in `ONLINE_STAGES` order):
+/// their ids and whether each is open, on the site's `Proc` (decisions never read the projection).
+pub fn board_tiles(p: &Proc) -> ([u16; 6], [bool; 6], usize) {
+    let (mut ids, mut open, mut n) = ([0u16; 6], [false; 6], 0);
+    for t in p.stages.iter().filter(|t| t.look != TL_OUT && t.look != TL_NONE) {
+        ids[n] = t.id;
+        open[n] = t.look == TL_OPEN;
+        n += 1;
+    }
+    (ids, open, n)
+}
+
+fn board_frame_with(trigger: u32, stick_x: i8, sound: &mut dyn FnMut(i32)) -> bool {
+    use super::setflow_confirm::{confirm_step, ConfirmAct};
+    use core::sync::atomic::Ordering::Relaxed;
+    let p = proc();
+    let (ids, open, n) = board_tiles(&p);
+    let my_step = p.front == PF_GUIDED && p.phase == PH_PROCEDURE && p.mine && matches!(p.step, PS_STRIKE | PS_BAN | PS_PICK);
+    // a flick moves on the frame the stick crosses FLICK, once per push
+    let side = if stick_x > FLICK { 1 } else if stick_x < -FLICK { -1 } else { 0 };
+    let flick = if side != 0 && side != BOARD_STICK.swap(side, Relaxed) { stick_x } else { 0 };
+    if side == 0 {
+        BOARD_STICK.store(0, Relaxed);
+    }
+    let old = BOARD_HOVER.load(Relaxed) as usize;
+    let mut hover = board_nav(old, &open[..n], my_step, trigger, flick);
+    // my step begins with the cursor on a closed tile: onto the next open one (a struck tile is never hovered there)
+    if my_step && hover < n && !open[hover] {
+        hover = board_nav(hover, &open[..n], true, HSD_PAD_DPADRIGHT as u32, 0);
+    }
+    if hover != old {
+        BOARD_HOVER.store(hover as u8, Relaxed);
+        // Melee's move sound for a move the player made (not for the cursor stepping off a closed tile)
+        if trigger & (HSD_PAD_DPADLEFT | HSD_PAD_DPADRIGHT) as u32 != 0 || flick != 0 {
+            sound(2);
+        }
+    }
+    let pending = p.pending || super::setflow_opt::OPT.with(|o| o.mv.is_some());
+    let offer = (my_step && !pending && hover < n && open[hover]).then(|| ids[hover]);
+    let (a, b) = (trigger & HSD_PAD_A as u32 != 0, trigger & HSD_PAD_B as u32 != 0);
+    let (asked, act) = BOARD_CONFIRM.with(|c| (c.ask.is_some(), confirm_step(c, offer, false, a, b)));
+    match act {
+        ConfirmAct::Ask(id) => {
+            sound(2);
+            eprintln!("online sss: procedure: lock in {id}? (A confirm, B back)");
+        }
+        ConfirmAct::Send(id) => sss_a_with(Some(id), sound),
+        ConfirmAct::Cancel => {
+            // B's back sound; a move or the step ending closes it quietly (the move has its own sound)
+            if b {
+                sound(0);
+            }
+        }
+        ConfirmAct::None => {
+            // an A with nothing to offer: refused as the stage select refuses
+            if a && offer.is_none() && !asked {
+                sss_a_with(None, sound);
+            }
+        }
+    }
+    asked && b
+}
+
+/// The board's question and stick state start over (the strike screen opens or closes).
+pub(crate) fn board_stick_reset() {
+    BOARD_STICK.store(0, core::sync::atomic::Ordering::Relaxed);
+}
+
+fn board_clear() {
+    BOARD_CONFIRM.with(|c| *c = Default::default());
+    board_stick_reset();
 }
 
 /// Once per strike-screen frame: whether it leaves now (back to the select, no pick).
@@ -495,7 +624,7 @@ pub fn sss_lines(p: &Proc) -> std::vec::Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     const START: u32 = HSD_PAD_START as u32;
 
@@ -615,5 +744,148 @@ mod tests {
         assert_eq!(css_lines(&Proc { front: PF_OFF, ..p }, false), <[String; 4]>::default(), "no procedure: the panel's own");
         assert_eq!(fighter_name(25), "Ganondorf");
         assert_eq!(stage_name(28), "Dream Land");
+    }
+
+    // ---- the strike board (Task 9) ----
+
+    const RIGHT: u32 = HSD_PAD_DPADRIGHT as u32;
+    const LEFT: u32 = HSD_PAD_DPADLEFT as u32;
+    const A: u32 = HSD_PAD_A as u32;
+    const B: u32 = HSD_PAD_B as u32;
+
+    /// The board's tests share the host cells (`PROC`, `OPT`, `BOARD_CONFIRM`, `BOARD_HOVER`): one at a time.
+    pub(crate) static BOARD_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// A strike step on my turn, every stage open; the cells reset, the cursor on `hover`.
+    pub(crate) fn board_reset(p: Proc, hover: u8) {
+        PROC.with(|x| *x = p);
+        super::super::setflow_opt::OPT.with(|o| *o = Default::default());
+        BOARD_CONFIRM.with(|c| *c = Default::default());
+        BOARD_HOVER.store(hover, core::sync::atomic::Ordering::Relaxed);
+        board_stick_reset();
+    }
+
+    pub(crate) fn strike_all_open() -> Proc {
+        Proc { step: PS_STRIKE, left: 2, stages: tiles([(TL_OPEN, false); 6]), ..base() }
+    }
+
+    /// Runs `frames` (this frame's triggers); returns (requests written, opt notes, B masked per frame). A written
+    /// request is taken off `req` / `OPT.mv` after each frame, as the host would (`pending` stays).
+    fn run_board(frames: &[u32]) -> (usize, usize, std::vec::Vec<bool>) {
+        let (mut reqs, mut notes, mut masked) = (0, 0, std::vec::Vec::new());
+        for &t in frames {
+            masked.push(board_frame_with(t, 0, &mut |_| {}));
+            if PROC.with(|p| core::mem::take(&mut p.req)) != ProcReq::None {
+                reqs += 1;
+            }
+            if super::super::setflow_opt::OPT.with(|o| o.mv.take()).is_some() {
+                notes += 1;
+            }
+        }
+        (reqs, notes, masked)
+    }
+
+    #[test]
+    fn board_nav_moves_and_wraps() {
+        let open = [true; 6];
+        assert_eq!(board_nav(5, &open, true, RIGHT, 0), 0);
+        assert_eq!(board_nav(0, &open, true, LEFT, 0), 5);
+        assert_eq!(board_nav(2, &open, true, RIGHT, 0), 3);
+        assert_eq!(board_nav(3, &open, true, 0, 0), 3, "no input: the same tile");
+        assert_eq!(board_nav(3, &open, true, 0, 100), 4, "a stick flick right");
+        assert_eq!(board_nav(3, &open, true, 0, -100), 2, "a stick flick left");
+        assert_eq!(board_nav(3, &open, true, 0, 10), 3, "a stick inside the dead zone");
+    }
+
+    /// audit #3: on my step the cursor never lands on a struck tile; off it I can look anywhere.
+    #[test]
+    fn board_nav_skips_struck() {
+        let (t, f) = (true, false);
+        let open = [t, f, t, f, t, t];
+        assert_eq!(board_nav(0, &open, true, RIGHT, 0), 2);
+        assert_eq!(board_nav(2, &open, true, RIGHT, 0), 4);
+        assert_eq!(board_nav(0, &open, true, LEFT, 0), 5);
+        assert_eq!(board_nav(2, &[f; 6], true, RIGHT, 0), 2, "nothing open: the hover stays");
+        assert_eq!(board_nav(0, &open, false, RIGHT, 0), 1, "not my step: nothing is skipped");
+        // and A there is still refused
+        let p = Proc { mine: false, stages: tiles([(TL_OPEN, false), (TL_STRUCK, true), (TL_OPEN, false), (TL_STRUCK, false), (TL_OPEN, false), (TL_OPEN, false)]), ..strike_all_open() };
+        assert_eq!(sss_input(&p, Some(ONLINE_STAGES[1])).0, None);
+        assert_eq!(sss_input(&p, Some(ONLINE_STAGES[0])).0, None, "not my turn");
+    }
+
+    #[test]
+    fn board_a_strikes_hovered_tile() {
+        let p = strike_all_open();
+        let id = ONLINE_STAGES[4];
+        assert_eq!(sss_input(&p, Some(id)), (Some(ProcReq::Stage { id }), 1));
+    }
+
+    #[test]
+    fn board_first_a_writes_no_req() {
+        let _g = BOARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        board_reset(strike_all_open(), 4);
+        board_frame_with(A, 0, &mut |_| {});
+        assert_eq!(PROC.with(|p| p.req), ProcReq::None);
+        assert_eq!(super::super::setflow_opt::OPT.with(|o| o.mv), None);
+        assert_eq!(BOARD_CONFIRM.with(|c| c.ask), Some(ONLINE_STAGES[4]));
+    }
+
+    #[test]
+    fn board_a_a_one_strike() {
+        let _g = BOARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        board_reset(strike_all_open(), 4);
+        // A, a gap, A: the request goes out once; the later A's find the move pending
+        let mut frames = vec![A];
+        frames.extend([0; 10]);
+        frames.extend([A, 0, A, 0, A]);
+        let (reqs, notes, _) = run_board(&frames);
+        assert_eq!((reqs, notes), (1, 1));
+        assert!(PROC.with(|p| p.pending));
+        // the written request was the asked tile
+        board_reset(strike_all_open(), 4);
+        board_frame_with(A, 0, &mut |_| {});
+        board_frame_with(A, 0, &mut |_| {});
+        assert_eq!(PROC.with(|p| p.req), ProcReq::Stage { id: ONLINE_STAGES[4] });
+    }
+
+    #[test]
+    fn board_a_b_nothing() {
+        let _g = BOARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        board_reset(strike_all_open(), 4);
+        let (reqs, notes, masked) = run_board(&[A, 0, B, 0, 0]);
+        assert_eq!((reqs, notes), (0, 0));
+        assert_eq!(BOARD_CONFIRM.with(|c| c.ask), None, "the ask is cleared");
+        assert_eq!(masked, [false, false, true, false, false], "the question's B never reaches the stage select");
+        // a hover move cancels the ask too
+        board_reset(strike_all_open(), 4);
+        let (reqs, _, _) = run_board(&[A, RIGHT, A]);
+        assert_eq!(reqs, 0, "the A after a move asks again, never sends");
+        assert_eq!(BOARD_CONFIRM.with(|c| c.ask), Some(ONLINE_STAGES[5]));
+        assert_eq!(BOARD_HOVER.load(core::sync::atomic::Ordering::Relaxed), 5);
+    }
+
+    #[test]
+    fn board_double_tap_one_strike() {
+        let _g = BOARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        board_reset(strike_all_open(), 4);
+        let (reqs, notes, _) = run_board(&[A, 0, A, 0, 0, 0]);
+        assert_eq!((reqs, notes), (1, 1));
+    }
+
+    /// The ask closes when the step stops being mine, and an A on a closed tile asks nothing.
+    #[test]
+    fn board_ask_clears_off_my_step() {
+        let _g = BOARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        board_reset(strike_all_open(), 4);
+        board_frame_with(A, 0, &mut |_| {});
+        PROC.with(|p| p.mine = false);
+        board_frame_with(0, 0, &mut |_| {});
+        assert_eq!(BOARD_CONFIRM.with(|c| c.ask), None);
+        let p = Proc { stages: tiles([(TL_OPEN, false), (TL_STRUCK, true), (TL_OPEN, false), (TL_OPEN, false), (TL_OPEN, false), (TL_OPEN, false)]), ..strike_all_open() };
+        board_reset(p, 1);
+        let (reqs, _, _) = run_board(&[A]);
+        assert_eq!(reqs, 0);
+        assert_eq!(BOARD_HOVER.load(core::sync::atomic::Ordering::Relaxed), 2, "my step: the cursor steps off a struck tile");
+        assert_eq!(BOARD_CONFIRM.with(|c| c.ask), Some(ONLINE_STAGES[2]), "a struck tile is never asked");
     }
 }

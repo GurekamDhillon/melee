@@ -154,6 +154,23 @@ impl Pen {
     fn clip(&self) -> [f32; 4] {
         if self.depth == 0 { NO_CLIP } else { self.clips[self.depth - 1] }
     }
+    /// Host drawing (the native layers): clip the quads that follow to (x, y, w, h) inside the current clip, as
+    /// OP_CLIP does for a mod. False (nothing pushed) at `CLIP_DEPTH`.
+    pub fn push_clip(&mut self, x: f32, y: f32, w: f32, h: f32) -> bool {
+        if self.depth == CLIP_DEPTH {
+            return false;
+        }
+        let c = self.clip();
+        let s = self.scale;
+        let (x, y, w, h) = (x * s, y * s, w * s, h * s);
+        self.clips[self.depth] = [x.max(c[0]), y.max(c[1]), (x + w).min(c[2]), (y + h).min(c[3])];
+        self.depth += 1;
+        true
+    }
+    /// The clip before the last [`Pen::push_clip`].
+    pub fn pop_clip(&mut self) {
+        self.depth = self.depth.saturating_sub(1);
+    }
     fn flags(&self) -> u32 {
         if self.window { Q_WINDOW } else { 0 }
     }

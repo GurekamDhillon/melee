@@ -8,28 +8,58 @@
 //! (`log_observe`). Outside the online select's CSS / SSS it does nothing and draws nothing. It never writes the game:
 //! the select's own code reads the cells; this only draws over it.
 //!
-//! This is the skeleton (Task 7): it draws the 4:3 band's outline and the score strip's placeholder. The screens are
-//! Tasks 9-14. `MELEE_SETFLOW_DEMO=01..08` (not in real-net builds) writes the mockups' states to the cells every tick
+//! The strike board (Task 9, [`board`]) takes over the online stage select in a guided set's stage steps; the other
+//! screens (Tasks 10-14) still draw the skeleton's placeholder (the 4:3 band's outline and the score strip's plates). `MELEE_SETFLOW_DEMO=01..08` (not in real-net builds) writes the mockups' states to the cells every tick
 //! and draws over whatever scene shows; `MELEE_SETFLOW_SHOT=<png>` rasters the UI frame once the demo settled
 //! (`MELEE_SETFLOW_SHOT_SIZE=1280x720|1920x1080`, `MELEE_SETFLOW_SHOT_ASPECT=wide|4:3`).
+pub mod board;
 pub mod demo;
 pub mod look;
 pub mod motion;
 
 use melee_gx::ui::{Atlas, AtlasRect, UiFrame};
 use melee_modes::tu::setflow::{flow_of, Flow};
-use melee_modes::tu::setflow_opt::{opt_tick, OPT};
+use melee_modes::tu::setflow_opt::{opt_tick, project, OPT};
 use melee_modes::tu::setflow_view::{log_observe, SetLog, INTRO_FRAMES};
-use melee_modes::tu::slippi_css::{Ladder, Online};
-use melee_modes::tu::slippi_proc::Proc;
+use melee_modes::tu::slippi_css::{Ladder, Online, ONLINE_STAGES};
+use melee_modes::tu::slippi_proc::{Proc, PH_PROCEDURE, PS_BAN, PS_PICK, PS_STRIKE, TL_BANNED, TL_STRUCK};
 use melee_modhost::ui::cmd::{self, Batch, Pen};
 
 /// The disc pictures (fighter portraits, stage icons) uploaded to the atlas on first use (`Atlas::alloc` / `put`), by
 /// key. The atlas has no free: a picture stays for the process. Filled by the drawing tasks.
 #[derive(Default)]
 pub struct ArtCache {
-    #[allow(dead_code)]
     pics: Vec<(u32, AtlasRect)>,
+    /// Keys the disc had no picture for (or the atlas had no room): asked once.
+    missing: Vec<u32>,
+}
+
+impl ArtCache {
+    /// Stage `id`'s icon (`which` 0), preview (1) or name plate (2) in the atlas, uploaded on first use; None where
+    /// the disc has none (the caller draws the flat DISC ART frame). Memory only: nothing is written anywhere.
+    pub fn stage(&mut self, a: &mut Atlas, id: u16, which: i32) -> Option<AtlasRect> {
+        let key = (1u32 << 24) | ((which as u32 & 0xFF) << 16) | id as u32;
+        if let Some(&(_, r)) = self.pics.iter().find(|(k, _)| *k == key) {
+            return Some(r);
+        }
+        if self.missing.contains(&key) {
+            return None;
+        }
+        let r = melee_modhost::ui::stage_art::get(id, which).and_then(|pic| {
+            let (w, h) = (u16::try_from(pic.w).ok()?, u16::try_from(pic.h).ok()?);
+            if w == 0 || h == 0 || pic.rgba.len() < pic.w as usize * pic.h as usize * 4 {
+                return None;
+            }
+            let r = a.alloc(w, h)?;
+            a.put(r, &pic.rgba);
+            Some(r)
+        });
+        match r {
+            Some(r) => self.pics.push((key, r)),
+            None => self.missing.push(key),
+        }
+        r
+    }
 }
 
 /// The demo's shot: where, the image size, and whether it was taken.
@@ -46,16 +76,22 @@ const SHOT_AT: u32 = 30;
 pub struct SetFlowLayer {
     flow: Flow,
     log: SetLog,
-    /// The tile the cursor is on (`ONLINE_STAGES` order).
-    #[allow(dead_code)]
+    /// The tile the cursor is on (the board's laid-out tiles; `slippi_proc::BOARD_HOVER`, or the demo's).
     hover: usize,
+    /// The stage the board's question is up for (`slippi_proc::BOARD_CONFIRM`, or the demo's).
+    ask: Option<u16>,
+    /// The strike board this tick (a guided set's stage step on the stage select), and what it draws.
+    board: Option<board::BoardData>,
+    /// Frames since each tile (`ONLINE_STAGES` slot) was struck or banned (`u16::MAX`: open), for the slash's slam.
+    slash: [u16; 6],
+    /// Ticks the board has shown (the first sight of struck tiles slams nothing).
+    board_frames: u32,
     /// Frames left of the set intro card.
     #[allow(dead_code)]
     intro_frames: u16,
     /// The connection wait's whole length (the first `secs` seen for this wait).
     #[allow(dead_code)]
     conn_total: i16,
-    #[allow(dead_code)]
     art: ArtCache,
     /// Drawing this tick (a set flow on the online select).
     on: bool,
@@ -99,7 +135,23 @@ impl SetFlowLayer {
     }
 
     pub fn with_demo(demo: Option<u8>) -> SetFlowLayer {
-        SetFlowLayer { flow: Flow::Off, log: SetLog::default(), hover: 0, intro_frames: 0, conn_total: 0, art: ArtCache::default(), on: false, demo, demo_frame: 0, shot: None, last_quads: 0 }
+        SetFlowLayer {
+            flow: Flow::Off,
+            log: SetLog::default(),
+            hover: 0,
+            ask: None,
+            board: None,
+            slash: [u16::MAX; 6],
+            board_frames: 0,
+            intro_frames: 0,
+            conn_total: 0,
+            art: ArtCache::default(),
+            on: false,
+            demo,
+            demo_frame: 0,
+            shot: None,
+            last_quads: 0,
+        }
     }
 
     /// Once per logic tick, on the game thread. `scene`: the minor scene kind (`GameSceneKind`).
@@ -111,6 +163,7 @@ impl SetFlowLayer {
             let l = demo::write(n, self.demo_frame);
             self.demo_frame = self.demo_frame.saturating_add(1);
             self.hover = l.hover;
+            self.ask = l.ask;
             if l.intro {
                 self.intro_frames = INTRO_FRAMES;
             }
@@ -125,8 +178,13 @@ impl SetFlowLayer {
         let o = melee_modes::tu::slippi_css::ONLINE.with(|o| o.clone());
         let lad = melee_modes::tu::slippi_css::LADDER.with(|l| *l);
         let p = melee_modes::tu::slippi_proc::PROC.with(|p| *p);
-        // the demo draws over whatever scene shows (it does not drive the game to the online select)
-        let (scene, online) = if self.demo.is_some() { (melee_types::GS_CSS as u8, true) } else { (scene, online) };
+        if self.demo.is_none() {
+            self.hover = melee_modes::tu::slippi_proc::BOARD_HOVER.load(core::sync::atomic::Ordering::Relaxed) as usize;
+            self.ask = melee_modes::tu::slippi_proc::BOARD_CONFIRM.with(|c| c.ask);
+        }
+        // the demo draws over whatever scene shows (it does not drive the game to the online select): its board as on
+        // the stage select
+        let (scene, online) = if self.demo.is_some() { (melee_types::GS_SSS as u8, true) } else { (scene, online) };
         self.step(scene, online, &o, &lad, &p);
     }
 
@@ -134,16 +192,47 @@ impl SetFlowLayer {
     fn step(&mut self, scene: u8, online: bool, o: &Online, lad: &Ladder, p: &Proc) {
         if !in_select(scene, online) {
             self.on = false;
+            self.board = None;
             return;
         }
         self.flow = flow_of(o, lad, p, self.flow);
         self.on = self.flow != Flow::Off;
         if !self.on {
+            self.board = None;
             return;
         }
-        OPT.with(|x| opt_tick(x, p));
+        let opt = OPT.with(|x| {
+            opt_tick(x, p);
+            *x
+        });
         log_observe(&mut self.log, p);
         self.intro_frames = self.intro_frames.saturating_sub(1);
+        // the strike board: a guided set's stage step, on the stage select it takes over
+        let stage_step = p.phase == PH_PROCEDURE && matches!(p.step, PS_STRIKE | PS_BAN | PS_PICK);
+        if self.flow != Flow::Guided || !stage_step || scene as u32 != melee_types::GS_SSS {
+            self.board = None;
+            self.board_frames = 0;
+            self.slash = [u16::MAX; 6];
+            return;
+        }
+        let sh = project(p, &opt);
+        let mut view = melee_modes::tu::setflow_view::board(&sh, &opt, &self.log, self.hover);
+        view.asking = self.ask.filter(|_| view.mine);
+        // the slash's slam: from the tick a tile turns struck / banned in the shown state; the board's first sight of
+        // a tile already out slams nothing
+        for (k, id) in ONLINE_STAGES.iter().enumerate() {
+            let out = view.tiles[..view.n].iter().any(|t| t.id == *id && matches!(t.look, TL_STRUCK | TL_BANNED));
+            self.slash[k] = match (out, self.slash[k]) {
+                (false, _) => u16::MAX,
+                (true, u16::MAX) if self.board_frames == 0 => motion::frames(motion::Motion::Slash),
+                (true, u16::MAX) => 0,
+                (true, t) => t.saturating_add(1).min(motion::frames(motion::Motion::Slash)),
+            };
+        }
+        let me = melee_modes::tu::slippi_css::user().0;
+        let strip = melee_modes::tu::setflow_view::strip(lad, &sh, &me);
+        self.board = Some(board::BoardData { view, strip, log: self.log, step: p.step, slash: self.slash, frame: self.board_frames });
+        self.board_frames = self.board_frames.saturating_add(1);
     }
 
     /// A set flow is on the online select: the layer draws.
@@ -158,9 +247,14 @@ impl SetFlowLayer {
             return;
         }
         let q0 = b.len();
-        let a = &*a;
         let mut p = Pen::new(0xFFFE);
         p.layer = cmd::LAYER_MENU;
+        if let Some(d) = self.board {
+            board::draw(b, &mut p, a, &mut self.art, &d);
+            self.last_quads = b.len() - q0;
+            return;
+        }
+        let a = &*a;
         // the 4:3 band's outline (the screens are laid out on it; wide windows reach past it)
         let [x, y, w, h] = look::BAND;
         let t = 2.0;
@@ -260,13 +354,51 @@ pub fn raster(frame: &UiFrame, a: &Atlas, w: u32, h: u32) -> Vec<u8> {
         if qw <= 0.0 || qh <= 0.0 {
             continue;
         }
-        let (x0, y0) = ((ox + qx * s).max(0.0) as i32, (oy + qy * s).max(0.0) as i32);
-        let (x1, y1) = ((ox + (qx + qw) * s).min(w as f32) as i32, (oy + (qy + qh) * s).min(h as f32) as i32);
+        // the quad's corners as the shader places them (shear: the top side shear * h right of the bottom; then the
+        // rotation about `piv`), for the pixel bounds
+        let (cs, sn) = (q.rot.cos(), q.rot.sin());
+        let place = |x: f32, y: f32| {
+            if q.rot == 0.0 {
+                return (x, y);
+            }
+            let (dx, dy) = (x - q.piv[0], y - q.piv[1]);
+            (q.piv[0] + dx * cs - dy * sn, q.piv[1] + dx * sn + dy * cs)
+        };
+        let corners = [place(qx + q.shear * qh, qy), place(qx + qw + q.shear * qh, qy), place(qx, qy + qh), place(qx + qw, qy + qh)];
+        let (mut bx0, mut by0, mut bx1, mut by1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for (cx, cy) in corners {
+            bx0 = bx0.min(cx);
+            by0 = by0.min(cy);
+            bx1 = bx1.max(cx);
+            by1 = by1.max(cy);
+        }
+        // the clip (pen units, as the quad): [x0, y0, x1, y1]
+        let [c0, c1, c2, c3] = q.clip;
+        let (bx0, by0, bx1, by1) = (bx0.max(c0), by0.max(c1), bx1.min(c2), by1.min(c3));
+        if bx1 <= bx0 || by1 <= by0 {
+            continue;
+        }
+        let (x0, y0) = ((ox + bx0 * s).max(0.0) as i32, (oy + by0 * s).max(0.0) as i32);
+        let (x1, y1) = ((ox + bx1 * s).ceil().min(w as f32) as i32, (oy + by1 * s).ceil().min(h as f32) as i32);
         let c = q.rgba.to_be_bytes();
         for yy in y0..y1 {
             for xx in x0..x1 {
-                // the pixel centre in the quad's own units
-                let (lx, ly) = ((xx as f32 + 0.5 - ox) / s, (yy as f32 + 0.5 - oy) / s);
+                // the pixel centre in the quad's own units: rotation undone about `piv`, then the shear
+                let (px_, py_) = ((xx as f32 + 0.5 - ox) / s, (yy as f32 + 0.5 - oy) / s);
+                let (mut lx, mut ly) = (px_, py_);
+                if q.rot != 0.0 {
+                    let (dx, dy) = (px_ - q.piv[0], py_ - q.piv[1]);
+                    lx = q.piv[0] + dx * cs + dy * sn;
+                    ly = q.piv[1] - dx * sn + dy * cs;
+                }
+                if q.shear != 0.0 {
+                    lx -= q.shear * (qy + qh - ly);
+                }
+                // a sheared or rotated quad's bounds hold pixels outside it (the shapes' own fields cut theirs)
+                let kind0 = (q.flags & melee_gx::ui::Q_SHAPE_MASK) >> melee_gx::ui::Q_SHAPE_SHIFT;
+                if kind0 == 0 && (lx < qx || lx >= qx + qw || ly < qy || ly >= qy + qh) {
+                    continue;
+                }
                 let u = q.uv[0] + (q.uv[2] - q.uv[0]) * (lx - qx) / qw;
                 let v = q.uv[1] + (q.uv[3] - q.uv[1]) * (ly - qy) / qh;
                 // premultiplied source colour and coverage: an analytic shape, or the atlas texel (premultiplied page)
@@ -412,8 +544,9 @@ mod tests {
         assert_eq!(demo::parse("8"), Some(8));
         assert_eq!(demo::parse("09"), None);
         assert_eq!(demo::parse("x"), None);
+        assert_eq!(demo::parse("10"), Some(10));
         // every fixture is a set flow the layer draws (07 after its set's first ticks)
-        for n in 1..=8 {
+        for n in (1..=8).chain([10]) {
             let mut sf = SetFlowLayer::with_demo(None);
             for f in 0..5 {
                 let (lad, p, on, _) = demo::state(n, f);

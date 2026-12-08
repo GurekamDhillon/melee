@@ -155,6 +155,9 @@ pub struct BoardView {
     pub missed: [u8; 2],
     /// A timed step's clock reached 0:00: shown as time up, never a frozen timer.
     pub time_up: bool,
+    /// The stage the "LOCK IN?" question is up for (`slippi_proc::BOARD_CONFIRM`): the faint preview slash and the
+    /// plate on its tile. `board` leaves it None; the layer sets it from the cell.
+    pub asking: Option<u16>,
 }
 
 /// The turn banner's words for a step (placeholders: the opponent's ban has no own line yet, it waits on them).
@@ -195,6 +198,7 @@ pub fn board(sh: &Shown, o: &Optimism, log: &SetLog, hover: usize) -> BoardView 
         game_no: p.game_no,
         missed: p.missed,
         time_up: timed && p.secs == 0,
+        asking: None,
     }
 }
 

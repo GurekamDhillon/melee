@@ -3759,13 +3759,10 @@ pub unsafe extern "C" fn mnStageSel_80259C28() {
     }
     // the bracket procedure's strike screen (slippi_proc.rs): A strikes, bans or picks through the site; the stage select
     // never picks a stage itself, and Random is off
+    // (Task 9): the strike board reads its own A every frame (`strike_board_input`) and asks before it sends; this A
+    // path, which runs only on A or START, does nothing there (agy #6)
     if super::slippi_proc::sss_active() {
-        let hover = if hovered != 0 && random == 0 && type_0 >= 2 {
-            Some(mnStageSel_8025BC08(mnStageSel_804D6CAE) as u16)
-        } else {
-            None
-        };
-        super::slippi_proc::sss_a(hover);
+        let _ = (hovered, random, type_0);
         return;
     }
     if random != 0 {
@@ -3991,7 +3988,9 @@ pub unsafe extern "C" fn fn_8025A310(mut gobj: *mut HSD_GObj) {
     let mut jobj: *mut HSD_JObj = null_mut();
     let mut unused: u32 = 0;
     jobj = (*gobj).hsd_obj as *mut HSD_JObj;
-    if mnStageSel_804D6CAF as i32 != 0 {
+    // the strike board (Task 9) moves its own cursor (`BOARD_HOVER`): the retail cursor neither moves nor hovers
+    // underneath (`mnStageSel_804D6CAE` stays)
+    if mnStageSel_804D6CAF as i32 != 0 || super::slippi_proc::sss_active() {
         HSD_JObjSetFlags(jobj, JOBJ_HIDDEN as u32);
         return;
     }
@@ -4046,6 +4045,11 @@ pub unsafe extern "C" fn fn_8025A560(mut gobj: *mut HSD_GObj) {
     let mut sp10: Vec3 = Vec3 { x: 0., y: 0., z: 0. };
     let mut jobj: *mut HSD_JObj = HSD_GObjGetHSDObj(gobj) as *mut HSD_JObj;
     temp_r30 = HSD_GObjGetUserData(gobj) as *mut StageSelUserData_0;
+    // the strike board (Task 9): no retail hover frame under it
+    if super::slippi_proc::sss_active() {
+        HSD_JObjSetTranslateX(jobj, 100.0_f32);
+        return;
+    }
     if mnStageSel_MexActive == 0 && mnStageSel_804D6CAE < 0x16
         && mnStageSel_804D6CAE as i32 & 1 as i32 != 0
         && mnStageSel_803F06D0[mnStageSel_804D6CAE as usize].x8 as i32
@@ -4814,6 +4818,26 @@ unsafe extern "C" fn get_pad(mut i: u8) -> *mut HSD_PadStatus {
     return (&raw mut HSD_PadCopyStatus as *mut HSD_PadStatus).offset(i as isize)
         as *mut HSD_PadStatus;
 }
+/// The strike board's pads this frame (Task 9): the triggers of the ports the stage select reads (`:4844`: every port,
+/// or the one it was opened for) and that port's stick x (the first past the dead zone), into
+/// `slippi_proc::board_frame`. Returns whether the board's question took this frame's B.
+unsafe fn strike_board_input() -> bool {
+    let (mut trigger, mut stick_x) = (0u32, 0i8);
+    if (mnStageSel_804D50A0 as i32) < 0 {
+        for i in 0..4u8 {
+            let p = &*get_pad(i);
+            trigger |= p.trigger;
+            if stick_x == 0 && (p.stickX as i32).abs() > 0x1e {
+                stick_x = p.stickX;
+            }
+        }
+    } else {
+        let p = &*get_pad(mnStageSel_804D50A0 as u8);
+        trigger = p.trigger;
+        stick_x = p.stickX;
+    }
+    super::slippi_proc::board_frame(trigger, stick_x)
+}
 pub unsafe extern "C" fn mnStageSel_Scene_OnFrame() {
     melee_core::ct!("mnStageSel_Scene_OnFrame");
     if (*sss_data).force_stage_id as i32 >= 0 {
@@ -4823,7 +4847,10 @@ pub unsafe extern "C" fn mnStageSel_Scene_OnFrame() {
         return;
     }
     // the bracket procedure's strike screen: its strip and tiles; it leaves (no pick) once the stage steps are over
+    let mut board_b = false;
     if super::slippi_proc::sss_active() {
+        // the strike board's input runs every frame, before the stage select reads its pads below (Task 9)
+        board_b = strike_board_input();
         proc_strip();
         if super::slippi_proc::sss_tick() {
             gm_801A4B60();
@@ -4882,6 +4909,10 @@ pub unsafe extern "C" fn mnStageSel_Scene_OnFrame() {
             - 0x1e as i32) as i8;
     } else {
         mnStageSel_804D6CAC = 0;
+    }
+    if board_b {
+        // the board's question took this B: it never reaches the stage select's own B
+        mnStageSel_804D6CA0 &= !(HSD_PAD_B as u32);
     }
     if (mnStageSel_804D6CAD as i32) < -(0x1e as i32) {
         mnStageSel_804D6CAD = (mnStageSel_804D6CAD as i32
@@ -5444,4 +5475,31 @@ unsafe fn proc_strip() {
     }
     PROC_TEXT = t;
     PROC_SHOWN = lines;
+}
+
+#[cfg(test)]
+mod board_tests {
+    use super::*;
+    use super::super::slippi_proc as sp;
+    use core::sync::atomic::Ordering::Relaxed;
+
+    /// Task 9: the board's input runs every frame (a d-pad right with no A moves `BOARD_HOVER`), and the retail
+    /// cursor's hovered icon (`mnStageSel_804D6CAE`) is not moved underneath.
+    #[test]
+    fn board_input_every_frame() {
+        let _g = sp::tests::BOARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        sp::tests::board_reset(sp::tests::strike_all_open(), 1);
+        unsafe {
+            let before = mnStageSel_804D6CAE;
+            HSD_PadCopyStatus = core::mem::zeroed();
+            HSD_PadCopyStatus[0].trigger = HSD_PAD_DPADRIGHT as u32;
+            assert!(!strike_board_input());
+            assert_eq!(sp::BOARD_HOVER.load(Relaxed), 2);
+            assert_eq!(mnStageSel_804D6CAE, before);
+            HSD_PadCopyStatus[0].trigger = 0;
+            strike_board_input();
+            assert_eq!(sp::BOARD_HOVER.load(Relaxed), 2, "no input: it stays");
+            assert_eq!(sp::BOARD_CONFIRM.with(|c| c.ask), None, "no A: nothing asked");
+        }
+    }
 }

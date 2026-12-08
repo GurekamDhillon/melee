@@ -1,4 +1,4 @@
-//! TEST ONLY: `MELEE_SETFLOW_DEMO=01..08`, the approved mockups' states (menu/out_setflow/01..08, made by
+//! TEST ONLY: `MELEE_SETFLOW_DEMO=01..08` (and 10), the approved mockups' states (menu/out_setflow/01..08, made by
 //! menu/pipeline/setflow/setflow.py) written to the select's host cells (`PROC`, `LADDER`, `ONLINE`) every tick, so the
 //! set-flow layer's drawing can be iterated on them without a site or a peer. Compiled out with `real-net` (the same
 //! as `MELEE_NP_TEST_FEATURES`): a release build never reads the variable.
@@ -19,7 +19,7 @@ pub const DL: u16 = 0x1C;
 pub const BF: u16 = 0x1F;
 pub const FD: u16 = 0x20;
 
-/// The demo asked for (1..=8), or None. Always None in a real-net build.
+/// The demo asked for (1..=8, 10), or None. Always None in a real-net build.
 pub fn from_env() -> Option<u8> {
     #[cfg(feature = "real-net")]
     let v: Option<u8> = None;
@@ -28,15 +28,17 @@ pub fn from_env() -> Option<u8> {
     v
 }
 
-/// `01`..`08` (or `1`..`8`).
+/// `01`..`08` (or `1`..`8`), and `10` (the board's question, Task 9).
 pub fn parse(s: &str) -> Option<u8> {
-    s.trim().parse::<u8>().ok().filter(|n| (1..=8).contains(n))
+    s.trim().parse::<u8>().ok().filter(|n| (1..=8).contains(n) || *n == 10)
 }
 
 /// What the layer itself keeps for a demo (the hovered tile, the intro's frames, the connection wait's length).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Local {
     pub hover: usize,
+    /// The board's question is up for this stage (demo 10).
+    pub ask: Option<u16>,
     pub intro: bool,
     pub conn_total: i16,
 }
@@ -78,7 +80,8 @@ pub fn state(n: u8, frame: u32) -> (Ladder, Proc, impl Fn(&mut Online), Local) {
     };
     match n {
         // stage strike, game 1, your strike, 1 left: FD (you), PS and FoD (MORROW) struck in that order; hover Dream Land
-        1 => {
+        // (10: the same, with the "LOCK IN?" question up on Dream Land after the first A)
+        1 | 10 => {
             p.step = PS_STRIKE;
             p.mine = true;
             p.left = 1;
@@ -92,6 +95,9 @@ pub fn state(n: u8, frame: u32) -> (Ladder, Proc, impl Fn(&mut Online), Local) {
                 }
             }
             l.hover = idx(DL);
+            if n == 10 {
+                l.ask = Some(DL);
+            }
         }
         // the opponent is striking, 2 left: FD struck by you; MORROW hovers Pokemon Stadium (not mirrored: G9 not built)
         2 => {

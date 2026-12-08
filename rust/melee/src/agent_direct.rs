@@ -10,9 +10,11 @@
 //! Then the grant is used for a Direct connect whose opponent code equals that code (case-insensitive) and for
 //! nothing else: Unranked / Ranked / any other mode and any other Direct code are refused (logged, back to the menu).
 //! Without the variable nothing changes: an agent run never uses the grant (browser.rs `slippi_online_pick`).
-//! The check runs where the online menu picks a mode (browser.rs, which a ladder / bracket set's connect reaches too:
-//! ladder_ranked.rs `set_direct_code` + `repick(MODE_DIRECT)`) and again where a real matchmaking join is made
-//! (slippi_np `pair_with`), so a path that skips the menu is refused as well.
+//! The check runs where the online menu picks a mode (browser.rs `slippi_online_pick` through [`grant_use`], which a
+//! ladder / bracket set's connect reaches too: ladder_ranked.rs `set_direct_code` + `repick(MODE_DIRECT)`), again at
+//! every search of the online select (slippi_css_host `run_one`: Start again, a relaunched process's inherited
+//! search) and at the launcher's Direct (launcher_compat `lobby_direct_args`). The `slippi-netplay` /
+//! `play --slippi-mm-real` CLI is not gated (owner-run real-net test scripts use it; unchanged).
 
 /// The variable naming the one opponent an agent run may reach over real Slippi Direct.
 pub const ENV: &str = "MELEE_AGENT_SLIPPI_DIRECT";
@@ -59,6 +61,45 @@ pub fn allow(o: &Optin, mode: i32, opp: Option<&str>) -> Result<String, String> 
     }
 }
 
+/// The online menu's use of the granted login (`YOUGAME_SLIPPI_USER_JSON`) for a pick.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GrantUse {
+    /// Use it (a player's run, or the opt-in's one Direct code: `Some(code)` then, to log).
+    Use(Option<String>),
+    /// Not used (no grant, or an agent run without the opt-in in force): the menu goes on as before.
+    No,
+    /// Refused: log it, back to the menu.
+    Refuse(String),
+}
+
+/// The online menu's decision (pure): `agent` as browser.rs counts it, `has_grant` = the login is named.
+pub fn grant_use(agent: bool, has_grant: bool, o: &Optin, mode: i32, opp: Option<&str>) -> GrantUse {
+    if !has_grant {
+        return GrantUse::No;
+    }
+    if !agent {
+        return GrantUse::Use(None);
+    }
+    if !matches!(o, Optin::Active(_)) {
+        return GrantUse::No;
+    }
+    match allow(o, mode, opp) {
+        Ok(c) => GrantUse::Use(Some(c)),
+        Err(e) => GrantUse::Refuse(e),
+    }
+}
+
+/// The online-menu mode of a search's `--slippi-mm-mode` (missing: Direct, as slippi_np reads it; anything not
+/// Direct or Unranked counts as a queue, Ranked).
+pub fn mm_mode(v: Option<&str>) -> i32 {
+    use melee_modes::tu::slippi_online as so;
+    match v {
+        None | Some("direct") => so::MODE_DIRECT,
+        Some("unranked") => so::MODE_UNRANKED,
+        Some(_) => so::MODE_RANKED,
+    }
+}
+
 /// This process's environment, as `optin` reads it.
 fn env(k: &str) -> Option<String> {
     std::env::var(k).ok().filter(|v| !v.is_empty())
@@ -73,10 +114,11 @@ pub fn current() -> Optin {
 /// set at all (a relaunched match or menu process drops the pad script but inherits the variable, so it stays an agent
 /// run held to the one code; the mock URL is checked by the menu and `optin`).
 pub fn agent_run() -> bool {
-    agent_run_in(&env)
+    // var_os, as the menu's check always was: an empty or non-Unicode pad script path still counts
+    std::env::var_os("MELEE_PAD_SCRIPT").is_some() || env("MELEE_WINDOW_HIDDEN").is_some_and(|v| v == "1") || std::env::var_os(ENV).is_some()
 }
 
-/// `agent_run` over `env` (pure).
+/// `agent_run` over `env` (pure; `env` answering `Some("")` for a variable set empty).
 pub fn agent_run_in(env: &dyn Fn(&str) -> Option<String>) -> bool {
     env("MELEE_PAD_SCRIPT").is_some() || env("MELEE_WINDOW_HIDDEN").is_some_and(|v| v == "1") || env(ENV).is_some()
 }
@@ -98,7 +140,7 @@ mod tests {
     use super::*;
     use melee_modes::tu::slippi_online::{MODE_DIRECT, MODE_UNRANKED};
 
-    fn envs(kv: &[(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> + '_ {
+    fn envs<'a>(kv: &'a [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> + 'a {
         move |k: &str| kv.iter().find(|(a, _)| *a == k).map(|(_, v)| v.to_string())
     }
 
@@ -150,11 +192,45 @@ mod tests {
     fn the_variable_alone_marks_an_agent_run() {
         assert!(!agent_run_in(&envs(&[])));
         assert!(!agent_run_in(&envs(&[("MELEE_WINDOW_HIDDEN", "0")])));
+        // a pad script set empty still counts (the menu's old var_os check)
+        assert!(agent_run_in(&envs(&[("MELEE_PAD_SCRIPT", "")])));
         assert!(agent_run_in(&envs(&[("MELEE_PAD_SCRIPT", "p.txt")])));
         assert!(agent_run_in(&envs(&[("MELEE_WINDOW_HIDDEN", "1")])));
         // a relaunched match / menu process: no pad script, the variable inherited (even a bad one)
         assert!(agent_run_in(&envs(&[(ENV, "ABC#123")])));
         assert!(agent_run_in(&envs(&[(ENV, "nonsense")])));
+    }
+
+    #[test]
+    fn the_menu_decision() {
+        let active = Optin::Active("ABC#123".into());
+        // a player's run: as before, whatever the opt-in
+        assert_eq!(grant_use(false, true, &Optin::Off, MODE_UNRANKED, None), GrantUse::Use(None));
+        assert_eq!(grant_use(false, true, &active, MODE_UNRANKED, None), GrantUse::Use(None));
+        // no grant: nothing to use
+        assert_eq!(grant_use(true, false, &active, MODE_DIRECT, Some("ABC#123")), GrantUse::No);
+        // an agent run without the opt-in in force: as before, the grant unused
+        assert_eq!(grant_use(true, true, &Optin::Off, MODE_DIRECT, Some("ABC#123")), GrantUse::No);
+        assert_eq!(grant_use(true, true, &Optin::Inactive("x"), MODE_DIRECT, Some("ABC#123")), GrantUse::No);
+        // in force: the one Direct code, everything else refused
+        assert_eq!(grant_use(true, true, &active, MODE_DIRECT, Some("abc#123")), GrantUse::Use(Some("ABC#123".into())));
+        assert!(matches!(grant_use(true, true, &active, MODE_DIRECT, Some("XYZ#1")), GrantUse::Refuse(_)));
+        assert!(matches!(grant_use(true, true, &active, MODE_DIRECT, None), GrantUse::Refuse(_)));
+        assert!(matches!(grant_use(true, true, &active, MODE_UNRANKED, Some("ABC#123")), GrantUse::Refuse(_)));
+    }
+
+    #[test]
+    fn search_modes_map_queues_to_refusals() {
+        let o = Optin::Active("ABC#123".into());
+        assert_eq!(mm_mode(None), MODE_DIRECT);
+        assert_eq!(mm_mode(Some("direct")), MODE_DIRECT);
+        assert_eq!(mm_mode(Some("unranked")), MODE_UNRANKED);
+        assert_eq!(mm_mode(Some("ranked")), melee_modes::tu::slippi_online::MODE_RANKED);
+        assert!(allow(&o, mm_mode(Some("unranked")), Some("ABC#123")).is_err());
+        assert!(allow(&o, mm_mode(Some("teams")), Some("ABC#123")).is_err());
+        assert!(allow(&o, mm_mode(Some("direct")), None).is_err());
+        assert!(allow(&o, mm_mode(Some("direct")), Some("ABC#124")).is_err());
+        assert!(allow(&o, mm_mode(None), Some("ABC#123")).is_ok());
     }
 
     #[test]

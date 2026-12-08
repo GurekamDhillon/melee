@@ -214,8 +214,10 @@ menu). The startup log says `melee: agent real Slippi: Direct to <CODE> only` (o
 allowed connect logs `browser: agent real Slippi: connecting Direct to <CODE>`. The check is at the online menu's pick
 (browser.rs `slippi_online_pick`), which the set's auto-connect reaches (ladder_ranked.rs `set_direct_code` +
 `repick(MODE_DIRECT)`), and again at every search of the online select (slippi_css_host `run_one`: Start again, a
-relaunched process's inherited search). The variable set at all marks the run as an agent run, so the match and menu
-processes the game relaunches (which drop the pad script) stay held to it. The `slippi-netplay` CLI is untouched.
+relaunched process's inherited search) and at the launcher's `--lobby-direct` (launcher_compat; never with
+`MELEE_LAUNCHER_TEST`). The variable set at all marks the run as an agent run, so the match and menu
+processes the game relaunches (which drop the pad script) stay held to it. The `slippi-netplay` /
+`play --slippi-mm-real` CLI (owner-run real-net test scripts) is not gated.
 
 The other side's web moves (character, strikes, bans) for an agent-driven side:
 `tools/rust-port/slippi/bracket_web_moves.py --site https://bracket.gsd.sh 0 <set> <alt ladder-account.json> <fighter>

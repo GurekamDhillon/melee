@@ -241,7 +241,7 @@ pub fn release_port() {
 /// STUN servers for the Slippi search: `MELEE_SLIPPI_STUN` (comma-separated ip:port; loopback only on agent
 /// runs), else Hero's list in a real run, none on a mock run.
 fn slippi_stun_servers(real: bool) -> Vec<std::net::SocketAddr> {
-    let agent = std::env::var("MELEE_WINDOW_HIDDEN").is_ok_and(|v| v == "1") || std::env::var_os("MELEE_PAD_SCRIPT").is_some();
+    let agent = crate::agent_direct::agent_run();
     match std::env::var("MELEE_SLIPPI_STUN").ok().filter(|v| !v.is_empty()) {
         Some(v) => v.split(',').filter_map(|a| a.trim().parse::<std::net::SocketAddr>().ok()).filter(|a| !agent || a.ip().is_loopback()).collect(),
         None if real => melee_net::yougame_punch::resolve(&melee_net::yougame_punch::STUN_SERVERS),

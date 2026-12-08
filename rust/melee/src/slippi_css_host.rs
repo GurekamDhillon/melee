@@ -336,11 +336,7 @@ fn run_one(args: &[String], sess: u64) -> Result<(), String> {
     // an agent run's search with the real Slippi login: only MELEE_AGENT_SLIPPI_DIRECT's Direct to its one code
     // (agent_direct.rs; the online menu checked the pick, this checks every search: Start again, an inherited one)
     if args.iter().any(|a| a == "--slippi-mm-real") && crate::agent_direct::agent_run() {
-        let mm_mode = match arg(args, "--slippi-mm-mode").as_deref() {
-            None | Some("direct") => melee_modes::tu::slippi_online::MODE_DIRECT,
-            Some("unranked") => melee_modes::tu::slippi_online::MODE_UNRANKED,
-            Some(_) => melee_modes::tu::slippi_online::MODE_RANKED,
-        };
+        let mm_mode = crate::agent_direct::mm_mode(arg(args, "--slippi-mm-mode").as_deref());
         crate::agent_direct::allow(&crate::agent_direct::current(), mm_mode, arg(args, "--slippi-search").as_deref())?;
         eprintln!("online css: session: agent real Slippi: Direct search allowed (MELEE_AGENT_SLIPPI_DIRECT)");
     }
@@ -372,7 +368,7 @@ fn run_one(args: &[String], sess: u64) -> Result<(), String> {
         Some("blend") => ym::Route::Blend,
         _ => ym::Route::Slippi,
     };
-    let agent = std::env::var_os("MELEE_PAD_SCRIPT").is_some() || std::env::var("MELEE_WINDOW_HIDDEN").is_ok_and(|v| v == "1");
+    let agent = crate::agent_direct::agent_run();
     let mode = sc::with(|o| o.mode);
     let found = crate::yougame_search::pair(route, mode, &sub, max_s, agent, &|| sc::cancelled(sess), &|s| eprintln!("online css: session: {s}"));
     let found = match found {

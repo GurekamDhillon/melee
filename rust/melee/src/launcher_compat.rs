@@ -226,7 +226,19 @@ fn lobby_direct_args(code: &str, character: u8, user_dir: Option<&str>, env: &dy
         Err(_) => port,
     };
     let mut out: Vec<String> = Vec::new();
-    let agent = env("MELEE_PAD_SCRIPT").is_some() || env("MELEE_WINDOW_HIDDEN").is_some_and(|v| v == "1") || env("MELEE_LAUNCHER_TEST").is_some();
+    let agent = crate::agent_direct::agent_run_in(env) || env("MELEE_LAUNCHER_TEST").is_some();
+    // MELEE_AGENT_SLIPPI_DIRECT (agent_direct.rs): an agent run's Direct with the real login to that one code only
+    // (never under MELEE_LAUNCHER_TEST); any other code is refused
+    let agent = agent && !(env(crate::agent_direct::ENV).is_some() && env("MELEE_LAUNCHER_TEST").is_none() && env("MELEE_SLIPPI_MM_URL").is_none() && {
+        let ok = crate::agent_direct::allow(&crate::agent_direct::optin(env, cfg!(feature = "real-net")), melee_modes::tu::slippi_online::MODE_DIRECT, Some(code));
+        match ok {
+            Ok(c) => {
+                eprintln!("launcher: agent real Slippi: connecting Direct to {c} (MELEE_AGENT_SLIPPI_DIRECT)");
+                true
+            }
+            Err(e) => return Err(e),
+        }
+    });
     if let Some(url) = env("MELEE_SLIPPI_MM_URL") {
         let host = url.split("://").nth(1).unwrap_or("").split(['/', ':']).next().unwrap_or("");
         if host != "127.0.0.1" && host != "localhost" {
@@ -799,6 +811,28 @@ volume 5
             assert_eq!(p.refused.len(), 1, "{e:?}");
             assert!(!p.play_args.iter().any(|a| a.contains("slippi.gg")), "{e:?}");
         }
+    }
+
+    #[test]
+    fn lobby_direct_agent_opt_in_is_its_one_code() {
+        // MELEE_AGENT_SLIPPI_DIRECT (agent_direct.rs): the real login for Direct to that code only, in a real-net build
+        let run = |code: &str, kv: &'static [(&'static str, &'static str)]| plan_env(&s(&["--iso", "d.iso", "--user-dir", "U", "--lobby-direct", code]), Path::new("."), &|_| None, &envs(kv));
+        let other = run("CD#2", &[("MELEE_AGENT_SLIPPI_DIRECT", "AB#1"), ("MELEE_PAD_SCRIPT", "p.txt")]);
+        assert_eq!(other.refused.len(), 1, "{:?}", other.refused);
+        assert!(!other.play_args.iter().any(|a| a == SLIPPI_MM_REAL));
+        // a relaunched child: no pad script, the variable alone keeps it an agent run
+        let child = run("CD#2", &[("MELEE_AGENT_SLIPPI_DIRECT", "AB#1")]);
+        assert_eq!(child.refused.len(), 1, "{:?}", child.refused);
+        let same = run("AB#1", &[("MELEE_AGENT_SLIPPI_DIRECT", "AB#1"), ("MELEE_PAD_SCRIPT", "p.txt")]);
+        if cfg!(feature = "real-net") {
+            assert!(same.refused.is_empty(), "{:?}", same.refused);
+            assert!(same.play_args.iter().any(|a| a == SLIPPI_MM_REAL));
+        } else {
+            assert_eq!(same.refused.len(), 1, "{:?}", same.refused);
+        }
+        // never under the launcher's test mode
+        let t = run("AB#1", &[("MELEE_AGENT_SLIPPI_DIRECT", "AB#1"), ("MELEE_LAUNCHER_TEST", "1")]);
+        assert_eq!(t.refused.len(), 1, "{:?}", t.refused);
     }
 
     #[test]

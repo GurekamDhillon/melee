@@ -558,23 +558,19 @@ impl RetailPlay {
         // the one exception (agent_direct.rs): MELEE_AGENT_SLIPPI_DIRECT=<code> in a real-net build, no mock named: an
         // agent run may use the grant for Slippi Direct to that code only (a ladder / bracket set's connect comes here
         // too, its code from `take_direct_code`); any other mode or code is refused, back to the menu
-        let agent_direct = if agent && env("YOUGAME_SLIPPI_USER_JSON").is_some() {
-            let o = crate::agent_direct::current();
-            if !matches!(o, crate::agent_direct::Optin::Active(_)) {
-                false
-            } else {
-                match crate::agent_direct::allow(&o, mode, env("MELEE_SLIPPI_DIRECT_CODE").as_deref()) {
-                    Ok(c) => {
-                        log(&format!("agent real Slippi: connecting Direct to {c} (MELEE_AGENT_SLIPPI_DIRECT)"));
-                        true
-                    }
-                    Err(e) => return self.ui_status(1, &format!("online menu: {e}")),
+        let use_grant = {
+            use crate::agent_direct as ad;
+            match ad::grant_use(agent, env("YOUGAME_SLIPPI_USER_JSON").is_some(), &ad::current(), mode, env("MELEE_SLIPPI_DIRECT_CODE").as_deref()) {
+                ad::GrantUse::Use(Some(c)) => {
+                    log(&format!("agent real Slippi: connecting Direct to {c} (MELEE_AGENT_SLIPPI_DIRECT)"));
+                    true
                 }
+                ad::GrantUse::Use(None) => true,
+                ad::GrantUse::No => false,
+                ad::GrantUse::Refuse(e) => return self.ui_status(1, &format!("online menu: {e}")),
             }
-        } else {
-            false
         };
-        if let Some(grant) = env("YOUGAME_SLIPPI_USER_JSON").filter(|_| !agent || agent_direct) {
+        if let Some(grant) = env("YOUGAME_SLIPPI_USER_JSON").filter(|_| use_grant) {
             // the netplay port: never the Slippi spectator feed's 51441 (live_out::NETPLAY_PORT_DEFAULT;
             // slippi_css_host::start moves a named one off the feed's)
             let port = env("YOUGAME_SLIPPI_UDP_PORT").unwrap_or_else(|| crate::live_out::NETPLAY_PORT_DEFAULT.to_string());

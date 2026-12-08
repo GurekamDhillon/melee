@@ -26,7 +26,7 @@ if len(argv) >= 2 and argv[0] == "--site":
         loop = u.hostname == "localhost" or ipaddress.ip_address(u.hostname or "").is_loopback
     except ValueError:
         pass
-    if not u.hostname or u.path or not (u.scheme == "https" or (u.scheme == "http" and loop)):
+    if not u.hostname or u.path or u.params or u.query or u.fragment or u.username or u.password or not (u.scheme == "https" or (u.scheme == "http" and loop)):
         sys.exit(f"--site: https://HOST (or http to a loopback host) with no path, not {site!r}")
 if len(argv) < 6:
     sys.exit(__doc__)
@@ -51,7 +51,8 @@ print(f"web: {site or 'loopback'} set {set_id}, moving side(s) {', '.join(n for 
 
 def call(tok, path="", body=None):
     req = urllib.request.Request(base + path, data=None if body is None else json.dumps(body).encode(), method="GET" if body is None else "POST")
-    req.add_header("Authorization", f"Bearer {tok}")
+    # unredirected: a redirect (another host, https -> http) never carries the bearer
+    req.add_unredirected_header("Authorization", f"Bearer {tok}")
     if body is not None:
         req.add_header("Content-Type", "application/json")
     try:

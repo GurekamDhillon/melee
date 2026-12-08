@@ -187,6 +187,8 @@ pub mod mnmainrule;
 pub mod slippi_css;
 pub mod slippi_proc;
 pub mod slippi_online;
+pub mod setflow_strings;
+pub mod setflow;
 pub mod mnname;
 pub mod mnsound;
 pub mod mnstagesw;

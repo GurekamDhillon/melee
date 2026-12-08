@@ -2139,11 +2139,113 @@ fn status_with(v: &View, now: i64, code: bool) -> String {
     }
 }
 
+/// TEST ONLY: the ladder thread driven one step at a time against a loopback mock site, for the end-to-end tests of
+/// `ladder_ranked_tick` (ladder_ranked_e2e.rs). The game's handle has no thread: its commands come here and the
+/// worker answers them (`pump`), and its timed wake (`poll`) and the procedure thread's request (`proc_poll`) run when
+/// the test says, so a test's ticks decide the order. The worker, its HTTP calls and its answers are the real ones.
+#[cfg(test)]
+pub(crate) mod harness {
+    use super::*;
+    use std::sync::mpsc::Receiver;
+
+    /// The handle's command channel, held between tests (the handle is made once per process).
+    static RX: Mutex<Option<Receiver<Cmd>>> = Mutex::new(None);
+
+    /// The tests that use the set statics run one at a time (with ladder_client's own).
+    pub(crate) fn serial() -> std::sync::MutexGuard<'static, ()> {
+        super::tests::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The ladder thread, signed in with a stored account, against the site on 127.0.0.1:`port`.
+    pub(crate) struct Ladder {
+        w: Worker,
+        rx: Option<Receiver<Cmd>>,
+    }
+
+    impl Ladder {
+        /// A fresh view and set statics, then the stored sign-in's first call (`run`: `/me`, whose queue may hold a set).
+        pub(crate) fn start(port: u16) -> Ladder {
+            let h = HANDLE.get_or_init(|| {
+                let (tx, rx) = channel();
+                *RX.lock().unwrap_or_else(|e| e.into_inner()) = Some(rx);
+                Handle { tx: Mutex::new(tx), view: Arc::new(Mutex::new(View::default())), cancel: Arc::new(AtomicBool::new(false)) }
+            });
+            let rx = RX.lock().unwrap_or_else(|e| e.into_inner()).take().expect("the test handle (no ladder thread in this process)");
+            while rx.try_recv().is_ok() {}
+            *h.view.lock().unwrap_or_else(|e| e.into_inner()) = View::default();
+            for a in [&IN_SET, &TALLY_SET, &LEFT_SET, &PROJ_SET, &PROC_SET, &PROC_GONE, &GAME_EXCLUDED, &LATEST_JOB] {
+                a.store(0, Ordering::Relaxed);
+            }
+            SITE_OVER.store(false, Ordering::Relaxed);
+            PROC_SILENT.store(false, Ordering::Relaxed);
+            PROC_FIGHT.store(false, Ordering::Relaxed);
+            UPLOAD_NOTE.store(0, Ordering::Relaxed);
+            LAST_DROP.store(0, Ordering::Relaxed);
+            {
+                let _s = melee_engine::arena::SysScope::enter();
+                CUR_CONNECT.with(|k| *k = None);
+                JOBS.with(Vec::clear);
+            }
+            let mut w = Worker::new(h.view.clone(), h.cancel.clone());
+            w.base = Base::loopback(port);
+            w.oidc = Some(Oidc { issuer: auth::Issuer::parse("http://127.0.0.1:9").expect("issuer"), client_id: "native-test".into(), project_id: None });
+            w.acc = Some(Account { refresh_token: String::new(), access_token: "e2e-header.e2e-claims.e2e-signature".into(), id_token: String::new(), expires_at: auth::now_unix() + 86_400 });
+            w.set(|v| v.acct = Acct::SignedIn { name: String::new(), code: None });
+            w.fetch_me();
+            Ladder { w, rx: Some(rx) }
+        }
+
+        /// The commands the game sent since the last call, answered in order; their names.
+        pub(crate) fn pump(&mut self) -> Vec<String> {
+            let mut done = Vec::new();
+            while let Some(c) = self.rx.as_ref().and_then(|r| r.try_recv().ok()) {
+                done.push(format!("{c:?}"));
+                self.w.handle(c);
+            }
+            done
+        }
+
+        /// The timed wake (`Worker::tick`): the queue's poll.
+        pub(crate) fn poll(&mut self) {
+            self.w.tick();
+        }
+
+        /// One request of the procedure thread (`proc_loop`, no wait): the followed set's state into the view.
+        pub(crate) fn proc_poll(&mut self) {
+            let set = PROC_SET.load(Ordering::Relaxed);
+            if set == 0 || PROC_FIGHT.load(Ordering::Relaxed) {
+                return;
+            }
+            let Some(t) = self.w.token() else { return };
+            let held = self.w.get().procedure.filter(|p| p.set_id == set);
+            let path = match &held {
+                Some(p) => format!("/ladder/api/sets/{set}/procedure?rev={}&wait=0", p.rev),
+                None => format!("/ladder/api/sets/{set}/procedure?wait=0"),
+            };
+            if let Ok((200, Some(j))) = ladder_api::call_raw(&self.w.base, "GET", &path, &t, "", &proc_headers(), &[]) {
+                if let Some(st) = crate::ladder_proc::parse(&j) {
+                    store_proc(&self.w.view, st);
+                }
+            }
+        }
+    }
+
+    impl Drop for Ladder {
+        fn drop(&mut self) {
+            *RX.lock().unwrap_or_else(|e| e.into_inner()) = self.rx.take();
+            for a in [&IN_SET, &TALLY_SET, &LEFT_SET, &PROJ_SET, &PROC_SET] {
+                a.store(0, Ordering::Relaxed);
+            }
+            SITE_OVER.store(false, Ordering::Relaxed);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     /// The set statics are process-wide: the tests that use them run one at a time.
-    static TEST_LOCK: Mutex<()> = Mutex::new(());
+    pub(super) static TEST_LOCK: Mutex<()> = Mutex::new(());
 
     fn tmpdir(n: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("melee-spool-test-{n}-{}", std::process::id()));

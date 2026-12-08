@@ -320,6 +320,24 @@ fn log(m: &str) {
     eprintln!("ladder: {m}");
 }
 
+/// The online select is on screen (`slippi_css::active`; in tests, the e2e harness's screens).
+fn css_up() -> bool {
+    #[cfg(test)]
+    if let Some((css, _)) = e2e::screens() {
+        return css && so::enabled();
+    }
+    sc::active()
+}
+
+/// The online stage select is on screen (`slippi_css::on_sss`; in tests, the e2e harness's screens).
+fn sss_up() -> bool {
+    #[cfg(test)]
+    if let Some((_, sss)) = e2e::screens() {
+        return sss && so::enabled();
+    }
+    sc::on_sss()
+}
+
 impl RetailPlay {
     /// What is on for the ladder: an online fight (a session's match), an offline one (training, a CPU), or neither.
     pub(super) fn ladder_fight(&self) -> Fight {
@@ -338,7 +356,8 @@ impl RetailPlay {
     /// fight's notice for the ticker.
     pub(super) fn ladder_ranked_tick(&mut self, fight: Fight) -> Option<String> {
         let _s = melee_engine::arena::SysScope::enter();
-        if fight == Fight::Online || self.e.is_none() {
+        // (tests: ladder_ranked_e2e.rs runs it with no engine; nothing it reaches there switches a scene)
+        if fight == Fight::Online || (self.e.is_none() && !cfg!(test)) {
             return None;
         }
         let v = lc::last_view();
@@ -348,7 +367,7 @@ impl RetailPlay {
         so::LADDER_SIGNED_IN.store(matches!(v.acct, Acct::SignedIn { .. }), Relaxed);
         let kind = kind_of(&v.queue);
         let on_menu = self.cur.0 as u32 == melee_types::GM_MENU;
-        let on_css = sc::active();
+        let on_css = css_up();
         let (mode, conn) = sc::with(|o| (o.mode, o.conn));
         let mut st = ST.with(|s| std::mem::take(&mut *s.borrow_mut()));
         let mut open = false;
@@ -513,7 +532,7 @@ impl RetailPlay {
         // disconnected" and never dialled again): the between-games wait, as after a drop in a game (G01)
         // (its stage / strike select too; the link outlives the match between them, so a select that comes back to a
         // dead kept link, or a drop on the strike screen, counts)
-        let on_set_select = (on_css || sc::on_sss()) && mode == so::MODE_DIRECT && lc::set_id() != 0;
+        let on_set_select = (on_css || sss_up()) && mode == so::MODE_DIRECT && lc::set_id() != 0;
         let likely_over = lc::projected_over() || lc::set_decided();
         match select_drop(lc::set_id() != 0, on_set_select, conn, st.set_linked == lc::set_id() && st.set_linked != 0, st.rejoin.is_some() || st.over.is_some() || st.redial.is_some(), lc::last_connect().is_some(), likely_over) {
             SelectDrop::Linked => st.set_linked = lc::set_id(),
@@ -680,14 +699,14 @@ impl RetailPlay {
         if open {
             // the ladder's select (a new select session: another mode's idle search there is cancelled with it)
             sc::begin(so::MODE_RANKED, "");
-            if !(on_css && sc::active()) {
+            if !(on_css && css_up()) {
                 self.e.as_mut().unwrap().goto_mode(melee_types::GM_HANYU_CSS as u8);
             }
         }
         // the found moment, then the connect: Slippi Direct with the opponent's code, the set's stages
         if let Some((set, n)) = st.found.as_mut() {
             *n += 1;
-            if *n >= FOUND_FRAMES && sc::active() {
+            if *n >= FOUND_FRAMES && css_up() {
                 match lc::take_connect() {
                     Some(c) => {
                         log(&format!("set {}: connecting over Slippi Direct with {}", c.set_id, c.code));
@@ -763,7 +782,7 @@ impl RetailPlay {
         }
 
         // a bracket set's procedure on the set's select and its stage select
-        proc_tick(&mut st.proc, &v, now, (on_css || sc::on_sss()) && mode == so::MODE_DIRECT && lc::set_id() != 0, conn);
+        proc_tick(&mut st.proc, &v, now, (on_css || sss_up()) && mode == so::MODE_DIRECT && lc::set_id() != 0, conn);
 
         // the panel
         let in_set = lc::set_id() != 0 && mode == so::MODE_DIRECT;
@@ -866,7 +885,7 @@ impl RetailPlay {
             s.found = None;
             s.autosearch = false;
         });
-        let on_css = sc::active();
+        let on_css = css_up();
         sc::begin(so::MODE_RANKED, "");
         sc::with(|o| o.conn = sc::CONN_IDLE);
         if scene || !on_css {
@@ -1364,6 +1383,10 @@ fn gate_step(g: &mut GateSt, v: &lc::View, now: i64) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "ladder_ranked_e2e.rs"]
+mod e2e;
 
 #[cfg(test)]
 mod tests {

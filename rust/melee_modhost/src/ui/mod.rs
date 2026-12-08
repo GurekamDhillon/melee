@@ -13,6 +13,7 @@
 
 pub mod cmd;
 pub mod fighter_art;
+pub mod stage_art;
 pub mod layout;
 pub mod nodes;
 pub mod theme;

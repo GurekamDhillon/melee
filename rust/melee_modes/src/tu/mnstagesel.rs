@@ -4961,6 +4961,11 @@ pub unsafe extern "C" fn mnStageSel_8025BC08(
     melee_core::ct!("mnStageSel_8025BC08");
     return mnStageSel_803F06D0[idx as usize].stkind as i32;
 }
+/// The retail icon rows (stkind, `x9`: the row's animation index), for the host's stage art (melee_engine::stage_art),
+/// which walks the same models as `mnStageSel_PcArtIcon` / `mnStageSel_PcArtName` on the archive's descriptors.
+pub fn retail_art_rows() -> std::vec::Vec<(i32, u8)> {
+    unsafe { (*core::ptr::addr_of!(mnStageSel_803F06D0)).iter().take(SSS_ICON_COUNT_RETAIL as usize).map(|r| (r.stkind, r.x9)).collect() }
+}
 static mut mnStageSel_PcMexIcon: *mut HSD_JObj = null_mut();
 static mut mnStageSel_PcMex: *mut MexMapData = null_mut();
 static mut mnStageSel_PcCount: i32 = 0;

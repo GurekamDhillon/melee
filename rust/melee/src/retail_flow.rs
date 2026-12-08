@@ -563,6 +563,8 @@ impl RetailPlay {
         // into host memory, outside the game arena, never read by the sim
         if self.ui.is_some() && !melee_engine::arena::active() {
             melee_engine::fighter_art::build_into_ui();
+            // the strike board's stage icons, previews and name plates (MnSlMap), the same way
+            melee_engine::stage_art::build_into_ui(&melee_modes::tu::slippi_css::ONLINE_STAGES);
         }
         // GX decode on its own thread, as play.rs does for its engine match (port/memfix): the windowed retail flow
         // never snapshots the arena (play turns trim on), so the thread's frames may hold its blocks. Without this the

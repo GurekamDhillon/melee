@@ -960,6 +960,11 @@ fn site_says_from_upload(set_id: i64, j: Option<&Json>) {
     if let (Some(a), Some(b)) = (n(0), n(1)) {
         site_says(set_id, [a, b], s.get("state").and_then(Json::str));
     }
+    // the site excluded the game: it will never be counted, so its projection goes (Dec 8: an excluded game kept a
+    // projection of [0, 2] that nothing would ever count). A game held or counted keeps it until the score has it.
+    if j.and_then(|j| j.get("state")).and_then(Json::str) == Some("excluded") && set_id != 0 && set_id == PROJ_SET.load(Ordering::Relaxed) {
+        PROJ_SET.store(0, Ordering::Relaxed);
+    }
 }
 
 /// Online set games ended here since the start (any end: a win, a drop, a desync), for the bracket procedure's check
@@ -968,6 +973,30 @@ static GAMES_ENDED: AtomicU32 = AtomicU32::new(0);
 
 pub fn games_ended() -> u32 {
     GAMES_ENDED.load(Ordering::Relaxed)
+}
+
+/// The last online set game ended here had a winner (a desync or a drop has none: Slippi replays that game, and the
+/// site's procedure stays on its number). The bracket procedure's check that the site's game number moved on.
+static LAST_GAME_WON: AtomicBool = AtomicBool::new(false);
+
+pub fn last_game_won() -> bool {
+    LAST_GAME_WON.load(Ordering::Relaxed)
+}
+
+/// The site answered an upload of the current set with `excluded` (the game is not counted: it is played again on
+/// the same number) since the last take. The bracket procedure lets the select lock in on that number again.
+static GAME_EXCLUDED: AtomicBool = AtomicBool::new(false);
+
+pub fn take_game_excluded() -> bool {
+    GAME_EXCLUDED.swap(false, Ordering::Relaxed)
+}
+
+/// An upload's answer `state` for set `set_id` (pure but for the flag, tested): `excluded` marks the game not counted.
+fn note_upload_state(set_id: i64, state: Option<&str>) {
+    if state == Some("excluded") && set_id != 0 && set_id == IN_SET.load(Ordering::Relaxed) {
+        LAST_GAME_WON.store(false, Ordering::Relaxed);
+        GAME_EXCLUDED.store(true, Ordering::Relaxed);
+    }
 }
 
 /// The current ladder set's score as played here, `[me, opponent]` (None: no ladder set).
@@ -980,6 +1009,7 @@ pub fn tally() -> Option<[i64; 2]> {
 /// Slippi replays), `local` this side's port. Only logged: the score and the set's end are the site's (its answer to the
 /// upload, `site_says`); this client counts nothing.
 pub fn record_game(won: i32, local: i32) {
+    LAST_GAME_WON.store(won >= 0, Ordering::Relaxed);
     GAMES_ENDED.fetch_add(1, Ordering::Relaxed);
     let Some(t) = tally() else { return };
     log(&format!("set {}: a game ended (winner port {won}, this side {local}); the site's score is {}-{} until it answers", IN_SET.load(Ordering::Relaxed), t[0], t[1]));
@@ -1012,9 +1042,9 @@ pub fn projected() -> Option<[i64; 2]> {
     (s != 0 && s == IN_SET.load(Ordering::Relaxed) && p[0] + p[1] > t[0] + t[1]).then_some(p)
 }
 
-/// The last game most likely decided the set (the site's score plus that game): its results are shown and the set-over
-/// screen waits for the site's word, instead of going straight back to the select (the link is not kept; if the site
-/// says the set goes on, the set's select dials again).
+/// The last game most likely decided the set (the site's score plus that game). Only for showing it: the set ends
+/// and its link goes only on the SITE's word (`set_decided`; Dec 8: a projection over a game the site excluded
+/// ended the set on one side and dropped the link the other was locked in on).
 pub fn projected_over() -> bool {
     projected().is_some_and(|p| decided(p, TALLY_BEST_OF.load(Ordering::Relaxed)))
 }
@@ -1649,6 +1679,7 @@ impl Worker {
             Ok((200, j)) => {
                 let get = |k: &str| j.as_ref().and_then(|j| j.get(k)).map(|v| format!("{v:?}")).unwrap_or_default();
                 log(&format!("set {}: game {game_no} ({}) uploaded: state {} held {}", job.set_id, job.end, get("state"), get("held")));
+                note_upload_state(job.set_id, j.as_ref().and_then(|j| j.get("state")).and_then(Json::str));
                 site_says_from_upload(job.set_id, j.as_ref());
                 Ok(())
             }
@@ -1741,8 +1772,9 @@ impl Worker {
         match &q {
             Queue::Matched(m) if in_set != 0 && m.set_id == in_set => site_says(in_set, m.wins, Some("active")),
             _ if in_set != 0 && matches!(&before, Queue::Matched(m) if m.set_id == in_set) => {
-                // the set left `matched`: decided or closed on the site
-                site_says(in_set, tally().unwrap_or_default(), Some("closed"));
+                // the set left `matched`: decided or closed on the site. Its score is not in this answer: the best
+                // known (the last game in) until the verdict comes (review Dec 8: a stale 0-1 for a 0-2 set)
+                site_says(in_set, projected().or_else(tally).unwrap_or_default(), Some("closed"));
             }
             _ => {}
         }
@@ -2180,6 +2212,40 @@ mod tests {
         assert_eq!(tally(), Some([2, 0]));
         end_set();
         assert!(!set_decided() && tally().is_none());
+    }
+
+    /// Dec 8 (set 4, the alt): an extra game the site excluded made a local projection of 0-2 in a best of 3; the
+    /// client ended the set and dropped the link on it. Only the site's word ends a set or drops its link; the site's
+    /// answer about the game ends the projection.
+    #[test]
+    fn a_projection_never_ends_the_set() {
+        let _g = TEST_LOCK.lock().unwrap();
+        tally_start(4, [0, 1], 3);
+        IN_SET.store(4, Ordering::Relaxed);
+        // the opponent's port won the game here: projected 0-2, "over"
+        record_game(1, 0);
+        assert!(projected_over());
+        assert!(!set_decided());
+        assert!(crate::slippi_css_host::ladder_link_kept(set_id(), set_decided()), "the link is kept on a projection");
+        // the site excluded the game: still 0-1 and pending; the projection is gone
+        let _ = take_game_excluded();
+        assert!(last_game_won());
+        note_upload_state(4, Some("excluded"));
+        site_says_from_upload(4, Some(&Json::parse(r#"{"state":"excluded","set":{"state":"active","wins":[0,1]}}"#).unwrap()));
+        assert!(!projected_over() && projected().is_none());
+        assert!(!last_game_won() && take_game_excluded(), "an excluded game is replayed: the procedure may lock in on it again");
+        assert!(!take_game_excluded(), "taken once");
+        note_upload_state(5, Some("excluded"));
+        assert!(!take_game_excluded(), "another set's answer");
+        assert_eq!(tally(), Some([0, 1]));
+        assert!(crate::slippi_css_host::ladder_link_kept(set_id(), set_decided()));
+        // the site's word ends it
+        site_says_from_upload(4, Some(&Json::parse(r#"{"set":{"state":"done","wins":[0,2]}}"#).unwrap()));
+        assert!(set_decided());
+        assert!(!crate::slippi_css_host::ladder_link_kept(set_id(), set_decided()));
+        end_set();
+        IN_SET.store(0, Ordering::Relaxed);
+        LEFT_SET.store(0, Ordering::Relaxed);
     }
 
     #[test]

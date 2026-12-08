@@ -704,6 +704,12 @@ impl RetailPlay {
             return self.slippi_match_inprocess(args);
         }
         log("online select: both locked in, the match in the game window");
+        // the bracket procedure's lock-in goes with the match process, which relaunches the next select with it
+        // (ladder_ranked::LOCK_ENV; review: the match process had none and the next select locked in on the last
+        // game's `ready` again)
+        if let Some(v) = crate::retail_flow::ladder_ranked::last_lock_env() {
+            std::env::set_var(crate::retail_flow::ladder_ranked::LOCK_ENV, v);
+        }
         if crate::room_keeper::active() {
             // a YouGame room: this process keeps it through the match, the match process reports to it
             let report = crate::room_keeper::report_path();

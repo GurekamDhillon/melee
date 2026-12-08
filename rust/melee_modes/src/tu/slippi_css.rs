@@ -706,11 +706,12 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
     }
     // a ladder set's games: hold Z asks "Forfeit set?" (A forfeits, B goes back); Z never drops the link by itself
     let (trigger, held) = if lad.on && lad.mid_set {
-        let (confirm, z, req, sfx) = with(|o| {
-            let r = forfeit_step(lad.confirm, o.z_hold, trigger, held);
-            o.z_hold = r.1;
-            r
-        });
+        let (confirm, z, req, sfx, cleared) = with(|o| mid_set_keys(o, lad.confirm, trigger, held));
+        if cleared {
+            // Dec 8: locked in for game 2, the link dropped; Z was kept from the error panel and the select stayed
+            // locked in on it ("unselect refused"), with no way out
+            eprintln!("online css: ladder set: Z, error cleared (the lock-in goes with the link; the set dials again)");
+        }
         if confirm != lad.confirm || req.is_some() {
             LADDER.with(|l| {
                 l.confirm = confirm;
@@ -935,6 +936,24 @@ pub fn forfeit_step(confirm: bool, z_hold: u16, trigger: u32, held: u32) -> (boo
         return (true, 0, None, Some(1));
     }
     (false, n, None, None)
+}
+
+/// One frame of a ladder / bracket set's Z on its select (tested): [`forfeit_step`] (hold Z: "Forfeit set?"), and a Z
+/// press on the error panel clears it there and then, the lock-in with it (the link it was made on is gone): the
+/// select is idle, the host's between-games wait dials again. Returns `forfeit_step`'s answer and whether the error
+/// was cleared.
+pub fn mid_set_keys(o: &mut Online, confirm: bool, trigger: u32, held: u32) -> (bool, u16, Option<u8>, Option<i32>, bool) {
+    const Z: u32 = HSD_PAD_Z as u32;
+    let cleared = !confirm && o.conn == CONN_ERROR && trigger & Z != 0;
+    if cleared {
+        // a new session: a host thread still on the old one (C01 cancels a live search) stays cancelled (review)
+        next_session();
+        let keep = (o.mode, o.search_code.clone(), o.chosen, o.z_hold);
+        *o = Online { mode: keep.0, conn: CONN_IDLE, search_code: keep.1, chosen: keep.2, z_hold: keep.3, ..Default::default() };
+    }
+    let r = forfeit_step(confirm, o.z_hold, trigger, held);
+    o.z_hold = r.1;
+    (r.0, r.1, r.2, r.3, cleared)
 }
 
 /// A random stage of the set's legal ones (the online set narrowed to the site's list): Random's own pool.
@@ -1289,7 +1308,8 @@ fn panel_lines_set(o: &Online, user: &(String, String), lad: &Ladder) -> [String
     } else if !l[L_OPP].is_empty() && !who.is_empty() {
         l[L_OPP] = who;
     }
-    if lad.phase == LP_SET || lad.wins != [0, 0] {
+    // never on the error panel (Dec 8 audit: "Error 0-1"), as the set-over screen clears it
+    if (lad.phase == LP_SET || lad.wins != [0, 0]) && o.conn != CONN_ERROR {
         l[L_SCORE] = format!("{}-{}", lad.wins[0], lad.wins[1]);
     }
     l
@@ -1527,6 +1547,51 @@ mod door_tests {
         let mut o = Online { game: 1, set_pick: Some((2, 3)), ..Default::default() };
         assert_eq!(door_default((o.game, o.set_pick.take()), ev), (2, 3));
         assert_eq!(door_default((o.game, o.set_pick.take()), (7, 1)), (7, 1), "the second prep keeps the player's choice");
+    }
+
+    /// (c) Dec 8: game 2's default (`set_pick`) only moves the door: nothing is locked in by it, and the select's
+    /// lock-in, stage and Start state are what they were.
+    #[test]
+    fn the_set_pick_only_moves_the_door() {
+        let mut o = Online { game: 1, set_pick: Some((2, 1)), conn: CONN_SUCCESS, ..Default::default() };
+        let before = (o.lock, o.lock_stage, o.local_ready, o.start_locks, o.chose_stage);
+        assert_eq!(door_default((o.game, o.set_pick.take()), (-1, 0)), (2, 1));
+        assert_eq!((o.lock, o.lock_stage, o.local_ready, o.start_locks, o.chose_stage), before);
+        assert_eq!(o.lock, None);
+    }
+
+    /// Dec 8 (set 4): locked in for game 2, the opponent's link dropped. Z must clear the error panel (it was kept
+    /// from it mid-set, and the lock-in refused every unselect); then hold Z still asks "Forfeit set?" and A leaves.
+    #[test]
+    fn a_dropped_lock_in_clears_with_z_then_hold_z_leaves() {
+        const Z: u32 = HSD_PAD_Z as u32;
+        const A: u32 = HSD_PAD_A as u32;
+        let mut o = Online { mode: so::MODE_DIRECT, conn: CONN_ERROR, lock: Some((20, 2)), error: "the opponent disconnected".into(), chosen: true, ..Default::default() };
+        // Z pressed: the error goes, the lock-in with it; the select is idle, the fighter still chosen
+        let sess = session();
+        let r = mid_set_keys(&mut o, false, Z, Z);
+        assert!(r.4, "Z clears the error");
+        assert_ne!(session(), sess, "the old session stays cancelled");
+        assert_eq!((o.conn, o.lock, o.error.as_str(), o.chosen, o.mode), (CONN_IDLE, None, "", true, so::MODE_DIRECT));
+        assert_eq!((r.0, r.2), (false, None));
+        // Z held on: "Forfeit set?" after FORFEIT_HOLD frames, then A forfeits
+        let mut confirm = false;
+        let mut frames = 1;
+        while !confirm {
+            let r = mid_set_keys(&mut o, confirm, 0, Z);
+            assert!(!r.4);
+            confirm = r.0;
+            frames += 1;
+            assert!(frames <= FORFEIT_HOLD + 1, "hold Z asks within {FORFEIT_HOLD} frames");
+        }
+        let r = mid_set_keys(&mut o, confirm, A, A);
+        assert_eq!(r.2, Some(LREQ_FORFEIT), "A on the question leaves the set");
+        // a Z on the error panel while the question is up does not clear behind it; Z elsewhere changes nothing
+        let mut o2 = Online { conn: CONN_ERROR, lock: Some((1, 0)), ..Default::default() };
+        assert!(!mid_set_keys(&mut o2, true, Z, Z).4);
+        let mut o3 = Online { conn: CONN_SUCCESS, lock: Some((1, 0)), ..Default::default() };
+        assert!(!mid_set_keys(&mut o3, false, Z, Z).4);
+        assert_eq!(o3.lock, Some((1, 0)));
     }
 }
 
@@ -1810,6 +1875,14 @@ mod tests {
         let l = panel_lines(&r, &none, &over);
         assert_eq!((l[L_HEADER].as_str(), l[L_STATUS].as_str(), l[L_STATUS + 1].as_str(), l[L_STATUS + 2].as_str()), ("Ladder", "Won 2-0", "Counted", ""));
         assert_eq!((l[L_OPP].as_str(), l[L_PROMPT].as_str(), l[L_SCORE].as_str()), ("Zest ZEST\u{FF03}2", "", ""));
+        // a bracket set's set-over screen keeps its event as the header (Dec 8 audit: it said "Ladder")
+        assert_eq!(panel_lines(&r, &none, &Ladder { event: "Weekly 12".into(), ..over })[L_HEADER], "Weekly 12");
+        // Dec 8 audit: no score on the error panel ("Error 0-1")
+        let e = Online { mode: so::MODE_DIRECT, conn: CONN_ERROR, error: "the opponent disconnected".into(), ..Default::default() };
+        let set = Ladder { on: true, phase: LP_SET, mid_set: true, wins: [0, 1], name: "Zest".into(), ..Default::default() };
+        let l = panel_lines(&e, &none, &set);
+        assert_eq!((l[L_HEADER].as_str(), l[L_SCORE].as_str()), ("Error", ""));
+        assert_eq!(panel_lines(&Online { conn: CONN_SUCCESS, ..e }, &none, &set)[L_SCORE], "0-1", "the score while linked");
     }
 
     #[test]

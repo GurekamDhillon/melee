@@ -324,14 +324,20 @@ pub fn rematch_env(match_args: &[String], winner_port: i32, link: &str) -> Optio
 /// kept for the next game, not closed). Tests: `MELEE_SLIPPI_SET_GAMES` ends the set after that many games.
 pub fn set_goes_on() -> bool {
     let Some(set) = std::env::var("MELEE_SLIPPI_SET").ok().filter(|v| !v.is_empty()) else { return false };
-    // a ladder set ends when one side has the majority (counted as the games end, ladder_client::record_game)
-    // the site's word, or the last game most likely decided it (the site's score plus that game): then this game's
-    // results are shown and the set-over screen waits for the site (ladder_ranked.rs), never straight back to the select
-    if crate::ladder_client::set_id() != 0 && (crate::ladder_client::set_decided() || crate::ladder_client::projected_over()) {
+    // a ladder set ends on the SITE's word only: a local projection (the site's score plus this game) never ends it
+    // or drops its link (Dec 8: the alt projected 0-2 over a game the site excluded, dropped the link, and the owner,
+    // locked in for game 2, was left on "the opponent disconnected")
+    if !ladder_link_kept(crate::ladder_client::set_id(), crate::ladder_client::set_decided()) {
         return false;
     }
     let played = set.split(';').nth(2).and_then(|g| g.parse::<u32>().ok()).unwrap_or(0) + 1;
     !std::env::var("MELEE_SLIPPI_SET_GAMES").ok().and_then(|v| v.parse::<u32>().ok()).is_some_and(|n| played >= n)
+}
+
+/// A ladder / bracket set's link is kept for its next game (pure, tested): always, unless the site said the set is
+/// over. The local projection (`ladder_client::projected_over`) is not an input on purpose.
+pub fn ladder_link_kept(set_id: i64, site_decided: bool) -> bool {
+    set_id == 0 || !site_decided
 }
 
 fn run(args: &[String], sess: u64) -> Result<(), String> {

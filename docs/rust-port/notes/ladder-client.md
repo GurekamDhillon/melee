@@ -122,11 +122,12 @@ The owner moved the queue into Slippi's own Online menu. The F1 LADDER page keep
   `Lost 1-2`, the site's word (`Counted`, `Pending`, `Under review`, `Not counted`; `GET /ladder/api/sets/{id}` after
   the queued uploads), a note (`Set forfeited`, `You left the set`, `Result saved, sending later`, `Result
   refused`). A or 4 s after the site's word (10 s at most): the online menu on the Ladder row.
-- **The last game** (coordinator follow-up, Dec 7): when the site's score plus the game just played decides the set
-  (`projected_over`), the link is not kept: the game's results are shown, then the set-over screen waits for the site's
-  word (`Pending`, asked again every 2 s, at most 15 s). Still pending then: back to the set's select, dialling the same
-  code (`Result pending`, G07), as the site still holds the set; not back together in 2:00: the online menu (no
-  forfeit claimed). The projection only chooses results-and-wait; leaving the set is always the site's word.
+- **The last game** (Dec 8, replacing Dec 7's): the link is kept after every game until the SITE says the set is
+  over (`set_decided`); a local projection (`projected_over`, the site's score plus the game just played) never ends
+  the set or drops its link (Dec 8, set 4: the alt projected 0-2 over a game the site excluded and dropped the link
+  the owner was locked in on). The site's answer about a game ends its projection. When the site says over, the
+  select leaves for the set-over screen. The set-over screen's G07 path (still pending after 15 s: back to the set's
+  select, dialling the same code; not back together in 2:00: the online menu) stays for a link already gone.
 - **Test hook** additions (non-real-net): `MELEE_LADDER_TEST_OVER=1` (the set-over screen at the set's connect), `gate=ok|set|<code>[:<secs>]`, `joinerr=<code>`,
   `verdict=<state>:<me>-<opp>:<1|0>[:forfeit]`, `err=<code>`; `MELEE_LADDER_TEST_REJOIN=1` starts the between-games
   wait at the set's connect; `MELEE_GATE_PLACE=x,y,font,step` moves the gate's text.
@@ -244,7 +245,12 @@ the step and sends the player's move.
   is refused. A strike / ban / pick step sends both players to the stage select. At `ready` the select locks in by
   itself with the declared fighter and colour (a timed-out game-1 declaration: the fighter at the door), Slippi's
   chooser with the site's chosen stage, the other side with none. The select of a game just played waits for the
-  site's next state (it never locks in on the last game's `ready`).
+  site's next state (it never locks in on the last game's `ready`). Keyed on the GAME NUMBER, never the revision (Dec
+  8, set 4: the site bumped game 1's `ready` to rev 11 before it counted game 1, and both sides locked that in as game
+  2): after a game with a winner, every state of that game number is *pending* until the site's game number moves on;
+  a game with no winner (desync, drop) is replayed on the same number and locks in again. A link that drops on the
+  set's select (the opponent disconnected) starts the between-games wait and dials again (G01); Z clears the error
+  panel and the lock-in with it, and hold Z still asks `Forfeit set?`.
 - **The strike screen** (`mnstagesel.rs`, only when the stage select opened for the procedure): A on an open stage at
   this player's step asks the site; anything else (Random included) is refused; B does nothing; stages out of the
   pool, struck or banned are hidden; a strip shows the game, the score, whose turn with the clock, the coin, and each

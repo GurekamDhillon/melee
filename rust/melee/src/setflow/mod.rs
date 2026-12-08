@@ -70,6 +70,16 @@ pub fn in_select(scene: u8, online: bool) -> bool {
     online && (scene as u32 == melee_types::GS_CSS || scene as u32 == melee_types::GS_SSS)
 }
 
+/// Whether `scene` is the online select's, by the flag that belongs to it: the CSS's (`slippi_css::active`, cleared by
+/// `css_decide` as it leaves for the stage select) on the CSS, the stage select's own (`slippi_css::on_sss`) on the SSS.
+pub fn select_flag(scene: u8, css_on: bool, sss_on: bool) -> bool {
+    match scene as u32 {
+        melee_types::GS_CSS => css_on,
+        melee_types::GS_SSS => sss_on,
+        _ => false,
+    }
+}
+
 impl SetFlowLayer {
     /// The layer, with the demo and its shot from the environment (none in a real-net build).
     pub fn new() -> SetFlowLayer {
@@ -105,7 +115,7 @@ impl SetFlowLayer {
             }
             self.conn_total = l.conn_total;
         }
-        let online = melee_modes::tu::slippi_css::active();
+        let online = select_flag(scene, melee_modes::tu::slippi_css::active(), melee_modes::tu::slippi_css::on_sss());
         // nothing read outside the select (the cells' locks are not taken in a fight)
         if self.demo.is_none() && !in_select(scene, online) {
             self.on = false;
@@ -336,6 +346,19 @@ mod tests {
             assert!(sf.active(), "scene {scene}");
             assert!(quads(&mut sf) > 0, "scene {scene}");
         }
+    }
+
+    /// The SSS has its own flag: the CSS's is cleared as the CSS leaves for the stage select (review: the strike board
+    /// never drew on the real online SSS).
+    #[test]
+    fn select_flag_follows_the_scene() {
+        let (css, sss, vs) = (GS_CSS as u8, GS_SSS as u8, GS_VS as u8);
+        assert!(select_flag(css, true, false));
+        assert!(!select_flag(css, false, true));
+        assert!(select_flag(sss, false, true), "the strike board: the CSS's flag is off there");
+        assert!(!select_flag(sss, true, false));
+        assert!(!select_flag(vs, true, true));
+        assert!(in_select(sss, select_flag(sss, false, true)));
     }
 
     #[test]

@@ -2033,7 +2033,7 @@ pub fn ui_tick(o: &mut crate::settings_overlay::Overlay, fight: Fight, notice: O
     });
     o.set_help(LADDER_STATUS, &text);
     // the strip is on screen: the reason, never the code (owner Dec 6: codes in the F1 Status and the log only)
-    o.ticker = ticker_for(fight, &v, notice, ticker_text(&v, in_set(), on_results));
+    o.ticker = ticker_for(fight, &v, notice, ticker_text(&v, auth::now_unix(), in_set(), on_results));
     LAST.with(|l| l.borrow_mut().0 = v);
 }
 
@@ -2113,8 +2113,8 @@ pub fn status_text(v: &View, now: i64) -> String {
 /// The overlay's ticker (audit #5): the strip's text, without the set score while a set is on (`in_set`) or on its
 /// last results screen (`on_results`): the set-flow screens' own strip shows the score there, and two scores that can
 /// disagree for a moment (the site's against the tally) read as a bug.
-pub fn ticker_text(v: &View, in_set: bool, on_results: bool) -> String {
-    status_full(v, auth::now_unix(), false, !(in_set || on_results))
+pub fn ticker_text(v: &View, now: i64, in_set: bool, on_results: bool) -> String {
+    status_full(v, now, false, !(in_set || on_results))
 }
 
 pub fn strip_text(v: &View, now: i64) -> String {
@@ -2399,12 +2399,12 @@ mod tests {
     #[test]
     fn ticker_score_hidden_in_set() {
         let v = View { acct: Acct::SignedIn { name: "Maple".into(), code: None }, queue: Queue::Matched(Matched { set_id: 1, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [1, 0], ruleset: None, event: Some("Winners R2".into()), rejoin: None, procedure: None }), ..View::default() };
-        assert_eq!(ticker_text(&v, false, false), "Winners R2 Zest ZEST#2 1-0");
-        assert_eq!(ticker_text(&v, true, false), "Winners R2 Zest ZEST#2");
-        assert_eq!(ticker_text(&v, false, true), "Winners R2 Zest ZEST#2");
+        assert_eq!(ticker_text(&v, 0, false, false), "Winners R2 Zest ZEST#2 1-0");
+        assert_eq!(ticker_text(&v, 0, true, false), "Winners R2 Zest ZEST#2");
+        assert_eq!(ticker_text(&v, 0, false, true), "Winners R2 Zest ZEST#2");
         // not a set: unchanged
         let q = View { queue: Queue::Cooldown { until: 0 }, ..v.clone() };
-        assert_eq!(ticker_text(&q, true, true), strip_text(&q, auth::now_unix()));
+        assert_eq!(ticker_text(&q, 720, true, true), strip_text(&q, 720));
     }
 
     #[test]

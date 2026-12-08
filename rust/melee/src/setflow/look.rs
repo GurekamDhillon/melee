@@ -1,4 +1,4 @@
-//! The set-flow screens' look: colours, the shear of the display type, the slash angle, and the 4:3 band helper.
+//! The set-flow screens' look: colours, the plates' skew, the slash angle, and the 4:3 band helper.
 //! Values from the approved mockups' tokens (menu/pipeline/setflow/setflow.py `:root`), as RGBA. The drawing tasks
 //! (9-14) use the ones the skeleton does not yet.
 #![allow(dead_code)]
@@ -18,14 +18,17 @@ pub const TEXT2: u32 = 0x8A93A6_FF;
 pub const MUTED: u32 = 0x808997_FF;
 /// This player's colour (the mockups' orange) and the opponent's (`--them`).
 pub const ME: u32 = 0xFF5A36_FF;
+/// The face of this player's plates under the orange (`--me-face`).
+pub const ME_FACE: u32 = 0xB33A1E_FF;
 pub const THEM: u32 = 0xE9EDF5_FF;
 /// The live / problem red (`--live`).
 pub const LIVE: u32 = 0xE0262F_FF;
 
-/// The display type's italic shear (`skewX(-8deg)`): x offset per unit of height, for `Batch::rect`'s `shear`.
-pub const SHEAR: f32 = 0.140_540_83; // tan(8°)
-/// The struck tile's slash and the plates' cut, in degrees from the horizontal (the mockups' 115° gradient).
-pub const SLASH_DEG: f32 = 65.0;
+/// The plates' skew (`.pl`, `.tb`, `.cut`, `.order`, `.dots`: `skewX(-14deg)`): x offset per unit of height, for
+/// `Batch::rect`'s `shear`.
+pub const SHEAR: f32 = 0.249_328; // tan(14°)
+/// The struck tile's slash, in degrees (`.slash`: `rotate(32deg)`).
+pub const SLASH_DEG: f32 = 32.0;
 
 /// The 4:3 band in band units (the gd-ui canvas: 640x480).
 pub const BAND: [f32; 4] = [0.0, 0.0, 640.0, 480.0];
@@ -46,6 +49,15 @@ mod tests {
         let (x0, x1) = window_x(1280.0, 720.0);
         assert!((x0 + 106.666).abs() < 0.01 && (x1 - 746.666).abs() < 0.01, "{x0} {x1}");
         assert_eq!(window_x(960.0, 720.0), (0.0, 640.0));
-        assert!((SHEAR - 8f32.to_radians().tan()).abs() < 1e-6);
+    }
+
+    /// The plan's constraints on the tokens (setflow.py: plates skewX(-14deg), slash rotate(32deg), --me #ff5a36,
+    /// --me-face #b33a1e).
+    #[test]
+    fn tokens() {
+        assert!((SHEAR - 14f32.to_radians().tan()).abs() < 1e-5, "{SHEAR}");
+        assert_eq!(SLASH_DEG, 32.0);
+        assert_eq!(ME, 0xFF5A36FF);
+        assert_eq!(ME_FACE, 0xB33A1EFF);
     }
 }

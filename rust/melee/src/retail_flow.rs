@@ -1279,7 +1279,9 @@ impl RetailPlay {
         {
             let _zh = melee_core::frameprof::SlowSpan::new(melee_core::frameprof::Kind::Note, 300, "tick: setflow layer");
             let _h = SysHeap::enter();
-            self.setflow.tick(self.cur.1);
+            // this tick's scene (`cur` takes it only after the frame, below)
+            let scene = self.engine().map_or(self.cur.1, |e| e.mode_scene().1);
+            self.setflow.tick(scene);
         }
         let _zh_ui = melee_core::frameprof::SlowSpan::new(melee_core::frameprof::Kind::Note, 300, "tick: ui present (mod frame)");
         if let Some(u) = self.ui.as_mut() {
@@ -1542,7 +1544,7 @@ impl RetailPlay {
         // offline fight (training, a CPU) keeps the queue going (ladder_ranked.rs)
         let fight = self.ladder_fight();
         let notice = LADDER_NOTICE.with(|n| n.borrow_mut().take());
-        let on_results = self.cur.1 as u32 == melee_types::GS_RESULTS;
+        let on_results = self.engine().map_or(self.cur.1, |e| e.mode_scene().1) as u32 == melee_types::GS_RESULTS;
         crate::ladder_client::ui_tick(self.settings.as_mut().unwrap(), fight, notice, on_results);
         let o = self.settings.as_mut().unwrap();
         // a rollback run whose GX decode is on its thread cannot switch interpolation on: its row saves for the next

@@ -895,6 +895,11 @@ impl RetailPlay {
             cmd.env(crate::slippi_css_host::LAST_ENV, last);
         }
         cmd.args(&args).env("MELEE_BOOT_MENU", "1").env(kv.0, kv.1).env_remove("MELEE_SCENE").env_remove("MELEE_SLIPPI_SET").env_remove("MELEE_SLIPPI_AFTER");
+        // the bracket procedure's last lock-in: its `ready` is not locked in again on the relaunched select
+        match crate::retail_flow::ladder_ranked::last_lock_env() {
+            Some(v) => cmd.env(crate::retail_flow::ladder_ranked::LOCK_ENV, v),
+            None => cmd.env_remove(crate::retail_flow::ladder_ranked::LOCK_ENV),
+        };
         match pad {
             Some(p) => cmd.env("MELEE_PAD_SCRIPT", p),
             None => cmd.env_remove("MELEE_PAD_SCRIPT"),

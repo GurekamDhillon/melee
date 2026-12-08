@@ -818,6 +818,7 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
                         return trigger | START;
                     }
                     sp::CssAct::Lock { ck, color, stage } => {
+                        sp::note_lock(pr.rev);
                         with(|o| {
                             o.lock = Some((ck, color));
                             o.lock_stage = stage;

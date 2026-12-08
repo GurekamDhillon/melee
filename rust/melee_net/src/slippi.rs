@@ -386,10 +386,13 @@ pub const FEAT_HOVER_MIRROR: u32 = 1 << 2;
 /// Not the hover mirror (G9, not built).
 pub const OUR_FEATURES: u32 = FEAT_STRIKES | FEAT_DECLARE;
 /// The features this process announces: [`OUR_FEATURES`], or `MELEE_NP_TEST_FEATURES` (tests only: `0` makes our build
-/// act as one without the bracket flow, the plan's fallback pair; a number or `0x` hex).
+/// act as one without the bracket flow, the plan's fallback pair; a number or `0x` hex; builds without real-net only).
 pub fn our_features() -> u32 {
     static V: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *V.get_or_init(|| {
+        #[cfg(feature = "real-net")]
+        let v: Option<u32> = None;
+        #[cfg(not(feature = "real-net"))]
         let v = std::env::var("MELEE_NP_TEST_FEATURES").ok().and_then(|v| {
             let v = v.trim();
             v.strip_prefix("0x").map_or_else(|| v.parse().ok(), |h| u32::from_str_radix(h, 16).ok())

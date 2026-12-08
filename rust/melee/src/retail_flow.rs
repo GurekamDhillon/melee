@@ -75,7 +75,7 @@ const ARM_FRAMES: u32 = 1;
 #[path = "browser.rs"]
 mod browser;
 #[path = "ladder_ranked.rs"]
-mod ladder_ranked;
+pub(crate) mod ladder_ranked;
 #[path = "link_host.rs"]
 mod link_host;
 
@@ -1148,8 +1148,11 @@ impl RetailPlay {
             let hover = unsafe { melee_modes::tu::mnstagesel::mnStageSel_HoverStKind() };
             melee_engine::asset::sss_hover(hover);
             melee_platform::script::HOVER.store(hover as i32, std::sync::atomic::Ordering::Relaxed);
-            // test pads (`seekopen`): steer to the nearest stage open to this player's procedure step
+            // test pads (`seekopen`, builds without real-net): steer to the nearest stage open to this player's step
+            #[cfg(not(feature = "real-net"))]
             let open = melee_platform::script::OPEN_STAGES.load(std::sync::atomic::Ordering::Relaxed);
+            #[cfg(feature = "real-net")]
+            let open = 0u64;
             let steer = if open == 0 { None } else { unsafe { melee_modes::tu::mnstagesel::mnStageSel_TestSeekStick(open) } };
             let packed = steer.map_or(0, |(x, y)| 0x1_0000 | u32::from(x as u8) << 8 | u32::from(y as u8));
             melee_platform::script::SEEK_STICK.store(packed, std::sync::atomic::Ordering::Relaxed);

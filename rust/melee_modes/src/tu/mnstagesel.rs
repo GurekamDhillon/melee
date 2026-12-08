@@ -5364,6 +5364,7 @@ unsafe fn gd_icons_exit() {
     GD_TEXT = null_mut();
     PROC_TEXT = null_mut();
     PROC_CANVAS = -1;
+    SSS_CURSOR = None;
     PROC_SHOWN = std::vec::Vec::new();
     for r in GD_ROWS.iter() {
         if r.0 >= 0 {

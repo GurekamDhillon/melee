@@ -152,10 +152,41 @@ struct ProcSt {
     released: Option<u8>,
     /// The last front logged.
     front: u8,
-    /// The `ready` this side locked in for: its revision and `lc::games_ended()` then. Once a game was played after it,
-    /// that revision is stale until the site's next one comes (the select comes back before the next poll); a lock-in
-    /// that never reached a match (the link dropped) is not, so the same game locks in again.
-    locked: Option<(u32, u32)>,
+    /// The `ready` this side locked in for: its set, revision and `lc::games_ended()` then (-1: played in the window
+    /// before a relaunch, [`LOCK_ENV`]). Once a game was played after it, that revision is stale until the site's next
+    /// one comes (the select comes back before the next poll); a lock-in that never reached a match (the link dropped)
+    /// is not, so the same game locks in again. Kept while the set is followed and across a brief `!has`.
+    locked: Option<(i64, u32, i64)>,
+}
+
+/// A relaunched select (`MELEE_SLIPPI_INPROCESS=0`) carries the last lock-in, `set:rev`, so the `ready` just played
+/// is not locked in again before the site moves on (browser.rs `slippi_set_back`).
+pub const LOCK_ENV: &str = "MELEE_SLIPPI_PROC_LOCKED";
+static LAST_LOCK: std::sync::Mutex<Option<(i64, u32)>> = std::sync::Mutex::new(None);
+
+/// [`LOCK_ENV`]'s value for the relaunch: the last lock-in made in this window (None: none).
+pub fn last_lock_env() -> Option<String> {
+    LAST_LOCK.lock().ok().and_then(|g| *g).map(|(s, r)| format!("{s}:{r}"))
+}
+
+fn carried_lock() -> Option<(i64, u32)> {
+    static C: std::sync::OnceLock<Option<(i64, u32)>> = std::sync::OnceLock::new();
+    *C.get_or_init(|| {
+        let v = std::env::var(LOCK_ENV).ok()?;
+        let (s, r) = v.split_once(':')?;
+        Some((s.parse().ok()?, r.parse().ok()?))
+    })
+}
+
+fn note_locked(ps: &mut ProcSt, set: i64, rev: u32) {
+    if ps.locked.is_some_and(|l| l.0 == set && l.1 == rev) {
+        return;
+    }
+    log(&format!("procedure: set {set} rev {rev}: locked in"));
+    ps.locked = Some((set, rev, i64::from(lc::games_ended())));
+    if let Ok(mut g) = LAST_LOCK.lock() {
+        *g = Some((set, rev));
+    }
 }
 
 /// A procedure set's link is up this long with no hello from the peer: a stock Slippi peer (1 s).
@@ -752,7 +783,9 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
         publish_cue(&sp::Proc::default(), false);
         sc::with(|o| o.hold_lock = false);
         if !has {
-            *ps = ProcSt::default();
+            // the lock-in record outlives a brief `!has` (a queue blip): only another set's state drops it
+            let locked = ps.locked;
+            *ps = ProcSt { locked, ..ProcSt::default() };
         }
         return;
     }
@@ -769,10 +802,24 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
     ps.unread = if st.is_none() { ps.unread.saturating_add(1) } else { 0 };
     let need = melee_net::slippi::FEAT_STRIKES | melee_net::slippi::FEAT_DECLARE;
     let peer_ours = peer.is_some_and(|f| f & need == need) && melee_net::slippi::our_features() & need == need;
-    let stale = st.as_ref().is_some_and(|s| ps.locked.is_some_and(|l| ready_stale(l, s.rev, lc::games_ended())));
+    if let Some(s) = &st {
+        if ps.locked.is_some_and(|l| l.0 != s.set_id) {
+            ps.locked = None;
+        }
+        if ps.locked.is_none() {
+            ps.locked = carried_lock().filter(|c| c.0 == s.set_id).map(|c| (c.0, c.1, -1));
+        }
+        // the select locked in (taken the tick it happens, before the match can start)
+        if let Some(r) = sp::take_lock_rev() {
+            note_locked(ps, s.set_id, r);
+        }
+    }
+    let stale = st.as_ref().is_some_and(|s| ps.locked.is_some_and(|l| l.0 == s.set_id && ready_stale((l.1, l.2), s.rev, lc::games_ended())));
     let front = match &st {
         // the game just played: its `ready` is not the next game's
         Some(_) if stale => sp::PF_PENDING,
+        // the procedure has not answered for 30 s (N01): the strike screen leaves, the set page takes the set over
+        Some(_) if lc::proc_silent() => sp::PF_FALLBACK,
         // the link is not up yet or just came up without the peer's hello, or the site's first state is on its way:
         // nothing locks in for that moment (a stock peer: no hello `HELLO_FRAMES` after the link is up)
         _ if peer.is_none() && (conn != sc::CONN_SUCCESS || ps.linked < HELLO_FRAMES) => sp::PF_PENDING,
@@ -817,7 +864,7 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
     cell.note_mine = ps.note.1;
     cell.note_frames = ps.note.2;
     cell.pending = ps.sent.is_some();
-    cell.my_color = ps.color.filter(|c| c.0 == st.game_no).map_or(0, |c| c.1);
+    cell.my_color = ps.color.filter(|c| c.0 == st.game_no).map_or(sp::NO_COLOR, |c| c.1);
     // B8 (the fallback's non-chooser): hold the lock-in for the chooser's; a stage other than the set's asks first
     let game = st.game_no;
     let fallback_wait = front == sp::PF_FALLBACK && !chooser && st.chosen_stage.is_some() && ps.released != Some(game);
@@ -869,9 +916,8 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
             ps.keep_game = None;
         }
     }
-    if st.phase == lp::Phase::Ready && front != sp::PF_PENDING && sc::with(|o| o.lock.is_some()) && ps.locked.is_none_or(|l| l.0 != st.rev) {
-        log(&format!("procedure: set {} game {game}: locked in", st.set_id));
-        ps.locked = Some((st.rev, lc::games_ended()));
+    if st.phase == lp::Phase::Ready && front != sp::PF_PENDING && sc::with(|o| o.lock.is_some()) {
+        note_locked(ps, st.set_id, st.rev);
     }
     publish_cue(&cell, sp::sss_active());
     sp::PROC.with(|p| *p = sp::Proc { req: sp::ProcReq::None, ..cell });
@@ -879,8 +925,8 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
 }
 
 /// The revision a lock-in was made on is stale (pure, tested): a game ended since, and the site has not moved on.
-pub fn ready_stale(locked: (u32, u32), rev: u32, ended: u32) -> bool {
-    ended > locked.1 && rev == locked.0
+pub fn ready_stale(locked: (u32, i64), rev: u32, ended: u32) -> bool {
+    i64::from(ended) > locked.1 && rev == locked.0
 }
 
 /// The procedure's cues for test pad scripts (`untilp`, `seekopen`: melee_platform::script), from the cell (pure,
@@ -1106,6 +1152,8 @@ mod tests {
         assert!(!ready_stale((10, 0), 12, 1), "the next game's state");
         assert!(!ready_stale((10, 0), 10, 0), "no game since the lock-in: lock in again");
         assert!(!ready_stale((10, 0), 11, 1), "the site's new state for the same game (a replayed game)");
+        assert!(ready_stale((10, -1), 10, 0), "carried over a relaunch: played in the window before");
+        assert!(!ready_stale((10, -1), 11, 0), "carried, the site moved on");
     }
 
     #[test]

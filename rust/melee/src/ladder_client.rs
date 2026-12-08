@@ -1726,7 +1726,8 @@ impl Worker {
         }
         // the procedure thread polls a bracket set's procedure while the set is matched (never a ladder set's)
         let proc_set = match &q {
-            Queue::Matched(m) if m.procedure.is_some() => m.set_id,
+            // a set the site answered 404 for is not followed again (its procedure is the set page's)
+            Queue::Matched(m) if m.procedure.is_some() && m.set_id != PROC_GONE.load(Ordering::Relaxed) => m.set_id,
             _ => 0,
         };
         if PROC_SET.swap(proc_set, Ordering::Relaxed) != proc_set {
@@ -1766,6 +1767,15 @@ impl Worker {
 
 /// The bracket set whose procedure is followed (0: none). Set by the worker from the queue's `matched.procedure`.
 static PROC_SET: AtomicI64 = AtomicI64::new(0);
+/// The last set whose procedure the site answered 404 for: not followed again.
+static PROC_GONE: AtomicI64 = AtomicI64::new(0);
+/// The procedure has not answered for 30 s (N01): the select hands the set to the set page.
+static PROC_SILENT: AtomicBool = AtomicBool::new(false);
+
+/// The followed procedure has not answered for 30 s (the strike screen is left, the set page takes over).
+pub fn proc_silent() -> bool {
+    PROC_SILENT.load(Ordering::Relaxed)
+}
 /// An online fight is on (the game thread, every tick): the procedure thread sends nothing then.
 static PROC_FIGHT: AtomicBool = AtomicBool::new(false);
 
@@ -1784,6 +1794,10 @@ pub fn proc_headers() -> Vec<(&'static str, String)> {
 /// Keep `st` in the view if it is newer than the held one (same set, revision not older; or another set). Logs each
 /// new revision (outside fights only: neither writer runs in one).
 fn store_proc(view: &Arc<Mutex<View>>, st: crate::ladder_proc::ProcState) {
+    // a late answer for a set no longer followed (a move's or a long poll's) never replaces the current one
+    if st.set_id != PROC_SET.load(Ordering::Relaxed) {
+        return;
+    }
     let mut v = view.lock().unwrap_or_else(|e| e.into_inner());
     if !crate::ladder_proc::newer(v.procedure.as_ref(), &st) {
         return;
@@ -1831,8 +1845,11 @@ fn proc_loop(view: Arc<Mutex<View>>, token: Arc<Mutex<Option<String>>>, base: Ba
             std::thread::sleep(Duration::from_secs(1));
             continue;
         };
-        let rev = held.as_ref().map_or(u32::MAX, |p| p.rev);
-        let path = format!("/ladder/api/sets/{set}/procedure?rev={rev}&wait={wait}");
+        // nothing held yet: the current state at once (no `rev`, no wait)
+        let path = match &held {
+            Some(p) => format!("/ladder/api/sets/{set}/procedure?rev={}&wait={wait}", p.rev),
+            None => format!("/ladder/api/sets/{set}/procedure?wait=0"),
+        };
         let r = ladder_api::call_raw(&base, "GET", &path, &t, "", &proc_headers(), &[]);
         if PROC_FIGHT.load(Ordering::Relaxed) {
             // an answer that came in after a fight started is dropped (read again after the game)
@@ -1844,6 +1861,7 @@ fn proc_loop(view: Arc<Mutex<View>>, token: Arc<Mutex<Option<String>>>, base: Ba
                     failures = 0;
                     failing_since = None;
                     n01 = false;
+                    PROC_SILENT.store(false, Ordering::Relaxed);
                     store_proc(&view, st);
                 }
                 None => {
@@ -1853,6 +1871,7 @@ fn proc_loop(view: Arc<Mutex<View>>, token: Arc<Mutex<Option<String>>>, base: Ba
             },
             Ok((404, _)) => {
                 log(&format!("procedure: set {set} has no procedure on the site"));
+                PROC_GONE.store(set, Ordering::Relaxed);
                 PROC_SET.compare_exchange(set, 0, Ordering::Relaxed, Ordering::Relaxed).ok();
             }
             Ok((s, _)) => {
@@ -1870,6 +1889,7 @@ fn proc_loop(view: Arc<Mutex<View>>, token: Arc<Mutex<Option<String>>>, base: Ba
             let since = *failing_since.get_or_insert_with(std::time::Instant::now);
             if !n01 && since.elapsed() >= Duration::from_secs(30) {
                 n01 = true;
+                PROC_SILENT.store(true, Ordering::Relaxed);
                 log(&format!("{} {} (the procedure did not answer for 30 s)", N01.code, N01.reason));
             }
         }

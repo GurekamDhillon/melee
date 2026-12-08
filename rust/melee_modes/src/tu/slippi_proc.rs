@@ -55,6 +55,21 @@ pub const N_AUTO_PICK: u8 = 3;
 pub const N_ORG_CHANGE: u8 = 4;
 pub const N_ORG_PAUSE: u8 = 5;
 
+/// [`Proc::my_color`]: the declaration was not made here (the set page, an earlier select): the door's colour.
+pub const NO_COLOR: u8 = 0xFF;
+
+/// The revision the select last locked in on (`ready`), recorded the moment it locks in (0: none); the host takes it.
+static LOCK_REV: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+pub fn note_lock(rev: u32) {
+    LOCK_REV.store(rev, core::sync::atomic::Ordering::Relaxed);
+}
+
+/// The revision a lock-in was made on since the last call (the host's staleness record, ladder_ranked.rs).
+pub fn take_lock_rev() -> Option<u32> {
+    Some(LOCK_REV.swap(0, core::sync::atomic::Ordering::Relaxed)).filter(|&r| r != 0)
+}
+
 /// A note stays this long (2 s).
 pub const NOTE_FRAMES: u16 = 120;
 /// The last stage flashes this long before the stage select leaves (1 s).
@@ -100,7 +115,8 @@ pub struct Proc {
     /// The online stages, in `ONLINE_STAGES` order.
     pub stages: [StageTile; 6],
     pub chosen: Option<u16>,
-    /// This player's declared fighter (external id), and the colour it was declared with (kept here).
+    /// This player's declared fighter (external id), and the colour it was declared with (kept here;
+    /// [`NO_COLOR`]: not declared from this select, the door's colour is used).
     pub my_char: Option<u8>,
     pub my_color: u8,
     /// Game 1's character step timed out for this player (the fighter played is accepted as it is).
@@ -291,7 +307,7 @@ pub fn guided_css(p: &Proc, trigger: u32, ready: bool, ck: i8, color: u8, choose
                 (None, Some(f)) => f,
                 (None, None) => return CssAct::None,
             };
-            let color = if p.my_char.is_some() { p.my_color } else { color };
+            let color = if p.my_char.is_some() && p.my_color != NO_COLOR { p.my_color } else { color };
             let stage = if chooser { p.chosen } else { None };
             if chooser && stage.is_none() {
                 return CssAct::None;

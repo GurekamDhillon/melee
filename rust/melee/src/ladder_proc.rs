@@ -316,7 +316,7 @@ pub fn newer(held: Option<&ProcState>, new: &ProcState) -> bool {
 pub fn to_cell(st: &ProcState, front: u8, name: &str, now: i64) -> melee_modes::tu::slippi_proc::Proc {
     use melee_modes::tu::slippi_css::ONLINE_STAGES;
     use melee_modes::tu::slippi_proc as sp;
-    let mut p = sp::Proc { front, name: name.into(), rev: st.rev, ..Default::default() };
+    let mut p = sp::Proc { front, name: name.into(), rev: st.rev, set: st.set_id, missed: st.missed, ..Default::default() };
     p.phase = match st.phase {
         Phase::Procedure => sp::PH_PROCEDURE,
         Phase::Ready => sp::PH_READY,
@@ -500,6 +500,9 @@ mod tests {
         assert_eq!(c.stages[2].look, sp::TL_WON);
         assert_eq!((c.step, c.mine, c.left, c.secs, c.phase, c.game_no, c.score), (sp::PS_PICK, true, 1, 17, sp::PH_PROCEDURE, 2, [1, 0]));
         assert_eq!(c.link.as_str(), "example.org/ladder/sets/812");
+        assert_eq!((c.set, c.missed), (812, s.missed), "the set id and missed turns reach the cell");
+        let rj = p(r#"{"set_id":5,"rev":7,"phase":"rejoin_wait","missed":{"me":2,"opponent":1}}"#);
+        assert_eq!((to_cell(&rj, sp::PF_GUIDED, "", 0).set, to_cell(&rj, sp::PF_GUIDED, "", 0).missed), (5, [2, 1]));
         assert_eq!(c, to_cell(&s, sp::PF_GUIDED, "Zest", 1765119983), "stable");
         // a stage the state does not list is out of the pool
         let few = p(r#"{"set_id":5,"rev":1,"phase":"procedure","stages":[{"id":31,"state":"open"}]}"#);

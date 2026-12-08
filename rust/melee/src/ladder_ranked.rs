@@ -493,6 +493,12 @@ impl RetailPlay {
                 l.line1 = lines[0].as_str().into();
                 l.line2 = lines[1].as_str().into();
                 l.line3 = lines[2].as_str().into();
+                // the set-over card names a winner only on the site's count, with the site's score
+                let counted = verdict.filter(|x| x.word == "Counted");
+                l.verdict = counted.is_some();
+                if let Some(c) = counted {
+                    l.wins = [c.wins[0].clamp(0, 99) as u8, c.wins[1].clamp(0, 99) as u8];
+                }
                 l.name = std::str::from_utf8(&opp).unwrap_or("").trim_end_matches('\0').into();
             });
             if leave && on_css {
@@ -738,6 +744,8 @@ impl RetailPlay {
         lad.on = so::enabled() && (ranked || in_set);
         lad.expired = st.expired > 0;
         lad.mid_set = in_set;
+        // only the set-over screen (above) carries the site's count
+        lad.verdict = false;
         if !in_set {
             lad.confirm = false;
         }

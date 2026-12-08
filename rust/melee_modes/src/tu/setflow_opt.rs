@@ -149,46 +149,23 @@ pub fn project(p: &Proc, o: &Optimism) -> Shown {
     Shown(q, pend)
 }
 
-/// Task 3 moves these to `setflow_view.rs` (`pub(super)`).
+/// A guided strike step at rev 10, game 1, every online stage open, this player's turn (shared by the set-flow tests).
 #[cfg(test)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct TileView {
-    look: u8,
-    by_me: bool,
-    pending: bool,
-}
-
-#[cfg(test)]
-fn view_tile(s: &Shown, id: u16) -> TileView {
-    let t = s.0.stages.iter().find(|t| t.id == id).copied().unwrap_or_default();
-    TileView { look: t.look, by_me: t.by_me, pending: s.1.tile == Some(id) }
-}
-
-#[cfg(test)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct StampView {
-    ck: Option<u8>,
-    pending: bool,
-}
-
-#[cfg(test)]
-fn stamp_mine(s: &Shown) -> StampView {
-    StampView { ck: s.0.my_char, pending: s.1.mine }
+pub(super) fn strike_proc() -> Proc {
+    use super::slippi_css::ONLINE_STAGES;
+    use super::slippi_proc::{StageTile, PH_PROCEDURE, TL_OPEN};
+    let mut stages = [StageTile::default(); 6];
+    for (i, t) in stages.iter_mut().enumerate() {
+        *t = StageTile { id: ONLINE_STAGES[i], look: TL_OPEN, by_me: false, by_org: false };
+    }
+    Proc { front: PF_GUIDED, phase: PH_PROCEDURE, step: PS_STRIKE, mine: true, rev: 10, game_no: 1, stages, ..Default::default() }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::slippi_css::ONLINE_STAGES;
+    use super::super::setflow_view::{stamp_mine, view_tile, Stamp};
     use super::super::slippi_proc::*;
-
-    fn strike_proc() -> Proc {
-        let mut stages = [StageTile::default(); 6];
-        for (i, t) in stages.iter_mut().enumerate() {
-            *t = StageTile { id: ONLINE_STAGES[i], look: TL_OPEN, by_me: false, by_org: false };
-        }
-        Proc { front: PF_GUIDED, phase: PH_PROCEDURE, step: PS_STRIKE, mine: true, rev: 10, game_no: 1, stages, ..Default::default() }
-    }
     #[test] fn pending_shows_at_once() {
         let p = strike_proc(); let mut o = Optimism::default();
         opt_note(&mut o, ProcReq::Stage { id: 31 }, &p);
@@ -256,7 +233,7 @@ mod tests {
     #[test] fn declare_pending_then_confirmed() {
         let p = Proc { step: PS_CHAR, ..strike_proc() }; let mut o = Optimism::default();
         opt_note(&mut o, ProcReq::Declare { ck: 20, color: 1 }, &p);
-        assert!(stamp_mine(&project(&p, &o)).pending);
+        assert_eq!(stamp_mine(&project(&p, &o)), Stamp::Locked { pending: true });
         let q = Proc { rev: 11, my_char: Some(20), ..p };
         assert_eq!(opt_tick(&mut o, &q), Settle::Confirmed);
     }

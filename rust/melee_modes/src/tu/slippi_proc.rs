@@ -144,6 +144,10 @@ pub struct Proc {
     pub b8: Option<u16>,
     /// The site's revision this was made from.
     pub rev: u32,
+    /// The site's set id (`ProcState.set_id`): the set log starts over when it changes.
+    pub set: i64,
+    /// Turns the site played for a player who let the clock run out, `[me, opponent]` (`ProcState.missed`).
+    pub missed: [u8; 2],
 }
 
 pub static PROC: HostCell<Proc> = HostCell::new(&melee_hoststate::SELECT_PROC, Proc::default);

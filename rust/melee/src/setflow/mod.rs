@@ -10,8 +10,10 @@
 //!
 //! The strike board (Task 9, [`board`]) takes over the online stage select in a guided set's stage steps; the
 //! character select of the guided and ladder flows draws its strip, stamps and "LOCK IN?" over the vanilla select
-//! (Task 10, [`css`]); the connection panel (Task 13, [`conn`]) sits over any of them; the other screens still draw the skeleton's placeholder (the 4:3 band's outline
-//! and the score strip's plates). `MELEE_SETFLOW_DEMO=01..08, 10..16` (not in real-net builds) writes the mockups'
+//! (Task 10, [`css`]); the connection panel (Task 13, [`conn`]) sits over any of them, and a set's connection error in
+//! its look (Task 14); the fallback shows the strip and one status plate (Task 14, [`plate`]); the set flows' one Z
+//! prompt sits at the select's foot. The other screens still draw the skeleton's placeholder (the 4:3 band's outline
+//! and the score strip's plates). `MELEE_SETFLOW_DEMO=01..17` (not in real-net builds) writes the mockups'
 //! states to the cells every tick
 //! and draws over whatever scene shows; `MELEE_SETFLOW_SHOT=<png>` rasters the UI frame once the demo settled
 //! (`MELEE_SETFLOW_SHOT_SIZE=1280x720|1920x1080`, `MELEE_SETFLOW_SHOT_ASPECT=wide|4:3`).
@@ -22,6 +24,7 @@ pub mod css;
 pub mod demo;
 pub mod look;
 pub mod motion;
+pub mod plate;
 
 use melee_gx::ui::{Atlas, AtlasRect, UiFrame};
 use melee_modes::tu::setflow::{flow_of, one_way_at, screen_for, screens, seq_game, Flow, Local, OneWay};
@@ -237,6 +240,13 @@ pub struct SetFlowLayer {
     /// The connection panel this tick (Task 13), drawn over every other piece; its ticks shown.
     conn: Option<conn::ConnData>,
     conn_frames: u32,
+    /// A set flow's connection error this tick (Task 14), drawn in the connection panel's look over every other piece.
+    err: Option<conn::ErrData>,
+    /// The fallback's status plate this tick (Task 14), on the select.
+    plate: Option<plate::PlateData>,
+    plate_frames: u32,
+    /// The set flows' one Z prompt this tick (`setflow_view::prompt`).
+    prompt: melee_modes::tu::setflow_view::Prompt,
     art: ArtCache,
     /// Drawing this tick (a set flow on the online select).
     on: bool,
@@ -308,6 +318,10 @@ impl SetFlowLayer {
             conn_total: 0,
             conn: None,
             conn_frames: 0,
+            err: None,
+            plate: None,
+            plate_frames: 0,
+            prompt: melee_modes::tu::setflow_view::Prompt::None,
             art: ArtCache::default(),
             on: false,
             demo,
@@ -396,6 +410,7 @@ impl SetFlowLayer {
             self.css = None;
             self.card = None;
             self.conn = None;
+            self.clear_select();
             self.set_hold(0);
             return;
         }
@@ -408,6 +423,7 @@ impl SetFlowLayer {
             self.css = None;
             self.card = None;
             self.conn = None;
+            self.clear_select();
             self.set_hold(0);
             return;
         }
@@ -432,9 +448,13 @@ impl SetFlowLayer {
             self.board = None;
             self.css = None;
             self.conn = None;
+            self.clear_select();
             return;
         }
         self.conn_step(o, lad, p, &opt);
+        self.err_step(o, lad, p, &opt);
+        self.plate_step(scene, o, lad, p, &opt);
+        self.prompt = melee_modes::tu::setflow_view::prompt(self.flow, lad);
         // the strike board: a guided set's stage step, on the stage select it takes over
         let stage_step = p.phase == PH_PROCEDURE && matches!(p.step, PS_STRIKE | PS_BAN | PS_PICK);
         self.css_step(scene, o, lad, p, &opt);
@@ -559,6 +579,7 @@ impl SetFlowLayer {
             self.board = None;
             self.css = None;
             self.conn = None;
+            self.clear_select();
         }
     }
 
@@ -637,6 +658,55 @@ impl SetFlowLayer {
         self.conn_frames = self.conn_frames.saturating_add(1);
     }
 
+    /// The pieces only the select has (the error, the plate, the prompt): none.
+    fn clear_select(&mut self) {
+        self.err = None;
+        self.plate = None;
+        self.plate_frames = 0;
+        self.prompt = melee_modes::tu::setflow_view::Prompt::None;
+    }
+
+    /// A set flow's connection error (Task 14, audit #13): `setflow_view::set_error` over the cells, on the select.
+    fn err_step(&mut self, o: &Online, lad: &Ladder, p: &Proc, opt: &melee_modes::tu::setflow_opt::Optimism) {
+        let Some(view) = melee_modes::tu::setflow_view::set_error(self.flow, o) else {
+            self.err = None;
+            return;
+        };
+        if self.err.is_none() {
+            eprintln!("setflow: connection error panel up ({} lines)", view.n);
+        }
+        let sh = project(p, opt);
+        let me = melee_modes::tu::slippi_css::user().0;
+        let mut strip = melee_modes::tu::setflow_view::strip(lad, &sh, &me);
+        strip.opp = melee_modes::tu::setflow_view::opp_name(lad, o);
+        self.err = Some(conn::ErrData { view, strip, confirm: lad.confirm });
+    }
+
+    /// The fallback's status plate (Task 14): the flows with a plate (`screens(flow).plate`), on the character select.
+    fn plate_step(&mut self, scene: u8, o: &Online, lad: &Ladder, p: &Proc, opt: &melee_modes::tu::setflow_opt::Optimism) {
+        if scene as u32 != melee_types::GS_CSS || !screens(self.flow).plate {
+            self.plate = None;
+            self.plate_frames = 0;
+            return;
+        }
+        let sh = project(p, opt);
+        let me = melee_modes::tu::slippi_css::user().0;
+        let mut strip = melee_modes::tu::setflow_view::strip(lad, &sh, &me);
+        strip.opp = melee_modes::tu::setflow_view::opp_name(lad, o);
+        self.plate = Some(plate::PlateData { line: plate::plate_line(p), set_stage: plate::b8_set_stage(p), strip, frame: self.plate_frames });
+        self.plate_frames = self.plate_frames.saturating_add(1);
+    }
+
+    /// The set flow's connection error this tick (tests).
+    pub fn error(&self) -> Option<melee_modes::tu::setflow_view::ErrView> {
+        self.err.filter(|_| self.on).map(|d| d.view)
+    }
+
+    /// The fallback's plate this tick (tests).
+    pub fn plate(&self) -> Option<plate::PlateData> {
+        self.plate.filter(|_| self.on)
+    }
+
     /// The connection panel is up (a set waits for a dropped player, on the select).
     pub fn conn_up(&self) -> bool {
         self.on && self.conn.is_some()
@@ -691,12 +761,20 @@ impl SetFlowLayer {
             board::draw(b, &mut p, a, &mut self.art, &d);
         } else if let Some(d) = self.css {
             css::draw(b, &mut p, a, &d);
-        } else if self.conn.is_none() {
+        } else if let Some(d) = self.plate {
+            plate::draw(b, &mut p, a, &d);
+        } else if self.conn.is_none() && self.err.is_none() {
             self.placeholder(b, &p, a);
         }
-        // the connection panel over the base (`setflow_view::top`: Conn over the base layer)
-        if let Some(d) = self.conn {
+        // the connection panel over the base (`setflow_view::top`: Conn over the base layer); a set's connection error
+        // in its look (it carries its own hold row); else the one Z prompt at the select's foot (not on the board or a
+        // card, which carry their own footers)
+        if let Some(d) = self.err {
+            conn::draw_error(b, &mut p, a, &d);
+        } else if let Some(d) = self.conn {
             conn::draw(b, &mut p, a, &d);
+        } else if self.card.is_none() && self.board.is_none() {
+            plate::prompt_footer(b, &p, a, self.prompt);
         }
         self.last_quads = b.len() - q0;
     }
@@ -989,7 +1067,7 @@ mod tests {
     fn demo_parses_its_numbers() {
         assert_eq!(demo::parse("01"), Some(1));
         assert_eq!(demo::parse("8"), Some(8));
-        assert_eq!(demo::parse("09"), None);
+        assert_eq!(demo::parse("09"), Some(9));
         assert_eq!(demo::parse("x"), None);
         assert_eq!(demo::parse("10"), Some(10));
         // every fixture is a set flow the layer draws (07 after its set's first ticks)
@@ -997,8 +1075,11 @@ mod tests {
         assert_eq!(demo::parse("14"), Some(14));
         assert_eq!(demo::parse("15"), Some(15));
         assert_eq!(demo::parse("16"), Some(16));
-        assert_eq!(demo::parse("17"), None);
-        for n in (1..=8).chain(10..=16) {
+        assert_eq!(demo::parse("17"), Some(17));
+        assert_eq!(demo::parse("18"), Some(18));
+        assert_eq!(demo::parse("19"), None);
+        assert_eq!(demo::parse("0"), None);
+        for n in 1..=18 {
             let mut sf = SetFlowLayer::with_demo(None);
             for f in 0..5 {
                 let (lad, p, on, _) = demo::state(n, f);

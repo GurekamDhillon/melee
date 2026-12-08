@@ -314,20 +314,82 @@ pub struct ConnView {
 }
 
 /// The connection panel while a set waits for a dropped player: the procedure's wait (`PH_REJOIN`), else the
-/// ladder's between-games wait (`LP_REJOIN`, who dropped not known).
+/// ladder's between-games wait (`LP_REJOIN`, who dropped not known). `secs` is the site's rejoin clock, -1 when the site
+/// gives none (the layer then shows the game's re-dial, `Ladder.secs`).
 pub fn conn(flow: Flow, on: &Online, lad: &Ladder, sh: &Shown) -> Option<ConnView> {
     if flow == Flow::Off {
         return None;
     }
     let p = &sh.0;
     let (me_dropped, secs) = if p.front != PF_OFF && p.phase == PH_REJOIN {
-        (p.rejoin_me, p.rejoin_secs)
+        // no rejoin clock from the site (-1, `ladder_proc::to_cell`): "no site timer", so the panel shows the game's
+        // own re-dial (`conn::clock`), never 0:00 (Task 13's review, spec call 4)
+        (p.rejoin_me, p.rejoin_secs.max(-1))
     } else if lad.phase == LP_REJOIN {
         (false, lad.secs.clamp(0, i16::MAX as i32) as i16)
     } else {
         return None;
     };
     Some(ConnView { me_dropped, secs, total: secs, forfeit_line: true, hold: on.z_hold })
+}
+
+/// The set flow's one Z prompt (Task 14, audit #8): what the layer says Z does on the select.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Prompt {
+    /// No set flow: the text panel's own prompts (Slippi's).
+    None,
+    /// HOLD Z TO LEAVE: in every set state (connecting, connected, the drop, the error). Mid-set a Z press is stripped
+    /// (`slippi_css::mid_set_keys`), so "Press Z to cancel" was a wrong label.
+    HoldZ,
+    /// The hold completed: "Forfeit set?" with A forfeit, B back (`Ladder.confirm`).
+    Forfeit,
+}
+
+impl Prompt {
+    /// The table's words for the prompt (the question's answer line is `S::AForfeitBBack`).
+    pub fn key(self) -> Option<S> {
+        match self {
+            Prompt::None => None,
+            Prompt::HoldZ => Some(S::HoldZToLeave),
+            Prompt::Forfeit => Some(S::ForfeitSet),
+        }
+    }
+}
+
+/// The prompt for a flow (pure): none outside the set flows, else HOLD Z TO LEAVE, or the question once the hold
+/// completed.
+pub fn prompt(flow: Flow, lad: &Ladder) -> Prompt {
+    if flow == Flow::Off {
+        Prompt::None
+    } else if lad.confirm {
+        Prompt::Forfeit
+    } else {
+        Prompt::HoldZ
+    }
+}
+
+/// A set flow's connection error (Task 14, audit #13), drawn by the layer in the connection panel's look: the
+/// session's words wrapped as Slippi's panel wraps them (`slippi_css::wrap_error`, at most four lines).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ErrView {
+    pub lines: [Text<48>; 4],
+    pub n: u8,
+    /// Frames Z is held (the hold ring: hold Z still leaves the set).
+    pub hold: u16,
+}
+
+/// The error while a set flow is on and the session is in `CONN_ERROR`; None otherwise (outside a set the error is
+/// Slippi's text panel).
+pub fn set_error(flow: Flow, on: &Online) -> Option<ErrView> {
+    if flow == Flow::Off || on.conn != super::slippi_css::CONN_ERROR {
+        return None;
+    }
+    let mut v = ErrView { hold: on.z_hold, ..Default::default() };
+    for (k, l) in super::slippi_css::wrap_error(&on.error).into_iter().take(4).enumerate() {
+        v.lines[k] = l.as_str().into();
+        v.n = k as u8 + 1;
+    }
+    Some(v)
 }
 
 /// The scene under the set flow's layers.
@@ -568,6 +630,16 @@ mod tests {
         assert_eq!((c.secs, c.forfeit_line, c.me_dropped), (45, true, false));
         assert_eq!(conn(Flow::Guided, &on, &lad, &shown(Proc { front: PF_GUIDED, ..Default::default() })), None, "no drop");
         assert_eq!(conn(Flow::Off, &on, &lrj, &shown(rj)), None);
+    }
+    /// Task 13's review (spec call 4): a guided drop the site gives no rejoin clock for reports "no site timer" (-1),
+    /// never 0, so the panel shows the game's own re-dial (`conn::clock`) and not 0:00.
+    #[test] fn conn_without_a_site_timer() {
+        let lad = Ladder { on: true, mid_set: true, phase: LP_REJOIN, secs: 20, ..Default::default() };
+        let rj = Proc { front: PF_GUIDED, phase: PH_REJOIN, rejoin_secs: -1, ..Default::default() };
+        let c = conn(Flow::Guided, &online(), &lad, &shown(rj)).unwrap();
+        assert_eq!((c.secs, c.total), (-1, -1));
+        assert_eq!(conn(Flow::Guided, &online(), &lad, &shown(Proc { rejoin_secs: -7, ..rj })).unwrap().secs, -1);
+        assert_eq!(conn(Flow::Guided, &online(), &lad, &shown(Proc { rejoin_secs: 0, ..rj })).unwrap().secs, 0, "the site's clock ran out");
     }
     #[test] fn strip_score_source() {
         let lad = Ladder { on: true, mid_set: true, wins: [2, 0], event: "Winners R2".into(), name: "Kestrel".into(), ..Default::default() };

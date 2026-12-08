@@ -5307,11 +5307,8 @@ fn gd_icon(id: i32) -> bool {
 
 unsafe fn gd_icons_add() {
     // the online / Slippi and ladder stage selects can't pick a GD stage (not in Hero's online set): no placeholders there
+    // (the strike screen's text canvas went with its strip: the strike board draws it, Task 14)
     if super::slippi_css::on_sss() {
-        if super::slippi_proc::sss_active() {
-            PROC_CANVAS = melee_runtime::tu::sislib::HSD_SisLib_803A611C(0, null_mut(), 9, 0xD, 0, 0xE, 0, 0x13);
-            PROC_SHOWN = std::vec::Vec::new();
-        }
         return;
     }
     GD_ROWS = [(-1, 0); 5];
@@ -5398,10 +5395,7 @@ fn gd_tune(i: usize, d: f32) -> f32 {
 unsafe fn gd_icons_exit() {
     // the text and its canvas go with the scene's objects (the scene teardown frees them)
     GD_TEXT = null_mut();
-    PROC_TEXT = null_mut();
-    PROC_CANVAS = -1;
     SSS_CURSOR = None;
-    PROC_SHOWN = std::vec::Vec::new();
     for r in GD_ROWS.iter() {
         if r.0 >= 0 {
             mnStageSel_803F06D0[r.0 as usize] = StageListInfo::zeroed();
@@ -5413,13 +5407,10 @@ unsafe fn gd_icons_exit() {
 
 // ---------------------------------------------------------------- the bracket procedure's strike screen (slippi_proc.rs)
 
-static mut PROC_CANVAS: i32 = -1;
-static mut PROC_TEXT: *mut HSD_Text = null_mut();
-static mut PROC_SHOWN: std::vec::Vec<std::string::String> = std::vec::Vec::new();
-
-/// The strike screen's strip (the header, the turn line with its timer, the coin or a note, then the stages that are
-/// struck, banned, won here or chosen and by whom), and its tiles: a stage that is out of the pool, struck or banned is
-/// hidden (only open tiles and the won-here ones stay). Reads `PROC` only; writes nothing but its own UI objects.
+/// The strike screen's tiles: a stage that is out of the pool, struck or banned is hidden (only open tiles and the
+/// won-here ones stay). Its text strip (`slippi_proc::sss_lines`) is retired (Task 14): the strike board
+/// (`melee::setflow::board`) draws the turn, the clock, the strike log and the score over this screen. Reads `PROC`
+/// only; writes nothing but its own UI objects.
 unsafe fn proc_strip() {
     use super::slippi_proc as sp;
     let p = sp::proc();
@@ -5437,44 +5428,6 @@ unsafe fn proc_strip() {
             HSD_JObjSetFlagsAll(row.x0, JOBJ_HIDDEN as u32);
         }
     }
-    let lines = sp::sss_lines(&p);
-    if lines == PROC_SHOWN && !PROC_TEXT.is_null() {
-        return;
-    }
-    if !PROC_TEXT.is_null() {
-        melee_runtime::tu::sislib::HSD_SisLib_803A5CC4(PROC_TEXT);
-        PROC_TEXT = null_mut();
-    }
-    if PROC_CANVAS < 0 {
-        return;
-    }
-    let t = melee_runtime::tu::hsd_3A64::HSD_SisLib_803A6754(0, PROC_CANVAS);
-    if t.is_null() {
-        return;
-    }
-    (*t).pos_x = 0.0;
-    (*t).pos_y = 0.0;
-    (*t).default_alignment = 0;
-    (*t).default_kerning = 1;
-    (*t).font_size.x = 1.0;
-    (*t).font_size.y = 1.0;
-    let white = _GXColor { r: 0xff, g: 0xff, b: 0xff, a: 0xff };
-    let gray = _GXColor { r: 0xb0, g: 0xb0, b: 0xb0, a: 0xff };
-    let gold = _GXColor { r: 0xff, g: 0xd8, b: 0x40, a: 0xff };
-    for (i, l) in lines.iter().enumerate() {
-        let s = if l.is_empty() { " " } else { l.as_str() };
-        let (x, y, size, c) = match i {
-            0 => (24.0, 18.0, 0.62, white),
-            1 => (24.0, 42.0, 0.58, if p.mine { gold } else { white }),
-            2 => (24.0, 64.0, 0.5, white),
-            _ => (24.0, 84.0 + 18.0 * (i - 3) as f32, 0.45, gray),
-        };
-        let n = melee_runtime::tu::hsd_3A64::HSD_SisLib_803A6B98_bytes(t, x, y, Some(&super::slippi_css::sis_text(s)));
-        melee_runtime::tu::hsd_3A64::HSD_SisLib_803A7548(t, n, size, size);
-        melee_runtime::tu::hsd_3A64::HSD_SisLib_803A74F0(t, n, &c);
-    }
-    PROC_TEXT = t;
-    PROC_SHOWN = lines;
 }
 
 #[cfg(test)]

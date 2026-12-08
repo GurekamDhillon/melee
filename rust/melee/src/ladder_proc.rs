@@ -368,6 +368,8 @@ pub fn to_cell(st: &ProcState, front: u8, name: &str, now: i64) -> melee_modes::
         _ => None,
     };
     p.coin_mine = st.first_mover_me;
+    // no clock from the site: -1, never 0 (0:00 read as the wait running out; the panel shows the game's re-dial)
+    p.rejoin_secs = -1;
     if let Some((until, me)) = st.rejoin {
         p.rejoin_secs = (until - now).clamp(0, 5999) as i16;
         p.rejoin_me = me;
@@ -503,6 +505,10 @@ mod tests {
         assert_eq!((c.set, c.missed), (812, s.missed), "the set id and missed turns reach the cell");
         let rj = p(r#"{"set_id":5,"rev":7,"phase":"rejoin_wait","missed":{"me":2,"opponent":1}}"#);
         assert_eq!((to_cell(&rj, sp::PF_GUIDED, "", 0).set, to_cell(&rj, sp::PF_GUIDED, "", 0).missed), (5, [2, 1]));
+        // Task 14: a rejoin wait with no `rejoin` clock from the site: none (-1), not 0:00 (the panel shows the re-dial)
+        assert_eq!(to_cell(&rj, sp::PF_GUIDED, "", 0).rejoin_secs, -1);
+        let rjc = p(r#"{"set_id":5,"rev":7,"phase":"rejoin_wait","rejoin":{"until":130,"side":"opponent"}}"#);
+        assert_eq!(to_cell(&rjc, sp::PF_GUIDED, "", 100).rejoin_secs, 30);
         assert_eq!(c, to_cell(&s, sp::PF_GUIDED, "Zest", 1765119983), "stable");
         // a stage the state does not list is out of the pool
         let few = p(r#"{"set_id":5,"rev":1,"phase":"procedure","stages":[{"id":31,"state":"open"}]}"#);

@@ -128,7 +128,7 @@ pub struct Proc {
     pub note: u8,
     pub note_mine: bool,
     pub note_frames: u16,
-    /// The wait for a player (`rejoin_wait`): seconds left, and whether it is this player.
+    /// The wait for a player (`rejoin_wait`): seconds left (-1: the site gave no clock), and whether it is this player.
     pub rejoin_secs: i16,
     pub rejoin_me: bool,
     pub paused_org: bool,
@@ -406,11 +406,6 @@ pub fn fighter_name(ck: u8) -> &'static str {
     N.get(ck as usize).copied().unwrap_or("?")
 }
 
-fn mmss(s: i16) -> String {
-    let s = s.max(0);
-    format!("{}:{:02}", s / 60, s % 60)
-}
-
 /// The tile of an online stage (pure, tested): its slot in `ONLINE_STAGES` order.
 pub fn tile_of(p: &Proc, stage: u16) -> Option<StageTile> {
     let i = ONLINE_STAGES.iter().position(|&s| s == stage)?;
@@ -500,81 +495,6 @@ pub fn fallback_may_lock(p: &Proc) -> bool {
     p.front != PF_FALLBACK || p.phase == PH_READY || p.phase == PH_PLAYING
 }
 
-/// The note's line (pure, tested; the plan's drafted lines).
-pub fn note_line(p: &Proc) -> Option<String> {
-    if p.note_frames == 0 {
-        return None;
-    }
-    Some(match p.note {
-        N_AUTO_STRIKE => "Time's up: random strike".into(),
-        N_AUTO_BAN => "Time's up: random ban".into(),
-        N_AUTO_PICK => "Time's up: random pick".into(),
-        N_ORG_CHANGE => "Changed by organiser".into(),
-        N_ORG_PAUSE => "Paused by organiser".into(),
-        _ => return None,
-    })
-}
-
-/// The select's procedure lines (pure, tested): `(status 1, status 2, status 3, prompt)`; empty strings leave the
-/// panel's own. `name` the opponent's.
-pub fn css_lines(p: &Proc, local_ready: bool) -> [String; 4] {
-    let mut l: [String; 4] = Default::default();
-    let name = p.name.as_str();
-    match p.front {
-        PF_FALLBACK => {
-            if let Some(t) = p.b8 {
-                if let Some(c) = p.chosen {
-                    l[0] = format!("{name} picked {}.", stage_name(t));
-                    l[1] = format!("Set stage: {}", stage_name(c));
-                    l[3] = "A Play it anyway".into();
-                }
-                return l;
-            }
-            if p.phase == PH_PROCEDURE || p.phase == PH_REJOIN {
-                l[2] = p.link.as_str().into();
-                l[3] = "Continue on melee.rs".into();
-            }
-            return l;
-        }
-        PF_GUIDED => {}
-        _ => return l,
-    }
-    if p.phase == PH_REJOIN {
-        if !p.rejoin_me {
-            l[1] = format!("Waiting for {name} {}", mmss(p.rejoin_secs));
-        }
-        return l;
-    }
-    if p.paused_org {
-        l[2] = "Paused by organiser".into();
-        return l;
-    }
-    if p.step == PS_OTHER {
-        l[2] = p.link.as_str().into();
-        l[3] = "Continue on melee.rs".into();
-        return l;
-    }
-    if p.phase == PH_PROCEDURE && p.step == PS_CHAR {
-        if p.mine {
-            if !p.pending {
-                l[1] = format!("Press START to lock in {}", mmss(p.secs));
-            }
-        } else {
-            l[1] = format!("Waiting for {name} {}", mmss(p.secs));
-        }
-    }
-    if !local_ready {
-        // a later game: the winner's declaration is open to the loser before the loser's own
-        if let Some(c) = p.opp_char {
-            l[2] = format!("{name}: {}", fighter_name(c));
-        }
-    }
-    if let Some(n) = note_line(p) {
-        l[2] = n;
-    }
-    l
-}
-
 // ---- the stage select (G6) ----------------------------------------------------------------------------------------
 
 /// What the strike screen does with an A press (pure, tested): `(request, sound)`. `hover` the hovered stage (None:
@@ -592,52 +512,6 @@ pub fn sss_input(p: &Proc, hover: Option<u16>) -> (Option<ProcReq>, i32) {
 pub fn sss_leave(p: &Proc, flash: u16) -> bool {
     let stage_step = p.front == PF_GUIDED && p.phase == PH_PROCEDURE && matches!(p.step, PS_STRIKE | PS_BAN | PS_PICK);
     !stage_step && (p.chosen.is_none() || flash >= FLASH_FRAMES)
-}
-
-/// The strike screen's strip (pure, tested): the header with the score, the turn line with the timer, the coin or a
-/// note, then one line per stage that is not open (struck / banned / won here / chosen, and by whom).
-pub fn sss_lines(p: &Proc) -> std::vec::Vec<String> {
-    let name = p.name.as_str();
-    let mut v = std::vec::Vec::new();
-    let head = if p.game_no <= 1 { "Game 1 \u{B7} Stage strikes".to_string() } else { format!("Game {} \u{B7} Counterpick", p.game_no) };
-    v.push(format!("{head}   {}-{}", p.score[0], p.score[1]));
-    let turn = match (p.step, p.mine) {
-        _ if p.phase == PH_REJOIN => {
-            if p.rejoin_me {
-                String::new()
-            } else {
-                format!("Waiting for {name} {}", mmss(p.rejoin_secs))
-            }
-        }
-        _ if p.paused_org => "Paused by organiser".into(),
-        (PS_STRIKE, true) => format!("{} {}", if p.left >= 2 { "Strike 2 stages" } else { "Strike 1 stage" }, mmss(p.secs)),
-        (PS_STRIKE, false) => format!("{name} is striking {}", mmss(p.secs)),
-        (PS_BAN, true) => format!("Ban 1 stage {}", mmss(p.secs)),
-        (PS_BAN, false) => format!("{name} is banning {}", mmss(p.secs)),
-        (PS_PICK, true) => format!("Pick a stage {}", mmss(p.secs)),
-        (PS_PICK, false) => format!("{name} is picking {}", mmss(p.secs)),
-        _ => p.chosen.map_or(String::new(), |c| stage_name(c).to_string()),
-    };
-    v.push(turn);
-    let third = note_line(p).or_else(|| {
-        (p.game_no <= 1 && p.step == PS_STRIKE).then(|| match p.coin_mine {
-            Some(true) => "Coin toss: you strike first".to_string(),
-            Some(false) => format!("{name} strikes first"),
-            None => String::new(),
-        })
-    });
-    v.push(third.unwrap_or_default());
-    for t in p.stages.iter().filter(|t| t.id != 0) {
-        let who = if t.by_org { "organiser" } else if t.by_me { "You" } else { name };
-        let line = match t.look {
-            TL_STRUCK | TL_BANNED => format!("{}  {who}", stage_name(t.id)),
-            TL_WON => format!("{}  Won here", stage_name(t.id)),
-            TL_CHOSEN => stage_name(t.id).to_string(),
-            _ => continue,
-        };
-        v.push(line);
-    }
-    v
 }
 
 #[cfg(test)]
@@ -716,12 +590,7 @@ pub(crate) mod tests {
         assert!(!fallback_may_lock(&fb));
         assert!(fallback_may_lock(&Proc { phase: PH_READY, ..fb }));
         assert!(fallback_may_lock(&Proc { front: PF_OFF, ..fb }));
-        let l = css_lines(&Proc { link: "melee.rs/ladder/sets/812".into(), ..fb }, false);
-        assert_eq!((l[2].as_str(), l[3].as_str()), ("melee.rs/ladder/sets/812", "Continue on melee.rs"));
-        let b8 = css_lines(&Proc { b8: Some(31), chosen: Some(8), ..fb }, false);
-        assert_eq!(b8[0], "Zest picked Battlefield.");
-        assert_eq!(b8[1], "Set stage: Yoshi's Story");
-        assert_eq!(b8[3], "A Play it anyway");
+        // the fallback's words are the set-flow layer's plate (melee/src/setflow/plate.rs `plate_lines`)
     }
 
     /// G6: A on an open tile at my step strikes it; anything else is refused; the screen leaves after the last flash.
@@ -744,41 +613,9 @@ pub(crate) mod tests {
         assert_eq!(tile_of(&p, 28).map(|t| t.look), Some(TL_STRUCK));
     }
 
+    /// The names the set-flow pieces draw (the select's procedure lines are the layer's plate now, Task 14).
     #[test]
-    fn strip_lines() {
-        let p = Proc { step: PS_STRIKE, left: 2, coin_mine: Some(true), secs: 17, stages: tiles([(TL_OPEN, false), (TL_OUT, false), (TL_OPEN, false), (TL_STRUCK, true), (TL_OPEN, false), (TL_STRUCK, false)]), ..base() };
-        let l = sss_lines(&p);
-        assert_eq!(l[0], "Game 1 \u{B7} Stage strikes   0-0");
-        assert_eq!(l[1], "Strike 2 stages 0:17");
-        assert_eq!(l[2], "Coin toss: you strike first");
-        assert_eq!(&l[3..], ["Dream Land  You".to_string(), "Final Destination  Zest".into()]);
-        let theirs = sss_lines(&Proc { mine: false, coin_mine: Some(false), ..p });
-        assert_eq!((theirs[1].as_str(), theirs[2].as_str()), ("Zest is striking 0:17", "Zest strikes first"));
-        let g2 = Proc { game_no: 2, score: [1, 0], step: PS_BAN, mine: true, stages: tiles([(TL_OPEN, false), (TL_OPEN, false), (TL_WON, false), (TL_OPEN, false), (TL_OPEN, false), (TL_OPEN, false)]), ..base() };
-        let l = sss_lines(&g2);
-        assert_eq!(l[0], "Game 2 \u{B7} Counterpick   1-0");
-        assert_eq!(l[1], "Ban 1 stage 0:42");
-        assert_eq!(l[3], "Yoshi's Story  Won here");
-        assert_eq!(sss_lines(&Proc { step: PS_PICK, mine: false, ..g2 })[1], "Zest is picking 0:42");
-        let auto = Proc { note: N_AUTO_STRIKE, note_frames: 30, ..p };
-        assert_eq!(sss_lines(&auto)[2], "Time's up: random strike");
-        let rj = Proc { phase: PH_REJOIN, rejoin_secs: 119, mine: false, ..p };
-        assert_eq!(sss_lines(&rj)[1], "Waiting for Zest 1:59");
-    }
-
-    /// G8: the select's lines for my turn, the opponent's, the opened declaration, notes and the waits.
-    #[test]
-    fn select_lines() {
-        let p = base();
-        assert_eq!(css_lines(&p, false)[1], "Press START to lock in 0:42");
-        assert_eq!(css_lines(&Proc { mine: false, ..p }, false)[1], "Waiting for Zest 0:42");
-        let g2 = Proc { game_no: 2, mine: true, opp_char: Some(20), ..p };
-        assert_eq!(css_lines(&g2, false)[2], "Zest: Falco");
-        assert_eq!(css_lines(&Proc { note: N_ORG_CHANGE, note_frames: 5, ..p }, false)[2], "Changed by organiser");
-        assert_eq!(css_lines(&Proc { paused_org: true, ..p }, false)[2], "Paused by organiser");
-        assert_eq!(css_lines(&Proc { phase: PH_REJOIN, rejoin_secs: 61, ..p }, false)[1], "Waiting for Zest 1:01");
-        assert_eq!(css_lines(&Proc { step: PS_OTHER, link: "melee.rs/ladder/sets/9".into(), ..p }, false)[3], "Continue on melee.rs");
-        assert_eq!(css_lines(&Proc { front: PF_OFF, ..p }, false), <[String; 4]>::default(), "no procedure: the panel's own");
+    fn names() {
         assert_eq!(fighter_name(25), "Ganondorf");
         assert_eq!(stage_name(28), "Dream Land");
     }

@@ -86,13 +86,19 @@ pub const GEXIT_MENU: u8 = 1;
 pub const GEXIT_SELECT: u8 = 2;
 pub static GATE: super::slippi_css::HostCell<Gate> = super::slippi_css::HostCell::new(&melee_hoststate::LADDER_GATE, || Gate { sfx: -1, ..Default::default() });
 
-/// The gate's panel lines for a phase (pure, tested): `[header, line, timer, prompt]`.
+/// The gate's line's room in characters (the SIS text at the gate's size, inside its box before the frame beside it).
+pub const GATE_LINE_CHARS: usize = 29;
+/// The account's name's room on "Signed in as <name>" (audit #9): the line's room after the words.
+pub const GATE_NAME_CHARS: usize = GATE_LINE_CHARS - "Signed in as ".len();
+
+/// The gate's panel lines for a phase (pure, tested): `[header, line, timer, prompt]`. The account's name is cut to
+/// its room by `setflow_view::fit_name` with "..." (the SIS font has no ellipsis glyph).
 pub fn gate_lines(g: &Gate) -> [String; 4] {
     let mmss = |s: i32| format!("{}:{:02}", s.max(0) / 60, s.max(0) % 60);
     match g.phase {
         GATE_BROWSER => ["Ladder".into(), "Sign in on your browser".into(), mmss(g.secs), "B Cancel".into()],
         GATE_CHECKING => ["Ladder".into(), "Checking account".into(), String::new(), String::new()],
-        GATE_SIGNED_IN => ["Ladder".into(), format!("Signed in as {}", g.name.as_str()), String::new(), String::new()],
+        GATE_SIGNED_IN => ["Ladder".into(), format!("Signed in as {}", super::setflow_view::fit_name(g.name.as_str(), GATE_NAME_CHARS, "...").as_str()), String::new(), String::new()],
         _ => Default::default(),
     }
 }
@@ -797,6 +803,21 @@ mod tests {
         assert_eq!(glyph_to_code_char("Ｂ".as_bytes()), Some(b'B'));
         assert_eq!(glyph_to_code_char("２".as_bytes()), Some(b'2'));
         assert_eq!(glyph_to_code_char("＄".as_bytes()), None);
+    }
+
+    /// Task 14 (audit #9): a long name in the sign-in panel ran into the frame beside it; `fit_name` cuts it to the
+    /// line's room with "..." (the SIS font has no ellipsis glyph). A short name is untouched.
+    #[test]
+    fn signin_name_fits() {
+        let long = "ABCDEFGHIJKLMNOPQRSTUVWX"; // 24 characters
+        let g = Gate { phase: GATE_SIGNED_IN, name: long.into(), ..Default::default() };
+        let l = gate_lines(&g);
+        let name = l[1].strip_prefix("Signed in as ").expect("the line");
+        assert_eq!(name.chars().count(), GATE_NAME_CHARS);
+        assert!(name.ends_with("...") && long.starts_with(name.trim_end_matches("...")), "{name:?}");
+        assert!(l[1].chars().count() <= GATE_LINE_CHARS, "{:?}", l[1]);
+        let short = Gate { name: "Maple".into(), ..g };
+        assert_eq!(gate_lines(&short)[1], "Signed in as Maple");
     }
 
     #[test]

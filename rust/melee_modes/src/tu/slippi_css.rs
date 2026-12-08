@@ -1303,6 +1303,8 @@ static mut PREV_LOCK: bool = false;
 static mut PREV_CONN: u8 = CONN_IDLE;
 static mut TEXT: *mut HSD_Text = core::ptr::null_mut();
 static mut SHOWN: [String; LINES] = [const { String::new() }; LINES];
+/// The set flow the panel last drew for (`setflow::flow_of`'s `prev`). Menu-thread only.
+static mut FLOW: super::setflow::Flow = super::setflow::Flow::Off;
 
 /// The signed-in player (Hero `mu_slippi_user_name` / `mu_slippi_user_code`): the name and connect code of the login
 /// the session searches with. Shown on the select, never written to the log.
@@ -1426,20 +1428,37 @@ pub fn panel_lines(o: &Online, user: &(String, String), lad: &Ladder) -> [String
     panel_lines_proc(o, user, lad, &super::slippi_proc::Proc::default())
 }
 
-/// [`panel_lines`] with a bracket set's procedure (`slippi_proc::css_lines`) over the set's lines.
-pub fn panel_lines_proc(o: &Online, user: &(String, String), lad: &Ladder, pr: &super::slippi_proc::Proc) -> [String; LINES] {
-    let mut l = panel_lines_set(o, user, lad);
-    if lad.on && lad.mid_set && !lad.confirm && o.conn == CONN_SUCCESS && o.mode == so::MODE_DIRECT {
-        let p = super::slippi_proc::css_lines(pr, o.local_ready);
-        for i in 0..3 {
-            if !p[i].is_empty() {
-                l[L_STATUS + i] = printable(&p[i], 34);
-                l[L_SPIN + i] = if p[i].starts_with("Waiting") { SPIN_WAIT.into() } else { String::new() };
-            }
-        }
-        if !p[3].is_empty() {
-            l[L_PROMPT] = printable(&p[3], 34);
-        }
+/// [`panel_lines`] with a bracket set's procedure. The procedure's own lines (the retired `slippi_proc::css_lines`)
+/// only ever showed in a set flow, which no longer draws text lines ([`panel_lines_flow`]): the set-flow layer draws
+/// them (`melee::setflow`, the fallback's plate among them), so these are the set's ladder lines alone.
+pub fn panel_lines_proc(o: &Online, user: &(String, String), lad: &Ladder, _pr: &super::slippi_proc::Proc) -> [String; LINES] {
+    panel_lines_set(o, user, lad)
+}
+
+/// A name in the SIS font: printable ASCII, its '#' as the fullwidth form (as a connect code).
+fn sis_name(s: &str) -> String {
+    code_text(s, 18)
+}
+
+/// The panel's lines for a flow (pure, tested; what `text_think` draws). Off (plain Direct, Unranked, the ladder's
+/// queue select) keeps every line of [`panel_lines_proc`]. A set flow draws its own screens (`screens(flow).text_panel`
+/// is false), so its status lines, spinners, prompt, score and error are blank here (Task 14, audit #1, #8, #10, #13):
+/// the layer draws the strip, the plate, the one Z prompt and the error in the connection panel's look. What stays is
+/// the header (the ladder's or the event's), the opponent in Slippi's "Playing:" place, named as every set-flow piece
+/// names them (`setflow_view::opp_name`, audit #11), and the user box (Task 15's).
+pub fn panel_lines_flow(o: &Online, user: &(String, String), lad: &Ladder, pr: &super::slippi_proc::Proc, flow: super::setflow::Flow) -> [String; LINES] {
+    let mut l = panel_lines_proc(o, user, lad, pr);
+    if super::setflow::screens(flow).text_panel {
+        return l;
+    }
+    for i in (L_STATUS..L_STATUS + 4).chain([L_PROMPT, L_SCORE]).chain(L_SPIN..L_SPIN + 3) {
+        l[i].clear();
+    }
+    if o.conn == CONN_ERROR || l[L_HEADER] == "Error" {
+        l[L_HEADER] = if lad.event.is_empty() { "Ladder".into() } else { printable(&lad.event, 24) };
+    }
+    if !l[L_OPP].is_empty() {
+        l[L_OPP] = sis_name(super::setflow_view::opp_name(lad, o).as_str());
     }
     l
 }
@@ -1664,7 +1683,11 @@ unsafe fn text_think() {
         eprintln!("online css: ladder: found, sound 1");
     }
     let pr = super::slippi_proc::proc();
-    let (mut lines, lock, conn, left) = with(|o| (panel_lines_proc(o, &u, &lad, &pr), o.lock.is_some(), o.conn, core::mem::take(&mut o.left_sound)));
+    // the set flow (as the layer keeps it: the set-over and its rejoin keep the set's flow on the ranked select)
+    let (mut lines, lock, conn, left) = with(|o| {
+        FLOW = super::setflow::flow_of(o, &lad, &pr, FLOW);
+        (panel_lines_flow(o, &u, &lad, &pr, FLOW), o.lock.is_some(), o.conn, core::mem::take(&mut o.left_sound))
+    });
     // Hero's sounds: lock-in lost -> "back" (0); any -> error -> "error" (3); connected -> any -> "back"; and the
     // opponent found gone on a set's way back (the connected -> idle drop this select did not see itself)
     let sfx = sound_edge(PREV_LOCK, lock, PREV_CONN, conn, left);
@@ -2109,6 +2132,125 @@ mod tests {
         let l = panel_lines(&e, &none, &set);
         assert_eq!((l[L_HEADER].as_str(), l[L_SCORE].as_str()), ("Error", ""));
         assert_eq!(panel_lines(&Online { conn: CONN_SUCCESS, ..e }, &none, &set)[L_SCORE], "0-1", "the score while linked");
+    }
+
+    /// Task 14: every set state the select can be in, for each set flow: connecting, connected (chosen, locked, both),
+    /// the drop between games, the error, Forfeit set?, the set over. `(online, ladder, proc)`.
+    fn set_states() -> std::vec::Vec<(Online, Ladder, super::super::slippi_proc::Proc, super::super::setflow::Flow)> {
+        use super::super::setflow::Flow;
+        use super::super::slippi_proc as sp;
+        let base = Ladder { on: true, phase: LP_SET, mid_set: true, name: "Zest".into(), code: "ZEST#2".into(), wins: [1, 0], line1: "Opponent left".into(), secs: 42, ..Default::default() };
+        let mut out = std::vec::Vec::new();
+        for (flow, lad, front) in [
+            (Flow::Ladder, Ladder { random_stage: true, ..base }, sp::PF_OFF),
+            (Flow::Ladder, base, sp::PF_OFF),
+            (Flow::Guided, base, sp::PF_GUIDED),
+            (Flow::Fallback, base, sp::PF_FALLBACK),
+            (Flow::Pending, base, sp::PF_PENDING),
+        ] {
+            let pr = sp::Proc { front, phase: sp::PH_PROCEDURE, step: sp::PS_CHAR, mine: true, secs: 30, name: "Zest".into(), link: "melee.rs/ladder/sets/9".into(), opp_char: Some(20), b8: if front == sp::PF_FALLBACK { Some(31) } else { None }, chosen: Some(8), ..Default::default() };
+            for conn in [CONN_IDLE, CONN_INITIALIZING, CONN_MATCHMAKING, CONN_OPPONENT_CONNECTING, CONN_SUCCESS, CONN_ERROR] {
+                for (chosen, local, remote, winner) in [(false, false, false, WINNER_NULL), (true, false, false, WINNER_LOST), (true, true, false, WINNER_WON), (true, true, true, WINNER_LOST)] {
+                    let o = Online { mode: so::MODE_DIRECT, conn, chosen, local_ready: local, remote_ready: remote, winner, search_code: "ZEST#2".into(), opp_code: "ZEST#2".into(), error: "Your opponent disconnected".into(), ..Default::default() };
+                    for l in [lad, Ladder { phase: LP_REJOIN, ..lad }, Ladder { confirm: true, ..lad }] {
+                        out.push((o.clone(), l, pr, flow));
+                    }
+                    // the set over and its rejoin run on the ranked select
+                    let r = Online { mode: so::MODE_RANKED, ..o.clone() };
+                    out.push((r.clone(), Ladder { phase: LP_OVER, mid_set: false, line1: "Won 2-0".into(), line2: "Counted".into(), ..lad }, pr, flow));
+                    out.push((r, Ladder { phase: LP_REJOIN, ..lad }, pr, flow));
+                }
+            }
+        }
+        out
+    }
+
+    /// Task 14 (audit #1, #10): where a set flow draws its own screens (`text_panel == false`), the select's text panel
+    /// shows no status, spinner, prompt, error or score line: the layer draws them. Plain Direct and the queue select
+    /// keep every line (the `panel`, `ladder_panel` and `ladder_set_panels` tests).
+    #[test]
+    fn text_panel_only_when_off() {
+        use super::super::setflow::{flow_of, screens, Flow};
+        let none = (String::new(), String::new());
+        for (o, lad, pr, flow) in set_states() {
+            assert_eq!(flow_of(&o, &lad, &pr, flow), flow, "{flow:?} {lad:?}: the state is the flow's");
+            assert!(!screens(flow).text_panel);
+            let l = panel_lines_flow(&o, &none, &lad, &pr, flow);
+            for i in (L_STATUS..L_STATUS + 4).chain([L_PROMPT, L_SCORE]).chain(L_SPIN..L_SPIN + 3) {
+                assert!(l[i].is_empty(), "{flow:?} conn {} phase {} confirm {}: line {i} {:?}", o.conn, lad.phase, lad.confirm, l[i]);
+            }
+            assert_ne!(l[L_HEADER], "Error", "{flow:?}: the error is the layer's");
+        }
+        // Off: the panel as before, status, prompt and score included
+        let d = Online { mode: so::MODE_DIRECT, conn: CONN_MATCHMAKING, search_code: "BBBB#002".into(), chosen: true, ..Default::default() };
+        let p = super::super::slippi_proc::Proc::default();
+        assert_eq!(panel_lines_flow(&d, &none, &Ladder::default(), &p, Flow::Off), panel_lines(&d, &none, &Ladder::default()));
+        assert_eq!(panel_lines_flow(&d, &none, &Ladder::default(), &p, Flow::Off)[L_PROMPT], "Press Z to cancel");
+        let q = Online { mode: so::MODE_RANKED, conn: CONN_MATCHMAKING, chosen: true, ..Default::default() };
+        let lad = Ladder { on: true, phase: LP_SEARCHING, secs: 42, ..Default::default() };
+        assert_eq!(panel_lines_flow(&q, &none, &lad, &p, Flow::Off), panel_lines(&q, &none, &lad), "the queue select");
+    }
+
+    /// Task 10's review: lock-in is A to confirm in the set flows; no line a set flow shows says START.
+    #[test]
+    fn set_flow_lines_have_no_start() {
+        let me = ("Maple".to_string(), "MAPL#1".to_string());
+        for (o, lad, pr, flow) in set_states() {
+            for (i, l) in panel_lines_flow(&o, &me, &lad, &pr, flow).iter().enumerate() {
+                assert!(!l.to_uppercase().contains("START"), "{flow:?} conn {} phase {}: line {i} {l:?}", o.conn, lad.phase);
+            }
+        }
+    }
+
+    /// Task 14 (audit #8): one Z prompt in every set state, the table's HOLD Z TO LEAVE (mid-set a Z press is stripped,
+    /// `mid_set_keys`, so "Press Z to cancel" was a wrong label); Forfeit set? while its question is up. Outside a set,
+    /// today's prompts.
+    #[test]
+    fn one_z_prompt_in_a_set() {
+        use super::super::setflow::Flow;
+        use super::super::setflow_strings::{s, S};
+        use super::super::setflow_view::{prompt, Prompt};
+        let none = (String::new(), String::new());
+        for (o, lad, pr, flow) in set_states() {
+            let want = if lad.confirm { Prompt::Forfeit } else { Prompt::HoldZ };
+            assert_eq!(prompt(flow, &lad), want, "{flow:?} conn {} phase {}", o.conn, lad.phase);
+            assert!(!panel_lines_flow(&o, &none, &lad, &pr, flow)[L_PROMPT].contains("Press Z"), "{flow:?} conn {}", o.conn);
+        }
+        assert_eq!(Prompt::HoldZ.key(), Some(S::HoldZToLeave));
+        assert_eq!(s(Prompt::HoldZ.key().unwrap()), "HOLD Z TO LEAVE");
+        assert_eq!(Prompt::Forfeit.key(), Some(S::ForfeitSet));
+        assert_eq!(prompt(Flow::Off, &Ladder { on: true, mid_set: true, ..Default::default() }), Prompt::None);
+        // outside a set: today's prompts on the text panel
+        let p = super::super::slippi_proc::Proc::default();
+        for (conn, want) in [(CONN_MATCHMAKING, "Press Z to cancel"), (CONN_OPPONENT_CONNECTING, "Press Z to cancel"), (CONN_SUCCESS, "Hold Z to disconnect"), (CONN_ERROR, "Press Z to clear error")] {
+            let o = Online { mode: so::MODE_DIRECT, conn, ..Default::default() };
+            assert_eq!(panel_lines_flow(&o, &none, &Ladder::default(), &p, Flow::Off)[L_PROMPT], want);
+        }
+    }
+
+    /// Task 14 (audit #11): the one opponent line left in a set flow (Slippi's "Playing:" place) names them as every
+    /// other set-flow piece does, by `opp_name`; no other line names them.
+    #[test]
+    fn opp_named_once() {
+        use super::super::setflow_view::opp_name;
+        let none = (String::new(), String::new());
+        for (o, lad, pr, flow) in set_states() {
+            let l = panel_lines_flow(&o, &none, &lad, &pr, flow);
+            let name = sis_name(opp_name(&lad, &o).as_str());
+            if !l[L_OPP].is_empty() {
+                assert_eq!(l[L_OPP], name, "{flow:?} conn {} phase {}", o.conn, lad.phase);
+            }
+            for (i, x) in l.iter().enumerate() {
+                if i != L_OPP {
+                    assert!(!x.contains("Zest") && !x.contains("ZEST"), "{flow:?} conn {} phase {}: line {i} {x:?}", o.conn, lad.phase);
+                }
+            }
+        }
+        // the code when the site gives no name (not "name code" as Slippi's place showed)
+        let lad = Ladder { on: true, phase: LP_SET, mid_set: true, code: "ZEST#2".into(), random_stage: true, ..Default::default() };
+        let o = Online { mode: so::MODE_DIRECT, conn: CONN_SUCCESS, chosen: true, opp_code: "ZEST#2".into(), ..Default::default() };
+        let l = panel_lines_flow(&o, &none, &lad, &super::super::slippi_proc::Proc::default(), super::super::setflow::Flow::Ladder);
+        assert_eq!((l[L_PLAYING].as_str(), l[L_OPP].as_str()), ("Playing:", "ZEST\u{FF03}2"));
     }
 
     #[test]

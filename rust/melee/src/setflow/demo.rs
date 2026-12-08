@@ -1,4 +1,4 @@
-//! TEST ONLY: `MELEE_SETFLOW_DEMO=01..08` (and 10..16), the approved mockups' states (menu/out_setflow/01..08, made by
+//! TEST ONLY: `MELEE_SETFLOW_DEMO=01..08` (and 09..18), the approved mockups' states (menu/out_setflow/01..08, made by
 //! menu/pipeline/setflow/setflow.py) written to the select's host cells (`PROC`, `LADDER`, `ONLINE`) every tick, so the
 //! set-flow layer's drawing can be iterated on them without a site or a peer. Compiled out with `real-net` (the same
 //! as `MELEE_NP_TEST_FEATURES`): a release build never reads the variable.
@@ -20,7 +20,7 @@ pub const DL: u16 = 0x1C;
 pub const BF: u16 = 0x1F;
 pub const FD: u16 = 0x20;
 
-/// The demo asked for (1..=8, 10..=16), or None. Always None in a real-net build.
+/// The demo asked for (1..=18), or None. Always None in a real-net build.
 pub fn from_env() -> Option<u8> {
     #[cfg(feature = "real-net")]
     let v: Option<u8> = None;
@@ -32,14 +32,17 @@ pub fn from_env() -> Option<u8> {
 /// `01`..`08` (or `1`..`8`), `10` (the board's question, Task 9), `11` (the select's question, Task 10) and the
 /// cards of Task 11: `12` (the intro card counting game 1), `13` (the set under review), `14` (waiting for the
 /// opponent's fighter), `15` (a set over whose final word is not a count: not counted, the set forfeited) and `16`
-/// (Task 13: demo 08's connection panel when I am the one who dropped: RECONNECTING).
+/// (Task 13: demo 08's connection panel when I am the one who dropped: RECONNECTING). Task 14 (no mockups): `09` the
+/// fallback's status plate (the set page runs game 2's procedure: continue on melee.rs), `17` a set's connection error
+/// (the link dropped in game 2), `18` the fallback's B8 question (the chooser locked in on another stage).
 pub fn parse(s: &str) -> Option<u8> {
-    s.trim().parse::<u8>().ok().filter(|n| (1..=8).contains(n) || (10..=16).contains(n))
+    s.trim().parse::<u8>().ok().filter(|n| (1..=18).contains(n))
 }
 
-/// The scene the demo draws as: the character select for its CSS states (04, 05, 11), else the stage select.
+/// The scene the demo draws as: the character select for its CSS states (04, 05, 09, 11, 17, 18), else the stage
+/// select.
 pub fn scene(n: u8) -> u8 {
-    if matches!(n, 4 | 5 | 11) {
+    if matches!(n, 4 | 5 | 9 | 11 | 17 | 18) {
         melee_types::GS_CSS as u8
     } else {
         melee_types::GS_SSS as u8
@@ -225,6 +228,29 @@ pub fn state(n: u8, frame: u32) -> (Ladder, Proc, impl Fn(&mut Online), Local) {
                 lad.mid_set = false;
             }
         }
+        // the fallback (a stock Slippi peer), game 2 (1-0): the set page runs the game's procedure (09); the chooser
+        // locked in on Battlefield, the set's stage is Yoshi's Story (18: B8)
+        9 | 18 => {
+            if after_g1(&mut p, BF) {
+                p.front = PF_FALLBACK;
+                p.score = [1, 0];
+                p.step = PS_OTHER;
+                if n == 18 {
+                    p.phase = PH_READY;
+                    p.chosen = Some(YS);
+                    p.b8 = Some(BF);
+                }
+            }
+        }
+        // the link dropped in game 2's select (1-0): the session's error, in the set's connection-panel look
+        17 => {
+            if after_g1(&mut p, BF) {
+                p.score = [1, 0];
+                p.step = PS_CHAR;
+                p.mine = true;
+                p.opp_char = Some(marth);
+            }
+        }
         // connection problem in game 2 (1-0): MORROW dropped, 0:12 of 0:30 left (16: I dropped)
         _ => {
             if after_g1(&mut p, BF) {
@@ -242,12 +268,17 @@ pub fn state(n: u8, frame: u32) -> (Ladder, Proc, impl Fn(&mut Online), Local) {
     let game = p.game_no.saturating_sub(1) as u32;
     // the connection panels (08, 16): Z held 42 of FORFEIT_HOLD's 120 frames, the mockup's 35% ring
     let z_hold = if matches!(n, 8 | 16) { Some(42u16) } else { None };
+    let error = n == 17;
     let on = move |o: &mut Online| {
         o.mode = MODE_DIRECT;
         o.opp_code.set("MORR#7");
         o.game = game;
         if let Some(z) = z_hold {
             o.z_hold = z;
+        }
+        if error {
+            o.conn = melee_modes::tu::slippi_css::CONN_ERROR;
+            o.error.set(crate::slippi_css_host::opp_left_words());
         }
     };
     (lad, p, on, l)

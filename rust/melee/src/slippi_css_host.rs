@@ -16,6 +16,12 @@ static HANDOFF: melee_engine::arena::SysStatic<Option<Vec<String>>> = melee_engi
 /// Both sides locked in: from then on this process is handing over to the match.
 static LOCKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// A dropped link's error, as the player reads it: the table's words (`S::OpponentDisconnected`), the same in a set
+/// as on Unranked's idle note (Task 14, audit #13).
+pub fn opp_left_words() -> &'static str {
+    melee_modes::tu::setflow_strings::s(melee_modes::tu::setflow_strings::S::OpponentDisconnected)
+}
+
 /// The game of the set the handoff's match is (0: the first), as it was at the lock-in.
 static HANDOFF_GAME: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 pub fn handoff_game() -> u32 {
@@ -253,7 +259,7 @@ pub fn start_rematch() -> Option<i32> {
                 // told and back on the idle select with the fighter kept. No search until the player presses Start.
                 eprintln!("online css: rematch: the opponent left; back on the idle select, no search");
                 sc::go_idle_if(sess, |o| {
-                    o.error = "Your opponent disconnected".into();
+                    o.error = opp_left_words().into();
                     // a real leave: the disconnect sound, once. A drop the select saw connected sounds on its own
                     // edge (connected -> idle, text_think); this one covers a link already closed on the way back.
                     o.left_sound = true;
@@ -525,7 +531,8 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
                     sc::with_session(sess, |o| o.conn = sc::CONN_SUCCESS);
                 }
             }
-            Status::Disconnected => return Err("the opponent disconnected".into()),
+            // the table's words, the same as Unranked's (Task 14, audit #13); `contains("disconnected")` still matches
+            Status::Disconnected => return Err(opp_left_words().into()),
             Status::Failed => return Err(format!("the opponent's link {:?}", cl.status)),
             _ => {}
         }

@@ -104,6 +104,9 @@ pub struct Change {
     pub live: bool,
 }
 
+/// Ticks (half a second) in which a pad that just (re)connected gives the overlay no presses.
+pub const RECONNECT_SETTLE: u8 = 30;
+
 pub struct Overlay {
     pub open: bool,
     /// The device row was built while the device prefetch was running (filled at the first open).
@@ -114,6 +117,10 @@ pub struct Overlay {
     /// The port that opened it (its pad is masked while open); None: opened from the keyboard.
     owner: Option<usize>,
     prev: [u16; 4],
+    /// Per port: the pad was connected on the last tick (`err == PAD_ERR_NONE`).
+    was_connected: [bool; 4],
+    /// Per port: ticks left in which a pad that just (re)connected gives no presses (`RECONNECT_SETTLE`).
+    settle: [u8; 4],
     held: u32,
     stick_prev: i8,
     f1_prev: bool,
@@ -357,6 +364,8 @@ impl Overlay {
             row: 0,
             owner: None,
             prev: [0; 4],
+            was_connected: [true; 4],
+            settle: [0; 4],
             held: 0,
             stick_prev: 0,
             f1_prev: false,
@@ -528,7 +537,17 @@ impl Overlay {
     pub fn input(&mut self, live: &[PADStatus; 4], four: &mut [PADStatus; 4], mask: bool, f1: bool, keys: &[u32]) -> bool {
         let mut edges = [0u16; 4];
         for p in 0..4 {
-            edges[p] = live[p].button & !self.prev[p];
+            // a pad that just (re)connected (the GC adapter reclaimed after Alt-Tab: every port reads "no
+            // controller" while it is suspended, then its first reports) gives no presses for RECONNECT_SETTLE
+            // ticks: its first report is compared with nothing real, and a held D-pad Down + Start there opened the
+            // overlay on its own (Dec 7). Its state becomes the baseline instead.
+            let connected = live[p].err == PAD_ERR_NONE;
+            if connected && !self.was_connected[p] {
+                self.settle[p] = RECONNECT_SETTLE;
+            }
+            self.was_connected[p] = connected;
+            edges[p] = if self.settle[p] > 0 { 0 } else { live[p].button & !self.prev[p] };
+            self.settle[p] = self.settle[p].saturating_sub(1);
             self.prev[p] = live[p].button;
         }
         if f1 && !self.f1_prev {
@@ -921,6 +940,41 @@ mod tests {
         assert!(o.open);
         o.input(&idle, &mut idle.clone(), true, false, &[1 << 24 | 2]);
         assert!(!o.open);
+    }
+
+    /// Dec 7: Alt-Tab back into the game reclaimed the GC adapter ("resumed (window focused) - reclaiming"), and the
+    /// overlay opened on its own: the ports read "no controller" while the adapter was suspended, and the first reports
+    /// after the reopen counted as a D-pad Down + Start press. A pad that just reconnected gives no presses for a
+    /// moment; a real combo after that still opens it.
+    #[test]
+    fn a_reconnected_pad_never_opens_the_overlay() {
+        let mut o = Overlay::new(40);
+        o.save = false;
+        let idle = [PADStatus::zeroed(); 4];
+        let mut gone = idle;
+        gone[0].err = PAD_ERR_NO_CONTROLLER;
+        // suspended (Alt-Tab away): no controller on port 1
+        for _ in 0..5 {
+            o.input(&gone, &mut gone.clone(), true, false, &[]);
+        }
+        // the first reports after the reopen read Down + Start
+        let mut combo = idle;
+        combo[0] = pad(PAD_BUTTON_DOWN | PAD_BUTTON_START);
+        for _ in 0..3 {
+            let mut four = combo;
+            o.input(&combo, &mut four, true, false, &[]);
+            assert!(!o.open, "a reconnect's first reports never open the overlay");
+            assert_eq!(four[0].button, PAD_BUTTON_DOWN | PAD_BUTTON_START, "and reach the game untouched");
+        }
+        // released, the settle passes, then a real combo opens it
+        for _ in 0..RECONNECT_SETTLE {
+            o.input(&idle, &mut idle.clone(), true, false, &[]);
+        }
+        let mut down = idle;
+        down[0] = pad(PAD_BUTTON_DOWN);
+        o.input(&down, &mut down.clone(), true, false, &[]);
+        o.input(&combo, &mut combo.clone(), true, false, &[]);
+        assert!(o.open, "a real Down + Start still opens it");
     }
 
     #[test]

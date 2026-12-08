@@ -598,16 +598,17 @@ pub fn online_feed() -> Result<(std::net::Ipv4Addr, u16), &'static str> {
 /// The netplay port, moved off the feed's: the feed must sit where the Launcher looks (51441), and any netplay port
 /// works with matchmaking (it is told the port). Both are UDP (ENet over UDP for the feed), so a shared number is a
 /// real clash: Linux refuses 127.0.0.1:P next to 0.0.0.0:P, and Windows let the two share it only by accident (the
-/// Nov 28 10048, notes/slippi-online.md 19.3).
+/// Nov 28 10048, notes/slippi-online.md 19.3). 51441 itself is never a netplay port, feed on or off: it is the
+/// Slippi feed's well-known number, which Slippi Dolphin's own feed (or our next run's) may hold at any time (Dec 7:
+/// a launcher's `YOUGAME_SLIPPI_UDP_PORT=51441` found it busy and the search went on without a socket).
 pub fn netplay_port_clear(netplay: u16, feed: Option<u16>) -> u16 {
-    match feed {
-        Some(f) if f == netplay => {
-            let to = if NETPLAY_PORT_DEFAULT != f { NETPLAY_PORT_DEFAULT } else { NETPLAY_PORT_DEFAULT + 1 };
-            log(&format!("the netplay port {netplay} is the Slippi spectator feed's: netplay moves to {to} (the feed stays put; the Launcher's Broadcast reads 127.0.0.1:{FEED_PORT_DEFAULT})"));
-            to
-        }
-        _ => netplay,
+    if netplay != FEED_PORT_DEFAULT && Some(netplay) != feed {
+        return netplay;
     }
+    let to = if Some(NETPLAY_PORT_DEFAULT) != feed { NETPLAY_PORT_DEFAULT } else { NETPLAY_PORT_DEFAULT + 1 };
+    let why = if Some(netplay) == feed { "the Slippi spectator feed's (on in this run)" } else { "the Slippi spectator feed's well-known port" };
+    log(&format!("the netplay port {netplay} is {why}: netplay moves to {to} (the feed stays put; the Launcher's Broadcast reads 127.0.0.1:{FEED_PORT_DEFAULT})"));
+    to
 }
 
 /// `play`'s `--slippi-port` in `args` moved off the feed's (`netplay_port_clear`), for the online select's searches
@@ -758,8 +759,12 @@ mod tests {
         assert_ne!(NETPLAY_PORT_DEFAULT, FEED_PORT_DEFAULT);
         assert_eq!(netplay_port_clear(51441, Some(51441)), NETPLAY_PORT_DEFAULT);
         assert_eq!(netplay_port_clear(41441, Some(41441)), 41442);
-        assert_eq!(netplay_port_clear(51441, None), 51441);
+        // 51441 is never a netplay port, feed on or off (Dec 7: a launcher named it, Slippi's feed held it)
+        assert_eq!(netplay_port_clear(51441, None), NETPLAY_PORT_DEFAULT);
+        assert_eq!(netplay_port_clear(51441, Some(52002)), NETPLAY_PORT_DEFAULT);
+        assert_eq!(netplay_port_clear(51441, Some(NETPLAY_PORT_DEFAULT)), NETPLAY_PORT_DEFAULT + 1);
         assert_eq!(netplay_port_clear(43270, Some(51441)), 43270);
+        assert_eq!(netplay_port_clear(43270, None), 43270);
     }
 
     /// A long-lived output keeps the running and the previous game; cursors stay absolute, and a consumer whose cursor

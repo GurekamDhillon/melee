@@ -349,11 +349,25 @@ impl MatchResult {
     }
 }
 
+/// The LAN address the join advertises: an IPv4 literal only (Slippi's service and every client speak IPv4; an IPv6
+/// or a name in `lan_ip` would hand the opponent an address its client cannot use), else 127.0.0.1 as when unknown.
+pub fn advertised_lan_ip(lan_ip: &str) -> String {
+    match lan_ip.parse::<Ipv4Addr>() {
+        Ok(ip) if !ip.is_unspecified() => ip.to_string(),
+        _ => {
+            if !lan_ip.is_empty() {
+                eprintln!("slippi: mm: the LAN address is not IPv4; the join advertises 127.0.0.1 instead");
+            }
+            "127.0.0.1".into()
+        }
+    }
+}
+
 /// `join` as `protocol.rs` serializes it (the search code goes as its Shift-JIS bytes; ASCII codes are those bytes).
 pub fn join_message(r: &JoinRequest) -> String {
     // Hero's `join_json` (slippi_mm_service.cpp, the 3.7.0 service): `port` is the public (STUN) port when known,
     // candidates are `{ip, port, type}` (srflx first, then the LAN host), natType from two STUN answers
-    let lan_ip = if r.lan_ip.is_empty() { "127.0.0.1" } else { &r.lan_ip };
+    let lan_ip = &advertised_lan_ip(&r.lan_ip);
     let lan = format!("{lan_ip}:{}", r.port);
     let mut cands = Vec::new();
     if let Some(x) = r.reflexive {
@@ -396,6 +410,16 @@ pub enum Target {
 fn plain_ok(host: &str) -> bool {
     let h = host.trim_start_matches('[').trim_end_matches(']');
     h.eq_ignore_ascii_case("localhost") || h.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+/// The resolved address a [`Target::Real`] connection dials: the first, or with `v4_only` the first IPv4 (a name
+/// that resolves IPv6 first, as `mm.slippi.gg` may on a dual-stack network, still goes over IPv4).
+fn pick_addr(mut addrs: impl Iterator<Item = std::net::SocketAddr>, v4_only: bool) -> Option<std::net::SocketAddr> {
+    if v4_only {
+        addrs.find(|a| a.is_ipv4())
+    } else {
+        addrs.next()
+    }
 }
 
 /// The address a [`Target::Lan`] connection may reach.
@@ -460,6 +484,12 @@ impl Ws {
         Self::connect_with(url, timeout, target, "")
     }
 
+    /// [`Ws::connect_to`] over IPv4 only, as stock Slippi reaches its matchmaking service (and as [`join_enet`]
+    /// does): the service sees the address the join comes from, and an IPv6 one is no use to an IPv4 opponent.
+    pub fn connect_v4(url: &str, timeout: Duration, target: Target) -> Result<Ws, String> {
+        Self::connect_inner(url, timeout, target, "", true)
+    }
+
     /// The request target (path and query) of a `ws://` / `wss://` URL, exactly as [`Ws::connect_with`] sends it.
     pub fn request_target(url: &str) -> String {
         let rest = url.strip_prefix("wss://").or_else(|| url.strip_prefix("ws://")).unwrap_or(url);
@@ -468,6 +498,10 @@ impl Ws {
 
     /// [`Ws::connect_to`] with extra request header lines (`extra`: each line ending in `\r\n`).
     pub fn connect_with(url: &str, timeout: Duration, target: Target, extra: &str) -> Result<Ws, String> {
+        Self::connect_inner(url, timeout, target, extra, false)
+    }
+
+    fn connect_inner(url: &str, timeout: Duration, target: Target, extra: &str, v4_only: bool) -> Result<Ws, String> {
         let (tls, rest) = match (url.strip_prefix("ws://"), url.strip_prefix("wss://")) {
             (Some(r), _) => (false, r),
             (_, Some(r)) => (true, r),
@@ -496,7 +530,7 @@ impl Ws {
                 if !tls && !plain_ok(host) {
                     return Err("a real server must be wss:// (plain ws:// only to 127.0.0.1)".into());
                 }
-                (host, port).to_socket_addrs().map_err(|e| format!("resolve the server host: {e}"))?.next().ok_or("no address")?
+                pick_addr((host, port).to_socket_addrs().map_err(|e| format!("resolve the server host: {e}"))?, v4_only).ok_or(if v4_only { "no IPv4 address" } else { "no address" })?
             }
             Target::Lan => {
                 if tls {
@@ -784,7 +818,8 @@ pub fn join_to(url: &str, req: &JoinRequest, timeout: Duration, target: Target, 
     if leave("") {
         return Err("left".into());
     }
-    let mut ws = Ws::connect_to(url, Duration::from_secs(5), target)?;
+    // IPv4 only, as stock Slippi and `join_enet` (Dec 7: the first resolved address could be IPv6)
+    let mut ws = Ws::connect_v4(url, Duration::from_secs(5), target)?;
     if leave("") {
         ws.close();
         return Err("left".into());
@@ -851,7 +886,7 @@ pub const ENET_MM_PORT: u16 = 43113;
 /// `create-ticket` as SlippiMatchmaking 3.x builds it (no `port`/`candidates`/`natType`: the server observes those).
 pub fn create_ticket_message(r: &JoinRequest) -> String {
     let code_bytes: Vec<String> = r.search_code.bytes().map(|b| b.to_string()).collect();
-    let lan = format!("{}:{}", if r.lan_ip.is_empty() { "127.0.0.1" } else { &r.lan_ip }, r.port);
+    let lan = format!("{}:{}", advertised_lan_ip(&r.lan_ip), r.port);
     format!(
         "{{\"type\":\"create-ticket\",\"user\":{{\"uid\":{},\"playKey\":{},\"connectCode\":{},\"displayName\":{}}},\"search\":{{\"mode\":{},\"connectCode\":[{}]}},\"appVersion\":{},\"ipAddressLan\":{}}}",
         quote(&r.uid),
@@ -997,6 +1032,26 @@ mod tests {
         assert!(!version_newer("3.7", "3.7.0") && version_newer("3.7.1", "3.7.0") && version_newer("4.0.0", "3.7.0"));
         assert!(version_gate("3.7.0").is_ok() && version_gate("3.5.2").is_ok() && version_gate("garbage").is_ok());
         assert_eq!(version_gate("3.8.0").unwrap_err(), "Slippi 3.8.0 is out. Update Melee");
+    }
+
+    /// Dec 7: the WebSocket join dialled the first resolved address, which may be IPv6; stock Slippi (and `join_enet`)
+    /// go over IPv4, and the join never advertises an IPv6 LAN address.
+    #[test]
+    fn the_matchmaking_join_is_ipv4_only() {
+        let v6: std::net::SocketAddr = "[2001:db8::1]:443".parse().unwrap();
+        let v4: std::net::SocketAddr = "203.0.113.7:443".parse().unwrap();
+        assert_eq!(pick_addr([v6, v4].into_iter(), true), Some(v4));
+        assert_eq!(pick_addr([v6].into_iter(), true), None);
+        assert_eq!(pick_addr([v6, v4].into_iter(), false), Some(v6), "other connections keep the first address");
+        assert_eq!(advertised_lan_ip("10.0.0.5"), "10.0.0.5");
+        for bad in ["", "fe80::1", "2001:db8::1", "0.0.0.0", "host.lan"] {
+            assert_eq!(advertised_lan_ip(bad), "127.0.0.1", "{bad}");
+        }
+        let r = JoinRequest { uid: "u".into(), display_name: "D".into(), connect_code: "AB#1".into(), mode: 1, search_code: String::new(), app_version: "3.7.0".into(), port: 41441, play_key: String::new(), lan_ip: "fe80::1".into(), reflexive: None, nat_type: String::new() };
+        for j in [join_message(&r), create_ticket_message(&r)] {
+            assert!(!j.contains("fe80"), "{j}");
+            assert!(j.contains("\"127.0.0.1:41441\""), "{j}");
+        }
     }
 
     #[test]

@@ -180,10 +180,10 @@ fn one_session<R>(f: impl FnOnce() -> R) -> R {
 
 /// The set goes on: the match process came back to the online select with the same opponent (Hero: after a game the
 /// select comes back, connected, the loser picking the next stage). `MELEE_SLIPPI_REMATCH` (set by the match process,
-/// `rematch_env`): `peer;port;local_port;decider;mode;opp_code;winner;game;link`. `link` is the last match's link,
+/// `rematch_env`): `peer;port;local_port;decider;mode;opp_code;winner;game;link;pick`. `link` is the last match's link,
 /// kept for this select (`slippi_link::hand_back`): taken over and locked in on, with no new connection (Slippi Dolphin
-/// keeps one client through the set and takes no second); without it the select connects again. Returns the mode when
-/// it was there.
+/// keeps one client through the set and takes no second); without it the select connects again. `pick` (`ck,color`):
+/// this player's fighter of the last game, the door's default for this one. Returns the mode when it was there.
 pub fn start_rematch() -> Option<i32> {
     let v = std::env::var("MELEE_SLIPPI_REMATCH").ok().filter(|v| !v.is_empty())?;
     std::env::remove_var("MELEE_SLIPPI_REMATCH");
@@ -196,12 +196,14 @@ pub fn start_rematch() -> Option<i32> {
     let (peer, port, local_port, decider) = (f[0].to_string(), f[1].parse::<u16>().unwrap_or(0), f[2].parse::<u8>().unwrap_or(0), f[3] == "1");
     let (mode, opp, winner, game) = (f[4].parse::<i32>().unwrap_or(0), f[5].to_string(), f[6].parse::<u8>().unwrap_or(sc::WINNER_NULL), f[7].parse::<u32>().unwrap_or(1));
     let kept = f.get(8).filter(|l| !l.is_empty()).map(|l| l.to_string());
+    let pick = f.get(9).and_then(|p| parse_pick(p));
     sc::begin(mode, "");
     let sess = sc::session();
     sc::with(|o| {
         o.opp_code = opp.as_str().into();
         o.winner = winner;
         o.game = game;
+        o.set_pick = pick;
         o.conn = sc::CONN_OPPONENT_CONNECTING;
     });
     HANDOFF.with(|h| *h = None);
@@ -264,6 +266,12 @@ pub fn start_rematch() -> Option<i32> {
     Some(mode)
 }
 
+/// `MELEE_SLIPPI_REMATCH`'s `pick` field: `ck,color` (none when empty or malformed).
+fn parse_pick(p: &str) -> Option<(u8, u8)> {
+    let (a, b) = p.split_once(',')?;
+    Some((a.parse().ok()?, b.parse().ok()?))
+}
+
 /// The set's kept link, taken and closed without a game on it (a cancel before the take-over): its keeper ends now,
 /// and the opponent is told.
 fn close_kept(spec: &str, port: u16) {
@@ -304,7 +312,12 @@ pub fn rematch_env(match_args: &[String], winner_port: i32, link: &str) -> Optio
     let lp: u8 = arg(match_args, "--slippi-local-port").and_then(|v| v.parse().ok()).unwrap_or(0);
     let decider = match_args.iter().any(|a| a == "--slippi-host");
     let winner = if winner_port < 0 { sc::WINNER_NULL } else if winner_port as u8 == lp { sc::WINNER_WON } else { sc::WINNER_LOST };
-    Some(format!("{peer};{port};{lp};{};{mode};{opp};{winner};{};{link}", decider as u8, game + 1))
+    // this player's fighter and colour of this game: the next game's door starts on them (`slippi_css::door_default`)
+    let pick = match (arg(match_args, "--slippi-char").and_then(|v| v.parse::<u8>().ok()), arg(match_args, "--slippi-color").and_then(|v| v.parse::<u8>().ok())) {
+        (Some(ck), Some(color)) => format!("{ck},{color}"),
+        _ => String::new(),
+    };
+    Some(format!("{peer};{port};{lp};{};{mode};{opp};{winner};{};{link};{pick}", decider as u8, game + 1))
 }
 
 /// In the match process: this match is a game of an online-select set and the set goes on after it (its link is
@@ -739,6 +752,21 @@ mod session_tests {
         assert_eq!(r, Ok(false), "cancelled, no link");
         assert!(t.elapsed() < Duration::from_secs(2), "the retry ended at the cancel ({:?})", t.elapsed());
         drop(busy);
+    }
+
+    /// Dec 7 (bracket strikes test): the set's next game carries this player's fighter and colour to the select.
+    #[test]
+    fn the_next_game_carries_the_last_pick() {
+        let _g = turn();
+        std::env::set_var("MELEE_SLIPPI_SET", "2;ZEST#2;0");
+        let a: Vec<String> = ["--slippi-peer", "127.0.0.1:5000", "--slippi-port", "41441", "--slippi-local-port", "1", "--slippi-char", "2", "--slippi-color", "3"].iter().map(|s| s.to_string()).collect();
+        let env = rematch_env(&a, 1, "7:abc").unwrap();
+        std::env::remove_var("MELEE_SLIPPI_SET");
+        let f: Vec<&str> = env.split(';').collect();
+        assert_eq!((f[7], f[8], f[9]), ("1", "7:abc", "2,3"), "{env}");
+        assert_eq!(parse_pick(f[9]), Some((2, 3)));
+        assert_eq!(parse_pick(""), None);
+        assert_eq!(parse_pick("x,1"), None);
     }
 
     /// Round 3 review (HIGH): a keeper whose select moved on (or whose process ends: `slippi_link::abandon`) closes

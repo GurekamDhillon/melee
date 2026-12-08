@@ -263,6 +263,21 @@ the step and sends the player's move.
   with `untilp <cue mask>` and `seekopen` lines (`melee_platform/src/script.rs`). `MELEE_NP_TEST_FEATURES=0` makes one
   side a build without the bracket flow; `MELEE_SLIPPI_TEST_STOCKS` is accepted as the event's stocks in test builds.
 
+## 3d. Bracket strikes test fixes (Dec 7, port/testfixes)
+
+- **A reused set id connects.** The ladder thread offers each set once (`Worker.offered`). A set that leaves `matched`
+  (to idle, queued, cooldown or another set; `set_left_matched`) is now forgotten, so the same id matched again later
+  is a new set and is offered (Dec 7: after a site reset set 3 came back against PeaceAlt; the old set 3's mark kept
+  the client from ever starting its Direct connect). The same id with another opponent code is a new set too; a
+  `waiting` for the same set is not an end. A set offered anew also clears the left-set strip mark for its id.
+  Unit test `a_reused_set_id_is_offered_again`.
+- **Game 2's fighter.** A set's later games open the select with the door on this player's fighter and colour of the
+  game before (slippi-online.md 19.9); declaring it is still a Start, nothing locks in by itself.
+- **Alt-Tab never opens the overlay.** A pad that just (re)connected (every port reads "no controller" while the GC
+  adapter is suspended in the background) gives the settings overlay no presses for 30 ticks
+  (`settings_overlay::RECONNECT_SETTLE`): the first reports after "resumed (window focused) - reclaiming" opened it as a
+  D-pad Down + Start. Unit test `a_reconnected_pad_never_opens_the_overlay`.
+
 ## 4. Never on the fight thread
 
 - One background thread (`ladder_client`) owns all network: sign-in, refresh, status polls (every 3 s while queued,

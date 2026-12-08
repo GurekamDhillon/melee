@@ -1661,3 +1661,29 @@ run) must serve nothing; `clash` names the feed's port as A's netplay port, whic
 
 **Not tested here.** The real Slippi Launcher's Broadcast against our feed (needs the owner's machine, Launcher and
 login). Relaunch mode restarts the feed per process, which ends a running Broadcast (the Launcher does not reconnect).
+
+### 19.9 Bracket strikes test fixes (2026-12-07, port/testfixes)
+
+- **A busy netplay port fails the search.** `slippi_np::stun_and_hold` now returns `Err` when the netplay port cannot be
+  bound, and `pair_with` stops before the join: the matchmaking server never hears from a search that has no socket
+  on the port it would advertise (Dec 7: "netplay port 51441 busy before the search; no STUN", the search joined
+  anyway and the opponent got an address nothing answered on). The log says `busy before the search (<os error>); not
+  joining matchmaking`, the panel `The netplay port P is in use by another program. Close it (another game or Dolphin)
+  and search again.` A still-running older search of ours holding the port is not this case (it goes on without STUN,
+  as before).
+- **51441 is never a netplay port.** `live_out::netplay_port_clear` now moves a named 51441 to 41441 whether or not the
+  feed is on in this run (Slippi Dolphin's own feed, or another of our runs, may hold it), with the log line
+  `the netplay port 51441 is the Slippi spectator feed's well-known port: netplay moves to 41441`. Chosen over not
+  starting the feed: the feed must stay where the Launcher's Broadcast looks, and any netplay port works with
+  matchmaking. Launchers that still set `YOUGAME_SLIPPI_UDP_PORT=51441` are remapped by this.
+- **IPv4 to the matchmaker.** `slippi_mm::join_to` dials through `Ws::connect_v4` (the first IPv4 address of the name,
+  as `join_enet` and stock Slippi; other WebSocket users keep the first address). The join's `ipAddressLan` and host
+  candidate are IPv4 literals only (`advertised_lan_ip`: anything else, IPv6 included, becomes 127.0.0.1 as when
+  unknown); the srflx candidate is a STUN `SocketAddrV4`, and `local_ip_towards` already returns IPv4 only.
+- **A set's next game starts on the last fighter.** `rematch_env` carries this player's `--slippi-char`/`--slippi-color`
+  as a 10th field (`ck,color`) of `MELEE_SLIPPI_REMATCH`; `start_rematch` puts it in `Online.set_pick`, and `css_prep`
+  starts the door on it for game 2 on (`slippi_css::door_default`). Only the default: nothing locks in by itself.
+- **Checks.** Unit tests `slippi_np::tests::a_busy_netplay_port_never_joins_matchmaking`,
+  `live_out::tests::netplay_port_moves_off_the_feed`, `slippi_mm::tests::the_matchmaking_join_is_ipv4_only`,
+  `slippi_css::door_tests::a_sets_later_game_starts_on_the_last_fighter`,
+  `slippi_css_host::tests::the_next_game_carries_the_last_pick`.

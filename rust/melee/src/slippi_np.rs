@@ -250,8 +250,10 @@ fn slippi_stun_servers(real: bool) -> Vec<std::net::SocketAddr> {
 }
 
 /// Bind the netplay port and ask two STUN servers through it: (public address, NAT type). The socket is kept
-/// (keepalives to the first server that answered) until [`release_port`].
-fn stun_and_hold(bind_ip: u32, port: u16, servers: &[std::net::SocketAddr], stopped: &dyn Fn() -> bool) -> (Option<std::net::SocketAddrV4>, String, Option<HoldRef>) {
+/// (keepalives to the first server that answered) until [`release_port`]. `Err` when the port cannot be bound: the
+/// search must not join matchmaking then (Dec 7: it joined anyway, and the opponent was handed an address no socket
+/// of ours listened on).
+fn stun_and_hold(bind_ip: u32, port: u16, servers: &[std::net::SocketAddr], stopped: &dyn Fn() -> bool) -> Result<(Option<std::net::SocketAddrV4>, String, Option<HoldRef>), String> {
     use melee_net::yougame_punch::stun;
     // a hold is released only by its owner (Nov 29 reviews): one still up is an older search on its way out (its
     // cancel reaches its matchmaking loop within LEAVE_POLL); wait for it rather than close it under that search
@@ -261,11 +263,14 @@ fn stun_and_hold(bind_ip: u32, port: u16, servers: &[std::net::SocketAddr], stop
     }
     if HOLD.with(|g| g.is_some()) {
         eprintln!("slippi: an older search still holds the netplay port; this search goes without STUN");
-        return (None, String::new(), None);
+        return Ok((None, String::new(), None));
     }
-    let Ok(sock) = std::net::UdpSocket::bind((std::net::Ipv4Addr::from(bind_ip), port)) else {
-        eprintln!("slippi: netplay port {port} busy before the search; no STUN");
-        return (None, String::new(), None);
+    let sock = match std::net::UdpSocket::bind((std::net::Ipv4Addr::from(bind_ip), port)) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("slippi: netplay port {port} busy before the search ({e}); not joining matchmaking");
+            return Err(format!("The netplay port {port} is in use by another program. Close it (another game or Dolphin) and search again."));
+        }
     };
     let (mut a, mut b, mut used) = (None, None, None);
     for s in servers {
@@ -315,7 +320,7 @@ fn stun_and_hold(bind_ip: u32, port: u16, servers: &[std::net::SocketAddr], stop
     // the slot is free (checked above; one search at a time: slippi_css_host), so nothing is replaced here
     let old = HOLD.with(|g| g.replace(PortHold { stop, thread: Some(thread), gen }));
     drop(old);
-    (a, nat.to_string(), Some(HoldRef(gen)))
+    Ok((a, nat.to_string(), Some(HoldRef(gen))))
 }
 
 /// The matchmaking half of [`establish`]: no netplay connection yet (the online CSS holds its own, `slippi_css`).
@@ -410,7 +415,9 @@ fn pair_with(args: &[String], max_s: u64, stop: Option<&std::sync::atomic::Atomi
             if stopped() {
                 return Err((0, "Cancelled".into()));
             }
-            stun_and_hold(mm_bind_ip, port0, &servers, &stopped)
+            // no socket on the netplay port: never join (the server would hand the opponent our address, and
+            // nothing of ours would answer on it); the search fails on the panel instead
+            stun_and_hold(mm_bind_ip, port0, &servers, &stopped).map_err(|e| (1, e))?
         } else {
             (None, String::new(), None)
         };
@@ -1338,7 +1345,7 @@ mod hold_tests {
         let _g = L.lock().unwrap_or_else(|e| e.into_inner());
         release_port();
         let port = free_port();
-        let (_, _, h) = stun_and_hold(0x7F000001, port, &[], &|| false);
+        let (_, _, h) = stun_and_hold(0x7F000001, port, &[], &|| false).unwrap();
         assert!(h.is_some() && port_held(), "the search holds the port");
         assert!(!port_free(port), "the hold's socket has the port");
         drop(paired(h));
@@ -1351,11 +1358,11 @@ mod hold_tests {
     fn an_old_hold_never_closes_a_newer_one() {
         let _g = L.lock().unwrap_or_else(|e| e.into_inner());
         release_port();
-        let (_, _, old) = stun_and_hold(0x7F000001, free_port(), &[], &|| false);
+        let (_, _, old) = stun_and_hold(0x7F000001, free_port(), &[], &|| false).unwrap();
         let old = old.expect("the old search's hold");
         old.release();
         let port = free_port();
-        let (_, _, new) = stun_and_hold(0x7F000001, port, &[], &|| false);
+        let (_, _, new) = stun_and_hold(0x7F000001, port, &[], &|| false).unwrap();
         assert!(new.is_some());
         drop(old); // the old search ends late
         assert!(port_held() && !port_free(port), "the newer search still holds its port");
@@ -1375,5 +1382,27 @@ mod hold_tests {
         assert!(r.is_err(), "no server: the join fails");
         assert!(!port_held(), "the failed search's hold is gone");
         assert!(port_free(port));
+    }
+
+    /// Dec 7 (bracket strikes test): the netplay port was busy ("busy before the search; no STUN") and the search joined
+    /// matchmaking anyway, so the opponent was handed an address nothing of ours listened on. A busy port fails the
+    /// search before the join: the matchmaking server never hears from it.
+    #[test]
+    fn a_busy_netplay_port_never_joins_matchmaking() {
+        let _g = L.lock().unwrap_or_else(|e| e.into_inner());
+        release_port();
+        let busy = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let port = busy.local_addr().unwrap().port();
+        let mm = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        mm.set_nonblocking(true).unwrap();
+        let mm_port = mm.local_addr().unwrap().port();
+        let a: Vec<String> = ["--mm", &format!("ws://127.0.0.1:{mm_port}/v1/queue"), "--port", &port.to_string()].iter().map(|s| s.to_string()).collect();
+        let Err((code, msg)) = pair(&a, 2) else { panic!("a busy port must fail the search") };
+        assert_eq!(code, 1);
+        assert!(msg.contains(&port.to_string()) && msg.contains("in use"), "{msg}");
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(mm.accept().is_err(), "the matchmaking server was never contacted");
+        assert!(!port_held());
+        drop(busy);
     }
 }

@@ -1070,6 +1070,18 @@ struct Worker {
     proc_token: Arc<Mutex<Option<String>>>,
 }
 
+/// The set `before` showed as matched and `q` no longer does (pure, tested): it is over on the site, and the same id
+/// seen matched again later is a new set (a site reset reuses ids). A `waiting` for the same set, or the same set
+/// still matched (its score moving, a rejoin) is not an end; the same id with another opponent is.
+fn set_left_matched(before: &Queue, q: &Queue) -> Option<i64> {
+    let Queue::Matched(b) = before else { return None };
+    match q {
+        Queue::Matched(m) if m.set_id == b.set_id && m.opponent_code == b.opponent_code => None,
+        Queue::Waiting(w) if w.set_id == b.set_id && w.opponent_code == b.opponent_code => None,
+        _ => Some(b.set_id),
+    }
+}
+
 impl Worker {
     fn new(view: Arc<Mutex<View>>, cancel: Arc<AtomicBool>) -> Worker {
         Worker { view, cancel, oidc: None, acc: None, base: ladder_api::base(), in_match: false, busy: false, offered: Vec::new(), me_id: None, proc_token: Arc::new(Mutex::new(None)) }
@@ -1733,9 +1745,16 @@ impl Worker {
         if PROC_SET.swap(proc_set, Ordering::Relaxed) != proc_set {
             log(&format!("procedure: {}", if proc_set != 0 { format!("set {proc_set} has a procedure: following it") } else { "no procedure set".into() }));
         }
+        // a set that left `matched` is forgotten: the site may hand out its id again (Dec 7: after a site reset set 3
+        // was a new set against PeaceAlt, and the old set 3's "offered" mark kept the client from ever connecting it)
+        if let Some(gone) = set_left_matched(&before, &q) {
+            self.offered.retain(|&s| s != gone);
+        }
         if let Queue::Matched(m) = &q {
             if !self.offered.contains(&m.set_id) {
                 self.offered.push(m.set_id);
+                // a set offered anew is not the one the player left, whatever its number
+                let _ = LEFT_SET.compare_exchange(m.set_id, 0, Ordering::Relaxed, Ordering::Relaxed);
                 match &m.ruleset {
                     Some(r) if !r.direct_can_play() => {
                         log(&format!("set {}: the site's ruleset ({} stocks, {} s) is not Slippi Direct's: no auto-connect", m.set_id, r.stocks, r.timer_secs));
@@ -2176,6 +2195,38 @@ mod tests {
         }
         assert_eq!(ticker_for(Fight::None, &v, None, "text".into()), Some("text".into()));
         LEFT_SET.store(0, Ordering::Relaxed);
+    }
+
+    /// Dec 7 (bracket strikes test): after a site reset the id 3 came back as a new set; the old set 3's "offered" mark
+    /// kept the client from connecting it ("matched: set 3 vs PeaceAlt", never "connecting over Slippi Direct").
+    #[test]
+    fn a_reused_set_id_is_offered_again() {
+        let _g = TEST_LOCK.lock().unwrap();
+        let m = |id: i64, code: &str| Queue::Matched(Matched { set_id: id, opponent: "P".into(), opponent_code: code.into(), best_of: 3, wins: [0, 0], ruleset: None, event: None, rejoin: None, procedure: None });
+        let view = Arc::new(Mutex::new(View::default()));
+        let mut w = Worker::new(view.clone(), Arc::new(AtomicBool::new(false)));
+        let take = || view.lock().unwrap().connect.take();
+        w.apply(m(3, "PEAC#463"));
+        assert_eq!(take().map(|c| c.set_id), Some(3), "a new set is offered");
+        w.apply(m(3, "PEAC#463"));
+        assert_eq!(take(), None, "the same set still matched is not offered twice");
+        // the site closes set 3 (the player left it here), then a reset hands the id out again
+        LEFT_SET.store(3, Ordering::Relaxed);
+        w.apply(Queue::Idle);
+        w.apply(m(3, "PEAC#463"));
+        assert_eq!(take().map(|c| c.set_id), Some(3), "the reused id is a new set: offered again");
+        assert!(!strip_hidden(3), "and its strip shows");
+        // the same id with another opponent, seen with no gap, is a new set too
+        w.apply(m(3, "ZEST#2"));
+        assert_eq!(take().map(|c| c.code), Some("ZEST#2".into()));
+        // pure: what ends a set
+        assert_eq!(set_left_matched(&m(3, "A#1"), &m(3, "A#1")), None);
+        assert_eq!(set_left_matched(&m(3, "A#1"), &Queue::Waiting(Waiting { set_id: 3, opponent: "P".into(), opponent_code: "A#1".into(), until: 0, seen: [true, false] })), None);
+        assert_eq!(set_left_matched(&m(3, "A#1"), &Queue::Idle), Some(3));
+        assert_eq!(set_left_matched(&m(3, "A#1"), &m(4, "A#1")), Some(3));
+        assert_eq!(set_left_matched(&Queue::Idle, &m(3, "A#1")), None);
+        LEFT_SET.store(0, Ordering::Relaxed);
+        PROC_SET.store(0, Ordering::Relaxed);
     }
 
     #[test]

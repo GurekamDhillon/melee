@@ -99,6 +99,9 @@ pub struct Online {
     /// The lock-in is held back (the fallback's non-chooser waits for the chooser's stage, B8): the session sends it
     /// once this is false.
     pub hold_lock: bool,
+    /// A set's next game: this player's fighter and colour of the game before (`slippi_css_host::start_rematch`), the
+    /// door's default when the select opens (`css_prep`). Only the default: nothing locks in by itself.
+    pub set_pick: Option<(u8, u8)>,
 }
 
 /// Text kept inline, with no heap buffer: the select's shared state ([`Online`], [`USER`]) is written by host threads
@@ -322,6 +325,7 @@ pub static ONLINE: HostCell<Online> = HostCell::new(&melee_hoststate::SELECT_ONL
     theirs_in: false,
     theirs_stage: None,
     hold_lock: false,
+    set_pick: None,
 });
 
 pub fn with<R>(f: impl FnOnce(&mut Online) -> R) -> R {
@@ -571,6 +575,14 @@ unsafe fn ev() -> *mut EventData {
 unsafe extern "C" fn css_prep(state: *mut GameModeState) {
     let ev = ev();
     let css = super::gm_1A3F::gm_GetGameModeStateEnterData(state) as *mut CSSData;
+    // a set's next game: the door starts on this player's fighter of the game before (Dec 7: game 2 opened on the
+    // default fighter; the event data the select restores from is not the set's record)
+    let (ck, color) = door_default(with(|o| (o.game, o.set_pick)), ((*ev).x2, (*ev).x3));
+    if (ck, color) != ((*ev).x2, (*ev).x3) {
+        eprintln!("online css: the door starts on fighter {ck} colour {color} (this player's of the set's last game)");
+        (*ev).x2 = ck;
+        (*ev).x3 = color;
+    }
     super::gm_1B03::gm_801B06B0(&mut *css, 0xE, (*ev).x2, 0, (*ev).x3 as i8, (*ev).nametag, 0, (*ev).x6);
     melee_runtime::tu::lbdvd::lbDvd_SetupVsPreloadCache();
     ON_CSS.store(true, Ordering::Relaxed);
@@ -583,6 +595,16 @@ unsafe extern "C" fn css_prep(state: *mut GameModeState) {
     PREV_CONN = CONN_IDLE;
     FRAME = 0;
     eprintln!("online css: entered ({})", so::mode_name(with(|o| o.mode)));
+}
+
+/// The door's fighter and colour as the select opens (pure, tested): `(game, set_pick)` from the select's state, `ev`
+/// the event data's (what the select restores otherwise). A set's later game (`game` > 0) with a known pick starts
+/// on it; the first game, or no pick, keeps `ev`.
+pub fn door_default((game, set_pick): (u32, Option<(u8, u8)>), ev: (i8, u8)) -> (i8, u8) {
+    match set_pick {
+        Some((ck, color)) if game > 0 && (ck as usize) < CKind_Playable_Count as usize => (ck as i8, color),
+        _ => ev,
+    }
 }
 
 /// CSSSceneDecide (Hero `css_decide`): B goes back to the online menu; a start with both locked in, to the match.
@@ -1484,6 +1506,22 @@ unsafe fn text_think() {
     }
     TEXT = t;
     SHOWN = lines;
+}
+
+#[cfg(test)]
+mod door_tests {
+    use super::*;
+
+    /// Dec 7 (bracket strikes test): game 2's select opened on the default fighter, not the one this player played.
+    #[test]
+    fn a_sets_later_game_starts_on_the_last_fighter() {
+        let ev = (-1i8, 0u8);
+        assert_eq!(door_default((1, Some((2, 3))), ev), (2, 3), "game 2: last game's fighter and colour");
+        assert_eq!(door_default((4, Some((20, 1))), ev), (20, 1));
+        assert_eq!(door_default((0, Some((2, 3))), ev), ev, "a session's first game keeps the select's own");
+        assert_eq!(door_default((1, None), (9, 2)), (9, 2), "no pick: the event data's");
+        assert_eq!(door_default((1, Some((200, 0))), ev), ev, "never an id the door has no icon for");
+    }
 }
 
 #[cfg(test)]

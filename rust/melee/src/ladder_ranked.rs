@@ -1189,6 +1189,9 @@ pub fn redial_step(r: &mut Redial, i: RedialIn) -> RedialAct {
     }
     r.attempt += 1;
     r.wait = redial_frames(r.attempt);
+    // the dial leaves the panel itself: an idle select after it is not Z's clear (re-review: a search the host took
+    // and never started dialled again at once)
+    r.last = sc::CONN_IDLE;
     RedialAct::Dial
 }
 
@@ -1541,10 +1544,12 @@ mod tests {
         }
         let gaps: Vec<u32> = dials.windows(2).map(|w| (w[1] - w[0]) / 60).collect();
         assert_eq!((dials[0], gaps), (300, vec![10, 20, 30, 30]), "5, 10, 20, 30, 30 s");
-        // the host took the search but started none (idle, nothing pending): the wait counts down, no dial every tick
+        // the host took the search in the same frame as the dial but started none (idle, nothing pending): the wait
+        // counts down, no dial every tick
         let mut x = redial_after_c01(None, 4);
-        assert_eq!(redial_step(&mut x, RedialIn { conn: I, pending: true, ..held }), RedialAct::Wait);
-        for _ in 0..299 {
+        x.wait = 1;
+        assert_eq!(redial_step(&mut x, held), RedialAct::Dial);
+        for _ in 0..10 * 60 - 1 {
             assert_eq!(redial_step(&mut x, RedialIn { conn: I, ..held }), RedialAct::Wait);
         }
         assert_eq!(redial_step(&mut x, RedialIn { conn: I, ..held }), RedialAct::Dial);

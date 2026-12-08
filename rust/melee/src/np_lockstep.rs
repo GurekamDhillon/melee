@@ -16,9 +16,14 @@
 //!
 //! Each render tick schedules one local pad (`push_local`) at local frame + delay, the pad script's frame k thus always
 //! lands on menu frame k + delay, whatever the stalls; `ready` pops the next frame once the peer's pad for it arrived.
+//!
+//! The pads are kept by absolute frame in a window (`FrameLog`): a peer pad until its frame ran, a local one until its
+//! frame ran and the peer acknowledged it (the resends start at the ack). The frame count runs on across the session's
+//! menus, so a long session no longer keeps every menu frame it ever ran.
 
 use melee_net::transport::{Addr, Transport};
 use melee_types::PADStatus;
+use std::collections::VecDeque;
 use std::time::Instant;
 
 const MAGIC: &[u8; 4] = b"MLS1";
@@ -37,9 +42,9 @@ pub struct Lockstep {
     pub host: bool,
     delay: u32,
     /// local pads by frame (index = frame)
-    local: Vec<PADStatus>,
+    local: FrameLog<PADStatus>,
     /// peer pads by frame
-    remote: Vec<Option<PADStatus>>,
+    remote: FrameLog<Option<PADStatus>>,
     /// next frame to run
     pub frame: u32,
     /// the first local frame the peer has not acknowledged
@@ -48,8 +53,8 @@ pub struct Lockstep {
     pub stalls: u64,
     /// MLS2: lab commands ride with the pads.
     pub lab: bool,
-    local_cmds: Vec<Vec<[u8; CMD]>>,
-    remote_cmds: Vec<Vec<[u8; CMD]>>,
+    local_cmds: FrameLog<Vec<[u8; CMD]>>,
+    remote_cmds: FrameLog<Vec<[u8; CMD]>>,
     /// (frame, hash) of this side's newest checked frames, and the peer's not yet matched.
     hashes: std::collections::VecDeque<(u32, u32)>,
     peer_hashes: std::collections::BTreeMap<u32, u32>,
@@ -58,6 +63,47 @@ pub struct Lockstep {
     pub checked: u64,
     pub desyncs: u64,
     pub first_desync: Option<u32>,
+}
+
+/// Entries by absolute frame from `base` on; the frames below it were dropped (`trim`), nothing reads them again.
+struct FrameLog<T> {
+    base: usize,
+    v: VecDeque<T>,
+}
+
+impl<T: Clone> FrameLog<T> {
+    fn new() -> FrameLog<T> {
+        FrameLog { base: 0, v: VecDeque::new() }
+    }
+    /// One past the newest frame (as `Vec::len` of the whole log).
+    fn len(&self) -> usize {
+        self.base + self.v.len()
+    }
+    fn get(&self, f: usize) -> Option<&T> {
+        f.checked_sub(self.base).and_then(|i| self.v.get(i))
+    }
+    fn get_mut(&mut self, f: usize) -> Option<&mut T> {
+        f.checked_sub(self.base).and_then(|i| self.v.get_mut(i))
+    }
+    fn push(&mut self, x: T) {
+        self.v.push_back(x);
+    }
+    fn resize(&mut self, n: usize, x: T) {
+        self.v.resize(n.saturating_sub(self.base), x);
+    }
+    /// Drop the frames below `f`.
+    fn trim(&mut self, f: usize) {
+        while self.base < f && self.v.pop_front().is_some() {
+            self.base += 1;
+        }
+    }
+}
+
+impl<T> std::ops::Index<usize> for FrameLog<T> {
+    type Output = T;
+    fn index(&self, f: usize) -> &T {
+        &self.v[f - self.base]
+    }
 }
 
 fn enc(p: &PADStatus, o: &mut Vec<u8>) {
@@ -82,17 +128,19 @@ fn dec(b: &[u8]) -> PADStatus {
 impl Lockstep {
     /// `peer` None (the host): learnt from the first packet.
     pub fn new(tp: Box<dyn Transport>, peer: Option<Addr>, host: bool, delay: u32) -> Lockstep {
-        let mut local = Vec::new();
-        let mut remote = Vec::new();
+        let mut local = FrameLog::new();
+        let mut remote = FrameLog::new();
         // the first `delay` frames have no input from either side: neutral
         for _ in 0..delay {
             local.push(PADStatus::zeroed());
             remote.push(Some(PADStatus::zeroed()));
         }
-        let n = delay as usize;
+        let (mut local_cmds, mut remote_cmds) = (FrameLog::new(), FrameLog::new());
+        local_cmds.resize(delay as usize, Vec::new());
+        remote_cmds.resize(delay as usize, Vec::new());
         Lockstep {
             tp, peer, host, delay, local, remote, frame: 0, peer_ack: 0, last_heard: Instant::now(), stalls: 0, lab: false,
-            local_cmds: vec![Vec::new(); n], remote_cmds: vec![Vec::new(); n], hashes: Default::default(), peer_hashes: Default::default(),
+            local_cmds, remote_cmds, hashes: Default::default(), peer_hashes: Default::default(),
             newest: (0, 0), last_compared: None, checked: 0, desyncs: 0, first_desync: None,
         }
     }
@@ -199,9 +247,12 @@ impl Lockstep {
                 if self.remote_cmds.len() <= f {
                     self.remote_cmds.resize(f + 1, Vec::new());
                 }
-                if self.remote[f].is_none() {
-                    self.remote[f] = Some(dec(&d[o..o + PAD]));
-                    self.remote_cmds[f] = (0..nc).map(|i| d[o + PAD + 1 + i * CMD..o + PAD + 1 + (i + 1) * CMD].try_into().unwrap()).collect();
+                // (a resend of a frame that already ran is below the window: nothing to take)
+                if let Some(slot @ None) = self.remote.get_mut(f) {
+                    *slot = Some(dec(&d[o..o + PAD]));
+                    if let Some(c) = self.remote_cmds.get_mut(f) {
+                        *c = (0..nc).map(|i| d[o + PAD + 1 + i * CMD..o + PAD + 1 + (i + 1) * CMD].try_into().unwrap()).collect();
+                    }
                 }
                 o += PAD + 1 + nc * CMD;
             }
@@ -243,7 +294,8 @@ impl Lockstep {
     }
 
     fn need(&self) -> u32 {
-        self.remote.iter().position(|r| r.is_none()).unwrap_or(self.remote.len()) as u32
+        // every frame below the window ran, so its pad was there
+        (self.remote.base + self.remote.v.iter().position(|r| r.is_none()).unwrap_or(self.remote.v.len())) as u32
     }
 
     /// Receive, then send this side's unacknowledged pads.
@@ -279,8 +331,8 @@ impl Lockstep {
                 if self.remote.len() <= f {
                     self.remote.resize(f + 1, None);
                 }
-                if self.remote[f].is_none() {
-                    self.remote[f] = Some(dec(&d[o..o + PAD]));
+                if let Some(slot @ None) = self.remote.get_mut(f) {
+                    *slot = Some(dec(&d[o..o + PAD]));
                 }
             }
         }
@@ -300,6 +352,12 @@ impl Lockstep {
     /// The next frame's pads as (local, remote), or None while the peer's has not arrived.
     pub fn ready(&mut self) -> Option<(PADStatus, PADStatus)> {
         let f = self.frame as usize;
+        // the frames that ran: the peer's pads are done with, ours once the peer acknowledged them (resends start there)
+        self.remote.trim(f);
+        self.remote_cmds.trim(f);
+        let acked = f.min(self.peer_ack as usize);
+        self.local.trim(acked);
+        self.local_cmds.trim(acked);
         match (self.local.get(f), self.remote.get(f).copied().flatten()) {
             (Some(l), Some(r)) => {
                 self.frame += 1;
@@ -447,6 +505,42 @@ mod tests {
         }
         assert_eq!(a.desyncs + b.desyncs, 0);
         assert!(a.checked > 100 && b.checked > 100, "hash checks {} / {}", a.checked, b.checked);
+        // only the frames in flight are kept
+        for ls in [&a, &b] {
+            assert!(ls.local.v.len() < 100 && ls.remote.v.len() < 100 && ls.local_cmds.v.len() < 100 && ls.remote_cmds.v.len() < 100);
+        }
+    }
+
+    /// The menus' lockstep (MLS1) over a lossy, jittery link for a long session: both sides run the same pads on every
+    /// frame, and the pad log stays a window of the frames in flight (it kept every frame of the session).
+    #[test]
+    fn menu_pads_agree_and_the_log_stays_small() {
+        let w = Rc::new(RefCell::new(Wire { q: Default::default(), now: 0, seed: 77, loss_pct: 20, max_delay: 8 }));
+        let mut a = Lockstep::new(Box::new(End(w.clone(), 0)), Some(Addr::default()), true, 3);
+        let mut b = Lockstep::new(Box::new(End(w.clone(), 1)), Some(Addr::default()), false, 3);
+        let (mut ran_a, mut ran_b) = (Vec::new(), Vec::new());
+        let mut most = 0;
+        for t in 0..30000u32 {
+            w.borrow_mut().now = t as u64;
+            for (side, ls) in [&mut a, &mut b].into_iter().enumerate() {
+                if ls.next_push_frame() < ls.frame + 6 {
+                    ls.push_local(&pad(t * 2 + side as u32));
+                }
+                ls.poll();
+            }
+            while let Some((l, r)) = a.ready() {
+                ran_a.push((l.button, r.button));
+            }
+            while let Some((l, r)) = b.ready() {
+                ran_b.push((r.button, l.button));
+            }
+            most = most.max(a.local.v.len() + a.remote.v.len()).max(b.local.v.len() + b.remote.v.len());
+        }
+        let n = ran_a.len().min(ran_b.len());
+        assert!(n > 20000, "only {n} frames ran");
+        assert_eq!(ran_a[..n], ran_b[..n]);
+        assert!(most < 200, "{most} pads kept");
+        assert!(a.local.base > 19000 && b.remote.base > 19000);
     }
 
     #[test]

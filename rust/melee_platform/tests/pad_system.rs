@@ -292,3 +292,65 @@ fn script_until_waits_for_the_scene_and_pulses() {
     assert_eq!(st[0].button, 0x0100);
     SCENE.store(-1, Ordering::Relaxed);
 }
+
+/// The procedure cue tests share the script's atomics: one at a time.
+static CUES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// `untilp` waits for a bracket procedure cue; `seekopen` taps the stick until the hovered stage is an open one.
+#[test]
+fn script_untilp_and_seekopen() {
+    let _one = CUES.lock().unwrap_or_else(|e| e.into_inner());
+    use melee_platform::script::{CUE_MY_CHAR, CUE_READY, HOVER, OPEN_STAGES, PROC_CUE, SEEK_OPEN};
+    let mut s = PadScript::parse("untilp 5 1000 1 3\nseekopen 100 0 1 2 50\n2 0100\n", 1);
+    assert_eq!((s.segments[0].cue, s.segments[1].seek), (CUE_MY_CHAR | CUE_READY, SEEK_OPEN));
+    let mut st = [PADStatus::zeroed(); 4];
+    PROC_CUE.store(128, Ordering::Relaxed);
+    let mut seen = vec![];
+    for _ in 0..3 {
+        s.apply(&mut st);
+        seen.push(st[0].button);
+    }
+    assert_eq!(seen, [0x1000, 0, 0], "a cue outside the mask: still waiting");
+    PROC_CUE.store(CUE_READY, Ordering::Relaxed);
+    HOVER.store(31, Ordering::Relaxed);
+    OPEN_STAGES.store(1 << 8, Ordering::Relaxed);
+    s.apply(&mut st);
+    assert_eq!((st[0].button, st[0].stickX), (0, 100), "seeking: Battlefield is not open");
+    HOVER.store(8, Ordering::Relaxed);
+    s.apply(&mut st);
+    assert_eq!(st[0].button, 0x0100, "Yoshi's Story is open: on to the press");
+    PROC_CUE.store(0, Ordering::Relaxed);
+    OPEN_STAGES.store(0, Ordering::Relaxed);
+    HOVER.store(-1, Ordering::Relaxed);
+}
+
+/// `untilp !mask` presses until the cue is gone; `seekpress` steers and presses A on an open stage while the step is due.
+#[test]
+fn script_untilp_not_and_seekpress() {
+    let _one = CUES.lock().unwrap_or_else(|e| e.into_inner());
+    use melee_platform::script::{CUE_MY_CHAR, CUE_MY_STAGE, CUE_NOT, HOVER, OPEN_STAGES, PROC_CUE, SEEK_PRESS, SEEK_STICK};
+    let mut s = PadScript::parse("untilp !1 1000 2 4
+seekpress 1 1 100
+5 0200
+", 1);
+    assert_eq!((s.segments[0].cue, s.segments[1].seek), (CUE_MY_CHAR | CUE_NOT, SEEK_PRESS));
+    let mut st = [PADStatus::zeroed(); 4];
+    PROC_CUE.store(CUE_MY_CHAR | CUE_MY_STAGE, Ordering::Relaxed);
+    s.apply(&mut st);
+    assert_eq!(st[0].button, 0x1000, "the declaration is due: Start");
+    PROC_CUE.store(CUE_MY_STAGE, Ordering::Relaxed);
+    OPEN_STAGES.store(1 << 8, Ordering::Relaxed);
+    HOVER.store(31, Ordering::Relaxed);
+    SEEK_STICK.store(0x1_0000 | 0x64 << 8 | 0x9C, Ordering::Relaxed);
+    s.apply(&mut st);
+    assert_eq!((st[0].button, st[0].stickX, st[0].stickY), (0, 100, -100), "steering, no A off an open stage");
+    HOVER.store(8, Ordering::Relaxed);
+    s.apply(&mut st);
+    assert_eq!(st[0].button, 0x0100, "A on the open stage");
+    PROC_CUE.store(0, Ordering::Relaxed);
+    s.apply(&mut st);
+    assert_eq!(st[0].button, 0x0200, "the move went out: on to the next line");
+    OPEN_STAGES.store(0, Ordering::Relaxed);
+    HOVER.store(-1, Ordering::Relaxed);
+    SEEK_STICK.store(0, Ordering::Relaxed);
+}

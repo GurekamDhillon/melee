@@ -152,6 +152,10 @@ struct ProcSt {
     released: Option<u8>,
     /// The last front logged.
     front: u8,
+    /// The `ready` this side locked in for: its revision and `lc::games_ended()` then. Once a game was played after it,
+    /// that revision is stale until the site's next one comes (the select comes back before the next poll); a lock-in
+    /// that never reached a match (the link dropped) is not, so the same game locks in again.
+    locked: Option<(u32, u32)>,
 }
 
 /// A procedure set's link is up this long with no hello from the peer: a stock Slippi peer (1 s).
@@ -745,6 +749,7 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
         if sp::PROC.with(|p| p.front != sp::PF_OFF) {
             sp::PROC.with(|p| *p = sp::Proc::default());
         }
+        publish_cue(&sp::Proc::default(), false);
         sc::with(|o| o.hold_lock = false);
         if !has {
             *ps = ProcSt::default();
@@ -764,9 +769,13 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
     ps.unread = if st.is_none() { ps.unread.saturating_add(1) } else { 0 };
     let need = melee_net::slippi::FEAT_STRIKES | melee_net::slippi::FEAT_DECLARE;
     let peer_ours = peer.is_some_and(|f| f & need == need) && melee_net::slippi::our_features() & need == need;
+    let stale = st.as_ref().is_some_and(|s| ps.locked.is_some_and(|l| ready_stale(l, s.rev, lc::games_ended())));
     let front = match &st {
-        // the link is coming up, or the site's first state is on its way: nothing locks in for that moment
-        _ if conn == sc::CONN_SUCCESS && peer.is_none() && ps.linked < HELLO_FRAMES => sp::PF_PENDING,
+        // the game just played: its `ready` is not the next game's
+        Some(_) if stale => sp::PF_PENDING,
+        // the link is not up yet or just came up without the peer's hello, or the site's first state is on its way:
+        // nothing locks in for that moment (a stock peer: no hello `HELLO_FRAMES` after the link is up)
+        _ if peer.is_none() && (conn != sc::CONN_SUCCESS || ps.linked < HELLO_FRAMES) => sp::PF_PENDING,
         None if ps.unread < UNREAD_FRAMES => sp::PF_PENDING,
         None => sp::PF_FALLBACK,
         Some(s) => match proc_front(true, Some(if s.front_game { "game" } else { "web" }), peer_ours) {
@@ -779,7 +788,9 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
         ps.front = front;
     }
     let Some(st) = st else {
-        sp::PROC.with(|p| *p = sp::Proc { front, name: name.into(), ..Default::default() });
+        let cell = sp::Proc { front, name: name.into(), ..Default::default() };
+        publish_cue(&cell, false);
+        sp::PROC.with(|p| *p = cell);
         return;
     };
     // notes: a timed-out turn the site played, an organiser's change (2 s)
@@ -858,8 +869,66 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
             ps.keep_game = None;
         }
     }
+    if st.phase == lp::Phase::Ready && front != sp::PF_PENDING && sc::with(|o| o.lock.is_some()) && ps.locked.is_none_or(|l| l.0 != st.rev) {
+        log(&format!("procedure: set {} game {game}: locked in", st.set_id));
+        ps.locked = Some((st.rev, lc::games_ended()));
+    }
+    publish_cue(&cell, sp::sss_active());
     sp::PROC.with(|p| *p = sp::Proc { req: sp::ProcReq::None, ..cell });
     ps.prev = Some(st);
+}
+
+/// The revision a lock-in was made on is stale (pure, tested): a game ended since, and the site has not moved on.
+pub fn ready_stale(locked: (u32, u32), rev: u32, ended: u32) -> bool {
+    ended > locked.1 && rev == locked.0
+}
+
+/// The procedure's cues for test pad scripts (`untilp`, `seekopen`: melee_platform::script), from the cell (pure,
+/// tested): `(cue bits, open stages)`. `sss` the strike screen is up.
+pub fn proc_cue(p: &melee_modes::tu::slippi_proc::Proc, sss: bool) -> (u32, u64) {
+    use melee_modes::tu::slippi_proc as sp;
+    use melee_platform::script as ps;
+    let mut c = 0;
+    let stage_step = matches!(p.step, sp::PS_STRIKE | sp::PS_BAN | sp::PS_PICK);
+    match p.front {
+        sp::PF_GUIDED if p.phase == sp::PH_PROCEDURE => {
+            if p.mine && !p.pending && p.step == sp::PS_CHAR {
+                c |= ps::CUE_MY_CHAR;
+            }
+            if p.mine && !p.pending && stage_step && sss {
+                c |= ps::CUE_MY_STAGE;
+            }
+            if !p.mine && p.step != sp::PS_NONE {
+                c |= ps::CUE_THEIRS;
+            }
+        }
+        sp::PF_FALLBACK if p.phase == sp::PH_PROCEDURE => c |= ps::CUE_FALLBACK,
+        _ => {}
+    }
+    if p.front != sp::PF_OFF {
+        c |= match p.phase {
+            sp::PH_READY => ps::CUE_READY,
+            sp::PH_DONE => ps::CUE_DONE,
+            sp::PH_REJOIN => ps::CUE_REJOIN,
+            _ => 0,
+        };
+    }
+    if p.b8.is_some() {
+        c |= ps::CUE_B8;
+    }
+    let open = if c & ps::CUE_MY_STAGE != 0 {
+        p.stages.iter().filter(|t| t.look == sp::TL_OPEN && t.id < 64).fold(0u64, |m, t| m | 1 << t.id)
+    } else {
+        0
+    };
+    (c, open)
+}
+
+fn publish_cue(p: &melee_modes::tu::slippi_proc::Proc, sss: bool) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let (c, open) = proc_cue(p, sss);
+    melee_platform::script::PROC_CUE.store(c, Relaxed);
+    melee_platform::script::OPEN_STAGES.store(open, Relaxed);
 }
 
 /// The set-over screen's lines (pure, tested): the result, the site's word, a note.
@@ -1007,6 +1076,38 @@ mod tests {
     }
 
     /// G1: guided only when the site hands the step to the game AND the Direct peer is ours with both features.
+    /// The test scripts' cues follow the cell: my declaration, my stage step on the strike screen with its open stages.
+    #[test]
+    fn proc_cues() {
+        use melee_modes::tu::slippi_proc as sp;
+        use melee_platform::script as ps;
+        let mut p = sp::Proc { front: sp::PF_GUIDED, phase: sp::PH_PROCEDURE, step: sp::PS_CHAR, mine: true, ..Default::default() };
+        assert_eq!(proc_cue(&p, false), (ps::CUE_MY_CHAR, 0));
+        p.pending = true;
+        assert_eq!(proc_cue(&p, false), (0, 0), "a declaration on its way");
+        p = sp::Proc { step: sp::PS_STRIKE, pending: false, ..p };
+        p.stages[0] = sp::StageTile { id: 2, look: sp::TL_OPEN, ..Default::default() };
+        p.stages[1] = sp::StageTile { id: 3, look: sp::TL_OUT, ..Default::default() };
+        p.stages[2] = sp::StageTile { id: 8, look: sp::TL_OPEN, ..Default::default() };
+        assert_eq!(proc_cue(&p, false), (0, 0), "not on the strike screen yet");
+        assert_eq!(proc_cue(&p, true), (ps::CUE_MY_STAGE, 1 << 2 | 1 << 8));
+        assert_eq!(proc_cue(&sp::Proc { mine: false, ..p }, true), (ps::CUE_THEIRS, 0));
+        assert_eq!(proc_cue(&sp::Proc { phase: sp::PH_READY, ..p }, false).0, ps::CUE_READY);
+        assert_eq!(proc_cue(&sp::Proc { front: sp::PF_FALLBACK, ..p }, false).0, ps::CUE_FALLBACK);
+        assert_eq!(proc_cue(&sp::Proc { front: sp::PF_FALLBACK, phase: sp::PH_READY, b8: Some(31), ..p }, false).0, ps::CUE_READY | ps::CUE_B8);
+        assert_eq!(proc_cue(&sp::Proc::default(), false), (0, 0));
+    }
+
+    /// The select of a game just played never locks in on that game's `ready` again; a lock-in that never reached a
+    /// match (the link dropped) does.
+    #[test]
+    fn ready_after_the_game() {
+        assert!(ready_stale((10, 0), 10, 1), "played, the site not moved on yet");
+        assert!(!ready_stale((10, 0), 12, 1), "the next game's state");
+        assert!(!ready_stale((10, 0), 10, 0), "no game since the lock-in: lock in again");
+        assert!(!ready_stale((10, 0), 11, 1), "the site's new state for the same game (a replayed game)");
+    }
+
     #[test]
     fn proc_front_table() {
         use ProcFront::*;

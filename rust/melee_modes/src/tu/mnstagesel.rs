@@ -3612,6 +3612,35 @@ pub unsafe fn mnStageSel_HoverStKind() -> i32 {
         -1
     }
 }
+/// TARGET_PC: the cursor's world position (set by the cursor's proc each frame; `None` before its first frame).
+static mut SSS_CURSOR: Option<(f32, f32)> = None;
+
+/// TARGET_PC, test pads only (`seekopen` lines, melee_platform/src/script.rs): the stick that steers the cursor to the
+/// nearest selectable icon whose stage kind is in `open` (bit per kind), `(0, 0)` once it is on one, `None` without a
+/// cursor or a target. Reads only; writes no game state.
+pub unsafe fn mnStageSel_TestSeekStick(open: u64) -> Option<(i8, i8)> {
+    let (cx, cy) = SSS_CURSOR?;
+    let mut best: Option<(f32, f32, f32)> = None;
+    for i in 0..mnStageSel_IconCount.min(SSS_ICON_MAX) {
+        let row = mnStageSel_803F06D0[i as usize];
+        let k = row.stkind;
+        if row.x0.is_null() || (row.x8 as i32) < 2 || !(0..64).contains(&k) || open & (1u64 << k) == 0 {
+            continue;
+        }
+        let mut p = Vec3 { x: 0., y: 0., z: 0. };
+        lb_8000B1CC(row.x0, null_mut(), &raw mut p);
+        let (dx, dy) = (p.x - cx, p.y - cy);
+        let d = dx * dx + dy * dy;
+        if best.is_none_or(|b| d < b.2) {
+            best = Some((dx, dy, d));
+        }
+    }
+    let (dx, dy, _) = best?;
+    // the cursor moves 0.03 x stick per frame: half the way each frame, never past the target
+    let st = |v: f32| if v.abs() < 0.4 { 0 } else { (v / 0.06).clamp(-100.0, 100.0).abs().max(30.0).copysign(v) as i8 };
+    Some(if dx.abs() < 0.4 && dy.abs() < 0.4 { (0, 0) } else { (st(dx), st(dy)) })
+}
+
 /// Host-side read for the asset prefetch: when the cursor is on the Random icon, the stkinds a Random pick can land on
 /// (the same filter the picker uses), else `None`. Reads only; writes no game state.
 pub unsafe fn mnStageSel_HoverRandomPool() -> Option<std::vec::Vec<i32>> {
@@ -3983,6 +4012,8 @@ pub unsafe extern "C" fn fn_8025A310(mut gobj: *mut HSD_GObj) {
     }
     HSD_JObjSetTranslate(jobj, &raw mut sp1C);
     lb_8000B1CC(jobj, null_mut(), &raw mut sp1C);
+    // TARGET_PC: the cursor's world position for the test pads' seek (host read only; nothing in the scene reads it)
+    SSS_CURSOR = Some((sp1C.x, sp1C.y));
     i = 0;
     while i < mnStageSel_IconCount {
         if mnStageSel_803F06D0[i as usize].x8 as i32

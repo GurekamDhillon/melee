@@ -1148,6 +1148,11 @@ impl RetailPlay {
             let hover = unsafe { melee_modes::tu::mnstagesel::mnStageSel_HoverStKind() };
             melee_engine::asset::sss_hover(hover);
             melee_platform::script::HOVER.store(hover as i32, std::sync::atomic::Ordering::Relaxed);
+            // test pads (`seekopen`): steer to the nearest stage open to this player's procedure step
+            let open = melee_platform::script::OPEN_STAGES.load(std::sync::atomic::Ordering::Relaxed);
+            let steer = if open == 0 { None } else { unsafe { melee_modes::tu::mnstagesel::mnStageSel_TestSeekStick(open) } };
+            let packed = steer.map_or(0, |(x, y)| 0x1_0000 | u32::from(x as u8) << 8 | u32::from(y as u8));
+            melee_platform::script::SEEK_STICK.store(packed, std::sync::atomic::Ordering::Relaxed);
             if hover as i32 != self.sss_hover_logged {
                 self.sss_hover_logged = hover as i32;
                 log(&format!("tick {}: sss hover {}", self.tick_no, hover as i32));
@@ -1156,6 +1161,10 @@ impl RetailPlay {
             melee_engine::asset::sss_confirm_tick();
             // a hovered SSE map's textures go up a few per tick (vanilla stage select entry costs nothing)
             melee_modes::tu::explore::sss_preload(hover);
+        } else {
+            // off the stage select: no hover for the test pads' seeks (a stale one would end a seek at once)
+            melee_platform::script::HOVER.store(-1, std::sync::atomic::Ordering::Relaxed);
+            melee_platform::script::SEEK_STICK.store(0, std::sync::atomic::Ordering::Relaxed);
         }
         if melee_core::frameprof::on() {
             self.profile_test_stage();

@@ -31,7 +31,7 @@
 use crate::ladder_api::{self, Base};
 use crate::ladder_auth::{self as auth, Account, Oidc, TokenErr};
 use melee_net::slippi_mm::Json;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -463,7 +463,17 @@ pub struct Ruleset {
 impl Ruleset {
     /// What Slippi Direct plays: 4 stocks, 8 minutes (the online ruleset). Anything else cannot be set up by us.
     pub fn direct_can_play(&self) -> bool {
-        self.stocks == 4 && self.timer_secs == 480 && !self.legal_stages.is_empty()
+        self.stocks == Self::direct_stocks() && self.timer_secs == 480 && !self.legal_stages.is_empty()
+    }
+
+    /// 4; TEST ONLY (loopback runs without real-net): `MELEE_SLIPPI_TEST_STOCKS`, which the Direct match then plays
+    /// (slippi_np.rs), so a local site's 1-stock event is a ruleset the test can play end to end.
+    fn direct_stocks() -> u8 {
+        #[cfg(not(feature = "real-net"))]
+        if let Some(n) = std::env::var("MELEE_SLIPPI_TEST_STOCKS").ok().and_then(|v| v.parse::<u8>().ok()).filter(|n| (1..=4).contains(n)) {
+            return n;
+        }
+        4
     }
 }
 
@@ -947,6 +957,14 @@ fn site_says_from_upload(set_id: i64, j: Option<&Json>) {
     }
 }
 
+/// Online set games ended here since the start (any end: a win, a drop, a desync), for the bracket procedure's check
+/// that the `ready` it locked in for was played (ladder_ranked.rs).
+static GAMES_ENDED: AtomicU32 = AtomicU32::new(0);
+
+pub fn games_ended() -> u32 {
+    GAMES_ENDED.load(Ordering::Relaxed)
+}
+
 /// The current ladder set's score as played here, `[me, opponent]` (None: no ladder set).
 pub fn tally() -> Option<[i64; 2]> {
     let s = TALLY_SET.load(Ordering::Relaxed);
@@ -957,6 +975,7 @@ pub fn tally() -> Option<[i64; 2]> {
 /// Slippi replays), `local` this side's port. Only logged: the score and the set's end are the site's (its answer to the
 /// upload, `site_says`); this client counts nothing.
 pub fn record_game(won: i32, local: i32) {
+    GAMES_ENDED.fetch_add(1, Ordering::Relaxed);
     let Some(t) = tally() else { return };
     log(&format!("set {}: a game ended (winner port {won}, this side {local}); the site's score is {}-{} until it answers", IN_SET.load(Ordering::Relaxed), t[0], t[1]));
     // what the site will most likely say: only for showing this game's results and waiting for the site's word

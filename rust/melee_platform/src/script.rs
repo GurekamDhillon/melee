@@ -15,6 +15,38 @@ pub static IN_MATCH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBo
 pub static SCENE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
 /// Set by the host's scene flow on the stage select: the stage kind under the cursor, for `seek` lines.
 pub static HOVER: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+/// Set by the host on the menus each tick: a bracket set's procedure as cue bits (`CUE_*`), for `untilp` lines.
+pub static PROC_CUE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// Set by the host on the procedure's strike screen: bit `id` for each stage this player may strike, ban or pick now
+/// (external ids), for `seekopen` lines.
+pub static OPEN_STAGES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Set by the host on the stage select while [`OPEN_STAGES`] has any: the stick that steers the cursor to the nearest
+/// open stage (`0x1_XX_YY`: valid bit, x, y as bytes; 0 = none), for `seekopen` lines (their own stick is the fallback).
+pub static SEEK_STICK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// [`PROC_CUE`]: this player's declaration is due on the select.
+pub const CUE_MY_CHAR: u32 = 1;
+/// This player's strike / ban / pick is due and the strike screen is up.
+pub const CUE_MY_STAGE: u32 = 2;
+/// The game's procedure is settled (`ready`).
+pub const CUE_READY: u32 = 4;
+/// The set is over.
+pub const CUE_DONE: u32 = 8;
+/// B8: the chooser's stage is not the set's (A plays it anyway).
+pub const CUE_B8: u32 = 16;
+/// The set page runs the procedure (fallback) and it is not settled yet.
+pub const CUE_FALLBACK: u32 = 32;
+/// The set waits for a player (`rejoin_wait`).
+pub const CUE_REJOIN: u32 = 64;
+/// The opponent's step (guided).
+pub const CUE_THEIRS: u32 = 128;
+/// [`Segment::cue`] of an `untilp !<mask>` line: until none of the mask's cues is on.
+pub const CUE_NOT: u32 = 1 << 31;
+/// [`Segment::seek`] of a `seekopen` line: any stage in [`OPEN_STAGES`].
+pub const SEEK_OPEN: i16 = -2;
+/// [`Segment::seek`] of a `seekpress [on period max]` line: while this player's stage step is on ([`CUE_MY_STAGE`]),
+/// steer to an open stage ([`SEEK_STICK`]) and press A on `on` frames of every `period` while one is hovered; done
+/// once the step is no longer due (the move went out) or after `max` frames.
+pub const SEEK_PRESS: i16 = -3;
 
 fn no_pause() -> bool {
     static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -39,6 +71,10 @@ pub struct Segment {
     /// Port extension, `seek <stage_kind> sx sy [on period max]`: on the stage select, tap the stick (sx, sy) for `on` frames of
     /// every `period` until the hovered stage kind is `seek`, at most `max` frames (default 300; kept in `frames`) (-1 = not a seek line). `buttons` stays 0.
     pub seek: i16,
+    /// Port extension, `untilp <cue_mask> [buttons_hex [on period]]`: as `until`, but the segment lasts until a bracket
+    /// procedure cue in the mask is on ([`PROC_CUE`]; 0 = not an untilp line). `seekopen sx sy [on period max]` is a
+    /// `seek` whose target is any stage open to this player's step ([`SEEK_OPEN`]).
+    pub cue: u32,
     pub on: i32,
     pub period: i32,
 }
@@ -107,13 +143,43 @@ impl PadScript {
                 continue;
             }
             let mut toks = p.split_ascii_whitespace();
+            if p.starts_with("untilp") {
+                toks.next();
+                // `untilp !<mask>`: until none of the mask's cues is on (e.g. press Start until the declaration went out)
+                let Some(t) = toks.next() else { continue };
+                let (neg, t) = t.strip_prefix('!').map_or((0, t), |r| (CUE_NOT, r));
+                let Some(mask) = scan_int(t).filter(|m| *m > 0 && *m < CUE_NOT as i64).map(|m| m as u32 | neg) else { continue };
+                let buttons = toks.next().and_then(scan_hex).unwrap_or(0) as u16;
+                let on = toks.next().and_then(scan_int).unwrap_or(1).max(1) as i32;
+                let period = toks.next().and_then(scan_int).unwrap_or(1).max(1) as i32;
+                segments.push(Segment { frames: 1, buttons, sx: 0, sy: 0, tl: 0, tr: 0, cx: 0, cy: 0, until: -1, seek: -1, cue: mask, on, period });
+                continue;
+            }
+            if p.starts_with("seekopen") {
+                toks.next();
+                let sx = toks.next().and_then(scan_int).unwrap_or(0) as i8;
+                let sy = toks.next().and_then(scan_int).unwrap_or(0) as i8;
+                let on = toks.next().and_then(scan_int).unwrap_or(2).max(1) as i32;
+                let period = toks.next().and_then(scan_int).unwrap_or(20).max(1) as i32;
+                let max = toks.next().and_then(scan_int).unwrap_or(300).max(1) as i32;
+                segments.push(Segment { frames: max, buttons: 0, sx, sy, tl: 0, tr: 0, cx: 0, cy: 0, until: -1, seek: SEEK_OPEN, cue: 0, on, period });
+                continue;
+            }
+            if p.starts_with("seekpress") {
+                toks.next();
+                let on = toks.next().and_then(scan_int).unwrap_or(2).max(1) as i32;
+                let period = toks.next().and_then(scan_int).unwrap_or(20).max(1) as i32;
+                let max = toks.next().and_then(scan_int).unwrap_or(1200).max(1) as i32;
+                segments.push(Segment { frames: max, buttons: PAD_BUTTON_A, sx: 0, sy: 0, tl: 0, tr: 0, cx: 0, cy: 0, until: -1, seek: SEEK_PRESS, cue: 0, on, period });
+                continue;
+            }
             if p.starts_with("until") {
                 toks.next();
                 let Some(scene) = toks.next().and_then(scan_int) else { continue };
                 let buttons = toks.next().and_then(scan_hex).unwrap_or(0) as u16;
                 let on = toks.next().and_then(scan_int).unwrap_or(1).max(1) as i32;
                 let period = toks.next().and_then(scan_int).unwrap_or(1).max(1) as i32;
-                segments.push(Segment { frames: 1, buttons, sx: 0, sy: 0, tl: 0, tr: 0, cx: 0, cy: 0, until: scene as i16, seek: -1, on, period });
+                segments.push(Segment { frames: 1, buttons, sx: 0, sy: 0, tl: 0, tr: 0, cx: 0, cy: 0, until: scene as i16, seek: -1, cue: 0, on, period });
                 continue;
             }
             if p.starts_with("seek") {
@@ -124,7 +190,7 @@ impl PadScript {
                 let on = toks.next().and_then(scan_int).unwrap_or(2).max(1) as i32;
                 let period = toks.next().and_then(scan_int).unwrap_or(20).max(1) as i32;
                 let max = toks.next().and_then(scan_int).unwrap_or(300).max(1) as i32;
-                segments.push(Segment { frames: max, buttons: 0, sx, sy, tl: 0, tr: 0, cx: 0, cy: 0, until: -1, seek: kind as i16, on, period });
+                segments.push(Segment { frames: max, buttons: 0, sx, sy, tl: 0, tr: 0, cx: 0, cy: 0, until: -1, seek: kind as i16, cue: 0, on, period });
                 continue;
             }
             let Some(frames) = toks.next().and_then(scan_int) else { continue };
@@ -152,6 +218,7 @@ impl PadScript {
                 cy: rest[5] as i8,
                 until: -1,
                 seek: -1,
+                cue: 0,
                 on: 0,
                 period: 0,
             });
@@ -217,6 +284,15 @@ impl PadScript {
             let g = self.segments[self.cursor];
             let done = if g.until >= 0 {
                 SCENE.load(std::sync::atomic::Ordering::Relaxed) == g.until as i32
+            } else if g.cue != 0 {
+                let on = PROC_CUE.load(std::sync::atomic::Ordering::Relaxed) & g.cue & !CUE_NOT != 0;
+                on != (g.cue & CUE_NOT != 0)
+            } else if g.seek == SEEK_PRESS {
+                PROC_CUE.load(std::sync::atomic::Ordering::Relaxed) & CUE_MY_STAGE == 0 || self.waited >= g.frames
+            } else if g.seek == SEEK_OPEN {
+                let h = HOVER.load(std::sync::atomic::Ordering::Relaxed);
+                let open = OPEN_STAGES.load(std::sync::atomic::Ordering::Relaxed);
+                ((0..64).contains(&h) && open & (1u64 << h) != 0) || self.waited >= g.frames
             } else if g.seek >= 0 {
                 // a seek gives up after its `max` frames (default 300; the next line takes over: e.g. the other direction)
                 HOVER.load(std::sync::atomic::Ordering::Relaxed) == g.seek as i32 || self.waited >= g.frames
@@ -226,7 +302,10 @@ impl PadScript {
             if !done {
                 break;
             }
-            if g.seek >= 0 && self.waited > 0 {
+            if g.cue != 0 {
+                crate::plog!("gw: pad script: untilp {:#x} done after {} frames (cue {:#x})", g.cue, self.waited, PROC_CUE.load(std::sync::atomic::Ordering::Relaxed));
+            }
+            if g.seek != -1 && self.waited > 0 {
                 crate::plog!("gw: pad script: seek {} done after {} frames (hover {})", g.seek, self.waited, HOVER.load(std::sync::atomic::Ordering::Relaxed));
             }
             self.cursor += 1;
@@ -236,11 +315,28 @@ impl PadScript {
         if self.cursor >= self.segments.len() {
             self.cursor = self.segments.len() - 1;
         }
-        if self.segments[self.cursor].until >= 0 || self.segments[self.cursor].seek >= 0 {
+        if self.segments[self.cursor].until >= 0 || self.segments[self.cursor].seek != -1 || self.segments[self.cursor].cue != 0 {
             let g = self.segments[self.cursor];
             let pulse = self.waited % g.period < g.on;
-            let b = if pulse { g.buttons } else { 0 };
-            let (sx, sy) = if pulse { (g.sx, g.sy) } else { (0, 0) };
+            let b = if g.seek == SEEK_PRESS {
+                let h = HOVER.load(std::sync::atomic::Ordering::Relaxed);
+                let open = OPEN_STAGES.load(std::sync::atomic::Ordering::Relaxed);
+                if pulse && (0..64).contains(&h) && open & (1u64 << h) != 0 { g.buttons } else { 0 }
+            } else if pulse {
+                g.buttons
+            } else {
+                0
+            };
+            let steer = SEEK_STICK.load(std::sync::atomic::Ordering::Relaxed);
+            let (sx, sy) = if g.seek == SEEK_PRESS {
+                if steer & 0x1_0000 != 0 { ((steer >> 8) as u8 as i8, steer as u8 as i8) } else { (0, 0) }
+            } else if g.seek == SEEK_OPEN && steer & 0x1_0000 != 0 {
+                ((steer >> 8) as u8 as i8, steer as u8 as i8)
+            } else if pulse {
+                (g.sx, g.sy)
+            } else {
+                (0, 0)
+            };
             self.waited += 1;
             let mut driven = 0;
             for (ch, s) in st.iter_mut().enumerate() {

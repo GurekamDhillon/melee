@@ -1,8 +1,13 @@
-"""Subset the UI fonts (Inter, JetBrains Mono; SIL OFL 1.1) for rust/melee_gx/assets/fonts.
+"""Subset the UI fonts (SIL OFL 1.1) for rust/melee_gx/assets/fonts.
+
+The faces: Inter Regular/Bold, JetBrains Mono Regular/Bold, Bricolage Grotesque ExtraBold, Source Sans 3 Bold, and the
+set flow's broadcast faces, Barlow Condensed Bold (the workspace's menu/Barlow/BarlowCondensed-Bold.ttf) and Hasklig
+Bold (upstream github.com/i-tu/Hasklig release v1.2, TTF/Hasklig-Bold.ttf; not the Nerd Font patch).
 
 Keeps ASCII, Latin-1 and the kit's symbols, drops hinting/GSUB/GPOS, and bakes GPOS pair kerning for the kept
 characters into a legacy `kern` table (format 0) that ab_glyph reads. Usage:
-  python -I subset_fonts.py <Inter-Regular.ttf> <Inter-Bold.ttf> <JBM-Regular.ttf> <JBM-Bold.ttf> <out_dir>
+  python -I subset_fonts.py <Inter-Regular.ttf> <Inter-Bold.ttf> <JBM-Regular.ttf> <JBM-Bold.ttf> \
+      <BarlowCondensed-Bold.ttf> <Hasklig-Bold.ttf> <out_dir>
 """
 import sys, os
 from fontTools.ttLib import TTFont, newTable

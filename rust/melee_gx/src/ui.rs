@@ -227,6 +227,7 @@ pub fn sd_round_box(px: f32, py: f32, hx: f32, hy: f32, r: f32) -> f32 {
 impl Atlas {
     /// The page with the host's own content: a white block, the glyphs and the hatch.
     pub fn new() -> Atlas {
+        let t0 = std::time::Instant::now();
         let mut a = Atlas {
             // The whole page is reserved here, once (address space; the rows are only touched as the shelves reach
             // them). The buffers must never be reallocated later: entries are written while the game's own allocator
@@ -255,6 +256,7 @@ impl Atlas {
             a.kit[id] = r;
         }
         a.faces = Box::new(crate::ui_font::build_faces(&mut a));
+        eprintln!("ui atlas built in {} ms", t0.elapsed().as_millis());
         a
     }
 

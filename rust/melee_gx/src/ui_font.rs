@@ -1,8 +1,8 @@
 //! UI text: real fonts as signed-distance glyphs on the UI atlas (gd-ui-v1.1).
 //!
-//! Four faces ship with the host (rust/melee_gx/assets/fonts, SIL OFL 1.1, subset by
-//! tools/rust-port/fonts/subset_fonts.py): Inter Regular/Bold and JetBrains Mono Regular/Bold. Every glyph of the fixed
-//! set (ASCII, Latin-1, the kit symbols) is rasterized once, when the atlas is built, at 2x supersampling and turned
+//! Eight faces ship with the host (rust/melee_gx/assets/fonts, SIL OFL 1.1, subset by
+//! tools/rust-port/fonts/subset_fonts.py): Inter Regular/Bold, JetBrains Mono Regular/Bold, and the `FACE_DISPLAY` ..
+//! `FACE_TAG` faces below. Every glyph of the fixed set (ASCII, Latin-1, the kit symbols) is rasterized once, when the atlas is built, at 2x supersampling and turned
 //! into a single-channel SDF tile (`SDF_EM` texels per em, `SDF_RANGE` texels of spread) in the atlas alpha. The
 //! shader decodes it with a linear sampler (instance flag [`crate::ui::Q_SDF`]), so one tile serves every size and DPI
 //! and text stays inside the single UI batch.
@@ -21,7 +21,11 @@ pub const FACE_MONO_BOLD: usize = 3;
 /// (sentences), both SIL OFL 1.1, selected by the style bits `TEXT_DISPLAY` / `TEXT_BODY`.
 pub const FACE_DISPLAY: usize = 4;
 pub const FACE_BODY: usize = 5;
-pub const N_FACES: usize = 6;
+/// The set flow's broadcast look: Barlow Condensed Bold (plates, prompts) and Hasklig Bold (numbers, tags), both SIL
+/// OFL 1.1, selected by the style bits `TEXT_BROADCAST` / `TEXT_TAG`.
+pub const FACE_BROADCAST: usize = 6;
+pub const FACE_TAG: usize = 7;
+pub const N_FACES: usize = 8;
 
 static FONT_FILES: [&[u8]; N_FACES] = [
     include_bytes!("../assets/fonts/Inter-Regular.ttf"),
@@ -30,6 +34,8 @@ static FONT_FILES: [&[u8]; N_FACES] = [
     include_bytes!("../assets/fonts/JetBrainsMono-Bold.ttf"),
     include_bytes!("../assets/fonts/BricolageGrotesque-ExtraBold.ttf"),
     include_bytes!("../assets/fonts/SourceSans3-Bold.otf"),
+    include_bytes!("../assets/fonts/BarlowCondensed-Bold.ttf"),
+    include_bytes!("../assets/fonts/Hasklig-Bold.ttf"),
 ];
 
 /// The bundled font file of face `face` (`FACE_*`): the bin's setup window draws its text with these too.
@@ -177,25 +183,45 @@ fn edt2(s: &mut Scratch, w: usize, h: usize, inside: bool, out_is_din: bool) {
     }
 }
 
-fn build_face(atlas: &mut Atlas, idx: usize, fallback: Option<&Face>, s: &mut Scratch) -> Face {
+/// One glyph's SDF tile, rasterized off the atlas (alpha, `tw` x `th`), and its placement in em units.
+#[derive(Default)]
+struct RasterGlyph {
+    /// false: the face lacks the char (the fallback face's glyph is used).
+    has: bool,
+    tw: usize,
+    th: usize,
+    sdf: Vec<u8>,
+    ox: f32,
+    oy: f32,
+    adv: f32,
+}
+
+/// A face rasterized but not yet on the atlas: the tiles are made in parallel, placed in face order after.
+struct RasterFace {
+    glyphs: Vec<RasterGlyph>,
+    cap: f32,
+    kern: Box<[f32]>,
+}
+
+fn raster_face(idx: usize, s: &mut Scratch) -> RasterFace {
     let font = FontRef::try_from_slice(FONT_FILES[idx]).expect("bundled UI font");
     let upem = font.units_per_em().unwrap_or(1000.0);
     let hi = SDF_EM * SS as f32; // supersampled px per em
     let sf = font.as_scaled(ab_glyph::PxScale::from(hi * font.height_unscaled() / upem));
     let pad = (SDF_RANGE as usize + 1) * SS;
-    let mut glyphs = [Glyph::default(); N_GLYPHS];
-    for (i, slot) in glyphs.iter_mut().enumerate() {
+    let mut glyphs = Vec::with_capacity(N_GLYPHS);
+    for i in 0..N_GLYPHS {
         let c = glyph_char(i);
         let gid = font.glyph_id(c);
         if gid.0 == 0 {
-            if let Some(fb) = fallback {
-                *slot = fb.glyphs[i];
-            }
+            glyphs.push(RasterGlyph::default());
             continue;
         }
         let adv = sf.h_advance(gid) / hi;
-        *slot = Glyph { adv, ..Default::default() };
-        let Some(og) = font.outline_glyph(gid.with_scale_and_position(sf.scale(), ab_glyph::point(0.0, 0.0))) else { continue };
+        let Some(og) = font.outline_glyph(gid.with_scale_and_position(sf.scale(), ab_glyph::point(0.0, 0.0))) else {
+            glyphs.push(RasterGlyph { has: true, adv, ..Default::default() });
+            continue;
+        };
         let b = og.px_bounds();
         let (x0, y0) = (b.min.x.floor() as i32 - pad as i32, b.min.y.floor() as i32 - pad as i32);
         let bw = (b.max.x.ceil() as i32 - x0) as usize + pad;
@@ -213,8 +239,8 @@ fn build_face(atlas: &mut Atlas, idx: usize, fallback: Option<&Face>, s: &mut Sc
         });
         edt2(s, w, h, true, true); // distance to the nearest inside cell
         edt2(s, w, h, false, false); // distance to the nearest outside cell
-        let Some(r) = atlas.alloc(tw as u16, th as u16) else { continue };
         let range_hi = SDF_RANGE * SS as f32;
+        let mut sdf = vec![0u8; tw * th];
         for ty in 0..th {
             for tx in 0..tw {
                 let mut acc = 0.0;
@@ -227,14 +253,10 @@ fn build_face(atlas: &mut Atlas, idx: usize, fallback: Option<&Face>, s: &mut Sc
                 }
                 let d = acc / (SS * SS) as f32;
                 let a = (0.5 + d / (2.0 * range_hi)).clamp(0.0, 1.0);
-                let o = (((r.y as usize + ty) * ATLAS as usize) + r.x as usize + tx) * 4;
-                // premultiplied white: the page's format
-                let a8 = (a * 255.0 + 0.5) as u8;
-                atlas.px[o..o + 4].copy_from_slice(&[a8, a8, a8, a8]);
+                sdf[ty * tw + tx] = (a * 255.0 + 0.5) as u8;
             }
         }
-        atlas.mark_pub(r);
-        *slot = Glyph { tile: r, ox: x0 as f32 / hi, oy: y0 as f32 / hi, adv };
+        glyphs.push(RasterGlyph { has: true, tw, th, sdf, ox: x0 as f32 / hi, oy: y0 as f32 / hi, adv });
     }
     let cap = font.glyph_bounds(&ab_glyph::Glyph { id: font.glyph_id('H'), scale: sf.scale(), position: ab_glyph::point(0.0, 0.0) }).min.y / -hi;
     let mut kern;
@@ -253,19 +275,71 @@ fn build_face(atlas: &mut Atlas, idx: usize, fallback: Option<&Face>, s: &mut Sc
             kern.clear();
         }
     }
-    Face { glyphs, cap, kern: kern.into_boxed_slice() }
+    RasterFace { glyphs, cap, kern: kern.into_boxed_slice() }
 }
 
-/// Build the four faces onto `atlas` (mono first: it carries the symbols the sans faces lack).
+/// Put a rasterized face's tiles on `atlas` (chars it lacks take `fallback`'s glyphs).
+fn place_face(atlas: &mut Atlas, rf: &RasterFace, fallback: Option<&Face>) -> Face {
+    let mut glyphs = [Glyph::default(); N_GLYPHS];
+    for (i, (slot, g)) in glyphs.iter_mut().zip(&rf.glyphs).enumerate() {
+        if !g.has {
+            if let Some(fb) = fallback {
+                *slot = fb.glyphs[i];
+            }
+            continue;
+        }
+        *slot = Glyph { adv: g.adv, ..Default::default() };
+        if g.tw == 0 {
+            continue;
+        }
+        let Some(r) = atlas.alloc(g.tw as u16, g.th as u16) else { continue };
+        for ty in 0..g.th {
+            for tx in 0..g.tw {
+                let o = (((r.y as usize + ty) * ATLAS as usize) + r.x as usize + tx) * 4;
+                // premultiplied white: the page's format
+                let a8 = g.sdf[ty * g.tw + tx];
+                atlas.px[o..o + 4].copy_from_slice(&[a8, a8, a8, a8]);
+            }
+        }
+        atlas.mark_pub(r);
+        *slot = Glyph { tile: r, ox: g.ox, oy: g.oy, adv: g.adv };
+    }
+    Face { glyphs, cap: rf.cap, kern: rf.kern.clone() }
+}
+
+/// Build the faces onto `atlas`. The tiles are rasterized on a few threads (one face per job; the eight faces cost
+/// ~35 ms each on one core), then placed in a fixed order, so the page is the same as a one-thread build: mono first
+/// (it carries the symbols the sans faces lack), then the faces that fall back to it.
 pub fn build_faces(atlas: &mut Atlas) -> [Face; N_FACES] {
-    let mut s = Scratch::default();
-    let mono = build_face(atlas, FACE_MONO, None, &mut s);
-    let mono_b = build_face(atlas, FACE_MONO_BOLD, Some(&mono), &mut s);
-    let sans = build_face(atlas, FACE_SANS, Some(&mono), &mut s);
-    let sans_b = build_face(atlas, FACE_SANS_BOLD, Some(&mono_b), &mut s);
-    let disp = build_face(atlas, FACE_DISPLAY, Some(&sans_b), &mut s);
-    let body = build_face(atlas, FACE_BODY, Some(&sans_b), &mut s);
-    [sans, sans_b, mono, mono_b, disp, body]
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let out: Vec<std::sync::Mutex<Option<RasterFace>>> = (0..N_FACES).map(|_| std::sync::Mutex::new(None)).collect();
+    let work = || {
+        let mut s = Scratch::default();
+        loop {
+            let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if k >= N_FACES {
+                break;
+            }
+            *out[k].lock().unwrap() = Some(raster_face(k, &mut s));
+        }
+    };
+    let n = std::thread::available_parallelism().map_or(4, |n| n.get()).saturating_sub(1).clamp(1, N_FACES);
+    std::thread::scope(|sc| {
+        for _ in 1..n {
+            sc.spawn(work);
+        }
+        work();
+    });
+    let rf: Vec<RasterFace> = out.into_iter().map(|m| m.into_inner().unwrap().expect("face rasterized")).collect();
+    let mono = place_face(atlas, &rf[FACE_MONO], None);
+    let mono_b = place_face(atlas, &rf[FACE_MONO_BOLD], Some(&mono));
+    let sans = place_face(atlas, &rf[FACE_SANS], Some(&mono));
+    let sans_b = place_face(atlas, &rf[FACE_SANS_BOLD], Some(&mono_b));
+    let disp = place_face(atlas, &rf[FACE_DISPLAY], Some(&sans_b));
+    let body = place_face(atlas, &rf[FACE_BODY], Some(&sans_b));
+    let bcast = place_face(atlas, &rf[FACE_BROADCAST], Some(&sans_b));
+    let tag = place_face(atlas, &rf[FACE_TAG], Some(&mono_b));
+    [sans, sans_b, mono, mono_b, disp, body, bcast, tag]
 }
 
 /// Line placement: baseline offset from the line top for a line box of `size` (cap height centred).

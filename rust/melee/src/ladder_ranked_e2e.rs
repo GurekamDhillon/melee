@@ -254,6 +254,11 @@ impl SiteSt {
         )
     }
 
+    /// The answer to an upload of the last game: counted, with the set's state and score.
+    fn upload_json(&self) -> String {
+        format!(r#"{{"state":"counted","set":{{"state":"{}","wins":[{},{}]}}}}"#, if self.done { "done" } else { "active" }, self.wins[0], self.wins[1])
+    }
+
     fn verdict_json(&self) -> String {
         let winner = if !self.done {
             "null".to_string()
@@ -269,7 +274,7 @@ impl SiteSt {
     fn answer(&mut self, method: &str, target: &str, body: &str) -> (u16, String) {
         let path = target.split('?').next().unwrap_or("");
         let set = format!("/ladder/api/sets/{SET}");
-        let mut line = format!("{method} {path}");
+        let mut line = if path == "/ladder/api/queue" { format!("{method} {target}") } else { format!("{method} {path}") };
         let r = match (method, path) {
             ("GET", "/ladder/api/me") => (200, format!(r#"{{"account_id":{ME_ID},"name":"Maple","code":"MAPL#1","member":true,"queue":{}}}"#, self.queue_json())),
             ("GET", "/ladder/api/queue") => (200, self.queue_json()),
@@ -428,6 +433,9 @@ struct World {
     games: u32,
     /// This player's lock-in of the last game (the next game's door, `set_pick`).
     last_pick: Option<(u8, u8)>,
+    /// Every command the game sent the ladder thread, and the set-over screens that came (entries into `LP_OVER`).
+    cmds: Vec<String>,
+    overs: u32,
     _serial: (MutexGuard<'static, ()>, MutexGuard<'static, ()>),
 }
 
@@ -473,6 +481,8 @@ impl World {
             winner: Side::Opp,
             games: 0,
             last_pick: None,
+            cmds: Vec::new(),
+            overs: 0,
             _serial: serial,
         };
         w.lad.pump();
@@ -488,10 +498,15 @@ impl World {
             Some((_, true)) => self.strike_frame(),
             _ => {}
         }
+        let was_over = sc::ladder().phase == sc::LP_OVER;
         let _ = self.rp.ladder_ranked_tick(fight);
+        if !was_over && sc::ladder().phase == sc::LP_OVER {
+            self.overs += 1;
+        }
         self.host();
         // the ladder thread between ticks: the commands, and the procedure's poll (its long poll answers at once)
-        self.lad.pump();
+        let done = self.lad.pump();
+        self.cmds.extend(done);
         if self.t % 5 == 0 {
             self.lad.proc_poll();
         }
@@ -951,12 +966,10 @@ fn a_bracket_set_two_games() {
 /// Scenario 1, its end: the site closes the set (its queue answer): the set-over screen with the site's score and
 /// word, then the online menu.
 ///
-/// Fails (a real bug, left for the coordinator): when the site's end of the set comes with its queue answer (the set
-/// leaves `matched`), the overlay's `ui_tick` runs before the step and ends the set here (`end_set`, ladder_client.rs)
-/// before `ladder_ranked_tick` reads `set_decided`, so the set-over screen never comes: the select stays on Direct,
-/// linked to the opponent, with no ladder panel, and the link is taken for another online game (`Busy(true)`).
+/// The overlay's `ui_tick` runs before the step and ends the set here (`end_set`) as soon as the queue answer leaves
+/// `matched`: read from `set_id` / `set_decided`, the site's end was lost (no set-over screen, the select left linked
+/// on Direct with no ladder panel, its link taken for another online game). The end is latched now (`over_latched`).
 #[test]
-#[ignore = "real bug: a set ended by the site's queue answer never shows the set-over screen (ui_tick's end_set runs first)"]
 fn a_bracket_set_ends_on_the_sites_queue_answer() {
     let mut w = World::new(SiteSt::new(true));
     two_games(&mut w);
@@ -971,6 +984,51 @@ fn a_bracket_set_ends_on_the_sites_queue_answer() {
     w.until("back to the online menu", OVER_FRAMES + 10, |_| so::take_online_menu_request());
     assert_eq!(lc::set_id(), 0, "the set ends here");
     assert_eq!(sc::ladder(), sc::Ladder::default());
+    assert!(!w.cmds.iter().any(|c| c == "Busy(true)"), "the set's link is not another online game: {:?}", w.cmds);
+}
+
+/// The site's end of the set comes with this side's upload answer (`set.state: done`) and with the queue's answer
+/// (the set leaves `matched`), in either order: one set-over screen with the site's score, its word asked once,
+/// the set's link never taken for another online game, and after it the online menu with the set ended.
+fn the_set_ends_once(upload_first: bool) {
+    let mut w = World::new(SiteSt::new(true));
+    two_games(&mut w);
+    w.site.with(|s| s.count_game(Side::Opp));
+    let up = w.site.with(|s| s.upload_json());
+    if upload_first {
+        w.lad.upload_answer(SET, &up);
+        w.until("the set-over screen (the upload's answer)", 30, |_| sc::ladder().phase == sc::LP_OVER);
+        w.ticks(5);
+        w.lad.poll();
+    } else {
+        w.lad.poll();
+        w.until("the set-over screen (the queue's answer)", 30, |_| sc::ladder().phase == sc::LP_OVER);
+        w.ticks(5);
+        w.lad.upload_answer(SET, &up);
+    }
+    w.until("the site's word", 30, |_| sc::ladder().line2.as_str() == "Counted");
+    assert_eq!(sc::ladder().line1.as_str(), "Lost 0-2");
+    w.until("back to the online menu", OVER_FRAMES + 10, |_| so::take_online_menu_request());
+    assert_eq!((lc::set_id(), sc::ladder()), (0, sc::Ladder::default()));
+    // a late answer, the next polls: nothing more
+    w.lad.upload_answer(SET, &up);
+    w.lad.poll();
+    w.ticks(600);
+    assert_eq!(w.overs, 1, "one set-over screen");
+    assert_eq!(w.site.with(|s| s.reqs.iter().filter(|r| **r == format!("GET /ladder/api/sets/{SET}")).count()), 1, "the set's word asked once");
+    assert!(!w.cmds.iter().any(|c| c == "Busy(true)"), "the set's link is not another online game: {:?}", w.cmds);
+    assert_eq!(w.site.reqs("queue?busy=1"), 0);
+    assert!(w.lock().is_none());
+}
+
+#[test]
+fn the_set_over_screen_comes_once_upload_answer_first() {
+    the_set_ends_once(true);
+}
+
+#[test]
+fn the_set_over_screen_comes_once_queue_answer_first() {
+    the_set_ends_once(false);
 }
 
 /// Scenario 2 (g2lock, 7ea7116b2 / 3a6250002): after game 1 the site still shows game 1's `ready` (its upload pending;

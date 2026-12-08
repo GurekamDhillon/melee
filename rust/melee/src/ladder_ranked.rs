@@ -466,8 +466,9 @@ impl RetailPlay {
         st.expired = st.expired.saturating_sub(1);
         st.prev = kind;
 
-        // in another online game: the polls say so
-        let busy = busy_on(on_css, mode, conn, lc::set_id() != 0);
+        // in another online game: the polls say so (a set the site ended, its set-over screen to come or up, is still
+        // this ladder's: its link and its Direct select are not another game)
+        let busy = busy_on(on_css, mode, conn, lc::set_id() != 0 || lc::over_latched().is_some() || st.over.is_some());
         if busy != st.busy {
             st.busy = busy;
             lc::send(Cmd::Busy(busy));
@@ -475,13 +476,15 @@ impl RetailPlay {
         }
 
         // the SITE says the set is over (its upload answer or its queue) while the select waits for a next game: the
-        // select's link is closed and the player is back on the online menu (the client never leaves on its own count)
-        if on_css && mode == so::MODE_DIRECT && lc::set_id() != 0 && lc::set_decided() {
+        // select's link is closed and the set-over screen comes (the client never leaves on its own count). The site's
+        // end is latched (`lc::over_latched`): the overlay's ui_tick, before the step, ends the set here as soon as
+        // the queue leaves `matched`, so `set_id` / `set_decided` may already be cleared
+        if let Some((set, _)) = lc::over_latched().filter(|_| st.over.is_none() && on_css && mode == so::MODE_DIRECT) {
             log("the site says the set is over: leaving the set's select");
             sc::with(|o| o.cancel = true);
             st.rejoin = None;
             ST.with(|s| *s.borrow_mut() = st);
-            self.ladder_over(lc::set_id(), None, false);
+            self.ladder_over(set, None, false);
             return None;
         }
 
@@ -869,7 +872,9 @@ impl RetailPlay {
         // the result as far as known: the site's score, with the last game when the site has not counted it yet; a
         // bracket set's procedure keeps its own score (Dec 8 audit: its queue and upload answers said 0-0)
         let pscore = lc::procedure().filter(|p| p.set_id == set).map(|p| [i64::from(p.score[0]), i64::from(p.score[1])]);
-        let tally = best_known(&[lc::projected(), lc::tally(), pscore]);
+        // (the site's end as latched, when the set already ended here: one screen per set)
+        let latched = lc::take_over(set);
+        let tally = best_known(&[latched, lc::projected(), lc::tally(), pscore]);
         log(&format!("set {set} over here ({tally:?}, {}): the set-over screen", note.map_or("-", |n| n.code)));
         // the set's event stays the header (Dec 8 audit: the set-over screen said "Ladder" for a bracket set)
         let event = ST.with(|s| s.borrow().set_event.clone()).filter(|e| e.0 == set).map(|e| e.1).unwrap_or_default();

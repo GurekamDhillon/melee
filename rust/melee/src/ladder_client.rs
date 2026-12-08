@@ -929,6 +929,34 @@ fn tally_start(set_id: i64, wins: [i64; 2], best_of: u8) {
     UPLOAD_NOTE.store(0, Ordering::Relaxed);
     LAST_DROP.store(0, Ordering::Relaxed);
     PROJ_SET.store(0, Ordering::Relaxed);
+    // a set connected anew (a reused id too) has had no set-over screen yet
+    *OVER.lock().unwrap_or_else(|e| e.into_inner()) = Over::default();
+}
+
+/// The site's end of a set, latched until the set-over screen takes it ([`take_over`]): `end_set` does not clear it.
+/// The overlay's `ui_tick` runs before the step and ends the set here as soon as the queue answer leaves `matched`;
+/// read from `set_id` / `set_decided` alone, that end was lost before `ladder_ranked_tick` saw it (no set-over screen,
+/// the select left linked on Direct, its link taken for another online game).
+#[derive(Clone, Copy, Default)]
+struct Over {
+    /// The set the site said is over, and the best known score then (`[me, opponent]`), until the screen takes it.
+    latched: Option<(i64, [i64; 2])>,
+    /// The set whose set-over screen came: a later word about it latches nothing (one screen per set).
+    shown: i64,
+}
+static OVER: Mutex<Over> = Mutex::new(Over { latched: None, shown: 0 });
+
+/// The site said this set is over and its set-over screen has not come yet: the set and its best known score.
+pub fn over_latched() -> Option<(i64, [i64; 2])> {
+    OVER.lock().unwrap_or_else(|e| e.into_inner()).latched
+}
+
+/// The set-over screen of `set` comes: its latched score if the site's end was latched (taken), and no later word
+/// about it latches again.
+pub fn take_over(set: i64) -> Option<[i64; 2]> {
+    let mut o = OVER.lock().unwrap_or_else(|e| e.into_inner());
+    o.shown = set;
+    o.latched.take().filter(|l| l.0 == set).map(|l| l.1)
 }
 
 /// The site's word on the set (pure, tested): `wins` `[me, opponent]`, `state` the set's state when the answer carries
@@ -950,6 +978,11 @@ fn site_says(set_id: i64, wins: [i64; 2], state: Option<&str>) {
     let over = site_over(state, wins, TALLY_BEST_OF.load(Ordering::Relaxed));
     if over && !SITE_OVER.swap(true, Ordering::Relaxed) {
         log(&format!("set {set_id}: the site says the set is over ({}-{}, {})", wins[0], wins[1], state.unwrap_or("by the score")));
+        let best = projected().unwrap_or(wins);
+        let mut o = OVER.lock().unwrap_or_else(|e| e.into_inner());
+        if o.shown != set_id {
+            o.latched = Some((set_id, best));
+        }
     }
 }
 
@@ -2203,6 +2236,14 @@ pub(crate) mod harness {
                 self.w.handle(c);
             }
             done
+        }
+
+        /// The site's answer to this side's upload of a game of `set` (`body`), as `Worker::upload` takes it (the
+        /// upload itself needs a recorded match and the install key on disk: not here).
+        pub(crate) fn upload_answer(&mut self, set: i64, body: &str) {
+            let j = Json::parse(body).expect("an upload answer");
+            note_upload_state(set, LATEST_JOB.load(Ordering::Relaxed), j.get("state").and_then(Json::str));
+            site_says_from_upload(set, Some(&j));
         }
 
         /// The timed wake (`Worker::tick`): the queue's poll.

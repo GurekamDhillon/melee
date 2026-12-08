@@ -29,6 +29,32 @@ pub struct BoardData {
     pub slash: [u16; 6],
     /// Logic ticks on the board (the waiting dots).
     pub frame: u32,
+    /// The site played a timed-out turn ([`board_note`]): the note shows on the board, never on the select.
+    pub note: Option<S>,
+}
+
+/// The board's note (pure, tested; audit #10): the site played a timed-out strike, ban or pick, for the note's frames.
+/// Only the board shows it (the select's plate never does).
+pub fn board_note(p: &melee_modes::tu::slippi_proc::Proc) -> Option<S> {
+    use melee_modes::tu::slippi_proc::{N_AUTO_BAN, N_AUTO_PICK, N_AUTO_STRIKE};
+    if p.note_frames == 0 {
+        return None;
+    }
+    match p.note {
+        N_AUTO_STRIKE => Some(S::TimeUpStrike),
+        N_AUTO_BAN => Some(S::TimeUpBan),
+        N_AUTO_PICK => Some(S::TimeUpPick),
+        _ => None,
+    }
+}
+
+/// The note's plate: red, over the preview's top left, under the turn banner.
+fn note(b: &mut Batch, p: &Pen, a: &Atlas, k: S) {
+    let w = s(k).to_uppercase();
+    let size = 9.0;
+    let tw = measure(a, TEXT_TAG, size, &w) + 16.0;
+    plate(b, p, a, PV[0] + 10.0, PV[1] + 6.0, tw, 15.0, LIVE);
+    text(b, p, a, PV[0] + 10.0 + tw * 0.5, PV[1] + 8.4, TEXT_TAG, size, 0xFFFFFFFF, ALIGN_CENTER, 0.0, &w);
 }
 
 // ---- the layout (band units) ------------------------------------------------------------------------------------
@@ -558,6 +584,9 @@ pub fn draw(b: &mut Batch, p: &mut Pen, a: &mut Atlas, cache: &mut super::ArtCac
     strip(b, p, a, &d.strip);
     banner(b, p, a, d, &opp);
     preview(b, p, a, cache, &d.view);
+    if let Some(k) = d.note {
+        note(b, p, a, k);
+    }
     log_panel(b, p, a, d, &me, &opp);
     tiles(b, p, a, cache, d);
     footer(b, p, a, d, &opp);

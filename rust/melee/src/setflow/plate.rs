@@ -14,9 +14,17 @@ use super::look::{self, LINE, ME, MUTED, SHEAR, STEEL, TEXT, TEXT2, THEM};
 use melee_gx::ui::{self as gu, Atlas};
 use melee_modes::tu::setflow_strings::{fill, s, S};
 use melee_modes::tu::setflow_view::{fit_name, Prompt, Strip};
-use melee_modes::tu::slippi_css::Text;
+use melee_modes::tu::slippi_css::{Text, CONN_SUCCESS};
 use melee_modes::tu::slippi_proc::*;
 use melee_modhost::ui::cmd::{Batch, Pen, ALIGN_CENTER, ALIGN_LEFT, TEXT_BROADCAST, TEXT_TAG};
+
+/// The select's link and lock-in, as the plate reads them (`Online`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Link {
+    pub conn: u8,
+    pub local_ready: bool,
+    pub remote_ready: bool,
+}
 
 /// Everything the plate draws this frame (the layer builds it each tick on the fallback's select).
 #[derive(Clone, Copy, Debug)]
@@ -27,10 +35,12 @@ pub struct PlateData {
     pub set_stage: Option<Text<48>>,
     pub strip: Strip,
     pub frame: u32,
+    /// The opponent's lock-in is in (under LOCKED IN: no "WAITING FOR" line).
+    pub remote_ready: bool,
 }
 
 /// The set page's link, when the cell has one.
-fn link(p: &Proc) -> Option<Text<48>> {
+fn site_link(p: &Proc) -> Option<Text<48>> {
     (!p.link.is_empty()).then_some(p.link)
 }
 
@@ -38,11 +48,13 @@ fn link(p: &Proc) -> Option<Text<48>> {
 /// link for `ContinueOnSite`).
 ///
 /// - The fallback: B8 (`PickedStage` with the chooser's stage), the organiser's pause, `ContinueOnSite` while the set
-///   page runs the game's procedure (or waits for a rejoin there), else `LockIn` (START, today's rule).
+///   page runs the game's procedure (or waits for a rejoin there); then the link: `WaitingFor` (the opponent, filled
+///   with `opp_name` when drawn) while it is not up, `LockedIn` once my lock-in went out (drawn with "WAITING FOR" the
+///   opponent until theirs is in), else `LockIn` (START, today's rule).
 /// - The guided procedure's lines the plate can carry: the organiser's pause, a step for the set page
 ///   (`ContinueOnSite`), the organiser's change or pause note; else `LockIn` (the guided select draws no plate:
 ///   its stamps and cards say the rest).
-pub fn plate_line(p: &Proc) -> (S, Option<Text<48>>) {
+pub fn plate_line(p: &Proc, link: Link) -> (S, Option<Text<48>>) {
     if p.front == PF_FALLBACK {
         if let (Some(t), Some(_)) = (p.b8, p.chosen) {
             return (S::PickedStage, Some(stage_name(t).into()));
@@ -51,7 +63,13 @@ pub fn plate_line(p: &Proc) -> (S, Option<Text<48>>) {
             return (S::PausedByOrganiser, None);
         }
         if p.phase == PH_PROCEDURE || p.phase == PH_REJOIN {
-            return (S::ContinueOnSite, link(p));
+            return (S::ContinueOnSite, site_link(p));
+        }
+        if link.conn != CONN_SUCCESS {
+            return (S::WaitingFor, None);
+        }
+        if link.local_ready {
+            return (S::LockedIn, None);
         }
         return (S::LockIn, None);
     }
@@ -59,7 +77,7 @@ pub fn plate_line(p: &Proc) -> (S, Option<Text<48>>) {
         return (S::PausedByOrganiser, None);
     }
     if p.step == PS_OTHER {
-        return (S::ContinueOnSite, link(p));
+        return (S::ContinueOnSite, site_link(p));
     }
     if p.note_frames > 0 {
         // the organiser's notes only: a timed-out turn's note is the board's
@@ -109,7 +127,7 @@ pub fn draw(b: &mut Batch, p: &mut Pen, a: &mut Atlas, d: &PlateData) {
     // the raised face with its hairline and a hard shadow, the side in the colour of whose move it is
     b.shape(p, gu::SHAPE_GLOW, x, y + 8.0, PL_W, h, 4.0, 0.0, 16.0, 0x00000099, 0);
     b.shape(p, gu::SHAPE_BOX, x, y, PL_W, h, 3.0, 0.7, 0.0, look::RAISED, LINE);
-    let side = if b8 || k == S::LockIn { ME } else { STEEL };
+    let side = if b8 || matches!(k, S::LockIn | S::LockedIn) { ME } else { STEEL };
     b.rect(p, a, x, y, 3.3, h, side, 0.0);
     let lx = x + 16.0;
     let size = 17.0;
@@ -129,8 +147,21 @@ pub fn draw(b: &mut Batch, p: &mut Pen, a: &mut Atlas, d: &PlateData) {
         }
         S::LockIn => {
             // the fallback's lock-in: START (today's rule there), then LOCK IN
-            let pw = pill(b, p, a, lx, y + 9.0, 14.0, "START");
+            let pw = pill(b, p, a, lx, y + 9.0, 14.0, s(S::KeyStart));
             text(b, p, a, lx + pw + 8.0, y + 6.0, TEXT_BROADCAST, size, TEXT, ALIGN_LEFT, 0.0, &s(S::LockIn).to_uppercase());
+        }
+        S::LockedIn => {
+            // my lock-in went out: LOCKED IN on my plate, then the wait for theirs
+            let pw = word_plate(b, p, a, lx + SHEAR * 10.0, y + 7.0, 14.0, 8.0, ME, 0xFFFF_FFFF, &s(S::LockedIn).to_uppercase());
+            if !d.remote_ready {
+                let who = fit_name(d.strip.opp.as_str(), 14, "\u{2026}").as_str().to_uppercase();
+                text(b, p, a, lx + pw + 12.0, y + 6.0, TEXT_BROADCAST, size, TEXT2, ALIGN_LEFT, 0.0, &fill(S::WaitingFor, &who).as_str().to_uppercase());
+            }
+        }
+        S::WaitingFor => {
+            // the link is not up: waiting for the opponent (the set's one name)
+            let who = fit_name(d.strip.opp.as_str(), 14, "\u{2026}").as_str().to_uppercase();
+            text(b, p, a, lx, y + 6.0, TEXT_BROADCAST, size, TEXT2, ALIGN_LEFT, 0.0, &fill(S::WaitingFor, &who).as_str().to_uppercase());
         }
         _ => {
             text(b, p, a, lx, y + 6.0, TEXT_BROADCAST, size, TEXT, ALIGN_LEFT, 0.0, &s(k).to_uppercase());
@@ -171,11 +202,16 @@ mod tests {
     use super::*;
     use crate::setflow::SetFlowLayer;
     use melee_modes::tu::setflow_strings::S;
-    use melee_modes::tu::slippi_css::{Ladder, Online, CONN_SUCCESS};
+    use melee_modes::tu::slippi_css::{Ladder, Online, CONN_IDLE, CONN_INITIALIZING, CONN_MATCHMAKING, CONN_OPPONENT_CONNECTING};
     use melee_types::{GS_CSS, GS_SSS};
 
     fn base() -> Proc {
         Proc { front: PF_GUIDED, phase: PH_PROCEDURE, game_no: 1, best_of: 3, step: PS_CHAR, mine: true, left: 1, secs: 42, name: "Zest".into(), ..Default::default() }
+    }
+
+    /// Linked, nobody locked in.
+    fn up() -> Link {
+        Link { conn: CONN_SUCCESS, local_ready: false, remote_ready: false }
     }
 
     fn line(k: S, slot: Option<&str>) -> (S, Option<melee_modes::tu::slippi_css::Text<48>>) {
@@ -187,20 +223,31 @@ mod tests {
     fn plate_lines() {
         let fb = Proc { front: PF_FALLBACK, ..base() };
         // the set page runs the game's procedure: continue there, with its link
-        assert_eq!(plate_line(&Proc { link: "melee.rs/ladder/sets/812".into(), ..fb }), line(S::ContinueOnSite, Some("melee.rs/ladder/sets/812")));
-        assert_eq!(plate_line(&Proc { phase: PH_REJOIN, link: "melee.rs/ladder/sets/812".into(), ..fb }).0, S::ContinueOnSite);
+        assert_eq!(plate_line(&Proc { link: "melee.rs/ladder/sets/812".into(), ..fb }, up()), line(S::ContinueOnSite, Some("melee.rs/ladder/sets/812")));
+        assert_eq!(plate_line(&Proc { phase: PH_REJOIN, link: "melee.rs/ladder/sets/812".into(), ..fb }, up()).0, S::ContinueOnSite);
         // B8: the chooser locked in on another stage than the set's; A plays it anyway
         let b8 = Proc { b8: Some(31), chosen: Some(8), ..fb };
-        assert_eq!(plate_line(&b8), line(S::PickedStage, Some("Battlefield")));
+        assert_eq!(plate_line(&b8, up()), line(S::PickedStage, Some("Battlefield")));
         assert_eq!(b8_set_stage(&b8).map(|t| t.as_str().to_string()), Some("Set stage: Yoshi's Story".to_string()));
         assert_eq!(b8_set_stage(&fb), None);
         // the set page settled the game: the fallback locks in on START (today's rule)
-        assert_eq!(plate_line(&Proc { phase: PH_READY, ..fb }), line(S::LockIn, None));
+        assert_eq!(plate_line(&Proc { phase: PH_READY, ..fb }, up()), line(S::LockIn, None));
+        // the link and the lock-in (the set page settled the game): connecting, locked in (waiting for theirs, or both)
+        let ready = Proc { phase: PH_READY, ..fb };
+        for conn in [CONN_IDLE, CONN_INITIALIZING, CONN_MATCHMAKING, CONN_OPPONENT_CONNECTING] {
+            assert_eq!(plate_line(&ready, Link { conn, ..up() }), line(S::WaitingFor, None), "conn {conn}: the link is not up");
+        }
+        assert_eq!(plate_line(&ready, Link { local_ready: true, ..up() }), line(S::LockedIn, None), "mine in, theirs not");
+        assert_eq!(plate_line(&ready, Link { local_ready: true, remote_ready: true, ..up() }), line(S::LockedIn, None));
+        assert_eq!(plate_line(&ready, Link { remote_ready: true, ..up() }), line(S::LockIn, None), "theirs in, mine not");
+        // the set page's own steps win over the link's state
+        assert_eq!(plate_line(&fb, Link { conn: CONN_MATCHMAKING, local_ready: true, ..up() }).0, S::ContinueOnSite);
+        assert_eq!(plate_line(&b8, Link { local_ready: true, ..up() }).0, S::PickedStage);
         // the guided cases the plate carries: the organiser's pause and change, a step for the set page
-        assert_eq!(plate_line(&Proc { paused_org: true, ..base() }), line(S::PausedByOrganiser, None));
-        assert_eq!(plate_line(&Proc { note: N_ORG_CHANGE, note_frames: 5, ..base() }), line(S::ChangedByOrganiser, None));
-        assert_eq!(plate_line(&Proc { note: N_ORG_PAUSE, note_frames: 5, ..base() }), line(S::PausedByOrganiser, None));
-        assert_eq!(plate_line(&Proc { step: PS_OTHER, link: "melee.rs/ladder/sets/9".into(), ..base() }), line(S::ContinueOnSite, Some("melee.rs/ladder/sets/9")));
+        assert_eq!(plate_line(&Proc { paused_org: true, ..base() }, up()), line(S::PausedByOrganiser, None));
+        assert_eq!(plate_line(&Proc { note: N_ORG_CHANGE, note_frames: 5, ..base() }, up()), line(S::ChangedByOrganiser, None));
+        assert_eq!(plate_line(&Proc { note: N_ORG_PAUSE, note_frames: 5, ..base() }, up()), line(S::PausedByOrganiser, None));
+        assert_eq!(plate_line(&Proc { step: PS_OTHER, link: "melee.rs/ladder/sets/9".into(), ..base() }, up()), line(S::ContinueOnSite, Some("melee.rs/ladder/sets/9")));
         // the words are the table's (the wording the text lines had)
         assert_eq!(melee_modes::tu::setflow_strings::s(S::ContinueOnSite), "Continue on melee.rs");
         assert_eq!(melee_modes::tu::setflow_strings::fill(S::PickedStage, "Battlefield").as_str(), "picked Battlefield");
@@ -214,8 +261,8 @@ mod tests {
     fn note_not_carried_to_css() {
         for note in [N_AUTO_STRIKE, N_AUTO_BAN, N_AUTO_PICK] {
             for p in [Proc { front: PF_FALLBACK, phase: PH_READY, ..base() }, Proc { step: PS_CHAR, ..base() }] {
-                let with = plate_line(&Proc { note, note_frames: 30, ..p });
-                assert_eq!(with, plate_line(&p), "note {note}: the plate is the same as without it");
+                let with = plate_line(&Proc { note, note_frames: 30, ..p }, up());
+                assert_eq!(with, plate_line(&p, up()), "note {note}: the plate is the same as without it");
             }
         }
         // the layer: the fallback's plate on the select after a stage step with a note
@@ -227,5 +274,18 @@ mod tests {
         sf.step(GS_CSS as u8, true, &on, &lad, &p);
         let d = sf.plate().expect("the fallback's plate on the select");
         assert_eq!(d.line, line(S::LockIn, None));
+        // the board draws the note (one key per kind), only while it lasts
+        use super::super::board::board_note;
+        assert_eq!(board_note(&Proc { note: N_AUTO_STRIKE, note_frames: 30, ..base() }), Some(S::TimeUpStrike));
+        assert_eq!(board_note(&Proc { note: N_AUTO_BAN, note_frames: 30, ..base() }), Some(S::TimeUpBan));
+        assert_eq!(board_note(&Proc { note: N_AUTO_PICK, note_frames: 30, ..base() }), Some(S::TimeUpPick));
+        assert_eq!(board_note(&Proc { note: N_AUTO_STRIKE, note_frames: 0, ..base() }), None, "the note's time is over");
+        assert_eq!(board_note(&Proc { note: N_ORG_CHANGE, note_frames: 30, ..base() }), None, "the organiser's notes are the plate's");
+        assert_eq!(melee_modes::tu::setflow_strings::s(S::TimeUpStrike), "Time's up: random strike");
+        // the layer: a guided strike step with the note puts it on the board
+        let strike = Proc { step: PS_STRIKE, mine: true, note: N_AUTO_STRIKE, note_frames: 30, ..base() };
+        let mut sf = SetFlowLayer::with_demo(None);
+        sf.step(GS_SSS as u8, true, &on, &lad, &strike);
+        assert_eq!(sf.board_data().expect("the board").note, Some(S::TimeUpStrike));
     }
 }

@@ -2,7 +2,7 @@
 //! (`menu/out_setflow/strings.txt`, plus LOCK IN? / confirm / back / COUNTING GAME {n}… / SET UNDER REVIEW, and later the
 //! last five placeholders; BO{n} comes from the approved header). `GameShort` (G{n}) and the set-over card's
 //! final words and notes (`NotCounted`, `SetForfeited`, `ResultSavedLater`, `ResultRefused`) are placeholders, as are the
-//! fallback plate's lines and the dropped link's error (Task 14: `PickedStage` .. `OpponentDisconnected`). Every
+//! fallback plate's lines and the dropped link's error (Task 14: `PickedStage` .. `KeyStart`). Every
 //! key not in `PLACEHOLDERS` is approved; a new string is a placeholder (add it to `PLACEHOLDERS`) until the owner
 //! approves it. `approved(k)` reads that status. `CountingGame` is templated: the caller replaces
 //! `{n}`. The entries with data in them are templated the same way ({n} number, {name} player, {stage} stage) and
@@ -19,10 +19,11 @@ pub enum S {
     SetPaused, Disconnected, Reconnecting, HoldZToLeave, LeavingForfeits, WaitingForResult, DiscArt, ContinueOnSite,
     ForfeitSet, AForfeitBBack, BestOf, StrikeOrder, GameShort, NotCounted, SetForfeited, ResultSavedLater,
     ResultRefused, PickedStage, SetStage, PlayItAnyway, PausedByOrganiser, ChangedByOrganiser, OpponentDisconnected,
+    TimeUpStrike, TimeUpBan, TimeUpPick, KeyStart,
 }
 
 impl S {
-    pub const ALL: [S; 57] = [
+    pub const ALL: [S; 61] = [
         S::YourStrike, S::Left, S::StrikingNow, S::Strikes, S::You, S::Opponent, S::Strike, S::Undo, S::IsStriking,
         S::WaitingFor, S::YourPick, S::Counterpick, S::Game, S::BanPick, S::Won, S::Banned, S::PickingNow, S::Ban,
         S::WonHere, S::Pick, S::LockedIn, S::Choosing, S::LockIn, S::LockInQ, S::Confirm, S::Back, S::CountingGame,
@@ -31,11 +32,11 @@ impl S {
         S::DiscArt, S::ContinueOnSite, S::ForfeitSet, S::AForfeitBBack, S::BestOf, S::StrikeOrder,
         S::GameShort, S::NotCounted, S::SetForfeited, S::ResultSavedLater, S::ResultRefused,
         S::PickedStage, S::SetStage, S::PlayItAnyway, S::PausedByOrganiser, S::ChangedByOrganiser,
-        S::OpponentDisconnected,
+        S::OpponentDisconnected, S::TimeUpStrike, S::TimeUpBan, S::TimeUpPick, S::KeyStart,
     ];
 }
 
-const TABLE: [(S, &str); 57] = [
+const TABLE: [(S, &str); 61] = [
     (S::YourStrike, "YOUR STRIKE"),
     (S::Left, "{n} left"),
     (S::StrikingNow, "striking now"),
@@ -100,12 +101,19 @@ const TABLE: [(S, &str); 57] = [
     (S::ChangedByOrganiser, "Changed by organiser"),
     // a dropped link's error (Task 14, audit #13): Unranked's wording, now also the set's (slippi_css_host)
     (S::OpponentDisconnected, "Your opponent disconnected"),
+    // the strike board's note when the site played a timed-out turn (the retired `slippi_proc::note_line`'s wording)
+    (S::TimeUpStrike, "Time's up: random strike"),
+    (S::TimeUpBan, "Time's up: random ban"),
+    (S::TimeUpPick, "Time's up: random pick"),
+    // the START button's key cap on the fallback's lock-in (the mockups' footer cap)
+    (S::KeyStart, "START"),
 ];
 
 /// Entries the owner has not yet approved.
 pub const PLACEHOLDERS: &[S] = &[
     S::GameShort, S::NotCounted, S::SetForfeited, S::ResultSavedLater, S::ResultRefused, S::PickedStage, S::SetStage,
-    S::PlayItAnyway, S::PausedByOrganiser, S::ChangedByOrganiser, S::OpponentDisconnected,
+    S::PlayItAnyway, S::PausedByOrganiser, S::ChangedByOrganiser, S::OpponentDisconnected, S::TimeUpStrike,
+    S::TimeUpBan, S::TimeUpPick, S::KeyStart,
 ];
 
 pub fn approved(k: S) -> bool {
@@ -169,6 +177,7 @@ mod tests {
         let want = [
             S::GameShort, S::NotCounted, S::SetForfeited, S::ResultSavedLater, S::ResultRefused, S::PickedStage,
             S::SetStage, S::PlayItAnyway, S::PausedByOrganiser, S::ChangedByOrganiser, S::OpponentDisconnected,
+            S::TimeUpStrike, S::TimeUpBan, S::TimeUpPick, S::KeyStart,
         ];
         assert_eq!(PLACEHOLDERS, &want[..]);
         for k in S::ALL {

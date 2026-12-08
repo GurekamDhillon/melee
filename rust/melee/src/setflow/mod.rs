@@ -13,7 +13,7 @@
 //! (Task 10, [`css`]); the connection panel (Task 13, [`conn`]) sits over any of them, and a set's connection error in
 //! its look (Task 14); the fallback shows the strip and one status plate (Task 14, [`plate`]); the set flows' one Z
 //! prompt sits at the select's foot. The other screens still draw the skeleton's placeholder (the 4:3 band's outline
-//! and the score strip's plates). `MELEE_SETFLOW_DEMO=01..17` (not in real-net builds) writes the mockups'
+//! and the score strip's plates). `MELEE_SETFLOW_DEMO=01..18` (not in real-net builds) writes the mockups'
 //! states to the cells every tick
 //! and draws over whatever scene shows; `MELEE_SETFLOW_SHOT=<png>` rasters the UI frame once the demo settled
 //! (`MELEE_SETFLOW_SHOT_SIZE=1280x720|1920x1080`, `MELEE_SETFLOW_SHOT_ASPECT=wide|4:3`).
@@ -480,7 +480,7 @@ impl SetFlowLayer {
         }
         let me = melee_modes::tu::slippi_css::user().0;
         let strip = melee_modes::tu::setflow_view::strip(lad, &sh, &me);
-        self.board = Some(board::BoardData { view, strip, log: self.log, step: p.step, slash: self.slash, frame: self.board_frames });
+        self.board = Some(board::BoardData { view, strip, log: self.log, step: p.step, slash: self.slash, frame: self.board_frames, note: board::board_note(p) });
         self.board_frames = self.board_frames.saturating_add(1);
     }
 
@@ -693,13 +693,19 @@ impl SetFlowLayer {
         let me = melee_modes::tu::slippi_css::user().0;
         let mut strip = melee_modes::tu::setflow_view::strip(lad, &sh, &me);
         strip.opp = melee_modes::tu::setflow_view::opp_name(lad, o);
-        self.plate = Some(plate::PlateData { line: plate::plate_line(p), set_stage: plate::b8_set_stage(p), strip, frame: self.plate_frames });
+        let link = plate::Link { conn: o.conn, local_ready: o.local_ready, remote_ready: o.remote_ready };
+        self.plate = Some(plate::PlateData { line: plate::plate_line(p, link), set_stage: plate::b8_set_stage(p), strip, frame: self.plate_frames, remote_ready: o.remote_ready });
         self.plate_frames = self.plate_frames.saturating_add(1);
     }
 
     /// The set flow's connection error this tick (tests).
     pub fn error(&self) -> Option<melee_modes::tu::setflow_view::ErrView> {
         self.err.filter(|_| self.on).map(|d| d.view)
+    }
+
+    /// The strike board this tick (tests).
+    pub fn board_data(&self) -> Option<board::BoardData> {
+        self.board.filter(|_| self.on)
     }
 
     /// The fallback's plate this tick (tests).

@@ -1509,6 +1509,9 @@ fn panel_lines_set(o: &Online, user: &(String, String), lad: &Ladder) -> [String
             }
         }
         if lad.random_stage {
+            // never drawn: a mid-set ladder set with a random stage is always `Flow::Ladder` (`setflow::flow_of`), whose
+            // text lines `panel_lines_flow` blanks (lock-in there is A to confirm). Kept only for `ladder_set_panels`'
+            // assert on the flow-agnostic `panel_lines`.
             for i in 0..3 {
                 if l[L_STATUS + i] == "Press START to select stage" {
                     l[L_STATUS + i] = "Press START to lock in".into();

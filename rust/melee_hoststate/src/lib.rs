@@ -36,3 +36,5 @@ pub static LADDER_GATE: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
 /// `slippi_css::PROC`'s cell (a bracket set's procedure on the online select and its stage select, written by
 /// melee/src/ladder_ranked.rs from the ladder thread's view).
 pub static SELECT_PROC: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
+/// `setflow_opt::OPT`'s cell (the optimistic move the set-flow screens show pending until the site answers).
+pub static SELECT_OPT: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());

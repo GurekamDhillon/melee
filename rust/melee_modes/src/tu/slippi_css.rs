@@ -831,6 +831,7 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
                             p.req = r;
                             p.pending = true;
                         });
+                        super::setflow_opt::OPT.with(|o| super::setflow_opt::opt_note(o, r, &pr));
                         super::mnmain::ext::lbAudioAx_80024030(id);
                         eprintln!("online css: procedure: {r:?}");
                     }

@@ -196,6 +196,7 @@ pub fn sss_a(hover: Option<u16>) {
             x.req = r;
             x.pending = true;
         });
+        super::setflow_opt::OPT.with(|o| super::setflow_opt::opt_note(o, r, &p));
         eprintln!("online sss: procedure: {r:?}");
     } else {
         eprintln!("online sss: procedure: A on {hover:?} refused (step {} mine {} pending {})", p.step, p.mine, p.pending);

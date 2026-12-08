@@ -11,11 +11,12 @@
 //! The strike board (Task 9, [`board`]) takes over the online stage select in a guided set's stage steps; the
 //! character select of the guided and ladder flows draws its strip, stamps and "LOCK IN?" over the vanilla select
 //! (Task 10, [`css`]); the other screens (Tasks 11-14) still draw the skeleton's placeholder (the 4:3 band's outline
-//! and the score strip's plates). `MELEE_SETFLOW_DEMO=01..08, 10, 11` (not in real-net builds) writes the mockups'
+//! and the score strip's plates). `MELEE_SETFLOW_DEMO=01..08, 10..14` (not in real-net builds) writes the mockups'
 //! states to the cells every tick
 //! and draws over whatever scene shows; `MELEE_SETFLOW_SHOT=<png>` rasters the UI frame once the demo settled
 //! (`MELEE_SETFLOW_SHOT_SIZE=1280x720|1920x1080`, `MELEE_SETFLOW_SHOT_ASPECT=wide|4:3`).
 pub mod board;
+pub mod cards;
 pub mod css;
 pub mod demo;
 pub mod look;
@@ -24,7 +25,7 @@ pub mod motion;
 use melee_gx::ui::{Atlas, AtlasRect, UiFrame};
 use melee_modes::tu::setflow::{flow_of, screens, Flow};
 use melee_modes::tu::setflow_opt::{opt_tick, project, OPT};
-use melee_modes::tu::setflow_view::{log_observe, SetLog, INTRO_FRAMES};
+use melee_modes::tu::setflow_view::{log_observe, Card, CardKind, SetLog, INTRO_FRAMES};
 use melee_modes::tu::slippi_css::{Ladder, Online, ONLINE_STAGES};
 use melee_modes::tu::slippi_proc::{Proc, PH_PROCEDURE, PS_BAN, PS_PICK, PS_STRIKE, TL_BANNED, TL_STRUCK};
 use melee_modhost::ui::cmd::{self, Batch, Pen};
@@ -50,6 +51,37 @@ impl ArtCache {
             return None;
         }
         let r = melee_modhost::ui::stage_art::get(id, which).and_then(|pic| {
+            let (w, h) = (u16::try_from(pic.w).ok()?, u16::try_from(pic.h).ok()?);
+            if w == 0 || h == 0 || pic.rgba.len() < pic.w as usize * pic.h as usize * 4 {
+                return None;
+            }
+            let r = a.alloc(w, h)?;
+            a.put(r, &pic.rgba);
+            Some(r)
+        });
+        match r {
+            Some(r) => self.pics.push((key, r)),
+            None => self.missing.push(key),
+        }
+        r
+    }
+
+    /// Fighter `ext`'s (the external id the site and the select use) CSS portrait in the atlas, uploaded on first use.
+    /// `fighter_art` is keyed by the port `CharacterKind`, so the id goes through `ExtToPortCKind` first (agy #3).
+    /// None where the disc has none (the caller draws the flat DISC ART frame).
+    pub fn fighter(&mut self, a: &mut Atlas, ext: u8) -> Option<AtlasRect> {
+        let ck = cards::portrait_ck(ext);
+        if ck < 0 {
+            return None;
+        }
+        let key = (2u32 << 24) | (ck as u32 & 0xFFFF);
+        if let Some(&(_, r)) = self.pics.iter().find(|(k, _)| *k == key) {
+            return Some(r);
+        }
+        if self.missing.contains(&key) {
+            return None;
+        }
+        let r = melee_modhost::ui::fighter_art::get(ck, 1).and_then(|pic| {
             let (w, h) = (u16::try_from(pic.w).ok()?, u16::try_from(pic.h).ok()?);
             if w == 0 || h == 0 || pic.rgba.len() < pic.w as usize * pic.h as usize * 4 {
                 return None;
@@ -98,6 +130,13 @@ pub struct SetFlowLayer {
     slash: [u16; 6],
     /// Ticks the board has shown (the first sight of struck tiles slams nothing).
     board_frames: u32,
+    /// The intro card the sequence asks for (Task 12's `screen_for`; a demo's). The set-over card needs none: it shows
+    /// on the site's `LP_OVER`.
+    card_kind: Option<CardKind>,
+    /// The card this tick (Task 11), and what it draws: it covers every other piece.
+    card: Option<cards::CardData>,
+    /// Frames since the intro card's score turned counted (Counting to Score); `u16::MAX`: none.
+    score_tick: u16,
     /// Frames left of the set intro card.
     #[allow(dead_code)]
     intro_frames: u16,
@@ -159,6 +198,9 @@ impl SetFlowLayer {
             css_frames: 0,
             slash: [u16::MAX; 6],
             board_frames: 0,
+            card_kind: None,
+            card: None,
+            score_tick: u16::MAX,
             intro_frames: 0,
             conn_total: 0,
             art: ArtCache::default(),
@@ -184,6 +226,7 @@ impl SetFlowLayer {
             if l.intro {
                 self.intro_frames = INTRO_FRAMES;
             }
+            self.card_kind = l.card;
             self.conn_total = l.conn_total;
         }
         let online = select_flag(scene, melee_modes::tu::slippi_css::active(), melee_modes::tu::slippi_css::on_sss());
@@ -215,6 +258,7 @@ impl SetFlowLayer {
             self.on = false;
             self.board = None;
             self.css = None;
+            self.card = None;
             return;
         }
         self.flow = flow_of(o, lad, p, self.flow);
@@ -222,6 +266,7 @@ impl SetFlowLayer {
         if !self.on {
             self.board = None;
             self.css = None;
+            self.card = None;
             return;
         }
         let opt = OPT.with(|x| {
@@ -230,6 +275,7 @@ impl SetFlowLayer {
         });
         log_observe(&mut self.log, p);
         self.intro_frames = self.intro_frames.saturating_sub(1);
+        self.card_step(o, lad, p, &opt);
         // the strike board: a guided set's stage step, on the stage select it takes over
         let stage_step = p.phase == PH_PROCEDURE && matches!(p.step, PS_STRIKE | PS_BAN | PS_PICK);
         self.css_step(scene, o, lad, p, &opt);
@@ -257,6 +303,42 @@ impl SetFlowLayer {
         let strip = melee_modes::tu::setflow_view::strip(lad, &sh, &me);
         self.board = Some(board::BoardData { view, strip, log: self.log, step: p.step, slash: self.slash, frame: self.board_frames });
         self.board_frames = self.board_frames.saturating_add(1);
+    }
+
+    /// Show the intro card of `kind` (None: no intro card). The sequence (Task 12) and the demos call it; the set-over
+    /// card needs no call (the site's `LP_OVER`).
+    pub fn show_card(&mut self, kind: Option<CardKind>) {
+        self.card_kind = kind;
+    }
+
+    /// The card (Task 11): `setflow_view::card` over the cells, with the score's tick when Counting turns to Score.
+    fn card_step(&mut self, o: &Online, lad: &Ladder, p: &Proc, opt: &melee_modes::tu::setflow_opt::Optimism) {
+        let sh = project(p, opt);
+        let card = melee_modes::tu::setflow_view::card(self.flow, lad, o, &sh, &self.log, self.card_kind);
+        if card == Card::None {
+            self.card = None;
+            self.score_tick = u16::MAX;
+            return;
+        }
+        let was_counting = matches!(self.card.map(|d| d.card), Some(Card::Intro { kind: CardKind::Counting, .. }));
+        let end = motion::frames(motion::Motion::ScoreTick);
+        self.score_tick = match card {
+            Card::Intro { kind: CardKind::Score, .. } if was_counting => 0,
+            _ if self.score_tick == u16::MAX => u16::MAX,
+            _ => self.score_tick.saturating_add(1).min(end),
+        };
+        let me = melee_modes::tu::slippi_css::user().0;
+        let mut strip = melee_modes::tu::setflow_view::strip(lad, &sh, &me);
+        strip.opp = melee_modes::tu::setflow_view::opp_name(lad, o);
+        let frame = self.card.map_or(0, |d| d.frame.saturating_add(1));
+        self.card = Some(cards::CardData {
+            card,
+            strip,
+            chars: [p.my_char, p.opp_char],
+            board: screens(self.flow).board,
+            tick: self.score_tick,
+            frame,
+        });
     }
 
     /// The character select's pieces (Task 10): the guided and ladder flows on the online CSS.
@@ -301,6 +383,12 @@ impl SetFlowLayer {
         let q0 = b.len();
         let mut p = Pen::new(0xFFFE);
         p.layer = cmd::LAYER_MENU;
+        if let Some(d) = self.card {
+            // the card covers every other piece (the score strip, the board, the select's stamps)
+            cards::draw(b, &mut p, a, &mut self.art, &d);
+            self.last_quads = b.len() - q0;
+            return;
+        }
         if let Some(d) = self.board {
             board::draw(b, &mut p, a, &mut self.art, &d);
             self.last_quads = b.len() - q0;
@@ -604,7 +692,9 @@ mod tests {
         assert_eq!(demo::parse("10"), Some(10));
         // every fixture is a set flow the layer draws (07 after its set's first ticks)
         assert_eq!(demo::parse("11"), Some(11));
-        for n in (1..=8).chain([10, 11]) {
+        assert_eq!(demo::parse("14"), Some(14));
+        assert_eq!(demo::parse("15"), None);
+        for n in (1..=8).chain(10..=14) {
             let mut sf = SetFlowLayer::with_demo(None);
             for f in 0..5 {
                 let (lad, p, on, _) = demo::state(n, f);

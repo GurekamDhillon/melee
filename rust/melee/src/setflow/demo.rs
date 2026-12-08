@@ -1,4 +1,4 @@
-//! TEST ONLY: `MELEE_SETFLOW_DEMO=01..08` (and 10, 11), the approved mockups' states (menu/out_setflow/01..08, made by
+//! TEST ONLY: `MELEE_SETFLOW_DEMO=01..08` (and 10..14), the approved mockups' states (menu/out_setflow/01..08, made by
 //! menu/pipeline/setflow/setflow.py) written to the select's host cells (`PROC`, `LADDER`, `ONLINE`) every tick, so the
 //! set-flow layer's drawing can be iterated on them without a site or a peer. Compiled out with `real-net` (the same
 //! as `MELEE_NP_TEST_FEATURES`): a release build never reads the variable.
@@ -9,6 +9,7 @@
 
 use melee_modes::tu::slippi_css::{Ladder, Online, LP_OVER, LP_SET};
 use melee_modes::tu::slippi_online::MODE_DIRECT;
+use melee_modes::tu::setflow_view::CardKind;
 use melee_modes::tu::slippi_proc::*;
 
 /// `ONLINE_STAGES` order: Fountain of Dreams, Pokemon Stadium, Yoshi's Story, Dream Land, Battlefield, Final Destination.
@@ -19,7 +20,7 @@ pub const DL: u16 = 0x1C;
 pub const BF: u16 = 0x1F;
 pub const FD: u16 = 0x20;
 
-/// The demo asked for (1..=8, 10), or None. Always None in a real-net build.
+/// The demo asked for (1..=8, 10..=14), or None. Always None in a real-net build.
 pub fn from_env() -> Option<u8> {
     #[cfg(feature = "real-net")]
     let v: Option<u8> = None;
@@ -28,9 +29,11 @@ pub fn from_env() -> Option<u8> {
     v
 }
 
-/// `01`..`08` (or `1`..`8`), `10` (the board's question, Task 9) and `11` (the select's question, Task 10).
+/// `01`..`08` (or `1`..`8`), `10` (the board's question, Task 9), `11` (the select's question, Task 10) and the
+/// cards of Task 11: `12` (the intro card counting game 1), `13` (the set under review), `14` (waiting for the
+/// opponent's fighter).
 pub fn parse(s: &str) -> Option<u8> {
-    s.trim().parse::<u8>().ok().filter(|n| (1..=8).contains(n) || *n == 10 || *n == 11)
+    s.trim().parse::<u8>().ok().filter(|n| (1..=8).contains(n) || (10..=14).contains(n))
 }
 
 /// The scene the demo draws as: the character select for its CSS states (04, 05, 11), else the stage select.
@@ -51,6 +54,8 @@ pub struct Local {
     /// The select's "LOCK IN?" is up on my door (demo 11).
     pub css_ask: bool,
     pub intro: bool,
+    /// The intro card the demo shows (the sequence's, Task 12).
+    pub card: Option<melee_modes::tu::setflow_view::CardKind>,
     pub conn_total: i16,
 }
 
@@ -160,8 +165,40 @@ pub fn state(n: u8, frame: u32) -> (Ladder, Proc, impl Fn(&mut Online), Local) {
                 p.step = PS_BAN;
                 p.mine = false;
                 p.secs = 30;
+                p.my_char = Some(fox);
+                p.opp_char = Some(marth);
             }
             l.intro = true;
+            l.card = Some(CardKind::Score);
+        }
+        // the intro card counting game 1 (Battlefield): the stale ready state, the site has not counted it
+        12 => {
+            if after_g1(&mut p, BF) {
+                p.game_no = 1;
+                p.phase = PH_READY;
+                p.score = [0, 0];
+                p.my_char = Some(fox);
+                p.opp_char = Some(marth);
+            }
+            l.card = Some(CardKind::Counting);
+        }
+        // the set under review after game 1 (1-0 on Battlefield)
+        13 => {
+            if after_g1(&mut p, BF) {
+                p.score = [1, 0];
+                p.phase = PH_REVIEW;
+                p.my_char = Some(fox);
+                p.opp_char = Some(marth);
+            }
+            l.card = Some(CardKind::Review);
+        }
+        // game 1: you declared Fox, MORROW is still choosing
+        14 => {
+            p.step = PS_CHAR;
+            p.mine = false;
+            p.my_char = Some(fox);
+            p.my_color = 0;
+            l.card = Some(CardKind::Waiting);
         }
         // set over, 2-1: Dream Land (MORROW), Battlefield (you), Yoshi's Story (you); the site counted it
         7 => {
@@ -171,6 +208,8 @@ pub fn state(n: u8, frame: u32) -> (Ladder, Proc, impl Fn(&mut Online), Local) {
             p.phase = PH_PLAYING;
             p.chosen = Some(games[g]);
             p.score = [[0, 0], [0, 1], [1, 1]][g];
+            p.my_char = Some(fox);
+            p.opp_char = Some(marth);
             if frame >= 3 {
                 p.phase = PH_DONE;
                 p.score = [2, 1];

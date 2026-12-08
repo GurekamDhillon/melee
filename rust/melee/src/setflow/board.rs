@@ -107,7 +107,7 @@ pub fn preview_named(bv: &BoardView) -> bool {
 
 /// A picture of the disc's at (x, y, w, h): cropped to fill (`cover`) or fitted inside, dimmed by `tint`. None drawn
 /// when the disc has none: the caller draws the flat frame.
-fn art(b: &mut Batch, p: &Pen, r: AtlasRect, x: f32, y: f32, w: f32, h: f32, cover: bool, tint: u32) {
+pub(super) fn art(b: &mut Batch, p: &Pen, r: AtlasRect, x: f32, y: f32, w: f32, h: f32, cover: bool, tint: u32) {
     let (pa, ta) = (r.w as f32 / r.h.max(1) as f32, w / h.max(1.0));
     if cover {
         let uv = if pa > ta {
@@ -126,10 +126,15 @@ fn art(b: &mut Batch, p: &Pen, r: AtlasRect, x: f32, y: f32, w: f32, h: f32, cov
 
 /// Where the disc has no picture: a flat frame, the stage's two letters and DISC ART.
 fn no_art(b: &mut Batch, p: &Pen, a: &Atlas, x: f32, y: f32, w: f32, h: f32, id: u16, dim: bool) {
+    flat_frame(b, p, a, x, y, w, h, &two_letters(id), dim);
+}
+
+/// The flat DISC ART frame with `letters` (two) where the disc has no picture.
+pub(super) fn flat_frame(b: &mut Batch, p: &Pen, a: &Atlas, x: f32, y: f32, w: f32, h: f32, letters: &str, dim: bool) {
     let al = if dim { 0x70 } else { 0xFF };
     b.shape(p, gu::SHAPE_BOX, x, y, w, h, 0.0, 0.7, 2.5, with_alpha(0x2D3137FF, al), with_alpha(0x6B7480FF, al));
     let big = (h * 0.34).clamp(10.0, 44.0);
-    text(b, p, a, x + w * 0.5, y + h * 0.5 - big * 0.72, TEXT_BROADCAST, big, with_alpha(0xB9C0CCFF, al), ALIGN_CENTER, w - 4.0, &two_letters(id));
+    text(b, p, a, x + w * 0.5, y + h * 0.5 - big * 0.72, TEXT_BROADCAST, big, with_alpha(0xB9C0CCFF, al), ALIGN_CENTER, w - 4.0, letters);
     let lab = (big * 0.3).clamp(5.0, 9.0);
     let lw = measure(a, TEXT_TAG, lab, s(S::DiscArt)) + 5.0;
     let ly = y + h * 0.5 + big * 0.42;
@@ -143,7 +148,7 @@ fn no_art(b: &mut Batch, p: &Pen, a: &Atlas, x: f32, y: f32, w: f32, h: f32, id:
 
 /// The opaque ground over the retail stage select, to the window's edges (wide windows reach past the band): the
 /// mockups' `.cv` (a dark fall, an orange wash from the left, faint diagonal hatching).
-fn ground(b: &mut Batch, p: &Pen, a: &Atlas) {
+pub(super) fn ground(b: &mut Batch, p: &Pen, a: &Atlas) {
     let (x0, x1, y0, y1) = (-720.0, 1360.0, -40.0, 520.0);
     b.rect(p, a, x0, y0, x1 - x0, y1 - y0, look::BG, 0.0);
     // linear-gradient(180deg, #14181e, --bg): strips fading down

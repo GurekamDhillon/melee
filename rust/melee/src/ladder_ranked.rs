@@ -129,6 +129,12 @@ struct St {
     busy: bool,
     /// The bracket procedure's host side (G2-G8).
     proc: ProcSt,
+    /// The set whose Direct link was up on its select (a drop from it starts the between-games wait; 0: none). Its id,
+    /// so a mark never carries into another set (review).
+    set_linked: i64,
+    /// The event of the set being played (kept for its set-over screen's header), and the set-over screen's.
+    set_event: Option<(i64, String)>,
+    over_event: String,
 }
 
 /// The bracket procedure's host side (scratch/bracket-strikes-plan.md G2-G8): what this side asked and has not seen
@@ -152,40 +158,68 @@ struct ProcSt {
     released: Option<u8>,
     /// The last front logged.
     front: u8,
-    /// The `ready` this side locked in for: its set, revision and `lc::games_ended()` then (-1: played in the window
-    /// before a relaunch, [`LOCK_ENV`]). Once a game was played after it, that revision is stale until the site's next
-    /// one comes (the select comes back before the next poll); a lock-in that never reached a match (the link dropped)
-    /// is not, so the same game locks in again. Kept while the set is followed and across a brief `!has`.
-    locked: Option<(i64, u32, i64)>,
+    /// The `ready` this side locked in for ([`Lock`]). Once that game was played out (a winner), every state of the
+    /// site for that game number is stale until the site's next game comes, whatever its revision (Dec 8: the site
+    /// bumped game 1's `ready` to rev 11 before it counted game 1, and both sides locked that in as game 2); a lock-in
+    /// that never reached a match (the link dropped), or a game with no winner (a desync or a drop, which Slippi
+    /// replays), is not, so the same game locks in again. Kept while the set is followed and across a brief `!has`.
+    locked: Option<Lock>,
+    /// The lock-in is held for the site's word on a game that may have decided the set (logged on change), and for
+    /// how long so far.
+    site_wait: bool,
+    site_wait_frames: u32,
 }
 
-/// A relaunched select (`MELEE_SLIPPI_INPROCESS=0`) carries the last lock-in, `set:rev`, so the `ready` just played
-/// is not locked in again before the site moves on (browser.rs `slippi_set_back`).
+/// A lock-in on the bracket procedure's `ready`: the set, the revision and game number it was made on, and
+/// `lc::games_ended()` then. `carried`: made in the window before a relaunch ([`LOCK_ENV`]), with whether the game
+/// played on it had a winner (its game ended in that window, so `ended` is -1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lock {
+    pub set: i64,
+    pub rev: u32,
+    pub game: u8,
+    pub ended: i64,
+    pub carried_won: Option<bool>,
+}
+
+/// A relaunched select (`MELEE_SLIPPI_INPROCESS=0`) carries the last lock-in, `set:rev:game:won`, so the `ready` just
+/// played is not locked in again before the site moves on to the next game (browser.rs `slippi_set_back`).
 pub const LOCK_ENV: &str = "MELEE_SLIPPI_PROC_LOCKED";
-static LAST_LOCK: std::sync::Mutex<Option<(i64, u32)>> = std::sync::Mutex::new(None);
+static LAST_LOCK: std::sync::Mutex<Option<(i64, u32, u8)>> = std::sync::Mutex::new(None);
 
-/// [`LOCK_ENV`]'s value for the relaunch: the last lock-in made in this window (None: none).
+/// [`LOCK_ENV`]'s value for the relaunch: the last lock-in made in this window and whether the last game here had a
+/// winner (None: none).
+/// The match process of a relaunched select (`MELEE_SLIPPI_INPROCESS=0`) never locks in itself: it passes on the lock
+/// it was started with, with its own game's winner.
 pub fn last_lock_env() -> Option<String> {
-    LAST_LOCK.lock().ok().and_then(|g| *g).map(|(s, r)| format!("{s}:{r}"))
+    let own = LAST_LOCK.lock().ok().and_then(|g| *g);
+    own.or_else(|| carried_lock().map(|c| (c.set, c.rev, c.game))).map(|(s, r, g)| format!("{s}:{r}:{g}:{}", u8::from(lc::last_game_won())))
 }
 
-fn carried_lock() -> Option<(i64, u32)> {
-    static C: std::sync::OnceLock<Option<(i64, u32)>> = std::sync::OnceLock::new();
-    *C.get_or_init(|| {
-        let v = std::env::var(LOCK_ENV).ok()?;
-        let (s, r) = v.split_once(':')?;
-        Some((s.parse().ok()?, r.parse().ok()?))
-    })
+/// [`LOCK_ENV`] read (pure, tested): `set:rev:game:won`; anything else (an older build's `set:rev`) is none.
+pub fn parse_lock_env(v: &str) -> Option<Lock> {
+    let f: Vec<&str> = v.split(':').collect();
+    if f.len() != 4 {
+        return None;
+    }
+    Some(Lock { set: f[0].parse().ok()?, rev: f[1].parse().ok()?, game: f[2].parse().ok()?, ended: -1, carried_won: Some(f[3] == "1") })
 }
 
-fn note_locked(ps: &mut ProcSt, set: i64, rev: u32) {
-    if ps.locked.is_some_and(|l| l.0 == set && l.1 == rev) {
+fn carried_lock() -> Option<Lock> {
+    static C: std::sync::OnceLock<Option<Lock>> = std::sync::OnceLock::new();
+    *C.get_or_init(|| parse_lock_env(&std::env::var(LOCK_ENV).ok()?))
+}
+
+fn note_locked(ps: &mut ProcSt, set: i64, rev: u32, game: u8) {
+    // the same lock-in seen again: kept, unless a game ended since or it was carried (a replayed game locked in again
+    // on the same revision is a new lock-in: its own game's winner counts)
+    if ps.locked.is_some_and(|l| l.set == set && l.rev == rev && l.carried_won.is_none() && l.ended == i64::from(lc::games_ended())) {
         return;
     }
-    log(&format!("procedure: set {set} rev {rev}: locked in"));
-    ps.locked = Some((set, rev, i64::from(lc::games_ended())));
+    log(&format!("procedure: set {set} rev {rev}: locked in (game {game})"));
+    ps.locked = Some(Lock { set, rev, game, ended: i64::from(lc::games_ended()), carried_won: None });
     if let Ok(mut g) = LAST_LOCK.lock() {
-        *g = Some((set, rev));
+        *g = Some((set, rev, game));
     }
 }
 
@@ -449,11 +483,13 @@ impl RetailPlay {
                 return None;
             }
             let opp = o.opp;
+            let over_event = st.over_event.clone();
             sc::LADDER.with(|l| {
                 l.on = true;
                 l.phase = sc::LP_OVER;
                 l.mid_set = false;
                 l.confirm = false;
+                l.event = over_event.as_str().into();
                 l.line1 = lines[0].as_str().into();
                 l.line2 = lines[1].as_str().into();
                 l.line3 = lines[2].as_str().into();
@@ -468,6 +504,39 @@ impl RetailPlay {
             }
             ST.with(|s| *s.borrow_mut() = st);
             return None;
+        }
+
+        // the set's link dropped on its select (Dec 8: the owner, locked in for game 2, sat on "the opponent
+        // disconnected" and never dialled again): the between-games wait, as after a drop in a game (G01)
+        // (its stage / strike select too; the link outlives the match between them, so a select that comes back to a
+        // dead kept link, or a drop on the strike screen, counts)
+        let on_set_select = (on_css || sc::on_sss()) && mode == so::MODE_DIRECT && lc::set_id() != 0;
+        let likely_over = lc::projected_over() || lc::set_decided();
+        match select_drop(lc::set_id() != 0, on_set_select, conn, st.set_linked == lc::set_id() && st.set_linked != 0, st.rejoin.is_some() || st.over.is_some(), lc::last_connect().is_some(), likely_over) {
+            SelectDrop::Linked => st.set_linked = lc::set_id(),
+            SelectDrop::Unlinked => st.set_linked = 0,
+            SelectDrop::SetOver => {
+                // the last game most likely decided the set and the other side closed the link: that is the set's
+                // end, not a disconnect (Dec 8 audit: the loser sat on "the opponent disconnected"); the set-over
+                // screen waits for the site's word (still pending: back to the set's select, G07)
+                st.set_linked = 0;
+                let set = lc::set_id();
+                log(&format!("set {set}: the link closed after a game that may have decided the set: the set-over screen"));
+                sc::with(|o| o.cancel = true);
+                st.rejoin = None;
+                ST.with(|s| *s.borrow_mut() = st);
+                self.ladder_over(set, None, false);
+                return None;
+            }
+            SelectDrop::Rejoin => {
+                st.set_linked = 0;
+                let set = lc::set_id();
+                log(&format!("set {set}: {} the link dropped on the set's select: the set waits up to {REJOIN_SECS} s, dialling again", lc::G01.code));
+                // the lock-in went with the link: the next game's select starts over
+                sc::with(|o| o.lock = None);
+                st.rejoin = Some(RejoinSt { set, until: now + REJOIN_SECS, why: lc::G01, dialled: false, retry: 0 });
+            }
+            SelectDrop::Keep => {}
         }
 
         // the between-games wait: the set's Direct select dials the opponent again until they are back or the time is up
@@ -511,6 +580,15 @@ impl RetailPlay {
                 ST.with(|s| *s.borrow_mut() = st);
                 self.ladder_over(set, Some(lc::G04), false);
                 return None;
+            } else if on_css && mode == so::MODE_DIRECT && conn == sc::CONN_IDLE && r.dialled {
+                // the error cleared with Z (or the select idle by itself): dial again at once (review: the wait sat
+                // idle and ran out into G04)
+                sc::with(|o| {
+                    if !o.search_again {
+                        o.search_again = true;
+                        o.start_locks = false;
+                    }
+                });
             } else if on_css && mode == so::MODE_DIRECT && conn == sc::CONN_ERROR {
                 // a failed dial: again in 5 s
                 r.retry += 1;
@@ -667,6 +745,9 @@ impl RetailPlay {
             lad.name = name.as_str().into();
             lad.code = code.as_str().into();
             lad.event = event.as_deref().unwrap_or("").into();
+            if lc::set_id() != 0 && event.as_deref().is_some_and(|e| !e.is_empty()) {
+                st.set_event = Some((lc::set_id(), event.clone().unwrap_or_default()));
+            }
         } else if !in_set {
             lad.name.clear();
             lad.code.clear();
@@ -728,9 +809,14 @@ impl RetailPlay {
     /// The set-over screen (S15) on the ladder's select: the result, the site's word (asked for now), a note; A or a
     /// few seconds go on to the online menu (`ladder_over_leave`).
     fn ladder_over(&mut self, set: i64, note: Option<lc::Fault>, scene: bool) -> bool {
-        // the result as far as known: the site's score, with the last game when the site has not counted it yet
-        let tally = lc::projected().or_else(lc::tally).unwrap_or([0, 0]);
+        // the result as far as known: the site's score, with the last game when the site has not counted it yet; a
+        // bracket set's procedure keeps its own score (Dec 8 audit: its queue and upload answers said 0-0)
+        let pscore = lc::procedure().filter(|p| p.set_id == set).map(|p| [i64::from(p.score[0]), i64::from(p.score[1])]);
+        let tally = best_known(&[lc::projected(), lc::tally(), pscore]);
         log(&format!("set {set} over here ({tally:?}, {}): the set-over screen", note.map_or("-", |n| n.code)));
+        // the set's event stays the header (Dec 8 audit: the set-over screen said "Ladder" for a bracket set)
+        let event = ST.with(|s| s.borrow().set_event.clone()).filter(|e| e.0 == set).map(|e| e.1).unwrap_or_default();
+        ST.with(|s| s.borrow_mut().over_event = event);
         let mut opp = [0u8; 32];
         let name = sc::ladder().name;
         let n = name.as_str().as_bytes();
@@ -776,16 +862,42 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
         _ => None,
     };
     let has = matched.is_some_and(|m| m.procedure.is_some());
+    // the site excluded the last game (not counted): it is played again on the same number, so its states lock in
+    // again. Only about a lock-in whose game was played (a relaunched select loads its carried one first; review)
+    if ps.locked.is_none() {
+        ps.locked = lc::procedure().and_then(|s| carried_lock().filter(|c| c.set == s.set_id));
+    }
+    let played = ps.locked.is_some_and(|l| l.carried_won.is_some() || i64::from(lc::games_ended()) > l.ended);
+    if played {
+        if let Some(set) = lc::take_game_excluded() {
+            if let Some(l) = ps.locked.as_mut().filter(|l| l.set == set) {
+                log(&format!("procedure: set {}: game {} excluded by the site: it is played again", l.set, l.game));
+                l.carried_won = Some(false);
+            }
+        }
+    }
+    // the last game most likely decided the set and the site has not answered about it: the link is kept (only the
+    // site ends a set), but nothing locks in for another game until the site's word (review: a ladder set's players
+    // could play a game past the end)
+    // (at most OVER_MAX_FRAMES: a projection the site never answers, e.g. its exclusion heard only by the other side,
+    // never holds the set; review)
+    let over_now = lc::projected_over() && !lc::set_decided();
+    ps.site_wait_frames = if over_now { ps.site_wait_frames.saturating_add(1) } else { 0 };
+    let site_wait = over_now && ps.site_wait_frames < OVER_MAX_FRAMES;
+    if site_wait != ps.site_wait {
+        ps.site_wait = site_wait;
+        log(&format!("set {}: {}", lc::set_id(), if site_wait { "the last game may have decided the set: no lock-in until the site's word" } else { "the site's word is in: lock-ins go again" }));
+    }
     if !has || !on_set {
         if sp::PROC.with(|p| p.front != sp::PF_OFF) {
             sp::PROC.with(|p| *p = sp::Proc::default());
         }
         publish_cue(&sp::Proc::default(), false);
-        sc::with(|o| o.hold_lock = false);
+        sc::with(|o| o.hold_lock = site_wait);
         if !has {
             // the lock-in record outlives a brief `!has` (a queue blip): only another set's state drops it
-            let locked = ps.locked;
-            *ps = ProcSt { locked, ..ProcSt::default() };
+            let (locked, site_wait, site_wait_frames) = (ps.locked, ps.site_wait, ps.site_wait_frames);
+            *ps = ProcSt { locked, site_wait, site_wait_frames, ..ProcSt::default() };
         }
         return;
     }
@@ -803,20 +915,21 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
     let need = melee_net::slippi::FEAT_STRIKES | melee_net::slippi::FEAT_DECLARE;
     let peer_ours = peer.is_some_and(|f| f & need == need) && melee_net::slippi::our_features() & need == need;
     if let Some(s) = &st {
-        if ps.locked.is_some_and(|l| l.0 != s.set_id) {
+        if ps.locked.is_some_and(|l| l.set != s.set_id) {
             ps.locked = None;
         }
         if ps.locked.is_none() {
-            ps.locked = carried_lock().filter(|c| c.0 == s.set_id).map(|c| (c.0, c.1, -1));
+            ps.locked = carried_lock().filter(|c| c.set == s.set_id);
         }
         // the select locked in (taken the tick it happens, before the match can start)
         if let Some(r) = sp::take_lock_rev() {
-            note_locked(ps, s.set_id, r);
+            note_locked(ps, s.set_id, r, s.game_no);
         }
     }
-    let stale = st.as_ref().is_some_and(|s| ps.locked.is_some_and(|l| l.0 == s.set_id && ready_stale((l.1, l.2), s.rev, lc::games_ended())));
+    let stale = st.as_ref().is_some_and(|s| ps.locked.is_some_and(|l| l.set == s.set_id && ready_stale(&l, s.game_no, lc::games_ended(), lc::last_game_won())));
     let front = match &st {
         // the game just played: its `ready` is not the next game's
+        // (every step of it: its ban, counterpick and declaration wait for the site's next game too)
         Some(_) if stale => sp::PF_PENDING,
         // the procedure has not answered for 30 s (N01): the strike screen leaves, the set page takes the set over
         Some(_) if lc::proc_silent() => sp::PF_FALLBACK,
@@ -868,7 +981,7 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
     // B8 (the fallback's non-chooser): hold the lock-in for the chooser's; a stage other than the set's asks first
     let game = st.game_no;
     let fallback_wait = front == sp::PF_FALLBACK && !chooser && st.chosen_stage.is_some() && ps.released != Some(game);
-    let hold = fallback_wait && !(theirs_in && !sp::b8_needed(theirs_stage, st.chosen_stage));
+    let hold = site_wait || fallback_wait && !(theirs_in && !sp::b8_needed(theirs_stage, st.chosen_stage));
     if fallback_wait && theirs_in && sp::b8_needed(theirs_stage, st.chosen_stage) {
         cell.b8 = theirs_stage;
     }
@@ -917,16 +1030,62 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
         }
     }
     if st.phase == lp::Phase::Ready && front != sp::PF_PENDING && sc::with(|o| o.lock.is_some()) {
-        note_locked(ps, st.set_id, st.rev);
+        note_locked(ps, st.set_id, st.rev, st.game_no);
     }
     publish_cue(&cell, sp::sss_active());
     sp::PROC.with(|p| *p = sp::Proc { req: sp::ProcReq::None, ..cell });
     ps.prev = Some(st);
 }
 
-/// The revision a lock-in was made on is stale (pure, tested): a game ended since, and the site has not moved on.
-pub fn ready_stale(locked: (u32, i64), rev: u32, ended: u32) -> bool {
-    i64::from(ended) > locked.1 && rev == locked.0
+/// What the set's select does about its link this tick (pure, tested; [`select_drop`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelectDrop {
+    /// Linked to the opponent: remember it.
+    Linked,
+    /// No set, or no link to come back to: forget it.
+    Unlinked,
+    /// The link that was up dropped (the error panel): the between-games wait, dialling again.
+    Rejoin,
+    /// It dropped after a game that most likely decided the set (the other side's set end): the set-over screen.
+    SetOver,
+    Keep,
+}
+
+/// `in_set` a set is being played here; `on_set_select` the set's Direct select (or its stage select) is up; `linked`
+/// its link was up on it since the set began (kept through its games); `waiting` a between-games wait or
+/// the set-over screen is on already; `can_dial` the set's connect is known. A connect that never linked (C01) is
+/// not a drop.
+pub fn select_drop(in_set: bool, on_set_select: bool, conn: u8, linked: bool, waiting: bool, can_dial: bool, likely_over: bool) -> SelectDrop {
+    if !in_set {
+        return SelectDrop::Unlinked;
+    }
+    // between the set's selects (the match, the results): the link's state is the match's; kept for the way back
+    if !on_set_select {
+        return SelectDrop::Keep;
+    }
+    match conn {
+        sc::CONN_SUCCESS => SelectDrop::Linked,
+        // the error panel, or idle after it was cleared with Z (mid-set, Z never disconnects by itself: hold Z asks
+        // "Forfeit set?")
+        // (a wait already on runs its own dial and retries)
+        sc::CONN_ERROR | sc::CONN_IDLE if waiting => SelectDrop::Keep,
+        // a link closed at the set's end is not a disconnect (`likely_over`: the projection or the site's word)
+        sc::CONN_ERROR | sc::CONN_IDLE if linked && likely_over => SelectDrop::SetOver,
+        sc::CONN_ERROR | sc::CONN_IDLE if linked && can_dial => SelectDrop::Rejoin,
+        sc::CONN_ERROR | sc::CONN_IDLE => SelectDrop::Unlinked,
+        _ => SelectDrop::Keep,
+    }
+}
+
+/// The site's procedure state for game `game_no` is stale after the lock-in `l` (pure, tested): the game locked in
+/// for was played out since (a game ended here after the lock-in, with a winner) and the site's game number has not
+/// moved past it. Keyed on the game number, never the revision: the site may bump the revision of the game just played
+/// (Dec 8: game 1's `ready` at rev 11, its upload not counted yet). `ended` `lc::games_ended()`, `last_won`
+/// `lc::last_game_won()` (a carried lock-in brings its own).
+pub fn ready_stale(l: &Lock, game_no: u8, ended: u32, last_won: bool) -> bool {
+    let played = i64::from(ended) > l.ended;
+    let won = l.carried_won.unwrap_or(last_won);
+    played && won && game_no <= l.game
 }
 
 /// The procedure's cues for test pad scripts (`untilp`, `seekopen`: melee_platform::script), from the cell (pure,
@@ -978,8 +1137,17 @@ fn publish_cue(p: &melee_modes::tu::slippi_proc::Proc, sss: bool) {
 }
 
 /// The set-over screen's lines (pure, tested): the result, the site's word, a note.
+/// The score with the most games in it of those known (pure, tested): the site's, a projection, a procedure's.
+pub fn best_known(c: &[Option<[i64; 2]>]) -> [i64; 2] {
+    c.iter().flatten().copied().max_by_key(|w| w[0] + w[1]).unwrap_or([0, 0])
+}
+
 pub fn over_lines(tally: [i64; 2], verdict: Option<lc::Verdict>, note: Option<lc::Fault>) -> [String; 3] {
+    // the site's score, unless it has fewer games than this side knows were played (a pending bracket set's answer
+    // carries 0-0: Dec 8 audit, "Lost 0-0 / Pending" on both sides); a forfeit's is the site's as it is
     let (wins, won) = match verdict {
+        // (only while the word is Pending: a final word goes with the site's own score; review)
+        Some(v) if v.word == "Pending" && !v.forfeit && v.wins[0] + v.wins[1] < tally[0] + tally[1] => (tally, None),
         Some(v) => (v.wins, v.won),
         None => (tally, None),
     };
@@ -1144,16 +1312,56 @@ mod tests {
         assert_eq!(proc_cue(&sp::Proc::default(), false), (0, 0));
     }
 
-    /// The select of a game just played never locks in on that game's `ready` again; a lock-in that never reached a
-    /// match (the link dropped) does.
+    /// The select of a game just played never locks in on that game's `ready` again, whatever its revision; the next
+    /// game's state, a lock-in that never reached a match, or a game Slippi replays (no winner) do.
     #[test]
     fn ready_after_the_game() {
-        assert!(ready_stale((10, 0), 10, 1), "played, the site not moved on yet");
-        assert!(!ready_stale((10, 0), 12, 1), "the next game's state");
-        assert!(!ready_stale((10, 0), 10, 0), "no game since the lock-in: lock in again");
-        assert!(!ready_stale((10, 0), 11, 1), "the site's new state for the same game (a replayed game)");
-        assert!(ready_stale((10, -1), 10, 0), "carried over a relaunch: played in the window before");
-        assert!(!ready_stale((10, -1), 11, 0), "carried, the site moved on");
+        let l = Lock { set: 4, rev: 10, game: 1, ended: 0, carried_won: None };
+        assert!(ready_stale(&l, 1, 1, true), "game 1 played, the site not moved on yet");
+        // (a) Dec 8, set 4: game 1's `ready` bumped to rev 11 before the site counted game 1: still game 1, stale
+        assert!(ready_stale(&Lock { rev: 10, ..l }, 1, 1, true), "a new revision of the game just played is stale");
+        // (b) game 2's state (its procedure, then its `ready`) is not
+        assert!(!ready_stale(&l, 2, 1, true), "the next game's state");
+        assert!(!ready_stale(&l, 3, 2, true));
+        assert!(!ready_stale(&l, 1, 0, true), "no game since the lock-in: lock in again");
+        assert!(!ready_stale(&l, 1, 1, false), "a desync or a drop (no winner): Slippi replays game 1, lock in again");
+        // carried over a relaunch: played in the window before, with its winner known there
+        let c = Lock { ended: -1, carried_won: Some(true), ..l };
+        assert!(ready_stale(&c, 1, 0, false), "carried: game 1 played, the site still on it");
+        assert!(!ready_stale(&c, 2, 0, false), "carried, the site moved on");
+        assert!(!ready_stale(&Lock { carried_won: Some(false), ..c }, 1, 0, true), "carried, a replayed game");
+        // review: the site excluded game 2 after this side saw it won (`take_game_excluded` marks the lock): the same
+        // number is played again, never pending forever
+        let g2 = Lock { set: 4, rev: 17, game: 2, ended: 1, carried_won: None };
+        assert!(ready_stale(&g2, 2, 2, true));
+        assert!(!ready_stale(&Lock { carried_won: Some(false), ..g2 }, 2, 2, true), "excluded: lock in on game 2 again");
+        assert_eq!(parse_lock_env("4:10:1:1"), Some(c));
+        assert_eq!(parse_lock_env("4:10:1:0").map(|l| l.carried_won), Some(Some(false)));
+        assert_eq!(parse_lock_env("4:10"), None, "an older build's set:rev");
+        assert_eq!(parse_lock_env("x:10:1:1"), None);
+    }
+
+    /// Dec 8 (set 4, owner side): locked in for game 2, the opponent's link dropped on the select; the select sat on
+    /// the error panel and never dialled again. A drop of a link that was up starts the between-games wait.
+    #[test]
+    fn a_drop_on_the_sets_select_dials_again() {
+        use sc::{CONN_ERROR as E, CONN_IDLE as I, CONN_OPPONENT_CONNECTING as C, CONN_SUCCESS as S};
+        assert_eq!(select_drop(true, true, S, false, false, true, false), SelectDrop::Linked);
+        assert_eq!(select_drop(true, true, E, true, false, true, false), SelectDrop::Rejoin, "the link was up and dropped");
+        assert_eq!(select_drop(true, true, I, true, false, true, false), SelectDrop::Rejoin, "the error cleared with Z first");
+        assert_eq!(select_drop(true, true, E, false, false, true, false), SelectDrop::Unlinked, "a connect that never linked (C01)");
+        assert_eq!(select_drop(true, true, E, true, true, true, false), SelectDrop::Keep, "a wait already on");
+        assert_eq!(select_drop(true, true, E, true, false, false, false), SelectDrop::Unlinked, "nothing to dial");
+        assert_eq!(select_drop(true, true, C, true, false, true, false), SelectDrop::Keep, "connecting");
+        // review: the match or the strike screen in between keeps the mark, so a select that comes back to a dead
+        // kept link dials again
+        assert_eq!(select_drop(true, false, E, true, false, true, false), SelectDrop::Keep, "the match in between");
+        assert_eq!(select_drop(false, false, E, true, false, true, false), SelectDrop::Unlinked, "no set");
+        // Dec 8 audit: after the last game the winner's side closed the link; the loser sat on "the opponent
+        // disconnected". A link closed after a game that most likely decided the set is the set-over screen
+        assert_eq!(select_drop(true, true, E, true, false, true, true), SelectDrop::SetOver);
+        assert_eq!(select_drop(true, true, E, false, false, true, true), SelectDrop::Unlinked, "never linked");
+        assert_eq!(select_drop(true, true, S, true, false, true, true), SelectDrop::Linked);
     }
 
     #[test]
@@ -1180,5 +1388,12 @@ mod tests {
         assert_eq!(over_lines([0, 1], None, Some(lc::G04)), ["Lost 0-1".to_string(), "Pending".into(), "Set forfeited".into()]);
         let f = lc::Verdict { set_id: 3, word: "Counted", wins: [0, 0], won: Some(false), forfeit: true };
         assert_eq!(over_lines([0, 0], Some(f), Some(lc::G05))[0], "Lost 0-0");
+        // Dec 8 audit: a bracket set's pending answer carried 0-0 after a 2-0; both sides said "Lost 0-0"
+        let p = lc::Verdict { set_id: 4, word: "Pending", wins: [0, 0], won: None, forfeit: false };
+        assert_eq!(over_lines([2, 0], Some(p), None)[..2], ["Won 2-0".to_string(), "Pending".into()]);
+        assert_eq!(over_lines([0, 2], Some(p), None)[0], "Lost 0-2");
+        assert_eq!(best_known(&[None, Some([0, 0]), Some([2, 0])]), [2, 0], "the procedure's score");
+        assert_eq!(best_known(&[Some([1, 1]), Some([1, 0]), None]), [1, 1], "the projection with the last game");
+        assert_eq!(best_known(&[None, None, None]), [0, 0]);
     }
 }

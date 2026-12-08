@@ -185,6 +185,11 @@ pub fn verdict_word(state: &str) -> &'static str {
     }
 }
 
+/// A set state the site no longer plays (pure, tested): anything but the states of a set still on.
+pub fn state_is_over(state: &str) -> bool {
+    !matches!(state, "active" | "pending" | "waiting" | "ready" | "matched")
+}
+
 /// `GET /ladder/api/sets/{id}` read for `me` (pure, tested).
 pub fn parse_verdict(set_id: i64, j: &Json, me: i64) -> Option<Verdict> {
     let state = j.get("state")?.str()?;
@@ -1184,6 +1189,11 @@ impl Worker {
         match self.api("GET", &format!("/ladder/api/sets/{set}"), None) {
             Ok((200, Some(j))) => match parse_verdict(set, &j, me) {
                 Some(v) => {
+                    // the site's word that the set is over: the id seen matched again is a new set (review: a reused
+                    // id with no non-matched poll between kept the old mark)
+                    if j.get("state").and_then(Json::str).is_some_and(state_is_over) {
+                        self.offered.retain(|&x| x != set);
+                    }
                     log(&format!("set {set}: the site says {} {}-{} (won {:?})", v.word, v.wins[0], v.wins[1], v.won));
                     self.set(|x| x.verdict = Some(v));
                 }
@@ -1749,9 +1759,18 @@ impl Worker {
         // was a new set against PeaceAlt, and the old set 3's "offered" mark kept the client from ever connecting it)
         if let Some(gone) = set_left_matched(&before, &q) {
             self.offered.retain(|&s| s != gone);
+            // its connect, if still untaken, goes with it
+            self.set(|v| {
+                if v.connect.as_ref().is_some_and(|c| c.set_id == gone) {
+                    v.connect = None;
+                }
+            });
         }
         if let Queue::Matched(m) = &q {
-            if !self.offered.contains(&m.set_id) {
+            // never a second connect for the set being played here (a one-poll gap mid-set, an answer read as idle),
+            // unless the site said that set is over: then the id is a new set
+            let playing = m.set_id == IN_SET.load(Ordering::Relaxed) && !SITE_OVER.load(Ordering::Relaxed);
+            if !self.offered.contains(&m.set_id) && !playing {
                 self.offered.push(m.set_id);
                 // a set offered anew is not the one the player left, whatever its number
                 let _ = LEFT_SET.compare_exchange(m.set_id, 0, Ordering::Relaxed, Ordering::Relaxed);
@@ -2219,6 +2238,25 @@ mod tests {
         // the same id with another opponent, seen with no gap, is a new set too
         w.apply(m(3, "ZEST#2"));
         assert_eq!(take().map(|c| c.code), Some("ZEST#2".into()));
+        // mid-set: a gap while the set is played here never offers it again
+        IN_SET.store(3, Ordering::Relaxed);
+        SITE_OVER.store(false, Ordering::Relaxed);
+        w.apply(Queue::Idle);
+        w.apply(m(3, "ZEST#2"));
+        assert_eq!(take(), None, "the set being played is not offered twice");
+        // the site said it is over: the same id is a new set
+        SITE_OVER.store(true, Ordering::Relaxed);
+        w.apply(Queue::Idle);
+        w.apply(m(3, "ZEST#2"));
+        assert_eq!(take().map(|c| c.set_id), Some(3));
+        IN_SET.store(0, Ordering::Relaxed);
+        SITE_OVER.store(false, Ordering::Relaxed);
+        // an untaken connect goes with its set
+        w.apply(Queue::Idle);
+        w.apply(m(5, "ZEST#2"));
+        w.apply(Queue::Idle);
+        assert_eq!(take(), None, "the ended set's connect is withdrawn");
+        assert!(state_is_over("done") && state_is_over("void") && state_is_over("closed") && !state_is_over("active") && !state_is_over("pending"));
         // pure: what ends a set
         assert_eq!(set_left_matched(&m(3, "A#1"), &m(3, "A#1")), None);
         assert_eq!(set_left_matched(&m(3, "A#1"), &Queue::Waiting(Waiting { set_id: 3, opponent: "P".into(), opponent_code: "A#1".into(), until: 0, seen: [true, false] })), None);

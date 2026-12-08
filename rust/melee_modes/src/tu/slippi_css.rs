@@ -577,7 +577,9 @@ unsafe extern "C" fn css_prep(state: *mut GameModeState) {
     let css = super::gm_1A3F::gm_GetGameModeStateEnterData(state) as *mut CSSData;
     // a set's next game: the door starts on this player's fighter of the game before (Dec 7: game 2 opened on the
     // default fighter; the event data the select restores from is not the set's record)
-    let (ck, color) = door_default(with(|o| (o.game, o.set_pick)), ((*ev).x2, (*ev).x3));
+    // once per select: the way back from the stage select (Direct's loser, a strike) keeps what the player chose
+    // before it (review: a second css_prep put the last game's fighter back, and the return locked it in)
+    let (ck, color) = door_default(with(|o| (o.game, o.set_pick.take())), ((*ev).x2, (*ev).x3));
     if (ck, color) != ((*ev).x2, (*ev).x3) {
         eprintln!("online css: the door starts on fighter {ck} colour {color} (this player's of the set's last game)");
         (*ev).x2 = ck;
@@ -1521,6 +1523,10 @@ mod door_tests {
         assert_eq!(door_default((0, Some((2, 3))), ev), ev, "a session's first game keeps the select's own");
         assert_eq!(door_default((1, None), (9, 2)), (9, 2), "no pick: the event data's");
         assert_eq!(door_default((1, Some((200, 0))), ev), ev, "never an id the door has no icon for");
+        // the pick is applied once per select: taken, the way back from the stage select keeps the event data's
+        let mut o = Online { game: 1, set_pick: Some((2, 3)), ..Default::default() };
+        assert_eq!(door_default((o.game, o.set_pick.take()), ev), (2, 3));
+        assert_eq!(door_default((o.game, o.set_pick.take()), (7, 1)), (7, 1), "the second prep keeps the player's choice");
     }
 }
 

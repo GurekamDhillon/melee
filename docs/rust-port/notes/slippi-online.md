@@ -1670,7 +1670,8 @@ login). Relaunch mode restarts the feed per process, which ends a running Broadc
   anyway and the opponent got an address nothing answered on). The log says `busy before the search (<os error>); not
   joining matchmaking`, the panel `The netplay port P is in use by another program. Close it (another game or Dolphin)
   and search again.` A still-running older search of ours holding the port is not this case (it goes on without STUN,
-  as before).
+  as before). In the blend (YouGame + Slippi pools) the busy port ends the whole search with that error
+  (`slippi_np::port_busy`): the YouGame side would bind the same port.
 - **51441 is never a netplay port.** `live_out::netplay_port_clear` now moves a named 51441 to 41441 whether or not the
   feed is on in this run (Slippi Dolphin's own feed, or another of our runs, may hold it), with the log line
   `the netplay port 51441 is the Slippi spectator feed's well-known port: netplay moves to 41441`. Chosen over not
@@ -1682,7 +1683,9 @@ login). Relaunch mode restarts the feed per process, which ends a running Broadc
   unknown); the srflx candidate is a STUN `SocketAddrV4`, and `local_ip_towards` already returns IPv4 only.
 - **A set's next game starts on the last fighter.** `rematch_env` carries this player's `--slippi-char`/`--slippi-color`
   as a 10th field (`ck,color`) of `MELEE_SLIPPI_REMATCH`; `start_rematch` puts it in `Online.set_pick`, and `css_prep`
-  starts the door on it for game 2 on (`slippi_css::door_default`). Only the default: nothing locks in by itself.
+  starts the door on it for game 2 on (`slippi_css::door_default`), once per select: the pick is taken, so the way
+  back from the stage select (Direct's loser, a strike step) keeps what the player chose before it. Only the default:
+  nothing locks in by itself.
 - **Checks.** Unit tests `slippi_np::tests::a_busy_netplay_port_never_joins_matchmaking`,
   `live_out::tests::netplay_port_moves_off_the_feed`, `slippi_mm::tests::the_matchmaking_join_is_ipv4_only`,
   `slippi_css::door_tests::a_sets_later_game_starts_on_the_last_fighter`,

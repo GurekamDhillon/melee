@@ -269,7 +269,10 @@ the step and sends the player's move.
   (to idle, queued, cooldown or another set; `set_left_matched`) is now forgotten, so the same id matched again later
   is a new set and is offered (Dec 7: after a site reset set 3 came back against PeaceAlt; the old set 3's mark kept
   the client from ever starting its Direct connect). The same id with another opponent code is a new set too; a
-  `waiting` for the same set is not an end. A set offered anew also clears the left-set strip mark for its id.
+  `waiting` for the same set is not an end. The site's verdict that a set is over (`GET /sets/{id}` state not
+  active/pending, `state_is_over`) also forgets it, for a reused id seen with no gap. A set being played here
+  (`IN_SET`) is never offered again until the site said it is over (a one-poll gap mid-set makes no second connect),
+  and an ended set's untaken connect is withdrawn. A set offered anew also clears the left-set strip mark for its id.
   Unit test `a_reused_set_id_is_offered_again`.
 - **Game 2's fighter.** A set's later games open the select with the door on this player's fighter and colour of the
   game before (slippi-online.md 19.9); declaring it is still a Start, nothing locks in by itself.

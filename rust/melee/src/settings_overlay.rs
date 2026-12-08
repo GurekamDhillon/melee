@@ -546,7 +546,14 @@ impl Overlay {
                 self.settle[p] = RECONNECT_SETTLE;
             }
             self.was_connected[p] = connected;
-            edges[p] = if self.settle[p] > 0 { 0 } else { live[p].button & !self.prev[p] };
+            edges[p] = if self.settle[p] > 0 {
+                if live[p].button & !self.prev[p] & PAD_BUTTON_START != 0 {
+                    eprintln!("settings overlay: port {} just reconnected: its Start is not a press yet", p + 1);
+                }
+                0
+            } else {
+                live[p].button & !self.prev[p]
+            };
             self.settle[p] = self.settle[p].saturating_sub(1);
             self.prev[p] = live[p].button;
         }

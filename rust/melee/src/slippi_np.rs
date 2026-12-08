@@ -238,6 +238,14 @@ pub fn release_port() {
     drop(HOLD.with(|g| g.take()));
 }
 
+/// The start of the busy-netplay-port error ([`port_busy`]).
+const PORT_BUSY: &str = "The netplay port";
+
+/// A search error is the busy netplay port (no search can go on: the blend's YouGame side would bind the same port).
+pub fn port_busy(e: &str) -> bool {
+    e.starts_with(PORT_BUSY)
+}
+
 /// STUN servers for the Slippi search: `MELEE_SLIPPI_STUN` (comma-separated ip:port; loopback only on agent
 /// runs), else Hero's list in a real run, none on a mock run.
 fn slippi_stun_servers(real: bool) -> Vec<std::net::SocketAddr> {
@@ -269,7 +277,7 @@ fn stun_and_hold(bind_ip: u32, port: u16, servers: &[std::net::SocketAddr], stop
         Ok(s) => s,
         Err(e) => {
             eprintln!("slippi: netplay port {port} busy before the search ({e}); not joining matchmaking");
-            return Err(format!("The netplay port {port} is in use by another program. Close it (another game or Dolphin) and search again."));
+            return Err(format!("{PORT_BUSY} {port} is in use by another program. Close it (another game or Dolphin) and search again."));
         }
     };
     let (mut a, mut b, mut used) = (None, None, None);
@@ -1399,7 +1407,7 @@ mod hold_tests {
         let a: Vec<String> = ["--mm", &format!("ws://127.0.0.1:{mm_port}/v1/queue"), "--port", &port.to_string()].iter().map(|s| s.to_string()).collect();
         let Err((code, msg)) = pair(&a, 2) else { panic!("a busy port must fail the search") };
         assert_eq!(code, 1);
-        assert!(msg.contains(&port.to_string()) && msg.contains("in use"), "{msg}");
+        assert!(msg.contains(&port.to_string()) && msg.contains("in use") && port_busy(&msg), "{msg}");
         std::thread::sleep(Duration::from_millis(50));
         assert!(mm.accept().is_err(), "the matchmaking server was never contacted");
         assert!(!port_held());

@@ -333,6 +333,14 @@ pub fn pair(route: ym::Route, mode: i32, sub: &[String], max_s: u64, agent: bool
                 }
                 pending -= 1;
             }
+            // the netplay port is busy: no side can play on it (the blend's YouGame side binds the same port), so the
+            // whole search fails with the reason on the panel (review, Dec 7)
+            Ok((_, Err(e))) if crate::slippi_np::port_busy(&e) => {
+                { stop.store(true, Ordering::SeqCst); sstop.store(true, Ordering::SeqCst); }
+                coord.lock().unwrap().stop();
+                log(&format!("online search: {e}"));
+                return Err(e);
+            }
             Ok((side, Err(e))) => {
                 pending -= 1;
                 if e != "Cancelled" {

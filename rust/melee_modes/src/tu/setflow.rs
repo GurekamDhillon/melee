@@ -81,7 +81,7 @@ pub struct Local {
     /// This client ended a game whose count the site has not given (g2lock's `ready_stale` view: `PF_PENDING` after
     /// a game).
     pub game_over_here: bool,
-    /// Frames the counted score has shown.
+    /// Frames the counted score has shown. The caller resets it to 0 at each new game.
     pub score_frames: u16,
     /// The select->match transition has begun (`transition_begin("select->match")`).
     pub to_match: bool,
@@ -162,17 +162,24 @@ pub fn rank(game_no: u8, s: (SetScreen, Option<CardKind>)) -> Option<u8> {
     })
 }
 
+/// The game [`one_way`] is told about: the game being played next. While this client has ended a game the site has
+/// not counted (`game_over_here`), the cell's `game_no` is still the finished game's, so this is `game_no + 1`;
+/// otherwise the cell's `game_no`. [`screen_for`] keeps taking the cell's `game_no`.
+pub fn seq_game(game_no: u8, l: Local) -> u8 {
+    if l.game_over_here { game_no.saturating_add(1) } else { game_no }
+}
+
 /// Never go back (Task 12): a pair ranked below what this game has reached becomes `(Card, Waiting)`, and `reached`
-/// stays. Review passes through and leaves `reached`. A new `game_no` resets. A Counting card after the launch is the
-/// game's end under its stale number (the site has not counted it): it starts the next game's sequence.
+/// stays. Review passes through and leaves `reached`. `game_no` is [`seq_game`]'s. Only a higher `game_no` resets; a
+/// lower one (a stale cell: `game_over_here` cleared before the site's `game_no` moved) never resets and is always
+/// covered, whatever its rank in the current game: its screens belong to a finished game.
 pub fn one_way(g: &mut OneWay, game_no: u8, s: (SetScreen, Option<CardKind>)) -> (SetScreen, Option<CardKind>) {
-    let launched = rank(game_no, (SetScreen::Card, Some(CardKind::Launch))).unwrap_or(u8::MAX);
-    if game_no != g.game_no || (s == (SetScreen::Card, Some(CardKind::Counting)) && g.reached >= launched) {
+    if game_no > g.game_no {
         *g = OneWay { game_no, reached: 0 };
     }
-    match rank(game_no, s) {
+    match rank(g.game_no, s) {
         None => s,
-        Some(r) if r < g.reached => (SetScreen::Card, Some(CardKind::Waiting)),
+        Some(r) if r < g.reached || game_no < g.game_no => (SetScreen::Card, Some(CardKind::Waiting)),
         Some(r) => {
             g.reached = r;
             s
@@ -269,31 +276,29 @@ mod tests {
         assert_eq!(one_way(&mut g, 1, (SetScreen::Css, None)), (SetScreen::Card, Some(CardKind::Waiting)), "back to the CSS after the board: covered");
         assert_eq!(one_way(&mut g, 1, (SetScreen::Card, Some(CardKind::Launch))).1, Some(CardKind::Launch));
         assert_eq!(one_way(&mut g, 2, (SetScreen::Card, Some(CardKind::Counting))).1, Some(CardKind::Counting), "a new game resets");
-        // exhaustive: for games 1..=3, every ordered pair (and triple) of (screen, kind) inputs: no output ranks below
-        // an earlier output of the same game. The `(Card, Waiting)` cover is how a lower pair is refused, so it is not
-        // a return; the check is that no Css or Board (the screens a player acts on) comes out after a higher one.
-        // A Counting card after the launch is the game's end: the next game's ranks start there.
-        let mut all = vec![(SetScreen::Css, None), (SetScreen::Board, None), (SetScreen::Fight, None)];
-        for k in [CardKind::Counting, CardKind::Score, CardKind::Waiting, CardKind::Review, CardKind::Launch] { all.push((SetScreen::Card, Some(k))); }
+        // exhaustive: every ordered triple of (game 1..=3, screen, kind) inputs. The current game is the largest number
+        // seen; no Css or Board (the screens a player acts on) comes out after a higher-ranked output of that game
+        // other than the `(Card, Waiting)` cover, and every output is the input or the cover.
+        let mut pairs = vec![(SetScreen::Css, None), (SetScreen::Board, None), (SetScreen::Fight, None)];
+        for k in [CardKind::Counting, CardKind::Score, CardKind::Waiting, CardKind::Review, CardKind::Launch] { pairs.push((SetScreen::Card, Some(k))); }
+        let all: Vec<(u8, (SetScreen, Option<CardKind>))> = (1..=3u8).flat_map(|n| pairs.iter().map(move |p| (n, *p))).collect();
         let cover = (SetScreen::Card, Some(CardKind::Waiting));
-        for game in 1..=3u8 { for a in &all { for b in &all { for c in &all {
+        for a in &all { for b in &all { for c in &all {
             let mut g = OneWay::default();
-            let outs: Vec<_> = [*a, *b, *c].iter().map(|i| (*i, one_way(&mut g, game, *i))).collect();
-            let mut high: Option<u8> = None;
-            for (inp, out) in &outs {
-                // the output is the input, or the cover
-                assert!(out == inp || *out == cover, "g{game} {a:?} {b:?} {c:?}: {inp:?} -> {out:?}");
-                if *out == (SetScreen::Card, Some(CardKind::Counting)) && high.is_some_and(|h| h >= rank(game, (SetScreen::Card, Some(CardKind::Launch))).unwrap()) {
-                    high = None;
-                }
-                if let Some(r) = rank(game, *out) {
+            let (mut cur, mut high) = (0u8, None::<u8>);
+            for (n, inp) in [*a, *b, *c] {
+                let out = one_way(&mut g, n, inp);
+                if n > cur { cur = n; high = None; }
+                assert!(out == inp || out == cover, "{a:?} {b:?} {c:?}: {inp:?} -> {out:?}");
+                if out == cover { continue; }
+                if let Some(r) = rank(cur, out) {
                     if matches!(out.0, SetScreen::Css | SetScreen::Board) {
-                        assert!(high.is_none_or(|h| r >= h), "g{game} {a:?} {b:?} {c:?}: {out:?} after rank {high:?}");
+                        assert!(high.is_none_or(|h| r >= h), "{a:?} {b:?} {c:?}: {out:?} in game {cur} after rank {high:?}");
                     }
-                    if *out != cover { high = Some(high.map_or(r, |h| h.max(r))); }
+                    high = Some(high.map_or(r, |h| h.max(r)));
                 }
             }
-        } } } }
+        } } }
         // the reported cases: game 1 never shows the CSS again after the board; game 2+ never the board after the CSS
         let mut g = OneWay::default();
         one_way(&mut g, 1, (SetScreen::Board, None));
@@ -306,10 +311,21 @@ mod tests {
         one_way(&mut g, 2, (SetScreen::Board, None));
         assert_eq!(one_way(&mut g, 2, (SetScreen::Card, Some(CardKind::Review))), (SetScreen::Card, Some(CardKind::Review)));
         assert_eq!(one_way(&mut g, 2, (SetScreen::Board, None)), (SetScreen::Board, None));
-        // the stale game number after a fight: Counting starts the next game's sequence, then game 2's Score shows
+        // after a fight the caller passes the next game (seq_game): Counting(2) shows; a stale cell's game 1 never
+        // reopens game 1's screens
         let mut g = OneWay::default();
         one_way(&mut g, 1, (SetScreen::Fight, None));
-        assert_eq!(one_way(&mut g, 1, (SetScreen::Card, Some(CardKind::Counting))).1, Some(CardKind::Counting));
+        assert_eq!(one_way(&mut g, 2, (SetScreen::Card, Some(CardKind::Counting))), (SetScreen::Card, Some(CardKind::Counting)));
+        assert_eq!(one_way(&mut g, 1, (SetScreen::Css, None)), cover, "a lower game number does not reset");
+        assert_eq!(one_way(&mut g, 1, (SetScreen::Board, None)), cover, "a finished game's board: covered");
+        assert_eq!(g.game_no, 2);
         assert_eq!(one_way(&mut g, 2, (SetScreen::Card, Some(CardKind::Score))).1, Some(CardKind::Score));
+    }
+    #[test] fn seq_game_is_the_next_game_while_uncounted() {
+        let l = Local::default();
+        assert_eq!(seq_game(1, l), 1);
+        assert_eq!(seq_game(1, Local { game_over_here: true, ..l }), 2, "the stale cell's game is over here");
+        assert_eq!(seq_game(3, Local { game_over_here: true, score_frames: 5, ..l }), 4);
+        assert_eq!(seq_game(u8::MAX, Local { game_over_here: true, ..l }), u8::MAX);
     }
 }

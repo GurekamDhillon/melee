@@ -1,9 +1,12 @@
 //! The one place for the set-flow screens' player-facing wording. The owner approved the wording on Dec 8
 //! (`menu/out_setflow/strings.txt`, plus LOCK IN? / confirm / back / COUNTING GAME {n}… / SET UNDER REVIEW). Every
 //! key not in `PLACEHOLDERS` is approved; a new string is a placeholder (add it to `PLACEHOLDERS`) until the owner
-//! approves it. `approved(k)` reads that status. `CountingGame` is the one templated entry: the caller replaces
-//! `{n}`. The A and B button letters are drawn as key caps (`nodes::key_cap`), not as glyphs the fonts lack. No
-//! UNLOCK: the confirm step replaced it. The names in WaitingFor / Wins are the approved mockups' invented tags.
+//! approves it. `approved(k)` reads that status. `CountingGame` is templated: the caller replaces
+//! `{n}`. The entries with data in them are templated the same way ({n} number, {name} player, {stage} stage) and
+//! filled by `fill`. The A and B button letters are drawn as key caps (`nodes::key_cap`), not as glyphs the fonts lack. No
+//! UNLOCK: the confirm step replaced it. KESTREL / MORROW and the mockups' stage names are test data and never in the table.
+
+use super::slippi_css::Text;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum S {
@@ -27,7 +30,7 @@ impl S {
 
 const TABLE: [(S, &str); 44] = [
     (S::YourStrike, "YOUR STRIKE"),
-    (S::Left, "1 left"),
+    (S::Left, "{n} left"),
     (S::StrikingNow, "striking now"),
     (S::Strikes, "STRIKES"),
     (S::You, "YOU"),
@@ -35,13 +38,13 @@ const TABLE: [(S, &str); 44] = [
     (S::Strike, "STRIKE"),
     (S::Undo, "UNDO"),
     (S::IsStriking, "IS STRIKING"),
-    (S::WaitingFor, "WAITING FOR MORROW"),
+    (S::WaitingFor, "WAITING FOR {name}"),
     (S::YourPick, "YOUR PICK"),
     (S::Counterpick, "counterpick"),
-    (S::Game, "GAME 2"),
+    (S::Game, "GAME {n}"),
     (S::BanPick, "BAN · PICK"),
-    (S::Won, "won · Dream Land"),
-    (S::Banned, "banned Yoshi's Story"),
+    (S::Won, "won · {stage}"),
+    (S::Banned, "banned {stage}"),
     (S::PickingNow, "picking now"),
     (S::Ban, "BAN"),
     (S::WonHere, "WON HERE"),
@@ -57,7 +60,7 @@ const TABLE: [(S, &str); 44] = [
     (S::NextLoserPicks, "NEXT · LOSER PICKS"),
     (S::IfNeeded, "if needed"),
     (S::SetOver, "SET OVER"),
-    (S::Wins, "KESTREL WINS"),
+    (S::Wins, "{name} WINS"),
     (S::Continue, "CONTINUE"),
     (S::Connection, "CONNECTION"),
     (S::SetPaused, "set is paused"),
@@ -79,6 +82,22 @@ pub fn approved(k: S) -> bool {
     !PLACEHOLDERS.contains(&k)
 }
 
+/// `s(k)` with its one `{…}` slot (`{n}`, `{name}`, `{stage}`) replaced by `slot`; the wording around it stays the
+/// owner's. An entry with no slot comes back unchanged. Text is cut at 48 bytes.
+pub fn fill(k: S, slot: &str) -> Text<48> {
+    let t = s(k);
+    let mut out = String::new();
+    match (t.find('{'), t.find('}')) {
+        (Some(a), Some(b)) if a < b => {
+            out.push_str(&t[..a]);
+            out.push_str(slot);
+            out.push_str(&t[b + 1..]);
+        }
+        _ => out.push_str(t),
+    }
+    Text::from(out.as_str())
+}
+
 pub fn s(k: S) -> &'static str {
     TABLE.iter().find(|(x, _)| *x == k).map(|(_, t)| *t).unwrap_or("")
 }
@@ -90,10 +109,10 @@ mod tests {
     /// The owner-approved wording (Dec 8): every line of menu/out_setflow/strings.txt that the table uses, plus the
     /// five extra words. Embedded as literals; the workspace file is not read at test time.
     const APPROVED: [&str; 39] = [
-        "YOUR STRIKE", "1 left", "striking now", "STRIKES", "YOU", "OPPONENT", "STRIKE", "UNDO", "IS STRIKING",
-        "WAITING FOR MORROW", "YOUR PICK", "counterpick", "GAME 2", "BAN · PICK", "won · Dream Land",
-        "banned Yoshi's Story", "picking now", "BAN", "WON HERE", "PICK", "LOCKED IN", "CHOOSING", "LOCK IN",
-        "NEXT · LOSER PICKS", "if needed", "SET OVER", "KESTREL WINS", "CONTINUE", "CONNECTION", "set is paused",
+        "YOUR STRIKE", "{n} left", "striking now", "STRIKES", "YOU", "OPPONENT", "STRIKE", "UNDO", "IS STRIKING",
+        "WAITING FOR {name}", "YOUR PICK", "counterpick", "GAME {n}", "BAN · PICK", "won · {stage}",
+        "banned {stage}", "picking now", "BAN", "WON HERE", "PICK", "LOCKED IN", "CHOOSING", "LOCK IN",
+        "NEXT · LOSER PICKS", "if needed", "SET OVER", "{name} WINS", "CONTINUE", "CONNECTION", "set is paused",
         "DISCONNECTED", "RECONNECTING", "HOLD Z TO LEAVE", "leaving forfeits the set",
         "LOCK IN?", "confirm", "back", "COUNTING GAME {n}…", "SET UNDER REVIEW",
     ];
@@ -119,6 +138,27 @@ mod tests {
         assert_eq!(PLACEHOLDERS, &want[..]);
         for k in S::ALL {
             assert_eq!(approved(k), !PLACEHOLDERS.contains(&k), "{:?}", k);
+        }
+    }
+
+    #[test]
+    fn fill_replaces_the_one_slot() {
+        assert_eq!(fill(S::Wins, "KESTREL").as_str(), "KESTREL WINS");
+        assert_eq!(fill(S::WaitingFor, "MORROW").as_str(), "WAITING FOR MORROW");
+        assert_eq!(fill(S::Left, "2").as_str(), "2 left");
+        assert_eq!(fill(S::Game, "2").as_str(), "GAME 2");
+        assert_eq!(fill(S::Won, "Dream Land").as_str(), "won · Dream Land");
+        assert_eq!(fill(S::Banned, "Yoshi's Story").as_str(), "banned Yoshi's Story");
+        assert_eq!(fill(S::CountingGame, "3").as_str(), "COUNTING GAME 3…");
+        assert_eq!(fill(S::Undo, "x").as_str(), "UNDO"); // no slot: unchanged
+    }
+
+    #[test]
+    fn no_table_string_embeds_test_data() {
+        for k in S::ALL {
+            for bad in ["KESTREL", "MORROW", "Dream Land", "Yoshi", "Battlefield"] {
+                assert!(!s(k).contains(bad), "{:?}", k);
+            }
         }
     }
 

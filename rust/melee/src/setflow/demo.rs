@@ -1,4 +1,4 @@
-//! TEST ONLY: `MELEE_SETFLOW_DEMO=01..08` (and 10..14), the approved mockups' states (menu/out_setflow/01..08, made by
+//! TEST ONLY: `MELEE_SETFLOW_DEMO=01..08` (and 10..15), the approved mockups' states (menu/out_setflow/01..08, made by
 //! menu/pipeline/setflow/setflow.py) written to the select's host cells (`PROC`, `LADDER`, `ONLINE`) every tick, so the
 //! set-flow layer's drawing can be iterated on them without a site or a peer. Compiled out with `real-net` (the same
 //! as `MELEE_NP_TEST_FEATURES`): a release build never reads the variable.
@@ -7,7 +7,7 @@
 //! tiles were seen, a game's stage from the game it was chosen in, and the set-over card needs a set before it.
 //! The names are the mockups' invented placeholder tags.
 
-use melee_modes::tu::slippi_css::{Ladder, Online, LP_OVER, LP_SET};
+use melee_modes::tu::slippi_css::{Ladder, Online, OverNote, OverWord, LP_OVER, LP_SET};
 use melee_modes::tu::slippi_online::MODE_DIRECT;
 use melee_modes::tu::setflow_view::CardKind;
 use melee_modes::tu::slippi_proc::*;
@@ -20,7 +20,7 @@ pub const DL: u16 = 0x1C;
 pub const BF: u16 = 0x1F;
 pub const FD: u16 = 0x20;
 
-/// The demo asked for (1..=8, 10..=14), or None. Always None in a real-net build.
+/// The demo asked for (1..=8, 10..=15), or None. Always None in a real-net build.
 pub fn from_env() -> Option<u8> {
     #[cfg(feature = "real-net")]
     let v: Option<u8> = None;
@@ -31,9 +31,9 @@ pub fn from_env() -> Option<u8> {
 
 /// `01`..`08` (or `1`..`8`), `10` (the board's question, Task 9), `11` (the select's question, Task 10) and the
 /// cards of Task 11: `12` (the intro card counting game 1), `13` (the set under review), `14` (waiting for the
-/// opponent's fighter).
+/// opponent's fighter), `15` (a set over whose final word is not a count: not counted, the set forfeited).
 pub fn parse(s: &str) -> Option<u8> {
-    s.trim().parse::<u8>().ok().filter(|n| (1..=8).contains(n) || (10..=14).contains(n))
+    s.trim().parse::<u8>().ok().filter(|n| (1..=8).contains(n) || (10..=15).contains(n))
 }
 
 /// The scene the demo draws as: the character select for its CSS states (04, 05, 11), else the stage select.
@@ -201,7 +201,8 @@ pub fn state(n: u8, frame: u32) -> (Ladder, Proc, impl Fn(&mut Online), Local) {
             l.card = Some(CardKind::Waiting);
         }
         // set over, 2-1: Dream Land (MORROW), Battlefield (you), Yoshi's Story (you); the site counted it
-        7 => {
+        // (15: the same set, its final word "not counted", with the forfeit note)
+        7 | 15 => {
             let games = [DL, BF, YS];
             let g = (frame as usize).min(2);
             p.game_no = g as u8 + 1;
@@ -216,8 +217,10 @@ pub fn state(n: u8, frame: u32) -> (Ladder, Proc, impl Fn(&mut Online), Local) {
                 p.chosen = None;
                 lad.phase = LP_OVER;
                 lad.wins = [2, 1];
-                lad.verdict = true;
-                lad.won = Some(true);
+                lad.verdict = n == 7;
+                lad.won = if n == 7 { Some(true) } else { None };
+                lad.word = if n == 7 { OverWord::Counted } else { OverWord::NotCounted };
+                lad.note = if n == 7 { OverNote::None } else { OverNote::Forfeited };
                 lad.mid_set = false;
             }
         }

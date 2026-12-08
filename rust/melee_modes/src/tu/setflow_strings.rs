@@ -1,6 +1,7 @@
 //! The one place for the set-flow screens' player-facing wording. The owner approved the wording on Dec 8
 //! (`menu/out_setflow/strings.txt`, plus LOCK IN? / confirm / back / COUNTING GAME {n}… / SET UNDER REVIEW, and later the
-//! last five placeholders; BO{n} comes from the approved header). Only `GameShort` (G{n}) is still a placeholder. Every
+//! last five placeholders; BO{n} comes from the approved header). `GameShort` (G{n}) and the set-over card's
+//! final words and notes (`NotCounted`, `SetForfeited`, `ResultSavedLater`, `ResultRefused`) are placeholders. Every
 //! key not in `PLACEHOLDERS` is approved; a new string is a placeholder (add it to `PLACEHOLDERS`) until the owner
 //! approves it. `approved(k)` reads that status. `CountingGame` is templated: the caller replaces
 //! `{n}`. The entries with data in them are templated the same way ({n} number, {name} player, {stage} stage) and
@@ -15,22 +16,23 @@ pub enum S {
     Counterpick, Game, BanPick, Won, Banned, PickingNow, Ban, WonHere, Pick, LockedIn, Choosing, LockIn, LockInQ,
     Confirm, Back, CountingGame, SetUnderReview, NextLoserPicks, IfNeeded, SetOver, Wins, Continue, Connection,
     SetPaused, Disconnected, Reconnecting, HoldZToLeave, LeavingForfeits, WaitingForResult, DiscArt, ContinueOnSite,
-    ForfeitSet, AForfeitBBack, BestOf, StrikeOrder, GameShort,
+    ForfeitSet, AForfeitBBack, BestOf, StrikeOrder, GameShort, NotCounted, SetForfeited, ResultSavedLater,
+    ResultRefused,
 }
 
 impl S {
-    pub const ALL: [S; 47] = [
+    pub const ALL: [S; 51] = [
         S::YourStrike, S::Left, S::StrikingNow, S::Strikes, S::You, S::Opponent, S::Strike, S::Undo, S::IsStriking,
         S::WaitingFor, S::YourPick, S::Counterpick, S::Game, S::BanPick, S::Won, S::Banned, S::PickingNow, S::Ban,
         S::WonHere, S::Pick, S::LockedIn, S::Choosing, S::LockIn, S::LockInQ, S::Confirm, S::Back, S::CountingGame,
         S::SetUnderReview, S::NextLoserPicks, S::IfNeeded, S::SetOver, S::Wins, S::Continue, S::Connection,
         S::SetPaused, S::Disconnected, S::Reconnecting, S::HoldZToLeave, S::LeavingForfeits, S::WaitingForResult,
         S::DiscArt, S::ContinueOnSite, S::ForfeitSet, S::AForfeitBBack, S::BestOf, S::StrikeOrder,
-        S::GameShort,
+        S::GameShort, S::NotCounted, S::SetForfeited, S::ResultSavedLater, S::ResultRefused,
     ];
 }
 
-const TABLE: [(S, &str); 47] = [
+const TABLE: [(S, &str); 51] = [
     (S::YourStrike, "YOUR STRIKE"),
     (S::Left, "{n} left"),
     (S::StrikingNow, "striking now"),
@@ -80,10 +82,16 @@ const TABLE: [(S, &str); 47] = [
     (S::StrikeOrder, "1 · 2 · 1"),
     // the history rows' short game tag; new wording the owner has not seen
     (S::GameShort, "G{n}"),
+    // the set-over card's final word and the set's problem: today's set-over panel's wording (the site's `void`,
+    // faults G04, U01, U02), not yet approved for the card
+    (S::NotCounted, "Not counted"),
+    (S::SetForfeited, "Set forfeited"),
+    (S::ResultSavedLater, "Result saved, sending later"),
+    (S::ResultRefused, "Result refused"),
 ];
 
 /// Entries the owner has not yet approved.
-pub const PLACEHOLDERS: &[S] = &[S::GameShort];
+pub const PLACEHOLDERS: &[S] = &[S::GameShort, S::NotCounted, S::SetForfeited, S::ResultSavedLater, S::ResultRefused];
 
 pub fn approved(k: S) -> bool {
     !PLACEHOLDERS.contains(&k)
@@ -143,7 +151,7 @@ mod tests {
 
     #[test]
     fn placeholders_are_exactly_the_non_approved_keys() {
-        let want = [S::GameShort];
+        let want = [S::GameShort, S::NotCounted, S::SetForfeited, S::ResultSavedLater, S::ResultRefused];
         assert_eq!(PLACEHOLDERS, &want[..]);
         for k in S::ALL {
             assert_eq!(approved(k), !PLACEHOLDERS.contains(&k), "{:?}", k);

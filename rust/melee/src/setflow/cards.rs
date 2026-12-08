@@ -15,7 +15,7 @@ use super::motion::{self, Motion};
 use melee_gx::ui::{self as gu, Atlas};
 use melee_modes::tu::setflow_strings::{fill, s, S};
 use melee_modes::tu::setflow_view::{fit_name, Card, CardKind, Strip};
-use melee_modes::tu::slippi_css::Text;
+use melee_modes::tu::slippi_css::{OverNote, OverWord, Text};
 use melee_modes::tu::slippi_proc::{fighter_name, stage_name};
 use melee_modhost::ui::cmd::{Batch, Pen, ALIGN_CENTER, ALIGN_LEFT, ALIGN_RIGHT, TEXT_BROADCAST, TEXT_TAG};
 
@@ -33,6 +33,43 @@ pub struct CardData {
     pub tick: u16,
     /// Logic ticks the card has shown (the dots, the spinner).
     pub frame: u32,
+    /// The site's word and the set's problem on the set-over card (`Ladder.word` / `Ladder.note`).
+    pub word: OverWord,
+    pub note: OverNote,
+}
+
+/// What the set-over card says in the score's place and on its line (pure, tested).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OverLine {
+    /// The site counted the set: its score, and `{name} WINS` for the winner (`true`: me).
+    Wins(bool),
+    /// Counted with no winner given: the counted score alone.
+    Counted,
+    /// A final word that is not a count (under review, not counted): the word, no score, no spinner.
+    Final(S),
+    /// The site has not given a final word: the spinner and WAITING FOR RESULT.
+    Wait,
+}
+
+/// The set-over card's line: only `Pending` waits; a final word never shows the spinner.
+pub fn over_line(won: Option<bool>, word: OverWord) -> OverLine {
+    match (word, won) {
+        (OverWord::Counted, Some(w)) => OverLine::Wins(w),
+        (OverWord::Counted, None) => OverLine::Counted,
+        (OverWord::Review, _) => OverLine::Final(S::SetUnderReview),
+        (OverWord::NotCounted, _) => OverLine::Final(S::NotCounted),
+        (OverWord::Pending, _) => OverLine::Wait,
+    }
+}
+
+/// The set's problem under the line (today's panel's third line), if any.
+pub fn note_line(note: OverNote) -> Option<S> {
+    match note {
+        OverNote::None => None,
+        OverNote::Forfeited => Some(S::SetForfeited),
+        OverNote::SavedLater => Some(S::ResultSavedLater),
+        OverNote::Refused => Some(S::ResultRefused),
+    }
 }
 
 /// The port `CharacterKind` of an external fighter id: `fighter_art` is keyed by it (agy #3).
@@ -377,18 +414,19 @@ pub fn draw(b: &mut Batch, p: &mut Pen, a: &mut Atlas, cache: &mut super::ArtCac
             tags(b, p, a, d, [false, false]);
         }
         Card::Over { won, score, .. } => {
-            // the loser's side dims only on the site's count
-            let lost = match won {
-                Some(true) => [false, true],
-                Some(false) => [true, false],
-                None => [false, false],
+            let line = over_line(won, d.word);
+            // the loser's side dims only on the site's count with its winner
+            let lost = match line {
+                OverLine::Wins(true) => [false, true],
+                OverLine::Wins(false) => [true, false],
+                _ => [false, false],
             };
             portrait(b, p, a, cache, 0, d.chars[0], &me, lost[0]);
             portrait(b, p, a, cache, 1, d.chars[1], &opp, lost[1]);
             mid(b, p, a, d, s(S::SetOver));
-            match won {
-                Some(w) => {
-                    let [m, t] = score;
+            let [m, t] = score;
+            match line {
+                OverLine::Wins(w) => {
                     digit(b, p, a, 0, m, if w { Digit::Lead } else { Digit::Hollow }, 1.0);
                     digit(b, p, a, 1, t, if w { Digit::Hollow } else { Digit::Lead }, 1.0);
                     let name = if w { &me } else { &opp };
@@ -400,11 +438,25 @@ pub fn draw(b: &mut Batch, p: &mut Pen, a: &mut Atlas, cache: &mut super::ArtCac
                     }
                     centred_plate(b, p, a, LINE_Y, 21.3, 17.3, bg, fg, &word);
                 }
-                None => {
-                    // not counted: no digits, no winner (never a projected result)
+                OverLine::Counted => {
+                    // the site's score with no winner named
+                    digit(b, p, a, 0, m, Digit::Solid, 1.0);
+                    digit(b, p, a, 1, t, Digit::Solid, 1.0);
+                }
+                OverLine::Final(k) => {
+                    // a final word that is no count: the word alone (no score, no spinner)
+                    let bg = if k == S::SetUnderReview { LIVE } else { STEEL };
+                    centred_plate(b, p, a, LINE_Y, 21.3, 17.3, bg, if bg == LIVE { 0xFFFFFFFF } else { TEXT }, &s(k).to_uppercase());
+                }
+                OverLine::Wait => {
+                    // not answered: no digits, no winner (never a projected result)
                     spinner(b, p, a, 320.0, 205.0, d.frame);
                     centred_plate(b, p, a, LINE_Y, 21.3, 17.3, STEEL, TEXT, &s(S::WaitingForResult).to_uppercase());
                 }
+            }
+            if let Some(k) = note_line(d.note) {
+                let y = if line == OverLine::Counted { LINE_Y } else { LINE_Y + 34.0 };
+                centred_plate(b, p, a, y, 12.0, 10.0, 0x191D23FF, TEXT2, &s(k).to_uppercase());
             }
             tags(b, p, a, d, lost);
         }
@@ -417,7 +469,7 @@ mod tests {
     use super::*;
     use melee_modes::tu::setflow_strings::{fill, s, S};
     use melee_modes::tu::setflow_view::{Card, CardKind};
-    use melee_modes::tu::slippi_css::{ranked_inputs, Ladder, CONN_IDLE, LADDER, LP_OVER, LREQ_DONE};
+    use melee_modes::tu::slippi_css::{ranked_inputs, Ladder, OverNote, OverWord, CONN_IDLE, LADDER, LP_OVER, LREQ_DONE};
 
     /// agy #3: the portraits are keyed by port CharacterKind; an external id (Falco 20) goes through ExtToPortCKind.
     #[test]
@@ -461,5 +513,48 @@ mod tests {
         for bad in [concat!(".req", " ="), concat!("LREQ", "_DONE;"), concat!("trigger", " &")] {
             assert!(!src.contains(bad), "the card writes no request: {bad}");
         }
+    }
+
+    /// Fix round 1: each site word gives its line; only Pending waits (a final word never shows the spinner); the
+    /// set's problem has its own line.
+    #[test]
+    fn over_words_draw_their_line() {
+        assert_eq!(over_line(None, OverWord::Pending), OverLine::Wait);
+        assert_eq!(over_line(Some(true), OverWord::Counted), OverLine::Wins(true));
+        assert_eq!(over_line(Some(false), OverWord::Counted), OverLine::Wins(false));
+        assert_eq!(over_line(None, OverWord::Counted), OverLine::Counted, "counted, no winner: the score, no spinner");
+        assert_eq!(over_line(None, OverWord::Review), OverLine::Final(S::SetUnderReview));
+        assert_eq!(over_line(None, OverWord::NotCounted), OverLine::Final(S::NotCounted));
+        for w in [OverWord::Counted, OverWord::Review, OverWord::NotCounted] {
+            for won in [None, Some(true), Some(false)] {
+                assert_ne!(over_line(won, w), OverLine::Wait, "{w:?} is final");
+            }
+        }
+        assert_eq!(s(S::NotCounted), "Not counted");
+        assert_eq!(note_line(OverNote::None), None);
+        assert_eq!(note_line(OverNote::Forfeited).map(s), Some("Set forfeited"));
+        assert_eq!(note_line(OverNote::SavedLater).map(s), Some("Result saved, sending later"));
+        assert_eq!(note_line(OverNote::Refused).map(s), Some("Result refused"));
+    }
+
+    #[test]
+    fn game_rows_split() {
+        let intro = |game_no, games| Card::Intro { kind: CardKind::Score, game_no, score: [1, 0], games };
+        // game 2 of a BO3 after game 1 on Battlefield: the counterpick, then if needed
+        let (r, n) = game_rows(&intro(2, [Some(0x1F), None, None, None, None]), 3);
+        assert_eq!((n, &r[..n]), (3, &[GameRow::Stage(0x1F), GameRow::Counterpick, GameRow::IfNeeded][..]));
+        // game 1 before its stage is struck to: on now, then if needed
+        let (r, n) = game_rows(&intro(1, [None; 5]), 3);
+        assert_eq!(&r[..n], &[GameRow::Now, GameRow::IfNeeded, GameRow::IfNeeded]);
+        // the stage once chosen
+        let (r, _) = game_rows(&intro(2, [Some(0x1F), Some(0x08), None, None, None]), 3);
+        assert_eq!(r[1], GameRow::Stage(0x08));
+        // best-of not known (a ladder set): 3
+        assert_eq!(game_rows(&intro(1, [None; 5]), 0).1, 3);
+        assert_eq!(game_rows(&intro(2, [None; 5]), 5).1, 5);
+        // the over card: the games played only
+        let over = Card::Over { won: None, score: [2, 1], games: [Some(0x1C), Some(0x1F), Some(0x08), None, None] };
+        let (r, n) = game_rows(&over, 3);
+        assert_eq!(&r[..n], &[GameRow::Stage(0x1C), GameRow::Stage(0x1F), GameRow::Stage(0x08)]);
     }
 }

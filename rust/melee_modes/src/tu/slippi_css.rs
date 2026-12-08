@@ -270,6 +270,36 @@ pub struct Ladder {
     pub verdict: bool,
     /// [`LP_OVER`] with `verdict`: the site's winner (`Verdict.won`; a forfeit's need not follow the score).
     pub won: Option<bool>,
+    /// [`LP_OVER`]: the site's word, typed (what `line2` says; the set-over card reads this, never the text).
+    pub word: OverWord,
+    /// [`LP_OVER`]: the set's problem, typed (what `line3` says).
+    pub note: OverNote,
+}
+
+/// The site's word on a finished set (`ladder_client::verdict_word`'s states, typed).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OverWord {
+    /// Not answered yet, or the site still holds the set: the only word that is not final.
+    #[default]
+    Pending,
+    Counted,
+    /// `disputed`: under review.
+    Review,
+    /// `void`.
+    NotCounted,
+}
+
+/// The set-over screen's note (`ladder_client` faults G04, U01, U02), typed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OverNote {
+    #[default]
+    None,
+    /// G04.
+    Forfeited,
+    /// U01.
+    SavedLater,
+    /// U02.
+    Refused,
 }
 /// No ladder panel state (idle: Start queues).
 pub const LP_IDLE: u8 = 0;

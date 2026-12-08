@@ -11,7 +11,7 @@
 //! The strike board (Task 9, [`board`]) takes over the online stage select in a guided set's stage steps; the
 //! character select of the guided and ladder flows draws its strip, stamps and "LOCK IN?" over the vanilla select
 //! (Task 10, [`css`]); the other screens (Tasks 11-14) still draw the skeleton's placeholder (the 4:3 band's outline
-//! and the score strip's plates). `MELEE_SETFLOW_DEMO=01..08, 10..14` (not in real-net builds) writes the mockups'
+//! and the score strip's plates). `MELEE_SETFLOW_DEMO=01..08, 10..15` (not in real-net builds) writes the mockups'
 //! states to the cells every tick
 //! and draws over whatever scene shows; `MELEE_SETFLOW_SHOT=<png>` rasters the UI frame once the demo settled
 //! (`MELEE_SETFLOW_SHOT_SIZE=1280x720|1920x1080`, `MELEE_SETFLOW_SHOT_ASPECT=wide|4:3`).
@@ -331,6 +331,12 @@ impl SetFlowLayer {
         let mut strip = melee_modes::tu::setflow_view::strip(lad, &sh, &me);
         strip.opp = melee_modes::tu::setflow_view::opp_name(lad, o);
         let frame = self.card.map_or(0, |d| d.frame.saturating_add(1));
+        if let Card::Over { won: None, .. } = card {
+            let was = matches!(self.card, Some(d) if matches!(d.card, Card::Over { .. }) && d.word == lad.word);
+            if lad.word == melee_modes::tu::slippi_css::OverWord::Counted && !was {
+                eprintln!("setflow: set over: the site counted the set ({}-{}) but gave no winner: the score without one", lad.wins[0], lad.wins[1]);
+            }
+        }
         self.card = Some(cards::CardData {
             card,
             strip,
@@ -338,6 +344,8 @@ impl SetFlowLayer {
             board: screens(self.flow).board,
             tick: self.score_tick,
             frame,
+            word: lad.word,
+            note: lad.note,
         });
     }
 
@@ -693,8 +701,9 @@ mod tests {
         // every fixture is a set flow the layer draws (07 after its set's first ticks)
         assert_eq!(demo::parse("11"), Some(11));
         assert_eq!(demo::parse("14"), Some(14));
-        assert_eq!(demo::parse("15"), None);
-        for n in (1..=8).chain(10..=14) {
+        assert_eq!(demo::parse("15"), Some(15));
+        assert_eq!(demo::parse("16"), None);
+        for n in (1..=8).chain(10..=15) {
             let mut sf = SetFlowLayer::with_demo(None);
             for f in 0..5 {
                 let (lad, p, on, _) = demo::state(n, f);

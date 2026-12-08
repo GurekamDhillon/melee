@@ -493,8 +493,11 @@ impl RetailPlay {
                 l.line1 = lines[0].as_str().into();
                 l.line2 = lines[1].as_str().into();
                 l.line3 = lines[2].as_str().into();
+                // the same word and note, typed, for the set-over card (it never reads the lines' text)
+                l.word = verdict.map_or(sc::OverWord::Pending, |x| x.kind);
+                l.note = over_note(o.note.or_else(lc::upload_note));
                 // the set-over card names a winner only on the site's count, with the site's score
-                let counted = verdict.filter(|x| x.word == "Counted");
+                let counted = verdict.filter(|x| x.kind == sc::OverWord::Counted);
                 l.verdict = counted.is_some();
                 l.won = counted.and_then(|c| c.won);
                 if let Some(c) = counted {
@@ -1152,6 +1155,16 @@ pub fn best_known(c: &[Option<[i64; 2]>]) -> [i64; 2] {
     c.iter().flatten().copied().max_by_key(|w| w[0] + w[1]).unwrap_or([0, 0])
 }
 
+/// The set-over screen's note, typed (pure, tested): the faults `over_lines` writes into its third line.
+pub fn over_note(note: Option<lc::Fault>) -> sc::OverNote {
+    match note {
+        Some(f) if f == lc::G04 => sc::OverNote::Forfeited,
+        Some(f) if f == lc::U01 => sc::OverNote::SavedLater,
+        Some(f) if f == lc::U02 => sc::OverNote::Refused,
+        _ => sc::OverNote::None,
+    }
+}
+
 pub fn over_lines(tally: [i64; 2], verdict: Option<lc::Verdict>, note: Option<lc::Fault>) -> [String; 3] {
     // the site's score, unless it has fewer games than this side knows were played (a pending bracket set's answer
     // carries 0-0: Dec 8 audit, "Lost 0-0 / Pending" on both sides); a forfeit's is the site's as it is
@@ -1393,16 +1406,22 @@ mod tests {
 
     #[test]
     fn set_over_lines() {
-        let v = lc::Verdict { set_id: 3, word: "Counted", wins: [2, 1], won: Some(true), forfeit: false };
+        let v = lc::Verdict { set_id: 3, word: "Counted", wins: [2, 1], won: Some(true), forfeit: false, kind: melee_modes::tu::slippi_css::OverWord::Counted };
         assert_eq!(over_lines([1, 1], Some(v), None), ["Won 2-1".to_string(), "Counted".into(), String::new()]);
         assert_eq!(over_lines([0, 1], None, Some(lc::G04)), ["Lost 0-1".to_string(), "Pending".into(), "Set forfeited".into()]);
-        let f = lc::Verdict { set_id: 3, word: "Counted", wins: [0, 0], won: Some(false), forfeit: true };
+        let f = lc::Verdict { set_id: 3, word: "Counted", wins: [0, 0], won: Some(false), forfeit: true, kind: melee_modes::tu::slippi_css::OverWord::Counted };
         assert_eq!(over_lines([0, 0], Some(f), Some(lc::G05))[0], "Lost 0-0");
         // Dec 8 audit: a bracket set's pending answer carried 0-0 after a 2-0; both sides said "Lost 0-0"
-        let p = lc::Verdict { set_id: 4, word: "Pending", wins: [0, 0], won: None, forfeit: false };
+        let p = lc::Verdict { set_id: 4, word: "Pending", wins: [0, 0], won: None, forfeit: false, kind: melee_modes::tu::slippi_css::OverWord::Pending };
         assert_eq!(over_lines([2, 0], Some(p), None)[..2], ["Won 2-0".to_string(), "Pending".into()]);
         assert_eq!(over_lines([0, 2], Some(p), None)[0], "Lost 0-2");
         assert_eq!(best_known(&[None, Some([0, 0]), Some([2, 0])]), [2, 0], "the procedure's score");
+        // the typed note the set-over card reads, from the same faults
+        assert_eq!(over_note(Some(lc::G04)), sc::OverNote::Forfeited);
+        assert_eq!(over_note(Some(lc::U01)), sc::OverNote::SavedLater);
+        assert_eq!(over_note(Some(lc::U02)), sc::OverNote::Refused);
+        assert_eq!(over_note(Some(lc::G05)), sc::OverNote::None);
+        assert_eq!(over_note(None), sc::OverNote::None);
         assert_eq!(best_known(&[Some([1, 1]), Some([1, 0]), None]), [1, 1], "the projection with the last game");
         assert_eq!(best_known(&[None, None, None]), [0, 0]);
     }

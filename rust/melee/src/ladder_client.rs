@@ -173,6 +173,19 @@ pub struct Verdict {
     pub won: Option<bool>,
     /// Ended by a forfeit (`forfeit: ...`).
     pub forfeit: bool,
+    /// `word`, typed (from the same state).
+    pub kind: melee_modes::tu::slippi_css::OverWord,
+}
+
+/// A set state's word, typed (pure, tested): the same states as [`verdict_word`].
+pub fn verdict_kind(state: &str) -> melee_modes::tu::slippi_css::OverWord {
+    use melee_modes::tu::slippi_css::OverWord;
+    match state {
+        "done" => OverWord::Counted,
+        "disputed" => OverWord::Review,
+        "void" => OverWord::NotCounted,
+        _ => OverWord::Pending,
+    }
 }
 
 /// A set state's word (pure, tested).
@@ -201,7 +214,7 @@ pub fn parse_verdict(set_id: i64, j: &Json, me: i64) -> Option<Verdict> {
     let wins = if a == Some(me) { w } else { [w[1], w[0]] };
     let won = j.get("winner").and_then(Json::num).map(|n| n as i64 == me);
     let forfeit = j.get("reason").and_then(Json::str).is_some_and(|r| r.starts_with("forfeit"));
-    Some(Verdict { set_id, word: verdict_word(state), wins, won, forfeit })
+    Some(Verdict { set_id, word: verdict_word(state), wins, won, forfeit, kind: verdict_kind(state) })
 }
 
 /// How the last ladder game ended for the between-games wait (play_net.rs, at the game's end): 0 played out,
@@ -732,7 +745,7 @@ fn test_view(spec: &str, now: i64) -> Option<View> {
             // `verdict=<state>:<me>-<opp>:<won 1|0>[:forfeit]`: the site's word on the set when it is asked
             "verdict" => {
                 let (a, b) = p.get(1)?.split_once('-')?;
-                let v2 = Verdict { set_id: 1, word: verdict_word(p[0]), wins: [a.parse().ok()?, b.parse().ok()?], won: p.get(2).map(|w| *w == "1"), forfeit: p.get(3) == Some(&"forfeit") };
+                let v2 = Verdict { set_id: 1, word: verdict_word(p[0]), wins: [a.parse().ok()?, b.parse().ok()?], won: p.get(2).map(|w| *w == "1"), forfeit: p.get(3) == Some(&"forfeit"), kind: verdict_kind(p[0]) };
                 TEST_VERDICT.with(|t| *t = Some(v2));
             }
             "connect" => want_connect = val == "1",
@@ -2489,13 +2502,17 @@ mod tests {
     #[test]
     fn set_verdicts() {
         let j = Json::parse(r#"{"id":7,"a":{"account_id":11},"b":{"account_id":22},"state":"done","wins":[2,1],"winner":11,"reason":"played"}"#).unwrap();
-        assert_eq!(parse_verdict(7, &j, 11), Some(Verdict { set_id: 7, word: "Counted", wins: [2, 1], won: Some(true), forfeit: false }));
-        assert_eq!(parse_verdict(7, &j, 22), Some(Verdict { set_id: 7, word: "Counted", wins: [1, 2], won: Some(false), forfeit: false }));
+        assert_eq!(parse_verdict(7, &j, 11), Some(Verdict { set_id: 7, word: "Counted", wins: [2, 1], won: Some(true), forfeit: false, kind: melee_modes::tu::slippi_css::OverWord::Counted }));
+        assert_eq!(parse_verdict(7, &j, 22), Some(Verdict { set_id: 7, word: "Counted", wins: [1, 2], won: Some(false), forfeit: false, kind: melee_modes::tu::slippi_css::OverWord::Counted }));
         let f = Json::parse(r#"{"a":{"account_id":11},"b":{"account_id":22},"state":"done","wins":[0,1],"winner":22,"reason":"forfeit: left the set"}"#).unwrap();
         assert!(parse_verdict(7, &f, 11).unwrap().forfeit);
         let p = Json::parse(r#"{"a":{"account_id":11},"b":{"account_id":22},"state":"active","wins":[1,1],"winner":null}"#).unwrap();
         assert_eq!(parse_verdict(7, &p, 22).map(|v| (v.word, v.won)), Some(("Pending", None)));
         assert_eq!((verdict_word("disputed"), verdict_word("void")), ("Under review", "Not counted"));
+        {
+            use melee_modes::tu::slippi_css::OverWord;
+            assert_eq!([verdict_kind("done"), verdict_kind("disputed"), verdict_kind("void"), verdict_kind("active")], [OverWord::Counted, OverWord::Review, OverWord::NotCounted, OverWord::Pending]);
+        }
         // the site's between-games wait on the matched answer
         let m = Json::parse(r#"{"state":"matched","set_id":7,"opponent":"Zest","opponent_code":"ZEST#2","wins":[1,0],"rejoin":{"until":1120,"side":"opponent"}}"#).unwrap();
         let Some(Queue::Matched(m)) = parse_queue(&m) else { panic!() };

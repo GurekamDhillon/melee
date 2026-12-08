@@ -1002,7 +1002,7 @@ const REC_CHUNK: usize = 1024;
 
 /// The `--record` replay being made. A run records one file for its whole connection (every menu and match of an
 /// `--np-css` session), so the log is not kept: the header and the newest ticks stay in memory, older ticks go in
-/// chunks to a writer thread that streams them to `<path>.part`, and `finish` patches the record count in and renames
+/// chunks to a writer thread that streams them to `<path>.<pid>.part`, and `finish` patches the record count in and renames
 /// the file to `path` (the same bytes `Replay::write` made of the whole log). The tail keeps at least one chunk, so the
 /// spectator server, which reads the new ticks once per tick (`since`), always finds them. An empty path: kept only for
 /// the spectators, nothing is written.
@@ -1054,10 +1054,11 @@ impl Recorder {
         &self.head
     }
 
-    /// The ticks from index `i` on (`i` at most a chunk behind `len`).
-    pub fn since(&self, i: usize) -> &[([PADStatus; 4], u32)] {
-        debug_assert!(i >= self.base, "tick {i} already written out (from {})", self.base);
-        &self.tail[i.saturating_sub(self.base).min(self.tail.len())..]
+    /// The ticks from index `i` on; None when some of them were already handed to the writer (a reader more than a
+    /// chunk behind `len`).
+    pub fn since(&self, i: usize) -> Option<&[([PADStatus; 4], u32)]> {
+        let k = i.checked_sub(self.base)?;
+        Some(&self.tail[k.min(self.tail.len())..])
     }
 
     #[cfg(test)]
@@ -1107,11 +1108,12 @@ impl Recorder {
     }
 }
 
-/// The `Recorder`'s writer thread: the chunks into `<path>.part` (opened at the first), at `End` the count patched in
+/// The `Recorder`'s writer thread: the chunks into `<path>.<pid>.part` (opened at the first; per process, so two runs
+/// recording to one name, `--record auto` in the same second, do not write one file), at `End` the count patched in
 /// and the file renamed to `path`. After an error it drains the rest and reports that error.
 fn rec_writer(path: &str, rx: std::sync::mpsc::Receiver<RecMsg>) -> Result<(), String> {
     use std::io::{Seek, Write};
-    let part = format!("{path}.part");
+    let part = format!("{path}.{}.part", std::process::id());
     let mut f: Option<std::io::BufWriter<std::fs::File>> = None;
     let mut err: Option<String> = None;
     let fail = |e: std::io::Error| format!("{part}: {e}");
@@ -3432,7 +3434,7 @@ mod recorder_tests {
             assert_eq!(rec.len(), n);
             assert_eq!(rec.finish(), Ok(n));
             assert!(std::fs::read(&path).unwrap() == whole.to_bytes(), "{n} ticks: the file differs");
-            assert!(!d.join(format!("sub/r{n}.mrpl.part")).exists());
+            assert!(std::fs::read_dir(d.join("sub")).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".part")));
             assert_eq!(Replay::parse(&std::fs::read(&path).unwrap()).unwrap().ticks.len(), n);
         }
         let _ = std::fs::remove_dir_all(&d);
@@ -3450,10 +3452,11 @@ mod recorder_tests {
             if i % 3 == 0 {
                 rec.push(p, h ^ 2);
             }
-            got.extend_from_slice(rec.since(got.len()));
+            got.extend_from_slice(rec.since(got.len()).unwrap());
             assert_eq!(got.len(), rec.len());
             assert!(rec.resident() <= 2 * 16 + 1);
         }
+        assert!(rec.since(0).is_none(), "the written-out ticks are not offered as unread");
         assert_eq!(got[3].1, tick(2).1);
         assert_eq!(got[1].1, tick(0).1 ^ 2);
         assert_eq!(rec.finish(), Ok(got.len()));

@@ -311,7 +311,12 @@ impl SpecServer {
         if self.stream.is_empty() {
             self.stream = stream_header(rec.head());
         }
-        for (pads, h) in rec.since(self.streamed_ticks) {
+        let new = rec.since(self.streamed_ticks).unwrap_or_else(|| {
+            // cannot happen while update runs every tick (the recorder keeps a chunk); loud rather than a silent gap
+            log(&format!("host: ERROR spectate stream: ticks from {} were already written out; the stream skips them", self.streamed_ticks));
+            &[]
+        });
+        for (pads, h) in new {
             crate::play_net::encode_tick(pads, *h, &mut self.stream);
         }
         self.streamed_ticks = rec.len();

@@ -1647,6 +1647,9 @@ the Slippi exporter (`slp_export`) from the confirmed frames. No second implemen
   `MELEE_SLIPPI_MM_URL`, `MELEE_LAUNCHER_TEST`) unless `MELEE_SLIPPI_SPECTATE_PORT=N` asks (`off`/`0` turns it off in
   any run); off under the YouGame sandbox and with `slippi_spectator=0`. A relaunch drops only `MELEE_PAD_SCRIPT`; every
   agent online path also has a mock URL or a hidden window, which the child keeps.
+- Agent runs and the real Slippi login: never used (browser.rs `slippi_online_pick`), except Slippi Direct to the one
+  code `MELEE_AGENT_SLIPPI_DIRECT` names, in a `real-net` build with no mock URL (`agent_direct.rs`;
+  ladder-client.md 3b'). Queues and other codes are refused and logged.
 
 **Checks.** Unit tests `live_out::tests::online_feed_is_off_in_agent_runs_unless_asked`,
 `netplay_port_moves_off_the_feed`, `log_keeps_two_games_with_absolute_cursors`.

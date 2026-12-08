@@ -196,6 +196,31 @@ Spectator ID is ingested as before, and our game serves Slippi Dolphin's spectat
 - Signed in and idle, the thread polls every 20 s so a bracket set that becomes ready shows without a Queue press.
 - Check-in stays on the website.
 
+## 3b'. An agent pilots one side of a real bracket set (owner, Dec 7)
+
+An agent run (`MELEE_PAD_SCRIPT`, `MELEE_WINDOW_HIDDEN=1`) never uses the real Slippi login
+(`YOUGAME_SLIPPI_USER_JSON`). The one exception, for a bracket test on the staging site in which the agent pilots the
+owner's alt account against the owner:
+
+    MELEE_AGENT_SLIPPI_DIRECT=<OWNER#123>      # the one opponent code (the owner's main account)
+    YOUGAME_SLIPPI_USER_JSON=<alt's user.json>  # the alt's Slippi login
+    MELEE_LADDER_ISSUER / MELEE_LADDER_ACCOUNT  # the staging site and the alt's ladder-account.json
+    (no MELEE_SLIPPI_MM_URL)
+
+It is in force only in a `real-net` build, with a valid connect code and no `MELEE_SLIPPI_MM_URL`
+(`agent_direct.rs`). Then the grant is used for Slippi Direct to that code and nothing else: Unranked, Ranked, Teams,
+Party and a Direct to any other code are refused (logged `online menu: agent real Slippi: ... refused`, back to the
+menu). The startup log says `melee: agent real Slippi: Direct to <CODE> only` (or why the variable is ignored); each
+allowed connect logs `browser: agent real Slippi: connecting Direct to <CODE>`. The check is at the online menu's pick
+(browser.rs `slippi_online_pick`), which the set's auto-connect reaches (ladder_ranked.rs `set_direct_code` +
+`repick(MODE_DIRECT)`), and again at every search of the online select (slippi_css_host `run_one`: Start again, a
+relaunched process's inherited search). The variable set at all marks the run as an agent run, so the match and menu
+processes the game relaunches (which drop the pad script) stay held to it. The `slippi-netplay` CLI is untouched.
+
+The other side's web moves (character, strikes, bans) for an agent-driven side:
+`tools/rust-port/slippi/bracket_web_moves.py --site https://bracket.gsd.sh 0 <set> <alt ladder-account.json> <fighter>
+- 0` (`-`: the owner moves his own side; the bearer is the file's `access_token`, never printed).
+
 ## 3c. Bracket procedure (port/strikes, Dec 7; scratch/bracket-strikes-plan.md G1-G10)
 
 A bracket set's stage striking, bans, picks and fighter declarations, as the site runs them (site repo

@@ -552,8 +552,29 @@ impl RetailPlay {
         // Slippi's real matchmaking only with a login the YouGame app granted (YOUGAME_SLIPPI_USER_JSON: the path of
         // the player's Slippi sign-in file, Hero's `account::app_sign_in`), never in an agent or scripted run (hidden
         // window, pad script, or a local mock named). Its fields are read by `establish` and never printed.
-        let agent = std::env::var_os("MELEE_PAD_SCRIPT").is_some() || env("MELEE_WINDOW_HIDDEN").is_some_and(|v| v == "1") || env("MELEE_SLIPPI_MM_URL").is_some();
-        if let Some(grant) = env("YOUGAME_SLIPPI_USER_JSON").filter(|_| !agent) {
+        // (MELEE_AGENT_SLIPPI_DIRECT itself marks an agent run: the match and menu processes it relaunches drop the pad
+        // script but inherit the variable, so they stay held to it)
+        let agent = crate::agent_direct::agent_run() || env("MELEE_SLIPPI_MM_URL").is_some();
+        // the one exception (agent_direct.rs): MELEE_AGENT_SLIPPI_DIRECT=<code> in a real-net build, no mock named: an
+        // agent run may use the grant for Slippi Direct to that code only (a ladder / bracket set's connect comes here
+        // too, its code from `take_direct_code`); any other mode or code is refused, back to the menu
+        let agent_direct = if agent && env("YOUGAME_SLIPPI_USER_JSON").is_some() {
+            let o = crate::agent_direct::current();
+            if !matches!(o, crate::agent_direct::Optin::Active(_)) {
+                false
+            } else {
+                match crate::agent_direct::allow(&o, mode, env("MELEE_SLIPPI_DIRECT_CODE").as_deref()) {
+                    Ok(c) => {
+                        log(&format!("agent real Slippi: connecting Direct to {c} (MELEE_AGENT_SLIPPI_DIRECT)"));
+                        true
+                    }
+                    Err(e) => return self.ui_status(1, &format!("online menu: {e}")),
+                }
+            }
+        } else {
+            false
+        };
+        if let Some(grant) = env("YOUGAME_SLIPPI_USER_JSON").filter(|_| !agent || agent_direct) {
             // the netplay port: never the Slippi spectator feed's 51441 (live_out::NETPLAY_PORT_DEFAULT;
             // slippi_css_host::start moves a named one off the feed's)
             let port = env("YOUGAME_SLIPPI_UDP_PORT").unwrap_or_else(|| crate::live_out::NETPLAY_PORT_DEFAULT.to_string());

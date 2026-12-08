@@ -99,6 +99,7 @@ mod netplay;
 mod slippi_css_host;
 mod slippi_link;
 mod slippi_np;
+mod agent_direct;
 mod inputlat;
 #[cfg(feature = "real-net")]
 mod mu_np;
@@ -609,6 +610,8 @@ fn main_inner() -> ExitCode {
     melee_modes::tu::slippi_css::init_host_cells();
     // the Slippi select's search, for this process only (its children get it only when they are the Slippi select's)
     crate::slippi_css_host::capture_inherited();
+    // MELEE_AGENT_SLIPPI_DIRECT: the one line saying an agent run may reach one opponent over real Slippi Direct
+    crate::agent_direct::log_startup();
     // Packaging: `melee --write-snapmask [<target>]` writes MELEE_SNAP_CHECK's host-only span list beside the exe (or
     // beside <target>, a stripped copy of it) from its PDB / symbol table (snapmask.rs), so a packaged or stripped exe
     // carries the mask without the PDB or `.symtab`. Nothing else runs.

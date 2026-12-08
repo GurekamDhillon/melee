@@ -333,6 +333,17 @@ fn run_one(args: &[String], sess: u64) -> Result<(), String> {
         }
         return Ok(());
     }
+    // an agent run's search with the real Slippi login: only MELEE_AGENT_SLIPPI_DIRECT's Direct to its one code
+    // (agent_direct.rs; the online menu checked the pick, this checks every search: Start again, an inherited one)
+    if args.iter().any(|a| a == "--slippi-mm-real") && crate::agent_direct::agent_run() {
+        let mm_mode = match arg(args, "--slippi-mm-mode").as_deref() {
+            None | Some("direct") => melee_modes::tu::slippi_online::MODE_DIRECT,
+            Some("unranked") => melee_modes::tu::slippi_online::MODE_UNRANKED,
+            Some(_) => melee_modes::tu::slippi_online::MODE_RANKED,
+        };
+        crate::agent_direct::allow(&crate::agent_direct::current(), mm_mode, arg(args, "--slippi-search").as_deref())?;
+        eprintln!("online css: session: agent real Slippi: Direct search allowed (MELEE_AGENT_SLIPPI_DIRECT)");
+    }
     // `--slippi-x` -> `--x`, as `NetDriver::connect_slippi` maps them
     let mut sub: Vec<String> = Vec::new();
     let mut i = 0;

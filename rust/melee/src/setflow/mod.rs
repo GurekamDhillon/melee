@@ -8,17 +8,21 @@
 //! (`log_observe`). Outside the online select's CSS / SSS it does nothing and draws nothing. It never writes the game:
 //! the select's own code reads the cells; this only draws over it.
 //!
-//! The strike board (Task 9, [`board`]) takes over the online stage select in a guided set's stage steps; the other
-//! screens (Tasks 10-14) still draw the skeleton's placeholder (the 4:3 band's outline and the score strip's plates). `MELEE_SETFLOW_DEMO=01..08` (not in real-net builds) writes the mockups' states to the cells every tick
+//! The strike board (Task 9, [`board`]) takes over the online stage select in a guided set's stage steps; the
+//! character select of the guided and ladder flows draws its strip, stamps and "LOCK IN?" over the vanilla select
+//! (Task 10, [`css`]); the other screens (Tasks 11-14) still draw the skeleton's placeholder (the 4:3 band's outline
+//! and the score strip's plates). `MELEE_SETFLOW_DEMO=01..08, 10, 11` (not in real-net builds) writes the mockups'
+//! states to the cells every tick
 //! and draws over whatever scene shows; `MELEE_SETFLOW_SHOT=<png>` rasters the UI frame once the demo settled
 //! (`MELEE_SETFLOW_SHOT_SIZE=1280x720|1920x1080`, `MELEE_SETFLOW_SHOT_ASPECT=wide|4:3`).
 pub mod board;
+pub mod css;
 pub mod demo;
 pub mod look;
 pub mod motion;
 
 use melee_gx::ui::{Atlas, AtlasRect, UiFrame};
-use melee_modes::tu::setflow::{flow_of, Flow};
+use melee_modes::tu::setflow::{flow_of, screens, Flow};
 use melee_modes::tu::setflow_opt::{opt_tick, project, OPT};
 use melee_modes::tu::setflow_view::{log_observe, SetLog, INTRO_FRAMES};
 use melee_modes::tu::slippi_css::{Ladder, Online, ONLINE_STAGES};
@@ -82,6 +86,14 @@ pub struct SetFlowLayer {
     ask: Option<u16>,
     /// The strike board this tick (a guided set's stage step on the stage select), and what it draws.
     board: Option<board::BoardData>,
+    /// The character select's pieces this tick (a guided or ladder set on the online CSS).
+    css: Option<css::CssData>,
+    /// The select's "LOCK IN?" is up on my door (`slippi_css::CSS_CONFIRM`, or the demo's).
+    css_ask: bool,
+    /// Frames since each stamp (`[me, opponent]`) turned LOCKED IN (`u16::MAX`: not locked).
+    stamp_t: [u16; 2],
+    /// Ticks the select's pieces have shown (the first sight of a stamp drops nothing).
+    css_frames: u32,
     /// Frames since each tile (`ONLINE_STAGES` slot) was struck or banned (`u16::MAX`: open), for the slash's slam.
     slash: [u16; 6],
     /// Ticks the board has shown (the first sight of struck tiles slams nothing).
@@ -141,6 +153,10 @@ impl SetFlowLayer {
             hover: 0,
             ask: None,
             board: None,
+            css: None,
+            css_ask: false,
+            stamp_t: [u16::MAX; 2],
+            css_frames: 0,
             slash: [u16::MAX; 6],
             board_frames: 0,
             intro_frames: 0,
@@ -164,6 +180,7 @@ impl SetFlowLayer {
             self.demo_frame = self.demo_frame.saturating_add(1);
             self.hover = l.hover;
             self.ask = l.ask;
+            self.css_ask = l.css_ask;
             if l.intro {
                 self.intro_frames = INTRO_FRAMES;
             }
@@ -181,10 +198,14 @@ impl SetFlowLayer {
         if self.demo.is_none() {
             self.hover = melee_modes::tu::slippi_proc::BOARD_HOVER.load(core::sync::atomic::Ordering::Relaxed) as usize;
             self.ask = melee_modes::tu::slippi_proc::BOARD_CONFIRM.with(|c| c.ask);
+            self.css_ask = melee_modes::tu::slippi_css::CSS_CONFIRM.with(|c| c.confirm.ask.is_some());
         }
         // the demo draws over whatever scene shows (it does not drive the game to the online select): its board as on
-        // the stage select
-        let (scene, online) = if self.demo.is_some() { (melee_types::GS_SSS as u8, true) } else { (scene, online) };
+        // the stage select, its character select as on the CSS
+        let (scene, online) = match self.demo {
+            Some(n) => (demo::scene(n), true),
+            None => (scene, online),
+        };
         self.step(scene, online, &o, &lad, &p);
     }
 
@@ -193,12 +214,14 @@ impl SetFlowLayer {
         if !in_select(scene, online) {
             self.on = false;
             self.board = None;
+            self.css = None;
             return;
         }
         self.flow = flow_of(o, lad, p, self.flow);
         self.on = self.flow != Flow::Off;
         if !self.on {
             self.board = None;
+            self.css = None;
             return;
         }
         let opt = OPT.with(|x| {
@@ -209,6 +232,7 @@ impl SetFlowLayer {
         self.intro_frames = self.intro_frames.saturating_sub(1);
         // the strike board: a guided set's stage step, on the stage select it takes over
         let stage_step = p.phase == PH_PROCEDURE && matches!(p.step, PS_STRIKE | PS_BAN | PS_PICK);
+        self.css_step(scene, o, lad, p, &opt);
         if self.flow != Flow::Guided || !stage_step || scene as u32 != melee_types::GS_SSS {
             self.board = None;
             self.board_frames = 0;
@@ -235,6 +259,34 @@ impl SetFlowLayer {
         self.board_frames = self.board_frames.saturating_add(1);
     }
 
+    /// The character select's pieces (Task 10): the guided and ladder flows on the online CSS.
+    fn css_step(&mut self, scene: u8, o: &Online, lad: &Ladder, p: &Proc, opt: &melee_modes::tu::setflow_opt::Optimism) {
+        if scene as u32 != melee_types::GS_CSS || !screens(self.flow).stamps {
+            self.css = None;
+            self.css_frames = 0;
+            self.stamp_t = [u16::MAX; 2];
+            return;
+        }
+        let sh = project(p, opt);
+        let view = melee_modes::tu::setflow_view::css(self.flow, o, &sh, self.css_ask);
+        // the stamp's drop: from the tick it turns LOCKED IN; the select's first sight of one drops nothing
+        for k in 0..2 {
+            let locked = matches!(view.stamps[k], melee_modes::tu::setflow_view::Stamp::Locked { .. });
+            let end = motion::frames(motion::Motion::StampDrop);
+            self.stamp_t[k] = match (locked, self.stamp_t[k]) {
+                (false, _) => u16::MAX,
+                (true, u16::MAX) if self.css_frames == 0 => end,
+                (true, u16::MAX) => 0,
+                (true, t) => t.saturating_add(1).min(end),
+            };
+        }
+        let me = melee_modes::tu::slippi_css::user().0;
+        let mut strip = melee_modes::tu::setflow_view::strip(lad, &sh, &me);
+        strip.opp = melee_modes::tu::setflow_view::opp_name(lad, o);
+        self.css = Some(css::CssData { view, strip, drop: self.stamp_t, frame: self.css_frames });
+        self.css_frames = self.css_frames.saturating_add(1);
+    }
+
     /// A set flow is on the online select: the layer draws.
     pub fn active(&self) -> bool {
         self.on
@@ -251,6 +303,11 @@ impl SetFlowLayer {
         p.layer = cmd::LAYER_MENU;
         if let Some(d) = self.board {
             board::draw(b, &mut p, a, &mut self.art, &d);
+            self.last_quads = b.len() - q0;
+            return;
+        }
+        if let Some(d) = self.css {
+            css::draw(b, &mut p, a, &d);
             self.last_quads = b.len() - q0;
             return;
         }
@@ -546,7 +603,8 @@ mod tests {
         assert_eq!(demo::parse("x"), None);
         assert_eq!(demo::parse("10"), Some(10));
         // every fixture is a set flow the layer draws (07 after its set's first ticks)
-        for n in (1..=8).chain([10]) {
+        assert_eq!(demo::parse("11"), Some(11));
+        for n in (1..=8).chain([10, 11]) {
             let mut sf = SetFlowLayer::with_demo(None);
             for f in 0..5 {
                 let (lad, p, on, _) = demo::state(n, f);

@@ -2499,7 +2499,9 @@ pub unsafe extern "C" fn mnCharSel_CursorThink(gobj: *mut HSD_GObj) {
 
             if mnCharSel_804D6CF5 == 1 {
                 let port = (mnCharSel_804D6CF0 as u8) as i32;
-                trigger = (*pad(port as usize)).trigger;
+                // the set flows' "LOCK IN?" (and an untouched game-2+ door): A is the confirm's, never the puck's
+                // (set-flow screens Task 10; `slippi_css::inputs` runs after this, too late to mask it)
+                trigger = super::slippi_css::cursor_trigger((*pad(port as usize)).trigger, super::slippi_css::css_a_masked());
                 buttons = (*pad(port as usize)).button;
                 getStickDelta(port, &mut dx, &mut dy);
                 if buttons & 0x200 != 0 {
@@ -2520,7 +2522,9 @@ pub unsafe extern "C" fn mnCharSel_CursorThink(gobj: *mut HSD_GObj) {
                 }
             } else {
                 let port = (*cursor).x4 as i32;
-                trigger = (*pad(port as usize)).trigger;
+                // the set flows' "LOCK IN?" (and an untouched game-2+ door): A is the confirm's, never the puck's
+                // (set-flow screens Task 10; `slippi_css::inputs` runs after this, too late to mask it)
+                trigger = super::slippi_css::cursor_trigger((*pad(port as usize)).trigger, super::slippi_css::css_a_masked());
                 buttons = (*pad(port as usize)).button;
                 getStickDelta(port, &mut dx, &mut dy);
 

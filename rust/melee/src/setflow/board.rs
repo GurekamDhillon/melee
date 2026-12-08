@@ -51,21 +51,21 @@ fn role(face: i32, size: f32) -> i32 {
     face | ((size.round() as i32).clamp(1, 255) << 16)
 }
 
-fn text(b: &mut Batch, p: &Pen, a: &Atlas, x: f32, y: f32, face: i32, size: f32, rgba: u32, align: i32, max_w: f32, s: &str) {
+pub(super) fn text(b: &mut Batch, p: &Pen, a: &Atlas, x: f32, y: f32, face: i32, size: f32, rgba: u32, align: i32, max_w: f32, s: &str) {
     b.text(p, a, x, y, role(face, size), rgba, align, max_w, s);
 }
 
-fn measure(a: &Atlas, face: i32, size: f32, s: &str) -> f32 {
+pub(super) fn measure(a: &Atlas, face: i32, size: f32, s: &str) -> f32 {
     a.measure(s, cmd::style(role(face, size)))
 }
 
 /// A plate sheared as the mockups' `skewX(-14deg)` about its middle: `x` is its left side at half height.
-fn plate(b: &mut Batch, p: &Pen, a: &Atlas, x: f32, y: f32, w: f32, h: f32, rgba: u32) {
+pub(super) fn plate(b: &mut Batch, p: &Pen, a: &Atlas, x: f32, y: f32, w: f32, h: f32, rgba: u32) {
     b.rect(p, a, x - SHEAR * h * 0.5, y, w, h, rgba, SHEAR);
 }
 
 /// A sheared plate with a word centred on it (Barlow, upper case as the mockups' `text-transform`).
-fn word_plate(b: &mut Batch, p: &Pen, a: &Atlas, x: f32, y: f32, size: f32, pad: f32, bg: u32, fg: u32, word: &str) -> f32 {
+pub(super) fn word_plate(b: &mut Batch, p: &Pen, a: &Atlas, x: f32, y: f32, size: f32, pad: f32, bg: u32, fg: u32, word: &str) -> f32 {
     let w = measure(a, TEXT_BROADCAST, size, word) + pad * 2.0;
     let h = size * 1.25;
     plate(b, p, a, x, y, w, h, bg);
@@ -73,7 +73,7 @@ fn word_plate(b: &mut Batch, p: &Pen, a: &Atlas, x: f32, y: f32, size: f32, pad:
     w
 }
 
-fn with_alpha(rgba: u32, al: u32) -> u32 {
+pub(super) fn with_alpha(rgba: u32, al: u32) -> u32 {
     (rgba & 0xFFFF_FF00) | (al.min(255) * (rgba & 0xFF) / 255)
 }
 
@@ -165,7 +165,7 @@ fn ground(b: &mut Batch, p: &Pen, a: &Atlas) {
 }
 
 /// The score strip (`.ss`): the meta plate, the two name plates with YOU / OPPONENT, the score with its cut.
-fn strip(b: &mut Batch, p: &Pen, a: &Atlas, st: &Strip) {
+pub(super) fn strip(b: &mut Batch, p: &Pen, a: &Atlas, st: &Strip) {
     let mut meta = String::new();
     if !st.head_event.is_empty() {
         meta.push_str(st.head_event.as_str());
@@ -477,7 +477,7 @@ fn tiles(b: &mut Batch, p: &mut Pen, a: &mut Atlas, cache: &mut super::ArtCache,
 }
 
 /// The question on the asked tile: LOCK IN? with (A) confirm and (B) back.
-fn lock_in_plate(b: &mut Batch, p: &Pen, a: &Atlas, x: f32, y: f32, tw: f32) {
+pub(super) fn lock_in_plate(b: &mut Batch, p: &Pen, a: &Atlas, x: f32, y: f32, tw: f32) {
     let (py, ph) = (y + 22.0, 62.0);
     b.shape(p, gu::SHAPE_BOX, x + 3.0, py, tw - 6.0, ph, 3.0, 0.7, 0.0, 0x0A0C0EE8, with_alpha(ME, 0x99));
     let q = s(S::LockInQ);
@@ -496,7 +496,7 @@ fn lock_in_plate(b: &mut Batch, p: &Pen, a: &Atlas, x: f32, y: f32, tw: f32) {
 }
 
 /// A round key cap with the button's letter (`.btn`).
-fn key_cap(b: &mut Batch, p: &Pen, a: &Atlas, x: f32, y: f32, d: f32, key: &str) {
+pub(super) fn key_cap(b: &mut Batch, p: &Pen, a: &Atlas, x: f32, y: f32, d: f32, key: &str) {
     b.shape(p, gu::SHAPE_BOX, x, y, d, d, d * 0.5, 1.0, 0.0, 0, TEXT2);
     text(b, p, a, x + d * 0.5, y + d * 0.16, TEXT_TAG, d * 0.62, TEXT, ALIGN_CENTER, 0.0, key);
 }

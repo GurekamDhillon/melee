@@ -1,4 +1,4 @@
-//! TEST ONLY: `MELEE_SETFLOW_DEMO=01..08` (and 10), the approved mockups' states (menu/out_setflow/01..08, made by
+//! TEST ONLY: `MELEE_SETFLOW_DEMO=01..08` (and 10, 11), the approved mockups' states (menu/out_setflow/01..08, made by
 //! menu/pipeline/setflow/setflow.py) written to the select's host cells (`PROC`, `LADDER`, `ONLINE`) every tick, so the
 //! set-flow layer's drawing can be iterated on them without a site or a peer. Compiled out with `real-net` (the same
 //! as `MELEE_NP_TEST_FEATURES`): a release build never reads the variable.
@@ -28,9 +28,18 @@ pub fn from_env() -> Option<u8> {
     v
 }
 
-/// `01`..`08` (or `1`..`8`), and `10` (the board's question, Task 9).
+/// `01`..`08` (or `1`..`8`), `10` (the board's question, Task 9) and `11` (the select's question, Task 10).
 pub fn parse(s: &str) -> Option<u8> {
-    s.trim().parse::<u8>().ok().filter(|n| (1..=8).contains(n) || *n == 10)
+    s.trim().parse::<u8>().ok().filter(|n| (1..=8).contains(n) || *n == 10 || *n == 11)
+}
+
+/// The scene the demo draws as: the character select for its CSS states (04, 05, 11), else the stage select.
+pub fn scene(n: u8) -> u8 {
+    if matches!(n, 4 | 5 | 11) {
+        melee_types::GS_CSS as u8
+    } else {
+        melee_types::GS_SSS as u8
+    }
 }
 
 /// What the layer itself keeps for a demo (the hovered tile, the intro's frames, the connection wait's length).
@@ -39,6 +48,8 @@ pub struct Local {
     pub hover: usize,
     /// The board's question is up for this stage (demo 10).
     pub ask: Option<u16>,
+    /// The select's "LOCK IN?" is up on my door (demo 11).
+    pub css_ask: bool,
     pub intro: bool,
     pub conn_total: i16,
 }
@@ -125,8 +136,9 @@ pub fn state(n: u8, frame: u32) -> (Ladder, Proc, impl Fn(&mut Online), Local) {
             }
             l.hover = idx(BF);
         }
-        // character select, game 2 (1-0): you declared, the opponent is choosing
-        4 | 5 => {
+        // character select, game 2 (1-0): you declared, the opponent is choosing (4); the opponent declared, you are
+        // choosing (5); 11: as 5, with the "LOCK IN?" question up on your door
+        4 | 5 | 11 => {
             if after_g1(&mut p, BF) {
                 p.score = [1, 0];
                 p.step = PS_CHAR;
@@ -139,6 +151,7 @@ pub fn state(n: u8, frame: u32) -> (Ladder, Proc, impl Fn(&mut Online), Local) {
                     p.opp_char = Some(marth);
                 }
             }
+            l.css_ask = n == 11;
         }
         // the set intro card before game 2 (1-0 on Battlefield; next: the loser picks)
         6 => {

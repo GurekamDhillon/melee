@@ -40,3 +40,6 @@ pub static SELECT_PROC: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
 pub static SELECT_OPT: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
 /// `slippi_proc::BOARD_CONFIRM`'s cell (the strike board's "LOCK IN?" question: the stage asked, and the double tap).
 pub static SELECT_BOARD: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
+/// `slippi_css::CSS_CONFIRM`'s cell (the set flows' "LOCK IN?" on the character select: the fighter asked, the double
+/// tap, and the door start).
+pub static SELECT_CSS_CONFIRM: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());

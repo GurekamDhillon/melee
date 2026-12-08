@@ -425,8 +425,10 @@ pub enum CssAct {
 }
 
 /// The guided select's step (pure, tested; plan G4/G5): `trigger` this frame's buttons, `ready`/`ck`/`color` the
-/// door's fighter, `chooser` this side sends the match's stage (Direct's loser rule), `locked` the lock-in went out.
-pub fn guided_css(p: &Proc, trigger: u32, ready: bool, ck: i8, color: u8, chooser: bool, locked: bool) -> CssAct {
+/// door's fighter, `chooser` this side sends the match's stage (Direct's loser rule), `locked` the lock-in went out,
+/// `confirmed` the CSS confirm's `Send` this frame (`slippi_css::CSS_CONFIRM`: the fighter and the door's colour). Only
+/// a `Send` declares: START no longer does (set-flow screens Task 10).
+pub fn guided_css(p: &Proc, trigger: u32, ready: bool, ck: i8, color: u8, chooser: bool, locked: bool, confirmed: Option<(u8, u8)>) -> CssAct {
     const START: u32 = HSD_PAD_START as u32;
     let start = trigger & START != 0;
     let fighter = (ready && ck >= 0).then_some(ck as u8);
@@ -450,8 +452,8 @@ pub fn guided_css(p: &Proc, trigger: u32, ready: bool, ck: i8, color: u8, choose
         }
         PH_PROCEDURE => match p.step {
             PS_STRIKE | PS_BAN | PS_PICK if fighter.is_some() => CssAct::ToSss,
-            PS_CHAR if p.mine && !p.pending && start => match fighter {
-                Some(f) => CssAct::Req(ProcReq::Declare { ck: f, color }, 1),
+            PS_CHAR if p.mine && !p.pending => match confirmed {
+                Some((f, color)) => CssAct::Req(ProcReq::Declare { ck: f, color }, 1),
                 None => CssAct::None,
             },
             _ if start => CssAct::Sfx(3),
@@ -640,29 +642,33 @@ pub(crate) mod tests {
         Proc { front: PF_GUIDED, phase: PH_PROCEDURE, game_no: 1, best_of: 3, step: PS_CHAR, mine: true, left: 1, secs: 42, name: "Zest".into(), ..Default::default() }
     }
 
-    /// G4: Start declares on my character step, a refused press elsewhere, `ready` locks in by itself.
+    /// G4: the confirm's `Send` declares on my character step (START no longer does), a refused press elsewhere,
+    /// `ready` locks in by itself.
     #[test]
     fn declare_step() {
         let p = base();
-        assert_eq!(guided_css(&p, START, true, 2, 1, true, false), CssAct::Req(ProcReq::Declare { ck: 2, color: 1 }, 1));
-        assert_eq!(guided_css(&p, 0, true, 2, 1, true, false), CssAct::None, "no press, nothing");
-        assert_eq!(guided_css(&p, START, false, -1, 0, true, false), CssAct::None, "no fighter: the vanilla select's");
+        let c = Some((2u8, 1u8));
+        assert_eq!(guided_css(&p, 0, true, 2, 1, true, false, c), CssAct::Req(ProcReq::Declare { ck: 2, color: 1 }, 1));
+        assert_eq!(guided_css(&p, 0, true, 2, 1, true, false, None), CssAct::None, "no confirm, nothing");
+        assert_eq!(guided_css(&p, START, true, 2, 1, true, false, None), CssAct::None, "START declares nothing");
+        assert_eq!(guided_css(&p, 0, false, -1, 0, true, false, None), CssAct::None, "no fighter: the vanilla select's");
         let sent = Proc { pending: true, ..p };
-        assert_eq!(guided_css(&sent, START, true, 2, 1, true, false), CssAct::Sfx(3), "one declaration on its way");
+        assert_eq!(guided_css(&sent, START, true, 2, 1, true, false, None), CssAct::Sfx(3), "one declaration on its way");
+        assert_eq!(guided_css(&sent, 0, true, 2, 1, true, false, c), CssAct::None, "never a second declaration");
         let theirs = Proc { mine: false, ..p };
-        assert_eq!(guided_css(&theirs, START, true, 2, 1, true, false), CssAct::Sfx(3), "not my turn");
+        assert_eq!(guided_css(&theirs, START, true, 2, 1, true, false, None), CssAct::Sfx(3), "not my turn");
         // a stage step: both to the stage select
         let strike = Proc { step: PS_STRIKE, mine: false, ..p };
-        assert_eq!(guided_css(&strike, 0, true, 2, 1, false, false), CssAct::ToSss);
+        assert_eq!(guided_css(&strike, 0, true, 2, 1, false, false, None), CssAct::ToSss);
         // ready: the declared fighter and its colour, the site's stage for the chooser only
         let ready = Proc { phase: PH_READY, step: PS_NONE, my_char: Some(20), my_color: 3, chosen: Some(31), ..p };
-        assert_eq!(guided_css(&ready, 0, true, 2, 1, true, false), CssAct::Lock { ck: 20, color: 3, stage: Some(31) });
-        assert_eq!(guided_css(&ready, 0, true, 2, 1, false, false), CssAct::Lock { ck: 20, color: 3, stage: None }, "the non-chooser sends no stage");
-        assert_eq!(guided_css(&ready, 0, true, 2, 1, true, true), CssAct::None, "locked already");
+        assert_eq!(guided_css(&ready, 0, true, 2, 1, true, false, None), CssAct::Lock { ck: 20, color: 3, stage: Some(31) });
+        assert_eq!(guided_css(&ready, 0, true, 2, 1, false, false, None), CssAct::Lock { ck: 20, color: 3, stage: None }, "the non-chooser sends no stage");
+        assert_eq!(guided_css(&ready, 0, true, 2, 1, true, true, None), CssAct::None, "locked already");
         // a timed-out game-1 declaration: the door's fighter, once one is chosen
         let to = Proc { my_char: None, my_timed_out: true, ..ready };
-        assert_eq!(guided_css(&to, 0, true, 9, 2, true, false), CssAct::Lock { ck: 9, color: 2, stage: Some(31) });
-        assert_eq!(guided_css(&to, 0, false, -1, 0, true, false), CssAct::None);
+        assert_eq!(guided_css(&to, 0, true, 9, 2, true, false, None), CssAct::Lock { ck: 9, color: 2, stage: Some(31) });
+        assert_eq!(guided_css(&to, 0, false, -1, 0, true, false, None), CssAct::None);
     }
 
     /// G7: the fallback's stage applied by itself, B8, and the wait for the set page.

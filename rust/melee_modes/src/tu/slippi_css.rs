@@ -224,6 +224,7 @@ pub fn init_host_cells() {
     LADDER.cell();
     super::slippi_proc::PROC.cell();
     super::slippi_online::CODE_DONE.cell();
+    CSS_CONFIRM.cell();
 }
 
 /// The ladder's part of the online select (melee/src/ladder_ranked.rs writes it every menu tick from the ladder
@@ -585,6 +586,10 @@ unsafe extern "C" fn css_prep(state: *mut GameModeState) {
     // once per select: the way back from the stage select (Direct's loser, a strike) keeps what the player chose
     // before it (review: a second css_prep put the last game's fighter back, and the return locked it in)
     let (ck, color) = door_default(with(|o| (o.game, o.set_pick.take())), ((*ev).x2, (*ev).x3));
+    // a set's later game opens on its last fighter: the first A asks rather than lifting the puck (Task 10)
+    let lad = ladder();
+    let preset = (ck, color) != ((*ev).x2, (*ev).x3) && lad.on && lad.mid_set;
+    CSS_CONFIRM.with(|c| *c = CssConfirm::opened(preset));
     if (ck, color) != ((*ev).x2, (*ev).x3) {
         eprintln!("online css: the door starts on fighter {ck} colour {color} (this player's of the set's last game)");
         (*ev).x2 = ck;
@@ -703,6 +708,16 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
     if trigger & START != 0 && !local {
         eprintln!("online css: Start (connection {conn}, fighter chosen {ready}, fighter {ck})");
     }
+    // the set flows' confirm (Task 10): outside a set nothing is asked or masked; in a set but not connected, no offer
+    // (a question up closes; A / B still count as acting on a door start)
+    let set_flow = lad.on && lad.mid_set && mode != so::MODE_RANKED;
+    if !set_flow {
+        CSS_CONFIRM.with(|c| *c = CssConfirm::default());
+    } else if conn != CONN_SUCCESS {
+        CSS_CONFIRM.with(|c| {
+            css_confirm_step(c, None, trigger, ready);
+        });
+    }
     if mode == so::MODE_RANKED {
         // the ladder's select (melee/src/ladder_ranked.rs): its states come from the ladder, never from a Slippi
         // session; Start (a fighter chosen) queues again, Z leaves the queue. Nothing here locks in or searches.
@@ -731,7 +746,8 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
             super::mnmain::ext::lbAudioAx_80024030(id);
         }
         if confirm || req.is_some() {
-            // the question is up (or just answered): nothing locks in or leaves this frame
+            // the question is up (or just answered): nothing locks in or leaves this frame, and no "LOCK IN?" with it
+            CSS_CONFIRM.with(|c| c.confirm = Default::default());
             return trigger & !START;
         }
         (trigger & !Z, held & !Z)
@@ -827,16 +843,21 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
             // the peer's hello is not known yet (the link just came up): nothing locks in for that moment
             sp::PF_PENDING => return trigger & !START,
             sp::PF_GUIDED => {
-                let act = sp::guided_css(&pr, trigger, ready, ck, color, chooser, local || with(|o| o.lock.is_some()));
+                // the character step's declaration goes out on the confirm's Send only (A, A); START declares nothing
+                let locked = local || with(|o| o.lock.is_some());
+                let opt_pending = super::setflow_opt::OPT.with(|o| o.mv.is_some());
+                let mut c = CSS_CONFIRM.with(|c| *c);
+                let asked = c.confirm.ask;
+                let act = guided_set_frame(&mut c, &pr, trigger, ready, ck, color, chooser, locked, opt_pending);
+                CSS_CONFIRM.with(|x| *x = c);
+                if c.confirm.ask.is_some() && c.confirm.ask != asked {
+                    eprintln!("online css: procedure: lock in fighter {ck}? (A confirm, B back)");
+                }
                 match act {
                     sp::CssAct::None => {}
                     sp::CssAct::Sfx(id) => super::mnmain::ext::lbAudioAx_80024030(id),
                     sp::CssAct::Req(r, id) => {
-                        sp::PROC.with(|p| {
-                            p.req = r;
-                            p.pending = true;
-                        });
-                        super::setflow_opt::OPT.with(|o| super::setflow_opt::opt_note(o, r, &pr));
+                        apply_req(r, &pr);
                         super::mnmain::ext::lbAudioAx_80024030(id);
                         eprintln!("online css: procedure: {r:?}");
                     }
@@ -886,34 +907,34 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
             }
         }
     }
-    let mut advance = trigger & START != 0 || (auto && !local);
-    if auto {
-        eprintln!("online css: connected; the search's Start locks in (no second press)");
-    }
-    if !advance && direct && winner == WINNER_LOST && chose.is_some() {
-        advance = true; // back from the stage select: the pick locks in
-    }
-    if advance && !local && ready && ck >= 0 {
-        if direct && winner == WINNER_LOST && chose.is_none() && lad.on && lad.random_stage {
-            // the ladder: every game on a random legal stage, no stage select (owner Dec 6); only this side (the one
-            // Direct lets pick) sends a stage, so both play the same one
-            let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.subsec_nanos());
-            let st = random_legal_stage(seed);
-            with(|o| o.chose_stage = Some(st));
-            chose = Some(st);
-            eprintln!("online css: ladder: random legal stage {st}");
+    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.subsec_nanos());
+    let random_stage = lad.on && lad.random_stage;
+    let ladder_flow = direct && super::setflow::flow_of(&Online { mode, ..Default::default() }, &lad, &pr, super::setflow::Flow::Off) == super::setflow::Flow::Ladder;
+    let tail = if ladder_flow {
+        // a ladder set (Task 10): the fighter chosen asks "LOCK IN?"; A sends, B goes back; START locks nothing
+        let mut c = CSS_CONFIRM.with(|c| *c);
+        let asked = c.confirm.ask;
+        let (_, tail) = with(|o| ladder_flow_frame(&mut c, o, trigger, ready, ck, color, local, winner, chose, random_stage, seed));
+        CSS_CONFIRM.with(|x| *x = c);
+        if c.confirm.ask.is_some() && c.confirm.ask != asked {
+            eprintln!("online css: ladder set: lock in fighter {ck}? (A confirm, B back)");
         }
-        if direct && winner == WINNER_LOST && chose.is_none() {
-            with(|o| o.to_sss = true);
-            return trigger | START; // the vanilla path leaves the screen; css_decide goes on to the stage select
+        tail
+    } else {
+        let mut advance = advance_of(false, trigger, auto, local, false);
+        if auto {
+            eprintln!("online css: connected; the search's Start locks in (no second press)");
         }
-        let stage = if direct && winner == WINNER_LOST { chose } else { None };
-        with(|o| {
-            o.lock = Some((ck as u8, color));
-            o.lock_stage = stage;
-        });
-        super::mnmain::ext::lbAudioAx_80024030(1);
-        eprintln!("online css: locked in fighter {ck} colour {color} stage {}", stage.map_or("unset".to_string(), |s| s.to_string()));
+        if !advance && direct && winner == WINNER_LOST && chose.is_some() {
+            advance = true; // back from the stage select: the pick locks in
+        }
+        with(|o| lock_tail(o, advance, local, ready, ck, color, direct, winner, chose, random_stage, seed))
+    };
+    match tail {
+        // the vanilla path leaves the screen; css_decide goes on to the stage select
+        Tail::ToSss => return trigger | START,
+        Tail::Locked(_) => super::mnmain::ext::lbAudioAx_80024030(1),
+        Tail::None => {}
     }
     trigger & !START
 }
@@ -1044,6 +1065,154 @@ pub fn connected_gate((accepted, disconnect): (bool, bool), both_ready: bool) ->
         return Gate::Hold;
     }
     Gate::On
+}
+
+// ---- the set flows' lock-in confirm (set-flow screens plan, Task 10) --------------------------------------------
+
+/// A set's later game: the select opened with the set's last fighter already on the door (`css_prep`, `set_pick`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DoorStart {
+    /// The door started on `set_pick`'s fighter.
+    pub preset: bool,
+    /// The player has acted on it since (A, B, or the puck lifted): the confirm asks by itself from then on.
+    pub acted: bool,
+}
+
+/// The character select's "LOCK IN?" in the set flows: the fighter asked (`Confirm<u8>`: the fighter only, so an X/Y
+/// colour change while asking does not cancel, and the `Send` takes the door's colour at that frame), and the door
+/// start.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CssConfirm {
+    pub confirm: super::setflow_confirm::Confirm<u8>,
+    pub door: DoorStart,
+}
+
+impl CssConfirm {
+    /// The select opens: nothing asked; `preset` when the door starts on the set's last fighter.
+    pub fn opened(preset: bool) -> CssConfirm {
+        CssConfirm { door: DoorStart { preset, acted: false }, ..Default::default() }
+    }
+}
+
+/// Off the image ([`HostCell`]): `inputs` writes it, `mnCharSel_CursorThink` and the set-flow layer read it.
+pub static CSS_CONFIRM: HostCell<CssConfirm> = HostCell::new(&melee_hoststate::SELECT_CSS_CONFIRM, CssConfirm::default);
+
+/// A is the confirm's, not the cursor's (pure): while the question is up, and at a door start nobody has acted on.
+pub fn css_masked(c: &CssConfirm) -> bool {
+    c.confirm.ask.is_some() || (c.door.preset && !c.door.acted)
+}
+
+/// `mnCharSel_CursorThink` strips A from the local port's trigger before its puck and icon handling while this holds.
+/// (`inputs` runs later in the frame, in `fn_80262F44`, after the cursor already acted on A: masking there is too
+/// late.)
+pub fn css_a_masked() -> bool {
+    active() && CSS_CONFIRM.with(|c| css_masked(c))
+}
+
+/// The cursor's trigger (pure): A taken out when masked; B and the rest reach the vanilla select.
+pub fn cursor_trigger(trigger: u32, masked: bool) -> u32 {
+    if masked {
+        trigger & !(HSD_PAD_A as u32)
+    } else {
+        trigger
+    }
+}
+
+/// One frame of the set flows' confirm (pure): `confirm_step` with `auto_ask`, except at an untouched door start, where
+/// A asks. `offer` the door's fighter when my lock-in / declaration could go out now.
+pub fn css_confirm_step(c: &mut CssConfirm, offer: Option<u8>, trigger: u32, ready: bool) -> super::setflow_confirm::ConfirmAct<u8> {
+    use super::setflow_confirm::{confirm_step, ConfirmAct};
+    let (a, b) = (trigger & HSD_PAD_A as u32 != 0, trigger & HSD_PAD_B as u32 != 0);
+    let door_start = c.door.preset && !c.door.acted;
+    let act = confirm_step(&mut c.confirm, offer, !door_start, a, b);
+    if door_start && (a || b || !ready) || matches!(act, ConfirmAct::Send(_)) {
+        c.door.acted = true;
+    }
+    act
+}
+
+/// What the lock-in tail of `inputs` did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tail {
+    None,
+    /// Direct's loser leaves for the stage select (the vanilla START path).
+    ToSss,
+    /// The lock-in went out, with this stage.
+    Locked(Option<u16>),
+}
+
+/// Whether this frame locks in (pure). `set`: a set flow with the confirm (Ladder): only the confirm's `Send` does;
+/// otherwise (plain Direct, the fallback) START, or the search's START (`auto`) once connected.
+pub fn advance_of(set: bool, trigger: u32, auto: bool, local: bool, sent: bool) -> bool {
+    if set {
+        return sent;
+    }
+    trigger & HSD_PAD_START as u32 != 0 || (auto && !local)
+}
+
+/// The lock-in (pure but for its log; Hero `tx_lock_in`): on `advance`, with a fighter on the door and my lock-in not
+/// out, Direct's loser picks the stage (a ladder set: a random legal one, no stage select) or goes to the stage
+/// select; then the lock-in goes out with the stage.
+pub fn lock_tail(o: &mut Online, advance: bool, local: bool, ready: bool, ck: i8, color: u8, direct: bool, winner: u8, mut chose: Option<u16>, random_stage: bool, seed: u32) -> Tail {
+    if !(advance && !local && ready && ck >= 0) {
+        return Tail::None;
+    }
+    if direct && winner == WINNER_LOST && chose.is_none() && random_stage {
+        // the ladder: every game on a random legal stage, no stage select (owner Dec 6); only this side (the one
+        // Direct lets pick) sends a stage, so both play the same one
+        let st = random_legal_stage(seed);
+        o.chose_stage = Some(st);
+        chose = Some(st);
+        eprintln!("online css: ladder: random legal stage {st}");
+    }
+    if direct && winner == WINNER_LOST && chose.is_none() {
+        o.to_sss = true;
+        return Tail::ToSss;
+    }
+    let stage = if direct && winner == WINNER_LOST { chose } else { None };
+    o.lock = Some((ck as u8, color));
+    o.lock_stage = stage;
+    eprintln!("online css: locked in fighter {ck} colour {color} stage {}", stage.map_or("unset".to_string(), |s| s.to_string()));
+    Tail::Locked(stage)
+}
+
+/// One ladder-set frame (Flow::Ladder, connected; pure but for its log): the confirm, then the lock-in on its `Send`.
+/// The way back from the stage select locks in with its pick, no question.
+pub fn ladder_flow_frame(c: &mut CssConfirm, o: &mut Online, trigger: u32, ready: bool, ck: i8, color: u8, local: bool, winner: u8, chose: Option<u16>, random_stage: bool, seed: u32) -> (super::setflow_confirm::ConfirmAct<u8>, Tail) {
+    use super::setflow_confirm::ConfirmAct;
+    let back = winner == WINNER_LOST && chose.is_some() && o.lock.is_none();
+    let offer = (o.lock.is_none() && !local && ready && ck >= 0 && !back).then_some(ck as u8);
+    let act = css_confirm_step(c, offer, trigger, ready);
+    let sent = matches!(act, ConfirmAct::Send(_)) || back;
+    (act, lock_tail(o, advance_of(true, trigger, false, local, sent), local, ready, ck, color, true, winner, chose, random_stage, seed))
+}
+
+/// The guided character step's offer (pure): my declaration could go out now (my turn, none pending or noted, none
+/// declared, not locked in) and a fighter is on the door.
+pub fn guided_offer(p: &super::slippi_proc::Proc, ready: bool, ck: i8, locked: bool, opt_pending: bool) -> Option<u8> {
+    use super::slippi_proc::{PH_PROCEDURE, PS_CHAR};
+    let open = p.phase == PH_PROCEDURE && p.step == PS_CHAR && p.mine && !p.pending && p.my_char.is_none() && !opt_pending && !locked;
+    (open && ready && ck >= 0).then_some(ck as u8)
+}
+
+/// One guided frame (pure): the confirm, then `guided_css` with its `Send`.
+pub fn guided_set_frame(c: &mut CssConfirm, p: &super::slippi_proc::Proc, trigger: u32, ready: bool, ck: i8, color: u8, chooser: bool, locked: bool, opt_pending: bool) -> super::slippi_proc::CssAct {
+    use super::setflow_confirm::ConfirmAct;
+    let act = css_confirm_step(c, guided_offer(p, ready, ck, locked, opt_pending), trigger, ready);
+    let confirmed = match act {
+        ConfirmAct::Send(f) => Some((f, color)),
+        _ => None,
+    };
+    super::slippi_proc::guided_css(p, trigger, ready, ck, color, chooser, locked, confirmed)
+}
+
+/// A guided request goes out (only on a `Send`): the host takes `req`; the move shows pending (`opt_note`).
+pub fn apply_req(r: super::slippi_proc::ProcReq, pr: &super::slippi_proc::Proc) {
+    super::slippi_proc::PROC.with(|p| {
+        p.req = r;
+        p.pending = true;
+    });
+    super::setflow_opt::OPT.with(|o| super::setflow_opt::opt_note(o, r, pr));
 }
 
 /// No unselect or costume change once locked in (Hero `mu_slippi_css_block_unselect`).
@@ -1569,7 +1738,7 @@ mod door_tests {
     /// Dec 8 (set 4): locked in for game 2, the opponent's link dropped. Z must clear the error panel (it was kept
     /// from it mid-set, and the lock-in refused every unselect); then hold Z still asks "Forfeit set?" and A leaves.
     #[test]
-    fn a_dropped_lock_in_clears_with_z_then_hold_z_leaves() {
+    pub(super) fn a_dropped_lock_in_clears_with_z_then_hold_z_leaves() {
         const Z: u32 = HSD_PAD_Z as u32;
         const A: u32 = HSD_PAD_A as u32;
         let mut o = Online { mode: so::MODE_DIRECT, conn: CONN_ERROR, lock: Some((20, 2)), error: "the opponent disconnected".into(), chosen: true, ..Default::default() };
@@ -1953,5 +2122,226 @@ mod tests {
         let w = wrap_error(&long);
         assert!(w.len() <= 4 && w.iter().all(|s| s.len() <= 30 && s.is_ascii()));
         assert_eq!(wrap_error(""), ["The connection failed"]);
+    }
+}
+
+/// Task 10 (set-flow screens): the set flows' A-to-confirm lock-in, driven through `inputs`' pure parts.
+#[cfg(test)]
+mod confirm_tests {
+    use super::super::setflow_confirm::ConfirmAct;
+    use super::super::setflow_opt::{project, OPT};
+    use super::super::setflow_view::{css, Flow, Stamp};
+    use super::super::slippi_proc::{self as sp, CssAct, Proc, ProcReq, PF_GUIDED, PH_PROCEDURE, PS_CHAR};
+    use super::*;
+
+    const A: u32 = HSD_PAD_A as u32;
+    const B: u32 = HSD_PAD_B as u32;
+    const START: u32 = HSD_PAD_START as u32;
+
+    fn connected() -> Online {
+        Online { mode: so::MODE_DIRECT, conn: CONN_SUCCESS, winner: WINNER_WON, ..Default::default() }
+    }
+
+    /// One ladder-set frame as `inputs` runs it (this side Direct's winner: no stage goes with the lock-in).
+    fn lad(c: &mut CssConfirm, o: &mut Online, trigger: u32, ready: bool, ck: i8, color: u8) -> (ConfirmAct<u8>, Tail) {
+        let (winner, chose) = (o.winner, o.chose_stage);
+        ladder_flow_frame(c, o, trigger, ready, ck, color, false, winner, chose, true, 7)
+    }
+
+    fn guided_proc() -> Proc {
+        Proc { front: PF_GUIDED, phase: PH_PROCEDURE, game_no: 1, best_of: 3, step: PS_CHAR, mine: true, rev: 4, ..Default::default() }
+    }
+
+    /// One guided frame as `inputs` runs it; a request is applied as `inputs` does (PROC and OPT).
+    fn guided(c: &mut CssConfirm, p: &Proc, trigger: u32, ready: bool, ck: i8, color: u8) -> CssAct {
+        let pending = OPT.with(|o| o.mv.is_some());
+        let act = guided_set_frame(c, p, trigger, ready, ck, color, true, false, pending);
+        if let CssAct::Req(r, _) = act {
+            apply_req(r, p);
+        }
+        act
+    }
+
+    fn reset_cells() {
+        sp::PROC.with(|x| *x = Proc::default());
+        OPT.with(|o| *o = Default::default());
+    }
+
+    #[test]
+    fn css_pick_asks_and_sends_nothing() {
+        let mut c = CssConfirm::default();
+        let mut o = connected();
+        assert_eq!(lad(&mut c, &mut o, 0, true, 20, 1).0, ConfirmAct::Ask(20));
+        assert_eq!(c.confirm.ask, Some(20));
+        assert_eq!(o.lock, None, "the pick sends nothing");
+        let _g = sp::tests::BOARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        reset_cells();
+        let mut c = CssConfirm::default();
+        let p = guided_proc();
+        assert_eq!(guided(&mut c, &p, 0, true, 20, 1), CssAct::None);
+        assert_eq!(c.confirm.ask, Some(20));
+        assert_eq!(sp::PROC.with(|x| x.req), ProcReq::None);
+        assert_eq!(OPT.with(|x| x.mv), None);
+    }
+
+    #[test]
+    fn css_a_confirms_at_once() {
+        let mut c = CssConfirm::default();
+        let mut o = connected();
+        lad(&mut c, &mut o, 0, true, 20, 1);
+        let (act, tail) = lad(&mut c, &mut o, A, true, 20, 1);
+        assert_eq!(act, ConfirmAct::Send(20));
+        assert_eq!(tail, Tail::Locked(None));
+        assert_eq!(o.lock, Some((20, 1)), "the lock-in goes out that same frame");
+        let _g = sp::tests::BOARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        reset_cells();
+        let mut c = CssConfirm::default();
+        let p = guided_proc();
+        guided(&mut c, &p, 0, true, 20, 1);
+        assert_eq!(guided(&mut c, &p, A, true, 20, 1), CssAct::Req(ProcReq::Declare { ck: 20, color: 1 }, 1));
+        assert_eq!(sp::PROC.with(|x| (x.req, x.pending)), (ProcReq::Declare { ck: 20, color: 1 }, true));
+        let opt = OPT.with(|x| *x);
+        assert_eq!(opt.mv, Some(ProcReq::Declare { ck: 20, color: 1 }), "opt_note made");
+        assert_eq!(css(Flow::Guided, &connected(), &project(&p, &opt), false).stamps[0], Stamp::Locked { pending: true });
+    }
+
+    #[test]
+    fn css_a_then_b_returns_to_choosing() {
+        let mut c = CssConfirm::default();
+        let mut o = connected();
+        lad(&mut c, &mut o, 0, true, 20, 1);
+        assert!(css_masked(&c));
+        // B reaches the vanilla select (the token goes back to the hand): never masked
+        assert_eq!(cursor_trigger(B, css_masked(&c)), B);
+        assert_eq!(lad(&mut c, &mut o, B, true, 20, 1).0, ConfirmAct::Cancel);
+        assert_eq!((c.confirm.ask, o.lock), (None, None));
+        assert!(!css_masked(&c));
+        // the token in the hand: nothing is offered, nothing asked
+        assert_eq!(lad(&mut c, &mut o, 0, false, -1, 0).0, ConfirmAct::None);
+        let _g = sp::tests::BOARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        reset_cells();
+        let mut c = CssConfirm::default();
+        let p = guided_proc();
+        guided(&mut c, &p, 0, true, 20, 1);
+        assert_eq!(guided(&mut c, &p, B, true, 20, 1), CssAct::None);
+        assert_eq!(c.confirm.ask, None);
+        assert_eq!(sp::PROC.with(|x| x.req), ProcReq::None, "no request");
+    }
+
+    #[test]
+    fn css_confirm_a_never_reaches_the_cursor() {
+        let mut c = CssConfirm::default();
+        let mut o = connected();
+        lad(&mut c, &mut o, 0, true, 20, 1);
+        // the cursor runs before `inputs` (fn_80262F44): it reads the question left by the frame before
+        let t = cursor_trigger(A, css_masked(&c));
+        assert_eq!(t & A, 0, "the puck is not lifted");
+        // so the door is still chosen as `inputs` sees the A, and the A sends
+        assert_eq!(lad(&mut c, &mut o, A, true, 20, 1).0, ConfirmAct::Send(20));
+        assert_eq!(o.lock, Some((20, 1)));
+        // nothing asked: A reaches the cursor (picking a fighter)
+        let c2 = CssConfirm::default();
+        assert_eq!(cursor_trigger(A, css_masked(&c2)), A);
+    }
+
+    #[test]
+    fn css_door_start_needs_an_action() {
+        // game 2: the door opens on the set's last fighter (ready at entry)
+        let mut c = CssConfirm::opened(true);
+        let mut o = connected();
+        assert_eq!(lad(&mut c, &mut o, 0, true, 20, 1).0, ConfirmAct::None, "no question at entry");
+        assert_eq!(lad(&mut c, &mut o, 0, true, 20, 1).0, ConfirmAct::None);
+        assert!(css_masked(&c), "an A at the untouched door is masked: the puck stays down");
+        assert_eq!(cursor_trigger(A, css_masked(&c)) & A, 0);
+        assert_eq!(lad(&mut c, &mut o, A, true, 20, 1).0, ConfirmAct::Ask(20), "A asks");
+        assert_eq!(o.lock, None);
+        assert_eq!(lad(&mut c, &mut o, A, true, 20, 1).0, ConfirmAct::Send(20), "A sends that fighter");
+        assert_eq!(o.lock, Some((20, 1)));
+        // the puck lifted instead (B: the token to the hand): choosing as normal, and placing it asks
+        let mut c = CssConfirm::opened(true);
+        let mut o = connected();
+        lad(&mut c, &mut o, 0, true, 20, 1);
+        assert_eq!(lad(&mut c, &mut o, B, false, -1, 0).0, ConfirmAct::None);
+        assert!(!css_masked(&c), "acted on: A is the cursor's again");
+        assert_eq!(lad(&mut c, &mut o, 0, false, -1, 0).0, ConfirmAct::None);
+        assert_eq!(lad(&mut c, &mut o, 0, true, 9, 2).0, ConfirmAct::Ask(9), "placing it asks");
+        assert_eq!(o.lock, None);
+    }
+
+    #[test]
+    fn css_colour_change_keeps_the_ask() {
+        let mut c = CssConfirm::default();
+        let mut o = connected();
+        assert_eq!(lad(&mut c, &mut o, 0, true, 20, 1).0, ConfirmAct::Ask(20));
+        // Y: the colour goes to 2; the question stays up
+        assert_eq!(lad(&mut c, &mut o, HSD_PAD_Y as u32, true, 20, 2).0, ConfirmAct::None);
+        assert_eq!(c.confirm.ask, Some(20));
+        assert_eq!(lad(&mut c, &mut o, A, true, 20, 2).0, ConfirmAct::Send(20));
+        assert_eq!(o.lock, Some((20, 2)), "the colour at the Send");
+    }
+
+    #[test]
+    fn css_double_tap_locks_once() {
+        // A (the pick), nothing, A two frames later: the fighter lands on frame 3
+        let frames = [(A, false, -1i8), (0, false, -1), (A, true, 20), (0, true, 20), (A, true, 20), (0, true, 20)];
+        let mut c = CssConfirm::default();
+        let mut o = connected();
+        let mut locks = 0;
+        for &(t, ready, ck) in &frames {
+            if lad(&mut c, &mut o, t, ready, ck, 1).1 != Tail::None {
+                locks += 1;
+            }
+        }
+        assert_eq!(locks, 1);
+        assert_eq!(o.lock, Some((20, 1)));
+        let _g = sp::tests::BOARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        reset_cells();
+        let mut c = CssConfirm::default();
+        let mut p = guided_proc();
+        let mut decl = 0;
+        for &(t, ready, ck) in &frames {
+            if let CssAct::Req(ProcReq::Declare { .. }, _) = guided(&mut c, &p, t, ready, ck, 1) {
+                decl += 1;
+            }
+            p.pending = sp::PROC.with(|x| x.pending); // the host's view of the request on the next frame
+        }
+        assert_eq!(decl, 1, "exactly one Declare");
+    }
+
+    #[test]
+    fn start_does_nothing_in_set_flows() {
+        let mut c = CssConfirm::default();
+        let mut o = connected();
+        lad(&mut c, &mut o, 0, true, 20, 1);
+        let before = c;
+        assert_eq!(lad(&mut c, &mut o, START, true, 20, 1), (ConfirmAct::None, Tail::None));
+        assert_eq!((o.lock, c), (None, before), "no lock, no ask change");
+        let _g = sp::tests::BOARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        reset_cells();
+        let mut c = CssConfirm::default();
+        let p = guided_proc();
+        guided(&mut c, &p, 0, true, 20, 1);
+        let before = c;
+        assert_eq!(guided(&mut c, &p, START, true, 20, 1), CssAct::None);
+        assert_eq!(c, before);
+        assert_eq!(sp::PROC.with(|x| x.req), ProcReq::None, "no request");
+        // plain Direct (Flow::Off): START locks in as today
+        let mut o = connected();
+        assert!(advance_of(false, START, false, false, false));
+        let adv = advance_of(false, START, false, false, false);
+        assert_eq!(lock_tail(&mut o, adv, false, true, 20, 1, true, WINNER_WON, None, false, 7), Tail::Locked(None));
+        assert_eq!(o.lock, Some((20, 1)));
+        assert!(!advance_of(true, START, true, false, false), "a set flow: neither START nor the search's START lock in");
+    }
+
+    #[test]
+    fn hold_z_still_leaves() {
+        super::door_tests::a_dropped_lock_in_clears_with_z_then_hold_z_leaves();
+    }
+
+    /// The cell lives in the host's slot, as `OPT` does.
+    #[test]
+    fn css_confirm_cell_is_the_host_slot() {
+        assert_eq!(CSS_CONFIRM.slot(), &melee_hoststate::SELECT_CSS_CONFIRM as *const _);
     }
 }

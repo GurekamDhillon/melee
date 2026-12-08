@@ -436,6 +436,7 @@ pub fn game_over(end: &'static str, remote_port: usize) {
     let mut f = opp.split('\u{1F}');
     let (_, opp_code, opp_uid) = (f.next(), f.next().unwrap_or("").to_string(), f.next().unwrap_or("").to_string());
     let job = Job { set_id, slp, opp_uid, opp_code, end, game_no: next_game_no(set_id), tries: 0 };
+    LATEST_JOB.store(job.game_no, Ordering::Relaxed);
     match spool::dir() {
         Some(d) => {
             if let Err(e) = spool::write(&d, &job) {
@@ -983,19 +984,24 @@ pub fn last_game_won() -> bool {
     LAST_GAME_WON.load(Ordering::Relaxed)
 }
 
-/// The site answered an upload of the current set with `excluded` (the game is not counted: it is played again on
-/// the same number) since the last take. The bracket procedure lets the select lock in on that number again.
-static GAME_EXCLUDED: AtomicBool = AtomicBool::new(false);
+/// The set whose last game the site answered `excluded` (not counted: played again on the same number), since the
+/// last take (0: none). The bracket procedure lets the select lock in on that number again.
+static GAME_EXCLUDED: AtomicI64 = AtomicI64::new(0);
+/// The number of the last game queued for upload in this process (0: none yet, a relaunched process: a spooled game
+/// resumed is taken as the last one).
+static LATEST_JOB: AtomicI64 = AtomicI64::new(0);
 
-pub fn take_game_excluded() -> bool {
-    GAME_EXCLUDED.swap(false, Ordering::Relaxed)
+/// The set of an `excluded` answer about its last game, taken once.
+pub fn take_game_excluded() -> Option<i64> {
+    Some(GAME_EXCLUDED.swap(0, Ordering::Relaxed)).filter(|&s| s != 0)
 }
 
-/// An upload's answer `state` for set `set_id` (pure but for the flag, tested): `excluded` marks the game not counted.
-fn note_upload_state(set_id: i64, state: Option<&str>) {
-    if state == Some("excluded") && set_id != 0 && set_id == IN_SET.load(Ordering::Relaxed) {
-        LAST_GAME_WON.store(false, Ordering::Relaxed);
-        GAME_EXCLUDED.store(true, Ordering::Relaxed);
+/// An upload's answer `state` for game `game_no` of set `set_id` (tested): `excluded` about the last game queued here
+/// marks it not counted (an older game's late answer is not about the lock-in in hand: review).
+fn note_upload_state(set_id: i64, game_no: i64, state: Option<&str>) {
+    let latest = LATEST_JOB.load(Ordering::Relaxed);
+    if state == Some("excluded") && set_id != 0 && (latest == 0 || latest == game_no) {
+        GAME_EXCLUDED.store(set_id, Ordering::Relaxed);
     }
 }
 
@@ -1679,7 +1685,7 @@ impl Worker {
             Ok((200, j)) => {
                 let get = |k: &str| j.as_ref().and_then(|j| j.get(k)).map(|v| format!("{v:?}")).unwrap_or_default();
                 log(&format!("set {}: game {game_no} ({}) uploaded: state {} held {}", job.set_id, job.end, get("state"), get("held")));
-                note_upload_state(job.set_id, j.as_ref().and_then(|j| j.get("state")).and_then(Json::str));
+                note_upload_state(job.set_id, game_no, j.as_ref().and_then(|j| j.get("state")).and_then(Json::str));
                 site_says_from_upload(job.set_id, j.as_ref());
                 Ok(())
             }
@@ -2230,13 +2236,17 @@ mod tests {
         // the site excluded the game: still 0-1 and pending; the projection is gone
         let _ = take_game_excluded();
         assert!(last_game_won());
-        note_upload_state(4, Some("excluded"));
+        LATEST_JOB.store(2, Ordering::Relaxed);
+        note_upload_state(4, 1, Some("excluded"));
+        assert_eq!(take_game_excluded(), None, "a late answer about an older game");
+        note_upload_state(4, 2, Some("excluded"));
         site_says_from_upload(4, Some(&Json::parse(r#"{"state":"excluded","set":{"state":"active","wins":[0,1]}}"#).unwrap()));
         assert!(!projected_over() && projected().is_none());
-        assert!(!last_game_won() && take_game_excluded(), "an excluded game is replayed: the procedure may lock in on it again");
-        assert!(!take_game_excluded(), "taken once");
-        note_upload_state(5, Some("excluded"));
-        assert!(!take_game_excluded(), "another set's answer");
+        assert_eq!(take_game_excluded(), Some(4), "an excluded game is replayed: the procedure may lock in on it again");
+        assert_eq!(take_game_excluded(), None, "taken once");
+        note_upload_state(4, 2, Some("held"));
+        assert_eq!(take_game_excluded(), None);
+        LATEST_JOB.store(0, Ordering::Relaxed);
         assert_eq!(tally(), Some([0, 1]));
         assert!(crate::slippi_css_host::ladder_link_kept(set_id(), set_decided()));
         // the site's word ends it

@@ -14,6 +14,7 @@
 //! (`MELEE_SETFLOW_SHOT_SIZE=1280x720|1920x1080`, `MELEE_SETFLOW_SHOT_ASPECT=wide|4:3`).
 pub mod demo;
 pub mod look;
+pub mod motion;
 
 use melee_gx::ui::{Atlas, AtlasRect, UiFrame};
 use melee_modes::tu::setflow::{flow_of, Flow};

@@ -1933,8 +1933,9 @@ impl PresHost {
     }
 
     /// [`PresHost::present`] plus host-native drawing (the port's own overlays, e.g. the settings overlay) into the
-    /// same batch, after every mod and the node trees and before the sort: one frame, one draw call.
-    pub fn present_with(&mut self, frame: &PresFrame, native: impl FnOnce(&mut Batch, &Atlas)) {
+    /// same batch, after every mod and the node trees and before the sort: one frame, one draw call. The atlas is
+    /// `&mut`: a native layer uploads its disc pictures on first use (`Atlas::alloc` / `put`).
+    pub fn present_with(&mut self, frame: &PresFrame, native: impl FnOnce(&mut Batch, &mut Atlas)) {
         let t0 = std::time::Instant::now();
         self.scene_switch();
         let n = self.mods.len();
@@ -2004,7 +2005,7 @@ impl PresHost {
             let sh = &mut *sh;
             sh.tree.layout();
             sh.tree.draw(&mut sh.batch, &sh.atlas, sh.theme);
-            native(&mut sh.batch, &sh.atlas);
+            native(&mut sh.batch, &mut sh.atlas);
             let hide = !sh.stack.is_empty();
             sh.batch.finish(hide);
             self.last_quads = sh.batch.frame.quads.len();

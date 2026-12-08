@@ -1,0 +1,195 @@
+//! TEST ONLY: `MELEE_SETFLOW_DEMO=01..08`, the approved mockups' states (menu/out_setflow/01..08, made by
+//! menu/pipeline/setflow/setflow.py) written to the select's host cells (`PROC`, `LADDER`, `ONLINE`) every tick, so the
+//! set-flow layer's drawing can be iterated on them without a site or a peer. Compiled out with `real-net` (the same
+//! as `MELEE_NP_TEST_FEATURES`): a release build never reads the variable.
+//!
+//! Some states are reached over the first ticks (`frame`): the strike order the log keeps comes from the order the
+//! tiles were seen, a game's stage from the game it was chosen in, and the set-over card needs a set before it.
+//! The names are the mockups' invented placeholder tags.
+
+use melee_modes::tu::slippi_css::{Ladder, Online, LP_OVER, LP_SET};
+use melee_modes::tu::slippi_online::MODE_DIRECT;
+use melee_modes::tu::slippi_proc::*;
+
+/// `ONLINE_STAGES` order: Fountain of Dreams, Pokemon Stadium, Yoshi's Story, Dream Land, Battlefield, Final Destination.
+pub const FOD: u16 = 0x02;
+pub const PS: u16 = 0x03;
+pub const YS: u16 = 0x08;
+pub const DL: u16 = 0x1C;
+pub const BF: u16 = 0x1F;
+pub const FD: u16 = 0x20;
+
+/// The demo asked for (1..=8), or None. Always None in a real-net build.
+pub fn from_env() -> Option<u8> {
+    #[cfg(feature = "real-net")]
+    let v: Option<u8> = None;
+    #[cfg(not(feature = "real-net"))]
+    let v = std::env::var("MELEE_SETFLOW_DEMO").ok().and_then(|s| parse(&s));
+    v
+}
+
+/// `01`..`08` (or `1`..`8`).
+pub fn parse(s: &str) -> Option<u8> {
+    s.trim().parse::<u8>().ok().filter(|n| (1..=8).contains(n))
+}
+
+/// What the layer itself keeps for a demo (the hovered tile, the intro's frames, the connection wait's length).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Local {
+    pub hover: usize,
+    pub intro: bool,
+    pub conn_total: i16,
+}
+
+/// The demo's state at its `frame`: what goes into `LADDER` and `PROC`, the fields of `ONLINE` it sets, and the
+/// layer's own part.
+pub fn state(n: u8, frame: u32) -> (Ladder, Proc, impl Fn(&mut Online), Local) {
+    let mut lad = Ladder { on: true, phase: LP_SET, mid_set: true, ..Ladder::default() };
+    lad.name.set("MORROW");
+    lad.code.set("MORR#7");
+    lad.event.set("WINNERS R2");
+    let mut p = Proc { front: PF_GUIDED, phase: PH_PROCEDURE, game_no: 1, best_of: 3, secs: -1, set: 812, rev: 1 + frame.min(8), rejoin_secs: -1, my_color: NO_COLOR, ..Proc::default() };
+    p.name.set("MORROW");
+    p.link.set("melee.rs/ladder/sets/812");
+    for (t, id) in p.stages.iter_mut().zip(melee_modes::tu::slippi_css::ONLINE_STAGES) {
+        *t = StageTile { id, look: TL_OPEN, by_me: false, by_org: false };
+    }
+    let tile = |p: &mut Proc, id: u16, look: u8, by_me: bool| {
+        if let Some(t) = p.stages.iter_mut().find(|t| t.id == id) {
+            *t = StageTile { id, look, by_me, by_org: false };
+        }
+    };
+    // the fighters declared (external ids): this player Fox, the opponent Marth
+    let (fox, marth) = (2u8, 9u8);
+    let mut l = Local::default();
+    let idx = |id: u16| melee_modes::tu::slippi_css::ONLINE_STAGES.iter().position(|&s| s == id).unwrap_or(0);
+    // game 1 was played on `g1` (the log learns each game's stage from the game it was chosen in)
+    let after_g1 = |p: &mut Proc, g1: u16| {
+        if frame == 0 {
+            p.phase = PH_PLAYING;
+            p.chosen = Some(g1);
+            p.stages.iter_mut().for_each(|t| t.look = if t.id == g1 { TL_CHOSEN } else { TL_OUT });
+            return false;
+        }
+        p.game_no = 2;
+        p.chosen = None;
+        true
+    };
+    match n {
+        // stage strike, game 1, your strike, 1 left: FD (you), PS and FoD (MORROW) struck in that order; hover Dream Land
+        1 => {
+            p.step = PS_STRIKE;
+            p.mine = true;
+            p.left = 1;
+            p.secs = 24;
+            p.coin_mine = Some(true);
+            p.my_char = Some(fox);
+            p.opp_char = Some(marth);
+            for (k, (id, me)) in [(FD, true), (PS, false), (FOD, false)].into_iter().enumerate() {
+                if frame as usize >= k {
+                    tile(&mut p, id, TL_STRUCK, me);
+                }
+            }
+            l.hover = idx(DL);
+        }
+        // the opponent is striking, 2 left: FD struck by you; MORROW hovers Pokemon Stadium (not mirrored: G9 not built)
+        2 => {
+            p.step = PS_STRIKE;
+            p.mine = false;
+            p.left = 2;
+            p.secs = 17;
+            p.coin_mine = Some(true);
+            p.my_char = Some(fox);
+            p.opp_char = Some(marth);
+            tile(&mut p, FD, TL_STRUCK, true);
+        }
+        // game 2: you lost game 1 on Dream Land, MORROW banned Yoshi's Story, you pick; hover Battlefield
+        3 => {
+            if after_g1(&mut p, DL) {
+                p.score = [0, 1];
+                p.step = PS_PICK;
+                p.mine = true;
+                p.left = 1;
+                p.secs = 28;
+                p.my_char = Some(fox);
+                p.opp_char = Some(marth);
+                tile(&mut p, YS, TL_BANNED, false);
+                tile(&mut p, DL, TL_WON, false);
+            }
+            l.hover = idx(BF);
+        }
+        // character select, game 2 (1-0): you declared, the opponent is choosing
+        4 | 5 => {
+            if after_g1(&mut p, BF) {
+                p.score = [1, 0];
+                p.step = PS_CHAR;
+                if n == 4 {
+                    p.mine = false;
+                    p.my_char = Some(fox);
+                    p.my_color = 0;
+                } else {
+                    p.mine = true;
+                    p.opp_char = Some(marth);
+                }
+            }
+        }
+        // the set intro card before game 2 (1-0 on Battlefield; next: the loser picks)
+        6 => {
+            if after_g1(&mut p, BF) {
+                p.score = [1, 0];
+                p.step = PS_BAN;
+                p.mine = false;
+                p.secs = 30;
+            }
+            l.intro = true;
+        }
+        // set over, 2-1: Dream Land (MORROW), Battlefield (you), Yoshi's Story (you); the site counted it
+        7 => {
+            let games = [DL, BF, YS];
+            let g = (frame as usize).min(2);
+            p.game_no = g as u8 + 1;
+            p.phase = PH_PLAYING;
+            p.chosen = Some(games[g]);
+            p.score = [[0, 0], [0, 1], [1, 1]][g];
+            if frame >= 3 {
+                p.phase = PH_DONE;
+                p.score = [2, 1];
+                p.chosen = None;
+                lad.phase = LP_OVER;
+                lad.wins = [2, 1];
+                lad.verdict = true;
+                lad.won = Some(true);
+                lad.mid_set = false;
+            }
+        }
+        // connection problem in game 2 (1-0): MORROW dropped, 0:12 of 0:30 left
+        _ => {
+            if after_g1(&mut p, BF) {
+                p.score = [1, 0];
+                p.phase = PH_REJOIN;
+                p.rejoin_me = false;
+                p.rejoin_secs = 12;
+                p.my_char = Some(fox);
+                p.opp_char = Some(marth);
+            }
+            l.conn_total = 30;
+        }
+    }
+    lad.wins = if lad.phase == LP_OVER { lad.wins } else { p.score };
+    let game = p.game_no.saturating_sub(1) as u32;
+    let on = move |o: &mut Online| {
+        o.mode = MODE_DIRECT;
+        o.opp_code.set("MORR#7");
+        o.game = game;
+    };
+    (lad, p, on, l)
+}
+
+/// Write demo `n`'s state at `frame` to the host cells; returns the layer's part.
+pub fn write(n: u8, frame: u32) -> Local {
+    let (lad, p, on, l) = state(n, frame);
+    melee_modes::tu::slippi_css::LADDER.with(|x| *x = lad);
+    melee_modes::tu::slippi_proc::PROC.with(|x| *x = p);
+    melee_modes::tu::slippi_css::ONLINE.with(on);
+    l
+}

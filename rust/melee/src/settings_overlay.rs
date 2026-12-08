@@ -7,8 +7,9 @@
 //! the others say "next launch".
 //!
 //! Drawing: the gd-ui-v1 host renderer (melee_modhost `Batch` over the shared `Atlas`, melee_gx ui.rs): with UI mods
-//! loaded the overlay is drawn into their batch (`PresHost::present_with`, after the mods, layer MODAL), else into its
-//! own; either way one instanced draw per present, and nothing at all while closed.
+//! loaded the overlay is drawn into their batch (`PresHost::present_with`, after the mods, layer MODAL), else into the
+//! batch it shares with the set-flow layer (`setflow::Shared`, built once at boot: opening it never builds the atlas's
+//! faces); either way one instanced draw per present, and nothing at all while closed.
 //!
 //! Sim safety: the overlay is harness-owned (a field of `RetailPlay`, never a static, never in the arena). Its only
 //! path into the game is the input boundary: while open it zeroes the owning port's pad (as an exclusive gd-ui
@@ -135,9 +136,8 @@ pub struct Overlay {
     /// Write settings.cfg (off in the unit tests).
     pub save: bool,
     notice: Option<(String, u32)>,
-    /// Own renderer state when no UI mod host exists (created on the first open).
-    pub own: Option<(Batch, Atlas)>,
-    /// The own batch is non-empty on the GPU (a closed overlay clears it once).
+    /// Drawn into the last shared frame (no UI mods: `setflow::Shared`, the batch and atlas built once at boot); the
+    /// window shot then takes the window as shown.
     pub shown: bool,
     /// Quads of the last drawn frame (log / tests).
     pub last_quads: usize,
@@ -375,7 +375,6 @@ impl Overlay {
             changes: Vec::new(),
             save: true,
             notice: None,
-            own: None,
             shown: false,
             last_quads: 0,
             window_mode: false,
@@ -694,7 +693,8 @@ impl Overlay {
     }
 
     /// Draw into `b` (gd-ui-v1 batch, band space 640x480, layer MODAL).
-    pub fn draw(&mut self, b: &mut Batch, a: &Atlas) {
+    pub fn draw(&mut self, b: &mut Batch, a: &mut Atlas) {
+        let a = &*a;
         if !self.open {
             self.last_quads = 0;
             if let Some(s) = self.ticker.as_deref().filter(|s| !s.is_empty()) {
@@ -780,19 +780,9 @@ impl Overlay {
         self.last_quads = b.len() - q0;
     }
 
-    /// The overlay alone as a frame (no UI mod host): (re)builds the own batch. None while closed.
-    pub fn own_frame(&mut self) -> Option<(&melee_gx::ui::UiFrame, &mut Atlas)> {
-        if !self.open && !self.shown && self.ticker.is_none() {
-            return None;
-        }
-        let mut own = self.own.take().unwrap_or_else(|| (Batch::with_capacity(2048), Atlas::new()));
-        own.0.begin();
-        self.draw(&mut own.0, &own.1);
-        own.0.finish(false);
-        self.shown = self.open || self.ticker.is_some();
-        self.own = Some(own);
-        let o = self.own.as_mut().unwrap();
-        Some((&o.0.frame, &mut o.1))
+    /// Anything to draw this tick (open, or the closed overlay's ticker).
+    pub fn wants_draw(&self) -> bool {
+        self.open || self.ticker.is_some()
     }
 }
 
@@ -835,45 +825,8 @@ pub fn palette_theme(style: i32, palette: i32) -> [u32; theme::N_TOKENS as usize
 
 /// CPU raster of a UI frame over a dark background (`MELEE_OVERLAY_SHOT`, headless checks): band space at 2x.
 pub fn raster(frame: &melee_gx::ui::UiFrame, a: &Atlas) -> (u32, u32, Vec<u8>) {
-    let (w, h, s) = (1280u32, 960u32, 2.0f32);
-    let mut px = vec![0u8; (w * h * 4) as usize];
-    for c in px.chunks_mut(4) {
-        c.copy_from_slice(&[40, 52, 70, 255]);
-    }
-    let at = melee_gx::ui::ATLAS as f32;
-    for q in &frame.quads {
-        let [qx, qy, qw, qh] = q.rect;
-        let (x0, y0, x1, y1) = ((qx * s).max(0.0) as i32, (qy * s).max(0.0) as i32, (((qx + qw) * s).min(w as f32)) as i32, (((qy + qh) * s).min(h as f32)) as i32);
-        let c = q.rgba.to_be_bytes();
-        for yy in y0..y1 {
-            for xx in x0..x1 {
-                let u = q.uv[0] + (q.uv[2] - q.uv[0]) * ((xx as f32 + 0.5) / s - qx) / qw;
-                let v = q.uv[1] + (q.uv[3] - q.uv[1]) * ((yy as f32 + 0.5) / s - qy) / qh;
-                // premultiplied source colour and coverage: an analytic shape, or the atlas texel (premultiplied page)
-                let kind = (q.flags & melee_gx::ui::Q_SHAPE_MASK) >> melee_gx::ui::Q_SHAPE_SHIFT;
-                let (src, al) = if kind != 0 {
-                    let (lx, ly) = ((xx as f32 + 0.5) / s - qx - qw * 0.5, (yy as f32 + 0.5) / s - qy - qh * 0.5);
-                    let g = if kind == melee_gx::ui::SHAPE_GLOW { q.shape[2] } else { 0.0 };
-                    let d = melee_gx::ui::sd_round_box(lx, ly, qw * 0.5 - g, qh * 0.5 - g, q.shape[0]) * s;
-                    let co = (0.5 - d).clamp(0.0, 1.0);
-                    let ci = if q.shape[1] > 0.0 { (0.5 - d - q.shape[1] * s).clamp(0.0, 1.0) } else { co };
-                    let c2 = q.rgba2.to_be_bytes();
-                    let (fa, la) = (c[3] as f32 / 255.0 * ci, c2[3] as f32 / 255.0 * (co - ci));
-                    ([0, 1, 2].map(|k| c[k] as f32 * fa + c2[k] as f32 * la), fa + la)
-                } else {
-                    let (tu, tv) = (((u * at) as usize).min(at as usize - 1), ((v * at) as usize).min(a.rows().saturating_sub(1)));
-                    let tx = &a.px[(tv * at as usize + tu) * 4..][..4];
-                    let ca = c[3] as f32 / 255.0;
-                    ([0, 1, 2].map(|k| c[k] as f32 * tx[k] as f32 / 255.0 * ca), ca * tx[3] as f32 / 255.0)
-                };
-                let o = ((yy as u32 * w + xx as u32) * 4) as usize;
-                for k in 0..3 {
-                    px[o + k] = (src[k] + px[o + k] as f32 * (1.0 - al)) as u8;
-                }
-            }
-        }
-    }
-    (w, h, px)
+    let (w, h) = (1280u32, 960u32);
+    (w, h, crate::setflow::raster(frame, a, w, h))
 }
 
 #[cfg(test)]
@@ -924,8 +877,8 @@ mod tests {
         assert_eq!(four[1].button, PAD_BUTTON_X);
         // draw: quads, then B closes
         let mut b = Batch::with_capacity(256);
-        let a = Atlas::new();
-        o.draw(&mut b, &a);
+        let mut a = Atlas::new();
+        o.draw(&mut b, &mut a);
         assert!(o.last_quads > 50);
         let mut l = idle;
         l[1] = pad(PAD_BUTTON_B);

@@ -271,6 +271,10 @@ pub struct RetailPlay {
     pub practice: Option<crate::practice::Practice>,
     /// The in-game settings overlay (settings_overlay.rs; harness-owned, made on the first tick).
     pub settings: Option<crate::settings_overlay::Overlay>,
+    /// The set-flow screens' layer (setflow/mod.rs; harness-owned, drawn on the online select only).
+    setflow: crate::setflow::SetFlowLayer,
+    /// Without UI mods: the batch and atlas the set-flow layer and the settings overlay share, built once at boot.
+    shared: Option<crate::setflow::Shared>,
     hud_request: Option<bool>,
     /// The FPS / ping readout's choices (online, offline), read from settings.cfg on first use (`perf_prefs`).
     perf: Option<(bool, bool)>,
@@ -431,7 +435,7 @@ impl RetailPlay {
             matches: 0, quit_after, max_frames, shot_dir,
             shot_ages: if shot_ages.is_empty() { vec![90] } else { shot_ages },
             shot_pending: None, scene_tick: false, sss_hover_logged: -1, quit: false, failed: None, interp: false, skip_intro: false, audio_on: false, audio: None,
-            rec: None, feed: None, net: None, sync: None, hosted: false, hosted_g: None, rollback_mode: false, detach: Default::default(), delay_line: crate::input_delay::DelayLine::new(0), hud_rates: Default::default(), arm: false, practice: None, settings: None, hud_request: None, perf: None, pacing: None, video: Vec::new(),
+            rec: None, feed: None, net: None, sync: None, hosted: false, hosted_g: None, rollback_mode: false, detach: Default::default(), delay_line: crate::input_delay::DelayLine::new(0), hud_rates: Default::default(), arm: false, practice: None, settings: None, setflow: crate::setflow::SetFlowLayer::new(), shared: None, hud_request: None, perf: None, pacing: None, video: Vec::new(),
             lab: None, lab_gfx: None, lab_clock: 0, lab_cmds: Vec::new(), lab_cmds_host: 0, lab_frame: None, lab_seed: 12345, lab_audio_held: false, lab_launch: false, dumped: 0, last_dump_frame: None, dump_buf: Vec::new(),
             spec_server: None, spec_client: None, ctl: None, rticks: 0, seek_base: None, seek_snaps: Vec::new(), browser: Default::default(), exit_req: None, room_report: None, pose_rig: None, frame_tick: 0, presented_tick: None, boot_menu: std::env::var("MELEE_BOOT_MENU").is_ok_and(|v| v == "1"),
             envoy_fx: Default::default(),
@@ -561,10 +565,17 @@ impl RetailPlay {
         self.apply_rules();
         // the character-select art for the presentation mods (the Envoy picker): decoded from the player's own MnSlChr
         // into host memory, outside the game arena, never read by the sim
-        if self.ui.is_some() && !melee_engine::arena::active() {
+        // ... and for the set-flow screens' cards and board, UI mods or not (agy #3: a plain run has the portraits)
+        if crate::setflow::boot_builds_art(self.ui.is_some(), melee_engine::arena::active()) {
             melee_engine::fighter_art::build_into_ui();
             // the strike board's stage icons, previews and name plates (MnSlMap), the same way
             melee_engine::stage_art::build_into_ui(&melee_modes::tu::slippi_css::ONLINE_STAGES);
+        }
+        // without UI mods the native layers (set flow, settings overlay) share one batch and atlas, built now: never
+        // lazily in a fight (agy #5), never in the arena
+        if self.ui.is_none() && self.shared.is_none() {
+            let _h = SysHeap::enter();
+            self.shared = Some(crate::setflow::Shared::new());
         }
         // GX decode on its own thread, as play.rs does for its engine match (port/memfix): the windowed retail flow
         // never snapshots the arena (play turns trim on), so the thread's frames may hold its blocks. Without this the
@@ -1264,24 +1275,55 @@ impl RetailPlay {
             melee_core::frameprof::add(melee_core::frameprof::C::CaptureNs, t.elapsed().as_nanos() as u64);
         }
         // gd-ui-v1 present (A3 order: events, gd_ui_frame, node trees), after the logic frame
+        // the set-flow layer: the select's cells, once per logic tick (nothing outside the online select)
+        {
+            let _zh = melee_core::frameprof::SlowSpan::new(melee_core::frameprof::Kind::Note, 300, "tick: setflow layer");
+            let _h = SysHeap::enter();
+            self.setflow.tick(self.cur.1);
+        }
         let _zh_ui = melee_core::frameprof::SlowSpan::new(melee_core::frameprof::Kind::Note, 300, "tick: ui present (mod frame)");
-        match (self.ui.as_mut(), self.settings.as_mut()) {
-            (Some(u), Some(o)) => u.present_with(&pres_frame, |b, a| o.draw(b, a)),
-            (Some(u), None) => u.present(&pres_frame),
-            (None, Some(o)) if self.headless && o.open => {
-                // headless: build the frame anyway (the quad count, and MELEE_OVERLAY_SHOT's CPU raster)
-                if let Some((f, a)) = o.own_frame() {
-                    if let Ok(path) = std::env::var("MELEE_OVERLAY_SHOT") {
-                        let (w, h, px) = crate::settings_overlay::raster(f, a);
-                        if write_png(std::path::Path::new(&path), w, h, &px).is_ok() {
-                            log(&format!("settings overlay: shot {path} ({} quads)", f.quads.len()));
-                        }
+        if let Some(u) = self.ui.as_mut() {
+            // the native layers into the mods' batch: the set flow (MENU), then the settings overlay (MODAL)
+            let (sf, ov) = (&mut self.setflow, self.settings.as_mut());
+            u.present_with(&pres_frame, |b, a| {
+                sf.draw(b, a);
+                if let Some(o) = ov {
+                    o.draw(b, a);
+                }
+            });
+        } else if let Some(sh) = self.shared.as_mut() {
+            // no UI mods: the shared batch, built here for every present until the next tick (presenter: `hand`)
+            let _h = SysHeap::enter();
+            sh.build(&mut self.setflow, self.settings.as_mut());
+            if self.headless && self.settings.as_ref().is_some_and(|o| o.open) {
+                // MELEE_OVERLAY_SHOT's CPU raster (headless)
+                if let Ok(path) = std::env::var("MELEE_OVERLAY_SHOT") {
+                    let (f, a) = sh.frame();
+                    let (w, h, px) = crate::settings_overlay::raster(f, a);
+                    if write_png(std::path::Path::new(&path), w, h, &px).is_ok() {
+                        log(&format!("settings overlay: shot {path} ({} quads)", f.quads.len()));
                     }
                 }
             }
-            _ => {}
         }
         drop(_zh_ui);
+        // MELEE_SETFLOW_SHOT (with a demo): the UI frame's CPU raster, once the demo's state settled
+        if let Some((path, w, h)) = self.setflow.shot_due() {
+            let px = match (self.ui.as_ref(), self.shared.as_mut()) {
+                (Some(u), _) => Some(u.with_frame(|f, a| (f.quads.len(), crate::setflow::raster(f, a, w, h)))),
+                (None, Some(sh)) => {
+                    let (f, a) = sh.frame();
+                    Some((f.quads.len(), crate::setflow::raster(f, a, w, h)))
+                }
+                _ => None,
+            };
+            if let Some((n, px)) = px {
+                match write_png(std::path::Path::new(&path), w, h, &px) {
+                    Ok(()) => log(&format!("setflow: shot {path} ({w}x{h}, {n} quads, the layer's {})", self.setflow.last_quads)),
+                    Err(e) => log(&format!("setflow: shot {path}: {e}")),
+                }
+            }
+        }
         self.browser_tick();
         // MELEE_RETAIL_CSSDBG=N: every N ticks on the CSS, port 1's cursor (world units) and the four CPU levels
         if let Some(n) = std::env::var("MELEE_RETAIL_CSSDBG").ok().and_then(|v| v.parse::<u64>().ok()) {
@@ -1500,7 +1542,8 @@ impl RetailPlay {
         // offline fight (training, a CPU) keeps the queue going (ladder_ranked.rs)
         let fight = self.ladder_fight();
         let notice = LADDER_NOTICE.with(|n| n.borrow_mut().take());
-        crate::ladder_client::ui_tick(self.settings.as_mut().unwrap(), fight, notice);
+        let on_results = self.cur.1 as u32 == melee_types::GS_RESULTS;
+        crate::ladder_client::ui_tick(self.settings.as_mut().unwrap(), fight, notice, on_results);
         let o = self.settings.as_mut().unwrap();
         // a rollback run whose GX decode is on its thread cannot switch interpolation on: its row saves for the next
         // launch instead of applying (rv45)
@@ -1879,7 +1922,7 @@ impl RetailPlay {
     fn emit_shot(&mut self) {
         let (Some(name), Some(dir), Some(p)) = (self.shot_pending.take(), self.shot_dir.as_ref(), self.presenter.as_mut()) else { return };
         // with UI mods (or the wait screen's cover, or the settings overlay / ladder ticker) the shot is the window as shown (window-space panels sit outside the EFB)
-        let (w, h, px) = if self.ui.is_some() || self.wait.shown || self.settings.as_ref().is_some_and(|o| o.shown) { p.screenshot_window() } else { (p.renderer.width, p.renderer.height, p.screenshot()) };
+        let (w, h, px) = if self.ui.is_some() || self.wait.shown || self.settings.as_ref().is_some_and(|o| o.shown) || self.shared.as_ref().is_some_and(|s| s.hand) { p.screenshot_window() } else { (p.renderer.width, p.renderer.height, p.screenshot()) };
         let path = dir.join(format!("retail_{name}.png"));
         match write_png(&path, w, h, &px) {
             Ok(()) => log(&format!("screenshot {}", path.display())),
@@ -2133,12 +2176,11 @@ impl RetailPlay {
             if melee_core::frameprof::on() {
                 melee_core::frameprof::add(melee_core::frameprof::C::UiNs, t.elapsed().as_nanos() as u64);
             }
-        } else if let Some(o) = self.settings.as_mut() {
-            // the overlay alone: its own batch (nothing at all while it stays closed; one empty frame after it closes)
-            if let Some((f, a)) = o.own_frame() {
-                ui_set = true;
-                p.renderer.set_ui(Some(f), a);
-            }
+        } else if let Some(sh) = self.shared.as_mut().filter(|s| s.hand) {
+            // the native layers' shared batch (nothing at all while nothing shows; one empty frame after it goes)
+            ui_set = true;
+            let (f, a) = sh.frame();
+            p.renderer.set_ui(Some(f), a);
         }
         // the online start's wait screen over everything (nothing unless the session holds the start for the peer)
         let wait = if matches!(self.cur.1, 2 | 3) { self.net.as_ref().and_then(|n| n.start_wait()) } else { None };

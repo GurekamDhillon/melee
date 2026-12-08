@@ -1999,8 +1999,9 @@ pub enum Fight {
 }
 
 /// Once per tick on the game thread: the match flag for the worker, the LADDER page's rows, the ticker. `notice`: the
-/// ladder's notice for an offline fight (ladder_ranked.rs), shown on the ticker there.
-pub fn ui_tick(o: &mut crate::settings_overlay::Overlay, fight: Fight, notice: Option<String>) {
+/// ladder's notice for an offline fight (ladder_ranked.rs), shown on the ticker there. `on_results`: the results screen
+/// is up (the ticker leaves the set score out there, as during a set: `ticker_text`).
+pub fn ui_tick(o: &mut crate::settings_overlay::Overlay, fight: Fight, notice: Option<String>, on_results: bool) {
     // `LAST` and the view's strings live on the system heap, never in the game arena a load rewinds
     let _s = melee_engine::arena::SysScope::enter();
     use crate::settings_overlay::{LADDER_ACCOUNT, LADDER_STATUS};
@@ -2032,7 +2033,7 @@ pub fn ui_tick(o: &mut crate::settings_overlay::Overlay, fight: Fight, notice: O
     });
     o.set_help(LADDER_STATUS, &text);
     // the strip is on screen: the reason, never the code (owner Dec 6: codes in the F1 Status and the log only)
-    o.ticker = ticker_for(fight, &v, notice, strip_text(&v, auth::now_unix()));
+    o.ticker = ticker_for(fight, &v, notice, ticker_text(&v, in_set(), on_results));
     LAST.with(|l| l.borrow_mut().0 = v);
 }
 
@@ -2109,11 +2110,22 @@ pub fn status_text(v: &View, now: i64) -> String {
 }
 
 /// The strip on the menus: the value and the last fault's reason (`Searching 0:42  Offline`).
+/// The overlay's ticker (audit #5): the strip's text, without the set score while a set is on (`in_set`) or on its
+/// last results screen (`on_results`): the set-flow screens' own strip shows the score there, and two scores that can
+/// disagree for a moment (the site's against the tally) read as a bug.
+pub fn ticker_text(v: &View, in_set: bool, on_results: bool) -> String {
+    status_full(v, auth::now_unix(), false, !(in_set || on_results))
+}
+
 pub fn strip_text(v: &View, now: i64) -> String {
     status_with(v, now, false)
 }
 
 fn status_with(v: &View, now: i64, code: bool) -> String {
+    status_full(v, now, code, true)
+}
+
+fn status_full(v: &View, now: i64, code: bool, score: bool) -> String {
     let mmss = |s: i64| format!("{}:{:02}", s.max(0) / 60, s.max(0) % 60);
     let base = match (&v.acct, &v.queue) {
         (Acct::NotSetUp, _) => "Offline".to_string(),
@@ -2124,10 +2136,13 @@ fn status_with(v: &View, now: i64, code: bool) -> String {
         (_, Queue::Queued { joined_at }) => format!("Searching {}", mmss(now - joined_at)),
         // paired, one side still in another game: the deadline counts down
         (_, Queue::Waiting(w)) => format!("Matched {} {} {}", w.opponent, w.opponent_code, mmss(w.until - now)),
-        (_, Queue::Matched(m)) => match &m.event {
-            Some(e) => format!("{e} {} {} {}-{}", m.opponent, m.opponent_code, m.wins[0], m.wins[1]),
-            None => format!("{} {} {}-{}", m.opponent, m.opponent_code, m.wins[0], m.wins[1]),
-        },
+        (_, Queue::Matched(m)) => {
+            let who = match &m.event {
+                Some(e) => format!("{e} {} {}", m.opponent, m.opponent_code),
+                None => format!("{} {}", m.opponent, m.opponent_code),
+            };
+            if score { format!("{who} {}-{}", m.wins[0], m.wins[1]) } else { who }
+        }
         (_, Queue::Cooldown { until }) => format!("Cooldown {}", mmss(until - now)),
     };
     match v.error {
@@ -2377,6 +2392,19 @@ mod tests {
         assert_eq!(parse_queue(&Json::parse(r#"{"state":"matched","set_id":1,"opponent_code":"TOOLONGTAG#1"}"#).unwrap()), None);
         let r = Ruleset { best_of: 3, stocks: 3, timer_secs: 480, legal_stages: vec![31] };
         assert!(!r.direct_can_play());
+    }
+
+    /// Audit #5: the overlay's ticker leaves the set score out while a set is on and on its last results screen (the
+    /// set-flow screens' strip shows it); elsewhere it stays.
+    #[test]
+    fn ticker_score_hidden_in_set() {
+        let v = View { acct: Acct::SignedIn { name: "Maple".into(), code: None }, queue: Queue::Matched(Matched { set_id: 1, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [1, 0], ruleset: None, event: Some("Winners R2".into()), rejoin: None, procedure: None }), ..View::default() };
+        assert_eq!(ticker_text(&v, false, false), "Winners R2 Zest ZEST#2 1-0");
+        assert_eq!(ticker_text(&v, true, false), "Winners R2 Zest ZEST#2");
+        assert_eq!(ticker_text(&v, false, true), "Winners R2 Zest ZEST#2");
+        // not a set: unchanged
+        let q = View { queue: Queue::Cooldown { until: 0 }, ..v.clone() };
+        assert_eq!(ticker_text(&q, true, true), strip_text(&q, auth::now_unix()));
     }
 
     #[test]

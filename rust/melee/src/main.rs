@@ -39,6 +39,7 @@ mod cosmetics_import;
 mod card_import;
 mod nucleus;
 mod settings_overlay;
+mod setflow;
 mod settings_window;
 mod setup_window;
 mod port_ini;

@@ -69,6 +69,10 @@ const KEY_CODES: &[(&str, u32)] = &[("a", 1), ("enter", 1), ("b", 2), ("esc", 2)
 
 struct SettingsWindow {
     o: Overlay,
+    /// The overlay's batch and atlas (`setflow::Shared`, as the game's), and the set-flow layer it shares them with
+    /// (never active here: no select).
+    sh: crate::setflow::Shared,
+    sf: crate::setflow::SetFlowLayer,
     ini_path: Option<PathBuf>,
     ini: PortIni,
     presenter: Option<Presenter>,
@@ -160,7 +164,8 @@ impl Game for SettingsWindow {
         }
         let p = self.presenter.as_mut().unwrap();
         // drawn while open; after the close the frame is not shown again (the process ends)
-        if let Some((f, a)) = self.o.own_frame() {
+        if self.sh.build(&mut self.sf, Some(&mut self.o)) {
+            let (f, a) = self.sh.frame();
             p.renderer.set_ui(Some(f), a);
         }
         p.present(&melee_engine::gxbridge::shim().gx.state, None);
@@ -255,6 +260,8 @@ pub fn run(args: &[String]) -> ExitCode {
     let shot_at = if script.is_empty() { 40 } else { 20 + 6 * (script.len() as u32 - 1) - 1 };
     let win = SettingsWindow {
         o,
+        sh: crate::setflow::Shared::new(),
+        sf: crate::setflow::SetFlowLayer::with_demo(None),
         ini_path: opts.ini,
         ini,
         presenter: None,

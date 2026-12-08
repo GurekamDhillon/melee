@@ -298,7 +298,7 @@ fn log_panel(b: &mut Batch, p: &Pen, a: &Atlas, d: &BoardData, me: &str, opp: &s
     let g2 = bv.game_no >= 2;
     let head = if g2 { fill(S::Game, &bv.game_no.to_string()).as_str().to_string() } else { s(S::Strikes).to_string() };
     text(b, p, a, px, py, TEXT_TAG, 8.0, MUTED, ALIGN_LEFT, 0.0, &head);
-    let pattern = if g2 { s(S::BanPick).to_string() } else { "1 \u{B7} 2 \u{B7} 1".to_string() };
+    let pattern = if g2 { s(S::BanPick).to_string() } else { s(S::StrikeOrder).to_string() };
     text(b, p, a, x + w - 13.3, py, TEXT_TAG, 8.0, MUTED, ALIGN_RIGHT, 0.0, &pattern);
     // the pips: each logged move solid in its player's colour, the step on now outlined, the rest steel
     let n = (bv.log_n as usize).min(bv.log.len());
@@ -336,7 +336,7 @@ fn log_panel(b: &mut Batch, p: &Pen, a: &Atlas, d: &BoardData, me: &str, opp: &s
         // the last game: its winner bans (they won), the loser picks
         if let Some(stage) = d.log.games.get(bv.game_no as usize - 2).copied().flatten() {
             let won_mine = (d.step == PS_BAN) == bv.mine;
-            text(b, p, a, px, ry(row) + 3.3, TEXT_TAG, 8.0, MUTED, ALIGN_LEFT, 0.0, &format!("G{}", bv.game_no - 1));
+            text(b, p, a, px, ry(row) + 3.3, TEXT_TAG, 8.0, MUTED, ALIGN_LEFT, 0.0, fill(S::GameShort, &(bv.game_no - 1).to_string()).as_str());
             who_plate(b, row, won_mine);
             let wds = fill(S::Won, &stage_name(stage).to_uppercase()).as_str().to_uppercase();
             text(b, p, a, words_x, ry(row), TEXT_BROADCAST, 14.0, TEXT2, ALIGN_LEFT, words_w, &wds);

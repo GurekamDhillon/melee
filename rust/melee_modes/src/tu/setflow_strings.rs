@@ -1,5 +1,6 @@
 //! The one place for the set-flow screens' player-facing wording. The owner approved the wording on Dec 8
-//! (`menu/out_setflow/strings.txt`, plus LOCK IN? / confirm / back / COUNTING GAME {n}… / SET UNDER REVIEW). Every
+//! (`menu/out_setflow/strings.txt`, plus LOCK IN? / confirm / back / COUNTING GAME {n}… / SET UNDER REVIEW, and later the
+//! last five placeholders; BO{n} comes from the approved header). Only `GameShort` (G{n}) is still a placeholder. Every
 //! key not in `PLACEHOLDERS` is approved; a new string is a placeholder (add it to `PLACEHOLDERS`) until the owner
 //! approves it. `approved(k)` reads that status. `CountingGame` is templated: the caller replaces
 //! `{n}`. The entries with data in them are templated the same way ({n} number, {name} player, {stage} stage) and
@@ -14,21 +15,22 @@ pub enum S {
     Counterpick, Game, BanPick, Won, Banned, PickingNow, Ban, WonHere, Pick, LockedIn, Choosing, LockIn, LockInQ,
     Confirm, Back, CountingGame, SetUnderReview, NextLoserPicks, IfNeeded, SetOver, Wins, Continue, Connection,
     SetPaused, Disconnected, Reconnecting, HoldZToLeave, LeavingForfeits, WaitingForResult, DiscArt, ContinueOnSite,
-    ForfeitSet, AForfeitBBack, BestOf,
+    ForfeitSet, AForfeitBBack, BestOf, StrikeOrder, GameShort,
 }
 
 impl S {
-    pub const ALL: [S; 45] = [
+    pub const ALL: [S; 47] = [
         S::YourStrike, S::Left, S::StrikingNow, S::Strikes, S::You, S::Opponent, S::Strike, S::Undo, S::IsStriking,
         S::WaitingFor, S::YourPick, S::Counterpick, S::Game, S::BanPick, S::Won, S::Banned, S::PickingNow, S::Ban,
         S::WonHere, S::Pick, S::LockedIn, S::Choosing, S::LockIn, S::LockInQ, S::Confirm, S::Back, S::CountingGame,
         S::SetUnderReview, S::NextLoserPicks, S::IfNeeded, S::SetOver, S::Wins, S::Continue, S::Connection,
         S::SetPaused, S::Disconnected, S::Reconnecting, S::HoldZToLeave, S::LeavingForfeits, S::WaitingForResult,
-        S::DiscArt, S::ContinueOnSite, S::ForfeitSet, S::AForfeitBBack, S::BestOf,
+        S::DiscArt, S::ContinueOnSite, S::ForfeitSet, S::AForfeitBBack, S::BestOf, S::StrikeOrder,
+        S::GameShort,
     ];
 }
 
-const TABLE: [(S, &str); 45] = [
+const TABLE: [(S, &str); 47] = [
     (S::YourStrike, "YOUR STRIKE"),
     (S::Left, "{n} left"),
     (S::StrikingNow, "striking now"),
@@ -73,12 +75,15 @@ const TABLE: [(S, &str); 45] = [
     (S::ContinueOnSite, "Continue on melee.rs"),
     (S::ForfeitSet, "Forfeit set?"),
     (S::AForfeitBBack, "A Forfeit  B Back"),
-    // the score strip's meta plate (the mockups' "BO3"); a placeholder until the owner approves it
+    // the score strip's meta plate: "BO3" from the approved header "WINNERS R2 · BO3 · GAME 1"
     (S::BestOf, "BO{n}"),
+    (S::StrikeOrder, "1 · 2 · 1"),
+    // the history rows' short game tag; new wording the owner has not seen
+    (S::GameShort, "G{n}"),
 ];
 
 /// Entries the owner has not yet approved.
-pub const PLACEHOLDERS: &[S] = &[S::WaitingForResult, S::DiscArt, S::ContinueOnSite, S::ForfeitSet, S::AForfeitBBack, S::BestOf];
+pub const PLACEHOLDERS: &[S] = &[S::GameShort];
 
 pub fn approved(k: S) -> bool {
     !PLACEHOLDERS.contains(&k)
@@ -110,13 +115,15 @@ mod tests {
 
     /// The owner-approved wording (Dec 8): every line of menu/out_setflow/strings.txt that the table uses, plus the
     /// five extra words. Embedded as literals; the workspace file is not read at test time.
-    const APPROVED: [&str; 39] = [
+    const APPROVED: [&str; 46] = [
         "YOUR STRIKE", "{n} left", "striking now", "STRIKES", "YOU", "OPPONENT", "STRIKE", "UNDO", "IS STRIKING",
         "WAITING FOR {name}", "YOUR PICK", "counterpick", "GAME {n}", "BAN · PICK", "won · {stage}",
         "banned {stage}", "picking now", "BAN", "WON HERE", "PICK", "LOCKED IN", "CHOOSING", "LOCK IN",
         "NEXT · LOSER PICKS", "if needed", "SET OVER", "{name} WINS", "CONTINUE", "CONNECTION", "set is paused",
         "DISCONNECTED", "RECONNECTING", "HOLD Z TO LEAVE", "leaving forfeits the set",
         "LOCK IN?", "confirm", "back", "COUNTING GAME {n}…", "SET UNDER REVIEW",
+        "WAITING FOR RESULT", "DISC ART", "Continue on melee.rs", "Forfeit set?", "A Forfeit  B Back", "BO{n}",
+        "1 · 2 · 1",
     ];
 
     #[test]
@@ -136,7 +143,7 @@ mod tests {
 
     #[test]
     fn placeholders_are_exactly_the_non_approved_keys() {
-        let want = [S::WaitingForResult, S::DiscArt, S::ContinueOnSite, S::ForfeitSet, S::AForfeitBBack, S::BestOf];
+        let want = [S::GameShort];
         assert_eq!(PLACEHOLDERS, &want[..]);
         for k in S::ALL {
             assert_eq!(approved(k), !PLACEHOLDERS.contains(&k), "{:?}", k);
@@ -153,6 +160,8 @@ mod tests {
         assert_eq!(fill(S::Banned, "Yoshi's Story").as_str(), "banned Yoshi's Story");
         assert_eq!(fill(S::CountingGame, "3").as_str(), "COUNTING GAME 3…");
         assert_eq!(fill(S::BestOf, "3").as_str(), "BO3");
+        assert_eq!(fill(S::GameShort, "2").as_str(), "G2");
+        assert_eq!(s(S::StrikeOrder), "1 · 2 · 1");
         assert_eq!(fill(S::Undo, "x").as_str(), "UNDO"); // no slot: unchanged
     }
 

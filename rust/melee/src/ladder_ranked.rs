@@ -114,6 +114,8 @@ struct St {
     fault_seen: u32,
     /// Frames the set's connect has been searching (C01).
     connecting: u32,
+    /// The set's connect never linked (C01): it dials again while the site holds the set ([`redial_step`]).
+    redial: Option<Redial>,
     /// A local request's state is kept (frames left) while the view still shows `hold_from`.
     hold: u32,
     hold_from: Kind,
@@ -400,6 +402,7 @@ impl RetailPlay {
                 }
                 lc::send(Cmd::Forfeit(set));
                 st.rejoin = None;
+                st.redial = None;
                 ST.with(|s| *s.borrow_mut() = st);
                 self.ladder_over(set, Some(lc::G05), false);
                 return None;
@@ -512,7 +515,7 @@ impl RetailPlay {
         // dead kept link, or a drop on the strike screen, counts)
         let on_set_select = (on_css || sc::on_sss()) && mode == so::MODE_DIRECT && lc::set_id() != 0;
         let likely_over = lc::projected_over() || lc::set_decided();
-        match select_drop(lc::set_id() != 0, on_set_select, conn, st.set_linked == lc::set_id() && st.set_linked != 0, st.rejoin.is_some() || st.over.is_some(), lc::last_connect().is_some(), likely_over) {
+        match select_drop(lc::set_id() != 0, on_set_select, conn, st.set_linked == lc::set_id() && st.set_linked != 0, st.rejoin.is_some() || st.over.is_some() || st.redial.is_some(), lc::last_connect().is_some(), likely_over) {
             SelectDrop::Linked => st.set_linked = lc::set_id(),
             SelectDrop::Unlinked => st.set_linked = 0,
             SelectDrop::SetOver => {
@@ -600,6 +603,32 @@ impl RetailPlay {
                         o.search_again = true;
                         o.start_locks = false;
                     });
+                }
+            }
+        }
+
+        // the set's connect that never linked (C01): the select dials the same code again after 5, 10, 20, then every
+        // 30 s, while the site holds the set (Dec 8 staging: the opponent was not searching yet at boot; C01 cancelled
+        // the search and the select sat on "Could not connect" until a restart). Hold Z still asks "Forfeit set?"
+        if let Some(r) = st.redial.as_mut() {
+            let held = lc::set_id() == r.set
+                && !lc::set_decided()
+                && matches!(&v.queue, Queue::Matched(m) if m.set_id == r.set)
+                && lc::last_connect().is_some();
+            let confirm = sc::ladder().confirm;
+            let asking = sc::with(|o| redial_asking(o, confirm));
+            let leave = matches!(req, sc::LREQ_LEAVE | sc::LREQ_FORFEIT);
+            match redial_step(r, RedialIn { held, on_set_select, conn, asking, leave }) {
+                RedialAct::Wait => {}
+                RedialAct::Dial => {
+                    if conn != sc::CONN_IDLE || sc::with(|o| !o.search_again) {
+                        log(&format!("set {}: {} dialling {} again (C01 number {})", r.set, lc::C01.code, sc::with(|o| o.search_code.as_str().to_string()), r.attempt + 1));
+                    }
+                    sc::with(redial_dial);
+                }
+                RedialAct::Drop => {
+                    log(&format!("set {}: the re-dial after C01 ends ({})", r.set, if conn == sc::CONN_SUCCESS { "linked" } else if leave { "the set was left" } else if !held { "the site no longer holds the set" } else { "the select was left" }));
+                    st.redial = None;
                 }
             }
         }
@@ -710,6 +739,12 @@ impl RetailPlay {
                     o.error = lc::C01.reason.into();
                 });
                 st.fault_seen = v.fault_seq;
+                // the site still holds the set: dial again after a wait, never sit on the panel (Dec 8 staging)
+                if !lc::set_decided() && matches!(&v.queue, Queue::Matched(m) if m.set_id == lc::set_id()) && lc::last_connect().is_some() {
+                    let r = redial_after_c01(st.redial, lc::set_id());
+                    log(&format!("set {}: {} the set is still on: dialling again in {} s", r.set, lc::C01.code, r.wait / 60));
+                    st.redial = Some(r);
+                }
             }
         } else {
             st.connecting = 0;
@@ -828,6 +863,7 @@ impl RetailPlay {
             let mut s = s.borrow_mut();
             s.over = Some(OverSt { set, frames: 0, word_at: None, note, tally, opp });
             s.rejoin = None;
+            s.redial = None;
             s.found = None;
             s.autosearch = false;
         });
@@ -1075,6 +1111,89 @@ pub fn select_drop(in_set: bool, on_set_select: bool, conn: u8, linked: bool, wa
         sc::CONN_ERROR | sc::CONN_IDLE => SelectDrop::Unlinked,
         _ => SelectDrop::Keep,
     }
+}
+
+/// The set's connect that never linked (C01) dials again after these waits (seconds), the last one repeating, for as
+/// long as the site holds the set (Dec 8 staging: the opponent was not searching yet at boot; the select sat on
+/// "Could not connect" until a restart).
+pub const REDIAL_SECS: [u32; 4] = [5, 10, 20, 30];
+
+/// The re-dial after a C01: the set, the C01s so far (0: the first), the frames left before the dial.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Redial {
+    pub set: i64,
+    pub attempt: u32,
+    pub wait: u32,
+}
+
+/// What the re-dial does this tick ([`redial_step`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RedialAct {
+    Wait,
+    /// Search again now ([`redial_dial`]).
+    Dial,
+    /// Over: linked, the set over or gone on the site, the select left, the set left with Z.
+    Drop,
+}
+
+/// The re-dial's inputs: `held` the site still holds the set (`lc::set_id()` is it and not `set_decided`);
+/// `on_set_select` the set's Direct select is up; `conn` its state; `asking` Z is held or "Forfeit set?" is up
+/// ([`redial_asking`]); `leave` the player left the set or the queue this tick.
+#[derive(Clone, Copy, Debug)]
+pub struct RedialIn {
+    pub held: bool,
+    pub on_set_select: bool,
+    pub conn: u8,
+    pub asking: bool,
+    pub leave: bool,
+}
+
+/// A C01 for `set` (pure, tested): the next wait of [`REDIAL_SECS`] after `prev`'s for the same set, else the first.
+pub fn redial_after_c01(prev: Option<Redial>, set: i64) -> Redial {
+    let attempt = prev.filter(|p| p.set == set).map_or(0, |p| p.attempt + 1);
+    let secs = REDIAL_SECS[(attempt as usize).min(REDIAL_SECS.len() - 1)];
+    Redial { set, attempt, wait: secs * 60 }
+}
+
+/// One tick of the re-dial (pure, tested). The error panel counts down, then dials; an idle select (Z cleared the
+/// panel) dials at once, as the between-games wait does; a search runs its own 60 s (and C01 again). Nothing dials
+/// while Z is held or "Forfeit set?" is up.
+pub fn redial_step(r: &mut Redial, i: RedialIn) -> RedialAct {
+    if !i.held || !i.on_set_select || i.leave || i.conn == sc::CONN_SUCCESS {
+        return RedialAct::Drop;
+    }
+    if i.asking {
+        return RedialAct::Wait;
+    }
+    match i.conn {
+        sc::CONN_ERROR => {
+            r.wait = r.wait.saturating_sub(1);
+            if r.wait == 0 {
+                RedialAct::Dial
+            } else {
+                RedialAct::Wait
+            }
+        }
+        sc::CONN_IDLE => RedialAct::Dial,
+        _ => RedialAct::Wait,
+    }
+}
+
+/// Z is held on the set's select, or "Forfeit set?" is up (`confirm`): the re-dial waits.
+pub fn redial_asking(o: &sc::Online, confirm: bool) -> bool {
+    confirm || o.z_hold > 0
+}
+
+/// The select searches the set's code again: idle with the search asked for (the host's `take_search_again`, a new
+/// session). Never a lock-in: no Start lock-in, no lock carried from before the C01.
+pub fn redial_dial(o: &mut sc::Online) {
+    o.conn = sc::CONN_IDLE;
+    o.error.clear();
+    o.lock = None;
+    o.lock_stage = None;
+    o.local_ready = false;
+    o.start_locks = false;
+    o.search_again = true;
 }
 
 /// The site's procedure state for game `game_no` is stale after the lock-in `l` (pure, tested): the game locked in
@@ -1362,6 +1481,88 @@ mod tests {
         assert_eq!(select_drop(true, true, E, true, false, true, true), SelectDrop::SetOver);
         assert_eq!(select_drop(true, true, E, false, false, true, true), SelectDrop::Unlinked, "never linked");
         assert_eq!(select_drop(true, true, S, true, false, true, true), SelectDrop::Linked);
+    }
+
+    /// Dec 8 staging: a bracket set matched at boot, the opponent not searching yet; the set's connect gave up after
+    /// 60 s ("C01 Could not connect", the search cancelled) and never dialled again: only a restart helped. While the
+    /// site still holds the set, C01 dials again after 5 s, then 10, 20, and every 30 s.
+    #[test]
+    fn a_c01_at_boot_dials_again_with_backoff() {
+        use sc::{CONN_ERROR as E, CONN_MATCHMAKING as M};
+        let held = RedialIn { held: true, on_set_select: true, conn: E, asking: false, leave: false };
+        let mut r: Option<Redial> = None;
+        for want in [5, 10, 20, 30, 30] {
+            let mut x = redial_after_c01(r, 4);
+            assert_eq!((x.set, x.wait), (4, want * 60), "C01 number {}", x.attempt + 1);
+            for n in 1..want * 60 {
+                assert_eq!(redial_step(&mut x, held), RedialAct::Wait, "frame {n} of {want} s");
+            }
+            assert_eq!(redial_step(&mut x, held), RedialAct::Dial, "after {want} s");
+            // the dial searches (its own 60 s and C01 again): nothing more until then
+            assert_eq!(redial_step(&mut x, RedialIn { conn: M, ..held }), RedialAct::Wait);
+            r = Some(x);
+        }
+        // another set's C01 starts over at 5 s
+        assert_eq!(redial_after_c01(r, 5).wait, 5 * 60);
+        // linked: the wait is over
+        let mut x = redial_after_c01(None, 4);
+        assert_eq!(redial_step(&mut x, RedialIn { conn: sc::CONN_SUCCESS, ..held }), RedialAct::Drop);
+    }
+
+    /// No dial once the site says the set is over or it is gone (`held` false), or off the set's select.
+    #[test]
+    fn no_redial_once_the_set_is_over_or_gone() {
+        let held = RedialIn { held: true, on_set_select: true, conn: sc::CONN_ERROR, asking: false, leave: false };
+        let mut x = redial_after_c01(None, 4);
+        x.wait = 1;
+        assert_eq!(redial_step(&mut x, RedialIn { held: false, ..held }), RedialAct::Drop, "the site: over or gone");
+        let mut x = redial_after_c01(None, 4);
+        x.wait = 1;
+        assert_eq!(redial_step(&mut x, RedialIn { on_set_select: false, ..held }), RedialAct::Drop, "the select was left");
+    }
+
+    /// Z: a press clears the C01 panel and dials at once (as in the between-games wait); held, it asks "Forfeit set?"
+    /// and nothing dials while it is held or asked; A forfeits and the re-dial is gone.
+    #[test]
+    fn z_leave_cancels_the_redial() {
+        use melee_types::{HSD_PAD_A, HSD_PAD_Z};
+        let (z, a) = (HSD_PAD_Z as u32, HSD_PAD_A as u32);
+        let mut o = sc::Online { mode: so::MODE_DIRECT, conn: sc::CONN_ERROR, error: lc::C01.reason.into(), chosen: true, ..Default::default() };
+        let mut x = redial_after_c01(None, 4);
+        let held = RedialIn { held: true, on_set_select: true, conn: sc::CONN_ERROR, asking: false, leave: false };
+        let tick = |o: &sc::Online, confirm: bool| RedialIn { conn: o.conn, asking: redial_asking(o, confirm), ..held };
+        // a Z press: cleared, idle, dialled at once
+        let r = sc::mid_set_keys(&mut o, false, z, 0);
+        assert!(r.4);
+        assert_eq!(redial_step(&mut x, tick(&o, false)), RedialAct::Dial, "Z cleared the panel: dial now");
+        // Z held from the error panel: no dial while it is held, nor while "Forfeit set?" is up
+        let mut o = sc::Online { mode: so::MODE_DIRECT, conn: sc::CONN_ERROR, error: lc::C01.reason.into(), chosen: true, ..Default::default() };
+        let mut x = redial_after_c01(None, 4);
+        let mut confirm = sc::mid_set_keys(&mut o, false, z, z).0;
+        assert_eq!(redial_step(&mut x, tick(&o, confirm)), RedialAct::Wait, "Z held");
+        while !confirm {
+            confirm = sc::mid_set_keys(&mut o, confirm, 0, z).0;
+            assert_eq!(redial_step(&mut x, tick(&o, confirm)), RedialAct::Wait, "Z held or the question up");
+        }
+        for _ in 0..600 {
+            let c = sc::mid_set_keys(&mut o, true, 0, 0).0;
+            assert_eq!(redial_step(&mut x, tick(&o, c)), RedialAct::Wait, "the question up");
+        }
+        let r = sc::mid_set_keys(&mut o, true, a, a);
+        assert_eq!(r.2, Some(sc::LREQ_FORFEIT), "A forfeits the set");
+        assert_eq!(redial_step(&mut x, RedialIn { leave: true, ..tick(&o, false) }), RedialAct::Drop, "the set left: no re-dial");
+    }
+
+    /// The re-dial searches again; it never locks in on its own (a fresh session, no Start lock-in, no lock carried).
+    #[test]
+    fn the_redial_never_locks_in() {
+        let mut o = sc::Online { mode: so::MODE_DIRECT, conn: sc::CONN_ERROR, error: lc::C01.reason.into(), lock: Some((20, 1)), lock_stage: Some(3), start_locks: true, chosen: true, cancel: true, ..Default::default() };
+        redial_dial(&mut o);
+        assert_eq!((o.conn, o.error.as_str(), o.search_again), (sc::CONN_IDLE, "", true));
+        assert_eq!((o.lock, o.lock_stage, o.start_locks, o.local_ready), (None, None, false, false), "nothing locks in");
+        assert!(o.chosen, "the fighter stays chosen");
+        // what `take_search_again` hands the host: an idle select asked to search
+        assert!(o.search_again && o.conn == sc::CONN_IDLE, "the host starts the search");
     }
 
     #[test]

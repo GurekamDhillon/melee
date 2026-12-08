@@ -9,7 +9,7 @@ pub use super::setflow_opt::{Optimism, Shown};
 pub use super::setflow_strings::{s, S};
 use super::slippi_css::{Ladder, Online, Text, LP_OVER, LP_REJOIN};
 use super::slippi_proc::{
-    Proc, PF_GUIDED, PF_OFF, PH_PROCEDURE, PH_REJOIN, PS_BAN, PS_CHAR, PS_PICK, PS_STRIKE, TL_BANNED, TL_NONE, TL_OUT,
+    Proc, PF_GUIDED, PF_OFF, PF_PENDING, PH_PROCEDURE, PH_REJOIN, PS_BAN, PS_CHAR, PS_PICK, PS_STRIKE, TL_BANNED, TL_NONE, TL_OUT,
     TL_STRUCK,
 };
 
@@ -101,7 +101,8 @@ pub struct Strip {
 /// numbers its game from the tally.
 pub fn strip(lad: &Ladder, sh: &Shown, me: &str) -> Strip {
     let p = &sh.0;
-    let guided = p.front == PF_GUIDED;
+    // as `card`'s Guided flow: the procedure's score also on the stale PF_PENDING state between games
+    let guided = p.front == PF_GUIDED || p.front == PF_PENDING;
     let score = if guided { p.score } else { lad.wins };
     let game_no = if guided { p.game_no } else { lad.wins[0].saturating_add(lad.wins[1]).saturating_add(1) };
     Strip {
@@ -281,7 +282,8 @@ pub fn card(flow: Flow, lad: &Ladder, on: &Online, sh: &Shown, log: &SetLog, kin
         return Card::None;
     }
     if lad.phase == LP_OVER {
-        let won = lad.verdict.then(|| lad.wins[0] > lad.wins[1]);
+        // the site's winner only, never the score's (a counted forfeit can be 0-0)
+        let won = if lad.verdict { lad.won } else { None };
         return Card::Over { won, score: lad.wins, games: log.games };
     }
     let Some(kind) = kind else { return Card::None };
@@ -336,15 +338,22 @@ pub fn opp_name(lad: &Ladder, on: &Online) -> Text<32> {
     }
 }
 
-/// At most `max_chars` characters: a longer name is cut at a character boundary and ends with `ell` (counted in).
+/// At most `max_chars` characters and 32 bytes: a longer name is cut at a character boundary and ends with `ell`
+/// (counted in both). A limit shorter than `ell` cuts with no ellipsis.
 pub fn fit_name(name: &str, max_chars: usize, ell: &str) -> Text<32> {
-    if name.chars().count() <= max_chars {
+    const CAP: usize = 32;
+    // the byte offset after the first `n` characters
+    let end = |n: usize| name.char_indices().nth(n).map_or(name.len(), |(i, _)| i);
+    if name.chars().count() <= max_chars && name.len() <= CAP {
         return name.into();
     }
-    let keep = max_chars.saturating_sub(ell.chars().count());
-    let cut = name.char_indices().nth(keep).map_or(name.len(), |(i, _)| i);
-    let mut out = String::with_capacity(cut + ell.len());
-    out.push_str(&name[..cut]);
+    let ell_chars = ell.chars().count();
+    let (mut keep, ell) = if max_chars < ell_chars || ell.len() > CAP { (max_chars, "") } else { (max_chars - ell_chars, ell) };
+    while keep > 0 && end(keep) + ell.len() > CAP {
+        keep -= 1;
+    }
+    let mut out = String::with_capacity(CAP);
+    out.push_str(&name[..end(keep)]);
     out.push_str(ell);
     out.as_str().into()
 }
@@ -430,6 +439,12 @@ mod tests {
         assert_eq!(fit_name("Averyveryverylongtagname", 12, "…").as_str(), "Averyveryve…");
         assert_eq!(fit_name("Averyveryverylongtagname", 12, "...").as_str(), "Averyvery...");
         assert_eq!(fit_name("Zest", 12, "…").as_str(), "Zest");
+        assert_eq!(fit_name("Averyvery", 2, "...").as_str(), "Av", "a limit under the ellipsis: no ellipsis, never longer");
+        // multi-byte: 12 three-byte characters are 36 bytes, over Text<32>: cut with the ellipsis visible
+        let cjk = "漢字漢字漢字漢字漢字漢字";
+        let f = fit_name(cjk, 12, "…");
+        assert!(f.as_str().ends_with('…') && f.as_str().len() <= 32 && f.as_str().chars().count() <= 12, "{f}");
+        assert_eq!(f.as_str(), "漢字漢字漢字漢字漢…");
     }
     #[test] fn board_lays_out_n_tiles() {
         let b = board(&shown(strike_proc()), &Optimism::default(), &SetLog::default(), 0);
@@ -484,10 +499,14 @@ mod tests {
     #[test] fn over_card_waits_for_verdict() {
         let over = Ladder { on: true, phase: LP_OVER, wins: [2, 1], verdict: false, ..Default::default() };
         assert!(matches!(card(Flow::Guided, &over, &online(), &shown(Proc::default()), &SetLog::default(), None), Card::Over { won: None, .. }));
-        let counted = Ladder { verdict: true, ..over };
+        let counted = Ladder { verdict: true, won: Some(true), ..over };
         assert!(matches!(card(Flow::Guided, &counted, &online(), &shown(Proc::default()), &SetLog::default(), None), Card::Over { won: Some(true), .. }));
-        let lost = Ladder { wins: [0, 2], ..counted };
+        let lost = Ladder { wins: [0, 2], won: Some(false), ..counted };
         assert!(matches!(card(Flow::Ladder, &lost, &online(), &shown(Proc::default()), &SetLog::default(), None), Card::Over { won: Some(false), score: [0, 2], .. }));
+        // a counted forfeit: the site's winner, whatever the score says
+        let forfeit = Ladder { wins: [0, 0], won: Some(true), ..counted };
+        assert!(matches!(card(Flow::Guided, &forfeit, &online(), &shown(Proc::default()), &SetLog::default(), None), Card::Over { won: Some(true), score: [0, 0], .. }));
+        assert!(matches!(card(Flow::Guided, &Ladder { verdict: false, ..forfeit }, &online(), &shown(Proc::default()), &SetLog::default(), None), Card::Over { won: None, .. }), "no count: no winner");
     }
     #[test] fn intro_score_is_sites() {
         let lad = Ladder { on: true, mid_set: true, wins: [2, 0], ..Default::default() };
@@ -524,5 +543,7 @@ mod tests {
         let st = strip(&lad, &shown(g), "Zest");
         assert_eq!((st.head_event.as_str(), st.best_of, st.game_no, st.me.as_str(), st.opp.as_str(), st.score), ("Winners R2", 3, 2, "Zest", "Kestrel", [1, 0]));
         assert_eq!(strip(&lad, &shown(Proc::default()), "Zest").score, [2, 0]);
+        // the stale PF_PENDING state between games: the procedure's score, as the card shows
+        assert_eq!(strip(&lad, &shown(Proc { front: PF_PENDING, ..g }), "Zest").score, [1, 0]);
     }
 }

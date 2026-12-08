@@ -267,6 +267,8 @@ pub struct Ladder {
     /// [`LP_OVER`]: the site counted the set (`line2` is its `Counted`, and `wins` its score); false while the word is
     /// pending or not a count, and outside the set-over screen. The set-over card names a winner only then.
     pub verdict: bool,
+    /// [`LP_OVER`] with `verdict`: the site's winner (`Verdict.won`; a forfeit's need not follow the score).
+    pub won: Option<bool>,
 }
 /// No ladder panel state (idle: Start queues).
 pub const LP_IDLE: u8 = 0;

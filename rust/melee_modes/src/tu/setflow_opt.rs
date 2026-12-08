@@ -2,7 +2,7 @@
 //! rolls back. Decisions never read the projection (`Shown`): only the view-model does.
 
 use super::slippi_css::HostCell;
-use super::slippi_proc::{Proc, ProcReq, PF_GUIDED, PS_BAN, PS_CHAR, PS_PICK, PS_STRIKE, TL_BANNED, TL_CHOSEN, TL_STRUCK};
+use super::slippi_proc::{Proc, ProcReq, PF_GUIDED, PH_REJOIN, PS_BAN, PS_CHAR, PS_PICK, PS_STRIKE, TL_BANNED, TL_CHOSEN, TL_STRUCK};
 
 /// A move the site has not answered in this many frames rolls back (mirrors `ladder_ranked::SENT_FRAMES`).
 pub const OPT_OVERDUE_FRAMES: u16 = 300;
@@ -61,11 +61,14 @@ pub fn opt_tick(o: &mut Optimism, p: &Proc) -> Settle {
     o.shake = o.shake.saturating_sub(1);
     let Some(mv) = o.mv else { return Settle::Idle };
     if p.front != PF_GUIDED || p.game_no != o.game_no {
-        o.mv = None;
-        o.frames = 0;
+        *o = Optimism::default();
         return Settle::Idle;
     }
+    // a drop never settles the move: while the set waits for a player, the clock to overdue stands still
     let overdue = |o: &mut Optimism| {
+        if p.phase == PH_REJOIN {
+            return false;
+        }
         o.frames = o.frames.saturating_add(1);
         o.frames >= OPT_OVERDUE_FRAMES
     };
@@ -105,17 +108,17 @@ pub fn opt_tick(o: &mut Optimism, p: &Proc) -> Settle {
 
 /// What the move's pending look covers beside the site's `Proc`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Pending {
+pub(super) struct Pending {
     /// The stage tile overlaid by a pending strike / ban / pick.
-    tile: Option<u16>,
+    pub(super) tile: Option<u16>,
     /// My declaration is pending.
-    mine: bool,
+    pub(super) mine: bool,
 }
 
 /// The site's `Proc` with the pending move overlaid: for the view-model only (`setflow_view.rs`); decisions read the
 /// site's `Proc`, never this.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Shown(Proc, Pending);
+pub struct Shown(pub(super) Proc, pub(super) Pending);
 
 pub fn project(p: &Proc, o: &Optimism) -> Shown {
     let mut q = *p;
@@ -214,6 +217,27 @@ mod tests {
         let p = strike_proc(); let mut o = Optimism::default(); opt_note(&mut o, ProcReq::Stage { id: 31 }, &p);
         let rj = Proc { phase: PH_REJOIN, ..p }; // same rev: the set waits, nothing settled
         assert_eq!(opt_tick(&mut o, &rj), Settle::Pending);
+    }
+    /// A drop longer than the overdue time never settles the move: it waits for the site's word.
+    #[test] fn long_drop_never_goes_overdue() {
+        let p = strike_proc(); let mut o = Optimism::default(); opt_note(&mut o, ProcReq::Stage { id: 31 }, &p);
+        let rj = Proc { phase: PH_REJOIN, ..p };
+        for i in 0..OPT_OVERDUE_FRAMES + 10 {
+            assert_eq!(opt_tick(&mut o, &rj), Settle::Pending, "tick {i}");
+            assert!(o.mv.is_some());
+        }
+        let d = Proc { step: PS_CHAR, ..strike_proc() }; let mut o2 = Optimism::default();
+        opt_note(&mut o2, ProcReq::Declare { ck: 20, color: 1 }, &d);
+        let drj = Proc { phase: PH_REJOIN, ..d };
+        for _ in 0..OPT_OVERDUE_FRAMES + 10 { assert_eq!(opt_tick(&mut o2, &drj), Settle::Pending); }
+        assert!(o2.mv.is_some(), "the CSS declaration offer stays closed through the drop");
+    }
+    #[test] fn front_change_clears_a_shake() {
+        let p = strike_proc(); let mut o = Optimism::default(); opt_note(&mut o, ProcReq::Stage { id: 31 }, &p);
+        assert_eq!(opt_tick(&mut o, &Proc { rev: 11, ..p }), Settle::RolledBack);
+        opt_note(&mut o, ProcReq::Stage { id: 32 }, &Proc { rev: 11, ..p });
+        assert_eq!(opt_tick(&mut o, &Proc { rev: 11, front: PF_FALLBACK, ..p }), Settle::Idle);
+        assert_eq!((o.shake, o.shake_id), (0, 0));
     }
     #[test] fn game_change_or_front_change_drops_silently() {
         let p = strike_proc(); let mut o = Optimism::default(); opt_note(&mut o, ProcReq::Stage { id: 31 }, &p);

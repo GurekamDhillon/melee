@@ -53,7 +53,8 @@ pub fn confirm_step<T: Copy + PartialEq>(c: &mut Confirm<T>, offer: Option<T>, a
     let in_window = c.a_window > 0;
     c.a_window = c.a_window.saturating_sub(1);
     if a {
-        if in_window {
+        // the double tap is the CSS's only (its pick asks late); on the board a Send always follows a shown Ask
+        if in_window && auto_ask {
             c.a_extra = true;
         } else {
             c.a_window = DOUBLE_TAP_FRAMES;
@@ -113,6 +114,11 @@ mod tests {
         let mut late = vec![(None, true, false)]; late.extend(std::iter::repeat((None, false, false)).take(DOUBLE_TAP_FRAMES as usize));
         late.push((None, true, false)); late.push((Some(20u8), false, false));
         assert_eq!(sends(&run(true, &late)), 0);
+    }
+    /// Board: A on a struck tile (no offer), a flick to an open tile, then A: that A asks, never sends.
+    #[test] fn board_second_a_never_sends_unasked() {
+        let v = run(false, &[(None, true, false), (Some(32), false, false), (Some(32), true, false), (Some(32), false, false)]);
+        assert_eq!(v, [ConfirmAct::Ask(32)]); assert_eq!(sends(&v), 0);
     }
     #[test] fn moving_off_the_offer_cancels() {
         let v = run(false, &[(Some(31), true, false), (Some(32), false, false), (Some(32), true, false)]);

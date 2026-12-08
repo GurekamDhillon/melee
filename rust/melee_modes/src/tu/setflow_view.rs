@@ -5,6 +5,7 @@
 #![allow(dead_code)]
 
 pub use super::setflow::Flow;
+use super::setflow::screens;
 pub use super::setflow_opt::{Optimism, Shown};
 pub use super::setflow_strings::{s, S};
 use super::slippi_css::{Ladder, Online, Text, LP_OVER, LP_REJOIN};
@@ -325,6 +326,33 @@ pub fn conn(flow: Flow, on: &Online, lad: &Ladder, sh: &Shown) -> Option<ConnVie
     Some(ConnView { me_dropped, secs, total: secs, forfeit_line: true, hold: on.z_hold })
 }
 
+/// The scene under the set flow's layers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SetScreen { Css, Board, Card, Fight }
+
+/// One drawn layer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Top { None, Board, Css, Intro, Over, Conn, Plate }
+
+/// The layers to draw, back to front (padded with `Top::None`). Off and the fight draw none (menus only). The set-over
+/// card stands alone. The intro card covers any scene; the connection panel sits on the base layer (`conn` comes from
+/// [`conn`], which also covers the drop in `PH_REJOIN`).
+pub fn top(flow: Flow, screen: SetScreen, _sh: &Shown, card: &Card, conn: &Option<ConnView>) -> [Top; 3] {
+    if flow == Flow::Off || screen == SetScreen::Fight {
+        return [Top::None; 3];
+    }
+    let scr = screens(flow);
+    let base = match card {
+        Card::Over { .. } => return [Top::Over, Top::None, Top::None],
+        Card::Intro { .. } => Top::Intro,
+        Card::None if screen == SetScreen::Board && scr.board => Top::Board,
+        Card::None if scr.plate => Top::Plate,
+        Card::None if scr.stamps => Top::Css,
+        Card::None => Top::None,
+    };
+    [base, if conn.is_some() { Top::Conn } else { Top::None }, Top::None]
+}
+
 /// The opponent's name for every set-flow piece: the site's display name, else the connect code, else OPPONENT.
 pub fn opp_name(lad: &Ladder, on: &Online) -> Text<32> {
     if !lad.name.is_empty() {
@@ -545,5 +573,48 @@ mod tests {
         assert_eq!(strip(&lad, &shown(Proc::default()), "Zest").score, [2, 0]);
         // the stale PF_PENDING state between games: the procedure's score, as the card shows
         assert_eq!(strip(&lad, &shown(Proc { front: PF_PENDING, ..g }), "Zest").score, [1, 0]);
+    }
+    fn top_conn(flow: Flow) -> Option<ConnView> {
+        let on = Online { z_hold: 0, ..online() };
+        let rj = Proc { front: PF_GUIDED, phase: PH_REJOIN, rejoin_secs: 12, ..Default::default() };
+        conn(flow, &on, &Ladder::default(), &shown(rj))
+    }
+    fn intro() -> Card { Card::Intro { kind: CardKind::Score, game_no: 2, score: [1, 0], games: [None; 5] } }
+    #[test] fn conn_over_board() {
+        let sh = shown(Proc::default());
+        let c = top_conn(Flow::Guided);
+        assert!(c.is_some());
+        assert_eq!(top(Flow::Guided, SetScreen::Board, &sh, &Card::None, &c), [Top::Board, Top::Conn, Top::None]);
+        assert_eq!(top(Flow::Guided, SetScreen::Board, &sh, &Card::None, &None), [Top::Board, Top::None, Top::None]);
+    }
+    #[test] fn card_covers() {
+        let sh = shown(Proc::default());
+        for scr in [SetScreen::Css, SetScreen::Board, SetScreen::Card] {
+            assert_eq!(top(Flow::Guided, scr, &sh, &intro(), &None), [Top::Intro, Top::None, Top::None], "{scr:?}");
+        }
+        let c = top_conn(Flow::Guided);
+        assert_eq!(top(Flow::Guided, SetScreen::Card, &sh, &intro(), &c), [Top::Intro, Top::Conn, Top::None]);
+    }
+    #[test] fn over_alone() {
+        let sh = shown(Proc::default());
+        let over = Card::Over { won: Some(true), score: [2, 0], games: [None; 5] };
+        let c = top_conn(Flow::Guided);
+        assert_eq!(top(Flow::Guided, SetScreen::Card, &sh, &over, &c), [Top::Over, Top::None, Top::None]);
+        assert_eq!(top(Flow::Ladder, SetScreen::Css, &sh, &over, &None), [Top::Over, Top::None, Top::None]);
+    }
+    #[test] fn fallback_plate() {
+        let sh = shown(Proc::default());
+        assert_eq!(top(Flow::Fallback, SetScreen::Css, &sh, &Card::None, &None), [Top::Plate, Top::None, Top::None]);
+        assert_eq!(top(Flow::Guided, SetScreen::Css, &sh, &Card::None, &None), [Top::Css, Top::None, Top::None]);
+        // no board in a flow without one: the CSS layer, not the board
+        assert_eq!(top(Flow::Ladder, SetScreen::Board, &sh, &Card::None, &None), [Top::Css, Top::None, Top::None]);
+    }
+    #[test] fn off_draws_nothing() {
+        let sh = shown(Proc::default());
+        let c = top_conn(Flow::Guided);
+        for scr in [SetScreen::Css, SetScreen::Board, SetScreen::Card, SetScreen::Fight] {
+            assert_eq!(top(Flow::Off, scr, &sh, &intro(), &c), [Top::None; 3], "{scr:?}");
+        }
+        assert_eq!(top(Flow::Guided, SetScreen::Fight, &sh, &intro(), &c), [Top::None; 3], "menus only");
     }
 }

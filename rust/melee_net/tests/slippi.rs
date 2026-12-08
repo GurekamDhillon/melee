@@ -72,7 +72,8 @@ fn run(loss: u32, lag_ms: u64, frames: i32) {
     assert_eq!(ca.remote_checksums.get(&(frames - 3)), Some(&(0x1000 + frames as u32)));
     // each side's hello (0xDE) came in on the reliable channel, ahead of the selections: they know each other
     assert!(ca.peer_is_ours(0) && cb.peer_is_ours(0), "our hello was not seen");
-    assert!(!ca.peer_is_ours(melee_net::slippi::FEAT_STRIKES), "no bracket feature is announced yet");
+    let bracket = melee_net::slippi::FEAT_STRIKES | melee_net::slippi::FEAT_DECLARE;
+    assert!(ca.peer_is_ours(bracket) && cb.peer_is_ours(bracket), "the bracket procedure's features are announced");
     eprintln!("loss {loss}% lag {lag_ms}ms: {frames} frames, ping {} us, max queue {}", ca.ping_us(), ca.stats.max_queue);
     ca.disconnect(0);
     let t1 = Instant::now();

@@ -3624,7 +3624,7 @@ pub unsafe fn mnStageSel_TestSeekStick(open: u64) -> Option<(i8, i8)> {
     for i in 0..mnStageSel_IconCount.min(SSS_ICON_MAX) {
         let row = mnStageSel_803F06D0[i as usize];
         let k = row.stkind;
-        if row.x0.is_null() || (row.x8 as i32) < 2 || !(0..64).contains(&k) || open & (1u64 << k) == 0 {
+        if row.x0.is_null() || (row.x8 as i32) < 2 || !(0..64).contains(&k) || open & (1u64 << k) == 0 { // semantics: allow(test pads only: steers a scripted stick, never in the sim)
             continue;
         }
         let mut p = Vec3 { x: 0., y: 0., z: 0. };
@@ -3637,7 +3637,7 @@ pub unsafe fn mnStageSel_TestSeekStick(open: u64) -> Option<(i8, i8)> {
     }
     let (dx, dy, _) = best?;
     // the cursor moves 0.03 x stick per frame: half the way each frame, never past the target
-    let st = |v: f32| if v.abs() < 0.4 { 0 } else { (v / 0.06).clamp(-100.0, 100.0).abs().max(30.0).copysign(v) as i8 };
+    let st = |v: f32| if v.abs() < 0.4 { 0 } else { (v / 0.06).clamp(-100.0, 100.0).abs().max(30.0).copysign(v) as i8 }; // semantics: allow(test pads only: steers a scripted stick, never in the sim)
     Some(if dx.abs() < 0.4 && dy.abs() < 0.4 { (0, 0) } else { (st(dx), st(dy)) })
 }
 

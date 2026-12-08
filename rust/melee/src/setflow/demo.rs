@@ -45,6 +45,7 @@ pub struct Local {
 /// layer's own part.
 pub fn state(n: u8, frame: u32) -> (Ladder, Proc, impl Fn(&mut Online), Local) {
     let mut lad = Ladder { on: true, phase: LP_SET, mid_set: true, ..Ladder::default() };
+    // MORROW (and KESTREL in mod.rs) are fixture/test data, not strings of the table.
     lad.name.set("MORROW");
     lad.code.set("MORR#7");
     lad.event.set("WINNERS R2");

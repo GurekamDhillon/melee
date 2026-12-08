@@ -708,16 +708,9 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
     if trigger & START != 0 && !local {
         eprintln!("online css: Start (connection {conn}, fighter chosen {ready}, fighter {ck})");
     }
-    // the set flows' confirm (Task 10): outside a set nothing is asked or masked; in a set but not connected, no offer
-    // (a question up closes; A / B still count as acting on a door start)
-    let set_flow = lad.on && lad.mid_set && mode != so::MODE_RANKED;
-    if !set_flow {
-        CSS_CONFIRM.with(|c| *c = CssConfirm::default());
-    } else if conn != CONN_SUCCESS {
-        CSS_CONFIRM.with(|c| {
-            css_confirm_step(c, None, trigger, ready);
-        });
-    }
+    // the set flows' confirm (Task 10): only where it runs is anything asked or masked
+    let runs = confirm_runs(mode, &lad, &super::slippi_proc::proc());
+    CSS_CONFIRM.with(|c| css_gate(c, runs, conn == CONN_SUCCESS, trigger, ready));
     if mode == so::MODE_RANKED {
         // the ladder's select (melee/src/ladder_ranked.rs): its states come from the ladder, never from a Slippi
         // session; Start (a fighter chosen) queues again, Z leaves the queue. Nothing here locks in or searches.
@@ -1129,6 +1122,33 @@ pub fn css_confirm_step(c: &mut CssConfirm, offer: Option<u8>, trigger: u32, rea
         c.door.acted = true;
     }
     act
+}
+
+/// Whether `inputs` steps the confirm on this select (pure): a Direct set's guided procedure, or the ladder flow (a
+/// ladder set, or a bracket set without a procedure). The fallback and a procedure not started yet (`PF_PENDING`)
+/// never do: no question, and no A masked there.
+pub fn confirm_runs(mode: i32, lad: &Ladder, p: &super::slippi_proc::Proc) -> bool {
+    use super::slippi_proc::{PF_GUIDED, PF_PENDING};
+    if mode != so::MODE_DIRECT || !lad.on || !lad.mid_set {
+        return false;
+    }
+    match p.front {
+        PF_GUIDED => true,
+        PF_PENDING => false,
+        _ => super::setflow::flow_of(&Online { mode, ..Default::default() }, lad, p, super::setflow::Flow::Off) == super::setflow::Flow::Ladder,
+    }
+}
+
+/// The confirm off its path (pure), every select frame before `inputs` goes on: where it never runs (`!runs`) the cell
+/// is cleared, door start included, so A is the cursor's (fix round 1: a game-2 door on the fallback kept A masked for
+/// good, and a puck put back in the hand could never be placed again); where it runs but the link is not up, it steps
+/// with no offer (a question closes; A / B still count as acting on a door start).
+pub fn css_gate(c: &mut CssConfirm, runs: bool, connected: bool, trigger: u32, ready: bool) {
+    if !runs {
+        *c = CssConfirm::default();
+    } else if !connected {
+        css_confirm_step(c, None, trigger, ready);
+    }
 }
 
 /// What the lock-in tail of `inputs` did.
@@ -2332,6 +2352,45 @@ mod confirm_tests {
         assert_eq!(lock_tail(&mut o, adv, false, true, 20, 1, true, WINNER_WON, None, false, 7), Tail::Locked(None));
         assert_eq!(o.lock, Some((20, 1)));
         assert!(!advance_of(true, START, true, false, false), "a set flow: neither START nor the search's START lock in");
+    }
+
+    fn set_lad() -> Ladder {
+        Ladder { on: true, mid_set: true, phase: LP_SET, ..Default::default() }
+    }
+
+    /// Fix round 1: a game-2 door on the fallback (the set page picks) never runs the confirm: nothing stays masked,
+    /// and after B (the puck to the hand) A places the fighter.
+    #[test]
+    fn fallback_door_start_never_masks() {
+        let p = Proc { front: sp::PF_FALLBACK, ..Default::default() };
+        let lad = set_lad();
+        assert!(!confirm_runs(so::MODE_DIRECT, &lad, &p));
+        let mut c = CssConfirm::opened(true);
+        css_gate(&mut c, false, true, 0, true);
+        assert!(!css_masked(&c), "no mask at the door");
+        css_gate(&mut c, false, true, B, false);
+        assert!(!css_masked(&c));
+        assert_eq!(cursor_trigger(A, css_masked(&c)), A, "A reaches the cursor: the fighter is placed");
+        // a ladder set on the fallback front is the ladder flow (random stage): the confirm runs there
+        assert!(confirm_runs(so::MODE_DIRECT, &Ladder { random_stage: true, ..lad }, &p));
+    }
+
+    /// Fix round 1: a procedure not started yet (PF_PENDING) runs no confirm either: no mask.
+    #[test]
+    fn pending_front_never_masks() {
+        let p = Proc { front: sp::PF_PENDING, ..Default::default() };
+        assert!(!confirm_runs(so::MODE_DIRECT, &set_lad(), &p));
+        let mut c = CssConfirm::opened(true);
+        css_gate(&mut c, confirm_runs(so::MODE_DIRECT, &set_lad(), &p), true, 0, true);
+        assert!(!css_masked(&c));
+        assert_eq!(cursor_trigger(A, css_masked(&c)), A);
+        // the flows that run it keep the door start
+        assert!(confirm_runs(so::MODE_DIRECT, &set_lad(), &guided_proc()));
+        assert!(confirm_runs(so::MODE_DIRECT, &set_lad(), &Proc::default()), "a bracket set without a procedure: the ladder flow");
+        let mut c = CssConfirm::opened(true);
+        css_gate(&mut c, true, true, 0, true);
+        assert!(css_masked(&c), "connected, the guided / ladder frame steps it");
+        assert!(!confirm_runs(so::MODE_DIRECT, &Ladder { mid_set: false, ..set_lad() }, &guided_proc()), "outside a set");
     }
 
     #[test]

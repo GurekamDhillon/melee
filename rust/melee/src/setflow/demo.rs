@@ -1,4 +1,4 @@
-//! TEST ONLY: `MELEE_SETFLOW_DEMO=01..08` (and 10..15), the approved mockups' states (menu/out_setflow/01..08, made by
+//! TEST ONLY: `MELEE_SETFLOW_DEMO=01..08` (and 10..16), the approved mockups' states (menu/out_setflow/01..08, made by
 //! menu/pipeline/setflow/setflow.py) written to the select's host cells (`PROC`, `LADDER`, `ONLINE`) every tick, so the
 //! set-flow layer's drawing can be iterated on them without a site or a peer. Compiled out with `real-net` (the same
 //! as `MELEE_NP_TEST_FEATURES`): a release build never reads the variable.
@@ -20,7 +20,7 @@ pub const DL: u16 = 0x1C;
 pub const BF: u16 = 0x1F;
 pub const FD: u16 = 0x20;
 
-/// The demo asked for (1..=8, 10..=15), or None. Always None in a real-net build.
+/// The demo asked for (1..=8, 10..=16), or None. Always None in a real-net build.
 pub fn from_env() -> Option<u8> {
     #[cfg(feature = "real-net")]
     let v: Option<u8> = None;
@@ -31,9 +31,10 @@ pub fn from_env() -> Option<u8> {
 
 /// `01`..`08` (or `1`..`8`), `10` (the board's question, Task 9), `11` (the select's question, Task 10) and the
 /// cards of Task 11: `12` (the intro card counting game 1), `13` (the set under review), `14` (waiting for the
-/// opponent's fighter), `15` (a set over whose final word is not a count: not counted, the set forfeited).
+/// opponent's fighter), `15` (a set over whose final word is not a count: not counted, the set forfeited) and `16`
+/// (Task 13: demo 08's connection panel when I am the one who dropped: RECONNECTING).
 pub fn parse(s: &str) -> Option<u8> {
-    s.trim().parse::<u8>().ok().filter(|n| (1..=8).contains(n) || (10..=15).contains(n))
+    s.trim().parse::<u8>().ok().filter(|n| (1..=8).contains(n) || (10..=16).contains(n))
 }
 
 /// The scene the demo draws as: the character select for its CSS states (04, 05, 11), else the stage select.
@@ -224,12 +225,12 @@ pub fn state(n: u8, frame: u32) -> (Ladder, Proc, impl Fn(&mut Online), Local) {
                 lad.mid_set = false;
             }
         }
-        // connection problem in game 2 (1-0): MORROW dropped, 0:12 of 0:30 left
+        // connection problem in game 2 (1-0): MORROW dropped, 0:12 of 0:30 left (16: I dropped)
         _ => {
             if after_g1(&mut p, BF) {
                 p.score = [1, 0];
                 p.phase = PH_REJOIN;
-                p.rejoin_me = false;
+                p.rejoin_me = n == 16;
                 p.rejoin_secs = 12;
                 p.my_char = Some(fox);
                 p.opp_char = Some(marth);
@@ -239,10 +240,15 @@ pub fn state(n: u8, frame: u32) -> (Ladder, Proc, impl Fn(&mut Online), Local) {
     }
     lad.wins = if lad.phase == LP_OVER { lad.wins } else { p.score };
     let game = p.game_no.saturating_sub(1) as u32;
+    // the connection panels (08, 16): Z held 42 of FORFEIT_HOLD's 120 frames, the mockup's 35% ring
+    let z_hold = if matches!(n, 8 | 16) { Some(42u16) } else { None };
     let on = move |o: &mut Online| {
         o.mode = MODE_DIRECT;
         o.opp_code.set("MORR#7");
         o.game = game;
+        if let Some(z) = z_hold {
+            o.z_hold = z;
+        }
     };
     (lad, p, on, l)
 }

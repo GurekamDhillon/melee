@@ -10,13 +10,14 @@
 //!
 //! The strike board (Task 9, [`board`]) takes over the online stage select in a guided set's stage steps; the
 //! character select of the guided and ladder flows draws its strip, stamps and "LOCK IN?" over the vanilla select
-//! (Task 10, [`css`]); the other screens (Tasks 11-14) still draw the skeleton's placeholder (the 4:3 band's outline
-//! and the score strip's plates). `MELEE_SETFLOW_DEMO=01..08, 10..15` (not in real-net builds) writes the mockups'
+//! (Task 10, [`css`]); the connection panel (Task 13, [`conn`]) sits over any of them; the other screens still draw the skeleton's placeholder (the 4:3 band's outline
+//! and the score strip's plates). `MELEE_SETFLOW_DEMO=01..08, 10..16` (not in real-net builds) writes the mockups'
 //! states to the cells every tick
 //! and draws over whatever scene shows; `MELEE_SETFLOW_SHOT=<png>` rasters the UI frame once the demo settled
 //! (`MELEE_SETFLOW_SHOT_SIZE=1280x720|1920x1080`, `MELEE_SETFLOW_SHOT_ASPECT=wide|4:3`).
 pub mod board;
 pub mod cards;
+pub mod conn;
 pub mod css;
 pub mod demo;
 pub mod look;
@@ -232,8 +233,10 @@ pub struct SetFlowLayer {
     #[allow(dead_code)]
     intro_frames: u16,
     /// The connection wait's whole length (the first `secs` seen for this wait).
-    #[allow(dead_code)]
     conn_total: i16,
+    /// The connection panel this tick (Task 13), drawn over every other piece; its ticks shown.
+    conn: Option<conn::ConnData>,
+    conn_frames: u32,
     art: ArtCache,
     /// Drawing this tick (a set flow on the online select).
     on: bool,
@@ -303,6 +306,8 @@ impl SetFlowLayer {
             score_tick: u16::MAX,
             intro_frames: 0,
             conn_total: 0,
+            conn: None,
+            conn_frames: 0,
             art: ArtCache::default(),
             on: false,
             demo,
@@ -390,6 +395,7 @@ impl SetFlowLayer {
             self.board = None;
             self.css = None;
             self.card = None;
+            self.conn = None;
             self.set_hold(0);
             return;
         }
@@ -401,6 +407,7 @@ impl SetFlowLayer {
             self.board = None;
             self.css = None;
             self.card = None;
+            self.conn = None;
             self.set_hold(0);
             return;
         }
@@ -424,8 +431,10 @@ impl SetFlowLayer {
         if !select {
             self.board = None;
             self.css = None;
+            self.conn = None;
             return;
         }
+        self.conn_step(o, lad, p, &opt);
         // the strike board: a guided set's stage step, on the stage select it takes over
         let stage_step = p.phase == PH_PROCEDURE && matches!(p.step, PS_STRIKE | PS_BAN | PS_PICK);
         self.css_step(scene, o, lad, p, &opt);
@@ -549,6 +558,7 @@ impl SetFlowLayer {
             self.card = None;
             self.board = None;
             self.css = None;
+            self.conn = None;
         }
     }
 
@@ -596,6 +606,42 @@ impl SetFlowLayer {
         });
     }
 
+    /// The connection panel (Task 13): `setflow_view::conn` over the cells, on the select only; the wait's length is
+    /// the first seconds seen for it (a demo gives its own).
+    fn conn_step(&mut self, o: &Online, lad: &Ladder, p: &Proc, opt: &melee_modes::tu::setflow_opt::Optimism) {
+        let sh = project(p, opt);
+        let Some(view) = melee_modes::tu::setflow_view::conn(self.flow, o, lad, &sh) else {
+            if self.conn.is_some() {
+                eprintln!("setflow: connection panel down");
+            }
+            self.conn = None;
+            self.conn_frames = 0;
+            if self.demo.is_none() {
+                self.conn_total = 0;
+            }
+            return;
+        };
+        let secs = conn::clock(&view, lad);
+        if let Some(s) = secs {
+            if self.conn_total < s {
+                self.conn_total = s;
+            }
+        }
+        if self.conn.is_none() {
+            eprintln!("setflow: connection panel up ({}, {:?} s)", if view.me_dropped { "I dropped" } else { "the opponent dropped" }, secs);
+        }
+        let me = melee_modes::tu::slippi_css::user().0;
+        let mut strip = melee_modes::tu::setflow_view::strip(lad, &sh, &me);
+        strip.opp = melee_modes::tu::setflow_view::opp_name(lad, o);
+        self.conn = Some(conn::ConnData { view, strip, confirm: lad.confirm, secs, total: self.conn_total, frame: self.conn_frames });
+        self.conn_frames = self.conn_frames.saturating_add(1);
+    }
+
+    /// The connection panel is up (a set waits for a dropped player, on the select).
+    pub fn conn_up(&self) -> bool {
+        self.on && self.conn.is_some()
+    }
+
     /// The character select's pieces (Task 10): the guided and ladder flows on the online CSS.
     fn css_step(&mut self, scene: u8, o: &Online, lad: &Ladder, p: &Proc, opt: &melee_modes::tu::setflow_opt::Optimism) {
         if scene as u32 != melee_types::GS_CSS || !screens(self.flow).stamps {
@@ -641,33 +687,34 @@ impl SetFlowLayer {
         if let Some(d) = self.card {
             // the card covers every other piece (the score strip, the board, the select's stamps)
             cards::draw(b, &mut p, a, &mut self.art, &d);
-            self.last_quads = b.len() - q0;
-            return;
-        }
-        if let Some(d) = self.board {
+        } else if let Some(d) = self.board {
             board::draw(b, &mut p, a, &mut self.art, &d);
-            self.last_quads = b.len() - q0;
-            return;
-        }
-        if let Some(d) = self.css {
+        } else if let Some(d) = self.css {
             css::draw(b, &mut p, a, &d);
-            self.last_quads = b.len() - q0;
-            return;
+        } else if self.conn.is_none() {
+            self.placeholder(b, &p, a);
         }
-        let a = &*a;
+        // the connection panel over the base (`setflow_view::top`: Conn over the base layer)
+        if let Some(d) = self.conn {
+            conn::draw(b, &mut p, a, &d);
+        }
+        self.last_quads = b.len() - q0;
+    }
+
+    /// The skeleton's placeholder (the screens no task draws yet).
+    fn placeholder(&self, b: &mut Batch, p: &Pen, a: &Atlas) {
         // the 4:3 band's outline (the screens are laid out on it; wide windows reach past it)
         let [x, y, w, h] = look::BAND;
         let t = 2.0;
-        b.rect(&p, a, x, y, w, t, look::ME, 0.0);
-        b.rect(&p, a, x, y + h - t, w, t, look::ME, 0.0);
-        b.rect(&p, a, x, y, t, h, look::ME, 0.0);
-        b.rect(&p, a, x + w - t, y, t, h, look::ME, 0.0);
+        b.rect(p, a, x, y, w, t, look::ME, 0.0);
+        b.rect(p, a, x, y + h - t, w, t, look::ME, 0.0);
+        b.rect(p, a, x, y, t, h, look::ME, 0.0);
+        b.rect(p, a, x + w - t, y, t, h, look::ME, 0.0);
         // the score strip's placeholder: its plate, the meta plate over it, the two name plates
-        b.rect(&p, a, 160.0, 10.0, 320.0, 44.0, look::RAISED & 0xFFFF_FF00 | 0xE0, 0.0);
-        b.rect(&p, a, 250.0, 4.0, 140.0, 12.0, look::STEEL, look::SHEAR);
-        b.rect(&p, a, 170.0, 24.0, 100.0, 22.0, look::ME, look::SHEAR);
-        b.rect(&p, a, 370.0, 24.0, 100.0, 22.0, look::THEM, look::SHEAR);
-        self.last_quads = b.len() - q0;
+        b.rect(p, a, 160.0, 10.0, 320.0, 44.0, look::RAISED & 0xFFFF_FF00 | 0xE0, 0.0);
+        b.rect(p, a, 250.0, 4.0, 140.0, 12.0, look::STEEL, look::SHEAR);
+        b.rect(p, a, 170.0, 24.0, 100.0, 22.0, look::ME, look::SHEAR);
+        b.rect(p, a, 370.0, 24.0, 100.0, 22.0, look::THEM, look::SHEAR);
     }
 
     /// The demo's shot is due this tick: (path, width, height). Once.
@@ -949,8 +996,9 @@ mod tests {
         assert_eq!(demo::parse("11"), Some(11));
         assert_eq!(demo::parse("14"), Some(14));
         assert_eq!(demo::parse("15"), Some(15));
-        assert_eq!(demo::parse("16"), None);
-        for n in (1..=8).chain(10..=15) {
+        assert_eq!(demo::parse("16"), Some(16));
+        assert_eq!(demo::parse("17"), None);
+        for n in (1..=8).chain(10..=16) {
             let mut sf = SetFlowLayer::with_demo(None);
             for f in 0..5 {
                 let (lad, p, on, _) = demo::state(n, f);

@@ -436,6 +436,8 @@ struct World {
     /// Every command the game sent the ladder thread, and the set-over screens that came (entries into `LP_OVER`).
     cmds: Vec<String>,
     overs: u32,
+    /// The set's link is not kept after the next game: its results lead to `ladder_set_over` (`slippi_after_back`).
+    after_back: bool,
     _serial: (MutexGuard<'static, ()>, MutexGuard<'static, ()>),
 }
 
@@ -483,6 +485,7 @@ impl World {
             last_pick: None,
             cmds: Vec::new(),
             overs: 0,
+            after_back: false,
             _serial: serial,
         };
         w.lad.pump();
@@ -733,6 +736,12 @@ impl World {
             if *n == 0 {
                 // the set goes on (its link kept): back to the select for the next game (`start_rematch`)
                 self.results = None;
+                if self.after_back {
+                    // browser.rs slippi_after_back -> ladder_set_over: the select of the set-over screen
+                    show(true, false);
+                    let _ = self.rp.ladder_set_over();
+                    return;
+                }
                 sc::begin(so::MODE_DIRECT, "");
                 let (games, pick, won) = (self.games, self.last_pick, self.winner == Side::Me);
                 sc::with(|o| {
@@ -916,6 +925,15 @@ fn game_one(w: &mut World) -> u16 {
 /// A bracket set played 0-2 here, up to the select after its last game: game 1's procedure, game 2's ban and pick,
 /// the re-declaration (the winner first, then the loser, whose door starts on its game-1 fighter).
 fn two_games(w: &mut World) {
+    two_games_on(w);
+    // Zest wins game 2: 0-2 as played here; the set goes on (its link kept) until the site's word
+    w.until("game 2 over, back on the select", 100, |w| w.games == 2 && screens() == Some((true, false)) && w.conn() == sc::CONN_SUCCESS);
+    w.ticks(30);
+    assert!(w.lock().is_none() && sc::ladder().phase == sc::LP_SET, "no lock-in past the set's last game");
+}
+
+/// [`two_games`] up to game 2's match.
+fn two_games_on(w: &mut World) {
     game_one(w);
     // Zest wins game 1; the site counts it as the game ends (both uploads in)
     w.winner = Side::Opp;
@@ -949,10 +967,14 @@ fn two_games(w: &mut World) {
     assert_eq!((w.lock(), sc::with(|o| o.lock_stage)), (Some((FOX, 1)), Some(31)), "the loser's pick goes with its lock-in");
     w.peer_ready = true;
     w.until("game 2 on", 10, |w| w.fight.is_some());
-    // Zest wins game 2: 0-2 as played here; the set goes on (its link kept) until the site's word
-    w.until("game 2 over, back on the select", 100, |w| w.games == 2 && screens() == Some((true, false)) && w.conn() == sc::CONN_SUCCESS);
-    w.ticks(30);
-    assert!(w.lock().is_none() && sc::ladder().phase == sc::LP_SET, "no lock-in past the set's last game");
+}
+
+/// The set-over screen's own score (what it shows until the site's word: the latched end's, the last game in), not
+/// the verdict's.
+fn assert_score_before_the_word(want: [i64; 2]) {
+    assert_eq!(sc::ladder().phase, sc::LP_OVER);
+    assert_eq!(ST.with(|s| s.borrow().over.map(|o| o.tally)), Some(want), "the set-over screen's score");
+    assert_eq!(over_lines(want, None, None)[0], "Lost 0-2");
 }
 
 /// Scenario 1, its games: game 1's strikes, game 2's ban and pick, the re-declaration (winner first, then the loser
@@ -977,6 +999,7 @@ fn a_bracket_set_ends_on_the_sites_queue_answer() {
     w.site.with(|s| s.count_game(Side::Opp));
     w.lad.poll();
     w.until("the set-over screen", 30, |_| sc::ladder().phase == sc::LP_OVER);
+    assert_score_before_the_word([0, 2]);
     w.until("the site's word", 30, |_| sc::ladder().line2.as_str() == "Counted");
     let l = sc::ladder();
     assert_eq!((l.line1.as_str(), l.line3.as_str(), l.event.as_str()), ("Lost 0-2", "", "Winter Cup"));
@@ -998,11 +1021,13 @@ fn the_set_ends_once(upload_first: bool) {
     if upload_first {
         w.lad.upload_answer(SET, &up);
         w.until("the set-over screen (the upload's answer)", 30, |_| sc::ladder().phase == sc::LP_OVER);
+        assert_score_before_the_word([0, 2]);
         w.ticks(5);
         w.lad.poll();
     } else {
         w.lad.poll();
         w.until("the set-over screen (the queue's answer)", 30, |_| sc::ladder().phase == sc::LP_OVER);
+        assert_score_before_the_word([0, 2]);
         w.ticks(5);
         w.lad.upload_answer(SET, &up);
     }
@@ -1019,6 +1044,41 @@ fn the_set_ends_once(upload_first: bool) {
     assert!(!w.cmds.iter().any(|c| c == "Busy(true)"), "the set's link is not another online game: {:?}", w.cmds);
     assert_eq!(w.site.reqs("queue?busy=1"), 0);
     assert!(w.lock().is_none());
+    assert_no_stale_end(&mut w);
+}
+
+/// Nothing of the set's end is left: no latch, and a plain Direct select later (no set) is not taken for it.
+fn assert_no_stale_end(w: &mut World) {
+    assert_eq!(lc::over_latched(), None);
+    sc::wait_start(so::MODE_DIRECT, "ABCD#1");
+    show(true, false);
+    w.ticks(60);
+    assert_eq!(w.overs, 1, "no second set-over screen");
+    assert!(sc::ladder().phase != sc::LP_OVER && !sc::with(|o| o.cancel), "a plain Direct select is left alone");
+}
+
+/// The site ends the set while the last game's results are up (its queue answer then): ui_tick ends the set here
+/// before the results are left, and the way back (`ladder_set_over`, not kept: `slippi_after_back`) shows the
+/// set-over screen for the latched set, its score and the site's word, once.
+#[test]
+fn the_set_ends_during_the_last_games_results() {
+    let mut w = World::new(SiteSt::new(true));
+    two_games_on(&mut w);
+    w.after_back = true;
+    w.until("game 2's results", 100, |w| w.games == 2 && w.results.is_some());
+    w.ticks(2);
+    w.site.with(|s| s.count_game(Side::Opp));
+    w.lad.poll();
+    w.ticks(2);
+    assert_eq!(lc::set_id(), 0, "ui_tick ended the set here during the results");
+    w.until("the set-over screen after the results", RESULTS_FRAMES + 5, |_| sc::ladder().phase == sc::LP_OVER);
+    assert_score_before_the_word([0, 2]);
+    w.until("the site's word", 30, |_| sc::ladder().line2.as_str() == "Counted");
+    assert_eq!(w.site.with(|s| s.reqs.iter().filter(|r| **r == format!("GET /ladder/api/sets/{SET}")).count()), 1, "the set's word asked");
+    w.until("back to the online menu", OVER_FRAMES + 10, |_| so::take_online_menu_request());
+    assert_eq!((lc::set_id(), sc::ladder()), (0, sc::Ladder::default()));
+    assert!(!w.cmds.iter().any(|c| c == "Busy(true)"));
+    assert_no_stale_end(&mut w);
 }
 
 #[test]

@@ -956,7 +956,12 @@ pub fn over_latched() -> Option<(i64, [i64; 2])> {
 pub fn take_over(set: i64) -> Option<[i64; 2]> {
     let mut o = OVER.lock().unwrap_or_else(|e| e.into_inner());
     o.shown = set;
-    o.latched.take().filter(|l| l.0 == set).map(|l| l.1)
+    // (another set's latch is left alone)
+    if o.latched.is_some_and(|l| l.0 == set) {
+        o.latched.take().map(|l| l.1)
+    } else {
+        None
+    }
 }
 
 /// The site's word on the set (pure, tested): `wins` `[me, opponent]`, `state` the set's state when the answer carries
@@ -980,7 +985,8 @@ fn site_says(set_id: i64, wins: [i64; 2], state: Option<&str>) {
         log(&format!("set {set_id}: the site says the set is over ({}-{}, {})", wins[0], wins[1], state.unwrap_or("by the score")));
         let best = projected().unwrap_or(wins);
         let mut o = OVER.lock().unwrap_or_else(|e| e.into_inner());
-        if o.shown != set_id {
+        // (checked again under the lock: a new set's connect, `tally_start`, may have come meanwhile)
+        if o.shown != set_id && set_id == TALLY_SET.load(Ordering::Relaxed) {
             o.latched = Some((set_id, best));
         }
     }

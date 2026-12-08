@@ -479,12 +479,14 @@ impl RetailPlay {
         // select's link is closed and the set-over screen comes (the client never leaves on its own count). The site's
         // end is latched (`lc::over_latched`): the overlay's ui_tick, before the step, ends the set here as soon as
         // the queue leaves `matched`, so `set_id` / `set_decided` may already be cleared
-        if let Some((set, _)) = lc::over_latched().filter(|_| st.over.is_none() && on_css && mode == so::MODE_DIRECT) {
+        if let Some((set, _)) = lc::over_latched().filter(|_| st.over.is_none() && (on_css || sss_up()) && mode == so::MODE_DIRECT) {
             log("the site says the set is over: leaving the set's select");
             sc::with(|o| o.cancel = true);
+            // the site ended it while the set waited for a player who dropped: nobody came back (G04), as before
+            let note = st.rejoin.filter(|r| r.set == set && r.why != lc::G07).map(|_| lc::G04);
             st.rejoin = None;
             ST.with(|s| *s.borrow_mut() = st);
-            self.ladder_over(set, None, false);
+            self.ladder_over(set, note, false);
             return None;
         }
 
@@ -850,7 +852,8 @@ impl RetailPlay {
     /// A ladder game's results are done and the set's link is gone (`slippi_after_back`): a drop with the set still
     /// on is the between-games wait (the set's select dials the opponent again, up to 2:00); else the set-over screen.
     pub(super) fn ladder_set_over(&mut self) -> bool {
-        let set = lc::set_id();
+        // (a set the site ended during the results was ended here by ui_tick already: its latched id)
+        let set = Some(lc::set_id()).filter(|&s| s != 0).or_else(|| lc::over_latched().map(|l| l.0)).unwrap_or(0);
         let drop = lc::take_drop();
         if set != 0 && !lc::set_decided() && lc::last_connect().is_some() {
             if let Some(why) = lc::drop_fault(drop) {

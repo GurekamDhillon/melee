@@ -1,8 +1,7 @@
 //! The one place for the set-flow screens' player-facing wording. The owner approved the wording on Dec 8
 //! (`menu/out_setflow/strings.txt`, plus LOCK IN? / confirm / back / COUNTING GAME {n}… / SET UNDER REVIEW, and later the
-//! last five placeholders; BO{n} comes from the approved header). `GameShort` (G{n}) and the set-over card's
-//! final words and notes (`NotCounted`, `SetForfeited`, `ResultSavedLater`, `ResultRefused`) are placeholders, as are the
-//! fallback plate's lines and the dropped link's error (Task 14: `PickedStage` .. `KeyStart`). Every
+//! last five placeholders, and on Dec 8 every remaining one: `GameShort` .. `KeyStart`); BO{n} comes from the
+//! approved header. Nothing is a placeholder today. Every
 //! key not in `PLACEHOLDERS` is approved; a new string is a placeholder (add it to `PLACEHOLDERS`) until the owner
 //! approves it. `approved(k)` reads that status. `CountingGame` is templated: the caller replaces
 //! `{n}`. The entries with data in them are templated the same way ({n} number, {name} player, {stage} stage) and
@@ -110,11 +109,7 @@ const TABLE: [(S, &str); 61] = [
 ];
 
 /// Entries the owner has not yet approved.
-pub const PLACEHOLDERS: &[S] = &[
-    S::GameShort, S::NotCounted, S::SetForfeited, S::ResultSavedLater, S::ResultRefused, S::PickedStage, S::SetStage,
-    S::PlayItAnyway, S::PausedByOrganiser, S::ChangedByOrganiser, S::OpponentDisconnected, S::TimeUpStrike,
-    S::TimeUpBan, S::TimeUpPick, S::KeyStart,
-];
+pub const PLACEHOLDERS: &[S] = &[];
 
 pub fn approved(k: S) -> bool {
     !PLACEHOLDERS.contains(&k)
@@ -146,7 +141,7 @@ mod tests {
 
     /// The owner-approved wording (Dec 8): every line of menu/out_setflow/strings.txt that the table uses, plus the
     /// five extra words. Embedded as literals; the workspace file is not read at test time.
-    const APPROVED: [&str; 46] = [
+    const APPROVED: [&str; 61] = [
         "YOUR STRIKE", "{n} left", "striking now", "STRIKES", "YOU", "OPPONENT", "STRIKE", "UNDO", "IS STRIKING",
         "WAITING FOR {name}", "YOUR PICK", "counterpick", "GAME {n}", "BAN · PICK", "won · {stage}",
         "banned {stage}", "picking now", "BAN", "WON HERE", "PICK", "LOCKED IN", "CHOOSING", "LOCK IN",
@@ -155,6 +150,10 @@ mod tests {
         "LOCK IN?", "confirm", "back", "COUNTING GAME {n}…", "SET UNDER REVIEW",
         "WAITING FOR RESULT", "DISC ART", "Continue on melee.rs", "Forfeit set?", "A Forfeit  B Back", "BO{n}",
         "1 · 2 · 1",
+        "G{n}", "Not counted", "Set forfeited", "Result saved, sending later", "Result refused", "picked {stage}",
+        "Set stage: {stage}", "Play it anyway", "Paused by organiser", "Changed by organiser",
+        "Your opponent disconnected", "Time's up: random strike", "Time's up: random ban", "Time's up: random pick",
+        "START",
     ];
 
     #[test]
@@ -174,11 +173,7 @@ mod tests {
 
     #[test]
     fn placeholders_are_exactly_the_non_approved_keys() {
-        let want = [
-            S::GameShort, S::NotCounted, S::SetForfeited, S::ResultSavedLater, S::ResultRefused, S::PickedStage,
-            S::SetStage, S::PlayItAnyway, S::PausedByOrganiser, S::ChangedByOrganiser, S::OpponentDisconnected,
-            S::TimeUpStrike, S::TimeUpBan, S::TimeUpPick, S::KeyStart,
-        ];
+        let want: [S; 0] = [];
         assert_eq!(PLACEHOLDERS, &want[..]);
         for k in S::ALL {
             assert_eq!(approved(k), !PLACEHOLDERS.contains(&k), "{:?}", k);

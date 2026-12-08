@@ -37,7 +37,7 @@ fn abs_c(x: f32) -> f32 {
 fn deg_to_rad(a: f32) -> f32 {
     a * 0.01745329252f32
 }
-/// C `(int) float` in the shipping build: `llvm.fptosi.sat` (gwtool `makeArithmeticSafe`), i.e. Rust `as`.
+/// C `(int) float`: fctiwz, saturating, NaN -> 0x80000000 (gwtool `makeArithmeticSafe` does the same; Rust `as` gives 0).
 #[inline(always)]
 fn f2i(x: f32) -> i32 {
     melee_core::ppc::fctiwz_f32(x)

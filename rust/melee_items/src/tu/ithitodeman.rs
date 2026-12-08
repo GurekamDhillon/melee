@@ -958,8 +958,8 @@ pub fn it_802d4ef4(ip: &mut Item) -> bool {
 // ---- folded from itkinds10.rs (consolidation steps 21/22) ----
 // ---- ithitodeman.c ---------------------------------------------------------------------
 
-/// `it_802D4494`: `x84 = x18 + randi((s32)(x14 - x18))` (the float-to-int conversion saturates,
-/// NaN -> 0, as the build's lowering does).
+/// `it_802D4494`: `x84 = x18 + randi((s32)(x14 - x18))` (the float-to-int conversion is fctiwz:
+/// saturating, NaN -> 0x80000000).
 /// # Safety
 /// The item's special attributes are an `itHitodemanAttributes`.
 pub unsafe fn it_802d4494(rand: &mut HsdRand, ip: &mut Item) {

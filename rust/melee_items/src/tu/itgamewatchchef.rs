@@ -7,7 +7,7 @@
 //!
 //! No fused multiply-add sites. `itGamewatchchefAttributes::entries` is a one-element array in the type but
 //! indexed with the launch-table index (the real data has five entries): indexed through the raw pointer.
-//! `(s32) xD44_lifeTimer` is the saturating float-to-int conversion (`as i32`); the reflect inline's
+//! `(s32) xD44_lifeTimer` is fctiwz (saturating, NaN -> 0x80000000); the reflect inline's
 //! `PI_2` is an `f32` constant (`const f32 PI_2 = M_PI / 2`).
 #![allow(non_snake_case, non_upper_case_globals, unused_unsafe, static_mut_refs, unused_imports, unused_variables)]
 

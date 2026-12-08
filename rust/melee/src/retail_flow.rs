@@ -30,6 +30,10 @@ static PAD_SWAP: melee_engine::arena::SysStatic<Option<Option<String>>> = melee_
 /// (Host state off the snapshot: a rollback load had rewound this static to a freed String, `free(): double free`.)
 static TRANSITION: melee_engine::arena::SysStatic<Option<(String, u64, std::time::Duration, u64)>> = melee_engine::arena::SysStatic::new(|| None);
 pub(crate) fn transition_begin(what: &str) {
+    if what == "select->match" {
+        // the set flow covers every scene from here to the first presented VS frame (Task 12)
+        crate::setflow::note_to_match();
+    }
     TRANSITION.with(|g| *g = Some((what.to_string(), 0, std::time::Duration::ZERO, 0)));
 }
 fn transition_time(tick: u64, d: std::time::Duration) {
@@ -2276,6 +2280,10 @@ impl Game for RetailPlay {
             p.hud = Some(l);
         }
         self.present_inner(window, alpha);
+        // the set flow's cover ends at the first presented VS frame; MELEE_SETFLOW_PRESENT_LOG's line (the cover audit)
+        if let Some(t) = self.presented_tick {
+            self.setflow.presented(self.cur.1, t);
+        }
         if let (Some(b), Some(p)) = (base, self.presenter.as_mut()) {
             p.hud = b;
         }

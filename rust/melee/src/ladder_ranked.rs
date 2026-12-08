@@ -886,6 +886,7 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
             if let Some(l) = ps.locked.as_mut().filter(|l| l.set == set) {
                 log(&format!("procedure: set {}: game {} excluded by the site: it is played again", l.set, l.game));
                 l.carried_won = Some(false);
+                GAMES_EXCLUDED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }
         }
     }
@@ -902,6 +903,7 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
         log(&format!("set {}: {}", lc::set_id(), if site_wait { "the last game may have decided the set: no lock-in until the site's word" } else { "the site's word is in: lock-ins go again" }));
     }
     if !has || !on_set {
+        READY_STALE.store(false, std::sync::atomic::Ordering::Relaxed);
         if sp::PROC.with(|p| p.front != sp::PF_OFF) {
             sp::PROC.with(|p| *p = sp::Proc::default());
         }
@@ -940,6 +942,7 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
         }
     }
     let stale = st.as_ref().is_some_and(|s| ps.locked.is_some_and(|l| l.set == s.set_id && ready_stale(&l, s.game_no, lc::games_ended(), lc::last_game_won())));
+    READY_STALE.store(stale, std::sync::atomic::Ordering::Relaxed);
     let front = match &st {
         // the game just played: its `ready` is not the next game's
         // (every step of it: its ban, counterpick and declaration wait for the site's next game too)
@@ -1088,6 +1091,23 @@ pub fn select_drop(in_set: bool, on_set_select: bool, conn: u8, linked: bool, wa
         sc::CONN_ERROR | sc::CONN_IDLE => SelectDrop::Unlinked,
         _ => SelectDrop::Keep,
     }
+}
+
+/// The bracket procedure's last host step found the site's state stale ([`ready_stale`]): this client ended a game
+/// the site has not counted yet. The set-flow sequence's `game_over_here` (Task 12; `setflow::Local`).
+static READY_STALE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Games the site excluded (played again on the same number), counted as the procedure takes each answer: the set
+/// flow's sequence starts that game over (Task 12).
+static GAMES_EXCLUDED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// [`READY_STALE`]: a game ended here that the site has not counted.
+pub fn game_over_here() -> bool {
+    READY_STALE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// [`GAMES_EXCLUDED`].
+pub fn games_excluded() -> u32 {
+    GAMES_EXCLUDED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// The site's procedure state for game `game_no` is stale after the lock-in `l` (pure, tested): the game locked in

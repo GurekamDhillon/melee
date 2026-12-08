@@ -166,6 +166,16 @@ pub fn sss_active() -> bool {
     super::slippi_css::on_sss() && STRIKES.load(core::sync::atomic::Ordering::Relaxed)
 }
 
+/// The game whose board exit the set sequence holds (Task 12; 0: none): the set-flow layer (`melee::setflow`) writes
+/// it each tick it runs the sequence, game 2 and later until the sequence says `Board`. Keyed on the game, so a hold
+/// left over from another game holds nothing; no layer, no hold (the exit as before).
+pub static BOARD_HOLD: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+
+/// The set sequence holds game `game_no`'s board exit ([`BOARD_HOLD`]).
+pub fn board_held(game_no: u8) -> bool {
+    game_no != 0 && BOARD_HOLD.load(core::sync::atomic::Ordering::Relaxed) == game_no
+}
+
 /// The stage select opened as the procedure's strike screen (latched at its entry: a front that changes meanwhile
 /// makes it leave, never pick).
 static STRIKES: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
@@ -428,7 +438,10 @@ pub enum CssAct {
 /// door's fighter, `chooser` this side sends the match's stage (Direct's loser rule), `locked` the lock-in went out,
 /// `confirmed` the CSS confirm's `Send` this frame (`slippi_css::CSS_CONFIRM`: the fighter and the door's colour). Only
 /// a `Send` declares: START no longer does (set-flow screens Task 10).
-pub fn guided_css(p: &Proc, trigger: u32, ready: bool, ck: i8, color: u8, chooser: bool, locked: bool, confirmed: Option<(u8, u8)>) -> CssAct {
+/// `held`: the set sequence holds the board's exit (Task 12, [`board_held`]): a later game's select sits under the
+/// Counting / Score card and goes to the stage select only once the sequence says `Board`. The door already holds
+/// `set_pick`'s fighter (`css_prep`), which is what the vanilla exit asks; nothing is picked in sight.
+pub fn guided_css(p: &Proc, trigger: u32, ready: bool, ck: i8, color: u8, chooser: bool, locked: bool, confirmed: Option<(u8, u8)>, held: bool) -> CssAct {
     const START: u32 = HSD_PAD_START as u32;
     let start = trigger & START != 0;
     let fighter = (ready && ck >= 0).then_some(ck as u8);
@@ -451,6 +464,8 @@ pub fn guided_css(p: &Proc, trigger: u32, ready: bool, ck: i8, color: u8, choose
             CssAct::Lock { ck, color, stage }
         }
         PH_PROCEDURE => match p.step {
+            // under the card: no exit and no refusal sound until the sequence says Board
+            PS_STRIKE | PS_BAN | PS_PICK if held => CssAct::None,
             PS_STRIKE | PS_BAN | PS_PICK if fighter.is_some() => CssAct::ToSss,
             PS_CHAR if p.mine && !p.pending => match confirmed {
                 Some((f, color)) => CssAct::Req(ProcReq::Declare { ck: f, color }, 1),
@@ -648,27 +663,43 @@ pub(crate) mod tests {
     fn declare_step() {
         let p = base();
         let c = Some((2u8, 1u8));
-        assert_eq!(guided_css(&p, 0, true, 2, 1, true, false, c), CssAct::Req(ProcReq::Declare { ck: 2, color: 1 }, 1));
-        assert_eq!(guided_css(&p, 0, true, 2, 1, true, false, None), CssAct::None, "no confirm, nothing");
-        assert_eq!(guided_css(&p, START, true, 2, 1, true, false, None), CssAct::None, "START declares nothing");
-        assert_eq!(guided_css(&p, 0, false, -1, 0, true, false, None), CssAct::None, "no fighter: the vanilla select's");
+        assert_eq!(guided_css(&p, 0, true, 2, 1, true, false, c, false), CssAct::Req(ProcReq::Declare { ck: 2, color: 1 }, 1));
+        assert_eq!(guided_css(&p, 0, true, 2, 1, true, false, None, false), CssAct::None, "no confirm, nothing");
+        assert_eq!(guided_css(&p, START, true, 2, 1, true, false, None, false), CssAct::None, "START declares nothing");
+        assert_eq!(guided_css(&p, 0, false, -1, 0, true, false, None, false), CssAct::None, "no fighter: the vanilla select's");
         let sent = Proc { pending: true, ..p };
-        assert_eq!(guided_css(&sent, START, true, 2, 1, true, false, None), CssAct::Sfx(3), "one declaration on its way");
-        assert_eq!(guided_css(&sent, 0, true, 2, 1, true, false, c), CssAct::None, "never a second declaration");
+        assert_eq!(guided_css(&sent, START, true, 2, 1, true, false, None, false), CssAct::Sfx(3), "one declaration on its way");
+        assert_eq!(guided_css(&sent, 0, true, 2, 1, true, false, c, false), CssAct::None, "never a second declaration");
         let theirs = Proc { mine: false, ..p };
-        assert_eq!(guided_css(&theirs, START, true, 2, 1, true, false, None), CssAct::Sfx(3), "not my turn");
+        assert_eq!(guided_css(&theirs, START, true, 2, 1, true, false, None, false), CssAct::Sfx(3), "not my turn");
         // a stage step: both to the stage select
         let strike = Proc { step: PS_STRIKE, mine: false, ..p };
-        assert_eq!(guided_css(&strike, 0, true, 2, 1, false, false, None), CssAct::ToSss);
+        assert_eq!(guided_css(&strike, 0, true, 2, 1, false, false, None, false), CssAct::ToSss);
         // ready: the declared fighter and its colour, the site's stage for the chooser only
         let ready = Proc { phase: PH_READY, step: PS_NONE, my_char: Some(20), my_color: 3, chosen: Some(31), ..p };
-        assert_eq!(guided_css(&ready, 0, true, 2, 1, true, false, None), CssAct::Lock { ck: 20, color: 3, stage: Some(31) });
-        assert_eq!(guided_css(&ready, 0, true, 2, 1, false, false, None), CssAct::Lock { ck: 20, color: 3, stage: None }, "the non-chooser sends no stage");
-        assert_eq!(guided_css(&ready, 0, true, 2, 1, true, true, None), CssAct::None, "locked already");
+        assert_eq!(guided_css(&ready, 0, true, 2, 1, true, false, None, false), CssAct::Lock { ck: 20, color: 3, stage: Some(31) });
+        assert_eq!(guided_css(&ready, 0, true, 2, 1, false, false, None, false), CssAct::Lock { ck: 20, color: 3, stage: None }, "the non-chooser sends no stage");
+        assert_eq!(guided_css(&ready, 0, true, 2, 1, true, true, None, false), CssAct::None, "locked already");
         // a timed-out game-1 declaration: the door's fighter, once one is chosen
         let to = Proc { my_char: None, my_timed_out: true, ..ready };
-        assert_eq!(guided_css(&to, 0, true, 9, 2, true, false, None), CssAct::Lock { ck: 9, color: 2, stage: Some(31) });
-        assert_eq!(guided_css(&to, 0, false, -1, 0, true, false, None), CssAct::None);
+        assert_eq!(guided_css(&to, 0, true, 9, 2, true, false, None, false), CssAct::Lock { ck: 9, color: 2, stage: Some(31) });
+        assert_eq!(guided_css(&to, 0, false, -1, 0, true, false, None, false), CssAct::None);
+    }
+
+    /// Task 12: game 2's select goes to the board under the Counting / Score card with no visible pick (the door holds
+    /// `set_pick`'s fighter); the exit waits while the set sequence holds it (until it says `Board`).
+    #[test]
+    fn board_exit_waits_for_the_sequence() {
+        let ban = Proc { game_no: 2, step: PS_BAN, mine: false, ..base() };
+        assert_eq!(guided_css(&ban, 0, true, 2, 1, false, false, None, true), CssAct::None, "the score is still showing");
+        assert_eq!(guided_css(&ban, START, true, 2, 1, false, false, None, true), CssAct::None, "no refusal sound under the card");
+        assert_eq!(guided_css(&ban, 0, true, 2, 1, false, false, None, false), CssAct::ToSss, "the sequence says Board");
+        assert_eq!(guided_css(&Proc { step: PS_PICK, ..ban }, 0, true, 2, 1, false, false, None, false), CssAct::ToSss);
+        // the hold is keyed on the game: a hold for another game holds nothing
+        BOARD_HOLD.store(7, core::sync::atomic::Ordering::Relaxed);
+        assert!(board_held(7) && !board_held(8) && !board_held(0));
+        BOARD_HOLD.store(0, core::sync::atomic::Ordering::Relaxed);
+        assert!(!board_held(7));
     }
 
     /// G7: the fallback's stage applied by itself, B8, and the wait for the set page.

@@ -871,7 +871,8 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
                 let opt_pending = super::setflow_opt::OPT.with(|o| o.mv.is_some());
                 let mut c = CSS_CONFIRM.with(|c| *c);
                 let asked = c.confirm.ask;
-                let act = guided_set_frame(&mut c, &pr, trigger, ready, ck, color, chooser, locked, opt_pending);
+                let held = sp::board_held(pr.game_no);
+                let act = guided_set_frame(&mut c, &pr, trigger, ready, ck, color, chooser, locked, opt_pending, held);
                 CSS_CONFIRM.with(|x| *x = c);
                 if c.confirm.ask.is_some() && c.confirm.ask != asked {
                     eprintln!("online css: procedure: lock in fighter {ck}? (A confirm, B back)");
@@ -1246,14 +1247,14 @@ pub fn guided_offer(p: &super::slippi_proc::Proc, ready: bool, ck: i8, locked: b
 }
 
 /// One guided frame (pure): the confirm, then `guided_css` with its `Send`.
-pub fn guided_set_frame(c: &mut CssConfirm, p: &super::slippi_proc::Proc, trigger: u32, ready: bool, ck: i8, color: u8, chooser: bool, locked: bool, opt_pending: bool) -> super::slippi_proc::CssAct {
+pub fn guided_set_frame(c: &mut CssConfirm, p: &super::slippi_proc::Proc, trigger: u32, ready: bool, ck: i8, color: u8, chooser: bool, locked: bool, opt_pending: bool, held: bool) -> super::slippi_proc::CssAct {
     use super::setflow_confirm::ConfirmAct;
     let act = css_confirm_step(c, guided_offer(p, ready, ck, locked, opt_pending), trigger, ready);
     let confirmed = match act {
         ConfirmAct::Send(f) => Some((f, color)),
         _ => None,
     };
-    super::slippi_proc::guided_css(p, trigger, ready, ck, color, chooser, locked, confirmed)
+    super::slippi_proc::guided_css(p, trigger, ready, ck, color, chooser, locked, confirmed, held)
 }
 
 /// A guided request goes out (only on a `Send`): the host takes `req`; the move shows pending (`opt_note`).
@@ -2205,7 +2206,7 @@ mod confirm_tests {
     /// One guided frame as `inputs` runs it; a request is applied as `inputs` does (PROC and OPT).
     fn guided(c: &mut CssConfirm, p: &Proc, trigger: u32, ready: bool, ck: i8, color: u8) -> CssAct {
         let pending = OPT.with(|o| o.mv.is_some());
-        let act = guided_set_frame(c, p, trigger, ready, ck, color, true, false, pending);
+        let act = guided_set_frame(c, p, trigger, ready, ck, color, true, false, pending, false);
         if let CssAct::Req(r, _) = act {
             apply_req(r, p);
         }

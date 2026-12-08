@@ -242,7 +242,7 @@ mod tests {
         let p = Proc { step: PS_CHAR, ..strike_proc() }; let mut o = Optimism::default();
         opt_note(&mut o, ProcReq::Declare { ck: 20, color: 1 }, &p);
         let _shown = project(&p, &o);
-        assert_eq!(guided_css(&p, 0, true, 20, 1, true, false, None), CssAct::None, "no lock-in on an optimistic declaration");
+        assert_eq!(guided_css(&p, 0, true, 20, 1, true, false, None, false), CssAct::None, "no lock-in on an optimistic declaration");
         let last = Proc { step: PS_STRIKE, left: 1, ..strike_proc() }; let mut o2 = Optimism::default();
         opt_note(&mut o2, ProcReq::Stage { id: 31 }, &last);
         assert!(!sss_leave(&last, FLASH_FRAMES), "the board stays until the site ends the step");

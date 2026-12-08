@@ -92,20 +92,39 @@ mod tests {
         assert!((1..SHAKE_FRAMES).any(|t| shake_dx(t) != 0.0));
     }
 
-    /// No setflow source writes or returns an input mask. The needles are built with `concat!` so this file's own
-    /// text does not contain them.
+    /// `ALL` lists every variant: this match is exhaustive, so a new variant fails to compile until it is added here
+    /// and (by the count) to `ALL`.
     #[test]
-    fn input_never_gated() {
-        let files = [
-            ("mod.rs", include_str!("mod.rs")),
-            ("look.rs", include_str!("look.rs")),
-            ("demo.rs", include_str!("demo.rs")),
-            ("motion.rs", include_str!("motion.rs")),
-        ];
-        for needle in [concat!("trigger", " &"), concat!("held", " &")] {
-            for (name, src) in files {
-                assert!(!src.contains(needle), "{name} contains {needle:?}");
+    fn all_lists_every_variant() {
+        let mut n = 0;
+        for m in ALL {
+            match m {
+                Motion::Slash | Motion::BannerSweep | Motion::StampDrop | Motion::ScoreTick | Motion::Shake => n += 1,
             }
         }
+        assert_eq!(n, 5);
+        for (i, a) in ALL.iter().enumerate() {
+            assert!(!ALL[..i].contains(a), "{a:?} twice");
+        }
+    }
+
+    /// No setflow source (every `*.rs` in the directory, read at test time, so later files are covered) writes or
+    /// returns an input mask. The needles are built with `concat!` so this file's own text does not contain them.
+    #[test]
+    fn input_never_gated() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src/setflow");
+        let mut seen = 0;
+        for e in std::fs::read_dir(dir).expect("setflow dir") {
+            let path = e.unwrap().path();
+            if path.extension().and_then(|x| x.to_str()) != Some("rs") {
+                continue;
+            }
+            let src = std::fs::read_to_string(&path).unwrap();
+            for needle in [concat!("trigger", " &"), concat!("held", " &")] {
+                assert!(!src.contains(needle), "{} contains {needle:?}", path.display());
+            }
+            seen += 1;
+        }
+        assert!(seen >= 4, "read only {seen} files");
     }
 }

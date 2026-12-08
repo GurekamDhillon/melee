@@ -357,7 +357,11 @@ impl RetailPlay {
     pub(super) fn ladder_ranked_tick(&mut self, fight: Fight) -> Option<String> {
         let _s = melee_engine::arena::SysScope::enter();
         // (tests: ladder_ranked_e2e.rs runs it with no engine; nothing it reaches there switches a scene)
-        if fight == Fight::Online || (self.e.is_none() && !cfg!(test)) {
+        #[cfg(test)]
+        let no_engine = self.e.is_none() && e2e::screens().is_none();
+        #[cfg(not(test))]
+        let no_engine = self.e.is_none();
+        if fight == Fight::Online || no_engine {
             return None;
         }
         let v = lc::last_view();

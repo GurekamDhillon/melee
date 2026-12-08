@@ -432,7 +432,9 @@ struct World {
 }
 
 impl World {
-    /// The client starts signed in with the set matched on the site (its `/me`), on the ladder's select.
+    /// The client starts signed in with the set matched on the site (its `/me`), on the ladder's select. The
+    /// thread-locals (`ladder_ranked::ST`, `ladder_client`'s `LAST`) start fresh because libtest runs each test on its
+    /// own thread.
     fn new(site: SiteSt) -> World {
         let serial = (lh::serial(), crate::slippi_link::TEST_BIND_LOCK.lock().unwrap_or_else(|e| e.into_inner()));
         so::ENABLED.store(true, Ordering::Relaxed);
@@ -845,7 +847,9 @@ impl Drop for World {
     fn drop(&mut self) {
         SCREENS.store(0, Ordering::Relaxed);
         so::ENABLED.store(false, Ordering::Relaxed);
-        sc::with(|o| *o = sc::Online::default());
+        sc::with(|o| *o = sc::Online { mode: -1, ..Default::default() });
+        so::LADDER_ON.store(false, Ordering::Relaxed);
+        so::LADDER_SIGNED_IN.store(false, Ordering::Relaxed);
         sc::LADDER.with(|l| *l = sc::Ladder::default());
         sp::PROC.with(|p| *p = sp::Proc::default());
         let _ = (so::take_pick(), so::take_direct_code(), so::take_online_menu_request(), sp::take_lock_rev());
@@ -894,19 +898,10 @@ fn game_one(w: &mut World) -> u16 {
     3
 }
 
-/// Scenario 1: a bracket set played 0-2 here: game 1's procedure, game 2's ban and pick, the re-declaration (the
-/// winner first, then the loser, whose door starts on its game-1 fighter), the set-over screen with the site's score
-/// and word, then the online menu.
-///
-/// Fails (a real bug, left for the coordinator): when the site's end of the set comes with its queue answer (the set
-/// leaves `matched`), the overlay's `ui_tick` runs before the step and ends the set here (`end_set`, ladder_client.rs)
-/// before `ladder_ranked_tick` reads `set_decided`, so the set-over screen never comes: the select stays on Direct,
-/// linked to the opponent, with no ladder panel, and the link is taken for another online game (`Busy(true)`).
-#[test]
-#[ignore = "real bug: a set ended by the site's queue answer never shows the set-over screen (ui_tick's end_set runs first)"]
-fn a_bracket_set_played_out_two_nil() {
-    let mut w = World::new(SiteSt::new(true));
-    game_one(&mut w);
+/// A bracket set played 0-2 here, up to the select after its last game: game 1's procedure, game 2's ban and pick,
+/// the re-declaration (the winner first, then the loser, whose door starts on its game-1 fighter).
+fn two_games(w: &mut World) {
+    game_one(w);
     // Zest wins game 1; the site counts it as the game ends (both uploads in)
     w.winner = Side::Opp;
     w.until("game 1 over", 60, |w| w.games == 1);
@@ -943,6 +938,28 @@ fn a_bracket_set_played_out_two_nil() {
     w.until("game 2 over, back on the select", 100, |w| w.games == 2 && screens() == Some((true, false)) && w.conn() == sc::CONN_SUCCESS);
     w.ticks(30);
     assert!(w.lock().is_none() && sc::ladder().phase == sc::LP_SET, "no lock-in past the set's last game");
+}
+
+/// Scenario 1, its games: game 1's strikes, game 2's ban and pick, the re-declaration (winner first, then the loser
+/// on its game-1 fighter), the lock-ins.
+#[test]
+fn a_bracket_set_two_games() {
+    let mut w = World::new(SiteSt::new(true));
+    two_games(&mut w);
+}
+
+/// Scenario 1, its end: the site closes the set (its queue answer): the set-over screen with the site's score and
+/// word, then the online menu.
+///
+/// Fails (a real bug, left for the coordinator): when the site's end of the set comes with its queue answer (the set
+/// leaves `matched`), the overlay's `ui_tick` runs before the step and ends the set here (`end_set`, ladder_client.rs)
+/// before `ladder_ranked_tick` reads `set_decided`, so the set-over screen never comes: the select stays on Direct,
+/// linked to the opponent, with no ladder panel, and the link is taken for another online game (`Busy(true)`).
+#[test]
+#[ignore = "real bug: a set ended by the site's queue answer never shows the set-over screen (ui_tick's end_set runs first)"]
+fn a_bracket_set_ends_on_the_sites_queue_answer() {
+    let mut w = World::new(SiteSt::new(true));
+    two_games(&mut w);
     // the site closes the set; its queue says so at the next poll
     w.site.with(|s| s.count_game(Side::Opp));
     w.lad.poll();
@@ -969,7 +986,8 @@ fn game_two_never_locks_in_on_game_ones_ready() {
     // the upload is pending: the site bumps game 1's ready
     w.site.with(|s| s.proc.rev += 1);
     w.until("back on the set's select, linked", 60, |w| screens() == Some((true, false)) && w.conn() == sc::CONN_SUCCESS);
-    w.until("the bumped revision read", 30, |_| sp::proc().rev == rev1 + 7);
+    // game 1's six moves (two declarations, four strikes), then the bump
+    w.until("the bumped revision read", 30, |_| sp::proc().rev == rev1 + 6 + 1);
     for _ in 0..600 {
         w.tick();
         assert!(w.lock().is_none() && !sc::with(|o| o.local_ready), "game 2 locked in on game 1's ready (tick {})", w.t);
@@ -1007,6 +1025,11 @@ fn a_c01_at_boot_dials_again_and_links() {
         assert!(c01 + 2 >= CONNECT_FRAMES, "C01 after the connect's 60 s, not before ({c01} ticks)");
         assert_eq!(sc::with(|o| o.error.as_str().to_string()), lc::C01.reason);
         assert_eq!(lc::set_id(), SET, "the set is still on");
+        // a lock-in and Start's lock-in carried from before the C01 (the select's state is not the re-dial's)
+        sc::with(|o| {
+            o.lock = Some((FOX, 1));
+            o.start_locks = true;
+        });
         let at = w.t;
         w.until("the re-dial", want * 60 + 10, |w| w.dials == dials);
         let waited = w.t - at;
@@ -1016,12 +1039,21 @@ fn a_c01_at_boot_dials_again_and_links() {
         assert_eq!(sc::with(|o| o.search_code.as_str().to_string()), "ZEST#2");
         last = w.t;
     }
+    // review (96787bc87): a re-dial whose search fails before its own 60 s waits its backoff step (20 s), never
+    // dialling every tick
+    w.search_fails = Some(120);
+    w.until("the re-dial's search fails", 130, |w| w.conn() == sc::CONN_ERROR);
+    let at = w.t;
+    w.until("the next re-dial", 20 * 60 + 10, |w| w.dials == 4);
+    assert!((w.t - at).abs_diff(20 * 60) <= 1, "after {} ticks, not 20 s", w.t - at);
+    w.search_fails = None;
+    last = w.t;
     // the opponent searches now: the re-dial links
     w.mm_opp = true;
     w.until("linked", LINK_FRAMES + 5, |w| w.conn() == sc::CONN_SUCCESS);
     assert!(w.t - last < 60);
     w.ticks(15 * 60);
-    assert_eq!(w.dials, 3, "no dial once linked");
+    assert_eq!(w.dials, 4, "no dial once linked");
     assert!(w.lock().is_none() && !sc::with(|o| o.local_ready), "nothing locked in by itself");
     let l = sc::ladder();
     assert!(l.on && l.mid_set && l.phase == sc::LP_SET && l.random_stage, "the ladder set's panel");

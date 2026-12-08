@@ -2233,10 +2233,11 @@ pub(crate) mod harness {
     impl Drop for Ladder {
         fn drop(&mut self) {
             *RX.lock().unwrap_or_else(|e| e.into_inner()) = self.rx.take();
-            for a in [&IN_SET, &TALLY_SET, &LEFT_SET, &PROJ_SET, &PROC_SET] {
+            for a in [&IN_SET, &TALLY_SET, &LEFT_SET, &PROJ_SET, &PROC_SET, &PROC_GONE] {
                 a.store(0, Ordering::Relaxed);
             }
             SITE_OVER.store(false, Ordering::Relaxed);
+            PROC_FIGHT.store(false, Ordering::Relaxed);
         }
     }
 }
@@ -2296,7 +2297,7 @@ mod tests {
     /// Bug 3 (Dec 6): the set's score and end come from the site's answers, never a local count.
     #[test]
     fn the_site_decides_the_set() {
-        let _g = TEST_LOCK.lock().unwrap();
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         tally_start(9, [0, 0], 3);
         IN_SET.store(9, Ordering::Relaxed);
         assert!(!set_decided());
@@ -2327,7 +2328,7 @@ mod tests {
     /// answer about the game ends the projection.
     #[test]
     fn a_projection_never_ends_the_set() {
-        let _g = TEST_LOCK.lock().unwrap();
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         tally_start(4, [0, 1], 3);
         IN_SET.store(4, Ordering::Relaxed);
         // the opponent's port won the game here: projected 0-2, "over"
@@ -2377,7 +2378,7 @@ mod tests {
     /// The matched strip is hidden once the player left the set, whatever the site still lists.
     #[test]
     fn strip_clears_when_the_set_ends() {
-        let _g = TEST_LOCK.lock().unwrap();
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         tally_start(12, [1, 0], 3);
         IN_SET.store(12, Ordering::Relaxed);
         assert!(!strip_hidden(12));
@@ -2398,7 +2399,7 @@ mod tests {
     /// kept the client from connecting it ("matched: set 3 vs PeaceAlt", never "connecting over Slippi Direct").
     #[test]
     fn a_reused_set_id_is_offered_again() {
-        let _g = TEST_LOCK.lock().unwrap();
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let m = |id: i64, code: &str| Queue::Matched(Matched { set_id: id, opponent: "P".into(), opponent_code: code.into(), best_of: 3, wins: [0, 0], ruleset: None, event: None, rejoin: None, procedure: None });
         let view = Arc::new(Mutex::new(View::default()));
         let mut w = Worker::new(view.clone(), Arc::new(AtomicBool::new(false)));

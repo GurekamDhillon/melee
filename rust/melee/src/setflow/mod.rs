@@ -23,11 +23,11 @@ pub mod look;
 pub mod motion;
 
 use melee_gx::ui::{Atlas, AtlasRect, UiFrame};
-use melee_modes::tu::setflow::{flow_of, one_way, screen_for, screens, seq_game, Flow, Local, OneWay};
+use melee_modes::tu::setflow::{flow_of, one_way_at, screen_for, screens, seq_game, Flow, Local, OneWay};
 use melee_modes::tu::setflow_opt::{opt_tick, project, Settle, OPT};
 use melee_modes::tu::setflow_view::{log_observe, Card, CardKind, SetLog, SetScreen, INTRO_FRAMES};
 use melee_modes::tu::slippi_css::{Ladder, Online, ONLINE_STAGES};
-use melee_modes::tu::slippi_proc::{Proc, ProcReq, BOARD_HOLD, PF_OFF, PH_PROCEDURE, PS_BAN, PS_PICK, PS_STRIKE, TL_BANNED, TL_STRUCK};
+use melee_modes::tu::slippi_proc::{Proc, ProcReq, PF_OFF, PH_PROCEDURE, PS_BAN, PS_PICK, PS_STRIKE, TL_BANNED, TL_STRUCK};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The select->match transition has begun (`retail_flow::transition_begin("select->match")`, the in-window match
@@ -43,7 +43,7 @@ pub fn note_to_match() {
     TO_MATCH.store(true, Ordering::Relaxed);
 }
 
-/// Presents logged in the VS scene after the select (the audit's "no fight frame touched").
+/// Presents logged in the VS scene after a match start (the audit's "no fight frame touched").
 const VS_LOGGED: u8 = 3;
 
 /// A game is played again under the same number (pure, tested): `(games_ended, games_excluded)` before and now, and
@@ -53,21 +53,27 @@ pub fn replayed(prev: (u32, u32), now: (u32, u32), last_won: bool) -> bool {
     now.1 > prev.1 || (now.0 > prev.0 && !last_won)
 }
 
-/// The cover's violations in a run's log with `MELEE_SETFLOW_PRESENT_LOG=1` (pure, tested; Task 12 Step 5):
-/// - a menu-scene (`scene 1`) present uncovered between a lock-in (`locked in`) and the VS scene (`scene vs (`);
-/// - game 1: a CSS present after a board present (the select is seen again after the stage steps);
+/// This client's own lock-in lines (cover audit): the select's (`slippi_css::lock_tail`), the guided ready's
+/// (`slippi_css::inputs`), the procedure's record (`ladder_ranked::note_locked`). Not the opponent's
+/// (`the opponent locked in`), not `both locked in`, not play_net's peer line.
+const MY_LOCK_LINES: [&str; 3] = ["online css: locked in fighter ", "online css: procedure: ready: locked in by itself", ": locked in (game "];
+
+/// The cover's violations in a run's log with `MELEE_SETFLOW_PRESENT_LOG=1` (pure, tested; Task 12 Step 5), keyed on
+/// the presented frame's scene, never the sequence's screen (one_way turns a late CSS into the Waiting card):
+/// - between this client's lock-in ([`MY_LOCK_LINES`]) and the first VS present: a CSS, SSS or menu-scene present
+///   uncovered;
+/// - game 1 (until the first `: scene vs (` line): a CSS-scene present uncovered after a board present;
 /// - a VS-scene present the layer covered (a fight frame touched).
 pub fn cover_audit(log: &str) -> Vec<String> {
     let mut v = Vec::new();
     let (mut locked, mut board, mut game) = (false, false, 1u32);
     for line in log.lines() {
         if line.contains(": scene vs (") {
-            locked = false;
             board = false;
             game += 1;
             continue;
         }
-        if line.contains("locked in") && !line.contains("setflow: present") {
+        if MY_LOCK_LINES.iter().any(|m| line.contains(m)) {
             locked = true;
             continue;
         }
@@ -78,15 +84,20 @@ pub fn cover_audit(log: &str) -> Vec<String> {
             continue;
         }
         let (tick, scene, screen, cover) = (f[0], f[2].parse::<u32>().unwrap_or(u32::MAX), f[4], f[6] == "1");
-        if scene == melee_types::GS_MENU && locked && !cover {
-            v.push(format!("tick {tick}: the menu scene presented uncovered between the lock-in and the VS scene"));
+        if scene == melee_types::GS_VS {
+            locked = false;
+            if cover {
+                v.push(format!("tick {tick}: a VS-scene frame covered (a fight frame touched)"));
+            }
+            continue;
         }
-        if scene == melee_types::GS_VS && cover {
-            v.push(format!("tick {tick}: a VS-scene frame covered (a fight frame touched)"));
+        let menuish = matches!(scene, melee_types::GS_CSS | melee_types::GS_SSS | melee_types::GS_MENU);
+        if locked && menuish && !cover {
+            v.push(format!("tick {tick}: scene {scene} presented uncovered between the lock-in and the VS scene"));
         }
         if screen == "Board" {
             board = true;
-        } else if game == 1 && board && screen == "Css" && !cover {
+        } else if game == 1 && board && scene == melee_types::GS_CSS && !cover {
             v.push(format!("tick {tick}: game 1's select presented again after the board"));
         }
     }
@@ -213,8 +224,10 @@ pub struct SetFlowLayer {
     /// Ticks since `to_match` with no VS scene.
     to_match_ticks: u32,
     /// VS-scene presents logged since the select (`MELEE_SETFLOW_PRESENT_LOG`).
-    vs_logged: u8,
+    vs_log_left: u8,
     present_log: bool,
+    /// The game whose board exit the layer holds (`slippi_proc::BOARD_HOLD`; 0: none), published by `set_hold`.
+    hold: u8,
     /// Frames left of the set intro card.
     #[allow(dead_code)]
     intro_frames: u16,
@@ -284,7 +297,8 @@ impl SetFlowLayer {
             screen: (SetScreen::Css, None),
             seen: (0, 0),
             to_match_ticks: 0,
-            vs_logged: 0,
+            vs_log_left: 0,
+            hold: 0,
             present_log: std::env::var("MELEE_SETFLOW_PRESENT_LOG").is_ok_and(|v| v.trim() == "1"),
             score_tick: u16::MAX,
             intro_frames: 0,
@@ -327,6 +341,10 @@ impl SetFlowLayer {
             self.local.to_match = false;
             self.to_match_ticks = 0;
         } else {
+            if !self.local.to_match && self.flow != Flow::Off {
+                // the first presents of the VS scene after this match start go to the present log
+                self.vs_log_left = VS_LOGGED;
+            }
             self.local.to_match = true;
             self.to_match_ticks += 1;
             if self.to_match_ticks > TO_MATCH_MAX {
@@ -372,11 +390,10 @@ impl SetFlowLayer {
             self.board = None;
             self.css = None;
             self.card = None;
-            BOARD_HOLD.store(0, Ordering::Relaxed);
+            self.set_hold(0);
             return;
         }
         if select {
-            self.vs_logged = 0;
             self.flow = flow_of(o, lad, p, self.flow);
         }
         self.on = self.flow != Flow::Off;
@@ -384,7 +401,7 @@ impl SetFlowLayer {
             self.board = None;
             self.css = None;
             self.card = None;
-            BOARD_HOLD.store(0, Ordering::Relaxed);
+            self.set_hold(0);
             return;
         }
         // (the optimistic move and the set log settle on the select only)
@@ -452,14 +469,18 @@ impl SetFlowLayer {
         }
         l.score_frames = self.score_frames;
         let raw = screen_for(self.flow, p.phase, game_no, p.step, p.opp_char.is_some(), l);
-        let out = one_way(&mut self.seq, g, raw);
+        // a wait outside the procedure's steps (a drop between games) is rank-neutral (`one_way_at`)
+        let out = one_way_at(&mut self.seq, g, p.phase, p.step, raw);
         if out == (SetScreen::Card, Some(CardKind::Score)) {
             self.score_frames = self.score_frames.saturating_add(1);
         }
         self.screen = out;
-        // game 2+: the select goes to the board only once the sequence says so
-        let hold = self.flow == Flow::Guided && g >= 2 && out.0 != SetScreen::Board;
-        BOARD_HOLD.store(if hold { g } else { 0 }, Ordering::Relaxed);
+        // game 2+: the select goes to the board only once the counted score has shown (fix round 1: never on the
+        // screen alone, which a wait can hold for the whole game)
+        // (any set flow: while the game is uncounted the front is pending, and the counted cell's first frame must
+        // find the hold already up; only guided_css reads it)
+        let hold = g >= 2 && (l.game_over_here || self.score_frames < INTRO_FRAMES);
+        self.set_hold(if hold { g } else { 0 });
         let kind = match out {
             (SetScreen::Card, k) => Some(k.unwrap_or(CardKind::Waiting)),
             // the way to the board from the select: the card that was up stays until the stage select shows
@@ -467,6 +488,19 @@ impl SetFlowLayer {
             _ => None,
         };
         self.show_card(kind);
+    }
+
+    /// Hold game `g`'s board exit (0: none): the layer's own value, published to `slippi_proc::BOARD_HOLD` (not in
+    /// unit tests: the static is shared by every test thread).
+    fn set_hold(&mut self, g: u8) {
+        self.hold = g;
+        #[cfg(not(test))]
+        melee_modes::tu::slippi_proc::BOARD_HOLD.store(g, Ordering::Relaxed);
+    }
+
+    /// The board exit this layer holds (`slippi_proc::board_held`'s value).
+    pub fn held(&self) -> u8 {
+        self.hold
     }
 
     /// The sequence's screen this tick.
@@ -487,6 +521,10 @@ impl SetFlowLayer {
             eprintln!("setflow: game {} is played again (no winner, or excluded): the sequence starts it over", self.seq.game_no);
             self.seq = OneWay::default();
             self.score_frames = 0;
+        } else if now.0 > prev.0 && self.flow != Flow::Off && self.seq.game_no != 0 {
+            // a game won here: the next game's board exit is held from the select's first frame (the layer's first
+            // tick there comes after the select's inputs)
+            self.set_hold(self.seq.game_no.saturating_add(1));
         }
         self.seen = now;
     }
@@ -495,13 +533,14 @@ impl SetFlowLayer {
     /// With `MELEE_SETFLOW_PRESENT_LOG=1`, one line per present while the set flow is on (the cover audit's input).
     pub fn presented(&mut self, scene: u8, tick: u64) {
         let vs = scene as u32 == melee_types::GS_VS;
-        let line = self.flow != Flow::Off && (!vs || self.vs_logged < VS_LOGGED);
+        // while the layer is on or the match start runs; then the first VS presents after that start
+        let line = if vs { self.vs_log_left > 0 } else { self.on || self.local.to_match };
         if self.present_log && line {
             let screen = if vs { "Fight".to_string() } else if self.on { format!("{:?}", self.screen.0) } else { "Off".to_string() };
             eprintln!("setflow: present tick {tick} scene {scene} screen {screen} cover {}", u8::from(self.covering()));
         }
         if vs {
-            self.vs_logged = self.vs_logged.saturating_add(1);
+            self.vs_log_left = self.vs_log_left.saturating_sub(1);
             if self.local.to_match {
                 TO_MATCH.store(false, Ordering::Relaxed);
                 self.local.to_match = false;
@@ -930,6 +969,8 @@ mod tests {
         let log = |c: u8| {
             format!(
                 "setflow: present tick 3600 scene 8 screen Css cover 0\n\
+                 online css: session: the opponent locked in fighter 2 colour 0\n\
+                 setflow: present tick 3601 scene 8 screen Css cover 0\n\
                  online css: procedure: ready: locked in by itself, fighter 20 colour 0 stage 31\n\
                  setflow: present tick 3691 scene 8 screen Card cover 1\n\
                  play: tick 3692: scene menu (mode 1, scene kind 1, state 0)\n\
@@ -941,10 +982,20 @@ mod tests {
         let v = cover_audit(&log(0));
         assert_eq!(v.len(), 1, "{v:?}");
         assert!(v[0].contains("3692"), "{v:?}");
-        assert!(cover_audit(&log(1)).is_empty());
-        // game 1: the select seen again after the board; a fight frame covered
-        let back = "setflow: present tick 10 scene 9 screen Board cover 0\nsetflow: present tick 11 scene 8 screen Css cover 0\n";
+        assert!(cover_audit(&log(1)).is_empty(), "the opponent's lock-in is not this client's");
+        // this client's lock-in on the select: the CSS and SSS frames after it are covered too
+        for (lock, scene) in [("online css: locked in fighter 2 colour 0 stage unset", 8), ("ladder: procedure: set 4 rev 17: locked in (game 2)", 9)] {
+            let l = format!("{lock}\nsetflow: present tick 5 scene {scene} screen Card cover 0\n");
+            assert_eq!(cover_audit(&l).len(), 1, "{lock}");
+        }
+        assert!(cover_audit("slippi: the opponent locked in for the next game before this match was over; held for the select\nsetflow: present tick 5 scene 8 screen Css cover 0\n").is_empty());
+        // the first VS present ends the lock-in's window
+        assert!(cover_audit("online css: locked in fighter 2 colour 0 stage unset\nsetflow: present tick 5 scene 2 screen Fight cover 0\nsetflow: present tick 9 scene 8 screen Css cover 0\n").is_empty());
+        // game 1: the select's scene seen again after the board, whatever screen the sequence names
+        let back = "setflow: present tick 10 scene 9 screen Board cover 0\nsetflow: present tick 11 scene 8 screen Card cover 0\n";
         assert_eq!(cover_audit(back).len(), 1);
+        let covered = "setflow: present tick 10 scene 9 screen Board cover 0\nsetflow: present tick 11 scene 8 screen Card cover 1\n";
+        assert!(cover_audit(covered).is_empty());
         let fight = "play: tick 3696: scene vs (mode 2, scene kind 2, state 2)\nsetflow: present tick 3697 scene 2 screen Card cover 1\n";
         assert_eq!(cover_audit(fight).len(), 1);
         // game 2: the select after the board is the sequence's (Board 2, Css 3)
@@ -988,7 +1039,7 @@ mod tests {
     #[test]
     fn game2_waits_under_the_card() {
         use melee_modes::tu::setflow_view::SetScreen;
-        use melee_modes::tu::slippi_proc::{board_held, PH_READY, PS_BAN, PS_NONE};
+        use melee_modes::tu::slippi_proc::{PH_READY, PS_BAN, PS_NONE};
         let (o, lad, p0) = guided();
         let mut sf = SetFlowLayer::with_demo(None);
         // game 1 locked in, then played: the site's stale ready
@@ -1004,15 +1055,53 @@ mod tests {
         let ban = Proc { phase: PH_PROCEDURE, step: PS_BAN, game_no: 2, score: [1, 0], my_char: None, ..p0 };
         sf.step(GS_CSS as u8, true, &o, &lad, &ban);
         assert_eq!(sf.screen(), (SetScreen::Card, Some(CardKind::Score)));
-        assert!(board_held(2));
+        assert_eq!(sf.held(), 2);
         for _ in 0..INTRO_FRAMES {
             sf.step(GS_CSS as u8, true, &o, &lad, &ban);
         }
         assert_eq!(sf.screen().0, SetScreen::Board);
-        assert!(!board_held(2), "the exit goes");
+        assert_eq!(sf.held(), 0, "the exit goes");
         assert!(sf.covering(), "still the select's scene: covered until the stage select shows");
         sf.step(GS_SSS as u8, true, &o, &lad, &ban);
         assert!(!sf.covering(), "the board");
+    }
+
+    /// Fix round 1: game 2 counted while the set waits for a dropped player (PH_REJOIN): the score card runs out under
+    /// the wait, then the ban step shows the board and the hold is released (a wait no longer holds it for good).
+    #[test]
+    fn a_drop_between_games_releases_the_board() {
+        use melee_modes::tu::setflow_view::SetScreen;
+        use melee_modes::tu::slippi_proc::{PH_REJOIN, PS_BAN};
+        let (o, lad, p0) = guided();
+        let mut sf = SetFlowLayer::with_demo(None);
+        let rejoin = Proc { phase: PH_REJOIN, step: PS_BAN, game_no: 2, score: [1, 0], my_char: None, ..p0 };
+        for _ in 0..INTRO_FRAMES + 30 {
+            sf.step(GS_CSS as u8, true, &o, &lad, &rejoin);
+        }
+        assert_eq!(sf.screen(), (SetScreen::Card, Some(CardKind::Waiting)), "the drop's wait, after the score");
+        assert_eq!(sf.held(), 0, "the score has shown: the hold is off even under the wait");
+        let ban = Proc { phase: PH_PROCEDURE, ..rejoin };
+        sf.step(GS_CSS as u8, true, &o, &lad, &ban);
+        assert_eq!(sf.screen().0, SetScreen::Board, "the wait raised nothing: the board");
+        assert_eq!(sf.held(), 0);
+    }
+
+    /// Fix round 1: a game won here holds the next game's board exit at once (the select's inputs run before the
+    /// layer's first tick there).
+    #[test]
+    fn a_won_game_holds_the_next_board_at_once() {
+        let (o, lad, mut p) = guided();
+        p.phase = melee_modes::tu::slippi_proc::PH_READY;
+        let mut sf = SetFlowLayer::with_demo(None);
+        sf.step(GS_CSS as u8, true, &o, &lad, &p);
+        assert_eq!(sf.held(), 0, "game 1: no hold");
+        sf.replay_seen((0, 0), (1, 0), true);
+        assert_eq!(sf.held(), 2, "game 1 won: game 2's exit held");
+        // a game with no winner is played again: no hold for a next game
+        let mut sf = SetFlowLayer::with_demo(None);
+        sf.step(GS_CSS as u8, true, &o, &lad, &p);
+        sf.replay_seen((0, 0), (1, 0), false);
+        assert_eq!(sf.held(), 0);
     }
 
     /// Task 12: a game played again under the same number (a desync or a drop with no winner; an excluded game) opens

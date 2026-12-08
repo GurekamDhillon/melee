@@ -412,6 +412,9 @@ pub struct RetailPlay {
     /// The tick whose frame `frame` holds, and the tick whose frame the last present drew (None: no new frame).
     frame_tick: u64,
     presented_tick: Option<u64>,
+    /// The scene kind the held frame was drawn in (the set flow's cover and present log go by the presented frame's
+    /// scene, not the scene after the latest tick).
+    frame_scene: u8,
 }
 
 impl RetailPlay {
@@ -441,7 +444,7 @@ impl RetailPlay {
             shot_pending: None, scene_tick: false, sss_hover_logged: -1, quit: false, failed: None, interp: false, skip_intro: false, audio_on: false, audio: None,
             rec: None, feed: None, net: None, sync: None, hosted: false, hosted_g: None, rollback_mode: false, detach: Default::default(), delay_line: crate::input_delay::DelayLine::new(0), hud_rates: Default::default(), arm: false, practice: None, settings: None, setflow: crate::setflow::SetFlowLayer::new(), shared: None, hud_request: None, perf: None, pacing: None, video: Vec::new(),
             lab: None, lab_gfx: None, lab_clock: 0, lab_cmds: Vec::new(), lab_cmds_host: 0, lab_frame: None, lab_seed: 12345, lab_audio_held: false, lab_launch: false, dumped: 0, last_dump_frame: None, dump_buf: Vec::new(),
-            spec_server: None, spec_client: None, ctl: None, rticks: 0, seek_base: None, seek_snaps: Vec::new(), browser: Default::default(), exit_req: None, room_report: None, pose_rig: None, frame_tick: 0, presented_tick: None, boot_menu: std::env::var("MELEE_BOOT_MENU").is_ok_and(|v| v == "1"),
+            spec_server: None, spec_client: None, ctl: None, rticks: 0, seek_base: None, seek_snaps: Vec::new(), browser: Default::default(), exit_req: None, room_report: None, pose_rig: None, frame_tick: 0, presented_tick: None, frame_scene: 0xFF, boot_menu: std::env::var("MELEE_BOOT_MENU").is_ok_and(|v| v == "1"),
             envoy_fx: Default::default(),
             menu_cam: Default::default(),
             ui: match melee_modhost::ui::PresHost::from_env() {
@@ -857,6 +860,7 @@ impl RetailPlay {
                 h.g.drop_frame();
             } else if let Some(f) = h.g.take_frame() {
                 self.frame = Some(f);
+                self.frame_scene = self.cur.1; // (a rollback / host-handed frame: the last tick's scene)
                 // async decode: the thread's packing of exactly these draws (rv25 L6; a detached sync frame has none)
                 self.packed = melee_engine::gxbridge::shim().gx.is_async().then(|| melee_engine::gxbridge::shim().gx.packed.take()).flatten();
                 self.frame_aspect = melee_engine::view::aspect();
@@ -1010,6 +1014,7 @@ impl RetailPlay {
                 }
             }
             self.frame = Some(f);
+            self.frame_scene = self.cur.1; // (a rollback / host-handed frame: the last tick's scene)
             self.frame_aspect = melee_engine::view::aspect();
         }
         if lab.g.e.ended {
@@ -1257,6 +1262,10 @@ impl RetailPlay {
                 p.render_copies(&melee_engine::gxbridge::shim().gx.state, &old, self.packed.take());
             }
             self.frame_tick = self.tick_no as u64;
+            // the scene this tick's step drew the frame in: `Engine::tick_modes` enters a new scene and runs its first
+            // frame in the same tick, so the scene after the step is the drawn frame's (the set flow's layer is ticked
+            // with the same value below, so its UI frame and this game frame agree)
+            self.frame_scene = self.engine().map_or(self.cur.1, |e| e.mode_scene().1);
             if self.rollback_mode {
                 // a snapshot load rewrites the arena: keep a detached copy (no Vec or Arc shared with the arena)
                 self.frame = Some(self.detach.detach(f));
@@ -2089,6 +2098,7 @@ impl RetailPlay {
                 c.wait_us += us;
                 c.wait_max_us = c.wait_max_us.max(us);
                 self.frame = Some(f);
+                self.frame_scene = self.cur.1; // (a rollback / host-handed frame: the last tick's scene)
                 // the decode thread's packing of exactly these draws (they are not copied: system heap already)
                 self.packed = melee_engine::gxbridge::shim().gx.packed.take();
             }
@@ -2282,7 +2292,7 @@ impl Game for RetailPlay {
         self.present_inner(window, alpha);
         // the set flow's cover ends at the first presented VS frame; MELEE_SETFLOW_PRESENT_LOG's line (the cover audit)
         if let Some(t) = self.presented_tick {
-            self.setflow.presented(self.cur.1, t);
+            self.setflow.presented(self.frame_scene, t);
         }
         if let (Some(b), Some(p)) = (base, self.presenter.as_mut()) {
             p.hud = b;

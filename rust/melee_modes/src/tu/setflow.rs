@@ -187,6 +187,26 @@ pub fn one_way(g: &mut OneWay, game_no: u8, s: (SetScreen, Option<CardKind>)) ->
     }
 }
 
+/// A wait outside the procedure's own steps (pure): `screen_for`'s `(Card, Waiting)` for a phase other than
+/// `PH_PROCEDURE` (a drop's `PH_REJOIN`, `PH_DONE`) or a step that is nobody's at the select (`PS_NONE`, `PS_SITE`,
+/// `PS_OTHER`). It is rank-neutral, like Review: a drop between games must not raise `reached` past the board, or
+/// the next game's board would be covered as Waiting for good.
+pub fn neutral_wait(phase: u8, step: u8, s: (SetScreen, Option<CardKind>)) -> bool {
+    s == (SetScreen::Card, Some(CardKind::Waiting)) && (phase != PH_PROCEDURE || matches!(step, PS_NONE | PS_SITE | PS_OTHER))
+}
+
+/// [`one_way`] with the cell's phase and step: a [`neutral_wait`] passes through and leaves `reached` (a higher game
+/// still resets it); everything else goes through `one_way`.
+pub fn one_way_at(g: &mut OneWay, game_no: u8, phase: u8, step: u8, s: (SetScreen, Option<CardKind>)) -> (SetScreen, Option<CardKind>) {
+    if neutral_wait(phase, step, s) {
+        if game_no > g.game_no {
+            *g = OneWay { game_no, reached: 0 };
+        }
+        return s;
+    }
+    one_way(g, game_no, s)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -320,6 +340,28 @@ mod tests {
         assert_eq!(one_way(&mut g, 1, (SetScreen::Board, None)), cover, "a finished game's board: covered");
         assert_eq!(g.game_no, 2);
         assert_eq!(one_way(&mut g, 2, (SetScreen::Card, Some(CardKind::Score))).1, Some(CardKind::Score));
+    }
+    /// Fix round 1: a drop between games (PH_REJOIN, then the site's own steps) does not raise `reached`: game 2's
+    /// board still shows after it.
+    #[test] fn a_drop_is_a_neutral_wait() {
+        let wait = (SetScreen::Card, Some(CardKind::Waiting));
+        assert!(neutral_wait(PH_REJOIN, PS_BAN, wait));
+        assert!(neutral_wait(PH_DONE, PS_NONE, wait));
+        for st in [PS_NONE, PS_SITE, PS_OTHER] { assert!(neutral_wait(PH_PROCEDURE, st, wait)); }
+        assert!(!neutral_wait(PH_PROCEDURE, PS_CHAR, wait), "waiting for the opponent's declaration is the sequence's");
+        assert!(!neutral_wait(PH_REJOIN, PS_NONE, (SetScreen::Css, None)));
+        let shown = Local { score_frames: INTRO_FRAMES, ..Local::default() };
+        let mut g = OneWay::default();
+        let mut run = |ph, st, l| one_way_at(&mut g, 2, ph, st, screen_for(Flow::Guided, ph, 2, st, false, l));
+        assert_eq!(run(PH_PROCEDURE, PS_BAN, Local::default()), (SetScreen::Card, Some(CardKind::Score)));
+        assert_eq!(run(PH_REJOIN, PS_BAN, shown), wait, "the drop: a wait");
+        assert_eq!(run(PH_PROCEDURE, PS_SITE, shown), wait);
+        assert_eq!(run(PH_PROCEDURE, PS_BAN, shown), (SetScreen::Board, None), "the board after the drop");
+        assert_eq!(g.reached, 2);
+        // a higher game still resets through a neutral wait
+        let mut g = OneWay { game_no: 1, reached: 4 };
+        assert_eq!(one_way_at(&mut g, 2, PH_REJOIN, PS_NONE, wait), wait);
+        assert_eq!(g, OneWay { game_no: 2, reached: 0 });
     }
     #[test] fn seq_game_is_the_next_game_while_uncounted() {
         let l = Local::default();

@@ -997,6 +997,173 @@ impl Replay {
     }
 }
 
+/// Ticks a `Recorder` hands its writer at once (~70 KB, about 17 s of engine ticks).
+const REC_CHUNK: usize = 1024;
+
+/// The `--record` replay being made. A run records one file for its whole connection (every menu and match of an
+/// `--np-css` session), so the log is not kept: the header and the newest ticks stay in memory, older ticks go in
+/// chunks to a writer thread that streams them to `<path>.part`, and `finish` patches the record count in and renames
+/// the file to `path` (the same bytes `Replay::write` made of the whole log). The tail keeps at least one chunk, so the
+/// spectator server, which reads the new ticks once per tick (`since`), always finds them. An empty path: kept only for
+/// the spectators, nothing is written.
+pub struct Recorder {
+    pub path: String,
+    head: Replay,
+    /// tick index of `tail[0]`
+    base: usize,
+    tail: Vec<([PADStatus; 4], u32)>,
+    chunk: usize,
+    /// the writer (None: no path, or its thread did not start and `finish` writes the whole log itself)
+    out: Option<std::sync::mpsc::Sender<RecMsg>>,
+    writer: Option<std::thread::JoinHandle<Result<(), String>>>,
+    head_sent: bool,
+}
+
+enum RecMsg {
+    Bytes(Vec<u8>),
+    /// the record count, at byte `at` of the header; the file is complete
+    End { at: u64, n: u32 },
+}
+
+impl Recorder {
+    pub fn new(path: String, head: Replay) -> Recorder {
+        Recorder::with_chunk(path, head, REC_CHUNK)
+    }
+
+    fn with_chunk(path: String, mut head: Replay, chunk: usize) -> Recorder {
+        let tail = std::mem::take(&mut head.ticks);
+        let (mut out, mut writer) = (None, None);
+        if !path.is_empty() {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let p = path.clone();
+            match std::thread::Builder::new().name("replay writer".into()).spawn(move || rec_writer(&p, rx)) {
+                Ok(h) => (out, writer) = (Some(tx), Some(h)),
+                Err(e) => log(&format!("replay: no writer thread ({e}): the log stays in memory until the end")),
+            }
+        }
+        Recorder { path, head, base: 0, tail, chunk: chunk.max(1), out, writer, head_sent: false }
+    }
+
+    /// Ticks recorded so far.
+    pub fn len(&self) -> usize {
+        self.base + self.tail.len()
+    }
+
+    /// The header (flags, args, meta; no ticks).
+    pub fn head(&self) -> &Replay {
+        &self.head
+    }
+
+    /// The ticks from index `i` on (`i` at most a chunk behind `len`).
+    pub fn since(&self, i: usize) -> &[([PADStatus; 4], u32)] {
+        debug_assert!(i >= self.base, "tick {i} already written out (from {})", self.base);
+        &self.tail[i.saturating_sub(self.base).min(self.tail.len())..]
+    }
+
+    #[cfg(test)]
+    fn resident(&self) -> usize {
+        self.tail.len()
+    }
+
+    pub fn push(&mut self, pads: [PADStatus; 4], hash: u32) {
+        self.tail.push((pads, hash));
+        if self.tail.len() >= 2 * self.chunk && (self.path.is_empty() || self.out.is_some()) {
+            if let Some(tx) = &self.out {
+                let mut b = Vec::with_capacity(self.chunk * REC_BYTES);
+                if !self.head_sent {
+                    self.head_sent = true;
+                    b = self.head.to_bytes();
+                }
+                for (p, h) in &self.tail[..self.chunk] {
+                    encode_tick(p, *h, &mut b);
+                }
+                let _ = tx.send(RecMsg::Bytes(b));
+            }
+            self.tail.drain(..self.chunk);
+            self.base += self.chunk;
+        }
+    }
+
+    /// The end of the run: the rest of the log out, the file complete. Ok(ticks written).
+    pub fn finish(mut self) -> Result<usize, String> {
+        let n = self.len();
+        if self.path.is_empty() {
+            return Ok(n);
+        }
+        let (Some(tx), Some(h)) = (self.out.take(), self.writer.take()) else {
+            let r = Replay { ticks: std::mem::take(&mut self.tail), ..std::mem::take(&mut self.head) };
+            return r.write(&self.path).map(|_| n);
+        };
+        let hb = self.head.to_bytes();
+        let at = (hb.len() - 4) as u64;
+        let mut b = if self.head_sent { Vec::with_capacity(self.tail.len() * REC_BYTES) } else { hb };
+        for (p, h) in &self.tail {
+            encode_tick(p, *h, &mut b);
+        }
+        let _ = tx.send(RecMsg::Bytes(b));
+        let _ = tx.send(RecMsg::End { at, n: n as u32 });
+        drop(tx);
+        h.join().map_err(|_| format!("{}: the writer thread panicked", self.path))?.map(|_| n)
+    }
+}
+
+/// The `Recorder`'s writer thread: the chunks into `<path>.part` (opened at the first), at `End` the count patched in
+/// and the file renamed to `path`. After an error it drains the rest and reports that error.
+fn rec_writer(path: &str, rx: std::sync::mpsc::Receiver<RecMsg>) -> Result<(), String> {
+    use std::io::{Seek, Write};
+    let part = format!("{path}.part");
+    let mut f: Option<std::io::BufWriter<std::fs::File>> = None;
+    let mut err: Option<String> = None;
+    let fail = |e: std::io::Error| format!("{part}: {e}");
+    while let Ok(m) = rx.recv() {
+        if err.is_some() {
+            continue;
+        }
+        match m {
+            RecMsg::Bytes(b) => {
+                if f.is_none() {
+                    if let Some(d) = std::path::Path::new(path).parent().filter(|d| !d.as_os_str().is_empty()) {
+                        if let Err(e) = std::fs::create_dir_all(d) {
+                            err = Some(format!("{}: {e}", d.display()));
+                            continue;
+                        }
+                    }
+                    match std::fs::File::create(&part) {
+                        Ok(file) => f = Some(std::io::BufWriter::with_capacity(256 << 10, file)),
+                        Err(e) => {
+                            err = Some(fail(e));
+                            continue;
+                        }
+                    }
+                }
+                if let Err(e) = f.as_mut().map_or(Ok(()), |w| w.write_all(&b)) {
+                    err = Some(fail(e));
+                }
+            }
+            RecMsg::End { at, n } => {
+                let Some(w) = f.take() else { break };
+                let r = w.into_inner().map_err(|e| fail(e.into_error())).and_then(|mut file| {
+                    file.seek(std::io::SeekFrom::Start(at)).map_err(fail)?;
+                    file.write_all(&n.to_le_bytes()).map_err(fail)?;
+                    drop(file);
+                    std::fs::rename(&part, path).map_err(|e| format!("{path}: {e}"))
+                });
+                if let Err(e) = r {
+                    let _ = std::fs::remove_file(&part);
+                    return Err(e);
+                }
+                return Ok(());
+            }
+        }
+    }
+    if err.is_some() {
+        f = None;
+        let _ = std::fs::remove_file(&part);
+    }
+    drop(f);
+    err.map_or(Ok(()), Err)
+}
+
 /// One tick record (REC_BYTES): the four pads and the hash.
 pub fn encode_tick(pads: &[PADStatus; 4], hash: u32, o: &mut Vec<u8>) {
     for p in pads {
@@ -2146,7 +2313,7 @@ impl NetDriver {
 
     /// One render tick in the match: the network, the local pad, the session's frames. Returns false while the session
     /// holds (not started yet).
-    pub fn tick_match(&mut self, local: &PADStatus, rec: Option<&mut Replay>) -> bool {
+    pub fn tick_match(&mut self, local: &PADStatus, rec: Option<&mut Recorder>) -> bool {
         self.ticks += 1;
         if !matches!(self.phase, NetPhase::InMatch(_)) {
             return false;
@@ -2233,7 +2400,7 @@ impl NetDriver {
                 for (port, pd) in pads.iter_mut().enumerate() {
                     *pd = pad_of(&if port < 2 { s.input_any(port, fr).copied() } else { None }, port);
                 }
-                rec.ticks.push((pads, h));
+                rec.push(pads, h);
                 self.rec_next += 1;
             }
         }
@@ -2265,7 +2432,7 @@ impl NetDriver {
     /// The match is over: the frames the replay has not taken yet, through the one the scene ended on (it has no
     /// start-of-next-frame checksum, so `tick_match` never records it), each with the hash after it; `last` is the
     /// engine's hash after the end frame.
-    pub fn flush_rec(&mut self, rec: &mut Replay, last: u32) {
+    pub fn flush_rec(&mut self, rec: &mut Recorder, last: u32) {
         let Some(endf) = self.end_frame else { return };
         let s = self.sess.borrow();
         while self.rec_next <= endf {
@@ -2275,7 +2442,7 @@ impl NetDriver {
             for (port, pd) in pads.iter_mut().enumerate() {
                 *pd = pad_of(&if port < 2 { s.input_any(port, fr).copied() } else { None }, port);
             }
-            rec.ticks.push((pads, h));
+            rec.push(pads, h);
             self.rec_next += 1;
         }
     }
@@ -3216,5 +3383,94 @@ mod replay_args_tests {
         let r = super::replay_args(&a);
         assert_eq!(r, ["--stocks", "4", "--skip-intro"]);
         assert!(!r.iter().any(|x| x.contains("Users") || x == "--mods"));
+    }
+}
+
+#[cfg(test)]
+mod recorder_tests {
+    use super::*;
+
+    fn tick(i: u32) -> ([PADStatus; 4], u32) {
+        let mut pads = [PADStatus::zeroed(); 4];
+        for (k, p) in pads.iter_mut().enumerate() {
+            let x = i.wrapping_mul(2654435761).rotate_left(k as u32 * 7);
+            p.button = x as u16;
+            p.stickX = (x >> 8) as i8;
+            p.substickY = (x >> 16) as i8;
+            p.triggerRight = (x >> 24) as u8;
+            p.err = -(k as i8);
+            p.extButton = x ^ 0x5A5A;
+        }
+        (pads, if i % 3 == 0 { 0 } else { i.wrapping_mul(0x9E37_79B9) | 1 })
+    }
+
+    fn head() -> Replay {
+        Replay { flags: 1, args: vec!["--stocks".into(), "4".into()], meta: vec![("seed".into(), "42".into()), ("np_role".into(), "host".into())], ticks: Vec::new() }
+    }
+
+    fn tmp(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("melee_rec_{}_{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    /// The streamed file is the one `Replay::write` made from the whole log: byte for byte, at every length around the
+    /// chunk boundaries (none, under one chunk, exact multiples, a remainder).
+    #[test]
+    fn streamed_file_is_byte_identical() {
+        let d = tmp("ident");
+        for n in [0usize, 1, 63, 64, 128, 129, 1000, 5000] {
+            let path = d.join(format!("sub/r{n}.mrpl"));
+            let mut rec = Recorder::with_chunk(path.display().to_string(), head(), 64);
+            let mut whole = head();
+            for i in 0..n as u32 {
+                let (p, h) = tick(i);
+                rec.push(p, h);
+                whole.ticks.push((p, h));
+                assert!(rec.resident() <= 2 * 64, "{} ticks in memory", rec.resident());
+            }
+            assert_eq!(rec.len(), n);
+            assert_eq!(rec.finish(), Ok(n));
+            assert!(std::fs::read(&path).unwrap() == whole.to_bytes(), "{n} ticks: the file differs");
+            assert!(!d.join(format!("sub/r{n}.mrpl.part")).exists());
+            assert_eq!(Replay::parse(&std::fs::read(&path).unwrap()).unwrap().ticks.len(), n);
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The spectator server reads the ticks it has not streamed yet once per tick: `since` always has them, also right
+    /// after a spill to the writer, and a recorder kept only for the spectators (no path) writes nothing.
+    #[test]
+    fn since_keeps_the_unread_ticks() {
+        let mut rec = Recorder::with_chunk(String::new(), head(), 16);
+        let mut got = Vec::new();
+        for i in 0..1000u32 {
+            let (p, h) = tick(i);
+            rec.push(p, h);
+            if i % 3 == 0 {
+                rec.push(p, h ^ 2);
+            }
+            got.extend_from_slice(rec.since(got.len()));
+            assert_eq!(got.len(), rec.len());
+            assert!(rec.resident() <= 2 * 16 + 1);
+        }
+        assert_eq!(got[3].1, tick(2).1);
+        assert_eq!(got[1].1, tick(0).1 ^ 2);
+        assert_eq!(rec.finish(), Ok(got.len()));
+    }
+
+    /// A write error (the directory is a file) is the finish's error, as `Replay::write`'s was; nothing is left behind.
+    #[test]
+    fn write_error_is_reported() {
+        let d = tmp("err");
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("f"), b"x").unwrap();
+        let mut rec = Recorder::with_chunk(d.join("f/r.mrpl").display().to_string(), head(), 8);
+        for i in 0..100 {
+            let (p, h) = tick(i);
+            rec.push(p, h);
+        }
+        assert!(rec.finish().is_err());
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

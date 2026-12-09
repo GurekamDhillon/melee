@@ -50,8 +50,7 @@ pub unsafe fn item_is_grabbable(ip: &Item) -> bool {
     ip.xDC8_word.flags.x15() != 0 && (*ip.xB8_itemLogicTable).picked_up.is_some()
 }
 
-/// C `(s32) f` as the shipping build runs it: gwtool lowers `fptosi` to the saturating
-/// `llvm.fptosi.sat.i32` (NaN -> 0), which is exactly Rust's `as i32`.
+/// C `(s32) f` as the Gekko runs it: fctiwz, saturating, NaN -> 0x80000000 (Rust's `as i32` gives 0 for NaN).
 #[inline]
 pub(crate) fn c_f32_to_s32(f: f32) -> i32 {
     melee_core::ppc::fctiwz_f32(f)

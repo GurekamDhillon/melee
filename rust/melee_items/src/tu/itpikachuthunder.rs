@@ -518,8 +518,8 @@ pub unsafe extern "C" fn itPikachuThunder_Logic39_EvtUnk(gobj: *mut Item_GObj, r
 }
 
 // ---- folded from helpers.rs (consolidation steps 21/22) ----
-/// `pika_scale_fp` (itpikachuthunder.c, static): `(s32)` is gwtool's saturating conversion
-/// (NaN -> 0), which is what Rust's `as i32` does.
+/// `pika_scale_fp` (itpikachuthunder.c, static): `(s32)` is fctiwz, saturating, NaN -> 0x80000000
+/// (not Rust's `as i32`, which gives 0).
 pub fn pika_scale_fp(a: f32, b: f32) -> f32 {
     melee_core::ct!("pika_scale_fp");
     let f = 10000.0f32 * a / b;

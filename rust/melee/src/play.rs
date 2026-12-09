@@ -1934,7 +1934,7 @@ pub fn play(args: &[String]) -> ExitCode {
                 meta.extend(crate::play_net::controls_meta());
             meta.push(crate::play_net::sse_meta());
             meta.push(crate::play_net::view_meta());
-                rp.rec = Some((String::new(), crate::play_net::Replay { flags: rollback_mode as u16, args: crate::play_net::replay_args(&eff_args), meta, ticks: Vec::new() }));
+                rp.rec = Some(crate::play_net::Recorder::new(String::new(), crate::play_net::Replay { flags: rollback_mode as u16, args: crate::play_net::replay_args(&eff_args), meta, ticks: Vec::new() }));
             }
         }
         rp.sync = sync_k.map(|k| crate::play_net::PlaySync { st: melee_net::session::SyncTest::new(k), g: None });
@@ -1959,7 +1959,7 @@ pub fn play(args: &[String]) -> ExitCode {
             meta.push(crate::play_net::sse_meta());
             meta.push(crate::play_net::view_meta());
             let r = crate::play_net::Replay { flags: rollback_mode as u16, args: crate::play_net::replay_args(&eff_args), meta, ticks: Vec::new() };
-            rp.rec = Some((path, r));
+            rp.rec = Some(crate::play_net::Recorder::new(path, r));
         }
         // `--slp FILE|auto`: Slippi export. Live only when nothing rolls back; otherwise from the .mrpl playback (play_net).
         // MELEE_SLP_RECORD=<file> (the C build's recording variable) is the same export when --slp is not given: Game Start,

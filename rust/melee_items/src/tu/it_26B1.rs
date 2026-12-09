@@ -1627,7 +1627,7 @@ pub fn it_8026b3a8(ip: &mut Item) {
 }
 
 /// `it_8026B424`. `common` is the C global `it_804D6D28`. 1 fused site:
-/// `fmadds((f32) damage, xB8, xBC)`; `(int)` is gwtool's saturating conversion (= Rust `as`).
+/// `fmadds((f32) damage, xB8, xBC)`; `(int)` is fctiwz (saturating, NaN -> 0x80000000).
 pub fn it_8026b424(damage: i32, common: &ItemCommonData) -> f32 {
     melee_core::ct!("it_8026b424");
     melee_core::referee_native!(it_8026B424, [I(damage), R(common as *const _ as *mut u8, "ItemCommonData")], f, it_8026b424(damage, common)); // referee: entry hook (gen_entry_hooks.py)

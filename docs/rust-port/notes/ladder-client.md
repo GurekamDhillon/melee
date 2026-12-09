@@ -110,7 +110,11 @@ The owner moved the queue into Slippi's own Online menu. The F1 LADDER page keep
   header is `Ladder` (or the event's name) through the set; the Direct select's code line is hidden, `Searching for`
   reads `Connecting to <name>`. A ladder set's games are each on a random legal stage, picked by the side that would
   pick the stage at lock-in (`Press START to lock in`); a bracket set keeps its stage select. The set's connect gives
-  up after 60 s (C01).
+  up after 60 s (C01); while the site still holds the set (matched, not over) the select dials the same code again after
+  5 s, then 10, 20 and every 30 s, a search that fails before its 60 s waiting its step too
+  (`ladder_ranked::redial_step`; Dec 8 staging: the opponent was not searching yet at boot and the select sat on `Could
+  not connect` until a restart). Z on the panel dials at once; nothing dials while Z is held or `Forfeit set?` is up,
+  and a re-dial never locks in by itself.
 - **Leaving a set.** B never leaves a set's select (Melee's error sound). Hold Z (2 s) asks `Forfeit set?` with
   `A Forfeit  B Back`; A forfeits (`POST /ladder/api/sets/{id}/forfeit`, G05) and shows the set-over screen.
 - **A drop between games** (`play_net` `note_drop`, `ladder_set_over`): the set's select comes back with the reason

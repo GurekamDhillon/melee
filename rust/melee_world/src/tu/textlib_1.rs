@@ -5,8 +5,9 @@
 //! by tests/tu_textlib_1.rs.
 //!
 //! `DevText_Printf` is C-variadic; its callees here pass [`PrintfArg`](super::textlib::PrintfArg)
-//! slices. Float to integer conversions are Rust `as` (saturating, NaN to 0), which is what the
-//! shipping build's gwtool defines; `sfxMove()` is the header inline `lbAudioAx_80024030(2)`.
+//! slices. Float to integer conversions are `melee_core::ppc::fctiwz_f32` (saturating, NaN to
+//! 0x80000000), as the Gekko and the shipping build's gwtool do; `sfxMove()` is the header inline
+//! `lbAudioAx_80024030(2)`.
 #![allow(non_snake_case, non_upper_case_globals, unused_unsafe, static_mut_refs, unused_imports)]
 
 use core::ffi::c_void;

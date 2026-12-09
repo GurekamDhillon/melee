@@ -587,7 +587,7 @@ pub unsafe fn it_80291cf4(ip: &Item, arg1: i32) -> i32 {
 
 // ---- folded from itkinds14.rs (consolidation steps 21/22) ----
 /// itsscope.c `it_80291D38`: `attrs->xC[charge_level]` as s32 (charge 0..9; the C has no
-/// return for other values). `as i32` is gwtool's saturating conversion.
+/// return for other values). The `(s32)` is fctiwz (saturating, NaN -> 0x80000000).
 /// # Safety
 /// The special attributes are an `itSScopeAttributes`.
 pub unsafe fn it_80291d38(ip: &Item, charge_level: i32) -> i32 {

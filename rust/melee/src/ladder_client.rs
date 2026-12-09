@@ -942,6 +942,39 @@ fn tally_start(set_id: i64, wins: [i64; 2], best_of: u8) {
     UPLOAD_NOTE.store(0, Ordering::Relaxed);
     LAST_DROP.store(0, Ordering::Relaxed);
     PROJ_SET.store(0, Ordering::Relaxed);
+    // a set connected anew (a reused id too) has had no set-over screen yet
+    *OVER.lock().unwrap_or_else(|e| e.into_inner()) = Over::default();
+}
+
+/// The site's end of a set, latched until the set-over screen takes it ([`take_over`]): `end_set` does not clear it.
+/// The overlay's `ui_tick` runs before the step and ends the set here as soon as the queue answer leaves `matched`;
+/// read from `set_id` / `set_decided` alone, that end was lost before `ladder_ranked_tick` saw it (no set-over screen,
+/// the select left linked on Direct, its link taken for another online game).
+#[derive(Clone, Copy, Default)]
+struct Over {
+    /// The set the site said is over, and the best known score then (`[me, opponent]`), until the screen takes it.
+    latched: Option<(i64, [i64; 2])>,
+    /// The set whose set-over screen came: a later word about it latches nothing (one screen per set).
+    shown: i64,
+}
+static OVER: Mutex<Over> = Mutex::new(Over { latched: None, shown: 0 });
+
+/// The site said this set is over and its set-over screen has not come yet: the set and its best known score.
+pub fn over_latched() -> Option<(i64, [i64; 2])> {
+    OVER.lock().unwrap_or_else(|e| e.into_inner()).latched
+}
+
+/// The set-over screen of `set` comes: its latched score if the site's end was latched (taken), and no later word
+/// about it latches again.
+pub fn take_over(set: i64) -> Option<[i64; 2]> {
+    let mut o = OVER.lock().unwrap_or_else(|e| e.into_inner());
+    o.shown = set;
+    // (another set's latch is left alone)
+    if o.latched.is_some_and(|l| l.0 == set) {
+        o.latched.take().map(|l| l.1)
+    } else {
+        None
+    }
 }
 
 /// The site's word on the set (pure, tested): `wins` `[me, opponent]`, `state` the set's state when the answer carries
@@ -963,6 +996,12 @@ fn site_says(set_id: i64, wins: [i64; 2], state: Option<&str>) {
     let over = site_over(state, wins, TALLY_BEST_OF.load(Ordering::Relaxed));
     if over && !SITE_OVER.swap(true, Ordering::Relaxed) {
         log(&format!("set {set_id}: the site says the set is over ({}-{}, {})", wins[0], wins[1], state.unwrap_or("by the score")));
+        let best = projected().unwrap_or(wins);
+        let mut o = OVER.lock().unwrap_or_else(|e| e.into_inner());
+        // (checked again under the lock: a new set's connect, `tally_start`, may have come meanwhile)
+        if o.shown != set_id && set_id == TALLY_SET.load(Ordering::Relaxed) {
+            o.latched = Some((set_id, best));
+        }
     }
 }
 
@@ -2167,11 +2206,122 @@ fn status_full(v: &View, now: i64, code: bool, score: bool) -> String {
     }
 }
 
+/// TEST ONLY: the ladder thread driven one step at a time against a loopback mock site, for the end-to-end tests of
+/// `ladder_ranked_tick` (ladder_ranked_e2e.rs). The game's handle has no thread: its commands come here and the
+/// worker answers them (`pump`), and its timed wake (`poll`) and the procedure thread's request (`proc_poll`) run when
+/// the test says, so a test's ticks decide the order. The worker, its HTTP calls and its answers are the real ones.
+#[cfg(test)]
+pub(crate) mod harness {
+    use super::*;
+    use std::sync::mpsc::Receiver;
+
+    /// The handle's command channel, held between tests (the handle is made once per process).
+    static RX: Mutex<Option<Receiver<Cmd>>> = Mutex::new(None);
+
+    /// The tests that use the set statics run one at a time (with ladder_client's own).
+    pub(crate) fn serial() -> std::sync::MutexGuard<'static, ()> {
+        super::tests::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The ladder thread, signed in with a stored account, against the site on 127.0.0.1:`port`.
+    pub(crate) struct Ladder {
+        w: Worker,
+        rx: Option<Receiver<Cmd>>,
+    }
+
+    impl Ladder {
+        /// A fresh view and set statics, then the stored sign-in's first call (`run`: `/me`, whose queue may hold a set).
+        pub(crate) fn start(port: u16) -> Ladder {
+            let h = HANDLE.get_or_init(|| {
+                let (tx, rx) = channel();
+                *RX.lock().unwrap_or_else(|e| e.into_inner()) = Some(rx);
+                Handle { tx: Mutex::new(tx), view: Arc::new(Mutex::new(View::default())), cancel: Arc::new(AtomicBool::new(false)) }
+            });
+            let rx = RX.lock().unwrap_or_else(|e| e.into_inner()).take().expect("the test handle (no ladder thread in this process)");
+            while rx.try_recv().is_ok() {}
+            *h.view.lock().unwrap_or_else(|e| e.into_inner()) = View::default();
+            for a in [&IN_SET, &TALLY_SET, &LEFT_SET, &PROJ_SET, &PROC_SET, &PROC_GONE, &GAME_EXCLUDED, &LATEST_JOB] {
+                a.store(0, Ordering::Relaxed);
+            }
+            SITE_OVER.store(false, Ordering::Relaxed);
+            PROC_SILENT.store(false, Ordering::Relaxed);
+            PROC_FIGHT.store(false, Ordering::Relaxed);
+            UPLOAD_NOTE.store(0, Ordering::Relaxed);
+            LAST_DROP.store(0, Ordering::Relaxed);
+            {
+                let _s = melee_engine::arena::SysScope::enter();
+                CUR_CONNECT.with(|k| *k = None);
+                JOBS.with(Vec::clear);
+            }
+            let mut w = Worker::new(h.view.clone(), h.cancel.clone());
+            w.base = Base::loopback(port);
+            w.oidc = Some(Oidc { issuer: auth::Issuer::parse("http://127.0.0.1:9").expect("issuer"), client_id: "native-test".into(), project_id: None });
+            w.acc = Some(Account { refresh_token: String::new(), access_token: "e2e-header.e2e-claims.e2e-signature".into(), id_token: String::new(), expires_at: auth::now_unix() + 86_400 });
+            w.set(|v| v.acct = Acct::SignedIn { name: String::new(), code: None });
+            w.fetch_me();
+            Ladder { w, rx: Some(rx) }
+        }
+
+        /// The commands the game sent since the last call, answered in order; their names.
+        pub(crate) fn pump(&mut self) -> Vec<String> {
+            let mut done = Vec::new();
+            while let Some(c) = self.rx.as_ref().and_then(|r| r.try_recv().ok()) {
+                done.push(format!("{c:?}"));
+                self.w.handle(c);
+            }
+            done
+        }
+
+        /// The site's answer to this side's upload of a game of `set` (`body`), as `Worker::upload` takes it (the
+        /// upload itself needs a recorded match and the install key on disk: not here).
+        pub(crate) fn upload_answer(&mut self, set: i64, body: &str) {
+            let j = Json::parse(body).expect("an upload answer");
+            note_upload_state(set, LATEST_JOB.load(Ordering::Relaxed), j.get("state").and_then(Json::str));
+            site_says_from_upload(set, Some(&j));
+        }
+
+        /// The timed wake (`Worker::tick`): the queue's poll.
+        pub(crate) fn poll(&mut self) {
+            self.w.tick();
+        }
+
+        /// One request of the procedure thread (`proc_loop`, no wait): the followed set's state into the view.
+        pub(crate) fn proc_poll(&mut self) {
+            let set = PROC_SET.load(Ordering::Relaxed);
+            if set == 0 || PROC_FIGHT.load(Ordering::Relaxed) {
+                return;
+            }
+            let Some(t) = self.w.token() else { return };
+            let held = self.w.get().procedure.filter(|p| p.set_id == set);
+            let path = match &held {
+                Some(p) => format!("/ladder/api/sets/{set}/procedure?rev={}&wait=0", p.rev),
+                None => format!("/ladder/api/sets/{set}/procedure?wait=0"),
+            };
+            if let Ok((200, Some(j))) = ladder_api::call_raw(&self.w.base, "GET", &path, &t, "", &proc_headers(), &[]) {
+                if let Some(st) = crate::ladder_proc::parse(&j) {
+                    store_proc(&self.w.view, st);
+                }
+            }
+        }
+    }
+
+    impl Drop for Ladder {
+        fn drop(&mut self) {
+            *RX.lock().unwrap_or_else(|e| e.into_inner()) = self.rx.take();
+            for a in [&IN_SET, &TALLY_SET, &LEFT_SET, &PROJ_SET, &PROC_SET, &PROC_GONE] {
+                a.store(0, Ordering::Relaxed);
+            }
+            SITE_OVER.store(false, Ordering::Relaxed);
+            PROC_FIGHT.store(false, Ordering::Relaxed);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     /// The set statics are process-wide: the tests that use them run one at a time.
-    static TEST_LOCK: Mutex<()> = Mutex::new(());
+    pub(super) static TEST_LOCK: Mutex<()> = Mutex::new(());
 
     fn tmpdir(n: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("melee-spool-test-{n}-{}", std::process::id()));
@@ -2222,7 +2372,7 @@ mod tests {
     /// Bug 3 (Dec 6): the set's score and end come from the site's answers, never a local count.
     #[test]
     fn the_site_decides_the_set() {
-        let _g = TEST_LOCK.lock().unwrap();
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         tally_start(9, [0, 0], 3);
         IN_SET.store(9, Ordering::Relaxed);
         assert!(!set_decided());
@@ -2253,7 +2403,7 @@ mod tests {
     /// answer about the game ends the projection.
     #[test]
     fn a_projection_never_ends_the_set() {
-        let _g = TEST_LOCK.lock().unwrap();
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         tally_start(4, [0, 1], 3);
         IN_SET.store(4, Ordering::Relaxed);
         // the opponent's port won the game here: projected 0-2, "over"
@@ -2303,7 +2453,7 @@ mod tests {
     /// The matched strip is hidden once the player left the set, whatever the site still lists.
     #[test]
     fn strip_clears_when_the_set_ends() {
-        let _g = TEST_LOCK.lock().unwrap();
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         tally_start(12, [1, 0], 3);
         IN_SET.store(12, Ordering::Relaxed);
         assert!(!strip_hidden(12));
@@ -2324,7 +2474,7 @@ mod tests {
     /// kept the client from connecting it ("matched: set 3 vs PeaceAlt", never "connecting over Slippi Direct").
     #[test]
     fn a_reused_set_id_is_offered_again() {
-        let _g = TEST_LOCK.lock().unwrap();
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let m = |id: i64, code: &str| Queue::Matched(Matched { set_id: id, opponent: "P".into(), opponent_code: code.into(), best_of: 3, wins: [0, 0], ruleset: None, event: None, rejoin: None, procedure: None });
         let view = Arc::new(Mutex::new(View::default()));
         let mut w = Worker::new(view.clone(), Arc::new(AtomicBool::new(false)));

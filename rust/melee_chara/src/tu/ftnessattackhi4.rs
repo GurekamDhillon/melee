@@ -869,8 +869,8 @@ pub fn ftNs_AttackHi4Release_Enter(gobj: *mut HSD_GObj) {
 }
 
 // ---- folded from chars (consolidation step 20/21) ----
-/// `(s32) xB4_YOYO_REHIT_RATE`: C float->int truncation. The shipping build's gwtool makes
-/// fptosi saturating (NaN -> 0), which is Rust's `as i32`.
+/// `(s32) xB4_YOYO_REHIT_RATE`: C float->int truncation, Gekko fctiwz (saturating, NaN -> 0x80000000;
+/// Rust's `as i32` would give 0).
 pub fn ftNs_AttackHi4_YoyoStartTimedRehit(fp: &mut Fighter) {
     melee_core::ct!("ftNs_AttackHi4_YoyoStartTimedRehit");
     melee_core::referee_native!(ftNs_AttackHi4_YoyoStartTimedRehit, [R(fp as *const _ as *mut u8, "Fighter")], v, ftNs_AttackHi4_YoyoStartTimedRehit(fp)); // referee: entry hook (gen_entry_hooks.py)

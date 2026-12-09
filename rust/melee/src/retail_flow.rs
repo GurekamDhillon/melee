@@ -340,8 +340,8 @@ pub struct RetailPlay {
     /// Sound on (no --no-audio, audio.cfg on): melee_audio's sim, as the match (port/sfxparity), the menus' calls routed by name.
     pub audio_on: bool,
     audio: Option<crate::audio::Audio>,
-    /// `--record FILE`: the replay being written (path, contents).
-    pub rec: Option<(String, crate::play_net::Replay)>,
+    /// `--record FILE`: the replay being written (streamed to the file as it goes, play_net::Recorder).
+    pub rec: Option<crate::play_net::Recorder>,
     /// `--replay FILE`: the replay being played back.
     pub feed: Option<crate::play_net::ReplayFeed>,
     /// `--netplay host|join ADDR`: the rollback peer.
@@ -640,7 +640,7 @@ impl RetailPlay {
                     if std::env::var("MELEE_NP_SCRIPT_NO_START").map_or(false, |v| v == "1") {
                         four[0].button &= !0x1000;
                     }
-                    nd.tick_match(&four[0], self.rec.as_mut().map(|r| &mut r.1));
+                    nd.tick_match(&four[0], self.rec.as_mut());
                     match nd.slippi_desyncs() {
                         Some((_, h)) if h > 0 => notice("DESYNC DETECTED", melee_platform::overlay::WARN, 0),
                         Some((sft, _)) if sft > 0 => notice("Desync Risk", melee_platform::overlay::WARN, 0),
@@ -712,7 +712,7 @@ impl RetailPlay {
                             let (e, _) = g.into_engine();
                             log(&format!("netplay {}: final hash {:08X}", nd.tag(), melee_modhost::session_hash(e.neutral_row()[0]) | 1));
                             if let Some(r) = self.rec.as_mut() {
-                                nd.flush_rec(&mut r.1, melee_modhost::session_hash(e.neutral_row()[0]) | 1);
+                                nd.flush_rec(r, melee_modhost::session_hash(e.neutral_row()[0]) | 1);
                             }
                             self.e = Some(e);
                         }
@@ -819,7 +819,7 @@ impl RetailPlay {
                     self.frame_aspect = melee_engine::view::aspect();
                 }
                 if let Some(r) = self.rec.as_mut() {
-                    r.1.ticks.push((four, melee_modhost::session_hash(g.e.neutral_row()[0]) | 1));
+                    r.push(four, melee_modhost::session_hash(g.e.neutral_row()[0]) | 1);
                 }
                 if self.tick_no % 600 == 0 {
                     let st = &ps.st;
@@ -939,7 +939,7 @@ impl RetailPlay {
             hash_log(e.frames as u64, hash);
         }
         if let Some(r) = self.rec.as_mut() {
-            r.1.ticks.push((four, hash));
+            r.push(four, hash);
         }
         if let Some(f) = self.feed.as_mut() {
             let i = f.at;
@@ -1000,7 +1000,7 @@ impl RetailPlay {
             }
         }
         if let Some(r) = self.rec.as_mut() {
-            r.1.ticks.push((four, hash));
+            r.push(four, hash);
         }
         if let Some(f) = lab.take_frame() {
             let mut f = f;
@@ -1678,7 +1678,7 @@ impl RetailPlay {
     fn spec_serve(&mut self) {
         if let (Some(ss), Some(r)) = (self.spec_server.as_mut(), self.rec.as_ref()) {
             let done = self.quit || self.net.as_ref().is_some_and(|n| matches!(n.phase, crate::play_net::NetPhase::Done));
-            ss.update(&r.1, done);
+            ss.update(r, done);
         }
     }
 
@@ -1833,7 +1833,7 @@ impl RetailPlay {
         }
         self.tickets.report("present");
         if let (Some(ss), Some(r)) = (self.spec_server.as_mut(), self.rec.as_ref()) {
-            ss.drain(&r.1, 8);
+            ss.drain(r, 8);
         }
         if let Some(sc) = self.spec_client.as_ref() {
             sc.bye();
@@ -1860,13 +1860,14 @@ impl RetailPlay {
 
     /// Write the `--record` replay (at the end of the run).
     pub fn save_replay(&mut self) {
-        if let Some((p, r)) = self.rec.take() {
-            if p.is_empty() {
+        if let Some(r) = self.rec.take() {
+            if r.path.is_empty() {
                 return; // kept only for the spectators
             }
-            match r.write(&p) {
-                Ok(()) => {
-                    log(&format!("replay: {} ticks written to {p}", r.ticks.len()));
+            let p = r.path.clone();
+            match r.finish() {
+                Ok(n) => {
+                    log(&format!("replay: {n} ticks written to {p}"));
                     crate::play_net::slp_from_replay(&p, &self.iso);
                 }
                 Err(e) => log(&format!("replay: {e}")),

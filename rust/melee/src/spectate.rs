@@ -30,7 +30,7 @@
 //! a 3 s epoch under a per-server secret, so a hello stores nothing and a flood of forged hellos cannot fill a table and
 //! lock real spectators out; a cookie is good for 3-6 s. The spectator takes datagrams only from the host (or the
 //! relay) it dialled, takes stream bytes only after the `A`, and holds at most [`MAX_STREAM`] bytes.
-use crate::play_net::{Replay, REC_BYTES};
+use crate::play_net::{Recorder, Replay, REC_BYTES};
 use std::collections::HashMap;
 use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
 use std::time::{Duration, Instant};
@@ -307,14 +307,19 @@ impl SpecServer {
     }
 
     /// Once per tick: the replay's new confirmed records into the stream, packets in, stream chunks out.
-    pub fn update(&mut self, rec: &Replay, ended: bool) {
+    pub fn update(&mut self, rec: &Recorder, ended: bool) {
         if self.stream.is_empty() {
-            self.stream = stream_header(rec);
+            self.stream = stream_header(rec.head());
         }
-        for (pads, h) in &rec.ticks[self.streamed_ticks.min(rec.ticks.len())..] {
+        let new = rec.since(self.streamed_ticks).unwrap_or_else(|| {
+            // cannot happen while update runs every tick (the recorder keeps a chunk); loud rather than a silent gap
+            log(&format!("host: ERROR spectate stream: ticks from {} were already written out; the stream skips them", self.streamed_ticks));
+            &[]
+        });
+        for (pads, h) in new {
             crate::play_net::encode_tick(pads, *h, &mut self.stream);
         }
-        self.streamed_ticks = rec.ticks.len();
+        self.streamed_ticks = rec.len();
         if ended && !self.ended {
             self.ended = true;
             log(&format!("host: stream complete, {} ticks, {} bytes", self.streamed_ticks, self.stream.len()));
@@ -366,7 +371,7 @@ impl SpecServer {
     }
 
     /// The match is over: keep serving until every spectator holds the whole stream (at most `secs`).
-    pub fn drain(&mut self, rec: &Replay, secs: u64) {
+    pub fn drain(&mut self, rec: &Recorder, secs: u64) {
         let t0 = Instant::now();
         while t0.elapsed() < Duration::from_secs(secs) {
             self.update(rec, true);
@@ -654,7 +659,7 @@ mod tests {
         let to: SocketAddr = format!("127.0.0.1:{}", srv.local_port()).parse().unwrap();
         let sp = UdpSocket::bind("127.0.0.1:0").unwrap();
         sp.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
-        let rec = Replay { args: vec!["--x".into()], ..Default::default() };
+        let rec = Recorder::new(String::new(), Replay { args: vec!["--x".into()], ..Default::default() });
         // a refusal (wrong build) to a short hello: cut to the hello's size
         let h = hello(8, 9, false);
         sp.send_to(&h, to).unwrap();
@@ -713,7 +718,7 @@ mod tests {
     fn hello_flood_stores_nothing() {
         let mut srv = SpecServer::open("127.0.0.1", 0, None, None, 7, 9).unwrap();
         let to: SocketAddr = format!("127.0.0.1:{}", srv.local_port()).parse().unwrap();
-        let rec = Replay { args: vec!["--x".into()], ..Default::default() };
+        let rec = Recorder::new(String::new(), Replay { args: vec!["--x".into()], ..Default::default() });
         // forged hellos from 1000 addresses (relayed ids stand in for spoofed sources)
         for id in 0..1000 {
             srv.on_packet(Key::Relayed(id), &hello(7, 9, true));

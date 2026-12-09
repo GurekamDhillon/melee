@@ -3,7 +3,7 @@
 //!
 //! Fused sites (`tools/rust-port/fma_sites.py`, ftCo_800C78B0: 2): `x744 * (x748 - handicap) +
 //! x740` and `percent * x754 + tmp2`, both -> `fmadds`. `dmg.x1848_kb_angle` is an int: the
-//! float angle converts saturating (gwtool), as Rust `as`. Checked against the C (whole TU
+//! float angle converts with fctiwz (saturating, NaN -> 0x80000000), as the Gekko and gwtool do. Checked against the C (whole TU
 //! included, shipping contraction) by tests/tu_ftco_800c78b0.rs.
 
 use super::ftco_800c7070::{ext as e70, fp, G};

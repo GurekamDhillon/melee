@@ -885,7 +885,12 @@ impl RetailPlay {
         }
 
         // a bracket set's procedure on the set's select and its stage select
-        proc_tick(&mut st.proc, &v, now, (on_css || sss_up()) && mode == so::MODE_DIRECT && lc::set_id() != 0, conn);
+        // (this tick's random stage, as the panel below sets it: agy rv55)
+        let random_stage = lc::set_id() != 0 && mode == so::MODE_DIRECT && match opponent(&v.queue) {
+            Some((_, _, event)) => event.as_deref().unwrap_or("").is_empty(),
+            None => sc::ladder().event.is_empty(),
+        };
+        proc_tick(&mut st.proc, &v, now, (on_css || sss_up()) && mode == so::MODE_DIRECT && lc::set_id() != 0, conn, random_stage);
 
         // the panel
         let in_set = lc::set_id() != 0 && mode == so::MODE_DIRECT;
@@ -1033,7 +1038,7 @@ impl RetailPlay {
 
 /// The bracket procedure's host step, once per menu tick (plan G2-G8): the front, `slippi_css::PROC` from the site's
 /// state, the select's requests to the ladder thread, B8's hold, the notes. `on_set` the set's Direct select is up.
-fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
+fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8, random_stage: bool) {
     use crate::ladder_proc as lp;
     use melee_modes::tu::slippi_proc as sp;
     let matched = match &v.queue {
@@ -1164,7 +1169,6 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
     let game = st.game_no;
     // (never on a ladder set with random stages: its select is the ladder flow, which has no B8 step to let the hold
     // go, so the lock-in would stay held for good; agy rv54)
-    let random_stage = sc::ladder().random_stage;
     let fallback_wait = !random_stage && front == sp::PF_FALLBACK && !chooser && st.chosen_stage.is_some() && ps.released != Some(game);
     let hold = site_wait || fallback_wait && !(theirs_in && !sp::b8_needed(theirs_stage, st.chosen_stage));
     if fallback_wait && theirs_in && sp::b8_needed(theirs_stage, st.chosen_stage) {

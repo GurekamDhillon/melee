@@ -951,7 +951,7 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
         let pending = pr.front == super::slippi_proc::PF_PENDING;
         let (act, tail) = with(|o| ladder_flow_frame(&mut c, o, trigger, ready, ck, color, local, winner, chose, random_stage, seed, pending));
         CSS_CONFIRM.with(|x| *x = c);
-        if trigger & (HSD_PAD_A as u32) != 0 && with(|o| ladder_waits(pending, o)) {
+        if trigger & (HSD_PAD_A as u32) != 0 && !local && ready && ck >= 0 && with(|o| o.lock.is_none() && ladder_waits(pending, o)) {
             // never silent (Dec 9): an A that cannot ask says what it waits for
             let why = if pending { "the procedure is pending (the peer's hello, or the site counting the last game)" } else { "the lock-in is held (the last game may have decided the set)" };
             eprintln!("online css: ladder set: A waits: {why}");
@@ -1283,9 +1283,14 @@ pub fn ladder_waits(pending: bool, o: &Online) -> bool {
 /// PF_PENDING (`ladder_waits`).
 pub fn ladder_flow_frame(c: &mut CssConfirm, o: &mut Online, trigger: u32, ready: bool, ck: i8, color: u8, local: bool, winner: u8, chose: Option<u16>, random_stage: bool, seed: u32, pending: bool) -> (super::setflow_confirm::ConfirmAct<u8>, Tail) {
     use super::setflow_confirm::ConfirmAct;
-    let wait = ladder_waits(pending, o);
-    let back = !wait && winner == WINNER_LOST && chose.is_some() && o.lock.is_none();
-    let offer = (!wait && o.lock.is_none() && !local && ready && ck >= 0 && !back).then_some(ck as u8);
+    if ladder_waits(pending, o) {
+        // nothing counts while it waits (agy rv55): an open question closes with no button seen, and the door start,
+        // the A window and its extra press stay as they were, so the first A after the wait is the one that asks
+        let act = css_confirm_step(c, None, 0, ready);
+        return (act, Tail::None);
+    }
+    let back = winner == WINNER_LOST && chose.is_some() && o.lock.is_none();
+    let offer = (o.lock.is_none() && !local && ready && ck >= 0 && !back).then_some(ck as u8);
     let act = css_confirm_step(c, offer, trigger, ready);
     let sent = matches!(act, ConfirmAct::Send(_)) || back;
     (act, lock_tail(o, advance_of(true, trigger, false, local, sent), local, ready, ck, color, true, winner, chose, random_stage, seed))
@@ -2716,6 +2721,26 @@ mod confirm_tests {
                 assert_eq!(o.lock, Some((20, 0)));
                 assert_eq!(asks, 1, "one question, answered by the next A");
             }
+        }
+        // an untouched game-2 door under the wait (agy rv55): A masked, the door start kept until the wait ends
+        for hold in [false, true] {
+            let mut o = Online { mode: so::MODE_DIRECT, conn: CONN_SUCCESS, winner: WINNER_WON, game: 1, hold_lock: hold, ..Default::default() };
+            let mut c = CssConfirm::opened(true);
+            let mut asks = 0;
+            for f in 0..100 {
+                let p = Proc { front: if hold { sp::PF_OFF } else { sp::PF_PENDING }, game_no: 2, ..Default::default() };
+                assert!(css_masked(&c), "waiting, frame {f}: A is not the cursor's");
+                let t = set_frame(&mut c, &mut o, &lad, &p, if f % 3 == 0 { A } else { 0 }, true, 20, &mut asks);
+                assert_eq!(t, Tail::None);
+            }
+            assert_eq!((asks, o.lock), (0, None), "hold {hold}: nothing asked or locked while waiting");
+            o.hold_lock = false;
+            let p = Proc { front: sp::PF_OFF, game_no: 2, ..Default::default() };
+            let mut locked = false;
+            for f in 0..40 {
+                locked |= matches!(set_frame(&mut c, &mut o, &lad, &p, if f % 10 == 5 { A } else { 0 }, true, 20, &mut asks), Tail::Locked(_));
+            }
+            assert!(locked && asks == 1, "hold {hold}: the wait over, one question then the lock-in");
         }
         // the lock-in held (the last game may have decided the set): nothing is asked, A locks nothing; let go, it asks
         let p = Proc { front: sp::PF_OFF, game_no: 3, ..Default::default() };

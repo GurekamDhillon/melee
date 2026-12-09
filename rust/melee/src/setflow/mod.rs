@@ -274,6 +274,9 @@ pub struct SetFlowLayer {
     /// Whose set `chars` are (the opponent's code and name): another set's never shows (agy rv54: a new set entered
     /// with no select frame off the flow between).
     chars_of: (melee_modes::tu::slippi_css::Text<16>, melee_modes::tu::slippi_css::Text<32>),
+    /// The set-over card came: leaving the select after it ends the set's fighters (a rematch with the same opponent
+    /// starts unknown; agy rv55).
+    over_seen: bool,
     /// A demo shows the full intro card (`MELEE_SETFLOW_BIG_CARD=1`); the live set flow always the tiny plate.
     big_card: bool,
     /// Drawing this tick (a set flow on the online select).
@@ -379,6 +382,7 @@ impl SetFlowLayer {
             art: ArtCache::default(),
             chars: [None; 2],
             chars_of: Default::default(),
+            over_seen: false,
             big_card: false,
             on: false,
             demo,
@@ -462,6 +466,11 @@ impl SetFlowLayer {
         // the transition to the match (Task 12): every scene from `to_match` to the VS scene, covered
         let to_match = self.local.to_match && scene as u32 != melee_types::GS_VS && self.flow != Flow::Off;
         if !select && !to_match {
+            if self.over_seen {
+                self.over_seen = false;
+                self.chars = [None; 2];
+                self.chars_of = Default::default();
+            }
             self.on = false;
             self.board = None;
             self.css = None;
@@ -653,13 +662,21 @@ impl SetFlowLayer {
 
     /// The card (Task 11): `setflow_view::card` over the cells, with the score's tick when Counting turns to Score.
     fn card_step(&mut self, o: &Online, lad: &Ladder, p: &Proc, opt: &melee_modes::tu::setflow_opt::Optimism) {
-        if self.chars_of != (lad.code, lad.name) {
-            self.chars_of = (lad.code, lad.name);
-            self.chars = [None; 2];
+        // another opponent's set drops the fighters; the cells' names going empty (the set closed while the results
+        // were up) do not, so the set-over card keeps its portraits (agy rv55)
+        let key = (lad.code, lad.name);
+        if key != Default::default() && key != self.chars_of {
+            if self.chars_of != Default::default() {
+                self.chars = [None; 2];
+            }
+            self.chars_of = key;
         }
         self.chars = latch_chars(self.chars, card_chars(p, o));
         let sh = project(p, opt);
         let card = melee_modes::tu::setflow_view::card(self.flow, lad, o, &sh, &self.log, self.card_kind);
+        if matches!(card, Card::Over { .. }) {
+            self.over_seen = true;
+        }
         if card == Card::None {
             self.card = None;
             self.score_tick = u16::MAX;
@@ -1085,10 +1102,20 @@ mod tests {
         l.card_step(&o2, &lad, &p, &opt);
         let first = l.chars;
         assert!(first[0].is_some(), "the set's fighters are kept");
+        let mut gone = lad;
+        gone.code = Default::default();
+        gone.name = Default::default();
+        l.card_step(&Online::default(), &gone, &Proc::default(), &opt);
+        assert_eq!(l.chars, first, "the set closed while the results were up (names cleared): the set-over card keeps them");
         let mut lad2 = lad;
-        lad2.code = melee_modes::tu::slippi_css::Text::default();
+        lad2.code = "NEW#1".into();
         l.card_step(&Online::default(), &lad2, &Proc::default(), &opt);
         assert_eq!(l.chars, [None, None], "a new opponent: the old fighters are dropped");
+        // after a set-over card, leaving the select ends them (a rematch with the same opponent starts unknown)
+        l.chars = [Some(2), Some(9)];
+        l.over_seen = true;
+        l.step(GS_MENU as u8, false, &Online::default(), &lad2, &Proc::default());
+        assert_eq!((l.chars, l.over_seen), ([None, None], false));
         assert_eq!(fallback_line(1, None, -1), "setflow: art: the opponent's fighter is not known yet: DISC ART frame");
         assert_eq!(fallback_line(0, Some(20), 20), "setflow: art: my fighter 20 (kind 20) has no portrait from the disc: DISC ART frame");
         assert!(fallback_line(1, Some(200), -1).contains("fighter 200 has no port kind"));

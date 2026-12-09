@@ -495,6 +495,7 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
                         o.remote_ready = true;
                         o.theirs_in = true;
                         o.theirs_stage = s.is_stage_selected.then_some(s.stage_id);
+                        o.theirs_char = Some(s.character_id);
                     });
                 }
             }
@@ -634,8 +635,10 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
     }
     std::env::set_var("MELEE_SLIPPI_TAGS", tags.join("\t"));
     HANDOFF_GAME.store(game, std::sync::atomic::Ordering::Relaxed);
-    // Slippi's match block: pausing only in Direct (Unranked / Ranked set disable_pausing)
-    if mode == melee_modes::tu::slippi_online::MODE_DIRECT {
+    // Slippi's match block: pausing only in a plain Direct game (Unranked / Ranked set disable_pausing); a ladder or
+    // bracket set's game is played over Direct but under the set's rules, which have pausing off (Dec 9 live test)
+    let in_set = crate::ladder_client::in_set() || melee_modes::tu::slippi_proc::PROC.with(|p| p.front != melee_modes::tu::slippi_proc::PF_OFF);
+    if match_pausing(mode, in_set) {
         m.extend(["--slippi-pause".into(), "1".into()]);
     }
     if mode == melee_modes::tu::slippi_online::MODE_DIRECT {
@@ -680,8 +683,22 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
     Ok(true)
 }
 
+/// Whether a select's match allows pausing (pure, tested): Slippi Direct only, and never in a ladder or bracket set's
+/// game (Slippi's ranked and tournament rules: pausing off).
+pub fn match_pausing(mode: i32, in_set: bool) -> bool {
+    mode == melee_modes::tu::slippi_online::MODE_DIRECT && !in_set
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn sets_never_pause() {
+        use melee_modes::tu::slippi_online::{MODE_DIRECT, MODE_RANKED};
+        assert!(match_pausing(MODE_DIRECT, false), "a plain Direct game pauses, as Slippi's");
+        assert!(!match_pausing(MODE_DIRECT, true), "a ladder / bracket set over Direct: off");
+        assert!(!match_pausing(MODE_RANKED, false));
+    }
     use super::*;
     use melee_net::transport::{Transport, UdpTransport};
 

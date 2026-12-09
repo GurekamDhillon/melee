@@ -257,6 +257,23 @@ pub struct SetFlowLayer {
     pub last_quads: usize,
 }
 
+/// The cards' fighters `[mine, theirs]` (external ids): the procedure's, else the select's own lock-in and the
+/// opponent's (a ladder set has no procedure: Dec 9 live test, both portraits fell back to the players' initials).
+pub fn card_chars(p: &Proc, o: &Online) -> [Option<u8>; 2] {
+    [p.my_char.or(o.lock.map(|l| l.0)), p.opp_char.or(o.theirs_char)]
+}
+
+/// The intro card's game being played shows its stage once the select knows it (my lock-in's stage, the stage the
+/// loser picked, or the opponent's): its disc picture and name instead of an empty row.
+pub fn with_stage_now(card: Card, o: &Online) -> Card {
+    let Card::Intro { kind, game_no, score, mut games } = card else { return card };
+    let i = usize::from(game_no.saturating_sub(1));
+    if let Some(slot) = games.get_mut(i).filter(|g| g.is_none()) {
+        *slot = o.lock_stage.or(o.chose_stage).or(o.theirs_stage);
+    }
+    Card::Intro { kind, game_no, score, games }
+}
+
 /// The online select's scenes: its CSS and its SSS (the set flow's screens live there and nowhere else).
 pub fn in_select(scene: u8, online: bool) -> bool {
     online && (scene as u32 == melee_types::GS_CSS || scene as u32 == melee_types::GS_SSS)
@@ -569,6 +586,9 @@ impl SetFlowLayer {
             eprintln!("setflow: present tick {tick} scene {scene} screen {screen} cover {}", u8::from(self.covering()));
         }
         if vs {
+            if self.on || self.card.is_some() {
+                eprintln!("setflow: tick {tick}: the match scene is on screen: the set-flow layer is down");
+            }
             self.vs_log_left = self.vs_log_left.saturating_sub(1);
             if self.local.to_match {
                 TO_MATCH.store(false, Ordering::Relaxed);
@@ -615,10 +635,11 @@ impl SetFlowLayer {
                 eprintln!("setflow: set over: the site counted the set ({}-{}) but gave no winner: the score without one", lad.wins[0], lad.wins[1]);
             }
         }
+        let card = with_stage_now(card, o);
         self.card = Some(cards::CardData {
             card,
             strip,
-            chars: [p.my_char, p.opp_char],
+            chars: card_chars(p, o),
             board: screens(self.flow).board,
             tick: self.score_tick,
             frame,
@@ -823,8 +844,11 @@ pub struct Shared {
     pub atlas: Atlas,
     /// The last frame had quads (a frame after it is handed once even when empty, to clear the screen).
     shown: bool,
-    /// The renderer is to get this tick's frame.
-    pub hand: bool,
+    /// The renderer is to get the batch's frame: set by a tick that built one, cleared only by the present that hands
+    /// it ([`Shared::take_hand`]). A tick that builds nothing leaves it as it is, so the empty frame that clears the
+    /// last card is never dropped by a second tick before a present (Dec 9 live test: two ticks between presents at
+    /// the match start lost it, and the intro card stayed over the whole game: the renderer keeps its last UI frame).
+    hand: bool,
 }
 
 impl Shared {
@@ -842,7 +866,7 @@ impl Shared {
                 o.last_quads = 0;
                 o.shown = false;
             }
-            self.hand = false;
+            // (a frame built by an earlier tick and not presented yet stays due: `hand` is the present's to clear)
             return false;
         }
         self.batch.begin();
@@ -860,12 +884,40 @@ impl Shared {
     pub fn frame(&mut self) -> (&UiFrame, &mut Atlas) {
         (&self.batch.frame, &mut self.atlas)
     }
+
+    /// The present: the frame to hand to the renderer, if a tick built one since the last present (then it is not due
+    /// again until a tick builds another).
+    pub fn take_hand(&mut self) -> Option<(&UiFrame, &mut Atlas)> {
+        if !std::mem::take(&mut self.hand) {
+            return None;
+        }
+        Some((&self.batch.frame, &mut self.atlas))
+    }
+
+    /// A frame is due to the renderer (tests).
+    pub fn due(&self) -> bool {
+        self.hand
+    }
+
+    /// The last built frame had quads: the window shows native UI (the screenshot takes the window then).
+    pub fn showing(&self) -> bool {
+        self.shown
+    }
 }
 
-/// The boot builds the fighter and stage pictures whenever it is outside the arena, UI mods or not: the set-flow
-/// cards have their portraits in a plain run (agy #3). Host memory, never read by the sim.
-pub fn boot_builds_art(_ui_mods: bool, arena: bool) -> bool {
-    !arena
+/// The one line saying where the set-flow screens' pictures came from (the boot, after building them): the disc's
+/// CSS and stage-select files, or none (the cards draw the flat DISC ART frame).
+pub fn art_source_line() -> String {
+    let fighters = (0..=0x40).filter(|&ck| melee_modhost::ui::fighter_art::get(ck, 1).is_some()).count();
+    let stages = ONLINE_STAGES.iter().filter(|&&id| melee_modhost::ui::stage_art::get(id, 0).is_some()).count();
+    art_line(fighters, stages, ONLINE_STAGES.len())
+}
+
+/// [`art_source_line`] over its counts (pure, tested).
+pub fn art_line(fighters: usize, stages: usize, of: usize) -> String {
+    let f = if fighters > 0 { format!("{fighters} fighter portraits from the disc (MnSlChr)") } else { "no fighter portraits (the disc's MnSlChr had none: DISC ART frames)".into() };
+    let st = if stages > 0 { format!("{stages}/{of} stage pictures from the disc (MnSlMap)") } else { "no stage pictures (the disc's MnSlMap had none: DISC ART frames)".into() };
+    format!("setflow: art: {f}; {st}")
 }
 
 /// CPU raster of a UI frame (shots, headless checks): a `w` x `h` window over a dark ground, the 4:3 band centred in it
@@ -1063,10 +1115,11 @@ mod tests {
     }
 
     #[test]
-    fn fighter_art_without_ui_mods() {
-        assert!(boot_builds_art(false, false), "a plain run (no UI mods) has the cards' portraits");
-        assert!(boot_builds_art(true, false));
-        assert!(!boot_builds_art(false, true) && !boot_builds_art(true, true), "never into the arena");
+    fn art_line_says_where_from() {
+        let l = art_line(26, 6, 6);
+        assert!(l.contains("26 fighter portraits from the disc") && l.contains("6/6 stage pictures from the disc"), "{l}");
+        let l = art_line(0, 0, 6);
+        assert!(l.contains("no fighter portraits") && l.contains("no stage pictures"), "{l}");
     }
 
     #[test]
@@ -1167,6 +1220,88 @@ mod tests {
         sf.local.to_match = true;
         sf.step(GS_MENU as u8, false, &q, &lad, &p);
         assert!(!sf.active());
+    }
+
+    /// Dec 9 live test: the intro card stayed over the whole online game. The real order of a run without UI mods
+    /// (`RetailPlay`): each tick the layer ticks and the shared batch is built; each present hands the batch if a tick
+    /// built one, then tells the layer the frame's scene. Here the select locks in under the card, the in-window match
+    /// start (`transition_begin("select->match")`: the cover over the menu scene), then the VS scene, with two ticks
+    /// between presents at each step (a match start's burst). What the renderer last got must be empty from the first
+    /// VS present on: it keeps its last UI frame until handed another.
+    #[test]
+    fn the_card_goes_when_the_match_starts() {
+        let (mut o, lad, mut p) = guided();
+        p.phase = melee_modes::tu::slippi_proc::PH_READY;
+        o.lock = Some((20, 0));
+        let mut sf = SetFlowLayer::with_demo(None);
+        let mut sh = Shared::new();
+        // the renderer: the quads of the last UI frame it was handed
+        let mut screen = 0usize;
+        let mut present = |sh: &mut Shared, sf: &mut SetFlowLayer, scene: u8, tick: u64, screen: &mut usize| {
+            if let Some((f, _)) = sh.take_hand() {
+                *screen = f.quads.len();
+            }
+            sf.presented(scene, tick);
+        };
+        let mut t = 0u64;
+        let mut tick = |sf: &mut SetFlowLayer, sh: &mut Shared, scene: u8, online: bool, to_match: bool| {
+            // `SetFlowLayer::tick`: the transition flag from `note_to_match` until the VS scene
+            sf.local.to_match = to_match && scene as u32 != GS_VS;
+            if scene as u32 == GS_VS || !in_select(scene, online) && !(sf.local.to_match && sf.flow != Flow::Off) {
+                sf.on = false;
+            } else {
+                sf.step(scene, online, &o, &lad, &p);
+            }
+            sh.build(sf, None);
+        };
+        // the select, locked in under the card
+        for _ in 0..3 {
+            tick(&mut sf, &mut sh, GS_CSS as u8, true, false);
+        }
+        t += 1;
+        present(&mut sh, &mut sf, GS_CSS as u8, t, &mut screen);
+        assert!(sf.covering() && screen > 0, "the Launch card is up");
+        // the match start: the menu scene's blip, covered
+        for _ in 0..2 {
+            tick(&mut sf, &mut sh, GS_MENU as u8, false, true);
+        }
+        t += 1;
+        present(&mut sh, &mut sf, GS_MENU as u8, t, &mut screen);
+        assert!(sf.covering() && screen > 0, "the menu blip under the card");
+        // the VS scene: two ticks, then the present (the burst that lost the clearing frame)
+        for _ in 0..2 {
+            tick(&mut sf, &mut sh, GS_VS as u8, false, true);
+        }
+        t += 1;
+        present(&mut sh, &mut sf, GS_VS as u8, t, &mut screen);
+        assert!(!sf.active() && !sf.covering());
+        assert_eq!(screen, 0, "the renderer was handed the empty frame: the card is gone from the match");
+        // and it stays gone through the game, burst or not, with nothing rebuilt
+        for k in 0..10 {
+            for _ in 0..(1 + k % 3) {
+                tick(&mut sf, &mut sh, GS_VS as u8, false, false);
+            }
+            t += 1;
+            present(&mut sh, &mut sf, GS_VS as u8, t, &mut screen);
+            assert_eq!(screen, 0);
+        }
+        assert!(!sh.due(), "nothing more to hand while nothing shows");
+    }
+
+    /// Dec 9 live test: a ladder set has no procedure, so the cards' portraits came from neither side's fighter.
+    #[test]
+    fn cards_know_the_fighters_and_the_stage() {
+        let p = Proc::default();
+        let o = Online { lock: Some((20, 1)), theirs_char: Some(2), lock_stage: Some(2), ..Default::default() };
+        assert_eq!(card_chars(&p, &o), [Some(20), Some(2)]);
+        let q = Proc { my_char: Some(9), opp_char: Some(1), ..p };
+        assert_eq!(card_chars(&q, &o), [Some(9), Some(1)], "the procedure's first");
+        assert_eq!(card_chars(&p, &Online::default()), [None, None]);
+        let c = Card::Intro { kind: CardKind::Launch, game_no: 1, score: [0, 0], games: [None; 5] };
+        assert_eq!(with_stage_now(c, &o), Card::Intro { kind: CardKind::Launch, game_no: 1, score: [0, 0], games: [Some(2), None, None, None, None] });
+        let played = Card::Intro { kind: CardKind::Score, game_no: 2, score: [1, 0], games: [Some(31), None, None, None, None] };
+        assert_eq!(with_stage_now(played, &Online { theirs_stage: Some(8), ..Default::default() }), Card::Intro { kind: CardKind::Score, game_no: 2, score: [1, 0], games: [Some(31), Some(8), None, None, None] });
+        assert_eq!(with_stage_now(c, &Online::default()), c, "no stage known: the row as it was");
     }
 
     /// Task 12: game 2's select sits under the Counting card, then the Score card for `INTRO_FRAMES`, then the board;

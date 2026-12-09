@@ -96,6 +96,8 @@ pub struct Online {
     /// The opponent's lock-in came (their selections), and its stage when it carried one (B8, the fallback's check).
     pub theirs_in: bool,
     pub theirs_stage: Option<u16>,
+    /// The opponent's fighter (external id) from their lock-in, for the set-flow cards' portraits.
+    pub theirs_char: Option<u8>,
     /// The lock-in is held back (the fallback's non-chooser waits for the chooser's stage, B8): the session sends it
     /// once this is false.
     pub hold_lock: bool,
@@ -364,6 +366,7 @@ pub static ONLINE: HostCell<Online> = HostCell::new(&melee_hoststate::SELECT_ONL
     peer_feats: None,
     theirs_in: false,
     theirs_stage: None,
+    theirs_char: None,
     hold_lock: false,
     set_pick: None,
 });

@@ -573,10 +573,14 @@ impl RetailPlay {
         // the character-select art for the presentation mods (the Envoy picker): decoded from the player's own MnSlChr
         // into host memory, outside the game arena, never read by the sim
         // ... and for the set-flow screens' cards and board, UI mods or not (agy #3: a plain run has the portraits)
-        if crate::setflow::boot_builds_art(self.ui.is_some(), melee_engine::arena::active()) {
+        // Every run, on the system heap: a run with the online menus boots in the rollback modes, where the boot is in
+        // the game scope (Dec 9 live test: the old `!arena` gate skipped the art there and every card drew DISC ART)
+        {
+            let _h = SysHeap::enter();
             melee_engine::fighter_art::build_into_ui();
             // the strike board's stage icons, previews and name plates (MnSlMap), the same way
             melee_engine::stage_art::build_into_ui(&melee_modes::tu::slippi_css::ONLINE_STAGES);
+            log(&crate::setflow::art_source_line());
         }
         // without UI mods the native layers (set flow, settings overlay) share one batch and atlas, built now: never
         // lazily in a fight (agy #5), never in the arena
@@ -1301,6 +1305,8 @@ impl RetailPlay {
             // the native layers into the mods' batch: the set flow (MENU), then the settings overlay (MODAL)
             let (sf, ov) = (&mut self.setflow, self.settings.as_mut());
             u.present_with(&pres_frame, |b, a| {
+                // the layer's art cache grows on first use: the system heap, never the arena (a rollback run)
+                let _h = SysHeap::enter();
                 sf.draw(b, a);
                 if let Some(o) = ov {
                     o.draw(b, a);
@@ -1938,7 +1944,7 @@ impl RetailPlay {
     fn emit_shot(&mut self) {
         let (Some(name), Some(dir), Some(p)) = (self.shot_pending.take(), self.shot_dir.as_ref(), self.presenter.as_mut()) else { return };
         // with UI mods (or the wait screen's cover, or the settings overlay / ladder ticker) the shot is the window as shown (window-space panels sit outside the EFB)
-        let (w, h, px) = if self.ui.is_some() || self.wait.shown || self.settings.as_ref().is_some_and(|o| o.shown) || self.shared.as_ref().is_some_and(|s| s.hand) { p.screenshot_window() } else { (p.renderer.width, p.renderer.height, p.screenshot()) };
+        let (w, h, px) = if self.ui.is_some() || self.wait.shown || self.settings.as_ref().is_some_and(|o| o.shown) || self.shared.as_ref().is_some_and(|s| s.showing()) { p.screenshot_window() } else { (p.renderer.width, p.renderer.height, p.screenshot()) };
         let path = dir.join(format!("retail_{name}.png"));
         match write_png(&path, w, h, &px) {
             Ok(()) => log(&format!("screenshot {}", path.display())),
@@ -2193,10 +2199,10 @@ impl RetailPlay {
             if melee_core::frameprof::on() {
                 melee_core::frameprof::add(melee_core::frameprof::C::UiNs, t.elapsed().as_nanos() as u64);
             }
-        } else if let Some(sh) = self.shared.as_mut().filter(|s| s.hand) {
-            // the native layers' shared batch (nothing at all while nothing shows; one empty frame after it goes)
+        } else if let Some((f, a)) = self.shared.as_mut().and_then(|s| s.take_hand()) {
+            // the native layers' shared batch (nothing at all while nothing shows; one empty frame after it goes, kept
+            // due across ticks until a present hands it)
             ui_set = true;
-            let (f, a) = sh.frame();
             p.renderer.set_ui(Some(f), a);
         }
         // the online start's wait screen over everything (nothing unless the session holds the start for the peer)

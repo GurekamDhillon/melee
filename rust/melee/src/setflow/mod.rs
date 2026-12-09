@@ -116,9 +116,29 @@ pub struct ArtCache {
     pics: Vec<(u32, AtlasRect)>,
     /// Keys the disc had no picture for (or the atlas had no room): asked once.
     missing: Vec<u32>,
+    /// The fighter pictures drawn as the DISC ART frame, logged once each: (side, external id).
+    fell_back: Vec<(usize, Option<u8>)>,
+}
+
+/// Why a fighter's picture is the DISC ART frame (pure, tested): the log line's words.
+pub fn fallback_line(side: usize, ext: Option<u8>, ck: i32) -> String {
+    let who = if side == 0 { "my" } else { "the opponent's" };
+    match ext {
+        None => format!("setflow: art: {who} fighter is not known yet: DISC ART frame"),
+        Some(e) if ck < 0 => format!("setflow: art: {who} fighter {e} has no port kind: DISC ART frame"),
+        Some(e) => format!("setflow: art: {who} fighter {e} (kind {ck}) has no portrait from the disc: DISC ART frame"),
+    }
 }
 
 impl ArtCache {
+    /// A fighter picture fell back to the DISC ART frame: one log line per side and fighter.
+    pub fn note_fallback(&mut self, side: usize, ext: Option<u8>) {
+        if !self.fell_back.contains(&(side, ext)) {
+            self.fell_back.push((side, ext));
+            eprintln!("{}", fallback_line(side, ext, ext.map_or(-1, cards::portrait_ck)));
+        }
+    }
+
     /// Stage `id`'s icon (`which` 0), preview (1) or name plate (2) in the atlas, uploaded on first use; None where
     /// the disc has none (the caller draws the flat DISC ART frame). Memory only: nothing is written anywhere.
     pub fn stage(&mut self, a: &mut Atlas, id: u16, which: i32) -> Option<AtlasRect> {
@@ -248,6 +268,11 @@ pub struct SetFlowLayer {
     /// The set flows' one Z prompt this tick (`setflow_view::prompt`).
     prompt: melee_modes::tu::setflow_view::Prompt,
     art: ArtCache,
+    /// The set's fighters last known (`[mine, theirs]`, external ids): the cells lose them between the lock-in and the
+    /// match, and a rematch select starts without the opponent's until they lock in (Dec 9: DISC ART frames).
+    chars: [Option<u8>; 2],
+    /// A demo shows the full intro card (`MELEE_SETFLOW_BIG_CARD=1`); the live set flow always the tiny plate.
+    big_card: bool,
     /// Drawing this tick (a set flow on the online select).
     on: bool,
     demo: Option<u8>,
@@ -261,6 +286,12 @@ pub struct SetFlowLayer {
 /// opponent's (a ladder set has no procedure: Dec 9 live test, both portraits fell back to the players' initials).
 pub fn card_chars(p: &Proc, o: &Online) -> [Option<u8>; 2] {
     [p.my_char.or(o.lock.map(|l| l.0)), p.opp_char.or(o.theirs_char)]
+}
+
+/// The set's fighters with this tick's (pure, tested): a fighter known now replaces the one kept; one not known now
+/// keeps the last (the select's cells are cleared between the lock-in and the match).
+pub fn latch_chars(kept: [Option<u8>; 2], now: [Option<u8>; 2]) -> [Option<u8>; 2] {
+    [now[0].or(kept[0]), now[1].or(kept[1])]
 }
 
 /// The intro card's game being played shows its stage once the select knows it: the stage the loser picked, else the
@@ -296,6 +327,7 @@ impl SetFlowLayer {
     pub fn new() -> SetFlowLayer {
         let mut l = SetFlowLayer::with_demo(demo::from_env());
         if l.demo.is_some() {
+            l.big_card = std::env::var("MELEE_SETFLOW_BIG_CARD").is_ok_and(|v| v.trim() == "1");
             l.shot = std::env::var("MELEE_SETFLOW_SHOT").ok().filter(|p| !p.is_empty()).map(|path| {
                 let (w, h) = std::env::var("MELEE_SETFLOW_SHOT_SIZE").ok().and_then(|v| shot_size(&v)).unwrap_or((1280, 720));
                 let four3 = std::env::var("MELEE_SETFLOW_SHOT_ASPECT").is_ok_and(|v| v.trim() == "4:3");
@@ -342,6 +374,8 @@ impl SetFlowLayer {
             plate_frames: 0,
             prompt: melee_modes::tu::setflow_view::Prompt::None,
             art: ArtCache::default(),
+            chars: [None; 2],
+            big_card: false,
             on: false,
             demo,
             demo_frame: 0,
@@ -438,6 +472,8 @@ impl SetFlowLayer {
         }
         self.on = self.flow != Flow::Off;
         if !self.on {
+            // no set: the next set's fighters start unknown
+            self.chars = [None; 2];
             self.board = None;
             self.css = None;
             self.card = None;
@@ -613,6 +649,7 @@ impl SetFlowLayer {
 
     /// The card (Task 11): `setflow_view::card` over the cells, with the score's tick when Counting turns to Score.
     fn card_step(&mut self, o: &Online, lad: &Ladder, p: &Proc, opt: &melee_modes::tu::setflow_opt::Optimism) {
+        self.chars = latch_chars(self.chars, card_chars(p, o));
         let sh = project(p, opt);
         let card = melee_modes::tu::setflow_view::card(self.flow, lad, o, &sh, &self.log, self.card_kind);
         if card == Card::None {
@@ -641,12 +678,13 @@ impl SetFlowLayer {
         self.card = Some(cards::CardData {
             card,
             strip,
-            chars: card_chars(p, o),
+            chars: self.chars,
             board: screens(self.flow).board,
             tick: self.score_tick,
             frame,
             word: lad.word,
             note: lad.note,
+            tiny: !self.big_card,
         });
     }
 
@@ -1018,6 +1056,25 @@ mod tests {
     use super::*;
     use melee_modes::tu::slippi_online::MODE_RANKED;
     use melee_types::{GS_CSS, GS_MENU, GS_SSS, GS_VS};
+
+    /// Dec 9 live test: the cards drew DISC ART frames though the disc's 25 portraits had loaded: the cells had lost the
+    /// fighters by the time the card showed (game 1, the match start) or did not have the opponent's yet (game 2's
+    /// rematch select). The layer keeps the set's last known fighters; a fallback names the fighter in the log.
+    #[test]
+    fn fighters_are_kept_through_the_set() {
+        assert_eq!(latch_chars([None, None], [Some(20), Some(9)]), [Some(20), Some(9)]);
+        assert_eq!(latch_chars([Some(20), Some(9)], [None, None]), [Some(20), Some(9)], "cleared cells keep the fighters");
+        assert_eq!(latch_chars([Some(20), Some(9)], [Some(20), None]), [Some(20), Some(9)], "the rematch select before their lock-in");
+        assert_eq!(latch_chars([Some(20), Some(9)], [Some(2), Some(20)]), [Some(2), Some(20)], "a new pick replaces");
+        let mut l = SetFlowLayer::with_demo(None);
+        let (o, _, p) = guided();
+        l.chars = [Some(20), Some(20)];
+        l.step(GS_CSS as u8, true, &o, &Ladder::default(), &p);
+        assert_eq!(l.chars, [None, None], "no set on the select: the next set starts unknown");
+        assert_eq!(fallback_line(1, None, -1), "setflow: art: the opponent's fighter is not known yet: DISC ART frame");
+        assert_eq!(fallback_line(0, Some(20), 20), "setflow: art: my fighter 20 (kind 20) has no portrait from the disc: DISC ART frame");
+        assert!(fallback_line(1, Some(200), -1).contains("fighter 200 has no port kind"));
+    }
 
     /// Demo 01's state (a guided set's strike board) as the cells would hold it.
     fn guided() -> (Online, Ladder, Proc) {

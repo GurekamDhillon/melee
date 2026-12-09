@@ -36,6 +36,8 @@ pub struct CardData {
     /// The site's word and the set's problem on the set-over card (`Ladder.word` / `Ladder.note`).
     pub word: OverWord,
     pub note: OverNote,
+    /// The intro card as the tiny plate (the live set flow); false: the full card (`MELEE_SETFLOW_BIG_CARD=1` demos).
+    pub tiny: bool,
 }
 
 /// What the set-over card says in the score's place and on its line (pure, tested).
@@ -164,7 +166,10 @@ fn portrait(b: &mut Batch, p: &Pen, a: &mut Atlas, cache: &mut super::ArtCache, 
     let (x, y, w, h) = (PORT_X[k], PORT_Y, PORT_W, PORT_H);
     match ext.and_then(|e| cache.fighter(a, e)) {
         Some(r) => art(b, p, r, x, y, w, h, false, if dim { 0x5A5A5AFF } else { 0xFFFFFFFF }),
-        None => flat_frame(b, p, a, x, y, w, h, &letters(ext, name), dim),
+        None => {
+            cache.note_fallback(k, ext);
+            flat_frame(b, p, a, x, y, w, h, &letters(ext, name), dim)
+        }
     }
 }
 
@@ -383,8 +388,38 @@ fn mid(b: &mut Batch, p: &Pen, a: &Atlas, d: &CardData, head: &str) {
     centred_plate(b, p, a, 54.0, 22.7, 17.3, THEM, look::BG, &head.to_uppercase());
 }
 
+/// The tiny plate's words (pure, tested): `GAME n · m–t` (my wins first); the score is the counted one the card has.
+/// Player-facing wording: the owner approves it.
+pub fn tiny_words(game_no: u8, score: [u8; 2]) -> String {
+    format!("{} \u{B7} {}\u{2013}{}", fill(S::Game, &game_no.to_string()).as_str().to_uppercase(), score[0], score[1])
+}
+
+/// The tiny plate's size (band units): one glance during the short load (Dec 9 owner verdict: the full card showed a
+/// frame or two and was too dense to read).
+const TINY_SIZE: f32 = 22.0;
+const TINY_PAD: f32 = 16.0;
+/// Its top: the band's middle, the plate's height half above it.
+const TINY_Y: f32 = 240.0 - TINY_SIZE * 1.25 * 0.5;
+
+/// The intro card as the live set flow shows it (Dec 9): a plain dark cover (it still hides the select between the
+/// lock-in and the match) with one small plate, the game number and the set score; under it the status word when the
+/// card is a wait (counting, waiting, review), nothing else.
+fn tiny(b: &mut Batch, p: &Pen, a: &Atlas, d: &CardData, kind: CardKind, game_no: u8, score: [u8; 2]) {
+    b.rect(p, a, -720.0, -40.0, 2080.0, 560.0, look::BG, 0.0);
+    let word = tiny_words(game_no, score);
+    centred_plate(b, p, a, TINY_Y, TINY_SIZE, TINY_PAD, STEEL, TEXT, &word);
+    if let Some(line) = status_line(kind, game_no, &d.strip.opp.as_str().to_uppercase()) {
+        let w = line.as_str().to_uppercase();
+        text(b, p, a, 320.0, TINY_Y + TINY_SIZE * 1.25 + 10.0, TEXT_TAG, 8.7, TEXT2, ALIGN_CENTER, 0.0, &w);
+    }
+}
+
 /// The card, into `b` (band space, layer MENU): opaque, to the window's edges.
 pub fn draw(b: &mut Batch, p: &mut Pen, a: &mut Atlas, cache: &mut super::ArtCache, d: &CardData) {
+    if let (true, Card::Intro { kind, game_no, score, .. }) = (d.tiny, d.card) {
+        tiny(b, p, a, d, kind, game_no, score);
+        return;
+    }
     let (me, opp) = (d.strip.me.as_str().to_string(), d.strip.opp.as_str().to_string());
     ground(b, p, a);
     sides(b, p, a);
@@ -486,6 +521,40 @@ mod tests {
         assert!(cache.fighter(&mut a, 20).is_some(), "Falco's portrait by the port kind");
         assert!(cache.fighter(&mut a, 9).is_none(), "no art: the flat frame");
         melee_modhost::ui::fighter_art::set(Vec::new());
+    }
+
+    /// Dec 9 owner verdict: the intro card is a tiny plate, the game number and the set score only. The live layer
+    /// draws it (a handful of quads, no portraits, no game list), still covering the whole window.
+    #[test]
+    fn intro_is_a_tiny_plate() {
+        assert_eq!(tiny_words(1, [0, 0]), "GAME 1 \u{B7} 0\u{2013}0");
+        assert_eq!(tiny_words(3, [1, 1]), "GAME 3 \u{B7} 1\u{2013}1");
+        let strip = melee_modes::tu::setflow_view::Strip::default();
+        let mk = |tiny| CardData {
+            card: Card::Intro { kind: CardKind::Launch, game_no: 2, score: [1, 0], games: [Some(0x1F), None, None, None, None] },
+            strip,
+            chars: [Some(20), Some(20)],
+            board: false,
+            tick: u16::MAX,
+            frame: 0,
+            word: OverWord::Pending,
+            note: OverNote::None,
+            tiny,
+        };
+        let draw_n = |d: CardData| {
+            let mut b = Batch::with_capacity(4096);
+            let mut a = melee_gx::ui::Atlas::new();
+            let mut cache = super::super::ArtCache::default();
+            let mut p = Pen::new(0xFFFE);
+            b.begin();
+            draw(&mut b, &mut p, &mut a, &mut cache, &d);
+            b.finish(false);
+            (b.frame.quads.len(), b.frame.quads.iter().any(|q| q.rect[2] >= 2000.0))
+        };
+        let (tiny_q, tiny_cover) = draw_n(mk(true));
+        let (big_q, _) = draw_n(mk(false));
+        assert!(tiny_cover, "the plate's ground still covers the window");
+        assert!(tiny_q * 4 < big_q, "the plate is far lighter than the card ({tiny_q} vs {big_q} quads)");
     }
 
     #[test]

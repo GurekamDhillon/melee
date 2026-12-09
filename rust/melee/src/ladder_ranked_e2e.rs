@@ -682,7 +682,7 @@ impl World {
         });
         let auto = sc::with(|o| std::mem::take(&mut o.start_locks));
         let pr = sp::proc();
-        if direct && lad.on && lad.mid_set && pr.front != sp::PF_OFF {
+        if sc::select_path(direct, &lad, &pr) == sc::SelectPath::Procedure {
             let chooser = winner == sc::WINNER_LOST;
             match pr.front {
                 sp::PF_PENDING => {}
@@ -719,7 +719,7 @@ impl World {
             return;
         }
         // a ladder set (setflow Task 10): the fighter chosen asks "LOCK IN?"; A sends, B goes back; START locks nothing
-        let ladder_flow = direct && melee_modes::tu::setflow::flow_of(&sc::Online { mode, ..Default::default() }, &lad, &pr, melee_modes::tu::setflow::Flow::Off) == melee_modes::tu::setflow::Flow::Ladder;
+        let ladder_flow = sc::select_path(direct, &lad, &pr) == sc::SelectPath::Ladder;
         if ladder_flow {
             let random_stage = lad.on && lad.random_stage;
             let mut c = sc::CSS_CONFIRM.with(|c| *c);

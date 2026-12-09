@@ -866,7 +866,10 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
     let auto = with(|o| core::mem::take(&mut o.start_locks));
     // a bracket set's procedure (scratch/bracket-strikes-plan.md G4-G7): never on a ladder set or outside a set
     let pr = super::slippi_proc::proc();
-    if direct && lad.on && lad.mid_set && pr.front != super::slippi_proc::PF_OFF {
+    // (a ladder set is the ladder flow whatever the procedure's front says, as `flow_of` and `confirm_runs` have it:
+    // Dec 9 live test, game 2's loser had its "LOCK IN?" up from the ladder path, then the fallback branch below
+    // returned every frame without a word, and A never reached the question again)
+    if select_path(direct, &lad, &pr) == SelectPath::Procedure {
         use super::slippi_proc as sp;
         let chooser = winner == WINNER_LOST;
         match pr.front {
@@ -940,15 +943,21 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
     }
     let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.subsec_nanos());
     let random_stage = lad.on && lad.random_stage;
-    let ladder_flow = direct && super::setflow::flow_of(&Online { mode, ..Default::default() }, &lad, &pr, super::setflow::Flow::Off) == super::setflow::Flow::Ladder;
+    let ladder_flow = select_path(direct, &lad, &pr) == SelectPath::Ladder;
     let tail = if ladder_flow {
         // a ladder set (Task 10): the fighter chosen asks "LOCK IN?"; A sends, B goes back; START locks nothing
         let mut c = CSS_CONFIRM.with(|c| *c);
         let asked = c.confirm.ask;
-        let (_, tail) = with(|o| ladder_flow_frame(&mut c, o, trigger, ready, ck, color, local, winner, chose, random_stage, seed));
+        let (act, tail) = with(|o| ladder_flow_frame(&mut c, o, trigger, ready, ck, color, local, winner, chose, random_stage, seed));
         CSS_CONFIRM.with(|x| *x = c);
         if c.confirm.ask.is_some() && c.confirm.ask != asked {
             eprintln!("online css: ladder set: lock in fighter {ck}? (A confirm, B back)");
+        }
+        match (act, tail) {
+            (super::setflow_confirm::ConfirmAct::Cancel, _) => eprintln!("online css: ladder set: lock-in question closed"),
+            (super::setflow_confirm::ConfirmAct::Send(_), Tail::None) => eprintln!("online css: ladder set: A confirmed but nothing locked in (fighter {ck}, chosen {ready}, locked {local})"),
+            (_, Tail::ToSss) => eprintln!("online css: ladder set: the loser goes to the stage select (no random stage)"),
+            _ => {}
         }
         tail
     } else {
@@ -1163,17 +1172,39 @@ pub fn css_confirm_step(c: &mut CssConfirm, offer: Option<u8>, trigger: u32, rea
 }
 
 /// Whether `inputs` steps the confirm on this select (pure): a Direct set's guided procedure, or the ladder flow (a
-/// ladder set, or a bracket set without a procedure). The fallback and a procedure not started yet (`PF_PENDING`)
-/// never do: no question, and no A masked there.
+/// ladder set whatever its procedure's front, or a bracket set without a procedure). A bracket set's fallback and its
+/// procedure not started yet (`PF_PENDING`) never do: no question, and no A masked there.
 pub fn confirm_runs(mode: i32, lad: &Ladder, p: &super::slippi_proc::Proc) -> bool {
-    use super::slippi_proc::{PF_GUIDED, PF_PENDING};
-    if mode != so::MODE_DIRECT || !lad.on || !lad.mid_set {
-        return false;
+    use super::slippi_proc::PF_GUIDED;
+    match select_path(mode == so::MODE_DIRECT, lad, p) {
+        SelectPath::Ladder => true,
+        SelectPath::Procedure => p.front == PF_GUIDED,
+        SelectPath::Plain => false,
     }
-    match p.front {
-        PF_GUIDED => true,
-        PF_PENDING => false,
-        _ => super::setflow::flow_of(&Online { mode, ..Default::default() }, lad, p, super::setflow::Flow::Off) == super::setflow::Flow::Ladder,
+}
+
+/// Which part of `inputs` owns a connected select's lock-in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelectPath {
+    /// Not in a set: START locks in (plain Direct, Unranked).
+    Plain,
+    /// A bracket set's procedure (guided, fallback, pending): `slippi_proc`.
+    Procedure,
+    /// The ladder flow ("LOCK IN?": A sends): a ladder set (random stage) whatever the procedure's front, or a set
+    /// with no procedure.
+    Ladder,
+}
+
+/// The select's path (pure, tested): the same answer `setflow::flow_of` gives the screens, so the question the layer
+/// draws is always the one `inputs` steps.
+pub fn select_path(direct: bool, lad: &Ladder, p: &super::slippi_proc::Proc) -> SelectPath {
+    use super::setflow::{flow_of, Flow};
+    if !direct || !lad.on || !lad.mid_set {
+        return SelectPath::Plain;
+    }
+    match flow_of(&Online { mode: so::MODE_DIRECT, ..Default::default() }, lad, p, Flow::Off) {
+        Flow::Ladder => SelectPath::Ladder,
+        _ => SelectPath::Procedure,
     }
 }
 
@@ -2580,6 +2611,93 @@ mod confirm_tests {
         css_gate(&mut c, true, true, 0, true);
         assert!(css_masked(&c), "connected, the guided / ladder frame steps it");
         assert!(!confirm_runs(so::MODE_DIRECT, &Ladder { mid_set: false, ..set_lad() }, &guided_proc()), "outside a set");
+    }
+
+    /// One connected select frame of a ladder set as `inputs` runs it from `css_gate` on: the confirm's gate, then the
+    /// path `select_path` picks (the procedure's branches return as `inputs`' do: PF_PENDING, and the fallback until
+    /// the set page settled), then the ladder flow's frame. Returns the tail; `asks` counts the questions put.
+    fn set_frame(c: &mut CssConfirm, o: &mut Online, lad: &Ladder, p: &Proc, trigger: u32, ready: bool, ck: i8, asks: &mut u32) -> Tail {
+        css_gate(c, confirm_runs(o.mode, lad, p), o.conn == CONN_SUCCESS, trigger, ready);
+        if o.conn != CONN_SUCCESS || o.local_ready {
+            return Tail::None;
+        }
+        if o.winner == WINNER_NULL {
+            o.winner = if o.local_index == 0 { WINNER_LOST } else { WINNER_WON };
+        }
+        match select_path(true, lad, p) {
+            SelectPath::Procedure if p.front == sp::PF_PENDING || !sp::fallback_may_lock(p) => return Tail::None,
+            SelectPath::Procedure => panic!("the guided path is not driven here"),
+            SelectPath::Plain => panic!("a set's select"),
+            SelectPath::Ladder => {}
+        }
+        let asked = c.confirm.ask;
+        let (winner, chose) = (o.winner, o.chose_stage);
+        let (_, tail) = ladder_flow_frame(c, o, trigger, ready, ck, 0, false, winner, chose, lad.random_stage, 7);
+        if c.confirm.ask.is_some() && c.confirm.ask != asked {
+            *asks += 1;
+        }
+        tail
+    }
+
+    /// Dec 9 live test (set 8, game 2): the rematch select on the kept link, the loser's door on its game-1 fighter.
+    /// Its "LOCK IN?" came up once and ~90 A presses did nothing for 96 s: the site's procedure front for the ladder
+    /// set was not PF_OFF, and `inputs` took the bracket procedure's branch (silent returns) while the layer and the
+    /// confirm ran the ladder flow. Game 1 -> game 2, both players, every front the site can show: each locks in
+    /// (the loser with a random legal stage), and the question is put once.
+    #[test]
+    fn ladder_rematch_game_two_locks_in_both_sides() {
+        let lad = Ladder { random_stage: true, ..set_lad() };
+        for front in [sp::PF_OFF, sp::PF_PENDING, sp::PF_FALLBACK, sp::PF_GUIDED] {
+            // game 1: a fresh select (no door start), slot 0 picks (the loser's role), slot 1 waits
+            for (idx, stage) in [(0u8, true), (1u8, false)] {
+                let p = Proc { front, ..Default::default() };
+                let mut o = Online { mode: so::MODE_DIRECT, conn: CONN_SUCCESS, local_index: idx, ..Default::default() };
+                let mut c = CssConfirm::opened(false);
+                let mut asks = 0;
+                let mut locked = None;
+                for f in 0..120 {
+                    let t = set_frame(&mut c, &mut o, &lad, &p, if f % 10 == 5 { A } else { 0 }, true, 20, &mut asks);
+                    if let Tail::Locked(s) = t {
+                        locked = Some(s);
+                        break;
+                    }
+                }
+                let s = locked.unwrap_or_else(|| panic!("game 1 front {front} slot {idx}: no lock-in"));
+                assert_eq!(s.is_some(), stage, "game 1 front {front} slot {idx}");
+            }
+            // game 2: start_rematch's cells (begin, winner, game, set_pick), css_prep's door start
+            for (winner, stage) in [(WINNER_LOST, true), (WINNER_WON, false)] {
+                let p = Proc { front, game_no: 2, ..Default::default() };
+                let mut o = Online { mode: so::MODE_DIRECT, conn: CONN_OPPONENT_CONNECTING, winner, game: 1, set_pick: Some((20, 0)), ..Default::default() };
+                let mut c = CssConfirm::opened(true);
+                let mut asks = 0;
+                let mut locked = None;
+                for f in 0..600 {
+                    if f == 20 {
+                        o.conn = CONN_SUCCESS; // the kept link taken over
+                    }
+                    if f == 200 && winner == WINNER_LOST {
+                        // the winner locked in first (the owner's side): its lock-in arrives
+                        o.remote_ready = true;
+                        o.theirs_char = Some(20);
+                    }
+                    let t = set_frame(&mut c, &mut o, &lad, &p, if f % 60 == 30 { A } else { 0 }, true, 20, &mut asks);
+                    if let Tail::Locked(s) = t {
+                        locked = Some(s);
+                        break;
+                    }
+                }
+                let s = locked.unwrap_or_else(|| panic!("game 2 front {front} winner {winner}: A never locked in (asked {asks} times)"));
+                assert_eq!(s.is_some(), stage, "the loser locks in with a random legal stage; the winner with none");
+                assert_eq!(o.lock, Some((20, 0)));
+                assert_eq!(asks, 1, "one question, answered by the next A");
+            }
+        }
+        // a bracket set (no random stage) keeps its procedure's own branches
+        assert_eq!(select_path(true, &set_lad(), &Proc { front: sp::PF_FALLBACK, ..Default::default() }), SelectPath::Procedure);
+        assert_eq!(select_path(true, &set_lad(), &Proc { front: sp::PF_PENDING, ..Default::default() }), SelectPath::Procedure);
+        assert_eq!(select_path(true, &set_lad(), &Proc::default()), SelectPath::Ladder);
+        assert_eq!(select_path(false, &lad, &Proc::default()), SelectPath::Plain);
     }
 
     #[test]

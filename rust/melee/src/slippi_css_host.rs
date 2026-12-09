@@ -609,13 +609,12 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
     // the match's name tags (Slippi's online names over the fighters): matchmaking's names, else this login's name or
     // code and the opponent's code (`play_net::apply_name_tags`; never logged)
     let mm: Vec<String> = std::env::var("MELEE_SLIPPI_MM_NAMES").unwrap_or_default().split(char::from(9)).map(str::to_string).collect();
-    let mut tags: [String; 4] = Default::default();
-    for (i, t) in tags.iter_mut().enumerate() {
-        *t = mm.get(i).cloned().unwrap_or_default();
-    }
     let (un, uc) = sc::user();
     let lp = p.local_port as usize;
     let rp = p.remote_port as usize;
+    // a ladder / bracket set's opponent by the set's own name (the site's, as the select's panel shows it)
+    let set_opp = sc::LADDER.with(|l| (l.on && l.mid_set && !l.name.as_str().trim().is_empty()).then(|| l.name.as_str().to_string()));
+    let tags = name_tags(&mm, lp, rp, &un, &uc, &opp, set_opp.as_deref());
     // the same players' identities for the match's .slp (`slp_export`: display name, connect code, uid by port):
     // matchmaking's, else this login's name and code and the opponent's code (never logged)
     let mut ids: Vec<String> = std::env::var("MELEE_SLIPPI_MM_IDS").unwrap_or_default().split(char::from(9)).map(str::to_string).collect();
@@ -627,12 +626,6 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
         ids[rp] = format!("\u{1F}{opp}\u{1F}");
     }
     std::env::set_var("MELEE_SLIPPI_IDS", ids.join("\t"));
-    if lp < 4 && tags[lp].trim().is_empty() {
-        tags[lp] = if un.trim().is_empty() { uc } else { un };
-    }
-    if rp < 4 && tags[rp].trim().is_empty() {
-        tags[rp] = opp.clone();
-    }
     std::env::set_var("MELEE_SLIPPI_TAGS", tags.join("\t"));
     HANDOFF_GAME.store(game, std::sync::atomic::Ordering::Relaxed);
     // Slippi's match block: pausing only in a plain Direct game (Unranked / Ranked set disable_pausing); a ladder or
@@ -683,6 +676,29 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
     Ok(true)
 }
 
+/// The match's name tags by port (pure, tested): matchmaking's names (`mm`, by port), else this login's name (or
+/// code) and the opponent's code. In a ladder or bracket set (`set_opp`) the opponent is the set's own name for them.
+/// Dec 9 live test (set 8): both tags read the local player's name; matchmaking handed the same name for both ports.
+/// An opponent tag equal to mine is never kept: the set's name, else their connect code.
+pub fn name_tags(mm: &[String], lp: usize, rp: usize, un: &str, uc: &str, opp_code: &str, set_opp: Option<&str>) -> [String; 4] {
+    let mut tags: [String; 4] = Default::default();
+    for (i, t) in tags.iter_mut().enumerate() {
+        *t = mm.get(i).cloned().unwrap_or_default();
+    }
+    if lp < 4 && tags[lp].trim().is_empty() {
+        tags[lp] = if un.trim().is_empty() { uc.to_string() } else { un.to_string() };
+    }
+    if rp < 4 && rp != lp {
+        let mine = if lp < 4 { tags[lp].clone() } else { String::new() };
+        if let Some(n) = set_opp.filter(|n| !n.trim().is_empty()) {
+            tags[rp] = n.to_string();
+        } else if tags[rp].trim().is_empty() || tags[rp].trim().eq_ignore_ascii_case(mine.trim()) {
+            tags[rp] = opp_code.to_string();
+        }
+    }
+    tags
+}
+
 /// Whether a select's match allows pausing (pure, tested): Slippi Direct only, and never in a ladder or bracket set's
 /// game (Slippi's ranked and tournament rules: pausing off).
 pub fn match_pausing(mode: i32, in_set: bool) -> bool {
@@ -698,6 +714,27 @@ mod tests {
         assert!(match_pausing(MODE_DIRECT, false), "a plain Direct game pauses, as Slippi's");
         assert!(!match_pausing(MODE_DIRECT, true), "a ladder / bracket set over Direct: off");
         assert!(!match_pausing(MODE_RANKED, false));
+    }
+
+    /// Dec 9 live test (set 8): both name tags read the local player's name. The set's opponent tag is the set's own
+    /// name; a matchmaking name equal to mine never stands for the opponent.
+    #[test]
+    fn name_tags_name_the_opponent() {
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        // matchmaking handed the same name for both ports: the set's name for the opponent
+        let t = name_tags(&s(&["Peace", "Peace"]), 0, 1, "Peace", "PEAC#1", "PEAL#2", Some("PeaceAlt"));
+        assert_eq!((t[0].as_str(), t[1].as_str()), ("Peace", "PeaceAlt"));
+        // the same, no set: the opponent's code
+        let t = name_tags(&s(&["Peace", "Peace"]), 0, 1, "Peace", "PEAC#1", "PEAL#2", None);
+        assert_eq!((t[0].as_str(), t[1].as_str()), ("Peace", "PEAL#2"));
+        // no matchmaking names (a kept link, Direct): mine and the set's name, either port order
+        let t = name_tags(&[], 1, 0, "PeaceAlt", "PEAL#2", "PEAC#1", Some("Peace"));
+        assert_eq!((t[0].as_str(), t[1].as_str()), ("Peace", "PeaceAlt"));
+        let t = name_tags(&[], 1, 0, "", "PEAL#2", "PEAC#1", None);
+        assert_eq!((t[0].as_str(), t[1].as_str()), ("PEAC#1", "PEAL#2"));
+        // matchmaking's distinct names stand outside a set
+        let t = name_tags(&s(&["A", "B"]), 0, 1, "A", "", "B#1", None);
+        assert_eq!((t[0].as_str(), t[1].as_str()), ("A", "B"));
     }
     use super::*;
     use melee_net::transport::{Transport, UdpTransport};

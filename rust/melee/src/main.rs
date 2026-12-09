@@ -31,6 +31,7 @@ mod anim_hot;
 mod clip;
 mod controls_store;
 mod dblclick;
+mod data_home;
 mod firstrun;
 mod geno_suite;
 mod cosmetics;
@@ -708,6 +709,12 @@ fn main_inner() -> ExitCode {
             args = play_args;
         }
     }
+    // one data home for every build (data_home.rs): the card, settings.cfg, the ladder account and the Slippi login,
+    // after the launcher's and YouGame's own choices (each default only where its variable is unset)
+    data_home::apply(&args);
+    // the Slippi online menus are on by default in a player's play runs (slippi_menus.rs); agent and test runs keep
+    // the disc's menus unless they ask (their goldens and determinism pairs are of those)
+    slippi_menus::set_play_run(args.first().map(String::as_str) == Some("play") && !data_home::agent_run(&args, &|k| std::env::var(k).ok()));
     if args.windows(2).any(|w| w[0] == "--engine" && w[1] == "legacy") {
         eprintln!("melee: --engine legacy was removed with the vs_match model (consolidation step 19); the engine is the only game loop");
         return ExitCode::from(2);

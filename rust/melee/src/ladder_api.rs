@@ -55,13 +55,23 @@ impl Base {
     }
 }
 
+/// The site host built in (set at build time for an owner / release build, as `ladder_auth`'s issuer and client id:
+/// `MELEE_LADDER_API_HOST` in the build's environment); the run's environment wins over it.
+const BUILT_API_HOST: Option<&str> = option_env!("MELEE_LADDER_API_HOST");
+
+/// A host name as the base takes it (letters, digits, `.` and `-`).
+fn host_ok(h: &str) -> bool {
+    !h.is_empty() && h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+}
+
 /// The ladder base of this process (see [`Base`]): `MELEE_LADDER_API_LOOPBACK=<port>` (tests), else
-/// `MELEE_LADDER_API_HOST=<host>` (a staging site, https only), else melee.rs.
+/// `MELEE_LADDER_API_HOST=<host>` (a staging site, https only), else the built-in host, else melee.rs.
 pub fn base() -> Base {
     if let Some(port) = std::env::var("MELEE_LADDER_API_LOOPBACK").ok().and_then(|p| p.parse::<u16>().ok()) {
         return Base::loopback(port);
     }
-    match std::env::var("MELEE_LADDER_API_HOST").ok().filter(|h| !h.is_empty() && h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')) {
+    let host = std::env::var("MELEE_LADDER_API_HOST").ok().filter(|h| host_ok(h)).or_else(|| BUILT_API_HOST.map(str::trim).filter(|h| host_ok(h)).map(str::to_string));
+    match host {
         Some(host) => Base { secure: true, host: host.to_ascii_lowercase(), port: 443 },
         None => Base::real(),
     }

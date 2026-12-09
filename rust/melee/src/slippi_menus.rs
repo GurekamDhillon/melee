@@ -1,6 +1,8 @@
 //! `--slippi-menus on|off` (Hero's switch, Melee Unlocked `port/app/main.cpp` / `source_host.h`): serve Slippi's
-//! patched menu files over the disc so the main menu has Slippi's Online rows. Default off for now (the default is
-//! the owner's call). Off, or any failure, boots the disc's own menus exactly as before: the layer is all or nothing.
+//! patched menu files over the disc so the main menu has Slippi's Online rows. Default ON for play runs (owner,
+//! Dec 9): `--slippi-menus off` or `MELEE_SLIPPI_MENUS=off` opts out. A headless run (golden, gate, checks) and every
+//! other command keep the disc's own menus unless they ask for the layer by name. Off, or any failure, boots the disc's own menus exactly as before:
+//! the layer is all or nothing.
 //!
 //! The files come from `melee_data::sysfiles` (fetched Slippi files, hash-checked, plus the player's disc). Forced
 //! off for replays, like Hero's `--replay`.
@@ -11,13 +13,26 @@ use melee_data::sysfiles::SysFiles;
 
 static LAYER: OnceLock<Option<Arc<SysFiles>>> = OnceLock::new();
 
-/// The run asked for the layer: `--slippi-menus on` (or `MELEE_SLIPPI_MENUS=on`), and nothing forces it off.
+/// This process is a player's `play` run (main, once the command line is final: a double-click's and the launcher's
+/// included; not an agent or test run, `data_home::agent_run`).
+/// The default-on applies to play runs only: tools and checks that boot an engine keep the disc's own menus.
+static PLAY_RUN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_play_run(on: bool) {
+    PLAY_RUN.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The run has the layer: on by default in a play run ([`default_for`]), `--slippi-menus off` (or
+/// `MELEE_SLIPPI_MENUS=off`) opts out, `--slippi-menus on` asks for it anywhere, and `--replay`, `--vanilla-only` and
+/// `--online-test` force it off.
 pub fn requested(args: &[String]) -> Result<bool, &'static str> {
     // the boot paths pass only part of the command line (the mods args): the process's own args count too
     let all: Vec<String> = args.iter().cloned().chain(std::env::args()).collect();
     let args = &all[..];
     let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
-    let v = get("--slippi-menus").or_else(|| std::env::var("MELEE_SLIPPI_MENUS").ok()).unwrap_or_else(|| "off".into());
+    let asked = get("--slippi-menus").or_else(|| std::env::var("MELEE_SLIPPI_MENUS").ok().filter(|v| !v.trim().is_empty()));
+    // the default: on, except in a headless run (its hashes and goldens are of the disc's own menus)
+    let v = asked.unwrap_or_else(|| default_for(PLAY_RUN.load(std::sync::atomic::Ordering::Relaxed), args).into());
     if !matches!(v.as_str(), "on" | "1" | "true") {
         return Ok(false);
     }
@@ -31,6 +46,16 @@ pub fn requested(args: &[String]) -> Result<bool, &'static str> {
         }
     }
     Ok(true)
+}
+
+/// The layer when nothing asks either way: on for a windowed play run, off for a headless one (its hashes and goldens
+/// are of the disc's own menus) and for every other command.
+fn default_for(play: bool, args: &[String]) -> &'static str {
+    if play && !args.iter().any(|a| a == "--headless") {
+        "on"
+    } else {
+        "off"
+    }
 }
 
 /// Whether the layer is loaded for this run (the online menu code checks this).
@@ -100,14 +125,23 @@ mod tests {
     }
 
     #[test]
-    fn default_is_off_and_replay_forces_off() {
-        if std::env::var_os("MELEE_SLIPPI_MENUS").is_some() {
+    fn default_is_on_in_play_runs() {
+        assert_eq!(default_for(true, &a(&["play"])), "on", "on by default (owner, Dec 9)");
+        assert_eq!(default_for(true, &a(&["play", "--headless"])), "off", "a headless run keeps the disc's menus");
+        assert_eq!(default_for(false, &a(&["golden"])), "off", "other commands too");
+    }
+
+    #[test]
+    fn explicit_and_forced_off() {
+        if std::env::var_os("MELEE_SLIPPI_MENUS").is_some() || std::env::args().any(|a| a == "--slippi-menus") {
             return;
         }
-        assert_eq!(requested(&a(&["play"])), Ok(false));
         assert_eq!(requested(&a(&["play", "--slippi-menus", "off"])), Ok(false));
         assert_eq!(requested(&a(&["play", "--slippi-menus", "on"])), Ok(true));
+        assert_eq!(requested(&a(&["play", "--headless", "--slippi-menus", "on"])), Ok(true));
         assert_eq!(requested(&a(&["play", "--slippi-menus", "on", "--replay", "x.slp"])), Err("--replay"));
+        assert_eq!(requested(&a(&["play", "--slippi-menus", "on", "--vanilla-only"])), Err("--vanilla-only"));
+        assert_eq!(requested(&a(&["play", "--slippi-menus", "on", "--online-test"])), Err("--online-test"));
     }
 
     #[test]

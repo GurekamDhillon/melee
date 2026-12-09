@@ -116,12 +116,17 @@ The owner moved the queue into Slippi's own Online menu. The F1 LADDER page keep
   not connect` until a restart). Z on the panel dials at once; nothing dials while Z is held or `Forfeit set?` is up,
   and a re-dial never locks in by itself.
 - **Leaving a set.** B never leaves a set's select (Melee's error sound). Hold Z (2 s) asks `Forfeit set?` with
-  `A Forfeit  B Back`; A forfeits (`POST /ladder/api/sets/{id}/forfeit`, G05) and shows the set-over screen.
+  `A Forfeit  B Back`; A forfeits (`POST /ladder/api/sets/{id}/forfeit`, G05; its HTTP status logged) and the select
+  says `Waiting for the site` until the site's word, then the set-over screen (Dec 8: never a forfeit the site does not
+  have). The forfeit goes again every 10 s; no word in 60 s: the online menu, no set-over screen.
 - **A drop between games** (`play_net` `note_drop`, `ladder_set_over`): the set's select comes back with the reason
   (`Opponent left`, `Connection lost`, `Desync, replaying game`) and `Reconnecting to <name> 1:59`, dialling the same
   code again until linked (`POST .../back` ends the site's wait) or 2:00 (the site's `rejoin.until` when it has one)
-  pass: then the set is forfeited (G04, the site's `forfeit: did not come back` by the side that dropped). Two drops
-  still forfeit at once (site).
+  pass. Then the client sends the forfeit claim (`Cmd::Claim`: the set's kept games go up at once, the `left` game
+  arming the site's own wait, then `GET /ladder/api/sets/{id}` with its HTTP status logged; again every 15 s), says
+  `Waiting for the site` and keeps dialling; the set-over screen (G04) comes only when the site says the set is over
+  (its `forfeit: did not come back` by the side that dropped). Two drops still forfeit at once (site). A set whose
+  set-over screen came is never connected or dialled again until the site lets its id go (Dec 8).
 - **The set-over screen** (S15, on the ladder's select panel rather than over the results background): `Won 2-1` /
   `Lost 1-2`, the site's word (`Counted`, `Pending`, `Under review`, `Not counted`; `GET /ladder/api/sets/{id}` after
   the queued uploads), a note (`Set forfeited`, `You left the set`, `Result saved, sending later`, `Result
@@ -131,7 +136,8 @@ The owner moved the queue into Slippi's own Online menu. The F1 LADDER page keep
   the set or drops its link (Dec 8, set 4: the alt projected 0-2 over a game the site excluded and dropped the link
   the owner was locked in on). The site's answer about a game ends its projection. When the site says over, the
   select leaves for the set-over screen. The set-over screen's G07 path (still pending after 15 s: back to the set's
-  select, dialling the same code; not back together in 2:00: the online menu) stays for a link already gone.
+  select, dialling the same code; not back together in 2:00: the online menu) stays for a link already gone; it now
+  comes before any set-over screen (`Waiting for the site`), never after one.
 - **Test hook** additions (non-real-net): `MELEE_LADDER_TEST_OVER=1` (the set-over screen at the set's connect), `gate=ok|set|<code>[:<secs>]`, `joinerr=<code>`,
   `verdict=<state>:<me>-<opp>:<1|0>[:forfeit]`, `err=<code>`; `MELEE_LADDER_TEST_REJOIN=1` starts the between-games
   wait at the set's connect; `MELEE_GATE_PLACE=x,y,font,step` moves the gate's text.
@@ -167,6 +173,11 @@ stream: their set goes void as a no-show.
   `bad_signature`, `stale_time` (over `upload_skew_secs`, 300), `nonce_reused`, `not_in_set`, `bad_replay`,
   `wrong_game`, `opponent_mismatch` (the signed opponent is not the replay's), `uid_mismatch` (a replay uid is not
   the proven uid of that code), `too_large`, `bad_end`, `bad_game_no`.
+- **Slow routes and the spool** (Dec 8: ~100 KB/s from some homes to the VPS). An upload runs on its own thread, one
+  at a time, with a 10 s connect, a 30 s stall and a ceiling of 30 s + size at 16 KB/s (`ladder_api::UPLOAD`); it
+  stops for a fight and goes again after it. Each logs its size, time and status. A failed try is kept (memory and
+  `ladder-spool`) and comes due again after 10 s, 30 s, 60 s, then every 2 minutes, also after a restart; a job is
+  dropped only on a 2xx or a 4xx refusal (logged with its body).
 - **Both players must agree.** A game counts at once only with a copy from each side: two uploads (same Game Start
   identity, result, stage, stocks and, when both carry one, the same per-frame trace), an upload and the opponent's
   broadcast, or two broadcasts as before. Copies that disagree put the game and set in the existing disputed path.

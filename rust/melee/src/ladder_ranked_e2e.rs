@@ -15,7 +15,7 @@
 use super::*;
 use crate::ladder_client::harness::{self as lh, Ladder};
 use melee_modes::tu::slippi_proc as sp;
-use melee_types::{HSD_PAD_START, HSD_PAD_Z};
+use melee_types::{HSD_PAD_A, HSD_PAD_START, HSD_PAD_Z};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -111,6 +111,12 @@ struct SiteSt {
     proc: Proc,
     /// Every request: `METHOD path` (and a move's kind and value).
     reqs: Vec<String>,
+    /// The between-games wait's deadline in the queue's answer (`rejoin.until`, the opponent must come back).
+    rejoin_until: Option<i64>,
+    /// The set ended by a forfeit (`reason: forfeit: ...` in the set's answer).
+    forfeit: bool,
+    /// `POST .../forfeit` is answered (else 404, as a site that never got it).
+    forfeit_route: bool,
 }
 
 fn cells() -> Vec<(u16, &'static str, Option<Side>)> {
@@ -122,7 +128,7 @@ impl SiteSt {
     /// strikes 1-2-1, this player first), or a ladder set.
     fn new(bracket: bool) -> SiteSt {
         let proc = Proc { rev: 1, game: 1, phase: "procedure", steps: vec![(Step::Char, Side::Both, 1), (Step::Strike, Side::Me, 1), (Step::Strike, Side::Opp, 2), (Step::Strike, Side::Me, 1)], cells: cells(), chars: [None; 2], chosen: None };
-        SiteSt { matched: true, procedure: bracket, event: bracket.then_some("Winter Cup"), wins: [0, 0], done: false, proc, reqs: Vec::new() }
+        SiteSt { matched: true, procedure: bracket, event: bracket.then_some("Winter Cup"), wins: [0, 0], done: false, proc, reqs: Vec::new(), rejoin_until: None, forfeit: false, forfeit_route: false }
     }
 
     /// A move of `side`; the site's refusal code otherwise.
@@ -204,8 +210,9 @@ impl SiteSt {
         }
         let event = self.event.map_or("null".to_string(), |e| format!(r#"{{"name":"{e}"}}"#));
         let procedure = if self.procedure { r#"{"preset":"standard","version":1}"# } else { "null" };
+        let rejoin = self.rejoin_until.map_or("null".to_string(), |u| format!(r#"{{"until":{u},"side":"opponent"}}"#));
         format!(
-            r#"{{"state":"matched","set_id":{SET},"opponent":"Zest","opponent_code":"ZEST#2","best_of":3,"wins":[{},{}],"ruleset":{{"best_of":3,"stocks":4,"timer_secs":480,"legal_stages":[2,3,8,28,31,32]}},"event":{event},"procedure":{procedure}}}"#,
+            r#"{{"state":"matched","set_id":{SET},"opponent":"Zest","opponent_code":"ZEST#2","best_of":3,"wins":[{},{}],"ruleset":{{"best_of":3,"stocks":4,"timer_secs":480,"legal_stages":[2,3,8,28,31,32]}},"event":{event},"procedure":{procedure},"rejoin":{rejoin}}}"#,
             self.wins[0], self.wins[1]
         )
     }
@@ -267,7 +274,8 @@ impl SiteSt {
         } else {
             OPP_ID.to_string()
         };
-        format!(r#"{{"state":"{}","a":{{"account_id":{ME_ID}}},"b":{{"account_id":{OPP_ID}}},"wins":[{},{}],"winner":{winner}}}"#, if self.done { "done" } else { "active" }, self.wins[0], self.wins[1])
+        let reason = if self.forfeit { r#","reason":"forfeit: did not come back""# } else { "" };
+        format!(r#"{{"state":"{}","a":{{"account_id":{ME_ID}}},"b":{{"account_id":{OPP_ID}}},"wins":[{},{}],"winner":{winner}{reason}}}"#, if self.done { "done" } else { "active" }, self.wins[0], self.wins[1])
     }
 
     /// One request: `(status, body)`.
@@ -305,6 +313,14 @@ impl SiteSt {
             }
             ("GET", p) if p == set => (200, self.verdict_json()),
             ("POST", p) if p == format!("{set}/back") => (204, String::new()),
+            ("POST", p) if p == format!("{set}/forfeit") && self.forfeit_route && !self.done => {
+                // the player leaves: the opponent wins the set
+                self.forfeit = true;
+                self.done = true;
+                self.matched = false;
+                self.wins = [self.wins[0], 2];
+                (200, format!(r#"{{"set":{{"id":{SET},"state":"done","wins":[{},{}]}}}}"#, self.wins[0], self.wins[1]))
+            }
             _ => (404, r#"{"code":"not_found"}"#.into()),
         };
         self.reqs.push(line);
@@ -454,6 +470,9 @@ impl World {
         }
         sc::LADDER.with(|l| *l = sc::Ladder::default());
         sp::PROC.with(|p| *p = sp::Proc::default());
+        // the set flows' cells (setflow): no confirm or optimistic move carried from another test
+        sc::CSS_CONFIRM.with(|c| *c = sc::CssConfirm::default());
+        melee_modes::tu::setflow_opt::OPT.with(|o| *o = Default::default());
         let site = Site::start(site);
         let lad = Ladder::start(site.port);
         let presets = super::super::Presets { stocks: None, time_secs: None, items: None, scenario: None };
@@ -495,7 +514,7 @@ impl World {
     fn tick(&mut self) {
         let fight = if self.fight.is_some() { Fight::Online } else { Fight::None };
         // the overlay's ladder rows read the view before the step (retail_flow settings_input)
-        crate::ladder_client::ui_tick(&mut self.ov, fight, None);
+        crate::ladder_client::ui_tick(&mut self.ov, fight, None, self.results.is_some());
         match screens() {
             Some((true, _)) => self.select_frame(),
             Some((_, true)) => self.strike_frame(),
@@ -571,9 +590,25 @@ impl World {
         self.tick();
     }
 
+    /// The set flows' "LOCK IN?" answered (setflow Task 10: A asks at an untouched door start, A sends; START locks
+    /// nothing in a set): A, and A again when that first one only asked.
+    fn confirm(&mut self) {
+        for _ in 0..2 {
+            let asked = sc::CSS_CONFIRM.with(|c| c.confirm.ask.is_some());
+            self.press(HSD_PAD_A as u32);
+            if asked {
+                return;
+            }
+        }
+    }
+
     /// The online select's frame (`slippi_css::inputs`, less its text and sounds; the stage select's way out and the
     /// match's start are the host's here).
     fn select_frame(&mut self) {
+        // the set-flow layer's tick on the select (setflow/mod.rs): the optimistic move settles against the site's state
+        melee_modes::tu::setflow_opt::OPT.with(|x| {
+            melee_modes::tu::setflow_opt::opt_tick(x, &sp::proc());
+        });
         const START: u32 = HSD_PAD_START as u32;
         const Z: u32 = HSD_PAD_Z as u32;
         let (trigger, held) = self.pad;
@@ -584,6 +619,9 @@ impl World {
             (o.conn, o.local_ready, o.remote_ready, o.mode)
         });
         let lad = sc::ladder();
+        // the set flows' confirm: only where it runs is anything asked or masked
+        let runs = sc::confirm_runs(mode, &lad, &sp::proc());
+        sc::CSS_CONFIRM.with(|c| sc::css_gate(c, runs, conn == sc::CONN_SUCCESS, trigger, ready));
         if mode == so::MODE_RANKED {
             sc::ranked_inputs(trigger, conn, ready);
             return;
@@ -599,6 +637,7 @@ impl World {
                 });
             }
             if confirm || req.is_some() {
+                sc::CSS_CONFIRM.with(|c| c.confirm = Default::default());
                 return;
             }
             (trigger & !Z, held & !Z)
@@ -647,12 +686,17 @@ impl World {
             let chooser = winner == sc::WINNER_LOST;
             match pr.front {
                 sp::PF_PENDING => {}
-                sp::PF_GUIDED => match sp::guided_css(&pr, trigger, ready, ck, color, chooser, local || sc::with(|o| o.lock.is_some())) {
+                sp::PF_GUIDED => match {
+                    // the character step's declaration goes out on the confirm's Send only (A, A)
+                    let locked = local || sc::with(|o| o.lock.is_some());
+                    let opt_pending = melee_modes::tu::setflow_opt::OPT.with(|o| o.mv.is_some());
+                    let mut c = sc::CSS_CONFIRM.with(|c| *c);
+                    let act = sc::guided_set_frame(&mut c, &pr, trigger, ready, ck, color, chooser, locked, opt_pending, sp::board_held(pr.game_no));
+                    sc::CSS_CONFIRM.with(|x| *x = c);
+                    act
+                } {
                     sp::CssAct::None | sp::CssAct::Sfx(_) => {}
-                    sp::CssAct::Req(r, _) => sp::PROC.with(|p| {
-                        p.req = r;
-                        p.pending = true;
-                    }),
+                    sp::CssAct::Req(r, _) => sc::apply_req(r, &pr),
                     sp::CssAct::ToSss => {
                         sc::with(|o| {
                             o.to_sss = true;
@@ -672,6 +716,16 @@ impl World {
                 },
                 f => panic!("front {f}: the set page's flow is not driven here"),
             }
+            return;
+        }
+        // a ladder set (setflow Task 10): the fighter chosen asks "LOCK IN?"; A sends, B goes back; START locks nothing
+        let ladder_flow = direct && melee_modes::tu::setflow::flow_of(&sc::Online { mode, ..Default::default() }, &lad, &pr, melee_modes::tu::setflow::Flow::Off) == melee_modes::tu::setflow::Flow::Ladder;
+        if ladder_flow {
+            let random_stage = lad.on && lad.random_stage;
+            let mut c = sc::CSS_CONFIRM.with(|c| *c);
+            let (_, tail) = sc::with(|o| sc::ladder_flow_frame(&mut c, o, trigger, ready, ck, color, local, winner, chose, random_stage, 7));
+            sc::CSS_CONFIRM.with(|x| *x = c);
+            assert!(tail != sc::Tail::ToSss || !random_stage, "the ladder's chooser locks in with a stage");
             return;
         }
         let advance = trigger & START != 0 || auto && !local || direct && winner == sc::WINNER_LOST && chose.is_some();
@@ -712,7 +766,12 @@ impl World {
 
     /// The select's scene is entered (`css_prep`): the door starts on this player's fighter of the set's last game.
     fn enter_select(&mut self) {
+        let ev = self.door;
         self.door = sc::door_default(sc::with(|o| (o.game, o.set_pick.take())), self.door);
+        // a set's later game opens on its last fighter: the first A asks (css_prep, setflow Task 10)
+        let lad = sc::ladder();
+        let preset = self.door != ev && lad.on && lad.mid_set;
+        sc::CSS_CONFIRM.with(|c| *c = sc::CssConfirm::opened(preset));
         show(true, false);
     }
 
@@ -898,8 +957,8 @@ fn game_one(w: &mut World) -> u16 {
     let l = sc::ladder();
     assert!(l.on && l.mid_set && l.phase == sc::LP_SET, "the set's panel");
     assert_eq!((l.event.as_str(), l.name.as_str(), l.random_stage), ("Winter Cup", "Zest", false), "a bracket set keeps its stage select");
-    // game 1's blind declaration: Start declares the door's fighter
-    w.press(HSD_PAD_START as u32);
+    // game 1's blind declaration: the confirm (A, A) declares the door's fighter
+    w.confirm();
     w.until("the declaration on the site", 60, |w| w.site.with(|s| s.proc.chars[0]) == Some(FOX));
     assert!(w.lock().is_none(), "a declaration is not a lock-in");
     w.site.opp(Step::Char, u16::from(MARTH));
@@ -960,8 +1019,8 @@ fn two_games_on(w: &mut World) {
     assert_eq!(w.site.reqs("character"), 1, "only game 1's declaration: Start off this player's turn is refused");
     w.site.opp(Step::Char, u16::from(MARTH));
     w.until("my declaration's turn", 60, |_| sp::proc().mine && sp::proc().step == sp::PS_CHAR);
-    assert_eq!(sp::css_lines(&sp::proc(), false)[2], format!("Zest: {}", sp::fighter_name(MARTH)), "the winner's fighter is open to the loser");
-    w.press(HSD_PAD_START as u32);
+    assert_eq!(sp::proc().opp_char, Some(MARTH), "the winner's fighter is open to the loser");
+    w.confirm();
     w.until("locked in for game 2", 120, |w| w.lock().is_some());
     assert_eq!(w.site.with(|s| (s.proc.game, s.proc.chars, s.proc.chosen)), (2, [Some(FOX), Some(MARTH)], Some(31)));
     assert_eq!((w.lock(), sc::with(|o| o.lock_stage)), (Some((FOX, 1)), Some(31)), "the loser's pick goes with its lock-in");
@@ -1122,7 +1181,7 @@ fn game_two_never_locks_in_on_game_ones_ready() {
     w.site.opp(Step::Char, u16::from(MARTH));
     w.until("my declaration's turn", 120, |_| sp::proc().mine && sp::proc().step == sp::PS_CHAR && screens() == Some((true, false)));
     assert!(w.lock().is_none(), "nothing locks in before game 2's ready");
-    w.press(HSD_PAD_START as u32);
+    w.confirm();
     w.until("locked in on game 2's ready", 60, |w| w.lock().is_some());
     assert_eq!(sp::proc().game_no, 2);
     assert_eq!(sc::with(|o| o.lock_stage), Some(8), "game 2's stage");
@@ -1175,8 +1234,8 @@ fn a_c01_at_boot_dials_again_and_links() {
     assert!(w.lock().is_none() && !sc::with(|o| o.local_ready), "nothing locked in by itself");
     let l = sc::ladder();
     assert!(l.on && l.mid_set && l.phase == sc::LP_SET && l.random_stage, "the ladder set's panel");
-    // the player's Start locks in (Slippi's chooser in game 1: a random legal stage)
-    w.press(HSD_PAD_START as u32);
+    // the player's confirm locks in (Slippi's chooser in game 1: a random legal stage)
+    w.confirm();
     let st = sc::with(|o| o.lock_stage);
     assert_eq!(w.lock(), Some((FOX, 1)));
     assert!(st.is_some_and(|s| [2, 3, 8, 28, 31, 32].contains(&s)), "a legal stage: {st:?}");
@@ -1198,7 +1257,7 @@ fn a_drop_mid_set_z_clears_and_the_redial_links() {
     w.strike(28);
     w.site.opp(Step::Char, u16::from(MARTH));
     w.until("my declaration's turn", 120, |_| sp::proc().mine && sp::proc().step == sp::PS_CHAR && screens() == Some((true, false)));
-    w.press(HSD_PAD_START as u32);
+    w.confirm();
     w.until("locked in for game 2", 60, |w| w.lock().is_some() && sc::with(|o| o.local_ready));
     // the opponent's link drops; the opponent is not back yet, and the select's next dial fails
     w.mm_opp = false;
@@ -1223,4 +1282,76 @@ fn a_drop_mid_set_z_clears_and_the_redial_links() {
     // game 2's ready was never played: it locks in again by itself
     w.until("locked in again for game 2", 120, |w| w.lock().is_some());
     assert_eq!(sc::with(|o| o.lock_stage), Some(28));
+}
+
+/// Dec 8 stock-Slippi test: after the between-games wait ran out, the client showed "G04 ... the set is forfeited"
+/// and a [0,1] set-over screen while the site never recorded a forfeit (the set stayed active), then went back to
+/// dialling the same set. The wait's end claims the forfeit (the queued games go up, the set's word is asked and its
+/// HTTP status logged) and says it waits for the site; the set-over screen comes only on the site's word, and nothing
+/// dials the set after it.
+#[test]
+fn a_rejoin_timeout_waits_for_the_sites_forfeit() {
+    let mut w = World::new(SiteSt::new(false));
+    w.mm_opp = true;
+    connect(&mut w);
+    w.until("linked", LINK_FRAMES + 5, |w| w.conn() == sc::CONN_SUCCESS);
+    w.ticks(5);
+    // the site's wait for the opponent has run out already (the time is the site's), but it holds the set
+    w.site.with(|s| s.rejoin_until = Some(crate::ladder_auth::now_unix() - 1));
+    w.lad.poll();
+    w.mm_opp = false;
+    w.search_fails = Some(60);
+    let dials = w.dials;
+    w.drop_link();
+    w.until("the set waits, dialling again", 10, |w| w.dials == dials + 1);
+    w.until("the forfeit claim", 60, |w| w.cmds.iter().any(|c| *c == format!("Claim({SET})")));
+    w.ticks(30);
+    assert_eq!(w.overs, 0, "no set-over screen without the site's word");
+    assert_eq!(sc::ladder().phase, sc::LP_REJOIN);
+    assert_eq!(sc::ladder().line1.as_str(), "Waiting for the site");
+    assert!(w.site.reqs(&format!("GET /ladder/api/sets/{SET}")) >= 1, "the claim asks the site for its word");
+    assert_eq!(lc::set_id(), SET, "the set is still on here");
+    w.ticks(20 * 60);
+    assert_eq!(w.overs, 0, "still none while the site holds the set");
+    // the site forfeits the set (the opponent did not come back)
+    w.site.with(|s| {
+        s.forfeit = true;
+        s.done = true;
+        s.matched = false;
+        s.wins = [1, 0];
+        s.rejoin_until = None;
+    });
+    w.until("the set-over screen on the site's word", 15 * 60, |_| sc::ladder().phase == sc::LP_OVER);
+    w.until("set forfeited", 60, |_| sc::ladder().line3.as_str() == lc::G04.reason);
+    w.until("the site's word", 60, |_| sc::ladder().line2.as_str() == "Counted");
+    let dials = w.dials;
+    w.ticks(30 * 60);
+    assert_eq!(w.overs, 1, "one set-over screen");
+    assert_eq!(w.dials, dials, "no dial after the set-over screen");
+    assert_eq!(lc::last_connect(), None);
+}
+
+/// "Forfeit set?" answered A: the set-over screen waits for the site's word on the forfeit ("Waiting for the site"
+/// until then), and the forfeit goes again while the site has not answered.
+#[test]
+fn a_forfeit_shows_set_over_only_on_the_sites_word() {
+    let mut w = World::new(SiteSt::new(false));
+    w.mm_opp = true;
+    connect(&mut w);
+    w.until("linked", LINK_FRAMES + 5, |w| w.conn() == sc::CONN_SUCCESS);
+    w.ticks(5);
+    sc::LADDER.with(|l| l.req = sc::LREQ_FORFEIT);
+    w.until("the forfeit sent", 5, |w| w.cmds.iter().any(|c| *c == format!("Forfeit({SET})")));
+    w.ticks(60);
+    assert_eq!(w.overs, 0, "the site has not taken the forfeit (no route): no set-over screen");
+    assert_eq!(sc::ladder().line1.as_str(), "Waiting for the site");
+    assert_eq!(w.dials, 1, "a set being left is not dialled again");
+    // the site takes the forfeit when it is sent again
+    w.site.with(|s| s.forfeit_route = true);
+    w.until("the set-over screen on the site's word", 15 * 60, |_| sc::ladder().phase == sc::LP_OVER);
+    assert!(w.site.reqs(&format!("POST /ladder/api/sets/{SET}/forfeit")) >= 2, "the forfeit went again");
+    w.until("you left the set", 60, |_| sc::ladder().line3.as_str() == lc::G05.reason);
+    w.ticks(30 * 60);
+    assert_eq!(w.overs, 1);
+    assert_eq!(w.dials, 1);
 }

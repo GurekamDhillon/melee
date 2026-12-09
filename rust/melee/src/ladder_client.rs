@@ -34,7 +34,7 @@ use melee_net::slippi_mm::Json;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const POLL_QUEUED: Duration = Duration::from_secs(3);
 pub const POLL_MATCHED: Duration = Duration::from_secs(5);
@@ -67,10 +67,16 @@ pub enum Cmd {
     Connect,
     /// A ladder game ended: upload what [`game_over`] queued.
     Upload,
+    /// The upload thread finished one (its answer is in `UP_DONE`).
+    Uploaded,
     /// "Forfeit set?" answered A: the player leaves the set (the site's `forfeit`), then its verdict.
     Forfeit(i64),
     /// The set is over here: send what is queued, then read the site's word on it (the set-over screen).
     Verdict(i64),
+    /// The between-games wait ran out with the site still holding the set: the forfeit claim. The set's queued games go
+    /// now (the `left` game arms the site's own wait, which forfeits the side that did not come back), then the
+    /// site's word on the set, its HTTP status logged. The set-over screen waits for that word.
+    Claim(i64),
     /// Linked again after a drop: the site's between-games wait ends (`POST /ladder/api/sets/{id}/back`).
     Back(i64),
     /// A bracket set's procedure move (`POST /ladder/api/sets/{set}/procedure/moves`, docs/set-procedure.md): `kind`
@@ -175,6 +181,8 @@ pub struct Verdict {
     pub forfeit: bool,
     /// `word`, typed (from the same state).
     pub kind: melee_modes::tu::slippi_css::OverWord,
+    /// The site no longer plays the set ([`state_is_over`]): its word that the set is over.
+    pub over: bool,
 }
 
 /// A set state's word, typed (pure, tested): the same states as [`verdict_word`].
@@ -214,7 +222,7 @@ pub fn parse_verdict(set_id: i64, j: &Json, me: i64) -> Option<Verdict> {
     let wins = if a == Some(me) { w } else { [w[1], w[0]] };
     let won = j.get("winner").and_then(Json::num).map(|n| n as i64 == me);
     let forfeit = j.get("reason").and_then(Json::str).is_some_and(|r| r.starts_with("forfeit"));
-    Some(Verdict { set_id, word: verdict_word(state), wins, won, forfeit, kind: verdict_kind(state) })
+    Some(Verdict { set_id, word: verdict_word(state), wins, won, forfeit, kind: verdict_kind(state), over: state_is_over(state) })
 }
 
 /// How the last ladder game ended for the between-games wait (play_net.rs, at the game's end): 0 played out,
@@ -263,7 +271,10 @@ struct Job {
     end: &'static str,
     /// The game's number in its set, fixed when it was queued (signed as is).
     game_no: i64,
+    /// Failed tries so far (none is ever the last: [`retry_after`]).
     tries: u32,
+    /// Not tried again before this (None: due now; a job loaded from the spool at boot is due at once).
+    next_at: Option<Instant>,
 }
 
 /// The spool: every queued game is kept on disk until the site took it or refused it for good, so a quit, a crash or
@@ -333,7 +344,7 @@ mod spool {
         if !line()?.is_empty() {
             return None;
         }
-        Some(Job { set_id, slp: b[at..].to_vec(), opp_uid, opp_code, end, game_no, tries: 0 })
+        Some(Job { set_id, slp: b[at..].to_vec(), opp_uid, opp_code, end, game_no, tries: 0, next_at: None })
     }
 
     /// Every readable job, oldest set and game first. Damaged files are deleted.
@@ -405,9 +416,92 @@ fn next_game_no(set_id: i64) -> i64 {
     })
 }
 
-fn spool_done(j: &Job) {
-    if let Some(d) = spool::dir() {
-        spool::remove(&d, j.set_id, j.game_no);
+/// One signed upload, made on the ladder thread and sent from the upload thread.
+struct UpReq {
+    set_id: i64,
+    game_no: i64,
+    end: &'static str,
+    bearer: String,
+    headers: Vec<(&'static str, String)>,
+    body: Vec<u8>,
+}
+
+/// The upload thread's answer for the ladder thread.
+struct UpDone {
+    set_id: i64,
+    game_no: i64,
+    end: &'static str,
+    bytes: usize,
+    elapsed: Duration,
+    res: Result<ladder_api::Uploaded, String>,
+}
+
+static UP_DONE: Mutex<Vec<UpDone>> = Mutex::new(Vec::new());
+
+/// A command from the ladder's own threads (never the game's: this waits for the channel's lock).
+fn wake(c: Cmd) {
+    if let Some(h) = HANDLE.get() {
+        let _ = h.tx.lock().unwrap_or_else(|e| e.into_inner()).send(c);
+    }
+}
+
+/// The wait before try `tries + 1` of a failed upload (pure, tested): 10 s, 30 s, 60 s, then every 2 minutes, never
+/// given up on (Dec 8: a job kept after a timeout was never tried again until a restart).
+fn retry_after(tries: u32) -> Duration {
+    Duration::from_secs(match tries {
+        0 | 1 => 10,
+        2 => 30,
+        3 => 60,
+        _ => 120,
+    })
+}
+
+/// A failed try: the job comes due again after [`retry_after`].
+fn retry_later(j: &mut Job, now: Instant) {
+    j.tries += 1;
+    j.next_at = Some(now + retry_after(j.tries));
+}
+
+fn job_due(j: &Job, now: Instant) -> bool {
+    j.next_at.is_none_or(|t| t <= now)
+}
+
+/// How long until the next queued job is due (None: nothing queued).
+fn next_due_in(jobs: &[Job], now: Instant) -> Option<Duration> {
+    jobs.iter().map(|j| j.next_at.map_or(Duration::ZERO, |t| t.saturating_duration_since(now))).min()
+}
+
+/// What an upload's answer means for its job (pure, tested).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum UpOutcome {
+    /// Taken (2xx): the job is done.
+    Done,
+    /// Refused for good (a 4xx with its reason): the job is dropped, the body logged.
+    Refused,
+    /// The site does not know this install's key: a new key, then again.
+    NewKey,
+    /// Not an answer about the game (5xx, a timeout, a rate limit, a sign-in to refresh): kept, tried again.
+    Retry,
+}
+
+fn upload_outcome(status: u16, code: Option<&str>) -> UpOutcome {
+    match (status, code) {
+        (200..=299, _) => UpOutcome::Done,
+        (_, Some("unknown_key" | "revoked_key")) => UpOutcome::NewKey,
+        // a 401 with no code is the bearer token (refreshed next time); 408/425/429 are the server's "later"
+        (401, None) | (408 | 425 | 429, _) => UpOutcome::Retry,
+        (400..=499, _) => UpOutcome::Refused,
+        _ => UpOutcome::Retry,
+    }
+}
+
+/// An answer's body for the log: one line, control characters dropped, at most 300 characters.
+fn body_for_log(b: &[u8]) -> String {
+    let t: String = String::from_utf8_lossy(b).chars().filter(|c| !c.is_control()).take(300).collect();
+    if t.is_empty() {
+        "(empty)".into()
+    } else {
+        t
     }
 }
 
@@ -448,7 +542,7 @@ pub fn game_over(end: &'static str, remote_port: usize) {
     let opp = ids.split('\t').nth(remote_port).unwrap_or("");
     let mut f = opp.split('\u{1F}');
     let (_, opp_code, opp_uid) = (f.next(), f.next().unwrap_or("").to_string(), f.next().unwrap_or("").to_string());
-    let job = Job { set_id, slp, opp_uid, opp_code, end, game_no: next_game_no(set_id), tries: 0 };
+    let job = Job { set_id, slp, opp_uid, opp_code, end, game_no: next_game_no(set_id), tries: 0, next_at: None };
     LATEST_JOB.store(job.game_no, Ordering::Relaxed);
     match spool::dir() {
         Some(d) => {
@@ -745,7 +839,7 @@ fn test_view(spec: &str, now: i64) -> Option<View> {
             // `verdict=<state>:<me>-<opp>:<won 1|0>[:forfeit]`: the site's word on the set when it is asked
             "verdict" => {
                 let (a, b) = p.get(1)?.split_once('-')?;
-                let v2 = Verdict { set_id: 1, word: verdict_word(p[0]), wins: [a.parse().ok()?, b.parse().ok()?], won: p.get(2).map(|w| *w == "1"), forfeit: p.get(3) == Some(&"forfeit"), kind: verdict_kind(p[0]) };
+                let v2 = Verdict { set_id: 1, word: verdict_word(p[0]), wins: [a.parse().ok()?, b.parse().ok()?], won: p.get(2).map(|w| *w == "1"), forfeit: p.get(3) == Some(&"forfeit"), kind: verdict_kind(p[0]), over: state_is_over(p[0]) };
                 TEST_VERDICT.with(|t| *t = Some(v2));
             }
             "connect" => want_connect = val == "1",
@@ -810,7 +904,7 @@ fn test_cmd(v: &mut View, c: Cmd) {
             v.gate_out = GateOut::Fault(A01);
             v.gate_seq += 1;
         }
-        Cmd::Verdict(set) | Cmd::Forfeit(set) => v.verdict = TEST_VERDICT.with(|t| t.map(|x| Verdict { set_id: set, ..x })),
+        Cmd::Verdict(set) | Cmd::Forfeit(set) | Cmd::Claim(set) => v.verdict = TEST_VERDICT.with(|t| t.map(|x| Verdict { set_id: set, ..x })),
         Cmd::Join => match TEST_JOIN_ERR.with(|t| *t) {
             Some(f) => {
                 v.error = Some(f);
@@ -896,6 +990,10 @@ pub fn view_now() -> Option<View> {
 pub fn take_connect() -> Option<Connect> {
     let mut g = HANDLE.get()?.view.try_lock().ok()?;
     let c = g.connect.take()?;
+    if !connect_allowed(c.set_id) {
+        log(&format!("set {}: its set-over screen came: not connected again", c.set_id));
+        return None;
+    }
     let (wins, best_of) = match &g.queue {
         Queue::Matched(m) if m.set_id == c.set_id => (m.wins, m.best_of),
         _ => ([0, 0], 3),
@@ -913,7 +1011,7 @@ static CUR_CONNECT: melee_engine::arena::SysStatic<Option<Connect>> = melee_engi
 /// The set's connect again (the same opponent's code and stages), while the set is on.
 pub fn last_connect() -> Option<Connect> {
     let _s = melee_engine::arena::SysScope::enter();
-    CUR_CONNECT.with(|k| k.clone()).filter(|c| c.set_id == IN_SET.load(Ordering::Relaxed) && c.set_id != 0)
+    CUR_CONNECT.with(|k| k.clone()).filter(|c| c.set_id == IN_SET.load(Ordering::Relaxed) && c.set_id != 0 && connect_allowed(c.set_id))
 }
 
 /// A pairing is waiting to be connected (the menus' side decides when: never during another game).
@@ -958,6 +1056,19 @@ struct Over {
     shown: i64,
 }
 static OVER: Mutex<Over> = Mutex::new(Over { latched: None, shown: 0 });
+/// The set whose set-over screen came (0: none): never connected or dialled again until the site lets its id go
+/// (Dec 8: a set-over screen, then the same set dialled again). Unlike `Over::shown`, a connect does not reset it.
+static OVER_SHOWN: AtomicI64 = AtomicI64::new(0);
+
+/// A connect or re-dial of `set` may go (pure on the statics, tested): not once its set-over screen came.
+pub fn connect_allowed(set: i64) -> bool {
+    set == 0 || OVER_SHOWN.load(Ordering::Relaxed) != set
+}
+
+/// The site let `set`'s id go (it left `matched`): the same id later is a new set.
+fn set_released(set: i64) {
+    let _ = OVER_SHOWN.compare_exchange(set, 0, Ordering::Relaxed, Ordering::Relaxed);
+}
 
 /// The site said this set is over and its set-over screen has not come yet: the set and its best known score.
 pub fn over_latched() -> Option<(i64, [i64; 2])> {
@@ -967,6 +1078,9 @@ pub fn over_latched() -> Option<(i64, [i64; 2])> {
 /// The set-over screen of `set` comes: its latched score if the site's end was latched (taken), and no later word
 /// about it latches again.
 pub fn take_over(set: i64) -> Option<[i64; 2]> {
+    if set != 0 {
+        OVER_SHOWN.store(set, Ordering::Relaxed);
+    }
     let mut o = OVER.lock().unwrap_or_else(|e| e.into_inner());
     o.shown = set;
     // (another set's latch is left alone)
@@ -1161,6 +1275,8 @@ struct Worker {
     me_id: Option<i64>,
     /// The bearer token for the procedure thread (refreshed by this thread's calls).
     proc_token: Arc<Mutex<Option<String>>>,
+    /// The upload on the upload thread (set, game), if one is.
+    inflight: Option<(i64, i64)>,
 }
 
 /// The set `before` showed as matched and `q` no longer does (pure, tested): it is over on the site, and the same id
@@ -1177,7 +1293,7 @@ fn set_left_matched(before: &Queue, q: &Queue) -> Option<i64> {
 
 impl Worker {
     fn new(view: Arc<Mutex<View>>, cancel: Arc<AtomicBool>) -> Worker {
-        Worker { view, cancel, oidc: None, acc: None, base: ladder_api::base(), in_match: false, busy: false, offered: Vec::new(), me_id: None, proc_token: Arc::new(Mutex::new(None)) }
+        Worker { view, cancel, oidc: None, acc: None, base: ladder_api::base(), in_match: false, busy: false, offered: Vec::new(), me_id: None, proc_token: Arc::new(Mutex::new(None)), inflight: None }
     }
 
     /// A fault: its code in the log, the view's error (the F1 Status shows the code, screens the reason).
@@ -1282,14 +1398,21 @@ impl Worker {
                     if j.get("state").and_then(Json::str).is_some_and(state_is_over) {
                         self.offered.retain(|&x| x != set);
                     }
-                    log(&format!("set {set}: the site says {} {}-{} (won {:?})", v.word, v.wins[0], v.wins[1], v.won));
+                    log(&format!("set {set}: the set's word: HTTP 200, {} {}-{} (won {:?}{})", v.word, v.wins[0], v.wins[1], v.won, if v.forfeit { ", a forfeit" } else { "" }));
+                    if v.over {
+                        // the site's word that the set is over ends it here (the set-over screen's latch)
+                        site_says(set, v.wins, j.get("state").and_then(Json::str));
+                    }
                     self.set(|x| x.verdict = Some(v));
                 }
                 None => self.fault(N03, "the set's answer"),
             },
             Ok((s, _)) if s >= 500 => self.fault(N02, "the set's answer"),
-            Ok((s, _)) => log(&format!("set {set}: the site's set page answered HTTP {s}")),
-            Err(e) => self.fault(N01, &e),
+            Ok((s, _)) => log(&format!("set {set}: the set's word: HTTP {s}")),
+            Err(e) => {
+                log(&format!("set {set}: the set's word: {e}"));
+                self.fault(N01, &e);
+            }
         }
     }
 
@@ -1327,9 +1450,16 @@ impl Worker {
             }
         }
         loop {
-            let wait = poll_every(self.in_match, self.signed_in(), &self.get().queue);
+            let poll = poll_every(self.in_match, self.signed_in(), &self.get().queue);
+            // a kept upload's next try may come before the next poll (it wakes for the upload alone)
+            let up = if self.inflight.is_none() && !self.in_match && self.signed_in() { JOBS.with(|j| next_due_in(j, Instant::now())) } else { None };
+            let (wait, upload_only) = match up {
+                Some(u) if u < poll => (u.max(Duration::from_secs(1)), true),
+                _ => (poll, false),
+            };
             match rx.recv_timeout(wait) {
                 Ok(c) => self.handle(c),
+                Err(RecvTimeoutError::Timeout) if upload_only => self.upload_all(),
                 Err(RecvTimeoutError::Timeout) => self.tick(),
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -1356,15 +1486,25 @@ impl Worker {
             Cmd::Forfeit(set) => {
                 match self.api("POST", &format!("/ladder/api/sets/{set}/forfeit"), Some("{}")) {
                     Ok((200, j)) => {
-                        log(&format!("set {set}: forfeited on the site"));
+                        log(&format!("set {set}: the forfeit: HTTP 200, forfeited on the site"));
                         site_says_from_upload(set, j.as_ref());
                     }
-                    Ok((s, j)) => log(&format!("set {set}: the forfeit was refused: HTTP {s} {}", j.as_ref().and_then(|j| j.get("code")).and_then(Json::str).unwrap_or("-"))),
-                    Err(e) => self.fault(N01, &e),
+                    Ok((s, j)) => log(&format!("set {set}: the forfeit: HTTP {s} {}: not taken", j.as_ref().and_then(|j| j.get("code")).and_then(Json::str).unwrap_or("-"))),
+                    Err(e) => {
+                        log(&format!("set {set}: the forfeit: {e}"));
+                        self.fault(N01, &e);
+                    }
                 }
                 self.verdict(set);
             }
             Cmd::Verdict(set) => self.verdict(set),
+            Cmd::Claim(set) => {
+                // the set's kept games are due now (their backoff skipped), then its word
+                let now = Instant::now();
+                JOBS.with(|j| j.iter_mut().filter(|x| x.set_id == set).for_each(|x| x.next_at = Some(now)));
+                log(&format!("set {set}: the forfeit claim: the wait ran out; its games go up, then the site's word"));
+                self.verdict(set);
+            }
             Cmd::Back(set) => match self.api("POST", &format!("/ladder/api/sets/{set}/back"), Some("{}")) {
                 Ok((204, _)) => log(&format!("set {set}: back together: the site's wait is over")),
                 Ok((s, _)) => log(&format!("set {set}: the site's wait: HTTP {s}")),
@@ -1414,6 +1554,13 @@ impl Worker {
                 }
             }
             Cmd::Upload => self.upload_all(),
+            Cmd::Uploaded => {
+                let done: Vec<UpDone> = std::mem::take(&mut *UP_DONE.lock().unwrap_or_else(|e| e.into_inner()));
+                for d in done {
+                    self.upload_done(d);
+                }
+                self.upload_all();
+            }
             Cmd::ProcMove { set, rev, game_no, kind, value } => {
                 let body = crate::ladder_proc::move_body(rev, game_no, kind, value);
                 let path = format!("/ladder/api/sets/{set}/procedure/moves");
@@ -1678,82 +1825,143 @@ impl Worker {
         self.upload_all();
     }
 
-    /// Upload every queued game (not during a fight: no network reads then; between games of a set they go).
+    /// Start the next due upload (not during a fight: no network then; between the games of a set they go). One at a
+    /// time, on its own thread: a slow route takes minutes for a replay, and this thread keeps polling, sending the
+    /// procedure's moves and the set's `back` meanwhile. Its answer comes back as [`Cmd::Uploaded`].
     fn upload_all(&mut self) {
-        if !upload_due(self.in_match, true) || !self.signed_in() {
+        if !upload_due(self.in_match, true) || !self.signed_in() || self.inflight.is_some() || PROC_FIGHT.load(Ordering::Relaxed) {
             return;
         }
-        let jobs: Vec<Job> = JOBS.with(std::mem::take);
-        let mut again = Vec::new();
-        for mut job in jobs {
-            match self.upload(&job) {
-                Ok(()) => spool_done(&job),
-                Err(true) if job.tries < 5 => {
-                    job.tries += 1;
-                    again.push(job);
-                }
-                // out of tries: stays on disk for the next start
-                Err(true) => {
-                    log(&format!("set {}: a game is not uploaded yet (kept)", job.set_id));
-                    if job.set_id == TALLY_SET.load(Ordering::Relaxed) {
-                        UPLOAD_NOTE.store(1, Ordering::Relaxed);
-                    }
-                }
-                Err(false) => {
-                    log(&format!("U02: set {}: a game is refused for good", job.set_id));
-                    if job.set_id == TALLY_SET.load(Ordering::Relaxed) {
-                        UPLOAD_NOTE.store(2, Ordering::Relaxed);
-                    }
-                    spool_done(&job);
+        let now = Instant::now();
+        let Some((set_id, game_no)) = JOBS.with(|j| j.iter().find(|x| job_due(x, now)).map(|x| (x.set_id, x.game_no))) else { return };
+        match self.upload_request(set_id, game_no) {
+            Ok(r) => {
+                self.inflight = Some((set_id, game_no));
+                let base = self.base.clone();
+                let spawned = std::thread::Builder::new().name("ladder-upload".into()).spawn(move || {
+                    let t0 = Instant::now();
+                    let headers: Vec<(&str, String)> = r.headers.iter().map(|(k, v)| (*k, v.clone())).collect();
+                    let stop = || PROC_FIGHT.load(Ordering::Relaxed);
+                    let res = ladder_api::upload(&base, "/ladder/api/games", &r.bearer, "application/octet-stream", &headers, &r.body, &ladder_api::UPLOAD, &stop);
+                    let d = UpDone { set_id: r.set_id, game_no: r.game_no, end: r.end, bytes: r.body.len(), elapsed: t0.elapsed(), res };
+                    UP_DONE.lock().unwrap_or_else(|e| e.into_inner()).push(d);
+                    wake(Cmd::Uploaded);
+                });
+                if let Err(e) = spawned {
+                    log(&format!("set {set_id}: game {game_no}: no upload thread: {e}"));
+                    self.inflight = None;
+                    self.job_failed(set_id, game_no, now);
                 }
             }
+            Err(why) => {
+                log(&format!("set {set_id}: game {game_no} not sent: {why}"));
+                self.job_failed(set_id, game_no, now);
+            }
         }
-        JOBS.with(|j| j.extend(again));
     }
 
-    /// One signed upload. `Err(true)`: try again later (offline); `Err(false)`: refused.
-    fn upload(&mut self, job: &Job) -> Result<(), bool> {
-        let key = self.install_key().ok_or(true)?;
-        let key_id = key.id.ok_or(true)?;
-        let game_no = job.game_no;
-        let sha = auth::hex(ring::digest::digest(&ring::digest::SHA256, &job.slp).as_ref());
+    /// A try that got no answer about the game: kept (memory and spool), due again after the backoff.
+    fn job_failed(&mut self, set_id: i64, game_no: i64, now: Instant) {
+        let next = JOBS.with(|j| {
+            j.iter_mut().find(|x| x.set_id == set_id && x.game_no == game_no).map(|x| {
+                retry_later(x, now);
+                (x.tries, retry_after(x.tries))
+            })
+        });
+        if let Some((tries, wait)) = next {
+            log(&format!("set {set_id}: game {game_no} is not uploaded yet (kept; try {} in {} s)", tries + 1, wait.as_secs()));
+        }
+        if set_id == TALLY_SET.load(Ordering::Relaxed) && UPLOAD_NOTE.load(Ordering::Relaxed) == 0 {
+            UPLOAD_NOTE.store(1, Ordering::Relaxed);
+        }
+    }
+
+    /// The job leaves the queue and the spool (taken, or refused for good).
+    fn job_gone(&mut self, set_id: i64, game_no: i64) {
+        JOBS.with(|j| j.retain(|x| !(x.set_id == set_id && x.game_no == game_no)));
+        if let Some(d) = spool::dir() {
+            spool::remove(&d, set_id, game_no);
+        }
+    }
+
+    /// One signed upload's request, made here (the key and the token are this thread's).
+    fn upload_request(&mut self, set_id: i64, game_no: i64) -> Result<UpReq, String> {
+        let key = self.install_key().ok_or("no install key")?;
+        let key_id = key.id.ok_or("the install key is not registered")?;
+        let (slp, opp_uid, opp_code, end) = JOBS
+            .with(|j| j.iter().find(|x| x.set_id == set_id && x.game_no == game_no).map(|x| (x.slp.clone(), x.opp_uid.clone(), x.opp_code.clone(), x.end)))
+            .ok_or("the job is gone")?;
+        let sha = auth::hex(ring::digest::digest(&ring::digest::SHA256, &slp).as_ref());
         let time = auth::now_unix();
-        let nonce = auth::nonce().map_err(|_| true)?;
-        let msg = auth::upload_message(&sha, job.set_id, game_no, time, &nonce, &job.opp_uid, &job.opp_code, job.end);
-        let headers = [
+        let nonce = auth::nonce().map_err(|e| format!("nonce: {e:?}"))?;
+        let msg = auth::upload_message(&sha, set_id, game_no, time, &nonce, &opp_uid, &opp_code, end);
+        let headers = vec![
             ("X-Ladder-Key", key_id.to_string()),
-            ("X-Ladder-Set", job.set_id.to_string()),
+            ("X-Ladder-Set", set_id.to_string()),
             ("X-Ladder-Game", game_no.to_string()),
             ("X-Ladder-Time", time.to_string()),
             ("X-Ladder-Nonce", nonce),
-            ("X-Ladder-Opponent-Uid", job.opp_uid.clone()),
-            ("X-Ladder-Opponent-Code", job.opp_code.clone()),
-            ("X-Ladder-End", job.end.to_string()),
+            ("X-Ladder-Opponent-Uid", opp_uid),
+            ("X-Ladder-Opponent-Code", opp_code),
+            ("X-Ladder-End", end.to_string()),
             ("X-Ladder-Signature", key.sign_hex(msg.as_bytes())),
         ];
-        let t = self.token().ok_or(true)?;
-        let r = ladder_api::call_raw(&self.base, "POST", "/ladder/api/games", &t, "application/octet-stream", &headers, &job.slp);
-        match r {
-            Ok((200, j)) => {
-                let get = |k: &str| j.as_ref().and_then(|j| j.get(k)).map(|v| format!("{v:?}")).unwrap_or_default();
-                log(&format!("set {}: game {game_no} ({}) uploaded: state {} held {}", job.set_id, job.end, get("state"), get("held")));
-                note_upload_state(job.set_id, game_no, j.as_ref().and_then(|j| j.get("state")).and_then(Json::str));
-                site_says_from_upload(job.set_id, j.as_ref());
-                Ok(())
-            }
-            Ok((s, j)) => {
-                let code = j.as_ref().and_then(|j| j.get("code")).and_then(Json::str).unwrap_or("-").to_string();
-                log(&format!("set {}: game {game_no} upload refused: HTTP {s} {code}", job.set_id));
-                if code == "unknown_key" || code == "revoked_key" {
-                    // the site no longer knows this key: a new one next time
-                    auth::forget_key();
-                    return Err(true);
-                }
-                Err(s == 401 && code == "-")
+        let bearer = self.token().ok_or("signed out")?;
+        Ok(UpReq { set_id, game_no, end, bearer, headers, body: slp })
+    }
+
+    /// An upload's answer (or its failure), on this thread: logged with the size, the time and the status, then the
+    /// job is done, dropped on a refusal (logged with its body), or kept for its next try.
+    fn upload_done(&mut self, d: UpDone) {
+        if self.inflight == Some((d.set_id, d.game_no)) {
+            self.inflight = None;
+        }
+        let now = Instant::now();
+        let what = format!("set {}: game {} ({}) upload, {} bytes", d.set_id, d.game_no, d.end, d.bytes);
+        let u = match d.res {
+            Ok(u) => u,
+            Err(e) if e.starts_with(ladder_api::UPLOAD_STOPPED) => {
+                // a fight started: no try is counted, it goes again after the fight
+                log(&format!("{what}: stopped after {:.1} s for a fight (sent again after it)", d.elapsed.as_secs_f32()));
+                return;
             }
             Err(e) => {
-                log(&format!("set {}: upload: {e}", job.set_id));
-                Err(true)
+                log(&format!("{what}: failed after {:.1} s: {e}", d.elapsed.as_secs_f32()));
+                self.job_failed(d.set_id, d.game_no, now);
+                return;
+            }
+        };
+        let j = ladder_api::parse(&u.body).ok();
+        let code = j.as_ref().and_then(|j| j.get("code")).and_then(Json::str).map(str::to_string);
+        log(&format!("{what}: HTTP {} after {:.1} s", u.status, u.elapsed.as_secs_f32()));
+        match upload_outcome(u.status, code.as_deref()) {
+            UpOutcome::Done => {
+                let get = |k: &str| j.as_ref().and_then(|j| j.get(k)).map(|v| format!("{v:?}")).unwrap_or_default();
+                log(&format!("set {}: game {} ({}) uploaded: state {} held {}", d.set_id, d.game_no, d.end, get("state"), get("held")));
+                note_upload_state(d.set_id, d.game_no, j.as_ref().and_then(|j| j.get("state")).and_then(Json::str));
+                site_says_from_upload(d.set_id, j.as_ref());
+                self.job_gone(d.set_id, d.game_no);
+                // the set's note clears once none of its games waits any more
+                if d.set_id == TALLY_SET.load(Ordering::Relaxed) && !JOBS.with(|q| q.iter().any(|x| x.set_id == d.set_id)) {
+                    let _ = UPLOAD_NOTE.compare_exchange(1, 0, Ordering::Relaxed, Ordering::Relaxed);
+                }
+            }
+            UpOutcome::Refused => {
+                log(&format!("U02: set {}: game {} is refused for good: HTTP {} {}", d.set_id, d.game_no, u.status, body_for_log(&u.body)));
+                if d.set_id == TALLY_SET.load(Ordering::Relaxed) {
+                    UPLOAD_NOTE.store(2, Ordering::Relaxed);
+                }
+                self.job_gone(d.set_id, d.game_no);
+            }
+            UpOutcome::NewKey => {
+                // the site no longer knows this key: a new one next time
+                log(&format!("set {}: game {}: the site does not know this install's key ({}): a new key, then again", d.set_id, d.game_no, code.as_deref().unwrap_or("-")));
+                auth::forget_key();
+                self.job_failed(d.set_id, d.game_no, now);
+            }
+            UpOutcome::Retry => {
+                log(&format!("set {}: game {}: HTTP {} is not an answer about the game: {}", d.set_id, d.game_no, u.status, body_for_log(&u.body)));
+                self.job_failed(d.set_id, d.game_no, now);
             }
         }
     }
@@ -1849,6 +2057,7 @@ impl Worker {
         // was a new set against PeaceAlt, and the old set 3's "offered" mark kept the client from ever connecting it)
         if let Some(gone) = set_left_matched(&before, &q) {
             self.offered.retain(|&s| s != gone);
+            set_released(gone);
             // its connect, if still untaken, goes with it
             self.set(|v| {
                 if v.connect.as_ref().is_some_and(|c| c.set_id == gone) {
@@ -2240,7 +2449,7 @@ pub(crate) mod harness {
             let rx = RX.lock().unwrap_or_else(|e| e.into_inner()).take().expect("the test handle (no ladder thread in this process)");
             while rx.try_recv().is_ok() {}
             *h.view.lock().unwrap_or_else(|e| e.into_inner()) = View::default();
-            for a in [&IN_SET, &TALLY_SET, &LEFT_SET, &PROJ_SET, &PROC_SET, &PROC_GONE, &GAME_EXCLUDED, &LATEST_JOB] {
+            for a in [&IN_SET, &TALLY_SET, &LEFT_SET, &PROJ_SET, &PROC_SET, &PROC_GONE, &GAME_EXCLUDED, &LATEST_JOB, &OVER_SHOWN] {
                 a.store(0, Ordering::Relaxed);
             }
             SITE_OVER.store(false, Ordering::Relaxed);
@@ -2308,7 +2517,7 @@ pub(crate) mod harness {
     impl Drop for Ladder {
         fn drop(&mut self) {
             *RX.lock().unwrap_or_else(|e| e.into_inner()) = self.rx.take();
-            for a in [&IN_SET, &TALLY_SET, &LEFT_SET, &PROJ_SET, &PROC_SET, &PROC_GONE] {
+            for a in [&IN_SET, &TALLY_SET, &LEFT_SET, &PROJ_SET, &PROC_SET, &PROC_GONE, &OVER_SHOWN] {
                 a.store(0, Ordering::Relaxed);
             }
             SITE_OVER.store(false, Ordering::Relaxed);
@@ -2330,7 +2539,7 @@ mod tests {
     }
 
     fn job(set_id: i64, game_no: i64, end: &'static str) -> Job {
-        Job { set_id, slp: vec![0, 10, 255, b'\n', 7], opp_uid: "uid1".into(), opp_code: "ZEST#2".into(), end, game_no, tries: 0 }
+        Job { set_id, slp: vec![0, 10, 255, b'\n', 7], opp_uid: "uid1".into(), opp_code: "ZEST#2".into(), end, game_no, tries: 0, next_at: None }
     }
 
     #[test]
@@ -2343,7 +2552,7 @@ mod tests {
         assert_eq!((v[0].set_id, v[0].game_no, v[0].end, v[0].opp_code.as_str(), v[0].opp_uid.as_str()), (7, 1, "game", "ZEST#2", "uid1"));
         assert_eq!(v[0].slp, vec![0, 10, 255, b'\n', 7]);
         assert_eq!((v[1].game_no, v[1].end), (2, "left"));
-        // a success or a permanent refusal deletes the file (spool::remove, via spool_done)
+        // a success or a permanent refusal deletes the file (spool::remove, via job_gone)
         spool::remove(&d, 7, 1);
         let v = spool::load(&d);
         assert_eq!(v.len(), 1);
@@ -2355,6 +2564,116 @@ mod tests {
         spool::remove(&d, 7, 2);
         assert!(spool::load(&d).is_empty());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Dec 8: after one upload timed out, `job-<set>-<game>.slp` sat for 30+ minutes ("not uploaded yet (kept)") and
+    /// was never tried again. A failed upload comes due again after 10 s, 30 s, 60 s, then every 2 minutes.
+    #[test]
+    fn spool_retry_backoff() {
+        assert_eq!(retry_after(1), Duration::from_secs(10));
+        assert_eq!(retry_after(2), Duration::from_secs(30));
+        assert_eq!(retry_after(3), Duration::from_secs(60));
+        assert_eq!(retry_after(4), Duration::from_secs(120));
+        assert_eq!(retry_after(40), Duration::from_secs(120));
+        let t0 = Instant::now();
+        let mut j = job(7, 1, "left");
+        assert!(job_due(&j, t0), "a new job (or one loaded from the spool at boot) is due at once");
+        for (n, secs) in [(1, 10), (2, 30), (3, 60), (4, 120), (5, 120), (6, 120)] {
+            retry_later(&mut j, t0);
+            assert_eq!(j.tries, n);
+            assert!(!job_due(&j, t0 + Duration::from_secs(secs - 1)));
+            assert!(job_due(&j, t0 + Duration::from_secs(secs)), "try {n} comes due again: never given up on");
+        }
+        // the worker wakes for the next due job, not only on its poll (the soonest one; a new job is due at once)
+        let mut far = job(7, 2, "game");
+        retry_later(&mut far, t0);
+        assert_eq!(next_due_in(&[j, far], t0), Some(Duration::from_secs(10)));
+        assert_eq!(next_due_in(&[job(9, 1, "game")], t0), Some(Duration::ZERO));
+        let mut a = job(8, 1, "game");
+        retry_later(&mut a, t0);
+        assert_eq!(next_due_in(&[a], t0 + Duration::from_secs(4)), Some(Duration::from_secs(6)));
+        assert_eq!(next_due_in(&[], t0), None);
+    }
+
+    /// The ladder thread on the upload thread's answers: a timeout or a 5xx keeps the job (due again after the backoff,
+    /// the set's note says "sending later"), a 4xx refusal drops it, a 2xx drops it and the note clears.
+    #[test]
+    fn upload_answers_keep_or_drop_the_job() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _s = melee_engine::arena::SysScope::enter();
+        let mut w = Worker::new(Arc::new(Mutex::new(View::default())), Arc::new(AtomicBool::new(false)));
+        tally_start(99_001, [0, 0], 3);
+        JOBS.with(|j| {
+            j.clear();
+            j.extend([job(99_001, 1, "left"), job(99_001, 2, "game"), job(99_002, 1, "game")]);
+        });
+        let up = |set_id, game_no, res| UpDone { set_id, game_no, end: "game", bytes: 2_000_000, elapsed: Duration::from_secs(31), res };
+        let ans = |status, body: &str| Ok(ladder_api::Uploaded { status, body: body.as_bytes().to_vec(), bytes: 2_000_000, elapsed: Duration::from_secs(70) });
+        let t0 = Instant::now();
+        w.inflight = Some((99_001, 1));
+        w.upload_done(up(99_001, 1, Err("127.0.0.1: the upload stalled".into())));
+        assert_eq!(w.inflight, None);
+        let kept = JOBS.with(|j| j.iter().find(|x| x.game_no == 1 && x.set_id == 99_001).map(|x| (x.tries, x.next_at)));
+        let (tries, next) = kept.expect("a timed-out upload is kept");
+        assert_eq!(tries, 1);
+        assert!(next.is_some_and(|n| n >= t0 + Duration::from_secs(9)), "due again after the backoff");
+        assert_eq!(upload_note(), Some(U01));
+        w.upload_done(up(99_001, 1, ans(503, "<html>bad gateway</html>")));
+        assert_eq!(JOBS.with(|j| j.iter().find(|x| x.game_no == 1 && x.set_id == 99_001).map(|x| x.tries)), Some(2), "a 5xx is no answer about the game");
+        w.upload_done(up(99_002, 1, ans(400, r#"{"code":"bad_replay"}"#)));
+        assert!(JOBS.with(|j| !j.iter().any(|x| x.set_id == 99_002)), "a 4xx refusal drops the job");
+        w.upload_done(up(99_001, 1, ans(200, r#"{"state":"pending"}"#)));
+        w.upload_done(up(99_001, 2, ans(200, r#"{"state":"pending"}"#)));
+        assert!(JOBS.with(|j| j.is_empty()));
+        assert_eq!(upload_note(), None, "every game of the set is in: no 'sending later'");
+        end_set();
+        UPLOAD_NOTE.store(0, Ordering::Relaxed);
+    }
+
+    /// Dec 8: the client showed a set-over screen, then dialled the same set again. Once its set-over screen came, a
+    /// set is never dialled again (its connect and re-dial are refused) until the site lets the id go (it left
+    /// `matched`: the same id later is a new set).
+    #[test]
+    fn no_redial_after_the_set_over_screen() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _s = melee_engine::arena::SysScope::enter();
+        let c = Connect { set_id: 77, code: "ZEST#2".into(), stages: vec![31] };
+        IN_SET.store(77, Ordering::Relaxed);
+        CUR_CONNECT.with(|k| *k = Some(c.clone()));
+        assert_eq!(last_connect(), Some(c.clone()));
+        let _ = take_over(77);
+        assert_eq!(last_connect(), None, "no re-dial of a set whose set-over screen came");
+        assert!(!connect_allowed(77) && connect_allowed(78));
+        // the site let the id go: a new set with it may connect
+        set_released(77);
+        assert!(connect_allowed(77));
+        assert_eq!(last_connect(), Some(c));
+        IN_SET.store(0, Ordering::Relaxed);
+        CUR_CONNECT.with(|k| *k = None);
+    }
+
+    /// A job leaves the spool only on a definitive answer: a 2xx, or a 4xx refusal (logged with its body). A 5xx, a
+    /// timeout, a rate limit or a sign-in to refresh keep it for the next try.
+    #[test]
+    fn upload_outcomes() {
+        assert_eq!(upload_outcome(200, None), UpOutcome::Done);
+        assert_eq!(upload_outcome(201, None), UpOutcome::Done);
+        assert_eq!(upload_outcome(400, Some("bad_replay")), UpOutcome::Refused);
+        assert_eq!(upload_outcome(413, None), UpOutcome::Refused);
+        assert_eq!(upload_outcome(409, Some("not_in_set")), UpOutcome::Refused);
+        assert_eq!(upload_outcome(401, Some("bad_signature")), UpOutcome::Refused);
+        assert_eq!(upload_outcome(401, None), UpOutcome::Retry);
+        assert_eq!(upload_outcome(401, Some("unknown_key")), UpOutcome::NewKey);
+        assert_eq!(upload_outcome(403, Some("revoked_key")), UpOutcome::NewKey);
+        assert_eq!(upload_outcome(408, None), UpOutcome::Retry);
+        assert_eq!(upload_outcome(429, None), UpOutcome::Retry);
+        for s in [500, 502, 503, 504, 301, 100] {
+            assert_eq!(upload_outcome(s, None), UpOutcome::Retry, "{s}");
+        }
+        // a refusal's body as the log shows it: one line, capped
+        assert_eq!(body_for_log(b"{\"code\":\"bad_replay\",\n\"error\":\"x\"}"), "{\"code\":\"bad_replay\",\"error\":\"x\"}");
+        assert_eq!(body_for_log(&[b'a'; 1000]).chars().count(), 300);
+        assert_eq!(body_for_log(b""), "(empty)");
     }
 
     #[test]
@@ -2652,8 +2971,8 @@ mod tests {
     #[test]
     fn set_verdicts() {
         let j = Json::parse(r#"{"id":7,"a":{"account_id":11},"b":{"account_id":22},"state":"done","wins":[2,1],"winner":11,"reason":"played"}"#).unwrap();
-        assert_eq!(parse_verdict(7, &j, 11), Some(Verdict { set_id: 7, word: "Counted", wins: [2, 1], won: Some(true), forfeit: false, kind: melee_modes::tu::slippi_css::OverWord::Counted }));
-        assert_eq!(parse_verdict(7, &j, 22), Some(Verdict { set_id: 7, word: "Counted", wins: [1, 2], won: Some(false), forfeit: false, kind: melee_modes::tu::slippi_css::OverWord::Counted }));
+        assert_eq!(parse_verdict(7, &j, 11), Some(Verdict { set_id: 7, word: "Counted", wins: [2, 1], won: Some(true), forfeit: false, kind: melee_modes::tu::slippi_css::OverWord::Counted, over: true }));
+        assert_eq!(parse_verdict(7, &j, 22), Some(Verdict { set_id: 7, word: "Counted", wins: [1, 2], won: Some(false), forfeit: false, kind: melee_modes::tu::slippi_css::OverWord::Counted, over: true }));
         let f = Json::parse(r#"{"a":{"account_id":11},"b":{"account_id":22},"state":"done","wins":[0,1],"winner":22,"reason":"forfeit: left the set"}"#).unwrap();
         assert!(parse_verdict(7, &f, 11).unwrap().forfeit);
         let p = Json::parse(r#"{"a":{"account_id":11},"b":{"account_id":22},"state":"active","wins":[1,1],"winner":null}"#).unwrap();

@@ -258,7 +258,8 @@ pub struct Ladder {
     pub confirm: bool,
     /// A ladder set (not a bracket set): every game on a random legal stage, no stage select (owner Dec 6).
     pub random_stage: bool,
-    /// [`LP_REJOIN`]: why the set waits (`Opponent left`, `Connection lost`, ...). [`LP_OVER`]: the result line
+    /// [`LP_REJOIN`]: why the set waits (`Opponent left`, `Connection lost`, `Waiting for the site`, ...); with `secs`
+    /// under 0 nothing is dialled (no "Reconnecting to" line). [`LP_OVER`]: the result line
     /// (`Won 2-0`).
     pub line1: Text<32>,
     /// [`LP_OVER`]: the site's word (`Counted`, `Pending`, `Under review`).
@@ -274,6 +275,9 @@ pub struct Ladder {
     pub word: OverWord,
     /// [`LP_OVER`]: the set's problem, typed (what `line3` says).
     pub note: OverNote,
+    /// [`LP_REJOIN`]: the set waits for the site's word (a forfeit, a claim, a game that may have decided the set):
+    /// `line1` is `Waiting for the site`, typed (the set flow's connection panel reads this, never the text).
+    pub site_word: bool,
 }
 
 /// The site's word on a finished set (`ladder_client::verdict_word`'s states, typed).
@@ -1522,8 +1526,14 @@ fn panel_lines_set(o: &Online, user: &(String, String), lad: &Ladder) -> [String
             // between games, a player dropped: the reason, and the re-dial with the time left
             l[L_STATUS] = printable(&lad.line1, 30);
             l[L_SPIN].clear();
-            l[L_STATUS + 1] = format!("Reconnecting to {name} {}", mmss(lad.secs));
-            l[L_SPIN + 1] = SPIN_WAIT.into();
+            // (no time: nothing is dialled, the set waits for the site's word alone)
+            if lad.secs >= 0 {
+                l[L_STATUS + 1] = format!("Reconnecting to {name} {}", mmss(lad.secs));
+                l[L_SPIN + 1] = SPIN_WAIT.into();
+            } else {
+                l[L_STATUS + 1].clear();
+                l[L_SPIN + 1].clear();
+            }
             l[L_STATUS + 2].clear();
             l[L_SPIN + 2].clear();
             l[L_PLAYING].clear();

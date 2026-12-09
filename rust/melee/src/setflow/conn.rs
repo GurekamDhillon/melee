@@ -71,6 +71,18 @@ pub fn title(v: &ConnView) -> S {
     }
 }
 
+/// The status row's word before the dots: the site's word awaited (`v.site_wait`), else RECONNECTING when the title
+/// does not already say it (the opponent dropped); None: the dots alone.
+pub fn status_word(v: &ConnView) -> Option<S> {
+    if v.site_wait {
+        Some(S::WaitingForSite)
+    } else if !v.me_dropped {
+        Some(S::Reconnecting)
+    } else {
+        None
+    }
+}
+
 /// The seconds left: the site's (`rejoin_secs`, in `v.secs`) when it gives them, else the game's own re-dial
 /// (`Ladder.secs` while `LP_REJOIN`); None: neither.
 pub fn clock(v: &ConnView, lad: &Ladder) -> Option<i16> {
@@ -178,10 +190,11 @@ pub fn draw(b: &mut Batch, p: &mut Pen, a: &mut Atlas, d: &ConnData) {
     let (bg, fg) = if v.me_dropped { (ME, 0xFFFF_FFFF) } else { (THEM, look::BG) };
     let pw = word_plate(b, p, a, lx + SHEAR * 16.7, y + TTL_Y, 26.7, 13.3, bg, fg, &name);
     text(b, p, a, lx + SHEAR * 16.7 + pw + 12.0, y + TTL_Y + 0.7, TEXT_BROADCAST, 30.7, TEXT, ALIGN_LEFT, 0.0, &s(title(v)).to_uppercase());
-    // the status: RECONNECTING and the dots (the dots alone when the title already says it), the clock
+    // the status: RECONNECTING and the dots (the dots alone when the title already says it), the clock; a set that
+    // waits for the site's word (rust-port 407d01698) says that instead
     let mut dx = lx;
-    if !v.me_dropped {
-        let word = s(S::Reconnecting).to_uppercase();
+    if let Some(k) = status_word(v) {
+        let word = s(k).to_uppercase();
         text(b, p, a, lx, y + ST_Y, TEXT_TAG, STATUS_SIZE, TEXT, ALIGN_LEFT, 0.0, &word);
         dx += measure(a, TEXT_TAG, STATUS_SIZE, &word) + 8.0;
     }
@@ -333,6 +346,25 @@ mod tests {
         assert_eq!(cells_on(0, 30), 0);
         assert_eq!(cells_on(30, 30), 30);
         assert_eq!(cells_on(5, 0), 30, "no length known: full");
+    }
+
+    /// rust-port 407d01698: a set waiting for the site's word says so on the status row (never RECONNECTING), and with
+    /// nothing dialled (`lad.secs` under 0) shows no clock, never 0:00.
+    #[test]
+    fn site_wait_status() {
+        use melee_modes::tu::setflow_strings::S;
+        let mut v = melee_modes::tu::setflow_view::ConnView { secs: -1, total: -1, forfeit_line: true, ..Default::default() };
+        assert_eq!(status_word(&v), Some(S::Reconnecting));
+        v.me_dropped = true;
+        assert_eq!(status_word(&v), None, "the title already says it");
+        v.site_wait = true;
+        assert_eq!(status_word(&v), Some(S::WaitingForSite));
+        v.me_dropped = false;
+        assert_eq!(status_word(&v), Some(S::WaitingForSite));
+        let l = Ladder { phase: LP_REJOIN, secs: -1, site_word: true, ..lad(Flow::Ladder) };
+        let w = conn(Flow::Ladder, &Online::default(), &l, &project(&Proc::default(), &Optimism::default())).unwrap();
+        assert!(w.site_wait);
+        assert_eq!(clock(&w, &l), None, "nothing dialled: no clock");
     }
 
     /// Task 13's review (spec call 4): a guided drop with no site clock (`rejoin_secs` absent: -1) shows the game's own

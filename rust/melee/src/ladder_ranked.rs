@@ -74,6 +74,14 @@ pub const REJOIN_SECS: i64 = 120;
 pub const OVER_FRAMES: u32 = 240;
 pub const OVER_MAX_FRAMES: u32 = 900;
 pub const OVER_ASK_FRAMES: u32 = 120;
+/// What the set's select says while the site's word on the set's end is awaited (a forfeit, a claim, a last game).
+pub const WAITING_FOR_SITE: &str = "Waiting for the site";
+/// The forfeit claim goes again this often while the site holds the set after the wait ran out (seconds).
+pub const CLAIM_SECS: i64 = 15;
+/// A forfeit the site has not answered goes again this often (10 s); with no word after [`LEAVE_MAX_FRAMES`] (60 s)
+/// the select leaves for the online menu without a set-over screen.
+pub const LEAVE_RESEND_FRAMES: u32 = 600;
+pub const LEAVE_MAX_FRAMES: u32 = 3600;
 
 /// The gate on the online menu: the view's gate answer count when it began, its frames, the account check's frames,
 /// and the "Signed in as" frames.
@@ -92,6 +100,16 @@ struct RejoinSt {
     why: lc::Fault,
     dialled: bool,
     retry: u32,
+    /// The wait ran out with the site still holding the set: the forfeit claim's last send (unix seconds). The set
+    /// waits for the site's word (and still dials: the opponent may yet come back).
+    claim_at: Option<i64>,
+}
+
+/// "Forfeit set?" answered A: the forfeit sent, the site's word awaited (frames so far).
+#[derive(Clone, Copy)]
+struct LeavingSt {
+    set: i64,
+    frames: u32,
 }
 
 /// The set-over screen: the set, its frames, the frames since the site's word, the note (G04, G05, U01, U02).
@@ -109,6 +127,7 @@ struct OverSt {
 struct St {
     gate: Option<GateSt>,
     rejoin: Option<RejoinSt>,
+    leaving: Option<LeavingSt>,
     over: Option<OverSt>,
     /// The last fault shown (the select's error panel shows each once).
     fault_seen: u32,
@@ -170,6 +189,8 @@ struct ProcSt {
     /// how long so far.
     site_wait: bool,
     site_wait_frames: u32,
+    /// The game the READY cue was lit for ([`key_ready`]).
+    cue_key: Option<CueKey>,
 }
 
 /// A lock-in on the bracket procedure's `ready`: the set, the revision and game number it was made on, and
@@ -426,13 +447,17 @@ impl RetailPlay {
                 lc::send(Cmd::Forfeit(set));
                 st.rejoin = None;
                 st.redial = None;
+                // the set-over screen comes on the site's word only (Dec 8: a local end the site never had)
+                st.leaving = Some(LeavingSt { set, frames: 0 });
                 ST.with(|s| *s.borrow_mut() = st);
-                self.ladder_over(set, Some(lc::G05), false);
                 return None;
             }
             sc::LREQ_DONE => {
                 if let Some(o) = st.over.take() {
                     log(&format!("set {}: the set-over screen left", o.set));
+                }
+                if let Some(l) = st.leaving.take() {
+                    log(&format!("set {}: the wait for the site's word on the forfeit left", l.set));
                 }
                 ST.with(|s| *s.borrow_mut() = st);
                 self.ladder_over_leave();
@@ -475,6 +500,43 @@ impl RetailPlay {
             log(if busy { "another online game is on: a pairing waits for it" } else { "free for a pairing" });
         }
 
+        // "Forfeit set?" answered A: the site's word on the forfeit first (the set-over screen never shows a forfeit the
+        // site does not have); the forfeit goes again while unanswered
+        if let Some(lv) = st.leaving.as_mut() {
+            lv.frames += 1;
+            let set = lv.set;
+            let said = lc::over_latched().is_some_and(|l| l.0 == set) || v.verdict.is_some_and(|x| x.set_id == set && x.over);
+            if said {
+                log(&format!("set {set}: {} the site took the forfeit: the set-over screen", lc::G05.code));
+                st.leaving = None;
+                ST.with(|s| *s.borrow_mut() = st);
+                self.ladder_over(set, Some(lc::G05), false);
+                return None;
+            }
+            if lv.frames >= LEAVE_MAX_FRAMES {
+                log(&format!("set {set}: no word from the site on the forfeit: the online menu (no set-over screen)"));
+                st.leaving = None;
+                ST.with(|s| *s.borrow_mut() = st);
+                self.ladder_over_leave();
+                return None;
+            }
+            if lv.frames % LEAVE_RESEND_FRAMES == 0 {
+                log(&format!("set {set}: no word from the site on the forfeit yet: sent again"));
+                lc::send(Cmd::Forfeit(set));
+            }
+            sc::LADDER.with(|l| {
+                l.on = true;
+                l.phase = sc::LP_REJOIN;
+                l.mid_set = false;
+                l.confirm = false;
+                l.line1 = WAITING_FOR_SITE.into();
+                l.site_word = true;
+                l.secs = -1;
+            });
+            ST.with(|s| *s.borrow_mut() = st);
+            return None;
+        }
+
         // the SITE says the set is over (its upload answer or its queue) while the select waits for a next game: the
         // select's link is closed and the set-over screen comes (the client never leaves on its own count). The site's
         // end is latched (`lc::over_latched`): the overlay's ui_tick, before the step, ends the set here as soon as
@@ -503,16 +565,8 @@ impl RetailPlay {
                 lc::send(Cmd::Verdict(o.set));
             }
             let lines = over_lines(o.tally, verdict, o.note.or_else(lc::upload_note));
+            // (never back to the set's select after it: the screen comes on the site's word only, Dec 8)
             let leave = o.word_at.is_some_and(|w| o.frames >= w + OVER_FRAMES) || o.frames >= OVER_MAX_FRAMES;
-            if leave && on_css && !final_word && o.note.is_none() && lc::last_connect().is_some_and(|c| c.set_id == o.set) {
-                // the site still holds the set after a played-out game: back to the set's select, dialling again
-                let set = o.set;
-                log(&format!("set {set}: G07 the site's word is still pending: back to the set's select"));
-                st.over = None;
-                st.rejoin = Some(RejoinSt { set, until: now + REJOIN_SECS, why: lc::G07, dialled: false, retry: 0 });
-                ST.with(|s| *s.borrow_mut() = st);
-                return None;
-            }
             let opp = o.opp;
             let over_event = st.over_event.clone();
             sc::LADDER.with(|l| {
@@ -520,6 +574,7 @@ impl RetailPlay {
                 l.phase = sc::LP_OVER;
                 l.mid_set = false;
                 l.confirm = false;
+                l.site_word = false;
                 l.event = over_event.as_str().into();
                 l.line1 = lines[0].as_str().into();
                 l.line2 = lines[1].as_str().into();
@@ -553,7 +608,7 @@ impl RetailPlay {
         // dead kept link, or a drop on the strike screen, counts)
         let on_set_select = (on_css || sss_up()) && mode == so::MODE_DIRECT && lc::set_id() != 0;
         let likely_over = lc::projected_over() || lc::set_decided();
-        match select_drop(lc::set_id() != 0, on_set_select, conn, st.set_linked == lc::set_id() && st.set_linked != 0, st.rejoin.is_some() || st.over.is_some() || st.redial.is_some(), lc::last_connect().is_some(), likely_over) {
+        match select_drop(lc::set_id() != 0, on_set_select, conn, st.set_linked == lc::set_id() && st.set_linked != 0, st.rejoin.is_some() || st.over.is_some() || st.redial.is_some() || st.leaving.is_some(), lc::last_connect().is_some(), likely_over) {
             SelectDrop::Linked => st.set_linked = lc::set_id(),
             SelectDrop::Unlinked => st.set_linked = 0,
             SelectDrop::SetOver => {
@@ -562,12 +617,18 @@ impl RetailPlay {
                 // screen waits for the site's word (still pending: back to the set's select, G07)
                 st.set_linked = 0;
                 let set = lc::set_id();
-                log(&format!("set {set}: the link closed after a game that may have decided the set: the set-over screen"));
                 sc::with(|o| o.cancel = true);
-                st.rejoin = None;
-                ST.with(|s| *s.borrow_mut() = st);
-                self.ladder_over(set, None, false);
-                return None;
+                if lc::set_decided() {
+                    log(&format!("set {set}: the link closed after the game that decided the set: the set-over screen"));
+                    st.rejoin = None;
+                    ST.with(|s| *s.borrow_mut() = st);
+                    self.ladder_over(set, None, false);
+                    return None;
+                }
+                // the set-over screen waits for the site's word (G07: waiting for it, dialling again meanwhile)
+                log(&format!("set {set}: {} the link closed after a game that may have decided the set: waiting for the site's word", lc::G07.code));
+                lc::send(Cmd::Verdict(set));
+                st.rejoin = Some(RejoinSt { set, until: now + REJOIN_SECS, why: lc::G07, dialled: false, retry: 0, claim_at: None });
             }
             SelectDrop::Rejoin => {
                 st.set_linked = 0;
@@ -575,7 +636,7 @@ impl RetailPlay {
                 log(&format!("set {set}: {} the link dropped on the set's select: the set waits up to {REJOIN_SECS} s, dialling again", lc::G01.code));
                 // the lock-in went with the link: the next game's select starts over
                 sc::with(|o| o.lock = None);
-                st.rejoin = Some(RejoinSt { set, until: now + REJOIN_SECS, why: lc::G01, dialled: false, retry: 0 });
+                st.rejoin = Some(RejoinSt { set, until: now + REJOIN_SECS, why: lc::G01, dialled: false, retry: 0, claim_at: None });
             }
             SelectDrop::Keep => {}
         }
@@ -599,11 +660,24 @@ impl RetailPlay {
                 }
                 r.dialled = true;
             }
+            let timeout = now >= until || gone;
+            // the site's word that the set is over (its queue or answers; latched) ends the wait with the set-over screen
+            let said = lc::set_decided() || lc::over_latched().is_some_and(|l| l.0 == r.set);
             if on_css && mode == so::MODE_DIRECT && conn == sc::CONN_SUCCESS {
                 log(&format!("set {}: back together: the next game", lc::set_id()));
                 lc::send(Cmd::Back(r.set));
                 st.rejoin = None;
-            } else if r.why == lc::G07 && (now >= until || gone) {
+            } else if timeout && said {
+                // the site ended the set: the set-over screen (forfeited, G04, after a drop)
+                let set = r.set;
+                let note = (r.why != lc::G07).then_some(lc::G04);
+                log(&format!("set {set}: {} the site says the set is over: the set-over screen", note.map_or(lc::G07.code, |n| n.code)));
+                sc::with(|o| o.cancel = true);
+                st.rejoin = None;
+                ST.with(|s| *s.borrow_mut() = st);
+                self.ladder_over(set, note, false);
+                return None;
+            } else if r.why == lc::G07 && timeout {
                 // no one dropped: the set is not forfeited here; the site's word comes with the menu's strip
                 let set = r.set;
                 log(&format!("set {set}: G07 not back together in time: the online menu"));
@@ -612,35 +686,45 @@ impl RetailPlay {
                 ST.with(|s| *s.borrow_mut() = st);
                 self.ladder_over_leave();
                 return None;
-            } else if now >= until || gone {
-                // the time is up, or the site no longer holds the set: the set is forfeited (G04)
+
+            } else if timeout && lc::set_id() != r.set {
+                // the set went here with no word from the site (a sign-out): no set-over screen
                 let set = r.set;
-                log(&format!("set {set}: G04 nobody came back in time: the set is forfeited"));
+                log(&format!("set {set}: the wait ended with the set gone here: the online menu"));
                 sc::with(|o| o.cancel = true);
                 st.rejoin = None;
                 ST.with(|s| *s.borrow_mut() = st);
-                self.ladder_over(set, Some(lc::G04), false);
+                self.ladder_over_leave();
                 return None;
-            } else if on_css && mode == so::MODE_DIRECT && conn == sc::CONN_IDLE && r.dialled {
-                // the error cleared with Z (or the select idle by itself): dial again at once (review: the wait sat
-                // idle and ran out into G04)
-                sc::with(|o| {
-                    if !o.search_again {
-                        o.search_again = true;
-                        o.start_locks = false;
-                    }
-                });
-            } else if on_css && mode == so::MODE_DIRECT && conn == sc::CONN_ERROR {
-                // a failed dial: again in 5 s
-                r.retry += 1;
-                if r.retry >= 300 {
-                    r.retry = 0;
+            } else {
+                // the time is up and the site still holds the set (Dec 8: shown forfeited here, never on the site): the
+                // forfeit claim, again every CLAIM_SECS, and the set waits for the site's word, still dialling
+                if timeout && r.claim_at.is_none_or(|t| now >= t + CLAIM_SECS) {
+                    log(&format!("set {}: {} nobody came back in time: the forfeit claim; waiting for the site's word", r.set, lc::G04.code));
+                    lc::send(Cmd::Claim(r.set));
+                    r.claim_at = Some(now);
+                }
+                if on_css && mode == so::MODE_DIRECT && conn == sc::CONN_IDLE && r.dialled {
+                    // the error cleared with Z (or the select idle by itself): dial again at once (review: the wait sat
+                    // idle and ran out into G04)
                     sc::with(|o| {
-                        o.conn = sc::CONN_IDLE;
-                        o.error.clear();
-                        o.search_again = true;
-                        o.start_locks = false;
+                        if !o.search_again {
+                            o.search_again = true;
+                            o.start_locks = false;
+                        }
                     });
+                } else if on_css && mode == so::MODE_DIRECT && conn == sc::CONN_ERROR {
+                    // a failed dial: again in 5 s
+                    r.retry += 1;
+                    if r.retry >= 300 {
+                        r.retry = 0;
+                        sc::with(|o| {
+                            o.conn = sc::CONN_IDLE;
+                            o.error.clear();
+                            o.search_again = true;
+                            o.start_locks = false;
+                        });
+                    }
                 }
             }
         }
@@ -741,7 +825,7 @@ impl RetailPlay {
                 // TEST ONLY (screenshots): the between-games wait as after a drop (`MELEE_LADDER_TEST_REJOIN=1`)
                 #[cfg(not(feature = "real-net"))]
                 if std::env::var_os("MELEE_LADDER_TEST_REJOIN").is_some() {
-                    st.rejoin = Some(RejoinSt { set: lc::set_id(), until: now + REJOIN_SECS, why: lc::G01, dialled: true, retry: 0 });
+                    st.rejoin = Some(RejoinSt { set: lc::set_id(), until: now + REJOIN_SECS, why: lc::G01, dialled: true, retry: 0, claim_at: None });
                 }
                 // TEST ONLY (screenshots): the set-over screen as after a played-out last game (`MELEE_LADDER_TEST_OVER=1`)
                 #[cfg(not(feature = "real-net"))]
@@ -813,6 +897,8 @@ impl RetailPlay {
         // only the set-over screen (above) carries the site's count
         lad.verdict = false;
         lad.won = None;
+        // only a wait for the site's word (below) says so
+        lad.site_word = false;
         if !in_set {
             lad.confirm = false;
         }
@@ -845,7 +931,9 @@ impl RetailPlay {
             if let Some(r) = &st.rejoin {
                 lad.phase = sc::LP_REJOIN;
                 lad.secs = (r.until - now).clamp(0, 99 * 60) as i32;
-                lad.line1 = r.why.reason.into();
+                // a claim, or a last game, waits for the site's word (Dec 8: say so, never a local end)
+                lad.site_word = r.claim_at.is_some() || r.why == lc::G07;
+                lad.line1 = if lad.site_word { WAITING_FOR_SITE.into() } else { r.why.reason.into() };
             }
         }
         // a ladder set's games are on a random legal stage; a bracket set keeps its stage select
@@ -872,12 +960,24 @@ impl RetailPlay {
             if let Some(why) = lc::drop_fault(drop) {
                 log(&format!("set {set}: {} {}: the set waits up to {REJOIN_SECS} s for the next game", why.code, why.reason));
                 let now = crate::ladder_auth::now_unix();
-                ST.with(|s| s.borrow_mut().rejoin = Some(RejoinSt { set, until: now + REJOIN_SECS, why, dialled: false, retry: 0 }));
+                ST.with(|s| s.borrow_mut().rejoin = Some(RejoinSt { set, until: now + REJOIN_SECS, why, dialled: false, retry: 0, claim_at: None }));
                 sc::begin(so::MODE_RANKED, "");
                 let Some(e) = self.e.as_mut() else { return false };
                 e.goto_mode(melee_types::GM_HANYU_CSS as u8);
                 return true;
             }
+        }
+        // a played-out game with the site's word still to come: the set's select waits for it (G07), dialling the same
+        // code meanwhile; the set-over screen comes on the word only (Dec 8)
+        if set != 0 && set == lc::set_id() && !lc::set_decided() && lc::over_latched().is_none_or(|l| l.0 != set) && lc::last_connect().is_some() {
+            log(&format!("set {set}: {} the set's link is gone after a game: waiting for the site's word", lc::G07.code));
+            lc::send(Cmd::Verdict(set));
+            let now = crate::ladder_auth::now_unix();
+            ST.with(|s| s.borrow_mut().rejoin = Some(RejoinSt { set, until: now + REJOIN_SECS, why: lc::G07, dialled: false, retry: 0, claim_at: None }));
+            sc::begin(so::MODE_RANKED, "");
+            let Some(e) = self.e.as_mut() else { return false };
+            e.goto_mode(melee_types::GM_HANYU_CSS as u8);
+            return true;
         }
         self.ladder_over(set, None, true)
     }
@@ -977,8 +1077,8 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
         sc::with(|o| o.hold_lock = site_wait);
         if !has {
             // the lock-in record outlives a brief `!has` (a queue blip): only another set's state drops it
-            let (locked, site_wait, site_wait_frames) = (ps.locked, ps.site_wait, ps.site_wait_frames);
-            *ps = ProcSt { locked, site_wait, site_wait_frames, ..ProcSt::default() };
+            let (locked, site_wait, site_wait_frames, cue_key) = (ps.locked, ps.site_wait, ps.site_wait_frames, ps.cue_key);
+            *ps = ProcSt { locked, site_wait, site_wait_frames, cue_key, ..ProcSt::default() };
         }
         return;
     }
@@ -1114,7 +1214,7 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
     if st.phase == lp::Phase::Ready && front != sp::PF_PENDING && sc::with(|o| o.lock.is_some()) {
         note_locked(ps, st.set_id, st.rev, st.game_no);
     }
-    publish_cue(&cell, sp::sss_active());
+    publish_cue_keyed(&cell, sp::sss_active(), &mut ps.cue_key, st.set_id, st.game_no);
     sp::PROC.with(|p| *p = sp::Proc { req: sp::ProcReq::None, ..cell });
     ps.prev = Some(st);
 }
@@ -1311,7 +1411,9 @@ pub fn proc_cue(p: &melee_modes::tu::slippi_proc::Proc, sss: bool) -> (u32, u64)
     }
     if p.front != sp::PF_OFF {
         c |= match p.phase {
-            sp::PH_READY => ps::CUE_READY,
+            // not while the front is pending (Dec 8: lit before the peer was linked, and on the game just played)
+            sp::PH_READY if p.front != sp::PF_PENDING => ps::CUE_READY,
+            sp::PH_READY => 0,
             sp::PH_DONE => ps::CUE_DONE,
             sp::PH_REJOIN => ps::CUE_REJOIN,
             _ => 0,
@@ -1326,6 +1428,47 @@ pub fn proc_cue(p: &melee_modes::tu::slippi_proc::Proc, sss: bool) -> (u32, u64)
         0
     };
     (c, open)
+}
+
+/// The game a READY cue was lit for: the set, the game number, and `lc::games_ended()` then.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CueKey {
+    pub set: i64,
+    pub game: u8,
+    pub ended: u32,
+}
+
+/// The READY cue keyed to the game (pure, tested): `c` with READY cleared when a game was played out (a winner) since
+/// READY was lit for this set's `game` (Dec 8: game 2's pad script saw game 1's READY at once); else, with READY in
+/// `c`, the key moves to this game.
+pub fn key_ready(c: u32, key: &mut Option<CueKey>, set: i64, game: u8, ended: u32, last_won: bool) -> u32 {
+    use melee_platform::script::CUE_READY;
+    if c & CUE_READY == 0 {
+        return c;
+    }
+    match key {
+        Some(k) if k.set == set && k.game == game && ended > k.ended && last_won => c & !CUE_READY,
+        Some(k) if k.set == set && k.game == game && ended == k.ended => c,
+        _ => {
+            *key = Some(CueKey { set, game, ended });
+            c
+        }
+    }
+}
+
+/// [`publish_cue`] with the READY cue keyed to the site's game ([`key_ready`]).
+fn publish_cue_keyed(p: &melee_modes::tu::slippi_proc::Proc, sss: bool, key: &mut Option<CueKey>, set: i64, game: u8) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let (c, open) = proc_cue(p, sss);
+    let k = key_ready(c, key, set, game, lc::games_ended(), lc::last_game_won());
+    if k != c {
+        let prev = melee_platform::script::PROC_CUE.load(Relaxed);
+        if prev & melee_platform::script::CUE_READY != 0 {
+            log(&format!("procedure: set {set}: game {game}'s READY was played out: the cue waits for the site's next game"));
+        }
+    }
+    melee_platform::script::PROC_CUE.store(k, Relaxed);
+    melee_platform::script::OPEN_STAGES.store(open, Relaxed);
 }
 
 fn publish_cue(p: &melee_modes::tu::slippi_proc::Proc, sss: bool) {
@@ -1523,6 +1666,34 @@ mod tests {
         assert_eq!(proc_cue(&sp::Proc { front: sp::PF_FALLBACK, ..p }, false).0, ps::CUE_FALLBACK);
         assert_eq!(proc_cue(&sp::Proc { front: sp::PF_FALLBACK, phase: sp::PH_READY, b8: Some(31), ..p }, false).0, ps::CUE_READY | ps::CUE_B8);
         assert_eq!(proc_cue(&sp::Proc::default(), false), (0, 0));
+        // Dec 8: the READY cue was lit while the front was still pending (before the peer was linked)
+        assert_eq!(proc_cue(&sp::Proc { front: sp::PF_PENDING, phase: sp::PH_READY, ..p }, false).0, 0, "no READY while pending");
+    }
+
+    /// Dec 8 (fallback, stock peer): game 2's pad script saw game 1's READY at once ("untilp 0x4 done after 0
+    /// frames"). The READY cue is keyed to the game: once a game was played out on a game number's READY, that number's
+    /// READY is not lit again (whatever the site still says) until the site's next game; a game with no winner (Slippi
+    /// replays it) or another set lights it again.
+    #[test]
+    fn ready_cue_keyed_per_game() {
+        use melee_platform::script as ps;
+        let mut k = None;
+        let other = ps::CUE_FALLBACK;
+        // game 1's READY: lit, and keyed
+        assert_eq!(key_ready(ps::CUE_READY | other, &mut k, 5, 1, 0, false), ps::CUE_READY | other);
+        assert_eq!(key_ready(ps::CUE_READY, &mut k, 5, 1, 0, false), ps::CUE_READY, "still game 1, nothing played yet");
+        // game 1 played out (a winner); the site still says game 1 READY: not lit for game 2's script
+        assert_eq!(key_ready(ps::CUE_READY | other, &mut k, 5, 1, 1, true), other);
+        assert_eq!(key_ready(ps::CUE_READY, &mut k, 5, 1, 1, true), 0);
+        // the site's game 2: lit again
+        assert_eq!(key_ready(ps::CUE_READY, &mut k, 5, 2, 1, true), ps::CUE_READY);
+        // game 2 lost to a desync (no winner): its number is played again, READY again
+        assert_eq!(key_ready(ps::CUE_READY, &mut k, 5, 2, 2, false), ps::CUE_READY);
+        // another set's game 1
+        let mut k2 = Some(CueKey { set: 5, game: 1, ended: 0 });
+        assert_eq!(key_ready(ps::CUE_READY, &mut k2, 6, 1, 3, true), ps::CUE_READY);
+        // no READY: nothing changes
+        assert_eq!(key_ready(other, &mut k2, 6, 1, 4, true), other);
     }
 
     /// The select of a game just played never locks in on that game's `ready` again, whatever its revision; the next
@@ -1714,13 +1885,13 @@ mod tests {
 
     #[test]
     fn set_over_lines() {
-        let v = lc::Verdict { set_id: 3, word: "Counted", wins: [2, 1], won: Some(true), forfeit: false, kind: melee_modes::tu::slippi_css::OverWord::Counted };
+        let v = lc::Verdict { set_id: 3, word: "Counted", wins: [2, 1], won: Some(true), forfeit: false, kind: melee_modes::tu::slippi_css::OverWord::Counted, over: true };
         assert_eq!(over_lines([1, 1], Some(v), None), ["Won 2-1".to_string(), "Counted".into(), String::new()]);
         assert_eq!(over_lines([0, 1], None, Some(lc::G04)), ["Lost 0-1".to_string(), "Pending".into(), "Set forfeited".into()]);
-        let f = lc::Verdict { set_id: 3, word: "Counted", wins: [0, 0], won: Some(false), forfeit: true, kind: melee_modes::tu::slippi_css::OverWord::Counted };
+        let f = lc::Verdict { set_id: 3, word: "Counted", wins: [0, 0], won: Some(false), forfeit: true, kind: melee_modes::tu::slippi_css::OverWord::Counted, over: true };
         assert_eq!(over_lines([0, 0], Some(f), Some(lc::G05))[0], "Lost 0-0");
         // Dec 8 audit: a bracket set's pending answer carried 0-0 after a 2-0; both sides said "Lost 0-0"
-        let p = lc::Verdict { set_id: 4, word: "Pending", wins: [0, 0], won: None, forfeit: false, kind: melee_modes::tu::slippi_css::OverWord::Pending };
+        let p = lc::Verdict { set_id: 4, word: "Pending", wins: [0, 0], won: None, forfeit: false, kind: melee_modes::tu::slippi_css::OverWord::Pending, over: false };
         assert_eq!(over_lines([2, 0], Some(p), None)[..2], ["Won 2-0".to_string(), "Pending".into()]);
         assert_eq!(over_lines([0, 2], Some(p), None)[0], "Lost 0-2");
         assert_eq!(best_known(&[None, Some([0, 0]), Some([2, 0])]), [2, 0], "the procedure's score");

@@ -311,6 +311,9 @@ pub struct ConnView {
     pub forfeit_line: bool,
     /// Frames Z is held.
     pub hold: u16,
+    /// The set waits for the site's word (`Ladder.site_word`: a forfeit, a claim, a game that may have decided it): the
+    /// status says so instead of RECONNECTING; with the ladder's `secs` under 0 nothing is dialled (no clock).
+    pub site_wait: bool,
 }
 
 /// The connection panel while a set waits for a dropped player: the procedure's wait (`PH_REJOIN`), else the
@@ -326,11 +329,13 @@ pub fn conn(flow: Flow, on: &Online, lad: &Ladder, sh: &Shown) -> Option<ConnVie
         // own re-dial (`conn::clock`), never 0:00 (Task 13's review, spec call 4)
         (p.rejoin_me, p.rejoin_secs.max(-1))
     } else if lad.phase == LP_REJOIN {
-        (false, lad.secs.clamp(0, i16::MAX as i32) as i16)
+        // under 0: nothing is dialled (the site's word alone), so no clock, never 0:00
+        (false, if lad.secs < 0 { -1 } else { lad.secs.min(i16::MAX as i32) as i16 })
     } else {
         return None;
     };
-    Some(ConnView { me_dropped, secs, total: secs, forfeit_line: true, hold: on.z_hold })
+    let site_wait = lad.phase == LP_REJOIN && lad.site_word;
+    Some(ConnView { me_dropped, secs, total: secs, forfeit_line: true, hold: on.z_hold, site_wait })
 }
 
 /// The set flow's one Z prompt (Task 14, audit #8): what the layer says Z does on the select.
@@ -623,13 +628,29 @@ mod tests {
         let on = Online { z_hold: 30, ..online() };
         let rj = Proc { front: PF_GUIDED, phase: PH_REJOIN, rejoin_me: false, rejoin_secs: 12, ..Default::default() };
         assert_eq!(conn(Flow::Guided, &on, &lad, &shown(rj)),
-            Some(ConnView { me_dropped: false, secs: 12, total: 12, forfeit_line: true, hold: 30 }));
+            Some(ConnView { me_dropped: false, secs: 12, total: 12, forfeit_line: true, hold: 30, site_wait: false }));
         assert!(conn(Flow::Guided, &on, &lad, &shown(Proc { rejoin_me: true, ..rj })).unwrap().me_dropped);
         let lrj = Ladder { phase: LP_REJOIN, secs: 45, ..lad };
         let c = conn(Flow::Ladder, &on, &lrj, &shown(Proc::default())).unwrap();
         assert_eq!((c.secs, c.forfeit_line, c.me_dropped), (45, true, false));
         assert_eq!(conn(Flow::Guided, &on, &lad, &shown(Proc { front: PF_GUIDED, ..Default::default() })), None, "no drop");
         assert_eq!(conn(Flow::Off, &on, &lrj, &shown(rj)), None);
+        assert!(!c.site_wait);
+    }
+    /// rust-port 407d01698: a forfeit, a claim or a last game waits for the site's word (`Ladder.site_word`); with
+    /// `secs` under 0 nothing is dialled, so the panel has no clock (never 0:00) and says it waits for the site.
+    #[test] fn conn_waits_for_the_site() {
+        let on = online();
+        let lad = Ladder { on: true, mid_set: false, phase: LP_REJOIN, secs: -1, site_word: true, ..Default::default() };
+        let c = conn(Flow::Ladder, &on, &lad, &shown(Proc::default())).unwrap();
+        assert_eq!((c.secs, c.total, c.site_wait), (-1, -1, true));
+        // a G07 wait still dialling: the clock stays, and the status still says it waits for the site
+        let dial = Ladder { secs: 30, ..lad };
+        let c = conn(Flow::Ladder, &on, &dial, &shown(Proc::default())).unwrap();
+        assert_eq!((c.secs, c.site_wait), (30, true));
+        // a plain drop: no site wait
+        let drop = Ladder { site_word: false, secs: 30, ..lad };
+        assert!(!conn(Flow::Ladder, &on, &drop, &shown(Proc::default())).unwrap().site_wait);
     }
     /// Task 13's review (spec call 4): a guided drop the site gives no rejoin clock for reports "no site timer" (-1),
     /// never 0, so the panel shows the game's own re-dial (`conn::clock`) and not 0:00.

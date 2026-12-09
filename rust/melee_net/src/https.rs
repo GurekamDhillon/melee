@@ -13,6 +13,12 @@ impl<T: Read + Write + Send> Stream for T {}
 /// certificate name). Only a public address is used: a name that resolves to a loopback, private or link-local address
 /// is refused, so a link cannot aim the game at the player's own network.
 pub fn connect(host: &str, port: u16, timeout: Duration) -> Result<Box<dyn Stream>, String> {
+    connect_with(host, port, timeout, timeout, timeout)
+}
+
+/// [`connect`] with its own connect, write and read timeouts (the ladder's replay upload: a short connect, a write
+/// that may stall for a while on a slow route, an answer that comes after the whole body went out).
+pub fn connect_with(host: &str, port: u16, connect: Duration, write: Duration, read: Duration) -> Result<Box<dyn Stream>, String> {
     // without TLS nothing is resolved or contacted
     if !cfg!(feature = "real-net") {
         return Err("https:// needs a build with the `real-net` feature".into());
@@ -20,9 +26,9 @@ pub fn connect(host: &str, port: u16, timeout: Duration) -> Result<Box<dyn Strea
     let addrs: Vec<_> = (host, port).to_socket_addrs().map_err(|e| format!("{host}: {e}"))?.collect();
     let addr = addrs.into_iter().find(|a| is_public(a.ip()));
     let addr = addr.ok_or_else(|| format!("{host}: no public address"))?;
-    let s = TcpStream::connect_timeout(&addr, timeout).map_err(|e| format!("{host}: {e}"))?;
-    s.set_read_timeout(Some(timeout)).map_err(|e| e.to_string())?;
-    s.set_write_timeout(Some(timeout)).map_err(|e| e.to_string())?;
+    let s = TcpStream::connect_timeout(&addr, connect).map_err(|e| format!("{host}: {e}"))?;
+    s.set_read_timeout(Some(read)).map_err(|e| e.to_string())?;
+    s.set_write_timeout(Some(write)).map_err(|e| e.to_string())?;
     tls(host, s)
 }
 

@@ -5519,6 +5519,8 @@ pub unsafe fn mnCharSel_802640A0() -> i32 {
     }
 
     mnCharSel_8025EE8C((*mnCharSel_804D6CB0).match_type);
+    // the in-scene set-flow screens (select_scene.rs): the scene's one render object for them, when the layer asks
+    super::select_scene::css_enter(mnCharSel_804D6CB8, mnCharSel_804D6CC0);
     ext::lbAudioAx_80023F28(ext::gmMainLib_8015ECB0())
 }
 
@@ -5732,6 +5734,7 @@ pub unsafe extern "C" fn mnCharSel_Scene_OnFrame() {
 /// sound banks.
 pub unsafe extern "C" fn mnCharSel_Scene_OnExit(unused: *mut c_void) {
     melee_core::ct!("mnCharSel_Scene_OnExit");
+    super::select_scene::exit();
     let num_slots: i32;
     let mut tmp: u64;
     let mut i: i32;

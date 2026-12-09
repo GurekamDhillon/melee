@@ -192,6 +192,7 @@ pub mod setflow;
 pub mod setflow_opt;
 pub mod setflow_confirm;
 pub mod setflow_view;
+pub mod select_scene;
 pub mod mnname;
 pub mod mnsound;
 pub mod mnstagesw;

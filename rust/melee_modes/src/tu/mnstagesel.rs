@@ -4813,6 +4813,8 @@ pub unsafe extern "C" fn mnStageSel_Scene_OnEnter(mut arg0: *mut c_void) {
         HSD_JObjSetTranslateX(jobj_8, 100.0_f32);
         lbAudioAx_80023F28(gmMainLib_8015ECB0());
     }
+    // the in-scene set-flow screens (select_scene.rs): the scene's one render object for them, when the layer asks
+    super::select_scene::sss_enter(mnStageSel_804D6C9C, core::ptr::null_mut());
 }
 unsafe extern "C" fn get_pad(mut i: u8) -> *mut HSD_PadStatus {
     return (&raw mut HSD_PadCopyStatus as *mut HSD_PadStatus).offset(i as isize)
@@ -4958,6 +4960,7 @@ pub unsafe extern "C" fn mnStageSel_Scene_OnExit(
     mut exit_data: *mut c_void,
 ) {
     melee_core::ct!("mnStageSel_Scene_OnExit");
+    super::select_scene::exit();
     if !mnStageSel_804D6C94.is_null() {
         lbArchive_80016EFC(mnStageSel_804D6C94);
         mnStageSel_804D6C94 = null_mut();
@@ -5406,6 +5409,15 @@ unsafe fn gd_icons_exit() {
 }
 
 // ---------------------------------------------------------------- the bracket procedure's strike screen (slippi_proc.rs)
+
+/// Phase 0's probe (select_scene.rs): every icon row's stage, type and its icon's projection.
+pub unsafe fn probe_rows(cam: *mut HSD_CObj, f: &mut dyn FnMut(i32, i32, i32, Option<[f32; 2]>)) {
+    for i in 0..mnStageSel_IconCount.min(SSS_ICON_MAX) {
+        let row = mnStageSel_803F06D0[i as usize];
+        let p = if row.x0.is_null() { None } else { super::select_scene::project_joint(cam, row.x0) };
+        f(i as i32, row.stkind, row.x8 as i32, p);
+    }
+}
 
 /// The strike screen's tiles: a stage that is out of the pool, struck or banned is hidden (only open tiles and the
 /// won-here ones stay). Its text strip (`slippi_proc::sss_lines`) is retired (Task 14): the strike board

@@ -482,6 +482,10 @@ fn content_hash(a: &[u8], h: &mut [u64; 2]) {
 
 /// Set when the low-spec defaults apply (an integrated GPU on a double-click start, or MELEE_LOWSPEC=1): the auto render
 /// scale is then capped, see [`lowspec_scale`]. Render-only; the simulation never reads it.
+/// The EFB target's internal scale (pixels per 640x480 EFB unit, vertically) the last renderer set: the in-scene
+/// set-flow screens raster their pictures at it (one texel a target pixel). Presentation only.
+pub static EFB_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 pub static LOWSPEC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Does this adapter count as a weak integrated GPU (low-spec defaults)? `forced` is MELEE_LOWSPEC=1.
@@ -1829,6 +1833,7 @@ impl Renderer {
         self.height = h;
         self.scale = scale;
         self.aspect = aspect;
+        EFB_SCALE.store(h / self.base.1.max(1), std::sync::atomic::Ordering::Relaxed);
         true
     }
 
@@ -1899,6 +1904,7 @@ impl Renderer {
             eprintln!("gx: MSAA {want}x not supported by {} for the EFB formats ({COLOR_FORMAT:?} / {DEPTH_FORMAT:?}): using {samples}x", adapter_info.name);
         }
         let (width, height) = Self::target_size(base, scale, aspect, device.limits().max_texture_dimension_2d);
+        EFB_SCALE.store(height / base.1.max(1), std::sync::atomic::Ordering::Relaxed);
         let (color, depth, msaa) = make_targets(&device, width, height, samples);
         let vs_fs = wgpu::ShaderStages::VERTEX_FRAGMENT;
         let storage = |b| wgpu::BindGroupLayoutEntry {

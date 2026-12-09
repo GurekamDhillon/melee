@@ -170,6 +170,8 @@ struct ProcSt {
     /// how long so far.
     site_wait: bool,
     site_wait_frames: u32,
+    /// The game the READY cue was lit for ([`key_ready`]).
+    cue_key: Option<CueKey>,
 }
 
 /// A lock-in on the bracket procedure's `ready`: the set, the revision and game number it was made on, and
@@ -962,8 +964,8 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
         sc::with(|o| o.hold_lock = site_wait);
         if !has {
             // the lock-in record outlives a brief `!has` (a queue blip): only another set's state drops it
-            let (locked, site_wait, site_wait_frames) = (ps.locked, ps.site_wait, ps.site_wait_frames);
-            *ps = ProcSt { locked, site_wait, site_wait_frames, ..ProcSt::default() };
+            let (locked, site_wait, site_wait_frames, cue_key) = (ps.locked, ps.site_wait, ps.site_wait_frames, ps.cue_key);
+            *ps = ProcSt { locked, site_wait, site_wait_frames, cue_key, ..ProcSt::default() };
         }
         return;
     }
@@ -1098,7 +1100,7 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
     if st.phase == lp::Phase::Ready && front != sp::PF_PENDING && sc::with(|o| o.lock.is_some()) {
         note_locked(ps, st.set_id, st.rev, st.game_no);
     }
-    publish_cue(&cell, sp::sss_active());
+    publish_cue_keyed(&cell, sp::sss_active(), &mut ps.cue_key, st.set_id, st.game_no);
     sp::PROC.with(|p| *p = sp::Proc { req: sp::ProcReq::None, ..cell });
     ps.prev = Some(st);
 }
@@ -1278,7 +1280,9 @@ pub fn proc_cue(p: &melee_modes::tu::slippi_proc::Proc, sss: bool) -> (u32, u64)
     }
     if p.front != sp::PF_OFF {
         c |= match p.phase {
-            sp::PH_READY => ps::CUE_READY,
+            // not while the front is pending (Dec 8: lit before the peer was linked, and on the game just played)
+            sp::PH_READY if p.front != sp::PF_PENDING => ps::CUE_READY,
+            sp::PH_READY => 0,
             sp::PH_DONE => ps::CUE_DONE,
             sp::PH_REJOIN => ps::CUE_REJOIN,
             _ => 0,
@@ -1293,6 +1297,47 @@ pub fn proc_cue(p: &melee_modes::tu::slippi_proc::Proc, sss: bool) -> (u32, u64)
         0
     };
     (c, open)
+}
+
+/// The game a READY cue was lit for: the set, the game number, and `lc::games_ended()` then.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CueKey {
+    pub set: i64,
+    pub game: u8,
+    pub ended: u32,
+}
+
+/// The READY cue keyed to the game (pure, tested): `c` with READY cleared when a game was played out (a winner) since
+/// READY was lit for this set's `game` (Dec 8: game 2's pad script saw game 1's READY at once); else, with READY in
+/// `c`, the key moves to this game.
+pub fn key_ready(c: u32, key: &mut Option<CueKey>, set: i64, game: u8, ended: u32, last_won: bool) -> u32 {
+    use melee_platform::script::CUE_READY;
+    if c & CUE_READY == 0 {
+        return c;
+    }
+    match key {
+        Some(k) if k.set == set && k.game == game && ended > k.ended && last_won => c & !CUE_READY,
+        Some(k) if k.set == set && k.game == game && ended == k.ended => c,
+        _ => {
+            *key = Some(CueKey { set, game, ended });
+            c
+        }
+    }
+}
+
+/// [`publish_cue`] with the READY cue keyed to the site's game ([`key_ready`]).
+fn publish_cue_keyed(p: &melee_modes::tu::slippi_proc::Proc, sss: bool, key: &mut Option<CueKey>, set: i64, game: u8) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let (c, open) = proc_cue(p, sss);
+    let k = key_ready(c, key, set, game, lc::games_ended(), lc::last_game_won());
+    if k != c {
+        let prev = melee_platform::script::PROC_CUE.load(Relaxed);
+        if prev & melee_platform::script::CUE_READY != 0 {
+            log(&format!("procedure: set {set}: game {game}'s READY was played out: the cue waits for the site's next game"));
+        }
+    }
+    melee_platform::script::PROC_CUE.store(k, Relaxed);
+    melee_platform::script::OPEN_STAGES.store(open, Relaxed);
 }
 
 fn publish_cue(p: &melee_modes::tu::slippi_proc::Proc, sss: bool) {
@@ -1480,6 +1525,34 @@ mod tests {
         assert_eq!(proc_cue(&sp::Proc { front: sp::PF_FALLBACK, ..p }, false).0, ps::CUE_FALLBACK);
         assert_eq!(proc_cue(&sp::Proc { front: sp::PF_FALLBACK, phase: sp::PH_READY, b8: Some(31), ..p }, false).0, ps::CUE_READY | ps::CUE_B8);
         assert_eq!(proc_cue(&sp::Proc::default(), false), (0, 0));
+        // Dec 8: the READY cue was lit while the front was still pending (before the peer was linked)
+        assert_eq!(proc_cue(&sp::Proc { front: sp::PF_PENDING, phase: sp::PH_READY, ..p }, false).0, 0, "no READY while pending");
+    }
+
+    /// Dec 8 (fallback, stock peer): game 2's pad script saw game 1's READY at once ("untilp 0x4 done after 0
+    /// frames"). The READY cue is keyed to the game: once a game was played out on a game number's READY, that number's
+    /// READY is not lit again (whatever the site still says) until the site's next game; a game with no winner (Slippi
+    /// replays it) or another set lights it again.
+    #[test]
+    fn ready_cue_keyed_per_game() {
+        use melee_platform::script as ps;
+        let mut k = None;
+        let other = ps::CUE_FALLBACK;
+        // game 1's READY: lit, and keyed
+        assert_eq!(key_ready(ps::CUE_READY | other, &mut k, 5, 1, 0, false), ps::CUE_READY | other);
+        assert_eq!(key_ready(ps::CUE_READY, &mut k, 5, 1, 0, false), ps::CUE_READY, "still game 1, nothing played yet");
+        // game 1 played out (a winner); the site still says game 1 READY: not lit for game 2's script
+        assert_eq!(key_ready(ps::CUE_READY | other, &mut k, 5, 1, 1, true), other);
+        assert_eq!(key_ready(ps::CUE_READY, &mut k, 5, 1, 1, true), 0);
+        // the site's game 2: lit again
+        assert_eq!(key_ready(ps::CUE_READY, &mut k, 5, 2, 1, true), ps::CUE_READY);
+        // game 2 lost to a desync (no winner): its number is played again, READY again
+        assert_eq!(key_ready(ps::CUE_READY, &mut k, 5, 2, 2, false), ps::CUE_READY);
+        // another set's game 1
+        let mut k2 = Some(CueKey { set: 5, game: 1, ended: 0 });
+        assert_eq!(key_ready(ps::CUE_READY, &mut k2, 6, 1, 3, true), ps::CUE_READY);
+        // no READY: nothing changes
+        assert_eq!(key_ready(other, &mut k2, 6, 1, 4, true), other);
     }
 
     /// The select of a game just played never locks in on that game's `ready` again, whatever its revision; the next

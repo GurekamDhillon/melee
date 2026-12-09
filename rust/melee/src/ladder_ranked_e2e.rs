@@ -111,6 +111,12 @@ struct SiteSt {
     proc: Proc,
     /// Every request: `METHOD path` (and a move's kind and value).
     reqs: Vec<String>,
+    /// The between-games wait's deadline in the queue's answer (`rejoin.until`, the opponent must come back).
+    rejoin_until: Option<i64>,
+    /// The set ended by a forfeit (`reason: forfeit: ...` in the set's answer).
+    forfeit: bool,
+    /// `POST .../forfeit` is answered (else 404, as a site that never got it).
+    forfeit_route: bool,
 }
 
 fn cells() -> Vec<(u16, &'static str, Option<Side>)> {
@@ -122,7 +128,7 @@ impl SiteSt {
     /// strikes 1-2-1, this player first), or a ladder set.
     fn new(bracket: bool) -> SiteSt {
         let proc = Proc { rev: 1, game: 1, phase: "procedure", steps: vec![(Step::Char, Side::Both, 1), (Step::Strike, Side::Me, 1), (Step::Strike, Side::Opp, 2), (Step::Strike, Side::Me, 1)], cells: cells(), chars: [None; 2], chosen: None };
-        SiteSt { matched: true, procedure: bracket, event: bracket.then_some("Winter Cup"), wins: [0, 0], done: false, proc, reqs: Vec::new() }
+        SiteSt { matched: true, procedure: bracket, event: bracket.then_some("Winter Cup"), wins: [0, 0], done: false, proc, reqs: Vec::new(), rejoin_until: None, forfeit: false, forfeit_route: false }
     }
 
     /// A move of `side`; the site's refusal code otherwise.
@@ -204,8 +210,9 @@ impl SiteSt {
         }
         let event = self.event.map_or("null".to_string(), |e| format!(r#"{{"name":"{e}"}}"#));
         let procedure = if self.procedure { r#"{"preset":"standard","version":1}"# } else { "null" };
+        let rejoin = self.rejoin_until.map_or("null".to_string(), |u| format!(r#"{{"until":{u},"side":"opponent"}}"#));
         format!(
-            r#"{{"state":"matched","set_id":{SET},"opponent":"Zest","opponent_code":"ZEST#2","best_of":3,"wins":[{},{}],"ruleset":{{"best_of":3,"stocks":4,"timer_secs":480,"legal_stages":[2,3,8,28,31,32]}},"event":{event},"procedure":{procedure}}}"#,
+            r#"{{"state":"matched","set_id":{SET},"opponent":"Zest","opponent_code":"ZEST#2","best_of":3,"wins":[{},{}],"ruleset":{{"best_of":3,"stocks":4,"timer_secs":480,"legal_stages":[2,3,8,28,31,32]}},"event":{event},"procedure":{procedure},"rejoin":{rejoin}}}"#,
             self.wins[0], self.wins[1]
         )
     }
@@ -267,7 +274,8 @@ impl SiteSt {
         } else {
             OPP_ID.to_string()
         };
-        format!(r#"{{"state":"{}","a":{{"account_id":{ME_ID}}},"b":{{"account_id":{OPP_ID}}},"wins":[{},{}],"winner":{winner}}}"#, if self.done { "done" } else { "active" }, self.wins[0], self.wins[1])
+        let reason = if self.forfeit { r#","reason":"forfeit: did not come back""# } else { "" };
+        format!(r#"{{"state":"{}","a":{{"account_id":{ME_ID}}},"b":{{"account_id":{OPP_ID}}},"wins":[{},{}],"winner":{winner}{reason}}}"#, if self.done { "done" } else { "active" }, self.wins[0], self.wins[1])
     }
 
     /// One request: `(status, body)`.
@@ -305,6 +313,14 @@ impl SiteSt {
             }
             ("GET", p) if p == set => (200, self.verdict_json()),
             ("POST", p) if p == format!("{set}/back") => (204, String::new()),
+            ("POST", p) if p == format!("{set}/forfeit") && self.forfeit_route && !self.done => {
+                // the player leaves: the opponent wins the set
+                self.forfeit = true;
+                self.done = true;
+                self.matched = false;
+                self.wins = [self.wins[0], 2];
+                (200, format!(r#"{{"set":{{"id":{SET},"state":"done","wins":[{},{}]}}}}"#, self.wins[0], self.wins[1]))
+            }
             _ => (404, r#"{"code":"not_found"}"#.into()),
         };
         self.reqs.push(line);
@@ -1223,4 +1239,76 @@ fn a_drop_mid_set_z_clears_and_the_redial_links() {
     // game 2's ready was never played: it locks in again by itself
     w.until("locked in again for game 2", 120, |w| w.lock().is_some());
     assert_eq!(sc::with(|o| o.lock_stage), Some(28));
+}
+
+/// Dec 8 stock-Slippi test: after the between-games wait ran out, the client showed "G04 ... the set is forfeited"
+/// and a [0,1] set-over screen while the site never recorded a forfeit (the set stayed active), then went back to
+/// dialling the same set. The wait's end claims the forfeit (the queued games go up, the set's word is asked and its
+/// HTTP status logged) and says it waits for the site; the set-over screen comes only on the site's word, and nothing
+/// dials the set after it.
+#[test]
+fn a_rejoin_timeout_waits_for_the_sites_forfeit() {
+    let mut w = World::new(SiteSt::new(false));
+    w.mm_opp = true;
+    connect(&mut w);
+    w.until("linked", LINK_FRAMES + 5, |w| w.conn() == sc::CONN_SUCCESS);
+    w.ticks(5);
+    // the site's wait for the opponent has run out already (the time is the site's), but it holds the set
+    w.site.with(|s| s.rejoin_until = Some(crate::ladder_auth::now_unix() - 1));
+    w.lad.poll();
+    w.mm_opp = false;
+    w.search_fails = Some(60);
+    let dials = w.dials;
+    w.drop_link();
+    w.until("the set waits, dialling again", 10, |w| w.dials == dials + 1);
+    w.until("the forfeit claim", 60, |w| w.cmds.iter().any(|c| *c == format!("Claim({SET})")));
+    w.ticks(30);
+    assert_eq!(w.overs, 0, "no set-over screen without the site's word");
+    assert_eq!(sc::ladder().phase, sc::LP_REJOIN);
+    assert_eq!(sc::ladder().line1.as_str(), "Waiting for the site");
+    assert!(w.site.reqs(&format!("GET /ladder/api/sets/{SET}")) >= 1, "the claim asks the site for its word");
+    assert_eq!(lc::set_id(), SET, "the set is still on here");
+    w.ticks(20 * 60);
+    assert_eq!(w.overs, 0, "still none while the site holds the set");
+    // the site forfeits the set (the opponent did not come back)
+    w.site.with(|s| {
+        s.forfeit = true;
+        s.done = true;
+        s.matched = false;
+        s.wins = [1, 0];
+        s.rejoin_until = None;
+    });
+    w.until("the set-over screen on the site's word", 15 * 60, |_| sc::ladder().phase == sc::LP_OVER);
+    w.until("set forfeited", 60, |_| sc::ladder().line3.as_str() == lc::G04.reason);
+    w.until("the site's word", 60, |_| sc::ladder().line2.as_str() == "Counted");
+    let dials = w.dials;
+    w.ticks(30 * 60);
+    assert_eq!(w.overs, 1, "one set-over screen");
+    assert_eq!(w.dials, dials, "no dial after the set-over screen");
+    assert_eq!(lc::last_connect(), None);
+}
+
+/// "Forfeit set?" answered A: the set-over screen waits for the site's word on the forfeit ("Waiting for the site"
+/// until then), and the forfeit goes again while the site has not answered.
+#[test]
+fn a_forfeit_shows_set_over_only_on_the_sites_word() {
+    let mut w = World::new(SiteSt::new(false));
+    w.mm_opp = true;
+    connect(&mut w);
+    w.until("linked", LINK_FRAMES + 5, |w| w.conn() == sc::CONN_SUCCESS);
+    w.ticks(5);
+    sc::LADDER.with(|l| l.req = sc::LREQ_FORFEIT);
+    w.until("the forfeit sent", 5, |w| w.cmds.iter().any(|c| *c == format!("Forfeit({SET})")));
+    w.ticks(60);
+    assert_eq!(w.overs, 0, "the site has not taken the forfeit (no route): no set-over screen");
+    assert_eq!(sc::ladder().line1.as_str(), "Waiting for the site");
+    assert_eq!(w.dials, 1, "a set being left is not dialled again");
+    // the site takes the forfeit when it is sent again
+    w.site.with(|s| s.forfeit_route = true);
+    w.until("the set-over screen on the site's word", 15 * 60, |_| sc::ladder().phase == sc::LP_OVER);
+    assert!(w.site.reqs(&format!("POST /ladder/api/sets/{SET}/forfeit")) >= 2, "the forfeit went again");
+    w.until("you left the set", 60, |_| sc::ladder().line3.as_str() == lc::G05.reason);
+    w.ticks(30 * 60);
+    assert_eq!(w.overs, 1);
+    assert_eq!(w.dials, 1);
 }

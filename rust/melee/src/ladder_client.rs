@@ -73,6 +73,10 @@ pub enum Cmd {
     Forfeit(i64),
     /// The set is over here: send what is queued, then read the site's word on it (the set-over screen).
     Verdict(i64),
+    /// The between-games wait ran out with the site still holding the set: the forfeit claim. The set's queued games go
+    /// now (the `left` game arms the site's own wait, which forfeits the side that did not come back), then the
+    /// site's word on the set, its HTTP status logged. The set-over screen waits for that word.
+    Claim(i64),
     /// Linked again after a drop: the site's between-games wait ends (`POST /ladder/api/sets/{id}/back`).
     Back(i64),
     /// A bracket set's procedure move (`POST /ladder/api/sets/{set}/procedure/moves`, docs/set-procedure.md): `kind`
@@ -175,6 +179,8 @@ pub struct Verdict {
     pub won: Option<bool>,
     /// Ended by a forfeit (`forfeit: ...`).
     pub forfeit: bool,
+    /// The site no longer plays the set ([`state_is_over`]): its word that the set is over.
+    pub over: bool,
 }
 
 /// A set state's word (pure, tested).
@@ -203,7 +209,7 @@ pub fn parse_verdict(set_id: i64, j: &Json, me: i64) -> Option<Verdict> {
     let wins = if a == Some(me) { w } else { [w[1], w[0]] };
     let won = j.get("winner").and_then(Json::num).map(|n| n as i64 == me);
     let forfeit = j.get("reason").and_then(Json::str).is_some_and(|r| r.starts_with("forfeit"));
-    Some(Verdict { set_id, word: verdict_word(state), wins, won, forfeit })
+    Some(Verdict { set_id, word: verdict_word(state), wins, won, forfeit, over: state_is_over(state) })
 }
 
 /// How the last ladder game ended for the between-games wait (play_net.rs, at the game's end): 0 played out,
@@ -820,7 +826,7 @@ fn test_view(spec: &str, now: i64) -> Option<View> {
             // `verdict=<state>:<me>-<opp>:<won 1|0>[:forfeit]`: the site's word on the set when it is asked
             "verdict" => {
                 let (a, b) = p.get(1)?.split_once('-')?;
-                let v2 = Verdict { set_id: 1, word: verdict_word(p[0]), wins: [a.parse().ok()?, b.parse().ok()?], won: p.get(2).map(|w| *w == "1"), forfeit: p.get(3) == Some(&"forfeit") };
+                let v2 = Verdict { set_id: 1, word: verdict_word(p[0]), wins: [a.parse().ok()?, b.parse().ok()?], won: p.get(2).map(|w| *w == "1"), forfeit: p.get(3) == Some(&"forfeit"), over: state_is_over(p[0]) };
                 TEST_VERDICT.with(|t| *t = Some(v2));
             }
             "connect" => want_connect = val == "1",
@@ -885,7 +891,7 @@ fn test_cmd(v: &mut View, c: Cmd) {
             v.gate_out = GateOut::Fault(A01);
             v.gate_seq += 1;
         }
-        Cmd::Verdict(set) | Cmd::Forfeit(set) => v.verdict = TEST_VERDICT.with(|t| t.map(|x| Verdict { set_id: set, ..x })),
+        Cmd::Verdict(set) | Cmd::Forfeit(set) | Cmd::Claim(set) => v.verdict = TEST_VERDICT.with(|t| t.map(|x| Verdict { set_id: set, ..x })),
         Cmd::Join => match TEST_JOIN_ERR.with(|t| *t) {
             Some(f) => {
                 v.error = Some(f);
@@ -971,6 +977,10 @@ pub fn view_now() -> Option<View> {
 pub fn take_connect() -> Option<Connect> {
     let mut g = HANDLE.get()?.view.try_lock().ok()?;
     let c = g.connect.take()?;
+    if !connect_allowed(c.set_id) {
+        log(&format!("set {}: its set-over screen came: not connected again", c.set_id));
+        return None;
+    }
     let (wins, best_of) = match &g.queue {
         Queue::Matched(m) if m.set_id == c.set_id => (m.wins, m.best_of),
         _ => ([0, 0], 3),
@@ -988,7 +998,7 @@ static CUR_CONNECT: melee_engine::arena::SysStatic<Option<Connect>> = melee_engi
 /// The set's connect again (the same opponent's code and stages), while the set is on.
 pub fn last_connect() -> Option<Connect> {
     let _s = melee_engine::arena::SysScope::enter();
-    CUR_CONNECT.with(|k| k.clone()).filter(|c| c.set_id == IN_SET.load(Ordering::Relaxed) && c.set_id != 0)
+    CUR_CONNECT.with(|k| k.clone()).filter(|c| c.set_id == IN_SET.load(Ordering::Relaxed) && c.set_id != 0 && connect_allowed(c.set_id))
 }
 
 /// A pairing is waiting to be connected (the menus' side decides when: never during another game).
@@ -1033,6 +1043,19 @@ struct Over {
     shown: i64,
 }
 static OVER: Mutex<Over> = Mutex::new(Over { latched: None, shown: 0 });
+/// The set whose set-over screen came (0: none): never connected or dialled again until the site lets its id go
+/// (Dec 8: a set-over screen, then the same set dialled again). Unlike `Over::shown`, a connect does not reset it.
+static OVER_SHOWN: AtomicI64 = AtomicI64::new(0);
+
+/// A connect or re-dial of `set` may go (pure on the statics, tested): not once its set-over screen came.
+pub fn connect_allowed(set: i64) -> bool {
+    set == 0 || OVER_SHOWN.load(Ordering::Relaxed) != set
+}
+
+/// The site let `set`'s id go (it left `matched`): the same id later is a new set.
+fn set_released(set: i64) {
+    let _ = OVER_SHOWN.compare_exchange(set, 0, Ordering::Relaxed, Ordering::Relaxed);
+}
 
 /// The site said this set is over and its set-over screen has not come yet: the set and its best known score.
 pub fn over_latched() -> Option<(i64, [i64; 2])> {
@@ -1042,6 +1065,9 @@ pub fn over_latched() -> Option<(i64, [i64; 2])> {
 /// The set-over screen of `set` comes: its latched score if the site's end was latched (taken), and no later word
 /// about it latches again.
 pub fn take_over(set: i64) -> Option<[i64; 2]> {
+    if set != 0 {
+        OVER_SHOWN.store(set, Ordering::Relaxed);
+    }
     let mut o = OVER.lock().unwrap_or_else(|e| e.into_inner());
     o.shown = set;
     // (another set's latch is left alone)
@@ -1359,14 +1385,21 @@ impl Worker {
                     if j.get("state").and_then(Json::str).is_some_and(state_is_over) {
                         self.offered.retain(|&x| x != set);
                     }
-                    log(&format!("set {set}: the site says {} {}-{} (won {:?})", v.word, v.wins[0], v.wins[1], v.won));
+                    log(&format!("set {set}: the set's word: HTTP 200, {} {}-{} (won {:?}{})", v.word, v.wins[0], v.wins[1], v.won, if v.forfeit { ", a forfeit" } else { "" }));
+                    if v.over {
+                        // the site's word that the set is over ends it here (the set-over screen's latch)
+                        site_says(set, v.wins, j.get("state").and_then(Json::str));
+                    }
                     self.set(|x| x.verdict = Some(v));
                 }
                 None => self.fault(N03, "the set's answer"),
             },
             Ok((s, _)) if s >= 500 => self.fault(N02, "the set's answer"),
-            Ok((s, _)) => log(&format!("set {set}: the site's set page answered HTTP {s}")),
-            Err(e) => self.fault(N01, &e),
+            Ok((s, _)) => log(&format!("set {set}: the set's word: HTTP {s}")),
+            Err(e) => {
+                log(&format!("set {set}: the set's word: {e}"));
+                self.fault(N01, &e);
+            }
         }
     }
 
@@ -1440,15 +1473,25 @@ impl Worker {
             Cmd::Forfeit(set) => {
                 match self.api("POST", &format!("/ladder/api/sets/{set}/forfeit"), Some("{}")) {
                     Ok((200, j)) => {
-                        log(&format!("set {set}: forfeited on the site"));
+                        log(&format!("set {set}: the forfeit: HTTP 200, forfeited on the site"));
                         site_says_from_upload(set, j.as_ref());
                     }
-                    Ok((s, j)) => log(&format!("set {set}: the forfeit was refused: HTTP {s} {}", j.as_ref().and_then(|j| j.get("code")).and_then(Json::str).unwrap_or("-"))),
-                    Err(e) => self.fault(N01, &e),
+                    Ok((s, j)) => log(&format!("set {set}: the forfeit: HTTP {s} {}: not taken", j.as_ref().and_then(|j| j.get("code")).and_then(Json::str).unwrap_or("-"))),
+                    Err(e) => {
+                        log(&format!("set {set}: the forfeit: {e}"));
+                        self.fault(N01, &e);
+                    }
                 }
                 self.verdict(set);
             }
             Cmd::Verdict(set) => self.verdict(set),
+            Cmd::Claim(set) => {
+                // the set's kept games are due now (their backoff skipped), then its word
+                let now = Instant::now();
+                JOBS.with(|j| j.iter_mut().filter(|x| x.set_id == set).for_each(|x| x.next_at = Some(now)));
+                log(&format!("set {set}: the forfeit claim: the wait ran out; its games go up, then the site's word"));
+                self.verdict(set);
+            }
             Cmd::Back(set) => match self.api("POST", &format!("/ladder/api/sets/{set}/back"), Some("{}")) {
                 Ok((204, _)) => log(&format!("set {set}: back together: the site's wait is over")),
                 Ok((s, _)) => log(&format!("set {set}: the site's wait: HTTP {s}")),
@@ -2001,6 +2044,7 @@ impl Worker {
         // was a new set against PeaceAlt, and the old set 3's "offered" mark kept the client from ever connecting it)
         if let Some(gone) = set_left_matched(&before, &q) {
             self.offered.retain(|&s| s != gone);
+            set_released(gone);
             // its connect, if still untaken, goes with it
             self.set(|v| {
                 if v.connect.as_ref().is_some_and(|c| c.set_id == gone) {
@@ -2377,7 +2421,7 @@ pub(crate) mod harness {
             let rx = RX.lock().unwrap_or_else(|e| e.into_inner()).take().expect("the test handle (no ladder thread in this process)");
             while rx.try_recv().is_ok() {}
             *h.view.lock().unwrap_or_else(|e| e.into_inner()) = View::default();
-            for a in [&IN_SET, &TALLY_SET, &LEFT_SET, &PROJ_SET, &PROC_SET, &PROC_GONE, &GAME_EXCLUDED, &LATEST_JOB] {
+            for a in [&IN_SET, &TALLY_SET, &LEFT_SET, &PROJ_SET, &PROC_SET, &PROC_GONE, &GAME_EXCLUDED, &LATEST_JOB, &OVER_SHOWN] {
                 a.store(0, Ordering::Relaxed);
             }
             SITE_OVER.store(false, Ordering::Relaxed);
@@ -2445,7 +2489,7 @@ pub(crate) mod harness {
     impl Drop for Ladder {
         fn drop(&mut self) {
             *RX.lock().unwrap_or_else(|e| e.into_inner()) = self.rx.take();
-            for a in [&IN_SET, &TALLY_SET, &LEFT_SET, &PROJ_SET, &PROC_SET, &PROC_GONE] {
+            for a in [&IN_SET, &TALLY_SET, &LEFT_SET, &PROJ_SET, &PROC_SET, &PROC_GONE, &OVER_SHOWN] {
                 a.store(0, Ordering::Relaxed);
             }
             SITE_OVER.store(false, Ordering::Relaxed);
@@ -2556,6 +2600,28 @@ mod tests {
         assert_eq!(upload_note(), None, "every game of the set is in: no 'sending later'");
         end_set();
         UPLOAD_NOTE.store(0, Ordering::Relaxed);
+    }
+
+    /// Dec 8: the client showed a set-over screen, then dialled the same set again. Once its set-over screen came, a
+    /// set is never dialled again (its connect and re-dial are refused) until the site lets the id go (it left
+    /// `matched`: the same id later is a new set).
+    #[test]
+    fn no_redial_after_the_set_over_screen() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _s = melee_engine::arena::SysScope::enter();
+        let c = Connect { set_id: 77, code: "ZEST#2".into(), stages: vec![31] };
+        IN_SET.store(77, Ordering::Relaxed);
+        CUR_CONNECT.with(|k| *k = Some(c.clone()));
+        assert_eq!(last_connect(), Some(c.clone()));
+        let _ = take_over(77);
+        assert_eq!(last_connect(), None, "no re-dial of a set whose set-over screen came");
+        assert!(!connect_allowed(77) && connect_allowed(78));
+        // the site let the id go: a new set with it may connect
+        set_released(77);
+        assert!(connect_allowed(77));
+        assert_eq!(last_connect(), Some(c));
+        IN_SET.store(0, Ordering::Relaxed);
+        CUR_CONNECT.with(|k| *k = None);
     }
 
     /// A job leaves the spool only on a definitive answer: a 2xx, or a 4xx refusal (logged with its body). A 5xx, a
@@ -2864,8 +2930,8 @@ mod tests {
     #[test]
     fn set_verdicts() {
         let j = Json::parse(r#"{"id":7,"a":{"account_id":11},"b":{"account_id":22},"state":"done","wins":[2,1],"winner":11,"reason":"played"}"#).unwrap();
-        assert_eq!(parse_verdict(7, &j, 11), Some(Verdict { set_id: 7, word: "Counted", wins: [2, 1], won: Some(true), forfeit: false }));
-        assert_eq!(parse_verdict(7, &j, 22), Some(Verdict { set_id: 7, word: "Counted", wins: [1, 2], won: Some(false), forfeit: false }));
+        assert_eq!(parse_verdict(7, &j, 11), Some(Verdict { set_id: 7, word: "Counted", wins: [2, 1], won: Some(true), forfeit: false, over: true }));
+        assert_eq!(parse_verdict(7, &j, 22), Some(Verdict { set_id: 7, word: "Counted", wins: [1, 2], won: Some(false), forfeit: false, over: true }));
         let f = Json::parse(r#"{"a":{"account_id":11},"b":{"account_id":22},"state":"done","wins":[0,1],"winner":22,"reason":"forfeit: left the set"}"#).unwrap();
         assert!(parse_verdict(7, &f, 11).unwrap().forfeit);
         let p = Json::parse(r#"{"a":{"account_id":11},"b":{"account_id":22},"state":"active","wins":[1,1],"winner":null}"#).unwrap();

@@ -161,7 +161,9 @@ fn detach_own_console() {}
 pub fn prepare() -> Outcome {
     let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)).unwrap_or_else(|| PathBuf::from("."));
     let _ = std::env::set_current_dir(&exe); // saves and settings land beside the exe, wherever it was started from
-    let appdata = std::env::var("APPDATA").ok();
+    // a portable install keeps away from the per-user Slippi login too (data_home.rs; agy rv53 #6)
+    let portable = exe.join(crate::data_home::PORTABLE_FILE).is_file() || std::env::var("MELEE_PORTABLE").is_ok_and(|v| !v.is_empty() && !v.starts_with('0'));
+    let appdata = std::env::var("APPDATA").ok().filter(|_| !portable);
     let defaults = env_defaults(&exe, appdata.as_deref());
     // roll a huge log before the redirect opens it
     let log = exe.join(LOG_FILE);

@@ -346,12 +346,25 @@ pub(crate) unsafe fn pic(img: *const HSD_ImageDesc, tlut: *const _HSD_TlutDesc) 
 /// Read the character-select art of every fighter the select screen lists. Empty when the file is not there or does
 /// not parse. Call it with the game arena off (harness code): everything here lives on the system heap.
 pub fn build() -> Vec<Art> {
-    let t0 = std::time::Instant::now();
+    let mut f = read_file();
+    build_from(f.as_deref_mut())
+}
+
+/// `MnSlChr` from the mounted disc (a mod's copy when one overrides it), read in the caller's heap scope: a disc read
+/// records the file in the disc's own tables (`Gcm`), which live with the game's statics, so a rollback run reads it
+/// in the game scope and only builds the pictures on the system heap ([`build_from`]; agy rv53 #3).
+pub fn read_file() -> Option<Vec<u8>> {
     if !crate::host::Host::is_booted() {
-        return Vec::new();
+        return None;
     }
     let disc = &mut crate::host::Host::get().disc;
-    let Some(mut file) = ["MnSlChr.usd", "MnSlChr.dat"].iter().find_map(|n| disc.read(n).ok()) else {
+    ["MnSlChr.usd", "MnSlChr.dat"].iter().find_map(|n| disc.read(n).ok())
+}
+
+/// The pictures of a `MnSlChr` read by [`read_file`] (decoded in place). Touches no disc and no game state.
+pub fn build_from(file: Option<&mut [u8]>) -> Vec<Art> {
+    let t0 = std::time::Instant::now();
+    let Some(file) = file else {
         eprintln!("fighter art: no MnSlChr on the disc");
         return Vec::new();
     };
@@ -414,4 +427,9 @@ pub fn build() -> Vec<Art> {
 /// `build`, handed to the UI host.
 pub fn build_into_ui() {
     melee_modhost::ui::fighter_art::set(build());
+}
+
+/// `build_from`, handed to the UI host.
+pub fn build_into_ui_from(file: Option<&mut [u8]>) {
+    melee_modhost::ui::fighter_art::set(build_from(file));
 }

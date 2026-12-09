@@ -263,13 +263,15 @@ pub fn card_chars(p: &Proc, o: &Online) -> [Option<u8>; 2] {
     [p.my_char.or(o.lock.map(|l| l.0)), p.opp_char.or(o.theirs_char)]
 }
 
-/// The intro card's game being played shows its stage once the select knows it (my lock-in's stage, the stage the
-/// loser picked, or the opponent's): its disc picture and name instead of an empty row.
+/// The intro card's game being played shows its stage once the select knows it: the stage the loser picked, else the
+/// two lock-ins' in Slippi's port order (the lower port's stage wins, `slippi_np::online_scene`; agy rv53 #4); its
+/// disc picture and name instead of an empty row.
 pub fn with_stage_now(card: Card, o: &Online) -> Card {
     let Card::Intro { kind, game_no, score, mut games } = card else { return card };
     let i = usize::from(game_no.saturating_sub(1));
     if let Some(slot) = games.get_mut(i).filter(|g| g.is_none()) {
-        *slot = o.lock_stage.or(o.chose_stage).or(o.theirs_stage);
+        let (first, second) = if o.local_index == 0 { (o.lock_stage, o.theirs_stage) } else { (o.theirs_stage, o.lock_stage) };
+        *slot = o.chose_stage.or(first).or(second);
     }
     Card::Intro { kind, game_no, score, games }
 }
@@ -1302,6 +1304,14 @@ mod tests {
         let played = Card::Intro { kind: CardKind::Score, game_no: 2, score: [1, 0], games: [Some(31), None, None, None, None] };
         assert_eq!(with_stage_now(played, &Online { theirs_stage: Some(8), ..Default::default() }), Card::Intro { kind: CardKind::Score, game_no: 2, score: [1, 0], games: [Some(31), Some(8), None, None, None] });
         assert_eq!(with_stage_now(c, &Online::default()), c, "no stage known: the row as it was");
+        // both lock-ins carry a stage: the lower port's wins (Slippi's online_scene)
+        let both = |local_index| Online { local_index, lock_stage: Some(2), theirs_stage: Some(31), ..Default::default() };
+        let g1 = |o: &Online| match with_stage_now(c, o) {
+            Card::Intro { games, .. } => games[0],
+            _ => None,
+        };
+        assert_eq!(g1(&both(0)), Some(2), "I am the lower port");
+        assert_eq!(g1(&both(1)), Some(31), "the opponent is");
     }
 
     /// Task 12: game 2's select sits under the Counting card, then the Score card for `INTRO_FRAMES`, then the board;

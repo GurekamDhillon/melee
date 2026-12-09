@@ -125,15 +125,25 @@ pub fn from_file(file: &mut [u8], ids: &[u16]) -> Vec<StageArt> {
 /// Read the stage art of `ids` (external stage ids) from the mounted disc. All None when the file is not there or does
 /// not decode. Call it with the game arena off (harness code): everything here lives on the system heap.
 pub fn build(ids: &[u16]) -> Vec<StageArt> {
+    let mut f = read_file();
+    build_from(f.as_deref_mut(), ids)
+}
+
+/// `MnSlMap` from the mounted disc, read in the caller's heap scope (see `fighter_art::read_file`).
+pub fn read_file() -> Option<Vec<u8>> {
+    if !crate::host::Host::is_booted() {
+        return None;
+    }
+    let disc = &mut crate::host::Host::get().disc;
+    ["MnSlMap.usd", "MnSlMap.dat"].iter().find_map(|n| disc.read(n).ok())
+}
+
+/// The art of `ids` from a `MnSlMap` read by [`read_file`]. Touches no disc and no game state.
+pub fn build_from(file: Option<&mut [u8]>, ids: &[u16]) -> Vec<StageArt> {
     let t0 = std::time::Instant::now();
-    let out = if crate::host::Host::is_booted() {
-        let disc = &mut crate::host::Host::get().disc;
-        match ["MnSlMap.usd", "MnSlMap.dat"].iter().find_map(|n| disc.read(n).ok()) {
-            Some(mut file) => from_file(&mut file, ids),
-            None => none_for(ids),
-        }
-    } else {
-        none_for(ids)
+    let out = match file {
+        Some(file) => from_file(file, ids),
+        None => none_for(ids),
     };
     let n = |f: fn(&StageArt) -> bool| out.iter().filter(|a| f(a)).count();
     eprintln!("stage art: {} icons, {} previews, {} names in {:.1} ms", n(|a| a.icon.is_some()), n(|a| a.preview.is_some()), n(|a| a.name.is_some()), t0.elapsed().as_secs_f64() * 1e3);
@@ -143,6 +153,11 @@ pub fn build(ids: &[u16]) -> Vec<StageArt> {
 /// `build`, handed to the UI host.
 pub fn build_into_ui(ids: &[u16]) {
     melee_modhost::ui::stage_art::set(build(ids));
+}
+
+/// `build_from`, handed to the UI host.
+pub fn build_into_ui_from(file: Option<&mut [u8]>, ids: &[u16]) {
+    melee_modhost::ui::stage_art::set(build_from(file, ids));
 }
 
 #[cfg(test)]

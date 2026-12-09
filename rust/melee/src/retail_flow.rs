@@ -575,12 +575,18 @@ impl RetailPlay {
         // ... and for the set-flow screens' cards and board, UI mods or not (agy #3: a plain run has the portraits)
         // Every run, on the system heap: a run with the online menus boots in the rollback modes, where the boot is in
         // the game scope (Dec 9 live test: the old `!arena` gate skipped the art there and every card drew DISC ART)
+        // The files are read in this scope (a disc read records the file in the disc's tables, which live with the
+        // game's statics: agy rv53 #3); only the pictures are built on the system heap, and the files dropped here.
         {
-            let _h = SysHeap::enter();
-            melee_engine::fighter_art::build_into_ui();
-            // the strike board's stage icons, previews and name plates (MnSlMap), the same way
-            melee_engine::stage_art::build_into_ui(&melee_modes::tu::slippi_css::ONLINE_STAGES);
-            log(&crate::setflow::art_source_line());
+            let (mut chr, mut map) = (melee_engine::fighter_art::read_file(), melee_engine::stage_art::read_file());
+            {
+                let _h = SysHeap::enter();
+                melee_engine::fighter_art::build_into_ui_from(chr.as_deref_mut());
+                // the strike board's stage icons, previews and name plates (MnSlMap), the same way
+                melee_engine::stage_art::build_into_ui_from(map.as_deref_mut(), &melee_modes::tu::slippi_css::ONLINE_STAGES);
+                log(&crate::setflow::art_source_line());
+            }
+            drop((chr, map));
         }
         // without UI mods the native layers (set flow, settings overlay) share one batch and atlas, built now: never
         // lazily in a fight (agy #5), never in the arena
@@ -654,6 +660,10 @@ impl RetailPlay {
                         if let Some(t) = g.take_tick_frame() {
                             if Self::hand_tick_frame(&mut self.frame, &mut self.pending, &mut self.tickets, t) {
                                 self.pcheck.unshown();
+                            }
+                            // the frame's scene (a ticket's is set by `fetch_pending`; agy rv53 #5)
+                            if self.frame.is_some() {
+                                self.frame_scene = self.cur.1;
                             }
                             self.frame_aspect = melee_engine::view::aspect();
                         }
@@ -819,6 +829,10 @@ impl RetailPlay {
                 if let Some(t) = g.take_tick_frame() {
                     if Self::hand_tick_frame(&mut self.frame, &mut self.pending, &mut self.tickets, t) {
                         self.pcheck.unshown();
+                    }
+                    // the frame's scene (a ticket's is set by `fetch_pending`; agy rv53 #5)
+                    if self.frame.is_some() {
+                        self.frame_scene = self.cur.1;
                     }
                     self.frame_aspect = melee_engine::view::aspect();
                 }

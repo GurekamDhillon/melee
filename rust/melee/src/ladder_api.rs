@@ -70,7 +70,7 @@ pub fn base() -> Base {
     if let Some(port) = std::env::var("MELEE_LADDER_API_LOOPBACK").ok().and_then(|p| p.parse::<u16>().ok()) {
         return Base::loopback(port);
     }
-    let host = std::env::var("MELEE_LADDER_API_HOST").ok().filter(|h| host_ok(h)).or_else(|| BUILT_API_HOST.map(str::trim).filter(|h| host_ok(h)).map(str::to_string));
+    let host = std::env::var("MELEE_LADDER_API_HOST").ok().map(|h| h.trim().to_string()).filter(|h| host_ok(h)).or_else(|| BUILT_API_HOST.map(str::trim).filter(|h| host_ok(h)).map(str::to_string));
     match host {
         Some(host) => Base { secure: true, host: host.to_ascii_lowercase(), port: 443 },
         None => Base::real(),

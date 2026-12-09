@@ -61,7 +61,11 @@ pub fn skip_reason(args: &[String], env: &dyn Fn(&str) -> Option<String>, portab
 pub fn agent_run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> bool {
     let on = |k: &str| env(k).is_some_and(|v| !v.is_empty() && !v.starts_with('0'));
     let input_none = env("MELEE_INPUT").is_some_and(|v| matches!(v.bytes().next(), Some(b'n' | b'N')));
-    input_none || on("MELEE_WINDOW_HIDDEN") || env("MELEE_PAD_SCRIPT").is_some_and(|v| !v.is_empty()) || args.iter().any(|a| a == "--headless")
+    // the markers the other agent checks use too (agent_direct, live_out, warm_pass; agy rv53 #2): any of them set
+    // (a pad script even empty, a relaunched child of a scripted run), or a run with a frame limit
+    let marker = ["MELEE_WINDOW_HIDDEN", "MELEE_WINDOW_UNFOCUSED", "MELEE_LAUNCHER_TEST", "MELEE_POSE_RIG", "MELEE_TURBO"].iter().any(|k| on(k))
+        || ["MELEE_PAD_SCRIPT", "MELEE_SLIPPI_MM_URL", "MELEE_AGENT_SLIPPI_DIRECT"].iter().any(|k| env(k).is_some());
+    input_none || marker || args.iter().any(|a| a == "--headless" || a == "--max-frames")
 }
 
 /// The defaults for a run under `home` (`login`: the Slippi Launcher's user.json when it exists), as (name, value).
@@ -131,11 +135,12 @@ mod tests {
         assert_eq!(skip_reason(&a(&["play"]), &port0, false, false), None);
         assert_eq!(skip_reason(&a(&["play"]), &none, false, true), Some("YouGame"));
         // agent runs (gdws: MELEE_INPUT=n, hidden window), scripted and headless runs: never the owner's files
-        for (k, v) in [("MELEE_INPUT", "n"), ("MELEE_WINDOW_HIDDEN", "1"), ("MELEE_PAD_SCRIPT", "x.lua")] {
+        for (k, v) in [("MELEE_INPUT", "n"), ("MELEE_WINDOW_HIDDEN", "1"), ("MELEE_PAD_SCRIPT", "x.lua"), ("MELEE_PAD_SCRIPT", ""), ("MELEE_WINDOW_UNFOCUSED", "1"), ("MELEE_AGENT_SLIPPI_DIRECT", "PEAC#1"), ("MELEE_SLIPPI_MM_URL", "http://127.0.0.1:1")] {
             let e = move |q: &str| (q == k).then(|| v.to_string());
             assert_eq!(skip_reason(&a(&["play"]), &e, false, false), Some("agent or test run"), "{k}");
         }
         assert_eq!(skip_reason(&a(&["play", "--headless"]), &none, false, false), Some("agent or test run"));
+        assert_eq!(skip_reason(&a(&["play", "--max-frames", "300"]), &none, false, false), Some("agent or test run"));
     }
 
     #[test]

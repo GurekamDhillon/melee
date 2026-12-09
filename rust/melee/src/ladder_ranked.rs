@@ -1162,7 +1162,10 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
     cell.my_color = ps.color.filter(|c| c.0 == st.game_no).map_or(sp::NO_COLOR, |c| c.1);
     // B8 (the fallback's non-chooser): hold the lock-in for the chooser's; a stage other than the set's asks first
     let game = st.game_no;
-    let fallback_wait = front == sp::PF_FALLBACK && !chooser && st.chosen_stage.is_some() && ps.released != Some(game);
+    // (never on a ladder set with random stages: its select is the ladder flow, which has no B8 step to let the hold
+    // go, so the lock-in would stay held for good; agy rv54)
+    let random_stage = sc::ladder().random_stage;
+    let fallback_wait = !random_stage && front == sp::PF_FALLBACK && !chooser && st.chosen_stage.is_some() && ps.released != Some(game);
     let hold = site_wait || fallback_wait && !(theirs_in && !sp::b8_needed(theirs_stage, st.chosen_stage));
     if fallback_wait && theirs_in && sp::b8_needed(theirs_stage, st.chosen_stage) {
         cell.b8 = theirs_stage;

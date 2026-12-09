@@ -948,8 +948,14 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
         // a ladder set (Task 10): the fighter chosen asks "LOCK IN?"; A sends, B goes back; START locks nothing
         let mut c = CSS_CONFIRM.with(|c| *c);
         let asked = c.confirm.ask;
-        let (act, tail) = with(|o| ladder_flow_frame(&mut c, o, trigger, ready, ck, color, local, winner, chose, random_stage, seed));
+        let pending = pr.front == super::slippi_proc::PF_PENDING;
+        let (act, tail) = with(|o| ladder_flow_frame(&mut c, o, trigger, ready, ck, color, local, winner, chose, random_stage, seed, pending));
         CSS_CONFIRM.with(|x| *x = c);
+        if trigger & (HSD_PAD_A as u32) != 0 && with(|o| ladder_waits(pending, o)) {
+            // never silent (Dec 9): an A that cannot ask says what it waits for
+            let why = if pending { "the procedure is pending (the peer's hello, or the site counting the last game)" } else { "the lock-in is held (the last game may have decided the set)" };
+            eprintln!("online css: ladder set: A waits: {why}");
+        }
         if c.confirm.ask.is_some() && c.confirm.ask != asked {
             eprintln!("online css: ladder set: lock in fighter {ck}? (A confirm, B back)");
         }
@@ -1265,12 +1271,21 @@ pub fn lock_tail(o: &mut Online, advance: bool, local: bool, ready: bool, ck: i8
     Tail::Locked(stage)
 }
 
+/// Whether a ladder set's lock-in waits (pure): the procedure is pending (the peer's hello not in yet, or the game just
+/// played not counted by the site: `ladder_ranked::proc_tick`), or the lock-in is held (`hold_lock`: the last game
+/// may have decided the set). Nothing is asked or locked in meanwhile; A stays masked (agy rv54).
+pub fn ladder_waits(pending: bool, o: &Online) -> bool {
+    pending || o.hold_lock
+}
+
 /// One ladder-set frame (Flow::Ladder, connected; pure but for its log): the confirm, then the lock-in on its `Send`.
-/// The way back from the stage select locks in with its pick, no question.
-pub fn ladder_flow_frame(c: &mut CssConfirm, o: &mut Online, trigger: u32, ready: bool, ck: i8, color: u8, local: bool, winner: u8, chose: Option<u16>, random_stage: bool, seed: u32) -> (super::setflow_confirm::ConfirmAct<u8>, Tail) {
+/// The way back from the stage select locks in with its pick, no question. `pending`: the procedure's front is
+/// PF_PENDING (`ladder_waits`).
+pub fn ladder_flow_frame(c: &mut CssConfirm, o: &mut Online, trigger: u32, ready: bool, ck: i8, color: u8, local: bool, winner: u8, chose: Option<u16>, random_stage: bool, seed: u32, pending: bool) -> (super::setflow_confirm::ConfirmAct<u8>, Tail) {
     use super::setflow_confirm::ConfirmAct;
-    let back = winner == WINNER_LOST && chose.is_some() && o.lock.is_none();
-    let offer = (o.lock.is_none() && !local && ready && ck >= 0 && !back).then_some(ck as u8);
+    let wait = ladder_waits(pending, o);
+    let back = !wait && winner == WINNER_LOST && chose.is_some() && o.lock.is_none();
+    let offer = (!wait && o.lock.is_none() && !local && ready && ck >= 0 && !back).then_some(ck as u8);
     let act = css_confirm_step(c, offer, trigger, ready);
     let sent = matches!(act, ConfirmAct::Send(_)) || back;
     (act, lock_tail(o, advance_of(true, trigger, false, local, sent), local, ready, ck, color, true, winner, chose, random_stage, seed))
@@ -2385,7 +2400,7 @@ mod confirm_tests {
     /// One ladder-set frame as `inputs` runs it (this side Direct's winner: no stage goes with the lock-in).
     fn lad(c: &mut CssConfirm, o: &mut Online, trigger: u32, ready: bool, ck: i8, color: u8) -> (ConfirmAct<u8>, Tail) {
         let (winner, chose) = (o.winner, o.chose_stage);
-        ladder_flow_frame(c, o, trigger, ready, ck, color, false, winner, chose, true, 7)
+        ladder_flow_frame(c, o, trigger, ready, ck, color, false, winner, chose, true, 7, false)
     }
 
     fn guided_proc() -> Proc {
@@ -2632,7 +2647,7 @@ mod confirm_tests {
         }
         let asked = c.confirm.ask;
         let (winner, chose) = (o.winner, o.chose_stage);
-        let (_, tail) = ladder_flow_frame(c, o, trigger, ready, ck, 0, false, winner, chose, lad.random_stage, 7);
+        let (_, tail) = ladder_flow_frame(c, o, trigger, ready, ck, 0, false, winner, chose, lad.random_stage, 7, p.front == sp::PF_PENDING);
         if c.confirm.ask.is_some() && c.confirm.ask != asked {
             *asks += 1;
         }
@@ -2647,17 +2662,21 @@ mod confirm_tests {
     #[test]
     fn ladder_rematch_game_two_locks_in_both_sides() {
         let lad = Ladder { random_stage: true, ..set_lad() };
+        // (PF_PENDING lasts while the peer's hello is not in or the site counts the last game: it resolves to the
+        // fallback at frame 100 here, and nothing is asked or locked in before; agy rv54)
+        let at = |front: u8, f: u32| if front == sp::PF_PENDING && f >= 100 { sp::PF_FALLBACK } else { front };
         for front in [sp::PF_OFF, sp::PF_PENDING, sp::PF_FALLBACK, sp::PF_GUIDED] {
             // game 1: a fresh select (no door start), slot 0 picks (the loser's role), slot 1 waits
             for (idx, stage) in [(0u8, true), (1u8, false)] {
-                let p = Proc { front, ..Default::default() };
                 let mut o = Online { mode: so::MODE_DIRECT, conn: CONN_SUCCESS, local_index: idx, ..Default::default() };
                 let mut c = CssConfirm::opened(false);
                 let mut asks = 0;
                 let mut locked = None;
-                for f in 0..120 {
+                for f in 0..240 {
+                    let p = Proc { front: at(front, f), ..Default::default() };
                     let t = set_frame(&mut c, &mut o, &lad, &p, if f % 10 == 5 { A } else { 0 }, true, 20, &mut asks);
                     if let Tail::Locked(s) = t {
+                        assert!(at(front, f) != sp::PF_PENDING, "game 1 front {front}: locked in while pending");
                         locked = Some(s);
                         break;
                     }
@@ -2667,21 +2686,26 @@ mod confirm_tests {
             }
             // game 2: start_rematch's cells (begin, winner, game, set_pick), css_prep's door start
             for (winner, stage) in [(WINNER_LOST, true), (WINNER_WON, false)] {
-                let p = Proc { front, game_no: 2, ..Default::default() };
                 let mut o = Online { mode: so::MODE_DIRECT, conn: CONN_OPPONENT_CONNECTING, winner, game: 1, set_pick: Some((20, 0)), ..Default::default() };
                 let mut c = CssConfirm::opened(true);
                 let mut asks = 0;
                 let mut locked = None;
                 for f in 0..600 {
+                    let p = Proc { front: at(front, f), game_no: 2, ..Default::default() };
                     if f == 20 {
                         o.conn = CONN_SUCCESS; // the kept link taken over
                     }
-                    if f == 200 && winner == WINNER_LOST {
-                        // the winner locked in first (the owner's side): its lock-in arrives
+                    if f == 25 && winner == WINNER_LOST {
+                        // the winner locked in first (the owner's side): its lock-in arrives before the loser answers
                         o.remote_ready = true;
                         o.theirs_char = Some(20);
                     }
-                    let t = set_frame(&mut c, &mut o, &lad, &p, if f % 60 == 30 { A } else { 0 }, true, 20, &mut asks);
+                    // A before the link is up (f = 10: the door start's A, no question), then every 60 frames
+                    let a = f == 10 || f % 60 == 30;
+                    let t = set_frame(&mut c, &mut o, &lad, &p, if a { A } else { 0 }, true, 20, &mut asks);
+                    if let Tail::Locked(_) = t {
+                        assert!(at(front, f) != sp::PF_PENDING, "game 2 front {front}: locked in while pending");
+                    }
                     if let Tail::Locked(s) = t {
                         locked = Some(s);
                         break;
@@ -2693,6 +2717,22 @@ mod confirm_tests {
                 assert_eq!(asks, 1, "one question, answered by the next A");
             }
         }
+        // the lock-in held (the last game may have decided the set): nothing is asked, A locks nothing; let go, it asks
+        let p = Proc { front: sp::PF_OFF, game_no: 3, ..Default::default() };
+        let mut o = Online { mode: so::MODE_DIRECT, conn: CONN_SUCCESS, winner: WINNER_WON, hold_lock: true, ..Default::default() };
+        let mut c = CssConfirm::opened(false);
+        let mut asks = 0;
+        for f in 0..120 {
+            let t = set_frame(&mut c, &mut o, &lad, &p, if f % 10 == 5 { A } else { 0 }, true, 20, &mut asks);
+            assert_eq!(t, Tail::None, "held: nothing locks in");
+        }
+        assert_eq!((asks, o.lock), (0, None));
+        o.hold_lock = false;
+        let mut locked = false;
+        for f in 0..60 {
+            locked |= matches!(set_frame(&mut c, &mut o, &lad, &p, if f % 10 == 5 { A } else { 0 }, true, 20, &mut asks), Tail::Locked(_));
+        }
+        assert!(locked && asks == 1, "let go: one question, then the lock-in");
         // a bracket set (no random stage) keeps its procedure's own branches
         assert_eq!(select_path(true, &set_lad(), &Proc { front: sp::PF_FALLBACK, ..Default::default() }), SelectPath::Procedure);
         assert_eq!(select_path(true, &set_lad(), &Proc { front: sp::PF_PENDING, ..Default::default() }), SelectPath::Procedure);

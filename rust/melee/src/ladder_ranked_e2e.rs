@@ -723,7 +723,7 @@ impl World {
         if ladder_flow {
             let random_stage = lad.on && lad.random_stage;
             let mut c = sc::CSS_CONFIRM.with(|c| *c);
-            let (_, tail) = sc::with(|o| sc::ladder_flow_frame(&mut c, o, trigger, ready, ck, color, local, winner, chose, random_stage, 7));
+            let (_, tail) = sc::with(|o| sc::ladder_flow_frame(&mut c, o, trigger, ready, ck, color, local, winner, chose, random_stage, 7, pr.front == sp::PF_PENDING));
             sc::CSS_CONFIRM.with(|x| *x = c);
             assert!(tail != sc::Tail::ToSss || !random_stage, "the ladder's chooser locks in with a stage");
             return;

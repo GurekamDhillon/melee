@@ -388,10 +388,11 @@ fn mid(b: &mut Batch, p: &Pen, a: &Atlas, d: &CardData, head: &str) {
     centred_plate(b, p, a, 54.0, 22.7, 17.3, THEM, look::BG, &head.to_uppercase());
 }
 
-/// The tiny plate's words (pure, tested): `GAME n · m–t` (my wins first); the score is the counted one the card has.
-/// Player-facing wording: the owner approves it.
+/// The tiny plate's words (pure, tested): `GAME n · m-t` (my wins first); the score is the counted one the card has.
+/// A plain hyphen: the UI font has no en dash (it drew "?" in the Dec 9 shot). Player-facing wording: the owner
+/// approves it.
 pub fn tiny_words(game_no: u8, score: [u8; 2]) -> String {
-    format!("{} \u{B7} {}\u{2013}{}", fill(S::Game, &game_no.to_string()).as_str().to_uppercase(), score[0], score[1])
+    format!("{} \u{B7} {}-{}", fill(S::Game, &game_no.to_string()).as_str().to_uppercase(), score[0], score[1])
 }
 
 /// The tiny plate's size (band units): one glance during the short load (Dec 9 owner verdict: the full card showed a
@@ -527,8 +528,8 @@ mod tests {
     /// draws it (a handful of quads, no portraits, no game list), still covering the whole window.
     #[test]
     fn intro_is_a_tiny_plate() {
-        assert_eq!(tiny_words(1, [0, 0]), "GAME 1 \u{B7} 0\u{2013}0");
-        assert_eq!(tiny_words(3, [1, 1]), "GAME 3 \u{B7} 1\u{2013}1");
+        assert_eq!(tiny_words(1, [0, 0]), "GAME 1 \u{B7} 0-0");
+        assert_eq!(tiny_words(3, [1, 1]), "GAME 3 \u{B7} 1-1");
         let strip = melee_modes::tu::setflow_view::Strip::default();
         let mk = |tiny| CardData {
             card: Card::Intro { kind: CardKind::Launch, game_no: 2, score: [1, 0], games: [Some(0x1F), None, None, None, None] },

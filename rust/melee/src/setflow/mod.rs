@@ -271,6 +271,9 @@ pub struct SetFlowLayer {
     /// The set's fighters last known (`[mine, theirs]`, external ids): the cells lose them between the lock-in and the
     /// match, and a rematch select starts without the opponent's until they lock in (Dec 9: DISC ART frames).
     chars: [Option<u8>; 2],
+    /// Whose set `chars` are (the opponent's code and name): another set's never shows (agy rv54: a new set entered
+    /// with no select frame off the flow between).
+    chars_of: (melee_modes::tu::slippi_css::Text<16>, melee_modes::tu::slippi_css::Text<32>),
     /// A demo shows the full intro card (`MELEE_SETFLOW_BIG_CARD=1`); the live set flow always the tiny plate.
     big_card: bool,
     /// Drawing this tick (a set flow on the online select).
@@ -375,6 +378,7 @@ impl SetFlowLayer {
             prompt: melee_modes::tu::setflow_view::Prompt::None,
             art: ArtCache::default(),
             chars: [None; 2],
+            chars_of: Default::default(),
             big_card: false,
             on: false,
             demo,
@@ -649,6 +653,10 @@ impl SetFlowLayer {
 
     /// The card (Task 11): `setflow_view::card` over the cells, with the score's tick when Counting turns to Score.
     fn card_step(&mut self, o: &Online, lad: &Ladder, p: &Proc, opt: &melee_modes::tu::setflow_opt::Optimism) {
+        if self.chars_of != (lad.code, lad.name) {
+            self.chars_of = (lad.code, lad.name);
+            self.chars = [None; 2];
+        }
         self.chars = latch_chars(self.chars, card_chars(p, o));
         let sh = project(p, opt);
         let card = melee_modes::tu::setflow_view::card(self.flow, lad, o, &sh, &self.log, self.card_kind);
@@ -1071,6 +1079,16 @@ mod tests {
         l.chars = [Some(20), Some(20)];
         l.step(GS_CSS as u8, true, &o, &Ladder::default(), &p);
         assert_eq!(l.chars, [None, None], "no set on the select: the next set starts unknown");
+        // another set's fighters never show, even with no select frame off the flow between (agy rv54)
+        let (o2, lad, p) = guided();
+        let opt = Default::default();
+        l.card_step(&o2, &lad, &p, &opt);
+        let first = l.chars;
+        assert!(first[0].is_some(), "the set's fighters are kept");
+        let mut lad2 = lad;
+        lad2.code = melee_modes::tu::slippi_css::Text::default();
+        l.card_step(&Online::default(), &lad2, &Proc::default(), &opt);
+        assert_eq!(l.chars, [None, None], "a new opponent: the old fighters are dropped");
         assert_eq!(fallback_line(1, None, -1), "setflow: art: the opponent's fighter is not known yet: DISC ART frame");
         assert_eq!(fallback_line(0, Some(20), 20), "setflow: art: my fighter 20 (kind 20) has no portrait from the disc: DISC ART frame");
         assert!(fallback_line(1, Some(200), -1).contains("fighter 200 has no port kind"));

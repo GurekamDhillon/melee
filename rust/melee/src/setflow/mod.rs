@@ -24,7 +24,10 @@ pub mod css;
 pub mod demo;
 pub mod look;
 pub mod motion;
+pub mod paint;
 pub mod plate;
+pub mod scene;
+pub mod tune;
 
 use melee_gx::ui::{Atlas, AtlasRect, UiFrame};
 use melee_modes::tu::setflow::{flow_of, one_way_at, screen_for, screens, seq_game, Flow, Local, OneWay};
@@ -286,6 +289,10 @@ pub struct SetFlowLayer {
     shot: Option<Shot>,
     /// Quads of the last draw (log / tests).
     pub last_quads: usize,
+    /// The in-scene screens (`scene.rs`): the select scene draws this piece; the overlay leaves it out. Built on the
+    /// first tick (never in a test that does not tick a select).
+    inscene: Option<scene::Composer>,
+    pub inscene_piece: Option<scene::Piece>,
 }
 
 /// The cards' fighters `[mine, theirs]` (external ids): the procedure's, else the select's own lock-in and the
@@ -343,7 +350,20 @@ impl SetFlowLayer {
             });
             eprintln!("setflow: TEST: demo {:02} (MELEE_SETFLOW_DEMO): the mockup's state in the select's cells every tick, drawn over any scene", l.demo.unwrap());
         }
+        l.inscene = Some(scene::Composer::from_env());
         l
+    }
+
+    /// The in-scene screens' tick (`scene.rs`): after the layer's pieces are known (or gone).
+    fn inscene_tick(&mut self) {
+        let Some(c) = self.inscene.as_mut() else { return };
+        let on = self.on;
+        let card = self.card.as_ref().filter(|_| on);
+        let board = self.board.as_ref().filter(|_| on);
+        let css = self.css.as_ref().filter(|_| on);
+        let hover_stage = board.map(|b| b.view.hovered).filter(|&h| h != 0);
+        let inp = scene::Input { card, board, css, chars: self.chars, hover_stage };
+        self.inscene_piece = c.tick(&inp);
     }
 
     pub fn with_demo(demo: Option<u8>) -> SetFlowLayer {
@@ -389,6 +409,8 @@ impl SetFlowLayer {
             demo_frame: 0,
             shot: None,
             last_quads: 0,
+            inscene: None,
+            inscene_piece: None,
         }
     }
 
@@ -416,6 +438,12 @@ impl SetFlowLayer {
         self.replay_seen(seen, now, crate::ladder_client::last_game_won());
         // the select->match transition: from `transition_begin` to the VS scene
         let vs = scene as u32 == melee_types::GS_VS;
+        // the match start: the select scene's render object for the in-scene screens is gone with its scene
+        if vs && self.inscene.is_some() && melee_modes::tu::select_scene::snapshot().gobj != 0 {
+            let ok = unsafe { melee_modes::tu::select_scene::leak_check() };
+            let (made, freed) = melee_modes::tu::select_scene::leak_counts();
+            eprintln!("setflow: in-scene render object at the match start: {} (made {made}, freed {freed})", if ok { "freed with its select" } else { "LEAKED" });
+        }
         if vs || !TO_MATCH.load(Ordering::Relaxed) {
             TO_MATCH.store(false, Ordering::Relaxed);
             self.local.to_match = false;
@@ -436,6 +464,7 @@ impl SetFlowLayer {
         // nothing read outside the select and the transition (the cells' locks are not taken in a fight)
         if self.demo.is_none() && !in_select(scene, online) && !(self.local.to_match && self.flow != Flow::Off) {
             self.on = false;
+            self.inscene_tick();
             return;
         }
         let o = melee_modes::tu::slippi_css::ONLINE.with(|o| o.clone());
@@ -458,6 +487,7 @@ impl SetFlowLayer {
             None => (scene, online),
         };
         self.step(scene, online, &o, &lad, &p);
+        self.inscene_tick();
     }
 
     /// The tick's logic over the cells' values (pure of the game: tested).
@@ -846,13 +876,21 @@ impl SetFlowLayer {
         let q0 = b.len();
         let mut p = Pen::new(0xFFFE);
         p.layer = cmd::LAYER_MENU;
+        // the piece the select scene draws itself (`scene.rs`) is left out here
+        let inscene = self.inscene_piece;
         if let Some(d) = self.card {
             // the card covers every other piece (the score strip, the board, the select's stamps)
-            cards::draw(b, &mut p, a, &mut self.art, &d);
+            if !matches!(inscene, Some(scene::Piece::Plate | scene::Piece::Over)) {
+                cards::draw(b, &mut p, a, &mut self.art, &d);
+            }
         } else if let Some(d) = self.board {
-            board::draw(b, &mut p, a, &mut self.art, &d);
+            if inscene != Some(scene::Piece::Board) {
+                board::draw(b, &mut p, a, &mut self.art, &d);
+            }
         } else if let Some(d) = self.css {
-            css::draw(b, &mut p, a, &d);
+            if inscene != Some(scene::Piece::Css) {
+                css::draw(b, &mut p, a, &d);
+            }
         } else if let Some(d) = self.plate {
             plate::draw(b, &mut p, a, &d);
         } else if self.conn.is_none() && self.err.is_none() {

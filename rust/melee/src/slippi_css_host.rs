@@ -544,6 +544,10 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
             // this side's rng offset goes with the lock-in (Slippi's selections carry it; the decider's is the match's):
             // the match goes on on this link, nothing is sent again
             let rng_offset = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(1) ^ 0x9E37_79B9) % 0xFFFF;
+            // tests (builds without real-net): MELEE_SLIPPI_TEST_RNG_OFFSET=<hex> fixes it, so two runs play the same match
+            // (the voice on / off checksum comparison)
+            #[cfg(not(feature = "real-net"))]
+            let rng_offset = std::env::var("MELEE_SLIPPI_TEST_RNG_OFFSET").ok().and_then(|v| u32::from_str_radix(v.trim().trim_start_matches("0x"), 16).ok()).map_or(rng_offset, |v| v % 0xFFFF);
             mine_sel = Selections {
                 character_id: ck,
                 character_color: color,

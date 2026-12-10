@@ -439,10 +439,15 @@ impl SetFlowLayer {
         // the select->match transition: from `transition_begin` to the VS scene
         let vs = scene as u32 == melee_types::GS_VS;
         // the match start: the select scene's render object for the in-scene screens is gone with its scene
-        if vs && self.inscene.is_some() && melee_modes::tu::select_scene::snapshot().gobj != 0 {
-            let ok = unsafe { melee_modes::tu::select_scene::leak_check() };
-            let (made, freed) = melee_modes::tu::select_scene::leak_counts();
-            eprintln!("setflow: in-scene render object at the match start: {} (made {made}, freed {freed})", if ok { "freed with its select" } else { "LEAKED" });
+        {
+            static SAID: AtomicBool = AtomicBool::new(false);
+            if vs && self.inscene.is_some() && !SAID.swap(true, Ordering::Relaxed) {
+                let ok = unsafe { melee_modes::tu::select_scene::leak_check() };
+                let (made, freed) = melee_modes::tu::select_scene::leak_counts();
+                eprintln!("setflow: in-scene render objects at the match start: {} (made {made}, freed {freed})", if ok && made == freed { "all freed with their selects" } else { "LEAKED" });
+            } else if !vs {
+                SAID.store(false, Ordering::Relaxed);
+            }
         }
         if vs || !TO_MATCH.load(Ordering::Relaxed) {
             TO_MATCH.store(false, Ordering::Relaxed);

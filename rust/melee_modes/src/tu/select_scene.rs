@@ -257,7 +257,14 @@ pub unsafe fn sss_enter(cam: *mut HSD_GObj, root: *mut HSD_JObj) {
 }
 
 unsafe fn enter(scene: u8, cam: *mut HSD_GObj, root: *mut HSD_JObj) {
-    leak_check();
+    // a render object still up from a select that left without its exit (a re-entry from a sub-screen): freed, never
+    // a second one beside it
+    if HOOKS.with(|h| h.gobj) != 0 {
+        if !leak_check() || HOOKS.with(|h| h.gobj) != 0 {
+            eprintln!("select scene: the last select's render object was still up at this build: freed");
+            exit();
+        }
+    }
     if !hooks_on() {
         HOOKS.with(|h| {
             h.scene = SCENE_NONE;
@@ -282,15 +289,37 @@ unsafe fn enter(scene: u8, cam: *mut HSD_GObj, root: *mut HSD_JObj) {
     eprintln!("select scene: {} render object up (the set-flow screens draw in the scene)", if scene == SCENE_CSS { "CSS" } else { "SSS" });
 }
 
-/// The select scene is leaving (its `OnExit`): the render object goes with the scene's objects; the cell forgets it.
+/// The select scene is leaving (its `OnExit`, or a sub-screen / quit that frees its camera and model first): the
+/// render object is freed here, before what it reads goes; the cell forgets the scene. Idempotent.
 pub unsafe fn exit() {
-    HOOKS.with(|h| {
-        if h.gobj != 0 {
-            h.scene = SCENE_NONE;
-            h.cam = 0;
-            h.root = 0;
+    let g = HOOKS.with(|h| {
+        let g = h.gobj;
+        h.scene = SCENE_NONE;
+        h.cam = 0;
+        h.root = 0;
+        g
+    });
+    if g == 0 {
+        return;
+    }
+    let mut alive = false;
+    all_gobjs(|x| {
+        if x as usize == g && is_ours(x) {
+            alive = true;
         }
     });
+    if alive {
+        melee_runtime::tu::gobjplink::HSD_GObjFree(g as *mut HSD_GObj);
+    }
+    HOOKS.with(|h| {
+        h.gobj = 0;
+        h.freed += 1;
+    });
+}
+
+/// `x` is a render object of ours (its render callback is [`render`]).
+unsafe fn is_ours(x: *mut HSD_GObj) -> bool {
+    (*x).render_cb.map(|f| f as *const () as usize) == Some(render as *const () as usize)
 }
 
 /// Every GObj alive (the process links' lists), for the leak check.
@@ -318,7 +347,7 @@ pub unsafe fn leak_check() -> bool {
     }
     let mut alive = false;
     all_gobjs(|x| {
-        if x as usize == g && (*x).render_cb.map(|f| f as *const () as usize) == Some(render as *const () as usize) {
+        if x as usize == g && is_ours(x) {
             alive = true;
         }
     });

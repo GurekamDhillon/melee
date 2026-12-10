@@ -249,8 +249,20 @@ fn sjis(c: char) -> Option<(u8, u8)> {
         '&' => (0x81, 0x95),
         '/' => (0x81, 0x5E),
         '+' => (0x81, 0x7B),
-        '…' => (0x81, 0x63),
         '·' => (0x81, 0x45),
+        '_' => (0x81, 0x51),
+        '$' => (0x81, 0x90),
+        '%' => (0x81, 0x93),
+        '*' => (0x81, 0x96),
+        '@' => (0x81, 0x97),
+        '[' => (0x81, 0x6D),
+        ']' => (0x81, 0x6E),
+        ';' => (0x81, 0x47),
+        '<' => (0x81, 0x83),
+        '=' => (0x81, 0x81),
+        '>' => (0x81, 0x84),
+        '"' => (0x81, 0x68),
+        '~' => (0x81, 0x60),
         _ => return None,
     })
 }
@@ -412,7 +424,9 @@ fn layout(f: &mut Font, s: &str, st: &TextStyle) -> (Vec<(std::sync::Arc<Glyph>,
     let mut pen = 0.0f32;
     let mut out = Vec::new();
     let mut right = 0.0f32;
-    for c in s.chars() {
+    // the font has no ellipsis (agy rv56 #3): three dots
+    let expanded: String = s.replace('…', "...");
+    for c in expanded.chars() {
         if c == ' ' {
             pen += 32.0 * st.space_em;
             continue;
@@ -538,7 +552,7 @@ mod tests {
     #[test]
     fn approved_words_map_to_sjis() {
         for w in ["LOCK IN?", "(A) Yes (B) No", "LOCKED IN", "GAME 3", "2-1", "COUNTING GAME 2…", "YOUR STRIKE", "WINNER"] {
-            for c in w.chars().filter(|&c| c != ' ') {
+            for c in w.replace('…', "...").chars().filter(|&c| c != ' ') {
                 assert!(sjis(c).is_some(), "{c:?} in {w}");
             }
         }

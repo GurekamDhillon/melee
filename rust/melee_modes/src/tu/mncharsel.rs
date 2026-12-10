@@ -5713,6 +5713,8 @@ pub unsafe extern "C" fn mnCharSel_Scene_OnFrame() {
             sfxBack();
         }
         3 => {
+            // the select's sub-screen frees its camera and model: the in-scene screens' object goes first
+            super::select_scene::exit();
             ext::mn_8022F138(1, 8);
             ext::HSD_SisLib_803A5E70();
             ext::mn_80231804(mnCharSel_804D6CD4, 1);
@@ -5720,6 +5722,8 @@ pub unsafe extern "C" fn mnCharSel_Scene_OnFrame() {
             sfxForward();
         }
         4 => {
+            // the select's sub-screen frees its camera and model: the in-scene screens' object goes first
+            super::select_scene::exit();
             ext::mn_8022F138(1, 8);
             ext::HSD_SisLib_803A5E70();
             ext::mnNameNew_EnterFromMnCharSel(mnCharSel_804D6CD4, mnCharSel_804D6CF9 as i32);

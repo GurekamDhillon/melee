@@ -42,7 +42,8 @@ macro_rules! look {
     (@ty f) => { f32 };
     (@ty c) => { u32 };
     (@parse f, $v:expr) => { $v.trim().parse::<f32>().ok().filter(|x| x.is_finite()) };
-    (@parse c, $v:expr) => { u32::from_str_radix($v.trim().trim_start_matches('#').trim_start_matches("0x"), 16).ok() };
+    // RRGGBBAA: exactly eight hex digits (a six-digit colour would be read with alpha 0: invisible; agy rv56 #5)
+    (@parse c, $v:expr) => { Some($v.trim().trim_start_matches("0x")).filter(|h| h.len() == 8).and_then(|h| u32::from_str_radix(h, 16).ok()) };
     (@fmt f, $v:expr) => { format!("{}", $v) };
     (@fmt c, $v:expr) => { format!("{:08X}", $v) };
 }
@@ -120,6 +121,7 @@ look! {
     tile_hover: c = 0xFFD228FF, "the hovered tile's frame";
     tile_frame_w: f = 1.7, "a tile's frame width";
     tile_hover_w: f = 2.7, "the hovered tile's frame width";
+    board_ask_size: f = 18.0, "the board's LOCK IN? stamp's em, over the asked tile";
     struck_dark: f = 0.45, "a struck tile's darkening";
     me_color: c = 0xC81E1EFF, "my name's plate on a struck tile (P1 red)";
     opp_color: c = 0x285ADCFF, "the opponent's name's plate on a struck tile (P2 blue)";
@@ -216,8 +218,9 @@ impl Tuner {
             }
             return false;
         }
-        self.stamp = m;
+        // the time is taken only once the text was read (a save caught mid-write is read at the next poll; agy rv56 #5)
         let Ok(text) = std::fs::read_to_string(p) else { return false };
+        self.stamp = m;
         let (l, bad) = parse(&text);
         if !bad.is_empty() {
             eprintln!("setflow: look file: unknown or bad keys: {}", bad.join(", "));
@@ -246,6 +249,8 @@ mod tests {
         assert_eq!(l.stamp_angle, 7.5);
         assert_eq!(l.stamp_top, 0x11223344);
         assert_eq!(bad, vec!["nope".to_string()]);
+        let (_, bad) = parse("stamp_top = FF0000\n");
+        assert_eq!(bad, vec!["stamp_top".to_string()], "six digits: refused, not alpha 0");
     }
 
     /// `cargo test -p melee write_look_template -- --ignored`: rewrites look.ini from the template.

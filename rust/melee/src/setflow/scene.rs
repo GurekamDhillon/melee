@@ -91,6 +91,9 @@ pub struct Composer {
     /// The one white block solid sprites stretch (a dim ground).
     white: Box<[u8]>,
     pub piece: Option<Piece>,
+    /// The piece the last tick handed the scene: the frame the scene draws next shows it (the scene renders before
+    /// this tick runs), so the overlay leaves a piece out only once the scene drew it (agy rv56 #1).
+    published: Option<Piece>,
     tick: u64,
     /// The last raster's milliseconds and pixels (logs).
     pub last_ms: f32,
@@ -102,7 +105,7 @@ impl Composer {
         let phases = Phases::parse(std::env::var("MELEE_SELECT_SCENE").ok().as_deref());
         let mut white = vec![0u8; 64].into_boxed_slice();
         white.fill(0xFF);
-        let c = Composer { phases, tuner: Tuner::from_env(), font: Font::new(), key: 0, sprites: Vec::new(), live: None, retired: Vec::new(), white, piece: None, tick: 0, last_ms: 0.0, said: false };
+        let c = Composer { phases, tuner: Tuner::from_env(), font: Font::new(), key: 0, sprites: Vec::new(), live: None, retired: Vec::new(), white, piece: None, published: None, tick: 0, last_ms: 0.0, said: false };
         // the select scenes make their render object from the first select on
         ss::publish(phases.any(), false, 1.0, &[], 0);
         eprintln!("setflow: in-scene screens: {phases:?}");
@@ -128,6 +131,7 @@ impl Composer {
                 self.key = 0;
             }
             self.piece = None;
+            self.published = None;
             ss::publish(self.phases.any(), false, scale, &[], self.tick);
             return None;
         }
@@ -147,7 +151,10 @@ impl Composer {
         }
         self.piece = piece;
         ss::publish(true, false, scale, &self.sprites, self.tick);
-        piece
+        // the overlay keeps drawing the piece on the frame the scene has not drawn it yet
+        let shown = if self.published == piece { piece } else { None };
+        self.published = piece;
+        shown
     }
 
     fn choose(&self, inp: &Input) -> Option<Piece> {
@@ -172,7 +179,15 @@ impl Composer {
         use std::hash::{Hash, Hasher};
         let mut k = std::collections::hash_map::DefaultHasher::new();
         let text = match piece {
-            Piece::Board => inp.board.map(|b| format!("{:?}{:?}{:?}", b.view, b.strip, inp.hover_stage)),
+            Piece::Board => inp.board.map(|b| {
+                // the board's pictures do not show the rollback shake or the per-tile hover flag (agy rv56 #7)
+                let mut v = b.view;
+                for t in &mut v.tiles {
+                    t.shake = 0;
+                    t.hover_me = false;
+                }
+                format!("{:?}{:?}{:?}{}", v, b.strip, inp.hover_stage, b.step)
+            }),
             Piece::Css => inp.css.map(|c| format!("{:?}{:?}{:?}", c.view, c.strip, inp.chars)),
             Piece::Plate | Piece::Over => inp.card.map(|c| format!("{:?}{:?}{:?}", c.card, c.strip, inp.chars)),
         };
@@ -216,6 +231,22 @@ impl Composer {
         }
         // the white block is the composer's own (never retired): its sprites point at it
         (out.sprites, out.blocks)
+    }
+}
+
+impl Drop for Composer {
+    /// The scene draws nothing of ours any more, and the renderer's cache forgets every block (agy rv56 #6).
+    fn drop(&mut self) {
+        ss::publish(false, false, 1.0, &[], self.tick);
+        self.retire();
+        let forget = |t: &[u8]| {
+            let lo = t.as_ptr() as usize;
+            melee_engine::gxbridge::forget_range(lo, lo + t.len());
+        };
+        for b in &self.retired {
+            b.tex.iter().for_each(|t| forget(t));
+        }
+        forget(&self.white);
     }
 }
 
@@ -332,6 +363,7 @@ fn board(o: &mut Out, f: &mut Font, l: &Look, b: &super::board::BoardData, hover
         let total = l.tile_w * n as f32 + l.tile_gap * (n as f32 - 1.0);
         let x0 = (640.0 - total) * 0.5;
         let mut c = Canvas::new(total + fr * 2.0, l.tile_h + fr * 2.0, o.s);
+        let mut asks = Vec::new();
         for (i, t) in v.tiles[..n].iter().enumerate() {
             let x = fr + i as f32 * (l.tile_w + l.tile_gap);
             let hovered = v.mine && Some(t.id) == hover && t.look != TL_STRUCK && t.look != TL_BANNED;
@@ -351,29 +383,57 @@ fn board(o: &mut Out, f: &mut Font, l: &Look, b: &super::board::BoardData, hover
             if struck {
                 let (name, col) = if t.by_me { (b.strip.me.as_str(), l.me_color) } else { (b.strip.opp.as_str(), l.opp_color) };
                 let ns = plain(l, l.struck_name_size, 0xFFFFFFFF);
-                let nw = measure(f, name, &ns).min(l.tile_w - 6.0);
+                // cut to the tile (agy rv56 #4: a long name ran into the next tile)
+                let name = fit(f, name, &ns, l.tile_w - 12.0);
+                let nw = measure(f, &name, &ns);
                 let (ph, py) = (ns.size + 2.0, fr + l.tile_h - ns.size - 4.0);
                 c.rect(x + 2.7, py, nw + 6.7, ph, col);
-                c.text(f, name, x + 6.0, py + 1.0, &ns);
+                c.text(f, &name, x + 6.0, py + 1.0, &ns);
+            }
+            if asked {
+                let st = stamp(f, l, o.s, s(S::LockInQ), l.board_ask_size, l.stamp_top, l.stamp_bottom, 1.0);
+                asks.push((st, x));
             }
         }
         o.put(c, Anchor::Screen, x0 - fr, l.tile_y - fr);
+        // the board's LOCK IN? stamped over the asked tile
+        for (st, x) in asks {
+            let (w, h) = (st.w as f32 / o.s, st.h as f32 / o.s);
+            o.put(st, Anchor::Screen, x0 - fr + x + (l.tile_w - w) * 0.5, l.tile_y + (l.tile_h - h) * 0.5);
+        }
     }
-    // the hovered stage's name, in the disc's own lettering
-    if let Some(p) = hover.filter(|_| v.mine).and_then(|id| melee_modhost::ui::stage_art::get(id, 2)) {
+    // the hovered stage's name, in the disc's own lettering (an open tile only)
+    let open = |id: u16| v.tiles[..n].iter().any(|t| t.id == id && !matches!(t.look, TL_STRUCK | TL_BANNED | TL_OUT));
+    if let Some(p) = hover.filter(|&id| v.mine && open(id)).and_then(|id| melee_modhost::ui::stage_art::get(id, 2)) {
         let (w, h) = (p.w as f32 * l.stage_name_scale, p.h as f32 * l.stage_name_scale);
         let mut c = Canvas::new(w, h, o.s);
         c.pic(&p, 0.0, 0.0, w, h, 0.5, false, 0.0);
         o.put(c, Anchor::Screen, (640.0 - w) * 0.5, l.stage_name_y);
     }
-    // the A prompt (my turn)
+    // the prompt (my turn): the step's word; the question's (A) Yes (B) No while LOCK IN? is up
     if v.mine {
-        let items = [(l.button_a, "A", s(S::Strike))];
-        let w = buttons_w(f, l, l.prompt_size, &items);
+        let word = match b.step {
+            melee_modes::tu::slippi_proc::PS_BAN => s(S::Ban),
+            melee_modes::tu::slippi_proc::PS_PICK => s(S::Pick),
+            _ => s(S::Strike),
+        };
+        let one = [(l.button_a, "A", word)];
+        let two = [(l.button_a, "A", "Yes"), (l.button_b, "B", "No")];
+        let items: &[(u32, &str, &str)] = if v.asking.is_some() { &two } else { &one };
+        let w = buttons_w(f, l, l.prompt_size, items);
         let mut c = Canvas::new(w + 4.0, l.prompt_size * 1.4, o.s);
-        buttons(&mut c, f, l, 2.0, l.prompt_size * 0.2, l.prompt_size, &items);
+        buttons(&mut c, f, l, 2.0, l.prompt_size * 0.2, l.prompt_size, items);
         o.put(c, Anchor::Screen, (640.0 - w) * 0.5, l.prompt_y);
     }
+}
+
+/// `s` cut (whole characters) to fit `w`.
+fn fit(f: &mut Font, s: &str, st: &TextStyle, w: f32) -> String {
+    let mut t: String = s.to_string();
+    while !t.is_empty() && measure(f, &t, st) > w {
+        t.pop();
+    }
+    t
 }
 
 /// A stamp's canvas: the word tilted, its box's size.

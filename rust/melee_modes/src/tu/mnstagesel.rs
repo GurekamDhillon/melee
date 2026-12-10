@@ -4864,6 +4864,8 @@ pub unsafe extern "C" fn mnStageSel_Scene_OnFrame() {
     {
         sfxBack();
         lb_800145F4();
+        // the camera goes: the in-scene screens' object first (it reads it)
+        super::select_scene::exit();
         HSD_GObjFree(mnStageSel_804D6C9C);
         mn_8022F268();
         gm_ChangeGameModeAfterCurrentScene(GM_MENU as i32);

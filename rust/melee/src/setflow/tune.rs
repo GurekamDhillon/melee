@@ -71,10 +71,10 @@ look! {
     // ---- lock-in B: the door stamp
     ask_tint: c = 0xFFBE2848, "my door's gold light while LOCK IN? is up (alpha: strength)";
     locked_tint: c = 0xFFFFE62E, "my door's flash once LOCKED IN";
-    stamp_size: f = 30.0, "the stamp's em (LOCK IN? / LOCKED IN / WINNER)";
+    stamp_size: f = 24.0, "the stamp's em (LOCK IN? / LOCKED IN / WINNER)";
     stamp_angle: f = 10.0, "the stamp's tilt, degrees (counter-clockwise)";
     stamp_x: f = 6.0, "the stamp's left in the door";
-    stamp_y: f = 14.0, "the stamp's top in the door";
+    stamp_y: f = 20.0, "the stamp's top in the door";
     stamp_top: c = 0xFFDC3CFF, "LOCK IN? / WINNER fill, top";
     stamp_bottom: c = 0xB39A2AFF, "LOCK IN? / WINNER fill, bottom";
     stamp_locked_top: c = 0xFFFFFFFF, "LOCKED IN fill, top";
@@ -82,7 +82,7 @@ look! {
     stamp_outline: c = 0x000000FF, "the stamp's outline";
     stamp_outline_w: f = 2.3, "the stamp's outline width";
     pending_alpha: f = 0.5, "a pending LOCKED IN (sent, not answered): the stamp's opacity";
-    opp_stamp_size: f = 24.0, "the opponent's LOCKED IN stamp's em";
+    opp_stamp_size: f = 20.0, "the opponent's LOCKED IN stamp's em";
     // ---- the tag row's buttons ((A) Yes (B) No)
     tagrow_widen: f = 40.0, "the asking tag row's extra width over the plate";
     tag_fill: c = 0x121014FF, "the tag plate's fill";
@@ -140,7 +140,7 @@ look! {
     badge_edge: c = 0x788296FF, "the badge's edge";
     badge_edge_w: f = 2.7, "the badge's edge width";
     badge_text: c = 0xC8CDD7FF, "the badge's score";
-    badge_text_size: f = 30.0, "the badge's score em";
+    badge_text_size: f = 21.0, "the badge's score em";
     plate_gap: f = 10.0, "between GAME n and the badge";
     plate_y: f = 203.3, "the plate's top";
     counting_size: f = 14.0, "COUNTING GAME n… em";

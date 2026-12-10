@@ -417,6 +417,8 @@ fn run_one(args: &[String], sess: u64) -> Result<(), String> {
         crate::room_keeper::start(j, opener, mode, found.relay);
     }
     let p = found.paired;
+    // voice chat (voice_host.rs): offered only on a YouGame match's link, never a Slippi one
+    VOICE_LINK.store(found.side == ym::Side::YouGame, std::sync::atomic::Ordering::Relaxed);
     let r = link(&p, port, max_s, sess);
     if !matches!(r, Ok(true)) {
         crate::room_keeper::close();
@@ -425,6 +427,9 @@ fn run_one(args: &[String], sess: u64) -> Result<(), String> {
 }
 
 /// The link to the opponent through the select: Ok(true) when both locked in (the handoff is set).
+/// The next `link` is a YouGame match's (its opponent came from YouGame's rooms): voice chat may be offered on it.
+static VOICE_LINK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn link(p: &crate::slippi_np::Paired, port: u16, max_s: u64, sess: u64) -> Result<bool, String> {
     if sc::cancelled(sess) {
         eprintln!("online css: session: cancelled after matchmaking");
@@ -463,6 +468,9 @@ fn link(p: &crate::slippi_np::Paired, port: u16, max_s: u64, sess: u64) -> Resul
     }
     let udp = udp.map_err(|e| format!("bind: {e}"))?;
     let mut cl = Client::new(Box::new(udp), p.local_port, p.peer, p.remote_port);
+    if VOICE_LINK.swap(false, std::sync::atomic::Ordering::Relaxed) {
+        crate::voice_host::offer(&mut cl);
+    }
     cl.set_fallback(p.fallback);
     cl.connect_timeout_ms = 30000;
     lock_in(cl, p, port, max_s, sess)

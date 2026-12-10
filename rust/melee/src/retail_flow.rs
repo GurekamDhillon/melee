@@ -1071,6 +1071,8 @@ impl RetailPlay {
         let gameplay = matches!(self.cur.1, 2 | 3);
         four = self.delay_line.apply(four, gameplay && self.net.is_none() && self.feed.is_none() && self.sync.is_none());
         let in_vs = self.engine().is_some_and(|e| !e.ended && e.mode_scene().1 == crate::play_net::SCENE_VS);
+        // proximity voice chat (voice_host.rs): push to talk, the mute key, the fighters' places; read only
+        crate::voice_host::tick(pads, &live_pads, in_vs && self.net.is_some() && self.feed.is_none());
         // the pose rig drives its ports' pads in the match (pose_rig.rs); offline only, never with a session
         let rig_on = self.pose_rig.is_some() && self.net.is_none() && self.sync.is_none() && self.feed.is_none() && !self.hosted;
         if rig_on && in_vs {

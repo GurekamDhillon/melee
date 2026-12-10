@@ -1412,6 +1412,7 @@ dependencies = [
  "melee_runtime",
  "melee_script",
  "melee_types",
+ "melee_voice",
  "melee_world",
  "mex_import",
  "miniz_oxide 0.8.9",

@@ -66,6 +66,7 @@ mod ident;
 mod mods;
 mod gx_backend;
 mod ui;
+mod voice_host;
 mod retail;
 mod play;
 #[cfg(feature = "corev1")]

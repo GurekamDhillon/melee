@@ -445,7 +445,7 @@ pub fn pump(cl: &mut melee_net::slippi::Client) {
                 "chat: match link {}, ports {local_port}/{remote_port}, {}, the peer {}",
                 c.serial,
                 if friendly { "friendly" } else { "matchmaking" },
-                if takes { "takes chat" } else { "has no chat (nothing is sent to it)" }
+                if takes { "takes chat" } else { "has not said it takes chat (nothing is sent to it until it does)" }
             ));
         }
         if takes != c.session.takes_chat {

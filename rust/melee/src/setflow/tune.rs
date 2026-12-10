@@ -74,7 +74,7 @@ look! {
     locked_tint: c = 0xFFFFE62E, "my door's flash once LOCKED IN";
     stamp_size: f = 24.0, "the stamp's em (LOCK IN? / LOCKED IN / WINNER)";
     stamp_angle: f = 10.0, "the stamp's tilt, degrees (counter-clockwise)";
-    stamp_x: f = 6.0, "the stamp's left in the door";
+    stamp_x: f = 0.0, "the stamp's nudge right of centred on the portrait window";
     stamp_y: f = 20.0, "the stamp's top in the door";
     stamp_top: c = 0xFFDC3CFF, "LOCK IN? / WINNER fill, top";
     stamp_bottom: c = 0xB39A2AFF, "LOCK IN? / WINNER fill, bottom";
@@ -84,6 +84,7 @@ look! {
     stamp_outline_w: f = 2.3, "the stamp's outline width";
     pending_alpha: f = 0.5, "a pending LOCKED IN (sent, not answered): the stamp's opacity";
     opp_stamp_size: f = 20.0, "the opponent's LOCKED IN stamp's em";
+    opp_stamp_dy: f = 8.0, "the opponent's LOCKED IN stamp below the stamp top";
     // ---- the tag row's buttons ((A) Yes (B) No)
     tagrow_widen: f = 40.0, "the asking tag row's extra width over the plate";
     tag_fill: c = 0x121014FF, "the tag plate's fill";

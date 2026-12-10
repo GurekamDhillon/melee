@@ -107,7 +107,7 @@ impl Composer {
         white.fill(0xFF);
         let c = Composer { phases, tuner: Tuner::from_env(), font: Font::new(), key: 0, sprites: Vec::new(), live: None, retired: Vec::new(), white, piece: None, published: None, tick: 0, last_ms: 0.0, said: false };
         // the select scenes make their render object from the first select on
-        ss::publish(phases.any(), false, 1.0, &[], 0);
+        ss::publish(phases.any(), false, 1.0, &[], 0, false);
         eprintln!("setflow: in-scene screens: {phases:?}");
         c
     }
@@ -132,7 +132,7 @@ impl Composer {
             }
             self.piece = None;
             self.published = None;
-            ss::publish(self.phases.any(), false, scale, &[], self.tick);
+            ss::publish(self.phases.any(), false, scale, &[], self.tick, false);
             return None;
         }
         let key = self.key_of(piece.unwrap(), inp, scale, h.scene) ^ (self.tuner.version as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
@@ -150,7 +150,8 @@ impl Composer {
             }
         }
         self.piece = piece;
-        ss::publish(true, false, scale, &self.sprites, self.tick);
+        // the plate covers the whole select: drawn over its cursors too (the other pieces sit under them)
+        ss::publish(true, false, scale, &self.sprites, self.tick, piece == Some(Piece::Plate));
         // the overlay keeps drawing the piece on the frame the scene has not drawn it yet
         let shown = if self.published == piece { piece } else { None };
         self.published = piece;
@@ -237,7 +238,7 @@ impl Composer {
 impl Drop for Composer {
     /// The scene draws nothing of ours any more, and the renderer's cache forgets every block (agy rv56 #6).
     fn drop(&mut self) {
-        ss::publish(false, false, 1.0, &[], self.tick);
+        ss::publish(false, false, 1.0, &[], self.tick, false);
         self.retire();
         let forget = |t: &[u8]| {
             let lo = t.as_ptr() as usize;
@@ -452,6 +453,12 @@ fn stamp(f: &mut Font, l: &Look, s: f32, word: &str, size: f32, top: u32, bottom
     c
 }
 
+/// A stamp's left in its door (layout rule: every stamp centred on the door's portrait window, `stamp_x` a nudge
+/// from there), from the stamp canvas's own width.
+pub(super) fn stamp_left(l: &Look, st: &Canvas) -> f32 {
+    l.csp_x + (l.csp_w - st.w as f32 / st.s) * 0.5 + l.stamp_x
+}
+
 /// The tag plate's box in the door (and its word, centred).
 fn tag_plate(c: &mut Canvas, f: &mut Font, l: &Look, x: f32, y: f32, w: f32, word: Option<&str>) {
     c.round_box(x, y, w, l.tag_h, 0.0, l.tag_fill, l.tag_edge, l.tag_edge_w);
@@ -499,7 +506,8 @@ fn css(o: &mut Out, f: &mut Font, l: &Look, d: &super::css::CssData, chars: [Opt
                 _ => unreachable!(),
             };
             let st = stamp(f, l, o.s, word, l.stamp_size, top, bottom, alpha);
-            o.put(st, anchor, dx + l.stamp_x, dy + l.stamp_y);
+            let sx = stamp_left(l, &st);
+            o.put(st, anchor, dx + sx, dy + l.stamp_y);
             if asking {
                 // the tag row carries the question's buttons in the tag's own look
                 let w = l.tag_w + l.tagrow_widen;
@@ -519,7 +527,8 @@ fn css(o: &mut Out, f: &mut Font, l: &Look, d: &super::css::CssData, chars: [Opt
     o.put(c, anchor, dx + l.door1_dx, dy);
     if let Stamp::Locked { pending } = d.view.stamps[1] {
         let st = stamp(f, l, o.s, s(S::LockedIn), l.opp_stamp_size, l.stamp_locked_top, l.stamp_locked_bottom, if pending { l.pending_alpha } else { 1.0 });
-        o.put(st, anchor, dx + l.door1_dx + l.stamp_x, dy + l.stamp_y + 8.0);
+        let sx = stamp_left(l, &st);
+        o.put(st, anchor, dx + l.door1_dx + sx, dy + l.stamp_y + l.opp_stamp_dy);
     }
 }
 
@@ -584,7 +593,8 @@ fn over(o: &mut Out, f: &mut Font, l: &Look, d: &super::cards::CardData, chars: 
         o.put(c, anchor, dx + l.door1_dx, dy);
     }
     let st = stamp(f, l, o.s, "WINNER", l.stamp_size, l.stamp_top, l.stamp_bottom, 1.0);
-    o.put(st, anchor, dx + if won { 0.0 } else { l.door1_dx } + l.stamp_x, dy + l.stamp_y);
+    let sx = stamp_left(l, &st);
+    o.put(st, anchor, dx + if won { 0.0 } else { l.door1_dx } + sx, dy + l.stamp_y);
     let name = if won { d.strip.me.as_str() } else { d.strip.opp.as_str() };
     let word = format!("{}  {}-{}", fill(S::Wins, name).as_str(), score[0].max(score[1]), score[0].min(score[1]));
     let rib = ribbon(f, l, o.s, 640.0, l.over_ribbon_h, &word, None);

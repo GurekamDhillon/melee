@@ -84,11 +84,16 @@ pub struct Hooks {
     pub sprites: [Sprite; MAX_SPRITES],
     /// The layer's tick that wrote them (logs).
     pub tick: u64,
+    /// The sprites cover the whole select (the intro plate): drawn by the cover object, over the cursors too.
+    pub cover: bool,
     // ---- written by the scene side (view facts, never game state)
     /// The select scene whose render object is alive.
     pub scene: u8,
     /// Its render object and camera, and its menu model's root (the joints anchors name).
     pub gobj: usize,
+    /// The cover object (0: none): the same render, on the last GX link (over the whole scene, cursors included),
+    /// for a covering piece only.
+    pub gobj_cover: usize,
     pub cam: usize,
     pub root: usize,
     /// Frames the render object has drawn in this scene.
@@ -102,7 +107,7 @@ pub struct Hooks {
 
 impl Default for Hooks {
     fn default() -> Self {
-        Hooks { on: false, probe: false, scale: 1.0, n: 0, sprites: [Sprite::NONE; MAX_SPRITES], tick: 0, scene: SCENE_NONE, gobj: 0, cam: 0, root: 0, frames: 0, made: 0, freed: 0, drawn: 0 }
+        Hooks { on: false, probe: false, scale: 1.0, n: 0, sprites: [Sprite::NONE; MAX_SPRITES], tick: 0, cover: false, scene: SCENE_NONE, gobj: 0, gobj_cover: 0, cam: 0, root: 0, frames: 0, made: 0, freed: 0, drawn: 0 }
     }
 }
 
@@ -110,9 +115,10 @@ impl Default for Hooks {
 pub static HOOKS: HostCell<Hooks> = HostCell::new(&melee_hoststate::SELECT_SCENE, Hooks::default);
 
 /// The layer's frame of sprites (its tick): replaces the last one.
-pub fn publish(on: bool, probe: bool, scale: f32, sprites: &[Sprite], tick: u64) {
+pub fn publish(on: bool, probe: bool, scale: f32, sprites: &[Sprite], tick: u64, cover: bool) {
     HOOKS.with(|h| {
         h.on = on;
+        h.cover = cover;
         h.probe = probe;
         h.scale = if scale > 0.0 { scale } else { 1.0 };
         let n = sprites.len().min(MAX_SPRITES);
@@ -281,9 +287,15 @@ unsafe fn enter(scene: u8, cam: *mut HSD_GObj, root: *mut HSD_JObj) {
     // above the P1 cursor"): on the camera's link, after the scene's models there, before the pucks and the hands
     let (link, prio) = scene_link(scene);
     melee_runtime::tu::gobjgxlink::GObj_SetupGXLink(g, Some(render), link, prio);
+    // a covering piece (the intro plate's black ground) goes over everything, the cursors too, as all of it did before
+    let gc = melee_runtime::tu::gobjplink::GObj_Create(GOBJ_CLASS, GOBJ_PLINK, 0);
+    if !gc.is_null() {
+        melee_runtime::tu::gobjgxlink::GObj_SetupGXLinkMax(gc, Some(render), 0xFF);
+    }
     HOOKS.with(|h| {
         h.scene = scene;
         h.gobj = g as usize;
+        h.gobj_cover = gc as usize;
         h.cam = cam as usize;
         h.root = root as usize;
         h.frames = 0;
@@ -319,13 +331,26 @@ pub const SSS_CURSOR_PRIO: u32 = 0x86;
 /// The select scene is leaving (its `OnExit`, or a sub-screen / quit that frees its camera and model first): the
 /// render object is freed here, before what it reads goes; the cell forgets the scene. Idempotent.
 pub unsafe fn exit() {
-    let g = HOOKS.with(|h| {
-        let g = h.gobj;
+    let (g, gc) = HOOKS.with(|h| {
+        let g = (h.gobj, h.gobj_cover);
         h.scene = SCENE_NONE;
         h.cam = 0;
         h.root = 0;
+        h.gobj_cover = 0;
         g
     });
+    // the cover object goes with it (never counted: the leak check follows the scene's own object)
+    if gc != 0 {
+        let mut alive = false;
+        all_gobjs(|x| {
+            if x as usize == gc && is_ours(x) {
+                alive = true;
+            }
+        });
+        if alive {
+            melee_runtime::tu::gobjplink::HSD_GObjFree(gc as *mut HSD_GObj);
+        }
+    }
     if g == 0 {
         return;
     }
@@ -443,6 +468,18 @@ fn view_aspect() -> f32 {
     if a.is_finite() && a > 0.5 && a < 4.0 { a } else { 4.0 / 3.0 }
 }
 
+/// Which of the two render objects draws this frame (pure, tested): the cover object a covering piece, the scene's
+/// own object the rest (all of it when there is no cover object). The probe runs on the scene's own object only.
+pub fn draws_here(own: usize, cover_obj: usize, cover: bool, this: usize) -> bool {
+    if this == 0 {
+        return false;
+    }
+    if this == own {
+        return !cover || cover_obj == 0;
+    }
+    this == cover_obj && cover
+}
+
 /// The render object's draw: the layer's sprites through an ortho projection over the EFB (the SIS text canvas's
 /// set-up), on the scene camera's link under its cursors ([`scene_link`]): the camera's viewport, scissor and projection are put back after it. Reads the cell; writes GX state only (restored for the next frame by
 /// `HSD_StateInvalidate`).
@@ -451,13 +488,13 @@ unsafe extern "C" fn render(gobj: *mut HSD_GObj, _pass: isize) {
         h.frames = h.frames.wrapping_add(1);
         *h
     });
-    if h.gobj != gobj as usize || h.scene == SCENE_NONE {
+    if h.scene == SCENE_NONE || !draws_here(h.gobj, h.gobj_cover, h.cover, gobj as usize) {
         return;
     }
     let cam = h.cam as *mut HSD_GObj;
     let cobj = if cam.is_null() { core::ptr::null_mut() } else { (*cam).hsd_obj as *mut HSD_CObj };
     let root = h.root as *mut HSD_JObj;
-    if (h.probe || probe_env()) && h.frames == 60 {
+    if (h.probe || probe_env()) && h.frames == 60 && gobj as usize == h.gobj {
         probe(h.scene, cobj, root);
     }
     if !h.on || h.n == 0 {
@@ -657,6 +694,17 @@ mod tests {
     /// Bug 2 (Dec 9 set 9): the set-flow screens drew after every camera, over the P1 hand and the pucks. They now draw
     /// on the scene camera's link under its cursors: the CSS's hands (link 3) and pucks (link 2) and the SSS's cursor
     /// (link 4, 0x86) come after them, the doors and portraits (link 1, 0x80) before. Read from the scenes' own set-up.
+    /// The plate (a cover) draws on the cover object, over the cursors; every other piece on the scene's own
+    /// object, under them; with no cover object the scene's draws everything.
+    #[test]
+    fn the_cover_draws_over_the_cursors() {
+        let (own, cov) = (0x100, 0x200);
+        assert!(draws_here(own, cov, false, own) && !draws_here(own, cov, false, cov), "a door piece: the scene's object");
+        assert!(!draws_here(own, cov, true, own) && draws_here(own, cov, true, cov), "the plate: the cover object");
+        assert!(draws_here(own, 0, true, own), "no cover object: the scene's draws the plate too");
+        assert!(!draws_here(own, cov, true, 0x300) && !draws_here(own, cov, false, 0), "nobody else's");
+    }
+
     #[test]
     fn the_screens_draw_under_the_cursors() {
         let css = include_str!("mncharsel.rs");
@@ -681,12 +729,12 @@ mod tests {
     fn publish_cuts_at_the_cap() {
         let s = Sprite { tex: 1, tw: 4, th: 4, ..Sprite::NONE };
         let many = vec![s; MAX_SPRITES + 10];
-        publish(true, false, 3.0, &many, 7);
+        publish(true, false, 3.0, &many, 7, false);
         let h = snapshot();
         assert_eq!(h.n, MAX_SPRITES);
         assert_eq!(h.tick, 7);
         assert_eq!(h.scale, 3.0);
-        publish(false, false, 0.0, &[], 8);
+        publish(false, false, 0.0, &[], 8, false);
         let h = snapshot();
         assert_eq!((h.n, h.on, h.scale), (0, false, 1.0));
     }

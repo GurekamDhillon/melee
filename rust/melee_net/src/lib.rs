@@ -37,6 +37,7 @@ pub mod slippi_viewer;
 pub mod time_sync;
 pub mod transport;
 pub mod validate;
+pub mod voice;
 pub mod wire;
 pub mod yougame_room;
 pub mod yougame_punch;

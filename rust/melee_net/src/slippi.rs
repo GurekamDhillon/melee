@@ -521,6 +521,8 @@ pub struct Client {
     hello_sent: bool,
     /// When the last ENet ping for the displayed round trip went out (see [`Client::net_ping_us`]).
     last_probe_us: i64,
+    /// This side offers proximity voice chat on this link (a YouGame match with voice on: [`Client::set_voice_offer`]).
+    voice_offer: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -532,6 +534,10 @@ pub struct ClientStats {
     pub max_queue: usize,
     /// Pad packets sent by [`Client::resend_pads`]: the unacked queue again, on a frame with no new local pad.
     pub pads_resent: u64,
+    /// Voice frames sent, taken in, and dropped on the way in (crate::voice). Not part of the link hand-off.
+    pub voice_sent: u64,
+    pub voice_received: u64,
+    pub voice_dropped: u64,
 }
 
 impl Client {
@@ -577,6 +583,7 @@ impl Client {
             test_build_sent: false,
             hello_sent: false,
             last_probe_us: 0,
+            voice_offer: false,
         };
         c.started_at_us = c.now_us();
         c
@@ -708,6 +715,8 @@ impl Client {
             }
             None => w.u8(0),
         }
+        // voice chat offered on this link (crate::voice; merge point with the chat lane's appended inbox)
+        w.u8(self.voice_offer as u8);
         w.0
     }
 
@@ -792,7 +801,7 @@ impl Client {
             let f = r.u32()? as i32;
             remote_checksums.insert(f, r.u32()?);
         }
-        let stats = ClientStats { pads_sent: r.u64()?, pads_received: r.u64()?, acks_sent: r.u64()?, acks_received: r.u64()?, max_queue: r.u64()? as usize, pads_resent: r.u64()? };
+        let stats = ClientStats { pads_sent: r.u64()?, pads_received: r.u64()?, acks_sent: r.u64()?, acks_received: r.u64()?, max_queue: r.u64()? as usize, pads_resent: r.u64()?, ..Default::default() };
         let last_probe_us = r.i64()?;
         let mut build = None;
         if !r.done() && r.u8()? == 1 {
@@ -805,6 +814,8 @@ impl Client {
                 hello = OurHello::decode(&r.bytes()?);
             }
         }
+        // voice chat offered (a blob from a build before voice has none)
+        let voice_offer = !r.done() && r.u8()? != 0;
         if !r.done() {
             return None;
         }
@@ -836,6 +847,7 @@ impl Client {
             test_build_sent: true,
             hello_sent,
             last_probe_us,
+            voice_offer,
         })
     }
 
@@ -906,6 +918,13 @@ impl Client {
             return;
         }
         self.hello_sent = true;
+        // voice chat (a YouGame match with it on): our build message with the voice bit, so a Melee Unlocked peer starts
+        // its voice session. Merge point: the chat lane sends one build message here too; the two become one message
+        // whose fourth byte carries both bits (crate::voice::build_message).
+        if self.voice_offer {
+            let b = crate::voice::build_message(self.local_port, crate::voice::CAPS4_VOICE);
+            self.send(&b);
+        }
         if std::env::var_os("MELEE_NP_TEST_NO_HELLO").is_some() {
             eprintln!("slippi: TEST: not sending our hello (MELEE_NP_TEST_NO_HELLO)");
             return;
@@ -1129,6 +1148,37 @@ impl Client {
         if self.status == Status::Initiated && (self.now_us() - self.started_at_us) / 1000 >= self.connect_timeout_ms {
             self.status = Status::Failed;
         }
+        self.pump_voice();
+    }
+
+    /// This side offers voice chat on this link: set before the link comes up (its build message goes with the hello).
+    /// Only the online select's YouGame side sets it, and only while the player has voice chat on; a Slippi link never
+    /// does, so nothing is announced, sent or accepted there.
+    pub fn set_voice_offer(&mut self, on: bool) {
+        self.voice_offer = on;
+    }
+    pub fn voice_offered(&self) -> bool {
+        self.voice_offer
+    }
+    /// Voice runs on this link: this side offered it and the peer's build message carried the voice bit.
+    pub fn voice_on(&self) -> bool {
+        self.voice_offer && self.remote.build.as_ref().and_then(|b| crate::voice::caps4_of(&b.raw)).is_some_and(|c| c & crate::voice::CAPS4_VOICE != 0)
+    }
+
+    /// Each poll of a voiced, live link: the session stays on, and the frames this player said go out, unreliable on
+    /// the pads' channel (a lost one is concealed by the listener; none ever holds up a pad).
+    fn pump_voice(&mut self) {
+        if !self.voice_on() || self.status != Status::Connected || self.remote.active.is_none() {
+            return;
+        }
+        crate::voice::session_touch(self.local_port);
+        for f in crate::voice::take_outbound() {
+            let mut b = Vec::with_capacity(f.len() + 1);
+            b.push(crate::voice::MSG_MU_VOICE);
+            b.extend_from_slice(&f);
+            self.send_to_active(&b, 1, false);
+            self.stats.voice_sent += 1;
+        }
     }
 
     fn on_connect(&mut self, peer: usize) {
@@ -1314,6 +1364,17 @@ impl Client {
                         self.remote.build = Some(pb);
                     }
                 }
+            }
+            crate::voice::MSG_MU_VOICE => {
+                // only on a voiced link (Hero: only from a peer whose build announced voice, only while this side has it
+                // on), only the match's peer, only its own port; Melee Unlocked's version 2 hello is not played
+                let Some(f) = crate::voice::wire::decode(&b[1..]) else { return };
+                if !self.voice_on() || !self.remote.links.contains(&peer) || f.player != self.remote.port || f.flags & crate::voice::wire::FLAG_HELLO != 0 {
+                    self.stats.voice_dropped += 1;
+                    return;
+                }
+                self.stats.voice_received += 1;
+                crate::voice::deliver(f.player, f.sequence, f.flags, f.opus);
             }
             MSG_OUR_HELLO => {
                 // a session note only; a garbled one, or one from another port, is ignored like an unknown id
@@ -1532,6 +1593,57 @@ mod tests {
             assert_eq!(c.next_note(), Some(Note::Disconnected { reason: REASON_BAD_SELECTIONS }));
             assert!(c.remote.selections.is_none());
         }
+    }
+
+    /// Voice (crate::voice): nothing is announced, sent or taken on a link that does not offer it (every Slippi link);
+    /// on an offered link only once the peer's build carried the voice bit; the offer survives the link hand-off.
+    #[test]
+    fn voice_gated_on_offer_and_caps_bit() {
+        static GOT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        crate::voice::set_sink(|_, _, _, _| {
+            GOT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        });
+        let up = |offer: bool| {
+            let mut c = Client::new(Box::new(Null), 0, Addr::new(0x7F00_0001, 2), 1);
+            c.set_voice_offer(offer);
+            let l = c.remote.links[0];
+            c.host.peers[l].state = PeerState::Connected;
+            c.on_connect(l);
+            (c, l)
+        };
+        let frame = |port: u8| {
+            let mut m = vec![crate::voice::MSG_MU_VOICE];
+            m.extend_from_slice(&crate::voice::wire::encode(port, 5, 0, &[0xF8, 1, 2]).unwrap());
+            m
+        };
+        // a Slippi link: no build message goes out with the hello, a voiced peer's frames are not taken
+        let (mut c, l) = up(false);
+        let plain = c.host.backlog(l);
+        c.on_data(l, &crate::voice::build_message(1, crate::voice::CAPS4_VOICE));
+        assert!(!c.voice_on());
+        let before = GOT.load(std::sync::atomic::Ordering::SeqCst);
+        c.on_data(l, &frame(1));
+        assert_eq!(GOT.load(std::sync::atomic::Ordering::SeqCst), before);
+        assert_eq!((c.stats.voice_received, c.stats.voice_dropped), (0, 1));
+        // offered: the build message (voice bit) goes ahead of the hello
+        let (mut c, l) = up(true);
+        assert_eq!(c.host.backlog(l), plain + 1, "the build message ahead of the hello");
+        assert!(!c.voice_on(), "not before the peer said voice");
+        c.on_data(l, &frame(1));
+        assert_eq!(c.stats.voice_dropped, 1);
+        c.on_data(l, &crate::voice::build_message(1, 0));
+        assert!(!c.voice_on(), "the peer has voice off");
+        c.on_data(l, &crate::voice::build_message(1, crate::voice::CAPS4_VOICE));
+        assert!(c.voice_on());
+        c.on_data(l, &frame(1));
+        assert_eq!(c.stats.voice_received, 1);
+        // another port's frame, and Melee Unlocked's version 2 hello: not played
+        c.on_data(l, &frame(0));
+        c.on_data(l, &[crate::voice::MSG_MU_VOICE, b'M', b'U', b'V', 2, 1, 0, 0, crate::voice::wire::FLAG_HELLO, 0]);
+        assert_eq!((c.stats.voice_received, c.stats.voice_dropped), (1, 3));
+        // the hand-off keeps the offer
+        let c2 = Client::import(Box::new(Null), &c.export()).unwrap();
+        assert!(c2.voice_offered() && c2.voice_on());
     }
 
     #[test]

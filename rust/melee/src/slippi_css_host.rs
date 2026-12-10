@@ -544,6 +544,17 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
             // this side's rng offset goes with the lock-in (Slippi's selections carry it; the decider's is the match's):
             // the match goes on on this link, nothing is sent again
             let rng_offset = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(1) ^ 0x9E37_79B9) % 0xFFFF;
+            // test hook, as slippi_np's (MELEE_SLIPPI_TEST_RNG_OFFSET=<hex>): a scripted loopback pair plays the same
+            // match twice (an A/B of a view-only change: the in-scene set-flow screens on / off). Not in real-net
+            // builds; a link bound off loopback ignores it.
+            #[cfg(not(feature = "real-net"))]
+            let rng_offset = match std::env::var("MELEE_SLIPPI_TEST_RNG_OFFSET").ok().and_then(|v| u32::from_str_radix(v.trim().trim_start_matches("0x"), 16).ok()) {
+                Some(v) if crate::slippi_link::bind_ip() >> 24 == 127 => {
+                    eprintln!("online css: test rng offset {:#06x} (MELEE_SLIPPI_TEST_RNG_OFFSET)", v % 0xFFFF);
+                    v % 0xFFFF
+                }
+                _ => rng_offset,
+            };
             mine_sel = Selections {
                 character_id: ck,
                 character_color: color,

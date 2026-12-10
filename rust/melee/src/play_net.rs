@@ -2256,6 +2256,7 @@ impl NetDriver {
             // the scene boot: keep the ENet link serviced (acks, pings) until the match takes it
             if !matches!(self.phase, NetPhase::InMatch(_)) {
                 sr.link.poll();
+                crate::chat::pump(&mut sr.link);
             }
             return;
         }
@@ -2877,6 +2878,7 @@ impl NetDriver {
             }
         }
         sr.link.poll();
+        crate::chat::pump(&mut sr.link);
         while let Some(n) = sr.link.next_note() {
             match n {
                 Note::Pad { frame, pad, .. } => {

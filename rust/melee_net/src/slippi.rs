@@ -1060,6 +1060,11 @@ impl Client {
         let b = s.encode();
         self.send(&b);
     }
+    /// The remote player's port on this link.
+    pub fn remote_port(&self) -> u8 {
+        self.remote.port
+    }
+
     /// The peer said it takes chat lines (its build message carried [`CAPS4_CHAT`]).
     pub fn peer_takes_chat(&self) -> bool {
         self.remote.build.as_ref().is_some_and(PeerBuild::takes_chat)

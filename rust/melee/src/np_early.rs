@@ -69,6 +69,8 @@ pub struct EarlySender {
     /// the newest local frame told to the state
     last: Option<i32>,
     no_start: bool,
+    /// Slippi wire: only the eight pad bytes count ([`Self::start_slippi`])
+    wire8: bool,
 }
 
 impl EarlySender {
@@ -80,7 +82,26 @@ impl EarlySender {
 
     /// The sampler with its own way out: `send(target session frame, pad)` runs on the sampler thread for every
     /// change worth sending (P2P Direct: a mu_net SAMPLE through the session's locked link, mu_play.rs).
-    pub fn start_with(mut sampler: PadSampler, mut send: Box<dyn FnMut(i32, &Pad) -> bool + Send>) -> EarlySender {
+    pub fn start_with(sampler: PadSampler, send: Box<dyn FnMut(i32, &Pad) -> bool + Send>) -> EarlySender {
+        Self::start_inner(sampler, send, false)
+    }
+
+    /// Slippi wire (Melee Unlocked's 0xE1, `melee_net::slippi::EarlyTx`): the eight pad bytes Slippi carries, so the
+    /// sampler judges changes against exactly what the other side gets (analog A / B never travel). `first`: the
+    /// session frame of online frame 1, to stamp the wire's online frame numbers.
+    pub fn start_slippi(sampler: PadSampler, tx: melee_net::slippi::EarlyTx, first: i32) -> EarlySender {
+        Self::start_inner(
+            sampler,
+            Box::new(move |t, p| {
+                let mut b = [0u8; 8];
+                b.copy_from_slice(&p[..8]);
+                tx.send(t - first + 1, &b)
+            }),
+            true,
+        )
+    }
+
+    fn start_inner(mut sampler: PadSampler, mut send: Box<dyn FnMut(i32, &Pad) -> bool + Send>, wire8: bool) -> EarlySender {
         let state = Arc::new(Mutex::new(SenderState::new(rules())));
         let lead: Arc<Mutex<Option<Lead>>> = Arc::new(Mutex::new(None));
         let run = Arc::new(AtomicBool::new(true));
@@ -115,6 +136,9 @@ impl EarlySender {
                         p.button &= !0x1000;
                     }
                     let mut bytes = pad_bytes(&p);
+                    if wire8 {
+                        bytes[8..].fill(0);
+                    }
                     let target = st2.lock().unwrap().judge(&bytes, t0.elapsed().as_micros() as u64);
                     if let Some(t) = target {
                         if lie {
@@ -132,7 +156,7 @@ impl EarlySender {
             rules(),
             lead_ms.map_or(String::new(), |m| format!(", test: the script's next pad {m} ms before its poll"))
         ));
-        EarlySender { state, lead, run, thread, last: None, no_start }
+        EarlySender { state, lead, run, thread, last: None, no_start, wire8 }
     }
 
     /// The game read the controller for this tick (before the session schedules its pad). `script_next`: the pad the
@@ -158,6 +182,9 @@ impl EarlySender {
             Some((f, mut p)) => {
                 if self.no_start {
                     p[0] &= !0x10;
+                }
+                if self.wire8 {
+                    p[8..].fill(0);
                 }
                 st.note_sampled(f, &p);
                 self.last = Some(f);

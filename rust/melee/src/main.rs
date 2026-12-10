@@ -606,6 +606,8 @@ fn main() -> ExitCode {
 }
 fn main_inner() -> ExitCode {
     crate::desynccap::install_hook();
+    // the "Early inputs" setting for Slippi-wire links (announced in the hello / the build message reply)
+    let _ = melee_net::slippi::EARLY_INPUTS_HOOK.set(|| crate::np_early::enabled(&[]));
     // the online select's shared state, made now (off the image, before any match: slippi_css::HostCell)
     melee_modes::tu::slippi_css::init_host_cells();
     // the Slippi select's search, for this process only (its children get it only when they are the Slippi select's)

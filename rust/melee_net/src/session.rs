@@ -491,6 +491,8 @@ pub struct RbSession<G: RbGame> {
     /// per slot and frame: the frame whose used input came from an early pad, and what repeat-last would have used
     hint_used: Vec<[(i32, bool, RbInput); RING]>,
     pub hint_trust: [crate::early::Trust; SLOTS],
+    /// Set once when a slot's trust trips (slot, wrong, guesses): the caller logs it and takes it.
+    pub hint_distrusted_note: Option<(usize, u32, u32)>,
     pub hint_stats: HintStats,
     /// Set by the caller each tick while the peer has sent no pad yet: online frame 2 (session `FIRST + 1`) is not
     /// run until it clears, so the match starts in step with a peer still loading instead of running into the
@@ -567,6 +569,7 @@ impl<G: RbGame> RbSession<G> {
             hint: Default::default(),
             hint_used: vec![[(i32::MIN, false, RbInput::default()); RING]; SLOTS],
             hint_trust: [crate::early::Trust::default(); SLOTS],
+            hint_distrusted_note: None,
             hint_stats: HintStats::default(),
             start_hold: false,
             game_over: false,
@@ -706,6 +709,8 @@ impl<G: RbGame> RbSession<G> {
                 }
                 if self.hint_trust[slot].judge(right) {
                     self.hint[slot].clear();
+                    let t = self.hint_trust[slot];
+                    self.hint_distrusted_note = Some((slot, t.wrong, t.guesses));
                 }
             } else if hu.0 == frame {
                 hu.0 = i32::MIN;

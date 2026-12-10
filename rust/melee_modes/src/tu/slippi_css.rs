@@ -627,6 +627,7 @@ unsafe extern "C" fn css_prep(state: *mut GameModeState) {
     let lad = ladder();
     let preset = (ck, color) != ((*ev).x2, (*ev).x3) && lad.on && lad.mid_set;
     CSS_CONFIRM.with(|c| *c = CssConfirm::opened(preset));
+    a_ignored_reset();
     if (ck, color) != ((*ev).x2, (*ev).x3) {
         eprintln!("online css: the door starts on fighter {ck} colour {color} (this player's of the set's last game)");
         (*ev).x2 = ck;
@@ -747,11 +748,20 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
     }
     // the set flows' confirm (Task 10): only where it runs is anything asked or masked
     let runs = confirm_runs(mode, &lad, &super::slippi_proc::proc());
-    CSS_CONFIRM.with(|c| css_gate(c, runs, conn == CONN_SUCCESS, trigger, ready));
+    let closed = CSS_CONFIRM.with(|c| {
+        let was = c.confirm.ask.is_some();
+        css_gate(c, runs, conn == CONN_SUCCESS, trigger, ready);
+        was && c.confirm.ask.is_none()
+    });
+    if closed {
+        // never silent (Dec 9 live set 9): a question that goes with no A / B says why
+        eprintln!("online css: the lock-in question closed by itself ({}, connection {conn}, {})", if runs { "the link is not up" } else { "the select left the set flow" }, path_state(mode == so::MODE_DIRECT, &lad, &super::slippi_proc::proc()));
+    }
     if mode == so::MODE_RANKED {
         // the ladder's select (melee/src/ladder_ranked.rs): its states come from the ladder, never from a Slippi
         // session; Start (a fighter chosen) queues again, Z leaves the queue. Nothing here locks in or searches.
         ranked_inputs(trigger, conn, ready && ck >= 0);
+        a_ignored(trigger, || format!("the select is the ladder's queue (Ranked, connection {conn}): Start queues, nothing locks in"));
         return trigger & !START;
     }
     // a ladder set's games: hold Z asks "Forfeit set?" (A forfeits, B goes back); Z never drops the link by itself
@@ -778,6 +788,7 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
         if confirm || req.is_some() {
             // the question is up (or just answered): nothing locks in or leaves this frame, and no "LOCK IN?" with it
             CSS_CONFIRM.with(|c| c.confirm = Default::default());
+            a_ignored(trigger, || "Forfeit set? is up: A answers it".into());
             return trigger & !START;
         }
         (trigger & !Z, held & !Z)
@@ -798,6 +809,7 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
                 }
             });
         }
+        a_ignored(trigger, || "the select is idle (no link): Start searches".into());
         return trigger & !START;
     }
     if trigger & Z != 0 && matches!(conn, CONN_INITIALIZING | CONN_MATCHMAKING | CONN_OPPONENT_CONNECTING | CONN_ERROR) {
@@ -822,11 +834,15 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
         return trigger & !START;
     }
     if conn != CONN_SUCCESS {
+        a_ignored(trigger, || format!("not connected yet (connection {conn})"));
         return trigger & !START;
     }
     match connected_gate(with(|o| (o.accepted, o.disconnect)), local && remote && ready) {
         Gate::Go => return trigger | START,
-        Gate::Hold => return trigger & !START,
+        Gate::Hold => {
+            a_ignored(trigger, || "both lock-ins accepted, or a disconnect draining: nothing locks in".into());
+            return trigger & !START;
+        }
         Gate::On => {}
     }
     // connected: hold Z to disconnect (the session drops the link; the screen stays up, idle)
@@ -874,7 +890,10 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
         let chooser = winner == WINNER_LOST;
         match pr.front {
             // the peer's hello is not known yet (the link just came up): nothing locks in for that moment
-            sp::PF_PENDING => return trigger & !START,
+            sp::PF_PENDING => {
+                a_ignored(trigger, || format!("a bracket set's procedure is pending (the peer's hello, or the site's state): {}", path_state(direct, &lad, &pr)));
+                return trigger & !START;
+            }
             sp::PF_GUIDED => {
                 // the character step's declaration goes out on the confirm's Send only (A, A); START declares nothing
                 let locked = local || with(|o| o.lock.is_some());
@@ -929,6 +948,7 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
                     if trigger & START != 0 {
                         super::mnmain::ext::lbAudioAx_80024030(3);
                     }
+                    a_ignored(trigger, || format!("the set page decides this game first (fallback): {}", path_state(direct, &lad, &pr)));
                     return trigger & !START;
                 }
                 if let Some(st) = sp::fallback_stage(chooser, pr.chosen) {
@@ -963,6 +983,12 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
             (super::setflow_confirm::ConfirmAct::Cancel, _) => eprintln!("online css: ladder set: lock-in question closed"),
             (super::setflow_confirm::ConfirmAct::Send(_), Tail::None) => eprintln!("online css: ladder set: A confirmed but nothing locked in (fighter {ck}, chosen {ready}, locked {local})"),
             (_, Tail::ToSss) => eprintln!("online css: ladder set: the loser goes to the stage select (no random stage)"),
+            (super::setflow_confirm::ConfirmAct::None, Tail::None) => {
+                let (lock, held) = with(|o| (o.lock, o.hold_lock));
+                if !(lock.is_none() && !local && ready && ck >= 0 && ladder_waits(pending, &Online { hold_lock: held, ..Default::default() })) {
+                    a_ignored(trigger, || format!("ladder set: nothing to ask (fighter {ck}, chosen {ready}, my lock-in {lock:?}, sent {local}, last game {winner}, stage {chose:?}, door start {:?})", c.door));
+                }
+            }
             _ => {}
         }
         tail
@@ -974,6 +1000,9 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
         if !advance && direct && winner == WINNER_LOST && chose.is_some() {
             advance = true; // back from the stage select: the pick locks in
         }
+        if !advance && !local {
+            a_ignored(trigger, || format!("no set flow on this select: Start locks in ({})", path_state(direct, &lad, &pr)));
+        }
         with(|o| lock_tail(o, advance, local, ready, ck, color, direct, winner, chose, random_stage, seed))
     };
     match tail {
@@ -983,6 +1012,45 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
         Tail::None => {}
     }
     trigger & !START
+}
+
+/// The last reason an A press was ignored on the online select ([`a_ignored`]). Menu-thread only.
+static mut A_IGNORED: String = String::new();
+
+/// The select's Start test did not run this frame (`mnCharSel_804D6CF2 != 0`: the vanilla "ready" banner is hidden
+/// or counting down, so `inputs` is not called): an A then says so, once (never silent, Dec 9).
+pub fn a_ignored_not_reached(trigger: u32, cf2: u8, banner: u8) {
+    if active() {
+        a_ignored(trigger, || format!("the select's ready test did not run (wait {cf2}, ready banner {banner}): no fighter placed for the vanilla select, or a hand holding its puck"));
+    }
+}
+
+/// An A press that the select ignores says why, once per reason in a row (Dec 9 set 9: game 2's loser pressed A for
+/// 2500 ticks after one "LOCK IN?" with no line at all). A new select session starts over ([`a_ignored_reset`]).
+fn a_ignored(trigger: u32, why: impl FnOnce() -> String) {
+    if trigger & HSD_PAD_A as u32 == 0 {
+        return;
+    }
+    let why = why();
+    // SAFETY: the menu thread only (the select's frame)
+    unsafe {
+        let last = &mut *core::ptr::addr_of_mut!(A_IGNORED);
+        if *last != why {
+            eprintln!("online css: A ignored: {why}");
+            *last = why;
+        }
+    }
+}
+
+/// A new select: the next ignored A says its reason again.
+pub fn a_ignored_reset() {
+    // SAFETY: the menu thread only
+    unsafe { (*core::ptr::addr_of_mut!(A_IGNORED)).clear() };
+}
+
+/// The select path's inputs for an ignored A's line.
+fn path_state(direct: bool, lad: &Ladder, pr: &super::slippi_proc::Proc) -> String {
+    format!("direct {direct}, ladder on {}, mid-set {}, random stage {}, event {:?}, front {}", lad.on, lad.mid_set, lad.random_stage, lad.event.as_str(), pr.front)
 }
 
 /// One frame of the mid-set Z hold and the "Forfeit set?" question (pure, tested): `(confirm, z_hold, request, sound)`.
@@ -1538,9 +1606,9 @@ fn panel_lines_set(o: &Online, user: &(String, String), lad: &Ladder) -> [String
         // never named (owner Dec 6: one select for the set)
         l[L_HEADER] = if lad.event.is_empty() { "Ladder".into() } else { printable(&lad.event, 24) };
     }
-    // the user box: the name only (the connect code is Direct's, which the ladder dials by itself)
-    l[L_USER + 2].clear();
-    l[L_USER + 3].clear();
+    // the user box as Hero's Direct select has it (`user_display_init(2)`): the name, and on the set's Direct select
+    // the connect code too, in its place under it (owner Dec 9: "no place to see my connect code while playing
+    // direct"); the ladder's queue (Ranked) shows the name only, as `panel_lines_base` has it
     if lad.phase == LP_OVER {
         // the set is over: the result, the site's word, a problem of the set; the opponent where Slippi names them
         for i in 0..4 {
@@ -2156,6 +2224,31 @@ mod tests {
         LADDER.with(|l| *l = Ladder::default());
     }
 
+    /// The connect code reaches the panel text wherever the select is Direct (Hero `user_display_init(2)`): plain
+    /// Direct, a ladder set's games, the set connected; never on the ladder's queue (Ranked) or Unranked.
+    #[test]
+    fn connect_code_on_direct_panels() {
+        let me = ("Maple".to_string(), "MAPL#1".to_string());
+        let code = |o: &Online, lad: &Ladder| {
+            let l = panel_lines(o, &me, lad);
+            (l[L_USER + 2].clone(), l[L_USER + 3].clone())
+        };
+        // (the code as the SIS font draws it: its '#' in the fullwidth form)
+        let shown = ("Connect Code".to_string(), code_text("MAPL#1", 10));
+        let none = (String::new(), String::new());
+        let plain = Ladder::default();
+        let set = Ladder { on: true, phase: LP_SET, name: "Zest".into(), code: "ZEST#2".into(), mid_set: true, random_stage: true, ..Default::default() };
+        for conn in [CONN_IDLE, CONN_MATCHMAKING, CONN_SUCCESS] {
+            let d = Online { mode: so::MODE_DIRECT, conn, ..Default::default() };
+            assert_eq!(code(&d, &plain), shown, "plain Direct, connection {conn}");
+            assert_eq!(code(&d, &set), shown, "a ladder set's Direct select, connection {conn}");
+        }
+        let r = Online { mode: so::MODE_RANKED, conn: CONN_IDLE, ..Default::default() };
+        assert_eq!(code(&r, &Ladder { on: true, ..Default::default() }), none, "the ladder's queue");
+        let u = Online { mode: so::MODE_UNRANKED, conn: CONN_IDLE, ..Default::default() };
+        assert_eq!(code(&u, &plain), none, "Unranked");
+    }
+
     /// One select for the set (owner Dec 6): the Direct link under the ladder's select is never named; the set's
     /// stage is random (no stage select); between games a drop shows the wait; the set-over panel; Forfeit set?.
     #[test]
@@ -2163,11 +2256,12 @@ mod tests {
         let none = (String::new(), String::new());
         let me = ("Maple".to_string(), "MAPL#1".to_string());
         let mut lad = Ladder { on: true, phase: LP_SET, name: "Zest".into(), code: "ZEST#2".into(), mid_set: true, random_stage: true, ..Default::default() };
-        // the connect: "Connecting to" the name, not "Searching for" the code; no connect code in the user box
+        // the connect: "Connecting to" the name, not "Searching for" the code; my connect code in the user box, as on
+        // Hero's Direct select (owner Dec 9)
         let d = Online { mode: so::MODE_DIRECT, conn: CONN_MATCHMAKING, search_code: "ZEST#2".into(), chosen: true, ..Default::default() };
         let l = panel_lines(&d, &me, &lad);
         assert_eq!((l[L_HEADER].as_str(), l[L_STATUS + 1].as_str()), ("Ladder", "Connecting to Zest"));
-        assert_eq!((l[L_USER + 1].as_str(), l[L_USER + 2].as_str(), l[L_USER + 3].as_str()), ("Maple", "", ""));
+        assert_eq!((l[L_USER + 1].as_str(), l[L_USER + 2].as_str(), l[L_USER + 3].as_str()), ("Maple", "Connect Code", code_text("MAPL#1", 10).as_str()));
         assert_eq!(l[L_PROMPT], "Hold Z to leave set");
         // the stage pick is random: the loser locks in like the winner
         let c = Online { mode: so::MODE_DIRECT, conn: CONN_SUCCESS, chosen: true, winner: WINNER_LOST, ..Default::default() };

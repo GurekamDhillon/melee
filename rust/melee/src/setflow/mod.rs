@@ -482,6 +482,7 @@ impl SetFlowLayer {
             // the sequence's host cells: my lock-in (the select's `o.lock`, the session's `local_ready`), g2lock's
             // stale ready (a game ended here, not counted yet); `declared` is completed in `step`
             self.local.locked = o.lock.is_some() || o.local_ready;
+            self.local.opp_locked = o.remote_ready;
             self.local.declared = false;
             self.local.game_over_here = crate::retail_flow::ladder_ranked::game_over_here();
         }

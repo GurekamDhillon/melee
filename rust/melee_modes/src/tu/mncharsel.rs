@@ -3600,6 +3600,8 @@ pub unsafe extern "C" fn fn_80262F44(gobj: *mut HSD_GObj) {
             }
             let held = (*pad(mnCharSel_804D6CF0 as usize & 3)).button;
             trigger = super::slippi_css::inputs(trigger, held, mnCharSel_804D6CF7 != 0, (*p).ckind, (*p).color);
+        } else if mnCharSel_804D6CF2 != 0 {
+            super::slippi_css::a_ignored_not_reached(trigger, mnCharSel_804D6CF2, mnCharSel_804D6CF7);
         }
         if mnCharSel_804D6CF2 == 0 && (trigger & HSD_PAD_START as u32) != 0 {
             if mnCharSel_804D6CF7 != 0 {

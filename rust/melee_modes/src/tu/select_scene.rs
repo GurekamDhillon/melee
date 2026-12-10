@@ -5,7 +5,7 @@
 //! themselves draw them: each select scene (the CSS, the SSS) gets ONE extra render object of its own when the set-flow
 //! layer asks for it ([`Hooks::on`]), created with the scene's other objects and freed with them (the scene's exit
 //! tears its objects down; [`leak_check`] asserts it). That object draws the layer's sprites in the scene's own GX
-//! pass, after every camera (`GObj_SetupGXLinkMax`, priority 0xFF), through an ortho projection over the 640x480 EFB
+//! pass, inside the scene camera's links under the cursors ([`scene_link`]), through an ortho projection over the 640x480 EFB
 //! exactly as the SIS text canvases do, so the game scales it like the rest of the select: the internal resolution,
 //! then the presenter's resample. The sprites' pictures are rastered by the layer at that internal resolution (one
 //! texel per target pixel, origins snapped to the pixel grid: crisp at 720p, 1080p and 1440p), or are the disc's own
@@ -277,7 +277,10 @@ unsafe fn enter(scene: u8, cam: *mut HSD_GObj, root: *mut HSD_JObj) {
         eprintln!("select scene: no object for the set-flow screens (the scene's pool is full): overlay only");
         return;
     }
-    melee_runtime::tu::gobjgxlink::GObj_SetupGXLinkMax(g, Some(render), 0xFF);
+    // in the scene's own draw order, under its cursors (owner, Dec 9 set 9: "some of the stuff in the CSS renders
+    // above the P1 cursor"): on the camera's link, after the scene's models there, before the pucks and the hands
+    let (link, prio) = scene_link(scene);
+    melee_runtime::tu::gobjgxlink::GObj_SetupGXLink(g, Some(render), link, prio);
     HOOKS.with(|h| {
         h.scene = scene;
         h.gobj = g as usize;
@@ -288,6 +291,30 @@ unsafe fn enter(scene: u8, cam: *mut HSD_GObj, root: *mut HSD_JObj) {
     });
     eprintln!("select scene: {} render object up (the set-flow screens draw in the scene)", if scene == SCENE_CSS { "CSS" } else { "SSS" });
 }
+
+/// The GX link and priority of the render object in `scene`'s draw order (pure, tested): just under the scene's
+/// cursors, over everything else of the scene.
+/// - The CSS (`mnCharSel_802640A0`): its camera draws links 0-4 (`gxlink_prios` 0x1F): 1 the background and the menu
+///   model (doors, portraits, the rules box; priority 0x80), 2 the pucks (`token`), 3 the hands (`hand`), 4 the
+///   "ready to fight" banner. The object goes last on link 1 (0xFF): over the doors and portraits, under the pucks,
+///   the hands and the banner.
+/// - The SSS (`mnStageSel_8025B850`): its camera draws links 0 and 4 (0x11); every model is on link 4 at 0x80-0x87,
+///   the cursor (`x80`, `fn_8025A310`) at 0x86, the online refusal mark at 0x87. The object goes at 0x85: over the
+///   icons, the preview and the name plates, under the cursor.
+pub fn scene_link(scene: u8) -> (u8, u32) {
+    match scene {
+        SCENE_SSS => (SSS_LINK, SSS_PRIO),
+        _ => (CSS_LINK, CSS_PRIO),
+    }
+}
+pub const CSS_LINK: u8 = 1;
+pub const CSS_PRIO: u32 = 0xFF;
+/// The CSS's puck (`token`) and hand links, for the test.
+pub const CSS_PUCK_LINK: u8 = 2;
+pub const CSS_HAND_LINK: u8 = 3;
+pub const SSS_LINK: u8 = 4;
+pub const SSS_PRIO: u32 = 0x85;
+pub const SSS_CURSOR_PRIO: u32 = 0x86;
 
 /// The select scene is leaving (its `OnExit`, or a sub-screen / quit that frees its camera and model first): the
 /// render object is freed here, before what it reads goes; the cell forgets the scene. Idempotent.
@@ -417,7 +444,7 @@ fn view_aspect() -> f32 {
 }
 
 /// The render object's draw: the layer's sprites through an ortho projection over the EFB (the SIS text canvas's
-/// set-up), after every camera. Reads the cell; writes GX state only (restored for the next frame by
+/// set-up), on the scene camera's link under its cursors ([`scene_link`]): the camera's viewport, scissor and projection are put back after it. Reads the cell; writes GX state only (restored for the next frame by
 /// `HSD_StateInvalidate`).
 unsafe extern "C" fn render(gobj: *mut HSD_GObj, _pass: isize) {
     let h = HOOKS.with(|h| {
@@ -534,6 +561,10 @@ unsafe extern "C" fn render(gobj: *mut HSD_GObj, _pass: isize) {
         gx::GXEnd();
         drawn += 1;
     }
+    // inside the camera's links: its viewport, scissor and projection back for the pucks and hands drawn after this
+    if !cobj.is_null() {
+        melee_runtime::tu::cobj::HSD_CObjReapplyGX(cobj);
+    }
     gx::HSD_StateInvalidate(-1);
     HOOKS.with(|x| x.drawn = drawn);
 }
@@ -610,6 +641,39 @@ mod tests {
         assert_eq!(plate_visual(&intro(CardKind::Waiting)), PlateVisual::None, "the waiting card's words are not the plate's");
         assert_eq!(plate_visual(&Card::Over { won: Some(true), score: [2, 1], games: [None; 5] }), PlateVisual::None);
         assert_eq!(plate_visual(&Card::None), PlateVisual::None);
+    }
+
+    /// The GX link of the first `GObj_SetupGXLink` after `anchor` in `src`, and its priority.
+    fn link_after(src: &str, anchor: &str) -> (u8, u32) {
+        let at = src.find(anchor).unwrap_or_else(|| panic!("{anchor} not in the scene's source"));
+        let rest = &src[at..];
+        let call = &rest[rest.find("GObj_SetupGXLink(").expect("a GX link set-up after it")..];
+        let args: std::vec::Vec<&str> = call[..call.find(");").unwrap()].split(',').map(str::trim).filter(|a| !a.is_empty()).collect();
+        let n = args.len();
+        let num = |s: &str| if let Some(h) = s.strip_prefix("0x") { u32::from_str_radix(h, 16).unwrap() } else { s.parse().unwrap() };
+        (num(args[n - 2]) as u8, num(args[n - 1]))
+    }
+
+    /// Bug 2 (Dec 9 set 9): the set-flow screens drew after every camera, over the P1 hand and the pucks. They now draw
+    /// on the scene camera's link under its cursors: the CSS's hands (link 3) and pucks (link 2) and the SSS's cursor
+    /// (link 4, 0x86) come after them, the doors and portraits (link 1, 0x80) before. Read from the scenes' own set-up.
+    #[test]
+    fn the_screens_draw_under_the_cursors() {
+        let css = include_str!("mncharsel.rs");
+        let sss = include_str!("mnstagesel.rs");
+        assert_eq!(link_after(css, "(*css_models).hand.joint"), (CSS_HAND_LINK, 0x80), "the CSS hand's link");
+        assert_eq!(link_after(css, "(*css_models).token.joint"), (CSS_PUCK_LINK, 0x80), "the CSS puck's link");
+        let doors = link_after(css, "(*css_models).regend_menu.joint");
+        assert_eq!(doors.0, CSS_LINK, "the one-door menu model (the online select's doors) is on our link");
+        assert!(doors.1 < CSS_PRIO, "the doors draw first on it");
+        assert!(scene_link(SCENE_CSS).0 < CSS_PUCK_LINK && CSS_PUCK_LINK < CSS_HAND_LINK, "under the pucks and the hands");
+        assert!(css.contains("(*gobj).gxlink_prios = 0x1F;"), "the CSS camera draws links 0-4");
+        let cursor = link_after(sss, "(*mnStageSel_804D6C98).x80.joint");
+        assert_eq!(cursor, (SSS_LINK, SSS_CURSOR_PRIO), "the SSS cursor");
+        assert!(sss.contains("Some(fn_8025A310)"), "x80 is the cursor (its proc)");
+        assert_eq!(scene_link(SCENE_SSS), (SSS_LINK, SSS_PRIO));
+        assert!(SSS_PRIO < SSS_CURSOR_PRIO, "under the SSS cursor");
+        assert!(sss.contains("(*gobj).gxlink_prios = 0x11;"), "the SSS camera draws links 0 and 4");
     }
 
     /// The cell keeps the layer's last frame; more sprites than fit are cut, never written past the array.

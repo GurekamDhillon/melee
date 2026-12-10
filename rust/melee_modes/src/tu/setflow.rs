@@ -85,6 +85,10 @@ pub struct Local {
     pub score_frames: u16,
     /// The select->match transition has begun (`transition_begin("select->match")`).
     pub to_match: bool,
+    /// The opponent's lock-in is in (the session's `remote_ready`). A ladder set's launch card waits for it: until
+    /// then my lock-in shows `(Card, Waiting)` with the opponent's name (Dec 9 live set 9: the winner, locked in, sat
+    /// on a black GAME 2 launch card that never said it was the opponent it waited for).
+    pub opp_locked: bool,
 }
 
 /// The whole set sequence (pure, Task 12): which screen, and which card on a `Card`, from the site's cell and
@@ -99,8 +103,8 @@ pub struct Local {
 /// - Guided: the stage steps -> `Board`; `PH_READY` -> `(Card, Launch)` (the lock-in happens under it); the
 ///   character step before my declaration/lock-in -> `Css`, after it `(Card, Waiting)` (game 2+: `(Card, Launch)`
 ///   once the opponent is done too); anything else -> `(Card, Waiting)`.
-/// - Ladder (and the flows without a board: Fallback, Pending): the same order with no board. `locked` or
-///   `PH_READY` -> `(Card, Launch)`, else `Css`.
+/// - Ladder (and the flows without a board: Fallback, Pending): the same order with no board. `PH_READY`, or
+///   `locked` with the opponent's lock-in in -> `(Card, Launch)`; `locked` alone -> `(Card, Waiting)`; else `Css`.
 /// - Off: no sequence, `Css`.
 pub fn screen_for(flow: Flow, phase: u8, game_no: u8, step: u8, opp_done: bool, l: Local) -> (SetScreen, Option<CardKind>) {
     let card = |k| (SetScreen::Card, Some(k));
@@ -121,7 +125,12 @@ pub fn screen_for(flow: Flow, phase: u8, game_no: u8, step: u8, opp_done: bool, 
         return card(CardKind::Score);
     }
     if flow != Flow::Guided {
-        return if l.locked || phase == PH_READY { card(CardKind::Launch) } else { (SetScreen::Css, None) };
+        return match (l.locked, l.opp_locked) {
+            _ if phase == PH_READY => card(CardKind::Launch),
+            (true, true) => card(CardKind::Launch),
+            (true, false) => card(CardKind::Waiting),
+            _ => (SetScreen::Css, None),
+        };
     }
     if phase == PH_READY {
         return card(CardKind::Launch);
@@ -270,7 +279,9 @@ mod tests {
         let l = Local::default();
         // game 1: the CSS until locked, then the launch card
         assert_eq!(screen_for(Flow::Ladder, PH_PROCEDURE, 1, PS_NONE, false, l), (SetScreen::Css, None));
-        assert_eq!(screen_for(Flow::Ladder, PH_PROCEDURE, 1, PS_NONE, false, Local { locked: true, ..l }), card(CardKind::Launch));
+        assert_eq!(screen_for(Flow::Ladder, PH_PROCEDURE, 1, PS_NONE, false, Local { locked: true, opp_locked: true, ..l }), card(CardKind::Launch));
+        // live set 9: locked in alone, the card says whom it waits for (never a bare launch card)
+        assert_eq!(screen_for(Flow::Ladder, PH_PROCEDURE, 1, PS_NONE, false, Local { locked: true, ..l }), card(CardKind::Waiting));
         assert_eq!(screen_for(Flow::Ladder, PH_PROCEDURE, 1, PS_NONE, false, Local { to_match: true, ..l }), card(CardKind::Launch));
         assert_eq!(screen_for(Flow::Ladder, PH_PLAYING, 1, PS_NONE, false, l), card(CardKind::Launch));
         // game 2: Counting -> Score -> Css -> Launch
@@ -278,12 +289,13 @@ mod tests {
         assert_eq!(screen_for(Flow::Ladder, PH_PROCEDURE, 2, PS_NONE, false, Local { score_frames: 0, ..l }), card(CardKind::Score));
         let shown = Local { score_frames: INTRO_FRAMES, ..l };
         assert_eq!(screen_for(Flow::Ladder, PH_PROCEDURE, 2, PS_NONE, false, shown), (SetScreen::Css, None));
-        assert_eq!(screen_for(Flow::Ladder, PH_PROCEDURE, 2, PS_NONE, false, Local { locked: true, ..shown }), card(CardKind::Launch));
+        assert_eq!(screen_for(Flow::Ladder, PH_PROCEDURE, 2, PS_NONE, false, Local { locked: true, opp_locked: true, ..shown }), card(CardKind::Launch));
+        assert_eq!(screen_for(Flow::Ladder, PH_PROCEDURE, 2, PS_NONE, false, Local { locked: true, ..shown }), card(CardKind::Waiting), "game 2's winner, locked in first: Waiting for the opponent");
         // never the board, whatever step or phase the cell holds
         for g in 1..=3u8 { for ph in [PH_PROCEDURE, PH_READY, PH_PLAYING, PH_REJOIN, PH_REVIEW, PH_DONE] {
             for st in [PS_NONE, PS_CHAR, PS_STRIKE, PS_BAN, PS_PICK, PS_SITE, PS_OTHER] { for opp in [false, true] {
                 for b in 0..32u8 {
-                    let x = Local { declared: b & 1 != 0, locked: b & 2 != 0, game_over_here: b & 4 != 0, to_match: b & 8 != 0,
+                    let x = Local { declared: b & 1 != 0, locked: b & 2 != 0, game_over_here: b & 4 != 0, to_match: b & 8 != 0, opp_locked: false,
                         score_frames: if b & 16 != 0 { INTRO_FRAMES } else { 0 } };
                     assert_ne!(screen_for(Flow::Ladder, ph, g, st, opp, x).0, SetScreen::Board, "g{g} ph{ph} st{st} {x:?}");
                 }

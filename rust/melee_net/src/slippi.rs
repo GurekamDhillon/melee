@@ -1028,6 +1028,11 @@ impl Client {
         Some(EarlyTx { tx, port: self.local_port })
     }
 
+    /// The ENet link the pads use now (an [`EarlyTx`] made for another one sends into nothing).
+    pub fn active_link(&self) -> Option<usize> {
+        self.remote.active
+    }
+
     /// The early pads that came in since the last call (port, online target frame, pad bytes).
     pub fn take_early_pads(&mut self) -> impl Iterator<Item = (u8, i32, [u8; 8])> + '_ {
         self.early_in.drain(..)

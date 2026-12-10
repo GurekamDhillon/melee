@@ -2265,30 +2265,39 @@ impl NetDriver {
             }
             let tag = if self.host { "decider" } else { "guest" };
             self.sess.borrow_mut().hints_on = true;
-            if self.early.is_none() {
-                match sr.link.early_tx() {
-                    Some(tx) => {
-                        log(&format!("netplay {tag}: early inputs on with the peer (Slippi wire, 0xE1)"));
-                        self.early = Some(crate::np_early::EarlySender::start_slippi(pads.sampler(), tx, FIRST));
-                    }
-                    None => {
-                        if !self.early_logged {
-                            self.early_logged = true;
-                            log(&format!("netplay {tag}: early inputs: no thread send path; receiving only"));
-                        }
-                        return;
-                    }
+            // the send path follows the link the pads use (the decider switches to the one the peer's pads arrive on)
+            let link = sr.link.active_link();
+            if self.early.is_none() || link != sr.early_link {
+                sr.early_link = link;
+                let tx = sr.link.early_tx();
+                if tx.is_none() && !self.early_logged {
+                    self.early_logged = true;
+                    log(&format!("netplay {tag}: early inputs: no thread send path; receiving only"));
+                }
+                *sr.early_tx.lock().unwrap() = tx;
+                if self.early.is_none() {
+                    log(&format!("netplay {tag}: early inputs on with the peer (Slippi wire, 0xE1)"));
+                    self.early = Some(crate::np_early::EarlySender::start_slippi(pads.sampler(), sr.early_tx.clone(), FIRST));
+                } else {
+                    log(&format!("netplay {tag}: early inputs follow the match's link to ENet peer {link:?}"));
                 }
             }
-            let next = pads.script.as_ref().and_then(|s| s.peek_next()).map(|g| {
-                let mut p = PADStatus::zeroed();
-                p.button = g.buttons;
-                p.stickX = g.sx;
-                p.stickY = g.sy;
-                p.triggerLeft = g.tl;
-                p.triggerRight = g.tr;
-                p
-            });
+            // the test lead (MELEE_TEST_EARLY_LEAD_MS): the Slippi match takes its script by game frame inside this
+            // tick (np_script_in), after this call, so the pad of the NEXT tick's frame is the script's second frame
+            // from here (a copy of the script stepped twice; only with the test switch set)
+            static LEAD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            let next = if *LEAD.get_or_init(|| std::env::var_os("MELEE_TEST_EARLY_LEAD_MS").is_some()) {
+                pads.script.as_ref().map(|sc| {
+                    let mut sc = sc.clone();
+                    let mut st = [PADStatus::zeroed(); melee_platform::pad::PAD_CHANMAX];
+                    sc.apply(&mut st);
+                    st = [PADStatus::zeroed(); melee_platform::pad::PAD_CHANMAX];
+                    sc.apply(&mut st);
+                    st[0]
+                })
+            } else {
+                None
+            };
             if let Some(e) = self.early.as_mut() {
                 e.note_poll(next);
             }
@@ -2692,6 +2701,9 @@ pub struct SlippiRun {
     /// the peer is gone (ENet disconnect, a dead link, or silence): Slippi's ODB_IS_DISCONNECTED. The game ends through
     /// FN_END_GAME as a quit-out by this player (StartEngineLoop.asm 258-294) instead of failing the run
     disc: Option<String>,
+    /// early inputs: the sampler's send path, and the link it was made for
+    early_tx: std::sync::Arc<std::sync::Mutex<Option<melee_net::slippi::EarlyTx>>>,
+    early_link: Option<usize>,
     /// the newest non-zero ENet round trip (us): the link's own figure resets with the peer entry when the link closes,
     /// which is before the end-of-match summary is written (the host, closing first, read 0 ms)
     ping_seen_us: i64,
@@ -2833,6 +2845,8 @@ impl NetDriver {
             lras_at: std::env::var("MELEE_NP_LRAS_AT").ok().and_then(|v| v.parse().ok()),
             done_at: None,
             disc: None,
+            early_tx: Default::default(),
+            early_link: None,
             ping_seen_us: 0,
             work_max_us: 0,
             work_slow: 0,

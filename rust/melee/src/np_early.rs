@@ -89,13 +89,15 @@ impl EarlySender {
     /// Slippi wire (Melee Unlocked's 0xE1, `melee_net::slippi::EarlyTx`): the eight pad bytes Slippi carries, so the
     /// sampler judges changes against exactly what the other side gets (analog A / B never travel). `first`: the
     /// session frame of online frame 1, to stamp the wire's online frame numbers.
-    pub fn start_slippi(sampler: PadSampler, tx: melee_net::slippi::EarlyTx, first: i32) -> EarlySender {
+    /// `tx` is shared with the game thread, which replaces it when the match's link changes (the decider keeps the
+    /// link the peer's pads arrive on, which may not be the one active when the sampler started).
+    pub fn start_slippi(sampler: PadSampler, tx: Arc<Mutex<Option<melee_net::slippi::EarlyTx>>>, first: i32) -> EarlySender {
         Self::start_inner(
             sampler,
             Box::new(move |t, p| {
                 let mut b = [0u8; 8];
                 b.copy_from_slice(&p[..8]);
-                tx.send(t - first + 1, &b)
+                tx.lock().unwrap().as_ref().is_some_and(|tx| tx.send(t - first + 1, &b))
             }),
             true,
         )

@@ -36,7 +36,7 @@ fn log(m: &str) {
     eprintln!("updater: {m}");
 }
 
-// ---- strings (PLACEHOLDERS: every one needs the owner's approval) ----
+// ---- strings (owner-approved Dec 11) ----
 pub fn s_ready(v: Version) -> String {
     format!("Update {v} ready")
 }

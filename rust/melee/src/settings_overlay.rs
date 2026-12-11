@@ -319,6 +319,7 @@ impl Overlay {
             choice("input_delay", "Offline input delay", &[("0", "0"), ("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5"), ("6", "6"), ("7", "7"), ("8", "8")], "0", false, "Frames, offline matches only: practise netplay's delay."),
             toggle("early_inputs", "Netplay early inputs", true, false, "Send stick and button changes before the frame they are for."),
             link_handler_row(),
+            toggle("check_updates", "Check for updates", true, false, "Asks melee.rs for a newer version at start; nothing about you is sent."),
         ];
         let mut custom = vec![
             choice("ui_theme", "Appearance", &[("Instrument", "0"), ("Arcade", "1"), ("Brutalist", "2"), ("Neon", "3")], "0", true, "This overlay's style (gd-ui-v1 themes)."),

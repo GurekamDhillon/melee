@@ -52,6 +52,7 @@ mod ladder_proc;
 mod ladder_label;
 mod ladder_relay;
 mod links;
+mod updater;
 #[cfg(test)]
 mod http_mock;
 mod replay_index;
@@ -819,6 +820,9 @@ fn main_inner() -> ExitCode {
         }
         Some("view-golden") => engine_view::view_golden(&args),
         Some("play") => play::play(&args),
+        // the updater's watcher (the previous version, headless) and a one-off check for agent tests (updater/)
+        Some("update-watch") => updater::apply::watch(&args),
+        Some("update-check") => updater::check_cmd(&args),
         Some("slp-spectate") => slippi_spectate::watch_cmd(&args),
         Some("replays") => replays::replays(&args),
         Some("cosmetics") => cosmetics::cli(&args[1..]),

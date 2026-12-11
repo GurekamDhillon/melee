@@ -1453,6 +1453,10 @@ const USAGE: &str = "usage: melee play --iso DISC.iso [--time-secs N | --stocks 
 pub fn play(args: &[String]) -> ExitCode {
     // the online select's shared cells, before any match (main_inner does it too; the core v1 host enters here)
     melee_modes::tu::slippi_css::init_host_cells();
+    // the updater (updater/): a staged update is applied before anything opens (the watcher starts the new version)
+    if crate::updater::start(args) {
+        return ExitCode::SUCCESS;
+    }
     // `--replay FILE.slp`: a Slippi replay, played by the sim's Slippi player in this window (slp_play.rs)
     if let Some(p) = args.iter().position(|a| a == "--replay").and_then(|i| args.get(i + 1)).filter(|p| crate::slp_play::is_slp(p)) {
         // `--ladder-relay E/S` (a melee:// spectate through the ladder relay, ladder_relay.rs): the file keeps growing

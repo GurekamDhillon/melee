@@ -61,6 +61,10 @@ def main():
     ap.add_argument("--mm-port", type=int, default=43175)
     ap.add_argument("--staging", action="store_true",
                     help="YouGame's real queue on staging.yougame.co (dev-mode tickets, no account) instead of the local fake rooms")
+    ap.add_argument("--pad-a", help="A's pad script in place of the menu default (e.g. a quick chat script)")
+    ap.add_argument("--pad-b", help="B's pad script in place of the menu default")
+    ap.add_argument("--pad-a-g2", help="--rematch: A's game-2 select script in place of the default")
+    ap.add_argument("--pad-b-g2", help="--rematch: B's game-2 select script in place of the default")
     ap.add_argument("--exe", default=str(REPO / "build" / "cargo" / os.environ.get("PROFILE", "fast") / "melee.exe"))
     a = ap.parse_args()
     out = Path(a.out)
@@ -95,8 +99,9 @@ def main():
         if a.rematch:
             # YouGame's Unranked stays together (`afterMatch: stay`): a set on the same link, the room kept for game 2
             e["MELEE_SLIPPI_SET_GAMES"] = "2"
-            e["MELEE_SLIPPI_SET_PAD_SCRIPT_G2"] = str(menus / ("slippi_set_a_g2.txt" if name == "A" else "slippi_set_b_g2.txt"))
-        e.update(MELEE_WINDOW_TITLE=f"ygroom:{name}:rooms-{a.case}{'-relaunch' if a.relaunch else ''}", MELEE_PAD_SCRIPT=str(menus / script),
+            g2 = a.pad_a_g2 if name == "A" else a.pad_b_g2
+            e["MELEE_SLIPPI_SET_PAD_SCRIPT_G2"] = g2 or str(menus / ("slippi_set_a_g2.txt" if name == "A" else "slippi_set_b_g2.txt"))
+        e.update(MELEE_WINDOW_TITLE=f"ygroom:{name}:rooms-{a.case}{'-relaunch' if a.relaunch else ''}", MELEE_PAD_SCRIPT=(a.pad_a if name == "A" and a.pad_a else a.pad_b if name == "B" and a.pad_b else str(menus / script)),
                  MELEE_SLIPPI_NP_PORT=str(np_port), MELEE_SLIPPI_TEST_CODE=code, MELEE_SLIPPI_NP_OUT=str(out / csv))
         if yougame:
             data = out / f"ygdata-{name}"

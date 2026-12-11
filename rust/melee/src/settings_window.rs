@@ -168,7 +168,7 @@ impl Game for SettingsWindow {
         let p = self.presenter.as_mut().unwrap();
         // drawn while open; after the close the frame is not shown again (the process ends)
         if self.sh.build(&mut self.sf, Some(&mut self.o)) {
-            let (f, a) = self.sh.frame();
+            let (f, a) = self.sh.ui_frame();
             p.renderer.set_ui(Some(f), a);
         }
         p.present(&melee_engine::gxbridge::shim().gx.state, None);

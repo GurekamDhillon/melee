@@ -121,7 +121,7 @@ impl Composer {
         self.tick += 1;
         let reread = self.tuner.poll();
         self.age_out();
-        let h = ss::snapshot();
+        let h = ss::hooks_snapshot();
         let up = self.phases.any() && h.scene != SCENE_NONE && h.gobj != 0;
         let piece = if up { self.choose(inp) } else { None };
         let scale = melee_gx::render::EFB_SCALE.load(std::sync::atomic::Ordering::Relaxed).max(1) as f32;

@@ -990,7 +990,7 @@ impl Shared {
         true
     }
 
-    pub fn frame(&mut self) -> (&UiFrame, &mut Atlas) {
+    pub fn ui_frame(&mut self) -> (&UiFrame, &mut Atlas) {
         (&self.batch.frame, &mut self.atlas)
     }
 

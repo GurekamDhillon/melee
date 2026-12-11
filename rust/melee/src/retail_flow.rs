@@ -1343,7 +1343,7 @@ impl RetailPlay {
             if self.headless && self.settings.as_ref().is_some_and(|o| o.open) {
                 // MELEE_OVERLAY_SHOT's CPU raster (headless)
                 if let Ok(path) = std::env::var("MELEE_OVERLAY_SHOT") {
-                    let (f, a) = sh.frame();
+                    let (f, a) = sh.ui_frame();
                     let (w, h, px) = crate::settings_overlay::raster(f, a);
                     if write_png(std::path::Path::new(&path), w, h, &px).is_ok() {
                         log(&format!("settings overlay: shot {path} ({} quads)", f.quads.len()));
@@ -1357,7 +1357,7 @@ impl RetailPlay {
             let px = match (self.ui.as_ref(), self.shared.as_mut()) {
                 (Some(u), _) => Some(u.with_frame(|f, a| (f.quads.len(), crate::setflow::raster(f, a, w, h)))),
                 (None, Some(sh)) => {
-                    let (f, a) = sh.frame();
+                    let (f, a) = sh.ui_frame();
                     Some((f.quads.len(), crate::setflow::raster(f, a, w, h)))
                 }
                 _ => None,

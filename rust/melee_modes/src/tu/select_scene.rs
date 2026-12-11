@@ -129,7 +129,7 @@ pub fn publish(on: bool, probe: bool, scale: f32, sprites: &[Sprite], tick: u64,
 }
 
 /// The scene facts (tests, logs).
-pub fn snapshot() -> Hooks {
+pub fn hooks_snapshot() -> Hooks {
     HOOKS.with(|h| *h)
 }
 
@@ -542,10 +542,10 @@ unsafe extern "C" fn render(gobj: *mut HSD_GObj, _pass: isize) {
     gx::GXSetTevColorOp(GX_TEVSTAGE0 as u32, GX_TEV_ADD as u32, GX_TB_ZERO as u32, GX_CS_SCALE_1 as u32, 1, GX_TEVPREV as u32);
     gx::GXSetTevAlphaIn(GX_TEVSTAGE0 as u32, GX_CA_ZERO as u32, GX_CA_TEXA as u32, GX_CA_A0 as u32, GX_CA_ZERO as u32);
     gx::GXSetTevAlphaOp(GX_TEVSTAGE0 as u32, GX_TEV_ADD as u32, GX_TB_ZERO as u32, GX_CS_SCALE_1 as u32, 1, GX_TEVPREV as u32);
-    let s = h.scale.max(1.0);
+    let s = h.scale.max(1.0); // semantics: allow(host draw: pixel snap of the set-flow sprites, no game state)
     // the target's pixel grid starts at the projection's left / top edge
-    let snapx = |v: f32| ((v - l) * s).round() / s + l;
-    let snapy = |v: f32| (v * s).round() / s;
+    let snapx = |v: f32| ((v - l) * s).round() / s + l; // semantics: allow(host draw: pixel snap)
+    let snapy = |v: f32| (v * s).round() / s; // semantics: allow(host draw: pixel snap)
     let mut drawn = 0u32;
     // the anchors resolved once per frame
     let mut anchors: [(u16, Option<[f32; 2]>); 8] = [(u16::MAX, None); 8];

@@ -1015,7 +1015,9 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
 }
 
 /// The last reason an A press was ignored on the online select ([`a_ignored`]). Menu-thread only.
-static mut A_IGNORED: String = String::new();
+thread_local! {
+    static A_IGNORED: core::cell::RefCell<String> = const { core::cell::RefCell::new(String::new()) };
+}
 
 /// The select's Start test did not run this frame (`mnCharSel_804D6CF2 != 0`: the vanilla "ready" banner is hidden
 /// or counting down, so `inputs` is not called): an A then says so, once (never silent, Dec 9).
@@ -1032,20 +1034,18 @@ fn a_ignored(trigger: u32, why: impl FnOnce() -> String) {
         return;
     }
     let why = why();
-    // SAFETY: the menu thread only (the select's frame)
-    unsafe {
-        let last = &mut *core::ptr::addr_of_mut!(A_IGNORED);
+    A_IGNORED.with(|l| {
+        let mut last = l.borrow_mut();
         if *last != why {
             eprintln!("online css: A ignored: {why}");
             *last = why;
         }
-    }
+    });
 }
 
 /// A new select: the next ignored A says its reason again.
 pub fn a_ignored_reset() {
-    // SAFETY: the menu thread only
-    unsafe { (*core::ptr::addr_of_mut!(A_IGNORED)).clear() };
+    A_IGNORED.with(|l| l.borrow_mut().clear());
 }
 
 /// The select path's inputs for an ignored A's line.

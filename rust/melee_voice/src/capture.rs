@@ -242,7 +242,7 @@ enum Source {
 
 impl Source {
     /// One frame; None: the device is gone.
-    fn frame(&mut self, f: &mut [f32; FRAME]) -> Option<bool> {
+    fn next_frame(&mut self, f: &mut [f32; FRAME]) -> Option<bool> {
         match self {
             Source::Tone { phase, hz, next } => {
                 *next += Duration::from_millis(20);
@@ -314,7 +314,7 @@ fn worker() {
             if !wanted() || cfg.device != device {
                 break;
             }
-            match src.frame(&mut frame) {
+            match src.next_frame(&mut frame) {
                 None => {
                     set_error("The microphone was disconnected.");
                     break;

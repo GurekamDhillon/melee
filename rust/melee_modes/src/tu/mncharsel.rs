@@ -5649,7 +5649,7 @@ pub unsafe extern "C" fn mnCharSel_Scene_OnFrame() {
     // the Slippi online select's quick chat (Hero: mu_slippi_chat_frame after the scene's frame), here before the
     // request byte is acted on, so it reads the same request the hand-over below does
     if super::slippi_css::active() {
-        super::slippi_chat::frame(mnCharSel_804D6CF0 as u8 as usize, mnCharSel_804D6CF6);
+        super::slippi_chat::select_frame(mnCharSel_804D6CF0 as u8 as usize, mnCharSel_804D6CF6);
     }
     match mnCharSel_804D6CF6 {
         1 => {

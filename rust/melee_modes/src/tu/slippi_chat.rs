@@ -603,7 +603,7 @@ pub unsafe fn enter() {
 /// End of `mnCharSel_Scene_OnFrame` on the online select (`UpdateOnlineCSS`): `port` is the select's pad, `request`
 /// the scene request byte. The listeners start on the first frame the select is not leaving and then run every frame,
 /// as the reference's listener objects do once made.
-pub unsafe fn frame(port: usize, request: u8) {
+pub unsafe fn select_frame(port: usize, request: u8) {
     if SLPCSS.is_null() {
         return;
     }

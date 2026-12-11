@@ -6,8 +6,6 @@
 //! i686 (SSE2, no FMA), so `a + (b - a) * k` is a separate f32 multiply and add, as written here.
 
 use crate::transport::{Addr, Transport};
-/// Added to a build mismatch refusal (updater design §1 #20). PLACEHOLDER wording, pending the owner's approval.
-pub const UPDATE_HINT: &str = "Update both games: melee.rs/download";
 use crate::wire::*;
 use crate::*;
 
@@ -797,11 +795,11 @@ impl Net {
         envoy_expect: bool,
     ) -> Option<String> {
         if ver != PROTOCOL_VERSION {
-            return Some(format!("protocol version mismatch (host {}, you {}). {UPDATE_HINT}", PROTOCOL_VERSION, ver));
+            return Some(format!("protocol version mismatch (host {}, you {})", PROTOCOL_VERSION, ver));
         }
         if exe != self.cfg.exe_hash {
             return Some(format!(
-                "different game build (host {:08x}, you {:08x}): the sources or the floating-point results differ. {UPDATE_HINT}",
+                "different game build (host {:08x}, you {:08x}): the sources or the floating-point results differ",
                 self.cfg.exe_hash as u32, exe as u32
             ));
         }

@@ -31,6 +31,7 @@ mod anim_hot;
 mod clip;
 mod controls_store;
 mod dblclick;
+mod data_home;
 mod firstrun;
 mod geno_suite;
 mod cosmetics;
@@ -39,6 +40,7 @@ mod cosmetics_import;
 mod card_import;
 mod nucleus;
 mod settings_overlay;
+mod setflow;
 mod settings_window;
 mod setup_window;
 mod port_ini;
@@ -67,6 +69,7 @@ mod ident;
 mod mods;
 mod gx_backend;
 mod ui;
+mod voice_host;
 mod retail;
 mod play;
 #[cfg(feature = "corev1")]
@@ -97,6 +100,7 @@ mod diff_layout;
 mod dolphin_oracle;
 mod netmatch;
 mod netplay;
+mod chat;
 mod slippi_css_host;
 mod slippi_link;
 mod slippi_np;
@@ -607,8 +611,12 @@ fn main() -> ExitCode {
 }
 fn main_inner() -> ExitCode {
     crate::desynccap::install_hook();
+    // the "Early inputs" setting for Slippi-wire links (announced in the hello / the build message reply)
+    let _ = melee_net::slippi::EARLY_INPUTS_HOOK.set(|| crate::np_early::enabled(&[]));
     // the online select's shared state, made now (off the image, before any match: slippi_css::HostCell)
     melee_modes::tu::slippi_css::init_host_cells();
+    // text chat: its host state made now, and its key hook on the window (chat.rs)
+    crate::chat::init();
     // the Slippi select's search, for this process only (its children get it only when they are the Slippi select's)
     crate::slippi_css_host::capture_inherited();
     // MELEE_AGENT_SLIPPI_DIRECT: the one line saying an agent run may reach one opponent over real Slippi Direct
@@ -708,6 +716,12 @@ fn main_inner() -> ExitCode {
             args = play_args;
         }
     }
+    // one data home for every build (data_home.rs): the card, settings.cfg, the ladder account and the Slippi login,
+    // after the launcher's and YouGame's own choices (each default only where its variable is unset)
+    data_home::apply(&args);
+    // the Slippi online menus are on by default in a player's play runs (slippi_menus.rs); agent and test runs keep
+    // the disc's menus unless they ask (their goldens and determinism pairs are of those)
+    slippi_menus::set_play_run(args.first().map(String::as_str) == Some("play") && !data_home::agent_run(&args, &|k| std::env::var(k).ok()));
     if args.windows(2).any(|w| w[0] == "--engine" && w[1] == "legacy") {
         eprintln!("melee: --engine legacy was removed with the vs_match model (consolidation step 19); the engine is the only game loop");
         return ExitCode::from(2);

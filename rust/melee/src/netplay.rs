@@ -82,6 +82,10 @@ impl Transport for Degraded {
     fn local_port(&self) -> u16 {
         self.inner.local_port()
     }
+    /// Sends go straight out (only the inbound side is degraded), so an off-thread sender is the inner one's.
+    fn thread_sender(&self) -> Option<melee_net::transport::ThreadSender> {
+        self.inner.thread_sender()
+    }
 }
 
 /// `melee netplay`: one peer of a rollback match on the consolidated engine.

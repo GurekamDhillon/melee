@@ -2499,7 +2499,9 @@ pub unsafe extern "C" fn mnCharSel_CursorThink(gobj: *mut HSD_GObj) {
 
             if mnCharSel_804D6CF5 == 1 {
                 let port = (mnCharSel_804D6CF0 as u8) as i32;
-                trigger = (*pad(port as usize)).trigger;
+                // the set flows' "LOCK IN?" (and an untouched game-2+ door): A is the confirm's, never the puck's
+                // (set-flow screens Task 10; `slippi_css::inputs` runs after this, too late to mask it)
+                trigger = super::slippi_css::cursor_trigger((*pad(port as usize)).trigger, super::slippi_css::css_a_masked());
                 buttons = (*pad(port as usize)).button;
                 getStickDelta(port, &mut dx, &mut dy);
                 if buttons & 0x200 != 0 {
@@ -2520,7 +2522,9 @@ pub unsafe extern "C" fn mnCharSel_CursorThink(gobj: *mut HSD_GObj) {
                 }
             } else {
                 let port = (*cursor).x4 as i32;
-                trigger = (*pad(port as usize)).trigger;
+                // the set flows' "LOCK IN?" (and an untouched game-2+ door): A is the confirm's, never the puck's
+                // (set-flow screens Task 10; `slippi_css::inputs` runs after this, too late to mask it)
+                trigger = super::slippi_css::cursor_trigger((*pad(port as usize)).trigger, super::slippi_css::css_a_masked());
                 buttons = (*pad(port as usize)).button;
                 getStickDelta(port, &mut dx, &mut dy);
 
@@ -3596,6 +3600,8 @@ pub unsafe extern "C" fn fn_80262F44(gobj: *mut HSD_GObj) {
             }
             let held = (*pad(mnCharSel_804D6CF0 as usize & 3)).button;
             trigger = super::slippi_css::inputs(trigger, held, mnCharSel_804D6CF7 != 0, (*p).ckind, (*p).color);
+        } else if mnCharSel_804D6CF2 != 0 {
+            super::slippi_css::a_ignored_not_reached(trigger, mnCharSel_804D6CF2, mnCharSel_804D6CF7);
         }
         if mnCharSel_804D6CF2 == 0 && (trigger & HSD_PAD_START as u32) != 0 {
             if mnCharSel_804D6CF7 != 0 {
@@ -5515,6 +5521,8 @@ pub unsafe fn mnCharSel_802640A0() -> i32 {
     }
 
     mnCharSel_8025EE8C((*mnCharSel_804D6CB0).match_type);
+    // the in-scene set-flow screens (select_scene.rs): the scene's one render object for them, when the layer asks
+    super::select_scene::css_enter(mnCharSel_804D6CB8, mnCharSel_804D6CC0);
     ext::lbAudioAx_80023F28(ext::gmMainLib_8015ECB0())
 }
 
@@ -5707,6 +5715,8 @@ pub unsafe extern "C" fn mnCharSel_Scene_OnFrame() {
             sfxBack();
         }
         3 => {
+            // the select's sub-screen frees its camera and model: the in-scene screens' object goes first
+            super::select_scene::exit();
             ext::mn_8022F138(1, 8);
             ext::HSD_SisLib_803A5E70();
             ext::mn_80231804(mnCharSel_804D6CD4, 1);
@@ -5714,6 +5724,8 @@ pub unsafe extern "C" fn mnCharSel_Scene_OnFrame() {
             sfxForward();
         }
         4 => {
+            // the select's sub-screen frees its camera and model: the in-scene screens' object goes first
+            super::select_scene::exit();
             ext::mn_8022F138(1, 8);
             ext::HSD_SisLib_803A5E70();
             ext::mnNameNew_EnterFromMnCharSel(mnCharSel_804D6CD4, mnCharSel_804D6CF9 as i32);
@@ -5728,6 +5740,7 @@ pub unsafe extern "C" fn mnCharSel_Scene_OnFrame() {
 /// sound banks.
 pub unsafe extern "C" fn mnCharSel_Scene_OnExit(unused: *mut c_void) {
     melee_core::ct!("mnCharSel_Scene_OnExit");
+    super::select_scene::exit();
     let num_slots: i32;
     let mut tmp: u64;
     let mut i: i32;

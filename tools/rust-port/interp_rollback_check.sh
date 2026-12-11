@@ -39,6 +39,17 @@ sleep 1
 MELEE_WINDOW_TITLE="interp check: guest" MELEE_PAD_SCRIPT="$here/netplay/np_fight2.txt" timeout 300 "$exe" "${common[@]}" --netplay join "127.0.0.1:$port" --np-bind 127.0.0.1 --match falco --np-hash-out "$out/guest.csv" >"$out/guest.log" 2>&1
 rg=$?
 wait $h; rh=$?
+# Each side stops at its own --max-frames, mid-match, and its Net sends QUIT as it closes; the pair runs within a tick
+# of each other, so the side one tick short can take that QUIT first and end with "peer quit", exit 1 (np_det_check.sh
+# 0ec21d9fe; here Dec 10, base 1616f9b04 and the early lane alike). That is the run's end, not a failure: accept it when
+# it is that side's only failure and the peer stopped at its own cap. The hash comparison below still needs > 1000
+# shared frames with equal hashes.
+capped() { # RC THIS_LOG PEER_LOG
+  [ "$1" -eq 1 ] && [ "$(grep -c '^play: failed: ' "$2")" -eq 1 ] && grep -q '^play: failed: connection lost: peer quit' "$2" \
+    && grep -q '^play: max frames reached' "$3" && echo "note: $(basename "$2" .log) ended on the peer's QUIT at the peer's --max-frames cap (accepted)"
+}
+capped $rh "$out/host.log" "$out/guest.log" && rh=0
+capped $rg "$out/guest.log" "$out/host.log" && rg=0
 d=$(join -t, <(tail -n +2 "$out/host.csv" | sort -t, -k1,1) <(tail -n +2 "$out/guest.csv" | sort -t, -k1,1) | awk -F, '$2!=$3' | wc -l)
 c=$(join -t, <(tail -n +2 "$out/host.csv" | sort -t, -k1,1) <(tail -n +2 "$out/guest.csv" | sort -t, -k1,1) | wc -l)
 t=thread; in_tick "$out/host.log" && in_tick "$out/guest.log" && t=tick

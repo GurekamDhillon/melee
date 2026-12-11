@@ -16,6 +16,12 @@ static HANDOFF: melee_engine::arena::SysStatic<Option<Vec<String>>> = melee_engi
 /// Both sides locked in: from then on this process is handing over to the match.
 static LOCKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// A dropped link's error, as the player reads it: the table's words (`S::OpponentDisconnected`), the same in a set
+/// as on Unranked's idle note (Task 14, audit #13).
+pub fn opp_left_words() -> &'static str {
+    melee_modes::tu::setflow_strings::s(melee_modes::tu::setflow_strings::S::OpponentDisconnected)
+}
+
 /// The game of the set the handoff's match is (0: the first), as it was at the lock-in.
 static HANDOFF_GAME: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 pub fn handoff_game() -> u32 {
@@ -253,7 +259,7 @@ pub fn start_rematch() -> Option<i32> {
                 // told and back on the idle select with the fighter kept. No search until the player presses Start.
                 eprintln!("online css: rematch: the opponent left; back on the idle select, no search");
                 sc::go_idle_if(sess, |o| {
-                    o.error = "Your opponent disconnected".into();
+                    o.error = opp_left_words().into();
                     // a real leave: the disconnect sound, once. A drop the select saw connected sounds on its own
                     // edge (connected -> idle, text_think); this one covers a link already closed on the way back.
                     o.left_sound = true;
@@ -417,6 +423,8 @@ fn run_one(args: &[String], sess: u64) -> Result<(), String> {
         crate::room_keeper::start(j, opener, mode, found.relay);
     }
     let p = found.paired;
+    // voice chat (voice_host.rs): offered only on a YouGame match's link, never a Slippi one
+    VOICE_LINK.store(found.side == ym::Side::YouGame, std::sync::atomic::Ordering::Relaxed);
     let r = link(&p, port, max_s, sess);
     if !matches!(r, Ok(true)) {
         crate::room_keeper::close();
@@ -425,6 +433,9 @@ fn run_one(args: &[String], sess: u64) -> Result<(), String> {
 }
 
 /// The link to the opponent through the select: Ok(true) when both locked in (the handoff is set).
+/// The next `link` is a YouGame match's (its opponent came from YouGame's rooms): voice chat may be offered on it.
+static VOICE_LINK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn link(p: &crate::slippi_np::Paired, port: u16, max_s: u64, sess: u64) -> Result<bool, String> {
     if sc::cancelled(sess) {
         eprintln!("online css: session: cancelled after matchmaking");
@@ -463,6 +474,9 @@ fn link(p: &crate::slippi_np::Paired, port: u16, max_s: u64, sess: u64) -> Resul
     }
     let udp = udp.map_err(|e| format!("bind: {e}"))?;
     let mut cl = Client::new(Box::new(udp), p.local_port, p.peer, p.remote_port);
+    if VOICE_LINK.swap(false, std::sync::atomic::Ordering::Relaxed) {
+        crate::voice_host::offer(&mut cl);
+    }
     cl.set_fallback(p.fallback);
     cl.connect_timeout_ms = 30000;
     lock_in(cl, p, port, max_s, sess)
@@ -479,6 +493,7 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
     let mut hello_seen = false;
     loop {
         cl.poll();
+        crate::chat::pump(&mut cl);
         while let Some(n) = cl.next_note() {
             if let Note::Selections(s) = n {
                 if s.is_character_selected && theirs.is_none() {
@@ -489,6 +504,7 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
                         o.remote_ready = true;
                         o.theirs_in = true;
                         o.theirs_stage = s.is_stage_selected.then_some(s.stage_id);
+                        o.theirs_char = Some(s.character_id);
                     });
                 }
             }
@@ -525,7 +541,8 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
                     sc::with_session(sess, |o| o.conn = sc::CONN_SUCCESS);
                 }
             }
-            Status::Disconnected => return Err("the opponent disconnected".into()),
+            // the table's words, the same as Unranked's (Task 14, audit #13); `contains("disconnected")` still matches
+            Status::Disconnected => return Err(opp_left_words().into()),
             Status::Failed => return Err(format!("the opponent's link {:?}", cl.status)),
             _ => {}
         }
@@ -536,6 +553,17 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
             // this side's rng offset goes with the lock-in (Slippi's selections carry it; the decider's is the match's):
             // the match goes on on this link, nothing is sent again
             let rng_offset = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(1) ^ 0x9E37_79B9) % 0xFFFF;
+            // test hook, as slippi_np's (MELEE_SLIPPI_TEST_RNG_OFFSET=<hex>): a scripted loopback pair plays the same
+            // match twice (an A/B of a view-only change: the in-scene set-flow screens on / off, voice on / off). Not in real-net
+            // builds; a link bound off loopback ignores it.
+            #[cfg(not(feature = "real-net"))]
+            let rng_offset = match std::env::var("MELEE_SLIPPI_TEST_RNG_OFFSET").ok().and_then(|v| u32::from_str_radix(v.trim().trim_start_matches("0x"), 16).ok()) {
+                Some(v) if crate::slippi_link::bind_ip() >> 24 == 127 => {
+                    eprintln!("online css: test rng offset {:#06x} (MELEE_SLIPPI_TEST_RNG_OFFSET)", v % 0xFFFF);
+                    v % 0xFFFF
+                }
+                _ => rng_offset,
+            };
             mine_sel = Selections {
                 character_id: ck,
                 character_color: color,
@@ -601,13 +629,12 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
     // the match's name tags (Slippi's online names over the fighters): matchmaking's names, else this login's name or
     // code and the opponent's code (`play_net::apply_name_tags`; never logged)
     let mm: Vec<String> = std::env::var("MELEE_SLIPPI_MM_NAMES").unwrap_or_default().split(char::from(9)).map(str::to_string).collect();
-    let mut tags: [String; 4] = Default::default();
-    for (i, t) in tags.iter_mut().enumerate() {
-        *t = mm.get(i).cloned().unwrap_or_default();
-    }
     let (un, uc) = sc::user();
     let lp = p.local_port as usize;
     let rp = p.remote_port as usize;
+    // a ladder / bracket set's opponent by the set's own name (the site's, as the select's panel shows it)
+    let set_opp = sc::LADDER.with(|l| (l.on && l.mid_set && !l.name.as_str().trim().is_empty()).then(|| l.name.as_str().to_string()));
+    let tags = name_tags(&mm, lp, rp, &un, &uc, &opp, set_opp.as_deref());
     // the same players' identities for the match's .slp (`slp_export`: display name, connect code, uid by port):
     // matchmaking's, else this login's name and code and the opponent's code (never logged)
     let mut ids: Vec<String> = std::env::var("MELEE_SLIPPI_MM_IDS").unwrap_or_default().split(char::from(9)).map(str::to_string).collect();
@@ -619,16 +646,12 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
         ids[rp] = format!("\u{1F}{opp}\u{1F}");
     }
     std::env::set_var("MELEE_SLIPPI_IDS", ids.join("\t"));
-    if lp < 4 && tags[lp].trim().is_empty() {
-        tags[lp] = if un.trim().is_empty() { uc } else { un };
-    }
-    if rp < 4 && tags[rp].trim().is_empty() {
-        tags[rp] = opp.clone();
-    }
     std::env::set_var("MELEE_SLIPPI_TAGS", tags.join("\t"));
     HANDOFF_GAME.store(game, std::sync::atomic::Ordering::Relaxed);
-    // Slippi's match block: pausing only in Direct (Unranked / Ranked set disable_pausing)
-    if mode == melee_modes::tu::slippi_online::MODE_DIRECT {
+    // Slippi's match block: pausing only in a plain Direct game (Unranked / Ranked set disable_pausing); a ladder or
+    // bracket set's game is played over Direct but under the set's rules, which have pausing off (Dec 9 live test)
+    let in_set = crate::ladder_client::in_set() || melee_modes::tu::slippi_proc::PROC.with(|p| p.front != melee_modes::tu::slippi_proc::PF_OFF);
+    if match_pausing(mode, in_set) {
         m.extend(["--slippi-pause".into(), "1".into()]);
     }
     if mode == melee_modes::tu::slippi_online::MODE_DIRECT {
@@ -673,8 +696,66 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
     Ok(true)
 }
 
+/// The match's name tags by port (pure, tested): matchmaking's names (`mm`, by port), else this login's name (or
+/// code) and the opponent's code. In a ladder or bracket set (`set_opp`) the opponent is the set's own name for them.
+/// Dec 9 live test (set 8): both tags read the local player's name; matchmaking handed the same name for both ports.
+/// An opponent tag equal to mine is never kept: the set's name, else their connect code.
+pub fn name_tags(mm: &[String], lp: usize, rp: usize, un: &str, uc: &str, opp_code: &str, set_opp: Option<&str>) -> [String; 4] {
+    let mut tags: [String; 4] = Default::default();
+    for (i, t) in tags.iter_mut().enumerate() {
+        *t = mm.get(i).cloned().unwrap_or_default();
+    }
+    if lp < 4 && tags[lp].trim().is_empty() {
+        tags[lp] = if un.trim().is_empty() { uc.to_string() } else { un.to_string() };
+    }
+    if rp < 4 && rp != lp {
+        let mine = if lp < 4 { tags[lp].clone() } else { String::new() };
+        if let Some(n) = set_opp.filter(|n| !n.trim().is_empty()) {
+            tags[rp] = n.to_string();
+        } else if tags[rp].trim().is_empty() || tags[rp].trim().eq_ignore_ascii_case(mine.trim()) {
+            tags[rp] = opp_code.to_string();
+        }
+    }
+    tags
+}
+
+/// Whether a select's match allows pausing (pure, tested): Slippi Direct only, and never in a ladder or bracket set's
+/// game (Slippi's ranked and tournament rules: pausing off).
+pub fn match_pausing(mode: i32, in_set: bool) -> bool {
+    mode == melee_modes::tu::slippi_online::MODE_DIRECT && !in_set
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn sets_never_pause() {
+        use melee_modes::tu::slippi_online::{MODE_DIRECT, MODE_RANKED};
+        assert!(match_pausing(MODE_DIRECT, false), "a plain Direct game pauses, as Slippi's");
+        assert!(!match_pausing(MODE_DIRECT, true), "a ladder / bracket set over Direct: off");
+        assert!(!match_pausing(MODE_RANKED, false));
+    }
+
+    /// Dec 9 live test (set 8): both name tags read the local player's name. The set's opponent tag is the set's own
+    /// name; a matchmaking name equal to mine never stands for the opponent.
+    #[test]
+    fn name_tags_name_the_opponent() {
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        // matchmaking handed the same name for both ports: the set's name for the opponent
+        let t = name_tags(&s(&["Peace", "Peace"]), 0, 1, "Peace", "PEAC#1", "PEAL#2", Some("PeaceAlt"));
+        assert_eq!((t[0].as_str(), t[1].as_str()), ("Peace", "PeaceAlt"));
+        // the same, no set: the opponent's code
+        let t = name_tags(&s(&["Peace", "Peace"]), 0, 1, "Peace", "PEAC#1", "PEAL#2", None);
+        assert_eq!((t[0].as_str(), t[1].as_str()), ("Peace", "PEAL#2"));
+        // no matchmaking names (a kept link, Direct): mine and the set's name, either port order
+        let t = name_tags(&[], 1, 0, "PeaceAlt", "PEAL#2", "PEAC#1", Some("Peace"));
+        assert_eq!((t[0].as_str(), t[1].as_str()), ("Peace", "PeaceAlt"));
+        let t = name_tags(&[], 1, 0, "", "PEAL#2", "PEAC#1", None);
+        assert_eq!((t[0].as_str(), t[1].as_str()), ("PEAC#1", "PEAL#2"));
+        // matchmaking's distinct names stand outside a set
+        let t = name_tags(&s(&["A", "B"]), 0, 1, "A", "", "B#1", None);
+        assert_eq!((t[0].as_str(), t[1].as_str()), ("A", "B"));
+    }
     use super::*;
     use melee_net::transport::{Transport, UdpTransport};
 

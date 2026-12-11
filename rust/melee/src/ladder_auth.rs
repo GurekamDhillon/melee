@@ -517,14 +517,7 @@ pub fn account_path() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("MELEE_LADDER_ACCOUNT").filter(|v| !v.is_empty()) {
         return Some(PathBuf::from(p));
     }
-    let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
-    #[cfg(windows)]
-    let dir = var("APPDATA");
-    #[cfg(target_os = "macos")]
-    let dir = var("HOME").map(|h| h.join("Library/Application Support"));
-    #[cfg(not(any(windows, target_os = "macos")))]
-    let dir = var("XDG_CONFIG_HOME").or_else(|| var("HOME").map(|h| h.join(".config")));
-    dir.map(|d| d.join("melee-rs").join("ladder-account.json"))
+    crate::data_home::dir().map(|d| d.join("ladder-account.json"))
 }
 
 pub fn load() -> Option<Account> {

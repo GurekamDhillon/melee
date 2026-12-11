@@ -36,3 +36,13 @@ pub static LADDER_GATE: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
 /// `slippi_css::PROC`'s cell (a bracket set's procedure on the online select and its stage select, written by
 /// melee/src/ladder_ranked.rs from the ladder thread's view).
 pub static SELECT_PROC: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
+/// `setflow_opt::OPT`'s cell (the optimistic move the set-flow screens show pending until the site answers).
+pub static SELECT_OPT: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
+/// `slippi_proc::BOARD_CONFIRM`'s cell (the strike board's "LOCK IN?" question: the stage asked, and the double tap).
+pub static SELECT_BOARD: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
+/// `slippi_css::CSS_CONFIRM`'s cell (the set flows' "LOCK IN?" on the character select: the fighter asked, the double
+/// tap, and the door start).
+pub static SELECT_CSS_CONFIRM: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
+/// `select_scene::HOOKS`'s cell (the in-scene set-flow screens: the sprites the select scenes draw, written by the
+/// set-flow layer's tick in melee/src/setflow/scene, read by the select scenes' own render object).
+pub static SELECT_SCENE: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());

@@ -55,3 +55,6 @@ melee_world/src/tu/ifmagnify.rs	ifMagnify_802FB8C0	Camera_80030BBC	render	magnif
 melee_world/src/tu/ifmagnify.rs	ifMagnify_ViewAspect	View_AspectBits	render	magnifier arrow direction
 melee_world/src/tu/ifmagnify.rs	ifMagnify_VisualOffscreen	Camera_80030BBC	render	which bubbles to draw (render pass); logic reads ifMagnify_LogicOffscreen
 melee_world/src/tu/ifnametag.rs	fn_802FCC44	lbVector_WorldToScreen	render	name tag HUD placement over the widened view; no logic reads it back
+melee_modes/src/tu/select_scene.rs	probe	perspective.aspect	render	set-flow overlay: places its sprites on the select screen camera; draw only, no game logic
+melee_modes/src/tu/select_scene.rs	project	lbVector_WorldToScreen	render	set-flow overlay: a joint's screen position for its sprites; draw only
+melee_modes/src/tu/select_scene.rs	view_aspect	View_AspectBits	render	set-flow overlay: the sprites' aspect correction; draw only

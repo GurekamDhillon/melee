@@ -15,7 +15,7 @@
 use super::*;
 use crate::ladder_client::harness::{self as lh, Ladder};
 use melee_modes::tu::slippi_proc as sp;
-use melee_types::{HSD_PAD_START, HSD_PAD_Z};
+use melee_types::{HSD_PAD_A, HSD_PAD_START, HSD_PAD_Z};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -470,6 +470,9 @@ impl World {
         }
         sc::LADDER.with(|l| *l = sc::Ladder::default());
         sp::PROC.with(|p| *p = sp::Proc::default());
+        // the set flows' cells (setflow): no confirm or optimistic move carried from another test
+        sc::CSS_CONFIRM.with(|c| *c = sc::CssConfirm::default());
+        melee_modes::tu::setflow_opt::OPT.with(|o| *o = Default::default());
         let site = Site::start(site);
         let lad = Ladder::start(site.port);
         let presets = super::super::Presets { stocks: None, time_secs: None, items: None, scenario: None };
@@ -511,7 +514,7 @@ impl World {
     fn tick(&mut self) {
         let fight = if self.fight.is_some() { Fight::Online } else { Fight::None };
         // the overlay's ladder rows read the view before the step (retail_flow settings_input)
-        crate::ladder_client::ui_tick(&mut self.ov, fight, None);
+        crate::ladder_client::ui_tick(&mut self.ov, fight, None, self.results.is_some());
         match screens() {
             Some((true, _)) => self.select_frame(),
             Some((_, true)) => self.strike_frame(),
@@ -587,9 +590,25 @@ impl World {
         self.tick();
     }
 
+    /// The set flows' "LOCK IN?" answered (setflow Task 10: A asks at an untouched door start, A sends; START locks
+    /// nothing in a set): A, and A again when that first one only asked.
+    fn confirm(&mut self) {
+        for _ in 0..2 {
+            let asked = sc::CSS_CONFIRM.with(|c| c.confirm.ask.is_some());
+            self.press(HSD_PAD_A as u32);
+            if asked {
+                return;
+            }
+        }
+    }
+
     /// The online select's frame (`slippi_css::inputs`, less its text and sounds; the stage select's way out and the
     /// match's start are the host's here).
     fn select_frame(&mut self) {
+        // the set-flow layer's tick on the select (setflow/mod.rs): the optimistic move settles against the site's state
+        melee_modes::tu::setflow_opt::OPT.with(|x| {
+            melee_modes::tu::setflow_opt::opt_tick(x, &sp::proc());
+        });
         const START: u32 = HSD_PAD_START as u32;
         const Z: u32 = HSD_PAD_Z as u32;
         let (trigger, held) = self.pad;
@@ -600,6 +619,9 @@ impl World {
             (o.conn, o.local_ready, o.remote_ready, o.mode)
         });
         let lad = sc::ladder();
+        // the set flows' confirm: only where it runs is anything asked or masked
+        let runs = sc::confirm_runs(mode, &lad, &sp::proc());
+        sc::CSS_CONFIRM.with(|c| sc::css_gate(c, runs, conn == sc::CONN_SUCCESS, trigger, ready));
         if mode == so::MODE_RANKED {
             sc::ranked_inputs(trigger, conn, ready);
             return;
@@ -615,6 +637,7 @@ impl World {
                 });
             }
             if confirm || req.is_some() {
+                sc::CSS_CONFIRM.with(|c| c.confirm = Default::default());
                 return;
             }
             (trigger & !Z, held & !Z)
@@ -659,16 +682,21 @@ impl World {
         });
         let auto = sc::with(|o| std::mem::take(&mut o.start_locks));
         let pr = sp::proc();
-        if direct && lad.on && lad.mid_set && pr.front != sp::PF_OFF {
+        if sc::select_path(direct, &lad, &pr) == sc::SelectPath::Procedure {
             let chooser = winner == sc::WINNER_LOST;
             match pr.front {
                 sp::PF_PENDING => {}
-                sp::PF_GUIDED => match sp::guided_css(&pr, trigger, ready, ck, color, chooser, local || sc::with(|o| o.lock.is_some())) {
+                sp::PF_GUIDED => match {
+                    // the character step's declaration goes out on the confirm's Send only (A, A)
+                    let locked = local || sc::with(|o| o.lock.is_some());
+                    let opt_pending = melee_modes::tu::setflow_opt::OPT.with(|o| o.mv.is_some());
+                    let mut c = sc::CSS_CONFIRM.with(|c| *c);
+                    let act = sc::guided_set_frame(&mut c, &pr, trigger, ready, ck, color, chooser, locked, opt_pending, sp::board_held(pr.game_no));
+                    sc::CSS_CONFIRM.with(|x| *x = c);
+                    act
+                } {
                     sp::CssAct::None | sp::CssAct::Sfx(_) => {}
-                    sp::CssAct::Req(r, _) => sp::PROC.with(|p| {
-                        p.req = r;
-                        p.pending = true;
-                    }),
+                    sp::CssAct::Req(r, _) => sc::apply_req(r, &pr),
                     sp::CssAct::ToSss => {
                         sc::with(|o| {
                             o.to_sss = true;
@@ -688,6 +716,16 @@ impl World {
                 },
                 f => panic!("front {f}: the set page's flow is not driven here"),
             }
+            return;
+        }
+        // a ladder set (setflow Task 10): the fighter chosen asks "LOCK IN?"; A sends, B goes back; START locks nothing
+        let ladder_flow = sc::select_path(direct, &lad, &pr) == sc::SelectPath::Ladder;
+        if ladder_flow {
+            let random_stage = lad.on && lad.random_stage;
+            let mut c = sc::CSS_CONFIRM.with(|c| *c);
+            let (_, tail) = sc::with(|o| sc::ladder_flow_frame(&mut c, o, trigger, ready, ck, color, local, winner, chose, random_stage, 7, pr.front == sp::PF_PENDING));
+            sc::CSS_CONFIRM.with(|x| *x = c);
+            assert!(tail != sc::Tail::ToSss || !random_stage, "the ladder's chooser locks in with a stage");
             return;
         }
         let advance = trigger & START != 0 || auto && !local || direct && winner == sc::WINNER_LOST && chose.is_some();
@@ -728,7 +766,12 @@ impl World {
 
     /// The select's scene is entered (`css_prep`): the door starts on this player's fighter of the set's last game.
     fn enter_select(&mut self) {
+        let ev = self.door;
         self.door = sc::door_default(sc::with(|o| (o.game, o.set_pick.take())), self.door);
+        // a set's later game opens on its last fighter: the first A asks (css_prep, setflow Task 10)
+        let lad = sc::ladder();
+        let preset = self.door != ev && lad.on && lad.mid_set;
+        sc::CSS_CONFIRM.with(|c| *c = sc::CssConfirm::opened(preset));
         show(true, false);
     }
 
@@ -914,8 +957,8 @@ fn game_one(w: &mut World) -> u16 {
     let l = sc::ladder();
     assert!(l.on && l.mid_set && l.phase == sc::LP_SET, "the set's panel");
     assert_eq!((l.event.as_str(), l.name.as_str(), l.random_stage), ("Winter Cup", "Zest", false), "a bracket set keeps its stage select");
-    // game 1's blind declaration: Start declares the door's fighter
-    w.press(HSD_PAD_START as u32);
+    // game 1's blind declaration: the confirm (A, A) declares the door's fighter
+    w.confirm();
     w.until("the declaration on the site", 60, |w| w.site.with(|s| s.proc.chars[0]) == Some(FOX));
     assert!(w.lock().is_none(), "a declaration is not a lock-in");
     w.site.opp(Step::Char, u16::from(MARTH));
@@ -976,8 +1019,8 @@ fn two_games_on(w: &mut World) {
     assert_eq!(w.site.reqs("character"), 1, "only game 1's declaration: Start off this player's turn is refused");
     w.site.opp(Step::Char, u16::from(MARTH));
     w.until("my declaration's turn", 60, |_| sp::proc().mine && sp::proc().step == sp::PS_CHAR);
-    assert_eq!(sp::css_lines(&sp::proc(), false)[2], format!("Zest: {}", sp::fighter_name(MARTH)), "the winner's fighter is open to the loser");
-    w.press(HSD_PAD_START as u32);
+    assert_eq!(sp::proc().opp_char, Some(MARTH), "the winner's fighter is open to the loser");
+    w.confirm();
     w.until("locked in for game 2", 120, |w| w.lock().is_some());
     assert_eq!(w.site.with(|s| (s.proc.game, s.proc.chars, s.proc.chosen)), (2, [Some(FOX), Some(MARTH)], Some(31)));
     assert_eq!((w.lock(), sc::with(|o| o.lock_stage)), (Some((FOX, 1)), Some(31)), "the loser's pick goes with its lock-in");
@@ -1138,7 +1181,7 @@ fn game_two_never_locks_in_on_game_ones_ready() {
     w.site.opp(Step::Char, u16::from(MARTH));
     w.until("my declaration's turn", 120, |_| sp::proc().mine && sp::proc().step == sp::PS_CHAR && screens() == Some((true, false)));
     assert!(w.lock().is_none(), "nothing locks in before game 2's ready");
-    w.press(HSD_PAD_START as u32);
+    w.confirm();
     w.until("locked in on game 2's ready", 60, |w| w.lock().is_some());
     assert_eq!(sp::proc().game_no, 2);
     assert_eq!(sc::with(|o| o.lock_stage), Some(8), "game 2's stage");
@@ -1191,8 +1234,8 @@ fn a_c01_at_boot_dials_again_and_links() {
     assert!(w.lock().is_none() && !sc::with(|o| o.local_ready), "nothing locked in by itself");
     let l = sc::ladder();
     assert!(l.on && l.mid_set && l.phase == sc::LP_SET && l.random_stage, "the ladder set's panel");
-    // the player's Start locks in (Slippi's chooser in game 1: a random legal stage)
-    w.press(HSD_PAD_START as u32);
+    // the player's confirm locks in (Slippi's chooser in game 1: a random legal stage)
+    w.confirm();
     let st = sc::with(|o| o.lock_stage);
     assert_eq!(w.lock(), Some((FOX, 1)));
     assert!(st.is_some_and(|s| [2, 3, 8, 28, 31, 32].contains(&s)), "a legal stage: {st:?}");
@@ -1214,7 +1257,7 @@ fn a_drop_mid_set_z_clears_and_the_redial_links() {
     w.strike(28);
     w.site.opp(Step::Char, u16::from(MARTH));
     w.until("my declaration's turn", 120, |_| sp::proc().mine && sp::proc().step == sp::PS_CHAR && screens() == Some((true, false)));
-    w.press(HSD_PAD_START as u32);
+    w.confirm();
     w.until("locked in for game 2", 60, |w| w.lock().is_some() && sc::with(|o| o.local_ready));
     // the opponent's link drops; the opponent is not back yet, and the select's next dial fails
     w.mm_opp = false;

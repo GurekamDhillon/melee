@@ -160,7 +160,7 @@ pub const KIT_PIECES: [(&str, u16, u16); 6] = [
 ];
 
 /// Glyphs: ASCII 0x20..0x7F, Latin-1 0xA0..0xFF, then the kit's symbols.
-const EXTRA_GLYPHS: [char; 15] = ['◀', '▶', '›', '●', '▍', '◆', '·', '←', '→', '↑', '↓', '↖', '↗', '↘', '↙'];
+const EXTRA_GLYPHS: [char; 16] = ['◀', '▶', '›', '●', '▍', '◆', '·', '←', '→', '↑', '↓', '↖', '↗', '↘', '↙', '…'];
 pub const N_GLYPHS: usize = 96 + 96 + EXTRA_GLYPHS.len();
 
 /// The glyph index of `c` (unknown characters draw as '?').
@@ -181,6 +181,16 @@ pub fn glyph_char(i: usize) -> char {
         96..=191 => char::from_u32(0xA0 + (i - 96) as u32).unwrap(),
         _ => EXTRA_GLYPHS[i - 192],
     }
+}
+
+thread_local! {
+    /// Atlases built on this thread (a test hook: the face build is the cost, and a lazy one in a fight is a hitch).
+    static ATLAS_BUILDS: core::cell::Cell<u32> = const { core::cell::Cell::new(0) };
+}
+
+/// How many `Atlas::new` calls this thread made (tests).
+pub fn atlas_builds() -> u32 {
+    ATLAS_BUILDS.with(|n| n.get())
 }
 
 /// The atlas page: a CPU image plus the regions changed since the last upload.
@@ -227,6 +237,8 @@ pub fn sd_round_box(px: f32, py: f32, hx: f32, hy: f32, r: f32) -> f32 {
 impl Atlas {
     /// The page with the host's own content: a white block, the glyphs and the hatch.
     pub fn new() -> Atlas {
+        ATLAS_BUILDS.with(|n| n.set(n.get() + 1));
+        let t0 = std::time::Instant::now();
         let mut a = Atlas {
             // The whole page is reserved here, once (address space; the rows are only touched as the shelves reach
             // them). The buffers must never be reallocated later: entries are written while the game's own allocator
@@ -255,6 +267,7 @@ impl Atlas {
             a.kit[id] = r;
         }
         a.faces = Box::new(crate::ui_font::build_faces(&mut a));
+        eprintln!("ui atlas built in {} ms", t0.elapsed().as_millis());
         a
     }
 
@@ -1228,6 +1241,11 @@ mod tests {
             assert_eq!(r.y % CELL, 0);
         }
         assert!(r2.x >= r1.x + r1.w.next_multiple_of(CELL) + CELL || r2.y >= r1.y + r1.h.next_multiple_of(CELL) + CELL);
+    }
+    #[test]
+    fn ellipsis_glyph() {
+        // the set-flow screens' fitted names end in '…' (setflow_view::fit_name)
+        assert_eq!(glyph_char(glyph_index('…')), '…');
     }
     #[test]
     fn band_is_square_pixels_at_every_window_shape() {

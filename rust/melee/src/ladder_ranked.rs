@@ -530,6 +530,7 @@ impl RetailPlay {
                 l.mid_set = false;
                 l.confirm = false;
                 l.line1 = WAITING_FOR_SITE.into();
+                l.site_word = true;
                 l.secs = -1;
             });
             ST.with(|s| *s.borrow_mut() = st);
@@ -573,10 +574,21 @@ impl RetailPlay {
                 l.phase = sc::LP_OVER;
                 l.mid_set = false;
                 l.confirm = false;
+                l.site_word = false;
                 l.event = over_event.as_str().into();
                 l.line1 = lines[0].as_str().into();
                 l.line2 = lines[1].as_str().into();
                 l.line3 = lines[2].as_str().into();
+                // the same word and note, typed, for the set-over card (it never reads the lines' text)
+                l.word = verdict.map_or(sc::OverWord::Pending, |x| x.kind);
+                l.note = over_note(o.note.or_else(lc::upload_note));
+                // the set-over card names a winner only on the site's count, with the site's score
+                let counted = verdict.filter(|x| x.kind == sc::OverWord::Counted);
+                l.verdict = counted.is_some();
+                l.won = counted.and_then(|c| c.won);
+                if let Some(c) = counted {
+                    l.wins = [c.wins[0].clamp(0, 99) as u8, c.wins[1].clamp(0, 99) as u8];
+                }
                 l.name = std::str::from_utf8(&opp).unwrap_or("").trim_end_matches('\0').into();
             });
             if leave && on_css {
@@ -873,7 +885,12 @@ impl RetailPlay {
         }
 
         // a bracket set's procedure on the set's select and its stage select
-        proc_tick(&mut st.proc, &v, now, (on_css || sss_up()) && mode == so::MODE_DIRECT && lc::set_id() != 0, conn);
+        // (this tick's random stage, as the panel below sets it: agy rv55)
+        let random_stage = lc::set_id() != 0 && mode == so::MODE_DIRECT && match opponent(&v.queue) {
+            Some((_, _, event)) => event.as_deref().unwrap_or("").is_empty(),
+            None => sc::ladder().event.is_empty(),
+        };
+        proc_tick(&mut st.proc, &v, now, (on_css || sss_up()) && mode == so::MODE_DIRECT && lc::set_id() != 0, conn, random_stage);
 
         // the panel
         let in_set = lc::set_id() != 0 && mode == so::MODE_DIRECT;
@@ -882,6 +899,11 @@ impl RetailPlay {
         lad.on = so::enabled() && (ranked || in_set);
         lad.expired = st.expired > 0;
         lad.mid_set = in_set;
+        // only the set-over screen (above) carries the site's count
+        lad.verdict = false;
+        lad.won = None;
+        // only a wait for the site's word (below) says so
+        lad.site_word = false;
         if !in_set {
             lad.confirm = false;
         }
@@ -915,7 +937,8 @@ impl RetailPlay {
                 lad.phase = sc::LP_REJOIN;
                 lad.secs = (r.until - now).clamp(0, 99 * 60) as i32;
                 // a claim, or a last game, waits for the site's word (Dec 8: say so, never a local end)
-                lad.line1 = if r.claim_at.is_some() || r.why == lc::G07 { WAITING_FOR_SITE.into() } else { r.why.reason.into() };
+                lad.site_word = r.claim_at.is_some() || r.why == lc::G07;
+                lad.line1 = if lad.site_word { WAITING_FOR_SITE.into() } else { r.why.reason.into() };
             }
         }
         // a ladder set's games are on a random legal stage; a bracket set keeps its stage select
@@ -1015,7 +1038,7 @@ impl RetailPlay {
 
 /// The bracket procedure's host step, once per menu tick (plan G2-G8): the front, `slippi_css::PROC` from the site's
 /// state, the select's requests to the ladder thread, B8's hold, the notes. `on_set` the set's Direct select is up.
-fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
+fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8, random_stage: bool) {
     use crate::ladder_proc as lp;
     use melee_modes::tu::slippi_proc as sp;
     let matched = match &v.queue {
@@ -1034,6 +1057,7 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
             if let Some(l) = ps.locked.as_mut().filter(|l| l.set == set) {
                 log(&format!("procedure: set {}: game {} excluded by the site: it is played again", l.set, l.game));
                 l.carried_won = Some(false);
+                GAMES_EXCLUDED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }
         }
     }
@@ -1050,6 +1074,7 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
         log(&format!("set {}: {}", lc::set_id(), if site_wait { "the last game may have decided the set: no lock-in until the site's word" } else { "the site's word is in: lock-ins go again" }));
     }
     if !has || !on_set {
+        READY_STALE.store(false, std::sync::atomic::Ordering::Relaxed);
         if sp::PROC.with(|p| p.front != sp::PF_OFF) {
             sp::PROC.with(|p| *p = sp::Proc::default());
         }
@@ -1088,6 +1113,7 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
         }
     }
     let stale = st.as_ref().is_some_and(|s| ps.locked.is_some_and(|l| l.set == s.set_id && ready_stale(&l, s.game_no, lc::games_ended(), lc::last_game_won())));
+    READY_STALE.store(stale, std::sync::atomic::Ordering::Relaxed);
     let front = match &st {
         // the game just played: its `ready` is not the next game's
         // (every step of it: its ban, counterpick and declaration wait for the site's next game too)
@@ -1141,7 +1167,9 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8) {
     cell.my_color = ps.color.filter(|c| c.0 == st.game_no).map_or(sp::NO_COLOR, |c| c.1);
     // B8 (the fallback's non-chooser): hold the lock-in for the chooser's; a stage other than the set's asks first
     let game = st.game_no;
-    let fallback_wait = front == sp::PF_FALLBACK && !chooser && st.chosen_stage.is_some() && ps.released != Some(game);
+    // (never on a ladder set with random stages: its select is the ladder flow, which has no B8 step to let the hold
+    // go, so the lock-in would stay held for good; agy rv54)
+    let fallback_wait = !random_stage && front == sp::PF_FALLBACK && !chooser && st.chosen_stage.is_some() && ps.released != Some(game);
     let hold = site_wait || fallback_wait && !(theirs_in && !sp::b8_needed(theirs_stage, st.chosen_stage));
     if fallback_wait && theirs_in && sp::b8_needed(theirs_stage, st.chosen_stage) {
         cell.b8 = theirs_stage;
@@ -1236,6 +1264,23 @@ pub fn select_drop(in_set: bool, on_set_select: bool, conn: u8, linked: bool, wa
         sc::CONN_ERROR | sc::CONN_IDLE => SelectDrop::Unlinked,
         _ => SelectDrop::Keep,
     }
+}
+
+/// The bracket procedure's last host step found the site's state stale ([`ready_stale`]): this client ended a game
+/// the site has not counted yet. The set-flow sequence's `game_over_here` (Task 12; `setflow::Local`).
+static READY_STALE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Games the site excluded (played again on the same number), counted as the procedure takes each answer: the set
+/// flow's sequence starts that game over (Task 12).
+static GAMES_EXCLUDED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// [`READY_STALE`]: a game ended here that the site has not counted.
+pub fn game_over_here() -> bool {
+    READY_STALE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// [`GAMES_EXCLUDED`].
+pub fn games_excluded() -> u32 {
+    GAMES_EXCLUDED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// The set's connect that never linked (C01) dials again after these waits (seconds), the last one repeating, for as
@@ -1444,6 +1489,16 @@ fn publish_cue(p: &melee_modes::tu::slippi_proc::Proc, sss: bool) {
 /// The score with the most games in it of those known (pure, tested): the site's, a projection, a procedure's.
 pub fn best_known(c: &[Option<[i64; 2]>]) -> [i64; 2] {
     c.iter().flatten().copied().max_by_key(|w| w[0] + w[1]).unwrap_or([0, 0])
+}
+
+/// The set-over screen's note, typed (pure, tested): the faults `over_lines` writes into its third line.
+pub fn over_note(note: Option<lc::Fault>) -> sc::OverNote {
+    match note {
+        Some(f) if f == lc::G04 => sc::OverNote::Forfeited,
+        Some(f) if f == lc::U01 => sc::OverNote::SavedLater,
+        Some(f) if f == lc::U02 => sc::OverNote::Refused,
+        _ => sc::OverNote::None,
+    }
 }
 
 pub fn over_lines(tally: [i64; 2], verdict: Option<lc::Verdict>, note: Option<lc::Fault>) -> [String; 3] {
@@ -1837,16 +1892,22 @@ mod tests {
 
     #[test]
     fn set_over_lines() {
-        let v = lc::Verdict { set_id: 3, word: "Counted", wins: [2, 1], won: Some(true), forfeit: false, over: true };
+        let v = lc::Verdict { set_id: 3, word: "Counted", wins: [2, 1], won: Some(true), forfeit: false, kind: melee_modes::tu::slippi_css::OverWord::Counted, over: true };
         assert_eq!(over_lines([1, 1], Some(v), None), ["Won 2-1".to_string(), "Counted".into(), String::new()]);
         assert_eq!(over_lines([0, 1], None, Some(lc::G04)), ["Lost 0-1".to_string(), "Pending".into(), "Set forfeited".into()]);
-        let f = lc::Verdict { set_id: 3, word: "Counted", wins: [0, 0], won: Some(false), forfeit: true, over: true };
+        let f = lc::Verdict { set_id: 3, word: "Counted", wins: [0, 0], won: Some(false), forfeit: true, kind: melee_modes::tu::slippi_css::OverWord::Counted, over: true };
         assert_eq!(over_lines([0, 0], Some(f), Some(lc::G05))[0], "Lost 0-0");
         // Dec 8 audit: a bracket set's pending answer carried 0-0 after a 2-0; both sides said "Lost 0-0"
-        let p = lc::Verdict { set_id: 4, word: "Pending", wins: [0, 0], won: None, forfeit: false, over: false };
+        let p = lc::Verdict { set_id: 4, word: "Pending", wins: [0, 0], won: None, forfeit: false, kind: melee_modes::tu::slippi_css::OverWord::Pending, over: false };
         assert_eq!(over_lines([2, 0], Some(p), None)[..2], ["Won 2-0".to_string(), "Pending".into()]);
         assert_eq!(over_lines([0, 2], Some(p), None)[0], "Lost 0-2");
         assert_eq!(best_known(&[None, Some([0, 0]), Some([2, 0])]), [2, 0], "the procedure's score");
+        // the typed note the set-over card reads, from the same faults
+        assert_eq!(over_note(Some(lc::G04)), sc::OverNote::Forfeited);
+        assert_eq!(over_note(Some(lc::U01)), sc::OverNote::SavedLater);
+        assert_eq!(over_note(Some(lc::U02)), sc::OverNote::Refused);
+        assert_eq!(over_note(Some(lc::G05)), sc::OverNote::None);
+        assert_eq!(over_note(None), sc::OverNote::None);
         assert_eq!(best_known(&[Some([1, 1]), Some([1, 0]), None]), [1, 1], "the projection with the last game");
         assert_eq!(best_known(&[None, None, None]), [0, 0]);
     }

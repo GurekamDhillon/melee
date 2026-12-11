@@ -13,6 +13,7 @@
 
 pub mod cmd;
 pub mod fighter_art;
+pub mod stage_art;
 pub mod layout;
 pub mod nodes;
 pub mod theme;
@@ -28,6 +29,9 @@ use wasmi::{Caller, Engine, Extern, Linker, Memory, Module, Store, TypedFunc};
 /// Fuel per presentation call (a trap or running out disables the mod's presentation instance).
 pub const UI_FUEL: u64 = 4_000_000;
 pub const MAX_UI_MODS: usize = 8;
+
+/// The text chat service's view, encoded for `gd_ui_chat_view` (set once by the bin: melee/src/chat.rs `encode_view`).
+pub static CHAT_VIEW: std::sync::OnceLock<fn(&mut Vec<u8>)> = std::sync::OnceLock::new();
 
 pub const SESSION_OFFLINE: i32 = 0;
 pub const SESSION_NETPLAY: i32 = 1;
@@ -101,6 +105,8 @@ pub struct Shared {
     /// Nanoseconds spent in gd_ui_submit (parse + encode) this present (the stage timers).
     pub submit_ns: u64,
     pub atlas: Atlas,
+    /// The disc's menu font is on the atlas (`melee_gx::ui_font::install_sis`).
+    pub sis_built: bool,
     pub batch: Batch,
     pub tree: nodes::Tree,
     pub theme: i32,
@@ -227,6 +233,7 @@ impl Shared {
             native_modal: false,
             submit_ns: 0,
             atlas: Atlas::new(),
+            sis_built: false,
             batch: Batch::with_capacity(8192),
             tree: nodes::Tree::default(),
             theme: theme::THEME_A,
@@ -1368,6 +1375,21 @@ fn linker(engine: &Engine, exts: &[Box<dyn PresExtension>]) -> Result<Linker<Pre
         if write_bytes(&mut c, out, &b) { (b.len() / 4) as i32 } else { GD_EINVAL }
     });
     // an m-ex fighter's name into `out` (at most `cap` bytes); returns the length, 0 for a retail fighter
+    // text chat (the bin's chat.rs host service): its whole view, encoded (`CHAT_VIEW`), into `out` (at most `cap`
+    // bytes). The byte count, 0 when there is no chat service, GD_EINVAL when it does not fit. Read-only.
+    f!("gd_ui_chat_view", |mut c: Caller<'_, PresData>, out: u32, cap: i32| -> i32 {
+        // other players' words: first-party mods only (the bundled chat mod)
+        if !first_party(&c) {
+            return 0;
+        }
+        let Some(h) = CHAT_VIEW.get() else { return 0 };
+        let mut v = Vec::new();
+        h(&mut v);
+        if v.len() > cap.max(0) as usize {
+            return GD_EINVAL;
+        }
+        if write_bytes(&mut c, out, &v) { v.len() as i32 } else { GD_EINVAL }
+    });
     f!("gd_ui_envoy_fighter_name", |mut c: Caller<'_, PresData>, ck: i32, out: u32, cap: i32| -> i32 {
         let p = unsafe { melee_modes::tu::envoy::mex_name(ck) };
         if p.is_null() {
@@ -1932,14 +1954,19 @@ impl PresHost {
     }
 
     /// [`PresHost::present`] plus host-native drawing (the port's own overlays, e.g. the settings overlay) into the
-    /// same batch, after every mod and the node trees and before the sort: one frame, one draw call.
-    pub fn present_with(&mut self, frame: &PresFrame, native: impl FnOnce(&mut Batch, &Atlas)) {
+    /// same batch, after every mod and the node trees and before the sort: one frame, one draw call. The atlas is
+    /// `&mut`: a native layer uploads its disc pictures on first use (`Atlas::alloc` / `put`).
+    pub fn present_with(&mut self, frame: &PresFrame, native: impl FnOnce(&mut Batch, &mut Atlas)) {
         let t0 = std::time::Instant::now();
         self.scene_switch();
         let n = self.mods.len();
         {
             let mut sh = self.shared.borrow_mut();
             sh.present_no = sh.present_no.wrapping_add(1);
+            if !sh.sis_built && melee_gx::ui_font::sis_available() {
+                let sh = &mut *sh;
+                melee_gx::ui_font::install_sis(&mut sh.atlas, &mut sh.sis_built);
+            }
             sh.batch.begin();
             // navigation from each mod's captured ports (OR of the pads it holds)
             for m in 0..n as u16 {
@@ -2003,7 +2030,7 @@ impl PresHost {
             let sh = &mut *sh;
             sh.tree.layout();
             sh.tree.draw(&mut sh.batch, &sh.atlas, sh.theme);
-            native(&mut sh.batch, &sh.atlas);
+            native(&mut sh.batch, &mut sh.atlas);
             let hide = !sh.stack.is_empty();
             sh.batch.finish(hide);
             self.last_quads = sh.batch.frame.quads.len();

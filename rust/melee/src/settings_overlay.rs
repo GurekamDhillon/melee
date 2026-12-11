@@ -7,8 +7,9 @@
 //! the others say "next launch".
 //!
 //! Drawing: the gd-ui-v1 host renderer (melee_modhost `Batch` over the shared `Atlas`, melee_gx ui.rs): with UI mods
-//! loaded the overlay is drawn into their batch (`PresHost::present_with`, after the mods, layer MODAL), else into its
-//! own; either way one instanced draw per present, and nothing at all while closed.
+//! loaded the overlay is drawn into their batch (`PresHost::present_with`, after the mods, layer MODAL), else into the
+//! batch it shares with the set-flow layer (`setflow::Shared`, built once at boot: opening it never builds the atlas's
+//! faces); either way one instanced draw per present, and nothing at all while closed.
 //!
 //! Sim safety: the overlay is harness-owned (a field of `RetailPlay`, never a static, never in the arena). Its only
 //! path into the game is the input boundary: while open it zeroes the owning port's pad (as an exclusive gd-ui
@@ -35,6 +36,8 @@ enum Kind {
     /// (shown, stored) choices
     Choice(Vec<(String, String)>),
     Slider { lo: i32, hi: i32, step: i32 },
+    /// Voice chat's signal meter (display only; drawn from the microphone's level, with the open mic threshold).
+    Meter,
     /// A command (SESSION page): A runs it (a live change `action:<key>`), the overlay closes.
     Action,
 }
@@ -61,8 +64,9 @@ impl Row {
         match &self.kind {
             Kind::Toggle => if self.value != 0 { "ON" } else { "OFF" }.into(),
             Kind::Choice(c) => c.get(self.value as usize).map_or(String::new(), |c| c.0.clone()),
+            Kind::Slider { .. } if PERCENT_ROWS.contains(&self.key.as_str()) => format!("{}%", self.value),
             Kind::Slider { .. } => format!("{}", self.value),
-            Kind::Action => String::new(),
+            Kind::Action | Kind::Meter => String::new(),
         }
     }
     /// The settings.cfg value.
@@ -71,7 +75,7 @@ impl Row {
             Kind::Toggle => (self.value != 0 as i32).then_some("1").unwrap_or("0").into(),
             Kind::Choice(c) => c.get(self.value as usize).map_or(String::new(), |c| c.1.clone()),
             Kind::Slider { .. } => self.value.to_string(),
-            Kind::Action => String::new(),
+            Kind::Action | Kind::Meter => String::new(),
         }
     }
     fn step(&mut self, d: i32) -> bool {
@@ -85,7 +89,7 @@ impl Row {
                 }
             }
             Kind::Slider { lo, hi, step } => self.value = (self.value + d * step).clamp(*lo, *hi),
-            Kind::Action => {}
+            Kind::Action | Kind::Meter => {}
         }
         self.value != old
     }
@@ -135,9 +139,8 @@ pub struct Overlay {
     /// Write settings.cfg (off in the unit tests).
     pub save: bool,
     notice: Option<(String, u32)>,
-    /// Own renderer state when no UI mod host exists (created on the first open).
-    pub own: Option<(Batch, Atlas)>,
-    /// The own batch is non-empty on the GPU (a closed overlay clears it once).
+    /// Drawn into the last shared frame (no UI mods: `setflow::Shared`, the batch and atlas built once at boot); the
+    /// window shot then takes the window as shown.
     pub shown: bool,
     /// Quads of the last drawn frame (log / tests).
     pub last_quads: usize,
@@ -148,6 +151,8 @@ pub struct Overlay {
     pub ticker: Option<String>,
     /// The ticker goes to the bottom right (a select screen: its BACK banner holds the top right).
     pub ticker_low: bool,
+    /// Voice chat's notice while the overlay is closed, bottom left ("Voice chat muted (F5)"; voice_host.rs). Empty: none.
+    pub voice_notice: &'static str,
 }
 
 fn cfg_val(key: &str) -> Option<String> {
@@ -197,6 +202,34 @@ fn msaa_row() -> Row {
 }
 
 impl Overlay {
+    /// Voice chat's per-player mute rows ("Mute P2"), at the end of the AUDIO page while a voice session runs (Hero's
+    /// "Players in this match"); `talking` marks who is heard now. Each tick while open.
+    pub fn sync_voice_players(&mut self) {
+        let Some(pi) = self.pages.iter().position(|p| p.name == "AUDIO") else { return };
+        let session = melee_voice::session_active();
+        let me = melee_voice::local_player();
+        let want: Vec<usize> = if session { (0..melee_voice::PLAYERS).filter(|&p| p as i32 != me && melee_voice::player_present(p)).collect() } else { Vec::new() };
+        let rows = &mut self.pages[pi].rows;
+        rows.retain(|r| !r.key.starts_with(VOICE_MUTE_PLAYER) || want.iter().any(|p| r.key == format!("{VOICE_MUTE_PLAYER}{p}")));
+        for &p in &want {
+            let key = format!("{VOICE_MUTE_PLAYER}{p}");
+            let label = format!("Mute P{}{}", p + 1, if melee_voice::talking(p) { "  talking" } else { "" });
+            match rows.iter_mut().find(|r| r.key == key) {
+                Some(r) => r.label = label,
+                None => rows.push(Row { key, label, kind: Kind::Toggle, value: melee_voice::player_muted(p) as i32, live: true, help: "Players in this match: stop hearing this one.".into(), note: String::new() }),
+            }
+        }
+        if self.page == pi && self.row >= rows.len() {
+            self.row = rows.len().saturating_sub(1);
+        }
+        if let Some(r) = rows.iter_mut().find(|r| r.key == VOICE_TEST) {
+            r.value = melee_voice::monitor() as i32;
+        }
+        if let Some(r) = rows.iter_mut().find(|r| r.key == "voice_muted") {
+            r.value = melee_voice::settings().muted as i32;
+        }
+    }
+
     /// Rebuild the MSAA row once the renderer knows the device's sample counts (the overlay may be built first).
     pub fn refresh_msaa(&mut self) {
         let r = msaa_row();
@@ -222,6 +255,53 @@ pub const LINK_HANDLER: &str = "link_handler";
 /// `action:ladder_account`) and the status (its sub-line). Queueing is the online menu's ladder row (ladder_ranked.rs).
 pub const LADDER_ACCOUNT: &str = "ladder_account";
 pub const LADDER_STATUS: &str = "ladder_status";
+
+/// Sliders shown as a percentage.
+const PERCENT_ROWS: &[&str] = &["volume", "music", "sfx", "voice_gain", "voice_volume"];
+
+/// Voice chat's rows (Hero's Settings, Audio, Voice chat; his words). All live: voice_host.rs applies them, and who
+/// may talk changes from the next match (the link announces it).
+fn voice_rows() -> Vec<Row> {
+    crate::voice_host::init();
+    let sl = |key: &str, label: &str, lo: i32, hi: i32, step: i32, dflt: i32, help: &str| {
+        let value = cfg_val(key).and_then(|v| v.trim().parse::<i32>().ok()).unwrap_or(dflt).clamp(lo, hi);
+        Row { key: key.into(), label: label.into(), kind: Kind::Slider { lo, hi, step }, value, live: true, help: help.into(), note: String::new() }
+    };
+    let keys = |key: &str, label: &str, names: &[&str], dflt: &str, help: &str| {
+        let opts: Vec<(String, String)> = names.iter().map(|n| (crate::voice_host::key_label(crate::voice_host::key_named(n)), n.to_string())).collect();
+        let cur = cfg_val(key).unwrap_or_else(|| dflt.to_string());
+        let value = opts.iter().position(|o| o.1.eq_ignore_ascii_case(&cur)).unwrap_or(0) as i32;
+        Row { key: key.into(), label: label.into(), kind: Kind::Choice(opts), value, live: true, help: help.into(), note: String::new() }
+    };
+    let mics = melee_voice::capture::list_microphones();
+    let cur = cfg_val("voice_device").unwrap_or_default();
+    let mut mic: Vec<(String, String)> = vec![("Default microphone".into(), String::new())];
+    mic.extend(mics.iter().map(|d| (d.clone(), d.clone())));
+    if !cur.is_empty() && !mics.contains(&cur) {
+        mic.push((format!("{cur} (not connected)"), cur.clone()));
+    }
+    let mic_value = mic.iter().position(|o| o.1 == cur).unwrap_or(0) as i32;
+    vec![
+        toggle("voice_enabled", "Voice chat", false, true, "YouGame matches only, never Slippi. Next match."),
+        toggle("voice_muted", "Mute voice chat", false, true, "Nobody is heard; your microphone is not sent."),
+        keys("voice_mute_key", "Mute key", &["None", "F2", "F3", "F4", "F5", "KeyM"], "F5", "Flips the mute in game."),
+        Row { key: "voice_device".into(), label: "Microphone".into(), kind: Kind::Choice(mic), value: mic_value, live: true, help: "The capture device.".into(), note: String::new() },
+        choice("voice_mode", "Mode", &[("Push to talk", "0"), ("Open mic", "1")], "0", true, "Push to talk, or Open mic over the threshold."),
+        toggle("voice_dpad_down", "D-pad Down is push to talk", true, true, "Hold D-pad Down to talk, in menus and matches."),
+        keys("voice_key", "Push to talk key", &["None", "KeyV", "KeyB", "KeyT", "KeyG", "CapsLock", "AltLeft"], "None", "A key that talks too, while the game has focus."),
+        Row { key: VOICE_METER.into(), label: "Signal".into(), kind: Kind::Meter, value: 0, live: true, help: "After gain. Open mic: the yellow line is the threshold.".into(), note: String::new() },
+        sl("voice_gain", "Microphone gain", 0, 400, 10, 100, "Speak normally: the meter should reach the middle."),
+        sl("voice_threshold", "Open mic threshold", 0, 100, 1, 35, "Sent while over it, and a quarter second after."),
+        Row { key: VOICE_TEST.into(), label: "Test microphone (hear yourself)".into(), kind: Kind::Toggle, value: melee_voice::monitor() as i32, live: true, help: "Hear yourself as the others do. Use headphones.".into(), note: String::new() },
+        sl("voice_volume", "Voices volume", 0, 200, 10, 100, "The other players. Muting the game mutes them too."),
+        sl("voice_range", "Hearing range", 60, 1000, 20, 260, "Silent at this distance (stage units). Menus: full."),
+    ]
+}
+
+/// The signal meter's row key; the microphone test's (never saved); the per-player mute rows' prefix (never saved).
+pub const VOICE_METER: &str = "voice_meter";
+pub const VOICE_TEST: &str = "voice_test";
+pub const VOICE_MUTE_PLAYER: &str = "voice_mute_p";
 
 fn toggle(key: &str, label: &str, dflt: bool, live: bool, help: &str) -> Row {
     let v = cfg_val(key).map_or(dflt, |v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "yes" | "true"));
@@ -308,6 +388,8 @@ impl Overlay {
         slider("music", "Music", 100, "The music stream only (Hero's Music slider); master volume applies on top."),
         slider("sfx", "SFX", 100, "Every sound but the music: fighters, stages, menus, announcer."),
         device_row(&devices.unwrap_or_default())];
+        let mut audio = audio;
+        audio.extend(voice_rows());
         let overlays = vec![
             toggle("overlay", "Performance HUD", false, true, "fps, frame time, sim rate; netplay ping / delay / rollbacks (F3)."),
             toggle("input_display", "Input display", false, true, "Sticks, triggers and buttons per port (F6)."),
@@ -317,9 +399,20 @@ impl Overlay {
         let game = vec![
             toggle("skip_intro", "Skip intro movie", false, false, "Boot straight to the title."),
             choice("input_delay", "Offline input delay", &[("0", "0"), ("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5"), ("6", "6"), ("7", "7"), ("8", "8")], "0", false, "Frames, offline matches only: practise netplay's delay."),
-            toggle("early_inputs", "Netplay early inputs", true, false, "Send stick and button changes before the frame they are for."),
+            // the label is Melee Unlocked's (owner approval pending, 12-09)
+            toggle("early_inputs", "Early inputs", true, false, "Send stick and button changes before the frame they are for."),
             link_handler_row(),
             toggle("check_updates", "Check for updates", true, false, "Asks melee.rs for a newer version at start; nothing about you is sent."),
+        ];
+        // CHAT (chat.rs): Melee Unlocked's chat settings, live
+        let chat = vec![
+            choice("chat_mode", "Chat", &[("Everyone", "0"), ("Friends and Direct", "1"), ("Off", "2")], "0", true, "Who you see and can write to over a Slippi connection."),
+            choice("chat_time", "Timestamps", &[("Off", "0"), ("h:mm", "1"), ("h:mm:ss", "2")], "1", true, "The time before each line."),
+            toggle("chat_hide_words", "Hide words", true, true, "Listed words show as asterisks."),
+            choice("chat_feed_size", "Chat size", &[("Small", "0"), ("Normal", "1"), ("Large", "2")], "1", true, "The size of the lines on screen."),
+            choice("chat_feed_pos", "Chat in a match", &[("Automatic", "0"), ("Bottom right", "1"), ("Side", "2"), ("Top right", "3")], "0", true, "Where the lines sit during a match."),
+            toggle("chat_css_show", "Chat on the select", true, true, "Show chat on the online character select."),
+            choice("chat_pad_layout", "Controller keyboard", &[("Wheel", "0"), ("Grid", "1")], "0", true, "The keyboard Z + D-pad Up opens first."),
         ];
         let mut custom = vec![
             choice("ui_theme", "Appearance", &[("Instrument", "0"), ("Arcade", "1"), ("Brutalist", "2"), ("Neon", "3")], "0", true, "This overlay's style (gd-ui-v1 themes)."),
@@ -360,7 +453,7 @@ impl Overlay {
         let palette = custom[1].stored().parse().unwrap_or(0);
         Overlay {
             open: false,
-            pages: vec![Page { name: "SESSION", rows: session }, Page { name: "LADDER", rows: ladder }, Page { name: "VIDEO", rows: video }, Page { name: "AUDIO", rows: audio }, Page { name: "OVERLAYS", rows: overlays }, Page { name: "GAME", rows: game }, Page { name: "CUSTOMIZE", rows: custom }],
+            pages: vec![Page { name: "SESSION", rows: session }, Page { name: "LADDER", rows: ladder }, Page { name: "VIDEO", rows: video }, Page { name: "AUDIO", rows: audio }, Page { name: "OVERLAYS", rows: overlays }, Page { name: "GAME", rows: game }, Page { name: "CHAT", rows: chat }, Page { name: "CUSTOMIZE", rows: custom }],
             page: 0,
             row: 0,
             owner: None,
@@ -376,13 +469,13 @@ impl Overlay {
             changes: Vec::new(),
             save: true,
             notice: None,
-            own: None,
             shown: false,
             last_quads: 0,
             window_mode: false,
             devices_pending,
             ticker: None,
             ticker_low: false,
+            voice_notice: "",
         }
     }
 
@@ -516,7 +609,7 @@ impl Overlay {
         let (key, value, live) = (r.key.clone(), r.stored(), r.live);
         let env = format!("MELEE_{}", key.to_ascii_uppercase());
         let env_set = std::env::var_os(&env).is_some_and(|v| !v.is_empty());
-        if self.save && key != "volume" && key != LINK_HANDLER {
+        if self.save && key != "volume" && key != LINK_HANDLER && key != VOICE_TEST && !key.starts_with(VOICE_MUTE_PLAYER) {
             let mut s = melee_data::settings::Settings::new(melee_data::settings::default_path());
             s.set_str(&key, &value);
         }
@@ -695,9 +788,22 @@ impl Overlay {
     }
 
     /// Draw into `b` (gd-ui-v1 batch, band space 640x480, layer MODAL).
-    pub fn draw(&mut self, b: &mut Batch, a: &Atlas) {
+    pub fn draw(&mut self, b: &mut Batch, a: &mut Atlas) {
+        let a = &*a;
         if !self.open {
             self.last_quads = 0;
+            if !self.voice_notice.is_empty() {
+                // Hero's muted notice: bottom left, one line, the theme's panel with a warm mark
+                let t = &palette_theme(self.theme, self.palette);
+                let mut p = Pen::new(0xFFFF);
+                p.layer = cmd::LAYER_MODAL;
+                let s = self.voice_notice;
+                let w = a.measure(s, cmd::style(ROLE_VALUE)) + 20.0;
+                let (x, y) = (8.0, 480.0 - 22.0 - 10.0);
+                b.rect(&p, a, x, y, w, 22.0, t[theme::TOK_PANEL_BG as usize] & 0xFFFF_FF00 | 0xD8, 0.0);
+                b.rect(&p, a, x, y, 3.0, 22.0, 0xFFBF66FF, 0.0);
+                b.text(&p, a, x + 10.0, y + 4.0, ROLE_VALUE, 0xFFBF66FF, cmd::ALIGN_LEFT, 0.0, s);
+            }
             if let Some(s) = self.ticker.as_deref().filter(|s| !s.is_empty()) {
                 // the closed overlay's strip: top right, one line, the theme's panel and accent
                 let t = &palette_theme(self.theme, self.palette);
@@ -748,8 +854,18 @@ impl Overlay {
         b.rect(&p, a, x + 10.0, y + 62.0, w - 20.0, 1.0, div, 0.0);
         let rows = &self.pages[self.page].rows;
         let mut ry = y + 70.0;
-        let pitch = row_pitch(rows.len(), h - 70.0 - 50.0);
-        for (i, r) in rows.iter().enumerate() {
+        let avail = h - 70.0 - 50.0;
+        let pitch = row_pitch(rows.len(), avail);
+        // a page longer than the panel scrolls: the selected row stays in view (AUDIO with voice chat's rows)
+        let fit = ((avail / pitch).floor() as usize).max(1);
+        let first = if rows.len() > fit { self.row.saturating_sub(fit / 2).min(rows.len() - fit) } else { 0 };
+        if rows.len() > fit {
+            // a scroll bar at the panel's right edge: where the shown rows sit in the page
+            let (sy, sh) = (y + 68.0, avail - 4.0);
+            b.rect(&p, a, x + w - 6.0, sy, 2.0, sh, div, 0.0);
+            b.rect(&p, a, x + w - 6.0, sy + sh * first as f32 / rows.len() as f32, 2.0, sh * fit as f32 / rows.len() as f32, muted, 0.0);
+        }
+        for (i, r) in rows.iter().enumerate().skip(first).take(fit) {
             let sel = i == self.row;
             if sel {
                 b.rect(&p, a, x + 8.0, ry - 3.0, w - 16.0, pitch - 4.0, accent & 0xFFFF_FF00 | 0x38, 0.0);
@@ -761,8 +877,38 @@ impl Overlay {
                 let s = if sel { format!("◀ {v} ▶") } else { v };
                 b.text(&p, a, x + w - 16.0, ry, ROLE_VALUE, if sel { accent } else { text }, cmd::ALIGN_RIGHT, 120.0, &s);
             }
-            let tag = if matches!(r.kind, Kind::Action) { r.help.as_str() } else if !r.note.is_empty() { r.note.as_str() } else if r.live { "live" } else { "next launch" };
+            let tag = if matches!(r.kind, Kind::Meter) { "" } else if matches!(r.kind, Kind::Action) { r.help.as_str() } else if !r.note.is_empty() { r.note.as_str() } else if r.live { "live" } else { "next launch" };
             b.text(&p, a, x + 18.0, ry + 14.0, cmd::ROLE_LABEL, muted & 0xFFFF_FFA0, cmd::ALIGN_LEFT, w - 36.0, tag);
+            if matches!(r.kind, Kind::Meter) {
+                // the microphone's level after gain (kept open while the meter is on screen); the threshold line in
+                // Open mic, the bar lit while over it
+                let cfg = melee_voice::settings();
+                if cfg.enabled {
+                    melee_voice::capture::meter_keepalive();
+                }
+                let lv = if cfg.enabled { melee_voice::capture::mic_level() } else { 0.0 };
+                let open_mic = cfg.mode == 1;
+                let over = lv * 100.0 >= cfg.threshold as f32;
+                let (mx, mw) = (x + 150.0, w - 170.0);
+                b.rect(&p, a, mx, ry + 2.0, mw, 8.0, div, 0.0);
+                b.rect(&p, a, mx, ry + 2.0, mw * lv.clamp(0.0, 1.0), 8.0, if !open_mic || over { accent } else { muted }, 0.0);
+                if open_mic {
+                    b.rect(&p, a, mx + mw * cfg.threshold as f32 / 100.0 - 1.0, ry - 1.0, 2.0, 14.0, 0xF2C94CFF, 0.0);
+                }
+                let err = melee_voice::capture::microphone_error();
+                let line = if !cfg.enabled {
+                    "Voice chat is off".to_string()
+                } else if !err.is_empty() {
+                    err
+                } else if open_mic {
+                    if over { "Signal: sending".into() } else { "Signal: below threshold".into() }
+                } else {
+                    "Signal".into()
+                };
+                b.text(&p, a, x + 18.0, ry + 14.0, cmd::ROLE_LABEL, muted & 0xFFFF_FFA0, cmd::ALIGN_LEFT, w - 36.0, &line);
+                ry += pitch;
+                continue;
+            }
             if let Kind::Slider { lo, hi, .. } = r.kind {
                 let f = (r.value - lo) as f32 / (hi - lo).max(1) as f32;
                 b.rect(&p, a, x + 200.0, ry + 18.0, 100.0, 3.0, div, 0.0);
@@ -781,19 +927,9 @@ impl Overlay {
         self.last_quads = b.len() - q0;
     }
 
-    /// The overlay alone as a frame (no UI mod host): (re)builds the own batch. None while closed.
-    pub fn own_frame(&mut self) -> Option<(&melee_gx::ui::UiFrame, &mut Atlas)> {
-        if !self.open && !self.shown && self.ticker.is_none() {
-            return None;
-        }
-        let mut own = self.own.take().unwrap_or_else(|| (Batch::with_capacity(2048), Atlas::new()));
-        own.0.begin();
-        self.draw(&mut own.0, &own.1);
-        own.0.finish(false);
-        self.shown = self.open || self.ticker.is_some();
-        self.own = Some(own);
-        let o = self.own.as_mut().unwrap();
-        Some((&o.0.frame, &mut o.1))
+    /// Anything to draw this tick (open, or the closed overlay's ticker or voice notice).
+    pub fn wants_draw(&self) -> bool {
+        self.open || self.ticker.is_some() || !self.voice_notice.is_empty()
     }
 }
 
@@ -836,45 +972,8 @@ pub fn palette_theme(style: i32, palette: i32) -> [u32; theme::N_TOKENS as usize
 
 /// CPU raster of a UI frame over a dark background (`MELEE_OVERLAY_SHOT`, headless checks): band space at 2x.
 pub fn raster(frame: &melee_gx::ui::UiFrame, a: &Atlas) -> (u32, u32, Vec<u8>) {
-    let (w, h, s) = (1280u32, 960u32, 2.0f32);
-    let mut px = vec![0u8; (w * h * 4) as usize];
-    for c in px.chunks_mut(4) {
-        c.copy_from_slice(&[40, 52, 70, 255]);
-    }
-    let at = melee_gx::ui::ATLAS as f32;
-    for q in &frame.quads {
-        let [qx, qy, qw, qh] = q.rect;
-        let (x0, y0, x1, y1) = ((qx * s).max(0.0) as i32, (qy * s).max(0.0) as i32, (((qx + qw) * s).min(w as f32)) as i32, (((qy + qh) * s).min(h as f32)) as i32);
-        let c = q.rgba.to_be_bytes();
-        for yy in y0..y1 {
-            for xx in x0..x1 {
-                let u = q.uv[0] + (q.uv[2] - q.uv[0]) * ((xx as f32 + 0.5) / s - qx) / qw;
-                let v = q.uv[1] + (q.uv[3] - q.uv[1]) * ((yy as f32 + 0.5) / s - qy) / qh;
-                // premultiplied source colour and coverage: an analytic shape, or the atlas texel (premultiplied page)
-                let kind = (q.flags & melee_gx::ui::Q_SHAPE_MASK) >> melee_gx::ui::Q_SHAPE_SHIFT;
-                let (src, al) = if kind != 0 {
-                    let (lx, ly) = ((xx as f32 + 0.5) / s - qx - qw * 0.5, (yy as f32 + 0.5) / s - qy - qh * 0.5);
-                    let g = if kind == melee_gx::ui::SHAPE_GLOW { q.shape[2] } else { 0.0 };
-                    let d = melee_gx::ui::sd_round_box(lx, ly, qw * 0.5 - g, qh * 0.5 - g, q.shape[0]) * s;
-                    let co = (0.5 - d).clamp(0.0, 1.0);
-                    let ci = if q.shape[1] > 0.0 { (0.5 - d - q.shape[1] * s).clamp(0.0, 1.0) } else { co };
-                    let c2 = q.rgba2.to_be_bytes();
-                    let (fa, la) = (c[3] as f32 / 255.0 * ci, c2[3] as f32 / 255.0 * (co - ci));
-                    ([0, 1, 2].map(|k| c[k] as f32 * fa + c2[k] as f32 * la), fa + la)
-                } else {
-                    let (tu, tv) = (((u * at) as usize).min(at as usize - 1), ((v * at) as usize).min(a.rows().saturating_sub(1)));
-                    let tx = &a.px[(tv * at as usize + tu) * 4..][..4];
-                    let ca = c[3] as f32 / 255.0;
-                    ([0, 1, 2].map(|k| c[k] as f32 * tx[k] as f32 / 255.0 * ca), ca * tx[3] as f32 / 255.0)
-                };
-                let o = ((yy as u32 * w + xx as u32) * 4) as usize;
-                for k in 0..3 {
-                    px[o + k] = (src[k] + px[o + k] as f32 * (1.0 - al)) as u8;
-                }
-            }
-        }
-    }
-    (w, h, px)
+    let (w, h) = (1280u32, 960u32);
+    (w, h, crate::setflow::raster(frame, a, w, h))
 }
 
 #[cfg(test)]
@@ -925,8 +1024,8 @@ mod tests {
         assert_eq!(four[1].button, PAD_BUTTON_X);
         // draw: quads, then B closes
         let mut b = Batch::with_capacity(256);
-        let a = Atlas::new();
-        o.draw(&mut b, &a);
+        let mut a = Atlas::new();
+        o.draw(&mut b, &mut a);
         assert!(o.last_quads > 50);
         let mut l = idle;
         l[1] = pad(PAD_BUTTON_B);

@@ -218,7 +218,7 @@ unsafe fn track_value(desc: *const _HSD_FObjDesc, frame: f32) -> Option<f32> {
 }
 
 /// The image and palette a texture shows: its own, or the pick of its texture animation at `frame`.
-unsafe fn tex_at(t: *const _HSD_TObjDesc, anim: *const _HSD_TexAnim, frame: f32) -> (*const HSD_ImageDesc, *const _HSD_TlutDesc) {
+pub(crate) unsafe fn tex_at(t: *const _HSD_TObjDesc, anim: *const _HSD_TexAnim, frame: f32) -> (*const HSD_ImageDesc, *const _HSD_TlutDesc) {
     let mut img = (*t).imagedesc as *const HSD_ImageDesc;
     let mut tlut = (*t).tlutdesc as *const _HSD_TlutDesc;
     let mut a = anim;
@@ -252,12 +252,12 @@ unsafe fn tex_at(t: *const _HSD_TObjDesc, anim: *const _HSD_TexAnim, frame: f32)
 
 /// A joint tree in the order `lb_80011E24` numbers it (a joint, its children, then its siblings), with each
 /// joint's material animation (the parallel tree; null without one) and the size of its subtree.
-struct Tree {
-    joints: Vec<(*const HSD_Joint, *const HSD_MatAnimJoint, usize)>,
+pub(crate) struct Tree {
+    pub(crate) joints: Vec<(*const HSD_Joint, *const HSD_MatAnimJoint, usize)>,
 }
 
 impl Tree {
-    unsafe fn new(root: *const HSD_Joint, anim: *const HSD_MatAnimJoint) -> Tree {
+    pub(crate) unsafe fn new(root: *const HSD_Joint, anim: *const HSD_MatAnimJoint) -> Tree {
         let mut t = Tree { joints: Vec::new() };
         t.walk(root, anim, 0);
         t
@@ -274,7 +274,7 @@ impl Tree {
     }
     /// The largest texture joint `id` and its children show at `frame` (`mnCharSel_PcBestTex`); `over` replaces
     /// the joint's own material animation list (m-ex's portrait animation).
-    unsafe fn best(&self, id: usize, frame: f32, over: *const _HSD_MatAnim) -> Option<Pic> {
+    pub(crate) unsafe fn best(&self, id: usize, frame: f32, over: *const _HSD_MatAnim) -> Option<Pic> {
         let &(_, _, size) = self.joints.get(id)?;
         let mut best: Option<(i32, *const HSD_ImageDesc, *const _HSD_TlutDesc)> = None;
         for (k, &(j, a, _)) in self.joints[id..id + size].iter().enumerate() {
@@ -318,7 +318,7 @@ impl Tree {
 }
 
 /// Decode one image (and its palette) to RGBA.
-unsafe fn pic(img: *const HSD_ImageDesc, tlut: *const _HSD_TlutDesc) -> Option<Pic> {
+pub(crate) unsafe fn pic(img: *const HSD_ImageDesc, tlut: *const _HSD_TlutDesc) -> Option<Pic> {
     use melee_gx::texture as tx;
     let i = &*img;
     let (w, h, fmt) = (i.width as u32, i.height as u32, i.format as u32);
@@ -346,12 +346,25 @@ unsafe fn pic(img: *const HSD_ImageDesc, tlut: *const _HSD_TlutDesc) -> Option<P
 /// Read the character-select art of every fighter the select screen lists. Empty when the file is not there or does
 /// not parse. Call it with the game arena off (harness code): everything here lives on the system heap.
 pub fn build() -> Vec<Art> {
-    let t0 = std::time::Instant::now();
+    let mut f = read_file();
+    build_from(f.as_deref_mut())
+}
+
+/// `MnSlChr` from the mounted disc (a mod's copy when one overrides it), read in the caller's heap scope: a disc read
+/// records the file in the disc's own tables (`Gcm`), which live with the game's statics, so a rollback run reads it
+/// in the game scope and only builds the pictures on the system heap ([`build_from`]; agy rv53 #3).
+pub fn read_file() -> Option<Vec<u8>> {
     if !crate::host::Host::is_booted() {
-        return Vec::new();
+        return None;
     }
     let disc = &mut crate::host::Host::get().disc;
-    let Some(mut file) = ["MnSlChr.usd", "MnSlChr.dat"].iter().find_map(|n| disc.read(n).ok()) else {
+    ["MnSlChr.usd", "MnSlChr.dat"].iter().find_map(|n| disc.read(n).ok())
+}
+
+/// The pictures of a `MnSlChr` read by [`read_file`] (decoded in place). Touches no disc and no game state.
+pub fn build_from(file: Option<&mut [u8]>) -> Vec<Art> {
+    let t0 = std::time::Instant::now();
+    let Some(file) = file else {
         eprintln!("fighter art: no MnSlChr on the disc");
         return Vec::new();
     };
@@ -414,4 +427,9 @@ pub fn build() -> Vec<Art> {
 /// `build`, handed to the UI host.
 pub fn build_into_ui() {
     melee_modhost::ui::fighter_art::set(build());
+}
+
+/// `build_from`, handed to the UI host.
+pub fn build_into_ui_from(file: Option<&mut [u8]>) {
+    melee_modhost::ui::fighter_art::set(build_from(file));
 }

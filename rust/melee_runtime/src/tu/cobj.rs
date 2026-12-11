@@ -772,6 +772,23 @@ pub unsafe fn HSD_CObjSetupViewingMtx(cobj: *mut HSD_CObj) {
     }
 }
 
+/// TARGET_PC (no retail counterpart): the camera's viewport, scissor and projection put back, as
+/// `HSD_CObjSetCurrent` sets them for this render pass, with none of its other work (the z-list is not cleared, the
+/// viewing matrix is not rebuilt). For a render callback inside a camera's links that drew with its own projection
+/// (the in-scene set-flow screens, `select_scene.rs`): the objects after it on the camera's links draw as before.
+pub unsafe fn HSD_CObjReapplyGX(cobj: *mut HSD_CObj) -> bool {
+    if cobj.is_null() {
+        return false;
+    }
+    match ext::HSD_GetCurrentRenderPass() {
+        HSD_RP_OFFSCREEN => setupOffscreenCamera(cobj),
+        HSD_RP_SCREEN => setupNormalCamera(cobj),
+        HSD_RP_TOPHALF => setupTopHalfCamera(cobj),
+        HSD_RP_BOTTOMHALF => setupBottomHalfCamera(cobj),
+        _ => false,
+    }
+}
+
 /// `HSD_CObjSetCurrent`.
 pub unsafe fn HSD_CObjSetCurrent(cobj: *mut HSD_CObj) -> bool {
     melee_core::ct!("HSD_CObjSetCurrent");

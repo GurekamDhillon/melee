@@ -426,6 +426,18 @@ fn text_styles_v1_1() {
     assert!(b.frame.quads.iter().all(|q| q.flags & melee_gx::ui::Q_SDF != 0));
 }
 
+#[test]
+fn broadcast_faces() {
+    let a = atlas();
+    let b = style(TEXT_BROADCAST);
+    assert!(b.face == melee_gx::ui_font::FACE_BROADCAST && !b.upper);
+    assert_eq!(style(TEXT_TAG).face, melee_gx::ui_font::FACE_TAG);
+    assert!(a.measure("YOUR STRIKE", b) > 0.0);
+    // the new faces have their own tiles (the page did not run out)
+    let y = melee_gx::ui::glyph_index('Y');
+    assert!(a.faces[melee_gx::ui_font::FACE_BROADCAST].glyphs[y].tile.w > 0 && a.faces[melee_gx::ui_font::FACE_TAG].glyphs[y].tile.w > 0);
+}
+
 /// Cost of ~200 glyphs per frame through the command path (validate + layout + quads), and the atlas build.
 #[test]
 fn text_perf_200_glyphs() {

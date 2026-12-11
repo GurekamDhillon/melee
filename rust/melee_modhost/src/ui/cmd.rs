@@ -64,6 +64,11 @@ pub const TEXT_MONO: i32 = 1 << 10;
 /// Envoy V3 faces: bit 11 Bricolage Grotesque ExtraBold, bit 12 Source Sans 3 Bold (they win over weight / mono).
 pub const TEXT_DISPLAY: i32 = 1 << 11;
 pub const TEXT_BODY: i32 = 1 << 12;
+/// Set-flow broadcast faces: bit 13 Barlow Condensed Bold, bit 14 Hasklig Bold (they win over weight / mono too).
+pub const TEXT_BROADCAST: i32 = 1 << 13;
+pub const TEXT_TAG: i32 = 1 << 14;
+/// Bit 15: Melee's own menu font from the player's disc (`FACE_SIS`; the sans face until the disc's is read).
+pub const TEXT_SIS: i32 = 1 << 15;
 
 /// The resolved style of a `role` word. v1.0 roles (0..5) resolve as before; out-of-range roles clamp.
 pub fn style(role: i32) -> TextStyle {
@@ -85,6 +90,15 @@ pub fn style(role: i32) -> TextStyle {
         st.upper = false;
     } else if role & TEXT_BODY != 0 {
         st.face = gu_font::FACE_BODY;
+        st.upper = false;
+    } else if role & TEXT_BROADCAST != 0 {
+        st.face = gu_font::FACE_BROADCAST;
+        st.upper = false;
+    } else if role & TEXT_TAG != 0 {
+        st.face = gu_font::FACE_TAG;
+        st.upper = false;
+    } else if role & TEXT_SIS != 0 {
+        st.face = gu_font::FACE_SIS;
         st.upper = false;
     }
     st
@@ -144,6 +158,23 @@ impl Pen {
     }
     fn clip(&self) -> [f32; 4] {
         if self.depth == 0 { NO_CLIP } else { self.clips[self.depth - 1] }
+    }
+    /// Host drawing (the native layers): clip the quads that follow to (x, y, w, h) inside the current clip, as
+    /// OP_CLIP does for a mod. False (nothing pushed) at `CLIP_DEPTH`.
+    pub fn push_clip(&mut self, x: f32, y: f32, w: f32, h: f32) -> bool {
+        if self.depth == CLIP_DEPTH {
+            return false;
+        }
+        let c = self.clip();
+        let s = self.scale;
+        let (x, y, w, h) = (x * s, y * s, w * s, h * s);
+        self.clips[self.depth] = [x.max(c[0]), y.max(c[1]), (x + w).min(c[2]), (y + h).min(c[3])];
+        self.depth += 1;
+        true
+    }
+    /// The clip before the last [`Pen::push_clip`].
+    pub fn pop_clip(&mut self) {
+        self.depth = self.depth.saturating_sub(1);
     }
     fn flags(&self) -> u32 {
         if self.window { Q_WINDOW } else { 0 }
@@ -669,8 +700,8 @@ impl Batch {
                         return err(at, "text: non-finite");
                     }
                     let role = w(p + 8) as i32;
-                    // v1.1: the role in bits 0-7, style bits 8-10 and the size in 16-23 (GD_UI_TEXT_*); nothing else
-                    if !(0..ROLES.len() as i32).contains(&(role & 0xFF)) || role as u32 & !0x00FF_1FFF != 0 || (role >> 8) & 3 == 3 {
+                    // v1.1: the role in bits 0-7, style bits 8-15 and the size in 16-23 (GD_UI_TEXT_*); nothing else
+                    if !(0..ROLES.len() as i32).contains(&(role & 0xFF)) || role as u32 & !0x00FF_FFFF != 0 || (role >> 8) & 3 == 3 {
                         return err(at, "text: role");
                     }
                     let Ok(s) = core::str::from_utf8(&buf[p + 28..p + 28 + len]) else { return err(at, "text: not UTF-8") };

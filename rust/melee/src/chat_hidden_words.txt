@@ -1,0 +1,24 @@
+# Words chat shows as asterisks when "Hide words" is on (chat.rs, melee_net::chat_wire::mask_words).
+# One word a line; look-alike spellings (0 o, 1 i, 3 e, 4 a, 5 s, 7 t, @ a, $ s), repeated letters and the
+# -s / -es / -ing / -er / -ers / -ed forms are caught without listing them. Owner to review and extend.
+fuck
+fuk
+fck
+shit
+bitch
+cunt
+dick
+cock
+pussy
+asshole
+bastard
+whore
+slut
+twat
+wanker
+retard
+faggot
+fag
+nigger
+nigga
+kys

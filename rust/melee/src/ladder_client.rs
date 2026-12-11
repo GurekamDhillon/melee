@@ -179,8 +179,21 @@ pub struct Verdict {
     pub won: Option<bool>,
     /// Ended by a forfeit (`forfeit: ...`).
     pub forfeit: bool,
+    /// `word`, typed (from the same state).
+    pub kind: melee_modes::tu::slippi_css::OverWord,
     /// The site no longer plays the set ([`state_is_over`]): its word that the set is over.
     pub over: bool,
+}
+
+/// A set state's word, typed (pure, tested): the same states as [`verdict_word`].
+pub fn verdict_kind(state: &str) -> melee_modes::tu::slippi_css::OverWord {
+    use melee_modes::tu::slippi_css::OverWord;
+    match state {
+        "done" => OverWord::Counted,
+        "disputed" => OverWord::Review,
+        "void" => OverWord::NotCounted,
+        _ => OverWord::Pending,
+    }
 }
 
 /// A set state's word (pure, tested).
@@ -209,7 +222,7 @@ pub fn parse_verdict(set_id: i64, j: &Json, me: i64) -> Option<Verdict> {
     let wins = if a == Some(me) { w } else { [w[1], w[0]] };
     let won = j.get("winner").and_then(Json::num).map(|n| n as i64 == me);
     let forfeit = j.get("reason").and_then(Json::str).is_some_and(|r| r.starts_with("forfeit"));
-    Some(Verdict { set_id, word: verdict_word(state), wins, won, forfeit, over: state_is_over(state) })
+    Some(Verdict { set_id, word: verdict_word(state), wins, won, forfeit, kind: verdict_kind(state), over: state_is_over(state) })
 }
 
 /// How the last ladder game ended for the between-games wait (play_net.rs, at the game's end): 0 played out,
@@ -826,7 +839,7 @@ fn test_view(spec: &str, now: i64) -> Option<View> {
             // `verdict=<state>:<me>-<opp>:<won 1|0>[:forfeit]`: the site's word on the set when it is asked
             "verdict" => {
                 let (a, b) = p.get(1)?.split_once('-')?;
-                let v2 = Verdict { set_id: 1, word: verdict_word(p[0]), wins: [a.parse().ok()?, b.parse().ok()?], won: p.get(2).map(|w| *w == "1"), forfeit: p.get(3) == Some(&"forfeit"), over: state_is_over(p[0]) };
+                let v2 = Verdict { set_id: 1, word: verdict_word(p[0]), wins: [a.parse().ok()?, b.parse().ok()?], won: p.get(2).map(|w| *w == "1"), forfeit: p.get(3) == Some(&"forfeit"), kind: verdict_kind(p[0]), over: state_is_over(p[0]) };
                 TEST_VERDICT.with(|t| *t = Some(v2));
             }
             "connect" => want_connect = val == "1",
@@ -2247,8 +2260,9 @@ pub enum Fight {
 }
 
 /// Once per tick on the game thread: the match flag for the worker, the LADDER page's rows, the ticker. `notice`: the
-/// ladder's notice for an offline fight (ladder_ranked.rs), shown on the ticker there.
-pub fn ui_tick(o: &mut crate::settings_overlay::Overlay, fight: Fight, notice: Option<String>) {
+/// ladder's notice for an offline fight (ladder_ranked.rs), shown on the ticker there. `on_results`: the results screen
+/// is up (the ticker leaves the set score out there, as during a set: `ticker_text`).
+pub fn ui_tick(o: &mut crate::settings_overlay::Overlay, fight: Fight, notice: Option<String>, on_results: bool) {
     // `LAST` and the view's strings live on the system heap, never in the game arena a load rewinds
     let _s = melee_engine::arena::SysScope::enter();
     use crate::settings_overlay::{LADDER_ACCOUNT, LADDER_STATUS};
@@ -2280,7 +2294,7 @@ pub fn ui_tick(o: &mut crate::settings_overlay::Overlay, fight: Fight, notice: O
     });
     o.set_help(LADDER_STATUS, &text);
     // the strip is on screen: the reason, never the code (owner Dec 6: codes in the F1 Status and the log only)
-    o.ticker = ticker_for(fight, &v, notice, strip_text(&v, auth::now_unix()));
+    o.ticker = ticker_for(fight, &v, notice, ticker_text(&v, auth::now_unix(), in_set(), on_results));
     LAST.with(|l| l.borrow_mut().0 = v);
 }
 
@@ -2357,11 +2371,22 @@ pub fn status_text(v: &View, now: i64) -> String {
 }
 
 /// The strip on the menus: the value and the last fault's reason (`Searching 0:42  Offline`).
+/// The overlay's ticker (audit #5): the strip's text, without the set score while a set is on (`in_set`) or on its
+/// last results screen (`on_results`): the set-flow screens' own strip shows the score there, and two scores that can
+/// disagree for a moment (the site's against the tally) read as a bug.
+pub fn ticker_text(v: &View, now: i64, in_set: bool, on_results: bool) -> String {
+    status_full(v, now, false, !(in_set || on_results))
+}
+
 pub fn strip_text(v: &View, now: i64) -> String {
     status_with(v, now, false)
 }
 
 fn status_with(v: &View, now: i64, code: bool) -> String {
+    status_full(v, now, code, true)
+}
+
+fn status_full(v: &View, now: i64, code: bool, score: bool) -> String {
     let mmss = |s: i64| format!("{}:{:02}", s.max(0) / 60, s.max(0) % 60);
     let base = match (&v.acct, &v.queue) {
         (Acct::NotSetUp, _) => "Offline".to_string(),
@@ -2372,10 +2397,13 @@ fn status_with(v: &View, now: i64, code: bool) -> String {
         (_, Queue::Queued { joined_at }) => format!("Searching {}", mmss(now - joined_at)),
         // paired, one side still in another game: the deadline counts down
         (_, Queue::Waiting(w)) => format!("Matched {} {} {}", w.opponent, w.opponent_code, mmss(w.until - now)),
-        (_, Queue::Matched(m)) => match &m.event {
-            Some(e) => format!("{e} {} {} {}-{}", m.opponent, m.opponent_code, m.wins[0], m.wins[1]),
-            None => format!("{} {} {}-{}", m.opponent, m.opponent_code, m.wins[0], m.wins[1]),
-        },
+        (_, Queue::Matched(m)) => {
+            let who = match &m.event {
+                Some(e) => format!("{e} {} {}", m.opponent, m.opponent_code),
+                None => format!("{} {}", m.opponent, m.opponent_code),
+            };
+            if score { format!("{who} {}-{}", m.wins[0], m.wins[1]) } else { who }
+        }
         (_, Queue::Cooldown { until }) => format!("Cooldown {}", mmss(until - now)),
     };
     match v.error {
@@ -2848,6 +2876,19 @@ mod tests {
         assert!(!r.direct_can_play());
     }
 
+    /// Audit #5: the overlay's ticker leaves the set score out while a set is on and on its last results screen (the
+    /// set-flow screens' strip shows it); elsewhere it stays.
+    #[test]
+    fn ticker_score_hidden_in_set() {
+        let v = View { acct: Acct::SignedIn { name: "Maple".into(), code: None }, queue: Queue::Matched(Matched { set_id: 1, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [1, 0], ruleset: None, event: Some("Winners R2".into()), rejoin: None, procedure: None }), ..View::default() };
+        assert_eq!(ticker_text(&v, 0, false, false), "Winners R2 Zest ZEST#2 1-0");
+        assert_eq!(ticker_text(&v, 0, true, false), "Winners R2 Zest ZEST#2");
+        assert_eq!(ticker_text(&v, 0, false, true), "Winners R2 Zest ZEST#2");
+        // not a set: unchanged
+        let q = View { queue: Queue::Cooldown { until: 0 }, ..v.clone() };
+        assert_eq!(ticker_text(&q, 720, true, true), strip_text(&q, 720));
+    }
+
     #[test]
     fn codes_and_status() {
         assert!(code_ok("ZEST#2") && code_ok("AB#1234") && !code_ok("ZEST2") && !code_ok("ABCDE#1") && !code_ok("AB#") && !code_ok("A B#1"));
@@ -2930,13 +2971,17 @@ mod tests {
     #[test]
     fn set_verdicts() {
         let j = Json::parse(r#"{"id":7,"a":{"account_id":11},"b":{"account_id":22},"state":"done","wins":[2,1],"winner":11,"reason":"played"}"#).unwrap();
-        assert_eq!(parse_verdict(7, &j, 11), Some(Verdict { set_id: 7, word: "Counted", wins: [2, 1], won: Some(true), forfeit: false, over: true }));
-        assert_eq!(parse_verdict(7, &j, 22), Some(Verdict { set_id: 7, word: "Counted", wins: [1, 2], won: Some(false), forfeit: false, over: true }));
+        assert_eq!(parse_verdict(7, &j, 11), Some(Verdict { set_id: 7, word: "Counted", wins: [2, 1], won: Some(true), forfeit: false, kind: melee_modes::tu::slippi_css::OverWord::Counted, over: true }));
+        assert_eq!(parse_verdict(7, &j, 22), Some(Verdict { set_id: 7, word: "Counted", wins: [1, 2], won: Some(false), forfeit: false, kind: melee_modes::tu::slippi_css::OverWord::Counted, over: true }));
         let f = Json::parse(r#"{"a":{"account_id":11},"b":{"account_id":22},"state":"done","wins":[0,1],"winner":22,"reason":"forfeit: left the set"}"#).unwrap();
         assert!(parse_verdict(7, &f, 11).unwrap().forfeit);
         let p = Json::parse(r#"{"a":{"account_id":11},"b":{"account_id":22},"state":"active","wins":[1,1],"winner":null}"#).unwrap();
         assert_eq!(parse_verdict(7, &p, 22).map(|v| (v.word, v.won)), Some(("Pending", None)));
         assert_eq!((verdict_word("disputed"), verdict_word("void")), ("Under review", "Not counted"));
+        {
+            use melee_modes::tu::slippi_css::OverWord;
+            assert_eq!([verdict_kind("done"), verdict_kind("disputed"), verdict_kind("void"), verdict_kind("active")], [OverWord::Counted, OverWord::Review, OverWord::NotCounted, OverWord::Pending]);
+        }
         // the site's between-games wait on the matched answer
         let m = Json::parse(r#"{"state":"matched","set_id":7,"opponent":"Zest","opponent_code":"ZEST#2","wins":[1,0],"rejoin":{"until":1120,"side":"opponent"}}"#).unwrap();
         let Some(Queue::Matched(m)) = parse_queue(&m) else { panic!() };

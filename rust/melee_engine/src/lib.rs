@@ -21,6 +21,7 @@ pub mod snap_host;
 pub mod uigen;
 pub mod mex_host;
 pub mod fighter_art;
+pub mod stage_art;
 pub mod mexid;
 pub mod mex_guest;
 #[cfg(feature = "referee")]

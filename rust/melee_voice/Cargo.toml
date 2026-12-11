@@ -1,0 +1,21 @@
+[package]
+name = "melee_voice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Proximity voice chat for YouGame matches (port of Melee Unlocked's host/voice*): placement, jitter buffer, Opus, mixer, microphone"
+
+[features]
+default = ["device"]
+# The microphone (cpal input). Without it only the test tone can talk.
+device = ["dep:cpal"]
+
+[dependencies]
+melee_net = { path = "../melee_net" }
+# Opus in pure Rust (BSD-3-Clause, no C, no build script): encoder with in-band FEC, decoder with FEC and concealment.
+opus-pure = "0.2.4"
+cpal = { version = "0.15.3", optional = true }
+
+[lints]
+workspace = true

@@ -272,6 +272,12 @@ impl PadSystem {
         }
     }
 
+    /// The key drives a pad (a port's keyboard binding or the box-mode extras).
+    pub fn key_bound(&self, key: KeyCode) -> bool {
+        self.keyboard.iter().any(|b| b.buttons.iter().any(|x| x.0 == key) || b.axes.iter().any(|x| x.0 == key))
+            || self.keyboard_extra.as_ref().is_some_and(|e| e.keys.iter().any(|x| *x == Some(key)))
+    }
+
     pub fn key_event(&mut self, key: KeyCode, down: bool) {
         if down {
             self.keys_down.insert(key);

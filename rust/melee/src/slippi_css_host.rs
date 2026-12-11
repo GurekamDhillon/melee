@@ -487,6 +487,7 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
     let mut hello_seen = false;
     loop {
         cl.poll();
+        crate::chat::pump(&mut cl);
         while let Some(n) = cl.next_note() {
             if let Note::Selections(s) = n {
                 if s.is_character_selected && theirs.is_none() {

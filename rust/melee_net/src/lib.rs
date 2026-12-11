@@ -18,6 +18,8 @@
 
 pub mod app;
 pub mod blob;
+pub mod chat_pad;
+pub mod chat_wire;
 pub mod early;
 pub mod enet;
 pub mod hash;

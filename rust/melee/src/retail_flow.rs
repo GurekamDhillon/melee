@@ -1104,6 +1104,14 @@ impl RetailPlay {
         // melee:// links (link_host.rs): an open confirmation takes the pads before the overlay and the game see them
         self.link_input(pads, &live_pads, &mut four);
         let overlay_keys = self.settings_input(pads, &live_pads, &mut four);
+        // text chat (chat.rs): a controller typing reaches the game neutral, before the UI captures and the rollback
+        // submit, so the peer and the replay see the same neutral pad this side plays
+        if self.feed.is_none() {
+            let _h = SysHeap::enter();
+            let online_match = self.net.is_some() && in_vs;
+            crate::chat::set_scene(online_match, melee_modes::tu::slippi_css::active());
+            crate::chat::filter_pads(&mut four);
+        }
         if let Some(u) = self.ui.as_mut() {
             u.set_native_modal(self.settings.as_ref().is_some_and(|o| o.open));
             u.set_session(pres_frame.session);
@@ -1548,6 +1556,9 @@ impl RetailPlay {
                     } else {
                         melee_audio::ax::set_sfx_volume(v);
                     }
+                }
+                k if k.starts_with("chat_") => {
+                    crate::chat::setting_changed(k, &c.value);
                 }
                 crate::settings_overlay::LINK_HANDLER => {
                     let n = crate::links::apply_handler_row(on);

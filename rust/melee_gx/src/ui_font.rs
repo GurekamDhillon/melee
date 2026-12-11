@@ -21,9 +21,13 @@ pub const FACE_MONO_BOLD: usize = 3;
 /// (sentences), both SIL OFL 1.1, selected by the style bits `TEXT_DISPLAY` / `TEXT_BODY`.
 pub const FACE_DISPLAY: usize = 4;
 pub const FACE_BODY: usize = 5;
-pub const N_FACES: usize = 6;
+/// Melee's own menu font (the SIS glyphs of the player's disc, `HSD_SisLib_FontAtlas`), selected by `TEXT_SIS`. Built
+/// from the disc at run time ([`set_sis_source`], [`install_sis`]); until then (or without a disc) it is the sans face.
+pub const FACE_SIS: usize = 6;
+pub const N_FACES: usize = 7;
+const N_FILES: usize = 6;
 
-static FONT_FILES: [&[u8]; N_FACES] = [
+static FONT_FILES: [&[u8]; N_FILES] = [
     include_bytes!("../assets/fonts/Inter-Regular.ttf"),
     include_bytes!("../assets/fonts/Inter-Bold.ttf"),
     include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf"),
@@ -177,6 +181,35 @@ fn edt2(s: &mut Scratch, w: usize, h: usize, inside: bool, out_is_din: bool) {
     }
 }
 
+/// The SDF tile of the coverage in `s.cov` (`w` x `h` supersampled px, a multiple of [`SS`]) on `atlas`.
+fn sdf_tile(atlas: &mut Atlas, s: &mut Scratch, w: usize, h: usize) -> Option<AtlasRect> {
+    let (tw, th) = (w / SS, h / SS);
+    edt2(s, w, h, true, true); // distance to the nearest inside cell
+    edt2(s, w, h, false, false); // distance to the nearest outside cell
+    let r = atlas.alloc(tw as u16, th as u16)?;
+    let range_hi = SDF_RANGE * SS as f32;
+    for ty in 0..th {
+        for tx in 0..tw {
+            let mut acc = 0.0;
+            for sy in 0..SS {
+                for sx in 0..SS {
+                    let o = (ty * SS + sy) * w + tx * SS + sx;
+                    // signed distance in hi px, positive inside
+                    acc += if s.cov[o] >= 0.5 { s.dout[o].sqrt() - 0.5 } else { 0.5 - s.din[o].sqrt() };
+                }
+            }
+            let d = acc / (SS * SS) as f32;
+            let a = (0.5 + d / (2.0 * range_hi)).clamp(0.0, 1.0);
+            let o = (((r.y as usize + ty) * ATLAS as usize) + r.x as usize + tx) * 4;
+            // premultiplied white: the page's format
+            let a8 = (a * 255.0 + 0.5) as u8;
+            atlas.px[o..o + 4].copy_from_slice(&[a8, a8, a8, a8]);
+        }
+    }
+    atlas.mark_pub(r);
+    Some(r)
+}
+
 fn build_face(atlas: &mut Atlas, idx: usize, fallback: Option<&Face>, s: &mut Scratch) -> Face {
     let font = FontRef::try_from_slice(FONT_FILES[idx]).expect("bundled UI font");
     let upem = font.units_per_em().unwrap_or(1000.0);
@@ -211,29 +244,7 @@ fn build_face(atlas: &mut Atlas, idx: usize, fallback: Option<&Face>, s: &mut Sc
                 s.cov[py * w + px] = v;
             }
         });
-        edt2(s, w, h, true, true); // distance to the nearest inside cell
-        edt2(s, w, h, false, false); // distance to the nearest outside cell
-        let Some(r) = atlas.alloc(tw as u16, th as u16) else { continue };
-        let range_hi = SDF_RANGE * SS as f32;
-        for ty in 0..th {
-            for tx in 0..tw {
-                let mut acc = 0.0;
-                for sy in 0..SS {
-                    for sx in 0..SS {
-                        let o = (ty * SS + sy) * w + tx * SS + sx;
-                        // signed distance in hi px, positive inside
-                        acc += if s.cov[o] >= 0.5 { s.dout[o].sqrt() - 0.5 } else { 0.5 - s.din[o].sqrt() };
-                    }
-                }
-                let d = acc / (SS * SS) as f32;
-                let a = (0.5 + d / (2.0 * range_hi)).clamp(0.0, 1.0);
-                let o = (((r.y as usize + ty) * ATLAS as usize) + r.x as usize + tx) * 4;
-                // premultiplied white: the page's format
-                let a8 = (a * 255.0 + 0.5) as u8;
-                atlas.px[o..o + 4].copy_from_slice(&[a8, a8, a8, a8]);
-            }
-        }
-        atlas.mark_pub(r);
+        let Some(r) = sdf_tile(atlas, s, w, h) else { continue };
         *slot = Glyph { tile: r, ox: x0 as f32 / hi, oy: y0 as f32 / hi, adv };
     }
     let cap = font.glyph_bounds(&ab_glyph::Glyph { id: font.glyph_id('H'), scale: sf.scale(), position: ab_glyph::point(0.0, 0.0) }).min.y / -hi;
@@ -265,7 +276,100 @@ pub fn build_faces(atlas: &mut Atlas) -> [Face; N_FACES] {
     let sans_b = build_face(atlas, FACE_SANS_BOLD, Some(&mono_b), &mut s);
     let disp = build_face(atlas, FACE_DISPLAY, Some(&sans_b), &mut s);
     let body = build_face(atlas, FACE_BODY, Some(&sans_b), &mut s);
-    [sans, sans_b, mono, mono_b, disp, body]
+    let sis = Face { glyphs: sans.glyphs, cap: sans.cap, kern: sans.kern.clone() };
+    [sans, sans_b, mono, mono_b, disp, body, sis]
+}
+
+/// The disc's menu font as read from main.dol: `tiles` the 287 I4 32x32 glyph textures (0x200 bytes each), `chars`
+/// each character the face draws with its tile and its kerning pair (left, right; the SIS draw's `HSD_SisLib_803A84BC`
+/// metrics: drawn `l - 1` px to the left, advancing `34 - l - r` px). Disc data: never stored outside the process.
+pub struct SisSource {
+    pub tiles: Vec<u8>,
+    pub chars: Vec<(char, u16, u8, u8)>,
+}
+
+static SIS: std::sync::OnceLock<SisSource> = std::sync::OnceLock::new();
+
+/// Hand the disc's font to every atlas (once, from the bin, after the disc is read).
+pub fn set_sis_source(s: SisSource) {
+    let _ = SIS.set(s);
+}
+
+/// Whether the disc's font is known ([`set_sis_source`]).
+pub fn sis_available() -> bool {
+    SIS.get().is_some()
+}
+
+/// One texel (0..1) of SIS tile `t` (GameCube I4: 8x8 blocks of 32 bytes, high nibble first).
+fn i4(tiles: &[u8], t: usize, x: usize, y: usize) -> f32 {
+    if x >= 32 || y >= 32 {
+        return 0.0;
+    }
+    let block = (y / 8) * 4 + x / 8;
+    let o = t * 0x200 + block * 32 + (y % 8) * 4 + (x % 8) / 2;
+    let b = tiles.get(o).copied().unwrap_or(0);
+    let v = if x % 2 == 0 { b >> 4 } else { b & 15 };
+    v as f32 / 15.0
+}
+
+/// Build [`FACE_SIS`] on `atlas` from the disc's font, once (false when there is none yet, or it is built already).
+/// The 32 px glyphs become SDF tiles like the bundled faces, so the text stays sharp at every size and resolution.
+pub fn install_sis(atlas: &mut Atlas, built: &mut bool) -> bool {
+    let Some(src) = SIS.get() else { return false };
+    if *built {
+        return false;
+    }
+    *built = true;
+    let mut s = Scratch::default();
+    let hi = SDF_EM * SS as f32; // supersampled px per em; an em is the glyph's 32 px
+    let k = hi / 32.0; // supersampled px per glyph px
+    let pad = (SDF_RANGE as usize + 1) * SS;
+    let n = ((32.0 * k).ceil() as usize + 2 * pad).div_ceil(SS) * SS;
+    let mut face = Face { glyphs: atlas.faces[FACE_SANS].glyphs, cap: 0.62, kern: Box::new([]) };
+    // the sans face's Latin-1 and symbols stay where the disc has no glyph; their metrics are rescaled to the SIS line
+    for &(c, tile, l, r) in &src.chars {
+        let i = crate::ui::glyph_index(c);
+        if crate::ui::glyph_char(i) != c {
+            continue;
+        }
+        let adv = (34.0 - l as f32 - r as f32).max(1.0) / 32.0;
+        if c == ' ' {
+            face.glyphs[i] = Glyph { adv: 16.0 / 32.0, ..Default::default() };
+            continue;
+        }
+        s.cov.clear();
+        s.cov.resize(n * n, 0.0);
+        for y in 0..n {
+            for x in 0..n {
+                // bilinear sample of the 32 px glyph at this supersampled px's centre
+                let gx = (x as f32 - pad as f32 + 0.5) / k - 0.5;
+                let gy = (y as f32 - pad as f32 + 0.5) / k - 0.5;
+                if gx < -1.0 || gy < -1.0 || gx > 32.0 || gy > 32.0 {
+                    continue;
+                }
+                let (x0, y0) = (gx.floor(), gy.floor());
+                let (fx, fy) = (gx - x0, gy - y0);
+                let at = |dx: f32, dy: f32| {
+                    let (px, py) = (x0 + dx, y0 + dy);
+                    if px < 0.0 || py < 0.0 {
+                        0.0
+                    } else {
+                        i4(&src.tiles, tile as usize, px as usize, py as usize)
+                    }
+                };
+                let v = at(0.0, 0.0) * (1.0 - fx) * (1.0 - fy) + at(1.0, 0.0) * fx * (1.0 - fy) + at(0.0, 1.0) * (1.0 - fx) * fy + at(1.0, 1.0) * fx * fy;
+                s.cov[y * n + x] = v;
+            }
+        }
+        let Some(rect) = sdf_tile(atlas, &mut s, n, n) else { break };
+        // the tile's glyph px 0 sits `pad` supersampled px in; the glyph is drawn `l - 1` px left of the pen, its top
+        // on the line top: the baseline is (1 + cap) / 2 em down (`baseline`)
+        let ox = -(pad as f32) / hi - (l as f32 - 1.0) / 32.0;
+        let oy = -(pad as f32) / hi - (1.0 + face.cap) * 0.5;
+        face.glyphs[i] = Glyph { tile: rect, ox, oy, adv };
+    }
+    atlas.faces[FACE_SIS] = face;
+    true
 }
 
 /// Line placement: baseline offset from the line top for a line box of `size` (cap height centred).

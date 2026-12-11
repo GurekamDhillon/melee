@@ -403,6 +403,16 @@ impl Overlay {
             toggle("early_inputs", "Early inputs", true, false, "Send stick and button changes before the frame they are for."),
             link_handler_row(),
         ];
+        // CHAT (chat.rs): Melee Unlocked's chat settings, live
+        let chat = vec![
+            choice("chat_mode", "Chat", &[("Everyone", "0"), ("Friends and Direct", "1"), ("Off", "2")], "0", true, "Who you see and can write to over a Slippi connection."),
+            choice("chat_time", "Timestamps", &[("Off", "0"), ("h:mm", "1"), ("h:mm:ss", "2")], "1", true, "The time before each line."),
+            toggle("chat_hide_words", "Hide words", true, true, "Listed words show as asterisks."),
+            choice("chat_feed_size", "Chat size", &[("Small", "0"), ("Normal", "1"), ("Large", "2")], "1", true, "The size of the lines on screen."),
+            choice("chat_feed_pos", "Chat in a match", &[("Automatic", "0"), ("Bottom right", "1"), ("Side", "2"), ("Top right", "3")], "0", true, "Where the lines sit during a match."),
+            toggle("chat_css_show", "Chat on the select", true, true, "Show chat on the online character select."),
+            choice("chat_pad_layout", "Controller keyboard", &[("Wheel", "0"), ("Grid", "1")], "0", true, "The keyboard Z + D-pad Up opens first."),
+        ];
         let mut custom = vec![
             choice("ui_theme", "Appearance", &[("Instrument", "0"), ("Arcade", "1"), ("Brutalist", "2"), ("Neon", "3")], "0", true, "This overlay's style (gd-ui-v1 themes)."),
             choice("ui_palette", "Palette", &PALETTES.iter().enumerate().map(|(i, p)| (p.0, ["0", "1", "2", "3"][i])).collect::<Vec<_>>(), "0", true, "The style's accent colours; each style keeps its own."),
@@ -442,7 +452,7 @@ impl Overlay {
         let palette = custom[1].stored().parse().unwrap_or(0);
         Overlay {
             open: false,
-            pages: vec![Page { name: "SESSION", rows: session }, Page { name: "LADDER", rows: ladder }, Page { name: "VIDEO", rows: video }, Page { name: "AUDIO", rows: audio }, Page { name: "OVERLAYS", rows: overlays }, Page { name: "GAME", rows: game }, Page { name: "CUSTOMIZE", rows: custom }],
+            pages: vec![Page { name: "SESSION", rows: session }, Page { name: "LADDER", rows: ladder }, Page { name: "VIDEO", rows: video }, Page { name: "AUDIO", rows: audio }, Page { name: "OVERLAYS", rows: overlays }, Page { name: "GAME", rows: game }, Page { name: "CHAT", rows: chat }, Page { name: "CUSTOMIZE", rows: custom }],
             page: 0,
             row: 0,
             owner: None,

@@ -59,6 +59,8 @@ pub const TEXT_MONO: i32 = 1 << 10;
 /// Host v3 faces (envoy-v3-ui.md): Bricolage Grotesque ExtraBold / Source Sans 3 Bold.
 pub const TEXT_DISPLAY: i32 = 1 << 11;
 pub const TEXT_BODY: i32 = 1 << 12;
+/// Melee's own menu font from the player's disc (the sans face until the disc's is read).
+pub const TEXT_SIS: i32 = 1 << 13;
 pub const fn text_size(px: u32) -> i32 {
     ((px & 0xFF) << 16) as i32
 }

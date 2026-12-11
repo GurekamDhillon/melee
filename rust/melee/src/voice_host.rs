@@ -220,8 +220,12 @@ pub fn tick(pads: &PadSystem, live: &[PADStatus; 4], in_match: bool) {
     let mut seen = MUTE_SEEN.load(Ordering::Relaxed);
     if melee_voice::mute_changed_since(&mut seen) {
         MUTE_SEEN.store(seen, Ordering::Relaxed);
-        let mut s = melee_data::settings::Settings::new(melee_data::settings::default_path());
-        s.set_str("voice_muted", if melee_voice::settings().muted { "1" } else { "0" });
+        // saved off the game thread: a key press in a fight never waits on the disk
+        let v = if melee_voice::settings().muted { "1" } else { "0" };
+        let _ = std::thread::Builder::new().name("voice mute save".into()).spawn(move || {
+            let mut s = melee_data::settings::Settings::new(melee_data::settings::default_path());
+            s.set_str("voice_muted", v);
+        });
     }
     // the scene: each fighter this game simulates, read only
     let me = melee_voice::local_player();

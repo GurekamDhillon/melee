@@ -35,7 +35,18 @@ pub fn parse_delay(v: Option<&str>) -> (i32, bool) {
 /// default 2. This side's own delay only: the peer's comes with its inputs (`remote_sends_delay_frames`), as between
 /// two Slippi Dolphins with different delay settings.
 pub fn online_delay_setting() -> i32 {
-    online_delay_of(crate::cfg::open().get_int("online_delay", ONLINE_DELAY_DEFAULT))
+    online_delay_parse(crate::cfg::text("online_delay").as_deref())
+}
+
+/// A stored online delay: a number kept in 1..=8, anything else (unset, not a number) the default.
+pub fn online_delay_parse(v: Option<&str>) -> i32 {
+    v.and_then(|v| v.trim().parse::<i32>().ok()).map_or(ONLINE_DELAY_DEFAULT, online_delay_of)
+}
+
+/// A Slippi-wire match's delay: its `--delay` (from `--slippi-delay`; 0 allowed, the session clamps to 0..=8), else
+/// `setting` ([`online_delay_setting`]).
+pub fn slippi_delay(sub: &[String], setting: i32) -> i32 {
+    sub.iter().position(|a| a == "--delay").and_then(|i| sub.get(i + 1)).and_then(|v| v.parse::<i32>().ok()).unwrap_or(setting)
 }
 
 pub const ONLINE_DELAY_DEFAULT: i32 = 2;
@@ -162,6 +173,18 @@ mod tests {
         assert_eq!(online_delay_of(0), 1);
         assert_eq!(online_delay_of(5), 5);
         assert_eq!(online_delay_of(99), 8);
+    }
+
+    #[test]
+    fn online_delay_stored_and_args() {
+        assert_eq!(online_delay_parse(None), 2);
+        assert_eq!(online_delay_parse(Some(" 3")), 3);
+        assert_eq!(online_delay_parse(Some("9")), 8);
+        assert_eq!(online_delay_parse(Some("abc")), 2);
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(slippi_delay(&a(&["--port", "1"]), 4), 4);
+        assert_eq!(slippi_delay(&a(&["--delay", "0", "--port", "1"]), 4), 0);
+        assert_eq!(slippi_delay(&a(&["--delay", "6"]), 2), 6);
     }
 
     #[test]

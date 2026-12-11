@@ -185,6 +185,7 @@ pub mod mnlanguage;
 pub mod mnmain;
 pub mod mnmainrule;
 pub mod slippi_css;
+pub mod slippi_chat;
 pub mod slippi_proc;
 pub mod slippi_online;
 pub mod setflow_strings;

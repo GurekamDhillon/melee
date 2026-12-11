@@ -67,6 +67,7 @@ pub fn decode(name: &str, d: &mut GcDecoder<'_>, off: u32, _extent: u32, b: &Bou
         "kirbyhat" => kirbyhat(d, b, off, sym),
         "stcicns" => stc_icns(d, off),
         "mexselchr" => mex_select_chr(d, off),
+        "slpcss" => slp_css(d, off),
         "efbhv" => ef_behavior(d, off),
         "dyntemplate" => dyn_template(d, off),
         "ptrtable_itemdata" => {
@@ -1592,6 +1593,20 @@ fn mex_select_chr(d: &mut GcDecoder<'_>, off: u32) -> *mut c_void {
         csp_stride: d.u32_at(off + 0x10) as i32,
     };
     let buf = native_buf(core::mem::size_of::<Native>()) as *mut Native;
+    unsafe { buf.write(v) };
+    buf as *mut c_void
+}
+
+/// Slippi's `slpCSS` symbol (SlippiCSS_gui.dat / slpCSS.dat; Hero's `SlpCssChat`): `chat_select` (a struct whose first
+/// word is the chat window's joint), `chat_msg` (the bubble's joint set), then the mode, connect-help, rank-icon and
+/// Sheik-selector words, which nothing native reads yet. Decoded as `melee_modes::tu::slippi_chat::SlpCss`.
+fn slp_css(d: &mut GcDecoder<'_>, off: u32) -> *mut c_void {
+    let window = match d.target(off) {
+        Some(sel) => d.ptr::<melee_types::HSD_Joint>(sel),
+        None => core::ptr::null_mut(),
+    };
+    let v = melee_modes::tu::slippi_chat::SlpCss { chat_window: window, chat_message: d.ptr::<melee_types::DynamicModelDesc>(off + 4) };
+    let buf = native_buf(core::mem::size_of::<melee_modes::tu::slippi_chat::SlpCss>()) as *mut melee_modes::tu::slippi_chat::SlpCss;
     unsafe { buf.write(v) };
     buf as *mut c_void
 }

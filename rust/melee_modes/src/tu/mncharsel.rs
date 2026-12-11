@@ -5576,6 +5576,10 @@ pub unsafe extern "C" fn mnCharSel_Scene_OnEnter(arg0: *mut c_void) {
     }
     mnCharSel_804D6CF4 = 0;
     mnCharSel_802640A0();
+    // the Slippi online select's quick chat (Hero: mu_slippi_chat_enter at the end of the scene's enter)
+    if super::slippi_css::active() {
+        super::slippi_chat::enter();
+    }
 }
 
 /// Scene frame: keeps the preload cache current, handles leaving the scene (back / start / name
@@ -5641,6 +5645,11 @@ pub unsafe extern "C" fn mnCharSel_Scene_OnFrame() {
     }
     if mnCharSel_804D6CF2 != 0 {
         mnCharSel_804D6CF2 -= 1;
+    }
+    // the Slippi online select's quick chat (Hero: mu_slippi_chat_frame after the scene's frame), here before the
+    // request byte is acted on, so it reads the same request the hand-over below does
+    if super::slippi_css::active() {
+        super::slippi_chat::frame(mnCharSel_804D6CF0 as u8 as usize, mnCharSel_804D6CF6);
     }
     match mnCharSel_804D6CF6 {
         1 => {

@@ -231,6 +231,16 @@ static VIEWER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::ne
 /// The player's mode, mirrored for [`offered`] (asked from inside the service: no lock).
 static MODE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(MODE_EVERYONE);
 
+/// The online select's quick chat may send and show messages (Hero's `chat_enabled`, which reads this same switch):
+/// everyone, or friends on a Direct link; never when off.
+pub fn quick_chat_allowed(direct: bool) -> bool {
+    match MODE.load(std::sync::atomic::Ordering::Relaxed) {
+        MODE_EVERYONE => true,
+        MODE_FRIENDS => direct,
+        _ => false,
+    }
+}
+
 /// `melee_net::slippi::CHAT_HOOK`: chat is drawn and not switched off.
 fn offered() -> bool {
     VIEWER.load(std::sync::atomic::Ordering::Relaxed) && MODE.load(std::sync::atomic::Ordering::Relaxed) != MODE_OFF

@@ -2,7 +2,13 @@
 //!
 //! Credit: the design follows the early-input approach of melee-unlocked, by Hero, which in turn builds on Arte's
 //! subframe rollback (JulienBernard3383279). This file is a clean-room rewrite written from our own tests and notes
-//! (docs/rust-port/notes/net.md, "Early inputs"); no code or text was taken from melee-unlocked.
+//! (docs/rust-port/notes/net.md, "Early inputs"). Since 2026-12-09 the Slippi transport (0xE0 capability bit 0, the
+//! 0xE1 early pad, slippi.rs) and the trust numbers ([`Trust`]) are ported from Melee Unlocked 1.0.64 (Hero,
+//! GPL-2.0-or-later, used under this crate's GPL-3.0+), so early pads work between our build and his.
+//!
+//! Arte's credit, as Melee Unlocked gives it: early inputs are based on Arte's subframe rollback (JulienBernard3383279,
+//! the Kristal build and the "Subframe rollback" draft for Slippi's Dolphin), which first showed that sending
+//! meaningful controller changes between frames lets the other side predict from them. Thanks, Arte.
 //!
 //! Timeline of one local pad:
 //! - tick N schedules the pad for frame F; it goes out in the normal input packets;
@@ -183,7 +189,9 @@ impl Buffer {
 }
 
 /// Cut-off for a peer whose hints are unreliable: once at least [`TRUST_MIN_GUESSES`] hinted predictions have been
-/// checked and more than [`TRUST_MAX_WRONG_PCT`] % were wrong, its hints are ignored until the match ends.
+/// checked and more than [`TRUST_MAX_WRONG_PCT`] % were wrong, its hints are ignored until the match ends. The numbers
+/// are Melee Unlocked's (`mu_online_prediction.inc`, Hero: "24 guesses, over half wrong"; honest play measured at most
+/// 3.3 % wrong there, a peer sending made-up pads 100 %).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Trust {
     pub guesses: u32,
@@ -191,8 +199,8 @@ pub struct Trust {
     pub distrusted: bool,
 }
 
-pub const TRUST_MIN_GUESSES: u32 = 64;
-pub const TRUST_MAX_WRONG_PCT: u32 = 60;
+pub const TRUST_MIN_GUESSES: u32 = 24;
+pub const TRUST_MAX_WRONG_PCT: u32 = 50;
 
 impl Trust {
     /// Record whether one hinted prediction turned out right. Returns true exactly once: on the call that trips the
@@ -394,14 +402,21 @@ mod tests {
     #[test]
     fn trust() {
         let mut t = Trust::default();
-        for i in 0..63 {
+        for i in 0..23 {
             assert!(!t.judge(i % 10 == 0));
         }
-        assert!(t.judge(false), "64th guess, >60 % wrong");
+        assert!(t.judge(false), "24th guess, over half wrong");
+        assert!(!t.judge(false), "tripped once only");
+        // exactly half wrong is not over half
+        let mut e = Trust::default();
+        for i in 0..24 {
+            e.judge(i % 2 == 0);
+        }
+        assert!(!e.distrusted);
         assert!(t.distrusted);
         let mut h = Trust::default();
         for i in 0..200 {
-            h.judge(i % 4 != 0); // 25 % wrong
+            h.judge(i % 3 != 0); // 33 % wrong
         }
         assert!(!h.distrusted);
     }

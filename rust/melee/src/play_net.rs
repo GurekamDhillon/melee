@@ -2257,6 +2257,50 @@ impl NetDriver {
             if !matches!(self.phase, NetPhase::InMatch(_)) {
                 sr.link.poll();
                 crate::chat::pump(&mut sr.link);
+                return;
+            }
+            // early inputs over the Slippi wire (Melee Unlocked's 0xE1): with a peer that announced them, the sampler
+            // sends this side's controller changes between polls; its early pads predict (tick_slippi)
+            if !self.early_on || self.end_frame.is_some() || !sr.link.early_both() {
+                return;
+            }
+            let tag = if self.host { "decider" } else { "guest" };
+            self.sess.borrow_mut().hints_on = true;
+            // the send path follows the link the pads use (the decider switches to the one the peer's pads arrive on)
+            let link = sr.link.active_link();
+            if self.early.is_none() || link != sr.early_link {
+                sr.early_link = link;
+                let tx = sr.link.early_tx();
+                if tx.is_none() && !self.early_logged {
+                    self.early_logged = true;
+                    log(&format!("netplay {tag}: early inputs: no thread send path; receiving only"));
+                }
+                *sr.early_tx.lock().unwrap() = tx;
+                if self.early.is_none() {
+                    log(&format!("netplay {tag}: early inputs on with the peer (Slippi wire, 0xE1)"));
+                    self.early = Some(crate::np_early::EarlySender::start_slippi(pads.sampler(), sr.early_tx.clone(), FIRST));
+                } else {
+                    log(&format!("netplay {tag}: early inputs follow the match's link to ENet peer {link:?}"));
+                }
+            }
+            // the test lead (MELEE_TEST_EARLY_LEAD_MS): the Slippi match takes its script by game frame inside this
+            // tick (np_script_in), after this call, so the pad of the NEXT tick's frame is the script's second frame
+            // from here (a copy of the script stepped twice; only with the test switch set)
+            static LEAD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            let next = if *LEAD.get_or_init(|| std::env::var_os("MELEE_TEST_EARLY_LEAD_MS").is_some()) {
+                pads.script.as_ref().map(|sc| {
+                    let mut sc = sc.clone();
+                    let mut st = [PADStatus::zeroed(); melee_platform::pad::PAD_CHANMAX];
+                    sc.apply(&mut st);
+                    st = [PADStatus::zeroed(); melee_platform::pad::PAD_CHANMAX];
+                    sc.apply(&mut st);
+                    st[0]
+                })
+            } else {
+                None
+            };
+            if let Some(e) = self.early.as_mut() {
+                e.note_poll(next);
             }
             return;
         }
@@ -2658,6 +2702,9 @@ pub struct SlippiRun {
     /// the peer is gone (ENet disconnect, a dead link, or silence): Slippi's ODB_IS_DISCONNECTED. The game ends through
     /// FN_END_GAME as a quit-out by this player (StartEngineLoop.asm 258-294) instead of failing the run
     disc: Option<String>,
+    /// early inputs: the sampler's send path, and the link it was made for
+    early_tx: std::sync::Arc<std::sync::Mutex<Option<melee_net::slippi::EarlyTx>>>,
+    early_link: Option<usize>,
     /// the newest non-zero ENet round trip (us): the link's own figure resets with the peer entry when the link closes,
     /// which is before the end-of-match summary is written (the host, closing first, read 0 ms)
     ping_seen_us: i64,
@@ -2769,6 +2816,8 @@ impl NetDriver {
         let scene = parse_scene(&room_scene).ok_or("slippi: the match scene does not parse")?;
         log(&format!("netplay {tag}: Slippi wire match: rng_offset {:#06x}, delay {delay}, scene {}", l.rng_offset, l.scene));
         let local_port = l.local_port as usize;
+        let early_on = l.cl.early_local;
+        log(&format!("netplay {tag}: early inputs {} here; the peer {}", if early_on { "on" } else { "off" }, if l.cl.peer_takes_early() { "takes them" } else { "does not announce them" }));
         let rcfg = RbConfig { net: true, local_port, delay, src: InputSource::Live, remote_sends_delay_frames: true, ..RbConfig::default() };
         let sess: Rc<RefCell<Sess>> = Rc::new(RefCell::new(Sess::new(rcfg)));
         melee_data::netid::freeze();
@@ -2797,6 +2846,8 @@ impl NetDriver {
             lras_at: std::env::var("MELEE_NP_LRAS_AT").ok().and_then(|v| v.parse().ok()),
             done_at: None,
             disc: None,
+            early_tx: Default::default(),
+            early_link: None,
             ping_seen_us: 0,
             work_max_us: 0,
             work_slow: 0,
@@ -2832,7 +2883,7 @@ impl NetDriver {
             lat: crate::inputlat::LatProbe::from_env(),
             match_no: 0,
             all_finals: Vec::new(),
-            early_on: false,
+            early_on,
             early: None,
             early_logged: false,
             late_send: false,
@@ -2905,6 +2956,14 @@ impl NetDriver {
                     }
                 }
                 _ => {}
+            }
+        }
+        // the peer's early pads (0xE1): predictions for its frames not confirmed yet; the confirmed pad always decides
+        if s.hints_on {
+            for (_, target, pad) in sr.link.take_early_pads().collect::<Vec<_>>() {
+                let mut h = [0u8; melee_net::NP_PAYLOAD];
+                h[..8].copy_from_slice(&pad);
+                s.submit_hint(rp * 2, sess(target), &h);
             }
         }
         if lost.is_none() && sr.disc.is_none() && sr.done_at.is_none() && !over && matches!(sr.link.status, Status::Failed | Status::Disconnected) {
@@ -3010,6 +3069,17 @@ impl NetDriver {
             sr.link.send_pad(online(ff), p, ckf, ck);
             sr.last_sent = ff;
         }
+        // early inputs: the local frames this tick scheduled (or a skip), the sampler's baseline
+        if let Some(e) = self.early.as_mut() {
+            let ss = &*s;
+            e.after_tick(sr.last_sent, &|f| {
+                ss.local_input_for_send(lp * 2, f).map(|i| {
+                    let mut b = [0u8; melee_net::NP_PAYLOAD];
+                    b[..8].copy_from_slice(&pad_bytes(&i));
+                    b
+                })
+            });
+        }
         // a stalled tick (no new local pad) sends the unacked pads again, as Slippi Dolphin's skipped frame does
         // (`SendSlippiPad(nullptr)`): a lost newest packet is repaired by nothing else
         if sr.last_sent == sent_before {
@@ -3033,6 +3103,9 @@ impl NetDriver {
             // behind the peer: one extra frame this tick (only when this tick ran its new frame)
             if extra > 0 && s.current_frame() > f {
                 run_tick(&mut s, &mut **g, None);
+            }
+            if let Some((slot, wrong, guesses)) = s.hint_distrusted_note.take() {
+                log(&format!("netplay {tag}: the peer's early pads are IGNORED for this match (slot {slot}: {wrong} of {guesses} early guesses wrong)"));
             }
             if !s.game_over && over {
                 s.game_over = true;
@@ -3125,6 +3198,14 @@ impl NetDriver {
                     "netplay {tag}: Slippi: {} frames with non-zero seed bits ({} read the peer's pad byte, {} the peer's own rolls)",
                     sl.seed_count, sl.seed_peer_byte, sl.seed_peer_roll
                 ));
+            }
+            if self.sess.borrow().hints_on || self.early_on {
+                let es = self.early_summary(&self.sess.borrow());
+                let sr = self.slippi.as_ref().unwrap();
+                log(&format!("netplay {tag}: Slippi{es}; early pad messages received {}, dropped {}", sr.link.early_received, sr.link.early_dropped));
+            }
+            if let Some(e) = self.early.as_mut() {
+                e.stop();
             }
             let sr = self.slippi.as_mut().unwrap();
             sr.write_out();

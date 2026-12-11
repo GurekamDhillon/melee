@@ -150,7 +150,10 @@ pub struct Peer {
     window: u32,
     channels: Vec<Channel>,
     peer_reliable_seq: u16,
-    out_unseq_group: u16,
+    /// The outgoing unsequenced group, shared with any [`UnseqSender`] of this link (early inputs send unsequenced
+    /// packets from their sampler thread): one counter, so the two never use the same group and the receiver's
+    /// duplicate window never drops one of them.
+    out_unseq_group: std::sync::Arc<std::sync::atomic::AtomicU16>,
     in_unseq_group: u16,
     unseq_window: [u32; (UNSEQ_WINDOW_SIZE / 32) as usize],
     sent: Vec<SentReliable>,
@@ -190,7 +193,7 @@ impl Peer {
             window: MAX_WINDOW,
             channels: Vec::new(),
             peer_reliable_seq: 0,
-            out_unseq_group: 0,
+            out_unseq_group: Default::default(),
             in_unseq_group: 0,
             unseq_window: [0; (UNSEQ_WINDOW_SIZE / 32) as usize],
             sent: Vec::new(),
@@ -230,6 +233,41 @@ fn be16(b: &[u8], o: usize) -> u16 {
 }
 fn be32(b: &[u8], o: usize) -> u32 {
     u32::from_be_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
+}
+
+/// An off-thread send path for one link's unsequenced packets ([`Host::unseq_sender`]): each `send` is one datagram,
+/// a protocol header without a sent time (none is needed: nothing in it asks for an ack) and one SEND_UNSEQUENCED
+/// command, as `enet_peer_send` with ENET_PACKET_FLAG_UNSEQUENCED and an immediate flush would put on the wire.
+pub struct UnseqSender {
+    tx: crate::transport::ThreadSender,
+    to: Addr,
+    header: u16,
+    channel: u8,
+    group: std::sync::Arc<std::sync::atomic::AtomicU16>,
+    mtu: usize,
+}
+
+impl UnseqSender {
+    /// The datagram for `data` with the next unsequenced group (built separately for the tests).
+    pub fn datagram(&self, data: &[u8]) -> Option<Vec<u8>> {
+        if data.len() + 2 + 8 > self.mtu {
+            return None;
+        }
+        let group = self.group.fetch_add(1, std::sync::atomic::Ordering::Relaxed).wrapping_add(1);
+        let mut d = Vec::with_capacity(10 + data.len());
+        d.extend_from_slice(&self.header.to_be_bytes());
+        d.extend_from_slice(&[CMD_SEND_UNSEQUENCED | FLAG_UNSEQUENCED, self.channel, 0, 0]);
+        d.extend_from_slice(&group.to_be_bytes());
+        d.extend_from_slice(&(data.len() as u16).to_be_bytes());
+        d.extend_from_slice(data);
+        Some(d)
+    }
+    pub fn send(&self, data: &[u8]) -> bool {
+        match self.datagram(data) {
+            Some(d) => self.tx.send(&self.to, &d),
+            None => false,
+        }
+    }
 }
 
 /// One ENet host (`ENetHost`): a socket, a fixed table of peer slots, and the queued events.
@@ -285,6 +323,23 @@ impl Host {
     /// datagram is below any ENet header, so a receiving host drops it).
     pub fn send_raw(&mut self, to: Addr, data: &[u8]) {
         self.tp.send(&to, data);
+    }
+
+    /// A way to send unsequenced packets to connected `peer` on `channel` from another thread (early inputs' sampler),
+    /// without this host: None when the peer is not connected, the channel does not exist, or the transport has no
+    /// thread send path. It shares the link's unsequenced group counter, so its packets and the host's own never
+    /// collide in the peer's duplicate window. A link that goes down or is reset leaves it sending datagrams the peer
+    /// drops (stale session / peer id), never anything another link reads.
+    pub fn unseq_sender(&self, peer: usize, channel: u8) -> Option<UnseqSender> {
+        let p = self.peers.get(peer)?;
+        if p.state != PeerState::Connected || channel as usize >= p.channels.len() {
+            return None;
+        }
+        let mut id = p.outgoing_peer_id;
+        if p.outgoing_peer_id < MAX_PEER_ID {
+            id |= ((p.out_session as u16) << HDR_SESSION_SHIFT) & HDR_SESSION_MASK;
+        }
+        Some(UnseqSender { tx: self.tp.thread_sender()?, to: p.addr, header: id, channel, group: p.out_unseq_group.clone(), mtu: p.mtu as usize })
     }
     pub fn set_seed(&mut self, seed: u64) {
         self.rng = seed | 1;
@@ -382,9 +437,9 @@ impl Host {
             c.extend_from_slice(data);
             Self::queue_reliable(p, channel, c);
         } else {
-            p.out_unseq_group = p.out_unseq_group.wrapping_add(1);
+            let group = p.out_unseq_group.fetch_add(1, std::sync::atomic::Ordering::Relaxed).wrapping_add(1);
             let mut c = vec![CMD_SEND_UNSEQUENCED | FLAG_UNSEQUENCED, channel, 0, 0];
-            c.extend_from_slice(&p.out_unseq_group.to_be_bytes());
+            c.extend_from_slice(&group.to_be_bytes());
             c.extend_from_slice(&(data.len() as u16).to_be_bytes());
             c.extend_from_slice(data);
             p.out_once.push(c);
@@ -1083,7 +1138,7 @@ impl Host {
                 }
             }
             w.u16(p.peer_reliable_seq);
-            w.u16(p.out_unseq_group);
+            w.u16(p.out_unseq_group.load(std::sync::atomic::Ordering::Relaxed));
             w.u16(p.in_unseq_group);
             for v in p.unseq_window {
                 w.u32(v);
@@ -1178,7 +1233,7 @@ impl Host {
                 p.channels.push(c);
             }
             p.peer_reliable_seq = r.u16()?;
-            p.out_unseq_group = r.u16()?;
+            p.out_unseq_group = std::sync::Arc::new(std::sync::atomic::AtomicU16::new(r.u16()?));
             p.in_unseq_group = r.u16()?;
             for v in p.unseq_window.iter_mut() {
                 *v = r.u32()?;

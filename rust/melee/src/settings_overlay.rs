@@ -399,6 +399,8 @@ impl Overlay {
         let game = vec![
             toggle("skip_intro", "Skip intro movie", false, false, "Boot straight to the title."),
             choice("input_delay", "Offline input delay", &[("0", "0"), ("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5"), ("6", "6"), ("7", "7"), ("8", "8")], "0", false, "Frames, offline matches only: practise netplay's delay."),
+            // read as each Slippi-wire match connects (np_hud::online_delay_setting): live from the next match
+            choice("online_delay", "Online input delay", &[("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5"), ("6", "6"), ("7", "7"), ("8", "8")], "2", true, "Frames, Slippi online: more means fewer rollbacks. Next match."),
             // the label is Melee Unlocked's (owner approval pending, 12-09)
             toggle("early_inputs", "Early inputs", true, false, "Send stick and button changes before the frame they are for."),
             link_handler_row(),

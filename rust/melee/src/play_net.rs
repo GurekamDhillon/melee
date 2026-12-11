@@ -2783,7 +2783,8 @@ impl NetDriver {
         }
         let num = |k: &str, d: i64| arg(&sub, k).and_then(|s| s.parse::<i64>().ok()).unwrap_or(d);
         let max_s = num("--max-seconds", 600) as u64;
-        let delay = num("--delay", 2) as i32;
+        // no --slippi-delay: the settings overlay's online delay (np_hud::online_delay_setting, default 2)
+        let delay = num("--delay", crate::np_hud::online_delay_setting() as i64) as i32;
         let l = crate::slippi_np::establish(&sub, Instant::now(), max_s).map_err(|(_, m)| m)?;
         let tag = if l.decider { "decider" } else { "guest" };
         melee_core::slippi_online::enable(l.rng_offset);

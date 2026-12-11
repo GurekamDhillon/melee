@@ -30,6 +30,21 @@ pub fn parse_delay(v: Option<&str>) -> (i32, bool) {
     }
 }
 
+/// The settings overlay's "Online input delay" (`online_delay` in settings.cfg, `MELEE_ONLINE_DELAY` wins): the delay a
+/// Slippi-wire match starts with when its command line names none (`--slippi-delay`). Slippi's choice, 1..=8 frames,
+/// default 2. This side's own delay only: the peer's comes with its inputs (`remote_sends_delay_frames`), as between
+/// two Slippi Dolphins with different delay settings.
+pub fn online_delay_setting() -> i32 {
+    online_delay_of(crate::cfg::open().get_int("online_delay", ONLINE_DELAY_DEFAULT))
+}
+
+pub const ONLINE_DELAY_DEFAULT: i32 = 2;
+
+/// A stored online delay kept in Slippi's 1..=8.
+pub fn online_delay_of(v: i32) -> i32 {
+    v.clamp(1, 8)
+}
+
 /// One read of the netplay state.
 #[derive(Clone, Debug, Default)]
 pub struct NetHud {
@@ -139,6 +154,14 @@ mod tests {
         assert_eq!(parse_delay(Some("4")), (4, false));
         assert_eq!(parse_delay(Some("99")), (8, false));
         assert_eq!(parse_delay(None), (2, false));
+    }
+
+    #[test]
+    fn online_delay_range() {
+        assert_eq!(online_delay_of(ONLINE_DELAY_DEFAULT), 2);
+        assert_eq!(online_delay_of(0), 1);
+        assert_eq!(online_delay_of(5), 5);
+        assert_eq!(online_delay_of(99), 8);
     }
 
     #[test]

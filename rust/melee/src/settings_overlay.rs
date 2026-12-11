@@ -216,7 +216,7 @@ impl Overlay {
             let label = format!("Mute P{}{}", p + 1, if melee_voice::talking(p) { "  talking" } else { "" });
             match rows.iter_mut().find(|r| r.key == key) {
                 Some(r) => r.label = label,
-                None => rows.push(Row { key, label, kind: Kind::Toggle, value: melee_voice::player_muted(p) as i32, live: true, help: "Players in this match: nobody hears a muted player's voice but them.".into(), note: String::new() }),
+                None => rows.push(Row { key, label, kind: Kind::Toggle, value: melee_voice::player_muted(p) as i32, live: true, help: "Players in this match: stop hearing this one.".into(), note: String::new() }),
             }
         }
         if self.page == pi && self.row >= rows.len() {
@@ -262,6 +262,7 @@ const PERCENT_ROWS: &[&str] = &["volume", "music", "sfx", "voice_gain", "voice_v
 /// Voice chat's rows (Hero's Settings, Audio, Voice chat; his words). All live: voice_host.rs applies them, and who
 /// may talk changes from the next match (the link announces it).
 fn voice_rows() -> Vec<Row> {
+    crate::voice_host::init();
     let sl = |key: &str, label: &str, lo: i32, hi: i32, step: i32, dflt: i32, help: &str| {
         let value = cfg_val(key).and_then(|v| v.trim().parse::<i32>().ok()).unwrap_or(dflt).clamp(lo, hi);
         Row { key: key.into(), label: label.into(), kind: Kind::Slider { lo, hi, step }, value, live: true, help: help.into(), note: String::new() }
@@ -281,19 +282,19 @@ fn voice_rows() -> Vec<Row> {
     }
     let mic_value = mic.iter().position(|o| o.1 == cur).unwrap_or(0) as i32;
     vec![
-        toggle("voice_enabled", "Voice chat", false, true, "Talk with the other players in YouGame matches. Never in Slippi matches. Off by default; applies from your next match."),
-        toggle("voice_muted", "Mute voice chat", false, true, "Nobody is heard and your microphone is not sent. The mute key does the same in game."),
-        keys("voice_mute_key", "Mute key", &["None", "F2", "F3", "F4", "F5", "KeyM"], "F5", "Flips the mute in game, while the game has focus."),
+        toggle("voice_enabled", "Voice chat", false, true, "YouGame matches only, never Slippi. Next match."),
+        toggle("voice_muted", "Mute voice chat", false, true, "Nobody is heard; your microphone is not sent."),
+        keys("voice_mute_key", "Mute key", &["None", "F2", "F3", "F4", "F5", "KeyM"], "F5", "Flips the mute in game."),
         Row { key: "voice_device".into(), label: "Microphone".into(), kind: Kind::Choice(mic), value: mic_value, live: true, help: "The capture device.".into(), note: String::new() },
-        choice("voice_mode", "Mode", &[("Push to talk", "0"), ("Open mic", "1")], "0", true, "Push to talk: heard only while you hold the button. Open mic: heard while over the threshold."),
-        toggle("voice_dpad_down", "D-pad Down is push to talk", true, true, "Hold D-pad Down on your controller to talk, in menus and in matches."),
-        keys("voice_key", "Push to talk key", &["None", "KeyV", "KeyB", "KeyT", "KeyG", "CapsLock", "AltLeft"], "None", "A keyboard key that works as push to talk too, while the game has focus."),
-        Row { key: VOICE_METER.into(), label: "Signal".into(), kind: Kind::Meter, value: 0, live: true, help: "Your microphone after gain. In Open mic the yellow line is the threshold.".into(), note: String::new() },
-        sl("voice_gain", "Microphone gain", 0, 400, 10, 100, "How loud your microphone is before anything else. Speak normally: the meter should reach the middle."),
-        sl("voice_threshold", "Open mic threshold", 0, 100, 1, 35, "Your voice goes out while the signal is over it, and a quarter second after, so word ends are not cut."),
-        Row { key: VOICE_TEST.into(), label: "Test microphone (hear yourself)".into(), kind: Kind::Toggle, value: melee_voice::monitor() as i32, live: true, help: "Plays your microphone back through the same codec the others hear. Use headphones.".into(), note: String::new() },
-        sl("voice_volume", "Voices volume", 0, 200, 10, 100, "The other players. Muting the game mutes voices too."),
-        sl("voice_range", "Hearing range", 60, 1000, 20, 260, "Full volume up close, silent at this distance (stage units). Menus are always full volume."),
+        choice("voice_mode", "Mode", &[("Push to talk", "0"), ("Open mic", "1")], "0", true, "Push to talk, or Open mic over the threshold."),
+        toggle("voice_dpad_down", "D-pad Down is push to talk", true, true, "Hold D-pad Down to talk, in menus and matches."),
+        keys("voice_key", "Push to talk key", &["None", "KeyV", "KeyB", "KeyT", "KeyG", "CapsLock", "AltLeft"], "None", "A key that talks too, while the game has focus."),
+        Row { key: VOICE_METER.into(), label: "Signal".into(), kind: Kind::Meter, value: 0, live: true, help: "After gain. Open mic: the yellow line is the threshold.".into(), note: String::new() },
+        sl("voice_gain", "Microphone gain", 0, 400, 10, 100, "Speak normally: the meter should reach the middle."),
+        sl("voice_threshold", "Open mic threshold", 0, 100, 1, 35, "Sent while over it, and a quarter second after."),
+        Row { key: VOICE_TEST.into(), label: "Test microphone (hear yourself)".into(), kind: Kind::Toggle, value: melee_voice::monitor() as i32, live: true, help: "Hear yourself as the others do. Use headphones.".into(), note: String::new() },
+        sl("voice_volume", "Voices volume", 0, 200, 10, 100, "The other players. Muting the game mutes them too."),
+        sl("voice_range", "Hearing range", 60, 1000, 20, 260, "Silent at this distance (stage units). Menus: full."),
     ]
 }
 
@@ -846,11 +847,11 @@ impl Overlay {
         // a page longer than the panel scrolls: the selected row stays in view (AUDIO with voice chat's rows)
         let fit = ((avail / pitch).floor() as usize).max(1);
         let first = if rows.len() > fit { self.row.saturating_sub(fit / 2).min(rows.len() - fit) } else { 0 };
-        if first > 0 {
-            b.text(&p, a, x + w - 16.0, y + 64.0, cmd::ROLE_LABEL, muted, cmd::ALIGN_RIGHT, 0.0, "▲");
-        }
-        if first + fit < rows.len() {
-            b.text(&p, a, x + w - 16.0, y + h - 60.0, cmd::ROLE_LABEL, muted, cmd::ALIGN_RIGHT, 0.0, "▼");
+        if rows.len() > fit {
+            // a scroll bar at the panel's right edge: where the shown rows sit in the page
+            let (sy, sh) = (y + 68.0, avail - 4.0);
+            b.rect(&p, a, x + w - 6.0, sy, 2.0, sh, div, 0.0);
+            b.rect(&p, a, x + w - 6.0, sy + sh * first as f32 / rows.len() as f32, 2.0, sh * fit as f32 / rows.len() as f32, muted, 0.0);
         }
         for (i, r) in rows.iter().enumerate().skip(first).take(fit) {
             let sel = i == self.row;

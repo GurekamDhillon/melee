@@ -402,6 +402,7 @@ impl Overlay {
             // the label is Melee Unlocked's (owner approval pending, 12-09)
             toggle("early_inputs", "Early inputs", true, false, "Send stick and button changes before the frame they are for."),
             link_handler_row(),
+            toggle("check_updates", "Check for updates", true, false, "Asks melee.rs for a newer version at start; nothing about you is sent."),
         ];
         // CHAT (chat.rs): Melee Unlocked's chat settings, live
         let chat = vec![

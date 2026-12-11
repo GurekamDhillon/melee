@@ -99,3 +99,4 @@ prefix	gmKumiteSystemTable	custom:kumitetable	gm/gm_181A.c:459 RegClearSpawnEntr
 sym	Stc_icns	custom:stcicns	gm/gm_1601.c:4191 MexStcIcns* (m-ex IfAll stock-icon atlas: u16 reserved, u16 stride, HSD_MatAnimJoint*)
 sym	mexSelectChr	MexSelectChr	mn/mncharsel.c mnCharSel_MexSetup / mnCharSel_PcArtOpen: MexSelectChr* (m-ex CSS: icon model, icon anims, CSP material animation, CSP stride)
 sym	mexMapData	raw	mn/mnstagesel.c mnStageSel_MexSetup: MexMapData* (m-ex SSS; the m-ex stage tables are not ported: Mex_SssIconCount is 0, so the block is never followed and the retail select runs)
+sym	slpCSS	custom:slpcss	Hero mu_slippi_css.c SceneLoadCSS / mu_slippi_chat.c SlpCssChat* (SlippiCSS_gui.dat or slpCSS.dat: the online select's chat window joint and message joint set)

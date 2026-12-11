@@ -430,9 +430,13 @@ impl PeerBuild {
 /// Whether this process says it takes chat (caps4 [`CAPS4_CHAT`] in [`mu_build_reply`], [`FEAT_CHAT`] in our hello).
 /// Always, bar the test switch `MELEE_TEST_CHAT_OFF=1` (builds without real-net only), which plays a build without
 /// chat: no bit, so a peer sends it nothing and this side sends that peer nothing either way.
+/// The game's word on chat ([`chat_offered`]): something draws it and the player's setting is not Off. Installed once
+/// from the bin (melee/src/chat.rs); unset (library tests): on. Lock-free: it may be asked from inside the chat service.
+pub static CHAT_HOOK: std::sync::OnceLock<fn() -> bool> = std::sync::OnceLock::new();
+
 pub fn chat_offered() -> bool {
     static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *V.get_or_init(|| {
+    let test_on = *V.get_or_init(|| {
         #[cfg(feature = "real-net")]
         let off = false;
         #[cfg(not(feature = "real-net"))]
@@ -441,7 +445,8 @@ pub fn chat_offered() -> bool {
             eprintln!("slippi: TEST: chat not offered (MELEE_TEST_CHAT_OFF)");
         }
         !off
-    })
+    });
+    test_on && CHAT_HOOK.get().is_none_or(|f| f())
 }
 
 /// The [`OurHello`] tag after the id byte ("GD Melee Hello").

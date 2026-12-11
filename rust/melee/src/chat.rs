@@ -101,7 +101,10 @@ pub fn setting_changed(key: &str, value: &str) -> bool {
     S.with(|c| {
         let s = &mut c.settings;
         match key {
-            "chat_mode" => s.mode = n.clamp(0, 2),
+            "chat_mode" => {
+                s.mode = n.clamp(0, 2);
+                MODE.store(s.mode, std::sync::atomic::Ordering::Relaxed);
+            }
             "chat_time" => s.timestamps = n.clamp(0, 2),
             "chat_hide_words" => s.hide_words = n != 0,
             "chat_feed_size" => s.feed_size = n.clamp(0, 2),
@@ -222,8 +225,20 @@ fn log(s: &str) {
 }
 
 /// Touch the state once at start (its block is made before any snapshot, so a rollback load never drops it).
+/// The chat mod has asked for the view (`gd_ui_chat_view`): something draws chat. Without it (no chat mod loaded)
+/// nothing is announced to a peer and no keyboard opens, so no key or pad is ever taken for a line nobody sees.
+static VIEWER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The player's mode, mirrored for [`offered`] (asked from inside the service: no lock).
+static MODE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(MODE_EVERYONE);
+
+/// `melee_net::slippi::CHAT_HOOK`: chat is drawn and not switched off.
+fn offered() -> bool {
+    VIEWER.load(std::sync::atomic::Ordering::Relaxed) && MODE.load(std::sync::atomic::Ordering::Relaxed) != MODE_OFF
+}
+
 pub fn init() {
-    S.with(|_| ());
+    S.with(|c| MODE.store(c.settings.mode, std::sync::atomic::Ordering::Relaxed));
+    let _ = melee_net::slippi::CHAT_HOOK.set(offered);
     let _ = melee_platform::main_loop::CHAT_KEY.set(key);
     let _ = melee_modhost::ui::CHAT_VIEW.set(encode_view);
 }
@@ -883,6 +898,9 @@ pub fn encode_view(out: &mut Vec<u8>) {
         let b = &s.as_bytes()[..s.len().min(1000)];
         out.extend_from_slice(&(b.len() as u16).to_le_bytes());
         out.extend_from_slice(b);
+    }
+    if !VIEWER.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        log("chat: the chat mod draws chat");
     }
     let v = view();
     let st = v.settings.clone().unwrap_or_default();

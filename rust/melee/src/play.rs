@@ -1815,6 +1815,18 @@ pub fn play(args: &[String]) -> ExitCode {
         }
         // lab matches are untimed (lab-ui-spec.md 5.2) where the Lab runs them: offline or --np-lab, unless --time-secs asks
         melee_core::codes::set_lab_untimed(lab_mod && (net.is_none() || has("--np-lab")) && sync_k.is_none() && feed.is_none() && get("--time-secs").is_none());
+        // the settings overlay's code rows (skip results, frozen stages, wobbling, ledge grab limit): offline runs only, set
+        // before the boot and constant for the run, never over --codes / MELEE_CODES. A netplay run (the handshake digest
+        // holds the codes word) or a replay / spectate feed (its own codes) gets none; an online match from the menus sets
+        // the online codeset and puts these back after (slippi_link::save_offline_codes / restore_offline_codes)
+        if !melee_core::codes::configured() && net.is_none() && feed.is_none() && sync_k.is_none() {
+            let f = |k: &str| crate::cfg::flag(k, false);
+            let w = melee_core::codes::settings_word(f("skip_results"), &crate::cfg::text("frozen_stages").unwrap_or_default(), f("no_wobble"), f("ledge_grab_limit"));
+            if w != 0 {
+                melee_core::codes::enable(w);
+                log(&format!("settings: gameplay codes {}", melee_core::codes::describe(w, melee_core::codes::lgl_limit())));
+            }
+        }
         // a core v1.1 host that keeps savestates (corev1.rs): a plain match, snapshotted like a synctest's
         // MELEE_PLAY_HOSTED=1: the same session in our own build (its tests)
         let hosted = (crate::retail_flow::HOSTED_STATES.load(std::sync::atomic::Ordering::Relaxed) || std::env::var("MELEE_PLAY_HOSTED").is_ok_and(|v| v == "1")) && net.is_none() && sync_k.is_none() && feed.is_none() && !lab_mod;

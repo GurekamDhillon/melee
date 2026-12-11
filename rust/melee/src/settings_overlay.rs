@@ -15,7 +15,8 @@
 //! path into the game is the input boundary: while open it zeroes the owning port's pad (as an exclusive gd-ui
 //! capture does), before the recorder and the rollback submit, so a replay or a netplay peer sees exactly what this
 //! side played. It never masks a replay feed. None of its settings reach the simulation (cosmetics.rs's rule for
-//! skins).
+//! skins), but the GAME page's offline rules (the code rows, Tournament mode, Unlock everything): `play` reads them at
+//! launch, for an offline run only, and they hold for the whole run; netplay and replays never see them.
 //!
 //! Reference (behaviour only, reimplemented): Hero's melee-unlocked PC settings overlay (`pc_settings.cpp`: F1 /
 //! Start + D-pad Down, category pages, restart notices).
@@ -401,6 +402,11 @@ impl Overlay {
             choice("input_delay", "Offline input delay", &[("0", "0"), ("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5"), ("6", "6"), ("7", "7"), ("8", "8")], "0", false, "Frames, offline matches only: practise netplay's delay."),
             // the label is Melee Unlocked's (owner approval pending, 12-09)
             toggle("early_inputs", "Early inputs", true, false, "Send stick and button changes before the frame they are for."),
+            // Slippi's optional codes (melee_core::codes), offline only (play.rs: never netplay or a replay)
+            toggle("skip_results", "Skip results screen", false, false, "Offline VS: back to character select after each match."),
+            choice("frozen_stages", "Frozen stages", &[("Off", "off"), ("Stadium", "stadium"), ("All", "all")], "off", false, "Offline: Stadium never transforms; All also stills Yoshi's, Dream Land, FD."),
+            toggle("no_wobble", "Disable wobbling", false, false, "Offline: a 4th Ice Climbers hit on a grabbed fighter breaks the grab."),
+            toggle("ledge_grab_limit", "Ledge grab limit", false, false, "Offline time-outs: more than 45 ledge grabs loses."),
             link_handler_row(),
         ];
         // CHAT (chat.rs): Melee Unlocked's chat settings, live

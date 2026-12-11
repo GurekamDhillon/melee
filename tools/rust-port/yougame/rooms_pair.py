@@ -108,6 +108,10 @@ def main():
             if a.dead_direct:
                 e.update(MELEE_YOUGAME_TEST_DEAD_DIRECT="1")
             e.update(YOUGAME_STDIO="1", YOUGAME_DATA=str(data), MELEE_YOUGAME_NO_WATCHDOG="1")
+            if a.staging:
+                # the game's staging opt-in (rooms-staging.yougame.co only); no Slippi pool, so no mock URL
+                e.pop("MELEE_SLIPPI_MM_URL", None)
+                e.update(MELEE_YOUGAME_STAGING="1")
             if not a.staging:
                 e.update(MELEE_YOUGAME_TEST_SLIPPI_LOGIN="1")
         p = subprocess.Popen([a.exe, "play", "--skip-intro", "--max-frames", "3000", "--slippi-menus", "on"],

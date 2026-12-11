@@ -599,7 +599,9 @@ impl RetailPlay {
         // (MELEE_SLIPPI_MM_URL; loopback only) as Slippi's pool: an agent run may then take the YouGame route too, whose
         // rooms URL must also be loopback (yougame_search::target).
         let test_login = env("MELEE_YOUGAME_TEST_SLIPPI_LOGIN").is_some_and(|v| v == "1") && env("MELEE_SLIPPI_MM_URL").is_some();
-        let yg_route = if melee_platform::yougame::active() && (!agent || test_login) {
+        // MELEE_YOUGAME_STAGING=1: an agent run on YouGame's staging queue (no Slippi pool; rooms-staging only)
+        let staging = crate::yougame_search::staging_optin() && env("MELEE_SLIPPI_MM_URL").is_none();
+        let yg_route = if melee_platform::yougame::active() && (!agent || test_login || staging) {
             use melee_platform::yougame_mm as ym;
             let route = ym::matchmaking_route(mode, true, test_login, false, false, true);
             if route == ym::Route::Locked || (route == ym::Route::Slippi && !test_login) {

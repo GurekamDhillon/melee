@@ -583,7 +583,7 @@ pub unsafe fn enter() {
     });
     // Slippi 3.7.0 names the file SlippiCSS_gui.dat, the older layer slpCSS.dat; symbol slpCSS in both (Hero's
     // SceneLoadCSS). Without either the select runs without chat.
-    let file = [c"SlippiCSS_gui.dat", c"slpCSS.dat"].into_iter().find(|f| super::gmmain::ext::DVDConvertPathToEntrynum(f.to_str().unwrap_or("")) >= 0);
+    let file = [c"SlippiCSS_gui.dat", c"slpCSS.dat"].into_iter().find(|f| melee_runtime::tu::lbfile::ext::DVDConvertPathToEntrynum(f.as_ptr()) >= 0);
     let Some(file) = file else {
         eprintln!("online css: chat: no SlippiCSS_gui.dat or slpCSS.dat, no chat");
         return;

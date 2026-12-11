@@ -26,6 +26,17 @@ pub const MSG_PLAYER_DROP: u8 = 0x88;
 /// Hero's Melee Unlocked build announcement (`NP_MSG_MU_BUILD`). Receive only here: we never send it (bar the test
 /// hook), and never answer the pre-match ping a peer that announces capability bit 1 expects.
 pub const MSG_MU_BUILD: u8 = 0xE0;
+/// Hero's Melee Unlocked early pad (`NP_MSG_MU_EARLY_PAD`): 'M' 'U' 'E', version 1, the sender's player port, the
+/// target pad frame (i32, big-endian, Slippi's online frame numbers), the eight pad bytes. Unsequenced on channel 1.
+/// Sent only to a peer whose build message (0xE0) set capability bit 0 ([`MU_CAP_EARLY_INPUTS`]) or whose
+/// [`OurHello`] set [`FEAT_EARLY_INPUTS`]; a stock Slippi Dolphin peer never gets one. Wire form and gating as in
+/// Melee Unlocked 1.0.64 (`port/runtime/hle/slippi_net.cpp`, Hero, GPL-2.0-or-later, used here under GPL-3.0+),
+/// itself based on Arte's subframe rollback (see `early.rs`).
+pub const MSG_MU_EARLY_PAD: u8 = 0xE1;
+/// Capability bit 0 of the build message's first capability byte: the sender takes early pads (0xE1).
+pub const MU_CAP_EARLY_INPUTS: u8 = 0x01;
+/// The early pad message's length: id, 'MUE', version, port, target, pad.
+pub const MU_EARLY_PAD_LEN: usize = 1 + 3 + 1 + 1 + 4 + 8;
 /// Our own build's hello (this engine, not Hero's): sent once when the link comes up, so two of our builds know each
 /// other (see [`OurHello`]). 0xDE is free in every id table a Slippi-wire peer may use: stock Slippi Dolphin
 /// (Ishiiruka and mainline `NetPlayProto.h`: 0x10-0x71 Dolphin netplay, 0x80-0x88 Slippi incl. the Ranked game-prep
@@ -403,7 +414,73 @@ pub fn our_features() -> u32 {
         v.unwrap_or(OUR_FEATURES)
     })
 }
-const FEATURE_NAMES: [(u32, &str); 3] = [(FEAT_STRIKES, "strikes"), (FEAT_DECLARE, "declare"), (FEAT_HOVER_MIRROR, "hover mirror")];
+/// Early inputs (0xE1, as with Melee Unlocked): this side takes the peer's early pads. Set by the sender only while its
+/// "Early inputs" setting is on (see [`early_inputs_setting`]); between two of our builds this bit stands for the
+/// build message's capability bit 0, so neither of them sends a 0xE0 the other would read as Melee Unlocked's.
+pub const FEAT_EARLY_INPUTS: u32 = 1 << 3;
+/// Proximity voice chat (0xED, as with Melee Unlocked; crate::voice): this side plays and sends voice on this link (a
+/// YouGame match with voice chat on). Between two of our builds this bit stands for the build message's caps4
+/// [`crate::voice::CAPS4_VOICE`], as [`FEAT_EARLY_INPUTS`] does for capability bit 0. Merge point: the chat lane's
+/// FEAT_CHAT is bit 4.
+pub const FEAT_VOICE: u32 = 1 << 5;
+const FEATURE_NAMES: [(u32, &str); 5] = [(FEAT_STRIKES, "strikes"), (FEAT_DECLARE, "declare"), (FEAT_HOVER_MIRROR, "hover mirror"), (FEAT_EARLY_INPUTS, "early inputs"), (FEAT_VOICE, "voice")];
+
+/// The player's "Early inputs" setting (with `MELEE_EARLY_INPUTS=0|1` over it), as the game crate reads it
+/// (`np_early::enabled`). Installed once from `main`; unset (library tests): off. Read when a client is made: a
+/// change applies from the next connection, as in Melee Unlocked.
+pub static EARLY_INPUTS_HOOK: std::sync::OnceLock<fn() -> bool> = std::sync::OnceLock::new();
+pub fn early_inputs_setting() -> bool {
+    EARLY_INPUTS_HOOK.get().is_some_and(|f| f())
+}
+
+/// The build message this side sends to a Melee Unlocked peer (its own 0xE0 announced): the layout's fixed part with
+/// no mod (mod_view 0, empty fingerprint and name), capability byte [`MU_CAP_EARLY_INPUTS`] only (no pre-match pings,
+/// not the Static engine, no rules digest) when `early`, no shield colour. Without voice nothing follows: Melee Unlocked
+/// reads the missing second capability byte as 0 (a build of the 0.9.x layout), so none of its later features is
+/// claimed. With `voice` (a YouGame match with voice chat on): second byte [`crate::voice::CAPS2_FRIENDS_LOBBY`] (its
+/// reader goes on to the third and fourth bytes only after a non-zero second one), third byte 0, no port colours,
+/// fourth byte [`crate::voice::CAPS4_VOICE`]; no fifth byte (crate::voice::build_message's layout). Merge point: the
+/// chat lane's `chat` adds CAPS4_CHAT (0x40) to the same fourth byte; one message carries both, as Melee Unlocked keeps
+/// only a peer's latest build message.
+pub fn mu_build_reply(local_port: u8, early: bool, voice: bool) -> Vec<u8> {
+    let mut b = vec![MSG_MU_BUILD, b'M', b'U', b'B', 1, local_port, 0, 0, 0, if early { MU_CAP_EARLY_INPUTS } else { 0 }, 0];
+    if voice {
+        b.extend_from_slice(&[crate::voice::CAPS2_FRIENDS_LOBBY, 0, 0, 0, crate::voice::CAPS4_VOICE]);
+    }
+    b
+}
+
+/// One early pad as Melee Unlocked sends it (`NetplayClient::SendEarlyPad`).
+pub fn encode_early_pad(port: u8, target: i32, pad: &[u8; 8]) -> Vec<u8> {
+    PacketW::default().u8(MSG_MU_EARLY_PAD).bytes(b"MUE").u8(1).u8(port).i32(target).bytes(pad).0
+}
+
+/// (port, target, pad) of an early pad message; None for another id, tag, version, or a short one (Melee Unlocked
+/// logs and drops those).
+pub fn decode_early_pad(b: &[u8]) -> Option<(u8, i32, [u8; 8])> {
+    let mut r = PacketR::new(b);
+    if r.u8()? != MSG_MU_EARLY_PAD || r.take(3)? != b"MUE" || r.u8()? != 1 {
+        return None;
+    }
+    let port = r.u8()?;
+    let target = r.i32()?;
+    let pad: [u8; 8] = r.take(8)?.try_into().ok()?;
+    Some((port, target, pad))
+}
+
+/// The early pad send path for the sampler thread ([`Client::early_tx`]): the match's link, unsequenced on channel 1,
+/// one datagram per pad, never through the client (which lives on the game thread).
+pub struct EarlyTx {
+    tx: crate::enet::UnseqSender,
+    port: u8,
+}
+
+impl EarlyTx {
+    /// `target`: the online frame the change first appears in; `pad`: the eight wire bytes.
+    pub fn send(&self, target: i32, pad: &[u8; 8]) -> bool {
+        self.tx.send(&encode_early_pad(self.port, target, pad))
+    }
+}
 
 /// Our build's hello (`MSG_OUR_HELLO`, 0xDE), a session note only: it never touches pads, acks, selections, rollback
 /// state or replays. Layout (big-endian, as `sf::Packet`): id 0xDE, tag 'G' 'D' 'M' 'H', u8 version, u8 sender's
@@ -519,6 +596,17 @@ pub struct Client {
     test_build_sent: bool,
     /// Our [`OurHello`] went out on this link (once per session, when it came up).
     hello_sent: bool,
+    /// This side takes early pads ([`early_inputs_setting`] when the client was made): announced in the hello (and to
+    /// a Melee Unlocked peer in our build message reply); off, nothing is announced and a received 0xE1 is dropped.
+    pub early_local: bool,
+    /// Our build message reply (0xE0) went out on this link.
+    build_sent: bool,
+    /// Early pads received (port, target, pad), for the game thread ([`Client::take_early_pads`]). Not exported: a
+    /// link hand-off happens before a match, where none is used.
+    early_in: VecDeque<(u8, i32, [u8; 8])>,
+    /// Early pad messages received and taken / dropped (the peer did not announce them, or this side has them off).
+    pub early_received: u64,
+    pub early_dropped: u64,
     /// When the last ENet ping for the displayed round trip went out (see [`Client::net_ping_us`]).
     last_probe_us: i64,
     /// This side offers proximity voice chat on this link (a YouGame match with voice on: [`Client::set_voice_offer`]).
@@ -582,6 +670,11 @@ impl Client {
             stats: ClientStats::default(),
             test_build_sent: false,
             hello_sent: false,
+            early_local: early_inputs_setting(),
+            build_sent: false,
+            early_in: VecDeque::new(),
+            early_received: 0,
+            early_dropped: 0,
             last_probe_us: 0,
             voice_offer: false,
         };
@@ -715,6 +808,8 @@ impl Client {
             }
             None => w.u8(0),
         }
+        w.u8(self.early_local as u8);
+        w.u8(self.build_sent as u8);
         // voice chat offered on this link (crate::voice; merge point with the chat lane's appended inbox)
         w.u8(self.voice_offer as u8);
         w.0
@@ -814,6 +909,12 @@ impl Client {
                 hello = OurHello::decode(&r.bytes()?);
             }
         }
+        // early inputs as the select's client announced them (a blob without it: as this process's setting)
+        let (mut early_local, mut build_sent) = (early_inputs_setting(), false);
+        if !r.done() {
+            early_local = r.u8()? != 0;
+            build_sent = r.u8()? != 0;
+        }
         // voice chat offered (a blob from a build before voice has none)
         let voice_offer = !r.done() && r.u8()? != 0;
         if !r.done() {
@@ -846,6 +947,11 @@ impl Client {
             stats,
             test_build_sent: true,
             hello_sent,
+            early_local,
+            build_sent,
+            early_in: VecDeque::new(),
+            early_received: 0,
+            early_dropped: 0,
             last_probe_us,
             voice_offer,
         })
@@ -918,18 +1024,62 @@ impl Client {
             return;
         }
         self.hello_sent = true;
-        // voice chat (a YouGame match with it on): our build message with the voice bit, so a Melee Unlocked peer starts
-        // its voice session. Merge point: the chat lane sends one build message here too; the two become one message
-        // whose fourth byte carries both bits (crate::voice::build_message).
-        if self.voice_offer {
-            let b = crate::voice::build_message(self.local_port, crate::voice::CAPS4_VOICE);
-            self.send(&b);
-        }
         if std::env::var_os("MELEE_NP_TEST_NO_HELLO").is_some() {
             eprintln!("slippi: TEST: not sending our hello (MELEE_NP_TEST_NO_HELLO)");
             return;
         }
-        let b = OurHello::encode(self.local_port, our_features());
+        let feats = our_features() | if self.early_local { FEAT_EARLY_INPUTS } else { 0 } | if self.voice_offer { FEAT_VOICE } else { 0 };
+        let b = OurHello::encode(self.local_port, feats);
+        self.send(&b);
+    }
+
+    /// The peer takes this side's early pads: its build message set capability bit 0 (Melee Unlocked) or its hello set
+    /// [`FEAT_EARLY_INPUTS`] (our build). False for stock Slippi Dolphin and until one of those arrived.
+    pub fn peer_takes_early(&self) -> bool {
+        self.remote.build.as_ref().is_some_and(|b| b.caps.is_some_and(|c| c & MU_CAP_EARLY_INPUTS != 0)) || self.peer_is_ours(FEAT_EARLY_INPUTS)
+    }
+
+    /// Early inputs both ways on this link: this side has them on and the peer announced them.
+    pub fn early_both(&self) -> bool {
+        self.early_local && self.peer_takes_early()
+    }
+
+    /// The sampler thread's send path for this match's link: None unless [`Self::early_both`], the link is up and the
+    /// transport can send from another thread.
+    pub fn early_tx(&self) -> Option<EarlyTx> {
+        if !self.early_both() || self.status != Status::Connected {
+            return None;
+        }
+        let tx = self.host.unseq_sender(self.remote.active?, 1)?;
+        Some(EarlyTx { tx, port: self.local_port })
+    }
+
+    /// The ENet link the pads use now (an [`EarlyTx`] made for another one sends into nothing).
+    pub fn active_link(&self) -> Option<usize> {
+        self.remote.active
+    }
+
+    /// The early pads that came in since the last call (port, online target frame, pad bytes).
+    pub fn take_early_pads(&mut self) -> impl Iterator<Item = (u8, i32, [u8; 8])> + '_ {
+        self.early_in.drain(..)
+    }
+
+    /// A Melee Unlocked peer announced itself: answer with our build message once per link, so it sends us its early
+    /// pads (and takes ours). Only while early inputs are on here (else there is nothing to announce), and never to a
+    /// peer that runs our build (its hello says so; our builds use the hello bit instead).
+    fn send_build_reply(&mut self) {
+        if self.build_sent || !(self.early_local || self.voice_offer) || self.remote.hello.is_some() || self.remote.active.is_none() {
+            return;
+        }
+        if std::env::var_os("MELEE_NP_TEST_NO_BUILD_MESSAGE").is_some() {
+            eprintln!("slippi: TEST: not answering the peer's build message (MELEE_NP_TEST_NO_BUILD_MESSAGE)");
+            self.build_sent = true;
+            return;
+        }
+        self.build_sent = true;
+        let b = mu_build_reply(self.local_port, self.early_local, self.voice_offer);
+        let what: Vec<&str> = [(self.early_local, "early inputs"), (self.voice_offer, "voice")].iter().filter(|x| x.0).map(|x| x.1).collect();
+        eprintln!("slippi: answering the Melee Unlocked build message: {} taken", what.join(", "));
         self.send(&b);
     }
 
@@ -939,6 +1089,10 @@ impl Client {
         if self.hello_sent && !self.in_game && self.remote.active.is_some() {
             self.hello_sent = false;
             self.send_hello();
+            if self.build_sent {
+                self.build_sent = false;
+                self.send_build_reply();
+            }
         }
     }
 
@@ -1160,9 +1314,11 @@ impl Client {
     pub fn voice_offered(&self) -> bool {
         self.voice_offer
     }
-    /// Voice runs on this link: this side offered it and the peer's build message carried the voice bit.
+    /// Voice runs on this link: this side offered it, and the peer's build message carried the voice bit (Melee
+    /// Unlocked) or its hello [`FEAT_VOICE`] (our build).
     pub fn voice_on(&self) -> bool {
-        self.voice_offer && self.remote.build.as_ref().and_then(|b| crate::voice::caps4_of(&b.raw)).is_some_and(|c| c & crate::voice::CAPS4_VOICE != 0)
+        self.voice_offer
+            && (self.remote.build.as_ref().and_then(|b| crate::voice::caps4_of(&b.raw)).is_some_and(|c| c & crate::voice::CAPS4_VOICE != 0) || self.peer_is_ours(FEAT_VOICE))
     }
 
     /// Each poll of a voiced, live link: the session stays on, and the frames this player said go out, unreliable on
@@ -1363,6 +1519,22 @@ impl Client {
                         }
                         self.remote.build = Some(pb);
                     }
+                    if self.remote.build.as_ref().is_some_and(|b| b.version == 1) {
+                        self.send_build_reply();
+                    }
+                }
+            }
+            MSG_MU_EARLY_PAD => {
+                // taken only from the remote player's port, from a peer that announced early inputs, and only while
+                // this side uses them (Melee Unlocked's rule); anything else is dropped without a word
+                match decode_early_pad(b) {
+                    Some((port, target, pad)) if port == self.remote.port && self.early_both() => {
+                        self.early_received += 1;
+                        if self.early_in.len() < 64 {
+                            self.early_in.push_back((port, target, pad));
+                        }
+                    }
+                    _ => self.early_dropped += 1,
                 }
             }
             crate::voice::MSG_MU_VOICE => {
@@ -1509,6 +1681,111 @@ mod tests {
     }
 
     #[test]
+    fn early_pad_wire_is_melee_unlocked_s() {
+        // NetplayClient::SendEarlyPad: id, 'M' 'U' 'E', version 1, player_idx_, target (sf::Packet: big-endian), 8 bytes
+        let b = encode_early_pad(1, 0x0102_0304, &[0x11, 0x22, 0x80, 0x7F, 3, 0xFD, 43, 200]);
+        assert_eq!(b, vec![0xE1, b'M', b'U', b'E', 1, 1, 1, 2, 3, 4, 0x11, 0x22, 0x80, 0x7F, 3, 0xFD, 43, 200]);
+        assert_eq!(b.len(), MU_EARLY_PAD_LEN);
+        assert_eq!(decode_early_pad(&b), Some((1, 0x0102_0304, [0x11, 0x22, 0x80, 0x7F, 3, 0xFD, 43, 200])));
+        assert_eq!(decode_early_pad(&encode_early_pad(0, -3, &[0; 8])).unwrap().1, -3);
+        // what Melee Unlocked drops: another version or tag, a short message
+        let mut v = b.clone();
+        v[4] = 2;
+        assert!(decode_early_pad(&v).is_none());
+        let mut t = b.clone();
+        t[3] = b'X';
+        assert!(decode_early_pad(&t).is_none());
+        assert!(decode_early_pad(&b[..b.len() - 1]).is_none());
+    }
+
+    /// Melee Unlocked's NP_MSG_MU_BUILD reader (slippi_net.cpp, 1.0.64), as far as early inputs go: returns
+    /// (early pads, pings, static engine, rules digest, caps2) the way it reads them, or None for "invalid".
+    fn mu_reads_build(b: &[u8]) -> Option<(bool, bool, bool, bool, u8)> {
+        let mut r = PacketR::new(b);
+        if r.u8()? != 0xE0 {
+            return None;
+        }
+        let (m, u, bb, version, _port, _mod_view, fp_len) = (r.u8()?, r.u8()?, r.u8()?, r.u8()?, r.u8()?, r.u8()?, r.u8()?);
+        if m != b'M' || u != b'U' || bb != b'B' || version != 1 {
+            return None;
+        }
+        for _ in 0..fp_len {
+            if r.u8().is_none() {
+                break;
+            }
+        }
+        if let Some(n) = r.u8() {
+            for _ in 0..n {
+                if r.u8().is_none() {
+                    break;
+                }
+            }
+        }
+        let caps = r.u8().unwrap_or(0);
+        if caps & 8 != 0 {
+            for _ in 0..64 {
+                r.u8();
+            }
+        }
+        if r.u8() == Some(1) {
+            r.u8();
+            r.u8();
+            r.u8();
+        }
+        let caps2 = r.u8().unwrap_or(0);
+        // without caps2 the upstream bits are masked off; bit 0 (early) and bits 1-3 keep their meaning
+        Some((caps & 1 != 0, caps & 2 != 0, caps & 4 != 0, caps & 8 != 0, caps2))
+    }
+
+    #[test]
+    fn our_build_reply_reads_as_early_inputs_only() {
+        let b = mu_build_reply(1, true, false);
+        assert_eq!(mu_reads_build(&b), Some((true, false, false, false, 0)), "early pads, nothing else");
+        let pb = PeerBuild::parse(&b).unwrap();
+        assert_eq!((pb.port, pb.caps, pb.mod_view, pb.truncated), (Some(1), Some(1), false, false));
+    }
+
+    #[test]
+    fn early_inputs_with_a_melee_unlocked_peer() {
+        // a Melee Unlocked Source Port (port 1) announcing early inputs + pings, then shield none, caps2..caps5, as 1.0.64
+        // lays its message out; the loop is this side's setting on, then off
+        let mu = vec![MSG_MU_BUILD, b'M', b'U', b'B', 1, 1, 0, 0, 0, 0x03, 0, 0x0F, 0x0D, 0, 0, 0, 0];
+        for on in [true, false] {
+            let mut c = Client::new(Box::new(Null), 0, Addr::new(0x7F00_0001, 2), 1);
+            c.early_local = on;
+            let l = c.host.connect(Addr::new(0x7F00_0001, 2), 3, 0).unwrap();
+            c.host.peers[l].state = PeerState::Connected;
+            c.remote.links.push(l);
+            c.remote.active = Some(l);
+            c.status = Status::Connected;
+            // before its build message: its early pads are dropped, and nothing is sent its way
+            c.on_data(l, &encode_early_pad(1, 10, &[1; 8]));
+            assert_eq!((c.early_received, c.early_dropped), (0, 1));
+            assert!(!c.peer_takes_early());
+            let before = c.host.backlog(l);
+            c.on_data(l, &mu);
+            assert!(c.peer_takes_early());
+            // the reply (our build message) goes out once, only with early inputs on here
+            assert_eq!(c.host.backlog(l), before + on as usize);
+            c.on_data(l, &mu);
+            assert_eq!(c.host.backlog(l), before + on as usize, "once per link");
+            assert_eq!(c.early_both(), on);
+            c.on_data(l, &encode_early_pad(1, 11, &[2; 8]));
+            c.on_data(l, &encode_early_pad(0, 12, &[3; 8])); // our own port: not the peer's pad
+            assert_eq!(c.early_received, on as u64);
+            assert_eq!(c.take_early_pads().collect::<Vec<_>>(), if on { vec![(1, 11, [2; 8])] } else { vec![] });
+        }
+        // a peer that runs our build never gets a build message: its hello says early inputs instead
+        let mut c = Client::new(Box::new(Null), 0, Addr::new(0x7F00_0001, 2), 1);
+        c.early_local = true;
+        c.on_data(0, &OurHello::encode(1, FEAT_EARLY_INPUTS));
+        assert!(c.early_both());
+        // the hand-off carries this side's setting and the reply state
+        let c2 = Client::import(Box::new(Null), &c.export()).unwrap();
+        assert!(c2.early_local && c2.early_both());
+    }
+
+    #[test]
     fn our_hello_resent_on_link_switch() {
         // two live links, the hello out on the first; that link going down before the match sends it again on the other
         let mut c = Client::new(Box::new(Null), 0, Addr::new(0x7F00_0001, 2), 1);
@@ -1616,24 +1893,26 @@ mod tests {
             m.extend_from_slice(&crate::voice::wire::encode(port, 5, 0, &[0xF8, 1, 2]).unwrap());
             m
         };
-        // a Slippi link: no build message goes out with the hello, a voiced peer's frames are not taken
+        // a Slippi link: a voiced peer's frames are not taken, and a Melee Unlocked build message gets no voice back
         let (mut c, l) = up(false);
-        let plain = c.host.backlog(l);
-        c.on_data(l, &crate::voice::build_message(1, crate::voice::CAPS4_VOICE));
+        let mu_voice = crate::voice::build_message(1, crate::voice::CAPS4_VOICE);
+        c.on_data(l, &mu_voice);
         assert!(!c.voice_on());
         let before = GOT.load(std::sync::atomic::Ordering::SeqCst);
         c.on_data(l, &frame(1));
         assert_eq!(GOT.load(std::sync::atomic::Ordering::SeqCst), before);
         assert_eq!((c.stats.voice_received, c.stats.voice_dropped), (0, 1));
-        // offered: the build message (voice bit) goes ahead of the hello
+        // offered, a Melee Unlocked peer: its build message (voice bit) is answered with ours (voice bit), once
         let (mut c, l) = up(true);
-        assert_eq!(c.host.backlog(l), plain + 1, "the build message ahead of the hello");
+        let plain = c.host.backlog(l);
         assert!(!c.voice_on(), "not before the peer said voice");
         c.on_data(l, &frame(1));
         assert_eq!(c.stats.voice_dropped, 1);
         c.on_data(l, &crate::voice::build_message(1, 0));
         assert!(!c.voice_on(), "the peer has voice off");
-        c.on_data(l, &crate::voice::build_message(1, crate::voice::CAPS4_VOICE));
+        assert_eq!(c.host.backlog(l), plain + 1, "our build message answers theirs");
+        c.on_data(l, &mu_voice);
+        assert_eq!(c.host.backlog(l), plain + 1, "once per link");
         assert!(c.voice_on());
         c.on_data(l, &frame(1));
         assert_eq!(c.stats.voice_received, 1);
@@ -1644,6 +1923,25 @@ mod tests {
         // the hand-off keeps the offer
         let c2 = Client::import(Box::new(Null), &c.export()).unwrap();
         assert!(c2.voice_offered() && c2.voice_on());
+        // our reply: voice::build_message's layout, the early bit in the capability byte only when early inputs are on
+        let mut want = crate::voice::build_message(3, crate::voice::CAPS4_VOICE);
+        assert_eq!(mu_build_reply(3, false, true), want);
+        want[9] = MU_CAP_EARLY_INPUTS;
+        assert_eq!(mu_build_reply(3, true, true), want);
+        assert_eq!(crate::voice::caps4_of(&mu_build_reply(3, true, true)), Some(crate::voice::CAPS4_VOICE));
+        assert_eq!(crate::voice::caps4_of(&mu_build_reply(3, true, false)), None);
+        // two of our builds: the hello's voice bit, both ways; no build message between them
+        let (mut c, l) = up(true);
+        let plain = c.host.backlog(l);
+        c.on_data(l, &OurHello::encode(1, FEAT_VOICE));
+        assert!(c.voice_on());
+        assert_eq!(c.host.backlog(l), plain, "no 0xE0 to our build");
+        let (mut c, l) = up(true);
+        c.on_data(l, &OurHello::encode(1, 0));
+        assert!(!c.voice_on(), "our build with voice off");
+        let (mut c, l) = up(false);
+        c.on_data(l, &OurHello::encode(1, FEAT_VOICE));
+        assert!(!c.voice_on(), "not offered here");
     }
 
     #[test]

@@ -281,7 +281,9 @@ pub fn start_rematch() -> Option<i32> {
 /// opponent's connect code and Slippi's default messages).
 fn quick_chat_link(p: &crate::slippi_np::Paired) {
     let by_port = |var: &str, i: u8| std::env::var(var).ok().and_then(|v| v.split('\t').nth(i as usize).map(str::to_string)).unwrap_or_default();
-    let local_name = sc::user().0;
+    // this player as the server named them, else the login's name, else its connect code (as `tags_env` falls back)
+    let (user_name, user_code) = sc::user();
+    let local_name = [by_port("MELEE_SLIPPI_MM_NAMES", p.local_port), user_name, user_code].into_iter().find(|n| !n.trim().is_empty()).unwrap_or_default();
     let mut remote_name = by_port("MELEE_SLIPPI_MM_NAMES", p.remote_port);
     if remote_name.trim().is_empty() {
         remote_name = p.opp_code.clone();

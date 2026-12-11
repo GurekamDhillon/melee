@@ -114,6 +114,13 @@ def main():
             p.wait(timeout=300)
         except subprocess.TimeoutExpired:
             p.kill()
+    # a relaunched match window writes the CSVs after the menu process: bounded wait
+    until = time.time() + 120
+    while time.time() < until:
+        rows = [len((out / f).read_text().split()) if (out / f).exists() else 0 for f in ("a.csv", "b.csv")]
+        if min(rows) > a.frames or (a.slippi and rows[0] == 0):
+            break
+        time.sleep(2)
     mm.kill()
     errs = {n: (out / f"{n}-menu.err").read_text(errors="replace") if (out / f"{n}-menu.err").exists() else "" for n in "AB"}
     problems = []
@@ -154,25 +161,47 @@ def main():
             print(f"recording: 440 Hz present in {len(talking)} of {len(lv)} sixtieths")
             if len(talking) < 300:
                 problems.append("player 1's tone barely in player 2's recording")
-            # buckets by the trace's predicted volume: the recorded level must rise with it, and the side follow pan
-            # (the trace's frames are wall-clock sixtieths too; align on the last frames of both)
-            n = min(len(tr), len(lv))
-            pairs = list(zip(tr[-n:], lv[-n:]))
+            # each trace row (a match frame, wall-clock stamped) against the recording at the same moment: the dump
+            # thread logged its start time; the voice reaches the output ~LAG ms after it was spoken (jitter buffer)
+            import re
+            m = re.search(r"starts at unix ms (\d+)", errs["B"])
+            t0 = int(m.group(1)) if m else 0
+            LAG_MS = int(os.environ.get("VOICE_PAIR_LAG_MS", "120"))
+            rows = []
+            for row in tr:
+                t = int(row[10]) - t0 + LAG_MS
+                i = t * rate // 1000
+                if 0 <= i and i + blk < len(L):
+                    rows.append((float(row[7]), float(row[8]), tone_level(L[i:i + blk], rate, 440), tone_level(R[i:i + blk], rate, 440)))
+            # the reference: the level where the formula says full volume, centred (close together): what the tone
+            # comes out as through Opus at 100%; everything else is read against it
+            full = [(l + r) / 2 for vol, pan, l, r in rows if vol > 0.97 and abs(pan) < 0.1]
+            ref = sum(full) / max(len(full), 1)
+            print(f"full volume, centred: 440 Hz level {ref:.4f} per ear (the tone is 0.25), {len(full)} sixtieths")
             buckets = {}
-            for row, (l, r) in pairs:
-                vol, pan = float(row[7]), float(row[8])
-                b = round(vol, 1)
-                buckets.setdefault(b, []).append((l, r, pan))
-            print("volume bucket -> recorded 440 Hz level (left, right), mean pan, samples")
+            for vol, pan, l, r in rows:
+                buckets.setdefault(round(vol, 1), []).append((l, r, pan, vol))
+            print("predicted volume -> recorded level per ear / menu level (left, right), predicted ears, mean pan, samples")
+            worst = 0.0
             for b in sorted(buckets):
                 xs = buckets[b]
-                ml = sum(x[0] for x in xs) / len(xs)
-                mr = sum(x[1] for x in xs) / len(xs)
+                ml = sum(x[0] for x in xs) / len(xs) / max(ref, 1e-9)
+                mr = sum(x[1] for x in xs) / len(xs) / max(ref, 1e-9)
                 mp = sum(x[2] for x in xs) / len(xs)
-                print(f"  {b:.1f} -> {ml:.4f} {mr:.4f}  pan {mp:+.2f}  n={len(xs)}")
-            side = [(l - r, pan) for row, (l, r) in pairs for pan in [float(row[8])] if abs(pan) > 0.15 and l + r > 1e-3]
+                mv = sum(x[3] for x in xs) / len(xs)
+                el = sum(x[3] * math.cos((x[2] + 1) * math.pi / 4) * math.sqrt(2) for x in xs) / len(xs)
+                er = sum(x[3] * math.sin((x[2] + 1) * math.pi / 4) * math.sqrt(2) for x in xs) / len(xs)
+                print(f"  {b:.1f} -> {ml:.3f} {mr:.3f}   predicted {el:.3f} {er:.3f}   pan {mp:+.2f}  n={len(xs)}")
+                if len(xs) >= 20:
+                    worst = max(worst, abs(ml - el), abs(mr - er))
+            print(f"worst bucket error {worst:.3f} (of full scale 1.0)")
+            side = [(l - r, pan) for vol, pan, l, r in rows if abs(pan) > 0.15 and l + r > 1e-3]
             agree = sum(1 for d, pan in side if (d < 0) == (pan > 0))
             print(f"side: {agree} of {len(side)} sixtieths louder on the fighter's side")
+            if worst > 0.15:
+                problems.append(f"loudness off the formula by {worst:.3f}")
+            if side and agree < 0.9 * len(side):
+                problems.append("side does not follow the pan")
     else:
         if any(sess_on.values()):
             problems.append(f"voice session on where it must not be: {sess_on}")

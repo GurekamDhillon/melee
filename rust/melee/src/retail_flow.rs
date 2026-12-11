@@ -1505,6 +1505,10 @@ impl RetailPlay {
         // a rollback run whose GX decode is on its thread cannot switch interpolation on: its row saves for the next
         // launch instead of applying (rv45)
         crate::play_net::sync_interp_row(o, crate::play_net::interp_locked());
+        if o.open {
+            o.sync_voice_players();
+        }
+        o.voice_notice = crate::voice_host::notice();
         // the ladder's own select shows its state in Slippi's panel; elsewhere on a select the ticker sits low (the
         // select's BACK banner holds the top right)
         if melee_modes::tu::slippi_css::active() && melee_modes::tu::slippi_css::ladder().on {
@@ -1524,6 +1528,9 @@ impl RetailPlay {
         let offline = self.net.is_none() && !self.rollback_mode;
         for c in changes.into_iter().filter(|c| c.live) {
             let on = c.value == "1";
+            if crate::voice_host::apply(&c.key, &c.value) {
+                continue;
+            }
             match c.key.as_str() {
                 "volume" => {
                     let v: i32 = c.value.parse().unwrap_or(100);

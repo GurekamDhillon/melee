@@ -133,6 +133,18 @@ static POS: [[AtomicU32; 2]; PLAYERS] = [const { [AtomicU32::new(0), AtomicU32::
 static PLAYER_MUTED: [AtomicBool; PLAYERS] = [const { AtomicBool::new(false) }; PLAYERS];
 static TALKING: [AtomicBool; STREAMS] = [const { AtomicBool::new(false) }; STREAMS];
 static RECEIVED: AtomicU64 = AtomicU64::new(0);
+/// Bit per port a frame came from in this session (the settings' "Players in this match" on the menus too).
+static HEARD: AtomicU32 = AtomicU32::new(0);
+
+/// A player of this session: a fighter in the match, or a voice heard since the session began.
+pub fn player_present(player: usize) -> bool {
+    player < PLAYERS && (SEEN.load(Ordering::Relaxed) | HEARD.load(Ordering::Relaxed)) & (1 << player) != 0
+}
+/// The session ended: nobody is in it any more.
+pub fn forget_players() {
+    HEARD.store(0, Ordering::Relaxed);
+    SEEN.store(0, Ordering::Relaxed);
+}
 
 /// Each frame: `in_match` false on the menus (every voice centred at full volume). `present`: bit per port with a
 /// fighter this frame; a fighter gone for a moment (dead offstage, respawning) keeps its last place.
@@ -235,6 +247,7 @@ pub fn receive(player: usize, sequence: u16, flags: u8, opus: &[u8]) {
     }
     if player != MONITOR {
         RECEIVED.fetch_add(1, Ordering::Relaxed);
+        HEARD.fetch_or(1 << player, Ordering::Relaxed);
     }
     let s = &streams()[player];
     s.jitter.lock().unwrap_or_else(|e| e.into_inner()).push(sequence, flags, opus);

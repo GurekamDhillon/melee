@@ -18,8 +18,18 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
 use winit::keyboard::KeyCode;
 
-/// The bottom-left notice while the easy mute is on (Hero's words).
+/// The bottom-left notice while the easy mute is on (Hero's words; without the key when it is not F5).
 pub const MUTED_NOTICE: &str = "Voice chat muted (F5)";
+pub const MUTED_NOTICE_NO_KEY: &str = "Voice chat muted";
+
+/// The notice to show now: muted in a voice session (empty: none).
+pub fn notice() -> &'static str {
+    let s = melee_voice::settings();
+    if !(s.enabled && s.muted && melee_voice::session_active()) {
+        return "";
+    }
+    if keys().1 == Some(KeyCode::F5) { MUTED_NOTICE } else { MUTED_NOTICE_NO_KEY }
+}
 
 static INIT: std::sync::Once = std::sync::Once::new();
 
@@ -70,6 +80,32 @@ pub fn save(key: &str, value: &str) {
     if key == "key" || key == "mute_key" {
         keys_reload();
     }
+}
+
+/// A live change from the settings overlay. True when it was voice chat's (the overlay saved it to settings.cfg
+/// already, except the microphone test and the per-player mutes, which are this run's only).
+pub fn apply(key: &str, value: &str) -> bool {
+    let on = value == "1";
+    if key == crate::settings_overlay::VOICE_TEST {
+        init();
+        melee_voice::set_monitor(on && melee_voice::settings().enabled);
+        eprintln!("voice: test microphone {}", if melee_voice::monitor() { "on" } else { "off" });
+    } else if let Some(p) = key.strip_prefix(crate::settings_overlay::VOICE_MUTE_PLAYER).and_then(|p| p.parse::<usize>().ok()) {
+        melee_voice::set_player_muted(p, on);
+        eprintln!("voice: player {} {}", p + 1, if on { "muted" } else { "unmuted" });
+    } else if key.starts_with("voice_") {
+        init();
+        melee_voice::configure(load());
+        keys_reload();
+        if !melee_voice::settings().enabled {
+            melee_voice::set_monitor(false);
+        }
+        melee_voice::capture::wake();
+        eprintln!("voice: {key} = {value}");
+    } else {
+        return false;
+    }
+    true
 }
 
 // ---- keys -----------------------------------------------------------------------------------------------------------
@@ -160,6 +196,7 @@ pub fn tick(pads: &PadSystem, live: &[PADStatus; 4], in_match: bool) {
             for p in 0..melee_voice::PLAYERS {
                 melee_voice::set_player_muted(p, false);
             }
+            melee_voice::forget_players();
         }
     }
     if !session {
@@ -224,7 +261,7 @@ fn trace(in_match: bool, at: &[Vec2; 4], present: u32, me: i32) {
     if g.is_none() {
         let f = std::env::var("MELEE_TEST_VOICE_TRACE").ok().filter(|p| !p.is_empty()).and_then(|p| std::fs::File::create(p).ok()).map(|f| {
             let mut w = std::io::BufWriter::new(f);
-            let _ = std::io::Write::write_all(&mut w, b"frame,me,other,my_x,my_y,x,y,volume,pan,talking\n");
+            let _ = std::io::Write::write_all(&mut w, b"frame,me,other,my_x,my_y,x,y,volume,pan,talking,unix_ms\n");
             w
         });
         *g = Some(f);
@@ -241,8 +278,9 @@ fn trace(in_match: bool, at: &[Vec2; 4], present: u32, me: i32) {
         }
         let pl = melee_voice::scene::place(at[me as usize], at[p], range);
         let line = format!(
-            "{n},{me},{p},{:.2},{:.2},{:.2},{:.2},{:.4},{:.4},{}\n",
-            at[me as usize].x, at[me as usize].y, at[p].x, at[p].y, pl.volume, pl.pan, melee_voice::talking(p) as u8
+            "{n},{me},{p},{:.2},{:.2},{:.2},{:.2},{:.4},{:.4},{},{}\n",
+            at[me as usize].x, at[me as usize].y, at[p].x, at[p].y, pl.volume, pl.pan, melee_voice::talking(p) as u8,
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis())
         );
         let _ = std::io::Write::write_all(w, line.as_bytes());
         if n % 60 == 0 {

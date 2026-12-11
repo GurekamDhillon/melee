@@ -775,7 +775,10 @@ mod device {
             if tx.send(Ok((DRATE, Held(stop_tx)))).is_err() {
                 return;
             }
-            eprintln!("melee_audio: device dump to {path}: no device opened, the device plays silence");
+            eprintln!(
+                "melee_audio: device dump to {path}: no device opened, the device plays silence; starts at unix ms {}",
+                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis())
+            );
             let mut written: u64 = 0;
             let mut next = Instant::now();
             loop {

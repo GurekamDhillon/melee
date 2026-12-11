@@ -165,3 +165,47 @@ fn dump_voices(s: &Sound, sf: u32) {
         );
     }
 }
+
+/// Soak: many VS matches' sound loads in one process (the owner hears characters' sounds stop "over several games").
+/// After each match's loads every bank the match wants must be resident in synth bank 2 with its sounds linked.
+#[cfg(test)]
+mod bank_soak {
+    use crate::lbaudio::{lb_80026e84, LBAX_N};
+
+    #[test]
+    fn every_wanted_bank_stays_loaded_across_matches() {
+        let Ok(iso) = std::env::var("GW_ISO_VANILLA") else {
+            eprintln!("bank soak: no GW_ISO_VANILLA, skipped");
+            return;
+        };
+        let mut s = super::boot_vs(&iso, &[2, 0x14], 0, 1).unwrap();
+        let mut x: u32 = 0x1234_5678;
+        let mut rnd = |n: u32| {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            x % n
+        };
+        let mut bad = Vec::new();
+        for m in 0..400 {
+            let n = 2 + rnd(3) as usize;
+            let ck: Vec<i32> = (0..n).map(|_| rnd(26) as i32).collect();
+            let gr = 1 + rnd(0x20) as i32;
+            s.lb_audio_ax_80027dbc();
+            s.lb_load_match_banks(&ck, 0, gr);
+            let mut want: u64 = ck.iter().fold(0, |a, &c| a | lb_80026e84(c));
+            want |= crate::lbaudio::lb_80026ebc_grkind(gr);
+            for slot in 0..LBAX_N {
+                if want >> slot & 1 == 0 {
+                    continue;
+                }
+                let e = s.lb.entry[slot];
+                let resident = e != -1 && s.groups.iter().flatten().any(|g| g.entrynum == e && (0..g.count).all(|i| s.has_sfx_data(g.base + i)));
+                if s.lb.state[slot] != 2 || !resident {
+                    bad.push(format!("match {m} chars {ck:?} stage {gr}: bank {slot} state {} entry {e} resident {resident}", s.lb.state[slot]));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} missing banks, first: {:#?}", bad.len(), &bad[..bad.len().min(8)]);
+    }
+}

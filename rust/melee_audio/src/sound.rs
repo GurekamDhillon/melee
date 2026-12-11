@@ -148,7 +148,6 @@ pub struct Sound {
     /// HSD_Synth_804C2AE0[0..32]: each bank's loaded files.
     pub(crate) groups: Vec<Vec<Group>>,
     /// HSD_Synth_804C2AE0[bank + 0x20]: the bank's deflag offset.
-    pub(crate) bank_deflag: [i32; 32],
     /// hsd_SynthSFXBank: each bank's load cursor (ARAM bytes).
     pub(crate) bank_cur: [i32; 32],
     /// hsd_SynthSFXBankHead.
@@ -266,7 +265,6 @@ impl Sound {
             free_count: 0,
             data_hash: vec![Vec::new(); 32],
             groups: vec![Vec::new(); 32],
-            bank_deflag: [0; 32],
             bank_cur: [0; 32],
             bank_head: [0; 33],
             bank_num: 0,

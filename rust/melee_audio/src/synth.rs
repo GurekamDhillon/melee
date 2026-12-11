@@ -262,7 +262,12 @@ impl Sound {
             }
             offset += g.ar_size;
         }
-        self.bank_deflag[bank] = offset;
+        // synth.c writes `HSD_Synth_804C2AE0[bank_id + 0x80 / 4]`: 0x804C2AE0 + 0x80 is 0x804C2B60, hsd_SynthSFXBank,
+        // the bank's load cursor (the decomp sizes the first array 0x100). Before Dec 2026 the port kept the offset
+        // in a field nothing read, so the cursor never came back after an eviction: a few matches later a load ran
+        // into the end of bank 2, the TARGET_PC reclaim in sfx_load wiped every group, and the banks the bank manager
+        // still had as loaded (state 2) played nothing: characters' sounds went silent until a reload.
+        self.bank_cur[bank] = offset;
     }
 
     // ---- voices and nodes ----------------------------------------------------------------

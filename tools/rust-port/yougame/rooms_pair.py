@@ -31,6 +31,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 from fake_rooms import Rooms, App, Stun  # noqa: E402
+from staging_app import StagingApp  # noqa: E402
 
 
 def env_file():
@@ -58,6 +59,8 @@ def main():
     ap.add_argument("--relaunch", action="store_true", help="MELEE_YOUGAME_INPROCESS=0: relaunch the window per match")
     ap.add_argument("--rooms-port", type=int, default=43190)
     ap.add_argument("--mm-port", type=int, default=43175)
+    ap.add_argument("--staging", action="store_true",
+                    help="YouGame's real queue on staging.yougame.co (dev-mode tickets, no account) instead of the local fake rooms")
     ap.add_argument("--exe", default=str(REPO / "build" / "cargo" / os.environ.get("PROFILE", "fast") / "melee.exe"))
     a = ap.parse_args()
     out = Path(a.out)
@@ -76,6 +79,10 @@ def main():
                 MELEE_KEYBOARD="0", MELEE_RETAIL_FIRST="1", MELEE_CARD="0", MELEE_SLIPPI_MM_URL=f"ws://127.0.0.1:{a.mm_port}/v1/queue",
                 MELEE_SLIPPI_NP_FRAMES=str(a.frames), MELEE_SLIPPI_NP_MAX_SECONDS="240", MELEE_SLIPPI_NP_PADGEN="7")
     menus = REPO / "tools/rust-port/menus"
+    # --staging: both peers share one dev pool name, unique per run, so they only ever meet each other
+    pool = f"melee-rs-agent-{int(time.time())}"
+    if a.staging and a.case not in ("yougame", "cancel"):
+        sys.exit("--staging runs --case yougame or cancel only (no Slippi side)")
 
     def spawn(name, yougame, script, np_port, code, csv):
         e = dict(base)
@@ -100,13 +107,18 @@ def main():
                 e.update(MELEE_YOUGAME_TEST_DEAD_LAN="1")
             if a.dead_direct:
                 e.update(MELEE_YOUGAME_TEST_DEAD_DIRECT="1")
-            e.update(YOUGAME_STDIO="1", YOUGAME_DATA=str(data), MELEE_YOUGAME_NO_WATCHDOG="1", MELEE_YOUGAME_TEST_SLIPPI_LOGIN="1")
+            e.update(YOUGAME_STDIO="1", YOUGAME_DATA=str(data), MELEE_YOUGAME_NO_WATCHDOG="1")
+            if not a.staging:
+                e.update(MELEE_YOUGAME_TEST_SLIPPI_LOGIN="1")
         p = subprocess.Popen([a.exe, "play", "--skip-intro", "--max-frames", "3000", "--slippi-menus", "on"],
                              cwd=str(REPO / "rust"), env=e, stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE if yougame else open(out / f"{name}-menu.log", "w"),
                              stderr=open(out / f"{name}-menu.err", "w"))
         if yougame:
-            App(p, name.lower(), a.rooms_port, logf)
+            if a.staging:
+                StagingApp(p, name.lower(), pool, logf)
+            else:
+                App(p, name.lower(), a.rooms_port, logf)
         return p
 
     exe_w = str(Path(a.exe).resolve())
@@ -178,7 +190,7 @@ def main():
     print([l for l in (out / "mm.log").read_text(errors="replace").splitlines() if "match" in l][:3])
     # the room through the match (room_keeper): begin -> start -> finish(winner | void) -> result; one search each
     ev = rooms.events
-    if a.case in ("yougame", "quit"):
+    if a.case in ("yougame", "quit") and not a.staging:
         fin = [l for l in ev if "finish by" in l]
         begin = any("begin by" in l for l in ev)
         searches = sum(1 for l in ev if "searching" in l)

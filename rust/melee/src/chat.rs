@@ -757,6 +757,16 @@ pub fn key(code: &str, down: bool, text: &str, ctrl: bool, alt: bool, bound: boo
                 kb.mute_list = true;
                 kb.keys.mute_row = 0;
             }
+            "KeyV" if ctrl => {
+                // Ctrl+V: the clipboard's text into the open line, cleaned as a sent line is (wire::sanitize), up to
+                // the line's limit
+                for ch in wire::sanitize(&clipboard_text()).chars() {
+                    if wire::char_count(&kb.text) >= wire::MAX_CHARS {
+                        break;
+                    }
+                    kb.text.push(ch);
+                }
+            }
             _ if !ctrl && !alt => {
                 for ch in text.chars() {
                     if wire::hidden(ch as u32) || wire::char_count(&kb.text) >= wire::MAX_CHARS {
@@ -769,6 +779,14 @@ pub fn key(code: &str, down: bool, text: &str, ctrl: bool, alt: bool, bound: boo
         }
         KeyVerdict::Swallow
     })
+}
+
+/// The system clipboard's text (empty: none, or no clipboard). egui-winit's clipboard: Windows, X11 and, through
+/// arboard's fallback, XWayland.
+fn clipboard_text() -> String {
+    let t = egui_winit::clipboard::Clipboard::new(None).get().unwrap_or_default();
+    // a paste is one line: line breaks become spaces before sanitize drops the rest
+    t.replace(['\r', '\n'], " ")
 }
 
 /// A paste (Ctrl+V) into the open line.

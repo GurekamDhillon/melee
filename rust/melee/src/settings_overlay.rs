@@ -15,7 +15,9 @@
 //! path into the game is the input boundary: while open it zeroes the owning port's pad (as an exclusive gd-ui
 //! capture does), before the recorder and the rollback submit, so a replay or a netplay peer sees exactly what this
 //! side played. It never masks a replay feed. None of its settings reach the simulation (cosmetics.rs's rule for
-//! skins).
+//! skins), but the GAME page's offline rules (the rows whose help starts "Offline"): `play` reads them at launch, for a
+//! plain offline run only (play.rs `offline_rules_allowed`), and they hold for the whole run; netplay and replays never
+//! see them.
 //!
 //! Reference (behaviour only, reimplemented): Hero's melee-unlocked PC settings overlay (`pc_settings.cpp`: F1 /
 //! Start + D-pad Down, category pages, restart notices).
@@ -402,6 +404,8 @@ impl Overlay {
             // the label is Melee Unlocked's (owner approval pending, 12-09)
             toggle("early_inputs", "Early inputs", true, false, "Send stick and button changes before the frame they are for."),
             link_handler_row(),
+            // Slippi's "Mods: Tournament" gameplay set (melee_core::codes::PRESET_TOURNAMENT), offline only (play.rs)
+            toggle("tournament_mode", "Tournament mode", false, false, "Offline: neutral spawns and the freeze glitch fix (Slippi's set)."),
         ];
         // CHAT (chat.rs): Melee Unlocked's chat settings, live
         let chat = vec![

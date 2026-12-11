@@ -1450,6 +1450,26 @@ const USAGE: &str = "usage: melee play --iso DISC.iso [--time-secs N | --stocks 
        netplay host live output (display only, finalised frames): [--spectate-port N [--spectate-bind IP]] (Slippi spectate
        protocol, as Slippi Dolphin's 51441) [--relay-url ws(s)://.. --relay-key KEYFILE] (outbound to the bracket server)";
 
+/// The settings overlay's offline rules (GAME page, the rows whose help starts "Offline": gameplay codes, Tournament
+/// mode, Unlock everything) apply to this run: read before the boot and constant for the run, and never for a netplay
+/// run (the handshake digest holds the codes word; the peers' saves would differ), a replay or spectate feed, a synctest,
+/// a hosted or core v1 session (the host owns the network) or a recording (an .mrpl keeps no codes).
+fn offline_rules_allowed(net: bool, feed: bool, synctest: bool, hosted: bool, recording: bool) -> bool {
+    !(net || feed || synctest || hosted || recording)
+}
+
+#[cfg(test)]
+mod offline_rules_tests {
+    #[test]
+    fn only_a_plain_offline_run() {
+        assert!(super::offline_rules_allowed(false, false, false, false, false));
+        for i in 0..5 {
+            let f = |k: usize| i == k;
+            assert!(!super::offline_rules_allowed(f(0), f(1), f(2), f(3), f(4)), "case {i}");
+        }
+    }
+}
+
 pub fn play(args: &[String]) -> ExitCode {
     // the online select's shared cells, before any match (main_inner does it too; the core v1 host enters here)
     melee_modes::tu::slippi_css::init_host_cells();
@@ -1818,6 +1838,8 @@ pub fn play(args: &[String]) -> ExitCode {
         // a core v1.1 host that keeps savestates (corev1.rs): a plain match, snapshotted like a synctest's
         // MELEE_PLAY_HOSTED=1: the same session in our own build (its tests)
         let hosted = (crate::retail_flow::HOSTED_STATES.load(std::sync::atomic::Ordering::Relaxed) || std::env::var("MELEE_PLAY_HOSTED").is_ok_and(|v| v == "1")) && net.is_none() && sync_k.is_none() && feed.is_none() && !lab_mod;
+        // the settings overlay's offline rules (offline_rules_allowed): this run's
+        let offline_rules = offline_rules_allowed(net.is_some(), feed.is_some(), sync_k.is_some(), hosted || crate::retail_flow::HOSTED_STATES.load(std::sync::atomic::Ordering::Relaxed) || cfg!(feature = "corev1"), has("--record"));
         // the online menus (`--slippi-menus on`) play their matches in this process and window (slippi_link::inprocess):
         // the run is in the rollback modes from the boot, as a match process's was
         let online_inproc = net.is_none() && feed.is_none() && sync_k.is_none() && !lab_mod && !hosted && !has("--headless") && crate::slippi_link::wants_inprocess(args);
@@ -1826,6 +1848,13 @@ pub fn play(args: &[String]) -> ExitCode {
             log("online menus: the online matches run in this window (one process for the whole online loop)");
         }
         let rollback_mode = net.is_some() || sync_k.is_some() || seekable || feed.as_ref().map_or(false, |f| f.r.flags & 1 != 0) || lab_mod || hosted || online_inproc;
+        // Tournament mode (GAME page): Slippi's "Mods: Tournament" gameplay set (Neutral Spawn, the Ice Climbers freeze glitch
+        // fix), never over --codes / MELEE_CODES; an online match from the menus sets the online codeset (which has both)
+        // and puts these back after (slippi_link save/restore_offline_codes)
+        if offline_rules && crate::cfg::flag("tournament_mode", false) && !melee_core::codes::configured() {
+            melee_core::codes::enable(melee_core::codes::PRESET_TOURNAMENT);
+            log("settings: tournament mode (gameplay codes neutral-spawn, freeze-fix)");
+        }
         // held for the whole run (to this function's return): a later run of the same process (links.rs plays a match,
         // then a replay) is not a rollback run (rv46)
         let _rollback_run = rollback_mode.then(|| {

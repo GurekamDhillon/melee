@@ -1450,6 +1450,26 @@ const USAGE: &str = "usage: melee play --iso DISC.iso [--time-secs N | --stocks 
        netplay host live output (display only, finalised frames): [--spectate-port N [--spectate-bind IP]] (Slippi spectate
        protocol, as Slippi Dolphin's 51441) [--relay-url ws(s)://.. --relay-key KEYFILE] (outbound to the bracket server)";
 
+/// The settings overlay's offline rules (GAME page, the rows whose help starts "Offline": gameplay codes, Tournament
+/// mode, Unlock everything) apply to this run: read before the boot and constant for the run, and never for a netplay
+/// run (the handshake digest holds the codes word; the peers' saves would differ), a replay or spectate feed, a synctest,
+/// a hosted or core v1 session (the host owns the network) or a recording (an .mrpl keeps no codes).
+fn offline_rules_allowed(net: bool, feed: bool, synctest: bool, hosted: bool, recording: bool) -> bool {
+    !(net || feed || synctest || hosted || recording)
+}
+
+#[cfg(test)]
+mod offline_rules_tests {
+    #[test]
+    fn only_a_plain_offline_run() {
+        assert!(super::offline_rules_allowed(false, false, false, false, false));
+        for i in 0..5 {
+            let f = |k: usize| i == k;
+            assert!(!super::offline_rules_allowed(f(0), f(1), f(2), f(3), f(4)), "case {i}");
+        }
+    }
+}
+
 pub fn play(args: &[String]) -> ExitCode {
     // the online select's shared cells, before any match (main_inner does it too; the core v1 host enters here)
     melee_modes::tu::slippi_css::init_host_cells();
@@ -1815,11 +1835,14 @@ pub fn play(args: &[String]) -> ExitCode {
         }
         // lab matches are untimed (lab-ui-spec.md 5.2) where the Lab runs them: offline or --np-lab, unless --time-secs asks
         melee_core::codes::set_lab_untimed(lab_mod && (net.is_none() || has("--np-lab")) && sync_k.is_none() && feed.is_none() && get("--time-secs").is_none());
-        // the settings overlay's code rows (skip results, frozen stages, wobbling, ledge grab limit): offline runs only, set
-        // before the boot and constant for the run, never over --codes / MELEE_CODES. A netplay run (the handshake digest
-        // holds the codes word) or a replay / spectate feed (its own codes) gets none; an online match from the menus sets
-        // the online codeset and puts these back after (slippi_link::save_offline_codes / restore_offline_codes)
-        if !melee_core::codes::configured() && net.is_none() && feed.is_none() && sync_k.is_none() {
+        // a core v1.1 host that keeps savestates (corev1.rs): a plain match, snapshotted like a synctest's
+        // MELEE_PLAY_HOSTED=1: the same session in our own build (its tests)
+        let hosted = (crate::retail_flow::HOSTED_STATES.load(std::sync::atomic::Ordering::Relaxed) || std::env::var("MELEE_PLAY_HOSTED").is_ok_and(|v| v == "1")) && net.is_none() && sync_k.is_none() && feed.is_none() && !lab_mod;
+        // the settings overlay's offline rules (offline_rules_allowed): this run's
+        let offline_rules = offline_rules_allowed(net.is_some(), feed.is_some(), sync_k.is_some(), hosted || crate::retail_flow::HOSTED_STATES.load(std::sync::atomic::Ordering::Relaxed) || cfg!(feature = "corev1"), has("--record"));
+        // the code rows (skip results, frozen stages, wobbling, ledge grab limit), never over --codes / MELEE_CODES; an online
+        // match from the menus sets the online codeset and puts these back after (slippi_link save/restore_offline_codes)
+        if offline_rules && !melee_core::codes::configured() {
             let f = |k: &str| crate::cfg::flag(k, false);
             let w = melee_core::codes::settings_word(f("skip_results"), &crate::cfg::text("frozen_stages").unwrap_or_default(), f("no_wobble"), f("ledge_grab_limit"));
             if w != 0 {
@@ -1827,9 +1850,6 @@ pub fn play(args: &[String]) -> ExitCode {
                 log(&format!("settings: gameplay codes {}", melee_core::codes::describe(w, melee_core::codes::lgl_limit())));
             }
         }
-        // a core v1.1 host that keeps savestates (corev1.rs): a plain match, snapshotted like a synctest's
-        // MELEE_PLAY_HOSTED=1: the same session in our own build (its tests)
-        let hosted = (crate::retail_flow::HOSTED_STATES.load(std::sync::atomic::Ordering::Relaxed) || std::env::var("MELEE_PLAY_HOSTED").is_ok_and(|v| v == "1")) && net.is_none() && sync_k.is_none() && feed.is_none() && !lab_mod;
         // the online menus (`--slippi-menus on`) play their matches in this process and window (slippi_link::inprocess):
         // the run is in the rollback modes from the boot, as a match process's was
         let online_inproc = net.is_none() && feed.is_none() && sync_k.is_none() && !lab_mod && !hosted && !has("--headless") && crate::slippi_link::wants_inprocess(args);

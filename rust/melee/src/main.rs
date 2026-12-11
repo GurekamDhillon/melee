@@ -68,6 +68,7 @@ mod ident;
 mod mods;
 mod gx_backend;
 mod ui;
+mod voice_host;
 mod retail;
 mod play;
 #[cfg(feature = "corev1")]
@@ -98,6 +99,7 @@ mod diff_layout;
 mod dolphin_oracle;
 mod netmatch;
 mod netplay;
+mod chat;
 mod slippi_css_host;
 mod slippi_link;
 mod slippi_np;
@@ -608,8 +610,12 @@ fn main() -> ExitCode {
 }
 fn main_inner() -> ExitCode {
     crate::desynccap::install_hook();
+    // the "Early inputs" setting for Slippi-wire links (announced in the hello / the build message reply)
+    let _ = melee_net::slippi::EARLY_INPUTS_HOOK.set(|| crate::np_early::enabled(&[]));
     // the online select's shared state, made now (off the image, before any match: slippi_css::HostCell)
     melee_modes::tu::slippi_css::init_host_cells();
+    // text chat: its host state made now, and its key hook on the window (chat.rs)
+    crate::chat::init();
     // the Slippi select's search, for this process only (its children get it only when they are the Slippi select's)
     crate::slippi_css_host::capture_inherited();
     // MELEE_AGENT_SLIPPI_DIRECT: the one line saying an agent run may reach one opponent over real Slippi Direct

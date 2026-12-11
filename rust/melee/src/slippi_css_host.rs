@@ -423,6 +423,8 @@ fn run_one(args: &[String], sess: u64) -> Result<(), String> {
         crate::room_keeper::start(j, opener, mode, found.relay);
     }
     let p = found.paired;
+    // voice chat (voice_host.rs): offered only on a YouGame match's link, never a Slippi one
+    VOICE_LINK.store(found.side == ym::Side::YouGame, std::sync::atomic::Ordering::Relaxed);
     let r = link(&p, port, max_s, sess);
     if !matches!(r, Ok(true)) {
         crate::room_keeper::close();
@@ -431,6 +433,9 @@ fn run_one(args: &[String], sess: u64) -> Result<(), String> {
 }
 
 /// The link to the opponent through the select: Ok(true) when both locked in (the handoff is set).
+/// The next `link` is a YouGame match's (its opponent came from YouGame's rooms): voice chat may be offered on it.
+static VOICE_LINK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn link(p: &crate::slippi_np::Paired, port: u16, max_s: u64, sess: u64) -> Result<bool, String> {
     if sc::cancelled(sess) {
         eprintln!("online css: session: cancelled after matchmaking");
@@ -469,6 +474,9 @@ fn link(p: &crate::slippi_np::Paired, port: u16, max_s: u64, sess: u64) -> Resul
     }
     let udp = udp.map_err(|e| format!("bind: {e}"))?;
     let mut cl = Client::new(Box::new(udp), p.local_port, p.peer, p.remote_port);
+    if VOICE_LINK.swap(false, std::sync::atomic::Ordering::Relaxed) {
+        crate::voice_host::offer(&mut cl);
+    }
     cl.set_fallback(p.fallback);
     cl.connect_timeout_ms = 30000;
     lock_in(cl, p, port, max_s, sess)
@@ -485,6 +493,7 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
     let mut hello_seen = false;
     loop {
         cl.poll();
+        crate::chat::pump(&mut cl);
         while let Some(n) = cl.next_note() {
             if let Note::Selections(s) = n {
                 if s.is_character_selected && theirs.is_none() {
@@ -545,7 +554,7 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
             // the match goes on on this link, nothing is sent again
             let rng_offset = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(1) ^ 0x9E37_79B9) % 0xFFFF;
             // test hook, as slippi_np's (MELEE_SLIPPI_TEST_RNG_OFFSET=<hex>): a scripted loopback pair plays the same
-            // match twice (an A/B of a view-only change: the in-scene set-flow screens on / off). Not in real-net
+            // match twice (an A/B of a view-only change: the in-scene set-flow screens on / off, voice on / off). Not in real-net
             // builds; a link bound off loopback ignores it.
             #[cfg(not(feature = "real-net"))]
             let rng_offset = match std::env::var("MELEE_SLIPPI_TEST_RNG_OFFSET").ok().and_then(|v| u32::from_str_radix(v.trim().trim_start_matches("0x"), 16).ok()) {

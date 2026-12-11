@@ -88,6 +88,9 @@ struct SettingsWindow {
 impl SettingsWindow {
     fn apply(&mut self) {
         for c in self.o.take_changes() {
+            if crate::voice_host::apply(&c.key, &c.value) {
+                continue;
+            }
             match c.key.as_str() {
                 "action:quit" | "action:menu" => {
                     self.quit = true;

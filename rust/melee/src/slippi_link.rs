@@ -89,6 +89,7 @@ pub fn keep(mut cl: Client, mine: Selections, theirs: Selections, to: &str, stop
         let t0 = Instant::now();
         loop {
             cl.poll();
+            crate::chat::pump(&mut cl);
             if keep_stopped(&stop) {
                 eprintln!("online css: link: the {to} will not take the link; closing it");
                 cl.disconnect(0);
@@ -245,6 +246,7 @@ fn keep_mem(mut cl: Client, mine: Selections, theirs: Selections, to: &str, stop
     let mut r = Ok(());
     loop {
         cl.poll();
+        crate::chat::pump(&mut cl);
         if keep_stopped(stop) {
             eprintln!("online css: link: the {to} will not take the link; closing it");
             cl.disconnect(0);

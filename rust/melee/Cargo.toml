@@ -38,6 +38,8 @@ melee_audio = { path = "../melee_audio" }
 melee_gx = { path = "../melee_gx" }
 melee_platform = { path = "../melee_platform" }
 melee_net = { path = "../melee_net" }
+# proximity voice chat in YouGame matches (voice_host.rs)
+melee_voice = { path = "../melee_voice" }
 # Saves, settings, mods and replays: the .slp / .gdlp player (`golden --slp`).
 melee_data = { path = "../melee_data" }
 # melee:// links: the parser / validator, the single-instance forwarding and the opt-in registration (links.rs)

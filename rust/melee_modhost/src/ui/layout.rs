@@ -258,7 +258,7 @@ pub fn compute(req: &[u8], atlas: &Atlas) -> Result<Vec<f32>, &'static str> {
             _ => return Err("text kind"),
         };
         // a role the text op would refuse is refused here too (the same check as OP_TEXT)
-        let role_ok = |role: i32| (0..super::cmd::ROLES.len() as i32).contains(&(role & 0xFF)) && role as u32 & !0x00FF_1FFF == 0 && (role >> 8) & 3 != 3;
+        let role_ok = |role: i32| (0..super::cmd::ROLES.len() as i32).contains(&(role & 0xFF)) && role as u32 & !0x00FF_3FFF == 0 && (role >> 8) & 3 != 3;
         match wd.as_ref() {
             Some(Words::Plain { role, .. }) if !role_ok(*role) => return Err("text role"),
             Some(Words::Runs { runs, .. }) if runs.iter().any(|x| !role_ok(x.0)) => return Err("text role"),

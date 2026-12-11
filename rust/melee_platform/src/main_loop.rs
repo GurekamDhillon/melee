@@ -1164,6 +1164,24 @@ impl<G: Game> ApplicationHandler for App<G> {
                         }
                         return;
                     }
+                    // text chat (the bin's chat.rs) sees a key before the pads and any UI mod: an open line takes every
+                    // press; Y / U / Enter open one where chat is available
+                    if let Some(h) = CHAT_KEY.get() {
+                        let down = event.state == ElementState::Pressed;
+                        let text = if down { event.text.as_deref().unwrap_or("") } else { "" };
+                        let bound = self.pads.key_bound(k);
+                        match h(&format!("{k:?}"), down, text, self.mods.control_key(), self.mods.alt_key(), bound) {
+                            KeyVerdict::Pass => {}
+                            KeyVerdict::Swallow => return,
+                            KeyVerdict::Opened => {
+                                // every key the pads hold is let go: nothing typed from here reaches a fighter
+                                for held in self.pads.keys_down.clone() {
+                                    self.pads.key_event(held, false);
+                                }
+                                return;
+                            }
+                        }
+                    }
                     if let Some(q) = self.pads.ui_keys.as_mut() {
                         // a UI mod holds the keyboard: its events, never the pads (melee_modhost::ui KEY_*)
                         let down = event.state == ElementState::Pressed;
@@ -1678,3 +1696,17 @@ mod ctrl_f_tests {
         assert_eq!(ctrl_f_route(false, true, false, true, true), (false, false, false));
     }
 }
+
+/// What the chat hook does with a key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyVerdict {
+    /// not chat's: the pads (or a UI mod) get it
+    Pass,
+    /// chat's: nothing else sees it
+    Swallow,
+    /// chat's, and a line just opened: every key the pads hold is let go
+    Opened,
+}
+
+/// The text chat's key hook (set once by the bin): `(KeyCode name, down, typed text, ctrl, alt, the key drives a pad)`.
+pub static CHAT_KEY: std::sync::OnceLock<fn(&str, bool, &str, bool, bool, bool) -> KeyVerdict> = std::sync::OnceLock::new();

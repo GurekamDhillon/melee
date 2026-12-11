@@ -25,6 +25,12 @@ use crate::{FRAME_SAMPLES, RATE};
 /// snapshot load rewrites (the audio capture bug, 63287ac06). Unset (tests, tools): a no-op.
 pub static HOST_HEAP: std::sync::OnceLock<fn(bool) -> bool> = std::sync::OnceLock::new();
 
+/// A mix added at the device, after the game's own sound (resampled and gained): proximity voice chat
+/// (`melee_voice::mix`). Called on the output thread with interleaved stereo at the device rate, full scale 1.0, and
+/// `master` 1.0 (0.0 while the game's volume is 0: muting the game mutes it too). It must never block. The game's
+/// ring, its cushion and so its latency are untouched; the sum is clamped to full scale.
+pub static POST_MIX: std::sync::OnceLock<fn(&mut [f32], u32, f32)> = std::sync::OnceLock::new();
+
 /// Run `f` with the game arena off (see [`HOST_HEAP`]).
 pub fn on_host_heap<R>(f: impl FnOnce() -> R) -> R {
     let Some(sw) = HOST_HEAP.get() else { return f() };
@@ -455,6 +461,8 @@ mod device {
         /// change far below hearing instead of the fill wandering into an underrun. Only when resampling (rate != 32 kHz).
         nominal: u32,
         rate: u32,
+        /// One callback's stereo frames, reused (the post mix runs over it).
+        scratch: Vec<f32>,
     }
 
     /// 2 ms of decay to silence, 4 ms of fade-in, at the device rate (set at open).
@@ -538,17 +546,38 @@ mod device {
         }
     }
 
+    /// `frames` device frames into `feed.scratch` (interleaved stereo, full scale 1.0): the game's sound, then the post
+    /// mix ([`POST_MIX`]), clamped. `base_ns` the device's hold time of the first.
+    fn render(feed: &mut Feed, frames: usize, base_ns: u64) {
+        let per = 1_000_000_000u64 / feed.rate.max(1) as u64;
+        feed.steer();
+        let mut out = std::mem::take(&mut feed.scratch);
+        out.clear();
+        for i in 0..frames {
+            feed.queued_ns = base_ns + i as u64 * per;
+            let (l, r) = feed.frame();
+            out.push(l);
+            out.push(r);
+        }
+        if let Some(post) = POST_MIX.get() {
+            let master = if feed.gain.load(Ordering::Relaxed) == 0f32.to_bits() { 0.0 } else { 1.0 };
+            post(&mut out, feed.rate, master);
+            for v in out.iter_mut() {
+                *v = v.clamp(-1.0, 1.0);
+            }
+        }
+        feed.scratch = out;
+    }
+
     fn fill<T: cpal::SizedSample + cpal::FromSample<f32>>(feed: &mut Feed, data: &mut [T], ch: usize, info: &cpal::OutputCallbackInfo) {
         let frames = (data.len() / ch.max(1)) as u32;
         feed.ring.cb_frames_max.fetch_max(frames, Ordering::Relaxed);
         feed.ring.cb_frames_last.store(frames, Ordering::Relaxed);
         let ts = info.timestamp();
         let base = ts.playback.duration_since(&ts.callback).map_or(0, |d| d.as_nanos() as u64);
-        let per = 1_000_000_000u64 / feed.rate.max(1) as u64;
-        feed.steer();
+        render(feed, frames as usize, base);
         for (i, f) in data.chunks_mut(ch).enumerate() {
-            feed.queued_ns = base + i as u64 * per;
-            let (l, r) = feed.frame();
+            let (l, r) = (feed.scratch[i * 2], feed.scratch[i * 2 + 1]);
             for (c, s) in f.iter_mut().enumerate() {
                 let v = match c {
                     0 => l,
@@ -608,6 +637,7 @@ mod device {
                 queued_ns: 0,
                 nominal: 0,
                 rate,
+                scratch: Vec::with_capacity(8192),
             };
             if rate == RATE {
                 feed.step = 0x10000;
@@ -655,6 +685,9 @@ mod device {
         /// Opening the device (WASAPI activation, RPC to the audio service) took 20-60% of the first match tick; done
         /// from the driver's creation on, it is ready (or nearly) by the time the game first needs it.
         pub fn open_async(ring: Arc<Ring>, gain: Arc<AtomicU32>, buffer_ms: u32, name: Option<String>) -> std::sync::mpsc::Receiver<Result<(u32, Held), String>> {
+            if let Some(path) = std::env::var("MELEE_AUDIO_DEVICE_DUMP").ok().filter(|p| !p.is_empty()) {
+                return dump_device(ring, gain, path);
+            }
             let (tx, rx) = std::sync::mpsc::channel();
             let spawned = std::thread::Builder::new().name("audio open".into()).spawn(move || {
                 let (stop_tx, stop) = std::sync::mpsc::channel::<()>();
@@ -682,6 +715,115 @@ mod device {
 
     /// Keeps an [`Device::open_async`] stream alive; dropping it closes the stream.
     pub struct Held(#[allow(dead_code)] std::sync::mpsc::Sender<()>);
+
+    /// Tests (Hero's `MELEE_AUDIO_DEVICE_DUMP`): no device is opened at all, so nothing is ever heard. A thread plays the
+    /// device instead, at 48 kHz on the wall clock in 10 ms callbacks, through the same resampler, gain and post mix, and
+    /// writes what a device would have played to `path` (32-bit float stereo WAV). `MELEE_AUDIO_DUMP_VOLUME=<percent>`
+    /// scales the game's own sound in it (the voices stay as they are).
+    fn dump_device(ring: Arc<Ring>, gain: Arc<AtomicU32>, path: String) -> std::sync::mpsc::Receiver<Result<(u32, Held), String>> {
+        const DRATE: u32 = 48_000;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let game_scale = std::env::var("MELEE_AUDIO_DUMP_VOLUME").ok().and_then(|v| v.trim().parse::<f32>().ok()).map(|p| (p / 100.0).clamp(0.0, 1.0));
+        let spawned = std::thread::Builder::new().name("audio dump".into()).spawn(move || {
+            let mut file = match File::create(&path) {
+                Ok(f) => std::io::BufWriter::new(f),
+                Err(e) => {
+                    let _ = tx.send(Err(format!("device dump {path}: {e}")));
+                    return;
+                }
+            };
+            let header = |bytes: u32| {
+                let mut h = Vec::with_capacity(44);
+                h.extend_from_slice(b"RIFF");
+                h.extend_from_slice(&(36 + bytes).to_le_bytes());
+                h.extend_from_slice(b"WAVEfmt ");
+                h.extend_from_slice(&16u32.to_le_bytes());
+                h.extend_from_slice(&3u16.to_le_bytes()); // IEEE float
+                h.extend_from_slice(&2u16.to_le_bytes());
+                h.extend_from_slice(&DRATE.to_le_bytes());
+                h.extend_from_slice(&(DRATE * 8).to_le_bytes());
+                h.extend_from_slice(&8u16.to_le_bytes());
+                h.extend_from_slice(&32u16.to_le_bytes());
+                h.extend_from_slice(b"data");
+                h.extend_from_slice(&bytes.to_le_bytes());
+                h
+            };
+            let _ = file.write_all(&header(0));
+            ring.dev_rate.store(DRATE, Ordering::Relaxed);
+            // the game's own sound at the dump volume: a gain of our own, the post mix still sees the game's mute
+            let own_gain = Arc::new(AtomicU32::new(gain.load(Ordering::Relaxed)));
+            let mut feed = Feed {
+                ring,
+                gain: own_gain.clone(),
+                step: (((RATE as u64) << 16) / DRATE as u64) as u32,
+                frac: 0,
+                hist: [(0.0, 0.0); TAPS],
+                pos: 0,
+                kernel: sinc_table(DRATE),
+                primed: false,
+                last: (0.0, 0.0),
+                ramp: 1.0,
+                starved: false,
+                clean: 0,
+                queued_ns: 0,
+                nominal: 0,
+                rate: DRATE,
+                scratch: Vec::with_capacity(2048),
+            };
+            feed.nominal = feed.step;
+            let (stop_tx, stop) = std::sync::mpsc::channel::<()>();
+            if tx.send(Ok((DRATE, Held(stop_tx)))).is_err() {
+                return;
+            }
+            eprintln!(
+                "melee_audio: device dump to {path}: no device opened, the device plays silence; starts at unix ms {}",
+                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis())
+            );
+            let mut written: u64 = 0;
+            let mut next = Instant::now();
+            loop {
+                if matches!(stop.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected)) {
+                    break;
+                }
+                let g = gain.load(Ordering::Relaxed);
+                own_gain.store(game_scale.map_or(g, |s| if f32::from_bits(g) == 0.0 { g } else { s.to_bits() }), Ordering::Relaxed);
+                render(&mut feed, (DRATE / 100) as usize, 0);
+                let mut bytes = Vec::with_capacity(feed.scratch.len() * 4);
+                for v in &feed.scratch {
+                    bytes.extend_from_slice(&v.to_le_bytes());
+                }
+                if file.write_all(&bytes).is_ok() {
+                    written += bytes.len() as u64;
+                }
+                if written % (DRATE as u64 * 8) < bytes.len() as u64 {
+                    // a size in the header every second, so a killed run still leaves a readable file
+                    let _ = file.flush();
+                    if let Ok(f) = file.get_mut().try_clone() {
+                        let mut f = f;
+                        let _ = f.seek(SeekFrom::Start(0)).and_then(|_| f.write_all(&header(written.min(u32::MAX as u64 - 44) as u32))).and_then(|_| f.seek(SeekFrom::End(0)));
+                    }
+                }
+                next += Duration::from_millis(10);
+                let now = Instant::now();
+                if next > now {
+                    std::thread::sleep(next - now);
+                } else if now - next > Duration::from_millis(200) {
+                    next = now;
+                }
+            }
+            let _ = file.flush();
+            let mut f = file.into_inner().ok();
+            if let Some(f) = f.as_mut() {
+                let _ = f.seek(SeekFrom::Start(0)).and_then(|_| f.write_all(&header(written.min(u32::MAX as u64 - 44) as u32)));
+            }
+        });
+        if let Err(e) = spawned {
+            let (tx, rx2) = std::sync::mpsc::channel();
+            let _ = tx.send(Err(format!("audio dump thread: {e}")));
+            return rx2;
+        }
+        rx
+    }
 }
 
 /// The output devices by name (Hero's `audio_list_devices`; empty without the `device` feature or a host).

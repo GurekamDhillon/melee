@@ -67,6 +67,8 @@ pub const TEXT_BODY: i32 = 1 << 12;
 /// Set-flow broadcast faces: bit 13 Barlow Condensed Bold, bit 14 Hasklig Bold (they win over weight / mono too).
 pub const TEXT_BROADCAST: i32 = 1 << 13;
 pub const TEXT_TAG: i32 = 1 << 14;
+/// Bit 15: Melee's own menu font from the player's disc (`FACE_SIS`; the sans face until the disc's is read).
+pub const TEXT_SIS: i32 = 1 << 15;
 
 /// The resolved style of a `role` word. v1.0 roles (0..5) resolve as before; out-of-range roles clamp.
 pub fn style(role: i32) -> TextStyle {
@@ -94,6 +96,9 @@ pub fn style(role: i32) -> TextStyle {
         st.upper = false;
     } else if role & TEXT_TAG != 0 {
         st.face = gu_font::FACE_TAG;
+        st.upper = false;
+    } else if role & TEXT_SIS != 0 {
+        st.face = gu_font::FACE_SIS;
         st.upper = false;
     }
     st
@@ -695,8 +700,8 @@ impl Batch {
                         return err(at, "text: non-finite");
                     }
                     let role = w(p + 8) as i32;
-                    // v1.1: the role in bits 0-7, style bits 8-14 and the size in 16-23 (GD_UI_TEXT_*); nothing else
-                    if !(0..ROLES.len() as i32).contains(&(role & 0xFF)) || role as u32 & !0x00FF_7FFF != 0 || (role >> 8) & 3 == 3 {
+                    // v1.1: the role in bits 0-7, style bits 8-15 and the size in 16-23 (GD_UI_TEXT_*); nothing else
+                    if !(0..ROLES.len() as i32).contains(&(role & 0xFF)) || role as u32 & !0x00FF_FFFF != 0 || (role >> 8) & 3 == 3 {
                         return err(at, "text: role");
                     }
                     let Ok(s) = core::str::from_utf8(&buf[p + 28..p + 28 + len]) else { return err(at, "text: not UTF-8") };

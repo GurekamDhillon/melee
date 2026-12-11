@@ -145,7 +145,8 @@ impl Practice {
     /// F5 / F6 / F7 toggle the presentation options (keyboard of the focused window; never the helper).
     pub fn keys(&mut self, pads: &melee_platform::PadSystem) {
         use winit::keyboard::KeyCode;
-        let down = [KeyCode::F5, KeyCode::F6, KeyCode::F7].map(|k| pads.focused && pads.keys_down.contains(&k));
+        // a voice session's mute key (F5 by default, voice_host.rs) is voice chat's while the session runs
+        let down = [KeyCode::F5, KeyCode::F6, KeyCode::F7].map(|k| pads.focused && pads.keys_down.contains(&k) && !crate::voice_host::owns_key(k));
         for i in 0..3 {
             if down[i] && !self.keys_prev[i] {
                 let (name, v) = match i {

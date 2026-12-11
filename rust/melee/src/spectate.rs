@@ -772,8 +772,13 @@ mod tests {
         let target = host.local_addr().unwrap().to_string();
         let th = std::thread::spawn(move || SpecClient::connect(&target, 7, (9, "t".into()), Duration::from_secs(5)).map(|(c, _)| c.cookie));
         let mut b = [0u8; 2048];
-        let (n, sp) = host.recv_from(&mut b).unwrap();
-        assert_eq!(b[4], b'H', "{n}");
+        // other tests run in parallel on loopback and may hit a reused port: skip anything that is not our hello
+        let sp = loop {
+            let (n, sp) = host.recv_from(&mut b).unwrap();
+            if n > 4 && b[..4] == MAGIC[..4] && b[4] == b'H' {
+                break sp;
+            }
+        };
         let pkt = |kind: u8, body: &[u8]| {
             let mut p = MAGIC.to_vec();
             p.push(kind);

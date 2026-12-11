@@ -365,8 +365,9 @@ confirmed input always wins** (a misprediction rolls back exactly as before), so
   `AdapterPeek` over the adapter's newest report; no script, no reset combo, no F9).
 - Receiver (`RbSession::submit_hint` / `prepare`): at most 8 entries per remote slot, a second pad for one target
   replaces the first, entries at or before the confirmed frame are dropped as inputs arrive.
-- Trust: a peer whose early guesses are wrong more than 60 % of the time after 64 judged guesses has its early pads
-  ignored for the rest of the match (the summary says `IGNORED (wrong W of G)`). `MELEE_TEST_EARLY_LIE=1` sends
+- Trust: a peer whose early guesses are over half wrong after 24 judged guesses (Melee Unlocked's numbers since
+  2026-12-09; before, 60 % of 64) has its early pads ignored for the rest of the match, logged once (`the peer's early
+  pads are IGNORED for this match` in a Slippi match; the summary says `IGNORED (wrong W of G)`). `MELEE_TEST_EARLY_LIE=1` sends
   made-up early pads (first button byte inverted).
 - Compatibility: a trailing capability byte on HELLO (guest) and ACCEPT (host), bit 0 = early inputs. It is only
   written when non-zero, so with the feature off the wire is byte-identical to the C build's (net_oracle); the C
@@ -391,6 +392,40 @@ confirmed input always wins** (a misprediction rolls back exactly as before), so
   match the `--slippi-out` CSV; the log says `the run ended mid-match; writing the evidence`.
 - The connection timeout (`--np-timeout`, 60 s) reports what it was waiting for when the room has no status line yet
   (`waiting for the guest's first packet: none arrived`, `waiting for the host's answer: no reply to our hello`).
+
+### Over the Slippi wire, with Melee Unlocked (2026-12-09, branch early-inputs)
+The owner asked for feature parity with Melee Unlocked (Dec 9), reversing the Nov 27 no. The Slippi transport is
+ported from Melee Unlocked 1.0.64 (`port/runtime/hle/slippi_net.cpp`, `docs/early-inputs.md`; Hero, GPL-2.0-or-later,
+used under GPL-3.0+), so early pads cross between our build and his Source Port:
+- Announcing: Melee Unlocked's build message (0xE0) has a capability byte whose bit 0 says "takes early pads". We do
+  not send a build message on our own: when a peer's 0xE0 arrives and our setting is on, we answer once per link with
+  `E0 'M' 'U' 'B' 01 <port> 00 00 00 01 00` (no mod, capability 0x01 only, no shield colour, nothing after: Melee
+  Unlocked reads the missing second capability byte as 0, an 0.9.x-layout build, so no later feature is claimed).
+  Between two of our builds the hello (0xDE) carries `FEAT_EARLY_INPUTS` (bit 3) instead, so neither sees a 0xE0.
+  Stock Slippi Dolphin sends neither and gets nothing new.
+- The early pad: `E1 'M' 'U' 'E' 01 <sender port> <target i32 BE, online frame> <8 pad bytes>`, unsequenced on
+  channel 1, sent only when the peer announced it; a received one is dropped unless both sides have it on and it is
+  from the remote player's port (`melee_net::slippi::{encode,decode}_early_pad`, `Client::early_both`).
+- Off the game thread: `enet::Host::unseq_sender` builds the datagram itself (header without a sent time, one
+  SEND_UNSEQUENCED command); the link's unsequenced group counter is an `Arc<AtomicU16>` shared with the host, so the
+  sampler's packets and the host's pads never collide in the peer's duplicate window. The game thread replaces the
+  sender when the match's active link changes (the decider keeps the link the peer's pads arrive on).
+- In the match (`play_net` `pre_tick` / `tick_slippi`): `np_early::EarlySender::start_slippi` judges the eight wire
+  bytes only (analog A/B never travel); targets are session frames converted to online frames on send and back on
+  receipt; received pads go to `RbSession::submit_hint`. The end of a Slippi match logs `netplay <side>: Slippi; early
+  inputs: ...; early pad messages received R, dropped D`.
+- Setting: "Early inputs" (Settings, Game; label as Melee Unlocked's, owner approval pending), on by default;
+  `MELEE_EARLY_INPUTS=0|1`. Read when the Slippi client is made: a change applies from the next connection.
+- Measured (2026-12-10, windowed loopback pairs of the play exe, Falcon v Fox, `MELEE_SLIPPI_TEST_RNG_OFFSET=1234`,
+  delay 2, inbound lag 30 ms + 0-10 ms jitter, `MELEE_TEST_EARLY_LEAD_MS=8`, np_fight / np_fight2 four times over,
+  2,520 frames): rollbacks decider 261 -> 230 (-12 %), guest 244 -> 203 (-17 %); resimulated frames 385 -> 360 and
+  376 -> 307; early guesses right 61 and 73, wrong 0. Per-frame checksums identical with early inputs on, off and with
+  a lying peer (2,521 frames each side). Tick work max 10.6 ms on / 10.4 ms off, 0 of 2,614 ticks over 16 ms either
+  way (the sampler is its own thread; the game thread only notes the poll and the scheduled frame). At 40 ms lag the
+  8 ms lead lands too late for most frames (right 1-2 per 720 frames), as Melee Unlocked's doc says of ~41 ms one way.
+  Trust: a peer with `MELEE_TEST_EARLY_LIE=1` was ignored after 24 of 24 wrong guesses, logged once.
+- Not done: Melee Unlocked's "early rollback" (an early pad that contradicts a frame already run on a guess starts the
+  rollback before the confirmed pad), Slippi 3.7.0 input suggestions (0x87), and the P2P SAMPLE path is unchanged.
 
 ### Measured (play_pair.sh, windowed peers on loopback, Falcon v Fox FD, `MELEE_TEST_EARLY_LEAD_MS=8`, jitter 10 ms)
 Rollbacks per 1000 match frames, host / guest (match lengths differ run to run, so per 1000 frames):

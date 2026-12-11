@@ -193,6 +193,12 @@ impl Audio {
         if headless || HOST_MIX.load(std::sync::atomic::Ordering::Relaxed) {
             return Ok(Audio { out: None, dev_open: false, capture: Some(Vec::new()), resume_cd: 0, in_match: false.into(), ducked: false.into(), last_underruns: 0, seg: Default::default() });
         }
+        // MELEE_AUDIO_DEVICE_DUMP (voice chat tests): the output path runs as with a device, but the "device" is a thread
+        // writing what it would play to a file; no real device is opened or listed, so a hidden run may use it
+        if std::env::var_os("MELEE_AUDIO_DEVICE_DUMP").is_some_and(|v| !v.is_empty()) {
+            let out = sim::Output::new(driver_config());
+            return Ok(Audio { out: Some(out), dev_open: false, capture: None, resume_cd: 0, in_match: false.into(), ducked: false.into(), last_underruns: 0, seg: Default::default() });
+        }
         // MELEE_WINDOW_HIDDEN: an agent's hidden run opens no device (the mix still runs, uncaptured). With
         // MELEE_AUDIO_DUMP it still runs the frame driver, deviceless (the WAV capture, the mixer gain log lines).
         if melee_platform::window_hidden() && std::env::var_os("MELEE_AUDIO_DUMP").is_some_and(|v| !v.is_empty()) {

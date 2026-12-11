@@ -1111,6 +1111,8 @@ impl RetailPlay {
         let gameplay = matches!(self.cur.1, 2 | 3);
         four = self.delay_line.apply(four, gameplay && self.net.is_none() && self.feed.is_none() && self.sync.is_none());
         let in_vs = self.engine().is_some_and(|e| !e.ended && e.mode_scene().1 == crate::play_net::SCENE_VS);
+        // proximity voice chat (voice_host.rs): push to talk, the mute key, the fighters' places; read only
+        crate::voice_host::tick(pads, &live_pads, in_vs && self.net.is_some() && self.feed.is_none());
         // the pose rig drives its ports' pads in the match (pose_rig.rs); offline only, never with a session
         let rig_on = self.pose_rig.is_some() && self.net.is_none() && self.sync.is_none() && self.feed.is_none() && !self.hosted;
         if rig_on && in_vs {
@@ -1142,6 +1144,14 @@ impl RetailPlay {
         // melee:// links (link_host.rs): an open confirmation takes the pads before the overlay and the game see them
         self.link_input(pads, &live_pads, &mut four);
         let overlay_keys = self.settings_input(pads, &live_pads, &mut four);
+        // text chat (chat.rs): a controller typing reaches the game neutral, before the UI captures and the rollback
+        // submit, so the peer and the replay see the same neutral pad this side plays
+        if self.feed.is_none() {
+            let _h = SysHeap::enter();
+            let online_match = self.net.is_some() && in_vs;
+            crate::chat::set_scene(online_match, melee_modes::tu::slippi_css::active());
+            crate::chat::filter_pads(&mut four);
+        }
         if let Some(u) = self.ui.as_mut() {
             u.set_native_modal(self.settings.as_ref().is_some_and(|o| o.open));
             u.set_session(pres_frame.session);
@@ -1583,6 +1593,10 @@ impl RetailPlay {
         // a rollback run whose GX decode is on its thread cannot switch interpolation on: its row saves for the next
         // launch instead of applying (rv45)
         crate::play_net::sync_interp_row(o, crate::play_net::interp_locked());
+        if o.open {
+            o.sync_voice_players();
+        }
+        o.voice_notice = crate::voice_host::notice();
         // the ladder's own select shows its state in Slippi's panel; elsewhere on a select the ticker sits low (the
         // select's BACK banner holds the top right)
         if melee_modes::tu::slippi_css::active() && melee_modes::tu::slippi_css::ladder().on {
@@ -1602,6 +1616,9 @@ impl RetailPlay {
         let offline = self.net.is_none() && !self.rollback_mode;
         for c in changes.into_iter().filter(|c| c.live) {
             let on = c.value == "1";
+            if crate::voice_host::apply(&c.key, &c.value) {
+                continue;
+            }
             match c.key.as_str() {
                 "volume" => {
                     let v: i32 = c.value.parse().unwrap_or(100);
@@ -1619,6 +1636,9 @@ impl RetailPlay {
                     } else {
                         melee_audio::ax::set_sfx_volume(v);
                     }
+                }
+                k if k.starts_with("chat_") => {
+                    crate::chat::setting_changed(k, &c.value);
                 }
                 crate::settings_overlay::LINK_HANDLER => {
                     let n = crate::links::apply_handler_row(on);

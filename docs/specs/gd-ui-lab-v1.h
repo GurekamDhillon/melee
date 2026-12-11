@@ -75,6 +75,7 @@ enum { GD_UI_ROLE_LABEL = 0, GD_UI_ROLE_VALUE, GD_UI_ROLE_BODY, GD_UI_ROLE_BIG, 
 #define GD_UI_TEXT_REGULAR (1 << 8)          /* weight override: regular */
 #define GD_UI_TEXT_BOLD    (2 << 8)          /* weight override: bold */
 #define GD_UI_TEXT_MONO    (1 << 10)         /* JetBrains Mono instead of Inter */
+#define GD_UI_TEXT_SIS     (1 << 13)         /* Melee's own menu font from the player's disc (Inter until it is read) */
 #define GD_UI_TEXT_SIZE(px) (((px) & 0xFF) << 16) /* line height in canvas units, 1..255 (0: the role's size) */
 enum { GD_UI_ALIGN_LEFT = 0, GD_UI_ALIGN_CENTER = 1, GD_UI_ALIGN_RIGHT = 2 };
 /* Shapes. BOX: a rounded box; radius >= half the short side makes a pill or a circle; border > 0 draws that width in
@@ -118,6 +119,7 @@ unsigned gd_ui_kit_id(const char* name, unsigned len);
 int      gd_ui_log(const char* s, unsigned len);                  /* a log line (headless checks); <= 16 per present */
 unsigned gd_ui_tex_load(const char* path, unsigned len);        /* .png in the mod's package dir, <= 512x512 */
 int      gd_ui_band_rect(float out[6]);                          /* GAP-0: band x,y,w,h and window w,h in pixels */
+int      gd_ui_chat_view(void* out, int cap);                    /* first-party only: the text chat service's view (melee/src/chat.rs encode_view); bytes, 0 none, <0 too small */
 /* gd-ui-v1.5 records (uiremake): OP_SHAPE kind 4 = a soft (Gaussian) shadow of a rounded box, spread = the blur's
  * standard deviation; OP_SHAPE4 (16) = a box with a radius for each corner: x, y, w, h, r_tl, r_tr, r_br, r_bl,
  * border, fill RGBA, border RGBA. */

@@ -18,6 +18,8 @@
 
 pub mod app;
 pub mod blob;
+pub mod chat_pad;
+pub mod chat_wire;
 pub mod early;
 pub mod enet;
 pub mod hash;
@@ -37,6 +39,7 @@ pub mod slippi_viewer;
 pub mod time_sync;
 pub mod transport;
 pub mod validate;
+pub mod voice;
 pub mod wire;
 pub mod yougame_room;
 pub mod yougame_punch;

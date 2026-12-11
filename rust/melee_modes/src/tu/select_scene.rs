@@ -730,12 +730,12 @@ mod tests {
         let s = Sprite { tex: 1, tw: 4, th: 4, ..Sprite::NONE };
         let many = vec![s; MAX_SPRITES + 10];
         publish(true, false, 3.0, &many, 7, false);
-        let h = snapshot();
+        let h = hooks_snapshot();
         assert_eq!(h.n, MAX_SPRITES);
         assert_eq!(h.tick, 7);
         assert_eq!(h.scale, 3.0);
         publish(false, false, 0.0, &[], 8, false);
-        let h = snapshot();
+        let h = hooks_snapshot();
         assert_eq!((h.n, h.on, h.scale), (0, false, 1.0));
     }
 }

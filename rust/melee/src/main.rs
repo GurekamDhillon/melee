@@ -242,18 +242,19 @@ struct DebugAlloc;
 /// rollback load would rewind a static counter while every thread's system-heap blocks stay as they are (and a thread
 /// allocating during a load, e.g. slippi-netplay's socket readers, left it differing from the snapshot: MELEE_SNAP_CHECK
 /// failed on it). The static only holds the cell's address, set once in `main` before any snapshot base exists.
-static SYS_LIVE_CELL: std::sync::atomic::AtomicPtr<std::sync::atomic::AtomicIsize> = std::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
-fn sys_live() -> &'static std::sync::atomic::AtomicIsize {
+static SYS_LIVE_CELL: std::sync::atomic::AtomicPtr<[std::sync::atomic::AtomicIsize; SYS_CELLS]> = std::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
+/// Cell 0: the live total; cell 1 + k: live bytes in blocks of 2^k..2^(k+1) bytes (the mem line's size histogram).
+const SYS_CELLS: usize = 41;
+fn sys_cells() -> &'static [std::sync::atomic::AtomicIsize; SYS_CELLS] {
     use std::sync::atomic::{AtomicIsize, Ordering};
     let p = SYS_LIVE_CELL.load(Ordering::Acquire);
     if !p.is_null() {
         return unsafe { &*p };
     }
     // System directly: this runs inside the allocator
-    let l = std::alloc::Layout::new::<AtomicIsize>();
-    let n = unsafe { std::alloc::GlobalAlloc::alloc(&std::alloc::System, l) } as *mut AtomicIsize;
+    let l = std::alloc::Layout::new::<[AtomicIsize; SYS_CELLS]>();
+    let n = unsafe { std::alloc::GlobalAlloc::alloc_zeroed(&std::alloc::System, l) } as *mut [AtomicIsize; SYS_CELLS];
     assert!(!n.is_null(), "system heap counter");
-    unsafe { n.write(AtomicIsize::new(0)) };
     match SYS_LIVE_CELL.compare_exchange(core::ptr::null_mut(), n, Ordering::AcqRel, Ordering::Acquire) {
         Ok(_) => unsafe { &*n },
         Err(won) => {
@@ -262,13 +263,26 @@ fn sys_live() -> &'static std::sync::atomic::AtomicIsize {
         }
     }
 }
-/// The system heap's live bytes (see `sys_live`).
+/// The system heap's live bytes (see `sys_cells`).
 pub fn sys_live_bytes() -> isize {
-    sys_live().load(std::sync::atomic::Ordering::Relaxed)
+    sys_cells()[0].load(std::sync::atomic::Ordering::Relaxed)
+}
+/// The system heap's live bytes by block size, largest share first: (lower bound of the size class, KB), the top `n`.
+pub fn sys_live_by_size(n: usize) -> Vec<(usize, isize)> {
+    let c = sys_cells();
+    let mut v: Vec<(usize, isize)> = (0..SYS_CELLS - 1).map(|k| (1usize << k, c[k + 1].load(std::sync::atomic::Ordering::Relaxed) >> 10)).filter(|&(_, kb)| kb > 0).collect();
+    v.sort_by(|a, b| b.1.cmp(&a.1));
+    v.truncate(n);
+    v
 }
 #[inline]
-fn sys_add(n: isize) {
-    sys_live().fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+fn sys_add(size: usize, sign: isize) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let c = sys_cells();
+    let n = size as isize * sign;
+    c[0].fetch_add(n, Relaxed);
+    let k = (usize::BITS - 1 - size.max(1).leading_zeros()) as usize;
+    c[1 + k.min(SYS_CELLS - 2)].fetch_add(n, Relaxed);
 }
 static LEAK_ALLOC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static GUARD_ALLOC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -346,7 +360,7 @@ unsafe impl std::alloc::GlobalAlloc for DebugAlloc {
         if l.size() >= guard_min() && GUARD_ALLOC.load(std::sync::atomic::Ordering::Relaxed) {
             return guard::alloc(l.size(), l.align());
         }
-        sys_add(l.size() as isize);
+        sys_add(l.size(), 1);
         if melee_core::frameprof::on() {
             melee_core::frameprof::alloc(l.size(), false);
         }
@@ -372,7 +386,7 @@ unsafe impl std::alloc::GlobalAlloc for DebugAlloc {
         if l.size() >= guard_min() && GUARD_ALLOC.load(std::sync::atomic::Ordering::Relaxed) {
             return guard::free(p);
         }
-        sys_add(-(l.size() as isize));
+        sys_add(l.size(), -1);
         std::alloc::System.dealloc(p, l)
     }
     unsafe fn alloc_zeroed(&self, l: std::alloc::Layout) -> *mut u8 {
@@ -392,7 +406,7 @@ unsafe impl std::alloc::GlobalAlloc for DebugAlloc {
         if l.size() >= guard_min() && GUARD_ALLOC.load(std::sync::atomic::Ordering::Relaxed) {
             return guard::alloc(l.size(), l.align()); // VirtualAlloc pages are zeroed
         }
-        sys_add(l.size() as isize);
+        sys_add(l.size(), 1);
         std::alloc::System.alloc_zeroed(l)
     }
     unsafe fn realloc(&self, p: *mut u8, l: std::alloc::Layout, n: usize) -> *mut u8 {
@@ -440,7 +454,8 @@ unsafe impl std::alloc::GlobalAlloc for DebugAlloc {
         } else {
             let q = std::alloc::System.realloc(p, l, n);
             if !q.is_null() {
-                sys_add(n as isize - l.size() as isize);
+                sys_add(l.size(), -1);
+                sys_add(n, 1);
             }
             q
         }
@@ -661,7 +676,7 @@ fn main_inner() -> ExitCode {
     if let Some(r) = melee_platform::yougame_saves::start() {
         eprintln!("yougame: saves: cloud {} down {:?} up {:?} same {}", r.cloud, r.downloaded, r.uploaded, r.same);
     }
-    sys_live(); // the counter's cell exists before any snapshot base is captured
+    sys_cells(); // the counter's cell exists before any snapshot base is captured
     melee_modes::tu::explore::install(); // Envoy exploration rooms: hooks only with MELEE_ENVOY_EXPLORE=1
     melee_modes::tu::geno_boss_coll::install(); // boss-carried collision harness: only with MELEE_BOSS_PLATFORM
     controls_store::install(); // fighter-controls preferences: fighter_controls.cfg (YOUGAME_DATA or beside settings.cfg)

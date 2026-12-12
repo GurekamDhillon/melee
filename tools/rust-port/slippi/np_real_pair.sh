@@ -13,7 +13,7 @@ mkdir -p "$O"; O="$(cd "$O" && pwd)"
 B="${EXE:-$repo/build/cargo/${PROFILE:-$([ -n "${RELEASE:-}" ] && echo release || echo fast)}/melee.exe}"
 code() { python -I -c 'import json,sys; print(json.load(open(sys.argv[1],encoding="utf-8"))["connectCode"])' "$1"; }
 C1=$(code "$U1"); C2=$(code "$U2")
-export MELEE_VOLUME=3 MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1
+export MELEE_VOLUME=0 MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1
 P1=${PORT1:-$((41000 + RANDOM % 5000))}; P2=$((P1 + 5000))
 F=${FRAMES:-2400}
 MELEE_WINDOW_TITLE="slippi5:engine:acct1:real" "$B" slippi-netplay --mm enet://mm.slippi.gg:43113 --mm-real --user-json "$U1" \

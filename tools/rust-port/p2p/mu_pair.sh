@@ -12,7 +12,7 @@ if [ -z "${GW_ISO_VANILLA:-}" ]; then
   GW_ISO_VANILLA=$(find "$HOME/melee_linux_test" -maxdepth 1 -name '*Smash*.iso' | head -1)
 fi
 export GW_ISO_VANILLA
-export MELEE_INPUT=n MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_HIDDEN=1 MELEE_VOLUME=3
+export MELEE_INPUT=n MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_HIDDEN=1 MELEE_VOLUME=0
 PA=$((40000 + RANDOM % 10000)); PB=$((PA + 1))
 SEED=$(printf '%08X' $((RANDOM * 65536 + RANDOM)))
 common=(--p2p-chars 2/0:9/1 --p2p-stage 31 --p2p-seed "$SEED" --p2p-delay 2 --p2p-names A:B --p2p-connect-seconds 30 --frames "$FRAMES")

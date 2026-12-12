@@ -27,7 +27,7 @@ DOLPHIN_USER_DIR="$(cygpath -w "$UB/pb1")" powershell -NoProfile -ExecutionPolic
 DOLPHIN_USER_DIR="$(cygpath -w "$UB/pb2")" powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$dol/run_dolphin.ps1")" -Slp "$SLPW" -Out "$(cygpath -w "$OUT/run2")" -TimeoutSec 240 > "$OUT/run2/dolphin.run.txt" 2>&1 &
 # the engine runs while Dolphin plays
 cmp_one() { # mode dir
-  LLVM_PROFILE_FILE="$PROF/$name.$1.%p.profraw" MELEE_WINDOW_UNFOCUSED=1 MELEE_VOLUME=3 \
+  LLVM_PROFILE_FILE="$PROF/$name.$1.%p.profraw" MELEE_WINDOW_UNFOCUSED=1 MELEE_VOLUME=0 \
     "$EXE" slpcheck --slp "$SLP" --full --iso "$GW_ISO_VANILLA" "--$1" --nhv1-out "$OUT/$2/rust.csv" > "$OUT/$2/rust.log" 2>&1
 }
 cmp_one cpu-slots inputs

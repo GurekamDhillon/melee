@@ -17,11 +17,15 @@ display options (flag > MELEE_<KEY> env > settings.cfg key > default):
   --fullscreen[=borderless|exclusive] | --windowed
                                    start fullscreen; Alt+Enter toggles at any time. Key `fullscreen`
                                    (off|borderless|exclusive), default off. Exclusive uses the monitor's largest mode.
-  --window WxH                     window client size, default 1280x960 (1280x720 with --widescreen). Key `window`.
+  --window WxH                     window client size, default 1280x960 (1280x720 with --widescreen). Key `window`
+                                   (the overlay's Window size: windowed only, resizes at once).
   --render-scale N|auto            internal resolution, N x 480 lines (1..8); auto follows the window. Key
                                    `render_scale`, default auto.
   --msaa 1|2|4|8                   multisample anti-aliasing of the EFB pass (falls back to what the GPU supports).
                                    Key `msaa`, default 1 (off; auto render scale already supersamples small windows).
+  --anisotropy 1|2|4|8|16          anisotropic filtering of the game's textures (presentation only; capped at what the
+                                   GPU supports; off in low-spec mode). Key `anisotropy`, default 16 (exported to the
+                                   renderer as MELEE_ANISO, which it replaces).
   --vsync on|off                   Key `vsync`, default on.
   --widescreen-mode renderer|camera
                                    how widescreen widens: `renderer` (default) widens perspective draws in the
@@ -39,7 +43,9 @@ display options (flag > MELEE_<KEY> env > settings.cfg key > default):
                                    past the newest (no added latency). Key `interp_mode`, default interpolate.
   --frame-latency 1|2|3            frames queued ahead of the display. Key `frame_latency`, default 2.
   --save-display                   write the resolved display options to settings.cfg.
-The content keeps its aspect: letterbox / pillarbox bars fill the rest of the window.";
+The content keeps its aspect: letterbox / pillarbox bars fill the rest of the window. Key `aspect` (env MELEE_ASPECT;
+the settings overlay's Aspect ratio, live) shapes it: `4:3` (default) the frame as rendered, `73:60` a 4:3 frame at
+Melee's authored camera shape (a widescreen frame keeps its own), `stretch` the whole window.";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Display {
@@ -49,6 +55,8 @@ pub struct Display {
     /// None: auto.
     pub render_scale: Option<u32>,
     pub msaa: u32,
+    /// Anisotropic filtering, 1 (off) / 2 / 4 / 8 / 16.
+    pub anisotropy: u32,
     pub vsync: bool,
     /// Widescreen through the cameras (the C build's) instead of the renderer.
     pub camera_widescreen: bool,
@@ -82,6 +90,18 @@ fn parse_scale(v: &str) -> Option<Option<u32>> {
         return Some(None);
     }
     v.parse::<u32>().ok().filter(|&n| n >= 1).map(|n| Some(n.min(melee_gx::render::Renderer::MAX_SCALE)))
+}
+
+/// The anisotropy levels (an optional trailing `x`; `off` / 0 is 1).
+pub(crate) fn parse_aniso(v: &str) -> Option<u32> {
+    match v.trim().trim_end_matches(['x', 'X']).to_ascii_lowercase().as_str() {
+        "0" | "1" | "off" => Some(1),
+        "2" => Some(2),
+        "4" => Some(4),
+        "8" => Some(8),
+        "16" => Some(16),
+        _ => None,
+    }
 }
 
 fn parse_msaa(v: &str) -> Option<u32> {
@@ -146,6 +166,16 @@ impl Display {
                 None => 1,
             },
         };
+        // a saved value it cannot read is the default (as msaa: a settings file never stops the game)
+        let anisotropy = match get("--anisotropy") {
+            Some(v) => parse_aniso(&v).ok_or_else(|| bad("anisotropy", &v))?,
+            None => lookup("anisotropy").map_or(16, |v| {
+                parse_aniso(&v).unwrap_or_else(|| {
+                    eprintln!("display: saved anisotropy '{}' is not 1/2/4/8/16: using 16", v.trim());
+                    16
+                })
+            }),
+        };
         let vsync = match get("--vsync").or_else(|| lookup("vsync")) {
             Some(v) => parse_bool(&v).ok_or_else(|| bad("vsync", &v))?,
             None => true,
@@ -187,7 +217,7 @@ impl Display {
             Some(v) => v.trim().parse::<u32>().ok().filter(|n| (1..=3).contains(n)).ok_or_else(|| bad("frame-latency", &v))?,
             None => 2,
         };
-        Ok(Display { widescreen, fullscreen, window, render_scale, msaa, vsync, camera_widescreen, fps_cap, vrr, interp, extrapolate, frame_latency })
+        Ok(Display { widescreen, fullscreen, window, render_scale, msaa, anisotropy, vsync, camera_widescreen, fps_cap, vrr, interp, extrapolate, frame_latency })
     }
 
     /// Resolve against the real environment and settings.cfg.
@@ -215,6 +245,7 @@ impl Display {
             ("window", format!("{}x{}", self.window.0, self.window.1)),
             ("render_scale", self.render_scale.map_or("auto".to_string(), |n| n.to_string())),
             ("msaa", self.msaa.to_string()),
+            ("anisotropy", self.anisotropy.to_string()),
             ("vsync", if self.vsync { "on" } else { "off" }.to_string()),
             ("widescreen_mode", if self.camera_widescreen { "camera" } else { "renderer" }.to_string()),
             ("fps_cap", if self.fps_cap == 0 { "off".to_string() } else { self.fps_cap.to_string() }),
@@ -233,6 +264,9 @@ impl Display {
             None => std::env::remove_var("MELEE_RENDER_SCALE"),
         }
         std::env::set_var("MELEE_MSAA", self.msaa.to_string());
+        // the renderer's own name (not MELEE_ANISOTROPY, the settings key's override: the overlay would then read
+        // every later change as overridden by the environment)
+        std::env::set_var("MELEE_ANISO", self.anisotropy.to_string());
         std::env::set_var("MELEE_VSYNC", if self.vsync { "on" } else { "off" });
         std::env::set_var("MELEE_WIDESCREEN_MODE", if self.camera_widescreen { "camera" } else { "renderer" });
         std::env::set_var("MELEE_FPS_CAP", self.fps_cap.to_string());
@@ -269,6 +303,60 @@ impl Display {
     }
 }
 
+/// settings.cfg `aspect` (`MELEE_ASPECT` wins; melee_gx `PresentAspect`): how the picture is fitted to the window. Not a
+/// [`Display`] field: the overlay changes it live in the renderer, and nothing below the presenter reads it. A value
+/// it cannot read is the default, as a settings file never stops the game.
+pub fn aspect_setting() -> melee_gx::render::PresentAspect {
+    aspect_from(crate::cfg::text("aspect"), false)
+}
+
+/// `warn`: log an unreadable value (once, at start-up; the overlay reads it again silently).
+fn aspect_from(v: Option<String>, warn: bool) -> melee_gx::render::PresentAspect {
+    let Some(v) = v else { return Default::default() };
+    melee_gx::render::PresentAspect::parse(&v).unwrap_or_else(|| {
+        if warn {
+            eprintln!("display: aspect '{}' is not 4:3 / 73:60 / stretch: using 4:3", v.trim());
+        }
+        Default::default()
+    })
+}
+
+#[cfg(test)]
+mod aspect_tests {
+    use super::aspect_from;
+    use melee_gx::render::PresentAspect;
+
+    #[test]
+    fn saved_aspect_reads_and_falls_back() {
+        assert_eq!(aspect_from(None, false), PresentAspect::FourThree);
+        assert_eq!(aspect_from(Some("73:60".into()), false), PresentAspect::Melee);
+        assert_eq!(aspect_from(Some("stretch".into()), false), PresentAspect::Stretch);
+        assert_eq!(aspect_from(Some("16:10".into()), true), PresentAspect::FourThree);
+    }
+
+    #[test]
+    fn overlay_row_is_live_and_cycles_the_three_shapes() {
+        let mut o = crate::settings_overlay::Overlay::new(40);
+        o.save = false;
+        let (live, start, _) = o.row_state("aspect").expect("the VIDEO page has Aspect ratio");
+        assert!(live);
+        let mut seen = vec![start.clone()];
+        for _ in 0..3 {
+            assert!(o.step_row("aspect", 1));
+            let c = o.take_changes();
+            assert_eq!(c.len(), 1);
+            assert!(c[0].live && c[0].key == "aspect");
+            assert!(PresentAspect::parse(&c[0].value).is_some(), "{}", c[0].value);
+            seen.push(c[0].value.clone());
+        }
+        // three steps go round: 4:3 -> 73:60 -> stretch -> 4:3
+        assert_eq!(seen[3], start);
+        let mut names: Vec<_> = seen[..3].to_vec();
+        names.sort();
+        assert_eq!(names, vec!["4:3", "73:60", "stretch"]);
+    }
+}
+
 static CURRENT: std::sync::OnceLock<Display> = std::sync::OnceLock::new();
 
 /// The options [`setup`] resolved (the defaults before it ran).
@@ -276,12 +364,28 @@ pub fn current() -> Display {
     CURRENT.get().cloned().unwrap_or_else(|| Display::resolve(&[], &mut |_| None).unwrap())
 }
 
+/// The settings overlay's "Window size" in game: the window takes `v` (`WxH`, logical pixels as at start-up) at once,
+/// unless it is fullscreen (the row is hidden there) or `v` is not a size. Presentation only: the resize reaches the
+/// presenter and the renderer-side widescreen as a drag would (the camera-mode sim view stays the launch's). Returns
+/// whether a resize was asked for (the OS may give a smaller window than a desktop can hold).
+pub fn apply_window_size(window: &winit::window::Window, v: &str) -> bool {
+    match parse_size(v) {
+        Some((w, h)) if window.fullscreen().is_none() => {
+            let _ = window.request_inner_size(winit::dpi::LogicalSize::new(w, h));
+            true
+        }
+        _ => false,
+    }
+}
+
 /// Resolve, apply and log the display options for `melee play` (and `--save-display`). Err: a bad value.
 pub fn setup(args: &[String]) -> Result<Display, String> {
     let d = Display::from_args(args)?;
     d.apply();
+    let aspect = aspect_from(crate::cfg::text("aspect"), true);
+    melee_gx::render::set_launch_aspect(aspect);
     let _ = CURRENT.set(d.clone());
-    eprintln!("play: display {}", d.summary());
+    eprintln!("play: display {} aspect={}", d.summary(), aspect.name());
     if args.iter().any(|a| a == "--save-display") {
         match d.save() {
             Ok(p) => eprintln!("play: display options saved to {}", p.display()),
@@ -303,7 +407,7 @@ mod tests {
     fn defaults_and_precedence() {
         let none = |_: &str| None;
         let d = Display::resolve(&a(&[]), &mut { none }).unwrap();
-        assert_eq!(d, Display { widescreen: false, fullscreen: FullscreenMode::Off, window: (1280, 960), render_scale: None, msaa: 1, vsync: true, camera_widescreen: false, fps_cap: 0, vrr: "auto".into(), interp: false, extrapolate: false, frame_latency: 2 });
+        assert_eq!(d, Display { widescreen: false, fullscreen: FullscreenMode::Off, window: (1280, 960), render_scale: None, msaa: 1, anisotropy: 16, vsync: true, camera_widescreen: false, fps_cap: 0, vrr: "auto".into(), interp: false, extrapolate: false, frame_latency: 2 });
         // an old saved "auto" reads as off
         assert!(!Display::resolve(&a(&["--interp", "auto"]), &mut { none }).unwrap().interp);
         let d = Display::resolve(&a(&["--fps-cap", "144", "--vrr", "on", "--interp", "on", "--interp-mode", "extrapolate", "--widescreen-mode", "camera", "--frame-latency", "1"]), &mut { none }).unwrap();
@@ -326,12 +430,18 @@ mod tests {
         let d = Display::resolve(&a(&["--fullscreen=exclusive", "--vsync", "off"]), &mut { none }).unwrap();
         assert!(d.fullscreen == FullscreenMode::Exclusive && !d.vsync);
         assert!(Display::resolve(&a(&["--msaa", "3"]), &mut { none }).is_err());
+        // anisotropy: the flag is strict, a bad saved value is the default
+        assert_eq!(Display::resolve(&a(&["--anisotropy", "16x"]), &mut { none }).unwrap().anisotropy, 16);
+        assert_eq!(Display::resolve(&a(&["--anisotropy", "off"]), &mut { none }).unwrap().anisotropy, 1);
+        assert!(Display::resolve(&a(&["--anisotropy", "3"]), &mut { none }).is_err());
+        assert_eq!(Display::resolve(&a(&[]), &mut |k: &str| (k == "anisotropy").then(|| "8".to_string())).unwrap().anisotropy, 8);
+        assert_eq!(Display::resolve(&a(&[]), &mut |k: &str| (k == "anisotropy").then(|| "junk".to_string())).unwrap().anisotropy, 16);
         assert!(Display::resolve(&a(&["--window", "big"]), &mut { none }).is_err());
     }
 
     #[test]
     fn rows_round_trip() {
-        let d = Display { widescreen: true, fullscreen: FullscreenMode::Borderless, window: (1600, 900), render_scale: Some(2), msaa: 4, vsync: false, camera_widescreen: false, fps_cap: 240, vrr: "off".into(), interp: true, extrapolate: true, frame_latency: 1 };
+        let d = Display { widescreen: true, fullscreen: FullscreenMode::Borderless, window: (1600, 900), render_scale: Some(2), msaa: 4, anisotropy: 16, vsync: false, camera_widescreen: false, fps_cap: 240, vrr: "off".into(), interp: true, extrapolate: true, frame_latency: 1 };
         let rows = d.rows();
         let mut lk = |k: &str| rows.iter().find(|(r, _)| *r == k).map(|(_, v)| v.clone());
         assert_eq!(Display::resolve(&[], &mut lk).unwrap(), d);

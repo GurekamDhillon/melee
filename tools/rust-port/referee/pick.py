@@ -8,7 +8,7 @@ For each replay (in order): `melee slpcheck` with the referee capture on (MELEE_
 `--features referee`), then `mex-import referee --capture ... --cov-in COV --cov-out NEW`; a replay that adds branch
 outcomes is kept (its capture stays, COV becomes NEW), the others are dropped. Prints one line per replay and writes
 DIR/kept.txt (paths) and DIR/cov.tsv (cumulative coverage), DIR/<name>/summary.txt per kept replay.
-Game runs: hidden window, no OS input, adapter ignored, volume 3, one at a time, below-normal priority where the OS
+Game runs: hidden window, no OS input, adapter ignored, volume 0, one at a time, below-normal priority where the OS
 allows. The replay paths and captures stay under DIR (git-ignored workspace _build/).
 """
 import argparse, os, re, shutil, subprocess, sys
@@ -36,7 +36,7 @@ def main():
         d = os.path.join(a.work, name)
         os.makedirs(d, exist_ok=True)
         cap = os.path.join(d, "capture.txt")
-        env = dict(os.environ, MELEE_INPUT="n", MELEE_PAD_IGNORE_ADAPTER="1", MELEE_WINDOW_HIDDEN="1", MELEE_VOLUME="3",
+        env = dict(os.environ, MELEE_INPUT="n", MELEE_PAD_IGNORE_ADAPTER="1", MELEE_WINDOW_HIDDEN="1", MELEE_VOLUME="0",
                    MELEE_WINDOW_TITLE=f"referee-mvp:pick-{name}", MELEE_REFEREE_OUT=cap, MELEE_REFEREE_FNS=a.fns,
                    MELEE_REFEREE_MAX=a.max)
         cmd = [a.melee, "slpcheck", "--slp", rp, "--full"] + (["--frames", a.frames] if a.frames else [])

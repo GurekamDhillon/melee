@@ -3,7 +3,7 @@ export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are
 # Gameplay-code scenario checks (docs/rust-port/notes/gameplay-codes.md): each row runs one scenario twice headless
 # through `melee golden` (off = no --codes, on = --codes LIST) and compares the per-frame hash CSVs.
 #   expect "diff": on != off (the code changes the match);  "same": on == off (the code must not touch this match).
-# Needs GW_ISO_VANILLA (the workspace .env, never printed). No OS input: CPUs / idle pads only, unfocused, volume 3.
+# Needs GW_ISO_VANILLA (the workspace .env, never printed). No OS input: CPUs / idle pads only, unfocused, volume 0.
 #   bash tools/rust-port/codes/run_codes.sh [NAME_FILTER]
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -11,7 +11,7 @@ repo="$(cd "$here/../../.." && pwd)"
 cd "$repo"
 ws="${GW_WORKSPACE:-E:/Projects/Melee Workspace}"
 if [ -z "${GW_ISO_VANILLA:-}" ] && [ -f "$ws/.env" ]; then set -a; . "$ws/.env"; set +a; fi
-export MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_VOLUME=3 MELEE_SCENARIO_TSV="$here/codes.tsv"
+export MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_VOLUME=0 MELEE_SCENARIO_TSV="$here/codes.tsv"
 exe="${MELEE_EXE:-$repo/build/cargo/${PROFILE:-release}/melee.exe}"
 tmp="${TEMP:-/tmp}/codes.$$"; mkdir -p "$tmp"
 fail=0

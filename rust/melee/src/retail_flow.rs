@@ -1653,10 +1653,14 @@ impl RetailPlay {
                     o.set_value(&c.key, n.0);
                     o.set_note(&c.key, n.1);
                 }
+                // the window takes the new size at the next present (display.rs apply_window_size)
+                "window" => self.video.push((c.key.clone(), c.value.clone())),
                 "action:menu" => self.exit_req = Some(true),
                 "action:quit" => self.exit_req = Some(false),
                 "action:ladder_account" => crate::ladder_client::account_action(),
                 "overlay" => self.hud_request = Some(on),
+                // presentation only (the renderer's fit): the presenter takes it at its next present
+                "aspect" => self.video.push((c.key.clone(), c.value.clone())),
                 "vsync" | "fps_cap" | "interp" => {
                     let p = self.pacing.get_or_insert_with(Default::default);
                     match c.key.as_str() {
@@ -1668,7 +1672,7 @@ impl RetailPlay {
                         _ => p.interp = Some(c.value == "on"),
                     }
                 }
-                "interp_mode" | "render_scale" => self.video.push((c.key.clone(), c.value.clone())),
+                "interp_mode" | "render_scale" | "anisotropy" => self.video.push((c.key.clone(), c.value.clone())),
                 "widescreen" => {
                     // renderer-side widescreen only (the camera mode is fixed for the run): the game's view hooks keep
                     // answering 4:3, the presenter widens, the next frame takes the new content aspect
@@ -2211,10 +2215,17 @@ impl RetailPlay {
         }
         for (k, v) in self.video.drain(..) {
             match k.as_str() {
+                "window" => {
+                    if !crate::display::apply_window_size(window, &v) {
+                        log(&format!("video: window {v} not applied (fullscreen, or not a size)"));
+                    }
+                }
                 "vsync" => p.set_vsync(v == "1"),
                 "render_scale" => p.set_render_scale(v.parse().ok()),
+                "anisotropy" => p.set_anisotropy(v.parse().unwrap_or(1)),
                 "interp_mode" => p.set_interp_mode(melee_gx::interp::Mode::parse(&v).unwrap_or_default()),
                 "widescreen" => p.set_true_widescreen(melee_engine::view::renderer_widen()),
+                "aspect" => p.renderer.set_present_aspect(melee_gx::render::PresentAspect::parse(&v).unwrap_or_default()),
                 _ => {}
             }
             log(&format!("video: {k} = {v} (live)"));
@@ -2230,13 +2241,16 @@ impl RetailPlay {
             p.prewarm_aspect(melee_engine::view::wide_aspect());
         }
         let mut ui_set = false;
+        // --hide-names / --hide-hud on a replay or a spectated match (hide.rs): none of our window layers (the mods'
+        // layer with chat, the set-flow plates, the ladder ticker) unless the settings overlay is open (asked for)
+        let clean = self.feed.is_some() && melee_engine::present_mask::names() && !self.settings.as_ref().is_some_and(|o| o.open);
         if let Some(u) = self.ui.as_mut() {
             ui_set = true;
             let (w, h) = p.size();
             u.set_window(w, h);
             let _z = melee_core::tracy::zone("ui (gd_ui frame)");
             let t = std::time::Instant::now();
-            u.with_frame(|f, a| p.renderer.set_ui(Some(f), a));
+            u.with_frame(|f, a| p.renderer.set_ui(Some(f).filter(|_| !clean), a));
             u.stages[5].push(t.elapsed().as_nanos().min(u32::MAX as u128) as u32);
             if melee_core::frameprof::on() {
                 melee_core::frameprof::add(melee_core::frameprof::C::UiNs, t.elapsed().as_nanos() as u64);
@@ -2245,7 +2259,7 @@ impl RetailPlay {
             // the native layers' shared batch (nothing at all while nothing shows; one empty frame after it goes, kept
             // due across ticks until a present hands it)
             ui_set = true;
-            p.renderer.set_ui(Some(f), a);
+            p.renderer.set_ui(Some(f).filter(|_| !clean), a);
         }
         // the online start's wait screen over everything (nothing unless the session holds the start for the peer)
         let wait = if matches!(self.cur.1, 2 | 3) { self.net.as_ref().and_then(|n| n.start_wait()) } else { None };
@@ -2300,10 +2314,11 @@ impl Game for RetailPlay {
         if let Some(swap) = PAD_SWAP.with(|g| g.take()) {
             // a new script: a running match's feed of the old one ends (it would set the new one's position, rv29 M3)
             self.np_script_end();
-            pads.script = swap.and_then(|p| {
+            // swap_script: the new script does not see the old one's scene (still GS_VS here) or procedure cues
+            pads.swap_script(swap.and_then(|p| {
                 std::env::set_var("MELEE_PAD_SCRIPT", &p);
                 melee_platform::script::PadScript::from_env()
-            });
+            }));
             if pads.script.is_none() {
                 std::env::remove_var("MELEE_PAD_SCRIPT");
             }
@@ -2332,8 +2347,13 @@ impl Game for RetailPlay {
         let t_present = std::time::Instant::now();
         // the online notices over whatever the HUD shows this frame
         let t = self.tick_no as u64;
+        // --hide-hud on a replay or a spectated match: no notices (and no performance HUD, `set_hud`)
+        let hide_hud = self.feed.is_some() && melee_engine::present_mask::hud();
         let notes: Vec<melee_platform::overlay::Line> = NOTICE.with(|n| {
             n.retain(|l| l.2 == 0 || l.2 > t);
+            if hide_hud {
+                return Vec::new();
+            }
             n.iter().map(|l| (l.0.clone(), l.1)).collect()
         });
         let base = if notes.is_empty() { None } else { self.presenter.as_mut().map(|p| p.hud.take()) };
@@ -2341,6 +2361,10 @@ impl Game for RetailPlay {
             let mut l = notes;
             l.extend(b.iter().flatten().cloned());
             p.hud = Some(l);
+        }
+        // "Window size" is offered in windowed mode only (Alt+Enter can change that while the overlay is open)
+        if let Some(o) = self.settings.as_mut().filter(|o| o.open) {
+            o.show_window_row(window.fullscreen().is_none());
         }
         self.present_inner(window, alpha);
         // the set flow's cover ends at the first presented VS frame; MELEE_SETFLOW_PRESENT_LOG's line (the cover audit)
@@ -2435,8 +2459,9 @@ impl Game for RetailPlay {
     }
 
     fn set_hud(&mut self, lines: Option<Vec<melee_platform::overlay::Line>>) {
+        let hide_hud = self.feed.is_some() && melee_engine::present_mask::hud();
         if let Some(p) = self.presenter.as_mut() {
-            p.hud = lines;
+            p.hud = lines.filter(|_| !hide_hud);
         }
     }
 

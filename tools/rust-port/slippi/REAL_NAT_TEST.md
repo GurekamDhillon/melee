@@ -50,7 +50,7 @@ it.
 Smoke test before going online. This is offline, with no network:
 
 ```
-MELEE_VOLUME=3 ./build/cargo/release/melee slippi-replay --help 2>&1 | head -2   # prints the usage line
+MELEE_VOLUME=0 ./build/cargo/release/melee slippi-replay --help 2>&1 | head -2   # prints the usage line
 ```
 
 If you have an `engine.trace` and `engine.log` from any earlier run on A, `melee slippi-replay --trace T --log L --out x.csv`
@@ -123,6 +123,6 @@ A `cargo check --target x86_64-unknown-linux-gnu` from Windows stopped at the C 
    (mmap and overcommit).
 7. **Graphics.** `slippi-netplay` opens a wgpu surface. With no working Vulkan (`vulkaninfo` fails), try
    `WGPU_BACKEND=gl`.
-8. **Audio.** cpal on ALSA. With no sound device, it should only log. `MELEE_VOLUME=3` is set by the script.
+8. **Audio.** cpal on ALSA. With no sound device, it should only log. `MELEE_VOLUME=0` is set by the script.
 9. **Firewall.** Allow outbound UDP. `ufw` defaults are fine. The game uses one UDP port (`PORT`) both for the
    matchmaking connection and for the game.

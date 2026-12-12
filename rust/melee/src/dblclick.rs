@@ -190,6 +190,9 @@ pub fn prepare() -> Outcome {
     if std::env::var_os("MELEE_MSAA").is_some() {
         std::env::set_var("MELEE_MSAA_EXPLICIT", "1");
     }
+    if std::env::var_os("MELEE_ANISOTROPY").is_some() {
+        std::env::set_var("MELEE_ANISO_EXPLICIT", "1");
+    }
     detach_own_console();
     let log_at = std::env::var("MELEE_LOG_FILE").unwrap_or_else(|_| log.display().to_string());
 

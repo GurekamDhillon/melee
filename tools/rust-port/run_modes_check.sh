@@ -4,7 +4,7 @@
 # scene, the pads the sim got, the logic seed) and MELEE_HASH_LOG (per match frame NHV1) and fails on the first
 # differing line. notes/run-modes.md.
 #   EXE=<melee.exe> MODS=<mods dir> CARD_MASTER=<test card dir> OUT=<dir> [TICKS=6000] run_modes_check.sh
-# Needs GW_ISO_VANILLA (.env). Hidden windows, MELEE_VOLUME=3, a hard timeout per run.
+# Needs GW_ISO_VANILLA (.env). Hidden windows, MELEE_VOLUME=0, a hard timeout per run.
 set -u
 : "${EXE:?}" "${MODS:?}" "${CARD_MASTER:?}" "${OUT:?}" "${GW_ISO_VANILLA:?}"
 TICKS=${TICKS:-6000}
@@ -12,7 +12,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 run() { # <name> <mode args...>
   local o="$OUT/$1"; shift
   rm -rf "$o"; mkdir -p "$o/save" "$o/card/USA/Card A"; cp "$CARD_MASTER/"* "$o/card/USA/Card A/"
-  (cd "$o" && env MELEE_WINDOW_HIDDEN=1 MELEE_VOLUME=3 MELEE_FULLSCREEN=off MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1 \
+  (cd "$o" && env MELEE_WINDOW_HIDDEN=1 MELEE_VOLUME=0 MELEE_FULLSCREEN=off MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1 \
     MELEE_WINDOW_TITLE="run_modes_check: $(basename "$o")" MELEE_WASM_MODS="$MODS" MELEE_ENVOY_DIR="$o/save" MELEE_CARD_PATH="$o/card" \
     MELEE_PAD_SCRIPT="$here/envoy/camp_pad.txt" MELEE_PAD_CHANNELS=03 MELEE_ENVOY_TEST_P1CPU=1 MELEE_ENVOY_BOSS=petey \
     MELEE_TURBO=1 MELEE_PAD_NO_PAUSE=1 MELEE_ENVOY_TEST_DRIVES=noshop MELEE_TICK_LOG="$o/tick.log" MELEE_HASH_LOG="$o/hash.log" \

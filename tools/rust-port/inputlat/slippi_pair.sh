@@ -12,7 +12,7 @@ O=${1:?outdir}; FRAMES=${2:-1200}; shift; shift || true
 mkdir -p "$O"; O=$(cd "$O" && pwd); rm -f "$O"/*.csv
 MELEE=${MELEE:-$HOME/melee_rust/build/cargo-p2pdirect/release/melee}
 if [ -z "${GW_ISO_VANILLA:-}" ]; then GW_ISO_VANILLA=$(find "$HOME/melee_linux_test" -maxdepth 1 -name '*Smash*.iso' | head -1); fi
-export GW_ISO_VANILLA MELEE_INPUT=n MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_HIDDEN=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_KEYBOARD=0 MELEE_VOLUME=3 MELEE_CARD=0
+export GW_ISO_VANILLA MELEE_INPUT=n MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_HIDDEN=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_KEYBOARD=0 MELEE_VOLUME=0 MELEE_CARD=0
 mmp=$((43000 + RANDOM % 2000))
 python3 -I "$repo/tools/rust-port/slippi/mock_mm.py" --port $mmp > "$O/mm.log" 2>&1 & mm=$!
 sleep 1

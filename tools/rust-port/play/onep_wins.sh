@@ -12,7 +12,7 @@ ws="${GW_WORKSPACE:-E:/Projects/Melee Workspace}"
 if [ -z "${GW_ISO_VANILLA:-}" ] && [ -f "$ws/.env" ]; then set -a; . "$ws/.env"; set +a; fi
 exe="$repo/build/cargo/${PROFILE:-release}/melee.exe"
 out="${TEMP:-/tmp}/onep_wins.$$"; mkdir -p "$out"
-export MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_CARD=0 MELEE_VOLUME=3 MELEE_MENU_LOG=1 MELEE_TEST_P1_CPU=9
+export MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_CARD=0 MELEE_VOLUME=0 MELEE_MENU_LOG=1 MELEE_TEST_P1_CPU=9
 names=("$@"); [ ${#names[@]} -eq 0 ] && names=(classic adventure allstar events)
 # START then A every 120 frames: the stage intros, the bonus screen, the ending and prize scenes
 press="$out/press.txt"; { echo "60 0000 0 0"; for i in $(seq 400); do printf '3 1000 0 0\n117 0000 0 0\n3 0100 0 0\n117 0000 0 0\n'; done; } >"$press"

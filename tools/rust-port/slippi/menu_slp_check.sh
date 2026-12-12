@@ -16,7 +16,7 @@ B="${EXE:-$repo/rust/target/release/melee}"; O=$1; mode=$2; shift 2
 mmp=43470; relay=()
 while [ $# -gt 0 ]; do case "$1" in --mm-port) mmp=$2; shift ;; --lag-ms|--loss-pct) relay+=("$1" "$2"); shift ;; esac; shift; done
 [ -n "${GW_ISO_VANILLA:-}" ] || { echo "GW_ISO_VANILLA is not set"; exit 2; }
-export MELEE_INPUT=n MELEE_VOLUME=3 MELEE_WINDOW_HIDDEN=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_KEYBOARD=0
+export MELEE_INPUT=n MELEE_VOLUME=0 MELEE_WINDOW_HIDDEN=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_KEYBOARD=0
 M="$repo/tools/rust-port/menus"
 rm -rf "$O"; mkdir -p "$O/slp-a" "$O/slp-b"
 # the mock is backgrounded on its own (its $! is the mock itself) and never outlives this script

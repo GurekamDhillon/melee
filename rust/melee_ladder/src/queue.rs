@@ -58,6 +58,9 @@ pub struct Matched {
     /// A bracket set's procedure (the queue's `procedure`: preset and version); `None` for a ladder set, whose games
     /// stay on a random stage.
     pub procedure: Option<(String, u16)>,
+    /// A ladder set's stage rule (the queue's flat `stage_rule` ... `excluded_stages`, [`crate::stage`]); `None` when the
+    /// site has it off (then every game is on a random legal stage, as before).
+    pub stage: Option<crate::stage::StageRule>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,6 +145,7 @@ pub fn parse_queue(j: &Json) -> Option<Queue> {
                 event,
                 rejoin,
                 procedure,
+                stage: crate::stage::parse(j),
             })
         }
         _ => return None,

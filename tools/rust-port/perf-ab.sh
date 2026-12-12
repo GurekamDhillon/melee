@@ -21,7 +21,7 @@
 # Env: N (runs per side, default 5), FEATURES (cargo features for both builds, e.g. profile-tracy), KEEP=1 (keep the
 # worktrees and target dirs; default: deleted at the end, exes and profiles stay in the output dir), OUT (output dir),
 # TMO (seconds per run, default 900), BOSS. Needs GW_ISO_VANILLA (the workspace .env). Pad scripts come from the head
-# revision's tree. Game runs: hidden window, volume 3, titled "perf-ab <side> <scenario> <i>", pad scripts only.
+# revision's tree. Game runs: hidden window, volume 0, titled "perf-ab <side> <scenario> <i>", pad scripts only.
 # Waits while the owner-play lock is held. Builds: buildlock lane "perf-ab", -j ${JOBS:-3}, waits for 8 GB free.
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -92,7 +92,7 @@ run1() {
   wait_quiet
   local args=(play --iso "$GW_ISO_VANILLA" --widescreen --windowed --window 1280x720 --max-frames "$frames")
   [ "$scen" = boss ] && args=(play --iso "$GW_ISO_VANILLA" --max-frames "$frames" --match "falcon,fox/cpu1,FINAL DESTINATION" --time-secs 600)
-  ( cd "$d" && env MELEE_WINDOW_HIDDEN=1 MELEE_VOLUME=3 MELEE_WINDOW_TITLE="perf-ab $side $scen $lab $i" MELEE_FULLSCREEN=off \
+  ( cd "$d" && env MELEE_WINDOW_HIDDEN=1 MELEE_VOLUME=0 MELEE_WINDOW_TITLE="perf-ab $side $scen $lab $i" MELEE_FULLSCREEN=off \
       MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_PAD_NO_PAUSE=1 MELEE_PROFILE=1 MELEE_WINDOW_OFFSCREEN=0 MELEE_CARD_PATH="$d/card" \
       MELEE_ENVOY_DIR="$d/save" MELEE_BRAWL_LOCAL="${MELEE_BRAWL_LOCAL:-$ws/_build/brawl}" MELEE_PAD_SCRIPT="$pads/$pad" "$@" \
       timeout "${TMO:-900}" "$d/melee.exe" "${args[@]}" ) > "$d/run.log" 2>&1

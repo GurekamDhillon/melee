@@ -16,7 +16,7 @@ runs=3; update=0; exe="build/cargo/${PROFILE:-release}/melee.exe"
 command -v python >/dev/null 2>&1 || python() { python3 "$@"; }
 while [ $# -gt 0 ]; do case "$1" in --runs) runs="$2"; shift ;; --update) update=1 ;; --exe) exe="$2"; shift ;; *) echo "snapguard: unknown option $1" >&2; exit 2 ;; esac; shift; done
 base="$here/snap_baseline.tsv"
-export MELEE_WINDOW_UNFOCUSED=1 MELEE_VOLUME=3 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_TITLE="snapguard: cpu_fox_falco_dl"
+export MELEE_WINDOW_UNFOCUSED=1 MELEE_VOLUME=0 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_TITLE="snapguard: cpu_fox_falco_dl"
 best_s=""; best_l=""; best_t=""
 for i in $(seq "$runs"); do
   out=$("$exe" synctest --engine tu --iso "$GW_ISO_VANILLA" --scenario cpu_fox_falco_dl --depth 7 --frames 600 --timeout 300 2>&1)

@@ -14,7 +14,7 @@ out="${OUT:-$(mktemp -d)}"; mkdir -p "$out/mods"
 PERIOD="$period" ROTATION_EXT=1 bash rust/mods/stage_switch/c/build.sh "$out/mods" >/dev/null || exit 1
 frames=$(( (shifts + 2) * (period + 10) + 400 ))
 printf 'heap_leak\tvs\t%s\tidle_x\tmode=vs;at=match;p1=ck:2/cpu9;p2=ck:9/cpu9;p3=none;p4=none;stage=bf;match=time;minutes=0;items=off\n' "$frames" >"$out/scen.tsv"
-export MELEE_VOLUME=3 MELEE_WASM_MODS="$out/mods" MELEE_ENGINE_PRE_DRAWS=0 MELEE_SCENARIO_TSV="$out/scen.tsv"
+export MELEE_VOLUME=0 MELEE_WASM_MODS="$out/mods" MELEE_ENGINE_PRE_DRAWS=0 MELEE_SCENARIO_TSV="$out/scen.tsv"
 export MELEE_STAGE_HOP_EXTRA=30,29,16 MELEE_SLIPPI_FROZEN_PS=1
 MELEE_WINDOW_TITLE="m0 heap leak ${shifts}x" "$exe" golden --engine tu --iso "$GW_ISO_VANILLA" --scenario heap_leak --frames "$frames" --out "$out/r.csv" >"$out/r.log" 2>&1
 python - "$out/r.log" "$shifts" <<'PY'

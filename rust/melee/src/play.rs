@@ -1446,9 +1446,30 @@ pub(crate) fn window_title(spec: Option<&str>) -> String {
 }
 
 const USAGE: &str = "usage: melee play --iso DISC.iso [--time-secs N | --stocks N] [--items OFF|LOW|..] [--teams] [--match a,b/cpu9,..,STAGE] [--quit-after-matches N] [--shots] [--shot-dir DIR] [--quit-at-results] [--max-frames N] [--skip-intro] [--headless] [--no-audio]
+       playback only (--replay, --spectate): [--hide-names] [--hide-hud] (presentation only; MELEE_HIDE_NAMES / MELEE_HIDE_HUD)
        [--widescreen] [--fullscreen[=exclusive]] [--window WxH] [--render-scale N|auto] [--msaa N] [--vsync on|off] [--save-display]
        netplay host live output (display only, finalised frames): [--spectate-port N [--spectate-bind IP]] (Slippi spectate
        protocol, as Slippi Dolphin's 51441) [--relay-url ws(s)://.. --relay-key KEYFILE] (outbound to the bracket server)";
+
+/// The settings overlay's offline rules (GAME page, the rows whose help starts "Offline") apply to this run: read before the boot and constant for the run, and never for a netplay
+/// run (the handshake digest holds the codes word; the peers' saves would differ), a replay or spectate feed, a synctest,
+/// or a hosted or core v1 session (the host owns the network). A recording keeps them in its meta (`codes`,
+/// `unlock_all`) and its playback applies them.
+fn offline_rules_allowed(net: bool, feed: bool, synctest: bool, hosted: bool) -> bool {
+    !(net || feed || synctest || hosted)
+}
+
+#[cfg(test)]
+mod offline_rules_tests {
+    #[test]
+    fn only_a_plain_offline_run() {
+        assert!(super::offline_rules_allowed(false, false, false, false));
+        for i in 0..4 {
+            let f = |k: usize| i == k;
+            assert!(!super::offline_rules_allowed(f(0), f(1), f(2), f(3)), "case {i}");
+        }
+    }
+}
 
 pub fn play(args: &[String]) -> ExitCode {
     // the online select's shared cells, before any match (main_inner does it too; the core v1 host enters here)
@@ -1541,6 +1562,10 @@ pub fn play(args: &[String]) -> ExitCode {
         }
         None => args,
     };
+    if feed.is_some() {
+        // --hide-names / --hide-hud (hide.rs): a .mrpl replay or a spectated match only, never a match being played
+        crate::hide::apply(args, if spec_target.is_some() { "spectate" } else { "replay" });
+    }
     crate::prof::set_gated(std::env::var_os("MELEE_SAMPLE_GATE").map_or(true, |v| v != "0"));
     // `play` never snapshots the game arena (no rollback offline): big free blocks may give their pages back.
     melee_engine::arena::set_trim(std::env::var_os("MELEE_ARENA_NO_TRIM").is_none());
@@ -1702,7 +1727,21 @@ pub fn play(args: &[String]) -> ExitCode {
         let mut np_scene = feed.as_ref().and_then(|f: &crate::play_net::ReplayFeed| f.r.meta("np_scene").map(str::to_string));
         if let Some(f) = feed.as_ref() {
             crate::play_net::apply_controls_meta(&f.r);
+            // the recording's gameplay codes (`codes`, `codes_set`: given with --codes, else on beside the UCF setting)
+            if let Some((w, l)) = f.r.meta("codes").and_then(melee_core::codes::decode) {
+                melee_core::codes::reset();
+                if f.r.meta("codes_set") == Some("1") {
+                    melee_core::codes::set(w, l);
+                } else {
+                    melee_core::codes::enable(w);
+                }
+                log(&format!("replay: gameplay codes {}", melee_core::codes::describe(w, l)));
+            }
             crate::play_net::apply_view_meta(&f.r);
+            // the recording's Unlock everything (`unlock_all`; none: on, as every older recording played)
+            if let Some(v) = f.r.meta("unlock_all") {
+                melee_engine::engine::set_unlock_all_setting(v != "0");
+            }
             // slice 0: the recorded pick and content mask (an older replay has none: the args' pick as before)
             if let Some(t) = f.r.meta("sse") {
                 melee_modes::tu::explore::apply_header_token(t);
@@ -1822,6 +1861,8 @@ pub fn play(args: &[String]) -> ExitCode {
         // a core v1.1 host that keeps savestates (corev1.rs): a plain match, snapshotted like a synctest's
         // MELEE_PLAY_HOSTED=1: the same session in our own build (its tests)
         let hosted = (crate::retail_flow::HOSTED_STATES.load(std::sync::atomic::Ordering::Relaxed) || std::env::var("MELEE_PLAY_HOSTED").is_ok_and(|v| v == "1")) && net.is_none() && sync_k.is_none() && feed.is_none() && !lab_mod;
+        // the settings overlay's offline rules (offline_rules_allowed): this run's
+        let offline_rules = offline_rules_allowed(net.is_some(), feed.is_some(), sync_k.is_some(), hosted || crate::retail_flow::HOSTED_STATES.load(std::sync::atomic::Ordering::Relaxed) || cfg!(feature = "corev1"));
         // the online menus (`--slippi-menus on`) play their matches in this process and window (slippi_link::inprocess):
         // the run is in the rollback modes from the boot, as a match process's was
         let online_inproc = net.is_none() && feed.is_none() && sync_k.is_none() && !lab_mod && !hosted && !has("--headless") && crate::slippi_link::wants_inprocess(args);
@@ -1829,7 +1870,24 @@ pub fn play(args: &[String]) -> ExitCode {
         if online_inproc {
             log("online menus: the online matches run in this window (one process for the whole online loop)");
         }
+        // the code rows (skip results, frozen stages, wobbling, ledge grab limit), never over --codes / MELEE_CODES; an online
+        // match from the menus sets the online codeset and puts these back after (slippi_link save/restore_offline_codes)
+        if offline_rules && !melee_core::codes::configured() {
+            let f = |k: &str| crate::cfg::flag(k, false);
+            let w = melee_core::codes::settings_word(f("skip_results"), &crate::cfg::text("frozen_stages").unwrap_or_default(), f("no_wobble"), f("ledge_grab_limit"));
+            if w != 0 {
+                melee_core::codes::enable(w);
+                log(&format!("settings: gameplay codes {}", melee_core::codes::describe(w, melee_core::codes::lgl_limit())));
+            }
+        }
         let rollback_mode = net.is_some() || sync_k.is_some() || seekable || feed.as_ref().map_or(false, |f| f.r.flags & 1 != 0) || lab_mod || hosted || online_inproc;
+        // Tournament mode (GAME page): Slippi's "Mods: Tournament" gameplay set (Neutral Spawn, the Ice Climbers freeze glitch
+        // fix), never over --codes / MELEE_CODES; an online match from the menus sets the online codeset (which has both)
+        // and puts these back after (slippi_link save/restore_offline_codes)
+        if offline_rules && crate::cfg::flag("tournament_mode", false) && !melee_core::codes::configured() {
+            melee_core::codes::enable(melee_core::codes::PRESET_TOURNAMENT);
+            log("settings: tournament mode (gameplay codes neutral-spawn, freeze-fix)");
+        }
         // held for the whole run (to this function's return): a later run of the same process (links.rs plays a match,
         // then a replay) is not a rollback run (rv46)
         let _rollback_run = rollback_mode.then(|| {
@@ -1841,6 +1899,13 @@ pub fn play(args: &[String]) -> ExitCode {
         });
         let seed = seed.unwrap_or_else(|| std::env::var("MELEE_TEST_SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(12345));
         std::env::set_var("MELEE_TEST_SEED", seed.to_string());
+        // Unlock everything (GAME page, default on): off, the save decides on a plain offline run; netplay, replays and the
+        // online select / an online match from the menus always have everything (melee_engine::engine::pc_unlock_all)
+        // (hidden and forced on while the row is: a stale unlock_all=0 in settings.cfg is not read, Overlay::UNLOCK_ALL_ROW)
+        if offline_rules && crate::settings_overlay::Overlay::UNLOCK_ALL_ROW && !crate::cfg::flag("unlock_all", true) {
+            melee_engine::engine::set_unlock_all_setting(false);
+            log("settings: unlock everything off (the save decides)");
+        }
         let mut presets = presets;
         let slippi_wire = slippi_scn.is_some();
         if let Some(scn) = slippi_scn {
@@ -1959,9 +2024,17 @@ pub fn play(args: &[String]) -> ExitCode {
             if let Some(n) = &net {
                 meta.push(("np_role".into(), n.tag().into()));
             }
+            // the gameplay codes this run plays with (--codes or the settings overlay's code rows): its playback applies them
+            if melee_core::codes::word() != 0 {
+                meta.push(("codes".into(), melee_core::codes::encode(melee_core::codes::word(), melee_core::codes::lgl_limit())));
+                meta.push(("codes_set".into(), (melee_core::codes::configured() as u8).to_string()));
+            }
             meta.extend(crate::play_net::controls_meta());
             meta.push(crate::play_net::sse_meta());
             meta.push(crate::play_net::view_meta());
+            // Unlock everything as this run plays it (the settings overlay, MELEE_UNLOCK_ALL): its playback's menus offer
+            // what this run's did (with the setting off they follow the save, so the playback needs the same save)
+            meta.push(("unlock_all".into(), (melee_engine::engine::offline_unlock_all() as u8).to_string()));
             let r = crate::play_net::Replay { flags: rollback_mode as u16, args: crate::play_net::replay_args(&eff_args), meta, ticks: Vec::new() };
             rp.rec = Some(crate::play_net::Recorder::new(path, r));
         }

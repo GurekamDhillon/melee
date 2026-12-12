@@ -231,6 +231,28 @@ pub fn decode(s: &str) -> Option<(u32, u32)> {
     Some((w, l))
 }
 
+/// The settings overlay's code rows (GAME page; settings.cfg `skip_results`, `frozen_stages` off|stadium|all,
+/// `no_wobble`, `ledge_grab_limit`) as code bits. `play` turns them on with [`enable`] before an offline run boots (never
+/// over `--codes` / `MELEE_CODES`, never under netplay or a replay), so the UCF setting stays as it was.
+pub fn settings_word(skip_results: bool, frozen: &str, no_wobble: bool, ledge_grab_limit: bool) -> u32 {
+    let mut w = 0;
+    if skip_results {
+        w |= SKIP_RESULTS;
+    }
+    w |= match frozen.trim().to_ascii_lowercase().as_str() {
+        "stadium" => FROZEN_PS,
+        "all" => FROZEN_STAGES,
+        _ => 0,
+    };
+    if no_wobble {
+        w |= NO_WOBBLE;
+    }
+    if ledge_grab_limit {
+        w |= LGL;
+    }
+    w
+}
+
 /// `--codes LIST` in `args`, else `MELEE_CODES`; sets the word when either is present. Returns the description.
 pub fn init_from_args(args: &[String]) -> Result<Option<String>, String> {
     let v = args.iter().position(|a| a == "--codes").and_then(|i| args.get(i + 1)).cloned().or_else(|| std::env::var("MELEE_CODES").ok().filter(|v| !v.is_empty()));
@@ -276,6 +298,15 @@ pub fn over_ledge_limit(slot: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_rows_word() {
+        assert_eq!(settings_word(false, "off", false, false), 0);
+        assert_eq!(settings_word(true, "off", false, false), SKIP_RESULTS);
+        assert_eq!(settings_word(false, "stadium", false, false), FROZEN_PS);
+        assert_eq!(settings_word(false, "All", false, false), FROZEN_STAGES);
+        assert_eq!(settings_word(false, "bogus", true, true), NO_WOBBLE | LGL);
+    }
 
     #[test]
     fn parse_and_round_trip() {

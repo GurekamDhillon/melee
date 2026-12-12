@@ -18,7 +18,7 @@ requests from a fake account (Cloud below), then checks
   8. YOUGAME_DATA got the card / replays folders.
 Usage: python tools/rust-port/yougame/bridge_test.py [--exe PATH] [--ready-timeout S]
 The disc comes from GW_ISO_VANILLA (or the workspace .env); its path is never printed. Test windows are unfocused,
-titled, at volume 3, with a pad script (no OS input).
+titled, at volume 0, with a pad script (no OS input).
 """
 import argparse, base64, hashlib, json, os, queue, re, subprocess, sys, tempfile, threading, time
 os.environ.setdefault("MELEE_WINDOW_HIDDEN", "1")  # agents' game windows are invisible (MELEE_WINDOW_HIDDEN=0 shows them)
@@ -153,7 +153,7 @@ def spawn(exe, args, data, title, cloud=None, extra_env=None):
     env.update({
         "YOUGAME_STDIO": "1", "YOUGAME_GAME": "melee-rust-bridge-test", "YOUGAME_DATA": str(data),
         "YOUGAME_DESKTOP": "0.0.0-test",
-        "MELEE_VOLUME": "3", "MELEE_WINDOW_TITLE": title, "MELEE_WINDOW_UNFOCUSED": "1",
+        "MELEE_VOLUME": "0", "MELEE_WINDOW_TITLE": title, "MELEE_WINDOW_UNFOCUSED": "1",
         "MELEE_PAD_SCRIPT": str(REPO / "tools/rust-port/play/retail_full.txt"),
     })
     env.update(extra_env or {})

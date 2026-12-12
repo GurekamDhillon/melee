@@ -14,7 +14,7 @@ if [ -z "${GW_ISO_VANILLA:-}" ] && [ -f "$ws/.env" ]; then set -a; . "$ws/.env";
 [ -n "${GW_ISO_VANILLA:-}" ] || { echo "m0_np_envoy: GW_ISO_VANILLA not set"; exit 2; }
 name="${1:-m0_np_envoy}"; lag="${2:-30}"; loss="${3:-3}"
 time="${TIME:-240}"; period="${PERIOD:-1800}"
-export NP_SCRATCH="${NP_SCRATCH:-${TEMP:-/tmp}/np}" MELEE_VOLUME=3; mkdir -p "$NP_SCRATCH"
+export NP_SCRATCH="${NP_SCRATCH:-${TEMP:-/tmp}/np}" MELEE_VOLUME=0; mkdir -p "$NP_SCRATCH"
 mods="$NP_SCRATCH/$name-mods"; rm -rf "$mods"; mkdir -p "$mods"
 cp "$repo/build/mods/tag_fighter.wasm" "$mods/" || { echo "m0_np_envoy: build the mods first (tools/rust-port/modhost/build_mods.sh)"; exit 2; }
 PERIOD="$period" bash rust/mods/stage_switch/c/build.sh "$mods" >/dev/null || exit 1

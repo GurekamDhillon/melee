@@ -85,7 +85,7 @@ ALL="spark_ring,glide_wake,shine_bell,hop_shot,ledge_spikes,whiff_echo,roll_mine
 ORBS="moon_drops,dodge_orb,nair_ring,dash_orb,shield_orbs"
 SYN="brimstone_jab,ember_seed:3,static_coil:3,frost_bud:3,fire_lace,spark_ring:3,chain_spark,roll_mines,smash_quake,shine_bell,hop_shot,homing_ink,big_bang,moon_drops,crimson_count"
 COOPSYN="kin_tether:2,kindred_spark,rally_banner,spark_ring,smash_quake,roll_mines,*4000;ember_seed:2,static_coil,frost_bud,*4000"
-export MELEE_VOLUME=3 MELEE_WASM_MODS="$tmods" MELEE_ENVOY_ARM=1 MELEE_ENVOY_START_FIGHT=1 MELEE_PAD_SCRIPT="$here/items_pad.txt"
+export MELEE_VOLUME=0 MELEE_WASM_MODS="$tmods" MELEE_ENVOY_ARM=1 MELEE_ENVOY_START_FIGHT=1 MELEE_PAD_SCRIPT="$here/items_pad.txt"
 run() { # name depth knobs [env...]
   local name=$1 depth=$2 knobs=$3; shift 3
   exe_banner "items_check $name d$depth" >&2

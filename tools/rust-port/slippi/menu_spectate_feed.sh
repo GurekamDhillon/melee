@@ -8,7 +8,7 @@
 #          and must serve nothing (an agent run). The client's stream must be A's .slp event stream byte for byte.
 #   clash: as plain, and A's netplay port names the feed's port: the netplay port moves (one log line), the feed stays.
 # usage: menu_spectate_feed.sh OUTDIR plain|clash [--mm-port P]   (EXE=<melee binary>; GW_ISO_VANILLA set by the caller;
-#   GDWS_LANE=<lane>: every game process goes through gdws `run_game` (net loopback, hidden, volume 3) instead)
+#   GDWS_LANE=<lane>: every game process goes through gdws `run_game` (net loopback, hidden, volume 0) instead)
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; repo="$(cd "$here/../../.." && pwd)"
 B="${EXE:-$repo/rust/target/release/melee}"; O=$1; mode=$2; shift 2
@@ -38,7 +38,7 @@ os.symlink(os.path.join(r["run_dir"], "stdout.log"), log)
 print(r["pid"])
 PY
   else
-    ( env "${envs[@]}" MELEE_INPUT=n MELEE_VOLUME=3 MELEE_WINDOW_HIDDEN=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 \
+    ( env "${envs[@]}" MELEE_INPUT=n MELEE_VOLUME=0 MELEE_WINDOW_HIDDEN=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 \
         MELEE_WINDOW_TITLE="feed:$name:$mode" timeout 420 "$B" "$@" > "$O/$name.log" 2>&1 < /dev/null & echo $! )
   fi
 }

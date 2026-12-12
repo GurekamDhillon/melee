@@ -18,7 +18,7 @@ port=$((51600 + RANDOM % 300))
 bind="${NP_BIND:-127.0.0.1}"; case "$bind" in *:*) dial="[$bind]:$port";; *) dial="$bind:$port";; esac
 # NP_SERVER=HOST:PORT: connect by match code through a rendezvous server (rust/melee_relay) instead of the address
 srv=(); [ -n "${NP_SERVER:-}" ] && { srv=(--np-server "$NP_SERVER"); case "$bind" in *:*) ;; *) srv+=(--np-lan "$bind");; esac; }
-export MELEE_NP_SCRIPT_NO_START=1 MELEE_VOLUME=3 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_SHOW_FPS=1
+export MELEE_NP_SCRIPT_NO_START=1 MELEE_VOLUME=0 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_SHOW_FPS=1
 # NP_CSS_STAGES=fd,bf,ps,ys,dl,fod: one match per listed stage (each never seen before in the session: cold-stage starts)
 nm=2; [ -n "${NP_CSS_STAGES:-}" ] && nm=$(echo "$NP_CSS_STAGES" | tr ',' ' ' | wc -w)
 common=(play --iso "$GW_ISO_VANILLA" --np-css --time-secs 60 --quit-after-matches $nm --np-lag-ms "$lag" --np-loss-pct "$loss" --max-frames $((nm * 14000 + 10000)) "$@")

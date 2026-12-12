@@ -8,7 +8,7 @@
 # report OUTDIR/ref_a.txt (S / N / M / X lines, see notes/referee.md 10). Side B is a plain peer.
 # Env: EXE (default this worktree's build/cargo/fast/melee.exe, built with --features referee,real-net: mu-netplay needs real-net), PORT (default 47310),
 # REF_FNS (default the four hooked functions), REF_BOTH=1 (the referee on side B too), GW_ISO_VANILLA (from .env).
-# Loopback only, scripted pads (--padgen), hidden windows, volume 3; no OS input. Never prints the disc path.
+# Loopback only, scripted pads (--padgen), hidden windows, volume 0; no OS input. Never prints the disc path.
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; repo="$(cd "$here/../../.." && pwd)"
 ws="${GW_WORKSPACE:-E:/Projects/Melee Workspace}"; set -a; . "$ws/.env" >/dev/null 2>&1; set +a
@@ -18,7 +18,7 @@ B="${EXE:-$repo/build/cargo/fast/melee.exe}"
 P=${PORT:-47310}
 INI="${REF_INI:-$ws/_build/slippi-src/ssbm-asm/Output/Netplay/GALE01r2.ini}"
 FNS="${REF_FNS:-Ground_GetStageGObj,Fighter_Create,grCastle_801CD37C,grKongo_801D69B0}"
-export MELEE_INPUT=n MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_HIDDEN=1 MELEE_VOLUME=3 MELEE_KEYBOARD=0 MELEE_WINDOW_UNFOCUSED=1
+export MELEE_INPUT=n MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_HIDDEN=1 MELEE_VOLUME=0 MELEE_KEYBOARD=0 MELEE_WINDOW_UNFOCUSED=1
 export MELEE_P2P_TEST_SAME_STAGE=1
 SEED=$(printf '%08X' $(( (P * 7919 + STAGE * 104729) & 0x7FFFFFFF )))
 common=(--p2p-chars 2/0:9/1 --p2p-stage "$STAGE" --p2p-seed "$SEED" --p2p-delay 2 --p2p-names A:B --p2p-connect-seconds 60

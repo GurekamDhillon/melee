@@ -11,7 +11,7 @@ set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; repo="$(cd "$here/../../.." && pwd)"
 B="${EXE:-$repo/build/cargo/${PROFILE:-fast}/melee.exe}"; O=$1; DISC=$2; mkdir -p "$O"; rm -f "$O"/*
 mmp=${MMPORT:-43370}
-export MELEE_INPUT=n MELEE_VOLUME=3 MELEE_WINDOW_HIDDEN=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_KEYBOARD=0 MELEE_CARD=0
+export MELEE_INPUT=n MELEE_VOLUME=0 MELEE_WINDOW_HIDDEN=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_KEYBOARD=0 MELEE_CARD=0
 export MELEE_SLIPPI_MM_URL="ws://127.0.0.1:$mmp/v1/queue" MELEE_SLIPPI_TEST_STOCKS=1
 python -I "$repo/tools/rust-port/slippi/mock_mm.py" --port $mmp > "$O/mm.log" 2>&1 < /dev/null & mm=$!
 sleep 2

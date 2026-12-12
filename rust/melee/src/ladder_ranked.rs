@@ -156,6 +156,8 @@ struct St {
     /// The event of the set being played (kept for its set-over screen's header), and the set-over screen's.
     set_event: Option<(i64, String)>,
     over_event: String,
+    /// A ladder set's stage rule on this side (ladder_pick.rs): the lock-in's stage, the pick screen.
+    pick: crate::ladder_pick::PickSt,
 }
 
 /// The bracket procedure's host side (scratch/bracket-strikes-plan.md G2-G8): what this side asked and has not seen
@@ -890,7 +892,10 @@ impl RetailPlay {
             Some((_, _, event)) => event.as_deref().unwrap_or("").is_empty(),
             None => sc::ladder().event.is_empty(),
         };
-        proc_tick(&mut st.proc, &v, now, (on_css || sss_up()) && mode == so::MODE_DIRECT && lc::set_id() != 0, conn, random_stage);
+        let on_set = (on_css || sss_up()) && mode == so::MODE_DIRECT && lc::set_id() != 0;
+        proc_tick(&mut st.proc, &v, now, on_set, conn, random_stage, crate::ladder_pick::owns(&st.pick));
+        // a ladder set's stage rule (none: nothing written): the lock-in's stage, the pick on the strike board
+        crate::ladder_pick::tick(&mut st.pick, &v, now, on_set, sss_up());
 
         // the panel
         let in_set = lc::set_id() != 0 && mode == so::MODE_DIRECT;
@@ -1038,7 +1043,8 @@ impl RetailPlay {
 
 /// The bracket procedure's host step, once per menu tick (plan G2-G8): the front, `slippi_css::PROC` from the site's
 /// state, the select's requests to the ladder thread, B8's hold, the notes. `on_set` the set's Direct select is up.
-fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8, random_stage: bool) {
+/// `ladder_pick` the cell is a ladder set's stage pick (ladder_pick.rs): left as it is.
+fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8, random_stage: bool, ladder_pick: bool) {
     use crate::ladder_proc as lp;
     use melee_modes::tu::slippi_proc as sp;
     let matched = match &v.queue {
@@ -1075,7 +1081,7 @@ fn proc_tick(ps: &mut ProcSt, v: &lc::View, now: i64, on_set: bool, conn: u8, ra
     }
     if !has || !on_set {
         READY_STALE.store(false, std::sync::atomic::Ordering::Relaxed);
-        if sp::PROC.with(|p| p.front != sp::PF_OFF) {
+        if sp::PROC.with(|p| p.front != sp::PF_OFF) && !ladder_pick {
             sp::PROC.with(|p| *p = sp::Proc::default());
         }
         publish_cue(&sp::Proc::default(), false);
@@ -1478,6 +1484,11 @@ fn publish_cue_keyed(p: &melee_modes::tu::slippi_proc::Proc, sss: bool, key: &mu
     melee_platform::script::OPEN_STAGES.store(open, Relaxed);
 }
 
+/// [`publish_cue`] for a ladder set's stage pick (ladder_pick.rs): the test scripts' `untilp` / `seekopen` cues.
+pub(crate) fn publish_pick_cue(p: &melee_modes::tu::slippi_proc::Proc, sss: bool) {
+    publish_cue(p, sss);
+}
+
 fn publish_cue(p: &melee_modes::tu::slippi_proc::Proc, sss: bool) {
     use std::sync::atomic::Ordering::Relaxed;
     let (c, open) = proc_cue(p, sss);
@@ -1613,7 +1624,7 @@ mod tests {
         assert_eq!(panel_state(&w, 1000), (sc::LP_WAITING, 180, sc::CONN_OPPONENT_CONNECTING));
         // past the deadline the timer shows 0:00 until the site drops the pairing
         assert_eq!(panel_state(&w, 1300).1, 0);
-        let m = Queue::Matched(Matched { set_id: 3, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [0, 0], ruleset: None, event: None, rejoin: None, procedure: None });
+        let m = Queue::Matched(Matched { set_id: 3, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [0, 0], ruleset: None, event: None, rejoin: None, procedure: None, stage: None });
         assert_eq!(panel_state(&m, 0).0, sc::LP_FOUND);
         assert_eq!(panel_state(&Queue::Idle, 0), (sc::LP_IDLE, 0, sc::CONN_IDLE));
         assert_eq!(panel_state(&Queue::Cooldown { until: 5 }, 0).0, sc::LP_IDLE);

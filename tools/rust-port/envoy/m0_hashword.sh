@@ -11,7 +11,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; repo="$(cd "$here/../../..
 . "$here/exe_check.sh"; exe_pick m0_hashword; exe_banner m0_hashword   # EXE=path overrides the default build/cargo/release/melee
 mods="$repo/build/mods-hashword"; bash rust/mods/hashword_probe/build.sh "$mods" >/dev/null || exit 1
 qmods=$(printf %q "$mods") # play_pair reads NP_*_ENV as shell words: the path may hold spaces
-export NP_SCRATCH="${NP_SCRATCH:-${TEMP:-/tmp}/np}" MELEE_VOLUME=3; mkdir -p "$NP_SCRATCH"
+export NP_SCRATCH="${NP_SCRATCH:-${TEMP:-/tmp}/np}" MELEE_VOLUME=0; mkdir -p "$NP_SCRATCH"
 fail=0
 line=$(MELEE_WASM_MODS="$mods" "$exe" synctest --engine tu --iso "$GW_ISO_VANILLA" --scenario cpu_fox_falco_dl --depth 12 --frames 3600 --timeout 1500 --golden docs/rust-port/golden/cpu_fox_falco_dl.csv 2>&1 | grep 'engine synctest')
 case "$line" in *" 0 MISMATCHES"*"golden 3600/3600"*) echo "ok   1. ${line#melee: }";; *) echo "FAIL 1. ${line:-no result}"; fail=1;; esac

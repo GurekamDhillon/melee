@@ -4,7 +4,7 @@
 # compiles them all at start-up (off the frame path, before the camp) instead of on the frame a wave brings a new
 # fighter in (39-43 ms "GPU pipelines" frames before; notes/zero-hitch.md "Pipeline warm list").
 #   EXE=<melee.exe> [MODS=<envoy mods dir>] [CARD_MASTER=<test card>] [MELEE_GPUCACHE=<dir>] pipe_seed.sh [out dir]
-# Hidden windows, MELEE_VOLUME=3, turbo, a hard timeout per run. The list is local GPU state, never committed.
+# Hidden windows, MELEE_VOLUME=0, turbo, a hard timeout per run. The list is local GPU state, never committed.
 set -u
 : "${EXE:?}" "${GW_ISO_VANILLA:?}"
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -26,7 +26,7 @@ while [ $i -lt ${#stages[@]} ]; do
   p=${pairs[$((i % ${#pairs[@]}))]}; st=${stages[$i]}; i=$((i + 1))
   set -- $p
   echo "-- $1 + $2 on $st"
-  env MELEE_WINDOW_HIDDEN=1 MELEE_VOLUME=3 MELEE_FULLSCREEN=off MELEE_TURBO=1 MELEE_WINDOW_TITLE="pipe_seed: $1 $2" \
+  env MELEE_WINDOW_HIDDEN=1 MELEE_VOLUME=0 MELEE_FULLSCREEN=off MELEE_TURBO=1 MELEE_WINDOW_TITLE="pipe_seed: $1 $2" \
     timeout "${RUN_TIMEOUT:-300}" "$EXE" play --iso "$GW_ISO_VANILLA" --widescreen --windowed --window 1280x720 \
     --match "$1/cpu9,$2/cpu9,$st" --max-frames "${FRAMES:-1500}" >"$out/$i-$1-$2.log" 2>&1
 done
@@ -37,7 +37,7 @@ if [ -n "${MODS:-}" ] && [ -n "${CARD_MASTER:-}" ]; then
   # makes the driver cache them and checks the log line is there.
   o="$out/envoy"; rm -rf "$o"; mkdir -p "$o/save" "$o/card/USA/Card A"; cp "$CARD_MASTER/"* "$o/card/USA/Card A/"
   echo "-- envoy"
-  (cd "$o" && env MELEE_WINDOW_HIDDEN=1 MELEE_VOLUME=3 MELEE_FULLSCREEN=off MELEE_TURBO=1 MELEE_WINDOW_TITLE="pipe_seed: envoy" \
+  (cd "$o" && env MELEE_WINDOW_HIDDEN=1 MELEE_VOLUME=0 MELEE_FULLSCREEN=off MELEE_TURBO=1 MELEE_WINDOW_TITLE="pipe_seed: envoy" \
     MELEE_WASM_MODS="$MODS" MELEE_ENVOY_DIR="$o/save" MELEE_CARD_PATH="$o/card" MELEE_PAD_SCRIPT="$here/envoy/camp_pad.txt" \
     MELEE_PAD_CHANNELS=03 MELEE_ENVOY_TEST_P1CPU=1 MELEE_ENVOY_BOSS=petey MELEE_PAD_NO_PAUSE=1 \
     "MELEE_ENVOY_TEST_DRIVES=ember,bolt,spark_ring,glide_wake,shine_bell,hop_shot,ledge_spikes,whiff_echo,roll_mines,smash_quake,moon_drops,coin_magnet,homing_ink,fire_lace,tagauto,wave2,shift,dropall/ember,bolt" \

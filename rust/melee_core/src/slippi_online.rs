@@ -425,6 +425,11 @@ pub fn disable() {
     unsafe { STATE = None };
 }
 
+/// Slippi online mode is on (a read only: no `&mut` to the state is made).
+pub fn is_on() -> bool {
+    unsafe { (*core::ptr::addr_of!(STATE)).is_some() }
+}
+
 /// The online state when the mode is on (it is part of the game state: snapshot it with the rollback state).
 pub fn state() -> Option<&'static mut State> {
     unsafe { (*core::ptr::addr_of_mut!(STATE)).as_mut() }

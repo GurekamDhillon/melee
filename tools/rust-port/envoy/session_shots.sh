@@ -10,7 +10,7 @@ exe=${EXE:?EXE}; mods=${MODS:?MODS}; card=${CARD:?CARD}; out=${OUT:?OUT}
 [ -n "${GW_ISO_VANILLA:-}" ] || { echo "session_shots: GW_ISO_VANILLA is not set"; exit 2; }
 rm -rf "$out"; mkdir -p "$out/shots" "$out/save"; cp -r "$card" "$out/card"
 unset MELEE_ENVOY_ARM MELEE_ENVOY_START_FIGHT MELEE_ENVOY_COOP
-(cd "$out" && env MELEE_VOLUME=3 MELEE_WINDOW_TITLE="${TITLE:-v3g agent: session_shots, windowed run with screenshots (port/v3g)}" \
+(cd "$out" && env MELEE_VOLUME=0 MELEE_WINDOW_TITLE="${TITLE:-v3g agent: session_shots, windowed run with screenshots (port/v3g)}" \
   MELEE_WASM_MODS="$mods" MELEE_ENVOY_DIR="$out/save" MELEE_CARD_PATH="$out/card" MELEE_PAD_SCRIPT="$here/camp_pad.txt" \
   MELEE_PAD_CHANNELS=03 MELEE_ENVOY_TEST_P1CPU=1 MELEE_ENVOY_BOSS=petey MELEE_TURBO=1 MELEE_PAD_NO_PAUSE=1 \
   MELEE_ENVOY_TEST_DRIVES="${DRIVES:-ember:3,nova:3,bolt:3,*8000|grand_finale}" \

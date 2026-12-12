@@ -34,9 +34,11 @@ pub fn from_env() -> Option<u8> {
 /// opponent's fighter), `15` (a set over whose final word is not a count: not counted, the set forfeited) and `16`
 /// (Task 13: demo 08's connection panel when I am the one who dropped: RECONNECTING). Task 14 (no mockups): `09` the
 /// fallback's status plate (the set page runs game 2's procedure: continue on melee.rs), `17` a set's connection error
-/// (the link dropped in game 2), `18` the fallback's B8 question (the chooser locked in on another stage).
+/// (the link dropped in game 2), `18` the fallback's B8 question (the chooser locked in on another stage). A ladder set's
+/// stage rule (ladder_pick.rs, no mockups): `19` my pick for game 3 (1-1) with my last win (Final Destination) struck
+/// out and the clock, `20` the opponent picking (the wait), `21` my pick of my last win refused (the site's `dsr`).
 pub fn parse(s: &str) -> Option<u8> {
-    s.trim().parse::<u8>().ok().filter(|n| (1..=18).contains(n))
+    s.trim().parse::<u8>().ok().filter(|n| (1..=21).contains(n))
 }
 
 /// The scene the demo draws as: the character select for its CSS states (04, 05, 09, 11, 17, 18), else the stage
@@ -250,6 +252,24 @@ pub fn state(n: u8, frame: u32) -> (Ladder, Proc, impl Fn(&mut Online), Local) {
                 p.mine = true;
                 p.opp_char = Some(marth);
             }
+        }
+        // a ladder set's stage rule: game 3 at 1-1, the loser picks (19, 21: me with my game 1 win, Final Destination,
+        // struck out; 20: MORROW, with their win, Pokemon Stadium, struck out); the cell is ladder_pick's own
+        19..=21 => {
+            use crate::ladder_stage::{Picker, StageRule, RULE};
+            lad.event.clear();
+            lad.random_stage = true;
+            let me = n != 20;
+            let r = StageRule { rule: RULE.into(), rev: 7, game: 3, chosen: None, picker: Some(if me { Picker::Me } else { Picker::Opponent }), deadline: Some(if me { 24 } else { 17 }), excluded: vec![if me { FD } else { PS }] };
+            let mut c = crate::ladder_pick::cell(&r, 812, "MORROW", 3, [1, 1], &[FOD, PS, YS, DL, BF, FD], 0);
+            c.link = p.link;
+            if n == 21 {
+                c.note = N_PICK_DSR;
+                c.note_mine = true;
+                c.note_frames = NOTE_FRAMES;
+            }
+            p = c;
+            l.hover = idx(if n == 21 { FD } else { BF });
         }
         // connection problem in game 2 (1-0): MORROW dropped, 0:12 of 0:30 left (16: I dropped)
         _ => {

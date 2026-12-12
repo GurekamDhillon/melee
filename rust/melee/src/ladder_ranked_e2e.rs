@@ -48,6 +48,8 @@ const TAKE_OVER_FRAMES: u32 = 10;
 /// A game, and its results before the select comes back.
 const FIGHT_FRAMES: u32 = 30;
 const RESULTS_FRAMES: u32 = 20;
+/// The select's scene change to the stage select.
+const SCENE_TICKS: u32 = 4;
 
 // ---------------------------------------------------------------------------------------------------------------
 // The site
@@ -101,7 +103,81 @@ struct Proc {
     chosen: Option<u16>,
 }
 
+/// A ladder set's stage rule as the site runs it (the site repo's docs/ladder.md, `random_then_loser_picks` at
+/// 877ce72): game 1 on the site's random stage, then the last game's loser picks, never their own last win.
+struct Rule {
+    rev: u32,
+    game: u8,
+    chosen: Option<u16>,
+    picker: Option<Side>,
+    deadline: i64,
+    /// Each side's most recent win's stage, `[me, opponent]`.
+    last_win: [Option<u16>; 2],
+    /// The status leaves `excluded_stages` out (a site whose status lags its rule): the pick of the last win reaches
+    /// the site, which refuses it (`dsr`).
+    hide_excluded: bool,
+}
+
+const LEGAL: [u16; 6] = [2, 3, 8, 28, 31, 32];
+
+impl Rule {
+    fn excluded(&self) -> Vec<u16> {
+        match self.picker {
+            Some(p) if self.chosen.is_none() => self.last_win[p.idx()].into_iter().collect(),
+            _ => Vec::new(),
+        }
+    }
+    fn json(&self, me: Side) -> String {
+        let picker = match self.picker {
+            Some(p) if self.chosen.is_none() => format!("\"{}\"", if p == me { "me" } else { "opponent" }),
+            _ => "null".into(),
+        };
+        let deadline = if self.chosen.is_none() && self.picker.is_some() { self.deadline.to_string() } else { "null".into() };
+        let ex: Vec<String> = if self.hide_excluded { Vec::new() } else { self.excluded().iter().map(u16::to_string).collect() };
+        format!(
+            r#""stage_rule":"random_then_loser_picks","stage_rev":{},"stage_game":{},"chosen_stage":{},"picker":{picker},"pick_deadline":{deadline},"excluded_stages":[{}]"#,
+            self.rev,
+            self.game,
+            self.chosen.map_or("null".to_string(), |c| c.to_string()),
+            ex.join(",")
+        )
+    }
+    /// `side` picks `stage` on revision `rev` of game `game`; the site's 409 code otherwise.
+    fn pick(&mut self, side: Side, rev: u32, game: u8, stage: u16) -> Result<(), &'static str> {
+        if rev != self.rev || game != self.game {
+            return Err("stale");
+        }
+        if self.chosen.is_some() || self.picker != Some(side) {
+            return Err("not_your_turn");
+        }
+        if !LEGAL.contains(&stage) {
+            return Err("not_in_pool");
+        }
+        if self.last_win[side.idx()] == Some(stage) {
+            return Err("dsr");
+        }
+        self.chosen = Some(stage);
+        self.rev += 1;
+        Ok(())
+    }
+    /// The pick's clock ran out: the site picks among the stages still open (the first, here).
+    fn time_out(&mut self) -> u16 {
+        let ex = self.excluded();
+        let st = *LEGAL.iter().find(|s| !ex.contains(s)).expect("an open stage");
+        self.chosen = Some(st);
+        self.rev += 1;
+        st
+    }
+    fn state_json(&self) -> String {
+        format!(r#"{{"set_id":{SET},"rev":{},"game_no":{},"phase":"procedure","chosen_stage":{},"stage_rule":"random_then_loser_picks","excluded_stages":[{}]}}"#,
+            self.rev, self.game, self.chosen.map_or("null".to_string(), |c| c.to_string()),
+            self.excluded().iter().map(u16::to_string).collect::<Vec<_>>().join(","))
+    }
+}
+
 struct SiteSt {
+    /// A ladder set's stage rule (None: off, the fields absent).
+    rule: Option<Rule>,
     matched: bool,
     procedure: bool,
     event: Option<&'static str>,
@@ -128,7 +204,12 @@ impl SiteSt {
     /// strikes 1-2-1, this player first), or a ladder set.
     fn new(bracket: bool) -> SiteSt {
         let proc = Proc { rev: 1, game: 1, phase: "procedure", steps: vec![(Step::Char, Side::Both, 1), (Step::Strike, Side::Me, 1), (Step::Strike, Side::Opp, 2), (Step::Strike, Side::Me, 1)], cells: cells(), chars: [None; 2], chosen: None };
-        SiteSt { matched: true, procedure: bracket, event: bracket.then_some("Winter Cup"), wins: [0, 0], done: false, proc, reqs: Vec::new(), rejoin_until: None, forfeit: false, forfeit_route: false }
+        SiteSt { rule: None, matched: true, procedure: bracket, event: bracket.then_some("Winter Cup"), wins: [0, 0], done: false, proc, reqs: Vec::new(), rejoin_until: None, forfeit: false, forfeit_route: false }
+    }
+
+    /// A ladder set with the stage rule: game 1 on the site's random stage `g1`.
+    fn ladder_rule(g1: u16) -> SiteSt {
+        SiteSt { rule: Some(Rule { rev: 2, game: 1, chosen: Some(g1), picker: None, deadline: 0, last_win: [None; 2], hide_excluded: false }), ..SiteSt::new(false) }
     }
 
     /// A move of `side`; the site's refusal code otherwise.
@@ -186,6 +267,17 @@ impl SiteSt {
     /// declares, then the loser), or the set's end.
     fn count_game(&mut self, winner: Side) {
         self.wins[winner.idx()] += 1;
+        let over = self.wins.iter().any(|&w| w >= 2);
+        if let Some(r) = self.rule.as_mut() {
+            r.last_win[winner.idx()] = r.chosen;
+            r.rev += 1;
+            if !over {
+                r.game += 1;
+                r.chosen = None;
+                r.picker = Some(winner.other());
+                r.deadline = crate::ladder_auth::now_unix() + 30;
+            }
+        }
         let p = &mut self.proc;
         p.rev += 1;
         if self.wins.iter().any(|&w| w >= 2) {
@@ -211,8 +303,9 @@ impl SiteSt {
         let event = self.event.map_or("null".to_string(), |e| format!(r#"{{"name":"{e}"}}"#));
         let procedure = if self.procedure { r#"{"preset":"standard","version":1}"# } else { "null" };
         let rejoin = self.rejoin_until.map_or("null".to_string(), |u| format!(r#"{{"until":{u},"side":"opponent"}}"#));
+        let stage = self.rule.as_ref().map_or(String::new(), |r| format!(",{}", r.json(Side::Me)));
         format!(
-            r#"{{"state":"matched","set_id":{SET},"opponent":"Zest","opponent_code":"ZEST#2","best_of":3,"wins":[{},{}],"ruleset":{{"best_of":3,"stocks":4,"timer_secs":480,"legal_stages":[2,3,8,28,31,32]}},"event":{event},"procedure":{procedure},"rejoin":{rejoin}}}"#,
+            r#"{{"state":"matched","set_id":{SET},"opponent":"Zest","opponent_code":"ZEST#2","best_of":3,"wins":[{},{}],"ruleset":{{"best_of":3,"stocks":4,"timer_secs":480,"legal_stages":[2,3,8,28,31,32]}},"event":{event},"procedure":{procedure},"rejoin":{rejoin}{stage}}}"#,
             self.wins[0], self.wins[1]
         )
     }
@@ -309,6 +402,20 @@ impl SiteSt {
                 match r {
                     Ok(()) => (200, self.proc_json()),
                     Err(code) => (409, format!(r#"{{"code":"{code}","state":{}}}"#, self.proc_json())),
+                }
+            }
+            // a ladder set's stage rule: the loser's pick
+            ("POST", p) if p == format!("{set}/procedure/moves") && self.rule.is_some() => {
+                let j = melee_net::slippi_mm::Json::parse(body).expect("a pick's body");
+                let num = |k: &str| j.get(k).and_then(melee_net::slippi_mm::Json::num).unwrap_or(-1.0);
+                let kind = j.get("kind").and_then(melee_net::slippi_mm::Json::str).unwrap_or("").to_string();
+                let value = num("value") as u16;
+                line = format!("{line} {kind} {value}");
+                let r = self.rule.as_mut().unwrap();
+                let res = if kind == "pick" { r.pick(Side::Me, num("rev") as u32, num("game_no") as u8, value) } else { Err("wrong_kind") };
+                match res {
+                    Ok(()) => (200, r.state_json()),
+                    Err(code) => (409, format!(r#"{{"code":"{code}","state":{}}}"#, r.state_json())),
                 }
             }
             ("GET", p) if p == set => (200, self.verdict_json()),
@@ -429,6 +536,10 @@ struct World {
     pad: (u32, u32),
     /// A on this stage of the strike screen this frame.
     sss_a: Option<u16>,
+    /// The select left for the stage select (a ladder pick): ticks before the stage select is up (the scene change).
+    to_sss_in: Option<u32>,
+    /// The last stage select opened by `to_sss_in` was the strike screen (`enter_sss`).
+    strikes: Option<bool>,
     /// Stage presses the strike screen refused.
     sss_refused: u32,
     /// The host's search (its session, frames) and the kept link's take-over.
@@ -449,6 +560,8 @@ struct World {
     games: u32,
     /// This player's lock-in of the last game (the next game's door, `set_pick`).
     last_pick: Option<(u8, u8)>,
+    /// The stage this side's lock-in carried, per game played (Direct's chooser sends one, the other side none).
+    lock_stages: Vec<Option<u16>>,
     /// Every command the game sent the ladder thread, and the set-over screens that came (entries into `LP_OVER`).
     cmds: Vec<String>,
     overs: u32,
@@ -490,6 +603,8 @@ impl World {
             door: (FOX as i8, 1),
             pad: (0, 0),
             sss_a: None,
+            to_sss_in: None,
+            strikes: None,
             sss_refused: 0,
             search: None,
             take_over: None,
@@ -502,6 +617,7 @@ impl World {
             winner: Side::Opp,
             games: 0,
             last_pick: None,
+            lock_stages: Vec::new(),
             cmds: Vec::new(),
             overs: 0,
             after_back: false,
@@ -515,6 +631,16 @@ impl World {
         let fight = if self.fight.is_some() { Fight::Online } else { Fight::None };
         // the overlay's ladder rows read the view before the step (retail_flow settings_input)
         crate::ladder_client::ui_tick(&mut self.ov, fight, None, self.results.is_some());
+        // the scene change to the stage select (css_decide, then sss_prep's enter_sss)
+        if let Some(n) = self.to_sss_in.as_mut() {
+            if *n == 0 {
+                self.to_sss_in = None;
+                show(false, true);
+                self.strikes = Some(sp::enter_sss());
+            } else {
+                *n -= 1;
+            }
+        }
         match screens() {
             Some((true, _)) => self.select_frame(),
             Some((_, true)) => self.strike_frame(),
@@ -720,6 +846,18 @@ impl World {
         }
         // a ladder set (setflow Task 10): the fighter chosen asks "LOCK IN?"; A sends, B goes back; START locks nothing
         let ladder_flow = sc::select_path(direct, &lad, &pr) == sc::SelectPath::Ladder;
+        // the site's stage rule: the loser's pick takes both players to the stage select (slippi_css::inputs)
+        if ladder_flow && sp::ladder_pick_to_sss(&pr, ready, ck, local || sc::with(|o| o.lock.is_some()), sp::BOARD_HOLD.load(Ordering::Relaxed) != 0) {
+            sc::with(|o| {
+                o.to_sss = true;
+                o.chose_stage = None;
+            });
+            sc::CSS_CONFIRM.with(|c| c.confirm = Default::default());
+            // neither screen for a few ticks: the scene change (review: a pick that ends meanwhile)
+            show(false, false);
+            self.to_sss_in = Some(SCENE_TICKS);
+            return;
+        }
         if ladder_flow {
             let random_stage = lad.on && lad.random_stage;
             let mut c = sc::CSS_CONFIRM.with(|c| *c);
@@ -884,6 +1022,7 @@ impl World {
             });
             if go && sc::accept(sc::session()) {
                 self.last_pick = sc::with(|o| o.lock);
+                self.lock_stages.push(sc::with(|o| o.lock_stage));
                 self.peer_ready = false;
                 show(false, false);
                 self.fight = Some(0);
@@ -1354,4 +1493,155 @@ fn a_forfeit_shows_set_over_only_on_the_sites_word() {
     w.ticks(30 * 60);
     assert_eq!(w.overs, 1);
     assert_eq!(w.dials, 1);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// A ladder set's stage rule (the site's `random_then_loser_picks`, ladder_stage.rs / ladder_pick.rs)
+
+/// The stage select's pick cell is up: whose pick, on the strike board.
+fn on_pick_board(mine: bool) -> bool {
+    let p = sp::proc();
+    screens() == Some((false, true)) && p.front == sp::PF_GUIDED && p.step == sp::PS_PICK && p.mine == mine
+}
+
+fn tile_look(id: u16) -> u8 {
+    sp::tile_of(&sp::proc(), id).map_or(0, |t| t.look)
+}
+
+/// The match starts once the opponent locks in too; `winner` wins it; the site counts it.
+fn play_game(w: &mut World, winner: Side) {
+    let games = w.games;
+    w.peer_ready = true;
+    w.winner = winner;
+    w.until("the game played", FIGHT_FRAMES + 60, |w| w.games == games + 1);
+    w.site.with(|s| s.count_game(winner));
+}
+
+/// The stage rule end to end: game 1 on the site's random stage (this side is Direct's chooser: its lock-in carries
+/// it); game 2 the opponent picks (the wait on the board, the clock, no lock-in until the pick, then the opponent's
+/// stage); game 3 this player picks on the board with their own last win struck out; the board refuses that tile
+/// itself, and a pick of it that reaches the site (a status without the exclusion) comes back as the site's `dsr`,
+/// shown on the board; the next pick is taken and the lock-in carries it.
+#[test]
+fn a_ladder_set_with_the_stage_rule() {
+    let mut w = World::new(SiteSt::ladder_rule(28));
+    w.mm_opp = true;
+    connect(&mut w);
+    w.until("linked", LINK_FRAMES + 5, |w| w.conn() == sc::CONN_SUCCESS);
+    // game 1: the site's random stage, no pick screen
+    w.until("game 1's stage known", 400, |_| sc::ladder_set_stage() == sc::SetStage::Chosen(28));
+    assert_eq!(sp::proc().front, sp::PF_OFF, "no pick in game 1");
+    w.confirm();
+    w.until("locked in", 30, |w| w.lock().is_some());
+    assert_eq!(sc::with(|o| o.lock_stage), Some(28), "Direct's chooser locks in with the site's stage, not a random one");
+    play_game(&mut w, Side::Me);
+    assert_eq!(w.lock_stages, vec![Some(28)]);
+    // game 2: the opponent picks; this side waits on the board with the clock
+    w.until("the opponent's pick on the board", 700, |_| on_pick_board(false));
+    let secs = sp::proc().secs;
+    assert!((1..=30).contains(&secs), "the pick's clock: {secs}");
+    assert_eq!(sc::ladder_set_stage(), sc::SetStage::Waiting);
+    w.ticks(30);
+    assert!(w.lock().is_none() && sc::with(|o| o.hold_lock), "nothing locks in while the opponent picks");
+    assert_eq!(w.site.reqs("procedure/moves"), 0, "the wait sends nothing");
+    w.site.with(|s| s.rule.as_mut().unwrap().pick(Side::Opp, 3, 2, 8)).expect("the opponent's pick");
+    w.until("back on the select with the opponent's stage", 700, |_| screens() == Some((true, false)) && sc::ladder_set_stage() == sc::SetStage::Chosen(8));
+    w.confirm();
+    w.until("locked in for game 2", 60, |w| w.lock().is_some());
+    assert_eq!(sc::with(|o| o.lock_stage), None, "the winner sends no stage: the opponent's client, Direct's chooser, sends theirs");
+    // game 3: this player lost game 2 and picks; their game 1 win (28) is struck out
+    play_game(&mut w, Side::Opp);
+    w.until("my pick on the board", 700, |_| on_pick_board(true));
+    assert_eq!(tile_look(28), sp::TL_WON, "Dave's rule: my last win struck out");
+    assert_eq!((tile_look(8), tile_look(31)), (sp::TL_OPEN, sp::TL_OPEN));
+    w.strike(28);
+    assert_eq!(w.sss_refused, 1, "the board refuses my last win itself");
+    w.ticks(5);
+    assert_eq!(w.site.reqs("pick 28"), 0, "never sent");
+    // a status without the exclusion: the pick reaches the site, which refuses it (dsr), and the board says so
+    w.site.with(|s| s.rule.as_mut().unwrap().hide_excluded = true);
+    w.lad.poll();
+    w.until("28 open in the lagging status", 30, |_| tile_look(28) == sp::TL_OPEN);
+    w.strike(28);
+    w.until("the site's dsr on the board", 60, |_| sp::proc().note == sp::N_PICK_DSR && sp::proc().note_frames > 0);
+    assert_eq!(w.site.reqs("pick 28"), 1);
+    assert!(on_pick_board(true) && !sp::proc().pending, "still my pick: pick again");
+    w.strike(31);
+    w.until("my pick taken", 60, |_| sp::proc().chosen == Some(31));
+    assert_ne!(sp::proc().note, sp::N_AUTO_PICK, "my own pick is never the site's random one");
+    w.until("chosen, back on the select", 200, |_| screens() == Some((true, false)) && sc::ladder_set_stage() == sc::SetStage::Chosen(31));
+    assert_eq!(w.site.reqs("pick 31"), 1);
+    w.confirm();
+    w.until("locked in for game 3", 60, |w| w.lock().is_some());
+    assert_eq!(sc::with(|o| o.lock_stage), Some(31), "the loser's own pick goes with their lock-in");
+    play_game(&mut w, Side::Me);
+    assert_eq!(w.lock_stages, vec![Some(28), None, Some(31)]);
+}
+
+/// The pick's clock runs out: the site picks at random, the picker's board says time's up, and the lock-in carries
+/// the site's stage.
+#[test]
+fn a_ladder_pick_that_times_out() {
+    let mut w = World::new(SiteSt::ladder_rule(31));
+    w.mm_opp = true;
+    connect(&mut w);
+    w.until("linked", LINK_FRAMES + 5, |w| w.conn() == sc::CONN_SUCCESS);
+    w.until("game 1's stage known", 400, |_| sc::ladder_set_stage() == sc::SetStage::Chosen(31));
+    w.confirm();
+    w.until("locked in", 30, |w| w.lock().is_some());
+    play_game(&mut w, Side::Opp);
+    w.until("my pick on the board", 700, |_| on_pick_board(true));
+    assert_eq!(tile_look(31), sp::TL_OPEN, "no win yet: nothing struck");
+    w.ticks(60);
+    let st = w.site.with(|s| s.rule.as_mut().unwrap().time_out());
+    w.lad.poll();
+    w.until("time's up on the board", 60, |_| sp::proc().note == sp::N_AUTO_PICK && sp::proc().chosen == Some(st));
+    w.until("back on the select", 200, |_| screens() == Some((true, false)));
+    assert_eq!(sc::ladder_set_stage(), sc::SetStage::Chosen(st));
+    assert_eq!(w.site.reqs("procedure/moves"), 0);
+    w.confirm();
+    w.until("locked in for game 2", 60, |w| w.lock().is_some());
+    assert_eq!(sc::with(|o| o.lock_stage), Some(st), "the site's random pick goes with the lock-in");
+}
+
+/// The rule off (the fields absent): nothing of it runs, game 1's chooser locks in on a random legal stage as before.
+#[test]
+fn a_ladder_set_without_the_stage_rule() {
+    let mut w = World::new(SiteSt::new(false));
+    w.mm_opp = true;
+    connect(&mut w);
+    w.until("linked", LINK_FRAMES + 5, |w| w.conn() == sc::CONN_SUCCESS);
+    w.ticks(30);
+    assert_eq!((sc::ladder_set_stage(), sp::proc().front), (sc::SetStage::Off, sp::PF_OFF));
+    w.confirm();
+    w.until("locked in", 30, |w| w.lock().is_some());
+    let st = sc::with(|o| o.lock_stage);
+    assert!(st.is_some_and(|s| LEGAL.contains(&s)), "a random legal stage: {st:?}");
+    assert!(!sc::with(|o| o.hold_lock));
+}
+
+/// Review: the pick ends on the way to the stage select (the site's random pick lands during the scene change). The
+/// stage select that opens is the chosen stage's moment (never the stock one, whose pick would go with the lock-in),
+/// it leaves for the select, and Direct's chooser locks in with the site's stage.
+#[test]
+fn a_ladder_pick_that_ends_on_the_way_to_the_stage_select() {
+    let mut w = World::new(SiteSt::ladder_rule(31));
+    w.mm_opp = true;
+    connect(&mut w);
+    w.until("linked", LINK_FRAMES + 5, |w| w.conn() == sc::CONN_SUCCESS);
+    w.until("game 1's stage known", 400, |_| sc::ladder_set_stage() == sc::SetStage::Chosen(31));
+    w.confirm();
+    w.until("locked in", 30, |w| w.lock().is_some());
+    play_game(&mut w, Side::Opp);
+    w.until("on the way to my pick", 700, |w| w.to_sss_in.is_some());
+    let st = w.site.with(|s| s.rule.as_mut().unwrap().time_out());
+    w.lad.poll();
+    w.until("on the stage select", 20, |_| screens() == Some((false, true)));
+    assert_eq!(w.strikes, Some(true), "the strike screen, never the stock stage select");
+    assert_eq!((sp::proc().ladder_pick, sp::proc().chosen), (true, Some(st)), "the chosen stage's moment");
+    w.until("back on the select", 200, |_| screens() == Some((true, false)));
+    assert_eq!(sc::ladder_set_stage(), sc::SetStage::Chosen(st));
+    w.confirm();
+    w.until("locked in for game 2", 60, |w| w.lock().is_some());
+    assert_eq!(sc::with(|o| o.lock_stage), Some(st));
 }

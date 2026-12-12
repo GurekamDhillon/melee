@@ -14,6 +14,12 @@
 //! * `MELEE_FRAME_DUMP_SYNC=1`: the previous path, everything on the game thread (readback waits for the GPU, PNG at
 //!   default compression unless a format is set), for comparison.
 //!
+//! * **Menus** (`MELEE_FRAME_DUMP_MENUS=1`, opt-in): presents outside a match (boot, intro, memory card, menus, online
+//!   menus) are captured too, numbered by a monotonic present counter from 1 and named `m<6 digits>.png` (`m000001.png`),
+//!   so they never collide with a match's `<5 digits>.png` (game frame numbers). Every present counts, none is
+//!   skipped or deduplicated. `MELEE_FRAME_DUMP_EVERY` keeps every Nth present; `MELEE_FRAME_DUMP_RANGE=a-b` limits the
+//!   present numbers. With the variable unset nothing changes. Match frames keep their numbers and names.
+//!
 //! The end of the run ([`finish`]) waits for every frame in flight and every write, and reports the per-stage times.
 use melee_gx::render::Renderer;
 use melee_platform::gfx::Presenter;
@@ -399,7 +405,7 @@ impl Dump {
             self.sync_encode.push(t2 - t1);
             self.sync_write.push(t3 - t2);
             if !note.is_empty() && (self.format == Format::Blobs || n % 60 == 0) {
-                log(&format!("{n:05}{note}"));
+                log(&format!("{}{note}", frame_stem(n)));
             }
             return Ok(());
         }
@@ -552,15 +558,40 @@ pub fn finish(p: Option<&Presenter>) -> Result<(), String> {
     DUMP.with(|d| d.borrow_mut().take().map_or(Ok(()), |mut d| d.finish(p)))
 }
 
+/// Frame numbers with this bit set are menu presents (`MELEE_FRAME_DUMP_MENUS`): file `m<n>.<ext>`.
+pub const MENU_BIT: u32 = 0x8000_0000;
+
+/// File stem of frame `n`: `00123` for a game frame, `m000123` for a menu present.
+pub fn frame_stem(n: u32) -> String {
+    if n & MENU_BIT != 0 { format!("m{:06}", n & !MENU_BIT) } else { format!("{n:05}") }
+}
+
+/// Whether a present with no match running is captured (`MELEE_FRAME_DUMP_MENUS=1`) and, if so, whether present
+/// number `k` (1-based) passes `every` and `range`.
+pub fn menu_present_wanted(on: bool, k: u32, every: u32, range: Option<(u32, u32)>) -> bool {
+    on && k >= 1 && k % every.max(1) == 0 && range.map_or(true, |(a, b)| k >= a && k <= b)
+}
+
 fn write_file(dir: &Path, n: u32, format: Format, b: &[u8]) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let path = dir.join(format!("{n:05}.{}", format.ext()));
+    let path = dir.join(format!("{}.{}", frame_stem(n), format.ext()));
     std::fs::write(&path, b).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn menu_numbering_and_opt_in() {
+        assert_eq!(frame_stem(123), "00123");
+        assert_eq!(frame_stem(MENU_BIT | 7), "m000007");
+        assert!(!menu_present_wanted(false, 1, 1, None));
+        assert!(menu_present_wanted(true, 1, 1, None));
+        assert!(!menu_present_wanted(true, 3, 2, None));
+        assert!(menu_present_wanted(true, 4, 2, Some((2, 4))));
+        assert!(!menu_present_wanted(true, 5, 1, Some((2, 4))));
+    }
 
     #[test]
     fn formats_parse() {

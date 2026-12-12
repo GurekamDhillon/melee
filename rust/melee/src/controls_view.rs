@@ -169,7 +169,7 @@ impl Default for Rings {
 
 /// The port and values the views show for `device`: a gamepad family's first pad, or the first GC adapter port (a pad
 /// script's port stands in for one in test runs: its values are the same console format).
-pub fn snapshot(pads: &PadSystem, live: &[PADStatus; 4], device: Device) -> Snap {
+pub fn take_snap(pads: &PadSystem, live: &[PADStatus; 4], device: Device) -> Snap {
     let mut s = Snap { device, port: None, raw: None, out: PADStatus::zeroed(), rings: Rings::default(), other_profile: false };
     match device {
         Device::Pad(f) => {
@@ -210,7 +210,7 @@ fn mag((x, y): (f32, f32)) -> f32 {
 /// One tick of the open view: its presses (`State::nav`, edges of PAD_* bits), its sampling, its writes.
 pub fn tick(o: &mut crate::settings_overlay::Overlay, pads: &mut PadSystem, live: &[PADStatus; 4]) {
     let dev = o.controls.device.unwrap_or(Device::Keyboard);
-    let snap = snapshot(pads, live, dev);
+    let snap = take_snap(pads, live, dev);
     o.controls.snap = Some(snap);
     let nav = std::mem::take(&mut o.controls.nav);
     let kb = std::mem::take(&mut o.controls.nav_kb);

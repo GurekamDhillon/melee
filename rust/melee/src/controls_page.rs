@@ -334,7 +334,7 @@ pub fn tick(o: &mut Overlay, pads: &mut PadSystem, live: &[melee_types::PADStatu
     }
     // the device a view or a press-to-bind reads: masked from the game while it does (settings_overlay.rs input)
     o.controls.mask_port = if o.controls.view.is_some() || o.listening().is_some() || o.controls.remap.is_some() {
-        o.controls.device.and_then(|d| crate::controls_view::snapshot(pads, live, d).port)
+        o.controls.device.and_then(|d| crate::controls_view::take_snap(pads, live, d).port)
     } else {
         None
     };

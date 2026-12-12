@@ -70,6 +70,12 @@ fn whole(j: Option<&Json>) -> Option<u64> {
     (n >= 0.0 && n.fract() == 0.0 && n < 9_007_199_254_740_992.0).then_some(n as u64)
 }
 
+/// A JSON number that is a whole number in -2^53..2^53 (event ids: the demo event is -1).
+fn whole_i(j: Option<&Json>) -> Option<i64> {
+    let n = j?.num()?;
+    (n.fract() == 0.0 && n.abs() < 9_007_199_254_740_992.0).then_some(n as i64)
+}
+
 /// The live list: an array of objects; entries without the ids are skipped, at most [`MAX_LIST`] are read.
 pub fn parse_list(j: &Json) -> Result<Vec<Entry>, String> {
     let Json::Arr(items) = j else { return Err("the live list is not an array".into()) };
@@ -77,7 +83,7 @@ pub fn parse_list(j: &Json) -> Result<Vec<Entry>, String> {
         .iter()
         .take(MAX_LIST)
         .filter_map(|e| {
-            let live = LiveSet { event: whole(e.get("event_id"))?, set: whole(e.get("set_id"))? };
+            let live = LiveSet { event: whole_i(e.get("event_id"))?, set: whole(e.get("set_id"))? };
             Some(Entry {
                 live,
                 game_no: whole(e.get("game_no")).unwrap_or(0),
@@ -90,7 +96,7 @@ pub fn parse_list(j: &Json) -> Result<Vec<Entry>, String> {
 
 /// The set to follow: `current` while the list still names it; else the not-ended set of `event` that started last
 /// (ties: the higher set id). None: nothing live (idle).
-pub fn pick(list: &[Entry], event: u64, current: Option<LiveSet>) -> Option<LiveSet> {
+pub fn pick(list: &[Entry], event: i64, current: Option<LiveSet>) -> Option<LiveSet> {
     if let Some(c) = current.filter(|c| list.iter().any(|e| e.live == *c)) {
         return Some(c);
     }
@@ -101,7 +107,7 @@ pub fn pick(list: &[Entry], event: u64, current: Option<LiveSet>) -> Option<Live
 pub fn parse_onair(j: &Json) -> Result<Option<LiveSet>, String> {
     match j {
         Json::Null => Ok(None),
-        Json::Obj(_) => match (whole(j.get("event")), whole(j.get("set"))) {
+        Json::Obj(_) => match (whole_i(j.get("event")), whole(j.get("set"))) {
             (Some(event), Some(set)) => Ok(Some(LiveSet { event, set })),
             _ => Err("the on-air answer has no whole-number event and set".into()),
         },
@@ -333,7 +339,7 @@ fn lock(s: &Mutex<Shared>) -> std::sync::MutexGuard<'_, Shared> {
 
 pub struct Opts {
     pub base: Base,
-    pub event: u64,
+    pub event: i64,
     pub onair: Option<String>,
     pub dir: PathBuf,
     pub poll: Duration,
@@ -758,7 +764,7 @@ pub fn run(args: &[String]) -> ExitCode {
         },
         None => ladder_api::base(),
     };
-    let event = match get("--event").map(|v| v.parse::<u64>()) {
+    let event = match get("--event").map(|v| v.parse::<i64>()) {
         None => 0,
         Some(Ok(n)) => n,
         Some(Err(_)) => {
@@ -839,7 +845,7 @@ pub fn run(args: &[String]) -> ExitCode {
         if base.secure { "https" } else { "http" },
         base.host,
         base.port,
-        onair.as_deref().map_or("the newest live set".to_string(), |p| format!("on air from {p}"))
+        onair.as_deref().map_or("the newest live set".to_string(), |_| "on air from the --onair URL (not logged: it carries the channel key)".to_string())
     ));
     let shared = Arc::new(Mutex::new(Shared::default()));
     let opts = Opts { base, event, onair, dir: dir.clone(), poll: POLL };
@@ -892,10 +898,10 @@ mod tests {
     use super::*;
     use melee_net::yougame_relay::b64;
 
-    fn e(event: u64, set: u64, started_at: i64, ended: bool) -> Entry {
+    fn e(event: i64, set: u64, started_at: i64, ended: bool) -> Entry {
         Entry { live: LiveSet { event, set }, game_no: 1, ended, started_at }
     }
-    fn ls(event: u64, set: u64) -> LiveSet {
+    fn ls(event: i64, set: u64) -> LiveSet {
         LiveSet { event, set }
     }
 
@@ -1109,5 +1115,18 @@ mod tests {
         assert!(!crate::slp_play::in_progress(&d));
         assert_eq!(&d[15..15 + raw.len()], &raw[..]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The site's demo replays live under event -1 (live_stats::DEMO_EVENT): the list, the on-air answer and the
+    /// relay URL all take a negative event id.
+    #[test]
+    fn demo_event_is_negative() {
+        let j = Json::parse(r#"[{"event_id":-1,"set_id":2,"game_no":1,"ended":false,"started_at":5}]"#).unwrap();
+        let l = parse_list(&j).unwrap();
+        assert_eq!(pick(&l, -1, None), Some(ls(-1, 2)));
+        assert_eq!(parse_onair(&Json::parse(r#"{"event":-1,"set":2}"#).unwrap()).unwrap(), Some(ls(-1, 2)));
+        assert!(parse_onair(&Json::parse(r#"{"event":-1.5,"set":2}"#).unwrap()).is_err());
+        assert_eq!(LiveSet::parse_arg("-1/2"), Some(ls(-1, 2)));
+        assert_eq!(LiveSet::parse_arg("--1/2"), None);
     }
 }

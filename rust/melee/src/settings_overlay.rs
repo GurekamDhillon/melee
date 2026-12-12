@@ -215,14 +215,29 @@ fn audio_mode_row() -> Row {
 fn audio_buffer_row() -> Row {
     let opts = [("Auto", "auto"), ("5 ms", "5"), ("10 ms", "10"), ("20 ms", "20"), ("30 ms", "30"), ("40 ms", "40"), ("60 ms", "60"), ("80 ms", "80"), ("100 ms", "100")];
     let mut buf = choice("audio_buffer_ms", "Audio buffer", &opts, "auto", false, "The device buffer. Auto suits the mode.");
-    if let (Some(n), Kind::Choice(c)) = (cfg_val("audio_buffer_ms").and_then(|v| v.trim().parse::<u32>().ok()).map(|n| n.min(100)), &mut buf.kind) {
+    // read as the driver does (C atoi, clamped 0..100): only `auto` or empty is Auto
+    let saved = cfg_val("audio_buffer_ms").filter(|v| !v.trim().is_empty() && !v.trim().eq_ignore_ascii_case("auto"));
+    if let (Some(n), Kind::Choice(c)) = (saved.map(|v| buffer_ms_like_driver(&v)), &mut buf.kind) {
         let v = n.to_string();
         if !c.iter().any(|o| o.1 == v) {
-            c.push((format!("{n} ms"), v.clone()));
+            c.push((if n == 0 { "Device default".into() } else { format!("{n} ms") }, v.clone()));
         }
         buf.value = c.iter().position(|o| o.1 == v).unwrap_or(0) as i32;
     }
     buf
+}
+
+/// melee_audio output.rs's reading of `MELEE_AUDIO_BUFFER_MS`: C `atoi` (leading blanks, a sign, the leading digits;
+/// 0 when none), clamped to 0..100.
+fn buffer_ms_like_driver(v: &str) -> u32 {
+    let t = v.trim_start();
+    let (neg, t) = match t.as_bytes().first() {
+        Some(b'-') => (true, &t[1..]),
+        Some(b'+') => (false, &t[1..]),
+        _ => (false, t),
+    };
+    let n: i64 = t.bytes().take_while(u8::is_ascii_digit).take(9).fold(0, |a, d| a * 10 + (d - b'0') as i64);
+    if neg { 0 } else { n.min(100) as u32 }
 }
 
 #[cfg(test)]
@@ -245,6 +260,10 @@ mod audio_rows_tests {
             assert_eq!(c.len(), 1);
             assert!(!c[0].live && c[0].key == key, "{c:?}");
         }
+        assert_eq!(buffer_ms_like_driver("20ms"), 20);
+        assert_eq!(buffer_ms_like_driver(" 500"), 100);
+        assert_eq!(buffer_ms_like_driver("abc"), 0);
+        assert_eq!(buffer_ms_like_driver("-5"), 0);
         // the stored values are what melee_audio reads
         let r = audio_mode_row();
         if let Kind::Choice(c) = &r.kind {

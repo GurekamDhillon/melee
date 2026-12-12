@@ -223,11 +223,15 @@ fn aniso_row() -> Row {
 pub const QUALITY: &str = "video_quality";
 
 /// (shown, render_scale, msaa, anisotropy) per preset. Medium is the defaults (a fresh settings.cfg shows it); Low is
-/// the cheapest image (MU's Low / low-spec: native lines, no AA, no filtering); High adds 4x MSAA and 16x filtering.
-/// The render scale's Auto already follows the window. Any other combination shows as Custom. On purpose not MU's
-/// table (Medium 2x / 4x, High auto / 16x, its default High; its AA is supersampling, ours MSAA): ours keeps the
-/// defaults on a named preset. The first-run setup window's Quality (setup_window.rs) is a separate, older choice.
-const QUALITY_PRESETS: [(&str, &str, &str, &str); 3] = [("Low", "1", "1", "1"), ("Medium", "auto", "1", "4"), ("High", "auto", "4", "16")];
+/// the cheapest image (MU's Low / low-spec: native lines, no AA, no filtering); High adds 4x MSAA. The render scale's
+/// Auto already follows the window. Any other combination shows as Custom. On purpose not MU's table (Medium 2x / 4x
+/// filtering, High auto / 16x; its default is High and its AA is supersampling, ours MSAA): our Medium is the
+/// defaults (MU's High image without AA), and High is that plus MSAA. The first-run setup window's Quality
+/// (setup_window.rs) is a separate, older choice.
+/// Low-spec mode: the filtering row offers only Off (the renderer forces it), so every preset's filtering resolves to
+/// Off ([`preset_option`]); the row shows the preset whose scale and MSAA match, and a pick never overwrites the saved
+/// filtering level (that row does not change), which comes back once low-spec mode is off.
+const QUALITY_PRESETS: [(&str, &str, &str, &str); 3] = [("Low", "1", "1", "1"), ("Medium", "auto", "1", "16"), ("High", "auto", "4", "16")];
 
 fn quality_row() -> Row {
     let mut c: Vec<(String, String)> = QUALITY_PRESETS.iter().map(|p| (p.0.to_string(), p.0.to_ascii_lowercase())).collect();
@@ -1109,8 +1113,8 @@ mod tests {
         o.save = false;
         let q = |o: &Overlay| o.row_state(QUALITY).unwrap().1;
         let v = |o: &Overlay, k: &str| o.row_state(k).unwrap().1;
-        // the defaults (auto, MSAA off, 4x filtering) are Medium, whatever the host's settings.cfg holds
-        for (k, want) in [("render_scale", "auto"), ("msaa", "1"), ("anisotropy", "4")] {
+        // the defaults (auto, MSAA off, 16x filtering) are Medium, whatever the host's settings.cfg holds
+        for (k, want) in [("render_scale", "auto"), ("msaa", "1"), ("anisotropy", "16")] {
             let r = o.row_mut(k).unwrap();
             r.value = preset_option(r, want).unwrap();
         }
@@ -1123,8 +1127,7 @@ mod tests {
         assert_eq!((v(&o, "render_scale"), v(&o, "msaa"), v(&o, "anisotropy")), ("auto".into(), "4".into(), "16".into()));
         let ch = o.take_changes();
         assert!(ch.iter().all(|c| c.key != QUALITY));
-        assert!(ch.iter().any(|c| c.key == "msaa" && c.value == "4" && !c.live));
-        assert!(ch.iter().any(|c| c.key == "anisotropy" && c.value == "16" && c.live));
+        assert_eq!(ch, vec![Change { key: "msaa".into(), value: "4".into(), live: false }]);
         // editing one of its rows: Custom
         o.step_row("anisotropy", -1);
         assert_eq!(q(&o), "custom");
@@ -1139,17 +1142,28 @@ mod tests {
         assert_eq!(q(&o), "custom");
         o.step_row(QUALITY, -1);
         assert_eq!(q(&o), "high");
-        // a device with no MSAA past 1x and filtering up to 4x: High resolves to Medium's rows, yet right still walks
-        // Medium -> High -> Low
         let only = |r: &mut Row, keep: &[&str]| {
             if let Kind::Choice(c) = &mut r.kind {
                 c.retain(|x| keep.contains(&x.1.as_str()));
             }
             r.value = 0;
         };
+        // low-spec mode (aniso_row offers only Off): the presets still tell apart by scale and MSAA, filtering is
+        // Off in each, and a pick never reports a filtering change (the saved level stays)
+        only(o.row_mut("anisotropy").unwrap(), &["1"]);
+        o.sync_quality();
+        assert_eq!(q(&o), "high");
+        o.take_changes();
+        for want in ["low", "medium", "high", "low"] {
+            o.step_row(QUALITY, 1);
+            assert_eq!(q(&o), want);
+            assert_eq!(v(&o, "anisotropy"), "1");
+        }
+        assert!(o.take_changes().iter().all(|c| c.key != "anisotropy"));
+        // a device with no MSAA past 1x either: High resolves to Medium's rows, yet right still walks
+        // Medium -> High -> Low
         only(o.row_mut("msaa").unwrap(), &["1"]);
-        only(o.row_mut("anisotropy").unwrap(), &["1", "2", "4"]);
-        o.step_row(QUALITY, -1);
+        o.step_row(QUALITY, 1);
         assert_eq!(q(&o), "medium");
         o.step_row(QUALITY, 1);
         assert_eq!(q(&o), "high");

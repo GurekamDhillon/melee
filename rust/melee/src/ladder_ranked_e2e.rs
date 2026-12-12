@@ -48,6 +48,8 @@ const TAKE_OVER_FRAMES: u32 = 10;
 /// A game, and its results before the select comes back.
 const FIGHT_FRAMES: u32 = 30;
 const RESULTS_FRAMES: u32 = 20;
+/// The select's scene change to the stage select.
+const SCENE_TICKS: u32 = 4;
 
 // ---------------------------------------------------------------------------------------------------------------
 // The site
@@ -534,6 +536,10 @@ struct World {
     pad: (u32, u32),
     /// A on this stage of the strike screen this frame.
     sss_a: Option<u16>,
+    /// The select left for the stage select (a ladder pick): ticks before the stage select is up (the scene change).
+    to_sss_in: Option<u32>,
+    /// The last stage select opened by `to_sss_in` was the strike screen (`enter_sss`).
+    strikes: Option<bool>,
     /// Stage presses the strike screen refused.
     sss_refused: u32,
     /// The host's search (its session, frames) and the kept link's take-over.
@@ -597,6 +603,8 @@ impl World {
             door: (FOX as i8, 1),
             pad: (0, 0),
             sss_a: None,
+            to_sss_in: None,
+            strikes: None,
             sss_refused: 0,
             search: None,
             take_over: None,
@@ -623,6 +631,16 @@ impl World {
         let fight = if self.fight.is_some() { Fight::Online } else { Fight::None };
         // the overlay's ladder rows read the view before the step (retail_flow settings_input)
         crate::ladder_client::ui_tick(&mut self.ov, fight, None, self.results.is_some());
+        // the scene change to the stage select (css_decide, then sss_prep's enter_sss)
+        if let Some(n) = self.to_sss_in.as_mut() {
+            if *n == 0 {
+                self.to_sss_in = None;
+                show(false, true);
+                self.strikes = Some(sp::enter_sss());
+            } else {
+                *n -= 1;
+            }
+        }
         match screens() {
             Some((true, _)) => self.select_frame(),
             Some((_, true)) => self.strike_frame(),
@@ -829,14 +847,15 @@ impl World {
         // a ladder set (setflow Task 10): the fighter chosen asks "LOCK IN?"; A sends, B goes back; START locks nothing
         let ladder_flow = sc::select_path(direct, &lad, &pr) == sc::SelectPath::Ladder;
         // the site's stage rule: the loser's pick takes both players to the stage select (slippi_css::inputs)
-        if ladder_flow && sp::ladder_pick_to_sss(&pr, ready, ck, local || sc::with(|o| o.lock.is_some()), false) {
+        if ladder_flow && sp::ladder_pick_to_sss(&pr, ready, ck, local || sc::with(|o| o.lock.is_some()), sp::BOARD_HOLD.load(Ordering::Relaxed) != 0) {
             sc::with(|o| {
                 o.to_sss = true;
                 o.chose_stage = None;
             });
             sc::CSS_CONFIRM.with(|c| c.confirm = Default::default());
-            show(false, true);
-            sp::enter_sss();
+            // neither screen for a few ticks: the scene change (review: a pick that ends meanwhile)
+            show(false, false);
+            self.to_sss_in = Some(SCENE_TICKS);
             return;
         }
         if ladder_flow {
@@ -1531,7 +1550,6 @@ fn a_ladder_set_with_the_stage_rule() {
     w.until("locked in for game 2", 60, |w| w.lock().is_some());
     assert_eq!(sc::with(|o| o.lock_stage), None, "the winner sends no stage: the opponent's client, Direct's chooser, sends theirs");
     // game 3: this player lost game 2 and picks; their game 1 win (28) is struck out
-    w.site.with(|s| s.rule.as_mut().unwrap().hide_excluded = false);
     play_game(&mut w, Side::Opp);
     w.until("my pick on the board", 700, |_| on_pick_board(true));
     assert_eq!(tile_look(28), sp::TL_WON, "Dave's rule: my last win struck out");
@@ -1600,4 +1618,30 @@ fn a_ladder_set_without_the_stage_rule() {
     let st = sc::with(|o| o.lock_stage);
     assert!(st.is_some_and(|s| LEGAL.contains(&s)), "a random legal stage: {st:?}");
     assert!(!sc::with(|o| o.hold_lock));
+}
+
+/// Review: the pick ends on the way to the stage select (the site's random pick lands during the scene change). The
+/// stage select that opens is the chosen stage's moment (never the stock one, whose pick would go with the lock-in),
+/// it leaves for the select, and Direct's chooser locks in with the site's stage.
+#[test]
+fn a_ladder_pick_that_ends_on_the_way_to_the_stage_select() {
+    let mut w = World::new(SiteSt::ladder_rule(31));
+    w.mm_opp = true;
+    connect(&mut w);
+    w.until("linked", LINK_FRAMES + 5, |w| w.conn() == sc::CONN_SUCCESS);
+    w.until("game 1's stage known", 400, |_| sc::ladder_set_stage() == sc::SetStage::Chosen(31));
+    w.confirm();
+    w.until("locked in", 30, |w| w.lock().is_some());
+    play_game(&mut w, Side::Opp);
+    w.until("on the way to my pick", 700, |w| w.to_sss_in.is_some());
+    let st = w.site.with(|s| s.rule.as_mut().unwrap().time_out());
+    w.lad.poll();
+    w.until("on the stage select", 20, |_| screens() == Some((false, true)));
+    assert_eq!(w.strikes, Some(true), "the strike screen, never the stock stage select");
+    assert_eq!((sp::proc().ladder_pick, sp::proc().chosen), (true, Some(st)), "the chosen stage's moment");
+    w.until("back on the select", 200, |_| screens() == Some((true, false)));
+    assert_eq!(sc::ladder_set_stage(), sc::SetStage::Chosen(st));
+    w.confirm();
+    w.until("locked in for game 2", 60, |w| w.lock().is_some());
+    assert_eq!(sc::with(|o| o.lock_stage), Some(st));
 }

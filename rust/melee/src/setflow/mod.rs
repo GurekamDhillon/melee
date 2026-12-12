@@ -564,7 +564,7 @@ impl SetFlowLayer {
         self.css_step(scene, o, lad, p, &opt);
         // (a ladder set's stage pick too: the site's stage rule, written by ladder_pick.rs as a guided pick step; a ladder
         // set without the rule never has a guided cell)
-        let ladder_pick = self.flow == Flow::Ladder && p.front == melee_modes::tu::slippi_proc::PF_GUIDED;
+        let ladder_pick = self.flow == Flow::Ladder && p.ladder_pick && p.front == melee_modes::tu::slippi_proc::PF_GUIDED;
         if !(self.flow == Flow::Guided || ladder_pick) || !stage_step || scene as u32 != melee_types::GS_SSS {
             self.board = None;
             self.board_frames = 0;
@@ -599,7 +599,7 @@ impl SetFlowLayer {
         // a set without a procedure has no game number in the cell: the select's games played
         // (a ladder set's stage pick writes a cell only while it is on: its flow keeps the select's count, so the sequence
         // never sees the game number change under it)
-        let game_no = if p.front != PF_OFF && self.flow != Flow::Ladder { p.game_no } else { u8::try_from(o.game.saturating_add(1)).unwrap_or(u8::MAX) };
+        let game_no = if p.front != PF_OFF && !p.ladder_pick { p.game_no } else { u8::try_from(o.game.saturating_add(1)).unwrap_or(u8::MAX) };
         let g = seq_game(game_no, l);
         if g > self.seq.game_no {
             // a new game: its counted score has shown nothing yet

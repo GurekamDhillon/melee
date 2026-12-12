@@ -19,8 +19,12 @@ use crate::ladder_stage::{self as ls, Look, Outcome, Refusal, StageRule};
 use melee_modes::tu::slippi_css::{self as sc, SetStage, ONLINE_STAGES};
 use melee_modes::tu::slippi_proc as sp;
 
-/// A pick's answer is awaited this long before the board lets the player pick again (5 s, as a procedure move's).
-pub const SENT_FRAMES: u32 = 300;
+/// A pick's answer is awaited this long before the board lets the player pick again (20 s: past the API's 15 s read
+/// timeout, so a slow answer is never called lost while its request is still out).
+pub const SENT_FRAMES: u32 = 1200;
+/// A game ended here whose count the site never gives (its exclusion answered to the other side only, an upload kept
+/// offline): the status is taken as the next game's after this long (30 s), so the replay can lock in (review).
+pub const UNCOUNTED_FRAMES: u32 = 1800;
 
 /// The rule's state on the game's side (`ladder_ranked::St`, the menu thread's).
 #[derive(Default)]
@@ -35,6 +39,10 @@ pub struct PickSt {
     note: (u8, u16),
     /// My pick the site took: set and game (a chosen stage without it, on my pick, was the site's random one).
     accepted: Option<(i64, u8)>,
+    /// The last pick I sent (set, game, stage): a chosen stage equal to it is mine even when its answer was lost.
+    tried: Option<(i64, u8, u16)>,
+    /// A game ended here the site has not counted: the frames since.
+    uncounted: Option<u32>,
     /// The rule last seen and the lock-in's stage last set (for the log and the time's-up note).
     last: Option<(i64, StageRule)>,
     stage: Option<SetStage>,
@@ -68,7 +76,7 @@ pub fn note_of(o: Outcome) -> Option<u8> {
 /// The select's cell for the rule (pure, tested): a guided pick step while someone picks (`step` PS_PICK), the chosen
 /// stage's moment otherwise (`step` PS_NONE). `legal` the ladder's legal stages, `wins` the site's score `[me, opp]`.
 pub fn cell(r: &StageRule, set: i64, name: &str, best_of: u8, wins: [i64; 2], legal: &[u16], now: i64) -> sp::Proc {
-    let mut p = sp::Proc { front: sp::PF_GUIDED, phase: sp::PH_PROCEDURE, name: name.into(), set, rev: r.rev, my_color: sp::NO_COLOR, rejoin_secs: -1, ..Default::default() };
+    let mut p = sp::Proc { front: sp::PF_GUIDED, phase: sp::PH_PROCEDURE, name: name.into(), set, rev: r.rev, my_color: sp::NO_COLOR, rejoin_secs: -1, ladder_pick: true, ..Default::default() };
     p.game_no = r.game;
     p.best_of = best_of;
     p.score = [wins[0].clamp(0, 99) as u8, wins[1].clamp(0, 99) as u8];
@@ -120,6 +128,12 @@ pub fn tick(ps: &mut PickSt, v: &lc::View, now: i64, on_set: bool, sss: bool) {
             ps.sent = None;
             match note_of(a.outcome) {
                 None => ps.accepted = Some((set, a.game)),
+                // refused, but the pick is over (the site's random pick won the race): time's up, no pick again
+                Some(_) if !r.my_pick() && r.game == a.game && r.chosen.is_some_and(|c| c != a.stage) => {
+                    log(&format!("set {set} game {}: pick {} came after the site's random pick {:?}", a.game, a.stage, r.chosen));
+                    ps.note = (sp::N_AUTO_PICK, sp::NOTE_FRAMES);
+                }
+                Some(_) if !r.my_pick() => {}
                 Some(n) => {
                     log(&format!("set {set} game {}: pick {} not taken ({:?}): pick again", a.game, a.stage, a.outcome));
                     ps.note = (n, sp::NOTE_FRAMES);
@@ -135,7 +149,8 @@ pub fn tick(ps: &mut PickSt, v: &lc::View, now: i64, on_set: bool, sss: bool) {
         log(&format!("set {set}: {}", ls::describe(r, now)));
         // my pick's clock ran out: the site picked at random (its chosen stage without my pick taken)
         if let Some((_, prev)) = ps.last.as_ref().filter(|(s, _)| *s == set) {
-            if prev.game == r.game && prev.my_pick() && r.chosen.is_some() && ps.accepted != Some((set, r.game)) && ps.sent.is_none() {
+            let mine = ps.accepted == Some((set, r.game)) || r.chosen.is_some_and(|c| ps.tried == Some((set, r.game, c)));
+            if prev.game == r.game && prev.my_pick() && r.chosen.is_some() && !mine && ps.sent.is_none() {
                 log(&format!("set {set} game {}: time's up: the site picked {:?} at random", r.game, r.chosen));
                 ps.note = (sp::N_AUTO_PICK, sp::NOTE_FRAMES);
             }
@@ -144,7 +159,15 @@ pub fn tick(ps: &mut PickSt, v: &lc::View, now: i64, on_set: bool, sss: bool) {
     }
     // the lock-in's stage: the next game's, never the last game's still in the status
     let counted = lc::tally().map_or(m.wins[0] + m.wins[1], |t| t[0] + t[1]);
-    let fresh = ls::fresh(r, counted, lc::projected().is_some());
+    // a game ended here and not counted holds the lock-in, but never past the cap (the site may never count it: its
+    // exclusion heard by the other side only; the lock-in then waits for good otherwise)
+    let uncounted = lc::projected().is_some();
+    ps.uncounted = uncounted.then(|| ps.uncounted.map_or(0, |n| n.saturating_add(1)));
+    let answered = ps.uncounted.is_some_and(|n| n >= UNCOUNTED_FRAMES);
+    if ps.uncounted == Some(UNCOUNTED_FRAMES) {
+        log(&format!("set {set} game {}: the site has not counted the last game for {} s: its status is taken as the next game's", r.game, UNCOUNTED_FRAMES / 60));
+    }
+    let fresh = ls::fresh(r, counted, uncounted && !answered);
     let stage = set_stage(r, fresh);
     if ps.stage != Some(stage) {
         match stage {
@@ -177,6 +200,7 @@ pub fn tick(ps: &mut PickSt, v: &lc::View, now: i64, on_set: bool, sss: bool) {
             if fresh && r.my_pick() && ps.sent.is_none() && open {
                 log(&format!("set {set} game {}: picks {id}", r.game));
                 ps.sent = Some((set, r.game, id, 0));
+                ps.tried = Some((set, r.game, id));
                 lc::send(Cmd::StagePick { set, rev: r.rev, game: r.game, stage: id });
             } else {
                 log(&format!("set {set} game {}: pick {id} dropped (mine {}, sent {}, open {open}, fresh {fresh})", r.game, r.my_pick(), ps.sent.is_some()));
@@ -184,7 +208,11 @@ pub fn tick(ps: &mut PickSt, v: &lc::View, now: i64, on_set: bool, sss: bool) {
         }
     }
     // the cell: the pick while it is on; the chosen stage's moment while the strike board is still up; else none
-    let show = on_set && fresh && (r.picking() || ps.owns && r.chosen.is_some() && sss);
+    // (the chosen moment also on the way to the stage select: a stage select opened without the cell would be the
+    // stock one; review)
+    let leaving = sc::with(|o| o.to_sss);
+    // (and on the way, where neither the select nor the stage select is up)
+    let show = (on_set || leaving && ps.owns) && fresh && (r.picking() || ps.owns && r.chosen.is_some() && (sss || leaving));
     if show {
         let mut c = cell(r, set, m.opponent.as_str(), m.best_of, m.wins, &legal(m), now);
         c.pending = ps.sent.is_some();

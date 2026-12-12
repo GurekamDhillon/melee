@@ -155,6 +155,9 @@ pub struct Proc {
     pub set: i64,
     /// Turns the site played for a player who let the clock run out, `[me, opponent]` (`ProcState.missed`).
     pub missed: [u8; 2],
+    /// The cell is a ladder set's stage pick (the site's stage rule, melee/src/ladder_pick.rs), not a bracket set's
+    /// procedure: its own trip to the stage select, its board look.
+    pub ladder_pick: bool,
 }
 
 pub static PROC: HostCell<Proc> = HostCell::new(&melee_hoststate::SELECT_PROC, Proc::default);
@@ -191,7 +194,9 @@ static FLASH: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new
 
 /// The online stage select opens (`slippi_css::sss_prep`): it is the strike screen when the guided procedure is on.
 pub fn enter_sss() -> bool {
-    let on = guided();
+    // (a ladder set under the site's stage rule never gets the stock stage select either: with no pick cell, a stage
+    // select opened anyway (the pick ended on the way to it) is the strike screen with nothing on, which leaves at once)
+    let on = guided() || super::slippi_css::ladder_set_stage() != super::slippi_css::SetStage::Off;
     STRIKES.store(on, core::sync::atomic::Ordering::Relaxed);
     board_clear();
     FLASH.store(0, core::sync::atomic::Ordering::Relaxed);
@@ -486,7 +491,7 @@ pub fn guided_css(p: &Proc, trigger: u32, ready: bool, ck: i8, color: u8, choose
 /// hold the board (the score card first): both players go to the stage select, where the strike board takes the pick.
 /// A ladder set without the rule never has a guided cell (its front is `PF_OFF`), so this is never true for it.
 pub fn ladder_pick_to_sss(p: &Proc, ready: bool, ck: i8, locked: bool, held: bool) -> bool {
-    p.front == PF_GUIDED && p.phase == PH_PROCEDURE && p.step == PS_PICK && ready && ck >= 0 && !locked && !held
+    p.ladder_pick && p.front == PF_GUIDED && p.phase == PH_PROCEDURE && p.step == PS_PICK && ready && ck >= 0 && !locked && !held
 }
 
 /// The fallback select (pure, tested; plan G7): `Some(stage)` the stage this side locks in with when it is Slippi's

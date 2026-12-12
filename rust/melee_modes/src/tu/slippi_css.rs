@@ -1374,6 +1374,24 @@ pub fn lock_tail(o: &mut Online, advance: bool, local: bool, ready: bool, ck: i8
     if !(advance && !local && ready && ck >= 0) {
         return Tail::None;
     }
+    // the site's stage rule: its stage over any hand pick (a stock stage select reached on the way to a pick that ended
+    // meanwhile; review), and nothing before it is known
+    if direct && winner == WINNER_LOST && random_stage && chose.is_some() {
+        match ladder_set_stage() {
+            SetStage::Off => {}
+            SetStage::Chosen(st) => {
+                if chose != Some(st) {
+                    eprintln!("online css: ladder: the stage picked here ({chose:?}) is not the site's: the site's stage {st}");
+                }
+                o.chose_stage = Some(st);
+                chose = Some(st);
+            }
+            SetStage::Waiting => {
+                eprintln!("online css: ladder: the set's stage is not chosen yet: nothing locks in");
+                return Tail::None;
+            }
+        }
+    }
     if direct && winner == WINNER_LOST && chose.is_none() && random_stage {
         // the ladder: every game on a random legal stage, no stage select (owner Dec 6); only this side (the one
         // Direct lets pick) sends a stage, so both play the same one. With the site's stage rule on, the site's stage
@@ -2492,6 +2510,37 @@ mod tests {
         assert_eq!(forfeit_step(true, 0, a, a), (false, 0, Some(LREQ_FORFEIT), None));
         assert_eq!(forfeit_step(true, 0, b, b), (false, 0, None, Some(0)));
         assert_eq!(forfeit_step(true, 0, z, z), (true, 0, None, None));
+    }
+
+    /// The site's stage rule (melee/src/ladder_pick.rs): Direct's chooser locks in with the site's stage, never a random
+    /// one and never a stage picked by hand on a stock stage select (review: a pick that ended on the way to the stage
+    /// select); nothing while it is not known; the rule off keeps the random legal stage.
+    #[test]
+    fn the_sites_stage_rule_in_the_lock_in() {
+        let _g = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        let lock = |chose: Option<u16>, winner: u8| {
+            let mut o = Online::default();
+            let t = lock_tail(&mut o, true, false, true, 2, 0, true, winner, chose, true, 7);
+            (t, o.lock_stage)
+        };
+        set_ladder_set_stage(SetStage::Chosen(8));
+        assert_eq!(ladder_set_stage(), SetStage::Chosen(8));
+        assert_eq!(lock(None, WINNER_LOST), (Tail::Locked(Some(8)), Some(8)));
+        assert_eq!(lock(Some(31), WINNER_LOST), (Tail::Locked(Some(8)), Some(8)), "the site's stage over a hand pick");
+        assert_eq!(lock(None, WINNER_WON), (Tail::Locked(None), None), "the winner sends no stage");
+        set_ladder_set_stage(SetStage::Waiting);
+        assert_eq!(lock(None, WINNER_LOST), (Tail::None, None));
+        assert_eq!(lock(Some(31), WINNER_LOST), (Tail::None, None));
+        // a stage select opened under the rule is never the stock one: with no pick cell it leaves at once
+        super::super::slippi_proc::PROC.with(|p| *p = Default::default());
+        assert!(super::super::slippi_proc::enter_sss());
+        assert!(super::super::slippi_proc::sss_leave(&super::super::slippi_proc::proc(), 0));
+        let _ = super::super::slippi_proc::leave_sss();
+        set_ladder_set_stage(SetStage::Off);
+        let (t, st) = lock(None, WINNER_LOST);
+        assert!(matches!(t, Tail::Locked(Some(_))) && st.is_some_and(|s| ONLINE_STAGES.contains(&s)), "off: a random legal stage");
+        assert!(!super::super::slippi_proc::enter_sss(), "off: the stock stage select as before");
+        let _ = super::super::slippi_proc::leave_sss();
     }
 
     #[test]

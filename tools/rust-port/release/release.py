@@ -27,7 +27,7 @@ PREFIX = b"melee-rs update v1\n"
 GH_REPO = "GurekamDhillon/melee"
 SITE_DIR = "/srv/melee-rs/download"
 SSH_HOST = os.environ.get("MELEE_RELEASE_SSH", "vps")
-STAGING_ORIGIN = "https://bracket.gsd.sh"
+STAGING_ORIGIN = "https://melee.rs"  # bracket.gsd.sh 301s its pages here since Dec 11
 PLATFORMS = {"windows-x64": ("zip", "melee.exe"), "linux-x64": ("tar.gz", "melee")}
 VER = re.compile(r"^\d{1,6}\.\d{1,6}\.\d{1,6}$")
 

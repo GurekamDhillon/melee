@@ -1719,9 +1719,9 @@ pub fn play(args: &[String]) -> ExitCode {
         if let Some(f) = feed.as_ref() {
             crate::play_net::apply_controls_meta(&f.r);
             crate::play_net::apply_view_meta(&f.r);
-            // the recording's Unlock everything off (`unlock_all`)
-            if f.r.meta("unlock_all") == Some("0") {
-                melee_engine::engine::set_unlock_all_setting(false);
+            // the recording's Unlock everything (`unlock_all`; none: on, as every older recording played)
+            if let Some(v) = f.r.meta("unlock_all") {
+                melee_engine::engine::set_unlock_all_setting(v != "0");
             }
             // slice 0: the recorded pick and content mask (an older replay has none: the args' pick as before)
             if let Some(t) = f.r.meta("sse") {
@@ -1990,10 +1990,9 @@ pub fn play(args: &[String]) -> ExitCode {
             meta.extend(crate::play_net::controls_meta());
             meta.push(crate::play_net::sse_meta());
             meta.push(crate::play_net::view_meta());
-            // Unlock everything off (the settings overlay): its playback's menus offer what this run's did
-            if !melee_engine::engine::unlock_all_setting() {
-                meta.push(("unlock_all".into(), "0".into()));
-            }
+            // Unlock everything as this run plays it (the settings overlay, MELEE_UNLOCK_ALL): its playback's menus offer
+            // what this run's did (with the setting off they follow the save, so the playback needs the same save)
+            meta.push(("unlock_all".into(), (melee_engine::engine::offline_unlock_all() as u8).to_string()));
             let r = crate::play_net::Replay { flags: rollback_mode as u16, args: crate::play_net::replay_args(&eff_args), meta, ticks: Vec::new() };
             rp.rec = Some(crate::play_net::Recorder::new(path, r));
         }

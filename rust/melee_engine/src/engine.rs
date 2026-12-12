@@ -840,7 +840,8 @@ impl Engine {
         unsafe {
             crate::archive::RECLAIM = std::env::var_os("MELEE_NO_RECLAIM").is_none();
             melee_modes::tu::ext_hook::AUDIO_LIB_OFF = true;
-            // PcUnlockAll (pc/platform/gw_runtime.c gw_PcUnlockAll): MELEE_UNLOCK_ALL wins, else ON (the C default).
+            // PcUnlockAll (pc/platform/gw_runtime.c gw_PcUnlockAll): MELEE_UNLOCK_ALL wins, else ON (the C default) unless
+            // the settings overlay's Unlock everything is off for this offline run (pc_unlock_all).
             melee_modes::tu::gmmain_lib::ext::PCUNLOCKALL = Some(pc_unlock_all);
             // ifprize.rs carries its own HSD_SisLib_803A6B98 default (formats the C string into Some(&str)); the link table's
             // install of the raw function casts *const u8 -> Option<&str> and panics, so the retail path keeps the local one.
@@ -1067,11 +1068,16 @@ pub fn unlock_all_setting() -> bool {
     UNLOCK_ALL_SETTING.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// What an offline run of this process plays with (MELEE_UNLOCK_ALL, else the setting): a recording keeps it.
+pub fn offline_unlock_all() -> bool {
+    unlock_all_of(std::env::var("MELEE_UNLOCK_ALL").ok().as_deref(), unlock_all_setting(), || false)
+}
+
 /// `gw_PcUnlockAll` (pc/platform/gw_runtime.c): the environment wins, else the settings default ON. With the setting
 /// off, the online select (and its stage select) and a Slippi online match still have everything (as Slippi's and Melee Unlocked's online
 /// play always does): both players must be able to pick any fighter and stage.
 fn pc_unlock_all() -> i32 {
-    let online = || melee_modes::tu::slippi_css::active() || melee_modes::tu::slippi_css::on_sss() || melee_core::slippi_online::state().is_some();
+    let online = || melee_modes::tu::slippi_css::active() || melee_modes::tu::slippi_css::on_sss() || melee_core::slippi_online::is_on();
     unlock_all_of(std::env::var("MELEE_UNLOCK_ALL").ok().as_deref(), UNLOCK_ALL_SETTING.load(std::sync::atomic::Ordering::Relaxed), online) as i32
 }
 

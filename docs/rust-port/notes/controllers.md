@@ -83,22 +83,25 @@ F1 or D-pad Down + Start, page CONTROLS (controls_page.rs, data side melee_platf
   its `[profile <family>]` section of controllers.ini (written whole, every source explicit; other sections
   kept). "Default" = no section yet (Aurora's mapping); the first change writes the built-in values with it.
 - Live views (controls_view.rs, A15b), drawn in the panel in place of the rows; the D-pad / A / B / Start drive
-  them (never the sticks), B back:
+  them (never the sticks), B back. While a view or a press-to-bind is open the device it reads is masked from the
+  game as the overlay's owner port is (`State::mask_port`), so a stick rolled in a match never reaches it:
   - Sticks and triggers (a gamepad family): the gate, the deadzone (filled) and full-push (ring) circles, the live
     dot (grey while the game reads neutral, yellow past the full-push ring) and the reach per sector since it opened;
-    the C-stick with its deadzone; L / R bars filling with the travel, marked where the game's byte reaches 43 (the
+    the C-stick with its deadzone (Aurora's per-axis deadzone, with no profile, is a cross); L / R bars filling with the travel, marked where the game's byte reaches 43 (the
     shield starts) and at the click (`trigger_threshold`), yellow once clicked. Up / down picks Deadzone, Full push
     (`stick_radius`) or Trigger press, left / right moves it from what the pad uses now (Aurora's values when no
-    profile applies) into the family's section. Under it the raw values beside the game's, and the least reach
+    profile applies) into the family's section; a port on another profile (`[port N]`, `match_name`) says so instead. Under it the raw values beside the game's, and the least reach
     once the rim was rolled: a stick that never reaches its gate is worn, one that does and reads short is a setting.
   - Calibrate stick: let go of everything (45 ticks of rest drift; a moved stick restarts it), each of the eight
     directions (hold, A; B steps back; more than 30 degrees off or under half travel is refused), trace the rim
-    (14 of 16 sectors past half travel). Writes deadzone = drift + 3 points (0..30), full push = least reach - 2
-    points (70..100), and raises `cstick_deadzone` to the C-stick's drift + 3 if that is more
+    (14 of 16 sectors past half travel). Writes deadzone = drift + 3 points (0..30; drift past 27% says it is capped),
+    full push = least reach - 2 points (70..100; a direction's reach is the better of its A sample and the rim trace
+    there, so a thumb that relaxed as A went down does not shrink it), and raises `cstick_deadzone` to the C-stick's drift + 3 if that is more
     (melee_platform::controls::calibrate, tested).
   - Remap all (gamepads and the keyboard): each binding row in turn listens as a press-to-bind does; a time out
-    skips that button, Escape stops (what was bound stays). The rows stay editable one by one.
-  - GameCube controller: Input check only (the game's bytes, the shield mark, the held buttons; no settings).
+    skips that button, a second time out in a row or Escape stops (what was bound stays). The rows stay editable one by one.
+  - GameCube controller: Input check only (the game's bytes, the shield mark, the held buttons; no settings). Its
+    B and Start are buttons to check: Escape, or B held a second, goes back.
   - Test hook: `MELEE_CONTROLS_DEMO=<family>[:<segments>]` puts a synthetic pad on port 1 in `--settings-window`
     only (settings_window.rs); a pad script's port stands in for an adapter port in the input check.
 - Files: `MELEE_PORT_SETTINGS` (the launcher's) else `port-controls.ini` beside settings.cfg (the launcher's

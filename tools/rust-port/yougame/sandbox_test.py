@@ -12,7 +12,7 @@ Then it asserts:
      127.0.0.0/8 or ::1 local or remote address;
   3. the run reached a match (the log), so the check covered the play path, and the data folder got its files.
 Usage: python tools/rust-port/yougame/sandbox_test.py [--exe PATH] [--frames N]
-Agent rules: hidden window, volume 3, pad script (no OS input), MELEE_PAD_IGNORE_ADAPTER=1, one instance, hard timeout.
+Agent rules: hidden window, volume 0, pad script (no OS input), MELEE_PAD_IGNORE_ADAPTER=1, one instance, hard timeout.
 """
 import argparse, os, re, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
@@ -107,7 +107,7 @@ def main():
 
         args = bt.fill(spec["args"], str(build), str(data), iso) + [
             "--skip-intro", "--no-audio", "--time-secs", "10", "--max-frames", str(a.frames)]
-        env = {"MELEE_INPUT": "n", "MELEE_PAD_IGNORE_ADAPTER": "1", "MELEE_WINDOW_HIDDEN": "1", "MELEE_VOLUME": "3",
+        env = {"MELEE_INPUT": "n", "MELEE_PAD_IGNORE_ADAPTER": "1", "MELEE_WINDOW_HIDDEN": "1", "MELEE_VOLUME": "0",
                "MELEE_NO_DIALOG": "1"}
         p, lines, err = bt.spawn(str(build / exe_real.name), args, data, "ygaudit sandbox_test", extra_env=env)
         seen, stop = [], threading.Event()

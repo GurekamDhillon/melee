@@ -27,7 +27,7 @@ fn log(m: &str) {
     eprintln!("clip: {m}");
 }
 
-const USAGE: &str = "usage: melee clip --iso DISC.iso --replay FILE.slp (--auto [--max N] [--min-score S] | --from F --to F | --last SECS) --out CLIP.mp4|DIR [--size 1920x1080] [--scale N] [--fps 60] [--codec h264|hevc|av1] [--bitrate 20M] [--msaa N] [--hash-out CSV] [--music on|off|file:TRACK] [--include-cpu] [--throw-followups N] | --replay FILE.slp --moments [--moments-n N] (numbers only)";
+const USAGE: &str = "usage: melee clip --iso DISC.iso --replay FILE.slp (--auto [--max N] [--min-score S] | --from F --to F | --last SECS) --out CLIP.mp4|DIR [--size 1920x1080] [--scale N] [--fps 60] [--codec h264|hevc|av1] [--bitrate 20M] [--msaa N] [--hash-out CSV] [--music on|off|file:TRACK] [--include-cpu] [--throw-followups N] [--hide-names] [--hide-hud] | --replay FILE.slp --moments [--moments-n N] (numbers only)";
 
 /// Exit codes: nothing clip-worthy (`--auto`), and a replay that does not play back exactly.
 pub const EXIT_NOTHING: u8 = 3;
@@ -409,6 +409,9 @@ fn parse_size(v: &str) -> Option<(u32, u32)> {
     (w >= 64 && h >= 64 && w <= 7680 && h <= 4320).then_some((w & !1, h & !1))
 }
 
+/// The director camera's options (director.rs), printed after the usage.
+const USAGE_CAMERA: &str = "camera (presentation only): [--camera game|auto] [--camera-script SCRIPT.json] [--camera-moments SWINGS.json] [--director-rules RULES.json] [--camera-script-out SCRIPT.json] [--camera-log CSV]";
+
 pub fn clip(args: &[String]) -> ExitCode {
     let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
     let has = |k: &str| args.iter().any(|a| a == k);
@@ -432,7 +435,7 @@ pub fn clip(args: &[String]) -> ExitCode {
         return pick_stats(args);
     }
     let (Some(path), Some(out)) = (get("--replay"), get("--out").or_else(|| has("--moments").then(String::new))) else {
-        eprintln!("{USAGE}");
+        eprintln!("{USAGE}\n{USAGE_CAMERA}");
         return ExitCode::from(2);
     };
     // a CPU game is skipped before anything starts (Game Start alone), unless --include-cpu
@@ -614,11 +617,20 @@ pub fn clip(args: &[String]) -> ExitCode {
         melee_engine::view::set_sim_view((1920.0f32 / 1080.0f32).to_bits());
     }
     crate::replay_modes_active(pl.slippi_version());
+    // the director camera (director.rs; --camera auto | --camera-script FILE): drawn frames only, presentation only
+    if !scan {
+        match crate::director::from_args(args, &file, "clip") {
+            Ok(_) => crate::director::set_aspect(size.0 as f32 / size.1 as f32),
+            Err(er) => return fail(er),
+        }
+    }
     // the replay tier's check (observation only), routed before the boot as slpcheck does
     let mut verify = match crate::slpcheck::Verify::new(&data) {
         Ok(v) => v,
         Err(e) => return fail(format!("--replay {path}: {e}")),
     };
+    // --hide-names / --hide-hud (hide.rs): render-callback masks only, set before the boot binds the seams
+    crate::hide::apply(args, "clip");
     let booted = crate::engine_disc(&iso).and_then(|disc| melee_engine::Engine::boot_vs(disc, 64 << 20, melee_platform::PadSystem::headless(), scn));
     crate::install_replay(pl);
     let mut e = match booted {
@@ -916,6 +928,12 @@ pub fn clip(args: &[String]) -> ExitCode {
     } else {
         log(&format!("the whole replay played back exactly (-123..{last}, {} fighter-frames checked) in {t_all:.1} s", verify.compared));
     }
+    // the director camera's framing check per clip (every fighter in view, the eye in front of the stage)
+    for j in &jobs {
+        if let Some(sm) = crate::director::summary(j.from, j.to) {
+            println!("{sm}");
+        }
+    }
     // mux each clip with its audio (s16 stereo, 32 kHz -> AAC 48 kHz)
     let cap = audio.capture.take().unwrap_or_default();
     for d in &done {
@@ -1198,13 +1216,21 @@ pub fn batch(args: &[String]) -> ExitCode {
             pass.extend([k.to_string(), v]);
         }
     }
-    if args.iter().any(|a| a == "--include-cpu") {
-        pass.push("--include-cpu".into());
+    for k in ["--include-cpu", "--hide-names", "--hide-hud"] {
+        if args.iter().any(|a| a == k) {
+            pass.push(k.into());
+        }
     }
     let (cores, free_mb) = machine();
     let by_ram = free_mb.map_or(8, |m| (m.saturating_sub(4096) / SCAN_MB).max(1) as usize);
     let n_scan = get("--scan-jobs").and_then(|v| v.parse::<usize>().ok()).unwrap_or_else(|| cores.unwrap_or(4).saturating_sub(2).max(1).min(by_ram)).max(1);
     let k_render = get("--render-jobs").and_then(|v| v.parse::<usize>().ok()).unwrap_or(DEFAULT_RENDER_JOBS).max(1);
+    // the director camera (director.rs): every game gets its own auto script (a hand-written script is one game's)
+    for k in ["--camera", "--director-rules"] {
+        if let Some(v) = get(k) {
+            pass.extend([k.to_string(), v]);
+        }
+    }
     let logs = std::path::Path::new(&out).join(".partial").join("logs");
     let _ = std::fs::create_dir_all(&logs);
     eprintln!("clip: batch: {} games; {n_scan} scan workers ({} cores, {} MB free), {k_render} render workers; low priority", games.len(), cores.map_or("?".into(), |c| c.to_string()), free_mb.map_or("?".into(), |m| m.to_string()));

@@ -1341,10 +1341,15 @@ impl RetailPlay {
             let _h = SysHeap::enter();
             sh.build(&mut self.setflow, self.settings.as_mut());
             if self.headless && self.settings.as_ref().is_some_and(|o| o.open) {
-                // MELEE_OVERLAY_SHOT's CPU raster (headless)
+                // MELEE_OVERLAY_SHOT's CPU raster (headless); MELEE_OVERLAY_SHOT_SIZE=WxH rasters a window of that size
+                // (the panel placed as the presenter places it), for reviews at 720p / 1080p
                 if let Ok(path) = std::env::var("MELEE_OVERLAY_SHOT") {
                     let (f, a) = sh.ui_frame();
-                    let (w, h, px) = crate::settings_overlay::raster(f, a);
+                    let size = std::env::var("MELEE_OVERLAY_SHOT_SIZE").ok().and_then(|v| v.split_once(['x', 'X']).and_then(|(a, b)| Some((a.trim().parse::<u32>().ok()?, b.trim().parse::<u32>().ok()?))));
+                    let (w, h, px) = match size {
+                        Some((w, h)) => (w, h, crate::setflow::raster(f, a, w, h)),
+                        None => crate::settings_overlay::raster(f, a),
+                    };
                     if write_png(std::path::Path::new(&path), w, h, &px).is_ok() {
                         log(&format!("settings overlay: shot {path} ({} quads)", f.quads.len()));
                     }
@@ -1613,6 +1618,8 @@ impl RetailPlay {
             pads.ui_keys = None;
         }
         let changes = o.take_changes();
+        // the CONTROLS page: its rows, its changes to the pads and its files (controls_page.rs)
+        crate::controls_page::tick(o, pads, live, &changes);
         let offline = self.net.is_none() && !self.rollback_mode;
         for c in changes.into_iter().filter(|c| c.live) {
             let on = c.value == "1";
@@ -2224,13 +2231,16 @@ impl RetailPlay {
             p.prewarm_aspect(melee_engine::view::wide_aspect());
         }
         let mut ui_set = false;
+        // --hide-names / --hide-hud on a replay or a spectated match (hide.rs): none of our window layers (the mods'
+        // layer with chat, the set-flow plates, the ladder ticker) unless the settings overlay is open (asked for)
+        let clean = self.feed.is_some() && melee_engine::present_mask::names() && !self.settings.as_ref().is_some_and(|o| o.open);
         if let Some(u) = self.ui.as_mut() {
             ui_set = true;
             let (w, h) = p.size();
             u.set_window(w, h);
             let _z = melee_core::tracy::zone("ui (gd_ui frame)");
             let t = std::time::Instant::now();
-            u.with_frame(|f, a| p.renderer.set_ui(Some(f), a));
+            u.with_frame(|f, a| p.renderer.set_ui(Some(f).filter(|_| !clean), a));
             u.stages[5].push(t.elapsed().as_nanos().min(u32::MAX as u128) as u32);
             if melee_core::frameprof::on() {
                 melee_core::frameprof::add(melee_core::frameprof::C::UiNs, t.elapsed().as_nanos() as u64);
@@ -2239,7 +2249,7 @@ impl RetailPlay {
             // the native layers' shared batch (nothing at all while nothing shows; one empty frame after it goes, kept
             // due across ticks until a present hands it)
             ui_set = true;
-            p.renderer.set_ui(Some(f), a);
+            p.renderer.set_ui(Some(f).filter(|_| !clean), a);
         }
         // the online start's wait screen over everything (nothing unless the session holds the start for the peer)
         let wait = if matches!(self.cur.1, 2 | 3) { self.net.as_ref().and_then(|n| n.start_wait()) } else { None };
@@ -2302,6 +2312,10 @@ impl Game for RetailPlay {
                 std::env::remove_var("MELEE_PAD_SCRIPT");
             }
         }
+        // the updater: in a match or not, on the main menu or not; the player's Update now quits for the swap
+        if crate::updater::tick(matches!(self.cur.1, 2 | 3), self.cur.1 == 1) {
+            self.quit = true;
+        }
         if self.feed.is_none() {
             let t = std::time::Instant::now();
             self.tick_once(pads);
@@ -2322,8 +2336,13 @@ impl Game for RetailPlay {
         let t_present = std::time::Instant::now();
         // the online notices over whatever the HUD shows this frame
         let t = self.tick_no as u64;
+        // --hide-hud on a replay or a spectated match: no notices (and no performance HUD, `set_hud`)
+        let hide_hud = self.feed.is_some() && melee_engine::present_mask::hud();
         let notes: Vec<melee_platform::overlay::Line> = NOTICE.with(|n| {
             n.retain(|l| l.2 == 0 || l.2 > t);
+            if hide_hud {
+                return Vec::new();
+            }
             n.iter().map(|l| (l.0.clone(), l.1)).collect()
         });
         let base = if notes.is_empty() { None } else { self.presenter.as_mut().map(|p| p.hud.take()) };
@@ -2425,8 +2444,9 @@ impl Game for RetailPlay {
     }
 
     fn set_hud(&mut self, lines: Option<Vec<melee_platform::overlay::Line>>) {
+        let hide_hud = self.feed.is_some() && melee_engine::present_mask::hud();
         if let Some(p) = self.presenter.as_mut() {
-            p.hud = lines;
+            p.hud = lines.filter(|_| !hide_hud);
         }
     }
 

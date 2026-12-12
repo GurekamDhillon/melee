@@ -35,7 +35,7 @@ run() { # name extra-env...
   local name=$1; shift; local d="$out/$name"
   rm -rf "$d"; mkdir -p "$d/shots" "$d/save" "$d/card/USA/Card A"
   cp -r "${CARD:?CARD (the test card files: copied to <card>/USA/Card A)}"/. "$d/card/USA/Card A/"
-  (cd "$d" && env MELEE_VOLUME=3 MELEE_WINDOW_TITLE="itemlab agent: lab_check $name $size (port/envoy-itemlab)" \
+  (cd "$d" && env MELEE_VOLUME=0 MELEE_WINDOW_TITLE="itemlab agent: lab_check $name $size (port/envoy-itemlab)" \
     MELEE_WASM_MODS="$mods" MELEE_ENVOY_DIR="$d/save" MELEE_CARD_PATH="$d/card" \
     MELEE_PAD_SCRIPT="$out/lab_pad.txt" MELEE_PAD_IGNORE_ADAPTER=1 MELEE_PAD_CHANNELS=01 MELEE_WIDESCREEN=1 MELEE_FULLSCREEN=off \
     MELEE_WINDOW="$size" MELEE_UI_LOG=1 MELEE_UI_ASPECT=1 "$@" \
@@ -87,7 +87,7 @@ if on sync; then
   ks="$ks,lab@620:1:12:10,lab@660:14:35:1,lab@700:15:3:0,lab@760:8:1:0,lab@800:14:35:0,lab@820:15:0:0,lab@900:11:0:0,lab@1000:8:4:0,lab@1100:16:1:0,lab@1300:18:0:0"
   ks="$ks,lab@1600:7:1:0,lab@1700:7:7:0,lab@1800:10:120:0,lab@1900:8:8:0"
   d=${DEPTH:-4}
-  env MELEE_VOLUME=3 MELEE_WINDOW_TITLE="itemlab agent: lab_check sync d$d (port/envoy-itemlab)" MELEE_WASM_MODS="$mods" MELEE_ENVOY_ARM=1 \
+  env MELEE_VOLUME=0 MELEE_WINDOW_TITLE="itemlab agent: lab_check sync d$d (port/envoy-itemlab)" MELEE_WASM_MODS="$mods" MELEE_ENVOY_ARM=1 \
     MELEE_ENVOY_LAB="36,1,0,9" MELEE_ENVOY_TEST_DRIVES="$ks" MELEE_ENVOY_DIR="$out/sync-save" \
     timeout 2400 "$exe" synctest --engine tu --iso "$GW_ISO_VANILLA" --scenario pad_falcon_fox_fd --depth "$d" --frames "${FRAMES:-3000}" --timeout 2000 \
     >"$out/sync.log" 2>&1

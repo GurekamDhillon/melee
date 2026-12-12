@@ -4,6 +4,7 @@
 //! * [`adapter`]: the raw GameCube USB adapter (port of `pc/platform/gc_adapter.c`).
 //! * [`aurora`]: Aurora's `PADRead` arithmetic over keyboard bindings and SDL-style gamepads.
 //! * [`profiles`], [`socd`]: per-controller profiles (deadzones, remaps, box mode + SOCD).
+//! * [`controls`]: the settings overlay's CONTROLS page, data side (devices, layouts, edits).
 //! * [`gamepads`]: gilrs -> SDL-style raw gamepads.
 //! * [`script`]: the txt pad script (`MELEE_PAD_SCRIPT`).
 //! * [`pad_read`]: the game-facing `PADRead` (port of `shim_pad.c` `gw_PADRead`).
@@ -18,6 +19,7 @@ pub mod audio_endpoint;
 pub mod bindings;
 pub mod socd;
 pub mod profiles;
+pub mod controls;
 pub mod gamepads;
 pub mod script;
 pub mod pad_read;

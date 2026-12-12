@@ -21,7 +21,7 @@ sed -i "s/^const STAGES: \[i32; 5\] = .*/const STAGES: [i32; 5] = [36, $kind, 36
   cargo build -j 4 --quiet --release --target wasm32-unknown-unknown --target-dir "$out/target") || exit 1
 cp "$out/target/wasm32-unknown-unknown/release/envoy_sim.wasm" "$out/mods/"
 printf 'envoy_audit\tvs\t%s\tidle_x\tmode=vs;at=match;p1=ck:2/human;p2=ck:9/human;p3=ck:20/cpu9;p4=none;stage=bf;match=time;minutes=0;items=off\n' "$frames" >"$out/scen.tsv"
-export MELEE_VOLUME=3 MELEE_WASM_MODS="$out/mods" MELEE_ENGINE_PRE_DRAWS=0 MELEE_SCENARIO_TSV="$out/scen.tsv"
+export MELEE_VOLUME=0 MELEE_WASM_MODS="$out/mods" MELEE_ENGINE_PRE_DRAWS=0 MELEE_SCENARIO_TSV="$out/scen.tsv"
 export MELEE_ENVOY_ARM=1 MELEE_ENVOY_TEST_P1CPU=1 MELEE_ENVOY_START_FIGHT=3 MELEE_STAGE_HOP_EXTRA="$kind"
 for r in 1 2; do
   MELEE_WINDOW_TITLE="stage audit $kind run$r" "$exe" golden --engine tu --iso "$GW_ISO_VANILLA" --scenario envoy_audit --frames "$frames" --out "$out/r$r.csv" >"$out/r$r.log" 2>&1

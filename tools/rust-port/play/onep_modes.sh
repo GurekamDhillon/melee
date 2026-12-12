@@ -17,7 +17,7 @@ multiman_3min:35:4800 multiman_15min:36:5000 multiman_endless:37:4800 multiman_c
 [ ${#names[@]} -eq 0 ] && for r in $all; do names+=("${r%%:*}"); done
 exe="$repo/build/cargo/${PROFILE:-release}/melee.exe"
 out="${TEMP:-/tmp}/onep_modes.$$"; mkdir -p "$out"
-export MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_CARD=0 MELEE_VOLUME=3 MELEE_MENU_LOG=1
+export MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_CARD=0 MELEE_VOLUME=0 MELEE_MENU_LOG=1
 fail=0
 for n in "${names[@]}"; do
   r=$(printf '%s\n' $all | grep "^$n:") || { echo "FAIL $n: unknown run"; fail=1; continue; }

@@ -21,7 +21,7 @@ processes every second and fails on a relaunch (a third process, or a relaunch l
   hears `cancel`, nothing is paired.
 Both peers walk the menus by pad script to the online select (tools/rust-port/menus/slippi_online*_css.txt), lock in,
 and the match windows write per-frame Slippi checksums (MELEE_SLIPPI_NP_OUT) that must be equal.
-Every game run: MELEE_INPUT=n, MELEE_PAD_IGNORE_ADAPTER=1, MELEE_WINDOW_HIDDEN=1, MELEE_VOLUME=3, a titled window,
+Every game run: MELEE_INPUT=n, MELEE_PAD_IGNORE_ADAPTER=1, MELEE_WINDOW_HIDDEN=1, MELEE_VOLUME=0, a titled window,
 a hard timeout. At most two game processes at once (each menu process hands over to its match process).
 """
 import argparse, os, subprocess, sys, time
@@ -31,6 +31,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 from fake_rooms import Rooms, App, Stun  # noqa: E402
+from staging_app import StagingApp  # noqa: E402
 
 
 def env_file():
@@ -58,6 +59,12 @@ def main():
     ap.add_argument("--relaunch", action="store_true", help="MELEE_YOUGAME_INPROCESS=0: relaunch the window per match")
     ap.add_argument("--rooms-port", type=int, default=43190)
     ap.add_argument("--mm-port", type=int, default=43175)
+    ap.add_argument("--staging", action="store_true",
+                    help="YouGame's real queue on staging.yougame.co (dev-mode tickets, no account) instead of the local fake rooms")
+    ap.add_argument("--pad-a", help="A's pad script in place of the menu default (e.g. a quick chat script)")
+    ap.add_argument("--pad-b", help="B's pad script in place of the menu default")
+    ap.add_argument("--pad-a-g2", help="--rematch: A's game-2 select script in place of the default")
+    ap.add_argument("--pad-b-g2", help="--rematch: B's game-2 select script in place of the default")
     ap.add_argument("--exe", default=str(REPO / "build" / "cargo" / os.environ.get("PROFILE", "fast") / "melee.exe"))
     a = ap.parse_args()
     out = Path(a.out)
@@ -72,10 +79,14 @@ def main():
     time.sleep(1.5)
     base = dict(os.environ)
     base.update({k: v for k, v in env_file().items() if k.startswith("GW_ISO")})
-    base.update(MELEE_INPUT="n", MELEE_VOLUME="3", MELEE_WINDOW_HIDDEN="1", MELEE_PAD_IGNORE_ADAPTER="1", MELEE_WINDOW_UNFOCUSED="1",
+    base.update(MELEE_INPUT="n", MELEE_VOLUME="0", MELEE_WINDOW_HIDDEN="1", MELEE_PAD_IGNORE_ADAPTER="1", MELEE_WINDOW_UNFOCUSED="1",
                 MELEE_KEYBOARD="0", MELEE_RETAIL_FIRST="1", MELEE_CARD="0", MELEE_SLIPPI_MM_URL=f"ws://127.0.0.1:{a.mm_port}/v1/queue",
                 MELEE_SLIPPI_NP_FRAMES=str(a.frames), MELEE_SLIPPI_NP_MAX_SECONDS="240", MELEE_SLIPPI_NP_PADGEN="7")
     menus = REPO / "tools/rust-port/menus"
+    # --staging: both peers share one dev pool name, unique per run, so they only ever meet each other
+    pool = f"melee-rs-agent-{int(time.time())}"
+    if a.staging and a.case not in ("yougame", "cancel"):
+        sys.exit("--staging runs --case yougame or cancel only (no Slippi side)")
 
     def spawn(name, yougame, script, np_port, code, csv):
         e = dict(base)
@@ -88,8 +99,9 @@ def main():
         if a.rematch:
             # YouGame's Unranked stays together (`afterMatch: stay`): a set on the same link, the room kept for game 2
             e["MELEE_SLIPPI_SET_GAMES"] = "2"
-            e["MELEE_SLIPPI_SET_PAD_SCRIPT_G2"] = str(menus / ("slippi_set_a_g2.txt" if name == "A" else "slippi_set_b_g2.txt"))
-        e.update(MELEE_WINDOW_TITLE=f"ygroom:{name}:rooms-{a.case}{'-relaunch' if a.relaunch else ''}", MELEE_PAD_SCRIPT=str(menus / script),
+            g2 = a.pad_a_g2 if name == "A" else a.pad_b_g2
+            e["MELEE_SLIPPI_SET_PAD_SCRIPT_G2"] = g2 or str(menus / ("slippi_set_a_g2.txt" if name == "A" else "slippi_set_b_g2.txt"))
+        e.update(MELEE_WINDOW_TITLE=f"ygroom:{name}:rooms-{a.case}{'-relaunch' if a.relaunch else ''}", MELEE_PAD_SCRIPT=(a.pad_a if name == "A" and a.pad_a else a.pad_b if name == "B" and a.pad_b else str(menus / script)),
                  MELEE_SLIPPI_NP_PORT=str(np_port), MELEE_SLIPPI_TEST_CODE=code, MELEE_SLIPPI_NP_OUT=str(out / csv))
         if yougame:
             data = out / f"ygdata-{name}"
@@ -100,13 +112,22 @@ def main():
                 e.update(MELEE_YOUGAME_TEST_DEAD_LAN="1")
             if a.dead_direct:
                 e.update(MELEE_YOUGAME_TEST_DEAD_DIRECT="1")
-            e.update(YOUGAME_STDIO="1", YOUGAME_DATA=str(data), MELEE_YOUGAME_NO_WATCHDOG="1", MELEE_YOUGAME_TEST_SLIPPI_LOGIN="1")
+            e.update(YOUGAME_STDIO="1", YOUGAME_DATA=str(data), MELEE_YOUGAME_NO_WATCHDOG="1")
+            if a.staging:
+                # the game's staging opt-in (rooms-staging.yougame.co only); no Slippi pool, so no mock URL
+                e.pop("MELEE_SLIPPI_MM_URL", None)
+                e.update(MELEE_YOUGAME_STAGING="1")
+            if not a.staging:
+                e.update(MELEE_YOUGAME_TEST_SLIPPI_LOGIN="1")
         p = subprocess.Popen([a.exe, "play", "--skip-intro", "--max-frames", "3000", "--slippi-menus", "on"],
                              cwd=str(REPO / "rust"), env=e, stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE if yougame else open(out / f"{name}-menu.log", "w"),
                              stderr=open(out / f"{name}-menu.err", "w"))
         if yougame:
-            App(p, name.lower(), a.rooms_port, logf)
+            if a.staging:
+                StagingApp(p, name.lower(), pool, logf)
+            else:
+                App(p, name.lower(), a.rooms_port, logf)
         return p
 
     exe_w = str(Path(a.exe).resolve())
@@ -178,7 +199,7 @@ def main():
     print([l for l in (out / "mm.log").read_text(errors="replace").splitlines() if "match" in l][:3])
     # the room through the match (room_keeper): begin -> start -> finish(winner | void) -> result; one search each
     ev = rooms.events
-    if a.case in ("yougame", "quit"):
+    if a.case in ("yougame", "quit") and not a.staging:
         fin = [l for l in ev if "finish by" in l]
         begin = any("begin by" in l for l in ev)
         searches = sum(1 for l in ev if "searching" in l)

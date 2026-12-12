@@ -95,8 +95,9 @@ and two players may pick different ones (`melee_gx::render::PresentAspect`, `Ren
 - The default stays `4:3` (the port's picture before this row). Melee Unlocked's default is Auto (73:60 without
   widescreen, 16:9 with it; render_options.h `AspectMode::Auto`), and it also offers Force 16:9, which our widescreen
   covers.
-- The gd-ui layer (the settings overlay, the set flow's screens) stays in the largest 4:3 band inside the picture
-  (`ui::band_in`, square pixels): at 73:60 it is a little smaller; with stretch it is the window's 4:3 band, as before.
+- The gd-ui layer (the settings overlay, the set flow's screens) keeps its place in every mode (`Renderer::ui_rect`): at
+  73:60 it is the band 4:3 would give (the set flow lays out against the window's 4:3 band, setflow/look.rs), so it
+  is a little wider than the squeezed picture; with stretch it is the window's 4:3 band, as before.
 - `MELEE_ASPECT=stretch` keeps working (it is the key's environment override). An unreadable saved value is `4:3`.
 
 ## Testing

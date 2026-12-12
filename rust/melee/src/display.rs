@@ -275,13 +275,16 @@ impl Display {
 /// [`Display`] field: the overlay changes it live in the renderer, and nothing below the presenter reads it. A value
 /// it cannot read is the default, as a settings file never stops the game.
 pub fn aspect_setting() -> melee_gx::render::PresentAspect {
-    aspect_from(crate::cfg::text("aspect"))
+    aspect_from(crate::cfg::text("aspect"), false)
 }
 
-fn aspect_from(v: Option<String>) -> melee_gx::render::PresentAspect {
+/// `warn`: log an unreadable value (once, at start-up; the overlay reads it again silently).
+fn aspect_from(v: Option<String>, warn: bool) -> melee_gx::render::PresentAspect {
     let Some(v) = v else { return Default::default() };
     melee_gx::render::PresentAspect::parse(&v).unwrap_or_else(|| {
-        eprintln!("display: aspect '{}' is not 4:3 / 73:60 / stretch: using 4:3", v.trim());
+        if warn {
+            eprintln!("display: aspect '{}' is not 4:3 / 73:60 / stretch: using 4:3", v.trim());
+        }
         Default::default()
     })
 }
@@ -293,10 +296,10 @@ mod aspect_tests {
 
     #[test]
     fn saved_aspect_reads_and_falls_back() {
-        assert_eq!(aspect_from(None), PresentAspect::FourThree);
-        assert_eq!(aspect_from(Some("73:60".into())), PresentAspect::Melee);
-        assert_eq!(aspect_from(Some("stretch".into())), PresentAspect::Stretch);
-        assert_eq!(aspect_from(Some("16:10".into())), PresentAspect::FourThree);
+        assert_eq!(aspect_from(None, false), PresentAspect::FourThree);
+        assert_eq!(aspect_from(Some("73:60".into()), false), PresentAspect::Melee);
+        assert_eq!(aspect_from(Some("stretch".into()), false), PresentAspect::Stretch);
+        assert_eq!(aspect_from(Some("16:10".into()), true), PresentAspect::FourThree);
     }
 
     #[test]
@@ -333,7 +336,7 @@ pub fn current() -> Display {
 pub fn setup(args: &[String]) -> Result<Display, String> {
     let d = Display::from_args(args)?;
     d.apply();
-    let aspect = aspect_setting();
+    let aspect = aspect_from(crate::cfg::text("aspect"), true);
     melee_gx::render::set_launch_aspect(aspect);
     let _ = CURRENT.set(d.clone());
     eprintln!("play: display {} aspect={}", d.summary(), aspect.name());

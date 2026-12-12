@@ -3237,6 +3237,16 @@ impl Renderer {
         self.present_aspect.fit(self.width as f32 / self.height.max(1) as f32, tw as f32, th as f32)
     }
 
+    /// The rect the gd-ui band is the 4:3 centre of: the blit rect, but at 73:60 the rect 4:3 would give, so the UI (the
+    /// set flow's screens, whose own layout uses the window's 4:3 band, setflow/look.rs) stays where it always was
+    /// instead of shrinking into the narrower picture.
+    fn ui_rect(&self, tw: u32, th: u32) -> [f32; 4] {
+        match self.present_aspect {
+            PresentAspect::Melee => PresentAspect::FourThree.fit(self.width as f32 / self.height.max(1) as f32, tw as f32, th as f32),
+            _ => self.blit_rect(tw, th),
+        }
+    }
+
     /// Change how the picture is fitted to the window (the settings overlay's "Aspect ratio"): from the next present.
     pub fn set_present_aspect(&mut self, a: PresentAspect) {
         self.present_aspect = a;
@@ -3348,7 +3358,7 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
         // gd-ui supersampling (uiremake): the UI batch into its own high-resolution target first; the window's
         // pass below blends it down over the game's picture instead of drawing the batch straight
         let ui_ss = self.ui.is_some() && {
-            let band = crate::ui::band_in(self.blit_rect(tw, th));
+            let band = crate::ui::band_in(self.ui_rect(tw, th));
             self.ui_ss_record(enc, format, tw.max(1), th.max(1), band)
         };
         let (pipeline, bgl) = &self.blit[&format];
@@ -3397,7 +3407,7 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
             }
             if self.ui.is_some() {
                 // gd-ui-v1: the UI batch inside this same pass (one instanced draw). The band is the 4:3 area centred in the blit rect.
-                let band = crate::ui::band_in(vp);
+                let band = crate::ui::band_in(self.ui_rect(tw as u32, th as u32));
                 if ui_ss {
                     if let Some(g) = self.ui.as_mut() {
                         g.ss_composite(&mut pass, format, tw, th);

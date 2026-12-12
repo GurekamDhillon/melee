@@ -23,6 +23,18 @@ pub static OPEN_STAGES: std::sync::atomic::AtomicU64 = std::sync::atomic::Atomic
 /// Set by the host on the stage select while [`OPEN_STAGES`] has any: the stick that steers the cursor to the nearest
 /// open stage (`0x1_XX_YY`: valid bit, x, y as bytes; 0 = none), for `seekopen` lines (their own stick is the fallback).
 pub static SEEK_STICK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// A new script swapped in mid-run ([`crate::pad_read::PadSystem::swap_script`]): the reports its `until` / `untilp` /
+/// `seekpress` / `seekopen` waits read go back to their before-the-first values, so it only sees what the host reports
+/// after the swap. Otherwise the old match's scene (GS_VS) ended a next game's `until 2` on its first frame, and the
+/// previous game's READY cue a `untilp 4`. PROC_CUE's 0 reads as "no cues" (as at boot), so a swapped script should not
+/// start with `untilp !mask` or `seekpress` (they would end at once); the host publishes fresh cues within the tick. HOVER and SEEK_STICK are re-reported every tick (reset off the stage select);
+/// IN_MATCH only gates `MELEE_PAD_NO_PAUSE`'s Start mask and is left as is.
+pub fn forget_reports() {
+    use std::sync::atomic::Ordering::Relaxed;
+    SCENE.store(-1, Relaxed);
+    PROC_CUE.store(0, Relaxed);
+    OPEN_STAGES.store(0, Relaxed);
+}
 /// [`PROC_CUE`]: this player's declaration is due on the select.
 pub const CUE_MY_CHAR: u32 = 1;
 /// This player's strike / ban / pick is due and the strike screen is up.

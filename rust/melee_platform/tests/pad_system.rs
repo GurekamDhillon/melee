@@ -276,6 +276,7 @@ fn headless_runs_ticks_with_script() {
 
 #[test]
 fn script_until_waits_for_the_scene_and_pulses() {
+    let _one = CUES.lock().unwrap_or_else(|e| e.into_inner());
     use melee_platform::script::SCENE;
     let mut s = PadScript::parse("until 8 1000 2 4\n3 0100\n", 1);
     assert_eq!(s.segments.len(), 2);
@@ -295,6 +296,42 @@ fn script_until_waits_for_the_scene_and_pulses() {
 
 /// The procedure cue tests share the script's atomics: one at a time.
 static CUES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// A script swapped in mid-run (a set's next game, retail_flow's PAD_SWAP at match -> select) must not see the scene
+/// and procedure cues reported before the swap: the old match's scene (GS_VS = 2) ended a new script's `until 2` on its
+/// first frame (one A press; the select stayed at "lock in fighter?"), and a stale READY its `untilp 4`.
+#[test]
+fn script_swap_forgets_the_old_scene_and_cues() {
+    let _one = CUES.lock().unwrap_or_else(|e| e.into_inner());
+    use melee_platform::script::{CUE_READY, PROC_CUE, SCENE};
+    let mut ps = PadSystem::build(InputMode::None, None, GamepadSource::Fixed(Default::default()), Some(PadScript::parse("1 0\n", 1)));
+    let mut st = [PADStatus::zeroed(); PAD_CHANMAX];
+    SCENE.store(2, Ordering::Relaxed);
+    PROC_CUE.store(CUE_READY, Ordering::Relaxed);
+    ps.swap_script(Some(PadScript::parse("until 2 0100 2 60\n1 0200\n", 1)));
+    let mut seen = vec![];
+    for _ in 0..62 {
+        ps.read(&mut st);
+        seen.push(st[0].button & (PAD_BUTTON_A | PAD_BUTTON_B));
+    }
+    let a: Vec<usize> = seen.iter().enumerate().filter(|(_, &b)| b == PAD_BUTTON_A).map(|(i, _)| i).collect();
+    assert_eq!(a, [0, 1, 60, 61], "the `until 2` keeps pulsing A (2 of every 60 frames) after the swap: {seen:x?}");
+    assert!(seen.iter().all(|&b| b != PAD_BUTTON_B), "the segment after the `until` never ran");
+    SCENE.store(2, Ordering::Relaxed);
+    ps.read(&mut st);
+    assert_eq!(st[0].button & (PAD_BUTTON_A | PAD_BUTTON_B), PAD_BUTTON_B, "scene 2 reported after the swap: on to the next line");
+    assert_eq!(PROC_CUE.load(Ordering::Relaxed), 0, "the swap forgets the procedure cues too");
+    // an `untilp` script swapped in waits for a cue published after the swap
+    PROC_CUE.store(CUE_READY, Ordering::Relaxed);
+    ps.swap_script(Some(PadScript::parse("untilp 4 0100\n1 0200\n", 1)));
+    ps.read(&mut st);
+    assert_eq!(st[0].button & (PAD_BUTTON_A | PAD_BUTTON_B), PAD_BUTTON_A, "the old READY does not end the new untilp");
+    PROC_CUE.store(CUE_READY, Ordering::Relaxed);
+    ps.read(&mut st);
+    assert_eq!(st[0].button & (PAD_BUTTON_A | PAD_BUTTON_B), PAD_BUTTON_B);
+    SCENE.store(-1, Ordering::Relaxed);
+    PROC_CUE.store(0, Ordering::Relaxed);
+}
 
 /// `untilp` waits for a bracket procedure cue; `seekopen` taps the stick until the hovered stage is an open one.
 #[test]

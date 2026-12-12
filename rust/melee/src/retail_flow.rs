@@ -2293,10 +2293,11 @@ impl Game for RetailPlay {
         if let Some(swap) = PAD_SWAP.with(|g| g.take()) {
             // a new script: a running match's feed of the old one ends (it would set the new one's position, rv29 M3)
             self.np_script_end();
-            pads.script = swap.and_then(|p| {
+            // swap_script: the new script does not see the old one's scene (still GS_VS here) or procedure cues
+            pads.swap_script(swap.and_then(|p| {
                 std::env::set_var("MELEE_PAD_SCRIPT", &p);
                 melee_platform::script::PadScript::from_env()
-            });
+            }));
             if pads.script.is_none() {
                 std::env::remove_var("MELEE_PAD_SCRIPT");
             }

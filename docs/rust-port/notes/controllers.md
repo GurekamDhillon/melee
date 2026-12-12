@@ -48,6 +48,7 @@ match = switch_pro          ; xinput switch_pro ds4 ds5 phob box generic
 match_name = 8BitDo         ; or a name substring
 mode = pad                  ; pad | box
 stick_deadzone = 0.10       ; radial, rescaled
+stick_radius = 1.0          ; travel that reads as a full push (0.5..1)
 cstick_deadzone = 0.10
 trigger_deadzone = 0.05
 trigger_threshold = 0.85    ; analog L/R past this presses digital L/R; 0 = never
@@ -62,8 +63,43 @@ profile = mypro
 Source names: South East West North Start Back Guide LeftShoulder RightShoulder LeftStick RightStick
 DpadUp/Down/Left/Right LeftTrigger2 RightTrigger2 C Z. Targets: A B X Y Z L R Start DUp DDown DLeft
 DRight none, and in box mode Left Right Up Down CLeft CRight CUp CDown ModX ModY LightShield MidShield.
-File profiles win over built-ins for the same device. No UI: GD's Qt launcher will write this file
-later; nothing was added to Hero's launcher.
+File profiles win over built-ins for the same device. A trigger feeds the GameCube trigger it is remapped to
+(`LeftTrigger2:R` gives R its travel, clicked at `trigger_threshold`; unmapped: its own); remapped to another
+button it is that button only (no travel).
+
+## The CONTROLS page (settings overlay)
+
+F1 or D-pad Down + Start, page CONTROLS (controls_page.rs, data side melee_platform::controls; MU rows A15-A20):
+
+- Rumble: `pads.rumble` at once (off stops running motors); saved as `rumble 0|1` in the bindings file.
+- Port 1-4: the controller (by name) a port prefers, for gilrs pads only (the GC adapter keeps its ports);
+  `gamepads::assign_ports`; saved as settings.cfg `pad_port1..4`. Auto = connection order. Changing a row moves
+  pads at once; a preferred pad plugged in later takes its port only when nobody plays on it.
+- GC adapter: Polling rate (reports per second over half-second windows from the reader thread's count,
+  `adapter::RateMeter`; `-` without an adapter), Recalibrate (as F9, once the adapter's controllers are released,
+  or after three seconds).
+- Layout: a device (Keyboard, or a gamepad family) and one row per GameCube button (A then press, or left /
+  right). The keyboard goes to port-settings.ini `key_*` lines (bindings.rs reads them back); a family goes to
+  its `[profile <family>]` section of controllers.ini (written whole, every source explicit; other sections
+  kept), plus Stick deadzone, Stick radius and Trigger press. "Default" = no section yet (Aurora's mapping); the
+  first step writes the built-in values.
+- Files: `MELEE_PORT_SETTINGS` (the launcher's) else `port-controls.ini` beside settings.cfg (the launcher's
+  format; not `port-settings.ini`, which the launcher keeps in the game folder); `--controllers` /
+  `MELEE_CONTROLLERS` else `controllers.ini` beside settings.cfg (only its own sections load, on top of what
+  `--pad-profile` / `--socd` / `--controllers default` load: other families keep the default input).
+  `launcher_compat::apply_input` loads both at startup, except the page's own files in a `MELEE_PAD_SCRIPT` run.
+  The early-input sampler takes each change (`PadSystem::controls_changed`).
+- Device "GameCube controller": every controller on the GC adapter (stock, modded, a PhOB through it). Nothing on
+  the page processes it: the analog rows say "Not used for GameCube controllers" and there are no binding rows.
+  The adapter path itself (adapter/decode.rs) gives the game what a GameCube / Slippi Dolphin does: sticks and
+  triggers relative to the origin taken at the first report or on F9 / Recalibrate (the SDK's ClampS8 /
+  ClampU8: a trigger is `raw - rest` floored at 0, never rescaled, live however deep it rests), buttons as read
+  (nothing masked); an origin stick X past 192 is centred (the SDK's X patch). A port takes its origin again on
+  F9 / Recalibrate (all ports), X+Y+Start held three seconds (that port, as on the controller and Dolphin) and
+  when the adapter reopens. The early-input sampler decodes with the same origins (`AdapterPeek`). "PhOB (USB)" is a PhOB plugged in by USB as a PC gamepad (gilrs).
+- Keyboard: with no table yet (settings window, pad-script runs) the page starts from aurora's preset layout.
+- The L / R rows show the triggers by default; "None" there cannot unbind a trigger's travel. A key bound by the
+  launcher to a box action (ModX, LightShield ...) is not swapped off when bound to a button here.
 
 Built-in values (port-side choices): deadzone xinput 0.08, ds4/ds5 0.06, switch_pro 0.12, phob 0,
 C-stick at least 0.10 (phob 0); trigger threshold 0.85. Box stick (GC raw units): rim 80, diagonal

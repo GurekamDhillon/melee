@@ -1,4 +1,6 @@
 #!/bin/bash
+# the settings overlay's online delay (settings.cfg online_delay) is pinned to Slippi's default for these runs
+export MELEE_ONLINE_DELAY=${MELEE_ONLINE_DELAY:-2}
 # SPDX-License-Identifier: MIT
 # Linux port of np_dolphin_pair.sh: our engine (`melee play --slippi-mm`, the live client path) vs the local-test Slippi
 # Dolphin (build_dolphin_linux.sh, run_np_dolphin.sh), paired by the loopback mock matchmaking (mock_mm.py).

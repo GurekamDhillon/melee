@@ -410,6 +410,12 @@ pub fn vk_to_keycode(vk: i32) -> Option<KeyCode> {
     })
 }
 
+/// The Windows virtual-key code [`vk_to_keycode`] reads as `k` (the left / right specific codes for Shift, Ctrl and
+/// Alt), for writing a `key_*` line.
+pub fn keycode_to_vk(k: KeyCode) -> Option<i32> {
+    (0..=0xFF).rev().find(|&vk| vk_to_keycode(vk) == Some(k))
+}
+
 /// A gilrs pad's state as XInput `wButtons` plus his LT / RT bits.
 pub fn xinput_buttons(p: &RawGamepad) -> u16 {
     use NativeButton::*;
@@ -790,5 +796,10 @@ swpro1_DUp 1
         assert_eq!(vk_to_keycode(0x26), Some(KeyCode::ArrowUp));
         assert_eq!(vk_to_keycode(0x0D), Some(KeyCode::Enter));
         assert_eq!(vk_to_keycode(0), None);
+        for k in [KeyCode::KeyA, KeyCode::Space, KeyCode::ShiftLeft, KeyCode::ControlRight, KeyCode::Numpad7, KeyCode::Quote] {
+            assert_eq!(keycode_to_vk(k).and_then(vk_to_keycode), Some(k), "{k:?}");
+        }
+        assert_eq!(keycode_to_vk(KeyCode::ShiftLeft), Some(0xA0));
+        assert_eq!(keycode_to_vk(KeyCode::F13), None);
     }
 }

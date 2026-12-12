@@ -88,6 +88,15 @@ pub struct PadSystem {
     pub ui_keys: Option<Vec<u32>>,
     pub focused: bool,
     pub sources: [Source; PAD_CHANMAX],
+    /// Per port: the controller that should play there, by name (the settings overlay's CONTROLS page); None:
+    /// connection order. Set through [`PadSystem::set_port_prefs`].
+    pub port_prefs: [Option<String>; PAD_CHANMAX],
+    /// The gamepads' raw states of the last read (the CONTROLS page's press-to-bind).
+    pub last_raw: [Option<RawGamepad>; PAD_CHANMAX],
+    /// The last key pressed while a UI held the keyboard ([`PadSystem::ui_keys`]; the press-to-bind).
+    pub ui_key_pressed: Option<KeyCode>,
+    /// The mapping tables the early-input samplers read: a new copy after each CONTROLS change.
+    controls: Arc<Mutex<(u32, SamplerTables)>>,
     ignore_adapter: bool,
     f9_was_down: bool,
     reset_armed: bool,
@@ -95,6 +104,18 @@ pub struct PadSystem {
     pub reset_combo_fired: u32,
     /// The keys held and the focus, for a [`PadSampler`] on another thread.
     shared_keys: Arc<Mutex<(HashSet<KeyCode>, bool)>>,
+}
+
+/// The mapping a [`PadSampler`] applies: a copy of the [`PadSystem`]'s, renewed when the CONTROLS page changes it.
+#[derive(Clone, Default)]
+struct SamplerTables {
+    keyboard: [KeyboardBindings; PAD_CHANMAX],
+    pad_maps: [crate::bindings::PortMaps; PAD_CHANMAX],
+    gc_maps: [Option<crate::bindings::PadMap>; PAD_CHANMAX],
+    keyboard_extra: Option<crate::bindings::KeyboardExtra>,
+    stick_mod_pct: u8,
+    profiles: Option<crate::profiles::ProfileSet>,
+    port_prefs: [Option<String>; PAD_CHANMAX],
 }
 
 /// The controllers read off the game thread (early inputs' sampler, rust/melee/src/np_early.rs): the same pipeline as
@@ -117,12 +138,40 @@ pub struct PadSampler {
     profiles: Option<crate::profiles::ProfileSet>,
     profile_state: [crate::profiles::PortState; PAD_CHANMAX],
     keys: Arc<Mutex<(HashSet<KeyCode>, bool)>>,
+    port_prefs: [Option<String>; PAD_CHANMAX],
+    controls: Arc<Mutex<(u32, SamplerTables)>>,
+    controls_seen: u32,
 }
 
 impl PadSampler {
     pub fn read(&mut self, st: &mut [PADStatus; PAD_CHANMAX]) {
+        // the CONTROLS page changed the mapping: take the new tables (a counter compare, a copy only on a change)
+        if let Ok(c) = self.controls.try_lock() {
+            if c.0 != self.controls_seen {
+                self.controls_seen = c.0;
+                let t = c.1.clone();
+                drop(c);
+                self.keyboard = t.keyboard;
+                self.pad_maps = t.pad_maps;
+                self.gc_maps = t.gc_maps;
+                self.keyboard_extra = t.keyboard_extra;
+                self.stick_mod_pct = t.stick_mod_pct;
+                self.profiles = t.profiles;
+                self.port_prefs = t.port_prefs;
+                if let Some(g) = self.gamepads.as_mut() {
+                    g.set_prefs(self.port_prefs.clone());
+                }
+            }
+        }
         let pads = if self.use_gilrs {
-            self.gamepads.get_or_insert_with(Gamepads::new).poll()
+            let prefs = &self.port_prefs;
+            self.gamepads
+                .get_or_insert_with(|| {
+                    let mut g = Gamepads::new();
+                    g.set_prefs(prefs.clone());
+                    g
+                })
+                .poll()
         } else {
             Default::default()
         };
@@ -219,6 +268,10 @@ impl PadSystem {
             ui_keys: None,
             focused: true,
             sources: [Source::None; PAD_CHANMAX],
+            port_prefs: Default::default(),
+            last_raw: Default::default(),
+            ui_key_pressed: None,
+            controls: Default::default(),
             ignore_adapter,
             f9_was_down: false,
             reset_armed: false,
@@ -247,7 +300,91 @@ impl PadSystem {
             profiles: self.profiles.clone(),
             profile_state: Default::default(),
             keys: self.shared_keys.clone(),
+            port_prefs: self.port_prefs.clone(),
+            controls: self.controls.clone(),
+            controls_seen: self.controls.lock().map_or(0, |c| c.0),
         }
+    }
+
+    /// The CONTROLS page changed the mapping (keyboard, gamepad tables, profiles, port preferences): running
+    /// samplers take the new tables at their next read.
+    pub fn controls_changed(&self) {
+        let t = SamplerTables {
+            keyboard: self.keyboard.clone(),
+            pad_maps: self.pad_maps.clone(),
+            gc_maps: self.gc_maps.clone(),
+            keyboard_extra: self.keyboard_extra.clone(),
+            stick_mod_pct: self.stick_mod_pct,
+            profiles: self.profiles.clone(),
+            port_prefs: self.port_prefs.clone(),
+        };
+        if let Ok(mut c) = self.controls.lock() {
+            c.0 = c.0.wrapping_add(1);
+            c.1 = t;
+        }
+    }
+
+    /// The ports' preferred controllers (by name); the gamepads move at once.
+    pub fn set_port_prefs(&mut self, prefs: [Option<String>; PAD_CHANMAX]) {
+        if let GamepadSource::Gilrs(g) = &mut self.gamepads {
+            g.set_prefs(prefs.clone());
+        }
+        self.port_prefs = prefs;
+    }
+
+    /// Each port's gamepad name (not the GC adapter's controllers).
+    pub fn pad_names(&self) -> [Option<String>; PAD_CHANMAX] {
+        match &self.gamepads {
+            GamepadSource::Gilrs(g) => g.names(),
+            GamepadSource::Fixed(f) => std::array::from_fn(|i| f[i].as_ref().map(|p| p.name.clone())),
+        }
+    }
+
+    /// Every connected gamepad's name, in connection order.
+    pub fn connected_pad_names(&self) -> Vec<String> {
+        match &self.gamepads {
+            GamepadSource::Gilrs(g) => g.connected_names(),
+            GamepadSource::Fixed(f) => f.iter().flatten().map(|p| p.name.clone()).collect(),
+        }
+    }
+
+    /// Each port's gamepad family, from the last read.
+    pub fn pad_families(&self) -> [Option<crate::profiles::Family>; PAD_CHANMAX] {
+        std::array::from_fn(|i| self.last_raw[i].as_ref().map(|p| p.family))
+    }
+
+    /// The Rumble switch: off stops every motor at once.
+    pub fn set_rumble_enabled(&mut self, on: bool) {
+        self.rumble = on;
+        if !on {
+            for ch in 0..PAD_CHANMAX {
+                self.control_motor(ch, PAD_MOTOR_STOP, false);
+            }
+        }
+        plog!("gw: rumble: {}", if on { "on" } else { "off" });
+    }
+
+    /// The GC adapter's recalibration (as F9). False: no adapter open.
+    pub fn recalibrate_adapter(&self) -> bool {
+        match self.adapter.as_ref().filter(|a| a.present()) {
+            Some(a) => {
+                a.recalibrate();
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn adapter_present(&self) -> bool {
+        !self.ignore_adapter && self.adapter.as_ref().is_some_and(|a| a.present())
+    }
+
+    /// The GC adapter's measured polling rate (adapter::RateMeter), None without one.
+    pub fn adapter_poll_hz(&mut self) -> Option<f32> {
+        if self.ignore_adapter {
+            return None;
+        }
+        self.adapter.as_mut().and_then(|a| a.poll_hz())
     }
 
     fn sync_keys(&self) {
@@ -372,6 +509,7 @@ impl PadSystem {
         for i in 0..PAD_CHANMAX {
             self.sources[i] = if st[i].err == 0 || src[i] == Source::Idle { src[i] } else { Source::None };
         }
+        self.last_raw = pads;
         ret
     }
 

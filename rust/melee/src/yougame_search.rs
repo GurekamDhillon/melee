@@ -56,12 +56,26 @@ pub fn rooms_url(url: &str) -> Result<String, String> {
     }
 }
 
+/// MELEE_YOUGAME_STAGING=1: an agent run's opt-in to YouGame's staging service (rooms-staging.yougame.co only).
+pub fn staging_optin() -> bool {
+    std::env::var("MELEE_YOUGAME_STAGING").is_ok_and(|v| v == "1")
+}
+
+/// `wss://rooms-staging.yougame.co[:port][/...]` exactly: the one remote rooms host an agent run may reach.
+fn staging_host(url: &str) -> bool {
+    url.strip_prefix("wss://").and_then(|r| r.split([':', '/']).next()).is_some_and(|h| h.eq_ignore_ascii_case("rooms-staging.yougame.co"))
+}
+
 /// The rooms URL is reachable here: always in a normal run; only loopback in an agent or scripted one.
 fn target(url: &str, agent: bool) -> Result<melee_net::slippi_mm::Target, String> {
     use melee_net::slippi_mm::Target;
     let loopback = url.strip_prefix("ws://").and_then(|r| r.split([':', '/']).next()).and_then(|h| h.parse::<std::net::Ipv4Addr>().ok()).is_some_and(|ip| ip.is_loopback());
     if loopback {
         Ok(Target::Loopback)
+    } else if agent && staging_optin() && staging_host(url) {
+        // MELEE_YOUGAME_STAGING=1: an agent run may play YouGame's staging rooms (owner, Dec 11: queue tests on
+        // staging.yougame.co, never yougame.co), over TLS only
+        Ok(Target::Real)
     } else if agent {
         Err("an agent run reaches only a local rooms service".into())
     } else if !url.starts_with("wss://") {
@@ -373,7 +387,7 @@ pub fn pair(route: ym::Route, mode: i32, sub: &[String], max_s: u64, agent: bool
 
 #[cfg(test)]
 mod url_tests {
-    use super::{rooms_url, target};
+    use super::{rooms_url, staging_host, target};
 
     #[test]
     fn app_urls_become_websocket_urls() {
@@ -401,5 +415,15 @@ mod url_tests {
         assert!(target(&rooms_url("https://rooms.example.test").unwrap(), false).is_ok());
         assert!(target(&rooms_url("http://rooms.example.test").unwrap(), false).is_err());
         assert!(target(&rooms_url("ws://10.0.0.2:9000").unwrap(), false).is_err());
+    }
+
+    #[test]
+    fn the_staging_opt_in_names_one_host_over_tls() {
+        assert!(staging_host("wss://rooms-staging.yougame.co"));
+        assert!(staging_host("wss://Rooms-Staging.YouGame.co:443/r"));
+        assert!(!staging_host("ws://rooms-staging.yougame.co"));
+        assert!(!staging_host("wss://rooms.yougame.co"));
+        assert!(!staging_host("wss://rooms-staging.yougame.co.evil.test"));
+        assert!(!staging_host("wss://evil.test/rooms-staging.yougame.co"));
     }
 }

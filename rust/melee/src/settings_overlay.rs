@@ -1,7 +1,8 @@
 //! The in-game settings overlay (`melee play`, retail flow): F1, or hold D-pad Down and press Start on any controller.
 //!
 //! Pages: SESSION ("Return to main menu", "Quit game": the exits that work in every scene and mode, whatever owns
-//! START; retail_flow / browser.rs `session_exit` runs them), VIDEO, AUDIO, OVERLAYS, GAME, CUSTOMIZE (menu theme, costume skins). Every change is written to settings.cfg
+//! START; retail_flow / browser.rs `session_exit` runs them), VIDEO, AUDIO, OVERLAYS, GAME, CONTROLS (controls_page.rs:
+//! layouts, ports, rumble, the adapter; its own files), CUSTOMIZE (menu theme, costume skins). Every change is written to settings.cfg
 //! at once (`MELEE_SETTINGS_CFG` moves the file; a `MELEE_<KEY>` in the environment still wins, and the row says so).
 //! Rows marked LIVE apply on the spot (volume, the practice overlays, the performance HUD, the theme, skins offline);
 //! the others say "next launch".
@@ -42,6 +43,10 @@ enum Kind {
     Meter,
     /// A command (SESSION page): A runs it (a live change `action:<key>`), the overlay closes.
     Action,
+    /// A value shown, never changed (the adapter's polling rate; set from outside).
+    Readout(String),
+    /// A section title between rows: never selected.
+    Header,
 }
 
 #[derive(Clone, Debug)]
@@ -58,6 +63,22 @@ pub struct Row {
 }
 
 impl Row {
+    /// A section title (CONTROLS: PORTS, GC ADAPTER, LAYOUT).
+    pub fn header(label: &str) -> Row {
+        Row { key: String::new(), label: label.into(), kind: Kind::Header, value: 0, live: true, help: String::new(), note: String::new() }
+    }
+    /// A live choice of (shown, stored) values, `value` the index.
+    pub fn choice_row(key: &str, label: &str, opts: Vec<(String, String)>, value: i32, help: &str) -> Row {
+        Row { key: key.into(), label: label.into(), kind: Kind::Choice(opts), value, live: true, help: help.into(), note: String::new() }
+    }
+    /// A value shown and never changed.
+    pub fn readout(key: &str, label: &str, text: &str, help: &str) -> Row {
+        Row { key: key.into(), label: label.into(), kind: Kind::Readout(text.into()), value: 0, live: true, help: help.into(), note: String::new() }
+    }
+    /// A command row (`action:<key>`).
+    pub fn action(key: &str, label: &str, help: &str) -> Row {
+        Row { key: key.into(), label: label.into(), kind: Kind::Action, value: 0, live: true, help: help.into(), note: String::new() }
+    }
     /// A live on/off row (`dflt` when settings.cfg has no value; `off` / `0` read as off).
     pub fn toggle_row(key: &str, label: &str, dflt: bool, help: &str) -> Row {
         toggle(key, label, dflt, true, help)
@@ -68,7 +89,8 @@ impl Row {
             Kind::Choice(c) => c.get(self.value as usize).map_or(String::new(), |c| c.0.clone()),
             Kind::Slider { .. } if PERCENT_ROWS.contains(&self.key.as_str()) => format!("{}%", self.value),
             Kind::Slider { .. } => format!("{}", self.value),
-            Kind::Action | Kind::Meter => String::new(),
+            Kind::Readout(t) => t.clone(),
+            Kind::Action | Kind::Meter | Kind::Header => String::new(),
         }
     }
     /// The settings.cfg value.
@@ -77,7 +99,7 @@ impl Row {
             Kind::Toggle => (self.value != 0 as i32).then_some("1").unwrap_or("0").into(),
             Kind::Choice(c) => c.get(self.value as usize).map_or(String::new(), |c| c.1.clone()),
             Kind::Slider { .. } => self.value.to_string(),
-            Kind::Action | Kind::Meter => String::new(),
+            Kind::Action | Kind::Meter | Kind::Readout(_) | Kind::Header => String::new(),
         }
     }
     fn step(&mut self, d: i32) -> bool {
@@ -91,7 +113,7 @@ impl Row {
                 }
             }
             Kind::Slider { lo, hi, step } => self.value = (self.value + d * step).clamp(*lo, *hi),
-            Kind::Action | Kind::Meter => {}
+            Kind::Action | Kind::Meter | Kind::Readout(_) | Kind::Header => {}
         }
         self.value != old
     }
@@ -155,6 +177,10 @@ pub struct Overlay {
     pub ticker_low: bool,
     /// Voice chat's notice while the overlay is closed, bottom left ("Voice chat muted (F5)"; voice_host.rs). Empty: none.
     pub voice_notice: &'static str,
+    /// The CONTROLS page's state (controls_page.rs).
+    pub controls: crate::controls_page::State,
+    /// A press-to-bind on a CONTROLS row: the row's key and the ticks left before it gives up.
+    listen: Option<(String, u32)>,
 }
 
 fn cfg_val(key: &str) -> Option<String> {
@@ -401,6 +427,13 @@ impl Overlay {
         let game = vec![
             toggle("skip_intro", "Skip intro movie", false, false, "Boot straight to the title."),
             choice("input_delay", "Offline input delay", &[("0", "0"), ("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5"), ("6", "6"), ("7", "7"), ("8", "8")], "0", false, "Frames, offline matches only: practise netplay's delay."),
+            // read as each Slippi-wire match connects (np_hud::online_delay_setting): live from the next match
+            {
+                // shows the delay a match uses (an out-of-range or garbled settings.cfg value as np_hud reads it)
+                let mut r = choice("online_delay", "Online input delay", &[("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5"), ("6", "6"), ("7", "7"), ("8", "8")], "2", true, "Frames, Slippi online: more means fewer rollbacks. Next match.");
+                r.value = crate::np_hud::online_delay_setting() - 1;
+                r
+            },
             // the label is Melee Unlocked's (owner approval pending, 12-09)
             toggle("early_inputs", "Early inputs", true, false, "Send stick and button changes before the frame they are for."),
             // Slippi's optional codes (melee_core::codes), offline only (play.rs: never netplay or a replay)
@@ -409,6 +442,7 @@ impl Overlay {
             toggle("no_wobble", "Disable wobbling", false, false, "Offline: a 4th Ice Climbers hit on a grabbed fighter breaks the grab."),
             toggle("ledge_grab_limit", "Ledge grab limit", false, false, "Offline time-outs: more than 45 ledge grabs loses."),
             link_handler_row(),
+            toggle("check_updates", "Check for updates", true, false, "Asks melee.rs for a newer version at start; nothing about you is sent."),
         ];
         // CHAT (chat.rs): Melee Unlocked's chat settings, live
         let chat = vec![
@@ -455,11 +489,13 @@ impl Overlay {
         // LADDER (ladder_client.rs): labels and the status line are set each tick from the ladder thread's view; the
         // words are labels only (docs/rust-port/notes/ladder-client.md lists them)
         let ladder = vec![act(LADDER_ACCOUNT, "Sign in", ""), act(LADDER_STATUS, "Status", "")];
+        // CONTROLS: built from the pads at its first showing (controls_page.rs); Rumble until then
+        let controls = vec![Row::toggle_row(crate::controls_page::RUMBLE, "Rumble", true, "")];
         let theme = custom[0].stored().parse().unwrap_or(0);
         let palette = custom[1].stored().parse().unwrap_or(0);
         Overlay {
             open: false,
-            pages: vec![Page { name: "SESSION", rows: session }, Page { name: "LADDER", rows: ladder }, Page { name: "VIDEO", rows: video }, Page { name: "AUDIO", rows: audio }, Page { name: "OVERLAYS", rows: overlays }, Page { name: "GAME", rows: game }, Page { name: "CHAT", rows: chat }, Page { name: "CUSTOMIZE", rows: custom }],
+            pages: vec![Page { name: "SESSION", rows: session }, Page { name: "LADDER", rows: ladder }, Page { name: "VIDEO", rows: video }, Page { name: "AUDIO", rows: audio }, Page { name: "OVERLAYS", rows: overlays }, Page { name: "GAME", rows: game }, Page { name: crate::controls_page::PAGE, rows: controls }, Page { name: "CHAT", rows: chat }, Page { name: "CUSTOMIZE", rows: custom }],
             page: 0,
             row: 0,
             owner: None,
@@ -482,6 +518,8 @@ impl Overlay {
             ticker: None,
             ticker_low: false,
             voice_notice: "",
+            controls: crate::controls_page::State::new(),
+            listen: None,
         }
     }
 
@@ -521,6 +559,70 @@ impl Overlay {
 
     pub fn page_name(&self) -> &'static str {
         self.pages[self.page].name
+    }
+
+    /// The CONTROLS row waiting for a press, if any.
+    pub fn listening(&self) -> Option<&str> {
+        self.listen.as_ref().map(|l| l.0.as_str())
+    }
+
+    /// End a press-to-bind: `Some(i)` picks choice `i` of the row (a change, as left / right would make), None
+    /// cancels it.
+    pub fn finish_listen(&mut self, value: Option<i32>) {
+        let Some((key, _)) = self.listen.take() else { return };
+        let Some(v) = value else {
+            self.notice = Some(("Cancelled".into(), 120));
+            return;
+        };
+        for (pi, p) in self.pages.iter().enumerate() {
+            if let Some(ri) = p.rows.iter().position(|r| r.key == key) {
+                let cur = self.pages[pi].rows[ri].value;
+                (self.page, self.row) = (pi, ri);
+                self.change(v - cur);
+                return;
+            }
+        }
+    }
+
+    /// Replace a page's rows (CONTROLS, rebuilt), keeping the selected row by its key.
+    pub fn replace_rows(&mut self, page: &str, rows: Vec<Row>) {
+        let Some(pi) = self.pages.iter().position(|p| p.name == page) else { return };
+        let sel = (self.page == pi).then(|| self.pages[pi].rows.get(self.row).map(|r| r.key.clone())).flatten();
+        self.pages[pi].rows = rows;
+        if self.page == pi {
+            let n = self.pages[pi].rows.len();
+            self.row = sel.and_then(|k| self.pages[pi].rows.iter().position(|r| !k.is_empty() && r.key == k)).unwrap_or(self.row.min(n.saturating_sub(1)));
+            self.skip_headers(1);
+        }
+    }
+
+    /// A readout row's value.
+    pub fn set_readout(&mut self, key: &str, text: &str) {
+        for r in self.pages.iter_mut().flat_map(|p| p.rows.iter_mut()) {
+            if r.key == key {
+                if let Kind::Readout(t) = &mut r.kind {
+                    if t != text {
+                        *t = text.into();
+                    }
+                }
+            }
+        }
+    }
+
+    /// The panel's notice line (bottom), for two and a half seconds.
+    pub fn set_notice(&mut self, s: &str) {
+        self.notice = Some((s.into(), 150));
+    }
+
+    /// Off a section title: the next selectable row in direction `d` (+1 down, -1 up).
+    fn skip_headers(&mut self, d: i32) {
+        let n = self.rows().len();
+        for _ in 0..n {
+            if !self.rows().get(self.row).is_some_and(|r| matches!(r.kind, Kind::Header)) {
+                return;
+            }
+            self.row = (self.row as i32 + d).rem_euclid(n as i32) as usize;
+        }
     }
 
     pub fn take_changes(&mut self) -> Vec<Change> {
@@ -599,6 +701,7 @@ impl Overlay {
         }
         self.owner = if self.open { owner } else { None };
         self.held = 0;
+        self.listen = None;
         eprintln!("settings overlay: {}{}", if self.open { "open" } else { "closed" }, owner.map_or(String::new(), |p| format!(" (port {})", p + 1)));
     }
 
@@ -615,7 +718,8 @@ impl Overlay {
         let (key, value, live) = (r.key.clone(), r.stored(), r.live);
         let env = format!("MELEE_{}", key.to_ascii_uppercase());
         let env_set = std::env::var_os(&env).is_some_and(|v| !v.is_empty());
-        if self.save && key != "volume" && key != LINK_HANDLER && key != VOICE_TEST && !key.starts_with(VOICE_MUTE_PLAYER) {
+        // the CONTROLS page's own rows live in its files (controls_page.rs), not settings.cfg
+        if self.save && key != "volume" && key != LINK_HANDLER && key != VOICE_TEST && !key.starts_with(VOICE_MUTE_PLAYER) && !crate::controls_page::own_file(&key) {
             let mut s = melee_data::settings::Settings::new(melee_data::settings::default_path());
             s.set_str(&key, &value);
         }
@@ -625,8 +729,11 @@ impl Overlay {
         if key == "ui_palette" {
             self.palette = value.parse().unwrap_or(0);
         }
-        let n = if env_set { format!("{env} is set: it wins over settings.cfg") } else if live { "applied".into() } else { "saved: next launch".into() };
-        self.notice = Some((n, 150));
+        // a live change shows itself; only a change that waits (or that the environment overrides) gets a notice
+        if env_set || !live {
+            let n = if env_set { format!("{env} is set: it wins over settings.cfg") } else { "saved: next launch".into() };
+            self.notice = Some((n, 150));
+        }
         eprintln!("settings overlay: {key} = {value}{}", if live { " (live)" } else { " (next launch)" });
         self.changes.push(Change { key, value, live });
     }
@@ -690,6 +797,21 @@ impl Overlay {
         if !self.open {
             return false;
         }
+        if let Some((_, t)) = self.listen.as_mut() {
+            // a press-to-bind takes every press (controls_page.rs reads the device); Escape or the time out cancels
+            *t = t.saturating_sub(1);
+            if *t == 0 || keys.iter().any(|&k| k == 1 << 24 | 2) {
+                self.finish_listen(None);
+            }
+            if mask {
+                if let Some(o) = self.owner {
+                    let err = four[o].err;
+                    four[o] = PADStatus::zeroed();
+                    four[o].err = err;
+                }
+            }
+            return true;
+        }
         // navigation from the owner's pad (or any port when opened from the keyboard), and the keyboard
         let mut btn = 0u16;
         let mut ed = 0u16;
@@ -743,18 +865,22 @@ impl Overlay {
         let n = self.rows().len().max(1);
         if nav & PAD_BUTTON_UP != 0 {
             self.row = (self.row + n - 1) % n;
+            self.skip_headers(-1);
         }
         if nav & PAD_BUTTON_DOWN != 0 {
             self.row = (self.row + 1) % n;
+            self.skip_headers(1);
         }
         let np = self.pages.len();
         if ed & PAD_TRIGGER_R != 0 || ed & PAD_TRIGGER_Z != 0 {
             self.page = (self.page + 1) % np;
             self.row = 0;
+            self.skip_headers(1);
         }
         if ed & PAD_TRIGGER_L != 0 {
             self.page = (self.page + np - 1) % np;
             self.row = 0;
+            self.skip_headers(1);
         }
         if nav & PAD_BUTTON_RIGHT != 0 {
             self.change(1);
@@ -763,12 +889,19 @@ impl Overlay {
             self.change(-1);
         }
         let is_action = self.rows().get(self.row).is_some_and(|r| matches!(r.kind, Kind::Action));
+        let binds = self.rows().get(self.row).is_some_and(|r| r.key.starts_with(crate::controls_page::BIND));
         if ed & PAD_BUTTON_A != 0 && is_action {
             let key = format!("action:{}", self.rows()[self.row].key);
             eprintln!("settings overlay: {key}");
+            // the A closes the overlay too (kept from the game until released, as a B close); the CONTROLS commands stay
+            if ![crate::controls_page::RESET, crate::controls_page::RECAL].contains(&self.rows()[self.row].key.as_str()) {
+                ed |= PAD_BUTTON_B;
+            }
             self.changes.push(Change { key, value: "1".into(), live: true });
-            // the A closes the overlay too (kept from the game until released, as a B close)
-            ed |= PAD_BUTTON_B;
+        } else if ed & PAD_BUTTON_A != 0 && binds {
+            // press-to-bind: the next key or button on the device is the row's (controls_page.rs)
+            self.listen = Some((self.rows()[self.row].key.clone(), crate::controls_page::LISTEN_TICKS));
+            eprintln!("settings overlay: {} waits for a press", self.rows()[self.row].key);
         } else if ed & PAD_BUTTON_A != 0 {
             self.change(1);
         }
@@ -839,7 +972,9 @@ impl Overlay {
         if t[theme::TOK_GLOW as usize] != 0 {
             b.slice(&p, a, t[theme::TOK_GLOW as usize] as usize, x, y, w, h, t[theme::TOK_BORDER as usize] & 0xFFFF_FF00 | 0x70);
         }
-        if fill != 0 { b.slice(&p, a, fill, x, y, w, h, t[theme::TOK_PANEL_BG as usize]) } else { b.rect(&p, a, x, y, w, h, t[theme::TOK_PANEL_BG as usize], 0.0) }
+        // opaque, whatever the style's alpha: the screen underneath (a menu's text) read through the rows
+        let bg = t[theme::TOK_PANEL_BG as usize] | 0xFF;
+        if fill != 0 { b.slice(&p, a, fill, x, y, w, h, bg) } else { b.rect(&p, a, x, y, w, h, bg, 0.0) }
         if border != 0 {
             b.slice(&p, a, border, x, y, w, h, t[theme::TOK_BORDER as usize]);
         }
@@ -873,17 +1008,44 @@ impl Overlay {
         }
         for (i, r) in rows.iter().enumerate().skip(first).take(fit) {
             let sel = i == self.row;
+            if matches!(r.kind, Kind::Header) {
+                // a section title: small accent capitals on a rule, as the tab strip's
+                let ty = ry + pitch - 24.0;
+                let tw = a.measure(&r.label, cmd::style(cmd::ROLE_LABEL));
+                b.text(&p, a, x + 14.0, ty, cmd::ROLE_LABEL, accent, cmd::ALIGN_LEFT, 0.0, &r.label);
+                b.rect(&p, a, x + 22.0 + tw, ty + 7.0, w - 36.0 - tw, 1.0, div, 0.0);
+                ry += pitch;
+                continue;
+            }
             if sel {
                 b.rect(&p, a, x + 8.0, ry - 3.0, w - 16.0, pitch - 4.0, accent & 0xFFFF_FF00 | 0x38, 0.0);
                 b.rect(&p, a, x + 8.0, ry - 3.0, 3.0, pitch - 4.0, accent, 0.0);
             }
-            b.text(&p, a, x + 18.0, ry, ROLE_BODY, if sel { text } else { muted.max(text & 0xFFFF_FFC0) }, cmd::ALIGN_LEFT, 190.0, &r.label);
-            let v = r.shown();
+            // a CONTROLS binding row has no sub-line (twenty "live" tags say nothing; its help line says how): one line,
+            // centred, after a dot in the GameCube button's own colour
+            let bind = r.key.starts_with(crate::controls_page::BIND);
+            let quiet = (bind || crate::controls_page::QUIET.contains(&r.key.as_str())) && r.note.is_empty();
+            let ty = if quiet { ry + 7.0 } else { ry };
+            let lx = if bind && quiet {
+                b.text(&p, a, x + 18.0, ty, ROLE_BODY, crate::controls_page::button_colour(&r.label), cmd::ALIGN_LEFT, 0.0, "●");
+                x + 34.0
+            } else {
+                x + 18.0
+            };
+            b.text(&p, a, lx, ty, ROLE_BODY, if sel { text } else { muted.max(text & 0xFFFF_FFC0) }, cmd::ALIGN_LEFT, 190.0, &r.label);
+            let listening = self.listen.as_ref().is_some_and(|l| l.0 == r.key);
+            let v = if listening {
+                // press-to-bind: the prompt blinks in the value's place
+                let t = self.listen.as_ref().map_or(0, |l| l.1);
+                if t / 20 % 2 == 0 { if self.controls.device == Some(melee_platform::controls::Device::Keyboard) { "Press a key".into() } else { "Press a button".into() } } else { String::new() }
+            } else {
+                r.shown()
+            };
             if !v.is_empty() {
-                let s = if sel { format!("◀ {v} ▶") } else { v };
-                b.text(&p, a, x + w - 16.0, ry, ROLE_VALUE, if sel { accent } else { text }, cmd::ALIGN_RIGHT, 120.0, &s);
+                let s = if sel && !listening && !matches!(r.kind, Kind::Readout(_)) { format!("◀ {v} ▶") } else { v };
+                b.text(&p, a, x + w - 16.0, ty, ROLE_VALUE, if sel { accent } else { text }, cmd::ALIGN_RIGHT, 150.0, &s);
             }
-            let tag = if matches!(r.kind, Kind::Meter) { "" } else if matches!(r.kind, Kind::Action) { r.help.as_str() } else if !r.note.is_empty() { r.note.as_str() } else if r.live { "live" } else { "next launch" };
+            let tag = if matches!(r.kind, Kind::Meter) || quiet { "" } else if matches!(r.kind, Kind::Action) { r.help.as_str() } else if !r.note.is_empty() { r.note.as_str() } else if r.live { "live" } else { "next launch" };
             b.text(&p, a, x + 18.0, ry + 14.0, cmd::ROLE_LABEL, muted & 0xFFFF_FFA0, cmd::ALIGN_LEFT, w - 36.0, tag);
             if matches!(r.kind, Kind::Meter) {
                 // the microphone's level after gain (kept open while the meter is on screen); the threshold line in
@@ -1144,5 +1306,137 @@ mod tests {
         // the caller reverts it when the registration failed
         o.set_value(LINK_HANDLER, before != 0);
         assert_eq!(o.rows()[i].value, before);
+    }
+
+    /// The CONTROLS page over a pad system with a fixed Xbox pad on port 2 and files in a temp folder (never the
+    /// player's): rows, a keyboard key picked and pressed, a gamepad button pressed, the analog rows, rumble.
+    #[test]
+    fn controls_page_binds_and_saves() {
+        use crate::controls_page as cp;
+        use melee_platform::aurora::{KeyboardBindings, NativeButton, RawGamepad};
+        use melee_platform::pad_read::{GamepadSource, InputMode};
+        use melee_platform::profiles::Family;
+        use melee_platform::PadSystem;
+        use winit::keyboard::KeyCode;
+        let dir = std::env::temp_dir().join(format!("a15_controls_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let xbox = RawGamepad { family: Family::XInput, name: "Xbox Wireless Controller".into(), ..Default::default() };
+        let mut gp: [Option<RawGamepad>; 4] = Default::default();
+        gp[1] = Some(xbox.clone());
+        let mut pads = PadSystem::build(InputMode::Devices, None, GamepadSource::Fixed(gp.clone()), None);
+        pads.set_ignore_adapter(true);
+        pads.keyboard[0] = KeyboardBindings::preset_default();
+        let mut st = [PADStatus::zeroed(); 4];
+        pads.read(&mut st);
+        let mut o = Overlay::new(40);
+        o.save = false;
+        o.controls.bindings_file = Some(dir.join("port-settings.ini"));
+        o.controls.profiles_file = Some(dir.join("controllers.ini"));
+        let idle = [PADStatus::zeroed(); 4];
+        let tick = |o: &mut Overlay, pads: &mut PadSystem, b: u16, keys: &[u32]| {
+            let mut l = idle;
+            l[0] = pad(b);
+            let mut four = l;
+            o.input(&l, &mut four, true, false, keys);
+            let ch = o.take_changes();
+            cp::tick(o, pads, &l, &ch);
+        };
+        o.input(&idle, &mut idle.clone(), true, true, &[]);
+        assert!(o.select_page("CONTROLS"));
+        tick(&mut o, &mut pads, 0, &[]);
+        // built from the pads: the Xbox pad's layout first (the first port with a pad), headers never selected
+        assert_eq!(o.controls.device, Some(cp_device(Family::XInput)));
+        let keys: Vec<&str> = o.rows().iter().map(|r| r.key.as_str()).collect();
+        assert!(keys.contains(&cp::POLL) && keys.contains(&cp::RECAL) && keys.contains(&"pad_port4") && keys.contains(&cp::DEADZONE));
+        assert_eq!(o.row_state(cp::POLL).map(|r| r.2), Some("No adapter".into()));
+        assert!(o.rows().iter().any(|r| r.key == "pad_port2" && r.note == "Now: Xbox Wireless Controller"));
+        for _ in 0..o.rows().len() {
+            tick(&mut o, &mut pads, PAD_BUTTON_DOWN, &[]);
+            assert!(!matches!(o.rows()[o.row].kind, Kind::Header), "row {} is a header", o.row);
+            tick(&mut o, &mut pads, 0, &[]);
+        }
+        // the deadzone row showed Default: its first step takes the family's own value
+        assert!(o.step_row(cp::DEADZONE, 1));
+        let ch = o.take_changes();
+        cp::tick(&mut o, &mut pads, &idle, &ch);
+        assert_eq!(o.row_state(cp::DEADZONE).map(|r| r.1), Some("8".into()));
+        assert!(o.step_row(cp::DEADZONE, 1));
+        let ch = o.take_changes();
+        cp::tick(&mut o, &mut pads, &idle, &ch);
+        assert!(std::fs::read_to_string(dir.join("controllers.ini")).unwrap().contains("stick_deadzone = 0.09"));
+        // the gamepad: A on the "A" row, then East pressed on the pad (after everything was let go)
+        o.row = o.rows().iter().position(|r| r.key == format!("{}0", cp::BIND)).unwrap();
+        tick(&mut o, &mut pads, PAD_BUTTON_A, &[]);
+        assert!(o.listening().is_some());
+        tick(&mut o, &mut pads, 0, &[]);
+        let mut held = xbox.clone();
+        held.buttons.insert(NativeButton::East);
+        gp[1] = Some(held);
+        pads.gamepads = GamepadSource::Fixed(gp.clone());
+        pads.read(&mut st);
+        tick(&mut o, &mut pads, 0, &[]);
+        assert!(o.listening().is_none());
+        pads.read(&mut st);
+        assert_eq!(st[1].button, PAD_BUTTON_A, "East is A now, through the Xbox profile");
+        let ini = std::fs::read_to_string(dir.join("controllers.ini")).unwrap();
+        assert!(ini.contains("[profile xinput]") && ini.contains("east:a"), "{ini}");
+        // a GameCube controller: the analog rows say they are not used, and change nothing
+        assert!(o.step_row(cp::DEVICE, -1));
+        let ch = o.take_changes();
+        cp::tick(&mut o, &mut pads, &idle, &ch);
+        assert_eq!(o.controls.device, Some(melee_platform::controls::Device::GameCube));
+        for k in [cp::DEADZONE, cp::RADIUS, cp::TRIGGER] {
+            assert_eq!(o.row_state(k).map(|r| r.2), Some(cp::GC_NOTE.to_string()));
+            assert!(!o.step_row(k, 1) || o.take_changes().is_empty());
+        }
+        assert!(!o.rows().iter().any(|r| r.key.starts_with(cp::BIND) || r.key == cp::RESET));
+        // the keyboard: right on its "A" row picks the next key; a press-to-bind takes the key pressed
+        assert!(o.step_row(cp::DEVICE, -1));
+        let ch = o.take_changes();
+        cp::tick(&mut o, &mut pads, &idle, &ch);
+        assert_eq!(o.controls.device, Some(melee_platform::controls::Device::Keyboard));
+        o.row = o.rows().iter().position(|r| r.key == format!("{}2", cp::BIND)).unwrap();
+        tick(&mut o, &mut pads, PAD_BUTTON_A, &[]);
+        pads.ui_key_pressed = Some(KeyCode::KeyM);
+        tick(&mut o, &mut pads, 0, &[]);
+        assert_eq!(pads.keyboard[0].buttons.iter().find(|b| b.1 == PAD_BUTTON_X).map(|b| b.0), Some(KeyCode::KeyM));
+        let ps = std::fs::read_to_string(dir.join("port-settings.ini")).unwrap();
+        assert!(ps.contains("key_X 77") && ps.contains("key_A 32"), "{ps}");
+        // no keyboard table yet (the settings window, a pad-script run): the page starts from the default layout, so one
+        // binding keeps every other key
+        pads.keyboard[0] = KeyboardBindings::default();
+        let _ = std::fs::remove_file(dir.join("port-settings.ini"));
+        o.controls.dirty = true;
+        cp::tick(&mut o, &mut pads, &idle, &[]);
+        assert_eq!(o.row_state(&format!("{}1", cp::BIND)).map(|r| r.1), Some("160".into()), "B: Left Shift (VK 0xA0)");
+        assert!(o.step_row(&format!("{}2", cp::BIND), 1));
+        let ch = o.take_changes();
+        cp::tick(&mut o, &mut pads, &idle, &ch);
+        let ps = std::fs::read_to_string(dir.join("port-settings.ini")).unwrap();
+        assert!(ps.contains("key_A 32") && ps.contains("key_B 160") && ps.contains("key_X 71") && ps.contains("key_Y 70"), "{ps}");
+        assert!(pads.keyboard[0].buttons.contains(&(KeyCode::Space, PAD_BUTTON_A)));
+        // Escape cancels a press-to-bind
+        tick(&mut o, &mut pads, PAD_BUTTON_A, &[]);
+        assert!(o.listening().is_some());
+        tick(&mut o, &mut pads, 0, &[1 << 24 | 2]);
+        assert!(o.listening().is_none() && o.open);
+        // rumble off: the pads and the launcher's key
+        assert!(o.step_row(cp::RUMBLE, 1));
+        let ch = o.take_changes();
+        cp::tick(&mut o, &mut pads, &idle, &ch);
+        assert!(!pads.rumble);
+        assert!(std::fs::read_to_string(dir.join("port-settings.ini")).unwrap().contains("rumble 0"));
+        // Recalibrate keeps the page open (the settings window would end on a close) and says how it went
+        o.row = o.rows().iter().position(|r| r.key == cp::RECAL).unwrap();
+        tick(&mut o, &mut pads, PAD_BUTTON_A, &[]);
+        assert!(o.open);
+        tick(&mut o, &mut pads, 0, &[]);
+        assert_eq!(o.notice.as_ref().map(|n| n.0.as_str()), Some("No adapter"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn cp_device(f: melee_platform::profiles::Family) -> melee_platform::controls::Device {
+        melee_platform::controls::Device::Pad(f)
     }
 }

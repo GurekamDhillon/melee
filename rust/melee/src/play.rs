@@ -1473,6 +1473,10 @@ mod offline_rules_tests {
 pub fn play(args: &[String]) -> ExitCode {
     // the online select's shared cells, before any match (main_inner does it too; the core v1 host enters here)
     melee_modes::tu::slippi_css::init_host_cells();
+    // the updater (updater/): a staged update is applied before anything opens (the watcher starts the new version)
+    if crate::updater::start(args) {
+        return ExitCode::SUCCESS;
+    }
     // `--replay FILE.slp`: a Slippi replay, played by the sim's Slippi player in this window (slp_play.rs)
     if let Some(p) = args.iter().position(|a| a == "--replay").and_then(|i| args.get(i + 1)).filter(|p| crate::slp_play::is_slp(p)) {
         // `--ladder-relay E/S` (a melee:// spectate through the ladder relay, ladder_relay.rs): the file keeps growing
@@ -2255,5 +2259,5 @@ pub(crate) fn mem_line(matches: u32, what: &str) {
         let (bumped, free, top) = melee_engine::arena::stats();
         log(&format!("arena: bumped {} KB, on free lists {} KB, top free classes (size, blocks) {:?}", bumped >> 10, free >> 10, top));
     }
-    log(&format!("mem after {} matches ({what}): working set {} KB, private {} KB, arena used {} KB (live {} KB, {} allocations so far), system heap {} KB, gx data cache {:?}, archives (live, retired, raw KB, arena KB) {:?}", matches, ws / 1024, private / 1024, melee_engine::arena::used_range().1 / 1024, melee_engine::arena::live_bytes() / 1024, melee_engine::arena::allocations(), crate::sys_live_bytes() / 1024, { let (n, b) = melee_engine::gxbridge::data_cache_stats(); (n, b >> 20) }, { let (a, r, raw, c) = melee_engine::archive::stats(); (a, r, raw >> 10, c >> 10) }));
+    log(&format!("mem after {} matches ({what}): working set {} KB, private {} KB, arena used {} KB (live {} KB, {} allocations so far), system heap {} KB (by block size, KB: {:?}), gx data cache {:?}, archives (live, retired, raw KB, arena KB) {:?}", matches, ws / 1024, private / 1024, melee_engine::arena::used_range().1 / 1024, melee_engine::arena::live_bytes() / 1024, melee_engine::arena::allocations(), crate::sys_live_bytes() / 1024, crate::sys_live_by_size(6), { let (n, b) = melee_engine::gxbridge::data_cache_stats(); (n, b >> 20) }, { let (a, r, raw, c) = melee_engine::archive::stats(); (a, r, raw >> 10, c >> 10) }));
 }

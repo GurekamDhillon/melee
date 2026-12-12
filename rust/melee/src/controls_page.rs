@@ -1,0 +1,542 @@
+//! The settings overlay's CONTROLS page (settings_overlay.rs draws it; melee_platform::controls has the tables).
+//!
+//! Rows: Rumble; the ports of the controllers that are not on the GC adapter (gilrs pads: a pad preferred by name
+//! takes its port, the rest keep connection order); the adapter's measured polling rate and a recalibration; then a
+//! device's layout: one row per GameCube button (A binds by press, left / right picks), and for a gamepad its stick
+//! deadzone, stick radius and trigger press point.
+//!
+//! Where each change goes, through the layers that already read them at startup (launcher_compat::apply_input):
+//! * the keyboard's buttons and `rumble`: the launcher's `port-settings.ini` (`key_<Action>` lines, bindings.rs), the
+//!   file `MELEE_PORT_SETTINGS` names, else [`bindings_path`]; every other line of it is kept (port_ini.rs);
+//! * a gamepad family's layout and analog rows: its `[profile <family>]` section of `controllers.ini` (profiles.rs),
+//!   the file `--controllers` / `MELEE_CONTROLLERS` names, else [`profiles_path`]; other sections are kept;
+//! * the port preferences: settings.cfg `pad_port1` .. `pad_port4` (the overlay writes those itself).
+//!
+//! Sim safety: every change lands in the PadSystem's mapping, which runs before the recorder and the rollback submit
+//! (pad_read.rs), so a replay or a netplay peer gets the mapped pad bytes as before; the early-input sampler takes the
+//! same tables (`PadSystem::controls_changed`). Nothing here touches the game.
+use crate::port_ini::PortIni;
+use crate::settings_overlay::{Change, Overlay, Row};
+use melee_platform::aurora::KeyboardBindings;
+use melee_platform::controls::{self as ctl, Device, DEVICES, KEY_ACTIONS, KEY_ROW_ORDER, PAD_ACTIONS, PAD_SOURCES};
+use melee_platform::profiles::{self, Family, Profile, ProfileSet};
+use melee_platform::PadSystem;
+use std::path::PathBuf;
+use winit::keyboard::KeyCode;
+
+/// The page's name in the overlay.
+pub const PAGE: &str = "CONTROLS";
+pub const DEVICE: &str = "ctl_device";
+pub const POLL: &str = "ctl_poll";
+pub const RECAL: &str = "ctl_recal";
+pub const RESET: &str = "ctl_reset";
+pub const BIND: &str = "ctl_bind_";
+pub const DEADZONE: &str = "ctl_deadzone";
+pub const RADIUS: &str = "ctl_radius";
+pub const TRIGGER: &str = "ctl_trigger";
+pub const RUMBLE: &str = "rumble";
+pub const PORT: &str = "pad_port";
+/// Rows drawn on one line, no "live" tag (the binding rows too): their help line says what they do.
+pub const QUIET: [&str; 3] = [DEADZONE, RADIUS, TRIGGER];
+/// Ticks a press-to-bind waits (five seconds).
+pub const LISTEN_TICKS: u32 = 300;
+
+/// The dot before a binding row: the GameCube controller's colour for that button (A green, B red, Z purple, the
+/// C-stick yellow; the rest the grey of the pad).
+pub fn button_colour(label: &str) -> u32 {
+    match label {
+        "A" => 0x1FC27A_FF,
+        "B" => 0xE5383B_FF,
+        "Z" => 0x8A5CF6_FF,
+        "X" | "Y" | "Start" => 0xD9D9D9_FF,
+        l if l.starts_with("C-stick") => 0xF2C94C_FF,
+        l if l.starts_with("Stick") => 0xC8C8C8_FF,
+        _ => 0x9A9A9A_FF,
+    }
+}
+
+/// Rows whose value is kept in a file of this page's (never in settings.cfg).
+pub fn own_file(key: &str) -> bool {
+    key == RUMBLE || key.starts_with("ctl_")
+}
+
+/// The page's state (a field of the overlay: harness-owned, never in the arena).
+#[derive(Default)]
+pub struct State {
+    pub device: Option<Device>,
+    /// The rows need building again (first open, a change, a pad came or went).
+    pub dirty: bool,
+    /// The connected pads the rows were built with.
+    names: Vec<String>,
+    /// A press-to-bind in progress: the row, and whether every button was let go since it started.
+    listen: Option<(String, bool)>,
+    /// A recalibration waits until every button is released.
+    recal_pending: Option<u32>,
+    /// The files (tests set them; None: [`bindings_path`] / [`profiles_path`]).
+    pub bindings_file: Option<PathBuf>,
+    pub profiles_file: Option<PathBuf>,
+}
+
+fn data_dir() -> PathBuf {
+    if let Some(d) = melee_platform::yougame::data_dir() {
+        return PathBuf::from(d);
+    }
+    let p = melee_data::settings::default_path();
+    p.parent().map(PathBuf::from).unwrap_or_default()
+}
+
+/// The keyboard table and `rumble`: `MELEE_PORT_SETTINGS` (the launcher's file), else this page's own
+/// `port-controls.ini` beside settings.cfg (the YouGame data folder when there is one), in the launcher's format. Not
+/// `port-settings.ini`: the launcher keeps one in the game's folder, which a direct launch must not pick up.
+pub fn bindings_path() -> PathBuf {
+    std::env::var_os("MELEE_PORT_SETTINGS").filter(|p| !p.is_empty()).map(PathBuf::from).unwrap_or_else(|| data_dir().join("port-controls.ini"))
+}
+
+/// A pad-script run (tests, agents): the page's own files are not read at startup, so one run's edits never leak into
+/// the next; files named on the command line or in the environment still are.
+fn scripted() -> bool {
+    std::env::var_os("MELEE_PAD_SCRIPT").is_some_and(|v| !v.is_empty())
+}
+
+/// The file the launch reads the keyboard table and `rumble` from: the launcher's, else this page's (not in a
+/// pad-script run).
+pub fn startup_bindings_path() -> Option<PathBuf> {
+    match std::env::var_os("MELEE_PORT_SETTINGS").filter(|p| !p.is_empty()) {
+        Some(p) => Some(PathBuf::from(p)),
+        None => (!scripted()).then(bindings_path),
+    }
+}
+
+/// The controller profiles: `--controllers <file>` / `MELEE_CONTROLLERS`, else `controllers.ini` beside settings.cfg.
+/// The bool: the file was named (its set has the built-in family profiles, as `--controllers` always had).
+pub fn profiles_path(args: &[String]) -> (PathBuf, bool) {
+    let named = args.windows(2).filter(|w| w[0] == "--controllers").map(|w| w[1].clone()).last().or_else(|| std::env::var("MELEE_CONTROLLERS").ok()).filter(|v| !v.is_empty() && v != "default");
+    match named {
+        Some(p) => (PathBuf::from(p), true),
+        None => (data_dir().join("controllers.ini"), false),
+    }
+}
+
+/// The controller profiles for a run: what `--controllers` / `--pad-profile` / `--socd` ask for, with this page's
+/// `controllers.ini` sections on top when no file was named (only its own sections: a family nobody edited keeps the
+/// default input). Not the page's file in a pad-script run.
+pub fn load_profiles(args: &[String]) -> Result<Option<ProfileSet>, String> {
+    let set = profiles::from_args(args)?;
+    let (p, named) = profiles_path(args);
+    if named || scripted() {
+        return Ok(set);
+    }
+    let own = std::fs::read_to_string(&p).ok().map(|t| ProfileSet::parse_own(&t)).filter(|s| !s.profiles.is_empty());
+    Ok(match (set, own) {
+        (Some(mut s), Some(o)) => {
+            // the page's sections first: they win the match over the built-ins `--controllers default` loads
+            let mut v = o.profiles;
+            v.append(&mut s.profiles);
+            s.profiles = v;
+            Some(s)
+        }
+        (s, o) => s.or(o),
+    })
+}
+
+/// settings.cfg's port preferences (`pad_port1` .. `pad_port4`, a controller's name).
+pub fn port_prefs() -> [Option<String>; 4] {
+    if scripted() {
+        return Default::default();
+    }
+    std::array::from_fn(|i| crate::cfg::text(&format!("{PORT}{}", i + 1)).filter(|s| !s.trim().is_empty()))
+}
+
+impl State {
+    /// A page to build at its first showing.
+    pub fn new() -> State {
+        State { dirty: true, ..Default::default() }
+    }
+    fn bindings(&self) -> PathBuf {
+        self.bindings_file.clone().unwrap_or_else(bindings_path)
+    }
+    fn profiles(&self) -> (PathBuf, bool) {
+        match &self.profiles_file {
+            Some(p) => (p.clone(), false),
+            None => profiles_path(&std::env::args().collect::<Vec<_>>()),
+        }
+    }
+    /// The family's own profile (its section of the file), if it has one.
+    fn own_profile(&self, f: Family) -> Option<Profile> {
+        let text = std::fs::read_to_string(self.profiles().0).ok()?;
+        ProfileSet::parse_own(&text).profiles.into_iter().find(|p| p.name == f.name())
+    }
+}
+
+/// Every row of the page for `device`, from what the pads use now.
+fn build(st: &State, pads: &PadSystem, device: Device) -> Vec<Row> {
+    let mut v = Vec::with_capacity(40);
+    let mut r = Row::toggle_row(RUMBLE, "Rumble", pads.rumble, "Controllers shake when the game says so.");
+    r.value = pads.rumble as i32;
+    v.push(r);
+    v.push(Row::header("PORTS"));
+    let now = pads.pad_names();
+    let connected = pads.connected_pad_names();
+    let prefs = pads.port_prefs.clone();
+    for p in 0..4 {
+        let mut opts: Vec<(String, String)> = vec![("Auto".into(), String::new())];
+        for n in &connected {
+            if !opts.iter().any(|o| &o.1 == n) {
+                opts.push((n.clone(), n.clone()));
+            }
+        }
+        if let Some(n) = prefs[p].as_ref().filter(|n| !connected.contains(n)) {
+            opts.push((format!("{n} (not connected)"), n.clone()));
+        }
+        let value = opts.iter().position(|o| Some(&o.1) == prefs[p].as_ref()).unwrap_or(0) as i32;
+        let mut r = Row::choice_row(&format!("{PORT}{}", p + 1), &format!("Port {}", p + 1), opts, value, "Which controller plays here. The GC adapter keeps its own ports.");
+        r.note = format!("Now: {}", now[p].as_deref().unwrap_or("none"));
+        v.push(r);
+    }
+    v.push(Row::header("GC ADAPTER"));
+    v.push(Row::readout(POLL, "Polling rate", "-", "Measured from the adapter's reports. Stock: 125 Hz."));
+    v.push(Row::action(RECAL, "Recalibrate", "Let go of everything: sticks and triggers rest."));
+    v.push(Row::header("LAYOUT"));
+    let devs: Vec<(String, String)> = DEVICES.iter().map(|d| (d.label().to_string(), d.id().to_string())).collect();
+    let mut r = Row::choice_row(DEVICE, "Device", devs, DEVICES.iter().position(|d| *d == device).unwrap_or(0) as i32, "The controller whose buttons these rows set.");
+    r.note = connected_note(pads, device);
+    v.push(r);
+    let bind_help = "A, then press the button. Left / right picks one.";
+    match device {
+        Device::Keyboard => {
+            let lay = ctl::key_layout(&keyboard_now(st, pads));
+            let keys = ctl::key_choices();
+            for &i in KEY_ROW_ORDER.iter() {
+                let mut opts: Vec<(String, String)> = vec![("None".into(), "0".into())];
+                opts.extend(keys.iter().map(|k| (crate::voice_host::key_label(Some(*k)), melee_platform::bindings::keycode_to_vk(*k).unwrap_or(0).to_string())));
+                let value = lay[i].and_then(|k| keys.iter().position(|x| *x == k)).map_or(0, |p| p + 1) as i32;
+                v.push(Row::choice_row(&format!("{BIND}{i}"), KEY_ACTIONS[i], opts, value, "A, then press the key. Left / right picks one."));
+            }
+        }
+        Device::Pad(f) => {
+            let own = st.own_profile(f);
+            let p = own.clone().unwrap_or_else(|| Profile::builtin(f));
+            let lay = ctl::pad_layout(&p);
+            for (i, (label, _)) in PAD_ACTIONS.iter().enumerate() {
+                let mut opts: Vec<(String, String)> = vec![("None".into(), "none".into())];
+                opts.extend(PAD_SOURCES.iter().map(|s| (ctl::source_label(f, *s).to_string(), format!("{s:?}"))));
+                let value = lay[i].and_then(|s| PAD_SOURCES.iter().position(|x| *x == s)).map_or(0, |p| p + 1) as i32;
+                v.push(Row::choice_row(&format!("{BIND}{i}"), label, opts, value, bind_help));
+            }
+            let amount = |key: &str, label: &str, vals: Vec<i32>, cur: f32, off: Option<&str>, help: &str| {
+                let mut opts: Vec<(String, String)> = Vec::new();
+                if own.is_none() {
+                    opts.push(("Default".into(), String::new()));
+                }
+                opts.extend(vals.iter().map(|&n| (if n == 0 && off.is_some() { off.unwrap().to_string() } else { format!("{n}%") }, n.to_string())));
+                let value = if own.is_none() { 0 } else { opts.iter().position(|o| o.1 == ctl::pct(cur).to_string()).unwrap_or(0) as i32 };
+                Row::choice_row(key, label, opts, value, help)
+            };
+            v.push(amount(DEADZONE, "Stick deadzone", ctl::DEADZONE_PCT.collect(), p.stick_deadzone, None, "Stick travel read as neutral."));
+            v.push(amount(RADIUS, "Stick radius", ctl::RADIUS_PCT.collect(), p.stick_radius, None, "Travel that reads as a full push."));
+            v.push(amount(TRIGGER, "Trigger press", ctl::threshold_pcts(), p.trigger_threshold, Some("Off"), "Trigger travel that also clicks L / R."));
+        }
+        Device::GameCube => {
+            // nothing of ours touches a GameCube controller's sticks or triggers: the rows say so instead of a value
+            for (key, label) in [(DEADZONE, "Stick deadzone"), (RADIUS, "Stick radius"), (TRIGGER, "Trigger press")] {
+                let mut r = Row::readout(key, label, "", "The adapter's values reach the game as read.");
+                r.note = GC_NOTE.into();
+                v.push(r);
+            }
+            return v;
+        }
+    }
+    v.push(Row::action(RESET, "Reset layout", "This device back to the default."));
+    v
+}
+
+/// The analog rows' note on a GameCube controller.
+pub const GC_NOTE: &str = "Not used for GameCube controllers";
+
+/// Port 1's keyboard table, or the layout a launch gives a fresh player (aurora's preset) when there is none yet: the
+/// page edits that, so a first binding never leaves the other keys unbound (the settings window and pad-script runs
+/// start with no keyboard table). Not when the file has `key_*` lines (a player who unbound every key keeps that) or
+/// with `MELEE_KEYBOARD=0`.
+fn keyboard_now(st: &State, pads: &PadSystem) -> KeyboardBindings {
+    let fresh = !pads.keyboard[0].is_set()
+        && std::env::var("MELEE_KEYBOARD").map_or(true, |v| v != "0")
+        && !std::fs::read_to_string(st.bindings()).is_ok_and(|t| t.lines().any(|l| l.trim_start().starts_with("key_")));
+    if fresh {
+        KeyboardBindings::preset_default()
+    } else {
+        pads.keyboard[0].clone()
+    }
+}
+
+fn connected_note(pads: &PadSystem, device: Device) -> String {
+    match device {
+        Device::Keyboard => if pads.keyboard[0].is_set() { "Port 1".into() } else { "Not in use".into() },
+        Device::GameCube => if pads.adapter_present() { "On the GC adapter".into() } else { "No adapter".into() },
+        Device::Pad(f) => {
+            let ports: Vec<String> = pads.pad_families().iter().enumerate().filter(|(_, x)| **x == Some(f)).map(|(i, _)| format!("P{}", i + 1)).collect();
+            if ports.is_empty() { "Not connected".into() } else { format!("Connected: {}", ports.join(", ")) }
+        }
+    }
+}
+
+/// The controller on the first port that has one (a GC adapter port: GameCube; a gamepad: its family), else the
+/// keyboard: what the page shows first.
+fn first_device(pads: &PadSystem) -> Device {
+    let fam = pads.pad_families();
+    (0..4)
+        .find_map(|i| match pads.sources[i] {
+            melee_platform::Source::Adapter => Some(Device::GameCube),
+            melee_platform::Source::Gamepad => fam[i].map(Device::Pad).filter(|d| DEVICES.contains(d)),
+            _ => None,
+        })
+        .unwrap_or(Device::Keyboard)
+}
+
+/// Each tick (the overlay's live changes this tick in `changes`): keep the page's rows current while it is open,
+/// apply this page's changes to the pads and save them. Returns whether the launcher's file was written (the
+/// settings window reloads its copy).
+pub fn tick(o: &mut Overlay, pads: &mut PadSystem, live: &[melee_types::PADStatus; 4], changes: &[Change]) -> bool {
+    let mut wrote = false;
+    for c in changes {
+        wrote |= apply(o, pads, c);
+    }
+    if let Some(t) = o.controls.recal_pending.as_mut() {
+        // the adapter's controllers let go (their rest is what it takes), or three seconds: then it runs anyway
+        *t = t.saturating_sub(1);
+        let idle = (0..4).all(|i| pads.sources[i] != melee_platform::Source::Adapter || (live[i].button == 0 && live[i].triggerLeft < 30 && live[i].triggerRight < 30));
+        if idle || *t == 0 {
+            o.controls.recal_pending = None;
+            let ok = pads.recalibrate_adapter();
+            eprintln!("controls: adapter recalibration {}", if ok { "requested" } else { "skipped (no adapter)" });
+            o.set_notice(if ok { "Recalibrated" } else { "No adapter" });
+        }
+    }
+    if !o.open {
+        o.controls.listen = None;
+        return wrote;
+    }
+    // press-to-bind
+    match (o.listening().map(str::to_string), o.controls.listen.clone()) {
+        (Some(k), None) => {
+            // started this tick: the key or button that started it is not the answer
+            pads.ui_key_pressed = None;
+            o.controls.listen = Some((k, false));
+        }
+        (Some(k), Some((lk, armed))) if k == lk => {
+            if let Some(v) = listen_poll(o, pads, armed) {
+                match v {
+                    Ok(idx) => o.finish_listen(Some(idx)),
+                    Err(why) => {
+                        o.finish_listen(None);
+                        o.set_notice(why);
+                    }
+                }
+                o.controls.listen = None;
+                for c in o.take_changes() {
+                    wrote |= apply(o, pads, &c);
+                }
+            }
+        }
+        (None, Some(_)) => o.controls.listen = None,
+        _ => {}
+    }
+    if o.page_name() != PAGE {
+        return wrote;
+    }
+    let names = pads.connected_pad_names();
+    if o.controls.names != names {
+        o.controls.names = names;
+        o.controls.dirty = true;
+    }
+    if o.controls.dirty && o.listening().is_none() {
+        o.controls.dirty = false;
+        let dev = *o.controls.device.get_or_insert_with(|| first_device(pads));
+        let rows = build(&o.controls, pads, dev);
+        o.replace_rows(PAGE, rows);
+    }
+    if o.controls.device == Some(Device::GameCube) {
+        // the adapter can come and go while the page is open (the rows rebuild on gilrs pads only)
+        o.set_note(DEVICE, connected_note(pads, Device::GameCube));
+    }
+    let hz = pads.adapter_poll_hz();
+    o.set_readout(POLL, &hz.map_or("-".to_string(), |h| format!("{} Hz", h.round() as i32)));
+    o.set_note(POLL, if pads.adapter_present() { "GC adapter".into() } else { "No adapter".into() });
+    wrote
+}
+
+/// A press-to-bind's answer this tick: Ok(choice index), Err (cancelled: the notice), None (still waiting).
+fn listen_poll(o: &mut Overlay, pads: &mut PadSystem, armed: bool) -> Option<Result<i32, &'static str>> {
+    let dev = o.controls.device.unwrap_or(Device::Keyboard);
+    match dev {
+        // no binding rows for a GameCube controller
+        Device::GameCube => Some(Err("Cancelled")),
+        Device::Keyboard => {
+            let k = pads.ui_key_pressed.take()?;
+            if k == KeyCode::Escape {
+                return Some(Err("Cancelled"));
+            }
+            ctl::key_choices().iter().position(|x| *x == k).map(|p| Ok(p as i32 + 1))
+        }
+        Device::Pad(f) => {
+            let Some(raw) = pads.last_raw.iter().flatten().find(|r| r.family == f) else {
+                return Some(Err("Not connected: pick with left / right"));
+            };
+            if !armed {
+                if raw.buttons.is_empty() {
+                    if let Some(l) = o.controls.listen.as_mut() {
+                        l.1 = true;
+                    }
+                }
+                return None;
+            }
+            let b = PAD_SOURCES.iter().position(|s| raw.buttons.contains(s))?;
+            Some(Ok(b as i32 + 1))
+        }
+    }
+}
+
+/// One change of this page's: to the pads, then to its file. Returns whether the launcher's file was written.
+fn apply(o: &mut Overlay, pads: &mut PadSystem, c: &Change) -> bool {
+    let key = c.key.as_str();
+    if !(own_file(key) || key.starts_with(PORT) || key.starts_with("action:ctl_")) {
+        return false;
+    }
+    // nothing is written with saving off (the unit tests), unless a test named its own files
+    let save = o.save || o.controls.bindings_file.is_some();
+    if key == "action:ctl_recal" {
+        o.controls.recal_pending = Some(180);
+        o.set_notice("Let go of everything");
+        return false;
+    }
+    let st = &mut o.controls;
+    if key == RUMBLE {
+        let on = c.value == "1";
+        pads.set_rumble_enabled(on);
+        return save && save_bindings(st, &[("rumble".into(), (on as u8).to_string())]);
+    }
+    if let Some(p) = key.strip_prefix(PORT).and_then(|n| n.parse::<usize>().ok()).filter(|n| (1..=4).contains(n)) {
+        let mut prefs = pads.port_prefs.clone();
+        let name = (!c.value.is_empty()).then(|| c.value.clone());
+        // a controller has one port: taking it here clears it elsewhere
+        for (i, x) in prefs.iter_mut().enumerate() {
+            if i != p - 1 && name.is_some() && *x == name {
+                *x = None;
+                if o.save {
+                    let mut s = melee_data::settings::Settings::new(melee_data::settings::default_path());
+                    s.set_str(&format!("{PORT}{}", i + 1), "");
+                }
+            }
+        }
+        prefs[p - 1] = name;
+        pads.set_port_prefs(prefs);
+        pads.controls_changed();
+        o.controls.dirty = true;
+        return false;
+    }
+
+    if key == DEVICE {
+        st.device = Device::from_id(&c.value);
+        st.dirty = true;
+        return false;
+    }
+    let dev = st.device.unwrap_or(Device::Keyboard);
+    let mut wrote = false;
+    match dev {
+        // a GameCube controller has nothing of ours to change (its rows are readouts)
+        Device::GameCube => return false,
+        Device::Keyboard => {
+            let mut lay = ctl::key_layout(&keyboard_now(st, pads));
+            if key == "action:ctl_reset" {
+                lay = ctl::key_layout(&KeyboardBindings::preset_default());
+            } else if let Some(i) = key.strip_prefix(BIND).and_then(|n| n.parse::<usize>().ok()).filter(|&i| i < 20) {
+                let vk: i32 = c.value.parse().unwrap_or(0);
+                ctl::bind_key(&mut lay, i, melee_platform::bindings::vk_to_keycode(vk));
+            } else {
+                return false;
+            }
+            wrote = save && save_bindings(st, &ctl::key_lines(&lay));
+            // read back through the launcher's reader, as a launch would
+            let text = std::fs::read_to_string(st.bindings()).unwrap_or_default();
+            let b = melee_platform::bindings::parse(&text);
+            if let Some(kb) = b.keyboard {
+                pads.keyboard[0] = kb;
+                pads.keyboard_extra = b.keyboard_extra;
+            } else {
+                // the file could not be written: the layout still applies for this run
+                pads.keyboard[0] = keyboard_from(&lay);
+            }
+        }
+        Device::Pad(f) => {
+            let own = st.own_profile(f);
+            let mut p = if key == "action:ctl_reset" { None } else { Some(own.clone().unwrap_or_else(|| Profile::builtin(f))) };
+            if let Some(p) = p.as_mut() {
+                let frac = |v: &str| v.parse::<i32>().ok().map(|n| n as f32 / 100.0);
+                if let Some(i) = key.strip_prefix(BIND).and_then(|n| n.parse::<usize>().ok()).filter(|&i| i < PAD_ACTIONS.len()) {
+                    let src = PAD_SOURCES.iter().copied().find(|s| format!("{s:?}") == c.value);
+                    ctl::bind_pad(p, i, src);
+                } else if own.is_some() {
+                    // a row that showed Default took the family's own value on the first step (below)
+                    match key {
+                        DEADZONE => p.stick_deadzone = frac(&c.value).unwrap_or(p.stick_deadzone),
+                        RADIUS => p.stick_radius = frac(&c.value).unwrap_or(p.stick_radius),
+                        TRIGGER => p.trigger_threshold = frac(&c.value).unwrap_or(p.trigger_threshold),
+                        _ => return false,
+                    }
+                } else if ![DEADZONE, RADIUS, TRIGGER].contains(&key) {
+                    return false;
+                }
+            }
+            let (path, _) = st.profiles();
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            let new = profiles::replace_profile_section(&text, f.name(), &p.as_ref().map(Profile::to_section).unwrap_or_default());
+            if !save {
+                // nothing to read back: this run only
+            } else if let Err(e) = write_atomic(&path, &new) {
+                eprintln!("controls: cannot write {}: {e}", path.display());
+            } else {
+                eprintln!("controls: {} profile -> {}", f.name(), path.display());
+            }
+            // as a launch reads them (the command line's profiles first); a file of the caller's own (tests): its sections
+            let own_file = || Some(ProfileSet::parse_own(&new)).filter(|s| !s.profiles.is_empty());
+            pads.profiles = if st.profiles_file.is_none() { load_profiles(&std::env::args().collect::<Vec<_>>()).ok().flatten().or_else(own_file) } else { own_file() };
+        }
+    }
+    pads.controls_changed();
+    o.controls.dirty = true;
+    wrote
+}
+
+/// A layout as Aurora keyboard bindings (the launcher reader's shape) when its file cannot be read back.
+fn keyboard_from(lay: &[Option<KeyCode>; 20]) -> KeyboardBindings {
+    let text: String = ctl::key_lines(lay).into_iter().map(|(k, v)| format!("{k} {v}\n")).collect();
+    melee_platform::bindings::parse(&text).keyboard.unwrap_or_default()
+}
+
+fn write_atomic(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    let tmp = path.with_extension("ini.tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, path)
+}
+
+/// Set `lines` in the launcher's file (every other line kept). Returns whether it was written.
+fn save_bindings(st: &State, lines: &[(String, String)]) -> bool {
+    let path = st.bindings();
+    let mut ini = PortIni::load(&path);
+    let mut changed = false;
+    for (k, v) in lines {
+        changed |= ini.set(k, v);
+    }
+    if !changed {
+        return false;
+    }
+    match ini.save(&path) {
+        Ok(()) => {
+            eprintln!("controls: {} line(s) -> {}", lines.len(), path.display());
+            true
+        }
+        Err(e) => {
+            eprintln!("controls: cannot write {}: {e}", path.display());
+            false
+        }
+    }
+}

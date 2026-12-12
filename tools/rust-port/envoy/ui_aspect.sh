@@ -77,7 +77,7 @@ run() { # config scenario
     envs=(MELEE_PAD_CHANNELS=03 MELEE_TURBO=1 MELEE_PAD_NO_PAUSE=1 "MELEE_ENVOY_TEST_DRIVES=lim:1,pool:1,autotake") ;;
   *) echo "ui_aspect: unknown scenario $s"; exit 2 ;;
   esac
-  (cd "$d" && env MELEE_VOLUME=3 MELEE_WINDOW_TITLE="${CHECK_TAG:-uiremake} agent: ui_aspect $s $c (${CHECK_BRANCH:-port/uiremake})" \
+  (cd "$d" && env MELEE_VOLUME=0 MELEE_WINDOW_TITLE="${CHECK_TAG:-uiremake} agent: ui_aspect $s $c (${CHECK_BRANCH:-port/uiremake})" \
     MELEE_WASM_MODS="$mods" MELEE_ENVOY_DIR="$d/save" MELEE_CARD_PATH="$d/card" MELEE_PAD_SCRIPT="$pad" MELEE_PAD_IGNORE_ADAPTER=1 \
     MELEE_WIDESCREEN=$ws MELEE_FULLSCREEN=off MELEE_WINDOW="$size" MELEE_UI_LOG=1 MELEE_UI_ASPECT=1 MELEE_RECLAIM_LEAK=1 \
     ${shots:+MELEE_RETAIL_SHOT_TICKS="$shots"} "${envs[@]}" \

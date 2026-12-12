@@ -46,3 +46,5 @@ pub static SELECT_CSS_CONFIRM: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mu
 /// `select_scene::HOOKS`'s cell (the in-scene set-flow screens: the sprites the select scenes draw, written by the
 /// set-flow layer's tick in melee/src/setflow/scene, read by the select scenes' own render object).
 pub static SELECT_SCENE: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
+/// `slippi_chat::SHARED`'s cell: the online select's quick chat (message tables, names, the sends and the bubbles to show).
+pub static SELECT_CHAT: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());

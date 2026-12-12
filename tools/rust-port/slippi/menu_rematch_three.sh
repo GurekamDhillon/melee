@@ -36,7 +36,7 @@ fi
 [ $early = 1 ] && a_env+=(MELEE_SLIPPI_TEST_REMATCH_DELAY_MS=1500)
 # --a-quits: A's set frame cap (each select's, after its game) is N, B's stays 1500
 setf_a=${aquit:-1500}
-export MELEE_INPUT=n MELEE_VOLUME=3 MELEE_WINDOW_HIDDEN=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_KEYBOARD=0
+export MELEE_INPUT=n MELEE_VOLUME=0 MELEE_WINDOW_HIDDEN=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_KEYBOARD=0
 M="$repo/tools/rust-port/menus"
 rm -rf "$O"/*.csv "$O"/*.log "$O"/*-sfx.log "$O"/shots-a "$O"/shots-b; mkdir -p "$O/shots-a" "$O/shots-b"
 python -I "$here/mock_mm.py" --port $mmp "${mmreach[@]}" > "$O/mm.log" 2>&1 < /dev/null & mm=$!

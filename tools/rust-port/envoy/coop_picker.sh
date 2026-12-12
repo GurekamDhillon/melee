@@ -13,7 +13,7 @@ mods=${MODS:?MODS}; card=${CARD:?CARD}; out=${OUT:?OUT}
 rm -rf "$out"; mkdir -p "$out/save" "$out/shots"; cp -r "$card" "$out/card"
 unset MELEE_ENVOY_ARM MELEE_ENVOY_START_FIGHT MELEE_ENVOY_COOP MELEE_ENVOY_TEST_DRIVES
 if [ "${SHOTS:-1}" = 1 ]; then view=(--widescreen --windowed --window "${WINDOW:-1280x720}" --shots --shot-dir "$out/shots" --shot-ages "${AGES:-300,420,470,520,640}"); else view=(--headless); fi
-env MELEE_VOLUME=3 MELEE_FULLSCREEN=off MELEE_WINDOW_UNFOCUSED=1 MELEE_WINDOW_TITLE="${TITLE:-envoy coop_picker}" MELEE_WASM_MODS="$mods" \
+env MELEE_VOLUME=0 MELEE_FULLSCREEN=off MELEE_WINDOW_UNFOCUSED=1 MELEE_WINDOW_TITLE="${TITLE:-envoy coop_picker}" MELEE_WASM_MODS="$mods" \
   MELEE_ENVOY_DIR="$out/save" MELEE_CARD_PATH="$out/card" MELEE_PAD_IGNORE_ADAPTER=1 \
   MELEE_PAD_SCRIPT="$(pad_for_disc "$here/coop_pick_p1.txt" "$out")" MELEE_PAD_CHANNELS=0 MELEE_PAD_SCRIPT2="$(pad_for_disc "$here/coop_pick_p2.txt" "$out" 203)" MELEE_PAD_CHANNELS2=1 \
   MELEE_ENVOY_TEST_P1CPU=1 MELEE_HANG_DUMP=60 ${EXTRA_ENV:-} \

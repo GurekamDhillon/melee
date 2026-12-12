@@ -25,7 +25,7 @@ DOL="${DOL:-$ws/_build/dolphin-slippi6}"; DW=$(cygpath -w "$DOL")
 B="${EXE:-$repo/build/cargo/${PROFILE:-$([ -n "${RELEASE:-}" ] && echo release || echo fast)}/melee.exe}"
 AV="${APPV:-4.0.0-mainline-beta.20}"   # the engine's default appVersion, sent by both clients
 F=${FRAMES:-2400}
-export MELEE_VOLUME=3 MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1
+export MELEE_VOLUME=0 MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1
 ACCT="$ws/_build/dolphin-netplay"
 mkuser() {  # NAME ACCTNUM OTHERNUM: a throwaway user dir (never prints an account field)
   local u="$DOL/user$1"; rm -rf "$u"; mkdir -p "$u/Config" "$u/Slippi" "$O/slp_$1"
@@ -33,6 +33,10 @@ mkuser() {  # NAME ACCTNUM OTHERNUM: a throwaway user dir (never prints an accou
   sed -e 's/^SaveReplays = .*/SaveReplays = True/' "$ACCT/userP3B/Config/Dolphin.ini" > "$u/Config/Dolphin.ini"
   local rd; rd="$(cygpath -w "$O/slp_$1")"
   RD="$rd" awk '{print} /^\[Slippi\]/{print "ReplayDir = " ENVIRON["RD"]; print "ReplayMonthlyFolders = False"}' "$u/Config/Dolphin.ini" > "$u/Config/d.tmp" && mv "$u/Config/d.tmp" "$u/Config/Dolphin.ini"
+  # muted (agent/test runs): Volume = 0 in [DSP] of the COPY only (added there when the account's file has none)
+  awk '{e=sub(/\r$/,"")?"\r":""} /^\[/{if(s=="[DSP]"&&!d){print "Volume = 0" e; d=1} s=$0; if(s=="[DSP]") seen=1}
+    s=="[DSP]"&&/^Volume[ \t]*=/{if(!d){print "Volume = 0" e; d=1}; next} {print $0 e}
+    END{if(!d){if(!seen) print "[DSP]" e; print "Volume = 0" e}}' "$u/Config/Dolphin.ini" > "$u/Config/d.tmp" && mv "$u/Config/d.tmp" "$u/Config/Dolphin.ini"
   cp "$ACCT/slippi-acct-$2/user.json" "$u/Slippi/user.json"
   python -I -c 'import json,sys; c=json.load(open(sys.argv[1],encoding="utf-8"))["connectCode"]; json.dump([{"connectCode":c,"lastPlayed":1}],open(sys.argv[2],"w"))' "$ACCT/slippi-acct-$3/user.json" "$u/Slippi/direct-codes.json"
 }

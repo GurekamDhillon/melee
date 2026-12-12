@@ -29,7 +29,7 @@ const CAPTION: &str = "Melee (Rust engine)";
 const LOG_ROLL_BYTES: u64 = 20 * 1024 * 1024;
 
 /// The environment defaults of a double-click, as (name, value) pairs; the caller applies only the unset ones.
-pub fn env_defaults(exe_dir: &Path, appdata: Option<&str>) -> Vec<(&'static str, String)> {
+pub fn env_defaults(exe_dir: &Path, login: Option<&Path>) -> Vec<(&'static str, String)> {
     let mut v = vec![
         ("MELEE_WIDESCREEN", "1".to_string()),
         ("MELEE_FULLSCREEN", "borderless".to_string()),
@@ -40,9 +40,8 @@ pub fn env_defaults(exe_dir: &Path, appdata: Option<&str>) -> Vec<(&'static str,
         // `--slippi-menus on` is also read from the process's own command line, which is empty here
         ("MELEE_SLIPPI_MENUS", "on".to_string()),
     ];
-    if let Some(a) = appdata.filter(|a| !a.is_empty()) {
-        let login = Path::new(a).join("Slippi Launcher").join("netplay").join("User").join("Slippi").join("user.json");
-        v.push(("YOUGAME_SLIPPI_USER_JSON", login.display().to_string()));
+    if let Some(l) = login {
+        v.push(("YOUGAME_SLIPPI_USER_JSON", l.display().to_string()));
     }
     v
 }
@@ -161,10 +160,6 @@ fn detach_own_console() {}
 pub fn prepare() -> Outcome {
     let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)).unwrap_or_else(|| PathBuf::from("."));
     let _ = std::env::set_current_dir(&exe); // saves and settings land beside the exe, wherever it was started from
-    // a portable install keeps away from the per-user Slippi login too (data_home.rs; agy rv53 #6)
-    let portable = exe.join(crate::data_home::PORTABLE_FILE).is_file() || std::env::var("MELEE_PORTABLE").is_ok_and(|v| !v.is_empty() && !v.starts_with('0'));
-    let appdata = std::env::var("APPDATA").ok().filter(|_| !portable);
-    let defaults = env_defaults(&exe, appdata.as_deref());
     // roll a huge log before the redirect opens it
     let log = exe.join(LOG_FILE);
     if std::fs::metadata(&log).is_ok_and(|m| m.len() > LOG_ROLL_BYTES) {
@@ -182,6 +177,13 @@ pub fn prepare() -> Outcome {
             }
         }
     }
+    // the Slippi Launcher's login where the Launcher keeps it on this OS (data_home.rs): after settings.txt, so an agent
+    // marker there counts; never in a portable install (agy rv53 #6) or an agent run. An empty override is no override.
+    if std::env::var_os("YOUGAME_SLIPPI_USER_JSON").is_some_and(|v| v.is_empty()) {
+        std::env::remove_var("YOUGAME_SLIPPI_USER_JSON");
+    }
+    let login = crate::data_home::player_login(&[]);
+    let defaults = env_defaults(&exe, login.as_deref());
     apply_defaults(&defaults, &|k| std::env::var_os(k).is_some(), &mut |k, v| std::env::set_var(k, v));
     // the renderer's low-spec defaults (integrated GPUs) apply on this path only, and never to what the player chose
     std::env::set_var("MELEE_DBLCLICK", "1");
@@ -283,7 +285,7 @@ mod tests {
 
     #[test]
     fn defaults_never_override_set_variables() {
-        let d = env_defaults(Path::new("C:\\Friend Folder"), Some("C:\\Users\\x\\AppData\\Roaming"));
+        let d = env_defaults(Path::new("C:\\Friend Folder"), Some(Path::new("C:\\Users\\x\\AppData\\Roaming\\Slippi Launcher\\netplay\\User\\Slippi\\user.json")));
         let names: Vec<_> = d.iter().map(|(k, _)| *k).collect();
         for k in ["MELEE_WIDESCREEN", "MELEE_FULLSCREEN", "MELEE_SLP_DIR", "MELEE_LOG_FILE", "YOUGAME_SLIPPI_USER_JSON", "YOUGAME_SLIPPI_UDP_PORT", "MELEE_SLIPPI_MENUS"] {
             assert!(names.contains(&k), "{k}");
@@ -297,7 +299,7 @@ mod tests {
         let done = apply_defaults(&d, &|k| k == "MELEE_FULLSCREEN" || k == "MELEE_LOG_FILE", &mut |k, v| applied.push((k.to_string(), v.to_string())));
         assert_eq!(done.len(), d.len() - 2);
         assert!(!applied.iter().any(|(k, _)| k == "MELEE_FULLSCREEN" || k == "MELEE_LOG_FILE"));
-        // nothing set: everything is applied; no APPDATA: no login default
+        // nothing set: everything is applied; no login found: no login default
         assert_eq!(apply_defaults(&d, &|_| false, &mut |_, _| {}).len(), d.len());
         assert!(!env_defaults(Path::new("x"), None).iter().any(|(k, _)| *k == "YOUGAME_SLIPPI_USER_JSON"));
     }

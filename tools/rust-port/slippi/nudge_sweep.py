@@ -134,7 +134,7 @@ def main():
     ap.add_argument("--control", action="store_true", help="also run a no-op nudge (0u) per replay at its mid frame")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
-    env = dict(os.environ, MELEE_INPUT="n", MELEE_PAD_IGNORE_ADAPTER="1", MELEE_WINDOW_HIDDEN="1", MELEE_VOLUME="3", MELEE_WINDOW_UNFOCUSED="1")
+    env = dict(os.environ, MELEE_INPUT="n", MELEE_PAD_IGNORE_ADAPTER="1", MELEE_WINDOW_HIDDEN="1", MELEE_VOLUME="0", MELEE_WINDOW_UNFOCUSED="1")
     if a.files:
         names = [l.strip() for l in open(a.files) if l.strip()]
     else:

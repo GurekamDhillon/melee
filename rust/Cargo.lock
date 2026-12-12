@@ -1507,6 +1507,7 @@ dependencies = [
  "melee_data",
  "melee_fighter",
  "melee_gx",
+ "melee_hoststate",
  "melee_items",
  "melee_link",
  "melee_modes",

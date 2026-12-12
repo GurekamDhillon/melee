@@ -1,10 +1,11 @@
 //! Installing a downloaded Nucleus post (ports of gw_nucleus_install.h, gw_nucleus_loose.h and gw_nucleus_bundle.h).
 //! Pure file work over what the worker downloaded; no network, no game state. Where each kind goes:
 //!
-//! * COSTUME: the Rust build's skin catalog (cosmetics.rs, `Cosmetics/skins/<slot>/<name>.dat` + `.csp.png` /
-//!   `.stock.png`), through `cosmetics_import::install_skin`: the slot is typed by CONTENT (the archive's
-//!   `Ply<Fighter>5K<Colour>_Share_joint`), as the C installer does; the C build's `mods/nucleus-<post>-<fighter>/`
-//!   skin-mod folder is not read by the Rust engine, the Cosmetics catalog is (the Skins section picks it).
+//! * COSTUME: an additive skins_host skin per file (skins everywhere, plan Task 5): `mods/skins-nucleus-<sha16>/`
+//!   through `skin_store::write_mod`, its identity the post id, the file id and the SHA-256 of the bytes; the fighter
+//!   and colour typed by CONTENT (the archive's `Ply<Fighter>5K<Colour>_Share_joint`), as the C installer does. Ice
+//!   Climbers and Zelda take their Nana / Sheik file from the same post as one unit. The Cosmetics catalog is no
+//!   longer written (what is in it stays).
 //! * STAGE SKIN / EFFECT / MENU / AUDIO (loose overrides): `mods/nucleus-<post>-<group>/{mod.json, files/<disc path>}`,
 //!   each file identified by its CONTENT against the game's own copy (HSD public symbols, >= 55% alike, no structural
 //!   symbol missing), written through a `.staging-*` folder swapped in whole; other mods replacing the same file are
@@ -224,52 +225,150 @@ fn costume_name(title: &str, colour: &str, several: bool) -> String {
     if s.is_empty() { "Nucleus".into() } else { s }
 }
 
-pub fn install_costumes(cosmetics: &Path, post: &Post, files: Vec<CostumeIn>, log: &mut dyn FnMut(String)) -> Result<String, String> {
+/// A costume file name's stem for pairing a main file with its partner: the base name without its extensions and
+/// without a leading costume code (`PlPpOr`, `PlNnAq`), lowercased, separators trimmed. "PlPpOr Jessie.dat" and
+/// "PlNnAq Jessie.dat" both give "jessie".
+pub(crate) fn name_stem(filename: &str) -> String {
+    let mut b = basename(filename).to_ascii_lowercase();
+    while let Some((head, ext)) = b.rsplit_once('.') {
+        if ["dat", "usd", "zip", "7z"].contains(&ext) {
+            b = head.to_string();
+        } else {
+            break;
+        }
+    }
+    let by = b.as_bytes();
+    if by.len() >= 6 && by.starts_with(b"pl") && by[2..6].iter().all(|c| c.is_ascii_alphabetic()) && by.get(6).is_none_or(|c| !c.is_ascii_alphanumeric()) {
+        b = b[6..].to_string();
+    }
+    b.trim_matches(|c: char| c == ' ' || c == '_' || c == '-' || c == '.').to_string()
+}
+
+/// Popo -> Nana, Zelda -> Sheik (FIGHTERS order).
+fn costume_partner(f: usize) -> Option<usize> {
+    match f {
+        10 => Some(11),
+        19 => Some(7),
+        _ => None,
+    }
+}
+
+/// A post's costume files -> additive skins_host skins (skins everywhere, plan Task 5): each one
+/// `<mods>/skins-nucleus-<sha16>/` through skin_store::write_mod, its `source` the post id, the file id and the SHA-256
+/// of its bytes, enabled, and queued for the registry (it joins at the next between-matches point on the game thread).
+/// The Cosmetics catalog is no longer written (its existing entries stay; it stays the "how I see everyone" system).
+/// Ice Climbers and Zelda are one unit with their partner file from the same post (Nana / Sheik of the same colour
+/// slot): a Popo or Zelda file without one, and a Nana or Sheik file alone, install nothing (the desktop's partner
+/// contract). Portraits and stock icons are not carried over yet (a skins_host skin's art is a gxtex file): such a
+/// skin shows the default art.
+pub fn install_costumes(mods: &Path, post: &Post, files: Vec<CostumeIn>, log: &mut dyn FnMut(String)) -> Result<String, String> {
+    use melee_engine::skins_host::{PartnerSource, SkinMod, SkinSource};
     let several = files.len() > 1;
-    let mut done = Vec::new();
     let mut first_err = String::new();
+    let fail = |first_err: &mut String, f: &CostumeIn, e: String, log: &mut dyn FnMut(String)| {
+        log(format!("install {}: file {} ({}): {e}", post.id, f.file_id, f.filename));
+        if first_err.is_empty() {
+            *first_err = e;
+        }
+    };
+    // type every file by its content: (file, fighter, colour index)
+    let mut typed: Vec<(CostumeIn, usize, usize)> = Vec::new();
     for f in files {
-        let r = (|| -> Result<String, String> {
-            let (fighter, tok, col) = dat_costume(&f.data).map_err(|e| format!("Not a plain costume file: {e}."))?;
-            if !FIGHTERS[fighter].installable {
-                return Err(format!("{} costumes come with another fighter (not yet).", FIGHTERS[fighter].label));
-            }
-            // the default costume's symbol carries no colour (PlyPeach5K_Share_joint): it is Nr
+        let t = dat_costume(&f.data).map_err(|e| format!("Not a plain costume file: {e}.")).and_then(|(fighter, tok, col)| {
             let col = if col.is_empty() { "Nr".to_string() } else { col };
-            let slot = format!("pl{}{}", FIGHTERS[fighter].pl, col).to_ascii_lowercase();
-            if crate::cosmetics::slot_of(&format!("{slot}.dat")).is_none() || catalog::colour_index(fighter, &col).is_none() {
-                return Err(format!("{tok} colour {col} is not a retail costume slot."));
-            }
-            let mut pics = Vec::new();
-            for (k, p) in [("csp", &f.csp), ("stock", &f.stock)] {
-                if let Some(p) = p {
-                    if crate::cosmetics_import::decode_png(p).is_ok() {
-                        pics.push((k, p.clone()));
+            catalog::colour_index(fighter, &col).map(|c| (fighter, c)).ok_or_else(|| format!("{tok} colour {col} is not a retail costume slot."))
+        });
+        match t {
+            Ok((fighter, c)) => typed.push((f, fighter, c)),
+            Err(e) => fail(&mut first_err, &f, e, log),
+        }
+    }
+    let is_partner = |fi: usize| fi == 11 || fi == 7;
+    let (partners, mains): (Vec<_>, Vec<_>) = typed.into_iter().partition(|t| is_partner(t.1));
+    let mut partners: Vec<Option<(CostumeIn, usize, usize)>> = partners.into_iter().map(Some).collect();
+    let mut mains_per_slot: std::collections::HashMap<(usize, usize), usize> = std::collections::HashMap::new();
+    for m in &mains {
+        *mains_per_slot.entry((m.1, m.2)).or_default() += 1;
+    }
+    let mut done = Vec::new();
+    for (f, fighter, colour) in mains {
+        if !FIGHTERS[fighter].installable {
+            fail(&mut first_err, &f, format!("{} costumes come with another fighter (not yet).", FIGHTERS[fighter].label), log);
+            continue;
+        }
+        let partner = match costume_partner(fighter) {
+            None => None,
+            Some(pf) => {
+                // no guessing: with one main and one partner file for this colour slot they pair; with more of either,
+                // only a partner whose file-name stem equals this file's pairs (exactly one), else nothing installs
+                let slot_mains = mains_per_slot.get(&(fighter, colour)).copied().unwrap_or(0);
+                let cands: Vec<usize> = partners.iter().enumerate().filter(|(_, p)| p.as_ref().is_some_and(|p| p.1 == pf && p.2 == colour)).map(|(i, _)| i).collect();
+                let pick = if cands.len() == 1 && slot_mains == 1 {
+                    Some(cands[0])
+                } else {
+                    let stem = name_stem(&f.filename);
+                    let exact: Vec<usize> = cands.iter().copied().filter(|&i| partners[i].as_ref().is_some_and(|p| !stem.is_empty() && name_stem(&p.0.filename) == stem)).collect();
+                    if cands.is_empty() {
+                        None
+                    } else if exact.len() == 1 {
+                        Some(exact[0])
                     } else {
-                        log(format!("install {}: file {}: the {k} picture does not decode - default art", post.id, f.file_id));
+                        log(format!("skins: post {} file {} ({}) stays retail: partner ambiguous ({} {} files for colour {colour}, {} with the stem \"{stem}\")", post.id, f.file_id, f.filename, cands.len(), FIGHTERS[pf].label, exact.len()));
+                        if first_err.is_empty() {
+                            first_err = "Nothing in this post could be installed.".into();
+                        }
+                        continue;
+                    }
+                };
+                match pick.and_then(|i| partners[i].take()) {
+                    Some(p) => Some(p),
+                    None => {
+                        log(format!("install {}: file {} ({}): no {} file of the same colour in the post - not installed (one unit)", post.id, f.file_id, f.filename, FIGHTERS[pf].label));
+                        if first_err.is_empty() {
+                            first_err = "Nothing in this post could be installed.".into();
+                        }
+                        continue;
                     }
                 }
             }
-            crate::cosmetics_import::install_skin(cosmetics, &slot, &costume_name(post.title, &f.color, several), f.data.clone(), pics)
-        })();
-        match r {
-            Ok(w) => {
-                log(format!("install {}: file {} ({}): {w}", post.id, f.file_id, f.filename));
-                done.push(w);
+        };
+        if f.csp.is_some() || f.stock.is_some() {
+            log(format!("install {}: file {}: portraits and stock icons are not carried to additive skins yet - default art", post.id, f.file_id));
+        }
+        let src = SkinSource {
+            nucleus_mod: post.id,
+            nucleus_file: f.file_id,
+            sha256: melee_data::sysfiles::sha256(&f.data),
+            partner: partner.as_ref().map(|p| PartnerSource { nucleus_file: p.0.file_id, sha256: melee_data::sysfiles::sha256(&p.0.data) }),
+        };
+        let prov = crate::skin_store::Provenance { title: costume_name(post.title, &f.color, several), author: post.author.to_string(), page_url: post.page.to_string() };
+        match crate::skin_store::write_mod(mods, &src, &prov, &f.data, partner.as_ref().map(|p| p.0.data.as_slice())) {
+            Ok((dir, _, like)) => {
+                let id = crate::skin_store::mod_id(&src);
+                log(format!("install {}: file {} ({}): {id} ({} colour {like}{})", post.id, f.file_id, f.filename, FIGHTERS[fighter].label, partner.as_ref().map_or(String::new(), |p| format!(", with file {}", p.0.file_id))));
+                melee_engine::skins_host::queue_session_skin(SkinMod { id, payload: dir.join("files"), dir });
+                done.push(prov.title);
             }
             Err(e) => {
+                // the reason is for the log; the player sees the existing generic line
                 log(format!("install {}: file {} ({}): {e}", post.id, f.file_id, f.filename));
                 if first_err.is_empty() {
-                    first_err = e;
+                    first_err = "Nothing in this post could be installed.".into();
                 }
             }
+        }
+    }
+    for (f, fighter, _) in partners.into_iter().flatten() {
+        log(format!("install {}: file {} ({}): a {} file with no main costume of its colour in the post - not installed", post.id, f.file_id, f.filename, FIGHTERS[fighter].label));
+        if first_err.is_empty() {
+            first_err = "Sheik and Nana costumes come with Zelda and Popo (not yet).".into();
         }
     }
     if done.is_empty() {
         return Err(if first_err.is_empty() { "Nothing in this post could be installed.".into() } else { first_err });
     }
     let n = done.len();
-    Ok(format!("Installed {n} skin{} ({}). Pick {} in the Skins section.", if n == 1 { "" } else { "s" }, done.join(", "), if n == 1 { "it" } else { "them" }))
+    Ok(format!("Installed {n} skin{} ({}).", if n == 1 { "" } else { "s" }, done.join(", ")))
 }
 
 // ---------------------------------------------------------------- loose overrides
@@ -692,5 +791,105 @@ mod tests {
         for odd in ["a\u{1f600}12345", "\u{e9}\u{e9}\u{e9}\u{e9}", "x\u{e9}son"] {
             assert!(!bundle_writable(odd), "{odd}");
         }
+    }
+
+    fn post(id: i64) -> Post<'static> {
+        Post { id, title: "Jessie - Princess Peach", author: "SSBM Textures", page: "https://ssbmnucleus.net/post/12816/x", updated: "", installed_at: String::new() }
+    }
+    fn cin(file_id: i64, syms: &[&str]) -> CostumeIn {
+        CostumeIn { file_id, filename: format!("f{file_id}.dat"), color: "Default".into(), data: dat(syms), csp: None, stock: None }
+    }
+    fn tmp_mods(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("nc_costume_{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+    fn mods_in(d: &Path) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n != "enabled.txt").collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn nucleus_costume_installs_additive() {
+        let mods = tmp_mods("peach");
+        let mut log = Vec::new();
+        let f = cin(7271, &["PlyPeach5K_Share_joint", "PlyPeach5K_Share_matanim_joint"]);
+        let sha = melee_data::sysfiles::sha256(&f.data);
+        let r = install_costumes(&mods, &post(12816), vec![f], &mut |l| log.push(l));
+        assert!(r.as_ref().is_ok_and(|m| m.starts_with("Installed 1 skin (")), "{r:?} {log:?}");
+        let id = format!("skins-nucleus-{}", &melee_engine::skins_host::hex32(&sha)[..16]);
+        assert_eq!(mods_in(&mods), vec![id.clone()]);
+        let j = std::fs::read_to_string(mods.join(&id).join("mod.json")).unwrap();
+        assert!(j.contains("\"like\": 0") && j.contains("\"nucleus_file\": 7271") && j.contains("\"nucleus_mod\": 12816") && j.contains("\"retail\": \"peach\""), "{j}");
+        // nothing in a Cosmetics catalog: only the one mod folder (and enabled.txt) in the mods dir
+        assert!(!mods.join("skins").exists());
+        let _ = std::fs::remove_dir_all(&mods);
+    }
+
+    #[test]
+    fn nucleus_ice_climbers_need_their_nana() {
+        let mods = tmp_mods("ic");
+        let mut log = Vec::new();
+        // Popo orange (colour 2) with Nana aqua (colour 2): one skin with its partner
+        let r = install_costumes(&mods, &post(1), vec![cin(1, &["PlyPopo5KOr_Share_joint"]), cin(2, &["PlyNana5KAq_Share_joint"])], &mut |l| log.push(l));
+        assert!(r.is_ok(), "{r:?} {log:?}");
+        let m = mods_in(&mods);
+        assert_eq!(m.len(), 1);
+        let j = std::fs::read_to_string(mods.join(&m[0]).join("mod.json")).unwrap();
+        assert!(j.contains("\"partner_file\": 2") && j.contains("PlyNana5KAq_Share_joint"), "{j}");
+        // Zelda with her Sheik of the same colour: one skin with its partner
+        let z = tmp_mods("zelda");
+        let r = install_costumes(&z, &post(3), vec![cin(8, &["PlyZelda5KRe_Share_joint"]), cin(9, &["PlySeak5KRe_Share_joint"])], &mut |l| log.push(l));
+        assert!(r.is_ok() && mods_in(&z).len() == 1, "{r:?} {log:?}");
+        let _ = std::fs::remove_dir_all(&z);
+        // Popo alone, Popo with a Nana of another colour, Nana alone: nothing installed
+        for files in [
+            vec![cin(3, &["PlyPopo5KGr_Share_joint"])],
+            vec![cin(4, &["PlyPopo5KRe_Share_joint"]), cin(5, &["PlyNana5KYe_Share_joint"])],
+            vec![cin(6, &["PlyNana5KWh_Share_joint"])],
+            vec![cin(7, &["PlySeak5K_Share_joint"])],
+        ] {
+            let d = tmp_mods("ic_bad");
+            let mut log = Vec::new();
+            assert!(install_costumes(&d, &post(2), files, &mut |l| log.push(l)).is_err());
+            assert!(mods_in(&d).is_empty(), "{log:?}");
+            let _ = std::fs::remove_dir_all(&d);
+        }
+        let _ = std::fs::remove_dir_all(&mods);
+    }
+
+    #[test]
+    fn nucleus_partner_pairing_never_guesses() {
+        assert_eq!((name_stem("PlPpOr Jessie.dat"), name_stem("PlNnAq_Jessie.DAT.dat"), name_stem("Plume.dat")), ("jessie".to_string(), "jessie".to_string(), "plume".to_string()));
+        let named = |id: i64, name: &str, sym: &str| CostumeIn { filename: name.into(), ..cin(id, &[sym]) };
+        // two Nana aqua files: the one with Popo's stem pairs
+        let d = tmp_mods("ic_stem");
+        let mut log = Vec::new();
+        let r = install_costumes(&d, &post(4), vec![named(1, "PlPpOr Ice.dat", "PlyPopo5KOr_Share_joint"), named(2, "PlNnAq Fire.dat", "PlyNana5KAq_Share_joint"), named(3, "PlNnAq Ice.dat", "PlyNana5KAq_Share_joint")], &mut |l| log.push(l));
+        assert!(r.is_ok(), "{r:?} {log:?}");
+        let m = mods_in(&d);
+        assert_eq!(m.len(), 1);
+        assert!(std::fs::read_to_string(d.join(&m[0]).join("mod.json")).unwrap().contains("\"partner_file\": 3"));
+        let _ = std::fs::remove_dir_all(&d);
+        // two Nana aqua files and no stem match: nothing, logged as ambiguous
+        let d = tmp_mods("ic_amb");
+        let mut log = Vec::new();
+        let r = install_costumes(&d, &post(5), vec![named(1, "PlPpOr Ice.dat", "PlyPopo5KOr_Share_joint"), named(2, "PlNnAq Fire.dat", "PlyNana5KAq_Share_joint"), named(3, "PlNnAq Wind.dat", "PlyNana5KAq_Share_joint")], &mut |l| log.push(l));
+        assert!(r.is_err() && mods_in(&d).is_empty());
+        assert!(log.iter().any(|l| l.contains("stays retail: partner ambiguous")), "{log:?}");
+        let _ = std::fs::remove_dir_all(&d);
+        // two Popo orange and one Nana: only the Popo whose stem matches gets her; the other is ambiguous, not guessed
+        let d = tmp_mods("ic_two_mains");
+        let mut log = Vec::new();
+        let r = install_costumes(&d, &post(6), vec![named(1, "PlPpOr Ice.dat", "PlyPopo5KOr_Share_joint"), named(2, "PlPpOr Fire.dat", "PlyPopo5KOr_Share_joint"), named(3, "PlNnAq Fire.dat", "PlyNana5KAq_Share_joint")], &mut |l| log.push(l));
+        assert!(r.is_ok(), "{r:?} {log:?}");
+        let m = mods_in(&d);
+        assert_eq!(m.len(), 1);
+        let j = std::fs::read_to_string(d.join(&m[0]).join("mod.json")).unwrap();
+        assert!(j.contains("\"nucleus_file\": 2") && j.contains("\"partner_file\": 3"), "{j}");
+        assert!(log.iter().any(|l| l.contains("file 1") && l.contains("partner ambiguous")), "{log:?}");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

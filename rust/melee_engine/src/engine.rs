@@ -397,6 +397,11 @@ impl Engine {
             melee_runtime::tu::sislib::HSD_SisLib_803A6048(0xC000);
             gmmain_lib::gmMainLib_8015FBA4();
         }
+        // the skin registry, built now when skin mods are mounted: its file hashing and the skeleton judge's disc reads
+        // happen at boot, never on a first costume query inside a fight (skins everywhere: zero lag in fights)
+        if crate::skins_host::has_mods() {
+            crate::skins_host::Ensure();
+        }
         Ok(())
     }
 

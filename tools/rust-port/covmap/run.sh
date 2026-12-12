@@ -4,7 +4,7 @@
 #   MODE=count  run.sh SUBSET.tsv OUT_DIR   per replay: slpcheck --full with LLVM_PROFILE_FILE, then fncounts.py
 #                                           -> OUT_DIR/count/<set>_<file>.tsv (raw profile and export deleted)
 #   MODE=referee run.sh SUBSET.tsv OUT_DIR  per replay: slpcheck --full with MELEE_REFEREE_NATIVE -> OUT_DIR/ref/<..>.txt
-# Env: EXE (cov build; any --features referee build for MODE=referee), JOBS (default 4), TAG (window-title owner, default covmap). Headless, no input, adapter ignored, volume 3, below-normal priority.
+# Env: EXE (cov build; any --features referee build for MODE=referee), JOBS (default 4), TAG (window-title owner, default covmap). Headless, no input, adapter ignored, volume 0, below-normal priority.
 # Pauses while the owner plays (owner-play.sh holds the build locks, or a melee-slippi.exe is running).
 set -u
 SUB=$1; OUT=$2; MODE=${MODE:-count}; JOBS=${JOBS:-4}; TAG=${TAG:-covmap}
@@ -13,7 +13,7 @@ EXE=${EXE:-$W/_build/agents/covmap/target/cov/melee.exe}
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 L="$(cd "$HERE/../../../rust" && rustc --print sysroot)/lib/rustlib/x86_64-pc-windows-msvc/bin"
 set -a; [ -f "$W/.env" ] && . "$W/.env"; set +a
-export MELEE_INPUT=n MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_HIDDEN=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_VOLUME=3
+export MELEE_INPUT=n MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_HIDDEN=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_VOLUME=0
 declare -A DIRS=([ext]="$W/scratch/replays-ext" [hero]="$W/_build/replays/hero-2026-11-06" [lunar]="$W/_build/slp" [gang]="$W/Gang-Steals" [lunar2]="$W/_build/replays/lunar-2026-11-20" [v320]="$W/_build/replays/lunar-2026-11-27/v320")
 mkdir -p "$OUT/count" "$OUT/ref" "$OUT/tmp"
 owner_playing() {

@@ -52,6 +52,8 @@ mod ladder_api;
 mod ladder_auth;
 mod ladder_client;
 mod ladder_proc;
+mod ladder_pick;
+mod ladder_stage;
 mod ladder_label;
 mod ladder_live;
 mod ladder_relay;
@@ -86,6 +88,7 @@ mod frametime;
 mod slpcheck;
 mod slpconform;
 mod hardening;
+mod hide;
 // the DOL referee's move matrix (notes/referee.md 10.18): scratch referee builds only
 #[cfg(feature = "referee")]
 mod matrix;
@@ -113,11 +116,14 @@ mod mu_np;
 mod yougame_search;
 mod room_keeper;
 mod play_net;
+// the director camera (replay playback and `melee clip`; presentation only)
+mod director;
 mod slp_export;
 mod live_out;
 mod spectate;
 mod replay_ctl;
 mod slp_play;
+mod spectate_follow;
 mod slippi_spectate;
 mod replays;
 mod np_lockstep;
@@ -799,6 +805,8 @@ fn main_inner() -> ExitCode {
         Some("slpconform") => slpconform::slpconform(&args),
         // `melee clip`: a replay range rendered headless and encoded with NVENC (clip.rs); offline, off unless invoked
         Some("clip") => clip::clip(&args),
+        // `melee director`: the auto-director's camera script for a replay, for review (director.rs)
+        Some("director") => director::director_cmd(&args),
         Some("hardening-check") => hardening::run(&args),
         // `melee gx-mode [--headless]`: the GX decode mode a rollback run of this exe would take, and why (gate.sh)
         Some("gx-mode") => {
@@ -855,6 +863,8 @@ fn main_inner() -> ExitCode {
         Some("update-watch") => updater::apply::watch(&args),
         Some("update-check") => updater::check_cmd(&args),
         Some("slp-spectate") => slippi_spectate::watch_cmd(&args),
+        // the channel stream's unattended viewer of the live ladder (spectate_follow.rs)
+        Some("spectate-follow") => spectate_follow::run(&args),
         Some("replays") => replays::replays(&args),
         Some("cosmetics") => cosmetics::cli(&args[1..]),
         Some("card-import") => card_import::cli(&args[1..]),

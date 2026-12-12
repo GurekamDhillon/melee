@@ -16,7 +16,7 @@ if [ -z "${GW_ISO_VANILLA:-}" ] && [ -f "$ws/.env" ]; then set -a; . "$ws/.env";
 rexe="$repo/build/cargo/${PROFILE:-release}/melee.exe"
 cexe="${C_EXE:?set C_EXE to a melee-pc.exe built with the card shim}"
 out="${1:-${TEMP:-/tmp}/saves-roundtrip.$$}"; mkdir -p "$out"; out="$(cd "$out" && pwd -W 2>/dev/null || pwd)"
-export MELEE_VOLUME=3 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_CARD_DIAG=1
+export MELEE_VOLUME=0 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_CARD_DIAG=1
 fail=0
 pad() { # name, lines...
   local f="$out/$1.txt"; shift; printf "%s\n" "$@" > "$f"; echo "$f"

@@ -12,7 +12,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; repo="$(cd "$here/../../..
 [ -n "${GW_ISO_VANILLA:-}" ] || { echo "m0_stage: GW_ISO_VANILLA not set"; exit 2; }
 . "$here/exe_check.sh"; exe_pick m0_stage; exe_banner m0_stage   # EXE=path overrides the default build/cargo/release/melee
 d="$(mktemp -d)"; bash rust/mods/stage_switch/c/build.sh "$d" >/dev/null || exit 1
-export MELEE_WASM_MODS="$d" MELEE_ENGINE_PRE_DRAWS=0 MELEE_VOLUME=3
+export MELEE_WASM_MODS="$d" MELEE_ENGINE_PRE_DRAWS=0 MELEE_VOLUME=0
 fail=0
 for r in 1 2; do MELEE_WINDOW_TITLE="m0 stage golden $r" "$exe" golden --engine tu --iso "$GW_ISO_VANILLA" --scenario pad_falcon_fox_fd --frames 3601 --out "$d/r$r.csv" >"$d/r$r.log" 2>&1; done
 n=$(grep -c "^stage switch:" "$d/r1.log")

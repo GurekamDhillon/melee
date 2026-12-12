@@ -1,7 +1,7 @@
 #!/bin/bash
 # Geno boss grabs (geno_boss_grab.rs, notes geno-boss.md "Grabs"): a minimal Tabuu actor and Bucculus's chew from the
 # owner's local IR (MELEE_BOSS_IR_DIR / MELEE_BRAWL_LOCAL/boss-ir / _build/boss-ir) on Fox's slot of pad_falcon_fox_fd;
-# Falcon is P1's pad script, Fox idle. Headless, hidden window, volume 3.
+# Falcon is P1's pad script, Fox idle. Headless, hidden window, volume 0.
 #
 #   EXE=<melee exe> [OUT=dir] bash tools/rust-port/envoy/geno_grab_check.sh [hold mash chase chew chewmash sync nhv1 perf]
 #
@@ -39,7 +39,7 @@ done
 fail=0
 base() { # boss name pad cmd...
   local boss=$1 name=$2 pad=$3; shift 3
-  ( cd "$repo" && env MELEE_VOLUME=3 MELEE_WINDOW_HIDDEN=1 MELEE_FULLSCREEN=off MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1 \
+  ( cd "$repo" && env MELEE_VOLUME=0 MELEE_WINDOW_HIDDEN=1 MELEE_FULLSCREEN=off MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1 \
       MELEE_TABUU_DEFINE=1 MELEE_VS_BOSS=$boss MELEE_VS_BOSS_SLOT=1 MELEE_GRAB_LOG=1 MELEE_PETEY_LOG=1 MELEE_PAD_SCRIPT="$out/$pad" \
       MELEE_WINDOW_TITLE="genograb geno_grab_check $name" "$@" ) > "$out/$name.log" 2>&1
 }
@@ -124,7 +124,7 @@ PY
     perf)
       for boss in tabuu bucculus; do
         d="$out/perf-$boss"; rm -rf "$d"; mkdir -p "$d"; cp "$exe" "$d/melee.exe"
-        ( cd "$d" && env MELEE_VOLUME=3 MELEE_WINDOW_HIDDEN=1 MELEE_FULLSCREEN=off MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1 \
+        ( cd "$d" && env MELEE_VOLUME=0 MELEE_WINDOW_HIDDEN=1 MELEE_FULLSCREEN=off MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1 \
             MELEE_TABUU_DEFINE=1 MELEE_VS_BOSS=$boss MELEE_GRAB_LOG=1 MELEE_PETEY_LOG=1 MELEE_PAD_SCRIPT="$out/hold.txt" MELEE_PROFILE=1 MELEE_WINDOW_OFFSCREEN=0 MELEE_WINDOW_TITLE="genograb geno_grab_check perf $boss" \
             timeout 600 ./melee.exe play --iso "$iso" --max-frames "${FRAMES:-3000}" --match "falcon,fox/cpu1,FINAL DESTINATION" --time-secs 600 ) > "$out/perf-$boss.log" 2>&1
         need "perf-$boss" 'catch: slot' "grabs in the real-time run"

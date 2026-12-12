@@ -85,7 +85,7 @@ F1 or D-pad Down + Start, page CONTROLS (controls_page.rs, data side melee_platf
 - Live views (controls_view.rs, A15b), drawn in the panel in place of the rows; the D-pad / A / B / Start drive
   them (never the sticks), B back:
   - Sticks and triggers (a gamepad family): the gate, the deadzone (filled) and full-push (ring) circles, the live
-    dot (grey at neutral, yellow at a full push, from the game's bytes) and the reach per sector since it opened;
+    dot (grey while the game reads neutral, yellow past the full-push ring) and the reach per sector since it opened;
     the C-stick with its deadzone; L / R bars filling with the travel, marked where the game's byte reaches 43 (the
     shield starts) and at the click (`trigger_threshold`), yellow once clicked. Up / down picks Deadzone, Full push
     (`stick_radius`) or Trigger press, left / right moves it from what the pad uses now (Aurora's values when no

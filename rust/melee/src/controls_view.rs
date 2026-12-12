@@ -448,7 +448,7 @@ fn draw_trigger(b: &mut Batch, a: &Atlas, p: &Pen, k: Ink, x: f32, y: f32, w: f3
     let f = fill.clamp(0.0, 1.0) * h;
     b.rect(p, a, x, y + h - f, w, f, c, 0.0);
     if let Some(s) = shield {
-        b.rect(p, a, x - 3.0, y + h - s * h - 1.0, w + 6.0, 2.0, k.accent, 0.0);
+        b.rect(p, a, x - 3.0, y + h - s * h - 1.0, w + 6.0, 2.0, k.text, 0.0);
     }
     if let Some(cl) = click.filter(|&c| c > 0.0) {
         b.rect(p, a, x - 3.0, y + h - cl * h - 1.0, w + 6.0, 2.0, YELLOW, 0.0);
@@ -456,8 +456,7 @@ fn draw_trigger(b: &mut Batch, a: &Atlas, p: &Pen, k: Ink, x: f32, y: f32, w: f3
     b.text(p, a, x + w * 0.5, y + h + 4.0, cmd::ROLE_LABEL, k.text, cmd::ALIGN_CENTER, 0.0, label);
 }
 
-/// The C-stick's / stick's dot colour from what the game got: grey at neutral, the text colour moving, yellow at a
-/// full push.
+/// A stick dot's colour: grey while the game reads it as neutral, yellow past the full-push ring, else the text colour.
 fn dot_colour(k: Ink, out: (i8, i8), full: bool) -> u32 {
     if out == (0, 0) {
         0x8C8C8C_FF
@@ -511,7 +510,6 @@ pub fn draw(st: &State, b: &mut Batch, a: &Atlas, p: &Pen, k: Ink, x: f32, y: f3
             });
             let top = y + 18.0;
             let o = s.out;
-            let full = |x: i8, y: i8| (x as f32).hypot(y as f32) >= 126.0;
             let hi = Some(v.sel).filter(|&i| i < 2 && !gc);
             // the control stick
             let (stick, cstick, tl, tr) = match s.raw {
@@ -531,7 +529,7 @@ pub fn draw(st: &State, b: &mut Batch, a: &Atlas, p: &Pen, k: Ink, x: f32, y: f3
                 octagon,
                 rings: (!gc).then_some((s.rings.dz, s.rings.radius, hi)),
                 trace: if gc { &[] } else { &v.reach },
-                dot: connected.then(|| ((stick.0 / gate, stick.1 / gate), dot_colour(k, (o.stickX, o.stickY), if gc { false } else { mag(stick) >= s.rings.radius - 0.005 && full(o.stickX, o.stickY) }))),
+                dot: connected.then(|| ((stick.0 / gate, stick.1 / gate), dot_colour(k, (o.stickX, o.stickY), !gc && mag(stick) >= s.rings.radius - 0.005))),
             };
             draw_stick(b, a, p, k, &sp);
             small(b, sp.cx, top + 132.0, k.muted, cmd::ALIGN_CENTER, "Control stick");
@@ -566,7 +564,7 @@ pub fn draw(st: &State, b: &mut Batch, a: &Atlas, p: &Pen, k: Ink, x: f32, y: f3
             if gc {
                 small(b, x + 14.0, ly, k.text, cmd::ALIGN_LEFT, "Reaches the game as read: nothing to set.");
                 ly += 16.0;
-                small(b, x + 14.0, ly, k.muted, cmd::ALIGN_LEFT, "Marks: shield starts (accent). Yellow: clicked.");
+                small(b, x + 14.0, ly, k.muted, cmd::ALIGN_LEFT, "White mark: the shield starts. Yellow: clicked.");
                 ly += 22.0;
             } else {
                 let own = st.own_section;
@@ -625,12 +623,12 @@ pub fn draw(st: &State, b: &mut Batch, a: &Atlas, p: &Pen, k: Ink, x: f32, y: f3
             let (cx, cy, r) = (x + 100.0, top + 92.0, 78.0);
             let octagon = matches!(s.device, Device::Pad(Family::Phob));
             let rim: Vec<f32> = c.m.rim.to_vec();
-            let (title, body): (String, String) = match c.step {
-                Step::Rest => ("Let go of everything".into(), "Sticks and triggers at rest, then A.".into()),
-                Step::Settle(_) => ("Hold still".into(), "Measuring the rest...".into()),
-                Step::Dir(i) => (format!("{} of 8: {}", i + 1, ctl::DIRECTIONS[i].0), "Hold the stick there, then A.".into()),
-                Step::Rim => ("Trace the rim".into(), "Roll the stick around the edge, then A.".into()),
-                Step::Done(r) => ("Done".into(), format!("Weakest: {} {}%", ctl::DIRECTIONS[r.weakest.0].0, r.weakest.1)),
+            let (title, body): (String, Vec<String>) = match c.step {
+                Step::Rest => ("Let go of everything".into(), vec!["Sticks and triggers".into(), "at rest, then A.".into()]),
+                Step::Settle(_) => ("Hold still".into(), vec!["Measuring the rest...".into()]),
+                Step::Dir(i) => (format!("{} of 8: {}", i + 1, ctl::DIRECTIONS[i].0), vec!["Hold the stick there,".into(), "then press A.".into()]),
+                Step::Rim => ("Trace the rim".into(), vec!["Roll the stick around".into(), "the edge, then A.".into()]),
+                Step::Done(r) => ("Done".into(), vec![format!("Weakest: {} {}%", ctl::DIRECTIONS[r.weakest.0].0, r.weakest.1)]),
             };
             let rings = match c.step {
                 Step::Done(r) => Some((r.deadzone as f32 / 100.0, r.radius as f32 / 100.0, None)),
@@ -643,8 +641,8 @@ pub fn draw(st: &State, b: &mut Batch, a: &Atlas, p: &Pen, k: Ink, x: f32, y: f3
             if let Step::Dir(now) = c.step {
                 let (_, dx, dy) = ctl::DIRECTIONS[now];
                 let blink = st.blink / 15 % 2 == 0;
-                line(b, a, p, (cx + dx * 14.0, cy - dy * 14.0), (cx + dx * (r - 12.0), cy - dy * (r - 12.0)), 4.0, with_alpha(YELLOW, 0xD0));
-                let tip = (cx + dx * (r - 4.0), cy - dy * (r - 4.0));
+                line(b, a, p, (cx + dx * 14.0, cy - dy * 14.0), (cx + dx * (r - 20.0), cy - dy * (r - 20.0)), 4.0, with_alpha(YELLOW, 0xD0));
+                let tip = (cx + dx * (r - 16.0), cy - dy * (r - 16.0));
                 let mut q = *p;
                 q.rot = (-dy).atan2(dx) + std::f32::consts::FRAC_PI_4;
                 q.piv = [tip.0, tip.1];
@@ -663,21 +661,23 @@ pub fn draw(st: &State, b: &mut Batch, a: &Atlas, p: &Pen, k: Ink, x: f32, y: f3
             // the step's words, right of the gate
             let tx = x + 194.0;
             b.text(p, a, tx, top + 30.0, ROLE_VALUE, k.text, cmd::ALIGN_LEFT, w - 204.0, &title);
-            b.text(p, a, tx, top + 50.0, cmd::ROLE_LABEL, k.muted, cmd::ALIGN_LEFT, w - 204.0, &body);
+            for (i, l) in body.iter().enumerate() {
+                small(b, tx, top + 50.0 + i as f32 * 14.0, k.muted, cmd::ALIGN_LEFT, l);
+            }
             match c.step {
                 Step::Settle(n) => {
                     let f = 1.0 - n as f32 / SETTLE_TICKS as f32;
-                    b.rect(p, a, tx, top + 70.0, 120.0, 4.0, k.div, 0.0);
-                    b.rect(p, a, tx, top + 70.0, 120.0 * f, 4.0, k.accent, 0.0);
+                    b.rect(p, a, tx, top + 84.0, 120.0, 4.0, k.div, 0.0);
+                    b.rect(p, a, tx, top + 84.0, 120.0 * f, 4.0, k.accent, 0.0);
                 }
                 Step::Rim => {
                     let n = c.m.rim.iter().filter(|&&m| m > 0.5).count();
-                    small(b, tx, top + 70.0, k.muted, cmd::ALIGN_LEFT, &format!("Traced {}/{}", n, ctl::RIM_SECTORS));
+                    small(b, tx, top + 84.0, k.muted, cmd::ALIGN_LEFT, &format!("Traced {}/{}", n, ctl::RIM_SECTORS));
                 }
                 Step::Done(r) => {
-                    small(b, tx, top + 72.0, k.text, cmd::ALIGN_LEFT, &format!("Deadzone {}%", r.deadzone));
-                    small(b, tx, top + 88.0, k.text, cmd::ALIGN_LEFT, &format!("Full push {}%", r.radius));
-                    small(b, tx, top + 104.0, k.muted, cmd::ALIGN_LEFT, &format!("C-stick deadzone {}%+", r.c_deadzone));
+                    small(b, tx, top + 84.0, k.text, cmd::ALIGN_LEFT, &format!("Deadzone {}%", r.deadzone));
+                    small(b, tx, top + 100.0, k.text, cmd::ALIGN_LEFT, &format!("Full push {}%", r.radius));
+                    small(b, tx, top + 116.0, k.muted, cmd::ALIGN_LEFT, &format!("C-stick deadzone {}%+", r.c_deadzone));
                 }
                 _ => {}
             }

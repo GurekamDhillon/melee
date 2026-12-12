@@ -3837,6 +3837,33 @@ mod lowspec_tests {
         assert!(is_lowspec_adapter(DiscreteGpu, "anything", true));
     }
 
+    /// Every GX filter pair makes a valid sampler at every anisotropy (wgpu rejects anisotropy on a non-linear filter),
+    /// and a live change drops the cached samplers. Needs a GPU (skipped without one, as tests/render.rs).
+    #[test]
+    fn every_filter_takes_every_anisotropy() {
+        let mut r = match Renderer::new(64, 64) {
+            Ok(r) => r,
+            Err(e) if std::env::var("MELEE_GX_REQUIRE_GPU").as_deref() != Ok("1") => return eprintln!("SKIPPED: no GPU renderer ({e})"),
+            Err(e) => panic!("{e}"),
+        };
+        use crate::api::Gx;
+        let filters = [GX_NEAR, GX_LINEAR, GX_NEAR_MIP_NEAR, GX_LIN_MIP_NEAR, GX_NEAR_MIP_LIN, GX_LIN_MIP_LIN];
+        for n in [1, 2, 4, 8, 16] {
+            assert_eq!(r.set_anisotropy(n), clamp_aniso(n, r.aniso_max));
+            assert!(r.samplers.is_empty() || n == 1, "a change drops the cache");
+            r.device.push_error_scope(wgpu::ErrorFilter::Validation);
+            for &min in &filters {
+                for &mag in &[GX_NEAR, GX_LINEAR] {
+                    let mut o = TexObj::default();
+                    Gx::init_tex_obj_lod(&mut o, min, mag, 0.0, 4.0, 0.0, false, false, crate::consts::GX_ANISO_1);
+                    r.sampler(&o);
+                }
+            }
+            let err = pollster::block_on(r.device.pop_error_scope());
+            assert!(err.is_none(), "anisotropy {n}: {err:?}");
+        }
+    }
+
     #[test]
     fn anisotropy_rounds_down_to_a_level_the_device_takes() {
         assert_eq!([0, 1, 2, 3, 4, 7, 8, 15, 16, 64].map(|n| clamp_aniso(n, 16)), [1, 1, 2, 2, 4, 4, 8, 8, 16, 16]);

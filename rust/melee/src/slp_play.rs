@@ -390,8 +390,9 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
     };
     crate::crash::note_disc(&iso);
     // golden's setup, in golden's order: the mods, the sound, the replay (codes, seed, scene), the boot, the player
-    // `--skins MAP.json` (alias `--skin-map`, skin_map.rs): the render map's skins, then the per-port override
-    let margs = match crate::skin_map::apply_args(args, path, true) {
+    // `--skins MAP.json` (alias `--skin-map`, skin_map.rs): the render map's skins, then the per-port override;
+    // without one, the replay's own metadata `skins` key (plan Task 7: installed or cached skins only, never fetched)
+    let margs = match crate::skin_map::apply_args_or_metadata(args, path, true, true) {
         None => args.to_vec(),
         Some(Ok(ids)) => crate::skin_map::with_enabled(args, &ids),
         Some(Err(e)) => {

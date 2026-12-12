@@ -101,16 +101,45 @@ pub fn resolve(map: &SkinMap, players: [Option<(u8, u8)>; 4], fetch: bool, insta
 /// the mods are mounted), return the mod ids to mount, and set the per-port override. Call before
 /// `set_engine_mods`. None: no map given.
 pub fn apply_args(args: &[String], replay: &str, fetch: bool) -> Option<Result<Vec<String>, String>> {
+    apply_args_or_metadata(args, replay, fetch, false)
+}
+
+/// [`apply_args`], and with `from_metadata` (a local replay played without `--skins`, plan Task 7): the replay's own
+/// metadata `skins` key as the map, never fetched (shown only when the skin is already installed or cached).
+pub fn apply_args_or_metadata(args: &[String], replay: &str, fetch: bool, from_metadata: bool) -> Option<Result<Vec<String>, String>> {
     let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
-    let path = get("--skins").or_else(|| get("--skin-map"))?;
+    let path = get("--skins").or_else(|| get("--skin-map"));
+    let data = melee_data::slp::read_replay(replay).ok();
+    let meta = match (&path, from_metadata, &data) {
+        (None, true, Some(d)) => crate::slp_export::skins_of(d),
+        _ => Vec::new(),
+    };
+    if path.is_none() && meta.is_empty() {
+        return None;
+    }
+    let fetch = fetch && path.is_some();
     Some((|| {
-        let map = load(Path::new(&path))?;
-        let slp = melee_data::slp::read_replay(replay).map_err(|e| e.to_string()).and_then(|d| melee_data::slp::parse(&d, false))?;
+        let data = data.ok_or("the replay cannot be read")?;
+        let slp = melee_data::slp::parse(&data, false)?;
         let info = slp.info.as_ref().ok_or("the replay has no Game Start")?;
         let players: [Option<(u8, u8)>; 4] = std::array::from_fn(|i| {
             let p = info.player(i);
             (p.ptype != 3).then_some((p.ckind, p.costume))
         });
+        let map = match &path {
+            Some(p) => load(Path::new(p))?,
+            None => {
+                eprintln!("skins: the replay's metadata names {} skin(s) (shown only if installed or cached)", meta.len());
+                let mut m = SkinMap::default();
+                for (port, src) in &meta {
+                    let i = *port as usize - 1;
+                    if let Some((c, k)) = players[i] {
+                        m.ports[i] = Some(MapEntry { source: *src, character: c, colour: k, why: "replay".into() });
+                    }
+                }
+                m
+            }
+        };
         let mods = get("--mods").map(std::path::PathBuf::from).or_else(crate::skin_store::mods_dir).ok_or("--skins needs a mods folder (--mods / mods_dir= / MELEE_MODS_DIR)")?;
         let store = crate::skin_store::Store::from_env(Some(mods.clone()));
         let mut ids = Vec::new();

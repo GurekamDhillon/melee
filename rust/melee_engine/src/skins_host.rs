@@ -1189,6 +1189,24 @@ pub fn set_shareable(fk: i32, idx: i32, ok: bool) {
 pub fn Shareable(fk: i32, idx: i32) -> bool {
     live().and_then(|r| r.row(fk, idx)).is_some_and(|r| r.shareable && r.source.is_some())
 }
+/// The retail colour costume `color` of character `ck` stands in for: a skin row's `like` colour, else `color` itself.
+/// What the .slp Game Start records (slp_export::game_info), so other readers never see a skin index.
+pub fn RetailColorCK(ck: i32, color: i32) -> i32 {
+    let fk = sk_fk(ck);
+    match live() {
+        Some(r) if fk >= 0 && r.row(fk, color).is_some() => r.like(fk, color),
+        _ => color,
+    }
+}
+/// The identity of the skin costume `color` of `ck` shows, when it may leave this machine (shareable and sourced).
+pub fn ShownSourceCK(ck: i32, color: i32) -> Option<SkinSource> {
+    let fk = sk_fk(ck);
+    if fk < 0 {
+        return None;
+    }
+    let r = live()?.row(fk, color)?;
+    r.source.filter(|_| r.shareable)
+}
 /// A skin costume's identity (None: an original costume, or a local skin without `source`).
 pub fn Source(fk: i32, idx: i32) -> Option<SkinSource> {
     live()?.row(fk, idx)?.source

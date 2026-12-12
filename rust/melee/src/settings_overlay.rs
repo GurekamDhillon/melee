@@ -201,6 +201,22 @@ fn msaa_row() -> Row {
     r
 }
 
+/// Anisotropic filtering (live: the renderer rebuilds its samplers): the levels up to the device's (all five before a
+/// renderer exists). Default 4x.
+fn aniso_row() -> Row {
+    let all = [("Off", "1"), ("2x", "2"), ("4x", "4"), ("8x", "8"), ("16x", "16")];
+    let max = melee_gx::render::SUPPORTED_ANISO.load(std::sync::atomic::Ordering::Relaxed);
+    let opts: Vec<(&str, &str)> = all.iter().copied().filter(|(_, v)| max == 0 || v.parse::<u32>().unwrap() <= max).collect();
+    let mut r = choice("anisotropy", "Texture filtering", &opts, "4", true, "Sharper floors and walls at an angle.");
+    // a saved level the device lacks shows as the one the renderer clamped it to
+    let want = cfg_val("anisotropy").and_then(|v| crate::display::parse_aniso(&v)).unwrap_or(4);
+    let got = melee_gx::render::clamp_aniso(want, if max == 0 { 16 } else { max }).to_string();
+    if let Kind::Choice(c) = &r.kind {
+        r.value = c.iter().position(|o| o.1 == got).unwrap_or(0) as i32;
+    }
+    r
+}
+
 impl Overlay {
     /// Voice chat's per-player mute rows ("Mute P2"), at the end of the AUDIO page while a voice session runs (Hero's
     /// "Players in this match"); `talking` marks who is heard now. Each tick while open.
@@ -230,13 +246,12 @@ impl Overlay {
         }
     }
 
-    /// Rebuild the MSAA row once the renderer knows the device's sample counts (the overlay may be built first).
+    /// Rebuild the MSAA and texture filtering rows once the renderer knows what the device supports (the overlay may
+    /// be built first).
     pub fn refresh_msaa(&mut self) {
-        let r = msaa_row();
-        for page in self.pages.iter_mut() {
-            if let Some(x) = page.rows.iter_mut().find(|x| x.key == "msaa") {
+        for r in [msaa_row(), aniso_row()] {
+            if let Some(x) = self.pages.iter_mut().flat_map(|p| p.rows.iter_mut()).find(|x| x.key == r.key) {
                 *x = r;
-                return;
             }
         }
     }
@@ -373,6 +388,7 @@ impl Overlay {
             choice("interp_mode", "Interpolation mode", &[("Interpolate", "interpolate"), ("Extrapolate", "extrapolate")], "interpolate", true, "Extrapolate adds no latency."),
             choice("render_scale", "Internal resolution", &[("Auto", "auto"), ("1x", "1"), ("2x", "2"), ("3x", "3"), ("4x", "4"), ("6x", "6"), ("8x", "8")], "auto", true, "x 480 lines."),
             msaa_row(),
+            aniso_row(),
         ];
         let devices = cached_devices();
         let devices_pending = devices.is_none();

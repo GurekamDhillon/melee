@@ -1661,7 +1661,7 @@ impl RetailPlay {
                         _ => p.interp = Some(c.value == "on"),
                     }
                 }
-                "interp_mode" | "render_scale" => self.video.push((c.key.clone(), c.value.clone())),
+                "interp_mode" | "render_scale" | "anisotropy" => self.video.push((c.key.clone(), c.value.clone())),
                 "widescreen" => {
                     // renderer-side widescreen only (the camera mode is fixed for the run): the game's view hooks keep
                     // answering 4:3, the presenter widens, the next frame takes the new content aspect
@@ -2206,6 +2206,7 @@ impl RetailPlay {
             match k.as_str() {
                 "vsync" => p.set_vsync(v == "1"),
                 "render_scale" => p.set_render_scale(v.parse().ok()),
+                "anisotropy" => p.set_anisotropy(v.parse().unwrap_or(1)),
                 "interp_mode" => p.set_interp_mode(melee_gx::interp::Mode::parse(&v).unwrap_or_default()),
                 "widescreen" => p.set_true_widescreen(melee_engine::view::renderer_widen()),
                 _ => {}

@@ -7,7 +7,7 @@
 //!
 //! Mapping (our settings.cfg key / value -> his key / value), the reverse of `launcher_compat::map_settings`:
 //! `widescreen` 0/1 -> `widescreen` (and `truewidescreen 0` when turned off), `fullscreen` off|borderless|exclusive ->
-//! `fullscreen` + `exclusivefullscreen`, `vsync` 0/1, `render_scale` auto|N -> `scale` 0|N, `msaa` N, `volume`,
+//! `fullscreen` + `exclusivefullscreen`, `vsync` 0/1, `render_scale` auto|N -> `scale` 0|N, `msaa` N, `anisotropy` N, `volume`,
 //! `music`. Our other rows (overlays, game, customize) live in settings.cfg only.
 use std::path::Path;
 
@@ -118,6 +118,7 @@ pub fn to_port(key: &str, value: &str, ini: &PortIni) -> Vec<(&'static str, Stri
         "vsync" => vec![("vsync", (on(value) as u8).to_string())],
         "render_scale" => vec![("scale", if value == "auto" { "0".into() } else { value.to_string() })],
         "msaa" => vec![("msaa", value.to_string())],
+        "anisotropy" => vec![("anisotropy", value.to_string())],
         "volume" => vec![("volume", value.to_string())],
         "music" => vec![("music", value.to_string())],
         _ => vec![],
@@ -135,6 +136,7 @@ pub fn from_port(ini: &PortIni) -> Vec<(String, String)> {
                 "MELEE_WIDESCREEN" => "widescreen",
                 "MELEE_RENDER_SCALE" => "render_scale",
                 "MELEE_MSAA" => "msaa",
+                "MELEE_ANISOTROPY" => "anisotropy",
                 "MELEE_VSYNC" => return Some(("vsync".into(), if v == "on" { "1".into() } else { "0".into() })),
                 "MELEE_VOLUME" => "volume",
                 "MELEE_MUSIC" => "music",

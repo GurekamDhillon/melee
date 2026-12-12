@@ -165,6 +165,10 @@ pub fn map_settings_notes(kv: &[(String, String)]) -> (Vec<(String, String)>, Ve
         let m = [8, 4, 2, 1].into_iter().find(|&n| m >= n).unwrap_or(1);
         out.push(("MELEE_MSAA".into(), m.to_string()));
     }
+    // his anisotropic filtering (1/2/4/8/16, the same key and levels as ours)
+    if let Some(a) = get("anisotropy").and_then(crate::display::parse_aniso) {
+        out.push(("MELEE_ANISOTROPY".into(), a.to_string()));
+    }
     if let Some(v) = get("vsync") {
         out.push(("MELEE_VSYNC".into(), if on(v) { "on" } else { "off" }.into()));
     }

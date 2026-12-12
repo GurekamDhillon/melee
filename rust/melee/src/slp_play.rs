@@ -405,6 +405,17 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
         log("live: the file is still being written; it plays as it grows (Watch live)");
         Live { path: path.to_string(), len: d.len(), changed: Instant::now(), checked: Instant::now() }
     });
+    // the director camera (director.rs; --camera auto | --camera-script FILE): presentation only
+    if get("--camera").is_some() || get("--camera-script").is_some() {
+        let file = melee_data::slp::read_replay(path).map_err(|e| e.to_string()).and_then(|d| melee_data::slp::parse(&d, true));
+        match file.and_then(|f| crate::director::from_args(args, &f, "replay")) {
+            Ok(_) => {}
+            Err(e) => {
+                eprintln!("play: {e}");
+                return ExitCode::from(2);
+            }
+        }
+    }
     // SAFETY: single-threaded start-up, before the engine reads them.
     unsafe {
         std::env::set_var("MELEE_TEST_SEED", seed.to_string());

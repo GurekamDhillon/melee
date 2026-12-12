@@ -112,6 +112,8 @@ mod mu_np;
 mod yougame_search;
 mod room_keeper;
 mod play_net;
+// the director camera (replay playback and `melee clip`; presentation only)
+mod director;
 mod slp_export;
 mod live_out;
 mod spectate;
@@ -798,6 +800,8 @@ fn main_inner() -> ExitCode {
         Some("slpconform") => slpconform::slpconform(&args),
         // `melee clip`: a replay range rendered headless and encoded with NVENC (clip.rs); offline, off unless invoked
         Some("clip") => clip::clip(&args),
+        // `melee director`: the auto-director's camera script for a replay, for review (director.rs)
+        Some("director") => director::director_cmd(&args),
         Some("hardening-check") => hardening::run(&args),
         // `melee gx-mode [--headless]`: the GX decode mode a rollback run of this exe would take, and why (gate.sh)
         Some("gx-mode") => {

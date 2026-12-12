@@ -250,9 +250,28 @@ pub fn at_match_launch(cl: &mut melee_net::slippi::Client, local_port: u8, remot
     ov
 }
 
-/// A worker thread fetches and stages an approved skin (skin_store); never the game thread, never blocking the match.
+/// Wait until no rollback game is alive (nucleus/mod.rs: no network starts during a netplay session). False when the
+/// wait ran out (`limit`).
+pub(crate) fn wait_out_netplay(limit: std::time::Duration) -> bool {
+    let t = std::time::Instant::now();
+    while melee_modes::tu::slippi_css::rollback_is_live() {
+        if t.elapsed() > limit {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    true
+}
+
+/// A worker thread fetches and stages an approved skin (skin_store) once the match is over: never the game thread,
+/// never during a netplay session (it waits the match out, up to an hour, then gives up).
 fn fetch_in_background(src: SkinSource, mods: Option<std::path::PathBuf>) {
     let _ = std::thread::Builder::new().name("skin fetch".into()).spawn(move || {
+        // the match starts right after the launch: let the rollback game come up, then wait it out
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        if !wait_out_netplay(std::time::Duration::from_secs(3600)) {
+            return;
+        }
         let _s = melee_engine::arena::SysScope::enter();
         let st = crate::skin_store::Store::from_env(mods);
         match st.install(&src) {

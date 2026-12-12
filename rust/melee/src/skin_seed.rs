@@ -152,6 +152,9 @@ pub fn start_at_launch(mods: Option<std::path::PathBuf>) {
     }
     let Some(mods) = mods else { return };
     let _ = std::thread::Builder::new().name("skin seeds".into()).spawn(move || {
+        if !crate::skin_exchange::wait_out_netplay(Duration::from_secs(24 * 3600)) {
+            return;
+        }
         let _s = melee_engine::arena::SysScope::enter();
         let st = crate::skin_store::Store::from_env(Some(mods.clone()));
         let on_disk = crate::skin_store::installed_sources(&mods);
@@ -171,7 +174,11 @@ pub fn start_at_launch(mods: Option<std::path::PathBuf>) {
                 st.install(s).map_err(SeedErr::Other)?;
                 Ok(n)
             },
-            &mut || std::thread::sleep(PACE),
+            // between downloads; and never during a netplay session (nucleus/mod.rs): a match waits it out
+            &mut || {
+                std::thread::sleep(PACE);
+                crate::skin_exchange::wait_out_netplay(Duration::from_secs(24 * 3600));
+            },
         );
     });
 }

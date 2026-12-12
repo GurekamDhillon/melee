@@ -2,7 +2,8 @@
 //! its cache, the download queue, pictures and installs, and the catalogs the in-game browser reads (browser.rs fills
 //! the gd-ui lists from [`Engine::view`] and passes its requests here).
 //!
-//! NO NETWORK OR DISK WORK RUNS ON THE GAME THREAD, AND NONE STARTS DURING A NETPLAY SESSION. The game thread only
+//! NO NETWORK OR DISK WORK RUNS ON THE GAME THREAD, AND NONE STARTS DURING A NETPLAY SESSION. (The skin fetches outside
+//! this engine, skin_exchange.rs and skin_seed.rs, keep the same rule: their threads wait while a rollback game is alive.) The game thread only
 //! `try_lock`s the shared state (a worker holding it costs the browser one stale frame, never a wait), copies small
 //! finished records out, and sets flags. Threads, started the first time the Nucleus view opens, kept for the process:
 //!   catalog : the sync (`catalog::sync_run`: a full keyset page-through once, then `updated_since` + the removed feed,

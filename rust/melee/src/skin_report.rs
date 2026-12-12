@@ -155,6 +155,19 @@ impl Queue {
         self.v.retain(|p| !(p.r.set_id == r.set_id && p.r.game_no == r.game_no));
         self.v.push(Pending { r, tries: 0, next_at: now });
     }
+    /// No token to post with: drop the reports of finished sets, and put the rest off by `wait`.
+    pub fn without_token(&mut self, now: Instant, set_live: &dyn Fn(i64) -> bool, wait: Duration) -> Vec<String> {
+        let mut log = Vec::new();
+        self.v.retain_mut(|p| {
+            if !set_live(p.r.set_id) {
+                log.push(format!("skin report set {} game {} port {}: given up, the set is over (no sign-in)", p.r.set_id, p.r.game_no, p.r.port));
+                return false;
+            }
+            p.next_at = p.next_at.max(now + wait);
+            true
+        });
+        log
+    }
     /// Take another queue's reports (pushed while this one was out being posted).
     pub fn absorb(&mut self, other: &mut Queue) {
         for p in other.v.drain(..) {
@@ -383,6 +396,17 @@ mod tests {
         // the opponent's skin is never reported by this client; port 2 local with its own skin is
         let r = at_game_start(7, 1, 1, &p, None, None, 0x10, 31).unwrap();
         assert_eq!((r.port, r.game_key.as_str()), (2, "s:00000010:31:2:20"));
+    }
+
+    #[test]
+    fn no_token_backs_off_and_drops_ended_sets() {
+        let mut q = Queue::default();
+        let t = Instant::now();
+        q.push(rep(1, 1), t);
+        q.push(rep(2, 1), t);
+        let l = q.without_token(t, &|set| set == 1, Duration::from_secs(60));
+        assert_eq!((q.len(), l.len()), (1, 1));
+        assert_eq!(q.next_due_in(t), Some(Duration::from_secs(60)));
     }
 
     #[test]

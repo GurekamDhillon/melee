@@ -1487,9 +1487,9 @@ impl Worker {
                 Some(u) if u < poll => (u.max(Duration::from_secs(1)), true),
                 _ => (poll, false),
             };
-            // a skin report's next try may come first too (it never waits for a poll; a fight does not hold it back:
-            // it is one small post off the game thread)
-            let rep = REPORTS.with(|q| q.next_due_in(Instant::now()));
+            // a skin report's next try may come first too (it never waits for a poll); a fight holds it back, as it
+            // holds the uploads: it goes when the fight ends (Cmd::InMatch(false))
+            let rep = if self.in_match { None } else { REPORTS.with(|q| q.next_due_in(Instant::now())) };
             let (wait, upload_only) = match rep {
                 Some(r) if r < wait => (r.max(Duration::from_millis(200)), upload_only),
                 _ => (wait, upload_only),
@@ -1593,6 +1593,7 @@ impl Worker {
             Cmd::InMatch(on) => {
                 let was = std::mem::replace(&mut self.in_match, on);
                 if match_ended(was, on) {
+                    self.reports_step();
                     self.upload_all();
                 }
             }
@@ -1875,13 +1876,22 @@ impl Worker {
     /// Post the due skin reports (skin_report.rs, amendment A7 §1): 204 done, other 4xx dropped with one line, 429 /
     /// 5xx / no answer again later (Retry-After honoured), given up once the set is over. On this thread only.
     fn reports_step(&mut self) {
-        if REPORTS.with(|q| q.is_empty()) {
+        if REPORTS.with(|q| q.is_empty()) || self.in_match {
             return;
         }
-        let Some(t) = self.token() else { return };
+        let live = |set: i64| IN_SET.load(Ordering::Relaxed) == set;
+        let Some(t) = self.token() else {
+            // no token (signed out, a refresh failing): drop what belongs to a finished set and wait a while, rather
+            // than waking every moment to ask for a token again
+            let lines = REPORTS.with(|q| q.without_token(Instant::now(), &live, Duration::from_secs(60)));
+            for l in lines {
+                log(&l);
+            }
+            return;
+        };
         let base = self.base.clone();
         let mut q = REPORTS.with(std::mem::take);
-        let lines = q.step(Instant::now(), &|set| IN_SET.load(Ordering::Relaxed) == set, &mut |body| ladder_api::call_answer(&base, "POST", "/ladder/api/skins/report", &t, Some(body)));
+        let lines = q.step(Instant::now(), &live, &mut |body| ladder_api::call_answer(&base, "POST", "/ladder/api/skins/report", &t, Some(body)));
         REPORTS.with(|r| {
             // reports queued meanwhile stay
             let mut fresh = std::mem::take(r);

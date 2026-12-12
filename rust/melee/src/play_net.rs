@@ -2693,7 +2693,9 @@ pub struct SlippiRun {
     out: Option<String>,
     padgen: Option<u32>,
     /// `--padgen bot[:SEED]` (MELEE_SLIPPI_NP_PADGEN=bot): the test-only pad bot plays this side (pad_bot.rs)
-    bot: Option<crate::pad_bot::Feed>,
+    /// shared with the session's `frame_input` (a catch-up frame live_sample reaches first gets the same pad)
+    bot: Option<std::rc::Rc<std::cell::RefCell<crate::pad_bot::Feed>>>,
+    bot_fi: bool,
     /// test hook `MELEE_NP_START_AT=N`: Start held on online frames N..N+3, logged once (a field, not a static: the
     /// rollback snapshot covers every static, so a static flag rewinds with the game and logs again)
     start_at: Option<i32>,
@@ -2764,6 +2766,11 @@ impl SlippiRun {
 }
 
 impl NetDriver {
+    /// The pad bot plays this match's local side (`--slippi-padgen bot`): it feeds the session itself.
+    pub fn bot_drives(&self) -> bool {
+        self.slippi.as_ref().is_some_and(|s| s.bot.is_some())
+    }
+
     /// `play --slippi-mm URL --slippi-port P --slippi-code C [--slippi-mm-mode direct|unranked] [--slippi-search C]
     /// [--slippi-delay D] [--slippi-frames N --slippi-out CSV] [--slippi-max-seconds S]`: matchmaking (a loopback
     /// mock unless --slippi-mm-real), the Slippi connection and the selections, before the window. Returns the driver
@@ -2844,7 +2851,8 @@ impl NetDriver {
             frames: arg(&sub, "--frames").and_then(|v| v.parse().ok()),
             out: arg(&sub, "--out"),
             padgen: arg(&sub, "--padgen").and_then(|v| v.parse().ok()),
-            bot: crate::pad_bot::for_netplay(&sub, l.local_port, l.remote_port, tag).map(|b| crate::pad_bot::Feed::new(b, tag)),
+            bot: crate::pad_bot::for_netplay(&sub, l.local_port, l.remote_port, tag).map(|b| std::rc::Rc::new(std::cell::RefCell::new(crate::pad_bot::Feed::new(b, tag)))),
+            bot_fi: false,
             start_at: std::env::var("MELEE_NP_START_AT").ok().and_then(|v| v.parse().ok()),
             start_logged: false,
             lras_at: std::env::var("MELEE_NP_LRAS_AT").ok().and_then(|v| v.parse().ok()),
@@ -3017,13 +3025,23 @@ impl NetDriver {
             s.request_wait(step.hold);
         }
         let extra = step.advance as i32;
+        // the pad bot feeds the session's live sample too (once per match; np_script_begin leaves it alone), so a
+        // catch-up frame sampled before this loop reaches it gets the bot's pad, the one sent (the closure's box on the
+        // system heap: this runs in the game's scope)
+        if let (Some(b), false) = (sr.bot.as_ref(), sr.bot_fi) {
+            let _h = melee_engine::arena::SysScope::enter();
+            let b = b.clone();
+            let d = sr.delay;
+            s.frame_input = Some(Box::new(move |ff| if online(ff) <= d { melee_net::session::rb_neutral_raw() } else { b.borrow_mut().pad(ff) }));
+            sr.bot_fi = true;
+        }
         for ff in (sr.last_local + 1).max(f)..=f + sr.delay + extra {
             let mut i = match (sr.padgen, s.frame_input.as_mut()) {
                 // the delay frames (online 1..=delay) are neutral, as Slippi Dolphin (and mu_play) send them: the peer
                 // never gets ours for them, so our own record must not hold another pad (rv29 H2)
                 _ if online(ff) <= sr.delay => melee_net::session::rb_neutral_raw(),
                 // the pad bot reads the match as it stands (frame f) for this pad (f + delay)
-                _ if sr.bot.is_some() => sr.bot.as_mut().map_or_else(melee_net::session::rb_neutral_raw, |b| b.pad(ff)),
+                _ if sr.bot.is_some() => sr.bot.as_ref().map_or_else(melee_net::session::rb_neutral_raw, |b| b.borrow_mut().pad(ff)),
                 (Some(gs), _) => melee_net::session::rb_gen(gs, lp * 2, ff),
                 // a pad script by game frame (RetailPlay::np_script_in), once per local frame in order (rv26 M3)
                 (None, Some(f)) => f(ff),

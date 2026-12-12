@@ -401,6 +401,8 @@ impl Bot {
         self.phase = Phase::Approach;
         self.hold = 0;
         self.t = 0;
+        self.climb = 0;
+        self.going_up = false;
     }
 
     /// This frame's pad, or None outside a match (the fighters are not there): the caller leaves the pad alone.
@@ -450,6 +452,7 @@ impl Bot {
         // on the ledge: wait out the catch, then climb (stick toward the stage); jump up if it is still there
         if (AS_CLIFF_FIRST..=AS_CLIFF_LAST).contains(&me.action) {
             self.reset_plan();
+            self.up_b_at = None; // so does the ledge (a ledge hang reads as airborne)
             if self.ledge_t == 0 {
                 self.c.ledges += 1;
             }
@@ -463,9 +466,11 @@ impl Bot {
         }
         self.ledge_t = 0;
         // hit: drift toward the stage (it reads as DI / survival drift); nothing else can act
-        if me.hitstun || me.hitlag > 0.0 {
+        // (hitstun only: the bot's own hitlag, its hit landing or its shield blocking, is not being hit)
+        if me.hitstun {
             self.reset_plan();
             self.shield = 0;
+            self.up_b_at = None; // a hit gives the up-B back
             return if me.x.abs() > s.edge - 20.0 || me.y < s.ground { Pad::stick(home(me, s) * 100, 0) } else { Pad::default() };
         }
         if let Some(n) = self.excursion.filter(|&n| n > 0) {
@@ -486,6 +491,8 @@ impl Bot {
                     self.exc = 0;
                 } else if !me.air {
                     return Pad::stick(self.exc_side * 100, 0);
+                } else if self.exc == 2 && up_b(me.kind) == UpB::None {
+                    self.exc = 0; // no up-B to come back with: never burn the jump
                 } else if self.exc == 2 && me.vy <= 0.0 && me.jumps_used < me.max_jumps && me.x.abs() > s.edge {
                     self.exc = 0;
                     self.last_jump = Some(now);
@@ -660,6 +667,9 @@ impl Bot {
                 let done = || {
                     if cur.kind == Kind::Jump {
                         me.air
+                    } else if me.air {
+                        // an aerial is over when the fighter is back in a jump / fall state (25..=34)
+                        self.t >= 4 && (me.iasa || (25..=34).contains(&me.action))
                     } else {
                         self.t >= 4 && (me.iasa || actionable(me.action))
                     }
@@ -770,7 +780,9 @@ impl Bot {
             if go {
                 self.up_b_at = Some(now);
                 self.c.up_bs += 1;
-                let mut p = self.aim(me, s, upb);
+                // the press itself straight up (a stick under the special threshold reads as side-B or down-B); the
+                // aim follows on the charge's frames (Fox / Falco read it at the charge's end, the teleports later)
+                let mut p = if upb == UpB::Aimed { Pad::stick(0, 90) } else { self.aim(me, s, upb) };
                 p.buttons = BTN_B;
                 return p;
             }
@@ -831,7 +843,7 @@ pub fn parse_padgen(v: &str) -> Option<PadGen> {
 /// Direct, a mock or a loopback pairing only). `Err` is the line to log.
 pub fn allowed(agent: bool, real_mm: bool, mode: i32) -> Result<(), &'static str> {
     if !agent {
-        return Err("pad bot refused: not an agent / test run (a pad script, MELEE_WINDOW_HIDDEN=1, MELEE_AGENT_SLIPPI_DIRECT or --headless)");
+        return Err("pad bot refused: not an agent / test run (a pad script, MELEE_WINDOW_HIDDEN=1 or MELEE_AGENT_SLIPPI_DIRECT; offline also --headless)");
     }
     if real_mm && mode != melee_modes::tu::slippi_online::MODE_DIRECT {
         return Err("pad bot refused: a real Unranked / Ranked queue (Direct, mock and loopback matches only)");
@@ -843,8 +855,19 @@ pub fn allowed(agent: bool, real_mm: bool, mode: i32) -> Result<(), &'static str
 /// or None (not asked, or refused: logged with `tag`).
 pub fn for_netplay(args: &[String], local: u8, remote: u8, tag: &str) -> Option<Bot> {
     let v = crate::slippi_np::arg_value(args, "--padgen")?;
-    let Some(PadGen::Bot(seed)) = parse_padgen(&v) else { return None };
-    let real = args.iter().any(|a| a == "--mm-real");
+    let seed = match parse_padgen(&v) {
+        Some(PadGen::Bot(seed)) => seed,
+        Some(PadGen::Seed(_)) => return None,
+        None => {
+            eprintln!("melee: {tag}: --padgen {v}: not a seed, `bot` or `bot:SEED` (no generated pads)");
+            return None;
+        }
+    };
+    // a real queue: real-net matchmaking, or a YouGame rooms route (an external queue, unless its URL is loopback)
+    let route = crate::slippi_np::arg_value(args, "--route");
+    let yougame = matches!(route.as_deref(), Some("yougame" | "blend"))
+        && !crate::slippi_np::arg_value(args, "--mm").is_some_and(|u| u.contains("127.0.0.1") || u.contains("localhost"));
+    let real = args.iter().any(|a| a == "--mm-real") || yougame;
     let mode = crate::agent_direct::mm_mode(crate::slippi_np::arg_value(args, "--mm-mode").as_deref());
     match allowed(crate::agent_direct::agent_run(), real, mode) {
         Ok(()) => {
@@ -1040,6 +1063,11 @@ impl Offline {
     /// Drive the bots' channels (in a match only). Returns the channels driven.
     pub fn apply(&mut self, st: &mut [melee_types::PADStatus; 4]) -> u32 {
         let mut driven = 0;
+        // never online: a Slippi match takes the bot only through its own gated path (MELEE_SLIPPI_NP_PADGEN); a native
+        // netplay run gets no offline bot at all (retail_flow attach_pad_bot)
+        if melee_core::slippi_online::is_on() {
+            return 0;
+        }
         for (b, ch) in self.bots.iter_mut().flatten() {
             let v = read_view(b);
             if let Some(p) = b.step(&v) {
@@ -1126,7 +1154,7 @@ mod tests {
         let me = Fighter { air: true, vy: -2.0, jumps_used: 2, ..f(s.edge + 30.0, s.ground - 30.0) };
         let p = b.step(&view(me, f(0.0, 0.0), GR_BATTLE)).unwrap();
         assert_eq!(p.buttons, BTN_B);
-        assert!(p.sx < 0 && p.sy > 0, "in and up: {p:?}");
+        assert!(p.sy >= 80, "pressed as an up-B: {p:?}");
         // then it holds the aim through the charge
         let me2 = Fighter { action: 360, ..me };
         let p2 = b.step(&view(me2, f(0.0, 0.0), GR_BATTLE)).unwrap();
@@ -1141,7 +1169,8 @@ mod tests {
         let me = Fighter { air: true, vy: -2.0, jumps_used: 2, ..f(s.edge - 10.0, s.ground - 30.0) };
         let p = b.step(&view(me, f(0.0, 0.0), GR_LAST)).unwrap();
         assert_eq!(p.buttons, BTN_B);
-        assert!(p.sx > 0 && p.sy > 0, "out and up: {p:?}");
+        let p = b.step(&view(Fighter { action: 360, ..me }, f(0.0, 0.0), GR_LAST)).unwrap();
+        assert!(p.sx > 0 && p.sy > 0, "aimed out and up: {p:?}");
     }
 
     #[test]
@@ -1286,7 +1315,7 @@ mod tests {
         assert_eq!((p.buttons, p.sx), (BTN_X, 100), "{p:?}");
         let me = Fighter { jumps_used: 2, ..me };
         let p = b.step(&view(me, f(0.0, 0.0), GR_BATTLE)).unwrap();
-        assert!(p.sx < 0, "{p:?}");
+        assert!(p.buttons == BTN_B && p.sy > 0 && p.sx <= 0, "then the up-B: {p:?}");
     }
 
     #[test]

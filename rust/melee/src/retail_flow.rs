@@ -2066,6 +2066,10 @@ impl RetailPlay {
         if self.np_script.is_some() {
             return;
         }
+        // the pad bot feeds the match itself (play_net tick_slippi): the script waits for the match's end
+        if self.net.as_ref().is_some_and(|n| n.bot_drives()) {
+            return;
+        }
         let Some(sc) = self.np_script_seed.take() else { return };
         let shared = std::rc::Rc::new(std::cell::RefCell::new(sc));
         let f = shared.clone();
@@ -2516,7 +2520,13 @@ impl Drop for SysHeap {
 }
 
 /// `MELEE_PAD_BOT` (test runs only, pad_bot.rs): the offline pad bot drives its channels in a match, after the pad script.
-fn attach_pad_bot(pads: &mut PadSystem, headless: bool) {
+fn attach_pad_bot(pads: &mut PadSystem, headless: bool, netplay: bool) {
+    if netplay {
+        if std::env::var_os(crate::pad_bot::OFFLINE_ENV).is_some() {
+            log("MELEE_PAD_BOT ignored: a netplay run (online the bot is MELEE_SLIPPI_NP_PADGEN=bot)");
+        }
+        return;
+    }
     if let Some(mut b) = crate::pad_bot::Offline::from_env(headless) {
         pads.bot = Some(Box::new(move |st| b.apply(st)));
     }
@@ -2532,7 +2542,7 @@ pub fn run(mut rp: RetailPlay, headless: bool) -> std::process::ExitCode {
     }
     if headless {
         let mut pads = PadSystem::headless();
-        attach_pad_bot(&mut pads, true);
+        attach_pad_bot(&mut pads, true, rp.net.is_some() || rp.spec_client.is_some());
         let limit = rp.max_frames.unwrap_or(60 * 600);
         let ticks = if rp.net.is_some() || rp.spec_client.is_some() {
             // netplay is real time: one tick per 1/60 s
@@ -2578,7 +2588,7 @@ pub fn run(mut rp: RetailPlay, headless: bool) -> std::process::ExitCode {
     }
     // the launcher's own controls, when it started us (launcher_compat.rs)
     crate::launcher_compat::apply_input(&mut pads);
-    attach_pad_bot(&mut pads, false);
+    attach_pad_bot(&mut pads, false, rp.net.is_some() || rp.spec_client.is_some());
     match melee_platform::run_windowed(rp, pads, cfg) {
         Ok((ticks, _)) => {
             log(&format!("closed after {ticks} ticks"));

@@ -85,6 +85,7 @@ mod frametime;
 mod slpcheck;
 mod slpconform;
 mod hardening;
+mod hide;
 // the DOL referee's move matrix (notes/referee.md 10.18): scratch referee builds only
 #[cfg(feature = "referee")]
 mod matrix;

@@ -1446,6 +1446,7 @@ pub(crate) fn window_title(spec: Option<&str>) -> String {
 }
 
 const USAGE: &str = "usage: melee play --iso DISC.iso [--time-secs N | --stocks N] [--items OFF|LOW|..] [--teams] [--match a,b/cpu9,..,STAGE] [--quit-after-matches N] [--shots] [--shot-dir DIR] [--quit-at-results] [--max-frames N] [--skip-intro] [--headless] [--no-audio]
+       playback only (--replay, --spectate): [--hide-names] [--hide-hud] (presentation only; MELEE_HIDE_NAMES / MELEE_HIDE_HUD)
        [--widescreen] [--fullscreen[=exclusive]] [--window WxH] [--render-scale N|auto] [--msaa N] [--vsync on|off] [--save-display]
        netplay host live output (display only, finalised frames): [--spectate-port N [--spectate-bind IP]] (Slippi spectate
        protocol, as Slippi Dolphin's 51441) [--relay-url ws(s)://.. --relay-key KEYFILE] (outbound to the bracket server)";
@@ -1541,6 +1542,10 @@ pub fn play(args: &[String]) -> ExitCode {
         }
         None => args,
     };
+    if feed.is_some() {
+        // --hide-names / --hide-hud (hide.rs): a .mrpl replay or a spectated match only, never a match being played
+        crate::hide::apply(args, if spec_target.is_some() { "spectate" } else { "replay" });
+    }
     crate::prof::set_gated(std::env::var_os("MELEE_SAMPLE_GATE").map_or(true, |v| v != "0"));
     // `play` never snapshots the game arena (no rollback offline): big free blocks may give their pages back.
     melee_engine::arena::set_trim(std::env::var_os("MELEE_ARENA_NO_TRIM").is_none());

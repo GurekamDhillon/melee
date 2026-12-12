@@ -20,7 +20,7 @@ mkdir -p "$out/rust" "$out/dump"
 map=$(sed -n '/^## Mismatching functions/,/^## /p' "$ws/docs/rust-port/notes/fp-audit.md" | awk -F'|' 'NF>4 && $2 ~ /[0-9A-F]{8}/ {gsub(/ /,"",$2); gsub(/ /,"",$3); print $2, $3}')
 fns=$(echo "$map" | awk '{print $2}' | tr '\n' ',')
 fns="$fns$(echo "$map" | awk '{print tolower($2)}' | tr '\n' ',')"
-MELEE_WINDOW_UNFOCUSED=1 MELEE_VOLUME=3 MELEE_FPTRACE_FN="$fns" MELEE_FPTRACE_MINOPS=$minops MELEE_FPTRACE_PER=$per \
+MELEE_WINDOW_UNFOCUSED=1 MELEE_VOLUME=0 MELEE_FPTRACE_FN="$fns" MELEE_FPTRACE_MINOPS=$minops MELEE_FPTRACE_PER=$per \
   MELEE_FPTRACE_DIR="$(cygpath -w "$out/rust")" MELEE_FPTRACE_EXIT=1 \
   "$exe" slpcheck --slp "$slp" --iso "$GW_ISO_VANILLA" > "$out/rust.log" 2>&1
 at=""

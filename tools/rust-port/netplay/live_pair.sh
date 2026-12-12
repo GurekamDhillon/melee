@@ -14,7 +14,7 @@ name=$1
 exe="$repo/build/cargo/${PROFILE:-release}/melee.exe"
 out="${NP_SCRATCH:-${TEMP:-/tmp}/np}"; mkdir -p "$out"
 port=$((52600 + RANDOM % 300)); slport=$((port + 400)); rport=$((port + 800))
-export MELEE_VOLUME=3 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1
+export MELEE_VOLUME=0 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1
 common=(play ${HEADLESS---headless} --no-audio --iso "$GW_ISO_VANILLA" --time-secs ${SECS:-60} --max-frames 9000)
 live=()
 pids=()

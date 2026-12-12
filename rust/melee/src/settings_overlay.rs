@@ -16,7 +16,9 @@
 //! path into the game is the input boundary: while open it zeroes the owning port's pad (as an exclusive gd-ui
 //! capture does), before the recorder and the rollback submit, so a replay or a netplay peer sees exactly what this
 //! side played. It never masks a replay feed. None of its settings reach the simulation (cosmetics.rs's rule for
-//! skins).
+//! skins), but the GAME page's offline rules (the rows whose help starts "Offline"): `play` reads them at launch, for a
+//! plain offline run only (play.rs `offline_rules_allowed`), and they hold for the whole run; netplay never sees them,
+//! and a recording (.mrpl meta, .slp gameplayCodes) carries them to its playback.
 //!
 //! Reference (behaviour only, reimplemented): Hero's melee-unlocked PC settings overlay (`pc_settings.cpp`: F1 /
 //! Start + D-pad Down, category pages, restart notices).
@@ -301,6 +303,66 @@ fn msaa_row() -> Row {
     r
 }
 
+/// Anisotropic filtering (live: the renderer rebuilds its samplers): the levels up to the device's (all five before a
+/// renderer exists; only Off in low-spec mode, where the renderer forces it off). Default 16x (Melee Unlocked's).
+fn aniso_row() -> Row {
+    let all = [("Off", "1"), ("2x", "2"), ("4x", "4"), ("8x", "8"), ("16x", "16")];
+    let max = melee_gx::render::SUPPORTED_ANISO.load(std::sync::atomic::Ordering::Relaxed);
+    let opts: Vec<(&str, &str)> = all.iter().copied().filter(|(_, v)| max == 0 || v.parse::<u32>().unwrap() <= max).collect();
+    let lowspec = max == 1 && melee_gx::render::LOWSPEC.load(std::sync::atomic::Ordering::Relaxed);
+    let help = if lowspec { "Off in low-spec mode." } else { "Sharper floors and walls at an angle." };
+    let mut r = choice("anisotropy", "Texture filtering", &opts, "16", true, help);
+    // a saved level the device lacks shows as the one the renderer clamped it to
+    let want = cfg_val("anisotropy").and_then(|v| crate::display::parse_aniso(&v)).unwrap_or(16);
+    let got = melee_gx::render::clamp_aniso(want, if max == 0 { 16 } else { max }).to_string();
+    if let Kind::Choice(c) = &r.kind {
+        r.value = c.iter().position(|o| o.1 == got).unwrap_or(0) as i32;
+    }
+    r
+}
+
+/// The VIDEO page's quality preset row (Melee Unlocked's "Quality"): derived from the rows it sets, never saved itself.
+pub const QUALITY: &str = "video_quality";
+
+/// (shown, render_scale, msaa, anisotropy) per preset. Medium is the defaults (a fresh settings.cfg shows it); Low is
+/// the cheapest image (MU's Low / low-spec: native lines, no AA, no filtering); High adds 4x MSAA. The render scale's
+/// Auto already follows the window. Any other combination shows as Custom. On purpose not MU's table (Medium 2x / 4x
+/// filtering, High auto / 16x; its default is High and its AA is supersampling, ours MSAA): our Medium is the
+/// defaults (MU's High image without AA), and High is that plus MSAA. The first-run setup window's Quality
+/// (setup_window.rs) is a separate, older choice.
+/// Low-spec mode: the filtering row offers only Off (the renderer forces it), so every preset's filtering resolves to
+/// Off ([`preset_option`]); the row shows the preset whose scale and MSAA match, and a pick never overwrites the saved
+/// filtering level (that row does not change), which comes back once low-spec mode is off.
+const QUALITY_PRESETS: [(&str, &str, &str, &str); 3] = [("Low", "1", "1", "1"), ("Medium", "auto", "1", "16"), ("High", "auto", "4", "16")];
+
+fn quality_row() -> Row {
+    let mut c: Vec<(String, String)> = QUALITY_PRESETS.iter().map(|p| (p.0.to_string(), p.0.to_ascii_lowercase())).collect();
+    c.push(("Custom".into(), "custom".into()));
+    Row { key: QUALITY.into(), label: "Quality".into(), kind: Kind::Choice(c), value: 3, live: true, help: "Resolution, anti-aliasing and filtering at once.".into(), note: String::new() }
+}
+
+/// The option of `r` a preset's `want` lands on: the same stored value, else (a device without that MSAA / filtering
+/// level) the largest numeric option below it, as the renderer would clamp it.
+fn preset_option(r: &Row, want: &str) -> Option<i32> {
+    let Kind::Choice(c) = &r.kind else { return None };
+    if let Some(i) = c.iter().position(|o| o.1 == want) {
+        return Some(i as i32);
+    }
+    let w: u32 = want.parse().ok()?;
+    c.iter().enumerate().filter_map(|(i, o)| o.1.parse::<u32>().ok().filter(|&n| n <= w).map(|n| (n, i as i32))).max().map(|x| x.1)
+}
+
+/// Set the Quality row among `rows` (one page's) to the preset its render scale / MSAA / filtering rows match.
+fn sync_quality_rows(rows: &mut [Row]) {
+    let get = |k: &str| rows.iter().find(|r| r.key == k);
+    let (Some(scale), Some(msaa), Some(aniso)) = (get("render_scale"), get("msaa"), get("anisotropy")) else { return };
+    let matches = |p: &(&str, &str, &str, &str)| [(scale, p.1), (msaa, p.2), (aniso, p.3)].iter().all(|(r, want)| preset_option(r, want) == Some(r.value));
+    let i = QUALITY_PRESETS.iter().position(matches).unwrap_or(QUALITY_PRESETS.len()) as i32;
+    if let Some(q) = rows.iter_mut().find(|r| r.key == QUALITY) {
+        q.value = i;
+    }
+}
+
 impl Overlay {
     /// Voice chat's per-player mute rows ("Mute P2"), at the end of the AUDIO page while a voice session runs (Hero's
     /// "Players in this match"); `talking` marks who is heard now. Each tick while open.
@@ -330,15 +392,15 @@ impl Overlay {
         }
     }
 
-    /// Rebuild the MSAA row once the renderer knows the device's sample counts (the overlay may be built first).
+    /// Rebuild the device-dependent rows (MSAA, texture filtering) once the renderer knows what the device supports
+    /// (the overlay may be built first).
     pub fn refresh_msaa(&mut self) {
-        let r = msaa_row();
-        for page in self.pages.iter_mut() {
-            if let Some(x) = page.rows.iter_mut().find(|x| x.key == "msaa") {
+        for r in [msaa_row(), aniso_row()] {
+            if let Some(x) = self.pages.iter_mut().flat_map(|p| p.rows.iter_mut()).find(|x| x.key == r.key) {
                 *x = r;
-                return;
             }
         }
+        self.sync_quality();
     }
 }
 
@@ -457,6 +519,10 @@ impl Overlay {
         }
     }
 
+    /// The GAME page shows "Unlock everything" (and settings.cfg `unlock_all` is read: play.rs). Off: hidden and forced on,
+    /// hidden until the owner has tried it on a fresh card and an old card (Dec 11).
+    pub const UNLOCK_ALL_ROW: bool = false;
+
     /// The pages from the current settings; `volume` the live master volume.
     pub fn new(volume: i32) -> Overlay {
         let onoff = [("Off", "off"), ("On", "on")];
@@ -464,16 +530,19 @@ impl Overlay {
         // mode (the game's view hooks keep answering 4:3); the camera mode is fixed for the run. MSAA is baked into
         // every pipeline (the sample count), so it waits for the next launch.
         let wide_live = !melee_engine::view::camera_mode();
-        let video = vec![
+        let mut video = vec![
             toggle("widescreen", "Widescreen 16:9", false, wide_live, "Hor+ widescreen in matches (renderer-side: the sim is a 4:3 run's)."),
             choice("fullscreen", "Fullscreen", &[("Off", "off"), ("Borderless", "borderless"), ("Exclusive", "exclusive")], "off", false, "Alt+Enter toggles at any time."),
             toggle("vsync", "VSync", true, true, "Off: present as fast as the cap allows."),
             choice("fps_cap", "Frame cap", &[("Off", "off"), ("60", "60"), ("120", "120"), ("144", "144"), ("165", "165"), ("240", "240")], "off", true, "Presented frames per second; the game always runs at 60."),
             choice("interp", "Frame interpolation", &onoff, "off", true, "Render-only in-between frames, for testing. Off: one frame per 60 Hz tick."),
             choice("interp_mode", "Interpolation mode", &[("Interpolate", "interpolate"), ("Extrapolate", "extrapolate")], "interpolate", true, "Extrapolate adds no latency."),
+            quality_row(),
             choice("render_scale", "Internal resolution", &[("Auto", "auto"), ("1x", "1"), ("2x", "2"), ("3x", "3"), ("4x", "4"), ("6x", "6"), ("8x", "8")], "auto", true, "x 480 lines."),
             msaa_row(),
+            aniso_row(),
         ];
+        sync_quality_rows(&mut video);
         let devices = cached_devices();
         let devices_pending = devices.is_none();
         let audio = vec![Row {
@@ -499,13 +568,31 @@ impl Overlay {
             toggle("no_screen_shake", "No screen shake", false, true, "The rendered camera only; the game's camera is untouched (F7)."),
         ];
         let game = vec![
+            // pc_unlock_all (melee_engine): offline only (play.rs); netplay and the online select always have everything
+            toggle("unlock_all", "Unlock everything", true, false, "Offline: off, your save decides what is unlocked. Online has it all."),
             toggle("skip_intro", "Skip intro movie", false, false, "Boot straight to the title."),
             choice("input_delay", "Offline input delay", &[("0", "0"), ("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5"), ("6", "6"), ("7", "7"), ("8", "8")], "0", false, "Frames, offline matches only: practise netplay's delay."),
+            // read as each Slippi-wire match connects (np_hud::online_delay_setting): live from the next match
+            {
+                // shows the delay a match uses (an out-of-range or garbled settings.cfg value as np_hud reads it)
+                let mut r = choice("online_delay", "Online input delay", &[("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5"), ("6", "6"), ("7", "7"), ("8", "8")], "2", true, "Frames, Slippi online: more means fewer rollbacks. Next match.");
+                r.value = crate::np_hud::online_delay_setting() - 1;
+                r
+            },
             // the label is Melee Unlocked's (owner approval pending, 12-09)
             toggle("early_inputs", "Early inputs", true, false, "Send stick and button changes before the frame they are for."),
+            // Slippi's optional codes (melee_core::codes), offline only (play.rs: never netplay or a replay)
+            toggle("skip_results", "Skip results screen", false, false, "Offline VS: back to character select after each match."),
+            choice("frozen_stages", "Frozen stages", &[("Off", "off"), ("Stadium", "stadium"), ("All", "all")], "off", false, "Offline: Stadium never transforms; All also stills Yoshi's, Dream Land, FD."),
+            toggle("no_wobble", "Disable wobbling", false, false, "Offline: a 4th Ice Climbers hit on a grabbed fighter breaks the grab."),
+            toggle("ledge_grab_limit", "Ledge grab limit", false, false, "Offline time-outs: more than 45 ledge grabs loses."),
             link_handler_row(),
+            // Slippi's "Mods: Tournament" gameplay set (melee_core::codes::PRESET_TOURNAMENT), offline only (play.rs)
+            toggle("tournament_mode", "Tournament mode", false, false, "Offline: neutral spawns and the freeze glitch fix (Slippi's set)."),
             toggle("check_updates", "Check for updates", true, false, "Asks melee.rs for a newer version at start; nothing about you is sent."),
         ];
+        // Unlock everything is hidden while UNLOCK_ALL_ROW is off
+        let game: Vec<Row> = game.into_iter().filter(|r| Self::UNLOCK_ALL_ROW || r.key != "unlock_all").collect();
         // CHAT (chat.rs): Melee Unlocked's chat settings, live
         let chat = vec![
             choice("chat_mode", "Chat", &[("Everyone", "0"), ("Friends and Direct", "1"), ("Off", "2")], "0", true, "Who you see and can write to over a Slippi connection."),
@@ -583,6 +670,50 @@ impl Overlay {
             controls: crate::controls_page::State::new(),
             listen: None,
         }
+    }
+
+    fn row_mut(&mut self, key: &str) -> Option<&mut Row> {
+        self.pages.iter_mut().flat_map(|p| p.rows.iter_mut()).find(|r| r.key == key)
+    }
+
+    /// The preset the render scale / MSAA / filtering rows now match (Custom: none).
+    fn sync_quality(&mut self) {
+        for p in &mut self.pages {
+            sync_quality_rows(&mut p.rows);
+        }
+    }
+
+    /// Left / right on the Quality row: the next preset (Custom is only shown, never picked: from it, right is Low and
+    /// left High). Each row the preset changes is saved and reported as if it had been changed by hand.
+    fn pick_quality(&mut self, d: i32) {
+        let n = QUALITY_PRESETS.len() as i32;
+        let cur = self.row_mut(QUALITY).map_or(n, |q| q.value);
+        let next = if cur >= n { if d > 0 { 0 } else { n - 1 } } else { (cur + d).rem_euclid(n) };
+        let p = QUALITY_PRESETS[next as usize];
+        let (mut later, mut env) = (false, None);
+        for (key, want) in [("render_scale", p.1), ("msaa", p.2), ("anisotropy", p.3)] {
+            let Some(r) = self.row_mut(key) else { continue };
+            let Some(v) = preset_option(r, want) else { continue };
+            if r.value != v {
+                r.value = v;
+                later |= !r.live;
+                env = self.commit(key).or(env);
+            }
+        }
+        self.sync_quality();
+        // on a device where two presets resolve to the same rows (no MSAA, filtering capped), the row shows the one
+        // picked, so left / right keep moving through all three
+        if let Some(q) = self.row_mut(QUALITY) {
+            if q.value < n {
+                q.value = next;
+            }
+        }
+        let n = match env {
+            Some(e) => format!("{e} is set: it wins over settings.cfg"),
+            None if later => "anti-aliasing next launch".into(),
+            None => "applied".into(),
+        };
+        self.notice = Some((format!("{}: {n}", p.0), 150));
     }
 
     /// The launcher's settings window: no game to return to, so SESSION holds only "Close settings" (`action:quit`);
@@ -774,9 +905,23 @@ impl Overlay {
     fn change(&mut self, d: i32) {
         let (pi, ri) = (self.page, self.row);
         let r = &mut self.pages[pi].rows[ri];
+        if r.key == QUALITY {
+            return self.pick_quality(d);
+        }
         if r.key.is_empty() || !r.step(d) {
             return;
         }
+        let key = r.key.clone();
+        self.commit(&key);
+        if matches!(key.as_str(), "render_scale" | "msaa" | "anisotropy") {
+            self.sync_quality();
+        }
+    }
+
+    /// Save and report the row `key`'s new value (its notice, the caller's change).
+    /// Returns the `MELEE_<KEY>` that overrides the saved value, if one is set.
+    fn commit(&mut self, key: &str) -> Option<String> {
+        let Some(r) = self.pages.iter().flat_map(|p| p.rows.iter()).find(|r| r.key == key) else { return None };
         let (key, value, live) = (r.key.clone(), r.stored(), r.live);
         let env = format!("MELEE_{}", key.to_ascii_uppercase());
         let env_set = std::env::var_os(&env).is_some_and(|v| !v.is_empty());
@@ -798,6 +943,7 @@ impl Overlay {
         }
         eprintln!("settings overlay: {key} = {value}{}", if live { " (live)" } else { " (next launch)" });
         self.changes.push(Change { key, value, live });
+        env_set.then_some(env)
     }
 
     /// The input boundary. `live`: this tick's controller pads (not a replay's); `four`: what the game gets, masked
@@ -1214,6 +1360,70 @@ mod tests {
         let mut p = PADStatus::zeroed();
         p.button = b;
         p
+    }
+
+    #[test]
+    fn quality_preset_sets_its_rows_and_a_row_edit_makes_it_custom() {
+        let mut o = Overlay::new(40);
+        o.save = false;
+        let q = |o: &Overlay| o.row_state(QUALITY).unwrap().1;
+        let v = |o: &Overlay, k: &str| o.row_state(k).unwrap().1;
+        // the defaults (auto, MSAA off, 16x filtering) are Medium, whatever the host's settings.cfg holds
+        for (k, want) in [("render_scale", "auto"), ("msaa", "1"), ("anisotropy", "16")] {
+            let r = o.row_mut(k).unwrap();
+            r.value = preset_option(r, want).unwrap();
+        }
+        o.sync_quality();
+        assert_eq!(q(&o), "medium");
+        // right: High; each changed row is reported with its own live flag, the preset itself never
+        o.take_changes();
+        o.step_row(QUALITY, 1);
+        assert_eq!(q(&o), "high");
+        assert_eq!((v(&o, "render_scale"), v(&o, "msaa"), v(&o, "anisotropy")), ("auto".into(), "4".into(), "16".into()));
+        let ch = o.take_changes();
+        assert!(ch.iter().all(|c| c.key != QUALITY));
+        assert_eq!(ch, vec![Change { key: "msaa".into(), value: "4".into(), live: false }]);
+        // editing one of its rows: Custom
+        o.step_row("anisotropy", -1);
+        assert_eq!(q(&o), "custom");
+        // from Custom, right is Low
+        o.step_row(QUALITY, 1);
+        assert_eq!(q(&o), "low");
+        assert_eq!((v(&o, "render_scale"), v(&o, "msaa"), v(&o, "anisotropy")), ("1".into(), "1".into(), "1".into()));
+        // left from Low wraps to High; left from Custom is High
+        o.step_row(QUALITY, -1);
+        assert_eq!(q(&o), "high");
+        o.step_row("render_scale", 1);
+        assert_eq!(q(&o), "custom");
+        o.step_row(QUALITY, -1);
+        assert_eq!(q(&o), "high");
+        let only = |r: &mut Row, keep: &[&str]| {
+            if let Kind::Choice(c) = &mut r.kind {
+                c.retain(|x| keep.contains(&x.1.as_str()));
+            }
+            r.value = 0;
+        };
+        // low-spec mode (aniso_row offers only Off): the presets still tell apart by scale and MSAA, filtering is
+        // Off in each, and a pick never reports a filtering change (the saved level stays)
+        only(o.row_mut("anisotropy").unwrap(), &["1"]);
+        o.sync_quality();
+        assert_eq!(q(&o), "high");
+        o.take_changes();
+        for want in ["low", "medium", "high", "low"] {
+            o.step_row(QUALITY, 1);
+            assert_eq!(q(&o), want);
+            assert_eq!(v(&o, "anisotropy"), "1");
+        }
+        assert!(o.take_changes().iter().all(|c| c.key != "anisotropy"));
+        // a device with no MSAA past 1x either: High resolves to Medium's rows, yet right still walks
+        // Medium -> High -> Low
+        only(o.row_mut("msaa").unwrap(), &["1"]);
+        o.step_row(QUALITY, 1);
+        assert_eq!(q(&o), "medium");
+        o.step_row(QUALITY, 1);
+        assert_eq!(q(&o), "high");
+        o.step_row(QUALITY, 1);
+        assert_eq!(q(&o), "low");
     }
 
     #[test]

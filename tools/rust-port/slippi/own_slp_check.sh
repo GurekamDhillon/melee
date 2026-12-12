@@ -10,7 +10,7 @@ ws="${GW_WORKSPACE:-E:/Projects/Melee Workspace}"; [ -f "$ws/.env" ] && { set -a
 B="${EXE:-$repo/build/cargo/${PROFILE:-$([ -n "${RELEASE:-}" ] && echo release || echo fast)}/melee.exe}"
 O=$1; P=${2:-$((20000 + RANDOM % 10000 * 2))}; mkdir -p "$O"   # a random base (20000-39999, below Windows' dynamic range): a fixed one met other runs' ports
 [ -n "${GW_ISO_VANILLA:-}" ] || { echo "own-slp: no disc (GW_ISO_VANILLA)"; exit 2; }
-export MELEE_VOLUME=3 MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_INPUT=n
+export MELEE_VOLUME=0 MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_INPUT=n
 ids="Tester One|TST#123,Tester Two|FAK#456"   # fake identities only
 rc=0
 frames=${OWN_SLP_FRAMES:-900}

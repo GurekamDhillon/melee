@@ -18,7 +18,7 @@ flag=--cpu-slots; [ "$MODE" = ai ] && flag=--cpu-ai
 DOLPHIN_USER_DIR="$(cygpath -w "$C/lanes/classify_user")" powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$here/../dolphin/run_dolphin.ps1")" \
   -Slp "$(cygpath -w "$slp")" -Out "$(cygpath -w "$w")" > /dev/null 2>&1
 "$EXE" dolphin-wide --raw "$w/dolphin.nhraw" --out "$w/dolphin_wide.txt" --from $A --to $S 2>/dev/null
-LLVM_PROFILE_FILE="$w/x.profraw" MELEE_WINDOW_UNFOCUSED=1 MELEE_VOLUME=3 "$EXE" slpcheck --slp "$slp" --full --iso "$GW_ISO_VANILLA" $flag \
+LLVM_PROFILE_FILE="$w/x.profraw" MELEE_WINDOW_UNFOCUSED=1 MELEE_VOLUME=0 "$EXE" slpcheck --slp "$slp" --full --iso "$GW_ISO_VANILLA" $flag \
   --wide-out "$w/rust_wide.txt" --wide-from $A --wide-to $S > /dev/null 2>&1
 p=""; [ $A = $S ] && p=--persistent
 python "$here/../dolphin/wide_diff.py" "$w/rust_wide.txt" "$w/dolphin_wide.txt" --all-frames --max 12 $p > "$chk/$MODE/wide_diff.txt"

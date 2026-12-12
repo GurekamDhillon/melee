@@ -1,7 +1,7 @@
 #!/bin/bash
 # Geno VM bosses (geno_vm.rs, petey.rs vm_frame): `MELEE_VS_BOSS=<boss>` (default rayquaza) runs the boss's own enemy
 # scripts, compiled from the player's local Brawl files, on Fox's slot of pad_falcon_fox_fd; Falcon walks to him and
-# jabs (P1 pad script, Fox idle). Headless, hidden window, volume 3.
+# jabs (P1 pad script, Fox idle). Headless, hidden window, volume 0.
 #
 #   EXE=<melee exe> [BOSS=rayquaza] [OUT=dir] bash tools/rust-port/envoy/geno_vm_check.sh [fight sync nhv1 perf]
 #
@@ -29,7 +29,7 @@ mkdir -p "$out"
 fail=0
 base() { # name pad cmd...
   local name=$1 pad=$2; shift 2
-  ( cd "$repo" && env MELEE_VOLUME=3 MELEE_WINDOW_HIDDEN=1 MELEE_FULLSCREEN=off MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1 \
+  ( cd "$repo" && env MELEE_VOLUME=0 MELEE_WINDOW_HIDDEN=1 MELEE_FULLSCREEN=off MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1 \
       MELEE_VS_BOSS="$boss" MELEE_VS_BOSS_SLOT=1 MELEE_PETEY_LOG=1 MELEE_PAD_SCRIPT="$out/$pad" \
       MELEE_WINDOW_TITLE="genovm geno_vm_check $boss $name" "$@" ) > "$out/$name.log" 2>&1
 }
@@ -135,7 +135,7 @@ PY
       ;;
     perf)
       rm -rf "$out/perf"; mkdir -p "$out/perf"; cp "$exe" "$out/perf/melee.exe"
-      ( cd "$out/perf" && env MELEE_VOLUME=3 MELEE_WINDOW_HIDDEN=1 MELEE_FULLSCREEN=off MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1 \
+      ( cd "$out/perf" && env MELEE_VOLUME=0 MELEE_WINDOW_HIDDEN=1 MELEE_FULLSCREEN=off MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1 \
           MELEE_VS_BOSS="$boss" MELEE_PETEY_LOG=1 MELEE_PAD_SCRIPT="$out/fight.txt" MELEE_PROFILE=1 MELEE_WINDOW_OFFSCREEN=0 MELEE_WINDOW_TITLE="genovm geno_vm_check $boss perf" \
           timeout 600 ./melee.exe play --iso "$iso" --max-frames "${FRAMES:-3000}" --match "falcon,fox/cpu1,FINAL DESTINATION" --time-secs 600 ) > "$out/perf.log" 2>&1
       cp "$out/perf.log" "$out/perfrun.log"; need perfrun "petey: vm actor $boss" "the VM ran in the real-time run"

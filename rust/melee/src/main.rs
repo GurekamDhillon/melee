@@ -39,6 +39,7 @@ mod cosmetics;
 mod slippi_menus;
 mod cosmetics_import;
 mod skin_share;
+mod skin_store;
 mod card_import;
 mod nucleus;
 mod settings_overlay;
@@ -857,6 +858,8 @@ fn main_inner() -> ExitCode {
         Some("slp-spectate") => slippi_spectate::watch_cmd(&args),
         Some("replays") => replays::replays(&args),
         Some("cosmetics") => cosmetics::cli(&args[1..]),
+        // the Nucleus skin store (skin_store.rs): box and agent use only
+        Some("skins") => skin_store::cli(&args[1..]),
         Some("card-import") => card_import::cli(&args[1..]),
         Some("spectate") => {
             // `melee spectate TARGET [play options]` = `melee play --spectate TARGET ...`

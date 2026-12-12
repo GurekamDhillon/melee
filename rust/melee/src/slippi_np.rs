@@ -514,6 +514,15 @@ fn pair_with(args: &[String], max_s: u64, stop: Option<&std::sync::atomic::Atomi
             }
         }
         std::env::set_var("MELEE_SLIPPI_MM_NAMES", names.join("\t"));
+        // each player's quick-chat messages by port (unit-separated; empty: the server sent none), for the online
+        // select's chat bubbles (`slippi_chat::set_link`, Hero's handle_get_player_settings)
+        let mut chat: [String; 4] = Default::default();
+        for p in &m.players {
+            if let Some(c) = chat.get_mut(p.port.saturating_sub(1) as usize) {
+                *c = p.chat_messages.join("\u{1F}");
+            }
+        }
+        std::env::set_var("MELEE_SLIPPI_MM_CHAT", chat.join("\t"));
         // the players' Slippi identities by port (display name, connect code, uid) and the match id, for the match's
         // .slp (slp_export writes them where Slippi Dolphin's SendGameInfo does; never logged)
         let mut ids: [String; 4] = Default::default();

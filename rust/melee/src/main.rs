@@ -38,6 +38,9 @@ mod geno_suite;
 mod cosmetics;
 mod slippi_menus;
 mod cosmetics_import;
+mod skin_map;
+mod skin_share;
+mod skin_store;
 mod card_import;
 mod nucleus;
 mod settings_overlay;
@@ -867,6 +870,8 @@ fn main_inner() -> ExitCode {
         Some("spectate-follow") => spectate_follow::run(&args),
         Some("replays") => replays::replays(&args),
         Some("cosmetics") => cosmetics::cli(&args[1..]),
+        // the Nucleus skin store (skin_store.rs): box and agent use only
+        Some("skins") => skin_store::cli(&args[1..]),
         Some("card-import") => card_import::cli(&args[1..]),
         Some("spectate") => {
             // `melee spectate TARGET [play options]` = `melee play --spectate TARGET ...`
@@ -1029,7 +1034,29 @@ pub(crate) fn engine_disc(iso: &str) -> Result<melee_engine::gcm::Gcm, String> {
 /// Mount the `--mods` / settings mods over the next engine boot.
 pub(crate) fn set_engine_mods(args: &[String]) -> Result<(), String> {
     unsafe { PENDING_OVERLAY = engine_mods_overlay(args)? };
+    #[cfg(not(feature = "real-net"))]
+    skin_override_test_env();
     Ok(())
+}
+
+/// `MELEE_SKIN_OVERRIDE_TEST=<port>:<sha256 hex>[,<port>:<hex>...]` (ports 1..4): the per-port presentation override
+/// for the next scene launch, before Task 6's `--skins` map exists. Test only (the presentation-only proof); compiled
+/// out of real-net builds.
+#[cfg(not(feature = "real-net"))]
+fn skin_override_test_env() {
+    use melee_engine::skins_host::{set_port_override, SkinSource};
+    let Some(v) = std::env::var("MELEE_SKIN_OVERRIDE_TEST").ok().filter(|v| !v.is_empty()) else { return };
+    // on top of a --skins map's override (only the ports named here change)
+    let mut ov: [Option<SkinSource>; 4] = std::array::from_fn(|i| melee_engine::skins_host::PortOverride(i as i32));
+    for part in v.split(',') {
+        let parsed = part.split_once(':').and_then(|(p, h)| Some((p.trim().parse::<usize>().ok().filter(|p| (1..=4).contains(p))?, SkinSource::parse_hex(h.trim())?)));
+        match parsed {
+            Some((p, sha)) => ov[p - 1] = Some(SkinSource { nucleus_mod: 0, nucleus_file: 0, sha256: sha, partner: None }),
+            None => eprintln!("melee: MELEE_SKIN_OVERRIDE_TEST: \"{part}\" is not <port 1-4>:<64 hex> - ignored"),
+        }
+    }
+    eprintln!("melee: MELEE_SKIN_OVERRIDE_TEST: {}", ov.iter().enumerate().filter_map(|(i, o)| o.map(|s| format!("p{} {}", i + 1, s.short()))).collect::<Vec<_>>().join(", "));
+    set_port_override(ov);
 }
 
 /// `--mods DIR [--enable id,id]` (else `MELEE_MODS_DIR` / settings): the gdmods mounted over the disc, as a `Gcm` overlay.
@@ -1096,6 +1123,8 @@ fn engine_gdmods_overlay(args: &[String]) -> Result<Option<melee_engine::gcm::Ov
         .map(|x| melee_engine::skins_host::SkinMod { id: x.id_str(), dir: m.dir.join(x.id_str()), payload: x.payload.clone() })
         .collect();
     melee_engine::skins_host::set_mods(skins);
+    // the skeleton verdict of every sourced skin (skin_share.rs): judged against the disc when the registry is built
+    skin_share::install(&m.dir, iso_path(args).ok());
     Ok(Some(Box::new(move |path: &str| m.lookup(path).and_then(|p| std::fs::read(p).ok()))))
 }
 

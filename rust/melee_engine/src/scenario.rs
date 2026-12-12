@@ -381,6 +381,7 @@ fn install_onep() {
 /// Undo a VS [`install`]: the scene launch reads inactive again (an online match played in the menu process; the
 /// menus after it are the retail ones).
 pub fn uninstall() {
+    crate::skins_host::scene_ended();
     unsafe {
         SCN = None;
         h::SceneLaunch_Active = Some(|| 0);

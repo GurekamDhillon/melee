@@ -428,8 +428,10 @@ fn plan_skin(root: &Path, plan: &mut Vec<Write>, slot: &str, name: &str, dat: Ve
     Ok(())
 }
 
-/// One costume into the catalog (the Nucleus installer): checked as `import` checks it, under a free name.
+/// One costume into the catalog: checked as `import` checks it, under a free name. (The Nucleus installer used it
+/// until skins everywhere Task 5 sent Nucleus costumes to skins_host; kept for a catalog import path.)
 /// Returns the line `import` would print for it.
+#[allow(dead_code)]
 pub fn install_skin(root: &Path, slot: &str, name: &str, dat: Vec<u8>, pics: Vec<(&'static str, Vec<u8>)>) -> Result<String, String> {
     let mut plan = Vec::new();
     plan_skin(root, &mut plan, slot, name, dat, pics)?;

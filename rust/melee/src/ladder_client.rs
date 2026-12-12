@@ -30,7 +30,11 @@
 //! game ended. Sign out revokes the key on the site and deletes it.
 use crate::ladder_api::{self, Base};
 use crate::ladder_auth::{self as auth, Account, Oidc, TokenErr};
-use melee_net::slippi_mm::Json;
+use melee_ladder::json::Json;
+// the queue's states and the upload's job, spool and retry rules live in melee_ladder (shared with the melee.rs plugin)
+#[allow(unused_imports)] // Matched, Ruleset, Waiting: only the loopback test hooks (not real-net) and tests name them here
+pub use melee_ladder::queue::{code_ok, parse_queue, Acct, Connect, Matched, Queue, Ruleset, Waiting};
+use melee_ladder::upload::{body_for_log, job_due, match_ended, next_due_in, retry_after, retry_later, spool, upload_due, upload_outcome, Job, UpOutcome};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -261,139 +265,6 @@ pub fn upload_note() -> Option<Fault> {
     }
 }
 
-/// A finished ladder game waiting for its upload.
-struct Job {
-    set_id: i64,
-    slp: Vec<u8>,
-    opp_uid: String,
-    opp_code: String,
-    /// `game`, `left` (the opponent disconnected) or `desync`
-    end: &'static str,
-    /// The game's number in its set, fixed when it was queued (signed as is).
-    game_no: i64,
-    /// Failed tries so far (none is ever the last: [`retry_after`]).
-    tries: u32,
-    /// Not tried again before this (None: due now; a job loaded from the spool at boot is due at once).
-    next_at: Option<Instant>,
-}
-
-/// The spool: every queued game is kept on disk until the site took it or refused it for good, so a quit, a crash or
-/// an offline spell does not lose it. One file per game (`job-<set>-<game>.slp`: a text header, a blank line, the
-/// .slp bytes) in `ladder-spool` beside the account file, and `counts.txt` with the games queued per set.
-mod spool {
-    use super::Job;
-    use std::path::{Path, PathBuf};
-
-    const MAGIC: &str = "MLSPOOL1";
-    /// Sets whose game counts are kept.
-    const KEEP_SETS: usize = 16;
-
-    pub fn dir() -> Option<PathBuf> {
-        Some(crate::ladder_auth::account_path()?.with_file_name("ladder-spool"))
-    }
-
-    fn file(dir: &Path, set_id: i64, game_no: i64) -> PathBuf {
-        dir.join(format!("job-{set_id}-{game_no}.slp"))
-    }
-
-    fn field(s: &str) -> String {
-        s.chars().filter(|c| !c.is_control()).collect()
-    }
-
-    pub fn write(dir: &Path, j: &Job) -> Result<(), String> {
-        std::fs::create_dir_all(dir).map_err(|e| e.kind().to_string())?;
-        let mut b = format!("{MAGIC}\n{}\n{}\n{}\n{}\n{}\n\n", j.set_id, j.game_no, j.end, field(&j.opp_uid), field(&j.opp_code)).into_bytes();
-        b.extend_from_slice(&j.slp);
-        let p = file(dir, j.set_id, j.game_no);
-        let tmp = p.with_extension("tmp");
-        std::fs::write(&tmp, &b).map_err(|e| e.kind().to_string())?;
-        std::fs::rename(&tmp, &p).map_err(|e| e.kind().to_string())
-    }
-
-    pub fn remove(dir: &Path, set_id: i64, game_no: i64) {
-        let _ = std::fs::remove_file(file(dir, set_id, game_no));
-    }
-
-    /// Not used by sign-out any more (the spool survives it); kept for an explicit clean-up.
-    #[allow(dead_code)]
-    pub fn remove_all(dir: &Path) {
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    fn parse(b: &[u8]) -> Option<Job> {
-        let mut at = 0;
-        let mut line = || {
-            let n = b[at..].iter().position(|&c| c == b'\n')?;
-            let l = std::str::from_utf8(&b[at..at + n]).ok()?;
-            at += n + 1;
-            Some(l)
-        };
-        if line()? != MAGIC {
-            return None;
-        }
-        let set_id = line()?.parse().ok()?;
-        let game_no = line()?.parse().ok()?;
-        let end = match line()? {
-            "game" => "game",
-            "left" => "left",
-            "desync" => "desync",
-            _ => return None,
-        };
-        let opp_uid = line()?.to_string();
-        let opp_code = line()?.to_string();
-        if !line()?.is_empty() {
-            return None;
-        }
-        Some(Job { set_id, slp: b[at..].to_vec(), opp_uid, opp_code, end, game_no, tries: 0, next_at: None })
-    }
-
-    /// Every readable job, oldest set and game first. Damaged files are deleted.
-    pub fn load(dir: &Path) -> Vec<Job> {
-        let mut v = Vec::new();
-        let Ok(rd) = std::fs::read_dir(dir) else { return v };
-        for e in rd.flatten() {
-            let p = e.path();
-            if p.extension().and_then(|x| x.to_str()) != Some("slp") {
-                continue;
-            }
-            match std::fs::read(&p).ok().and_then(|b| parse(&b)) {
-                Some(j) => v.push(j),
-                None => {
-                    let _ = std::fs::remove_file(&p);
-                }
-            }
-        }
-        v.sort_by_key(|j| (j.set_id, j.game_no));
-        v
-    }
-
-    pub fn load_counts(dir: &Path) -> Vec<(i64, i64)> {
-        let t = std::fs::read_to_string(dir.join("counts.txt")).unwrap_or_default();
-        t.lines().filter_map(|l| l.split_once(' ')).filter_map(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).collect()
-    }
-
-    /// The next game number of `set_id`, counted and kept.
-    pub fn next_no(dir: &Path, counts: &mut Vec<(i64, i64)>, set_id: i64) -> i64 {
-        let n = match counts.iter_mut().find(|c| c.0 == set_id) {
-            Some(c) => {
-                c.1 += 1;
-                c.1
-            }
-            None => {
-                counts.push((set_id, 1));
-                1
-            }
-        };
-        if counts.len() > KEEP_SETS {
-            counts.remove(0);
-        }
-        let t: String = counts.iter().map(|(a, b)| format!("{a} {b}\n")).collect();
-        let _ = std::fs::create_dir_all(dir);
-        let _ = std::fs::write(dir.join("counts.txt"), t);
-        n
-    }
-}
-
 /// Games queued per set (the next one's number), loaded from the spool on first use.
 static COUNTS: melee_engine::arena::SysStatic<Option<Vec<(i64, i64)>>> = melee_engine::arena::SysStatic::new(|| None);
 
@@ -445,76 +316,6 @@ fn wake(c: Cmd) {
     }
 }
 
-/// The wait before try `tries + 1` of a failed upload (pure, tested): 10 s, 30 s, 60 s, then every 2 minutes, never
-/// given up on (Dec 8: a job kept after a timeout was never tried again until a restart).
-fn retry_after(tries: u32) -> Duration {
-    Duration::from_secs(match tries {
-        0 | 1 => 10,
-        2 => 30,
-        3 => 60,
-        _ => 120,
-    })
-}
-
-/// A failed try: the job comes due again after [`retry_after`].
-fn retry_later(j: &mut Job, now: Instant) {
-    j.tries += 1;
-    j.next_at = Some(now + retry_after(j.tries));
-}
-
-fn job_due(j: &Job, now: Instant) -> bool {
-    j.next_at.is_none_or(|t| t <= now)
-}
-
-/// How long until the next queued job is due (None: nothing queued).
-fn next_due_in(jobs: &[Job], now: Instant) -> Option<Duration> {
-    jobs.iter().map(|j| j.next_at.map_or(Duration::ZERO, |t| t.saturating_duration_since(now))).min()
-}
-
-/// What an upload's answer means for its job (pure, tested).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum UpOutcome {
-    /// Taken (2xx): the job is done.
-    Done,
-    /// Refused for good (a 4xx with its reason): the job is dropped, the body logged.
-    Refused,
-    /// The site does not know this install's key: a new key, then again.
-    NewKey,
-    /// Not an answer about the game (5xx, a timeout, a rate limit, a sign-in to refresh): kept, tried again.
-    Retry,
-}
-
-fn upload_outcome(status: u16, code: Option<&str>) -> UpOutcome {
-    match (status, code) {
-        (200..=299, _) => UpOutcome::Done,
-        (_, Some("unknown_key" | "revoked_key")) => UpOutcome::NewKey,
-        // a 401 with no code is the bearer token (refreshed next time); 408/425/429 are the server's "later"
-        (401, None) | (408 | 425 | 429, _) => UpOutcome::Retry,
-        (400..=499, _) => UpOutcome::Refused,
-        _ => UpOutcome::Retry,
-    }
-}
-
-/// An answer's body for the log: one line, control characters dropped, at most 300 characters.
-fn body_for_log(b: &[u8]) -> String {
-    let t: String = String::from_utf8_lossy(b).chars().filter(|c| !c.is_control()).take(300).collect();
-    if t.is_empty() {
-        "(empty)".into()
-    } else {
-        t
-    }
-}
-
-/// Uploads wait only for a fight itself (no network reads then); between the games of a set they go.
-fn upload_due(in_match: bool, pending: bool) -> bool {
-    !in_match && pending
-}
-
-/// A match flag change: does it start an upload (the fight just ended)?
-fn match_ended(was: bool, now: bool) -> bool {
-    was && !now
-}
-
 /// A host static off the rollback image (SysStatic): the game thread pushes, the ladder thread drains.
 static JOBS: melee_engine::arena::SysStatic<Vec<Job>> = melee_engine::arena::SysStatic::new(Vec::new);
 /// The set the game connected for (0: none): its games are uploaded.
@@ -556,93 +357,6 @@ pub fn game_over(end: &'static str, remote_port: usize) {
     send(Cmd::Upload);
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Acct {
-    /// No issuer / client id configured in this build.
-    NotSetUp,
-    SignedOut,
-    SigningIn,
-    SignedIn { name: String, code: Option<String> },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Ruleset {
-    pub best_of: u8,
-    pub stocks: u8,
-    pub timer_secs: u32,
-    pub legal_stages: Vec<u16>,
-}
-
-impl Ruleset {
-    /// What Slippi Direct plays: 4 stocks, 8 minutes (the online ruleset). Anything else cannot be set up by us.
-    pub fn direct_can_play(&self) -> bool {
-        self.stocks == Self::direct_stocks() && self.timer_secs == 480 && !self.legal_stages.is_empty()
-    }
-
-    /// 4; TEST ONLY (loopback runs without real-net): `MELEE_SLIPPI_TEST_STOCKS`, which the Direct match then plays
-    /// (slippi_np.rs), so a local site's 1-stock event is a ruleset the test can play end to end.
-    fn direct_stocks() -> u8 {
-        #[cfg(not(feature = "real-net"))]
-        if let Some(n) = std::env::var("MELEE_SLIPPI_TEST_STOCKS").ok().and_then(|v| v.parse::<u8>().ok()).filter(|n| (1..=4).contains(n)) {
-            return n;
-        }
-        4
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Matched {
-    pub set_id: i64,
-    pub opponent: String,
-    pub opponent_code: String,
-    pub best_of: u8,
-    /// `[me, opponent]`
-    pub wins: [i64; 2],
-    pub ruleset: Option<Ruleset>,
-    /// A bracket set's event name (the site's `event.name`); `None` for a ladder set.
-    pub event: Option<String>,
-    /// A player dropped in the last game and the set waits for them to come back for the next one (the site's
-    /// `rejoin`): until when, and whether it is this player who must.
-    pub rejoin: Option<Rejoin>,
-    /// A bracket set's procedure (the queue's `procedure`: preset and version); `None` for a ladder set, whose games
-    /// stay on a random stage.
-    pub procedure: Option<(String, u16)>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Rejoin {
-    pub until: i64,
-    pub me: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Queue {
-    Idle,
-    Queued { joined_at: i64 },
-    /// Paired, one client not seen yet (the site's ready check): `until` is the deadline, `seen` `[me, opponent]`.
-    Waiting(Waiting),
-    Matched(Matched),
-    Cooldown { until: i64 },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Waiting {
-    pub set_id: i64,
-    pub opponent: String,
-    pub opponent_code: String,
-    pub until: i64,
-    /// `[me, opponent]`: who the site has seen since the pairing.
-    pub seen: [bool; 2],
-}
-
-/// A pairing to connect to: Slippi Direct with `code`, the stage pick limited to `stages`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Connect {
-    pub set_id: i64,
-    pub code: String,
-    pub stages: Vec<u16>,
-}
-
 /// What the game shows. Labels only (the on-screen words are listed in the design note).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct View {
@@ -670,66 +384,6 @@ impl Default for View {
     fn default() -> Self {
         View { acct: Acct::SignedOut, queue: Queue::Idle, error: None, fault_seq: 0, connect: None, gate_out: GateOut::None, gate_seq: 0, sign_in_until: 0, verdict: None, procedure: None }
     }
-}
-
-/// `{"state": ...}` of `GET /ladder/api/queue` (and `me.queue`).
-pub fn parse_queue(j: &Json) -> Option<Queue> {
-    let i = |k: &str| j.get(k).and_then(Json::num).map(|n| n as i64);
-    Some(match j.get("state")?.str()? {
-        "idle" => Queue::Idle,
-        "queued" => Queue::Queued { joined_at: i("joined_at").unwrap_or(0) },
-        "cooldown" => Queue::Cooldown { until: i("until").unwrap_or(0) },
-        "waiting" => {
-            let seen = match j.get("seen") {
-                Some(Json::Arr(a)) if a.len() == 2 => [a[0] == Json::Bool(true), a[1] == Json::Bool(true)],
-                _ => [false, false],
-            };
-            Queue::Waiting(Waiting {
-                set_id: i("set_id")?,
-                opponent: j.get("opponent").and_then(Json::str).map(|s| ladder_api::clean(s, 24)).unwrap_or_default(),
-                opponent_code: j.get("opponent_code").and_then(Json::str).filter(|c| code_ok(c))?.to_string(),
-                until: i("until").unwrap_or(0),
-                seen,
-            })
-        }
-        "matched" => {
-            let wins = match j.get("wins") {
-                Some(Json::Arr(a)) if a.len() == 2 => [a[0].num().unwrap_or(0.0) as i64, a[1].num().unwrap_or(0.0) as i64],
-                _ => [0, 0],
-            };
-            let ruleset = j.get("ruleset").map(|r| Ruleset {
-                best_of: r.get("best_of").and_then(Json::num).unwrap_or(3.0) as u8,
-                stocks: r.get("stocks").and_then(Json::num).unwrap_or(0.0) as u8,
-                timer_secs: r.get("timer_secs").and_then(Json::num).unwrap_or(0.0) as u32,
-                legal_stages: match r.get("legal_stages") {
-                    Some(Json::Arr(a)) => a.iter().filter_map(Json::num).filter(|n| (0.0..=255.0).contains(n)).map(|n| n as u16).collect(),
-                    _ => Vec::new(),
-                },
-            });
-            let s = |k: &str| j.get(k).and_then(Json::str).map(|s| ladder_api::clean(s, 24)).unwrap_or_default();
-            let event = j.get("event").and_then(|e| e.get("name")).and_then(Json::str).map(|n| ladder_api::clean(n, 24)).filter(|n| !n.is_empty());
-            let rejoin = j.get("rejoin").and_then(|r| Some(Rejoin { until: r.get("until")?.num()? as i64, me: r.get("side").and_then(Json::str) == Some("me") }));
-            let procedure = j.get("procedure").filter(|p| **p != Json::Null).and_then(|p| Some((ladder_api::clean(p.get("preset")?.str()?, 32), p.get("version").and_then(Json::num).unwrap_or(1.0) as u16)));
-            Queue::Matched(Matched {
-                set_id: i("set_id")?,
-                opponent: s("opponent"),
-                opponent_code: j.get("opponent_code").and_then(Json::str).filter(|c| code_ok(c))?.to_string(),
-                best_of: j.get("best_of").and_then(Json::num).unwrap_or(3.0) as u8,
-                wins,
-                ruleset,
-                event,
-                rejoin,
-                procedure,
-            })
-        }
-        _ => return None,
-    })
-}
-
-/// A Slippi connect code as the online code screen takes it: 2-4 letters / digits... `TAG#123`, at most 8 characters.
-pub fn code_ok(c: &str) -> bool {
-    let Some((tag, num)) = c.split_once('#') else { return false };
-    c.len() <= melee_modes::tu::slippi_online::CODE_MAX && (1..=4).contains(&tag.len()) && tag.bytes().all(|b| b.is_ascii_alphanumeric()) && !num.is_empty() && num.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// The fault of a refusal `code` from the site (pure, tested); a 5xx with no code is the site being down.
@@ -1426,7 +1080,7 @@ impl Worker {
     }
 
     fn run(mut self, rx: std::sync::mpsc::Receiver<Cmd>) {
-        match Oidc::configured() {
+        match auth::configured() {
             Ok(o) => self.oidc = Some(o),
             Err(e) => {
                 log(&format!("off: {e}"));
@@ -1787,7 +1441,7 @@ impl Worker {
             None => auth::InstallKey::generate().map_err(|e| log(&format!("install key: {e}"))).ok()?,
         };
         if k.id.is_none() {
-            let body = format!("{{\"public_key\":\"{}\",\"label\":\"melee-rs\"}}", k.public_hex());
+            let body = melee_ladder::upload::key_body(&k.public_hex(), "melee-rs");
             match self.api("POST", "/ladder/api/keys", Some(&body)) {
                 Ok((200, Some(j))) => k.id = j.get("id").and_then(Json::num).map(|n| n as i64),
                 Ok((s, j)) => {
@@ -1891,21 +1545,9 @@ impl Worker {
         let (slp, opp_uid, opp_code, end) = JOBS
             .with(|j| j.iter().find(|x| x.set_id == set_id && x.game_no == game_no).map(|x| (x.slp.clone(), x.opp_uid.clone(), x.opp_code.clone(), x.end)))
             .ok_or("the job is gone")?;
-        let sha = auth::hex(ring::digest::digest(&ring::digest::SHA256, &slp).as_ref());
         let time = auth::now_unix();
         let nonce = auth::nonce().map_err(|e| format!("nonce: {e:?}"))?;
-        let msg = auth::upload_message(&sha, set_id, game_no, time, &nonce, &opp_uid, &opp_code, end);
-        let headers = vec![
-            ("X-Ladder-Key", key_id.to_string()),
-            ("X-Ladder-Set", set_id.to_string()),
-            ("X-Ladder-Game", game_no.to_string()),
-            ("X-Ladder-Time", time.to_string()),
-            ("X-Ladder-Nonce", nonce),
-            ("X-Ladder-Opponent-Uid", opp_uid),
-            ("X-Ladder-Opponent-Code", opp_code),
-            ("X-Ladder-End", end.to_string()),
-            ("X-Ladder-Signature", key.sign_hex(msg.as_bytes())),
-        ];
+        let headers = melee_ladder::upload::signed_headers(&key, key_id, set_id, game_no, time, nonce, opp_uid, opp_code, end, &slp);
         let bearer = self.token().ok_or("signed out")?;
         Ok(UpReq { set_id, game_no, end, bearer, headers, body: slp })
     }
@@ -2532,67 +2174,8 @@ mod tests {
     /// The set statics are process-wide: the tests that use them run one at a time.
     pub(super) static TEST_LOCK: Mutex<()> = Mutex::new(());
 
-    fn tmpdir(n: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("melee-spool-test-{n}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        d
-    }
-
     fn job(set_id: i64, game_no: i64, end: &'static str) -> Job {
         Job { set_id, slp: vec![0, 10, 255, b'\n', 7], opp_uid: "uid1".into(), opp_code: "ZEST#2".into(), end, game_no, tries: 0, next_at: None }
-    }
-
-    #[test]
-    fn spool_write_reload_delete() {
-        let d = tmpdir("a");
-        spool::write(&d, &job(7, 1, "game")).unwrap();
-        spool::write(&d, &job(7, 2, "left")).unwrap();
-        let v = spool::load(&d);
-        assert_eq!(v.len(), 2);
-        assert_eq!((v[0].set_id, v[0].game_no, v[0].end, v[0].opp_code.as_str(), v[0].opp_uid.as_str()), (7, 1, "game", "ZEST#2", "uid1"));
-        assert_eq!(v[0].slp, vec![0, 10, 255, b'\n', 7]);
-        assert_eq!((v[1].game_no, v[1].end), (2, "left"));
-        // a success or a permanent refusal deletes the file (spool::remove, via job_gone)
-        spool::remove(&d, 7, 1);
-        let v = spool::load(&d);
-        assert_eq!(v.len(), 1);
-        assert_eq!(v[0].game_no, 2);
-        // a damaged file is dropped
-        std::fs::write(d.join("job-9-1.slp"), b"junk").unwrap();
-        assert_eq!(spool::load(&d).len(), 1);
-        assert!(!d.join("job-9-1.slp").exists());
-        spool::remove(&d, 7, 2);
-        assert!(spool::load(&d).is_empty());
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    /// Dec 8: after one upload timed out, `job-<set>-<game>.slp` sat for 30+ minutes ("not uploaded yet (kept)") and
-    /// was never tried again. A failed upload comes due again after 10 s, 30 s, 60 s, then every 2 minutes.
-    #[test]
-    fn spool_retry_backoff() {
-        assert_eq!(retry_after(1), Duration::from_secs(10));
-        assert_eq!(retry_after(2), Duration::from_secs(30));
-        assert_eq!(retry_after(3), Duration::from_secs(60));
-        assert_eq!(retry_after(4), Duration::from_secs(120));
-        assert_eq!(retry_after(40), Duration::from_secs(120));
-        let t0 = Instant::now();
-        let mut j = job(7, 1, "left");
-        assert!(job_due(&j, t0), "a new job (or one loaded from the spool at boot) is due at once");
-        for (n, secs) in [(1, 10), (2, 30), (3, 60), (4, 120), (5, 120), (6, 120)] {
-            retry_later(&mut j, t0);
-            assert_eq!(j.tries, n);
-            assert!(!job_due(&j, t0 + Duration::from_secs(secs - 1)));
-            assert!(job_due(&j, t0 + Duration::from_secs(secs)), "try {n} comes due again: never given up on");
-        }
-        // the worker wakes for the next due job, not only on its poll (the soonest one; a new job is due at once)
-        let mut far = job(7, 2, "game");
-        retry_later(&mut far, t0);
-        assert_eq!(next_due_in(&[j, far], t0), Some(Duration::from_secs(10)));
-        assert_eq!(next_due_in(&[job(9, 1, "game")], t0), Some(Duration::ZERO));
-        let mut a = job(8, 1, "game");
-        retry_later(&mut a, t0);
-        assert_eq!(next_due_in(&[a], t0 + Duration::from_secs(4)), Some(Duration::from_secs(6)));
-        assert_eq!(next_due_in(&[], t0), None);
     }
 
     /// The ladder thread on the upload thread's answers: a timeout or a 5xx keeps the job (due again after the backoff,
@@ -2650,42 +2233,6 @@ mod tests {
         assert_eq!(last_connect(), Some(c));
         IN_SET.store(0, Ordering::Relaxed);
         CUR_CONNECT.with(|k| *k = None);
-    }
-
-    /// A job leaves the spool only on a definitive answer: a 2xx, or a 4xx refusal (logged with its body). A 5xx, a
-    /// timeout, a rate limit or a sign-in to refresh keep it for the next try.
-    #[test]
-    fn upload_outcomes() {
-        assert_eq!(upload_outcome(200, None), UpOutcome::Done);
-        assert_eq!(upload_outcome(201, None), UpOutcome::Done);
-        assert_eq!(upload_outcome(400, Some("bad_replay")), UpOutcome::Refused);
-        assert_eq!(upload_outcome(413, None), UpOutcome::Refused);
-        assert_eq!(upload_outcome(409, Some("not_in_set")), UpOutcome::Refused);
-        assert_eq!(upload_outcome(401, Some("bad_signature")), UpOutcome::Refused);
-        assert_eq!(upload_outcome(401, None), UpOutcome::Retry);
-        assert_eq!(upload_outcome(401, Some("unknown_key")), UpOutcome::NewKey);
-        assert_eq!(upload_outcome(403, Some("revoked_key")), UpOutcome::NewKey);
-        assert_eq!(upload_outcome(408, None), UpOutcome::Retry);
-        assert_eq!(upload_outcome(429, None), UpOutcome::Retry);
-        for s in [500, 502, 503, 504, 301, 100] {
-            assert_eq!(upload_outcome(s, None), UpOutcome::Retry, "{s}");
-        }
-        // a refusal's body as the log shows it: one line, capped
-        assert_eq!(body_for_log(b"{\"code\":\"bad_replay\",\n\"error\":\"x\"}"), "{\"code\":\"bad_replay\",\"error\":\"x\"}");
-        assert_eq!(body_for_log(&[b'a'; 1000]).chars().count(), 300);
-        assert_eq!(body_for_log(b""), "(empty)");
-    }
-
-    #[test]
-    fn spool_game_numbers_survive_restart() {
-        let d = tmpdir("b");
-        let mut c = Vec::new();
-        assert_eq!(spool::next_no(&d, &mut c, 5), 1);
-        assert_eq!(spool::next_no(&d, &mut c, 5), 2);
-        assert_eq!(spool::next_no(&d, &mut c, 6), 1);
-        let mut again = spool::load_counts(&d);
-        assert_eq!(spool::next_no(&d, &mut again, 5), 3);
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// Bug 3 (Dec 6): the set's score and end come from the site's answers, never a local count.
@@ -2840,15 +2387,6 @@ mod tests {
         PROC_SET.store(0, Ordering::Relaxed);
     }
 
-    #[test]
-    fn uploads_hold_only_for_a_fight() {
-        assert!(!upload_due(true, true));
-        assert!(upload_due(false, true));
-        assert!(!upload_due(false, false));
-        assert!(match_ended(true, false));
-        assert!(!match_ended(false, true) && !match_ended(false, false) && !match_ended(true, true));
-    }
-
     #[cfg(not(feature = "real-net"))]
     #[test]
     fn test_view_spec() {
@@ -2860,20 +2398,6 @@ mod tests {
         let v = test_view("acct=in:Maple;queue=searching:42", 1000).unwrap();
         assert_eq!(status_text(&v, 1000), "Searching 0:42");
         assert!(test_view("queue=bogus", 0).is_none() && test_view("err=Nope", 0).is_none());
-    }
-
-    #[test]
-    fn queue_answers() {
-        let j = Json::parse(r#"{"state":"matched","set_id":7,"opponent":"Zest","opponent_code":"ZEST#2","best_of":3,"wins":[1,0],"opponent_main":null,"ruleset":{"best_of":3,"stocks":4,"timer_secs":480,"legal_stages":[2,3,8,28,31,32]}}"#).unwrap();
-        let Some(Queue::Matched(m)) = parse_queue(&j) else { panic!() };
-        assert_eq!((m.set_id, m.opponent_code.as_str(), m.wins), (7, "ZEST#2", [1, 0]));
-        assert!(m.ruleset.as_ref().unwrap().direct_can_play());
-        assert_eq!(parse_queue(&Json::parse(r#"{"state":"queued","joined_at":100,"window":50}"#).unwrap()), Some(Queue::Queued { joined_at: 100 }));
-        assert_eq!(parse_queue(&Json::parse(r#"{"state":"idle"}"#).unwrap()), Some(Queue::Idle));
-        // an opponent code the code screen could not take is refused
-        assert_eq!(parse_queue(&Json::parse(r#"{"state":"matched","set_id":1,"opponent_code":"TOOLONGTAG#1"}"#).unwrap()), None);
-        let r = Ruleset { best_of: 3, stocks: 3, timer_secs: 480, legal_stages: vec![31] };
-        assert!(!r.direct_can_play());
     }
 
     /// Audit #5: the overlay's ticker leaves the set score out while a set is on and on its last results screen (the
@@ -2985,7 +2509,7 @@ mod tests {
         // the site's between-games wait on the matched answer
         let m = Json::parse(r#"{"state":"matched","set_id":7,"opponent":"Zest","opponent_code":"ZEST#2","wins":[1,0],"rejoin":{"until":1120,"side":"opponent"}}"#).unwrap();
         let Some(Queue::Matched(m)) = parse_queue(&m) else { panic!() };
-        assert_eq!(m.rejoin, Some(Rejoin { until: 1120, me: false }));
+        assert_eq!(m.rejoin, Some(melee_ladder::queue::Rejoin { until: 1120, me: false }));
     }
 
     /// The test hook's gate: the browser while signed out, the answer after its delay; B cancels with A01.

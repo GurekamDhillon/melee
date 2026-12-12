@@ -1,0 +1,34 @@
+[package]
+name = "melee_ladder"
+# Not inherited from the workspace (`version.workspace = true`, `[lints] workspace = true`): the melee.rs plugin for
+# Melee Unlocked depends on this crate by git, and an inherited field makes cargo load the workspace root, whose
+# `cargo-features` line needs this repo's nightly. Keep these equal to rust/Cargo.toml's [workspace.package].
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+description = "The melee.rs ladder client without the engine: the ladder API, the sign-in (OAuth PKCE) and its token and key storage, the queue status, the signed game upload and its spool, and a bracket set's procedure state"
+
+[features]
+# TLS (https:// to the site and the issuer): rustls with ring and the webpki roots, the same crate, version and features
+# as melee_net's `real-net`. Without it nothing is resolved or contacted over https (the error says so); the
+# plain-http loopback base (127.0.0.1, the tests' mock site) works either way. The game's `real-net` turns it on.
+real-net = ["dep:rustls", "dep:webpki-roots"]
+
+[dependencies]
+# PKCE (SHA-256, the system RNG), the install key (Ed25519) and the upload's SHA-256
+ring = "0.17"
+
+[dependencies.rustls]
+version = "0.23"
+optional = true
+default-features = false
+features = ["ring", "std", "tls12", "logging"]
+
+[dependencies.webpki-roots]
+version = "1"
+optional = true
+
+# the workspace's lint table, inline (see the note on the version)
+[lints.rust]
+unpredictable_function_pointer_comparisons = "deny"

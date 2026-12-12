@@ -5,6 +5,21 @@ Direct by itself, the set is played, and the games reach the ladder site. Stock 
 they have today (docs/ladder.md in the site repo). Our client adds automation on top of Slippi's protocols; it is
 never a separate ecosystem.
 
+## 0. The `melee_ladder` crate (port/melee-ladder-crate, Dec 11)
+
+The engine-free ladder code is its own crate, `rust/melee_ladder`, shared with the melee.rs plugin for Melee Unlocked
+(github.com/GurekamDhillon/melee-rs-mu, by git): `api` (was `ladder_api.rs`), `auth` (was `ladder_auth.rs`),
+`procedure` (was `ladder_proc.rs`), `queue` and `upload` (the queue states, the upload job, its spool, the retry
+rules and the signed headers, from `ladder_client.rs`), and a small blocking `client` for a worker thread. Its helpers
+`json`, `inlimits`, `https` and `home` are copies of `melee_net::slippi_mm::Json`, `melee_core::inlimits`,
+`melee_net::https` and `data_home`'s folder (no engine crate may be a dependency); `ladder_api::tests::
+melee_ladder_copies_agree` fails when a copy drifts from its original. The game keeps the old module paths as
+re-exports (`ladder_api.rs`, `ladder_auth.rs`, `ladder_proc.rs`) plus what is engine-side: the link paths, the
+settings.cfg lookup (`ladder_auth::configured`), the select's procedure cell and notes, and the whole ladder thread,
+view, faults, set tally and UI in `ladder_client.rs`. Feature `real-net` (rustls + ring + webpki roots, as
+melee_net's) is TLS; the game's `real-net` turns it on. The crate's manifest does not inherit workspace fields, so a
+stable cargo can build it as a git dependency.
+
 ## 1. Sign-in from the client
 
 **Chosen: OAuth 2.0 authorization code + PKCE (S256) with a loopback redirect** (RFC 8252 section 7.3), against the

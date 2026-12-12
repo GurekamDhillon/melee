@@ -1,7 +1,7 @@
 //! The port's settings.cfg through `melee_data::settings` (the port of gw_settings.c): the
 //! environment (`MELEE_<KEY>`) wins, then `settings.cfg` beside the executable (or
-//! `MELEE_SETTINGS_CFG`), then the default. Only launcher preferences are read here; nothing in it
-//! reaches the game logic.
+//! `MELEE_SETTINGS_CFG`), then the default. Mostly launcher preferences; the settings overlay's offline
+//! rules (play.rs `offline_rules_allowed`) are the only values here that reach the game, on plain offline runs.
 
 use melee_data::settings::Settings;
 

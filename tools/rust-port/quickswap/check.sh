@@ -18,7 +18,7 @@ p1="${P1:-falcon}"; partner="${PARTNER:-marth}"; stage="${STAGE:-FINAL DESTINATI
 frames="${FRAMES:-9000}"; build=$(git -C "$repo" rev-parse --short HEAD)
 out="${OUT:-$repo/build/quickswap/$which-$p1-$partner}"; rm -rf "$out"; mkdir -p "$out/bin" "$out/mods"
 cp "$exe" "$out/bin/melee.exe"; cp "$mods/quick_swap.wasm" "$out/mods/"
-export MELEE_VOLUME=3 MELEE_FULLSCREEN=off MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_SCRIPTS=0
+export MELEE_VOLUME=0 MELEE_FULLSCREEN=off MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_SCRIPTS=0
 export MELEE_WASM_MODS="$out/mods" MELEE_TAG_INPLACE=1 MELEE_TAG_PARTNER="$partner" MELEE_PAD_CHANNELS=0
 export MELEE_PAD_SCRIPT="${PAD:-$here/swap_p1.txt}"
 fail=0

@@ -35,7 +35,7 @@ for f in $fights; do
   tag="f$f$([ "$old" = 1 ] && echo -old)$([ "$depth" != 0 ] && echo "-d$depth")"
   coop=(); case "$f" in *c) coop=(MELEE_ENVOY_COOP=1 MELEE_PAD_CHANNELS=3); f=${f%c} ;; esac
   if [ "$depth" = 0 ]; then mode=(golden --out "$out/$tag.csv"); else mode=(synctest --depth "$depth" --timeout 3000); fi
-  env "${coop[@]}" MELEE_VOLUME=3 MELEE_FULLSCREEN=off MELEE_WASM_MODS="$mods" MELEE_ENVOY_ARM=1 MELEE_ENVOY_TEST_P1CPU=1 \
+  env "${coop[@]}" MELEE_VOLUME=0 MELEE_FULLSCREEN=off MELEE_WASM_MODS="$mods" MELEE_ENVOY_ARM=1 MELEE_ENVOY_TEST_P1CPU=1 \
     MELEE_ENVOY_START_FIGHT="$f" MELEE_ENVOY_TEST_DRIVES="${TORTURE_KNOBS:-torture}" MELEE_ENVOY_SWITCH_OLD="$old" \
     MELEE_PAD_SCRIPT="$here/drives_pad.txt" MELEE_WINDOW_TITLE="switch torture $tag d$depth (${BRANCH_TAG:-envoy})" \
     timeout -k 15 $((tmo + 30)) "$exe" synctest --engine tu --iso "$GW_ISO_VANILLA" --scenario pad_falcon_fox_fd \

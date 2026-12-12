@@ -112,4 +112,4 @@ fighters alive, or more stocks.
 4. Netplay against a Windows peer: on the host, run
    `python -I tools/rust-port/slippi/mock_mm.py --bind <host LAN IP> --port 43110`. On each engine, run
    `melee slippi-netplay --mm ws://<host LAN IP>:43110/v1/queue --mm-lan --port P --code A#1 --search B#1`. Compare
-   the checksum CSVs. Set MELEE_VOLUME=3 and MELEE_WINDOW_TITLE.
+   the checksum CSVs. Set MELEE_VOLUME=0 and MELEE_WINDOW_TITLE.

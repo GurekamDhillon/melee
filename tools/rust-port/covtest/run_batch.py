@@ -25,7 +25,7 @@ def record_soak(c, slp, ld):
     import dol
     from gen_matches import CHARS
     os.makedirs(os.path.dirname(slp), exist_ok=True)
-    env = dict(os.environ, MELEE_PAD_SCRIPT=c["script"], MELEE_PAD_IGNORE_ADAPTER="1", MELEE_WINDOW_UNFOCUSED="1", MELEE_VOLUME="3",
+    env = dict(os.environ, MELEE_PAD_SCRIPT=c["script"], MELEE_PAD_IGNORE_ADAPTER="1", MELEE_WINDOW_UNFOCUSED="1", MELEE_VOLUME="0",
                MELEE_WINDOW_TITLE=f"covtest:{c['id']}", MELEE_SLP_RECORD=slp)
     env.pop("MELEE_MODS_DIR", None)
     dummy = "falcon" if c["char"] != 0 else "fox"

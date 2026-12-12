@@ -11,7 +11,7 @@ mods=${MODS:?MODS}; card=${CARD:?CARD}; out=${OUT:?OUT}
 [ -n "${GW_ISO_VANILLA:-}" ] || { echo "campback: GW_ISO_VANILLA is not set"; exit 2; }
 rm -rf "$out"; mkdir -p "$out/save"; cp -r "$card" "$out/card"
 unset MELEE_ENVOY_ARM MELEE_ENVOY_START_FIGHT MELEE_ENVOY_COOP MELEE_ENVOY_TEST_DRIVES
-env MELEE_VOLUME=3 MELEE_FULLSCREEN=off MELEE_WINDOW_TITLE="${TITLE:-envoy campback: B in the camp}" MELEE_WASM_MODS="$mods" \
+env MELEE_VOLUME=0 MELEE_FULLSCREEN=off MELEE_WINDOW_TITLE="${TITLE:-envoy campback: B in the camp}" MELEE_WASM_MODS="$mods" \
   MELEE_ENVOY_DIR="$out/save" MELEE_CARD_PATH="$out/card" MELEE_PAD_SCRIPT="$(pad_for_disc "${PAD:-$here/campback_pad.txt}" "$out")" MELEE_PAD_CHANNELS=0 \
   MELEE_PAD_IGNORE_ADAPTER=1 ${EXTRA_ENV:-} \
   timeout 600 "$exe" play --iso "$GW_ISO_VANILLA" --headless --no-audio --max-frames "${FRAMES:-1500}" >"$out/run.log" 2>&1

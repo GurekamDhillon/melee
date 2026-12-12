@@ -78,6 +78,8 @@ unsafe extern "C" fn no_target_test_ckind() -> i32 {
 
 pub fn install() {
     install_vi_hooks();
+    // the clean-footage masks (--hide-names / --hide-hud): render-callback seams only (present_mask.rs)
+    crate::present_mask::install();
     unsafe {
         melee_runtime::tu::lbmemory::ext::H_OSSetAlarm = Some(melee_runtime::tu::lbmemory::lbMemory_ArmCopyAlarm);
         // the shard 529-536 gm TUs' `tu_ext` hooks (the title's attract demo and the VS scene setup reach them):

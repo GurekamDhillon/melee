@@ -9,7 +9,7 @@ export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 exe=$1; out=$2; mkdir -p "$out"
-export MELEE_VOLUME=3 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_INPUT=n
+export MELEE_VOLUME=0 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_INPUT=n
 run() {
   local name=$1; shift
   local port=$((51600 + RANDOM % 300))

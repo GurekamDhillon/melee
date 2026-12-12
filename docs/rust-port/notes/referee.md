@@ -185,7 +185,7 @@ call.
    `"a.char==0x13 and a.last_attack==9 and pa and pa.last_attack!=9 and o and o.action==0x15"`. ~0.12 s a file
    (428 files in 50 s). Prints matching files and frames; `--list` feeds layer 3.
 3. `tools/rust-port/referee/pick.py --melee <capture build> --mex <mex-import> --fns ... --work DIR REPLAYS`: per replay, the
-   capture run (`slpcheck`, hidden, no input, adapter ignored, volume 3, below-normal) then the referee with
+   capture run (`slpcheck`, hidden, no input, adapter ignored, volume 0, below-normal) then the referee with
    `--cov-in/--cov-out`; a replay is kept only if it adds retail branch outcomes of the functions under check. The five
    replays above went through it: +88, +4, +14, +23, +8 outcomes, all kept.
 

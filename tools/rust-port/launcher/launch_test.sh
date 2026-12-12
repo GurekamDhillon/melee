@@ -20,7 +20,7 @@ export MELEE_LAUNCHER_TEST_GAME_ARGS="${GAME_ARGS:---skip-intro --time-secs 30 -
 [ -f "$T/rust/melee.exe" ] || export MELEE_RUST_EXE="$(cygpath -w "$repo/build/cargo/${PROFILE:-release}/melee.exe")"
 [ -n "${SEGMENT:-}" ] && export MELEE_LAUNCHER_TEST_SEGMENT="$SEGMENT"
 export MELEE_PAD_SCRIPT="$(cygpath -w "$repo/tools/rust-port/play/${PAD:-retail_full.txt}")"   # PAD=retail_stocks.txt for a GAME_ARGS stock match
-export MELEE_VOLUME=3 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_WINDOW_TITLE="launcher: vs match via MU launcher" MELEE_CARD=0
+export MELEE_VOLUME=0 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_WINDOW_TITLE="launcher: vs match via MU launcher" MELEE_CARD=0
 rm -f "$T/melee_port.log" "$T/launch-cmd.txt" "$T/launcher_build.log" "$T/lobby-game-status.json" "$T/status-seq.txt"
 rm -f "$T/melee_port_crash.txt" "$T/melee_port_crash.dmp" "$T/melee_crash_report.md"
 [ -n "${CRASH:-}" ] && export MELEE_CRASH_TEST_IN_MATCH=1

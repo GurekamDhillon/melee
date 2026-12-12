@@ -75,7 +75,7 @@ for slp in "${slps[@]}"; do
     sandbox="$build_root/runs/parity-$name"
     log="$sandbox/melee-pc.log"
     rm -f "$log"
-    MELEE_SLP="$slp" MELEE_SLP_PARITY=1 MELEE_VOLUME="${MELEE_VOLUME:-3}" \
+    MELEE_SLP="$slp" MELEE_SLP_PARITY=1 MELEE_VOLUME="${MELEE_VOLUME:-0}" \
         MELEE_RUN_LABEL="parity / $name" \
         bash "$root/tools/port/run.sh" "parity-$name" --iso "$iso" > /dev/null 2>&1 &
     runner=$!

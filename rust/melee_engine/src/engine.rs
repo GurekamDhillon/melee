@@ -840,7 +840,8 @@ impl Engine {
         unsafe {
             crate::archive::RECLAIM = std::env::var_os("MELEE_NO_RECLAIM").is_none();
             melee_modes::tu::ext_hook::AUDIO_LIB_OFF = true;
-            // PcUnlockAll (pc/platform/gw_runtime.c gw_PcUnlockAll): MELEE_UNLOCK_ALL wins, else ON (the C default).
+            // PcUnlockAll (pc/platform/gw_runtime.c gw_PcUnlockAll): MELEE_UNLOCK_ALL wins, else ON (the C default) unless
+            // the settings overlay's Unlock everything is off for this offline run (pc_unlock_all).
             melee_modes::tu::gmmain_lib::ext::PCUNLOCKALL = Some(pc_unlock_all);
             // ifprize.rs carries its own HSD_SisLib_803A6B98 default (formats the C string into Some(&str)); the link table's
             // install of the raw function casts *const u8 -> Option<&str> and panics, so the retail path keeps the local one.
@@ -1054,10 +1055,49 @@ pub static mut SKIP_MEMCARD: i32 = -1;
 /// The routing saved while an override mode's scene runs (runGameMode's `backup_routing` restore).
 static mut OVERRIDE_ACTIVE: bool = false;
 
-/// `gw_PcUnlockAll` (pc/platform/gw_runtime.c): the environment wins, else the settings default ON.
+/// The settings overlay's "Unlock everything" (`unlock_all`, default on), for this run: `play` turns it off only for a
+/// plain offline run (play.rs `offline_rules_allowed`), before the boot, and for the playback of a recording made
+/// with it off (meta `unlock_all`).
+static UNLOCK_ALL_SETTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_unlock_all_setting(on: bool) {
+    UNLOCK_ALL_SETTING.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn unlock_all_setting() -> bool {
+    UNLOCK_ALL_SETTING.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// What an offline run of this process plays with (MELEE_UNLOCK_ALL, else the setting): a recording keeps it.
+pub fn offline_unlock_all() -> bool {
+    unlock_all_of(std::env::var("MELEE_UNLOCK_ALL").ok().as_deref(), unlock_all_setting(), || false)
+}
+
+/// `gw_PcUnlockAll` (pc/platform/gw_runtime.c): the environment wins, else the settings default ON. With the setting
+/// off, the online select (and its stage select) and a Slippi online match still have everything (as Slippi's and Melee Unlocked's online
+/// play always does): both players must be able to pick any fighter and stage.
 fn pc_unlock_all() -> i32 {
-    match std::env::var("MELEE_UNLOCK_ALL") {
-        Ok(v) if !v.is_empty() => (!v.starts_with('0')) as i32,
-        _ => 1,
+    let online = || melee_modes::tu::slippi_css::active() || melee_modes::tu::slippi_css::on_sss() || melee_core::slippi_online::is_on();
+    unlock_all_of(std::env::var("MELEE_UNLOCK_ALL").ok().as_deref(), UNLOCK_ALL_SETTING.load(std::sync::atomic::Ordering::Relaxed), online) as i32
+}
+
+fn unlock_all_of(env: Option<&str>, setting: bool, online: impl Fn() -> bool) -> bool {
+    match env {
+        Some(v) if !v.is_empty() => !v.starts_with('0'),
+        _ => setting || online(),
+    }
+}
+
+#[cfg(test)]
+mod unlock_all_tests {
+    #[test]
+    fn env_then_setting_then_online() {
+        use super::unlock_all_of as u;
+        assert!(u(None, true, || false));
+        assert!(!u(None, false, || false));
+        assert!(u(None, false, || true));
+        assert!(u(Some(""), false, || true));
+        assert!(!u(Some("0"), true, || true));
+        assert!(u(Some("1"), false, || false));
     }
 }

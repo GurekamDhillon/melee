@@ -1343,16 +1343,18 @@ pub fn add_session_skin(m: SkinMod) {
 }
 
 /// Skins staged by any thread (skin_store::Store::install), waiting for the game thread's next between-matches point.
-static PENDING: std::sync::Mutex<Vec<SkinMod>> = std::sync::Mutex::new(Vec::new());
+/// A SysStatic (the block on the system heap, only its pointer in the image): a rollback load must not rewind a
+/// worker-filled Vec into a double free (rbstatics).
+static PENDING: crate::arena::SysStatic<Vec<SkinMod>> = crate::arena::SysStatic::new(Vec::new);
 
 /// Queue a staged skin mod for the registry (any thread). Nothing is rebuilt here: [`drain_pending`] does it on the
 /// game thread between matches.
 pub fn queue_session_skin(m: SkinMod) {
-    PENDING.lock().unwrap_or_else(|e| e.into_inner()).push(m);
+    PENDING.with(|q| q.push(m));
 }
 /// Skins queued and not yet in the registry.
 pub fn pending_skins() -> usize {
-    PENDING.lock().map_or(0, |p| p.len())
+    PENDING.with(|q| q.len())
 }
 
 /// The game thread's between-matches point (scene end, the menus' per-frame pump). Before the engine has its costume
@@ -1362,13 +1364,11 @@ pub fn pending_skins() -> usize {
 /// files. So a skin installed in a running game is mounted by the next start, and the queue is cleared with one log
 /// line. Ok(n) = skins taken into the registry now; Err = not between matches, the queue is kept.
 pub fn drain_pending() -> Result<usize, &'static str> {
-    let Ok(mut q) = PENDING.try_lock() else { return Ok(0) };
-    if q.is_empty() {
+    if pending_skins() == 0 {
         return Ok(0);
     }
     rebuild_guard(launched_or_loaded(), rollback_live())?;
-    let taken: Vec<SkinMod> = q.drain(..).collect();
-    drop(q);
+    let taken: Vec<SkinMod> = PENDING.with(|q| q.drain(..).collect());
     let n = taken.len();
     if engine_has_costumes() {
         eprintln!("skins: {n} installed skin(s) show from the next start (the costume table is fixed while the game runs)");

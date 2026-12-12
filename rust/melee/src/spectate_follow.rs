@@ -21,7 +21,9 @@
 //! `idle`, `following set E/S`, `set E/S: game N`, `set E/S ended`.
 use crate::ladder_api::{self, Base};
 use crate::ladder_relay::LiveSet;
-use melee_net::slippi_mm::{Json, Ws, READ_TIMED_OUT};
+// the ladder API answers in melee_ladder's Json (the same parser as slippi_mm's)
+use melee_ladder::json::Json;
+use melee_net::slippi_mm::{Ws, READ_TIMED_OUT};
 use melee_net::slippi_spectate::{json_str, json_u64, Seen, Watcher};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;

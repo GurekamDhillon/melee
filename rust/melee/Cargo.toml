@@ -16,7 +16,7 @@ referee = ["melee_core/referee", "melee_engine/referee", "melee_runtime/referee"
 # Tracy instrumentation (docs/rust-port/notes/profiling.md): `--features profile-tracy`
 profile-tracy = ["melee_core/profile-tracy"]
 # slippi-netplay --mm-real (wss:// to Slippi's real matchmaking): TLS in melee_net
-real-net = ["melee_net/real-net", "melee_modhost/signed-only"]
+real-net = ["melee_net/real-net", "melee_modhost/signed-only", "melee_ladder/real-net"]
 # Never enabled here: the melee_corev1 package builds these sources as a core v1 cdylib with it (src/corev1.rs)
 corev1 = ["melee_engine/corev1", "melee_gx/corev1", "melee_platform/corev1"]
 
@@ -38,6 +38,9 @@ melee_audio = { path = "../melee_audio" }
 melee_gx = { path = "../melee_gx" }
 melee_platform = { path = "../melee_platform" }
 melee_net = { path = "../melee_net" }
+# the ladder client without the engine (the API, the sign-in, the queue, the upload, the procedure state), shared with
+# the melee.rs plugin for Melee Unlocked; ladder_api.rs / ladder_auth.rs / ladder_proc.rs re-export it at the old paths
+melee_ladder = { path = "../melee_ladder" }
 # proximity voice chat in YouGame matches (voice_host.rs)
 melee_voice = { path = "../melee_voice" }
 # Saves, settings, mods and replays: the .slp / .gdlp player (`golden --slp`).

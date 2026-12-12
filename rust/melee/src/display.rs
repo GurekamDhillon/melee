@@ -385,7 +385,9 @@ pub fn setup(args: &[String]) -> Result<Display, String> {
     let aspect = aspect_from(crate::cfg::text("aspect"), true);
     melee_gx::render::set_launch_aspect(aspect);
     let _ = CURRENT.set(d.clone());
-    eprintln!("play: display {} aspect={}", d.summary(), aspect.name());
+    // `present_fit`: how a 4:3 picture is fitted into the window (settings `aspect`); a widescreen picture is drawn at the
+    // window's own aspect whatever it says
+    eprintln!("play: display {} present_fit={}", d.summary(), aspect.name());
     if args.iter().any(|a| a == "--save-display") {
         match d.save() {
             Ok(p) => eprintln!("play: display options saved to {}", p.display()),

@@ -156,7 +156,11 @@ impl Game for SettingsWindow {
     fn present(&mut self, window: &Arc<Window>, _alpha: f64) {
         if self.presenter.is_none() {
             match Presenter::new(window.clone()) {
-                Ok(p) => self.presenter = Some(p),
+                Ok(p) => {
+                    self.presenter = Some(p);
+                    // the device rows (MSAA counts, filtering levels, low-spec's Off) now that a renderer exists
+                    self.o.refresh_msaa();
+                }
                 Err(e) => {
                     eprintln!("settings window: {e}");
                     self.exit = 1;

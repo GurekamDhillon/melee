@@ -150,9 +150,11 @@ pub fn apply_mix_settings() {
 }
 
 /// The output-driver settings: the environment, plus settings.cfg `audio_device` (Hero's key; a device name, empty =
-/// the system default). Read once at boot: a new device applies on the next launch, as in Hero's settings page.
+/// the system default) and the AUDIO page's `audio_mode` / `audio_buffer_ms` (`MELEE_AUDIO_MODE` /
+/// `MELEE_AUDIO_BUFFER_MS` win, as every key's environment does). Read once at boot: a change applies on the next
+/// launch, as in Hero's settings page.
 fn driver_config() -> melee_audio::output::DriverConfig {
-    let mut cfg = melee_audio::output::DriverConfig::from_env(false);
+    let mut cfg = melee_audio::output::DriverConfig::from_lookup(false, &audio_lookup);
     if cfg.device_name.is_none() {
         // the launcher's port-settings.ini `audio_device` (a WASAPI endpoint id) beats our own settings.cfg name; an
         // id we cannot find falls back to the system default, with a log line either way
@@ -166,6 +168,16 @@ fn driver_config() -> melee_audio::output::DriverConfig {
         }
     }
     cfg
+}
+
+/// A driver setting by its environment name: the two the AUDIO page saves from settings.cfg (the environment first:
+/// cfg.rs), the rest from the environment only.
+fn audio_lookup(k: &str) -> Option<String> {
+    match k {
+        "MELEE_AUDIO_MODE" => crate::cfg::text("audio_mode"),
+        "MELEE_AUDIO_BUFFER_MS" => crate::cfg::text("audio_buffer_ms"),
+        _ => std::env::var(k).ok(),
+    }
 }
 
 /// The output devices, in the log (names only; the chosen one marked).

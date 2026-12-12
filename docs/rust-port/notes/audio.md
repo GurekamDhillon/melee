@@ -167,3 +167,21 @@ Moved verbatim from RUST_PORT.md (original lines noted per block). Current truth
 - Proof: `melee_audio/tests/mix_gain.rs` (music 0 = the SFX-only mix exactly, SFX 0 = the music-only mix exactly, 50% = a quarter of
   the energy, 100/100 bit for bit); hidden CPU match runs with MELEE_AUDIO_DUMP: RMS music-only 2906, music 50% 1453, SFX-only 3316,
   both 4406 (= sqrt of the sum of squares), device enumeration in the log.
+
+## Audio mode and buffer rows (port/a23-audio-latency, 2026-12-11)
+- The AUDIO page's "Audio mode" (settings.cfg `audio_mode`: `auto` | `low`) and "Audio buffer" (`audio_buffer_ms`:
+  `auto` | 5..100) are the two environment switches above (`MELEE_AUDIO_MODE`, `MELEE_AUDIO_BUFFER_MS`) as settings:
+  `audio.rs` answers those two names from settings.cfg through `DriverConfig::from_lookup`, and the environment wins
+  (cfg.rs's rule, the overlay's "MELEE_... is set" notice). `MELEE_AUDIO_LOW_LATENCY=1` and `MELEE_AUDIO_LATENCY_MS` stay
+  environment only.
+- Both are read when the output device opens, at boot: they apply on the next launch (as Hero's Audio mode; his buffer
+  slider is live because his host reopens its own output, ours does not reopen cpal's stream mid-run).
+- Auto = the port's default (60 ms adaptive cushion, the device's own buffer); Low latency = 10 ms cushion and a 5 ms
+  device buffer. The buffer row's Auto keeps the mode's own buffer; a number replaces it (0..100 ms, the old clamp). On
+  shared WASAPI the engine period (10 ms here) bounds what a small request gains (see the measurement above).
+- Melee Unlocked (pc_settings.cpp 5556-5600, render_options.h 38-42): "Audio mode" Auto: Windows shared (recommended) /
+  Low latency: Windows shared / WASAPI exclusive / ASIO (restart), "Audio buffer" a 5..120 ms slider shown in Low latency
+  only, default 40 ms (a software buffer before the device; picking Low latency sets 30). We have no exclusive / ASIO
+  backend (cpal 0.15 is shared mode only), so two modes; and our buffer is the device request, default the device's own,
+  so the default stays Auto rather than his 40 ms. port-settings.ini `audio_mode` / `audio_buffer_ms` are not mapped
+  (his numbering and meaning differ).

@@ -203,6 +203,61 @@ fn device_row(devices: &[String]) -> Row {
     Row { key: "audio_device".into(), label: "Output device".into(), kind: Kind::Choice(c), value, live: false, help: "Applies after restart (as Hero's).".into(), note: String::new() }
 }
 
+/// "Audio mode" and "Audio buffer" (settings.cfg `audio_mode` / `audio_buffer_ms`; `MELEE_AUDIO_MODE` /
+/// `MELEE_AUDIO_BUFFER_MS` win, melee_audio `DriverConfig::from_lookup`): read when the device opens, so both apply on
+/// the next launch. Auto is the port's default (the device's own buffer, a 60 ms adaptive cushion); Low latency a
+/// 10 ms cushion and a 5 ms device buffer. The buffer is the device buffer asked for (0..100 ms; Auto: the mode's own).
+/// A saved buffer that is not listed shows as itself.
+fn audio_mode_row() -> Row {
+    choice("audio_mode", "Audio mode", &[("Auto", "auto"), ("Low latency", "low")], "auto", false, "Low latency: less delay, may crackle.")
+}
+
+fn audio_buffer_row() -> Row {
+    let opts = [("Auto", "auto"), ("5 ms", "5"), ("10 ms", "10"), ("20 ms", "20"), ("30 ms", "30"), ("40 ms", "40"), ("60 ms", "60"), ("80 ms", "80"), ("100 ms", "100")];
+    let mut buf = choice("audio_buffer_ms", "Audio buffer", &opts, "auto", false, "The device buffer. Auto suits the mode.");
+    if let (Some(n), Kind::Choice(c)) = (cfg_val("audio_buffer_ms").and_then(|v| v.trim().parse::<u32>().ok()).map(|n| n.min(100)), &mut buf.kind) {
+        let v = n.to_string();
+        if !c.iter().any(|o| o.1 == v) {
+            c.push((format!("{n} ms"), v.clone()));
+        }
+        buf.value = c.iter().position(|o| o.1 == v).unwrap_or(0) as i32;
+    }
+    buf
+}
+
+#[cfg(test)]
+mod audio_rows_tests {
+    use super::*;
+
+    #[test]
+    fn audio_mode_and_buffer_rows_wait_for_the_next_launch() {
+        let mut o = Overlay::new(40);
+        o.save = false;
+        assert!(o.select_page("AUDIO"));
+        let keys: Vec<_> = o.rows().iter().map(|r| r.key.clone()).collect();
+        let dev = keys.iter().position(|k| k == "audio_device").unwrap();
+        assert_eq!(&keys[dev + 1..dev + 3], &["audio_mode".to_string(), "audio_buffer_ms".to_string()]);
+        for key in ["audio_mode", "audio_buffer_ms"] {
+            let (live, _, _) = o.row_state(key).unwrap();
+            assert!(!live, "{key}");
+            assert!(o.step_row(key, 1));
+            let c = o.take_changes();
+            assert_eq!(c.len(), 1);
+            assert!(!c[0].live && c[0].key == key, "{c:?}");
+        }
+        // the stored values are what melee_audio reads
+        let r = audio_mode_row();
+        if let Kind::Choice(c) = &r.kind {
+            assert_eq!(c.iter().map(|o| o.1.as_str()).collect::<Vec<_>>(), ["auto", "low"]);
+        }
+        let r = audio_buffer_row();
+        if let Kind::Choice(c) = &r.kind {
+            assert_eq!(c[0].1, "auto");
+            assert!(c[1..].iter().all(|o| o.1.parse::<u32>().is_ok_and(|n| (1..=100).contains(&n))));
+        }
+    }
+}
+
 fn choice(key: &str, label: &str, opts: &[(&str, &str)], dflt: &str, live: bool, help: &str) -> Row {
     let cur = cfg_val(key).unwrap_or_else(|| dflt.to_string()).to_ascii_lowercase();
     let c: Vec<(String, String)> = opts.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
@@ -413,7 +468,9 @@ impl Overlay {
         },
         slider("music", "Music", 100, "The music stream only (Hero's Music slider); master volume applies on top."),
         slider("sfx", "SFX", 100, "Every sound but the music: fighters, stages, menus, announcer."),
-        device_row(&devices.unwrap_or_default())];
+        device_row(&devices.unwrap_or_default()),
+        audio_mode_row(),
+        audio_buffer_row()];
         let mut audio = audio;
         audio.extend(voice_rows());
         let overlays = vec![

@@ -85,6 +85,10 @@ pub fn game_key(match_id: Option<&str>, game_number: Option<u32>, seed: u32, sta
     }
 }
 
+/// External character ids the partner rule names.
+pub const CHAR_ZELDA: u8 = 18;
+pub const CHAR_SHEIK: u8 = 19;
+
 /// One Game Start player as the report needs it: present, external character, the retail colour on the wire, and the
 /// shown skin when it is a shareable sourced one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -106,7 +110,10 @@ pub fn at_game_start(set_id: i64, game_no: i64, local_port: i8, players: &[Start
     let skin = me.skin.filter(|_| me.present)?;
     let opp = (0..4).find(|&i| i != local_port as usize && players[i].present)?;
     let key = game_key(match_id, game_number, seed, stage, [(local_port as u8 + 1, me.character), (opp as u8 + 1, players[opp].character)]);
-    Some(SkinReport { set_id, game_no, game_key: key, port: local_port as u8 + 1, character: me.character, colour: me.colour, skin })
+    // a skin with a partner is reported under its main fighter (the site's partner rule, skins/mod.rs check_partner:
+    // only Ice Climbers 14 and Zelda 18 take one): a Zelda skin played as Sheik (19) is Zelda's
+    let character = if skin.partner.is_some() && me.character == CHAR_SHEIK { CHAR_ZELDA } else { me.character };
+    Some(SkinReport { set_id, game_no, game_key: key, port: local_port as u8 + 1, character, colour: me.colour, skin })
 }
 
 /// What to do after one post.
@@ -407,6 +414,17 @@ mod tests {
         let l = q.without_token(t, &|set| set == 1, Duration::from_secs(60));
         assert_eq!((q.len(), l.len()), (1, 1));
         assert_eq!(q.next_due_in(t), Some(Duration::from_secs(60)));
+    }
+
+    #[test]
+    fn a_zelda_skin_played_as_sheik_is_reported_as_zelda() {
+        let mut me = sp(CHAR_SHEIK, 0, true);
+        me.skin.as_mut().unwrap().partner = Some((9, [9; 32]));
+        let p = [me, sp(2, 0, false), StartPlayer::default(), StartPlayer::default()];
+        assert_eq!(at_game_start(7, 1, 0, &p, Some("m"), Some(1), 1, 2).unwrap().character, CHAR_ZELDA);
+        // Sheik without a partner (not a Zelda skin): as played
+        let p = [sp(CHAR_SHEIK, 0, true), sp(2, 0, false), StartPlayer::default(), StartPlayer::default()];
+        assert_eq!(at_game_start(7, 1, 0, &p, Some("m"), Some(1), 1, 2).unwrap().character, CHAR_SHEIK);
     }
 
     #[test]

@@ -85,6 +85,8 @@ pub enum Cmd {
     ProcMove { set: i64, rev: u32, game_no: u8, kind: &'static str, value: i32 },
     /// Keep a game played on another stage (`POST /ladder/api/sets/{set}/games/{game}/keep`): both keep -> it counts.
     ProcKeep { set: i64, game: u8 },
+    /// A skin report was queued at Game Start ([`report_skin`]): post what is due (skin_report.rs).
+    SkinReport,
 }
 
 /// A ladder fault (ladder-flow-proposal, error table): the code for the F1 Status and the log, the reason for the
@@ -519,6 +521,34 @@ fn match_ended(was: bool, now: bool) -> bool {
 static JOBS: melee_engine::arena::SysStatic<Vec<Job>> = melee_engine::arena::SysStatic::new(Vec::new);
 /// The set the game connected for (0: none): its games are uploaded.
 static IN_SET: AtomicI64 = AtomicI64::new(0);
+
+/// Skin reports waiting to go (skin_report.rs; amendment A7 §1): the game thread pushes at Game Start, the ladder
+/// thread posts them. Off the rollback image (SysStatic).
+static REPORTS: melee_engine::arena::SysStatic<crate::skin_report::Queue> = melee_engine::arena::SysStatic::new(crate::skin_report::Queue::default);
+
+/// The game thread at a ladder game's Game Start (slp_export): queue the local port's skin report. No network here.
+pub fn report_skin(r: crate::skin_report::SkinReport) {
+    if IN_SET.load(Ordering::Relaxed) != r.set_id || r.set_id == 0 {
+        return;
+    }
+    let _s = melee_engine::arena::SysScope::enter();
+    log(&format!("set {}: game {}: the skin report queued (port {})", r.set_id, r.game_no, r.port));
+    REPORTS.with(|q| q.push(r, Instant::now()));
+    send(Cmd::SkinReport);
+}
+
+/// The set being played (0: none).
+pub fn current_set() -> i64 {
+    IN_SET.load(Ordering::Relaxed)
+}
+
+/// The game number the next upload of `set_id` will carry (no count is taken).
+pub fn peek_game_no(set_id: i64) -> i64 {
+    COUNTS.with(|g| {
+        let c = g.get_or_insert_with(|| spool::dir().map(|d| spool::load_counts(&d)).unwrap_or_default());
+        c.iter().find(|x| x.0 == set_id).map_or(1, |x| x.1 + 1)
+    })
+}
 
 /// A ladder set's game is being played (slp_export keeps the finished match for the upload).
 pub fn in_set() -> bool {
@@ -1457,10 +1487,23 @@ impl Worker {
                 Some(u) if u < poll => (u.max(Duration::from_secs(1)), true),
                 _ => (poll, false),
             };
+            // a skin report's next try may come first too (it never waits for a poll; a fight does not hold it back:
+            // it is one small post off the game thread)
+            let rep = REPORTS.with(|q| q.next_due_in(Instant::now()));
+            let (wait, upload_only) = match rep {
+                Some(r) if r < wait => (r.max(Duration::from_millis(200)), upload_only),
+                _ => (wait, upload_only),
+            };
             match rx.recv_timeout(wait) {
                 Ok(c) => self.handle(c),
-                Err(RecvTimeoutError::Timeout) if upload_only => self.upload_all(),
-                Err(RecvTimeoutError::Timeout) => self.tick(),
+                Err(RecvTimeoutError::Timeout) if upload_only => {
+                    self.reports_step();
+                    self.upload_all()
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    self.reports_step();
+                    self.tick()
+                }
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
@@ -1554,6 +1597,7 @@ impl Worker {
                 }
             }
             Cmd::Upload => self.upload_all(),
+            Cmd::SkinReport => self.reports_step(),
             Cmd::Uploaded => {
                 let done: Vec<UpDone> = std::mem::take(&mut *UP_DONE.lock().unwrap_or_else(|e| e.into_inner()));
                 for d in done {
@@ -1828,6 +1872,27 @@ impl Worker {
     /// Start the next due upload (not during a fight: no network then; between the games of a set they go). One at a
     /// time, on its own thread: a slow route takes minutes for a replay, and this thread keeps polling, sending the
     /// procedure's moves and the set's `back` meanwhile. Its answer comes back as [`Cmd::Uploaded`].
+    /// Post the due skin reports (skin_report.rs, amendment A7 §1): 204 done, other 4xx dropped with one line, 429 /
+    /// 5xx / no answer again later (Retry-After honoured), given up once the set is over. On this thread only.
+    fn reports_step(&mut self) {
+        if REPORTS.with(|q| q.is_empty()) {
+            return;
+        }
+        let Some(t) = self.token() else { return };
+        let base = self.base.clone();
+        let mut q = REPORTS.with(std::mem::take);
+        let lines = q.step(Instant::now(), &|set| IN_SET.load(Ordering::Relaxed) == set, &mut |body| ladder_api::call_answer(&base, "POST", "/ladder/api/skins/report", &t, Some(body)));
+        REPORTS.with(|r| {
+            // reports queued meanwhile stay
+            let mut fresh = std::mem::take(r);
+            *r = q;
+            r.absorb(&mut fresh);
+        });
+        for l in lines {
+            log(&l);
+        }
+    }
+
     fn upload_all(&mut self) {
         if !upload_due(self.in_match, true) || !self.signed_in() || self.inflight.is_some() || PROC_FIGHT.load(Ordering::Relaxed) {
             return;

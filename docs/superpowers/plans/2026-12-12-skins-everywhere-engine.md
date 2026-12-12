@@ -334,5 +334,5 @@ Decided by the desktop after Tasks 1-4 and the Task 3 gate passed. Mirror into `
 - The box pre-warms the whole list.
 
 Laptop notes on A7 (Dec 12), for the desktop to confirm:
-- The site's `game_key` (site-download `crates/server/src/ladder/ingest.rs:441`) takes `(facts, port_a, port_b)`, where `port_a` / `port_b` are the ports of the set's side-A and side-B players (ingest.rs:119-123, upload.rs:495), not the lower and higher port. The engine follows the code: the s-form's two characters are side A's then side B's.
+- CONFLICT to reconcile: the site's `game_key` (site-download `crates/server/src/ladder/ingest.rs:441`) takes `(facts, port_a, port_b)`, where `port_a` / `port_b` are the ports of the set's side-A and side-B players (ingest.rs:119-123, upload.rs:495), not the lower and higher port as the contract text says. The engine client does not know its set side, so it follows the contract text (lower port's character, then the higher's). The two agree only when side A is on the lower port. The m-form (a match id and a game number, which our online games write) is unaffected.
 - The site has no unit tests for `game_key` (no `m:` / `s:` literals anywhere in its crates). The engine's three vectors are computed from the site's code as read, not copied from site tests.

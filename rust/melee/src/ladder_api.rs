@@ -114,6 +114,36 @@ pub fn call_raw(base: &Base, method: &str, path: &str, bearer: &str, ctype: &str
     Ok((a.status, j))
 }
 
+/// [`call`] for a fire-and-retry post (the skin report, skin_report.rs): the status, the Retry-After seconds when the
+/// answer has them, and the body's error `code`; Err = no answer.
+pub fn call_answer(base: &Base, method: &str, path: &str, bearer: &str, body: Option<&str>) -> Result<(u16, Option<u32>, Option<String>), String> {
+    let body = body.unwrap_or("");
+    let start = std::time::Instant::now();
+    let caps = melee_core::inlimits::HTTP_LADDER;
+    let mut s: Box<dyn melee_net::https::Stream> = if base.secure {
+        melee_net::https::connect(&base.host, base.port, TIMEOUT)?
+    } else {
+        let ip: std::net::Ipv4Addr = base.host.parse().map_err(|_| "the plain-http ladder base must be 127.0.0.1".to_string())?;
+        if !ip.is_loopback() {
+            return Err("the plain-http ladder base must be 127.0.0.1".into());
+        }
+        let t = std::net::TcpStream::connect_timeout(&(ip, base.port).into(), TIMEOUT).map_err(|e| format!("loopback ladder API: {}", e.kind()))?;
+        t.set_read_timeout(Some(TIMEOUT)).map_err(|e| e.to_string())?;
+        Box::new(t)
+    };
+    let ctype = if body.is_empty() { String::new() } else { "Content-Type: application/json\r\n".to_string() };
+    let head = format!(
+        "{method} {path} HTTP/1.0\r\nHost: {}\r\nUser-Agent: melee-ladder/1\r\nAccept: application/json\r\nAuthorization: Bearer {bearer}\r\n{ctype}Content-Length: {}\r\nConnection: close\r\n\r\n",
+        base.host,
+        body.len()
+    );
+    s.write_all(head.as_bytes()).and_then(|()| s.write_all(body.as_bytes())).map_err(|e| format!("{}: {}", base.host, e.kind()))?;
+    let a = melee_core::inlimits::read_http_answer(&mut s, &caps, start, &mut |_, _| false).map_err(|e| format!("{}: {e}", base.host))?;
+    let retry = a.header("Retry-After").and_then(|v| v.trim().parse::<u32>().ok());
+    let code = parse(&a.body).ok().and_then(|j| j.get("code").and_then(Json::str).map(|c| clean(c, 40)));
+    Ok((a.status, retry, code))
+}
+
 /// How long a replay upload may take (Dec 8: the route from some homes to the VPS runs at ~100 KB/s per connection, the
 /// laptop got 28 KB/s; a 2 MB .slp under the ladder answer's 30 s total always failed). A connect timeout, a stall
 /// timeout (no body byte taken by the socket for that long), and a ceiling that grows with the size, never a fixed

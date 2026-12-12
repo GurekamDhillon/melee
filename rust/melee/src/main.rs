@@ -39,6 +39,7 @@ mod cosmetics;
 mod slippi_menus;
 mod cosmetics_import;
 mod skin_map;
+mod skin_report;
 mod skin_share;
 mod skin_store;
 mod card_import;

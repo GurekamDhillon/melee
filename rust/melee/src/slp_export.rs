@@ -549,6 +549,41 @@ impl Exporter {
         let timed = gi[0] & 3 == 2;
         self.ids = ids;
         self.m = Some(Match { raw, frame: -124, present, timer_secs: sm.rules.time_limit, timed, start_at: iso_now(), started: false, seed_at_tick: 0, pads: [melee_types::PADStatus::zeroed(); 4], pre: Vec::new(), post: Vec::new(), chars: Default::default(), last: [None; 4], frames: 0, start_frame: self.cur, pending: Default::default(), seen: Vec::new(), lras: None, session_started: false, skins: shown_skins(sm) });
+        // a ladder set's game: the local port's skin report (skin_report.rs, amendment A7 §1), queued for the ladder
+        // thread; nothing here touches the network
+        let set = crate::ladder_client::current_set();
+        if set != 0 {
+            let shown = self.m.as_ref().map(|m| m.skins.clone()).unwrap_or_default();
+            let players: [crate::skin_report::StartPlayer; 4] = std::array::from_fn(|i| {
+                let b = 0x60 + 0x24 * i;
+                crate::skin_report::StartPlayer {
+                    present: gi[b + 1] != 3,
+                    character: gi[b],
+                    colour: gi[b + 3],
+                    skin: shown.iter().find(|(p, _)| *p as usize == i + 1).map(|(_, s)| crate::skin_report::ReportSkin {
+                        nucleus_mod: s.nucleus_mod,
+                        nucleus_file: s.nucleus_file,
+                        sha256: s.sha256,
+                        partner: s.partner.map(|p| (p.nucleus_file, p.sha256)),
+                    }),
+                }
+            });
+            let ids = if melee_core::slippi_online::state().is_some() { online_ids() } else { None };
+            let stage = u16::from_be_bytes([gi[0xE], gi[0xF]]);
+            let r = crate::skin_report::at_game_start(
+                set,
+                crate::ladder_client::peek_game_no(set),
+                melee_core::slippi_online::local_port(),
+                &players,
+                ids.as_ref().map(|i| i.match_id.as_str()),
+                ids.as_ref().map(|i| i.game),
+                seed,
+                stage,
+            );
+            if let Some(r) = r {
+                crate::ladder_client::report_skin(r);
+            }
+        }
     }
 
     /// The file's bytes for the match `m` (Game End appended to `m.raw`; `spectate`: also tells the spectator feed).

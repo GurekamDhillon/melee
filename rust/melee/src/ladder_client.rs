@@ -38,6 +38,10 @@ use std::time::{Duration, Instant};
 
 pub const POLL_QUEUED: Duration = Duration::from_secs(3);
 pub const POLL_MATCHED: Duration = Duration::from_secs(5);
+/// Matched, a ladder set's stage rule on and its stage not chosen yet (someone picks).
+pub const POLL_PICK: Duration = Duration::from_secs(1);
+/// Matched, a ladder set's stage rule on, its stage chosen.
+pub const POLL_STAGE: Duration = Duration::from_secs(2);
 /// Signed in and idle: often enough to notice a bracket set becoming ready.
 pub const POLL_IDLE: Duration = Duration::from_secs(20);
 /// With nothing to poll the thread still wakes this often (token upkeep).
@@ -85,6 +89,10 @@ pub enum Cmd {
     ProcMove { set: i64, rev: u32, game_no: u8, kind: &'static str, value: i32 },
     /// Keep a game played on another stage (`POST /ladder/api/sets/{set}/games/{game}/keep`): both keep -> it counts.
     ProcKeep { set: i64, game: u8 },
+    /// A ladder set's stage pick (the stage rule, ladder_stage.rs): `POST /ladder/api/sets/{set}/procedure/moves`
+    /// `{rev, game_no, kind: "pick", value: stage}`. The answer is the view's `stage_pick`; a 200's or a 409's state is
+    /// folded into the matched set's rule, and the queue is read again at once.
+    StagePick { set: i64, rev: u32, game: u8, stage: u16 },
 }
 
 /// A ladder fault (ladder-flow-proposal, error table): the code for the F1 Status and the log, the reason for the
@@ -607,6 +615,9 @@ pub struct Matched {
     /// A bracket set's procedure (the queue's `procedure`: preset and version); `None` for a ladder set, whose games
     /// stay on a random stage.
     pub procedure: Option<(String, u16)>,
+    /// A ladder set's stage rule (the queue's flat `stage_rule` ... `excluded_stages`, ladder_stage.rs); `None` when the
+    /// site has it off (then every game is on a random legal stage, as before).
+    pub stage: Option<crate::ladder_stage::StageRule>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -664,11 +675,13 @@ pub struct View {
     /// A bracket set's procedure as the site last answered it (ladder_proc.rs; the procedure thread's long poll and the
     /// moves' answers). `None`: no procedure set, or not read yet.
     pub procedure: Option<crate::ladder_proc::ProcState>,
+    /// The site's answer to this player's last stage pick (a ladder set's stage rule; `seq` moves on with each).
+    pub stage_pick: Option<crate::ladder_stage::PickAnswer>,
 }
 
 impl Default for View {
     fn default() -> Self {
-        View { acct: Acct::SignedOut, queue: Queue::Idle, error: None, fault_seq: 0, connect: None, gate_out: GateOut::None, gate_seq: 0, sign_in_until: 0, verdict: None, procedure: None }
+        View { acct: Acct::SignedOut, queue: Queue::Idle, error: None, fault_seq: 0, connect: None, gate_out: GateOut::None, gate_seq: 0, sign_in_until: 0, verdict: None, procedure: None, stage_pick: None }
     }
 }
 
@@ -720,6 +733,7 @@ pub fn parse_queue(j: &Json) -> Option<Queue> {
                 event,
                 rejoin,
                 procedure,
+                stage: crate::ladder_stage::parse(j),
             })
         }
         _ => return None,
@@ -814,7 +828,7 @@ fn test_view(spec: &str, now: i64) -> Option<View> {
                     "matched" => {
                         let (a, b) = p.get(3)?.split_once('-')?;
                         let ruleset = if p.get(4) == Some(&"ruleset") { Ruleset { best_of: 3, stocks: 3, timer_secs: 480, legal_stages: vec![31] } } else { Ruleset { best_of: 3, stocks: 4, timer_secs: 480, legal_stages: vec![2, 3, 8, 28, 31, 32] } };
-                        Queue::Matched(Matched { set_id: 1, opponent: ladder_api::clean(p.get(1)?, 24), opponent_code: p.get(2).filter(|c| code_ok(c))?.to_string(), best_of: 3, wins: [a.parse().ok()?, b.parse().ok()?], ruleset: Some(ruleset), event: p.get(5).map(|e| ladder_api::clean(e, 24)), rejoin: None, procedure: None })
+                        Queue::Matched(Matched { set_id: 1, opponent: ladder_api::clean(p.get(1)?, 24), opponent_code: p.get(2).filter(|c| code_ok(c))?.to_string(), best_of: 3, wins: [a.parse().ok()?, b.parse().ok()?], ruleset: Some(ruleset), event: p.get(5).map(|e| ladder_api::clean(e, 24)), rejoin: None, procedure: None, stage: None })
                     }
                     _ => return None,
                 }
@@ -843,6 +857,19 @@ fn test_view(spec: &str, now: i64) -> Option<View> {
                 TEST_VERDICT.with(|t| *t = Some(v2));
             }
             "connect" => want_connect = val == "1",
+            // `stage=<game>:me|opp|none:<secs>:<excluded,..>[:<chosen>]`: the matched set's stage rule (the pick
+            // screen's screenshots), the clock from now
+            "stage" => {
+                let Queue::Matched(m) = &mut v.queue else { return None };
+                let picker = match *p.get(1)? {
+                    "me" => Some(crate::ladder_stage::Picker::Me),
+                    "opp" => Some(crate::ladder_stage::Picker::Opponent),
+                    _ => None,
+                };
+                let excluded = p.get(3).map_or_else(Vec::new, |e| e.split(',').filter_map(|x| x.parse().ok()).collect());
+                let chosen = p.get(4).and_then(|c| c.parse().ok());
+                m.stage = Some(crate::ladder_stage::StageRule { rule: crate::ladder_stage::RULE.into(), rev: 1, game: p[0].parse().ok()?, chosen, picker, deadline: Some(now + p.get(2)?.parse::<i64>().ok()?), excluded });
+            }
             // a later state: checked by `test_view_now` (the worker's poll in a real run)
             "after" => {
                 let (secs, spec) = val.split_once(':')?;
@@ -914,6 +941,23 @@ fn test_cmd(v: &mut View, c: Cmd) {
             None => {}
         },
         Cmd::Leave if matches!(v.queue, Queue::Queued { .. }) => v.queue = Queue::Idle,
+        // the pinned view's site takes any pick of an open stage, refuses the excluded one (dsr)
+        Cmd::StagePick { set, game, stage, .. } => {
+            use crate::ladder_stage as ls;
+            let mut outcome = ls::Outcome::Refused(ls::Refusal::NotYourTurn);
+            if let Queue::Matched(m) = &mut v.queue {
+                if let Some(r) = m.stage.as_mut().filter(|r| r.my_pick()) {
+                    if r.excluded.contains(&stage) {
+                        outcome = ls::Outcome::Refused(ls::Refusal::Dsr);
+                    } else {
+                        *r = ls::StageRule { chosen: Some(stage), picker: None, deadline: None, excluded: Vec::new(), rev: r.rev + 1, ..r.clone() };
+                        outcome = ls::Outcome::Accepted;
+                    }
+                }
+            }
+            let seq = v.stage_pick.map_or(1, |a| a.seq.wrapping_add(1));
+            v.stage_pick = Some(ls::PickAnswer { set, game, stage, outcome, seq });
+        }
         _ => {}
     }
     log(&format!("test view: {c:?}"));
@@ -1241,6 +1285,7 @@ pub fn end_set() {
     SITE_OVER.store(false, Ordering::Relaxed);
     TALLY_SET.store(0, Ordering::Relaxed);
     melee_modes::tu::slippi_css::set_ladder_stages(&[]);
+    melee_modes::tu::slippi_css::set_ladder_set_stage(melee_modes::tu::slippi_css::SetStage::Off);
 }
 
 /// The ladder set's id (0: none).
@@ -1579,6 +1624,37 @@ impl Worker {
                     Ok((s, j)) => log(&format!("procedure: set {set}: {kind} {value}: HTTP {s} {}", j.as_ref().and_then(|j| j.get("code")).and_then(Json::str).unwrap_or("-"))),
                     Err(e) => self.fault(N01, &e),
                 }
+            }
+            Cmd::StagePick { set, rev, game, stage } => {
+                use crate::ladder_stage as ls;
+                let body = ls::pick_body(rev, game, stage);
+                let path = format!("/ladder/api/sets/{set}/procedure/moves");
+                let r = self.api_h("POST", &path, Some(&body), &proc_headers());
+                let (outcome, state) = match &r {
+                    Ok((200, Some(j))) => (ls::Outcome::Accepted, Some(j)),
+                    Ok((409, Some(j))) => (ls::Outcome::Refused(ls::refusal(j.get("code").and_then(Json::str))), j.get("state")),
+                    _ => (ls::Outcome::Failed, None),
+                };
+                match &r {
+                    Ok((200, _)) => log(&format!("stage rule: set {set} game {game}: pick {stage} accepted")),
+                    Ok((409, j)) => log(&format!("P02 stage rule: set {set} game {game}: pick {stage} refused ({})", j.as_ref().and_then(|j| j.get("code")).and_then(Json::str).unwrap_or("-"))),
+                    Ok((s, _)) => log(&format!("P02 stage rule: set {set} game {game}: pick {stage}: HTTP {s}")),
+                    Err(e) => log(&format!("P02 stage rule: set {set} game {game}: pick {stage}: {e}")),
+                }
+                // the answer's state (a 200's, a 409's) is the set's newest: the rule held takes it at once, in the same
+                // write as the answer (the game thread never sees the chosen stage without the pick that chose it)
+                let st = state.cloned();
+                self.set(|v| {
+                    if let (Some(st), Queue::Matched(m)) = (&st, &mut v.queue) {
+                        if let Some(rule) = m.stage.as_mut().filter(|_| m.set_id == set) {
+                            ls::fold_answer(rule, st);
+                        }
+                    }
+                    let seq = v.stage_pick.map_or(1, |a| a.seq.wrapping_add(1));
+                    v.stage_pick = Some(ls::PickAnswer { set, game, stage, outcome, seq });
+                });
+                // the queue's status again now: the site's own word on the pick, the clock, the exclusion
+                self.poll();
             }
             Cmd::ProcKeep { set, game } => match self.api_h("POST", &format!("/ladder/api/sets/{set}/games/{game}/keep"), Some("{}"), &proc_headers()) {
                 Ok((204, _)) => log(&format!("procedure: set {set}: game {game} kept on its stage")),
@@ -2357,6 +2433,10 @@ fn poll_every(in_match: bool, signed_in: bool, q: &Queue) -> Duration {
     match (in_match, signed_in, q) {
         (true, _, _) | (false, false, _) => IDLE_WAKE,
         (false, true, Queue::Queued { .. } | Queue::Waiting(_)) => POLL_QUEUED,
+        // a ladder set's stage pick is on: the pick and the site's random one show at once (a 30 s clock)
+        (false, true, Queue::Matched(m)) if m.stage.as_ref().is_some_and(|s| s.chosen.is_none()) => POLL_PICK,
+        // the stage rule: the next game's stage soon after the site counts a game
+        (false, true, Queue::Matched(m)) if m.stage.is_some() => POLL_STAGE,
         (false, true, Queue::Matched(_)) => POLL_MATCHED,
         (false, true, _) => POLL_IDLE,
     }
@@ -2779,7 +2859,7 @@ mod tests {
         end_set();
         assert!(strip_hidden(12) && !strip_hidden(13) && !strip_hidden(0));
         let mut v = View { acct: Acct::SignedIn { name: "Me".into(), code: None }, ..View::default() };
-        v.queue = Queue::Matched(Matched { set_id: 12, opponent: "P".into(), opponent_code: "PEAC#463".into(), best_of: 3, wins: [1, 0], ruleset: None, event: None, rejoin: None, procedure: None });
+        v.queue = Queue::Matched(Matched { set_id: 12, opponent: "P".into(), opponent_code: "PEAC#463".into(), best_of: 3, wins: [1, 0], ruleset: None, event: None, rejoin: None, procedure: None, stage: None });
         assert_eq!(ticker_for(Fight::None, &v, None, "text".into()), None);
         // another set's strip shows
         if let Queue::Matched(m) = &mut v.queue {
@@ -2794,7 +2874,7 @@ mod tests {
     #[test]
     fn a_reused_set_id_is_offered_again() {
         let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let m = |id: i64, code: &str| Queue::Matched(Matched { set_id: id, opponent: "P".into(), opponent_code: code.into(), best_of: 3, wins: [0, 0], ruleset: None, event: None, rejoin: None, procedure: None });
+        let m = |id: i64, code: &str| Queue::Matched(Matched { set_id: id, opponent: "P".into(), opponent_code: code.into(), best_of: 3, wins: [0, 0], ruleset: None, event: None, rejoin: None, procedure: None, stage: None });
         let view = Arc::new(Mutex::new(View::default()));
         let mut w = Worker::new(view.clone(), Arc::new(AtomicBool::new(false)));
         let take = || view.lock().unwrap().connect.take();
@@ -2880,7 +2960,7 @@ mod tests {
     /// set-flow screens' strip shows it); elsewhere it stays.
     #[test]
     fn ticker_score_hidden_in_set() {
-        let v = View { acct: Acct::SignedIn { name: "Maple".into(), code: None }, queue: Queue::Matched(Matched { set_id: 1, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [1, 0], ruleset: None, event: Some("Winners R2".into()), rejoin: None, procedure: None }), ..View::default() };
+        let v = View { acct: Acct::SignedIn { name: "Maple".into(), code: None }, queue: Queue::Matched(Matched { set_id: 1, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [1, 0], ruleset: None, event: Some("Winners R2".into()), rejoin: None, procedure: None, stage: None }), ..View::default() };
         assert_eq!(ticker_text(&v, 0, false, false), "Winners R2 Zest ZEST#2 1-0");
         assert_eq!(ticker_text(&v, 0, true, false), "Winners R2 Zest ZEST#2");
         assert_eq!(ticker_text(&v, 0, false, true), "Winners R2 Zest ZEST#2");
@@ -2894,7 +2974,7 @@ mod tests {
         assert!(code_ok("ZEST#2") && code_ok("AB#1234") && !code_ok("ZEST2") && !code_ok("ABCDE#1") && !code_ok("AB#") && !code_ok("A B#1"));
         let mut v = View { acct: Acct::SignedIn { name: "Maple".into(), code: None }, queue: Queue::Queued { joined_at: 100 }, ..View::default() };
         assert_eq!(status_text(&v, 142), "Searching 0:42");
-        v.queue = Queue::Matched(Matched { set_id: 1, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [1, 0], ruleset: None, event: None, rejoin: None, procedure: None });
+        v.queue = Queue::Matched(Matched { set_id: 1, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [1, 0], ruleset: None, event: None, rejoin: None, procedure: None, stage: None });
         assert_eq!(status_text(&v, 0), "Zest ZEST#2 1-0");
         v.error = Some(N01);
         // the F1 Status carries the code, the strip the reason (owner Dec 6)
@@ -2934,7 +3014,7 @@ mod tests {
     /// The LADDER panel for a bracket set: `Connect`, the event name first, the score; idle and signed in still polls.
     #[test]
     fn bracket_set_panel() {
-        let m = Matched { set_id: 41, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [1, 0], ruleset: None, event: Some("Weekly 12".into()), rejoin: None, procedure: None };
+        let m = Matched { set_id: 41, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [1, 0], ruleset: None, event: Some("Weekly 12".into()), rejoin: None, procedure: None, stage: None };
         let v = View { acct: Acct::SignedIn { name: "Maple".into(), code: Some("MAPL#1".into()) }, queue: Queue::Matched(m), ..View::default() };
         assert_eq!(status_text(&v, 0), "Weekly 12 Zest ZEST#2 1-0");
         assert_eq!(poll_every(false, true, &Queue::Idle), POLL_IDLE);

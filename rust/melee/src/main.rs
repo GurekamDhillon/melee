@@ -52,6 +52,8 @@ mod ladder_api;
 mod ladder_auth;
 mod ladder_client;
 mod ladder_proc;
+mod ladder_pick;
+mod ladder_stage;
 mod ladder_label;
 mod ladder_relay;
 mod links;

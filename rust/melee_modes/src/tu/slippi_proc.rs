@@ -54,6 +54,13 @@ pub const N_AUTO_BAN: u8 = 2;
 pub const N_AUTO_PICK: u8 = 3;
 pub const N_ORG_CHANGE: u8 = 4;
 pub const N_ORG_PAUSE: u8 = 5;
+/// A ladder set's stage pick refused by the site (melee/src/ladder_pick.rs; its 409 codes): `dsr` (the picker's last
+/// win), `not_your_turn`, `not_in_pool`, `stale`, and a pick with no answer.
+pub const N_PICK_DSR: u8 = 6;
+pub const N_PICK_TURN: u8 = 7;
+pub const N_PICK_POOL: u8 = 8;
+pub const N_PICK_STALE: u8 = 9;
+pub const N_PICK_FAILED: u8 = 10;
 
 /// [`Proc::my_color`]: the declaration was not made here (the set page, an earlier select): the door's colour.
 pub const NO_COLOR: u8 = 0xFF;
@@ -472,6 +479,14 @@ pub fn guided_css(p: &Proc, trigger: u32, ready: bool, ck: i8, color: u8, choose
         _ if start => CssAct::Sfx(3),
         _ => CssAct::None,
     }
+}
+
+/// A ladder set's stage pick on the select (pure, tested; the site's stage rule, melee/src/ladder_pick.rs): the host
+/// wrote the pick as a guided pick step, a fighter is on the door, nothing is locked in, and the set sequence does not
+/// hold the board (the score card first): both players go to the stage select, where the strike board takes the pick.
+/// A ladder set without the rule never has a guided cell (its front is `PF_OFF`), so this is never true for it.
+pub fn ladder_pick_to_sss(p: &Proc, ready: bool, ck: i8, locked: bool, held: bool) -> bool {
+    p.front == PF_GUIDED && p.phase == PH_PROCEDURE && p.step == PS_PICK && ready && ck >= 0 && !locked && !held
 }
 
 /// The fallback select (pure, tested; plan G7): `Some(stage)` the stage this side locks in with when it is Slippi's

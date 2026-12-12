@@ -31,12 +31,15 @@ pub struct BoardData {
     pub frame: u32,
     /// The site played a timed-out turn ([`board_note`]): the note shows on the board, never on the select.
     pub note: Option<S>,
+    /// A ladder set's stage pick (the site's stage rule): the picker's last win (`TL_WON`, Dave's stupid rule) is struck
+    /// out like a struck stage. A bracket set's won-here tile keeps its own look.
+    pub strike_won: bool,
 }
 
 /// The board's note (pure, tested; audit #10): the site played a timed-out strike, ban or pick, for the note's frames.
 /// Only the board shows it (the select's plate never does).
 pub fn board_note(p: &melee_modes::tu::slippi_proc::Proc) -> Option<S> {
-    use melee_modes::tu::slippi_proc::{N_AUTO_BAN, N_AUTO_PICK, N_AUTO_STRIKE};
+    use melee_modes::tu::slippi_proc::{N_AUTO_BAN, N_AUTO_PICK, N_AUTO_STRIKE, N_PICK_DSR, N_PICK_FAILED, N_PICK_POOL, N_PICK_STALE, N_PICK_TURN};
     if p.note_frames == 0 {
         return None;
     }
@@ -44,6 +47,12 @@ pub fn board_note(p: &melee_modes::tu::slippi_proc::Proc) -> Option<S> {
         N_AUTO_STRIKE => Some(S::TimeUpStrike),
         N_AUTO_BAN => Some(S::TimeUpBan),
         N_AUTO_PICK => Some(S::TimeUpPick),
+        // a ladder set's pick the site refused (ladder_pick.rs)
+        N_PICK_DSR => Some(S::PickDsr),
+        N_PICK_TURN => Some(S::PickNotYourTurn),
+        N_PICK_POOL => Some(S::PickNotInPool),
+        N_PICK_STALE => Some(S::PickStale),
+        N_PICK_FAILED => Some(S::PickNotSent),
         _ => None,
     }
 }
@@ -405,7 +414,7 @@ fn tiles(b: &mut Batch, p: &mut Pen, a: &mut Atlas, cache: &mut super::ArtCache,
     let tw = (640.0 - TILE_GAP * (n as f32 - 1.0)) / n as f32;
     for (i, t) in bv.tiles[..bv.n].iter().enumerate() {
         let hov = hover_frame(t, bv.mine);
-        let out = matches!(t.look, TL_STRUCK | TL_BANNED);
+        let out = matches!(t.look, TL_STRUCK | TL_BANNED) || d.strike_won && t.look == TL_WON;
         let dim = out || t.look == TL_WON;
         let act = bv.mine && t.look == TL_OPEN;
         let shake = if t.shake > 0 { motion::shake_dx(SHAKE_FRAMES.saturating_sub(t.shake)) } else { 0.0 };

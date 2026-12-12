@@ -545,6 +545,40 @@ pub fn set_ladder_stages(stages: &[u16]) {
     LADDER_STAGES.store(m, core::sync::atomic::Ordering::Relaxed);
 }
 
+/// A ladder set's stage under the site's stage rule (melee/src/ladder_pick.rs; the site's `random_then_loser_picks`):
+/// what Direct's chooser locks in with instead of a random legal stage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SetStage {
+    /// No rule (the site has it off, or no ladder set): a random legal stage, as before.
+    Off,
+    /// The rule is on and the next game's stage is not known yet (the loser picks, or the site has not counted the
+    /// last game): nothing locks in.
+    Waiting,
+    /// The site's stage for the next game.
+    Chosen(u16),
+}
+
+/// [`SetStage`] as host-set, menu-only state (never read by a match): 0 off, 1 waiting, `0x10000 | stage` chosen.
+static SET_STAGE: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// The host's [`SetStage`] for the set being played (ladder_pick.rs, every menu tick; `ladder_client::end_set`).
+pub fn set_ladder_set_stage(s: SetStage) {
+    let v = match s {
+        SetStage::Off => 0,
+        SetStage::Waiting => 1,
+        SetStage::Chosen(st) => 0x10000 | u32::from(st),
+    };
+    SET_STAGE.store(v, core::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn ladder_set_stage() -> SetStage {
+    match SET_STAGE.load(core::sync::atomic::Ordering::Relaxed) {
+        0 => SetStage::Off,
+        1 => SetStage::Waiting,
+        v => SetStage::Chosen((v & 0xFFFF) as u16),
+    }
+}
+
 /// The online stage select is on screen (the loser's pick).
 static ON_SSS: AtomicBool = AtomicBool::new(false);
 pub fn on_sss() -> bool {
@@ -971,11 +1005,29 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
         let mut c = CSS_CONFIRM.with(|c| *c);
         let asked = c.confirm.ask;
         let pending = pr.front == super::slippi_proc::PF_PENDING;
+        // the site's stage rule: the loser's pick is on (melee/src/ladder_pick.rs writes it as a guided pick step):
+        // both players go to the stage select, the strike board's pick (the picker picks, the other watches)
+        let locked = local || with(|o| o.lock.is_some());
+        if super::slippi_proc::ladder_pick_to_sss(&pr, ready, ck, locked, super::slippi_proc::BOARD_HOLD.load(Ordering::Relaxed) != 0) {
+            with(|o| {
+                o.to_sss = true;
+                o.chose_stage = None;
+            });
+            CSS_CONFIRM.with(|c| c.confirm = Default::default());
+            eprintln!("online css: ladder set: the stage pick ({}): to the stage select", if pr.mine { "mine" } else { "the opponent's" });
+            return trigger | START;
+        }
         let (act, tail) = with(|o| ladder_flow_frame(&mut c, o, trigger, ready, ck, color, local, winner, chose, random_stage, seed, pending));
         CSS_CONFIRM.with(|x| *x = c);
         if trigger & (HSD_PAD_A as u32) != 0 && !local && ready && ck >= 0 && with(|o| o.lock.is_none() && ladder_waits(pending, o)) {
             // never silent (Dec 9): an A that cannot ask says what it waits for
-            let why = if pending { "the procedure is pending (the peer's hello, or the site counting the last game)" } else { "the lock-in is held (the last game may have decided the set)" };
+            let why = if pending {
+                "the procedure is pending (the peer's hello, or the site counting the last game)"
+            } else if ladder_set_stage() == SetStage::Waiting {
+                "the set's stage is not chosen yet (the stage rule)"
+            } else {
+                "the lock-in is held (the last game may have decided the set)"
+            };
             eprintln!("online css: ladder set: A waits: {why}");
         }
         if c.confirm.ask.is_some() && c.confirm.ask != asked {
@@ -1324,11 +1376,23 @@ pub fn lock_tail(o: &mut Online, advance: bool, local: bool, ready: bool, ck: i8
     }
     if direct && winner == WINNER_LOST && chose.is_none() && random_stage {
         // the ladder: every game on a random legal stage, no stage select (owner Dec 6); only this side (the one
-        // Direct lets pick) sends a stage, so both play the same one
-        let st = random_legal_stage(seed);
+        // Direct lets pick) sends a stage, so both play the same one. With the site's stage rule on, the site's stage
+        // (game 1's draw, the loser's pick) instead, and nothing before it is known (the host holds the lock-in then)
+        let st = match ladder_set_stage() {
+            SetStage::Off => random_legal_stage(seed),
+            SetStage::Chosen(st) => st,
+            SetStage::Waiting => {
+                eprintln!("online css: ladder: the set's stage is not chosen yet: nothing locks in");
+                return Tail::None;
+            }
+        };
         o.chose_stage = Some(st);
         chose = Some(st);
-        eprintln!("online css: ladder: random legal stage {st}");
+        if ladder_set_stage() == SetStage::Off {
+            eprintln!("online css: ladder: random legal stage {st}");
+        } else {
+            eprintln!("online css: ladder: the site's stage {st} (stage rule)");
+        }
     }
     if direct && winner == WINNER_LOST && chose.is_none() {
         o.to_sss = true;

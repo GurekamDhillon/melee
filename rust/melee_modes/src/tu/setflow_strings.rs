@@ -18,11 +18,12 @@ pub enum S {
     SetPaused, Disconnected, Reconnecting, HoldZToLeave, LeavingForfeits, WaitingForResult, DiscArt, ContinueOnSite,
     ForfeitSet, AForfeitBBack, BestOf, StrikeOrder, GameShort, NotCounted, SetForfeited, ResultSavedLater,
     ResultRefused, PickedStage, SetStage, PlayItAnyway, PausedByOrganiser, ChangedByOrganiser, OpponentDisconnected,
-    TimeUpStrike, TimeUpBan, TimeUpPick, KeyStart, WaitingForSite,
+    TimeUpStrike, TimeUpBan, TimeUpPick, KeyStart, WaitingForSite, PickDsr, PickNotYourTurn, PickNotInPool,
+    PickStale, PickNotSent,
 }
 
 impl S {
-    pub const ALL: [S; 62] = [
+    pub const ALL: [S; 67] = [
         S::YourStrike, S::Left, S::StrikingNow, S::Strikes, S::You, S::Opponent, S::Strike, S::Undo, S::IsStriking,
         S::WaitingFor, S::YourPick, S::Counterpick, S::Game, S::BanPick, S::Won, S::Banned, S::PickingNow, S::Ban,
         S::WonHere, S::Pick, S::LockedIn, S::Choosing, S::LockIn, S::LockInQ, S::Confirm, S::Back, S::CountingGame,
@@ -32,11 +33,11 @@ impl S {
         S::GameShort, S::NotCounted, S::SetForfeited, S::ResultSavedLater, S::ResultRefused,
         S::PickedStage, S::SetStage, S::PlayItAnyway, S::PausedByOrganiser, S::ChangedByOrganiser,
         S::OpponentDisconnected, S::TimeUpStrike, S::TimeUpBan, S::TimeUpPick, S::KeyStart,
-        S::WaitingForSite,
+        S::WaitingForSite, S::PickDsr, S::PickNotYourTurn, S::PickNotInPool, S::PickStale, S::PickNotSent,
     ];
 }
 
-const TABLE: [(S, &str); 62] = [
+const TABLE: [(S, &str); 67] = [
     (S::YourStrike, "YOUR STRIKE"),
     (S::Left, "{n} left"),
     (S::StrikingNow, "striking now"),
@@ -110,10 +111,17 @@ const TABLE: [(S, &str); 62] = [
     // the connection panel's status while the set waits for the site's word (a forfeit, a claim, a game that may have
     // decided the set; rust-port 407d01698's `ladder_ranked::WAITING_FOR_SITE`), approved for the plate Dec 8
     (S::WaitingForSite, "Waiting for the site"),
+    // DRAFT (not approved): a ladder set's stage pick refused by the site (its 409 codes: dsr, not_your_turn,
+    // not_in_pool, stale) or not sent, on the strike board's note plate; the player picks again
+    (S::PickDsr, "You won your last game there"),
+    (S::PickNotYourTurn, "Not your pick"),
+    (S::PickNotInPool, "Not a legal stage"),
+    (S::PickStale, "Pick changed: pick again"),
+    (S::PickNotSent, "Pick not sent: try again"),
 ];
 
 /// Entries the owner has not yet approved.
-pub const PLACEHOLDERS: &[S] = &[];
+pub const PLACEHOLDERS: &[S] = &[S::PickDsr, S::PickNotYourTurn, S::PickNotInPool, S::PickStale, S::PickNotSent];
 
 pub fn approved(k: S) -> bool {
     !PLACEHOLDERS.contains(&k)
@@ -177,7 +185,7 @@ mod tests {
 
     #[test]
     fn placeholders_are_exactly_the_non_approved_keys() {
-        let want: [S; 0] = [];
+        let want = [S::PickDsr, S::PickNotYourTurn, S::PickNotInPool, S::PickStale, S::PickNotSent];
         assert_eq!(PLACEHOLDERS, &want[..]);
         for k in S::ALL {
             assert_eq!(approved(k), !PLACEHOLDERS.contains(&k), "{:?}", k);

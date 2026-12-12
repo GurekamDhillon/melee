@@ -1850,6 +1850,13 @@ pub fn play(args: &[String]) -> ExitCode {
         let hosted = (crate::retail_flow::HOSTED_STATES.load(std::sync::atomic::Ordering::Relaxed) || std::env::var("MELEE_PLAY_HOSTED").is_ok_and(|v| v == "1")) && net.is_none() && sync_k.is_none() && feed.is_none() && !lab_mod;
         // the settings overlay's offline rules (offline_rules_allowed): this run's
         let offline_rules = offline_rules_allowed(net.is_some(), feed.is_some(), sync_k.is_some(), hosted || crate::retail_flow::HOSTED_STATES.load(std::sync::atomic::Ordering::Relaxed) || cfg!(feature = "corev1"));
+        // the online menus (`--slippi-menus on`) play their matches in this process and window (slippi_link::inprocess):
+        // the run is in the rollback modes from the boot, as a match process's was
+        let online_inproc = net.is_none() && feed.is_none() && sync_k.is_none() && !lab_mod && !hosted && !has("--headless") && crate::slippi_link::wants_inprocess(args);
+        crate::slippi_link::set_inprocess(online_inproc);
+        if online_inproc {
+            log("online menus: the online matches run in this window (one process for the whole online loop)");
+        }
         // the code rows (skip results, frozen stages, wobbling, ledge grab limit), never over --codes / MELEE_CODES; an online
         // match from the menus sets the online codeset and puts these back after (slippi_link save/restore_offline_codes)
         if offline_rules && !melee_core::codes::configured() {
@@ -1859,13 +1866,6 @@ pub fn play(args: &[String]) -> ExitCode {
                 melee_core::codes::enable(w);
                 log(&format!("settings: gameplay codes {}", melee_core::codes::describe(w, melee_core::codes::lgl_limit())));
             }
-        }
-        // the online menus (`--slippi-menus on`) play their matches in this process and window (slippi_link::inprocess):
-        // the run is in the rollback modes from the boot, as a match process's was
-        let online_inproc = net.is_none() && feed.is_none() && sync_k.is_none() && !lab_mod && !hosted && !has("--headless") && crate::slippi_link::wants_inprocess(args);
-        crate::slippi_link::set_inprocess(online_inproc);
-        if online_inproc {
-            log("online menus: the online matches run in this window (one process for the whole online loop)");
         }
         let rollback_mode = net.is_some() || sync_k.is_some() || seekable || feed.as_ref().map_or(false, |f| f.r.flags & 1 != 0) || lab_mod || hosted || online_inproc;
         // held for the whole run (to this function's return): a later run of the same process (links.rs plays a match,

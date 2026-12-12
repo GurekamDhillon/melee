@@ -16,7 +16,8 @@ use melee_engine::skins_host::PartnerSource;
 use std::path::{Path, PathBuf};
 
 /// The verdict rule's version. Bump it when `cosmetics::check` changes what passes: every cached verdict is then redone.
-pub const SHARE_RULE: u32 = 1;
+/// 2 (Dec 12): the skinning / classical-scale / dirty joint bits are presentation (cosmetics::RENDER_FLAGS).
+pub const SHARE_RULE: u32 = 2;
 
 /// The largest costume file judged (as skins_host hashes).
 const MAX_DAT: usize = 8 << 20;
@@ -286,8 +287,8 @@ mod tests {
         // cached: no disc read
         assert_eq!(judge(&[r.clone()], Some(&cache), &mut van), vec![true]);
         assert_eq!(calls.get(), 1);
-        // a cache under rule 0 (here claiming the opposite verdict) is ignored and rewritten
-        let t = format!("{{\"rule\": 0, \"entries\": {{\"{}\": {{\"ok\": false, \"note\": \"old\", \"slot\": \"PlFxNr.dat\", \"partner\": \"\"}}}}}}", r.source.hex());
+        // a cache under another rule (here claiming the opposite verdict) is ignored and rewritten
+        let t = format!("{{\"rule\": 1, \"entries\": {{\"{}\": {{\"ok\": false, \"note\": \"old\", \"slot\": \"PlFxNr.dat\", \"partner\": \"\"}}}}}}", r.source.hex());
         std::fs::write(&cache, t).unwrap();
         assert!(Cache::load(&cache).entries.is_empty());
         assert_eq!(judge(&[r.clone()], Some(&cache), &mut van), vec![true]);

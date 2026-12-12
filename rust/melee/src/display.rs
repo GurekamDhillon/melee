@@ -545,6 +545,7 @@ pub fn setup(args: &[String]) -> Result<Display, String> {
     }
     melee_gx::render::set_launch_aspect(d.aspect);
     let _ = CURRENT.set(d.clone());
+    // `aspect` in the summary: the Aspect ratio entry (16:9 is widescreen; the others fit a 4:3 picture their way)
     eprintln!("play: display {}", d.summary());
     if args.iter().any(|a| a == "--save-display") {
         match d.save() {

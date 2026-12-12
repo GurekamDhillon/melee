@@ -122,24 +122,42 @@ struct SamplerTables {
 }
 
 /// What the game thread's UIs (the settings overlay, a melee:// link prompt) took from each port this tick, for the
-/// readers off the game thread ([`PadSystem::ui_mask`], shared with every [`PadSampler`]): [`MASK_FULL`] = the whole
-/// pad reached the game neutral, else the button bits it lost (held from a close until released). The game thread
+/// readers off the game thread ([`PadSystem::ui_mask`], shared with every [`PadSampler`]): the low 16 bits are the
+/// buttons it lost (a menu's port, or buttons held from a close until released), [`MASK_ANALOG`] its sticks, triggers
+/// and analog A / B too ([`MASK_KEEP_X`]: the main stick's X passed through, a gd-ui `pass`); [`MASK_FULL`] = neutral. The game thread
 /// stores every port each tick (0: nothing masked); the early-input sampler applies it, so its hints carry what the
 /// confirmed input will carry and never a menu's presses or a stick moved in a menu. A heap block, not a static: a
 /// rollback load rewinds the executable's statics, and this must keep the game thread's latest value.
 pub type UiMask = Arc<[AtomicU32; PAD_CHANMAX]>;
+/// [`UiMask`]: the analog values zeroed too.
+pub const MASK_ANALOG: u32 = 1 << 16;
+/// [`UiMask`] with [`MASK_ANALOG`]: but the main stick's X kept.
+pub const MASK_KEEP_X: u32 = 1 << 17;
 /// [`UiMask`]: the whole pad neutral (connection state kept).
-pub const MASK_FULL: u32 = 1 << 16;
+pub const MASK_FULL: u32 = MASK_ANALOG | 0xFFFF;
 
-/// Apply a [`UiMask`] value to one port's pad.
+/// Apply a [`UiMask`] value to one port's pad. Masks combine with `|`, except that [`MASK_KEEP_X`] only holds where no
+/// other mask took the stick: combine with [`merge_mask`].
 pub fn apply_mask(p: &mut PADStatus, m: u32) {
-    if m & MASK_FULL != 0 {
-        let err = p.err;
+    p.button &= !(m as u16);
+    if m & MASK_ANALOG != 0 {
+        let x = p.stickX;
+        let (button, err) = (p.button, p.err);
         *p = PADStatus::zeroed();
+        p.button = button;
         p.err = err;
-    } else {
-        p.button &= !(m as u16);
+        if m & MASK_KEEP_X != 0 {
+            p.stickX = x;
+        }
     }
+}
+
+/// Two [`UiMask`] values as one: buttons and analog taken by either; the stick's X kept only if both keep it (or the
+/// one that zeroes the analog keeps it).
+pub fn merge_mask(a: u32, b: u32) -> u32 {
+    let keep = |m: u32| m & MASK_ANALOG == 0 || m & MASK_KEEP_X != 0;
+    let m = (a | b) & !MASK_KEEP_X;
+    if m & MASK_ANALOG != 0 && keep(a) && keep(b) { m | MASK_KEEP_X } else { m }
 }
 
 /// The controllers read off the game thread (early inputs' sampler, rust/melee/src/np_early.rs): the same pipeline as
@@ -733,9 +751,14 @@ mod ui_mask_tests {
         p.ui_mask[0].store(PAD_BUTTON_A as u32, Ordering::Release);
         let w = read(&mut s);
         assert!(w.button & PAD_BUTTON_A == 0 && w.stickX > 0);
-        // other ports are untouched by port 1's mask, and a cleared mask gives the pad back
+        // a cleared mask gives the pad back; another port's mask leaves port 1 alone, and a port with no controller
+        // stays one (the mask never connects it)
         p.ui_mask[0].store(0, Ordering::Release);
+        p.ui_mask[1].store(MASK_FULL, Ordering::Release);
         assert!(read(&mut s).button & PAD_BUTTON_A != 0);
+        let mut st = [pad_disconnected(); PAD_CHANMAX];
+        s.read(&mut st);
+        assert_eq!(st[1].err, pad_disconnected().err);
     }
 
     /// A key held when a UI took the keyboard and let go while it held it does not stay down; a press then does not

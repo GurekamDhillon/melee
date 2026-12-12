@@ -1147,31 +1147,16 @@ impl RetailPlay {
         let link_owns = self.link_owns_pads();
         self.link_input(pads, &live_pads, &mut four);
         let overlay_keys = self.settings_input(pads, &live_pads, &mut four);
-        // what the UIs took from each port this tick (MASK_FULL / swallowed buttons)
-        let mut ui_mask = if link_owns || self.feed.is_some() { [0u32; 4] } else { self.settings.as_ref().map_or([0; 4], |o| o.masked) };
-        if link_owns && self.feed.is_none() {
-            ui_mask = [melee_platform::pad_read::MASK_FULL; 4];
-        }
+        let overlay_mask = self.settings.as_ref().map_or([0; 4], |o| o.masked);
+        let mut chat_taken = [false; 4];
         // text chat (chat.rs): a controller typing reaches the game neutral, before the UI captures and the rollback
         // submit, so the peer and the replay see the same neutral pad this side plays
         if self.feed.is_none() {
             let _h = SysHeap::enter();
             let online_match = self.net.is_some() && in_vs;
             crate::chat::set_scene(online_match, melee_modes::tu::slippi_css::active());
-            for (s, taken) in crate::chat::filter_pads(&mut four).into_iter().enumerate() {
-                if taken {
-                    ui_mask[s] = melee_platform::pad_read::MASK_FULL;
-                }
-            }
+            chat_taken = crate::chat::filter_pads(&mut four);
         }
-        // the masks reach what holds input read before them: the early-input sampler (its hints carry what the
-        // confirmed input will, never a menu's presses), and the offline input delay's queue (a menu's input queued
-        // there must not reach the match once the menu closes). Chat reads the delayed pads itself, so its own masking
-        // is already in that domain; the queue takes it anyway (neutral is neutral).
-        for (i, m) in ui_mask.iter().enumerate() {
-            pads.ui_mask[i].store(*m, std::sync::atomic::Ordering::Release);
-        }
-        self.delay_line.mask_queued(&ui_mask);
         if let Some(u) = self.ui.as_mut() {
             u.set_native_modal(self.settings.as_ref().is_some_and(|o| o.open));
             u.set_session(pres_frame.session);
@@ -1192,6 +1177,15 @@ impl RetailPlay {
             }
             u.input(&mut four, &pres_frame);
         }
+        // the masks reach what holds input read before them (input_delay::compose_masks): the early-input sampler (its
+        // hints carry what the confirmed input will, never a menu's presses) and the offline input delay's queue (a
+        // menu's input queued there must not reach the match once the menu closes)
+        let ui_ports = self.ui.as_ref().map_or([0; 4], |u| u.port_masks());
+        let (queue_mask, sampler_mask) = crate::input_delay::compose_masks(self.feed.is_some(), link_owns, self.link_swallow(), overlay_mask, ui_ports, chat_taken);
+        for (i, m) in sampler_mask.iter().enumerate() {
+            pads.ui_mask[i].store(*m, std::sync::atomic::Ordering::Release);
+        }
+        self.delay_line.mask_queued(&queue_mask);
         if melee_core::frameprof::on() {
             melee_core::frameprof::test_tick(self.tick_no as u64);
         }

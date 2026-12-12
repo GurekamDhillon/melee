@@ -133,6 +133,11 @@ impl EarlySender {
                         }
                         st[0]
                     };
+                    // D-pad Down + Start is the settings overlay's combo: the game thread masks that pad on the tick it
+                    // reads it (before its mask reaches this thread), so no hint is sent for it
+                    if pad.button & melee_platform::pad::PAD_BUTTON_START != 0 && pad.button & melee_platform::pad::PAD_BUTTON_DOWN != 0 {
+                        continue;
+                    }
                     let mut p = pad;
                     if no_start {
                         p.button &= !0x1000;

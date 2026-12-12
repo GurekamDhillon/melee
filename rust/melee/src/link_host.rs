@@ -81,6 +81,9 @@ pub struct Host {
     /// pad buttons and keys of the previous tick (edges)
     prev: [u16; 4],
     prev_keys: (bool, bool),
+    /// Per port: buttons held when a confirmation or a screen let the pads go (the answer's A / B): kept from the game
+    /// until released, so the answer never becomes a press in the match underneath (as the settings overlay's close).
+    swallow: [u16; 4],
     own: Option<(Batch, melee_gx::ui::Atlas)>,
     shown: bool,
 }
@@ -89,6 +92,11 @@ impl RetailPlay {
     /// A confirmation or a link screen is up: [`RetailPlay::link_input`] takes every pad this tick.
     pub(super) fn link_owns_pads(&self) -> bool {
         self.links.prompt.is_some() || self.links.screen.is_some()
+    }
+
+    /// The buttons [`RetailPlay::link_input`] kept from the game this tick (held from an answer, until released).
+    pub(super) fn link_swallow(&self) -> [u16; 4] {
+        self.links.swallow
     }
 
     /// The link tick (see the module doc). `live`: this tick's controller pads; `four`: what the game gets.
@@ -115,6 +123,20 @@ impl RetailPlay {
                 ed |= live[p].button & !self.links.prev[p];
             }
             self.links.prev[p] = live[p].button;
+        }
+        // the answer's buttons stay the prompt's until released (a replay feed is never masked)
+        let owns = self.link_owns_pads();
+        for p in 0..4 {
+            if owns {
+                self.links.swallow[p] = live[p].button;
+            } else {
+                self.links.swallow[p] &= live[p].button;
+                if self.feed.is_none() {
+                    four[p].button &= !self.links.swallow[p];
+                } else {
+                    self.links.swallow[p] = 0;
+                }
+            }
         }
         let keys = (pads.focused && pads.keys_down.contains(&winit::keyboard::KeyCode::Enter), pads.focused && pads.keys_down.contains(&winit::keyboard::KeyCode::Escape));
         let (enter, esc) = (keys.0 && !self.links.prev_keys.0, keys.1 && !self.links.prev_keys.1);

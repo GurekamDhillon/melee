@@ -59,6 +59,24 @@ impl DelayLine {
     }
 }
 
+/// What the UIs took from each port this tick, for (the offline delay queue, the early-input sampler), as UiMask values
+/// (melee_platform::pad_read). A replay feed: nothing (it is never masked). A link confirmation or screen: every port
+/// whole, else the buttons its answer still holds; the settings overlay's [`crate::settings_overlay::Overlay::masked`];
+/// a gd-ui exclusive capture (`PresHost::port_masks`). Chat's typing port goes to the sampler only: chat steps its
+/// keyboard from the delayed pads themselves, so masking its queue would leave it reading neutral.
+pub fn compose_masks(feed: bool, link_owns: bool, link_swallow: [u16; 4], overlay: [u32; 4], ui: [u32; 4], chat: [bool; 4]) -> ([u32; 4], [u32; 4]) {
+    use melee_platform::pad_read::{merge_mask, MASK_FULL};
+    if feed {
+        return ([0; 4], [0; 4]);
+    }
+    let q: [u32; 4] = std::array::from_fn(|p| {
+        let link = if link_owns { MASK_FULL } else { link_swallow[p] as u32 };
+        merge_mask(merge_mask(link, overlay[p]), ui[p])
+    });
+    let s = std::array::from_fn(|p| if chat[p] { MASK_FULL } else { q[p] });
+    (q, s)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,5 +139,28 @@ mod tests {
         }
         let p2: Vec<u16> = out.iter().map(|o| o[1].button).collect();
         assert_eq!(p2, vec![0, 0, 0, 1, 2, 3, 4, 5, 6], "port 2 delayed by 3, unmasked");
+    }
+
+    #[test]
+    fn the_masks_compose() {
+        use melee_platform::pad_read::{apply_mask, merge_mask, MASK_ANALOG, MASK_FULL, MASK_KEEP_X};
+        use melee_platform::pad::{PAD_BUTTON_A, PAD_BUTTON_B, PAD_BUTTON_START};
+        let z = [0u32; 4];
+        // a replay feed: nothing, whatever the UIs did
+        assert_eq!(compose_masks(true, true, [1; 4], [MASK_FULL; 4], [MASK_FULL; 4], [true; 4]), (z, z));
+        // a link prompt: every port whole
+        assert_eq!(compose_masks(false, true, [0; 4], z, z, [false; 4]).0, [MASK_FULL; 4]);
+        // its held answer, the overlay's port, a gd-ui capture passing Start and the stick's X, chat's port
+        let gdui = (!(PAD_BUTTON_START as u32) & 0xFFFF) | MASK_ANALOG | MASK_KEEP_X;
+        let (q, s) = compose_masks(false, false, [PAD_BUTTON_A, 0, 0, 0], [0, MASK_FULL, 0, 0], [0, 0, gdui, 0], [false, false, false, true]);
+        assert_eq!(q, [PAD_BUTTON_A as u32, MASK_FULL, gdui, 0]);
+        assert_eq!(s, [PAD_BUTTON_A as u32, MASK_FULL, gdui, MASK_FULL], "chat: the sampler only");
+        let mut p = PADStatus::zeroed();
+        (p.button, p.stickX, p.stickY, p.triggerLeft) = (PAD_BUTTON_START | PAD_BUTTON_B, 40, 50, 60);
+        apply_mask(&mut p, gdui);
+        assert_eq!((p.button, p.stickX, p.stickY, p.triggerLeft), (PAD_BUTTON_START, 40, 0, 0), "the gd-ui pass bits survive");
+        // the stick's X is kept only while nothing else takes it
+        assert_eq!(merge_mask(gdui, MASK_FULL) & MASK_KEEP_X, 0);
+        assert_eq!(merge_mask(gdui, PAD_BUTTON_A as u32) & MASK_KEEP_X, MASK_KEEP_X);
     }
 }

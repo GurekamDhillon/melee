@@ -307,3 +307,32 @@ Decided by the desktop after Tasks 1-4 and the Task 3 gate passed. Mirror into `
 **A5b. Partner pairing never guesses (Dec 12, second round).** Installing a Nucleus post: a Popo / Zelda costume file pairs with the post's Nana / Sheik file of the same colour slot when that slot has exactly one main and one partner file. With more than one of either, it pairs only with the one partner whose file-name stem is exactly its own (the base name without extensions and without the leading costume code, case-insensitive: "PlPpOr Jessie.dat" and "PlNnAq Jessie.dat" both give "jessie"). Otherwise nothing installs for that costume, logged as `skins: ... stays retail: partner ambiguous`.
 
 **A6. Numbering.** The plan's numbering stands. Task 5 (Nucleus costume installs go to skins_host) goes ahead; the render map for `clip` / `play --replay` is Task 6 (`--skins`, alias `--skin-map`).
+
+**A7. Report and approved-list contracts (desktop, Dec 12).** Verbatim from overview §1 and §4 with A1 applied, as the desktop sent them. Where this and Tasks 8-10 disagree, this wins.
+
+§1 REPORT. `POST /ladder/api/skins/report`, with the ladder bearer token. Sent at Game Start by the ladder worker thread, only in a ladder set, and only for the local player's port when the shown costume is a shareable sourced skin. Body:
+
+```json
+{"v":1,"set_id":4182,"game_no":2,"game_key":"m:<match_id>#2:1a2b3c4d","port":1,"character":12,"colour":0,
+ "skin":{"nucleus_mod":12816,"nucleus_file":7271,"sha256":"<64 hex>","partner_file":null,"partner_sha256":null}}
+```
+
+- `port` is 1-based; `character` is the external id; `colour` is the retail costume on the Slippi wire (the skin's `like`).
+- `partner_file` and `partner_sha256` are both null or both set (A1).
+- `game_key` is byte-identical to the site's `ladder::ingest::game_key`: `m:{match_id}#{game_number}:{seed:08x}`, else `s:{seed:08x}:{stage}:{char_lower_port}:{char_higher_port}`. Test vectors: the three from the site's tests (m-form, s-form, s-form with ports swapped).
+- Answers: 204; 400 `bad_report`; 403 `not_your_set`; 429 rate. Retry rule: 204 done; other 4xx drop and log one line; 429, 5xx and offline retry with backoff, honouring Retry-After when present, giving up when the set ends. Never block the game thread.
+- The site trusts the port only after ingest proves that port's connect code is the reporter's.
+
+§4 APPROVED LIST. `GET /ladder/api/skins/approved`, public, cached 300 s:
+
+```json
+{"v":1,"list_version":7,"skins":[{"nucleus_mod":12816,"nucleus_file":7271,"sha256":"<64 hex>","partner_file":null,"partner_sha256":null,"character":12,"colour":0,"title":"...","author":"...","page_url":"https://ssbmnucleus.net/post/...","seed":true}]}
+```
+
+- Clients install `seed: true` entries on first launch, and new seeds when `list_version` goes up.
+- The exchange uses the whole list to decide whether a fetch is allowed.
+- The box pre-warms the whole list.
+
+Laptop notes on A7 (Dec 12), for the desktop to confirm:
+- The site's `game_key` (site-download `crates/server/src/ladder/ingest.rs:441`) takes `(facts, port_a, port_b)`, where `port_a` / `port_b` are the ports of the set's side-A and side-B players (ingest.rs:119-123, upload.rs:495), not the lower and higher port. The engine follows the code: the s-form's two characters are side A's then side B's.
+- The site has no unit tests for `game_key` (no `m:` / `s:` literals anywhere in its crates). The engine's three vectors are computed from the site's code as read, not copied from site tests.

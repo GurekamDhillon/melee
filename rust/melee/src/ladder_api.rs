@@ -70,5 +70,19 @@ mod tests {
         for d in [&b""[..], b"f", b"fo", b"foobar", &raw] {
             assert_eq!(lj::b64(d), crate::live_out::b64(d));
         }
+        // the chunk boundaries pin MAX_PAYLOAD: runs of one event size around it (an event over it is one chunk),
+        // each with a last event cut short
+        for sz in [1usize, 100, 383, 384, 385, 766, 767, 768, 769, 900] {
+            let mut s = [0u16; 256];
+            s[0x3A] = sz as u16;
+            let mut raw = Vec::new();
+            for i in 0..12u8 {
+                raw.push(0x3A);
+                raw.extend(std::iter::repeat_n(i, sz));
+            }
+            raw.truncate(raw.len() - sz / 2);
+            assert_eq!(melee_ladder::live::chunks(&raw, &s), crate::live_out::chunks(&raw, &s), "event size {sz}");
+        }
+        assert_eq!(melee_ladder::live::MAX_PAYLOAD, 768);
     }
 }

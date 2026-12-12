@@ -7,7 +7,7 @@ version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 publish = false
-description = "The melee.rs ladder client without the engine: the ladder API, the sign-in (OAuth PKCE) and its token and key storage, the queue status, the signed game upload and its spool, and a bracket set's procedure state"
+description = "The melee.rs ladder client without the engine: the ladder API, the sign-in (OAuth PKCE) and its token and key storage, the queue status, the signed game upload and its spool, a bracket set's procedure state, a ladder set's stage rule, and the live push's messages"
 
 [features]
 # TLS (https:// to the site and the issuer): rustls with ring and the webpki roots, the same crate, version and features

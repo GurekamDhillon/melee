@@ -16,8 +16,9 @@
 //! Resume: the thread keeps the whole game's messages (up to [`MAX_LOG_BYTES`]); every connection starts with
 //! `connect_request`, the site answers `connect_reply` with the next cursor it needs, and the thread sends from there.
 //! A failed connect or a lost link retries with backoff (500 ms doubling to 8 s); a refusal that will not change (a
-//! 4xx other than 408 / 429) ends this game's push. The shared fixture (now `rust/melee_ladder/tests/fixtures/
-//! ladder_live_push.jsonl`, also in the site's repo) is the contract both sides are tested against.
+//! 4xx other than 408 / 429) ends this game's push. The shared fixture
+//! `rust/melee_ladder/tests/fixtures/ladder_live_push.jsonl` (also in the site's repo) is the contract both sides
+//! are tested against.
 //!
 //! The engine-free half (who pushes, [`GameLog`]'s messages, the push URL, the `connect_request` / `connect_reply`
 //! messages, the refusals) is `melee_ladder::live`, re-exported here; this file keeps the game thread's taps, the
@@ -31,7 +32,8 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 // the engine-free half (who pushes, a game's messages, the push URL, the refusals) lives in melee_ladder::live
-pub use melee_ladder::live::{decide, refusal_final, refused_status, GameLog, MAX_LOG_BYTES};
+#[allow(unused_imports)] // pushes: kept at its old path (nothing here calls it outside melee_ladder's tests)
+pub use melee_ladder::live::{decide, pushes, refusal_final, refused_status, GameLog, MAX_LOG_BYTES};
 use melee_ladder::live::{connect_reply_cursor, CONNECT_REQUEST, KEEPALIVE_MSG};
 
 /// Frames queued between the game thread and the sender at most (about half a minute of a game).

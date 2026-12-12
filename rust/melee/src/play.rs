@@ -1450,6 +1450,26 @@ const USAGE: &str = "usage: melee play --iso DISC.iso [--time-secs N | --stocks 
        netplay host live output (display only, finalised frames): [--spectate-port N [--spectate-bind IP]] (Slippi spectate
        protocol, as Slippi Dolphin's 51441) [--relay-url ws(s)://.. --relay-key KEYFILE] (outbound to the bracket server)";
 
+/// The settings overlay's offline rules (GAME page, the rows whose help starts "Offline") apply to this run: read before the boot and constant for the run, and never for a netplay
+/// run (the handshake digest holds the codes word; the peers' saves would differ), a replay or spectate feed, a synctest,
+/// or a hosted or core v1 session (the host owns the network). A recording keeps them in its meta (`codes`,
+/// `unlock_all`) and its playback applies them.
+fn offline_rules_allowed(net: bool, feed: bool, synctest: bool, hosted: bool) -> bool {
+    !(net || feed || synctest || hosted)
+}
+
+#[cfg(test)]
+mod offline_rules_tests {
+    #[test]
+    fn only_a_plain_offline_run() {
+        assert!(super::offline_rules_allowed(false, false, false, false));
+        for i in 0..4 {
+            let f = |k: usize| i == k;
+            assert!(!super::offline_rules_allowed(f(0), f(1), f(2), f(3)), "case {i}");
+        }
+    }
+}
+
 pub fn play(args: &[String]) -> ExitCode {
     // the online select's shared cells, before any match (main_inner does it too; the core v1 host enters here)
     melee_modes::tu::slippi_css::init_host_cells();
@@ -1699,6 +1719,10 @@ pub fn play(args: &[String]) -> ExitCode {
         if let Some(f) = feed.as_ref() {
             crate::play_net::apply_controls_meta(&f.r);
             crate::play_net::apply_view_meta(&f.r);
+            // the recording's Unlock everything off (`unlock_all`)
+            if f.r.meta("unlock_all") == Some("0") {
+                melee_engine::engine::set_unlock_all_setting(false);
+            }
             // slice 0: the recorded pick and content mask (an older replay has none: the args' pick as before)
             if let Some(t) = f.r.meta("sse") {
                 melee_modes::tu::explore::apply_header_token(t);
@@ -1818,6 +1842,8 @@ pub fn play(args: &[String]) -> ExitCode {
         // a core v1.1 host that keeps savestates (corev1.rs): a plain match, snapshotted like a synctest's
         // MELEE_PLAY_HOSTED=1: the same session in our own build (its tests)
         let hosted = (crate::retail_flow::HOSTED_STATES.load(std::sync::atomic::Ordering::Relaxed) || std::env::var("MELEE_PLAY_HOSTED").is_ok_and(|v| v == "1")) && net.is_none() && sync_k.is_none() && feed.is_none() && !lab_mod;
+        // the settings overlay's offline rules (offline_rules_allowed): this run's
+        let offline_rules = offline_rules_allowed(net.is_some(), feed.is_some(), sync_k.is_some(), hosted || crate::retail_flow::HOSTED_STATES.load(std::sync::atomic::Ordering::Relaxed) || cfg!(feature = "corev1"));
         // the online menus (`--slippi-menus on`) play their matches in this process and window (slippi_link::inprocess):
         // the run is in the rollback modes from the boot, as a match process's was
         let online_inproc = net.is_none() && feed.is_none() && sync_k.is_none() && !lab_mod && !hosted && !has("--headless") && crate::slippi_link::wants_inprocess(args);
@@ -1837,6 +1863,12 @@ pub fn play(args: &[String]) -> ExitCode {
         });
         let seed = seed.unwrap_or_else(|| std::env::var("MELEE_TEST_SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(12345));
         std::env::set_var("MELEE_TEST_SEED", seed.to_string());
+        // Unlock everything (GAME page, default on): off, the save decides on a plain offline run; netplay, replays and the
+        // online select / an online match from the menus always have everything (melee_engine::engine::pc_unlock_all)
+        if offline_rules && !crate::cfg::flag("unlock_all", true) {
+            melee_engine::engine::set_unlock_all_setting(false);
+            log("settings: unlock everything off (the save decides)");
+        }
         let mut presets = presets;
         let slippi_wire = slippi_scn.is_some();
         if let Some(scn) = slippi_scn {
@@ -1958,6 +1990,10 @@ pub fn play(args: &[String]) -> ExitCode {
             meta.extend(crate::play_net::controls_meta());
             meta.push(crate::play_net::sse_meta());
             meta.push(crate::play_net::view_meta());
+            // Unlock everything off (the settings overlay): its playback's menus offer what this run's did
+            if !melee_engine::engine::unlock_all_setting() {
+                meta.push(("unlock_all".into(), "0".into()));
+            }
             let r = crate::play_net::Replay { flags: rollback_mode as u16, args: crate::play_net::replay_args(&eff_args), meta, ticks: Vec::new() };
             rp.rec = Some(crate::play_net::Recorder::new(path, r));
         }

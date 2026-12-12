@@ -1054,10 +1054,44 @@ pub static mut SKIP_MEMCARD: i32 = -1;
 /// The routing saved while an override mode's scene runs (runGameMode's `backup_routing` restore).
 static mut OVERRIDE_ACTIVE: bool = false;
 
-/// `gw_PcUnlockAll` (pc/platform/gw_runtime.c): the environment wins, else the settings default ON.
+/// The settings overlay's "Unlock everything" (`unlock_all`, default on), for this run: `play` turns it off only for a
+/// plain offline run (play.rs `offline_rules_allowed`), before the boot, and for the playback of a recording made
+/// with it off (meta `unlock_all`).
+static UNLOCK_ALL_SETTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_unlock_all_setting(on: bool) {
+    UNLOCK_ALL_SETTING.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn unlock_all_setting() -> bool {
+    UNLOCK_ALL_SETTING.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `gw_PcUnlockAll` (pc/platform/gw_runtime.c): the environment wins, else the settings default ON. With the setting
+/// off, the online select (and its stage select) and a Slippi online match still have everything (as Slippi's and Melee Unlocked's online
+/// play always does): both players must be able to pick any fighter and stage.
 fn pc_unlock_all() -> i32 {
-    match std::env::var("MELEE_UNLOCK_ALL") {
-        Ok(v) if !v.is_empty() => (!v.starts_with('0')) as i32,
-        _ => 1,
+    let online = || melee_modes::tu::slippi_css::active() || melee_modes::tu::slippi_css::on_sss() || melee_core::slippi_online::state().is_some();
+    unlock_all_of(std::env::var("MELEE_UNLOCK_ALL").ok().as_deref(), UNLOCK_ALL_SETTING.load(std::sync::atomic::Ordering::Relaxed), online) as i32
+}
+
+fn unlock_all_of(env: Option<&str>, setting: bool, online: impl Fn() -> bool) -> bool {
+    match env {
+        Some(v) if !v.is_empty() => !v.starts_with('0'),
+        _ => setting || online(),
+    }
+}
+
+#[cfg(test)]
+mod unlock_all_tests {
+    #[test]
+    fn env_then_setting_then_online() {
+        use super::unlock_all_of as u;
+        assert!(u(None, true, || false));
+        assert!(!u(None, false, || false));
+        assert!(u(None, false, || true));
+        assert!(u(Some(""), false, || true));
+        assert!(!u(Some("0"), true, || true));
+        assert!(u(Some("1"), false, || false));
     }
 }

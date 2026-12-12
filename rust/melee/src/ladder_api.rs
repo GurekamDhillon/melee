@@ -252,6 +252,27 @@ pub fn get_at(base: &Base, path: &str) -> Result<Json, String> {
     get_over_caps(s, &base.host, path, &caps, start)
 }
 
+/// A public GET (no token): the status and the body as text (the skin approved list, skin_exchange.rs).
+pub fn get_text(base: &Base, path: &str) -> Result<(u16, String), String> {
+    let start = std::time::Instant::now();
+    let caps = melee_core::inlimits::HTTP_LADDER;
+    let mut s: Box<dyn melee_net::https::Stream> = if base.secure {
+        melee_net::https::connect(&base.host, base.port, TIMEOUT)?
+    } else {
+        let ip: std::net::Ipv4Addr = base.host.parse().map_err(|_| "the plain-http ladder base must be 127.0.0.1".to_string())?;
+        if !ip.is_loopback() {
+            return Err("the plain-http ladder base must be 127.0.0.1".into());
+        }
+        let t = std::net::TcpStream::connect_timeout(&(ip, base.port).into(), TIMEOUT).map_err(|e| format!("loopback ladder API: {}", e.kind()))?;
+        t.set_read_timeout(Some(TIMEOUT)).map_err(|e| e.to_string())?;
+        Box::new(t)
+    };
+    let head = format!("GET {path} HTTP/1.0\r\nHost: {}\r\nUser-Agent: melee-ladder/1\r\nAccept: application/json\r\nConnection: close\r\n\r\n", base.host);
+    s.write_all(head.as_bytes()).map_err(|e| format!("{}: {}", base.host, e.kind()))?;
+    let a = melee_core::inlimits::read_http_answer(&mut s, &caps, start, &mut |_, _| false).map_err(|e| format!("{}: {e}", base.host))?;
+    Ok((a.status, String::from_utf8_lossy(&a.body).into_owned()))
+}
+
 /// [`get`] over a connected stream.
 pub fn get_over(s: impl Read + Write, host: &str, path: &str) -> Result<Json, String> {
     get_over_caps(s, host, path, &melee_core::inlimits::HTTP_LADDER, std::time::Instant::now())

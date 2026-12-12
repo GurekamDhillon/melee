@@ -319,6 +319,37 @@ fn installed_hashes(mods: &Path) -> std::collections::HashSet<String> {
     s
 }
 
+/// Every sourced skin costume in the mods folder's skin mods (their mod.json `source` keys): what this install has on
+/// disk before the registry is built (the online match's setup, skin_exchange.rs). The registry still checks each one's
+/// bytes when it is built; a row that fails is not shown.
+pub fn installed_sources(mods: &Path) -> Vec<SkinSource> {
+    use melee_engine::skins_host::PartnerSource;
+    let mut v = Vec::new();
+    for e in std::fs::read_dir(mods).into_iter().flatten().flatten() {
+        if e.file_name().to_string_lossy().starts_with('.') {
+            continue;
+        }
+        let Ok(b) = melee_core::inlimits::read_capped(&e.path().join("mod.json"), 1 << 20) else { continue };
+        let Ok(j) = Json::parse(&String::from_utf8_lossy(&b)) else { continue };
+        let Some(Json::Arr(c)) = j.get("skin").and_then(|k| k.get("costumes")) else { continue };
+        for c in c {
+            let Some(src) = c.get("source") else { continue };
+            let n = |k: &str| match src.get(k) {
+                Some(Json::Num(x)) if *x >= 1.0 && x.fract() == 0.0 => Some(*x as i64),
+                _ => None,
+            };
+            let h = |k: &str| src.get(k).and_then(Json::str).and_then(SkinSource::parse_hex);
+            let (Some(m), Some(f), Some(sha)) = (n("nucleus_mod"), n("nucleus_file"), h("sha256")) else { continue };
+            let partner = match (n("partner_file"), h("partner_sha256")) {
+                (Some(pf), Some(ps)) => Some(PartnerSource { nucleus_file: pf, sha256: ps }),
+                _ => None,
+            };
+            v.push(SkinSource { nucleus_mod: m, nucleus_file: f, sha256: sha, partner });
+        }
+    }
+    v
+}
+
 /// The mod id a skin installs as.
 pub fn mod_id(src: &SkinSource) -> String {
     format!("skins-nucleus-{}", install_key(src))

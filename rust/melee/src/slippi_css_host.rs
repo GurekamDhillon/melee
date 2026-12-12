@@ -626,9 +626,16 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
                 }
                 _ => rng_offset,
             };
+            // a skin costume goes on the Slippi wire as the retail colour it stands in for (skins everywhere Task 9); the
+            // skin itself goes in our 0xDF to a peer that announces skins, before the selections on the same channel
+            let (wire_color, own) = crate::skin_exchange::at_lock(ck, color);
+            crate::skin_exchange::own_to_env(own.as_ref());
+            if cl.peer_is_ours(melee_net::slippi::FEAT_SKINS) {
+                crate::skin_exchange::send_ours(&mut cl, p.local_port, ck, wire_color, own.as_ref());
+            }
             mine_sel = Selections {
                 character_id: ck,
-                character_color: color,
+                character_color: wire_color,
                 is_character_selected: true,
                 player_idx: p.local_port,
                 stage_id: stage.unwrap_or(0),
@@ -637,7 +644,7 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
                 ..Default::default()
             };
             cl.set_match_selections(mine_sel);
-            sent = Some((ck, color));
+            sent = Some((ck, wire_color));
             // the set's state as it was at the lock-in (the menus can be re-entered before the handoff)
             lock_at = sc::with(|o| Some((o.mode, o.lock_stage, o.game)));
             sc::with_session(sess, |o| o.local_ready = true);

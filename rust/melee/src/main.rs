@@ -38,6 +38,7 @@ mod geno_suite;
 mod cosmetics;
 mod slippi_menus;
 mod cosmetics_import;
+mod skin_exchange;
 mod skin_map;
 mod skin_report;
 mod skin_share;

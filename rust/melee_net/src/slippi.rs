@@ -58,6 +58,14 @@ pub const MU_CHAT_MAX: usize = 1024;
 /// Hero's Melee Unlocked (0xE0 build, 0xE1 early pad, 0xE2 ping). Stock `OnData` sends any other id to `default:
 /// WARN_LOG("Unknown message received")` and goes on; so do Melee Unlocked (`default: log`) and our `on_data`.
 pub const MSG_OUR_HELLO: u8 = 0xDE;
+/// Our build's skin message ([`SkinsMsg`], skins everywhere Task 9): which Nucleus skin this side's player shows. Sent
+/// only to a peer whose [`OurHello`] set [`FEAT_SKINS`], reliable on channel 0, at the lock-in and again on a change,
+/// before the match launches. 0xDF is free in the same tables as 0xDE (stock Slippi Dolphin, Melee Unlocked's
+/// 0xE0-0xE2 / 0xEC / 0xED); a peer that does not know it drops it as an unknown id. Never part of the game.
+pub const MSG_OUR_SKINS: u8 = 0xDF;
+/// The tag after the id.
+pub const OUR_SKINS_TAG: &[u8; 4] = b"GDMS";
+pub const OUR_SKINS_VERSION: u8 = 1;
 
 /// `SLIPPI_PAD_WIRE_SIZE`: the game's 8 pad bytes plus the owner's random byte.
 pub const PAD_WIRE: usize = 9;
@@ -462,7 +470,7 @@ pub const FEAT_DECLARE: u32 = 1 << 1;
 pub const FEAT_HOVER_MIRROR: u32 = 1 << 2;
 /// What this build implements: the bracket procedure's strikes and declarations (scratch/bracket-strikes-plan.md G10).
 /// Not the hover mirror (G9, not built).
-pub const OUR_FEATURES: u32 = FEAT_STRIKES | FEAT_DECLARE;
+pub const OUR_FEATURES: u32 = FEAT_STRIKES | FEAT_DECLARE | FEAT_SKINS;
 /// The features this process announces: [`OUR_FEATURES`], or `MELEE_NP_TEST_FEATURES` (tests only: `0` makes our build
 /// act as one without the bracket flow, the plan's fallback pair; a number or `0x` hex; builds without real-net only).
 pub fn our_features() -> u32 {
@@ -493,7 +501,77 @@ pub const FEAT_VOICE: u32 = 1 << 5;
 /// Text chat (0xEC, as with Melee Unlocked): this side shows and sends chat lines. Between two of our builds this bit
 /// stands for the build message's caps4 [`CAPS4_CHAT`], as [`FEAT_EARLY_INPUTS`] does for capability bit 0.
 pub const FEAT_CHAT: u32 = 1 << 4;
-const FEATURE_NAMES: [(u32, &str); 6] = [(FEAT_STRIKES, "strikes"), (FEAT_DECLARE, "declare"), (FEAT_HOVER_MIRROR, "hover mirror"), (FEAT_EARLY_INPUTS, "early inputs"), (FEAT_CHAT, "chat"), (FEAT_VOICE, "voice")];
+/// The skin exchange ([`MSG_OUR_SKINS`]): this side sends and takes 0xDF.
+pub const FEAT_SKINS: u32 = 1 << 6;
+const FEATURE_NAMES: [(u32, &str); 7] = [(FEAT_STRIKES, "strikes"), (FEAT_DECLARE, "declare"), (FEAT_HOVER_MIRROR, "hover mirror"), (FEAT_EARLY_INPUTS, "early inputs"), (FEAT_CHAT, "chat"), (FEAT_VOICE, "voice"), (FEAT_SKINS, "skins")];
+
+/// A skin's identity on the wire (amendment A1): Nucleus mod and file ids (u32), the SHA-256, and the partner pair.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SkinWireId {
+    pub nucleus_mod: u32,
+    pub nucleus_file: u32,
+    pub sha256: [u8; 32],
+    /// (partner_file, partner_sha256)
+    pub partner: Option<(u32, [u8; 32])>,
+}
+
+/// The 0xDF message: `0xDF 'G' 'D' 'M' 'S' u8 version u8 port u8 character u8 colour u8 has [u32 mod u32 file
+/// [32] sha u8 has_partner [u32 partner_file [32] partner_sha]]` (big-endian; plan Task 9 with amendment A1). `colour`
+/// is the retail colour the skin stands in for (what the Slippi wire carries). A reader of version >= 1 takes this
+/// prefix and skips what follows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SkinsMsg {
+    pub version: u8,
+    pub port: u8,
+    pub character: u8,
+    pub colour: u8,
+    pub skin: Option<SkinWireId>,
+}
+
+impl SkinsMsg {
+    pub fn encode(&self) -> Vec<u8> {
+        let mut w = PacketW::default().u8(MSG_OUR_SKINS).bytes(OUR_SKINS_TAG).u8(self.version.max(1)).u8(self.port).u8(self.character).u8(self.colour);
+        match &self.skin {
+            None => w = w.u8(0),
+            Some(s) => {
+                w = w.u8(1).u32(s.nucleus_mod).u32(s.nucleus_file).bytes(&s.sha256);
+                w = match s.partner {
+                    None => w.u8(0),
+                    Some((f, h)) => w.u8(1).u32(f).bytes(&h),
+                };
+            }
+        }
+        w.0
+    }
+
+    /// `b` is the whole packet, id included. None for anything malformed (another id or tag, version 0, short).
+    pub fn decode(b: &[u8]) -> Option<SkinsMsg> {
+        let mut r = PacketR::new(b);
+        if r.u8()? != MSG_OUR_SKINS || r.take(4)? != OUR_SKINS_TAG {
+            return None;
+        }
+        let version = r.u8().filter(|&v| v >= 1)?;
+        let (port, character, colour) = (r.u8()?, r.u8()?, r.u8()?);
+        let skin = match r.u8()? {
+            0 => None,
+            1 => {
+                let (m, f) = (r.u32()?, r.u32()?);
+                let sha: [u8; 32] = r.take(32)?.try_into().ok()?;
+                let partner = match r.u8()? {
+                    0 => None,
+                    1 => {
+                        let pf = r.u32()?;
+                        Some((pf, r.take(32)?.try_into().ok()?))
+                    }
+                    _ => return None,
+                };
+                Some(SkinWireId { nucleus_mod: m, nucleus_file: f, sha256: sha, partner })
+            }
+            _ => return None,
+        };
+        Some(SkinsMsg { version, port, character, colour, skin })
+    }
+}
 
 /// The player's "Early inputs" setting (with `MELEE_EARLY_INPUTS=0|1` over it), as the game crate reads it
 /// (`np_early::enabled`). Installed once from `main`; unset (library tests): off. Read when a client is made: a
@@ -683,6 +761,10 @@ pub struct Client {
     voice_offer: bool,
     /// Chat lines from the peer (the bytes after the 0xEC id), oldest first, for the chat service to take.
     chat_inbox: VecDeque<Vec<u8>>,
+    /// The peer's latest valid skin message (0xDF) before the match launched; and whether the match has launched (later
+    /// ones are ignored until the next game's select).
+    peer_skins: Option<SkinsMsg>,
+    skins_closed: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -756,6 +838,8 @@ impl Client {
             last_probe_us: 0,
             voice_offer: false,
             chat_inbox: VecDeque::new(),
+            peer_skins: None,
+            skins_closed: false,
         };
         c.started_at_us = c.now_us();
         c
@@ -895,6 +979,16 @@ impl Client {
         for m in &self.chat_inbox {
             w.bytes(m);
         }
+        // the skin exchange (0xDF): closed or not, and the peer's message when one came (a blob from a build before
+        // skins has neither)
+        w.u8(self.skins_closed as u8);
+        match &self.peer_skins {
+            Some(m) => {
+                w.u8(1);
+                w.bytes(&m.encode());
+            }
+            None => w.u8(0),
+        }
         w.0
     }
 
@@ -1007,6 +1101,13 @@ impl Client {
                 chat_inbox.push_back(r.bytes()?);
             }
         }
+        let (mut skins_closed, mut peer_skins) = (false, None);
+        if !r.done() {
+            skins_closed = r.u8()? != 0;
+            if r.u8()? != 0 {
+                peer_skins = Some(SkinsMsg::decode(&r.bytes()?)?);
+            }
+        }
         if !r.done() {
             return None;
         }
@@ -1045,6 +1146,8 @@ impl Client {
             last_probe_us,
             voice_offer,
             chat_inbox,
+            peer_skins,
+            skins_closed,
         })
     }
 
@@ -1253,6 +1356,28 @@ impl Client {
         self.chat_inbox.pop_front()
     }
 
+    /// This side's skin message (0xDF): sent reliable on channel 0 only to a peer whose hello set [`FEAT_SKINS`], only
+    /// while the link is up and before the match launched. False when held back (a stock or Melee Unlocked peer never
+    /// gets one).
+    pub fn send_our_skins(&mut self, m: &SkinsMsg) -> bool {
+        if our_features() & FEAT_SKINS == 0 || !self.peer_is_ours(FEAT_SKINS) || self.remote.active.is_none() || self.skins_closed {
+            return false;
+        }
+        self.send(&m.encode());
+        true
+    }
+
+    /// The peer's latest valid skin message before the match launched (None: none came, or a stock / Melee Unlocked
+    /// peer).
+    pub fn peer_skins(&self) -> Option<SkinsMsg> {
+        self.peer_skins
+    }
+
+    /// The match launched: 0xDF messages are ignored until the next game's select ([`Client::end_game`]).
+    pub fn close_skins(&mut self) {
+        self.skins_closed = true;
+    }
+
     pub fn send_chat(&mut self, id: i32) {
         let b = PacketW::default().u8(MSG_CHAT_MESSAGE).i32(id).u8(self.local_port).0;
         self.send(&b);
@@ -1260,6 +1385,7 @@ impl Client {
 
     /// `StartSlippiGame`: a new game's pad state.
     pub fn start_game(&mut self) {
+        self.skins_closed = true;
         self.has_game_started = false;
         self.in_game = true;
         self.next_selections = None;
@@ -1280,6 +1406,9 @@ impl Client {
 
     pub fn end_game(&mut self) {
         self.in_game = false;
+        // the next game's select: a fresh skin exchange
+        self.skins_closed = false;
+        self.peer_skins = None;
         if let Some(s) = self.next_selections.take() {
             self.accept_selections(s);
         }
@@ -1681,6 +1810,19 @@ impl Client {
                 self.stats.chat_received += 1;
                 self.chat_inbox.push_back(b[1..].to_vec());
             }
+            MSG_OUR_SKINS => {
+                // the latest valid one before the match launched wins; a late, garbled or foreign one (another port, not
+                // the match's peer, a peer that never announced skins) is ignored like an unknown id
+                match SkinsMsg::decode(b) {
+                    Some(m) if !self.skins_closed && m.port == self.remote.port && self.remote.links.contains(&peer) && self.peer_is_ours(FEAT_SKINS) && our_features() & FEAT_SKINS != 0 => {
+                        if self.peer_skins != Some(m) {
+                            eprintln!("slippi: the peer's skin message: port {} {}", m.port + 1, if m.skin.is_some() { "shows a Nucleus skin" } else { "shows a retail costume" });
+                        }
+                        self.peer_skins = Some(m);
+                    }
+                    _ => {}
+                }
+            }
             MSG_OUR_HELLO => {
                 // a session note only; a garbled one, or one from another port, is ignored like an unknown id
                 if let Some(h) = OurHello::decode(b).filter(|h| h.port == self.remote.port) {
@@ -1768,7 +1910,7 @@ mod tests {
         assert!(h.has(FEAT_STRIKES) && h.has(FEAT_HOVER_MIRROR) && !h.has(FEAT_DECLARE) && h.has(0));
         assert_eq!(h.describe(), "protocol v1, features strikes, hover mirror");
         assert_eq!(OurHello::decode(&OurHello::encode(0, 0)).unwrap().describe(), "protocol v1, features none");
-        assert_eq!(OurHello::decode(&OurHello::encode(0, OUR_FEATURES)).unwrap().describe(), "protocol v1, features strikes, declare");
+        assert_eq!(OurHello::decode(&OurHello::encode(0, OUR_FEATURES)).unwrap().describe(), "protocol v1, features strikes, declare, skins");
         // a later version with unknown bits and appended fields: the prefix is read, the rest skipped
         let h = OurHello::decode(&[0xDE, b'G', b'D', b'M', b'H', 7, 0, 0x80, 0, 0x02, 0x02, 9, 9, 9]).unwrap();
         assert_eq!((h.version, h.port, h.features), (7, 0, 0x8000_0202));
@@ -1792,7 +1934,9 @@ mod tests {
             0x92, 0x93, 0x94, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xB0, 0xB1, 0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xD0, 0xD1, 0xE0, 0xE1, 0xE2, 0xF0, 0xF1, 0xF2,
         ];
         assert!(!taken.contains(&MSG_OUR_HELLO));
+        assert!(!taken.contains(&MSG_OUR_SKINS));
         assert_ne!(MSG_OUR_HELLO, MSG_MU_CHAT);
+        assert!(![MSG_OUR_HELLO, MSG_MU_CHAT, crate::voice::MSG_MU_VOICE, MSG_MU_BUILD, MSG_MU_EARLY_PAD].contains(&MSG_OUR_SKINS));
     }
 
     #[test]
@@ -1866,6 +2010,113 @@ mod tests {
         let mut z = p.clone();
         z[p.len() - 6] = 0;
         assert!(!PeerBuild::parse(&z).unwrap().takes_chat());
+    }
+
+    fn skins_client() -> (Client, usize) {
+        let mut c = Client::new(Box::new(Null), 0, Addr::new(0x7F00_0001, 2), 1);
+        let l = c.host.connect(Addr::new(0x7F00_0001, 2), 3, 0).unwrap();
+        c.host.peers[l].state = PeerState::Connected;
+        c.remote.links.push(l);
+        c.remote.active = Some(l);
+        c.status = Status::Connected;
+        (c, l)
+    }
+    fn skins_msg(port: u8, n: u8, partner: bool) -> SkinsMsg {
+        SkinsMsg {
+            version: 1,
+            port,
+            character: 14,
+            colour: 2,
+            skin: Some(SkinWireId { nucleus_mod: 12816, nucleus_file: 7000 + n as u32, sha256: [n; 32], partner: partner.then_some((8000, [n ^ 0xFF; 32])) }),
+        }
+    }
+
+    #[test]
+    fn skins_msg_roundtrip_and_prefix_tolerant() {
+        for m in [skins_msg(1, 3, false), skins_msg(0, 4, true), SkinsMsg { version: 1, port: 2, character: 0, colour: 0, skin: None }] {
+            let b = m.encode();
+            assert_eq!(b[0], MSG_OUR_SKINS);
+            assert_eq!(SkinsMsg::decode(&b), Some(m));
+            // a later version appends: the prefix still reads
+            let mut v2 = b.clone();
+            v2[5] = 2;
+            v2.extend_from_slice(&[9, 9, 9]);
+            assert_eq!(SkinsMsg::decode(&v2).map(|x| (x.port, x.skin)), Some((m.port, m.skin)));
+        }
+        // the exact layout of a skin with a partner (A1): id tag v port char colour has mod file sha has_p pfile psha
+        let b = skins_msg(1, 3, true).encode();
+        assert_eq!(b.len(), 1 + 4 + 4 + 1 + 4 + 4 + 32 + 1 + 4 + 32);
+        assert_eq!(&b[..10], &[0xDF, b'G', b'D', b'M', b'S', 1, 1, 14, 2, 1]);
+        assert_eq!(&b[10..18], &[0, 0, 0x32, 0x10, 0, 0, 0x1B, 0x5B]);
+        // malformed: short, a bad flag, version 0
+        assert_eq!(SkinsMsg::decode(&b[..20]), None);
+        let mut bad = b.clone();
+        bad[9] = 7;
+        assert_eq!(SkinsMsg::decode(&bad), None);
+        let mut v0 = b.clone();
+        v0[5] = 0;
+        assert_eq!(SkinsMsg::decode(&v0), None);
+    }
+
+    #[test]
+    fn foreign_port_or_bad_tag_ignored() {
+        let (mut c, l) = skins_client();
+        c.on_data(l, &OurHello::encode(1, FEAT_SKINS));
+        // another port, a bad tag, a stranger link
+        c.on_data(l, &skins_msg(3, 1, false).encode());
+        let mut tag = skins_msg(1, 1, false).encode();
+        tag[2] = b'X';
+        c.on_data(l, &tag);
+        c.on_data(l + 7, &skins_msg(1, 1, false).encode());
+        assert_eq!(c.peer_skins(), None);
+        assert_eq!(c.status, Status::Connected);
+        c.on_data(l, &skins_msg(1, 1, false).encode());
+        assert_eq!(c.peer_skins(), Some(skins_msg(1, 1, false)));
+    }
+
+    #[test]
+    fn stock_peer_never_gets_0xdf() {
+        let (mut c, l) = skins_client();
+        let before = c.host.backlog(l);
+        // no hello (stock Slippi Dolphin), or Melee Unlocked's build message: held back, and theirs is not read
+        assert!(!c.send_our_skins(&skins_msg(0, 1, false)));
+        c.on_data(l, &mu_build_reply(1, true, true, false));
+        let before = before + 1; // our build reply to theirs
+        assert!(!c.send_our_skins(&skins_msg(0, 1, false)));
+        c.on_data(l, &skins_msg(1, 1, false).encode());
+        assert_eq!(c.peer_skins(), None);
+        assert_eq!(c.host.backlog(l), before, "no 0xDF was queued for a peer without the hello bit");
+        // our build without the skins bit (an older one): held back too
+        c.on_data(l, &OurHello::encode(1, FEAT_STRIKES));
+        assert!(!c.send_our_skins(&skins_msg(0, 1, false)));
+        // with the bit: sent
+        c.on_data(l, &OurHello::encode(1, FEAT_SKINS | FEAT_STRIKES));
+        assert!(c.send_our_skins(&skins_msg(0, 1, false)));
+        assert_eq!(c.host.backlog(l), before + 1);
+    }
+
+    #[test]
+    fn late_and_duplicate_skin_messages() {
+        let (mut c, l) = skins_client();
+        c.on_data(l, &OurHello::encode(1, FEAT_SKINS));
+        // twice, then a change: the latest before the launch wins
+        c.on_data(l, &skins_msg(1, 1, false).encode());
+        c.on_data(l, &skins_msg(1, 1, false).encode());
+        c.on_data(l, &skins_msg(1, 2, true).encode());
+        assert_eq!(c.peer_skins(), Some(skins_msg(1, 2, true)));
+        // the match launches: a late one is ignored, and nothing goes out
+        c.start_game();
+        c.on_data(l, &skins_msg(1, 3, false).encode());
+        assert_eq!(c.peer_skins(), Some(skins_msg(1, 2, true)));
+        assert!(!c.send_our_skins(&skins_msg(0, 1, false)));
+        // carried over a link hand-off
+        let c2 = Client::import(Box::new(Null), &c.export()).unwrap();
+        assert_eq!(c2.peer_skins(), Some(skins_msg(1, 2, true)));
+        // the next game's select: a fresh exchange
+        c.end_game();
+        assert_eq!(c.peer_skins(), None);
+        c.on_data(l, &skins_msg(1, 4, false).encode());
+        assert_eq!(c.peer_skins(), Some(skins_msg(1, 4, false)));
     }
 
     /// Nothing goes to a peer that never announced chat, and nothing from it is read.

@@ -1082,6 +1082,10 @@ pub fn install_for_test(r: Option<Reg>) {
 pub fn Suspend(on: bool) {
     unsafe { SUSPENDED = on };
 }
+/// The registry has been built (the engine has its costume table).
+pub fn built() -> bool {
+    unsafe { REG.is_some() }
+}
 /// Any skin mod mounted or added (the boot then builds the registry eagerly).
 pub fn has_mods() -> bool {
     unsafe { !MODS.is_empty() }
@@ -1189,6 +1193,12 @@ pub fn set_shareable(fk: i32, idx: i32, ok: bool) {
 pub fn Shareable(fk: i32, idx: i32) -> bool {
     live().and_then(|r| r.row(fk, idx)).is_some_and(|r| r.shareable && r.source.is_some())
 }
+/// Whether this install has the skin `src` as one unit: a sourced row with the same SHA-256 and the same partner
+/// (file id and hash), on any fighter, and its skeleton verdict shareable.
+pub fn installed_unit(src: &SkinSource) -> bool {
+    live().is_some_and(|r| r.c.iter().any(|c| c.shareable && c.source.is_some_and(|s| s.sha256 == src.sha256 && s.partner == src.partner)))
+}
+
 /// The retail colour costume `color` of character `ck` stands in for: a skin row's `like` colour, else `color` itself.
 /// What the .slp Game Start records (slp_export::game_info), so other readers never see a skin index.
 pub fn RetailColorCK(ck: i32, color: i32) -> i32 {
@@ -2020,6 +2030,22 @@ mod tests {
         let j = r#"{"skin":{"format":1,"target":{"retail":"popo"},"costumes":[{"file":"s/a.dat","joint":"J"}]}}"#;
         assert_eq!(read_text(&mut r, "p", &root, j.as_bytes(), &T), 1);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn wire_colour_is_like_colour() {
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+        // a Fox skin standing in for colour 2, at costume 5
+        install_for_test(Some(fox_reg(&[(1, 2, true)])));
+        assert_eq!((RetailColorCK(CK_FOX, 5), RetailColorCK(CK_FOX, 3), RetailColorCK(CK_FOX, 0)), (2, 3, 0));
+        assert_eq!(ShownSourceCK(CK_FOX, 5), Some(src(1)));
+        assert_eq!(ShownSourceCK(CK_FOX, 2), None);
+        assert!(installed_unit(&src(1)) && !installed_unit(&src(7)));
+        // a local-only row is announced nowhere
+        install_for_test(Some(fox_reg(&[(1, 2, false)])));
+        assert_eq!((RetailColorCK(CK_FOX, 5), ShownSourceCK(CK_FOX, 5)), (2, None));
+        assert!(!installed_unit(&src(1)));
+        install_for_test(None);
     }
 
     #[test]

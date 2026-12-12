@@ -126,13 +126,14 @@ impl Display {
         Self::resolve_env(args, lookup, &|_| None)
     }
 
-    /// [`Display::resolve`], with `env` the `MELEE_<KEY>` value by key: the aspect entry needs to know which of two
-    /// keys the environment set ([`resolve_aspect`]).
-    pub fn resolve_env(args: &[String], lookup: &mut dyn FnMut(&str) -> Option<String>, env: &dyn Fn(&str) -> Option<String>) -> Result<Self, String> {
+    /// [`Display::resolve`] from `file` (settings.cfg only) and `env` (the `MELEE_<KEY>` value by key), the
+    /// environment winning: the aspect entry needs to know which of two keys came from where ([`resolve_aspect`]).
+    pub fn resolve_env(args: &[String], file: &mut dyn FnMut(&str) -> Option<String>, env: &dyn Fn(&str) -> Option<String>) -> Result<Self, String> {
         let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
         let has = |k: &str| args.iter().any(|a| a == k);
         let bad = |k: &str, v: &str| format!("display: bad {k} value '{v}' (see melee play --help)");
-        let aspect = resolve_aspect(args, lookup, env)?;
+        let aspect = resolve_aspect(args, file, env)?;
+        let mut lookup = |k: &str| env(k).or_else(|| file(k));
         let widescreen = aspect.wide();
         let fs_flag = args.iter().find_map(|a| {
             if a == "--fullscreen" {
@@ -226,15 +227,7 @@ impl Display {
 
     /// Resolve against the real environment and settings.cfg.
     pub fn from_args(args: &[String]) -> Result<Self, String> {
-        let mut s = crate::cfg::open();
-        Self::resolve_env(
-            args,
-            &mut |k| {
-                let v = s.str_or(k, "");
-                (!v.trim().is_empty()).then_some(v)
-            },
-            &real_env,
-        )
+        Self::resolve_env(args, &mut file_lookup(), &launch_env)
     }
 
     fn fullscreen_name(&self) -> &'static str {
@@ -312,9 +305,27 @@ impl Display {
     }
 }
 
-/// `MELEE_<KEY>` from the real environment (an empty value is no value, as cfg.rs reads it).
-fn real_env(k: &str) -> Option<String> {
-    std::env::var(format!("MELEE_{}", k.to_ascii_uppercase())).ok().filter(|v| !v.trim().is_empty())
+/// `MELEE_<KEY>` from the environment the process started with (an empty value is no value, as cfg.rs reads it).
+/// `MELEE_ASPECT` and `MELEE_WIDESCREEN` are read once, before [`Display::apply`] exports its own `MELEE_WIDESCREEN`:
+/// a setting the player changes in game is then compared with what really overrides it, not with the launch's answer.
+pub fn launch_env(k: &str) -> Option<String> {
+    static FIRST: std::sync::OnceLock<[Option<String>; 2]> = std::sync::OnceLock::new();
+    let read = |k: &str| std::env::var(format!("MELEE_{}", k.to_ascii_uppercase())).ok().filter(|v| !v.trim().is_empty());
+    let first = FIRST.get_or_init(|| [read("aspect"), read("widescreen")]);
+    match k {
+        "aspect" => first[0].clone(),
+        "widescreen" => first[1].clone(),
+        _ => read(k),
+    }
+}
+
+/// settings.cfg alone (no environment), by key; an empty value is unset.
+fn file_lookup() -> impl FnMut(&str) -> Option<String> {
+    let mut s = melee_data::settings::Settings::with_env(melee_data::settings::default_path(), Box::new(|_| None));
+    move |k| {
+        let v = s.str_or(k, "");
+        (!v.trim().is_empty()).then_some(v)
+    }
 }
 
 /// The Aspect ratio entry (melee_gx `PresentAspect`; the settings overlay's row, settings.cfg `aspect`). "16:9" is the
@@ -322,17 +333,20 @@ fn real_env(k: &str) -> Option<String> {
 /// stretch are a 4:3 frame fitted their way. The old separate widescreen setting is the 16:9 entry on or off:
 ///   1. `--widescreen` is 16:9; `--no-widescreen` the 4:3 entry `aspect` names (else 4:3);
 ///   2. `MELEE_ASPECT` (a readable one) is the entry;
-///   3. `MELEE_WIDESCREEN` (launchers, the setup window's settings.txt) as the flags;
+///   3. `MELEE_WIDESCREEN` (a launcher's, e.g. Melee Unlocked's) as the flags;
 ///   4. settings.cfg `widescreen` as the flags: the overlay writes it with `aspect`, so they agree; a file from before
 ///      this row has it alone (widescreen=1, or 0 = 4:3), or with an `aspect` from the a8 row (widescreen=1 and any
 ///      aspect was a wide match: 16:9; widescreen=0 keeps that aspect);
 ///   5. settings.cfg `aspect` alone;
 ///   6. nothing saved: 16:9 (owner, Dec 12: "16:9, no black bars, not stretched").
-/// Presentation only: the sim never sees any of it (display.md). Err: a bad widescreen value (strict, as before); an
-/// unreadable `aspect` counts as unset ([`unreadable_aspect`] logs it).
-pub fn resolve_aspect(args: &[String], lookup: &mut dyn FnMut(&str) -> Option<String>, env: &dyn Fn(&str) -> Option<String>) -> Result<melee_gx::render::PresentAspect, String> {
+/// `file` is settings.cfg alone, `env` the environment. Presentation only: the sim never sees any of it (display.md).
+/// Err: a bad widescreen value (strict, as before); an unreadable `aspect` counts as unset ([`unreadable_aspect`]
+/// logs it), so an unreadable `MELEE_ASPECT` leaves the file's.
+pub fn resolve_aspect(args: &[String], file: &mut dyn FnMut(&str) -> Option<String>, env: &dyn Fn(&str) -> Option<String>) -> Result<melee_gx::render::PresentAspect, String> {
     use melee_gx::render::PresentAspect;
-    let saved = lookup("aspect").and_then(|v| PresentAspect::parse(&v));
+    let file_aspect = file("aspect").and_then(|v| PresentAspect::parse(&v));
+    let env_aspect = env("aspect").and_then(|v| PresentAspect::parse(&v));
+    let saved = env_aspect.or(file_aspect);
     // the entry when widescreen is off: the saved 4:3-frame shape, else 4:3
     let narrow = || saved.filter(|a| !a.wide()).unwrap_or(PresentAspect::FourThree);
     let pick = |wide: bool| if wide { PresentAspect::Wide } else { narrow() };
@@ -342,15 +356,15 @@ pub fn resolve_aspect(args: &[String], lookup: &mut dyn FnMut(&str) -> Option<St
     if args.iter().any(|a| a == "--no-widescreen") {
         return Ok(narrow());
     }
-    if let Some(a) = env("aspect").and_then(|v| PresentAspect::parse(&v)) {
+    if let Some(a) = env_aspect {
         return Ok(a);
     }
-    // MELEE_WIDESCREEN, else settings.cfg (`lookup` reads the environment first, so this is step 3 then step 4)
-    if let Some(v) = lookup("widescreen") {
+    // MELEE_WIDESCREEN, else settings.cfg's
+    if let Some(v) = env("widescreen").or_else(|| file("widescreen")) {
         let on = parse_bool(&v).ok_or_else(|| format!("display: bad widescreen value '{v}' (see melee play --help)"))?;
         return Ok(pick(on));
     }
-    Ok(saved.unwrap_or(PresentAspect::Wide))
+    Ok(file_aspect.unwrap_or(PresentAspect::Wide))
 }
 
 /// A saved / environment `aspect` that is not one of the entries (logged once at start-up; it counts as unset).
@@ -358,19 +372,31 @@ fn unreadable_aspect() -> Option<String> {
     crate::cfg::text("aspect").filter(|v| melee_gx::render::PresentAspect::parse(v).is_none())
 }
 
-/// The entry the settings overlay's row starts at: the launch's resolution without its command line (env, then
-/// settings.cfg). A bad widescreen value shows 16:9 (the game would not have started with it).
+/// The entry the settings overlay's row (and the setup window) starts at: the launch's resolution without its command
+/// line (the starting environment, then settings.cfg). A bad widescreen value shows 16:9 (the game would not have
+/// started with it).
 pub fn aspect_setting() -> melee_gx::render::PresentAspect {
-    let mut s = crate::cfg::open();
-    resolve_aspect(
-        &[],
-        &mut |k| {
-            let v = s.str_or(k, "");
-            (!v.trim().is_empty()).then_some(v)
-        },
-        &real_env,
-    )
-    .unwrap_or(melee_gx::render::PresentAspect::Wide)
+    resolve_aspect(&[], &mut file_lookup(), &launch_env).unwrap_or(melee_gx::render::PresentAspect::Wide)
+}
+
+/// Save an Aspect ratio pick to settings.cfg: `aspect` and the `widescreen` key launchers and older builds read,
+/// together, so the two never disagree.
+pub fn save_aspect(s: &mut melee_data::settings::Settings, a: melee_gx::render::PresentAspect) {
+    s.set_str("aspect", a.name());
+    s.set_str("widescreen", if a.wide() { "1" } else { "0" });
+}
+
+/// The setup window's Widescreen / 4:3 choice (setup_window.rs), kept in settings.cfg as the Aspect ratio row keeps
+/// it. Writes only when it changes the saved entry: off keeps a saved 73:60 / stretch (the window's "4:3" means
+/// "not widescreen"), on is 16:9.
+pub fn save_widescreen_choice(wide: bool) {
+    use melee_gx::render::PresentAspect;
+    let now = resolve_aspect(&[], &mut file_lookup(), &|_| None).unwrap_or(PresentAspect::Wide);
+    if now.wide() == wide {
+        return;
+    }
+    let to = if wide { PresentAspect::Wide } else { PresentAspect::FourThree };
+    save_aspect(&mut melee_data::settings::Settings::with_env(melee_data::settings::default_path(), Box::new(|_| None)), to);
 }
 
 #[cfg(test)]
@@ -386,13 +412,12 @@ mod aspect_tests {
             "widescreen" => env_wide.map(str::to_string),
             _ => None,
         };
-        // `lookup` is cfg.rs's: the environment first, then the file
-        let mut lookup = |k: &str| env(k).or_else(|| match k {
+        let mut file = |k: &str| match k {
             "aspect" => aspect.map(str::to_string),
             "widescreen" => wide.map(str::to_string),
             _ => None,
-        });
-        resolve_aspect(&args, &mut lookup, &env)
+        };
+        resolve_aspect(&args, &mut file, &env)
     }
 
     #[test]
@@ -428,6 +453,23 @@ mod aspect_tests {
     }
 
     #[test]
+    fn a_saved_pick_writes_both_keys_and_reads_back() {
+        let p = std::env::temp_dir().join(format!("aspect_save_{}.cfg", std::process::id()));
+        for a in [PresentAspect::Wide, PresentAspect::FourThree, PresentAspect::Melee, PresentAspect::Stretch] {
+            let _ = std::fs::remove_file(&p);
+            // an older file: widescreen=1 beside an a8 aspect
+            std::fs::write(&p, "widescreen=1\naspect=73:60\n").unwrap();
+            let mut s = melee_data::settings::Settings::with_env(&p, Box::new(|_| None));
+            super::save_aspect(&mut s, a);
+            let mut r = melee_data::settings::Settings::with_env(&p, Box::new(|_| None));
+            assert_eq!(r.str_or("widescreen", ""), if a.wide() { "1" } else { "0" });
+            let mut file = |k: &str| Some(r.str_or(k, "")).filter(|v| !v.is_empty());
+            assert_eq!(resolve_aspect(&[], &mut file, &|_| None).unwrap(), a);
+        }
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
     fn flags_then_env_win() {
         use PresentAspect::*;
         // the flags first, over everything
@@ -443,9 +485,9 @@ mod aspect_tests {
         assert_eq!(entry(&[], None, Some("0"), Some("73:60"), Some("1")).unwrap(), Melee);
         assert_eq!(entry(&[], None, Some("0"), Some("16:9"), Some("1")).unwrap(), FourThree);
         assert_eq!(entry(&[], None, Some("0"), None, None).unwrap(), FourThree);
-        // an unreadable MELEE_ASPECT is no override, and it hides the file's aspect (cfg.rs reads the environment
-        // first): unset, so the default
-        assert_eq!(entry(&[], Some("junk"), None, Some("73:60"), None).unwrap(), Wide);
+        // an unreadable MELEE_ASPECT is no override: the file's aspect stands
+        assert_eq!(entry(&[], Some("junk"), None, Some("73:60"), None).unwrap(), Melee);
+        assert_eq!(entry(&[], Some("junk"), None, Some("73:60"), Some("1")).unwrap(), Wide);
     }
 
     #[test]

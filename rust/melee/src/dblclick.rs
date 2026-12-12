@@ -171,6 +171,10 @@ pub fn prepare() -> Outcome {
     // settings.txt first (it never overrides the real environment), then the defaults for what is still unset
     if let Ok(t) = std::fs::read_to_string(exe.join(SETTINGS_FILE)) {
         for (k, v) in parse_settings(&t) {
+            // an older setup window's MELEE_WIDESCREEN: settings.cfg's Aspect ratio holds it now (setup_window.rs KEYS)
+            if k == "MELEE_WIDESCREEN" {
+                continue;
+            }
             if std::env::var_os(&k).is_none() {
                 std::env::set_var(k, v);
             }

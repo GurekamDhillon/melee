@@ -96,7 +96,8 @@ the EFB), frame hashes and the simulation never see it, so it cannot desync and 
   is 4:3. The default window is 1280x720 with it (1280x960 for the other entries).
 - **Resolution** (display.rs `resolve_aspect`): `--widescreen` (16:9) / `--no-widescreen` (the saved 4:3-frame entry,
   else 4:3) > `MELEE_ASPECT` > `MELEE_WIDESCREEN` (1: 16:9; 0: the saved 4:3-frame entry, else 4:3) > settings.cfg
-  `widescreen` (the same) > settings.cfg `aspect` > 16:9. An unreadable `aspect` counts as unset (logged at start-up).
+  `widescreen` (the same) > settings.cfg `aspect` > 16:9. An unreadable `aspect` counts as unset (logged at start-up); an
+  unreadable `MELEE_ASPECT` leaves settings.cfg's.
 - **Migration: saved settings keep their picture; only a file with neither key gets 16:9.**
 
   | saved before this change | now |
@@ -107,10 +108,17 @@ the EFB), frame hashes and the simulation never see it, so it cannot desync and 
   | `widescreen=0` with `aspect=73:60` / `stretch` | that entry |
   | `aspect=4:3` / `73:60` / `stretch` alone (widescreen never saved: it was off) | that entry |
 
-  The double-click start (dblclick.rs) no longer sets `MELEE_WIDESCREEN=1` when unset: 16:9 is the default now, and that
-  environment value would have overridden the row's saved choice at every launch. The setup window's own
-  `MELEE_WIDESCREEN` (settings.txt) still wins, as any environment value does; the row then says so when the pick
-  disagrees ("MELEE_WIDESCREEN is set: it wins over settings.cfg").
+  The double-click start no longer puts widescreen in the environment, so the row's saved pick survives a relaunch:
+  dblclick.rs sets no `MELEE_WIDESCREEN=1` default (16:9 is the default now), and the setup window's "Widescreen /
+  4:3" (setup_window.rs) is kept in settings.cfg as the row keeps it (`display::save_widescreen_choice`: on is 16:9,
+  off keeps a saved 73:60 / stretch, written only when it changes the entry). An older settings.txt's
+  `MELEE_WIDESCREEN` line is read once (it was the picture that player had), then dropped from settings.txt and
+  ignored by dblclick.rs. A real `MELEE_WIDESCREEN` / `MELEE_ASPECT` still wins, as any environment value does, and
+  the row then says so when the pick disagrees ("MELEE_WIDESCREEN is set: it wins over settings.cfg"; compared with
+  the environment the game started with, `display::launch_env`, not the one `Display::apply` exports).
+- Melee Unlocked: his launcher exports `MELEE_WIDESCREEN` from his port-settings.ini (launcher_compat.rs), so a game
+  he starts follows his widescreen (env wins); his settings window copies it into both of our keys (settings_window.rs
+  `sync_from_port`), and our row writes his `widescreen` back (port_ini.rs).
 - 73:60 is the shape Melee's cameras are authored for (cm/camera.c `1.2173333`; the console's VI paints the 640
   columns into 640 of 720 samples, and Slippi Dolphin's default is "Force 73:60 (Melee)"). A 4:3 frame shown at 4:3
   is 9.6% wider than the console's picture; at 73:60 round things are round.
@@ -122,7 +130,8 @@ the EFB), frame hashes and the simulation never see it, so it cannot desync and 
   73:60 it is the band 4:3 would give (the set flow lays out against the window's 4:3 band, setflow/look.rs), so it
   is a little wider than the squeezed picture; with stretch it is the window's 4:3 band, as before; at 16:9 the 4:3
   band of the wide picture.
-- With `widescreen_mode=camera` (fixed for the run) the 16:9 on / off part of a change waits for the next launch.
+- With `widescreen_mode=camera` (fixed for the run) the 16:9 on / off part of a change waits for the next launch (the
+  row says "saved: next launch").
 - `melee_gx::render::PresentAspect`'s own default stays `4:3`: headless runs and tools that never resolve the setting
   keep their pixels (16:9 fits exactly as 4:3 does; only the widescreen switch differs, and that is display.rs's).
 

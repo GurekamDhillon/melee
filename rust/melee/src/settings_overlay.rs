@@ -1046,24 +1046,28 @@ impl Overlay {
         let (key, value, live) = (r.key.clone(), r.stored(), r.live);
         let mut env = format!("MELEE_{}", key.to_ascii_uppercase());
         let mut env_set = std::env::var_os(&env).is_some_and(|v| !v.is_empty());
-        // Aspect ratio's 16:9 is widescreen: MELEE_WIDESCREEN (a launcher's, the setup window's) decides it at the next
+        // Aspect ratio: what the game started with (display.rs launch_env: `Display::apply` exports its own
+        // MELEE_WIDESCREEN). Its 16:9 is widescreen, so a launcher's MELEE_WIDESCREEN decides that part at the next
         // launch when it disagrees with the pick (display.rs resolve_aspect)
-        let wide = (key == "aspect").then(|| melee_gx::render::PresentAspect::parse(&value).is_some_and(|a| a.wide()));
-        if let (Some(wide), false) = (wide, env_set) {
-            if let Ok(w) = std::env::var("MELEE_WIDESCREEN") {
-                if !w.trim().is_empty() && matches!(w.trim(), "1" | "on" | "yes" | "true") != wide {
-                    env = "MELEE_WIDESCREEN".into();
-                    env_set = true;
+        let aspect = (key == "aspect").then(|| melee_gx::render::PresentAspect::parse(&value).unwrap_or_default());
+        if let Some(a) = aspect {
+            env_set = crate::display::launch_env("aspect").is_some();
+            if !env_set {
+                if let Some(w) = crate::display::launch_env("widescreen") {
+                    if matches!(w.trim().to_ascii_lowercase().as_str(), "1" | "on" | "yes" | "true") != a.wide() {
+                        env = "MELEE_WIDESCREEN".into();
+                        env_set = true;
+                    }
                 }
             }
         }
         // the CONTROLS page's own rows live in its files (controls_page.rs), not settings.cfg
         if self.save && key != "volume" && key != LINK_HANDLER && key != VOICE_TEST && !key.starts_with(VOICE_MUTE_PLAYER) && !crate::controls_page::own_file(&key) {
             let mut s = melee_data::settings::Settings::new(melee_data::settings::default_path());
-            s.set_str(&key, &value);
-            // the widescreen key the launchers and older builds read, written with it so the two never disagree
-            if let Some(wide) = wide {
-                s.set_str("widescreen", if wide { "1" } else { "0" });
+            match aspect {
+                // with the widescreen key launchers and older builds read, so the two never disagree
+                Some(a) => crate::display::save_aspect(&mut s, a),
+                None => s.set_str(&key, &value),
             }
         }
         if key == "ui_theme" {
@@ -1072,8 +1076,10 @@ impl Overlay {
         if key == "ui_palette" {
             self.palette = value.parse().unwrap_or(0);
         }
+        // the camera widescreen mode is fixed for the run: 16:9 on / off waits for the next launch (the fit is live)
+        let later = aspect.is_some_and(|a| melee_engine::view::camera_mode() && a.wide() != melee_engine::view::widescreen());
         // a live change shows itself; only a change that waits (or that the environment overrides) gets a notice
-        if env_set || !live {
+        if env_set || !live || later {
             let n = if env_set { format!("{env} is set: it wins over settings.cfg") } else { "saved: next launch".into() };
             self.notice = Some((n, 150));
         }

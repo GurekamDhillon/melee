@@ -161,8 +161,9 @@ the EFB blit at window size, and the `melee_modhost` ui tests pass.
 The VIDEO page's "Window size", as Dolphin's and Melee Unlocked's window setup (his presets, pc_settings.cpp): 640x480,
 960x720, 1280x960, 1440x1080, 1600x1200, 1920x1440 (4:3), 1280x720, 1920x1080, 2560x1440 (16:9); a saved size that
 is not one of them shows as "Custom (WxH)". It writes settings.cfg `window` (the key `--window` / `MELEE_WINDOW`
-already read; flag > env > key > default 1280x960, 1280x720 with widescreen) and, in the launcher's settings window,
-his port-settings.ini `window WxH` (port_ini.rs).
+already read; flag > env > key > default 1280x960, 1280x720 with widescreen). It is not written to his
+port-settings.ini: his `window` key also holds `follow` (keep a dragged size), and a pinned size there would come back
+as `MELEE_WINDOW` on every launcher start (launcher_compat.rs) and override the row.
 
 - Live in game: the window is asked for that client size at once (`display::apply_window_size`, winit
   `request_inner_size`, logical pixels as at start-up); the OS may give less than a desktop can hold. The resize

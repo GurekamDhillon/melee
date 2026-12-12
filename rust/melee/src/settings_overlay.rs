@@ -306,7 +306,7 @@ fn window_row() -> Row {
     let saved = |k: &str| matches!(k, "window" | "widescreen").then(|| crate::cfg::text(k)).flatten();
     let now = crate::display::Display::resolve(&[], &mut { saved }).map_or((1280, 960), |d| d.window);
     let (c, value) = window_choices(now);
-    Row::choice_row("window", "Window size", c, value, "Windowed only. The game opens at this size.")
+    Row::choice_row("window", "Window size", c, value, "Windowed only. Resizes the game window.")
 }
 
 impl Overlay {

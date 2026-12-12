@@ -117,3 +117,4 @@ melee/src/ladder_client.rs	UP_DONE	the replay upload thread's answers for the la
 melee_net/src/voice.rs	OUT	voice outbox on the host heap: filled by the capture thread, drained by the net thread; the sim never reads it and a rollback load never rewrites it
 melee_modes/src/tu/slippi_css.rs	thread_local A_IGNORED	the last ignored-A reason for a log line (menu thread, online select only); the sim never reads it and it is written outside the engine tick
 melee_gx/src/ui.rs	thread_local ATLAS_BUILDS	a counter of UI atlas builds for a log line; host UI only, no heap, the sim never reads it
+melee/src/ladder_client.rs	BEARER	the ladder sign-in token cache (outside game state, never logged): written by the ladder thread after sign-in/refresh/sign-out and read by bearer_now() for the live-push thread; never touched by the game thread or the sim, so a rollback load never sees it

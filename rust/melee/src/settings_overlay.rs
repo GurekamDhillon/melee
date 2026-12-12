@@ -222,13 +222,15 @@ pub const QUALITY: &str = "video_quality";
 
 /// (shown, render_scale, msaa, anisotropy) per preset. Medium is the defaults (a fresh settings.cfg shows it); Low is
 /// the cheapest image (MU's Low / low-spec: native lines, no AA, no filtering); High adds 4x MSAA and 16x filtering.
-/// The render scale's Auto already follows the window. Any other combination shows as Custom.
+/// The render scale's Auto already follows the window. Any other combination shows as Custom. On purpose not MU's
+/// table (Medium 2x / 4x, High auto / 16x, its default High; its AA is supersampling, ours MSAA): ours keeps the
+/// defaults on a named preset. The first-run setup window's Quality (setup_window.rs) is a separate, older choice.
 const QUALITY_PRESETS: [(&str, &str, &str, &str); 3] = [("Low", "1", "1", "1"), ("Medium", "auto", "1", "4"), ("High", "auto", "4", "16")];
 
 fn quality_row() -> Row {
     let mut c: Vec<(String, String)> = QUALITY_PRESETS.iter().map(|p| (p.0.to_string(), p.0.to_ascii_lowercase())).collect();
     c.push(("Custom".into(), "custom".into()));
-    Row { key: QUALITY.into(), label: "Quality".into(), kind: Kind::Choice(c), value: 3, live: true, help: "Sets resolution, anti-aliasing and texture filtering.".into(), note: String::new() }
+    Row { key: QUALITY.into(), label: "Quality".into(), kind: Kind::Choice(c), value: 3, live: true, help: "Resolution, anti-aliasing and filtering at once.".into(), note: String::new() }
 }
 
 /// The option of `r` a preset's `want` lands on: the same stored value, else (a device without that MSAA / filtering
@@ -417,13 +419,13 @@ impl Overlay {
         // every pipeline (the sample count), so it waits for the next launch.
         let wide_live = !melee_engine::view::camera_mode();
         let mut video = vec![
-            quality_row(),
             toggle("widescreen", "Widescreen 16:9", false, wide_live, "Hor+ widescreen in matches (renderer-side: the sim is a 4:3 run's)."),
             choice("fullscreen", "Fullscreen", &[("Off", "off"), ("Borderless", "borderless"), ("Exclusive", "exclusive")], "off", false, "Alt+Enter toggles at any time."),
             toggle("vsync", "VSync", true, true, "Off: present as fast as the cap allows."),
             choice("fps_cap", "Frame cap", &[("Off", "off"), ("60", "60"), ("120", "120"), ("144", "144"), ("165", "165"), ("240", "240")], "off", true, "Presented frames per second; the game always runs at 60."),
             choice("interp", "Frame interpolation", &onoff, "off", true, "Render-only in-between frames, for testing. Off: one frame per 60 Hz tick."),
             choice("interp_mode", "Interpolation mode", &[("Interpolate", "interpolate"), ("Extrapolate", "extrapolate")], "interpolate", true, "Extrapolate adds no latency."),
+            quality_row(),
             choice("render_scale", "Internal resolution", &[("Auto", "auto"), ("1x", "1"), ("2x", "2"), ("3x", "3"), ("4x", "4"), ("6x", "6"), ("8x", "8")], "auto", true, "x 480 lines."),
             msaa_row(),
             aniso_row(),
@@ -551,18 +553,29 @@ impl Overlay {
         let cur = self.row_mut(QUALITY).map_or(n, |q| q.value);
         let next = if cur >= n { if d > 0 { 0 } else { n - 1 } } else { (cur + d).rem_euclid(n) };
         let p = QUALITY_PRESETS[next as usize];
-        let mut later = false;
+        let (mut later, mut env) = (false, None);
         for (key, want) in [("render_scale", p.1), ("msaa", p.2), ("anisotropy", p.3)] {
             let Some(r) = self.row_mut(key) else { continue };
             let Some(v) = preset_option(r, want) else { continue };
             if r.value != v {
                 r.value = v;
                 later |= !r.live;
-                self.commit(key);
+                env = self.commit(key).or(env);
             }
         }
         self.sync_quality();
-        let n = if later { "applied: anti-aliasing next launch" } else { "applied" };
+        // on a device where two presets resolve to the same rows (no MSAA, filtering capped), the row shows the one
+        // picked, so left / right keep moving through all three
+        if let Some(q) = self.row_mut(QUALITY) {
+            if q.value < n {
+                q.value = next;
+            }
+        }
+        let n = match env {
+            Some(e) => format!("{e} is set: it wins over settings.cfg"),
+            None if later => "anti-aliasing next launch".into(),
+            None => "applied".into(),
+        };
         self.notice = Some((format!("{}: {n}", p.0), 150));
     }
 
@@ -704,8 +717,9 @@ impl Overlay {
     }
 
     /// Save and report the row `key`'s new value (its notice, the caller's change).
-    fn commit(&mut self, key: &str) {
-        let Some(r) = self.pages.iter().flat_map(|p| p.rows.iter()).find(|r| r.key == key) else { return };
+    /// Returns the `MELEE_<KEY>` that overrides the saved value, if one is set.
+    fn commit(&mut self, key: &str) -> Option<String> {
+        let Some(r) = self.pages.iter().flat_map(|p| p.rows.iter()).find(|r| r.key == key) else { return None };
         let (key, value, live) = (r.key.clone(), r.stored(), r.live);
         let env = format!("MELEE_{}", key.to_ascii_uppercase());
         let env_set = std::env::var_os(&env).is_some_and(|v| !v.is_empty());
@@ -723,6 +737,7 @@ impl Overlay {
         self.notice = Some((n, 150));
         eprintln!("settings overlay: {key} = {value}{}", if live { " (live)" } else { " (next launch)" });
         self.changes.push(Change { key, value, live });
+        env_set.then_some(env)
     }
 
     /// The input boundary. `live`: this tick's controller pads (not a replay's); `four`: what the game gets, masked
@@ -1092,15 +1107,17 @@ mod tests {
         o.save = false;
         let q = |o: &Overlay| o.row_state(QUALITY).unwrap().1;
         let v = |o: &Overlay, k: &str| o.row_state(k).unwrap().1;
-        // the defaults (auto, MSAA off, 4x filtering) are Medium
-        if (v(&o, "render_scale"), v(&o, "msaa"), v(&o, "anisotropy")) == ("auto".into(), "1".into(), "4".into()) {
-            assert_eq!(q(&o), "medium");
+        // the defaults (auto, MSAA off, 4x filtering) are Medium, whatever the host's settings.cfg holds
+        for (k, want) in [("render_scale", "auto"), ("msaa", "1"), ("anisotropy", "4")] {
+            let r = o.row_mut(k).unwrap();
+            r.value = preset_option(r, want).unwrap();
         }
+        o.sync_quality();
+        assert_eq!(q(&o), "medium");
         // right: High; each changed row is reported with its own live flag, the preset itself never
         o.take_changes();
-        while q(&o) != "high" {
-            o.step_row(QUALITY, 1);
-        }
+        o.step_row(QUALITY, 1);
+        assert_eq!(q(&o), "high");
         assert_eq!((v(&o, "render_scale"), v(&o, "msaa"), v(&o, "anisotropy")), ("auto".into(), "4".into(), "16".into()));
         let ch = o.take_changes();
         assert!(ch.iter().all(|c| c.key != QUALITY));
@@ -1120,6 +1137,22 @@ mod tests {
         assert_eq!(q(&o), "custom");
         o.step_row(QUALITY, -1);
         assert_eq!(q(&o), "high");
+        // a device with no MSAA past 1x and filtering up to 4x: High resolves to Medium's rows, yet right still walks
+        // Medium -> High -> Low
+        let only = |r: &mut Row, keep: &[&str]| {
+            if let Kind::Choice(c) = &mut r.kind {
+                c.retain(|x| keep.contains(&x.1.as_str()));
+            }
+            r.value = 0;
+        };
+        only(o.row_mut("msaa").unwrap(), &["1"]);
+        only(o.row_mut("anisotropy").unwrap(), &["1", "2", "4"]);
+        o.step_row(QUALITY, -1);
+        assert_eq!(q(&o), "medium");
+        o.step_row(QUALITY, 1);
+        assert_eq!(q(&o), "high");
+        o.step_row(QUALITY, 1);
+        assert_eq!(q(&o), "low");
     }
 
     #[test]

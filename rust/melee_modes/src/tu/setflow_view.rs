@@ -282,6 +282,14 @@ pub enum Card {
 /// The covering card. The set-over card names a winner only on the site's count (`Ladder.verdict`). A guided set's
 /// card shows the site's procedure score and game (a stale state's score is the last counted one, never a projected
 /// new one); a ladder set's the tally and the link's game count.
+/// The game being played in a set without the procedure's game number (pure, tested): the select's own count, but never
+/// behind the site's score (`lad.wins`, its counted games). A new Direct session for the same set (the re-dial after a
+/// drop between games) starts its own count at 0: set 13 (Dec 12) showed "GAME 1" in game 2 and covered the select.
+pub fn set_game_no(on: &Online, lad: &Ladder) -> u8 {
+    let site = u32::from(lad.wins[0]) + u32::from(lad.wins[1]) + 1;
+    u8::try_from(on.game.saturating_add(1).max(site)).unwrap_or(u8::MAX)
+}
+
 pub fn card(flow: Flow, lad: &Ladder, on: &Online, sh: &Shown, log: &SetLog, kind: Option<CardKind>) -> Card {
     if flow == Flow::Off {
         return Card::None;
@@ -295,7 +303,7 @@ pub fn card(flow: Flow, lad: &Ladder, on: &Online, sh: &Shown, log: &SetLog, kin
     let (game_no, score) = if flow == Flow::Guided {
         (sh.0.game_no, sh.0.score)
     } else {
-        (u8::try_from(on.game.saturating_add(1)).unwrap_or(u8::MAX), lad.wins)
+        (set_game_no(on, lad), lad.wins)
     };
     Card::Intro { kind, game_no, score, games: log.games }
 }

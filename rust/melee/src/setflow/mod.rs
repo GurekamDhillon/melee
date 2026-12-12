@@ -545,7 +545,7 @@ impl SetFlowLayer {
             if settle == Settle::RolledBack && opt.shake_id == 0 {
                 self.seq.reached = 0;
             }
-            self.sequence(scene, o, p, &opt);
+            self.sequence(scene, o, lad, p, &opt);
         }
         self.card_step(o, lad, p, &opt);
         if !select {
@@ -593,14 +593,22 @@ impl SetFlowLayer {
 
     /// The set sequence (Task 12): `screen_for` over the cell and [`Local`], through `one_way`; the counted score's
     /// frames, the board exit's hold (`slippi_proc::BOARD_HOLD`) and the card to show. Never the projection.
-    fn sequence(&mut self, scene: u8, o: &Online, p: &Proc, opt: &melee_modes::tu::setflow_opt::Optimism) {
+    fn sequence(&mut self, scene: u8, o: &Online, lad: &melee_modes::tu::slippi_css::Ladder, p: &Proc, opt: &melee_modes::tu::setflow_opt::Optimism) {
         let mut l = self.local;
         l.declared |= matches!(opt.mv, Some(ProcReq::Declare { .. })) || p.my_char.is_some();
         // a set without a procedure has no game number in the cell: the select's games played
         // (a ladder set's stage pick writes a cell only while it is on: its flow keeps the select's count, so the sequence
         // never sees the game number change under it)
-        let game_no = if p.front != PF_OFF && !p.ladder_pick { p.game_no } else { u8::try_from(o.game.saturating_add(1)).unwrap_or(u8::MAX) };
+        // (and never behind the site's score: a re-dial's new session counts from 0; set 13, Dec 12)
+        let game_no = if p.front != PF_OFF && !p.ladder_pick { p.game_no } else { melee_modes::tu::setflow_view::set_game_no(o, lad) };
         let g = seq_game(game_no, l);
+        // the safety net: in the flows without the procedure's game number, a game number that went back is the select's
+        // count restarting, never a stale cell (the procedure's), so the sequence starts over at it once, logged, rather
+        // than covering the select with the Waiting card for the rest of the game
+        if (p.front == PF_OFF || p.ladder_pick) && g < self.seq.game_no {
+            eprintln!("setflow: the select's game count went back ({} -> {g}): the sequence starts over at game {g}", self.seq.game_no);
+            self.seq = OneWay { game_no: g, reached: 0 };
+        }
         if g > self.seq.game_no {
             // a new game: its counted score has shown nothing yet
             self.score_frames = 0;
@@ -1585,6 +1593,41 @@ mod tests {
         sf.replay_seen((1, 0), (2, 0), false);
         sf.step(GS_CSS as u8, true, &o, &lad, &again);
         assert_eq!(sf.screen(), (SetScreen::Css, None), "the replayed game's select");
+    }
+
+    /// Set 13 (Dec 12): a ladder set's select after a re-dial between games (a new Direct session: its own count back
+    /// to 0) is game 2 by the site's score, never "GAME 1" under the Waiting card for the rest of the game; with no
+    /// score from the site either, the count that went back starts the sequence over (logged) rather than covering.
+    #[test]
+    fn a_redial_never_takes_the_set_back_a_game() {
+        use melee_modes::tu::setflow_view::{card, set_game_no, SetScreen};
+        use melee_modes::tu::slippi_css::LP_SET;
+        let lad = Ladder { on: true, phase: LP_SET, mid_set: true, random_stage: true, wins: [1, 0], ..Ladder::default() };
+        let game2 = Online { mode: melee_modes::tu::slippi_online::MODE_DIRECT, game: 1, ..Default::default() };
+        let mut sf = SetFlowLayer::with_demo(None);
+        for _ in 0..INTRO_FRAMES + 5 {
+            sf.step(GS_CSS as u8, true, &game2, &lad, &Proc::default());
+        }
+        assert_eq!(sf.flow, Flow::Ladder);
+        assert_eq!(sf.screen(), (SetScreen::Css, None), "game 2's select, after its score card");
+        // the re-dial: a new session, its count at 0; the site still says 1-0
+        let redial = Online { game: 0, ..game2.clone() };
+        assert_eq!(set_game_no(&redial, &lad), 2, "the site's score: game 2");
+        sf.step(GS_CSS as u8, true, &redial, &lad, &Proc::default());
+        assert_eq!(sf.screen(), (SetScreen::Css, None), "not covered as Waiting");
+        let sh = melee_modes::tu::setflow_opt::project(&Proc::default(), &Default::default());
+        match card(Flow::Ladder, &lad, &redial, &sh, &sf.log, Some(CardKind::Waiting)) {
+            Card::Intro { game_no, score, .. } => assert_eq!((game_no, score), (2, [1, 0]), "GAME 2 · 1-0"),
+            c => panic!("{c:?}"),
+        }
+        // no score from the site either (a count that went back below what the sequence reached): started over, not
+        // covered for good
+        let none = Ladder { wins: [0, 0], ..lad };
+        sf.step(GS_CSS as u8, true, &redial, &none, &Proc::default());
+        assert_ne!(sf.screen(), (SetScreen::Card, Some(CardKind::Waiting)), "the safety net: never the Waiting card for good");
+        assert_eq!(sf.seq.game_no, 1);
+        // the select's own count ahead of the site's (a game ended here, not counted yet) still leads
+        assert_eq!(set_game_no(&Online { game: 2, ..game2 }, &lad), 3);
     }
 
     /// Task 12, Step 5: a run's present log (`MELEE_SETFLOW_PRESENT_LOG=1`) at `MELEE_COVER_AUDIT_LOG` has no cover

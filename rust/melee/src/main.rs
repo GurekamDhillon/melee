@@ -116,6 +116,7 @@ mod live_out;
 mod spectate;
 mod replay_ctl;
 mod slp_play;
+mod spectate_follow;
 mod slippi_spectate;
 mod replays;
 mod np_lockstep;
@@ -853,6 +854,8 @@ fn main_inner() -> ExitCode {
         Some("update-watch") => updater::apply::watch(&args),
         Some("update-check") => updater::check_cmd(&args),
         Some("slp-spectate") => slippi_spectate::watch_cmd(&args),
+        // the channel stream's unattended viewer of the live ladder (spectate_follow.rs)
+        Some("spectate-follow") => spectate_follow::run(&args),
         Some("replays") => replays::replays(&args),
         Some("cosmetics") => cosmetics::cli(&args[1..]),
         Some("card-import") => card_import::cli(&args[1..]),

@@ -23,7 +23,7 @@ depths="${DEPTHS:-4}"; frames="${FRAMES:-3000}"
 names=(goomba primid bill giant koopa hammer jyk)
 kinds="${KINDS:-goomba primid bill giant koopa hammer jyk}"
 fail=0
-export MELEE_VOLUME=3 MELEE_FULLSCREEN=off MELEE_WASM_MODS="$mods" MELEE_ENVOY_ARM=1 MELEE_ENVOY_START_FIGHT=1 MELEE_SUBSPACE_LOG=1
+export MELEE_VOLUME=0 MELEE_FULLSCREEN=off MELEE_WASM_MODS="$mods" MELEE_ENVOY_ARM=1 MELEE_ENVOY_START_FIGHT=1 MELEE_SUBSPACE_LOG=1
 export MELEE_PAD_SCRIPT="${PAD:-$here/subspace_pad.txt}"
 [ "$disc" = ace ] && export MELEE_ENVOY_TEST_MAIN="${MAIN:-34}"
 exe_banner "subspace_check ($disc)"

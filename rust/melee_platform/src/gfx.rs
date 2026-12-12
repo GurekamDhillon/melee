@@ -246,6 +246,12 @@ impl Presenter {
         crate::plog!("gw: video: render scale {} ({}, live)", self.renderer.scale, if self.auto_scale { "auto" } else { "set" });
     }
 
+    /// Anisotropic texture filtering, live (presentation only: the renderer's samplers).
+    pub fn set_anisotropy(&mut self, want: u32) {
+        let n = self.renderer.set_anisotropy(want);
+        crate::plog!("gw: video: anisotropic filtering {n}x (asked {want}x, live)");
+    }
+
     /// A surface on `window` and a renderer on an adapter that can present to it.
     pub fn new(window: Arc<Window>) -> Result<Self, String> {
         let instance = Renderer::instance();
@@ -257,7 +263,7 @@ impl Presenter {
         if auto_scale {
             renderer.set_scale(Renderer::scale_for_window(size.width, size.height));
         }
-        crate::plog!("gw: video: render scale {} ({}), MSAA {}x", renderer.scale, if auto_scale { "auto" } else { "MELEE_RENDER_SCALE" }, renderer.samples);
+        crate::plog!("gw: video: render scale {} ({}), MSAA {}x, anisotropy {}x", renderer.scale, if auto_scale { "auto" } else { "MELEE_RENDER_SCALE" }, renderer.samples, renderer.aniso);
         let caps = surface.get_capabilities(&renderer.adapter);
         // The EFB holds display-space values already (no sRGB decode on the GC), so prefer a
         // non-sRGB swapchain format; the blit copies the bytes through.

@@ -42,7 +42,7 @@ sleep 1
 # select pad scripts (MELEE_SLIPPI_SET_PAD_SCRIPT_G<n>): pick a fighter, Start
 for g in $(seq 2 400); do export MELEE_SLIPPI_SET_PAD_SCRIPT_G$g="$M/slippi_back_a.txt"; done
 ( cd "$repo/rust" && MELEE_INPUT=n MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_HIDDEN=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_KEYBOARD=0 \
-  MELEE_VOLUME=3 MELEE_VSYNC=off MELEE_CARD=0 MELEE_RETAIL_FIRST=1 MELEE_WINDOW_TITLE="soak:engine-vs-dolphin" \
+  MELEE_VOLUME=0 MELEE_VSYNC=off MELEE_CARD=0 MELEE_RETAIL_FIRST=1 MELEE_WINDOW_TITLE="soak:engine-vs-dolphin" \
   MELEE_PAD_SCRIPT="$M/slippi_online_unranked_css_1start.txt" MELEE_SLIPPI_BACK_PAD_SCRIPT="$M/slippi_back_a.txt" \
   MELEE_SLIPPI_MM_URL="ws://127.0.0.1:$mmp/v1/queue" MELEE_SLIPPI_NP_PORT=$((mmp + 100)) MELEE_SLIPPI_TEST_CODE="TSTB#001" \
   MELEE_SLIPPI_NP_OUT="$O/engine.csv" MELEE_SLIPPI_NP_MAX_SECONDS=900 MELEE_SLIPPI_NP_PADGEN=7 \

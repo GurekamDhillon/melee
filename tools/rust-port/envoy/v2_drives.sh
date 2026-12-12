@@ -52,7 +52,7 @@ if ! on sim; then :; elif python "$here/sim.py" --seeds 120 --no-fail >"$out/sim
 else echo "FAIL 0. sim.py bands (see $out/sim.log)"; fail=1; fi
 mods="$repo/build/mods-v2test"; rm -rf "$mods"; mkdir -p "$mods"
 cp "$repo/build/mods/envoy_sim.wasm" "$mods/" || { echo "v2_drives: build the mods first (tools/rust-port/modhost/build_mods.sh)"; exit 2; }
-export MELEE_VOLUME=3 MELEE_WASM_MODS="$mods" MELEE_ENVOY_ARM=1 MELEE_ENVOY_START_FIGHT=2 MELEE_PAD_SCRIPT="$here/drives_pad.txt"
+export MELEE_VOLUME=0 MELEE_WASM_MODS="$mods" MELEE_ENVOY_ARM=1 MELEE_ENVOY_START_FIGHT=2 MELEE_PAD_SCRIPT="$here/drives_pad.txt"
 run() { # name depth drives [env...]
   local name=$1 depth=$2 drives=$3; shift 3
   exe_banner "v2_drives $name d$depth" >&2

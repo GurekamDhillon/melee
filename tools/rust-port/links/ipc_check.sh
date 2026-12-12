@@ -10,7 +10,7 @@ out=$1; pad=$2; shift 2
 exe=${MELEE_EXE:?MELEE_EXE}
 [ -n "${GW_ISO_VANILLA:-}" ] || { echo "ipc_check: GW_ISO_VANILLA not set" >&2; exit 2; }
 mkdir -p "$out"; out=$(cd "$out" && pwd)
-export MELEE_WINDOW_HIDDEN=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_VOLUME=3 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_NO_DIALOG=1 MELEE_BROWSER_DRY_RUN=1
+export MELEE_WINDOW_HIDDEN=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_VOLUME=0 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_NO_DIALOG=1 MELEE_BROWSER_DRY_RUN=1
 export MELEE_LINK_IPC="$out/links.sock"
 rm -f "$MELEE_LINK_IPC"
 MELEE_PAD_SCRIPT="$pad" MELEE_WINDOW_TITLE=links:A timeout 60 "$exe" play --headless --no-audio --max-frames 1000000 > "$out/A.log" 2>&1 &

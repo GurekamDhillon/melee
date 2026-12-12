@@ -205,6 +205,80 @@ fn device_row(devices: &[String]) -> Row {
     Row { key: "audio_device".into(), label: "Output device".into(), kind: Kind::Choice(c), value, live: false, help: "Applies after restart (as Hero's).".into(), note: String::new() }
 }
 
+/// "Audio mode" and "Audio buffer" (settings.cfg `audio_mode` / `audio_buffer_ms`; `MELEE_AUDIO_MODE` /
+/// `MELEE_AUDIO_BUFFER_MS` win, melee_audio `DriverConfig::from_lookup`): read when the device opens, so both apply on
+/// the next launch. Auto is the port's default (the device's own buffer, a 60 ms adaptive cushion); Low latency a
+/// 10 ms cushion and a 5 ms device buffer. The buffer is the device buffer asked for (0..100 ms; Auto: the mode's own).
+/// A saved buffer that is not listed shows as itself.
+fn audio_mode_row() -> Row {
+    choice("audio_mode", "Audio mode", &[("Auto", "auto"), ("Low latency", "low")], "auto", false, "Low latency: less delay, may crackle.")
+}
+
+fn audio_buffer_row() -> Row {
+    let opts = [("Auto", "auto"), ("5 ms", "5"), ("10 ms", "10"), ("20 ms", "20"), ("30 ms", "30"), ("40 ms", "40"), ("60 ms", "60"), ("80 ms", "80"), ("100 ms", "100")];
+    let mut buf = choice("audio_buffer_ms", "Audio buffer", &opts, "auto", false, "The device buffer. Auto suits the mode.");
+    // read as the driver does (C atoi, clamped 0..100): only `auto` or empty is Auto
+    let saved = cfg_val("audio_buffer_ms").filter(|v| !v.trim().is_empty() && !v.trim().eq_ignore_ascii_case("auto"));
+    if let (Some(n), Kind::Choice(c)) = (saved.map(|v| buffer_ms_like_driver(&v)), &mut buf.kind) {
+        let v = n.to_string();
+        if !c.iter().any(|o| o.1 == v) {
+            c.push((if n == 0 { "Device default".into() } else { format!("{n} ms") }, v.clone()));
+        }
+        buf.value = c.iter().position(|o| o.1 == v).unwrap_or(0) as i32;
+    }
+    buf
+}
+
+/// melee_audio output.rs's reading of `MELEE_AUDIO_BUFFER_MS`: C `atoi` (leading blanks, a sign, the leading digits;
+/// 0 when none), clamped to 0..100.
+fn buffer_ms_like_driver(v: &str) -> u32 {
+    let t = v.trim_start();
+    let (neg, t) = match t.as_bytes().first() {
+        Some(b'-') => (true, &t[1..]),
+        Some(b'+') => (false, &t[1..]),
+        _ => (false, t),
+    };
+    let n: i64 = t.bytes().take_while(u8::is_ascii_digit).take(9).fold(0, |a, d| a * 10 + (d - b'0') as i64);
+    if neg { 0 } else { n.min(100) as u32 }
+}
+
+#[cfg(test)]
+mod audio_rows_tests {
+    use super::*;
+
+    #[test]
+    fn audio_mode_and_buffer_rows_wait_for_the_next_launch() {
+        let mut o = Overlay::new(40);
+        o.save = false;
+        assert!(o.select_page("AUDIO"));
+        let keys: Vec<_> = o.rows().iter().map(|r| r.key.clone()).collect();
+        let dev = keys.iter().position(|k| k == "audio_device").unwrap();
+        assert_eq!(&keys[dev + 1..dev + 3], &["audio_mode".to_string(), "audio_buffer_ms".to_string()]);
+        for key in ["audio_mode", "audio_buffer_ms"] {
+            let (live, _, _) = o.row_state(key).unwrap();
+            assert!(!live, "{key}");
+            assert!(o.step_row(key, 1));
+            let c = o.take_changes();
+            assert_eq!(c.len(), 1);
+            assert!(!c[0].live && c[0].key == key, "{c:?}");
+        }
+        assert_eq!(buffer_ms_like_driver("20ms"), 20);
+        assert_eq!(buffer_ms_like_driver(" 500"), 100);
+        assert_eq!(buffer_ms_like_driver("abc"), 0);
+        assert_eq!(buffer_ms_like_driver("-5"), 0);
+        // the stored values are what melee_audio reads
+        let r = audio_mode_row();
+        if let Kind::Choice(c) = &r.kind {
+            assert_eq!(c.iter().map(|o| o.1.as_str()).collect::<Vec<_>>(), ["auto", "low"]);
+        }
+        let r = audio_buffer_row();
+        if let Kind::Choice(c) = &r.kind {
+            assert_eq!(c[0].1, "auto");
+            assert!(c[1..].iter().all(|o| o.1.parse::<u32>().is_ok_and(|n| (1..=100).contains(&n))));
+        }
+    }
+}
+
 fn choice(key: &str, label: &str, opts: &[(&str, &str)], dflt: &str, live: bool, help: &str) -> Row {
     let cur = cfg_val(key).unwrap_or_else(|| dflt.to_string()).to_ascii_lowercase();
     let c: Vec<(String, String)> = opts.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
@@ -227,6 +301,66 @@ fn msaa_row() -> Row {
         }
     }
     r
+}
+
+/// Anisotropic filtering (live: the renderer rebuilds its samplers): the levels up to the device's (all five before a
+/// renderer exists; only Off in low-spec mode, where the renderer forces it off). Default 16x (Melee Unlocked's).
+fn aniso_row() -> Row {
+    let all = [("Off", "1"), ("2x", "2"), ("4x", "4"), ("8x", "8"), ("16x", "16")];
+    let max = melee_gx::render::SUPPORTED_ANISO.load(std::sync::atomic::Ordering::Relaxed);
+    let opts: Vec<(&str, &str)> = all.iter().copied().filter(|(_, v)| max == 0 || v.parse::<u32>().unwrap() <= max).collect();
+    let lowspec = max == 1 && melee_gx::render::LOWSPEC.load(std::sync::atomic::Ordering::Relaxed);
+    let help = if lowspec { "Off in low-spec mode." } else { "Sharper floors and walls at an angle." };
+    let mut r = choice("anisotropy", "Texture filtering", &opts, "16", true, help);
+    // a saved level the device lacks shows as the one the renderer clamped it to
+    let want = cfg_val("anisotropy").and_then(|v| crate::display::parse_aniso(&v)).unwrap_or(16);
+    let got = melee_gx::render::clamp_aniso(want, if max == 0 { 16 } else { max }).to_string();
+    if let Kind::Choice(c) = &r.kind {
+        r.value = c.iter().position(|o| o.1 == got).unwrap_or(0) as i32;
+    }
+    r
+}
+
+/// The VIDEO page's quality preset row (Melee Unlocked's "Quality"): derived from the rows it sets, never saved itself.
+pub const QUALITY: &str = "video_quality";
+
+/// (shown, render_scale, msaa, anisotropy) per preset. Medium is the defaults (a fresh settings.cfg shows it); Low is
+/// the cheapest image (MU's Low / low-spec: native lines, no AA, no filtering); High adds 4x MSAA. The render scale's
+/// Auto already follows the window. Any other combination shows as Custom. On purpose not MU's table (Medium 2x / 4x
+/// filtering, High auto / 16x; its default is High and its AA is supersampling, ours MSAA): our Medium is the
+/// defaults (MU's High image without AA), and High is that plus MSAA. The first-run setup window's Quality
+/// (setup_window.rs) is a separate, older choice.
+/// Low-spec mode: the filtering row offers only Off (the renderer forces it), so every preset's filtering resolves to
+/// Off ([`preset_option`]); the row shows the preset whose scale and MSAA match, and a pick never overwrites the saved
+/// filtering level (that row does not change), which comes back once low-spec mode is off.
+const QUALITY_PRESETS: [(&str, &str, &str, &str); 3] = [("Low", "1", "1", "1"), ("Medium", "auto", "1", "16"), ("High", "auto", "4", "16")];
+
+fn quality_row() -> Row {
+    let mut c: Vec<(String, String)> = QUALITY_PRESETS.iter().map(|p| (p.0.to_string(), p.0.to_ascii_lowercase())).collect();
+    c.push(("Custom".into(), "custom".into()));
+    Row { key: QUALITY.into(), label: "Quality".into(), kind: Kind::Choice(c), value: 3, live: true, help: "Resolution, anti-aliasing and filtering at once.".into(), note: String::new() }
+}
+
+/// The option of `r` a preset's `want` lands on: the same stored value, else (a device without that MSAA / filtering
+/// level) the largest numeric option below it, as the renderer would clamp it.
+fn preset_option(r: &Row, want: &str) -> Option<i32> {
+    let Kind::Choice(c) = &r.kind else { return None };
+    if let Some(i) = c.iter().position(|o| o.1 == want) {
+        return Some(i as i32);
+    }
+    let w: u32 = want.parse().ok()?;
+    c.iter().enumerate().filter_map(|(i, o)| o.1.parse::<u32>().ok().filter(|&n| n <= w).map(|n| (n, i as i32))).max().map(|x| x.1)
+}
+
+/// Set the Quality row among `rows` (one page's) to the preset its render scale / MSAA / filtering rows match.
+fn sync_quality_rows(rows: &mut [Row]) {
+    let get = |k: &str| rows.iter().find(|r| r.key == k);
+    let (Some(scale), Some(msaa), Some(aniso)) = (get("render_scale"), get("msaa"), get("anisotropy")) else { return };
+    let matches = |p: &(&str, &str, &str, &str)| [(scale, p.1), (msaa, p.2), (aniso, p.3)].iter().all(|(r, want)| preset_option(r, want) == Some(r.value));
+    let i = QUALITY_PRESETS.iter().position(matches).unwrap_or(QUALITY_PRESETS.len()) as i32;
+    if let Some(q) = rows.iter_mut().find(|r| r.key == QUALITY) {
+        q.value = i;
+    }
 }
 
 impl Overlay {
@@ -258,15 +392,15 @@ impl Overlay {
         }
     }
 
-    /// Rebuild the MSAA row once the renderer knows the device's sample counts (the overlay may be built first).
+    /// Rebuild the device-dependent rows (MSAA, texture filtering) once the renderer knows what the device supports
+    /// (the overlay may be built first).
     pub fn refresh_msaa(&mut self) {
-        let r = msaa_row();
-        for page in self.pages.iter_mut() {
-            if let Some(x) = page.rows.iter_mut().find(|x| x.key == "msaa") {
+        for r in [msaa_row(), aniso_row()] {
+            if let Some(x) = self.pages.iter_mut().flat_map(|p| p.rows.iter_mut()).find(|x| x.key == r.key) {
                 *x = r;
-                return;
             }
         }
+        self.sync_quality();
     }
 }
 
@@ -277,12 +411,130 @@ fn link_handler_row() -> Row {
     Row { key: LINK_HANDLER.into(), label: "Handle melee:// links".into(), kind: Kind::Toggle, value: on as i32, live: true, help: "Opt-in: melee:// links from a browser open in this game.".into(), note: String::new() }
 }
 
+/// "Aspect ratio" (settings.cfg `aspect`, display.rs `aspect_setting`; live: the renderer refits from the next present).
+/// Dolphin's choice of shapes: 4:3 as rendered (ours before; Melee Unlocked's default is 73:60), Melee's own 73:60, or
+/// stretched. A saved value in another spelling (`melee`, `auto`) shows as the shape it means.
+fn aspect_row() -> Row {
+    let mut r = choice("aspect", "Aspect ratio", &[("4:3", "4:3"), ("73:60", "73:60"), ("Stretch", "stretch")], "4:3", true, "73:60 is Melee's true shape. Stretch: no bars.");
+    let now = crate::display::aspect_setting().name();
+    if let Kind::Choice(c) = &r.kind {
+        r.value = c.iter().position(|o| o.1 == now).unwrap_or(0) as i32;
+    }
+    r
+}
+
 /// The settings row key of "Handle melee:// links" (never written to settings.cfg).
 pub const LINK_HANDLER: &str = "link_handler";
 /// The LADDER page's rows: the account (an action: retail_flow.rs sends it to ladder_client.rs as
 /// `action:ladder_account`) and the status (its sub-line). Queueing is the online menu's ladder row (ladder_ranked.rs).
 pub const LADDER_ACCOUNT: &str = "ladder_account";
 pub const LADDER_STATUS: &str = "ladder_status";
+
+/// "Window size" (settings.cfg `window`, display.rs: `--window` > `MELEE_WINDOW` > the key > 1280x960, 1280x720 with
+/// widescreen): Melee Unlocked's presets (pc_settings.cpp), 4:3 first, then 16:9. Shown in windowed mode only; in game
+/// the window takes the size at once (retail_flow.rs), and it is the size the next launch opens at.
+pub const WINDOW_PRESETS: [(u32, u32); 9] = [(640, 480), (960, 720), (1280, 960), (1440, 1080), (1600, 1200), (1920, 1440), (1280, 720), (1920, 1080), (2560, 1440)];
+
+/// The presets as (shown, stored) choices, and the index of `now` (a size that is not a preset is added as "Custom").
+pub fn window_choices(now: (u32, u32)) -> (Vec<(String, String)>, i32) {
+    let mut c: Vec<(String, String)> = WINDOW_PRESETS.iter().map(|&(w, h)| (format!("{w}x{h} ({})", if w * 3 == h * 4 { "4:3" } else { "16:9" }), format!("{w}x{h}"))).collect();
+    let at = match WINDOW_PRESETS.iter().position(|&p| p == now) {
+        Some(i) => i,
+        None => {
+            c.push((format!("Custom ({}x{})", now.0, now.1), format!("{}x{}", now.0, now.1)));
+            c.len() - 1
+        }
+    };
+    (c, at as i32)
+}
+
+/// The window size the row starts at: `MELEE_WINDOW`, else the saved one, else the default (a `--window` flag is this
+/// run's only and is not shown; a bad saved value shows the default).
+fn window_row() -> Row {
+    let saved = |k: &str| matches!(k, "window" | "widescreen").then(|| crate::cfg::text(k)).flatten();
+    let now = crate::display::Display::resolve(&[], &mut { saved }).map_or((1280, 960), |d| d.window);
+    let (c, value) = window_choices(now);
+    Row::choice_row("window", "Window size", c, value, "Windowed only. Resizes the game window.")
+}
+
+impl Overlay {
+    /// Show "Window size" in windowed mode only: in fullscreen it is taken off the VIDEO page (after "Fullscreen"),
+    /// and put back when the window is a window again. Called while the overlay is open (retail_flow.rs) and when the
+    /// settings window's Fullscreen row changes.
+    pub fn show_window_row(&mut self, windowed: bool) {
+        let Some(pi) = self.pages.iter().position(|p| p.name == "VIDEO") else { return };
+        let at = self.pages[pi].rows.iter().position(|r| r.key == "window");
+        match (windowed, at) {
+            (true, None) => {
+                let i = self.pages[pi].rows.iter().position(|r| r.key == "fullscreen").map_or(0, |i| i + 1);
+                self.pages[pi].rows.insert(i, window_row());
+                if self.page == pi && self.row >= i {
+                    self.row += 1;
+                }
+            }
+            (false, Some(i)) => {
+                self.pages[pi].rows.remove(i);
+                if self.page == pi && self.row > i {
+                    self.row -= 1;
+                }
+                let n = self.pages[pi].rows.len();
+                if self.page == pi && self.row >= n {
+                    self.row = n.saturating_sub(1);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod window_row_tests {
+    use super::*;
+
+    #[test]
+    fn presets_and_custom() {
+        let (c, i) = window_choices((1280, 960));
+        assert_eq!(c.len(), WINDOW_PRESETS.len());
+        assert_eq!(c[i as usize], ("1280x960 (4:3)".to_string(), "1280x960".to_string()));
+        assert_eq!(c[7].0, "1920x1080 (16:9)");
+        let (c, i) = window_choices((950, 577));
+        assert_eq!(c.len(), WINDOW_PRESETS.len() + 1);
+        assert_eq!(c[i as usize], ("Custom (950x577)".to_string(), "950x577".to_string()));
+    }
+
+    #[test]
+    fn row_follows_windowed_mode_and_keeps_the_selection() {
+        let mut o = Overlay::new(40);
+        o.save = false;
+        assert!(o.select_page("VIDEO"));
+        let keys = |o: &Overlay| o.rows().iter().map(|r| r.key.clone()).collect::<Vec<_>>();
+        let k = keys(&o);
+        let fs = k.iter().position(|x| x == "fullscreen").unwrap();
+        assert_eq!(k[fs + 1], "window", "after Fullscreen");
+        // the cursor on VSync (below the row): it stays on VSync as the row goes and comes back
+        o.row = k.iter().position(|x| x == "vsync").unwrap();
+        o.show_window_row(false);
+        assert!(!keys(&o).contains(&"window".to_string()));
+        assert_eq!(o.rows()[o.row].key, "vsync");
+        o.show_window_row(false); // twice: nothing more
+        assert_eq!(o.rows()[o.row].key, "vsync");
+        o.show_window_row(true);
+        assert_eq!(keys(&o), k);
+        assert_eq!(o.rows()[o.row].key, "vsync");
+        o.show_window_row(true);
+        assert_eq!(keys(&o), k);
+        // the cursor on the row itself when it goes: the next row, never past the end
+        o.row = fs + 1;
+        o.show_window_row(false);
+        assert!(o.row < o.rows().len());
+        // a change is live, stored as WxH
+        o.show_window_row(true);
+        assert!(o.step_row("window", 1));
+        let c = o.take_changes();
+        assert_eq!(c.len(), 1);
+        assert!(c[0].live && c[0].key == "window" && c[0].value.split_once('x').is_some(), "{c:?}");
+    }
+}
 
 /// Sliders shown as a percentage.
 const PERCENT_ROWS: &[&str] = &["volume", "music", "sfx", "voice_gain", "voice_volume"];
@@ -385,6 +637,10 @@ impl Overlay {
         }
     }
 
+    /// The GAME page shows "Unlock everything" (and settings.cfg `unlock_all` is read: play.rs). Off: hidden and forced on,
+    /// hidden until the owner has tried it on a fresh card and an old card (Dec 11).
+    pub const UNLOCK_ALL_ROW: bool = false;
+
     /// The pages from the current settings; `volume` the live master volume.
     pub fn new(volume: i32) -> Overlay {
         let onoff = [("Off", "off"), ("On", "on")];
@@ -392,16 +648,21 @@ impl Overlay {
         // mode (the game's view hooks keep answering 4:3); the camera mode is fixed for the run. MSAA is baked into
         // every pipeline (the sample count), so it waits for the next launch.
         let wide_live = !melee_engine::view::camera_mode();
-        let video = vec![
+        let mut video = vec![
             toggle("widescreen", "Widescreen 16:9", false, wide_live, "Hor+ widescreen in matches (renderer-side: the sim is a 4:3 run's)."),
+            aspect_row(),
             choice("fullscreen", "Fullscreen", &[("Off", "off"), ("Borderless", "borderless"), ("Exclusive", "exclusive")], "off", false, "Alt+Enter toggles at any time."),
+            window_row(),
             toggle("vsync", "VSync", true, true, "Off: present as fast as the cap allows."),
             choice("fps_cap", "Frame cap", &[("Off", "off"), ("60", "60"), ("120", "120"), ("144", "144"), ("165", "165"), ("240", "240")], "off", true, "Presented frames per second; the game always runs at 60."),
             choice("interp", "Frame interpolation", &onoff, "off", true, "Render-only in-between frames, for testing. Off: one frame per 60 Hz tick."),
             choice("interp_mode", "Interpolation mode", &[("Interpolate", "interpolate"), ("Extrapolate", "extrapolate")], "interpolate", true, "Extrapolate adds no latency."),
+            quality_row(),
             choice("render_scale", "Internal resolution", &[("Auto", "auto"), ("1x", "1"), ("2x", "2"), ("3x", "3"), ("4x", "4"), ("6x", "6"), ("8x", "8")], "auto", true, "x 480 lines."),
             msaa_row(),
+            aniso_row(),
         ];
+        sync_quality_rows(&mut video);
         let devices = cached_devices();
         let devices_pending = devices.is_none();
         let audio = vec![Row {
@@ -415,7 +676,9 @@ impl Overlay {
         },
         slider("music", "Music", 100, "The music stream only (Hero's Music slider); master volume applies on top."),
         slider("sfx", "SFX", 100, "Every sound but the music: fighters, stages, menus, announcer."),
-        device_row(&devices.unwrap_or_default())];
+        device_row(&devices.unwrap_or_default()),
+        audio_mode_row(),
+        audio_buffer_row()];
         let mut audio = audio;
         audio.extend(voice_rows());
         let overlays = vec![
@@ -425,6 +688,8 @@ impl Overlay {
             toggle("no_screen_shake", "No screen shake", false, true, "The rendered camera only; the game's camera is untouched (F7)."),
         ];
         let game = vec![
+            // pc_unlock_all (melee_engine): offline only (play.rs); netplay and the online select always have everything
+            toggle("unlock_all", "Unlock everything", true, false, "Offline: off, your save decides what is unlocked. Online has it all."),
             toggle("skip_intro", "Skip intro movie", false, false, "Boot straight to the title."),
             choice("input_delay", "Offline input delay", &[("0", "0"), ("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5"), ("6", "6"), ("7", "7"), ("8", "8")], "0", false, "Frames, offline matches only: practise netplay's delay."),
             // read as each Slippi-wire match connects (np_hud::online_delay_setting): live from the next match
@@ -442,8 +707,12 @@ impl Overlay {
             toggle("no_wobble", "Disable wobbling", false, false, "Offline: a 4th Ice Climbers hit on a grabbed fighter breaks the grab."),
             toggle("ledge_grab_limit", "Ledge grab limit", false, false, "Offline time-outs: more than 45 ledge grabs loses."),
             link_handler_row(),
+            // Slippi's "Mods: Tournament" gameplay set (melee_core::codes::PRESET_TOURNAMENT), offline only (play.rs)
+            toggle("tournament_mode", "Tournament mode", false, false, "Offline: neutral spawns and the freeze glitch fix (Slippi's set)."),
             toggle("check_updates", "Check for updates", true, false, "Asks melee.rs for a newer version at start; nothing about you is sent."),
         ];
+        // Unlock everything is hidden while UNLOCK_ALL_ROW is off
+        let game: Vec<Row> = game.into_iter().filter(|r| Self::UNLOCK_ALL_ROW || r.key != "unlock_all").collect();
         // CHAT (chat.rs): Melee Unlocked's chat settings, live
         let chat = vec![
             choice("chat_mode", "Chat", &[("Everyone", "0"), ("Friends and Direct", "1"), ("Off", "2")], "0", true, "Who you see and can write to over a Slippi connection."),
@@ -521,6 +790,50 @@ impl Overlay {
             controls: crate::controls_page::State::new(),
             listen: None,
         }
+    }
+
+    fn row_mut(&mut self, key: &str) -> Option<&mut Row> {
+        self.pages.iter_mut().flat_map(|p| p.rows.iter_mut()).find(|r| r.key == key)
+    }
+
+    /// The preset the render scale / MSAA / filtering rows now match (Custom: none).
+    fn sync_quality(&mut self) {
+        for p in &mut self.pages {
+            sync_quality_rows(&mut p.rows);
+        }
+    }
+
+    /// Left / right on the Quality row: the next preset (Custom is only shown, never picked: from it, right is Low and
+    /// left High). Each row the preset changes is saved and reported as if it had been changed by hand.
+    fn pick_quality(&mut self, d: i32) {
+        let n = QUALITY_PRESETS.len() as i32;
+        let cur = self.row_mut(QUALITY).map_or(n, |q| q.value);
+        let next = if cur >= n { if d > 0 { 0 } else { n - 1 } } else { (cur + d).rem_euclid(n) };
+        let p = QUALITY_PRESETS[next as usize];
+        let (mut later, mut env) = (false, None);
+        for (key, want) in [("render_scale", p.1), ("msaa", p.2), ("anisotropy", p.3)] {
+            let Some(r) = self.row_mut(key) else { continue };
+            let Some(v) = preset_option(r, want) else { continue };
+            if r.value != v {
+                r.value = v;
+                later |= !r.live;
+                env = self.commit(key).or(env);
+            }
+        }
+        self.sync_quality();
+        // on a device where two presets resolve to the same rows (no MSAA, filtering capped), the row shows the one
+        // picked, so left / right keep moving through all three
+        if let Some(q) = self.row_mut(QUALITY) {
+            if q.value < n {
+                q.value = next;
+            }
+        }
+        let n = match env {
+            Some(e) => format!("{e} is set: it wins over settings.cfg"),
+            None if later => "anti-aliasing next launch".into(),
+            None => "applied".into(),
+        };
+        self.notice = Some((format!("{}: {n}", p.0), 150));
     }
 
     /// The launcher's settings window: no game to return to, so SESSION holds only "Close settings" (`action:quit`);
@@ -712,9 +1025,23 @@ impl Overlay {
     fn change(&mut self, d: i32) {
         let (pi, ri) = (self.page, self.row);
         let r = &mut self.pages[pi].rows[ri];
+        if r.key == QUALITY {
+            return self.pick_quality(d);
+        }
         if r.key.is_empty() || !r.step(d) {
             return;
         }
+        let key = r.key.clone();
+        self.commit(&key);
+        if matches!(key.as_str(), "render_scale" | "msaa" | "anisotropy") {
+            self.sync_quality();
+        }
+    }
+
+    /// Save and report the row `key`'s new value (its notice, the caller's change).
+    /// Returns the `MELEE_<KEY>` that overrides the saved value, if one is set.
+    fn commit(&mut self, key: &str) -> Option<String> {
+        let Some(r) = self.pages.iter().flat_map(|p| p.rows.iter()).find(|r| r.key == key) else { return None };
         let (key, value, live) = (r.key.clone(), r.stored(), r.live);
         let env = format!("MELEE_{}", key.to_ascii_uppercase());
         let env_set = std::env::var_os(&env).is_some_and(|v| !v.is_empty());
@@ -736,6 +1063,7 @@ impl Overlay {
         }
         eprintln!("settings overlay: {key} = {value}{}", if live { " (live)" } else { " (next launch)" });
         self.changes.push(Change { key, value, live });
+        env_set.then_some(env)
     }
 
     /// The input boundary. `live`: this tick's controller pads (not a replay's); `four`: what the game gets, masked
@@ -1152,6 +1480,70 @@ mod tests {
         let mut p = PADStatus::zeroed();
         p.button = b;
         p
+    }
+
+    #[test]
+    fn quality_preset_sets_its_rows_and_a_row_edit_makes_it_custom() {
+        let mut o = Overlay::new(40);
+        o.save = false;
+        let q = |o: &Overlay| o.row_state(QUALITY).unwrap().1;
+        let v = |o: &Overlay, k: &str| o.row_state(k).unwrap().1;
+        // the defaults (auto, MSAA off, 16x filtering) are Medium, whatever the host's settings.cfg holds
+        for (k, want) in [("render_scale", "auto"), ("msaa", "1"), ("anisotropy", "16")] {
+            let r = o.row_mut(k).unwrap();
+            r.value = preset_option(r, want).unwrap();
+        }
+        o.sync_quality();
+        assert_eq!(q(&o), "medium");
+        // right: High; each changed row is reported with its own live flag, the preset itself never
+        o.take_changes();
+        o.step_row(QUALITY, 1);
+        assert_eq!(q(&o), "high");
+        assert_eq!((v(&o, "render_scale"), v(&o, "msaa"), v(&o, "anisotropy")), ("auto".into(), "4".into(), "16".into()));
+        let ch = o.take_changes();
+        assert!(ch.iter().all(|c| c.key != QUALITY));
+        assert_eq!(ch, vec![Change { key: "msaa".into(), value: "4".into(), live: false }]);
+        // editing one of its rows: Custom
+        o.step_row("anisotropy", -1);
+        assert_eq!(q(&o), "custom");
+        // from Custom, right is Low
+        o.step_row(QUALITY, 1);
+        assert_eq!(q(&o), "low");
+        assert_eq!((v(&o, "render_scale"), v(&o, "msaa"), v(&o, "anisotropy")), ("1".into(), "1".into(), "1".into()));
+        // left from Low wraps to High; left from Custom is High
+        o.step_row(QUALITY, -1);
+        assert_eq!(q(&o), "high");
+        o.step_row("render_scale", 1);
+        assert_eq!(q(&o), "custom");
+        o.step_row(QUALITY, -1);
+        assert_eq!(q(&o), "high");
+        let only = |r: &mut Row, keep: &[&str]| {
+            if let Kind::Choice(c) = &mut r.kind {
+                c.retain(|x| keep.contains(&x.1.as_str()));
+            }
+            r.value = 0;
+        };
+        // low-spec mode (aniso_row offers only Off): the presets still tell apart by scale and MSAA, filtering is
+        // Off in each, and a pick never reports a filtering change (the saved level stays)
+        only(o.row_mut("anisotropy").unwrap(), &["1"]);
+        o.sync_quality();
+        assert_eq!(q(&o), "high");
+        o.take_changes();
+        for want in ["low", "medium", "high", "low"] {
+            o.step_row(QUALITY, 1);
+            assert_eq!(q(&o), want);
+            assert_eq!(v(&o, "anisotropy"), "1");
+        }
+        assert!(o.take_changes().iter().all(|c| c.key != "anisotropy"));
+        // a device with no MSAA past 1x either: High resolves to Medium's rows, yet right still walks
+        // Medium -> High -> Low
+        only(o.row_mut("msaa").unwrap(), &["1"]);
+        o.step_row(QUALITY, 1);
+        assert_eq!(q(&o), "medium");
+        o.step_row(QUALITY, 1);
+        assert_eq!(q(&o), "high");
+        o.step_row(QUALITY, 1);
+        assert_eq!(q(&o), "low");
     }
 
     #[test]

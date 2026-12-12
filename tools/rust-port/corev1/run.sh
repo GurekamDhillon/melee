@@ -21,7 +21,7 @@ rm -rf "$out"; mkdir -p "$out/cap" "$out/shots"
 export MELEE_PAD_SCRIPT="${MELEE_PAD_SCRIPT-$repo/tools/rust-port/play/retail_full.txt}"
 # MELEE_PAD_SCRIPT= (empty): no script of ours; the game reads the host's controllers (pass him --script <file>)
 [ -z "$MELEE_PAD_SCRIPT" ] && unset MELEE_PAD_SCRIPT
-export MELEE_VOLUME=3 MELEE_CARD="${MELEE_CARD:-0}" MELEE_NO_GC_ADAPTER=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1
+export MELEE_VOLUME=0 MELEE_CARD="${MELEE_CARD:-0}" MELEE_NO_GC_ADAPTER=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1
 export MELEE_HASH_LOG="$out/hash.txt"
 args="--skip-intro --time-secs 30 --quit-after-matches 1 --max-frames $ticks${MATCH:+ --match $MATCH}"
 case $mode in
@@ -31,7 +31,7 @@ case $mode in
     # his settings for this run only: no spectator server (UDP 51441); HOST_SETTINGS adds lines, e.g. 'backend d3d11'
     { echo "slippi_spectator 0"; [ -n "${HOST_SETTINGS:-}" ] && echo "$HOST_SETTINGS"; } >"$out/port-settings.ini"
     card=(); [ -n "${HOST_CARD_DIR:-}" ] && card=(--card-dir "$HOST_CARD_DIR")
-    (cd "$HOST_DIR" && "$HOST_EXE" --iso "$GW_ISO_VANILLA" --volume 3 --log-file "$out/host.log" --settings-path "$out/port-settings.ini" \
+    (cd "$HOST_DIR" && "$HOST_EXE" --iso "$GW_ISO_VANILLA" --volume 0 --log-file "$out/host.log" --settings-path "$out/port-settings.ini" \
       --audio-dump "$out/host.wav" "${card[@]}" "$@" >"$out/stdout.txt" 2>"$out/stderr.txt") ;;
   ref)
     export MELEE_WINDOW_TITLE="${MELEE_WINDOW_TITLE:-corev1: rust engine, own renderer: $(basename "$out")}"

@@ -46,7 +46,7 @@ if on sim; then
 fi
 mods="$repo/build/mods-v3test"; rm -rf "$mods"; mkdir -p "$mods"
 cp "$repo/build/mods/envoy_sim.wasm" "$mods/" || { echo "v3_slice: build the mods first"; exit 2; }
-export MELEE_VOLUME=3 MELEE_WASM_MODS="$mods" MELEE_ENVOY_ARM=1 MELEE_ENVOY_START_FIGHT=2 MELEE_PAD_SCRIPT="$here/drives_pad.txt"
+export MELEE_VOLUME=0 MELEE_WASM_MODS="$mods" MELEE_ENVOY_ARM=1 MELEE_ENVOY_START_FIGHT=2 MELEE_PAD_SCRIPT="$here/drives_pad.txt"
 run() { # name depth drives [env...]
   local name=$1 depth=$2 drives=$3; shift 3
   exe_banner "v3_slice $name d$depth" >&2

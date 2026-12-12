@@ -73,6 +73,33 @@ There are N x 480 lines internally (8 at most, further capped by the device's 2D
 `auto` picks the smallest scale that covers the window, up to 4. The log line
 `gw: video: render scale N (auto|MELEE_RENDER_SCALE), MSAA Nx` reports the choice.
 
+## Aspect ratio (`aspect`, port/a8-aspect)
+
+How the picture is fitted to the window, as Dolphin's Aspect Ratio setting does (settings.cfg `aspect`, env
+`MELEE_ASPECT` wins; the VIDEO page's "Aspect ratio", live from the next present). Presentation only: the EFB, its
+copies, screenshots (`--shot-dir` reads the EFB), frame hashes and the simulation never see it, so it cannot desync
+and two players may pick different ones (`melee_gx::render::PresentAspect`, `Renderer::blit_rect`).
+
+| value | widescreen off (4:3 frame) | widescreen on, a wide scene (match) | widescreen on, a 4:3 scene (menus, CSS) |
+|---|---|---|---|
+| `4:3` (default) | 4:3, pillarboxed | the wide frame at its own aspect | 4:3 |
+| `73:60` | 73:60 (narrower), pillarboxed | the wide frame at its own aspect | 73:60 |
+| `stretch` | the whole window | the whole window | the whole window |
+
+- 73:60 is the shape Melee's cameras are authored for (cm/camera.c `1.2173333`; the console's VI paints the 640
+  columns into 640 of 720 samples, and Slippi Dolphin's default is "Force 73:60 (Melee)"). A 4:3 frame shown at 4:3
+  is 9.6% wider than the console's picture; at 73:60 round things are round.
+- A wide frame is not squeezed: the renderer already corrects its cameras for the wide shape
+  (`interp::Widen::for_aspect`, factor (73/60) / aspect), so it is right at its own aspect. This is what Dolphin does
+  with the Slippi widescreen code (73/60 x 320/219 = 16/9, shown at 16:9).
+- The default stays `4:3` (the port's picture before this row). Melee Unlocked's default is Auto (73:60 without
+  widescreen, 16:9 with it; render_options.h `AspectMode::Auto`), and it also offers Force 16:9, which our widescreen
+  covers.
+- The gd-ui layer (the settings overlay, the set flow's screens) keeps its place in every mode (`Renderer::ui_rect`): at
+  73:60 it is the band 4:3 would give (the set flow lays out against the window's 4:3 band, setflow/look.rs), so it
+  is a little wider than the squeezed picture; with stretch it is the window's 4:3 band, as before.
+- `MELEE_ASPECT=stretch` keeps working (it is the key's environment override). An unreadable saved value is `4:3`.
+
 ## Testing
 
 - `MELEE_WINDOW_UNFOCUSED` (every test run) disables fullscreen. Logged as "fullscreen ignored",
@@ -155,6 +182,26 @@ This applies to matches only (the scene policy above); menus stay 4:3.
 
 The mod UI's window-space mode (`melee_gx/src/ui.rs`, the SPACE record) is untouched: the UI batch is still drawn after
 the EFB blit at window size, and the `melee_modhost` ui tests pass.
+
+## Window size (`window`, port/a9-window-size)
+
+The VIDEO page's "Window size", as Dolphin's and Melee Unlocked's window setup (his presets, pc_settings.cpp): 640x480,
+960x720, 1280x960, 1440x1080, 1600x1200, 1920x1440 (4:3), 1280x720, 1920x1080, 2560x1440 (16:9); a saved size that
+is not one of them shows as "Custom (WxH)". It writes settings.cfg `window` (the key `--window` / `MELEE_WINDOW`
+already read; flag > env > key > default 1280x960, 1280x720 with widescreen). It is not written to his
+port-settings.ini: his `window` key also holds `follow` (keep a dragged size), and a pinned size there would come back
+as `MELEE_WINDOW` on every launcher start (launcher_compat.rs) and override the row.
+
+- Live in game: the window is asked for that client size at once (`display::apply_window_size`, winit
+  `request_inner_size`, logical pixels as at start-up); the OS may give less than a desktop can hold. The resize
+  reaches the presenter and the renderer-side widescreen as a drag does; the camera-mode sim view stays the launch's.
+- Shown in windowed mode only: the row leaves the page while the game is fullscreen (Alt+Enter included; checked each
+  present while the overlay is open) and, in the settings window, while the saved Fullscreen is not Off.
+- `MELEE_WINDOW` set: the row's change is saved and applied now, but the next launch takes the environment's size (the
+  overlay's "MELEE_WINDOW is set" notice), as for every row. A `--window` flag is that run's only; the row shows the
+  saved size.
+- Not Melee Unlocked's "Follow window" (keep a dragged size): ours never remembers a dragged size, so there is nothing
+  to follow; the default is 1280x960 as his.
 
 ## Checks (2026-11-04; Core Ultra 7 265F, RTX 5070, 144 Hz)
 

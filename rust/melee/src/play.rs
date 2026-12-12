@@ -1473,6 +1473,10 @@ mod offline_rules_tests {
 pub fn play(args: &[String]) -> ExitCode {
     // the online select's shared cells, before any match (main_inner does it too; the core v1 host enters here)
     melee_modes::tu::slippi_css::init_host_cells();
+    // the updater (updater/): a staged update is applied before anything opens (the watcher starts the new version)
+    if crate::updater::start(args) {
+        return ExitCode::SUCCESS;
+    }
     // `--replay FILE.slp`: a Slippi replay, played by the sim's Slippi player in this window (slp_play.rs)
     if let Some(p) = args.iter().position(|a| a == "--replay").and_then(|i| args.get(i + 1)).filter(|p| crate::slp_play::is_slp(p)) {
         // `--ladder-relay E/S` (a melee:// spectate through the ladder relay, ladder_relay.rs): the file keeps growing
@@ -1856,6 +1860,16 @@ pub fn play(args: &[String]) -> ExitCode {
         crate::slippi_link::set_inprocess(online_inproc);
         if online_inproc {
             log("online menus: the online matches run in this window (one process for the whole online loop)");
+        }
+        // the code rows (skip results, frozen stages, wobbling, ledge grab limit), never over --codes / MELEE_CODES; an online
+        // match from the menus sets the online codeset and puts these back after (slippi_link save/restore_offline_codes)
+        if offline_rules && !melee_core::codes::configured() {
+            let f = |k: &str| crate::cfg::flag(k, false);
+            let w = melee_core::codes::settings_word(f("skip_results"), &crate::cfg::text("frozen_stages").unwrap_or_default(), f("no_wobble"), f("ledge_grab_limit"));
+            if w != 0 {
+                melee_core::codes::enable(w);
+                log(&format!("settings: gameplay codes {}", melee_core::codes::describe(w, melee_core::codes::lgl_limit())));
+            }
         }
         let rollback_mode = net.is_some() || sync_k.is_some() || seekable || feed.as_ref().map_or(false, |f| f.r.flags & 1 != 0) || lab_mod || hosted || online_inproc;
         // Tournament mode (GAME page): Slippi's "Mods: Tournament" gameplay set (Neutral Spawn, the Ice Climbers freeze glitch
@@ -2252,5 +2266,5 @@ pub(crate) fn mem_line(matches: u32, what: &str) {
         let (bumped, free, top) = melee_engine::arena::stats();
         log(&format!("arena: bumped {} KB, on free lists {} KB, top free classes (size, blocks) {:?}", bumped >> 10, free >> 10, top));
     }
-    log(&format!("mem after {} matches ({what}): working set {} KB, private {} KB, arena used {} KB (live {} KB, {} allocations so far), system heap {} KB, gx data cache {:?}, archives (live, retired, raw KB, arena KB) {:?}", matches, ws / 1024, private / 1024, melee_engine::arena::used_range().1 / 1024, melee_engine::arena::live_bytes() / 1024, melee_engine::arena::allocations(), crate::sys_live_bytes() / 1024, { let (n, b) = melee_engine::gxbridge::data_cache_stats(); (n, b >> 20) }, { let (a, r, raw, c) = melee_engine::archive::stats(); (a, r, raw >> 10, c >> 10) }));
+    log(&format!("mem after {} matches ({what}): working set {} KB, private {} KB, arena used {} KB (live {} KB, {} allocations so far), system heap {} KB (by block size, KB: {:?}), gx data cache {:?}, archives (live, retired, raw KB, arena KB) {:?}", matches, ws / 1024, private / 1024, melee_engine::arena::used_range().1 / 1024, melee_engine::arena::live_bytes() / 1024, melee_engine::arena::allocations(), crate::sys_live_bytes() / 1024, crate::sys_live_by_size(6), { let (n, b) = melee_engine::gxbridge::data_cache_stats(); (n, b >> 20) }, { let (a, r, raw, c) = melee_engine::archive::stats(); (a, r, raw >> 10, c >> 10) }));
 }

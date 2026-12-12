@@ -282,6 +282,9 @@ pub struct MatchPlayer {
     pub connect_code: String,
     pub ip_address: String,
     pub ip_address_lan: String,
+    /// The player's 16 quick-chat messages (`chatMessages`, Slippi Dolphin's `UserInfo::chatMessages`); empty when the
+    /// server sent none. The online select's chat bubbles show a player's own wording (`slippi_chat`).
+    pub chat_messages: Vec<String>,
 }
 
 /// The server's `match` message.
@@ -341,6 +344,7 @@ impl MatchResult {
                     connect_code: s(p, "connectCode"),
                     ip_address: s(p, "ipAddress"),
                     ip_address_lan: s(p, "ipAddressLan"),
+                    chat_messages: p.get("chatMessages").map(|a| a.arr().iter().filter_map(|m| m.str()).map(str::to_string).collect()).unwrap_or_default(),
                 })
                 .collect(),
             stages: j.get("stages").map(|a| a.arr().iter().filter_map(|v| v.num()).map(|n| n as u16).collect()).unwrap_or_default(),
@@ -1057,13 +1061,16 @@ mod tests {
     #[test]
     fn parses_a_match() {
         let t = r#"{"type": "match", "matchId": "m1", "isHost": false, "stages": [2, 32],
-            "players": [{"uid": "a", "port": 1, "isLocalPlayer": false, "ipAddress": "127.0.0.1:5000", "ipAddressLan": "127.0.0.1:5000", "displayName": "Aé"},
+            "players": [{"uid": "a", "port": 1, "isLocalPlayer": false, "ipAddress": "127.0.0.1:5000", "ipAddressLan": "127.0.0.1:5000", "displayName": "Aé", "chatMessages": ["ggs", "one more"]},
                         {"uid": "b", "port": 2, "isLocalPlayer": true, "ipAddress": "127.0.0.1:6000", "ipAddressLan": "127.0.0.1:6000"}]}"#;
         let m = MatchResult::from_json(&Json::parse(t).unwrap()).unwrap();
         assert_eq!(m.local_index(), Some(1));
         assert_eq!(m.stages, vec![2, 32]);
         assert_eq!(m.remote_addresses(), vec![(0, "127.0.0.1:5000".to_string(), None)]);
         assert_eq!(m.players[0].display_name, "Aé");
+        // the quick-chat words come through as sent (the select checks for 16); none sent: empty
+        assert_eq!(m.players[0].chat_messages, vec!["ggs".to_string(), "one more".to_string()]);
+        assert!(m.players[1].chat_messages.is_empty());
         let j = join_message(&JoinRequest { uid: "u".into(), display_name: "D".into(), connect_code: "AB#1".into(), mode: 2, search_code: "CD#2".into(), app_version: "4.0.0".into(), port: 7, play_key: String::new(), lan_ip: String::new(), reflexive: None, nat_type: String::new() });
         let p = Json::parse(&j).unwrap();
         assert_eq!(p.get("search").unwrap().get("connectCode").unwrap().arr().len(), 4);

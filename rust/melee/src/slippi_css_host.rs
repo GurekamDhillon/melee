@@ -123,15 +123,18 @@ pub fn start(args: Vec<String>, mode: i32) {
 fn set_user_from(args: &[String]) {
     // the select names the signed-in player (Hero FN_UserTextUpdate): the login's name and connect code, read here
     // and shown on the screen only, never logged
-    let (name, code) = match arg(args, "--slippi-user-json") {
+    let (name, code, words) = match arg(args, "--slippi-user-json") {
         Some(path) => {
             let acct = melee_core::inlimits::read_json_file(&path).ok().and_then(|t| melee_net::slippi_mm::Json::parse(&t));
             let field = |k: &str| acct.as_ref().and_then(|j| j.get(k)).and_then(|v| v.str()).map(str::to_string).unwrap_or_default();
-            (field("displayName"), field("connectCode"))
+            // the player's quick-chat messages (Slippi's user.json `chatMessages`; Hero's GetUserChatMessages)
+            let words: Vec<String> = acct.as_ref().and_then(|j| j.get("chatMessages")).map(|a| a.arr().iter().filter_map(|m| m.str()).map(str::to_string).collect()).unwrap_or_default();
+            (field("displayName"), field("connectCode"), words)
         }
-        None => (arg(args, "--slippi-name").unwrap_or_default(), arg(args, "--slippi-code").unwrap_or_default()),
+        None => (arg(args, "--slippi-name").unwrap_or_default(), arg(args, "--slippi-code").unwrap_or_default(), Vec::new()),
     };
     sc::set_user(&name, &code);
+    melee_modes::tu::slippi_chat::set_own_messages(&words);
 }
 
 /// Search now (Start on the idle select).
@@ -145,6 +148,7 @@ fn search(args: Vec<String>, mode: i32) {
     LAST.with(|l| *l = Some((args.clone(), mode)));
     std::env::remove_var("MELEE_SLIPPI_MM_NAMES");
     std::env::remove_var("MELEE_SLIPPI_MM_IDS");
+    std::env::remove_var("MELEE_SLIPPI_MM_CHAT");
     std::env::remove_var("MELEE_SLIPPI_MATCH_ID");
     let search = arg(&args, "--slippi-search").unwrap_or_default();
     // begin() clears the screen state: the chosen flag is kept (the fighter stays picked)
@@ -270,6 +274,58 @@ pub fn start_rematch() -> Option<i32> {
         }
     }));
     Some(mode)
+}
+
+/// The select's quick chat on this link (`melee_modes::tu::slippi_chat`): who is who, the names and the opponent's
+/// messages as matchmaking gave them (`MELEE_SLIPPI_MM_NAMES` / `_CHAT` by port; a Direct link without them: the
+/// opponent's connect code and Slippi's default messages).
+fn quick_chat_link(p: &crate::slippi_np::Paired) {
+    let by_port = |var: &str, i: u8| std::env::var(var).ok().and_then(|v| v.split('\t').nth(i as usize).map(str::to_string)).unwrap_or_default();
+    // this player as the server named them, else the login's name, else its connect code (as `tags_env` falls back)
+    let (user_name, user_code) = sc::user();
+    let local_name = [by_port("MELEE_SLIPPI_MM_NAMES", p.local_port), user_name, user_code].into_iter().find(|n| !n.trim().is_empty()).unwrap_or_default();
+    let mut remote_name = by_port("MELEE_SLIPPI_MM_NAMES", p.remote_port);
+    if remote_name.trim().is_empty() {
+        remote_name = p.opp_code.clone();
+    }
+    let words: Vec<String> = by_port("MELEE_SLIPPI_MM_CHAT", p.remote_port).split('\u{1F}').filter(|w| !w.is_empty()).map(str::to_string).collect();
+    melee_modes::tu::slippi_chat::set_link(p.local_port, p.remote_port, &local_name, &remote_name, &words);
+}
+
+/// Quick chat is on for this select (Hero's `chat_enabled`, from the same switch as the text chat: everyone; friends
+/// and Direct, on Direct only; off).
+fn quick_chat_on() -> bool {
+    crate::chat::quick_chat_allowed(sc::with(|o| o.mode) == melee_modes::tu::slippi_online::MODE_DIRECT)
+}
+
+/// The window's send (Slippi's BB, `SendChatMessage`): on the link when connected and chat is on, and this side's
+/// bubble with it (the console shows its own message from the MSRB's user-chat byte, which only a sent message sets).
+fn quick_chat_send(cl: &mut Client, local: u8) {
+    let Some(id) = melee_modes::tu::slippi_chat::take_send() else { return };
+    if cl.status != Status::Connected || !quick_chat_on() {
+        eprintln!("online css: chat: send {id:#04x} not sent ({})", if cl.status != Status::Connected { "not connected" } else { "chat is off" });
+        return;
+    }
+    cl.send_chat(id as i32);
+    melee_modes::tu::slippi_chat::push_shown(local, id);
+}
+
+/// A message from the opponent (`ReadChatMessage`, `GetSlippiRemoteChatMessage`): a bubble when chat is on; with chat
+/// off, the answer "has chat disabled" once (never to that answer itself). One opponent: shown as theirs whatever
+/// index it names (Hero's single-opponent rule).
+fn quick_chat_received(cl: &mut Client, p: &crate::slippi_np::Paired, from: u8, id: i32) {
+    let Ok(id) = u8::try_from(id) else { return };
+    if !melee_modes::tu::slippi_chat::valid_id(id) {
+        eprintln!("online css: chat: invalid message {id:#04x} from player {from}, dropped");
+        return;
+    }
+    if !quick_chat_on() {
+        if id != melee_modes::tu::slippi_chat::ID_DISABLED {
+            cl.send_chat(melee_modes::tu::slippi_chat::ID_DISABLED as i32);
+        }
+        return;
+    }
+    melee_modes::tu::slippi_chat::push_shown(p.remote_port, id);
 }
 
 /// `MELEE_SLIPPI_REMATCH`'s `pick` field: `ck,color` (none when empty or malformed).
@@ -486,6 +542,7 @@ fn link(p: &crate::slippi_np::Paired, port: u16, max_s: u64, sess: u64) -> Resul
 /// the match process. Ok(true) when both locked in (the handoff is set).
 fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, sess: u64) -> Result<bool, String> {
     sc::with_session(sess, |o| o.local_index = p.local_port);
+    quick_chat_link(p);
     let t0 = Instant::now();
     let (mut sent, mut theirs) = (None::<(u8, u8)>, None::<Selections>);
     let mut mine_sel = Selections::default();
@@ -494,7 +551,12 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
     loop {
         cl.poll();
         crate::chat::pump(&mut cl);
+        quick_chat_send(&mut cl, p.local_port);
         while let Some(n) = cl.next_note() {
+            if let Note::Chat { port: from, id } = n {
+                quick_chat_received(&mut cl, p, from, id);
+                continue;
+            }
             if let Note::Selections(s) = n {
                 if s.is_character_selected && theirs.is_none() {
                     eprintln!("online css: session: the opponent locked in fighter {} colour {}", s.character_id, s.character_color);

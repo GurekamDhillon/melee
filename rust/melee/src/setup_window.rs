@@ -364,13 +364,13 @@ pub fn disc_status(path: &str) -> Result<(), String> {
     })
 }
 
-/// The Slippi Launcher's login file, as dblclick.rs finds it (only its existence is ever checked).
+/// The Slippi Launcher's login file, as dblclick.rs finds it (data_home.rs; its contents are never shown).
 fn slippi_login_path() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("MELEE_SETUP_SLIPPI_LOGIN").or_else(|| std::env::var_os("YOUGAME_SLIPPI_USER_JSON")).filter(|p| !p.is_empty()) {
         return Some(PathBuf::from(p));
     }
-    let appdata = std::env::var("APPDATA").ok();
-    crate::dblclick::env_defaults(Path::new("."), appdata.as_deref()).into_iter().find(|(k, _)| *k == "YOUGAME_SLIPPI_USER_JSON").map(|(_, v)| PathBuf::from(v))
+    // as the double-click will: none in an agent or test run or a portable install
+    crate::data_home::player_login(&[])
 }
 
 pub fn slippi_signed_in() -> bool {

@@ -18,7 +18,8 @@
 //!
 //! The loser's stage select picks only from Hero's online stage set (`ONLINE_STAGES`); Random draws from it too.
 //!
-//! Not ported (noted for later): chat (`mu_slippi_chat.c`, SlippiCSS.dat), Teams' colour button.
+//! The quick chat (`mu_slippi_chat.c`, SlippiCSS.dat) is `slippi_chat`. Not ported (noted for later): Teams' colour
+//! button.
 
 #![allow(non_snake_case, non_upper_case_globals, static_mut_refs, clippy::missing_safety_doc)]
 
@@ -227,6 +228,7 @@ pub fn init_host_cells() {
     super::slippi_proc::PROC.cell();
     super::slippi_online::CODE_DONE.cell();
     CSS_CONFIRM.cell();
+    super::slippi_chat::SHARED.cell();
 }
 
 /// The ladder's part of the online select (melee/src/ladder_ranked.rs writes it every menu tick from the ladder

@@ -3,7 +3,8 @@
 //! A play run (and the launcher's Settings window) keeps the memory card, settings.cfg and the ladder account in the
 //! per-user config dir, `%APPDATA%\melee-rs` on Windows (`$XDG_CONFIG_HOME/melee-rs` or `~/.config/melee-rs` on Linux,
 //! `~/Library/Application Support/melee-rs` on macOS), and signs in to Slippi with the Slippi Launcher's `user.json`
-//! (as a double-click always did). Each default applies only where its variable is not set already, so launchers,
+//! (as a double-click always did), found where the Launcher keeps it on each OS ([`login_candidates`]; A29).
+//! Each default applies only where its variable is not set already, so launchers,
 //! YouGame (`YOUGAME_DATA`) and tests that set them keep their own.
 //!
 //! Not applied (the files stay next to the exe, as before):
@@ -36,9 +37,135 @@ pub fn dir() -> Option<PathBuf> {
     config_base().map(|d| d.join("melee-rs"))
 }
 
-/// The Slippi Launcher's login file (`user.json`; only its existence is checked here, never its contents).
+/// Which OS's Slippi Launcher layout [`login_candidates`] lists (a parameter, so every layout is tested on any host).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Os {
+    Windows,
+    Mac,
+    Linux,
+}
+
+/// This build's OS.
+pub const HOST_OS: Os = if cfg!(windows) {
+    Os::Windows
+} else if cfg!(target_os = "macos") {
+    Os::Mac
+} else {
+    Os::Linux
+};
+
+/// The largest login or Launcher `Settings` file read.
+const MAX_FILE_BYTES: u64 = 1 << 20;
+
+/// Where the Slippi Launcher's Dolphin builds keep the login (`user.json`), in the order tried (pure over `env` and
+/// `settings`, the reader of a Launcher `Settings` file; nothing is checked here). After Hero's `slippi::account::resolve`
+/// (Windows: `netplay`, `netplay-beta`, `playback` under `%APPDATA%` / `%LOCALAPPDATA%\Slippi Launcher`, then the builds
+/// the Launcher's `Settings` names; not its deep folder search) and the Launcher's own `userFolder` on Linux (`~/.config/SlippiOnline`, the
+/// netplay Dolphin's user dir) and macOS (`~/Library/Application Support/com.project-slippi.dolphin/netplay/User`).
+pub fn login_candidates(os: Os, env: &dyn Fn(&str) -> Option<String>, settings: &dyn Fn(&Path) -> Option<String>) -> Vec<PathBuf> {
+    let var = |k: &str| env(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let user_json = |d: PathBuf| d.join("Slippi").join("user.json");
+    let build = |d: PathBuf| user_json(d.join("User"));
+    let mut roots = Vec::new(); // the Launcher's own folders (its `Settings` file and default builds)
+    let mut v = Vec::new();
+    match os {
+        Os::Windows => {
+            roots.extend(["APPDATA", "LOCALAPPDATA"].iter().filter_map(|k| var(k)).map(|d| d.join("Slippi Launcher")));
+        }
+        Os::Mac => {
+            if let Some(h) = var("HOME") {
+                let support = h.join("Library").join("Application Support");
+                v.push(build(support.join("com.project-slippi.dolphin").join("netplay")));
+                v.push(build(support.join("com.project-slippi.dolphin").join("playback")));
+                roots.push(support.join("Slippi Launcher"));
+            }
+        }
+        Os::Linux => {
+            // XDG_CONFIG_HOME (absolute only, as the XDG spec says) for the Dolphins, ~/.config as the Launcher names
+            let home_config = var("HOME").map(|h| h.join(".config"));
+            let xdg = var("XDG_CONFIG_HOME").filter(|p| p.is_absolute());
+            let mut configs: Vec<PathBuf> = xdg.into_iter().chain(home_config).collect();
+            configs.dedup();
+            for c in &configs {
+                v.push(user_json(c.join("SlippiOnline")));
+            }
+            for c in &configs {
+                v.push(user_json(c.join("SlippiPlayback")));
+            }
+            roots.extend(configs.iter().map(|c| c.join("Slippi Launcher")));
+        }
+    }
+    for r in &roots {
+        for b in ["netplay", "netplay-beta", "playback"] {
+            v.push(build(r.join(b)));
+        }
+    }
+    for r in &roots {
+        if let Some(t) = settings(&r.join("Settings")) {
+            v.extend(settings_builds(&t).into_iter().map(build));
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    v.retain(|p| seen.insert(p.clone()));
+    v
+}
+
+/// The Dolphin build folders a Launcher `Settings` file names (`netplayDolphinPath`, `playbackDolphinPath`, under
+/// `settings` or at the top level in older files): a moved build can be anywhere.
+fn settings_builds(text: &str) -> Vec<PathBuf> {
+    let Some(j) = melee_net::slippi_mm::Json::parse(text) else { return Vec::new() };
+    let s = j.get("settings").filter(|s| matches!(s, melee_net::slippi_mm::Json::Obj(_))).unwrap_or(&j);
+    ["netplayDolphinPath", "playbackDolphinPath"].iter().filter_map(|k| s.get(k).and_then(|v| v.str()).map(str::trim).filter(|v| !v.is_empty()).map(PathBuf::from)).collect()
+}
+
+/// Is this `user.json` text a finished sign-in (`uid`, `playKey` and `connectCode` all nonempty strings, as Hero's
+/// `account::read`)? Its values are never kept or printed.
+pub fn signed_in(text: &str) -> bool {
+    let Some(j) = melee_net::slippi_mm::Json::parse(text) else { return false };
+    ["uid", "playKey", "connectCode"].iter().all(|k| j.get(k).and_then(|v| v.str()).is_some_and(|v| !v.is_empty()))
+}
+
+/// A login file that is there and [`signed_in`].
+pub fn login_ok(p: &Path) -> bool {
+    std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() <= MAX_FILE_BYTES) && std::fs::read_to_string(p).is_ok_and(|t| signed_in(&t))
+}
+
+/// The first candidate `ok` accepts (a stale or unfinished file is passed over for a good one further down).
+pub fn find_login(candidates: &[PathBuf], ok: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
+    candidates.iter().find(|p| ok(p)).cloned()
+}
+
+/// The Slippi Launcher's login on this machine, if any (A29: found by the game itself, as Hero's and Slippi Dolphin).
 pub fn slippi_login() -> Option<PathBuf> {
-    config_base().map(|d| d.join("Slippi Launcher").join("netplay").join("User").join("Slippi").join("user.json"))
+    let env = |k: &str| std::env::var(k).ok();
+    let settings = |p: &Path| std::fs::metadata(p).ok().filter(|m| m.len() <= MAX_FILE_BYTES).and_then(|_| std::fs::read_to_string(p).ok());
+    find_login(&login_candidates(HOST_OS, &env, &settings), &login_ok)
+}
+
+/// A portable install (`portable.txt` next to the exe, or `MELEE_PORTABLE=1`): it keeps away from per-user files.
+pub fn portable(exe_dir: Option<&Path>, env: &dyn Fn(&str) -> Option<String>) -> bool {
+    exe_dir.is_some_and(|d| d.join(PORTABLE_FILE).is_file()) || env("MELEE_PORTABLE").is_some_and(|v| !v.is_empty() && !v.starts_with('0'))
+}
+
+/// This process's discovered login ([`discovered_login`] over its environment; none in a portable install).
+pub fn player_login(args: &[String]) -> Option<PathBuf> {
+    let env = |k: &str| std::env::var(k).ok();
+    let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
+    if portable(exe_dir.as_deref(), &env) {
+        return None;
+    }
+    discovered_login(args, &env, &slippi_login)
+}
+
+/// The discovered login a run may use (pure over its inputs; `find`: [`slippi_login`]). `YOUGAME_SLIPPI_USER_JSON`
+/// already set (the YouGame grant, a launcher, the player) wins: nothing is discovered. An agent or test run
+/// ([`agent_run`], `MELEE_AGENT_SLIPPI_DIRECT` included: that opt-in uses only a login named in the variable) never
+/// gets one.
+pub fn discovered_login(args: &[String], env: &dyn Fn(&str) -> Option<String>, find: &dyn Fn() -> Option<PathBuf>) -> Option<PathBuf> {
+    if env("YOUGAME_SLIPPI_USER_JSON").is_some_and(|v| !v.is_empty()) || agent_run(args, env) {
+        return None;
+    }
+    find()
 }
 
 /// Why the shared home is not used for this run (None: it is). Pure over its inputs (tested).
@@ -103,7 +230,13 @@ pub fn apply(args: &[String]) {
         eprintln!("data home: next to the exe (the per-user folder could not be made: {e})");
         return;
     }
-    let login = slippi_login().filter(|p| p.is_file());
+    let login = discovered_login(args, &env, &slippi_login);
+    // only whether it was found: never its path (the user name) or anything in it
+    let note = match (&login, env("YOUGAME_SLIPPI_USER_JSON").is_some_and(|v| !v.is_empty())) {
+        (Some(_), _) => "; found the Slippi Launcher's login",
+        (None, true) => "", // named already (the YouGame grant, a launcher): that one is used
+        (None, false) => "; no Slippi Launcher login found",
+    };
     let mut set = Vec::new();
     for (k, v) in defaults(&home, login.as_deref()) {
         if std::env::var_os(k).is_some_and(|x| !x.is_empty()) {
@@ -113,7 +246,7 @@ pub fn apply(args: &[String]) {
         set.push(k);
     }
     // the folder is the player's own config dir: logged as such, never the full path (it carries the user name)
-    eprintln!("data home: the per-user melee-rs folder ({}){}", if set.is_empty() { "nothing to set: all given".to_string() } else { set.join(", ") }, if login.is_none() { "; no Slippi Launcher login found" } else { "" });
+    eprintln!("data home: the per-user melee-rs folder ({}){}", if set.is_empty() { "nothing to set: all given".to_string() } else { set.join(", ") }, note);
 }
 
 #[cfg(test)]
@@ -154,5 +287,129 @@ mod tests {
         assert_eq!(get("YOUGAME_SLIPPI_USER_JSON"), None, "no login file: nothing");
         let l = Path::new("C:/u/AppData/Roaming/Slippi Launcher/netplay/User/Slippi/user.json");
         assert!(defaults(h, Some(l)).iter().any(|(k, v)| *k == "YOUGAME_SLIPPI_USER_JSON" && v.ends_with("user.json")));
+    }
+
+    /// A fixture tree in a temp dir (never the real home): invented logins only.
+    struct Fixture(PathBuf);
+    impl Fixture {
+        fn new(tag: &str) -> Fixture {
+            let d = std::env::temp_dir().join(format!("melee-a29-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(&d).unwrap();
+            Fixture(d)
+        }
+        fn put(&self, rel: &str, text: &str) -> PathBuf {
+            let p = self.0.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, text).unwrap();
+            p
+        }
+    }
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    const FAKE: &str = r#"{"uid":"fake-uid","playKey":"fake-key","displayName":"Test","connectCode":"TEST#000","latestVersion":"3.4.0"}"#;
+
+    fn vars(v: Vec<(&'static str, String)>) -> impl Fn(&str) -> Option<String> {
+        move |k: &str| v.iter().find(|(n, _)| *n == k).map(|(_, x)| x.clone())
+    }
+    fn no_settings(_: &Path) -> Option<String> {
+        None
+    }
+
+    #[test]
+    fn a_portable_install_keeps_away() {
+        let f = Fixture::new("portable");
+        let none = |_: &str| None::<String>;
+        assert!(!portable(Some(&f.0), &none));
+        assert!(portable(None, &|k: &str| (k == "MELEE_PORTABLE").then(|| "1".to_string())));
+        assert!(!portable(None, &|k: &str| (k == "MELEE_PORTABLE").then(|| "0".to_string())));
+        f.put(PORTABLE_FILE, "");
+        assert!(portable(Some(&f.0), &none));
+    }
+
+    #[test]
+    fn a_login_needs_uid_play_key_and_code() {
+        assert!(signed_in(FAKE));
+        assert!(!signed_in("{}"));
+        assert!(!signed_in("{broken"));
+        assert!(!signed_in(r#"{"uid":"u","playKey":"k","connectCode":""}"#), "an account never finished");
+        assert!(!signed_in(r#"{"uid":"u","connectCode":"A#1"}"#));
+        assert!(!signed_in(r#"{"uid":1,"playKey":"k","connectCode":"A#1"}"#));
+    }
+
+    #[test]
+    fn linux_finds_the_launchers_slippi_online_login() {
+        let f = Fixture::new("linux");
+        let home = f.0.join("home");
+        let env = vars(vec![("HOME", home.display().to_string())]);
+        let c = login_candidates(Os::Linux, &env, &no_settings);
+        assert_eq!(c[0], home.join(".config/SlippiOnline/Slippi/user.json"), "the Launcher's netplay Dolphin first");
+        assert!(c.contains(&home.join(".config/Slippi Launcher/netplay/User/Slippi/user.json")), "the older layout too");
+        assert_eq!(find_login(&c, &login_ok), None, "nothing there yet");
+        // a stale or half-made file is passed over for a good one further down
+        f.put("home/.config/SlippiOnline/Slippi/user.json", "{broken");
+        let good = f.put("home/.config/SlippiPlayback/Slippi/user.json", FAKE);
+        assert_eq!(find_login(&c, &login_ok), Some(good));
+        let best = f.put("home/.config/SlippiOnline/Slippi/user.json", FAKE);
+        assert_eq!(find_login(&c, &login_ok), Some(best));
+        // XDG_CONFIG_HOME first, then ~/.config (the Launcher itself always uses ~/.config)
+        let xdg = f.0.join("xdg");
+        let env = vars(vec![("HOME", home.display().to_string()), ("XDG_CONFIG_HOME", xdg.display().to_string())]);
+        let c = login_candidates(Os::Linux, &env, &no_settings);
+        assert_eq!(c[0], xdg.join("SlippiOnline/Slippi/user.json"));
+        assert!(c.contains(&home.join(".config/SlippiOnline/Slippi/user.json")));
+        // a relative XDG_CONFIG_HOME is ignored (XDG spec)
+        let env = vars(vec![("HOME", home.display().to_string()), ("XDG_CONFIG_HOME", "rel".into())]);
+        assert_eq!(login_candidates(Os::Linux, &env, &no_settings)[0], home.join(".config/SlippiOnline/Slippi/user.json"));
+        // no home at all: nothing
+        assert!(login_candidates(Os::Linux, &vars(vec![]), &no_settings).is_empty());
+    }
+
+    #[test]
+    fn windows_and_mac_layouts() {
+        let env = vars(vec![("APPDATA", "C:/u/Roaming".into()), ("LOCALAPPDATA", "C:/u/Local".into()), ("HOME", "/Users/u".into())]);
+        let c = login_candidates(Os::Windows, &env, &no_settings);
+        let r = Path::new("C:/u/Roaming/Slippi Launcher");
+        assert_eq!(c[0], r.join("netplay").join("User").join("Slippi").join("user.json"));
+        assert!(c.contains(&r.join("netplay-beta").join("User").join("Slippi").join("user.json")));
+        assert!(c.contains(&r.join("playback").join("User").join("Slippi").join("user.json")));
+        assert!(c.contains(&Path::new("C:/u/Local/Slippi Launcher").join("netplay").join("User").join("Slippi").join("user.json")));
+        assert!(!c.iter().any(|p| p.starts_with("/Users")), "no HOME paths on Windows");
+        // a netplay build the player moved: the Launcher's Settings names it
+        let settings = |p: &Path| (p == r.join("Settings")).then(|| r#"{"settings":{"netplayDolphinPath":"D:/Slippi/netplay","playbackDolphinPath":""}}"#.to_string());
+        let c = login_candidates(Os::Windows, &env, &settings);
+        assert!(c.contains(&Path::new("D:/Slippi/netplay").join("User").join("Slippi").join("user.json")));
+        // an older Settings file keeps the keys at the top level
+        let flat = |p: &Path| (p == r.join("Settings")).then(|| r#"{"playbackDolphinPath":"E:/pb"}"#.to_string());
+        assert!(login_candidates(Os::Windows, &env, &flat).contains(&Path::new("E:/pb").join("User").join("Slippi").join("user.json")));
+        let c = login_candidates(Os::Mac, &env, &no_settings);
+        assert_eq!(c[0], Path::new("/Users/u/Library/Application Support/com.project-slippi.dolphin/netplay/User/Slippi/user.json"));
+        assert!(!c.iter().any(|p| p.starts_with("C:")), "no APPDATA paths on a Mac");
+    }
+
+    #[test]
+    fn the_override_wins_and_agent_runs_never_discover() {
+        let f = Fixture::new("guard");
+        let found = f.put("SlippiOnline/Slippi/user.json", FAKE);
+        let find = || Some(found.clone());
+        let none = |_: &str| None::<String>;
+        // a player's run: the Launcher's login
+        assert_eq!(discovered_login(&a(&["play"]), &none, &find), Some(found.clone()));
+        // YOUGAME_SLIPPI_USER_JSON set (the YouGame grant, a launcher, the player): it wins, nothing is discovered
+        let grant = |k: &str| (k == "YOUGAME_SLIPPI_USER_JSON").then(|| "granted/user.json".to_string());
+        assert_eq!(discovered_login(&a(&["play"]), &grant, &find), None);
+        let empty = |k: &str| (k == "YOUGAME_SLIPPI_USER_JSON").then(String::new);
+        assert_eq!(discovered_login(&a(&["play"]), &empty, &find), Some(found.clone()), "an empty override is none");
+        // agent and scripted runs never get it, MELEE_AGENT_SLIPPI_DIRECT included (that opt-in uses only a login named
+        // in YOUGAME_SLIPPI_USER_JSON, agent_direct.rs)
+        for (k, v) in [("MELEE_INPUT", "n"), ("MELEE_WINDOW_HIDDEN", "1"), ("MELEE_PAD_SCRIPT", "x.lua"), ("MELEE_PAD_SCRIPT", ""), ("MELEE_SLIPPI_MM_URL", "http://127.0.0.1:1"), ("MELEE_AGENT_SLIPPI_DIRECT", "PEAC#1"), ("MELEE_LAUNCHER_TEST", "1")] {
+            let e = move |q: &str| (q == k).then(|| v.to_string());
+            assert_eq!(discovered_login(&a(&["play"]), &e, &find), None, "{k}");
+        }
+        assert_eq!(discovered_login(&a(&["play", "--headless"]), &none, &find), None);
+        assert_eq!(discovered_login(&a(&[]), &|k: &str| (k == "MELEE_INPUT").then(|| "none".to_string()), &find), None, "a double-click under an agent");
     }
 }

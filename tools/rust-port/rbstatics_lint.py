@@ -23,7 +23,7 @@ import os
 import re
 import sys
 
-CRATES = ["melee/src", "melee_engine/src", "melee_core/src", "melee_platform/src", "melee_net/src"]
+CRATES = ["melee/src", "melee_engine/src", "melee_core/src", "melee_platform/src", "melee_net/src", "melee_ladder/src"]
 HEAP = re.compile(r"\b(String|Vec<|Box<|HashMap|BTreeMap|VecDeque|HashSet|BTreeSet|PathBuf|Arc<|Rc<|JoinHandle)")
 STATIC = re.compile(r"^\s*(?:pub(?:\([a-z]+\))?\s+)?static\s+(mut\s+)?([A-Z_][A-Z_0-9]*)\s*:\s*(.*)$")
 STRUCT = re.compile(r"^\s*(?:pub(?:\([a-z]+\))?\s+)?struct\s+([A-Z][A-Za-z0-9_]*)\b[^;(]*\{\s*$")

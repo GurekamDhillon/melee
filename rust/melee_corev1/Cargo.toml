@@ -36,6 +36,7 @@ melee_audio = { path = "../melee_audio" }
 melee_gx = { path = "../melee_gx" }
 melee_platform = { path = "../melee_platform" }
 melee_net = { path = "../melee_net" }
+melee_ladder = { path = "../melee_ladder" }
 # Saves, settings, mods and replays: the .slp / .gdlp player (`golden --slp`).
 melee_data = { path = "../melee_data" }
 # m-ex fighters: the PPC interpreter + GC->native field rewrite for gdmod ftFunction code.

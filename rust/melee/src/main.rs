@@ -41,7 +41,8 @@ mod cosmetics_import;
 mod skin_exchange;
 mod skin_map;
 mod skin_seed;
-mod skin_report;
+// the skin report (skins everywhere Task 8) lives in the ladder crate: engine-free, with the rest of the ladder API
+use melee_ladder::skin_report;
 mod skin_share;
 mod skin_store;
 mod card_import;

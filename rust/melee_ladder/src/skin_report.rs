@@ -313,7 +313,7 @@ mod tests {
     }
 
     fn post_to(port: u16) -> impl FnMut(&str) -> Answer {
-        move |b: &str| crate::ladder_api::call_answer(&crate::ladder_api::Base::loopback(port), "POST", "/ladder/api/skins/report", "tok", Some(b))
+        move |b: &str| crate::api::call_answer(&crate::api::Base::loopback(port), "POST", "/ladder/api/skins/report", "tok", Some(b))
     }
 
     #[test]

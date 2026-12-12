@@ -27,7 +27,7 @@ fn log(m: &str) {
     eprintln!("clip: {m}");
 }
 
-const USAGE: &str = "usage: melee clip --iso DISC.iso --replay FILE.slp (--auto [--max N] [--min-score S] | --from F --to F | --last SECS) --out CLIP.mp4|DIR [--size 1920x1080] [--scale N] [--fps 60] [--codec h264|hevc|av1] [--bitrate 20M] [--msaa N] [--hash-out CSV] [--music on|off|file:TRACK] [--include-cpu] [--throw-followups N] | --replay FILE.slp --moments [--moments-n N] (numbers only)";
+const USAGE: &str = "usage: melee clip --iso DISC.iso --replay FILE.slp (--auto [--max N] [--min-score S] | --from F --to F | --last SECS) --out CLIP.mp4|DIR [--size 1920x1080] [--scale N] [--fps 60] [--codec h264|hevc|av1] [--bitrate 20M] [--msaa N] [--hash-out CSV] [--music on|off|file:TRACK] [--include-cpu] [--throw-followups N] [--skins MAP.json] | --replay FILE.slp --moments [--moments-n N] (numbers only)";
 
 /// Exit codes: nothing clip-worthy (`--auto`), and a replay that does not play back exactly.
 pub const EXIT_NOTHING: u8 = 3;
@@ -579,7 +579,14 @@ pub fn clip(args: &[String]) -> ExitCode {
     if let Err(e) = crate::display::setup(&dargs) {
         return fail(e);
     }
-    if let Err(er) = crate::set_engine_mods(args) {
+    // `--skins MAP.json` (alias `--skin-map`, skin_map.rs): the render map's skins installed (fetched: the box map lists
+    // approved skins only) and the per-port override set, before the mods mount
+    let margs = match crate::skin_map::apply_args(args, &path, true) {
+        None => args.to_vec(),
+        Some(Ok(ids)) => crate::skin_map::with_enabled(args, &ids),
+        Some(Err(e)) => return fail(format!("--skins: {e}")),
+    };
+    if let Err(er) = crate::set_engine_mods(&margs) {
         return fail(format!("mods: {er}"));
     }
     let mut audio = match crate::audio::Audio::boot(&iso, true) {

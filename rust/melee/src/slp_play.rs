@@ -390,7 +390,16 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
     };
     crate::crash::note_disc(&iso);
     // golden's setup, in golden's order: the mods, the sound, the replay (codes, seed, scene), the boot, the player
-    if let Err(er) = crate::set_engine_mods(args) {
+    // `--skins MAP.json` (alias `--skin-map`, skin_map.rs): the render map's skins, then the per-port override
+    let margs = match crate::skin_map::apply_args(args, path, true) {
+        None => args.to_vec(),
+        Some(Ok(ids)) => crate::skin_map::with_enabled(args, &ids),
+        Some(Err(e)) => {
+            eprintln!("play: --skins: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    if let Err(er) = crate::set_engine_mods(&margs) {
         eprintln!("play: mods: {er}");
         return ExitCode::FAILURE;
     }

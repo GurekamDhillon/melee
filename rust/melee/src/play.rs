@@ -1450,22 +1450,22 @@ const USAGE: &str = "usage: melee play --iso DISC.iso [--time-secs N | --stocks 
        netplay host live output (display only, finalised frames): [--spectate-port N [--spectate-bind IP]] (Slippi spectate
        protocol, as Slippi Dolphin's 51441) [--relay-url ws(s)://.. --relay-key KEYFILE] (outbound to the bracket server)";
 
-/// The settings overlay's offline rules (GAME page, the rows whose help starts "Offline": gameplay codes, Tournament
-/// mode, Unlock everything) apply to this run: read before the boot and constant for the run, and never for a netplay
+/// The settings overlay's offline rules (GAME page, the rows whose help starts "Offline") apply to this run: read before the boot and constant for the run, and never for a netplay
 /// run (the handshake digest holds the codes word; the peers' saves would differ), a replay or spectate feed, a synctest,
-/// a hosted or core v1 session (the host owns the network) or a recording (an .mrpl keeps no codes).
-fn offline_rules_allowed(net: bool, feed: bool, synctest: bool, hosted: bool, recording: bool) -> bool {
-    !(net || feed || synctest || hosted || recording)
+/// or a hosted or core v1 session (the host owns the network). A recording keeps them in its meta (`codes`,
+/// `unlock_all`) and its playback applies them.
+fn offline_rules_allowed(net: bool, feed: bool, synctest: bool, hosted: bool) -> bool {
+    !(net || feed || synctest || hosted)
 }
 
 #[cfg(test)]
 mod offline_rules_tests {
     #[test]
     fn only_a_plain_offline_run() {
-        assert!(super::offline_rules_allowed(false, false, false, false, false));
-        for i in 0..5 {
+        assert!(super::offline_rules_allowed(false, false, false, false));
+        for i in 0..4 {
             let f = |k: usize| i == k;
-            assert!(!super::offline_rules_allowed(f(0), f(1), f(2), f(3), f(4)), "case {i}");
+            assert!(!super::offline_rules_allowed(f(0), f(1), f(2), f(3)), "case {i}");
         }
     }
 }
@@ -1718,6 +1718,16 @@ pub fn play(args: &[String]) -> ExitCode {
         let mut np_scene = feed.as_ref().and_then(|f: &crate::play_net::ReplayFeed| f.r.meta("np_scene").map(str::to_string));
         if let Some(f) = feed.as_ref() {
             crate::play_net::apply_controls_meta(&f.r);
+            // the recording's gameplay codes (`codes`, `codes_set`: given with --codes, else on beside the UCF setting)
+            if let Some((w, l)) = f.r.meta("codes").and_then(melee_core::codes::decode) {
+                melee_core::codes::reset();
+                if f.r.meta("codes_set") == Some("1") {
+                    melee_core::codes::set(w, l);
+                } else {
+                    melee_core::codes::enable(w);
+                }
+                log(&format!("replay: gameplay codes {}", melee_core::codes::describe(w, l)));
+            }
             crate::play_net::apply_view_meta(&f.r);
             // slice 0: the recorded pick and content mask (an older replay has none: the args' pick as before)
             if let Some(t) = f.r.meta("sse") {
@@ -1839,7 +1849,7 @@ pub fn play(args: &[String]) -> ExitCode {
         // MELEE_PLAY_HOSTED=1: the same session in our own build (its tests)
         let hosted = (crate::retail_flow::HOSTED_STATES.load(std::sync::atomic::Ordering::Relaxed) || std::env::var("MELEE_PLAY_HOSTED").is_ok_and(|v| v == "1")) && net.is_none() && sync_k.is_none() && feed.is_none() && !lab_mod;
         // the settings overlay's offline rules (offline_rules_allowed): this run's
-        let offline_rules = offline_rules_allowed(net.is_some(), feed.is_some(), sync_k.is_some(), hosted || crate::retail_flow::HOSTED_STATES.load(std::sync::atomic::Ordering::Relaxed) || cfg!(feature = "corev1"), has("--record"));
+        let offline_rules = offline_rules_allowed(net.is_some(), feed.is_some(), sync_k.is_some(), hosted || crate::retail_flow::HOSTED_STATES.load(std::sync::atomic::Ordering::Relaxed) || cfg!(feature = "corev1"));
         // the online menus (`--slippi-menus on`) play their matches in this process and window (slippi_link::inprocess):
         // the run is in the rollback modes from the boot, as a match process's was
         let online_inproc = net.is_none() && feed.is_none() && sync_k.is_none() && !lab_mod && !hosted && !has("--headless") && crate::slippi_link::wants_inprocess(args);
@@ -1983,6 +1993,11 @@ pub fn play(args: &[String]) -> ExitCode {
             }
             if let Some(n) = &net {
                 meta.push(("np_role".into(), n.tag().into()));
+            }
+            // the gameplay codes this run plays with (--codes or the settings overlay's code rows): its playback applies them
+            if melee_core::codes::word() != 0 {
+                meta.push(("codes".into(), melee_core::codes::encode(melee_core::codes::word(), melee_core::codes::lgl_limit())));
+                meta.push(("codes_set".into(), (melee_core::codes::configured() as u8).to_string()));
             }
             meta.extend(crate::play_net::controls_meta());
             meta.push(crate::play_net::sse_meta());

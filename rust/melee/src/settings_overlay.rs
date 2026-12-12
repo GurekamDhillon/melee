@@ -275,6 +275,18 @@ fn link_handler_row() -> Row {
     Row { key: LINK_HANDLER.into(), label: "Handle melee:// links".into(), kind: Kind::Toggle, value: on as i32, live: true, help: "Opt-in: melee:// links from a browser open in this game.".into(), note: String::new() }
 }
 
+/// "Aspect ratio" (settings.cfg `aspect`, display.rs `aspect_setting`; live: the renderer refits from the next present).
+/// Dolphin's choice of shapes: 4:3 as rendered (ours before; Melee Unlocked's default is 73:60), Melee's own 73:60, or
+/// stretched. A saved value in another spelling (`melee`, `auto`) shows as the shape it means.
+fn aspect_row() -> Row {
+    let mut r = choice("aspect", "Aspect ratio", &[("4:3", "4:3"), ("73:60", "73:60"), ("Stretch", "stretch")], "4:3", true, "73:60 is Melee's true shape. Stretch: no bars.");
+    let now = crate::display::aspect_setting().name();
+    if let Kind::Choice(c) = &r.kind {
+        r.value = c.iter().position(|o| o.1 == now).unwrap_or(0) as i32;
+    }
+    r
+}
+
 /// The settings row key of "Handle melee:// links" (never written to settings.cfg).
 pub const LINK_HANDLER: &str = "link_handler";
 /// The LADDER page's rows: the account (an action: retail_flow.rs sends it to ladder_client.rs as
@@ -392,6 +404,7 @@ impl Overlay {
         let wide_live = !melee_engine::view::camera_mode();
         let video = vec![
             toggle("widescreen", "Widescreen 16:9", false, wide_live, "Hor+ widescreen in matches (renderer-side: the sim is a 4:3 run's)."),
+            aspect_row(),
             choice("fullscreen", "Fullscreen", &[("Off", "off"), ("Borderless", "borderless"), ("Exclusive", "exclusive")], "off", false, "Alt+Enter toggles at any time."),
             toggle("vsync", "VSync", true, true, "Off: present as fast as the cap allows."),
             choice("fps_cap", "Frame cap", &[("Off", "off"), ("60", "60"), ("120", "120"), ("144", "144"), ("165", "165"), ("240", "240")], "off", true, "Presented frames per second; the game always runs at 60."),

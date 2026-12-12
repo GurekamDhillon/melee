@@ -1657,6 +1657,8 @@ impl RetailPlay {
                 "action:quit" => self.exit_req = Some(false),
                 "action:ladder_account" => crate::ladder_client::account_action(),
                 "overlay" => self.hud_request = Some(on),
+                // presentation only (the renderer's fit): the presenter takes it at its next present
+                "aspect" => self.video.push((c.key.clone(), c.value.clone())),
                 "vsync" | "fps_cap" | "interp" => {
                     let p = self.pacing.get_or_insert_with(Default::default);
                     match c.key.as_str() {
@@ -2215,6 +2217,7 @@ impl RetailPlay {
                 "render_scale" => p.set_render_scale(v.parse().ok()),
                 "interp_mode" => p.set_interp_mode(melee_gx::interp::Mode::parse(&v).unwrap_or_default()),
                 "widescreen" => p.set_true_widescreen(melee_engine::view::renderer_widen()),
+                "aspect" => p.renderer.set_present_aspect(melee_gx::render::PresentAspect::parse(&v).unwrap_or_default()),
                 _ => {}
             }
             log(&format!("video: {k} = {v} (live)"));

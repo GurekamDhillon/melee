@@ -39,7 +39,9 @@ display options (flag > MELEE_<KEY> env > settings.cfg key > default):
                                    past the newest (no added latency). Key `interp_mode`, default interpolate.
   --frame-latency 1|2|3            frames queued ahead of the display. Key `frame_latency`, default 2.
   --save-display                   write the resolved display options to settings.cfg.
-The content keeps its aspect: letterbox / pillarbox bars fill the rest of the window.";
+The content keeps its aspect: letterbox / pillarbox bars fill the rest of the window. Key `aspect` (env MELEE_ASPECT;
+the settings overlay's Aspect ratio, live) shapes it: `4:3` (default) the frame as rendered, `73:60` a 4:3 frame at
+Melee's authored camera shape (a widescreen frame keeps its own), `stretch` the whole window.";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Display {
@@ -269,6 +271,57 @@ impl Display {
     }
 }
 
+/// settings.cfg `aspect` (`MELEE_ASPECT` wins; melee_gx `PresentAspect`): how the picture is fitted to the window. Not a
+/// [`Display`] field: the overlay changes it live in the renderer, and nothing below the presenter reads it. A value
+/// it cannot read is the default, as a settings file never stops the game.
+pub fn aspect_setting() -> melee_gx::render::PresentAspect {
+    aspect_from(crate::cfg::text("aspect"))
+}
+
+fn aspect_from(v: Option<String>) -> melee_gx::render::PresentAspect {
+    let Some(v) = v else { return Default::default() };
+    melee_gx::render::PresentAspect::parse(&v).unwrap_or_else(|| {
+        eprintln!("display: aspect '{}' is not 4:3 / 73:60 / stretch: using 4:3", v.trim());
+        Default::default()
+    })
+}
+
+#[cfg(test)]
+mod aspect_tests {
+    use super::aspect_from;
+    use melee_gx::render::PresentAspect;
+
+    #[test]
+    fn saved_aspect_reads_and_falls_back() {
+        assert_eq!(aspect_from(None), PresentAspect::FourThree);
+        assert_eq!(aspect_from(Some("73:60".into())), PresentAspect::Melee);
+        assert_eq!(aspect_from(Some("stretch".into())), PresentAspect::Stretch);
+        assert_eq!(aspect_from(Some("16:10".into())), PresentAspect::FourThree);
+    }
+
+    #[test]
+    fn overlay_row_is_live_and_cycles_the_three_shapes() {
+        let mut o = crate::settings_overlay::Overlay::new(40);
+        o.save = false;
+        let (live, start, _) = o.row_state("aspect").expect("the VIDEO page has Aspect ratio");
+        assert!(live);
+        let mut seen = vec![start.clone()];
+        for _ in 0..3 {
+            assert!(o.step_row("aspect", 1));
+            let c = o.take_changes();
+            assert_eq!(c.len(), 1);
+            assert!(c[0].live && c[0].key == "aspect");
+            assert!(PresentAspect::parse(&c[0].value).is_some(), "{}", c[0].value);
+            seen.push(c[0].value.clone());
+        }
+        // three steps go round: 4:3 -> 73:60 -> stretch -> 4:3
+        assert_eq!(seen[3], start);
+        let mut names: Vec<_> = seen[..3].to_vec();
+        names.sort();
+        assert_eq!(names, vec!["4:3", "73:60", "stretch"]);
+    }
+}
+
 static CURRENT: std::sync::OnceLock<Display> = std::sync::OnceLock::new();
 
 /// The options [`setup`] resolved (the defaults before it ran).
@@ -280,8 +333,10 @@ pub fn current() -> Display {
 pub fn setup(args: &[String]) -> Result<Display, String> {
     let d = Display::from_args(args)?;
     d.apply();
+    let aspect = aspect_setting();
+    melee_gx::render::set_launch_aspect(aspect);
     let _ = CURRENT.set(d.clone());
-    eprintln!("play: display {}", d.summary());
+    eprintln!("play: display {} aspect={}", d.summary(), aspect.name());
     if args.iter().any(|a| a == "--save-display") {
         match d.save() {
             Ok(p) => eprintln!("play: display options saved to {}", p.display()),

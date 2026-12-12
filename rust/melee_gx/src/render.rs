@@ -537,6 +537,112 @@ pub fn lowspec_from_env(device_type: wgpu::DeviceType, name: &str) -> bool {
     }
 }
 
+/// How the EFB picture is fitted to the window (settings.cfg `aspect`, env `MELEE_ASPECT`; presentation only: nothing
+/// the game computes sees it, so it cannot desync, and two players may pick different ones). It shapes 4:3 content
+/// only: a widescreen frame (the renderer-side widening or the camera mode) is already drawn at its own aspect with
+/// the camera corrected for it ([`crate::interp::Widen`]), so it keeps that aspect in both fitted modes.
+///   `FourThree`  the EFB at its own shape: 4:3, or the wide content's aspect (the port's default, as before).
+///   `Melee`      a 4:3 frame at 73:60, the shape Melee's cameras are authored for (cm/camera.c 1.2173333; the
+///                console's VI and Slippi Dolphin's "Force 73:60 (Melee)"): round things are round. Wide frames as above.
+///   `Stretch`    the whole window, no bars, whatever the shape (the old `MELEE_ASPECT=stretch`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PresentAspect {
+    #[default]
+    FourThree,
+    Melee,
+    Stretch,
+}
+
+impl PresentAspect {
+    /// The settings.cfg / `MELEE_ASPECT` value: `4:3` (also `auto`, `4x3`, `43`), `73:60` (`73x60`, `melee`, `native`)
+    /// or `stretch`. None: not one of them.
+    pub fn parse(v: &str) -> Option<Self> {
+        match v.trim().to_ascii_lowercase().as_str() {
+            "4:3" | "4x3" | "43" | "auto" | "default" => Some(Self::FourThree),
+            "73:60" | "73x60" | "melee" | "native" => Some(Self::Melee),
+            "stretch" | "fill" => Some(Self::Stretch),
+            _ => None,
+        }
+    }
+
+    /// The stored form ([`PresentAspect::parse`] reads it back).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::FourThree => "4:3",
+            Self::Melee => "73:60",
+            Self::Stretch => "stretch",
+        }
+    }
+
+    /// The launch's choice ([`set_launch_aspect`]: `melee play` resolves settings.cfg `aspect` under `MELEE_ASPECT`),
+    /// else `MELEE_ASPECT`, else the default (the headless tests and tools keep their pixels).
+    pub fn from_env() -> Self {
+        LAUNCH_ASPECT.get().copied().unwrap_or_else(|| std::env::var("MELEE_ASPECT").ok().and_then(|v| Self::parse(&v)).unwrap_or_default())
+    }
+
+    /// Where a picture of aspect `content` (w / h) lands in a `tw` x `th` window: (x, y, w, h), centred, whole pixels
+    /// at the corners.
+    pub fn fit(self, content: f32, tw: f32, th: f32) -> [f32; 4] {
+        let (tw, th) = (tw.max(1.0), th.max(1.0));
+        let aspect = match self {
+            Self::Stretch => return [0.0, 0.0, tw, th],
+            // only a 4:3 frame is squeezed: a wide one's camera is already corrected for its own shape
+            Self::Melee if content <= 4.0 / 3.0 + 1e-3 => 73.0 / 60.0,
+            _ => content,
+        };
+        let (w, h) = if tw / th > aspect { (th * aspect, th) } else { (tw, tw / aspect) };
+        [((tw - w) * 0.5).floor(), ((th - h) * 0.5).floor(), w, h]
+    }
+}
+
+#[cfg(test)]
+mod present_aspect_tests {
+    use super::PresentAspect;
+
+    #[test]
+    fn parse_and_names_round_trip() {
+        for a in [PresentAspect::FourThree, PresentAspect::Melee, PresentAspect::Stretch] {
+            assert_eq!(PresentAspect::parse(a.name()), Some(a));
+        }
+        assert_eq!(PresentAspect::parse(" STRETCH "), Some(PresentAspect::Stretch));
+        assert_eq!(PresentAspect::parse("auto"), Some(PresentAspect::FourThree));
+        assert_eq!(PresentAspect::parse("73x60"), Some(PresentAspect::Melee));
+        assert_eq!(PresentAspect::parse("16:9"), None);
+        assert_eq!(PresentAspect::default(), PresentAspect::FourThree);
+    }
+
+    #[test]
+    fn fit_per_mode_and_content() {
+        let four3 = 4.0 / 3.0;
+        // 4:3 frame, 16:9 window: 1440x1080 pillarboxed (the old default)
+        assert_eq!(PresentAspect::FourThree.fit(four3, 1920.0, 1080.0), [240.0, 0.0, 1440.0, 1080.0]);
+        // 73:60: narrower, still full height (1080 * 73 / 60 = 1314)
+        let r = PresentAspect::Melee.fit(four3, 1920.0, 1080.0);
+        assert!((r[2] - 1314.0).abs() < 1e-3 && r[3] == 1080.0 && r[0] == 303.0, "{r:?}");
+        // a 4:3 window: 73:60 is narrower than 4:3, so it is pillarboxed there too (960 * 73 / 60 = 1168)
+        let r = PresentAspect::Melee.fit(four3, 1280.0, 960.0);
+        assert!((r[2] - 1168.0).abs() < 1e-3 && r[3] == 960.0, "{r:?}");
+        // stretch: the whole window, any content
+        assert_eq!(PresentAspect::Stretch.fit(four3, 1920.0, 1080.0), [0.0, 0.0, 1920.0, 1080.0]);
+        assert_eq!(PresentAspect::Stretch.fit(16.0 / 9.0, 1280.0, 960.0), [0.0, 0.0, 1280.0, 960.0]);
+        // widescreen content keeps its own aspect in the two fitted modes (its camera is already corrected)
+        let wide = 16.0 / 9.0;
+        assert_eq!(PresentAspect::Melee.fit(wide, 1920.0, 1080.0), PresentAspect::FourThree.fit(wide, 1920.0, 1080.0));
+        assert_eq!(PresentAspect::FourThree.fit(wide, 1920.0, 1080.0), [0.0, 0.0, 1920.0, 1080.0]);
+        // a zero-sized window never divides by zero
+        assert!(PresentAspect::Melee.fit(four3, 0.0, 0.0).iter().all(|v| v.is_finite()));
+    }
+}
+
+/// The fit `melee play` resolved at start-up (set once, before any renderer exists; a live change goes to the renderer
+/// itself, [`Renderer::set_present_aspect`], so nothing here is rewound by a rollback load).
+static LAUNCH_ASPECT: std::sync::OnceLock<PresentAspect> = std::sync::OnceLock::new();
+
+/// Set the start-up fit every renderer begins with (once; later calls are ignored).
+pub fn set_launch_aspect(a: PresentAspect) {
+    let _ = LAUNCH_ASPECT.set(a);
+}
+
 /// Offscreen GX renderer.
 pub struct Renderer {
     pub adapter: wgpu::Adapter,
@@ -553,6 +659,9 @@ pub struct Renderer {
     /// The content aspect the target is shaped to ([`Renderer::set_target`]): 4:3 by default. Widescreen (the C
     /// build's AURORA_VIEWPORT_ASPECT policy) widens the target and maps the logical 640-wide GX viewport across it.
     pub aspect: f32,
+    /// How the picture is fitted to the window ([`PresentAspect`]; `MELEE_ASPECT`, then [`Renderer::set_present_aspect`]
+    /// live). Presentation only: the EFB, its copies, readbacks and hashes never change with it.
+    pub present_aspect: PresentAspect,
     /// MSAA sample count of the EFB pass (`MELEE_MSAA`, 1 = off). `color` is always the single-sample (resolved)
     /// target that the EFB copies, the blit and the readback read.
     pub samples: u32,
@@ -1987,6 +2096,7 @@ impl Renderer {
             height,
             scale,
             aspect,
+            present_aspect: PresentAspect::from_env(),
             samples,
             base,
             color,
@@ -3122,21 +3232,20 @@ impl Renderer {
     }
 
     /// Where the EFB lands in a `tw` x `th` window (x, y, w, h): its own aspect (640x480 times the render scale)
-    /// fitted inside and centred, or the whole window with `MELEE_ASPECT=stretch`.
+    /// fitted inside and centred, as [`Renderer::present_aspect`] shapes it ([`PresentAspect::fit`]).
     fn blit_rect(&self, tw: u32, th: u32) -> [f32; 4] {
-        let (tw, th) = (tw.max(1) as f32, th.max(1) as f32);
-        if std::env::var("MELEE_ASPECT").map_or(false, |v| v == "stretch") {
-            return [0.0, 0.0, tw, th];
-        }
-        let aspect = self.width as f32 / self.height as f32;
-        let (w, h) = if tw / th > aspect { (th * aspect, th) } else { (tw, tw / aspect) };
-        [((tw - w) * 0.5).floor(), ((th - h) * 0.5).floor(), w, h]
+        self.present_aspect.fit(self.width as f32 / self.height.max(1) as f32, tw as f32, th as f32)
+    }
+
+    /// Change how the picture is fitted to the window (the settings overlay's "Aspect ratio"): from the next present.
+    pub fn set_present_aspect(&mut self, a: PresentAspect) {
+        self.present_aspect = a;
     }
 
     /// Scale the EFB colour target onto `target` (a `tw` x `th` swapchain image of `format`). This
     /// is the display half of GXCopyDisp + VI: alpha is forced to 1 (the EFB's alpha is not the
-    /// display's), filtering is linear like the XFB scaler. The EFB keeps its 4:3 shape, centred
-    /// with black bars, unless `MELEE_ASPECT=stretch` asks for the old fill.
+    /// display's), filtering is linear like the XFB scaler. The EFB keeps its shape, centred with black
+    /// bars, as [`Renderer::present_aspect`] fits it (73:60, or the whole window with `stretch`).
     pub fn blit_to(&mut self, target: &wgpu::TextureView, format: wgpu::TextureFormat, tw: u32, th: u32) {
         let mut enc = self.device.create_command_encoder(&Default::default());
         self.blit_record(&mut enc, target, format, tw, th);

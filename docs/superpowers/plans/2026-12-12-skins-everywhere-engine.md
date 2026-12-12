@@ -319,7 +319,11 @@ Decided by the desktop after Tasks 1-4 and the Task 3 gate passed. Mirror into `
 
 - `port` is 1-based; `character` is the external id; `colour` is the retail costume on the Slippi wire (the skin's `like`).
 - `partner_file` and `partner_sha256` are both null or both set (A1).
-- `game_key` is byte-identical to the site's `ladder::ingest::game_key`: `m:{match_id}#{game_number}:{seed:08x}`, else `s:{seed:08x}:{stage}:{char_lower_port}:{char_higher_port}`. Test vectors: the three from the site's tests (m-form, s-form, s-form with ports swapped).
+- `game_key` (amended Dec 12, the desktop's call): the client sends `m:{match_id}#{game_number}:{seed:08x}` when the game has a match id and a game number, else `s:{seed:08x}:{stage}:{char_lower_port}:{char_higher_port}` (the characters by lower, then higher port). The site's own `ladder::ingest::game_key` stays as it is (it is the ingest identity, whose s-form orders the characters by set side A/B); when matching a report, the site also computes the port-ordered s-form, and it adds its own test vectors.
+- A7 test vectors (the engine's, `skin_report::tests::game_key_matches_site_vectors`):
+  - m-form: match id `mode.ranked-2026-12-12T03:04:05.06-0`, game 2, seed `0x1a2b3c4d`, stage 31, ports 1 / 2 with characters 2 / 20 -> `m:mode.ranked-2026-12-12T03:04:05.06-0#2:1a2b3c4d`
+  - s-form: no match id, seed `0x00c0ffee`, stage 8, port 1 character 2, port 4 character 20 -> `s:00c0ffee:8:2:20`
+  - s-form with the ports given the other way round (port 4 character 20 first, port 1 character 2 second; a game number but no match id) -> `s:00c0ffee:8:2:20`
 - Answers: 204; 400 `bad_report`; 403 `not_your_set`; 429 rate. Retry rule: 204 done; other 4xx drop and log one line; 429, 5xx and offline retry with backoff, honouring Retry-After when present, giving up when the set ends. Never block the game thread.
 - The site trusts the port only after ingest proves that port's connect code is the reporter's.
 
@@ -334,5 +338,5 @@ Decided by the desktop after Tasks 1-4 and the Task 3 gate passed. Mirror into `
 - The box pre-warms the whole list.
 
 Laptop notes on A7 (Dec 12), for the desktop to confirm:
-- CONFLICT to reconcile: the site's `game_key` (site-download `crates/server/src/ladder/ingest.rs:441`) takes `(facts, port_a, port_b)`, where `port_a` / `port_b` are the ports of the set's side-A and side-B players (ingest.rs:119-123, upload.rs:495), not the lower and higher port as the contract text says. The engine client does not know its set side, so it follows the contract text (lower port's character, then the higher's). The two agree only when side A is on the lower port. The m-form (a match id and a game number, which our online games write) is unaffected.
-- The site has no unit tests for `game_key` (no `m:` / `s:` literals anywhere in its crates). The engine's three vectors are computed from the site's code as read, not copied from site tests.
+- Settled (desktop, Dec 12): the site's `game_key` orders its s-form by set side (ingest.rs:119-123, upload.rs:495); the client keeps the port order above and the site matches reports on both forms.
+- The site had no unit tests for `game_key` (no `m:` / `s:` literals in its crates at site-download); the vectors above are the engine's.

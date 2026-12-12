@@ -793,6 +793,11 @@ mod tests {
         assert_eq!(m.len(), 1);
         let j = std::fs::read_to_string(mods.join(&m[0]).join("mod.json")).unwrap();
         assert!(j.contains("\"partner_file\": 2") && j.contains("PlyNana5KAq_Share_joint"), "{j}");
+        // Zelda with her Sheik of the same colour: one skin with its partner
+        let z = tmp_mods("zelda");
+        let r = install_costumes(&z, &post(3), vec![cin(8, &["PlyZelda5KRe_Share_joint"]), cin(9, &["PlySeak5KRe_Share_joint"])], &mut |l| log.push(l));
+        assert!(r.is_ok() && mods_in(&z).len() == 1, "{r:?} {log:?}");
+        let _ = std::fs::remove_dir_all(&z);
         // Popo alone, Popo with a Nana of another colour, Nana alone: nothing installed
         for files in [
             vec![cin(3, &["PlyPopo5KGr_Share_joint"])],

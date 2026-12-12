@@ -871,8 +871,13 @@ fn read_doc(r: &mut Rd, reg: &mut Reg, root: i32, payload: &std::path::Path, tg:
                         // the hash of the bytes we hold, never the declared one alone (MU recomputes too:
                         // melee-unlocked docs/cosmetic-imports.md:332-333)
                         let main_ok = r.hash_matches(payload, &s.file, &src.sha256, &what, "sha256");
-                        // one unit: a named partner must be there and verify, or the whole row is refused
+                        // one unit: a named partner must be there and verify, or the whole row is refused; a sourced
+                        // Popo / Zelda skin must name one (never a skinned Popo with a retail Nana, here or on the wire)
                         let partner_ok = match src.partner {
+                            None if sk_partner_of(fk) >= 0 => {
+                                r.say(format!("skins: {id}: {what} is a {} skin with a source but no partner_file / partner_sha256 - refused", if fk == 10 { "Popo" } else { "Zelda" }));
+                                false
+                            }
                             None => true,
                             Some(_) if !s.partner => {
                                 r.say(format!("skins: {id}: {what} source.partner_sha256 needs a partner file - refused"));
@@ -969,14 +974,11 @@ pub type ShareJudge = Box<dyn Fn(&[ShareRow]) -> Vec<bool>>;
 static mut MODS: Vec<SkinMod> = Vec::new();
 static mut REG: Option<Reg> = None;
 static mut SUSPENDED: bool = false;
-/// How many of MODS the boot mounted; the rest were added this session (their files are served by [`session_file`]).
-static mut BOOT_MODS: usize = 0;
 static mut JUDGE: Option<ShareJudge> = None;
 
 /// The mounted skin mods (main.rs, from the mods folder's active set, mount order). Before the first query.
 pub fn set_mods(mods: Vec<SkinMod>) {
     unsafe {
-        BOOT_MODS = mods.len();
         MODS = mods;
         REG = None;
     }
@@ -1244,10 +1246,8 @@ pub fn scene_ended() {
         LAUNCHED = false;
     }
     set_port_override([None; 4]);
-    // a between-matches point: staged skins join now (kept for the next point when a rollback game is still alive)
-    if let Err(why) = drain_pending() {
-        eprintln!("skins: {} staged skin(s) wait: {why}", pending_skins());
-    }
+    // a between-matches point for staged skins (kept quietly while a rollback game is still alive)
+    let _ = drain_pending();
 }
 
 /// The per-port presentation override (index 0 = port 1). `set_port_override([None; 4])` clears it.
@@ -1267,7 +1267,7 @@ fn override_color(n: i32, ck: i32, color: i32) -> Option<i32> {
     let ov = PortOverride(n)?;
     let r = live()?;
     let fk = sk_fk(ck);
-    let pick = r.override_pick(fk, &ov.sha256, color);
+    let pick = r.override_pick_src(fk, &ov, color);
     unsafe {
         let key = (ov.sha256, *pick.as_ref().unwrap_or(&-1), color);
         if OV_SAID[n as usize] != Some(key) {
@@ -1290,7 +1290,26 @@ impl Reg {
     /// [`Reg::override_row`], or why the port stays retail. A fighter with a partner (Popo / Nana, Zelda / Sheik) takes
     /// the skin only as one unit with its partner file: never a skinned Popo with a retail Nana.
     pub fn override_pick(&self, fk: i32, sha: &[u8; 32], color: i32) -> Result<i32, String> {
-        let idx = self.find_by_sha(fk, sha).ok_or("not installed")?;
+        self.pick(fk, sha, None, color)
+    }
+    /// [`Reg::override_pick`] for a whole identity: when `src` names a partner, the row must carry that same partner
+    /// (file id and hash), not just some partner.
+    pub fn override_pick_src(&self, fk: i32, src: &SkinSource, color: i32) -> Result<i32, String> {
+        self.pick(fk, &src.sha256, src.partner, color)
+    }
+    fn pick(&self, fk: i32, sha: &[u8; 32], partner: Option<PartnerSource>, color: i32) -> Result<i32, String> {
+        let idx = match partner {
+            None => self.find_by_sha(fk, sha).ok_or("not installed")?,
+            Some(p) => {
+                let first = (Self::valid(fk) && self.first[fk as usize] >= 0).then(|| self.first[fk as usize]).ok_or("not installed")?;
+                self.c[first as usize..]
+                    .iter()
+                    .take_while(|r| r.fk == fk)
+                    .find(|r| r.source.is_some_and(|s| &s.sha256 == sha && s.partner == Some(p)))
+                    .map(|r| r.index)
+                    .ok_or(if self.find_by_sha(fk, sha).is_some() { "partner missing (this install has the skin with another partner file)" } else { "not installed" })?
+            }
+        };
         let row = self.row(fk, idx).ok_or("not installed")?;
         if !row.shareable {
             return Err("local only (its skeleton or partner did not pass)".into());
@@ -1336,54 +1355,58 @@ pub fn pending_skins() -> usize {
     PENDING.lock().map_or(0, |p| p.len())
 }
 
-/// The game thread's between-matches point (scene end, the menus' per-frame pump): move the queued skins into the
-/// registry and rebuild it now, eagerly (the hashing and the skeleton judge's disc reads happen here, never on a
-/// first query inside a fight). Ok(n) = skins taken (0: nothing queued, or the queue was busy this frame); Err = not
-/// between matches ("in match" / "online"), the queue is kept for the next point.
+/// The game thread's between-matches point (scene end, the menus' per-frame pump). Before the engine has its costume
+/// table (the CLI, replay and clip setup), queued skins join the mounted set and the registry is rebuilt. Once the
+/// engine runs, the costume descriptors (ftdata's per-kind file / joint rows, built once by ftData_MexInitKinds from
+/// this registry) are fixed for the process: re-indexing the registry then would point an index at another skin's
+/// files. So a skin installed in a running game is mounted by the next start, and the queue is cleared with one log
+/// line. Ok(n) = skins taken into the registry now; Err = not between matches, the queue is kept.
 pub fn drain_pending() -> Result<usize, &'static str> {
     let Ok(mut q) = PENDING.try_lock() else { return Ok(0) };
     if q.is_empty() {
         return Ok(0);
     }
-    rebuild_allowed()?;
+    rebuild_guard(launched_or_loaded(), rollback_live())?;
     let taken: Vec<SkinMod> = q.drain(..).collect();
     drop(q);
     let n = taken.len();
+    if engine_has_costumes() {
+        eprintln!("skins: {n} installed skin(s) show from the next start (the costume table is fixed while the game runs)");
+        return Ok(0);
+    }
     for m in taken {
         add_session_skin(m);
     }
     rebuild_between_matches()?;
-    eprintln!("skins: {n} staged skin(s) joined the registry ({} costume(s) from skins)", Count());
     Ok(n)
 }
 
-/// A session skin's payload file at disc path `path` (main.rs's mods overlay asks this after the mounted mods): the
-/// files of skins installed after the boot's mount. Read at costume load, which is a scene load, never a fight frame.
-pub fn session_file(path: &str) -> Option<Vec<u8>> {
-    let p = path.trim_start_matches(['/', '\\']);
-    if p.is_empty() || !safe_path(p) {
-        return None;
+/// The engine installed its costume table (ftdata): from then on the registry's indices are in use.
+fn engine_has_costumes() -> bool {
+    unsafe { melee_fighter::tu::ftdata::CostumeListsForeachCharacter[0].numCostumes != 0 }
+}
+fn launched_or_loaded() -> bool {
+    unsafe {
+        let head = melee_runtime::tu::gobj_native::HSD_GObjPLinkHead;
+        (!head.is_null() && !(*head.add(melee_types::HSD_GOBJ_PLINK_FIGHTER as usize)).is_null()) || LAUNCHED
     }
-    let session = unsafe { MODS.get(BOOT_MODS..) }?;
-    if session.is_empty() {
-        return None;
-    }
-    session.iter().rev().map(|m| m.payload.join(p)).find(|f| f.is_file()).and_then(|f| std::fs::read(f).ok())
+}
+fn rollback_live() -> bool {
+    melee_hoststate::ROLLBACK_LIVE.load(core::sync::atomic::Ordering::SeqCst) > 0
 }
 
 fn rebuild_allowed() -> Result<(), &'static str> {
-    let fighter = unsafe {
-        let head = melee_runtime::tu::gobj_native::HSD_GObjPLinkHead;
-        (!head.is_null() && !(*head.add(melee_types::HSD_GOBJ_PLINK_FIGHTER as usize)).is_null()) || LAUNCHED
-    };
-    let online = melee_hoststate::ROLLBACK_LIVE.load(core::sync::atomic::Ordering::SeqCst) > 0;
-    rebuild_guard(fighter, online)
+    rebuild_guard(launched_or_loaded(), rollback_live())?;
+    if engine_has_costumes() {
+        return Err("needs a restart");
+    }
+    Ok(())
 }
 
 /// Rebuild the registry from the mounted and session skin mods. Refused while a fighter is loaded or a scene has
-/// launched with a costume from it ("in match": its costume rows are in use) and while a rollback game is alive
-/// (`melee_hoststate::ROLLBACK_LIVE`, the count `slippi_css::rollback_live` keeps: "online"; the costume profile is
-/// frozen for the session, as Melee Unlocked's `freeze_for_online_session` does).
+/// launched with a costume from it ("in match"), while a rollback game is alive (`melee_hoststate::ROLLBACK_LIVE`:
+/// "online"; Melee Unlocked's `freeze_for_online_session`), and once the engine has built its costume descriptors from
+/// the registry ("needs a restart": see [`drain_pending`]).
 pub fn rebuild_between_matches() -> Result<(), &'static str> {
     rebuild_allowed()?;
     unsafe {
@@ -1921,6 +1944,12 @@ mod tests {
         let r = one(ic(src_p(9), true, true), &both5);
         assert!(r.override_pick(10, &[9; 32], 2).unwrap_err().contains("colour mismatch"));
         assert_eq!(r.override_pick(10, &[7; 32], 0), Err("not installed".to_string()));
+        // the identity's own partner: the same main file with another partner file is not that skin
+        let r = one(ic(src_p(9), true, true), &both5);
+        let mut other = src_p(9);
+        other.partner = Some(PartnerSource { nucleus_file: 999, sha256: [1; 32] });
+        assert!(r.override_pick_src(10, &other, 0).unwrap_err().contains("another partner"));
+        assert_eq!(r.override_pick_src(10, &src_p(9), 0), Ok(5));
         // a fighter without a partner needs none
         let mut fox = mk(1, "fox", 0, 0);
         fox.source = Some(src(1));
@@ -1932,32 +1961,46 @@ mod tests {
     #[test]
     fn staged_skins_wait_for_the_game_thread() {
         let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
-        let root = std::env::temp_dir().join(format!("gw_skins_stage_{}", std::process::id()));
-        std::fs::create_dir_all(root.join("files/skins/abc")).unwrap();
-        std::fs::write(root.join("files/skins/abc/skin.dat"), b"staged").unwrap();
-        let (boot, n) = unsafe { (BOOT_MODS, MODS.len()) };
-        unsafe { BOOT_MODS = MODS.len() };
+        let n = unsafe { MODS.len() };
+        let m = |id: &str| SkinMod { id: id.into(), dir: "x".into(), payload: "x/files".into() };
         // a worker stages; nothing joins the registry on that thread
-        let m = SkinMod { id: "skins-nucleus-abc".into(), dir: root.clone(), payload: root.join("files") };
-        std::thread::spawn(move || queue_session_skin(m)).join().unwrap();
-        assert_eq!(pending_skins(), 1);
-        assert_eq!(unsafe { MODS.len() }, n);
-        assert_eq!(session_file("skins/abc/skin.dat"), None);
+        let a = m("skins-nucleus-aaa");
+        std::thread::spawn(move || queue_session_skin(a)).join().unwrap();
+        assert_eq!((pending_skins(), unsafe { MODS.len() }), (1, n));
         // in a match (a launched scene): kept for the next point
         scene_color(0, CK_FOX, 0);
         assert_eq!(drain_pending(), Err("in match"));
         assert_eq!(pending_skins(), 1);
-        // the scene ends: a between-matches point drains it
+        // the scene ends: a between-matches point; before the engine has its costume table it joins the registry
         scene_ended();
         assert_eq!((pending_skins(), unsafe { MODS.len() }), (0, n + 1));
-        assert_eq!(session_file("skins/abc/skin.dat").as_deref(), Some(&b"staged"[..]));
-        assert_eq!((session_file("../x"), session_file("skins/none.dat")), (None, None));
         assert_eq!(drain_pending(), Ok(0));
+        // once the costume descriptors exist the registry is never re-indexed: the skin waits for the next start
+        let saved = unsafe { melee_fighter::tu::ftdata::CostumeListsForeachCharacter[0].numCostumes };
+        unsafe { melee_fighter::tu::ftdata::CostumeListsForeachCharacter[0].numCostumes = 5 };
+        queue_session_skin(m("skins-nucleus-bbb"));
+        assert_eq!(drain_pending(), Ok(0));
+        assert_eq!((pending_skins(), unsafe { MODS.len() }), (0, n + 1));
+        assert_eq!(rebuild_between_matches(), Err("needs a restart"));
         unsafe {
+            melee_fighter::tu::ftdata::CostumeListsForeachCharacter[0].numCostumes = saved;
             MODS.truncate(n);
-            BOOT_MODS = boot;
         }
         install_for_test(None);
+    }
+
+    #[test]
+    fn sourced_popo_without_partner_is_refused() {
+        let root = src_dir("popo");
+        let sha = h(b"synthetic costume A");
+        let mut r = Reg::default();
+        let j = sourced("s/a.dat", &sha, 1, 2, "").replace("\"mario\"", "\"popo\"");
+        assert_eq!(read_text(&mut r, "p", &root, j.as_bytes(), &T), 0);
+        assert!(r.refused == 1 && logged(&r, "no partner_file"), "{:?}", r.log);
+        // a local Popo skin (no source) is still accepted, as before
+        let mut r = Reg::default();
+        let j = r#"{"skin":{"format":1,"target":{"retail":"popo"},"costumes":[{"file":"s/a.dat","joint":"J"}]}}"#;
+        assert_eq!(read_text(&mut r, "p", &root, j.as_bytes(), &T), 1);
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -1114,8 +1114,7 @@ fn engine_gdmods_overlay(args: &[String]) -> Result<Option<melee_engine::gcm::Ov
     melee_engine::skins_host::set_mods(skins);
     // the skeleton verdict of every sourced skin (skin_share.rs): judged against the disc when the registry is built
     skin_share::install(&m.dir, iso_path(args).ok());
-    // after the mounted mods, the files of skins staged since the boot (skins_host::session_file)
-    Ok(Some(Box::new(move |path: &str| m.lookup(path).and_then(|p| std::fs::read(p).ok()).or_else(|| melee_engine::skins_host::session_file(path)))))
+    Ok(Some(Box::new(move |path: &str| m.lookup(path).and_then(|p| std::fs::read(p).ok()))))
 }
 
 /// Route the fighter code's `Replay_*` platform hooks (gw_replay.c) to `pl`: the recorded inputs of the frame being simulated.

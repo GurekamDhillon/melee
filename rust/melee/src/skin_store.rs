@@ -17,8 +17,9 @@
 //! * Install: `<mods>/skins-nucleus-<sha16>/mod.json` (kind `skin`, one costume, `like` = the colour the DAT's own
 //!   `Ply<Fighter>5K<Colour>_Share_joint` names, `source` set) and `files/skins/<sha16>/skin.dat` (+ `partner.dat`;
 //!   each skin its own folder, since the payload is mounted over the disc by path), enabled in enabled.txt. Install
-//!   only STAGES: the registry takes the mod at the next between-matches point on the game thread
-//!   (`skins_host::queue_session_skin` / `drain_pending`), never inline. Installing the same hash twice is one mod.
+//!   only STAGES and queues (`skins_host::queue_session_skin`); the game thread drains the queue between matches
+//!   (`drain_pending`), and in a running game the skin shows from the next start (the costume descriptors are fixed
+//!   for the process). Installing the same hash twice is one mod.
 //! * CLI (the GPU box and agents only; players get the in-game paths): `melee skins info M F`,
 //!   `melee skins fetch M F SHA [--partner F2 SHA2]`, `melee skins list`.
 //!
@@ -196,8 +197,8 @@ impl Store {
         Ok(Fetched { dat, partner })
     }
 
-    /// Fetch (or find) the skin and STAGE it as `<mods>/skins-nucleus-<sha16>`, enabled; the registry picks it up at
-    /// the next between-matches point on the game thread (skins_host::queue_session_skin), never here. Returns
+    /// Fetch (or find) the skin and STAGE it as `<mods>/skins-nucleus-<sha16>`, enabled, and queue it
+    /// (skins_host::queue_session_skin); never a registry rebuild here. Returns
     /// (fighter kind, like colour). Idempotent by hash.
     pub fn install(&self, src: &SkinSource) -> Result<(i32, i32), String> {
         let mods = self.mods.clone().ok_or("no mods folder (mods_dir= / MELEE_MODS_DIR / --mods)")?;

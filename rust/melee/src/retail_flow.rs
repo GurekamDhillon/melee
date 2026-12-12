@@ -388,6 +388,8 @@ pub struct RetailPlay {
     dumped: u64,
     /// The game frame `MELEE_FRAME_DUMP` last wrote (a frame shown twice is dumped once).
     last_dump_frame: Option<u32>,
+    /// presents outside a match so far (`MELEE_FRAME_DUMP_MENUS`)
+    menu_presents: u32,
     dump_buf: Vec<(std::path::PathBuf, (u32, u32, Vec<u8>))>,
     /// `--np-spectate`: the match host's spectate service (spectate.rs).
     pub spec_server: Option<crate::spectate::SpecServer>,
@@ -443,7 +445,7 @@ impl RetailPlay {
             shot_ages: if shot_ages.is_empty() { vec![90] } else { shot_ages },
             shot_pending: None, scene_tick: false, sss_hover_logged: -1, quit: false, failed: None, interp: false, skip_intro: false, audio_on: false, audio: None,
             rec: None, feed: None, net: None, sync: None, hosted: false, hosted_g: None, rollback_mode: false, detach: Default::default(), delay_line: crate::input_delay::DelayLine::new(0), hud_rates: Default::default(), arm: false, practice: None, settings: None, setflow: crate::setflow::SetFlowLayer::new(), shared: None, hud_request: None, perf: None, pacing: None, video: Vec::new(),
-            lab: None, lab_gfx: None, lab_clock: 0, lab_cmds: Vec::new(), lab_cmds_host: 0, lab_frame: None, lab_seed: 12345, lab_audio_held: false, lab_launch: false, dumped: 0, last_dump_frame: None, dump_buf: Vec::new(),
+            lab: None, lab_gfx: None, lab_clock: 0, lab_cmds: Vec::new(), lab_cmds_host: 0, lab_frame: None, lab_seed: 12345, lab_audio_held: false, lab_launch: false, dumped: 0, last_dump_frame: None, menu_presents: 0, dump_buf: Vec::new(),
             spec_server: None, spec_client: None, ctl: None, rticks: 0, seek_base: None, seek_snaps: Vec::new(), browser: Default::default(), exit_req: None, room_report: None, pose_rig: None, frame_tick: 0, presented_tick: None, frame_scene: 0xFF, boot_menu: std::env::var("MELEE_BOOT_MENU").is_ok_and(|v| v == "1"),
             envoy_fx: Default::default(),
             menu_cam: Default::default(),
@@ -1979,6 +1981,18 @@ impl RetailPlay {
             return;
         }
         if self.cur.1 != 2 {
+            // MELEE_FRAME_DUMP_MENUS=1: every present outside a match, numbered by a present counter (frame_dump.rs)
+            if frame_dump_menus() {
+                self.menu_presents += 1;
+                let k = self.menu_presents;
+                if let (Some((dir, every)), Some(p)) = (frame_dump(), self.presenter.as_mut()) {
+                    if crate::frame_dump::menu_present_wanted(true, k, every, frame_dump_range()) {
+                        if let Err(e) = crate::frame_dump::capture(p, &dir, k | crate::frame_dump::MENU_BIT) {
+                            log(&format!("frame dump: {e}"));
+                        }
+                    }
+                }
+            }
             return;
         }
         if let Some(p) = self.presenter.as_mut() {
@@ -2688,6 +2702,12 @@ pub fn parse_dump_range(v: &str) -> Option<(u32, u32)> {
     let (a, b) = v.trim().split_once('-')?;
     let (a, b) = (a.trim().parse::<u32>().ok()?, b.trim().parse::<u32>().ok()?);
     (a >= 1 && a <= b).then_some((a, b))
+}
+
+/// `MELEE_FRAME_DUMP_MENUS=1`: also dump the presents outside a match (frame_dump.rs module doc).
+pub fn frame_dump_menus() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("MELEE_FRAME_DUMP_MENUS").is_ok_and(|v| v.trim() == "1"))
 }
 
 /// `MELEE_FRAME_DUMP=<dir>` with `MELEE_FRAME_DUMP_EVERY=<n>` (default 1): the frame dump's folder and stride.

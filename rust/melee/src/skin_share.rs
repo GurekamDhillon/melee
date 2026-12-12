@@ -1,0 +1,313 @@
+//! The skeleton verdict for sourced skins_host skins (skins everywhere, Task 2): only a skin whose `*_Share_joint` tree
+//! equals its `like` colour's vanilla costume may leave this machine (reports, the exchange, the .slp key, overrides,
+//! renders). The rule is Cosmetics' (`cosmetics::check`: same tree, same transform flags, bit-identical rest pose); a
+//! skin that fails stays a local costume, as a Cosmetics skin that fails is never mounted.
+//!
+//! Verdicts are cached by the skin's SHA-256 in `<mods>/.skins/verdicts.json` (`{rule, entries: {"<sha hex>": {ok,
+//! note, slot, partner}}}`); a cache written under another [`SHARE_RULE`] is ignored and every row recomputed.
+//!
+//! Reference (behaviour only, nothing copied): Melee Unlocked 1.0.0 as forked by Nucleus (GPL-3.0-or-later),
+//! `docs/cosmetic-imports.md:201-214` (a skin stays on online only when its skeleton equals the standard costume's)
+//! and `port/runtime/host/cosmetic_mods.cpp` (`kOnlineRule`: the saved verdict carries a rule version).
+use crate::cosmetics_import::Json;
+use melee_engine::skins_host::{hex32, ShareRow, SkinSource};
+use std::path::{Path, PathBuf};
+
+/// The verdict rule's version. Bump it when `cosmetics::check` changes what passes: every cached verdict is then redone.
+pub const SHARE_RULE: u32 = 1;
+
+/// The largest costume file judged (as skins_host hashes).
+const MAX_DAT: usize = 8 << 20;
+
+/// A retail fighter's costume file for colour `colour` (`PlFxNr.dat`), None outside the retail table.
+pub fn slot_file(fk: i32, colour: i32) -> Option<String> {
+    let f = crate::nucleus::catalog::FIGHTERS.get(usize::try_from(fk).ok()?)?;
+    let c = f.colours.split(',').nth(usize::try_from(colour).ok()?)?;
+    Some(format!("Pl{}{}.dat", f.pl, c))
+}
+
+/// The verdict of each `(fk, index, skin file, like-colour slot file)`: Ok(joints) or why the skin is local only.
+pub fn verdicts(rows: &[(i32, i32, PathBuf, String)], vanilla: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Vec<((i32, i32), Result<usize, String>)> {
+    rows.iter()
+        .map(|(fk, idx, path, slot)| {
+            let r = (|| {
+                let skin = melee_core::inlimits::read_capped(path, MAX_DAT).map_err(|e| format!("{}: {e}", path.display()))?;
+                let v = vanilla(slot).ok_or_else(|| format!("{slot} is not on the disc"))?;
+                crate::cosmetics::check(&v, &skin)
+            })();
+            ((*fk, *idx), r)
+        })
+        .collect()
+}
+
+/// One cached verdict.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry {
+    pub ok: bool,
+    pub note: String,
+    /// The vanilla file it was judged against, and the partner's hash (both must match for the entry to apply).
+    pub slot: String,
+    pub partner: String,
+}
+
+/// `<mods>/.skins/verdicts.json`.
+#[derive(Default, Debug)]
+pub struct Cache {
+    pub entries: std::collections::BTreeMap<String, Entry>,
+}
+
+impl Cache {
+    /// The cache at `path`; empty when missing, unreadable, or written under another rule.
+    pub fn load(path: &Path) -> Cache {
+        let mut c = Cache::default();
+        let Ok(b) = melee_core::inlimits::read_capped(path, 4 << 20) else { return c };
+        let Ok(j) = Json::parse(&String::from_utf8_lossy(&b)) else { return c };
+        if !matches!(j.get("rule"), Some(Json::Num(n)) if *n == SHARE_RULE as f64) {
+            return c;
+        }
+        if let Some(Json::Obj(es)) = j.get("entries") {
+            for (k, v) in es {
+                let s = |key: &str| v.get(key).and_then(Json::str).unwrap_or("").to_string();
+                if SkinSource::parse_hex(k).is_some() {
+                    c.entries.insert(k.to_ascii_lowercase(), Entry { ok: v.get("ok").is_some_and(Json::truthy), note: s("note"), slot: s("slot"), partner: s("partner") });
+                }
+            }
+        }
+        c
+    }
+
+    /// Write-then-rename (a failed write leaves the old cache, which is only a cache).
+    pub fn save(&self, path: &Path) {
+        let esc = |s: &str| s.chars().flat_map(|ch| match ch {
+            '"' => vec!['\\', '"'],
+            '\\' => vec!['\\', '\\'],
+            c if (c as u32) < 0x20 => vec![' '],
+            c => vec![c],
+        }).collect::<String>();
+        let mut t = format!("{{\"rule\": {SHARE_RULE}, \"entries\": {{");
+        for (i, (k, e)) in self.entries.iter().enumerate() {
+            t += &format!(
+                "{}\n  \"{k}\": {{\"ok\": {}, \"note\": \"{}\", \"slot\": \"{}\", \"partner\": \"{}\"}}",
+                if i > 0 { "," } else { "" },
+                e.ok,
+                esc(&e.note),
+                esc(&e.slot),
+                esc(&e.partner)
+            );
+        }
+        t += "\n}}\n";
+        if let Some(d) = path.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let tmp = path.with_extension("json.tmp");
+        if std::fs::write(&tmp, t).is_ok() {
+            let _ = std::fs::rename(&tmp, path);
+        }
+    }
+}
+
+/// The judge skins_host runs at build: one verdict per sourced row (main file, and the partner file when there is
+/// one: both must pass). Cached verdicts are reused; new ones are written back when `cache` is given. Logs one line
+/// per local-only row.
+pub fn judge(rows: &[ShareRow], cache: Option<&Path>, vanilla: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Vec<bool> {
+    let mut c = cache.map(Cache::load).unwrap_or_default();
+    let mut dirty = false;
+    let out = rows
+        .iter()
+        .map(|r| {
+            let key = r.source.hex();
+            let slot = slot_file(r.fk, r.like).unwrap_or_default();
+            let partner = r.partner_sha256.map(|h| hex32(&h)).unwrap_or_default();
+            let e = match c.entries.get(&key).filter(|e| e.slot == slot && e.partner == partner && !slot.is_empty()) {
+                Some(e) => e.clone(),
+                None => {
+                    let e = decide(r, &slot, vanilla);
+                    // a disc that cannot be read is not a verdict on the skin: not cached
+                    if !slot.is_empty() && !e.note.contains("is not on the disc") {
+                        c.entries.insert(key, e.clone());
+                        dirty = true;
+                    }
+                    e
+                }
+            };
+            if !e.ok {
+                eprintln!("skins: {} local only: {}", r.source.short(), e.note);
+            }
+            e.ok
+        })
+        .collect();
+    if let (true, Some(p)) = (dirty, cache) {
+        c.save(p);
+    }
+    out
+}
+
+fn decide(r: &ShareRow, slot: &str, vanilla: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Entry {
+    let partner = r.partner_sha256.map(|h| hex32(&h)).unwrap_or_default();
+    let fail = |note: String| Entry { ok: false, note, slot: slot.to_string(), partner: partner.clone() };
+    if slot.is_empty() {
+        return fail("not a retail fighter's costume (no vanilla skeleton to compare)".into());
+    }
+    let mut rows = vec![(r.fk, r.index, r.file.clone(), slot.to_string())];
+    if let Some(p) = &r.pfile {
+        match slot_file(r.partner_fk, r.like) {
+            Some(ps) => rows.push((r.partner_fk, r.index, p.clone(), ps)),
+            None => return fail("the partner has no vanilla costume to compare".into()),
+        }
+    }
+    let mut joints = 0;
+    for ((_, _), v) in verdicts(&rows, vanilla) {
+        match v {
+            Ok(n) => joints += n,
+            Err(e) => return fail(e),
+        }
+    }
+    Entry { ok: true, note: format!("{joints} joints match"), slot: slot.to_string(), partner }
+}
+
+/// Point skins_host's judge at the disc at `iso` (the vanilla costumes, read once each when the registry is built) and
+/// the verdict cache under `mods`. No disc: every sourced row stays local only.
+pub fn install(mods: &Path, iso: Option<String>) {
+    let cache = mods.join(".skins").join("verdicts.json");
+    melee_engine::skins_host::set_share_judge(Some(Box::new(move |rows: &[ShareRow]| {
+        let mut disc = iso.as_deref().and_then(|p| melee_engine::gcm::Gcm::open(p).ok());
+        let mut vanilla = |f: &str| disc.as_mut().and_then(|d| d.read(f).ok());
+        judge(rows, Some(&cache), &mut vanilla)
+    })));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A minimal HSD archive: one `<sym>_Share_joint` root over a chain of three joints, the second translated by
+    /// `trans`, and `tex` trailing data bytes (a stand-in for texture data, which the rule ignores).
+    fn dat(trans: f32, tex: u8) -> Vec<u8> {
+        let mut body = Vec::new();
+        for i in 0..3usize {
+            let mut j = [0u8; 0x40];
+            let child = if i + 1 < 3 { (i + 1) * 0x40 } else { 0 };
+            j[8..12].copy_from_slice(&(child as u32).to_be_bytes());
+            j[4..8].copy_from_slice(&1u32.to_be_bytes());
+            j[0x2C..0x30].copy_from_slice(&(trans * i as f32).to_bits().to_be_bytes());
+            body.extend_from_slice(&j);
+        }
+        body.extend_from_slice(&[tex; 32]);
+        let name = b"PlyFox5K_Share_joint\0";
+        let mut f = vec![0u8; 0x20];
+        let total = 0x20 + body.len() + 8 + name.len();
+        f[0..4].copy_from_slice(&(total as u32).to_be_bytes());
+        f[4..8].copy_from_slice(&(body.len() as u32).to_be_bytes());
+        f[12..16].copy_from_slice(&1u32.to_be_bytes());
+        f.extend_from_slice(&body);
+        f.extend_from_slice(&[0; 8]);
+        f.extend_from_slice(name);
+        f
+    }
+
+    fn tmp(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("skin_share_{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn row(file: PathBuf, bytes: &[u8]) -> ShareRow {
+        ShareRow {
+            fk: 1,
+            index: 4,
+            like: 0,
+            file,
+            partner_fk: -1,
+            pfile: None,
+            source: SkinSource { nucleus_mod: 1, nucleus_file: 2, sha256: melee_data::sysfiles::sha256(bytes) },
+            partner_sha256: None,
+        }
+    }
+
+    #[test]
+    fn slot_files() {
+        assert_eq!(slot_file(1, 0).as_deref(), Some("PlFxNr.dat"));
+        assert_eq!(slot_file(1, 3).as_deref(), Some("PlFxGr.dat"));
+        assert_eq!(slot_file(11, 2).as_deref(), Some("PlNnAq.dat"));
+        assert_eq!((slot_file(1, 4), slot_file(40, 0), slot_file(-1, 0)), (None, None, None));
+    }
+
+    #[test]
+    fn identical_skeleton_is_shareable() {
+        let d = tmp("same");
+        let (v, s) = (dat(1.0, 0x11), dat(1.0, 0x77));
+        std::fs::write(d.join("s.dat"), &s).unwrap();
+        let mut van = |f: &str| (f == "PlFxNr.dat").then(|| v.clone());
+        let r = verdicts(&[(1, 4, d.join("s.dat"), "PlFxNr.dat".into())], &mut van);
+        assert_eq!(r, vec![((1, 4), Ok(3))]);
+        assert_eq!(judge(&[row(d.join("s.dat"), &s)], None, &mut van), vec![true]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn moved_bone_is_local_only() {
+        let d = tmp("moved");
+        let (v, s) = (dat(1.0, 0), dat(1.0 + f32::EPSILON, 0));
+        std::fs::write(d.join("s.dat"), &s).unwrap();
+        let mut van = |_: &str| Some(v.clone());
+        let r = verdicts(&[(1, 4, d.join("s.dat"), "PlFxNr.dat".into())], &mut van);
+        assert!(r[0].1.as_ref().unwrap_err().contains("rest pose"), "{r:?}");
+        assert_eq!(judge(&[row(d.join("s.dat"), &s)], None, &mut van), vec![false]);
+        // no disc: local only, and not cached
+        let cache = d.join(".skins/verdicts.json");
+        assert_eq!(judge(&[row(d.join("s.dat"), &s)], Some(&cache), &mut |_: &str| None), vec![false]);
+        assert!(Cache::load(&cache).entries.is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn verdict_cache_rule_bump_recomputes() {
+        let d = tmp("cache");
+        let (v, s) = (dat(1.0, 0), dat(1.0, 9));
+        std::fs::write(d.join("s.dat"), &s).unwrap();
+        let cache = d.join(".skins/verdicts.json");
+        let r = row(d.join("s.dat"), &s);
+        let calls = std::cell::Cell::new(0);
+        let mut van = |_: &str| {
+            calls.set(calls.get() + 1);
+            Some(v.clone())
+        };
+        assert_eq!(judge(&[r.clone()], Some(&cache), &mut van), vec![true]);
+        assert_eq!(calls.get(), 1);
+        // cached: no disc read
+        assert_eq!(judge(&[r.clone()], Some(&cache), &mut van), vec![true]);
+        assert_eq!(calls.get(), 1);
+        // a cache under rule 0 (here claiming the opposite verdict) is ignored and rewritten
+        let t = format!("{{\"rule\": 0, \"entries\": {{\"{}\": {{\"ok\": false, \"note\": \"old\", \"slot\": \"PlFxNr.dat\", \"partner\": \"\"}}}}}}", r.source.hex());
+        std::fs::write(&cache, t).unwrap();
+        assert!(Cache::load(&cache).entries.is_empty());
+        assert_eq!(judge(&[r.clone()], Some(&cache), &mut van), vec![true]);
+        assert_eq!(calls.get(), 2);
+        assert!(Cache::load(&cache).entries.get(&r.source.hex()).is_some_and(|e| e.ok));
+        // the same hash judged against another colour is recomputed
+        let mut other = r.clone();
+        other.like = 1;
+        judge(&[other], Some(&cache), &mut van);
+        assert_eq!(calls.get(), 3);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn partner_must_pass_too() {
+        let d = tmp("partner");
+        let (v, s, bad) = (dat(1.0, 0), dat(1.0, 1), dat(2.0, 1));
+        std::fs::write(d.join("s.dat"), &s).unwrap();
+        std::fs::write(d.join("n.dat"), &bad).unwrap();
+        let mut r = row(d.join("s.dat"), &s);
+        r.fk = 10;
+        r.partner_fk = 11;
+        r.pfile = Some(d.join("n.dat"));
+        r.partner_sha256 = Some(melee_data::sysfiles::sha256(&bad));
+        let mut van = |_: &str| Some(v.clone());
+        assert_eq!(judge(&[r.clone()], None, &mut van), vec![false]);
+        std::fs::write(d.join("n.dat"), &s).unwrap();
+        assert_eq!(judge(&[r], None, &mut van), vec![true]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}

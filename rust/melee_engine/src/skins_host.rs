@@ -358,6 +358,53 @@ impl Reg {
         }
         self.c[self.first[fk as usize] as usize..].iter().take_while(|r| r.fk == fk).find(|r| r.team == t).map_or(-1, |r| r.index)
     }
+    fn row_mut(&mut self, fk: i32, idx: i32) -> Option<&mut Costume> {
+        let j = self.row(fk, idx).map(|r| r as *const Costume)?;
+        self.c.iter_mut().find(|r| core::ptr::eq(*r, j))
+    }
+    /// The skeleton verdict of costume `idx` (and of its partner row, which shows the same skin on Nana / Sheik).
+    pub fn set_shareable(&mut self, fk: i32, idx: i32, ok: bool) {
+        if let Some(r) = self.row_mut(fk, idx) {
+            r.shareable = ok;
+        }
+        let p = sk_partner_of(fk);
+        if p >= 0 {
+            if let Some(r) = self.row_mut(p, idx).filter(|r| r.partner_row) {
+                r.shareable = ok;
+            }
+        }
+    }
+    /// Every sourced main row, for the skeleton judge.
+    pub fn share_rows(&self) -> Vec<ShareRow> {
+        self.c
+            .iter()
+            .filter(|r| !r.partner_row)
+            .filter_map(|r| {
+                let source = r.source?;
+                Some(ShareRow {
+                    fk: r.fk,
+                    index: r.index,
+                    like: self.like(r.fk, r.index),
+                    file: r.payload.join(&r.file),
+                    partner_fk: sk_partner_of(r.fk),
+                    pfile: r.partner.then(|| r.payload.join(&r.pfile)),
+                    source,
+                    partner_sha256: r.partner_sha256,
+                })
+            })
+            .collect()
+    }
+    /// Run `judge` over the sourced rows and keep its verdicts.
+    pub fn judge_shareable(&mut self, judge: &dyn Fn(&[ShareRow]) -> Vec<bool>) {
+        let rows = self.share_rows();
+        if rows.is_empty() {
+            return;
+        }
+        let v = judge(&rows);
+        for (r, ok) in rows.iter().zip(v) {
+            self.set_shareable(r.fk, r.index, ok);
+        }
+    }
     /// The lowest index of `fk` whose source hash is `sha` (rows are in index order after finalize).
     pub fn find_by_sha(&self, fk: i32, sha: &[u8; 32]) -> Option<i32> {
         if !Self::valid(fk) || self.first[fk as usize] < 0 {
@@ -881,16 +928,44 @@ pub fn build(mods: &[SkinMod], base_fn: &dyn Fn(i32) -> i32, tg: &dyn Targets) -
     reg
 }
 
+/// A sourced skin row as the skeleton judge (skin_share.rs) sees it.
+#[derive(Clone, Debug)]
+pub struct ShareRow {
+    pub fk: i32,
+    pub index: i32,
+    /// The retail colour the skin stands in for (`like`, clamped to the fighter's own costumes).
+    pub like: i32,
+    pub file: std::path::PathBuf,
+    /// Nana / Sheik for Popo / Zelda, else -1.
+    pub partner_fk: i32,
+    pub pfile: Option<std::path::PathBuf>,
+    pub source: SkinSource,
+    pub partner_sha256: Option<[u8; 32]>,
+}
+
+/// The skeleton judge: one verdict (true = shareable) per row, in order.
+pub type ShareJudge = Box<dyn Fn(&[ShareRow]) -> Vec<bool>>;
+
 // ---- the process registry and the gw_Skins_* queries ----
 
 static mut MODS: Vec<SkinMod> = Vec::new();
 static mut REG: Option<Reg> = None;
 static mut SUSPENDED: bool = false;
+static mut JUDGE: Option<ShareJudge> = None;
 
 /// The mounted skin mods (main.rs, from the mods folder's active set, mount order). Before the first query.
 pub fn set_mods(mods: Vec<SkinMod>) {
     unsafe {
         MODS = mods;
+        REG = None;
+    }
+}
+
+/// The skeleton judge run over the sourced rows when the registry is built (main.rs: skin_share's disc check). Set with
+/// the mods, before the first query; None: every row stays local only.
+pub fn set_share_judge(j: Option<ShareJudge>) {
+    unsafe {
+        JUDGE = j;
         REG = None;
     }
 }
@@ -953,7 +1028,10 @@ fn reg() -> Option<&'static Reg> {
             }
             // process-lifetime data: on the system heap, never in a match arena a rollback rewinds
             crate::snap_host::host_heap(|| {
-                let r = build(&MODS, &costume_native_count, &HostTargets);
+                let mut r = build(&MODS, &costume_native_count, &HostTargets);
+                if let Some(j) = JUDGE.as_ref() {
+                    r.judge_shareable(&**j);
+                }
                 for l in &r.log {
                     eprintln!("{l}");
                 }
@@ -1074,6 +1152,16 @@ pub fn FromWireCK(ck: i32, wire: i32) -> i32 {
     reg().unwrap().from_wire(fk, wire)
 }
 pub fn Like(fk: i32, c: i32) -> i32 { reg().map_or(-1, |r| r.like(fk, c)) }
+/// Set a costume's skeleton verdict (skin_share.rs; tests). Its partner row follows.
+pub fn set_shareable(fk: i32, idx: i32, ok: bool) {
+    if let Some(r) = unsafe { REG.as_mut() } {
+        r.set_shareable(fk, idx, ok);
+    }
+}
+/// Whether costume `idx` is a sourced skin whose skeleton equals its `like` colour's (it may leave this machine).
+pub fn Shareable(fk: i32, idx: i32) -> bool {
+    live().and_then(|r| r.row(fk, idx)).is_some_and(|r| r.shareable && r.source.is_some())
+}
 /// A skin costume's identity (None: an original costume, or a local skin without `source`).
 pub fn Source(fk: i32, idx: i32) -> Option<SkinSource> {
     live()?.row(fk, idx)?.source

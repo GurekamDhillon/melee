@@ -38,6 +38,7 @@ mod geno_suite;
 mod cosmetics;
 mod slippi_menus;
 mod cosmetics_import;
+mod skin_share;
 mod card_import;
 mod nucleus;
 mod settings_overlay;
@@ -1085,6 +1086,8 @@ fn engine_gdmods_overlay(args: &[String]) -> Result<Option<melee_engine::gcm::Ov
         .map(|x| melee_engine::skins_host::SkinMod { id: x.id_str(), dir: m.dir.join(x.id_str()), payload: x.payload.clone() })
         .collect();
     melee_engine::skins_host::set_mods(skins);
+    // the skeleton verdict of every sourced skin (skin_share.rs): judged against the disc when the registry is built
+    skin_share::install(&m.dir, iso_path(args).ok());
     Ok(Some(Box::new(move |path: &str| m.lookup(path).and_then(|p| std::fs::read(p).ok()))))
 }
 

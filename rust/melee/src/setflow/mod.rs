@@ -602,6 +602,9 @@ impl SetFlowLayer {
         // (and never behind the site's score: a re-dial's new session counts from 0; set 13, Dec 12)
         let game_no = if p.front != PF_OFF && !p.ladder_pick { p.game_no } else { melee_modes::tu::setflow_view::set_game_no(o, lad) };
         let g = seq_game(game_no, l);
+        // (the between-games wait runs on the ladder's own select, whose count is 0 and the site may not have counted
+        // the last game yet: the game number holds there, never a dip that replays the score card on the way back)
+        let g = if lad.phase == melee_modes::tu::slippi_css::LP_REJOIN { g.max(self.seq.game_no) } else { g };
         // the safety net: in the flows without the procedure's game number, a game number that went back is the select's
         // count restarting, never a stale cell (the procedure's), so the sequence starts over at it once, logged, rather
         // than covering the select with the Waiting card for the rest of the game
@@ -1624,8 +1627,20 @@ mod tests {
         // covered for good
         let none = Ladder { wins: [0, 0], ..lad };
         sf.step(GS_CSS as u8, true, &redial, &none, &Proc::default());
-        assert_ne!(sf.screen(), (SetScreen::Card, Some(CardKind::Waiting)), "the safety net: never the Waiting card for good");
+        assert_eq!(sf.screen(), (SetScreen::Css, None), "the safety net: the select, never the Waiting card for good");
         assert_eq!(sf.seq.game_no, 1);
+        // the between-games wait (LP_REJOIN, the ladder's own select at count 0, the last game not counted yet): the
+        // game number holds, so coming back replays no score card
+        let mut sf = SetFlowLayer::with_demo(None);
+        for _ in 0..INTRO_FRAMES + 5 {
+            sf.step(GS_CSS as u8, true, &game2, &lad, &Proc::default());
+        }
+        let wait = Ladder { phase: melee_modes::tu::slippi_css::LP_REJOIN, wins: [0, 0], ..lad };
+        let ranked = Online { mode: melee_modes::tu::slippi_online::MODE_RANKED, game: 0, ..Default::default() };
+        sf.step(GS_CSS as u8, true, &ranked, &wait, &Proc::default());
+        assert_eq!(sf.seq.game_no, 2, "no dip in the wait");
+        sf.step(GS_CSS as u8, true, &game2, &lad, &Proc::default());
+        assert_eq!(sf.screen(), (SetScreen::Css, None), "back: the select, no score card again");
         // the select's own count ahead of the site's (a game ended here, not counted yet) still leads
         assert_eq!(set_game_no(&Online { game: 2, ..game2 }, &lad), 3);
     }

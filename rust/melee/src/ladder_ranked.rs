@@ -817,6 +817,8 @@ impl RetailPlay {
                 match lc::take_connect() {
                     Some(c) => {
                         log(&format!("set {}: connecting over Slippi Direct with {}", c.set_id, c.code));
+                        // a set's first connect: its place starts over (an id the site hands out again is a new set)
+                        st.set_place = None;
                         sc::set_ladder_stages(&c.stages);
                         so::set_direct_code(&c.code);
                         so::repick(so::MODE_DIRECT);
@@ -903,12 +905,17 @@ impl RetailPlay {
         let in_set = lc::set_id() != 0 && mode == so::MODE_DIRECT;
         // the set's place survives a new Direct session for the same set (the re-dial after a drop between games starts
         // the select's count at 0: "rematch: game 2" after game 2, and the set flow's game number went back)
+        // (never below the games the site counted, or counted with the last game played here: a link that dropped after a
+        // played-out game never reached the next game's select, and a relaunched process keeps nothing; review)
         let game = sc::with(|o| o.game);
-        let (place, restore) = set_place(st.set_place, lc::set_id(), in_set, game);
+        let played = best_known(&[lc::tally(), lc::projected()]);
+        let floor = u32::try_from((played[0] + played[1]).max(0)).unwrap_or(0);
+        let (place, restore) = set_place(st.set_place, lc::set_id(), in_set, game, floor);
         st.set_place = place;
         if let Some(g) = restore {
             log(&format!("set {}: a new select session for the set: its game count {game} -> {g} (the games played)", lc::set_id()));
-            sc::with(|o| o.game = g);
+            // (one lock: never lower a count another thread raised meanwhile)
+            sc::with(|o| o.game = o.game.max(g));
         }
         let ranked = mode == so::MODE_RANKED;
         let mut lad = sc::ladder();
@@ -1059,9 +1066,11 @@ impl RetailPlay {
 }
 
 /// The set's place across Direct sessions (pure, tested): `(set, games)` kept, the set id now, whether its Direct
-/// select is up, and that select's own count. The kept count follows the most games counted for the set; a select of the
-/// same set that counts fewer (a new session: the re-dial after a drop) gets it back. Another set, or none, starts over.
-pub fn set_place(kept: Option<(i64, u32)>, set: i64, in_set: bool, game: u32) -> (Option<(i64, u32)>, Option<u32>) {
+/// select is up, that select's own count, and `floor` the games the set is known to have played (the site's count, or
+/// with the last game ended here). The kept count follows the most games counted for the set; a select of the same set
+/// that counts fewer than it or the floor (a new session: the re-dial after a drop) gets it back. Another set, or none,
+/// starts over.
+pub fn set_place(kept: Option<(i64, u32)>, set: i64, in_set: bool, game: u32, floor: u32) -> (Option<(i64, u32)>, Option<u32>) {
     if set == 0 {
         return (None, None);
     }
@@ -1069,9 +1078,11 @@ pub fn set_place(kept: Option<(i64, u32)>, set: i64, in_set: bool, game: u32) ->
     if !in_set {
         return (kept, None);
     }
-    match kept {
-        Some((_, g)) if game < g => (kept, Some(g)),
-        _ => (Some((set, game)), None),
+    let want = kept.map_or(0, |k| k.1).max(floor);
+    if game < want {
+        (Some((set, want)), Some(want))
+    } else {
+        (Some((set, game)), None)
     }
 }
 
@@ -1933,19 +1944,23 @@ mod tests {
     #[test]
     fn the_sets_place_survives_a_redial() {
         // the select counts games 0, 1: kept
-        let (k, r) = set_place(None, 13, true, 0);
+        let (k, r) = set_place(None, 13, true, 0, 0);
         assert_eq!((k, r), (Some((13, 0)), None));
-        let (k, r) = set_place(k, 13, true, 1);
+        let (k, r) = set_place(k, 13, true, 1, 0);
         assert_eq!((k, r), (Some((13, 1)), None));
         // off the set's select (the re-dial's ranked select, the match): kept, nothing written
-        let (k, r) = set_place(k, 13, false, 0);
+        let (k, r) = set_place(k, 13, false, 0, 1);
         assert_eq!((k, r), (Some((13, 1)), None));
         // the re-dial's new Direct session counts 0 again: it gets the set's 1 back
-        let (k, r) = set_place(k, 13, true, 0);
+        let (k, r) = set_place(k, 13, true, 0, 1);
         assert_eq!((k, r), (Some((13, 1)), Some(1)));
+        // the link dropped after a played-out game 2 (the select never counted it): the floor, the site's count with
+        // the game ended here, gives 2; a relaunched process with nothing kept too
+        assert_eq!(set_place(Some((13, 1)), 13, true, 0, 2), (Some((13, 2)), Some(2)));
+        assert_eq!(set_place(None, 13, true, 0, 2), (Some((13, 2)), Some(2)));
         // another set, or none: over
-        assert_eq!(set_place(k, 14, true, 0), (Some((14, 0)), None));
-        assert_eq!(set_place(k, 0, false, 0), (None, None));
+        assert_eq!(set_place(k, 14, true, 0, 0), (Some((14, 0)), None));
+        assert_eq!(set_place(k, 0, false, 0, 0), (None, None));
         // the score: the site's queue answer, or its upload answer when newer; never a mix
         assert_eq!(site_wins(Some([1, 0]), Some([1, 0])), [1, 0]);
         assert_eq!(site_wins(Some([0, 0]), Some([1, 0])), [1, 0], "the upload's count came first");

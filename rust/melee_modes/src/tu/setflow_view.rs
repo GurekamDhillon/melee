@@ -279,9 +279,6 @@ pub enum Card {
     Over { won: Option<bool>, score: [u8; 2], games: [Option<u16>; 5] },
 }
 
-/// The covering card. The set-over card names a winner only on the site's count (`Ladder.verdict`). A guided set's
-/// card shows the site's procedure score and game (a stale state's score is the last counted one, never a projected
-/// new one); a ladder set's the tally and the link's game count.
 /// The game being played in a set without the procedure's game number (pure, tested): the select's own count, but never
 /// behind the site's score (`lad.wins`, its counted games). A new Direct session for the same set (the re-dial after a
 /// drop between games) starts its own count at 0: set 13 (Dec 12) showed "GAME 1" in game 2 and covered the select.
@@ -290,6 +287,9 @@ pub fn set_game_no(on: &Online, lad: &Ladder) -> u8 {
     u8::try_from(on.game.saturating_add(1).max(site)).unwrap_or(u8::MAX)
 }
 
+/// The covering card. The set-over card names a winner only on the site's count (`Ladder.verdict`). A guided set's
+/// card shows the site's procedure score and game (a stale state's score is the last counted one, never a projected
+/// new one); a ladder set's the site's score and [`set_game_no`].
 pub fn card(flow: Flow, lad: &Ladder, on: &Online, sh: &Shown, log: &SetLog, kind: Option<CardKind>) -> Card {
     if flow == Flow::Off {
         return Card::None;
@@ -626,10 +626,15 @@ mod tests {
         let stale = Proc { front: PF_PENDING, ..p };
         assert!(matches!(card(Flow::Guided, &lad, &online(), &shown(stale), &log, Some(CardKind::Counting)),
             Card::Intro { kind: CardKind::Counting, score: [1, 0], .. }));
-        // a ladder set: the game number from the link's game count, the score from the tally
+        // a ladder set: the game number from the link's game count, never behind the site's score; the score the site's
+        let lad = Ladder { wins: [1, 0], ..lad };
         let on = Online { game: 1, ..online() };
         assert!(matches!(card(Flow::Ladder, &lad, &on, &shown(Proc::default()), &log, Some(CardKind::Score)),
-            Card::Intro { kind: CardKind::Score, game_no: 2, score: [2, 0], .. }));
+            Card::Intro { kind: CardKind::Score, game_no: 2, score: [1, 0], .. }));
+        // set 13: a re-dial's new session counts 0: still game 2
+        assert!(matches!(card(Flow::Ladder, &lad, &online(), &shown(Proc::default()), &log, Some(CardKind::Score)),
+            Card::Intro { game_no: 2, score: [1, 0], .. }));
+        assert_eq!(set_game_no(&Online { game: 2, ..online() }, &lad), 3, "a game ended here, not counted yet: the select's count leads");
     }
     #[test] fn conn_panel() {
         let lad = Ladder { on: true, mid_set: true, ..Default::default() };

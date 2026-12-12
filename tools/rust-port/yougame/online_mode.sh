@@ -7,7 +7,7 @@ set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; repo="$(cd "$here/../../.." && pwd)"
 ws="${GW_WORKSPACE:-E:/Projects/Melee Workspace}"; set -a; . "$ws/.env" >/dev/null 2>&1; set +a
 B="${EXE:-$repo/build/cargo/${PROFILE:-fast}/melee.exe}"; O=$1; mkdir -p "$O"
-export MELEE_INPUT=n MELEE_VOLUME=3 MELEE_WINDOW_HIDDEN=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_KEYBOARD=0 MELEE_CARD=0 MELEE_RETAIL_FIRST=1
+export MELEE_INPUT=n MELEE_VOLUME=0 MELEE_WINDOW_HIDDEN=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_KEYBOARD=0 MELEE_CARD=0 MELEE_RETAIL_FIRST=1
 fail=0
 for m in unranked direct ranked; do
   want=Unranked; [ $m = direct ] && want=Direct

@@ -22,6 +22,9 @@ display options (flag > MELEE_<KEY> env > settings.cfg key > default):
                                    `render_scale`, default auto.
   --msaa 1|2|4|8                   multisample anti-aliasing of the EFB pass (falls back to what the GPU supports).
                                    Key `msaa`, default 1 (off; auto render scale already supersamples small windows).
+  --anisotropy 1|2|4|8|16          anisotropic filtering of the game's textures (presentation only; capped at what the
+                                   GPU supports; off in low-spec mode). Key `anisotropy`, default 16 (exported to the
+                                   renderer as MELEE_ANISO, which it replaces).
   --vsync on|off                   Key `vsync`, default on.
   --widescreen-mode renderer|camera
                                    how widescreen widens: `renderer` (default) widens perspective draws in the
@@ -49,6 +52,8 @@ pub struct Display {
     /// None: auto.
     pub render_scale: Option<u32>,
     pub msaa: u32,
+    /// Anisotropic filtering, 1 (off) / 2 / 4 / 8 / 16.
+    pub anisotropy: u32,
     pub vsync: bool,
     /// Widescreen through the cameras (the C build's) instead of the renderer.
     pub camera_widescreen: bool,
@@ -82,6 +87,18 @@ fn parse_scale(v: &str) -> Option<Option<u32>> {
         return Some(None);
     }
     v.parse::<u32>().ok().filter(|&n| n >= 1).map(|n| Some(n.min(melee_gx::render::Renderer::MAX_SCALE)))
+}
+
+/// The anisotropy levels (an optional trailing `x`; `off` / 0 is 1).
+pub(crate) fn parse_aniso(v: &str) -> Option<u32> {
+    match v.trim().trim_end_matches(['x', 'X']).to_ascii_lowercase().as_str() {
+        "0" | "1" | "off" => Some(1),
+        "2" => Some(2),
+        "4" => Some(4),
+        "8" => Some(8),
+        "16" => Some(16),
+        _ => None,
+    }
 }
 
 fn parse_msaa(v: &str) -> Option<u32> {
@@ -146,6 +163,16 @@ impl Display {
                 None => 1,
             },
         };
+        // a saved value it cannot read is the default (as msaa: a settings file never stops the game)
+        let anisotropy = match get("--anisotropy") {
+            Some(v) => parse_aniso(&v).ok_or_else(|| bad("anisotropy", &v))?,
+            None => lookup("anisotropy").map_or(16, |v| {
+                parse_aniso(&v).unwrap_or_else(|| {
+                    eprintln!("display: saved anisotropy '{}' is not 1/2/4/8/16: using 16", v.trim());
+                    16
+                })
+            }),
+        };
         let vsync = match get("--vsync").or_else(|| lookup("vsync")) {
             Some(v) => parse_bool(&v).ok_or_else(|| bad("vsync", &v))?,
             None => true,
@@ -187,7 +214,7 @@ impl Display {
             Some(v) => v.trim().parse::<u32>().ok().filter(|n| (1..=3).contains(n)).ok_or_else(|| bad("frame-latency", &v))?,
             None => 2,
         };
-        Ok(Display { widescreen, fullscreen, window, render_scale, msaa, vsync, camera_widescreen, fps_cap, vrr, interp, extrapolate, frame_latency })
+        Ok(Display { widescreen, fullscreen, window, render_scale, msaa, anisotropy, vsync, camera_widescreen, fps_cap, vrr, interp, extrapolate, frame_latency })
     }
 
     /// Resolve against the real environment and settings.cfg.
@@ -215,6 +242,7 @@ impl Display {
             ("window", format!("{}x{}", self.window.0, self.window.1)),
             ("render_scale", self.render_scale.map_or("auto".to_string(), |n| n.to_string())),
             ("msaa", self.msaa.to_string()),
+            ("anisotropy", self.anisotropy.to_string()),
             ("vsync", if self.vsync { "on" } else { "off" }.to_string()),
             ("widescreen_mode", if self.camera_widescreen { "camera" } else { "renderer" }.to_string()),
             ("fps_cap", if self.fps_cap == 0 { "off".to_string() } else { self.fps_cap.to_string() }),
@@ -233,6 +261,9 @@ impl Display {
             None => std::env::remove_var("MELEE_RENDER_SCALE"),
         }
         std::env::set_var("MELEE_MSAA", self.msaa.to_string());
+        // the renderer's own name (not MELEE_ANISOTROPY, the settings key's override: the overlay would then read
+        // every later change as overridden by the environment)
+        std::env::set_var("MELEE_ANISO", self.anisotropy.to_string());
         std::env::set_var("MELEE_VSYNC", if self.vsync { "on" } else { "off" });
         std::env::set_var("MELEE_WIDESCREEN_MODE", if self.camera_widescreen { "camera" } else { "renderer" });
         std::env::set_var("MELEE_FPS_CAP", self.fps_cap.to_string());
@@ -303,7 +334,7 @@ mod tests {
     fn defaults_and_precedence() {
         let none = |_: &str| None;
         let d = Display::resolve(&a(&[]), &mut { none }).unwrap();
-        assert_eq!(d, Display { widescreen: false, fullscreen: FullscreenMode::Off, window: (1280, 960), render_scale: None, msaa: 1, vsync: true, camera_widescreen: false, fps_cap: 0, vrr: "auto".into(), interp: false, extrapolate: false, frame_latency: 2 });
+        assert_eq!(d, Display { widescreen: false, fullscreen: FullscreenMode::Off, window: (1280, 960), render_scale: None, msaa: 1, anisotropy: 16, vsync: true, camera_widescreen: false, fps_cap: 0, vrr: "auto".into(), interp: false, extrapolate: false, frame_latency: 2 });
         // an old saved "auto" reads as off
         assert!(!Display::resolve(&a(&["--interp", "auto"]), &mut { none }).unwrap().interp);
         let d = Display::resolve(&a(&["--fps-cap", "144", "--vrr", "on", "--interp", "on", "--interp-mode", "extrapolate", "--widescreen-mode", "camera", "--frame-latency", "1"]), &mut { none }).unwrap();
@@ -326,12 +357,18 @@ mod tests {
         let d = Display::resolve(&a(&["--fullscreen=exclusive", "--vsync", "off"]), &mut { none }).unwrap();
         assert!(d.fullscreen == FullscreenMode::Exclusive && !d.vsync);
         assert!(Display::resolve(&a(&["--msaa", "3"]), &mut { none }).is_err());
+        // anisotropy: the flag is strict, a bad saved value is the default
+        assert_eq!(Display::resolve(&a(&["--anisotropy", "16x"]), &mut { none }).unwrap().anisotropy, 16);
+        assert_eq!(Display::resolve(&a(&["--anisotropy", "off"]), &mut { none }).unwrap().anisotropy, 1);
+        assert!(Display::resolve(&a(&["--anisotropy", "3"]), &mut { none }).is_err());
+        assert_eq!(Display::resolve(&a(&[]), &mut |k: &str| (k == "anisotropy").then(|| "8".to_string())).unwrap().anisotropy, 8);
+        assert_eq!(Display::resolve(&a(&[]), &mut |k: &str| (k == "anisotropy").then(|| "junk".to_string())).unwrap().anisotropy, 16);
         assert!(Display::resolve(&a(&["--window", "big"]), &mut { none }).is_err());
     }
 
     #[test]
     fn rows_round_trip() {
-        let d = Display { widescreen: true, fullscreen: FullscreenMode::Borderless, window: (1600, 900), render_scale: Some(2), msaa: 4, vsync: false, camera_widescreen: false, fps_cap: 240, vrr: "off".into(), interp: true, extrapolate: true, frame_latency: 1 };
+        let d = Display { widescreen: true, fullscreen: FullscreenMode::Borderless, window: (1600, 900), render_scale: Some(2), msaa: 4, anisotropy: 16, vsync: false, camera_widescreen: false, fps_cap: 240, vrr: "off".into(), interp: true, extrapolate: true, frame_latency: 1 };
         let rows = d.rows();
         let mut lk = |k: &str| rows.iter().find(|(r, _)| *r == k).map(|(_, v)| v.clone());
         assert_eq!(Display::resolve(&[], &mut lk).unwrap(), d);

@@ -1,11 +1,11 @@
 #!/bin/bash
 # Shared setup for the cross-client match scripts (sourced). Agent run rules: hidden, unfocused windows named per role,
-# volume 3, no adapter, scripted pads only (--padgen: the engine generates each port's pads; no OS input), loopback
+# volume 0, no adapter, scripted pads only (--padgen: the engine generates each port's pads; no OS input), loopback
 # unless lan.sh says otherwise.
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; repo="$(cd "$here/../../../.." && pwd)"
 ws="${GW_WORKSPACE:-E:/Projects/Melee Workspace}"; [ -f "$ws/.env" ] && { set -a; . "$ws/.env"; set +a; }
 B="${EXE:-$repo/build/cargo/${PROFILE:-fast}/melee.exe}"
-export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1} MELEE_WINDOW_UNFOCUSED=1 MELEE_VOLUME=3 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_INPUT=n
+export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1} MELEE_WINDOW_UNFOCUSED=1 MELEE_VOLUME=0 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_INPUT=n
 ids="Tester One|TST#123,Tester Two|FAK#456"   # fake identities only
 frames=${XCLIENT_FRAMES:-900}                  # 15 s games
 # the HARD / soft desync counts of a slippi-netplay log ("... N soft, M HARD desyncs")

@@ -562,7 +562,10 @@ impl SetFlowLayer {
         // the strike board: a guided set's stage step, on the stage select it takes over
         let stage_step = p.phase == PH_PROCEDURE && matches!(p.step, PS_STRIKE | PS_BAN | PS_PICK);
         self.css_step(scene, o, lad, p, &opt);
-        if self.flow != Flow::Guided || !stage_step || scene as u32 != melee_types::GS_SSS {
+        // (a ladder set's stage pick too: the site's stage rule, written by ladder_pick.rs as a guided pick step; a ladder
+        // set without the rule never has a guided cell)
+        let ladder_pick = self.flow == Flow::Ladder && p.ladder_pick && p.front == melee_modes::tu::slippi_proc::PF_GUIDED;
+        if !(self.flow == Flow::Guided || ladder_pick) || !stage_step || scene as u32 != melee_types::GS_SSS {
             self.board = None;
             self.board_frames = 0;
             self.slash = [u16::MAX; 6];
@@ -574,7 +577,7 @@ impl SetFlowLayer {
         // the slash's slam: from the tick a tile turns struck / banned in the shown state; the board's first sight of
         // a tile already out slams nothing
         for (k, id) in ONLINE_STAGES.iter().enumerate() {
-            let out = view.tiles[..view.n].iter().any(|t| t.id == *id && matches!(t.look, TL_STRUCK | TL_BANNED));
+            let out = view.tiles[..view.n].iter().any(|t| t.id == *id && (matches!(t.look, TL_STRUCK | TL_BANNED) || ladder_pick && t.look == melee_modes::tu::slippi_proc::TL_WON));
             self.slash[k] = match (out, self.slash[k]) {
                 (false, _) => u16::MAX,
                 (true, u16::MAX) if self.board_frames == 0 => motion::frames(motion::Motion::Slash),
@@ -584,7 +587,7 @@ impl SetFlowLayer {
         }
         let me = melee_modes::tu::slippi_css::user().0;
         let strip = melee_modes::tu::setflow_view::strip(lad, &sh, &me);
-        self.board = Some(board::BoardData { view, strip, log: self.log, step: p.step, slash: self.slash, frame: self.board_frames, note: board::board_note(p) });
+        self.board = Some(board::BoardData { view, strip, log: self.log, step: p.step, slash: self.slash, frame: self.board_frames, note: board::board_note(p), strike_won: ladder_pick });
         self.board_frames = self.board_frames.saturating_add(1);
     }
 
@@ -594,7 +597,9 @@ impl SetFlowLayer {
         let mut l = self.local;
         l.declared |= matches!(opt.mv, Some(ProcReq::Declare { .. })) || p.my_char.is_some();
         // a set without a procedure has no game number in the cell: the select's games played
-        let game_no = if p.front != PF_OFF { p.game_no } else { u8::try_from(o.game.saturating_add(1)).unwrap_or(u8::MAX) };
+        // (a ladder set's stage pick writes a cell only while it is on: its flow keeps the select's count, so the sequence
+        // never sees the game number change under it)
+        let game_no = if p.front != PF_OFF && !p.ladder_pick { p.game_no } else { u8::try_from(o.game.saturating_add(1)).unwrap_or(u8::MAX) };
         let g = seq_game(game_no, l);
         if g > self.seq.game_no {
             // a new game: its counted score has shown nothing yet
@@ -1284,9 +1289,11 @@ mod tests {
         assert_eq!(demo::parse("16"), Some(16));
         assert_eq!(demo::parse("17"), Some(17));
         assert_eq!(demo::parse("18"), Some(18));
-        assert_eq!(demo::parse("19"), None);
+        assert_eq!(demo::parse("19"), Some(19));
+        assert_eq!(demo::parse("21"), Some(21));
+        assert_eq!(demo::parse("22"), None);
         assert_eq!(demo::parse("0"), None);
-        for n in 1..=18 {
+        for n in 1..=21 {
             let mut sf = SetFlowLayer::with_demo(None);
             for f in 0..5 {
                 let (lad, p, on, _) = demo::state(n, f);
@@ -1295,6 +1302,33 @@ mod tests {
                 sf.step(GS_CSS as u8, true, &o, &lad, &p);
             }
             assert!(sf.active(), "demo {n}");
+        }
+    }
+
+    /// A ladder set's stage rule (ladder_pick.rs): its pick on the stage select is the strike board, in the ladder
+    /// flow, with the picker's last win struck out; the opponent's pick is the same board, mine false; a ladder set
+    /// without the rule (no guided cell) never shows a board.
+    #[test]
+    fn ladder_pick_board() {
+        use melee_modes::tu::slippi_proc::{TL_WON, PS_PICK};
+        for n in 19..=21 {
+            let mut sf = SetFlowLayer::with_demo(None);
+            let (lad, p, on, _) = demo::state(n, 0);
+            let mut o = Online::default();
+            on(&mut o);
+            sf.step(GS_SSS as u8, true, &o, &lad, &p);
+            assert_eq!(sf.flow, Flow::Ladder, "demo {n}");
+            let d = sf.board_data().unwrap_or_else(|| panic!("demo {n}: the board"));
+            assert!(d.strike_won && d.step == PS_PICK);
+            assert_eq!(d.view.mine, n != 20);
+            let won: Vec<u16> = d.view.tiles[..d.view.n].iter().filter(|t| t.look == TL_WON).map(|t| t.id).collect();
+            assert_eq!(won, vec![if n == 20 { demo::PS } else { demo::FD }], "demo {n}: the last win struck out");
+            assert_eq!(d.view.secs, if n == 20 { 17 } else { 24 });
+            assert_eq!(d.note.is_some(), n == 21, "demo {n}: the refusal's note");
+            // no rule: the ladder flow's select, no board
+            let mut sf = SetFlowLayer::with_demo(None);
+            sf.step(GS_SSS as u8, true, &o, &lad, &Proc::default());
+            assert!(sf.board_data().is_none());
         }
     }
 

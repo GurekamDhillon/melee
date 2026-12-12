@@ -7,7 +7,7 @@ export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are
 #   bash tools/rust-port/golden/coverage/card_parity.sh OUTDIR NAME "SCENE" PAD     e.g.
 #   bash tools/rust-port/golden/coverage/card_parity.sh "$TEMP/cp" tt_samus "mode=tt;p1=ck:16" randabs_s1_3600.lua
 # C binary: C_BIN (default _build/agents/sfxparity), copied into _build/agents/${COVERAGE_AGENT:-cardparity}.
-# Headless, no OS input, MELEE_VOLUME=3. Known difference: x1A54 (power-on seconds, image byte 0x1EC..0x1EF) comes
+# Headless, no OS input, MELEE_VOLUME=0. Known difference: x1A54 (power-on seconds, image byte 0x1EC..0x1EF) comes
 # from OSGetTime, the C turbo run's virtual clock vs the engine's host clock.
 set -u
 out="$1"; name="$2"; scene="$3"; pad="$4"
@@ -17,7 +17,7 @@ ws="${GW_WORKSPACE:-E:/Projects/Melee Workspace}"
 exe="${MELEE_EXE:-$wt/build/cargo/${PROFILE:-release}/melee.exe}"
 cbin="${C_BIN:-$ws/_build/agents/sfxparity}"
 padroot="$(cd "$wt/tools/rust-port/golden/coverage/pads" && pwd -W)"
-export MELEE_VOLUME=3 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_TEST_SEED=12345 MELEE_CARD_DIAG=1
+export MELEE_VOLUME=0 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_TEST_SEED=12345 MELEE_CARD_DIAG=1
 mkdir -p "$out"; out="$(cd "$out" && pwd -W)"
 run() { # run c|rust DIR
   rm -rf "$2"; mkdir -p "$2/card"; export MELEE_CARD_PATH="$2/card" MELEE_WINDOW_TITLE="cardparity:$1:$name"

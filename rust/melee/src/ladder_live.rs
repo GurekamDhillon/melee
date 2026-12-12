@@ -177,7 +177,7 @@ impl GameLog {
         for c in crate::live_out::chunks(raw, &self.sizes) {
             if self.bytes + c.len() * 2 > MAX_LOG_BYTES {
                 self.cut = true;
-                self.end();
+                self.send_end_game();
                 return;
             }
             self.push("game_event", Some(&c));
@@ -200,11 +200,11 @@ impl GameLog {
     /// The Game End's bytes, then `end_game`.
     pub fn finish(&mut self, raw: &[u8]) {
         self.events(raw);
-        self.end();
+        self.send_end_game();
     }
 
     /// `end_game` (once).
-    pub fn end(&mut self) {
+    pub fn send_end_game(&mut self) {
         if !self.ended {
             self.push("end_game", None);
             self.ended = true;
@@ -272,7 +272,7 @@ pub fn run(rx: Receiver<In>, cfg: Cfg) {
             Err(RecvTimeoutError::Timeout) => None,
             Err(RecvTimeoutError::Disconnected) => {
                 if let (Some(g), Some(l)) = (game.as_mut(), link.as_mut()) {
-                    g.end();
+                    g.send_end_game();
                     flush(l, g);
                     l.ws.close();
                 }
@@ -285,7 +285,7 @@ pub fn run(rx: Receiver<In>, cfg: Cfg) {
                 In::Start { set, game: n, raw } => {
                     if let (Some(g), Some(l)) = (game.as_mut(), link.as_mut()) {
                         // the last game left without its end: closed for viewers, best effort
-                        g.end();
+                        g.send_end_game();
                         flush(l, g);
                     }
                     if let Some(mut l) = link.take() {
@@ -313,7 +313,7 @@ pub fn run(rx: Receiver<In>, cfg: Cfg) {
         let Some(g) = game.as_mut() else { continue };
         if OVERFLOW.swap(false, Ordering::Relaxed) && !g.ended {
             log(&format!("set {} game {}: the frame queue was full: the rest of the game is not sent", g.set, g.game));
-            g.end();
+            g.send_end_game();
         }
         if g.cut {
             g.cut = false;
@@ -321,7 +321,7 @@ pub fn run(rx: Receiver<In>, cfg: Cfg) {
         }
         if !g.ended && last_input.elapsed() > cfg.idle_end {
             log(&format!("set {} game {}: no frame for {} s: closed for viewers", g.set, g.game, cfg.idle_end.as_secs()));
-            g.end();
+            g.send_end_game();
         }
         if gave_up {
             if g.ended {

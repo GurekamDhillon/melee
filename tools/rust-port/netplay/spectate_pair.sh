@@ -15,7 +15,7 @@ exe="$repo/build/cargo/${PROFILE:-release}/melee.exe"
 relay_exe="$repo/build/cargo/${PROFILE:-release}/melee_relay.exe"
 out="${NP_SCRATCH:-${TEMP:-/tmp}/np}"; mkdir -p "$out"
 port=$((51600 + RANDOM % 300)); sport=$((port + 400)); rport=$((port + 800))
-export MELEE_VOLUME=3 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1
+export MELEE_VOLUME=0 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1
 common=(play --headless --no-audio --iso "$GW_ISO_VANILLA" --time-secs 60 --np-lag-ms "$lag" --np-loss-pct "$loss" --max-frames 9000)
 spec_host=(--np-spectate $sport)
 target="127.0.0.1:$sport"

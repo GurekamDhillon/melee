@@ -1,5 +1,6 @@
 //! gilrs gamepads -> [`RawGamepad`] in SDL conventions, assigned to ports in connection order
-//! (Aurora assigns by SDL player index, which SDL hands out in connection order too).
+//! (Aurora assigns by SDL player index, which SDL hands out in connection order too), except that a port may prefer
+//! a controller by name (the settings overlay's CONTROLS page, [`assign_ports`]).
 use crate::aurora::{NativeButton, RawGamepad};
 use crate::pad::PAD_CHANMAX;
 use crate::plog;
@@ -11,6 +12,46 @@ pub struct Gamepads {
     ports: [Option<GamepadId>; PAD_CHANMAX],
     /// The force-feedback effect playing on each port (dropping one stops it).
     motors: [Option<Effect>; PAD_CHANMAX],
+    /// Per port: the name of the controller that should play there (None: connection order).
+    prefs: [Option<String>; PAD_CHANMAX],
+}
+
+/// Which connected pad sits on which port. `connected` is every pad (id, name) in gilrs' order, `current` the ports
+/// now. A port that prefers a name takes the first such pad (the one already there first); every other pad keeps its
+/// port when it is free, else takes the first free port, in connection order. No preferences: connection order, as
+/// before (a pad keeps its port until it is unplugged). `claim` false (a pad plugged in, maybe mid-match): a preferred
+/// port is taken only while nobody plays on it, so nobody is moved; true (the player changed a Port row) moves pads.
+pub fn assign_ports<I: Copy + PartialEq>(prefs: &[Option<String>; PAD_CHANMAX], current: &[Option<I>; PAD_CHANMAX], connected: &[(I, String)], claim: bool) -> [Option<I>; PAD_CHANMAX] {
+    let mut out: [Option<I>; PAD_CHANMAX] = [None; PAD_CHANMAX];
+    let named = |id: I, n: &str| connected.iter().any(|c| c.0 == id && c.1 == n);
+    let alive = |id: I| connected.iter().any(|c| c.0 == id);
+    let seated = |id: I| current.contains(&Some(id));
+    for p in 0..PAD_CHANMAX {
+        let Some(n) = prefs[p].as_deref() else { continue };
+        if !claim && current[p].is_some_and(|id| alive(id) && !named(id, n)) {
+            continue;
+        }
+        let here = current[p].filter(|&id| named(id, n));
+        let pick = here.or_else(|| connected.iter().find(|c| c.1 == n && !out.contains(&Some(c.0)) && (claim || !seated(c.0)) && !(0..PAD_CHANMAX).any(|q| q != p && prefs[q].as_deref() == Some(n) && current[q] == Some(c.0))).map(|c| c.0));
+        if let Some(id) = pick.filter(|id| !out.contains(&Some(*id))) {
+            out[p] = Some(id);
+        }
+    }
+    for p in 0..PAD_CHANMAX {
+        if let Some(id) = current[p] {
+            if out[p].is_none() && !out.contains(&Some(id)) && connected.iter().any(|c| c.0 == id) {
+                out[p] = Some(id);
+            }
+        }
+    }
+    for c in connected {
+        if !out.contains(&Some(c.0)) {
+            if let Some(p) = out.iter().position(|x| x.is_none()) {
+                out[p] = Some(c.0);
+            }
+        }
+    }
+    out
 }
 
 /// The GameCube rumble motor is on or off; this is the same on a gamepad: both motors, the heavy one stronger.
@@ -92,41 +133,63 @@ impl Gamepads {
                 None
             }
         };
-        let mut me = Self { gilrs, ports: [None; PAD_CHANMAX], motors: Default::default() };
-        me.reassign();
+        let mut me = Self { gilrs, ports: [None; PAD_CHANMAX], motors: Default::default(), prefs: Default::default() };
+        me.reassign(true);
         me
     }
 
     /// No gamepads at all (headless).
     pub fn none() -> Self {
-        Self { gilrs: None, ports: [None; PAD_CHANMAX], motors: Default::default() }
+        Self { gilrs: None, ports: [None; PAD_CHANMAX], motors: Default::default(), prefs: Default::default() }
     }
 
-    fn reassign(&mut self) {
+    /// The ports' preferred controllers (by name); the pads move at once.
+    pub fn set_prefs(&mut self, prefs: [Option<String>; PAD_CHANMAX]) {
+        if self.prefs != prefs {
+            self.prefs = prefs;
+            self.reassign(true);
+        }
+    }
+
+    /// Each port's controller name (None: no gamepad there).
+    pub fn names(&self) -> [Option<String>; PAD_CHANMAX] {
+        let Some(g) = self.gilrs.as_ref() else { return Default::default() };
+        std::array::from_fn(|i| self.ports[i].and_then(|id| g.connected_gamepad(id)).map(|gp| gp.name().to_string()))
+    }
+
+    /// Every connected controller's name, in connection order.
+    pub fn connected_names(&self) -> Vec<String> {
+        self.gilrs.as_ref().map_or_else(Vec::new, |g| g.gamepads().map(|(_, gp)| gp.name().to_string()).collect())
+    }
+
+    /// `claim`: see [`assign_ports`].
+    fn reassign(&mut self, claim: bool) {
         let Some(g) = self.gilrs.as_ref() else { return };
-        for (i, p) in self.ports.iter_mut().enumerate() {
+        for p in self.ports.iter() {
             if let Some(id) = *p {
                 if g.connected_gamepad(id).is_none() {
                     plog!("gw: input: gamepad {id} disconnected");
-                    *p = None;
-                    self.motors[i] = None;
                 }
             }
         }
-        for (id, gp) in g.gamepads() {
-            if self.ports.contains(&Some(id)) {
+        let connected: Vec<(GamepadId, String)> = g.gamepads().map(|(id, gp)| (id, gp.name().to_string())).collect();
+        let new = assign_ports(&self.prefs, &self.ports, &connected, claim);
+        for port in 0..PAD_CHANMAX {
+            if new[port] == self.ports[port] {
                 continue;
             }
-            if let Some(port) = self.ports.iter().position(|p| p.is_none()) {
+            // a pad that left this port takes its rumble with it
+            self.motors[port] = None;
+            if let Some(gp) = new[port].and_then(|id| g.connected_gamepad(id)) {
                 plog!(
                     "gw: input: gamepad \"{}\" ({}) -> port {}",
                     gp.name(),
                     crate::profiles::Family::detect(gp.vendor_id(), gp.product_id(), gp.name()).name(),
                     port + 1
                 );
-                self.ports[port] = Some(id);
             }
         }
+        self.ports = new;
     }
 
     /// Start (`on`) or stop the rumble of the pad on `port`. False when there is no such pad or it has no force
@@ -179,7 +242,7 @@ impl Gamepads {
             }
         }
         if changed {
-            self.reassign();
+            self.reassign(false);
         }
         let mut out: [Option<RawGamepad>; PAD_CHANMAX] = Default::default();
         let Some(g) = self.gilrs.as_ref() else { return out };
@@ -236,5 +299,44 @@ impl Gamepads {
 impl Default for Gamepads {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::assign_ports;
+
+    fn pads(v: &[(u32, &str)]) -> Vec<(u32, String)> {
+        v.iter().map(|(i, n)| (*i, n.to_string())).collect()
+    }
+
+    #[test]
+    fn no_preferences_is_connection_order_and_ports_stick() {
+        let none = Default::default();
+        let c = pads(&[(1, "Xbox"), (2, "DS4")]);
+        assert_eq!(assign_ports(&none, &[None; 4], &c, false), [Some(1), Some(2), None, None]);
+        // pad 1 unplugged: pad 2 keeps port 2; a new pad takes the first free port
+        let c = pads(&[(2, "DS4"), (3, "Pro")]);
+        assert_eq!(assign_ports(&none, &[Some(1), Some(2), None, None], &c, false), [Some(3), Some(2), None, None]);
+    }
+
+    #[test]
+    fn a_preferred_name_takes_its_port() {
+        let mut prefs: [Option<String>; 4] = Default::default();
+        prefs[0] = Some("DS4".into());
+        let c = pads(&[(1, "Xbox"), (2, "DS4")]);
+        // the pads swap: the DS4 to port 1, the Xbox pad to the first free port
+        assert_eq!(assign_ports(&prefs, &[Some(1), Some(2), None, None], &c, true), [Some(2), Some(1), None, None]);
+        // plugged in mid-match (no claim): nobody is moved off a port they play on
+        assert_eq!(assign_ports(&prefs, &[Some(1), None, None, None], &c, false), [Some(1), Some(2), None, None]);
+        // the preferred port free: the DS4 takes it on its own
+        assert_eq!(assign_ports(&prefs, &[None, Some(1), None, None], &c, false), [Some(2), Some(1), None, None]);
+        // a preference whose controller is away leaves the port to the others
+        let c = pads(&[(1, "Xbox")]);
+        assert_eq!(assign_ports(&prefs, &[None; 4], &c, false), [Some(1), None, None, None]);
+        // two of the same name: the one already on the port stays
+        prefs[2] = Some("Xbox".into());
+        let c = pads(&[(1, "Xbox"), (5, "Xbox")]);
+        assert_eq!(assign_ports(&prefs, &[Some(1), None, Some(5), None], &c, false), [Some(1), None, Some(5), None]);
     }
 }

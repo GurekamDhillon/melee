@@ -21,7 +21,7 @@ run() { # name pad
   local name=$1 pad=$2 d="$out/$1" shotargs=()
   [ -n "${PERF:-}" ] || shotargs=(--shots --shot-dir "$d/shots")
   rm -rf "$d"; mkdir -p "$d/shots" "$d/save"; mkdir -p "$d/card/USA/Card A"; cp -r "${CARD:?CARD (the test card files: copied to <card>/USA/Card A)}"/. "$d/card/USA/Card A/"
-  (cd "$d" && env MELEE_VOLUME=3 MELEE_WINDOW_TITLE="pause1 agent: pause_check $name $size (port/envoy-pause1)" \
+  (cd "$d" && env MELEE_VOLUME=0 MELEE_WINDOW_TITLE="pause1 agent: pause_check $name $size (port/envoy-pause1)" \
     MELEE_WASM_MODS="$mods" MELEE_ENVOY_DIR="$d/save" MELEE_CARD_PATH="$d/card" MELEE_ENVOY_ARM=1 MELEE_ENVOY_START_FIGHT=1 MELEE_ENVOY_TEST_DRIVES="${ITEMS:-spark_ring,hop_shot,hop_shot,moon_drops,coin_magnet,fire_lace,noshop}" \
     MELEE_PAD_SCRIPT="$pad" MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WIDESCREEN=1 MELEE_FULLSCREEN=off MELEE_WINDOW="$size" \
     MELEE_UI_LOG=1 MELEE_UI_ASPECT=1 MELEE_RETAIL_SHOT_TICKS="$SHOTS" ${PERF:+MELEE_PROFILE=1 MELEE_WINDOW_OFFSCREEN=0} \

@@ -178,7 +178,7 @@ start_dolphin() {
 start_ours() {
   python -I "$here/dolphin_peer_pads.py" "$ours" "$O" $([ "$mode" = direct ] && echo --direct) || exit 2
   local setpads=(); for g in $(seq 2 $((games + 1))); do setpads+=("MELEE_SLIPPI_SET_PAD_SCRIPT_G$g=$O/pads_gn.txt"); done
-  ( cd "$repo/rust" && env "${setpads[@]}" GW_ISO_VANILLA="$iso" MELEE_INPUT=n MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_HIDDEN=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_VOLUME=3 \
+  ( cd "$repo/rust" && env "${setpads[@]}" GW_ISO_VANILLA="$iso" MELEE_INPUT=n MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_HIDDEN=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_VOLUME=0 \
     MELEE_KEYBOARD=0 MELEE_RETAIL_FIRST=1 MELEE_CARD=0 MELEE_WINDOW_TITLE="${TITLE_PREFIX:-dolphinpeer agent}: $scen" ${ours_lras:+MELEE_NP_LRAS_AT=$ours_lras} \
     MELEE_PAD_SCRIPT="$O/pads_g1.txt" \
     MELEE_SLIPPI_SET_GAMES=$((games + 1)) MELEE_SLIPPI_MM_URL="ws://127.0.0.1:$mmp/v1/queue" MELEE_SLIPPI_NP_PORT=$((mmp + 100)) \

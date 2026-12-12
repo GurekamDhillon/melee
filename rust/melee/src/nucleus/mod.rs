@@ -18,8 +18,8 @@
 //! `<mods>/.nucleus` (a dot folder: the mods scanner skips it) or `MELEE_NUCLEUS_DIR`: catalog.jsonl + state.json (the
 //! catalog and the sync), queue.json (the queue, atomic after every change), thumbs/<fnv64>.img (pictures as served,
 //! trimmed to `MELEE_NUCLEUS_CACHE_MB`, default 200), dl/<fnv64>.bin (downloads, so a retry does not count another
-//! download; trimmed to 400 MB). Costumes install into the skin catalog (`cosmetics::dir`), the rest into the mods dir
-//! (install.rs). The record shapes are the C client's, so one cache folder serves both builds.
+//! download; trimmed to 400 MB). Costumes install as additive skins_host skins (`<mods>/skins-nucleus-<sha16>`), the
+//! rest into the mods dir too (install.rs). The record shapes are the C client's, so one cache folder serves both builds.
 pub mod catalog;
 pub mod http;
 pub mod install;
@@ -90,7 +90,6 @@ struct Shared {
     online: AtomicBool,
     dir: PathBuf,
     mods: PathBuf,
-    cosmetics: PathBuf,
     iso: String,
     api: String,
     cache_cap: u64,
@@ -168,7 +167,7 @@ impl Engine {
             http::set_override(&api);
         }
         let cache_cap = std::env::var("MELEE_NUCLEUS_CACHE_MB").ok().and_then(|v| v.parse::<u64>().ok()).filter(|&v| v > 0).unwrap_or(200) << 20;
-        let sh = Arc::new(Shared { st: Mutex::new(Inner::default()), ver: AtomicU64::new(1), quit: AtomicBool::new(false), online: AtomicBool::new(false), dir, mods, cosmetics: crate::cosmetics::dir(), iso, api, cache_cap });
+        let sh = Arc::new(Shared { st: Mutex::new(Inner::default()), ver: AtomicU64::new(1), quit: AtomicBool::new(false), online: AtomicBool::new(false), dir, mods, iso, api, cache_cap });
         Engine { sh, network: false, seen_ver: 0, seen_installed: 0 }
     }
 
@@ -963,7 +962,8 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
             let (csp, stock) = (art(&f.csp, "csp"), art(&f.stock, "stock"));
             input.push(install::CostumeIn { file_id: f.id, filename: f.filename.clone(), color: f.color.clone(), data: d, csp, stock });
         }
-        install::install_costumes(&sh.cosmetics, &post, input, &mut log)
+        let _ = std::fs::create_dir_all(&sh.mods);
+        install::install_costumes(&sh.mods, &post, input, &mut log)
     } else {
         let input: Vec<install::LooseIn> = got.into_iter().map(|(f, d)| install::LooseIn { file_id: f.id, cat: f.cat, filename: f.filename.clone(), stem: f.stem.clone(), data: d }).collect();
         if disc.is_none() {

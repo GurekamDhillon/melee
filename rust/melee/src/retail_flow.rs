@@ -1661,8 +1661,14 @@ impl RetailPlay {
                 "action:quit" => self.exit_req = Some(false),
                 "action:ladder_account" => crate::ladder_client::account_action(),
                 "overlay" => self.hud_request = Some(on),
-                // presentation only (the renderer's fit): the presenter takes it at its next present
-                "aspect" => self.video.push((c.key.clone(), c.value.clone())),
+                // presentation only (the renderer's fit, and 16:9's widescreen: renderer-side only, the camera mode is
+                // fixed for the run; the game's view hooks keep answering 4:3): the presenter takes it at its next present
+                "aspect" => {
+                    if !melee_engine::view::camera_mode() {
+                        melee_engine::view::set_widescreen(melee_gx::render::PresentAspect::parse(&c.value).is_some_and(|a| a.wide()));
+                    }
+                    self.video.push((c.key.clone(), c.value.clone()));
+                }
                 "vsync" | "fps_cap" | "interp" => {
                     let p = self.pacing.get_or_insert_with(Default::default);
                     match c.key.as_str() {
@@ -1675,12 +1681,6 @@ impl RetailPlay {
                     }
                 }
                 "interp_mode" | "render_scale" | "anisotropy" => self.video.push((c.key.clone(), c.value.clone())),
-                "widescreen" => {
-                    // renderer-side widescreen only (the camera mode is fixed for the run): the game's view hooks keep
-                    // answering 4:3, the presenter widens, the next frame takes the new content aspect
-                    melee_engine::view::set_widescreen(on);
-                    self.video.push((c.key.clone(), c.value.clone()));
-                }
                 "input_display" | "lcancel_indicator" | "no_screen_shake" => {
                     if let Some(pr) = self.practice.as_mut() {
                         let mut op = pr.opts;
@@ -2238,8 +2238,10 @@ impl RetailPlay {
                 "render_scale" => p.set_render_scale(v.parse().ok()),
                 "anisotropy" => p.set_anisotropy(v.parse().unwrap_or(1)),
                 "interp_mode" => p.set_interp_mode(melee_gx::interp::Mode::parse(&v).unwrap_or_default()),
-                "widescreen" => p.set_true_widescreen(melee_engine::view::renderer_widen()),
-                "aspect" => p.renderer.set_present_aspect(melee_gx::render::PresentAspect::parse(&v).unwrap_or_default()),
+                "aspect" => {
+                    p.set_true_widescreen(melee_engine::view::renderer_widen());
+                    p.renderer.set_present_aspect(melee_gx::render::PresentAspect::parse(&v).unwrap_or_default());
+                }
                 _ => {}
             }
             log(&format!("video: {k} = {v} (live)"));

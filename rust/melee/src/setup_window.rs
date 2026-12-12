@@ -1112,10 +1112,13 @@ mod tests {
         // the same values dblclick.rs would set on its own
         let dbl = crate::dblclick::env_defaults(Path::new("x"), None);
         let env = d.to_env();
-        for k in ["MELEE_FULLSCREEN", "MELEE_WIDESCREEN"] {
+        for k in ["MELEE_FULLSCREEN"] {
             let want = dbl.iter().find(|(n, _)| *n == k).map(|(_, v)| v.clone());
             assert_eq!(env.iter().find(|(n, _)| *n == k).and_then(|(_, v)| v.clone()), want, "{k}");
         }
+        // widescreen: dblclick sets none, the game's own default is the same 16:9 (display.rs resolve_aspect)
+        assert_eq!(env.iter().find(|(n, _)| *n == "MELEE_WIDESCREEN").and_then(|(_, v)| v.clone()).as_deref(), Some("1"));
+        assert!(crate::display::resolve_aspect(&[], &mut |_| None, &|_| None).unwrap().wide());
         // an empty settings.txt / iso-path.txt and no environment give exactly these
         let mut none = |_: &str| None;
         assert_eq!(Settings::from_env(&d, &mut none), d);

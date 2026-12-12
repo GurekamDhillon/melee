@@ -31,7 +31,6 @@ const LOG_ROLL_BYTES: u64 = 20 * 1024 * 1024;
 /// The environment defaults of a double-click, as (name, value) pairs; the caller applies only the unset ones.
 pub fn env_defaults(exe_dir: &Path, login: Option<&Path>) -> Vec<(&'static str, String)> {
     let mut v = vec![
-        ("MELEE_WIDESCREEN", "1".to_string()),
         ("MELEE_FULLSCREEN", "borderless".to_string()),
         ("MELEE_SLP_DIR", exe_dir.join("Replays").display().to_string()),
         ("MELEE_LOG_FILE", exe_dir.join(LOG_FILE).display().to_string()),
@@ -287,7 +286,10 @@ mod tests {
     fn defaults_never_override_set_variables() {
         let d = env_defaults(Path::new("C:\\Friend Folder"), Some(Path::new("C:\\Users\\x\\AppData\\Roaming\\Slippi Launcher\\netplay\\User\\Slippi\\user.json")));
         let names: Vec<_> = d.iter().map(|(k, _)| *k).collect();
-        for k in ["MELEE_WIDESCREEN", "MELEE_FULLSCREEN", "MELEE_SLP_DIR", "MELEE_LOG_FILE", "YOUGAME_SLIPPI_USER_JSON", "YOUGAME_SLIPPI_UDP_PORT", "MELEE_SLIPPI_MENUS"] {
+        // no MELEE_WIDESCREEN default: 16:9 is the game's own default now (display.rs resolve_aspect), and an
+        // environment value would override the Aspect ratio row's saved choice at every launch
+        assert!(!names.contains(&"MELEE_WIDESCREEN"));
+        for k in ["MELEE_FULLSCREEN", "MELEE_SLP_DIR", "MELEE_LOG_FILE", "YOUGAME_SLIPPI_USER_JSON", "YOUGAME_SLIPPI_UDP_PORT", "MELEE_SLIPPI_MENUS"] {
             assert!(names.contains(&k), "{k}");
         }
         let get = |k: &str| d.iter().find(|(n, _)| *n == k).unwrap().1.clone();

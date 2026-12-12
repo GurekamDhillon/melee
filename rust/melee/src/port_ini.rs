@@ -102,6 +102,8 @@ pub fn to_port(key: &str, value: &str, ini: &PortIni) -> Vec<(&'static str, Stri
             }
             v
         }
+        // the Aspect ratio row: its 16:9 entry is his widescreen (his file has no 4:3 / 73:60 / stretch of ours)
+        "aspect" => to_port("widescreen", if melee_gx::render::PresentAspect::parse(value).is_some_and(|a| a.wide()) { "1" } else { "0" }, ini),
         "fullscreen" => {
             let (fs, ex) = match value {
                 "borderless" => ("1", "0"),
@@ -208,5 +210,8 @@ dlss_mode quality\n; hand note\nkey_A 88\npad1_A 4096\ngc1_A 256\nds41_Cross 1\n
         // widescreen off also clears true widescreen when the file has it
         let d2 = PortIni::parse("truewidescreen 1\n");
         assert_eq!(to_port("widescreen", "0", &d2), vec![("widescreen", "0".to_string()), ("truewidescreen", "0".to_string())]);
+        // the Aspect ratio row writes his widescreen: on for 16:9, off for the 4:3-frame entries
+        assert_eq!(to_port("aspect", "16:9", &d2), vec![("widescreen", "1".to_string())]);
+        assert_eq!(to_port("aspect", "73:60", &d2), vec![("widescreen", "0".to_string()), ("truewidescreen", "0".to_string())]);
     }
 }

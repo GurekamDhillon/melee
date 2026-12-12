@@ -7,9 +7,9 @@ the default. `--save-display` writes the resolved values back to settings.cfg.
 
 | flag | env / settings key | values | default |
 |---|---|---|---|
-| `--widescreen`, `--no-widescreen` | `MELEE_WIDESCREEN` / `widescreen` | 0, 1 | 0 |
+| `--widescreen`, `--no-widescreen` | `MELEE_ASPECT` / `aspect`, `MELEE_WIDESCREEN` / `widescreen` | 16:9, 4:3, 73:60, stretch | 16:9 (see "Aspect ratio") |
 | `--fullscreen[=borderless\|exclusive]`, `--windowed` | `MELEE_FULLSCREEN` / `fullscreen` | off, borderless, exclusive | off |
-| `--window WxH` | `MELEE_WINDOW` / `window` | e.g. 1920x1080 | 1280x960 (1280x720 with widescreen) |
+| `--window WxH` | `MELEE_WINDOW` / `window` | e.g. 1920x1080 | 1280x720 (1280x960 when the aspect is not 16:9) |
 | `--render-scale N\|auto` | `MELEE_RENDER_SCALE` / `render_scale` | 1..8, auto | auto (follows the window, at most 4) |
 | `--msaa N` | `MELEE_MSAA` / `msaa` | 1, 2, 4, 8 | 1 (off) |
 | `--vsync on\|off` | `MELEE_VSYNC` / `vsync` | on, off | on |
@@ -27,6 +27,7 @@ letterboxes or pillarboxes it inside the window.
 Example `settings.cfg`:
 
 ```
+aspect=16:9
 widescreen=1
 fullscreen=borderless
 render_scale=auto
@@ -73,32 +74,57 @@ There are N x 480 lines internally (8 at most, further capped by the device's 2D
 `auto` picks the smallest scale that covers the window, up to 4. The log line
 `gw: video: render scale N (auto|MELEE_RENDER_SCALE), MSAA Nx` reports the choice.
 
-## Aspect ratio (`aspect`, port/a8-aspect)
+## Aspect ratio (`aspect`, port/a8-aspect; 16:9 default, port/a8-169-default)
 
-How the picture is fitted to the window, as Dolphin's Aspect Ratio setting does (settings.cfg `aspect`, env
-`MELEE_ASPECT` wins; the VIDEO page's "Aspect ratio", live from the next present). Presentation only: the EFB, its
-copies, screenshots (`--shot-dir` reads the EFB), frame hashes and the simulation never see it, so it cannot desync
-and two players may pick different ones (`melee_gx::render::PresentAspect`, `Renderer::blit_rect`).
+How the picture is fitted to the window, as Dolphin's Aspect Ratio setting does (settings.cfg `aspect`; the VIDEO page's
+"Aspect ratio", live from the next present). Presentation only: the EFB, its copies, screenshots (`--shot-dir` reads
+the EFB), frame hashes and the simulation never see it, so it cannot desync and two players may pick different ones
+(`melee_gx::render::PresentAspect`, `Renderer::blit_rect`; the renderer-side widescreen above for 16:9).
 
-| value | widescreen off (4:3 frame) | widescreen on, a wide scene (match) | widescreen on, a 4:3 scene (menus, CSS) |
-|---|---|---|---|
-| `4:3` (default) | 4:3, pillarboxed | the wide frame at its own aspect | 4:3 |
-| `73:60` | 73:60 (narrower), pillarboxed | the wide frame at its own aspect | 73:60 |
-| `stretch` | the whole window | the whole window | the whole window |
+| entry | a match | the menus, CSS, SSS, results (4:3 scenes) |
+|---|---|---|
+| `16:9` (default) | widescreen: Hor+, as wide as the window (4:3..32:9), no bars, not stretched | 4:3, pillarboxed |
+| `4:3` | a 4:3 frame, pillarboxed | 4:3, pillarboxed |
+| `73:60` | a 4:3 frame at 73:60 (narrower), pillarboxed | 73:60, pillarboxed |
+| `stretch` | a 4:3 frame over the whole window | the whole window |
 
+- **16:9 is the widescreen setting.** The old separate "Widescreen 16:9" row is gone: widescreen on is the 16:9 entry,
+  off is one of the other three. The row writes `aspect` and `widescreen` together (so launchers and older builds that
+  read `widescreen` agree with it), and Melee Unlocked's `widescreen` in his port-settings.ini follows it (port_ini.rs).
+  "16:9" is the shape in a 16:9 window or fullscreen on a 16:9 screen (1920x1080, 2560x1440); in another window it is
+  that window's shape (950x577: 1.65), still with no bars, as the renderer's widescreen always was. In a 4:3 window it
+  is 4:3. The default window is 1280x720 with it (1280x960 for the other entries).
+- **Resolution** (display.rs `resolve_aspect`): `--widescreen` (16:9) / `--no-widescreen` (the saved 4:3-frame entry,
+  else 4:3) > `MELEE_ASPECT` > `MELEE_WIDESCREEN` (1: 16:9; 0: the saved 4:3-frame entry, else 4:3) > settings.cfg
+  `widescreen` (the same) > settings.cfg `aspect` > 16:9. An unreadable `aspect` counts as unset (logged at start-up).
+- **Migration: saved settings keep their picture; only a file with neither key gets 16:9.**
+
+  | saved before this change | now |
+  |---|---|
+  | nothing (new install, or never saved) | 16:9 |
+  | `widescreen=1` (with or without an `aspect`) | 16:9 (it was a wide match; with an a8 `aspect=73:60` / `stretch` the menus are now 4:3 instead of 73:60 / stretched) |
+  | `widescreen=0` alone | 4:3 |
+  | `widescreen=0` with `aspect=73:60` / `stretch` | that entry |
+  | `aspect=4:3` / `73:60` / `stretch` alone (widescreen never saved: it was off) | that entry |
+
+  The double-click start (dblclick.rs) no longer sets `MELEE_WIDESCREEN=1` when unset: 16:9 is the default now, and that
+  environment value would have overridden the row's saved choice at every launch. The setup window's own
+  `MELEE_WIDESCREEN` (settings.txt) still wins, as any environment value does; the row then says so when the pick
+  disagrees ("MELEE_WIDESCREEN is set: it wins over settings.cfg").
 - 73:60 is the shape Melee's cameras are authored for (cm/camera.c `1.2173333`; the console's VI paints the 640
   columns into 640 of 720 samples, and Slippi Dolphin's default is "Force 73:60 (Melee)"). A 4:3 frame shown at 4:3
   is 9.6% wider than the console's picture; at 73:60 round things are round.
 - A wide frame is not squeezed: the renderer already corrects its cameras for the wide shape
   (`interp::Widen::for_aspect`, factor (73/60) / aspect), so it is right at its own aspect. This is what Dolphin does
   with the Slippi widescreen code (73/60 x 320/219 = 16/9, shown at 16:9).
-- The default stays `4:3` (the port's picture before this row). Melee Unlocked's default is Auto (73:60 without
-  widescreen, 16:9 with it; render_options.h `AspectMode::Auto`), and it also offers Force 16:9, which our widescreen
-  covers.
+- Melee Unlocked's default is Auto (73:60 without widescreen, 16:9 with it; render_options.h `AspectMode::Auto`).
 - The gd-ui layer (the settings overlay, the set flow's screens) keeps its place in every mode (`Renderer::ui_rect`): at
   73:60 it is the band 4:3 would give (the set flow lays out against the window's 4:3 band, setflow/look.rs), so it
-  is a little wider than the squeezed picture; with stretch it is the window's 4:3 band, as before.
-- `MELEE_ASPECT=stretch` keeps working (it is the key's environment override). An unreadable saved value is `4:3`.
+  is a little wider than the squeezed picture; with stretch it is the window's 4:3 band, as before; at 16:9 the 4:3
+  band of the wide picture.
+- With `widescreen_mode=camera` (fixed for the run) the 16:9 on / off part of a change waits for the next launch.
+- `melee_gx::render::PresentAspect`'s own default stays `4:3`: headless runs and tools that never resolve the setting
+  keep their pixels (16:9 fits exactly as 4:3 does; only the widescreen switch differs, and that is display.rs's).
 
 ## Testing
 

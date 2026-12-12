@@ -18,7 +18,7 @@ fail=0
 for kind in $kinds; do
   p2=fox/cpu9; [ "$kind" = human ] && p2=fox/human
   MELEE_SCENE="mode=lab;at=match;p1=falcon/human;p2=$p2;p3=none;p4=none;stage=fd;match=time;minutes=0;items=off" \
-  MELEE_LAB_TRACE=1 MELEE_LAB_CMDS="$(cat "$out/cmds.txt")" MELEE_VOLUME=3 MELEE_WINDOW_TITLE="labfix lab_flow $kind" \
+  MELEE_LAB_TRACE=1 MELEE_LAB_CMDS="$(cat "$out/cmds.txt")" MELEE_VOLUME=0 MELEE_WINDOW_TITLE="labfix lab_flow $kind" \
   MELEE_PAD_SCRIPT="$out/pads.txt" MELEE_WASM_MODS="$out/mods" MELEE_PAD_IGNORE_ADAPTER=1 \
     "$exe" play --headless --no-audio --iso "$GW_ISO_VANILLA" --max-frames 2450 >"$out/$kind.log" 2>&1
   python "$here/lab_flow.py" check "$out/$kind.log" "$kind" || fail=1

@@ -349,13 +349,14 @@ impl Game for SlpPlay {
 
     fn set_hud(&mut self, lines: Option<Vec<melee_platform::overlay::Line>>) {
         if let Some(p) = self.presenter.as_mut() {
-            p.hud = lines;
+            // --hide-hud: no performance HUD either (a clean picture)
+            p.hud = lines.filter(|_| !melee_engine::present_mask::hud());
         }
     }
 }
 
 /// `melee play --replay FILE.slp [--hash-out CSV] [--max-frames N] [--replay-stay] [--replay-paused | --replay-speed X | --replay-ctl ..]
-/// [--no-audio] [window options]`.
+/// [--no-audio] [--hide-names] [--hide-hud] [window options]`.
 pub fn play(args: &[String], path: &str) -> ExitCode {
     let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
     let has = |k: &str| args.iter().any(|a| a == k);
@@ -405,6 +406,17 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
         log("live: the file is still being written; it plays as it grows (Watch live)");
         Live { path: path.to_string(), len: d.len(), changed: Instant::now(), checked: Instant::now() }
     });
+    // the director camera (director.rs; --camera auto | --camera-script FILE): presentation only
+    if get("--camera").is_some() || get("--camera-script").is_some() {
+        let file = melee_data::slp::read_replay(path).map_err(|e| e.to_string()).and_then(|d| melee_data::slp::parse(&d, true));
+        match file.and_then(|f| crate::director::from_args(args, &f, "replay")) {
+            Ok(_) => {}
+            Err(e) => {
+                eprintln!("play: {e}");
+                return ExitCode::from(2);
+            }
+        }
+    }
     // SAFETY: single-threaded start-up, before the engine reads them.
     unsafe {
         std::env::set_var("MELEE_TEST_SEED", seed.to_string());
@@ -418,6 +430,8 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
         melee_engine::view::set_sim_view((1920.0f32 / 1080.0f32).to_bits());
     }
     crate::replay_modes_active(pl.slippi_version());
+    // --hide-names / --hide-hud (hide.rs): presentation only
+    crate::hide::apply(args, "replay");
     let booted = crate::engine_disc(&iso).and_then(|disc| melee_engine::Engine::boot_vs(disc, 64 << 20, PadSystem::headless(), scn));
     crate::install_replay(pl);
     let e = match booted {

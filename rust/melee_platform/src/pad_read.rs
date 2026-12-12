@@ -280,6 +280,14 @@ impl PadSystem {
         }
     }
 
+    /// Install a new pad script mid-run (a test harness's swap, e.g. a set's next game: retail_flow's PAD_SWAP). The
+    /// host reports the scene and procedure cues the script's waits read ([`crate::script::forget_reports`]) only later
+    /// in the tick, so they still hold the old script's: forgotten here, the new script waits for fresh ones.
+    pub fn swap_script(&mut self, script: Option<PadScript>) {
+        crate::script::forget_reports();
+        self.script = script;
+    }
+
     /// A reader of the same controllers for another thread (see [`PadSampler`]).
     pub fn sampler(&self) -> PadSampler {
         self.sync_keys();

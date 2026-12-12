@@ -38,7 +38,7 @@ mkdir -p "$O"; O="$(cd "$O" && pwd)"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) bin=melee.exe ;; *) bin=melee ;; esac
 B="${EXE:-${CARGO_TARGET_DIR:-$repo/build/cargo}/release/$bin}"
 [ -x "$B" ] || { echo "no engine at $B: cargo build --release -p melee --features real-net (in rust/)" >&2; exit 2; }
-export MELEE_VOLUME=3 MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1
+export MELEE_VOLUME=0 MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1
 P=${PORT:-$((41000 + RANDOM % 9000))}
 command -v hostname >/dev/null || hostname() { uname -n; }
 echo "netplay UDP port $P (no forwarding needed: the matchmaking connection punches it)"

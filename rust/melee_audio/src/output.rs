@@ -881,14 +881,22 @@ pub struct DriverConfig {
 
 impl DriverConfig {
     pub fn from_env(turbo: bool) -> Self {
-        let flag = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty() && v != "0");
-        let low_latency = flag("MELEE_AUDIO_LOW_LATENCY").is_some()
-            || std::env::var("MELEE_AUDIO_MODE").is_ok_and(|v| v.eq_ignore_ascii_case("low"));
+        Self::from_lookup(turbo, &|k| std::env::var(k).ok())
+    }
+
+    /// [`DriverConfig::from_env`] over `get` (a `MELEE_*` name's value; the game answers `MELEE_AUDIO_MODE` and
+    /// `MELEE_AUDIO_BUFFER_MS` from settings.cfg `audio_mode` / `audio_buffer_ms` when the environment has none: its
+    /// AUDIO page). `MELEE_AUDIO_MODE`: `low` = low latency, anything else (`auto`) the default. `MELEE_AUDIO_BUFFER_MS`:
+    /// the device buffer in ms (0 = the device default), `auto` or empty = the mode's own (default device buffer, 5 ms
+    /// in low latency).
+    pub fn from_lookup(turbo: bool, get: &dyn Fn(&str) -> Option<String>) -> Self {
+        let flag = |k: &str| get(k).filter(|v| !v.is_empty() && v != "0");
+        let low_latency = flag("MELEE_AUDIO_LOW_LATENCY").is_some() || get("MELEE_AUDIO_MODE").is_some_and(|v| v.trim().eq_ignore_ascii_case("low"));
         let (mut target_frames, mut buffer_ms) = if low_latency { (2, 5) } else { (12, 0) };
-        if let Ok(v) = std::env::var("MELEE_AUDIO_LATENCY_MS") {
+        if let Some(v) = get("MELEE_AUDIO_LATENCY_MS") {
             target_frames = ((atoi(&v).clamp(5, 200) / 5) as u32).max(1);
         }
-        if let Ok(v) = std::env::var("MELEE_AUDIO_BUFFER_MS") {
+        if let Some(v) = get("MELEE_AUDIO_BUFFER_MS").filter(|v| !v.trim().is_empty() && !v.trim().eq_ignore_ascii_case("auto")) {
             buffer_ms = atoi(&v).clamp(0, 100) as u32;
         }
         let max_frames = target_frames.max(if low_latency { 8 } else { target_frames + 8 });
@@ -898,10 +906,10 @@ impl DriverConfig {
             max_frames,
             buffer_ms,
             low_latency,
-            nofx: std::env::var_os("MELEE_AUDIO_NOFX").is_some(),
-            dump: std::env::var("MELEE_AUDIO_DUMP").ok().filter(|s| !s.is_empty()),
+            nofx: get("MELEE_AUDIO_NOFX").is_some(),
+            dump: get("MELEE_AUDIO_DUMP").filter(|s| !s.is_empty()),
             device: true,
-            device_name: std::env::var("MELEE_AUDIO_DEVICE").ok().filter(|s| !s.is_empty()),
+            device_name: get("MELEE_AUDIO_DEVICE").filter(|s| !s.is_empty()),
         }
     }
 }
@@ -1171,6 +1179,26 @@ mod tests {
         assert_eq!(f32::from_bits(d.gain.load(Ordering::Relaxed)), 0.0);
         melee_core::host_volume::set_milli(1000);
         std::env::remove_var("MELEE_VOLUME");
+    }
+
+    #[test]
+    fn driver_config_modes_and_buffers() {
+        let with = |pairs: &'static [(&'static str, &'static str)]| DriverConfig::from_lookup(false, &move |k| pairs.iter().find(|p| p.0 == k).map(|p| p.1.to_string()));
+        let d = with(&[]);
+        assert!(!d.low_latency && d.target_frames == 12 && d.buffer_ms == 0);
+        let d = with(&[("MELEE_AUDIO_MODE", "low")]);
+        assert!(d.low_latency && d.target_frames == 2 && d.buffer_ms == 5 && d.max_frames == 8);
+        // "auto" (the AUDIO page's default) is the mode's own buffer, in either mode
+        let d = with(&[("MELEE_AUDIO_MODE", "Low"), ("MELEE_AUDIO_BUFFER_MS", "auto")]);
+        assert!(d.low_latency && d.buffer_ms == 5);
+        let d = with(&[("MELEE_AUDIO_MODE", "auto"), ("MELEE_AUDIO_BUFFER_MS", "20")]);
+        assert!(!d.low_latency && d.buffer_ms == 20);
+        let d = with(&[("MELEE_AUDIO_MODE", "low"), ("MELEE_AUDIO_BUFFER_MS", "40")]);
+        assert!(d.low_latency && d.buffer_ms == 40);
+        // out of range clamps as before; the old switch still works
+        assert_eq!(with(&[("MELEE_AUDIO_BUFFER_MS", "500")]).buffer_ms, 100);
+        assert!(with(&[("MELEE_AUDIO_LOW_LATENCY", "1")]).low_latency);
+        assert!(!with(&[("MELEE_AUDIO_LOW_LATENCY", "0")]).low_latency);
     }
 
     #[test]

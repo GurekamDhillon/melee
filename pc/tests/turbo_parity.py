@@ -56,7 +56,7 @@ def main():
                 MELEE_WINDOW_W="640",
                 MELEE_WINDOW_H="480",
                 MELEE_INPUT="none",
-                MELEE_VOLUME="3",
+                MELEE_VOLUME="0",
             )
             command = [args.bash, str(args.runner)]
             command += extra + [f"turbo-parity-{label}", "--iso", str(args.iso)]

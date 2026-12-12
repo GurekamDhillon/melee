@@ -59,7 +59,7 @@ on localhost only (`only-localhost`). It has no crash handler, because the game 
 
 1. Start `tracy-profiler.exe` (the GUI) and leave it on the connect screen. For a headless capture, use
    `tracy-capture.exe -o run.tracy` instead; it waits for the client and writes a file the GUI opens later.
-2. Run the game as usual (hidden window, volume 3, pad script). Optionally add `MELEE_PROFILE=1`; both work together.
+2. Run the game as usual (hidden window, volume 0, pad script). Optionally add `MELEE_PROFILE=1`; both work together.
    `TRACY_NO_EXIT=1` keeps the process alive at exit until the GUI or `tracy-capture` has all the data. Use it for
    short runs, and never in unattended scripts without a capture attached.
 3. Click the client in the GUI, or let `tracy-capture` connect. Tracy buffers from process start, so a capture

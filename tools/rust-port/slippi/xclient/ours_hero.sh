@@ -24,7 +24,7 @@ d="$O/hero-bf"; mkdir -p "$d/replays" "$d/home/appdata" "$d/home/localappdata" "
 MELEE_WINDOW_TITLE="xclient:hero:ours-host" "$B" slippi-netplay --host --port $P --peer 127.0.0.1:$((P+1)) --stage 31 \
   --char 2 --padgen 21 --frames "$frames" --slp-ids "$ids" --out "$d/h.csv" --slp "$d/h.slp" > "$d/h.log" 2>&1 < /dev/null & hp=$!
 APPDATA="$d/home/appdata" LOCALAPPDATA="$d/home/localappdata" MELEE_NO_GC_ADAPTER=1 MELEE_TEST_SCRIPT_PAD_FRAMES=1 \
-  "$H" --iso "$GW_ISO_VANILLA" --headless --volume 0 --settings-path "$d/settings.ini" --user-dir "$d/user" \
+  "$H" --iso "$GW_ISO_VANILLA" --headless --volume 0 --no-music --settings-path "$d/settings.ini" --user-dir "$d/user" \
   --card-dir "$d/cards" --replay-dir "$d/replays" --log-file "$d/hero.log" --frames $((frames + 600)) \
   --online-test direct:20 --local-peer 1:$((P+1)):127.0.0.1:$P --test-stage 31 --script "$HS" --record-native \
   > "$d/hero.out" 2>&1 < /dev/null; xrc=$?

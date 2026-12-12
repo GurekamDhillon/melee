@@ -1545,9 +1545,10 @@ impl Worker {
         let (slp, opp_uid, opp_code, end) = JOBS
             .with(|j| j.iter().find(|x| x.set_id == set_id && x.game_no == game_no).map(|x| (x.slp.clone(), x.opp_uid.clone(), x.opp_code.clone(), x.end)))
             .ok_or("the job is gone")?;
+        let sha = melee_ladder::upload::sha256_hex(&slp);
         let time = auth::now_unix();
         let nonce = auth::nonce().map_err(|e| format!("nonce: {e:?}"))?;
-        let headers = melee_ladder::upload::signed_headers(&key, key_id, set_id, game_no, time, nonce, opp_uid, opp_code, end, &slp);
+        let headers = melee_ladder::upload::signed_headers(&key, key_id, &sha, set_id, game_no, time, nonce, opp_uid, opp_code, end);
         let bearer = self.token().ok_or("signed out")?;
         Ok(UpReq { set_id, game_no, end, bearer, headers, body: slp })
     }

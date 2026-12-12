@@ -251,11 +251,11 @@ impl Client {
     /// writes). The answer's status says what happens to the job: [`upload::upload_outcome`].
     pub fn upload_game(&mut self, key: &InstallKey, job: &Job, stop: &dyn Fn() -> bool) -> Result<Uploaded, String> {
         let key_id = key.id.ok_or("the install key is not registered")?;
+        let sha = upload::sha256_hex(&job.slp);
         let time = auth::now_unix();
         let nonce = auth::nonce().map_err(|e| format!("nonce: {e:?}"))?;
-        let headers = upload::signed_headers(key, key_id, job.set_id, job.game_no, time, nonce, job.opp_uid.clone(), job.opp_code.clone(), job.end, &job.slp);
+        let headers = upload::signed_headers(key, key_id, &sha, job.set_id, job.game_no, time, nonce, job.opp_uid.clone(), job.opp_code.clone(), job.end);
         let bearer = self.bearer()?;
-        let headers: Vec<(&str, String)> = headers.iter().map(|(k, v)| (*k, v.clone())).collect();
         api::upload(&self.base, upload::GAMES_PATH, &bearer, "application/octet-stream", &headers, &job.slp, &api::UPLOAD, stop)
     }
 }

@@ -65,7 +65,6 @@ pub mod spool {
     }
 
     /// Not used by sign-out any more (the spool survives it); kept for an explicit clean-up.
-    #[allow(dead_code)]
     pub fn remove_all(dir: &Path) {
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -214,7 +213,6 @@ pub fn match_ended(was: bool, now: bool) -> bool {
     was && !now
 }
 
-
 /// The upload's path.
 pub const GAMES_PATH: &str = "/ladder/api/games";
 
@@ -231,11 +229,11 @@ pub fn sha256_hex(b: &[u8]) -> String {
 
 /// The signed upload's request headers (besides the bearer token and the content type, which [`crate::api::upload`]
 /// adds), in the order sent: the registered key's id, the set, the game number, `time` (unix seconds), `nonce`
-/// ([`auth::nonce`]), the opponent, how the game ended, and the signature over [`auth::upload_message`].
+/// ([`auth::nonce`]), the opponent, how the game ended, and the signature over [`auth::upload_message`] with `sha`, the
+/// file's [`sha256_hex`] (taken before the time, as the game always did).
 #[allow(clippy::too_many_arguments)]
-pub fn signed_headers(key: &InstallKey, key_id: i64, set_id: i64, game_no: i64, time: i64, nonce: String, opp_uid: String, opp_code: String, end: &str, slp: &[u8]) -> Vec<(&'static str, String)> {
-    let sha = sha256_hex(slp);
-    let msg = auth::upload_message(&sha, set_id, game_no, time, &nonce, &opp_uid, &opp_code, end);
+pub fn signed_headers(key: &InstallKey, key_id: i64, sha: &str, set_id: i64, game_no: i64, time: i64, nonce: String, opp_uid: String, opp_code: String, end: &str) -> Vec<(&'static str, String)> {
+    let msg = auth::upload_message(sha, set_id, game_no, time, &nonce, &opp_uid, &opp_code, end);
     vec![
         ("X-Ladder-Key", key_id.to_string()),
         ("X-Ladder-Set", set_id.to_string()),
@@ -367,7 +365,7 @@ mod tests {
     fn signed_upload_headers() {
         let k = InstallKey::generate().unwrap();
         let slp = b"abc".to_vec();
-        let h = signed_headers(&k, 42, 7, 2, 1000, "n0nce".into(), "uid1".into(), "ZEST#2".into(), "left", &slp);
+        let h = signed_headers(&k, 42, &sha256_hex(&slp), 7, 2, 1000, "n0nce".into(), "uid1".into(), "ZEST#2".into(), "left");
         let names: Vec<&str> = h.iter().map(|(n, _)| *n).collect();
         assert_eq!(names, ["X-Ladder-Key", "X-Ladder-Set", "X-Ladder-Game", "X-Ladder-Time", "X-Ladder-Nonce", "X-Ladder-Opponent-Uid", "X-Ladder-Opponent-Code", "X-Ladder-End", "X-Ladder-Signature"]);
         assert_eq!(h[..8].iter().map(|(_, v)| v.as_str()).collect::<Vec<_>>(), ["42", "7", "2", "1000", "n0nce", "uid1", "ZEST#2", "left"]);

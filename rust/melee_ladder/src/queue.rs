@@ -154,7 +154,6 @@ pub fn code_ok(c: &str) -> bool {
     c.len() <= CODE_MAX && (1..=4).contains(&tag.len()) && tag.bytes().all(|b| b.is_ascii_alphanumeric()) && !num.is_empty() && num.bytes().all(|b| b.is_ascii_digit())
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

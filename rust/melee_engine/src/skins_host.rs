@@ -1177,6 +1177,7 @@ pub fn KirbyRow(fk: i32, c: i32) -> i32 { reg().map_or(-1, |r| r.kirby_row(fk, c
 /// when this install has that skin, its skeleton verdict is shareable, and its `like` colour is `color`.
 pub fn scene_color(n: i32, ck: i32, color: i32) -> i32 {
     static mut SAID: [i32; 6] = [0; 6];
+    unsafe { LAUNCHED = true };
     if (0..4).contains(&n) && (0..255).contains(&color) {
         if let Some(c) = override_color(n, ck, color) {
             return c;
@@ -1207,6 +1208,18 @@ pub fn scene_color(n: i32, ck: i32, color: i32) -> i32 {
 static mut PORT_OVERRIDE: [Option<SkinSource>; 4] = [None; 4];
 /// The last override line logged per port (port, costume, retail colour), so a launch logs once.
 static mut OV_SAID: [Option<([u8; 32], i32, i32)>; 4] = [None; 4];
+
+/// A scene was launched with costumes from this registry and has not ended ([`scene_ended`]): the indices are in use.
+static mut LAUNCHED: bool = false;
+
+/// The match scene is over (scenario::uninstall): the registry may be rebuilt again, and the presentation override,
+/// which is for one launch's setup, is cleared so it can never reach a later match (an online one above all).
+pub fn scene_ended() {
+    unsafe {
+        LAUNCHED = false;
+    }
+    set_port_override([None; 4]);
+}
 
 /// The per-port presentation override (index 0 = port 1). `set_port_override([None; 4])` clears it.
 pub fn set_port_override(ov: [Option<SkinSource>; 4]) {
@@ -1259,15 +1272,17 @@ pub fn add_session_skin(m: SkinMod) {
     }
 }
 
-/// Rebuild the registry from the mounted and session skin mods. Refused while a fighter is loaded ("in match": its
-/// costume rows are in use) and while the snapshot machinery is open ("online": a rollback session, whose costume
-/// profile is frozen from queueing until cleanup, as Melee Unlocked's `freeze_for_online_session` does).
+/// Rebuild the registry from the mounted and session skin mods. Refused while a fighter is loaded or a scene has
+/// launched with a costume from it ("in match": its costume rows are in use) and while a rollback game is alive
+/// (`melee_hoststate::ROLLBACK_LIVE`, the count `slippi_css::rollback_live` keeps: "online"; the costume profile is
+/// frozen for the session, as Melee Unlocked's `freeze_for_online_session` does).
 pub fn rebuild_between_matches() -> Result<(), &'static str> {
     let fighter = unsafe {
         let head = melee_runtime::tu::gobj_native::HSD_GObjPLinkHead;
-        !head.is_null() && !(*head.add(melee_types::HSD_GOBJ_PLINK_FIGHTER as usize)).is_null()
+        (!head.is_null() && !(*head.add(melee_types::HSD_GOBJ_PLINK_FIGHTER as usize)).is_null()) || LAUNCHED
     };
-    rebuild_guard(fighter, crate::snap_host::enabled())?;
+    let online = melee_hoststate::ROLLBACK_LIVE.load(core::sync::atomic::Ordering::SeqCst) > 0;
+    rebuild_guard(fighter, online)?;
     unsafe {
         REG = None;
         OV_SAID = [None; 4];
@@ -1783,6 +1798,11 @@ mod tests {
         add_session_skin(SkinMod { id: "skins-nucleus-x".into(), dir: "x".into(), payload: "x/files".into() });
         add_session_skin(SkinMod { id: "SKINS-NUCLEUS-X".into(), dir: "x".into(), payload: "x/files".into() });
         assert_eq!(unsafe { MODS.len() }, n + 1);
+        scene_color(0, CK_FOX, 0);
+        assert_eq!(rebuild_between_matches(), Err("in match"));
+        set_port_override([Some(src(1)), None, None, None]);
+        scene_ended();
+        assert_eq!(PortOverride(0), None);
         assert_eq!(rebuild_between_matches(), Ok(()));
         assert!(unsafe { REG.is_none() });
         unsafe { MODS.truncate(n) };

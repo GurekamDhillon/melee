@@ -1035,7 +1035,8 @@ pub(crate) fn set_engine_mods(args: &[String]) -> Result<(), String> {
 fn skin_override_test_env() {
     use melee_engine::skins_host::{set_port_override, SkinSource};
     let Some(v) = std::env::var("MELEE_SKIN_OVERRIDE_TEST").ok().filter(|v| !v.is_empty()) else { return };
-    let mut ov = [None; 4];
+    // on top of a --skins map's override (only the ports named here change)
+    let mut ov: [Option<SkinSource>; 4] = std::array::from_fn(|i| melee_engine::skins_host::PortOverride(i as i32));
     for part in v.split(',') {
         let parsed = part.split_once(':').and_then(|(p, h)| Some((p.trim().parse::<usize>().ok().filter(|p| (1..=4).contains(p))?, SkinSource::parse_hex(h.trim())?)));
         match parsed {

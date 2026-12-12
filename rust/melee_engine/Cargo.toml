@@ -13,6 +13,7 @@ backtrace = "0.3"
 melee_core.workspace = true
 melee_types.workspace = true
 melee_runtime.workspace = true
+melee_hoststate.workspace = true
 melee_link.workspace = true
 melee_modes.workspace = true
 melee_platform = { path = "../melee_platform" }

@@ -16,7 +16,9 @@
 //! path into the game is the input boundary: while open it zeroes the owning port's pad (as an exclusive gd-ui
 //! capture does), before the recorder and the rollback submit, so a replay or a netplay peer sees exactly what this
 //! side played. It never masks a replay feed. None of its settings reach the simulation (cosmetics.rs's rule for
-//! skins).
+//! skins), but the GAME page's offline rules (the rows whose help starts "Offline"): `play` reads them at launch, for a
+//! plain offline run only (play.rs `offline_rules_allowed`), and they hold for the whole run; netplay never sees them,
+//! and a recording (.mrpl meta, .slp gameplayCodes) carries them to its playback.
 //!
 //! Reference (behaviour only, reimplemented): Hero's melee-unlocked PC settings overlay (`pc_settings.cpp`: F1 /
 //! Start + D-pad Down, category pages, restart notices).
@@ -383,6 +385,10 @@ impl Overlay {
         }
     }
 
+    /// The GAME page shows "Unlock everything" (and settings.cfg `unlock_all` is read: play.rs). Off: hidden and forced on,
+    /// hidden until the owner has tried it on a fresh card and an old card (Dec 11).
+    pub const UNLOCK_ALL_ROW: bool = false;
+
     /// The pages from the current settings; `volume` the live master volume.
     pub fn new(volume: i32) -> Overlay {
         let onoff = [("Off", "off"), ("On", "on")];
@@ -423,6 +429,8 @@ impl Overlay {
             toggle("no_screen_shake", "No screen shake", false, true, "The rendered camera only; the game's camera is untouched (F7)."),
         ];
         let game = vec![
+            // pc_unlock_all (melee_engine): offline only (play.rs); netplay and the online select always have everything
+            toggle("unlock_all", "Unlock everything", true, false, "Offline: off, your save decides what is unlocked. Online has it all."),
             toggle("skip_intro", "Skip intro movie", false, false, "Boot straight to the title."),
             choice("input_delay", "Offline input delay", &[("0", "0"), ("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5"), ("6", "6"), ("7", "7"), ("8", "8")], "0", false, "Frames, offline matches only: practise netplay's delay."),
             // read as each Slippi-wire match connects (np_hud::online_delay_setting): live from the next match
@@ -434,9 +442,18 @@ impl Overlay {
             },
             // the label is Melee Unlocked's (owner approval pending, 12-09)
             toggle("early_inputs", "Early inputs", true, false, "Send stick and button changes before the frame they are for."),
+            // Slippi's optional codes (melee_core::codes), offline only (play.rs: never netplay or a replay)
+            toggle("skip_results", "Skip results screen", false, false, "Offline VS: back to character select after each match."),
+            choice("frozen_stages", "Frozen stages", &[("Off", "off"), ("Stadium", "stadium"), ("All", "all")], "off", false, "Offline: Stadium never transforms; All also stills Yoshi's, Dream Land, FD."),
+            toggle("no_wobble", "Disable wobbling", false, false, "Offline: a 4th Ice Climbers hit on a grabbed fighter breaks the grab."),
+            toggle("ledge_grab_limit", "Ledge grab limit", false, false, "Offline time-outs: more than 45 ledge grabs loses."),
             link_handler_row(),
+            // Slippi's "Mods: Tournament" gameplay set (melee_core::codes::PRESET_TOURNAMENT), offline only (play.rs)
+            toggle("tournament_mode", "Tournament mode", false, false, "Offline: neutral spawns and the freeze glitch fix (Slippi's set)."),
             toggle("check_updates", "Check for updates", true, false, "Asks melee.rs for a newer version at start; nothing about you is sent."),
         ];
+        // Unlock everything is hidden while UNLOCK_ALL_ROW is off
+        let game: Vec<Row> = game.into_iter().filter(|r| Self::UNLOCK_ALL_ROW || r.key != "unlock_all").collect();
         // CHAT (chat.rs): Melee Unlocked's chat settings, live
         let chat = vec![
             choice("chat_mode", "Chat", &[("Everyone", "0"), ("Friends and Direct", "1"), ("Off", "2")], "0", true, "Who you see and can write to over a Slippi connection."),

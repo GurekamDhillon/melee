@@ -48,7 +48,8 @@ pub fn spectate_path(c: &melee_links::ConnectCode) -> String {
 /// A set on the relay: the two ids of its viewer URL.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LiveSet {
-    pub event: u64,
+    /// Negative for the site's demo replays (`live_stats::DEMO_EVENT`, -1).
+    pub event: i64,
     pub set: u64,
 }
 
@@ -60,8 +61,18 @@ impl LiveSet {
     /// Parse a [`LiveSet::arg`].
     pub fn parse_arg(s: &str) -> Option<LiveSet> {
         let (e, s) = s.split_once('/')?;
-        Some(LiveSet { event: id(e)?, set: id(s)? })
+        Some(LiveSet { event: event_id(e)?, set: id(s)? })
     }
+}
+
+/// An event id: [`id`] with an optional leading `-` (the demo event is -1).
+fn event_id(s: &str) -> Option<i64> {
+    let (neg, d) = match s.strip_prefix('-') {
+        Some(d) => (true, d),
+        None => (false, s),
+    };
+    let n = i64::try_from(id(d)?).ok()?;
+    Some(if neg { -n } else { n })
 }
 
 fn id(s: &str) -> Option<u64> {
@@ -91,7 +102,7 @@ pub fn check_url(base: &Base, url: &str) -> Result<LiveSet, String> {
         return Err(format!("the relay URL is not on the ladder's host ({})", base.host));
     }
     match path.split('/').collect::<Vec<_>>().as_slice() {
-        ["v1", "live", e, s] => match (id(e), id(s)) {
+        ["v1", "live", e, s] => match (event_id(e), id(s)) {
             (Some(event), Some(set)) => Ok(LiveSet { event, set }),
             _ => Err("the relay URL's set ids are not numbers".into()),
         },
@@ -314,7 +325,7 @@ mod tests {
             "wss://melee.rs/v1/live/7",                // not a viewer URL
             "wss://melee.rs/v1/live/7/0/x",
             "wss://melee.rs/v1/sets/7/0/games/1/live", // the ingest, not the viewer
-            "wss://melee.rs/v1/live/-7/0",
+            "wss://melee.rs/v1/live/--7/0",
             "wss://melee.rs/v1/live/1234567890123456/0",
             "wss://melee.rs",
             "ftp://melee.rs/v1/live/7/0",

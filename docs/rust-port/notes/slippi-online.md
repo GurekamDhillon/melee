@@ -1060,7 +1060,7 @@ no play key). No real user.json or Slippi Launcher file was read.
   (`dolphin_peer_pads.py`: the hand starts at (-31, -21.5) and moves 1.24 a frame at full deflection, measured with
   `MELEE_SLIPPI_CSS_TRACE`), Start only on the set's later selects (the fighter is kept), generated in-game pads
   (`MELEE_SLIPPI_NP_PADGEN`), `--slp`, `MELEE_SLIPPI_NP_OUT`, `MELEE_DESYNC_DIR`, and the agent env (`MELEE_INPUT=n`,
-  `MELEE_PAD_IGNORE_ADAPTER=1`, hidden, unfocused, volume 3, a titled window). Dolphin's player plays random pads for
+  `MELEE_PAD_IGNORE_ADAPTER=1`, hidden, unfocused, volume 0, a titled window). Dolphin's player plays random pads for
   `--game-frames`, then runs off the stage until it is out of stocks (`--sd`: a normal stock end in seconds), or quits
   with L+R+A+Start (`--lras`). The relay adds half the round trip each way plus 0..jitter ms per datagram (reordering).
 - `dolphin_peer_summary.py OUT`: per game our live verdict (soft/hard/stale), Dolphin's verdict recomputed from its

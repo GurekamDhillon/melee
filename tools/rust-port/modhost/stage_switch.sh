@@ -12,7 +12,7 @@ if [ -z "${GW_ISO_VANILLA:-}" ] && [ -f "$ws/.env" ]; then set -a; . "$ws/.env";
 [ -n "${GW_ISO_VANILLA:-}" ] || { echo "stage_switch: GW_ISO_VANILLA not set" >&2; exit 2; }
 exe="$repo/build/cargo/${PROFILE:-release}/melee.exe"
 mods="${MODS:-$repo/build/mods}"; d="$(mktemp -d)"; cp "$mods/stage_switch.wasm" "$d/" || exit 2
-export MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_VOLUME=3 MELEE_SCRIPTS=0 MELEE_WASM_MODS="$d" MELEE_ENGINE_PRE_DRAWS=0
+export MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_VOLUME=0 MELEE_SCRIPTS=0 MELEE_WASM_MODS="$d" MELEE_ENGINE_PRE_DRAWS=0
 fail=0
 for r in 1 2; do MELEE_WINDOW_TITLE="stagesw golden run$r" "$exe" golden --engine tu --iso "$GW_ISO_VANILLA" --scenario pad_falcon_fox_fd --frames 3601 --out "$d/r$r.csv" >"$d/r$r.log" 2>&1; done
 n=$(grep -c "^stage switch:" "$d/r1.log")

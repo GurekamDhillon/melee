@@ -10,7 +10,7 @@ EXE=${1:?melee.exe}
 SHOTS_DIR=${2:-}
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
-export MELEE_INPUT=n MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_HIDDEN=1 MELEE_VOLUME=3
+export MELEE_INPUT=n MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_HIDDEN=1 MELEE_VOLUME=0
 export MELEE_SETTINGS_CFG="$T/settings.cfg" MELEE_AUDIO_CFG="$T/audio.cfg"
 INI="$T/port-settings.ini"
 fail() { echo "SETTINGS WINDOW FAIL: $*"; tail -20 "$T"/run*.txt 2>/dev/null; exit 1; }

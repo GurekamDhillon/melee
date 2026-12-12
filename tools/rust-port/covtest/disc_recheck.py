@@ -24,7 +24,7 @@ def one(corpus, id_):
             continue
         os.makedirs(d, exist_ok=True)
         env = dict(os.environ, MELEE_DISC_OUT=os.path.join(d, "disc.tsv"), LLVM_PROFILE_FILE=os.path.join(d, "disc.%p.profraw"),
-                   MELEE_WINDOW_UNFOCUSED="1", MELEE_VOLUME="3")
+                   MELEE_WINDOW_UNFOCUSED="1", MELEE_VOLUME="0")
         subprocess.run([EXE, "slpcheck", "--slp", slp, "--full", "--iso", dol.iso_path(), flag, "--nhv1-out", os.path.join(d, "rust_disc.csv")],
                        env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x40)
         with open(os.path.join(d, "compare.txt"), "w") as f:

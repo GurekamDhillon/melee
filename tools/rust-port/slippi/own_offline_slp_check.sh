@@ -13,7 +13,7 @@ ws="${GW_WORKSPACE:-E:/Projects/Melee Workspace}"; [ -f "$ws/.env" ] && { set -a
 B="${EXE:-$repo/build/cargo/${PROFILE:-$([ -n "${RELEASE:-}" ] && echo release || echo fast)}/melee.exe}"
 O=$1; mkdir -p "$O"
 [ -n "${GW_ISO_VANILLA:-}" ] || { echo "own-offline-slp: no disc (GW_ISO_VANILLA)"; exit 2; }
-export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1} MELEE_VOLUME=3 MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_INPUT=n
+export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1} MELEE_VOLUME=0 MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_INPUT=n
 rc=0
 # name match time-secs (Dream Land N64 is stage 28; a 60 s match passes the first wind, from stage frame ~800)
 while read -r n m secs; do

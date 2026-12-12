@@ -21,7 +21,7 @@ while [ $# -gt 0 ]; do case "$1" in
 base="$here/eff_baseline.tsv"
 tmp="${TEMP:-${TMPDIR:-/tmp}}/effguard.$$"; mkdir -p "$tmp"; trap 'rm -rf "$tmp"' EXIT
 pin=(); [ -n "$cpu" ] && pin=(taskset -c "$cpu")
-export MELEE_INPUT=n MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_HIDDEN=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_VOLUME=3 MELEE_VSYNC=off
+export MELEE_INPUT=n MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_HIDDEN=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_VOLUME=0 MELEE_VSYNC=off
 
 # count <scenario> <frames> <report>: one effprof run; prints the mean instructions per measured tick
 count() {

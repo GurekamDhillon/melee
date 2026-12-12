@@ -52,7 +52,7 @@ python3 -I "$here/mock_mm.py" --port $mmp --stages "$stage" --lag-ms $lag --jitt
 pids+=($!)
 sleep 1
 engine() {
-  MELEE_INPUT=n MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_HIDDEN=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_KEYBOARD=0 MELEE_VOLUME=3 \
+  MELEE_INPUT=n MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_HIDDEN=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_KEYBOARD=0 MELEE_VOLUME=0 \
   MELEE_VSYNC=off MELEE_CARD=0 MELEE_WINDOW_TITLE="reorder:$title" \
   exec "$MELEE" play --iso "$GW_ISO_VANILLA" --skip-intro --slippi-mm "ws://127.0.0.1:$mmp/v1/queue" --slippi-mm-mode direct \
     --slippi-port $((mmp + 100)) --slippi-stage $((stage)) --slippi-code TSTB#001 --slippi-search TSTA#001 --slippi-frames $frames \

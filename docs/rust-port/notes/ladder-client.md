@@ -19,7 +19,11 @@ melee_ladder_copies_agree` fails when a copy drifts from its original. The game 
 re-exports (`ladder_api.rs`, `ladder_auth.rs`, `ladder_proc.rs`, `ladder_stage.rs`) plus what is engine-side: the link paths, the
 settings.cfg lookup (`ladder_auth::configured`), the select's procedure cell and notes, and the whole ladder thread,
 view, faults, set tally and UI in `ladder_client.rs`. Feature `real-net` (rustls + ring + webpki roots, as
-melee_net's) is TLS; the game's `real-net` turns it on. The crate's manifest does not inherit workspace fields, so a
+melee_net's) is TLS; the game's `real-net` turns it on. For other callers (Dec 12): `api::user_agent(suffix)` / `call_raw_as` / `upload_as` / `auth::refresh_as` /
+`Pending::finish_as` tag the User-Agent (`melee-ladder/1 (<suffix>)`; the game's stays `melee-ladder/1`, the melee://
+GET's `melee-links/1`); `Client::set_user_agent_suffix`, `Client::pick` (a ladder set's stage pick) and
+`Client::set_spool_dir` (a spool apart from the game's). The Client's calls (`api::call_status_as`) read a 4xx whose body is not JSON (a proxy's HTML page) as
+that status with no body; the game's `call` / `call_raw` keep it an error, as before. The crate's manifest does not inherit workspace fields, so a
 stable cargo can build it as a git dependency.
 
 ## 1. Sign-in from the client

@@ -9,7 +9,8 @@ use crate::api::{self, Base, Uploaded};
 use crate::auth::{self, Account, InstallKey, Oidc, TokenErr};
 use crate::json::Json;
 use crate::queue::{parse_queue, Queue};
-use crate::upload::{self, Job};
+use crate::stage::{self, Outcome, PickAnswer, StageRule};
+use crate::upload::{self, spool, Job};
 use std::path::{Path, PathBuf};
 
 /// Why a call did not give what was asked.
@@ -71,13 +72,18 @@ pub struct Client {
     /// The account file; the install key is kept beside it ([`auth::key_path_beside`]).
     account_file: PathBuf,
     acc: Option<Account>,
+    /// The User-Agent of every request ([`api::USER_AGENT`], or [`Self::set_user_agent_suffix`]'s).
+    agent: String,
+    /// The upload spool's folder (`ladder-spool` beside the account file unless set: [`Self::set_spool_dir`]).
+    spool_dir: PathBuf,
 }
 
 impl Client {
     /// A client for `base`, signed in when `account_file` holds an account.
     pub fn new(base: Base, oidc: Option<Oidc>, account_file: PathBuf) -> Client {
         let acc = auth::load_at(&account_file);
-        Client { base, oidc, account_file, acc }
+        let spool_dir = spool::dir_beside(&account_file);
+        Client { base, oidc, account_file, acc, agent: api::USER_AGENT.to_string(), spool_dir }
     }
 
     /// The game's own setup: [`api::base`], [`Oidc::configured_with`] (no settings file) and [`auth::account_path`].
@@ -88,6 +94,48 @@ impl Client {
 
     pub fn account_file(&self) -> &Path {
         &self.account_file
+    }
+
+    /// Tag every request's User-Agent: `melee-ladder/1 (<suffix>)` ([`api::user_agent`]; empty: plain).
+    pub fn set_user_agent_suffix(&mut self, suffix: &str) {
+        self.agent = api::user_agent(suffix);
+    }
+
+    pub fn user_agent(&self) -> &str {
+        &self.agent
+    }
+
+    /// The upload spool's folder: `ladder-spool` beside the account file by default. A client on the game's own account
+    /// file ([`Self::from_env`]) shares the game's spool and its `counts.txt` unless it sets another folder: the game
+    /// would then upload the client's spooled games and the two could hand out the same game number. A plugin sets
+    /// its own.
+    pub fn spool_dir(&self) -> &Path {
+        &self.spool_dir
+    }
+
+    pub fn set_spool_dir(&mut self, dir: PathBuf) {
+        self.spool_dir = dir;
+    }
+
+    /// Keep a finished game in the spool until the site took it (or refused it for good): [`spool::write`].
+    pub fn spool_game(&self, job: &Job) -> Result<(), String> {
+        spool::write(&self.spool_dir, job)
+    }
+
+    /// Every game kept in the spool, oldest set and game first ([`spool::load`]; damaged files are deleted).
+    pub fn spooled_games(&self) -> Vec<Job> {
+        spool::load(&self.spool_dir)
+    }
+
+    /// A game leaves the spool (taken, or refused for good).
+    pub fn unspool_game(&self, set_id: i64, game_no: i64) {
+        spool::remove(&self.spool_dir, set_id, game_no)
+    }
+
+    /// The next game number of `set_id`, counted and kept in the spool's `counts.txt` ([`spool::next_no`]).
+    pub fn next_game_no(&self, set_id: i64) -> i64 {
+        let mut counts = spool::load_counts(&self.spool_dir);
+        spool::next_no(&self.spool_dir, &mut counts, set_id)
     }
 
     /// `ladder-key.json` beside the account file.
@@ -118,7 +166,7 @@ impl Client {
         let p = auth::begin(&oidc)?;
         open(&p.url)?;
         let code = p.wait(auth::SIGN_IN_WITHIN, cancelled)?;
-        let acc = p.finish(&oidc, &code)?;
+        let acc = p.finish_as(&self.agent, &oidc, &code)?;
         self.set_account(acc)
     }
 
@@ -140,7 +188,7 @@ impl Client {
             let Some(oidc) = self.oidc.clone() else {
                 return acc.bearer().filter(|_| acc.expires_at > auth::now_unix()).map(str::to_string).ok_or(TokenErr::Failed("no ladder issuer configured".into()));
             };
-            match auth::refresh(&oidc, &acc) {
+            match auth::refresh_as(&self.agent, &oidc, &acc) {
                 Ok(n) => {
                     let _ = auth::save_at(&self.account_file, &n);
                     self.acc = Some(n);
@@ -165,7 +213,8 @@ impl Client {
         })
     }
 
-    /// One API call with the token (a JSON `body`, or none); a 401 refreshes once and asks again.
+    /// One API call with the token (a JSON `body`, or none); a 401 refreshes once and asks again. A 4xx whose body is not
+    /// JSON (a proxy's page) is its status with no body ([`api::call_status_as`]), so it counts as that status.
     pub fn call(&mut self, method: &str, path: &str, body: Option<&str>) -> Result<(u16, Option<Json>), String> {
         self.call_h(method, path, body, &[])
     }
@@ -175,7 +224,7 @@ impl Client {
         let b = body.unwrap_or("");
         let ctype = if b.is_empty() { "" } else { "application/json" };
         let t = self.bearer()?;
-        let r = api::call_raw(&self.base, method, path, &t, ctype, headers, b.as_bytes())?;
+        let r = api::call_status_as(&self.agent, &self.base, method, path, &t, ctype, headers, b.as_bytes())?;
         if r.0 != 401 {
             return Ok(r);
         }
@@ -183,7 +232,7 @@ impl Client {
             a.expires_at = 0;
         }
         let t = self.bearer()?;
-        api::call_raw(&self.base, method, path, &t, ctype, headers, b.as_bytes())
+        api::call_status_as(&self.agent, &self.base, method, path, &t, ctype, headers, b.as_bytes())
     }
 
     /// `GET /ladder/api/me`.
@@ -256,7 +305,32 @@ impl Client {
         let nonce = auth::nonce().map_err(|e| format!("nonce: {e:?}"))?;
         let headers = upload::signed_headers(key, key_id, &sha, job.set_id, job.game_no, time, nonce, job.opp_uid.clone(), job.opp_code.clone(), job.end);
         let bearer = self.bearer()?;
-        api::upload(&self.base, upload::GAMES_PATH, &bearer, "application/octet-stream", &headers, &job.slp, &api::UPLOAD, stop)
+        api::upload_as(&self.agent, &self.base, upload::GAMES_PATH, &bearer, "application/octet-stream", &headers, &job.slp, &api::UPLOAD, stop)
+    }
+
+    /// A ladder set's stage pick ([`stage`]: the previous game's loser picks): `POST /ladder/api/sets/{set}/procedure/moves`
+    /// with [`stage::pick_body`]. A 200 is `Accepted`, a 409 `Refused` with its code mapped ([`stage::refusal`]: `dsr`,
+    /// `not_your_turn`, `not_in_pool`, `stale`, else `Other`), anything else `Failed`. The answer's state (a 200's body,
+    /// a 409's `state`) is folded into `rule` when given ([`stage::fold_answer`]: the set's newest). The answer's
+    /// `seq` is 0 (the game counts its answers; a plugin may set its own). No `X-Procedure-Steps` header is sent. A
+    /// signed-out client's pick is `Failed` too (see [`Self::signed_in`]).
+    pub fn pick(&mut self, set: i64, rev: u32, game: u8, stage: u16, rule: Option<&mut StageRule>) -> PickAnswer {
+        let body = stage::pick_body(rev, game, stage);
+        let r = self.call("POST", &format!("/ladder/api/sets/{set}/procedure/moves"), Some(&body));
+        let (outcome, state) = match &r {
+            Ok((200, Some(j))) => (Outcome::Accepted, Some(j)),
+            Ok((409, Some(j))) => (Outcome::Refused(stage::refusal(j.get("code").and_then(Json::str))), j.get("state")),
+            _ => (Outcome::Failed, None),
+        };
+        // only this set's state (the game folds into the matched set's rule only)
+        let this_set = |st: &Json| match st.get("set_id") {
+            None => true,
+            Some(v) => v.num().map(|n| n as i64) == Some(set),
+        };
+        if let (Some(rule), Some(st)) = (rule, state.filter(|st| this_set(st))) {
+            stage::fold_answer(rule, st);
+        }
+        PickAnswer { set, game, stage, outcome, seq: 0 }
     }
 }
 
@@ -279,6 +353,7 @@ mod tests {
                 let mut b = [0u8; 4096];
                 let head_end = loop {
                     let n = s.read(&mut b).unwrap();
+                    assert!(n > 0, "the client hung up before its request head");
                     req.extend_from_slice(&b[..n]);
                     if let Some(i) = req.windows(4).position(|w| w == b"\r\n\r\n") {
                         break i + 4;
@@ -361,6 +436,75 @@ mod tests {
         // a base that is neither https nor 127.0.0.1 is refused
         c.base = Base { secure: false, host: "10.0.0.1".into(), port: 80 };
         assert!(matches!(c.queue(false), Err(Refusal::Offline(e)) if e.contains("127.0.0.1")));
+        let _ = std::fs::remove_dir_all(c.account_file().parent().unwrap());
+    }
+
+    /// The stage pick: a 200 folds its state into the rule (chosen); a 409 maps its code and folds its state (still
+    /// picking); anything else fails and leaves the rule. The User-Agent carries the caller's tag.
+    #[test]
+    fn stage_picks() {
+        let state_409 = r#"{"set_id":7,"rev":6,"game_no":3,"chosen_stage":null,"excluded_stages":[32,8]}"#;
+        let (port, seen) = site(vec![
+            ("POST /ladder/api/sets/7/procedure/moves ", ans("409 Conflict", &format!(r#"{{"error":"x","code":"dsr","state":{state_409}}}"#))),
+            ("POST /ladder/api/sets/7/procedure/moves ", ans("200 OK", r#"{"set_id":7,"rev":7,"game_no":3,"chosen_stage":31,"excluded_stages":[]}"#)),
+            ("POST /ladder/api/sets/7/procedure/moves ", ans("503 Service Unavailable", "")),
+        ]);
+        let mut c = signed_in(port, "pick");
+        c.set_user_agent_suffix("mu-plugin");
+        let mut rule = stage::parse(&Json::parse(r#"{"stage_rule":"random_then_loser_picks","stage_rev":5,"stage_game":3,"chosen_stage":null,"picker":"me","pick_deadline":100,"excluded_stages":[32]}"#).unwrap()).unwrap();
+        let a = c.pick(7, 5, 3, 32, Some(&mut rule));
+        assert_eq!((a.set, a.game, a.stage, a.outcome), (7, 3, 32, Outcome::Refused(stage::Refusal::Dsr)));
+        assert_eq!((rule.rev, rule.chosen, rule.excluded.clone()), (6, None, vec![32, 8]), "the 409's state folded in");
+        let a = c.pick(7, 6, 3, 31, Some(&mut rule));
+        assert_eq!(a.outcome, Outcome::Accepted);
+        assert_eq!((rule.rev, rule.chosen), (7, Some(31)));
+        assert_eq!(c.pick(7, 7, 3, 2, None).outcome, Outcome::Failed);
+        let seen = seen.lock().unwrap();
+        assert_eq!(String::from_utf8_lossy(&seen[0].1), stage::pick_body(5, 3, 32));
+        assert!(seen.iter().all(|(h, _)| h.contains("\r\nUser-Agent: melee-ladder/1 (mu-plugin)\r\n") && !h.contains("X-Procedure-Steps")));
+    }
+
+    /// A proxy's HTML 401 is a 401: the token is refreshed (with the caller's User-Agent) and the call asked again.
+    #[test]
+    fn an_html_401_refreshes_the_token() {
+        let token = r#"{"access_token":"dddd.eeeeeeeeeeeeeeee.ffff","refresh_token":"r2","expires_in":3600}"#;
+        let (port, seen) = site(vec![
+            ("POST /ladder/api/queue ", ans("401 Unauthorized", "<html><body>401</body></html>")),
+            ("POST /oauth/v2/token ", ans("200 OK", token)),
+            ("POST /ladder/api/queue ", ans("204 No Content", "")),
+        ]);
+        let dir = std::env::temp_dir().join(format!("melee-ladder-client-html401-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let oidc = Oidc { issuer: auth::Issuer::parse(&format!("http://127.0.0.1:{port}")).unwrap(), client_id: "c".into(), project_id: None };
+        let mut c = Client::new(Base::loopback(port), Some(oidc), dir.join("ladder-account.json"));
+        c.set_user_agent_suffix("mu-plugin");
+        c.set_account(Account { refresh_token: "r1".into(), access_token: "aaaa.bbbbbbbbbbbbbbbb.cccc".into(), id_token: String::new(), expires_at: auth::now_unix() + 3600 }).unwrap();
+        c.join().unwrap();
+        assert_eq!(c.account().unwrap().refresh_token, "r2");
+        assert_eq!(auth::load_at(c.account_file()).unwrap().refresh_token, "r2", "the refreshed sign-in is saved");
+        let seen = seen.lock().unwrap();
+        assert!(seen[1].0.contains("\r\nUser-Agent: melee-ladder/1 (mu-plugin)\r\n"));
+        assert!(seen[2].0.contains("Authorization: Bearer dddd.eeeeeeeeeeeeeeee.ffff\r\n"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The spool: beside the account file by default, or the caller's own folder.
+    #[test]
+    fn spool_dirs() {
+        let mut c = signed_in(1, "spool");
+        assert_eq!(c.spool_dir(), c.account_file().with_file_name("ladder-spool"));
+        let own = std::env::temp_dir().join(format!("melee-ladder-client-ownspool-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&own);
+        c.set_spool_dir(own.clone());
+        assert_eq!((c.next_game_no(7), c.next_game_no(7), c.next_game_no(8)), (1, 2, 1));
+        let job = Job { set_id: 7, slp: b"abc".to_vec(), opp_uid: "u".into(), opp_code: "ZEST#2".into(), end: "game", game_no: 2, tries: 0, next_at: None };
+        c.spool_game(&job).unwrap();
+        assert!(own.join("job-7-2.slp").exists() && !c.account_file().with_file_name("ladder-spool").exists());
+        let v = c.spooled_games();
+        assert_eq!((v.len(), v[0].set_id, v[0].game_no, v[0].slp.clone()), (1, 7, 2, b"abc".to_vec()));
+        c.unspool_game(7, 2);
+        assert!(c.spooled_games().is_empty());
+        let _ = std::fs::remove_dir_all(&own);
         let _ = std::fs::remove_dir_all(c.account_file().parent().unwrap());
     }
 }

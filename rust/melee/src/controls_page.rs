@@ -204,7 +204,7 @@ fn build(st: &State, pads: &PadSystem, device: Device) -> Vec<Row> {
     let bind_help = "A, then press the button. Left / right picks one.";
     match device {
         Device::Keyboard => {
-            let lay = ctl::key_layout(&keyboard_now(pads));
+            let lay = ctl::key_layout(&keyboard_now(st, pads));
             let keys = ctl::key_choices();
             for &i in KEY_ROW_ORDER.iter() {
                 let mut opts: Vec<(String, String)> = vec![("None".into(), "0".into())];
@@ -239,7 +239,7 @@ fn build(st: &State, pads: &PadSystem, device: Device) -> Vec<Row> {
         Device::GameCube => {
             // nothing of ours touches a GameCube controller's sticks or triggers: the rows say so instead of a value
             for (key, label) in [(DEADZONE, "Stick deadzone"), (RADIUS, "Stick radius"), (TRIGGER, "Trigger press")] {
-                let mut r = Row::readout(key, label, "", GC_NOTE);
+                let mut r = Row::readout(key, label, "", "The adapter's values reach the game as read.");
                 r.note = GC_NOTE.into();
                 v.push(r);
             }
@@ -253,14 +253,18 @@ fn build(st: &State, pads: &PadSystem, device: Device) -> Vec<Row> {
 /// The analog rows' note on a GameCube controller.
 pub const GC_NOTE: &str = "Not used for GameCube controllers";
 
-/// Port 1's keyboard table, or the layout a launch gives a fresh player (aurora's preset) when none is set: the
+/// Port 1's keyboard table, or the layout a launch gives a fresh player (aurora's preset) when there is none yet: the
 /// page edits that, so a first binding never leaves the other keys unbound (the settings window and pad-script runs
-/// start with no keyboard table).
-fn keyboard_now(pads: &PadSystem) -> KeyboardBindings {
-    if pads.keyboard[0].is_set() {
-        pads.keyboard[0].clone()
-    } else {
+/// start with no keyboard table). Not when the file has `key_*` lines (a player who unbound every key keeps that) or
+/// with `MELEE_KEYBOARD=0`.
+fn keyboard_now(st: &State, pads: &PadSystem) -> KeyboardBindings {
+    let fresh = !pads.keyboard[0].is_set()
+        && std::env::var("MELEE_KEYBOARD").map_or(true, |v| v != "0")
+        && !std::fs::read_to_string(st.bindings()).is_ok_and(|t| t.lines().any(|l| l.trim_start().starts_with("key_")));
+    if fresh {
         KeyboardBindings::preset_default()
+    } else {
+        pads.keyboard[0].clone()
     }
 }
 
@@ -275,12 +279,17 @@ fn connected_note(pads: &PadSystem, device: Device) -> String {
     }
 }
 
-/// The family on the first port that has a gamepad (else the keyboard): what the page shows first.
+/// The controller on the first port that has one (a GC adapter port: GameCube; a gamepad: its family), else the
+/// keyboard: what the page shows first.
 fn first_device(pads: &PadSystem) -> Device {
-    if pads.sources.contains(&melee_platform::Source::Adapter) {
-        return Device::GameCube;
-    }
-    pads.pad_families().iter().flatten().map(|f| Device::Pad(*f)).find(|d| DEVICES.contains(d)).unwrap_or(Device::Keyboard)
+    let fam = pads.pad_families();
+    (0..4)
+        .find_map(|i| match pads.sources[i] {
+            melee_platform::Source::Adapter => Some(Device::GameCube),
+            melee_platform::Source::Gamepad => fam[i].map(Device::Pad).filter(|d| DEVICES.contains(d)),
+            _ => None,
+        })
+        .unwrap_or(Device::Keyboard)
 }
 
 /// Each tick (the overlay's live changes this tick in `changes`): keep the page's rows current while it is open,
@@ -344,6 +353,10 @@ pub fn tick(o: &mut Overlay, pads: &mut PadSystem, live: &[melee_types::PADStatu
         let dev = *o.controls.device.get_or_insert_with(|| first_device(pads));
         let rows = build(&o.controls, pads, dev);
         o.replace_rows(PAGE, rows);
+    }
+    if o.controls.device == Some(Device::GameCube) {
+        // the adapter can come and go while the page is open (the rows rebuild on gilrs pads only)
+        o.set_note(DEVICE, connected_note(pads, Device::GameCube));
     }
     let hz = pads.adapter_poll_hz();
     o.set_readout(POLL, &hz.map_or("-".to_string(), |h| format!("{} Hz", h.round() as i32)));
@@ -432,7 +445,7 @@ fn apply(o: &mut Overlay, pads: &mut PadSystem, c: &Change) -> bool {
         // a GameCube controller has nothing of ours to change (its rows are readouts)
         Device::GameCube => return false,
         Device::Keyboard => {
-            let mut lay = ctl::key_layout(&keyboard_now(pads));
+            let mut lay = ctl::key_layout(&keyboard_now(st, pads));
             if key == "action:ctl_reset" {
                 lay = ctl::key_layout(&KeyboardBindings::preset_default());
             } else if let Some(i) = key.strip_prefix(BIND).and_then(|n| n.parse::<usize>().ok()).filter(|&i| i < 20) {

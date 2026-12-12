@@ -576,15 +576,17 @@ pub fn prepare(args: &[String]) -> Option<Result<(Vec<String>, Vec<String>), Vec
     Some(Ok((p.play_args, p.notes)))
 }
 
-/// Apply the launcher's controls (`MELEE_PORT_SETTINGS`, melee_platform::bindings) and `MELEE_BACKGROUND_INPUT`
-/// to a freshly made pad system. Nothing changes without them.
+/// Apply the launcher's controls (`MELEE_PORT_SETTINGS`, melee_platform::bindings; else the settings overlay's own
+/// port-settings.ini / controllers.ini, controls_page.rs) and `MELEE_BACKGROUND_INPUT` to a freshly made pad system.
+/// Nothing changes without them.
 pub fn apply_input(pads: &mut melee_platform::PadSystem) {
     if std::env::var("MELEE_BACKGROUND_INPUT").is_ok_and(|v| v == "1") {
         pads.background_input = true;
     }
-    // controller profiles (melee_platform::profiles): --controllers / MELEE_CONTROLLERS, --pad-profile, --socd
+    // controller profiles (melee_platform::profiles): --controllers / MELEE_CONTROLLERS, --pad-profile, --socd, else the
+    // settings overlay's controllers.ini (controls_page.rs)
     let args: Vec<String> = std::env::args().collect();
-    match melee_platform::profiles::from_args(&args) {
+    match crate::controls_page::load_profiles(&args) {
         Ok(Some(set)) => {
             for w in &set.warnings {
                 eprintln!("controllers: {w}");
@@ -595,7 +597,14 @@ pub fn apply_input(pads: &mut melee_platform::PadSystem) {
         Ok(None) => {}
         Err(e) => eprintln!("controllers: {e} (profiles off)"),
     }
-    let Some(text) = std::env::var_os("MELEE_PORT_SETTINGS").and_then(|p| std::fs::read_to_string(p).ok()) else { return };
+    // the ports' preferred controllers (the CONTROLS page's Port rows)
+    let prefs = crate::controls_page::port_prefs();
+    if prefs.iter().any(Option::is_some) {
+        eprintln!("controls: port preferences {prefs:?}");
+        pads.set_port_prefs(prefs);
+    }
+    // the launcher's file (MELEE_PORT_SETTINGS), else the CONTROLS page's port-controls.ini when it wrote one
+    let Some(text) = crate::controls_page::startup_bindings_path().and_then(|p| std::fs::read_to_string(p).ok()) else { return };
     let b = melee_platform::bindings::parse(&text);
     if b.lines == 0 && b.rumble.is_none() {
         return;
@@ -617,6 +626,7 @@ pub fn apply_input(pads: &mut melee_platform::PadSystem) {
     }
     eprintln!("launcher-compat: rumble {} (gamepad force feedback and the adapter's motors)", if pads.rumble { "on" } else { "off" });
     pads.gc_maps = b.gc;
+    pads.controls_changed();
 }
 
 #[cfg(test)]

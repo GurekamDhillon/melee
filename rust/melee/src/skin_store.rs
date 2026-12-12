@@ -321,7 +321,22 @@ fn installed_hashes(mods: &Path) -> std::collections::HashSet<String> {
 
 /// The mod id a skin installs as.
 pub fn mod_id(src: &SkinSource) -> String {
-    format!("skins-nucleus-{}", &src.hex()[..16])
+    format!("skins-nucleus-{}", install_key(src))
+}
+
+/// The 16 hex digits an install is keyed on (its mod folder and its payload folder): the main file's SHA-256 alone,
+/// or, with a partner, SHA-256 over the raw 64 bytes `main sha256 || partner sha256`, so the same main file with
+/// another partner file is its own install instead of replacing the first (amendment A5).
+pub fn install_key(src: &SkinSource) -> String {
+    match src.partner {
+        None => src.hex()[..16].to_string(),
+        Some(p) => {
+            let mut b = [0u8; 64];
+            b[..32].copy_from_slice(&src.sha256);
+            b[32..].copy_from_slice(&p.sha256);
+            hex32(&melee_data::sysfiles::sha256(&b))[..16].to_string()
+        }
+    }
 }
 
 /// Popo -> Nana, Zelda -> Sheik (catalog FIGHTERS order).
@@ -375,8 +390,9 @@ pub fn write_mod(mods: &Path, src: &SkinSource, prov: &Provenance, dat: &[u8], p
     let id = mod_id(src);
     let dir = mods.join(&id);
     // the payload paths are mounted over the disc by path: each skin's own folder, so two skins never collide
-    let rel = format!("skins/{}/skin.dat", &src.hex()[..16]);
-    let prel = format!("skins/{}/partner.dat", &src.hex()[..16]);
+    let key = install_key(src);
+    let rel = format!("skins/{key}/skin.dat");
+    let prel = format!("skins/{key}/partner.dat");
     let pjson = pjson.replace("skins/partner.dat", &prel);
     let name: String = prov.title.chars().filter(|c| (' '..='~').contains(c)).take(23).collect();
     let name = if name.trim().is_empty() { src.short() } else { name.trim().to_string() };
@@ -767,7 +783,7 @@ mod tests {
         let dir = st.mods.as_deref().unwrap().join(mod_id(&s));
         let j = std::fs::read_to_string(dir.join("mod.json")).unwrap();
         assert!(j.contains("\"partner_file\": 2") && j.contains("partner.dat") && j.contains("PlyNana5KAq_Share_joint") && j.contains("\"retail\": \"popo\""), "{j}");
-        assert_eq!(std::fs::read(dir.join(format!("files/skins/{}/partner.dat", &s.hex()[..16]))).unwrap(), nana);
+        assert_eq!(std::fs::read(dir.join(format!("files/skins/{}/partner.dat", install_key(&s)))).unwrap(), nana);
         // queued for the game thread, not rebuilt here
         assert!(melee_engine::skins_host::pending_skins() >= 1);
     }
@@ -821,5 +837,32 @@ mod tests {
         assert!(installed(&st).is_empty());
         // and the unit itself is fine
         assert!(write_mod(&mods, &ic_src(1, &popo, &nana), &p, &popo, Some(&nana)).is_ok());
+    }
+
+    #[test]
+    fn install_key_covers_both_halves() {
+        let mock = Mock::start();
+        let st = store("ic_key", &mock);
+        let mods = st.mods.clone().unwrap();
+        let (popo, n1, n2) = (costume_of("Popo", "Or", 20), costume_of("Nana", "Aq", 21), costume_of("Nana", "Aq", 22));
+        let (a, b) = (ic_src(1, &popo, &n1), ic_src(1, &popo, &n2));
+        // the exact encoding: SHA-256 over main sha || partner sha (raw bytes), first 16 hex digits
+        let mut raw = a.sha256.to_vec();
+        raw.extend_from_slice(&a.partner.unwrap().sha256);
+        assert_eq!(mod_id(&a), format!("skins-nucleus-{}", &hex32(&melee_data::sysfiles::sha256(&raw))[..16]));
+        assert_ne!(mod_id(&a), mod_id(&b));
+        // without a partner: the main file's own sha16, as before
+        let fox = costume("Gr", 23);
+        assert_eq!(mod_id(&src(1, 1, &fox)), format!("skins-nucleus-{}", &src(1, 1, &fox).hex()[..16]));
+        // the same Popo with another Nana is a second install, not a replacement
+        write_mod(&mods, &a, &Provenance::default(), &popo, Some(&n1)).unwrap();
+        write_mod(&mods, &b, &Provenance::default(), &popo, Some(&n2)).unwrap();
+        let mut got = installed(&st);
+        got.sort();
+        let mut want = vec![mod_id(&a), mod_id(&b)];
+        want.sort();
+        assert_eq!(got, want);
+        assert_eq!(std::fs::read(mods.join(mod_id(&a)).join(format!("files/skins/{}/partner.dat", install_key(&a)))).unwrap(), n1);
+        assert_eq!(std::fs::read(mods.join(mod_id(&b)).join(format!("files/skins/{}/partner.dat", install_key(&b)))).unwrap(), n2);
     }
 }

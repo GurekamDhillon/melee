@@ -20,7 +20,7 @@ ws="${GW_WORKSPACE:-E:/Projects/Melee Workspace}"; set -a; . "$ws/.env" >/dev/nu
 B="${EXE:-$repo/build/cargo/${PROFILE:-fast}/melee.exe}"; O=$1; shift; mkdir -p "$O"
 mmp=43170; frames=900; mode=direct; typed=0; css=0
 while [ $# -gt 0 ]; do case "$1" in --mm-port) mmp=$2; shift ;; --frames) frames=$2; shift ;; --mode) mode=$2; shift ;; --type-code) typed=1 ;; --css) css=1 ;; esac; shift; done
-export MELEE_INPUT=n MELEE_VOLUME=3 MELEE_WINDOW_HIDDEN=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_KEYBOARD=0
+export MELEE_INPUT=n MELEE_VOLUME=0 MELEE_WINDOW_HIDDEN=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_KEYBOARD=0
 rm -f "$O/a.csv" "$O/b.csv"
 python -I "$here/mock_mm.py" --port $mmp > "$O/mm.log" 2>&1 & mm=$!
 sleep 2

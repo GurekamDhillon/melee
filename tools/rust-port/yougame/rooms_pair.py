@@ -21,7 +21,7 @@ processes every second and fails on a relaunch (a third process, or a relaunch l
   hears `cancel`, nothing is paired.
 Both peers walk the menus by pad script to the online select (tools/rust-port/menus/slippi_online*_css.txt), lock in,
 and the match windows write per-frame Slippi checksums (MELEE_SLIPPI_NP_OUT) that must be equal.
-Every game run: MELEE_INPUT=n, MELEE_PAD_IGNORE_ADAPTER=1, MELEE_WINDOW_HIDDEN=1, MELEE_VOLUME=3, a titled window,
+Every game run: MELEE_INPUT=n, MELEE_PAD_IGNORE_ADAPTER=1, MELEE_WINDOW_HIDDEN=1, MELEE_VOLUME=0, a titled window,
 a hard timeout. At most two game processes at once (each menu process hands over to its match process).
 """
 import argparse, os, subprocess, sys, time
@@ -79,7 +79,7 @@ def main():
     time.sleep(1.5)
     base = dict(os.environ)
     base.update({k: v for k, v in env_file().items() if k.startswith("GW_ISO")})
-    base.update(MELEE_INPUT="n", MELEE_VOLUME="3", MELEE_WINDOW_HIDDEN="1", MELEE_PAD_IGNORE_ADAPTER="1", MELEE_WINDOW_UNFOCUSED="1",
+    base.update(MELEE_INPUT="n", MELEE_VOLUME="0", MELEE_WINDOW_HIDDEN="1", MELEE_PAD_IGNORE_ADAPTER="1", MELEE_WINDOW_UNFOCUSED="1",
                 MELEE_KEYBOARD="0", MELEE_RETAIL_FIRST="1", MELEE_CARD="0", MELEE_SLIPPI_MM_URL=f"ws://127.0.0.1:{a.mm_port}/v1/queue",
                 MELEE_SLIPPI_NP_FRAMES=str(a.frames), MELEE_SLIPPI_NP_MAX_SECONDS="240", MELEE_SLIPPI_NP_PADGEN="7")
     menus = REPO / "tools/rust-port/menus"

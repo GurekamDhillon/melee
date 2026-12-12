@@ -10,7 +10,7 @@ export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 exe=$1; out=$2; mkdir -p "$out"
-export MELEE_VOLUME=3 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_INPUT=n MELEE_INTERP=1 MELEE_MEM_EVERY=300
+export MELEE_VOLUME=0 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_INPUT=n MELEE_INTERP=1 MELEE_MEM_EVERY=300
 max_kb=${INTERP_SYS_GROWTH_KB:-16384}
 fail=0
 # system heap KB at the first mem line from tick 600 on, and at the last: the growth

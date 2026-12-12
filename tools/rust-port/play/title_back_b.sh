@@ -16,7 +16,7 @@ mods=""
 if [ -f "$repo/build/mods/browser.wasm" ] && [ -f "$repo/build/mods/lab.wasm" ]; then
   mods="$out/mods"; mkdir -p "$mods"; cp "$repo/build/mods/browser.wasm" "$repo/build/mods/lab.wasm" "$mods/"
 fi
-MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_CARD=0 MELEE_VOLUME=3 MELEE_WIDESCREEN=0 MELEE_DEBUG_MENU=${TB_DEBUG_MENU:-} \
+MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_CARD=0 MELEE_VOLUME=0 MELEE_WIDESCREEN=0 MELEE_DEBUG_MENU=${TB_DEBUG_MENU:-} \
   MELEE_WASM_MODS="$mods" MELEE_WINDOW_TITLE="title_back_b" MELEE_PAD_SCRIPT="$here/title_back_b.txt" \
   "$exe" play $mode --no-audio --skip-intro --iso "$GW_ISO_VANILLA" --max-frames 800 >"$out/run.log" 2>&1; rc=$?
 grep "^play: tick [0-9]*: scene \|^modhost: ui: " "$out/run.log"

@@ -18,7 +18,7 @@ w() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else echo "$1"; fi
 fail=0
 run() { # name frames match [env...]
   local name=$1 frames=$2 match=$3; shift 3
-  env MELEE_WINDOW_HIDDEN=1 MELEE_VOLUME=3 MELEE_WINDOW_TITLE="sfx_check $name" MELEE_SFX_LOG="$(w "$out/$name.sfx")" MELEE_AUDIO_DBG=1 "$@" \
+  env MELEE_WINDOW_HIDDEN=1 MELEE_VOLUME=0 MELEE_WINDOW_TITLE="sfx_check $name" MELEE_SFX_LOG="$(w "$out/$name.sfx")" MELEE_AUDIO_DBG=1 "$@" \
     timeout 900 "$exe" play --iso "$GW_ISO_VANILLA" --match "$match" --items "very high" --headless --max-frames "$frames" >"$out/$name.log" 2>&1
   local s; s=$(python "$here/sfxlog_summary.py" "$out/$name.sfx" 2>&1)
   local starts; starts=$(echo "$s" | head -1)

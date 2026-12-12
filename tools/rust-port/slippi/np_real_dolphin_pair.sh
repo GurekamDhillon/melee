@@ -25,7 +25,7 @@ DOL="${DOL:-$ws/_build/dolphin-slippi6}"; DW=$(cygpath -w "$DOL")
 B="${EXE:-$repo/build/cargo/${PROFILE:-$([ -n "${RELEASE:-}" ] && echo release || echo fast)}/melee.exe}"
 AV="${APPV:-4.0.0-mainline-beta.20}"   # the engine's default appVersion, sent by both clients
 F=${FRAMES:-2400}
-export MELEE_VOLUME=3 MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1
+export MELEE_VOLUME=0 MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1
 ACCT="$ws/_build/dolphin-netplay"
 mkuser() {  # NAME ACCTNUM OTHERNUM: a throwaway user dir (never prints an account field)
   local u="$DOL/user$1"; rm -rf "$u"; mkdir -p "$u/Config" "$u/Slippi" "$O/slp_$1"

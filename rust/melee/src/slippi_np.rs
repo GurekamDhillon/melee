@@ -818,10 +818,14 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
     let start_at = std::env::var("MELEE_NP_START_AT").ok().and_then(|v| v.parse::<i32>().ok());
     // this side's pad for session frame `ff`, each frame once (last_local)
     let lpi = local_port as usize;
+    // --padgen bot[:SEED] (MELEE_SLIPPI_NP_PADGEN=bot): the test-only pad bot (pad_bot.rs), one pad per frame, shared by
+    // this loop and the session's live sample
+    let bot = crate::pad_bot::for_netplay(args, local_port, remote_port, tag).map(|b| std::rc::Rc::new(std::cell::RefCell::new(crate::pad_bot::Feed::new(b, tag))));
     let local_pad = move |ff: i32| {
         let mut i = match padgen {
             // the delay frames (online 1..=delay) are neutral, as tick_slippi and Slippi Dolphin send them (rv31)
             _ if online(ff) <= delay => melee_net::session::rb_neutral_raw(),
+            _ if bot.is_some() => bot.as_ref().map_or_else(melee_net::session::rb_neutral_raw, |b| b.borrow_mut().pad(ff)),
             Some(g) => melee_net::session::rb_gen(g, lpi * 2, ff),
             // a txt script from its index 0 on online delay + 1 (rv36)
             None => crate::netmatch::script_input_online(lpi, online(ff), delay, shift),
@@ -948,7 +952,8 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
         let extra = step.advance as i32;
         if s.frame_input.is_none() {
             // a frame live_sample reaches before this loop did (a catch-up tick): the same pad, never a placeholder
-            s.frame_input = Some(Box::new(move |ff| local_pad(ff)));
+            let lp = local_pad.clone();
+            s.frame_input = Some(Box::new(move |ff| lp(ff)));
         }
         for ff in (last_local + 1).max(f)..=f + delay + extra {
             let i = local_pad(ff);

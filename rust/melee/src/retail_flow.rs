@@ -2515,6 +2515,13 @@ impl Drop for SysHeap {
     }
 }
 
+/// `MELEE_PAD_BOT` (test runs only, pad_bot.rs): the offline pad bot drives its channels in a match, after the pad script.
+fn attach_pad_bot(pads: &mut PadSystem, headless: bool) {
+    if let Some(mut b) = crate::pad_bot::Offline::from_env(headless) {
+        pads.bot = Some(Box::new(move |st| b.apply(st)));
+    }
+}
+
 pub fn run(mut rp: RetailPlay, headless: bool) -> std::process::ExitCode {
     use std::process::ExitCode;
     #[cfg(feature = "corev1")]
@@ -2525,6 +2532,7 @@ pub fn run(mut rp: RetailPlay, headless: bool) -> std::process::ExitCode {
     }
     if headless {
         let mut pads = PadSystem::headless();
+        attach_pad_bot(&mut pads, true);
         let limit = rp.max_frames.unwrap_or(60 * 600);
         let ticks = if rp.net.is_some() || rp.spec_client.is_some() {
             // netplay is real time: one tick per 1/60 s
@@ -2570,6 +2578,7 @@ pub fn run(mut rp: RetailPlay, headless: bool) -> std::process::ExitCode {
     }
     // the launcher's own controls, when it started us (launcher_compat.rs)
     crate::launcher_compat::apply_input(&mut pads);
+    attach_pad_bot(&mut pads, false);
     match melee_platform::run_windowed(rp, pads, cfg) {
         Ok((ticks, _)) => {
             log(&format!("closed after {ticks} ticks"));

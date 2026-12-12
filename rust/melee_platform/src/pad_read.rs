@@ -83,6 +83,9 @@ pub struct PadSystem {
     pub script: Option<PadScript>,
     /// `MELEE_PAD_SCRIPT2` (other ports than the first script; test runs only).
     pub script2: Option<PadScript>,
+    /// A test-only pad program applied after the pad scripts (the melee crate's MELEE_PAD_BOT, pad_bot.rs): it reads
+    /// the match and writes the channels it drives (the returned mask). None in every player run.
+    pub bot: Option<Box<dyn FnMut(&mut [PADStatus; PAD_CHANMAX]) -> u32>>,
     /// gd-ui-v1 keyboard capture (GAP-14): Some while a UI mod holds a KEYBOARD capture. Key events then go here
     /// (`kind << 24 | value`, see melee_modhost::ui::KEY_*) instead of to the pads. None: the keys drive the pads.
     pub ui_keys: Option<Vec<u32>>,
@@ -265,6 +268,7 @@ impl PadSystem {
             background_input: false,
             script,
             script2: PadScript::from_env_second(),
+            bot: None,
             ui_keys: None,
             focused: true,
             sources: [Source::None; PAD_CHANMAX],
@@ -509,6 +513,14 @@ impl PadSystem {
             for i in 0..PAD_CHANMAX {
                 if driven & (1 << i) != 0 {
                     src[i] = if st[i].err == 0 { Source::Script } else { Source::None };
+                }
+            }
+        }
+        if let Some(b) = self.bot.as_mut() {
+            let driven = b(st);
+            for i in 0..PAD_CHANMAX {
+                if driven & (1 << i) != 0 {
+                    src[i] = Source::Script;
                 }
             }
         }

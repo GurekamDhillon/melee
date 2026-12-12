@@ -113,6 +113,7 @@ mod slippi_css_host;
 mod slippi_link;
 mod slippi_np;
 mod agent_direct;
+mod pad_bot;
 mod inputlat;
 #[cfg(feature = "real-net")]
 mod mu_np;

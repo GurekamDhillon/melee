@@ -12,15 +12,21 @@ use crate::profiles::{Family, Profile, Target};
 use winit::keyboard::KeyCode;
 
 /// A device whose layout the page edits: the keyboard (port 1's `key_*` table) or one gamepad family (its profile).
+/// `GameCube` is every controller on the GC adapter (stock, modded, a PhOB through it): shown, never processed here;
+/// its sticks and triggers reach the game as the adapter decode gives them (adapter/decode.rs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Device {
     Keyboard,
+    GameCube,
     Pad(Family),
 }
 
 /// The page's device list, in order. Box controllers are left out: their layout is the box mode's (bindings `hid<n>`).
-pub const DEVICES: [Device; 7] = [
+/// `Pad(Phob)` is a PhOB plugged in by USB as a PC gamepad (its HID mode, read through gilrs like any other pad);
+/// through the GC adapter a PhOB is a GameCube controller like any other.
+pub const DEVICES: [Device; 8] = [
     Device::Keyboard,
+    Device::GameCube,
     Device::Pad(Family::XInput),
     Device::Pad(Family::Ds4),
     Device::Pad(Family::Ds5),
@@ -33,11 +39,12 @@ impl Device {
     pub fn label(self) -> &'static str {
         match self {
             Device::Keyboard => "Keyboard",
+            Device::GameCube => "GameCube controller",
             Device::Pad(Family::XInput) => "Xbox controller",
             Device::Pad(Family::Ds4) => "DualShock 4",
             Device::Pad(Family::Ds5) => "DualSense",
             Device::Pad(Family::SwitchPro) => "Switch Pro",
-            Device::Pad(Family::Phob) => "PhOB",
+            Device::Pad(Family::Phob) => "PhOB (USB)",
             Device::Pad(Family::Box) => "Box controller",
             Device::Pad(Family::Generic) => "Other controller",
         }
@@ -46,6 +53,7 @@ impl Device {
     pub fn id(self) -> &'static str {
         match self {
             Device::Keyboard => "keyboard",
+            Device::GameCube => "gamecube",
             Device::Pad(f) => f.name(),
         }
     }

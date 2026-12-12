@@ -714,8 +714,11 @@ impl Overlay {
         if key == "ui_palette" {
             self.palette = value.parse().unwrap_or(0);
         }
-        let n = if env_set { format!("{env} is set: it wins over settings.cfg") } else if live { "applied".into() } else { "saved: next launch".into() };
-        self.notice = Some((n, 150));
+        // a live change shows itself; only a change that waits (or that the environment overrides) gets a notice
+        if env_set || !live {
+            let n = if env_set { format!("{env} is set: it wins over settings.cfg") } else { "saved: next launch".into() };
+            self.notice = Some((n, 150));
+        }
         eprintln!("settings overlay: {key} = {value}{}", if live { " (live)" } else { " (next launch)" });
         self.changes.push(Change { key, value, live });
     }
@@ -954,7 +957,9 @@ impl Overlay {
         if t[theme::TOK_GLOW as usize] != 0 {
             b.slice(&p, a, t[theme::TOK_GLOW as usize] as usize, x, y, w, h, t[theme::TOK_BORDER as usize] & 0xFFFF_FF00 | 0x70);
         }
-        if fill != 0 { b.slice(&p, a, fill, x, y, w, h, t[theme::TOK_PANEL_BG as usize]) } else { b.rect(&p, a, x, y, w, h, t[theme::TOK_PANEL_BG as usize], 0.0) }
+        // opaque, whatever the style's alpha: the screen underneath (a menu's text) read through the rows
+        let bg = t[theme::TOK_PANEL_BG as usize] | 0xFF;
+        if fill != 0 { b.slice(&p, a, fill, x, y, w, h, bg) } else { b.rect(&p, a, x, y, w, h, bg, 0.0) }
         if border != 0 {
             b.slice(&p, a, border, x, y, w, h, t[theme::TOK_BORDER as usize]);
         }
@@ -1361,6 +1366,16 @@ mod tests {
         assert_eq!(st[1].button, PAD_BUTTON_A, "East is A now, through the Xbox profile");
         let ini = std::fs::read_to_string(dir.join("controllers.ini")).unwrap();
         assert!(ini.contains("[profile xinput]") && ini.contains("east:a"), "{ini}");
+        // a GameCube controller: the analog rows say they are not used, and change nothing
+        assert!(o.step_row(cp::DEVICE, -1));
+        let ch = o.take_changes();
+        cp::tick(&mut o, &mut pads, &idle, &ch);
+        assert_eq!(o.controls.device, Some(melee_platform::controls::Device::GameCube));
+        for k in [cp::DEADZONE, cp::RADIUS, cp::TRIGGER] {
+            assert_eq!(o.row_state(k).map(|r| r.2), Some(cp::GC_NOTE.to_string()));
+            assert!(!o.step_row(k, 1) || o.take_changes().is_empty());
+        }
+        assert!(!o.rows().iter().any(|r| r.key.starts_with(cp::BIND) || r.key == cp::RESET));
         // the keyboard: right on its "A" row picks the next key; a press-to-bind takes the key pressed
         assert!(o.step_row(cp::DEVICE, -1));
         let ch = o.take_changes();
@@ -1373,6 +1388,19 @@ mod tests {
         assert_eq!(pads.keyboard[0].buttons.iter().find(|b| b.1 == PAD_BUTTON_X).map(|b| b.0), Some(KeyCode::KeyM));
         let ps = std::fs::read_to_string(dir.join("port-settings.ini")).unwrap();
         assert!(ps.contains("key_X 77") && ps.contains("key_A 32"), "{ps}");
+        // no keyboard table yet (the settings window, a pad-script run): the page starts from the default layout, so one
+        // binding keeps every other key
+        pads.keyboard[0] = KeyboardBindings::default();
+        let _ = std::fs::remove_file(dir.join("port-settings.ini"));
+        o.controls.dirty = true;
+        cp::tick(&mut o, &mut pads, &idle, &[]);
+        assert_eq!(o.row_state(&format!("{}1", cp::BIND)).map(|r| r.1), Some("160".into()), "B: Left Shift (VK 0xA0)");
+        assert!(o.step_row(&format!("{}2", cp::BIND), 1));
+        let ch = o.take_changes();
+        cp::tick(&mut o, &mut pads, &idle, &ch);
+        let ps = std::fs::read_to_string(dir.join("port-settings.ini")).unwrap();
+        assert!(ps.contains("key_A 32") && ps.contains("key_B 160") && ps.contains("key_X 71") && ps.contains("key_Y 70"), "{ps}");
+        assert!(pads.keyboard[0].buttons.contains(&(KeyCode::Space, PAD_BUTTON_A)));
         // Escape cancels a press-to-bind
         tick(&mut o, &mut pads, PAD_BUTTON_A, &[]);
         assert!(o.listening().is_some());

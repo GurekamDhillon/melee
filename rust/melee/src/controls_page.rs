@@ -204,7 +204,7 @@ fn build(st: &State, pads: &PadSystem, device: Device) -> Vec<Row> {
     let bind_help = "A, then press the button. Left / right picks one.";
     match device {
         Device::Keyboard => {
-            let lay = ctl::key_layout(&pads.keyboard[0]);
+            let lay = ctl::key_layout(&keyboard_now(pads));
             let keys = ctl::key_choices();
             for &i in KEY_ROW_ORDER.iter() {
                 let mut opts: Vec<(String, String)> = vec![("None".into(), "0".into())];
@@ -236,14 +236,38 @@ fn build(st: &State, pads: &PadSystem, device: Device) -> Vec<Row> {
             v.push(amount(RADIUS, "Stick radius", ctl::RADIUS_PCT.collect(), p.stick_radius, None, "Travel that reads as a full push."));
             v.push(amount(TRIGGER, "Trigger press", ctl::threshold_pcts(), p.trigger_threshold, Some("Off"), "Trigger travel that also clicks L / R."));
         }
+        Device::GameCube => {
+            // nothing of ours touches a GameCube controller's sticks or triggers: the rows say so instead of a value
+            for (key, label) in [(DEADZONE, "Stick deadzone"), (RADIUS, "Stick radius"), (TRIGGER, "Trigger press")] {
+                let mut r = Row::readout(key, label, "", GC_NOTE);
+                r.note = GC_NOTE.into();
+                v.push(r);
+            }
+            return v;
+        }
     }
     v.push(Row::action(RESET, "Reset layout", "This device back to the default."));
     v
 }
 
+/// The analog rows' note on a GameCube controller.
+pub const GC_NOTE: &str = "Not used for GameCube controllers";
+
+/// Port 1's keyboard table, or the layout a launch gives a fresh player (aurora's preset) when none is set: the
+/// page edits that, so a first binding never leaves the other keys unbound (the settings window and pad-script runs
+/// start with no keyboard table).
+fn keyboard_now(pads: &PadSystem) -> KeyboardBindings {
+    if pads.keyboard[0].is_set() {
+        pads.keyboard[0].clone()
+    } else {
+        KeyboardBindings::preset_default()
+    }
+}
+
 fn connected_note(pads: &PadSystem, device: Device) -> String {
     match device {
         Device::Keyboard => if pads.keyboard[0].is_set() { "Port 1".into() } else { "Not in use".into() },
+        Device::GameCube => if pads.adapter_present() { "On the GC adapter".into() } else { "No adapter".into() },
         Device::Pad(f) => {
             let ports: Vec<String> = pads.pad_families().iter().enumerate().filter(|(_, x)| **x == Some(f)).map(|(i, _)| format!("P{}", i + 1)).collect();
             if ports.is_empty() { "Not connected".into() } else { format!("Connected: {}", ports.join(", ")) }
@@ -253,6 +277,9 @@ fn connected_note(pads: &PadSystem, device: Device) -> String {
 
 /// The family on the first port that has a gamepad (else the keyboard): what the page shows first.
 fn first_device(pads: &PadSystem) -> Device {
+    if pads.sources.contains(&melee_platform::Source::Adapter) {
+        return Device::GameCube;
+    }
     pads.pad_families().iter().flatten().map(|f| Device::Pad(*f)).find(|d| DEVICES.contains(d)).unwrap_or(Device::Keyboard)
 }
 
@@ -328,6 +355,8 @@ pub fn tick(o: &mut Overlay, pads: &mut PadSystem, live: &[melee_types::PADStatu
 fn listen_poll(o: &mut Overlay, pads: &mut PadSystem, armed: bool) -> Option<Result<i32, &'static str>> {
     let dev = o.controls.device.unwrap_or(Device::Keyboard);
     match dev {
+        // no binding rows for a GameCube controller
+        Device::GameCube => Some(Err("Cancelled")),
         Device::Keyboard => {
             let k = pads.ui_key_pressed.take()?;
             if k == KeyCode::Escape {
@@ -400,8 +429,10 @@ fn apply(o: &mut Overlay, pads: &mut PadSystem, c: &Change) -> bool {
     let dev = st.device.unwrap_or(Device::Keyboard);
     let mut wrote = false;
     match dev {
+        // a GameCube controller has nothing of ours to change (its rows are readouts)
+        Device::GameCube => return false,
         Device::Keyboard => {
-            let mut lay = ctl::key_layout(&pads.keyboard[0]);
+            let mut lay = ctl::key_layout(&keyboard_now(pads));
             if key == "action:ctl_reset" {
                 lay = ctl::key_layout(&KeyboardBindings::preset_default());
             } else if let Some(i) = key.strip_prefix(BIND).and_then(|n| n.parse::<usize>().ok()).filter(|&i| i < 20) {

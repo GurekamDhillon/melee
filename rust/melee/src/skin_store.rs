@@ -527,6 +527,15 @@ pub fn cli(args: &[String]) -> std::process::ExitCode {
             },
             _ => usage(),
         },
+        Some("judge") => match args.get(1) {
+            Some(main) => {
+                let partner = args.iter().position(|a| a == "--partner").and_then(|i| args.get(i + 1));
+                let v = judge_files(args, std::path::Path::new(main), partner.map(std::path::Path::new));
+                println!("{v}");
+                ExitCode::SUCCESS
+            }
+            None => usage(),
+        },
         Some("list") => {
             let mut v: Vec<String> = Vec::new();
             for d in std::fs::read_dir(&st.cache).into_iter().flatten().flatten() {
@@ -548,6 +557,62 @@ pub fn cli(args: &[String]) -> std::process::ExitCode {
     }
 }
 
+/// `melee skins judge FILE [--partner FILE2]` (the box, agents): the netplay-safety judge on local costume files, as
+/// the engine judges an installed skin (skin_share: the DAT's own fighter and colour, the skeleton rule against that
+/// colour's vanilla costume from the disc, Popo / Zelda only as one unit with a same-slot Nana / Sheik). One JSON line:
+/// `{"ok", "note", "fk", "character" (external id), "like", "sha256", "partner_sha256"}`.
+fn judge_files(args: &[String], main: &Path, partner: Option<&Path>) -> String {
+    let r = (|| -> Result<(usize, usize, [u8; 32], Option<[u8; 32]>, String), (String, Option<(usize, usize)>)> {
+        let d = std::fs::read(main).map_err(|e| (e.to_string(), None))?;
+        let sha = melee_data::sysfiles::sha256(&d);
+        let (fk, _, col) = crate::nucleus::install::dat_costume(&d).map_err(|e| (e, None))?;
+        let col = if col.is_empty() { "Nr".to_string() } else { col };
+        let like = catalog::colour_index(fk, &col).ok_or_else(|| (format!("colour {col} is not a retail slot"), None))?;
+        let at = Some((fk, like));
+        let iso = crate::iso_path(args).map_err(|e| (e, at))?;
+        let mut disc = melee_engine::gcm::Gcm::open(&iso).map_err(|_| ("cannot open the disc image".to_string(), at))?;
+        let mut vanilla = |f: &str| disc.read(f).ok();
+        let slot = crate::skin_share::slot_file(fk as i32, like as i32).ok_or_else(|| ("not a retail fighter's costume".to_string(), at))?;
+        let v = vanilla(&slot).ok_or_else(|| (format!("{slot} is not on the disc"), at))?;
+        let mut joints = crate::cosmetics::check(&v, &d).map_err(|e| (e, at))?;
+        let psha = match (partner_of(fk), partner) {
+            (None, None) => None,
+            (None, Some(_)) => return Err(("a partner file on a fighter without a partner".into(), at)),
+            (Some(pf), None) => return Err((format!("no partner file ({} of the same colour slot)", catalog::FIGHTERS[pf].label), at)),
+            (Some(pf), Some(pp)) => {
+                let pd = std::fs::read(pp).map_err(|e| (e.to_string(), at))?;
+                let (pk, _, pcol) = crate::nucleus::install::dat_costume(&pd).map_err(|e| (format!("partner: {e}"), at))?;
+                let pcol = if pcol.is_empty() { "Nr".to_string() } else { pcol };
+                if pk != pf || catalog::colour_index(pk, &pcol) != Some(like) {
+                    return Err((format!("the partner is not {}'s colour {like} costume", catalog::FIGHTERS[pf].label), at));
+                }
+                let pslot = crate::skin_share::slot_file(pf as i32, like as i32).ok_or_else(|| ("no partner slot".to_string(), at))?;
+                let pv = vanilla(&pslot).ok_or_else(|| (format!("{pslot} is not on the disc"), at))?;
+                joints += crate::cosmetics::check(&pv, &pd).map_err(|e| (format!("partner: {e}"), at))?;
+                Some(melee_data::sysfiles::sha256(&pd))
+            }
+        };
+        Ok((fk, like, sha, psha, format!("{joints} joints match")))
+    })();
+    let ext = |fk: usize| (0..0x21).find(|&ck| melee_engine::skins_host::ck_to_fk(ck) == fk as i32).map_or("null".to_string(), |c| c.to_string());
+    match r {
+        Ok((fk, like, sha, psha, note)) => format!(
+            "{{\"ok\": true, \"note\": {}, \"fk\": {fk}, \"character\": {}, \"like\": {like}, \"sha256\": \"{}\", \"partner_sha256\": {}}}",
+            catalog::q(&note),
+            ext(fk),
+            hex32(&sha),
+            psha.map_or("null".to_string(), |h| format!("\"{}\"", hex32(&h)))
+        ),
+        Err((note, at)) => format!(
+            "{{\"ok\": false, \"note\": {}, \"fk\": {}, \"character\": {}, \"like\": {}}}",
+            catalog::q(&note),
+            at.map_or("null".to_string(), |a| a.0.to_string()),
+            at.map_or("null".to_string(), |a| ext(a.0)),
+            at.map_or("null".to_string(), |a| a.1.to_string())
+        ),
+    }
+}
+
 /// `--partner FILE SHA256` (absent: None; malformed: Err).
 fn partner_arg(args: &[String]) -> Result<Option<melee_engine::skins_host::PartnerSource>, ()> {
     let Some(i) = args.iter().position(|a| a == "--partner") else { return Ok(None) };
@@ -557,7 +622,7 @@ fn partner_arg(args: &[String]) -> Result<Option<melee_engine::skins_host::Partn
 }
 
 fn usage() -> std::process::ExitCode {
-    eprintln!("usage: melee skins info MOD FILE | fetch MOD FILE SHA256 [--partner FILE2 SHA256_2] | list   (cache: MELEE_SKIN_CACHE, else <mods>/.skins/cache; MELEE_NUCLEUS_API: a loopback fixture)");
+    eprintln!("usage: melee skins info MOD FILE | fetch MOD FILE SHA256 [--partner FILE2 SHA256_2] | judge DAT [--partner DAT2] | list   (cache: MELEE_SKIN_CACHE, else <mods>/.skins/cache; MELEE_NUCLEUS_API: a loopback fixture)");
     std::process::ExitCode::from(2)
 }
 

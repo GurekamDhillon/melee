@@ -2230,13 +2230,16 @@ impl RetailPlay {
             p.prewarm_aspect(melee_engine::view::wide_aspect());
         }
         let mut ui_set = false;
+        // --hide-names / --hide-hud on a replay or a spectated match (hide.rs): none of our window layers (the mods'
+        // layer with chat, the set-flow plates, the ladder ticker) unless the settings overlay is open (asked for)
+        let clean = self.feed.is_some() && melee_engine::present_mask::names() && !self.settings.as_ref().is_some_and(|o| o.open);
         if let Some(u) = self.ui.as_mut() {
             ui_set = true;
             let (w, h) = p.size();
             u.set_window(w, h);
             let _z = melee_core::tracy::zone("ui (gd_ui frame)");
             let t = std::time::Instant::now();
-            u.with_frame(|f, a| p.renderer.set_ui(Some(f), a));
+            u.with_frame(|f, a| p.renderer.set_ui(Some(f).filter(|_| !clean), a));
             u.stages[5].push(t.elapsed().as_nanos().min(u32::MAX as u128) as u32);
             if melee_core::frameprof::on() {
                 melee_core::frameprof::add(melee_core::frameprof::C::UiNs, t.elapsed().as_nanos() as u64);
@@ -2245,7 +2248,7 @@ impl RetailPlay {
             // the native layers' shared batch (nothing at all while nothing shows; one empty frame after it goes, kept
             // due across ticks until a present hands it)
             ui_set = true;
-            p.renderer.set_ui(Some(f), a);
+            p.renderer.set_ui(Some(f).filter(|_| !clean), a);
         }
         // the online start's wait screen over everything (nothing unless the session holds the start for the peer)
         let wait = if matches!(self.cur.1, 2 | 3) { self.net.as_ref().and_then(|n| n.start_wait()) } else { None };
@@ -2332,8 +2335,13 @@ impl Game for RetailPlay {
         let t_present = std::time::Instant::now();
         // the online notices over whatever the HUD shows this frame
         let t = self.tick_no as u64;
+        // --hide-hud on a replay or a spectated match: no notices (and no performance HUD, `set_hud`)
+        let hide_hud = self.feed.is_some() && melee_engine::present_mask::hud();
         let notes: Vec<melee_platform::overlay::Line> = NOTICE.with(|n| {
             n.retain(|l| l.2 == 0 || l.2 > t);
+            if hide_hud {
+                return Vec::new();
+            }
             n.iter().map(|l| (l.0.clone(), l.1)).collect()
         });
         let base = if notes.is_empty() { None } else { self.presenter.as_mut().map(|p| p.hud.take()) };
@@ -2435,8 +2443,9 @@ impl Game for RetailPlay {
     }
 
     fn set_hud(&mut self, lines: Option<Vec<melee_platform::overlay::Line>>) {
+        let hide_hud = self.feed.is_some() && melee_engine::present_mask::hud();
         if let Some(p) = self.presenter.as_mut() {
-            p.hud = lines;
+            p.hud = lines.filter(|_| !hide_hud);
         }
     }
 

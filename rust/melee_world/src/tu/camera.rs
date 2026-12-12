@@ -248,6 +248,18 @@ pub static mut cm_largemap: cm_largemap_t = unsafe { core::mem::zeroed() };
 pub static NO_SCREEN_SHAKE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 /// Render passes whose quake offset NO_SCREEN_SHAKE left out (evidence for tests).
 pub static SHAKE_SUPPRESSED: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+/// PORT (presentation only, replay playback and `melee clip`): the director camera (melee/src/director.rs).
+/// The main camera's render callback (`fn_800301D0`) hands it the pose `Camera_8002A4AC` just put on the CObj; when it
+/// returns true the CObj draws this frame with the changed pose and is restored right after the draw, as the
+/// `Wb_RenderActive` camera is. `game_camera` and the CObj the logic reads are never changed.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PresentPose {
+    pub eye: [f32; 3],
+    pub interest: [f32; 3],
+    pub fov: f32,
+    pub roll: f32,
+}
+pub static mut PRESENT_CAMERA: Option<fn(&mut PresentPose) -> bool> = None;
 pub static mut game_camera: Camera = unsafe { core::mem::zeroed() };
 pub static mut cm_80453004: CameraDebugMode = unsafe { core::mem::zeroed() };
 pub static mut cm_803BCB18: CameraModeCallbacks = CameraModeCallbacks { callback: [Some(Camera_8002B3D4), Some(Camera_8002CDDC), Some(Camera_8002D318), Some(Camera_8002D85C), Some(Camera_8002DDC4), Some(Camera_8002C908), Some(Camera_8002E490), None, None] };
@@ -4038,6 +4050,31 @@ pub unsafe extern "C" fn fn_800301D0(mut gobj: *mut HSD_GObj, mut arg1: isize) {
         ext::HSD_CObjSetNear(cobj, 0.1f32);
         ext::HSD_CObjSetFar(cobj, 16384.0f32);
     }
+    // PORT (presentation only): the director camera, saved and restored exactly as the Wb camera above
+    let mut present = false;
+    if wb_camera == 0 && !(*cobj).eyepos.is_null() && !(*cobj).interest.is_null() {
+        if let Some(hook) = PRESENT_CAMERA {
+            let mut eye: Vec3 = unsafe { core::mem::zeroed() };
+            let mut interest: Vec3 = unsafe { core::mem::zeroed() };
+            ext::HSD_CObjGetEyePosition(cobj, core::ptr::addr_of_mut!(eye) as *mut Vec);
+            ext::HSD_CObjGetInterest(cobj, core::ptr::addr_of_mut!(interest) as *mut Vec);
+            let mut pose = PresentPose { eye: [eye.x, eye.y, eye.z], interest: [interest.x, interest.y, interest.z], fov: ext::HSD_CObjGetFov(cobj), roll: 0.0 };
+            if hook(&mut pose) {
+                present = true;
+                wb_saved = *cobj;
+                wb_eye = *(*cobj).eyepos;
+                wb_interest = *(*cobj).interest;
+                (*cobj).proj_mtx = core::ptr::addr_of_mut!(wb_inverse) as *mut [[f32; 4]; 3];
+                ext::HSD_CObjSetMtxDirty(cobj);
+                eye = Vec3 { x: pose.eye[0], y: pose.eye[1], z: pose.eye[2] };
+                interest = Vec3 { x: pose.interest[0], y: pose.interest[1], z: pose.interest[2] };
+                ext::HSD_CObjSetEyePosition(cobj, core::ptr::addr_of_mut!(eye) as *mut Vec);
+                ext::HSD_CObjSetInterest(cobj, core::ptr::addr_of_mut!(interest) as *mut Vec);
+                ext::HSD_CObjSetFov(cobj, pose.fov);
+                ext::HSD_CObjSetRoll(cobj, pose.roll);
+            }
+        }
+    }
     ext::lbShadow_8000F38C(game_camera.x399_b7() as i32);
     if ext::HSD_CObjSetCurrent(cobj) != 0 {
         if !(game_camera.x398_b5() != 0) {
@@ -4087,7 +4124,7 @@ pub unsafe extern "C" fn fn_800301D0(mut gobj: *mut HSD_GObj, mut arg1: isize) {
         }
         ext::HSD_CObjEndCurrent();
     }
-    if wb_camera != 0 {
+    if wb_camera != 0 || present {
         *cobj = wb_saved;
         *(*cobj).eyepos = wb_eye;
         *(*cobj).interest = wb_interest;

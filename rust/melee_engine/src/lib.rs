@@ -58,6 +58,7 @@ pub mod install;
 pub mod lowmem;
 pub mod os;
 pub mod scenario;
+pub mod present_mask;
 pub mod seams;
 pub mod seams_gen;
 pub mod view;

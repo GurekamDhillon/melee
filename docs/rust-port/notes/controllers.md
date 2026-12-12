@@ -81,8 +81,26 @@ F1 or D-pad Down + Start, page CONTROLS (controls_page.rs, data side melee_platf
 - Layout: a device (Keyboard, or a gamepad family) and one row per GameCube button (A then press, or left /
   right). The keyboard goes to port-settings.ini `key_*` lines (bindings.rs reads them back); a family goes to
   its `[profile <family>]` section of controllers.ini (written whole, every source explicit; other sections
-  kept), plus Stick deadzone, Stick radius and Trigger press. "Default" = no section yet (Aurora's mapping); the
-  first step writes the built-in values.
+  kept). "Default" = no section yet (Aurora's mapping); the first change writes the built-in values with it.
+- Live views (controls_view.rs, A15b), drawn in the panel in place of the rows; the D-pad / A / B / Start drive
+  them (never the sticks), B back:
+  - Sticks and triggers (a gamepad family): the gate, the deadzone (filled) and full-push (ring) circles, the live
+    dot (grey at neutral, yellow at a full push, from the game's bytes) and the reach per sector since it opened;
+    the C-stick with its deadzone; L / R bars filling with the travel, marked where the game's byte reaches 43 (the
+    shield starts) and at the click (`trigger_threshold`), yellow once clicked. Up / down picks Deadzone, Full push
+    (`stick_radius`) or Trigger press, left / right moves it from what the pad uses now (Aurora's values when no
+    profile applies) into the family's section. Under it the raw values beside the game's, and the least reach
+    once the rim was rolled: a stick that never reaches its gate is worn, one that does and reads short is a setting.
+  - Calibrate stick: let go of everything (45 ticks of rest drift; a moved stick restarts it), each of the eight
+    directions (hold, A; B steps back; more than 30 degrees off or under half travel is refused), trace the rim
+    (14 of 16 sectors past half travel). Writes deadzone = drift + 3 points (0..30), full push = least reach - 2
+    points (70..100), and raises `cstick_deadzone` to the C-stick's drift + 3 if that is more
+    (melee_platform::controls::calibrate, tested).
+  - Remap all (gamepads and the keyboard): each binding row in turn listens as a press-to-bind does; a time out
+    skips that button, Escape stops (what was bound stays). The rows stay editable one by one.
+  - GameCube controller: Input check only (the game's bytes, the shield mark, the held buttons; no settings).
+  - Test hook: `MELEE_CONTROLS_DEMO=<family>[:<segments>]` puts a synthetic pad on port 1 in `--settings-window`
+    only (settings_window.rs); a pad script's port stands in for an adapter port in the input check.
 - Files: `MELEE_PORT_SETTINGS` (the launcher's) else `port-controls.ini` beside settings.cfg (the launcher's
   format; not `port-settings.ini`, which the launcher keeps in the game folder); `--controllers` /
   `MELEE_CONTROLLERS` else `controllers.ini` beside settings.cfg (only its own sections load, on top of what
@@ -90,7 +108,7 @@ F1 or D-pad Down + Start, page CONTROLS (controls_page.rs, data side melee_platf
   `launcher_compat::apply_input` loads both at startup, except the page's own files in a `MELEE_PAD_SCRIPT` run.
   The early-input sampler takes each change (`PadSystem::controls_changed`).
 - Device "GameCube controller": every controller on the GC adapter (stock, modded, a PhOB through it). Nothing on
-  the page processes it: the analog rows say "Not used for GameCube controllers" and there are no binding rows.
+  the page processes it: an Input check row (live view, no settings) and no binding rows.
   The adapter path itself (adapter/decode.rs) gives the game what a GameCube / Slippi Dolphin does: sticks and
   triggers relative to the origin taken at the first report or on F9 / Recalibrate (the SDK's ClampS8 /
   ClampU8: a trigger is `raw - rest` floored at 0, never rescaled, live however deep it rests), buttons as read

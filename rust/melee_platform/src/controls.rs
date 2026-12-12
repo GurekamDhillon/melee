@@ -245,6 +245,96 @@ pub fn pct(f: f32) -> i32 {
     (f * 100.0).round() as i32
 }
 
+/// The analog trigger byte from which Melee shields (a light shield first): the trigger bars' first marker.
+pub const SHIELD_START: u8 = 43;
+
+/// The eight directions guided recalibration asks for, clockwise from up: (name, x, y up).
+pub const DIRECTIONS: [(&str, f32, f32); 8] = [
+    ("Up", 0.0, 1.0),
+    ("Up-right", std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2),
+    ("Right", 1.0, 0.0),
+    ("Down-right", std::f32::consts::FRAC_1_SQRT_2, -std::f32::consts::FRAC_1_SQRT_2),
+    ("Down", 0.0, -1.0),
+    ("Down-left", -std::f32::consts::FRAC_1_SQRT_2, -std::f32::consts::FRAC_1_SQRT_2),
+    ("Left", -1.0, 0.0),
+    ("Up-left", -std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2),
+];
+
+/// Sectors the rim trace is kept in (each 360 / RIM_SECTORS degrees, the first centred on up, clockwise).
+pub const RIM_SECTORS: usize = 16;
+
+/// A gamepad stick as (x, y up), each -1..1 of the axis range (SDL's +Y is down).
+pub fn stick_unit(x: i16, y_sdl: i16) -> (f32, f32) {
+    ((x as f32 / 32767.0).clamp(-1.0, 1.0), (-(y_sdl as f32) / 32767.0).clamp(-1.0, 1.0))
+}
+
+/// The sector of `n` (clockwise from up) a stick position falls in.
+pub fn sector(x: f32, y_up: f32, n: usize) -> usize {
+    let a = x.atan2(y_up).rem_euclid(std::f32::consts::TAU);
+    ((a / std::f32::consts::TAU * n as f32 + 0.5).floor() as usize) % n
+}
+
+/// Why a direction sample was not taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SampleErr {
+    /// The stick is not pushed far enough to be a direction.
+    Further,
+    /// It points more than 30 degrees away from the one asked for.
+    Direction,
+}
+
+/// A direction sample of guided recalibration: the stick's reach when it is held towards [`DIRECTIONS`]`[d]`.
+pub fn direction_sample(d: usize, x: f32, y_up: f32) -> Result<f32, SampleErr> {
+    let m = (x * x + y_up * y_up).sqrt();
+    if m < 0.5 {
+        return Err(SampleErr::Further);
+    }
+    let (_, dx, dy) = DIRECTIONS[d];
+    if (x * dx + y_up * dy) / m < 30f32.to_radians().cos() {
+        return Err(SampleErr::Direction);
+    }
+    Ok(m.min(1.0))
+}
+
+/// What guided recalibration measured: the sticks' largest drift at rest, each direction's reach, the rim trace's
+/// reach per sector (0: not traced).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Measured {
+    pub rest: f32,
+    pub c_rest: f32,
+    pub reach: [f32; 8],
+    pub rim: [f32; RIM_SECTORS],
+}
+
+/// The profile values guided recalibration writes (percent, the page's choices), and the weakest direction found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Calibrated {
+    /// Just past the drift at rest (`stick_deadzone`).
+    pub deadzone: i32,
+    /// Just inside the smallest reach, so every direction reaches a full push (`stick_radius`).
+    pub radius: i32,
+    /// The C-stick's drift at rest with the same margin (`cstick_deadzone` is raised to it, never lowered).
+    pub c_deadzone: i32,
+    /// The [`DIRECTIONS`] entry with the least reach, and that reach in percent.
+    pub weakest: (usize, i32),
+}
+
+/// The rim trace covers the whole gate: at least all but two sectors were pushed past half travel.
+pub fn rim_traced(rim: &[f32; RIM_SECTORS]) -> bool {
+    rim.iter().filter(|&&r| r > 0.5).count() >= RIM_SECTORS - 2
+}
+
+/// The values for what was measured (pure, tested): deadzone = drift at rest + 3 points (0..30), radius = the smallest
+/// reach of the eight directions and the traced rim less 2 points (70..100).
+pub fn calibrate(m: &Measured) -> Calibrated {
+    let margin = |rest: f32| ((rest * 100.0).ceil() as i32 + 3).clamp(*DEADZONE_PCT.start(), *DEADZONE_PCT.end());
+    let traced = m.rim.iter().copied().filter(|&r| r > 0.5);
+    let least = m.reach.iter().copied().chain(traced).fold(1.0f32, f32::min);
+    let radius = if least >= 0.99 { 100 } else { ((least * 100.0).floor() as i32 - 2).clamp(*RADIUS_PCT.start(), *RADIUS_PCT.end()) };
+    let w = (0..8).min_by(|&a, &b| m.reach[a].total_cmp(&m.reach[b])).unwrap_or(0);
+    Calibrated { deadzone: margin(m.rest), radius, c_deadzone: margin(m.c_rest), weakest: (w, pct(m.reach[w])) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -320,6 +410,42 @@ mod tests {
         let text: String = key_lines(&lay).into_iter().map(|(k, v)| format!("{k} {v}\n")).collect();
         let back = crate::bindings::parse(&text).keyboard.unwrap();
         assert_eq!(key_layout(&back), lay);
+    }
+
+    #[test]
+    fn guided_recalibration_values() {
+        // directions: the right one, far enough
+        assert_eq!(direction_sample(0, 0.0, 0.9), Ok(0.9));
+        assert_eq!(direction_sample(0, 0.0, 0.3), Err(SampleErr::Further));
+        assert_eq!(direction_sample(0, 0.8, 0.1), Err(SampleErr::Direction));
+        assert!(direction_sample(1, 0.6, 0.62).is_ok());
+        assert_eq!(direction_sample(6, -1.2, 0.0), Ok(1.0), "past the axis range reads as the rim");
+        // sectors: up is 0, right a quarter round
+        assert_eq!(sector(0.0, 1.0, 16), 0);
+        assert_eq!(sector(1.0, 0.0, 16), 4);
+        assert_eq!(sector(-0.01, 1.0, 16), 0);
+        assert_eq!(sector(-1.0, 0.0, 8), 6);
+        assert_eq!(stick_unit(32767, -32767), (1.0, 1.0));
+        // a fresh stick: a small deadzone, the full radius
+        let mut m = Measured { rest: 0.01, c_rest: 0.0, reach: [1.0; 8], rim: [1.0; RIM_SECTORS] };
+        assert_eq!(calibrate(&m), Calibrated { deadzone: 4, radius: 100, c_deadzone: 3, weakest: (0, 100) });
+        // a worn one: drift and a short down-left; the radius lets down-left reach a full push
+        m.rest = 0.12;
+        m.reach[5] = 0.86;
+        m.rim[10] = 0.88;
+        let c = calibrate(&m);
+        assert_eq!((c.deadzone, c.radius, c.weakest), (15, 84, (5, 86)));
+        // a sector never traced does not pull the radius down; drift past the choices stops at 30
+        m.rim[3] = 0.0;
+        m.rest = 0.5;
+        assert_eq!((calibrate(&m).deadzone, calibrate(&m).radius), (30, 84));
+        assert!(rim_traced(&m.rim));
+        m.rim[4] = 0.0;
+        m.rim[5] = 0.2;
+        assert!(!rim_traced(&m.rim));
+        // a stick that barely moves: the radius stops at the page's floor
+        m.reach = [0.6; 8];
+        assert_eq!(calibrate(&m).radius, 70);
     }
 
     #[test]

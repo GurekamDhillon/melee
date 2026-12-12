@@ -30,6 +30,7 @@ use std::process::ExitCode;
 mod anim_hot;
 mod clip;
 mod controls_page;
+mod controls_view;
 mod controls_store;
 mod dblclick;
 mod data_home;

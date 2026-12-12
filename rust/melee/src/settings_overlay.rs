@@ -359,6 +359,10 @@ impl Overlay {
         }
     }
 
+    /// The GAME page shows "Unlock everything" (and settings.cfg `unlock_all` is read: play.rs). Off: hidden and forced on,
+    /// hidden until the owner has tried it on a fresh card and an old card (Dec 11).
+    pub const UNLOCK_ALL_ROW: bool = false;
+
     /// The pages from the current settings; `volume` the live master volume.
     pub fn new(volume: i32) -> Overlay {
         let onoff = [("Off", "off"), ("On", "on")];
@@ -407,6 +411,8 @@ impl Overlay {
             toggle("early_inputs", "Early inputs", true, false, "Send stick and button changes before the frame they are for."),
             link_handler_row(),
         ];
+        // Unlock everything is hidden while UNLOCK_ALL_ROW is off
+        let game: Vec<Row> = game.into_iter().filter(|r| Self::UNLOCK_ALL_ROW || r.key != "unlock_all").collect();
         // CHAT (chat.rs): Melee Unlocked's chat settings, live
         let chat = vec![
             choice("chat_mode", "Chat", &[("Everyone", "0"), ("Friends and Direct", "1"), ("Off", "2")], "0", true, "Who you see and can write to over a Slippi connection."),

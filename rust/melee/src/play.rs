@@ -1865,7 +1865,8 @@ pub fn play(args: &[String]) -> ExitCode {
         std::env::set_var("MELEE_TEST_SEED", seed.to_string());
         // Unlock everything (GAME page, default on): off, the save decides on a plain offline run; netplay, replays and the
         // online select / an online match from the menus always have everything (melee_engine::engine::pc_unlock_all)
-        if offline_rules && !crate::cfg::flag("unlock_all", true) {
+        // (hidden and forced on while the row is: a stale unlock_all=0 in settings.cfg is not read, Overlay::UNLOCK_ALL_ROW)
+        if offline_rules && crate::settings_overlay::Overlay::UNLOCK_ALL_ROW && !crate::cfg::flag("unlock_all", true) {
             melee_engine::engine::set_unlock_all_setting(false);
             log("settings: unlock everything off (the save decides)");
         }

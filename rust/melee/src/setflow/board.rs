@@ -338,11 +338,12 @@ fn log_panel(b: &mut Batch, p: &Pen, a: &Atlas, d: &BoardData, me: &str, opp: &s
     let g2 = bv.game_no >= 2;
     let head = if g2 { fill(S::Game, &bv.game_no.to_string()).as_str().to_string() } else { s(S::Strikes).to_string() };
     text(b, p, a, px, py, TEXT_TAG, 8.0, MUTED, ALIGN_LEFT, 0.0, &head);
-    let pattern = if g2 { s(S::BanPick).to_string() } else { s(S::StrikeOrder).to_string() };
+    // a ladder set's stage rule has no ban: the loser's pick alone (one pip)
+    let pattern = if d.strike_won { s(S::Pick).to_string() } else if g2 { s(S::BanPick).to_string() } else { s(S::StrikeOrder).to_string() };
     text(b, p, a, x + w - 13.3, py, TEXT_TAG, 8.0, MUTED, ALIGN_RIGHT, 0.0, &pattern);
     // the pips: each logged move solid in its player's colour, the step on now outlined, the rest steel
     let n = (bv.log_n as usize).min(bv.log.len());
-    let total = (if g2 { 2 } else { 4 }).max(n + bv.left.max(1) as usize).min(12);
+    let total = (if d.strike_won { 1 } else if g2 { 2 } else { 4 }).max(n + bv.left.max(1) as usize).min(12);
     let turn_c = if bv.mine { ME } else { THEM };
     for k in 0..total {
         let (pxk, pyk, pw, ph) = (px + k as f32 * 21.3, py + 14.7, 17.3, 6.7);

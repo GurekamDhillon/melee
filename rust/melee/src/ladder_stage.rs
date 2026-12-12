@@ -300,6 +300,53 @@ mod tests {
         assert!(fresh(&StageRule { game: 1, ..r.clone() }, 0, false));
     }
 
+    /// The site's own answers (its flow_demo at 877ce72 with DEMO_STAGE_RULE=1, captured by
+    /// ~/melee_out/loserpick/flowdemo_contract.sh): the picker's and the opponent's status, the four refusals, the pick
+    /// taken, both statuses after it, and a pick left to run out.
+    #[test]
+    fn the_sites_answers_at_877ce72() {
+        let fx = include_str!("../tests/fixtures/ladder_stage_rule_877ce72.jsonl");
+        let get = |name: &str| {
+            let line = fx.lines().find(|l| l.split('\t').next() == Some(name)).unwrap_or_else(|| panic!("{name} in the fixture"));
+            j(line.split_once('\t').unwrap().1)
+        };
+        let status = |name: &str| match crate::ladder_client::parse_queue(&get(name)) {
+            Some(crate::ladder_client::Queue::Matched(m)) => m,
+            q => panic!("{name}: not matched: {q:?}"),
+        };
+        let me = status("pick-me");
+        assert!(me.procedure.is_none(), "a ladder set carries no `procedure`");
+        let r = me.stage.clone().expect("the rule's fields");
+        assert_eq!((r.rule.as_str(), r.game, r.chosen, r.picker, r.excluded.clone()), (RULE, 3, None, Some(Picker::Me), vec![32]));
+        assert!(r.deadline.is_some() && r.my_pick());
+        let opp = status("pick-opp").stage.expect("the opponent's side");
+        assert_eq!((opp.picker, opp.rev, opp.excluded.clone()), (Some(Picker::Opponent), r.rev, vec![32]), "the picker's exclusion, from either side");
+        // the refusals: each code, and its state folds in without changing the pick
+        for (name, want) in [("409-dsr", Refusal::Dsr), ("409-stale", Refusal::Stale), ("409-turn", Refusal::NotYourTurn), ("409-pool", Refusal::NotInPool)] {
+            let a = get(name);
+            assert_eq!(refusal(a.get("code").and_then(Json::str)), want, "{name}");
+            let mut held = r.clone();
+            assert!(fold_answer(&mut held, a.get("state").expect("the 409's state")), "{name}");
+            assert!(held.my_pick() && held.excluded == vec![32], "{name}: still my pick");
+        }
+        // the pick taken: the answer's state chooses the stage; both statuses then say so
+        let mut held = r.clone();
+        assert!(fold_answer(&mut held, &get("200-pick")));
+        assert_eq!((held.chosen, held.picker, held.rev), (Some(8), None, r.rev + 1));
+        for name in ["after-me", "after-opp"] {
+            let a = status(name).stage.unwrap();
+            assert_eq!((a.chosen, a.picker, a.deadline, a.excluded.len(), a.rev), (Some(8), None, None, 0, held.rev), "{name}");
+        }
+        // the clock ran out: the site picked at random, never the excluded stage
+        let before = status("timeout-before").stage.unwrap();
+        let after = status("timeout-after").stage.unwrap();
+        assert!(before.my_pick() && before.excluded == vec![32]);
+        assert!(after.chosen.is_some_and(|s| s != 32) && after.picker.is_none() && after.game == before.game);
+        // the procedure state answers for a ladder set too
+        let p = crate::ladder_proc::parse(&get("proc-me")).expect("a procedure state");
+        assert_eq!(p.stages.iter().find(|s| s.id == 32).map(|s| s.cell), Some(crate::ladder_proc::Cell::WonHere));
+    }
+
     #[test]
     fn answers_fold_in() {
         let mut r = parse(&j(PICKING)).unwrap();

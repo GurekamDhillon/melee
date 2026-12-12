@@ -412,6 +412,15 @@ impl Exporter {
         }
         // live relay output (live_out.rs): every byte `raw` gets goes out as it is appended (Gecko List included)
         crate::live_out::game_start(&raw);
+        // a ladder game pushed live to the site (ladder_live.rs; it decides whether this game is): the human players'
+        // connect codes and Slippi's match id say which game this is
+        match ids.as_ref() {
+            Some(ids) => {
+                let codes: Vec<String> = (0..4).filter(|&p| gi[0x61 + 0x24 * p] == 0 && !ids.code[p].is_empty()).map(|p| ids.code[p].clone()).collect();
+                crate::ladder_live::game_start(&raw, &codes, &ids.match_id);
+            }
+            None => crate::ladder_live::game_start(&raw, &[], ""),
+        }
         let mut present = [false; 4];
         for (i, p) in present.iter_mut().enumerate() {
             *p = gi[0x61 + 0x24 * i] != 3;
@@ -449,6 +458,8 @@ impl Exporter {
         let lras = if method == 7 { Some(m.lras.unwrap_or(-1)).filter(|&l| l >= 0).unwrap_or_else(melee_fighter::slippi_online::lras_initiator) } else { -1 };
         let end = [0x39, method, lras as u8, place[0] as u8, place[1] as u8, place[2] as u8, place[3] as u8];
         m.raw.extend_from_slice(&end);
+        // the ladder live push gets the end whether or not the spectator feeds do (a no-op for a game it does not push)
+        crate::ladder_live::game_end(&end);
         if spectate {
             crate::live_out::game_end(&end);
             crate::slippi_spectate::write(&end);
@@ -872,6 +883,7 @@ fn flush_frame(m: &mut Match) {
     put32(&mut bk, 5, f);
     m.raw.extend_from_slice(&bk);
     crate::live_out::frame_events(&m.raw[at..]);
+    crate::ladder_live::frame_events(&m.raw[at..]);
     crate::slippi_spectate::write(&m.raw[at..]);
 }
 

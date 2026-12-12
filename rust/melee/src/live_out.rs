@@ -127,7 +127,7 @@ pub fn b64(d: &[u8]) -> String {
 }
 
 /// Event sizes from an Event Payloads event (command byte -> payload size).
-fn sizes_of(raw: &[u8]) -> Option<[u16; 256]> {
+pub(crate) fn sizes_of(raw: &[u8]) -> Option<[u16; 256]> {
     if raw.first() != Some(&0x35) || raw.len() < 2 {
         return None;
     }
@@ -143,7 +143,7 @@ fn sizes_of(raw: &[u8]) -> Option<[u16; 256]> {
 }
 
 /// Split event bytes into chunks of whole events, each at most MAX_PAYLOAD (an event larger than that is one chunk).
-fn chunks(raw: &[u8], sizes: &[u16; 256]) -> Vec<Vec<u8>> {
+pub(crate) fn chunks(raw: &[u8], sizes: &[u16; 256]) -> Vec<Vec<u8>> {
     let mut out = Vec::new();
     let (mut a, mut o) = (0, 0);
     while o < raw.len() {

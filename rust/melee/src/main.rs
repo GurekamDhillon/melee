@@ -52,6 +52,7 @@ mod ladder_auth;
 mod ladder_client;
 mod ladder_proc;
 mod ladder_label;
+mod ladder_live;
 mod ladder_relay;
 mod links;
 mod updater;

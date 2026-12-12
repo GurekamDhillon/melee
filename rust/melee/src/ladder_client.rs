@@ -998,12 +998,42 @@ pub fn take_connect() -> Option<Connect> {
         Queue::Matched(m) if m.set_id == c.set_id => (m.wins, m.best_of),
         _ => ([0, 0], 3),
     };
+    let bracket = matches!(&g.queue, Queue::Matched(m) if m.set_id == c.set_id && m.event.is_some());
     drop(g);
+    SET_BRACKET.store(bracket, Ordering::Relaxed);
     IN_SET.store(c.set_id, Ordering::Relaxed);
+    // the game numbers are read from disk here, in the menus, not at a game's start (ladder_live's peek)
+    let _ = peek_game_no(c.set_id);
     tally_start(c.set_id, wins, best_of);
     let _s = melee_engine::arena::SysScope::enter();
     CUR_CONNECT.with(|k| *k = Some(c.clone()));
     Some(c)
+}
+
+/// The set connected for is a bracket set's row (its games are not pushed live: ladder_live.rs).
+static SET_BRACKET: AtomicBool = AtomicBool::new(false);
+
+/// The ladder set this client plays now, for the live push (ladder_live.rs): (set id, a bracket set's, the opponent's
+/// connect code). None outside a set.
+pub fn live_target() -> Option<(i64, bool, String)> {
+    let c = last_connect()?;
+    Some((c.set_id, SET_BRACKET.load(Ordering::Relaxed), c.code))
+}
+
+/// The number the next game of `set_id` will get at its upload ([`next_game_no`]), not counted yet.
+pub fn peek_game_no(set_id: i64) -> i64 {
+    let _s = melee_engine::arena::SysScope::enter();
+    COUNTS.with(|g| {
+        let c = g.get_or_insert_with(|| spool::dir().map(|d| spool::load_counts(&d)).unwrap_or_default());
+        c.iter().find(|x| x.0 == set_id).map_or(1, |x| x.1 + 1)
+    })
+}
+
+/// The bearer token the ladder thread last used (refreshed by its calls), for the live push's thread. Never logged.
+static BEARER: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn bearer_now() -> Option<String> {
+    BEARER.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 /// The connect of the set being played (kept for the between-games wait's re-dial).
@@ -1533,6 +1563,7 @@ impl Worker {
                 // queued games are KEPT (memory and spool): a sign-out, like a revoked or expired sign-in, must not
                 // lose games of a set the site still holds; they go up once an account is signed in again
                 auth::forget();
+                *BEARER.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 self.acc = None;
                 self.cancel.store(false, Ordering::SeqCst);
                 let acct = if self.oidc.is_some() { Acct::SignedOut } else { Acct::NotSetUp };
@@ -1673,6 +1704,7 @@ impl Worker {
                 Err(TokenErr::Revoked) => {
                     log("the stored sign-in was revoked: signed out");
                     auth::forget();
+                    *BEARER.lock().unwrap_or_else(|e| e.into_inner()) = None;
                     self.acc = None;
                     self.set(|v| *v = View { fault_seq: v.fault_seq, gate_seq: v.gate_seq, ..View::default() });
                     // T01: at the next menu, the online menu says so (ladder_ranked.rs)
@@ -1693,6 +1725,7 @@ impl Worker {
         if let Ok(mut g) = self.proc_token.lock() {
             g.clone_from(&t);
         }
+        BEARER.lock().unwrap_or_else(|e| e.into_inner()).clone_from(&t);
         t
     }
 

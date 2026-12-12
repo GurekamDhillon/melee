@@ -167,11 +167,19 @@ pub fn check(vanilla: &[u8], skin: &[u8]) -> Result<usize, String> {
         if x.1 != y.1 {
             return Err(format!("joint {i}: flags {:#x} vs {:#x}", y.1, x.1));
         }
-        if x.2 != y.2 {
+        if !same_rest(&x.2, &y.2) {
             return Err(format!("joint {i}: rest pose differs"));
         }
     }
     Ok(a.len())
+}
+
+/// The nine rest-pose words (rotation, scale, translation) bit for bit, except that -0.0 and +0.0 are the same value
+/// (skins everywhere rule 3, Dec 12): an export tool writing a negative zero for a zero rotation leaves every product,
+/// sum and matrix the game builds from it equal (IEEE 754: -0 == +0, and x * -0 + y == x * 0 + y for finite nonzero
+/// y). Anything else, however close, must be identical.
+fn same_rest(a: &[u32; 9], b: &[u32; 9]) -> bool {
+    a.iter().zip(b).all(|(&x, &y)| x == y || (x & 0x7FFF_FFFF == 0 && y & 0x7FFF_FFFF == 0))
 }
 
 #[derive(Clone, Debug)]
@@ -471,6 +479,18 @@ mod tests {
             let w = u32::from_be_bytes(b[o..o + 4].try_into().unwrap()) | bit;
             b[o..o + 4].copy_from_slice(&w.to_be_bytes());
             assert!(check(&v, &b).unwrap_err().contains("flags"), "bit {bit:#x}");
+        }
+        // rule 3: a signed zero is a zero (the root joint's rotation written as -0.0: Sunshine Mario, Cloud's Marth)
+        let mut z = v.clone();
+        z[0x20 + 0x14] = 0x80; // joint 0's rotation x: +0.0 -> -0.0
+        z[0x20 + 0x40 + 0x18] = 0x80; // joint 1's rotation y: -0.0
+        assert_eq!(check(&v, &z), Ok(3));
+        assert_eq!(check(&z, &v), Ok(3));
+        // but the smallest non-zero value is not zero, and neither is a NaN
+        for bits in [0x0000_0001u32, 0x8000_0001, 0x7FC0_0000] {
+            let mut d = v.clone();
+            d[0x20 + 0x14..0x20 + 0x18].copy_from_slice(&bits.to_be_bytes());
+            assert!(check(&v, &d).unwrap_err().contains("rest pose"), "{bits:#x}");
         }
         let mut m = f.clone();
         m[0x20 + 0x40 + 0x2C] ^= 1; // joint 1's translation x, one bit

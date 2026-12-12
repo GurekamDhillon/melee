@@ -82,6 +82,10 @@ struct SlpPlay {
     /// the player's last recorded frame: a replay whose scene never ends stops this long after it
     last_frame: i32,
     hash_out: Option<std::io::BufWriter<std::fs::File>>,
+    /// `--checksum-out FILE`: per engine tick, the rollback session's checksum (`RbSession::checksum`: the NHV1 word
+    /// with the sim mods' word, `| 1`) and Slippi online's desync checksum, beside `--hash-out` (the presentation-only
+    /// proof compares both with and without a skin override).
+    checksum_out: Option<std::io::BufWriter<std::fs::File>>,
     interp: bool,
     quit: bool,
     failed: Option<String>,
@@ -163,10 +167,20 @@ impl SlpPlay {
             use std::io::Write;
             let _ = w.write_all(csv_row(f as usize, &self.e.neutral_row()).as_bytes());
         }
+        if let (true, Some(w)) = (alive, self.checksum_out.as_mut()) {
+            use std::io::Write;
+            // play_net's ModesGame::game_hash, the value RbSession stores for checksum(frame)
+            let rb = melee_modhost::session_hash(self.e.neutral_row()[0]) | 1;
+            let _ = writeln!(w, "{f},{rb:08X},{:08X}", melee_fighter::slippi_online::checksum());
+        }
         let past_end = unsafe { crate::r_in() }.frame > self.last_frame + 600;
         if !alive || past_end {
             log(&format!("the replay ended at engine tick {} (replay frame {}){}", self.e.frames, unsafe { crate::r_in() }.frame, if past_end { ": past its last frame" } else { "" }));
             if let Some(w) = self.hash_out.as_mut() {
+                use std::io::Write;
+                let _ = w.flush();
+            }
+            if let Some(w) = self.checksum_out.as_mut() {
                 use std::io::Write;
                 let _ = w.flush();
             }
@@ -230,6 +244,10 @@ impl SlpPlay {
                 if self.max_frames.is_some_and(|n| self.e.frames as u64 >= n) {
                     log(&format!("max frames reached at engine tick {}", self.e.frames));
                     if let Some(w) = self.hash_out.as_mut() {
+                        use std::io::Write;
+                        let _ = w.flush();
+                    }
+                    if let Some(w) = self.checksum_out.as_mut() {
                         use std::io::Write;
                         let _ = w.flush();
                     }
@@ -455,6 +473,21 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
         },
         None => None,
     };
+    let checksum_out = match get("--checksum-out") {
+        Some(p) => match std::fs::File::create(&p) {
+            Ok(f) => {
+                let mut w = std::io::BufWriter::new(f);
+                use std::io::Write;
+                let _ = w.write_all(b"frame,rollback,slippi\n");
+                Some(w)
+            }
+            Err(er) => {
+                eprintln!("play: --checksum-out {p}: {er}");
+                return ExitCode::from(2);
+            }
+        },
+        None => None,
+    };
     let ctl = crate::replay_ctl::Ctl::from_args(args).unwrap_or_else(crate::replay_ctl::Ctl::new);
     log(&format!("{} frames, controls: {}", last_frame + 124, ctl.state()));
     let game = SlpPlay {
@@ -470,6 +503,7 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
         stay: has("--replay-stay"),
         last_frame,
         hash_out,
+        checksum_out,
         interp: false,
         quit: false,
         failed: None,

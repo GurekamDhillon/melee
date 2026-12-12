@@ -1173,8 +1173,15 @@ pub fn FindBySha(fk: i32, sha: &[u8; 32]) -> Option<i32> {
 pub fn KirbyRow(fk: i32, c: i32) -> i32 { reg().map_or(-1, |r| r.kirby_row(fk, c)) }
 
 /// gw_SceneLaunch_PlayerColor's wire step: a color of 255 or more in port `n`'s match setup is a peer's wire costume.
+/// Then the per-port presentation override ([`set_port_override`]): a retail `color` becomes the override's skin row
+/// when this install has that skin, its skeleton verdict is shareable, and its `like` colour is `color`.
 pub fn scene_color(n: i32, ck: i32, color: i32) -> i32 {
     static mut SAID: [i32; 6] = [0; 6];
+    if (0..4).contains(&n) && (0..255).contains(&color) {
+        if let Some(c) = override_color(n, ck, color) {
+            return c;
+        }
+    }
     if color < 255 || !(0..6).contains(&n) {
         return color;
     }
@@ -1191,6 +1198,90 @@ pub fn scene_color(n: i32, ck: i32, color: i32) -> i32 {
         }
     }
     c
+}
+
+// ---- the per-port presentation override (skins everywhere, Task 3) ----
+
+/// Port 1..4's skin for the next scene launch (presentation only: it picks which costume row draws; the sim never
+/// reads it). Set before the launch, read only by [`scene_color`].
+static mut PORT_OVERRIDE: [Option<SkinSource>; 4] = [None; 4];
+/// The last override line logged per port (port, costume, retail colour), so a launch logs once.
+static mut OV_SAID: [Option<([u8; 32], i32, i32)>; 4] = [None; 4];
+
+/// The per-port presentation override (index 0 = port 1). `set_port_override([None; 4])` clears it.
+pub fn set_port_override(ov: [Option<SkinSource>; 4]) {
+    unsafe {
+        PORT_OVERRIDE = ov;
+        OV_SAID = [None; 4];
+    }
+}
+/// Port `n`'s (0-based) override.
+pub fn PortOverride(n: i32) -> Option<SkinSource> {
+    if (0..4).contains(&n) { unsafe { PORT_OVERRIDE[n as usize] } } else { None }
+}
+
+/// The override's row for port `n`, or None (the retail colour stands).
+fn override_color(n: i32, ck: i32, color: i32) -> Option<i32> {
+    let ov = PortOverride(n)?;
+    let r = live()?;
+    let fk = sk_fk(ck);
+    let pick = r.override_row(fk, &ov.sha256, color);
+    unsafe {
+        let key = (ov.sha256, pick.unwrap_or(-1), color);
+        if OV_SAID[n as usize] != Some(key) {
+            OV_SAID[n as usize] = Some(key);
+            match pick {
+                Some(c) => eprintln!("skins: p{} override {} -> costume {c}", n + 1, ov.short()),
+                None => eprintln!("skins: p{} override {} not applied (not installed, local only, or not a colour {color} skin): retail colour {color}", n + 1, ov.short()),
+            }
+        }
+    }
+    pick
+}
+
+impl Reg {
+    /// The row an override of hash `sha` takes on `fk` for retail colour `color`: the lowest index with that hash,
+    /// when it is shareable and stands in for `color`.
+    pub fn override_row(&self, fk: i32, sha: &[u8; 32], color: i32) -> Option<i32> {
+        let idx = self.find_by_sha(fk, sha)?;
+        let row = self.row(fk, idx)?;
+        (row.shareable && self.like(fk, idx) == color).then_some(idx)
+    }
+}
+
+/// A skin mod added for this session (skin_store's install, a fetched peer skin); it joins the registry at the next
+/// [`rebuild_between_matches`]. The same mod id twice is one mod.
+pub fn add_session_skin(m: SkinMod) {
+    unsafe {
+        if !MODS.iter().any(|x| x.id.eq_ignore_ascii_case(&m.id)) {
+            MODS.push(m);
+        }
+    }
+}
+
+/// Rebuild the registry from the mounted and session skin mods. Refused while a fighter is loaded ("in match": its
+/// costume rows are in use) and while the snapshot machinery is open ("online": a rollback session, whose costume
+/// profile is frozen from queueing until cleanup, as Melee Unlocked's `freeze_for_online_session` does).
+pub fn rebuild_between_matches() -> Result<(), &'static str> {
+    let fighter = unsafe {
+        let head = melee_runtime::tu::gobj_native::HSD_GObjPLinkHead;
+        !head.is_null() && !(*head.add(melee_types::HSD_GOBJ_PLINK_FIGHTER as usize)).is_null()
+    };
+    rebuild_guard(fighter, crate::snap_host::enabled())?;
+    unsafe {
+        REG = None;
+        OV_SAID = [None; 4];
+    }
+    Ok(())
+}
+fn rebuild_guard(fighter_loaded: bool, rollback_live: bool) -> Result<(), &'static str> {
+    if fighter_loaded {
+        return Err("in match");
+    }
+    if rollback_live {
+        return Err("online");
+    }
+    Ok(())
 }
 
 // ---- art ----
@@ -1590,6 +1681,111 @@ mod tests {
         assert_eq!(SkinSource::parse_hex("08f1"), None);
     }
 
+    // ---- the per-port presentation override (Task 3) ----
+
     /// The tests that install a registry share the process statics.
     static GLOBAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn src(n: u8) -> SkinSource {
+        SkinSource { nucleus_mod: 1, nucleus_file: n as i64, sha256: [n; 32] }
+    }
+    /// Fox (fk 1, base 5) with one sourced skin per (hash, like); Ice Climbers (fk 10) with a partner.
+    fn fox_reg(rows: &[(u8, i32, bool)]) -> Reg {
+        let mut r = Reg::default();
+        for (i, &(h, like, share)) in rows.iter().enumerate() {
+            let mut c = mk(1, &format!("nuc{i}"), 0, 0);
+            c.like = like;
+            c.source = Some(src(h));
+            c.shareable = share;
+            r.add(&c);
+        }
+        let mut ic = mk(10, "ic", 0, 0);
+        ic.source = Some(src(9));
+        ic.shareable = true;
+        ic.partner = true;
+        ic.pfile = "n.dat".into();
+        ic.pjoint = "NJ".into();
+        r.add(&ic);
+        fin(&mut r);
+        r
+    }
+    const CK_FOX: i32 = 2;
+    const CK_POPO: i32 = 14;
+
+    #[test]
+    fn override_maps_retail_colour_to_row() {
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+        install_for_test(Some(fox_reg(&[(1, 0, true)])));
+        set_port_override([None, Some(src(1)), None, None]);
+        assert_eq!(scene_color(1, CK_FOX, 0), 5);
+        // a `like` mismatch keeps the retail colour
+        assert_eq!(scene_color(1, CK_FOX, 2), 2);
+        // ports without an override, and another fighter, are untouched
+        assert_eq!((scene_color(0, CK_FOX, 0), scene_color(1, 0, 0)), (0, 0));
+        // an override for a skin this install lacks
+        set_port_override([None, Some(src(7)), None, None]);
+        assert_eq!(scene_color(1, CK_FOX, 0), 0);
+        // the partner: Popo's skin row and Nana's partner row share the index
+        set_port_override([Some(src(9)), None, None, None]);
+        assert_eq!((scene_color(0, CK_POPO, 0), live().unwrap().override_row(11, &[9; 32], 0)), (5, Some(5)));
+        assert!(Shareable(11, 5) && live().unwrap().row(11, 5).unwrap().partner_row);
+        set_port_override([None; 4]);
+        assert_eq!((PortOverride(0), scene_color(1, CK_FOX, 0)), (None, 0));
+        install_for_test(None);
+    }
+
+    #[test]
+    fn override_ignored_when_not_shareable() {
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+        install_for_test(Some(fox_reg(&[(1, 0, false)])));
+        set_port_override([Some(src(1)), None, None, None]);
+        assert_eq!(scene_color(0, CK_FOX, 0), 0);
+        assert!(!Shareable(1, 5));
+        set_shareable(1, 5, true);
+        assert!(Shareable(1, 5));
+        assert_eq!(scene_color(0, CK_FOX, 0), 5);
+        // a shareable verdict on a row without a source is still not shareable
+        let mut r = Reg::default();
+        let mut c = mk(1, "local", 0, 0);
+        c.shareable = true;
+        r.add(&c);
+        fin(&mut r);
+        install_for_test(Some(r));
+        assert!(!Shareable(1, 5));
+        set_port_override([None; 4]);
+        install_for_test(None);
+    }
+
+    #[test]
+    fn ditto_same_skin_shares_one_row() {
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+        // two rows with the same hash (two Nucleus files): both ports resolve to the first
+        install_for_test(Some(fox_reg(&[(1, 0, true), (1, 0, true)])));
+        let before = Count();
+        set_port_override([Some(src(1)), Some(src(1)), None, None]);
+        assert_eq!((scene_color(0, CK_FOX, 0), scene_color(1, CK_FOX, 0)), (5, 5));
+        assert_eq!(Count(), before);
+        assert_eq!(Total(1), 7);
+        set_port_override([None; 4]);
+        install_for_test(None);
+    }
+
+    #[test]
+    fn rebuild_refused_in_match_and_online() {
+        assert_eq!(rebuild_guard(true, false), Err("in match"));
+        assert_eq!(rebuild_guard(false, true), Err("online"));
+        assert_eq!(rebuild_guard(true, true), Err("in match"));
+        assert_eq!(rebuild_guard(false, false), Ok(()));
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+        // no fighter and no snapshot base in a unit test: allowed, and the registry is dropped for a rebuild
+        install_for_test(Some(fox_reg(&[(1, 0, true)])));
+        let n = unsafe { MODS.len() };
+        add_session_skin(SkinMod { id: "skins-nucleus-x".into(), dir: "x".into(), payload: "x/files".into() });
+        add_session_skin(SkinMod { id: "SKINS-NUCLEUS-X".into(), dir: "x".into(), payload: "x/files".into() });
+        assert_eq!(unsafe { MODS.len() }, n + 1);
+        assert_eq!(rebuild_between_matches(), Ok(()));
+        assert!(unsafe { REG.is_none() });
+        unsafe { MODS.truncate(n) };
+        install_for_test(None);
+    }
 }

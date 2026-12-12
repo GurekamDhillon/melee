@@ -1019,7 +1019,28 @@ pub(crate) fn engine_disc(iso: &str) -> Result<melee_engine::gcm::Gcm, String> {
 /// Mount the `--mods` / settings mods over the next engine boot.
 pub(crate) fn set_engine_mods(args: &[String]) -> Result<(), String> {
     unsafe { PENDING_OVERLAY = engine_mods_overlay(args)? };
+    #[cfg(not(feature = "real-net"))]
+    skin_override_test_env();
     Ok(())
+}
+
+/// `MELEE_SKIN_OVERRIDE_TEST=<port>:<sha256 hex>[,<port>:<hex>...]` (ports 1..4): the per-port presentation override
+/// for the next scene launch, before Task 6's `--skins` map exists. Test only (the presentation-only proof); compiled
+/// out of real-net builds.
+#[cfg(not(feature = "real-net"))]
+fn skin_override_test_env() {
+    use melee_engine::skins_host::{set_port_override, SkinSource};
+    let Some(v) = std::env::var("MELEE_SKIN_OVERRIDE_TEST").ok().filter(|v| !v.is_empty()) else { return };
+    let mut ov = [None; 4];
+    for part in v.split(',') {
+        let parsed = part.split_once(':').and_then(|(p, h)| Some((p.trim().parse::<usize>().ok().filter(|p| (1..=4).contains(p))?, SkinSource::parse_hex(h.trim())?)));
+        match parsed {
+            Some((p, sha)) => ov[p - 1] = Some(SkinSource { nucleus_mod: 0, nucleus_file: 0, sha256: sha }),
+            None => eprintln!("melee: MELEE_SKIN_OVERRIDE_TEST: \"{part}\" is not <port 1-4>:<64 hex> - ignored"),
+        }
+    }
+    eprintln!("melee: MELEE_SKIN_OVERRIDE_TEST: {}", ov.iter().enumerate().filter_map(|(i, o)| o.map(|s| format!("p{} {}", i + 1, s.short()))).collect::<Vec<_>>().join(", "));
+    set_port_override(ov);
 }
 
 /// `--mods DIR [--enable id,id]` (else `MELEE_MODS_DIR` / settings): the gdmods mounted over the disc, as a `Gcm` overlay.

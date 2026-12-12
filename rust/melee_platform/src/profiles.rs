@@ -15,6 +15,7 @@
 //! match_name = 8BitDo        ; ... or to devices whose name contains this (case-insensitive)
 //! mode = pad                 ; pad | box
 //! stick_deadzone = 0.10      ; radial, fraction of full travel; the rest is rescaled to full range
+//! stick_radius = 1.0         ; travel that reads as a full push (0.5..1; a worn or small gate: less)
 //! cstick_deadzone = 0.10
 //! trigger_deadzone = 0.05    ; analog L/R below this read 0
 //! trigger_threshold = 0.85   ; analog L/R at or past this also press digital L/R (0 = never)
@@ -137,6 +138,42 @@ const NATIVE: [(&str, NativeButton); 19] = [
     ("z", NativeButton::Z),
 ];
 
+fn native_name(b: NativeButton) -> &'static str {
+    NATIVE.iter().find(|(_, x)| *x == b).map_or("none", |(n, _)| n)
+}
+
+fn target_name(t: Target) -> &'static str {
+    use BoxAction::*;
+    match t {
+        Target::None => "none",
+        Target::Pad(PAD_BUTTON_A) => "a",
+        Target::Pad(PAD_BUTTON_B) => "b",
+        Target::Pad(PAD_BUTTON_X) => "x",
+        Target::Pad(PAD_BUTTON_Y) => "y",
+        Target::Pad(PAD_TRIGGER_Z) => "z",
+        Target::Pad(PAD_TRIGGER_L) => "l",
+        Target::Pad(PAD_TRIGGER_R) => "r",
+        Target::Pad(PAD_BUTTON_START) => "start",
+        Target::Pad(PAD_BUTTON_UP) => "dup",
+        Target::Pad(PAD_BUTTON_DOWN) => "ddown",
+        Target::Pad(PAD_BUTTON_LEFT) => "dleft",
+        Target::Pad(PAD_BUTTON_RIGHT) => "dright",
+        Target::Pad(_) => "none",
+        Target::Box(Left) => "left",
+        Target::Box(Right) => "right",
+        Target::Box(Up) => "up",
+        Target::Box(Down) => "down",
+        Target::Box(CLeft) => "cleft",
+        Target::Box(CRight) => "cright",
+        Target::Box(CUp) => "cup",
+        Target::Box(CDown) => "cdown",
+        Target::Box(ModX) => "modx",
+        Target::Box(ModY) => "mody",
+        Target::Box(LightShield) => "lightshield",
+        Target::Box(MidShield) => "midshield",
+    }
+}
+
 fn parse_native(s: &str) -> Option<NativeButton> {
     let s = s.trim().to_ascii_lowercase();
     NATIVE.iter().find(|(n, _)| *n == s).map(|(_, b)| *b)
@@ -188,6 +225,8 @@ pub struct Profile {
     pub match_name: Option<String>,
     pub mode: Mode,
     pub stick_deadzone: f32,
+    /// Control stick travel that reads as the rim (1.0: full travel).
+    pub stick_radius: f32,
     pub cstick_deadzone: f32,
     pub trigger_deadzone: f32,
     /// 0 = analog never presses digital L/R.
@@ -205,6 +244,7 @@ impl Profile {
             match_name: None,
             mode: Mode::Pad,
             stick_deadzone: 0.10,
+            stick_radius: 1.0,
             cstick_deadzone: 0.10,
             trigger_deadzone: 0.0,
             trigger_threshold: 0.85,
@@ -232,6 +272,38 @@ impl Profile {
         }
         p.cstick_deadzone = if f == Family::Phob { 0.0 } else { p.stick_deadzone.max(0.10) };
         p
+    }
+
+    /// What source button `b` does in this profile.
+    pub fn target(&self, b: NativeButton) -> Target {
+        self.target_of(b)
+    }
+
+    /// This profile as a `[profile <name>]` section of the config file: every key, so it reads back the same.
+    pub fn to_section(&self) -> String {
+        let mut s = format!("[profile {}]\n", self.name);
+        if let Some(f) = self.match_family {
+            s += &format!("match = {}\n", f.name());
+        }
+        if let Some(n) = &self.match_name {
+            s += &format!("match_name = {n}\n");
+        }
+        s += &format!("mode = {}\n", if self.mode == Mode::Box { "box" } else { "pad" });
+        for (k, v) in [
+            ("stick_deadzone", self.stick_deadzone),
+            ("stick_radius", self.stick_radius),
+            ("cstick_deadzone", self.cstick_deadzone),
+            ("trigger_deadzone", self.trigger_deadzone),
+            ("trigger_threshold", self.trigger_threshold),
+        ] {
+            s += &format!("{k} = {v:.2}\n");
+        }
+        s += &format!("socd = {}\n", self.socd.name());
+        if !self.remap.is_empty() {
+            let pairs: Vec<String> = self.remap.iter().map(|(b, t)| format!("{}:{}", native_name(*b), target_name(*t))).collect();
+            s += &format!("remap = {}\n", pairs.join(", "));
+        }
+        s
     }
 
     fn target_of(&self, b: NativeButton) -> Target {
@@ -286,13 +358,19 @@ fn unit(v: i16) -> f32 {
 
 /// Radial deadzone, rescaled so travel just past it starts at 0 and the rim stays full. `y_up` in GC sense.
 pub fn stick(x: f32, y_up: f32, dz: f32) -> (i8, i8) {
+    stick_r(x, y_up, dz, 1.0)
+}
+
+/// [`stick`] with an outer radius: travel at or past `radius` reads as the rim (1.0: [`stick`]).
+pub fn stick_r(x: f32, y_up: f32, dz: f32, radius: f32) -> (i8, i8) {
     let mut m = (x * x + y_up * y_up).sqrt();
     if m <= dz || m == 0.0 {
         return (0, 0);
     }
     let (nx, ny) = (x / m, y_up / m);
-    m = m.min(1.0);
-    let s = if dz >= 1.0 { 0.0 } else { (m - dz) / (1.0 - dz) };
+    let r = radius.min(1.0);
+    m = m.min(r);
+    let s = if dz >= r { 0.0 } else { (m - dz) / (r - dz) };
     let q = |v: f32| (v * 127.0).round().clamp(-127.0, 127.0) as i8;
     (q(nx * s), q(ny * s))
 }
@@ -373,6 +451,10 @@ pub fn map(p: &Profile, pad: &RawGamepad, state: &mut PortState) -> PADStatus {
     s.err = PAD_ERR_NONE;
     let mut held = [false; 12];
     for &b in &pad.buttons {
+        // a trigger's own click on L / R is its analog travel's (below): pressed at `trigger_threshold`
+        if matches!(b, NativeButton::LeftTrigger2 | NativeButton::RightTrigger2) && matches!(p.target_of(b), Target::Pad(PAD_TRIGGER_L | PAD_TRIGGER_R)) {
+            continue;
+        }
         match p.target_of(b) {
             Target::None => {}
             Target::Pad(bits) => s.button |= bits,
@@ -386,9 +468,17 @@ pub fn map(p: &Profile, pad: &RawGamepad, state: &mut PortState) -> PADStatus {
     if s.button & PAD_TRIGGER_R != 0 {
         s.triggerRight = 255;
     }
-    for (raw, digital, out) in [(pad.trigger_l, PAD_TRIGGER_L, 0usize), (pad.trigger_r, PAD_TRIGGER_R, 1)] {
+    for (raw, button) in [(pad.trigger_l, NativeButton::LeftTrigger2), (pad.trigger_r, NativeButton::RightTrigger2)] {
+        // a trigger feeds the GameCube trigger it is bound to (its own when unbound: L for the left one), travel and
+        // the press at `trigger_threshold`; bound to another button it is that button only (no travel)
+        let own = if button == NativeButton::LeftTrigger2 { PAD_TRIGGER_L } else { PAD_TRIGGER_R };
+        let digital = match p.target_of(button) {
+            Target::None => own,
+            Target::Pad(b @ (PAD_TRIGGER_L | PAD_TRIGGER_R)) => b,
+            _ => continue,
+        };
         let (a, d) = trigger(unit(raw.max(0)), p.trigger_deadzone, p.trigger_threshold);
-        let slot = if out == 0 { &mut s.triggerLeft } else { &mut s.triggerRight };
+        let slot = if digital == PAD_TRIGGER_L { &mut s.triggerLeft } else { &mut s.triggerRight };
         *slot = (*slot).max(a);
         if d {
             s.button |= digital;
@@ -396,7 +486,7 @@ pub fn map(p: &Profile, pad: &RawGamepad, state: &mut PortState) -> PADStatus {
     }
     match p.mode {
         Mode::Pad => {
-            let (x, y) = stick(unit(pad.left_x), -unit(pad.left_y), p.stick_deadzone);
+            let (x, y) = stick_r(unit(pad.left_x), -unit(pad.left_y), p.stick_deadzone, p.stick_radius);
             s.stickX = x;
             s.stickY = y;
             let (x, y) = stick(unit(pad.right_x), -unit(pad.right_y), p.cstick_deadzone);
@@ -439,7 +529,17 @@ impl ProfileSet {
 
     /// The config file on top of the built-ins (a file profile wins over a built-in for the same device).
     pub fn parse(text: &str) -> Self {
-        let mut set = ProfileSet::builtin();
+        Self::parse_with(text, ProfileSet::builtin())
+    }
+
+    /// Only the file's own profiles, no built-ins (the settings overlay's `controllers.ini`: a family it never
+    /// edited keeps the default input).
+    pub fn parse_own(text: &str) -> Self {
+        Self::parse_with(text, ProfileSet::default())
+    }
+
+    fn parse_with(text: &str, base: ProfileSet) -> Self {
+        let mut set = base;
         let mut file: Vec<Profile> = Vec::new();
         enum Sec {
             None,
@@ -510,6 +610,7 @@ impl ProfileSet {
                             _ => false,
                         },
                         "stick_deadzone" => num(v).map(|f| p.stick_deadzone = f).is_some(),
+                        "stick_radius" => num(v).filter(|f| *f >= 0.5).map(|f| p.stick_radius = f).is_some(),
                         "cstick_deadzone" => num(v).map(|f| p.cstick_deadzone = f).is_some(),
                         "trigger_deadzone" => num(v).map(|f| p.trigger_deadzone = f).is_some(),
                         "trigger_threshold" => num(v).map(|f| p.trigger_threshold = f).is_some(),
@@ -584,6 +685,35 @@ impl ProfileSet {
         }
         done
     }
+}
+
+/// `text` (a config file) with its `[profile <name>]` section replaced by `section` (a [`Profile::to_section`];
+/// empty removes it), or `section` appended when there is none. Every other line is kept as it was.
+pub fn replace_profile_section(text: &str, name: &str, section: &str) -> String {
+    let head = |l: &str| l.split(['#', ';']).next().unwrap_or("").trim().strip_prefix('[').and_then(|h| h.strip_suffix(']')).map(|h| h.split_whitespace().map(str::to_ascii_lowercase).collect::<Vec<_>>());
+    let mut out = String::new();
+    let mut inside = false;
+    let mut placed = false;
+    for line in text.lines() {
+        if let Some(h) = head(line) {
+            inside = h.len() == 2 && h[0] == "profile" && h[1] == name.to_ascii_lowercase();
+            if inside && !placed {
+                out += section;
+                placed = true;
+            }
+        }
+        if !inside {
+            out += line;
+            out += "\n";
+        }
+    }
+    if !placed && !section.is_empty() {
+        if !out.is_empty() && !out.ends_with("\n\n") {
+            out += "\n";
+        }
+        out += section;
+    }
+    out
 }
 
 /// Build the set from CLI args (`--controllers`, `--pad-profile`, `--socd`) and `MELEE_CONTROLLERS`.
@@ -749,6 +879,43 @@ stick_deadzone = 7
         assert_eq!(set.for_port(0, &g).unwrap().name, "xinput");
         assert_eq!(set.for_port(2, &g).unwrap().name, "hitbox");
         assert!(set.for_port(1, &pad(Family::Generic, &[])).is_none());
+    }
+
+    #[test]
+    fn stick_radius_reaches_the_rim_early() {
+        // radius 1.0 is the plain deadzone
+        assert_eq!(stick_r(0.55, 0.0, 0.10, 1.0), stick(0.55, 0.0, 0.10));
+        // radius 0.8: 0.8 of travel is already the rim, halfway between deadzone and radius is half
+        assert_eq!(stick_r(0.8, 0.0, 0.0, 0.8).0, 127);
+        assert_eq!(stick_r(0.95, 0.0, 0.0, 0.8).0, 127);
+        assert_eq!(stick_r(0.45, 0.0, 0.10, 0.8).0, 64);
+        let mut p = Profile::builtin(Family::XInput);
+        p.stick_radius = 0.8;
+        let mut g = pad(Family::XInput, &[]);
+        g.left_x = (0.85 * 32767.0) as i16;
+        assert_eq!(map(&p, &g, &mut PortState::default()).stickX, 127);
+    }
+
+    #[test]
+    fn a_section_reads_back_the_same_and_replaces_in_place() {
+        let mut p = Profile::builtin(Family::Ds4);
+        p.stick_deadzone = 0.14;
+        p.stick_radius = 0.9;
+        p.trigger_threshold = 0.0;
+        p.remap = vec![(NativeButton::East, Target::Pad(PAD_BUTTON_A)), (NativeButton::South, Target::None), (NativeButton::Back, Target::Box(BoxAction::ModY))];
+        let text = "# mine\n[profile other]\nmode = box\n\n[profile ds4]\nstick_deadzone = 0.3\n[port 2]\nprofile = other\n";
+        let new = replace_profile_section(text, "ds4", &p.to_section());
+        assert!(new.starts_with("# mine\n[profile other]\nmode = box\n\n[profile ds4]\n"), "{new}");
+        assert!(new.ends_with("[port 2]\nprofile = other\n"), "{new}");
+        let set = ProfileSet::parse_own(&new);
+        assert!(set.warnings.is_empty(), "{:?}", set.warnings);
+        assert_eq!(set.profiles.len(), 2, "own sections only, no built-ins");
+        let back = set.profiles.iter().find(|x| x.name == "ds4").unwrap();
+        assert_eq!(back, &p);
+        // appended when missing, removed when empty
+        let added = replace_profile_section("[profile a]\n", "xinput", &Profile::builtin(Family::XInput).to_section());
+        assert_eq!(ProfileSet::parse_own(&added).profiles.len(), 2);
+        assert_eq!(replace_profile_section(&new, "ds4", ""), "# mine\n[profile other]\nmode = box\n\n[port 2]\nprofile = other\n");
     }
 
     #[test]

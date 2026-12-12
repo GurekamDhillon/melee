@@ -167,11 +167,44 @@ impl Core {
     }
 }
 
+/// The adapter's polling rate from its report count (the settings overlay's readout): reports over at least
+/// [`RateMeter::WINDOW`] of wall time. Slippi players check an overclocked adapter here (stock: 125 Hz).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RateMeter {
+    start: Option<(std::time::Instant, u32)>,
+    hz: Option<f32>,
+}
+
+impl RateMeter {
+    pub const WINDOW: Duration = Duration::from_millis(500);
+
+    /// Take the report count at `now`; returns the rate of the last whole window (None until one passed, or when no
+    /// report came in it). A count that went back (the adapter reopened) starts over.
+    pub fn sample(&mut self, now: std::time::Instant, count: u32) -> Option<f32> {
+        match self.start {
+            Some((t0, n0)) if count >= n0 => {
+                let dt = now.saturating_duration_since(t0);
+                if dt >= Self::WINDOW {
+                    let n = count - n0;
+                    self.hz = (n > 0).then(|| n as f32 / dt.as_secs_f32());
+                    self.start = Some((now, count));
+                }
+            }
+            _ => {
+                self.start = Some((now, count));
+                self.hz = None;
+            }
+        }
+        self.hz
+    }
+}
+
 /// The adapter: owns the reader and scanner threads.
 pub struct Adapter {
     core: Arc<Core>,
     cal: Calibration,
     scanner: Option<JoinHandle<()>>,
+    rate: RateMeter,
 }
 
 impl Adapter {
@@ -213,6 +246,7 @@ impl Adapter {
             }),
             cal: Calibration::default(),
             scanner: None,
+            rate: RateMeter::default(),
         }
     }
 
@@ -267,6 +301,16 @@ impl Adapter {
     pub fn report_count(&self) -> u32 {
         let inner = self.core.inner.lock().unwrap();
         inner.open.as_ref().map(|o| o.shared.reports.load(Ordering::SeqCst)).unwrap_or(0)
+    }
+
+    /// The measured polling rate (reports per second), None with no adapter open or before half a second of reports.
+    pub fn poll_hz(&mut self) -> Option<f32> {
+        if !self.present() {
+            self.rate = RateMeter::default();
+            return None;
+        }
+        let n = self.report_count();
+        self.rate.sample(std::time::Instant::now(), n)
     }
 
     /// `gw_gc_adapter_suspend`. Returns whether an open adapter was released.
@@ -399,5 +443,51 @@ impl Drop for Adapter {
             let _ = h.join();
         }
         self.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod rate_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn rate_over_a_window() {
+        let mut m = RateMeter::default();
+        let t = Instant::now();
+        assert_eq!(m.sample(t, 0), None);
+        assert_eq!(m.sample(t + Duration::from_millis(200), 200), None, "no whole window yet");
+        // 1000 Hz (an overclocked adapter): 500 reports in half a second
+        let hz = m.sample(t + Duration::from_millis(500), 500).unwrap();
+        assert!((hz - 1000.0).abs() < 1.0, "{hz}");
+        // stock 125 Hz; the last rate holds between windows
+        assert_eq!(m.sample(t + Duration::from_millis(700), 520), Some(hz));
+        let hz = m.sample(t + Duration::from_millis(1500), 625).unwrap();
+        assert!((hz - 125.0).abs() < 0.5, "{hz}");
+        // reopened (count back to 0): starts over; nothing received: none
+        assert_eq!(m.sample(t + Duration::from_millis(1600), 3), None);
+        assert_eq!(m.sample(t + Duration::from_millis(2200), 3), None);
+    }
+
+    /// A fake adapter reporting every 2 ms: the rate comes out in the hundreds, from the reader thread's count.
+    #[test]
+    fn rate_from_a_fake_adapter() {
+        struct Fake;
+        impl Device for Fake {
+            fn read(&self) -> ReadResult {
+                std::thread::sleep(Duration::from_millis(2));
+                let mut r = [0u8; GC_PAYLOAD_SIZE];
+                r[0] = 0x21;
+                ReadResult::Report(r)
+            }
+            fn rumble(&self, _cmd: &[u8; 5]) {}
+        }
+        let mut a = Adapter::with_opener(Box::new(|| Some(Arc::new(Fake) as Arc<dyn Device>)), false);
+        assert_eq!(a.poll_hz(), None, "not open");
+        assert!(a.init());
+        assert_eq!(a.poll_hz(), None);
+        std::thread::sleep(Duration::from_millis(600));
+        let hz = a.poll_hz().expect("a rate after a window");
+        assert!((50.0..=600.0).contains(&hz), "{hz}");
     }
 }

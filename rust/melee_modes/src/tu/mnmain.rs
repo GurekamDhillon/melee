@@ -1804,6 +1804,14 @@ pub unsafe extern "C" fn mn_80229624(mut slot: u32_0) -> u32_0 {
     if inputs_repeated as ::core::ffi::c_ulonglong & PAD_ANY_RIGHT != 0 {
         ret |= MenuInput_Right as ::core::ffi::c_int as u32_0;
     }
+    // port: the update notice (update_notice.rs) on the top-level main menu takes X / Y there
+    ret = super::update_notice::frame(
+        mn_804D6BB4 as i32,
+        mn_804A04F0.cur_menu as ::core::ffi::c_int == MENU_KIND_MAIN as ::core::ffi::c_int,
+        ret,
+        MenuInput_XButton as u32_0,
+        MenuInput_YButton as u32_0,
+    );
     return ret;
 }
 pub unsafe extern "C" fn mn_80229860(mut pending_mode: s8) {
@@ -5080,6 +5088,7 @@ pub unsafe extern "C" fn mn_8022DDA8_inline(mut sp2B4: *const u16_0) {
 }
 pub unsafe extern "C" fn mnMain_Scene_OnEnter(mut user_data: *mut ::core::ffi::c_void) {
     melee_core::ct!("mnMain_Scene_OnEnter");
+    super::update_notice::scene_enter();
     let mut pos: Vec3 = Vec3 { x: 0., y: 0., z: 0. };
     let mut hovered_selection: *mut u16_0 = ::core::ptr::null_mut::<u16_0>();
     let mut temp_r3_8: *mut HSD_GObj = ::core::ptr::null_mut::<HSD_GObj>();

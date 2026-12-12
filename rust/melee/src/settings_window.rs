@@ -15,7 +15,8 @@
 //! Settings: on open his `port-settings.ini` is read and its display / audio values copied into our settings.cfg
 //! (and audio.cfg's volume), so the rows show what both engines will use. Each change is written to settings.cfg by
 //! the overlay as in game, and the keys his file shares (port_ini.rs) to his file at once, every other line of it
-//! untouched. The controls tables are not edited here (the panel has no bindings page) and stay as they are.
+//! untouched. The CONTROLS page (controls_page.rs) writes the keyboard table and `rumble` to the same file (its
+//! `key_*` lines only) and the gamepad layouts to controllers.ini; this window's copy of his file is read again after.
 //!
 //! The pads: nothing reads the GC adapter while waiting in standby (a game beside the launcher owns it); once shown,
 //! the controllers and the keyboard (arrows, Enter, Escape, Tab) drive the panel.
@@ -86,8 +87,14 @@ struct SettingsWindow {
 }
 
 impl SettingsWindow {
-    fn apply(&mut self) {
-        for c in self.o.take_changes() {
+    fn apply(&mut self, pads: &mut PadSystem, live: &[melee_types::PADStatus; 4]) {
+        let changes = self.o.take_changes();
+        if crate::controls_page::tick(&mut self.o, pads, live, &changes) {
+            if let Some(p) = self.ini_path.as_ref() {
+                self.ini = PortIni::load(p);
+            }
+        }
+        for c in changes {
             if crate::voice_host::apply(&c.key, &c.value) {
                 continue;
             }
@@ -143,7 +150,7 @@ impl Game for SettingsWindow {
         pads.read(&mut live);
         let mut four = live;
         self.o.input(&live, &mut four, false, false, &keys);
-        self.apply();
+        self.apply(pads, &live);
         if !self.o.open {
             self.quit = true;
         }
@@ -250,6 +257,10 @@ pub fn run(args: &[String]) -> ExitCode {
     }
     // read after the wait: what the game or an earlier panel saved meanwhile
     let ini = opts.ini.as_deref().map(PortIni::load).unwrap_or_default();
+    // the CONTROLS page writes the same file (controls_page::bindings_path)
+    if let (Some(p), None) = (opts.ini.as_ref(), std::env::var_os("MELEE_PORT_SETTINGS").filter(|v| !v.is_empty())) {
+        std::env::set_var("MELEE_PORT_SETTINGS", p);
+    }
     let vol = sync_from_port(&ini);
     let mut o = Overlay::new(vol).into_window(opts.tab.as_deref());
     o.refresh_msaa();

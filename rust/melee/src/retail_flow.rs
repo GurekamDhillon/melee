@@ -1341,10 +1341,15 @@ impl RetailPlay {
             let _h = SysHeap::enter();
             sh.build(&mut self.setflow, self.settings.as_mut());
             if self.headless && self.settings.as_ref().is_some_and(|o| o.open) {
-                // MELEE_OVERLAY_SHOT's CPU raster (headless)
+                // MELEE_OVERLAY_SHOT's CPU raster (headless); MELEE_OVERLAY_SHOT_SIZE=WxH rasters a window of that size
+                // (the panel placed as the presenter places it), for reviews at 720p / 1080p
                 if let Ok(path) = std::env::var("MELEE_OVERLAY_SHOT") {
                     let (f, a) = sh.ui_frame();
-                    let (w, h, px) = crate::settings_overlay::raster(f, a);
+                    let size = std::env::var("MELEE_OVERLAY_SHOT_SIZE").ok().and_then(|v| v.split_once(['x', 'X']).and_then(|(a, b)| Some((a.trim().parse::<u32>().ok()?, b.trim().parse::<u32>().ok()?))));
+                    let (w, h, px) = match size {
+                        Some((w, h)) => (w, h, crate::setflow::raster(f, a, w, h)),
+                        None => crate::settings_overlay::raster(f, a),
+                    };
                     if write_png(std::path::Path::new(&path), w, h, &px).is_ok() {
                         log(&format!("settings overlay: shot {path} ({} quads)", f.quads.len()));
                     }
@@ -1613,6 +1618,8 @@ impl RetailPlay {
             pads.ui_keys = None;
         }
         let changes = o.take_changes();
+        // the CONTROLS page: its rows, its changes to the pads and its files (controls_page.rs)
+        crate::controls_page::tick(o, pads, live, &changes);
         let offline = self.net.is_none() && !self.rollback_mode;
         for c in changes.into_iter().filter(|c| c.live) {
             let on = c.value == "1";
@@ -2300,6 +2307,10 @@ impl Game for RetailPlay {
             if pads.script.is_none() {
                 std::env::remove_var("MELEE_PAD_SCRIPT");
             }
+        }
+        // the updater: in a match or not, on the main menu or not; the player's Update now quits for the swap
+        if crate::updater::tick(matches!(self.cur.1, 2 | 3), self.cur.1 == 1) {
+            self.quit = true;
         }
         if self.feed.is_none() {
             let t = std::time::Instant::now();

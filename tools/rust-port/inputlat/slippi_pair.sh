@@ -1,4 +1,6 @@
 #!/bin/bash
+# the settings overlay's online delay (settings.cfg online_delay) is pinned to Slippi's default for these runs
+export MELEE_ONLINE_DELAY=${MELEE_ONLINE_DELAY:-2}
 # slippi_pair.sh OUTDIR [FRAMES] [extra play args...]: two hidden windowed `play --slippi-mm` peers (Slippi Direct
 # against the local mock matchmaker, loopback only, test codes AAAA#001 / BBBB#002, generated pads) with the input-
 # latency probe on (MELEE_INPUTLAT_CSV). Prints the CSV check and the join (join.py). Extra args go to both, e.g.

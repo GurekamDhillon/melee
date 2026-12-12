@@ -1185,6 +1185,10 @@ impl<G: Game> ApplicationHandler for App<G> {
                     if let Some(q) = self.pads.ui_keys.as_mut() {
                         // a UI mod holds the keyboard: its events, never the pads (melee_modhost::ui KEY_*)
                         let down = event.state == ElementState::Pressed;
+                        if down && !event.repeat {
+                            // the settings overlay's press-to-bind reads the key itself
+                            self.pads.ui_key_pressed = Some(k);
+                        }
                         let code = match k {
                             KeyCode::Enter | KeyCode::NumpadEnter => 1,
                             KeyCode::Escape => 2,

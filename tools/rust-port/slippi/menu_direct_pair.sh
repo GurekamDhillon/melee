@@ -1,4 +1,6 @@
 #!/bin/bash
+# the settings overlay's online delay (settings.cfg online_delay) is pinned to Slippi's default for these runs
+export MELEE_ONLINE_DELAY=${MELEE_ONLINE_DELAY:-2}
 # Menu-driven Slippi Direct or Unranked (plan step 8), loopback only, both peers rendered.
 # usage: menu_direct_pair.sh OUTDIR [--mm-port P] [--frames N] [--mode direct|unranked] [--type-code] [--css]
 # --css: both peers walk the menus to the online select (plan step 7): the pick searches through the mock while the

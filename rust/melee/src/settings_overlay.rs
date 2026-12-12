@@ -202,14 +202,16 @@ fn msaa_row() -> Row {
 }
 
 /// Anisotropic filtering (live: the renderer rebuilds its samplers): the levels up to the device's (all five before a
-/// renderer exists). Default 4x.
+/// renderer exists; only Off in low-spec mode, where the renderer forces it off). Default 16x (Melee Unlocked's).
 fn aniso_row() -> Row {
     let all = [("Off", "1"), ("2x", "2"), ("4x", "4"), ("8x", "8"), ("16x", "16")];
     let max = melee_gx::render::SUPPORTED_ANISO.load(std::sync::atomic::Ordering::Relaxed);
     let opts: Vec<(&str, &str)> = all.iter().copied().filter(|(_, v)| max == 0 || v.parse::<u32>().unwrap() <= max).collect();
-    let mut r = choice("anisotropy", "Texture filtering", &opts, "4", true, "Sharper floors and walls at an angle.");
+    let lowspec = max == 1 && melee_gx::render::LOWSPEC.load(std::sync::atomic::Ordering::Relaxed);
+    let help = if lowspec { "Off in low-spec mode." } else { "Sharper floors and walls at an angle." };
+    let mut r = choice("anisotropy", "Texture filtering", &opts, "16", true, help);
     // a saved level the device lacks shows as the one the renderer clamped it to
-    let want = cfg_val("anisotropy").and_then(|v| crate::display::parse_aniso(&v)).unwrap_or(4);
+    let want = cfg_val("anisotropy").and_then(|v| crate::display::parse_aniso(&v)).unwrap_or(16);
     let got = melee_gx::render::clamp_aniso(want, if max == 0 { 16 } else { max }).to_string();
     if let Kind::Choice(c) = &r.kind {
         r.value = c.iter().position(|o| o.1 == got).unwrap_or(0) as i32;

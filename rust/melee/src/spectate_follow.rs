@@ -103,13 +103,19 @@ pub fn pick(list: &[Entry], event: i64, current: Option<LiveSet>) -> Option<Live
     list.iter().filter(|e| e.live.event == event && !e.ended).max_by_key(|e| (e.started_at, e.live.set)).map(|e| e.live)
 }
 
-/// The `--onair` answer: `null` (nothing on air) or `{"event":E,"set":S}`.
+/// The `--onair` answer: the site's channel `onair.json` (`{"mode":..,"set":null|{"event":E,"set":S,..},"recap":..}`;
+/// `set` null: nothing on air), or the bare forms `null` / `{"event":E,"set":S}`.
 pub fn parse_onair(j: &Json) -> Result<Option<LiveSet>, String> {
+    let ids = |o: &Json| match (whole_i(o.get("event")), whole(o.get("set"))) {
+        (Some(event), Some(set)) => Ok(Some(LiveSet { event, set })),
+        _ => Err("the on-air answer has no whole-number event and set".to_string()),
+    };
     match j {
         Json::Null => Ok(None),
-        Json::Obj(_) => match (whole_i(j.get("event")), whole(j.get("set"))) {
-            (Some(event), Some(set)) => Ok(Some(LiveSet { event, set })),
-            _ => Err("the on-air answer has no whole-number event and set".into()),
+        Json::Obj(_) => match j.get("set") {
+            Some(Json::Null) => Ok(None),
+            Some(inner @ Json::Obj(_)) => ids(inner),
+            _ => ids(j),
         },
         _ => Err("the on-air answer is neither null nor an object".into()),
     }
@@ -1128,5 +1134,10 @@ mod tests {
         assert!(parse_onair(&Json::parse(r#"{"event":-1.5,"set":2}"#).unwrap()).is_err());
         assert_eq!(LiveSet::parse_arg("-1/2"), Some(ls(-1, 2)));
         assert_eq!(LiveSet::parse_arg("--1/2"), None);
+        // The site's channel onair.json: ids nested under "set"; "set": null is nothing on air.
+        let site = r#"{"mode":"pinned","recap":{"id":"-1-2-3","set_id":2,"version":3},"set":{"event":-1,"set":8,"game_no":1,"best_of":3,"ended":false,"replay":true,"state":"done","players":[]}}"#;
+        assert_eq!(parse_onair(&Json::parse(site).unwrap()).unwrap(), Some(ls(-1, 8)));
+        assert_eq!(parse_onair(&Json::parse(r#"{"mode":"auto","recap":null,"set":null}"#).unwrap()).unwrap(), None);
+        assert!(parse_onair(&Json::parse(r#"{"mode":"auto","set":{"event":-1}}"#).unwrap()).is_err());
     }
 }

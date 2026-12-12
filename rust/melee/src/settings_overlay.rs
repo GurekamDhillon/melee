@@ -217,6 +217,42 @@ fn aniso_row() -> Row {
     r
 }
 
+/// The VIDEO page's quality preset row (Melee Unlocked's "Quality"): derived from the rows it sets, never saved itself.
+pub const QUALITY: &str = "video_quality";
+
+/// (shown, render_scale, msaa, anisotropy) per preset. Medium is the defaults (a fresh settings.cfg shows it); Low is
+/// the cheapest image (MU's Low / low-spec: native lines, no AA, no filtering); High adds 4x MSAA and 16x filtering.
+/// The render scale's Auto already follows the window. Any other combination shows as Custom.
+const QUALITY_PRESETS: [(&str, &str, &str, &str); 3] = [("Low", "1", "1", "1"), ("Medium", "auto", "1", "4"), ("High", "auto", "4", "16")];
+
+fn quality_row() -> Row {
+    let mut c: Vec<(String, String)> = QUALITY_PRESETS.iter().map(|p| (p.0.to_string(), p.0.to_ascii_lowercase())).collect();
+    c.push(("Custom".into(), "custom".into()));
+    Row { key: QUALITY.into(), label: "Quality".into(), kind: Kind::Choice(c), value: 3, live: true, help: "Sets resolution, anti-aliasing and texture filtering.".into(), note: String::new() }
+}
+
+/// The option of `r` a preset's `want` lands on: the same stored value, else (a device without that MSAA / filtering
+/// level) the largest numeric option below it, as the renderer would clamp it.
+fn preset_option(r: &Row, want: &str) -> Option<i32> {
+    let Kind::Choice(c) = &r.kind else { return None };
+    if let Some(i) = c.iter().position(|o| o.1 == want) {
+        return Some(i as i32);
+    }
+    let w: u32 = want.parse().ok()?;
+    c.iter().enumerate().filter_map(|(i, o)| o.1.parse::<u32>().ok().filter(|&n| n <= w).map(|n| (n, i as i32))).max().map(|x| x.1)
+}
+
+/// Set the Quality row among `rows` (one page's) to the preset its render scale / MSAA / filtering rows match.
+fn sync_quality_rows(rows: &mut [Row]) {
+    let get = |k: &str| rows.iter().find(|r| r.key == k);
+    let (Some(scale), Some(msaa), Some(aniso)) = (get("render_scale"), get("msaa"), get("anisotropy")) else { return };
+    let matches = |p: &(&str, &str, &str, &str)| [(scale, p.1), (msaa, p.2), (aniso, p.3)].iter().all(|(r, want)| preset_option(r, want) == Some(r.value));
+    let i = QUALITY_PRESETS.iter().position(matches).unwrap_or(QUALITY_PRESETS.len()) as i32;
+    if let Some(q) = rows.iter_mut().find(|r| r.key == QUALITY) {
+        q.value = i;
+    }
+}
+
 impl Overlay {
     /// Voice chat's per-player mute rows ("Mute P2"), at the end of the AUDIO page while a voice session runs (Hero's
     /// "Players in this match"); `talking` marks who is heard now. Each tick while open.
@@ -254,6 +290,7 @@ impl Overlay {
                 *x = r;
             }
         }
+        self.sync_quality();
     }
 }
 
@@ -379,7 +416,8 @@ impl Overlay {
         // mode (the game's view hooks keep answering 4:3); the camera mode is fixed for the run. MSAA is baked into
         // every pipeline (the sample count), so it waits for the next launch.
         let wide_live = !melee_engine::view::camera_mode();
-        let video = vec![
+        let mut video = vec![
+            quality_row(),
             toggle("widescreen", "Widescreen 16:9", false, wide_live, "Hor+ widescreen in matches (renderer-side: the sim is a 4:3 run's)."),
             choice("fullscreen", "Fullscreen", &[("Off", "off"), ("Borderless", "borderless"), ("Exclusive", "exclusive")], "off", false, "Alt+Enter toggles at any time."),
             toggle("vsync", "VSync", true, true, "Off: present as fast as the cap allows."),
@@ -390,6 +428,7 @@ impl Overlay {
             msaa_row(),
             aniso_row(),
         ];
+        sync_quality_rows(&mut video);
         let devices = cached_devices();
         let devices_pending = devices.is_none();
         let audio = vec![Row {
@@ -492,6 +531,39 @@ impl Overlay {
             ticker_low: false,
             voice_notice: "",
         }
+    }
+
+    fn row_mut(&mut self, key: &str) -> Option<&mut Row> {
+        self.pages.iter_mut().flat_map(|p| p.rows.iter_mut()).find(|r| r.key == key)
+    }
+
+    /// The preset the render scale / MSAA / filtering rows now match (Custom: none).
+    fn sync_quality(&mut self) {
+        for p in &mut self.pages {
+            sync_quality_rows(&mut p.rows);
+        }
+    }
+
+    /// Left / right on the Quality row: the next preset (Custom is only shown, never picked: from it, right is Low and
+    /// left High). Each row the preset changes is saved and reported as if it had been changed by hand.
+    fn pick_quality(&mut self, d: i32) {
+        let n = QUALITY_PRESETS.len() as i32;
+        let cur = self.row_mut(QUALITY).map_or(n, |q| q.value);
+        let next = if cur >= n { if d > 0 { 0 } else { n - 1 } } else { (cur + d).rem_euclid(n) };
+        let p = QUALITY_PRESETS[next as usize];
+        let mut later = false;
+        for (key, want) in [("render_scale", p.1), ("msaa", p.2), ("anisotropy", p.3)] {
+            let Some(r) = self.row_mut(key) else { continue };
+            let Some(v) = preset_option(r, want) else { continue };
+            if r.value != v {
+                r.value = v;
+                later |= !r.live;
+                self.commit(key);
+            }
+        }
+        self.sync_quality();
+        let n = if later { "applied: anti-aliasing next launch" } else { "applied" };
+        self.notice = Some((format!("{}: {n}", p.0), 150));
     }
 
     /// The launcher's settings window: no game to return to, so SESSION holds only "Close settings" (`action:quit`);
@@ -618,9 +690,22 @@ impl Overlay {
     fn change(&mut self, d: i32) {
         let (pi, ri) = (self.page, self.row);
         let r = &mut self.pages[pi].rows[ri];
+        if r.key == QUALITY {
+            return self.pick_quality(d);
+        }
         if r.key.is_empty() || !r.step(d) {
             return;
         }
+        let key = r.key.clone();
+        self.commit(&key);
+        if matches!(key.as_str(), "render_scale" | "msaa" | "anisotropy") {
+            self.sync_quality();
+        }
+    }
+
+    /// Save and report the row `key`'s new value (its notice, the caller's change).
+    fn commit(&mut self, key: &str) {
+        let Some(r) = self.pages.iter().flat_map(|p| p.rows.iter()).find(|r| r.key == key) else { return };
         let (key, value, live) = (r.key.clone(), r.stored(), r.live);
         let env = format!("MELEE_{}", key.to_ascii_uppercase());
         let env_set = std::env::var_os(&env).is_some_and(|v| !v.is_empty());
@@ -999,6 +1084,42 @@ mod tests {
         let mut p = PADStatus::zeroed();
         p.button = b;
         p
+    }
+
+    #[test]
+    fn quality_preset_sets_its_rows_and_a_row_edit_makes_it_custom() {
+        let mut o = Overlay::new(40);
+        o.save = false;
+        let q = |o: &Overlay| o.row_state(QUALITY).unwrap().1;
+        let v = |o: &Overlay, k: &str| o.row_state(k).unwrap().1;
+        // the defaults (auto, MSAA off, 4x filtering) are Medium
+        if (v(&o, "render_scale"), v(&o, "msaa"), v(&o, "anisotropy")) == ("auto".into(), "1".into(), "4".into()) {
+            assert_eq!(q(&o), "medium");
+        }
+        // right: High; each changed row is reported with its own live flag, the preset itself never
+        o.take_changes();
+        while q(&o) != "high" {
+            o.step_row(QUALITY, 1);
+        }
+        assert_eq!((v(&o, "render_scale"), v(&o, "msaa"), v(&o, "anisotropy")), ("auto".into(), "4".into(), "16".into()));
+        let ch = o.take_changes();
+        assert!(ch.iter().all(|c| c.key != QUALITY));
+        assert!(ch.iter().any(|c| c.key == "msaa" && c.value == "4" && !c.live));
+        assert!(ch.iter().any(|c| c.key == "anisotropy" && c.value == "16" && c.live));
+        // editing one of its rows: Custom
+        o.step_row("anisotropy", -1);
+        assert_eq!(q(&o), "custom");
+        // from Custom, right is Low
+        o.step_row(QUALITY, 1);
+        assert_eq!(q(&o), "low");
+        assert_eq!((v(&o, "render_scale"), v(&o, "msaa"), v(&o, "anisotropy")), ("1".into(), "1".into(), "1".into()));
+        // left from Low wraps to High; left from Custom is High
+        o.step_row(QUALITY, -1);
+        assert_eq!(q(&o), "high");
+        o.step_row("render_scale", 1);
+        assert_eq!(q(&o), "custom");
+        o.step_row(QUALITY, -1);
+        assert_eq!(q(&o), "high");
     }
 
     #[test]

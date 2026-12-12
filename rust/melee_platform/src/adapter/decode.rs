@@ -9,10 +9,13 @@
 //!   connection as the origin; `SI_DeviceGCAdapter.cpp:57` / `SI_DeviceGCController.cpp:306` `SetOrigin`
 //!   make it the controller's origin (sticks and both triggers), which the game reads with the origin
 //!   command; X+Y+Start held 3 s takes it again (`HandleButtonCombos`, :263).
+//! * Connected: a status byte with bit 4 (wired) or bit 5 (wireless) set, the low nibble ignored
+//!   (`IdentifyControllerType`, GCAdapter.cpp:858-866).
 //! * The game's PAD library subtracts it (`libs/dolphin/src/dolphin/pad/pad.c` `SPEC2_MakeStatus`,
 //!   analog mode 3: `ClampS8` for the sticks, `ClampU8` for the triggers): a stick is `raw - origin`
-//!   kept in -128..127, a trigger `raw - origin` floored at 0, with no rescale. Our host is the game's
-//!   `PADRead`, so that subtraction happens here.
+//!   kept in -128..127, a trigger `raw - origin` floored at 0, with no rescale. Its `UpdateOrigin`
+//!   (pad.c:202-206, `XPatchBits`, every port; Dolphin reports a standard controller's SI type) centres an
+//!   origin stick X past 192: [`X_PATCH`]. Our host is the game's `PADRead`, so all of this happens here.
 //! * No button is masked: one held at the origin capture reads as held.
 //!
 //! The C build's `gc_adapter_decode.h` (which this was a port of) also stretched a trigger from its rest
@@ -49,6 +52,9 @@ pub struct Calibration {
     pub trig_rest: [[u8; 2]; GC_PORTS],
 }
 
+/// pad.c `UpdateOrigin`: an origin main-stick X byte past this (signed past 0x40) is taken as centred (128).
+pub const X_PATCH: u8 = 192;
+
 /// A trigger relative to its origin: the SDK's `ClampU8` (pad.c), `raw - rest` floored at 0. A trigger
 /// resting part pressed (a plug, a mod) keeps the travel it has left, unscaled.
 pub fn gc_trigger(raw: u8, rest: u8) -> u8 {
@@ -61,24 +67,24 @@ pub fn gc_axis(raw: u8, origin: u8) -> i8 {
     (raw as i32 - origin as i32).clamp(-128, 127) as i8
 }
 
-/// `gw_gc_decode`. Ports with nothing plugged in are left untouched (and lose their origin).
+/// The report into `st`. Ports with nothing plugged in are left untouched (and lose their origin). `recal`:
+/// bit n takes port n's origin again (F9 / Recalibrate: all four; X+Y+Start held: that port).
 /// Returns whether any port was written.
 pub fn gc_decode(
     cal: &mut Calibration,
     snap: &[u8; GC_PAYLOAD_SIZE],
     st: &mut [PADStatus; PAD_CHANMAX],
-    recal: bool,
+    recal: u8,
 ) -> bool {
     let mut any = false;
     for chan in 0..GC_PORTS {
         let p = &snap[1 + chan * 9..1 + chan * 9 + 9];
-        let ty = p[0] >> 4;
-        if ty != 1 && ty != 2 {
+        if p[0] & 0x30 == 0 {
             cal.have_origin[chan] = false;
             continue;
         }
-        if !cal.have_origin[chan] || recal {
-            cal.origin[chan] = [p[3], p[4], p[5], p[6]];
+        if !cal.have_origin[chan] || recal & (1 << chan) != 0 {
+            cal.origin[chan] = [if p[3] > X_PATCH { 128 } else { p[3] }, p[4], p[5], p[6]];
             cal.trig_rest[chan] = [p[7], p[8]];
             cal.have_origin[chan] = true;
             plog!(
@@ -172,9 +178,9 @@ mod tests {
         assert_eq!(gc_trigger(10, 30), 0);
         let mut cal = Calibration::default();
         let mut st = [pad_disconnected(); PAD_CHANMAX];
-        gc_decode(&mut cal, &report(0, [0, 0], [128; 4], [30, 220]), &mut st, false);
+        gc_decode(&mut cal, &report(0, [0, 0], [128; 4], [30, 220]), &mut st, 0);
         assert_eq!((st[0].triggerLeft, st[0].triggerRight), (0, 0));
-        gc_decode(&mut cal, &report(0, [0, 0], [128; 4], [130, 255]), &mut st, false);
+        gc_decode(&mut cal, &report(0, [0, 0], [128; 4], [130, 255]), &mut st, 0);
         assert_eq!((st[0].triggerLeft, st[0].triggerRight), (100, 35));
     }
 
@@ -183,7 +189,7 @@ mod tests {
         let mut cal = Calibration::default();
         let mut st = [pad_disconnected(); PAD_CHANMAX];
         // A and L held on the first report (the origin capture), and still held after
-        for recal in [false, false, true, false] {
+        for recal in [0, 0, 0xF, 0] {
             gc_decode(&mut cal, &report(2, [GC_BTN_A, GC_BTN2_L], [128; 4], [0, 0]), &mut st, recal);
             assert_eq!(st[2].button, PAD_BUTTON_A | PAD_TRIGGER_L);
         }
@@ -193,9 +199,26 @@ mod tests {
     fn sticks_are_relative_to_the_origin_and_clamped() {
         let mut cal = Calibration::default();
         let mut st = [pad_disconnected(); PAD_CHANMAX];
-        gc_decode(&mut cal, &report(1, [0, 0], [140, 120, 128, 128], [0, 0]), &mut st, false);
+        gc_decode(&mut cal, &report(1, [0, 0], [140, 120, 128, 128], [0, 0]), &mut st, 0);
         assert_eq!((st[1].stickX, st[1].stickY), (0, 0));
-        gc_decode(&mut cal, &report(1, [0, 0], [0, 255, 128, 128], [0, 0]), &mut st, false);
+        gc_decode(&mut cal, &report(1, [0, 0], [0, 255, 128, 128], [0, 0]), &mut st, 0);
         assert_eq!((st[1].stickX, st[1].stickY), (-128, 127));
+    }
+
+    #[test]
+    fn origin_x_past_192_is_centred_and_recalibration_is_per_port() {
+        let mut cal = Calibration::default();
+        let mut st = [pad_disconnected(); PAD_CHANMAX];
+        // the SDK's X patch: an origin X of 200 is taken as 128, so the stick at rest reads 72 (as on console)
+        gc_decode(&mut cal, &report(0, [0, 0], [200, 128, 128, 128], [0, 0]), &mut st, 0);
+        assert_eq!(st[0].stickX, 72);
+        let mut r = report(0, [0, 0], [192, 128, 128, 128], [0, 0]);
+        r[1 + 9] = 0x24; // port 2 wireless, low nibble set: connected (Dolphin's type bits)
+        r[1 + 9 + 3] = 150;
+        gc_decode(&mut cal, &r, &mut st, 0x2);
+        assert_eq!(st[0].stickX, 64, "port 1 keeps its origin when port 2 recalibrates");
+        assert_eq!(st[1].stickX, 0);
+        gc_decode(&mut cal, &r, &mut st, 0x1);
+        assert_eq!(st[0].stickX, 0, "192 is not past the patch line");
     }
 }

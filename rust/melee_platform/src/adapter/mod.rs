@@ -96,6 +96,9 @@ struct Core {
     /// The game thread's calibration (origins) and a change counter: the early-input sampler's peek decodes with
     /// the same origins, also after an F9 / Recalibrate mid-match.
     cal: Mutex<(u32, Calibration)>,
+    /// Opens so far: a reopened adapter (replugged, a focus resume) takes every port's origin again, as Dolphin's
+    /// `GCAdapter::Reset` clears its port states (GCAdapter.cpp:799).
+    opens: AtomicU32,
 }
 
 impl Core {
@@ -143,6 +146,7 @@ impl Core {
             })
             .ok();
         inner.open = Some(Open { dev, shared, reader });
+        self.opens.fetch_add(1, Ordering::SeqCst);
         // An open never survives a suspend that raced it.
         if !self.allowed() || self.suspended.load(Ordering::SeqCst) {
             plog!("gw: gc adapter: opened while suspended - closing it again");
@@ -206,6 +210,11 @@ impl RateMeter {
 pub struct Adapter {
     core: Arc<Core>,
     cal: Calibration,
+    /// The open whose origins `cal` holds ([`Core::opens`]).
+    cal_open: u32,
+    /// Per port: reads in a row with X+Y+Start held (the controller's own recalibration combo, Dolphin's
+    /// `HandleButtonCombos`: three seconds).
+    combo: [u16; GC_PORTS],
     scanner: Option<JoinHandle<()>>,
     rate: RateMeter,
 }
@@ -247,8 +256,11 @@ impl Adapter {
                 scan_wake: (Mutex::new(false), Condvar::new()),
                 rumble_state: Mutex::new([0; GC_PORTS]),
                 cal: Mutex::new((0, Calibration::default())),
+                opens: AtomicU32::new(0),
             }),
             cal: Calibration::default(),
+            cal_open: 0,
+            combo: [0; GC_PORTS],
             scanner: None,
             rate: RateMeter::default(),
         }
@@ -380,7 +392,13 @@ impl Adapter {
                 None => return false,
             }
         };
-        let recal = self.core.recal.swap(false, Ordering::SeqCst);
+        let opens = self.core.opens.load(Ordering::SeqCst);
+        if opens != self.cal_open {
+            self.cal_open = opens;
+            self.cal.have_origin = [false; GC_PORTS];
+        }
+        let mut recal = if self.core.recal.swap(false, Ordering::SeqCst) { 0xF } else { 0 };
+        recal |= combo_recal(&mut self.combo, &snap);
         let any = gc_decode(&mut self.cal, &snap, st, recal);
         // a new origin (a connection, a recalibration) goes to the peeks too
         let mut c = self.core.cal.lock().unwrap();
@@ -447,14 +465,36 @@ impl AdapterPeek {
         };
         {
             // the game thread's origins once it has taken any (a recalibration there is one here too)
+            // also when only the peek's copy moved (a dropout too short for the game thread to see made it take an
+            // origin of its own): the game thread's origins are the ones the pads are read with
             let c = self.core.cal.lock().unwrap();
-            if c.0 != self.cal_seen {
+            if c.0 != self.cal_seen || (c.0 != 0 && self.cal != c.1) {
                 self.cal_seen = c.0;
                 self.cal = c.1.clone();
             }
         }
-        gc_decode(&mut self.cal, &snap, st, false)
+        gc_decode(&mut self.cal, &snap, st, 0)
     }
+}
+
+/// Reads (game ticks) X+Y+Start must be held for the controller's recalibration: Dolphin's three seconds.
+pub const COMBO_TICKS: u16 = 180;
+
+/// X+Y+Start (and no A or B) held on a port for [`COMBO_TICKS`] reads: that port's bit, to take its origin again
+/// (SI_DeviceGCController.cpp:262-304: `(button & 0xff00) == Y | X | Start`; held on, it fires every three seconds).
+pub fn combo_recal(held: &mut [u16; GC_PORTS], snap: &[u8; GC_PAYLOAD_SIZE]) -> u8 {
+    let mut bits = 0;
+    for (chan, n) in held.iter_mut().enumerate() {
+        let p = &snap[1 + chan * 9..1 + chan * 9 + 9];
+        let on = p[0] & 0x30 != 0 && p[1] & 0x0F == GC_BTN_X | GC_BTN_Y && p[2] & GC_BTN2_START != 0;
+        *n = if on { n.saturating_add(1) } else { 0 };
+        if *n > COMBO_TICKS {
+            *n = 0;
+            bits |= 1 << chan;
+            plog!("gw: gc adapter: ch{chan} X+Y+Start held: recalibrating that port");
+        }
+    }
+    bits
 }
 
 impl Drop for Adapter {
@@ -495,6 +535,22 @@ mod peek_tests {
     }
 
     /// A recalibration on the game thread moves the early-input peek's origin too.
+    #[test]
+    fn x_y_start_held_three_seconds_recalibrates_that_port() {
+        let mut held = [0u16; GC_PORTS];
+        let mut r = [0u8; GC_PAYLOAD_SIZE];
+        r[0] = 0x21;
+        r[1 + 9] = 0x10;
+        r[1 + 9 + 1] = GC_BTN_X | GC_BTN_Y | GC_BTN_DUP; // the D-pad does not count against it (Dolphin's mask)
+        r[1 + 9 + 2] = GC_BTN2_START;
+        let fired: Vec<u8> = (0..=COMBO_TICKS).map(|_| combo_recal(&mut held, &r)).collect();
+        assert!(fired[..COMBO_TICKS as usize].iter().all(|&b| b == 0));
+        assert_eq!(fired[COMBO_TICKS as usize], 0b10);
+        // with A held too it is not the combo
+        r[1 + 9 + 1] |= GC_BTN_A;
+        assert!((0..=COMBO_TICKS).all(|_| combo_recal(&mut held, &r) == 0));
+    }
+
     #[test]
     fn a_peek_after_recalibration_uses_the_new_origin() {
         let x = Arc::new(AtomicU8::new(140));

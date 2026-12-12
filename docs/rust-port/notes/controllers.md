@@ -94,7 +94,9 @@ F1 or D-pad Down + Start, page CONTROLS (controls_page.rs, data side melee_platf
   The adapter path itself (adapter/decode.rs) gives the game what a GameCube / Slippi Dolphin does: sticks and
   triggers relative to the origin taken at the first report or on F9 / Recalibrate (the SDK's ClampS8 /
   ClampU8: a trigger is `raw - rest` floored at 0, never rescaled, live however deep it rests), buttons as read
-  (nothing masked). The early-input sampler decodes with the same origins (`AdapterPeek`). "PhOB (USB)" is a PhOB plugged in by USB as a PC gamepad (gilrs).
+  (nothing masked); an origin stick X past 192 is centred (the SDK's X patch). A port takes its origin again on
+  F9 / Recalibrate (all ports), X+Y+Start held three seconds (that port, as on the controller and Dolphin) and
+  when the adapter reopens. The early-input sampler decodes with the same origins (`AdapterPeek`). "PhOB (USB)" is a PhOB plugged in by USB as a PC gamepad (gilrs).
 - Keyboard: with no table yet (settings window, pad-script runs) the page starts from aurora's preset layout.
 - The L / R rows show the triggers by default; "None" there cannot unbind a trigger's travel. A key bound by the
   launcher to a box action (ModX, LightShield ...) is not swapped off when bound to a button here.

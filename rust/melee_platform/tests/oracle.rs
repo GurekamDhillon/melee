@@ -3,7 +3,8 @@
 //! 4000-report stream with periodic recalibration is checked against the console chain instead (Slippi
 //! Dolphin hands the report's bytes and the first report's origin to the game; the SDK's SPEC2_MakeStatus
 //! subtracts it with ClampS8 / ClampU8, pad.c): the C build's gc_adapter_decode.h, which the data file
-//! still holds as `decode`, stretched the triggers and masked buttons held at the capture.
+//! still holds as `decode` (kept for reference only; nothing checks it), stretched the triggers and masked
+//! buttons held at the capture.
 use melee_platform::adapter::decode::{gc_decode, Calibration};
 use melee_platform::pad::*;
 
@@ -170,7 +171,6 @@ fn adapter_decode_stream() {
         rng >> 8
     };
     let mut cal = Calibration::default();
-    let mut s = Section::new();
     let mut origins: [Option<Vec<u8>>; 4] = Default::default();
     for f in 0..4000 {
         let mut snap = [0u8; 37];
@@ -190,19 +190,25 @@ fn adapter_decode_stream() {
         }
         let recal = f % 97 == 0;
         let mut st = [pad_disconnected(); 4];
-        let any = gc_decode(&mut cal, &snap, &mut st, recal);
+        let any = gc_decode(&mut cal, &snap, &mut st, if recal { 0xF } else { 0 });
         // the console model: a port's origin is its block on the first report since it (re)connected, or on a
         // recalibration (Dolphin's new connection / X+Y+Start)
         let mut want = [pad_disconnected(); 4];
         let mut want_any = false;
         for c in 0..4 {
             let p = &snap[1 + c * 9..1 + c * 9 + 9];
-            if !matches!(p[0] >> 4, 1 | 2) {
+            // Dolphin's IdentifyControllerType: bit 4 wired, bit 5 wireless
+            if p[0] & 0x10 == 0 && p[0] & 0x20 == 0 {
                 origins[c] = None;
                 continue;
             }
             if origins[c].is_none() || recal {
-                origins[c] = Some(p.to_vec());
+                let mut o = p.to_vec();
+                // pad.c UpdateOrigin: XPatchBits covers every port, so an origin stick X past +0x40 is centred
+                if (o[3].wrapping_sub(128) as i8) > 0x40 {
+                    o[3] = 128;
+                }
+                origins[c] = Some(o);
             }
             want[c] = console_port(p, origins[c].as_ref().unwrap());
             want_any = true;
@@ -211,7 +217,5 @@ fn adapter_decode_stream() {
         for c in 0..4 {
             assert_eq!(st_str(&st[c]), st_str(&want[c]), "report {f} port {c}");
         }
-        s.line(format!("{f}"));
     }
-    assert_eq!(s.lines.len(), 4000);
 }

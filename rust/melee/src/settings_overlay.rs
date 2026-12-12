@@ -246,8 +246,8 @@ impl Overlay {
         }
     }
 
-    /// Rebuild the MSAA and texture filtering rows once the renderer knows what the device supports (the overlay may
-    /// be built first).
+    /// Rebuild the device-dependent rows (MSAA, texture filtering) once the renderer knows what the device supports
+    /// (the overlay may be built first).
     pub fn refresh_msaa(&mut self) {
         for r in [msaa_row(), aniso_row()] {
             if let Some(x) = self.pages.iter_mut().flat_map(|p| p.rows.iter_mut()).find(|x| x.key == r.key) {

@@ -23,7 +23,8 @@ display options (flag > MELEE_<KEY> env > settings.cfg key > default):
   --msaa 1|2|4|8                   multisample anti-aliasing of the EFB pass (falls back to what the GPU supports).
                                    Key `msaa`, default 1 (off; auto render scale already supersamples small windows).
   --anisotropy 1|2|4|8|16          anisotropic filtering of the game's textures (presentation only; capped at what the
-                                   GPU supports). Key `anisotropy`, default 4.
+                                   GPU supports). Key `anisotropy`, default 4 (exported to the
+                                   renderer as MELEE_ANISO, which it replaces).
   --vsync on|off                   Key `vsync`, default on.
   --widescreen-mode renderer|camera
                                    how widescreen widens: `renderer` (default) widens perspective draws in the

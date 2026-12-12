@@ -3849,8 +3849,9 @@ mod lowspec_tests {
         use crate::api::Gx;
         let filters = [GX_NEAR, GX_LINEAR, GX_NEAR_MIP_NEAR, GX_LIN_MIP_NEAR, GX_NEAR_MIP_LIN, GX_LIN_MIP_LIN];
         for n in [1, 2, 4, 8, 16] {
+            let before = r.aniso;
             assert_eq!(r.set_anisotropy(n), clamp_aniso(n, r.aniso_max));
-            assert!(r.samplers.is_empty() || n == 1, "a change drops the cache");
+            assert!(r.aniso == before || r.samplers.is_empty(), "a change drops the cache");
             r.device.push_error_scope(wgpu::ErrorFilter::Validation);
             for &min in &filters {
                 for &mag in &[GX_NEAR, GX_LINEAR] {

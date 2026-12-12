@@ -52,8 +52,6 @@ pub struct Costume {
     /// The skin's identity (mod.json costume key `source`): its Nucleus mod and file ids plus the SHA-256 of `file` as
     /// installed, checked when the row is read. None: a local skin with no identity.
     pub source: Option<SkinSource>,
-    /// `source.partner_sha256`: the SHA-256 of `pfile` (Ice Climbers' Nana, Zelda's Sheik), checked like the main file.
-    pub partner_sha256: Option<[u8; 32]>,
     /// The skeleton verdict (skin_share.rs, [`set_shareable`]): `file`'s `*_Share_joint` tree equals its `like` colour's
     /// vanilla costume's, so the row may leave this machine (reports, the exchange, overrides). False until set.
     pub shareable: bool,
@@ -64,6 +62,16 @@ pub struct Costume {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SkinSource {
     pub nucleus_mod: i64,
+    pub nucleus_file: i64,
+    pub sha256: [u8; 32],
+    /// The partner file (Ice Climbers' Nana, Zelda's Sheik): its own Nucleus file id (same post) and SHA-256. A skin
+    /// that names one is one unit with it: fetched, verified, installed and shown together, or not at all.
+    pub partner: Option<PartnerSource>,
+}
+
+/// A skin's partner file: `partner_file` and `partner_sha256` in every JSON shape.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PartnerSource {
     pub nucleus_file: i64,
     pub sha256: [u8; 32],
 }
@@ -389,7 +397,6 @@ impl Reg {
                     partner_fk: sk_partner_of(r.fk),
                     pfile: r.partner.then(|| r.payload.join(&r.pfile)),
                     source,
-                    partner_sha256: r.partner_sha256,
                 })
             })
             .collect()
@@ -560,14 +567,18 @@ impl Rd<'_> {
     }
 
     /// A costume's `source` object: Some((identity, partner hash)) or None (logged). The hashes are checked by the caller.
-    fn source(&mut self, p: i32, what: &str) -> Option<(SkinSource, Option<[u8; 32]>)> {
+    fn source(&mut self, p: i32, what: &str) -> Option<SkinSource> {
         let id = self.id;
-        if !self.d.is(p, Ty::Obj) || !self.known_keys(p, &["nucleus_mod", "nucleus_file", "sha256", "partner_sha256"], "source") {
-            self.say(format!("skins: {id}: {what} source must be an object of nucleus_mod, nucleus_file, sha256, partner_sha256"));
+        if !self.d.is(p, Ty::Obj) || !self.known_keys(p, &["nucleus_mod", "nucleus_file", "sha256", "partner_file", "partner_sha256"], "source") {
+            self.say(format!("skins: {id}: {what} source must be an object of nucleus_mod, nucleus_file, sha256, partner_file, partner_sha256"));
             return None;
         }
-        let mut ids = [0i64; 2];
-        for (k, key) in ["nucleus_mod", "nucleus_file"].iter().enumerate() {
+        let has_pf = self.d.get(p, "partner_file") >= 0;
+        let mut ids = [0i64; 3];
+        for (k, key) in ["nucleus_mod", "nucleus_file", "partner_file"].iter().enumerate() {
+            if k == 2 && !has_pf {
+                break;
+            }
             let v = self.d.get(p, key);
             // a whole number 1..2^53 (the JSON reader's numbers are doubles)
             let ok = v >= 0 && {
@@ -595,8 +606,16 @@ impl Rd<'_> {
             }
         };
         let sha = hash("sha256", true).ok()??;
-        let partner = hash("partner_sha256", false).ok()?;
-        Some((SkinSource { nucleus_mod: ids[0], nucleus_file: ids[1], sha256: sha }, partner))
+        let psha = hash("partner_sha256", false).ok()?;
+        let partner = match (has_pf, psha) {
+            (true, Some(h)) => Some(PartnerSource { nucleus_file: ids[2], sha256: h }),
+            (false, None) => None,
+            _ => {
+                self.say(format!("skins: {id}: {what} source.partner_file and source.partner_sha256 go together"));
+                return None;
+            }
+        };
+        Some(SkinSource { nucleus_mod: ids[0], nucleus_file: ids[1], sha256: sha, partner })
     }
 
     /// Whether `payload/rel` hashes to `want` (read once, at most SK_SOURCE_MAX bytes); a refusal is logged with `key`.
@@ -848,21 +867,21 @@ fn read_doc(r: &mut Rd, reg: &mut Reg, root: i32, payload: &std::path::Path, tg:
             if p >= 0 {
                 match r.source(p, &what) {
                     None => bad = true,
-                    Some((src, partner_sha)) => {
+                    Some(src) => {
                         // the hash of the bytes we hold, never the declared one alone (MU recomputes too:
                         // melee-unlocked docs/cosmetic-imports.md:332-333)
                         let main_ok = r.hash_matches(payload, &s.file, &src.sha256, &what, "sha256");
-                        let partner_ok = match partner_sha {
+                        // one unit: a named partner must be there and verify, or the whole row is refused
+                        let partner_ok = match src.partner {
                             None => true,
                             Some(_) if !s.partner => {
                                 r.say(format!("skins: {id}: {what} source.partner_sha256 needs a partner file - refused"));
                                 false
                             }
-                            Some(h) => r.hash_matches(payload, &s.pfile, &h, &what, "partner_sha256"),
+                            Some(ps) => r.hash_matches(payload, &s.pfile, &ps.sha256, &what, "partner_sha256"),
                         };
                         if main_ok && partner_ok {
                             s.source = Some(src);
-                            s.partner_sha256 = partner_sha;
                         } else {
                             reg.refused += 1;
                             bad = true;
@@ -940,7 +959,6 @@ pub struct ShareRow {
     pub partner_fk: i32,
     pub pfile: Option<std::path::PathBuf>,
     pub source: SkinSource,
-    pub partner_sha256: Option<[u8; 32]>,
 }
 
 /// The skeleton judge: one verdict (true = shareable) per row, in order.
@@ -951,11 +969,14 @@ pub type ShareJudge = Box<dyn Fn(&[ShareRow]) -> Vec<bool>>;
 static mut MODS: Vec<SkinMod> = Vec::new();
 static mut REG: Option<Reg> = None;
 static mut SUSPENDED: bool = false;
+/// How many of MODS the boot mounted; the rest were added this session (their files are served by [`session_file`]).
+static mut BOOT_MODS: usize = 0;
 static mut JUDGE: Option<ShareJudge> = None;
 
 /// The mounted skin mods (main.rs, from the mods folder's active set, mount order). Before the first query.
 pub fn set_mods(mods: Vec<SkinMod>) {
     unsafe {
+        BOOT_MODS = mods.len();
         MODS = mods;
         REG = None;
     }
@@ -1058,6 +1079,10 @@ pub fn install_for_test(r: Option<Reg>) {
 /// gw_Skins_Suspend: tests that install a throw-away define on a kind a mounted skin also targets.
 pub fn Suspend(on: bool) {
     unsafe { SUSPENDED = on };
+}
+/// Any skin mod mounted or added (the boot then builds the registry eagerly).
+pub fn has_mods() -> bool {
+    unsafe { !MODS.is_empty() }
 }
 /// mex_data's `SKINS_ENSURE`: build before a part-visibility read.
 pub fn Ensure() {
@@ -1219,6 +1244,10 @@ pub fn scene_ended() {
         LAUNCHED = false;
     }
     set_port_override([None; 4]);
+    // a between-matches point: staged skins join now (kept for the next point when a rollback game is still alive)
+    if let Err(why) = drain_pending() {
+        eprintln!("skins: {} staged skin(s) wait: {why}", pending_skins());
+    }
 }
 
 /// The per-port presentation override (index 0 = port 1). `set_port_override([None; 4])` clears it.
@@ -1238,32 +1267,54 @@ fn override_color(n: i32, ck: i32, color: i32) -> Option<i32> {
     let ov = PortOverride(n)?;
     let r = live()?;
     let fk = sk_fk(ck);
-    let pick = r.override_row(fk, &ov.sha256, color);
+    let pick = r.override_pick(fk, &ov.sha256, color);
     unsafe {
-        let key = (ov.sha256, pick.unwrap_or(-1), color);
+        let key = (ov.sha256, *pick.as_ref().unwrap_or(&-1), color);
         if OV_SAID[n as usize] != Some(key) {
             OV_SAID[n as usize] = Some(key);
-            match pick {
-                Some(c) => eprintln!("skins: p{} override {} -> costume {c}", n + 1, ov.short()),
-                None => eprintln!("skins: p{} override {} not applied (not installed, local only, or not a colour {color} skin): retail colour {color}", n + 1, ov.short()),
+            match &pick {
+                Ok(c) => eprintln!("skins: p{} override {} -> costume {c}", n + 1, ov.short()),
+                Err(why) => eprintln!("skins: p{} stays retail: {why} ({})", n + 1, ov.short()),
             }
         }
     }
-    pick
+    pick.ok()
 }
 
 impl Reg {
     /// The row an override of hash `sha` takes on `fk` for retail colour `color`: the lowest index with that hash,
     /// when it is shareable and stands in for `color`.
     pub fn override_row(&self, fk: i32, sha: &[u8; 32], color: i32) -> Option<i32> {
-        let idx = self.find_by_sha(fk, sha)?;
-        let row = self.row(fk, idx)?;
-        (row.shareable && self.like(fk, idx) == color).then_some(idx)
+        self.override_pick(fk, sha, color).ok()
+    }
+    /// [`Reg::override_row`], or why the port stays retail. A fighter with a partner (Popo / Nana, Zelda / Sheik) takes
+    /// the skin only as one unit with its partner file: never a skinned Popo with a retail Nana.
+    pub fn override_pick(&self, fk: i32, sha: &[u8; 32], color: i32) -> Result<i32, String> {
+        let idx = self.find_by_sha(fk, sha).ok_or("not installed")?;
+        let row = self.row(fk, idx).ok_or("not installed")?;
+        if !row.shareable {
+            return Err("local only (its skeleton or partner did not pass)".into());
+        }
+        let like = self.like(fk, idx);
+        if like != color {
+            return Err(format!("colour mismatch (the skin stands in for colour {like}, the port has {color})"));
+        }
+        let main = if sk_is_partner_kind(fk) { if fk == 11 { 10 } else { 19 } } else { fk };
+        if sk_partner_of(main) >= 0 {
+            let partner = sk_partner_of(main);
+            let pr = self.row(partner, idx);
+            let ok = row.source.is_some_and(|s| s.partner.is_some()) && pr.is_some_and(|p| p.partner_row && !p.file.is_empty());
+            if !ok {
+                return Err("partner missing (no verified Nana / Sheik file with it)".into());
+            }
+        }
+        Ok(idx)
     }
 }
 
 /// A skin mod added for this session (skin_store's install, a fetched peer skin); it joins the registry at the next
-/// [`rebuild_between_matches`]. The same mod id twice is one mod.
+/// [`rebuild_between_matches`]. The same mod id twice is one mod. Game thread only; other threads queue
+/// ([`queue_session_skin`]).
 pub fn add_session_skin(m: SkinMod) {
     unsafe {
         if !MODS.iter().any(|x| x.id.eq_ignore_ascii_case(&m.id)) {
@@ -1272,21 +1323,75 @@ pub fn add_session_skin(m: SkinMod) {
     }
 }
 
-/// Rebuild the registry from the mounted and session skin mods. Refused while a fighter is loaded or a scene has
-/// launched with a costume from it ("in match": its costume rows are in use) and while a rollback game is alive
-/// (`melee_hoststate::ROLLBACK_LIVE`, the count `slippi_css::rollback_live` keeps: "online"; the costume profile is
-/// frozen for the session, as Melee Unlocked's `freeze_for_online_session` does).
-pub fn rebuild_between_matches() -> Result<(), &'static str> {
+/// Skins staged by any thread (skin_store::Store::install), waiting for the game thread's next between-matches point.
+static PENDING: std::sync::Mutex<Vec<SkinMod>> = std::sync::Mutex::new(Vec::new());
+
+/// Queue a staged skin mod for the registry (any thread). Nothing is rebuilt here: [`drain_pending`] does it on the
+/// game thread between matches.
+pub fn queue_session_skin(m: SkinMod) {
+    PENDING.lock().unwrap_or_else(|e| e.into_inner()).push(m);
+}
+/// Skins queued and not yet in the registry.
+pub fn pending_skins() -> usize {
+    PENDING.lock().map_or(0, |p| p.len())
+}
+
+/// The game thread's between-matches point (scene end, the menus' per-frame pump): move the queued skins into the
+/// registry and rebuild it now, eagerly (the hashing and the skeleton judge's disc reads happen here, never on a
+/// first query inside a fight). Ok(n) = skins taken (0: nothing queued, or the queue was busy this frame); Err = not
+/// between matches ("in match" / "online"), the queue is kept for the next point.
+pub fn drain_pending() -> Result<usize, &'static str> {
+    let Ok(mut q) = PENDING.try_lock() else { return Ok(0) };
+    if q.is_empty() {
+        return Ok(0);
+    }
+    rebuild_allowed()?;
+    let taken: Vec<SkinMod> = q.drain(..).collect();
+    drop(q);
+    let n = taken.len();
+    for m in taken {
+        add_session_skin(m);
+    }
+    rebuild_between_matches()?;
+    eprintln!("skins: {n} staged skin(s) joined the registry ({} costume(s) from skins)", Count());
+    Ok(n)
+}
+
+/// A session skin's payload file at disc path `path` (main.rs's mods overlay asks this after the mounted mods): the
+/// files of skins installed after the boot's mount. Read at costume load, which is a scene load, never a fight frame.
+pub fn session_file(path: &str) -> Option<Vec<u8>> {
+    let p = path.trim_start_matches(['/', '\\']);
+    if p.is_empty() || !safe_path(p) {
+        return None;
+    }
+    let session = unsafe { MODS.get(BOOT_MODS..) }?;
+    if session.is_empty() {
+        return None;
+    }
+    session.iter().rev().map(|m| m.payload.join(p)).find(|f| f.is_file()).and_then(|f| std::fs::read(f).ok())
+}
+
+fn rebuild_allowed() -> Result<(), &'static str> {
     let fighter = unsafe {
         let head = melee_runtime::tu::gobj_native::HSD_GObjPLinkHead;
         (!head.is_null() && !(*head.add(melee_types::HSD_GOBJ_PLINK_FIGHTER as usize)).is_null()) || LAUNCHED
     };
     let online = melee_hoststate::ROLLBACK_LIVE.load(core::sync::atomic::Ordering::SeqCst) > 0;
-    rebuild_guard(fighter, online)?;
+    rebuild_guard(fighter, online)
+}
+
+/// Rebuild the registry from the mounted and session skin mods. Refused while a fighter is loaded or a scene has
+/// launched with a costume from it ("in match": its costume rows are in use) and while a rollback game is alive
+/// (`melee_hoststate::ROLLBACK_LIVE`, the count `slippi_css::rollback_live` keeps: "online"; the costume profile is
+/// frozen for the session, as Melee Unlocked's `freeze_for_online_session` does).
+pub fn rebuild_between_matches() -> Result<(), &'static str> {
+    rebuild_allowed()?;
     unsafe {
         REG = None;
         OV_SAID = [None; 4];
     }
+    // eagerly, here between matches (a no-op before the engine has its costume table: the boot builds it then)
+    Ensure();
     Ok(())
 }
 fn rebuild_guard(fighter_loaded: bool, rollback_live: bool) -> Result<(), &'static str> {
@@ -1616,7 +1721,7 @@ mod tests {
         assert_eq!(read_text(&mut r, "nuc", &root, sourced("s/a.dat", &sha, 12816, 7271, "").as_bytes(), &T), 1);
         fin(&mut r);
         let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
-        let want = SkinSource { nucleus_mod: 12816, nucleus_file: 7271, sha256: SkinSource::parse_hex(&sha).unwrap() };
+        let want = SkinSource { nucleus_mod: 12816, nucleus_file: 7271, sha256: SkinSource::parse_hex(&sha).unwrap(), partner: None };
         install_for_test(Some(r));
         assert_eq!(Source(0, 5), Some(want));
         assert_eq!(Source(0, 0), None);
@@ -1654,18 +1759,23 @@ mod tests {
         let sha = h(b"synthetic costume A");
         let partner = |ph: &str| sourced("s/a.dat", &sha, 1, 2, "").replace(
             r#""sha256":"#,
-            &format!(r#""partner_sha256":"{ph}","sha256":"#),
+            &format!(r#""partner_file":3,"partner_sha256":"{ph}","sha256":"#),
         ).replace(r#""joint":"J","source""#, r#""joint":"J","partner":{"file":"s/n.dat","joint":"NJ"},"source""#);
         let mut r = Reg::default();
         assert_eq!(read_text(&mut r, "ic", &root, partner(&h(b"synthetic partner")).as_bytes(), &T), 1, "{:?}", r.log);
-        assert_eq!(r.c[0].partner_sha256.map(|x| hex32(&x)), Some(h(b"synthetic partner")));
+        assert_eq!(r.c[0].source.and_then(|s| s.partner).map(|p| (p.nucleus_file, hex32(&p.sha256))), Some((3, h(b"synthetic partner"))));
         let mut r = Reg::default();
         assert_eq!(read_text(&mut r, "ic", &root, partner(&h(b"another partner")).as_bytes(), &T), 0);
         assert!(r.refused == 1 && logged(&r, "partner_sha256"), "{:?}", r.log);
         // a partner hash with no partner file
         let mut r = Reg::default();
-        let j = sourced("s/a.dat", &sha, 1, 2, "").replace(r#""sha256":"#, &format!(r#""partner_sha256":"{}","sha256":"#, h(b"synthetic partner")));
+        let j = sourced("s/a.dat", &sha, 1, 2, "").replace(r#""sha256":"#, &format!(r#""partner_file":3,"partner_sha256":"{}","sha256":"#, h(b"synthetic partner")));
         assert_eq!(read_text(&mut r, "ic", &root, j.as_bytes(), &T), 0);
+        // partner_file and partner_sha256 go together
+        let mut r = Reg::default();
+        let lone = partner(&h(b"synthetic partner")).replace(r#""partner_file":3,"#, "");
+        assert_eq!(read_text(&mut r, "ic", &root, lone.as_bytes(), &T), 0);
+        assert!(logged(&r, "go together"), "{:?}", r.log);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1689,7 +1799,7 @@ mod tests {
     fn short_form() {
         let mut sha = [0u8; 32];
         sha[..8].copy_from_slice(&[0x08, 0xf1, 0x96, 0x7e, 0x63, 0xc6, 0xce, 0x97]);
-        let s = SkinSource { nucleus_mod: 1, nucleus_file: 2, sha256: sha };
+        let s = SkinSource { nucleus_mod: 1, nucleus_file: 2, sha256: sha, partner: None };
         assert_eq!(s.short(), "sk1-08f1967e63c6ce97");
         assert_eq!(SkinSource::parse_hex(&s.hex()), Some(sha));
         assert_eq!(SkinSource::parse_hex(&s.hex().to_uppercase()), Some(sha));
@@ -1702,7 +1812,10 @@ mod tests {
     static GLOBAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn src(n: u8) -> SkinSource {
-        SkinSource { nucleus_mod: 1, nucleus_file: n as i64, sha256: [n; 32] }
+        SkinSource { nucleus_mod: 1, nucleus_file: n as i64, sha256: [n; 32], partner: None }
+    }
+    fn src_p(n: u8) -> SkinSource {
+        SkinSource { partner: Some(PartnerSource { nucleus_file: 100 + n as i64, sha256: [n ^ 0xFF; 32] }), ..src(n) }
     }
     /// Fox (fk 1, base 5) with one sourced skin per (hash, like); Ice Climbers (fk 10) with a partner.
     fn fox_reg(rows: &[(u8, i32, bool)]) -> Reg {
@@ -1715,7 +1828,7 @@ mod tests {
             r.add(&c);
         }
         let mut ic = mk(10, "ic", 0, 0);
-        ic.source = Some(src(9));
+        ic.source = Some(src_p(9));
         ic.shareable = true;
         ic.partner = true;
         ic.pfile = "n.dat".into();
@@ -1769,6 +1882,83 @@ mod tests {
         assert!(!Shareable(1, 5));
         set_port_override([None; 4]);
         install_for_test(None);
+    }
+
+    #[test]
+    fn partner_all_or_nothing() {
+        let ic = |source: SkinSource, pfile: bool, share: bool| {
+            let mut c = mk(10, "ic", 0, 0);
+            c.source = Some(source);
+            c.shareable = share;
+            if pfile {
+                c.partner = true;
+                c.pfile = "n.dat".into();
+                c.pjoint = "NJ".into();
+            }
+            c
+        };
+        let one = |c: Costume, base: &dyn Fn(i32) -> i32| {
+            let mut r = Reg::default();
+            r.add(&c);
+            r.finalize(base, &name_fn);
+            r
+        };
+        let both5 = |fk: i32| if fk == 10 || fk == 11 { 5 } else { 0 };
+        // the whole unit: Popo and Nana both take the skin
+        let r = one(ic(src_p(9), true, true), &both5);
+        assert_eq!((r.override_pick(10, &[9; 32], 0), r.override_pick(11, &[9; 32], 0)), (Ok(5), Ok(5)));
+        // no partner named: never a skinned Popo with a retail Nana
+        let r = one(ic(src(9), false, true), &both5);
+        assert!(r.override_pick(10, &[9; 32], 0).unwrap_err().contains("partner missing"));
+        assert!(r.override_pick(11, &[9; 32], 0).unwrap_err().contains("partner missing"));
+        // a partner named but no partner row (Nana's costume count differs: she keeps her default)
+        let r = one(ic(src_p(9), true, true), &|fk| if fk == 10 { 5 } else if fk == 11 { 4 } else { 0 });
+        assert!(r.override_pick(10, &[9; 32], 0).unwrap_err().contains("partner missing"));
+        // not shareable (the skeleton judge failed the main or the partner file)
+        let r = one(ic(src_p(9), true, false), &both5);
+        assert!(r.override_pick(10, &[9; 32], 0).unwrap_err().contains("local only"));
+        // a colour the skin does not stand in for, and a skin this install lacks
+        let r = one(ic(src_p(9), true, true), &both5);
+        assert!(r.override_pick(10, &[9; 32], 2).unwrap_err().contains("colour mismatch"));
+        assert_eq!(r.override_pick(10, &[7; 32], 0), Err("not installed".to_string()));
+        // a fighter without a partner needs none
+        let mut fox = mk(1, "fox", 0, 0);
+        fox.source = Some(src(1));
+        fox.shareable = true;
+        let r = one(fox, &|fk| if fk == 1 { 5 } else { 0 });
+        assert_eq!(r.override_pick(1, &[1; 32], 0), Ok(5));
+    }
+
+    #[test]
+    fn staged_skins_wait_for_the_game_thread() {
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+        let root = std::env::temp_dir().join(format!("gw_skins_stage_{}", std::process::id()));
+        std::fs::create_dir_all(root.join("files/skins/abc")).unwrap();
+        std::fs::write(root.join("files/skins/abc/skin.dat"), b"staged").unwrap();
+        let (boot, n) = unsafe { (BOOT_MODS, MODS.len()) };
+        unsafe { BOOT_MODS = MODS.len() };
+        // a worker stages; nothing joins the registry on that thread
+        let m = SkinMod { id: "skins-nucleus-abc".into(), dir: root.clone(), payload: root.join("files") };
+        std::thread::spawn(move || queue_session_skin(m)).join().unwrap();
+        assert_eq!(pending_skins(), 1);
+        assert_eq!(unsafe { MODS.len() }, n);
+        assert_eq!(session_file("skins/abc/skin.dat"), None);
+        // in a match (a launched scene): kept for the next point
+        scene_color(0, CK_FOX, 0);
+        assert_eq!(drain_pending(), Err("in match"));
+        assert_eq!(pending_skins(), 1);
+        // the scene ends: a between-matches point drains it
+        scene_ended();
+        assert_eq!((pending_skins(), unsafe { MODS.len() }), (0, n + 1));
+        assert_eq!(session_file("skins/abc/skin.dat").as_deref(), Some(&b"staged"[..]));
+        assert_eq!((session_file("../x"), session_file("skins/none.dat")), (None, None));
+        assert_eq!(drain_pending(), Ok(0));
+        unsafe {
+            MODS.truncate(n);
+            BOOT_MODS = boot;
+        }
+        install_for_test(None);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

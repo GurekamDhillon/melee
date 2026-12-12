@@ -3,11 +3,12 @@
 //! override. Presentation only: the replay's hashes are the same with and without it (Task 3's proof).
 //!
 //! The document (the site's render map):
-//! `{"v":1,"ports":[{"port":1..4,"nucleus_mod":i64,"nucleus_file":i64,"sha256":"hex","partner_sha256":"hex"|null,
-//! "character":u8,"colour":u8,"why":"player"|"default"}]}`. A port that is missing means retail. `character` is the
-//! Slippi external character id (the replay's Game Start); an entry whose character is not the replay's is ignored
-//! (that port stays retail, logged). `colour` and `why` are informational here (the skin's own `like` colour decides
-//! which retail colour it stands in for).
+//! `{"v":1,"ports":[{"port":1..4,"nucleus_mod":i64,"nucleus_file":i64,"sha256":"hex","partner_file":i64|null,
+//! "partner_sha256":"hex"|null,"character":u8,"colour":u8,"why":"player"|"default"}]}` (partner_file and
+//! partner_sha256: the desktop's amendment of Dec 12, together or neither). A port that is missing means retail.
+//! `character` is the Slippi external character id (plan-overview.md:74) and `colour` the costume, both as the
+//! replay's Game Start has them: an entry that does not match is ignored. Every port that stays retail logs one line
+//! with the reason (`skins: pN stays retail: ...`); nothing is shown on screen.
 use crate::cosmetics_import::Json;
 use melee_engine::skins_host::{self, SkinSource};
 use std::path::Path;
@@ -15,7 +16,6 @@ use std::path::Path;
 #[derive(Clone, Debug, PartialEq)]
 pub struct MapEntry {
     pub source: SkinSource,
-    pub partner_sha256: Option<[u8; 32]>,
     pub character: u8,
     pub colour: u8,
     pub why: String,
@@ -48,9 +48,17 @@ pub fn parse(text: &str) -> Result<SkinMap, String> {
             None | Some(Json::Null) => None,
             Some(v) => Some(v.str().and_then(SkinSource::parse_hex).ok_or_else(|| format!("render map: ports[{i}].partner_sha256 must be 64 hex digits or null"))?),
         };
+        let partner_file = match e.get("partner_file") {
+            None | Some(Json::Null) => None,
+            Some(_) => Some(num("partner_file", 1.0, 9.0e15)? as i64),
+        };
+        let partner = match (partner_file, partner_sha256) {
+            (Some(f), Some(h)) => Some(skins_host::PartnerSource { nucleus_file: f, sha256: h }),
+            (None, None) => None,
+            _ => return Err(format!("render map: ports[{i}].partner_file and partner_sha256 go together")),
+        };
         let entry = MapEntry {
-            source: SkinSource { nucleus_mod: num("nucleus_mod", 1.0, 9.0e15)? as i64, nucleus_file: num("nucleus_file", 1.0, 9.0e15)? as i64, sha256 },
-            partner_sha256,
+            source: SkinSource { nucleus_mod: num("nucleus_mod", 1.0, 9.0e15)? as i64, nucleus_file: num("nucleus_file", 1.0, 9.0e15)? as i64, sha256, partner },
             character: num("character", 0.0, 255.0)? as u8,
             colour: num("colour", 0.0, 255.0)? as u8,
             why: e.get("why").and_then(Json::str).unwrap_or("player").to_string(),
@@ -71,17 +79,19 @@ pub fn load(path: &Path) -> Result<SkinMap, String> {
 /// The overrides `map` gives a replay whose Game Start has `chars` (external ids, None = empty port). `install(src,
 /// fetch)` makes the skin present (skin_store; fetching only when `fetch`); an entry that fails is logged and left
 /// retail.
-pub fn resolve(map: &SkinMap, chars: [Option<u8>; 4], fetch: bool, install: &mut dyn FnMut(&SkinSource, bool) -> Result<(), String>) -> [Option<SkinSource>; 4] {
+pub fn resolve(map: &SkinMap, players: [Option<(u8, u8)>; 4], fetch: bool, install: &mut dyn FnMut(&SkinSource, bool) -> Result<(), String>) -> [Option<SkinSource>; 4] {
     let mut ov = [None; 4];
     for (i, e) in map.ports.iter().enumerate() {
         let Some(e) = e else { continue };
-        if chars[i] != Some(e.character) {
-            eprintln!("skins: p{} map entry {} is for character {} but the replay has {:?} - retail", i + 1, e.source.short(), e.character, chars[i]);
-            continue;
-        }
-        match install(&e.source, fetch) {
+        let why = match players[i] {
+            None => Err("no player in that port".to_string()),
+            Some((c, _)) if c != e.character => Err(format!("character mismatch (the map says {}, the replay has {c})", e.character)),
+            Some((_, k)) if k != e.colour => Err(format!("colour mismatch (the map says {}, the replay has {k})", e.colour)),
+            Some(_) => install(&e.source, fetch),
+        };
+        match why {
             Ok(()) => ov[i] = Some(e.source),
-            Err(er) => eprintln!("skins: p{} {} not shown: {er} - retail", i + 1, e.source.short()),
+            Err(er) => eprintln!("skins: p{} stays retail: {er} ({})", i + 1, e.source.short()),
         }
     }
     ov
@@ -97,24 +107,30 @@ pub fn apply_args(args: &[String], replay: &str, fetch: bool) -> Option<Result<V
         let map = load(Path::new(&path))?;
         let slp = melee_data::slp::read_replay(replay).map_err(|e| e.to_string()).and_then(|d| melee_data::slp::parse(&d, false))?;
         let info = slp.info.as_ref().ok_or("the replay has no Game Start")?;
-        let chars: [Option<u8>; 4] = std::array::from_fn(|i| {
+        let players: [Option<(u8, u8)>; 4] = std::array::from_fn(|i| {
             let p = info.player(i);
-            (p.ptype != 3).then_some(p.ckind)
+            (p.ptype != 3).then_some((p.ckind, p.costume))
         });
         let mods = get("--mods").map(std::path::PathBuf::from).or_else(crate::skin_store::mods_dir).ok_or("--skins needs a mods folder (--mods / mods_dir= / MELEE_MODS_DIR)")?;
         let store = crate::skin_store::Store::from_env(Some(mods.clone()));
         let mut ids = Vec::new();
-        let ov = resolve(&map, chars, fetch, &mut |src, fetch| {
+        let explicit = get("--enable").is_some();
+        let ov = resolve(&map, players, fetch, &mut |src, fetch| {
             let id = crate::skin_store::mod_id(src);
             if !mods.join(&id).join("mod.json").is_file() {
                 if fetch {
                     store.install(src)?;
                 } else {
-                    // not fetched: only a skin already in the cache is installed from it
-                    let p = store.cached(&src.sha256);
-                    let b = std::fs::read(&p).map_err(|_| "not installed".to_string())?;
-                    crate::skin_store::write_mod(&mods, src, &Default::default(), &b)?;
+                    // not fetched: only a skin already in the cache (with its partner, one unit) is installed from it
+                    let b = std::fs::read(store.cached(&src.sha256)).map_err(|_| "not installed".to_string())?;
+                    let pb = match src.partner {
+                        Some(p) => Some(std::fs::read(store.cached(&p.sha256)).map_err(|_| "partner missing (not in the cache)".to_string())?),
+                        None => None,
+                    };
+                    crate::skin_store::write_mod(&mods, src, &Default::default(), &b, pb.as_deref())?;
                 }
+            } else if !explicit && !crate::nucleus::install::enabled_query(&mods, &id) {
+                return Err("mod disabled".into());
             }
             ids.push(id);
             Ok(())
@@ -155,7 +171,7 @@ mod tests {
     /// The shape in the engine plan's Task 6 (overview section 2 itself was not available to this lane).
     fn example() -> String {
         format!(
-            r#"{{"v":1,"ports":[{{"port":1,"nucleus_mod":12816,"nucleus_file":7271,"sha256":"{HA}","partner_sha256":null,"character":2,"colour":0,"why":"player"}},{{"port":4,"nucleus_mod":12816,"nucleus_file":7272,"sha256":"{HB}","partner_sha256":"{HA}","character":14,"colour":1,"why":"default"}}]}}"#
+            r#"{{"v":1,"ports":[{{"port":1,"nucleus_mod":12816,"nucleus_file":7271,"sha256":"{HA}","partner_file":null,"partner_sha256":null,"character":2,"colour":0,"why":"player"}},{{"port":4,"nucleus_mod":12816,"nucleus_file":7272,"sha256":"{HB}","partner_file":7273,"partner_sha256":"{HA}","character":14,"colour":1,"why":"default"}}]}}"#
         )
     }
 
@@ -163,9 +179,9 @@ mod tests {
     fn parses_overview_example() {
         let m = parse(&example()).unwrap();
         let p1 = m.ports[0].as_ref().unwrap();
-        assert_eq!((p1.source.nucleus_mod, p1.source.nucleus_file, p1.source.short().as_str(), p1.partner_sha256, p1.character, p1.why.as_str()), (12816, 7271, "sk1-08f1967e63c6ce97", None, 2, "player"));
+        assert_eq!((p1.source.nucleus_mod, p1.source.nucleus_file, p1.source.short().as_str(), p1.source.partner, p1.character, p1.why.as_str()), (12816, 7271, "sk1-08f1967e63c6ce97", None, 2, "player"));
         let p4 = m.ports[3].as_ref().unwrap();
-        assert_eq!((p4.partner_sha256.is_some(), p4.colour, p4.why.as_str()), (true, 1, "default"));
+        assert_eq!((p4.source.partner.map(|p| p.nucleus_file), p4.colour, p4.why.as_str()), (Some(7273), 1, "default"));
         assert!(m.ports[1].is_none() && m.ports[2].is_none());
     }
 
@@ -176,6 +192,9 @@ mod tests {
         }
         assert!(parse(&example().replacen("\"port\":4", "\"port\":1", 1)).unwrap_err().contains("twice"));
         assert!(parse(&example().replacen(HA, "abc", 1)).is_err());
+        // the partner pair goes together
+        assert!(parse(&example().replacen("\"partner_file\":7273", "\"partner_file\":null", 1)).unwrap_err().contains("together"));
+        assert!(parse(&example().replacen("\"partner_file\":null", "\"partner_file\":5", 1)).unwrap_err().contains("together"));
     }
 
     #[test]
@@ -190,15 +209,18 @@ mod tests {
         let m = parse(&example()).unwrap();
         let mut asked = Vec::new();
         // port 1 is Falco (20) in this replay, not Fox (2); port 4 matches
-        let ov = resolve(&m, [Some(20), None, None, Some(14)], false, &mut |s, f| {
+        let ov = resolve(&m, [Some((20, 0)), None, None, Some((14, 1))], false, &mut |s, f| {
             asked.push((s.nucleus_file, f));
             Ok(())
         });
         assert_eq!((ov[0], ov[3].map(|s| s.nucleus_file)), (None, Some(7272)));
         assert_eq!(asked, vec![(7272, false)]);
-        // an install that fails leaves the port retail
-        let ov = resolve(&m, [Some(2), None, None, Some(14)], true, &mut |s, _| if s.nucleus_file == 7271 { Err("offline".into()) } else { Ok(()) });
-        assert_eq!((ov[0], ov[3].is_some()), (None, true));
+        // an install that fails (offline, or a partner that cannot be had: one unit) leaves the port retail
+        let ov = resolve(&m, [Some((2, 0)), None, None, Some((14, 1))], true, &mut |s, _| if s.nucleus_file == 7271 { Err("offline".into()) } else { Err("partner missing".into()) });
+        assert_eq!((ov[0], ov[3]), (None, None));
+        // the replay's colour is not the map's, and an empty port
+        let ov = resolve(&m, [Some((2, 3)), None, None, None], true, &mut |_, _| Ok(()));
+        assert_eq!(ov, [None; 4]);
     }
 
     #[test]

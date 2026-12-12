@@ -280,3 +280,26 @@
 - [ ] **Step 2:** `build(lane="skins")` with `--features real-net`. Expected: OK, and `MELEE_SKIN_OVERRIDE_TEST` is compiled out (`strings melee.exe` has no match).
 - [ ] **Step 3:** Re-run Task 3 Step 5 and Task 9 Step 4 on the final branch. Expected: unchanged results.
 - [ ] **Step 4:** Request a review through `gdws review` (agy). Merge into rust-port with `gdws merge` once the review is green.
+
+---
+
+## Amendment (desktop's call, Dec 12)
+
+Decided by the desktop after Tasks 1-4 and the Task 3 gate passed. Mirror into `scratch/skins-everywhere/plan-overview.md`; where this amendment and the older text disagree, the amendment wins.
+
+**A1. The partner contract (Ice Climbers' Nana, Zelda's Sheik).**
+- A skin's identity gains its partner file: `SkinSource { nucleus_mod, nucleus_file, sha256, partner: Option<PartnerSource { nucleus_file, sha256 }> }`. In every JSON shape the pair is `"partner_file": <Nucleus file id, same post> | null` beside `"partner_sha256": "<64 hex>" | null`. The two are given together or not at all; one without the other is malformed.
+- One unit, all or nothing. The main file and the partner file are fetched, verified (SHA-256 of the bytes held), installed and shown together. If a skin names a partner and the partner is missing, unverifiable or not shareable, the skin is not shown: the port stays retail. Never a skinned Popo with a retail Nana, never a skinned Zelda with a retail Sheik.
+- Popo and Zelda skins must name a partner (a Popo or Zelda skin without one is never shown or installed from Nucleus). A partner on any other fighter is refused. The partner file is the partner fighter's costume of the same colour slot as the skin's `like` colour (Popo Or, colour 2, pairs with Nana Aq, colour 2).
+- Where it applies: the mod.json costume `source` key (`partner_file`, `partner_sha256`); the render map (§2: each port entry gains `partner_file` next to `partner_sha256`); the store fetch (`melee skins fetch M F SHA [--partner F2 SHA2]`); the `.slp` metadata `skins` key (Task 7: each entry gains `partner_file` next to `partner_sha256`); the report body (Task 8, overview §1: `partner_file` next to `partner_sha256`); and the 0xDF `SkinsMsg` (Task 9: `skin: Option<(mod, file, sha, Option<(partner_file, partner_sha)>)>`; wire layout after `[32] sha`: `u8 has_partner [u32 partner_file [32] partner_sha]`).
+- Tests: a partner that 404s, a partner whose bytes do not match, a Popo skin without a partner, a partner of another colour slot, a partner on Fox, a partner not shareable (skeleton), a partner row missing (the partner fighter's costume count differs): each leaves the port retail / installs nothing.
+
+**A2. Installs only stage.** `skin_store::Store::install` writes and enables the mod and queues it (`skins_host::queue_session_skin`). The registry takes queued skins only at a between-matches point on the game thread (`skins_host::drain_pending`: the scene end, and the menus' per-frame tick), refused while a fighter is loaded, a scene has launched, or a rollback game is alive (`melee_hoststate::ROLLBACK_LIVE`). Never rebuilt inline on a worker. A staged skin's files are served to the disc overlay by `skins_host::session_file` until the next boot mounts them.
+
+**A3. No first-query hitch.** The registry (file hashing and the skeleton judge's disc reads) is built at engine boot when skin mods are mounted, and again eagerly at each drain: never on a first costume query inside a fight.
+
+**A4. Retail is always logged.** Every port that stays retail logs one line with the reason, e.g. `skins: p2 stays retail: mod disabled`, `skins: p2 stays retail: colour mismatch (...)`, `skins: p1 stays retail: partner missing (...)`. No on-screen text.
+
+**A5. Mod path.** A Nucleus skin installs as `<mods>/skins-nucleus-<sha16>/` (a mod is one folder level; the plan's `<mods>/skins-nucleus/<sha16>/` would be one mod with subfolders), its files at `files/skins/<sha16>/skin.dat` and `files/skins/<sha16>/partner.dat` (each skin its own disc path, so two skins never collide in the overlay).
+
+**A6. Numbering.** The plan's numbering stands. Task 5 (Nucleus costume installs go to skins_host) goes ahead; the render map for `clip` / `play --replay` is Task 6 (`--skins`, alias `--skin-map`).

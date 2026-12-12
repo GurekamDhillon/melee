@@ -11,6 +11,8 @@
 //! and `port/runtime/host/cosmetic_mods.cpp` (`kOnlineRule`: the saved verdict carries a rule version).
 use crate::cosmetics_import::Json;
 use melee_engine::skins_host::{hex32, ShareRow, SkinSource};
+#[cfg(test)]
+use melee_engine::skins_host::PartnerSource;
 use std::path::{Path, PathBuf};
 
 /// The verdict rule's version. Bump it when `cosmetics::check` changes what passes: every cached verdict is then redone.
@@ -117,7 +119,7 @@ pub fn judge(rows: &[ShareRow], cache: Option<&Path>, vanilla: &mut dyn FnMut(&s
         .map(|r| {
             let key = r.source.hex();
             let slot = slot_file(r.fk, r.like).unwrap_or_default();
-            let partner = r.partner_sha256.map(|h| hex32(&h)).unwrap_or_default();
+            let partner = r.source.partner.map(|p| hex32(&p.sha256)).unwrap_or_default();
             let e = match c.entries.get(&key).filter(|e| e.slot == slot && e.partner == partner && !slot.is_empty()) {
                 Some(e) => e.clone(),
                 None => {
@@ -143,10 +145,17 @@ pub fn judge(rows: &[ShareRow], cache: Option<&Path>, vanilla: &mut dyn FnMut(&s
 }
 
 fn decide(r: &ShareRow, slot: &str, vanilla: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Entry {
-    let partner = r.partner_sha256.map(|h| hex32(&h)).unwrap_or_default();
+    let partner = r.source.partner.map(|p| hex32(&p.sha256)).unwrap_or_default();
     let fail = |note: String| Entry { ok: false, note, slot: slot.to_string(), partner: partner.clone() };
     if slot.is_empty() {
         return fail("not a retail fighter's costume (no vanilla skeleton to compare)".into());
+    }
+    // a fighter with a partner (Popo, Zelda) shares only as one unit with a named, present partner file
+    if r.partner_fk >= 0 && (r.pfile.is_none() || r.source.partner.is_none()) {
+        return fail("no partner file (Nana / Sheik) with it".into());
+    }
+    if r.partner_fk < 0 && (r.pfile.is_some() || r.source.partner.is_some()) {
+        return fail("a partner file on a fighter without a partner".into());
     }
     let mut rows = vec![(r.fk, r.index, r.file.clone(), slot.to_string())];
     if let Some(p) = &r.pfile {
@@ -220,8 +229,7 @@ mod tests {
             file,
             partner_fk: -1,
             pfile: None,
-            source: SkinSource { nucleus_mod: 1, nucleus_file: 2, sha256: melee_data::sysfiles::sha256(bytes) },
-            partner_sha256: None,
+            source: SkinSource { nucleus_mod: 1, nucleus_file: 2, sha256: melee_data::sysfiles::sha256(bytes), partner: None },
         }
     }
 
@@ -303,11 +311,23 @@ mod tests {
         r.fk = 10;
         r.partner_fk = 11;
         r.pfile = Some(d.join("n.dat"));
-        r.partner_sha256 = Some(melee_data::sysfiles::sha256(&bad));
+        r.source.partner = Some(PartnerSource { nucleus_file: 3, sha256: melee_data::sysfiles::sha256(&bad) });
         let mut van = |_: &str| Some(v.clone());
         assert_eq!(judge(&[r.clone()], None, &mut van), vec![false]);
         std::fs::write(d.join("n.dat"), &s).unwrap();
-        assert_eq!(judge(&[r], None, &mut van), vec![true]);
+        assert_eq!(judge(&[r.clone()], None, &mut van), vec![true]);
+        // Popo with no partner file, or no partner named: not shareable
+        let mut np = r.clone();
+        np.pfile = None;
+        assert_eq!(judge(&[np], None, &mut van), vec![false]);
+        let mut np = r.clone();
+        np.source.partner = None;
+        assert_eq!(judge(&[np], None, &mut van), vec![false]);
+        // a partner on Fox
+        let mut fx = r;
+        fx.fk = 1;
+        fx.partner_fk = -1;
+        assert_eq!(judge(&[fx], None, &mut van), vec![false]);
         let _ = std::fs::remove_dir_all(&d);
     }
 }

@@ -158,6 +158,9 @@ impl RetailPlay {
         for l in e.pump() {
             log(&format!("nucleus: {l}"));
         }
+        // skins a worker installed join the skin registry here, between matches on the game thread (skins_host refuses in a
+        // match or a rollback game and keeps them queued)
+        let _ = melee_engine::skins_host::drain_pending();
         let u = self.ui.as_mut().unwrap();
         let wants = u.take_pic_wants();
         e.want_pics(&wants);

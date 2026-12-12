@@ -1040,7 +1040,7 @@ fn skin_override_test_env() {
     for part in v.split(',') {
         let parsed = part.split_once(':').and_then(|(p, h)| Some((p.trim().parse::<usize>().ok().filter(|p| (1..=4).contains(p))?, SkinSource::parse_hex(h.trim())?)));
         match parsed {
-            Some((p, sha)) => ov[p - 1] = Some(SkinSource { nucleus_mod: 0, nucleus_file: 0, sha256: sha }),
+            Some((p, sha)) => ov[p - 1] = Some(SkinSource { nucleus_mod: 0, nucleus_file: 0, sha256: sha, partner: None }),
             None => eprintln!("melee: MELEE_SKIN_OVERRIDE_TEST: \"{part}\" is not <port 1-4>:<64 hex> - ignored"),
         }
     }
@@ -1114,7 +1114,8 @@ fn engine_gdmods_overlay(args: &[String]) -> Result<Option<melee_engine::gcm::Ov
     melee_engine::skins_host::set_mods(skins);
     // the skeleton verdict of every sourced skin (skin_share.rs): judged against the disc when the registry is built
     skin_share::install(&m.dir, iso_path(args).ok());
-    Ok(Some(Box::new(move |path: &str| m.lookup(path).and_then(|p| std::fs::read(p).ok()))))
+    // after the mounted mods, the files of skins staged since the boot (skins_host::session_file)
+    Ok(Some(Box::new(move |path: &str| m.lookup(path).and_then(|p| std::fs::read(p).ok()).or_else(|| melee_engine::skins_host::session_file(path)))))
 }
 
 /// Route the fighter code's `Replay_*` platform hooks (gw_replay.c) to `pl`: the recorded inputs of the frame being simulated.

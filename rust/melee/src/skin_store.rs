@@ -11,14 +11,16 @@
 //!   the User-Agent `nucleus::http::user_agent()`. 404 / 410 = removed; 429 / 5xx = busy (no retry loop here: the caller
 //!   tries again later, after `retry_after`); no answer = offline. A download that is a ZIP is searched for the member
 //!   with the hash. `MELEE_NUCLEUS_API` names a loopback fixture for tests (nucleus::http's allow-list).
+//! * Partner (the desktop's amendment, Dec 12): a skin may name a partner file (`partner_file` + `partner_sha256`:
+//!   Ice Climbers' Nana, Zelda's Sheik). The two are ONE unit: fetched, verified and installed together, or not at
+//!   all. Popo and Zelda skins without one are refused; a partner on any other fighter is refused.
 //! * Install: `<mods>/skins-nucleus-<sha16>/mod.json` (kind `skin`, one costume, `like` = the colour the DAT's own
-//!   `Ply<Fighter>5K<Colour>_Share_joint` names, `source` set) and `files/skin.dat`, enabled in enabled.txt; then the
-//!   registry is dropped for a rebuild between matches (refused in a match or a rollback session). The new mod's files
-//!   are mounted by the next `set_engine_mods` (the replay / clip paths install before it). Installing the same hash
-//!   twice is one mod. Only the main costume file is fetched: a partner file (Nana, Sheik) has no Nucleus file id in
-//!   a `SkinSource`, so such a skin installs without one (the partner row keeps the partner's own costume).
+//!   `Ply<Fighter>5K<Colour>_Share_joint` names, `source` set) and `files/skins/<sha16>/skin.dat` (+ `partner.dat`;
+//!   each skin its own folder, since the payload is mounted over the disc by path), enabled in enabled.txt. Install
+//!   only STAGES: the registry takes the mod at the next between-matches point on the game thread
+//!   (`skins_host::queue_session_skin` / `drain_pending`), never inline. Installing the same hash twice is one mod.
 //! * CLI (the GPU box and agents only; players get the in-game paths): `melee skins info M F`,
-//!   `melee skins fetch M F SHA`, `melee skins list`.
+//!   `melee skins fetch M F SHA [--partner F2 SHA2]`, `melee skins list`.
 //!
 //! Never on the game thread and never during a match (nucleus/mod.rs): the callers are the CLI, replay/clip setup
 //! before the engine boots, and worker threads.
@@ -146,32 +148,31 @@ impl Store {
         })
     }
 
-    /// The skin's DAT in the cache, fetched when missing or bad (once). The path returned has just matched the hash.
-    pub fn fetch(&self, src: &SkinSource) -> Result<PathBuf, FetchError> {
-        let p = self.cached(&src.sha256);
+    /// One file of a post in the cache (content-addressed by `sha`), fetched when missing or bad (once). The path
+    /// returned has just matched the hash.
+    fn fetch_file(&self, m: i64, f: i64, sha: &[u8; 32], label: &str) -> Result<PathBuf, FetchError> {
+        let p = self.cached(sha);
         if let Ok(b) = melee_core::inlimits::read_capped(&p, HTTP_NUCLEUS_FILE.max_body) {
-            if melee_data::sysfiles::sha256(&b) == src.sha256 {
+            if melee_data::sysfiles::sha256(&b) == *sha {
                 touch(&p);
                 return Ok(p);
             }
-            eprintln!("skins: {} cached file does not match its hash - fetched again", src.short());
+            eprintln!("skins: {label} cached file does not match its hash - fetched again");
             let _ = std::fs::remove_file(&p);
         }
-        let info = self.info(src.nucleus_mod, src.nucleus_file)?;
-        if let Some(h) = info.sha256.filter(|h| *h != src.sha256) {
-            return Err(FetchError::Mismatch(format!("Nucleus lists sha256 {} for file {}", hex32(&h), src.nucleus_file)));
+        let info = self.info(m, f)?;
+        if let Some(h) = info.sha256.filter(|h| h != sha) {
+            return Err(FetchError::Mismatch(format!("Nucleus lists sha256 {} for file {f}", hex32(&h))));
         }
         if info.size.is_some_and(|n| n > HTTP_NUCLEUS_FILE.max_body as u64) {
             return Err(FetchError::TooBig);
         }
-        let r = self.get(&catalog::download_url(&self.api, src.nucleus_mod, src.nucleus_file), &HTTP_NUCLEUS_FILE);
+        let r = self.get(&catalog::download_url(&self.api, m, f), &HTTP_NUCLEUS_FILE);
         status(&r)?;
-        let dat = pick(r.body, &src.sha256).ok_or_else(|| FetchError::Mismatch("the download does not hash to the skin's sha256".into()))?;
+        let dat = pick(r.body, sha).ok_or_else(|| FetchError::Mismatch(format!("the download of file {f} does not hash to its sha256")))?;
         write_atomic(&p, &dat).map_err(FetchError::Offline)?;
         let prov = format!(
-            "{{\"nucleus_mod\": {}, \"nucleus_file\": {}, \"title\": {}, \"author\": {}, \"page_url\": {}, \"character\": {}, \"colour\": {}, \"fetched_at\": {}}}\n",
-            src.nucleus_mod,
-            src.nucleus_file,
+            "{{\"nucleus_mod\": {m}, \"nucleus_file\": {f}, \"title\": {}, \"author\": {}, \"page_url\": {}, \"character\": {}, \"colour\": {}, \"fetched_at\": {}}}\n",
             catalog::q(&info.title),
             catalog::q(&info.author),
             catalog::q(&info.page_url),
@@ -184,17 +185,33 @@ impl Store {
         Ok(p)
     }
 
-    /// Fetch (or find) the skin and install it as `<mods>/skins-nucleus-<sha16>`, enabled. Returns (fighter kind,
-    /// like colour). Idempotent by hash.
+    /// The skin in the cache: its DAT and, when it names one, its partner file, fetched and verified as one unit (a
+    /// partner that cannot be had fails the whole skin).
+    pub fn fetch(&self, src: &SkinSource) -> Result<Fetched, FetchError> {
+        let dat = self.fetch_file(src.nucleus_mod, src.nucleus_file, &src.sha256, &src.short())?;
+        let partner = match src.partner {
+            None => None,
+            Some(p) => Some(self.fetch_file(src.nucleus_mod, p.nucleus_file, &p.sha256, &format!("{} partner", src.short()))?),
+        };
+        Ok(Fetched { dat, partner })
+    }
+
+    /// Fetch (or find) the skin and STAGE it as `<mods>/skins-nucleus-<sha16>`, enabled; the registry picks it up at
+    /// the next between-matches point on the game thread (skins_host::queue_session_skin), never here. Returns
+    /// (fighter kind, like colour). Idempotent by hash.
     pub fn install(&self, src: &SkinSource) -> Result<(i32, i32), String> {
         let mods = self.mods.clone().ok_or("no mods folder (mods_dir= / MELEE_MODS_DIR / --mods)")?;
-        let p = self.fetch(src).map_err(|e| format!("{}: {e}", src.short()))?;
-        let dat = std::fs::read(&p).map_err(|e| e.to_string())?;
-        let prov = std::fs::read(p.with_extension("json")).ok().and_then(|b| Json::parse(&String::from_utf8_lossy(&b)).ok());
+        let got = self.fetch(src).map_err(|e| format!("{}: {e}", src.short()))?;
+        let dat = std::fs::read(&got.dat).map_err(|e| e.to_string())?;
+        let partner = match &got.partner {
+            Some(p) => Some(std::fs::read(p).map_err(|e| e.to_string())?),
+            None => None,
+        };
+        let prov = std::fs::read(got.dat.with_extension("json")).ok().and_then(|b| Json::parse(&String::from_utf8_lossy(&b)).ok());
         let pstr = |k: &str| prov.as_ref().and_then(|j| j.get(k)).and_then(Json::str).unwrap_or("").to_string();
         let prov = Provenance { title: pstr("title"), author: pstr("author"), page_url: pstr("page_url") };
-        let (_, fk, like) = write_mod(&mods, src, &prov, &dat)?;
-        let _ = melee_engine::skins_host::rebuild_between_matches();
+        let (dir, fk, like) = write_mod(&mods, src, &prov, &dat, partner.as_deref())?;
+        melee_engine::skins_host::queue_session_skin(melee_engine::skins_host::SkinMod { id: mod_id(src), payload: dir.join("files"), dir });
         Ok((fk, like))
     }
 
@@ -228,6 +245,13 @@ impl Store {
             total -= len;
         }
     }
+}
+
+/// A fetched skin's verified files in the cache.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fetched {
+    pub dat: PathBuf,
+    pub partner: Option<PathBuf>,
 }
 
 /// The credit a skin carries into its mod.json.
@@ -299,9 +323,20 @@ pub fn mod_id(src: &SkinSource) -> String {
     format!("skins-nucleus-{}", &src.hex()[..16])
 }
 
-/// Write `<mods>/skins-nucleus-<sha16>/{mod.json, files/skin.dat}` (staged, then swapped in) and enable it. The
-/// fighter and colour are the DAT's own (`Ply<Fighter>5K<Colour>_Share_joint`). Returns (mod folder, fk, like).
-pub fn write_mod(mods: &Path, src: &SkinSource, prov: &Provenance, dat: &[u8]) -> Result<(PathBuf, i32, i32), String> {
+/// Popo -> Nana, Zelda -> Sheik (catalog FIGHTERS order).
+fn partner_of(f: usize) -> Option<usize> {
+    match f {
+        10 => Some(11),
+        19 => Some(7),
+        _ => None,
+    }
+}
+
+/// Write `<mods>/skins-nucleus-<sha16>/{mod.json, files/skins/skin.dat [, files/skins/partner.dat]}` (staged, then
+/// swapped in) and enable it. The fighter and colour are the DAT's own (`Ply<Fighter>5K<Colour>_Share_joint`).
+/// One unit: Popo and Zelda skins need their partner file (Nana / Sheik, the same colour slot), named in `src` and
+/// matching its hash; a partner on any other fighter is refused. Returns (mod folder, fk, like).
+pub fn write_mod(mods: &Path, src: &SkinSource, prov: &Provenance, dat: &[u8], partner: Option<&[u8]>) -> Result<(PathBuf, i32, i32), String> {
     if melee_data::sysfiles::sha256(dat) != src.sha256 {
         return Err(format!("{}: the bytes do not hash to the skin's sha256", src.short()));
     }
@@ -309,21 +344,51 @@ pub fn write_mod(mods: &Path, src: &SkinSource, prov: &Provenance, dat: &[u8]) -
     let f = &catalog::FIGHTERS[fk];
     let col = if col.is_empty() { "Nr".to_string() } else { col };
     let like = f.colours.split(',').position(|c| c.eq_ignore_ascii_case(&col)).ok_or_else(|| format!("{} has no colour {col}", f.label))?;
-    let joint = crate::nucleus::install::dat_symbols(dat)?.into_iter().find(|s| s.starts_with("Ply") && s.ends_with("_Share_joint")).ok_or("no costume joint")?;
-    let matanim = crate::cosmetics::root_names(dat).into_iter().find(|s| s.ends_with("_Share_matanim_joint"));
+    let joints = |d: &[u8]| -> Result<(String, Option<String>), String> {
+        let j = crate::nucleus::install::dat_symbols(d)?.into_iter().find(|s| s.starts_with("Ply") && s.ends_with("_Share_joint")).ok_or("no costume joint")?;
+        Ok((j, crate::cosmetics::root_names(d).into_iter().find(|s| s.ends_with("_Share_matanim_joint"))))
+    };
+    let (joint, matanim) = joints(dat)?;
+    let pjson = match (partner_of(fk), src.partner, partner) {
+        (None, None, None) => String::new(),
+        (None, _, _) => return Err(format!("{}: a partner file on {}, which has none", src.short(), f.label)),
+        (Some(pf), Some(ps), Some(pd)) => {
+            if melee_data::sysfiles::sha256(pd) != ps.sha256 {
+                return Err(format!("{}: the partner bytes do not hash to partner_sha256", src.short()));
+            }
+            let (pk, _, pcol) = crate::nucleus::install::dat_costume(pd)?;
+            let pcol = if pcol.is_empty() { "Nr".to_string() } else { pcol };
+            let pi = catalog::FIGHTERS[pf].colours.split(',').position(|c| c.eq_ignore_ascii_case(&pcol));
+            if pk != pf || pi != Some(like) {
+                return Err(format!("{}: the partner file is not {}'s colour {like} costume", src.short(), catalog::FIGHTERS[pf].label));
+            }
+            let (pj, pm) = joints(pd)?;
+            let mut o = format!(", \"partner\": {{\"file\": \"skins/partner.dat\", \"joint\": {}", catalog::q(&pj));
+            if let Some(m) = pm {
+                o += &format!(", \"matanim\": {}", catalog::q(&m));
+            }
+            o + "}"
+        }
+        (Some(pf), _, _) => return Err(format!("{}: {} skins come with their {} file (one unit)", src.short(), f.label, catalog::FIGHTERS[pf].label)),
+    };
     let id = mod_id(src);
     let dir = mods.join(&id);
+    // the payload paths are mounted over the disc by path: each skin's own folder, so two skins never collide
+    let rel = format!("skins/{}/skin.dat", &src.hex()[..16]);
+    let prel = format!("skins/{}/partner.dat", &src.hex()[..16]);
+    let pjson = pjson.replace("skins/partner.dat", &prel);
     let name: String = prov.title.chars().filter(|c| (' '..='~').contains(c)).take(23).collect();
     let name = if name.trim().is_empty() { src.short() } else { name.trim().to_string() };
-    let mut cos = format!(
-        "{{\"name\": {}, \"file\": \"skins/skin.dat\", \"joint\": {}, \"like\": {like}",
-        catalog::q(&name),
-        catalog::q(&joint)
-    );
+    let mut cos = format!("{{\"name\": {}, \"file\": {}, \"joint\": {}, \"like\": {like}", catalog::q(&name), catalog::q(&rel), catalog::q(&joint));
     if let Some(m) = matanim {
         cos += &format!(", \"matanim\": {}", catalog::q(&m));
     }
-    cos += &format!(", \"source\": {{\"nucleus_mod\": {}, \"nucleus_file\": {}, \"sha256\": \"{}\"}}}}", src.nucleus_mod, src.nucleus_file, src.hex());
+    cos += &pjson;
+    cos += &format!(", \"source\": {{\"nucleus_mod\": {}, \"nucleus_file\": {}, \"sha256\": \"{}\"", src.nucleus_mod, src.nucleus_file, src.hex());
+    if let Some(p) = src.partner {
+        cos += &format!(", \"partner_file\": {}, \"partner_sha256\": \"{}\"", p.nucleus_file, hex32(&p.sha256));
+    }
+    cos += "}}";
     let target = melee_script::geno::registry::VANILLA.iter().find(|v| v.0 == f.pl).map(|v| v.1).ok_or_else(|| format!("{} is not a skin target", f.label))?;
     let json = format!(
         "{{\"kind\": \"skin\", \"name\": {}, \"version\": \"{}\", \"author\": {}, \"homepage\": {},\n \"skin\": {{\"format\": 1, \"target\": {{\"retail\": {}}}, \"costumes\": [{cos}]}}}}\n",
@@ -335,7 +400,10 @@ pub fn write_mod(mods: &Path, src: &SkinSource, prov: &Provenance, dat: &[u8]) -
     );
     let stage = mods.join(format!(".staging-{id}"));
     let _ = std::fs::remove_dir_all(&stage);
-    write_atomic(&stage.join("files/skins/skin.dat"), dat)?;
+    write_atomic(&stage.join("files").join(&rel), dat)?;
+    if let Some(pd) = partner.filter(|_| !pjson.is_empty()) {
+        write_atomic(&stage.join("files").join(&prel), pd)?;
+    }
     write_atomic(&stage.join("mod.json"), json.as_bytes())?;
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::rename(&stage, &dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -373,10 +441,13 @@ pub fn cli(args: &[String]) -> std::process::ExitCode {
             },
             _ => usage(),
         },
-        Some("fetch") => match (n(1), n(2), args.get(3).and_then(|h| SkinSource::parse_hex(h))) {
-            (Some(m), Some(f), Some(sha256)) => match st.fetch(&SkinSource { nucleus_mod: m, nucleus_file: f, sha256 }) {
-                Ok(p) => {
-                    println!("{}", p.display());
+        Some("fetch") => match (n(1), n(2), args.get(3).and_then(|h| SkinSource::parse_hex(h)), partner_arg(args)) {
+            (Some(m), Some(f), Some(sha256), Ok(partner)) => match st.fetch(&SkinSource { nucleus_mod: m, nucleus_file: f, sha256, partner }) {
+                Ok(got) => {
+                    println!("{}", got.dat.display());
+                    if let Some(p) = got.partner {
+                        println!("{}", p.display());
+                    }
                     ExitCode::SUCCESS
                 }
                 Err(e) => {
@@ -407,8 +478,16 @@ pub fn cli(args: &[String]) -> std::process::ExitCode {
     }
 }
 
+/// `--partner FILE SHA256` (absent: None; malformed: Err).
+fn partner_arg(args: &[String]) -> Result<Option<melee_engine::skins_host::PartnerSource>, ()> {
+    let Some(i) = args.iter().position(|a| a == "--partner") else { return Ok(None) };
+    let f = args.get(i + 1).and_then(|s| s.parse::<i64>().ok()).filter(|f| *f >= 1).ok_or(())?;
+    let sha256 = args.get(i + 2).and_then(|h| SkinSource::parse_hex(h)).ok_or(())?;
+    Ok(Some(melee_engine::skins_host::PartnerSource { nucleus_file: f, sha256 }))
+}
+
 fn usage() -> std::process::ExitCode {
-    eprintln!("usage: melee skins info MOD FILE | fetch MOD FILE SHA256 | list   (cache: MELEE_SKIN_CACHE, else <mods>/.skins/cache; MELEE_NUCLEUS_API: a loopback fixture)");
+    eprintln!("usage: melee skins info MOD FILE | fetch MOD FILE SHA256 [--partner FILE2 SHA256_2] | list   (cache: MELEE_SKIN_CACHE, else <mods>/.skins/cache; MELEE_NUCLEUS_API: a loopback fixture)");
     std::process::ExitCode::from(2)
 }
 
@@ -466,10 +545,13 @@ mod tests {
 
     /// A synthetic Fox costume: an HSD archive whose root is `PlyFox5K<col>_Share_joint` (one joint), `tex` filler.
     fn costume(col: &str, tex: u8) -> Vec<u8> {
+        costume_of("Fox", col, tex)
+    }
+    fn costume_of(tok: &str, col: &str, tex: u8) -> Vec<u8> {
         let mut body = vec![0u8; 0x40];
         body[4..8].copy_from_slice(&1u32.to_be_bytes());
         body.extend_from_slice(&[tex; 16]);
-        let name = format!("PlyFox5K{col}_Share_joint\0");
+        let name = format!("Ply{tok}5K{col}_Share_joint\0");
         let mut f = vec![0u8; 0x20];
         let total = 0x20 + body.len() + 8 + name.len();
         f[0..4].copy_from_slice(&(total as u32).to_be_bytes());
@@ -497,7 +579,7 @@ mod tests {
     }
 
     fn src(m: i64, f: i64, dat: &[u8]) -> SkinSource {
-        SkinSource { nucleus_mod: m, nucleus_file: f, sha256: melee_data::sysfiles::sha256(dat) }
+        SkinSource { nucleus_mod: m, nucleus_file: f, sha256: melee_data::sysfiles::sha256(dat), partner: None }
     }
     fn dl(m: i64, f: i64) -> String {
         format!("/api/public/v1/mods/{m}/download?file={f}")
@@ -511,11 +593,11 @@ mod tests {
         let s = src(5001, 1, &dat);
         mock.route("/api/public/v1/mods/5001", 200, &post(5001, 1, Some(&s.sha256), dat.len()));
         mock.route(&dl(5001, 1), 200, &dat);
-        let p = st.fetch(&s).unwrap();
+        let p = st.fetch(&s).unwrap().dat;
         assert_eq!(std::fs::read(&p).unwrap(), dat);
         assert!(p.ends_with(format!("{}/{}.dat", &s.hex()[..2], s.hex())));
         assert!(std::fs::read_to_string(p.with_extension("json")).unwrap().contains("\"nucleus_file\": 1"));
-        assert_eq!(st.fetch(&s).unwrap(), p);
+        assert_eq!(st.fetch(&s).unwrap().dat, p);
         assert_eq!((mock.count(&dl(5001, 1)), mock.count("/api/public/v1/mods/5001")), (1, 1));
         let i = st.info(5001, 1).unwrap();
         assert_eq!((i.title.as_str(), i.colour.as_str(), i.size, i.sha256), ("Test Fox", "Green", Some(dat.len() as u64), Some(s.sha256)));
@@ -553,10 +635,10 @@ mod tests {
         let s = src(5004, 1, &dat);
         mock.route("/api/public/v1/mods/5004", 200, &post(5004, 1, Some(&s.sha256), dat.len()));
         mock.route(&dl(5004, 1), 200, &dat);
-        let p = st.fetch(&s).unwrap();
+        let p = st.fetch(&s).unwrap().dat;
         // the file goes bad on disk: hashed on use, deleted, fetched once more
         std::fs::write(&p, b"truncated").unwrap();
-        assert_eq!(st.fetch(&s).unwrap(), p);
+        assert_eq!(st.fetch(&s).unwrap().dat, p);
         assert_eq!((std::fs::read(&p).unwrap() == dat, mock.count(&dl(5004, 1))), (true, 2));
         // bad again, and the server now serves bad bytes too: one more download, a mismatch, and no cache file
         std::fs::write(&p, b"edited").unwrap();
@@ -624,7 +706,7 @@ mod tests {
         assert_eq!(ids, vec![mod_id(&s)]);
         let j = std::fs::read_to_string(mods.join(mod_id(&s)).join("mod.json")).unwrap();
         assert!(j.contains("\"like\": 3") && j.contains(&s.hex()) && j.contains("\"retail\": \"fox\""), "{j}");
-        assert_eq!(std::fs::read(mods.join(mod_id(&s)).join("files/skins/skin.dat")).unwrap(), dat);
+        assert_eq!(std::fs::read(mods.join(mod_id(&s)).join(format!("files/skins/{}/skin.dat", &s.hex()[..16]))).unwrap(), dat);
         assert_eq!(std::fs::read_to_string(mods.join("enabled.txt")).unwrap().lines().filter(|l| *l == mod_id(&s)).count(), 1);
         assert_eq!(mock.count(&dl(5012, 1)), 1);
         // the mod.json reads back through skins_host with its source checked
@@ -651,9 +733,92 @@ mod tests {
         for (s, d) in [(&sa, &a), (&sb, &b)] {
             write_atomic(&st.cached(&s.sha256), d).unwrap();
         }
-        write_mod(st.mods.as_deref().unwrap(), &sa, &Provenance::default(), &a).unwrap();
+        write_mod(st.mods.as_deref().unwrap(), &sa, &Provenance::default(), &a, None).unwrap();
         st.trim();
         assert!(st.cached(&sa.sha256).exists());
         assert!(!st.cached(&sb.sha256).exists());
+    }
+
+    // ---- the partner contract (the desktop's amendment, Dec 12): one unit, all or nothing ----
+
+    fn ic_post(m: i64) -> Vec<u8> {
+        format!(r#"{{"id":{m},"title":"Test IC","author":"Fixture","page_url":"x","files":[{{"id":1,"filename":"PlPpOr.dat","character":"Ice Climbers","color":"Orange"}},{{"id":2,"filename":"PlNnAq.dat","character":"Ice Climbers","color":"Orange"}}]}}"#).into_bytes()
+    }
+    fn ic_src(m: i64, popo: &[u8], nana: &[u8]) -> SkinSource {
+        SkinSource { partner: Some(melee_engine::skins_host::PartnerSource { nucleus_file: 2, sha256: melee_data::sysfiles::sha256(nana) }), ..src(m, 1, popo) }
+    }
+    fn installed(st: &Store) -> Vec<String> {
+        std::fs::read_dir(st.mods.as_deref().unwrap()).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.starts_with("skins-nucleus-")).collect()
+    }
+
+    #[test]
+    fn partner_fetched_and_installed_as_one_unit() {
+        let mock = Mock::start();
+        let st = store("ic_unit", &mock);
+        let (popo, nana) = (costume_of("Popo", "Or", 1), costume_of("Nana", "Aq", 2));
+        let s = ic_src(5101, &popo, &nana);
+        mock.route("/api/public/v1/mods/5101", 200, &ic_post(5101));
+        mock.route(&dl(5101, 1), 200, &popo);
+        mock.route(&dl(5101, 2), 200, &nana);
+        let got = st.fetch(&s).unwrap();
+        assert_eq!(std::fs::read(got.partner.as_ref().unwrap()).unwrap(), nana);
+        assert_eq!(st.install(&s), Ok((10, 2)));
+        let dir = st.mods.as_deref().unwrap().join(mod_id(&s));
+        let j = std::fs::read_to_string(dir.join("mod.json")).unwrap();
+        assert!(j.contains("\"partner_file\": 2") && j.contains("partner.dat") && j.contains("PlyNana5KAq_Share_joint") && j.contains("\"retail\": \"popo\""), "{j}");
+        assert_eq!(std::fs::read(dir.join(format!("files/skins/{}/partner.dat", &s.hex()[..16]))).unwrap(), nana);
+        // queued for the game thread, not rebuilt here
+        assert!(melee_engine::skins_host::pending_skins() >= 1);
+    }
+
+    #[test]
+    fn partner_missing_installs_nothing() {
+        let mock = Mock::start();
+        let st = store("ic_404", &mock);
+        let (popo, nana) = (costume_of("Popo", "Or", 3), costume_of("Nana", "Aq", 4));
+        let s = ic_src(5102, &popo, &nana);
+        mock.route("/api/public/v1/mods/5102", 200, &ic_post(5102));
+        mock.route(&dl(5102, 1), 200, &popo);
+        mock.route(&dl(5102, 2), 404, b"");
+        assert_eq!(st.fetch(&s), Err(FetchError::Removed));
+        assert!(st.install(&s).is_err());
+        assert!(installed(&st).is_empty());
+    }
+
+    #[test]
+    fn partner_bad_bytes_installs_nothing() {
+        let mock = Mock::start();
+        let st = store("ic_bad", &mock);
+        let (popo, nana) = (costume_of("Popo", "Or", 5), costume_of("Nana", "Aq", 6));
+        let s = ic_src(5103, &popo, &nana);
+        mock.route("/api/public/v1/mods/5103", 200, &ic_post(5103));
+        mock.route(&dl(5103, 1), 200, &popo);
+        mock.route(&dl(5103, 2), 200, &costume_of("Nana", "Aq", 7));
+        assert!(matches!(st.fetch(&s), Err(FetchError::Mismatch(_))));
+        assert!(st.install(&s).is_err());
+        assert!(installed(&st).is_empty() && !st.cached(&s.partner.unwrap().sha256).exists());
+    }
+
+    #[test]
+    fn partner_rules_in_write_mod() {
+        let mock = Mock::start();
+        let st = store("ic_rules", &mock);
+        let mods = st.mods.clone().unwrap();
+        let (popo, nana) = (costume_of("Popo", "Or", 8), costume_of("Nana", "Aq", 9));
+        let p = Provenance::default();
+        // Popo without its Nana: refused (never a skinned Popo with a retail Nana)
+        assert!(write_mod(&mods, &src(1, 1, &popo), &p, &popo, None).unwrap_err().contains("one unit"));
+        // the partner named but its bytes not given, or not matching
+        assert!(write_mod(&mods, &ic_src(1, &popo, &nana), &p, &popo, None).is_err());
+        assert!(write_mod(&mods, &ic_src(1, &popo, &nana), &p, &popo, Some(&costume_of("Nana", "Aq", 10))).unwrap_err().contains("partner_sha256"));
+        // a partner of another colour slot (Nana's Ye is colour 1, the Popo is colour 2)
+        let ye = costume_of("Nana", "Ye", 11);
+        assert!(write_mod(&mods, &ic_src(1, &popo, &ye), &p, &popo, Some(&ye)).unwrap_err().contains("colour 2"));
+        // a partner on Fox
+        let fox = costume("Gr", 12);
+        assert!(write_mod(&mods, &ic_src(1, &fox, &nana), &p, &fox, Some(&nana)).unwrap_err().contains("has none"));
+        assert!(installed(&st).is_empty());
+        // and the unit itself is fine
+        assert!(write_mod(&mods, &ic_src(1, &popo, &nana), &p, &popo, Some(&nana)).is_ok());
     }
 }

@@ -225,6 +225,25 @@ fn costume_name(title: &str, colour: &str, several: bool) -> String {
     if s.is_empty() { "Nucleus".into() } else { s }
 }
 
+/// A costume file name's stem for pairing a main file with its partner: the base name without its extensions and
+/// without a leading costume code (`PlPpOr`, `PlNnAq`), lowercased, separators trimmed. "PlPpOr Jessie.dat" and
+/// "PlNnAq Jessie.dat" both give "jessie".
+pub(crate) fn name_stem(filename: &str) -> String {
+    let mut b = basename(filename).to_ascii_lowercase();
+    while let Some((head, ext)) = b.rsplit_once('.') {
+        if ["dat", "usd", "zip", "7z"].contains(&ext) {
+            b = head.to_string();
+        } else {
+            break;
+        }
+    }
+    let by = b.as_bytes();
+    if by.len() >= 6 && by.starts_with(b"pl") && by[2..6].iter().all(|c| c.is_ascii_alphabetic()) && by.get(6).is_none_or(|c| !c.is_ascii_alphanumeric()) {
+        b = b[6..].to_string();
+    }
+    b.trim_matches(|c: char| c == ' ' || c == '_' || c == '-' || c == '.').to_string()
+}
+
 /// Popo -> Nana, Zelda -> Sheik (FIGHTERS order).
 fn costume_partner(f: usize) -> Option<usize> {
     match f {
@@ -267,6 +286,10 @@ pub fn install_costumes(mods: &Path, post: &Post, files: Vec<CostumeIn>, log: &m
     let is_partner = |fi: usize| fi == 11 || fi == 7;
     let (partners, mains): (Vec<_>, Vec<_>) = typed.into_iter().partition(|t| is_partner(t.1));
     let mut partners: Vec<Option<(CostumeIn, usize, usize)>> = partners.into_iter().map(Some).collect();
+    let mut mains_per_slot: std::collections::HashMap<(usize, usize), usize> = std::collections::HashMap::new();
+    for m in &mains {
+        *mains_per_slot.entry((m.1, m.2)).or_default() += 1;
+    }
     let mut done = Vec::new();
     for (f, fighter, colour) in mains {
         if !FIGHTERS[fighter].installable {
@@ -275,16 +298,39 @@ pub fn install_costumes(mods: &Path, post: &Post, files: Vec<CostumeIn>, log: &m
         }
         let partner = match costume_partner(fighter) {
             None => None,
-            Some(pf) => match partners.iter_mut().find(|p| p.as_ref().is_some_and(|p| p.1 == pf && p.2 == colour)).and_then(Option::take) {
-                Some(p) => Some(p),
-                None => {
-                    log(format!("install {}: file {} ({}): no {} file of the same colour in the post - not installed (one unit)", post.id, f.file_id, f.filename, FIGHTERS[pf].label));
-                    if first_err.is_empty() {
-                        first_err = "Nothing in this post could be installed.".into();
+            Some(pf) => {
+                // no guessing: with one main and one partner file for this colour slot they pair; with more of either,
+                // only a partner whose file-name stem equals this file's pairs (exactly one), else nothing installs
+                let slot_mains = mains_per_slot.get(&(fighter, colour)).copied().unwrap_or(0);
+                let cands: Vec<usize> = partners.iter().enumerate().filter(|(_, p)| p.as_ref().is_some_and(|p| p.1 == pf && p.2 == colour)).map(|(i, _)| i).collect();
+                let pick = if cands.len() == 1 && slot_mains == 1 {
+                    Some(cands[0])
+                } else {
+                    let stem = name_stem(&f.filename);
+                    let exact: Vec<usize> = cands.iter().copied().filter(|&i| partners[i].as_ref().is_some_and(|p| !stem.is_empty() && name_stem(&p.0.filename) == stem)).collect();
+                    if cands.is_empty() {
+                        None
+                    } else if exact.len() == 1 {
+                        Some(exact[0])
+                    } else {
+                        log(format!("skins: post {} file {} ({}) stays retail: partner ambiguous ({} {} files for colour {colour}, {} with the stem \"{stem}\")", post.id, f.file_id, f.filename, cands.len(), FIGHTERS[pf].label, exact.len()));
+                        if first_err.is_empty() {
+                            first_err = "Nothing in this post could be installed.".into();
+                        }
+                        continue;
                     }
-                    continue;
+                };
+                match pick.and_then(|i| partners[i].take()) {
+                    Some(p) => Some(p),
+                    None => {
+                        log(format!("install {}: file {} ({}): no {} file of the same colour in the post - not installed (one unit)", post.id, f.file_id, f.filename, FIGHTERS[pf].label));
+                        if first_err.is_empty() {
+                            first_err = "Nothing in this post could be installed.".into();
+                        }
+                        continue;
+                    }
                 }
-            },
+            }
         };
         if f.csp.is_some() || f.stock.is_some() {
             log(format!("install {}: file {}: portraits and stock icons are not carried to additive skins yet - default art", post.id, f.file_id));
@@ -812,5 +858,38 @@ mod tests {
             let _ = std::fs::remove_dir_all(&d);
         }
         let _ = std::fs::remove_dir_all(&mods);
+    }
+
+    #[test]
+    fn nucleus_partner_pairing_never_guesses() {
+        assert_eq!((name_stem("PlPpOr Jessie.dat"), name_stem("PlNnAq_Jessie.DAT.dat"), name_stem("Plume.dat")), ("jessie".to_string(), "jessie".to_string(), "plume".to_string()));
+        let named = |id: i64, name: &str, sym: &str| CostumeIn { filename: name.into(), ..cin(id, &[sym]) };
+        // two Nana aqua files: the one with Popo's stem pairs
+        let d = tmp_mods("ic_stem");
+        let mut log = Vec::new();
+        let r = install_costumes(&d, &post(4), vec![named(1, "PlPpOr Ice.dat", "PlyPopo5KOr_Share_joint"), named(2, "PlNnAq Fire.dat", "PlyNana5KAq_Share_joint"), named(3, "PlNnAq Ice.dat", "PlyNana5KAq_Share_joint")], &mut |l| log.push(l));
+        assert!(r.is_ok(), "{r:?} {log:?}");
+        let m = mods_in(&d);
+        assert_eq!(m.len(), 1);
+        assert!(std::fs::read_to_string(d.join(&m[0]).join("mod.json")).unwrap().contains("\"partner_file\": 3"));
+        let _ = std::fs::remove_dir_all(&d);
+        // two Nana aqua files and no stem match: nothing, logged as ambiguous
+        let d = tmp_mods("ic_amb");
+        let mut log = Vec::new();
+        let r = install_costumes(&d, &post(5), vec![named(1, "PlPpOr Ice.dat", "PlyPopo5KOr_Share_joint"), named(2, "PlNnAq Fire.dat", "PlyNana5KAq_Share_joint"), named(3, "PlNnAq Wind.dat", "PlyNana5KAq_Share_joint")], &mut |l| log.push(l));
+        assert!(r.is_err() && mods_in(&d).is_empty());
+        assert!(log.iter().any(|l| l.contains("stays retail: partner ambiguous")), "{log:?}");
+        let _ = std::fs::remove_dir_all(&d);
+        // two Popo orange and one Nana: only the Popo whose stem matches gets her; the other is ambiguous, not guessed
+        let d = tmp_mods("ic_two_mains");
+        let mut log = Vec::new();
+        let r = install_costumes(&d, &post(6), vec![named(1, "PlPpOr Ice.dat", "PlyPopo5KOr_Share_joint"), named(2, "PlPpOr Fire.dat", "PlyPopo5KOr_Share_joint"), named(3, "PlNnAq Fire.dat", "PlyNana5KAq_Share_joint")], &mut |l| log.push(l));
+        assert!(r.is_ok(), "{r:?} {log:?}");
+        let m = mods_in(&d);
+        assert_eq!(m.len(), 1);
+        let j = std::fs::read_to_string(d.join(&m[0]).join("mod.json")).unwrap();
+        assert!(j.contains("\"nucleus_file\": 2") && j.contains("\"partner_file\": 3"), "{j}");
+        assert!(log.iter().any(|l| l.contains("file 1") && l.contains("partner ambiguous")), "{log:?}");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

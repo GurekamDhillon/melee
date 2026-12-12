@@ -298,8 +298,12 @@ Decided by the desktop after Tasks 1-4 and the Task 3 gate passed. Mirror into `
 
 **A3. No first-query hitch.** The registry (file hashing and the skeleton judge's disc reads) is built at engine boot when skin mods are mounted, and again eagerly at each drain: never on a first costume query inside a fight.
 
-**A4. Retail is always logged.** Every port that stays retail logs one line with the reason, e.g. `skins: p2 stays retail: mod disabled`, `skins: p2 stays retail: colour mismatch (...)`, `skins: p1 stays retail: partner missing (...)`. No on-screen text.
+**A4. Retail is always logged.** Every port that stays retail logs one line with the reason, e.g. `skins: p2 stays retail: mod disabled`, `skins: p2 stays retail: colour mismatch (...)`, `skins: p1 stays retail: partner missing (...)`. No on-screen text. The reasons: not installed, local only, colour mismatch, partner missing, partner ambiguous, mod disabled, character mismatch, no player, install failure.
 
-**A5. Mod path.** A Nucleus skin installs as `<mods>/skins-nucleus-<sha16>/` (a mod is one folder level; the plan's `<mods>/skins-nucleus/<sha16>/` would be one mod with subfolders), its files at `files/skins/<sha16>/skin.dat` and `files/skins/<sha16>/partner.dat` (each skin its own disc path, so two skins never collide in the overlay).
+**A5. Mod path.** A Nucleus skin installs as `<mods>/skins-nucleus-<key>/` (a mod is one folder level; the plan's `<mods>/skins-nucleus/<sha16>/` would be one mod with subfolders), its files at `files/skins/<key>/skin.dat` and `files/skins/<key>/partner.dat` (each install its own disc path, so two skins never collide in the overlay). `<key>` is 16 lowercase hex digits:
+- without a partner: the first 16 hex digits of the main file's SHA-256 (the `sk1-` short form's digits);
+- with a partner: the first 16 hex digits of SHA-256 over the raw 64 bytes `main_sha256 || partner_sha256` (the two 32-byte digests concatenated, main first; not their hex text). The same main file with another partner file is then its own install, never a replacement.
+
+**A5b. Partner pairing never guesses (Dec 12, second round).** Installing a Nucleus post: a Popo / Zelda costume file pairs with the post's Nana / Sheik file of the same colour slot when that slot has exactly one main and one partner file. With more than one of either, it pairs only with the one partner whose file-name stem is exactly its own (the base name without extensions and without the leading costume code, case-insensitive: "PlPpOr Jessie.dat" and "PlNnAq Jessie.dat" both give "jessie"). Otherwise nothing installs for that costume, logged as `skins: ... stays retail: partner ambiguous`.
 
 **A6. Numbering.** The plan's numbering stands. Task 5 (Nucleus costume installs go to skins_host) goes ahead; the render map for `clip` / `play --replay` is Task 6 (`--skins`, alias `--skin-map`).

@@ -1,4 +1,6 @@
 #!/bin/bash
+# the settings overlay's online delay (settings.cfg online_delay) is pinned to Slippi's default for these runs
+export MELEE_ONLINE_DELAY=${MELEE_ONLINE_DELAY:-2}
 # SPDX-License-Identifier: MIT
 # reorder_pair.sh: np_dolphin_pair_linux.sh plus --mm-port, --jitter-ms (the mock reorders datagrams) and both sides'
 # .slp (engine --slp OUTDIR/engine.slp, Dolphin's own replay in OUTDIR/dslp) for a post-hoc input diff (slp_input_diff.py).

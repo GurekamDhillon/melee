@@ -2308,6 +2308,10 @@ impl Game for RetailPlay {
                 std::env::remove_var("MELEE_PAD_SCRIPT");
             }
         }
+        // the updater: in a match or not, on the main menu or not; the player's Update now quits for the swap
+        if crate::updater::tick(matches!(self.cur.1, 2 | 3), self.cur.1 == 1) {
+            self.quit = true;
+        }
         if self.feed.is_none() {
             let t = std::time::Instant::now();
             self.tick_once(pads);

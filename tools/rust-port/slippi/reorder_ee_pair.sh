@@ -1,4 +1,6 @@
 #!/bin/bash
+# the settings overlay's online delay (settings.cfg online_delay) is pinned to Slippi's default for these runs
+export MELEE_ONLINE_DELAY=${MELEE_ONLINE_DELAY:-2}
 # SPDX-License-Identifier: MIT
 # Engine-vs-engine counterpart of reorder_pair.sh: two `melee play --slippi-mm` peers paired by the loopback mock
 # (mock_mm.py with --lag-ms / --jitter-ms: datagrams reordered), inside `unshare -rn` (loopback only), both recording

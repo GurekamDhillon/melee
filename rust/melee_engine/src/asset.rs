@@ -32,13 +32,59 @@ const KEEP: usize = recheap::NSLOT - 6;
 /// Raw image + block bytes kept over all plans (each plan's recheap slot is committed to about that). Was 1.5 GB,
 /// which let ~440 MB of recheap stay committed on Windows (perf.md "Windows private bytes regression"); a stage or
 /// fighter that fell out is decoded again on its next load (perf.md "Plan cache cap").
-const KEEP_BYTES: usize = 256 << 20;
+/// Scaled to the machine at [`init`] ([`plan_cache_bytes`]): 256 MB with 16 GB of RAM or more, 128 MB under 16 GB,
+/// 64 MB under 8 GB (a smaller cache only decodes a dropped stage or fighter again on its next load; never
+/// sim-visible). `MELEE_PLAN_CACHE_MB` overrides it.
+static KEEP_BYTES_AT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(256 << 20);
+#[allow(non_snake_case)]
+#[inline]
+fn KEEP_BYTES() -> usize {
+    KEEP_BYTES_AT.load(core::sync::atomic::Ordering::Relaxed)
+}
+
+/// The plan cache's byte budget for a machine with `total_ram` bytes of physical memory (None: unknown, the full
+/// budget) and an optional `MELEE_PLAN_CACHE_MB` override.
+pub fn plan_cache_bytes(total_ram: Option<u64>, over_mb: Option<usize>) -> usize {
+    if let Some(mb) = over_mb {
+        return mb.clamp(16, 1024) << 20;
+    }
+    match total_ram.map(|b| b >> 30) {
+        Some(gb) if gb < 8 => 64 << 20,
+        Some(gb) if gb < 16 => 128 << 20,
+        _ => 256 << 20,
+    }
+}
+
+/// Physical memory installed (bytes), None where it cannot be read.
+fn total_ram() -> Option<u64> {
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct Ms {
+            len: u32,
+            load: u32,
+            total: u64,
+            rest: [u64; 6],
+        }
+        extern "system" {
+            fn GlobalMemoryStatusEx(m: *mut Ms) -> i32;
+        }
+        let mut m = Ms { len: core::mem::size_of::<Ms>() as u32, load: 0, total: 0, rest: [0; 6] };
+        (unsafe { GlobalMemoryStatusEx(&mut m) } != 0).then_some(m.total)
+    }
+    #[cfg(not(windows))]
+    {
+        let t = std::fs::read_to_string("/proc/meminfo").ok()?;
+        let l = t.lines().find(|l| l.starts_with("MemTotal:"))?;
+        Some(l.split_whitespace().nth(1)?.parse::<u64>().ok()? << 10)
+    }
+}
 
 /// Drop the least recently used finished plans (never `keep`, never a pending one) until the kept bytes plus
 /// `incoming` fit [`KEEP_BYTES`].
 fn trim_plans(entries: &mut Vec<Entry>, incoming: usize, keep: Option<i32>) -> usize {
     let mut n = 0;
-    while entries.iter().filter_map(|e| e.plan.as_ref()).map(|p| p.bytes).sum::<usize>() + incoming > KEEP_BYTES {
+    while entries.iter().filter_map(|e| e.plan.as_ref()).map(|p| p.bytes).sum::<usize>() + incoming > KEEP_BYTES() {
         let Some(old) = (0..entries.len()).filter(|&i| entries[i].plan.is_some() && Some(entries[i].entry) != keep).min_by_key(|&i| entries[i].used) else { break };
         entries.remove(old);
         n += 1;
@@ -961,6 +1007,13 @@ pub fn init(iso: Option<String>) {
     if std::env::var("MELEE_ASSET_SERVICE").is_ok_and(|v| v == "off") || !recheap::init() {
         return;
     }
+    // the plan cache's budget, read here on the boot thread (never a getenv on the worker: std's ENV_LOCK)
+    let over = std::env::var("MELEE_PLAN_CACHE_MB").ok().and_then(|v| v.parse::<usize>().ok());
+    let ram = total_ram();
+    KEEP_BYTES_AT.store(plan_cache_bytes(ram, over), core::sync::atomic::Ordering::Relaxed);
+    if log_on() || std::env::var_os("MELEE_BOOT_TIMES").is_some() {
+        eprintln!("asset: plan cache {} MB ({} GB RAM)", KEEP_BYTES() >> 20, ram.map_or(0, |b| b >> 30));
+    }
     let worker = !std::env::var("MELEE_ASSETS").is_ok_and(|v| v == "off") && iso.is_some(); // on by default; MELEE_ASSETS=off
     let s = Box::leak(Box::new(Svc {
         m: Mutex::new(Inner { entries: Vec::new(), jobs: VecDeque::new(), clock: 0, stats: Stats::default(), unplannable: Vec::new() }),
@@ -1087,7 +1140,7 @@ fn worker_main() {
             // the cap holds for plans made from an in-place load too (they never went through a hint's room check)
             let dropped = trim_plans(&mut g.entries, 0, Some(job.entry));
             if dropped > 0 && log_on() {
-                eprintln!("asset: plan cache over {} MB: dropped {dropped} least recently used plan(s)", KEEP_BYTES >> 20);
+                eprintln!("asset: plan cache over {} MB: dropped {dropped} least recently used plan(s)", KEEP_BYTES() >> 20);
             }
         }
         g.entries.retain(|e| e.pending || e.plan.is_some());
@@ -1157,7 +1210,7 @@ fn hint_entry_pri(entry: i32, heap: i32, gr: Option<i32>, low: bool, small: bool
     }
     let held: usize = g.entries.iter().filter_map(|e| e.plan.as_ref()).map(|p| p.bytes).sum();
     let busy = g.entries.len();
-    if (largest != 0 && largest < len) || busy >= KEEP || held + 8 * len > KEEP_BYTES {
+    if (largest != 0 && largest < len) || busy >= KEEP || held + 8 * len > KEEP_BYTES() {
         g.stats.refused += 1;
         if log_on() {
             eprintln!("asset: hint entry {entry:#x} ({} KB) refused: heap {heap} largest free {largest}, {busy} plans, {} MB held", len >> 10, held >> 20);
@@ -1856,4 +1909,24 @@ mod fault_watch {
     }
     #[cfg(not(windows))]
     pub fn drain(_report: bool) {}
+}
+
+#[cfg(test)]
+mod plan_cache_tests {
+    use super::plan_cache_bytes;
+
+    #[test]
+    fn budget_follows_installed_ram() {
+        const GB: u64 = 1 << 30;
+        assert_eq!(plan_cache_bytes(Some(32 * GB), None), 256 << 20);
+        assert_eq!(plan_cache_bytes(Some(16 * GB), None), 256 << 20);
+        assert_eq!(plan_cache_bytes(Some(15 * GB + GB / 2), None), 128 << 20);
+        assert_eq!(plan_cache_bytes(Some(8 * GB), None), 128 << 20);
+        assert_eq!(plan_cache_bytes(Some(4 * GB), None), 64 << 20);
+        assert_eq!(plan_cache_bytes(None, None), 256 << 20);
+        // the override wins and is clamped to 16 MB..1 GB
+        assert_eq!(plan_cache_bytes(Some(4 * GB), Some(512)), 512 << 20);
+        assert_eq!(plan_cache_bytes(None, Some(1)), 16 << 20);
+        assert_eq!(plan_cache_bytes(None, Some(99_999)), 1024 << 20);
+    }
 }

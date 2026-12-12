@@ -324,6 +324,9 @@ pub fn save_offline_codes() {
     if let Ok(mut g) = SAVED.lock() {
         *g = Some(melee_core::codes::save_offline());
     }
+    // nothing offline (the settings overlay's code rows) reaches the online match, even when online_codes is skipped
+    // (MELEE_SLIPPI_NO_ONLINE_CODES): restore_offline_codes puts them back
+    melee_core::codes::reset();
 }
 
 /// The codes back, and the Slippi code hooks back to their offline values.

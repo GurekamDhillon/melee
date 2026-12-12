@@ -1,0 +1,163 @@
+{
+ "data": {
+  "id": 16969,
+  "title": "Blastoise over Bowser",
+  "author": "SSBM Textures",
+  "type": "costume",
+  "page_url": "https://ssbmnucleus.net/post/16969/blastoise-over-bowser",
+  "download_url": "https://ssbmnucleus.net/api/public/v1/mods/16969/download",
+  "zip_url": "https://media.ssbmnucleus.net/posts/2024/04/post_16969/files.zip",
+  "files": [
+   {
+    "id": 14724,
+    "filename": "PlKpBk Animelee Blastoise Bowser.dat",
+    "file_type": "character_dat",
+    "character": "Bowser",
+    "color": "Black",
+    "size": 538010,
+    "sha256": "e708613332c8b1e2aee8d8921c6485c581650bdbd6d7bc3e742d270d8da188b5",
+    "download_url": "https://ssbmnucleus.net/api/public/v1/mods/16969/download?file=14724"
+   },
+   {
+    "id": 14725,
+    "filename": "PlKpBk Blastoise Bowser.dat",
+    "file_type": "character_dat",
+    "character": "Bowser",
+    "color": "Black",
+    "size": 428154,
+    "sha256": "86f54f1da568cefcf429216e33513c35f888296bf31462c53db299529073f7d6",
+    "download_url": "https://ssbmnucleus.net/api/public/v1/mods/16969/download?file=14725"
+   },
+   {
+    "id": 14726,
+    "filename": "PlKpBu Animelee Blastoise Bowser Shiny.dat",
+    "file_type": "character_dat",
+    "character": "Bowser",
+    "color": "Blue",
+    "size": 538010,
+    "sha256": "2c4006d97763a6818bab8671bfcd5a015cc1738f1a1a04ff7e203e74e89debe7",
+    "download_url": "https://ssbmnucleus.net/api/public/v1/mods/16969/download?file=14726"
+   },
+   {
+    "id": 14728,
+    "filename": "PlKpBu Blastoise Bowser shiny.dat",
+    "file_type": "character_dat",
+    "character": "Bowser",
+    "color": "Blue",
+    "size": 428154,
+    "sha256": "0b2c36db24153427e0c62ff2947e20171515aca36262a118d35069d0076b80df",
+    "download_url": "https://ssbmnucleus.net/api/public/v1/mods/16969/download?file=14728"
+   }
+  ],
+  "archive_files": [
+   {
+    "filename": "csp_PlKpBu Animelee Blastoise Bowser shiny.png",
+    "size": 15623
+   },
+   {
+    "filename": "csp_PlKpBu Animelee Blastoise Bowser.png",
+    "size": 15552
+   },
+   {
+    "filename": "csp_PlKpBu Blastoise Bowser shiny.png",
+    "size": 41282
+   },
+   {
+    "filename": "csp_PlKpBu Blastoise Bowser.png",
+    "size": 41550
+   },
+   {
+    "filename": "EfKpData BUBBLE BEAM.dat",
+    "size": 96634
+   },
+   {
+    "filename": "PlKpBk Animelee Blastoise Bowser.dat",
+    "size": 538010
+   },
+   {
+    "filename": "PlKpBk Animelee Blastoise Bowser_GENERATED_stock.png",
+    "size": 995
+   },
+   {
+    "filename": "PlKpBk Blastoise Bowser.dat",
+    "size": 428154
+   },
+   {
+    "filename": "PlKpBk Blastoise Bowser_GENERATED_stock.png",
+    "size": 995
+   },
+   {
+    "filename": "PlKpBu Animelee Blastoise Bowser Shiny.dat",
+    "size": 538010
+   },
+   {
+    "filename": "PlKpBu Animelee Blastoise Bowser Shiny_GENERATED_stock.png",
+    "size": 979
+   },
+   {
+    "filename": "PlKpBu Animelee Blastoise Bowser.dat",
+    "size": 538010
+   },
+   {
+    "filename": "PlKpBu Animelee Blastoise Bowser_GENERATED_stock.png",
+    "size": 995
+   },
+   {
+    "filename": "PlKpBu Blastoise Bowser shiny.dat",
+    "size": 428154
+   },
+   {
+    "filename": "PlKpBu Blastoise Bowser shiny_GENERATED_stock.png",
+    "size": 979
+   },
+   {
+    "filename": "PlKpBu Blastoise Bowser.dat",
+    "size": 428154
+   },
+   {
+    "filename": "PlKpBu Blastoise Bowser_GENERATED_stock.png",
+    "size": 995
+   },
+   {
+    "filename": "PlKpNr Animelee Blastoise Bowser.dat",
+    "size": 538006
+   },
+   {
+    "filename": "PlKpNr Animelee Blastoise Bowser_GENERATED_stock.png",
+    "size": 995
+   },
+   {
+    "filename": "PlKpNr Blastoise Bowser.dat",
+    "size": 428150
+   },
+   {
+    "filename": "PlKpNr Blastoise Bowser_GENERATED_stock.png",
+    "size": 995
+   },
+   {
+    "filename": "PlKpRe Animelee Blastoise Bowser.dat",
+    "size": 538010
+   },
+   {
+    "filename": "PlKpRe Animelee Blastoise Bowser_GENERATED_stock.png",
+    "size": 995
+   },
+   {
+    "filename": "PlKpRe Blastoise Bowser.dat",
+    "size": 428154
+   },
+   {
+    "filename": "PlKpRe Blastoise Bowser_GENERATED_stock.png",
+    "size": 995
+   },
+   {
+    "filename": "screenshot_0.png",
+    "size": 629115
+   },
+   {
+    "filename": "screenshot_1.png",
+    "size": 262159
+   }
+  ]
+ }
+}

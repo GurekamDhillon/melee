@@ -43,6 +43,10 @@ pub struct NucleusFile {
     pub size: Option<u64>,
     pub sha256: Option<[u8; 32]>,
     pub csp_url: String,
+    /// The file is in the post's public `files` list. Some posts list only part of their archive there (the GPU box's
+    /// Dec 12 finds: 16054/12127, 16284/12665 and /12669, 16421/13008, 16969/14731); such a file id answers 404 on its
+    /// own download and is taken from the post's archive by its hash ([`Store::fetch`]).
+    pub listed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -131,9 +135,18 @@ impl Store {
             _ => &j,
         };
         let s = |v: &Json, k: &str| v.get(k).and_then(Json::str).unwrap_or("").to_string();
-        let Some(Json::Arr(files)) = post.get("files") else { return Err(FetchError::Removed) };
-        let file = files.iter().find(|e| matches!(e.get("id"), Some(Json::Num(n)) if *n == f as f64)).ok_or(FetchError::Removed)?;
+        let none = Vec::new();
+        let files = match post.get("files") {
+            Some(Json::Arr(a)) => a,
+            _ => &none,
+        };
+        let Some(file) = files.iter().find(|e| matches!(e.get("id"), Some(Json::Num(n)) if *n == f as f64)) else {
+            // the post is there and this id is not in its public list: not "removed" (the site shows it); the bytes
+            // come from the post's archive, matched by hash
+            return Ok(NucleusFile { title: s(post, "title"), author: s(post, "author"), page_url: s(post, "page_url"), listed: false, ..Default::default() });
+        };
         Ok(NucleusFile {
+            listed: true,
             title: s(post, "title"),
             author: s(post, "author"),
             page_url: s(post, "page_url"),
@@ -168,7 +181,15 @@ impl Store {
         if info.size.is_some_and(|n| n > HTTP_NUCLEUS_FILE.max_body as u64) {
             return Err(FetchError::TooBig);
         }
-        let r = self.get(&catalog::download_url(&self.api, m, f), &HTTP_NUCLEUS_FILE);
+        // a listed file: its own counted download; an unlisted one: the post's archive (one counted download of the
+        // post), the member with the hash taken out of it
+        let url = if info.listed {
+            catalog::download_url(&self.api, m, f)
+        } else {
+            eprintln!("skins: {label}: file {f} is not in post {m}'s public file list: taken from the post's archive");
+            catalog::download_url(&self.api, m, 0)
+        };
+        let r = self.get(&url, &HTTP_NUCLEUS_FILE);
         status(&r)?;
         let dat = pick(r.body, sha).ok_or_else(|| FetchError::Mismatch(format!("the download of file {f} does not hash to its sha256")))?;
         write_atomic(&p, &dat).map_err(FetchError::Offline)?;
@@ -469,7 +490,7 @@ pub fn cli(args: &[String]) -> std::process::ExitCode {
             (Some(m), Some(f)) => match st.info(m, f) {
                 Ok(i) => {
                     println!(
-                        "{{\"title\": {}, \"author\": {}, \"page_url\": {}, \"filename\": {}, \"character\": {}, \"colour\": {}, \"size\": {}, \"sha256\": {}, \"csp_url\": {}}}",
+                        "{{\"title\": {}, \"author\": {}, \"page_url\": {}, \"filename\": {}, \"character\": {}, \"colour\": {}, \"size\": {}, \"sha256\": {}, \"csp_url\": {}, \"listed\": {}}}",
                         catalog::q(&i.title),
                         catalog::q(&i.author),
                         catalog::q(&i.page_url),
@@ -478,7 +499,8 @@ pub fn cli(args: &[String]) -> std::process::ExitCode {
                         catalog::q(&i.colour),
                         i.size.map_or("null".into(), |s| s.to_string()),
                         i.sha256.map_or("null".into(), |h| format!("\"{}\"", hex32(&h))),
-                        catalog::q(&i.csp_url)
+                        catalog::q(&i.csp_url),
+                        i.listed
                     );
                     ExitCode::SUCCESS
                 }
@@ -895,5 +917,77 @@ mod tests {
         assert_eq!(got, want);
         assert_eq!(std::fs::read(mods.join(mod_id(&a)).join(format!("files/skins/{}/partner.dat", install_key(&a)))).unwrap(), n1);
         assert_eq!(std::fs::read(mods.join(mod_id(&b)).join(format!("files/skins/{}/partner.dat", install_key(&b)))).unwrap(), n2);
+    }
+
+    /// A stored-only ZIP (the post's archive in the mock).
+    fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
+        let (mut out, mut cd) = (Vec::new(), Vec::new());
+        for (n, b) in files {
+            let off = out.len() as u32;
+            out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+            out.extend_from_slice(&[20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+            out.extend_from_slice(&(b.len() as u32).to_le_bytes());
+            out.extend_from_slice(&(b.len() as u32).to_le_bytes());
+            out.extend_from_slice(&(n.len() as u16).to_le_bytes());
+            out.extend_from_slice(&[0, 0]);
+            out.extend_from_slice(n.as_bytes());
+            out.extend_from_slice(b);
+            cd.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+            cd.extend_from_slice(&[20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+            cd.extend_from_slice(&(b.len() as u32).to_le_bytes());
+            cd.extend_from_slice(&(b.len() as u32).to_le_bytes());
+            cd.extend_from_slice(&(n.len() as u16).to_le_bytes());
+            cd.extend_from_slice(&[0; 12]);
+            cd.extend_from_slice(&off.to_le_bytes());
+            cd.extend_from_slice(n.as_bytes());
+        }
+        let at = out.len() as u32;
+        out.extend_from_slice(&cd);
+        out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+        out.extend_from_slice(&[0, 0, 0, 0]);
+        out.extend_from_slice(&(files.len() as u16).to_le_bytes());
+        out.extend_from_slice(&(files.len() as u16).to_le_bytes());
+        out.extend_from_slice(&(cd.len() as u32).to_le_bytes());
+        out.extend_from_slice(&at.to_le_bytes());
+        out.extend_from_slice(&[0, 0]);
+        out
+    }
+
+    /// The GPU box's Dec 12 find: post 16284 (the real API answer, trimmed: tests/fixtures/nucleus) lists files 12663
+    /// and 12667 only; 12665 (Falco Default) is in its archive and the site's page, and its own download answers 404.
+    /// It is not "removed": it comes from the post's archive, by its hash.
+    #[test]
+    fn unlisted_file_comes_from_the_posts_archive() {
+        let mock = Mock::start();
+        let st = store("unlisted", &mock);
+        mock.route("/api/public/v1/mods/16284", 200, include_str!("../tests/fixtures/nucleus/mods_16284.json").as_bytes());
+        // a synthetic stand-in for the archive member (no real skin file in the repo)
+        let falco = costume_of("Falco", "", 30);
+        let other = costume_of("Falco", "Bu", 31);
+        mock.route("/api/public/v1/mods/16284/download", 200, &zip(&[("Falco/PlFcBu_Agent.dat", &other), ("Falco/PlFcNr_Agent.dat", &falco)]));
+        mock.route(&dl(16284, 12663), 200, &other);
+        let i = st.info(16284, 12665).unwrap();
+        assert!(!i.listed && i.title == "Agent Spacies", "{i:?}");
+        assert!(st.info(16284, 12663).unwrap().listed);
+        let s = src(16284, 12665, &falco);
+        let p = st.fetch(&s).unwrap().dat;
+        assert_eq!(std::fs::read(&p).unwrap(), falco);
+        assert_eq!((mock.count("/api/public/v1/mods/16284/download"), mock.count(&dl(16284, 12665))), (1, 0));
+        // a listed file's own record carries the real file's sha256: synthetic bytes under that id are a mismatch,
+        // found before any download
+        assert!(matches!(st.fetch(&src(16284, 12663, &other)), Err(FetchError::Mismatch(_))));
+        assert_eq!(mock.count(&dl(16284, 12663)), 0);
+        // every fixture post parses, and the ids the box saw fail are the unlisted ones
+        for (m, f, listed) in [(16054, 12127, false), (16054, 12125, true), (16054, 12122, true), (16284, 12669, false), (16421, 13008, false), (16969, 14731, false), (17331, 15902, true)] {
+            let body = match m {
+                16054 => include_str!("../tests/fixtures/nucleus/mods_16054.json"),
+                16284 => include_str!("../tests/fixtures/nucleus/mods_16284.json"),
+                16421 => include_str!("../tests/fixtures/nucleus/mods_16421.json"),
+                16969 => include_str!("../tests/fixtures/nucleus/mods_16969.json"),
+                _ => include_str!("../tests/fixtures/nucleus/mods_17331.json"),
+            };
+            mock.route(&format!("/api/public/v1/mods/{m}"), 200, body.as_bytes());
+            assert_eq!(st.info(m, f).map(|i| i.listed), Ok(listed), "{m}/{f}");
+        }
     }
 }

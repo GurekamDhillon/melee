@@ -51,5 +51,24 @@ mod tests {
         assert_eq!(melee_ladder::home::dir(), crate::data_home::dir());
         assert_eq!(melee_ladder::home::config_base(), crate::data_home::config_base());
         assert_eq!(melee_ladder::queue::CODE_MAX, melee_modes::tu::slippi_online::CODE_MAX);
+        // live_out's .slp event chunking and base64, which melee_ladder::live copies for the ladder's live push
+        let mut sizes = [0u16; 256];
+        sizes[0x3A] = 400;
+        sizes[0x3C] = 8;
+        let mut raw = vec![0x35, 7, 0x3A, 1, 144, 0x3C, 0, 8];
+        for i in 0..5u8 {
+            raw.push(0x3A);
+            raw.extend(std::iter::repeat_n(i, 400));
+            raw.push(0x3C);
+            raw.extend([i; 8]);
+        }
+        raw.extend([0x99, 1, 2, 3]);
+        assert_eq!(melee_ladder::live::sizes_of(&raw), crate::live_out::sizes_of(&raw));
+        assert_eq!(melee_ladder::live::sizes_of(&raw[2..]), crate::live_out::sizes_of(&raw[2..]));
+        assert_eq!(melee_ladder::live::chunks(&raw[8..], &sizes), crate::live_out::chunks(&raw[8..], &sizes));
+        assert_eq!(melee_ladder::live::chunks(&raw, &sizes), crate::live_out::chunks(&raw, &sizes));
+        for d in [&b""[..], b"f", b"fo", b"foobar", &raw] {
+            assert_eq!(lj::b64(d), crate::live_out::b64(d));
+        }
     }
 }

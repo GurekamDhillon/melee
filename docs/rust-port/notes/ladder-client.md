@@ -9,7 +9,7 @@ never a separate ecosystem.
 
 The engine-free ladder code is its own crate, `rust/melee_ladder`, shared with the melee.rs plugin for Melee Unlocked
 (github.com/GurekamDhillon/melee-rs-mu, by git): `api` (was `ladder_api.rs`), `auth` (was `ladder_auth.rs`),
-`procedure` (was `ladder_proc.rs`), `stage` (was `ladder_stage.rs`, the ladder's stage rule), `queue` and `upload` (the queue states, the upload job, its spool, the retry
+`procedure` (was `ladder_proc.rs`), `stage` (was `ladder_stage.rs`, the ladder's stage rule), `queue` and `upload`, `live` (the engine-free half of `ladder_live.rs`: who pushes, `GameLog`'s ingest messages, the push URL, the `connect_request` / `connect_reply` messages, the refusals; the frame taps and the WebSocket sender stay in `ladder_live.rs`, since `melee_net::slippi_mm::Ws` is not engine-free) (the queue states, the upload job, its spool, the retry
 rules and the signed headers, from `ladder_client.rs`), and a small blocking `client` for a worker thread. Its helpers
 `json`, `inlimits`, `https` and `home` are copies of `melee_net::slippi_mm::Json`, `melee_core::inlimits`,
 `melee_net::https` and `data_home`'s folder (no engine crate may be a dependency); `ladder_api::tests::

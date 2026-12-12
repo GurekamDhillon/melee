@@ -16,8 +16,12 @@
 //! Resume: the thread keeps the whole game's messages (up to [`MAX_LOG_BYTES`]); every connection starts with
 //! `connect_request`, the site answers `connect_reply` with the next cursor it needs, and the thread sends from there.
 //! A failed connect or a lost link retries with backoff (500 ms doubling to 8 s); a refusal that will not change (a
-//! 4xx other than 408 / 429) ends this game's push. The shared fixture `tests/fixtures/ladder_live_push.jsonl` (also
-//! in the site's repo) is the contract both sides are tested against.
+//! 4xx other than 408 / 429) ends this game's push. The shared fixture (now `rust/melee_ladder/tests/fixtures/
+//! ladder_live_push.jsonl`, also in the site's repo) is the contract both sides are tested against.
+//!
+//! The engine-free half (who pushes, [`GameLog`]'s messages, the push URL, the `connect_request` / `connect_reply`
+//! messages, the refusals) is `melee_ladder::live`, re-exported here; this file keeps the game thread's taps, the
+//! queue and the sender thread on `melee_net::slippi_mm::Ws`.
 //!
 //! Logs one line per state change; never the token.
 
@@ -26,10 +30,12 @@ use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender, TryS
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
+// the engine-free half (who pushes, a game's messages, the push URL, the refusals) lives in melee_ladder::live
+pub use melee_ladder::live::{decide, refusal_final, refused_status, GameLog, MAX_LOG_BYTES};
+use melee_ladder::live::{connect_reply_cursor, CONNECT_REQUEST, KEEPALIVE_MSG};
+
 /// Frames queued between the game thread and the sender at most (about half a minute of a game).
 pub const QUEUE: usize = 2048;
-/// The messages kept for one game at most (JSON text; a game's events are a few MB).
-pub const MAX_LOG_BYTES: usize = 96 << 20;
 /// A game with no new frame for this long is closed for viewers (the game left without its end).
 const IDLE_END: Duration = Duration::from_secs(60);
 const BACKOFF_MIN: Duration = Duration::from_millis(500);
@@ -52,40 +58,6 @@ static TX: OnceLock<SyncSender<In>> = OnceLock::new();
 static THIS_GAME: AtomicBool = AtomicBool::new(false);
 /// The channel was full: the running game's push ended (the sender closes it for viewers).
 static OVERFLOW: AtomicBool = AtomicBool::new(false);
-
-/// Normalised connect code: trimmed, upper case.
-fn norm(c: &str) -> String {
-    c.trim().to_ascii_uppercase()
-}
-
-/// Whether this side pushes (pure, tested): the player whose normalised connect code sorts first (byte order).
-pub fn pushes(own: &str, opp: &str) -> bool {
-    norm(own) < norm(opp)
-}
-
-/// Whether a game starting now is pushed (pure, tested): `set` the ladder set connected for (0: none), `bracket` its
-/// being a bracket set, `opp` the set's opponent's code, `codes` the game's human players' codes, `match_id` Slippi's.
-pub fn decide(set: i64, bracket: bool, opp: &str, codes: &[String], match_id: &str) -> Result<(), &'static str> {
-    if set == 0 {
-        return Err("not in a ladder set");
-    }
-    if bracket {
-        return Err("a bracket set (not pushed)");
-    }
-    if match_id.starts_with("mode.ranked") || match_id.starts_with("mode.unranked") {
-        return Err("a Slippi ranked or unranked game");
-    }
-    if codes.len() != 2 {
-        return Err("not a two-player online game");
-    }
-    let Some(own) = codes.iter().position(|c| norm(c) == norm(opp)).map(|i| &codes[1 - i]) else {
-        return Err("not the set's opponent");
-    };
-    if !pushes(own, opp) {
-        return Err("the opponent's side pushes");
-    }
-    Ok(())
-}
 
 // -------------------------------------------------------------------------------------------- game-thread taps
 
@@ -141,77 +113,6 @@ pub fn game_end(raw: &[u8]) {
     }
 }
 
-// -------------------------------------------------------------------------------------------- the messages
-
-/// One game's messages, as the site's relay takes them (live_out.rs's format, cursors from 0).
-pub struct GameLog {
-    pub set: i64,
-    pub game: i64,
-    pub msgs: Vec<String>,
-    bytes: usize,
-    sizes: [u16; 256],
-    pub ended: bool,
-    /// Past [`MAX_LOG_BYTES`]: closed early.
-    pub cut: bool,
-}
-
-impl GameLog {
-    pub fn new(set: i64, game: i64) -> GameLog {
-        GameLog { set, game, msgs: Vec::new(), bytes: 0, sizes: [0; 256], ended: false, cut: false }
-    }
-
-    fn push(&mut self, ty: &str, payload: Option<&[u8]>) {
-        let c = self.msgs.len();
-        let m = match payload {
-            Some(p) => format!("{{\"type\":\"{ty}\",\"cursor\":{c},\"next_cursor\":{},\"payload\":\"{}\"}}", c + 1, crate::live_out::b64(p)),
-            None => format!("{{\"type\":\"{ty}\",\"cursor\":{c},\"next_cursor\":{}}}", c + 1),
-        };
-        self.bytes += m.len();
-        self.msgs.push(m);
-    }
-
-    fn events(&mut self, raw: &[u8]) {
-        if self.ended {
-            return;
-        }
-        for c in crate::live_out::chunks(raw, &self.sizes) {
-            if self.bytes + c.len() * 2 > MAX_LOG_BYTES {
-                self.cut = true;
-                self.send_end_game();
-                return;
-            }
-            self.push("game_event", Some(&c));
-        }
-    }
-
-    /// The game's start (Event Payloads first: its sizes split the rest).
-    pub fn start(&mut self, raw: &[u8]) {
-        if let Some(s) = crate::live_out::sizes_of(raw) {
-            self.sizes = s;
-        }
-        self.push("start_game", None);
-        self.events(raw);
-    }
-
-    pub fn data(&mut self, raw: &[u8]) {
-        self.events(raw);
-    }
-
-    /// The Game End's bytes, then `end_game`.
-    pub fn finish(&mut self, raw: &[u8]) {
-        self.events(raw);
-        self.send_end_game();
-    }
-
-    /// `end_game` (once).
-    pub fn send_end_game(&mut self) {
-        if !self.ended {
-            self.push("end_game", None);
-            self.ended = true;
-        }
-    }
-}
-
 // -------------------------------------------------------------------------------------------- the sender
 
 /// Where and how the sender connects.
@@ -231,24 +132,13 @@ impl Cfg {
         let b = crate::ladder_api::base();
         let target = if b.secure { melee_net::slippi_mm::Target::Real } else { melee_net::slippi_mm::Target::Loopback };
         Cfg {
-            url: Box::new(move |set, game| format!("{}://{}:{}/ladder/api/sets/{set}/games/{game}/live", if b.secure { "wss" } else { "ws" }, b.host, b.port)),
+            url: Box::new(move |set, game| melee_ladder::live::push_url(&b, set, game)),
             target,
             bearer: Box::new(crate::ladder_client::bearer_now),
             backoff_min: BACKOFF_MIN,
             idle_end: IDLE_END,
         }
     }
-}
-
-/// The HTTP status of a refused upgrade (`Ws::connect_with`'s "upgrade refused: HTTP/1.1 409 Conflict").
-pub fn refused_status(e: &str) -> Option<u16> {
-    let rest = e.strip_prefix("upgrade refused: ")?;
-    rest.split_whitespace().nth(1)?.parse().ok()
-}
-
-/// A refusal that will not change for this game (a 4xx other than 408 / 429).
-pub fn refusal_final(status: u16) -> bool {
-    (400..500).contains(&status) && status != 408 && status != 429
 }
 
 struct Link {
@@ -403,11 +293,10 @@ fn connect(cfg: &Cfg, g: &GameLog) -> Result<Link, Option<u16>> {
             return Err(status);
         }
     };
-    let req = "{\"type\":\"connect_request\",\"cursor\":0,\"version\":1}";
-    let reply = ws.send_text(req).and_then(|_| ws.recv_text_within(CONNECT_TIMEOUT));
-    let cursor = match reply.as_deref().ok().and_then(melee_net::slippi_mm::Json::parse) {
-        Some(j) if j.get("type").and_then(|v| v.str()) == Some("connect_reply") => j.get("cursor").and_then(|v| v.num()).unwrap_or(0.0).max(0.0) as usize,
-        _ => {
+    let reply = ws.send_text(CONNECT_REQUEST).and_then(|_| ws.recv_text_within(CONNECT_TIMEOUT));
+    let cursor = match reply.as_deref().ok().and_then(connect_reply_cursor) {
+        Some(c) => c,
+        None => {
             log(&format!("set {} game {}: no connect_reply ({:?})", g.set, g.game, reply.err()));
             return Err(None);
         }
@@ -423,7 +312,7 @@ fn send_some(l: &mut Link, g: &GameLog, max: usize) -> Result<(), String> {
     let end = g.msgs.len().min(l.next.saturating_add(max));
     if l.next >= end {
         if l.last_send.elapsed() >= KEEPALIVE {
-            l.ws.send_text("{\"type\":\"keepalive\"}")?;
+            l.ws.send_text(KEEPALIVE_MSG)?;
             l.last_send = Instant::now();
         }
         return Ok(());
@@ -438,12 +327,9 @@ fn send_some(l: &mut Link, g: &GameLog, max: usize) -> Result<(), String> {
 
 /// The site's cursor now: a `connect_request` on the open link, its `connect_reply`.
 fn confirm(l: &mut Link) -> Result<usize, String> {
-    l.ws.send_text("{\"type\":\"connect_request\",\"cursor\":0,\"version\":1}")?;
+    l.ws.send_text(CONNECT_REQUEST)?;
     let r = l.ws.recv_text_within(CONNECT_TIMEOUT)?;
-    match melee_net::slippi_mm::Json::parse(&r) {
-        Some(j) if j.get("type").and_then(|v| v.str()) == Some("connect_reply") => Ok(j.get("cursor").and_then(|v| v.num()).unwrap_or(0.0).max(0.0) as usize),
-        _ => Err("no connect_reply".into()),
-    }
+    connect_reply_cursor(&r).ok_or_else(|| "no connect_reply".into())
 }
 
 /// Everything left, best effort (a new game is starting or the thread is ending).
@@ -458,7 +344,7 @@ mod tests {
     use std::net::{TcpListener, TcpStream};
     use std::sync::{Arc, Mutex};
 
-    const FIXTURE: &str = include_str!("../tests/fixtures/ladder_live_push.jsonl");
+    const FIXTURE: &str = include_str!("../../melee_ladder/tests/fixtures/ladder_live_push.jsonl");
 
     fn unb64(s: &str) -> Vec<u8> {
         let v = |c: u8| match c {
@@ -484,67 +370,6 @@ mod tests {
         assert_eq!(head.get("fixture").and_then(|v| v.str()), Some("ladder-live-push"));
         let input = head.get("input").unwrap().arr().iter().map(|i| (i.get("kind").unwrap().str().unwrap().to_string(), unb64(i.get("raw").unwrap().str().unwrap()))).collect();
         (input, lines.map(str::to_string).collect())
-    }
-
-    fn log_of(input: &[(String, Vec<u8>)]) -> GameLog {
-        let mut g = GameLog::new(5, 1);
-        for (k, raw) in input {
-            match k.as_str() {
-                "start" => g.start(raw),
-                "frame" => g.data(raw),
-                "end" => g.finish(raw),
-                _ => panic!("{k}"),
-            }
-        }
-        g
-    }
-
-    /// The shared contract: the messages built from the fixture's input are the fixture's, byte for byte.
-    #[test]
-    fn messages_match_the_shared_fixture() {
-        let (input, msgs) = fixture();
-        assert_eq!(msgs[0], "{\"type\":\"connect_request\",\"cursor\":0,\"version\":1}");
-        let g = log_of(&input);
-        assert!(g.ended);
-        assert_eq!(g.msgs, msgs[1..].to_vec());
-    }
-
-    #[test]
-    fn who_pushes_is_one_side_only() {
-        let opp = "BBB#2";
-        assert!(pushes("AAA#1", opp) && !pushes(opp, "AAA#1"));
-        assert!(pushes("aaa#1", "AAA#2"), "normalised");
-        let codes = |a: &str, b: &str| vec![a.to_string(), b.to_string()];
-        assert_eq!(decide(4, false, "BBB#2", &codes("AAA#1", "BBB#2"), "mode.direct-1"), Ok(()));
-        // the other side of the same set does not
-        assert!(decide(4, false, "AAA#1", &codes("AAA#1", "BBB#2"), "mode.direct-1").is_err());
-        assert!(decide(0, false, "BBB#2", &codes("AAA#1", "BBB#2"), "").is_err(), "no set");
-        assert!(decide(4, true, "BBB#2", &codes("AAA#1", "BBB#2"), "").is_err(), "a bracket set");
-        assert!(decide(4, false, "BBB#2", &codes("AAA#1", "BBB#2"), "mode.ranked-x").is_err(), "ranked");
-        assert!(decide(4, false, "BBB#2", &codes("AAA#1", "BBB#2"), "mode.unranked-x").is_err(), "unranked");
-        assert!(decide(4, false, "BBB#2", &codes("AAA#1", "CCC#3"), "").is_err(), "another opponent");
-        assert!(decide(4, false, "BBB#2", &[], "").is_err(), "offline or a replay: no codes");
-    }
-
-    #[test]
-    fn refusals() {
-        assert_eq!(refused_status("upgrade refused: HTTP/1.1 409 Conflict"), Some(409));
-        assert_eq!(refused_status("connection refused"), None);
-        assert!(refusal_final(409) && refusal_final(401) && refusal_final(404));
-        assert!(!refusal_final(429) && !refusal_final(503) && !refusal_final(408));
-    }
-
-    #[test]
-    fn a_long_game_is_cut_at_the_log_cap() {
-        let mut g = GameLog::new(1, 1);
-        let (input, _) = fixture();
-        g.start(&input[0].1);
-        let frame = &input[1].1;
-        while !g.ended {
-            g.data(frame);
-        }
-        assert!(g.cut && g.msgs.last().unwrap().contains("end_game"));
-        assert!(g.bytes <= MAX_LOG_BYTES + 200);
     }
 
     // ---------------------------------------------------------------------------------- a loopback mock of the site

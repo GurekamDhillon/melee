@@ -418,7 +418,7 @@ fn link_handler_row() -> Row {
 /// the entry it means. With the camera widescreen mode (fixed for the run) 16:9 on / off waits for the next launch.
 fn aspect_row() -> Row {
     // DRAFT strings (owner approved "Aspect ratio", "4:3", "73:60", "Stretch"): "16:9" and the help line
-    let mut r = choice("aspect", "Aspect ratio", &[("16:9", "16:9"), ("4:3", "4:3"), ("73:60", "73:60"), ("Stretch", "stretch")], "16:9", true, "16:9 fills a wide window. 73:60 is Melee's true shape. Stretch: no bars.");
+    let mut r = choice("aspect", "Aspect ratio", &[("16:9", "16:9"), ("4:3", "4:3"), ("73:60", "73:60"), ("Stretch", "stretch")], "16:9", true, "16:9 fills a wide window. 73:60 is Melee's true shape.");
     let now = crate::display::aspect_setting().name();
     if let Kind::Choice(c) = &r.kind {
         r.value = c.iter().position(|o| o.1 == now).unwrap_or(0) as i32;

@@ -140,7 +140,7 @@ pub fn apply_args_or_metadata(args: &[String], replay: &str, fetch: bool, from_m
                 m
             }
         };
-        let mods = get("--mods").map(std::path::PathBuf::from).or_else(crate::skin_store::mods_dir).ok_or("--skins needs a mods folder (--mods / mods_dir= / MELEE_MODS_DIR)")?;
+        let mods = get("--mods").map(std::path::PathBuf::from).or_else(crate::skin_store::mods_dir).ok_or("--skins needs a mods folder: set MELEE_MODS_DIR")?;
         let store = crate::skin_store::Store::from_env(Some(mods.clone()));
         let mut ids = Vec::new();
         let explicit = get("--enable").is_some();
@@ -172,6 +172,34 @@ pub fn apply_args_or_metadata(args: &[String], replay: &str, fetch: bool, from_m
         skins_host::set_port_override(ov);
         Ok(ids)
     })())
+}
+
+/// A mods folder made for one `--skins` run when none is set (no `--mods`, no `mods_dir=` / `MELEE_MODS_DIR`): removed
+/// when this is dropped (the clip / replay ends).
+pub struct TempMods(pub std::path::PathBuf);
+impl Drop for TempMods {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Before [`apply_args`]: with `--skins` / `--skin-map` and no mods folder, `args` with `--mods <a fresh temp folder>`
+/// (logged) and the guard that removes it; otherwise `args` unchanged.
+pub fn ensure_mods_dir(args: &[String]) -> (Vec<String>, Option<TempMods>) {
+    let has = |k: &str| args.iter().any(|a| a == k);
+    if !(has("--skins") || has("--skin-map")) || has("--mods") || crate::skin_store::mods_dir().is_some() {
+        return (args.to_vec(), None);
+    }
+    let dir = std::env::temp_dir().join(format!("melee-skins-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        eprintln!("skins: no mods folder set and none could be made ({e}): set MELEE_MODS_DIR");
+        return (args.to_vec(), None);
+    }
+    eprintln!("skins: no mods folder set (MELEE_MODS_DIR / mods_dir=): using {} for this run, removed at its end", dir.display());
+    let mut a = args.to_vec();
+    a.extend(["--mods".to_string(), dir.to_string_lossy().into_owned()]);
+    (a, Some(TempMods(dir)))
 }
 
 /// `args` with `--enable` extended by `ids` (an explicit enable list would leave a freshly installed skin unmounted).
@@ -258,5 +286,22 @@ mod tests {
         assert_eq!(with_enabled(&a, &["c".into(), "A".into()])[2], "a,b,c");
         let b: Vec<String> = vec!["clip".into()];
         assert_eq!(with_enabled(&b, &["c".into()]), b);
+    }
+
+    #[test]
+    fn a_temp_mods_dir_when_none_is_set() {
+        let a: Vec<String> = ["clip", "--skins", "m.json"].iter().map(|s| s.to_string()).collect();
+        if crate::skin_store::mods_dir().is_some() {
+            return; // a developer machine with mods_dir set: the default does not apply
+        }
+        let (b, g) = ensure_mods_dir(&a);
+        let dir = g.as_ref().unwrap().0.clone();
+        assert!(dir.is_dir() && b.ends_with(&["--mods".to_string(), dir.to_string_lossy().into_owned()]));
+        drop(g);
+        assert!(!dir.exists(), "removed when the run ends");
+        // an explicit --mods, or no --skins: untouched
+        let c: Vec<String> = ["clip", "--skins", "m.json", "--mods", "/x"].iter().map(|s| s.to_string()).collect();
+        assert!(ensure_mods_dir(&c).1.is_none());
+        assert!(ensure_mods_dir(&["clip".to_string()]).1.is_none());
     }
 }

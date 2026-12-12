@@ -82,7 +82,7 @@ struct SlpPlay {
     /// the player's last recorded frame: a replay whose scene never ends stops this long after it
     last_frame: i32,
     hash_out: Option<std::io::BufWriter<std::fs::File>>,
-    /// `--checksum-out FILE`: per engine tick, the rollback session's checksum (`RbSession::checksum`: the NHV1 word
+    /// `--checksum-out FILE` (test only: compiled out of real-net builds): per engine tick, the rollback session's checksum (`RbSession::checksum`: the NHV1 word
     /// with the sim mods' word, `| 1`) and Slippi online's desync checksum, beside `--hash-out` (the presentation-only
     /// proof compares both with and without a skin override).
     checksum_out: Option<std::io::BufWriter<std::fs::File>>,
@@ -482,21 +482,27 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
         },
         None => None,
     };
-    let checksum_out = match get("--checksum-out") {
-        Some(p) => match std::fs::File::create(&p) {
-            Ok(f) => {
-                let mut w = std::io::BufWriter::new(f);
-                use std::io::Write;
-                let _ = w.write_all(b"frame,rollback,slippi\n");
-                Some(w)
-            }
-            Err(er) => {
-                eprintln!("play: --checksum-out {p}: {er}");
-                return ExitCode::from(2);
-            }
-        },
-        None => None,
+    // test-only (the presentation-only proof): compiled out of real-net builds, as MELEE_SKIN_OVERRIDE_TEST is
+    #[cfg(not(feature = "real-net"))]
+    let checksum_out = {
+        match get("--checksum-out") {
+            Some(p) => match std::fs::File::create(&p) {
+                Ok(f) => {
+                    let mut w = std::io::BufWriter::new(f);
+                    use std::io::Write;
+                    let _ = w.write_all(b"frame,rollback,slippi\n");
+                    Some(w)
+                }
+                Err(er) => {
+                    eprintln!("play: --checksum-out {p}: {er}");
+                    return ExitCode::from(2);
+                }
+            },
+            None => None,
+        }
     };
+    #[cfg(feature = "real-net")]
+    let checksum_out: Option<std::io::BufWriter<std::fs::File>> = None;
     let ctl = crate::replay_ctl::Ctl::from_args(args).unwrap_or_else(crate::replay_ctl::Ctl::new);
     log(&format!("{} frames, controls: {}", last_frame + 124, ctl.state()));
     let game = SlpPlay {

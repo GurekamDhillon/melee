@@ -1,7 +1,8 @@
 //! The skin registry: the port of pc/platform/gw_skins_core.h (the pure logic: rows, order, the 255 cap, team colours,
 //! part visibility, Kirby hat rows, the netplay wire costume) and gw_skins_boot.inc (the engine half: every mounted
-//! mod of kind "skin" has its mod.json read with Geno's strict JSON reader, its costume files are stat'ed, never read,
-//! and the rows are handed to the core).
+//! mod of kind "skin" has its mod.json read with Geno's strict JSON reader, its costume files are stat'ed, and the rows
+//! are handed to the core). A costume with a `source` (its Nucleus ids and SHA-256) has its file read once here, at
+//! build, and hashed: a row whose bytes do not match is refused.
 //!
 //! A skin costume is one row appended to a fighter's own costume list (retail, m-ex or a Geno define: target
 //! `{"geno": "<define key>"}`). The game asks through the `Skins_*` callees (ftdata's costume tables, gm_1601's costume
@@ -48,7 +49,55 @@ pub struct Costume {
     pub partner_row: bool,
     /// The mod's payload folder (files/), where the art files are read (gw_DVDReadFileAlloc of the mounted path).
     pub payload: std::path::PathBuf,
+    /// The skin's identity (mod.json costume key `source`): its Nucleus mod and file ids plus the SHA-256 of `file` as
+    /// installed, checked when the row is read. None: a local skin with no identity.
+    pub source: Option<SkinSource>,
+    /// `source.partner_sha256`: the SHA-256 of `pfile` (Ice Climbers' Nana, Zelda's Sheik), checked like the main file.
+    pub partner_sha256: Option<[u8; 32]>,
+    /// The skeleton verdict (skin_share.rs, [`set_shareable`]): `file`'s `*_Share_joint` tree equals its `like` colour's
+    /// vanilla costume's, so the row may leave this machine (reports, the exchange, overrides). False until set.
+    pub shareable: bool,
 }
+
+/// A skin's identity: the Nucleus mod and file ids plus the SHA-256 of the costume DAT as installed. Two Nucleus files
+/// with identical bytes stay two identities (the ids differ); the hash alone never names a skin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SkinSource {
+    pub nucleus_mod: i64,
+    pub nucleus_file: i64,
+    pub sha256: [u8; 32],
+}
+
+impl SkinSource {
+    /// The display form: `sk1-` and the first 16 hex digits of the hash.
+    pub fn short(&self) -> String {
+        format!("sk1-{}", &self.hex()[..16])
+    }
+    /// The whole hash, lowercase hex.
+    pub fn hex(&self) -> String {
+        hex32(&self.sha256)
+    }
+    /// 64 hex digits (either case) -> the hash; None for anything else.
+    pub fn parse_hex(s: &str) -> Option<[u8; 32]> {
+        let b = s.as_bytes();
+        if b.len() != 64 {
+            return None;
+        }
+        let nib = |c: u8| (c as char).to_digit(16).map(|v| v as u8);
+        let mut out = [0u8; 32];
+        for (i, o) in out.iter_mut().enumerate() {
+            *o = nib(b[2 * i])? << 4 | nib(b[2 * i + 1])?;
+        }
+        Some(out)
+    }
+}
+
+pub fn hex32(h: &[u8; 32]) -> String {
+    h.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The largest costume file a sourced row hashes (a retail costume is well under 1 MiB).
+const SK_SOURCE_MAX: usize = 8 << 20;
 
 /// `sk_registry`.
 pub struct Reg {
@@ -309,6 +358,13 @@ impl Reg {
         }
         self.c[self.first[fk as usize] as usize..].iter().take_while(|r| r.fk == fk).find(|r| r.team == t).map_or(-1, |r| r.index)
     }
+    /// The lowest index of `fk` whose source hash is `sha` (rows are in index order after finalize).
+    pub fn find_by_sha(&self, fk: i32, sha: &[u8; 32]) -> Option<i32> {
+        if !Self::valid(fk) || self.first[fk as usize] < 0 {
+            return None;
+        }
+        self.c[self.first[fk as usize] as usize..].iter().take_while(|r| r.fk == fk).find(|r| r.source.is_some_and(|s| &s.sha256 == sha)).map(|r| r.index)
+    }
     /// `sk_like`.
     pub fn like(&self, fk: i32, idx: i32) -> i32 {
         let Some(r) = self.row(fk, idx) else { return -1 };
@@ -456,6 +512,62 @@ impl Rd<'_> {
         Ok(n.num as i32)
     }
 
+    /// A costume's `source` object: Some((identity, partner hash)) or None (logged). The hashes are checked by the caller.
+    fn source(&mut self, p: i32, what: &str) -> Option<(SkinSource, Option<[u8; 32]>)> {
+        let id = self.id;
+        if !self.d.is(p, Ty::Obj) || !self.known_keys(p, &["nucleus_mod", "nucleus_file", "sha256", "partner_sha256"], "source") {
+            self.say(format!("skins: {id}: {what} source must be an object of nucleus_mod, nucleus_file, sha256, partner_sha256"));
+            return None;
+        }
+        let mut ids = [0i64; 2];
+        for (k, key) in ["nucleus_mod", "nucleus_file"].iter().enumerate() {
+            let v = self.d.get(p, key);
+            // a whole number 1..2^53 (the JSON reader's numbers are doubles)
+            let ok = v >= 0 && {
+                let n = &self.d.n[v as usize];
+                n.ty == Ty::Num && n.num >= 1.0 && n.num <= 9_007_199_254_740_992.0 && n.num.fract() == 0.0
+            };
+            if !ok {
+                self.say(format!("skins: {id}: {what} source.{key} must be a whole number of at least 1"));
+                return None;
+            }
+            ids[k] = self.d.n[v as usize].num as i64;
+        }
+        let mut hash = |key: &str, required: bool| -> Result<Option<[u8; 32]>, ()> {
+            let v = self.d.get(p, key);
+            if v < 0 && !required {
+                return Ok(None);
+            }
+            let h = (v >= 0 && self.d.is(v, Ty::Str)).then(|| SkinSource::parse_hex(&String::from_utf8_lossy(&self.d.n[v as usize].str))).flatten();
+            match h {
+                Some(h) => Ok(Some(h)),
+                None => {
+                    self.log.push(format!("skins: {id}: {what} source.{key} must be 64 hex digits"));
+                    Err(())
+                }
+            }
+        };
+        let sha = hash("sha256", true).ok()??;
+        let partner = hash("partner_sha256", false).ok()?;
+        Some((SkinSource { nucleus_mod: ids[0], nucleus_file: ids[1], sha256: sha }, partner))
+    }
+
+    /// Whether `payload/rel` hashes to `want` (read once, at most SK_SOURCE_MAX bytes); a refusal is logged with `key`.
+    fn hash_matches(&mut self, payload: &std::path::Path, rel: &str, want: &[u8; 32], what: &str, key: &str) -> bool {
+        let id = self.id;
+        match melee_core::inlimits::read_capped(&payload.join(rel), SK_SOURCE_MAX) {
+            Ok(b) => {
+                let got = melee_data::sysfiles::sha256(&b);
+                if &got == want {
+                    return true;
+                }
+                self.say(format!("skins: {id}: {what} {rel} does not match source.{key} (it hashes to {}) - refused", hex32(&got)));
+            }
+            Err(e) => self.say(format!("skins: {id}: {what} {rel} cannot be hashed for source.{key} ({e}) - refused")),
+        }
+        false
+    }
+
     /// `sk_resolve_target`: the FighterKind a target names, or -1 (logged).
     fn target(&mut self, t: i32, tg: &dyn Targets) -> i32 {
         let id = self.id;
@@ -512,7 +624,7 @@ impl Rd<'_> {
 
 /// `sk_read_text(id, payload, text)`: one skin mod's mod.json -> rows added to `reg`. The number of costumes taken.
 pub fn read_text(reg: &mut Reg, id: &str, payload: &std::path::Path, text: &[u8], tg: &dyn Targets) -> i32 {
-    const COS_KEYS: [&str; 11] = ["name", "file", "joint", "matanim", "team", "like", "kirby_hat", "csp", "stock", "icon", "partner"];
+    const COS_KEYS: [&str; 12] = ["name", "file", "joint", "matanim", "team", "like", "kirby_hat", "csp", "stock", "icon", "partner", "source"];
     let (d, root) = Doc::parse(text);
     let mut r = Rd { d: &d, id, log: Vec::new() };
     let taken = read_doc(&mut r, reg, root, payload, tg, &COS_KEYS);
@@ -680,6 +792,34 @@ fn read_doc(r: &mut Rd, reg: &mut Reg, root: i32, payload: &std::path::Path, tg:
                         bad = true;
                     } else {
                         s.partner = true;
+                    }
+                }
+            }
+        }
+        if !bad {
+            let p = d.get(v, "source");
+            if p >= 0 {
+                match r.source(p, &what) {
+                    None => bad = true,
+                    Some((src, partner_sha)) => {
+                        // the hash of the bytes we hold, never the declared one alone (MU recomputes too:
+                        // melee-unlocked docs/cosmetic-imports.md:332-333)
+                        let main_ok = r.hash_matches(payload, &s.file, &src.sha256, &what, "sha256");
+                        let partner_ok = match partner_sha {
+                            None => true,
+                            Some(_) if !s.partner => {
+                                r.say(format!("skins: {id}: {what} source.partner_sha256 needs a partner file - refused"));
+                                false
+                            }
+                            Some(h) => r.hash_matches(payload, &s.pfile, &h, &what, "partner_sha256"),
+                        };
+                        if main_ok && partner_ok {
+                            s.source = Some(src);
+                            s.partner_sha256 = partner_sha;
+                        } else {
+                            reg.refused += 1;
+                            bad = true;
+                        }
                     }
                 }
             }
@@ -934,6 +1074,14 @@ pub fn FromWireCK(ck: i32, wire: i32) -> i32 {
     reg().unwrap().from_wire(fk, wire)
 }
 pub fn Like(fk: i32, c: i32) -> i32 { reg().map_or(-1, |r| r.like(fk, c)) }
+/// A skin costume's identity (None: an original costume, or a local skin without `source`).
+pub fn Source(fk: i32, idx: i32) -> Option<SkinSource> {
+    live()?.row(fk, idx)?.source
+}
+/// The lowest costume index of `fk` whose source hash is `sha` (two Nucleus ids with identical bytes: the first).
+pub fn FindBySha(fk: i32, sha: &[u8; 32]) -> Option<i32> {
+    live()?.find_by_sha(fk, sha)
+}
 pub fn KirbyRow(fk: i32, c: i32) -> i32 { reg().map_or(-1, |r| r.kirby_row(fk, c)) }
 
 /// gw_SceneLaunch_PlayerColor's wire step: a color of 255 or more in port `n`'s match setup is a peer's wire costume.
@@ -1245,4 +1393,115 @@ mod tests {
     fn ck_to_fk_table() {
         assert_eq!((ck_to_fk(0), ck_to_fk(8), ck_to_fk(0x20), ck_to_fk(0x21), ck_to_fk(0x22), ck_to_fk(0x22 + 93), ck_to_fk(0x22 + 94)), (2, 0, 10, -1, 0x21, 0x21 + 93, -1));
     }
+
+    // ---- the skin identity (skins everywhere, Task 1) ----
+
+    fn src_dir(tag: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("gw_skins_src_{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("s")).unwrap();
+        std::fs::write(root.join("s/a.dat"), b"synthetic costume A").unwrap();
+        std::fs::write(root.join("s/b.dat"), b"synthetic costume B").unwrap();
+        std::fs::write(root.join("s/n.dat"), b"synthetic partner").unwrap();
+        root
+    }
+    fn h(b: &[u8]) -> String {
+        hex32(&melee_data::sysfiles::sha256(b))
+    }
+    fn sourced(file: &str, sha: &str, m: i64, f: i64, extra: &str) -> String {
+        format!(
+            r#"{{"skin":{{"format":1,"target":{{"retail":"mario"}},"costumes":[{{"file":"{file}","joint":"J"{extra},"source":{{"nucleus_mod":{m},"nucleus_file":{f},"sha256":"{sha}"}}}}]}}}}"#
+        )
+    }
+
+    #[test]
+    fn source_key_parses_and_hash_is_checked() {
+        let root = src_dir("parse");
+        let sha = h(b"synthetic costume A");
+        let mut r = Reg::default();
+        assert_eq!(read_text(&mut r, "nuc", &root, sourced("s/a.dat", &sha, 12816, 7271, "").as_bytes(), &T), 1);
+        fin(&mut r);
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+        let want = SkinSource { nucleus_mod: 12816, nucleus_file: 7271, sha256: SkinSource::parse_hex(&sha).unwrap() };
+        install_for_test(Some(r));
+        assert_eq!(Source(0, 5), Some(want));
+        assert_eq!(Source(0, 0), None);
+        install_for_test(None);
+        // one nibble flipped: refused, and the log names the key
+        let mut bad = sha.clone().into_bytes();
+        bad[10] = if bad[10] == b'0' { b'1' } else { b'0' };
+        let mut r = Reg::default();
+        assert_eq!(read_text(&mut r, "nuc", &root, sourced("s/a.dat", std::str::from_utf8(&bad).unwrap(), 12816, 7271, "").as_bytes(), &T), 0);
+        assert_eq!(r.refused, 1);
+        assert!(logged(&r, "sha256"), "{:?}", r.log);
+        // malformed: not hex, a zero id
+        for j in [sourced("s/a.dat", "xyz", 1, 2, ""), sourced("s/a.dat", &sha, 0, 2, "")] {
+            let mut r = Reg::default();
+            assert_eq!(read_text(&mut r, "nuc", &root, j.as_bytes(), &T), 0, "{j}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn source_absent_is_a_local_row() {
+        let root = src_dir("absent");
+        let mut r = Reg::default();
+        let j = r#"{"skin":{"format":1,"target":{"retail":"mario"},"costumes":[{"file":"s/a.dat","joint":"J"}]}}"#;
+        assert_eq!(read_text(&mut r, "local", &root, j.as_bytes(), &T), 1);
+        fin(&mut r);
+        assert!(r.row(0, 5).is_some_and(|c| c.source.is_none() && !c.shareable));
+        assert_eq!(r.find_by_sha(0, &[0; 32]), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn partner_hash_mismatch_refuses_row() {
+        let root = src_dir("partner");
+        let sha = h(b"synthetic costume A");
+        let partner = |ph: &str| sourced("s/a.dat", &sha, 1, 2, "").replace(
+            r#""sha256":"#,
+            &format!(r#""partner_sha256":"{ph}","sha256":"#),
+        ).replace(r#""joint":"J","source""#, r#""joint":"J","partner":{"file":"s/n.dat","joint":"NJ"},"source""#);
+        let mut r = Reg::default();
+        assert_eq!(read_text(&mut r, "ic", &root, partner(&h(b"synthetic partner")).as_bytes(), &T), 1, "{:?}", r.log);
+        assert_eq!(r.c[0].partner_sha256.map(|x| hex32(&x)), Some(h(b"synthetic partner")));
+        let mut r = Reg::default();
+        assert_eq!(read_text(&mut r, "ic", &root, partner(&h(b"another partner")).as_bytes(), &T), 0);
+        assert!(r.refused == 1 && logged(&r, "partner_sha256"), "{:?}", r.log);
+        // a partner hash with no partner file
+        let mut r = Reg::default();
+        let j = sourced("s/a.dat", &sha, 1, 2, "").replace(r#""sha256":"#, &format!(r#""partner_sha256":"{}","sha256":"#, h(b"synthetic partner")));
+        assert_eq!(read_text(&mut r, "ic", &root, j.as_bytes(), &T), 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn find_by_sha_picks_lowest_index() {
+        let root = src_dir("find");
+        // two Nucleus files with identical bytes stay two identities (MU docs/cosmetic-imports.md:296-317)
+        let sha = h(b"synthetic costume A");
+        let mut r = Reg::default();
+        assert_eq!(read_text(&mut r, "a-first", &root, sourced("s/a.dat", &sha, 10, 100, "").as_bytes(), &T), 1);
+        assert_eq!(read_text(&mut r, "b-second", &root, sourced("s/a.dat", &sha, 10, 101, "").as_bytes(), &T), 1);
+        fin(&mut r);
+        let hb = SkinSource::parse_hex(&sha).unwrap();
+        assert_eq!(r.find_by_sha(0, &hb), Some(5));
+        assert_eq!((r.row(0, 5).unwrap().source.unwrap().nucleus_file, r.row(0, 6).unwrap().source.unwrap().nucleus_file), (100, 101));
+        assert_eq!(r.find_by_sha(1, &hb), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn short_form() {
+        let mut sha = [0u8; 32];
+        sha[..8].copy_from_slice(&[0x08, 0xf1, 0x96, 0x7e, 0x63, 0xc6, 0xce, 0x97]);
+        let s = SkinSource { nucleus_mod: 1, nucleus_file: 2, sha256: sha };
+        assert_eq!(s.short(), "sk1-08f1967e63c6ce97");
+        assert_eq!(SkinSource::parse_hex(&s.hex()), Some(sha));
+        assert_eq!(SkinSource::parse_hex(&s.hex().to_uppercase()), Some(sha));
+        assert_eq!(SkinSource::parse_hex("08f1"), None);
+    }
+
+    /// The tests that install a registry share the process statics.
+    static GLOBAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 }

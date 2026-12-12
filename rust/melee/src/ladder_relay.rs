@@ -325,7 +325,7 @@ mod tests {
             "wss://melee.rs/v1/live/7",                // not a viewer URL
             "wss://melee.rs/v1/live/7/0/x",
             "wss://melee.rs/v1/sets/7/0/games/1/live", // the ingest, not the viewer
-            "wss://melee.rs/v1/live/-7/0",
+            "wss://melee.rs/v1/live/--7/0",
             "wss://melee.rs/v1/live/1234567890123456/0",
             "wss://melee.rs",
             "ftp://melee.rs/v1/live/7/0",

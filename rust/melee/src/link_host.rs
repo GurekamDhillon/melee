@@ -86,6 +86,11 @@ pub struct Host {
 }
 
 impl RetailPlay {
+    /// A confirmation or a link screen is up: [`RetailPlay::link_input`] takes every pad this tick.
+    pub(super) fn link_owns_pads(&self) -> bool {
+        self.links.prompt.is_some() || self.links.screen.is_some()
+    }
+
     /// The link tick (see the module doc). `live`: this tick's controller pads; `four`: what the game gets.
     pub(super) fn link_input(&mut self, pads: &PadSystem, live: &[PADStatus; 4], four: &mut [PADStatus; 4]) {
         let _h = SysHeap::enter();

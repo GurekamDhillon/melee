@@ -43,6 +43,20 @@ impl DelayLine {
         self.q.push_back(pads);
         self.q.pop_front().unwrap()
     }
+
+    /// A UI took these ports this tick (pad_read::UiMask values: MASK_FULL, or the buttons it swallows): the input
+    /// already queued for them is masked the same way, so what was read while a menu held a port (the settings
+    /// overlay reads the live pad; this queue holds it until `frames` ticks later) never reaches the match after the
+    /// menu closes.
+    pub fn mask_queued(&mut self, mask: &[u32; 4]) {
+        for e in self.q.iter_mut() {
+            for (p, &m) in mask.iter().enumerate() {
+                if m != 0 {
+                    melee_platform::pad_read::apply_mask(&mut e[p], m);
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -63,5 +77,49 @@ mod tests {
         assert_eq!(d.apply(mk(4), false)[0].button, 4);
         let mut z = DelayLine::new(0);
         assert_eq!(z.apply(mk(5), true)[0].button, 5);
+    }
+
+    /// With a delay of 3 the settings overlay opened from port 1 (masked each tick it is open) and closed with B
+    /// (masked on the closing tick, B swallowed while held): what was pressed in the menu, the closing B included,
+    /// never comes out of the line afterwards; port 2's input keeps flowing, delayed.
+    #[test]
+    fn a_menu_mask_reaches_the_queued_input() {
+        use melee_platform::pad_read::MASK_FULL;
+        use melee_platform::pad::{PAD_BUTTON_A, PAD_BUTTON_B};
+        let mut d = DelayLine::new(3);
+        let mk = |b0: u16, b1: u16, x0: i8| {
+            let mut p = [PADStatus::zeroed(); 4];
+            p[0].button = b0;
+            p[0].stickX = x0;
+            p[1].button = b1;
+            p
+        };
+        let mut out = Vec::new();
+        // gameplay, then the menu: A presses and a stick sweep on port 1, the closing B held over the close
+        let ticks: [([PADStatus; 4], [u32; 4]); 9] = [
+            (mk(0, 1, 0), [0; 4]),
+            (mk(PAD_BUTTON_A, 2, 90), [MASK_FULL, 0, 0, 0]),
+            (mk(0, 3, -90), [MASK_FULL, 0, 0, 0]),
+            (mk(PAD_BUTTON_A, 4, 60), [MASK_FULL, 0, 0, 0]),
+            (mk(PAD_BUTTON_B, 5, 0), [MASK_FULL, 0, 0, 0]),
+            (mk(PAD_BUTTON_B, 6, 0), [PAD_BUTTON_B as u32, 0, 0, 0]),
+            (mk(0, 7, 0), [0; 4]),
+            (mk(0, 8, 0), [0; 4]),
+            (mk(0, 9, 0), [0; 4]),
+        ];
+        for (pads, mask) in ticks {
+            let mut o = d.apply(pads, true);
+            // the overlay masks this tick's output the same way, then the queue
+            for p in 0..4 {
+                melee_platform::pad_read::apply_mask(&mut o[p], mask[p]);
+            }
+            d.mask_queued(&mask);
+            out.push(o);
+        }
+        for (t, o) in out.iter().enumerate() {
+            assert!(o[0].button == 0 && o[0].stickX == 0, "tick {t}: port 1 got {:#x} / {}", o[0].button, o[0].stickX);
+        }
+        let p2: Vec<u16> = out.iter().map(|o| o[1].button).collect();
+        assert_eq!(p2, vec![0, 0, 0, 1, 2, 3, 4, 5, 6], "port 2 delayed by 3, unmasked");
     }
 }

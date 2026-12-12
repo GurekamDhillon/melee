@@ -1144,16 +1144,34 @@ impl RetailPlay {
         let lab_hold = self.net.is_none() && self.sync.is_none() && self.feed.is_none() && gameplay && !unsafe { melee_modes::tu::envoy::lab_tick_runs(self.tick_no as u64) };
         unsafe { melee_modes::tu::envoy::LAB_HELD = lab_hold };
         // melee:// links (link_host.rs): an open confirmation takes the pads before the overlay and the game see them
+        let link_owns = self.link_owns_pads();
         self.link_input(pads, &live_pads, &mut four);
         let overlay_keys = self.settings_input(pads, &live_pads, &mut four);
+        // what the UIs took from each port this tick (MASK_FULL / swallowed buttons)
+        let mut ui_mask = if link_owns || self.feed.is_some() { [0u32; 4] } else { self.settings.as_ref().map_or([0; 4], |o| o.masked) };
+        if link_owns && self.feed.is_none() {
+            ui_mask = [melee_platform::pad_read::MASK_FULL; 4];
+        }
         // text chat (chat.rs): a controller typing reaches the game neutral, before the UI captures and the rollback
         // submit, so the peer and the replay see the same neutral pad this side plays
         if self.feed.is_none() {
             let _h = SysHeap::enter();
             let online_match = self.net.is_some() && in_vs;
             crate::chat::set_scene(online_match, melee_modes::tu::slippi_css::active());
-            crate::chat::filter_pads(&mut four);
+            for (s, taken) in crate::chat::filter_pads(&mut four).into_iter().enumerate() {
+                if taken {
+                    ui_mask[s] = melee_platform::pad_read::MASK_FULL;
+                }
+            }
         }
+        // the masks reach what holds input read before them: the early-input sampler (its hints carry what the
+        // confirmed input will, never a menu's presses), and the offline input delay's queue (a menu's input queued
+        // there must not reach the match once the menu closes). Chat reads the delayed pads itself, so its own masking
+        // is already in that domain; the queue takes it anyway (neutral is neutral).
+        for (i, m) in ui_mask.iter().enumerate() {
+            pads.ui_mask[i].store(*m, std::sync::atomic::Ordering::Release);
+        }
+        self.delay_line.mask_queued(&ui_mask);
         if let Some(u) = self.ui.as_mut() {
             u.set_native_modal(self.settings.as_ref().is_some_and(|o| o.open));
             u.set_session(pres_frame.session);

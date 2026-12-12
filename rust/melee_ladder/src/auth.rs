@@ -355,6 +355,11 @@ impl Pending {
 
     /// Trade the code for tokens.
     pub fn finish(&self, oidc: &Oidc, code: &str) -> Result<Account, String> {
+        self.finish_as(crate::api::USER_AGENT, oidc, code)
+    }
+
+    /// [`Self::finish`] with its own User-Agent (`crate::api::user_agent`).
+    pub fn finish_as(&self, agent: &str, oidc: &Oidc, code: &str) -> Result<Account, String> {
         let body = format!(
             "grant_type=authorization_code&code={}&redirect_uri={}&client_id={}&code_verifier={}",
             form_encode(code),
@@ -362,7 +367,7 @@ impl Pending {
             form_encode(&oidc.client_id),
             form_encode(&self.verifier)
         );
-        token_request(oidc, &body, None)
+        token_request(agent, oidc, &body, None)
     }
 }
 
@@ -469,18 +474,24 @@ impl std::fmt::Display for TokenErr {
 
 /// Refresh `acc` with its refresh token.
 pub fn refresh(oidc: &Oidc, acc: &Account) -> Result<Account, TokenErr> {
+    refresh_as(crate::api::USER_AGENT, oidc, acc)
+}
+
+/// [`refresh`] with its own User-Agent (`crate::api::user_agent`).
+pub fn refresh_as(agent: &str, oidc: &Oidc, acc: &Account) -> Result<Account, TokenErr> {
     if acc.refresh_token.is_empty() {
         return Err(TokenErr::Revoked);
     }
     let body = format!("grant_type=refresh_token&refresh_token={}&client_id={}&scope={}", form_encode(&acc.refresh_token), form_encode(&oidc.client_id), form_encode(&oidc.scope()));
-    token_request_err(oidc, &body, Some(acc))
+    token_request_err(agent, oidc, &body, Some(acc))
 }
 
-fn token_request(oidc: &Oidc, body: &str, prev: Option<&Account>) -> Result<Account, String> {
-    token_request_err(oidc, body, prev).map_err(|e| e.to_string())
+fn token_request(agent: &str, oidc: &Oidc, body: &str, prev: Option<&Account>) -> Result<Account, String> {
+    token_request_err(agent, oidc, body, prev).map_err(|e| e.to_string())
 }
 
-fn token_request_err(oidc: &Oidc, body: &str, prev: Option<&Account>) -> Result<Account, TokenErr> {
+fn token_request_err(agent: &str, oidc: &Oidc, body: &str, prev: Option<&Account>) -> Result<Account, TokenErr> {
+    let agent = if agent.contains(['\r', '\n']) { crate::api::USER_AGENT } else { agent };
     let start = Instant::now();
     let caps = crate::inlimits::HTTP_LADDER;
     let iss = &oidc.issuer;
@@ -494,7 +505,7 @@ fn token_request_err(oidc: &Oidc, body: &str, prev: Option<&Account>) -> Result<
         Box::new(t)
     };
     let req = format!(
-        "POST /oauth/v2/token HTTP/1.0\r\nHost: {}\r\nUser-Agent: melee-ladder/1\r\nAccept: application/json\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "POST /oauth/v2/token HTTP/1.0\r\nHost: {}\r\nUser-Agent: {agent}\r\nAccept: application/json\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         iss.host,
         body.len()
     );
@@ -707,6 +718,36 @@ left");
         assert!(!format!("{k:?}").contains(&hex(&k.seed)));
         let n = nonce().unwrap();
         assert!(n.len() == 24 && n.bytes().all(|b| b.is_ascii_alphanumeric()), "{n}");
+    }
+
+    /// The token request's User-Agent: the game's own, or a caller's (`refresh_as`).
+    #[test]
+    fn token_requests_name_their_agent() {
+        use std::io::{Read, Write};
+        for (agent, want) in [(None, "melee-ladder/1"), (Some("melee-ladder/1 (mu-plugin)"), "melee-ladder/1 (mu-plugin)")] {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = l.local_addr().unwrap().port();
+            let t = std::thread::spawn(move || {
+                let (mut s, _) = l.accept().unwrap();
+                let mut req = Vec::new();
+                let mut b = [0u8; 4096];
+                while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                    let n = s.read(&mut b).unwrap();
+                    req.extend_from_slice(&b[..n]);
+                }
+                let body = r#"{"access_token":"aaaa.bbbbbbbbbbbbbbbb.cccc","expires_in":3600}"#;
+                let _ = s.write_all(format!("HTTP/1.0 200 OK\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes());
+                String::from_utf8_lossy(&req).to_string()
+            });
+            let oidc = Oidc { issuer: Issuer::parse(&format!("http://127.0.0.1:{port}")).unwrap(), client_id: "c".into(), project_id: None };
+            let acc = Account { refresh_token: "r".into(), access_token: String::new(), id_token: String::new(), expires_at: 0 };
+            let n = match agent {
+                None => refresh(&oidc, &acc),
+                Some(a) => refresh_as(a, &oidc, &acc),
+            };
+            assert_eq!(n.unwrap().refresh_token, "r", "kept");
+            assert!(t.join().unwrap().contains(&format!("\r\nUser-Agent: {want}\r\nAccept: application/json\r\n")));
+        }
     }
 
     #[test]

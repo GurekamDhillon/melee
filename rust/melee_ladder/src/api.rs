@@ -71,6 +71,21 @@ pub fn base() -> Base {
     }
 }
 
+/// The User-Agent of every ladder API and token request the game makes (the melee:// GET says `melee-links/1`).
+pub const USER_AGENT: &str = "melee-ladder/1";
+
+/// [`USER_AGENT`] with a caller's tag: `melee-ladder/1 (<suffix>)`, e.g. `melee-ladder/1 (mu-plugin)`. The suffix keeps
+/// printable ASCII only, without parentheses, at most 64 characters; an empty one gives plain [`USER_AGENT`].
+pub fn user_agent(suffix: &str) -> String {
+    let s: String = suffix.chars().filter(|c| c.is_ascii_graphic() || *c == ' ').filter(|c| *c != '(' && *c != ')').take(64).collect();
+    let s = s.trim();
+    if s.is_empty() {
+        USER_AGENT.to_string()
+    } else {
+        format!("{USER_AGENT} ({s})")
+    }
+}
+
 /// One ladder API call as the signed-in game (ladder_client.rs): `method` `path` with `Authorization: Bearer`, an
 /// optional JSON body. Returns the status and the parsed body (`None` when empty, e.g. 204). Redirects are not
 /// followed; the token never appears in an error.
@@ -82,6 +97,14 @@ pub fn call(base: &Base, method: &str, path: &str, bearer: &str, body: Option<&s
 
 /// [`call`] with any body (`ctype` empty: none sent) and extra request headers (lines with a line break are dropped).
 pub fn call_raw(base: &Base, method: &str, path: &str, bearer: &str, ctype: &str, headers: &[(&str, String)], body: &[u8]) -> Result<(u16, Option<Json>), String> {
+    call_raw_as(USER_AGENT, base, method, path, bearer, ctype, headers, body)
+}
+
+/// [`call_raw`] with its own User-Agent (`agent`: [`USER_AGENT`] or a [`user_agent`]; line breaks make it plain
+/// [`USER_AGENT`]).
+#[allow(clippy::too_many_arguments)]
+pub fn call_raw_as(agent: &str, base: &Base, method: &str, path: &str, bearer: &str, ctype: &str, headers: &[(&str, String)], body: &[u8]) -> Result<(u16, Option<Json>), String> {
+    let agent = if agent.contains(['\r', '\n']) { USER_AGENT } else { agent };
     let start = std::time::Instant::now();
     let caps = crate::inlimits::HTTP_LADDER;
     let mut s: Box<dyn crate::https::Stream> = if base.secure {
@@ -98,13 +121,20 @@ pub fn call_raw(base: &Base, method: &str, path: &str, bearer: &str, ctype: &str
     let ctype = if ctype.is_empty() { String::new() } else { format!("Content-Type: {ctype}\r\n") };
     let extra: String = headers.iter().filter(|(k, v)| !k.contains(['\r', '\n']) && !v.contains(['\r', '\n'])).map(|(k, v)| format!("{k}: {v}\r\n")).collect();
     let head = format!(
-        "{method} {path} HTTP/1.0\r\nHost: {}\r\nUser-Agent: melee-ladder/1\r\nAccept: application/json\r\nAuthorization: Bearer {bearer}\r\n{ctype}{extra}Content-Length: {}\r\nConnection: close\r\n\r\n",
+        "{method} {path} HTTP/1.0\r\nHost: {}\r\nUser-Agent: {agent}\r\nAccept: application/json\r\nAuthorization: Bearer {bearer}\r\n{ctype}{extra}Content-Length: {}\r\nConnection: close\r\n\r\n",
         base.host,
         body.len()
     );
     s.write_all(head.as_bytes()).and_then(|()| s.write_all(body)).map_err(|e| format!("{}: {}", base.host, e.kind()))?;
     let a = crate::inlimits::read_http_answer(&mut s, &caps, start, &mut |_, _| false).map_err(|e| format!("{}: {e}", base.host))?;
-    let j = if a.body.iter().all(|b| b.is_ascii_whitespace()) { None } else { Some(parse(&a.body)?) };
+    let j = if a.body.iter().all(|b| b.is_ascii_whitespace()) {
+        None
+    } else if (400..500).contains(&a.status) {
+        // a 4xx that is not JSON (a proxy's HTML 401, 403, 404): its status is the answer, its body is not read
+        parse(&a.body).ok()
+    } else {
+        Some(parse(&a.body)?)
+    };
     Ok((a.status, j))
 }
 
@@ -148,6 +178,13 @@ pub const UPLOAD_STOPPED: &str = "stopped";
 /// each bounded by the stall timeout, the whole by the size's ceiling; `stop` is asked between writes (true: the
 /// upload ends with [`UPLOAD_STOPPED`]). Runs on the caller's thread: never the game's.
 pub fn upload(base: &Base, path: &str, bearer: &str, ctype: &str, headers: &[(&str, String)], body: &[u8], p: &UploadPolicy, stop: &dyn Fn() -> bool) -> Result<Uploaded, String> {
+    upload_as(USER_AGENT, base, path, bearer, ctype, headers, body, p, stop)
+}
+
+/// [`upload`] with its own User-Agent (as [`call_raw_as`]).
+#[allow(clippy::too_many_arguments)]
+pub fn upload_as(agent: &str, base: &Base, path: &str, bearer: &str, ctype: &str, headers: &[(&str, String)], body: &[u8], p: &UploadPolicy, stop: &dyn Fn() -> bool) -> Result<Uploaded, String> {
+    let agent = if agent.contains(['\r', '\n']) { USER_AGENT } else { agent };
     let start = std::time::Instant::now();
     let ceiling = p.ceiling(body.len()).max(p.stall);
     let mut s: Box<dyn crate::https::Stream> = if base.secure {
@@ -165,7 +202,7 @@ pub fn upload(base: &Base, path: &str, bearer: &str, ctype: &str, headers: &[(&s
     let ctype = if ctype.is_empty() { String::new() } else { format!("Content-Type: {ctype}\r\n") };
     let extra: String = headers.iter().filter(|(k, v)| !k.contains(['\r', '\n']) && !v.contains(['\r', '\n'])).map(|(k, v)| format!("{k}: {v}\r\n")).collect();
     let head = format!(
-        "POST {path} HTTP/1.0\r\nHost: {}\r\nUser-Agent: melee-ladder/1\r\nAccept: application/json\r\nAuthorization: Bearer {bearer}\r\n{ctype}{extra}Content-Length: {}\r\nConnection: close\r\n\r\n",
+        "POST {path} HTTP/1.0\r\nHost: {}\r\nUser-Agent: {agent}\r\nAccept: application/json\r\nAuthorization: Bearer {bearer}\r\n{ctype}{extra}Content-Length: {}\r\nConnection: close\r\n\r\n",
         base.host,
         body.len()
     );
@@ -412,6 +449,42 @@ mod tests {
             assert!(e.contains("too long"), "{e}");
             assert!(t.elapsed() < Duration::from_secs(3));
         }
+    }
+
+    /// The User-Agent: the game's own is plain `melee-ladder/1`; a caller's tag is sanitised into `(...)`.
+    #[test]
+    fn user_agents() {
+        assert_eq!(user_agent(""), "melee-ladder/1");
+        assert_eq!(user_agent("mu-plugin"), "melee-ladder/1 (mu-plugin)");
+        assert_eq!(user_agent(" mu (x)\r\nEvil: 1 "), "melee-ladder/1 (mu xEvil: 1)");
+        assert_eq!(user_agent(&"a".repeat(100)).len(), "melee-ladder/1 ()".len() + 64);
+        let (a, t) = serve_once(b"HTTP/1.0 204 No Content\r\n\r\n".to_vec());
+        call_raw(&Base::loopback(a.port()), "GET", "/x", "tok", "", &[], b"").unwrap();
+        assert!(t.join().unwrap().contains("\r\nUser-Agent: melee-ladder/1\r\nAccept: application/json\r\n"));
+        let (a, t) = serve_once(b"HTTP/1.0 204 No Content\r\n\r\n".to_vec());
+        call_raw_as(&user_agent("mu-plugin"), &Base::loopback(a.port()), "GET", "/x", "tok", "", &[], b"").unwrap();
+        assert!(t.join().unwrap().contains("\r\nUser-Agent: melee-ladder/1 (mu-plugin)\r\nAccept: application/json\r\n"));
+        // a line break in an agent never reaches the wire
+        let (a, t) = serve_once(b"HTTP/1.0 204 No Content\r\n\r\n".to_vec());
+        call_raw_as("x\r\nEvil: 1", &Base::loopback(a.port()), "GET", "/x", "tok", "", &[], b"").unwrap();
+        let req = t.join().unwrap();
+        assert!(req.contains("\r\nUser-Agent: melee-ladder/1\r\n") && !req.contains("Evil"));
+    }
+
+    /// A 4xx whose body is not JSON (a proxy's HTML page) is still the site's status, with no body; a 2xx that is not
+    /// JSON stays an error, and a JSON 4xx keeps its body.
+    #[test]
+    fn a_non_json_4xx_keeps_its_status() {
+        let base = |a: std::net::SocketAddr| Base::loopback(a.port());
+        let (a, _t) = serve_once(b"HTTP/1.0 401 Unauthorized\r\nContent-Type: text/html\r\nContent-Length: 15\r\n\r\n<html>no</html>".to_vec());
+        assert_eq!(call(&base(a), "GET", "/x", "tok", None), Ok((401, None)));
+        let (a, _t) = serve_once(b"HTTP/1.0 403 Forbidden\r\nContent-Length: 9\r\n\r\nforbidden".to_vec());
+        assert_eq!(call(&base(a), "GET", "/x", "tok", None), Ok((403, None)));
+        let (a, _t) = serve_once(ok("<html>"));
+        assert!(call(&base(a), "GET", "/x", "tok", None).unwrap_err().contains("not JSON"));
+        let (a, _t) = serve_once(b"HTTP/1.0 409 Conflict\r\nContent-Length: 14\r\n\r\n{\"code\":\"dsr\"}".to_vec());
+        let (s, j) = call(&base(a), "GET", "/x", "tok", None).unwrap();
+        assert_eq!((s, j.as_ref().and_then(|j| j.get("code")).and_then(Json::str)), (409, Some("dsr")));
     }
 
     /// Dec 8: the route from some homes to the VPS runs at ~100 KB/s per connection (the laptop got 28 KB/s), so a

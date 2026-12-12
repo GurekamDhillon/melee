@@ -75,6 +75,11 @@ pub fn body(r: &SkinReport) -> String {
 /// game number, else `s:{seed:08x}:{stage}:{a}:{b}`. `players` are (port, external character) of the two players; per
 /// the A7 contract text `a` is the lower port's character and `b` the higher's (see the A7 laptop note: the site code
 /// orders them by set side; the desktop reconciles).
+/// Whether two ports can form the port-ordered s-form (the site's shared vectors: 1-based, 1..4, distinct).
+pub fn ports_valid(a: u8, b: u8) -> bool {
+    (1..=4).contains(&a) && (1..=4).contains(&b) && a != b
+}
+
 pub fn game_key(match_id: Option<&str>, game_number: Option<u32>, seed: u32, stage: u16, players: [(u8, u8); 2]) -> String {
     match (match_id.filter(|m| !m.is_empty()), game_number) {
         (Some(m), Some(n)) => format!("m:{m}#{n}:{seed:08x}"),
@@ -109,6 +114,9 @@ pub fn at_game_start(set_id: i64, game_no: i64, local_port: i8, players: &[Start
     let me = players[local_port as usize];
     let skin = me.skin.filter(|_| me.present)?;
     let opp = (0..4).find(|&i| i != local_port as usize && players[i].present)?;
+    if !ports_valid(local_port as u8 + 1, opp as u8 + 1) {
+        return None;
+    }
     let key = game_key(match_id, game_number, seed, stage, [(local_port as u8 + 1, me.character), (opp as u8 + 1, players[opp].character)]);
     // a skin with a partner is reported under its main fighter (the site's partner rule, skins/mod.rs check_partner:
     // only Ice Climbers 14 and Zelda 18 take one): a Zelda skin played as Sheik (19) is Zelda's
@@ -425,6 +433,38 @@ mod tests {
         // Sheik without a partner (not a Zelda skin): as played
         let p = [sp(CHAR_SHEIK, 0, true), sp(2, 0, false), StartPlayer::default(), StartPlayer::default()];
         assert_eq!(at_game_start(7, 1, 0, &p, Some("m"), Some(1), 1, 2).unwrap().character, CHAR_SHEIK);
+    }
+
+    /// The site's shared vectors (melee-autobracket skins-plan 021c6ad, docs/test-vectors/skin-game-keys.json, copied
+    /// as tests/fixtures/skin-game-keys.json): from each side-ordered key and the two sides' ports, the client's
+    /// port-ordered key must be `port_key`; a null `port_key` means no port-ordered key can be formed (the client
+    /// sends none for such ports).
+    #[test]
+    fn site_shared_game_key_vectors() {
+        let j = crate::json::Json::parse(include_str!("../tests/fixtures/skin-game-keys.json")).unwrap();
+        let rows = j.arr();
+        assert!(rows.len() >= 11);
+        for r in rows {
+            let name = r.get("name").and_then(|v| v.str()).unwrap();
+            let side = r.get("side_key").and_then(|v| v.str()).unwrap();
+            let ports: Vec<Option<u8>> = r.get("ports").unwrap().arr().iter().map(|p| p.num().map(|n| n as u8)).collect();
+            let want = r.get("port_key").and_then(|v| v.str());
+            let got = if let Some(m) = side.strip_prefix("m:") {
+                // m:{match_id}#{n}:{seed}: the ports do not enter it
+                let (id, rest) = m.rsplit_once('#').unwrap();
+                let (n, seed) = rest.split_once(':').unwrap();
+                let (pa, pb) = (ports[0].unwrap_or(1), ports[1].unwrap_or(2));
+                Some(game_key(Some(id), n.parse().ok(), u32::from_str_radix(seed, 16).unwrap(), 0, [(pa, 0), (pb, 0)]))
+            } else {
+                let f: Vec<&str> = side.trim_start_matches("s:").split(':').collect();
+                let (seed, stage, ca, cb) = (u32::from_str_radix(f[0], 16).unwrap(), f[1].parse().unwrap(), f[2].parse().unwrap(), f[3].parse().unwrap());
+                match (ports[0], ports[1]) {
+                    (Some(a), Some(b)) if ports_valid(a, b) => Some(game_key(None, None, seed, stage, [(a, ca), (b, cb)])),
+                    _ => None,
+                }
+            };
+            assert_eq!(got.as_deref(), want, "vector {name}");
+        }
     }
 
     #[test]

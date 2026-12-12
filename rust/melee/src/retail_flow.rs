@@ -1653,6 +1653,8 @@ impl RetailPlay {
                     o.set_value(&c.key, n.0);
                     o.set_note(&c.key, n.1);
                 }
+                // the window takes the new size at the next present (display.rs apply_window_size)
+                "window" => self.video.push((c.key.clone(), c.value.clone())),
                 "action:menu" => self.exit_req = Some(true),
                 "action:quit" => self.exit_req = Some(false),
                 "action:ladder_account" => crate::ladder_client::account_action(),
@@ -2211,6 +2213,11 @@ impl RetailPlay {
         }
         for (k, v) in self.video.drain(..) {
             match k.as_str() {
+                "window" => {
+                    if !crate::display::apply_window_size(window, &v) {
+                        log(&format!("video: window {v} not applied (fullscreen, or not a size)"));
+                    }
+                }
                 "vsync" => p.set_vsync(v == "1"),
                 "render_scale" => p.set_render_scale(v.parse().ok()),
                 "interp_mode" => p.set_interp_mode(melee_gx::interp::Mode::parse(&v).unwrap_or_default()),
@@ -2341,6 +2348,10 @@ impl Game for RetailPlay {
             let mut l = notes;
             l.extend(b.iter().flatten().cloned());
             p.hud = Some(l);
+        }
+        // "Window size" is offered in windowed mode only (Alt+Enter can change that while the overlay is open)
+        if let Some(o) = self.settings.as_mut().filter(|o| o.open) {
+            o.show_window_row(window.fullscreen().is_none());
         }
         self.present_inner(window, alpha);
         // the set flow's cover ends at the first presented VS frame; MELEE_SETFLOW_PRESENT_LOG's line (the cover audit)

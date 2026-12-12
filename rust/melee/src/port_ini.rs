@@ -8,7 +8,7 @@
 //! Mapping (our settings.cfg key / value -> his key / value), the reverse of `launcher_compat::map_settings`:
 //! `widescreen` 0/1 -> `widescreen` (and `truewidescreen 0` when turned off), `fullscreen` off|borderless|exclusive ->
 //! `fullscreen` + `exclusivefullscreen`, `vsync` 0/1, `render_scale` auto|N -> `scale` 0|N, `msaa` N, `volume`,
-//! `music`. Our other rows (overlays, game, customize) live in settings.cfg only.
+//! `music`, `window` WxH. Our other rows (overlays, game, customize) live in settings.cfg only.
 use std::path::Path;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -120,6 +120,8 @@ pub fn to_port(key: &str, value: &str, ini: &PortIni) -> Vec<(&'static str, Stri
         "msaa" => vec![("msaa", value.to_string())],
         "volume" => vec![("volume", value.to_string())],
         "music" => vec![("music", value.to_string())],
+        // his "window WxH" pins his window at that size too (his "follow" is left alone: we never write it)
+        "window" => vec![("window", value.to_string())],
         _ => vec![],
     }
 }

@@ -282,6 +282,112 @@ pub const LINK_HANDLER: &str = "link_handler";
 pub const LADDER_ACCOUNT: &str = "ladder_account";
 pub const LADDER_STATUS: &str = "ladder_status";
 
+/// "Window size" (settings.cfg `window`, display.rs: `--window` > `MELEE_WINDOW` > the key > 1280x960, 1280x720 with
+/// widescreen): Melee Unlocked's presets (pc_settings.cpp), 4:3 first, then 16:9. Shown in windowed mode only; in game
+/// the window takes the size at once (retail_flow.rs), and it is the size the next launch opens at.
+pub const WINDOW_PRESETS: [(u32, u32); 9] = [(640, 480), (960, 720), (1280, 960), (1440, 1080), (1600, 1200), (1920, 1440), (1280, 720), (1920, 1080), (2560, 1440)];
+
+/// The presets as (shown, stored) choices, and the index of `now` (a size that is not a preset is added as "Custom").
+pub fn window_choices(now: (u32, u32)) -> (Vec<(String, String)>, i32) {
+    let mut c: Vec<(String, String)> = WINDOW_PRESETS.iter().map(|&(w, h)| (format!("{w}x{h} ({})", if w * 3 == h * 4 { "4:3" } else { "16:9" }), format!("{w}x{h}"))).collect();
+    let at = match WINDOW_PRESETS.iter().position(|&p| p == now) {
+        Some(i) => i,
+        None => {
+            c.push((format!("Custom ({}x{})", now.0, now.1), format!("{}x{}", now.0, now.1)));
+            c.len() - 1
+        }
+    };
+    (c, at as i32)
+}
+
+/// The window size the row starts at: `MELEE_WINDOW`, else the saved one, else the default (a `--window` flag is this
+/// run's only and is not shown; a bad saved value shows the default).
+fn window_row() -> Row {
+    let saved = |k: &str| matches!(k, "window" | "widescreen").then(|| crate::cfg::text(k)).flatten();
+    let now = crate::display::Display::resolve(&[], &mut { saved }).map_or((1280, 960), |d| d.window);
+    let (c, value) = window_choices(now);
+    Row::choice_row("window", "Window size", c, value, "Windowed only. The game opens at this size.")
+}
+
+impl Overlay {
+    /// Show "Window size" in windowed mode only: in fullscreen it is taken off the VIDEO page (after "Fullscreen"),
+    /// and put back when the window is a window again. Called while the overlay is open (retail_flow.rs) and when the
+    /// settings window's Fullscreen row changes.
+    pub fn show_window_row(&mut self, windowed: bool) {
+        let Some(pi) = self.pages.iter().position(|p| p.name == "VIDEO") else { return };
+        let at = self.pages[pi].rows.iter().position(|r| r.key == "window");
+        match (windowed, at) {
+            (true, None) => {
+                let i = self.pages[pi].rows.iter().position(|r| r.key == "fullscreen").map_or(0, |i| i + 1);
+                self.pages[pi].rows.insert(i, window_row());
+                if self.page == pi && self.row >= i {
+                    self.row += 1;
+                }
+            }
+            (false, Some(i)) => {
+                self.pages[pi].rows.remove(i);
+                if self.page == pi && self.row > i {
+                    self.row -= 1;
+                }
+                let n = self.pages[pi].rows.len();
+                if self.page == pi && self.row >= n {
+                    self.row = n.saturating_sub(1);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod window_row_tests {
+    use super::*;
+
+    #[test]
+    fn presets_and_custom() {
+        let (c, i) = window_choices((1280, 960));
+        assert_eq!(c.len(), WINDOW_PRESETS.len());
+        assert_eq!(c[i as usize], ("1280x960 (4:3)".to_string(), "1280x960".to_string()));
+        assert_eq!(c[7].0, "1920x1080 (16:9)");
+        let (c, i) = window_choices((950, 577));
+        assert_eq!(c.len(), WINDOW_PRESETS.len() + 1);
+        assert_eq!(c[i as usize], ("Custom (950x577)".to_string(), "950x577".to_string()));
+    }
+
+    #[test]
+    fn row_follows_windowed_mode_and_keeps_the_selection() {
+        let mut o = Overlay::new(40);
+        o.save = false;
+        assert!(o.select_page("VIDEO"));
+        let keys = |o: &Overlay| o.rows().iter().map(|r| r.key.clone()).collect::<Vec<_>>();
+        let k = keys(&o);
+        let fs = k.iter().position(|x| x == "fullscreen").unwrap();
+        assert_eq!(k[fs + 1], "window", "after Fullscreen");
+        // the cursor on VSync (below the row): it stays on VSync as the row goes and comes back
+        o.row = k.iter().position(|x| x == "vsync").unwrap();
+        o.show_window_row(false);
+        assert!(!keys(&o).contains(&"window".to_string()));
+        assert_eq!(o.rows()[o.row].key, "vsync");
+        o.show_window_row(false); // twice: nothing more
+        assert_eq!(o.rows()[o.row].key, "vsync");
+        o.show_window_row(true);
+        assert_eq!(keys(&o), k);
+        assert_eq!(o.rows()[o.row].key, "vsync");
+        o.show_window_row(true);
+        assert_eq!(keys(&o), k);
+        // the cursor on the row itself when it goes: the next row, never past the end
+        o.row = fs + 1;
+        o.show_window_row(false);
+        assert!(o.row < o.rows().len());
+        // a change is live, stored as WxH
+        o.show_window_row(true);
+        assert!(o.step_row("window", 1));
+        let c = o.take_changes();
+        assert_eq!(c.len(), 1);
+        assert!(c[0].live && c[0].key == "window" && c[0].value.split_once('x').is_some(), "{c:?}");
+    }
+}
+
 /// Sliders shown as a percentage.
 const PERCENT_ROWS: &[&str] = &["volume", "music", "sfx", "voice_gain", "voice_volume"];
 
@@ -393,6 +499,7 @@ impl Overlay {
         let video = vec![
             toggle("widescreen", "Widescreen 16:9", false, wide_live, "Hor+ widescreen in matches (renderer-side: the sim is a 4:3 run's)."),
             choice("fullscreen", "Fullscreen", &[("Off", "off"), ("Borderless", "borderless"), ("Exclusive", "exclusive")], "off", false, "Alt+Enter toggles at any time."),
+            window_row(),
             toggle("vsync", "VSync", true, true, "Off: present as fast as the cap allows."),
             choice("fps_cap", "Frame cap", &[("Off", "off"), ("60", "60"), ("120", "120"), ("144", "144"), ("165", "165"), ("240", "240")], "off", true, "Presented frames per second; the game always runs at 60."),
             choice("interp", "Frame interpolation", &onoff, "off", true, "Render-only in-between frames, for testing. Off: one frame per 60 Hz tick."),

@@ -156,6 +156,25 @@ This applies to matches only (the scene policy above); menus stay 4:3.
 The mod UI's window-space mode (`melee_gx/src/ui.rs`, the SPACE record) is untouched: the UI batch is still drawn after
 the EFB blit at window size, and the `melee_modhost` ui tests pass.
 
+## Window size (`window`, port/a9-window-size)
+
+The VIDEO page's "Window size", as Dolphin's and Melee Unlocked's window setup (his presets, pc_settings.cpp): 640x480,
+960x720, 1280x960, 1440x1080, 1600x1200, 1920x1440 (4:3), 1280x720, 1920x1080, 2560x1440 (16:9); a saved size that
+is not one of them shows as "Custom (WxH)". It writes settings.cfg `window` (the key `--window` / `MELEE_WINDOW`
+already read; flag > env > key > default 1280x960, 1280x720 with widescreen) and, in the launcher's settings window,
+his port-settings.ini `window WxH` (port_ini.rs).
+
+- Live in game: the window is asked for that client size at once (`display::apply_window_size`, winit
+  `request_inner_size`, logical pixels as at start-up); the OS may give less than a desktop can hold. The resize
+  reaches the presenter and the renderer-side widescreen as a drag does; the camera-mode sim view stays the launch's.
+- Shown in windowed mode only: the row leaves the page while the game is fullscreen (Alt+Enter included; checked each
+  present while the overlay is open) and, in the settings window, while the saved Fullscreen is not Off.
+- `MELEE_WINDOW` set: the row's change is saved and applied now, but the next launch takes the environment's size (the
+  overlay's "MELEE_WINDOW is set" notice), as for every row. A `--window` flag is that run's only; the row shows the
+  saved size.
+- Not Melee Unlocked's "Follow window" (keep a dragged size): ours never remembers a dragged size, so there is nothing
+  to follow; the default is 1280x960 as his.
+
 ## Checks (2026-11-04; Core Ultra 7 265F, RTX 5070, 144 Hz)
 
 Determinism: `MELEE_HASH_LOG=<file>` writes the NHV1 hash of every match tick. Setup: FD, 4 CPUs at level 9, 1800

@@ -17,7 +17,8 @@ display options (flag > MELEE_<KEY> env > settings.cfg key > default):
   --fullscreen[=borderless|exclusive] | --windowed
                                    start fullscreen; Alt+Enter toggles at any time. Key `fullscreen`
                                    (off|borderless|exclusive), default off. Exclusive uses the monitor's largest mode.
-  --window WxH                     window client size, default 1280x960 (1280x720 with --widescreen). Key `window`.
+  --window WxH                     window client size, default 1280x960 (1280x720 with --widescreen). Key `window`
+                                   (the overlay's Window size: windowed only, resizes at once).
   --render-scale N|auto            internal resolution, N x 480 lines (1..8); auto follows the window. Key
                                    `render_scale`, default auto.
   --msaa 1|2|4|8                   multisample anti-aliasing of the EFB pass (falls back to what the GPU supports).
@@ -274,6 +275,20 @@ static CURRENT: std::sync::OnceLock<Display> = std::sync::OnceLock::new();
 /// The options [`setup`] resolved (the defaults before it ran).
 pub fn current() -> Display {
     CURRENT.get().cloned().unwrap_or_else(|| Display::resolve(&[], &mut |_| None).unwrap())
+}
+
+/// The settings overlay's "Window size" in game: the window takes `v` (`WxH`, logical pixels as at start-up) at once,
+/// unless it is fullscreen (the row is hidden there) or `v` is not a size. Presentation only: the resize reaches the
+/// presenter and the renderer-side widescreen as a drag would (the camera-mode sim view stays the launch's). Returns
+/// whether a resize was asked for (the OS may give a smaller window than a desktop can hold).
+pub fn apply_window_size(window: &winit::window::Window, v: &str) -> bool {
+    match parse_size(v) {
+        Some((w, h)) if window.fullscreen().is_none() => {
+            let _ = window.request_inner_size(winit::dpi::LogicalSize::new(w, h));
+            true
+        }
+        _ => false,
+    }
 }
 
 /// Resolve, apply and log the display options for `melee play` (and `--save-display`). Err: a bad value.

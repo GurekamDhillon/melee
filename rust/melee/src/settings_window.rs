@@ -107,6 +107,8 @@ impl SettingsWindow {
                     let v: i32 = c.value.parse().unwrap_or(100);
                     let _ = melee_audio::output::save_volume(v);
                 }
+                // "Window size" is offered for a windowed game only
+                "fullscreen" => self.o.show_window_row(c.value == "off"),
                 crate::settings_overlay::LINK_HANDLER => {
                     let (now, note) = crate::links::apply_handler_row(c.value == "1");
                     self.o.set_value(&c.key, now);
@@ -264,6 +266,8 @@ pub fn run(args: &[String]) -> ExitCode {
     let vol = sync_from_port(&ini);
     let mut o = Overlay::new(vol).into_window(opts.tab.as_deref());
     o.refresh_msaa();
+    // "Window size" only for a windowed game (the saved Fullscreen; the row follows that row's changes below)
+    o.show_window_row(crate::cfg::text("fullscreen").and_then(|v| melee_platform::FullscreenMode::parse(&v)).unwrap_or(melee_platform::FullscreenMode::Off) == melee_platform::FullscreenMode::Off);
     eprintln!("settings window: {} ({}), page {}", opts.ini.as_ref().map_or("no port-settings.ini".into(), |p| p.display().to_string()), if ini.pairs().is_empty() { "empty" } else { "read" }, o.page_name());
     let script = std::env::var("MELEE_SETTINGS_SCRIPT")
         .unwrap_or_default()

@@ -84,6 +84,11 @@ pub struct State {
     pub view: Option<crate::controls_view::View>,
     /// The view's presses since the last tick (PAD_* edges: the D-pad, A, B, Start; the overlay's input fills it).
     pub nav: u16,
+    /// The same from the keyboard alone (the input check leaves on Escape: its pads' B is a button to check).
+    pub nav_kb: u16,
+    /// The port of the device a view or a press-to-bind reads: the overlay masks it from the game too (its stick is
+    /// what the player moves), as it masks the port that opened it.
+    pub mask_port: Option<usize>,
     /// What the view draws, taken each tick while it is open.
     pub snap: Option<crate::controls_view::Snap>,
     /// Ticks the view has been open (its blinking prompt).
@@ -92,6 +97,8 @@ pub struct State {
     pub own_section: bool,
     /// Remap all: the index into the device's binding rows in page order of the one asked for now.
     remap: Option<usize>,
+    /// Remap all: the last row timed out (a second time out in a row stops the pass: a pad has no Escape).
+    remap_skipped: bool,
 }
 
 fn data_dir() -> PathBuf {
@@ -322,8 +329,15 @@ pub fn tick(o: &mut Overlay, pads: &mut PadSystem, live: &[melee_types::PADStatu
         o.controls.listen = None;
         o.controls.view = None;
         o.controls.remap = None;
+        o.controls.mask_port = None;
         return wrote;
     }
+    // the device a view or a press-to-bind reads: masked from the game while it does (settings_overlay.rs input)
+    o.controls.mask_port = if o.controls.view.is_some() || o.listening().is_some() || o.controls.remap.is_some() {
+        o.controls.device.and_then(|d| crate::controls_view::snapshot(pads, live, d).port)
+    } else {
+        None
+    };
     // press-to-bind
     match (o.listening().map(str::to_string), o.controls.listen.clone()) {
         (Some(k), None) => {
@@ -337,6 +351,7 @@ pub fn tick(o: &mut Overlay, pads: &mut PadSystem, live: &[melee_types::PADStatu
                     Ok(idx) => {
                         o.finish_listen(Some(idx));
                         o.controls.remap = o.controls.remap.map(|i| i + 1);
+                        o.controls.remap_skipped = false;
                     }
                     Err(why) => {
                         o.finish_listen(None);
@@ -354,12 +369,14 @@ pub fn tick(o: &mut Overlay, pads: &mut PadSystem, live: &[melee_types::PADStatu
             // the overlay ended it: Escape (stops a remap pass) or the time out (skips that button)
             o.controls.listen = None;
             if let Some(i) = o.controls.remap {
-                if o.listen_escaped {
+                if o.listen_escaped || o.controls.remap_skipped {
                     o.controls.remap = None;
+                    o.controls.remap_skipped = false;
                     o.set_notice("Remap stopped");
                 } else {
                     o.controls.remap = Some(i + 1);
-                    o.set_notice("Skipped");
+                    o.controls.remap_skipped = true;
+                    o.set_notice("Skipped. Wait again to stop");
                 }
             }
         }
@@ -464,6 +481,7 @@ fn apply(o: &mut Overlay, pads: &mut PadSystem, c: &Change) -> bool {
     }
     if key == format!("action:{REMAP}") {
         o.controls.remap = Some(0);
+        o.controls.remap_skipped = false;
         return false;
     }
     let st = &mut o.controls;
@@ -564,7 +582,7 @@ pub fn remap_prompt(st: &State, listening: Option<&str>) -> Option<String> {
         Device::Keyboard => KEY_ACTIONS.get(a)?,
         _ => PAD_ACTIONS.get(a)?.0,
     };
-    let stop = if dev == Device::Keyboard { "Esc stops" } else { "Wait to skip, Esc stops" };
+    let stop = if dev == Device::Keyboard { "Esc stops" } else { "Wait to skip" };
     Some(format!("Remap all {}/{}: press {name}. {stop}.", i + 1, keys.len()))
 }
 

@@ -49,6 +49,8 @@ pub enum View {
 pub struct Live {
     /// The setting up / down picks: 0 deadzone, 1 full push, 2 trigger press.
     pub sel: usize,
+    /// Ticks B has been held (the input check's way back).
+    pub hold_b: u32,
     /// The control stick's furthest reach per sector since the view opened.
     pub reach: [f32; TRACE],
 }
@@ -75,7 +77,7 @@ pub struct Calib {
 
 impl View {
     pub fn live() -> View {
-        View::Live(Live { sel: 0, reach: [0.0; TRACE] })
+        View::Live(Live { sel: 0, hold_b: 0, reach: [0.0; TRACE] })
     }
     pub fn calib() -> View {
         View::Calib(Calib { step: Step::Rest, m: ctl::Measured::default() })
@@ -93,6 +95,9 @@ pub struct Snap {
     /// What the game gets from that port this tick.
     pub out: PADStatus,
     pub rings: Rings,
+    /// The port plays with a profile other than the family's own section (a `[port N]` choice, a `match_name`
+    /// profile): the views' changes would not reach it, so they say so instead of writing.
+    pub other_profile: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -117,6 +122,8 @@ pub struct Rings {
     pub feeds: [bool; 2],
     /// From a controller profile (false: Aurora's mapping, no profile for the pad).
     pub profile: bool,
+    /// The stick deadzones are per axis (Aurora's: a cross, not a circle).
+    pub axial: bool,
 }
 
 impl Rings {
@@ -130,6 +137,7 @@ impl Rings {
             click: p.trigger_threshold,
             feeds: [feeds(NativeButton::LeftTrigger2), feeds(NativeButton::RightTrigger2)],
             profile: true,
+            axial: false,
         }
     }
     /// Aurora's mapping (aurora.rs `aurora_read`): its stick deadzones, the trigger activation.
@@ -140,9 +148,11 @@ impl Rings {
             radius: 1.0,
             cdz: f(d.substick, d.use_deadzones),
             tdz: 0.0,
+            // the two triggers' activations are the same in every Aurora config this port writes; the left one's is shown
             click: f(d.left_trigger_activation, d.emulate_triggers),
             feeds: [true, true],
             profile: false,
+            axial: true,
         }
     }
     /// The trigger travel from which the game's byte shields ([`ctl::SHIELD_START`]).
@@ -160,7 +170,7 @@ impl Default for Rings {
 /// The port and values the views show for `device`: a gamepad family's first pad, or the first GC adapter port (a pad
 /// script's port stands in for one in test runs: its values are the same console format).
 pub fn snapshot(pads: &PadSystem, live: &[PADStatus; 4], device: Device) -> Snap {
-    let mut s = Snap { device, port: None, raw: None, out: PADStatus::zeroed(), rings: Rings::default() };
+    let mut s = Snap { device, port: None, raw: None, out: PADStatus::zeroed(), rings: Rings::default(), other_profile: false };
     match device {
         Device::Pad(f) => {
             let Some(i) = pads.last_raw.iter().position(|r| r.as_ref().is_some_and(|r| r.family == f)) else { return s };
@@ -174,7 +184,10 @@ pub fn snapshot(pads: &PadSystem, live: &[PADStatus; 4], device: Device) -> Snap
             });
             s.out = live[i];
             s.rings = match pads.profiles.as_ref().and_then(|set| set.for_port(i, g)) {
-                Some(p) => Rings::of(p),
+                Some(p) => {
+                    s.other_profile = p.name != f.name();
+                    Rings::of(p)
+                }
                 None => Rings::aurora(&pads.dead_zones),
             };
         }
@@ -200,6 +213,7 @@ pub fn tick(o: &mut crate::settings_overlay::Overlay, pads: &mut PadSystem, live
     let snap = snapshot(pads, live, dev);
     o.controls.snap = Some(snap);
     let nav = std::mem::take(&mut o.controls.nav);
+    let kb = std::mem::take(&mut o.controls.nav_kb);
     let leave = nav & PAD_BUTTON_START != 0;
     let Some(view) = o.controls.view.as_mut() else { return };
     match view {
@@ -210,6 +224,15 @@ pub fn tick(o: &mut crate::settings_overlay::Overlay, pads: &mut PadSystem, live
                     let s = ctl::sector(r.l.0, r.l.1, TRACE);
                     v.reach[s] = v.reach[s].max(m.min(1.0));
                 }
+            }
+            if dev == Device::GameCube {
+                // the input check shows B and Start too: Escape, or B held a second, goes back
+                let held = live.iter().any(|p| p.err == PAD_ERR_NONE && p.button & PAD_BUTTON_B != 0);
+                v.hold_b = if held { v.hold_b + 1 } else { 0 };
+                if kb & PAD_BUTTON_B != 0 || v.hold_b >= 60 {
+                    o.controls.view = None;
+                }
+                return;
             }
             if leave || nav & PAD_BUTTON_B != 0 {
                 o.controls.view = None;
@@ -223,7 +246,9 @@ pub fn tick(o: &mut crate::settings_overlay::Overlay, pads: &mut PadSystem, live
                 v.sel = (v.sel + 1) % 3;
             }
             let d = if nav & PAD_BUTTON_RIGHT != 0 { 1 } else if nav & PAD_BUTTON_LEFT != 0 { -1 } else { 0 };
-            if d != 0 {
+            if d != 0 && snap.other_profile {
+                o.set_notice("This port has its own profile");
+            } else if d != 0 && snap.port.is_some() {
                 let sel = v.sel;
                 step_setting(o, pads, f, &snap.rings, sel, d);
             }
@@ -265,6 +290,10 @@ pub fn tick(o: &mut crate::settings_overlay::Overlay, pads: &mut PadSystem, live
                         c.m.rest = c.m.rest.max(mag(raw.l));
                         c.m.c_rest = c.m.c_rest.max(mag(raw.c));
                         c.step = if n <= 1 { Step::Dir(0) } else { Step::Settle(n - 1) };
+                        if n <= 1 && c.m.rest.max(c.m.c_rest) > ctl::DRIFT_MAX {
+                            // past what the deadzone choices can cover: the stick is worn, the values stop at 30%
+                            notice = Some("Drifts a lot: deadzone capped".into());
+                        }
                     }
                 }
                 Step::Dir(i) if b => c.step = if i == 0 { Step::Rest } else { Step::Dir(i - 1) },
@@ -299,6 +328,7 @@ pub fn tick(o: &mut crate::settings_overlay::Overlay, pads: &mut PadSystem, live
                     c.m.rim = [0.0; ctl::RIM_SECTORS];
                     c.step = Step::Rim;
                 }
+                Step::Done(_) if a && snap.other_profile => notice = Some("This port has its own profile".into()),
                 Step::Done(r) if a => {
                     let save = o.save || o.controls.bindings_file.is_some();
                     let mut p = o.controls.own_profile(f).unwrap_or_else(|| Profile::builtin(f));
@@ -327,23 +357,24 @@ fn step_setting(o: &mut crate::settings_overlay::Overlay, pads: &mut PadSystem, 
     match sel {
         0 => p.stick_deadzone = (ctl::pct(rings.dz) + d).clamp(*ctl::DEADZONE_PCT.start(), *ctl::DEADZONE_PCT.end()) as f32 / 100.0,
         1 => p.stick_radius = (ctl::pct(rings.radius) + d).clamp(*ctl::RADIUS_PCT.start(), *ctl::RADIUS_PCT.end()) as f32 / 100.0,
-        _ => {
-            let t = ctl::threshold_pcts();
-            let cur = ctl::pct(rings.click);
-            // the nearest choice, then one step (no wrap: Off stays the low end)
-            let i = (0..t.len()).min_by_key(|&i| (t[i] - cur).abs()).unwrap_or(0) as i32;
-            let i = if t[i as usize] == cur { i + d } else if (t[i as usize] < cur) == (d > 0) { i + d } else { i };
-            p.trigger_threshold = t[i.clamp(0, t.len() as i32 - 1) as usize] as f32 / 100.0;
-        }
+        _ => p.trigger_threshold = next_threshold(ctl::pct(rings.click), d) as f32 / 100.0,
     }
     let save = o.save || o.controls.bindings_file.is_some();
     cp::write_profile(&mut o.controls, pads, f, Some(&p), save);
 }
 
+/// The trigger press choice one step from `cur` percent (pure, tested): from a value between choices (Aurora's 95%
+/// is one) the next choice that way; no wrap, Off (0) is the low end.
+pub fn next_threshold(cur: i32, d: i32) -> i32 {
+    let t = ctl::threshold_pcts();
+    let i = if d > 0 { t.iter().position(|&v| v > cur).unwrap_or(t.len() - 1) } else { t.iter().rposition(|&v| v < cur).unwrap_or(0) };
+    t[i]
+}
+
 /// The view's line under the panel's rule (in place of a row's help).
 pub fn hint(st: &State) -> String {
     match st.view.as_ref() {
-        Some(View::Live(_)) if st.device == Some(Device::GameCube) => "Input as the game reads it. B back".into(),
+        Some(View::Live(_)) if st.device == Some(Device::GameCube) => "Hold B or press Esc to go back".into(),
         Some(View::Live(_)) => "Up/down pick  Left/right change  B back".into(),
         Some(View::Calib(c)) => match c.step {
             Step::Rest => "A start  B back".into(),
@@ -398,6 +429,10 @@ struct StickPic<'a> {
     cy: f32,
     r: f32,
     octagon: bool,
+    /// The gate's radius as a fraction of `r` (the GameCube view keeps headroom past the notches).
+    gate: f32,
+    /// The deadzone is per axis (a cross).
+    axial: bool,
     /// (deadzone, full push) as fractions of the travel; the highlighted one (0 / 1), if any.
     rings: Option<(f32, f32, Option<usize>)>,
     trace: &'a [f32],
@@ -410,19 +445,26 @@ fn draw_stick(b: &mut Batch, a: &Atlas, p: &Pen, k: Ink, s: &StickPic) {
     disc(b, p, cx, cy, r + 4.0, with_alpha(k.div, 0x90));
     line(b, a, p, (cx - r, cy), (cx + r, cy), 1.0, with_alpha(k.muted, 0x40));
     line(b, a, p, (cx, cy - r), (cx, cy + r), 1.0, with_alpha(k.muted, 0x40));
+    let g = r * s.gate;
     if s.octagon {
-        let v: Vec<(f32, f32)> = ctl::DIRECTIONS.iter().map(|d| (cx + d.1 * r, cy - d.2 * r)).collect();
+        let v: Vec<(f32, f32)> = ctl::DIRECTIONS.iter().map(|d| (cx + d.1 * g, cy - d.2 * g)).collect();
         for i in 0..8 {
             line(b, a, p, v[i], v[(i + 1) % 8], 2.0, k.muted);
         }
     } else {
-        ring(b, p, cx, cy, r, 2.0, k.muted);
+        ring(b, p, cx, cy, g, 2.0, k.muted);
     }
     if let Some((dz, full, hi)) = s.rings {
-        // the deadzone: a filled disc (travel read as neutral); the full push: a ring (past it reads as the rim)
-        disc(b, p, cx, cy, dz * r, with_alpha(k.muted, if hi == Some(0) { 0x90 } else { 0x50 }));
-        if hi == Some(0) {
-            ring(b, p, cx, cy, dz * r, 1.5, k.accent);
+        // the deadzone: filled (travel read as neutral; Aurora's is per axis, a cross); the full push: a ring
+        let fill = with_alpha(k.muted, if hi == Some(0) { 0x90 } else { 0x50 });
+        if s.axial {
+            b.rect(p, a, cx - r, cy - dz * r, 2.0 * r, 2.0 * dz * r, fill, 0.0);
+            b.rect(p, a, cx - dz * r, cy - r, 2.0 * dz * r, 2.0 * r, fill, 0.0);
+        } else {
+            disc(b, p, cx, cy, dz * r, fill);
+            if hi == Some(0) {
+                ring(b, p, cx, cy, dz * r, 1.5, k.accent);
+            }
         }
         ring(b, p, cx, cy, full * r, if hi == Some(1) { 2.5 } else { 1.5 }, if hi == Some(1) { k.accent } else { with_alpha(k.accent, 0xA0) });
     }
@@ -522,25 +564,30 @@ pub fn draw(st: &State, b: &mut Batch, a: &Atlas, p: &Pen, k: Ink, x: f32, y: f3
             let connected = s.port.is_some();
             let octagon = gc || matches!(s.device, Device::Pad(Family::Phob));
             let gate = if gc { GC_NOTCH / GC_VIEW } else { 1.0 };
+            let axial = !gc && s.rings.axial;
             let sp = StickPic {
                 cx: x + 82.0,
                 cy: top + 66.0,
-                r: 60.0 * gate,
+                r: 60.0,
                 octagon,
+                gate,
+                axial,
                 rings: (!gc).then_some((s.rings.dz, s.rings.radius, hi)),
                 trace: if gc { &[] } else { &v.reach },
-                dot: connected.then(|| ((stick.0 / gate, stick.1 / gate), dot_colour(k, (o.stickX, o.stickY), !gc && mag(stick) >= s.rings.radius - 0.005))),
+                dot: connected.then(|| (stick, dot_colour(k, (o.stickX, o.stickY), !gc && mag(stick) >= s.rings.radius - 0.005))),
             };
             draw_stick(b, a, p, k, &sp);
             small(b, sp.cx, top + 132.0, k.muted, cmd::ALIGN_CENTER, "Control stick");
             let cp_ = StickPic {
                 cx: x + 196.0,
                 cy: top + 46.0,
-                r: 38.0 * gate,
+                r: 38.0,
                 octagon,
+                gate,
+                axial,
                 rings: (!gc).then_some((s.rings.cdz, 1.0, None)),
                 trace: &[],
-                dot: connected.then(|| ((cstick.0 / gate, cstick.1 / gate), dot_colour(k, (o.substickX, o.substickY), false))),
+                dot: connected.then(|| (cstick, dot_colour(k, (o.substickX, o.substickY), false))),
             };
             draw_stick(b, a, p, k, &cp_);
             small(b, cp_.cx, top + 92.0, k.muted, cmd::ALIGN_CENTER, "C-stick");
@@ -581,8 +628,8 @@ pub fn draw(st: &State, b: &mut Batch, a: &Atlas, p: &Pen, k: Ink, x: f32, y: f3
                         b.rect(p, a, x + 8.0, ly - 3.0, 3.0, 18.0, k.accent, 0.0);
                     }
                     disc(b, p, x + 22.0, ly + 6.5, 4.0, *sw);
-                    b.text(p, a, x + 34.0, ly, ROLE_BODY, if sel { k.text } else { k.muted.max(k.text & 0xFFFF_FFC0) }, cmd::ALIGN_LEFT, 0.0, label);
-                    let shown = if sel { format!("◀ {val}{tag} ▶") } else { format!("{val}{tag}") };
+                    b.text(p, a, x + 34.0, ly, ROLE_BODY, if sel { k.text } else { with_alpha(k.text, 0xC0) }, cmd::ALIGN_LEFT, 0.0, label);
+                    let shown = if sel { format!("◀ {val}{tag} ▶") } else { val.clone() };
                     b.text(p, a, x + w - 16.0, ly, ROLE_VALUE, if sel { k.accent } else { k.text }, cmd::ALIGN_RIGHT, 0.0, &shown);
                     ly += 18.0;
                 }
@@ -591,14 +638,14 @@ pub fn draw(st: &State, b: &mut Batch, a: &Atlas, p: &Pen, k: Ink, x: f32, y: f3
             // the raw values beside the game's: a stick that never reaches its gate is worn, one that reaches it and
             // still reads short is a setting
             b.rect(p, a, x + 10.0, ly - 3.0, w - 20.0, 1.0, k.div, 0.0);
-            cap(b, x + 14.0, ly + 1.0, k.accent, "RAW INPUT");
+            cap(b, x + 14.0, ly + 1.0, k.accent, if gc { "GAME INPUT" } else { "RAW INPUT" });
             ly += 15.0;
             if !connected {
                 small(b, x + 14.0, ly, k.muted, cmd::ALIGN_LEFT, "No controller of this kind is connected.");
                 return;
             }
             if let Some(r) = s.raw {
-                let reach = v.reach.iter().copied().filter(|&m| m > 0.05).fold(f32::MAX, f32::min);
+                let reach = v.reach.iter().copied().filter(|&m| m > 0.5).fold(f32::MAX, f32::min);
                 mono(b, x + 14.0, ly, k.text, &format!("Raw   {} {}  C {} {}  {ll:>2} {}  {rl:>2} {}", signed(r.l.0), signed(r.l.1), signed(r.c.0), signed(r.c.1), frac(r.tl), frac(r.tr)));
                 mono(b, x + 14.0, ly + 14.0, k.muted, &format!("Game  {:+5} {:+5}  C {:+5} {:+5}   L {:3}   R {:3}", o.stickX, o.stickY, o.substickX, o.substickY, o.triggerLeft, o.triggerRight));
                 let line = if v.reach.iter().filter(|&&m| m > 0.5).count() >= TRACE - 2 {
@@ -636,7 +683,7 @@ pub fn draw(st: &State, b: &mut Batch, a: &Atlas, p: &Pen, k: Ink, x: f32, y: f3
             };
             let trace: &[f32] = if matches!(c.step, Step::Rim | Step::Done(_)) { &rim } else { &[] };
             let dot = s.raw.map(|raw| (raw.l, if matches!(c.step, Step::Settle(_)) { k.accent } else { k.text }));
-            draw_stick(b, a, p, k, &StickPic { cx, cy, r, octagon, rings, trace, dot });
+            draw_stick(b, a, p, k, &StickPic { cx, cy, r, octagon, gate: 1.0, axial: false, rings, trace, dot });
             // the eight notches: done, asked now (the arrow points there), still to come
             if let Step::Dir(now) = c.step {
                 let (_, dx, dy) = ctl::DIRECTIONS[now];
@@ -677,7 +724,7 @@ pub fn draw(st: &State, b: &mut Batch, a: &Atlas, p: &Pen, k: Ink, x: f32, y: f3
                 Step::Done(r) => {
                     small(b, tx, top + 84.0, k.text, cmd::ALIGN_LEFT, &format!("Deadzone {}%", r.deadzone));
                     small(b, tx, top + 100.0, k.text, cmd::ALIGN_LEFT, &format!("Full push {}%", r.radius));
-                    small(b, tx, top + 116.0, k.muted, cmd::ALIGN_LEFT, &format!("C-stick deadzone {}%+", r.c_deadzone));
+                    small(b, tx, top + 116.0, k.muted, cmd::ALIGN_LEFT, &format!("C-stick: at least {}%", r.c_deadzone));
                 }
                 _ => {}
             }
@@ -732,6 +779,8 @@ mod tests {
         // a trigger bound to Z feeds no travel: no markers
         ctl::bind_pad(&mut p, 4, Some(NativeButton::LeftTrigger2));
         assert_eq!(Rings::of(&p).feeds, [false, true]);
+        assert_eq!((next_threshold(85, -1), next_threshold(85, 1), next_threshold(95, -1), next_threshold(95, 1)), (80, 90, 90, 100));
+        assert_eq!((next_threshold(97, 1), next_threshold(100, 1), next_threshold(30, -1), next_threshold(0, -1), next_threshold(0, 1)), (100, 100, 0, 0, 30));
         let a = Rings::aurora(&melee_platform::aurora::DeadZones::default());
         assert!(!a.profile && (a.dz - 8000.0 / 32767.0).abs() < 1e-6 && (a.click - 31150.0 / 32767.0).abs() < 1e-6);
     }

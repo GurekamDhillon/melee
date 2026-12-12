@@ -324,15 +324,21 @@ pub fn rim_traced(rim: &[f32; RIM_SECTORS]) -> bool {
     rim.iter().filter(|&&r| r > 0.5).count() >= RIM_SECTORS - 2
 }
 
-/// The values for what was measured (pure, tested): deadzone = drift at rest + 3 points (0..30), radius = the smallest
-/// reach of the eight directions and the traced rim less 2 points (70..100).
+/// Rest drift past this cannot be covered by the deadzone choices with the margin (the value stops at 30%).
+pub const DRIFT_MAX: f32 = (*DEADZONE_PCT.end() - 3) as f32 / 100.0;
+
+/// The values for what was measured (pure, tested): deadzone = drift at rest + 3 points (0..30), radius = the least
+/// reach around the gate less 2 points (70..100). A direction's reach is the better of its A sample and the rim
+/// trace in its sector (a thumb that relaxed as A went down does not shrink it); the other traced sectors count too.
 pub fn calibrate(m: &Measured) -> Calibrated {
     let margin = |rest: f32| ((rest * 100.0).ceil() as i32 + 3).clamp(*DEADZONE_PCT.start(), *DEADZONE_PCT.end());
-    let traced = m.rim.iter().copied().filter(|&r| r > 0.5);
-    let least = m.reach.iter().copied().chain(traced).fold(1.0f32, f32::min);
-    let radius = if least >= 0.99 { 100 } else { ((least * 100.0).floor() as i32 - 2).clamp(*RADIUS_PCT.start(), *RADIUS_PCT.end()) };
-    let w = (0..8).min_by(|&a, &b| m.reach[a].total_cmp(&m.reach[b])).unwrap_or(0);
-    Calibrated { deadzone: margin(m.rest), radius, c_deadzone: margin(m.c_rest), weakest: (w, pct(m.reach[w])) }
+    let step = RIM_SECTORS / 8;
+    let reach: [f32; 8] = std::array::from_fn(|d| m.reach[d].max(m.rim[d * step]));
+    let between = m.rim.iter().enumerate().filter(|(i, &r)| i % step != 0 && r > 0.5).map(|(_, &r)| r);
+    let least = reach.iter().copied().chain(between).fold(1.0f32, f32::min);
+    let radius = ((least * 100.0).floor() as i32 - 2).clamp(*RADIUS_PCT.start(), *RADIUS_PCT.end());
+    let w = (0..8).min_by(|&a, &b| reach[a].total_cmp(&reach[b])).unwrap_or(0);
+    Calibrated { deadzone: margin(m.rest), radius, c_deadzone: margin(m.c_rest), weakest: (w, pct(reach[w])) }
 }
 
 #[cfg(test)]
@@ -428,13 +434,21 @@ mod tests {
         assert_eq!(stick_unit(32767, -32767), (1.0, 1.0));
         // a fresh stick: a small deadzone, the full radius
         let mut m = Measured { rest: 0.01, c_rest: 0.0, reach: [1.0; 8], rim: [1.0; RIM_SECTORS] };
-        assert_eq!(calibrate(&m), Calibrated { deadzone: 4, radius: 100, c_deadzone: 3, weakest: (0, 100) });
-        // a worn one: drift and a short down-left; the radius lets down-left reach a full push
+        assert_eq!(calibrate(&m), Calibrated { deadzone: 4, radius: 98, c_deadzone: 3, weakest: (0, 100) });
+        // a worn one: drift and a short down-left (sector 10) both in the A sample and the rim trace; the radius lets
+        // down-left reach a full push
         m.rest = 0.12;
         m.reach[5] = 0.86;
-        m.rim[10] = 0.88;
+        m.rim[10] = 0.86;
         let c = calibrate(&m);
         assert_eq!((c.deadzone, c.radius, c.weakest), (15, 84, (5, 86)));
+        // an A sample taken with a relaxed thumb: the rim trace in that direction wins
+        m.reach[2] = 0.6;
+        assert_eq!(calibrate(&m).radius, 84);
+        // a sector between the directions reads short: it counts
+        m.rim[11] = 0.8;
+        assert_eq!(calibrate(&m).radius, 78);
+        m.rim[11] = 1.0;
         // a sector never traced does not pull the radius down; drift past the choices stops at 30
         m.rim[3] = 0.0;
         m.rest = 0.5;

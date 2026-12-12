@@ -1147,7 +1147,7 @@ impl Overlay {
                 self.finish_listen(None);
             }
             if mask {
-                if let Some(o) = self.owner {
+                for o in self.owner.into_iter().chain(self.controls.mask_port) {
                     let err = four[o].err;
                     four[o] = PADStatus::zeroed();
                     four[o].err = err;
@@ -1171,29 +1171,17 @@ impl Overlay {
         if opened_now {
             ed = 0;
         }
-        for &k in keys {
-            if k >> 24 != 1 {
-                continue;
-            }
-            ed |= match k & 0xFF_FFFF {
-                1 => PAD_BUTTON_A,
-                2 => PAD_BUTTON_B,
-                4 => PAD_BUTTON_UP,
-                5 => PAD_BUTTON_DOWN,
-                6 => PAD_BUTTON_LEFT,
-                7 => PAD_BUTTON_RIGHT,
-                8 => PAD_TRIGGER_R,
-                _ => 0,
-            };
-        }
+        ed |= key_edges(keys);
         if self.controls.view.is_some() && self.page_name() == crate::controls_page::PAGE {
             // a CONTROLS live view takes the presses (controls_view.rs): the D-pad, A, B, Start; never the sticks,
-            // which are what it shows; no page change, no close
-            self.controls.nav |= ed & (0xF | PAD_BUTTON_A | PAD_BUTTON_B | PAD_BUTTON_START);
+            // which are what it shows; no page change, no close. The device it shows is masked from the game too.
+            let take = 0xF | PAD_BUTTON_A | PAD_BUTTON_B | PAD_BUTTON_START;
+            self.controls.nav |= ed & take;
+            self.controls.nav_kb |= key_edges(keys) & take;
             self.held = 0;
             self.stick_prev = 0;
             if mask {
-                if let Some(o) = self.owner {
+                for o in self.owner.into_iter().chain(self.controls.mask_port) {
                     let err = four[o].err;
                     four[o] = PADStatus::zeroed();
                     four[o].err = err;
@@ -1338,7 +1326,9 @@ impl Overlay {
         }
         let (text, muted, accent, ink, div) = (t[theme::TOK_TEXT as usize], t[theme::TOK_MUTED as usize], t[theme::TOK_ACCENT as usize], t[theme::TOK_ACCENT_INK as usize], t[theme::TOK_DIVIDER as usize]);
         b.text(&p, a, x + 14.0, y + 12.0, ROLE_BIG, text, cmd::ALIGN_LEFT, 0.0, "SETTINGS");
-        b.text(&p, a, x + w - 14.0, y + 16.0, cmd::ROLE_LABEL, muted, cmd::ALIGN_RIGHT, 0.0, if self.window_mode { "L/R or Tab page  B close" } else { "L/R page  B close" });
+        let view = self.controls.view.is_some() && self.page_name() == crate::controls_page::PAGE;
+        let corner = if view { "" } else if self.window_mode { "L/R or Tab page  B close" } else { "L/R page  B close" };
+        b.text(&p, a, x + w - 14.0, y + 16.0, cmd::ROLE_LABEL, muted, cmd::ALIGN_RIGHT, 0.0, corner);
         // tabs: measured in the face they are drawn in, packed, and scrolled so the open page's tab is whole; a tab
         // that would be cut at the panel's edge is not drawn (the strip had "CUS" for CUSTOMIZE)
         let widths: Vec<f32> = self.pages.iter().map(|pg| a.measure(pg.name, cmd::style(cmd::ROLE_LABEL)) + TAB_PAD * 2.0).collect();
@@ -1472,6 +1462,23 @@ impl Overlay {
     pub fn wants_draw(&self) -> bool {
         self.open || self.ticker.is_some() || !self.voice_notice.is_empty()
     }
+}
+
+/// The gd-ui keyboard events as pad edges (Enter A, Escape B, the arrows the D-pad, Tab R).
+fn key_edges(keys: &[u32]) -> u16 {
+    keys.iter()
+        .filter(|&&k| k >> 24 == 1)
+        .map(|&k| match k & 0xFF_FFFF {
+            1 => PAD_BUTTON_A,
+            2 => PAD_BUTTON_B,
+            4 => PAD_BUTTON_UP,
+            5 => PAD_BUTTON_DOWN,
+            6 => PAD_BUTTON_LEFT,
+            7 => PAD_BUTTON_RIGHT,
+            8 => PAD_TRIGGER_R,
+            _ => 0,
+        })
+        .fold(0, |a, b| a | b)
 }
 
 /// A tab's padding each side of its name.
@@ -1935,6 +1942,12 @@ mod tests {
             g.left_y = (-y * 32767.0) as i16;
             g
         };
+        // at rest the C-stick drifts 0.12 (past the built-in 0.10 C-stick deadzone)
+        let rest = |x: f32| {
+            let mut g = pose(x, 0.0);
+            g.right_x = (0.12 * 32767.0) as i16;
+            g
+        };
         const A: u32 = 1 << 24 | 1;
         const B: u32 = 1 << 24 | 2;
         o.input(&idle, &mut idle.clone(), true, true, &[]);
@@ -1948,13 +1961,16 @@ mod tests {
             _ => None,
         };
         assert_eq!(at(&o), Some(Step::Rest));
-        // rest: a little drift; a stick moved during it starts the rest again
-        step(&mut o, &mut pads, &pose(0.05, 0.0), &[A]);
+        // rest: a little drift; a stick moved during it starts the rest again, B too
+        step(&mut o, &mut pads, &rest(0.05), &[A]);
         step(&mut o, &mut pads, &pose(0.8, 0.0), &[]);
         assert_eq!(at(&o), Some(Step::Rest));
-        step(&mut o, &mut pads, &pose(0.05, 0.0), &[A]);
+        step(&mut o, &mut pads, &rest(0.05), &[A]);
+        step(&mut o, &mut pads, &rest(0.05), &[B]);
+        assert_eq!(at(&o), Some(Step::Rest));
+        step(&mut o, &mut pads, &rest(0.05), &[A]);
         for _ in 0..crate::controls_view::SETTLE_TICKS {
-            step(&mut o, &mut pads, &pose(0.05, 0.0), &[]);
+            step(&mut o, &mut pads, &rest(0.05), &[]);
         }
         assert_eq!(at(&o), Some(Step::Dir(0)));
         // up: the wrong way is refused, then the right one taken; B steps back, A takes it again
@@ -1971,27 +1987,75 @@ mod tests {
             step(&mut o, &mut pads, &pose(d.1 * m, d.2 * m), &[A]);
         }
         assert_eq!(at(&o), Some(Step::Rim));
-        // the rim: half of it is not enough; then all the way round
+        // the rim (down-left worn there too): half of it is not enough; B steps back to the last direction
+        let rim = |a: f32| {
+            let m = if melee_platform::controls::sector(a.sin(), a.cos(), 16) == 10 { 0.84 } else { 0.96 };
+            pose(a.sin() * m, a.cos() * m)
+        };
         for t in 0..8 {
-            let a = t as f32 / 16.0 * std::f32::consts::TAU;
-            step(&mut o, &mut pads, &pose(a.sin() * 0.96, a.cos() * 0.96), &[]);
+            step(&mut o, &mut pads, &rim(t as f32 / 16.0 * std::f32::consts::TAU), &[]);
         }
         step(&mut o, &mut pads, &base, &[A]);
         assert_eq!(at(&o), Some(Step::Rim));
+        step(&mut o, &mut pads, &base, &[B]);
+        assert_eq!(at(&o), Some(Step::Dir(7)));
+        step(&mut o, &mut pads, &pose(-0.68, 0.68), &[A]);
         for t in 0..32 {
-            let a = t as f32 / 32.0 * std::f32::consts::TAU;
-            step(&mut o, &mut pads, &pose(a.sin() * 0.96, a.cos() * 0.96), &[]);
+            step(&mut o, &mut pads, &rim((t as f32 + 0.5) / 32.0 * std::f32::consts::TAU), &[]);
         }
         step(&mut o, &mut pads, &base, &[A]);
         let Some(Step::Done(r)) = at(&o) else { panic!("{:?}", at(&o)) };
-        assert_eq!((r.deadzone, r.radius, r.weakest.0), (8, 81, 5));
-        // A saves into the family's section (the C-stick deadzone only ever raised), and the live view opens
+        assert_eq!((r.deadzone, r.radius, r.c_deadzone, r.weakest.0), (8, 81, 15, 5));
+        // B: the rim again; Start leaves without writing
+        step(&mut o, &mut pads, &base, &[B]);
+        assert_eq!(at(&o), Some(Step::Rim));
+        o.controls.view = Some(View::calib());
+        let mut l = idle;
+        l[0].button = PAD_BUTTON_START;
+        o.input(&l, &mut l.clone(), true, false, &[]);
+        cp::tick(&mut o, &mut pads, &l, &[]);
+        assert!(o.controls.view.is_none() && o.open);
+        assert!(!dir.join("controllers.ini").exists());
+        // the whole run again, then A saves into the family's section (the C-stick deadzone raised to the drift's
+        // 15%), and the live view opens
+        o.controls.view = Some(View::calib());
+        step(&mut o, &mut pads, &rest(0.05), &[A]);
+        for _ in 0..crate::controls_view::SETTLE_TICKS {
+            step(&mut o, &mut pads, &rest(0.05), &[]);
+        }
+        for (i, d) in melee_platform::controls::DIRECTIONS.iter().enumerate() {
+            let m = if i == 5 { 0.84 } else { 0.97 };
+            step(&mut o, &mut pads, &pose(d.1 * m, d.2 * m), &[A]);
+        }
+        for t in 0..32 {
+            step(&mut o, &mut pads, &rim((t as f32 + 0.5) / 32.0 * std::f32::consts::TAU), &[]);
+        }
+        step(&mut o, &mut pads, &base, &[A]);
         step(&mut o, &mut pads, &base, &[A]);
         assert!(matches!(o.controls.view, Some(View::Live(_))));
         let ini = std::fs::read_to_string(dir.join("controllers.ini")).unwrap();
-        assert!(ini.contains("[profile ds4]") && ini.contains("stick_deadzone = 0.08") && ini.contains("stick_radius = 0.81") && ini.contains("cstick_deadzone = 0.10"), "{ini}");
-        step(&mut o, &mut pads, &base, &[B]);
-        assert!(o.controls.view.is_none() && o.open);
+        assert!(ini.contains("[profile ds4]") && ini.contains("stick_deadzone = 0.08") && ini.contains("stick_radius = 0.81") && ini.contains("cstick_deadzone = 0.15"), "{ini}");
+        // in the live view the stick being shown never moves the selection, and the shown pad is masked from the game
+        let sel = |o: &Overlay| match &o.controls.view {
+            Some(View::Live(v)) => v.sel,
+            _ => 99,
+        };
+        step(&mut o, &mut pads, &pose(0.0, -1.0), &[]);
+        step(&mut o, &mut pads, &pose(0.0, -1.0), &[]);
+        assert_eq!(sel(&o), 0);
+        let mut l = idle;
+        pads.gamepads = GamepadSource::Fixed([Some(pose(0.0, -1.0)), None, None, None]);
+        pads.read(&mut l);
+        let mut four = l;
+        o.input(&l, &mut four, true, false, &[]);
+        assert!(l[0].stickY < 0 && four[0].stickY == 0 && four[0].err == l[0].err, "port 1 masked while it is shown");
+        // closing the overlay closes the view
+        o.input(&idle, &mut idle.clone(), true, true, &[]);
+        o.input(&idle, &mut idle.clone(), true, false, &[]);
+        cp::tick(&mut o, &mut pads, &idle, &[]);
+        assert!(!o.open && o.controls.view.is_none());
+        o.input(&idle, &mut idle.clone(), true, true, &[]);
+        assert!(o.open && o.select_page("CONTROLS"));
         // Remap all: A on it, then each button in turn (let go between); Square for A, Cross for B ...
         step(&mut o, &mut pads, &base, &[]);
         o.row = o.rows().iter().position(|r| r.key == cp::REMAP).unwrap();
@@ -2010,7 +2074,21 @@ mod tests {
             step(&mut o, &mut pads, &base, &[]);
         }
         assert_eq!(o.listening(), Some(format!("{}2", cp::BIND).as_str()), "X is asked for next");
-        // Escape stops the pass: what was bound stays
+        // a time out skips X; a second one in a row stops the pass (a pad has no Escape)
+        for _ in 0..cp::LISTEN_TICKS + 2 {
+            step(&mut o, &mut pads, &base, &[]);
+        }
+        assert_eq!(o.listening(), Some(format!("{}3", cp::BIND).as_str()), "skipped to Y");
+        for _ in 0..cp::LISTEN_TICKS + 2 {
+            step(&mut o, &mut pads, &base, &[]);
+        }
+        assert!(o.listening().is_none());
+        assert_eq!(o.notice.as_ref().map(|n| n.0.as_str()), Some("Remap stopped"));
+        // Escape stops it too: what was bound stays
+        o.row = o.rows().iter().position(|r| r.key == cp::REMAP).unwrap();
+        step(&mut o, &mut pads, &base, &[A]);
+        step(&mut o, &mut pads, &base, &[]);
+        assert_eq!(o.listening(), Some(format!("{}0", cp::BIND).as_str()));
         step(&mut o, &mut pads, &base, &[B]);
         step(&mut o, &mut pads, &base, &[]);
         assert!(o.listening().is_none());

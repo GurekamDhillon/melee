@@ -987,7 +987,8 @@ pub unsafe fn gmMainLib_8015ED80(arg0: i8) {
     (*gmMainLib_GetGamePrefs()).sound_balance = arg0;
 }
 
-/// Unlock-everything (MELEE_UNLOCK_ALL, forced on in netplay): the getters report everything
+/// Unlock-everything (MELEE_UNLOCK_ALL, else the settings overlay's row, default on; always on in netplay and online,
+/// melee_engine `pc_unlock_all`): the getters report everything
 /// unlocked and hand out a scratch copy, so the game's unlock writes never change the card.
 static mut gmMainLib_PcUnlockedChars: u16 = 0;
 static mut gmMainLib_PcUnlockedStages: u16 = 0;

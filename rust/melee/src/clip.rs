@@ -27,7 +27,7 @@ fn log(m: &str) {
     eprintln!("clip: {m}");
 }
 
-const USAGE: &str = "usage: melee clip --iso DISC.iso --replay FILE.slp (--auto [--max N] [--min-score S] | --from F --to F | --last SECS) --out CLIP.mp4|DIR [--size 1920x1080] [--scale N] [--fps 60] [--codec h264|hevc|av1] [--bitrate 20M] [--msaa N] [--hash-out CSV] [--music on|off|file:TRACK] [--include-cpu] [--throw-followups N] | --replay FILE.slp --moments [--moments-n N] (numbers only)";
+const USAGE: &str = "usage: melee clip --iso DISC.iso --replay FILE.slp (--auto [--max N] [--min-score S] | --from F --to F | --last SECS) --out CLIP.mp4|DIR [--size 1920x1080] [--scale N] [--fps 60] [--codec h264|hevc|av1] [--bitrate 20M] [--msaa N] [--hash-out CSV] [--music on|off|file:TRACK] [--include-cpu] [--throw-followups N] [--hide-names] [--hide-hud] | --replay FILE.slp --moments [--moments-n N] (numbers only)";
 
 /// Exit codes: nothing clip-worthy (`--auto`), and a replay that does not play back exactly.
 pub const EXIT_NOTHING: u8 = 3;
@@ -629,6 +629,8 @@ pub fn clip(args: &[String]) -> ExitCode {
         Ok(v) => v,
         Err(e) => return fail(format!("--replay {path}: {e}")),
     };
+    // --hide-names / --hide-hud (hide.rs): render-callback masks only, set before the boot binds the seams
+    crate::hide::apply(args, "clip");
     let booted = crate::engine_disc(&iso).and_then(|disc| melee_engine::Engine::boot_vs(disc, 64 << 20, melee_platform::PadSystem::headless(), scn));
     crate::install_replay(pl);
     let mut e = match booted {
@@ -1214,8 +1216,10 @@ pub fn batch(args: &[String]) -> ExitCode {
             pass.extend([k.to_string(), v]);
         }
     }
-    if args.iter().any(|a| a == "--include-cpu") {
-        pass.push("--include-cpu".into());
+    for k in ["--include-cpu", "--hide-names", "--hide-hud"] {
+        if args.iter().any(|a| a == k) {
+            pass.push(k.into());
+        }
     }
     let (cores, free_mb) = machine();
     let by_ram = free_mb.map_or(8, |m| (m.saturating_sub(4096) / SCAN_MB).max(1) as usize);

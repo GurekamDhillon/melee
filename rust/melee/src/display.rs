@@ -23,7 +23,7 @@ display options (flag > MELEE_<KEY> env > settings.cfg key > default):
   --msaa 1|2|4|8                   multisample anti-aliasing of the EFB pass (falls back to what the GPU supports).
                                    Key `msaa`, default 1 (off; auto render scale already supersamples small windows).
   --anisotropy 1|2|4|8|16          anisotropic filtering of the game's textures (presentation only; capped at what the
-                                   GPU supports). Key `anisotropy`, default 4 (exported to the
+                                   GPU supports; off in low-spec mode). Key `anisotropy`, default 16 (exported to the
                                    renderer as MELEE_ANISO, which it replaces).
   --vsync on|off                   Key `vsync`, default on.
   --widescreen-mode renderer|camera
@@ -166,10 +166,10 @@ impl Display {
         // a saved value it cannot read is the default (as msaa: a settings file never stops the game)
         let anisotropy = match get("--anisotropy") {
             Some(v) => parse_aniso(&v).ok_or_else(|| bad("anisotropy", &v))?,
-            None => lookup("anisotropy").map_or(4, |v| {
+            None => lookup("anisotropy").map_or(16, |v| {
                 parse_aniso(&v).unwrap_or_else(|| {
-                    eprintln!("display: saved anisotropy '{}' is not 1/2/4/8/16: using 4", v.trim());
-                    4
+                    eprintln!("display: saved anisotropy '{}' is not 1/2/4/8/16: using 16", v.trim());
+                    16
                 })
             }),
         };
@@ -334,7 +334,7 @@ mod tests {
     fn defaults_and_precedence() {
         let none = |_: &str| None;
         let d = Display::resolve(&a(&[]), &mut { none }).unwrap();
-        assert_eq!(d, Display { widescreen: false, fullscreen: FullscreenMode::Off, window: (1280, 960), render_scale: None, msaa: 1, anisotropy: 4, vsync: true, camera_widescreen: false, fps_cap: 0, vrr: "auto".into(), interp: false, extrapolate: false, frame_latency: 2 });
+        assert_eq!(d, Display { widescreen: false, fullscreen: FullscreenMode::Off, window: (1280, 960), render_scale: None, msaa: 1, anisotropy: 16, vsync: true, camera_widescreen: false, fps_cap: 0, vrr: "auto".into(), interp: false, extrapolate: false, frame_latency: 2 });
         // an old saved "auto" reads as off
         assert!(!Display::resolve(&a(&["--interp", "auto"]), &mut { none }).unwrap().interp);
         let d = Display::resolve(&a(&["--fps-cap", "144", "--vrr", "on", "--interp", "on", "--interp-mode", "extrapolate", "--widescreen-mode", "camera", "--frame-latency", "1"]), &mut { none }).unwrap();
@@ -362,7 +362,7 @@ mod tests {
         assert_eq!(Display::resolve(&a(&["--anisotropy", "off"]), &mut { none }).unwrap().anisotropy, 1);
         assert!(Display::resolve(&a(&["--anisotropy", "3"]), &mut { none }).is_err());
         assert_eq!(Display::resolve(&a(&[]), &mut |k: &str| (k == "anisotropy").then(|| "8".to_string())).unwrap().anisotropy, 8);
-        assert_eq!(Display::resolve(&a(&[]), &mut |k: &str| (k == "anisotropy").then(|| "junk".to_string())).unwrap().anisotropy, 4);
+        assert_eq!(Display::resolve(&a(&[]), &mut |k: &str| (k == "anisotropy").then(|| "junk".to_string())).unwrap().anisotropy, 16);
         assert!(Display::resolve(&a(&["--window", "big"]), &mut { none }).is_err());
     }
 

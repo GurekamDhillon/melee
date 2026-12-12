@@ -559,7 +559,7 @@ pub struct Renderer {
     /// Anisotropic filtering of the game's textures (`MELEE_ANISO`, 1 = off; [`Renderer::set_anisotropy`] changes it
     /// live). Applied to samplers whose min, mag and mip filters are all linear (wgpu allows it only there).
     pub aniso: u32,
-    /// The largest anisotropy this device takes (16, or 1 without `DownlevelFlags::ANISOTROPIC_FILTERING`).
+    /// The largest anisotropy this renderer uses ([`aniso_limit`]: the device's, 1 in low-spec mode).
     aniso_max: u32,
     /// The logical EFB size GX coordinates are in (the constructor's `width` x `height`: 640x480 for the game).
     base: (u32, u32),
@@ -1927,7 +1927,9 @@ impl Renderer {
         if samples != want {
             eprintln!("gx: MSAA {want}x not supported by {} for the EFB formats ({COLOR_FORMAT:?} / {DEPTH_FORMAT:?}): using {samples}x", adapter_info.name);
         }
-        let aniso_max = if adapter.get_downlevel_capabilities().flags.contains(wgpu::DownlevelFlags::ANISOTROPIC_FILTERING) { 16 } else { 1 };
+        // low-spec: filtering stays off unless the player asked for it (MELEE_ANISO_EXPLICIT, as MSAA's)
+        let device_aniso = adapter.get_downlevel_capabilities().flags.contains(wgpu::DownlevelFlags::ANISOTROPIC_FILTERING);
+        let aniso_max = aniso_limit(device_aniso, lowspec, std::env::var_os("MELEE_ANISO_EXPLICIT").is_some());
         SUPPORTED_ANISO.store(aniso_max, std::sync::atomic::Ordering::Relaxed);
         let aniso = clamp_aniso(Self::env_aniso(), aniso_max);
         let (width, height) = Self::target_size(base, scale, aspect, device.limits().max_texture_dimension_2d);
@@ -3687,9 +3689,19 @@ fn supported_msaa_mask(adapter: &wgpu::Adapter, features: wgpu::Features) -> u32
     m
 }
 
-/// The largest anisotropy the renderer's device supports (16, or 1 without anisotropic filtering); 0 until a renderer
-/// exists. The settings overlay offers only the levels up to it.
+/// The largest anisotropy the renderer uses ([`aniso_limit`]: 16, or 1 without anisotropic filtering or in low-spec
+/// mode); 0 until a renderer exists. The settings overlay offers only the levels up to it.
 pub static SUPPORTED_ANISO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The renderer's anisotropy cap: 16 on a device with anisotropic filtering, 1 without; low-spec mode (integrated
+/// GPUs, the double-click start) forces 1 unless the player named a level (`explicit`), as it does MSAA.
+pub fn aniso_limit(device: bool, lowspec: bool, explicit: bool) -> u32 {
+    if !device || (lowspec && !explicit) {
+        1
+    } else {
+        16
+    }
+}
 
 /// The largest power of two in 1..=16 not above `want` nor `max`; 1 for 0.
 pub fn clamp_aniso(want: u32, max: u32) -> u32 {
@@ -3872,6 +3884,16 @@ mod lowspec_tests {
         assert_eq!(clamp_aniso(16, 1), 1);
         assert_eq!(clamp_aniso(4, 0), 1);
         assert_eq!(clamp_aniso(16, 8), 8);
+    }
+
+    #[test]
+    fn lowspec_forces_anisotropy_off_unless_asked() {
+        assert_eq!(aniso_limit(true, false, false), 16);
+        assert_eq!(aniso_limit(true, true, false), 1);
+        assert_eq!(aniso_limit(true, true, true), 16);
+        assert_eq!(aniso_limit(false, false, true), 1);
+        // a saved 16x then runs (and shows) as off
+        assert_eq!(clamp_aniso(16, aniso_limit(true, true, false)), 1);
     }
 
     #[test]

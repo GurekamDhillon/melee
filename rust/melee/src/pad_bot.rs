@@ -336,6 +336,9 @@ pub struct Bot {
     shield: u32,
     /// frames left of a full hop's held jump (onto the platform the opponent stands on)
     climb: u32,
+    /// reads spent standing with nothing to do (an opponent out of reach), and the walk that breaks such a stall
+    idle: u32,
+    wander: u32,
     /// a climb's double jump is still to come (at the full hop's top, when the platform is still above)
     going_up: bool,
     /// `MELEE_PAD_BOT_EXCURSION=N` (the recovery test): every N reads, off the nearest edge on purpose; every other
@@ -371,6 +374,8 @@ impl Bot {
             retreat: 0,
             shield: 0,
             climb: 0,
+            idle: 0,
+            wander: 0,
             going_up: false,
             excursion: None,
             exc: 0,
@@ -436,7 +441,18 @@ impl Bot {
             self.note = Some(Note::Counters);
         }
         let stage = stage_of(v.grkind, self.edge_env);
-        Some(self.decide(&me, &op, stage, now))
+        let p = self.decide(&me, &op, stage, now);
+        // a stall (an opponent out of reach, a respawn wait) breaks after 5 s: a short walk to the centre
+        if p == Pad::default() && !me.air && self.phase == Phase::Approach {
+            self.idle += 1;
+            if self.idle > 300 {
+                self.idle = 0;
+                self.wander = 40;
+            }
+        } else {
+            self.idle = 0;
+        }
+        Some(p)
     }
 
     fn decide(&mut self, me: &Fighter, op: &Fighter, s: Stage, now: u64) -> Pad {
@@ -477,7 +493,8 @@ impl Bot {
             if now % n == 0 {
                 self.exc_due = true;
             }
-            if self.exc == 0 && self.exc_due && !me.air && actionable(me.action) {
+            // (from the main stage only: off a platform's end is not off the stage)
+            if self.exc == 0 && self.exc_due && !me.air && actionable(me.action) && me.y < s.ground + 5.0 {
                 self.exc_due = false;
                 self.c.excursions += 1;
                 self.exc = if self.c.excursions % 2 == 1 { 1 } else { 2 };
@@ -549,6 +566,13 @@ impl Bot {
             self.pause -= 1;
             return Pad::default();
         }
+        if self.wander > 0 {
+            self.wander -= 1;
+            if !me.air && me.x.abs() > 8.0 {
+                return Pad::stick(center * 60, 0);
+            }
+            self.wander = 0;
+        }
         let dir = if op.x >= me.x { 1 } else { -1 };
         let fdir = if me.facing >= 0.0 { 1 } else { -1 };
         let dist = (op.x - me.x).abs();
@@ -595,7 +619,9 @@ impl Bot {
                     }
                     return Pad::stick(if can_go(dir) && me.x.abs() < s.edge - 18.0 { dir * 40 } else { center * 60 }, 0);
                 }
-                if dead(op.action) || op.x.abs() > s.edge + 2.0 || op.y < s.ground - 6.0 {
+                // (a platform reaching past the ledge's x, Yoshi's Story's side ones, is still on the stage)
+                let op_off = (op.x.abs() > s.edge + 2.0 && (op.air || op.y < s.ground + 5.0)) || op.y < s.ground - 6.0;
+                if dead(op.action) || op_off {
                     // the opponent is off the stage or respawning: hold the centre, wait
                     return if me.x.abs() > s.edge * 0.5 { Pad::stick(center * 60, 0) } else { Pad::default() };
                 }
@@ -774,7 +800,8 @@ impl Bot {
             let (dx, dy) = (ledge_x - me.x, s.ground - me.y);
             let reach = (dx * dx + dy * dy).sqrt();
             let go = match upb {
-                UpB::Aimed => reach < up_b_reach(me.kind) || me.y < s.ground - 25.0,
+                // (above the ledge's height it drifts in unless the stage is too far for that)
+                UpB::Aimed => (reach < up_b_reach(me.kind) && me.y < s.ground + 10.0) || me.y < s.ground - 25.0 || gap > up_b_reach(me.kind) * 0.8,
                 _ => me.y < s.ground + 8.0,
             };
             if go {
@@ -795,8 +822,9 @@ impl Bot {
         let side = if me.x > 0.0 { 1.0 } else { -1.0 };
         match upb {
             UpB::Aimed => {
-                let tx = side * (s.edge + 2.0);
-                let ty = s.ground + 12.0;
+                // from below the stage's top: just above the ledge; from above it: onto the stage, well inside (the
+                // ledge may be taken, and a dash down past it falls)
+                let (tx, ty) = if me.y > s.ground + 5.0 { (side * (s.edge - 20.0), s.ground + 5.0) } else { (side * (s.edge + 2.0), s.ground + 12.0) };
                 let (dx, dy) = (tx - me.x, ty - me.y);
                 let n = (dx * dx + dy * dy).sqrt().max(0.001);
                 Pad::stick((dx / n * 95.0) as i32, (dy / n * 95.0) as i32)
@@ -1328,6 +1356,24 @@ mod tests {
         let me = Fighter { x: s.edge + 10.0, y: s.ground - 2.0, ..me };
         let p = b.step(&view(me, f(0.0, 0.0), GR_OLDPUPUPU)).unwrap();
         assert!(p.sx < 0, "then in: {p:?}");
+    }
+
+    #[test]
+    fn above_the_ledge_the_aim_is_onto_the_stage() {
+        let s = stage_of(GR_BATTLE, None);
+        let mut b = Bot::new(0, 1, 3, None);
+        // high and close: no up-B yet (it drifts in)
+        let me = Fighter { air: true, vy: -1.0, jumps_used: 2, ..f(-(s.edge + 4.0), s.ground + 40.0) };
+        let p = b.step(&view(me, f(0.0, 0.0), GR_BATTLE)).unwrap();
+        assert_eq!(p.buttons & BTN_B, 0);
+        assert!(p.sx > 0);
+        // high and far: the up-B, aimed down into the stage, not past the ledge
+        let me = Fighter { x: -(s.edge + 60.0), ..me };
+        assert_eq!(b.step(&view(me, f(0.0, 0.0), GR_BATTLE)).unwrap().buttons, BTN_B);
+        let p = b.step(&view(Fighter { action: 360, ..me }, f(0.0, 0.0), GR_BATTLE)).unwrap();
+        assert!(p.sx > 0 && p.sy < 0, "{p:?}");
+        let dx = -(s.edge - 20.0) - me.x;
+        assert!((p.sx as f32 / p.sy as f32 - dx / (s.ground + 5.0 - me.y)).abs() < 0.1);
     }
 
     #[test]

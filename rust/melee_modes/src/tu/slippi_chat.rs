@@ -567,7 +567,8 @@ pub fn window_open() -> bool {
 }
 
 /// End of `mnCharSel_Scene_OnEnter` on the online select (`InitOnlineCSS`): the scene's last objects went with the
-/// old scene without their destructors, so everything starts over; the slpCSS model file is loaded.
+/// old scene without their destructors, so everything starts over; the slpCSS model file is loaded (the scene's heap
+/// holds it: loaded again at every select entry, the rematch's in-memory one too).
 pub unsafe fn enter() {
     use super::mncharsel::ext;
     SLPCSS = core::ptr::null_mut();
@@ -581,23 +582,82 @@ pub unsafe fn enter() {
         s.outbox = 0;
         s.n_in = 0;
     });
-    // Slippi 3.7.0 names the file SlippiCSS_gui.dat, the older layer slpCSS.dat; symbol slpCSS in both (Hero's
-    // SceneLoadCSS). Without either the select runs without chat.
-    let file = [c"SlippiCSS_gui.dat", c"slpCSS.dat"].into_iter().find(|f| melee_runtime::tu::lbfile::ext::DVDConvertPathToEntrynum(f.as_ptr()) >= 0);
-    let Some(file) = file else {
-        eprintln!("online css: chat: no SlippiCSS_gui.dat or slpCSS.dat, no chat");
+    // The models come from slpCSS.dat, the file Hero's SceneLoadCSS loads (Slippi v3.5.0's, served by the system-file
+    // layer whenever the Slippi menus are). Slippi 3.7.0's SlippiCSS_gui.dat has the same symbol, but 14 of its
+    // pointers are `slp:` externs into MnSlChr.usd / IfVsCam.usd / MnMaAll.usd that Slippi's own loader patches in and
+    // nothing here resolves (lbArchive_InitializeDAT locates every extern at null): the bubble's PObj vertex list and
+    // the window's materials and textures read as null, and the first bubble's draw faulted in setupArrayDesc (owner
+    // crash, 0.1.0 Dec 12). So SlippiCSS_gui.dat is only a fallback, and either file's models must be whole.
+    for file in [c"slpCSS.dat", c"SlippiCSS_gui.dat"] {
+        if melee_runtime::tu::lbfile::ext::DVDConvertPathToEntrynum(file.as_ptr()) < 0 {
+            continue;
+        }
+        let name = file.to_str().unwrap_or("?");
+        let ar = ext::lbArchive_LoadArchive(file.as_ptr());
+        let css = if ar.is_null() { core::ptr::null_mut() } else { ext::HSD_ArchiveGetPublicAddress(ar, c"slpCSS".as_ptr()) as *mut SlpCss };
+        if css.is_null() || (*css).chat_window.is_null() || (*css).chat_message.is_null() {
+            eprintln!("online css: chat: {name} has no chat models");
+            continue;
+        }
+        if let Err(why) = model_whole((*css).chat_window).and_then(|_| model_whole((*(*css).chat_message).joint)) {
+            eprintln!("online css: chat: {name}'s chat models are not whole ({why}), not used");
+            continue;
+        }
+        SLPCSS = css;
+        eprintln!("online css: chat: ready ({name})");
         return;
-    };
-    let ar = ext::lbArchive_LoadArchive(file.as_ptr());
-    if !ar.is_null() {
-        SLPCSS = ext::HSD_ArchiveGetPublicAddress(ar, c"slpCSS".as_ptr()) as *mut SlpCss;
     }
-    if SLPCSS.is_null() || (*SLPCSS).chat_window.is_null() || (*SLPCSS).chat_message.is_null() {
-        eprintln!("online css: chat: {} has no chat models, no chat", file.to_str().unwrap_or("?"));
-        SLPCSS = core::ptr::null_mut();
-        return;
+    eprintln!("online css: chat: no usable slpCSS.dat or SlippiCSS_gui.dat, no chat");
+}
+
+/// Every part of the model under `joint` the draw reads is there (a pointer an unresolved extern left null would fault
+/// in the draw: `setupArrayDesc` on a PObj's vertex list, the material and texture setup on its MObj / TObj): each
+/// joint's DObjs have a material, every texture an image with its texels, every PObj a vertex list and a display list.
+unsafe fn model_whole(joint: *mut HSD_Joint) -> Result<(), &'static str> {
+    if joint.is_null() {
+        return Err("no joint");
     }
-    eprintln!("online css: chat: ready ({})", file.to_str().unwrap_or("?"));
+    // the joint tree's own pointers are relocations, never externs: a bounded walk all the same
+    let mut stack = std::vec![joint];
+    let mut seen = 0;
+    while let Some(j) = stack.pop() {
+        seen += 1;
+        if seen > 4096 {
+            return Err("joint tree too large");
+        }
+        let flags = (*j).flags;
+        if flags & (melee_runtime::jobj::JOBJ_PTCL | melee_runtime::jobj::JOBJ_SPLINE) == 0 {
+            let mut d = (*j).u.dobjdesc;
+            while !d.is_null() {
+                let m = (*d).mobjdesc;
+                if m.is_null() {
+                    return Err("a DObj without a material");
+                }
+                let mut t = (*m).texdesc;
+                while !t.is_null() {
+                    if (*t).imagedesc.is_null() || (*(*t).imagedesc).image_ptr.is_null() {
+                        return Err("a texture without its image");
+                    }
+                    t = (*t).next;
+                }
+                let mut p = (*d).pobjdesc;
+                while !p.is_null() {
+                    if (*p).verts.is_null() || (*p).display.is_null() {
+                        return Err("a PObj without its vertex or display list");
+                    }
+                    p = (*p).next;
+                }
+                d = (*d).next;
+            }
+        }
+        if !(*j).next.is_null() {
+            stack.push((*j).next);
+        }
+        if flags & melee_runtime::jobj::JOBJ_INSTANCE == 0 && !(*j).child.is_null() {
+            stack.push((*j).child);
+        }
+    }
+    Ok(())
 }
 
 /// End of `mnCharSel_Scene_OnFrame` on the online select (`UpdateOnlineCSS`): `port` is the select's pad, `request`
@@ -759,8 +819,10 @@ unsafe fn add_bubble(player: u8, id: u8) {
     super::gm_1601::gm_8016895C(jobj, desc, 0);
     ext::HSD_JObjReqAnimAll(jobj, 0.0);
     let gobj = ext::GObj_Create(4, 5, 0x80);
-    // the row rides in the user data word, for the proc (no destructor: the row is let go by the proc)
-    ext::GObj_InitUserData(gobj, 4, None, (row + 1) as *mut core::ffi::c_void);
+    // the row rides in the user data word, for the proc. The object's free calls a user-data destructor whenever user
+    // data is set (GObj_RemoveUserData asserts one: with None the first bubble's free aborted), so it gets one that
+    // does nothing: the proc lets the row go, and a select that leaves with a bubble up starts over at its next entry.
+    ext::GObj_InitUserData(gobj, 4, Some(bubble_user_data_free), (row + 1) as *mut core::ffi::c_void);
     ext::HSD_GObjObject_80390A70(gobj, melee_runtime::tu::gobj_native::HSD_GObj_JObjKind, jobj.cast());
     ext::GObj_SetupGXLink(gobj, Some(ext::HSD_GObj_JObjCallback), 3, 0x81);
     ext::HSD_GObj_SetupProc(gobj, Some(bubble_proc), 4);
@@ -775,6 +837,10 @@ unsafe fn add_bubble(player: u8, id: u8) {
     }
     eprintln!("online css: chat: bubble row {row}: player {player} message {id:#04x}");
 }
+
+/// The bubble's user-data destructor (Slippi's `FreeChatMessage` frees its message record; here the word is the row,
+/// which nothing owns).
+unsafe extern "C" fn bubble_user_data_free(_row: *mut core::ffi::c_void) {}
 
 /// `CreateChatMessageTextFromLocalSysText`: the bubble's text in the scene's world, hidden until the bubble is in,
 /// on link 3 (the bubbles' own) while it is made.
@@ -859,6 +925,50 @@ unsafe extern "C" fn bubble_proc(gobj: *mut HSD_GObj) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A model with an extern-null pointer (SlippiCSS_gui.dat's `slp:` externs, unresolved) is refused before it is
+    /// drawn; a whole one passes.
+    #[test]
+    fn a_model_with_a_null_vertex_list_or_texture_is_not_whole() {
+        unsafe {
+            let mut verts = HSD_VtxDescList::zeroed();
+            let mut display = [0u8; 32];
+            let mut texels = [0u8; 32];
+            let mut image = HSD_ImageDesc::zeroed();
+            image.image_ptr = texels.as_mut_ptr();
+            let mut tex = _HSD_TObjDesc::zeroed();
+            tex.imagedesc = &mut image;
+            let mut mat = _HSD_MObjDesc::zeroed();
+            mat.texdesc = &mut tex;
+            let mut pobj = HSD_PObjDesc::zeroed();
+            pobj.verts = &mut verts;
+            pobj.display = display.as_mut_ptr();
+            let mut dobj = HSD_DObjDesc::zeroed();
+            dobj.mobjdesc = &mut mat;
+            dobj.pobjdesc = &mut pobj;
+            let mut child = HSD_Joint::zeroed();
+            child.u.dobjdesc = &mut dobj;
+            let mut root = HSD_Joint::zeroed();
+            root.child = &mut child;
+            assert_eq!(model_whole(&mut root), Ok(()));
+            pobj.verts = core::ptr::null_mut();
+            assert!(model_whole(&mut root).is_err(), "the bubble's PObj without its vertex list");
+            pobj.verts = &mut verts;
+            image.image_ptr = core::ptr::null_mut();
+            assert!(model_whole(&mut root).is_err(), "a texture without its texels");
+            image.image_ptr = texels.as_mut_ptr();
+            dobj.mobjdesc = core::ptr::null_mut();
+            assert!(model_whole(&mut root).is_err(), "a DObj without its material");
+            dobj.mobjdesc = &mut mat;
+            // a sibling's model is walked too
+            root.child = core::ptr::null_mut();
+            root.next = &mut child;
+            assert_eq!(model_whole(&mut root), Ok(()));
+            pobj.display = core::ptr::null_mut();
+            assert!(model_whole(&mut root).is_err());
+            assert!(model_whole(core::ptr::null_mut()).is_err());
+        }
+    }
 
     #[test]
     fn ids_pair_a_page_and_a_message() {

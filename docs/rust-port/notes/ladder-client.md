@@ -86,6 +86,11 @@ three rows); polling from the menu code (would block a frame).
 The owner moved the queue into Slippi's own Online menu. The F1 LADDER page keeps account things only: `Sign in` /
 `Sign out` and a `Status` row (no Queue row any more).
 
+Dec 12 (connected moments): a third row, `Save my replays` (toggle, default On, settings.cfg `save_my_replays`), with
+the owner-approved line "Saved replays improve rankings and highlights. Names and connect codes are removed first." A
+change while signed in sends `POST /ladder/api/me/save-replays {"save_replays":bool}` (`Cmd::SaveReplays`); signed out
+nothing is sent and the account keeps its own value.
+
 - **The row.** Slippi's Ranked row is our ladder (`melee_modes/src/tu/slippi_online.rs`). Its label in Slippi's
   MnMaAll art is redrawn in memory at menu build (`ranked_label`, painter in `melee/src/ladder_label.rs`): `Ladder`
   rasterized at run time from our bundled Inter Bold, sized and centred from the loaded strip's own text box and

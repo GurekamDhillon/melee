@@ -448,6 +448,10 @@ pub const LINK_HANDLER: &str = "link_handler";
 /// `action:ladder_account`) and the status (its sub-line). Queueing is the online menu's ladder row (ladder_ranked.rs).
 pub const LADDER_ACCOUNT: &str = "ladder_account";
 pub const LADDER_STATUS: &str = "ladder_status";
+/// The LADDER page's "Save my replays" (settings.cfg `save_my_replays`, default On): the account's setting on melee.rs
+/// (`POST /ladder/api/me/save-replays`), sent by ladder_client.rs when it changes while signed in. One setting for one
+/// use (owner, Dec 11): the replay collection only, nothing else.
+pub const SAVE_MY_REPLAYS: &str = "save_my_replays";
 
 /// "Window size" (settings.cfg `window`, display.rs: `--window` > `MELEE_WINDOW` > the key > 1280x960, 1280x720 with
 /// widescreen): Melee Unlocked's presets (pc_settings.cpp), 4:3 first, then 16:9. Shown in windowed mode only; in game
@@ -774,7 +778,12 @@ impl Overlay {
         ];
         // LADDER (ladder_client.rs): labels and the status line are set each tick from the ladder thread's view; the
         // words are labels only (docs/rust-port/notes/ladder-client.md lists them)
-        let ladder = vec![act(LADDER_ACCOUNT, "Sign in", ""), act(LADDER_STATUS, "Status", "")];
+        // "Save my replays" and its line: owner-approved text (Dec 12), verbatim
+        let ladder = vec![
+            act(LADDER_ACCOUNT, "Sign in", ""),
+            act(LADDER_STATUS, "Status", ""),
+            toggle(SAVE_MY_REPLAYS, "Save my replays", true, true, "Saved replays improve rankings and highlights. Names and connect codes are removed first."),
+        ];
         // CONTROLS: built from the pads at its first showing (controls_page.rs); Rumble until then
         let controls = vec![Row::toggle_row(crate::controls_page::RUMBLE, "Rumble", true, "")];
         let theme = custom[0].stored().parse().unwrap_or(0);
@@ -987,6 +996,16 @@ impl Overlay {
                     r.value = on as i32;
                 }
             }
+        }
+    }
+
+    /// Sets toggle `key` and saves it to settings.cfg, as a change would, but reports no change (the ladder thread's
+    /// answer about the account's "Save my replays": nothing goes back to the site).
+    pub fn set_saved(&mut self, key: &str, on: bool) {
+        self.set_value(key, on);
+        if self.save {
+            let mut s = melee_data::settings::Settings::new(melee_data::settings::default_path());
+            s.set_str(key, if on { "1" } else { "0" });
         }
     }
 
@@ -1644,6 +1663,17 @@ pub fn raster(frame: &melee_gx::ui::UiFrame, a: &Atlas) -> (u32, u32, Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
+    /// The LADDER page's "Save my replays": a live toggle, On by default, with the owner-approved line (Dec 12).
+    #[test]
+    fn ladder_page_has_save_my_replays() {
+        let o = Overlay::new(40);
+        let ladder = o.pages.iter().find(|p| p.name == "LADDER").expect("the LADDER page");
+        let r = ladder.rows.iter().find(|r| r.key == SAVE_MY_REPLAYS).expect("the row");
+        assert_eq!(r.label, "Save my replays");
+        assert_eq!(r.help, "Saved replays improve rankings and highlights. Names and connect codes are removed first.");
+        assert!(matches!(r.kind, Kind::Toggle) && r.live);
+    }
+
     use super::*;
 
     fn pad(b: u16) -> PADStatus {

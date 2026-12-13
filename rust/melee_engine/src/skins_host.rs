@@ -895,6 +895,28 @@ fn read_doc(r: &mut Rd, reg: &mut Reg, root: i32, payload: &std::path::Path, tg:
                 }
             }
         }
+        // the render check (melee skin_guard.rs), main file and partner: refuse only what cannot be drawn without
+        // the retail envelope halt; the retail costume stays. Never part of the skeleton verdict (judge_shareable).
+        if !bad {
+            if let Some(g) = unsafe { (*core::ptr::addr_of!(GUARD)).as_ref() } {
+                let mut files = vec![(fk, payload.join(&s.file))];
+                if s.partner && sk_partner_of(fk) >= 0 {
+                    files.push((sk_partner_of(fk), payload.join(&s.pfile)));
+                }
+                for (k, f) in files {
+                    match g(k, &f) {
+                        Ok(0) => {}
+                        Ok(n) => r.say(format!("skins: {id}: {what}: {n} joint(s) the retail metal/cloak mesh weights lack an inverse bind matrix in {}; drawn with their rest-pose inverse", f.file_name().map_or(String::new(), |x| x.to_string_lossy().into_owned()))),
+                        Err(e) => {
+                            r.say(format!("skins: {id}: {what} refused by the render check: {e} - the retail costume stays"));
+                            reg.refused += 1;
+                            bad = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
         if bad {
             continue;
         }
@@ -975,6 +997,20 @@ static mut MODS: Vec<SkinMod> = Vec::new();
 static mut REG: Option<Reg> = None;
 static mut SUSPENDED: bool = false;
 static mut JUDGE: Option<ShareJudge> = None;
+static mut GUARD: Option<RenderGuard> = None;
+
+/// The render check of one costume file (melee skin_guard.rs): (fighter kind, file) -> Ok(joints drawn through the
+/// rest-pose fallback) or Err(why it is refused).
+pub type RenderGuard = Box<dyn Fn(i32, &std::path::Path) -> Result<usize, String>>;
+
+/// The render check run on every skin costume when the registry is built (main.rs). Set with the mods, before the
+/// first query; None: no check (the draw-time fallback still stands).
+pub fn set_render_guard(g: Option<RenderGuard>) {
+    unsafe {
+        GUARD = g;
+        REG = None;
+    }
+}
 
 /// The mounted skin mods (main.rs, from the mods folder's active set, mount order). Before the first query.
 pub fn set_mods(mods: Vec<SkinMod>) {

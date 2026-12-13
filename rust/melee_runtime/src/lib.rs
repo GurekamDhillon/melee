@@ -16,6 +16,7 @@ pub use melee_core;
 pub mod aobj;
 pub mod bytecode;
 pub mod dobj;
+pub mod envelope_bind;
 pub mod cabi;
 pub mod cformat;
 pub mod cobj;

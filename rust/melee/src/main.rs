@@ -46,6 +46,7 @@ mod skin_seed;
 use melee_ladder::skin_report;
 mod skin_art;
 mod skin_share;
+mod skin_guard;
 mod skin_store;
 mod card_import;
 mod nucleus;
@@ -1132,6 +1133,8 @@ fn engine_gdmods_overlay(args: &[String]) -> Result<Option<melee_engine::gcm::Ov
     melee_engine::skins_host::set_mods(skins);
     // the skeleton verdict of every sourced skin (skin_share.rs): judged against the disc when the registry is built
     skin_share::install(&m.dir, iso_path(args).ok());
+    // the render check of every skin costume (skin_guard.rs): refuses only what cannot be drawn without the retail halt
+    skin_guard::install(iso_path(args).ok());
     // the site's approved seed skins, once a process, on a background thread (skin_seed.rs; off until the site serves
     // the list: MELEE_SKIN_SEEDS=1)
     {

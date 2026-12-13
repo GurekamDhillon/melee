@@ -31,6 +31,8 @@ pub struct Mods {
     by_name: HashMap<String, PathBuf>,
     /// The mods folder.
     pub dir: PathBuf,
+    /// Mounted files refused by [`Mods::guard_costumes`]: never answered, so the disc's own file loads.
+    refused: Vec<PathBuf>,
 }
 
 impl Mods {
@@ -56,19 +58,60 @@ impl Mods {
             let name = f.disc.rsplit('/').next().unwrap_or(&f.disc).to_ascii_lowercase();
             by_name.insert(name, f.host.clone());
         }
-        Ok(Mods { active, set, overlay, by_name, dir: dir.to_path_buf() })
+        Ok(Mods { active, set, overlay, by_name, dir: dir.to_path_buf(), refused: Vec::new() })
     }
 
     /// The mounted file answering disc path `path` ("/PlWf.dat", "audio/us/wolf.ssm") or bare name.
     pub fn lookup(&self, path: &str) -> Option<&Path> {
-        if let Some(f) = self.overlay.lookup(path) {
-            return Some(f.host.as_path());
+        let found = if let Some(f) = self.overlay.lookup(path) {
+            Some(f.host.as_path())
+        } else {
+            let p = path.trim_start_matches(['/', '\\']);
+            if p.contains(['/', '\\']) {
+                return None;
+            }
+            self.by_name.get(&p.to_ascii_lowercase()).map(|p| p.as_path())
+        };
+        found.filter(|h| !self.refused.iter().any(|r| r == h))
+    }
+
+    /// A mounted file that replaces a retail costume (`PlCaNr.dat`: a costume slot name whose disc file has a
+    /// `*_Share_joint` root) must be one the costume load takes: [`melee_engine::archive::check_loadable`] with every
+    /// `*_Share_joint` / `*_Share_matanim_joint` root of the disc's file (the symbols ftdata's costume row asks for;
+    /// lbarchive.c:87 asserts on a missing one). A replacement that fails is refused: lookups skip it and the disc's
+    /// own file loads. `vanilla` reads a disc file by name (None: not on the disc, nothing to check against). The
+    /// log lines, one per refusal. Files that are not costume replacements are untouched.
+    pub fn guard_costumes(&mut self, vanilla: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Vec<String> {
+        let mut log = Vec::new();
+        for f in &self.overlay.files {
+            let name = f.disc.rsplit('/').next().unwrap_or(&f.disc);
+            if crate::cosmetics::slot_of(name).is_none() {
+                continue;
+            }
+            let Some(retail) = vanilla(name) else { continue };
+            let Ok(dat) = melee_runtime::dat::DatArchive::parse(&retail) else { continue };
+            let want: Vec<String> = dat
+                .publics
+                .iter()
+                .map(|p| p.name.clone())
+                .filter(|n| n.ends_with("_Share_joint") || n.ends_with("_Share_matanim_joint"))
+                .collect();
+            if !want.iter().any(|n| n.ends_with("_Share_joint") && !n.ends_with("_Share_matanim_joint")) {
+                continue; // not a costume (an animation or data file with a costume-shaped name)
+            }
+            let syms: Vec<(&str, &str)> =
+                want.iter().map(|n| (if n.ends_with("_matanim_joint") { "retail matanim" } else { "retail joint" }, n.as_str())).collect();
+            let why = match melee_core::inlimits::read_capped(&f.host, melee_engine::skins_host::COSTUME_FILE_MAX) {
+                Err(e) => format!("cannot be read ({e})"),
+                Ok(b) => match melee_engine::archive::check_loadable(&b, &syms) {
+                    Ok(()) => continue,
+                    Err(e) => e,
+                },
+            };
+            log.push(format!("melee: mods: {} (over {name}) {why} - refused, the disc's {name} loads", f.host.strip_prefix(&self.dir).unwrap_or(&f.host).display()));
+            self.refused.push(f.host.clone());
         }
-        let p = path.trim_start_matches(['/', '\\']);
-        if p.contains(['/', '\\']) {
-            return None;
-        }
-        self.by_name.get(&p.to_ascii_lowercase()).map(|p| p.as_path())
+        log
     }
 
     pub fn files(&self) -> usize {
@@ -166,6 +209,50 @@ mod tests {
         assert!(m.lookup("PlZz.dat").is_none());
         let m = Mods::open(&d, Some(&["p-wolf".into()])).unwrap();
         assert!(m.active.is_empty()); // its requirement is not enabled
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A synthetic archive (no disc data) with one public root per name.
+    fn dat(names: &[&str], tag: u8) -> Vec<u8> {
+        let mut b = melee_runtime::dat::DatBuilder::new();
+        let at = b.alloc(0x40, 4);
+        b.put_u8(at + 0x3F, tag);
+        for n in names {
+            b.public(n, at);
+        }
+        b.finish()
+    }
+
+    /// A mod replacing a retail costume file with one the costume load would abort on (a missing symbol, not an
+    /// archive) is refused at mount and the disc's file answers; a good replacement and a non-costume file mount.
+    #[test]
+    fn retail_costume_replacement_is_checked() {
+        let d = std::env::temp_dir().join(format!("melee-mods-costume-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let r = d.join("ca-mod");
+        std::fs::create_dir_all(r.join("files")).unwrap();
+        std::fs::write(r.join("mod.json"), r#"{"kind":"base"}"#).unwrap();
+        let full = ["PlyCaptain5K_Share_joint", "PlyCaptain5K_Share_matanim_joint"];
+        std::fs::write(r.join("files/PlCaNr.dat"), dat(&["PlyCaptain5K_Share_joint"], 1)).unwrap(); // no matanim
+        std::fs::write(r.join("files/PlCaRe.dat"), b"no archive at all, but long enough for its header").unwrap();
+        std::fs::write(r.join("files/PlCaGr.dat"), dat(&["PlyCaptain5KGr_Share_joint", "PlyCaptain5KGr_Share_matanim_joint"], 2)).unwrap();
+        std::fs::write(r.join("files/PlCaAJ.dat"), b"animation bytes").unwrap();
+        let mut m = Mods::open(&d, None).unwrap();
+        let mut vanilla = |name: &str| -> Option<Vec<u8>> {
+            Some(match name {
+                "PlCaNr.dat" => dat(&full, 0),
+                "PlCaRe.dat" => dat(&["PlyCaptain5KRe_Share_joint"], 0),
+                "PlCaGr.dat" => dat(&["PlyCaptain5KGr_Share_joint", "PlyCaptain5KGr_Share_matanim_joint"], 0),
+                "PlCaAJ.dat" => dat(&["PlyCaptain5K_Share_ACTION_Wait1_figatree"], 0),
+                _ => return None,
+            })
+        };
+        let log = m.guard_costumes(&mut vanilla);
+        assert_eq!(log.len(), 2, "{log:?}");
+        assert!(log.iter().any(|l| l.contains("PlCaNr.dat") && l.contains("has no symbol \"PlyCaptain5K_Share_matanim_joint\" (its retail matanim)") && l.contains("the disc's PlCaNr.dat loads")), "{log:?}");
+        assert!(log.iter().any(|l| l.contains("PlCaRe.dat") && l.contains("is not an archive")), "{log:?}");
+        assert!(m.lookup("PlCaNr.dat").is_none() && m.lookup("/PlCaRe.dat").is_none(), "refused: the disc answers");
+        assert!(m.lookup("PlCaGr.dat").is_some() && m.lookup("PlCaAJ.dat").is_some(), "a good costume and a non-costume file stay");
         let _ = std::fs::remove_dir_all(&d);
     }
 }

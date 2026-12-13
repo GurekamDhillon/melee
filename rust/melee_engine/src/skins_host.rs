@@ -107,8 +107,9 @@ pub fn hex32(h: &[u8; 32]) -> String {
 /// The largest costume file a sourced row hashes (a retail costume is well under 1 MiB).
 const SK_SOURCE_MAX: usize = 8 << 20;
 
-/// The largest costume file the registry's symbol check reads (any skin row; over it the row is refused, logged).
-const SK_ARCHIVE_MAX: usize = 8 << 20;
+/// The largest costume file the registry's symbol check reads (any skin row; over it the row is refused, logged), and
+/// the mods overlay's check of a retail costume replacement (melee mods.rs `guard_costumes`).
+pub const COSTUME_FILE_MAX: usize = 8 << 20;
 
 /// `sk_registry`.
 pub struct Reg {
@@ -637,22 +638,17 @@ impl Rd<'_> {
         false
     }
 
-    /// Whether `payload/rel` is an archive the game's costume load takes: `HSD_ArchiveParse`'s checks (DatArchive::parse:
-    /// the header's size, the tables and every relocation inside the file) and a public symbol for every non-empty name
-    /// in `syms` ((mod.json key, symbol)). The load (ftdata.c load_costume -> lbArchive_80017040) asserts on a missing
-    /// one (lbarchive.c:87 "Cannot find symbol") and on a parse error (lbarchive.c:24), so either refuses the row here:
-    /// the fighter keeps its retail costumes. A refusal is logged. Not covered: the engine decode's allocation caps
-    /// (archive.rs `decode`), which can still refuse a file this check passes (lbarchive.c:24).
+    /// Whether `payload/rel` is an archive the game's costume load takes and names every non-empty symbol in `syms`
+    /// ((mod.json key, symbol)): [`crate::archive::check_loadable`], the parse, symbol and decode-cap checks the load
+    /// (ftdata.c load_costume -> lbArchive_80017040) would otherwise assert on (lbarchive.c:24 / :87). A refused row
+    /// leaves the fighter its retail costumes. A refusal is logged.
     fn archive_has(&mut self, payload: &std::path::Path, rel: &str, syms: &[(&str, &str)], what: &str) -> bool {
         let id = self.id;
-        let why = match melee_core::inlimits::read_capped(&payload.join(rel), SK_ARCHIVE_MAX) {
+        let why = match melee_core::inlimits::read_capped(&payload.join(rel), COSTUME_FILE_MAX) {
             Err(e) => format!("cannot be read ({e})"),
-            Ok(b) => match melee_runtime::dat::DatArchive::parse(&b) {
-                Err(e) => format!("is not an archive the game can load ({e})"),
-                Ok(a) => match syms.iter().find(|(_, n)| !n.is_empty() && a.public_offset(n).is_none()) {
-                    None => return true,
-                    Some((key, n)) => format!("has no symbol \"{n}\" (its {key})"),
-                },
+            Ok(b) => match crate::archive::check_loadable(&b, syms) {
+                Ok(()) => return true,
+                Err(e) => e,
             },
         };
         self.say(format!("skins: {id}: {what} {rel} {why} - refused, the fighter keeps its retail costumes"));
@@ -1533,8 +1529,8 @@ fn row_for_load(file: &[u8], joint: &[u8]) -> Option<(i32, i32)> {
 /// path can hold other bytes by now (another mod mounting the same path, the file changed on disk), and a mod must not
 /// abort the game (lbarchive.c:87 "Cannot find symbol"). So its symbols are looked up without the assert: a missing
 /// material animation leaves the costume without one (as a row that names none does), and a missing joint loads the
-/// retail colour the skin stands in for in its place. Costumes are presentation only (no simulation state). A file
-/// that no longer parses still takes lbarchive.c:24's assert (the load itself parses before any lookup).
+/// retail colour the skin stands in for in its place (the mod's archive freed). Costumes are presentation only (no
+/// simulation state). A file that no longer parses still takes lbarchive.c:24's assert (the load parses first).
 fn costume_load(
     out: *mut *mut melee_types::HSD_Archive,
     file: *mut core::ffi::c_char,
@@ -1558,7 +1554,11 @@ fn costume_load(
         unsafe { lb::lbArchive_80017040(out, file, &rest) };
         return;
     };
-    unsafe { lb::lbArchive_800171CC(out, file, &rest) };
+    let mut mine: *mut melee_types::HSD_Archive = null_mut();
+    let preloaded = unsafe { lb::lbArchive_800171CC(&mut mine, file, &rest) };
+    if !out.is_null() {
+        unsafe { *out = mine };
+    }
     if unsafe { !(*joint).joint.is_null() } {
         if !matanim.is_null() && unsafe { (*matanim).is_null() } {
             eprintln!("skins: {}: no symbol {} - the costume is drawn without its material animation", txt(file), txt(mname));
@@ -1572,6 +1572,11 @@ fn costume_load(
     eprintln!("skins: {}: no symbol {} - fighter kind {fk} draws its retail costume {like} in its place", txt(file), txt(jname));
     if !matanim.is_null() {
         unsafe { *matanim = null_mut() };
+    }
+    // nothing points into the mod's archive now (its joint is missing, its matanim dropped): free it, unless it is the
+    // DVD cache's preloaded copy (lbArchive_80016EFC: the data and header blocks of a plain load, heap 0)
+    if !mine.is_null() && !preloaded {
+        unsafe { lb::lbArchive_80016EFC(mine) };
     }
     let (m, mn) = if !matanim.is_null() && !s.matanim_joint_name.is_null() { (matanim as *mut c_void, s.matanim_joint_name) } else { (null_mut(), null_mut()) };
     unsafe { lb::lbArchive_80017040(out, s.dat_filename, &v(joint as *mut c_void, s.joint_name, m, mn)) };
@@ -1970,6 +1975,19 @@ mod tests {
         let root = src_dir("symbols");
         std::fs::write(root.join("s/ca.dat"), dat(&["PlyCaptain5K_Share_joint"], b"falcon")).unwrap();
         std::fs::write(root.join("s/junk.dat"), b"not an archive at all, but long enough for a header").unwrap();
+        // parses, names its joint, but asks the engine decode for a 0x7FFFFFFF-vertex array (over its allocation caps:
+        // host_parse answers -1 and the load asserts at lbarchive.c:24)
+        {
+            let mut b = melee_runtime::dat::DatBuilder::new();
+            let c = b.alloc(0x30, 4);
+            let arr = b.alloc(0x40, 4);
+            b.put_ptr(c, arr);
+            b.put_u32(c + 4, 0x7FFF_FFFF);
+            b.public("coll_data", c);
+            let j = b.alloc(0x40, 4);
+            b.public("PlyCaptain5K_Share_joint", j);
+            std::fs::write(root.join("s/huge.dat"), b.finish()).unwrap();
+        }
         let cos = |file: &str, joint: &str, extra: &str| {
             format!(r#"{{"skin":{{"format":1,"target":{{"retail":"captain"}},"costumes":[{{"file":"{file}","joint":"{joint}"{extra}}}]}}}}"#)
         };
@@ -1977,6 +1995,7 @@ mod tests {
             (cos("s/ca.dat", "PlyCaptain5K_Share_joint", r#","matanim":"PlyCaptain5K_Share_matanim_joint""#), "has no symbol \"PlyCaptain5K_Share_matanim_joint\" (its matanim)"),
             (cos("s/ca.dat", "PlyCaptain5KRe_Share_joint", ""), "has no symbol \"PlyCaptain5KRe_Share_joint\" (its joint)"),
             (cos("s/junk.dat", "PlyCaptain5K_Share_joint", ""), "is not an archive the game can load"),
+            (cos("s/huge.dat", "PlyCaptain5K_Share_joint", ""), "is refused by the engine's archive decode"),
             (cos("s/a.dat", "J", r#","partner":{"file":"s/n.dat","joint":"NJ","matanim":"NM"}"#), "(its partner matanim)"),
             (cos("s/a.dat", "J", r#","partner":{"file":"s/junk.dat","joint":"NJ"}"#), "s/junk.dat is not an archive"),
         ];

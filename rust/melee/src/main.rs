@@ -1106,6 +1106,19 @@ fn engine_gdmods_overlay(args: &[String]) -> Result<Option<melee_engine::gcm::Ov
         melee_fighter::script_override::install(Vec::new());
         return Ok(None);
     };
+    let mut m = m;
+    {
+        // a mounted retail costume replacement the costume load would abort on is refused (the disc's file loads)
+        let iso = iso_path(args).ok();
+        let mut disc: Option<Option<melee_engine::gcm::Gcm>> = None;
+        let lines = m.guard_costumes(&mut |name| {
+            let d = disc.get_or_insert_with(|| iso.as_deref().and_then(|p| melee_engine::gcm::Gcm::open(p).ok()));
+            d.as_mut().and_then(|d| d.read(name).ok())
+        });
+        for l in lines {
+            eprintln!("{l}");
+        }
+    }
     let ids: Vec<&str> = m.active.iter().map(|m| m.id.as_str()).collect();
     eprintln!("melee: mods mounted: {} ({} files)", ids.join(", "), m.files());
     // per-clip animation overrides (notes/anim-overrides.md): validated now, a bad file stops the boot with its name

@@ -22,6 +22,7 @@ use crate::pad::*;
 use crate::plog;
 use crate::script::PadScript;
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use winit::keyboard::KeyCode;
 
@@ -97,6 +98,8 @@ pub struct PadSystem {
     pub ui_key_pressed: Option<KeyCode>,
     /// The mapping tables the early-input samplers read: a new copy after each CONTROLS change.
     controls: Arc<Mutex<(u32, SamplerTables)>>,
+    /// What the game thread's UIs masked this tick, per port (see [`UiMask`]); the samplers share it.
+    pub ui_mask: UiMask,
     ignore_adapter: bool,
     f9_was_down: bool,
     reset_armed: bool,
@@ -116,6 +119,48 @@ struct SamplerTables {
     stick_mod_pct: u8,
     profiles: Option<crate::profiles::ProfileSet>,
     port_prefs: [Option<String>; PAD_CHANMAX],
+}
+
+/// What the game thread's UIs (the settings overlay, a melee:// link prompt) took from each port this tick, for the
+/// readers off the game thread ([`PadSystem::ui_mask`], shared with every [`PadSampler`]): the low 16 bits are the
+/// buttons it lost (a menu's port, or buttons held from a close until released), [`MASK_ANALOG`] its sticks, triggers
+/// and analog A / B too ([`MASK_KEEP_X`]: the main stick's X passed through, a gd-ui `pass`); [`MASK_FULL`] = neutral. The game thread
+/// stores every port each tick (0: nothing masked); the early-input sampler applies it, so its hints carry what the
+/// confirmed input will carry and never a menu's presses or a stick moved in a menu. A heap block, not a static: a
+/// rollback load rewinds the executable's statics, and this must keep the game thread's latest value.
+pub type UiMask = Arc<[AtomicU32; PAD_CHANMAX]>;
+/// [`UiMask`]: the analog values zeroed too.
+pub const MASK_ANALOG: u32 = 1 << 16;
+/// [`UiMask`] with [`MASK_ANALOG`]: but the main stick's X kept.
+pub const MASK_KEEP_X: u32 = 1 << 17;
+/// [`UiMask`]: the whole pad neutral (connection state kept).
+pub const MASK_FULL: u32 = MASK_ANALOG | 0xFFFF;
+/// [`UiMask`]: a UI may take this port at its next read (the settings overlay opened from the keyboard, before a pad
+/// moved in it): the pad reaches the game as read now, but no early-input hint is sent for it ([`PadSampler::hint_ok`]).
+pub const MASK_PENDING: u32 = 1 << 18;
+
+/// Apply a [`UiMask`] value to one port's pad. Masks combine with `|`, except that [`MASK_KEEP_X`] only holds where no
+/// other mask took the stick: combine with [`merge_mask`].
+pub fn apply_mask(p: &mut PADStatus, m: u32) {
+    p.button &= !(m as u16);
+    if m & MASK_ANALOG != 0 {
+        let x = p.stickX;
+        let (button, err) = (p.button, p.err);
+        *p = PADStatus::zeroed();
+        p.button = button;
+        p.err = err;
+        if m & MASK_KEEP_X != 0 {
+            p.stickX = x;
+        }
+    }
+}
+
+/// Two [`UiMask`] values as one: buttons and analog taken by either; the stick's X kept only if both keep it (or the
+/// one that zeroes the analog keeps it).
+pub fn merge_mask(a: u32, b: u32) -> u32 {
+    let keep = |m: u32| m & MASK_ANALOG == 0 || m & MASK_KEEP_X != 0;
+    let m = (a | b) & !MASK_KEEP_X;
+    if m & MASK_ANALOG != 0 && keep(a) && keep(b) { m | MASK_KEEP_X } else { m }
 }
 
 /// The controllers read off the game thread (early inputs' sampler, rust/melee/src/np_early.rs): the same pipeline as
@@ -141,9 +186,15 @@ pub struct PadSampler {
     port_prefs: [Option<String>; PAD_CHANMAX],
     controls: Arc<Mutex<(u32, SamplerTables)>>,
     controls_seen: u32,
+    ui_mask: UiMask,
 }
 
 impl PadSampler {
+    /// Whether an early-input hint may be sent for `port` now (no UI is about to take it: [`MASK_PENDING`]).
+    pub fn hint_ok(&self, port: usize) -> bool {
+        self.ui_mask[port].load(Ordering::Acquire) & MASK_PENDING == 0
+    }
+
     pub fn read(&mut self, st: &mut [PADStatus; PAD_CHANMAX]) {
         // the CONTROLS page changed the mapping: take the new tables (a counter compare, a copy only on a change)
         if let Ok(c) = self.controls.try_lock() {
@@ -213,6 +264,13 @@ impl PadSampler {
         if self.mode == InputMode::None {
             st[0] = pad_zero();
         }
+        // what the game thread's UIs mask this tick (the overlay's port, a link prompt): never sent as a hint
+        for i in 0..PAD_CHANMAX {
+            let m = self.ui_mask[i].load(Ordering::Acquire);
+            if m != 0 && st[i].err == 0 {
+                apply_mask(&mut st[i], m);
+            }
+        }
     }
 }
 
@@ -272,6 +330,7 @@ impl PadSystem {
             last_raw: Default::default(),
             ui_key_pressed: None,
             controls: Default::default(),
+            ui_mask: Default::default(),
             ignore_adapter,
             f9_was_down: false,
             reset_armed: false,
@@ -310,6 +369,7 @@ impl PadSystem {
             keys: self.shared_keys.clone(),
             port_prefs: self.port_prefs.clone(),
             controls: self.controls.clone(),
+            ui_mask: self.ui_mask.clone(),
             controls_seen: self.controls.lock().map_or(0, |c| c.0),
         }
     }
@@ -421,6 +481,14 @@ impl PadSystem {
     pub fn key_bound(&self, key: KeyCode) -> bool {
         self.keyboard.iter().any(|b| b.buttons.iter().any(|x| x.0 == key) || b.axes.iter().any(|x| x.0 == key))
             || self.keyboard_extra.as_ref().is_some_and(|e| e.keys.iter().any(|x| *x == Some(key)))
+    }
+
+    /// A key event while a UI holds the keyboard ([`PadSystem::ui_keys`]): presses never reach the pads, releases do
+    /// (a key held when the UI opened would otherwise stay down after it closes).
+    pub fn key_event_while_ui_holds(&mut self, key: KeyCode, down: bool) {
+        if !down && self.keys_down.contains(&key) {
+            self.key_event(key, false);
+        }
     }
 
     pub fn key_event(&mut self, key: KeyCode, down: bool) {
@@ -658,5 +726,58 @@ mod rumble_tests {
             assert!(pad_eq(&a[i], &b[i]), "port {i}");
         }
         assert_eq!(a[0].stickX, b[0].stickX);
+    }
+}
+
+#[cfg(test)]
+mod ui_mask_tests {
+    use super::*;
+
+    /// The early-input sampler reads what the game thread's UIs leave of a port: neutral while one holds it, the
+    /// swallowed buttons cleared after a close, the pad again once the mask clears.
+    #[test]
+    fn the_sampler_sends_what_the_ui_mask_leaves() {
+        let mut p = PadSystem::build(InputMode::Devices, None, GamepadSource::Fixed(Default::default()), None);
+        p.set_ignore_adapter(true);
+        p.keyboard[0] = KeyboardBindings::preset_default();
+        p.set_focus(true);
+        p.key_event(KeyCode::Space, true);
+        p.key_event(KeyCode::KeyD, true);
+        let mut s = p.sampler();
+        let read = |s: &mut PadSampler| {
+            let mut st = [pad_disconnected(); PAD_CHANMAX];
+            s.read(&mut st);
+            st[0]
+        };
+        let a = read(&mut s);
+        assert!(a.err == 0 && a.button & PAD_BUTTON_A != 0 && a.stickX > 0, "the keyboard's A and stick right");
+        // the overlay holds port 1: neutral, still connected
+        p.ui_mask[0].store(MASK_FULL, Ordering::Release);
+        let m = read(&mut s);
+        assert!(m.err == 0 && m.button == 0 && m.stickX == 0 && m.stickY == 0 && m.triggerLeft == 0, "neutral while masked");
+        // after the close: only the swallowed A is cleared
+        p.ui_mask[0].store(PAD_BUTTON_A as u32, Ordering::Release);
+        let w = read(&mut s);
+        assert!(w.button & PAD_BUTTON_A == 0 && w.stickX > 0);
+        // a cleared mask gives the pad back; another port's mask leaves port 1 alone, and a port with no controller
+        // stays one (the mask never connects it)
+        p.ui_mask[0].store(0, Ordering::Release);
+        p.ui_mask[1].store(MASK_FULL, Ordering::Release);
+        assert!(read(&mut s).button & PAD_BUTTON_A != 0);
+        let mut st = [pad_disconnected(); PAD_CHANMAX];
+        s.read(&mut st);
+        assert_eq!(st[1].err, pad_disconnected().err);
+    }
+
+    /// A key held when a UI took the keyboard and let go while it held it does not stay down; a press then does not
+    /// reach the pads.
+    #[test]
+    fn a_release_while_a_ui_holds_the_keyboard_reaches_the_pads() {
+        let mut p = PadSystem::build(InputMode::Devices, None, GamepadSource::Fixed(Default::default()), None);
+        p.key_event(KeyCode::Space, true);
+        p.key_event_while_ui_holds(KeyCode::Space, false);
+        assert!(!p.keys_down.contains(&KeyCode::Space));
+        p.key_event_while_ui_holds(KeyCode::KeyX, true);
+        assert!(!p.keys_down.contains(&KeyCode::KeyX));
     }
 }

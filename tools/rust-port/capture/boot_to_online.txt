@@ -1,0 +1,32 @@
+# boot_to_online.txt: boot -> memory-card prompt -> title -> main menu -> 1-P Mode -> Online Play -> Slippi online page
+# -> Unranked -> online CSS ("Unranked Mode: Select your character / Searching for opponent"). About 1500 frames.
+# Needs: MELEE_SLIPPI_MENUS=on, and for the memory-card prompt an EMPTY MELEE_CARD_PATH folder (with a save on the card
+# the prompt is skipped; the script still works, the A presses are harmless).
+# Format: <frames> <buttons_hex> [stickX stickY]; "until <scene_id> <buttons> <on> <period>" holds the segment until the
+# scene is reached, pressing <buttons> for <on> of every <period> frames. Scene ids: 42 memcard, 28 opening, 0 title,
+# 1 menu (main menu and its submenus), 8 css (the online CSS is scene 8 too). Buttons: A 0100, B 0200, X 0400, Y 0800,
+# START 1000, Z 0010, R 0020, L 0040, D-left 0001, D-right 0002, D-down 0004, D-up 0008.
+# boot, memory card prompt ("Create Game Data?" Yes is the default)
+120 0000 0 0
+# A until the title scene
+until 0 0100 5 60
+10 0000 0 0
+# Start until the main menu
+until 1 1000 3 40
+120 0000 0 0
+# main menu: 1-P Mode (A)
+5 0100 0 0
+90 0000 0 0
+# 1-P Mode: Down, Down = Online Play, A (opens the Slippi page; the cursor starts on Unranked)
+5 0004 0 0
+30 0000 0 0
+5 0004 0 0
+30 0000 0 0
+5 0100 0 0
+200 0000 0 0
+# Slippi online page: A = Unranked -> the online CSS, "Searching for opponent"
+5 0100 0 0
+# on the CSS: A picks the character under the hand, then let the searching screen sit
+150 0000 0 0
+5 0100 0 0
+400 0000 0 0

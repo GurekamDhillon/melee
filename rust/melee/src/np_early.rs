@@ -133,6 +133,11 @@ impl EarlySender {
                         }
                         st[0]
                     };
+                    // D-pad Down + Start is the settings overlay's combo: the game thread masks that pad on the tick it
+                    // reads it (before its mask reaches this thread), so no hint is sent for it
+                    if pad.button & melee_platform::pad::PAD_BUTTON_START != 0 && pad.button & melee_platform::pad::PAD_BUTTON_DOWN != 0 {
+                        continue;
+                    }
                     let mut p = pad;
                     if no_start {
                         p.button &= !0x1000;
@@ -140,6 +145,12 @@ impl EarlySender {
                     let mut bytes = pad_bytes(&p);
                     if wire8 {
                         bytes[8..].fill(0);
+                    }
+                    // before judging and sending: the game thread's UI mask is still the one the read applied (a menu
+                    // that took the port since would make these bytes a hint of input the game never gets; skipped bytes
+                    // never become the judge's baseline either)
+                    if lead_ms.is_none() && !sampler.hint_ok(0) {
+                        continue;
                     }
                     let target = st2.lock().unwrap().judge(&bytes, t0.elapsed().as_micros() as u64);
                     if let Some(t) = target {

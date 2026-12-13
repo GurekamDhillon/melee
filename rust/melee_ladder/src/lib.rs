@@ -30,6 +30,7 @@ pub mod json;
 pub mod live;
 pub mod procedure;
 pub mod queue;
+pub mod skin_report;
 pub mod stage;
 pub mod upload;
 

@@ -483,7 +483,7 @@ fn gecko_walk(g: &[u8]) -> Vec<(u8, u32, u32, Vec<u32>)> {
 /// True when the list has the 3.4.x online FreezeStadium insert (Online/Core/PreventFileAlarms/FreezeStadium.asm, C2
 /// 0x801D4578, 3 lines): `fmr f31, f1; lis r12, 0x801D; ori r12, r12, 0x4FD8; mtctr r12; bctr`. The last word is the
 /// return branch the recording console's code handler wrote (it depends on where the list put the block), so it is not
-/// compared. Seen in the Ishiiruka 3.4.6 ini and every FreezeStadium file of the private Lunar picks (slippi-codes.md 7.8).
+/// compared. Seen in the Ishiiruka 3.4.6 ini and every FreezeStadium file of the Lunar picks (slippi-codes.md 7.8).
 pub fn ps_freeze_stadium_code(g: &[u8]) -> bool {
     const BODY: [u32; 5] = [0xFFE0_0890, 0x3D80_801D, 0x618C_4FD8, 0x7D89_03A6, 0x4E80_0420];
     gecko_walk(g).iter().any(|(k, a, n, b)| *k & 0xFE == 0xC2 && *a == 0x801D_4578 && *n == 3 && b.len() == 6 && b[..5] == BODY)

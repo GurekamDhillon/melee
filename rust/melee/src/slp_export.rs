@@ -72,6 +72,8 @@ struct Match {
     /// (play_net's hand-over after ARM_FRAMES, `EngineGame::slippi_pre_tick`) and is recorded as it runs: Slippi
     /// Dolphin's frame -123
     session_started: bool,
+    /// the metadata `skins` key: (port 1-4, identity) of each port whose shown costume is a shareable sourced skin
+    skins: Vec<(u8, melee_engine::skins_host::SkinSource)>,
 }
 
 pub struct Exporter {
@@ -257,7 +259,10 @@ pub fn game_info(sm: &melee_types::StartMeleeData) -> Vec<u8> {
         // the console writes the external character id; the engine's own kind for an m-ex fighter (0x22 + its slot) is
         // not one, so it goes out as the disc's external id (MxDt.dat), as Akaneia's console records it
         let ck = if p.ckind > 25 && melee_engine::mex_host::on() { melee_engine::mex_host::PortCKindToExt(p.ckind as i32) as u8 } else { p.ckind as u8 };
-        let head = [ck, p.slot_type, p.stocks as u8, p.color, p.slot, p.spawn_pos as u8, p.spawn_dir as u8, p.sub_color, p.handicap as u8, p.team, p.nametag, p.xB];
+        // a skin costume goes out as the retail colour it stands in for: the event bytes never carry a skin index (skins
+        // everywhere Task 7; the skin itself is in the metadata `skins` key)
+        let color = melee_engine::skins_host::RetailColorCK(p.ckind as i32, p.color as i32).clamp(0, 255) as u8;
+        let head = [ck, p.slot_type, p.stocks as u8, color, p.slot, p.spawn_pos as u8, p.spawn_dir as u8, p.sub_color, p.handicap as u8, p.team, p.nametag, p.xB];
         g[b..b + 12].copy_from_slice(&head);
         g[b + 0xC..b + 0xE].copy_from_slice(&p.bf_c);
         g[b + 0xE] = p.cpu_kind;
@@ -324,6 +329,131 @@ pub fn apply_sim_view(slp: &[u8]) {
 fn ub_i32(o: &mut Vec<u8>, v: i32) {
     o.push(b'l');
     o.extend_from_slice(&v.to_be_bytes());
+}
+fn ub_i64(o: &mut Vec<u8>, v: i64) {
+    o.push(b'L');
+    o.extend_from_slice(&v.to_be_bytes());
+}
+
+/// The ports whose shown costume at Game Start is a shareable sourced skin (the player's own pick, a peer's skin shown
+/// here, an override): (port 1-4, identity).
+fn shown_skins(sm: &melee_types::StartMeleeData) -> Vec<(u8, melee_engine::skins_host::SkinSource)> {
+    sm.players
+        .iter()
+        .enumerate()
+        .take(4)
+        .filter(|(_, p)| p.slot_type != 3)
+        .filter_map(|(i, p)| melee_engine::skins_host::ShownSourceCK(p.ckind as i32, p.color as i32).map(|s| (i as u8 + 1, s)))
+        .collect()
+}
+
+/// The metadata `skins` key: an array of `{"port": 1-4, "nucleus_mod", "nucleus_file", "sha256": "<hex>",
+/// ["partner_file", "partner_sha256": "<hex>"]}` (the partner pair only when there is one: amendment A1). Nothing when
+/// `skins` is empty.
+pub(crate) fn write_skins_key(o: &mut Vec<u8>, skins: &[(u8, melee_engine::skins_host::SkinSource)]) {
+    if skins.is_empty() {
+        return;
+    }
+    ub_key(o, "skins");
+    o.push(b'[');
+    for (port, s) in skins {
+        o.push(b'{');
+        ub_key(o, "port");
+        ub_i32(o, *port as i32);
+        ub_key(o, "nucleus_mod");
+        ub_i64(o, s.nucleus_mod);
+        ub_key(o, "nucleus_file");
+        ub_i64(o, s.nucleus_file);
+        ub_key(o, "sha256");
+        ub_str(o, &s.hex());
+        if let Some(p) = s.partner {
+            ub_key(o, "partner_file");
+            ub_i64(o, p.nucleus_file);
+            ub_key(o, "partner_sha256");
+            ub_str(o, &melee_engine::skins_host::hex32(&p.sha256));
+        }
+        o.push(b'}');
+    }
+    o.push(b']');
+}
+
+/// A .slp's metadata `skins` key (this port's own), parsed strictly: (port 1-4, identity). Empty for a file without it
+/// or with a malformed one.
+pub fn skins_of(slp: &[u8]) -> Vec<(u8, melee_engine::skins_host::SkinSource)> {
+    use melee_engine::skins_host::{PartnerSource, SkinSource};
+    let key = b"U\x05skins[";
+    let Some(at) = slp.windows(key.len()).rposition(|w| w == key) else { return Vec::new() };
+    let mut i = at + key.len();
+    let mut out = Vec::new();
+    let b = slp;
+    // a value: 'U' u8, 'i' i8, 'I' i16, 'l' i32, 'L' i64, "SU" + len string
+    let num = |i: &mut usize| -> Option<i64> {
+        let t = *b.get(*i)?;
+        let (n, v) = match t {
+            b'U' => (1, *b.get(*i + 1)? as i64),
+            b'i' => (1, *b.get(*i + 1)? as i8 as i64),
+            b'I' => (2, i16::from_be_bytes(b.get(*i + 1..*i + 3)?.try_into().ok()?) as i64),
+            b'l' => (4, i32::from_be_bytes(b.get(*i + 1..*i + 5)?.try_into().ok()?) as i64),
+            b'L' => (8, i64::from_be_bytes(b.get(*i + 1..*i + 9)?.try_into().ok()?)),
+            _ => return None,
+        };
+        *i += 1 + n;
+        Some(v)
+    };
+    let text = |i: &mut usize| -> Option<String> {
+        if b.get(*i..*i + 2)? != b"SU" {
+            return None;
+        }
+        let n = *b.get(*i + 2)? as usize;
+        let s = std::str::from_utf8(b.get(*i + 3..*i + 3 + n)?).ok()?.to_string();
+        *i += 3 + n;
+        Some(s)
+    };
+    let key_at = |i: &mut usize| -> Option<String> {
+        if *b.get(*i)? != b'U' {
+            return None;
+        }
+        let n = *b.get(*i + 1)? as usize;
+        let s = std::str::from_utf8(b.get(*i + 2..*i + 2 + n)?).ok()?.to_string();
+        *i += 2 + n;
+        Some(s)
+    };
+    loop {
+        match b.get(i) {
+            Some(b']') => return out,
+            Some(b'{') => i += 1,
+            _ => return Vec::new(),
+        }
+        let (mut port, mut m, mut f, mut sha, mut pf, mut psha) = (None, None, None, None, None, None);
+        loop {
+            if b.get(i) == Some(&b'}') {
+                i += 1;
+                break;
+            }
+            let Some(k) = key_at(&mut i) else { return Vec::new() };
+            let ok = match k.as_str() {
+                "port" => num(&mut i).map(|v| port = Some(v)).is_some(),
+                "nucleus_mod" => num(&mut i).map(|v| m = Some(v)).is_some(),
+                "nucleus_file" => num(&mut i).map(|v| f = Some(v)).is_some(),
+                "partner_file" => num(&mut i).map(|v| pf = Some(v)).is_some(),
+                "sha256" => text(&mut i).map(|v| sha = SkinSource::parse_hex(&v)).is_some(),
+                "partner_sha256" => text(&mut i).map(|v| psha = SkinSource::parse_hex(&v)).is_some(),
+                // a later key this build does not know: a number or a string, skipped
+                _ => num(&mut i).is_some() || text(&mut i).is_some(),
+            };
+            if !ok {
+                return Vec::new();
+            }
+        }
+        let partner = match (pf, psha) {
+            (Some(file), Some(sha256)) => Some(PartnerSource { nucleus_file: file, sha256 }),
+            (None, None) => None,
+            _ => continue,
+        };
+        if let (Some(p @ 1..=4), Some(m), Some(f), Some(sha)) = (port, m, f, sha) {
+            out.push((p as u8, SkinSource { nucleus_mod: m, nucleus_file: f, sha256: sha, partner }));
+        }
+    }
 }
 
 impl Exporter {
@@ -427,7 +557,42 @@ impl Exporter {
         }
         let timed = gi[0] & 3 == 2;
         self.ids = ids;
-        self.m = Some(Match { raw, frame: -124, present, timer_secs: sm.rules.time_limit, timed, start_at: iso_now(), started: false, seed_at_tick: 0, pads: [melee_types::PADStatus::zeroed(); 4], pre: Vec::new(), post: Vec::new(), chars: Default::default(), last: [None; 4], frames: 0, start_frame: self.cur, pending: Default::default(), seen: Vec::new(), lras: None, session_started: false });
+        self.m = Some(Match { raw, frame: -124, present, timer_secs: sm.rules.time_limit, timed, start_at: iso_now(), started: false, seed_at_tick: 0, pads: [melee_types::PADStatus::zeroed(); 4], pre: Vec::new(), post: Vec::new(), chars: Default::default(), last: [None; 4], frames: 0, start_frame: self.cur, pending: Default::default(), seen: Vec::new(), lras: None, session_started: false, skins: shown_skins(sm) });
+        // a ladder set's game: the local port's skin report (skin_report.rs, amendment A7 §1), queued for the ladder
+        // thread; nothing here touches the network
+        let set = crate::ladder_client::current_set();
+        if set != 0 {
+            let shown = self.m.as_ref().map(|m| m.skins.clone()).unwrap_or_default();
+            let players: [crate::skin_report::StartPlayer; 4] = std::array::from_fn(|i| {
+                let b = 0x60 + 0x24 * i;
+                crate::skin_report::StartPlayer {
+                    present: gi[b + 1] != 3,
+                    character: gi[b],
+                    colour: gi[b + 3],
+                    skin: shown.iter().find(|(p, _)| *p as usize == i + 1).map(|(_, s)| crate::skin_report::ReportSkin {
+                        nucleus_mod: s.nucleus_mod,
+                        nucleus_file: s.nucleus_file,
+                        sha256: s.sha256,
+                        partner: s.partner.map(|p| (p.nucleus_file, p.sha256)),
+                    }),
+                }
+            });
+            let ids = if melee_core::slippi_online::state().is_some() { online_ids() } else { None };
+            let stage = u16::from_be_bytes([gi[0xE], gi[0xF]]);
+            let r = crate::skin_report::at_game_start(
+                set,
+                crate::ladder_client::peek_game_no(set),
+                melee_core::slippi_online::local_port(),
+                &players,
+                ids.as_ref().map(|i| i.match_id.as_str()),
+                ids.as_ref().map(|i| i.game),
+                seed,
+                stage,
+            );
+            if let Some(r) = r {
+                crate::ladder_client::report_skin(r);
+            }
+        }
     }
 
     /// The file's bytes for the match `m` (Game End appended to `m.raw`; `spectate`: also tells the spectator feed).
@@ -516,6 +681,8 @@ impl Exporter {
             ub_key(&mut o, "simView");
             ub_str(&mut o, &melee_engine::view::encode_sim_view(v));
         }
+        // the skins shown (skins everywhere Task 7; our own key, Slippi readers skip it): omitted when none
+        write_skins_key(&mut o, &m.skins);
         ub_key(&mut o, "playedOn");
         ub_str(&mut o, &self.played_on);
         o.push(b'}');
@@ -963,6 +1130,78 @@ pub fn recorded_frames() -> Option<(u32, i32)> {
 #[cfg(test)]
 mod game_number_tests {
     use super::game_number;
+    use super::{skins_of, ub_key, ub_str, write_skins_key};
+
+    // ---- the metadata `skins` key (skins everywhere Task 7) ----
+
+    fn src(n: u8, partner: bool) -> melee_engine::skins_host::SkinSource {
+        melee_engine::skins_host::SkinSource {
+            nucleus_mod: 12816,
+            nucleus_file: 7000 + n as i64,
+            sha256: [n; 32],
+            partner: partner.then_some(melee_engine::skins_host::PartnerSource { nucleus_file: 8000 + n as i64, sha256: [n ^ 0x55; 32] }),
+        }
+    }
+    /// A tiny well-formed .slp: Event Payloads + Game Start + Game End, then a metadata block with `extra` inside.
+    fn file_with(extra: &[u8]) -> (Vec<u8>, Vec<u8>) {
+        let mut raw = vec![0x35, 7, 0x36, 0x01, 0xA0, 0x39, 0x00, 0x06];
+        let mut gs = vec![0x36, 3, 14, 0, 0];
+        gs.resize(1 + 0x1A0, 0);
+        raw.extend_from_slice(&gs);
+        raw.extend_from_slice(&[0x39, 2, 0xFF, 0, 1, 2, 3]);
+        let mut o = b"{U\x03raw[$U#l".to_vec();
+        o.extend_from_slice(&(raw.len() as u32).to_be_bytes());
+        o.extend_from_slice(&raw);
+        ub_key(&mut o, "metadata");
+        o.push(b'{');
+        ub_key(&mut o, "startAt");
+        ub_str(&mut o, "2026-12-12T00:00:00Z");
+        o.extend_from_slice(extra);
+        ub_key(&mut o, "playedOn");
+        ub_str(&mut o, "gd-melee");
+        o.push(b'}');
+        o.push(b'}');
+        (o, raw)
+    }
+
+    #[test]
+    fn skins_key_written_for_sourced_ports() {
+        let skins = vec![(1u8, src(1, false)), (4u8, src(2, true))];
+        let mut k = Vec::new();
+        write_skins_key(&mut k, &skins);
+        let (f, _) = file_with(&k);
+        assert_eq!(skins_of(&f), skins);
+        // partner pair only with a partner
+        let s = String::from_utf8_lossy(&k);
+        assert_eq!(s.matches("partner_file").count(), 1);
+    }
+
+    #[test]
+    fn no_key_when_none() {
+        let mut k = Vec::new();
+        write_skins_key(&mut k, &[]);
+        assert!(k.is_empty());
+        let (f, _) = file_with(&k);
+        assert!(skins_of(&f).is_empty() && !f.windows(5).any(|w| w == b"skins"));
+    }
+
+    #[test]
+    fn metadata_parses_with_stock_reader() {
+        let mut k = Vec::new();
+        write_skins_key(&mut k, &[(2, src(3, true))]);
+        let (with, raw_a) = file_with(&k);
+        let (without, raw_b) = file_with(&[]);
+        // the event bytes are the same with and without skins; only the metadata differs
+        assert_eq!(raw_a, raw_b);
+        for f in [&with, &without] {
+            let p = melee_data::slp::parse(f, false).expect("the stock reader takes the file");
+            assert!(p.info.is_some());
+        }
+        // a malformed key (a port out of range, a short hash) yields nothing rather than a guess
+        let bad = String::from_utf8_lossy(&k).replace(&melee_engine::skins_host::hex32(&[3; 32]), "abc").into_bytes();
+        let (f, _) = file_with(&bad);
+        assert!(skins_of(&f).is_empty());
+    }
 
     /// The Dec 6 ladder test: a Direct set's second game (index 1) carried game number 1 again.
     #[test]

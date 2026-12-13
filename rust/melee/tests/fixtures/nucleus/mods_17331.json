@@ -1,0 +1,205 @@
+{
+ "data": {
+  "id": 17331,
+  "title": "Custom Funky Kong Costume with CSPs",
+  "author": "SSBM Textures",
+  "type": "costume",
+  "page_url": "https://ssbmnucleus.net/post/17331/custom-funky-kong-costume-with-csps",
+  "download_url": "https://ssbmnucleus.net/api/public/v1/mods/17331/download",
+  "zip_url": "https://media.ssbmnucleus.net/posts/2025/03/post_17331/files.zip",
+  "files": [
+   {
+    "id": 15900,
+    "filename": "PlFkBk.dat",
+    "file_type": "character_dat",
+    "character": "Donkey Kong",
+    "color": "Default",
+    "size": 741104,
+    "sha256": "de8a3afe1ef73dc291e73be8fda7b8f5284f73f58a553584f7a839f78a8c734e",
+    "download_url": "https://ssbmnucleus.net/api/public/v1/mods/17331/download?file=15900"
+   },
+   {
+    "id": 15901,
+    "filename": "PlFkBu.dat",
+    "file_type": "character_dat",
+    "character": "Donkey Kong",
+    "color": "Blue",
+    "size": 741740,
+    "sha256": "359a2365c76c841683fdb6c8415206b292f7ab6e84c89d116153503caa6e2596",
+    "download_url": "https://ssbmnucleus.net/api/public/v1/mods/17331/download?file=15901"
+   },
+   {
+    "id": 15902,
+    "filename": "PlFkGr.dat",
+    "file_type": "character_dat",
+    "character": "Donkey Kong",
+    "color": "Green",
+    "size": 741108,
+    "sha256": "f1440fb27da445fb4e7d0b1178b0e5da16494675eda13d74521873d699c5c5d0",
+    "download_url": "https://ssbmnucleus.net/api/public/v1/mods/17331/download?file=15902"
+   },
+   {
+    "id": 15903,
+    "filename": "PlFkRe.dat",
+    "file_type": "character_dat",
+    "character": "Donkey Kong",
+    "color": "Red",
+    "size": 740620,
+    "sha256": "c74e92e4d739b0d5070a7bd8611a90a19544d02173656d43b61a0044fc0ed3f0",
+    "download_url": "https://ssbmnucleus.net/api/public/v1/mods/17331/download?file=15903"
+   },
+   {
+    "id": 15904,
+    "filename": "PlFkWh.dat",
+    "file_type": "character_dat",
+    "character": "Donkey Kong",
+    "color": "Default",
+    "size": 741104,
+    "sha256": "37f5d409832a55785ce2d46259a02f9fbc0272707bc832f25aa9b69d7029088d",
+    "download_url": "https://ssbmnucleus.net/api/public/v1/mods/17331/download?file=15904"
+   }
+  ],
+  "archive_files": [
+   {
+    "filename": "CSPs (Akaneia)/csp_PlFkBk.png",
+    "size": 8043
+   },
+   {
+    "filename": "CSPs (Akaneia)/csp_PlFkBu.png",
+    "size": 7540
+   },
+   {
+    "filename": "CSPs (Akaneia)/csp_PlFkGr.png",
+    "size": 7967
+   },
+   {
+    "filename": "CSPs (Akaneia)/csp_PlFkNr.png",
+    "size": 7788
+   },
+   {
+    "filename": "CSPs (Akaneia)/csp_PlFkRe.png",
+    "size": 7737
+   },
+   {
+    "filename": "CSPs (Akaneia)/csp_PlFkWh.png",
+    "size": 7594
+   },
+   {
+    "filename": "CSPs (TurboDx)/csp_PlFkBk.png",
+    "size": 6023
+   },
+   {
+    "filename": "CSPs (TurboDx)/csp_PlFkBu.png",
+    "size": 5612
+   },
+   {
+    "filename": "CSPs (TurboDx)/csp_PlFkGr.png",
+    "size": 5824
+   },
+   {
+    "filename": "CSPs (TurboDx)/csp_PlFkNr.png",
+    "size": 5733
+   },
+   {
+    "filename": "CSPs (TurboDx)/csp_PlFkRe.png",
+    "size": 5721
+   },
+   {
+    "filename": "CSPs (TurboDx)/csp_PlFkWh.png",
+    "size": 5611
+   },
+   {
+    "filename": "CSPs (Vanilla)/csp_PlFkBk.png",
+    "size": 43042
+   },
+   {
+    "filename": "CSPs (Vanilla)/csp_PlFkBu.png",
+    "size": 46246
+   },
+   {
+    "filename": "CSPs (Vanilla)/csp_PlFkGr.png",
+    "size": 47844
+   },
+   {
+    "filename": "CSPs (Vanilla)/csp_PlFkNr.png",
+    "size": 45120
+   },
+   {
+    "filename": "CSPs (Vanilla)/csp_PlFkRe.png",
+    "size": 46368
+   },
+   {
+    "filename": "CSPs (Vanilla)/csp_PlFkWh.png",
+    "size": 42170
+   },
+   {
+    "filename": "Funky Kong_icon.png",
+    "size": 3247
+   },
+   {
+    "filename": "PlFkBk.dat",
+    "size": 741104
+   },
+   {
+    "filename": "PlFkBu.dat",
+    "size": 741740
+   },
+   {
+    "filename": "PlFkGr.dat",
+    "size": 741108
+   },
+   {
+    "filename": "PlFkRe.dat",
+    "size": 740620
+   },
+   {
+    "filename": "PlFkWh.dat",
+    "size": 741104
+   },
+   {
+    "filename": "screenshot_0.png",
+    "size": 146494
+   },
+   {
+    "filename": "screenshot_1.png",
+    "size": 154713
+   },
+   {
+    "filename": "screenshot_2.png",
+    "size": 123797
+   },
+   {
+    "filename": "screenshot_3.png",
+    "size": 45120
+   },
+   {
+    "filename": "screenshot_4.png",
+    "size": 3247
+   },
+   {
+    "filename": "Stock Icons/Funky_Kong_Black.png",
+    "size": 1415
+   },
+   {
+    "filename": "Stock Icons/Funky_Kong_Blue.png",
+    "size": 1432
+   },
+   {
+    "filename": "Stock Icons/Funky_Kong_Green.png",
+    "size": 1428
+   },
+   {
+    "filename": "Stock Icons/Funky_Kong_Neutral.png",
+    "size": 1425
+   },
+   {
+    "filename": "Stock Icons/Funky_Kong_Red.png",
+    "size": 1437
+   },
+   {
+    "filename": "Stock Icons/Funky_Kong_White.png",
+    "size": 1430
+   }
+  ]
+ }
+}

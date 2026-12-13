@@ -20,6 +20,8 @@ mmp=$((43470 + RANDOM % 200))
 while [ $# -gt 0 ]; do case "$1" in --mm-port) mmp=$2; shift ;; esac; shift; done
 # the one-window loop: the set's link is handed to the rematch select in memory (the owner's path), never a relaunch
 unset MELEE_SLIPPI_INPROCESS
+# the approved-list fetch (skin_drawer.rs) asks a dead loopback port, never the real site
+export MELEE_LADDER_API_LOOPBACK=9
 export MELEE_INPUT=n MELEE_VOLUME=0 MELEE_WINDOW_HIDDEN=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_KEYBOARD=0
 M="$repo/tools/rust-port/menus"
 rm -rf "$O"/*.csv "$O"/*.log

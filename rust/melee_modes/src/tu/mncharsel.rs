@@ -1830,9 +1830,15 @@ unsafe fn skin_portrait_joint(door_idx: i32) -> *mut HSD_JObj {
 /// The image of skin costume `costume` of `ck`'s own portrait (skins_host's `csp`, a non-paletted .gxtex), made once
 /// per CSS scene; null when it has none (its `like` colour's cell stays).
 unsafe fn skin_csp_image(ck: i32, costume: i32) -> *mut HSD_ImageDesc {
+    skin_csp_image_in(&mut *addr_of_mut!(SKIN_CSP), ck, costume)
+}
+
+/// [`skin_csp_image`] over the cache `cache` (the doors' SKIN_CSP; the quick-vault drawer has its own, so browsing it
+/// never takes the doors' slots).
+unsafe fn skin_csp_image_in(cache: &mut [(usize, i32, i32, *mut HSD_ImageDesc)], ck: i32, costume: i32) -> *mut HSD_ImageDesc {
     let scene = mnCharSel_804D6CC0 as usize;
     let mut free = None;
-    for (i, e) in SKIN_CSP.iter().enumerate() {
+    for (i, e) in cache.iter().enumerate() {
         if e.0 == scene && e.1 == ck && e.2 == costume {
             return e.3;
         }
@@ -1842,7 +1848,7 @@ unsafe fn skin_csp_image(ck: i32, costume: i32) -> *mut HSD_ImageDesc {
     }
     let Some(slot) = free else { return null_mut() };
     // remembered (null too) so a skin without art is asked once per scene
-    SKIN_CSP[slot] = (scene, ck, costume, null_mut());
+    cache[slot] = (scene, ck, costume, null_mut());
     let h = super::skins_view::art_open(ck, 1, costume);
     if h < 0 {
         return null_mut();
@@ -1878,7 +1884,7 @@ unsafe fn skin_csp_image(ck: i32, costume: i32) -> *mut HSD_ImageDesc {
     (*desc).minLOD = 0.0;
     (*desc).maxLOD = 0.0;
     ext::OSReport(c"skins: ck %d costume %d: its own portrait (%dx%d format %d)\n".as_ptr(), &[Va::I32(ck), Va::I32(costume), Va::I32(w), Va::I32(ht), Va::I32(fmt)]);
-    SKIN_CSP[slot].3 = desc;
+    cache[slot].3 = desc;
     desc
 }
 
@@ -6578,6 +6584,8 @@ unsafe fn nd_set(t: *mut HSD_Text, s: &str) {
 static mut ND_CARD_DESC: *mut HSD_Joint = core::ptr::null_mut();
 /// The portrait's (the card's inset alone): an installed skin's CSP is swapped in as its image.
 static mut ND_PORTRAIT_DESC: *mut HSD_Joint = core::ptr::null_mut();
+/// The drawer's own CSP images (per CSS scene, as the doors' SKIN_CSP): when full, a row shows the card alone.
+static mut ND_CSP: [(usize, i32, i32, *mut HSD_ImageDesc); 16] = [(0, -1, -1, null_mut()); 16];
 
 /// The preview card over `x0..x1`, `y0..y1` (px on 640x480), hidden; drawn between the plate and the texts (made
 /// after the plate, before them; depth-tested at a z between theirs).
@@ -6835,7 +6843,7 @@ unsafe fn nd_portrait(nd: &mut Nd, state: Option<super::nucleus_drawer::RowState
         return;
     }
     let img = match state {
-        Some(super::nucleus_drawer::RowState::Installed { costume }) if super::skins_view::is_skin(nd.ck, costume as i32) => skin_csp_image(nd.ck, costume as i32),
+        Some(super::nucleus_drawer::RowState::Installed { costume }) if super::skins_view::is_skin(nd.ck, costume as i32) => skin_csp_image_in(&mut *addr_of_mut!(ND_CSP), nd.ck, costume as i32),
         _ => null_mut(),
     };
     let mut t: *mut HSD_TObj = null_mut();

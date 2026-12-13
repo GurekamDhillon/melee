@@ -53,14 +53,21 @@ pub fn builtin() -> ApprovedList {
 pub fn site_note(r: &Result<ApprovedList, String>) -> Option<String> {
     match r {
         Ok(l) => Some(format!("skins: approved list from the site: {} skin(s), version {}", l.skins.len(), l.list_version)),
-        Err(e) if e.contains("HTTP 404") => None,
+        // the site does not serve it yet; or a dev build without https (the real-net feature): the built-in list
+        Err(e) if e.contains("HTTP 404") || e.contains("real-net") => None,
         Err(e) => Some(format!("skins: approved list not fetched ({e}): the saved or built-in list")),
     }
 }
 
-/// An approved entry's handle: the first 8 bytes of its SHA-256 (0 is kept for "no source").
+/// An approved entry's handle: the first 8 bytes of its SHA-256, mixed with its partner's (the same main file with
+/// another partner is another entry); 0 is kept for "no source".
 pub fn key_of(s: &SkinSource) -> u64 {
-    u64::from_be_bytes(s.sha256[..8].try_into().unwrap_or([0; 8])).max(1)
+    let h = |b: &[u8; 32]| u64::from_be_bytes(b[..8].try_into().unwrap_or([0; 8]));
+    let k = match s.partner {
+        Some(p) => h(&s.sha256) ^ h(&p.sha256).rotate_left(29) ^ 0x9E37_79B9_7F4A_7C15,
+        None => h(&s.sha256),
+    };
+    k.max(1)
 }
 
 fn same(a: &SkinSource, b: &SkinSource) -> bool {
@@ -98,6 +105,11 @@ impl Jobs {
                 Ask::Queued
             }
         }
+    }
+    /// The worker found a session up just before installing `src`: back to the front of the queue, queued again.
+    pub fn requeue(&mut self, src: &SkinSource) {
+        self.state.insert(key_of(src), Job::Queued);
+        self.todo.push_front(*src);
     }
     /// The worker takes the next install.
     pub fn next(&mut self) -> Option<SkinSource> {
@@ -258,6 +270,12 @@ fn start_worker() {
                 std::thread::sleep(std::time::Duration::from_millis(250));
                 continue;
             };
+            // a session may have come up since the wait (the online select, a rollback game): not now
+            if online() {
+                ST.with(|s| s.jobs.requeue(&src));
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                continue;
+            }
             let st = crate::skin_store::Store::from_env(mods.clone());
             let r = st.install(&src).map(|_| ()).map_err(|e| e.to_string());
             match &r {
@@ -276,6 +294,7 @@ fn start_worker() {
 /// Startup (main.rs, every launch): the drawer's host, and one background thread that reads what is installed and asks
 /// the site for its approved list.
 pub fn init() {
+    melee_modes::tu::nucleus_drawer::set_enabled(crate::cfg::flag("quick_vault", true));
     melee_modes::tu::nucleus_drawer::set_host(Host { rows: host_rows, install: host_install });
     if !melee_modes::tu::nucleus_drawer::enabled() {
         return;
@@ -287,9 +306,14 @@ pub fn init() {
         let disk = mods.as_deref().map(crate::skin_store::installed_sources).unwrap_or_default();
         let cache = mods.as_ref().map(|m| m.join(".skins").join("approved.json"));
         let cached = cache.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| ApprovedList::parse(&t).ok());
+        // the built-in list parsed here, off the game thread (host_rows parses it itself only if it is asked first)
+        let b = builtin();
         ST.with(|st| {
             st.on_disk = disk;
             st.cached = cached;
+            if st.builtin.is_none() {
+                st.builtin = Some(b);
+            }
         });
         if !crate::skin_exchange::wait_out_netplay(std::time::Duration::from_secs(3600)) {
             return;
@@ -381,6 +405,7 @@ mod tests {
         assert_eq!(site_note(&Err("approved list: HTTP 404".into())), None);
         assert!(site_note(&Err("approved list: HTTP 500".into())).is_some());
         assert!(site_note(&Err("connection refused".into())).is_some());
+        assert_eq!(site_note(&Err("https:// needs a build with the `real-net` feature".into())), None);
         assert!(site_note(&Ok(list(2, vec![]))).unwrap().contains("version 2"));
     }
 
@@ -416,6 +441,25 @@ mod tests {
         j.finish(&s, Ok(()));
         assert_eq!(j.row_state(&s, false), RowState::Staged);
         assert_eq!(j.request(&s, false), Ask::Refused, "done");
+        // a session came up between the take and the install: queued again, first
+        let (a, b) = (src(2), src(3));
+        j.request(&a, false);
+        j.request(&b, false);
+        assert_eq!(j.next(), Some(a));
+        j.requeue(&a);
+        assert_eq!(j.row_state(&a, false), RowState::Installing);
+        assert_eq!(j.next(), Some(a));
+    }
+
+    #[test]
+    fn partner_variants_have_their_own_keys() {
+        let mut a = src(4);
+        let plain = key_of(&a);
+        a.partner = Some(PartnerSource { nucleus_file: 1, sha256: [8; 32] });
+        let p8 = key_of(&a);
+        a.partner = Some(PartnerSource { nucleus_file: 2, sha256: [9; 32] });
+        assert!(plain != p8 && p8 != key_of(&a));
+        assert_ne!(key_of(&SkinSource { sha256: [0; 32], ..src(0) }), 0);
     }
 
     #[test]

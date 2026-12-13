@@ -34,7 +34,12 @@ const NOT_WITH: u32 = L | A | B | X | Y | Z | START;
 
 static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
-/// The drawer is on unless `MELEE_QUICK_VAULT=0` (no probe flag needed: it is the player's skin UI).
+/// The host's setting (settings.cfg `quick_vault=0`), before the first [`enabled`]; the environment still wins.
+pub fn set_enabled(on: bool) {
+    let _ = ENABLED.set(on && enabled_from(std::env::var("MELEE_QUICK_VAULT").ok().as_deref()));
+}
+
+/// The drawer is on unless `MELEE_QUICK_VAULT=0` / `quick_vault=0` (no probe flag needed: it is the player's skin UI).
 pub fn enabled() -> bool {
     *ENABLED.get_or_init(|| enabled_from(std::env::var("MELEE_QUICK_VAULT").ok().as_deref()))
 }

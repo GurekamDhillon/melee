@@ -1138,6 +1138,14 @@ fn engine_gdmods_overlay(args: &[String]) -> Result<Option<melee_engine::gcm::Ov
         .iter()
         .map(|&i| &m.set.mods[i])
         .filter(|x| x.kind_str() == "skin")
+        // a blocked skin (skin_exchange::BLOCKED) is not mounted, whatever installed it
+        .filter(|x| {
+            let blocked = skin_exchange::blocked_mod_ids().iter().any(|b| b.eq_ignore_ascii_case(&x.id_str()));
+            if blocked {
+                eprintln!("skins: {} not mounted: blocked (skin_exchange::BLOCKED)", x.id_str());
+            }
+            !blocked
+        })
         .map(|x| melee_engine::skins_host::SkinMod { id: x.id_str(), dir: m.dir.join(x.id_str()), payload: x.payload.clone() })
         .collect();
     melee_engine::skins_host::set_mods(skins);

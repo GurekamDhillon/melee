@@ -48,6 +48,12 @@ pub const BLOCKED: &[(&str, &str)] = &[
     ("37f5d409832a55785ce2d46259a02f9fbc0272707bc832f25aa9b69d7029088d", "aborts the game in a match (pobj envelopemtx null)"),
 ];
 
+/// The mod folders (skin_store::mod_id) the blocked skins install as: main.rs leaves them out of the skin registry, so
+/// one installed before it was blocked cannot be worn (X / Y on the door) either.
+pub fn blocked_mod_ids() -> Vec<String> {
+    BLOCKED.iter().filter_map(|b| SkinSource::parse_hex(b.0)).map(|sha256| crate::skin_store::mod_id(&SkinSource { nucleus_mod: 0, nucleus_file: 0, sha256, partner: None })).collect()
+}
+
 /// Why `src` is blocked, if it is (its main file's hash is in [`BLOCKED`]).
 pub fn blocked(src: &SkinSource) -> Option<&'static str> {
     blocked_in(BLOCKED, src)
@@ -329,6 +335,7 @@ mod tests {
         // the table is data: any hash in it, either case
         let up: &'static str = Box::leak(src(3, false).hex().to_uppercase().into_boxed_str());
         assert_eq!(blocked_in(&[(up, "why")], &src(3, false)), Some("why"));
+        assert_eq!(blocked_mod_ids(), ["skins-nucleus-37f5d409832a5578"]);
         // every row is a full SHA-256
         for b in BLOCKED {
             assert!(SkinSource::parse_hex(b.0).is_some(), "{}", b.0);

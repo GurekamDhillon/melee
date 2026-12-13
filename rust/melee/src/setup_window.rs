@@ -105,7 +105,9 @@ impl Default for Settings {
     }
 }
 
-/// The environment keys [`Settings`] maps to.
+/// The environment keys [`Settings`] maps to. `MELEE_WIDESCREEN` is only read (an older settings.txt's, or the real
+/// environment's) and stripped from settings.txt on save: the window's Widescreen / 4:3 is kept in settings.cfg with
+/// the Aspect ratio row (display.rs `save_widescreen_choice`), so an in-game pick is not overridden at every start.
 pub const KEYS: [&str; 9] = ["GW_ISO_VANILLA", "MELEE_FULLSCREEN", "MELEE_WIDESCREEN", "MELEE_RENDER_SCALE", "MELEE_MSAA", "MELEE_VOLUME", "MELEE_SLP_RECORD", "MELEE_SHOW_FPS", "MELEE_SETUP_SKIP"];
 
 fn truthy(v: &str) -> bool {
@@ -128,7 +130,6 @@ impl Settings {
         vec![
             ("GW_ISO_VANILLA", (!self.iso.trim().is_empty()).then(|| self.iso.trim().to_string())),
             ("MELEE_FULLSCREEN", Some(fs.into())),
-            ("MELEE_WIDESCREEN", Some(if self.widescreen { "1" } else { "0" }.into())),
             ("MELEE_RENDER_SCALE", scale),
             ("MELEE_MSAA", msaa),
             ("MELEE_VOLUME", Some(self.volume.min(100).to_string())),
@@ -263,9 +264,10 @@ pub fn first_run(engine_volume: i32) -> Settings {
     Settings { volume: (engine_volume.clamp(0, 100) as u8).min(FIRST_RUN_MAX_VOLUME), ..Settings::default() }
 }
 
-/// The defaults the window opens with: the process environment over the remembered choices over [`first_run`].
+/// The defaults the window opens with: the process environment over the remembered choices over [`first_run`];
+/// widescreen from the Aspect ratio setting (settings.cfg, display.rs), unless an older settings.txt still holds it.
 pub fn defaults(stored: &[(String, String)]) -> Settings {
-    let base = first_run(melee_audio::output::load_volume());
+    let base = Settings { widescreen: crate::display::aspect_setting().wide(), ..first_run(melee_audio::output::load_volume()) };
     let mut lookup = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty()).or_else(|| stored.iter().rev().find(|(sk, _)| sk == k).map(|(_, v)| v.clone()));
     Settings::from_env(&base, &mut lookup)
 }
@@ -310,6 +312,7 @@ pub fn choose(exe_dir: &Path) -> Option<crate::dblclick::Outcome> {
     if let Err(e) = store_save(&dir, &chosen) {
         eprintln!("setup: {e}");
     }
+    crate::display::save_widescreen_choice(chosen.widescreen);
     // the window is the player's answer: it wins over what the environment or settings.txt said before
     chosen.apply();
     let q = chosen.quality.preset().map_or("auto".to_string(), |(s, m)| format!("render_scale {s} msaa {m}"));
@@ -1036,6 +1039,9 @@ mod tests {
             // from a base that differs everywhere it can
             let base = Settings { iso: "other".into(), display: DisplayMode::Borderless, widescreen: !s.widescreen, quality: Quality::Medium, volume: 50, save_replays: !s.save_replays, show_fps: !s.show_fps, skip_window: !s.skip_window };
             let mut back = Settings::from_env(&base, &mut look);
+            // widescreen is not in the environment record (settings.cfg's Aspect ratio holds it): the base's stays
+            assert_eq!(back.widescreen, base.widescreen);
+            back.widescreen = s.widescreen;
             if s.iso.is_empty() {
                 // no disc: no key, the base's path stays
                 assert_eq!(back.iso, "other");
@@ -1052,7 +1058,7 @@ mod tests {
         let get = |k: &str| env.iter().find(|(ek, _)| *ek == k).and_then(|(_, v)| v.clone());
         assert_eq!(get("GW_ISO_VANILLA").as_deref(), Some("/d/m.iso"));
         assert_eq!(get("MELEE_FULLSCREEN").as_deref(), Some("borderless"));
-        assert_eq!(get("MELEE_WIDESCREEN").as_deref(), Some("1"));
+        assert_eq!(get("MELEE_WIDESCREEN"), None);
         assert_eq!(get("MELEE_RENDER_SCALE").as_deref(), Some("2"));
         assert_eq!(get("MELEE_MSAA").as_deref(), Some("2"));
         assert_eq!(get("MELEE_VOLUME").as_deref(), Some("100"));
@@ -1081,10 +1087,12 @@ mod tests {
     fn store_files() {
         let s = Settings { iso: "C:\\Spiele und Filme\\Mel\u{e9}e.iso".into(), display: DisplayMode::Fullscreen, quality: Quality::High, volume: 12, save_replays: false, ..Default::default() };
         // settings.txt keeps the lines that are not ours, replaces ours, and drops ours that are now unset
-        let old = "# slow PC\nMELEE_VRR=off\nMELEE_SHOW_FPS=1\nMELEE_FULLSCREEN=off\n";
+        let old = "# slow PC\nMELEE_VRR=off\nMELEE_SHOW_FPS=1\nMELEE_FULLSCREEN=off\nMELEE_WIDESCREEN=0\n";
         let text = merge_settings(old, &s);
         assert!(text.starts_with("# slow PC\nMELEE_VRR=off\n"), "{text}");
         assert!(!text.contains("MELEE_SHOW_FPS") && !text.contains("MELEE_FULLSCREEN=off") && !text.contains("GW_ISO"));
+        // an older window's MELEE_WIDESCREEN is dropped (settings.cfg's Aspect ratio holds it now)
+        assert!(!text.contains("MELEE_WIDESCREEN"), "{text}");
         // read back through dblclick's own parser
         let pairs = crate::dblclick::parse_settings(&text);
         assert!(pairs.iter().any(|(k, v)| k == "MELEE_VRR" && v == "off"));
@@ -1112,10 +1120,13 @@ mod tests {
         // the same values dblclick.rs would set on its own
         let dbl = crate::dblclick::env_defaults(Path::new("x"), None);
         let env = d.to_env();
-        for k in ["MELEE_FULLSCREEN", "MELEE_WIDESCREEN"] {
+        for k in ["MELEE_FULLSCREEN"] {
             let want = dbl.iter().find(|(n, _)| *n == k).map(|(_, v)| v.clone());
             assert_eq!(env.iter().find(|(n, _)| *n == k).and_then(|(_, v)| v.clone()), want, "{k}");
         }
+        // widescreen: neither sets it in the environment; the game's own default is the window's (16:9)
+        assert!(!env.iter().any(|(n, _)| *n == "MELEE_WIDESCREEN"));
+        assert!(d.widescreen && crate::display::resolve_aspect(&[], &mut |_| None, &|_| None).unwrap().wide());
         // an empty settings.txt / iso-path.txt and no environment give exactly these
         let mut none = |_: &str| None;
         assert_eq!(Settings::from_env(&d, &mut none), d);

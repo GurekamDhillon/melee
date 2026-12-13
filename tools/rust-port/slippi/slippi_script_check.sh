@@ -10,6 +10,7 @@ export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are
 # delay-2 pairs the same checksums; the asymmetric pairs: the higher-delay peer saw the other's pressed pads arrive
 # before its session opened, at least once over the two pairs (the case rv31 fixed).
 # Each peer also logs the other's hello ("slippi: the peer runs our build", melee_net::slippi::OurHello).
+# Then a peer's quick chat on the first and the rematch online select (menu_quick_chat.sh; SLIPPI_SCRIPT_CHAT=0 skips).
 #   bash tools/rust-port/slippi/slippi_script_check.sh EXE OUTDIR      (needs GW_ISO_VANILLA and a GPU; loopback only)
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -64,5 +65,18 @@ if [ "${SLIPPI_SCRIPT_ASYM:-1}" != 0 ]; then
   GENV=MELEE_SLIPPI_TEST_OPEN_HOLD_MS=800 pair d2v4 2 4 np_press_early.txt
   echo "asymmetric pairs: $early peer(s) had the lower-delay side's pressed pads arrive before the open"
   [ $early -gt 0 ] || { echo "FAIL asymmetric: the early-press case did not happen"; fail=1; }
+fi
+# a peer's quick chat on the online select (menu_quick_chat.sh; owner crash Dec 12, the first bubble faulted in its
+# draw): an opponent's 0x88 on game 1's select and on the rematch select after the in-memory link handoff, both shown
+# on both sides, both games played, no crash (SLIPPI_SCRIPT_CHAT=0 skips; needs the loopback test hooks, so not a
+# real-net exe)
+if [ "${SLIPPI_SCRIPT_CHAT:-1}" != 0 ]; then
+  if grep -aq MELEE_SLIPPI_TEST_LOCK_HOLD_MS "$exe"; then
+    EXE="$exe" bash "$here/menu_quick_chat.sh" "$out/chat" > "$out/chat.log" 2>&1; rc=$?
+    grep -E "0x88 bubbles|^FAIL|^PASS" "$out/chat.log" | sed 's/^/quick chat: /'
+    [ $rc = 0 ] || { echo "FAIL quick chat on the online select (see $out/chat.log)"; fail=1; }
+  else
+    echo "quick chat: skipped (a real-net exe: no loopback test hooks)"
+  fi
 fi
 exit $fail

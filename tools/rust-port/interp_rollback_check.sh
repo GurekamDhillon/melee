@@ -13,22 +13,32 @@ exe=$1; out=$2; mkdir -p "$out"
 export MELEE_VOLUME=0 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_INPUT=n MELEE_INTERP=1 MELEE_MEM_EVERY=300
 max_kb=${INTERP_SYS_GROWTH_KB:-16384}
 fail=0
-# system heap KB at the first mem line from tick 600 on, and at the last: the growth
-growth() { grep -o "mem after .*system heap [0-9]* KB" "$1" | awk -v n=0 '{for(i=1;i<=NF;i++) if($i=="heap") v=$(i+1); a[++n]=v} END{if(n<3){print -1; exit} print a[n]-a[2]}'; }
+# growth LOG: system heap KB at the last mem line minus at the first one from tick $warm on, picked by the line's tick
+# (MELEE_MEM_EVERY also logs tick 0, so the second line is tick 300, still inside warm-up: the GX data cache fills
+# 231 -> 265 entries between ticks 300 and 600, its 2048-byte blocks about +10 MB, +20 MB under machine load). "none" when
+# the log has no such window of at least $span ticks (a run that stopped early fails the check, it does not pass it).
+warm=600 span=900
+growth() { grep -o "mem after .*(tick [0-9]*):.*system heap [0-9]* KB" "$1" | awk -v w=$warm -v s=$span '
+  { t=-1; for(i=1;i<=NF;i++) { if($i=="(tick") { t=$(i+1); sub(/\)?:$/, "", t); t += 0 } if($i=="heap") v=$(i+1) }
+    if(t>=w) { if(t0=="") { t0=t; v0=v } t1=t; v1=v } }
+  END{ if(t0=="" || t1-t0<s) { print "none"; exit } printf "%+d KB over ticks %d..%d\n", v1-v0, t0, t1 }'; }
 # in_tick LOG: the run decided the tick for interpolation and never started the decode thread
 in_tick() { grep -q "GX decode in the tick (render interpolation on)" "$1" && ! grep -q "GX decode on its thread" "$1"; }
 # the default (MELEE_GX_SYNC unset, which would be the thread without interpolation) and MELEE_GX_SYNC=1: no crash, 0
-# neutral mismatches, GX in the tick, and in the second a flat system heap
+# neutral mismatches, GX in the tick, and in the second a flat system heap. The sync run goes 300 frames further so its
+# last mem line is tick 1500: growth's window is ticks 600..1500 (900 ticks, as long as the old 300..1200 one).
 for mode in async sync; do
+  frames=1500 tmo=600; [ $mode = sync ] && frames=1800 tmo=900
   env $([ $mode = sync ] && echo MELEE_GX_SYNC=1) MELEE_WINDOW_TITLE="interp check: synctest $mode" MELEE_PLAY_SYNCTEST=5 \
-    timeout 600 "$exe" play --iso "$GW_ISO_VANILLA" --match fox/cpu9,falco/cpu9,2 --max-frames 1500 >"$out/synctest-$mode.log" 2>&1
+    timeout $tmo "$exe" play --iso "$GW_ISO_VANILLA" --match fox/cpu9,falco/cpu9,2 --max-frames $frames >"$out/synctest-$mode.log" 2>&1
   rc=$?
   bad=$(grep -o "[0-9]* neutral mismatches" "$out/synctest-$mode.log" | tail -1 | cut -d' ' -f1)
   g=$(growth "$out/synctest-$mode.log")
   t=thread; in_tick "$out/synctest-$mode.log" && t=tick
-  echo "synctest $([ $mode = async ] && echo default || echo MELEE_GX_SYNC=1) (interp on): exit $rc, ${bad:-?} neutral mismatches, GX decode in the $t, system heap +${g} KB after warm-up"
+  echo "synctest $([ $mode = async ] && echo default || echo MELEE_GX_SYNC=1) (interp on): exit $rc, ${bad:-?} neutral mismatches, GX decode in the $t, system heap ${g}"
   ok=1; [ $rc -eq 0 ] && [ "${bad:-1}" = 0 ] && [ $t = tick ] || ok=0
-  [ $mode = sync ] && { [ "$g" -ge 0 ] && [ "$g" -le "$max_kb" ] || ok=0; }
+  # a heap that shrinks a little over the window is not a leak; only growth past max_kb (or no window) fails
+  [ $mode = sync ] && { [ "$g" != none ] && [ "${g%% *}" -le "$max_kb" ] || ok=0; }
   [ $ok = 1 ] || { echo "FAIL synctest $mode with interpolation"; grep -m3 "panicked\|double free\|ERROR" "$out/synctest-$mode.log"; fail=1; }
 done
 port=$((51600 + RANDOM % 300))

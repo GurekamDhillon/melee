@@ -307,3 +307,36 @@ Decided by the desktop after Tasks 1-4 and the Task 3 gate passed. Mirror into `
 **A5b. Partner pairing never guesses (Dec 12, second round).** Installing a Nucleus post: a Popo / Zelda costume file pairs with the post's Nana / Sheik file of the same colour slot when that slot has exactly one main and one partner file. With more than one of either, it pairs only with the one partner whose file-name stem is exactly its own (the base name without extensions and without the leading costume code, case-insensitive: "PlPpOr Jessie.dat" and "PlNnAq Jessie.dat" both give "jessie"). Otherwise nothing installs for that costume, logged as `skins: ... stays retail: partner ambiguous`.
 
 **A6. Numbering.** The plan's numbering stands. Task 5 (Nucleus costume installs go to skins_host) goes ahead; the render map for `clip` / `play --replay` is Task 6 (`--skins`, alias `--skin-map`).
+
+**A7. Report and approved-list contracts (desktop, Dec 12).** Verbatim from overview §1 and §4 with A1 applied, as the desktop sent them. Where this and Tasks 8-10 disagree, this wins.
+
+§1 REPORT. `POST /ladder/api/skins/report`, with the ladder bearer token. Sent at Game Start by the ladder worker thread, only in a ladder set, and only for the local player's port when the shown costume is a shareable sourced skin. Body:
+
+```json
+{"v":1,"set_id":4182,"game_no":2,"game_key":"m:<match_id>#2:1a2b3c4d","port":1,"character":12,"colour":0,
+ "skin":{"nucleus_mod":12816,"nucleus_file":7271,"sha256":"<64 hex>","partner_file":null,"partner_sha256":null}}
+```
+
+- `port` is 1-based; `character` is the external id; `colour` is the retail costume on the Slippi wire (the skin's `like`).
+- `partner_file` and `partner_sha256` are both null or both set (A1).
+- `game_key` (amended Dec 12, the desktop's call): the client sends `m:{match_id}#{game_number}:{seed:08x}` when the game has a match id and a game number, else `s:{seed:08x}:{stage}:{char_lower_port}:{char_higher_port}` (the characters by lower, then higher port). The site's own `ladder::ingest::game_key` stays as it is (it is the ingest identity, whose s-form orders the characters by set side A/B); when matching a report, the site also computes the port-ordered s-form, and it adds its own test vectors.
+- A7 test vectors (the engine's, `skin_report::tests::game_key_matches_site_vectors`):
+  - m-form: match id `mode.ranked-2026-12-12T03:04:05.06-0`, game 2, seed `0x1a2b3c4d`, stage 31, ports 1 / 2 with characters 2 / 20 -> `m:mode.ranked-2026-12-12T03:04:05.06-0#2:1a2b3c4d`
+  - s-form: no match id, seed `0x00c0ffee`, stage 8, port 1 character 2, port 4 character 20 -> `s:00c0ffee:8:2:20`
+  - s-form with the ports given the other way round (port 4 character 20 first, port 1 character 2 second; a game number but no match id) -> `s:00c0ffee:8:2:20`
+- Answers: 204; 400 `bad_report`; 403 `not_your_set`; 429 rate. Retry rule: 204 done; other 4xx drop and log one line; 429, 5xx and offline retry with backoff, honouring Retry-After when present, giving up when the set ends. Never block the game thread.
+- The site trusts the port only after ingest proves that port's connect code is the reporter's.
+
+§4 APPROVED LIST. `GET /ladder/api/skins/approved`, public, cached 300 s:
+
+```json
+{"v":1,"list_version":7,"skins":[{"nucleus_mod":12816,"nucleus_file":7271,"sha256":"<64 hex>","partner_file":null,"partner_sha256":null,"character":12,"colour":0,"title":"...","author":"...","page_url":"https://ssbmnucleus.net/post/...","seed":true}]}
+```
+
+- Clients install `seed: true` entries on first launch, and new seeds when `list_version` goes up.
+- The exchange uses the whole list to decide whether a fetch is allowed.
+- The box pre-warms the whole list.
+
+Laptop notes on A7 (Dec 12), for the desktop to confirm:
+- Settled (desktop, Dec 12): the site's `game_key` orders its s-form by set side (ingest.rs:119-123, upload.rs:495); the client keeps the port order above and the site matches reports on both forms.
+- The site had no unit tests for `game_key` (no `m:` / `s:` literals in its crates at site-download); the vectors above are the engine's.

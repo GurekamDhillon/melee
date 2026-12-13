@@ -1,0 +1,13 @@
+[
+  {"name":"reversed","side_key":"s:1a2b3c4d:31:20:2","ports":[4,2],"port_key":"s:1a2b3c4d:31:2:20"},
+  {"name":"ascending","side_key":"s:1a2b3c4d:31:20:2","ports":[1,2],"port_key":"s:1a2b3c4d:31:20:2"},
+  {"name":"non_adjacent","side_key":"s:00000000:2:0:25","ports":[1,4],"port_key":"s:00000000:2:0:25"},
+  {"name":"reversed_extremes","side_key":"s:ffffffff:32:0:25","ports":[4,1],"port_key":"s:ffffffff:32:25:0"},
+  {"name":"mirror","side_key":"s:00000001:8:20:20","ports":[3,1],"port_key":"s:00000001:8:20:20"},
+  {"name":"match_id","side_key":"m:mode.direct-7#2:1a2b3c4d","ports":[4,2],"port_key":"m:mode.direct-7#2:1a2b3c4d"},
+  {"name":"match_id_without_ports","side_key":"m:mode.direct-7#2:1a2b3c4d","ports":[null,null],"port_key":"m:mode.direct-7#2:1a2b3c4d"},
+  {"name":"missing_port","side_key":"s:1a2b3c4d:31:20:2","ports":[4,null],"port_key":null},
+  {"name":"duplicate_ports","side_key":"s:1a2b3c4d:31:20:2","ports":[2,2],"port_key":null},
+  {"name":"zero_based_port","side_key":"s:1a2b3c4d:31:20:2","ports":[0,2],"port_key":null},
+  {"name":"port_too_large","side_key":"s:1a2b3c4d:31:20:2","ports":[5,2],"port_key":null}
+]

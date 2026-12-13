@@ -357,6 +357,11 @@ pub struct RetailPlay {
     detach: crate::play_net::Detacher,
     /// Offline input delay (practice parity, input_delay.rs): matches only, never under netplay / a replay feed.
     pub delay_line: crate::input_delay::DelayLine,
+    /// The gd-ui capture masks of the last tick (PresHost::port_masks) and the buttons held from a capture's release,
+    /// kept from the game until released (as the settings overlay's close swallows).
+    ui_capture: [u32; 4],
+    ui_swallow: [u16; 4],
+    ui_guard: [u32; 4],
     hud_rates: crate::np_hud::HudRates,
     /// A match scene was entered: the session takes the engine at the next tick.
     arm: bool,
@@ -444,7 +449,7 @@ impl RetailPlay {
             matches: 0, quit_after, max_frames, shot_dir,
             shot_ages: if shot_ages.is_empty() { vec![90] } else { shot_ages },
             shot_pending: None, scene_tick: false, sss_hover_logged: -1, quit: false, failed: None, interp: false, skip_intro: false, audio_on: false, audio: None,
-            rec: None, feed: None, net: None, sync: None, hosted: false, hosted_g: None, rollback_mode: false, detach: Default::default(), delay_line: crate::input_delay::DelayLine::new(0), hud_rates: Default::default(), arm: false, practice: None, settings: None, setflow: crate::setflow::SetFlowLayer::new(), shared: None, hud_request: None, perf: None, pacing: None, video: Vec::new(),
+            rec: None, feed: None, net: None, sync: None, hosted: false, hosted_g: None, rollback_mode: false, detach: Default::default(), delay_line: crate::input_delay::DelayLine::new(0), ui_capture: [0; 4], ui_swallow: [0; 4], ui_guard: [0; 4], hud_rates: Default::default(), arm: false, practice: None, settings: None, setflow: crate::setflow::SetFlowLayer::new(), shared: None, hud_request: None, perf: None, pacing: None, video: Vec::new(),
             lab: None, lab_gfx: None, lab_clock: 0, lab_cmds: Vec::new(), lab_cmds_host: 0, lab_frame: None, lab_seed: 12345, lab_audio_held: false, lab_launch: false, dumped: 0, last_dump_frame: None, menu_presents: 0, dump_buf: Vec::new(),
             spec_server: None, spec_client: None, ctl: None, rticks: 0, seek_base: None, seek_snaps: Vec::new(), browser: Default::default(), exit_req: None, room_report: None, pose_rig: None, frame_tick: 0, presented_tick: None, frame_scene: 0xFF, boot_menu: std::env::var("MELEE_BOOT_MENU").is_ok_and(|v| v == "1"),
             envoy_fx: Default::default(),
@@ -1144,15 +1149,18 @@ impl RetailPlay {
         let lab_hold = self.net.is_none() && self.sync.is_none() && self.feed.is_none() && gameplay && !unsafe { melee_modes::tu::envoy::lab_tick_runs(self.tick_no as u64) };
         unsafe { melee_modes::tu::envoy::LAB_HELD = lab_hold };
         // melee:// links (link_host.rs): an open confirmation takes the pads before the overlay and the game see them
+        let link_owns = self.link_owns_pads();
         self.link_input(pads, &live_pads, &mut four);
         let overlay_keys = self.settings_input(pads, &live_pads, &mut four);
+        let overlay_mask = self.settings.as_ref().map_or([0; 4], |o| o.masked);
+        let mut chat_taken = [false; 4];
         // text chat (chat.rs): a controller typing reaches the game neutral, before the UI captures and the rollback
         // submit, so the peer and the replay see the same neutral pad this side plays
         if self.feed.is_none() {
             let _h = SysHeap::enter();
             let online_match = self.net.is_some() && in_vs;
             crate::chat::set_scene(online_match, melee_modes::tu::slippi_css::active());
-            crate::chat::filter_pads(&mut four);
+            chat_taken = crate::chat::filter_pads(&mut four);
         }
         if let Some(u) = self.ui.as_mut() {
             u.set_native_modal(self.settings.as_ref().is_some_and(|o| o.open));
@@ -1172,8 +1180,42 @@ impl RetailPlay {
                     }
                 }
             }
+            let pre = four;
             u.input(&mut four, &pres_frame);
+            // a capture let go (its B / A): the buttons still held stay from the game until released, as the overlay's
+            // (and its sticks / triggers until back at rest, two seconds at most); never a replay feed's pads
+            let now = u.port_masks();
+            for p in 0..4 {
+                let l = &pre[p];
+                let rest = [l.stickX, l.stickY, l.substickX, l.substickY].iter().all(|v| v.unsigned_abs() < 40) && l.triggerLeft < 40 && l.triggerRight < 40;
+                self.ui_swallow[p] &= l.button;
+                self.ui_guard[p] = if rest { 0 } else { self.ui_guard[p].saturating_sub(1) };
+                if self.feed.is_some() {
+                    (self.ui_swallow[p], self.ui_guard[p]) = (0, 0);
+                } else if self.ui_capture[p] & melee_platform::pad_read::MASK_ANALOG != 0 && now[p] & melee_platform::pad_read::MASK_ANALOG == 0 {
+                    self.ui_swallow[p] = l.button;
+                    self.ui_guard[p] = if rest { 0 } else { crate::settings_overlay::GUARD_TICKS };
+                }
+                let m = self.ui_swallow[p] as u32 | if self.ui_guard[p] > 0 { melee_platform::pad_read::MASK_ANALOG } else { 0 };
+                melee_platform::pad_read::apply_mask(&mut four[p], m);
+            }
+            self.ui_capture = now;
+        } else {
+            // no UI host: nothing captures, nothing held from one (a stale capture would fake a release later)
+            (self.ui_capture, self.ui_swallow, self.ui_guard) = ([0; 4], [0; 4], [0; 4]);
         }
+        // the masks reach what holds input read before them (input_delay::compose_masks): the early-input sampler (its
+        // hints carry what the confirmed input will, never a menu's presses) and the offline input delay's queue (a
+        // menu's input queued there must not reach the match once the menu closes)
+        let ui_ports: [u32; 4] = std::array::from_fn(|p| {
+            let held = self.ui_swallow[p] as u32 | if self.ui_guard[p] > 0 { melee_platform::pad_read::MASK_ANALOG } else { 0 };
+            melee_platform::pad_read::merge_mask(self.ui.as_ref().map_or(0, |_| self.ui_capture[p]), held)
+        });
+        let (queue_mask, sampler_mask) = crate::input_delay::compose_masks(self.feed.is_some(), link_owns, self.link_swallow(), overlay_mask, ui_ports, chat_taken);
+        for (i, m) in sampler_mask.iter().enumerate() {
+            pads.ui_mask[i].store(*m, std::sync::atomic::Ordering::Release);
+        }
+        self.delay_line.mask_queued(&queue_mask);
         if melee_core::frameprof::on() {
             melee_core::frameprof::test_tick(self.tick_no as u64);
         }
@@ -1597,6 +1639,8 @@ impl RetailPlay {
         let on_results = self.engine().map_or(self.cur.1, |e| e.mode_scene().1) as u32 == melee_types::GS_RESULTS;
         crate::ladder_client::ui_tick(self.settings.as_mut().unwrap(), fight, notice, on_results);
         let o = self.settings.as_mut().unwrap();
+        // the CONTROLS live views write controllers.ini at each change: not while an online match is fought
+        o.controls.online_fight = matches!(fight, crate::ladder_client::Fight::Online);
         // a rollback run whose GX decode is on its thread cannot switch interpolation on: its row saves for the next
         // launch instead of applying (rv45)
         crate::play_net::sync_interp_row(o, crate::play_net::interp_locked());
@@ -1616,6 +1660,12 @@ impl RetailPlay {
         let held = o.input(live, four, self.feed.is_none(), f1, &keys);
         if held && pads.ui_keys.is_none() {
             pads.ui_keys = Some(Vec::with_capacity(64));
+            // the overlay takes the keyboard: every key the pads hold is let go (as chat does), so a key held before F1
+            // never keeps driving the keyboard's port (nor the sampler's copy) while the menu holds the keyboard
+            // (not F1 itself: its held state is the overlay's toggle edge, and its auto-repeat would reopen it)
+            for k in pads.keys_down.clone().into_iter().filter(|&k| k != winit::keyboard::KeyCode::F1) {
+                pads.key_event(k, false);
+            }
         } else if !held && self.ui.as_ref().is_none_or(|u| !u.keyboard_wanted()) {
             pads.ui_keys = None;
         }
@@ -1661,8 +1711,14 @@ impl RetailPlay {
                 "action:quit" => self.exit_req = Some(false),
                 "action:ladder_account" => crate::ladder_client::account_action(),
                 "overlay" => self.hud_request = Some(on),
-                // presentation only (the renderer's fit): the presenter takes it at its next present
-                "aspect" => self.video.push((c.key.clone(), c.value.clone())),
+                // presentation only (the renderer's fit, and 16:9's widescreen: renderer-side only, the camera mode is
+                // fixed for the run; the game's view hooks keep answering 4:3): the presenter takes it at its next present
+                "aspect" => {
+                    if !melee_engine::view::camera_mode() {
+                        melee_engine::view::set_widescreen(melee_gx::render::PresentAspect::parse(&c.value).is_some_and(|a| a.wide()));
+                    }
+                    self.video.push((c.key.clone(), c.value.clone()));
+                }
                 "vsync" | "fps_cap" | "interp" => {
                     let p = self.pacing.get_or_insert_with(Default::default);
                     match c.key.as_str() {
@@ -1675,12 +1731,6 @@ impl RetailPlay {
                     }
                 }
                 "interp_mode" | "render_scale" | "anisotropy" => self.video.push((c.key.clone(), c.value.clone())),
-                "widescreen" => {
-                    // renderer-side widescreen only (the camera mode is fixed for the run): the game's view hooks keep
-                    // answering 4:3, the presenter widens, the next frame takes the new content aspect
-                    melee_engine::view::set_widescreen(on);
-                    self.video.push((c.key.clone(), c.value.clone()));
-                }
                 "input_display" | "lcancel_indicator" | "no_screen_shake" => {
                     if let Some(pr) = self.practice.as_mut() {
                         let mut op = pr.opts;
@@ -2238,8 +2288,10 @@ impl RetailPlay {
                 "render_scale" => p.set_render_scale(v.parse().ok()),
                 "anisotropy" => p.set_anisotropy(v.parse().unwrap_or(1)),
                 "interp_mode" => p.set_interp_mode(melee_gx::interp::Mode::parse(&v).unwrap_or_default()),
-                "widescreen" => p.set_true_widescreen(melee_engine::view::renderer_widen()),
-                "aspect" => p.renderer.set_present_aspect(melee_gx::render::PresentAspect::parse(&v).unwrap_or_default()),
+                "aspect" => {
+                    p.set_true_widescreen(melee_engine::view::renderer_widen());
+                    p.renderer.set_present_aspect(melee_gx::render::PresentAspect::parse(&v).unwrap_or_default());
+                }
                 _ => {}
             }
             log(&format!("video: {k} = {v} (live)"));

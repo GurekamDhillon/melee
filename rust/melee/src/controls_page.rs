@@ -2,8 +2,9 @@
 //!
 //! Rows: Rumble; the ports of the controllers that are not on the GC adapter (gilrs pads: a pad preferred by name
 //! takes its port, the rest keep connection order); the adapter's measured polling rate and a recalibration; then a
-//! device's layout: one row per GameCube button (A binds by press, left / right picks), and for a gamepad its stick
-//! deadzone, stick radius and trigger press point.
+//! device's layout: one row per GameCube button (A binds by press, left / right picks); for a gamepad the live views
+//! Sticks and triggers (its stick deadzone, full push and trigger press point, on a live drawing) and Calibrate stick,
+//! for a GameCube controller an Input check (controls_view.rs); and Remap all (each binding row in turn).
 //!
 //! Where each change goes, through the layers that already read them at startup (launcher_compat::apply_input):
 //! * the keyboard's buttons and `rumble`: the launcher's `port-settings.ini` (`key_<Action>` lines, bindings.rs), the
@@ -34,6 +35,10 @@ pub const BIND: &str = "ctl_bind_";
 pub const DEADZONE: &str = "ctl_deadzone";
 pub const RADIUS: &str = "ctl_radius";
 pub const TRIGGER: &str = "ctl_trigger";
+/// The live views and the remap pass (controls_view.rs): Sticks and triggers / Input check, Calibrate stick, Remap all.
+pub const LIVE: &str = "ctl_live";
+pub const CALIB: &str = "ctl_calib";
+pub const REMAP: &str = "ctl_remap";
 pub const RUMBLE: &str = "rumble";
 pub const PORT: &str = "pad_port";
 /// Rows drawn on one line, no "live" tag (the binding rows too): their help line says what they do.
@@ -75,6 +80,31 @@ pub struct State {
     /// The files (tests set them; None: [`bindings_path`] / [`profiles_path`]).
     pub bindings_file: Option<PathBuf>,
     pub profiles_file: Option<PathBuf>,
+    /// The open live view (Sticks and triggers, Input check, Calibrate stick), drawn in place of the rows.
+    pub view: Option<crate::controls_view::View>,
+    /// The view's presses since the last tick (PAD_* edges: the D-pad, A, B, Start; the overlay's input fills it).
+    pub nav: u16,
+    /// The same from the keyboard alone (the input check leaves on Escape: its pads' B is a button to check).
+    pub nav_kb: u16,
+    /// The port of the device a view or a press-to-bind reads: the overlay masks it from the game too (its stick is
+    /// what the player moves), as it masks the port that opened it.
+    pub mask_port: Option<usize>,
+    /// The port the open view (or a press-to-bind) reads, kept between ticks (controls_view::device_port's `prefer`):
+    /// a GameCube check starts on the port that opened the overlay.
+    pub view_port: Option<usize>,
+    /// An online match is being fought (the caller sets it each tick): the live views, calibration and Remap all write
+    /// controllers.ini on the game thread at each change, which the in-fight frame budget does not allow, so they wait.
+    pub online_fight: bool,
+    /// What the view draws, taken each tick while it is open.
+    pub snap: Option<crate::controls_view::Snap>,
+    /// Ticks the view has been open (its blinking prompt).
+    pub blink: u32,
+    /// The device's family had its own section in controllers.ini when the rows were built (else "default").
+    pub own_section: bool,
+    /// Remap all: the index into the device's binding rows in page order of the one asked for now.
+    remap: Option<usize>,
+    /// Remap all: the last row timed out (a second time out in a row stops the pass: a pad has no Escape).
+    remap_skipped: bool,
 }
 
 fn data_dir() -> PathBuf {
@@ -162,9 +192,9 @@ impl State {
         }
     }
     /// The family's own profile (its section of the file), if it has one.
-    fn own_profile(&self, f: Family) -> Option<Profile> {
+    pub(crate) fn own_profile(&self, f: Family) -> Option<Profile> {
         let text = std::fs::read_to_string(self.profiles().0).ok()?;
-        ProfileSet::parse_own(&text).profiles.into_iter().find(|p| p.name == f.name())
+        ProfileSet::parse_own(&text).profiles.into_iter().find(|p| p.name.eq_ignore_ascii_case(f.name()))
     }
 }
 
@@ -204,6 +234,7 @@ fn build(st: &State, pads: &PadSystem, device: Device) -> Vec<Row> {
     let bind_help = "A, then press the button. Left / right picks one.";
     match device {
         Device::Keyboard => {
+            v.push(Row::action(REMAP, "Remap all", "Press each key in turn."));
             let lay = ctl::key_layout(&keyboard_now(st, pads));
             let keys = ctl::key_choices();
             for &i in KEY_ROW_ORDER.iter() {
@@ -216,6 +247,10 @@ fn build(st: &State, pads: &PadSystem, device: Device) -> Vec<Row> {
         Device::Pad(f) => {
             let own = st.own_profile(f);
             let p = own.clone().unwrap_or_else(|| Profile::builtin(f));
+            // the sticks and triggers: a live view with the deadzone, full push and trigger press on it (controls_view.rs)
+            v.push(Row::action(LIVE, "Sticks and triggers", "Live view. Set deadzone, full push, trigger press."));
+            v.push(Row::action(CALIB, "Calibrate stick", "Rest, eight directions, the rim: sets the stick."));
+            v.push(Row::action(REMAP, "Remap all", "Press each button in turn."));
             let lay = ctl::pad_layout(&p);
             for (i, (label, _)) in PAD_ACTIONS.iter().enumerate() {
                 let mut opts: Vec<(String, String)> = vec![("None".into(), "none".into())];
@@ -223,26 +258,11 @@ fn build(st: &State, pads: &PadSystem, device: Device) -> Vec<Row> {
                 let value = lay[i].and_then(|s| PAD_SOURCES.iter().position(|x| *x == s)).map_or(0, |p| p + 1) as i32;
                 v.push(Row::choice_row(&format!("{BIND}{i}"), label, opts, value, bind_help));
             }
-            let amount = |key: &str, label: &str, vals: Vec<i32>, cur: f32, off: Option<&str>, help: &str| {
-                let mut opts: Vec<(String, String)> = Vec::new();
-                if own.is_none() {
-                    opts.push(("Default".into(), String::new()));
-                }
-                opts.extend(vals.iter().map(|&n| (if n == 0 && off.is_some() { off.unwrap().to_string() } else { format!("{n}%") }, n.to_string())));
-                let value = if own.is_none() { 0 } else { opts.iter().position(|o| o.1 == ctl::pct(cur).to_string()).unwrap_or(0) as i32 };
-                Row::choice_row(key, label, opts, value, help)
-            };
-            v.push(amount(DEADZONE, "Stick deadzone", ctl::DEADZONE_PCT.collect(), p.stick_deadzone, None, "Stick travel read as neutral."));
-            v.push(amount(RADIUS, "Stick radius", ctl::RADIUS_PCT.collect(), p.stick_radius, None, "Travel that reads as a full push."));
-            v.push(amount(TRIGGER, "Trigger press", ctl::threshold_pcts(), p.trigger_threshold, Some("Off"), "Trigger travel that also clicks L / R."));
         }
         Device::GameCube => {
-            // nothing of ours touches a GameCube controller's sticks or triggers: the rows say so instead of a value
-            for (key, label) in [(DEADZONE, "Stick deadzone"), (RADIUS, "Stick radius"), (TRIGGER, "Trigger press")] {
-                let mut r = Row::readout(key, label, "", "The adapter's values reach the game as read.");
-                r.note = GC_NOTE.into();
-                v.push(r);
-            }
+            // nothing of ours touches a GameCube controller's sticks or triggers: a live check of what the game reads,
+            // no settings
+            v.push(Row::action(LIVE, "Input check", GC_NOTE));
             return v;
         }
     }
@@ -250,8 +270,14 @@ fn build(st: &State, pads: &PadSystem, device: Device) -> Vec<Row> {
     v
 }
 
-/// The analog rows' note on a GameCube controller.
-pub const GC_NOTE: &str = "Not used for GameCube controllers";
+/// The notice when the controller a view, Remap all or a press-to-bind reads is unplugged (DRAFT string).
+pub const GONE_NOTICE: &str = "Controller disconnected"; // PROVISIONAL string (owner review)
+
+/// The notice when a live view, calibration or Remap all is asked for during an online fight (DRAFT string).
+pub const FIGHT_NOTICE: &str = "Not during an online match"; // PROVISIONAL string (owner review)
+
+/// The Input check row's line on a GameCube controller.
+pub const GC_NOTE: &str = "Live input. GC input reaches the game as read.";
 
 /// Port 1's keyboard table, or the layout a launch gives a fresh player (aurora's preset) when there is none yet: the
 /// page edits that, so a first binding never leaves the other keys unbound (the settings window and pad-script runs
@@ -313,8 +339,50 @@ pub fn tick(o: &mut Overlay, pads: &mut PadSystem, live: &[melee_types::PADStatu
     }
     if !o.open {
         o.controls.listen = None;
+        o.controls.view = None;
+        o.controls.remap = None;
+        o.controls.mask_port = None;
         return wrote;
     }
+    // an online fight: no view, remap pass or press-to-bind (they write controllers.ini); before the mask below, so a
+    // cancelled one never masks the fighter's pad
+    if o.controls.online_fight && (o.controls.view.is_some() || o.controls.remap.is_some()) {
+        // an online fight started with a view or a remap pass open: they wait for the menus
+        o.controls.view = None;
+        if o.controls.remap.take().is_some() && o.listening().is_some() {
+            o.finish_listen(None);
+            o.controls.listen = None;
+        }
+        o.set_notice(FIGHT_NOTICE);
+    }
+    if o.controls.online_fight && o.listening().is_some() {
+        // a press-to-bind writes its file too: not in an online fight
+        o.finish_listen(None);
+        o.controls.listen = None;
+        o.set_notice(FIGHT_NOTICE);
+    }
+    // the device a view or a press-to-bind reads: masked from the game while it does (settings_overlay.rs input)
+    o.controls.mask_port = if o.controls.view.is_some() || o.listening().is_some() || o.controls.remap.is_some() {
+        let p = o.controls.device.and_then(|d| crate::controls_view::device_port(pads, d, o.controls.view_port, o.owner_port()));
+        if p.is_none() && o.controls.view_port.is_some() {
+            // the picked controller went away: the view, the pass or the press-to-bind ends (never a re-pick, which
+            // would read another player's pad)
+            o.controls.view = None;
+            o.controls.remap = None;
+            if o.listening().is_some() {
+                o.finish_listen(None);
+                o.controls.listen = None;
+            }
+            o.controls.dirty = true;
+            o.set_notice(GONE_NOTICE);
+        }
+        // held from here on (the view and the press-to-bind read the same port)
+        o.controls.view_port = p;
+        p
+    } else {
+        o.controls.view_port = None;
+        None
+    };
     // press-to-bind
     match (o.listening().map(str::to_string), o.controls.listen.clone()) {
         (Some(k), None) => {
@@ -325,10 +393,15 @@ pub fn tick(o: &mut Overlay, pads: &mut PadSystem, live: &[melee_types::PADStatu
         (Some(k), Some((lk, armed))) if k == lk => {
             if let Some(v) = listen_poll(o, pads, armed) {
                 match v {
-                    Ok(idx) => o.finish_listen(Some(idx)),
+                    Ok(idx) => {
+                        o.finish_listen(Some(idx));
+                        o.controls.remap = o.controls.remap.map(|i| i + 1);
+                        o.controls.remap_skipped = false;
+                    }
                     Err(why) => {
                         o.finish_listen(None);
                         o.set_notice(why);
+                        o.controls.remap = None;
                     }
                 }
                 o.controls.listen = None;
@@ -337,22 +410,60 @@ pub fn tick(o: &mut Overlay, pads: &mut PadSystem, live: &[melee_types::PADStatu
                 }
             }
         }
-        (None, Some(_)) => o.controls.listen = None,
+        (None, Some(_)) => {
+            // the overlay ended it: Escape (stops a remap pass) or the time out (skips that button)
+            o.controls.listen = None;
+            if let Some(i) = o.controls.remap {
+                if o.listen_escaped || o.controls.remap_skipped {
+                    o.controls.remap = None;
+                    o.controls.remap_skipped = false;
+                    o.set_notice("Remap stopped");
+                } else {
+                    o.controls.remap = Some(i + 1);
+                    o.controls.remap_skipped = true;
+                    o.set_notice("Skipped. Wait again to stop");
+                }
+            }
+        }
         _ => {}
     }
     if o.page_name() != PAGE {
         return wrote;
+    }
+    if o.controls.view.is_some() {
+        o.controls.blink = o.controls.blink.wrapping_add(1);
+        crate::controls_view::tick(o, pads, live);
+        if o.controls.view.is_none() && !o.controls.online_fight {
+            o.controls.dirty = true;
+        }
+    } else {
+        o.controls.nav = 0;
     }
     let names = pads.connected_pad_names();
     if o.controls.names != names {
         o.controls.names = names;
         o.controls.dirty = true;
     }
-    if o.controls.dirty && o.listening().is_none() {
+    // (a rebuild reads controllers.ini: not on the game thread in an online fight, it waits for the menus)
+    if o.controls.dirty && o.listening().is_none() && !o.controls.online_fight {
         o.controls.dirty = false;
         let dev = *o.controls.device.get_or_insert_with(|| first_device(pads));
+        o.controls.own_section = matches!(dev, Device::Pad(f) if o.controls.own_profile(f).is_some());
         let rows = build(&o.controls, pads, dev);
         o.replace_rows(PAGE, rows);
+    }
+    // Remap all: the next binding row listens (after the rows were rebuilt with the last answer)
+    if let (Some(i), None) = (o.controls.remap, o.listening()) {
+        let keys = remap_keys(o.controls.device.unwrap_or(Device::Keyboard));
+        match keys.get(i) {
+            Some(k) => {
+                o.start_listen(k);
+            }
+            None => {
+                o.controls.remap = None;
+                o.set_notice("Remap done");
+            }
+        }
     }
     if o.controls.device == Some(Device::GameCube) {
         // the adapter can come and go while the page is open (the rows rebuild on gilrs pads only)
@@ -378,7 +489,10 @@ fn listen_poll(o: &mut Overlay, pads: &mut PadSystem, armed: bool) -> Option<Res
             ctl::key_choices().iter().position(|x| *x == k).map(|p| Ok(p as i32 + 1))
         }
         Device::Pad(f) => {
-            let Some(raw) = pads.last_raw.iter().flatten().find(|r| r.family == f) else {
+            // the pad on the port the game reads from it (not one the adapter took over), the one in use of two
+            let port = crate::controls_view::device_port(pads, Device::Pad(f), o.controls.view_port, o.owner_port());
+            o.controls.view_port = port;
+            let Some(raw) = port.and_then(|i| pads.last_raw[i].as_ref()) else {
                 return Some(Err("Not connected: pick with left / right"));
             };
             if !armed {
@@ -406,6 +520,28 @@ fn apply(o: &mut Overlay, pads: &mut PadSystem, c: &Change) -> bool {
     if key == "action:ctl_recal" {
         o.controls.recal_pending = Some(180);
         o.set_notice("Let go of everything");
+        return false;
+    }
+    if o.controls.online_fight && key != format!("action:{RECAL}") && (own_file(key) || key.starts_with(PORT) || key.starts_with("action:ctl_")) {
+        // every edit of this page reads or writes its files (controllers.ini, port-controls.ini): not in an online
+        // fight; the rows show the files' values again at the menus
+        o.controls.dirty = true;
+        o.set_notice(FIGHT_NOTICE);
+        return false;
+    }
+    if key == format!("action:{LIVE}") || key == format!("action:{CALIB}") {
+        o.controls.view = Some(if key.ends_with(LIVE) { crate::controls_view::View::live() } else { crate::controls_view::View::calib() });
+        // the GC check starts on the port that opened the overlay; a gamepad's first pick prefers the owner itself
+        // (device_port), so nothing is held yet
+        // (an opener that is not a GC adapter port: the check shows no controller and reads, masks nothing)
+        o.controls.view_port = if o.controls.device == Some(Device::GameCube) { crate::controls_view::device_port(pads, Device::GameCube, None, o.owner_port()) } else { None };
+        o.controls.nav = 0;
+        o.controls.blink = 0;
+        return false;
+    }
+    if key == format!("action:{REMAP}") {
+        o.controls.remap = Some(0);
+        o.controls.remap_skipped = false;
         return false;
     }
     let st = &mut o.controls;
@@ -486,24 +622,57 @@ fn apply(o: &mut Overlay, pads: &mut PadSystem, c: &Change) -> bool {
                     return false;
                 }
             }
-            let (path, _) = st.profiles();
-            let text = std::fs::read_to_string(&path).unwrap_or_default();
-            let new = profiles::replace_profile_section(&text, f.name(), &p.as_ref().map(Profile::to_section).unwrap_or_default());
-            if !save {
-                // nothing to read back: this run only
-            } else if let Err(e) = write_atomic(&path, &new) {
-                eprintln!("controls: cannot write {}: {e}", path.display());
-            } else {
-                eprintln!("controls: {} profile -> {}", f.name(), path.display());
-            }
-            // as a launch reads them (the command line's profiles first); a file of the caller's own (tests): its sections
-            let own_file = || Some(ProfileSet::parse_own(&new)).filter(|s| !s.profiles.is_empty());
-            pads.profiles = if st.profiles_file.is_none() { load_profiles(&std::env::args().collect::<Vec<_>>()).ok().flatten().or_else(own_file) } else { own_file() };
+            write_profile(st, pads, f, p.as_ref(), save);
+            return wrote;
         }
     }
     pads.controls_changed();
     o.controls.dirty = true;
     wrote
+}
+
+/// Remap all's line while a row listens: which button, how far along (None: no pass).
+pub fn remap_prompt(st: &State, listening: Option<&str>) -> Option<String> {
+    let i = st.remap?;
+    let dev = st.device?;
+    let keys = remap_keys(dev);
+    let k = listening.filter(|l| keys.get(i).is_some_and(|x| x == l))?;
+    let a: usize = k.strip_prefix(BIND)?.parse().ok()?;
+    let name = match dev {
+        Device::Keyboard => KEY_ACTIONS.get(a)?,
+        _ => PAD_ACTIONS.get(a)?.0,
+    };
+    let stop = if dev == Device::Keyboard { "Esc stops" } else { "Wait to skip" };
+    Some(format!("Remap all {}/{}: press {name}. {stop}.", i + 1, keys.len()))
+}
+
+/// The binding rows Remap all asks for, in page order.
+fn remap_keys(dev: Device) -> Vec<String> {
+    match dev {
+        Device::Keyboard => KEY_ROW_ORDER.iter().map(|i| format!("{BIND}{i}")).collect(),
+        Device::Pad(_) => (0..PAD_ACTIONS.len()).map(|i| format!("{BIND}{i}")).collect(),
+        Device::GameCube => Vec::new(),
+    }
+}
+
+/// A gamepad family's profile (None: its section removed, the default input) into controllers.ini (when `save`) and
+/// the pads, as a launch reads it; the rows rebuild. The page's rows and its live views both write through here.
+pub(crate) fn write_profile(st: &mut State, pads: &mut PadSystem, f: Family, p: Option<&Profile>, save: bool) {
+    let (path, _) = st.profiles();
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let new = profiles::replace_profile_section(&text, f.name(), &p.map(Profile::to_section).unwrap_or_default());
+    if !save {
+        // nothing to read back: this run only
+    } else if let Err(e) = write_atomic(&path, &new) {
+        eprintln!("controls: cannot write {}: {e}", path.display());
+    } else {
+        eprintln!("controls: {} profile -> {}", f.name(), path.display());
+    }
+    // as a launch reads them (the command line's profiles first); a file of the caller's own (tests): its sections
+    let own_file = || Some(ProfileSet::parse_own(&new)).filter(|s| !s.profiles.is_empty());
+    pads.profiles = if st.profiles_file.is_none() { load_profiles(&std::env::args().collect::<Vec<_>>()).ok().flatten().or_else(own_file) } else { own_file() };
+    pads.controls_changed();
+    st.dirty = true;
 }
 
 /// A layout as Aurora keyboard bindings (the launcher reader's shape) when its file cannot be read back.

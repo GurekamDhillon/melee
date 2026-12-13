@@ -2519,6 +2519,10 @@ impl Renderer {
         // with MSAA the depth target is multisampled: the copy reads sample 0 (textureLoad's last argument)
         let ms = self.samples > 1;
         let src = copy_wgsl(&if ms { ZCOPY_WGSL.replace("texture_depth_2d", "texture_depth_multisampled_2d") } else { ZCOPY_WGSL.to_string() }, 1);
+        // Built under `guarded`: a backend that cannot read a depth texture this way (GL: "textureLoad from depth
+        // textures is not supported in GLSL") would otherwise raise an uncaptured error, i.e. a GPU fault that stops
+        // every later frame. Without it a Z-format copy is skipped (logged once).
+        let (made, errs) = guarded(|| {
         let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("GX EFB depth copy"), source: wgpu::ShaderSource::Wgsl(src.into()) });
         let bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("GX EFB depth copy"),
@@ -2553,7 +2557,13 @@ impl Renderer {
             multiview: None,
             cache: None,
         });
-        self.zcopy_pipe = Some((pipe, bgl));
+        (pipe, bgl)
+        });
+        if errs.is_empty() {
+            self.zcopy_pipe = Some(made);
+        } else {
+            eprintln!("gx: EFB depth copies off on {:?}: {}", self.adapter_info.backend, errs[0]);
+        }
     }
 
     /// A frame that brings many new textures at once (a match's first frame, a stage switch, a wave's new fighter, a

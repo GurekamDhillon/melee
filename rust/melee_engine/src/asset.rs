@@ -954,6 +954,10 @@ struct Entry {
     /// The worker has taken it (a load waits only for a started one; a queued one is prepared on the spot instead).
     started: bool,
     used: u64,
+    /// The scene ([`SCENE_GEN`]) of its last hint or load, and whether a load ever used its plan: a plan hinted two
+    /// or more scenes back that no load used is dropped once this scene's loads are done ([`sweep_unused`]).
+    gen: u64,
+    hit: bool,
 }
 #[derive(Default)]
 pub struct Stats {
@@ -1061,6 +1065,7 @@ fn worker_main() {
     let mut f = s.iso.as_ref().and_then(|p| std::fs::File::open(p).ok());
     recheap::DRAINER.store(true, core::sync::atomic::Ordering::Release);
     loop {
+        sweep_unused(s);
         if may_decommit() {
             recheap::drain_decommits(); // evicted plans' pages, off the game thread and outside the lock
         }
@@ -1068,6 +1073,9 @@ fn worker_main() {
             let mut g = s.m.lock().unwrap();
             loop {
                 if recheap::decommits_pending() && may_decommit() {
+                    break None;
+                }
+                if sweep_due() {
                     break None;
                 }
                 // disc hints first (a load is coming); a kept-copy job only once the game's decodes went quiet
@@ -1188,6 +1196,11 @@ fn hint_entry_pri(entry: i32, heap: i32, gr: Option<i32>, low: bool, small: bool
     let _sys = crate::arena::SysScope::enter();
     let mut g = s.m.lock().unwrap();
     if g.entries.iter().any(|e| e.entry == entry) || g.unplannable.contains(&len) {
+        // hinted again (the stage select's picks, a rematch): the coming scenes still want it
+        let gen = scene_gen();
+        if let Some(e) = g.entries.iter_mut().find(|e| e.entry == entry) {
+            e.gen = gen;
+        }
         if !low {
             if let Some(k) = g.jobs.iter().position(|j| j.entry == entry) {
                 let j = g.jobs.remove(k).unwrap();
@@ -1225,7 +1238,7 @@ fn hint_entry_pri(entry: i32, heap: i32, gr: Option<i32>, low: bool, small: bool
     // a hinted plan counts as just used: the eviction must not take the files the game is about to load first
     g.clock += 1;
     let now = g.clock;
-    g.entries.push(Entry { entry, len, plan: None, pending: true, started: false, used: now });
+    g.entries.push(Entry { entry, len, plan: None, pending: true, started: false, used: now, gen: scene_gen(), hit: false });
     g.jobs.push_back(Job { entry, src: Src::Disc(off, len), loading: -1, grkind: gr.unwrap_or_else(hint_grkind) });
     drop(g);
     if log_on() {
@@ -1257,12 +1270,81 @@ fn may_decommit() -> bool {
     !IN_FIGHT.load(core::sync::atomic::Ordering::Relaxed)
 }
 
+/// Scene changes so far ([`scene_prefetch`]): the generation hints and loads stamp on their plans.
+static SCENE_GEN: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+/// The last generation [`sweep_unused`] ran for.
+static SWEPT_GEN: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+/// The game's loads count as done once it has neither decoded nor read a file for this long.
+const SWEEP_QUIET_MS: u64 = 500;
+/// ... and once the scene has been up this long: a scene's own hints (its preload list, the stage select's picks)
+/// come in its first ticks and re-stamp the plans it still wants, so none of those is dropped and prepared again.
+const SWEEP_SCENE_MS: u64 = 1500;
+/// When the last [`scene_prefetch`] scene change finished its hints (`now_ms`).
+static SCENE_AT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+fn scene_gen() -> u64 {
+    SCENE_GEN.load(core::sync::atomic::Ordering::Relaxed)
+}
+
+/// The asset worker, once per scene, after that scene's loads went quiet and never during a fight: drop the plans a
+/// hint prepared two or more scenes back that no load has used (the title's and its demo's, the character select's
+/// hovered fighters that were not picked, the stage select's hovered stages: dropped at the results, as the fight
+/// keeps every plan). Kept: every plan a load used (menus, picks, stages played: the cache's LRU budget still
+/// governs them); every plan hinted in this scene or the one before it, since a scene's preload list is hinted in
+/// the previous scene's last ticks (the CSS's files at the main menu's exit, the picks' files at the CSS, the
+/// results' while the match runs, a rematch's picks at the results; a hint again re-stamps the plan); pending hints;
+/// and the plans of files decoded in place. Their slots' pages go back on this thread
+/// ([`recheap::drain_decommits`]), never the game's.
+fn sweep_due() -> bool {
+    use core::sync::atomic::Ordering::Relaxed;
+    let now = now_ms();
+    SWEPT_GEN.load(Relaxed) < scene_gen()
+        && may_decommit()
+        && now.saturating_sub(GAME_DECODE_AT.load(Relaxed)) >= SWEEP_QUIET_MS
+        && now.saturating_sub(SCENE_AT.load(Relaxed)) >= SWEEP_SCENE_MS
+        && now >= SWEEP_NEXT_AT.load(Relaxed)
+}
+
+/// One plan per [`SWEEP_PACE_MS`]: its slot's pages go back before the next is dropped. Giving back 100+ MB at once
+/// competed with the game's ticks (page-list contention: a results-screen tick of 7.5 ms game CPU, 13 ms wall).
+const SWEEP_PACE_MS: u64 = 100;
+static SWEEP_NEXT_AT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+static SWEEP_DROPPED: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+static SWEEP_BYTES: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+fn sweep_unused(s: &Svc) {
+    use core::sync::atomic::Ordering::Relaxed;
+    if !sweep_due() {
+        return;
+    }
+    let gen = scene_gen();
+    let e = {
+        let mut g = s.m.lock().unwrap();
+        let i = g.entries.iter().position(|e| e.plan.is_some() && !e.pending && !e.hit && e.entry >= 0 && e.gen + 1 < gen);
+        i.map(|i| g.entries.remove(i))
+    };
+    let Some(e) = e else {
+        SWEPT_GEN.store(gen, Relaxed);
+        let n = SWEEP_DROPPED.swap(0, Relaxed);
+        let bytes = SWEEP_BYTES.swap(0, Relaxed);
+        if n != 0 && log_on() {
+            eprintln!("asset: scene {gen}: dropped {n} unused plan(s), {} KB", bytes >> 10);
+        }
+        return;
+    };
+    SWEEP_DROPPED.fetch_add(1, Relaxed);
+    SWEEP_BYTES.fetch_add(e.plan.as_ref().map_or(0, |p| p.bytes), Relaxed);
+    SWEEP_NEXT_AT.store(now_ms() + SWEEP_PACE_MS, Relaxed);
+    drop(e); // its slot's decommit is queued; this thread drains it next (recheap::drain_decommits)
+}
+
 pub fn scene_prefetch(minor: i32) {
     use core::sync::atomic::{AtomicI32, Ordering::Relaxed};
     static LAST: AtomicI32 = AtomicI32::new(-1);
     if LAST.swap(minor, Relaxed) == minor {
         return;
     }
+    SCENE_AT.store(now_ms(), Relaxed);
+    SCENE_GEN.fetch_add(1, Relaxed);
     let fight = minor == melee_types::GS_VS as i32 || minor == melee_types::GS_SUDDEN_DEATH as i32;
     IN_FIGHT.store(fight, Relaxed);
     // a fight is on: recheap gives no slot page back until it ends (Linux `zero_slot_range`)
@@ -1274,6 +1356,7 @@ pub fn scene_prefetch(minor: i32) {
     } else if minor == melee_types::GS_SSS as i32 {
         hint_vs_picks(false);
     }
+    SCENE_AT.store(now_ms(), Relaxed);
 }
 
 /// Hint each (character kind, costume) pair's fighter data, costume and animation bank (an extra internal kind, such
@@ -1764,7 +1847,7 @@ pub unsafe fn load(src: *mut u8, len: usize) -> Option<Box<Decoded>> {
                 g.clock += 1;
                 let now = g.clock;
                 let id = -2 - now as i32;
-                g.entries.push(Entry { entry: id, len, plan: None, pending: true, started: false, used: now });
+                g.entries.push(Entry { entry: id, len, plan: None, pending: true, started: false, used: now, gen: scene_gen(), hit: false });
 
                 g.jobs.push_back(Job { entry: id, src: Src::Bytes(file.to_vec()), loading, grkind });
                 drop(g);
@@ -1828,6 +1911,8 @@ pub unsafe fn load(src: *mut u8, len: usize) -> Option<Box<Decoded>> {
     }
     if let Some(e) = g.entries.iter_mut().find(|e| e.plan.as_ref().is_some_and(|p| Arc::ptr_eq(p, &plan))) {
         e.used = now;
+        e.gen = scene_gen();
+        e.hit = true;
     }
     if log_on() {
         let st = &g.stats;

@@ -5,9 +5,8 @@
 //! again installs nothing, a higher `list_version` installs only the new seeds, and a run that could not reach the
 //! list or Nucleus is simply tried again at the next launch. A skin Nucleus has removed is skipped, never fatal.
 //!
-//! The list comes through the same interface as the exchange's (skin_exchange.rs): the real
-//! `GET /ladder/api/skins/approved` once the site serves it. Until then the launch does not ask
-//! (`MELEE_SKIN_SEEDS=1` turns the run on, for the box and tests).
+//! The list comes through the same interface as the exchange's (skin_exchange.rs): `GET /ladder/api/skins/approved`
+//! with the cached / bundled list as fallback when the route returns 404. On by default (`MELEE_SKIN_SEEDS=0` opts out).
 use crate::skin_exchange::ApprovedList;
 use melee_engine::skins_host::{hex32, SkinSource};
 use std::path::Path;
@@ -151,42 +150,66 @@ pub fn seed_skins(marker_path: &Path, list: Result<ApprovedList, String>, instal
     r
 }
 
-/// The launch's background run (`MELEE_SKIN_SEEDS=1` until the site serves the list): the list from the site, the
-/// installs through skin_store, staged for the next start (A2). Never on the game thread.
+/// Resolve the approved list for seeding: live site list (saved to `<mods>/.skins/approved.json`), or cached /
+/// bundled list when the site returns HTTP 404. Offline or non-404 errors keep retrying on the next launch.
+pub(crate) fn resolve_seed_list(mods: &Path, site: Result<ApprovedList, String>) -> Result<ApprovedList, String> {
+    let cache = mods.join(".skins").join("approved.json");
+    match site {
+        Ok(l) => {
+            if let Some(p) = cache.parent() {
+                let _ = std::fs::create_dir_all(p);
+            }
+            let _ = crate::nucleus::queue::write_atomic(&cache, crate::skin_drawer::to_json(&l).as_bytes());
+            Ok(l)
+        }
+        Err(e) if e.contains("HTTP 404") => {
+            let cached = std::fs::read_to_string(&cache).ok().and_then(|t| ApprovedList::parse(&t).ok());
+            Ok(cached.unwrap_or_else(crate::skin_drawer::builtin))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// The launch's background run (on by default; `MELEE_SKIN_SEEDS=0` or `skin_seeds=0` disables): fetches the approved
+/// list from the site (falling back to cached/bundled on 404), installs missing seeds through skin_store, staged for
+/// the next start (A2). Runs at most once per process and never on the game thread.
 pub fn start_at_launch(mods: Option<std::path::PathBuf>) {
-    if std::env::var("MELEE_SKIN_SEEDS").ok().as_deref() != Some("1") {
+    if !crate::cfg::flag("skin_seeds", true) {
         return;
     }
-    let Some(mods) = mods else { return };
-    let _ = std::thread::Builder::new().name("skin seeds".into()).spawn(move || {
-        if !crate::skin_exchange::wait_out_netplay(Duration::from_secs(24 * 3600)) {
-            return;
-        }
-        let _s = melee_engine::arena::SysScope::enter();
-        let st = crate::skin_store::Store::from_env(Some(mods.clone()));
-        let on_disk = crate::skin_store::installed_sources(&mods);
-        let list = crate::skin_exchange::fetch_approved(&crate::ladder_api::base());
-        seed_skins(
-            &mods.join(".skins").join("seeded.json"),
-            list,
-            &|s| on_disk.iter().any(|d| d.sha256 == s.sha256 && d.partner == s.partner),
-            &mut |s| {
-                use crate::skin_store::FetchError as F;
-                st.fetch(s).map_err(|e| match e {
-                    F::Removed => SeedErr::Removed,
-                    F::Offline(_) | F::Busy(_) => SeedErr::Offline,
-                    e => SeedErr::Other(e.to_string()),
-                })?;
-                let n = std::fs::metadata(st.cached(&s.sha256)).map_or(0, |m| m.len());
-                st.install(s).map_err(SeedErr::Other)?;
-                Ok(n)
-            },
-            // between downloads; and never during a netplay session (nucleus/mod.rs): a match waits it out
-            &mut || {
-                std::thread::sleep(PACE);
-                crate::skin_exchange::wait_out_netplay(Duration::from_secs(24 * 3600));
-            },
-        );
+    let Some(mods) = mods.or_else(crate::skin_store::player_mods_dir) else { return };
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(move || {
+        let _ = std::thread::Builder::new().name("skin seeds".into()).spawn(move || {
+            if !crate::skin_exchange::wait_out_netplay(Duration::from_secs(24 * 3600)) {
+                return;
+            }
+            let _s = melee_engine::arena::SysScope::enter();
+            let st = crate::skin_store::Store::from_env(Some(mods.clone()));
+            let on_disk = crate::skin_store::installed_sources(&mods);
+            let list = resolve_seed_list(&mods, crate::skin_exchange::fetch_approved(&crate::ladder_api::base()));
+            seed_skins(
+                &mods.join(".skins").join("seeded.json"),
+                list,
+                &|s| on_disk.iter().any(|d| d.sha256 == s.sha256 && d.partner == s.partner),
+                &mut |s| {
+                    use crate::skin_store::FetchError as F;
+                    st.fetch(s).map_err(|e| match e {
+                        F::Removed => SeedErr::Removed,
+                        F::Offline(_) | F::Busy(_) => SeedErr::Offline,
+                        e => SeedErr::Other(e.to_string()),
+                    })?;
+                    let n = std::fs::metadata(st.cached(&s.sha256)).map_or(0, |m| m.len());
+                    st.install(s).map_err(SeedErr::Other)?;
+                    Ok(n)
+                },
+                // between downloads; and never during a netplay session (nucleus/mod.rs): a match waits it out
+                &mut || {
+                    std::thread::sleep(PACE);
+                    crate::skin_exchange::wait_out_netplay(Duration::from_secs(24 * 3600));
+                },
+            );
+        });
     });
 }
 
@@ -316,5 +339,24 @@ mod tests {
         let m = marker("bytes");
         let r = seed_skins(&m, list(1, vec![e(1, true), e(2, true), e(3, true)]), &|_| false, &mut |_| Ok(60 << 20), &mut || {});
         assert_eq!(r.installed, 2);
+    }
+
+    #[test]
+    fn resolve_seed_list_falls_back_on_404_only() {
+        let d = std::env::temp_dir().join(format!("skin_seed_res_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        // 404 without cache falls back to bundled list
+        let got = resolve_seed_list(&d, Err("approved list: HTTP 404".into())).unwrap();
+        assert_eq!(got.skins.len(), crate::skin_drawer::builtin().skins.len());
+        // live site answer writes cache and wins
+        let site = ApprovedList { list_version: 9, skins: vec![e(7, true)] };
+        let got = resolve_seed_list(&d, Ok(site.clone())).unwrap();
+        assert_eq!(got, site);
+        // 404 with cache uses cached copy
+        let got = resolve_seed_list(&d, Err("approved list: HTTP 404".into())).unwrap();
+        assert_eq!(got, site);
+        // offline error stays Err so the next launch retries
+        assert!(resolve_seed_list(&d, Err("connection refused".into())).is_err());
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

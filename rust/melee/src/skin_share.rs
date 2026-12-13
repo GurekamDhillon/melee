@@ -208,6 +208,90 @@ pub fn install(mods: &Path, iso: Option<String>) {
     })));
 }
 
+fn safe_rel(p: &str) -> bool {
+    !p.is_empty() && !p.starts_with(['/', '\\']) && !p.contains(':') && !p.contains("..")
+}
+
+/// Whether every costume in `<mods_dir>/<mod_id>/mod.json` is sourced and passes [`SHARE_RULE`] (>= [`ONLINE_SAFE_RULE`]).
+/// Checks `<mods_dir>/.skins/verdicts.json` first; uncached entries are judged against `iso` (when given) and cached.
+/// Fail-closed: returns `false` on any missing/unsourced costume, unreadable file, or missing verdict without `iso`.
+pub fn mod_is_shareable(mods_dir: &Path, mod_id: &str, iso: Option<&str>) -> bool {
+    if SHARE_RULE < ONLINE_SAFE_RULE {
+        return false;
+    }
+    let mod_dir = mods_dir.join(mod_id);
+    let Ok(bytes) = melee_core::inlimits::read_capped(&mod_dir.join("mod.json"), 1 << 20) else { return false };
+    let Ok(j) = Json::parse(&String::from_utf8_lossy(&bytes)) else { return false };
+    let Some(skin) = j.get("skin") else { return false };
+    let Some(retail) = skin.get("target").and_then(|t| t.get("retail")).and_then(Json::str) else { return false };
+    let pl = melee_script::geno::registry::target_file(retail);
+    let Some(fk) = melee_script::geno::registry::VANILLA
+        .iter()
+        .position(|v| format!("Pl{}.dat", v.0).eq_ignore_ascii_case(&pl))
+        .map(|i| i as i32)
+    else {
+        return false;
+    };
+    let partner_fk = usize::try_from(fk).ok().and_then(crate::skin_store::partner_of).map_or(-1, |p| p as i32);
+    let Some(Json::Arr(costumes)) = skin.get("costumes") else { return false };
+    if costumes.is_empty() {
+        return false;
+    }
+    let cache_path = mods_dir.join(".skins").join("verdicts.json");
+    let cache = Cache::load(&cache_path);
+    let payload = mod_dir.join("files");
+    let mut missing = Vec::new();
+    for (idx, c) in costumes.iter().enumerate() {
+        let Some(rel) = c.get("file").and_then(Json::str).filter(|p| safe_rel(p)) else { return false };
+        let like = match c.get("like") {
+            None => 0,
+            Some(Json::Num(n)) if *n >= 0.0 && *n <= 32.0 && n.fract() == 0.0 => *n as i32,
+            _ => return false,
+        };
+        let Some(src) = c.get("source") else { return false };
+        let num = |k: &str| match src.get(k) {
+            Some(Json::Num(x)) if *x >= 1.0 && x.fract() == 0.0 => Some(*x as i64),
+            _ => None,
+        };
+        let hex_field = |k: &str| src.get(k).and_then(Json::str).and_then(SkinSource::parse_hex);
+        let (Some(nm), Some(nf), Some(sha)) = (num("nucleus_mod"), num("nucleus_file"), hex_field("sha256")) else { return false };
+        let p_obj = c.get("partner");
+        let partner = match (partner_fk >= 0, p_obj, num("partner_file"), hex_field("partner_sha256")) {
+            (false, None, None, None) => (None, None),
+            (true, Some(po), Some(pf), Some(ps)) => {
+                let Some(prel) = po.get("file").and_then(Json::str).filter(|p| safe_rel(p)) else { return false };
+                (Some(melee_engine::skins_host::PartnerSource { nucleus_file: pf, sha256: ps }), Some(payload.join(prel)))
+            }
+            _ => return false,
+        };
+        let Some(slot) = slot_file(fk, like) else { return false };
+        let sha_hex = hex32(&sha);
+        let partner_hex = partner.0.map(|p| hex32(&p.sha256)).unwrap_or_default();
+        if let Some(e) = cache.entries.get(&sha_hex).filter(|e| e.slot == slot && e.partner == partner_hex) {
+            if !e.ok {
+                return false;
+            }
+            continue;
+        }
+        missing.push(ShareRow {
+            fk,
+            index: idx as i32,
+            like,
+            file: payload.join(rel),
+            partner_fk,
+            pfile: partner.1,
+            source: SkinSource { nucleus_mod: nm, nucleus_file: nf, sha256: sha, partner: partner.0 },
+        });
+    }
+    if missing.is_empty() {
+        return true;
+    }
+    let Some(iso_p) = iso else { return false };
+    let mut disc = melee_engine::gcm::Gcm::open(iso_p).ok();
+    let mut vanilla = |f: &str| disc.as_mut().and_then(|d| d.read(f).ok());
+    clamp(judge(&missing, Some(&cache_path), &mut vanilla), SHARE_RULE).into_iter().all(|ok| ok)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -365,6 +449,41 @@ mod tests {
         fx.fk = 1;
         fx.partner_fk = -1;
         assert_eq!(judge(&[fx], None, &mut van), vec![false]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn mod_is_shareable_checks_cached_verdicts_and_fails_closed() {
+        let d = tmp("mod_share");
+        let s = dat(1.0, 0x22);
+        let sha = hex32(&melee_data::sysfiles::sha256(&s));
+        let mk_mod = |id: &str, with_source: bool| {
+            let md = d.join(id);
+            std::fs::create_dir_all(md.join("files/skins/abc")).unwrap();
+            std::fs::write(md.join("files/skins/abc/skin.dat"), &s).unwrap();
+            let src = if with_source {
+                format!(", \"source\": {{\"nucleus_mod\": 1, \"nucleus_file\": 2, \"sha256\": \"{sha}\"}}")
+            } else {
+                String::new()
+            };
+            let mj = format!("{{\"kind\": \"skin\", \"skin\": {{\"format\": 1, \"target\": {{\"retail\": \"fox\"}}, \"costumes\": [{{\"file\": \"skins/abc/skin.dat\", \"like\": 0{src}}}]}}}}");
+            std::fs::write(md.join("mod.json"), mj).unwrap();
+        };
+        mk_mod("s_ok", true);
+        mk_mod("s_unsourced", false);
+        // uncached without iso -> fail-closed
+        assert!(!mod_is_shareable(&d, "s_ok", None));
+        // cached ok: true -> true
+        let mut cache = Cache::default();
+        cache.entries.insert(sha.clone(), Entry { ok: true, note: "3 joints match".into(), slot: "PlFxNr.dat".into(), partner: String::new() });
+        cache.save(&d.join(".skins/verdicts.json"));
+        assert!(mod_is_shareable(&d, "s_ok", None));
+        // unsourced -> false even with cache
+        assert!(!mod_is_shareable(&d, "s_unsourced", None));
+        // cached ok: false -> false
+        cache.entries.insert(sha, Entry { ok: false, note: "rest pose".into(), slot: "PlFxNr.dat".into(), partner: String::new() });
+        cache.save(&d.join(".skins/verdicts.json"));
+        assert!(!mod_is_shareable(&d, "s_ok", None));
         let _ = std::fs::remove_dir_all(&d);
     }
 }

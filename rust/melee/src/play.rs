@@ -1478,6 +1478,8 @@ pub fn play(args: &[String]) -> ExitCode {
     if crate::updater::start(args) {
         return ExitCode::SUCCESS;
     }
+    // auto-install approved skins in the background at runtime even on fresh installs with no mods/ folder yet
+    crate::skin_seed::start_at_launch(None);
     // `--replay FILE.slp`: a Slippi replay, played by the sim's Slippi player in this window (slp_play.rs)
     if let Some(p) = args.iter().position(|a| a == "--replay").and_then(|i| args.get(i + 1)).filter(|p| crate::slp_play::is_slp(p)) {
         // `--ladder-relay E/S` (a melee:// spectate through the ladder relay, ladder_relay.rs): the file keeps growing

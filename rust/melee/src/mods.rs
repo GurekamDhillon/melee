@@ -124,6 +124,15 @@ impl Mods {
         self.overlay.files.len()
     }
 
+    /// True if every overlay file contributed by mod `mod_index` lives under `skins/` (never replacing a disc file).
+    pub fn files_in_skins_only(&self, mod_index: usize) -> bool {
+        self.overlay
+            .files
+            .iter()
+            .filter(|f| f.mod_index == mod_index)
+            .all(|f| f.disc.trim_start_matches(['/', '\\']).to_ascii_lowercase().starts_with("skins/"))
+    }
+
     /// TARGET_PC (notes/anim-overrides.md): every mounted mod's `anim_overrides`, in mount order (a later mod wins), each
     /// file read and validated now. Any problem is an error naming the mod and the entry or file: the boot stops before a
     /// match instead of failing inside one.

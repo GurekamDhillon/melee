@@ -1366,11 +1366,15 @@ pub fn mods_identity(args: &[String]) -> Result<(u64, String), String> {
 /// The content identity of every mounted mod's folder (melee_data::netid): every file's bytes, not their sizes.
 /// `Force` re-reads every byte (netplay connect); `Cached` trusts `<mods>/.netid-cache` (path + size + mtime).
 pub fn mods_content(m: &crate::mods::Mods, mode: melee_data::netid::Mode) -> Result<Vec<melee_data::netid::ModId>, String> {
+    mods_content_for(m, &m.set.order, mode)
+}
+
+fn mods_content_for(m: &crate::mods::Mods, order: &[usize], mode: melee_data::netid::Mode) -> Result<Vec<melee_data::netid::ModId>, String> {
     use melee_data::netid;
     let t0 = Instant::now();
     let mut cache = netid::Cache::load(&m.dir);
     let mut out = Vec::new();
-    for &i in &m.set.order {
+    for &i in order {
         let md = &m.set.mods[i];
         let root = if md.payload_is_mod_dir { md.payload.clone() } else { md.payload.parent().map(|p| p.to_path_buf()).unwrap_or_default() };
         let id = md.id_str();
@@ -1385,6 +1389,24 @@ pub fn mods_content(m: &crate::mods::Mods, mode: melee_data::netid::Mode) -> Res
         }
     }
     Ok(out)
+}
+
+/// Rule-4-shareable pure skin mods (no gameplay overrides, no geno.json, no non-`skins/` disc files) are cosmetic
+/// only and excluded from GD-netplay and spectate identity matching.
+fn is_excluded_skin_mod(m: &crate::mods::Mods, idx: usize, iso: Option<&str>) -> bool {
+    let md = &m.set.mods[idx];
+    if md.kind_str() != "skin" || !md.anim_overrides.is_empty() || !md.script_overrides.is_empty() {
+        return false;
+    }
+    let root = if md.payload_is_mod_dir {
+        md.payload.clone()
+    } else {
+        md.payload.parent().map(|p| p.to_path_buf()).unwrap_or_default()
+    };
+    if root.join("geno.json").exists() || !m.files_in_skins_only(idx) {
+        return false;
+    }
+    crate::skin_share::mod_is_shareable(&m.dir, &md.id_str(), iso)
 }
 
 /// Thaws the netplay content lock when the session's scope ends (normal end, error or unwind).
@@ -1413,15 +1435,30 @@ pub fn mods_identity_mode(args: &[String], mode: melee_data::netid::Mode) -> Res
         (None, Some(l)) => Some(l),
         (w, None) => w,
     };
-    let Some(m) = m.filter(|m| !m.active.is_empty()) else {
-        return Ok(match wasm {
+    let no_mods = || {
+        Ok(match wasm.as_ref() {
             None => (0, "no mods".into()),
             Some(w) => (melee_net::hash64(format!("|wasm {w}").as_bytes(), 0), format!("code mods {w}")),
-        });
+        })
     };
-    let ids: Vec<&str> = m.active.iter().map(|m| m.id.as_str()).collect();
+    let Some(m) = m.filter(|m| !m.active.is_empty()) else {
+        return no_mods();
+    };
+    let iso = crate::iso_path(args).ok();
+    let kept: Vec<usize> = m
+        .set
+        .order
+        .iter()
+        .copied()
+        .filter(|&idx| !is_excluded_skin_mod(&m, idx, iso.as_deref()))
+        .collect();
+    if kept.is_empty() {
+        return no_mods();
+    }
+    let id_strings: Vec<String> = kept.iter().map(|&idx| m.set.mods[idx].id_str()).collect();
+    let ids: Vec<&str> = id_strings.iter().map(String::as_str).collect();
     // content, not path + size (the old m.set.fingerprint()): every byte of every file each mod folder contributes
-    let content = mods_content(&m, mode)?;
+    let content = mods_content_for(&m, &kept, mode)?;
     let fp = melee_data::netid::set_digest(&content);
     let mut shorts: Vec<String> = content.iter().map(|c| c.short()).collect();
     shorts.sort_by_key(|s| s.to_ascii_lowercase());
@@ -3599,6 +3636,47 @@ mod recorder_tests {
             rec.push(p, h);
         }
         assert!(rec.finish().is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}
+
+#[cfg(test)]
+mod skin_identity_tests {
+    use super::*;
+
+    #[test]
+    fn shareable_pure_skins_are_excluded_from_mods_identity() {
+        let d = std::env::temp_dir().join(format!("melee_skin_netid_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let mk = |id: &str, rel_file: &str, bytes: &[u8]| {
+            let md = d.join(id);
+            let full = md.join("files").join(rel_file);
+            std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+            std::fs::write(&full, bytes).unwrap();
+            let sha = melee_engine::skins_host::hex32(&melee_data::sysfiles::sha256(bytes));
+            let mj = format!("{{\"kind\": \"skin\", \"skin\": {{\"format\": 1, \"target\": {{\"retail\": \"fox\"}}, \"costumes\": [{{\"file\": \"{rel_file}\", \"like\": 0, \"source\": {{\"nucleus_mod\": 1, \"nucleus_file\": 2, \"sha256\": \"{sha}\"}}}}]}}}}");
+            std::fs::write(md.join("mod.json"), mj).unwrap();
+            sha
+        };
+        let sha_ok = mk("skins-ok", "skins/ok/skin.dat", b"shareable-dat");
+        let sha_bad = mk("skins-bad", "skins/bad/skin.dat", b"local-dat");
+        let sha_disc = mk("skins-disc", "PlFxNr.dat", b"disc-dat");
+        let mut cache = crate::skin_share::Cache::default();
+        for sha in [&sha_ok, &sha_disc] {
+            cache.entries.insert(sha.clone(), crate::skin_share::Entry { ok: true, note: "ok".into(), slot: "PlFxNr.dat".into(), partner: String::new() });
+        }
+        cache.entries.insert(sha_bad, crate::skin_share::Entry { ok: false, note: "fail".into(), slot: "PlFxNr.dat".into(), partner: String::new() });
+        cache.save(&d.join(".skins/verdicts.json"));
+
+        let args_ok = vec!["--mods".into(), d.display().to_string(), "--enable".into(), "skins-ok".into()];
+        assert_eq!(mods_identity_mode(&args_ok, melee_data::netid::Mode::Force).unwrap(), (0, "no mods".into()));
+
+        let args_bad = vec!["--mods".into(), d.display().to_string(), "--enable".into(), "skins-bad".into()];
+        assert_ne!(mods_identity_mode(&args_bad, melee_data::netid::Mode::Force).unwrap().0, 0);
+
+        let args_disc = vec!["--mods".into(), d.display().to_string(), "--enable".into(), "skins-disc".into()];
+        assert_ne!(mods_identity_mode(&args_disc, melee_data::netid::Mode::Force).unwrap().0, 0);
+
         let _ = std::fs::remove_dir_all(&d);
     }
 }

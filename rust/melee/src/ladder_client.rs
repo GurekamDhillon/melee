@@ -97,6 +97,9 @@ pub enum Cmd {
     /// `{rev, game_no, kind: "pick", value: stage}`. The answer is the view's `stage_pick`; a 200's or a 409's state is
     /// folded into the matched set's rule, and the queue is read again at once.
     StagePick { set: i64, rev: u32, game: u8, stage: u16 },
+    /// The LADDER page's "Save my replays" changed: the account's setting (`POST /ladder/api/me/save-replays`), when
+    /// signed in. Signed out nothing is sent; the account keeps its own value (the site's account page shows it).
+    SaveReplays(bool),
 }
 
 /// A ladder fault (ladder-flow-proposal, error table): the code for the F1 Status and the log, the reason for the
@@ -1280,6 +1283,9 @@ impl Worker {
                 }
             }
             Cmd::Upload => self.upload_all(),
+            Cmd::SaveReplays(on) => {
+                self.save_replays(on);
+            }
             Cmd::Uploaded => {
                 let done: Vec<UpDone> = std::mem::take(&mut *UP_DONE.lock().unwrap_or_else(|e| e.into_inner()));
                 for d in done {
@@ -1453,6 +1459,28 @@ impl Worker {
         }
         BEARER.lock().unwrap_or_else(|e| e.into_inner()).clone_from(&t);
         t
+    }
+
+    /// "Save my replays" to the account (204); signed out, or on a refusal, the log says so and nothing else happens.
+    fn save_replays(&mut self, on: bool) -> bool {
+        if self.acc.is_none() {
+            log("save my replays: signed out, not sent");
+            return false;
+        }
+        match self.api("POST", ladder_api::save_replays_path(), Some(&ladder_api::save_replays_body(on))) {
+            Ok((204, _)) => {
+                log(&format!("save my replays: {}", if on { "on" } else { "off" }));
+                true
+            }
+            Ok((s, _)) => {
+                log(&format!("save my replays: refused ({s})"));
+                false
+            }
+            Err(e) => {
+                log(&format!("save my replays: network: {e}"));
+                false
+            }
+        }
     }
 
     /// One API call with the token; a 401 refreshes once and tries again.
@@ -2290,6 +2318,41 @@ mod tests {
 
     /// The ladder thread on the upload thread's answers: a timeout or a 5xx keeps the job (due again after the backoff,
     /// the set's note says "sending later"), a 4xx refusal drops it, a 2xx drops it and the note clears.
+    /// "Save my replays" goes to the account while signed in, as `{"save_replays":bool}`; signed out nothing is sent.
+    #[test]
+    fn save_my_replays_goes_to_the_account() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _s = melee_engine::arena::SysScope::enter();
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let site = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let (mut s, _) = l.accept().unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(5))).ok();
+            let mut req = Vec::new();
+            let mut b = [0u8; 4096];
+            loop {
+                let n = s.read(&mut b).unwrap_or(0);
+                req.extend_from_slice(&b[..n]);
+                let text = String::from_utf8_lossy(&req).to_string();
+                if n == 0 || text.ends_with("}") {
+                    let _ = s.write_all(b"HTTP/1.0 204 No Content\r\nContent-Length: 0\r\n\r\n");
+                    return text;
+                }
+            }
+        });
+        let mut w = Worker::new(Arc::new(Mutex::new(View::default())), Arc::new(AtomicBool::new(false)));
+        w.base = Base::loopback(port);
+        assert!(!w.save_replays(false), "signed out: not sent");
+        w.oidc = Some(Oidc { issuer: auth::Issuer::parse("http://127.0.0.1:9").expect("issuer"), client_id: "native-test".into(), project_id: None });
+        w.acc = Some(Account { refresh_token: String::new(), access_token: "e2e-header.e2e-claims.e2e-signature".into(), id_token: String::new(), expires_at: auth::now_unix() + 86_400 });
+        assert!(w.save_replays(false));
+        let req = site.join().unwrap();
+        assert!(req.starts_with("POST /ladder/api/me/save-replays "), "{req}");
+        assert!(req.ends_with(r#"{"save_replays":false}"#), "{req}");
+        assert!(req.contains("Authorization: Bearer e2e-header.e2e-claims.e2e-signature"), "{req}");
+    }
+
     #[test]
     fn upload_answers_keep_or_drop_the_job() {
         let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());

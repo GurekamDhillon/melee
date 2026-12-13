@@ -1660,6 +1660,7 @@ impl RetailPlay {
                 "action:menu" => self.exit_req = Some(true),
                 "action:quit" => self.exit_req = Some(false),
                 "action:ladder_account" => crate::ladder_client::account_action(),
+                crate::settings_overlay::SAVE_MY_REPLAYS => crate::ladder_client::send(crate::ladder_client::Cmd::SaveReplays(on)),
                 "overlay" => self.hud_request = Some(on),
                 // presentation only (the renderer's fit, and 16:9's widescreen: renderer-side only, the camera mode is
                 // fixed for the run; the game's view hooks keep answering 4:3): the presenter takes it at its next present

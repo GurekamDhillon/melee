@@ -1084,7 +1084,9 @@ impl Overlay {
         let env = format!("MELEE_{}", key.to_ascii_uppercase());
         let env_set = std::env::var_os(&env).is_some_and(|v| !v.is_empty());
         // the CONTROLS page's own rows live in its files (controls_page.rs), not settings.cfg
-        if self.save && key != "volume" && key != LINK_HANDLER && key != VOICE_TEST && !key.starts_with(VOICE_MUTE_PLAYER) && !crate::controls_page::own_file(&key) {
+        // (a CONTROLS port row in an online fight is refused: not saved either, controls_page::apply)
+        let fight_port = key.starts_with(crate::controls_page::PORT) && self.controls.online_fight;
+        if self.save && key != "volume" && key != LINK_HANDLER && key != VOICE_TEST && !key.starts_with(VOICE_MUTE_PLAYER) && !crate::controls_page::own_file(&key) && !fight_port {
             let mut s = melee_data::settings::Settings::new(melee_data::settings::default_path());
             s.set_str(&key, &value);
         }
@@ -2473,6 +2475,23 @@ mod tests {
         }
         step(&mut o, &mut pads, &xbox, &[1 << 24 | 2]);
         step(&mut o, &mut pads, &xbox, &[]);
+        // the view's pad unplugged: the view ends (no other pad of the family takes it)
+        o.row = o.rows().iter().position(|r| r.key == cp::LIVE).unwrap();
+        step(&mut o, &mut pads, &xbox, &[A]);
+        step(&mut o, &mut pads, &xbox, &[]);
+        let vp = o.controls.view_port.expect("the view reads a port");
+        assert!(matches!(o.controls.view, Some(View::Live(_))));
+        let mut gp: [Option<RawGamepad>; 4] = [Some(xbox.clone()), Some(xbox.clone()), None, None];
+        gp[vp] = None;
+        pads.gamepads = GamepadSource::Fixed(gp);
+        let mut l = [PADStatus::zeroed(); 4];
+        pads.read(&mut l);
+        let mut four = l;
+        o.input(&l, &mut four, true, false, &[]);
+        cp::tick(&mut o, &mut pads, &l, &[]);
+        assert!(o.controls.view.is_none() && o.controls.mask_port.is_none());
+        assert_eq!(o.notice.as_ref().map(|n| n.0.as_str()), Some(cp::GONE_NOTICE));
+        step(&mut o, &mut pads, &xbox, &[]);
         // an online fight: nothing opens, and a view open when one starts closes
         o.controls.online_fight = true;
         o.row = o.rows().iter().position(|r| r.key == cp::LIVE).unwrap();
@@ -2485,6 +2504,11 @@ mod tests {
         o.controls.online_fight = true;
         step(&mut o, &mut pads, &xbox, &[]);
         assert!(o.controls.view.is_none());
+        // in a fight a port row moves no pad
+        let prefs = pads.port_prefs.clone();
+        assert!(o.step_row("pad_port1", 1));
+        step(&mut o, &mut pads, &xbox, &[]);
+        assert_eq!(pads.port_prefs, prefs);
         // in a fight a row edit writes nothing, and a press-to-bind is cancelled without masking the pad in use
         let before = std::fs::read_to_string(dir.join("controllers.ini")).ok();
         assert!(o.step_row(&format!("{}2", cp::BIND), 1));

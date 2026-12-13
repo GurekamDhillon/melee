@@ -270,6 +270,9 @@ fn build(st: &State, pads: &PadSystem, device: Device) -> Vec<Row> {
     v
 }
 
+/// The notice when the controller a view, Remap all or a press-to-bind reads is unplugged (DRAFT string).
+pub const GONE_NOTICE: &str = "Controller disconnected";
+
 /// The notice when a live view, calibration or Remap all is asked for during an online fight (DRAFT string).
 pub const FIGHT_NOTICE: &str = "Not during an online match";
 
@@ -361,6 +364,18 @@ pub fn tick(o: &mut Overlay, pads: &mut PadSystem, live: &[melee_types::PADStatu
     // the device a view or a press-to-bind reads: masked from the game while it does (settings_overlay.rs input)
     o.controls.mask_port = if o.controls.view.is_some() || o.listening().is_some() || o.controls.remap.is_some() {
         let p = o.controls.device.and_then(|d| crate::controls_view::device_port(pads, d, o.controls.view_port, o.owner_port()));
+        if p.is_none() && o.controls.view_port.is_some() && matches!(o.controls.device, Some(Device::Pad(_))) {
+            // the picked controller went away: the view, the pass or the press-to-bind ends (never a re-pick, which
+            // would read another player's pad)
+            o.controls.view = None;
+            o.controls.remap = None;
+            if o.listening().is_some() {
+                o.finish_listen(None);
+                o.controls.listen = None;
+            }
+            o.controls.dirty = true;
+            o.set_notice(GONE_NOTICE);
+        }
         // held from here on (the view and the press-to-bind read the same port)
         o.controls.view_port = p;
         p
@@ -507,7 +522,7 @@ fn apply(o: &mut Overlay, pads: &mut PadSystem, c: &Change) -> bool {
         o.set_notice("Let go of everything");
         return false;
     }
-    if o.controls.online_fight && key != format!("action:{RECAL}") && (own_file(key) || key.starts_with("action:ctl_")) {
+    if o.controls.online_fight && key != format!("action:{RECAL}") && (own_file(key) || key.starts_with(PORT) || key.starts_with("action:ctl_")) {
         // every edit of this page reads or writes its files (controllers.ini, port-controls.ini): not in an online
         // fight; the rows show the files' values again at the menus
         o.controls.dirty = true;
@@ -516,7 +531,9 @@ fn apply(o: &mut Overlay, pads: &mut PadSystem, c: &Change) -> bool {
     }
     if key == format!("action:{LIVE}") || key == format!("action:{CALIB}") {
         o.controls.view = Some(if key.ends_with(LIVE) { crate::controls_view::View::live() } else { crate::controls_view::View::calib() });
-        o.controls.view_port = o.owner_port();
+        // the GC check starts on the port that opened the overlay; a gamepad's first pick prefers the owner itself
+        // (device_port), so nothing is held yet
+        o.controls.view_port = if o.controls.device == Some(Device::GameCube) { o.owner_port() } else { None };
         o.controls.nav = 0;
         o.controls.blink = 0;
         return false;

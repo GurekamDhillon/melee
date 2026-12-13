@@ -963,6 +963,16 @@ impl Overlay {
         }
     }
 
+    /// Sets toggle `key` and saves it to settings.cfg, as a change would, but reports no change (the ladder thread's
+    /// answer about the account's "Save my replays": nothing goes back to the site).
+    pub fn set_saved(&mut self, key: &str, on: bool) {
+        self.set_value(key, on);
+        if self.save {
+            let mut s = melee_data::settings::Settings::new(melee_data::settings::default_path());
+            s.set_str(key, if on { "1" } else { "0" });
+        }
+    }
+
     /// Whether a row applies at once (live) or is saved for the next launch.
     pub fn set_live(&mut self, key: &str, live: bool) {
         for r in self.pages.iter_mut().flat_map(|p| p.rows.iter_mut()) {

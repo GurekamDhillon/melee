@@ -197,24 +197,42 @@ pub fn rows_of(ck: i32, installed: &[skins_host::DrawerRow], list: &ApprovedList
     out
 }
 
-/// Rows whose whole names read the same (the same title and colour from two posts or two files): the second gets
-/// " 2" after its colour word, the third " 3", ... (the colour word is never cut, so the number always shows).
+/// Rows that read the same in the list (the same title and colour from two posts or two files, or two titles whose
+/// cut labels match: "Monochrome... Blue"): all but the first get " 2", " 3", ... after the colour word. Within such
+/// a group the order is the skin's own key (its hash), not its row position, so a skin keeps its number when an
+/// install moves it to the installed rows at the next launch; a number is skipped when that label is taken already.
 pub fn disambiguate(rows: &mut [Row]) {
-    let mut seen: Vec<(String, u32)> = Vec::new();
-    for r in rows.iter_mut() {
-        let k = melee_modes::tu::nucleus_drawer::full_name(&r.name, &r.colour).to_ascii_lowercase();
-        let n = match seen.iter_mut().find(|s| s.0 == k) {
-            Some(s) => {
-                s.1 += 1;
-                s.1
+    use melee_modes::tu::nucleus_drawer::{label, NAME_MAX};
+    let lab = |r: &Row| label(&r.name, &r.colour, NAME_MAX).to_ascii_lowercase();
+    let mut taken: Vec<String> = rows.iter().map(lab).collect();
+    let keys = taken.clone();
+    let mut done = vec![false; rows.len()];
+    for i in 0..rows.len() {
+        if done[i] {
+            continue;
+        }
+        let mut group: Vec<usize> = (i..rows.len()).filter(|&j| keys[j] == keys[i]).collect();
+        for &j in &group {
+            done[j] = true;
+        }
+        if group.len() < 2 {
+            continue;
+        }
+        // a stable order: the hash key (0, a skin with no source, sorts by position after the keyed ones)
+        group.sort_by_key(|&j| (rows[j].key == 0, rows[j].key, j));
+        let mut n = 1;
+        for &j in &group[1..] {
+            let base = rows[j].colour.clone();
+            loop {
+                n += 1;
+                let c = if base.is_empty() { n.to_string() } else { format!("{base} {n}") };
+                let l = label(&rows[j].name, &c, NAME_MAX).to_ascii_lowercase();
+                if !taken.contains(&l) {
+                    taken.push(l);
+                    rows[j].colour = c;
+                    break;
+                }
             }
-            None => {
-                seen.push((k, 1));
-                1
-            }
-        };
-        if n > 1 {
-            r.colour = if r.colour.is_empty() { n.to_string() } else { format!("{} {n}", r.colour) };
         }
     }
 }
@@ -531,7 +549,31 @@ mod tests {
         let inst = vec![DrawerRow { costume: 4, name: "Monochrome  Animelee".into(), shareable: false, like: 0, source: None }];
         let r = rows_of(2, &inst, &list(1, es), &Jobs::default(), &[]);
         let names: Vec<String> = r.iter().map(|r| melee_modes::tu::nucleus_drawer::full_name(&r.name, &r.colour)).collect();
-        assert_eq!(names, ["Monochrome Animelee", "Monochrome Animelee 2", "Monochrome Animelee 3", "Monochrome Animelee Green", "Monochrome Animelee 4"]);
+        // numbered by the skins' keys; the installed local skin (no source, key 0) last
+        assert_eq!(names, ["Monochrome Animelee 4", "Monochrome Animelee", "Monochrome Animelee 2", "Monochrome Animelee Green", "Monochrome Animelee 3"]);
+        // two titles that cut to the same label
+        let mut a = vec![entry(5, 2, 1), entry(6, 2, 1)];
+        a[0].title = "Monochrome Animelee".into();
+        a[1].title = "Monochrome Project".into();
+        let r2 = rows_of(2, &[], &list(1, a), &Jobs::default(), &[]);
+        let l2: Vec<String> = r2.iter().map(|r| melee_modes::tu::nucleus_drawer::label(&r.name, &r.colour, 20)).collect();
+        assert_eq!(l2, ["Monochrome... Orange", "Monochro... Orange 2"], "the number costs the title two characters");
+        // a generated number never lands on a real name: "Foo", "Foo", and a real "Foo 2"
+        let mut c = vec![entry(7, 2, 0), entry(8, 2, 0), entry(9, 2, 0)];
+        c[0].title = "Foo".into();
+        c[1].title = "Foo".into();
+        c[2].title = "Foo 2".into();
+        let r3 = rows_of(2, &[], &list(1, c), &Jobs::default(), &[]);
+        let n3: Vec<String> = r3.iter().map(|r| melee_modes::tu::nucleus_drawer::full_name(&r.name, &r.colour)).collect();
+        assert_eq!(n3, ["Foo", "Foo 3", "Foo 2"]);
+        // the number follows the skin, not the row: the same two skins in the other order keep their names
+        let mut d = vec![entry(10, 2, 0), entry(11, 2, 0)];
+        d[0].title = "Bar".into();
+        d[1].title = "Bar".into();
+        let k = |r: &[Row]| r.iter().map(|r| (r.key, melee_modes::tu::nucleus_drawer::full_name(&r.name, &r.colour))).collect::<std::collections::BTreeMap<_, _>>();
+        let fwd = k(&rows_of(2, &[], &list(1, d.clone()), &Jobs::default(), &[]));
+        d.reverse();
+        assert_eq!(k(&rows_of(2, &[], &list(1, d), &Jobs::default(), &[])), fwd);
         // and their cut labels too
         let labels: Vec<String> = r.iter().map(|r| melee_modes::tu::nucleus_drawer::label(&r.name, &r.colour, 20)).collect();
         for (i, a) in labels.iter().enumerate() {

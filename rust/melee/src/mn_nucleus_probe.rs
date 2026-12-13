@@ -149,8 +149,10 @@ fn open_fox_door(sa: &mut StageAnim, c: usize) {
     sa.set_hidden_all(2, 0, true);
 }
 
-/// Door 1's name plate: the fighter name, or for a skin its own name with a small online-safe mark.
+/// Door 1's name plate: the fighter name, or for a skin its own name with a small online-safe mark. Under the door,
+/// the drawer's button hint: DRAFT text, the button is not bound and awaits the owner (R on the VS / online CSS).
 fn door_labels(out: &mut Vec<Label>, c: usize) {
+    out.push(lb("DRAFT - R: QUICK VAULT", -12.6, 9.55, 0.012, DIM));
     match fox_skin(c) {
         None => out.push(lb("FOX", -11.9, 7.0, 0.030, WHITE)),
         Some(s) => {

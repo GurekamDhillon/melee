@@ -60,8 +60,25 @@ pub(crate) fn job(st: &GxState, j: impl FnOnce() -> BenchJob, frame_start: bool)
     }
 }
 
+/// The calling thread's cycles so far (QueryThreadCycleTime; 0 elsewhere).
+fn thread_cycles() -> u64 {
+    #[cfg(windows)]
+    {
+        unsafe extern "system" {
+            fn QueryThreadCycleTime(h: *mut core::ffi::c_void, c: *mut u64) -> i32;
+        }
+        let mut c = 0u64;
+        // SAFETY: the current-thread pseudo handle and a valid out pointer
+        unsafe { QueryThreadCycleTime(-2isize as *mut core::ffi::c_void, &mut c) };
+        c
+    }
+    #[cfg(not(windows))]
+    0
+}
+
 /// Per-iteration totals over the captured frames, in ms per frame: (process, end = take + warm + pack, take_back) by the
-/// wall clock, and the thread's CPU time for the whole iteration (no time it was preempted: steadier on a busy machine).
+/// wall clock, and the thread's own cycles for the whole iteration, millions per frame (TSC cycles the thread ran: no
+/// time it was preempted, steadier on a busy machine; 0 where unsupported).
 pub fn run(f: Option<&std::sync::Arc<crate::render::PipeFactory>>, iters: usize) -> Option<(usize, Vec<(f64, f64, f64, f64)>)> {
     let cap = CAP.lock().unwrap().take()?;
     let start = cap.start?;
@@ -70,8 +87,7 @@ pub fn run(f: Option<&std::sync::Arc<crate::render::PipeFactory>>, iters: usize)
     for _ in 0..iters {
         let mut st = start.clone();
         let (mut tp, mut te, mut tb) = (0f64, 0f64, 0f64);
-        let cpu = melee_core::threadcpu::ThreadCpu::new();
-        let c0 = cpu.now_ns().unwrap_or(0);
+        let c0 = thread_cycles();
         for j in &cap.jobs {
             match j {
                 BenchJob::Process(buf, res, state_only) => {
@@ -120,7 +136,7 @@ pub fn run(f: Option<&std::sync::Arc<crate::render::PipeFactory>>, iters: usize)
             }
         }
         let k = 1e3 / n as f64;
-        let c = cpu.now_ns().unwrap_or(0).saturating_sub(c0) as f64 / 1e9;
+        let c = thread_cycles().saturating_sub(c0) as f64 / 1e9;
         out.push((tp * k, te * k, tb * k, c * k));
     }
     Some((n, out))

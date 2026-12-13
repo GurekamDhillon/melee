@@ -893,10 +893,10 @@ pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
                 tot.sort_by(|a, b| a.0.total_cmp(&b.0));
                 let m = tot[tot.len() / 2];
                 println!("TIMING gxbench frames {n} iters {} decode ms/frame median {:.4} (process {:.4} end {:.4} take_back {:.4}) min {:.4} max {:.4}", tot.len(), m.0, m.1, m.2, m.3, tot[0].0, tot[tot.len() - 1].0);
-                // the same iterations by thread CPU time (preemption left out)
+                // the same iterations in the decode thread's own cycles (preemption left out), millions per frame
                 let mut cpu: Vec<f64> = it.iter().map(|x| x.3).collect();
                 cpu.sort_by(|a, b| a.total_cmp(b));
-                println!("TIMING gxbench cpu ms/frame median {:.4} min {:.4} max {:.4}", cpu[cpu.len() / 2], cpu[0], cpu[cpu.len() - 1]);
+                println!("TIMING gxbench mcycles/frame median {:.4} min {:.4} max {:.4}", cpu[cpu.len() / 2], cpu[0], cpu[cpu.len() - 1]);
             }
             None => println!("TIMING gxbench: nothing captured"),
         }

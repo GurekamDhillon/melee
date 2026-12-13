@@ -19,28 +19,66 @@ use melee_runtime::{
 };
 use std::{process::ExitCode, sync::Arc};
 
-const LABELS: &[&str] = &[
-    "NUCLEUS",
-    "FIGHTERS   STAGES   ITEMS & SHOTS   EFFECTS",
-    "FOX / QUICK VAULT",
-    "01  Cobalt Flight",
-    "02  Sunset Pilot",
-    "03  Arctic Signal",
-    "04  Classic Flight",
-    "05  Neon Horizon",
-    "06  Copper Wing",
-    "07  Midnight Ace",
-    "Cobalt Flight",
-    "Creator: Demo Artist",
-    "FOX / COSTUME",
-    "ONLINE SAFE / MOCK",
-    "Preview art: procedural",
-    "A: Preview   B: Close   L/R: Category",
-    "SSBM NUCLEUS / ssbmnucleus.net",
-    "VISUAL PROBE / NO DOWNLOADS",
-    "INSTALLED / MOCK",
-    "CUSTOM RIG / MOCK",
-];
+const TEXT_Z: f32 = 22.0;
+const WHITE: [u8; 4] = [222, 243, 255, 255];
+const GOLD: [u8; 4] = [255, 218, 94, 255];
+const DIM: [u8; 4] = [150, 190, 225, 255];
+
+/// One mock SisLib label: menu-camera position (the z = TEXT_Z plane, +y down) and font scale.
+struct Label {
+    text: &'static str,
+    x: f32,
+    y: f32,
+    size: f32,
+    color: [u8; 4],
+}
+const fn lb(text: &'static str, x: f32, y: f32, size: f32, color: [u8; 4]) -> Label {
+    Label { text, x, y, size, color }
+}
+const CARD_COLORS: [u16; 2] = [0x83ff, 0x9599]; // RGB5A3 opaque: cyan / cobalt placeholder
+const PLATE_COLORS: [u16; 2] = [0x8cef, 0x88ab]; // RGB5A3 opaque: two navy tones
+
+const TITLES: [&str; 7] = ["Cobalt Flight", "Sunset Pilot", "Arctic Signal", "Classic Flight", "Neon Horizon", "Copper Wing", "Midnight Ace"];
+const NUMBERS: [&str; 7] = ["01", "02", "03", "04", "05", "06", "07"];
+
+fn list(out: &mut Vec<Label>, x: f32, y: f32, step: f32, size: f32, gap: f32, first: [u8; 4]) {
+    for i in 0..7 {
+        let c = if i == 0 { first } else { WHITE };
+        out.push(lb(NUMBERS[i], x, y + i as f32 * step, size, if i == 0 { GOLD } else { DIM }));
+        out.push(lb(TITLES[i], x + gap, y + i as f32 * step, size, c));
+    }
+}
+
+fn vault_layout() -> Vec<Label> {
+    let mut v = vec![
+        lb("NUCLEUS", -13.5, -10.0, 0.040, WHITE),
+        lb("FIGHTERS", -13.5, -7.9, 0.018, GOLD),
+        lb("STAGES   ITEMS ＆ SHOTS   EFFECTS", -9.45, -7.9, 0.018, DIM),
+    ];
+    // The selected row sits on MenMainConEv's gold highlight, so its title stays white.
+    list(&mut v, -13.5, -5.4, 1.6, 0.024, 1.8, WHITE);
+    v.extend([
+        lb("Cobalt Flight", 1.8, 1.4, 0.028, WHITE),
+        lb("Creator: Demo Artist", 1.8, 2.9, 0.020, DIM),
+        lb("FOX - COSTUME", 1.8, 4.0, 0.020, DIM),
+        lb("ONLINE SAFE - MOCK", 1.8, 5.1, 0.020, GOLD),
+        lb("A: Preview   B: Close   L-R: Category", -13.5, 8.0, 0.018, WHITE),
+        lb("SSBM NUCLEUS - ssbmnucleus.net", -13.5, 9.0, 0.016, DIM),
+    ]);
+    v
+}
+
+fn css_layout() -> Vec<Label> {
+    let mut v = vec![lb("FOX - QUICK VAULT", 1.9, 1.1, 0.020, WHITE)];
+    list(&mut v, 1.9, 2.1, 0.85, 0.016, 1.2, GOLD);
+    v.extend([
+        lb("ONLINE SAFE", 9.5, 5.6, 0.013, GOLD),
+        lb("by Demo Artist", 9.5, 6.5, 0.013, DIM),
+        lb("A: Equip   B: Close", 1.9, 8.4, 0.014, WHITE),
+        lb("SSBM NUCLEUS", 9.5, 8.4, 0.014, DIM),
+    ]);
+    v
+}
 
 fn vec3(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3 { x, y, z }
@@ -81,18 +119,14 @@ fn camera(d: &[u8], c: u32) -> CamPose {
 /// Clean-room card mesh, including a raised bevel and a TObj with a generated GX RGB5A3
 /// image. Nothing is extracted or saved from the disc. The DObj/MObj/TObj path is the
 /// same one used by mngallery's animated photo cards (mngallery.rs:434).
-fn preview_card(d: &mut Vec<u8>) -> u32 {
+fn preview_card(d: &mut Vec<u8>, colors: [u16; 2]) -> u32 {
     let pixels = alloc(d, 8 * 8 * 2);
     // RGB5A3 tiled in 4x4 blocks, a cyan/cobalt placeholder rather than fake downloaded art.
     for tile in 0..4 {
         for y in 0..4 {
             for x in 0..4 {
                 let n = tile * 16 + y * 4 + x;
-                let col: u16 = if (tile + x + y) % 3 == 0 {
-                    0x83ff
-                } else {
-                    0x842a
-                };
+                let col: u16 = colors[usize::from((tile + x + y) % 3 != 0)];
                 d[pixels as usize + n * 2..pixels as usize + n * 2 + 2]
                     .copy_from_slice(&col.to_be_bytes());
             }
@@ -119,7 +153,8 @@ fn preview_card(d: &mut Vec<u8>) -> u32 {
     float(d, mat + 12, 1.0);
     float(d, mat + 16, 32.0);
     let mo = alloc(d, 24);
-    word(d, mo + 4, 4);
+    // RENDER_CONSTANT (unlit): the card has no normals, so a lit (RENDER_DIFFUSE) material comes out black.
+    word(d, mo + 4, 0);
     word(d, mo + 8, tex);
     word(d, mo + 12, mat);
     let verts = alloc(d, 72);
@@ -153,7 +188,8 @@ fn preview_card(d: &mut Vec<u8>) -> u32 {
     d[display as usize..display as usize + dl.len()].copy_from_slice(&dl);
     let po = alloc(d, 24);
     word(d, po + 8, verts);
-    word(d, po + 12, 0x8000_0000 | (dl.len().div_ceil(32) as u32));
+    // Flags 0 (no POBJ_CULLBACK): the card is double-sided, so its winding cannot cull it away.
+    word(d, po + 12, dl.len().div_ceil(32) as u32);
     word(d, po + 16, display);
     let dobj = alloc(d, 16);
     word(d, dobj + 8, mo);
@@ -169,6 +205,42 @@ fn preview_card(d: &mut Vec<u8>) -> u32 {
     float(d, j + 0x30, 2.0);
     float(d, j + 0x34, 18.0);
     record(d, j, 0, 0, 0)
+}
+
+/// A far-plane quad that writes depth only (`HSD_EraseRect`'s depth erase without the Z8 texture): the
+/// next layer's camera starts on a clear depth buffer, the colour already drawn stays.
+fn reset_depth(shim: &mut GxShim, pose: &CamPose) {
+    let z = pose.far * 0.99;
+    let top = z * (pose.fov.to_radians() * 0.5).tan();
+    let right = top * pose.aspect;
+    shim.set_num_tex_gens(0);
+    shim.set_num_tev_stages(1);
+    shim.set_tev_order(GX_TEVSTAGE0, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, GX_COLOR0A0);
+    shim.set_tev_op(GX_TEVSTAGE0, GX_PASSCLR);
+    shim.set_cull_mode(GX_CULL_NONE);
+    shim.set_alpha_compare(GX_ALWAYS, 0, GX_AOP_OR, GX_ALWAYS, 0);
+    shim.set_z_comp_loc(true);
+    shim.set_z_mode(true, GX_ALWAYS, true);
+    shim.set_blend_mode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_COPY);
+    shim.set_color_update(false);
+    shim.set_alpha_update(false);
+    shim.set_num_chans(1);
+    shim.set_chan_ctrl(GX_COLOR0A0, false, GX_SRC_REG, GX_SRC_VTX, 0, GX_DF_NONE, GX_AF_NONE);
+    shim.clear_vtx_desc();
+    shim.set_vtx_attr_fmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+    shim.set_vtx_attr_fmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
+    shim.load_pos_mtx_imm(&[[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.]], GX_PNMTX0);
+    shim.set_current_mtx(GX_PNMTX0);
+    shim.set_vtx_desc(GX_VA_POS, GX_DIRECT);
+    shim.set_vtx_desc(GX_VA_CLR0, GX_DIRECT);
+    shim.begin(GX_QUADS, GX_VTXFMT0, 4);
+    for (x, y) in [(-right, top), (right, top), (right, -top), (-right, -top)] {
+        shim.gx.position3f32(x, y, -z);
+        shim.gx.color4u8(0, 0, 0, 255);
+    }
+    shim.end();
+    shim.set_color_update(true);
+    shim.set_alpha_update(true);
 }
 
 struct Layer {
@@ -251,7 +323,11 @@ fn capture(args: &[String]) -> Result<(), String> {
     }
     let capsule = entries.len() as u32;
     entries.extend(retail::clone_model(&mut dat, &a, "MenMainConEv_Top", 1)?);
-    entries.push(preview_card(&mut dat));
+    if css {
+        // The quick-vault drawer plate: the same clean-room bevel in opaque navy, behind the list.
+        entries.push(preview_card(&mut dat, PLATE_COLORS));
+    }
+    entries.push(preview_card(&mut dat, CARD_COLORS));
     let pose = camera(
         &dat,
         a.public_offset("ScMenMain_cam_int1_camera")
@@ -269,17 +345,20 @@ fn capture(args: &[String]) -> Result<(), String> {
         sa.req_joint(id, 0, 0.0);
         sa.anim_all_at(id, 0);
     }
-    // Freeze a settled capsule pose. Runtime-only transforms keep this isolated from retail menus.
-    sa.set_scale(capsule, 0, vec3(0.62, 0.72, 1.0));
-    sa.set_translate(
-        capsule,
-        0,
-        vec3(if css { 10.0 } else { -12.0 }, -1.0, 16.0),
-    );
+    let card = sa.groups.len() as u32 - 1;
     if css {
-        let card = sa.groups.len() as u32 - 1;
-        sa.set_translate(card, 0, vec3(-12.0, 0.0, 18.0));
-        sa.set_scale(card, 0, vec3(0.8, 0.8, 0.8));
+        // Drawer slid in from the right edge over the lower-right door slots; the character grid stays clear.
+        sa.set_translate(card - 1, 0, vec3(7.88, -5.2, TEXT_Z - 0.5));
+        sa.set_scale(card - 1, 0, vec3(0.722, 0.73, 0.2));
+        // The plate faces the camera square; only the card keeps its angled tilt (a tilted plate this wide
+        // would swing its right half in front of the card).
+        sa.set_rotate_yz(card - 1, 0, Some(0.0), None);
+        sa.set_translate(card, 0, vec3(11.75, -3.6, TEXT_Z));
+        sa.set_scale(card, 0, vec3(0.256, 0.256, 0.256));
+    } else {
+        // Right column, above the metadata, on the text plane.
+        sa.set_translate(card, 0, vec3(7.4, 3.2, TEXT_Z));
+        sa.set_scale(card, 0, vec3(0.61, 0.61, 0.61));
     }
     let mut front = Layer {
         dat,
@@ -352,50 +431,39 @@ fn capture(args: &[String]) -> Result<(), String> {
             },
         );
     }
-    front.sa.set_scale(capsule, 0, vec3(0.62, 0.72, 1.0));
-    front.sa.set_translate(
-        capsule,
-        0,
-        vec3(if css { 10.0 } else { -12.0 }, -1.0, 16.0),
-    );
+    // Freeze the capsule at the list. Runtime-only transforms keep this isolated from retail menus.
+    front.sa.set_scale(capsule, 0, vec3(0.62, 0.6, 1.0));
+    front.sa.set_translate(capsule, 0, vec3(-10.03, -0.15, 16.0));
+    // After the animation (its visibility tracks would show them again): the CSS drawer has no capsule; the
+    // vault keeps MenMainConEv's highlight and scroll arrows and hides its Event Match furniture, the
+    // record-time box (j9) and the SELECT CHARACTER button (j4).
+    if css {
+        front.sa.set_hidden_all(capsule, 0, true);
+    } else {
+        front.sa.set_hidden_all(capsule, 4, true);
+        front.sa.set_hidden_all(capsule, 9, true);
+    }
+    let layout = if css { css_layout() } else { vault_layout() };
     let atlas =
         disc.dol_bytes(retail::sis::ATLAS_ADDR, retail::sis::ATLAS_BYTES)?;
-    let sis = SisArchive::probe_literals(LABELS);
+    let strings: Vec<&str> = layout.iter().map(|l| l.text).collect();
+    let sis = SisArchive::probe_literals(&strings);
     let env = SisEnv {
         sis: &sis,
         atlas: &atlas,
     };
     let mut texts = Vec::new();
-    let mut label = |idx: usize, x, y, size| {
-        let mut t = Text::new([x, y, 22.0], [800., 50.]);
-        t.font_size = [size, size];
+    for (idx, l) in layout.iter().enumerate() {
+        let mut t = Text::new([l.x, l.y, TEXT_Z], [800., 50.]);
+        t.font_size = [l.size, l.size];
         t.default_kerning = 1;
-        t.text_color = if idx == 3 {
-            [255, 218, 94, 255]
-        } else {
-            [222, 243, 255, 255]
-        };
+        // As HSD_SisLib_803A6B98's texts: with kerning on, the encoder's fixed-width digit runs (op 0xA) are
+        // ignored; without this, digits, spaces and '.' / ':' collapse onto each other.
+        t.alloc_data = true;
+        t.text_color = l.color;
         t.set_string(&sis, idx as u32 + 2);
         texts.push(t);
-    };
-    label(if css { 2 } else { 0 }, -23., -17., 0.11);
-    label(1, -23., -13., 0.045);
-    for i in 0..7 {
-        label(
-            i + 3,
-            if css { 0.0 } else { -23.0 },
-            -8.0 + i as f32 * 2.6,
-            0.065,
-        );
     }
-    if !css {
-        for (i, y) in [(10, 8.), (11, 10.5), (12, 13.), (13, 15.5)] {
-            label(i, 4., y, 0.055);
-        }
-    }
-    label(15, -23., 19., 0.045);
-    label(16, -23., 21., 0.04);
-    label(17, -23., 23., 0.04);
     let mut shim = GxShim::new();
     let mut render = HsdRender::new();
     let mut cache = DataCache::default();
@@ -407,6 +475,8 @@ fn capture(args: &[String]) -> Result<(), String> {
     shim.set_scissor(0, 0, 640, 480);
     if let Some(back) = background.as_mut() {
         back.draw(&mut shim, &mut render, &mut cache);
+        // The front layer uses another camera: start it on a far-depth EFB so the CSS art cannot occlude it.
+        reset_depth(&mut shim, &back.pose);
     }
     front.draw(&mut shim, &mut render, &mut cache);
     let (view, proj) = crate::menu_support::camera(&front.pose);
@@ -455,7 +525,7 @@ mod tests {
     #[test]
     fn procedural_card_traverses_hsd_into_gx_without_disc_or_gpu() {
         let mut dat = vec![0; 32];
-        let entry = preview_card(&mut dat);
+        let entry = preview_card(&mut dat, CARD_COLORS);
         let joint = be32(&dat, entry);
         let dobj = be32(&dat, joint + 16);
         let mobj = be32(&dat, dobj + 8);

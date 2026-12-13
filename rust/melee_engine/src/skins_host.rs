@@ -1495,6 +1495,12 @@ pub fn install() {
         use melee_modes::tu::gm_1601::ext::hook as gm;
         gm::Skins_CostumeCountCK = Some(CostumeCountCK);
         gm::Skins_TeamCostumeCK = Some(TeamCostumeCK);
+        // the menus' and HUD's art rows, a skin's own portrait, its door plate (presentation only)
+        use melee_modes::tu::skins_view as sv;
+        sv::RETAIL_COLOR = Some(RetailColorCK);
+        sv::ART_OPEN = Some(ArtOpenCK);
+        sv::NAME = Some(NameCK);
+        sv::ONLINE_SAFE = Some(|ck, c| ShownSourceCK(ck, c).is_some());
         melee_runtime::tu::mex_data::SKINS_ENSURE = Some(Ensure);
     }
 }

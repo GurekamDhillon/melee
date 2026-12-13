@@ -156,7 +156,7 @@ pub fn apply_args_or_metadata(args: &[String], replay: &str, fetch: bool, from_m
                         Some(p) => Some(std::fs::read(store.cached(&p.sha256)).map_err(|_| "partner missing (not in the cache)".to_string())?),
                         None => None,
                     };
-                    crate::skin_store::write_mod(&mods, src, &Default::default(), &b, pb.as_deref())?;
+                    crate::skin_store::write_mod(&mods, src, &Default::default(), &b, pb.as_deref(), None, None)?;
                 }
             } else if !explicit && !crate::nucleus::install::enabled_query(&mods, &id) {
                 return Err("mod disabled".into());

@@ -6528,7 +6528,8 @@ static mut ND_CTX: i32 = -1;
 /// The list's row pitch and first row (px on 640x480), its font scale.
 const ND_ROW_Y0: f32 = 285.0;
 const ND_ROW_DY: f32 = 18.4;
-const ND_ROW_FONT: f32 = 0.039;
+/// (0.036, was 0.039: a 20-character name, the marquee's widest windows included, stays inside the highlight)
+const ND_ROW_FONT: f32 = 0.036;
 static mut ND: Option<Nd> = None;
 
 /// Screen pixels (640x480) to the select's text space at the drawer's depth (+y down), measured on a capture of the
@@ -6802,7 +6803,7 @@ unsafe fn nd_frame_inner() {
                 if let Some(e) = nd.rows.get(d.sel as usize) {
                     use super::nucleus_drawer::{full_name, marquee, NAME_MAX};
                     let full = full_name(&e.name, &e.colour);
-                    if full.chars().count() > NAME_MAX && marquee(&full, NAME_MAX, nd.marquee_t) != marquee(&full, NAME_MAX, nd.marquee_t.wrapping_sub(1)) {
+                    if full.chars().count() > NAME_MAX && marquee(&e.name, &e.colour, NAME_MAX, nd.marquee_t) != marquee(&e.name, &e.colour, NAME_MAX, nd.marquee_t.wrapping_sub(1)) {
                         nd_draw(nd);
                     }
                 }
@@ -6917,7 +6918,7 @@ unsafe fn nd_draw(nd: &mut Nd) {
     for (i, e) in nd.rows.iter().enumerate().skip(top).take(ND_ROWS) {
         use super::nucleus_drawer::{full_name, label, marquee, NAME_MAX};
         // the focused row scrolls its whole name; the others are cut on a word with "..."
-        let name = if i == d.sel as usize { marquee(&full_name(&e.name, &e.colour), NAME_MAX, nd.marquee_t) } else { label(&e.name, &e.colour, NAME_MAX) };
+        let name = if i == d.sel as usize { marquee(&e.name, &e.colour, NAME_MAX, nd.marquee_t) } else { label(&e.name, &e.colour, NAME_MAX) };
         let c = super::nucleus_drawer::sis_safe(&super::nucleus_drawer::row_text(i, &name));
         text_add(nd.list, 0.0, (i - top) as f32 * pitch, c.as_ptr());
     }

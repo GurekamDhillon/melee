@@ -193,7 +193,30 @@ pub fn rows_of(ck: i32, installed: &[skins_host::DrawerRow], list: &ApprovedList
         // verdict (and never under a rule older than skin_share::ONLINE_SAFE_RULE)
         out.push(Row { name: row_title(&e.title), colour: row_colour(ck, i32::from(e.colour)), state: jobs.row_state(&e.source, staged), safe: false, key: key_of(&e.source) });
     }
+    disambiguate(&mut out);
     out
+}
+
+/// Rows whose whole names read the same (the same title and colour from two posts or two files): the second gets
+/// " 2" after its colour word, the third " 3", ... (the colour word is never cut, so the number always shows).
+pub fn disambiguate(rows: &mut [Row]) {
+    let mut seen: Vec<(String, u32)> = Vec::new();
+    for r in rows.iter_mut() {
+        let k = melee_modes::tu::nucleus_drawer::full_name(&r.name, &r.colour).to_ascii_lowercase();
+        let n = match seen.iter_mut().find(|s| s.0 == k) {
+            Some(s) => {
+                s.1 += 1;
+                s.1
+            }
+            None => {
+                seen.push((k, 1));
+                1
+            }
+        };
+        if n > 1 {
+            r.colour = if r.colour.is_empty() { n.to_string() } else { format!("{} {n}", r.colour) };
+        }
+    }
 }
 
 // ---- the process state (system heap: a rollback never rewinds it) ----
@@ -496,6 +519,35 @@ mod tests {
         let b = builtin();
         assert!(b.skins.iter().any(|e| e.source.sha256 == bad.sha256));
         assert!(rows_of(1, &[], &b, &Jobs::default(), &[]).iter().all(|r| r.key != key_of(&bad)));
+    }
+
+    #[test]
+    fn every_row_reads_differently() {
+        // two posts' Default Fox skins with the same title, one installed with that title too, and a Blue
+        let mut es = vec![entry(1, 2, 0), entry(2, 2, 0), entry(3, 2, 3), entry(4, 2, 0)];
+        for e in &mut es {
+            e.title = "Monochrome Animelee".into();
+        }
+        let inst = vec![DrawerRow { costume: 4, name: "Monochrome  Animelee".into(), shareable: false, like: 0, source: None }];
+        let r = rows_of(2, &inst, &list(1, es), &Jobs::default(), &[]);
+        let names: Vec<String> = r.iter().map(|r| melee_modes::tu::nucleus_drawer::full_name(&r.name, &r.colour)).collect();
+        assert_eq!(names, ["Monochrome Animelee", "Monochrome Animelee 2", "Monochrome Animelee 3", "Monochrome Animelee Green", "Monochrome Animelee 4"]);
+        // and their cut labels too
+        let labels: Vec<String> = r.iter().map(|r| melee_modes::tu::nucleus_drawer::label(&r.name, &r.colour, 20)).collect();
+        for (i, a) in labels.iter().enumerate() {
+            for b in &labels[i + 1..] {
+                assert_ne!(a, b);
+            }
+        }
+        // the built-in list: every fighter's rows read differently
+        let b = builtin();
+        for ck in 0..26 {
+            let r = rows_of(ck, &[], &b, &Jobs::default(), &[]);
+            let l: Vec<String> = r.iter().map(|r| melee_modes::tu::nucleus_drawer::label(&r.name, &r.colour, melee_modes::tu::nucleus_drawer::NAME_MAX)).collect();
+            for (i, a) in l.iter().enumerate() {
+                assert!(!l[i + 1..].contains(a), "ck {ck}: two rows read {a:?}");
+            }
+        }
     }
 
     #[test]

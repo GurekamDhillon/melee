@@ -266,18 +266,24 @@ pub fn label(title: &str, colour: &str, max: usize) -> String {
     format!("{head}...{tail}")
 }
 
-/// The focused row's name as a marquee: the whole name scrolled through a `max`-character window, one character
-/// every [`MARQUEE_STEP`] frames, resting [`MARQUEE_REST`] frames at each end; `t` frames since the row took focus.
-/// A name that fits is shown whole and still.
-pub fn marquee(full: &str, max: usize, t: u32) -> String {
+/// The focused row's name as a marquee: first its [`label`] (the colour word always shown, so a resting row never
+/// reads like another), then the whole name scrolled through a `max`-character window one character every
+/// [`MARQUEE_STEP`] frames, its end held [`MARQUEE_REST`] frames, then the label again; `t` frames since the row took
+/// focus. A name that fits is shown whole and still.
+pub fn marquee(title: &str, colour: &str, max: usize, t: u32) -> String {
+    let full = full_name(title, colour);
     let c: Vec<char> = full.chars().collect();
     if c.len() <= max {
-        return full.to_string();
+        return full;
     }
     let steps = (c.len() - max) as u32;
     let cycle = MARQUEE_REST + steps * MARQUEE_STEP + MARQUEE_REST;
     let p = t % cycle;
-    let off = if p < MARQUEE_REST { 0 } else { ((p - MARQUEE_REST) / MARQUEE_STEP).min(steps) } as usize;
+    if p < MARQUEE_REST {
+        return label(title, colour, max);
+    }
+    // the window starts one character in (its offset 0 would hide the colour word), ends on the name's end
+    let off = (1 + (p - MARQUEE_REST) / MARQUEE_STEP).min(steps) as usize;
     c[off..off + max].iter().collect()
 }
 pub const MARQUEE_STEP: u32 = 8;
@@ -555,17 +561,22 @@ mod tests {
     fn the_focused_name_scrolls() {
         let full = full_name("Monochrome Animelee", "Blue");
         assert_eq!(full, "Monochrome Animelee Blue");
-        assert_eq!(marquee("Short Name", NAME_MAX, 999), "Short Name", "fits: still");
-        // rests at the start, steps one character, rests at the end, then starts again
-        assert_eq!(marquee(&full, 20, 0), "Monochrome Animelee ");
-        assert_eq!(marquee(&full, 20, MARQUEE_REST - 1), "Monochrome Animelee ");
-        assert_eq!(marquee(&full, 20, MARQUEE_REST + MARQUEE_STEP), "onochrome Animelee B");
-        let end = MARQUEE_REST + 4 * MARQUEE_STEP;
-        assert_eq!(marquee(&full, 20, end), "chrome Animelee Blue");
-        assert_eq!(marquee(&full, 20, end + MARQUEE_REST - 1), "chrome Animelee Blue");
-        assert_eq!(marquee(&full, 20, end + MARQUEE_REST), "Monochrome Animelee ");
+        let m = |t: u32| marquee("Monochrome Animelee", "Blue", 20, t);
+        assert_eq!(marquee("Short", "Name", NAME_MAX, 999), "Short Name", "fits: still");
+        // rests on the label (colour word shown), scrolls from one character in, holds the end, then the label again
+        assert_eq!(m(0), "Monochrome... Blue");
+        assert_eq!(m(MARQUEE_REST - 1), "Monochrome... Blue");
+        assert_eq!(m(MARQUEE_REST), "onochrome Animelee B");
+        assert_eq!(m(MARQUEE_REST + MARQUEE_STEP), "nochrome Animelee Bl");
+        let end = MARQUEE_REST + 3 * MARQUEE_STEP;
+        assert_eq!(m(end), "chrome Animelee Blue");
+        assert_eq!(m(MARQUEE_REST + 4 * MARQUEE_STEP + MARQUEE_REST - 1), "chrome Animelee Blue");
+        assert_eq!(m(MARQUEE_REST + 4 * MARQUEE_STEP + MARQUEE_REST), "Monochrome... Blue");
+        // never the bare title of another row: every frame shows the colour word or part of it, or the dots
         for t in 0..500 {
-            assert_eq!(marquee(&full, 20, t).chars().count(), 20);
+            let s = m(t);
+            assert!(s.chars().count() <= 20);
+            assert!(s.contains("...") || s.contains(" B"), "{t}: {s}");
         }
     }
 

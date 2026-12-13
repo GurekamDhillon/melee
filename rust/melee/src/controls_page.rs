@@ -364,7 +364,7 @@ pub fn tick(o: &mut Overlay, pads: &mut PadSystem, live: &[melee_types::PADStatu
     // the device a view or a press-to-bind reads: masked from the game while it does (settings_overlay.rs input)
     o.controls.mask_port = if o.controls.view.is_some() || o.listening().is_some() || o.controls.remap.is_some() {
         let p = o.controls.device.and_then(|d| crate::controls_view::device_port(pads, d, o.controls.view_port, o.owner_port()));
-        if p.is_none() && o.controls.view_port.is_some() && matches!(o.controls.device, Some(Device::Pad(_))) {
+        if p.is_none() && o.controls.view_port.is_some() {
             // the picked controller went away: the view, the pass or the press-to-bind ends (never a re-pick, which
             // would read another player's pad)
             o.controls.view = None;
@@ -533,7 +533,8 @@ fn apply(o: &mut Overlay, pads: &mut PadSystem, c: &Change) -> bool {
         o.controls.view = Some(if key.ends_with(LIVE) { crate::controls_view::View::live() } else { crate::controls_view::View::calib() });
         // the GC check starts on the port that opened the overlay; a gamepad's first pick prefers the owner itself
         // (device_port), so nothing is held yet
-        o.controls.view_port = if o.controls.device == Some(Device::GameCube) { o.owner_port() } else { None };
+        // (an opener that is not a GC adapter port: the check shows no controller and reads, masks nothing)
+        o.controls.view_port = if o.controls.device == Some(Device::GameCube) { crate::controls_view::device_port(pads, Device::GameCube, None, o.owner_port()) } else { None };
         o.controls.nav = 0;
         o.controls.blink = 0;
         return false;

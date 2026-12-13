@@ -170,8 +170,8 @@ impl Default for Rings {
 /// The port `device` plays on for the views, a press-to-bind and their mask: a gamepad of that family whose port the
 /// game reads from it (not a slot the GC adapter took over); once picked (`prefer`) it stays while it is one, so another
 /// pad of the family (player 2) never takes the view, the measurement or the mask over; a first pick takes the
-/// overlay's owner if it is one, else the pad in use, else the first. A GC adapter port (`prefer`: the port that
-/// opened the check), a pad script's port standing in for one in test runs (the same console format).
+/// overlay's owner if it is one, else the pad in use, else the first. A GC adapter port: the one that opened the check
+/// (`prefer` / `owner`) and no other (a pad script's port stands in for one in test runs: the same console format).
 pub fn device_port(pads: &PadSystem, device: Device, prefer: Option<usize>, owner: Option<usize>) -> Option<usize> {
     match device {
         Device::Pad(f) => {
@@ -195,7 +195,8 @@ pub fn device_port(pads: &PadSystem, device: Device, prefer: Option<usize>, owne
         Device::GameCube => {
             let adapter: Vec<usize> = (0..4).filter(|&i| pads.sources[i] == Source::Adapter).collect();
             let cand = if adapter.is_empty() { (0..4).filter(|&i| pads.sources[i] == Source::Script).collect() } else { adapter };
-            prefer.filter(|p| cand.contains(p)).or(cand.first().copied())
+            // the port that opened the check (or its pick) only: never another player's
+            prefer.or(owner).filter(|p| cand.contains(p))
         }
         Device::Keyboard => None,
     }

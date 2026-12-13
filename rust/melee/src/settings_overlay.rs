@@ -2563,6 +2563,20 @@ mod tests {
             tick_gc(&mut o, &mut pads, gc(0, PAD_BUTTON_B), &[]);
         }
         assert!(o.controls.view.is_none(), "port 3's B held a second does");
+        // port 3's controller unplugged mid-check: the check ends; port 1 is never taken
+        tick_gc(&mut o, &mut pads, gc(0, 0), &[]);
+        o.row = o.rows().iter().position(|r| r.key == cp::LIVE).unwrap();
+        tick_gc(&mut o, &mut pads, gc(0, PAD_BUTTON_A), &[]);
+        tick_gc(&mut o, &mut pads, gc(0, 0), &[]);
+        assert!(o.controls.view.is_some());
+        let mut l = gc(0, 0);
+        l[2].err = melee_platform::pad::PAD_ERR_NO_CONTROLLER;
+        pads.sources = [Source::Adapter, Source::None, Source::None, Source::None];
+        let mut four = l;
+        o.input(&l, &mut four, true, false, &[]);
+        cp::tick(&mut o, &mut pads, &l, &[]);
+        assert!(o.controls.view.is_none() && o.controls.mask_port.is_none());
+        assert_eq!(o.notice.as_ref().map(|n| n.0.as_str()), Some(cp::GONE_NOTICE));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

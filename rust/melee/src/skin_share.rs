@@ -20,7 +20,8 @@ use std::path::{Path, PathBuf};
 /// 2 (Dec 12): the skinning / classical-scale / dirty joint bits are presentation (cosmetics::RENDER_FLAGS).
 /// 3 (Dec 12): in the rest pose, -0.0 equals +0.0 (cosmetics::same_rest); nothing else changes.
 /// 4 (Dec 13): the fail-open gaps closed (cosmetics::check): every `*_joint` tree, constraint (RObj) chains, HIDDEN /
-/// MTX_DIRTY compared and PTCL refused, the archive's tables, pointers, externs and shared memory, HSD class names.
+/// MTX_DIRTY compared and PTCL refused, the archive's tables, pointers, externs and shared memory, HSD class names;
+/// CLASSICAL_SCALE free only on non-root joints of scale exactly 1 (MEP-1's rule, cosmetics::classical_scale_free).
 pub const SHARE_RULE: u32 = 4;
 
 /// The largest costume file judged (as skins_host hashes).

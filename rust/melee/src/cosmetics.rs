@@ -79,7 +79,8 @@ fn be32(b: &[u8], o: usize) -> Option<u32> {
 ///
 /// Not here since rule 4: 0x10 HIDDEN and 0x40 MTX_DIRTY must equal the costume's (the dirty bit is a runtime bit the
 /// file can preset; HIDDEN is read by game code, not only the draw), and 0x20 PTCL is refused outright (the joint's
-/// 0x10 word is then a particle list, not meshes). 0x8 CLASSICAL_SCALE: see [`classical_scale_free`].
+/// 0x10 word is then a particle list, not meshes). 0x8 CLASSICAL_SCALE (exempt on every joint until rule 4): see
+/// [`classical_scale_free`].
 /// Everything else (billboard modes, quaternion, user / independent matrices, spline, instance, IK joint kinds...)
 /// shapes the bone matrices and must match, and so must the rest pose, bit for bit (unlike Melee Unlocked, no
 /// tolerance: a peer without the skin computes the hurtboxes from the vanilla floats).
@@ -88,11 +89,16 @@ const JOBJ_CLASSICAL_SCALE: u32 = 1 << 3;
 const JOBJ_PTCL: u32 = 1 << 5;
 const JOBJ_SPLINE: u32 = 1 << 14;
 
-/// Whether a joint's 0x8 CLASSICAL_SCALE bit may differ from the costume's. It is not the costume's to decide on a
-/// fighter: every animation put on a fighter joint sets or clears it from the animation (HSD_JObjAddAnim), and model
-/// tools set it on every joint. The root-joint case was proven under a Mushroom scale change (skins-judge-v4).
-fn classical_scale_free(_root: bool, _scale: &[u32]) -> bool {
-    true
+/// Whether a joint's 0x8 CLASSICAL_SCALE bit may differ from the costume's (MEP-1's rule, since rule 4). The bit picks
+/// the scale a joint hands its children (melee_runtime::jobj::make_matrix_local): a classical joint passes its
+/// parent's on, any other its own times the parent's. With a rest scale of exactly 1 on a non-root joint the two are
+/// the same value bit for bit (x * 1.0 == x), so there the bit is a model tool's (HSDraw clears it on every joint).
+/// Any other scale changes every descendant's matrix, and the root joint's scale is the fighter's model scale (times a
+/// Mushroom's) at run time: there it must match. The skins-judge-v4 proof: the root bit cleared on Mario and DK
+/// diverged at frame 92 of a Mushroom replay (a vanilla-bytes control did not); the non-root bits cleared on every
+/// unit-scale joint did not.
+fn classical_scale_free(root: bool, scale: &[u32]) -> bool {
+    !root && scale.iter().all(|&w| w == 1f32.to_bits())
 }
 
 /// HSD_RObjDesc: `{next, flags, u}`; the type is `flags & 0x7000_0000` (melee_runtime::robj).
@@ -831,15 +837,32 @@ mod tests {
         // a render-only flag difference is allowed
         assert_eq!(check(&v, &mk(|b| or_flags(b, 0, 1 << 19))), Ok(3));
         assert!(err(&v, &base(1.5, 3).build()).contains("rest pose"));
-        // rule 2: the skinning bits (skeleton, skeleton root, envelope) and classical scaling are a model tool's, not
-        // the skeleton's (DK 17331/15902 and Peach 16054/12125 failed on exactly this)
+        // rule 2: the skinning bits (skeleton, skeleton root, envelope) are a model tool's, not the skeleton's (DK
+        // 17331/15902 and Peach 16054/12125 failed on exactly this), and so is classical scaling on a non-root joint
+        // of scale 1 (rule 4)
+        let clear3 = |b: &mut B, j: u32| {
+            let w = b.word(j + 4) & !0x8;
+            b.put(j + 4, w);
+        };
         let f = mk(|b| {
-            let w = b.word(0x4) & !0x8;
-            b.put(0x4, w); // the root joint's classical scale cleared
+            clear3(b, 0x40);
+            clear3(b, 0x80);
             or_flags(b, 0x40, 0x7);
             or_flags(b, 0x80, 0x6);
         });
         assert_eq!(check(&v, &f), Ok(3));
+        // rule 4: not on the root joint, nor on a joint whose scale is not exactly 1
+        assert!(err(&v, &mk(|b| clear3(b, 0))).contains("joint 0: flags"));
+        let s = |b: &mut B| b.put(0x80 + 0x24, 0.5f32.to_bits());
+        let (sv, ss) = (mk(s), mk(|b| {
+            s(b);
+            clear3(b, 0x80);
+        }));
+        assert!(err(&sv, &ss).contains("joint 2: flags"));
+        assert_eq!(check(&sv, &mk(|b| {
+            s(b);
+            clear3(b, 0x40);
+        })), Ok(3));
         // still refused: a billboard mode (1 << 9), a quaternion joint (1 << 17), a moved bone; and, since rule 4,
         // HIDDEN and MTX_DIRTY
         for bit in [1u32 << 9, 1 << 17, 1 << 27, 1 << 4, 1 << 6] {

@@ -31,8 +31,12 @@ pub struct DrawCmd {
     /// Raw vertex bytes from the command stream (big-endian GC layout).
     pub verts: Vec<u8>,
     pub vtx_count: u32,
-    /// 16-bit indices into this draw's vertices (Aurora's index buffer); empty = plain triangles.
+    /// 16-bit indices into this draw's vertices (Aurora's index buffer), when the stream gave them; empty and
+    /// `gen_idx` 0 = plain triangles.
     pub indices: Vec<u16>,
+    /// Nonzero: the primitive whose index list [`gen_indices`] makes (a strip, fan, quad list or line/point
+    /// quad), written straight into the frame's index buffer by the packer instead of a Vec per draw.
+    pub gen_idx: u32,
     pub instance_count: u32,
     /// Indexed attribute arrays, by attribute (POS..TEX7 -> 0..11).
     pub arrays: [Option<ArraySnap>; MAX_INDEX_ATTR],
@@ -86,6 +90,7 @@ impl DrawCmd {
             verts: Vec::new(),
             vtx_count: 0,
             indices: Vec::new(),
+            gen_idx: 0,
             instance_count: 0,
             arrays: Default::default(),
             current_pn_mtx: 0,
@@ -163,48 +168,102 @@ pub fn prepare_idx_buffer(prim: u32, vtx_count: u16) -> Vec<u16> {
 /// [`prepare_idx_buffer`] into `b` (emptied first; a spare Vec keeps its allocation).
 pub fn prepare_idx_buffer_in(prim: u32, vtx_count: u16, mut b: Vec<u16>) -> Vec<u16> {
     b.clear();
-    let n = vtx_count as usize;
     // sized up front: growing it index by index was ~40% of all allocations in a 4-CPU Temple tick
-    let cap = match prim {
+    b.reserve(gen_index_count(prim, vtx_count) as usize);
+    gen_indices(prim, vtx_count, |i| b.push(i));
+    b
+}
+
+/// How many indices [`gen_indices`] makes.
+pub fn gen_index_count(prim: u32, vtx_count: u16) -> u32 {
+    let n = vtx_count as u32;
+    match prim {
         GX_QUADS => n.div_ceil(4) * 6,
         GX_TRIANGLEFAN | GX_TRIANGLESTRIP => n.min(3) + 3 * n.saturating_sub(3),
         GX_LINES | GX_LINESTRIP | GX_POINTS => 6,
         _ => n,
-    };
-    b.reserve(cap);
+    }
+}
+
+/// Aurora's index list for `vtx_count` vertices of `prim`, one index at a time (the one generator of
+/// [`prepare_idx_buffer_in`] and of the packer's [`DrawCmd::write_indices`]).
+#[inline]
+pub fn gen_indices(prim: u32, vtx_count: u16, mut f: impl FnMut(u16)) {
     match prim {
         GX_QUADS => {
             let mut v = 0u16;
             while v < vtx_count {
-                b.extend_from_slice(&[v, v + 1, v + 2, v + 2, v + 3, v]);
+                for i in [v, v + 1, v + 2, v + 2, v + 3, v] {
+                    f(i);
+                }
                 v += 4;
             }
         }
-        GX_TRIANGLES => b.extend(0..vtx_count),
+        GX_TRIANGLES => (0..vtx_count).for_each(f),
         GX_TRIANGLEFAN => {
             for v in 0..vtx_count {
                 if v < 3 {
-                    b.push(v);
+                    f(v);
                 } else {
-                    b.extend_from_slice(&[0, v - 1, v]);
+                    f(0);
+                    f(v - 1);
+                    f(v);
                 }
             }
         }
         GX_TRIANGLESTRIP => {
             for v in 0..vtx_count {
                 if v < 3 {
-                    b.push(v);
+                    f(v);
                 } else if v & 1 == 0 {
-                    b.extend_from_slice(&[v - 2, v - 1, v]);
+                    f(v - 2);
+                    f(v - 1);
+                    f(v);
                 } else {
-                    b.extend_from_slice(&[v - 1, v - 2, v]);
+                    f(v - 1);
+                    f(v - 2);
+                    f(v);
                 }
             }
         }
-        GX_LINES | GX_LINESTRIP | GX_POINTS => b.extend_from_slice(&[0, 1, 3, 3, 2, 0]),
+        GX_LINES | GX_LINESTRIP | GX_POINTS => [0, 1, 3, 3, 2, 0].into_iter().for_each(f),
         _ => panic!("unsupported primitive type {prim}"),
     }
-    b
+}
+
+impl DrawCmd {
+    /// Whether the draw is indexed (given or generated indices).
+    #[inline]
+    pub fn indexed(&self) -> bool {
+        self.gen_idx != 0 || !self.indices.is_empty()
+    }
+    /// Its index count (0 when not indexed).
+    #[inline]
+    pub fn index_count(&self) -> u32 {
+        if self.gen_idx != 0 { gen_index_count(self.gen_idx, self.vtx_count as u16) } else { self.indices.len() as u32 }
+    }
+    /// Its largest index (0 when not indexed).
+    pub fn max_index(&self) -> u32 {
+        let mut m = 0u16;
+        if self.gen_idx != 0 {
+            gen_indices(self.gen_idx, self.vtx_count as u16, |i| m = m.max(i));
+        } else {
+            m = self.indices.iter().copied().max().unwrap_or(0);
+        }
+        m as u32
+    }
+    /// Append its indices plus `base` as little-endian u16 to `out`.
+    #[inline]
+    pub fn write_indices(&self, base: u32, out: &mut Vec<u8>) {
+        if self.gen_idx != 0 {
+            out.reserve(self.index_count() as usize * 2);
+            gen_indices(self.gen_idx, self.vtx_count as u16, |i| out.extend_from_slice(&((i as u32 + base) as u16).to_le_bytes()));
+        } else {
+            for &i in &self.indices {
+                out.extend_from_slice(&((i as u32 + base) as u16).to_le_bytes());
+            }
+        }
+    }
 }
 
 /// Configs build_draw keeps besides the last one (see `GxState::recent_configs`).
@@ -293,13 +352,11 @@ pub fn build_draw(
         st.last_uniform_gen = st.state_gen;
         (u, st.last_uniform_id)
     };
-    let indices = match indices {
-        Some(i) => i,
-        None if prim != GX_TRIANGLES => {
-            let b = st.spares.idx(0);
-            prepare_idx_buffer_in(prim, vtx_count, b)
-        }
-        None => Vec::new(),
+    // a strip's, fan's, quad list's or line's indices are made by the packer, straight into the frame's index buffer
+    let (indices, gen_idx) = match indices {
+        Some(i) => (i, 0),
+        None if prim != GX_TRIANGLES => (Vec::new(), prim),
+        None => (Vec::new(), 0),
     };
     let instance_count = match prim {
         GX_LINES => vtx_count as u32 / 2,
@@ -317,6 +374,7 @@ pub fn build_draw(
         verts,
         vtx_count: vtx_count as u32,
         indices,
+        gen_idx,
         instance_count,
         arrays,
         current_pn_mtx: st.current_pn_mtx,

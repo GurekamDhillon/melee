@@ -983,20 +983,18 @@ pub fn pack_with(draws: &[DrawCmd], b: PackBufs) -> Packed {
         // one draw call the primitives rasterise in order, so the output is the same as two back-to-back calls.
         if let (true, Some(p), Some((h, h_vtx, h_n))) = (batching, prev_d, head) {
             if can_merge(p, d) && pk.vbuf.len() as u32 == h_vtx + h_n * d.config.shader.vtx_stride as u32 {
-                let indexed = !d.indices.is_empty();
-                let fits = !indexed || d.indices.iter().all(|&i| (i as u32 + h_n) <= u16::MAX as u32);
+                let indexed = d.indexed();
+                let fits = !indexed || d.max_index() + h_n <= u16::MAX as u32;
                 if fits {
                     pk.vbuf.extend_from_slice(&d.verts);
                     if indexed {
                         pk.ibuf.truncate(ibuf_end);
-                        for &i in &d.indices {
-                            pk.ibuf.extend_from_slice(&((i as u32 + h_n) as u16).to_le_bytes());
-                        }
+                        d.write_indices(h_n, &mut pk.ibuf);
                         ibuf_end = pk.ibuf.len();
                         pk.ibuf.resize(pk.ibuf.len().next_multiple_of(4), 0);
                     }
                     let hd = &mut pk.draws[h];
-                    hd.count += if indexed { d.indices.len() as u32 } else { d.vtx_count };
+                    hd.count += if indexed { d.index_count() } else { d.vtx_count };
                     let last = pk.draws[h];
                     pk.draws.push(PackedDraw { imm: last.imm, uoff: last.uoff, first_index: last.first_index, owner: false, count: 0, merged: true });
                     head = Some((h, h_vtx, h_n + d.vtx_count));
@@ -1042,9 +1040,7 @@ pub fn pack_with(draws: &[DrawCmd], b: PackBufs) -> Packed {
             imm[3] = o / 4;
         }
         let first_index = (pk.ibuf.len() / 2) as u32;
-        for i in &d.indices {
-            pk.ibuf.extend_from_slice(&i.to_le_bytes());
-        }
+        d.write_indices(0, &mut pk.ibuf);
         ibuf_end = pk.ibuf.len();
         pk.ibuf.resize(pk.ibuf.len().next_multiple_of(4), 0);
         let mut immb = [0u8; 64];
@@ -1056,7 +1052,7 @@ pub fn pack_with(draws: &[DrawCmd], b: PackBufs) -> Packed {
         let share = prev_d.is_some_and(|p: &DrawCmd| {
             p.current_pn_mtx == d.current_pn_mtx && p.config.shader.attrs[0] == d.config.shader.attrs[0] && same_uniform(p, d)
         });
-        let count = if d.indices.is_empty() { d.vtx_count } else { d.indices.len() as u32 };
+        let count = if d.indexed() { d.index_count() } else { d.vtx_count };
         // a head for later merges: plain-stride vertices (nothing padded after them)
         head = (d.copy.is_none() && d.config.shader.vtx_stride != 0 && d.verts.len() as u32 == d.vtx_count * d.config.shader.vtx_stride as u32)
             .then_some((pk.draws.len(), imm[0], d.vtx_count));
@@ -1129,7 +1125,7 @@ fn can_merge(p: &DrawCmd, d: &DrawCmd) -> bool {
         return false;
     }
     // (silhouette mode: never across draw classes, a fighter's draw and the world's take different colours; always 0 otherwise)
-    if p.indices.is_empty() != d.indices.is_empty() || p.fmt != d.fmt || p.current_pn_mtx != d.current_pn_mtx || p.class != d.class {
+    if p.indexed() != d.indexed() || p.fmt != d.fmt || p.current_pn_mtx != d.current_pn_mtx || p.class != d.class {
         return false;
     }
     // no merge across palettes (Aurora: a palette load dirties the immediates)
@@ -3975,7 +3971,7 @@ fn record_draws(pass: &mut wgpu::RenderPass<'_>, fc: &FrameCache, draws: &[DrawC
                 cur_blend = a;
             }
         }
-        if d.indices.is_empty() {
+        if !d.indexed() {
             pass.draw(0..pd.count, 0..d.instance_count);
         } else {
             pass.draw_indexed(pd.first_index..pd.first_index + pd.count, 0, 0..d.instance_count);

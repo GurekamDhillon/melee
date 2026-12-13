@@ -887,7 +887,7 @@ pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
     sm.per_field = per_field;
     if gx_bench.is_some() {
         let sh = melee_engine::gxbridge::shim();
-        match sh.gx.bench_run(7) {
+        match sh.gx.bench_run(get("--gx-bench-iters").and_then(|v| v.parse().ok()).unwrap_or(7)) {
             Some((n, it)) => {
                 let mut tot: Vec<(f64, f64, f64, f64)> = it.iter().map(|&(p, e, b)| (p + e + b, p, e, b)).collect();
                 tot.sort_by(|a, b| a.0.total_cmp(&b.0));

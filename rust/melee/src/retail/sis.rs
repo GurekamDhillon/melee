@@ -41,6 +41,21 @@ impl SisArchive {
         let table = a.public_offset(symbol).ok_or(format!("sis archive: no {symbol}"))?;
         Ok(Self { dat: Arc::new(a.data), table })
     }
+    /// Clean-room literal streams for the standalone visual probe. Glyph pixels still come
+    /// from the user's DOL; conversion uses the native HSD_SisLib ASCII encoder.
+    pub(crate) fn probe_literals(strings: &[&str]) -> Self {
+        let mut dat = vec![0; (strings.len() + 2) * 4];
+        for (i, string) in strings.iter().enumerate() {
+            let input = std::ffi::CString::new(*string).expect("probe literal");
+            let mut encoded = [0u8; melee_runtime::tu::hsd_3A64::SIS_ENCODED_MAX];
+            let n = unsafe { melee_runtime::tu::hsd_3A64::HSD_SisLib_803A67EC(encoded.as_mut_ptr(), input.as_ptr().cast()) } as usize;
+            let at = dat.len() as u32;
+            dat[(i + 2) * 4..(i + 3) * 4].copy_from_slice(&at.to_be_bytes());
+            dat.extend_from_slice(&encoded[..n]);
+            dat.push(0);
+        }
+        Self { dat: Arc::new(dat), table: 0 }
+    }
     /// `sis->kerning`: the base of the archive's own glyph pixels.
     fn glyph_base(&self) -> u32 {
         be32(&self.dat, self.table)

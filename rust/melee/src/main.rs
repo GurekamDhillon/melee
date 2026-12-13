@@ -136,6 +136,7 @@ mod np_env;
 mod np_hud;
 mod input_delay;
 mod menu_support;
+mod mn_nucleus_probe;
 mod pads;
 mod practice;
 mod lab;
@@ -757,6 +758,7 @@ fn main_inner() -> ExitCode {
         return links::cli(&args);
     }
     match args.first().map(String::as_str) {
+        Some("nucleus-probe") => mn_nucleus_probe::run(&args[1..]),
         // The launcher's Settings button (and its standby copy): our settings overlay in a window of its own, editing
         // his port-settings.ini and our settings.cfg (settings_window.rs)
         Some(launcher_compat::SETTINGS_WINDOW) => settings_window::run(&args[1..]),

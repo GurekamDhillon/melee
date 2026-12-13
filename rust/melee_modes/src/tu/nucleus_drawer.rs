@@ -141,13 +141,12 @@ pub enum Ask {
     Refused,
 }
 
-/// The host's side: the fighter's rows (ck), an install request (ck, key), and a door plate's skin name and mark
-/// (ck, costume). Installed once at startup.
+/// The host's side: the fighter's rows (ck) and an install request (ck, key). Installed once at startup. (The door
+/// plate's skin name and mark are mncharsel's mnCharSel_SkinPlate.)
 #[derive(Clone, Copy)]
 pub struct Host {
     pub rows: fn(i32) -> Vec<Row>,
     pub install: fn(i32, u64) -> Ask,
-    pub plate: fn(i32, u8) -> Option<(String, bool)>,
 }
 static HOST: std::sync::OnceLock<Host> = std::sync::OnceLock::new();
 
@@ -162,12 +161,6 @@ pub fn rows(ck: i32) -> Vec<Row> {
 
 pub fn request_install(ck: i32, key: u64) -> Ask {
     HOST.get().map_or(Ask::Refused, |h| (h.install)(ck, key))
-}
-
-/// The door plate's name for a fighter wearing `costume`: an installed skin's name and its mark. None: the fighter's
-/// own name.
-pub fn plate_name_ck(ck: i32, costume: u8) -> Option<(String, bool)> {
-    HOST.get().and_then(|h| (h.plate)(ck, costume))
 }
 
 /// What A does on a row.
@@ -449,7 +442,6 @@ mod tests {
         if HOST.get().is_none() {
             assert!(rows(2).is_empty());
             assert_eq!(request_install(2, 1), Ask::Refused);
-            assert_eq!(plate_name_ck(2, 6), None);
         }
     }
 

@@ -1500,9 +1500,6 @@ pub unsafe fn mnCharSel_8025DB34(arg0: u8) {
             ext::HSD_SisLib_803A70A0((*(*tag_at(a)).data).text, 0, ext::gm_80160980((*icon_at(sel_icon as usize)).char_kind), &[]);
         }
     }
-    if super::nucleus_drawer::enabled() {
-        nd_plate(a);
-    }
 
     // Costume duplicate check
     {
@@ -6496,9 +6493,7 @@ struct Nd {
     list: *mut HSD_Text,
     info: [*mut HSD_Text; 2],
     footer: [*mut HSD_Text; 2],
-    /// Per door: the small ONLINE SAFE / OFFLINE ONLY mark above the name plate, and the plate's own font size.
-    mark: [*mut HSD_Text; 4],
-    plate_font: [(f32, f32); 4],
+    // (the door plate's skin name and ONLINE SAFE / OFFLINE ONLY mark are mnCharSel_SkinPlate's)
     open: Option<super::nucleus_drawer::Drawer>,
     /// Frames since the select's setup.
     age: u32,
@@ -6603,7 +6598,6 @@ unsafe fn nd_card(x0: f32, y0: f32, x1: f32, y1: f32) -> *mut HSD_JObj {
 
 /// The select's first frame: the drawer's texts (hidden), the door marks and the hint.
 unsafe fn nd_setup(ctx: i32) {
-    let null = core::ptr::null_mut();
     // the drawer, slid in from the right over the lower-right doors (the probe's layout, px on 640x480)
     let frame = nd_box(ctx, 346.0, 254.0, 636.0, 452.0, _GXColor { r: 70, g: 170, b: 235, a: 255 });
     let plate = nd_box(ctx, 350.0, 258.0, 632.0, 448.0, _GXColor { r: 18, g: 44, b: 96, a: 245 });
@@ -6622,11 +6616,7 @@ unsafe fn nd_setup(ctx: i32) {
     let hint = nd_text(ctx, 45.0, 452.0, 0.034, ND_DIM);
     nd_set(hint, "R: Quick Vault");
     (*hint).hidden = 0;
-    let mut mark = [null; 4];
-    for m in &mut mark {
-        *m = nd_text(ctx, 0.0, 0.0, 0.030, ND_GOLD);
-    }
-    ND = Some(Nd { frame, plate, card, hilite, title, list, info, footer, mark, plate_font: [(0.0, 0.0); 4], open: None, age: 0, prev: [0; 4], hold: [false; 4], rows: std::vec::Vec::new(), ck: -1, since_rows: 0 });
+    ND = Some(Nd { frame, plate, card, hilite, title, list, info, footer, open: None, age: 0, prev: [0; 4], hold: [false; 4], rows: std::vec::Vec::new(), ck: -1, since_rows: 0 });
 }
 
 /// The door a pad's R belongs to: in VS its own door (a human's); on a single-door select (1P, online) door 0 for the
@@ -6830,7 +6820,7 @@ unsafe fn nd_draw(nd: &mut Nd) {
     let pitch = ND_ROW_DY / ND_PX_Y / ND_ROW_FONT; // a row in the text's own units
     let top = d.top as usize;
     for (i, e) in nd.rows.iter().enumerate().skip(top).take(ND_ROWS) {
-        let c = super::nucleus_drawer::sis_safe(&super::nucleus_drawer::row_text(i, &e.name, 22));
+        let c = super::nucleus_drawer::sis_safe(&super::nucleus_drawer::row_text(i, &e.name, 18));
         text_add(nd.list, 0.0, (i - top) as f32 * pitch, c.as_ptr());
     }
     if nd.rows.is_empty() {
@@ -6852,42 +6842,6 @@ unsafe fn nd_draw(nd: &mut Nd) {
             nd_set(nd.info[0], " ");
             nd_set(nd.info[1], " ");
             nd_set(nd.footer[0], "R: Close"); // PROVISIONAL string (owner review)
-        }
-    }
-}
-
-/// Door `a`'s name plate after the select set it: a skin's own name (smaller) and its mark, else the fighter's.
-unsafe fn nd_plate(a: usize) {
-    let Some(nd) = (*addr_of_mut!(ND)).as_mut() else { return };
-    let text = (*(*tag_at(a)).data).text;
-    if text.is_null() || a >= 4 {
-        return;
-    }
-    if nd.plate_font[a].0 == 0.0 {
-        nd.plate_font[a] = ((*text).font_size.x, (*text).font_size.y);
-    }
-    let sel = (*door(a)).sel_icon;
-    let skin = if (sel as i32) < MNCS_NUM() && (*(*tag_at(a)).data).use_tag == 0 {
-        let ck = (*icon_at(sel as usize)).char_kind;
-        super::nucleus_drawer::plate_name_ck(ck as i32, (*door(a)).costume)
-    } else {
-        None
-    };
-    let mark = nd.mark[a];
-    match skin {
-        Some((name, safe)) => {
-            let (fx, fy) = nd.plate_font[a];
-            text_font(text, fx * 0.7, fy * 0.7);
-            nd_set(text, &name);
-            text_pos(mark, (*text).pos_x, (*text).pos_y - 1.7, (*text).pos_z);
-            (*mark).text_color = if safe { ND_GOLD } else { ND_DIM };
-            nd_set(mark, if safe { "ONLINE SAFE" } else { "OFFLINE ONLY" });
-            (*mark).hidden = 0;
-        }
-        None => {
-            let (fx, fy) = nd.plate_font[a];
-            text_font(text, fx, fy);
-            (*mark).hidden = 1;
         }
     }
 }

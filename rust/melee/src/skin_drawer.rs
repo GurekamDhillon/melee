@@ -157,7 +157,7 @@ pub fn row_name(title: &str, colour: &str, max: usize) -> String {
 }
 
 /// The drawer's name width (nucleus_drawer::row_text's cut in mncharsel).
-const NAME_MAX: usize = 22;
+const NAME_MAX: usize = 18;
 
 /// The rows of fighter `ck`: `installed` (this run's costume table, in cycle order), then the approved entries for
 /// `ck` not among them, in list order.
@@ -247,11 +247,6 @@ fn host_install(_ck: i32, key: u64) -> Ask {
     r
 }
 
-/// The door plate: an installed skin's name and mark.
-fn host_plate(ck: i32, costume: u8) -> Option<(String, bool)> {
-    skins_host::DrawerRowsCK(ck).into_iter().find(|r| r.costume == costume).map(|r| (r.name, r.shareable))
-}
-
 fn start_worker() {
     let _ = std::thread::Builder::new().name("skin installs".into()).spawn(|| {
         melee_engine::arena::mark_foreign_thread();
@@ -281,7 +276,7 @@ fn start_worker() {
 /// Startup (main.rs, every launch): the drawer's host, and one background thread that reads what is installed and asks
 /// the site for its approved list.
 pub fn init() {
-    melee_modes::tu::nucleus_drawer::set_host(Host { rows: host_rows, install: host_install, plate: host_plate });
+    melee_modes::tu::nucleus_drawer::set_host(Host { rows: host_rows, install: host_install });
     if !melee_modes::tu::nucleus_drawer::enabled() {
         return;
     }

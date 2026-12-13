@@ -1166,6 +1166,13 @@ pub fn NameCK(ck: i32, costume: i32) -> Option<&'static str> {
     }
     live()?.row(fk, costume).map(|r| r.name.as_str())
 }
+/// The skin rows of `ck` in cycle order, as (absolute costume, name, shareable): the CSS quick-vault drawer's list
+/// (melee_modes nucleus_drawer, MELEE_NUCLEUS_PROBE). Empty without skins for that fighter.
+pub fn RowsCK(ck: i32) -> Vec<(u8, String, bool)> {
+    let fk = sk_fk(ck);
+    let Some(r) = live().filter(|_| fk >= 0) else { return Vec::new() };
+    (0..r.total(fk)).filter_map(|i| r.row(fk, i).map(|c| (i.clamp(0, 255) as u8, c.name.clone(), c.shareable))).collect()
+}
 pub fn ToWireCK(ck: i32, color: i32) -> i32 {
     let fk = sk_fk(ck);
     let Some(r) = reg() else { return color };

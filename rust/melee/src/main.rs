@@ -644,6 +644,14 @@ fn main_inner() -> ExitCode {
     melee_modes::tu::slippi_css::init_host_cells();
     // text chat: its host state made now, and its key hook on the window (chat.rs)
     crate::chat::init();
+    // MELEE_NUCLEUS_PROBE=1 (codex/mod-browser-probe): the CSS quick-vault drawer lists the installed skins_host rows
+    if melee_modes::tu::nucleus_drawer::enabled() {
+        melee_modes::tu::nucleus_drawer::set_provider(melee_engine::skins_host::RowsCK);
+        // the drawer's ~15 texts on top of the select's own: the scene's SisLib pool is retail-sized (x2 for 64-bit
+        // headers) and ran out ("Memory Empty"); twice that again, with the flag only
+        unsafe { melee_runtime::tu::sislib::HSD_SISLIB_POOL_SCALE *= 2 };
+        eprintln!("css: quick vault on (MELEE_NUCLEUS_PROBE=1): R on the character select");
+    }
     // the Slippi select's search, for this process only (its children get it only when they are the Slippi select's)
     crate::slippi_css_host::capture_inherited();
     // MELEE_AGENT_SLIPPI_DIRECT: the one line saying an agent run may reach one opponent over real Slippi Direct

@@ -1500,6 +1500,9 @@ pub unsafe fn mnCharSel_8025DB34(arg0: u8) {
             ext::HSD_SisLib_803A70A0((*(*tag_at(a)).data).text, 0, ext::gm_80160980((*icon_at(sel_icon as usize)).char_kind), &[]);
         }
     }
+    if super::nucleus_drawer::enabled() {
+        nd_plate(a);
+    }
 
     // Costume duplicate check
     {
@@ -2595,7 +2598,7 @@ pub unsafe extern "C" fn mnCharSel_CursorThink(gobj: *mut HSD_GObj) {
             // not on the online select (its event-style door, match type 0xE, passes the test): Slippi's CSS has no
             // C-stick toggle on L / R and plays nothing there (Nov 29: a "plip" on every shoulder press). The flag is
             // read only in 1P modes (fighter.rs, camera.rs: gm_IsCurrently1PMode), never in an online match.
-            if (*mnCharSel_804D6CB0).match_type as u32 >= REG_CLASSIC && (trigger & (PAD_L | PAD_R)) != 0 && !super::slippi_css::active() {
+            if (*mnCharSel_804D6CB0).match_type as u32 >= REG_CLASSIC && (trigger & super::nucleus_drawer::cstick_toggle_mask(super::nucleus_drawer::enabled())) != 0 && !super::slippi_css::active() {
                 gm_CStickSmashTargetTest = (gm_CStickSmashTargetTest == 0) as i32;
                 sfxMove();
             }
@@ -4644,6 +4647,12 @@ pub unsafe fn mnCharSel_802640A0() -> i32 {
     (*gobj).gxlink_prios = 0x1F;
     ext::HSD_GObj_SetupProc(gobj, Some(ext::mn_8022BA1C), 5);
     ctx = ext::HSD_SisLib_803A611C(0, gobj, 7, 8, 0x80, 1, 0x80, 0);
+    if super::nucleus_drawer::enabled() {
+        // the drawer's texts are made on the select's first frame (nd_frame): each text is its own GObj on the
+        // canvas's GX link, drawn in creation order, so texts made here would be drawn under the select's models
+        ND = None;
+        ND_CTX = ctx;
+    }
 
     gobj = ext::GObj_Create(3, 4, 0x80);
     {
@@ -5646,6 +5655,11 @@ pub unsafe extern "C" fn mnCharSel_Scene_OnFrame() {
     if mnCharSel_804D6CF2 != 0 {
         mnCharSel_804D6CF2 -= 1;
     }
+    // the quick-vault drawer (MELEE_NUCLEUS_PROBE=1): after the soft reset above, before every pad reader below and the
+    // cursor procs (the scene's on_frame runs before the GObj procs); an open drawer owns its pad
+    if super::nucleus_drawer::enabled() && mnCharSel_804D6CF6 == 0 {
+        nd_frame();
+    }
     // the Slippi online select's quick chat (Hero: mu_slippi_chat_frame after the scene's frame), here before the
     // request byte is acted on, so it reads the same request the hand-over below does
     if super::slippi_css::active() {
@@ -6216,4 +6230,312 @@ pub fn mnCharSel_MexPackRows(row_cap: &[i32], rows: i32, n_avail: i32, take: &mu
         }
     }
     placed
+}
+
+// ------------------------------------------------------------------------------------------
+// quick-vault drawer glue (MELEE_NUCLEUS_PROBE=1; nucleus_drawer.rs has the decisions)
+// ------------------------------------------------------------------------------------------
+
+/// The drawer's texts and state. Everything is made in `nd_setup` (the select's text canvas) and only exists with the
+/// flag on.
+struct Nd {
+    frame: *mut HSD_Text,
+    plate: *mut HSD_Text,
+    preview: *mut HSD_Text,
+    hilite: *mut HSD_Text,
+    title: *mut HSD_Text,
+    /// Every row in one text (the select's SisLib heap is small: a text a row ran it out).
+    list: *mut HSD_Text,
+    info: [*mut HSD_Text; 2],
+    footer: [*mut HSD_Text; 2],
+    /// Per door: the small ONLINE SAFE / OFFLINE ONLY mark above the name plate, and the plate's own font size.
+    mark: [*mut HSD_Text; 4],
+    plate_font: [(f32, f32); 4],
+    /// Per door: the mock this door equipped (costume, name, safe), until its costume moves off it.
+    mock: [Option<(u8, String, bool)>; 4],
+    open: Option<super::nucleus_drawer::Drawer>,
+    /// Frames since the select's setup.
+    age: u32,
+    /// Per port: last frame's buttons as read before any swallow (the drawer's own presses), and "keep swallowing
+    /// until every button is up" after the drawer closed (a held B must not reach the select).
+    prev: [u32; 4],
+    hold: [bool; 4],
+    entries: std::vec::Vec<super::nucleus_drawer::Entry>,
+}
+const ND_ROWS: usize = 7;
+static mut ND_CTX: i32 = -1;
+/// The list's row pitch and first row (px on 640x480), its font scale.
+const ND_ROW_Y0: f32 = 285.0;
+const ND_ROW_DY: f32 = 18.4;
+const ND_ROW_FONT: f32 = 0.039;
+static mut ND: Option<Nd> = None;
+
+/// Screen pixels (640x480) to the select's text space at the drawer's depth (+y down), measured on a capture of the
+/// drawer itself: 9.09 px a unit across, 8.23 down (the select's camera is a perspective one); the name plates'
+/// y 18.6 lands at ~397 px.
+const ND_PX_X: f32 = 9.09;
+const ND_PX_Y: f32 = 8.23;
+fn nd_x(px: f32) -> f32 {
+    px / ND_PX_X - 35.54
+}
+fn nd_y(py: f32) -> f32 {
+    py / ND_PX_Y - 29.6
+}
+/// Depths: the name plates' texts sit at z 0.4; the drawer is in front of the doors.
+const ND_Z_BOX: f32 = 0.5;
+const ND_Z_TEXT: f32 = 0.6;
+const ND_WHITE: _GXColor = _GXColor { r: 222, g: 243, b: 255, a: 255 };
+const ND_GOLD: _GXColor = _GXColor { r: 255, g: 218, b: 94, a: 255 };
+const ND_DIM: _GXColor = _GXColor { r: 150, g: 190, b: 225, a: 255 };
+const ND_CYAN: _GXColor = _GXColor { r: 96, g: 220, b: 255, a: 255 };
+
+unsafe fn nd_text(ctx: i32, px: f32, py: f32, size: f32, color: _GXColor) -> *mut HSD_Text {
+    let t = ext::HSD_SisLib_803A6754(0, ctx);
+    text_pos(t, nd_x(px), nd_y(py), ND_Z_TEXT);
+    text_font(t, size, size);
+    (*t).default_kerning = 1;
+    (*t).box_size_x = 900.0;
+    (*t).box_size_y = 40.0;
+    (*t).text_color = color;
+    // depth-tested like the name plates (x4C = 1, LEQUAL, no update), in front of the doors
+    (*t).x4C = 1;
+    (*t).hidden = 1;
+    // line 0, which HSD_SisLib_803A70A0(t, 0, ...) replaces (it sets an existing line; a text with none shows nothing)
+    text_add(t, 0.0, 0.0, c" ".as_ptr());
+    t
+}
+/// A filled box (the text's background quad; its string is one space).
+unsafe fn nd_box(ctx: i32, x0: f32, y0: f32, x1: f32, y1: f32, color: _GXColor) -> *mut HSD_Text {
+    let t = ext::HSD_SisLib_803A6754(0, ctx);
+    text_pos(t, nd_x(x0), nd_y(y0), ND_Z_BOX);
+    text_font(t, 0.1, 0.1);
+    (*t).box_size_x = (nd_x(x1) - nd_x(x0)) / 0.1;
+    (*t).box_size_y = (nd_y(y1) - nd_y(y0)) / 0.1;
+    (*t).bg_color = color;
+    (*t).x4C = 1;
+    (*t).hidden = 1;
+    text_set(t, c" ".as_ptr(), &[]);
+    t
+}
+unsafe fn nd_set(t: *mut HSD_Text, s: &str) {
+    let c = super::nucleus_drawer::sis_safe(s);
+    text_set(t, c.as_ptr(), &[]);
+}
+
+/// The select's first frame: the drawer's texts (hidden), the door marks and the hint.
+unsafe fn nd_setup(ctx: i32) {
+    let null = core::ptr::null_mut();
+    // the drawer, slid in from the right over the lower-right doors (the probe's layout, px on 640x480)
+    let frame = nd_box(ctx, 346.0, 254.0, 636.0, 452.0, _GXColor { r: 70, g: 170, b: 235, a: 255 });
+    let plate = nd_box(ctx, 350.0, 258.0, 632.0, 448.0, _GXColor { r: 18, g: 44, b: 96, a: 245 });
+    let preview = nd_box(ctx, 527.0, 286.0, 622.0, 350.0, _GXColor { r: 40, g: 200, b: 240, a: 255 });
+    let hilite = nd_box(ctx, 354.0, ND_ROW_Y0 - 2.0, 520.0, ND_ROW_Y0 + 15.0, _GXColor { r: 200, g: 150, b: 40, a: 200 });
+    let title = nd_text(ctx, 361.0, 262.0, 0.049, ND_WHITE);
+    let list = nd_text(ctx, 361.0, ND_ROW_Y0, ND_ROW_FONT, ND_WHITE);
+    (*list).box_size_y = 400.0;
+    let info = [nd_text(ctx, 527.0, 360.0, 0.032, ND_CYAN), nd_text(ctx, 527.0, 380.0, 0.032, ND_GOLD)];
+    let footer = [nd_text(ctx, 361.0, 424.0, 0.034, ND_WHITE), nd_text(ctx, 527.0, 424.0, 0.034, ND_DIM)];
+    nd_set(footer[0], "A: Equip   B: Close");
+    nd_set(footer[1], "SSBM NUCLEUS");
+    // the approved hint (owner, Dec 12), under the doors
+    let hint = nd_text(ctx, 45.0, 452.0, 0.034, ND_DIM);
+    nd_set(hint, "R: Quick Vault");
+    (*hint).hidden = 0;
+    let mut mark = [null; 4];
+    for m in &mut mark {
+        *m = nd_text(ctx, 0.0, 0.0, 0.030, ND_GOLD);
+    }
+    ND = Some(Nd { frame, plate, preview, hilite, title, list, info, footer, mark, plate_font: [(0.0, 0.0); 4], mock: Default::default(), open: None, age: 0, prev: [0; 4], hold: [false; 4], entries: std::vec::Vec::new() });
+}
+
+/// The door a pad's R belongs to: in VS its own door (a human's); on a single-door select (1P, online) door 0 for the
+/// select's pad.
+unsafe fn nd_door_of(port: usize) -> Option<usize> {
+    if mnCharSel_804D6CF5 == 1 {
+        return (port == mnCharSel_804D6CF0 as usize).then_some(0);
+    }
+    let n = if (*mnCharSel_804D6CB0).match_type as u32 == TRAINING_MODE { 2 } else { mnCharSel_804D6CF5 as usize };
+    (port < n.min(4) && (*door(port)).p_kind == 0).then_some(port)
+}
+
+/// The pad is the drawer's this frame: every reader after this sees it neutral.
+unsafe fn nd_swallow(port: usize) {
+    let p = pad(port);
+    (*p).button = 0;
+    (*p).trigger = 0;
+    (*p).repeat = 0;
+    (*p).release = 0;
+    (*p).stickX = 0;
+    (*p).stickY = 0;
+    (*p).subStickX = 0;
+    (*p).subStickY = 0;
+    (*p).nml_stickX = 0.0;
+    (*p).nml_stickY = 0.0;
+    (*p).nml_subStickX = 0.0;
+    (*p).nml_subStickY = 0.0;
+}
+
+unsafe fn nd_frame() {
+    use super::nucleus_drawer::{may_open, Act, Drawer, Open};
+    if (*addr_of_mut!(ND)).is_none() && ND_CTX >= 0 {
+        nd_setup(ND_CTX);
+    }
+    let Some(nd) = (*addr_of_mut!(ND)).as_mut() else { return };
+    nd.age = nd.age.saturating_add(1);
+    // this frame's presses per port, from the buttons (the pad status's own trigger can repeat once a swallow has
+    // zeroed the buttons it compares against)
+    let mut press = [0u32; 4];
+    for p in 0..4 {
+        let b = (*pad(p)).button;
+        press[p] = b & !nd.prev[p];
+        nd.prev[p] = b;
+        if nd.hold[p] {
+            if b == 0 {
+                nd.hold[p] = false;
+            } else {
+                nd_swallow(p);
+                press[p] = 0;
+            }
+        }
+    }
+    if let Some(mut d) = nd.open {
+        let port = d.port as usize;
+        let (trig, sy) = (press[port], (*pad(port)).stickY);
+        let di = d.door as usize;
+        let act = if (*door(di)).sel_icon as i32 >= MNCS_NUM() { Act::Closed } else { d.step(trig, sy) };
+        nd_swallow(port);
+        match act {
+            Act::Closed => {
+                nd.open = None;
+                nd.hold[port] = true;
+                sfxBack();
+                nd_show(nd, false);
+                return;
+            }
+            Act::Moved => {
+                sfxMove();
+                nd.open = Some(d);
+                nd_draw(nd);
+                return;
+            }
+            Act::Equip(i) => {
+                if let Some(e) = nd.entries.get(i).cloned() {
+                    (*door(di)).costume = e.costume;
+                    nd.mock[di] = e.mock.then(|| (e.costume, e.name.clone(), e.safe));
+                    eprintln!("css: quick vault: door {} equips {:?} (costume {}{})", di + 1, e.name, e.costume, if e.mock { ", mock" } else { "" });
+                    mnCharSel_8025DB34(di as u8);
+                    sfxForward();
+                }
+            }
+            Act::None => {}
+        }
+        nd.open = Some(d);
+        return;
+    }
+    for port in 0..4usize {
+        let Some(di) = nd_door_of(port) else { continue };
+        let p = pad(port);
+        if (*p).err != 0 {
+            continue;
+        }
+        let has = ((*door(di)).sel_icon as i32) < MNCS_NUM();
+        // the entry delay: the select's own 0x1E frames from setup (mnCharSel_804D6CF2 starts there, but the select
+        // re-arms that byte to 10 whenever its ready banner is down, so it is not an entry clock)
+        let delay = 0x1Eu32.saturating_sub(nd.age).min(0xFF) as u8;
+        match may_open(press[port], (*p).button, delay, has, super::slippi_css::block_unselect()) {
+            Open::Ignore => {}
+            Open::Buzz => {
+                ext::lbAudioAx_80024030(3);
+                nd_swallow(port);
+                nd.hold[port] = true;
+            }
+            Open::Open => {
+                let ck = (*icon_at((*door(di)).sel_icon as usize)).char_kind;
+                let own = if (ck as usize) < super::gm_1601::LBL_803D51A0.len() { super::gm_1601::LBL_803D51A0[ck as usize][0] } else { ext::gm_GetNumCostumesForCKind(ck) };
+                nd.entries = super::nucleus_drawer::entries(ck as i32, own);
+                nd.entries.truncate(ND_ROWS);
+                // the row the door wears, if any
+                let mut d = Drawer::new(di as u8, port as u8, nd.entries.len() as u8);
+                let cur = (*door(di)).costume;
+                if let Some(i) = nd.entries.iter().position(|e| e.costume == cur && (!e.mock || nd.mock[di].as_ref().is_some_and(|m| m.1 == e.name))) {
+                    d.sel = i as u8;
+                }
+                eprintln!("css: quick vault: open for door {} (port {}), {} row(s){}", di + 1, port + 1, nd.entries.len(), if nd.entries.first().is_some_and(|e| e.mock) { " (mock)" } else { "" });
+                nd.open = Some(d);
+                nd_swallow(port);
+                sfxForward();
+                // the fighter's own name string as the select's plate prints it (it may be Shift-JIS: passed through)
+                text_set(nd.title, c"%s - QUICK VAULT".as_ptr(), &[Va::P(ext::gm_80160980(ck).cast())]);
+                nd_show(nd, true);
+                nd_draw(nd);
+                return;
+            }
+        }
+    }
+}
+
+unsafe fn nd_show(nd: &mut Nd, on: bool) {
+    let h = !on as u8;
+    for t in [nd.frame, nd.plate, nd.preview, nd.hilite, nd.title, nd.list].into_iter().chain(nd.info).chain(nd.footer) {
+        (*t).hidden = h;
+    }
+}
+
+/// The rows, the selection and the selected row's marks.
+unsafe fn nd_draw(nd: &mut Nd) {
+    let Some(d) = nd.open else { return };
+    text_clear(nd.list);
+    let pitch = ND_ROW_DY / ND_PX_Y / ND_ROW_FONT; // a row in the text's own units
+    for (i, e) in nd.entries.iter().enumerate() {
+        let c = super::nucleus_drawer::sis_safe(&format!("{:02}  {}", i + 1, e.name));
+        text_add(nd.list, 0.0, i as f32 * pitch, c.as_ptr());
+    }
+    (*nd.hilite).pos_y = nd_y(ND_ROW_Y0 - 2.0 + d.sel as f32 * ND_ROW_DY);
+    if let Some(e) = nd.entries.get(d.sel as usize) {
+        nd_set(nd.info[0], if e.mock { "MOCK SKIN" } else { "INSTALLED" });
+        // the colour is taken when the string is set
+        (*nd.info[1]).text_color = if e.safe { ND_GOLD } else { ND_DIM };
+        nd_set(nd.info[1], if e.safe { "ONLINE SAFE" } else { "OFFLINE ONLY" });
+    }
+}
+
+/// Door `a`'s name plate after the select set it: a skin's own name (smaller) and its mark, else the fighter's.
+unsafe fn nd_plate(a: usize) {
+    let Some(nd) = (*addr_of_mut!(ND)).as_mut() else { return };
+    let text = (*(*tag_at(a)).data).text;
+    if text.is_null() || a >= 4 {
+        return;
+    }
+    if nd.plate_font[a].0 == 0.0 {
+        nd.plate_font[a] = ((*text).font_size.x, (*text).font_size.y);
+    }
+    let sel = (*door(a)).sel_icon;
+    let skin = if (sel as i32) < MNCS_NUM() && (*(*tag_at(a)).data).use_tag == 0 {
+        let ck = (*icon_at(sel as usize)).char_kind;
+        let c = (*door(a)).costume;
+        if nd.mock[a].as_ref().is_some_and(|m| m.0 != c) {
+            nd.mock[a] = None;
+        }
+        super::nucleus_drawer::plate_name_ck(ck as i32, c, nd.mock[a].as_ref())
+    } else {
+        nd.mock[a] = None;
+        None
+    };
+    let mark = nd.mark[a];
+    match skin {
+        Some((name, safe)) => {
+            let (fx, fy) = nd.plate_font[a];
+            text_font(text, fx * 0.7, fy * 0.7);
+            nd_set(text, &name);
+            text_pos(mark, (*text).pos_x, (*text).pos_y - 1.7, (*text).pos_z);
+            (*mark).text_color = if safe { ND_GOLD } else { ND_DIM };
+            nd_set(mark, if safe { "ONLINE SAFE" } else { "OFFLINE ONLY" });
+            (*mark).hidden = 0;
+        }
+        None => {
+            let (fx, fy) = nd.plate_font[a];
+            text_font(text, fx, fy);
+            (*mark).hidden = 1;
+        }
+    }
 }

@@ -937,9 +937,7 @@ impl GxState {
         }
         let mut verts = self.spares.bytes(total);
         verts.extend_from_slice(r.take(total));
-        if let Some(d) = crate::draw::build_draw(self, prim, fmt, vtx_count, verts, indices) {
-            self.draws.push(d);
-        }
+        crate::draw::build_draw(self, prim, fmt, vtx_count, verts, indices);
     }
 
     fn handle_aurora(&mut self, r: &mut Reader, res: &Resources) {

@@ -318,7 +318,8 @@ fn resolve_config(st: &mut GxState, prim: u32, fmt: u32) -> (std::sync::Arc<Pipe
     e
 }
 
-/// Build a draw from the current state (Aurora `push_gx_draw` + `handle_draw_unmerged`).
+/// Build a draw from the current state (Aurora `push_gx_draw` + `handle_draw_unmerged`) onto `st.draws`; false when
+/// there is none (no vertices, an indexed attribute without its array).
 pub fn build_draw(
     st: &mut GxState,
     prim: u32,
@@ -326,9 +327,9 @@ pub fn build_draw(
     vtx_count: u16,
     verts: Vec<u8>,
     indices: Option<Vec<u16>>,
-) -> Option<DrawCmd> {
+) -> bool {
     if vtx_count == 0 {
-        return None;
+        return false;
     }
     let mut arrays: [Option<ArraySnap>; MAX_INDEX_ATTR] = Default::default();
     let maxima = index_maxima(st, fmt, &verts, vtx_count);
@@ -343,7 +344,7 @@ pub fn build_draw(
             + shader::comp_type_size(i, af.ty) as u32 * shader::comp_cnt_count(i, af.cnt) as u32;
         let Some(data) = a.data.clone() else {
             st.warnings.push(format!("indexed attr {i} has no array"));
-            return None;
+            return false;
         };
         assert!(needed <= a.size, "indexed attr {i} references {needed} bytes, array is {} bytes", a.size);
         arrays[(i - GX_VA_POS) as usize] = Some(ArraySnap { data, offset: a.offset, needed });
@@ -386,7 +387,9 @@ pub fn build_draw(
         GX_POINTS => vtx_count as u32,
         _ => 1,
     };
-    Some(DrawCmd {
+    let tluts = shared_tluts(st);
+    // pushed as built: the ~600-byte record goes straight into the list (returned, it was copied out and in again)
+    st.draws.push(DrawCmd {
         prim,
         fmt,
         config,
@@ -401,7 +404,7 @@ pub fn build_draw(
         arrays,
         current_pn_mtx: st.current_pn_mtx,
         textures,
-        tluts: shared_tluts(st),
+        tluts,
         render_viewport: st.render_viewport,
         render_scissor: st.render_scissor,
         copy: None,
@@ -409,7 +412,8 @@ pub fn build_draw(
         pose: st.pose_tags,
         cam: st.pose_cam,
         class: st.draw_class,
-    })
+    });
+    true
 }
 
 /// `loaded_tluts` as a shared list: the last one made while the state has not changed since (`GxState::shared_tluts`).

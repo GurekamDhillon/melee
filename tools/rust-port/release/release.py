@@ -104,6 +104,8 @@ DISC_EXT = (".iso", ".gcm", ".rvz", ".ciso", ".gcz", ".wbfs", ".wia", ".dat", ".
 def third_party_notices():
     p = subprocess.run(["cargo", "metadata", "--format-version", "1"], cwd=os.path.join(REPO, "rust"), capture_output=True, text=True, encoding="utf-8", errors="replace")
     if p.returncode != 0:
+        # (a stable cargo fails on the workspace's nightly-only trim-paths: put the rustup toolchain first on PATH)
+        print(f"release: cargo metadata failed, THIRD_PARTY_NOTICES.txt is only a pointer to Cargo.lock: {p.stderr.strip()[-300:]}", file=sys.stderr)
         return "Third-party components: see Cargo.lock in the source.\n"
     m = json.loads(p.stdout)
     pk = {x["id"]: x for x in m["packages"]}
@@ -143,7 +145,7 @@ def audit(files):
     dat = re.compile(rb"\b(?:Pl[A-Z][a-z][A-Z][a-z]\.dat|Gr[A-Z][A-Za-z]{1,3}\.dat|MnSlChr\.usd|MnMaAll\.usd|IfAll\.usd|SdMenu\.usd|[a-z0-9_]{2,24}\.hps)\b")
     for name, b in files.items():
         n = name.lower()
-        exe = n.endswith(("melee.exe", "/melee"))
+        exe = n == "melee" or n.endswith(("melee.exe", "/melee"))  # linux-x64: the member is "melee"
         if n.endswith(DISC_EXT):
             bad.append(f"{name}: a disc-type file name")
         for off in range(0, min(len(b), 1 << 26), 0x8000):

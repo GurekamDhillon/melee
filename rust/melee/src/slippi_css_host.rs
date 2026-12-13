@@ -15,6 +15,11 @@ use std::time::{Duration, Instant};
 static HANDOFF: melee_engine::arena::SysStatic<Option<Vec<String>>> = melee_engine::arena::SysStatic::new(|| None);
 /// Both sides locked in: from then on this process is handing over to the match.
 static LOCKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static LAST_PICK: melee_engine::arena::SysStatic<Option<(u8, u8)>> = melee_engine::arena::SysStatic::new(|| None);
+
+pub fn last_pick() -> Option<(u8, u8)> {
+    LAST_PICK.with(|p| *p)
+}
 
 /// A dropped link's error, as the player reads it: the table's words (`S::OpponentDisconnected`), the same in a set
 /// as on Unranked's idle note (Task 14, audit #13).
@@ -375,8 +380,12 @@ pub fn rematch_env(match_args: &[String], winner_port: i32, link: &str) -> Optio
     let decider = match_args.iter().any(|a| a == "--slippi-host");
     let winner = if winner_port < 0 { sc::WINNER_NULL } else if winner_port as u8 == lp { sc::WINNER_WON } else { sc::WINNER_LOST };
     // this player's fighter and colour of this game: the next game's door starts on them (`slippi_css::door_default`)
+    let last_pick = LAST_PICK.with(|p| *p);
     let pick = match (arg(match_args, "--slippi-char").and_then(|v| v.parse::<u8>().ok()), arg(match_args, "--slippi-color").and_then(|v| v.parse::<u8>().ok())) {
-        (Some(ck), Some(color)) => format!("{ck},{color}"),
+        (Some(ck), Some(wire)) => {
+            let color = last_pick.filter(|&(lck, _)| lck == ck).map(|(_, c)| c).unwrap_or(wire);
+            format!("{ck},{color}")
+        }
         _ => String::new(),
     };
     Some(format!("{peer};{port};{lp};{};{mode};{opp};{winner};{};{link};{pick}", decider as u8, game + 1))
@@ -642,6 +651,7 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
             };
             // a skin costume goes on the Slippi wire as the retail colour it stands in for (skins everywhere Task 9); the
             // skin itself goes in our 0xDF to a peer that announces skins, before the selections on the same channel
+            LAST_PICK.with(|p| *p = Some((ck, color)));
             let (wire_color, own) = crate::skin_exchange::at_lock(ck, color);
             crate::skin_exchange::own_to_env(own.as_ref());
             if cl.peer_is_ours(melee_net::slippi::FEAT_SKINS) {

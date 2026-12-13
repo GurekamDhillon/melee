@@ -788,6 +788,7 @@ impl RetailPlay {
         crate::slippi_link::restore_offline_codes();
         crate::play_net::clear_name_tags();
         melee_engine::scenario::uninstall();
+        melee_engine::skins_host::set_port_override([None; 4]);
         crate::slippi_css_host::reset_for_select();
         std::env::remove_var("MELEE_SLIPPI_SET");
         std::env::remove_var("MELEE_SLIPPI_AFTER");
@@ -821,6 +822,7 @@ impl RetailPlay {
         log(&format!("online select: back from the match, {} again (Start searches; this window)", melee_modes::tu::slippi_online::mode_name(mode)));
         melee_modes::tu::slippi_online::repick(mode);
         melee_modes::tu::slippi_css::begin(mode, "");
+        melee_modes::tu::slippi_css::set_skin_pick(crate::slippi_css_host::last_pick());
         e.goto_mode(melee_types::GM_HANYU_CSS as u8);
         true
     }

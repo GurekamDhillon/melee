@@ -105,6 +105,8 @@ pub struct Online {
     /// A set's next game: this player's fighter and colour of the game before (`slippi_css_host::start_rematch`), the
     /// door's default when the select opens (`css_prep`). Only the default: nothing locks in by itself.
     pub set_pick: Option<(u8, u8)>,
+    /// Unranked/idle return: the skin costume index before `at_lock` mapped it to `wire_color`.
+    pub skin_pick: Option<(u8, u8)>,
 }
 
 /// Text kept inline, with no heap buffer: the select's shared state ([`Online`], [`USER`]) is written by host threads
@@ -371,6 +373,7 @@ pub static ONLINE: HostCell<Online> = HostCell::new(&melee_hoststate::SELECT_ONL
     theirs_char: None,
     hold_lock: false,
     set_pick: None,
+    skin_pick: None,
 });
 
 pub fn with<R>(f: impl FnOnce(&mut Online) -> R) -> R {
@@ -658,7 +661,12 @@ unsafe extern "C" fn css_prep(state: *mut GameModeState) {
     // default fighter; the event data the select restores from is not the set's record)
     // once per select: the way back from the stage select (Direct's loser, a strike) keeps what the player chose
     // before it (review: a second css_prep put the last game's fighter back, and the return locked it in)
-    let (ck, color) = door_default(with(|o| (o.game, o.set_pick.take())), ((*ev).x2, (*ev).x3));
+    let (ck, mut color) = door_default(with(|o| (o.game, o.set_pick.take())), ((*ev).x2, (*ev).x3));
+    if let Some((lck, lcol)) = with(|o| o.skin_pick.take()) {
+        if lck as i8 == ck {
+            color = lcol;
+        }
+    }
     // a set's later game opens on its last fighter: the first A asks rather than lifting the puck (Task 10)
     let lad = ladder();
     let preset = (ck, color) != ((*ev).x2, (*ev).x3) && lad.on && lad.mid_set;
@@ -686,6 +694,10 @@ unsafe extern "C" fn css_prep(state: *mut GameModeState) {
 /// The door's fighter and colour as the select opens (pure, tested): `(game, set_pick)` from the select's state, `ev`
 /// the event data's (what the select restores otherwise). A set's later game (`game` > 0) with a known pick starts
 /// on it; the first game, or no pick, keeps `ev`.
+pub fn set_skin_pick(pick: Option<(u8, u8)>) {
+    with(|o| o.skin_pick = pick);
+}
+
 pub fn door_default((game, set_pick): (u32, Option<(u8, u8)>), ev: (i8, u8)) -> (i8, u8) {
     match set_pick {
         Some((ck, color)) if game > 0 && (ck as usize) < CKind_Playable_Count as usize => (ck as i8, color),

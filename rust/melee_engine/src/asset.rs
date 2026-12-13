@@ -486,7 +486,7 @@ pub fn prepare(file: &[u8], loading: i32, grkind: i32) -> Result<Plan, NoPlan> {
         eprintln!("asset: {escaped} live block(s) the decode result does not reach and a side list is not empty: plan dropped (the load decodes in place): {}", what.join("; "));
         return Err(NoPlan::Unsafe);
     }
-    Ok(Plan {
+    let plan = Plan {
         slot,
         raw,
         len,
@@ -508,7 +508,11 @@ pub fn prepare(file: &[u8], loading: i32, grkind: i32) -> Result<Plan, NoPlan> {
         live_bytes: bl.iter().filter(|b| b.live == 1).map(|b| b.size).sum(),
         prep_ms: t0.elapsed().as_secs_f64() * 1e3,
         prep_split: [(t_dec - t0).as_secs_f64() * 1e3, (t_scan - t_dec).as_secs_f64() * 1e3, t_scan.elapsed().as_secs_f64() * 1e3],
-    })
+    };
+    // the slot's block records and event log were only the plan's input (copied into `blocks` / `events` above): give
+    // their pages back now, on this (the worker's) thread, instead of holding them as long as the plan is kept
+    rec.drop_records();
+    Ok(plan)
 }
 
 const SPARSE_MIN: usize = 64 << 10;

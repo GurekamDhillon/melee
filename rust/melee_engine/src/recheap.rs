@@ -305,6 +305,23 @@ pub fn take_slot() -> Option<usize> {
 /// [`KEEP_COMMITTED`] of pages after the plan went, so evicting plans freed nothing (perf.md "Plan cache cap").
 const KEEP_FREE_COMMITTED: usize = 64 << 20;
 
+/// (slots in use, their dirty bytes, dirty bytes kept committed in free slots) for the memory report.
+pub fn stats() -> (usize, usize, usize) {
+    let Some(s) = state() else { return (0, 0, 0) };
+    let used = s.used.load(Acquire);
+    let (mut n, mut u, mut k) = (0, 0, 0);
+    for i in 0..NSLOT {
+        let d = s.dirty[i].load(Acquire);
+        if used & (1 << i) != 0 {
+            n += 1;
+            u += d;
+        } else {
+            k += d;
+        }
+    }
+    (n, u, k)
+}
+
 /// Give a slot back: its pages are dropped (they read zero when committed again).
 pub fn release_slot(slot: usize) {
     let Some(s) = state() else { return };
@@ -442,6 +459,24 @@ impl Rec {
         self.ev.add(self.nev).write(e);
         self.nev += 1;
         true
+    }
+    /// Give back the pages of the block records and the event log (the recording is over and its plan holds copies):
+    /// they read zero when a later recording into this slot commits them again. The recording is empty after.
+    pub fn drop_records(&mut self) {
+        let meta0 = self.lo + SLOT - META;
+        let ev0 = self.lo + SLOT - META / 2;
+        unsafe {
+            if self.meta_committed > meta0 {
+                sys::decommit(meta0, self.meta_committed - meta0);
+            }
+            if self.ev_committed > ev0 {
+                sys::decommit(ev0, self.ev_committed - ev0);
+            }
+        }
+        self.meta_committed = meta0;
+        self.ev_committed = ev0;
+        self.n = 0;
+        self.nev = 0;
     }
     pub fn blocks(&self) -> &[Blk] {
         unsafe { core::slice::from_raw_parts(self.meta, self.n) }

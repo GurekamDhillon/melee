@@ -701,19 +701,19 @@ impl Exporter {
             if crate::live_out::online_port().is_some() {
                 // the Slippi online feed (live_out.rs) had the game's start and frames: it gets its Game End too
                 let o = self.encode(&mut m, quit, true);
-                keep_for_ladder(&o);
+                keep_for_ladder(&o, self.rb);
             } else {
-                if crate::ladder_client::in_set() {
-                    // a ladder set's game: the client uploads it (ladder_client::game_over), written or not
+                if crate::ladder_client::in_set() || (self.rb && crate::cfg::flag("save_my_replays", true)) {
+                    // a ladder set's game or an opted-in online game: kept for upload, written or not
                     let o = self.encode(&mut m, quit, false);
-                    keep_for_ladder(&o);
+                    keep_for_ladder(&o, self.rb);
                 }
                 crate::slippi_spectate::end_game(false);
             }
             return;
         }
         let o = self.encode(&mut m, quit, true);
-        keep_for_ladder(&o);
+        keep_for_ladder(&o, self.rb);
         if self.spec.is_empty() {
             // the live relay output's exporter (live_out.rs) with no --slp: nothing to write
             return;
@@ -770,16 +770,24 @@ pub fn set_disc(iso: &str) {
 /// The last finished online match's bytes while a ladder set is on (ladder_client::game_over takes them).
 /// A SysStatic: off the rollback image (a load never rewinds its buffer).
 static LADDER_LAST: melee_engine::arena::SysStatic<Option<Vec<u8>>> = melee_engine::arena::SysStatic::new(|| None);
+static CORPUS_LAST: melee_engine::arena::SysStatic<Option<Vec<u8>>> = melee_engine::arena::SysStatic::new(|| None);
 
-fn keep_for_ladder(o: &[u8]) {
+fn keep_for_ladder(o: &[u8], online: bool) {
     if crate::ladder_client::in_set() {
         LADDER_LAST.with(|l| *l = Some(o.to_vec()));
+    } else if online && crate::cfg::flag("save_my_replays", true) {
+        CORPUS_LAST.with(|l| *l = Some(o.to_vec()));
     }
 }
 
 /// The match [`keep_for_ladder`] kept, once.
 pub fn take_ladder_match() -> Option<Vec<u8>> {
     LADDER_LAST.with(Option::take)
+}
+
+/// The non-ladder online match [`keep_for_ladder`] kept for corpus upload, once.
+pub fn take_corpus_match() -> Option<Vec<u8>> {
+    CORPUS_LAST.with(Option::take)
 }
 
 pub fn active() -> bool {

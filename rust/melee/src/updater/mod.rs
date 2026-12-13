@@ -25,6 +25,37 @@ pub const INTERVAL: Duration = Duration::from_secs(6 * 3600);
 static IN_MATCH: AtomicBool = AtomicBool::new(false);
 static BOOTED: AtomicBool = AtomicBool::new(false);
 static CTX: OnceLock<Ctx> = OnceLock::new();
+static WAKE: (std::sync::Mutex<bool>, std::sync::Condvar) = (std::sync::Mutex::new(false), std::sync::Condvar::new());
+static STATUS: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+fn set_status(s: impl Into<String>) {
+    if let Ok(mut g) = STATUS.lock() {
+        *g = s.into();
+    }
+}
+
+pub fn status_line() -> String {
+    STATUS.lock().map(|g| g.clone()).unwrap_or_default()
+}
+
+pub fn check_now() {
+    set_status("Checking for updates...");
+    if CTX.get().is_none() {
+        let Some(dir) = install_dir() else {
+            set_status("Update check unavailable (no install dir).");
+            return;
+        };
+        let channel = std::env::var("MELEE_UPDATE_CHANNEL").ok().filter(|c| c == "test").unwrap_or_else(|| "stable".into());
+        let args: Vec<String> = std::env::args().collect();
+        let _ = CTX.set(Ctx { dir, args, channel });
+        let _ = std::thread::Builder::new().name("updater".into()).spawn(worker);
+    }
+    let (m, cv) = &WAKE;
+    if let Ok(mut g) = m.lock() {
+        *g = true;
+        cv.notify_all();
+    }
+}
 
 struct Ctx {
     dir: PathBuf,
@@ -169,14 +200,30 @@ fn worker() {
         if c.channel == "test" { DEFAULT_URL.replace("/stable/", "/test/") } else { DEFAULT_URL.into() }
     });
     // a little after start, so the first frames have the machine
-    std::thread::sleep(Duration::from_secs(3));
+    let (m, cv) = &WAKE;
+    if let Ok(g) = m.lock() {
+        let _ = cv.wait_timeout_while(g, Duration::from_secs(3), |w| !*w);
+    }
     loop {
-        wait_out_of_match();
-        match check_once(c, &url) {
-            Ok(m) => log(&m),
-            Err(e) => log(&format!("check failed: {e}")),
+        if let Ok(mut g) = m.lock() {
+            *g = false;
         }
-        std::thread::sleep(INTERVAL);
+        wait_out_of_match();
+        set_status("Checking for updates...");
+        match check_once(c, &url) {
+            Ok(m) => {
+                log(&m);
+                set_status(m);
+            }
+            Err(e) => {
+                let msg = format!("Check failed: {e}");
+                log(&msg);
+                set_status(msg);
+            }
+        }
+        if let Ok(g) = m.lock() {
+            let _ = cv.wait_timeout_while(g, INTERVAL, |w| !*w);
+        }
     }
 }
 
@@ -192,7 +239,7 @@ fn check_once(c: &Ctx, url: &str) -> Result<String, String> {
         st.save(&c.dir);
     }
     let Offer::Update { required } = offer else {
-        return Ok(format!("{} on {}: {offer:?} (running {running})", m.version, c.channel));
+        return Ok(format!("Up to date ({running})"));
     };
     let line1 = if required { s_required(m.version) } else { s_ready(m.version) };
     if !apply::writable(&c.dir) {

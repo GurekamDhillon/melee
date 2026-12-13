@@ -731,6 +731,7 @@ impl Overlay {
             // Slippi's "Mods: Tournament" gameplay set (melee_core::codes::PRESET_TOURNAMENT), offline only (play.rs)
             toggle("tournament_mode", "Tournament mode", false, false, "Offline: neutral spawns and the freeze glitch fix (Slippi's set)."),
             toggle("check_updates", "Check for updates", true, false, "Asks melee.rs for a newer version at start; nothing about you is sent."),
+            Row::action("check_updates_now", "Check for updates now", "Check melee.rs for a newer version right now."),
         ];
         // Unlock everything is hidden while UNLOCK_ALL_ROW is off
         let game: Vec<Row> = game.into_iter().filter(|r| Self::UNLOCK_ALL_ROW || r.key != "unlock_all").collect();
@@ -1364,7 +1365,7 @@ impl Overlay {
             let key = format!("action:{}", self.rows()[self.row].key);
             eprintln!("settings overlay: {key}");
             // the A closes the overlay too (kept from the game until released, as a B close); the CONTROLS commands stay
-            if !self.rows()[self.row].key.starts_with("ctl_") {
+            if !self.rows()[self.row].key.starts_with("ctl_") && self.rows()[self.row].key != "check_updates_now" {
                 ed |= PAD_BUTTON_B;
             }
             self.changes.push(Change { key, value: "1".into(), live: true });
@@ -1542,7 +1543,20 @@ impl Overlay {
                 let s = if sel && !listening && !matches!(r.kind, Kind::Readout(_)) { format!("◀ {v} ▶") } else { v };
                 b.text(&p, a, x + w - 16.0, ty, ROLE_VALUE, if sel { accent } else { text }, cmd::ALIGN_RIGHT, 150.0, &s);
             }
-            let tag = if matches!(r.kind, Kind::Meter) || quiet { "" } else if matches!(r.kind, Kind::Action) { r.help.as_str() } else if !r.note.is_empty() { r.note.as_str() } else if r.live { "live" } else { "next launch" };
+            let dyn_update_status = if r.key == "check_updates_now" { crate::updater::status_line() } else { String::new() };
+            let tag = if matches!(r.kind, Kind::Meter) || quiet {
+                ""
+            } else if r.key == "check_updates_now" && !dyn_update_status.is_empty() {
+                dyn_update_status.as_str()
+            } else if matches!(r.kind, Kind::Action) {
+                r.help.as_str()
+            } else if !r.note.is_empty() {
+                r.note.as_str()
+            } else if r.live {
+                "live"
+            } else {
+                "next launch"
+            };
             b.text(&p, a, x + 18.0, ry + 14.0, cmd::ROLE_LABEL, muted & 0xFFFF_FFA0, cmd::ALIGN_LEFT, w - 36.0, tag);
             if matches!(r.kind, Kind::Meter) {
                 // the microphone's level after gain (kept open while the meter is on screen); the threshold line in

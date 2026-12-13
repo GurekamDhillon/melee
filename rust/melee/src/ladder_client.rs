@@ -75,6 +75,8 @@ pub enum Cmd {
     Connect,
     /// A ladder game ended: upload what [`game_over`] queued.
     Upload,
+    /// A finished online non-ladder game: upload to `/v1/corpus/games` when `save_my_replays` is on.
+    UploadCorpus,
     /// The upload thread finished one (its answer is in `UP_DONE`).
     Uploaded,
     /// "Forfeit set?" answered A: the player leaves the set (the site's `forfeit`), then its verdict.
@@ -326,6 +328,7 @@ struct UpDone {
 }
 
 static UP_DONE: Mutex<Vec<UpDone>> = Mutex::new(Vec::new());
+static CORPUS_JOBS: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
 
 /// A command from the ladder's own threads (never the game's: this waits for the channel's lock).
 fn wake(c: Cmd) {
@@ -370,6 +373,12 @@ pub fn game_over(end: &'static str, remote_port: usize) {
     let _s = melee_engine::arena::SysScope::enter();
     let set_id = IN_SET.load(Ordering::Relaxed);
     if set_id == 0 {
+        if crate::cfg::flag("save_my_replays", true) {
+            if let Some(slp) = crate::slp_export::take_corpus_match() {
+                CORPUS_JOBS.lock().unwrap_or_else(|e| e.into_inner()).push(slp);
+                send(Cmd::UploadCorpus);
+            }
+        }
         return;
     }
     let Some(slp) = crate::slp_export::take_ladder_match() else {
@@ -1348,6 +1357,7 @@ impl Worker {
                 }
             }
             Cmd::Upload => self.upload_all(),
+            Cmd::UploadCorpus => self.upload_corpus(),
             Cmd::SkinReport => self.reports_step(),
             Cmd::SaveReplays(on) => {
                 let ok = self.save_replays(on);
@@ -1778,6 +1788,26 @@ impl Worker {
                 log(&format!("set {set_id}: game {game_no} not sent: {why}"));
                 self.job_failed(set_id, game_no, now);
             }
+        }
+    }
+
+    fn upload_corpus(&mut self) {
+        if !crate::cfg::flag("save_my_replays", true) {
+            return;
+        }
+        let jobs: Vec<Vec<u8>> = std::mem::take(&mut *CORPUS_JOBS.lock().unwrap_or_else(|e| e.into_inner()));
+        for slp in jobs {
+            let key = melee_ladder::upload::sha256_hex(&slp);
+            let bearer = self.token().unwrap_or_default();
+            let base = self.base.clone();
+            let _ = std::thread::Builder::new().name("corpus-upload".into()).spawn(move || {
+                let headers = [("x-corpus-key", key)];
+                let res = ladder_api::upload(&base, "/v1/corpus/games", &bearer, "application/octet-stream", &headers, &slp, &ladder_api::UPLOAD, &|| false);
+                match res {
+                    Ok(u) => log(&format!("corpus upload: HTTP {} ({} bytes)", u.status, slp.len())),
+                    Err(e) => log(&format!("corpus upload failed: {e}")),
+                }
+            });
         }
     }
 

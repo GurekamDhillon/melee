@@ -266,9 +266,10 @@ pub fn upload_as(agent: &str, base: &Base, path: &str, bearer: &str, ctype: &str
         Box::new(t)
     };
     let ctype = if ctype.is_empty() { String::new() } else { format!("Content-Type: {ctype}\r\n") };
+    let auth = if bearer.is_empty() { String::new() } else { format!("Authorization: Bearer {bearer}\r\n") };
     let extra: String = headers.iter().filter(|(k, v)| !k.contains(['\r', '\n']) && !v.contains(['\r', '\n'])).map(|(k, v)| format!("{k}: {v}\r\n")).collect();
     let head = format!(
-        "POST {path} HTTP/1.0\r\nHost: {}\r\nUser-Agent: {agent}\r\nAccept: application/json\r\nAuthorization: Bearer {bearer}\r\n{ctype}{extra}Content-Length: {}\r\nConnection: close\r\n\r\n",
+        "POST {path} HTTP/1.0\r\nHost: {}\r\nUser-Agent: {agent}\r\nAccept: application/json\r\n{auth}{ctype}{extra}Content-Length: {}\r\nConnection: close\r\n\r\n",
         base.host,
         body.len()
     );

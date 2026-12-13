@@ -197,11 +197,128 @@ pub fn atlas_builds() -> u32 {
 ///
 /// The page is premultiplied alpha and carries its own mip chain, both built when an entry is written (at load), so
 /// an upload is a plain copy. The buffers are reserved whole, once, and never reallocated; rows are only touched as the shelves reach them.
+/// A byte buffer of fixed capacity whose length only grows, never moving: the atlas's page and mips.
+///
+/// On Windows the capacity is only reserved (address space) and pages are committed as the length reaches them. A
+/// `Vec::with_capacity` of the full page went to the system heap, which commits a block that large outright: 64 MB for
+/// level 0 and 21 MB for the mips, counted in the process's private bytes from boot though a session touches a few
+/// hundred rows. Elsewhere the reserve is a `Vec` (the OS backs its pages on first touch anyway). Reads as a `[u8]` of
+/// the current length; new bytes are zero.
+pub struct PageBuf {
+    #[cfg(windows)]
+    base: *mut u8,
+    #[cfg(windows)]
+    cap: usize,
+    #[cfg(windows)]
+    len: usize,
+    #[cfg(not(windows))]
+    v: Vec<u8>,
+}
+
+// the buffer is owned memory, as a Vec's
+unsafe impl Send for PageBuf {}
+unsafe impl Sync for PageBuf {}
+
+#[cfg(windows)]
+mod vm {
+    unsafe extern "system" {
+        pub fn VirtualAlloc(addr: *mut core::ffi::c_void, size: usize, ty: u32, prot: u32) -> *mut core::ffi::c_void;
+        pub fn VirtualFree(addr: *mut core::ffi::c_void, size: usize, ty: u32) -> i32;
+    }
+    pub const MEM_COMMIT: u32 = 0x1000;
+    pub const MEM_RESERVE: u32 = 0x2000;
+    pub const MEM_RELEASE: u32 = 0x8000;
+    pub const PAGE_READWRITE: u32 = 0x04;
+}
+
+impl PageBuf {
+    pub fn with_capacity(cap: usize) -> PageBuf {
+        #[cfg(windows)]
+        {
+            let base = unsafe { vm::VirtualAlloc(core::ptr::null_mut(), cap.max(1), vm::MEM_RESERVE, vm::PAGE_READWRITE) } as *mut u8;
+            assert!(!base.is_null(), "ui atlas: cannot reserve {cap} bytes");
+            PageBuf { base, cap, len: 0 }
+        }
+        #[cfg(not(windows))]
+        {
+            PageBuf { v: Vec::with_capacity(cap) }
+        }
+    }
+
+    pub fn capacity(&self) -> usize {
+        #[cfg(windows)]
+        {
+            self.cap
+        }
+        #[cfg(not(windows))]
+        {
+            self.v.capacity()
+        }
+    }
+
+    /// Grow to `n` bytes (zeros); never shrinks, never past the capacity.
+    pub fn grow_to(&mut self, n: usize) {
+        #[cfg(windows)]
+        {
+            assert!(n <= self.cap, "ui atlas: {n} bytes past the reserve");
+            if n > self.len {
+                // committed pages read as zero; committing an already committed page keeps its contents
+                let ok = unsafe { vm::VirtualAlloc(self.base as *mut _, n, vm::MEM_COMMIT, vm::PAGE_READWRITE) };
+                assert!(!ok.is_null(), "ui atlas: cannot commit {n} bytes");
+                self.len = n;
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            assert!(n <= self.v.capacity(), "ui atlas: {n} bytes past the reserve");
+            if n > self.v.len() {
+                self.v.resize(n, 0);
+            }
+        }
+    }
+}
+
+impl Drop for PageBuf {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        unsafe {
+            vm::VirtualFree(self.base as *mut _, 0, vm::MEM_RELEASE);
+        }
+    }
+}
+
+impl core::ops::Deref for PageBuf {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        #[cfg(windows)]
+        unsafe {
+            if self.len == 0 { &[] } else { core::slice::from_raw_parts(self.base, self.len) }
+        }
+        #[cfg(not(windows))]
+        {
+            &self.v
+        }
+    }
+}
+
+impl core::ops::DerefMut for PageBuf {
+    fn deref_mut(&mut self) -> &mut [u8] {
+        #[cfg(windows)]
+        unsafe {
+            if self.len == 0 { &mut [] } else { core::slice::from_raw_parts_mut(self.base, self.len) }
+        }
+        #[cfg(not(windows))]
+        {
+            &mut self.v
+        }
+    }
+}
+
 pub struct Atlas {
     /// Level 0, premultiplied RGBA8, `ATLAS` texels wide, `rows()` rows.
-    pub px: Vec<u8>,
+    pub px: PageBuf,
     /// Levels 1.. (each half the width of the one before), covering the same rows.
-    pub mips: [Vec<u8>; (ATLAS_MIPS - 1) as usize],
+    pub mips: [PageBuf; (ATLAS_MIPS - 1) as usize],
     /// Changed regions (texels) the renderer uploads at the next present, then clears.
     pub dirty: Vec<AtlasRect>,
     /// Bumped on every change (the renderer re-uploads when it differs from what it last saw).
@@ -244,8 +361,8 @@ impl Atlas {
             // them). The buffers must never be reallocated later: entries are written while the game's own allocator
             // scopes may be active (mod init, host pictures during a match), and a block allocated there does not
             // outlive them.
-            px: Vec::with_capacity((ATLAS * ATLAS * 4) as usize),
-            mips: std::array::from_fn(|l| Vec::with_capacity(((ATLAS >> (l + 1)) * (ATLAS >> (l + 1)) * 4) as usize)),
+            px: PageBuf::with_capacity((ATLAS * ATLAS * 4) as usize),
+            mips: std::array::from_fn(|l| PageBuf::with_capacity(((ATLAS >> (l + 1)) * (ATLAS >> (l + 1)) * 4) as usize)),
             dirty: Vec::with_capacity(4096),
             generation: 1,
             shelf: (CELL, CELL, 0),
@@ -282,10 +399,10 @@ impl Atlas {
             return;
         }
         // within the capacity reserved by `new`: no reallocation
-        self.px.resize(rows * ATLAS as usize * 4, 0);
+        self.px.grow_to(rows * ATLAS as usize * 4);
         for (l, m) in self.mips.iter_mut().enumerate() {
             let s = l + 1;
-            m.resize((rows >> s) * (ATLAS as usize >> s) * 4, 0);
+            m.grow_to((rows >> s) * (ATLAS as usize >> s) * 4);
         }
         debug_assert!(self.px.capacity() == (ATLAS * ATLAS * 4) as usize);
     }

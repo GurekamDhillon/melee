@@ -424,24 +424,29 @@ pub fn lines(j: &Json, fallback: &str) -> (String, Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{BufRead, BufReader};
 
     /// One HTTP response on a loopback port; returns the address and the request the server saw.
     fn serve_once(resp: Vec<u8>) -> (std::net::SocketAddr, std::thread::JoinHandle<String>) {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let a = l.local_addr().unwrap();
         let t = std::thread::spawn(move || {
-            let (mut s, _) = l.accept().unwrap();
-            let mut req = Vec::new();
-            let mut b = [0u8; 1024];
-            while !req.windows(4).any(|w| w == b"\r\n\r\n") {
-                let n = s.read(&mut b).unwrap();
-                if n == 0 {
-                    break;
-                }
-                req.extend_from_slice(&b[..n]);
+            let (s, _) = l.accept().unwrap();
+            let mut s = BufReader::new(s);
+            let mut req = String::new();
+            while !req.ends_with("\r\n\r\n") {
+                assert_ne!(s.read_line(&mut req).unwrap(), 0, "incomplete request headers");
             }
-            let _ = s.write_all(&resp);
-            String::from_utf8_lossy(&req).into_owned()
+            // The client can send the headers and body separately. Closing with
+            // unread request bytes can reset the connection before it sees the response.
+            let body_len = req.lines()
+                .find_map(|line| line.strip_prefix("Content-Length: "))
+                .map_or(0, |size| size.parse().unwrap());
+            let mut body = vec![0; body_len];
+            s.read_exact(&mut body).unwrap();
+            let _ = s.get_mut().write_all(&resp);
+            req.push_str(&String::from_utf8_lossy(&body));
+            req
         });
         (a, t)
     }
@@ -566,10 +571,8 @@ mod tests {
     fn the_games_request_heads() {
         let (a, t) = serve_once(b"HTTP/1.0 204 No Content\r\n\r\n".to_vec());
         call(&Base::loopback(a.port()), "POST", "/ladder/api/queue", "tok", Some("{}")).unwrap();
-        // the head whole (the mock reads up to the blank line; the body may or may not have arrived with it)
-        let req = t.join().unwrap();
         let head = "POST /ladder/api/queue HTTP/1.0\r\nHost: 127.0.0.1\r\nUser-Agent: melee-ladder/1\r\nAccept: application/json\r\nAuthorization: Bearer tok\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n";
-        assert!(req == head || req == format!("{head}{{}}"), "{req}");
+        assert_eq!(t.join().unwrap(), format!("{head}{{}}"));
         let (a, t) = serve_once(b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\n{}".to_vec());
         let h = [("X-Ladder-Set", "7".to_string())];
         upload(&Base::loopback(a.port()), "/ladder/api/games", "tok", "application/octet-stream", &h, b"", &UPLOAD, &|| false).unwrap();

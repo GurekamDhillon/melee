@@ -339,6 +339,10 @@ pub struct Bot {
     /// reads spent standing with nothing to do (an opponent out of reach), and the walk that breaks such a stall
     idle: u32,
     wander: u32,
+    /// reads spent pushing the stick on the ground without moving (a walk into a platform's edge stops there), and
+    /// the x it stood at
+    stuck: u32,
+    last_x: f32,
     /// a climb's double jump is still to come (at the full hop's top, when the platform is still above)
     going_up: bool,
     /// `MELEE_PAD_BOT_EXCURSION=N` (the recovery test): every N reads, off the nearest edge on purpose; every other
@@ -378,6 +382,8 @@ impl Bot {
             climb: 0,
             idle: 0,
             wander: 0,
+            stuck: 0,
+            last_x: 0.0,
             going_up: false,
             excursion: None,
             exc: 0,
@@ -455,6 +461,18 @@ impl Bot {
         } else {
             self.idle = 0;
         }
+        // walking into a platform's edge (the walk teeters there, the opponent across the gap): after 1.5 s, the
+        // stall breaker (it drops through)
+        if !me.air && self.phase == Phase::Approach && p.sx != 0 && p.buttons == 0 && (me.x - self.last_x).abs() < 0.05 {
+            self.stuck += 1;
+            if self.stuck > 90 {
+                self.stuck = 0;
+                self.wander = 40;
+            }
+        } else {
+            self.stuck = 0;
+        }
+        self.last_x = me.x;
         Some(p)
     }
 
@@ -1454,6 +1472,19 @@ mod tests {
             down |= p.sy <= -80;
         }
         assert!(down, "it never dropped");
+    }
+
+    #[test]
+    fn walking_into_a_platform_edge_drops_through() {
+        let mut b = Bot::new(0, 1, 3, None);
+        // on Battlefield's right platform's inner end, the opponent on the left one
+        let me = Fighter { action: 246, ..f(20.0, 27.2) };
+        let op = f(-23.3, 27.2);
+        let mut down = false;
+        for _ in 0..200 {
+            down |= b.step(&view(me, op, GR_BATTLE)).unwrap().sy <= -80;
+        }
+        assert!(down, "it kept walking into the edge");
     }
 
     #[test]

@@ -1054,7 +1054,7 @@ pub fn pack_with(draws: &[DrawCmd], b: PackBufs) -> Packed {
         // Consecutive draws of one joint mostly carry identical uniform blocks: share one (same matrix slot and
         // skinning, so an interpolating `fill` of the owner covers them all).
         let share = prev_d.is_some_and(|p: &DrawCmd| {
-            p.current_pn_mtx == d.current_pn_mtx && p.config.shader.attrs[0] == d.config.shader.attrs[0] && p.uniform == d.uniform
+            p.current_pn_mtx == d.current_pn_mtx && p.config.shader.attrs[0] == d.config.shader.attrs[0] && same_uniform(p, d)
         });
         let count = if d.indices.is_empty() { d.vtx_count } else { d.indices.len() as u32 };
         // a head for later merges: plain-stride vertices (nothing padded after them)
@@ -1115,6 +1115,15 @@ pub fn main_packs(add: u64) -> u64 {
     N.fetch_add(add, std::sync::atomic::Ordering::Relaxed) + add
 }
 
+/// Byte-equal uniform blocks: an equal nonzero `uniform_id` says so without reading the ~3 KB (build_draw copied the
+/// block), else the bytes decide.
+#[inline]
+fn same_uniform(p: &DrawCmd, d: &DrawCmd) -> bool {
+    let r = (p.uniform_id != 0 && p.uniform_id == d.uniform_id) || p.uniform == d.uniform;
+    debug_assert_eq!(r, p.uniform == d.uniform);
+    r
+}
+
 fn can_merge(p: &DrawCmd, d: &DrawCmd) -> bool {
     if p.copy.is_some() || d.copy.is_some() || p.instance_count != 1 || d.instance_count != 1 || p.info.line_mode != 0 || d.info.line_mode != 0 {
         return false;
@@ -1135,7 +1144,7 @@ fn can_merge(p: &DrawCmd, d: &DrawCmd) -> bool {
     if d.verts.len() as u32 != d.vtx_count * d.config.shader.vtx_stride as u32 {
         return false;
     }
-    if p.render_viewport != d.render_viewport || p.render_scissor != d.render_scissor || p.uniform != d.uniform {
+    if p.render_viewport != d.render_viewport || p.render_scissor != d.render_scissor || !same_uniform(p, d) {
         return false;
     }
     if p.info.sampled_textures != d.info.sampled_textures || p.info.sampled_ind_textures != d.info.sampled_ind_textures {

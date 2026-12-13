@@ -25,6 +25,9 @@ pub struct DrawCmd {
     pub config: std::sync::Arc<PipelineConfig>,
     pub info: ShaderInfo,
     pub uniform: Vec<u8>,
+    /// Draws with the same nonzero id carry byte-equal `uniform` blocks (build_draw copied one; see
+    /// `GxState::last_uniform`). 0: no id. Different ids say nothing: the bytes may still be equal.
+    pub uniform_id: u64,
     /// Raw vertex bytes from the command stream (big-endian GC layout).
     pub verts: Vec<u8>,
     pub vtx_count: u32,
@@ -78,6 +81,7 @@ impl DrawCmd {
             config,
             info: ShaderInfo::default(),
             uniform: Vec::new(),
+            uniform_id: 0,
             verts: Vec::new(),
             vtx_count: 0,
             indices: Vec::new(),
@@ -259,8 +263,23 @@ pub fn build_draw(
     };
     let palette = if config.shader.pn_palette { st.palette.clone() } else { None };
     let textures: [TexObj; MAX_TEXTURES] = st.loaded_textures.clone();
-    let ub = st.spares.bytes(info.uniform_size as usize);
-    let uniform = shader::fill_uniform_in(st, &info, &textures, ub);
+    let mut ub = st.spares.bytes(info.uniform_size as usize);
+    // No command since the last draw built and the same config: its uniform block again, byte for byte (the block is
+    // a function of the state and the config's shader info only; `GxState::last_uniform`).
+    let same = !st.uniform_dirty && st.last_uniform_cfg.as_ref().is_some_and(|c| std::sync::Arc::ptr_eq(c, &config));
+    let (uniform, uniform_id) = if same {
+        ub.clear();
+        ub.extend_from_slice(&st.last_uniform);
+        (ub, st.last_uniform_id)
+    } else {
+        let u = shader::fill_uniform_in(st, &info, &textures, ub);
+        st.last_uniform.clear();
+        st.last_uniform.extend_from_slice(&u);
+        st.last_uniform_cfg = Some(config.clone());
+        st.last_uniform_id += 1;
+        st.uniform_dirty = false;
+        (u, st.last_uniform_id)
+    };
     let indices = match indices {
         Some(i) => i,
         None if prim != GX_TRIANGLES => {
@@ -281,6 +300,7 @@ pub fn build_draw(
         config,
         info,
         uniform,
+        uniform_id,
         verts,
         vtx_count: vtx_count as u32,
         indices,

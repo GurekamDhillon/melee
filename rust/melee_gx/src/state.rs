@@ -598,6 +598,14 @@ pub struct GxState {
     /// materials, and a config met again reuses its Arc and shader info, so the presenter's pipeline lookup matches it
     /// by pointer.
     pub recent_configs: Vec<(std::sync::Arc<crate::shader::PipelineConfig>, crate::shader::ShaderInfo)>,
+    /// The uniform block of the last draw built (build_draw), its config and its id: while `uniform_dirty` is false no
+    /// command has run since (only draws and array-base loads, neither an input of `shader::fill_uniform_in`), so a
+    /// draw with the same config gets the same bytes; build_draw copies them instead of filling them again, under the
+    /// same id, and the packer's merge and share tests take an equal id for equal bytes.
+    pub(crate) last_uniform: Vec<u8>,
+    pub(crate) last_uniform_cfg: Option<std::sync::Arc<crate::shader::PipelineConfig>>,
+    pub(crate) last_uniform_id: u64,
+    pub(crate) uniform_dirty: bool,
     /// Warnings worth surfacing (unknown subcommands, unsupported features).
     pub warnings: Vec<String>,
     /// Emptied Vecs of retired frames to build draws from (async decode only; see [`crate::render::Recycle`]).
@@ -708,6 +716,10 @@ impl Default for GxState {
             draws_hint: 0,
             last_config: None,
             recent_configs: Vec::with_capacity(crate::draw::RECENT_CONFIGS),
+            last_uniform: Vec::new(),
+            last_uniform_cfg: None,
+            last_uniform_id: 0,
+            uniform_dirty: true,
             palette: None,
             warnings: Vec::new(),
             spares: Spares::default(),
@@ -800,9 +812,15 @@ impl GxState {
     /// Decode a command stream (FIFO contents or a display list); draws go to [`GxState::draws`].
     pub fn process(&mut self, data: &[u8], res: &Resources) {
         let mut r = Reader::new(data);
+        // (state may have been set from outside since the last job: never reuse a uniform block across one)
+        self.uniform_dirty = true;
         while !r.empty() {
             let cmd = r.u8();
             let opcode = cmd & GX_OPCODE_MASK;
+            // every command but a draw, a NOP and GX_AURORA (which says per subcommand) may change a uniform input
+            if cmd < 0x80 && opcode != GX_NOP && cmd != GX_AURORA {
+                self.uniform_dirty = true;
+            }
             match opcode {
                 GX_NOP => continue,
                 op if op == (GX_LOAD_BP_REG & GX_OPCODE_MASK) => {
@@ -900,6 +918,10 @@ impl GxState {
         const SET_POLYGON_OFFSET: u16 = 0x1000;
         const COPY_TEX: u16 = 0x1100;
         let sub = r.u16();
+        // draws and array bases are no input of the uniform block; any other subcommand may be
+        if !matches!(sub, DRAW_SIZED | DRAW_INDEXED) && !(LOAD_ARRAYBASE..=LOAD_ARRAYBASE | 0xF).contains(&sub) {
+            self.uniform_dirty = true;
+        }
         match sub {
             LOAD_VIEWPORT_RENDER => {
                 let v = Viewport { left: r.f32(), top: r.f32(), width: r.f32(), height: r.f32(), znear: r.f32(), zfar: r.f32() };
@@ -1871,6 +1893,7 @@ impl GxState {
         self.reset_frame_scoped();
     }
     fn reset_frame_scoped(&mut self) {
+        self.uniform_dirty = true;
         self.palette = None; // a palette never outlives the frame
         self.pose_tags = [0; 10];
         self.pose_cam = 0;

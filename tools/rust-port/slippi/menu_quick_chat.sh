@@ -9,14 +9,18 @@
 # (slippi_online_b_unranked_css_chat.txt) and again on game 2's (slippi_back_b_chat.txt), after the set's link was
 # handed over in memory. A lingers 5 s after each game, so B is back first and chats while A's select is up.
 # Checks, each side: a bubble for 0x88 on both selects (A: B's message, player != A's; B: its own echo), both games
-# played (2 matches, the select for game 3 reached), no crash report, no desync.
+# played (2 matches, the select for game 3 reached), game 2's select took the link in memory, no crash, no desync.
 # usage: menu_quick_chat.sh OUTDIR [--mm-port P]    (EXE=<melee exe>, GW_ISO_VANILLA from .env)
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; repo="$(cd "$here/../../.." && pwd)"
 ws="${GW_WORKSPACE:-$repo}"; set -a; . "$ws/.env" >/dev/null 2>&1; set +a
 B="${EXE:-$repo/build/cargo/${PROFILE:-fast}/melee.exe}"; O=$1; shift; mkdir -p "$O"
+# the sides run from rust/: a relative exe or out dir is taken from here
+B="$(cd "$(dirname "$B")" && pwd)/$(basename "$B")"; O="$(cd "$O" && pwd)"
 mmp=$((43470 + RANDOM % 200))
 while [ $# -gt 0 ]; do case "$1" in --mm-port) mmp=$2; shift ;; esac; shift; done
+# the one-window loop: the set's link is handed to the rematch select in memory (the owner's path), never a relaunch
+unset MELEE_SLIPPI_INPROCESS
 export MELEE_INPUT=n MELEE_VOLUME=0 MELEE_WINDOW_HIDDEN=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_KEYBOARD=0
 M="$repo/tools/rust-port/menus"
 rm -rf "$O"/*.csv "$O"/*.log
@@ -41,9 +45,10 @@ kill $mm 2>/dev/null; wait $mm 2>/dev/null
 fail=0; bad() { echo "FAIL: $*"; fail=1; }
 for s in a b; do echo "== $s"; grep -E "online css: (chat|entered|rematch)|back to the select for game|match over at game frame|HARD desyncs|crash report|panicked|access violation|SIGSEGV" "$O/$s-menu.log" | sed 's/^/  /'; done
 echo "exit: a $ra, b $rb"
-# a signal (SIGSEGV 139, abort 134) or the run's timeout (124)
-[ $ra -ge 124 ] && bad "a: exit $ra (a crash or a hang)"
-[ $rb -ge 124 ] && bad "b: exit $rb (a crash or a hang)"
+# each side ends by itself at its frame cap (exit 0); anything else is a crash, a hang (72, the hang watchdog; 124 the
+# run's timeout), a signal (SIGSEGV 139, abort 134) or a missing exe
+[ $ra = 0 ] || bad "a: exit $ra (a crash or a hang)"
+[ $rb = 0 ] || bad "b: exit $rb (a crash or a hang)"
 for s in a b; do
   L="$O/$s-menu.log"
   grep -qiE "crash report|panicked|access violation|SIGSEGV" "$L" && bad "$s: crashed (log)"
@@ -54,6 +59,10 @@ for s in a b; do
   first=$(head -n "$g2" "$L" | grep -c "online css: chat: bubble row [0-9]*: player [0-9] message 0x88")
   second=$(sed -n "$g2,\$p" "$L" | grep -c "online css: chat: bubble row [0-9]*: player [0-9] message 0x88")
   echo "$s: 0x88 bubbles: $first on game 1's select, $second on game 2's"
+  # game 2's select took the set's link in memory (the in-process handoff, as the owner's crash had it)
+  # (logged as that select is set up, between game 1's end and game 2's)
+  m1=$(grep -n "match over at game frame" "$L" | sed -n 1p | cut -d: -f1); m2=$(grep -n "match over at game frame" "$L" | sed -n 2p | cut -d: -f1)
+  sed -n "${m1:-1},${m2:-\$}p" "$L" | grep -q "online css: link: handed to the select (in memory)" || bad "$s: game 2's select did not take the link in memory"
   [ "$first" -ge 1 ] || bad "$s: no 0x88 bubble on the first select (the scenario did not happen)"
   [ "$second" -ge 1 ] || bad "$s: no 0x88 bubble on the rematch select (the scenario did not happen)"
 done

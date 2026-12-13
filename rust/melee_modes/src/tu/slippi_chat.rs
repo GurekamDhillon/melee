@@ -612,7 +612,8 @@ pub unsafe fn enter() {
 
 /// Every part of the model under `joint` the draw reads is there (a pointer an unresolved extern left null would fault
 /// in the draw: `setupArrayDesc` on a PObj's vertex list, the material and texture setup on its MObj / TObj): each
-/// joint's DObjs have a material, every texture an image with its texels, every PObj a vertex list and a display list.
+/// joint's DObjs have a material (MObjLoad copies its colours unchecked), every texture an image with its texels, every
+/// PObj a vertex list and a display list. The static model only: the files' animations carry no externs.
 unsafe fn model_whole(joint: *mut HSD_Joint) -> Result<(), &'static str> {
     if joint.is_null() {
         return Err("no joint");
@@ -630,7 +631,7 @@ unsafe fn model_whole(joint: *mut HSD_Joint) -> Result<(), &'static str> {
             let mut d = (*j).u.dobjdesc;
             while !d.is_null() {
                 let m = (*d).mobjdesc;
-                if m.is_null() {
+                if m.is_null() || (*m).mat.is_null() {
                     return Err("a DObj without a material");
                 }
                 let mut t = (*m).texdesc;
@@ -938,8 +939,10 @@ mod tests {
             image.image_ptr = texels.as_mut_ptr();
             let mut tex = _HSD_TObjDesc::zeroed();
             tex.imagedesc = &mut image;
+            let mut colours = HSD_Material::zeroed();
             let mut mat = _HSD_MObjDesc::zeroed();
             mat.texdesc = &mut tex;
+            mat.mat = &mut colours;
             let mut pobj = HSD_PObjDesc::zeroed();
             pobj.verts = &mut verts;
             pobj.display = display.as_mut_ptr();
@@ -960,6 +963,9 @@ mod tests {
             dobj.mobjdesc = core::ptr::null_mut();
             assert!(model_whole(&mut root).is_err(), "a DObj without its material");
             dobj.mobjdesc = &mut mat;
+            mat.mat = core::ptr::null_mut();
+            assert!(model_whole(&mut root).is_err(), "a material without its colours");
+            mat.mat = &mut colours;
             // a sibling's model is walked too
             root.child = core::ptr::null_mut();
             root.next = &mut child;

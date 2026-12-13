@@ -1597,6 +1597,8 @@ impl RetailPlay {
         let on_results = self.engine().map_or(self.cur.1, |e| e.mode_scene().1) as u32 == melee_types::GS_RESULTS;
         crate::ladder_client::ui_tick(self.settings.as_mut().unwrap(), fight, notice, on_results);
         let o = self.settings.as_mut().unwrap();
+        // the CONTROLS live views write controllers.ini at each change: not while an online match is fought
+        o.controls.online_fight = matches!(fight, crate::ladder_client::Fight::Online);
         // a rollback run whose GX decode is on its thread cannot switch interpolation on: its row saves for the next
         // launch instead of applying (rv45)
         crate::play_net::sync_interp_row(o, crate::play_net::interp_locked());

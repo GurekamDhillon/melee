@@ -167,14 +167,44 @@ impl Default for Rings {
     }
 }
 
-/// The port and values the views show for `device`: a gamepad family's first pad, or the first GC adapter port (a pad
-/// script's port stands in for one in test runs: its values are the same console format).
-pub fn take_snap(pads: &PadSystem, live: &[PADStatus; 4], device: Device) -> Snap {
-    let mut s = Snap { device, port: None, raw: None, out: PADStatus::zeroed(), rings: Rings::default(), other_profile: false };
+/// The port `device` plays on for the views, a press-to-bind and their mask: a gamepad of that family whose port the
+/// game reads from it (not a slot the GC adapter took over), the one being used when there are two (`prefer`, the last
+/// pick, while it is in use or nothing else is); a GC adapter port (`prefer`: the port that opened the check), a pad
+/// script's port standing in for one in test runs (the same console format).
+pub fn device_port(pads: &PadSystem, device: Device, prefer: Option<usize>) -> Option<usize> {
     match device {
         Device::Pad(f) => {
-            let Some(i) = pads.last_raw.iter().position(|r| r.as_ref().is_some_and(|r| r.family == f)) else { return s };
-            let g = pads.last_raw[i].as_ref().unwrap();
+            let ours = |i: usize| pads.sources[i] == Source::Gamepad && pads.last_raw[i].as_ref().is_some_and(|r| r.family == f);
+            let busy = |i: usize| {
+                pads.last_raw[i].as_ref().is_some_and(|g| {
+                    let m = |x: i16, y: i16| mag(ctl::stick_unit(x, y));
+                    !g.buttons.is_empty() || m(g.left_x, g.left_y) > 0.3 || m(g.right_x, g.right_y) > 0.3 || g.trigger_l > 9830 || g.trigger_r > 9830
+                })
+            };
+            let cand: Vec<usize> = (0..4).filter(|&i| ours(i)).collect();
+            let keep = prefer.filter(|p| cand.contains(p));
+            match keep {
+                Some(p) if busy(p) || !cand.iter().any(|&i| busy(i)) => Some(p),
+                _ => cand.iter().copied().find(|&i| busy(i)).or(keep).or(cand.first().copied()),
+            }
+        }
+        Device::GameCube => {
+            let adapter: Vec<usize> = (0..4).filter(|&i| pads.sources[i] == Source::Adapter).collect();
+            let cand = if adapter.is_empty() { (0..4).filter(|&i| pads.sources[i] == Source::Script).collect() } else { adapter };
+            prefer.filter(|p| cand.contains(p)).or(cand.first().copied())
+        }
+        Device::Keyboard => None,
+    }
+}
+
+/// The values the views show for `device` on its port ([`device_port`]).
+pub fn take_snap(pads: &PadSystem, live: &[PADStatus; 4], device: Device, prefer: Option<usize>) -> Snap {
+    let mut s = Snap { device, port: None, raw: None, out: PADStatus::zeroed(), rings: Rings::default(), other_profile: false };
+    let port = device_port(pads, device, prefer);
+    match device {
+        Device::Pad(f) => {
+            let Some(i) = port else { return s };
+            let Some(g) = pads.last_raw[i].as_ref() else { return s };
             s.port = Some(i);
             s.raw = Some(Raw {
                 l: ctl::stick_unit(g.left_x, g.left_y),
@@ -185,14 +215,13 @@ pub fn take_snap(pads: &PadSystem, live: &[PADStatus; 4], device: Device) -> Sna
             s.out = live[i];
             s.rings = match pads.profiles.as_ref().and_then(|set| set.for_port(i, g)) {
                 Some(p) => {
-                    s.other_profile = p.name != f.name();
+                    s.other_profile = !p.name.eq_ignore_ascii_case(f.name());
                     Rings::of(p)
                 }
                 None => Rings::aurora(&pads.dead_zones),
             };
         }
         Device::GameCube => {
-            let port = (0..4).find(|&i| pads.sources[i] == Source::Adapter).or_else(|| (0..4).find(|&i| pads.sources[i] == Source::Script));
             if let Some(i) = port {
                 s.port = Some(i);
                 s.out = live[i];
@@ -210,8 +239,9 @@ fn mag((x, y): (f32, f32)) -> f32 {
 /// One tick of the open view: its presses (`State::nav`, edges of PAD_* bits), its sampling, its writes.
 pub fn tick(o: &mut crate::settings_overlay::Overlay, pads: &mut PadSystem, live: &[PADStatus; 4]) {
     let dev = o.controls.device.unwrap_or(Device::Keyboard);
-    let snap = take_snap(pads, live, dev);
+    let snap = take_snap(pads, live, dev, o.controls.view_port);
     o.controls.snap = Some(snap);
+    o.controls.view_port = snap.port;
     let nav = std::mem::take(&mut o.controls.nav);
     let kb = std::mem::take(&mut o.controls.nav_kb);
     let leave = nav & PAD_BUTTON_START != 0;
@@ -227,7 +257,8 @@ pub fn tick(o: &mut crate::settings_overlay::Overlay, pads: &mut PadSystem, live
             }
             if dev == Device::GameCube {
                 // the input check shows B and Start too: Escape, or B held a second, goes back
-                let held = live.iter().any(|p| p.err == PAD_ERR_NONE && p.button & PAD_BUTTON_B != 0);
+                // B held on the checked port (the one that opened it), not any port's
+                let held = snap.port.is_some_and(|i| live[i].err == PAD_ERR_NONE && live[i].button & PAD_BUTTON_B != 0);
                 v.hold_b = if held { v.hold_b + 1 } else { 0 };
                 if kb & PAD_BUTTON_B != 0 || v.hold_b >= 60 {
                     o.controls.view = None;

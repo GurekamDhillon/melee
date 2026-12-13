@@ -89,6 +89,12 @@ pub struct State {
     /// The port of the device a view or a press-to-bind reads: the overlay masks it from the game too (its stick is
     /// what the player moves), as it masks the port that opened it.
     pub mask_port: Option<usize>,
+    /// The port the open view (or a press-to-bind) reads, kept between ticks (controls_view::device_port's `prefer`):
+    /// a GameCube check starts on the port that opened the overlay.
+    pub view_port: Option<usize>,
+    /// An online match is being fought (the caller sets it each tick): the live views, calibration and Remap all write
+    /// controllers.ini on the game thread at each change, which the in-fight frame budget does not allow, so they wait.
+    pub online_fight: bool,
     /// What the view draws, taken each tick while it is open.
     pub snap: Option<crate::controls_view::Snap>,
     /// Ticks the view has been open (its blinking prompt).
@@ -188,7 +194,7 @@ impl State {
     /// The family's own profile (its section of the file), if it has one.
     pub(crate) fn own_profile(&self, f: Family) -> Option<Profile> {
         let text = std::fs::read_to_string(self.profiles().0).ok()?;
-        ProfileSet::parse_own(&text).profiles.into_iter().find(|p| p.name == f.name())
+        ProfileSet::parse_own(&text).profiles.into_iter().find(|p| p.name.eq_ignore_ascii_case(f.name()))
     }
 }
 
@@ -264,6 +270,9 @@ fn build(st: &State, pads: &PadSystem, device: Device) -> Vec<Row> {
     v
 }
 
+/// The notice when a live view, calibration or Remap all is asked for during an online fight (DRAFT string).
+pub const FIGHT_NOTICE: &str = "Not during an online match";
+
 /// The Input check row's line on a GameCube controller.
 pub const GC_NOTE: &str = "Live input. GC input reaches the game as read.";
 
@@ -334,8 +343,9 @@ pub fn tick(o: &mut Overlay, pads: &mut PadSystem, live: &[melee_types::PADStatu
     }
     // the device a view or a press-to-bind reads: masked from the game while it does (settings_overlay.rs input)
     o.controls.mask_port = if o.controls.view.is_some() || o.listening().is_some() || o.controls.remap.is_some() {
-        o.controls.device.and_then(|d| crate::controls_view::take_snap(pads, live, d).port)
+        o.controls.device.and_then(|d| crate::controls_view::device_port(pads, d, o.controls.view_port))
     } else {
+        o.controls.view_port = None;
         None
     };
     // press-to-bind
@@ -381,6 +391,16 @@ pub fn tick(o: &mut Overlay, pads: &mut PadSystem, live: &[melee_types::PADStatu
             }
         }
         _ => {}
+    }
+    if o.controls.online_fight && (o.controls.view.is_some() || o.controls.remap.is_some()) {
+        // an online fight started with a view or a remap pass open: they wait for the menus
+        o.controls.view = None;
+        if o.controls.remap.take().is_some() && o.listening().is_some() {
+            o.finish_listen(None);
+            o.controls.listen = None;
+        }
+        o.controls.dirty = true;
+        o.set_notice(FIGHT_NOTICE);
     }
     if o.page_name() != PAGE {
         return wrote;
@@ -443,7 +463,10 @@ fn listen_poll(o: &mut Overlay, pads: &mut PadSystem, armed: bool) -> Option<Res
             ctl::key_choices().iter().position(|x| *x == k).map(|p| Ok(p as i32 + 1))
         }
         Device::Pad(f) => {
-            let Some(raw) = pads.last_raw.iter().flatten().find(|r| r.family == f) else {
+            // the pad on the port the game reads from it (not one the adapter took over), the one in use of two
+            let port = crate::controls_view::device_port(pads, Device::Pad(f), o.controls.view_port);
+            o.controls.view_port = port;
+            let Some(raw) = port.and_then(|i| pads.last_raw[i].as_ref()) else {
                 return Some(Err("Not connected: pick with left / right"));
             };
             if !armed {
@@ -473,8 +496,13 @@ fn apply(o: &mut Overlay, pads: &mut PadSystem, c: &Change) -> bool {
         o.set_notice("Let go of everything");
         return false;
     }
+    if o.controls.online_fight && [LIVE, CALIB, REMAP].iter().any(|k| key == format!("action:{k}")) {
+        o.set_notice(FIGHT_NOTICE);
+        return false;
+    }
     if key == format!("action:{LIVE}") || key == format!("action:{CALIB}") {
         o.controls.view = Some(if key.ends_with(LIVE) { crate::controls_view::View::live() } else { crate::controls_view::View::calib() });
+        o.controls.view_port = o.owner_port();
         o.controls.nav = 0;
         o.controls.blink = 0;
         return false;

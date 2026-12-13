@@ -877,6 +877,11 @@ impl Overlay {
         self.pages[self.page].name
     }
 
+    /// The port that opened it (None: the keyboard, before a pad took it).
+    pub fn owner_port(&self) -> Option<usize> {
+        self.owner
+    }
+
     /// The CONTROLS row waiting for a press, if any.
     pub fn listening(&self) -> Option<&str> {
         self.listen.as_ref().map(|l| l.0.as_str())

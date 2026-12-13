@@ -1849,7 +1849,14 @@ unsafe fn skin_csp_image(ck: i32, costume: i32) -> *mut HSD_ImageDesc {
     }
     let (w, ht, size, fmt) = (ext::GxTex_Width(h), ext::GxTex_Height(h), ext::GxTex_ImageSize(h), ext::GxTex_Format(h));
     // what HSD_TObj draws without a palette (tobj.rs: 0..=6 and CMPR)
-    if !matches!(fmt, 0..=6 | 0xE) || w < 1 || ht < 1 || w > 1024 || ht > 1024 || size < 1 {
+    // the texels the renderer reads for w x h in that format (4x4 / 8x4 / 8x8 tiles), never more than the file holds
+    let need = match fmt {
+        0 | 0xE => ((w + 7) / 8) * ((ht + 7) / 8) * 32,
+        1 | 2 => ((w + 7) / 8) * ((ht + 3) / 4) * 32,
+        6 => ((w + 3) / 4) * ((ht + 3) / 4) * 64,
+        _ => ((w + 3) / 4) * ((ht + 3) / 4) * 32,
+    };
+    if !matches!(fmt, 0..=6 | 0xE) || w < 1 || ht < 1 || w > 1024 || ht > 1024 || size < need {
         ext::OSReport(c"skins: ck %d costume %d: its portrait has an unusable format %d (a palette?): its colour's shows\n".as_ptr(), &[Va::I32(ck), Va::I32(costume), Va::I32(fmt)]);
         ext::GxTex_Close(h);
         return null_mut();

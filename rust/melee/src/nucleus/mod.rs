@@ -967,6 +967,10 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
             let (csp, stock) = (art(&f.csp, "csp"), art(&f.stock, "stock"));
             input.push(install::CostumeIn { file_id: f.id, filename: f.filename.clone(), color: f.color.clone(), data: d, csp, stock });
         }
+        // a stop or pause during the pictures' fetch installs nothing (as during the downloads)
+        if sh.stopped() {
+            return paused();
+        }
         let _ = std::fs::create_dir_all(&sh.mods);
         install::install_costumes(&sh.mods, &post, input, &mut log)
     } else {

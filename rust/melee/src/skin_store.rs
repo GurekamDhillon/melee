@@ -240,8 +240,14 @@ impl Store {
         };
         let prov = std::fs::read(got.dat.with_extension("json")).ok().and_then(|b| Json::parse(&String::from_utf8_lossy(&b)).ok());
         let pstr = |k: &str| prov.as_ref().and_then(|j| j.get(k)).and_then(Json::str).unwrap_or("").to_string();
-        let urls = match (prov.as_ref().and_then(|j| j.get("csp_url")), prov.as_ref().and_then(|j| j.get("stock_url"))) {
-            // a cache entry from before the art was carried: ask the API once for the pictures' addresses
+        let num = |k: &str| match prov.as_ref().and_then(|j| j.get(k)) {
+            Some(Json::Num(n)) => *n as i64,
+            _ => 0,
+        };
+        // the cache is by hash: the same bytes fetched for another post carry that post's addresses, not this one's
+        let ours = num("nucleus_mod") == src.nucleus_mod && num("nucleus_file") == src.nucleus_file;
+        let urls = match (prov.as_ref().and_then(|j| j.get("csp_url")).filter(|_| ours), prov.as_ref().and_then(|j| j.get("stock_url")).filter(|_| ours)) {
+            // a cache entry from before the art was carried (or another post's): ask the API once for the addresses
             (None, None) => self.info(src.nucleus_mod, src.nucleus_file).map(|i| (i.csp_url, i.stock_url)).unwrap_or_default(),
             _ => (pstr("csp_url"), pstr("stock_url")),
         };
@@ -259,6 +265,8 @@ impl Store {
         if url.is_empty() {
             return None;
         }
+        // the API may give a media-relative path (catalog::media_full)
+        let url = &catalog::media_full(url);
         if !self.media_ok(url) {
             eprintln!("skins: {label}: the {what} is not on the Nucleus media host - default art");
             return None;
@@ -510,14 +518,24 @@ pub fn write_mod(mods: &Path, src: &SkinSource, prov: &Provenance, dat: &[u8], p
     // the portrait and the stock icon, each its own .gxtex in the skin's folder
     let mut art: Vec<(String, Vec<u8>)> = Vec::new();
     for (key, png, size, what) in [("csp", csp, crate::skin_art::CSP_SIZE, "portrait"), ("stock", stock, crate::skin_art::STOCK_SIZE, "stock icon")] {
-        let Some(png) = png else { continue };
-        match crate::skin_art::png_to_gxtex(png, size) {
-            Ok(g) => {
-                let rel = format!("skins/{key_}/{key}.gxtex", key_ = install_key(src));
+        let rel = format!("skins/{key_}/{key}.gxtex", key_ = install_key(src));
+        let made = match png.map(|p| crate::skin_art::png_to_gxtex(p, size)) {
+            Some(Ok(g)) => Some(g),
+            Some(Err(e)) => {
+                eprintln!("skins: {}: the {what} is not carried ({e})", src.short());
+                None
+            }
+            None => None,
+        };
+        // a reinstall whose picture could not be had this time keeps the one the skin already carries
+        let kept = || std::fs::read(mods.join(mod_id(src)).join("files").join(&rel)).ok().filter(|g| g.len() >= 64 && g.starts_with(b"GXTX"));
+        match made.or_else(kept) {
+            Some(g) => {
                 cos += &format!(", \"{key}\": {}", catalog::q(&rel));
                 art.push((rel, g));
             }
-            Err(e) => eprintln!("skins: {}: the {what} is not carried ({e}) - default art", src.short()),
+            None if png.is_some() => eprintln!("skins: {}: the {what}: default art", src.short()),
+            None => {}
         }
     }
     cos += &format!(", \"source\": {{\"nucleus_mod\": {}, \"nucleus_file\": {}, \"sha256\": \"{}\"", src.nucleus_mod, src.nucleus_file, src.hex());
@@ -1016,6 +1034,12 @@ mod tests {
         let api = mock.count("/api/public/v1/mods/5040");
         st.install(&s).unwrap();
         assert_eq!(mock.count("/api/public/v1/mods/5040"), api);
+        // a reinstall whose pictures cannot be had this time keeps the ones the skin carries
+        mock.route("/media/csp.png", 503, b"");
+        mock.route("/media/stock.png", 404, b"");
+        let line = install_line(&st, &s).unwrap();
+        assert!(line.contains("\"csp\": true") && line.contains("\"stock\": true"), "{line}");
+        assert_eq!(std::fs::read(skin.join("csp.gxtex")).unwrap(), c);
     }
 
     #[test]

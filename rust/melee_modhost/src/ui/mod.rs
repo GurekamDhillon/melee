@@ -1862,11 +1862,13 @@ impl PresHost {
         let sh = self.shared.borrow();
         let m = sh.masked_ports();
         let pass = sh.pass;
+        // `gd_ui_strip` takes its buttons from every port, captured or not (online too: the Envoy pause keeps the D-pad)
         std::array::from_fn(|p| {
+            let strip = sh.strip[p] as u32;
             if m >> p & 1 == 0 {
-                0
+                strip
             } else {
-                (!pass & 0xFFFF) | 1 << 16 | if pass & PASS_STICK_X != 0 { 1 << 17 } else { 0 }
+                (!pass & 0xFFFF) | strip | 1 << 16 | if pass & PASS_STICK_X != 0 { 1 << 17 } else { 0 }
             }
         })
     }

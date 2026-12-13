@@ -357,6 +357,10 @@ pub struct RetailPlay {
     detach: crate::play_net::Detacher,
     /// Offline input delay (practice parity, input_delay.rs): matches only, never under netplay / a replay feed.
     pub delay_line: crate::input_delay::DelayLine,
+    /// The gd-ui capture masks of the last tick (PresHost::port_masks) and the buttons held from a capture's release,
+    /// kept from the game until released (as the settings overlay's close swallows).
+    ui_capture: [u32; 4],
+    ui_swallow: [u16; 4],
     hud_rates: crate::np_hud::HudRates,
     /// A match scene was entered: the session takes the engine at the next tick.
     arm: bool,
@@ -444,7 +448,7 @@ impl RetailPlay {
             matches: 0, quit_after, max_frames, shot_dir,
             shot_ages: if shot_ages.is_empty() { vec![90] } else { shot_ages },
             shot_pending: None, scene_tick: false, sss_hover_logged: -1, quit: false, failed: None, interp: false, skip_intro: false, audio_on: false, audio: None,
-            rec: None, feed: None, net: None, sync: None, hosted: false, hosted_g: None, rollback_mode: false, detach: Default::default(), delay_line: crate::input_delay::DelayLine::new(0), hud_rates: Default::default(), arm: false, practice: None, settings: None, setflow: crate::setflow::SetFlowLayer::new(), shared: None, hud_request: None, perf: None, pacing: None, video: Vec::new(),
+            rec: None, feed: None, net: None, sync: None, hosted: false, hosted_g: None, rollback_mode: false, detach: Default::default(), delay_line: crate::input_delay::DelayLine::new(0), ui_capture: [0; 4], ui_swallow: [0; 4], hud_rates: Default::default(), arm: false, practice: None, settings: None, setflow: crate::setflow::SetFlowLayer::new(), shared: None, hud_request: None, perf: None, pacing: None, video: Vec::new(),
             lab: None, lab_gfx: None, lab_clock: 0, lab_cmds: Vec::new(), lab_cmds_host: 0, lab_frame: None, lab_seed: 12345, lab_audio_held: false, lab_launch: false, dumped: 0, last_dump_frame: None, menu_presents: 0, dump_buf: Vec::new(),
             spec_server: None, spec_client: None, ctl: None, rticks: 0, seek_base: None, seek_snaps: Vec::new(), browser: Default::default(), exit_req: None, room_report: None, pose_rig: None, frame_tick: 0, presented_tick: None, frame_scene: 0xFF, boot_menu: std::env::var("MELEE_BOOT_MENU").is_ok_and(|v| v == "1"),
             envoy_fx: Default::default(),
@@ -1175,12 +1179,23 @@ impl RetailPlay {
                     }
                 }
             }
+            let pre = four;
             u.input(&mut four, &pres_frame);
+            // a capture let go (its B / A): the buttons still held stay from the game until released, as the overlay's
+            let now = u.port_masks();
+            for p in 0..4 {
+                self.ui_swallow[p] &= pre[p].button;
+                if self.ui_capture[p] & melee_platform::pad_read::MASK_ANALOG != 0 && now[p] & melee_platform::pad_read::MASK_ANALOG == 0 && self.feed.is_none() {
+                    self.ui_swallow[p] = pre[p].button;
+                }
+                four[p].button &= !self.ui_swallow[p];
+            }
+            self.ui_capture = now;
         }
         // the masks reach what holds input read before them (input_delay::compose_masks): the early-input sampler (its
         // hints carry what the confirmed input will, never a menu's presses) and the offline input delay's queue (a
         // menu's input queued there must not reach the match once the menu closes)
-        let ui_ports = self.ui.as_ref().map_or([0; 4], |u| u.port_masks());
+        let ui_ports: [u32; 4] = std::array::from_fn(|p| melee_platform::pad_read::merge_mask(self.ui.as_ref().map_or(0, |_| self.ui_capture[p]), self.ui_swallow[p] as u32));
         let (queue_mask, sampler_mask) = crate::input_delay::compose_masks(self.feed.is_some(), link_owns, self.link_swallow(), overlay_mask, ui_ports, chat_taken);
         for (i, m) in sampler_mask.iter().enumerate() {
             pads.ui_mask[i].store(*m, std::sync::atomic::Ordering::Release);

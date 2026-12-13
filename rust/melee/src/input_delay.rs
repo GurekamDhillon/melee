@@ -61,9 +61,10 @@ impl DelayLine {
 
 /// What the UIs took from each port this tick, for (the offline delay queue, the early-input sampler), as UiMask values
 /// (melee_platform::pad_read). A replay feed: nothing (it is never masked). A link confirmation or screen: every port
-/// whole, else the buttons its answer still holds; the settings overlay's [`crate::settings_overlay::Overlay::masked`];
-/// a gd-ui exclusive capture (`PresHost::port_masks`). Chat's typing port goes to the sampler only: chat steps its
-/// keyboard from the delayed pads themselves, so masking its queue would leave it reading neutral.
+/// whole, else the buttons its answer still holds; the settings overlay's [`crate::settings_overlay::Overlay::masked`]
+/// (these two read the live pads, so their masks reach the queue too). A gd-ui capture (`PresHost::port_masks` and the
+/// buttons held from its release) and chat's typing port go to the sampler only: they read the delayed pads
+/// themselves, so masking the queue would leave them reading neutral, and what they consume is already theirs.
 pub fn compose_masks(feed: bool, link_owns: bool, link_swallow: [u16; 4], overlay: [u32; 4], ui: [u32; 4], chat: [bool; 4]) -> ([u32; 4], [u32; 4]) {
     use melee_platform::pad_read::{merge_mask, MASK_FULL};
     if feed {
@@ -71,9 +72,9 @@ pub fn compose_masks(feed: bool, link_owns: bool, link_swallow: [u16; 4], overla
     }
     let q: [u32; 4] = std::array::from_fn(|p| {
         let link = if link_owns { MASK_FULL } else { link_swallow[p] as u32 };
-        merge_mask(merge_mask(link, overlay[p]), ui[p])
+        merge_mask(link, overlay[p])
     });
-    let s = std::array::from_fn(|p| if chat[p] { MASK_FULL } else { q[p] });
+    let s = std::array::from_fn(|p| if chat[p] { MASK_FULL } else { merge_mask(q[p], ui[p]) });
     (q, s)
 }
 
@@ -153,8 +154,10 @@ mod tests {
         // its held answer, the overlay's port, a gd-ui capture passing Start and the stick's X, chat's port
         let gdui = (!(PAD_BUTTON_START as u32) & 0xFFFF) | MASK_ANALOG | MASK_KEEP_X;
         let (q, s) = compose_masks(false, false, [PAD_BUTTON_A, 0, 0, 0], [0, MASK_FULL, 0, 0], [0, 0, gdui, 0], [false, false, false, true]);
-        assert_eq!(q, [PAD_BUTTON_A as u32, MASK_FULL, gdui, 0]);
-        assert_eq!(s, [PAD_BUTTON_A as u32, MASK_FULL, gdui, MASK_FULL], "chat: the sampler only");
+        assert_eq!(q, [PAD_BUTTON_A as u32, MASK_FULL, 0, 0], "gd-ui and chat read the delayed pads: not the queue");
+        assert_eq!(s, [PAD_BUTTON_A as u32, MASK_FULL, gdui, MASK_FULL], "the sampler gets every mask");
+        assert_eq!(merge_mask(PAD_BUTTON_A as u32, PAD_BUTTON_B as u32), (PAD_BUTTON_A | PAD_BUTTON_B) as u32);
+        assert_eq!(merge_mask(gdui, gdui), gdui, "both keep the stick's X");
         let mut p = PADStatus::zeroed();
         (p.button, p.stickX, p.stickY, p.triggerLeft) = (PAD_BUTTON_START | PAD_BUTTON_B, 40, 50, 60);
         apply_mask(&mut p, gdui);

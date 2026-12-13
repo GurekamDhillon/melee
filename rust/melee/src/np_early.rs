@@ -128,7 +128,7 @@ impl EarlySender {
                     } else {
                         let mut st = [melee_platform::pad::pad_disconnected(); melee_platform::pad::PAD_CHANMAX];
                         sampler.read(&mut st);
-                        if st[0].err != 0 {
+                        if st[0].err != 0 || !sampler.hint_ok(0) {
                             continue;
                         }
                         st[0]

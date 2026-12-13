@@ -135,6 +135,9 @@ pub const MASK_ANALOG: u32 = 1 << 16;
 pub const MASK_KEEP_X: u32 = 1 << 17;
 /// [`UiMask`]: the whole pad neutral (connection state kept).
 pub const MASK_FULL: u32 = MASK_ANALOG | 0xFFFF;
+/// [`UiMask`]: a UI may take this port at its next read (the settings overlay opened from the keyboard, before a pad
+/// moved in it): the pad reaches the game as read now, but no early-input hint is sent for it ([`PadSampler::hint_ok`]).
+pub const MASK_PENDING: u32 = 1 << 18;
 
 /// Apply a [`UiMask`] value to one port's pad. Masks combine with `|`, except that [`MASK_KEEP_X`] only holds where no
 /// other mask took the stick: combine with [`merge_mask`].
@@ -187,6 +190,11 @@ pub struct PadSampler {
 }
 
 impl PadSampler {
+    /// Whether an early-input hint may be sent for `port` now (no UI is about to take it: [`MASK_PENDING`]).
+    pub fn hint_ok(&self, port: usize) -> bool {
+        self.ui_mask[port].load(Ordering::Acquire) & MASK_PENDING == 0
+    }
+
     pub fn read(&mut self, st: &mut [PADStatus; PAD_CHANMAX]) {
         // the CONTROLS page changed the mapping: take the new tables (a counter compare, a copy only on a change)
         if let Ok(c) = self.controls.try_lock() {

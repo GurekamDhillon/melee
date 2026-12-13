@@ -1,8 +1,9 @@
 //! UI text: real fonts as signed-distance glyphs on the UI atlas (gd-ui-v1.1).
 //!
-//! Eight faces ship with the host (rust/melee_gx/assets/fonts, SIL OFL 1.1, subset by
+//! A monochrome Noto Emoji subset supplies missing chat emoji for every face, including SIS.
+//! Eight primary faces ship with the host (rust/melee_gx/assets/fonts, SIL OFL 1.1, subset by
 //! tools/rust-port/fonts/subset_fonts.py): Inter Regular/Bold, JetBrains Mono Regular/Bold, and the `FACE_DISPLAY` ..
-//! `FACE_TAG` faces below. Every glyph of the fixed set (ASCII, Latin-1, the kit symbols) is rasterized once, when the atlas is built, at 2x supersampling and turned
+//! `FACE_TAG` faces below. Every glyph of the fixed set (ASCII, Latin-1, kit symbols and chat emoji) is rasterized once, when the atlas is built, at 2x supersampling and turned
 //! into a single-channel SDF tile (`SDF_EM` texels per em, `SDF_RANGE` texels of spread) in the atlas alpha. The
 //! shader decodes it with a linear sampler (instance flag [`crate::ui::Q_SDF`]), so one tile serves every size and DPI
 //! and text stays inside the single UI batch.
@@ -10,7 +11,7 @@
 //! Layout is table lookups only: per-face advances, bearings and an ASCII kern table baked at build. Laying out a
 //! string never allocates and never touches the font files again.
 
-use crate::ui::{glyph_char, Atlas, AtlasRect, ATLAS, N_GLYPHS};
+use crate::ui::{glyph_char, Atlas, AtlasRect, ATLAS, LEGACY_GLYPHS, N_GLYPHS};
 use ab_glyph::{Font, FontRef, ScaleFont};
 
 pub const FACE_SANS: usize = 0;
@@ -239,7 +240,11 @@ struct RasterFace {
 }
 
 fn raster_face(idx: usize, s: &mut Scratch) -> RasterFace {
-    let font = FontRef::try_from_slice(FONT_FILES[idx]).expect("bundled UI font");
+    raster_font(FONT_FILES[idx], s)
+}
+
+fn raster_font(data: &[u8], s: &mut Scratch) -> RasterFace {
+    let font = FontRef::try_from_slice(data).expect("bundled UI font");
     let upem = font.units_per_em().unwrap_or(1000.0);
     let hi = SDF_EM * SS as f32; // supersampled px per em
     let sf = font.as_scaled(ab_glyph::PxScale::from(hi * font.height_unscaled() / upem));
@@ -346,6 +351,10 @@ fn place_face(atlas: &mut Atlas, rf: &RasterFace, fallback: Option<&Face>) -> Fa
 /// ~35 ms each on one core), then placed in a fixed order, so the page is the same as a one-thread build: mono first
 /// (it carries the symbols the sans faces lack), then the faces that fall back to it.
 pub fn build_faces(atlas: &mut Atlas) -> [Face; N_FACES] {
+    build_faces_inner(atlas, true)
+}
+
+fn build_faces_inner(atlas: &mut Atlas, emoji: bool) -> [Face; N_FACES] {
     let next = std::sync::atomic::AtomicUsize::new(0);
     let out: Vec<std::sync::Mutex<Option<RasterFace>>> = (0..N_FILES).map(|_| std::sync::Mutex::new(None)).collect();
     let work = || {
@@ -375,7 +384,22 @@ pub fn build_faces(atlas: &mut Atlas) -> [Face; N_FACES] {
     let bcast = place_face(atlas, &rf[FACE_BROADCAST], Some(&sans_b));
     let tag = place_face(atlas, &rf[FACE_TAG], Some(&mono_b));
     let sis = Face { glyphs: sans.glyphs, cap: sans.cap, kern: sans.kern.clone() };
-    [sans, sans_b, mono, mono_b, disp, body, bcast, tag, sis]
+    let mut faces = [sans, sans_b, mono, mono_b, disp, body, bcast, tag, sis];
+    if emoji {
+        // Append only after the original faces: existing UVs, metrics and pixels stay unchanged.
+        // Each selected face gets first refusal; only missing scalar emoji use Noto.
+        let rf_emoji = raster_font(include_bytes!("../assets/fonts/NotoEmoji-Regular.ttf"), &mut Scratch::default());
+        let fallback = place_face(atlas, &rf_emoji, None);
+        for (idx, face) in faces.iter_mut().enumerate() {
+            let source = if idx == FACE_SIS { FACE_SANS } else { idx };
+            for i in LEGACY_GLYPHS..N_GLYPHS {
+                if !rf[source].glyphs[i].has {
+                    face.glyphs[i] = fallback.glyphs[i];
+                }
+            }
+        }
+    }
+    faces
 }
 
 /// The disc's menu font as read from main.dol: `tiles` the 287 I4 32x32 glyph textures (0x200 bytes each), `chars`
@@ -483,6 +507,11 @@ pub fn fit(faces: &[Face; N_FACES], st: TextStyle, s: &str, max_w: f32) -> (usiz
     let mut prev: Option<char> = None;
     let mut n = 0usize;
     for ch in s.chars() {
+        if matches!(ch, '\u{fe0e}' | '\u{fe0f}') {
+            // Presentation selectors are invisible; this renderer always uses monochrome outlines.
+            n += 1;
+            continue;
+        }
         let ch = if st.upper { ch.to_ascii_uppercase() } else { ch };
         let k = prev.map_or(0.0, |p| f.kern(p, ch));
         let nw = w + (k + f.glyphs[crate::ui::glyph_index(ch)].adv) * st.size;
@@ -504,6 +533,9 @@ pub fn emit(faces: &[Face; N_FACES], st: TextStyle, s: &str, n: usize, x: f32, y
     let mut prev: Option<char> = None;
     let px = st.size / SDF_EM; // canvas units per tile texel
     for ch in s.chars().take(n) {
+        if matches!(ch, '\u{fe0e}' | '\u{fe0f}') {
+            continue;
+        }
         let ch = if st.upper { ch.to_ascii_uppercase() } else { ch };
         if let Some(p) = prev {
             pen += f.kern(p, ch) * st.size;
@@ -563,4 +595,75 @@ pub fn coverage(face: usize, text: &str, cap_px: f32) -> Option<(usize, usize, u
         });
     }
     Some((w, h, asc as usize, cov))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn quads(faces: &[Face; N_FACES], st: TextStyle, text: &str) -> Vec<([f32; 4], [f32; 4])> {
+        let mut q = Vec::new();
+        let (n, _) = fit(faces, st, text, 0.0);
+        emit(faces, st, text, n, 12.0, 20.0, |r, uv| q.push((r, uv)));
+        q
+    }
+
+    #[test]
+    fn chat_emoji_fallback_and_unchanged_ascii() {
+        let mut old = Atlas::new();
+        let mut new = Atlas::new();
+        // Identical allocator starting points; the reference omits the fallback installation.
+        let before = build_faces_inner(&mut old, false);
+        let after = build_faces_inner(&mut new, true);
+        assert_eq!(crate::ui::EMOJI_GLYPHS.chars().count(), N_GLYPHS - LEGACY_GLYPHS);
+        let emoji = FontRef::try_from_slice(include_bytes!("../assets/fonts/NotoEmoji-Regular.ttf")).unwrap();
+        for ch in crate::ui::EMOJI_GLYPHS.chars() {
+            assert_ne!(emoji.glyph_id(ch).0, 0, "{ch}");
+            assert_eq!(glyph_char(crate::ui::glyph_index(ch)), ch);
+            // Every subset emoji got an atlas tile on every face (the page did not run out).
+            for face in after.iter() {
+                let g = face.glyphs[crate::ui::glyph_index(ch)];
+                assert!(g.tile.w > 0 && g.tile.h > 0 && g.adv > 0.0, "{ch}");
+            }
+        }
+        let ascii: String = (0x20u8..0x7f).map(char::from).collect();
+        for face in 0..N_FACES {
+            let st = TextStyle { size: 20.0, face, upper: false };
+            let text = "gg 🔥👍";
+            assert_eq!(fit(&after, st, text, 0.0).0, 5);
+            let q = quads(&after, st, text);
+            assert_eq!(q.len(), 4, "two letters and two visible emoji, face {face}");
+            for (j, ch) in ['🔥', '👍'].into_iter().enumerate() {
+                let g = after[face].glyphs[crate::ui::glyph_index(ch)];
+                assert!(g.tile.w > 0 && g.tile.h > 0 && g.adv > 0.0);
+                assert_ne!(g.tile, after[face].glyphs[crate::ui::glyph_index('?')].tile);
+                assert_eq!(q[j + 2].1, g.tile.uv());
+                assert!((g.tile.y..g.tile.y + g.tile.h).any(|y| {
+                    (g.tile.x..g.tile.x + g.tile.w).any(|x| {
+                        new.px[(y as usize * ATLAS as usize + x as usize) * 4 + 3] > 127
+                    })
+                }), "emoji has real ink: {ch}");
+            }
+            // The controller quick-word bar is emitted through the same gd-ui TEXT_SIS path.
+            for text in [ascii.as_str(), "gg", "gl hf", "one more?", "nice"] {
+                assert_eq!(fit(&before, st, text, 0.0), fit(&after, st, text, 0.0));
+                assert_eq!(fit(&before, st, text, 60.0), fit(&after, st, text, 60.0));
+                assert_eq!(quads(&before, st, text), quads(&after, st, text));
+            }
+            assert_eq!(fit(&after, st, "❤\u{fe0f}", 0.0).1, fit(&after, st, "❤", 0.0).1);
+            assert_eq!(quads(&after, st, "❤\u{fe0f}"), quads(&after, st, "❤"));
+        }
+        // All legacy glyph tiles, including Latin-1/symbols, retain their exact pixels and metrics.
+        for face in 0..N_FACES {
+            for i in 0..LEGACY_GLYPHS {
+                let (a, b) = (before[face].glyphs[i], after[face].glyphs[i]);
+                assert_eq!((a.tile, a.ox, a.oy, a.adv), (b.tile, b.ox, b.oy, b.adv));
+                for y in a.tile.y..a.tile.y + a.tile.h {
+                    let start = (y as usize * ATLAS as usize + a.tile.x as usize) * 4;
+                    let end = start + a.tile.w as usize * 4;
+                    assert_eq!(old.px[start..end], new.px[start..end]);
+                }
+            }
+        }
+    }
 }

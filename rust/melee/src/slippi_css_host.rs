@@ -548,6 +548,14 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
     let mut mine_sel = Selections::default();
     let mut lock_at: Option<(i32, Option<u16>, u32)> = None;
     let mut hello_seen = false;
+    // test hook (MELEE_SLIPPI_TEST_LOCK_HOLD_MS=<ms>, not in real-net builds, loopback only): this side's lock-in goes out
+    // that long after the link is up, so a scripted peer has the select to itself while connected (its quick chat
+    // reaches this side's first select; tools/rust-port/slippi/menu_quick_chat.sh)
+    #[cfg(not(feature = "real-net"))]
+    let lock_hold = std::env::var("MELEE_SLIPPI_TEST_LOCK_HOLD_MS").ok().and_then(|v| v.parse::<u64>().ok()).filter(|_| crate::slippi_link::bind_ip() >> 24 == 127).map(Duration::from_millis);
+    #[cfg(feature = "real-net")]
+    let lock_hold: Option<Duration> = None;
+    let mut connected_at: Option<Instant> = None;
     loop {
         cl.poll();
         crate::chat::pump(&mut cl);
@@ -598,6 +606,7 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
         }
         match cl.status {
             Status::Connected => {
+                connected_at.get_or_insert_with(Instant::now);
                 if sc::with(|o| o.conn) != sc::CONN_SUCCESS {
                     eprintln!("online css: session: connected after {:.2}s", t0.elapsed().as_secs_f32());
                     sc::with_session(sess, |o| o.conn = sc::CONN_SUCCESS);
@@ -609,7 +618,12 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
             _ => {}
         }
         // the fallback's non-chooser holds its lock-in until the chooser's came (B8, plan G7); never otherwise
-        let held = sc::with(|o| o.hold_lock);
+        let mut held = sc::with(|o| o.hold_lock);
+        if let Some(d) = lock_hold {
+            if sent.is_none() && connected_at.is_none_or(|t| t.elapsed() < d) {
+                held = true;
+            }
+        }
         if let (Some((ck, color)), None, Status::Connected, false) = (lock, sent, cl.status, held) {
             let stage = sc::with(|o| o.lock_stage);
             // this side's rng offset goes with the lock-in (Slippi's selections carry it; the decider's is the match's):
@@ -626,9 +640,16 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
                 }
                 _ => rng_offset,
             };
+            // a skin costume goes on the Slippi wire as the retail colour it stands in for (skins everywhere Task 9); the
+            // skin itself goes in our 0xDF to a peer that announces skins, before the selections on the same channel
+            let (wire_color, own) = crate::skin_exchange::at_lock(ck, color);
+            crate::skin_exchange::own_to_env(own.as_ref());
+            if cl.peer_is_ours(melee_net::slippi::FEAT_SKINS) {
+                crate::skin_exchange::send_ours(&mut cl, p.local_port, ck, wire_color, own.as_ref());
+            }
             mine_sel = Selections {
                 character_id: ck,
-                character_color: color,
+                character_color: wire_color,
                 is_character_selected: true,
                 player_idx: p.local_port,
                 stage_id: stage.unwrap_or(0),
@@ -637,7 +658,7 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
                 ..Default::default()
             };
             cl.set_match_selections(mine_sel);
-            sent = Some((ck, color));
+            sent = Some((ck, wire_color));
             // the set's state as it was at the lock-in (the menus can be re-entered before the handoff)
             lock_at = sc::with(|o| Some((o.mode, o.lock_stage, o.game)));
             sc::with_session(sess, |o| o.local_ready = true);

@@ -1,0 +1,17 @@
+# menu_quick_chat.sh side B after a match: back on the online select for the next game (the set's link kept), wait
+# for A to be back on its select (A lingers 5 s in its match and holds its lock-in), quick chat Up, Up (0x88), then
+# pick a fighter and Start once
+until 8
+450 0000 0 0
+2 0008 0 0
+20 0000 0 0
+2 0008 0 0
+60 0000 0 0
+24 0000 0 100
+10 0000 0 0
+16 0000 100 0
+10 0000 0 0
+2 0100 0 0
+30 0000 0 0
+2 1000 0 0
+900 0000 0 0

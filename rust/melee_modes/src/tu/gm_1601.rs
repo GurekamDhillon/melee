@@ -3253,9 +3253,10 @@ pub unsafe fn gm_80168B34(ckind: CharacterKind, arg1: i32, arg2: i32) -> f32 {
     let ckind = base as CharacterKind;
     let arg1 = gm_MexVanillaKind(arg1, 0);
     let mut arg2 = arg2;
-    // Retail stock art has only its authored colour rows.
+    // Retail stock art has only its authored colour rows: a skin costume (past them) draws its `like` colour's icon,
+    // never row `arg2` (another fighter's cell) - skins_view::art_row.
     if ckind < LBL_803D51A0.len() as u32 && (arg2 < 0 || arg2 >= LBL_803D51A0[ckind as usize][0] as i32) {
-        arg2 = 0;
+        arg2 = super::skins_view::art_row(ckind as i32, arg2);
     }
     if ckind == CKind_GKoops {
         return 58.0;

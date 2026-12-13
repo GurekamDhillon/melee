@@ -639,6 +639,7 @@ fn establish_inner(args: &[String], t0: Instant, max_s: u64) -> Result<Linked, L
         ..Default::default()
     };
     let (mut sent_sel, mut remote_sel) = (false, None::<Selections>);
+    let mut connected_at: Option<Instant> = None;
     while remote_sel.is_none() || !sent_sel {
         cl.poll();
         while let Some(n) = cl.next_note() {
@@ -649,8 +650,23 @@ fn establish_inner(args: &[String], t0: Instant, max_s: u64) -> Result<Linked, L
                 }
             }
         }
-        if cl.status == Status::Connected && !sent_sel {
+        if cl.status == Status::Connected && connected_at.is_none() {
+            connected_at = Some(Instant::now());
+        }
+        // the skin exchange (skin_exchange.rs, 0xDF): our build's hello comes as the link comes up; the selections wait
+        // for it a moment (250 ms at most: a stock peer sends none), so our skin message goes before them on the same
+        // reliable channel and the peer has it when it has our selections
+        let hello_or_waited = cl.peer_hello().is_some()
+            || melee_net::slippi::our_features() & melee_net::slippi::FEAT_SKINS == 0
+            || connected_at.is_some_and(|t| t.elapsed() > Duration::from_millis(250));
+        if cl.status == Status::Connected && !sent_sel && hello_or_waited {
             sent_sel = true;
+            let own = crate::skin_exchange::own_from_env();
+            if cl.peer_is_ours(melee_net::slippi::FEAT_SKINS) && melee_net::slippi::our_features() & melee_net::slippi::FEAT_SKINS != 0 {
+                crate::skin_exchange::send_ours(&mut cl, local_port, mine.character_id, mine.character_color, own.as_ref());
+            } else {
+                eprintln!("skins: no skin message: the peer does not announce skins (a stock, Melee Unlocked or older peer)");
+            }
             cl.set_match_selections(mine);
             eprintln!("melee: {tag}: connected after {:.2}s", t0.elapsed().as_secs_f32());
         }

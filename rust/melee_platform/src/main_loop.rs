@@ -1210,6 +1210,9 @@ impl<G: Game> ApplicationHandler for App<G> {
                                 }
                             }
                         }
+                        // a release still reaches the pads: a key held when the UI took the keyboard and let go while it
+                        // held it stayed down in keys_down (stuck) once the UI let go
+                        self.pads.key_event_while_ui_holds(k, down);
                         return;
                     }
                     self.pads.key_event(k, event.state == ElementState::Pressed);

@@ -71,6 +71,21 @@ pub fn base() -> Base {
     }
 }
 
+/// The User-Agent of every ladder API and token request the game makes (the melee:// GET says `melee-links/1`).
+pub const USER_AGENT: &str = "melee-ladder/1";
+
+/// [`USER_AGENT`] with a caller's tag: `melee-ladder/1 (<suffix>)`, e.g. `melee-ladder/1 (mu-plugin)`. The suffix keeps
+/// printable ASCII only, without parentheses, at most 64 characters; an empty one gives plain [`USER_AGENT`].
+pub fn user_agent(suffix: &str) -> String {
+    let s: String = suffix.chars().filter(|c| c.is_ascii_graphic() || *c == ' ').filter(|c| *c != '(' && *c != ')').take(64).collect();
+    let s = s.trim();
+    if s.is_empty() {
+        USER_AGENT.to_string()
+    } else {
+        format!("{USER_AGENT} ({s})")
+    }
+}
+
 /// One ladder API call as the signed-in game (ladder_client.rs): `method` `path` with `Authorization: Bearer`, an
 /// optional JSON body. Returns the status and the parsed body (`None` when empty, e.g. 204). Redirects are not
 /// followed; the token never appears in an error.
@@ -82,6 +97,35 @@ pub fn call(base: &Base, method: &str, path: &str, bearer: &str, body: Option<&s
 
 /// [`call`] with any body (`ctype` empty: none sent) and extra request headers (lines with a line break are dropped).
 pub fn call_raw(base: &Base, method: &str, path: &str, bearer: &str, ctype: &str, headers: &[(&str, String)], body: &[u8]) -> Result<(u16, Option<Json>), String> {
+    request(USER_AGENT, false, base, method, path, bearer, ctype, headers, body)
+}
+
+/// An agent as sent: printable ASCII and spaces, at most 100 bytes, else plain [`USER_AGENT`].
+pub(crate) fn wire_agent(agent: &str) -> &str {
+    if !agent.is_empty() && agent.len() <= 100 && agent.bytes().all(|b| b.is_ascii_graphic() || b == b' ') {
+        agent
+    } else {
+        USER_AGENT
+    }
+}
+
+/// [`call_raw`] with its own User-Agent (`agent`: [`USER_AGENT`] or a [`user_agent`]; anything but printable ASCII
+/// makes it plain [`USER_AGENT`]). Otherwise the same as [`call_raw`].
+#[allow(clippy::too_many_arguments)]
+pub fn call_raw_as(agent: &str, base: &Base, method: &str, path: &str, bearer: &str, ctype: &str, headers: &[(&str, String)], body: &[u8]) -> Result<(u16, Option<Json>), String> {
+    request(wire_agent(agent), false, base, method, path, bearer, ctype, headers, body)
+}
+
+/// [`call_raw_as`], except that a 4xx whose body is not JSON (a proxy's HTML 401, 403, 404) is the answer
+/// `(status, None)`, not an error, so a 401 still counts as one (the [`crate::client::Client`]'s calls). The game's
+/// [`call`] / [`call_raw`] keep treating it as an error.
+#[allow(clippy::too_many_arguments)]
+pub fn call_status_as(agent: &str, base: &Base, method: &str, path: &str, bearer: &str, ctype: &str, headers: &[(&str, String)], body: &[u8]) -> Result<(u16, Option<Json>), String> {
+    request(wire_agent(agent), true, base, method, path, bearer, ctype, headers, body)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn request(agent: &str, keep_4xx: bool, base: &Base, method: &str, path: &str, bearer: &str, ctype: &str, headers: &[(&str, String)], body: &[u8]) -> Result<(u16, Option<Json>), String> {
     let start = std::time::Instant::now();
     let caps = crate::inlimits::HTTP_LADDER;
     let mut s: Box<dyn crate::https::Stream> = if base.secure {
@@ -98,14 +142,66 @@ pub fn call_raw(base: &Base, method: &str, path: &str, bearer: &str, ctype: &str
     let ctype = if ctype.is_empty() { String::new() } else { format!("Content-Type: {ctype}\r\n") };
     let extra: String = headers.iter().filter(|(k, v)| !k.contains(['\r', '\n']) && !v.contains(['\r', '\n'])).map(|(k, v)| format!("{k}: {v}\r\n")).collect();
     let head = format!(
-        "{method} {path} HTTP/1.0\r\nHost: {}\r\nUser-Agent: melee-ladder/1\r\nAccept: application/json\r\nAuthorization: Bearer {bearer}\r\n{ctype}{extra}Content-Length: {}\r\nConnection: close\r\n\r\n",
+        "{method} {path} HTTP/1.0\r\nHost: {}\r\nUser-Agent: {agent}\r\nAccept: application/json\r\nAuthorization: Bearer {bearer}\r\n{ctype}{extra}Content-Length: {}\r\nConnection: close\r\n\r\n",
         base.host,
         body.len()
     );
     s.write_all(head.as_bytes()).and_then(|()| s.write_all(body)).map_err(|e| format!("{}: {}", base.host, e.kind()))?;
     let a = crate::inlimits::read_http_answer(&mut s, &caps, start, &mut |_, _| false).map_err(|e| format!("{}: {e}", base.host))?;
-    let j = if a.body.iter().all(|b| b.is_ascii_whitespace()) { None } else { Some(parse(&a.body)?) };
+    let j = if a.body.iter().all(|b| b.is_ascii_whitespace()) {
+        None
+    } else if keep_4xx && (400..500).contains(&a.status) {
+        // a 4xx that is not JSON (a proxy's HTML 401, 403, 404): its status is the answer, its body is not read
+        parse(&a.body).ok()
+    } else {
+        Some(parse(&a.body)?)
+    };
     Ok((a.status, j))
+}
+
+/// A ladder base's stream: https, or the plain loopback mock (tests).
+fn open(base: &Base) -> Result<Box<dyn crate::https::Stream>, String> {
+    if base.secure {
+        return crate::https::connect(&base.host, base.port, TIMEOUT);
+    }
+    let ip: std::net::Ipv4Addr = base.host.parse().map_err(|_| "the plain-http ladder base must be 127.0.0.1".to_string())?;
+    if !ip.is_loopback() {
+        return Err("the plain-http ladder base must be 127.0.0.1".into());
+    }
+    let t = std::net::TcpStream::connect_timeout(&(ip, base.port).into(), TIMEOUT).map_err(|e| format!("loopback ladder API: {}", e.kind()))?;
+    t.set_read_timeout(Some(TIMEOUT)).map_err(|e| e.to_string())?;
+    Ok(Box::new(t))
+}
+
+/// [`call`] for a fire-and-retry post (the game's skin report, skins everywhere Task 8): the status, the Retry-After
+/// seconds when the answer has them, and the body's error `code`; Err = no answer. The token never appears in an error.
+pub fn call_answer(base: &Base, method: &str, path: &str, bearer: &str, body: Option<&str>) -> Result<(u16, Option<u32>, Option<String>), String> {
+    let body = body.unwrap_or("");
+    let start = std::time::Instant::now();
+    let caps = crate::inlimits::HTTP_LADDER;
+    let mut s = open(base)?;
+    let ctype = if body.is_empty() { "" } else { "Content-Type: application/json\r\n" };
+    let head = format!(
+        "{method} {path} HTTP/1.0\r\nHost: {}\r\nUser-Agent: melee-ladder/1\r\nAccept: application/json\r\nAuthorization: Bearer {bearer}\r\n{ctype}Content-Length: {}\r\nConnection: close\r\n\r\n",
+        base.host,
+        body.len()
+    );
+    s.write_all(head.as_bytes()).and_then(|()| s.write_all(body.as_bytes())).map_err(|e| format!("{}: {}", base.host, e.kind()))?;
+    let a = crate::inlimits::read_http_answer(&mut s, &caps, start, &mut |_, _| false).map_err(|e| format!("{}: {e}", base.host))?;
+    let retry = a.header("Retry-After").and_then(|v| v.trim().parse::<u32>().ok());
+    let code = parse(&a.body).ok().and_then(|j| j.get("code").and_then(Json::str).map(|c| clean(c, 40)));
+    Ok((a.status, retry, code))
+}
+
+/// A public GET (no token): the status and the body as text (the game's skin approved list, skins everywhere Task 9).
+pub fn get_text(base: &Base, path: &str) -> Result<(u16, String), String> {
+    let start = std::time::Instant::now();
+    let caps = crate::inlimits::HTTP_LADDER;
+    let mut s = open(base)?;
+    let head = format!("GET {path} HTTP/1.0\r\nHost: {}\r\nUser-Agent: melee-ladder/1\r\nAccept: application/json\r\nConnection: close\r\n\r\n", base.host);
+    s.write_all(head.as_bytes()).map_err(|e| format!("{}: {}", base.host, e.kind()))?;
+    let a = crate::inlimits::read_http_answer(&mut s, &caps, start, &mut |_, _| false).map_err(|e| format!("{}: {e}", base.host))?;
+    Ok((a.status, String::from_utf8_lossy(&a.body).into_owned()))
 }
 
 /// How long a replay upload may take (Dec 8: the route from some homes to the VPS runs at ~100 KB/s per connection, the
@@ -148,6 +244,13 @@ pub const UPLOAD_STOPPED: &str = "stopped";
 /// each bounded by the stall timeout, the whole by the size's ceiling; `stop` is asked between writes (true: the
 /// upload ends with [`UPLOAD_STOPPED`]). Runs on the caller's thread: never the game's.
 pub fn upload(base: &Base, path: &str, bearer: &str, ctype: &str, headers: &[(&str, String)], body: &[u8], p: &UploadPolicy, stop: &dyn Fn() -> bool) -> Result<Uploaded, String> {
+    upload_as(USER_AGENT, base, path, bearer, ctype, headers, body, p, stop)
+}
+
+/// [`upload`] with its own User-Agent (as [`call_raw_as`]).
+#[allow(clippy::too_many_arguments)]
+pub fn upload_as(agent: &str, base: &Base, path: &str, bearer: &str, ctype: &str, headers: &[(&str, String)], body: &[u8], p: &UploadPolicy, stop: &dyn Fn() -> bool) -> Result<Uploaded, String> {
+    let agent = wire_agent(agent);
     let start = std::time::Instant::now();
     let ceiling = p.ceiling(body.len()).max(p.stall);
     let mut s: Box<dyn crate::https::Stream> = if base.secure {
@@ -165,7 +268,7 @@ pub fn upload(base: &Base, path: &str, bearer: &str, ctype: &str, headers: &[(&s
     let ctype = if ctype.is_empty() { String::new() } else { format!("Content-Type: {ctype}\r\n") };
     let extra: String = headers.iter().filter(|(k, v)| !k.contains(['\r', '\n']) && !v.contains(['\r', '\n'])).map(|(k, v)| format!("{k}: {v}\r\n")).collect();
     let head = format!(
-        "POST {path} HTTP/1.0\r\nHost: {}\r\nUser-Agent: melee-ladder/1\r\nAccept: application/json\r\nAuthorization: Bearer {bearer}\r\n{ctype}{extra}Content-Length: {}\r\nConnection: close\r\n\r\n",
+        "POST {path} HTTP/1.0\r\nHost: {}\r\nUser-Agent: {agent}\r\nAccept: application/json\r\nAuthorization: Bearer {bearer}\r\n{ctype}{extra}Content-Length: {}\r\nConnection: close\r\n\r\n",
         base.host,
         body.len()
     );
@@ -412,6 +515,71 @@ mod tests {
             assert!(e.contains("too long"), "{e}");
             assert!(t.elapsed() < Duration::from_secs(3));
         }
+    }
+
+    /// The User-Agent: the game's own is plain `melee-ladder/1`; a caller's tag is sanitised into `(...)`.
+    #[test]
+    fn user_agents() {
+        assert_eq!(user_agent(""), "melee-ladder/1");
+        assert_eq!(user_agent("mu-plugin"), "melee-ladder/1 (mu-plugin)");
+        assert_eq!(user_agent(" mu (x)\r\nEvil: 1 "), "melee-ladder/1 (mu xEvil: 1)");
+        assert_eq!(user_agent(&"a".repeat(100)).len(), "melee-ladder/1 ()".len() + 64);
+        let (a, t) = serve_once(b"HTTP/1.0 204 No Content\r\n\r\n".to_vec());
+        call_raw(&Base::loopback(a.port()), "GET", "/x", "tok", "", &[], b"").unwrap();
+        assert!(t.join().unwrap().contains("\r\nUser-Agent: melee-ladder/1\r\nAccept: application/json\r\n"));
+        let (a, t) = serve_once(b"HTTP/1.0 204 No Content\r\n\r\n".to_vec());
+        call_raw_as(&user_agent("mu-plugin"), &Base::loopback(a.port()), "GET", "/x", "tok", "", &[], b"").unwrap();
+        assert!(t.join().unwrap().contains("\r\nUser-Agent: melee-ladder/1 (mu-plugin)\r\nAccept: application/json\r\n"));
+        // a line break in an agent never reaches the wire
+        let (a, t) = serve_once(b"HTTP/1.0 204 No Content\r\n\r\n".to_vec());
+        call_raw_as("x\r\nEvil: 1", &Base::loopback(a.port()), "GET", "/x", "tok", "", &[], b"").unwrap();
+        let req = t.join().unwrap();
+        assert!(req.contains("\r\nUser-Agent: melee-ladder/1\r\n") && !req.contains("Evil"));
+    }
+
+    /// `call_status_as` (the Client's): a 4xx whose body is not JSON (a proxy's HTML page) is still the site's status,
+    /// with no body; a 2xx that is not JSON stays an error, and a JSON 4xx keeps its body. The game's `call` keeps
+    /// such a 4xx an error, as before.
+    #[test]
+    fn a_non_json_4xx_keeps_its_status() {
+        let base = |a: std::net::SocketAddr| Base::loopback(a.port());
+        let st = |a, path| call_status_as(USER_AGENT, &base(a), "GET", path, "tok", "", &[], b"");
+        let html401 = b"HTTP/1.0 401 Unauthorized\r\nContent-Type: text/html\r\nContent-Length: 15\r\n\r\n<html>no</html>".to_vec();
+        let (a, _t) = serve_once(html401.clone());
+        assert_eq!(st(a, "/x"), Ok((401, None)));
+        let (a, _t) = serve_once(b"HTTP/1.0 403 Forbidden\r\nContent-Length: 9\r\n\r\nforbidden".to_vec());
+        assert_eq!(st(a, "/x"), Ok((403, None)));
+        let (a, _t) = serve_once(b"HTTP/1.0 404 Not Found\r\nContent-Length: 9\r\n\r\nnot found".to_vec());
+        assert_eq!(st(a, "/x"), Ok((404, None)));
+        let (a, _t) = serve_once(ok("<html>"));
+        assert!(st(a, "/x").unwrap_err().contains("not JSON"));
+        let (a, _t) = serve_once(b"HTTP/1.0 409 Conflict\r\nContent-Length: 14\r\n\r\n{\"code\":\"dsr\"}".to_vec());
+        let (s, j) = st(a, "/x").unwrap();
+        assert_eq!((s, j.as_ref().and_then(|j| j.get("code")).and_then(Json::str)), (409, Some("dsr")));
+        // the game's call: unchanged, an error
+        let (a, _t) = serve_once(html401);
+        assert!(call(&base(a), "GET", "/x", "tok", None).unwrap_err().contains("not JSON"));
+    }
+
+    /// The game's request heads, whole: the User-Agent's place and every other byte (call_raw, upload).
+    #[test]
+    fn the_games_request_heads() {
+        let (a, t) = serve_once(b"HTTP/1.0 204 No Content\r\n\r\n".to_vec());
+        call(&Base::loopback(a.port()), "POST", "/ladder/api/queue", "tok", Some("{}")).unwrap();
+        // the head whole (the mock reads up to the blank line; the body may or may not have arrived with it)
+        let req = t.join().unwrap();
+        let head = "POST /ladder/api/queue HTTP/1.0\r\nHost: 127.0.0.1\r\nUser-Agent: melee-ladder/1\r\nAccept: application/json\r\nAuthorization: Bearer tok\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n";
+        assert!(req == head || req == format!("{head}{{}}"), "{req}");
+        let (a, t) = serve_once(b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\n{}".to_vec());
+        let h = [("X-Ladder-Set", "7".to_string())];
+        upload(&Base::loopback(a.port()), "/ladder/api/games", "tok", "application/octet-stream", &h, b"", &UPLOAD, &|| false).unwrap();
+        assert_eq!(t.join().unwrap(), "POST /ladder/api/games HTTP/1.0\r\nHost: 127.0.0.1\r\nUser-Agent: melee-ladder/1\r\nAccept: application/json\r\nAuthorization: Bearer tok\r\nContent-Type: application/octet-stream\r\nX-Ladder-Set: 7\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        let (a, t) = serve_once(b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\n{}".to_vec());
+        upload_as(&user_agent("mu-plugin"), &Base::loopback(a.port()), "/g", "tok", "", &[], b"", &UPLOAD, &|| false).unwrap();
+        assert!(t.join().unwrap().contains("\r\nUser-Agent: melee-ladder/1 (mu-plugin)\r\n"));
+        assert_eq!(wire_agent("a\u{0}b"), USER_AGENT);
+        assert_eq!(wire_agent("été"), USER_AGENT);
+        assert_eq!(wire_agent(&"a".repeat(101)), USER_AGENT);
     }
 
     /// Dec 8: the route from some homes to the VPS runs at ~100 KB/s per connection (the laptop got 28 KB/s), so a

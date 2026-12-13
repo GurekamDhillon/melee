@@ -223,6 +223,11 @@ pub struct Motion {
     /// An exit the limits cannot make within its keys cuts back to Melee's camera at its start instead of drifting
     /// back into Melee's own moving camera.
     pub exit_cut: bool,
+    /// Never farther out than this x Melee's own distance on the frame unless a fighter would leave the view (0 = off),
+    /// held in a dead band of `cap_band`: the cap steps down to Melee's distance only when Melee comes in by more
+    /// than the band (up when it goes out by 1.5x the band), so Melee's own constant zooming does not shake the hold.
+    pub max_distance_ratio: f32,
+    pub cap_band: f32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -284,7 +289,7 @@ impl Script {
         }
         if let Some(m) = j.get("motion") {
             let g = |k: &str| m.get(k).and_then(num).unwrap_or(0.0);
-            s.motion = Motion { max_zoom_rate: g("max_zoom_rate"), max_pan_rate: g("max_pan_rate"), zoom_smooth: g("zoom_smooth"), pan_smooth: g("pan_smooth"), exit_cut: matches!(m.get("exit_cut"), Some(Json::Bool(true))) };
+            s.motion = Motion { max_zoom_rate: g("max_zoom_rate"), max_pan_rate: g("max_pan_rate"), zoom_smooth: g("zoom_smooth"), pan_smooth: g("pan_smooth"), exit_cut: matches!(m.get("exit_cut"), Some(Json::Bool(true))), max_distance_ratio: g("max_distance_ratio"), cap_band: g("cap_band") };
         }
         let Some(Json::Arr(keys)) = j.get("keys") else { return Err("no \"keys\" array".into()) };
         for (i, k) in keys.iter().enumerate() {
@@ -363,12 +368,14 @@ impl Script {
         let m = &self.motion;
         if *m != Motion::default() {
             o += &format!(
-                "  \"motion\": {{ \"max_zoom_rate\": {}, \"max_pan_rate\": {}, \"zoom_smooth\": {}, \"pan_smooth\": {}, \"exit_cut\": {} }},\n",
+                "  \"motion\": {{ \"max_zoom_rate\": {}, \"max_pan_rate\": {}, \"zoom_smooth\": {}, \"pan_smooth\": {}, \"exit_cut\": {}, \"max_distance_ratio\": {}, \"cap_band\": {} }},\n",
                 fnum(m.max_zoom_rate),
                 fnum(m.max_pan_rate),
                 fnum(m.zoom_smooth),
                 fnum(m.pan_smooth),
-                m.exit_cut
+                m.exit_cut,
+                fnum(m.max_distance_ratio),
+                fnum(m.cap_band)
             );
         }
         o += "  \"keys\": [\n";
@@ -422,6 +429,9 @@ pub struct Tracks {
     raw: [Vec<Option<[f32; 3]>>; 4],
     /// Smoothed subjects, keyed by (subject, spring time in hundredths of a frame).
     smooth: HashMap<(i32, u32), Vec<[f32; 3]>>,
+    /// Where fighters stood on the ground over the whole replay (middles: left, right, bottom, top): the stage the
+    /// planner keeps a launched fighter near (`Rules::reach`).
+    pub ground: Option<[f32; 4]>,
 }
 
 impl Tracks {
@@ -430,7 +440,9 @@ impl Tracks {
         for (port, r) in raw.iter_mut().enumerate() {
             *r = file.post_by_port(port).iter().map(|p| p.filter(|p| !gone(p.action)).map(|p| [p.x, p.y + center_y, 0.0])).collect();
         }
-        Tracks { first: file.first_frame, raw, smooth: HashMap::new() }
+        // grounded rows (the file's airborne flag, or standing at y = 0 before 2.0.0)
+        let ground = file.post.iter().filter(|p| !gone(p.action) && p.airborne.map_or(p.y.abs() < 0.5, |a| a == 0)).map(|p| [p.x, p.x, p.y + center_y, p.y + center_y]).reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].max(b[3])]);
+        Tracks { first: file.first_frame, raw, smooth: HashMap::new(), ground }
     }
 
     fn len(&self) -> usize {
@@ -574,6 +586,10 @@ pub struct Director {
     entry_from: Option<(usize, Orbit)>,
     /// Inside one held framing (between two equal box keys) the guard only ever widens: (the key, the distance).
     ratchet: Option<(usize, f32)>,
+    /// The distance cap held in a dead band (Melee's own distance moves all the time; the cap steps only when it
+    /// leaves the band), and the slide inside a held framing held in a dead zone.
+    cap_hold: Option<f32>,
+    slide: Option<[f32; 2]>,
 }
 
 /// The drawn camera's state between frames: log distance and the interest, each with its velocity (per frame).
@@ -653,6 +669,8 @@ pub struct FrameStat {
     pub fov: f32,
     pub eye_z: f32,
     pub dist: f32,
+    /// Melee's own camera distance on the frame.
+    pub game_dist: f32,
     pub guarded: bool,
 }
 
@@ -687,7 +705,7 @@ impl Director {
                 _ => {}
             }
         }
-        Director { script, tracks, stats: Vec::new(), csv: None, aspect: 16.0 / 9.0, filt: None, last: None, cut_entry: None, exit: None, entry_from: None, ratchet: None }
+        Director { script, tracks, stats: Vec::new(), csv: None, aspect: 16.0 / 9.0, filt: None, last: None, cut_entry: None, exit: None, entry_from: None, ratchet: None, cap_hold: None, slide: None }
     }
 
     fn subject(&self, t: &Target, smooth: f32, frame: i32, game: &Orbit) -> [f32; 3] {
@@ -830,8 +848,8 @@ impl Director {
         o
     }
 
-    /// The hard framing rule on a pose: dolly out (3% steps) until every fighter the framing must hold is in view
-    /// (or one, without `frame_all`). True when it moved.
+    /// The hard framing rule on a pose: re-centre toward the fighters, then dolly out (in small steps), until every
+    /// fighter the framing must hold is in view (or one, without `frame_all`). True when it moved.
     fn guard(&self, o: &mut Orbit, framed: &[[f32; 3]]) -> bool {
         let sf = self.script.safety;
         if !sf.keep_in_frame || framed.is_empty() {
@@ -843,14 +861,38 @@ impl Director {
             if sf.frame_all { framed.iter().all(v) } else { framed.iter().any(v) }
         };
         let mut moved = false;
-        for _ in 0..60 {
+        let bb = framed.iter().fold([f32::MAX, f32::MIN, f32::MAX, f32::MIN], |b, p| [b[0].min(p[0]), b[1].max(p[0]), b[2].min(p[1]), b[3].max(p[1])]);
+        let c = [(bb[0] + bb[1]) / 2.0, (bb[2] + bb[3]) / 2.0];
+        // as Melee's own camera does: toward the fighters' middle first (as little as fits), then out only as far as
+        // still needed
+        let t0 = o.target;
+        for i in 1..=10 {
             if ok(o) {
                 break;
             }
             moved = true;
-            o.dist *= 1.03;
+            let w = i as f32 / 10.0;
+            o.target[0] = t0[0] + (c[0] - t0[0]) * w;
+            o.target[1] = t0[1] + (c[1] - t0[1]) * w;
+        }
+        for _ in 0..120 {
+            if ok(o) {
+                break;
+            }
+            moved = true;
+            o.dist *= 1.015;
         }
         moved
+    }
+
+    /// The distance cap: never farther out than `max_distance_ratio` x Melee's own distance (the guard may still
+    /// widen it for a fighter).
+    fn capped(&self, mut o: Orbit, game: &Orbit) -> Orbit {
+        let m = self.script.motion.max_distance_ratio;
+        if m > 0.0 {
+            o.dist = o.dist.min(game.dist * m).max(self.script.safety.min_distance);
+        }
+        o
     }
 
     /// The eye of a pose, kept in front of the stage plane.
@@ -860,12 +902,12 @@ impl Director {
         e
     }
 
-    /// The fighters the framing must hold on `frame`: the living ones inside the stage's camera bounds + the view
-    /// margin (one flying out to the blast zone leaves the frame as it leaves Melee's own camera).
+    /// The fighters the framing must hold on `frame`: the living ones inside the stage's camera bounds (one flying
+    /// out to the blast zone leaves the frame as it leaves Melee's own camera).
     fn framed_set(&self, frame: i32) -> Vec<[f32; 3]> {
         let b = stage_bounds();
-        // half the view margin: the envelope lets the view reach the whole margin, so these always fit inside it
-        let m = self.script.safety.view_margin.max(0.0) * 0.5;
+        // the camera bounds themselves: what Melee's own camera keeps in view (the envelope lets the view reach past them)
+        let m = 0.0;
         let ok = b[1] > b[0] && b[2] > b[3];
         self.tracks.alive(frame).into_iter().filter(|p| !ok || (p[0] >= b[0] - m && p[0] <= b[1] + m && p[1] >= b[3] - m && p[1] <= b[2] + m)).collect()
     }
@@ -921,7 +963,7 @@ impl Director {
             let fresh = self.filt.is_none_or(|f| f.frame != frame - 1);
             if fresh && self.cut_entry.is_none() {
                 let b = &keys[e + 1];
-                let pb = self.safe(self.key_pose(b, frame, &game));
+                let pb = self.capped(self.safe(self.key_pose(b, frame, &game)), &game);
                 if need(&pb, &self.safe(game)) + mv.zoom_smooth.max(mv.pan_smooth) > (b.frame - frame) as f32 {
                     self.cut_entry = Some(e + 1);
                     cut = true;
@@ -936,7 +978,7 @@ impl Director {
         let exiting = i.filter(|&i| !keys[i].is_game() && keys.get(i + 1).is_some_and(|b| b.is_game()));
         if let Some(x) = exiting {
             if self.exit.is_none_or(|e| e.0 != x) {
-                let pa = self.safe(self.key_pose(&keys[x], frame, &game));
+                let pa = self.capped(self.safe(self.key_pose(&keys[x], frame, &game)), &game);
                 let planned = (keys[x + 1].frame - keys[x].frame) as f32;
                 let n = need(&pa, &self.safe(game));
                 // len 0: a cut back to Melee's camera
@@ -965,11 +1007,52 @@ impl Director {
             self.ratchet = None;
         }
         let mut desired = keyed.or((sx != 0.0 || sy != 0.0).then_some(game)).map(|o| self.safe(o));
+        // the cap in a dead band: step down to Melee's distance when Melee comes in past the band, up when it goes out
+        // past 1.5x the band; between steps the cap holds still
+        if desired.is_none() {
+            self.cap_hold = None;
+            self.slide = None;
+        }
+        if let (Some(o), true) = (desired.as_mut(), mv.max_distance_ratio > 0.0) {
+            let m = game.dist * mv.max_distance_ratio;
+            let band = mv.cap_band.max(0.0);
+            let c = match self.cap_hold {
+                Some(c) if m * (1.0 + band) >= c && m <= c * (1.0 + 1.5 * band) => c,
+                _ => m,
+            };
+            self.cap_hold = Some(c);
+            o.dist = o.dist.min(c).max(self.script.safety.min_distance);
+        }
+        if let (Some(o), Some(b)) = (desired.as_mut(), held.and_then(|k| keys[k].frame_box)) {
+            // the cap left the view smaller than the held framing: slide it inside the framing to keep the fighters in
+            // its middle (a pan within the framing, no zoom; the filter limits its speed)
+            if o.dist < fit_distance(b, o.fov, self.aspect) * 0.999 && !framed.is_empty() {
+                let bb = framed.iter().fold([f32::MAX, f32::MIN, f32::MAX, f32::MIN], |q, p| [q[0].min(p[0]), q[1].max(p[0]), q[2].min(p[1]), q[3].max(p[1])]);
+                let hh = o.dist * (o.fov.to_radians() / 2.0).tan() * 0.95;
+                let hw = hh * self.aspect;
+                let slide = |c: f32, lo: f32, hi: f32, half: f32| if hi - lo > 2.0 * half { c.clamp(lo + half, hi - half) } else { (lo + hi) / 2.0 };
+                let want = [slide((bb[0] + bb[1]) / 2.0, b[0], b[1], hw), slide((bb[2] + bb[3]) / 2.0, b[2], b[3], hh)];
+                // a dead zone: the view stays put while the fighters' middle is within 30% of it
+                let at = match self.slide {
+                    Some(p) if (want[0] - p[0]).abs() < 0.3 * hw && (want[1] - p[1]).abs() < 0.3 * hh => p,
+                    _ => want,
+                };
+                self.slide = Some(at);
+                o.target[0] = at[0];
+                o.target[1] = at[1];
+            }
+        }
         if let Some(o) = desired.as_mut() {
+            // the ratchet is the guard's own earlier widening (counted as guarded)
+            // it lets go at half the zoom limit (back in smoothly once the fighter is back, no flicker)
+            if let (Some((_, d)), true) = (self.ratchet.as_mut(), mv.max_zoom_rate > 1.0) {
+                *d *= (-mv.max_zoom_rate.ln() / 120.0).exp();
+            }
+            let ratcheted = self.ratchet.is_some_and(|(_, d)| d > o.dist);
             if let Some((_, d)) = self.ratchet {
                 o.dist = o.dist.max(d);
             }
-            pre_guard = self.guard(o, &framed);
+            pre_guard = self.guard(o, &framed) || ratcheted;
             if let Some(k) = held.filter(|_| pre_guard) {
                 self.ratchet = Some((k, o.dist));
             }
@@ -1004,9 +1087,13 @@ impl Director {
                 let post = self.guard(&mut o, &framed);
                 guarded |= post;
                 if post {
+                    if let Some(k) = held {
+                        self.ratchet = Some((k, self.ratchet.map_or(o.dist, |(_, d)| d.max(o.dist))));
+                    }
                     if let Some(f) = self.filt.as_mut() {
                         f.ld = f.ld.max(o.dist.ln());
                         f.vld = f.vld.max(0.0);
+                        f.t = o.target;
                     }
                 }
                 let eye = self.place(&o);
@@ -1042,6 +1129,7 @@ impl Director {
             fov,
             eye_z: eye[2],
             dist: (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt(),
+            game_dist: game.dist,
             guarded,
         });
         if let Some(w) = self.csv.as_mut() {
@@ -1114,13 +1202,18 @@ pub struct Metrics {
     /// the off-blast-zone exemption; the same as `out_all` for a log without the column).
     pub out_all: f32,
     pub out_framed: f32,
+    /// The drawn distance over Melee's own (directed frames): median, p90, max, and the share farther than Melee.
+    pub ratio_p50: f32,
+    pub ratio_p90: f32,
+    pub ratio_max: f32,
+    pub farther: f32,
 }
 
 impl std::fmt::Display for Metrics {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "{} directed of {}; zoom x{:.2}/s median, x{:.2}/s p95, x{:.2}/s max, {:.1}% over x1.4/s; {} reversals ({:.1} per 10 s); {} cuts; pan p95 {:.2} max {:.2} view/s; out of view {:.1}% (framed {:.1}%)",
+            "{} directed of {}; zoom x{:.2}/s median, x{:.2}/s p95, x{:.2}/s max, {:.1}% over x1.4/s; {} reversals ({:.1} per 10 s); {} cuts; pan p95 {:.2} max {:.2} view/s; out of view {:.1}% (framed {:.1}%); distance vs Melee x{:.2} median, x{:.2} p90, x{:.2} max, farther on {:.1}%",
             self.directed,
             self.frames,
             self.zoom_p50,
@@ -1133,7 +1226,11 @@ impl std::fmt::Display for Metrics {
             self.pan_p95,
             self.pan_max,
             self.out_all * 100.0,
-            self.out_framed * 100.0
+            self.out_framed * 100.0,
+            self.ratio_p50,
+            self.ratio_p90,
+            self.ratio_max,
+            self.farther * 100.0
         )
     }
 }
@@ -1201,6 +1298,13 @@ pub fn metrics(rows: &[FrameStat]) -> Metrics {
     let d: Vec<&FrameStat> = rows.iter().filter(|r| r.directed).collect();
     m.out_all = d.iter().filter(|r| r.in_view < r.alive).count() as f32 / d.len() as f32;
     m.out_framed = d.iter().filter(|r| r.framed_in < r.framed).count() as f32 / d.len() as f32;
+    let mut rs: Vec<f32> = d.iter().filter(|r| r.game_dist > 1.0).map(|r| dist(r) / r.game_dist).collect();
+    if !rs.is_empty() {
+        m.farther = rs.iter().filter(|&&x| x > 1.0 + 1e-3).count() as f32 / rs.len() as f32;
+        m.ratio_max = rs.iter().copied().fold(0.0, f32::max);
+        m.ratio_p50 = pct(&mut rs, 0.5);
+        m.ratio_p90 = pct(&mut rs, 0.9);
+    }
     m
 }
 
@@ -1212,6 +1316,7 @@ pub fn parse_camera_log(text: &str) -> Result<Vec<FrameStat>, String> {
     let need = |n: &str| col(n).ok_or_else(|| format!("no column {n}"));
     let (cf, cd, ce, ci, cv, ca, cn, cg) = (need("frame")?, need("directed")?, need("eye_x")?, need("int_x")?, need("fov")?, need("alive")?, need("in_view")?, col("guarded"));
     let (cfr, cfi) = (col("framed"), col("framed_in"));
+    let (cge, cgi) = (col("game_eye_x"), col("game_int_x"));
     let mut v = Vec::new();
     for l in lines {
         let c: Vec<&str> = l.split(',').collect();
@@ -1235,6 +1340,10 @@ pub fn parse_camera_log(text: &str) -> Result<Vec<FrameStat>, String> {
             fov: g(cv),
             eye_z: eye[2],
             dist: (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt(),
+            game_dist: match (cge, cgi) {
+                (Some(e), Some(i)) => ((g(e) - g(i)).powi(2) + (g(e + 1) - g(i + 1)).powi(2) + (g(e + 2) - g(i + 2)).powi(2)).sqrt(),
+                _ => 0.0,
+            },
             guarded: cg.is_some_and(|i| g(i) != 0.0),
         });
     }
@@ -1336,6 +1445,16 @@ pub struct Rules {
     pub body_half_height: f32,
     pub min_half_height: f32,
     pub lead_room: f32,
+    /// A launched fighter keeps the frame only this far past where anyone stood on the ground (world units; up:
+    /// 1.5x): a sliver of the stage's surroundings, never the blast zone.
+    pub reach: f32,
+    /// A held framing splits when its union grows past `split_ratio` x the mean tight framing over it.
+    pub split_ratio: f32,
+    /// The drawn camera is never farther out than this x Melee's own distance on the frame, unless a fighter would
+    /// leave the view (the script's `motion`; 0 = no cap).
+    pub max_distance_ratio: f32,
+    /// The cap's dead band (share of Melee's distance; see `Motion::cap_band`).
+    pub cap_band: f32,
     /// The aspect the planner compares framings at (the output's own aspect fits the boxes at draw time).
     pub plan_aspect: f32,
     /// Timing (frames): the move in from Melee's camera, arriving `arrive_early` before the first hit; every framing
@@ -1383,11 +1502,15 @@ impl Default for Rules {
             min_score: 100.0,
             kill_lookback: 300,
             chain_gap: 90,
-            margin: 0.12,
+            margin: 0.10,
             body_half_width: 7.0,
             body_half_height: 11.0,
-            min_half_height: 26.0,
-            lead_room: 0.25,
+            min_half_height: 20.0,
+            lead_room: 0.2,
+            reach: 100.0,
+            split_ratio: 1.3,
+            max_distance_ratio: 1.0,
+            cap_band: 0.2,
             plan_aspect: 16.0 / 9.0,
             enter_frames: 120,
             arrive_early: 27,
@@ -1441,7 +1564,7 @@ impl RuleVal for bool {
 macro_rules! rules_fields {
     ($m:ident) => {
         $m!(max_swings, min_swing, min_score, kill_lookback, chain_gap, margin, body_half_width, body_half_height, min_half_height,
-            lead_room, plan_aspect, enter_frames, arrive_early, min_hold, follow_frames, release_after, ko_hold, exit_frames, min_gap,
+            lead_room, reach, split_ratio, max_distance_ratio, cap_band, plan_aspect, enter_frames, arrive_early, min_hold, follow_frames, release_after, ko_hold, exit_frames, min_gap,
             min_move, hysteresis, cut_min, max_zoom_rate, max_pan_rate, zoom_smooth, pan_smooth, exit_cut, punch_kills, punch_zoom,
             punch_frames, shake, shake_per_damage, shake_max)
     };
@@ -1466,7 +1589,7 @@ impl Rules {
         format!("{{\n{}\n}}\n", p.join(",\n"))
     }
     pub fn motion(&self) -> Motion {
-        Motion { max_zoom_rate: self.max_zoom_rate, max_pan_rate: self.max_pan_rate, zoom_smooth: self.zoom_smooth, pan_smooth: self.pan_smooth, exit_cut: self.exit_cut }
+        Motion { max_zoom_rate: self.max_zoom_rate, max_pan_rate: self.max_pan_rate, zoom_smooth: self.zoom_smooth, pan_smooth: self.pan_smooth, exit_cut: self.exit_cut, max_distance_ratio: self.max_distance_ratio, cap_band: self.cap_band }
     }
 }
 
@@ -1655,10 +1778,6 @@ impl Tracks {
     pub fn need(&self, frame: i32, bw: f32, bh: f32) -> Option<Bx> {
         self.alive(frame).iter().map(|p| [p[0] - bw, p[0] + bw, p[1] - bh, p[1] + bh]).reduce(bx_union)
     }
-    /// Their union over [a, b].
-    pub fn need_over(&self, a: i32, b: i32, bw: f32, bh: f32) -> Option<Bx> {
-        (a..=b).filter_map(|f| self.need(f, bw, bh)).reduce(bx_union)
-    }
     /// A port's raw middle at `frame` (`None` while gone).
     fn pos(&self, port: usize, frame: i32) -> Option<[f32; 3]> {
         let i = frame - self.first;
@@ -1705,9 +1824,83 @@ fn differs_by(a: Bx, b: Bx, by: f32, aspect: f32) -> bool {
     (hb / ha - 1.0).abs() > by || (ca[0] - cb[0]).hypot(ca[1] - cb[1]) > by * ha
 }
 
+/// One held framing of a shot: from `start` (where the cut or the move to it begins) on.
+#[derive(Clone, Copy, Debug)]
+struct Seg {
+    start: i32,
+    bx: Bx,
+}
+
+/// The fighters' tight framing at one frame: their bodies kept to the reach around the stage (a fighter launched
+/// past it pulls the frame to its edge, a sliver of the stage's surroundings, not the blast zone), plus the margin.
+fn tight(t: &Tracks, f: i32, r: &Rules) -> Option<Bx> {
+    tight_raw(t, f, r).map(|n| framed(n, r))
+}
+
+/// The same without the margin (what must be in view).
+fn tight_raw(t: &Tracks, f: i32, r: &Rules) -> Option<Bx> {
+    let mut n = t.need(f, r.body_half_width, r.body_half_height)?;
+    if let Some(g) = t.ground {
+        let c = [g[0] - r.reach, g[1] + r.reach, g[2] - r.reach, g[3] + 1.5 * r.reach];
+        n = [n[0].clamp(c[0], c[1]), n[1].clamp(c[0], c[1]), n[2].clamp(c[2], c[3]), n[3].clamp(c[2], c[3])];
+        // a box squeezed to nothing on one axis (everyone past the reach) keeps a body's size
+        if n[1] - n[0] < 2.0 * r.body_half_width {
+            n[0] = n[0].min(n[1] - 2.0 * r.body_half_width);
+        }
+        if n[3] - n[2] < 2.0 * r.body_half_height {
+            n[2] = n[2].min(n[3] - 2.0 * r.body_half_height);
+        }
+    }
+    Some(n)
+}
+
+/// The union of the tight framings over [a, b].
+fn tight_over(t: &Tracks, a: i32, b: i32, r: &Rules) -> Option<Bx> {
+    (a..=b).filter_map(|f| tight(t, f, r)).reduce(bx_union)
+}
+
+/// Split [a, b] into held framings: a segment grows while its union stays within `split_ratio` x the mean tight
+/// framing over it (by the view's half-height), holds at least `min_hold`, and never ends where the move to the next
+/// one could run into a hit freeze (`still`: frames that must not move).
+fn split(t: &Tracks, a: i32, b: i32, r: &Rules, still: &dyn Fn(i32) -> bool) -> Vec<Seg> {
+    let mut segs = Vec::new();
+    let mut s = a;
+    while s <= b {
+        let (mut u, mut sum, mut cnt) = (None::<Bx>, 0.0f32, 0u32);
+        let mut brk = None;
+        for f in s..=b {
+            let Some(fb) = tight(t, f, r) else { continue };
+            let u2 = u.map_or(fb, |u| bx_union(u, fb));
+            let h = bx_h(fb, r.plan_aspect);
+            let mean = (sum + h) / (cnt + 1) as f32;
+            // long enough to hold min_hold after the move into it and the springs (and the rest as long)
+            let hold = r.min_hold + r.min_move + r.zoom_smooth.max(r.pan_smooth).ceil() as i32;
+            if f - s >= hold && b - f >= hold && bx_h(u2, r.plan_aspect) > r.split_ratio * mean && !still(f) {
+                brk = Some(f);
+                break;
+            }
+            u = Some(u2);
+            sum += h;
+            cnt += 1;
+        }
+        if let Some(u) = u {
+            segs.push(Seg { start: s, bx: u });
+        }
+        match brk {
+            Some(f) => s = f,
+            None => break,
+        }
+    }
+    segs
+}
+
 /// One shot planned over its whole window: its keys and the frames it covers.
+///
+/// The exchange (arrival through the last hit's freeze) and the release (after it) are split into held framings,
+/// each the union of the fighters' tight framings over it; framings join with an eased move within the limits, or a
+/// cut where a move would lose a fighter; small changes are merged (hysteresis, no jump cuts) and every framing
+/// holds `min_hold` after it has arrived.
 pub fn plan_shot(t: &Tracks, s: &Shot, r: &Rules, last_frame: i32) -> Option<(Vec<Key>, i32, i32)> {
-    let need = |a: i32, b: i32| t.need_over(a, b.min(last_frame), r.body_half_width, r.body_half_height);
     let (first, last_end) = match (s.hits.first(), s.hits.last()) {
         (Some(f), Some(l)) => (f.frame, l.frame + l.hitlag),
         _ => {
@@ -1715,125 +1908,143 @@ pub fn plan_shot(t: &Tracks, s: &Shot, r: &Rules, last_frame: i32) -> Option<(Ve
             (d - 30, d)
         }
     };
+    let settle = r.zoom_smooth.max(r.pan_smooth).max(0.0).ceil() as i32;
     let start = t.first.max(-123);
     let arrive = (first - r.arrive_early).max(start + 1);
     let enter = (arrive - r.enter_frames).max(start);
-    // a hold counts from when the zoom spring has settled on the framing
-    let settle = r.zoom_smooth.max(0.0).ceil() as i32;
-    let hold_end = last_end.max(arrive + settle + r.min_hold);
-    // the exchange: one framing from the entry through the last hit's freeze
-    let mut a_box = framed(need(enter, hold_end)?, r);
-    // the knockback after the last hit, with lead room on the launch side
-    let victim = s.hits.last().map(|h| h.victim);
-    let f_end = hold_end + r.follow_frames;
-    let mut follow: Option<(Bx, bool, i32)> = None;
-    if let Some(nb) = need(hold_end, f_end) {
-        let mut b = framed(nb, r);
-        if let Some(v) = victim {
-            if let (Some(x0), Some(x1)) = (t.pos(v, hold_end), (hold_end..=f_end).rev().find_map(|f| t.pos(v, f))) {
-                let lead = r.lead_room * (b[1] - b[0]);
-                if x1[0] > x0[0] + 1.0 {
-                    b[1] += lead;
-                } else if x1[0] < x0[0] - 1.0 {
-                    b[0] -= lead;
-                }
-            }
-        }
-        if !bx_contains(a_box, b) {
-            let u = bx_union(a_box, b);
-            if !differs(a_box, u, r) {
-                // under the hysteresis: one framing for the whole shot
-                a_box = u;
-            } else {
-                let tm = move_frames(a_box, b, r);
-                if let Some(n2) = need(hold_end, hold_end + tm.max(r.follow_frames)) {
-                    b = bx_union(b, framed(n2, r));
-                }
-                // a move holds everyone only if the framing it leaves holds them until it is done; otherwise cut
-                let cut = (hold_end..=(hold_end + tm).min(last_frame)).any(|f| t.need(f, r.body_half_width, r.body_half_height).is_some_and(|n| !bx_contains(a_box, n)));
-                if cut && !differs_by(a_box, b, r.cut_min, r.plan_aspect) {
-                    // too small a change for a cut (a jump cut): one wider framing for the whole shot
-                    a_box = bx_union(a_box, b);
-                } else {
-                    follow = Some((b, cut, if cut { 0 } else { tm }));
-                }
-            }
-        }
-    }
-    // the gentle punch-in on a kill hit: arrives on the hit, held through its freeze, then the cut to the knockback;
-    // never across an earlier hit's freeze, never faster than the limits, never followed by an eased move back out
-    let kill = matches!(s.kind, ShotKind::Ko | ShotKind::FinalKo).then(|| s.hits.last().copied()).flatten();
-    let punch = kill.filter(|_| r.punch_kills && follow.is_some_and(|f| f.1)).and_then(|k| {
-        // there two spring settle times before the hit (still through its freeze), after the previous hit's freeze
-        // and the arrival; as deep as the rate limit allows in that time, at most to punch_zoom
-        let at = k.frame - 2 * settle;
-        let prev_end = s.hits.iter().rev().nth(1).map_or(i32::MIN, |h| h.frame + h.hitlag);
-        let from = prev_end.max(arrive + settle + r.arrive_early);
-        let avail = at - from;
-        if avail < 12 {
-            return None;
-        }
-        let deepest = if r.max_zoom_rate > 1.0 { (-r.max_zoom_rate.ln() * avail as f32 / (std::f32::consts::FRAC_PI_2 * 60.0)).exp() } else { 0.0 };
-        let z = r.punch_zoom.clamp(0.3, 1.0).max(deepest);
-        let c = bx_c(a_box);
-        let scaled = [c[0] + (a_box[0] - c[0]) * z, c[0] + (a_box[1] - c[0]) * z, c[1] + (a_box[2] - c[1]) * z, c[1] + (a_box[3] - c[1]) * z];
-        let p0 = at - r.punch_frames.max(rate_frames(a_box, scaled, r)).min(avail);
-        let p = bx_union(scaled, framed(need(p0, k.frame + k.hitlag)?, r));
-        // what the fighters allow may be shallower (or shifted): still within the time at the limits, and worth it
-        (rate_frames(a_box, p, r) <= at - p0 && bx_h(p, r.plan_aspect) < bx_h(a_box, r.plan_aspect) * 0.97).then_some((p0, at, p, k))
-    });
-    // the last framing holds until the release (and everyone through the release)
     let fin = s.kind == ShotKind::FinalKo;
-    let settled = match follow {
-        Some((_, _, tm)) => hold_end + tm,
-        None => arrive,
-    };
-    let mut end = (last_end + r.release_after).max(settled + settle + r.min_hold);
+    let mut end = (last_end + r.release_after).max(arrive + settle + r.min_hold);
     if let Some(d) = s.death.filter(|_| s.kind == ShotKind::Ko) {
         end = end.max(d + r.ko_hold);
     }
     if fin {
-        end = last_frame.max(end);
+        end = end.max(last_frame);
     }
-    let exit_end = end + r.exit_frames;
-    let hold_from = if follow.is_some() { settled } else { hold_end };
-    let tail = need(hold_from, if fin { last_frame } else { exit_end }).map(|n| framed(n, r));
-    match (&mut follow, tail) {
-        (Some(f), Some(n)) => f.0 = bx_union(f.0, n),
-        (None, Some(n)) => a_box = bx_union(a_box, n),
-        _ => {}
+    let mut end = end.min(last_frame);
+    // no move may run into a hit freeze: a framing never starts within a move's length before one, nor inside it
+    let pre = 2 * r.min_move + settle;
+    let still = |f: i32| s.hits.iter().any(|h| f + pre > h.frame && f < h.frame + h.hitlag);
+    let mut segs = split(t, arrive, last_end, r, &still);
+    let follow_at = segs.len();
+    if end > last_end {
+        let mut fol = split(t, last_end, end, r, &|_| false);
+        // lead room on the launch side of the knockback's first framing
+        if let (Some(f0), Some(v)) = (fol.first_mut(), s.hits.last().map(|h| h.victim)) {
+            let f1 = (last_end + r.follow_frames).min(end);
+            if let (Some(x0), Some(x1)) = (t.pos(v, last_end), (last_end..=f1).rev().find_map(|f| t.pos(v, f))) {
+                let lead = r.lead_room * (f0.bx[1] - f0.bx[0]);
+                if x1[0] > x0[0] + 1.0 {
+                    f0.bx[1] += lead;
+                } else if x1[0] < x0[0] - 1.0 {
+                    f0.bx[0] -= lead;
+                }
+            }
+        }
+        segs.extend(fol);
     }
+    if segs.is_empty() {
+        return None;
+    }
+    // the follow's boundary is the kill's cut point (kept unless merged away)
+    let kill_cut = (follow_at < segs.len()).then(|| segs[follow_at].start);
+    // joins: merge what is too small to change (hysteresis), what would be a jump cut, and what would not hold
+    // min_hold after arriving; repeat until stable
+    let join = |segs: &[Seg], k: usize, end: i32| -> (bool, i32) {
+        // the join into segs[k] (k >= 1): (cut, move frames)
+        let (p, n) = (segs[k - 1], segs[k]);
+        let tm = move_frames(p.bx, n.bx, r);
+        let lost = (n.start..=(n.start + tm).min(end)).any(|f| tight_raw(t, f, r).is_some_and(|nd| !bx_contains(p.bx, nd)));
+        (lost, if lost { 0 } else { tm })
+    };
+    // when a framing has arrived (its move done and the springs settled)
+    let arrived = |segs: &[Seg], j: usize, end: i32| segs[j].start + if j > 0 { join(segs, j, end).1 } else { 0 } + settle;
+    loop {
+        let mut merged = false;
+        for k in 1..segs.len() {
+            let (p, n) = (segs[k - 1], segs[k]);
+            let (cut, _) = join(&segs, k, end);
+            let small = !differs(p.bx, n.bx, r) || (cut && !differs_by(p.bx, n.bx, r.cut_min, r.plan_aspect));
+            // a move needs the framing before it held min_hold (a cut is a new shot and may come sooner); the last
+            // framing holds min_hold too
+            let held_prev = !cut && n.start - arrived(&segs, k - 1, end) < r.min_hold;
+            let mut held_last = k + 1 == segs.len() && end - arrived(&segs, k, end) < r.min_hold;
+            if held_last && !small && !held_prev && end < last_frame {
+                // the last framing (the knockback) gets its hold: the release waits (no widening of the exchange)
+                end = (arrived(&segs, k, end) + r.min_hold).min(last_frame);
+                held_last = end - arrived(&segs, k, end) < r.min_hold;
+            }
+            if small || held_prev || held_last {
+                segs[k - 1].bx = bx_union(p.bx, n.bx);
+                segs.remove(k);
+                merged = true;
+                break;
+            }
+        }
+        if !merged {
+            break;
+        }
+    }
+    // the gentle punch-in on a kill hit: on the framing holding the kill, arriving two spring settle times before the
+    // hit (still through its freeze), only when a cut to the knockback follows; as deep as the limits allow
+    let kill = matches!(s.kind, ShotKind::Ko | ShotKind::FinalKo).then(|| s.hits.last().copied()).flatten();
+    let ki = kill.and_then(|k| segs.iter().rposition(|g| g.start <= k.frame));
+    let cut_after = |i: usize| i + 1 < segs.len() && Some(segs[i + 1].start) == kill_cut && join(&segs, i + 1, end).0;
+    let punch = match (kill, ki) {
+        (Some(k), Some(i)) if r.punch_kills && cut_after(i) => {
+            let a_box = segs[i].bx;
+            let at = k.frame - 2 * settle;
+            let prev_end = s.hits.iter().rev().nth(1).map_or(i32::MIN, |h| h.frame + h.hitlag);
+            let from = prev_end.max(segs[i].start + if i > 0 { join(&segs, i, end).1 + settle } else { settle + r.arrive_early });
+            let avail = at - from;
+            (avail >= 12).then_some(()).and_then(|_| {
+                let deepest = if r.max_zoom_rate > 1.0 { (-r.max_zoom_rate.ln() * (avail - 2) as f32 / (std::f32::consts::FRAC_PI_2 * 60.0)).exp() } else { 0.0 };
+                let z = r.punch_zoom.clamp(0.3, 1.0).max(deepest);
+                let c = bx_c(a_box);
+                let scaled = [c[0] + (a_box[0] - c[0]) * z, c[0] + (a_box[1] - c[0]) * z, c[1] + (a_box[2] - c[1]) * z, c[1] + (a_box[3] - c[1]) * z];
+                let p0 = at - r.punch_frames.max(rate_frames(a_box, scaled, r)).min(avail);
+                // into the margin, never past the bodies themselves
+                let p = bx_union(scaled, (p0..=k.frame + k.hitlag).filter_map(|f| tight_raw(t, f, r)).reduce(bx_union)?);
+                (rate_frames(a_box, p, r) <= at - p0 && bx_h(p, r.plan_aspect) < bx_h(a_box, r.plan_aspect) * 0.97).then_some((i, p0, at, p, k))
+            })
+        }
+        _ => None,
+    };
     // the keys
     let boxk = |frame: i32, ease: Ease, b: Bx, note: &str| Key { frame, ease: Some(ease), frame_box: Some(b), note: Some(note.into()), ..Default::default() };
     let game = |frame: i32, ease: Ease, note: &str| Key { frame, ease: Some(ease), note: Some(note.into()), ..Default::default() };
-    let mut k = vec![game(enter, Ease::InOut, &format!("{}: in from Melee's camera", s.why)), boxk(arrive, Ease::InOut, a_box, "arrived: the exchange's framing")];
-    if let Some((p0, at, p, h)) = punch {
-        k.push(boxk(p0, Ease::Linear, a_box, "held"));
-        k.push(boxk(at, Ease::InOut, p, "gentle punch-in on the kill hit"));
-        let mut key = boxk(h.frame, Ease::Linear, p, "the kill hit");
-        let amp = (h.damage * r.shake_per_damage).min(r.shake_max);
-        if r.shake && amp > 0.05 {
-            key.shake = Some(Shake { amp, freq: 9.0, frames: h.hitlag as u32 + 6, seed: (h.frame as u32).wrapping_mul(31).wrapping_add(h.victim as u32) });
+    let mut k = vec![game(enter, Ease::InOut, &format!("{}: in from Melee's camera", s.why)), boxk(arrive, Ease::InOut, segs[0].bx, "arrived: the exchange's framing")];
+    for i in 0..segs.len() {
+        if i > 0 {
+            let (cut, tm) = join(&segs, i, end);
+            let at = segs[i].start;
+            let what = if Some(at) == kill_cut { "the knockback" } else { "the fighters" };
+            if cut {
+                k.push(boxk(at, Ease::Hold, segs[i].bx, &format!("cut to {what} (a move would lose a fighter)")));
+            } else {
+                k.push(boxk(at, Ease::Linear, segs[i - 1].bx, "held"));
+                k.push(boxk(at + tm, Ease::InOut, segs[i].bx, &format!("reframe on {what}")));
+            }
         }
-        k.push(key);
-        k.push(boxk(h.frame + h.hitlag, Ease::Linear, p, "held through the freeze"));
+        if let Some((_, p0, at, p, h)) = punch.filter(|p| p.0 == i) {
+            k.push(boxk(p0, Ease::Linear, segs[i].bx, "held"));
+            k.push(boxk(at, Ease::InOut, p, "gentle punch-in on the kill hit"));
+            let mut key = boxk(h.frame, Ease::Linear, p, "the kill hit");
+            let amp = (h.damage * r.shake_per_damage).min(r.shake_max);
+            if r.shake && amp > 0.05 {
+                key.shake = Some(Shake { amp, freq: 9.0, frames: h.hitlag as u32 + 6, seed: (h.frame as u32).wrapping_mul(31).wrapping_add(h.victim as u32) });
+            }
+            k.push(key);
+            k.push(boxk(h.frame + h.hitlag, Ease::Linear, p, "held through the freeze"));
+        }
     }
-    let last_box = match follow {
-        Some((b, true, _)) => {
-            k.push(boxk(hold_end, Ease::Hold, b, "cut to the knockback (a move would lose a fighter)"));
-            b
-        }
-        Some((b, false, tm)) => {
-            k.push(boxk(hold_end, Ease::Linear, a_box, "held through the exchange"));
-            k.push(boxk(hold_end + tm, Ease::InOut, b, "follow the knockback"));
-            b
-        }
-        None => a_box,
-    };
-    k.push(boxk(end, Ease::Linear, last_box, "held"));
+    let last = segs[segs.len() - 1].bx;
+    k.push(boxk(end, Ease::Linear, last, "held"));
+    let exit_end = end + r.exit_frames;
     if !fin {
         k.push(game(exit_end, Ease::InOut, "back to Melee's camera"));
     }
+    // in frame order (a key on the same frame as another keeps its place: the freeze's hold before the cut)
+    k.sort_by_key(|k| k.frame);
     let b = if fin { last_frame } else { exit_end };
     Some((k, enter, b))
 }
@@ -2022,7 +2233,7 @@ pub fn selftest() -> Result<(), String> {
     ck(in_view([0.0, 0.0, 100.0], [0.0; 3], 30.0, 16.0 / 9.0, [10.0, 5.0, 0.0]), "in view")?;
     ck(!in_view([0.0, 0.0, 100.0], [0.0; 3], 30.0, 16.0 / 9.0, [0.0, 60.0, 0.0]), "out of view")?;
     // the shake is deterministic and fades out
-    let d = Director { script: s, tracks: Tracks { first: 0, raw: Default::default(), smooth: HashMap::new() }, stats: Vec::new(), csv: None, aspect: 16.0 / 9.0, filt: None, last: None, cut_entry: None, exit: None, entry_from: None, ratchet: None };
+    let d = Director { script: s, tracks: Tracks { first: 0, raw: Default::default(), smooth: HashMap::new(), ground: None }, stats: Vec::new(), csv: None, aspect: 16.0 / 9.0, filt: None, last: None, cut_entry: None, exit: None, entry_from: None, ratchet: None, cap_hold: None, slide: None };
     ck(d.shake(170) == d.shake(170) && d.shake(164 + 14) == (0.0, 0.0) && d.shake(165) != (0.0, 0.0), "shake")?;
     synth_checks()
 }
@@ -2083,11 +2294,17 @@ pub fn synth_checks() -> Result<(), String> {
         if m.directed < 200 || m.out_framed > 0.0 {
             return Err(format!("{what}: framing: {m}"));
         }
-        // (4) never faster than the limits (cuts aside), with 2% slack for the float steps
-        if m.zoom_max > r.max_zoom_rate * 1.02 || m.pan_max > r.max_pan_rate * 1.02 {
+        // never farther out than Melee's own camera unless the guard needed it
+        // (past the cap only while the guard holds it or the zoom limit is bringing it back in)
+        if let Some(w) = rows.windows(2).find(|w| w[1].directed && !w[1].guarded && w[1].dist > w[1].game_dist * r.max_distance_ratio * 1.001 && w[1].dist >= w[0].dist) {
+            return Err(format!("{what}: frame {} at x{:.2} Melee's distance", w[1].frame, w[1].dist / w[1].game_dist));
+        }
+        // (4) never faster than the limits (cuts and the guard's hard-rule widening aside), with 2% slack
+        let calm = metrics(&rows.iter().map(|f| FrameStat { directed: f.directed && !f.guarded, ..*f }).collect::<Vec<_>>());
+        if calm.zoom_max > r.max_zoom_rate * 1.02 || calm.pan_max > r.max_pan_rate * 1.02 {
             let fast: Vec<String> = rows
                 .windows(2)
-                .filter(|w| w[0].directed && w[1].directed && ((w[1].dist / w[0].dist).ln().abs() * 60.0).exp() > r.max_zoom_rate * 1.02 && (w[1].dist / w[0].dist).ln().abs() < 1.25f32.ln())
+                .filter(|w| w[0].directed && w[1].directed && !w[1].guarded && !w[0].guarded && ((w[1].dist / w[0].dist).ln().abs() * 60.0).exp() > r.max_zoom_rate * 1.02 && (w[1].dist / w[0].dist).ln().abs() < 1.25f32.ln())
                 .take(12)
                 .map(|w| format!("{}{}", w[1].frame, if w[1].guarded { "g" } else { "" }))
                 .collect();
@@ -2096,7 +2313,7 @@ pub fn synth_checks() -> Result<(), String> {
         // (3) no zoom reversal within min_hold of the last zoom move the other way
         let mut last: Option<(i32, f32)> = None;
         for w in rows.windows(2) {
-            if !(w[0].directed && w[1].directed) {
+            if !(w[0].directed && w[1].directed) || w[0].guarded || w[1].guarded {
                 continue;
             }
             let dl = (w[1].dist / w[0].dist).ln();
@@ -2117,9 +2334,9 @@ pub fn synth_checks() -> Result<(), String> {
             Some(i) if i > 0 => script.keys[i - 1].frame,
             _ => hits[2].frame + hits[2].hitlag,
         };
-        for w in rows.windows(2).filter(|w| w[0].frame >= first - 18 && w[1].frame <= still_to) {
+        for w in rows.windows(2).filter(|w| w[0].frame >= first - 18 && w[1].frame < still_to) {
             let dl = (w[1].dist / w[0].dist).ln().abs();
-            if dl > ln(1.02) {
+            if dl > ln(1.02) && dl < 1.25f32.ln() {
                 return Err(format!("{what}: zoom moving at frame {} (x{:.3}/s), before or during the exchange", w[1].frame, (dl * 60.0).exp()));
             }
         }
@@ -2134,7 +2351,7 @@ pub fn synth_checks() -> Result<(), String> {
         let punch = script.keys.iter().any(|k| k.note.as_deref().is_some_and(|n| n.contains("punch-in")));
         let cut = script.keys.iter().any(|k| k.ease == Some(Ease::Hold));
         if punch != kill || script.keys.iter().any(|k| k.shake.is_some()) || (kill && !cut) {
-            return Err(format!("{what}: punch {punch} cut {cut}"));
+            return Err(format!("{what}: punch {punch} cut {cut}; keys {:?}", script.keys.iter().map(|k| (k.frame, k.note.clone().unwrap_or_default(), k.frame_box.map(|b| bx_h(b, r.plan_aspect)))).collect::<Vec<_>>()));
         }
     }
     // (3) hysteresis: a knockback framing within 15% of the exchange's is no change at all (one framing)
@@ -2153,7 +2370,7 @@ pub fn synth_checks() -> Result<(), String> {
         return Err("hysteresis 0: the knockback should get its own framing".into());
     }
     // the metrics on a known track: a steady x1.5/s push-in for 60 frames and a reversal
-    let row = |frame: i32, dist: f32| FrameStat { frame, directed: true, alive: 2, in_view: 2, framed: 2, framed_in: 2, eye: [0.0, 0.0, dist], target: [0.0; 3], fov: 30.0, eye_z: dist, dist, guarded: false };
+    let row = |frame: i32, dist: f32| FrameStat { frame, directed: true, alive: 2, in_view: 2, framed: 2, framed_in: 2, eye: [0.0, 0.0, dist], target: [0.0; 3], fov: 30.0, eye_z: dist, dist, game_dist: dist, guarded: false };
     let mut v: Vec<FrameStat> = (0..60).map(|f| row(f, 200.0 * 1.5f32.powf(-f as f32 / 60.0))).collect();
     v.extend((60..120).map(|f| row(f, 200.0 / 1.5 * 1.5f32.powf((f - 59) as f32 / 60.0))));
     let m = metrics(&v);

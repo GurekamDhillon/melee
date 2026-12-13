@@ -62,10 +62,20 @@ fn be32(b: &[u8], o: usize) -> Option<u32> {
 /// One joint of a `*_Share_joint` tree: (depth, flags that matter to the sim, rotation / scale / translation bits).
 type Joint = (u16, u32, [u32; 9]);
 
-/// HSD_JObj flags that only change how the model draws (hidden, particles, lighting, texgen, specular, OPA / XLU /
-/// TEXEDGE and their ROOT_ forms). Everything else (skeleton / envelope / billboard / quaternion / matrix
-/// independence) shapes the bone matrices and must match.
-const RENDER_FLAGS: u32 = 1 << 4 | 1 << 5 | 1 << 7 | 1 << 8 | 1 << 16 | 1 << 18 | 1 << 19 | 1 << 20 | 1 << 28 | 1 << 29 | 1 << 30;
+/// HSD_JObj flags a skin may change freely: hidden, particles, lighting, texgen, specular, OPA / XLU / TEXEDGE and
+/// their ROOT_ forms (they only change how the model draws), and, since skins everywhere's rule 2 (Dec 12, Melee
+/// Unlocked's kVisualFlags, port/runtime/host/cosmetic_mods.cpp:1539-1546):
+/// - 0x1 SKELETON, 0x2 SKELETON_ROOT, 0x4 ENVELOPE_MODEL: how the mesh is skinned for drawing (the envelope matrices
+///   displayfunc builds for the draw; the joints' own world matrices, which the hurtboxes and bone-relative hitboxes
+///   read, do not use them). Model tools rewrite them on export.
+/// - 0x8 CLASSICAL_SCALE: not the costume's to decide; every animation put on a fighter joint sets or clears it from
+///   the animation itself, so the file's value does not last. Model tools set it on every joint.
+/// - 0x40 MTX_DIRTY: the matrix cache's own runtime bit.
+/// Everything else (billboard modes, quaternion, user / independent matrices, spline, instance...) shapes the bone
+/// matrices and must match, and so must the rest pose, bit for bit (unlike Melee Unlocked, no tolerance: a peer
+/// without the skin computes the hurtboxes from the vanilla floats). The Task 3 proof covers a skin that differs only
+/// in these bits.
+const RENDER_FLAGS: u32 = 1 << 0 | 1 << 1 | 1 << 2 | 1 << 3 | 1 << 4 | 1 << 5 | 1 << 6 | 1 << 7 | 1 << 8 | 1 << 16 | 1 << 18 | 1 << 19 | 1 << 20 | 1 << 28 | 1 << 29 | 1 << 30;
 
 /// The skeleton of a costume DAT (an HSD archive): its `*_Share_joint` root walked depth first.
 pub fn skeleton(dat: &[u8]) -> Result<Vec<Joint>, String> {
@@ -157,11 +167,19 @@ pub fn check(vanilla: &[u8], skin: &[u8]) -> Result<usize, String> {
         if x.1 != y.1 {
             return Err(format!("joint {i}: flags {:#x} vs {:#x}", y.1, x.1));
         }
-        if x.2 != y.2 {
+        if !same_rest(&x.2, &y.2) {
             return Err(format!("joint {i}: rest pose differs"));
         }
     }
     Ok(a.len())
+}
+
+/// The nine rest-pose words (rotation, scale, translation) bit for bit, except that -0.0 and +0.0 are the same value
+/// (skins everywhere rule 3, Dec 12): an export tool writing a negative zero for a zero rotation leaves every product,
+/// sum and matrix the game builds from it equal (IEEE 754: -0 == +0, and x * -0 + y == x * 0 + y for finite nonzero
+/// y). Anything else, however close, must be identical.
+fn same_rest(a: &[u32; 9], b: &[u32; 9]) -> bool {
+    a.iter().zip(b).all(|(&x, &y)| x == y || (x & 0x7FFF_FFFF == 0 && y & 0x7FFF_FFFF == 0))
 }
 
 #[derive(Clone, Debug)]
@@ -447,6 +465,36 @@ mod tests {
         x[0x20 + 5] |= 0x08; // bit 19 (XLU)
         assert_eq!(check(&v, &x), Ok(3));
         assert!(check(&v, &dat(1.5, true)).unwrap_err().contains("rest pose"));
+        // rule 2: the skinning bits (skeleton, skeleton root, envelope), classical scaling and the dirty bit are a
+        // model tool's, not the skeleton's: joint 1 with 0x9 against the vanilla 0x0 passes (DK 17331/15902 and Peach
+        // 16054/12125 failed on exactly this)
+        let mut f = v.clone();
+        f[0x20 + 0x40 + 7] |= 0x09; // joint 1's flags (big-endian low byte)
+        f[0x20 + 0x80 + 7] |= 0x46; // joint 2: skeleton root, envelope, dirty
+        assert_eq!(check(&v, &f), Ok(3));
+        // still refused: a billboard mode (1 << 9), a quaternion joint (1 << 17), a moved bone
+        for bit in [1u32 << 9, 1 << 17, 1 << 27] {
+            let mut b = v.clone();
+            let o = 0x20 + 0x40 + 4;
+            let w = u32::from_be_bytes(b[o..o + 4].try_into().unwrap()) | bit;
+            b[o..o + 4].copy_from_slice(&w.to_be_bytes());
+            assert!(check(&v, &b).unwrap_err().contains("flags"), "bit {bit:#x}");
+        }
+        // rule 3: a signed zero is a zero (the root joint's rotation written as -0.0: Sunshine Mario, Cloud's Marth)
+        let mut z = v.clone();
+        z[0x20 + 0x14] = 0x80; // joint 0's rotation x: +0.0 -> -0.0
+        z[0x20 + 0x40 + 0x18] = 0x80; // joint 1's rotation y: -0.0
+        assert_eq!(check(&v, &z), Ok(3));
+        assert_eq!(check(&z, &v), Ok(3));
+        // but the smallest non-zero value is not zero, and neither is a NaN
+        for bits in [0x0000_0001u32, 0x8000_0001, 0x7FC0_0000] {
+            let mut d = v.clone();
+            d[0x20 + 0x14..0x20 + 0x18].copy_from_slice(&bits.to_be_bytes());
+            assert!(check(&v, &d).unwrap_err().contains("rest pose"), "{bits:#x}");
+        }
+        let mut m = f.clone();
+        m[0x20 + 0x40 + 0x2C] ^= 1; // joint 1's translation x, one bit
+        assert!(check(&v, &m).unwrap_err().contains("rest pose"));
         assert!(check(&v, &dat(1.0, false)).unwrap_err().contains("joints"));
         assert!(skeleton(&v[..0x30]).is_err());
     }

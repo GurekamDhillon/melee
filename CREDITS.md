@@ -13,3 +13,11 @@ claimed as verified or reproduced here.
 These are acknowledgements of ideas. No Project M, Project+, or UnclePunch code
 was copied. The port's native rule implementation is original. The in-game
 Credits screen also acknowledges both sources.
+
+# UI emoji font
+
+[Noto Emoji](https://github.com/googlefonts/noto-emoji), copyright 2013 Google LLC,
+supplies the monochrome chat emoji fallback under the
+SIL Open Font License 1.1. The subset, source version and reproduction command are
+in `rust/melee_gx/assets/fonts/NotoEmoji-README.md`; the license is beside the font
+in `NotoEmoji-OFL.txt`.

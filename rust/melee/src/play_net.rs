@@ -2794,7 +2794,7 @@ impl NetDriver {
         let max_s = num("--max-seconds", 600) as u64;
         // no --slippi-delay: the settings overlay's online delay (np_hud::online_delay_setting, default 2)
         let delay = crate::np_hud::slippi_delay(&sub, crate::np_hud::online_delay_setting());
-        let l = crate::slippi_np::establish(&sub, Instant::now(), max_s).map_err(|(_, m)| m)?;
+        let mut l = crate::slippi_np::establish(&sub, Instant::now(), max_s).map_err(|(_, m)| m)?;
         let tag = if l.decider { "decider" } else { "guest" };
         melee_core::slippi_online::enable(l.rng_offset);
         apply_name_tags();
@@ -2810,6 +2810,13 @@ impl NetDriver {
             for p in 0..4 {
                 st.pending[p].ext_char = chars[p];
             }
+        }
+        // the skin exchange (skin_exchange.rs): the local player's own skin and the peer's, as the presentation
+        // override for the scene launch; the exchange closes here
+        {
+            let theirs = l.by_port[l.remote_port as usize & 1];
+            let mods = arg(args, "--mods").map(std::path::PathBuf::from).or_else(crate::skin_store::mods_dir);
+            crate::skin_exchange::at_match_launch(&mut l.cl, l.local_port, (l.remote_port, theirs.character_id, theirs.character_color), crate::skin_exchange::own_from_env(), mods.as_deref());
         }
         let scn = melee_engine::scenario::Scenario::parse(&format!("mode=vs;at=match;{}", l.scene))?;
         // the room-format scene (the HUD / replay meta only; the boot takes `scn`)

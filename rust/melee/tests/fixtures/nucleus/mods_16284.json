@@ -1,0 +1,99 @@
+{
+ "data": {
+  "id": 16284,
+  "title": "Agent Spacies",
+  "author": "SSBM Textures",
+  "type": "costume",
+  "page_url": "https://ssbmnucleus.net/post/16284/agent-spacies",
+  "download_url": "https://ssbmnucleus.net/api/public/v1/mods/16284/download",
+  "zip_url": "https://media.ssbmnucleus.net/posts/2023/01/post_16284/files.zip",
+  "files": [
+   {
+    "id": 12663,
+    "filename": "Falco/PlFcBu_Agent.dat",
+    "file_type": "character_dat",
+    "character": "Falco",
+    "color": "Blue",
+    "size": 358766,
+    "sha256": "2fadbfc55afd6598bbaacda960612f1fc75d96ea4c97a2c9936cf82450992bc6",
+    "download_url": "https://ssbmnucleus.net/api/public/v1/mods/16284/download?file=12663"
+   },
+   {
+    "id": 12667,
+    "filename": "Fox/PlFxGr_Agent.dat",
+    "file_type": "character_dat",
+    "character": "Fox",
+    "color": "Green",
+    "size": 427598,
+    "sha256": "07c3d057104b78c288acf9f2f5c9a8b57c35de5487abc91e17b5ad2ec2a081be",
+    "download_url": "https://ssbmnucleus.net/api/public/v1/mods/16284/download?file=12667"
+   }
+  ],
+  "archive_files": [
+   {
+    "filename": "Falco/csp_PlFc_Agent.png",
+    "size": 40605
+   },
+   {
+    "filename": "Falco/PlFcBu_Agent.dat",
+    "size": 358766
+   },
+   {
+    "filename": "Falco/PlFcGr_Agent.dat",
+    "size": 358766
+   },
+   {
+    "filename": "Falco/PlFcNr_Agent.dat",
+    "size": 358762
+   },
+   {
+    "filename": "Falco/PlFcRe_Agent.dat",
+    "size": 358766
+   },
+   {
+    "filename": "Falco/StockIcon.png",
+    "size": 799
+   },
+   {
+    "filename": "Fox/csp_PlFx_Agent.png",
+    "size": 35257
+   },
+   {
+    "filename": "Fox/PlFxGr_Agent.dat",
+    "size": 427598
+   },
+   {
+    "filename": "Fox/PlFxLa_Agent.dat",
+    "size": 427598
+   },
+   {
+    "filename": "Fox/PlFxNr_Agent.dat",
+    "size": 427594
+   },
+   {
+    "filename": "Fox/PlFxOr_Agent.dat",
+    "size": 427598
+   },
+   {
+    "filename": "Fox/stockicon.png",
+    "size": 883
+   },
+   {
+    "filename": "screenshot_0.png",
+    "size": 539263
+   },
+   {
+    "filename": "screenshot_1.png",
+    "size": 604565
+   },
+   {
+    "filename": "screenshot_2.png",
+    "size": 565409
+   },
+   {
+    "filename": "screenshot_3.png",
+    "size": 505504
+   }
+  ]
+ }
+}

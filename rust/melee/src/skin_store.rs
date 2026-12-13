@@ -21,7 +21,11 @@
 //!   (`drain_pending`), and in a running game the skin shows from the next start (the costume descriptors are fixed
 //!   for the process). Installing the same hash twice is one mod.
 //! * CLI (the GPU box and agents only; players get the in-game paths): `melee skins info M F`,
-//!   `melee skins fetch M F SHA [--partner F2 SHA2]`, `melee skins list`.
+//!   `melee skins fetch M F SHA [--partner F2 SHA2]`, `melee skins install M F SHA [--partner F2 SHA2]` (Store::install:
+//!   staged and queued, one unit with its partner), `melee skins list`.
+//! * Art: an install carries the file's portrait and stock icon (the API's `csp_url` / `stock_url`, fetched from the
+//!   Nucleus media host only) into the skin as `.gxtex` files (skin_art.rs); a picture that cannot be had leaves the
+//!   default art.
 //!
 //! Never on the game thread and never during a match (nucleus/mod.rs): the callers are the CLI, replay/clip setup
 //! before the engine boots, and worker threads.
@@ -43,6 +47,12 @@ pub struct NucleusFile {
     pub size: Option<u64>,
     pub sha256: Option<[u8; 32]>,
     pub csp_url: String,
+    /// The stock icon's picture (the post's `stock_url`), "" for none.
+    pub stock_url: String,
+    /// The file is in the post's public `files` list. Some posts list only part of their archive there (the GPU box's
+    /// Dec 12 finds: 16054/12127, 16284/12665 and /12669, 16421/13008, 16969/14731); such a file id answers 404 on its
+    /// own download and is taken from the post's archive by its hash ([`Store::fetch`]).
+    pub listed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -131,9 +141,18 @@ impl Store {
             _ => &j,
         };
         let s = |v: &Json, k: &str| v.get(k).and_then(Json::str).unwrap_or("").to_string();
-        let Some(Json::Arr(files)) = post.get("files") else { return Err(FetchError::Removed) };
-        let file = files.iter().find(|e| matches!(e.get("id"), Some(Json::Num(n)) if *n == f as f64)).ok_or(FetchError::Removed)?;
+        let none = Vec::new();
+        let files = match post.get("files") {
+            Some(Json::Arr(a)) => a,
+            _ => &none,
+        };
+        let Some(file) = files.iter().find(|e| matches!(e.get("id"), Some(Json::Num(n)) if *n == f as f64)) else {
+            // the post is there and this id is not in its public list: not "removed" (the site shows it); the bytes
+            // come from the post's archive, matched by hash
+            return Ok(NucleusFile { title: s(post, "title"), author: s(post, "author"), page_url: s(post, "page_url"), listed: false, ..Default::default() });
+        };
         Ok(NucleusFile {
+            listed: true,
             title: s(post, "title"),
             author: s(post, "author"),
             page_url: s(post, "page_url"),
@@ -146,6 +165,7 @@ impl Store {
             },
             sha256: file.get("sha256").and_then(Json::str).and_then(SkinSource::parse_hex),
             csp_url: s(file, "csp_url"),
+            stock_url: s(file, "stock_url"),
         })
     }
 
@@ -168,17 +188,27 @@ impl Store {
         if info.size.is_some_and(|n| n > HTTP_NUCLEUS_FILE.max_body as u64) {
             return Err(FetchError::TooBig);
         }
-        let r = self.get(&catalog::download_url(&self.api, m, f), &HTTP_NUCLEUS_FILE);
+        // a listed file: its own counted download; an unlisted one: the post's archive (one counted download of the
+        // post), the member with the hash taken out of it
+        let url = if info.listed {
+            catalog::download_url(&self.api, m, f)
+        } else {
+            eprintln!("skins: {label}: file {f} is not in post {m}'s public file list: taken from the post's archive");
+            catalog::download_url(&self.api, m, 0)
+        };
+        let r = self.get(&url, &HTTP_NUCLEUS_FILE);
         status(&r)?;
         let dat = pick(r.body, sha).ok_or_else(|| FetchError::Mismatch(format!("the download of file {f} does not hash to its sha256")))?;
         write_atomic(&p, &dat).map_err(FetchError::Offline)?;
         let prov = format!(
-            "{{\"nucleus_mod\": {m}, \"nucleus_file\": {f}, \"title\": {}, \"author\": {}, \"page_url\": {}, \"character\": {}, \"colour\": {}, \"fetched_at\": {}}}\n",
+            "{{\"nucleus_mod\": {m}, \"nucleus_file\": {f}, \"title\": {}, \"author\": {}, \"page_url\": {}, \"character\": {}, \"colour\": {}, \"csp_url\": {}, \"stock_url\": {}, \"fetched_at\": {}}}\n",
             catalog::q(&info.title),
             catalog::q(&info.author),
             catalog::q(&info.page_url),
             catalog::q(&info.character),
             catalog::q(&info.colour),
+            catalog::q(&info.csp_url),
+            catalog::q(&info.stock_url),
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
         );
         let _ = write_atomic(&p.with_extension("json"), prov.as_bytes());
@@ -210,10 +240,60 @@ impl Store {
         };
         let prov = std::fs::read(got.dat.with_extension("json")).ok().and_then(|b| Json::parse(&String::from_utf8_lossy(&b)).ok());
         let pstr = |k: &str| prov.as_ref().and_then(|j| j.get(k)).and_then(Json::str).unwrap_or("").to_string();
+        let num = |k: &str| match prov.as_ref().and_then(|j| j.get(k)) {
+            Some(Json::Num(n)) => *n as i64,
+            _ => 0,
+        };
+        // the cache is by hash: the same bytes fetched for another post carry that post's addresses, not this one's
+        let ours = num("nucleus_mod") == src.nucleus_mod && num("nucleus_file") == src.nucleus_file;
+        let urls = match (prov.as_ref().and_then(|j| j.get("csp_url")).filter(|_| ours), prov.as_ref().and_then(|j| j.get("stock_url")).filter(|_| ours)) {
+            // a cache entry from before the art was carried (or another post's): ask the API once for the addresses
+            (None, None) => self.info(src.nucleus_mod, src.nucleus_file).map(|i| (i.csp_url, i.stock_url)).unwrap_or_default(),
+            _ => (pstr("csp_url"), pstr("stock_url")),
+        };
         let prov = Provenance { title: pstr("title"), author: pstr("author"), page_url: pstr("page_url") };
-        let (dir, fk, like) = write_mod(&mods, src, &prov, &dat, partner.as_deref())?;
+        let (csp, stock) = (self.art(&urls.0, &src.short(), "portrait"), self.art(&urls.1, &src.short(), "stock icon"));
+        let (dir, fk, like) = write_mod(&mods, src, &prov, &dat, partner.as_deref(), csp.as_deref(), stock.as_deref())?;
         melee_engine::skins_host::queue_session_skin(melee_engine::skins_host::SkinMod { id: mod_id(src), payload: dir.join("files"), dir });
         Ok((fk, like))
+    }
+
+    /// A skin's picture (its portrait or stock icon PNG) from the Nucleus media host, None when it has none or it
+    /// cannot be had (the skin then shows the default art). Only `https://media.ssbmnucleus.net/` is asked (a loopback
+    /// fixture's own address in tests); GET only, the picture cap.
+    pub fn art(&self, url: &str, label: &str, what: &str) -> Option<Vec<u8>> {
+        if url.is_empty() {
+            return None;
+        }
+        // the API may give a media-relative path (catalog::media_full)
+        let url = &catalog::media_full(url);
+        if !self.media_ok(url) {
+            eprintln!("skins: {label}: the {what} is not on the Nucleus media host - default art");
+            return None;
+        }
+        let r = self.get(url, &melee_core::inlimits::HTTP_NUCLEUS_PIC.body(crate::skin_art::ART_MAX_BYTES));
+        if r.status != 200 {
+            eprintln!("skins: {label}: the {what} could not be fetched ({}) - default art", if r.status == 0 { r.err.clone() } else { format!("HTTP {}", r.status) });
+            return None;
+        }
+        Some(r.body)
+    }
+
+    /// The art host rule: `https://media.ssbmnucleus.net/<path>` (no `..`, no query tricks), or, against a loopback
+    /// API fixture, that fixture's own origin.
+    pub fn media_ok(&self, url: &str) -> bool {
+        let tail_ok = |t: &str| !t.is_empty() && !t.contains("..") && !t.contains('@') && !t.contains('\\') && t.chars().all(|c| c.is_ascii_graphic());
+        if let Some(t) = url.strip_prefix(catalog::MEDIA_BASE) {
+            return tail_ok(t);
+        }
+        let loopback = ["http://127.0.0.1:", "http://localhost:"].iter().any(|p| self.api.starts_with(p));
+        if loopback {
+            let origin_end = self.api[7..].find('/').map_or(self.api.len(), |i| i + 7);
+            if let Some(t) = url.strip_prefix(&self.api[..origin_end]) {
+                return t.starts_with('/') && tail_ok(t);
+            }
+        }
+        false
     }
 
     /// Trim the cache to `cache_mb`, least recently used first, keeping what installed mods were made from.
@@ -319,6 +399,37 @@ fn installed_hashes(mods: &Path) -> std::collections::HashSet<String> {
     s
 }
 
+/// Every sourced skin costume in the mods folder's skin mods (their mod.json `source` keys): what this install has on
+/// disk before the registry is built (the online match's setup, skin_exchange.rs). The registry still checks each one's
+/// bytes when it is built; a row that fails is not shown.
+pub fn installed_sources(mods: &Path) -> Vec<SkinSource> {
+    use melee_engine::skins_host::PartnerSource;
+    let mut v = Vec::new();
+    for e in std::fs::read_dir(mods).into_iter().flatten().flatten() {
+        if e.file_name().to_string_lossy().starts_with('.') {
+            continue;
+        }
+        let Ok(b) = melee_core::inlimits::read_capped(&e.path().join("mod.json"), 1 << 20) else { continue };
+        let Ok(j) = Json::parse(&String::from_utf8_lossy(&b)) else { continue };
+        let Some(Json::Arr(c)) = j.get("skin").and_then(|k| k.get("costumes")) else { continue };
+        for c in c {
+            let Some(src) = c.get("source") else { continue };
+            let n = |k: &str| match src.get(k) {
+                Some(Json::Num(x)) if *x >= 1.0 && x.fract() == 0.0 => Some(*x as i64),
+                _ => None,
+            };
+            let h = |k: &str| src.get(k).and_then(Json::str).and_then(SkinSource::parse_hex);
+            let (Some(m), Some(f), Some(sha)) = (n("nucleus_mod"), n("nucleus_file"), h("sha256")) else { continue };
+            let partner = match (n("partner_file"), h("partner_sha256")) {
+                (Some(pf), Some(ps)) => Some(PartnerSource { nucleus_file: pf, sha256: ps }),
+                _ => None,
+            };
+            v.push(SkinSource { nucleus_mod: m, nucleus_file: f, sha256: sha, partner });
+        }
+    }
+    v
+}
+
 /// The mod id a skin installs as.
 pub fn mod_id(src: &SkinSource) -> String {
     format!("skins-nucleus-{}", install_key(src))
@@ -351,8 +462,11 @@ fn partner_of(f: usize) -> Option<usize> {
 /// Write `<mods>/skins-nucleus-<sha16>/{mod.json, files/skins/skin.dat [, files/skins/partner.dat]}` (staged, then
 /// swapped in) and enable it. The fighter and colour are the DAT's own (`Ply<Fighter>5K<Colour>_Share_joint`).
 /// One unit: Popo and Zelda skins need their partner file (Nana / Sheik, the same colour slot), named in `src` and
-/// matching its hash; a partner on any other fighter is refused. Returns (mod folder, fk, like).
-pub fn write_mod(mods: &Path, src: &SkinSource, prov: &Provenance, dat: &[u8], partner: Option<&[u8]>) -> Result<(PathBuf, i32, i32), String> {
+/// matching its hash; a partner on any other fighter is refused. `csp` / `stock`: the skin's portrait and stock icon
+/// as the Nucleus media host serves them (PNG); each is fitted and encoded as a `.gxtex` (skin_art.rs) beside the DAT
+/// and named by the costume's `csp` / `stock` keys. A picture that cannot be converted is left out (default art, one
+/// log line); it never fails the install. Returns (mod folder, fk, like).
+pub fn write_mod(mods: &Path, src: &SkinSource, prov: &Provenance, dat: &[u8], partner: Option<&[u8]>, csp: Option<&[u8]>, stock: Option<&[u8]>) -> Result<(PathBuf, i32, i32), String> {
     if melee_data::sysfiles::sha256(dat) != src.sha256 {
         return Err(format!("{}: the bytes do not hash to the skin's sha256", src.short()));
     }
@@ -401,6 +515,29 @@ pub fn write_mod(mods: &Path, src: &SkinSource, prov: &Provenance, dat: &[u8], p
         cos += &format!(", \"matanim\": {}", catalog::q(&m));
     }
     cos += &pjson;
+    // the portrait and the stock icon, each its own .gxtex in the skin's folder
+    let mut art: Vec<(String, Vec<u8>)> = Vec::new();
+    for (key, png, size, what) in [("csp", csp, crate::skin_art::CSP_SIZE, "portrait"), ("stock", stock, crate::skin_art::STOCK_SIZE, "stock icon")] {
+        let rel = format!("skins/{key_}/{key}.gxtex", key_ = install_key(src));
+        let made = match png.map(|p| crate::skin_art::png_to_gxtex(p, size)) {
+            Some(Ok(g)) => Some(g),
+            Some(Err(e)) => {
+                eprintln!("skins: {}: the {what} is not carried ({e})", src.short());
+                None
+            }
+            None => None,
+        };
+        // a reinstall whose picture could not be had this time keeps the one the skin already carries
+        let kept = || std::fs::read(mods.join(mod_id(src)).join("files").join(&rel)).ok().filter(|g| g.len() >= 64 && g.starts_with(b"GXTX"));
+        match made.or_else(kept) {
+            Some(g) => {
+                cos += &format!(", \"{key}\": {}", catalog::q(&rel));
+                art.push((rel, g));
+            }
+            None if png.is_some() => eprintln!("skins: {}: the {what}: default art", src.short()),
+            None => {}
+        }
+    }
     cos += &format!(", \"source\": {{\"nucleus_mod\": {}, \"nucleus_file\": {}, \"sha256\": \"{}\"", src.nucleus_mod, src.nucleus_file, src.hex());
     if let Some(p) = src.partner {
         cos += &format!(", \"partner_file\": {}, \"partner_sha256\": \"{}\"", p.nucleus_file, hex32(&p.sha256));
@@ -421,6 +558,9 @@ pub fn write_mod(mods: &Path, src: &SkinSource, prov: &Provenance, dat: &[u8], p
     if let Some(pd) = partner.filter(|_| !pjson.is_empty()) {
         write_atomic(&stage.join("files").join(&prel), pd)?;
     }
+    for (rel, g) in &art {
+        write_atomic(&stage.join("files").join(rel), g)?;
+    }
     write_atomic(&stage.join("mod.json"), json.as_bytes())?;
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::rename(&stage, &dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -438,7 +578,7 @@ pub fn cli(args: &[String]) -> std::process::ExitCode {
             (Some(m), Some(f)) => match st.info(m, f) {
                 Ok(i) => {
                     println!(
-                        "{{\"title\": {}, \"author\": {}, \"page_url\": {}, \"filename\": {}, \"character\": {}, \"colour\": {}, \"size\": {}, \"sha256\": {}, \"csp_url\": {}}}",
+                        "{{\"title\": {}, \"author\": {}, \"page_url\": {}, \"filename\": {}, \"character\": {}, \"colour\": {}, \"size\": {}, \"sha256\": {}, \"csp_url\": {}, \"listed\": {}}}",
                         catalog::q(&i.title),
                         catalog::q(&i.author),
                         catalog::q(&i.page_url),
@@ -447,7 +587,8 @@ pub fn cli(args: &[String]) -> std::process::ExitCode {
                         catalog::q(&i.colour),
                         i.size.map_or("null".into(), |s| s.to_string()),
                         i.sha256.map_or("null".into(), |h| format!("\"{}\"", hex32(&h))),
-                        catalog::q(&i.csp_url)
+                        catalog::q(&i.csp_url),
+                        i.listed
                     );
                     ExitCode::SUCCESS
                 }
@@ -474,6 +615,28 @@ pub fn cli(args: &[String]) -> std::process::ExitCode {
             },
             _ => usage(),
         },
+        Some("install") => match source_args(args) {
+            Ok(src) => match install_line(&st, &src) {
+                Ok(line) => {
+                    println!("{line}");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("skins install: {e}");
+                    ExitCode::FAILURE
+                }
+            },
+            Err(()) => usage(),
+        },
+        Some("judge") => match args.get(1) {
+            Some(main) => {
+                let partner = args.iter().position(|a| a == "--partner").and_then(|i| args.get(i + 1));
+                let v = judge_files(args, std::path::Path::new(main), partner.map(std::path::Path::new));
+                println!("{v}");
+                ExitCode::SUCCESS
+            }
+            None => usage(),
+        },
         Some("list") => {
             let mut v: Vec<String> = Vec::new();
             for d in std::fs::read_dir(&st.cache).into_iter().flatten().flatten() {
@@ -495,6 +658,89 @@ pub fn cli(args: &[String]) -> std::process::ExitCode {
     }
 }
 
+/// `melee skins judge FILE [--partner FILE2]` (the box, agents): the netplay-safety judge on local costume files, as
+/// the engine judges an installed skin (skin_share: the DAT's own fighter and colour, the skeleton rule against that
+/// colour's vanilla costume from the disc, Popo / Zelda only as one unit with a same-slot Nana / Sheik). One JSON line:
+/// `{"ok", "note", "fk", "character" (external id), "like", "sha256", "partner_sha256"}`.
+fn judge_files(args: &[String], main: &Path, partner: Option<&Path>) -> String {
+    let r = (|| -> Result<(usize, usize, [u8; 32], Option<[u8; 32]>, String), (String, Option<(usize, usize)>)> {
+        let d = std::fs::read(main).map_err(|e| (e.to_string(), None))?;
+        let sha = melee_data::sysfiles::sha256(&d);
+        let (fk, _, col) = crate::nucleus::install::dat_costume(&d).map_err(|e| (e, None))?;
+        let col = if col.is_empty() { "Nr".to_string() } else { col };
+        let like = catalog::colour_index(fk, &col).ok_or_else(|| (format!("colour {col} is not a retail slot"), None))?;
+        let at = Some((fk, like));
+        let iso = crate::iso_path(args).map_err(|e| (e, at))?;
+        let mut disc = melee_engine::gcm::Gcm::open(&iso).map_err(|_| ("cannot open the disc image".to_string(), at))?;
+        let mut vanilla = |f: &str| disc.read(f).ok();
+        let slot = crate::skin_share::slot_file(fk as i32, like as i32).ok_or_else(|| ("not a retail fighter's costume".to_string(), at))?;
+        let v = vanilla(&slot).ok_or_else(|| (format!("{slot} is not on the disc"), at))?;
+        let mut joints = crate::cosmetics::check(&v, &d).map_err(|e| (e, at))?;
+        let psha = match (partner_of(fk), partner) {
+            (None, None) => None,
+            (None, Some(_)) => return Err(("a partner file on a fighter without a partner".into(), at)),
+            (Some(pf), None) => return Err((format!("no partner file ({} of the same colour slot)", catalog::FIGHTERS[pf].label), at)),
+            (Some(pf), Some(pp)) => {
+                let pd = std::fs::read(pp).map_err(|e| (e.to_string(), at))?;
+                let (pk, _, pcol) = crate::nucleus::install::dat_costume(&pd).map_err(|e| (format!("partner: {e}"), at))?;
+                let pcol = if pcol.is_empty() { "Nr".to_string() } else { pcol };
+                if pk != pf || catalog::colour_index(pk, &pcol) != Some(like) {
+                    return Err((format!("the partner is not {}'s colour {like} costume", catalog::FIGHTERS[pf].label), at));
+                }
+                let pslot = crate::skin_share::slot_file(pf as i32, like as i32).ok_or_else(|| ("no partner slot".to_string(), at))?;
+                let pv = vanilla(&pslot).ok_or_else(|| (format!("{pslot} is not on the disc"), at))?;
+                joints += crate::cosmetics::check(&pv, &pd).map_err(|e| (format!("partner: {e}"), at))?;
+                Some(melee_data::sysfiles::sha256(&pd))
+            }
+        };
+        Ok((fk, like, sha, psha, format!("{joints} joints match")))
+    })();
+    let ext = |fk: usize| (0..0x21).find(|&ck| melee_engine::skins_host::ck_to_fk(ck) == fk as i32).map_or("null".to_string(), |c| c.to_string());
+    match r {
+        Ok((fk, like, sha, psha, note)) => format!(
+            "{{\"ok\": true, \"note\": {}, \"fk\": {fk}, \"character\": {}, \"like\": {like}, \"sha256\": \"{}\", \"partner_sha256\": {}}}",
+            catalog::q(&note),
+            ext(fk),
+            hex32(&sha),
+            psha.map_or("null".to_string(), |h| format!("\"{}\"", hex32(&h)))
+        ),
+        Err((note, at)) => format!(
+            "{{\"ok\": false, \"note\": {}, \"fk\": {}, \"character\": {}, \"like\": {}}}",
+            catalog::q(&note),
+            at.map_or("null".to_string(), |a| a.0.to_string()),
+            at.map_or("null".to_string(), |a| ext(a.0)),
+            at.map_or("null".to_string(), |a| a.1.to_string())
+        ),
+    }
+}
+
+/// `MOD FILE SHA256 [--partner FILE2 SHA256_2]` after the verb (`fetch`, `install`): the skin's identity.
+fn source_args(args: &[String]) -> Result<SkinSource, ()> {
+    let n = |i: usize| args.get(i).and_then(|s| s.parse::<i64>().ok()).filter(|v| *v >= 1);
+    match (n(1), n(2), args.get(3).and_then(|h| SkinSource::parse_hex(h)), partner_arg(args)) {
+        (Some(nucleus_mod), Some(nucleus_file), Some(sha256), Ok(partner)) => Ok(SkinSource { nucleus_mod, nucleus_file, sha256, partner }),
+        _ => Err(()),
+    }
+}
+
+/// `melee skins install MOD FILE SHA [--partner F S]` (the box, agents; players install in game): Store::install, so
+/// the same rules as every other install: fetched and verified (main and partner as one unit, or nothing), staged
+/// and queued (A2: it joins the registry at the next between-matches point; a running game shows it from the next
+/// start). One JSON line: `{"mod", "fk", "like", "sha256", "partner_sha256", "csp", "stock"}`.
+fn install_line(st: &Store, src: &SkinSource) -> Result<String, String> {
+    let (fk, like) = st.install(src)?;
+    let id = mod_id(src);
+    let dir = st.mods.as_deref().map(|m| m.join(&id).join("files").join("skins").join(install_key(src))).unwrap_or_default();
+    Ok(format!(
+        "{{\"mod\": {}, \"fk\": {fk}, \"like\": {like}, \"sha256\": \"{}\", \"partner_sha256\": {}, \"csp\": {}, \"stock\": {}}}",
+        catalog::q(&id),
+        src.hex(),
+        src.partner.map_or("null".to_string(), |p| format!("\"{}\"", hex32(&p.sha256))),
+        dir.join("csp.gxtex").is_file(),
+        dir.join("stock.gxtex").is_file()
+    ))
+}
+
 /// `--partner FILE SHA256` (absent: None; malformed: Err).
 fn partner_arg(args: &[String]) -> Result<Option<melee_engine::skins_host::PartnerSource>, ()> {
     let Some(i) = args.iter().position(|a| a == "--partner") else { return Ok(None) };
@@ -504,7 +750,7 @@ fn partner_arg(args: &[String]) -> Result<Option<melee_engine::skins_host::Partn
 }
 
 fn usage() -> std::process::ExitCode {
-    eprintln!("usage: melee skins info MOD FILE | fetch MOD FILE SHA256 [--partner FILE2 SHA256_2] | list   (cache: MELEE_SKIN_CACHE, else <mods>/.skins/cache; MELEE_NUCLEUS_API: a loopback fixture)");
+    eprintln!("usage: melee skins info MOD FILE | fetch MOD FILE SHA256 [--partner FILE2 SHA256_2] | install MOD FILE SHA256 [--partner FILE2 SHA256_2] | judge DAT [--partner DAT2] | list   (cache: MELEE_SKIN_CACHE, else <mods>/.skins/cache; MELEE_NUCLEUS_API: a loopback fixture)");
     std::process::ExitCode::from(2)
 }
 
@@ -740,6 +986,133 @@ mod tests {
         assert_eq!(reg.c[0].source, Some(s));
     }
 
+    /// The post record with the file's portrait and stock icon addresses.
+    fn post_art(m: i64, f: i64, sha: &[u8; 32], size: usize, csp: &str, stock: &str) -> Vec<u8> {
+        let q = |u: &str| if u.is_empty() { "null".to_string() } else { format!("\"{u}\"") };
+        format!(
+            r#"{{"id":{m},"title":"Art Fox","author":"Fixture","page_url":"https://ssbmnucleus.net/post/{m}/x","files":[{{"id":{f},"filename":"PlFxGr art.dat","file_type":"character_dat","character":"Fox","color":"Green","size":{size},"sha256":"{}","csp_url":{},"stock_url":{}}}]}}"#,
+            hex32(sha),
+            q(csp),
+            q(stock)
+        )
+        .into_bytes()
+    }
+    fn origin(mock: &Mock) -> String {
+        mock.base.trim_end_matches("/api/public/v1").to_string()
+    }
+    fn be(b: &[u8], o: usize) -> u32 {
+        u32::from_be_bytes(b[o..o + 4].try_into().unwrap())
+    }
+
+    #[test]
+    fn install_carries_portrait_and_stock_icon() {
+        let mock = Mock::start();
+        let st = store("art", &mock);
+        let dat = costume("Gr", 40);
+        let s = src(5040, 1, &dat);
+        let o = origin(&mock);
+        mock.route("/api/public/v1/mods/5040", 200, &post_art(5040, 1, &s.sha256, dat.len(), &format!("{o}/media/csp.png"), &format!("{o}/media/stock.png")));
+        mock.route(&dl(5040, 1), 200, &dat);
+        mock.route("/media/csp.png", 200, &crate::skin_art::test_png(136, 188, &|x, y| [x as u8, y as u8, 0, 255]));
+        mock.route("/media/stock.png", 200, &crate::skin_art::test_png(64, 64, &|_, _| [0, 200, 0, 255]));
+        let line = install_line(&st, &s).unwrap();
+        assert!(line.contains("\"csp\": true") && line.contains("\"stock\": true") && line.contains("\"like\": 3"), "{line}");
+        let mods = st.mods.clone().unwrap();
+        let key = install_key(&s);
+        let skin = mods.join(mod_id(&s)).join("files/skins").join(&key);
+        let (c, k) = (std::fs::read(skin.join("csp.gxtex")).unwrap(), std::fs::read(skin.join("stock.gxtex")).unwrap());
+        assert_eq!((&c[..4], be(&c, 8), be(&c, 12), be(&c, 16)), (&b"GXTX"[..], 5, 136, 188));
+        assert_eq!((be(&k, 12), be(&k, 16)), (24, 24));
+        let j = std::fs::read_to_string(mods.join(mod_id(&s)).join("mod.json")).unwrap();
+        assert!(j.contains(&format!("\"csp\": \"skins/{key}/csp.gxtex\"")) && j.contains(&format!("\"stock\": \"skins/{key}/stock.gxtex\"")), "{j}");
+        // the art reaches skins_host's row (its csp / stock keys resolve to the files)
+        let mut reg = melee_engine::skins_host::Reg::default();
+        let took = melee_engine::skins_host::read_text(&mut reg, &mod_id(&s), &mods.join(mod_id(&s)).join("files"), j.as_bytes(), &RegT);
+        assert_eq!(took, 1, "{:?}", reg.log);
+        assert_eq!((reg.c[0].csp.as_str(), reg.c[0].stock.as_str()), (format!("skins/{key}/csp.gxtex").as_str(), format!("skins/{key}/stock.gxtex").as_str()));
+        // the cached provenance keeps the addresses: a second install asks the API nothing more
+        let api = mock.count("/api/public/v1/mods/5040");
+        st.install(&s).unwrap();
+        assert_eq!(mock.count("/api/public/v1/mods/5040"), api);
+        // a reinstall whose pictures cannot be had this time keeps the ones the skin carries
+        mock.route("/media/csp.png", 503, b"");
+        mock.route("/media/stock.png", 404, b"");
+        let line = install_line(&st, &s).unwrap();
+        assert!(line.contains("\"csp\": true") && line.contains("\"stock\": true"), "{line}");
+        assert_eq!(std::fs::read(skin.join("csp.gxtex")).unwrap(), c);
+    }
+
+    #[test]
+    fn art_only_from_the_media_host_and_never_fatal() {
+        let mock = Mock::start();
+        let st = store("art_host", &mock);
+        let o = origin(&mock);
+        // the rule itself
+        assert!(st.media_ok("https://media.ssbmnucleus.net/posts/2023/01/post_16284/Falco/csp_PlFc_Agent.png"));
+        for bad in [
+            "https://ssbmnucleus.net/x.png",
+            "https://media.ssbmnucleus.net.evil.example/x.png",
+            "http://media.ssbmnucleus.net/x.png",
+            "https://media.ssbmnucleus.net/../x.png",
+            "https://media.ssbmnucleus.net/a b.png",
+            "https://evil.example/media.ssbmnucleus.net/x.png",
+            "http://127.0.0.1:1/x.png",
+        ] {
+            assert!(!st.media_ok(bad), "{bad}");
+        }
+        assert!(st.media_ok(&format!("{o}/media/x.png")));
+        // a portrait on another host is never asked for; a stock icon that 404s or is not a PNG: default art, installed
+        let dat = costume("Gr", 41);
+        let s = src(5041, 1, &dat);
+        mock.route("/api/public/v1/mods/5041", 200, &post_art(5041, 1, &s.sha256, dat.len(), "https://evil.example/csp.png", &format!("{o}/media/gone.png")));
+        mock.route(&dl(5041, 1), 200, &dat);
+        let line = install_line(&st, &s).unwrap();
+        assert!(line.contains("\"csp\": false") && line.contains("\"stock\": false"), "{line}");
+        assert_eq!(mock.count("/media/gone.png"), 1);
+        let j = std::fs::read_to_string(st.mods.clone().unwrap().join(mod_id(&s)).join("mod.json")).unwrap();
+        assert!(!j.contains("\"csp\"") && !j.contains("\"stock\""), "{j}");
+        let dat2 = costume("Gr", 42);
+        let s2 = src(5042, 1, &dat2);
+        mock.route("/api/public/v1/mods/5042", 200, &post_art(5042, 1, &s2.sha256, dat2.len(), &format!("{o}/media/junk.png"), ""));
+        mock.route(&dl(5042, 1), 200, &dat2);
+        mock.route("/media/junk.png", 200, b"not a picture");
+        assert!(install_line(&st, &s2).unwrap().contains("\"csp\": false"));
+    }
+
+    #[test]
+    fn cli_install_args_and_the_one_unit_rule() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<String>>();
+        let h = "ab".repeat(32);
+        assert!(source_args(&a(&["install", "12816", "7271", &h])).is_ok_and(|s| s.partner.is_none() && s.nucleus_file == 7271));
+        assert!(source_args(&a(&["install", "12816", "7271", &h, "--partner", "7272", &h])).is_ok_and(|s| s.partner.is_some_and(|p| p.nucleus_file == 7272)));
+        for bad in [&["install", "12816", "7271"][..], &["install", "x", "7271", &h], &["install", "12816", "7271", "abc"], &["install", "12816", "7271", &h, "--partner", "7272"], &["install", "0", "7271", &h]] {
+            assert!(source_args(&a(bad)).is_err(), "{bad:?}");
+        }
+        // Popo without his Nana: refused, nothing installed (the DAT may sit in the cache, never a mod)
+        let mock = Mock::start();
+        let st = store("cli_unit", &mock);
+        let popo = costume_of("Popo", "Or", 43);
+        let s = src(5043, 1, &popo);
+        mock.route("/api/public/v1/mods/5043", 200, &post(5043, 1, Some(&s.sha256), popo.len()));
+        mock.route(&dl(5043, 1), 200, &popo);
+        assert!(install_line(&st, &s).unwrap_err().contains("one unit"));
+        let mods = st.mods.clone().unwrap();
+        assert!(!mods.join(mod_id(&s)).exists());
+        // with a partner that cannot be had (404): nothing either
+        let nana = costume_of("Nana", "Aq", 44);
+        let sp = SkinSource { partner: Some(melee_engine::skins_host::PartnerSource { nucleus_file: 2, sha256: melee_data::sysfiles::sha256(&nana) }), ..s };
+        assert!(install_line(&st, &sp).is_err());
+        assert!(!mods.join(mod_id(&sp)).exists());
+    }
+
+    struct RegT;
+    impl melee_engine::skins_host::Targets for RegT {
+        fn define_resolve(&self, _: &str) -> i32 { -1 }
+        fn define_base_kind(&self, _: i32) -> i32 { -1 }
+        fn define_costume_count_native(&self, _: i32) -> i32 { 0 }
+        fn kind_for_file(&self, pl: &str) -> i32 { melee_script::geno::Registry::kind_for_file(pl, &melee_script::geno::NoEnv) }
+    }
+
     #[test]
     fn trim_keeps_installed_and_drops_oldest() {
         let mock = Mock::start();
@@ -750,7 +1123,7 @@ mod tests {
         for (s, d) in [(&sa, &a), (&sb, &b)] {
             write_atomic(&st.cached(&s.sha256), d).unwrap();
         }
-        write_mod(st.mods.as_deref().unwrap(), &sa, &Provenance::default(), &a, None).unwrap();
+        write_mod(st.mods.as_deref().unwrap(), &sa, &Provenance::default(), &a, None, None, None).unwrap();
         st.trim();
         assert!(st.cached(&sa.sha256).exists());
         assert!(!st.cached(&sb.sha256).exists());
@@ -824,19 +1197,19 @@ mod tests {
         let (popo, nana) = (costume_of("Popo", "Or", 8), costume_of("Nana", "Aq", 9));
         let p = Provenance::default();
         // Popo without its Nana: refused (never a skinned Popo with a retail Nana)
-        assert!(write_mod(&mods, &src(1, 1, &popo), &p, &popo, None).unwrap_err().contains("one unit"));
+        assert!(write_mod(&mods, &src(1, 1, &popo), &p, &popo, None, None, None).unwrap_err().contains("one unit"));
         // the partner named but its bytes not given, or not matching
-        assert!(write_mod(&mods, &ic_src(1, &popo, &nana), &p, &popo, None).is_err());
-        assert!(write_mod(&mods, &ic_src(1, &popo, &nana), &p, &popo, Some(&costume_of("Nana", "Aq", 10))).unwrap_err().contains("partner_sha256"));
+        assert!(write_mod(&mods, &ic_src(1, &popo, &nana), &p, &popo, None, None, None).is_err());
+        assert!(write_mod(&mods, &ic_src(1, &popo, &nana), &p, &popo, Some(&costume_of("Nana", "Aq", 10)), None, None).unwrap_err().contains("partner_sha256"));
         // a partner of another colour slot (Nana's Ye is colour 1, the Popo is colour 2)
         let ye = costume_of("Nana", "Ye", 11);
-        assert!(write_mod(&mods, &ic_src(1, &popo, &ye), &p, &popo, Some(&ye)).unwrap_err().contains("colour 2"));
+        assert!(write_mod(&mods, &ic_src(1, &popo, &ye), &p, &popo, Some(&ye), None, None).unwrap_err().contains("colour 2"));
         // a partner on Fox
         let fox = costume("Gr", 12);
-        assert!(write_mod(&mods, &ic_src(1, &fox, &nana), &p, &fox, Some(&nana)).unwrap_err().contains("has none"));
+        assert!(write_mod(&mods, &ic_src(1, &fox, &nana), &p, &fox, Some(&nana), None, None).unwrap_err().contains("has none"));
         assert!(installed(&st).is_empty());
         // and the unit itself is fine
-        assert!(write_mod(&mods, &ic_src(1, &popo, &nana), &p, &popo, Some(&nana)).is_ok());
+        assert!(write_mod(&mods, &ic_src(1, &popo, &nana), &p, &popo, Some(&nana), None, None).is_ok());
     }
 
     #[test]
@@ -855,8 +1228,8 @@ mod tests {
         let fox = costume("Gr", 23);
         assert_eq!(mod_id(&src(1, 1, &fox)), format!("skins-nucleus-{}", &src(1, 1, &fox).hex()[..16]));
         // the same Popo with another Nana is a second install, not a replacement
-        write_mod(&mods, &a, &Provenance::default(), &popo, Some(&n1)).unwrap();
-        write_mod(&mods, &b, &Provenance::default(), &popo, Some(&n2)).unwrap();
+        write_mod(&mods, &a, &Provenance::default(), &popo, Some(&n1), None, None).unwrap();
+        write_mod(&mods, &b, &Provenance::default(), &popo, Some(&n2), None, None).unwrap();
         let mut got = installed(&st);
         got.sort();
         let mut want = vec![mod_id(&a), mod_id(&b)];
@@ -864,5 +1237,77 @@ mod tests {
         assert_eq!(got, want);
         assert_eq!(std::fs::read(mods.join(mod_id(&a)).join(format!("files/skins/{}/partner.dat", install_key(&a)))).unwrap(), n1);
         assert_eq!(std::fs::read(mods.join(mod_id(&b)).join(format!("files/skins/{}/partner.dat", install_key(&b)))).unwrap(), n2);
+    }
+
+    /// A stored-only ZIP (the post's archive in the mock).
+    fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
+        let (mut out, mut cd) = (Vec::new(), Vec::new());
+        for (n, b) in files {
+            let off = out.len() as u32;
+            out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+            out.extend_from_slice(&[20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+            out.extend_from_slice(&(b.len() as u32).to_le_bytes());
+            out.extend_from_slice(&(b.len() as u32).to_le_bytes());
+            out.extend_from_slice(&(n.len() as u16).to_le_bytes());
+            out.extend_from_slice(&[0, 0]);
+            out.extend_from_slice(n.as_bytes());
+            out.extend_from_slice(b);
+            cd.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+            cd.extend_from_slice(&[20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+            cd.extend_from_slice(&(b.len() as u32).to_le_bytes());
+            cd.extend_from_slice(&(b.len() as u32).to_le_bytes());
+            cd.extend_from_slice(&(n.len() as u16).to_le_bytes());
+            cd.extend_from_slice(&[0; 12]);
+            cd.extend_from_slice(&off.to_le_bytes());
+            cd.extend_from_slice(n.as_bytes());
+        }
+        let at = out.len() as u32;
+        out.extend_from_slice(&cd);
+        out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+        out.extend_from_slice(&[0, 0, 0, 0]);
+        out.extend_from_slice(&(files.len() as u16).to_le_bytes());
+        out.extend_from_slice(&(files.len() as u16).to_le_bytes());
+        out.extend_from_slice(&(cd.len() as u32).to_le_bytes());
+        out.extend_from_slice(&at.to_le_bytes());
+        out.extend_from_slice(&[0, 0]);
+        out
+    }
+
+    /// The GPU box's Dec 12 find: post 16284 (the real API answer, trimmed: tests/fixtures/nucleus) lists files 12663
+    /// and 12667 only; 12665 (Falco Default) is in its archive and the site's page, and its own download answers 404.
+    /// It is not "removed": it comes from the post's archive, by its hash.
+    #[test]
+    fn unlisted_file_comes_from_the_posts_archive() {
+        let mock = Mock::start();
+        let st = store("unlisted", &mock);
+        mock.route("/api/public/v1/mods/16284", 200, include_str!("../tests/fixtures/nucleus/mods_16284.json").as_bytes());
+        // a synthetic stand-in for the archive member (no real skin file in the repo)
+        let falco = costume_of("Falco", "", 30);
+        let other = costume_of("Falco", "Bu", 31);
+        mock.route("/api/public/v1/mods/16284/download", 200, &zip(&[("Falco/PlFcBu_Agent.dat", &other), ("Falco/PlFcNr_Agent.dat", &falco)]));
+        mock.route(&dl(16284, 12663), 200, &other);
+        let i = st.info(16284, 12665).unwrap();
+        assert!(!i.listed && i.title == "Agent Spacies", "{i:?}");
+        assert!(st.info(16284, 12663).unwrap().listed);
+        let s = src(16284, 12665, &falco);
+        let p = st.fetch(&s).unwrap().dat;
+        assert_eq!(std::fs::read(&p).unwrap(), falco);
+        assert_eq!((mock.count("/api/public/v1/mods/16284/download"), mock.count(&dl(16284, 12665))), (1, 0));
+        // a listed file's own record carries the real file's sha256: synthetic bytes under that id are a mismatch,
+        // found before any download
+        assert!(matches!(st.fetch(&src(16284, 12663, &other)), Err(FetchError::Mismatch(_))));
+        assert_eq!(mock.count(&dl(16284, 12663)), 0);
+        // every fixture post parses, and the ids the box saw fail are the unlisted ones
+        for (m, f, listed) in [(16054, 12127, false), (16054, 12125, true), (16054, 12122, true), (16284, 12669, false), (16421, 13008, false), (16969, 14731, false), (17331, 15902, true)] {
+            let body = match m {
+                16054 => include_str!("../tests/fixtures/nucleus/mods_16054.json"),
+                16284 => include_str!("../tests/fixtures/nucleus/mods_16284.json"),
+                16421 => include_str!("../tests/fixtures/nucleus/mods_16421.json"),
+                16969 => include_str!("../tests/fixtures/nucleus/mods_16969.json"),
+                _ => include_str!("../tests/fixtures/nucleus/mods_17331.json"),
+            };
+            mock.route(&format!("/api/public/v1/mods/{m}"), 200, body.as_bytes());
+            assert_eq!(st.info(m, f).map(|i| i.listed), Ok(listed), "{m}/{f}");
+        }
     }
 }

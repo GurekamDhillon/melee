@@ -1,0 +1,227 @@
+{
+ "data": {
+  "id": 16421,
+  "title": "DBZ Pack | Goku",
+  "author": "SSBM Textures",
+  "type": "costume",
+  "page_url": "https://ssbmnucleus.net/post/16421/dbz-pack-goku",
+  "download_url": "https://ssbmnucleus.net/api/public/v1/mods/16421/download",
+  "zip_url": "https://media.ssbmnucleus.net/posts/2023/03/post_16421/files.zip",
+  "files": [
+   {
+    "id": 13001,
+    "filename": "PlCaBu-GOKU-FALCON-HALO.dat",
+    "file_type": "character_dat",
+    "character": "Captain Falcon",
+    "color": "Blue",
+    "size": 324031,
+    "sha256": "058067f94f5205a6fc1f6b0d15d3b29ba0b402a79c3509228511f4f9101e2c38",
+    "download_url": "https://ssbmnucleus.net/api/public/v1/mods/16421/download?file=13001"
+   },
+   {
+    "id": 13003,
+    "filename": "PlCaGr-GOKU-FALCON-HALO.dat",
+    "file_type": "character_dat",
+    "character": "Captain Falcon",
+    "color": "Green",
+    "size": 324031,
+    "sha256": "c5806228b0919e10ddd65d2fb04af767fe72e18216b3814f0df46f7ffa31e644",
+    "download_url": "https://ssbmnucleus.net/api/public/v1/mods/16421/download?file=13003"
+   },
+   {
+    "id": 13005,
+    "filename": "PlCaGy-GOKU-FALCON-HALO.dat",
+    "file_type": "character_dat",
+    "character": "Captain Falcon",
+    "color": "Grey",
+    "size": 324031,
+    "sha256": "10906e70be3fc7268c4b3e84461b7aed5b1894c93c828580b96ad12166c4ed41",
+    "download_url": "https://ssbmnucleus.net/api/public/v1/mods/16421/download?file=13005"
+   },
+   {
+    "id": 13007,
+    "filename": "PlCaNr-GOKU-FALCON-HALO.dat",
+    "file_type": "character_dat",
+    "character": "Captain Falcon",
+    "color": "Default",
+    "size": 324029,
+    "sha256": "58a70bfeba9e7d8b0cc7962f3142c6de8bbd51456e0e2a221efdfc0fd89ea522",
+    "download_url": "https://ssbmnucleus.net/api/public/v1/mods/16421/download?file=13007"
+   },
+   {
+    "id": 13009,
+    "filename": "PlCaRe-GOKU-FALCON-HALO.dat",
+    "file_type": "character_dat",
+    "character": "Captain Falcon",
+    "color": "Red",
+    "size": 324031,
+    "sha256": "f7eecf83b19414330a3c83006e2e2971bec3426238c716fd319af4375158537a",
+    "download_url": "https://ssbmnucleus.net/api/public/v1/mods/16421/download?file=13009"
+   },
+   {
+    "id": 13011,
+    "filename": "PlCaWh-GOKU-FALCON-HALO.dat",
+    "file_type": "character_dat",
+    "character": "Captain Falcon",
+    "color": "White",
+    "size": 324031,
+    "sha256": "967ae5cbcdf07d9592280f55bfae9d376782720de58c9d9e7366256377b77da9",
+    "download_url": "https://ssbmnucleus.net/api/public/v1/mods/16421/download?file=13011"
+   }
+  ],
+  "archive_files": [
+   {
+    "filename": "PlCaBu-GOKU-FALCON-HALO.dat",
+    "size": 324031
+   },
+   {
+    "filename": "PlCaBu-GOKU-FALCON-HALO_GENERATED_csp.png",
+    "size": 33012
+   },
+   {
+    "filename": "PlCaBu-GOKU-FALCON-HALO_GENERATED_stock.png",
+    "size": 790
+   },
+   {
+    "filename": "PlCaBu-GOKU-FALCON.dat",
+    "size": 319287
+   },
+   {
+    "filename": "PlCaBu-GOKU-FALCON_GENERATED_csp.png",
+    "size": 33012
+   },
+   {
+    "filename": "PlCaBu-GOKU-FALCON_GENERATED_stock.png",
+    "size": 790
+   },
+   {
+    "filename": "PlCaGr-GOKU-FALCON-HALO.dat",
+    "size": 324031
+   },
+   {
+    "filename": "PlCaGr-GOKU-FALCON-HALO_GENERATED_csp.png",
+    "size": 30065
+   },
+   {
+    "filename": "PlCaGr-GOKU-FALCON-HALO_GENERATED_stock.png",
+    "size": 764
+   },
+   {
+    "filename": "PlCaGr-GOKU-FALCON.dat",
+    "size": 319287
+   },
+   {
+    "filename": "PlCaGr-GOKU-FALCON_GENERATED_csp.png",
+    "size": 30065
+   },
+   {
+    "filename": "PlCaGr-GOKU-FALCON_GENERATED_stock.png",
+    "size": 764
+   },
+   {
+    "filename": "PlCaGy-GOKU-FALCON-HALO.dat",
+    "size": 324031
+   },
+   {
+    "filename": "PlCaGy-GOKU-FALCON-HALO_GENERATED_csp.png",
+    "size": 30377
+   },
+   {
+    "filename": "PlCaGy-GOKU-FALCON-HALO_GENERATED_stock.png",
+    "size": 726
+   },
+   {
+    "filename": "PlCaGy-GOKU-FALCON.dat",
+    "size": 319287
+   },
+   {
+    "filename": "PlCaGy-GOKU-FALCON_GENERATED_csp.png",
+    "size": 30377
+   },
+   {
+    "filename": "PlCaGy-GOKU-FALCON_GENERATED_stock.png",
+    "size": 726
+   },
+   {
+    "filename": "PlCaNr-GOKU-FALCON-HALO.dat",
+    "size": 324029
+   },
+   {
+    "filename": "PlCaNr-GOKU-FALCON-HALO_GENERATED_csp.png",
+    "size": 31222
+   },
+   {
+    "filename": "PlCaNr-GOKU-FALCON-HALO_GENERATED_stock.png",
+    "size": 811
+   },
+   {
+    "filename": "PlCaNr-GOKU-FALCON.dat",
+    "size": 319285
+   },
+   {
+    "filename": "PlCaNr-GOKU-FALCON_GENERATED_csp.png",
+    "size": 31222
+   },
+   {
+    "filename": "PlCaNr-GOKU-FALCON_GENERATED_stock.png",
+    "size": 811
+   },
+   {
+    "filename": "PlCaRe-GOKU-FALCON-HALO.dat",
+    "size": 324031
+   },
+   {
+    "filename": "PlCaRe-GOKU-FALCON-HALO_GENERATED_csp.png",
+    "size": 30758
+   },
+   {
+    "filename": "PlCaRe-GOKU-FALCON-HALO_GENERATED_stock.png",
+    "size": 768
+   },
+   {
+    "filename": "PlCaRe-GOKU-FALCON.dat",
+    "size": 319287
+   },
+   {
+    "filename": "PlCaRe-GOKU-FALCON_GENERATED_csp.png",
+    "size": 30758
+   },
+   {
+    "filename": "PlCaRe-GOKU-FALCON_GENERATED_stock.png",
+    "size": 768
+   },
+   {
+    "filename": "PlCaWh-GOKU-FALCON-HALO.dat",
+    "size": 324031
+   },
+   {
+    "filename": "PlCaWh-GOKU-FALCON-HALO_GENERATED_csp.png",
+    "size": 32440
+   },
+   {
+    "filename": "PlCaWh-GOKU-FALCON-HALO_GENERATED_stock.png",
+    "size": 763
+   },
+   {
+    "filename": "PlCaWh-GOKU-FALCON.dat",
+    "size": 319287
+   },
+   {
+    "filename": "PlCaWh-GOKU-FALCON_GENERATED_csp.png",
+    "size": 32440
+   },
+   {
+    "filename": "PlCaWh-GOKU-FALCON_GENERATED_stock.png",
+    "size": 763
+   },
+   {
+    "filename": "readme.txt",
+    "size": 1116
+   },
+   {
+    "filename": "screenshot_0.jpg",
+    "size": 269474
+   }
+  ]
+ }
+}

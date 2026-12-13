@@ -23,7 +23,11 @@
 //!
 //! Test hooks: `MELEE_SETTINGS_SCRIPT=tab,down,right,...,esc` feeds those keys (one every 6 ticks after 20) through the
 //! same path as the keyboard; `MELEE_SETTINGS_SHOT=<png>` writes the window as presented (tick 40 or the script's
-//! end); `MELEE_SETTINGS_MAX_TICKS` ends a run that never closes (exit 4).
+//! end); `MELEE_SETTINGS_MAX_TICKS` ends a run that never closes (exit 4). `MELEE_CONTROLS_DEMO=<family>[:<segments>]`
+//! puts a synthetic gamepad of that family (profiles.rs names: xinput, ds4 ...) on port 1 for the CONTROLS page's live
+//! views (controls_view.rs), never a device: `<ticks>@<x>,<y>[,<cx>,<cy>,<l>,<r>]` holds a pose (sticks -1..1 y up,
+//! triggers 0..1), `<ticks>@orbit` rolls the stick round a worn gate with the triggers pumping; `;` between segments,
+//! the last one holds (no segments: orbit). This window only: the game never reads it.
 use crate::port_ini::{self, PortIni};
 use crate::settings_overlay::Overlay;
 use melee_platform::gfx::{write_png, Presenter};
@@ -59,6 +63,9 @@ pub fn sync_from_port(ini: &PortIni) -> i32 {
                 vol = n;
                 let _ = melee_audio::output::save_volume(n);
             }
+        } else if k == "widescreen" {
+            // his widescreen is the Aspect ratio's 16:9: both of our keys follow it (only where it changes the entry)
+            crate::display::save_widescreen_choice(v == "1");
         } else if crate::cfg::text(&k).as_deref() != Some(v.as_str()) {
             s.set_str(&k, &v);
         }
@@ -84,6 +91,74 @@ struct SettingsWindow {
     shot: Option<PathBuf>,
     shot_at: u32,
     max_ticks: Option<u32>,
+    demo: Option<Demo>,
+}
+
+/// `MELEE_CONTROLS_DEMO`'s synthetic gamepad (test hook: shots of the CONTROLS views without a device).
+struct Demo {
+    family: melee_platform::profiles::Family,
+    /// (ticks, pose): None = the orbit.
+    segs: Vec<(u32, Option<[f32; 6]>)>,
+}
+
+impl Demo {
+    fn parse(v: &str) -> Option<Demo> {
+        let (fam, rest) = v.split_once(':').unwrap_or((v, ""));
+        let family = melee_platform::profiles::Family::ALL.into_iter().find(|f| f.name() == fam.trim())?;
+        let mut segs = Vec::new();
+        for seg in rest.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+            let (n, pose) = seg.split_once('@')?;
+            let n: u32 = n.trim().parse().ok()?;
+            if pose.trim() == "orbit" {
+                segs.push((n, None));
+            } else {
+                let mut a = [0.0f32; 6];
+                for (i, x) in pose.split(',').enumerate().take(6) {
+                    a[i] = x.trim().parse().ok()?;
+                }
+                segs.push((n, Some(a)));
+            }
+        }
+        if segs.is_empty() {
+            segs.push((1, None));
+        }
+        Some(Demo { family, segs })
+    }
+
+    /// The pad at tick `t`.
+    fn at(&self, t: u32) -> melee_platform::aurora::RawGamepad {
+        let mut left = t;
+        let mut cur = self.segs.last().unwrap().1;
+        for (n, pose) in &self.segs {
+            if left < *n {
+                cur = *pose;
+                break;
+            }
+            left -= n;
+        }
+        let pose = cur.unwrap_or_else(|| {
+            // round the gate once every two seconds; down-left reaches only 0.85 (a worn stick)
+            let ang = t as f32 / 120.0 * std::f32::consts::TAU;
+            let (x, y) = (ang.sin(), ang.cos());
+            let worn = 1.0 - 0.15 * ((x * -0.7071 + y * -0.7071).max(0.0)).powi(4);
+            let tri = |p: u32| ((t + p) % 90) as f32 / 45.0;
+            let tri = |p: u32| if tri(p) > 1.0 { 2.0 - tri(p) } else { tri(p) };
+            [x * worn, y * worn, 0.0, 0.25, tri(0), tri(40)]
+        });
+        let ax = |v: f32| (v.clamp(-1.0, 1.0) * 32767.0) as i16;
+        let name = format!("Demo {}", melee_platform::controls::Device::Pad(self.family).label());
+        melee_platform::aurora::RawGamepad {
+            family: self.family,
+            name,
+            left_x: ax(pose[0]),
+            left_y: ax(-pose[1]),
+            right_x: ax(pose[2]),
+            right_y: ax(-pose[3]),
+            trigger_l: ax(pose[4]),
+            trigger_r: ax(pose[5]),
+            ..Default::default()
+        }
+    }
 }
 
 impl SettingsWindow {
@@ -147,6 +222,13 @@ impl Game for SettingsWindow {
             if let Some(&k) = self.script.get(i) {
                 keys.push(1 << 24 | k);
             }
+        }
+        if let Some(d) = self.demo.as_ref() {
+            let mut gp: [Option<melee_platform::aurora::RawGamepad>; 4] = Default::default();
+            gp[0] = Some(d.at(self.tick));
+            pads.gamepads = melee_platform::pad_read::GamepadSource::Fixed(gp);
+            // the demo pad is the one device (an agent run's MELEE_INPUT=n would read it as unplugged)
+            pads.mode = melee_platform::InputMode::Devices;
         }
         let mut live = [melee_types::PADStatus::zeroed(); 4];
         pads.read(&mut live);
@@ -294,6 +376,7 @@ pub fn run(args: &[String]) -> ExitCode {
         shot,
         shot_at,
         max_ticks: std::env::var("MELEE_SETTINGS_MAX_TICKS").ok().and_then(|v| v.parse().ok()),
+        demo: std::env::var("MELEE_CONTROLS_DEMO").ok().and_then(|v| Demo::parse(&v)),
     };
     let (w, h) = std::env::var("MELEE_WINDOW").ok().and_then(|v| v.split_once(['x', 'X']).and_then(|(a, b)| Some((a.trim().parse().ok()?, b.trim().parse().ok()?)))).unwrap_or((800, 600));
     let title = std::env::var("MELEE_WINDOW_TITLE").unwrap_or_else(|_| "Melee Unlocked - Rust Port settings".into());

@@ -12,6 +12,7 @@
 //! * [`upload`]: a finished game's upload job, its on-disk spool, the retry schedule, the signed request's headers.
 //! * [`procedure`]: a bracket set's procedure state (strikes, bans, picks) and its pure helpers.
 //! * [`stage`]: a ladder set's stage rule (`random_then_loser_picks`): its fields, the pick, the refusals.
+//! * [`live`]: a ladder game's live push, its engine-free half: who pushes, the ingest messages, the push URL.
 //! * [`client`]: a small blocking client over all of it, for a worker thread.
 //! * [`json`], [`inlimits`], [`https`], [`home`]: the engine-free helpers they use (copies of the game's
 //!   `melee_net::slippi_mm::Json`, `melee_core::inlimits`, `melee_net::https` and `data_home`'s folder; the game's
@@ -26,8 +27,10 @@ pub mod home;
 pub mod https;
 pub mod inlimits;
 pub mod json;
+pub mod live;
 pub mod procedure;
 pub mod queue;
+pub mod skin_report;
 pub mod stage;
 pub mod upload;
 

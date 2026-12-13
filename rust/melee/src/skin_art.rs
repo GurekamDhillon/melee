@@ -162,6 +162,30 @@ mod tests {
         assert!(png_to_gxtex(b"not a png", CSP_SIZE).is_err());
     }
 
+    /// The encoder against the renderer's own decoder (melee_gx::texture::convert_texture, Aurora's): every texel of
+    /// a picture with opaque and translucent texels decodes back to what the RGB5A3 word holds (png2gx.py
+    /// `rgb5a3_decode`, GX's bit-replicating expand), in place (the tiling is right).
+    #[test]
+    fn round_trips_through_the_renderers_decoder() {
+        let (w, h) = (24u32, 16u32);
+        let px: Vec<u8> = (0..h).flat_map(|y| (0..w).flat_map(move |x| [(x * 10) as u8, (y * 15) as u8, ((x + y) * 7) as u8, if (x + y) % 3 == 0 { 255 } else { (x * 9 + y) as u8 }])).collect();
+        let g = gxtex_rgb5a3(w, h, &px).unwrap();
+        let c = melee_gx::texture::convert_texture(GX_TF_RGB5A3, w, h, 1, &g[64..]);
+        let expand = |v: u16| -> [u8; 4] {
+            if v & 0x8000 != 0 {
+                let (r, g, b) = ((v >> 10) & 31, (v >> 5) & 31, v & 31);
+                [((r << 3) | (r >> 2)) as u8, ((g << 3) | (g >> 2)) as u8, ((b << 3) | (b >> 2)) as u8, 255]
+            } else {
+                let (a, r, g, b) = ((v >> 12) & 7, (v >> 8) & 15, (v >> 4) & 15, v & 15);
+                [((r << 4) | r) as u8, ((g << 4) | g) as u8, ((b << 4) | b) as u8, ((a << 5) | (a << 2) | (a >> 1)) as u8]
+            }
+        };
+        for i in 0..(w * h) as usize {
+            let want = expand(rgb5a3(px[i * 4], px[i * 4 + 1], px[i * 4 + 2], px[i * 4 + 3]));
+            assert_eq!(&c.data[i * 4..i * 4 + 4], &want, "texel {} {}", i as u32 % w, i as u32 / w);
+        }
+    }
+
     #[test]
     fn transparent_texels_do_not_darken_an_edge() {
         // 2x1 -> 1x1: an opaque white and a transparent black average to white at half alpha

@@ -21,6 +21,7 @@
 use crate::mtx::{concat, inverse, Mtx, Vec3};
 use melee_types::{HSD_JObj, HSD_Joint};
 
+const JOBJ_CLASSICAL_SCALE: u32 = 1 << 3;
 const IDENTITY: Mtx = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
 
 /// Deeper parent chains than this are treated as cyclic (fighter skeletons are < 20 deep).
@@ -34,17 +35,15 @@ fn v3(v: &melee_types::Vec) -> Vec3 {
     Vec3 { x: v.x, y: v.y, z: v.z }
 }
 
-/// The local rest matrix of one joint descriptor (classical scale: the rest pose has no animation to inherit from).
-fn local(d: &HSD_Joint) -> Mtx {
-    crate::hsd_mtx::srt(&v3(&d.scale), &v3(&d.rotation), &v3(&d.position), None)
-}
-
-/// The inverse of a descriptor chain's rest-pose world matrix: `chain[0]` the root, the last the joint. None when a
-/// matrix is singular or not finite.
+/// The inverse of a descriptor chain's rest-pose world matrix: `chain[0]` the root, the last the joint. Each joint's
+/// local matrix as `HSD_JObjMakeMatrix` builds it from the descriptor's scale / rotation / translation: with the
+/// parent's accumulated scale (`jobj->scl`: the scales multiplied down the chain, or the parent's own under
+/// JOBJ_CLASSICAL_SCALE) passed to `HSD_MtxSRT`. None when a matrix is singular or not finite.
 pub fn rest_inverse_of_chain(chain: &[&HSD_Joint]) -> Option<Mtx> {
     let mut w: Option<Mtx> = None;
+    let mut scl: Option<Vec3> = None;
     for d in chain {
-        let l = local(d);
+        let l = crate::hsd_mtx::srt(&v3(&d.scale), &v3(&d.rotation), &v3(&d.position), scl.as_ref());
         let n = match &w {
             Some(p) => concat(p, &l),
             None => l,
@@ -53,6 +52,13 @@ pub fn rest_inverse_of_chain(chain: &[&HSD_Joint]) -> Option<Mtx> {
             return None;
         }
         w = Some(n);
+        // HSD_JObjMakeMatrix's jobj->scl
+        if d.flags & JOBJ_CLASSICAL_SCALE == 0 {
+            scl = Some(match &scl {
+                Some(p) => Vec3 { x: d.scale.x * p.x, y: d.scale.y * p.y, z: d.scale.z * p.z },
+                None => v3(&d.scale),
+            });
+        }
     }
     let inv = inverse(&w?)?;
     finite(&inv).then_some(inv)
@@ -60,26 +66,32 @@ pub fn rest_inverse_of_chain(chain: &[&HSD_Joint]) -> Option<Mtx> {
 
 /// The inverse rest-pose world matrix of a loaded JObj, from its own descriptor (`jobj->id`, set by
 /// `HSD_JObjLoadJoint`) and its parents'. None: a JObj in the chain has no descriptor, the chain is too deep
-/// (cyclic), or the matrix is singular / not finite.
+/// (cyclic), or the matrix is singular / not finite. No heap (it runs inside the draw, in the tick): the chain is
+/// gathered on the stack.
 pub unsafe fn rest_inverse(j: *const HSD_JObj) -> Option<Mtx> {
-    let mut chain: Vec<&HSD_Joint> = Vec::new();
+    let mut chain: [Option<&HSD_Joint>; MAX_DEPTH] = [None; MAX_DEPTH];
+    let mut n = 0;
     let mut p = j;
     while !p.is_null() {
-        if chain.len() >= MAX_DEPTH {
+        if n >= MAX_DEPTH {
             return None;
         }
         let d = (*p).id as usize as *const HSD_Joint;
         if d.is_null() {
             return None;
         }
-        chain.push(&*d);
+        chain[n] = Some(&*d);
+        n += 1;
         p = (*p).parent;
     }
-    if chain.is_empty() {
+    if n == 0 {
         return None;
     }
-    chain.reverse();
-    rest_inverse_of_chain(&chain)
+    let mut refs: [&HSD_Joint; MAX_DEPTH] = [chain[0].unwrap(); MAX_DEPTH];
+    for i in 0..n {
+        refs[i] = chain[n - 1 - i].unwrap();
+    }
+    rest_inverse_of_chain(&refs[..n])
 }
 
 static mut SKIP: bool = false;
@@ -93,6 +105,11 @@ pub fn skip_reset() {
 /// Whether the setup just run asked for its PObj not to be drawn; clears the request.
 pub fn skip_pending() -> bool {
     unsafe { core::mem::replace(&mut *core::ptr::addr_of_mut!(SKIP), false) }
+}
+
+/// Whether a skip was asked since the last reset (without clearing it): a skipped PObj's matrices are not cached.
+pub fn skip_raised() -> bool {
+    unsafe { SKIP }
 }
 
 /// Ask the caller not to draw the PObj being set up, and say so once per PObj.
@@ -166,7 +183,8 @@ mod tests {
         let b = joint([1.0; 3], [0.3, -0.2, 1.1], [2.0, 0.5, -1.0]);
         let c = joint([1.0, 1.0, 1.0], [-0.7, 0.4, 0.0], [0.0, 3.0, 0.25]);
         let inv = rest_inverse_of_chain(&[&a, &b, &c]).unwrap();
-        let w = concat(&concat(&local(&a), &local(&b)), &local(&c));
+        let l = |d: &HSD_Joint| crate::hsd_mtx::srt(&v3(&d.scale), &v3(&d.rotation), &v3(&d.position), None);
+        let w = concat(&concat(&l(&a), &l(&b)), &l(&c));
         assert!(near_identity(&concat(&inv, &w)));
     }
 

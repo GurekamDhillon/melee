@@ -26,6 +26,7 @@ const MAX_JOINTS: usize = 4096;
 const JOBJ_SKELETON: u32 = 1 << 0;
 const JOBJ_SKELETON_ROOT: u32 = 1 << 1;
 const JOBJ_PTCL: u32 = 1 << 5;
+const JOBJ_INSTANCE: u32 = 1 << 12;
 const JOBJ_SPLINE: u32 = 1 << 14;
 const POBJ_TYPE_MASK: u16 = 0x3000;
 const POBJ_ENVELOPE: u16 = 0x2000;
@@ -34,6 +35,9 @@ const POBJ_ENVELOPE: u16 = 0x2000;
 struct Dat<'a> {
     body: &'a [u8],
     roots: Vec<(String, usize)>,
+    /// The relocation table: data offsets holding a pointer. A pointer field is set when it is listed here (its
+    /// value may be data offset 0) or non-zero.
+    relocs: std::collections::HashSet<usize>,
 }
 
 impl<'a> Dat<'a> {
@@ -51,6 +55,7 @@ impl<'a> Dat<'a> {
         if strings > d.len() {
             return Err("root table past the end".into());
         }
+        let relocs = (0..nrel).map(|i| be(0x20 + data + i * 4).unwrap()).collect();
         let mut v = Vec::new();
         for i in 0..nroot {
             let off = be(roots + i * 8).unwrap();
@@ -59,7 +64,7 @@ impl<'a> Dat<'a> {
             let name = String::from_utf8_lossy(&s[..s.iter().position(|&c| c == 0).unwrap_or(s.len())]).into_owned();
             v.push((name, off));
         }
-        Ok(Dat { body: &d[0x20..0x20 + data], roots: v })
+        Ok(Dat { body: &d[0x20..0x20 + data], roots: v, relocs })
     }
     fn u32(&self, o: usize) -> Result<u32, String> {
         self.body.get(o..o + 4).map(|s| u32::from_be_bytes(s.try_into().unwrap())).ok_or_else(|| format!("offset {o:#x} past the data"))
@@ -69,6 +74,11 @@ impl<'a> Dat<'a> {
     }
     fn f32(&self, o: usize) -> Result<f32, String> {
         Ok(f32::from_bits(self.u32(o)?))
+    }
+    /// The pointer at `o`: None when it is not set (zero and not relocated).
+    fn ptr(&self, o: usize) -> Result<Option<usize>, String> {
+        let v = self.u32(o)? as usize;
+        Ok((v != 0 || self.relocs.contains(&o)).then_some(v))
     }
     fn root(&self, f: impl Fn(&str) -> bool) -> Option<usize> {
         self.roots.iter().find(|(n, _)| f(n)).map(|r| r.1)
@@ -85,7 +95,9 @@ struct Tree {
     index: HashMap<usize, usize>,
 }
 
-fn tree(d: &Dat, top: usize) -> Result<Tree, String> {
+/// `instance_leaf`: a JOBJ_INSTANCE joint's children are not walked (ftParts_SetupParts, for a costume); the x5C
+/// mesh is walked by ftAnim_GetNextJointInTree, which descends every child.
+fn tree(d: &Dat, top: usize, instance_leaf: bool) -> Result<Tree, String> {
     let mut t = Tree { off: vec![], parent: vec![], flags: vec![], inv: vec![], index: HashMap::new() };
     let mut stack = vec![(top, None::<usize>)];
     while let Some((o, p)) = stack.pop() {
@@ -99,14 +111,16 @@ fn tree(d: &Dat, top: usize) -> Result<Tree, String> {
         t.index.insert(o, i);
         t.off.push(o);
         t.parent.push(p);
-        t.flags.push(d.u32(o + 4)?);
-        t.inv.push(d.u32(o + 0x38)?);
-        let (child, next) = (d.u32(o + 8)? as usize, d.u32(o + 0xC)? as usize);
-        if next != 0 {
+        let flags = d.u32(o + 4)?;
+        t.flags.push(flags);
+        t.inv.push(u32::from(d.ptr(o + 0x38)?.is_some()));
+        if let Some(next) = d.ptr(o + 0xC)? {
             stack.push((next, p));
         }
-        if child != 0 {
-            stack.push((child, Some(i)));
+        if let Some(child) = d.ptr(o + 8)? {
+            if !(instance_leaf && flags & JOBJ_INSTANCE != 0) {
+                stack.push((child, Some(i)));
+            }
         }
     }
     Ok(t)
@@ -122,28 +136,24 @@ fn envelopes(d: &Dat, t: &Tree, j: usize) -> Result<Vec<Env>, String> {
         return Ok(out);
     }
     let mut guard = 0;
-    let mut dobj = d.u32(t.off[j] + 0x10)? as usize;
-    while dobj != 0 {
-        let mut pobj = d.u32(dobj + 0xC)? as usize;
-        while pobj != 0 {
-            guard += 1;
-            if guard > 1 << 16 {
-                return Err("mesh lists too long or cyclic".into());
-            }
-            if d.u16(pobj + 0xC)? & POBJ_TYPE_MASK == POBJ_ENVELOPE {
-                let list = d.u32(pobj + 0x14)? as usize;
+    let mut too_long = || {
+        guard += 1;
+        if guard > 1 << 16 { Err::<(), String>("mesh lists too long or cyclic".into()) } else { Ok(()) }
+    };
+    let mut dobj = d.ptr(t.off[j] + 0x10)?;
+    while let Some(dob) = dobj {
+        too_long()?;
+        let mut pobj = d.ptr(dob + 0xC)?;
+        while let Some(pob) = pobj {
+            too_long()?;
+            if d.u16(pob + 0xC)? & POBJ_TYPE_MASK == POBJ_ENVELOPE {
+                let list = d.ptr(pob + 0x14)?;
                 let mut k = 0;
-                while list != 0 && k < 1024 {
-                    let ed = d.u32(list + 4 * k)? as usize;
-                    if ed == 0 {
-                        break;
-                    }
+                while let (Some(list), true) = (list, k < 1024) {
+                    let Some(ed) = d.ptr(list + 4 * k)? else { break };
                     let (mut js, mut first_w, mut m) = (Vec::new(), 0.0f32, 0);
                     while m < 64 {
-                        let jj = d.u32(ed + 8 * m)? as usize;
-                        if jj == 0 {
-                            break;
-                        }
+                        let Some(jj) = d.ptr(ed + 8 * m)? else { break };
                         if m == 0 {
                             first_w = d.f32(ed + 4)?;
                         }
@@ -156,9 +166,9 @@ fn envelopes(d: &Dat, t: &Tree, j: usize) -> Result<Vec<Env>, String> {
                     k += 1;
                 }
             }
-            pobj = d.u32(pobj + 4)? as usize;
+            pobj = d.ptr(pob + 4)?;
         }
-        dobj = d.u32(dobj + 4)? as usize;
+        dobj = d.ptr(dob + 4)?;
     }
     Ok(out)
 }
@@ -201,10 +211,11 @@ fn bindable(d: &Dat, t: &Tree, i: usize) -> Result<bool, String> {
 
 /// The render check of one costume file against its fighter's `PlXx.dat` (None: not on hand, the second mesh is not
 /// checked). Ok(n): accepted, `n` joints drawn through the rest-pose fallback. Err: why it is refused.
-pub fn check(skin: &[u8], fighter: Option<&[u8]>) -> Result<usize, String> {
+/// `joint`: the costume's declared joint symbol (mod.json), the root the game loads.
+pub fn check(skin: &[u8], joint: &str, fighter: Option<&[u8]>) -> Result<usize, String> {
     let sd = Dat::parse(skin)?;
-    let top = sd.root(|n| n.ends_with("_Share_joint")).ok_or("no *_Share_joint root (not a costume file)")?;
-    let st = tree(&sd, top)?;
+    let top = sd.root(|n| n == joint).ok_or_else(|| format!("no {joint} root in the file"))?;
+    let st = tree(&sd, top, true)?;
     // the skin's own mesh: every envelope joint in its tree, and every joint it needs with its own inverse
     for j in 0..st.off.len() {
         for (js, blended) in envelopes(&sd, &st, j)? {
@@ -230,11 +241,8 @@ pub fn check(skin: &[u8], fighter: Option<&[u8]>) -> Result<usize, String> {
     let Some(fd) = fighter else { return Ok(0) };
     let fd = Dat::parse(fd).map_err(|e| format!("fighter file: {e}"))?;
     let ftd = fd.root(|n| n.starts_with("ftData")).ok_or("fighter file has no ftData")?;
-    let x5c = fd.u32(ftd + 0x5C)? as usize;
-    if x5c == 0 {
-        return Ok(0);
-    }
-    let mt = tree(&fd, x5c).map_err(|e| format!("fighter file: {e}"))?;
+    let Some(x5c) = fd.ptr(ftd + 0x5C)? else { return Ok(0) };
+    let mt = tree(&fd, x5c, false).map_err(|e| format!("fighter file: {e}"))?;
     let mut fallback = std::collections::BTreeSet::new();
     for j in 0..mt.off.len() {
         let envs = envelopes(&fd, &mt, j)?;
@@ -279,7 +287,7 @@ pub fn check(skin: &[u8], fighter: Option<&[u8]>) -> Result<usize, String> {
 /// Point skins_host's render check at the disc at `iso` (each fighter's `PlXx.dat`, read once per fighter).
 pub fn install(iso: Option<String>) {
     let cache: std::sync::Mutex<HashMap<String, Option<Vec<u8>>>> = Default::default();
-    melee_engine::skins_host::set_render_guard(Some(Box::new(move |fk: i32, file: &std::path::Path| {
+    melee_engine::skins_host::set_render_guard(Some(Box::new(move |fk: i32, file: &std::path::Path, joint: &str| {
         let skin = melee_core::inlimits::read_capped(file, MAX_DAT).map_err(|e| format!("{}: {e}", file.display()))?;
         let pl = usize::try_from(fk).ok().and_then(|k| crate::nucleus::catalog::FIGHTERS.get(k)).map(|f| format!("Pl{}.dat", f.pl));
         let mut c = cache.lock().unwrap_or_else(|e| e.into_inner());
@@ -290,13 +298,15 @@ pub fn install(iso: Option<String>) {
                 .clone(),
             None => None,
         };
-        check(&skin, fighter.as_deref())
+        check(&skin, joint, fighter.as_deref())
     })));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const J: &str = "PlyTest5K_Share_joint";
 
     /// A tiny archive builder: joints (flags, parent, inverse?, rotation z, translation y) and envelope meshes.
     struct B {
@@ -390,27 +400,27 @@ mod tests {
 
     #[test]
     fn vanilla_shaped_skin_passes() {
-        assert_eq!(check(&skin([true; 4], 1.0), Some(&fighter(4, &[1, 3]))), Ok(0));
+        assert_eq!(check(&skin([true; 4], 1.0), J, Some(&fighter(4, &[1, 3]))), Ok(0));
     }
 
     /// The DK case: the skin dropped joint 3's inverse, which only the retail second mesh blends: accepted, one
     /// joint through the rest-pose fallback.
     #[test]
     fn dropped_inverse_on_retail_mesh_joint_uses_fallback() {
-        assert_eq!(check(&skin([true, true, true, false], 1.0), Some(&fighter(4, &[1, 3]))), Ok(1));
-        assert_eq!(check(&skin([true, true, true, false], 1.0), None), Ok(0));
+        assert_eq!(check(&skin([true, true, true, false], 1.0), J, Some(&fighter(4, &[1, 3]))), Ok(1));
+        assert_eq!(check(&skin([true, true, true, false], 1.0), J, None), Ok(0));
     }
 
     /// Refused: a needed joint past the skin's tree; a singular rest pose; a gap in the skin's own mesh.
     #[test]
     fn refusals() {
-        let e = check(&skin([true; 4], 1.0), Some(&fighter(6, &[1, 5]))).unwrap_err();
+        let e = check(&skin([true; 4], 1.0), J, Some(&fighter(6, &[1, 5]))).unwrap_err();
         assert!(e.contains("past its 4 joints"), "{e}");
-        let e = check(&skin([true, true, true, false], 0.0), Some(&fighter(4, &[1, 3]))).unwrap_err();
+        let e = check(&skin([true, true, true, false], 0.0), J, Some(&fighter(4, &[1, 3]))).unwrap_err();
         assert!(e.contains("singular"), "{e}");
-        let e = check(&skin([true, false, true, true], 1.0), None).unwrap_err();
+        let e = check(&skin([true, false, true, true], 1.0), J, None).unwrap_err();
         assert!(e.contains("own mesh needs joint 1"), "{e}");
-        assert!(check(b"not a dat", None).is_err());
+        assert!(check(b"not a dat", J, None).is_err());
     }
 
     /// A joint tree whose next pointer loops back is refused, not walked forever.
@@ -420,7 +430,8 @@ mod tests {
         let js = b.chain(&[JOBJ_SKELETON_ROOT, JOBJ_SKELETON], &[true, true], 1.0);
         b.w(js[1] + 0xC, js[0] as u32);
         let d = b.finish("PlyTest5K_Share_joint", js[0]);
-        assert!(check(&d, None).unwrap_err().contains("cyclic"));
+        assert!(check(&d, J, None).unwrap_err().contains("cyclic"));
+        assert!(check(&d, "PlyOther5K_Share_joint", None).unwrap_err().contains("no PlyOther5K_Share_joint"));
     }
 
     /// The corpus, when it is on this machine (MELEE_SKIN_CORPUS=<dir of .dat files>, plus GW_ISO_VANILLA for the
@@ -434,15 +445,24 @@ mod tests {
         for e in std::fs::read_dir(dir).unwrap() {
             let p = e.unwrap().path();
             let b = std::fs::read(&p).unwrap();
-            let Ok(sd) = Dat::parse(&b) else { continue };
-            let Some(name) = sd.roots.iter().map(|r| r.0.clone()).find(|n| n.ends_with("_Share_joint")) else { continue };
+            let sd = match Dat::parse(&b) {
+                Ok(d) => d,
+                Err(e) => {
+                    refused.push(format!("{}: {e}", p.display()));
+                    continue;
+                }
+            };
+            let Some(name) = sd.roots.iter().map(|r| r.0.clone()).find(|n| n.ends_with("_Share_joint")) else {
+                refused.push(format!("{}: no *_Share_joint root", p.display()));
+                continue;
+            };
             let stem = name.trim_start_matches("Ply").split("5K").next().unwrap().to_string();
             let Some(f) = crate::nucleus::catalog::FIGHTERS.iter().find(|f| {
                 disc.read(&format!("Pl{}Nr.dat", f.pl)).ok().and_then(|v| Dat::parse(&v).ok().and_then(|d| d.roots.iter().find(|r| r.0.ends_with("_Share_joint")).map(|r| r.0.trim_start_matches("Ply").split("5K").next().unwrap() == stem))).unwrap_or(false)
             }) else { continue };
             let fd = disc.read(&format!("Pl{}.dat", f.pl)).ok();
             n += 1;
-            match check(&b, fd.as_deref()) {
+            match check(&b, &name, fd.as_deref()) {
                 Ok(k) if k > 0 => eprintln!("{}: Pl{} {k} joint(s) via rest-pose fallback", &p.file_name().unwrap().to_string_lossy()[..8], f.pl),
                 Ok(_) => {}
                 Err(e) => refused.push(format!("{}: {e}", p.display())),

@@ -101,7 +101,7 @@ Third-party components: THIRD_PARTY_NOTICES.txt.
 DISC_EXT = (".iso", ".gcm", ".rvz", ".ciso", ".gcz", ".wbfs", ".wia", ".dat", ".usd", ".hps", ".ssm", ".sem", ".thp", ".dol", ".gci")
 
 
-def third_party_notices():
+def crate_notices():
     p = subprocess.run(["cargo", "metadata", "--format-version", "1"], cwd=os.path.join(REPO, "rust"), capture_output=True, text=True, encoding="utf-8", errors="replace")
     if p.returncode != 0:
         # (a stable cargo fails on the workspace's nightly-only trim-paths: put the rustup toolchain first on PATH)
@@ -138,9 +138,61 @@ def third_party_notices():
     return "\n".join(out) + "\n"
 
 
-def audit(files):
-    """No disc data, no personal paths (the YouGame packager's audit, on the archive's members)."""
+FONTS_DIR = os.path.join(REPO, "rust", "melee_gx", "assets", "fonts")
+FONT_EXT = (".ttf", ".otf")
+
+
+def font_licences(fonts_dir):
+    """The fonts the exe embeds (every .ttf / .otf in `fonts_dir`, ui_font.rs include_bytes!) with their licence files:
+    `<Family>-OFL.*` or `<Family>-LICENSE.*` beside them, Family = the font file's name up to its first '-'. Returns
+    ({family: [licence file, ...]}, [font file without a licence, ...])."""
+    names = sorted(os.listdir(fonts_dir))
+    fams, missing = {}, []
+    for n in names:
+        if not n.lower().endswith(FONT_EXT):
+            continue
+        fam = n.split("-")[0]
+        lic = [x for x in names if x.startswith(fam + "-") and x.split("-", 1)[1].upper().startswith(("OFL.", "LICENSE.", "LICENCE."))]
+        if lic:
+            fams[fam] = lic
+        else:
+            missing.append(n)
+    return fams, missing
+
+
+def font_notices(fonts_dir=FONTS_DIR, credits=os.path.join(REPO, "CREDITS.md")):
+    """The embedded fonts' licences (SIL OFL: the licence goes with a binary that bundles the font), each under a heading
+    naming the font, and CREDITS.md's font sections (a heading with "font" in it, to the next heading)."""
+    fams, _ = font_licences(fonts_dir)
+    out = ["", "Fonts embedded in the game", "=" * 26, ""]
+    for fam in sorted(fams):
+        for f in fams[fam]:
+            out.append("-" * 78)
+            out.append(f"Font: {fam} ({f})")
+            out.append(open(os.path.join(fonts_dir, f), encoding="utf-8", errors="replace").read().rstrip())
+            out.append("")
+    if os.path.isfile(credits):
+        sec, keep = [], False
+        for line in open(credits, encoding="utf-8", errors="replace").read().splitlines():
+            if line.startswith("#"):
+                keep = "font" in line.lower()
+            if keep:
+                sec.append(line)
+        if sec:
+            out += ["-" * 78, "Font credits (CREDITS.md)", *sec, ""]
+    return "\n".join(out) + "\n"
+
+
+def third_party_notices():
+    return crate_notices() + font_notices()
+
+
+def audit(files, fonts_dir=None):
+    """No disc data, no personal paths (the YouGame packager's audit, on the archive's members); with `fonts_dir`, no
+    embedded font without its licence file (font_licences), so a new font cannot ship without one."""
     bad = []
+    if fonts_dir is not None:
+        bad += [f"{n}: an embedded font without a licence file (<Family>-OFL.* beside it)" for n in font_licences(fonts_dir)[1]]
     users = {u for u in {os.environ.get("USERNAME"), os.environ.get("USER")} if u and len(u) > 2}
     dat = re.compile(rb"\b(?:Pl[A-Z][a-z][A-Z][a-z]\.dat|Gr[A-Z][A-Za-z]{1,3}\.dat|MnSlChr\.usd|MnMaAll\.usd|IfAll\.usd|SdMenu\.usd|[a-z0-9_]{2,24}\.hps)\b")
     for name, b in files.items():
@@ -180,7 +232,7 @@ def package(v, plat, exe, out):
         "README.txt": README.format(v=v).encode(),
     }
     files["MANIFEST.sha256"] = "".join(f"{sha256(files[k])}  {k}\n" for k in sorted(files)).encode()
-    audit(files)
+    audit(files, FONTS_DIR)
     os.makedirs(out, exist_ok=True)
     path = os.path.join(out, archive_name(v, plat))
     fixed = (2026, 1, 1, 0, 0, 0)

@@ -159,9 +159,12 @@ pub const KIT_PIECES: [(&str, u16, u16); 6] = [
     ("ui.hatch", 9, 14),
 ];
 
-/// Glyphs: ASCII 0x20..0x7F, Latin-1 0xA0..0xFF, then the kit's symbols.
+/// Glyphs: ASCII 0x20..0x7F, Latin-1 0xA0..0xFF, kit symbols, then chat emoji.
 const EXTRA_GLYPHS: [char; 16] = ['◀', '▶', '›', '●', '▍', '◆', '·', '←', '→', '↑', '↓', '↖', '↗', '↘', '↙', '…'];
-pub const N_GLYPHS: usize = 96 + 96 + EXTRA_GLYPHS.len();
+pub const LEGACY_GLYPHS: usize = 96 + 96 + EXTRA_GLYPHS.len();
+/// Sorted scalar subset, shared with the font subsetting tool. No newline in this file.
+pub const EMOJI_GLYPHS: &str = include_str!("../assets/fonts/emoji-subset.txt");
+pub const N_GLYPHS: usize = LEGACY_GLYPHS + 148;
 
 /// The glyph index of `c` (unknown characters draw as '?').
 pub fn glyph_index(c: char) -> usize {
@@ -170,7 +173,9 @@ pub fn glyph_index(c: char) -> usize {
         0x20..=0x7F => (u - 0x20) as usize,
         0xB7 => 96 + 96 + 6,
         0xA0..=0xFF => (u - 0xA0) as usize + 96,
-        _ => EXTRA_GLYPHS.iter().position(|&e| e == c).map_or(('?' as usize) - 0x20, |i| 96 + 96 + i),
+        _ => EXTRA_GLYPHS.iter().position(|&e| e == c).map(|i| 192 + i)
+            .or_else(|| EMOJI_GLYPHS.chars().position(|e| e == c).map(|i| LEGACY_GLYPHS + i))
+            .unwrap_or(('?' as usize) - 0x20),
     }
 }
 
@@ -179,7 +184,8 @@ pub fn glyph_char(i: usize) -> char {
     match i {
         0..=95 => char::from_u32(0x20 + i as u32).unwrap(),
         96..=191 => char::from_u32(0xA0 + (i - 96) as u32).unwrap(),
-        _ => EXTRA_GLYPHS[i - 192],
+        192..LEGACY_GLYPHS => EXTRA_GLYPHS[i - 192],
+        _ => EMOJI_GLYPHS.chars().nth(i - LEGACY_GLYPHS).unwrap(),
     }
 }
 

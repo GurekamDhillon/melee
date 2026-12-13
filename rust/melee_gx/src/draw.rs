@@ -17,6 +17,9 @@ pub struct ArraySnap {
     pub needed: u32,
 }
 
+/// A draw's uniform block, shared by the draws that carry the same bytes.
+pub type UBlock = std::sync::Arc<Vec<u8>>;
+
 #[derive(Clone, Debug)]
 pub struct DrawCmd {
     pub prim: u32,
@@ -24,8 +27,10 @@ pub struct DrawCmd {
     /// Shared with the previous draw when equal (the record is ~2.8 KB; most consecutive draws share one).
     pub config: std::sync::Arc<PipelineConfig>,
     pub info: ShaderInfo,
-    pub uniform: Vec<u8>,
-    /// Draws with the same nonzero id carry byte-equal `uniform` blocks (build_draw copied one; see
+    /// Shared by the draws between two state commands (build_draw's reuse; `GxState::last_uniform`): one ~2.7 KB
+    /// block per state change instead of a copy per draw.
+    pub uniform: UBlock,
+    /// Draws with the same nonzero id carry byte-equal `uniform` blocks (build_draw reused one; see
     /// `GxState::last_uniform`). 0: no id. Different ids say nothing: the bytes may still be equal.
     pub uniform_id: u64,
     /// Raw vertex bytes from the command stream (big-endian GC layout).
@@ -85,7 +90,7 @@ impl DrawCmd {
             fmt: 0,
             config,
             info: ShaderInfo::default(),
-            uniform: Vec::new(),
+            uniform: UBlock::default(),
             uniform_id: 0,
             verts: Vec::new(),
             vtx_count: 0,
@@ -358,18 +363,15 @@ pub fn build_draw(
     st.last_config_key = (st.state_gen, prim, fmt);
     let palette = if config.shader.pn_palette { st.palette.clone() } else { None };
     let textures = shared_textures(st);
-    let mut ub = st.spares.ubytes(info.uniform_size as usize);
-    // No command since the last draw built and the same config: its uniform block again, byte for byte (the block is
-    // a function of the state and the config's shader info only; `GxState::last_uniform`).
+    // No command since the last draw built and the same config: its uniform block again, the same bytes (the block is
+    // a function of the state and the config's shader info only; `GxState::last_uniform`), shared, not copied.
     let same = st.last_uniform_gen == st.state_gen && st.last_uniform_cfg.as_ref().is_some_and(|c| std::sync::Arc::ptr_eq(c, &config));
     let (uniform, uniform_id) = if same {
-        ub.clear();
-        ub.extend_from_slice(&st.last_uniform);
-        (ub, st.last_uniform_id)
+        (st.last_uniform.clone(), st.last_uniform_id)
     } else {
-        let u = shader::fill_uniform_in(st, &info, &textures, ub);
-        st.last_uniform.clear();
-        st.last_uniform.extend_from_slice(&u);
+        let ub = st.spares.ubytes(info.uniform_size as usize);
+        let u = UBlock::new(shader::fill_uniform_in(st, &info, &textures, ub));
+        st.last_uniform = u.clone();
         st.last_uniform_cfg = Some(config.clone());
         st.last_uniform_id += 1;
         st.last_uniform_gen = st.state_gen;

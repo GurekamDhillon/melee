@@ -467,19 +467,28 @@ impl std::fmt::Debug for Spares {
 }
 
 /// Most spare byte / index Vecs kept, and the largest kept (one huge draw must not pin its memory).
-const SPARE_MAX: usize = 8192;
+const SPARE_MAX: usize = 4096;
 const SPARE_MAX_LEN: usize = 1 << 20;
+/// Largest vertex Vec kept as a spare. The pools are LIFO and a spare is reserved to each new draw's size, so every
+/// pooled Vec drifted up to the largest draw it ever held: ~40 MB of mostly empty vertex capacity on a fight
+/// (vertex data is ~110 bytes a draw on average). The few draws above this allocate their Vec.
+pub const VERT_SPARE_MAX: usize = 1024;
 
 impl Spares {
     /// Take a frame apart into spares: its vertex, uniform and index Vecs, and its list as the next frame's.
     pub fn harvest(&mut self, mut f: Vec<crate::draw::DrawCmd>) {
-        for d in f.iter_mut() {
-            for (v, pool) in [(std::mem::take(&mut d.verts), &mut self.bytes), (std::mem::take(&mut d.uniform), &mut self.ubytes)] {
+        for d in f.drain(..) {
+            let crate::draw::DrawCmd { mut verts, uniform, indices: i, .. } = d;
+            if verts.capacity() > VERT_SPARE_MAX {
+                verts = Vec::new(); // freed: see VERT_SPARE_MAX
+            }
+            // a shared block comes back once, from the last draw holding it
+            let u = std::sync::Arc::try_unwrap(uniform).unwrap_or_default();
+            for (v, pool) in [(verts, &mut self.bytes), (u, &mut self.ubytes)] {
                 if v.capacity() != 0 && v.capacity() <= SPARE_MAX_LEN && pool.len() < SPARE_MAX {
                     pool.push(v);
                 }
             }
-            let i = std::mem::take(&mut d.indices);
             if i.capacity() != 0 && i.capacity() * 2 <= SPARE_MAX_LEN && self.idx.len() < SPARE_MAX {
                 self.idx.push(i);
             }
@@ -619,9 +628,9 @@ pub struct GxState {
     pub(crate) state_gen: u64,
     /// The uniform block of the last draw built, its config, the `state_gen` it was filled at and its id: a draw
     /// with the same config at the same generation gets the same bytes (`shader::fill_uniform_in` reads the state and
-    /// the config's shader info only), copied under the same id; the packer's merge and share tests take an equal id
+    /// the config's shader info only), shared under the same id; the packer's merge and share tests take an equal id
     /// for equal bytes.
-    pub(crate) last_uniform: Vec<u8>,
+    pub(crate) last_uniform: crate::draw::UBlock,
     pub(crate) last_uniform_cfg: Option<std::sync::Arc<crate::shader::PipelineConfig>>,
     pub(crate) last_uniform_id: u64,
     pub(crate) last_uniform_gen: u64,
@@ -744,7 +753,7 @@ impl Default for GxState {
             draws_hint: 0,
             last_config: None,
             recent_configs: Vec::with_capacity(crate::draw::RECENT_CONFIGS),
-            last_uniform: Vec::new(),
+            last_uniform: crate::draw::UBlock::default(),
             last_uniform_cfg: None,
             last_uniform_id: 0,
             state_gen: 1,

@@ -1310,8 +1310,10 @@ pub struct PackBufs {
 
 const RECYCLE_PACKS: usize = 4;
 const RECYCLE_LISTS: usize = 3;
-const RECYCLE_BYTES: usize = 16384;
-const RECYCLE_IDX: usize = 8192;
+/// About two Japes frames' worth (~1,900 draws a frame): the pools only need to cover the frames in flight, and a
+/// pool never gives memory back, so a larger cap kept the high-water mark of any burst for the rest of the run.
+const RECYCLE_BYTES: usize = 4096;
+const RECYCLE_IDX: usize = 2048;
 /// A spare Vec larger than this is freed, not kept (one huge frame must not pin its memory).
 const RECYCLE_MAX_BYTES: usize = 1 << 20;
 
@@ -1364,18 +1366,22 @@ impl Recycle {
         let mut bytes = Vec::with_capacity(draws.len());
         let mut ubytes = Vec::with_capacity(draws.len());
         let mut idx = Vec::with_capacity(draws.len());
-        for d in draws.iter_mut() {
-            for (v, to) in [(std::mem::take(&mut d.verts), &mut bytes), (std::mem::take(&mut d.uniform), &mut ubytes)] {
+        for d in draws.drain(..) {
+            let DrawCmd { mut verts, uniform, indices: i, .. } = d;
+            if verts.capacity() > crate::state::VERT_SPARE_MAX {
+                verts = Vec::new(); // freed: see VERT_SPARE_MAX
+            }
+            // a shared uniform block comes back once, from the last draw holding it
+            let u = std::sync::Arc::try_unwrap(uniform).unwrap_or_default();
+            for (v, to) in [(verts, &mut bytes), (u, &mut ubytes)] {
                 if v.capacity() != 0 && v.capacity() <= RECYCLE_MAX_BYTES {
                     to.push(v);
                 }
             }
-            let i = std::mem::take(&mut d.indices);
             if i.capacity() != 0 && i.capacity() * 2 <= RECYCLE_MAX_BYTES {
                 idx.push(i);
             }
         }
-        draws.clear();
         for v in bytes.iter_mut().chain(ubytes.iter_mut()) {
             v.clear();
         }

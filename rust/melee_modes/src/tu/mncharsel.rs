@@ -6493,6 +6493,8 @@ struct Nd {
     plate: *mut HSD_Text,
     /// The preview: the probe's procedural textured card (nucleus_card), a JObj on the canvas's GX link.
     card: *mut HSD_JObj,
+    /// The 1P selects' list-column cover (null elsewhere).
+    cover: *mut HSD_Text,
     /// Over the card: the selected installed skin's own CSP (mncharsel's skin_csp_image), its width fitted to the
     /// image's aspect from `portrait_scale`; hidden for a row without one.
     portrait: *mut HSD_JObj,
@@ -6516,6 +6518,8 @@ struct Nd {
     ck: i32,
     /// Frames since the rows were last asked for (an install in flight changes them).
     since_rows: u32,
+    /// Frames since the focused row took focus (its name's marquee).
+    marquee_t: u32,
 }
 const ND_ROWS: usize = super::nucleus_drawer::Drawer::SHOWN;
 /// While a row is installing, the rows are asked for again this often (frames).
@@ -6621,8 +6625,17 @@ unsafe fn nd_setup(ctx: i32) {
     let plate = nd_box(ctx, 350.0, 258.0, 632.0, 448.0, _GXColor { r: 18, g: 44, b: 96, a: 245 });
     let card = nd_card(527.0, 286.0, 622.0, 350.0, super::nucleus_card::Shape::Card);
     let portrait = nd_card(527.0, 286.0, 622.0, 350.0, super::nucleus_card::Shape::Portrait);
+    // the 1P selects: a copy of the plate over the list's column, drawn over everything (see below), so their LEVEL
+    // selector's frame does not show through behind the rows; it stops short of the card
+    let cover = if mnCharSel_804D6CF5 == 1 && !super::slippi_css::active() {
+        let c = nd_box(ctx, 350.0, 280.0, 525.0, 420.0, _GXColor { r: 18, g: 44, b: 96, a: 245 });
+        (*c).x4C = 0;
+        c
+    } else {
+        core::ptr::null_mut()
+    };
     let portrait_scale = if portrait.is_null() { Vec3 { x: 0.0, y: 0.0, z: 0.0 } } else { (*portrait).scale };
-    let hilite = nd_box(ctx, 354.0, ND_ROW_Y0 - 2.0, 520.0, ND_ROW_Y0 + 15.0, _GXColor { r: 200, g: 150, b: 40, a: 200 });
+    let hilite = nd_box(ctx, 354.0, ND_ROW_Y0 - 2.0, 524.0, ND_ROW_Y0 + 15.0, _GXColor { r: 200, g: 150, b: 40, a: 200 });
     let title = nd_text(ctx, 361.0, 262.0, 0.049, ND_WHITE);
     let list = nd_text(ctx, 361.0, ND_ROW_Y0, ND_ROW_FONT, ND_WHITE);
     (*list).box_size_y = 400.0;
@@ -6633,10 +6646,19 @@ unsafe fn nd_setup(ctx: i32) {
     nd_set(footer[0], "A: Equip   R: Close"); // PROVISIONAL string (owner review); nd_draw sets it per row
     nd_set(footer[1], "SSBM NUCLEUS"); // PROVISIONAL string (owner review)
     // the approved hint (owner, Dec 12), under the doors
+    // the 1P selects: their LEVEL selector's frame (a model nearer the camera) crosses the list's rows 3 and 4; there the
+    // drawer's texts and highlight are drawn over everything (no depth test; they are made after the select's models,
+    // so they draw after them). The boxes stay depth-tested (an undepth-tested plate covered the preview card). The VS
+    // and online selects keep the depth-tested drawer.
+    if mnCharSel_804D6CF5 == 1 && !super::slippi_css::active() {
+        for t in [hilite, title, list].into_iter().chain(info).chain(footer) {
+            (*t).x4C = 0;
+        }
+    }
     let hint = nd_text(ctx, 45.0, 452.0, 0.034, ND_DIM);
     nd_set(hint, "R: Quick Vault");
     (*hint).hidden = 0;
-    ND = Some(Nd { frame, plate, card, portrait, portrait_scale, hilite, title, list, info, footer, open: None, age: 0, prev: [0; 4], hold: [false; 4], rows: std::vec::Vec::new(), ck: -1, since_rows: 0 });
+    ND = Some(Nd { frame, plate, card, cover, portrait, portrait_scale, hilite, title, list, info, footer, open: None, age: 0, prev: [0; 4], hold: [false; 4], rows: std::vec::Vec::new(), ck: -1, since_rows: 0, marquee_t: 0 });
 }
 
 /// The door a pad's R belongs to: in VS its own door (a human's); on a single-door select (1P, online) door 0 for the
@@ -6740,6 +6762,7 @@ unsafe fn nd_frame_inner() {
             }
             Act::Moved => {
                 sfxMove();
+                nd.marquee_t = 0;
                 nd.open = Some(d);
                 nd_draw(nd);
                 return;
@@ -6770,7 +6793,19 @@ unsafe fn nd_frame_inner() {
                     }
                 }
             }
-            Act::None => {}
+            Act::None => {
+                // the focused name's marquee: a redraw when its window moves
+                nd.marquee_t = nd.marquee_t.wrapping_add(1);
+                nd.open = Some(d);
+                if let Some(e) = nd.rows.get(d.sel as usize) {
+                    use super::nucleus_drawer::{full_name, marquee, NAME_MAX};
+                    let full = full_name(&e.name, &e.colour);
+                    if full.chars().count() > NAME_MAX && marquee(&full, NAME_MAX, nd.marquee_t) != marquee(&full, NAME_MAX, nd.marquee_t.wrapping_sub(1)) {
+                        nd_draw(nd);
+                    }
+                }
+                return;
+            }
         }
         nd.open = Some(d);
         return;
@@ -6798,6 +6833,7 @@ unsafe fn nd_frame_inner() {
                 nd.rows = super::nucleus_drawer::rows(ck as i32);
                 nd.rows.truncate(255);
                 nd.since_rows = 0;
+                nd.marquee_t = 0;
                 // the row the door wears, if any
                 let mut d = Drawer::new(di as u8, port as u8, nd.rows.len() as u8);
                 let cur = (*door(di)).costume;
@@ -6823,6 +6859,9 @@ unsafe fn nd_show(nd: &mut Nd, on: bool) {
     let h = !on as u8;
     for t in [nd.frame, nd.plate, nd.hilite, nd.title, nd.list].into_iter().chain(nd.info).chain(nd.footer) {
         (*t).hidden = h;
+    }
+    if !nd.cover.is_null() {
+        (*nd.cover).hidden = h;
     }
     if !nd.card.is_null() {
         if on {
@@ -6867,11 +6906,17 @@ unsafe fn nd_portrait(nd: &mut Nd, state: Option<super::nucleus_drawer::RowState
 /// The rows, the selection and the selected row's marks.
 unsafe fn nd_draw(nd: &mut Nd) {
     let Some(d) = nd.open else { return };
-    text_clear(nd.list);
+    // the list's entry buffer emptied (HSD_SisLib_803A7664), not entry 0 cleared: clearing left every added row
+    // behind, so each redraw grew the text until the select's SisLib pool ran out ("Memory Empty", an abort; the
+    // marquee redraws often)
+    crate::tu_ext::HSD_SisLib_803A7664(nd.list);
     let pitch = ND_ROW_DY / ND_PX_Y / ND_ROW_FONT; // a row in the text's own units
     let top = d.top as usize;
     for (i, e) in nd.rows.iter().enumerate().skip(top).take(ND_ROWS) {
-        let c = super::nucleus_drawer::sis_safe(&super::nucleus_drawer::row_text(i, &e.name, 18));
+        use super::nucleus_drawer::{full_name, label, marquee, NAME_MAX};
+        // the focused row scrolls its whole name; the others are cut on a word with "..."
+        let name = if i == d.sel as usize { marquee(&full_name(&e.name, &e.colour), NAME_MAX, nd.marquee_t) } else { label(&e.name, &e.colour, NAME_MAX) };
+        let c = super::nucleus_drawer::sis_safe(&super::nucleus_drawer::row_text(i, &name));
         text_add(nd.list, 0.0, (i - top) as f32 * pitch, c.as_ptr());
     }
     if nd.rows.is_empty() {

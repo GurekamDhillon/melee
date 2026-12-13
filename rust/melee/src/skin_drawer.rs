@@ -156,20 +156,18 @@ fn colour_word(ck: i32, like: i32) -> &'static str {
     }
 }
 
-/// A row's name: the skin's title cut so its colour word always fits the drawer's `max` characters.
-pub fn row_name(title: &str, colour: &str, max: usize) -> String {
-    let title: String = title.chars().filter(|c| (' '..='~').contains(c)).collect();
-    let title = title.trim();
-    if colour.is_empty() {
-        return title.chars().take(max).collect();
-    }
-    let room = max.saturating_sub(colour.len() + 1);
-    let t: String = title.chars().take(room).collect();
-    format!("{} {colour}", t.trim_end())
+/// A row's title for the drawer: printable ASCII only (the menu font), runs of spaces collapsed; the drawer fits it
+/// (nucleus_drawer::label).
+pub fn row_title(title: &str) -> String {
+    let t: String = title.chars().map(|c| if (' '..='~').contains(&c) { c } else { ' ' }).collect();
+    t.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// The drawer's name width (nucleus_drawer::row_text's cut in mncharsel).
-const NAME_MAX: usize = 18;
+/// A row's colour word: none for the default colour (the title alone reads as the skin's default look).
+fn row_colour(ck: i32, like: i32) -> String {
+    let w = colour_word(ck, like);
+    if w == "Default" { String::new() } else { w.to_string() }
+}
 
 /// The rows of fighter `ck`: `installed` (this run's costume table, in cycle order), then the approved entries for
 /// `ck` not among them, in list order.
@@ -179,7 +177,7 @@ pub fn rows_of(ck: i32, installed: &[skins_host::DrawerRow], list: &ApprovedList
     let mut out: Vec<Row> = installed
         .iter()
         .filter(|r| r.source.as_ref().is_none_or(ok))
-        .map(|r| Row { name: row_name(&r.name, colour_word(ck, r.like), NAME_MAX), state: RowState::Installed { costume: r.costume }, safe: r.shareable, key: r.source.as_ref().map_or(0, key_of) })
+        .map(|r| Row { name: row_title(&r.name), colour: row_colour(ck, r.like), state: RowState::Installed { costume: r.costume }, safe: r.shareable, key: r.source.as_ref().map_or(0, key_of) })
         .collect();
     let mut seen: Vec<SkinSource> = installed.iter().filter_map(|r| r.source).collect();
     for e in list.skins.iter().filter(|e| i32::from(e.character) == ck) {
@@ -193,7 +191,7 @@ pub fn rows_of(ck: i32, installed: &[skins_host::DrawerRow], list: &ApprovedList
         let staged = on_disk.iter().any(|d| same(d, &e.source));
         // a skin installed during this run is not in the costume table: never online safe before the next launch's
         // verdict (and never under a rule older than skin_share::ONLINE_SAFE_RULE)
-        out.push(Row { name: row_name(&e.title, colour_word(ck, i32::from(e.colour)), NAME_MAX), state: jobs.row_state(&e.source, staged), safe: false, key: key_of(&e.source) });
+        out.push(Row { name: row_title(&e.title), colour: row_colour(ck, i32::from(e.colour)), state: jobs.row_state(&e.source, staged), safe: false, key: key_of(&e.source) });
     }
     out
 }
@@ -470,14 +468,14 @@ mod tests {
         let mut jobs = Jobs::default();
         jobs.request(&src(4), false);
         let r = rows_of(2, &inst, &l, &jobs, &[src(2)]);
-        let got: Vec<(String, RowState, bool)> = r.iter().map(|r| (r.name.clone(), r.state, r.safe)).collect();
+        let got: Vec<(String, RowState, bool)> = r.iter().map(|r| (melee_modes::tu::nucleus_drawer::full_name(&r.name, &r.colour), r.state, r.safe)).collect();
         assert_eq!(
             got,
             [
                 ("Skin 1 Orange".to_string(), RowState::Installed { costume: 6 }, true),
-                ("Local Default".to_string(), RowState::Installed { costume: 7 }, false),
+                ("Local".to_string(), RowState::Installed { costume: 7 }, false),
                 ("Skin 2 Green".to_string(), RowState::Staged, false),
-                ("Skin 4 Default".to_string(), RowState::Installing, false),
+                ("Skin 4".to_string(), RowState::Installing, false),
             ]
         );
         assert_eq!(r[2].key, key_of(&src(2)));
@@ -502,9 +500,10 @@ mod tests {
 
     #[test]
     fn names_keep_their_colour() {
-        assert_eq!(row_name("Custom Funky Kong Costume with CSPs", "Default", 22), "Custom Funky K Default");
-        assert_eq!(row_name("Agent Spacies", "Purple", 22), "Agent Spacies Purple");
-        assert_eq!(row_name("Cloud \u{e9} Aerith", "", 10), "Cloud  Aer");
-        assert!(row_name("Monochrome Animelee", "Default", 22).chars().count() <= 22);
+        assert_eq!(row_title("  Cloud \u{e9} Aerith "), "Cloud Aerith");
+        assert_eq!(row_title("DBZ Pack | Goku"), "DBZ Pack | Goku");
+        // ck 2 = Fox: Nr, Or, La, Gr
+        assert_eq!(row_colour(2, 0), "");
+        assert_eq!(row_colour(2, 2), "Purple");
     }
 }

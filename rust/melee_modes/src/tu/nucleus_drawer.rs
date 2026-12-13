@@ -128,7 +128,10 @@ pub enum RowState {
 /// One drawer row, as the host reports it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
+    /// The skin's title (printable ASCII, whole: the drawer fits it, [`label`]).
     pub name: String,
+    /// Its retail colour's word ("Blue"); empty for the default colour.
+    pub colour: String,
     pub state: RowState,
     /// The ONLINE SAFE mark: the skeleton verdict passed under a rule that may light it (the host clamps it).
     pub safe: bool,
@@ -209,11 +212,66 @@ pub fn scroll_top(top: usize, sel: usize, rows: usize, shown: usize) -> usize {
     top.min(rows - shown)
 }
 
-/// The row text: its number and its name cut to `max` characters.
-pub fn row_text(i: usize, name: &str, max: usize) -> String {
-    let n: String = name.chars().take(max).collect();
-    format!("{:02}  {}", i + 1, n.trim_end())
+/// The row text: its number and its label.
+pub fn row_text(i: usize, label: &str) -> String {
+    format!("{:02}  {}", i + 1, label)
 }
+
+/// A row's whole name: the title and its colour word.
+pub fn full_name(title: &str, colour: &str) -> String {
+    let t = title.trim();
+    if colour.is_empty() { t.to_string() } else { format!("{t} {colour}") }
+}
+
+/// A row's name in at most `max` characters, as the disc's menus cut theirs: the title cut on a word boundary with
+/// three ASCII dots (the menu font has no ellipsis glyph), the colour word kept ("Monochrome... Blue"). A first word
+/// longer than the room is cut inside it (the only mid-word cut).
+pub fn label(title: &str, colour: &str, max: usize) -> String {
+    let full = full_name(title, colour);
+    if full.chars().count() <= max {
+        return full;
+    }
+    let tail = if colour.is_empty() { String::new() } else { format!(" {colour}") };
+    let room = max.saturating_sub(tail.chars().count() + 3);
+    let t: Vec<char> = title.trim().chars().collect();
+    // the longest run of whole words that fits, without a trailing separator
+    let mut cut = 0;
+    for (i, c) in t.iter().enumerate() {
+        if i > room {
+            break;
+        }
+        if *c == ' ' && i <= room {
+            cut = i;
+        }
+    }
+    if t.len() <= room {
+        cut = t.len();
+    }
+    let mut head: String = if cut > 0 { t[..cut].iter().collect() } else { t.iter().take(room).collect() };
+    while head.ends_with([' ', '-', '|', ',', ':', '&']) {
+        head.pop();
+    }
+    format!("{head}...{tail}")
+}
+
+/// The focused row's name as a marquee: the whole name scrolled through a `max`-character window, one character
+/// every [`MARQUEE_STEP`] frames, resting [`MARQUEE_REST`] frames at each end; `t` frames since the row took focus.
+/// A name that fits is shown whole and still.
+pub fn marquee(full: &str, max: usize, t: u32) -> String {
+    let c: Vec<char> = full.chars().collect();
+    if c.len() <= max {
+        return full.to_string();
+    }
+    let steps = (c.len() - max) as u32;
+    let cycle = MARQUEE_REST + steps * MARQUEE_STEP + MARQUEE_REST;
+    let p = t % cycle;
+    let off = if p < MARQUEE_REST { 0 } else { ((p - MARQUEE_REST) / MARQUEE_STEP).min(steps) } as usize;
+    c[off..off + max].iter().collect()
+}
+pub const MARQUEE_STEP: u32 = 8;
+pub const MARQUEE_REST: u32 = 60;
+/// The rows' name width (characters, the number aside): the list ends before the preview card.
+pub const NAME_MAX: usize = 20;
 
 /// What a frame of input did to an open drawer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -437,8 +495,8 @@ mod tests {
         assert_eq!((d.sel, d.top), (11, 5), "wraps to the end and shows it");
         assert_eq!(d.step(DOWN, 0), Act::Moved);
         assert_eq!((d.sel, d.top), (0, 0));
-        assert_eq!(row_text(0, "Monochrome Animelee Blue and more", 22), "01  Monochrome Animelee Bl");
-        assert_eq!(row_text(10, "Fox ", 22), "11  Fox");
+        assert_eq!(row_text(0, "Monochrome... Blue"), "01  Monochrome... Blue");
+        assert_eq!(row_text(10, "Fox"), "11  Fox");
     }
 
     #[test]
@@ -447,6 +505,45 @@ mod tests {
         if HOST.get().is_none() {
             assert!(rows(2).is_empty());
             assert_eq!(request_install(2, 1), Ask::Refused);
+        }
+    }
+
+    #[test]
+    fn long_names_cut_on_a_word_with_dots() {
+        let l = |t: &str, c: &str| label(t, c, NAME_MAX);
+        assert_eq!(l("Monochrome Animelee", ""), "Monochrome Animelee", "fits: whole");
+        assert_eq!(l("Agent Spacies", "Blue"), "Agent Spacies Blue");
+        assert_eq!(l("Monochrome Animelee", "Blue"), "Monochrome... Blue");
+        assert_eq!(l("Monochrome Animelee", "Green"), "Monochrome... Green");
+        assert_eq!(l("Monochrome Animelee", "Purple"), "Monochrome... Purple");
+        assert_eq!(label("Monochrome Animelee", "Yellow", 19), "Monochrom... Yellow", "a first word longer than the room");
+        assert_eq!(l("Custom Funky Kong Costume with CSPs", ""), "Custom Funky Kong...");
+        assert_eq!(l("Blastoise over Bowser", "Red"), "Blastoise... Red");
+        assert_eq!(l("DBZ Pack | Goku", "Yellow"), "DBZ Pack... Yellow", "no dangling separator");
+        assert_eq!(l("Cloud & Aerith", "Green"), "Cloud & Aerith Green");
+        for (t, c) in [("Monochrome Animelee", "Lavender"), ("Custom Funky Kong Costume with CSPs", "Default"), ("A", "Orange"), ("Supercalifragilisticexpialidocious", "")] {
+            let s = l(t, c);
+            assert!(s.chars().count() <= NAME_MAX, "{s}");
+            assert!(s.is_ascii() && !s.contains('\u{2026}'));
+        }
+        assert_eq!(label("Supercalifragilistic", "", 10), "Superca...");
+    }
+
+    #[test]
+    fn the_focused_name_scrolls() {
+        let full = full_name("Monochrome Animelee", "Blue");
+        assert_eq!(full, "Monochrome Animelee Blue");
+        assert_eq!(marquee("Short Name", NAME_MAX, 999), "Short Name", "fits: still");
+        // rests at the start, steps one character, rests at the end, then starts again
+        assert_eq!(marquee(&full, 20, 0), "Monochrome Animelee ");
+        assert_eq!(marquee(&full, 20, MARQUEE_REST - 1), "Monochrome Animelee ");
+        assert_eq!(marquee(&full, 20, MARQUEE_REST + MARQUEE_STEP), "onochrome Animelee B");
+        let end = MARQUEE_REST + 4 * MARQUEE_STEP;
+        assert_eq!(marquee(&full, 20, end), "chrome Animelee Blue");
+        assert_eq!(marquee(&full, 20, end + MARQUEE_REST - 1), "chrome Animelee Blue");
+        assert_eq!(marquee(&full, 20, end + MARQUEE_REST), "Monochrome Animelee ");
+        for t in 0..500 {
+            assert_eq!(marquee(&full, 20, t).chars().count(), 20);
         }
     }
 

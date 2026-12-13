@@ -157,6 +157,10 @@ impl SlpPlay {
         let f = self.e.frames;
         replay_frame();
         let alive = self.e.tick();
+        // a replay is one fight scene: tell the host so, as retail_flow does at each scene change (the arena's
+        // pre-fault window drops to its fight size, the asset worker and recheap hold still); host state only.
+        // Repeats are one atomic swap.
+        melee_engine::asset::scene_prefetch(if alive { melee_types::GS_VS as i32 } else { -1 });
         crate::clip::cam_log(unsafe { crate::r_in() }.frame); // MELEE_CAM_LOG (the clip's view check)
         if let Some(fr) = melee_engine::gxbridge::take_frame() {
             self.frame = Some(fr);

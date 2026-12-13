@@ -25,6 +25,31 @@ pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const IMMEDIATE_SIZE: u32 = 64;
 const UNIFORM_ALIGN: u64 = 256;
 
+/// No push constants on this device (`Features::PUSH_CONSTANTS` missing: WebGPU, some GLES / Metal setups), or
+/// `MELEE_GX_NO_PUSH_CONSTANTS=1`: a draw's 64-byte immediate block is a uniform block at a dynamic offset in group 3
+/// (one 256-byte slot per change of the block, written with the frame), and the EFB copy shaders read their 32 bytes
+/// from a uniform buffer in their group 0. Same values, so the same pixels; set once, before any shader is built.
+static IMM_UBO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn imm_ubo() -> bool {
+    IMM_UBO.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The EFB copy shaders' parameter block: a push constant, or (no push constants) binding `b` of group 0.
+fn copy_wgsl(src: &str, b: u32) -> String {
+    if imm_ubo() { src.replace("var<push_constant> pc: P;", &format!("@group(0) @binding({b}) var<uniform> pc: P;")) } else { src.to_string() }
+}
+
+/// The bind group layout entry of an EFB copy shader's parameter block (no push constants).
+fn copy_param_entry(b: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding: b,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: std::num::NonZeroU64::new(32) },
+        count: None,
+    }
+}
+
 /// Rewrite Aurora's WGSL into the dialect naga/wgpu accepts (see the module docs), without the helper functions the
 /// entry points never call ([`prune_unused_fns`]).
 pub fn adapt_wgsl(src: &str) -> String {
@@ -34,7 +59,7 @@ pub fn adapt_wgsl(src: &str) -> String {
 /// [`adapt_wgsl`] keeping every function (tests compare the two).
 pub fn adapt_wgsl_whole(src: &str) -> String {
     let mut s = src
-        .replace("var<immediate>", "var<push_constant>")
+        .replace("var<immediate>", if imm_ubo() { "@group(3) @binding(0) var<uniform>" } else { "var<push_constant>" })
         .replace("ptr<storage, array<u32>>", "u32")
         .replace("&vbuf", "0u")
         .replace("&abuf", "1u");
@@ -699,6 +724,8 @@ pub struct Renderer {
     bgl_storage: wgpu::BindGroupLayout,
     bgl_uniform: wgpu::BindGroupLayout,
     bgl_textures: wgpu::BindGroupLayout,
+    /// Group 3, the immediates' uniform block, when there are no push constants ([`imm_ubo`]).
+    bgl_imm: Option<wgpu::BindGroupLayout>,
     layout: wgpu::PipelineLayout,
     /// Pipelines by key, shared with the decode thread's warm-up ([`Renderer::pipe_factory`]).
     pipes: std::sync::Arc<PipeFactory>,
@@ -765,6 +792,8 @@ pub struct Renderer {
     pub ui_tilt: [f32; 2],
     /// The interpolated present's phase for the fx world layer (None: draw the adopted tick as is).
     pub fx_phase: Option<crate::fx::FxPhase>,
+    /// `MELEE_GX_GPUTIME`: timestamps around each frame's EFB passes (gputime.rs).
+    gputime: Option<crate::gputime::GpuTimer>,
 }
 
 /// The GPU texture an EFB copy writes (at the internal resolution: `dst_w * scale` x `dst_h * scale`).
@@ -889,6 +918,8 @@ struct PreparedDraw {
     tex_bg: Option<wgpu::BindGroup>,
     imm: [u8; 64],
     uoff: u32,
+    /// The immediates' slot in the frame's immediate buffer (no push constants: [`imm_ubo`]).
+    ioff: u32,
     first_index: u32,
     /// This draw owns its uniform block (false: it shares the previous draw's identical block).
     owner: bool,
@@ -981,20 +1012,18 @@ pub fn pack_with(draws: &[DrawCmd], b: PackBufs) -> Packed {
         // one draw call the primitives rasterise in order, so the output is the same as two back-to-back calls.
         if let (true, Some(p), Some((h, h_vtx, h_n))) = (batching, prev_d, head) {
             if can_merge(p, d) && pk.vbuf.len() as u32 == h_vtx + h_n * d.config.shader.vtx_stride as u32 {
-                let indexed = !d.indices.is_empty();
-                let fits = !indexed || d.indices.iter().all(|&i| (i as u32 + h_n) <= u16::MAX as u32);
+                let indexed = d.indexed();
+                let fits = !indexed || d.max_index() + h_n <= u16::MAX as u32;
                 if fits {
                     pk.vbuf.extend_from_slice(&d.verts);
                     if indexed {
                         pk.ibuf.truncate(ibuf_end);
-                        for &i in &d.indices {
-                            pk.ibuf.extend_from_slice(&((i as u32 + h_n) as u16).to_le_bytes());
-                        }
+                        d.write_indices(h_n, &mut pk.ibuf);
                         ibuf_end = pk.ibuf.len();
                         pk.ibuf.resize(pk.ibuf.len().next_multiple_of(4), 0);
                     }
                     let hd = &mut pk.draws[h];
-                    hd.count += if indexed { d.indices.len() as u32 } else { d.vtx_count };
+                    hd.count += if indexed { d.index_count() } else { d.vtx_count };
                     let last = pk.draws[h];
                     pk.draws.push(PackedDraw { imm: last.imm, uoff: last.uoff, first_index: last.first_index, owner: false, count: 0, merged: true });
                     head = Some((h, h_vtx, h_n + d.vtx_count));
@@ -1040,9 +1069,7 @@ pub fn pack_with(draws: &[DrawCmd], b: PackBufs) -> Packed {
             imm[3] = o / 4;
         }
         let first_index = (pk.ibuf.len() / 2) as u32;
-        for i in &d.indices {
-            pk.ibuf.extend_from_slice(&i.to_le_bytes());
-        }
+        d.write_indices(0, &mut pk.ibuf);
         ibuf_end = pk.ibuf.len();
         pk.ibuf.resize(pk.ibuf.len().next_multiple_of(4), 0);
         let mut immb = [0u8; 64];
@@ -1052,9 +1079,9 @@ pub fn pack_with(draws: &[DrawCmd], b: PackBufs) -> Packed {
         // Consecutive draws of one joint mostly carry identical uniform blocks: share one (same matrix slot and
         // skinning, so an interpolating `fill` of the owner covers them all).
         let share = prev_d.is_some_and(|p: &DrawCmd| {
-            p.current_pn_mtx == d.current_pn_mtx && p.config.shader.attrs[0] == d.config.shader.attrs[0] && p.uniform == d.uniform
+            p.current_pn_mtx == d.current_pn_mtx && p.config.shader.attrs[0] == d.config.shader.attrs[0] && same_uniform(p, d)
         });
-        let count = if d.indices.is_empty() { d.vtx_count } else { d.indices.len() as u32 };
+        let count = if d.indexed() { d.index_count() } else { d.vtx_count };
         // a head for later merges: plain-stride vertices (nothing padded after them)
         head = (d.copy.is_none() && d.config.shader.vtx_stride != 0 && d.verts.len() as u32 == d.vtx_count * d.config.shader.vtx_stride as u32)
             .then_some((pk.draws.len(), imm[0], d.vtx_count));
@@ -1083,6 +1110,10 @@ fn batching() -> bool {
 fn same_textures(p: &DrawCmd, d: &DrawCmd) -> bool {
     if p.info.sampled_textures != d.info.sampled_textures || p.info.sampled_ind_textures != d.info.sampled_ind_textures {
         return false;
+    }
+    // one shared texture table and TLUT list (build_draw: no texture or TLUT write between the two): equal
+    if std::sync::Arc::ptr_eq(&p.textures, &d.textures) && std::sync::Arc::ptr_eq(&p.tluts, &d.tluts) {
+        return true;
     }
     let ptr = |x: &Option<crate::resources::GxData>| x.as_ref().map(|v| (v.as_ptr() as usize, v.len()));
     let used = p.info.sampled_textures | p.info.sampled_ind_textures;
@@ -1113,12 +1144,21 @@ pub fn main_packs(add: u64) -> u64 {
     N.fetch_add(add, std::sync::atomic::Ordering::Relaxed) + add
 }
 
+/// Byte-equal uniform blocks: an equal nonzero `uniform_id` says so without reading the ~3 KB (build_draw copied the
+/// block), else the bytes decide.
+#[inline]
+fn same_uniform(p: &DrawCmd, d: &DrawCmd) -> bool {
+    let r = (p.uniform_id != 0 && p.uniform_id == d.uniform_id) || p.uniform == d.uniform;
+    debug_assert_eq!(r, p.uniform == d.uniform);
+    r
+}
+
 fn can_merge(p: &DrawCmd, d: &DrawCmd) -> bool {
     if p.copy.is_some() || d.copy.is_some() || p.instance_count != 1 || d.instance_count != 1 || p.info.line_mode != 0 || d.info.line_mode != 0 {
         return false;
     }
     // (silhouette mode: never across draw classes, a fighter's draw and the world's take different colours; always 0 otherwise)
-    if p.indices.is_empty() != d.indices.is_empty() || p.fmt != d.fmt || p.current_pn_mtx != d.current_pn_mtx || p.class != d.class {
+    if p.indexed() != d.indexed() || p.fmt != d.fmt || p.current_pn_mtx != d.current_pn_mtx || p.class != d.class {
         return false;
     }
     // no merge across palettes (Aurora: a palette load dirties the immediates)
@@ -1133,7 +1173,7 @@ fn can_merge(p: &DrawCmd, d: &DrawCmd) -> bool {
     if d.verts.len() as u32 != d.vtx_count * d.config.shader.vtx_stride as u32 {
         return false;
     }
-    if p.render_viewport != d.render_viewport || p.render_scissor != d.render_scissor || p.uniform != d.uniform {
+    if p.render_viewport != d.render_viewport || p.render_scissor != d.render_scissor || !same_uniform(p, d) {
         return false;
     }
     if p.info.sampled_textures != d.info.sampled_textures || p.info.sampled_ind_textures != d.info.sampled_ind_textures {
@@ -1146,6 +1186,10 @@ fn can_merge(p: &DrawCmd, d: &DrawCmd) -> bool {
     });
     if !same_arr {
         return false;
+    }
+    // one shared texture table and TLUT list (build_draw: no texture or TLUT write between the two): equal
+    if std::sync::Arc::ptr_eq(&p.textures, &d.textures) && std::sync::Arc::ptr_eq(&p.tluts, &d.tluts) {
+        return true;
     }
     let ptr = |x: &Option<crate::resources::GxData>| x.as_ref().map(|v| (v.as_ptr() as usize, v.len()));
     let used = p.info.sampled_textures | p.info.sampled_ind_textures;
@@ -1237,6 +1281,9 @@ pub struct PipeFactory {
     samples: u32,
     pipelines: std::sync::Mutex<FxMap<PipelineKey, wgpu::RenderPipeline>>,
     wgsl_hashes: std::sync::Mutex<FxMap<crate::shader::ShaderConfig, u64>>,
+    /// [`PipeFactory::warm`]'s keys by config Arc (the Arc kept, so its address names that config while listed): the
+    /// decoder hands the same Arcs over frame after frame, and a key hashes the whole ~2.5 KB shader config.
+    warm_keys: std::sync::Mutex<FxMap<usize, (std::sync::Arc<crate::shader::PipelineConfig>, PipelineKey)>>,
     /// Async creation (Dolphin's "skip drawing" mode): a miss on the frame path queues the pipeline on the
     /// compile workers and the draw is left out until it exists (a frame or two), instead of the frame stalling
     /// 5-10 ms per new pipeline. Rendering only; the simulation never reads it. MELEE_PIPE_ASYNC=0 turns it off.
@@ -1268,6 +1315,8 @@ pub struct PipeFactory {
 pub struct Recycle {
     packs: std::sync::Mutex<Vec<PackBufs>>,
     bytes: std::sync::Mutex<Vec<Vec<u8>>>,
+    /// Uniform block Vecs, apart from the vertex ones (`Spares::ubytes`).
+    ubytes: std::sync::Mutex<Vec<Vec<u8>>>,
     idx: std::sync::Mutex<Vec<Vec<u16>>>,
     lists: std::sync::Mutex<Vec<Vec<DrawCmd>>>,
 }
@@ -1290,8 +1339,10 @@ pub struct PackBufs {
 
 const RECYCLE_PACKS: usize = 4;
 const RECYCLE_LISTS: usize = 3;
-const RECYCLE_BYTES: usize = 16384;
-const RECYCLE_IDX: usize = 8192;
+/// About two Japes frames' worth (~1,900 draws a frame): the pools only need to cover the frames in flight, and a
+/// pool never gives memory back, so a larger cap kept the high-water mark of any burst for the rest of the run.
+const RECYCLE_BYTES: usize = 4096;
+const RECYCLE_IDX: usize = 2048;
 /// A spare Vec larger than this is freed, not kept (one huge frame must not pin its memory).
 const RECYCLE_MAX_BYTES: usize = 1 << 20;
 
@@ -1309,8 +1360,16 @@ impl Recycle {
             p.push(b);
         }
     }
-    /// Move up to `want` spare byte / index Vecs (emptied) into `bytes` / `idx` (one lock each).
-    pub fn take_spares(&self, bytes: &mut Vec<Vec<u8>>, want_bytes: usize, idx: &mut Vec<Vec<u16>>, want_idx: usize) {
+    /// Fill `sp`'s vertex and uniform byte Vecs up to `want_bytes` each and its index Vecs up to `want_idx` from the spares
+    /// (emptied; one lock per pool).
+    pub fn take_spares(&self, sp: &mut crate::state::Spares, want_bytes: usize, want_idx: usize) {
+        let (bytes, idx) = (&mut sp.bytes, &mut sp.idx);
+        if sp.ubytes.len() < want_bytes {
+            let mut p = self.ubytes.lock().unwrap();
+            let n = (want_bytes - sp.ubytes.len()).min(p.len());
+            let at = p.len() - n;
+            sp.ubytes.extend(p.drain(at..));
+        }
         if bytes.len() < want_bytes {
             let mut p = self.bytes.lock().unwrap();
             let n = (want_bytes - bytes.len()).min(p.len());
@@ -1333,21 +1392,26 @@ impl Recycle {
     /// Take a retired frame apart: its draw list and every draw's vertex, uniform and index Vecs become spares; the rest
     /// (Arcs of configs, arrays, textures) is dropped here. Call on a thread off the game's path (the frame drop thread).
     pub fn take_back(&self, mut draws: Vec<DrawCmd>) {
-        let mut bytes = Vec::with_capacity(draws.len() * 2);
+        let mut bytes = Vec::with_capacity(draws.len());
+        let mut ubytes = Vec::with_capacity(draws.len());
         let mut idx = Vec::with_capacity(draws.len());
-        for d in draws.iter_mut() {
-            for v in [std::mem::take(&mut d.verts), std::mem::take(&mut d.uniform)] {
+        for d in draws.drain(..) {
+            let DrawCmd { mut verts, uniform, indices: i, .. } = d;
+            if verts.capacity() > crate::state::VERT_SPARE_MAX {
+                verts = Vec::new(); // freed: see VERT_SPARE_MAX
+            }
+            // a shared uniform block comes back once, from the last draw holding it
+            let u = std::sync::Arc::try_unwrap(uniform).unwrap_or_default();
+            for (v, to) in [(verts, &mut bytes), (u, &mut ubytes)] {
                 if v.capacity() != 0 && v.capacity() <= RECYCLE_MAX_BYTES {
-                    bytes.push(v);
+                    to.push(v);
                 }
             }
-            let i = std::mem::take(&mut d.indices);
             if i.capacity() != 0 && i.capacity() * 2 <= RECYCLE_MAX_BYTES {
                 idx.push(i);
             }
         }
-        draws.clear();
-        for v in bytes.iter_mut() {
+        for v in bytes.iter_mut().chain(ubytes.iter_mut()) {
             v.clear();
         }
         for v in idx.iter_mut() {
@@ -1357,6 +1421,11 @@ impl Recycle {
             let mut p = self.bytes.lock().unwrap();
             let n = RECYCLE_BYTES.saturating_sub(p.len()).min(bytes.len());
             p.extend(bytes.drain(..n));
+        }
+        {
+            let mut p = self.ubytes.lock().unwrap();
+            let n = RECYCLE_BYTES.saturating_sub(p.len()).min(ubytes.len());
+            p.extend(ubytes.drain(..n));
         }
         {
             let mut p = self.idx.lock().unwrap();
@@ -1375,13 +1444,44 @@ impl Recycle {
 impl PipeFactory {
     /// Create the pipelines `draws` need that do not exist yet (the decode thread, before handing the frame over).
     pub fn warm(self: &std::sync::Arc<Self>, draws: &[DrawCmd]) {
+        let Some(q) = self.queue() else {
+            // no compile thread: get_or_queue makes each new pipeline here
+            let mut last: Option<&std::sync::Arc<crate::shader::PipelineConfig>> = None;
+            for d in draws {
+                if d.copy.is_some() || d.config.cull_mode == GX_CULL_ALL || last.is_some_and(|l| std::sync::Arc::ptr_eq(l, &d.config)) {
+                    continue;
+                }
+                last = Some(&d.config);
+                let _ = self.get_or_queue(&d.config);
+            }
+            return;
+        };
+        let mut keys = self.warm_keys.lock().unwrap();
+        if keys.len() > 1024 {
+            keys.clear();
+        }
         let mut last: Option<&std::sync::Arc<crate::shader::PipelineConfig>> = None;
         for d in draws {
             if d.copy.is_some() || d.config.cull_mode == GX_CULL_ALL || last.is_some_and(|l| std::sync::Arc::ptr_eq(l, &d.config)) {
                 continue;
             }
             last = Some(&d.config);
-            let _ = self.get_or_queue(&d.config);
+            let key = match keys.get(&(std::sync::Arc::as_ptr(&d.config) as usize)) {
+                Some((_, k)) => k.clone(),
+                None => {
+                    let k = self.key(&d.config);
+                    keys.insert(std::sync::Arc::as_ptr(&d.config) as usize, (d.config.clone(), k.clone()));
+                    k
+                }
+            };
+            // get_or_queue with the key known
+            if self.pipelines.lock().unwrap().contains_key(&key) {
+                continue;
+            }
+            if self.pending.lock().unwrap().insert(key, ()).is_none() {
+                melee_core::frameprof::add(melee_core::frameprof::C::Pipes, 1);
+                let _ = q.send((*d.config).clone());
+            }
         }
     }
 
@@ -1499,6 +1599,18 @@ impl PipeFactory {
             let _ = q.send(pc.clone());
         }
         Ok(None)
+    }
+
+    /// [`Self::get_or_queue`] for a config the decode thread handed over: its key from [`Self::warm`]'s list when there
+    /// (the Arc is the one warm saw; no shader-config hash), the full path otherwise.
+    pub fn get_or_queue_arc(self: &std::sync::Arc<Self>, pc: &std::sync::Arc<crate::shader::PipelineConfig>) -> Result<Option<wgpu::RenderPipeline>, String> {
+        if self.queue().is_some() {
+            let known = self.warm_keys.lock().unwrap().get(&(std::sync::Arc::as_ptr(pc) as usize)).map(|(_, k)| k.clone());
+            if let Some(p) = known.and_then(|k| self.pipelines.lock().unwrap().get(&k).cloned()) {
+                return Ok(Some(p));
+            }
+        }
+        self.get_or_queue(pc)
     }
 
     fn key(&self, pc: &crate::shader::PipelineConfig) -> PipelineKey {
@@ -1845,6 +1957,11 @@ struct FrameCache {
     storage_bg: Option<wgpu::BindGroup>,
     uniform_bg: Option<(wgpu::BindGroup, u64)>,
     max_uniform: u64,
+    /// No push constants ([`imm_ubo`]): the draws' immediate blocks, one 256-byte slot per change, its GPU copy and
+    /// group 3 over it.
+    ibuf_imm: Vec<u8>,
+    gimm: Option<GpuBuf>,
+    imm_bg: Option<wgpu::BindGroup>,
     /// The previous draw's pipeline config and its pipeline (consecutive draws mostly share one).
     last_pipe: Vec<(std::sync::Arc<crate::shader::PipelineConfig>, Option<wgpu::RenderPipeline>)>,
 }
@@ -2002,9 +2119,12 @@ impl Renderer {
         self.spare_targets = Some((k, make_targets(&self.device, w, h, self.samples)));
     }
 
-    /// The wgpu instance [`Renderer::new`] uses (Vulkan; WGPU_BACKEND overrides).
+    /// The wgpu instance [`Renderer::new`] uses (Vulkan; WGPU_BACKEND, then MELEE_GX_BACKEND, e.g. `gl` or `dx12`,
+    /// overrides).
     pub fn instance() -> wgpu::Instance {
-        let backends = wgpu::Backends::from_env().unwrap_or(wgpu::Backends::VULKAN);
+        let backends = wgpu::Backends::from_env()
+            .or_else(|| std::env::var("MELEE_GX_BACKEND").ok().map(|v| wgpu::Backends::from_comma_list(&v)))
+            .unwrap_or(wgpu::Backends::VULKAN);
         wgpu::Instance::new(&wgpu::InstanceDescriptor { backends, ..Default::default() })
     }
 
@@ -2029,15 +2149,25 @@ impl Renderer {
         let lowspec = lowspec_from_env(adapter_info.device_type, &adapter_info.name);
         LOWSPEC.store(lowspec, std::sync::atomic::Ordering::Relaxed);
         LOWSPEC_CAP.store(lowspec_cap(&adapter_info.name), std::sync::atomic::Ordering::Relaxed);
-        if !adapter.features().contains(wgpu::Features::PUSH_CONSTANTS) {
-            return Err(format!("adapter {} lacks PUSH_CONSTANTS", adapter_info.name));
+        let ubo = !adapter.features().contains(wgpu::Features::PUSH_CONSTANTS) || std::env::var("MELEE_GX_NO_PUSH_CONSTANTS").is_ok_and(|v| v == "1");
+        IMM_UBO.store(ubo, std::sync::atomic::Ordering::Relaxed);
+        if ubo {
+            eprintln!("gx: no push constants on {} ({:?}): immediates go through a uniform buffer", adapter_info.name, adapter_info.backend);
         }
-        let limits = wgpu::Limits { max_push_constant_size: IMMEDIATE_SIZE, ..wgpu::Limits::default() };
+        let push = if ubo { wgpu::Features::empty() } else { wgpu::Features::PUSH_CONSTANTS };
+        let limits = wgpu::Limits { max_push_constant_size: if ubo { 0 } else { IMMEDIATE_SIZE }, ..wgpu::Limits::default() };
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("melee_gx"),
             // the adapter's own format features (MSAA counts past WebGPU's guaranteed 1 / 4) when it has them
-            required_features: wgpu::Features::PUSH_CONSTANTS | (adapter.features() & (wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES | wgpu::Features::PIPELINE_CACHE)),
+            required_features: push
+                | (adapter.features() & (wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES | wgpu::Features::PIPELINE_CACHE))
+                // MELEE_GX_GPUTIME (benchmarks): the frame's GPU time (gputime.rs)
+                | (adapter.features() & if crate::gputime::on() { wgpu::Features::TIMESTAMP_QUERY } else { wgpu::Features::empty() }),
             required_limits: limits,
+            // Performance (the default) has gpu-alloc start every memory type's free list at a 128 MB chunk: on
+            // Vulkan the host-visible one (uniform and vertex uploads, ~1.3 MB a frame) is a 128 MB block of system
+            // RAM with ~5 MB in use, plus 32 MB ones. MemoryUsage starts at 8 MB chunks (up to 64 MB).
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
             ..Default::default()
         }))
         .map_err(|e| format!("request_device: {e}"))?;
@@ -2112,11 +2242,33 @@ impl Renderer {
         }
         let bgl_textures = device
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("GX textures"), entries: &tex_entries });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("GX pipeline layout"),
-            bind_group_layouts: &[&bgl_storage, &bgl_uniform, &bgl_textures],
-            push_constant_ranges: &[wgpu::PushConstantRange { stages: vs_fs, range: 0..IMMEDIATE_SIZE }],
+        let bgl_imm = ubo.then(|| {
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("GX immediates"),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: vs_fs,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: true,
+                        min_binding_size: std::num::NonZeroU64::new(IMMEDIATE_SIZE as u64),
+                    },
+                    count: None,
+                }],
+            })
         });
+        let layout = match bgl_imm.as_ref() {
+            Some(bi) => device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("GX pipeline layout"),
+                bind_group_layouts: &[&bgl_storage, &bgl_uniform, &bgl_textures, bi],
+                push_constant_ranges: &[],
+            }),
+            None => device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("GX pipeline layout"),
+                bind_group_layouts: &[&bgl_storage, &bgl_uniform, &bgl_textures],
+                push_constant_ranges: &[wgpu::PushConstantRange { stages: vs_fs, range: 0..IMMEDIATE_SIZE }],
+            }),
+        };
         let empty = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Empty texture"),
             size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
@@ -2130,7 +2282,7 @@ impl Renderer {
         let empty_view = empty.create_view(&Default::default());
         let empty_sampler = device.create_sampler(&wgpu::SamplerDescriptor::default());
         let (cache, cache_path) = warmlist::open_driver_cache(&device, &adapter_info);
-        let pipes = std::sync::Arc::new(PipeFactory { device: device.clone(), layout: layout.clone(), samples, pipelines: Default::default(), wgsl_hashes: Default::default(), asyncq: Default::default(), pending: Default::default(), cache, cache_path, unsaved: Default::default(), recycle: Default::default(), sil_pipelines: Default::default(), modules: Default::default() });
+        let pipes = std::sync::Arc::new(PipeFactory { device: device.clone(), layout: layout.clone(), samples, pipelines: Default::default(), wgsl_hashes: Default::default(), warm_keys: Default::default(), asyncq: Default::default(), pending: Default::default(), cache, cache_path, unsaved: Default::default(), recycle: Default::default(), sil_pipelines: Default::default(), modules: Default::default() });
         // compile every pipeline earlier runs needed, off the frame path, while the game boots
         pipes.start_warm();
         let mut r = Self {
@@ -2155,6 +2307,7 @@ impl Renderer {
             bgl_storage,
             bgl_uniform,
             bgl_textures,
+            bgl_imm,
             layout,
             pipes,
             tex_bgs: FxMap::default(),
@@ -2189,7 +2342,9 @@ impl Renderer {
             fx_widen: 1.0,
             ui_tilt: [0.0; 2],
             fx_phase: None,
+            gputime: None,
         };
+        r.gputime = crate::gputime::GpuTimer::new(&r.device, &r.queue);
         // The EFB copy pipelines are built here, at boot, not at their first use: the first copy comes a few ticks
         // into the first fight, and building them there (shader + pipeline creation) took 18-27 ms of that frame's
         // draw (Windows, Vulkan).
@@ -2208,7 +2363,7 @@ impl Renderer {
     }
 
     fn pipeline(&mut self, d: &DrawCmd) -> Option<wgpu::RenderPipeline> {
-        match self.pipes.get_or_queue(&d.config) {
+        match self.pipes.get_or_queue_arc(&d.config) {
             Ok(p) => p,
             Err(e) => {
                 self.shader_errors.push(e);
@@ -2313,7 +2468,7 @@ impl Renderer {
             return;
         }
         let d = &self.device;
-        let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("GX EFB copy"), source: wgpu::ShaderSource::Wgsl(COPY_WGSL.into()) });
+        let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("GX EFB copy"), source: wgpu::ShaderSource::Wgsl(copy_wgsl(COPY_WGSL, 2).into()) });
         let bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("GX EFB copy"),
             entries: &[
@@ -2328,12 +2483,15 @@ impl Renderer {
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
-            ],
+            ]
+            .into_iter()
+            .chain(imm_ubo().then(|| copy_param_entry(2)))
+            .collect::<Vec<_>>(),
         });
         let layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("GX EFB copy"),
             bind_group_layouts: &[&bgl],
-            push_constant_ranges: &[wgpu::PushConstantRange { stages: wgpu::ShaderStages::FRAGMENT, range: 0..32 }],
+            push_constant_ranges: if imm_ubo() { &[] } else { &[wgpu::PushConstantRange { stages: wgpu::ShaderStages::FRAGMENT, range: 0..32 }] },
         });
         let pipe = d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("GX EFB copy"),
@@ -2360,7 +2518,11 @@ impl Renderer {
         self.copy_pipe = Some((pipe, bgl, smp));
         // with MSAA the depth target is multisampled: the copy reads sample 0 (textureLoad's last argument)
         let ms = self.samples > 1;
-        let src = if ms { ZCOPY_WGSL.replace("texture_depth_2d", "texture_depth_multisampled_2d") } else { ZCOPY_WGSL.to_string() };
+        let src = copy_wgsl(&if ms { ZCOPY_WGSL.replace("texture_depth_2d", "texture_depth_multisampled_2d") } else { ZCOPY_WGSL.to_string() }, 1);
+        // Built under `guarded`: a backend that cannot read a depth texture this way (GL: "textureLoad from depth
+        // textures is not supported in GLSL") would otherwise raise an uncaptured error, i.e. a GPU fault that stops
+        // every later frame. Without it a Z-format copy is skipped (logged once).
+        let (made, errs) = guarded(|| {
         let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("GX EFB depth copy"), source: wgpu::ShaderSource::Wgsl(src.into()) });
         let bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("GX EFB depth copy"),
@@ -2369,12 +2531,15 @@ impl Renderer {
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Depth, view_dimension: wgpu::TextureViewDimension::D2, multisampled: ms },
                 count: None,
-            }],
+            }]
+            .into_iter()
+            .chain(imm_ubo().then(|| copy_param_entry(1)))
+            .collect::<Vec<_>>(),
         });
         let layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("GX EFB depth copy"),
             bind_group_layouts: &[&bgl],
-            push_constant_ranges: &[wgpu::PushConstantRange { stages: wgpu::ShaderStages::FRAGMENT, range: 0..32 }],
+            push_constant_ranges: if imm_ubo() { &[] } else { &[wgpu::PushConstantRange { stages: wgpu::ShaderStages::FRAGMENT, range: 0..32 }] },
         });
         let pipe = d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("GX EFB depth copy"),
@@ -2392,7 +2557,13 @@ impl Renderer {
             multiview: None,
             cache: None,
         });
-        self.zcopy_pipe = Some((pipe, bgl));
+        (pipe, bgl)
+        });
+        if errs.is_empty() {
+            self.zcopy_pipe = Some(made);
+        } else {
+            eprintln!("gx: EFB depth copies off on {:?}: {}", self.adapter_info.backend, errs[0]);
+        }
     }
 
     /// A frame that brings many new textures at once (a match's first frame, a stage switch, a wave's new fighter, a
@@ -2833,7 +3004,7 @@ impl Renderer {
             ibuf: std::mem::replace(&mut fc.ibuf, pk.ibuf),
         };
         fc.draws.clear();
-        fc.draws.extend(old.draws.iter().map(|c| PreparedDraw { pipeline: None, tex_bg: None, imm: c.imm, uoff: c.uoff, first_index: c.first_index, owner: c.owner, count: c.count, merged: c.merged }));
+        fc.draws.extend(old.draws.iter().map(|c| PreparedDraw { pipeline: None, tex_bg: None, imm: c.imm, uoff: c.uoff, ioff: 0, first_index: c.first_index, owner: c.owner, count: c.count, merged: c.merged }));
         self.pipes.recycle.put_pack(old);
         let uoff = pk.uoff;
         let max_uniform = pk.max_uniform;
@@ -2878,6 +3049,43 @@ impl Renderer {
                 }],
             });
             fc.uniform_bg = Some((bg, fc.max_uniform));
+        }
+        if let Some(bgl_imm) = self.bgl_imm.as_ref() {
+            // one slot per change of the block between consecutive draws (record_draws re-binds only on a change)
+            let mut bytes = std::mem::take(&mut fc.ibuf_imm);
+            bytes.clear();
+            let mut last: Option<[u8; 64]> = None;
+            for pd in fc.draws.iter_mut() {
+                if last != Some(pd.imm) {
+                    if last.is_some() {
+                        bytes.resize(bytes.len().next_multiple_of(UNIFORM_ALIGN as usize), 0);
+                    }
+                    pd.ioff = bytes.len() as u32;
+                    bytes.extend_from_slice(&pd.imm);
+                    last = Some(pd.imm);
+                } else {
+                    pd.ioff = bytes.len() as u32 - IMMEDIATE_SIZE;
+                }
+            }
+            if bytes.is_empty() {
+                bytes.resize(IMMEDIATE_SIZE as usize, 0);
+            }
+            if ensure_buf(&self.device, &mut fc.gimm, bytes.len() as u64, wgpu::BufferUsages::UNIFORM, "GX immediates") || fc.imm_bg.is_none() {
+                fc.imm_bg = Some(self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("GX immediates"),
+                    layout: bgl_imm,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &fc.gimm.as_ref().unwrap().buf,
+                            offset: 0,
+                            size: std::num::NonZeroU64::new(IMMEDIATE_SIZE as u64),
+                        }),
+                    }],
+                }));
+            }
+            self.queue.write_buffer(&fc.gimm.as_ref().unwrap().buf, 0, &bytes);
+            fc.ibuf_imm = bytes;
         }
         let t2 = std::time::Instant::now();
         // Pipelines and texture groups (they borrow self mutably). Consecutive draws mostly share a config:
@@ -3163,6 +3371,7 @@ impl Renderer {
         let color_view = self.color.create_view(&Default::default());
         let depth_view = self.depth.create_view(&Default::default());
         let msaa_view = self.msaa.as_ref().map(|t| t.create_view(&Default::default()));
+        let gslot = match self.gputime.as_mut() { Some(g) => Some(g.begin(&self.device)), None => None };
         let mut enc = self.device.create_command_encoder(&Default::default());
         let fc = &self.frames[slot];
         let dims = (self.width, self.height, self.width as f32 / self.base.0 as f32, self.height as f32 / self.base.1 as f32);
@@ -3196,7 +3405,11 @@ impl Renderer {
                         depth_ops: Some(wgpu::Operations { load: dload, store: wgpu::StoreOp::Store }),
                         stencil_ops: None,
                     }),
-                    timestamp_writes: None,
+                    timestamp_writes: self.gputime.as_ref().filter(|_| start == 0 || end == draws.len()).map(|g| wgpu::RenderPassTimestampWrites {
+                        query_set: &g.set,
+                        beginning_of_pass_write_index: (start == 0).then_some(0),
+                        end_of_pass_write_index: (end == draws.len()).then_some(1),
+                    }),
                     occlusion_query_set: None,
                 });
                 record_draws(&mut pass, fc, draws, start..end, dims);
@@ -3209,11 +3422,6 @@ impl Renderer {
             // EFB's z buffer for those formats (gm_1832's costume snapshots: GX_TF_Z24X8 next to the colour copy)
             if let (Some(t), Some(mode), Some((pipe, bgl))) = (self.efb_copies.get(&c.dest), zcopy_mode(c.fmt), self.zcopy_pipe.as_ref()) {
                 let zview = self.depth.create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
-                let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("GX EFB depth copy"),
-                    layout: bgl,
-                    entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&zview) }],
-                });
                 let (ew, eh) = (self.base.0 as f32, self.base.1 as f32); // copy rectangles are in logical EFB pixels
                 let r = [c.src[0] as f32 / ew, c.src[1] as f32 / eh, c.src[2] as f32 / ew, c.src[3] as f32 / eh];
                 let mut pc = [0u8; 32];
@@ -3222,6 +3430,20 @@ impl Renderer {
                 }
                 pc[16..20].copy_from_slice(&mode.to_le_bytes());
                 pc[20..24].copy_from_slice(&(crate::state::USE_REVERSED_Z as u32).to_le_bytes());
+                // no push constants: the parameters as a uniform buffer in the group (`copy_wgsl`)
+                let param = imm_ubo().then(|| {
+                    let b = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("GX EFB copy params"), size: 32, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+                    self.queue.write_buffer(&b, 0, &pc);
+                    b
+                });
+                let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("GX EFB depth copy"),
+                    layout: bgl,
+                    entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&zview) }]
+                        .into_iter()
+                        .chain(param.as_ref().map(|b| wgpu::BindGroupEntry { binding: 1, resource: b.as_entire_binding() }))
+                        .collect::<Vec<_>>(),
+                });
                 let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("GX EFB depth copy"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -3236,17 +3458,11 @@ impl Renderer {
                 });
                 pass.set_pipeline(pipe);
                 pass.set_bind_group(0, &bg, &[]);
-                pass.set_push_constants(wgpu::ShaderStages::FRAGMENT, 0, &pc);
+                if param.is_none() {
+                    pass.set_push_constants(wgpu::ShaderStages::FRAGMENT, 0, &pc);
+                }
                 pass.draw(0..3, 0..1);
             } else if let (Some(t), Some(mode), Some((pipe, bgl, smp))) = (self.efb_copies.get(&c.dest), copy_mode(c.fmt), self.copy_pipe.as_ref()) {
-                let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("GX EFB copy"),
-                    layout: bgl,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&color_view) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(smp) },
-                    ],
-                });
                 let (ew, eh) = (self.base.0 as f32, self.base.1 as f32); // copy rectangles are in logical EFB pixels
                 let r = [c.src[0] as f32 / ew, c.src[1] as f32 / eh, c.src[2] as f32 / ew, c.src[3] as f32 / eh];
                 let mut pc = [0u8; 32];
@@ -3255,6 +3471,23 @@ impl Renderer {
                 }
                 pc[16..20].copy_from_slice(&mode.to_le_bytes());
                 pc[20..24].copy_from_slice(&(c.efb_alpha as u32).to_le_bytes());
+                // no push constants: the parameters as a uniform buffer in the group (`copy_wgsl`)
+                let param = imm_ubo().then(|| {
+                    let b = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("GX EFB copy params"), size: 32, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+                    self.queue.write_buffer(&b, 0, &pc);
+                    b
+                });
+                let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("GX EFB copy"),
+                    layout: bgl,
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&color_view) },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(smp) },
+                    ]
+                        .into_iter()
+                        .chain(param.as_ref().map(|b| wgpu::BindGroupEntry { binding: 2, resource: b.as_entire_binding() }))
+                        .collect::<Vec<_>>(),
+                });
                 let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("GX EFB copy"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -3269,7 +3502,9 @@ impl Renderer {
                 });
                 pass.set_pipeline(pipe);
                 pass.set_bind_group(0, &bg, &[]);
-                pass.set_push_constants(wgpu::ShaderStages::FRAGMENT, 0, &pc);
+                if param.is_none() {
+                    pass.set_push_constants(wgpu::ShaderStages::FRAGMENT, 0, &pc);
+                }
                 pass.draw(0..3, 0..1);
             }
             if c.clear {
@@ -3277,7 +3512,13 @@ impl Renderer {
             }
             start = end + 1;
         }
+        if let (Some(g), Some(i)) = (self.gputime.as_ref(), gslot) {
+            g.resolve(&mut enc, i);
+        }
         self.queue.submit([enc.finish()]);
+        if let (Some(g), Some(i)) = (self.gputime.as_mut(), gslot) {
+            g.submitted(i);
+        }
         if self.fx.is_some() && sil.is_none() {
             self.fx_world();
         }
@@ -3938,7 +4179,10 @@ fn record_draws(pass: &mut wgpu::RenderPass<'_>, fc: &FrameCache, draws: &[DrawC
         }
         // push constants persist across draws; re-sent when they differ or a pipeline was bound
         if cur_imm != Some(&pd.imm) {
-            pass.set_push_constants(wgpu::ShaderStages::VERTEX_FRAGMENT, 0, &pd.imm);
+            match fc.imm_bg.as_ref() {
+                Some(ibg) => pass.set_bind_group(3, ibg, &[pd.ioff]),
+                None => pass.set_push_constants(wgpu::ShaderStages::VERTEX_FRAGMENT, 0, &pd.imm),
+            }
             cur_imm = Some(&pd.imm);
         }
         if d.config.dst_alpha != u32::MAX {
@@ -3948,7 +4192,7 @@ fn record_draws(pass: &mut wgpu::RenderPass<'_>, fc: &FrameCache, draws: &[DrawC
                 cur_blend = a;
             }
         }
-        if d.indices.is_empty() {
+        if !d.indexed() {
             pass.draw(0..pd.count, 0..d.instance_count);
         } else {
             pass.draw_indexed(pd.first_index..pd.first_index + pd.count, 0, 0..d.instance_count);

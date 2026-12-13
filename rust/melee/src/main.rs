@@ -346,6 +346,24 @@ static IN_TRACE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 /// `MELEE_ALLOC_SAMPLE=<n>`: also backtrace every n-th game-arena allocation (who allocates per tick).
 static SAMPLE_EVERY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static SAMPLE_N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// `MELEE_BIG_SYS_ALLOC=<bytes>`: the same backtrace for each system-heap allocation at least that big (who holds the
+/// process's private bytes outside the arena; diagnostics).
+static SYS_BIG_MIN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
+#[inline]
+fn sys_big_trace(n: usize) {
+    if n >= SYS_BIG_MIN.load(std::sync::atomic::Ordering::Relaxed) {
+        sys_big_trace_cold(n);
+    }
+}
+#[cold]
+fn sys_big_trace_cold(n: usize) {
+    use std::sync::atomic::Ordering::Relaxed;
+    if IN_TRACE.swap(true, Relaxed) {
+        return;
+    }
+    eprintln!("big system alloc {n} bytes on {:?}:\n{}", std::thread::current().name(), std::backtrace::Backtrace::force_capture());
+    IN_TRACE.store(false, Relaxed);
+}
 fn big_alloc_trace(n: usize) {
     use std::sync::atomic::Ordering::Relaxed;
     let every = SAMPLE_EVERY.load(Relaxed);
@@ -381,6 +399,7 @@ unsafe impl std::alloc::GlobalAlloc for DebugAlloc {
             return guard::alloc(l.size(), l.align());
         }
         sys_add(l.size(), 1);
+        sys_big_trace(l.size());
         if melee_core::frameprof::on() {
             melee_core::frameprof::alloc(l.size(), false);
         }
@@ -427,6 +446,7 @@ unsafe impl std::alloc::GlobalAlloc for DebugAlloc {
             return guard::alloc(l.size(), l.align()); // VirtualAlloc pages are zeroed
         }
         sys_add(l.size(), 1);
+        sys_big_trace(l.size());
         std::alloc::System.alloc_zeroed(l)
     }
     unsafe fn realloc(&self, p: *mut u8, l: std::alloc::Layout, n: usize) -> *mut u8 {
@@ -472,6 +492,7 @@ unsafe impl std::alloc::GlobalAlloc for DebugAlloc {
             }
             q
         } else {
+            sys_big_trace(n);
             let q = std::alloc::System.realloc(p, l, n);
             if !q.is_null() {
                 sys_add(l.size(), -1);
@@ -713,6 +734,9 @@ fn main_inner() -> ExitCode {
     }
     if let Some(n) = std::env::var("MELEE_BIG_ALLOC").ok().and_then(|v| v.parse().ok()) {
         BIG_MIN.store(n, std::sync::atomic::Ordering::Relaxed);
+    }
+    if let Some(n) = std::env::var("MELEE_BIG_SYS_ALLOC").ok().and_then(|v| v.parse().ok()) {
+        SYS_BIG_MIN.store(n, std::sync::atomic::Ordering::Relaxed);
     }
     if let Some(n) = std::env::var("MELEE_ALLOC_SAMPLE").ok().and_then(|v| v.parse().ok()) {
         SAMPLE_EVERY.store(n, std::sync::atomic::Ordering::Relaxed);

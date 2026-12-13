@@ -155,9 +155,10 @@ pub fn dump(title: &str) {
     let mut v: Vec<_> = by.into_iter().collect();
     v.sort_by(|a, b| b.1 .1.cmp(&a.1 .1));
     let total: usize = v.iter().map(|x| x.1 .1).sum();
-    let mut out = format!("== {title}: ~{} KB live in sampled blocks (x{saved}) ==\n", total * saved >> 10);
+    // each slot already stands for max(size, every) bytes (on_alloc): no second scaling by the rate
+    let mut out = format!("== {title}: ~{} KB live in sampled blocks (1 sample per {saved} bytes) ==\n", total >> 10);
     for (k, (n, b)) in v.iter().take(40) {
-        out += &format!("{:9} KB {:6} blocks  {k}\n", b * saved >> 10, n * saved);
+        out += &format!("{:9} KB {:6} samples  {k}\n", b >> 10, n);
     }
     let path = std::env::var("MELEE_HEAP_OUT").unwrap_or_else(|_| "heap.txt".into());
     use std::io::Write;

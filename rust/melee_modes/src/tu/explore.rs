@@ -976,6 +976,7 @@ pub fn sss_preload(hover: i32) {
     if unsafe { PRELOADED } & bit != 0 || !available(hover) {
         return;
     }
+    start_load(hover);
     let Some(Some(m)) = maps().m[slot_of(hover)].get() else { return };
     let _z = melee_core::frameprof::SlowSpan::new(melee_core::frameprof::Kind::Note, 500, "sss: GD texture preload step");
     if queue_textures(hover, m, STEP_BUDGET) {
@@ -1048,6 +1049,8 @@ struct Maps {
     m: [std::sync::OnceLock<Option<Map>>; GD_STAGES.len()],
     msg: [std::sync::Mutex<String>; GD_STAGES.len()],
     told: [std::sync::atomic::AtomicBool; GD_STAGES.len()],
+    /// per stage: its loader thread was started ([`start_load`])
+    started: [std::sync::atomic::AtomicBool; GD_STAGES.len()],
 }
 
 std::thread_local! {
@@ -1064,6 +1067,7 @@ fn maps() -> &'static Maps {
                 m: [const { std::sync::OnceLock::new() }; GD_STAGES.len()],
                 msg: [const { std::sync::Mutex::new(String::new()) }; GD_STAGES.len()],
                 told: [const { std::sync::atomic::AtomicBool::new(false) }; GD_STAGES.len()],
+                started: [const { std::sync::atomic::AtomicBool::new(false) }; GD_STAGES.len()],
             }))
         })
         .join()
@@ -1118,11 +1122,40 @@ fn load_into(st: &'static Maps, id: i32) -> Option<&'static Map> {
         .as_ref()
 }
 
-/// GD stage `id`'s map (game thread). Waits for a loader still running (only at the stage load that needs it).
+/// Start loading GD stage `id`'s map in the background, once (any time before it is needed: the stage select's hover,
+/// a pick). The maps used to load at the engine start, all five: ~150 MB of system heap held by every session,
+/// most of which never shows a GD stage. The loader runs on a thread started from a short-lived helper (see
+/// `install`: its handle and result packet must stay off the game thread's arena).
+pub fn start_load(id: i32) {
+    if !is_gd_stage(id) || !available(id) {
+        return;
+    }
+    let st = maps();
+    if st.started[slot_of(id)].swap(true, std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    let _ = std::thread::spawn(move || {
+        let _ = std::thread::Builder::new().name("explore-map".into()).spawn(move || {
+            let _ = load_into(st, id);
+        });
+    })
+    .join();
+}
+
+/// GD stage `id`'s map (game thread). Waits for its loader, starting it if no hover or pick did (only before a
+/// match: the pick, a replay header, a netplay handshake, an Envoy run record; never inside one).
 pub fn map_of(id: i32) -> Option<&'static Map> {
     let st = maps();
-    let r = load_into(st, id);
     let k = slot_of(id);
+    if st.m[k].get().is_none() && is_gd_stage(id) && available(id) {
+        start_load(id);
+        // wait on a helper: the game thread must never run the load itself (its allocations would land in the arena)
+        let _ = std::thread::spawn(move || {
+            let _ = load_into(st, id);
+        })
+        .join();
+    }
+    let r = load_into(st, id);
     if !st.told[k].swap(true, std::sync::atomic::Ordering::Relaxed) {
         eprint!("{}", st.msg[k].lock().unwrap_or_else(|e| e.into_inner()));
     }
@@ -2127,6 +2160,12 @@ pub fn effective_mask() -> u32 {
 pub fn content_token() -> String {
     let m = content_mask();
     let mut t = format!("m{m:x}");
+    // all of them load at once (each is ~0.3 s; one after another the handshake would wait for their sum)
+    for (k, g) in GD_STAGES.iter().enumerate() {
+        if m & 1u32.pshl(k as i64) != 0 {
+            start_load(g.id);
+        }
+    }
     for (k, g) in GD_STAGES.iter().enumerate() {
         if m & 1u32.pshl(k as i64) != 0 {
             // folded to 32 bits: the HELLO's guest info is 64 bytes on the wire
@@ -2251,22 +2290,12 @@ pub fn install() {
         melee_world::tu::grdisplay::HIDE_GROUND = Some(hide_ground);
         melee_fighter::tu::ftdrawcommon::MAP_DRAW = Some(draw);
     }
-    // start loading now, in the background (the first stage load that needs it waits for it there)
-    // the loaders are started from a short-lived helper thread, so their handles and result packets are system-heap
-    // allocations: a loader spawned straight from the game thread puts them in the arena, and a rollback load during
-    // the (now longer: moving parts) load rewrote them under it (a synctest hung one run in three)
-    let st = maps();
-    let _ = std::thread::spawn(move || {
-        for g in GD_STAGES.iter() {
-            if available(g.id) {
-                let id = g.id;
-                let _ = std::thread::Builder::new().name("explore-map".into()).spawn(move || {
-                    let _ = load_into(st, id);
-                });
-            }
-        }
-    })
-    .join();
+    // the map state is made here, on the game thread's first call; the maps themselves load on demand (`start_load`:
+    // the stage select's hover, a pick, or the first `map_of`). Their loaders are started from a short-lived helper
+    // thread, so their handles and result packets are system-heap allocations: a loader spawned straight from the game
+    // thread puts them in the arena, and a rollback load during the load rewrote them under it (a synctest hung one run
+    // in three)
+    let _ = maps();
     if crate::tu::petey::selected() || crate::tu::petey::vs_selected() {
         let _ = arena();
     }

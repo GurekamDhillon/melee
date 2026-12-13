@@ -635,6 +635,9 @@ pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
     let wide_from: i32 = get("--wide-from").and_then(|v| v.parse().ok()).unwrap_or(i32::MIN);
     let wide_to: i32 = get("--wide-to").and_then(|v| v.parse().ok()).unwrap_or(i32::MAX);
     let mut rend: Option<melee_gx::render::Renderer> = None;
+    let mut dropper: Option<std::sync::mpsc::Sender<Vec<melee_gx::draw::DrawCmd>>> = None;
+    let gx_bench: Option<usize> = get("--gx-bench").and_then(|v| v.parse().ok());
+    let mut hash_out = get("--render-hash").and_then(|p| std::fs::File::create(p).ok()).map(std::io::BufWriter::new);
     if want_render {
         match melee_gx::render::Renderer::new(640, 480) {
             Ok(mut r) => {
@@ -695,6 +698,12 @@ pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
             melee_core::ct::begin_frame(fr as i64 + 1);
             if fr > file.last_frame {
                 break;
+            }
+            // `--gx-bench N`: capture the decode thread's jobs for N frames from match frame 300 on (melee_gx::gxbench)
+            if fr == 300 {
+                if let Some(n) = gx_bench {
+                    melee_gx::gxbench::capture(n);
+                }
             }
             let sd = pl.resync_seed();
             if std::env::var_os("SLPCHECK_SEEDLOG").is_some() {
@@ -764,6 +773,32 @@ pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
                             r.set_packed(pk);
                         }
                         r.render_frame(&melee_engine::gxbridge::shim().gx.state, &f);
+                        // `--render-hash FILE`: the EFB of every rendered frame, read back and hashed (pixel-identity
+                        // checks of renderer changes; the readback stalls, so never in a timed run)
+                        if let Some(h) = hash_out.as_mut() {
+                            use std::io::Write;
+                            let px = r.read_color();
+                            let mut x = 0xcbf29ce484222325u64;
+                            for c in px.chunks_exact(8) {
+                                x = (x ^ u64::from_le_bytes(c.try_into().unwrap())).wrapping_mul(0x100000001b3);
+                            }
+                            let _ = writeln!(h, "{fr} {x:016x}");
+                        }
+                        // retire the frame as the presenter does (gfx.rs `Presenter::retire`): its Vecs go back to the
+                        // decode thread from a helper thread, so this run's costs are play's (not a drop on this
+                        // thread and fresh allocations on the decode thread)
+                        r.forget(&f);
+                        let rc = r.pipe_factory().recycle.clone();
+                        let tx = dropper.get_or_insert_with(|| {
+                            let (tx, rx) = std::sync::mpsc::channel::<Vec<melee_gx::draw::DrawCmd>>();
+                            let _ = std::thread::Builder::new().name("gx frame drop".into()).spawn(move || {
+                                while let Ok(v) = rx.recv() {
+                                    rc.take_back(v);
+                                }
+                            });
+                            tx
+                        });
+                        let _ = tx.send(f);
                     }
                 }
                 t.push(fr, a, b, if rend.is_some() { crate::frametime::mark() } else { b });
@@ -850,8 +885,29 @@ pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
         sm.first = Some(f.clone());
     }
     sm.per_field = per_field;
+    if gx_bench.is_some() {
+        let sh = melee_engine::gxbridge::shim();
+        match sh.gx.bench_run(get("--gx-bench-iters").and_then(|v| v.parse().ok()).unwrap_or(7)) {
+            Some((n, it)) => {
+                let mut tot: Vec<(f64, f64, f64, f64)> = it.iter().map(|&(p, e, b, _)| (p + e + b, p, e, b)).collect();
+                tot.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let m = tot[tot.len() / 2];
+                println!("TIMING gxbench frames {n} iters {} decode ms/frame median {:.4} (process {:.4} end {:.4} take_back {:.4}) min {:.4} max {:.4}", tot.len(), m.0, m.1, m.2, m.3, tot[0].0, tot[tot.len() - 1].0);
+                // the same iterations in the decode thread's own cycles (preemption left out), millions per frame
+                let mut cpu: Vec<f64> = it.iter().map(|x| x.3).collect();
+                cpu.sort_by(|a, b| a.total_cmp(b));
+                println!("TIMING gxbench mcycles/frame median {:.4} min {:.4} max {:.4}", cpu[cpu.len() / 2], cpu[0], cpu[cpu.len() - 1]);
+            }
+            None => println!("TIMING gxbench: nothing captured"),
+        }
+    }
     if let Some(t) = timer.as_mut() {
         print!("{}", t.summary());
+        if melee_gx::gputime::on() {
+            // the last few frames' results are still in the readback ring and are not counted
+            drop(rend.take());
+            println!("TIMING {}", melee_gx::gputime::summary(&melee_gx::gputime::take_times()));
+        }
     }
     finish(args, &name, &sm)
 }

@@ -23,6 +23,8 @@ pub mod consts;
 pub mod corev1;
 pub mod draw;
 pub mod fx;
+pub mod gputime;
+pub mod gxbench;
 pub mod interp;
 pub mod readback;
 pub mod render;

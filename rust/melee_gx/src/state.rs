@@ -445,7 +445,11 @@ pub struct ClipRect {
 /// as before). A clone of the state starts without spares.
 #[derive(Default)]
 pub struct Spares {
+    /// Vertex byte Vecs.
     pub bytes: Vec<Vec<u8>>,
+    /// Uniform block Vecs (~2.7 KB each): kept apart from the vertex ones (mostly tens of bytes), or a uniform
+    /// block taking a vertex Vec grows it with a new allocation.
+    pub ubytes: Vec<Vec<u8>>,
     pub idx: Vec<Vec<u16>>,
     pub list: Option<Vec<crate::draw::DrawCmd>>,
 }
@@ -458,24 +462,33 @@ impl Clone for Spares {
 
 impl std::fmt::Debug for Spares {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Spares({}, {})", self.bytes.len(), self.idx.len())
+        write!(f, "Spares({}, {}, {})", self.bytes.len(), self.ubytes.len(), self.idx.len())
     }
 }
 
 /// Most spare byte / index Vecs kept, and the largest kept (one huge draw must not pin its memory).
-const SPARE_MAX: usize = 8192;
+const SPARE_MAX: usize = 4096;
 const SPARE_MAX_LEN: usize = 1 << 20;
+/// Largest vertex Vec kept as a spare. The pools are LIFO and a spare is reserved to each new draw's size, so every
+/// pooled Vec drifted up to the largest draw it ever held: ~40 MB of mostly empty vertex capacity on a fight
+/// (vertex data is ~110 bytes a draw on average). The few draws above this allocate their Vec.
+pub const VERT_SPARE_MAX: usize = 1024;
 
 impl Spares {
     /// Take a frame apart into spares: its vertex, uniform and index Vecs, and its list as the next frame's.
     pub fn harvest(&mut self, mut f: Vec<crate::draw::DrawCmd>) {
-        for d in f.iter_mut() {
-            for v in [std::mem::take(&mut d.verts), std::mem::take(&mut d.uniform)] {
-                if v.capacity() != 0 && v.capacity() <= SPARE_MAX_LEN && self.bytes.len() < SPARE_MAX {
-                    self.bytes.push(v);
+        for d in f.drain(..) {
+            let crate::draw::DrawCmd { mut verts, uniform, indices: i, .. } = d;
+            if verts.capacity() > VERT_SPARE_MAX {
+                verts = Vec::new(); // freed: see VERT_SPARE_MAX
+            }
+            // a shared block comes back once, from the last draw holding it
+            let u = std::sync::Arc::try_unwrap(uniform).unwrap_or_default();
+            for (v, pool) in [(verts, &mut self.bytes), (u, &mut self.ubytes)] {
+                if v.capacity() != 0 && v.capacity() <= SPARE_MAX_LEN && pool.len() < SPARE_MAX {
+                    pool.push(v);
                 }
             }
-            let i = std::mem::take(&mut d.indices);
             if i.capacity() != 0 && i.capacity() * 2 <= SPARE_MAX_LEN && self.idx.len() < SPARE_MAX {
                 self.idx.push(i);
             }
@@ -488,6 +501,17 @@ impl Spares {
     /// An empty byte Vec with room for `n` (a spare one when there is one).
     pub fn bytes(&mut self, n: usize) -> Vec<u8> {
         match self.bytes.pop() {
+            Some(mut v) => {
+                v.clear();
+                v.reserve(n);
+                v
+            }
+            None => Vec::with_capacity(n),
+        }
+    }
+    /// An empty uniform block Vec with room for `n` (a spare one when there is one).
+    pub fn ubytes(&mut self, n: usize) -> Vec<u8> {
+        match self.ubytes.pop() {
             Some(mut v) => {
                 v.clear();
                 v.reserve(n);
@@ -598,6 +622,27 @@ pub struct GxState {
     /// materials, and a config met again reuses its Arc and shader info, so the presenter's pipeline lookup matches it
     /// by pointer.
     pub recent_configs: Vec<(std::sync::Arc<crate::shader::PipelineConfig>, crate::shader::ShaderInfo)>,
+    /// Counts the commands that may change what build_draw reads: every one but a draw, a NOP or an array-base load
+    /// (`process`, `handle_aurora`), and every new decode job and frame end. While it stands still the state a draw
+    /// is built from is the last draw's, so build_draw reuses what it derived from it (below).
+    pub(crate) state_gen: u64,
+    /// The uniform block of the last draw built, its config, the `state_gen` it was filled at and its id: a draw
+    /// with the same config at the same generation gets the same bytes (`shader::fill_uniform_in` reads the state and
+    /// the config's shader info only), shared under the same id; the packer's merge and share tests take an equal id
+    /// for equal bytes.
+    pub(crate) last_uniform: crate::draw::UBlock,
+    pub(crate) last_uniform_cfg: Option<std::sync::Arc<crate::shader::PipelineConfig>>,
+    pub(crate) last_uniform_id: u64,
+    pub(crate) last_uniform_gen: u64,
+    /// `state_gen`, primitive and vertex format `last_config` was resolved for: the same three again resolve to it
+    /// (`shader::populate_pipeline_config` reads the state, the primitive and the format only). Generation 0: none.
+    pub(crate) last_config_key: (u64, u32, u32),
+    /// Count the writes of `loaded_textures` / `loaded_tluts` (LOAD_TEXOBJ and the BP texture registers; LOAD_TLUT
+    /// and the BP TLUT load), and every decode job: the draws between two writes share one copy of the table.
+    pub(crate) tex_gen: u64,
+    pub(crate) tlut_gen: u64,
+    pub(crate) shared_textures: Option<(u64, std::sync::Arc<[TexObj; MAX_TEXTURES]>)>,
+    pub(crate) shared_tluts: Option<(u64, std::sync::Arc<Vec<TlutObj>>)>,
     /// Warnings worth surfacing (unknown subcommands, unsupported features).
     pub warnings: Vec<String>,
     /// Emptied Vecs of retired frames to build draws from (async decode only; see [`crate::render::Recycle`]).
@@ -708,6 +753,16 @@ impl Default for GxState {
             draws_hint: 0,
             last_config: None,
             recent_configs: Vec::with_capacity(crate::draw::RECENT_CONFIGS),
+            last_uniform: crate::draw::UBlock::default(),
+            last_uniform_cfg: None,
+            last_uniform_id: 0,
+            state_gen: 1,
+            last_uniform_gen: 0,
+            last_config_key: (0, 0, 0),
+            tex_gen: 1,
+            tlut_gen: 1,
+            shared_textures: None,
+            shared_tluts: None,
             palette: None,
             warnings: Vec::new(),
             spares: Spares::default(),
@@ -800,9 +855,17 @@ impl GxState {
     /// Decode a command stream (FIFO contents or a display list); draws go to [`GxState::draws`].
     pub fn process(&mut self, data: &[u8], res: &Resources) {
         let mut r = Reader::new(data);
+        // (state may have been set from outside since the last job: never reuse across one)
+        self.state_gen += 1;
+        self.tex_gen += 1;
+        self.tlut_gen += 1;
         while !r.empty() {
             let cmd = r.u8();
             let opcode = cmd & GX_OPCODE_MASK;
+            // every command but a draw, a NOP and GX_AURORA (which says per subcommand) may change a uniform input
+            if cmd < 0x80 && opcode != GX_NOP && cmd != GX_AURORA {
+                self.state_gen += 1;
+            }
             match opcode {
                 GX_NOP => continue,
                 op if op == (GX_LOAD_BP_REG & GX_OPCODE_MASK) => {
@@ -883,9 +946,7 @@ impl GxState {
         }
         let mut verts = self.spares.bytes(total);
         verts.extend_from_slice(r.take(total));
-        if let Some(d) = crate::draw::build_draw(self, prim, fmt, vtx_count, verts, indices) {
-            self.draws.push(d);
-        }
+        crate::draw::build_draw(self, prim, fmt, vtx_count, verts, indices);
     }
 
     fn handle_aurora(&mut self, r: &mut Reader, res: &Resources) {
@@ -900,6 +961,11 @@ impl GxState {
         const SET_POLYGON_OFFSET: u16 = 0x1000;
         const COPY_TEX: u16 = 0x1100;
         let sub = r.u16();
+        // draws and array bases change nothing build_draw derives from the state (arrays are snapshot per draw); any
+        // other subcommand may
+        if !matches!(sub, DRAW_SIZED | DRAW_INDEXED) && !(LOAD_ARRAYBASE..=LOAD_ARRAYBASE | 0xF).contains(&sub) {
+            self.state_gen += 1;
+        }
         match sub {
             LOAD_VIEWPORT_RENDER => {
                 let v = Viewport { left: r.f32(), top: r.f32(), width: r.f32(), height: r.f32(), znear: r.f32(), zfar: r.f32() };
@@ -935,6 +1001,7 @@ impl GxState {
                 let id = r.u8() as usize;
                 assert!(id < MAX_TEXTURES, "invalid texture map id {id}");
                 let handle = r.u64();
+                self.tex_gen += 1;
                 let slot = &mut self.loaded_textures[id];
                 slot.data = res.get(handle);
                 slot.width = r.u32();
@@ -956,6 +1023,7 @@ impl GxState {
                 let idx = r.u8() as usize;
                 assert!(idx < MAX_TLUTS, "invalid tlut slot {idx}");
                 let handle = r.u64();
+                self.tlut_gen += 1;
                 let slot = &mut self.loaded_tluts[idx];
                 slot.data = res.get(handle);
                 slot.format = r.u32();
@@ -1234,6 +1302,7 @@ impl GxState {
             0x65 => {
                 let idx = reg_get(value, 10, 0) as usize;
                 if idx < MAX_TLUTS {
+                    self.tlut_gen += 1;
                     self.loaded_tluts[idx].load_tlut0 = self.bp_reg_cache[0x64];
                     self.loaded_tluts[idx].num_entries = (reg_get(value, 10, 10) + 1) as u16;
                 }
@@ -1242,6 +1311,7 @@ impl GxState {
                 let idx = reg_id - 0x80;
                 let kind = (idx & 0x1F) / 4;
                 let map = (idx & 3) + if idx >= 0x20 { 4 } else { 0 };
+                self.tex_gen += 1;
                 let slot = &mut self.loaded_textures[map];
                 match kind {
                     0 => slot.mode0 = value,
@@ -1871,6 +1941,7 @@ impl GxState {
         self.reset_frame_scoped();
     }
     fn reset_frame_scoped(&mut self) {
+        self.state_gen += 1;
         self.palette = None; // a palette never outlives the frame
         self.pose_tags = [0; 10];
         self.pose_cam = 0;

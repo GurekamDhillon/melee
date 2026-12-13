@@ -2572,6 +2572,7 @@ impl Drop for SysHeap {
 }
 
 /// `MELEE_PAD_BOT` (test runs only, pad_bot.rs): the offline pad bot drives its channels in a match, after the pad script.
+#[cfg(feature = "pad-bot")]
 fn attach_pad_bot(pads: &mut PadSystem, headless: bool, netplay: bool) {
     if netplay {
         if std::env::var_os(crate::pad_bot::OFFLINE_ENV).is_some() {
@@ -2581,6 +2582,14 @@ fn attach_pad_bot(pads: &mut PadSystem, headless: bool, netplay: bool) {
     }
     if let Some(mut b) = crate::pad_bot::Offline::from_env(headless) {
         pads.bot = Some(Box::new(move |st| b.apply(st)));
+    }
+}
+
+/// Without the `pad-bot` feature (every release): `MELEE_PAD_BOT` is logged and ignored.
+#[cfg(not(feature = "pad-bot"))]
+fn attach_pad_bot(_pads: &mut PadSystem, _headless: bool, _netplay: bool) {
+    if std::env::var_os("MELEE_PAD_BOT").is_some_and(|v| !v.is_empty()) {
+        log("MELEE_PAD_BOT ignored: pad bot not in this build (a `--features pad-bot` test build only)");
     }
 }
 

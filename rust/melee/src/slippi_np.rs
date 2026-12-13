@@ -27,6 +27,21 @@ pub fn arg_value(args: &[String], k: &str) -> Option<String> {
     arg(args, k)
 }
 
+/// `--padgen bot[:SEED]` (MELEE_SLIPPI_NP_PADGEN=bot) in a build without the TEST-ONLY pad bot (the `pad-bot` feature
+/// off, as every release): true when asked for, so the caller logs it. A numeric seed is the pad generator, as ever.
+#[cfg(not(feature = "pad-bot"))]
+pub fn pad_bot_asked(args: &[String]) -> bool {
+    arg(args, "--padgen").is_some_and(|v| v.trim().starts_with("bot"))
+}
+
+/// Log a request for the pad bot in a build without it (it is otherwise ignored: no generated pads).
+#[cfg(not(feature = "pad-bot"))]
+pub fn no_pad_bot(args: &[String], tag: &str) {
+    if pad_bot_asked(args) {
+        eprintln!("melee: {tag}: --padgen bot: pad bot not in this build (a `--features pad-bot` test build only); ignored");
+    }
+}
+
 /// [`pair`], ended early (`Err((0, "Cancelled"))`) once `stop` is set: checked on each matchmaking message (the
 /// server's status every 2 s), when the search closes its connection.
 pub fn pair_cancellable(args: &[String], max_s: u64, stop: &std::sync::atomic::AtomicBool) -> Result<Paired, LinkErr> {
@@ -836,11 +851,15 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
     let lpi = local_port as usize;
     // --padgen bot[:SEED] (MELEE_SLIPPI_NP_PADGEN=bot): the test-only pad bot (pad_bot.rs), one pad per frame, shared by
     // this loop and the session's live sample
+    #[cfg(feature = "pad-bot")]
     let bot = crate::pad_bot::for_netplay(args, local_port, remote_port, tag).map(|b| std::rc::Rc::new(std::cell::RefCell::new(crate::pad_bot::Feed::new(b, tag))));
+    #[cfg(not(feature = "pad-bot"))]
+    no_pad_bot(args, tag);
     let local_pad = move |ff: i32| {
         let mut i = match padgen {
             // the delay frames (online 1..=delay) are neutral, as tick_slippi and Slippi Dolphin send them (rv31)
             _ if online(ff) <= delay => melee_net::session::rb_neutral_raw(),
+            #[cfg(feature = "pad-bot")]
             _ if bot.is_some() => bot.as_ref().map_or_else(melee_net::session::rb_neutral_raw, |b| b.borrow_mut().pad(ff)),
             Some(g) => melee_net::session::rb_gen(g, lpi * 2, ff),
             // a txt script from its index 0 on online delay + 1 (rv36)
@@ -1442,5 +1461,24 @@ mod hold_tests {
         assert!(mm.accept().is_err(), "the matchmaking server was never contacted");
         assert!(!port_held());
         drop(busy);
+    }
+}
+
+/// The pad bot is a `pad-bot` feature build's only: a default build (every release) has no bot, so `--padgen bot` is
+/// recognised only to be logged, and the numeric seed parse (the pad generator) falls back to none for it.
+#[cfg(all(test, not(feature = "pad-bot")))]
+mod no_pad_bot_tests {
+    #[test]
+    fn a_default_build_has_no_pad_bot() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        for v in ["bot", "bot:5", " bot,3"] {
+            let args = a(&["slippi-netplay", "--padgen", v]);
+            assert!(super::pad_bot_asked(&args), "{v}");
+            assert_eq!(super::arg(&args, "--padgen").and_then(|s| s.parse::<u32>().ok()), None, "{v}: no generated pads");
+        }
+        let seed = a(&["slippi-netplay", "--padgen", "7"]);
+        assert!(!super::pad_bot_asked(&seed));
+        assert_eq!(super::arg(&seed, "--padgen").and_then(|s| s.parse::<u32>().ok()), Some(7), "a seed still works");
+        assert!(!super::pad_bot_asked(&a(&["slippi-netplay"])));
     }
 }

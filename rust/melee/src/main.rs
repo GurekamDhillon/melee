@@ -119,6 +119,8 @@ mod slippi_css_host;
 mod slippi_link;
 mod slippi_np;
 mod agent_direct;
+// the TEST-ONLY pad bot: `--features pad-bot` builds only (slippi_np::no_pad_bot logs a request for it without)
+#[cfg(feature = "pad-bot")]
 mod pad_bot;
 mod inputlat;
 #[cfg(feature = "real-net")]

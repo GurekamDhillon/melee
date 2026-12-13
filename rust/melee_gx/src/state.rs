@@ -445,7 +445,11 @@ pub struct ClipRect {
 /// as before). A clone of the state starts without spares.
 #[derive(Default)]
 pub struct Spares {
+    /// Vertex byte Vecs.
     pub bytes: Vec<Vec<u8>>,
+    /// Uniform block Vecs (~2.7 KB each): kept apart from the vertex ones (mostly tens of bytes), or a uniform
+    /// block taking a vertex Vec grows it with a new allocation.
+    pub ubytes: Vec<Vec<u8>>,
     pub idx: Vec<Vec<u16>>,
     pub list: Option<Vec<crate::draw::DrawCmd>>,
 }
@@ -458,7 +462,7 @@ impl Clone for Spares {
 
 impl std::fmt::Debug for Spares {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Spares({}, {})", self.bytes.len(), self.idx.len())
+        write!(f, "Spares({}, {}, {})", self.bytes.len(), self.ubytes.len(), self.idx.len())
     }
 }
 
@@ -470,9 +474,9 @@ impl Spares {
     /// Take a frame apart into spares: its vertex, uniform and index Vecs, and its list as the next frame's.
     pub fn harvest(&mut self, mut f: Vec<crate::draw::DrawCmd>) {
         for d in f.iter_mut() {
-            for v in [std::mem::take(&mut d.verts), std::mem::take(&mut d.uniform)] {
-                if v.capacity() != 0 && v.capacity() <= SPARE_MAX_LEN && self.bytes.len() < SPARE_MAX {
-                    self.bytes.push(v);
+            for (v, pool) in [(std::mem::take(&mut d.verts), &mut self.bytes), (std::mem::take(&mut d.uniform), &mut self.ubytes)] {
+                if v.capacity() != 0 && v.capacity() <= SPARE_MAX_LEN && pool.len() < SPARE_MAX {
+                    pool.push(v);
                 }
             }
             let i = std::mem::take(&mut d.indices);
@@ -488,6 +492,17 @@ impl Spares {
     /// An empty byte Vec with room for `n` (a spare one when there is one).
     pub fn bytes(&mut self, n: usize) -> Vec<u8> {
         match self.bytes.pop() {
+            Some(mut v) => {
+                v.clear();
+                v.reserve(n);
+                v
+            }
+            None => Vec::with_capacity(n),
+        }
+    }
+    /// An empty uniform block Vec with room for `n` (a spare one when there is one).
+    pub fn ubytes(&mut self, n: usize) -> Vec<u8> {
+        match self.ubytes.pop() {
             Some(mut v) => {
                 v.clear();
                 v.reserve(n);

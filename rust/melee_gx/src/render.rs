@@ -1286,6 +1286,8 @@ pub struct PipeFactory {
 pub struct Recycle {
     packs: std::sync::Mutex<Vec<PackBufs>>,
     bytes: std::sync::Mutex<Vec<Vec<u8>>>,
+    /// Uniform block Vecs, apart from the vertex ones (`Spares::ubytes`).
+    ubytes: std::sync::Mutex<Vec<Vec<u8>>>,
     idx: std::sync::Mutex<Vec<Vec<u16>>>,
     lists: std::sync::Mutex<Vec<Vec<DrawCmd>>>,
 }
@@ -1327,8 +1329,16 @@ impl Recycle {
             p.push(b);
         }
     }
-    /// Move up to `want` spare byte / index Vecs (emptied) into `bytes` / `idx` (one lock each).
-    pub fn take_spares(&self, bytes: &mut Vec<Vec<u8>>, want_bytes: usize, idx: &mut Vec<Vec<u16>>, want_idx: usize) {
+    /// Fill `sp`'s vertex and uniform byte Vecs up to `want_bytes` each and its index Vecs up to `want_idx` from the spares
+    /// (emptied; one lock per pool).
+    pub fn take_spares(&self, sp: &mut crate::state::Spares, want_bytes: usize, want_idx: usize) {
+        let (bytes, idx) = (&mut sp.bytes, &mut sp.idx);
+        if sp.ubytes.len() < want_bytes {
+            let mut p = self.ubytes.lock().unwrap();
+            let n = (want_bytes - sp.ubytes.len()).min(p.len());
+            let at = p.len() - n;
+            sp.ubytes.extend(p.drain(at..));
+        }
         if bytes.len() < want_bytes {
             let mut p = self.bytes.lock().unwrap();
             let n = (want_bytes - bytes.len()).min(p.len());
@@ -1351,12 +1361,13 @@ impl Recycle {
     /// Take a retired frame apart: its draw list and every draw's vertex, uniform and index Vecs become spares; the rest
     /// (Arcs of configs, arrays, textures) is dropped here. Call on a thread off the game's path (the frame drop thread).
     pub fn take_back(&self, mut draws: Vec<DrawCmd>) {
-        let mut bytes = Vec::with_capacity(draws.len() * 2);
+        let mut bytes = Vec::with_capacity(draws.len());
+        let mut ubytes = Vec::with_capacity(draws.len());
         let mut idx = Vec::with_capacity(draws.len());
         for d in draws.iter_mut() {
-            for v in [std::mem::take(&mut d.verts), std::mem::take(&mut d.uniform)] {
+            for (v, to) in [(std::mem::take(&mut d.verts), &mut bytes), (std::mem::take(&mut d.uniform), &mut ubytes)] {
                 if v.capacity() != 0 && v.capacity() <= RECYCLE_MAX_BYTES {
-                    bytes.push(v);
+                    to.push(v);
                 }
             }
             let i = std::mem::take(&mut d.indices);
@@ -1365,7 +1376,7 @@ impl Recycle {
             }
         }
         draws.clear();
-        for v in bytes.iter_mut() {
+        for v in bytes.iter_mut().chain(ubytes.iter_mut()) {
             v.clear();
         }
         for v in idx.iter_mut() {
@@ -1375,6 +1386,11 @@ impl Recycle {
             let mut p = self.bytes.lock().unwrap();
             let n = RECYCLE_BYTES.saturating_sub(p.len()).min(bytes.len());
             p.extend(bytes.drain(..n));
+        }
+        {
+            let mut p = self.ubytes.lock().unwrap();
+            let n = RECYCLE_BYTES.saturating_sub(p.len()).min(ubytes.len());
+            p.extend(ubytes.drain(..n));
         }
         {
             let mut p = self.idx.lock().unwrap();

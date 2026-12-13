@@ -74,8 +74,8 @@ pub fn run(f: Option<&std::sync::Arc<crate::render::PipeFactory>>, iters: usize)
                 BenchJob::Process(buf, res, state_only) => {
                     let t = std::time::Instant::now();
                     if let Some(f) = f {
-                        if st.spares.bytes.len() < crate::api::SPARE_LOW || st.spares.idx.len() < crate::api::SPARE_LOW / 2 {
-                            f.recycle.take_spares(&mut st.spares.bytes, crate::api::SPARE_TOP, &mut st.spares.idx, crate::api::SPARE_TOP / 2);
+                        if st.spares.bytes.len() < crate::api::SPARE_LOW || st.spares.ubytes.len() < crate::api::SPARE_LOW || st.spares.idx.len() < crate::api::SPARE_LOW / 2 {
+                            f.recycle.take_spares(&mut st.spares, crate::api::SPARE_TOP, crate::api::SPARE_TOP / 2);
                         }
                     }
                     st.state_only = *state_only;

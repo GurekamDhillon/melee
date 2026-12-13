@@ -357,7 +357,7 @@ pub fn build_draw(
     st.last_config_key = (st.state_gen, prim, fmt);
     let palette = if config.shader.pn_palette { st.palette.clone() } else { None };
     let textures = shared_textures(st);
-    let mut ub = st.spares.bytes(info.uniform_size as usize);
+    let mut ub = st.spares.ubytes(info.uniform_size as usize);
     // No command since the last draw built and the same config: its uniform block again, byte for byte (the block is
     // a function of the state and the config's shader info only; `GxState::last_uniform`).
     let same = st.last_uniform_gen == st.state_gen && st.last_uniform_cfg.as_ref().is_some_and(|c| std::sync::Arc::ptr_eq(c, &config));

@@ -463,9 +463,9 @@ impl Gx {
                     let go = match job {
                         Job::Process(mut buf, res, state_only) => {
                             // spare Vecs of retired frames for this job's draws (one lock per pool, when low)
-                            if st.spares.bytes.len() < SPARE_LOW || st.spares.idx.len() < SPARE_LOW / 2 {
+                            if st.spares.bytes.len() < SPARE_LOW || st.spares.ubytes.len() < SPARE_LOW || st.spares.idx.len() < SPARE_LOW / 2 {
                                 if let Some(f) = pipes.lock().unwrap().as_ref() {
-                                    f.recycle.take_spares(&mut st.spares.bytes, SPARE_TOP, &mut st.spares.idx, SPARE_TOP / 2);
+                                    f.recycle.take_spares(&mut st.spares, SPARE_TOP, SPARE_TOP / 2);
                                 }
                             }
                             st.state_only = state_only;

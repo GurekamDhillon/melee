@@ -1645,3 +1645,58 @@ fn a_ladder_pick_that_ends_on_the_way_to_the_stage_select() {
     w.until("locked in for game 2", 60, |w| w.lock().is_some());
     assert_eq!(sc::with(|o| o.lock_stage), Some(st));
 }
+
+/// The set-flow card the winner's select shows while it waits (setflow_view::card in the ladder flow, from the select's
+/// cells as they are now): its game number and score, the "GAME n · a-b" of the owner's set 13 (Dec 12).
+fn waiting_card() -> (u8, [u8; 2]) {
+    use melee_modes::tu::setflow_view::{card, Card, CardKind, SetLog};
+    let sh = melee_modes::tu::setflow_opt::project(&sp::proc(), &Default::default());
+    match card(melee_modes::tu::setflow::Flow::Ladder, &sc::ladder(), &sc::with(|o| o.clone()), &sh, &SetLog::default(), Some(CardKind::Waiting)) {
+        Card::Intro { game_no, score, .. } => (game_no, score),
+        c => panic!("not the intro card: {c:?}"),
+    }
+}
+
+/// Set 13 (Dec 12): the link drops on the set's select between game 1 and the stage pick (G01), the select dials again
+/// and links in a new Direct session. The set's place survives it (the select's game count is game 1's, not 0 again),
+/// the panel and cards keep the site's score, the opponent's pick shows on the board, and the winner locks in once the
+/// stage is chosen.
+#[test]
+fn a_drop_between_games_under_the_stage_rule() {
+    let mut w = World::new(SiteSt::ladder_rule(31));
+    w.mm_opp = true;
+    connect(&mut w);
+    w.until("linked", LINK_FRAMES + 5, |w| w.conn() == sc::CONN_SUCCESS);
+    w.until("game 1's stage known", 400, |_| sc::ladder_set_stage() == sc::SetStage::Chosen(31));
+    w.confirm();
+    w.until("locked in", 30, |w| w.lock().is_some());
+    play_game(&mut w, Side::Me);
+    w.until("back on the select for game 2", 200, |w| screens() == Some((true, false)) && w.conn() == sc::CONN_SUCCESS);
+    let game = sc::with(|o| o.game);
+    assert_eq!(game, 1, "the select counts game 1");
+    // the link drops before the pick: the between-games wait dials again, and the opponent is there
+    let dials = w.dials;
+    w.drop_link();
+    w.until("the set waits, dialling again", 10, |w| w.dials == dials + 1);
+    w.until("back together", LINK_FRAMES + 60, |w| w.conn() == sc::CONN_SUCCESS && sc::ladder().phase == sc::LP_SET);
+    w.ticks(2);
+    w.ticks(400);
+    // the owner's screen (the winner's side): "GAME 2 · 1-0", never "GAME 1 · ..." after the re-dial
+    assert_eq!(waiting_card(), (2, [1, 0]), "the winner's card after the re-dial");
+    assert_eq!(sc::with(|o| o.game), game, "the set's place survives the new session");
+    assert_eq!(sc::ladder().wins, [1, 0], "the site's score");
+    // the opponent picks on the board; the stage chosen, the winner locks in with no stage of its own
+    w.until("the opponent's pick on the board", 700, |_| on_pick_board(false));
+    assert_eq!((sp::proc().game_no, sp::proc().score), (2, [1, 0]), "the board's game and score are the site's");
+    w.site.with(|s| s.rule.as_mut().unwrap().pick(Side::Opp, 3, 2, 8)).expect("the opponent's pick");
+    w.until("back on the select with the opponent's stage", 700, |_| screens() == Some((true, false)) && sc::ladder_set_stage() == sc::SetStage::Chosen(8));
+    assert_eq!(sc::ladder().wins, [1, 0], "never a recount");
+    assert_eq!(waiting_card(), (2, [1, 0]), "the winner's card once the loser picked");
+    w.confirm();
+    w.until("locked in for game 2", 60, |w| w.lock().is_some());
+    // the re-dial's new session made this side Slippi's slot 0, Direct's chooser for its first game (the winner rule
+    // starts over with the session): under the stage rule its lock-in carries the site's stage, never one of its own
+    assert_eq!(sc::with(|o| o.lock_stage), Some(8));
+    play_game(&mut w, Side::Opp);
+    assert_eq!(w.lock_stages, vec![Some(31), Some(8)]);
+}

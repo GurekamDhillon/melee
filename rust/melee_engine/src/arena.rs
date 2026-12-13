@@ -936,6 +936,18 @@ impl Drop for BgPause {
 /// Bytes past the bump pointer the pre-faulter keeps resident.
 #[cfg(any(windows, target_os = "linux"))]
 const PREFAULT_AHEAD: usize = 96 << 20;
+/// The same while a fight is on ([`crate::recheap::in_fight`]). The 96 MB window is for the scene loads (the VS
+/// match's setup tick grows the arena by ~80 MB); a fight itself grows it by well under 1 MB (Final Destination 2P:
+/// 152.57 -> 152.68 MB over 75 s), so topping the window back up after the setup tick only kept ~80 MB of zeroed
+/// pages resident and committed for the whole match. Nothing is decommitted (giving resident pages back mid-match is
+/// what cost 20-80 ms ticks, perf.md, and a 512 KB-a-round trim still stretched fight ticks to 4-7 ms wall): the
+/// pre-faulter just stops short until the fight ends, then refills.
+#[cfg(any(windows, target_os = "linux"))]
+const FIGHT_PREFAULT_AHEAD: usize = 16 << 20;
+/// How long the bump pointer must hold still before the pre-fault window follows it (a load burst is one tick; the
+/// fight's first tick comes 16 ms after it, so this is longer than both).
+#[cfg(any(windows, target_os = "linux"))]
+const QUIET: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// Start the pre-faulter (boot, once; `MELEE_ARENA_PREFAULT=off` keeps it off): a thread that keeps the pages just past
 /// the bump pointer committed and resident by READING one byte of each. A fresh page's first touch is a demand-zero
@@ -968,6 +980,8 @@ pub fn start_prefault() {
         lower_thread_priority(); // below normal: never ahead of the game thread
         BG_ALIVE.store(true, Relaxed);
         let mut touched = 0usize;
+        let (mut last_bump, mut quiet_bump, mut moved_at) = (0usize, 0usize, std::time::Instant::now());
+        let (mut idle_ms, mut last_state) = (2u64, (0usize, 0usize));
         loop {
             if !bg_begin() {
                 std::thread::sleep(std::time::Duration::from_millis(1));
@@ -979,7 +993,18 @@ pub fn start_prefault() {
                 std::thread::sleep(std::time::Duration::from_millis(5));
                 continue;
             }
-            let want = bump + PREFAULT_AHEAD;
+            // the window follows the bump pointer only once it has held still for QUIET: during a load burst (the
+            // VS match's setup tick) the pointer runs ahead into the window and the window must not chase it, or it
+            // tops itself back up to 96 MB inside that tick, before the fight's first tick can shrink it
+            if bump != last_bump {
+                last_bump = bump;
+                moved_at = std::time::Instant::now();
+            }
+            if quiet_bump == 0 || moved_at.elapsed() >= QUIET {
+                quiet_bump = bump;
+            }
+            let fight = crate::recheap::in_fight();
+            let want = quiet_bump + if fight { FIGHT_PREFAULT_AHEAD } else { PREFAULT_AHEAD };
             if committed < want {
                 let _g = Lock::take();
                 unsafe {
@@ -995,7 +1020,7 @@ pub fn start_prefault() {
             let mut p = (touched.max(bump) + 0xFFF) & !0xFFF;
             let (p0, t0) = (p, std::time::Instant::now());
             let end = want.min(committed);
-            while p < end && !bg_paused() {
+            while p < end && !bg_paused() && !(fight_now(fight) && p >= quiet_bump + FIGHT_PREFAULT_AHEAD) {
                 let q = (p + (256 << 12)).min(end);
                 if !touch_pages(p, q) {
                     break;
@@ -1007,15 +1032,32 @@ pub fn start_prefault() {
             if p > p0 && rb_diag() {
                 rb_diag_log("prefault round (pages)", (p - p0) >> 12, t0.elapsed().as_micros() as u64);
             }
-            keep::zero_some();
+            let zeroed = keep::zero_some();
+            let tails = unsafe { core::ptr::read_volatile(&raw const TAILQ_LEN) } != 0;
             tails_drain();
             bg_end();
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            // back off while nothing moves (a menu or a fight between loads): 2 ms after any work, doubling to 16 ms
+            // when idle. The fixed 2 ms woke this thread 500 times a second for nothing (0.35% of a core on the CSS)
+            let state = (bump, keep::bytes());
+            if p > p0 || zeroed || tails || state != last_state {
+                idle_ms = 2;
+            } else {
+                idle_ms = (idle_ms * 2).min(16);
+            }
+            last_state = state;
+            std::thread::sleep(std::time::Duration::from_millis(idle_ms));
         }
     });
 }
 #[cfg(not(any(windows, target_os = "linux")))]
 pub fn start_prefault() {}
+
+/// Whether a fight is on: the round's own reading, else read again (once per 1 MB touched), so a round that began
+/// before the fight's first tick stops at the fight window instead of filling the whole 96 MB.
+#[cfg(any(windows, target_os = "linux"))]
+fn fight_now(at_round_start: bool) -> bool {
+    at_round_start || crate::recheap::in_fight()
+}
 
 /// The pre-faulter's thread priority: below normal (Windows), nice +5 for this thread only (Linux).
 #[cfg(windows)]
@@ -1133,25 +1175,32 @@ mod keep {
         true
     }
     /// The zeroer (pre-faulter thread): zero kept blocks' ranges, one STEP per lock hold.
-    pub fn zero_some() {
+    /// Bytes of kept blocks (the pre-faulter's "anything changed" check; a racy read is fine there).
+    pub fn bytes() -> usize {
+        unsafe { core::ptr::read_volatile(&raw const BYTES) }
+    }
+    pub fn zero_some() -> bool {
         let mut budget = 256usize; // at most 16 MB per call, yielding between steps
+        let mut did = false;
         while budget > 0 && !bg_paused() {
             budget -= 1;
             let _g = Lock::take();
             unsafe {
                 if BYTES == 0 {
-                    return;
+                    return did;
                 }
                 let kept = &mut *core::ptr::addr_of_mut!(KEPT);
-                let Some(e) = kept.iter_mut().find(|e| e.0 != 0 && e.2 < range(e.0, e.1).1) else { return };
+                let Some(e) = kept.iter_mut().find(|e| e.0 != 0 && e.2 < range(e.0, e.1).1) else { return did };
                 let b = range(e.0, e.1).1;
                 let n = (b - e.2).min(STEP);
                 core::ptr::write_bytes(e.2 as *mut u8, 0, n);
                 e.2 += n;
+                did = true;
             }
             drop(_g);
             std::thread::yield_now();
         }
+        did
     }
 }
 #[cfg(not(any(windows, unix)))]
@@ -1159,7 +1208,8 @@ mod keep {
     pub unsafe fn put(_: usize, _: usize) -> bool { false }
     pub unsafe fn take(_: usize, _: usize) -> bool { false }
     pub unsafe fn take_upto(_: usize, _: usize, _: usize) -> bool { false }
-    pub fn zero_some() {}
+    pub fn zero_some() -> bool { false }
+    pub fn bytes() -> usize { 0 }
     pub fn init() {}
 }
 

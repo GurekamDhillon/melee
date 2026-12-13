@@ -34,5 +34,37 @@ class Audit(unittest.TestCase):
             release.audit({"melee": bytes(hdr)})
 
 
+
+class Fonts(unittest.TestCase):
+    """The embedded fonts' licences: in the notices, and a font without one fails the audit."""
+
+    def test_every_tree_font_has_its_licence_in_the_notices(self):
+        fams, missing = release.font_licences(release.FONTS_DIR)
+        self.assertEqual(missing, [], "a font in the tree without a licence file")
+        self.assertTrue(fams)
+        text = release.font_notices()
+        for fam, lics in fams.items():
+            for f in lics:
+                self.assertIn(f"Font: {fam} ({f})", text)
+                body = open(os.path.join(release.FONTS_DIR, f), encoding="utf-8", errors="replace").read().strip()
+                self.assertIn(body, text, f)
+        for fam in ("BarlowCondensed", "BricolageGrotesque", "Hasklig", "Inter", "JetBrainsMono", "NotoEmoji", "SourceSans3"):
+            self.assertIn(fam, fams)
+
+    def test_a_font_without_a_licence_fails_the_audit(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            for n, b in (("Good-Regular.ttf", b"f"), ("Good-OFL.txt", b"SIL OPEN FONT LICENSE"), ("Bare-Bold.otf", b"f")):
+                open(os.path.join(d, n), "wb").write(b)
+            fams, missing = release.font_licences(d)
+            self.assertEqual((fams, missing), ({"Good": ["Good-OFL.txt"]}, ["Bare-Bold.otf"]))
+            with self.assertRaises(SystemExit) as e:
+                release.audit({"melee": EXE}, d)
+            self.assertIn("Bare-Bold.otf", str(e.exception))
+            os.remove(os.path.join(d, "Bare-Bold.otf"))
+            release.audit({"melee": EXE}, d)
+            self.assertIn("Font: Good (Good-OFL.txt)", release.font_notices(d, os.path.join(d, "none.md")))
+
+
 if __name__ == "__main__":
     unittest.main()

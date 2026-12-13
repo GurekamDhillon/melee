@@ -1662,7 +1662,8 @@ impl RetailPlay {
             pads.ui_keys = Some(Vec::with_capacity(64));
             // the overlay takes the keyboard: every key the pads hold is let go (as chat does), so a key held before F1
             // never keeps driving the keyboard's port (nor the sampler's copy) while the menu holds the keyboard
-            for k in pads.keys_down.clone() {
+            // (not F1 itself: its held state is the overlay's toggle edge, and its auto-repeat would reopen it)
+            for k in pads.keys_down.clone().into_iter().filter(|&k| k != winit::keyboard::KeyCode::F1) {
                 pads.key_event(k, false);
             }
         } else if !held && self.ui.as_ref().is_none_or(|u| !u.keyboard_wanted()) {

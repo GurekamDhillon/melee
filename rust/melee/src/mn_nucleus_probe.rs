@@ -36,8 +36,7 @@ struct Label {
 const fn lb(text: &'static str, x: f32, y: f32, size: f32, color: [u8; 4]) -> Label {
     Label { text, x, y, size, color }
 }
-const CARD_COLORS: [u16; 2] = [0x83ff, 0x9599]; // RGB5A3 opaque: cyan / cobalt placeholder
-const PLATE_COLORS: [u16; 2] = [0x8cef, 0x88ab]; // RGB5A3 opaque: two navy tones
+use melee_modes::tu::nucleus_card::{CARD_COLORS, PLATE_COLORS};
 
 const TITLES: [&str; 7] = ["Cobalt Flight", "Sunset Pilot", "Arctic Signal", "Classic Flight", "Neon Horizon", "Copper Wing", "Midnight Ace"];
 const NUMBERS: [&str; 7] = ["01", "02", "03", "04", "05", "06", "07"];
@@ -150,9 +149,9 @@ fn open_fox_door(sa: &mut StageAnim, c: usize) {
 }
 
 /// Door 1's name plate: the fighter name, or for a skin its own name with a small online-safe mark. Under the door,
-/// the drawer's button hint: DRAFT text, the button is not bound and awaits the owner (R on the VS / online CSS).
+/// the drawer's button hint (approved, Dec 12).
 fn door_labels(out: &mut Vec<Label>, c: usize) {
-    out.push(lb("DRAFT - R: QUICK VAULT", -12.6, 9.55, 0.012, DIM));
+    out.push(lb("R: Quick Vault", -12.6, 9.55, 0.012, DIM));
     match fox_skin(c) {
         None => out.push(lb("FOX", -11.9, 7.0, 0.030, WHITE)),
         Some(s) => {
@@ -198,91 +197,23 @@ fn camera(d: &[u8], c: u32) -> CamPose {
     }
 }
 
-/// Clean-room card mesh, including a raised bevel and a TObj with a generated GX RGB5A3
-/// image. Nothing is extracted or saved from the disc. The DObj/MObj/TObj path is the
-/// same one used by mngallery's animated photo cards (mngallery.rs:434).
+/// The shared clean-room card (melee_modes nucleus_card: an inset image and four raised rim faces, an unlit TObj over
+/// a generated RGB5A3 texture), written into this probe's archive image and wrapped as a scene model.
 fn preview_card(d: &mut Vec<u8>, colors: [u16; 2]) -> u32 {
-    let pixels = alloc(d, 8 * 8 * 2);
-    // RGB5A3 tiled in 4x4 blocks, a cyan/cobalt placeholder rather than fake downloaded art.
-    for tile in 0..4 {
-        for y in 0..4 {
-            for x in 0..4 {
-                let n = tile * 16 + y * 4 + x;
-                let col: u16 = colors[usize::from((tile + x + y) % 3 != 0)];
-                d[pixels as usize + n * 2..pixels as usize + n * 2 + 2]
-                    .copy_from_slice(&col.to_be_bytes());
-            }
+    struct Image<'a>(&'a mut Vec<u8>);
+    impl melee_modes::tu::nucleus_card::CardSink for Image<'_> {
+        fn alloc(&mut self, n: usize) -> u32 {
+            alloc(self.0, n)
+        }
+        fn bytes(&mut self, at: u32, v: &[u8]) {
+            self.0[at as usize..at as usize + v.len()].copy_from_slice(v);
+        }
+        fn ptr(&mut self, at: u32, target: u32) {
+            word(self.0, at, target);
         }
     }
-    let image = alloc(d, 24);
-    word(d, image, pixels);
-    word(d, image + 4, (8 << 16) | 8);
-    word(d, image + 8, GX_TF_RGB5A3);
-    let tex = alloc(d, 0x5c);
-    word(d, tex + 12, GX_TG_TEX0);
-    for p in [0x1c, 0x20, 0x24, 0x44] {
-        float(d, tex + p, 1.0);
-    }
-    d[tex as usize + 0x3c] = 1;
-    d[tex as usize + 0x3d] = 1;
-    word(d, tex + 0x40, 0x45_0010); // diffuse colour/alpha replace, UV coordinates
-    word(d, tex + 0x48, GX_LINEAR);
-    word(d, tex + 0x4c, image);
-    let mat = alloc(d, 20);
-    word(d, mat, 0xffff_ffff);
-    word(d, mat + 4, 0xffff_ffff);
-    word(d, mat + 8, 0xc0e8_ffff);
-    float(d, mat + 12, 1.0);
-    float(d, mat + 16, 32.0);
-    let mo = alloc(d, 24);
-    // RENDER_CONSTANT (unlit): the card has no normals, so a lit (RENDER_DIFFUSE) material comes out black.
-    word(d, mo + 4, 0);
-    word(d, mo + 8, tex);
-    word(d, mo + 12, mat);
-    let verts = alloc(d, 72);
-    for (i, (attr, cnt)) in [(GX_VA_POS, GX_POS_XYZ), (GX_VA_TEX0, GX_TEX_ST)]
-        .iter()
-        .enumerate()
-    {
-        let p = verts + i as u32 * 24;
-        for (off, v) in [(0, *attr), (4, GX_DIRECT), (8, *cnt), (12, GX_F32)] {
-            word(d, p + off, v);
-        }
-    }
-    word(d, verts + 48, GX_VA_NULL);
-    let mut dl = vec![GX_QUADS as u8, 0, 20];
-    let mut quad = |points: [[f32; 3]; 4]| {
-        for (v, uv) in
-            points.iter().zip([[0., 0.], [1., 0.], [1., 1.], [0., 1.]])
-        {
-            for f in v.iter().chain(uv.iter()) {
-                dl.extend_from_slice(&f.to_be_bytes());
-            }
-        }
-    };
-    // Inset image and four sloped rim faces, all genuine 3D geometry.
-    quad([[-8., -5., 1.], [8., -5., 1.], [8., 5., 1.], [-8., 5., 1.]]);
-    quad([[-9., -6., 0.], [9., -6., 0.], [8., -5., 1.], [-8., -5., 1.]]);
-    quad([[8., -5., 1.], [9., -6., 0.], [9., 6., 0.], [8., 5., 1.]]);
-    quad([[-8., 5., 1.], [8., 5., 1.], [9., 6., 0.], [-9., 6., 0.]]);
-    quad([[-9., -6., 0.], [-8., -5., 1.], [-8., 5., 1.], [-9., 6., 0.]]);
-    let display = alloc(d, dl.len().div_ceil(32) * 32);
-    d[display as usize..display as usize + dl.len()].copy_from_slice(&dl);
-    let po = alloc(d, 24);
-    word(d, po + 8, verts);
-    // Flags 0 (no POBJ_CULLBACK): the card is double-sided, so its winding cannot cull it away.
-    word(d, po + 12, dl.len().div_ceil(32) as u32);
-    word(d, po + 16, display);
-    let dobj = alloc(d, 16);
-    word(d, dobj + 8, mo);
-    word(d, dobj + 12, po);
-    let j = alloc(d, 64);
-    word(d, j + 4, 0x40001);
-    word(d, j + 16, dobj);
-    for p in [0x20, 0x24, 0x28] {
-        float(d, j + p, 1.0);
-    }
-    float(d, j + 0x18, -0.12);
+    let j = melee_modes::tu::nucleus_card::write_card(&mut Image(d), colors);
+    // the probe's own placement (the scene setup moves it per view)
     float(d, j + 0x2c, 12.0);
     float(d, j + 0x30, 2.0);
     float(d, j + 0x34, 18.0);

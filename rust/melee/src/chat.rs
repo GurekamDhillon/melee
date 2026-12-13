@@ -631,7 +631,8 @@ pub fn filter_pads(four: &mut [PADStatus; 4]) {
                 c.guard[s] = true;
             }
             if !c.pads[s].open {
-                let both = can && now.buttons & pad::Z != 0 && now.buttons & pad::UP != 0;
+                // not from a port the CSS quick-vault drawer owns (MELEE_NUCLEUS_PROBE)
+                let both = can && now.buttons & pad::Z != 0 && now.buttons & pad::UP != 0 && !melee_modes::tu::nucleus_drawer::port_busy(s);
                 c.held[s] = if both { c.held[s] + 1 } else { 0 };
                 let open = if c.in_match { c.held[s] == MATCH_HOLD } else { both && pad::chord(now, c.prev[s]) };
                 if open {

@@ -38,6 +38,39 @@ pub fn enabled() -> bool {
     *ENABLED.get_or_init(|| std::env::var("MELEE_NUCLEUS_PROBE").is_ok_and(|v| v == "1"))
 }
 
+// ---- the chat guard: a port whose drawer is open is the drawer's, not chat's ----
+
+/// Ports the drawer owns (bit n = port n), and when the select last said so: the select refreshes this every frame,
+/// and a mark older than [`BUSY_STALE_MS`] counts as clear, so leaving the select any way (a soft reset with the
+/// drawer open included) frees the ports without a hook on every exit.
+static BUSY: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+static BUSY_AT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub const BUSY_STALE_MS: u64 = 250;
+
+fn now_ms() -> u64 {
+    static T0: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    // +1: a mark made in the first millisecond is not the "never set" zero
+    T0.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64 + 1
+}
+
+/// The select's frame: the ports the drawer owns now (an open drawer's port, and a port held until release after it
+/// closed).
+pub fn set_busy_ports(mask: u8) {
+    BUSY.store(mask, std::sync::atomic::Ordering::Relaxed);
+    BUSY_AT_MS.store(now_ms(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether port `port` belongs to the drawer: chat (the controller keyboard's Z + D-pad Up, the online select's
+/// D-pad quick chat) asks this before it reads that port. False with the flag off (nothing ever marks a port).
+pub fn port_busy(port: usize) -> bool {
+    busy_at(BUSY.load(std::sync::atomic::Ordering::Relaxed), BUSY_AT_MS.load(std::sync::atomic::Ordering::Relaxed), now_ms(), port)
+}
+
+/// [`port_busy`] on explicit values (unit tests).
+pub fn busy_at(mask: u8, marked_ms: u64, now_ms: u64, port: usize) -> bool {
+    port < 8 && mask & (1 << port) != 0 && marked_ms != 0 && now_ms.saturating_sub(marked_ms) <= BUSY_STALE_MS
+}
+
 /// The buttons that flip the 1P selects' C-stick SMASH / CAMERA toggle (mncharsel.rs): retail L or R; L alone while
 /// the drawer owns R.
 pub fn cstick_toggle_mask(flag: bool) -> u32 {
@@ -219,6 +252,26 @@ mod tests {
         assert_eq!(may_open(R, R, 0, false, false), Open::Buzz);
         assert_eq!(may_open(R, R, 0, true, true), Open::Ignore);
         assert_eq!(may_open(R, R, 0, false, true), Open::Ignore);
+    }
+
+    #[test]
+    fn chat_guard_per_port_and_stale_marks_clear() {
+        // port 1's drawer open, marked at t = 1000
+        assert!(busy_at(0b10, 1000, 1000, 1));
+        assert!(busy_at(0b10, 1000, 1000 + BUSY_STALE_MS, 1));
+        assert!(!busy_at(0b10, 1000, 1000, 0), "other ports keep chat");
+        assert!(!busy_at(0b10, 1000, 1000, 2));
+        // the select stopped refreshing (left it, e.g. a soft reset with the drawer open): chat is back
+        assert!(!busy_at(0b10, 1000, 1001 + BUSY_STALE_MS, 1));
+        // never marked
+        assert!(!busy_at(0b10, 0, 5, 1));
+        assert!(!busy_at(0, 1000, 1000, 1));
+        assert!(!busy_at(0xFF, 1000, 1000, 9));
+        // through the store: marked now, then cleared
+        set_busy_ports(0b100);
+        assert!(port_busy(2) && !port_busy(0));
+        set_busy_ports(0);
+        assert!(!port_busy(2));
     }
 
     #[test]

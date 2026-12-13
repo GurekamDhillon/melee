@@ -627,6 +627,10 @@ pub unsafe fn select_frame(port: usize, request: u8) {
 }
 
 unsafe fn pad_trigger() -> u32 {
+    // the CSS quick-vault drawer (MELEE_NUCLEUS_PROBE) owns this port while open: no quick chat from it
+    if super::nucleus_drawer::port_busy(PORT) {
+        return 0;
+    }
     (*(core::ptr::addr_of_mut!(super::globals::HSD_PadCopyStatus) as *mut HSD_PadStatus).add(PORT)).trigger
 }
 

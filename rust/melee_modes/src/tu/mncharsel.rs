@@ -6241,7 +6241,8 @@ pub fn mnCharSel_MexPackRows(row_cap: &[i32], rows: i32, n_avail: i32, take: &mu
 struct Nd {
     frame: *mut HSD_Text,
     plate: *mut HSD_Text,
-    preview: *mut HSD_Text,
+    /// The preview: the probe's procedural textured card (nucleus_card), a JObj on the canvas's GX link.
+    card: *mut HSD_JObj,
     hilite: *mut HSD_Text,
     title: *mut HSD_Text,
     /// Every row in one text (the select's SisLib heap is small: a text a row ran it out).
@@ -6322,21 +6323,50 @@ unsafe fn nd_set(t: *mut HSD_Text, s: &str) {
     text_set(t, c.as_ptr(), &[]);
 }
 
+/// The card's descriptors, decoded once from the archive nucleus_card builds (clean-room, no disc data) and kept for
+/// the process: every visit to the select loads its JObj from them.
+static mut ND_CARD_DESC: *mut HSD_Joint = core::ptr::null_mut();
+
+/// The preview card over `x0..x1`, `y0..y1` (px on 640x480), hidden; drawn between the plate and the texts (made
+/// after the plate, before them; depth-tested at a z between theirs).
+unsafe fn nd_card(x0: f32, y0: f32, x1: f32, y1: f32) -> *mut HSD_JObj {
+    if ND_CARD_DESC.is_null() {
+        let Some(j) = super::nucleus_card::card_joint(super::nucleus_card::CARD_COLORS) else { return core::ptr::null_mut() };
+        ND_CARD_DESC = j;
+    }
+    let gobj = ext::GObj_Create(4, 5, 0x80);
+    let jobj = ext::HSD_JObjLoadJoint(ND_CARD_DESC);
+    ext::HSD_GObjObject_80390A70(gobj, HSD_GObj_JObjKind, jobj.cast());
+    ext::GObj_SetupGXLink(gobj, Some(ext::HSD_GObj_JObjCallback), 1, 0x80);
+    // the mesh spans 18 x 12 units around its origin; text space is world space with y flipped
+    // measured on a capture: at this depth the tilted card reads ~0.61 of its nominal width and sits ~22 px right
+    // of its nominal centre, so both are corrected
+    let (cx, cy) = ((x0 + x1) * 0.5 - 22.0, (y0 + y1) * 0.5);
+    let t = Vec3 { x: nd_x(cx), y: -nd_y(cy), z: (ND_Z_BOX + ND_Z_TEXT) * 0.5 };
+    let sc = Vec3 { x: (x1 - x0) / ND_PX_X / 18.0 / 0.61, y: (y1 - y0) / ND_PX_Y / 12.0, z: 0.05 };
+    super::hsd::HSD_JObjSetTranslate(jobj, &t);
+    super::hsd::HSD_JObjSetScale(jobj, &sc);
+    ext::HSD_JObjSetFlagsAll(jobj, JOBJ_HIDDEN as u32);
+    jobj
+}
+
 /// The select's first frame: the drawer's texts (hidden), the door marks and the hint.
 unsafe fn nd_setup(ctx: i32) {
     let null = core::ptr::null_mut();
     // the drawer, slid in from the right over the lower-right doors (the probe's layout, px on 640x480)
     let frame = nd_box(ctx, 346.0, 254.0, 636.0, 452.0, _GXColor { r: 70, g: 170, b: 235, a: 255 });
     let plate = nd_box(ctx, 350.0, 258.0, 632.0, 448.0, _GXColor { r: 18, g: 44, b: 96, a: 245 });
-    let preview = nd_box(ctx, 527.0, 286.0, 622.0, 350.0, _GXColor { r: 40, g: 200, b: 240, a: 255 });
+    let card = nd_card(527.0, 286.0, 622.0, 350.0);
     let hilite = nd_box(ctx, 354.0, ND_ROW_Y0 - 2.0, 520.0, ND_ROW_Y0 + 15.0, _GXColor { r: 200, g: 150, b: 40, a: 200 });
     let title = nd_text(ctx, 361.0, 262.0, 0.049, ND_WHITE);
     let list = nd_text(ctx, 361.0, ND_ROW_Y0, ND_ROW_FONT, ND_WHITE);
     (*list).box_size_y = 400.0;
     let info = [nd_text(ctx, 527.0, 360.0, 0.032, ND_CYAN), nd_text(ctx, 527.0, 380.0, 0.032, ND_GOLD)];
     let footer = [nd_text(ctx, 361.0, 424.0, 0.034, ND_WHITE), nd_text(ctx, 527.0, 424.0, 0.034, ND_DIM)];
-    nd_set(footer[0], "A: Equip   B: Close");
-    nd_set(footer[1], "SSBM NUCLEUS");
+    // DRAFT for the owner: "B/R: Close" was asked for, but the menu font has no '/' (the SIS encoder takes it as a
+    // Shift-JIS lead byte and drops the next character), so the fallback the coordinator gave
+    nd_set(footer[0], "A: Equip   R: Close"); // PROVISIONAL string (owner review)
+    nd_set(footer[1], "SSBM NUCLEUS"); // PROVISIONAL string (owner review)
     // the approved hint (owner, Dec 12), under the doors
     let hint = nd_text(ctx, 45.0, 452.0, 0.034, ND_DIM);
     nd_set(hint, "R: Quick Vault");
@@ -6345,7 +6375,7 @@ unsafe fn nd_setup(ctx: i32) {
     for m in &mut mark {
         *m = nd_text(ctx, 0.0, 0.0, 0.030, ND_GOLD);
     }
-    ND = Some(Nd { frame, plate, preview, hilite, title, list, info, footer, mark, plate_font: [(0.0, 0.0); 4], mock: Default::default(), open: None, age: 0, prev: [0; 4], hold: [false; 4], entries: std::vec::Vec::new() });
+    ND = Some(Nd { frame, plate, card, hilite, title, list, info, footer, mark, plate_font: [(0.0, 0.0); 4], mock: Default::default(), open: None, age: 0, prev: [0; 4], hold: [false; 4], entries: std::vec::Vec::new() });
 }
 
 /// The door a pad's R belongs to: in VS its own door (a human's); on a single-door select (1P, online) door 0 for the
@@ -6376,6 +6406,23 @@ unsafe fn nd_swallow(port: usize) {
 }
 
 unsafe fn nd_frame() {
+    nd_frame_inner();
+    // the ports the drawer owns, for chat's guard (nucleus_drawer::port_busy)
+    let mut mask = 0u8;
+    if let Some(nd) = (*addr_of_mut!(ND)).as_ref() {
+        if let Some(d) = nd.open {
+            mask |= 1 << (d.port & 7);
+        }
+        for p in 0..4 {
+            if nd.hold[p] {
+                mask |= 1 << p;
+            }
+        }
+    }
+    super::nucleus_drawer::set_busy_ports(mask);
+}
+
+unsafe fn nd_frame_inner() {
     use super::nucleus_drawer::{may_open, Act, Drawer, Open};
     if (*addr_of_mut!(ND)).is_none() && ND_CTX >= 0 {
         nd_setup(ND_CTX);
@@ -6465,7 +6512,7 @@ unsafe fn nd_frame() {
                 nd_swallow(port);
                 sfxForward();
                 // the fighter's own name string as the select's plate prints it (it may be Shift-JIS: passed through)
-                text_set(nd.title, c"%s - QUICK VAULT".as_ptr(), &[Va::P(ext::gm_80160980(ck).cast())]);
+                text_set(nd.title, c"%s - QUICK VAULT".as_ptr(), &[Va::P(ext::gm_80160980(ck).cast())]); // PROVISIONAL string (owner review)
                 nd_show(nd, true);
                 nd_draw(nd);
                 return;
@@ -6476,8 +6523,15 @@ unsafe fn nd_frame() {
 
 unsafe fn nd_show(nd: &mut Nd, on: bool) {
     let h = !on as u8;
-    for t in [nd.frame, nd.plate, nd.preview, nd.hilite, nd.title, nd.list].into_iter().chain(nd.info).chain(nd.footer) {
+    for t in [nd.frame, nd.plate, nd.hilite, nd.title, nd.list].into_iter().chain(nd.info).chain(nd.footer) {
         (*t).hidden = h;
+    }
+    if !nd.card.is_null() {
+        if on {
+            ext::HSD_JObjClearFlagsAll(nd.card, JOBJ_HIDDEN as u32);
+        } else {
+            ext::HSD_JObjSetFlagsAll(nd.card, JOBJ_HIDDEN as u32);
+        }
     }
 }
 
@@ -6492,7 +6546,7 @@ unsafe fn nd_draw(nd: &mut Nd) {
     }
     (*nd.hilite).pos_y = nd_y(ND_ROW_Y0 - 2.0 + d.sel as f32 * ND_ROW_DY);
     if let Some(e) = nd.entries.get(d.sel as usize) {
-        nd_set(nd.info[0], if e.mock { "MOCK SKIN" } else { "INSTALLED" });
+        nd_set(nd.info[0], if e.mock { "MOCK SKIN" } else { "INSTALLED" }); // PROVISIONAL string (owner review)
         // the colour is taken when the string is set
         (*nd.info[1]).text_color = if e.safe { ND_GOLD } else { ND_DIM };
         nd_set(nd.info[1], if e.safe { "ONLINE SAFE" } else { "OFFLINE ONLY" });

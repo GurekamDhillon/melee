@@ -187,12 +187,18 @@ pub struct PadSampler {
     controls: Arc<Mutex<(u32, SamplerTables)>>,
     controls_seen: u32,
     ui_mask: UiMask,
+    /// The mask values the last `read` applied (one load per port per read).
+    read_mask: [u32; PAD_CHANMAX],
 }
 
 impl PadSampler {
-    /// Whether an early-input hint may be sent for `port` now (no UI is about to take it: [`MASK_PENDING`]).
+    /// Whether an early-input hint may be sent for `port` from the last `read`: no UI was about to take the port when
+    /// it was read ([`MASK_PENDING`]), and the game thread's mask has not changed since (a UI that took the port after
+    /// the read, e.g. a menu opened or a pad that became its owner: the bytes read are not what the game will get).
+    /// Call it right before sending.
     pub fn hint_ok(&self, port: usize) -> bool {
-        self.ui_mask[port].load(Ordering::Acquire) & MASK_PENDING == 0
+        let m = self.read_mask[port];
+        m & MASK_PENDING == 0 && self.ui_mask[port].load(Ordering::Acquire) == m
     }
 
     pub fn read(&mut self, st: &mut [PADStatus; PAD_CHANMAX]) {
@@ -267,6 +273,7 @@ impl PadSampler {
         // what the game thread's UIs mask this tick (the overlay's port, a link prompt): never sent as a hint
         for i in 0..PAD_CHANMAX {
             let m = self.ui_mask[i].load(Ordering::Acquire);
+            self.read_mask[i] = m;
             if m != 0 && st[i].err == 0 {
                 apply_mask(&mut st[i], m);
             }
@@ -370,6 +377,7 @@ impl PadSystem {
             port_prefs: self.port_prefs.clone(),
             controls: self.controls.clone(),
             ui_mask: self.ui_mask.clone(),
+            read_mask: [0; PAD_CHANMAX],
             controls_seen: self.controls.lock().map_or(0, |c| c.0),
         }
     }
@@ -767,6 +775,22 @@ mod ui_mask_tests {
         let mut st = [pad_disconnected(); PAD_CHANMAX];
         s.read(&mut st);
         assert_eq!(st[1].err, pad_disconnected().err);
+        // read, then the game thread masks the port before the send: the bytes read are not sent
+        p.ui_mask[0].store(0, Ordering::Release);
+        read(&mut s);
+        assert!(s.hint_ok(0));
+        p.ui_mask[0].store(MASK_FULL, Ordering::Release);
+        assert!(!s.hint_ok(0), "masked after the read: no hint from it");
+        // a menu nobody owned (pending) that a pad takes between the read and the send: no hint either
+        p.ui_mask[0].store(MASK_PENDING, Ordering::Release);
+        read(&mut s);
+        assert!(!s.hint_ok(0));
+        p.ui_mask[0].store(MASK_FULL, Ordering::Release);
+        assert!(!s.hint_ok(0), "pending at the read, full now");
+        // and the mask let go between read and send: the masked bytes are no hint of the pad either
+        read(&mut s);
+        p.ui_mask[0].store(0, Ordering::Release);
+        assert!(!s.hint_ok(0));
     }
 
     /// A key held when a UI took the keyboard and let go while it held it does not stay down; a press then does not

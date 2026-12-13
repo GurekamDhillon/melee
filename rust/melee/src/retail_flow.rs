@@ -1660,6 +1660,11 @@ impl RetailPlay {
         let held = o.input(live, four, self.feed.is_none(), f1, &keys);
         if held && pads.ui_keys.is_none() {
             pads.ui_keys = Some(Vec::with_capacity(64));
+            // the overlay takes the keyboard: every key the pads hold is let go (as chat does), so a key held before F1
+            // never keeps driving the keyboard's port (nor the sampler's copy) while the menu holds the keyboard
+            for k in pads.keys_down.clone() {
+                pads.key_event(k, false);
+            }
         } else if !held && self.ui.as_ref().is_none_or(|u| !u.keyboard_wanted()) {
             pads.ui_keys = None;
         }

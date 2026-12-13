@@ -128,7 +128,7 @@ impl EarlySender {
                     } else {
                         let mut st = [melee_platform::pad::pad_disconnected(); melee_platform::pad::PAD_CHANMAX];
                         sampler.read(&mut st);
-                        if st[0].err != 0 || !sampler.hint_ok(0) {
+                        if st[0].err != 0 {
                             continue;
                         }
                         st[0]
@@ -145,6 +145,12 @@ impl EarlySender {
                     let mut bytes = pad_bytes(&p);
                     if wire8 {
                         bytes[8..].fill(0);
+                    }
+                    // before judging and sending: the game thread's UI mask is still the one the read applied (a menu
+                    // that took the port since would make these bytes a hint of input the game never gets; skipped bytes
+                    // never become the judge's baseline either)
+                    if lead_ms.is_none() && !sampler.hint_ok(0) {
+                        continue;
                     }
                     let target = st2.lock().unwrap().judge(&bytes, t0.elapsed().as_micros() as u64);
                     if let Some(t) = target {

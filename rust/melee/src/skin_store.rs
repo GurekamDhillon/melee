@@ -21,7 +21,8 @@
 //!   (`drain_pending`), and in a running game the skin shows from the next start (the costume descriptors are fixed
 //!   for the process). Installing the same hash twice is one mod.
 //! * CLI (the GPU box and agents only; players get the in-game paths): `melee skins info M F`,
-//!   `melee skins fetch M F SHA [--partner F2 SHA2]`, `melee skins list`.
+//!   `melee skins fetch M F SHA [--partner F2 SHA2]`, `melee skins install M F SHA [--partner F2 SHA2]` (Store::install:
+//!   staged and queued, one unit with its partner), `melee skins list`.
 //!
 //! Never on the game thread and never during a match (nucleus/mod.rs): the callers are the CLI, replay/clip setup
 //! before the engine boots, and worker threads.
@@ -527,6 +528,19 @@ pub fn cli(args: &[String]) -> std::process::ExitCode {
             },
             _ => usage(),
         },
+        Some("install") => match source_args(args) {
+            Ok(src) => match install_line(&st, &src) {
+                Ok(line) => {
+                    println!("{line}");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("skins install: {e}");
+                    ExitCode::FAILURE
+                }
+            },
+            Err(()) => usage(),
+        },
         Some("judge") => match args.get(1) {
             Some(main) => {
                 let partner = args.iter().position(|a| a == "--partner").and_then(|i| args.get(i + 1));
@@ -613,6 +627,33 @@ fn judge_files(args: &[String], main: &Path, partner: Option<&Path>) -> String {
     }
 }
 
+/// `MOD FILE SHA256 [--partner FILE2 SHA256_2]` after the verb (`fetch`, `install`): the skin's identity.
+fn source_args(args: &[String]) -> Result<SkinSource, ()> {
+    let n = |i: usize| args.get(i).and_then(|s| s.parse::<i64>().ok()).filter(|v| *v >= 1);
+    match (n(1), n(2), args.get(3).and_then(|h| SkinSource::parse_hex(h)), partner_arg(args)) {
+        (Some(nucleus_mod), Some(nucleus_file), Some(sha256), Ok(partner)) => Ok(SkinSource { nucleus_mod, nucleus_file, sha256, partner }),
+        _ => Err(()),
+    }
+}
+
+/// `melee skins install MOD FILE SHA [--partner F S]` (the box, agents; players install in game): Store::install, so
+/// the same rules as every other install: fetched and verified (main and partner as one unit, or nothing), staged
+/// and queued (A2: it joins the registry at the next between-matches point; a running game shows it from the next
+/// start). One JSON line: `{"mod", "fk", "like", "sha256", "partner_sha256", "csp", "stock"}`.
+fn install_line(st: &Store, src: &SkinSource) -> Result<String, String> {
+    let (fk, like) = st.install(src)?;
+    let id = mod_id(src);
+    let dir = st.mods.as_deref().map(|m| m.join(&id).join("files").join("skins").join(install_key(src))).unwrap_or_default();
+    Ok(format!(
+        "{{\"mod\": {}, \"fk\": {fk}, \"like\": {like}, \"sha256\": \"{}\", \"partner_sha256\": {}, \"csp\": {}, \"stock\": {}}}",
+        catalog::q(&id),
+        src.hex(),
+        src.partner.map_or("null".to_string(), |p| format!("\"{}\"", hex32(&p.sha256))),
+        dir.join("csp.gxtex").is_file(),
+        dir.join("stock.gxtex").is_file()
+    ))
+}
+
 /// `--partner FILE SHA256` (absent: None; malformed: Err).
 fn partner_arg(args: &[String]) -> Result<Option<melee_engine::skins_host::PartnerSource>, ()> {
     let Some(i) = args.iter().position(|a| a == "--partner") else { return Ok(None) };
@@ -622,7 +663,7 @@ fn partner_arg(args: &[String]) -> Result<Option<melee_engine::skins_host::Partn
 }
 
 fn usage() -> std::process::ExitCode {
-    eprintln!("usage: melee skins info MOD FILE | fetch MOD FILE SHA256 [--partner FILE2 SHA256_2] | judge DAT [--partner DAT2] | list   (cache: MELEE_SKIN_CACHE, else <mods>/.skins/cache; MELEE_NUCLEUS_API: a loopback fixture)");
+    eprintln!("usage: melee skins info MOD FILE | fetch MOD FILE SHA256 [--partner FILE2 SHA256_2] | install MOD FILE SHA256 [--partner FILE2 SHA256_2] | judge DAT [--partner DAT2] | list   (cache: MELEE_SKIN_CACHE, else <mods>/.skins/cache; MELEE_NUCLEUS_API: a loopback fixture)");
     std::process::ExitCode::from(2)
 }
 
@@ -856,6 +897,32 @@ mod tests {
         let took = melee_engine::skins_host::read_text(&mut reg, &mod_id(&s), &mods.join(mod_id(&s)).join("files"), j.as_bytes(), &T);
         assert_eq!(took, 1, "{:?}", reg.log);
         assert_eq!(reg.c[0].source, Some(s));
+    }
+
+    #[test]
+    fn cli_install_args_and_the_one_unit_rule() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<String>>();
+        let h = "ab".repeat(32);
+        assert!(source_args(&a(&["install", "12816", "7271", &h])).is_ok_and(|s| s.partner.is_none() && s.nucleus_file == 7271));
+        assert!(source_args(&a(&["install", "12816", "7271", &h, "--partner", "7272", &h])).is_ok_and(|s| s.partner.is_some_and(|p| p.nucleus_file == 7272)));
+        for bad in [&["install", "12816", "7271"][..], &["install", "x", "7271", &h], &["install", "12816", "7271", "abc"], &["install", "12816", "7271", &h, "--partner", "7272"], &["install", "0", "7271", &h]] {
+            assert!(source_args(&a(bad)).is_err(), "{bad:?}");
+        }
+        // Popo without his Nana: refused, nothing installed (the DAT may sit in the cache, never a mod)
+        let mock = Mock::start();
+        let st = store("cli_unit", &mock);
+        let popo = costume_of("Popo", "Or", 43);
+        let s = src(5043, 1, &popo);
+        mock.route("/api/public/v1/mods/5043", 200, &post(5043, 1, Some(&s.sha256), popo.len()));
+        mock.route(&dl(5043, 1), 200, &popo);
+        assert!(install_line(&st, &s).unwrap_err().contains("one unit"));
+        let mods = st.mods.clone().unwrap();
+        assert!(!mods.join(mod_id(&s)).exists());
+        // with a partner that cannot be had (404): nothing either
+        let nana = costume_of("Nana", "Aq", 44);
+        let sp = SkinSource { partner: Some(melee_engine::skins_host::PartnerSource { nucleus_file: 2, sha256: melee_data::sysfiles::sha256(&nana) }), ..s };
+        assert!(install_line(&st, &sp).is_err());
+        assert!(!mods.join(mod_id(&sp)).exists());
     }
 
     #[test]

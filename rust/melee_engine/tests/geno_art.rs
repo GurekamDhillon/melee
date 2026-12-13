@@ -135,7 +135,11 @@ fn results_fallback_and_skins_like_c() {
     std::fs::write(d.join("test/files/p.gxtex"), gxtex(9, true)).unwrap();
     std::fs::write(d.join("test/files/s.gxtex"), gxtex(8, true)).unwrap();
     std::fs::write(d.join("test/files/p5.gxtex"), gxtex(5, false)).unwrap();
-    std::fs::write(d.join("skin/files/x.dat"), "x").unwrap();
+    // a synthetic costume archive naming the row's joint (the registry checks the symbols a mod.json names)
+    let mut xb = melee_runtime::dat::DatBuilder::new();
+    let at = xb.alloc(0x40, 4);
+    xb.public("JG", at);
+    std::fs::write(d.join("skin/files/x.dat"), xb.finish()).unwrap();
     std::fs::write(d.join("skin/files/csp.gxtex"), gxtex(6, false)).unwrap();
     set_boot_mods(&d, &[]);
     let t = none_t9(

@@ -425,6 +425,7 @@ impl GciFolder {
         let deleted = self.folder.join("_deleted");
         let source = self.folder.join(&f.filename);
         let dest = deleted.join(&f.filename);
+        folder_touched();
         if std::fs::create_dir_all(&deleted).is_err() || std::fs::rename(&source, &dest).is_err() {
             return res::IOERROR;
         }
@@ -579,6 +580,7 @@ impl GciFolder {
 
     pub fn format(&mut self) -> i32 {
         self.encoding = 0;
+        folder_touched();
         if self.folder.as_os_str().is_empty() || std::fs::create_dir_all(&self.folder).is_err() {
             return res::IOERROR;
         }
@@ -708,7 +710,21 @@ pub struct FileInfoHandle {
     pub offset: i32,
 }
 
+/// Bumped whenever this process creates, fills or empties a card folder: a cached probe ([`CardSystem::probe_path`])
+/// older than the last bump is not used.
+static FOLDER_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+fn folder_touched() {
+    FOLDER_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// How long a probe of a card folder is reused. The game probes both slots every frame of some menus (the CSS:
+/// `lb_8001C600`), and each probe was a `stat` of the folder (CreateFile + QueryInformation + Close on Windows), 15% of
+/// the main thread's time at an idle CSS. A folder this process creates is seen at once (`FOLDER_GEN`); one removed
+/// by hand from outside is seen within this time.
+const PROBE_TTL: std::time::Duration = std::time::Duration::from_millis(1000);
+
 fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    folder_touched();
     if let Some(p) = path.parent() {
         std::fs::create_dir_all(p)?;
     }
@@ -778,11 +794,13 @@ pub struct CardSystem {
     /// `gw_card_ready`: the shim reports NOCARD everywhere until `init` succeeds
     ready: bool,
     pub log: Vec<String>,
+    /// per channel: the last folder probe (`FOLDER_GEN` then, when, result); see [`PROBE_TTL`]
+    probe_memo: [(u64, Option<std::time::Instant>, (i32, u32, u32)); 2],
 }
 
 impl CardSystem {
     pub fn new(clock: std::sync::Arc<dyn Fn() -> u32 + Send + Sync>) -> CardSystem {
-        CardSystem { chans: [None, None], paths: [PathBuf::new(), PathBuf::new()], base_paths: [PathBuf::new(), PathBuf::new()], initialized: false, clock, ready: false, log: Vec::new() }
+        CardSystem { chans: [None, None], paths: [PathBuf::new(), PathBuf::new()], base_paths: [PathBuf::new(), PathBuf::new()], initialized: false, clock, ready: false, log: Vec::new(), probe_memo: [(0, None, (0, 0, 0)); 2] }
     }
 
     /// With the real clock.
@@ -825,6 +843,7 @@ impl CardSystem {
             if self.paths[i].as_os_str().is_empty() {
                 let base = if self.base_paths[i].as_os_str().is_empty() { std::env::current_dir().unwrap_or_default() } else { self.base_paths[i].clone() };
                 self.paths[i] = Self::full_path(&base, i);
+                folder_touched();
             }
             let cur = self.paths[i].clone();
             if cur.exists() && self.chans[i].as_mut().unwrap().open(&cur) {
@@ -859,8 +878,22 @@ impl CardSystem {
         if !Self::chan_ok(chan) {
             return res::FATAL_ERROR;
         }
-        let (r, _, _) = GciFolder::probe_card_file(&self.paths[chan as usize]);
+        let (r, _, _) = self.probe_path(chan);
         (r != res::NOCARD) as i32
+    }
+
+    /// [`GciFolder::probe_card_file`] of channel `chan`'s folder, reused for [`PROBE_TTL`] unless a folder changed.
+    fn probe_path(&mut self, chan: i32) -> (i32, u32, u32) {
+        let k = chan as usize;
+        let gen = FOLDER_GEN.load(std::sync::atomic::Ordering::Relaxed);
+        let now = std::time::Instant::now();
+        let (g, at, r) = self.probe_memo[k];
+        if g == gen && at.is_some_and(|t| now.saturating_duration_since(t) < PROBE_TTL) {
+            return r;
+        }
+        let r = GciFolder::probe_card_file(&self.paths[k]);
+        self.probe_memo[k] = (gen, Some(now), r);
+        r
     }
 
     /// `gw_CARDProbeEx`: (result, memory size in megabits, sector size). Never `BUSY`.
@@ -871,7 +904,7 @@ impl CardSystem {
         if !Self::chan_ok(chan) {
             return (res::FATAL_ERROR, 0, 0);
         }
-        let (r, m, s) = GciFolder::probe_card_file(&self.paths[chan as usize]);
+        let (r, m, s) = self.probe_path(chan);
         let r = if r == res::BUSY { res::NOCARD } else { r };
         (r, m as i32, s as i32)
     }

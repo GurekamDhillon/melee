@@ -42,8 +42,8 @@ pub struct DrawCmd {
     pub arrays: [Option<ArraySnap>; MAX_INDEX_ATTR],
     pub current_pn_mtx: u32,
     /// Texture objects bound to each map at draw time (only sampled ones matter).
-    pub textures: [TexObj; MAX_TEXTURES],
-    /// The TLUT table at draw time, shared by the draws of one `GxState::state_gen`.
+    pub textures: std::sync::Arc<[TexObj; MAX_TEXTURES]>,
+    /// The TLUT table at draw time, shared by the draws between two TLUT writes (`GxState::tlut_gen`).
     pub tluts: std::sync::Arc<Vec<TlutObj>>,
     pub render_viewport: Viewport,
     pub render_scissor: ClipRect,
@@ -334,7 +334,7 @@ pub fn build_draw(
     };
     st.last_config_key = (st.state_gen, prim, fmt);
     let palette = if config.shader.pn_palette { st.palette.clone() } else { None };
-    let textures: [TexObj; MAX_TEXTURES] = st.loaded_textures.clone();
+    let textures = shared_textures(st);
     let mut ub = st.spares.bytes(info.uniform_size as usize);
     // No command since the last draw built and the same config: its uniform block again, byte for byte (the block is
     // a function of the state and the config's shader info only; `GxState::last_uniform`).
@@ -393,10 +393,23 @@ pub fn build_draw(
 /// `loaded_tluts` as a shared list: the last one made while the state has not changed since (`GxState::shared_tluts`).
 fn shared_tluts(st: &mut GxState) -> std::sync::Arc<Vec<TlutObj>> {
     match &st.shared_tluts {
-        Some((g, t)) if *g == st.state_gen => t.clone(),
+        Some((g, t)) if *g == st.tlut_gen => t.clone(),
         _ => {
             let t = std::sync::Arc::new(st.loaded_tluts.to_vec());
-            st.shared_tluts = Some((st.state_gen, t.clone()));
+            st.shared_tluts = Some((st.tlut_gen, t.clone()));
+            t
+        }
+    }
+}
+
+/// `loaded_textures` as a shared table: the last one made while no texture register was written since
+/// (`GxState::shared_textures`).
+fn shared_textures(st: &mut GxState) -> std::sync::Arc<[TexObj; MAX_TEXTURES]> {
+    match &st.shared_textures {
+        Some((g, t)) if *g == st.tex_gen => t.clone(),
+        _ => {
+            let t = std::sync::Arc::new(st.loaded_textures.clone());
+            st.shared_textures = Some((st.tex_gen, t.clone()));
             t
         }
     }

@@ -1082,6 +1082,10 @@ fn same_textures(p: &DrawCmd, d: &DrawCmd) -> bool {
     if p.info.sampled_textures != d.info.sampled_textures || p.info.sampled_ind_textures != d.info.sampled_ind_textures {
         return false;
     }
+    // one shared texture table and TLUT list (build_draw: no texture or TLUT write between the two): equal
+    if std::sync::Arc::ptr_eq(&p.textures, &d.textures) && std::sync::Arc::ptr_eq(&p.tluts, &d.tluts) {
+        return true;
+    }
     let ptr = |x: &Option<crate::resources::GxData>| x.as_ref().map(|v| (v.as_ptr() as usize, v.len()));
     let used = p.info.sampled_textures | p.info.sampled_ind_textures;
     for m in 0..MAX_TEXTURES {
@@ -1153,6 +1157,10 @@ fn can_merge(p: &DrawCmd, d: &DrawCmd) -> bool {
     });
     if !same_arr {
         return false;
+    }
+    // one shared texture table and TLUT list (build_draw: no texture or TLUT write between the two): equal
+    if std::sync::Arc::ptr_eq(&p.textures, &d.textures) && std::sync::Arc::ptr_eq(&p.tluts, &d.tluts) {
+        return true;
     }
     let ptr = |x: &Option<crate::resources::GxData>| x.as_ref().map(|v| (v.as_ptr() as usize, v.len()));
     let used = p.info.sampled_textures | p.info.sampled_ind_textures;

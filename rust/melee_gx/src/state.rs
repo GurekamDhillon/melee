@@ -613,7 +613,11 @@ pub struct GxState {
     /// `state_gen`, primitive and vertex format `last_config` was resolved for: the same three again resolve to it
     /// (`shader::populate_pipeline_config` reads the state, the primitive and the format only). Generation 0: none.
     pub(crate) last_config_key: (u64, u32, u32),
-    /// `loaded_tluts` as the draws of one `state_gen` share it (a draw's TLUT list; the table changes by command only).
+    /// Count the writes of `loaded_textures` / `loaded_tluts` (LOAD_TEXOBJ and the BP texture registers; LOAD_TLUT
+    /// and the BP TLUT load), and every decode job: the draws between two writes share one copy of the table.
+    pub(crate) tex_gen: u64,
+    pub(crate) tlut_gen: u64,
+    pub(crate) shared_textures: Option<(u64, std::sync::Arc<[TexObj; MAX_TEXTURES]>)>,
     pub(crate) shared_tluts: Option<(u64, std::sync::Arc<Vec<TlutObj>>)>,
     /// Warnings worth surfacing (unknown subcommands, unsupported features).
     pub warnings: Vec<String>,
@@ -731,6 +735,9 @@ impl Default for GxState {
             state_gen: 1,
             last_uniform_gen: 0,
             last_config_key: (0, 0, 0),
+            tex_gen: 1,
+            tlut_gen: 1,
+            shared_textures: None,
             shared_tluts: None,
             palette: None,
             warnings: Vec::new(),
@@ -826,6 +833,8 @@ impl GxState {
         let mut r = Reader::new(data);
         // (state may have been set from outside since the last job: never reuse across one)
         self.state_gen += 1;
+        self.tex_gen += 1;
+        self.tlut_gen += 1;
         while !r.empty() {
             let cmd = r.u8();
             let opcode = cmd & GX_OPCODE_MASK;
@@ -970,6 +979,7 @@ impl GxState {
                 let id = r.u8() as usize;
                 assert!(id < MAX_TEXTURES, "invalid texture map id {id}");
                 let handle = r.u64();
+                self.tex_gen += 1;
                 let slot = &mut self.loaded_textures[id];
                 slot.data = res.get(handle);
                 slot.width = r.u32();
@@ -991,6 +1001,7 @@ impl GxState {
                 let idx = r.u8() as usize;
                 assert!(idx < MAX_TLUTS, "invalid tlut slot {idx}");
                 let handle = r.u64();
+                self.tlut_gen += 1;
                 let slot = &mut self.loaded_tluts[idx];
                 slot.data = res.get(handle);
                 slot.format = r.u32();
@@ -1269,6 +1280,7 @@ impl GxState {
             0x65 => {
                 let idx = reg_get(value, 10, 0) as usize;
                 if idx < MAX_TLUTS {
+                    self.tlut_gen += 1;
                     self.loaded_tluts[idx].load_tlut0 = self.bp_reg_cache[0x64];
                     self.loaded_tluts[idx].num_entries = (reg_get(value, 10, 10) + 1) as u16;
                 }
@@ -1277,6 +1289,7 @@ impl GxState {
                 let idx = reg_id - 0x80;
                 let kind = (idx & 0x1F) / 4;
                 let map = (idx & 3) + if idx >= 0x20 { 4 } else { 0 };
+                self.tex_gen += 1;
                 let slot = &mut self.loaded_textures[map];
                 match kind {
                     0 => slot.mode0 = value,

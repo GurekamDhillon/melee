@@ -187,9 +187,15 @@ def third_party_notices():
     return crate_notices() + font_notices()
 
 
+# The TEST-ONLY pad bot's own log strings (rust/melee/src/pad_bot.rs): only a `--features pad-bot` build carries them,
+# and build_exe never sets that feature, so an exe with one of them is not a release
+PAD_BOT_MARKERS = (b"pad bot drives port", b"MELEE_PAD_BOT_EXCURSION")
+
+
 def audit(files, fonts_dir=None):
-    """No disc data, no personal paths (the YouGame packager's audit, on the archive's members); with `fonts_dir`, no
-    embedded font without its licence file (font_licences), so a new font cannot ship without one."""
+    """No disc data, no personal paths (the YouGame packager's audit, on the archive's members), no pad bot
+    (PAD_BOT_MARKERS); with `fonts_dir`, no embedded font without its licence file (font_licences), so a new font cannot
+    ship without one."""
     bad = []
     if fonts_dir is not None:
         bad += [f"{n}: an embedded font without a licence file (<Family>-OFL.* beside it)" for n in font_licences(fonts_dir)[1]]
@@ -216,6 +222,8 @@ def audit(files, fonts_dir=None):
                     bad.append(f"{name}: a personal path")
         if b"melee workspace" in low:
             bad.append(f"{name}: a build-machine path")
+        if any(m in b for m in PAD_BOT_MARKERS):
+            bad.append(f"{name}: the test-only pad bot (a --features pad-bot build)")
     if bad:
         die("AUDIT FAIL\n  " + "\n  ".join(sorted(set(bad))))
 

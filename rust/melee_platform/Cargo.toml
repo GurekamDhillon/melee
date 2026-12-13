@@ -9,6 +9,8 @@ description = "Platform layer: window + 60 Hz main loop (winit), PAD input (gilr
 [features]
 # core v1 (melee_corev1): pads from the host (pad_read.rs HOST_PADS)
 corev1 = []
+# PadSystem::bot, the melee crate's test-only pad bot hook (its `pad-bot` feature turns this on)
+pad-bot = []
 
 [dependencies]
 melee_types.workspace = true

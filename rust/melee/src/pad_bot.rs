@@ -6,6 +6,12 @@
 //! own seeded LCG, so one seed and one game play the same pads. Online the pad goes out and rolls back like a
 //! human's. Its state is host memory (a field of its driver, no heap, never a static: a rollback load rewinds statics).
 //!
+//! Built only with the melee crate's `pad-bot` cargo feature (off by default; release.py never sets it, and its audit
+//! fails an exe carrying this file's log strings). Without it the requests below log "pad bot not in this build" and
+//! are ignored (a numeric MELEE_SLIPPI_NP_PADGEN seed still works). A build with it: an agent lane build with
+//! `features: ["pad-bot"]`, or the owner's (real-net release) opponent build:
+//! `~/gdws/.venv/bin/python ~/gdws/cli.py build '{"lane": "<lane>", "kind": "owner", "features": ["pad-bot"]}'`.
+//!
 //! Where it runs (each one needs an explicit variable AND an agent / test run, [`allowed`]):
 //! * Slippi netplay (`slippi-netplay`, the online select's match, the in-process match): `MELEE_SLIPPI_NP_PADGEN=bot`
 //!   (or `bot:SEED`; a plain number keeps the old random pad generator). Read at frame f, written for f + delay.

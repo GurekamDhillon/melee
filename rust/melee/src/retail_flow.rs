@@ -814,7 +814,10 @@ impl RetailPlay {
                     // on the results: A through the winner card, then Start once on the stats (each port's ready
                     // toggles on Start; a disconnected port is ready by itself). The pads are made connected.
                     let at = SLIPPI_AFTER_AT.load(std::sync::atomic::Ordering::Relaxed);
-                    if at != 0 && std::env::var_os("MELEE_SLIPPI_NP_PADGEN").is_some() {
+                    // (`bot` counts only in a `pad-bot` build: without one it is ignored, slippi_np::no_pad_bot)
+                    let gen = std::env::var_os("MELEE_SLIPPI_NP_PADGEN")
+                        .is_some_and(|v| cfg!(feature = "pad-bot") || v.to_str().is_some_and(|s| s.trim().parse::<u32>().is_ok()));
+                    if at != 0 && gen {
                         let age = (self.tick_no as u64).saturating_sub(at);
                         let b = if age < 240 && age % 45 < 2 { 0x0100 } else if (300..302).contains(&age) { 0x1000 } else { 0 };
                         for p in four.iter_mut() {
@@ -2572,6 +2575,7 @@ impl Drop for SysHeap {
 }
 
 /// `MELEE_PAD_BOT` (test runs only, pad_bot.rs): the offline pad bot drives its channels in a match, after the pad script.
+#[cfg(feature = "pad-bot")]
 fn attach_pad_bot(pads: &mut PadSystem, headless: bool, netplay: bool) {
     if netplay {
         if std::env::var_os(crate::pad_bot::OFFLINE_ENV).is_some() {
@@ -2581,6 +2585,14 @@ fn attach_pad_bot(pads: &mut PadSystem, headless: bool, netplay: bool) {
     }
     if let Some(mut b) = crate::pad_bot::Offline::from_env(headless) {
         pads.bot = Some(Box::new(move |st| b.apply(st)));
+    }
+}
+
+/// Without the `pad-bot` feature (every release): `MELEE_PAD_BOT` is logged and ignored.
+#[cfg(not(feature = "pad-bot"))]
+fn attach_pad_bot(_pads: &mut PadSystem, _headless: bool, _netplay: bool) {
+    if std::env::var_os("MELEE_PAD_BOT").is_some_and(|v| !v.is_empty()) {
+        log("MELEE_PAD_BOT ignored: pad bot not in this build (a `--features pad-bot` test build only)");
     }
 }
 

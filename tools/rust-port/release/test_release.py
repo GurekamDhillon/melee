@@ -33,6 +33,21 @@ class Audit(unittest.TestCase):
         with self.assertRaises(SystemExit):
             release.audit({"melee": bytes(hdr)})
 
+    def test_an_exe_with_the_pad_bot_fails(self):
+        """The pad bot is a `--features pad-bot` test build's only: its log strings in any member fail the audit."""
+        for m in release.PAD_BOT_MARKERS:
+            for name in ("melee", "melee.exe"):
+                with self.assertRaises(SystemExit) as e:
+                    release.audit({name: EXE + b"melee: guest: " + m + b" 2 against port 1"})
+                self.assertIn("pad bot", str(e.exception))
+        # the default build's notice that the bot is absent is not a marker
+        release.audit({"melee": EXE + b"--padgen bot: pad bot not in this build; MELEE_PAD_BOT ignored"})
+
+    def test_the_release_build_never_enables_the_pad_bot(self):
+        import inspect
+        src = inspect.getsource(release.build_exe)
+        self.assertIn('"--features", "real-net"]', src)
+        self.assertNotIn("pad-bot", src)
 
 
 class Fonts(unittest.TestCase):

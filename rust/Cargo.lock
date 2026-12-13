@@ -1046,6 +1046,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gx-texture"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f6ce7fd15b5b42483de791118a6452b696e7963d84ab45b9b6acde7f809e8e1c"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "half"
 version = "2.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1420,6 +1429,7 @@ dependencies = [
  "png",
  "pollster",
  "ring",
+ "tgg-hsd",
  "wat",
  "wgpu",
  "windows-sys 0.59.0",
@@ -3093,6 +3103,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06794f8f6c5c898b3275aebefa6b8a1cb24cd2c6c79397ab15774837a0bc5755"
 dependencies = [
  "winapi-util",
+]
+
+[[package]]
+name = "tgg-hsd"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6459c204ebe9245a60180bfdf78bc20b82004941910d4e4a131f9e418d2dcf8e"
+dependencies = [
+ "gx-texture",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

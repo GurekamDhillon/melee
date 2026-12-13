@@ -1,7 +1,8 @@
-//! The skeleton verdict for sourced skins_host skins (skins everywhere, Task 2): only a skin whose `*_Share_joint` tree
-//! equals its `like` colour's vanilla costume may leave this machine (reports, the exchange, the .slp key, overrides,
-//! renders). The rule is Cosmetics' (`cosmetics::check`: same tree, same transform flags, bit-identical rest pose); a
-//! skin that fails stays a local costume, as a Cosmetics skin that fails is never mounted.
+//! The skeleton verdict for sourced skins_host skins (skins everywhere, Task 2): only a skin whose joint trees equal
+//! its `like` colour's vanilla costume's may leave this machine (reports, the exchange, the .slp key, overrides,
+//! renders). The rule is Cosmetics' (`cosmetics::check`: same joint trees and constraints, same transform flags,
+//! bit-identical rest pose, a sound archive); a skin that fails stays a local costume, as a Cosmetics skin that fails
+//! is never mounted.
 //!
 //! Verdicts are cached by the skin's SHA-256 in `<mods>/.skins/verdicts.json` (`{rule, entries: {"<sha hex>": {ok,
 //! note, slot, partner}}}`); a cache written under another [`SHARE_RULE`] is ignored and every row recomputed.
@@ -18,7 +19,9 @@ use std::path::{Path, PathBuf};
 /// The verdict rule's version. Bump it when `cosmetics::check` changes what passes: every cached verdict is then redone.
 /// 2 (Dec 12): the skinning / classical-scale / dirty joint bits are presentation (cosmetics::RENDER_FLAGS).
 /// 3 (Dec 12): in the rest pose, -0.0 equals +0.0 (cosmetics::same_rest); nothing else changes.
-pub const SHARE_RULE: u32 = 3;
+/// 4 (Dec 13): the fail-open gaps closed (cosmetics::check): every `*_joint` tree, constraint (RObj) chains, HIDDEN /
+/// MTX_DIRTY compared and PTCL refused, the archive's tables, pointers, externs and shared memory, HSD class names.
+pub const SHARE_RULE: u32 = 4;
 
 /// The largest costume file judged (as skins_host hashes).
 const MAX_DAT: usize = 8 << 20;
@@ -206,11 +209,15 @@ mod tests {
         body.extend_from_slice(&[tex; 32]);
         let name = b"PlyFox5K_Share_joint\0";
         let mut f = vec![0u8; 0x20];
-        let total = 0x20 + body.len() + 8 + name.len();
+        // the relocation table lists the two child pointers
+        let total = 0x20 + body.len() + 8 + 8 + name.len();
         f[0..4].copy_from_slice(&(total as u32).to_be_bytes());
         f[4..8].copy_from_slice(&(body.len() as u32).to_be_bytes());
+        f[8..12].copy_from_slice(&2u32.to_be_bytes());
         f[12..16].copy_from_slice(&1u32.to_be_bytes());
         f.extend_from_slice(&body);
+        f.extend_from_slice(&8u32.to_be_bytes());
+        f.extend_from_slice(&0x48u32.to_be_bytes());
         f.extend_from_slice(&[0; 8]);
         f.extend_from_slice(name);
         f

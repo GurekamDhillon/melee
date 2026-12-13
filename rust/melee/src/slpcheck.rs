@@ -636,6 +636,7 @@ pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
     let wide_to: i32 = get("--wide-to").and_then(|v| v.parse().ok()).unwrap_or(i32::MAX);
     let mut rend: Option<melee_gx::render::Renderer> = None;
     let mut dropper: Option<std::sync::mpsc::Sender<Vec<melee_gx::draw::DrawCmd>>> = None;
+    let gx_bench: Option<usize> = get("--gx-bench").and_then(|v| v.parse().ok());
     let mut hash_out = get("--render-hash").and_then(|p| std::fs::File::create(p).ok()).map(std::io::BufWriter::new);
     if want_render {
         match melee_gx::render::Renderer::new(640, 480) {
@@ -697,6 +698,12 @@ pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
             melee_core::ct::begin_frame(fr as i64 + 1);
             if fr > file.last_frame {
                 break;
+            }
+            // `--gx-bench N`: capture the decode thread's jobs for N frames from match frame 300 on (melee_gx::gxbench)
+            if fr == 300 {
+                if let Some(n) = gx_bench {
+                    melee_gx::gxbench::capture(n);
+                }
             }
             let sd = pl.resync_seed();
             if std::env::var_os("SLPCHECK_SEEDLOG").is_some() {
@@ -878,6 +885,18 @@ pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
         sm.first = Some(f.clone());
     }
     sm.per_field = per_field;
+    if gx_bench.is_some() {
+        let sh = melee_engine::gxbridge::shim();
+        match sh.gx.bench_run(7) {
+            Some((n, it)) => {
+                let mut tot: Vec<(f64, f64, f64, f64)> = it.iter().map(|&(p, e, b)| (p + e + b, p, e, b)).collect();
+                tot.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let m = tot[tot.len() / 2];
+                println!("TIMING gxbench frames {n} iters {} decode ms/frame median {:.4} (process {:.4} end {:.4} take_back {:.4}) min {:.4} max {:.4}", tot.len(), m.0, m.1, m.2, m.3, tot[0].0, tot[tot.len() - 1].0);
+            }
+            None => println!("TIMING gxbench: nothing captured"),
+        }
+    }
     if let Some(t) = timer.as_mut() {
         print!("{}", t.summary());
         if melee_gx::gputime::on() {

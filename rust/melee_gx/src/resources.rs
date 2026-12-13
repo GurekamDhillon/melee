@@ -10,7 +10,7 @@ use std::sync::Arc;
 pub type GxData = Arc<[u8]>;
 
 /// Handle table. Handle 0 is null. A buffer registered twice keeps one handle (by address).
-#[derive(Default, Debug)]
+#[derive(Default, Debug, Clone)]
 pub struct Resources {
     by_handle: HashMap<u64, GxData>,
     by_ptr: HashMap<(usize, usize), u64>,

@@ -225,8 +225,8 @@ const BP_REG_DRAWDONE: u32 = 0x45;
 pub const GX_AUTO: u16 = 0xFFFF;
 
 /// The decode thread tops its spare Vecs up to SPARE_TOP when fewer than SPARE_LOW are left (see `Spares`).
-const SPARE_LOW: usize = 256;
-const SPARE_TOP: usize = 2048;
+pub(crate) const SPARE_LOW: usize = 256;
+pub(crate) const SPARE_TOP: usize = 2048;
 
 /// A frame decoded on the [`Gx::enable_async`] worker: its draws and the copy-clear the presenter needs.
 pub struct AsyncFrame {
@@ -445,8 +445,21 @@ impl Gx {
                 init();
                 // read once here: an env read takes std's ENV_LOCK, a static
                 let warn = std::env::var_os("MELEE_GX_WARN").is_some();
+                // (gxbench: a capture starts at a frame's first job)
+                let mut frame_start = true;
                 while let Ok(job) = jobs.recv() {
                     gate();
+                    if crate::gxbench::on() && !matches!(job, Job::Recycle(..)) {
+                        crate::gxbench::job(&st, || match &job {
+                            Job::Process(b, r, s) => crate::gxbench::BenchJob::Process(b.clone(), r.clone(), *s),
+                            Job::EndUnshown => crate::gxbench::BenchJob::EndUnshown,
+                            Job::End(..) => crate::gxbench::BenchJob::End,
+                            Job::Recycle(..) => unreachable!(),
+                        }, frame_start);
+                    }
+                    if !matches!(job, Job::Recycle(..)) {
+                        frame_start = matches!(job, Job::End(..) | Job::EndUnshown);
+                    }
                     let go = match job {
                         Job::Process(mut buf, res, state_only) => {
                             // spare Vecs of retired frames for this job's draws (one lock per pool, when low)
@@ -509,6 +522,11 @@ impl Gx {
             })
             .expect("gx decode thread");
         self.worker = Some(Worker { tx, frames, pool, sent: 0, got: 0, held: std::collections::VecDeque::new(), taken: 0 });
+    }
+    /// Replay a [`crate::gxbench::capture`] `iters` times with this Gx's pipeline cache (bench only).
+    pub fn bench_run(&self, iters: usize) -> Option<(usize, Vec<(f64, f64, f64)>)> {
+        let f = self.pipes.lock().unwrap().clone();
+        crate::gxbench::run(f.as_ref(), iters)
     }
     /// Give the decode thread the renderer's pipeline cache (see `pipes`).
     pub fn set_pipe_factory(&mut self, f: std::sync::Arc<crate::render::PipeFactory>) {

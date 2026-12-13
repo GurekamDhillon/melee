@@ -1566,6 +1566,18 @@ impl PipeFactory {
         Ok(None)
     }
 
+    /// [`Self::get_or_queue`] for a config the decode thread handed over: its key from [`Self::warm`]'s list when there
+    /// (the Arc is the one warm saw; no shader-config hash), the full path otherwise.
+    pub fn get_or_queue_arc(self: &std::sync::Arc<Self>, pc: &std::sync::Arc<crate::shader::PipelineConfig>) -> Result<Option<wgpu::RenderPipeline>, String> {
+        if self.queue().is_some() {
+            let known = self.warm_keys.lock().unwrap().get(&(std::sync::Arc::as_ptr(pc) as usize)).map(|(_, k)| k.clone());
+            if let Some(p) = known.and_then(|k| self.pipelines.lock().unwrap().get(&k).cloned()) {
+                return Ok(Some(p));
+            }
+        }
+        self.get_or_queue(pc)
+    }
+
     fn key(&self, pc: &crate::shader::PipelineConfig) -> PipelineKey {
         let known = self.wgsl_hashes.lock().unwrap().get(&pc.shader).copied();
         let wgsl_hash = match known {
@@ -2278,7 +2290,7 @@ impl Renderer {
     }
 
     fn pipeline(&mut self, d: &DrawCmd) -> Option<wgpu::RenderPipeline> {
-        match self.pipes.get_or_queue(&d.config) {
+        match self.pipes.get_or_queue_arc(&d.config) {
             Ok(p) => p,
             Err(e) => {
                 self.shader_errors.push(e);

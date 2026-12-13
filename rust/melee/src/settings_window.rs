@@ -63,6 +63,9 @@ pub fn sync_from_port(ini: &PortIni) -> i32 {
                 vol = n;
                 let _ = melee_audio::output::save_volume(n);
             }
+        } else if k == "widescreen" {
+            // his widescreen is the Aspect ratio's 16:9: both of our keys follow it (only where it changes the entry)
+            crate::display::save_widescreen_choice(v == "1");
         } else if crate::cfg::text(&k).as_deref() != Some(v.as_str()) {
             s.set_str(&k, &v);
         }

@@ -1,0 +1,213 @@
+{
+ "data": {
+  "id": 16054,
+  "title": "Cloud & Aerith",
+  "author": "shiggles",
+  "type": "costume",
+  "page_url": "https://ssbmnucleus.net/post/16054/cloud-aerith",
+  "download_url": "https://ssbmnucleus.net/api/public/v1/mods/16054/download",
+  "zip_url": "https://media.ssbmnucleus.net/posts/2022/08/post_16054/files.zip",
+  "files": [
+   {
+    "id": 12120,
+    "filename": "PlMsBk-Cloud-ANIMELEE v1.1.dat",
+    "file_type": "character_dat",
+    "character": "Marth",
+    "color": "Black",
+    "size": 621560,
+    "sha256": "8ec5bd161e0df699ea412f62e0fa2998e58877333f35ae54295b0236fa3b008f",
+    "download_url": "https://ssbmnucleus.net/api/public/v1/mods/16054/download?file=12120"
+   },
+   {
+    "id": 12121,
+    "filename": "PlMsGr-Cloud-ANIMELEE v1.1.dat",
+    "file_type": "character_dat",
+    "character": "Marth",
+    "color": "Green",
+    "size": 621560,
+    "sha256": "e99e9c01605acf22f6cc3c57a1000234a415484d292be68caa36b034d5062593",
+    "download_url": "https://ssbmnucleus.net/api/public/v1/mods/16054/download?file=12121"
+   },
+   {
+    "id": 12122,
+    "filename": "PlMsNr-Cloud-ANIMELEE v1.1.dat",
+    "file_type": "character_dat",
+    "character": "Marth",
+    "color": "Default",
+    "size": 619636,
+    "sha256": "f34d5ac34a8b807070b76cb4caa60e66e7e6b439eccda074605a88b110641aa7",
+    "download_url": "https://ssbmnucleus.net/api/public/v1/mods/16054/download?file=12122"
+   },
+   {
+    "id": 12123,
+    "filename": "PlMsRe-Cloud-ANIMELEE v1.1.dat",
+    "file_type": "character_dat",
+    "character": "Marth",
+    "color": "Red",
+    "size": 621560,
+    "sha256": "e96312d033a83dd46fba6a51777477b90553b94ace8efc5e0357e79b585b3de6",
+    "download_url": "https://ssbmnucleus.net/api/public/v1/mods/16054/download?file=12123"
+   },
+   {
+    "id": 12124,
+    "filename": "PlMsWh-Cloud-ANIMELEE v1.1.dat",
+    "file_type": "character_dat",
+    "character": "Marth",
+    "color": "White",
+    "size": 621560,
+    "sha256": "16c63dd94d3d1de5d756873eaf32a107dcbdfbdd6fb9fba8108e71a2f9ddd64d",
+    "download_url": "https://ssbmnucleus.net/api/public/v1/mods/16054/download?file=12124"
+   },
+   {
+    "id": 12125,
+    "filename": "PlPeBu-AERITH.dat",
+    "file_type": "character_dat",
+    "character": "Peach",
+    "color": "Blue",
+    "size": 548214,
+    "sha256": "1278a00239e0e74f7d3b728f00927fb57316db017eafb08ba00c39e23a82984e",
+    "download_url": "https://ssbmnucleus.net/api/public/v1/mods/16054/download?file=12125"
+   },
+   {
+    "id": 12129,
+    "filename": "PlPeYe-AERITH.dat",
+    "file_type": "character_dat",
+    "character": "Peach",
+    "color": "Yellow",
+    "size": 548214,
+    "sha256": "0229ffb11cca658afdab80a8cfeb3765c38442b770662d340f3a26c6baff9296",
+    "download_url": "https://ssbmnucleus.net/api/public/v1/mods/16054/download?file=12129"
+   }
+  ],
+  "archive_files": [
+   {
+    "filename": "PlMsBk-Cloud-ANIMELEE v1.1.dat",
+    "size": 621560
+   },
+   {
+    "filename": "PlMsBk-Cloud-ANIMELEE v1.1_GENERATED_csp.png",
+    "size": 22523
+   },
+   {
+    "filename": "PlMsBk-Cloud-ANIMELEE v1.1_GENERATED_stock.png",
+    "size": 757
+   },
+   {
+    "filename": "PlMsGr-Cloud-ANIMELEE v1.1.dat",
+    "size": 621560
+   },
+   {
+    "filename": "PlMsGr-Cloud-ANIMELEE v1.1_GENERATED_csp.png",
+    "size": 24839
+   },
+   {
+    "filename": "PlMsGr-Cloud-ANIMELEE v1.1_GENERATED_stock.png",
+    "size": 763
+   },
+   {
+    "filename": "PlMsNr-Cloud-ANIMELEE v1.1.dat",
+    "size": 619636
+   },
+   {
+    "filename": "PlMsNr-Cloud-ANIMELEE v1.1_GENERATED_csp.png",
+    "size": 24723
+   },
+   {
+    "filename": "PlMsNr-Cloud-ANIMELEE v1.1_GENERATED_stock.png",
+    "size": 801
+   },
+   {
+    "filename": "PlMsRe-Cloud-ANIMELEE v1.1.dat",
+    "size": 621560
+   },
+   {
+    "filename": "PlMsRe-Cloud-ANIMELEE v1.1_GENERATED_csp.png",
+    "size": 24353
+   },
+   {
+    "filename": "PlMsRe-Cloud-ANIMELEE v1.1_GENERATED_stock.png",
+    "size": 767
+   },
+   {
+    "filename": "PlMsWh-Cloud-ANIMELEE v1.1.dat",
+    "size": 621560
+   },
+   {
+    "filename": "PlMsWh-Cloud-ANIMELEE v1.1_GENERATED_csp.png",
+    "size": 24851
+   },
+   {
+    "filename": "PlMsWh-Cloud-ANIMELEE v1.1_GENERATED_stock.png",
+    "size": 764
+   },
+   {
+    "filename": "PlPeBu-AERITH.dat",
+    "size": 548214
+   },
+   {
+    "filename": "PlPeBu-AERITH_GENERATED_csp.png",
+    "size": 25019
+   },
+   {
+    "filename": "PlPeBu-AERITH_GENERATED_stock.png",
+    "size": 930
+   },
+   {
+    "filename": "PlPeGr-AERITH.dat",
+    "size": 548214
+   },
+   {
+    "filename": "PlPeGr-AERITH_GENERATED_csp.png",
+    "size": 25019
+   },
+   {
+    "filename": "PlPeGr-AERITH_GENERATED_stock.png",
+    "size": 882
+   },
+   {
+    "filename": "PlPeNr-AERITH.dat",
+    "size": 548210
+   },
+   {
+    "filename": "PlPeNr-AERITH_GENERATED_csp.png",
+    "size": 25019
+   },
+   {
+    "filename": "PlPeNr-AERITH_GENERATED_stock.png",
+    "size": 897
+   },
+   {
+    "filename": "PlPeWh-AERITH.dat",
+    "size": 548214
+   },
+   {
+    "filename": "PlPeWh-AERITH_GENERATED_csp.png",
+    "size": 25019
+   },
+   {
+    "filename": "PlPeWh-AERITH_GENERATED_stock.png",
+    "size": 918
+   },
+   {
+    "filename": "PlPeYe-AERITH.dat",
+    "size": 548214
+   },
+   {
+    "filename": "PlPeYe-AERITH_GENERATED_csp.png",
+    "size": 25050
+   },
+   {
+    "filename": "PlPeYe-AERITH_GENERATED_stock.png",
+    "size": 865
+   },
+   {
+    "filename": "screenshot_0.png",
+    "size": 746243
+   },
+   {
+    "filename": "screenshot_1.png",
+    "size": 891922
+   }
+  ]
+ }
+}

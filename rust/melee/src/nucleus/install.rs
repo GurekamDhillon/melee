@@ -259,8 +259,9 @@ fn costume_partner(f: usize) -> Option<usize> {
 /// The Cosmetics catalog is no longer written (its existing entries stay; it stays the "how I see everyone" system).
 /// Ice Climbers and Zelda are one unit with their partner file from the same post (Nana / Sheik of the same colour
 /// slot): a Popo or Zelda file without one, and a Nana or Sheik file alone, install nothing (the desktop's partner
-/// contract). Portraits and stock icons are not carried over yet (a skins_host skin's art is a gxtex file): such a
-/// skin shows the default art.
+/// contract). The post's portrait and stock icon (`csp`, `stock`: the media host's PNGs) are carried into the skin as
+/// `.gxtex` files (skin_store::write_mod); a file without them, or one whose picture cannot be converted, shows the
+/// default art.
 pub fn install_costumes(mods: &Path, post: &Post, files: Vec<CostumeIn>, log: &mut dyn FnMut(String)) -> Result<String, String> {
     use melee_engine::skins_host::{PartnerSource, SkinMod, SkinSource};
     let several = files.len() > 1;
@@ -332,9 +333,6 @@ pub fn install_costumes(mods: &Path, post: &Post, files: Vec<CostumeIn>, log: &m
                 }
             }
         };
-        if f.csp.is_some() || f.stock.is_some() {
-            log(format!("install {}: file {}: portraits and stock icons are not carried to additive skins yet - default art", post.id, f.file_id));
-        }
         let src = SkinSource {
             nucleus_mod: post.id,
             nucleus_file: f.file_id,
@@ -342,7 +340,7 @@ pub fn install_costumes(mods: &Path, post: &Post, files: Vec<CostumeIn>, log: &m
             partner: partner.as_ref().map(|p| PartnerSource { nucleus_file: p.0.file_id, sha256: melee_data::sysfiles::sha256(&p.0.data) }),
         };
         let prov = crate::skin_store::Provenance { title: costume_name(post.title, &f.color, several), author: post.author.to_string(), page_url: post.page.to_string() };
-        match crate::skin_store::write_mod(mods, &src, &prov, &f.data, partner.as_ref().map(|p| p.0.data.as_slice())) {
+        match crate::skin_store::write_mod(mods, &src, &prov, &f.data, partner.as_ref().map(|p| p.0.data.as_slice()), f.csp.as_deref(), f.stock.as_deref()) {
             Ok((dir, _, like)) => {
                 let id = crate::skin_store::mod_id(&src);
                 log(format!("install {}: file {} ({}): {id} ({} colour {like}{})", post.id, f.file_id, f.filename, FIGHTERS[fighter].label, partner.as_ref().map_or(String::new(), |p| format!(", with file {}", p.0.file_id))));
@@ -825,6 +823,26 @@ mod tests {
         assert!(j.contains("\"like\": 0") && j.contains("\"nucleus_file\": 7271") && j.contains("\"nucleus_mod\": 12816") && j.contains("\"retail\": \"peach\""), "{j}");
         // nothing in a Cosmetics catalog: only the one mod folder (and enabled.txt) in the mods dir
         assert!(!mods.join("skins").exists());
+        let _ = std::fs::remove_dir_all(&mods);
+    }
+
+    #[test]
+    fn nucleus_costume_carries_its_portrait_and_stock_icon() {
+        let mods = tmp_mods("peach_art");
+        let mut log = Vec::new();
+        let mut f = cin(7272, &["PlyPeach5K_Share_joint"]);
+        f.csp = Some(crate::skin_art::test_png(136, 188, &|_, _| [250, 120, 200, 255]));
+        f.stock = Some(b"not a png".to_vec());
+        let r = install_costumes(&mods, &post(12816), vec![f], &mut |l| log.push(l));
+        assert!(r.is_ok(), "{r:?} {log:?}");
+        let id = mods_in(&mods).remove(0);
+        let j = std::fs::read_to_string(mods.join(&id).join("mod.json")).unwrap();
+        let key = id.trim_start_matches("skins-nucleus-");
+        // the portrait is carried; the stock icon that is no picture is left out (default art), not fatal
+        assert!(j.contains(&format!("\"csp\": \"skins/{key}/csp.gxtex\"")) && !j.contains("\"stock\""), "{j}");
+        let g = std::fs::read(mods.join(&id).join(format!("files/skins/{key}/csp.gxtex"))).unwrap();
+        assert_eq!((&g[..4], g.len()), (&b"GXTX"[..], 64 + 136 * 188 * 2));
+        assert!(!log.iter().any(|l| l.contains("not carried to additive skins")), "{log:?}");
         let _ = std::fs::remove_dir_all(&mods);
     }
 

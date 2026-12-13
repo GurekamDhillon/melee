@@ -1,0 +1,297 @@
+//! First-launch install of the site's approved seed skins (skins everywhere, plan Task 10; the list is amendment A7
+//! §4): on a background thread after the game starts, every `seed: true` entry of the approved list not installed yet
+//! is fetched (skin_store) and staged, at most 64 skins and 100 MB a run, one download every 2 s. A marker
+//! `<mods>/.skins/seeded.json` (`{"list_version": N, "done": ["<sha hex>", ...]}`) records what was done: the same list
+//! again installs nothing, a higher `list_version` installs only the new seeds, and a run that could not reach the
+//! list or Nucleus is simply tried again at the next launch. A skin Nucleus has removed is skipped, never fatal.
+//!
+//! The list comes through the same interface as the exchange's (skin_exchange.rs): the real
+//! `GET /ladder/api/skins/approved` once the site serves it. Until then the launch does not ask
+//! (`MELEE_SKIN_SEEDS=1` turns the run on, for the box and tests).
+use crate::skin_exchange::ApprovedList;
+use melee_engine::skins_host::{hex32, SkinSource};
+use std::path::Path;
+use std::time::Duration;
+
+pub const MAX_SKINS: usize = 64;
+pub const MAX_BYTES: u64 = 100 << 20;
+pub const PACE: Duration = Duration::from_secs(2);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SeedResult {
+    pub installed: usize,
+    pub failed: usize,
+    pub skipped: usize,
+    /// the list could not be had (offline, the site's error): nothing was done, the next launch tries again
+    pub offline: bool,
+}
+
+/// Why one install did not happen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SeedErr {
+    /// the network, Nucleus busy: stop this run, try again at the next launch
+    Offline,
+    /// gone from Nucleus: skipped for good
+    Removed,
+    /// anything else (a mismatch, a refused file): counted as failed, tried again at the next launch
+    Other(String),
+}
+
+/// `<mods>/.skins/seeded.json`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Marker {
+    pub list_version: i64,
+    pub done: Vec<String>,
+}
+
+impl Marker {
+    pub fn load(p: &Path) -> Marker {
+        let Ok(t) = std::fs::read_to_string(p) else { return Marker::default() };
+        let Ok(j) = crate::cosmetics_import::Json::parse(&t) else { return Marker::default() };
+        use crate::cosmetics_import::Json;
+        let list_version = match j.get("list_version") {
+            Some(Json::Num(n)) => *n as i64,
+            _ => 0,
+        };
+        let done = match j.get("done") {
+            Some(Json::Arr(a)) => a.iter().filter_map(|v| v.str().map(str::to_string)).collect(),
+            _ => Vec::new(),
+        };
+        Marker { list_version, done }
+    }
+    pub fn save(&self, p: &Path) {
+        let t = format!("{{\"list_version\": {}, \"done\": [{}]}}\n", self.list_version, self.done.iter().map(|h| format!("\"{h}\"")).collect::<Vec<_>>().join(", "));
+        if let Some(d) = p.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let _ = crate::nucleus::queue::write_atomic(p, t.as_bytes());
+    }
+}
+
+/// The key a seed is recorded under: the main file's hash, plus the partner's when there is one.
+fn key(s: &SkinSource) -> String {
+    match s.partner {
+        None => s.hex(),
+        Some(p) => format!("{}+{}", s.hex(), hex32(&p.sha256)),
+    }
+}
+
+/// One run. `list`: the approved list (Err: not reachable). `installed`: already on this install. `install`: fetch and
+/// stage one skin, its size in bytes. `pace`: called between downloads (2 s in the game; nothing in tests).
+pub fn seed_skins(marker_path: &Path, list: Result<ApprovedList, String>, installed: &dyn Fn(&SkinSource) -> bool, install: &mut dyn FnMut(&SkinSource) -> Result<u64, SeedErr>, pace: &mut dyn FnMut()) -> SeedResult {
+    let mut r = SeedResult::default();
+    let list = match list {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("skins: seed list not reachable ({e}): tried again at the next launch");
+            r.offline = true;
+            return r;
+        }
+    };
+    let mut m = Marker::load(marker_path);
+    let seeds: Vec<&SkinSource> = list.skins.iter().filter(|e| e.seed).map(|e| &e.source).collect();
+    let todo: Vec<&SkinSource> = seeds.iter().copied().filter(|s| !m.done.contains(&key(s))).collect();
+    if todo.is_empty() {
+        m.list_version = m.list_version.max(list.list_version);
+        m.save(marker_path);
+        return r;
+    }
+    let (mut bytes, mut downloads, mut left) = (0u64, 0usize, false);
+    for s in todo {
+        if installed(s) {
+            r.skipped += 1;
+            m.done.push(key(s));
+            continue;
+        }
+        if downloads >= MAX_SKINS || bytes >= MAX_BYTES {
+            left = true;
+            break;
+        }
+        if downloads > 0 {
+            pace();
+        }
+        downloads += 1;
+        match install(s) {
+            Ok(n) => {
+                bytes += n;
+                r.installed += 1;
+                m.done.push(key(s));
+            }
+            Err(SeedErr::Removed) => {
+                eprintln!("skins: seed {} is gone from Nucleus: skipped", s.short());
+                r.skipped += 1;
+                m.done.push(key(s));
+            }
+            Err(SeedErr::Offline) => {
+                eprintln!("skins: seed {}: offline, the rest at the next launch", s.short());
+                r.failed += 1;
+                left = true;
+                break;
+            }
+            Err(SeedErr::Other(e)) => {
+                eprintln!("skins: seed {} not installed: {e}", s.short());
+                r.failed += 1;
+                left = true;
+            }
+        }
+    }
+    // the list version is taken only once every seed of it is done
+    if !left {
+        m.list_version = m.list_version.max(list.list_version);
+    }
+    m.save(marker_path);
+    eprintln!("skins: seeds: {} installed, {} skipped, {} failed (list version {})", r.installed, r.skipped, r.failed, list.list_version);
+    r
+}
+
+/// The launch's background run (`MELEE_SKIN_SEEDS=1` until the site serves the list): the list from the site, the
+/// installs through skin_store, staged for the next start (A2). Never on the game thread.
+pub fn start_at_launch(mods: Option<std::path::PathBuf>) {
+    if std::env::var("MELEE_SKIN_SEEDS").ok().as_deref() != Some("1") {
+        return;
+    }
+    let Some(mods) = mods else { return };
+    let _ = std::thread::Builder::new().name("skin seeds".into()).spawn(move || {
+        if !crate::skin_exchange::wait_out_netplay(Duration::from_secs(24 * 3600)) {
+            return;
+        }
+        let _s = melee_engine::arena::SysScope::enter();
+        let st = crate::skin_store::Store::from_env(Some(mods.clone()));
+        let on_disk = crate::skin_store::installed_sources(&mods);
+        let list = crate::skin_exchange::fetch_approved(&crate::ladder_api::base());
+        seed_skins(
+            &mods.join(".skins").join("seeded.json"),
+            list,
+            &|s| on_disk.iter().any(|d| d.sha256 == s.sha256 && d.partner == s.partner),
+            &mut |s| {
+                use crate::skin_store::FetchError as F;
+                st.fetch(s).map_err(|e| match e {
+                    F::Removed => SeedErr::Removed,
+                    F::Offline(_) | F::Busy(_) => SeedErr::Offline,
+                    e => SeedErr::Other(e.to_string()),
+                })?;
+                let n = std::fs::metadata(st.cached(&s.sha256)).map_or(0, |m| m.len());
+                st.install(s).map_err(SeedErr::Other)?;
+                Ok(n)
+            },
+            // between downloads; and never during a netplay session (nucleus/mod.rs): a match waits it out
+            &mut || {
+                std::thread::sleep(PACE);
+                crate::skin_exchange::wait_out_netplay(Duration::from_secs(24 * 3600));
+            },
+        );
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::skin_exchange::ApprovedEntry;
+
+    fn e(n: u8, seed: bool) -> ApprovedEntry {
+        ApprovedEntry {
+            source: SkinSource { nucleus_mod: 1, nucleus_file: n as i64, sha256: [n; 32], partner: None },
+            character: 2,
+            colour: 0,
+            title: String::new(),
+            author: String::new(),
+            page_url: String::new(),
+            seed,
+        }
+    }
+    fn list(v: i64, es: Vec<ApprovedEntry>) -> Result<ApprovedList, String> {
+        Ok(ApprovedList { list_version: v, skins: es })
+    }
+    fn marker(tag: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("skin_seed_{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d.join(".skins").join("seeded.json")
+    }
+
+    #[test]
+    fn first_launch_installs_seeds_once() {
+        let m = marker("once");
+        let mut got = Vec::new();
+        let mut paced = 0;
+        let r = seed_skins(&m, list(7, vec![e(1, true), e(2, false), e(3, true)]), &|_| false, &mut |s| {
+            got.push(s.nucleus_file);
+            Ok(10)
+        }, &mut || paced += 1);
+        assert_eq!((r.installed, r.skipped, r.failed, got, paced), (2, 0, 0, vec![1, 3], 1));
+        assert_eq!(Marker::load(&m).list_version, 7);
+        // the next launch: nothing
+        let r = seed_skins(&m, list(7, vec![e(1, true), e(2, false), e(3, true)]), &|_| false, &mut |_| panic!("no install"), &mut || {});
+        assert_eq!(r, SeedResult::default());
+    }
+
+    #[test]
+    fn first_launch_offline_retries_next_launch() {
+        let m = marker("offline");
+        // the list cannot be had: nothing done, nothing recorded
+        let r = seed_skins(&m, Err("offline".into()), &|_| false, &mut |_| panic!("no install"), &mut || {});
+        assert!(r.offline);
+        assert_eq!(Marker::load(&m), Marker::default());
+        // Nucleus offline after the first: the run stops, the rest at the next launch, the version not taken
+        let mut n = 0;
+        let r = seed_skins(&m, list(3, vec![e(1, true), e(2, true), e(3, true)]), &|_| false, &mut |_| {
+            n += 1;
+            if n == 1 { Ok(5) } else { Err(SeedErr::Offline) }
+        }, &mut || {});
+        assert_eq!((r.installed, r.failed), (1, 1));
+        assert_eq!(Marker::load(&m).list_version, 0);
+        let mut got = Vec::new();
+        let r = seed_skins(&m, list(3, vec![e(1, true), e(2, true), e(3, true)]), &|_| false, &mut |s| {
+            got.push(s.nucleus_file);
+            Ok(5)
+        }, &mut || {});
+        assert_eq!((r.installed, got), (2, vec![2, 3]));
+        assert_eq!(Marker::load(&m).list_version, 3);
+    }
+
+    #[test]
+    fn new_list_version_installs_only_new() {
+        let m = marker("bump");
+        seed_skins(&m, list(1, vec![e(1, true)]), &|_| false, &mut |_| Ok(1), &mut || {});
+        let mut got = Vec::new();
+        let r = seed_skins(&m, list(2, vec![e(1, true), e(4, true), e(5, false)]), &|_| false, &mut |s| {
+            got.push(s.nucleus_file);
+            Ok(1)
+        }, &mut || {});
+        assert_eq!((r.installed, got), (1, vec![4]));
+        assert_eq!(Marker::load(&m).list_version, 2);
+        // already installed some other way: recorded, not fetched
+        let r = seed_skins(&m, list(3, vec![e(6, true)]), &|s| s.nucleus_file == 6, &mut |_| panic!("no install"), &mut || {});
+        assert_eq!(r.skipped, 1);
+    }
+
+    #[test]
+    fn removed_skin_is_skipped_not_fatal() {
+        let m = marker("removed");
+        let mut got = Vec::new();
+        let r = seed_skins(&m, list(1, vec![e(1, true), e(2, true)]), &|_| false, &mut |s| {
+            got.push(s.nucleus_file);
+            if s.nucleus_file == 1 { Err(SeedErr::Removed) } else { Ok(1) }
+        }, &mut || {});
+        assert_eq!((r.installed, r.skipped, r.failed, got), (1, 1, 0, vec![1, 2]));
+        // never asked for again
+        let r = seed_skins(&m, list(1, vec![e(1, true), e(2, true)]), &|_| false, &mut |_| panic!("no install"), &mut || {});
+        assert_eq!(r, SeedResult::default());
+    }
+
+    #[test]
+    fn caps_per_run() {
+        let m = marker("caps");
+        let es: Vec<ApprovedEntry> = (0..70u8).map(|n| e(n, true)).collect();
+        let mut n = 0;
+        let r = seed_skins(&m, list(1, es.clone()), &|_| false, &mut |_| {
+            n += 1;
+            Ok(1)
+        }, &mut || {});
+        assert_eq!((r.installed, n), (MAX_SKINS, MAX_SKINS));
+        assert_eq!(Marker::load(&m).list_version, 0, "not all done: the version waits");
+        // 100 MB: two 60 MB skins, the second goes over and the third waits
+        let m = marker("bytes");
+        let r = seed_skins(&m, list(1, vec![e(1, true), e(2, true), e(3, true)]), &|_| false, &mut |_| Ok(60 << 20), &mut || {});
+        assert_eq!(r.installed, 2);
+    }
+}

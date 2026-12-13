@@ -592,6 +592,9 @@ pub fn clip(args: &[String]) -> ExitCode {
     }
     // `--skins MAP.json` (alias `--skin-map`, skin_map.rs): the render map's skins installed (fetched: the box map lists
     // approved skins only) and the per-port override set, before the mods mount
+    // no mods folder set: one made for this run (removed when the clip returns)
+    let (args_m, _skin_tmp) = crate::skin_map::ensure_mods_dir(args);
+    let args = &args_m[..];
     let margs = match crate::skin_map::apply_args(args, &path, true) {
         None => args.to_vec(),
         Some(Ok(ids)) => crate::skin_map::with_enabled(args, &ids),

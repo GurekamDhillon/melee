@@ -28,6 +28,7 @@ pub mod inlimits;
 pub mod json;
 pub mod procedure;
 pub mod queue;
+pub mod skin_report;
 pub mod stage;
 pub mod upload;
 

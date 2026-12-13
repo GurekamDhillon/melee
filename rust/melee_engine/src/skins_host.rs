@@ -121,10 +121,17 @@ pub struct Reg {
     pub finalized: bool,
     /// sk_sink: the messages (the engine logs them; the tests read them)
     pub log: Vec<String>,
+    /// The per-file check verdicts (skin_checks.rs) and the render check, while the registry is built; off (every
+    /// check runs, no render check) for a registry built by hand.
+    pub checks: crate::skin_checks::CheckStore,
+    pub guard: Option<&'static RenderGuard>,
+    /// The checks the last build answered from the cache / ran.
+    pub check_hits: u32,
+    pub check_runs: u32,
 }
 impl Default for Reg {
     fn default() -> Self {
-        Reg { c: Vec::new(), base: [0; SK_FK_MAX], first: [-1; SK_FK_MAX], added: [0; SK_FK_MAX], refused: 0, finalized: false, log: Vec::new() }
+        Reg { c: Vec::new(), base: [0; SK_FK_MAX], first: [-1; SK_FK_MAX], added: [0; SK_FK_MAX], refused: 0, finalized: false, log: Vec::new(), checks: Default::default(), guard: None, check_hits: 0, check_runs: 0 }
     }
 }
 
@@ -623,11 +630,11 @@ impl Rd<'_> {
     }
 
     /// Whether `payload/rel` hashes to `want` (read once, at most SK_SOURCE_MAX bytes); a refusal is logged with `key`.
-    fn hash_matches(&mut self, payload: &std::path::Path, rel: &str, want: &[u8; 32], what: &str, key: &str) -> bool {
+    fn hash_matches(&mut self, ck: &mut crate::skin_checks::CheckStore, payload: &std::path::Path, rel: &str, want: &[u8; 32], what: &str, key: &str) -> bool {
         let id = self.id;
-        match melee_core::inlimits::read_capped(&payload.join(rel), SK_SOURCE_MAX) {
-            Ok(b) => {
-                let got = melee_data::sysfiles::sha256(&b);
+        // the hash is read once a build per file (the check cache keys on it too)
+        match ck.sha(&payload.join(rel), SK_SOURCE_MAX) {
+            Ok(got) => {
                 if &got == want {
                     return true;
                 }
@@ -642,14 +649,19 @@ impl Rd<'_> {
     /// ((mod.json key, symbol)): [`crate::archive::check_loadable`], the parse, symbol and decode-cap checks the load
     /// (ftdata.c load_costume -> lbArchive_80017040) would otherwise assert on (lbarchive.c:24 / :87). A refused row
     /// leaves the fighter its retail costumes. A refusal is logged.
-    fn archive_has(&mut self, payload: &std::path::Path, rel: &str, syms: &[(&str, &str)], what: &str) -> bool {
+    /// The verdict is cached by the file's SHA-256 (skin_checks.rs; a change to what passes bumps CHECK_VERSION).
+    fn archive_has(&mut self, ck: &mut crate::skin_checks::CheckStore, payload: &std::path::Path, rel: &str, syms: &[(&str, &str)], what: &str) -> bool {
         let id = self.id;
-        let why = match melee_core::inlimits::read_capped(&payload.join(rel), COSTUME_FILE_MAX) {
-            Err(e) => format!("cannot be read ({e})"),
-            Ok(b) => match crate::archive::check_loadable(&b, syms) {
-                Ok(()) => return true,
-                Err(e) => e,
-            },
+        let f = payload.join(rel);
+        let check = std::iter::once("load".to_string()).chain(syms.iter().map(|(k, v)| format!("{k}={v}"))).collect::<Vec<_>>().join(" ");
+        let v = ck.verdict(&f, COSTUME_FILE_MAX, &check, || match melee_core::inlimits::read_capped(&f, COSTUME_FILE_MAX) {
+            // a read error is not a verdict on the bytes: not cached
+            Err(e) => (Err(format!("cannot be read ({e})")), false),
+            Ok(b) => (crate::archive::check_loadable(&b, syms).map(|()| 0), true),
+        });
+        let why = match v {
+            Ok(_) => return true,
+            Err(e) => e,
         };
         self.say(format!("skins: {id}: {what} {rel} {why} - refused, the fighter keeps its retail costumes"));
         false
@@ -813,7 +825,7 @@ fn read_doc(r: &mut Rd, reg: &mut Reg, root: i32, payload: &std::path::Path, tg:
         if !bad && r.strkey(v, "matanim", &mut s.matanim, SK_SYM, &what, false) < 0 {
             bad = true;
         }
-        if !bad && !r.archive_has(payload, &s.file, &[("joint", &s.joint), ("matanim", &s.matanim)], &what) {
+        if !bad && !r.archive_has(&mut reg.checks, payload, &s.file, &[("joint", &s.joint), ("matanim", &s.matanim)], &what) {
             reg.refused += 1;
             bad = true;
         }
@@ -881,7 +893,7 @@ fn read_doc(r: &mut Rd, reg: &mut Reg, root: i32, payload: &std::path::Path, tg:
                     if !ok {
                         r.say(format!("skins: {id}: {what} partner needs file (inside files/), joint, optional matanim"));
                         bad = true;
-                    } else if !r.archive_has(payload, &s.pfile, &[("partner joint", &s.pjoint), ("partner matanim", &s.pmat)], &what) {
+                    } else if !r.archive_has(&mut reg.checks, payload, &s.pfile, &[("partner joint", &s.pjoint), ("partner matanim", &s.pmat)], &what) {
                         reg.refused += 1;
                         bad = true;
                     } else {
@@ -898,7 +910,7 @@ fn read_doc(r: &mut Rd, reg: &mut Reg, root: i32, payload: &std::path::Path, tg:
                     Some(src) => {
                         // the hash of the bytes we hold, never the declared one alone (MU recomputes too:
                         // melee-unlocked docs/cosmetic-imports.md:332-333)
-                        let main_ok = r.hash_matches(payload, &s.file, &src.sha256, &what, "sha256");
+                        let main_ok = r.hash_matches(&mut reg.checks, payload, &s.file, &src.sha256, &what, "sha256");
                         // one unit: a named partner must be there and verify, or the whole row is refused; a sourced
                         // Popo / Zelda skin must name one (never a skinned Popo with a retail Nana, here or on the wire)
                         let partner_ok = match src.partner {
@@ -911,7 +923,7 @@ fn read_doc(r: &mut Rd, reg: &mut Reg, root: i32, payload: &std::path::Path, tg:
                                 r.say(format!("skins: {id}: {what} source.partner_sha256 needs a partner file - refused"));
                                 false
                             }
-                            Some(ps) => r.hash_matches(payload, &s.pfile, &ps.sha256, &what, "partner_sha256"),
+                            Some(ps) => r.hash_matches(&mut reg.checks, payload, &s.pfile, &ps.sha256, &what, "partner_sha256"),
                         };
                         if main_ok && partner_ok {
                             s.source = Some(src);
@@ -926,13 +938,13 @@ fn read_doc(r: &mut Rd, reg: &mut Reg, root: i32, payload: &std::path::Path, tg:
         // the render check (melee skin_guard.rs), main file and partner: refuse only what cannot be drawn without
         // the retail envelope halt; the retail costume stays. Never part of the skeleton verdict (judge_shareable).
         if !bad {
-            if let Some(g) = unsafe { (*core::ptr::addr_of!(GUARD)).as_ref() } {
+            if let Some(g) = reg.guard {
                 let mut files = vec![(fk, payload.join(&s.file), s.joint.clone())];
                 if s.partner && sk_partner_of(fk) >= 0 {
                     files.push((sk_partner_of(fk), payload.join(&s.pfile), s.pjoint.clone()));
                 }
                 for (k, f, joint) in files {
-                    match g(k, &f, &joint) {
+                    match reg.checks.verdict(&f, COSTUME_FILE_MAX, &format!("guard fk={k} joint={joint}"), || g(k, &f, &joint)) {
                         Ok(0) => {}
                         Ok(n) => r.say(format!("skins: {id}: {what}: {n} joint(s) the retail metal/cloak mesh weights lack an inverse bind matrix in {}; drawn with their rest-pose inverse", f.file_name().map_or(String::new(), |x| x.to_string_lossy().into_owned()))),
                         Err(e) => {
@@ -966,8 +978,20 @@ pub struct SkinMod {
 
 /// `gw_Skins_Build`'s body: every skin mod's mod.json, then sk_finalize. Returns the registry and the summary line.
 pub fn build(mods: &[SkinMod], base_fn: &dyn Fn(i32) -> i32, tg: &dyn Targets) -> Reg {
+    let (checks, guard) = unsafe {
+        let ck = match &*core::ptr::addr_of!(CHECK_CACHE) {
+            Some((p, v)) => crate::skin_checks::CheckStore::load(p, v),
+            None => crate::skin_checks::CheckStore::off(),
+        };
+        (ck, (*core::ptr::addr_of!(GUARD)).as_ref())
+    };
+    build_with(mods, base_fn, tg, checks, guard)
+}
+
+/// [`build`] with the check cache and the render check given (tests: a cache file of their own).
+pub fn build_with(mods: &[SkinMod], base_fn: &dyn Fn(i32) -> i32, tg: &dyn Targets, checks: crate::skin_checks::CheckStore, guard: Option<&'static RenderGuard>) -> Reg {
     let t0 = std::time::Instant::now();
-    let mut reg = Reg::default();
+    let mut reg = Reg { checks, guard, ..Reg::default() };
     let (mut read, mut bad) = (0, 0);
     for m in mods {
         read += 1;
@@ -984,6 +1008,19 @@ pub fn build(mods: &[SkinMod], base_fn: &dyn Fn(i32) -> i32, tg: &dyn Targets) -
             bad += 1;
         }
     }
+    let mut ck = std::mem::take(&mut reg.checks);
+    reg.guard = None;
+    if ck.enabled() {
+        ck.save();
+        reg.log.push(format!(
+            "skins: file checks: {} cached, {} run{}",
+            ck.hits,
+            ck.runs,
+            ck.discarded.as_ref().map(|d| format!(" (cache file not used: {d})")).unwrap_or_default()
+        ));
+    }
+    reg.check_hits = ck.hits;
+    reg.check_runs = ck.runs;
     reg.finalize(base_fn, &fighter_label);
     let (mut fighters, mut costumes) = (0, 0);
     for fk in 0..SK_FK_MAX {
@@ -1026,10 +1063,21 @@ static mut REG: Option<Reg> = None;
 static mut SUSPENDED: bool = false;
 static mut JUDGE: Option<ShareJudge> = None;
 static mut GUARD: Option<RenderGuard> = None;
+static mut CHECK_CACHE: Option<(std::path::PathBuf, String)> = None;
+
+/// The per-file check cache (skin_checks.rs) at `path`, its version from melee's skeleton rule `share_rule` and
+/// [`crate::skin_checks::CHECK_VERSION`]; None: every check runs every build. Set with the mods, before the first query.
+pub fn set_check_cache(path: Option<std::path::PathBuf>, share_rule: u32) {
+    unsafe {
+        CHECK_CACHE = path.map(|p| (p, crate::skin_checks::version(share_rule)));
+        REG = None;
+    }
+}
 
 /// The render check of one costume file (melee skin_guard.rs): (fighter kind, file, its joint symbol) -> Ok(joints
-/// drawn through the rest-pose fallback) or Err(why it is refused).
-pub type RenderGuard = Box<dyn Fn(i32, &std::path::Path, &str) -> Result<usize, String>>;
+/// drawn through the rest-pose fallback) or Err(why it is refused), and whether that verdict may be cached by the file's
+/// hash (false when it rests on something else that failed, such as a disc file that could not be read).
+pub type RenderGuard = Box<dyn Fn(i32, &std::path::Path, &str) -> (Result<usize, String>, bool)>;
 
 /// The render check run on every skin costume when the registry is built (main.rs). Set with the mods, before the
 /// first query; None: no check (the draw-time fallback still stands).
@@ -2023,6 +2071,123 @@ mod tests {
         assert_eq!((r.row(0, 5).unwrap().source.unwrap().nucleus_file, r.row(0, 6).unwrap().source.unwrap().nucleus_file), (100, 101));
         assert_eq!(r.find_by_sha(1, &hb), None);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The per-file check cache (skin_checks.rs) through [`build_with`]: two skin mods over synthetic archives, one
+    /// that loads and passes the render check, one with no archive at all.
+    mod check_cache {
+        use super::*;
+        use crate::skin_checks::{CheckStore, CHECK_VERSION};
+
+        struct Mods {
+            root: std::path::PathBuf,
+            mods: Vec<SkinMod>,
+            cache: std::path::PathBuf,
+        }
+        fn mods(tag: &str) -> Mods {
+            let root = src_dir(&format!("ck_{tag}"));
+            std::fs::write(root.join("s/junk.dat"), b"not an archive at all, but long enough for a header").unwrap();
+            let cos = |file: &str| format!(r#"{{"skin":{{"format":1,"target":{{"retail":"mario"}},"costumes":[{{"file":"{file}","joint":"J"}}]}}}}"#);
+            let mut mods = Vec::new();
+            for (id, file) in [("good", "s/b.dat"), ("junk", "s/junk.dat")] {
+                let dir = root.join(id);
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(dir.join("mod.json"), cos(file)).unwrap();
+                mods.push(SkinMod { id: id.into(), dir, payload: root.clone() });
+            }
+            let cache = root.join(".skins").join("checks.txt");
+            Mods { root, mods, cache }
+        }
+        /// A render check that passes everything (its runs are counted in Reg::check_runs).
+        fn guard() -> &'static RenderGuard {
+            Box::leak(Box::new(Box::new(|_: i32, _: &std::path::Path, _: &str| (Ok::<usize, String>(0), true)) as RenderGuard))
+        }
+        fn boot(m: &Mods, version: &str, g: &'static RenderGuard) -> Reg {
+            build_with(&m.mods, &base_fn, &T, CheckStore::load(&m.cache, version), Some(g))
+        }
+        fn taken(r: &Reg) -> i32 {
+            r.added.iter().sum()
+        }
+        const V: &str = "share4-checks1";
+
+        #[test]
+        fn warm_boot_checks_nothing_again() {
+            let m = mods("warm");
+            let g = guard();
+            let cold = boot(&m, V, g);
+            // good: load + render check; junk: load (refused before the render check)
+            assert_eq!((cold.check_runs, cold.check_hits, taken(&cold), cold.refused), (3, 0, 1, 1), "{:?}", cold.log);
+            assert!(m.cache.exists());
+            let warm = boot(&m, V, g);
+            assert_eq!((warm.check_runs, warm.check_hits, taken(&warm), warm.refused), (0, 3, 1, 1), "{:?}", warm.log);
+            assert!(logged(&warm, "file checks: 3 cached, 0 run"), "{:?}", warm.log);
+            // a changed file is a new hash: checked again, the other rows stay cached
+            std::fs::write(m.root.join("s/b.dat"), dat(&["J"], b"synthetic costume B, re-exported")).unwrap();
+            let again = boot(&m, V, g);
+            assert_eq!((again.check_runs, again.check_hits, taken(&again)), (2, 1, 1), "{:?}", again.log);
+            let _ = std::fs::remove_dir_all(&m.root);
+        }
+
+        #[test]
+        fn refused_stays_refused_warm() {
+            let m = mods("refused");
+            let g = guard();
+            let cold = boot(&m, V, g);
+            let warm = boot(&m, V, g);
+            assert_eq!(warm.check_runs, 0);
+            for r in [&cold, &warm] {
+                assert_eq!(r.refused, 1);
+                assert!(logged(r, "s/junk.dat is not an archive the game can load") && logged(r, "refused, the fighter keeps its retail costumes"), "{:?}", r.log);
+                assert!(r.c.iter().all(|c| !c.payload.join(&c.file).ends_with("junk.dat")));
+            }
+            // a cached render-check refusal too
+            let refuse: &'static RenderGuard = Box::leak(Box::new(Box::new(|_: i32, _: &std::path::Path, _: &str| (Err("a needed joint is past the skin's tree".to_string()), true)) as RenderGuard));
+            let _ = std::fs::remove_file(&m.cache);
+            let cold = boot(&m, V, refuse);
+            let warm = boot(&m, V, g);
+            assert_eq!((warm.check_runs, taken(&warm), warm.refused), (0, 0, 2), "{:?}", warm.log);
+            assert!(logged(&cold, "refused by the render check: a needed joint") && logged(&warm, "refused by the render check: a needed joint"), "{:?}", warm.log);
+            let _ = std::fs::remove_dir_all(&m.root);
+        }
+
+        #[test]
+        fn stale_version_is_rechecked() {
+            let m = mods("stale");
+            let g = guard();
+            boot(&m, V, g);
+            let next = format!("share4-checks{}", CHECK_VERSION + 1);
+            let r = boot(&m, &next, g);
+            assert_eq!((r.check_runs, r.check_hits, taken(&r), r.refused), (3, 0, 1, 1), "{:?}", r.log);
+            assert!(logged(&r, "cache file not used: version share4-checks1"), "{:?}", r.log);
+            // rewritten under the new version: warm again
+            let r = boot(&m, &next, g);
+            assert_eq!((r.check_runs, r.check_hits), (0, 3));
+            assert_eq!(crate::skin_checks::version(4), V.replace('1', &CHECK_VERSION.to_string()));
+            let _ = std::fs::remove_dir_all(&m.root);
+        }
+
+        #[test]
+        fn corrupt_cache_falls_back_to_a_full_check() {
+            let m = mods("corrupt");
+            let g = guard();
+            boot(&m, V, g);
+            let good = std::fs::read(&m.cache).unwrap();
+            let damaged: [Vec<u8>; 4] = [good[..good.len() / 2].to_vec(), vec![0xFF, 0xFE, 0, 7, 9], b"melee-skin-checks 1\nversion share4-checks1\nnonsense\n".to_vec(), Vec::new()];
+            for (i, bad) in damaged.iter().enumerate() {
+                std::fs::write(&m.cache, bad).unwrap();
+                let r = boot(&m, V, g);
+                assert_eq!((r.check_runs, r.check_hits, taken(&r), r.refused), (3, 0, 1, 1), "case {i}: {:?}", r.log);
+                assert!(logged(&r, "cache file not used"), "case {i}");
+                // rewritten whole
+                assert_eq!(std::fs::read(&m.cache).unwrap(), good, "case {i}");
+            }
+            // a cache path that cannot be read (a directory) is no refusal either, only every check run
+            let _ = std::fs::remove_file(&m.cache);
+            std::fs::create_dir_all(&m.cache).unwrap();
+            let r = boot(&m, V, g);
+            assert_eq!((r.check_runs, taken(&r), r.refused), (3, 1, 1), "{:?}", r.log);
+            let _ = std::fs::remove_dir_all(&m.root);
+        }
     }
 
     /// A mod.json naming a symbol its archive lacks (the Falcon skin that aborted the game in lbarchive.c:87), or a

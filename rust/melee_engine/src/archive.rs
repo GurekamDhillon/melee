@@ -256,6 +256,8 @@ pub unsafe fn decode(src: *mut u8, file_size: usize) -> Result<Decoded, String> 
 /// its allocation caps (`GcDecoder`'s ARRAY_CAP_MIN / TOTAL_CAP_MIN: host_parse answers -1, lbarchive.c:24 again).
 /// The decode runs in prepare mode on the system heap and is dropped: no game state is written. Err: why not, as a
 /// phrase after the file's name.
+/// Its verdicts on skin costumes are cached by the file's SHA-256 (skin_checks.rs): a change to what passes here
+/// (or in [`decode`]'s caps) bumps [`crate::skin_checks::CHECK_VERSION`].
 pub fn check_loadable(file: &[u8], syms: &[(&str, &str)]) -> Result<(), String> {
     let dat = DatArchive::parse(file).map_err(|e| format!("is not an archive the game can load ({e})"))?;
     if let Some((what, n)) = syms.iter().find(|(_, n)| !n.is_empty() && dat.public_offset(n).is_none()) {

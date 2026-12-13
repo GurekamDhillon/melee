@@ -1169,6 +1169,8 @@ fn engine_gdmods_overlay(args: &[String]) -> Result<Option<melee_engine::gcm::Ov
     skin_share::install(&m.dir, iso_path(args).ok());
     // the render check of every skin costume (skin_guard.rs): refuses only what cannot be drawn without the retail halt
     skin_guard::install(iso_path(args).ok());
+    // their per-file verdicts, cached by each file's SHA-256 beside the judge's (melee_engine skin_checks.rs)
+    melee_engine::skins_host::set_check_cache(Some(m.dir.join(".skins").join("checks.txt")), skin_share::SHARE_RULE);
     // the site's approved seed skins, once a process, on a background thread (skin_seed.rs; off until the site serves
     // the list: MELEE_SKIN_SEEDS=1)
     {

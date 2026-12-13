@@ -212,6 +212,8 @@ fn bindable(d: &Dat, t: &Tree, i: usize) -> Result<bool, String> {
 /// The render check of one costume file against its fighter's `PlXx.dat` (None: not on hand, the second mesh is not
 /// checked). Ok(n): accepted, `n` joints drawn through the rest-pose fallback. Err: why it is refused.
 /// `joint`: the costume's declared joint symbol (mod.json), the root the game loads.
+/// Its verdicts are cached by the skin's SHA-256: a change to what passes here bumps
+/// `melee_engine::skin_checks::CHECK_VERSION`.
 pub fn check(skin: &[u8], joint: &str, fighter: Option<&[u8]>) -> Result<usize, String> {
     let sd = Dat::parse(skin)?;
     let top = sd.root(|n| n == joint).ok_or_else(|| format!("no {joint} root in the file"))?;
@@ -288,7 +290,11 @@ pub fn check(skin: &[u8], joint: &str, fighter: Option<&[u8]>) -> Result<usize, 
 pub fn install(iso: Option<String>) {
     let cache: std::sync::Mutex<HashMap<String, Option<Vec<u8>>>> = Default::default();
     melee_engine::skins_host::set_render_guard(Some(Box::new(move |fk: i32, file: &std::path::Path, joint: &str| {
-        let skin = melee_core::inlimits::read_capped(file, MAX_DAT).map_err(|e| format!("{}: {e}", file.display()))?;
+        // the verdict is cached by the skin's hash (melee_engine skin_checks.rs) unless it rests on a read that failed
+        let skin = match melee_core::inlimits::read_capped(file, MAX_DAT) {
+            Ok(b) => b,
+            Err(e) => return (Err(format!("{}: {e}", file.display())), false),
+        };
         let pl = usize::try_from(fk).ok().and_then(|k| crate::nucleus::catalog::FIGHTERS.get(k)).map(|f| format!("Pl{}.dat", f.pl));
         let mut c = cache.lock().unwrap_or_else(|e| e.into_inner());
         let fighter = match &pl {
@@ -298,7 +304,9 @@ pub fn install(iso: Option<String>) {
                 .clone(),
             None => None,
         };
-        check(&skin, joint, fighter.as_deref())
+        // a retail fighter whose PlXx.dat the disc did not give is checked without it: not a verdict to keep
+        let cacheable = pl.is_none() || fighter.is_some();
+        (check(&skin, joint, fighter.as_deref()), cacheable)
     })));
 }
 

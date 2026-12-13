@@ -106,6 +106,8 @@ pub fn hex32(h: &[u8; 32]) -> String {
 
 /// The largest costume file a sourced row hashes (a retail costume is well under 1 MiB).
 const SK_SOURCE_MAX: usize = 8 << 20;
+// one read cap for a costume file: the check cache's hash memo (skin_checks.rs) serves both readers
+const _: () = assert!(SK_SOURCE_MAX == COSTUME_FILE_MAX);
 
 /// The largest costume file the registry's symbol check reads (any skin row; over it the row is refused, logged), and
 /// the mods overlay's check of a retail costume replacement (melee mods.rs `guard_costumes`).
@@ -1012,6 +1014,8 @@ pub fn build_with(mods: &[SkinMod], base_fn: &dyn Fn(i32) -> i32, tg: &dyn Targe
     reg.guard = None;
     if ck.enabled() {
         ck.save();
+    }
+    if ck.hits + ck.runs > 0 {
         reg.log.push(format!(
             "skins: file checks: {} cached, {} run{}",
             ck.hits,
@@ -2125,6 +2129,8 @@ mod tests {
             std::fs::write(m.root.join("s/b.dat"), dat(&["J"], b"synthetic costume B, re-exported")).unwrap();
             let again = boot(&m, V, g);
             assert_eq!((again.check_runs, again.check_hits, taken(&again)), (2, 1, 1), "{:?}", again.log);
+            // the old bytes' verdicts are dropped from the file, only this build's are kept
+            assert!(std::fs::read_to_string(&m.cache).unwrap().ends_with("end 3\n"));
             let _ = std::fs::remove_dir_all(&m.root);
         }
 

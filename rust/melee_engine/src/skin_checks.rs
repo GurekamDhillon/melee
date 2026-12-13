@@ -39,6 +39,9 @@ pub fn version(share_rule: u32) -> String {
     format!("share{share_rule}-checks{CHECK_VERSION}")
 }
 
+/// The disc is not part of the key: the render check's PlXx.dat, like the judge's vanilla costumes (skin_share.rs),
+/// is taken to be the one retail disc's. A verdict reached without its disc file is never cached.
+///
 /// A verdict: Ok(the render check's rest-pose fallback joints; 0 for the load check) or Err(why refused).
 pub type Verdict = Result<usize, String>;
 
@@ -49,6 +52,8 @@ pub struct CheckStore {
     version: String,
     entries: BTreeMap<(String, String), Verdict>,
     shas: HashMap<PathBuf, [u8; 32]>,
+    /// The entries this build asked for: only they are written back (a removed or re-exported skin's go).
+    used: std::collections::BTreeSet<(String, String)>,
     dirty: bool,
     /// Checks answered from the cache / run this build.
     pub hits: u32,
@@ -106,9 +111,12 @@ impl CheckStore {
     /// be read, is not). With the cache off, or a file that cannot be hashed, `run` always runs.
     pub fn verdict(&mut self, file: &Path, max: usize, check: &str, run: impl FnOnce() -> (Verdict, bool)) -> Verdict {
         let key = if self.enabled() { self.sha(file, max).ok().map(|h| (crate::skins_host::hex32(&h), clean(check))) } else { None };
-        if let Some(v) = key.as_ref().and_then(|k| self.entries.get(k)) {
-            self.hits += 1;
-            return v.clone();
+        if let Some(k) = &key {
+            self.used.insert(k.clone());
+            if let Some(v) = self.entries.get(k) {
+                self.hits += 1;
+                return v.clone();
+            }
         }
         self.runs += 1;
         let (v, cacheable) = run();
@@ -122,7 +130,12 @@ impl CheckStore {
     /// Write the cache when this build changed it (temp file + rename; a failed write leaves the old file, which is
     /// only a cache).
     pub fn save(&mut self) {
-        let Some(path) = self.path.as_ref().filter(|_| self.dirty) else { return };
+        let stale = self.entries.len() != self.used.len();
+        if stale {
+            let used = &self.used;
+            self.entries.retain(|k, _| used.contains(k));
+        }
+        let Some(path) = self.path.as_ref().filter(|_| self.dirty || stale) else { return };
         let mut t = format!("{MAGIC}\nversion {}\n", self.version);
         for ((sha, check), v) in &self.entries {
             match v {

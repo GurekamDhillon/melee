@@ -20,6 +20,23 @@ use std::path::{Path, PathBuf};
 /// 3 (Dec 12): in the rest pose, -0.0 equals +0.0 (cosmetics::same_rest); nothing else changes.
 pub const SHARE_RULE: u32 = 3;
 
+/// The oldest verdict rule that may light ONLINE SAFE (owner decision, Dec 12: the skins-judge-v4 rule). Under an older
+/// [`SHARE_RULE`] every sourced skin stays local only (OFFLINE ONLY on the select, never announced by the exchange,
+/// never a port override); bumping SHARE_RULE to 4 lights it with no other change.
+pub const ONLINE_SAFE_RULE: u32 = 4;
+
+/// The verdicts as the game uses them under `rule`: unchanged from [`ONLINE_SAFE_RULE`] on, all local only before.
+pub fn clamp(verdicts: Vec<bool>, rule: u32) -> Vec<bool> {
+    if rule >= ONLINE_SAFE_RULE {
+        return verdicts;
+    }
+    let n = verdicts.iter().filter(|v| **v).count();
+    if n > 0 {
+        eprintln!("skins: {n} skin(s) pass the skeleton check under rule {rule}: kept OFFLINE ONLY until rule {ONLINE_SAFE_RULE}");
+    }
+    vec![false; verdicts.len()]
+}
+
 /// The largest costume file judged (as skins_host hashes).
 const MAX_DAT: usize = 8 << 20;
 
@@ -183,13 +200,23 @@ pub fn install(mods: &Path, iso: Option<String>) {
     melee_engine::skins_host::set_share_judge(Some(Box::new(move |rows: &[ShareRow]| {
         let mut disc = iso.as_deref().and_then(|p| melee_engine::gcm::Gcm::open(p).ok());
         let mut vanilla = |f: &str| disc.as_mut().and_then(|d| d.read(f).ok());
-        judge(rows, Some(&cache), &mut vanilla)
+        clamp(judge(rows, Some(&cache), &mut vanilla), SHARE_RULE)
     })));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn online_safe_waits_for_rule_4() {
+        assert_eq!(clamp(vec![true, false, true], 3), [false, false, false]);
+        assert_eq!(clamp(vec![true, false, true], ONLINE_SAFE_RULE), [true, false, true]);
+        assert_eq!(clamp(vec![true], 5), [true]);
+        // this build's rule: nothing online safe before skins-judge-v4 bumps it
+        let now = clamp(vec![true; 4], SHARE_RULE);
+        assert_eq!(now.iter().any(|v| *v), SHARE_RULE >= 4);
+    }
 
     /// A minimal HSD archive: one `<sym>_Share_joint` root over a chain of three joints, the second translated by
     /// `trans`, and `tex` trailing data bytes (a stand-in for texture data, which the rule ignores).

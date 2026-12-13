@@ -98,6 +98,13 @@ pub fn seed_skins(marker_path: &Path, list: Result<ApprovedList, String>, instal
     }
     let (mut bytes, mut downloads, mut left) = (0u64, 0usize, false);
     for s in todo {
+        // blocked (skin_exchange::BLOCKED): not installed, not recorded (a later run takes it once it is unblocked)
+        if let Some(why) = crate::skin_exchange::blocked(s) {
+            eprintln!("skins: seed {} blocked: {why}", s.short());
+            r.skipped += 1;
+            left = true;
+            continue;
+        }
         if installed(s) {
             r.skipped += 1;
             m.done.push(key(s));
@@ -276,6 +283,22 @@ mod tests {
         // never asked for again
         let r = seed_skins(&m, list(1, vec![e(1, true), e(2, true)]), &|_| false, &mut |_| panic!("no install"), &mut || {});
         assert_eq!(r, SeedResult::default());
+    }
+
+    #[test]
+    fn blocked_seed_is_skipped_and_not_recorded() {
+        let m = marker("blocked");
+        let mut bad = e(9, true);
+        bad.source.sha256 = SkinSource::parse_hex(crate::skin_exchange::BLOCKED[0].0).unwrap();
+        let mut got = Vec::new();
+        let r = seed_skins(&m, list(1, vec![bad.clone(), e(2, true)]), &|_| false, &mut |s| {
+            got.push(s.nucleus_file);
+            Ok(1)
+        }, &mut || {});
+        assert_eq!((r.installed, r.skipped, got), (1, 1, vec![2]));
+        let mk = Marker::load(&m);
+        assert!(!mk.done.contains(&bad.source.hex()));
+        assert_eq!(mk.list_version, 0, "the version waits for the blocked one");
     }
 
     #[test]

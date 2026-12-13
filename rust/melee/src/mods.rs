@@ -34,14 +34,20 @@ pub struct Mods {
 }
 
 impl Mods {
-    /// `MELEE_MODS_DIR` or `mods_dir=` in settings.cfg (None when unset or `MELEE_MODS=0`).
+    /// `MELEE_MODS_DIR` or `mods_dir=` in settings.cfg, else `<exe dir>/mods` when it exists (None when neither, or
+    /// `MELEE_MODS=0`).
     pub fn from_env() -> Result<Option<Mods>, String> {
         if !crate::cfg::flag("mods", true) {
             return Ok(None);
         }
         match crate::cfg::text("mods_dir") {
             Some(d) => Mods::open(Path::new(&d), None).map(Some),
-            None => Ok(None),
+            // a release install sets nothing: `<exe dir>/mods` once something (the CSS quick-vault drawer's first
+            // install) has made it
+            None => match crate::skin_store::exe_mods_dir().filter(|d| d.is_dir()) {
+                Some(d) => Mods::open(&d, None).map(Some),
+                None => Ok(None),
+            },
         }
     }
 

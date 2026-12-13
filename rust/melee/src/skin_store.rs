@@ -95,6 +95,20 @@ pub fn mods_dir() -> Option<PathBuf> {
     crate::cfg::text("mods_dir").map(PathBuf::from)
 }
 
+/// The player's mods folder: [`mods_dir`], else `<exe dir>/mods` (a fresh release install sets nothing: the
+/// quick-vault drawer installs there and mods.rs mounts it from the next launch). None with `MELEE_MODS=0`.
+pub fn player_mods_dir() -> Option<PathBuf> {
+    if !crate::cfg::flag("mods", true) {
+        return None;
+    }
+    mods_dir().or_else(exe_mods_dir)
+}
+
+/// `<exe dir>/mods` (the Nucleus engine's default too, nucleus/mod.rs).
+pub fn exe_mods_dir() -> Option<PathBuf> {
+    std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("mods")))
+}
+
 /// `MELEE_SKIN_CACHE`, else `<mods>/.skins/cache` (else `.skins/cache` beside the executable).
 pub fn cache_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("MELEE_SKIN_CACHE").filter(|d| !d.is_empty()) {

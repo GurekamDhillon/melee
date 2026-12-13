@@ -1,0 +1,29 @@
+# menu_drawer_chat.sh side B after game 1: back on the online select for game 2 (the set's link kept, not locked in
+# yet), pick a fighter, R opens the quick-vault drawer on this port; with it open: D-pad Up, Up (quick chat 0x88 must
+# NOT open or send) and Z + Up (the controller chat keyboard must NOT open), held open while A chats; R closes it;
+# then quick chat Up, Right (must send), then Start once
+until 8
+120 0000 0 0
+24 0000 0 100
+10 0000 0 0
+16 0000 100 0
+10 0000 0 0
+2 0100 0 0
+40 0000 0 0
+2 0020 0 0
+30 0000 0 0
+2 0008 0 0
+20 0000 0 0
+2 0008 0 0
+20 0000 0 0
+6 0018 0 0
+20 0000 0 0
+300 0000 0 0
+2 0020 0 0
+60 0000 0 0
+2 0008 0 0
+20 0000 0 0
+2 0002 0 0
+60 0000 0 0
+2 1000 0 0
+900 0000 0 0

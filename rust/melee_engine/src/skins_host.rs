@@ -1170,12 +1170,26 @@ pub fn NameCK(ck: i32, costume: i32) -> Option<&'static str> {
     }
     live()?.row(fk, costume).map(|r| r.name.as_str())
 }
-/// The skin rows of `ck` in cycle order, as (absolute costume, name, shareable): the CSS quick-vault drawer's list
-/// (melee_modes nucleus_drawer, MELEE_NUCLEUS_PROBE). Empty without skins for that fighter.
-pub fn RowsCK(ck: i32) -> Vec<(u8, String, bool)> {
+/// One skin row of a fighter for the CSS quick-vault drawer (melee skin_drawer.rs).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DrawerRow {
+    /// The absolute costume index (the door's costume when worn).
+    pub costume: u8,
+    pub name: String,
+    /// The skeleton verdict (and its rule clamp, skin_share.rs): may leave this machine.
+    pub shareable: bool,
+    /// The retail colour it stands in for.
+    pub like: i32,
+    pub source: Option<SkinSource>,
+}
+
+/// The skin rows of `ck` in cycle order: the drawer's installed list. Empty without skins for that fighter.
+pub fn DrawerRowsCK(ck: i32) -> Vec<DrawerRow> {
     let fk = sk_fk(ck);
     let Some(r) = live().filter(|_| fk >= 0) else { return Vec::new() };
-    (0..r.total(fk)).filter_map(|i| r.row(fk, i).map(|c| (i.clamp(0, 255) as u8, c.name.clone(), c.shareable))).collect()
+    (0..r.total(fk))
+        .filter_map(|i| r.row(fk, i).map(|c| DrawerRow { costume: i.clamp(0, 255) as u8, name: c.name.clone(), shareable: c.shareable && c.source.is_some(), like: c.like, source: c.source }))
+        .collect()
 }
 pub fn ToWireCK(ck: i32, color: i32) -> i32 {
     let fk = sk_fk(ck);

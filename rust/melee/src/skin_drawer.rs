@@ -1,0 +1,471 @@
+//! The data behind the CSS quick-vault drawer (melee_modes nucleus_drawer.rs), the player's skin UI on a plain release
+//! install (no CLI, no environment): a fighter's rows are its installed skins (skins_host, this run's costume table)
+//! and the approved-list skins for it not installed yet; A on one of those queues its install here.
+//!
+//! The approved list: the site's (`GET /ladder/api/skins/approved`, skin_exchange::fetch_approved, asked once a launch
+//! on a background thread and cached as `<mods>/.skins/approved.json`) WINS; else the copy cached from an earlier
+//! launch; else the list built into the exe, `tools/rust-port/skins/alpha-seed.json` (the owner's seven Nucleus posts:
+//! post id, file id, fighter, colour, SHA-256, no skin data). The site answers 404 until it serves the list: that is
+//! the built-in list, quietly.
+//!
+//! Installs: one worker thread, one skin after another, through skin_store (download from Nucleus, SHA-256 verified,
+//! staged as `<mods>/skins-nucleus-<sha16>` with its portrait and stock icon carried). NO NETWORK OR DISK WORK ON THE
+//! GAME THREAD (it only takes a short lock to read the states and queue a request) AND NONE DURING A NETPLAY SESSION:
+//! a request from the online select or while a rollback game is alive is refused, and the worker waits a session out
+//! before each download. The costume table is fixed while the game runs, so an installed skin shows from the next
+//! launch (the drawer says so).
+//!
+//! The mods folder: `mods_dir=` / `MELEE_MODS_DIR`, else `<exe dir>/mods` (skin_store::player_mods_dir), which the
+//! first install makes and the next launch mounts (mods.rs).
+use crate::skin_exchange::{ApprovedEntry, ApprovedList};
+use melee_engine::skins_host::{self, SkinSource};
+use melee_modes::tu::nucleus_drawer::{Ask, Host, Row, RowState};
+use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
+
+/// The list built into the exe (data only: ids, fighters, colours, hashes).
+const BUILTIN: &str = include_str!("../../../tools/rust-port/skins/alpha-seed.json");
+
+/// Where the approved list came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListFrom {
+    Site,
+    Cached,
+    Builtin,
+}
+
+/// The list the drawer offers: the site's when it answered, else the cached copy, else the built-in one.
+pub fn pick_list(site: Option<ApprovedList>, cached: Option<ApprovedList>, builtin: ApprovedList) -> (ApprovedList, ListFrom) {
+    match (site, cached) {
+        (Some(s), _) => (s, ListFrom::Site),
+        (None, Some(c)) => (c, ListFrom::Cached),
+        (None, None) => (builtin, ListFrom::Builtin),
+    }
+}
+
+/// The built-in list, parsed (a bad file is a build bug: the unit test parses it).
+pub fn builtin() -> ApprovedList {
+    ApprovedList::parse(BUILTIN).unwrap_or_default()
+}
+
+/// The log line for the site's answer, None when there is nothing worth a line (a 404: the site does not serve the
+/// list yet, the built-in one stands).
+pub fn site_note(r: &Result<ApprovedList, String>) -> Option<String> {
+    match r {
+        Ok(l) => Some(format!("skins: approved list from the site: {} skin(s), version {}", l.skins.len(), l.list_version)),
+        Err(e) if e.contains("HTTP 404") => None,
+        Err(e) => Some(format!("skins: approved list not fetched ({e}): the saved or built-in list")),
+    }
+}
+
+/// An approved entry's handle: the first 8 bytes of its SHA-256 (0 is kept for "no source").
+pub fn key_of(s: &SkinSource) -> u64 {
+    u64::from_be_bytes(s.sha256[..8].try_into().unwrap_or([0; 8])).max(1)
+}
+
+fn same(a: &SkinSource, b: &SkinSource) -> bool {
+    a.sha256 == b.sha256 && a.partner.map(|p| p.sha256) == b.partner.map(|p| p.sha256)
+}
+
+/// One install's progress.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Job {
+    Queued,
+    Running,
+    Done,
+    Failed(String),
+}
+
+/// The install queue (pure: the worker and the drawer drive it; unit tested).
+#[derive(Default)]
+pub struct Jobs {
+    pub state: HashMap<u64, Job>,
+    pub todo: VecDeque<SkinSource>,
+}
+
+impl Jobs {
+    /// A on a not-installed row. `online`: a netplay session or the online select is up.
+    pub fn request(&mut self, src: &SkinSource, online: bool) -> Ask {
+        if online {
+            return Ask::Online;
+        }
+        let k = key_of(src);
+        match self.state.get(&k) {
+            Some(Job::Queued | Job::Running | Job::Done) => Ask::Refused,
+            _ => {
+                self.state.insert(k, Job::Queued);
+                self.todo.push_back(*src);
+                Ask::Queued
+            }
+        }
+    }
+    /// The worker takes the next install.
+    pub fn next(&mut self) -> Option<SkinSource> {
+        let s = self.todo.pop_front()?;
+        self.state.insert(key_of(&s), Job::Running);
+        Some(s)
+    }
+    pub fn finish(&mut self, src: &SkinSource, r: Result<(), String>) {
+        self.state.insert(key_of(src), match r {
+            Ok(()) => Job::Done,
+            Err(e) => Job::Failed(e),
+        });
+    }
+    /// A not-installed approved row's state. `on_disk`: staged in the mods folder already (an earlier run, or this one).
+    pub fn row_state(&self, src: &SkinSource, on_disk: bool) -> RowState {
+        match self.state.get(&key_of(src)) {
+            Some(Job::Queued | Job::Running) => RowState::Installing,
+            Some(Job::Done) => RowState::Staged,
+            Some(Job::Failed(_)) => RowState::Failed,
+            None if on_disk => RowState::Staged,
+            None => RowState::Get,
+        }
+    }
+}
+
+/// The retail colour's word (the menu font's ASCII), from the fighter's colour code.
+fn colour_word(ck: i32, like: i32) -> &'static str {
+    let fk = skins_host::ck_to_fk(ck);
+    let code = usize::try_from(fk).ok().and_then(|f| crate::nucleus::catalog::FIGHTERS.get(f)).and_then(|f| f.colours.split(',').nth(usize::try_from(like).ok()?));
+    match code.unwrap_or("") {
+        "Nr" => "Default",
+        "Re" => "Red",
+        "Bu" => "Blue",
+        "Gr" => "Green",
+        "Ye" => "Yellow",
+        "Wh" => "White",
+        "Bk" => "Black",
+        "Pi" => "Pink",
+        "Aq" => "Aqua",
+        "La" => "Purple",
+        "Or" => "Orange",
+        "Gy" => "Grey",
+        _ => "",
+    }
+}
+
+/// A row's name: the skin's title cut so its colour word always fits the drawer's `max` characters.
+pub fn row_name(title: &str, colour: &str, max: usize) -> String {
+    let title: String = title.chars().filter(|c| (' '..='~').contains(c)).collect();
+    let title = title.trim();
+    if colour.is_empty() {
+        return title.chars().take(max).collect();
+    }
+    let room = max.saturating_sub(colour.len() + 1);
+    let t: String = title.chars().take(room).collect();
+    format!("{} {colour}", t.trim_end())
+}
+
+/// The drawer's name width (nucleus_drawer::row_text's cut in mncharsel).
+const NAME_MAX: usize = 22;
+
+/// The rows of fighter `ck`: `installed` (this run's costume table, in cycle order), then the approved entries for
+/// `ck` not among them, in list order.
+pub fn rows_of(ck: i32, installed: &[skins_host::DrawerRow], list: &ApprovedList, jobs: &Jobs, on_disk: &[SkinSource]) -> Vec<Row> {
+    // a blocked skin (skin_exchange::BLOCKED) is neither offered nor equipped
+    let ok = |s: &SkinSource| crate::skin_exchange::blocked(s).is_none();
+    let mut out: Vec<Row> = installed
+        .iter()
+        .filter(|r| r.source.as_ref().is_none_or(ok))
+        .map(|r| Row { name: row_name(&r.name, colour_word(ck, r.like), NAME_MAX), state: RowState::Installed { costume: r.costume }, safe: r.shareable, key: r.source.as_ref().map_or(0, key_of) })
+        .collect();
+    let mut seen: Vec<SkinSource> = installed.iter().filter_map(|r| r.source).collect();
+    for e in list.skins.iter().filter(|e| i32::from(e.character) == ck) {
+        if seen.iter().any(|s| same(s, &e.source)) {
+            continue;
+        }
+        seen.push(e.source);
+        if !ok(&e.source) {
+            continue;
+        }
+        let staged = on_disk.iter().any(|d| same(d, &e.source));
+        // a skin installed during this run is not in the costume table: never online safe before the next launch's
+        // verdict (and never under a rule older than skin_share::ONLINE_SAFE_RULE)
+        out.push(Row { name: row_name(&e.title, colour_word(ck, i32::from(e.colour)), NAME_MAX), state: jobs.row_state(&e.source, staged), safe: false, key: key_of(&e.source) });
+    }
+    out
+}
+
+// ---- the process state (system heap: a rollback never rewinds it) ----
+
+#[derive(Default)]
+struct St {
+    mods: Option<PathBuf>,
+    /// The site's answer this launch, or the cached copy (None: not read yet / none).
+    site: Option<ApprovedList>,
+    cached: Option<ApprovedList>,
+    builtin: Option<ApprovedList>,
+    on_disk: Vec<SkinSource>,
+    jobs: Jobs,
+    worker: bool,
+}
+static ST: melee_engine::arena::SysStatic<St> = melee_engine::arena::SysStatic::new(St::default);
+
+fn entry_of(st: &mut St, key: u64) -> Option<ApprovedEntry> {
+    let find = |l: &ApprovedList| l.skins.iter().find(|e| key_of(&e.source) == key).cloned();
+    if st.builtin.is_none() {
+        st.builtin = Some(builtin());
+    }
+    st.site.as_ref().and_then(find).or_else(|| st.cached.as_ref().and_then(find)).or_else(|| if st.site.is_none() && st.cached.is_none() { st.builtin.as_ref().and_then(find) } else { None })
+}
+
+fn online() -> bool {
+    melee_modes::tu::slippi_css::rollback_is_live() || melee_modes::tu::slippi_css::active()
+}
+
+/// The game thread, the drawer's rows for `ck`.
+fn host_rows(ck: i32) -> Vec<Row> {
+    let installed = skins_host::DrawerRowsCK(ck);
+    ST.with(|st| {
+        if st.builtin.is_none() {
+            st.builtin = Some(builtin());
+        }
+        let list = match (&st.site, &st.cached) {
+            (Some(s), _) => s,
+            (None, Some(c)) => c,
+            (None, None) => st.builtin.as_ref().expect("set above"),
+        };
+        rows_of(ck, &installed, list, &st.jobs, &st.on_disk)
+    })
+}
+
+/// The game thread, A on a not-installed row: queue it for the worker.
+fn host_install(_ck: i32, key: u64) -> Ask {
+    let on = online();
+    let r = ST.with(|st| {
+        if st.mods.is_none() {
+            return Ask::Refused;
+        }
+        let Some(e) = entry_of(st, key).filter(|e| crate::skin_exchange::blocked(&e.source).is_none()) else { return Ask::Refused };
+        let a = st.jobs.request(&e.source, on);
+        if a == Ask::Queued && !st.worker {
+            st.worker = true;
+            start_worker();
+        }
+        a
+    });
+    r
+}
+
+/// The door plate: an installed skin's name and mark.
+fn host_plate(ck: i32, costume: u8) -> Option<(String, bool)> {
+    skins_host::DrawerRowsCK(ck).into_iter().find(|r| r.costume == costume).map(|r| (r.name, r.shareable))
+}
+
+fn start_worker() {
+    let _ = std::thread::Builder::new().name("skin installs".into()).spawn(|| {
+        melee_engine::arena::mark_foreign_thread();
+        loop {
+            // never during a netplay session (nucleus/mod.rs): a session is waited out before each download
+            crate::skin_exchange::wait_out_netplay(std::time::Duration::from_secs(24 * 3600));
+            let (job, mods) = ST.with(|st| (st.jobs.next(), st.mods.clone()));
+            let Some(src) = job else {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                continue;
+            };
+            let st = crate::skin_store::Store::from_env(mods.clone());
+            let r = st.install(&src).map(|_| ()).map_err(|e| e.to_string());
+            match &r {
+                Ok(()) => eprintln!("skins: {} installed from the quick vault: shows from the next launch", src.short()),
+                Err(e) => eprintln!("skins: {} not installed: {e}", src.short()),
+            }
+            let disk = mods.as_deref().map(crate::skin_store::installed_sources).unwrap_or_default();
+            ST.with(|s| {
+                s.jobs.finish(&src, r);
+                s.on_disk = disk;
+            });
+        }
+    });
+}
+
+/// Startup (main.rs, every launch): the drawer's host, and one background thread that reads what is installed and asks
+/// the site for its approved list.
+pub fn init() {
+    melee_modes::tu::nucleus_drawer::set_host(Host { rows: host_rows, install: host_install, plate: host_plate });
+    if !melee_modes::tu::nucleus_drawer::enabled() {
+        return;
+    }
+    let mods = crate::skin_store::player_mods_dir();
+    ST.with(|st| st.mods = mods.clone());
+    let _ = std::thread::Builder::new().name("skins approved".into()).spawn(move || {
+        melee_engine::arena::mark_foreign_thread();
+        let disk = mods.as_deref().map(crate::skin_store::installed_sources).unwrap_or_default();
+        let cache = mods.as_ref().map(|m| m.join(".skins").join("approved.json"));
+        let cached = cache.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| ApprovedList::parse(&t).ok());
+        ST.with(|st| {
+            st.on_disk = disk;
+            st.cached = cached;
+        });
+        if !crate::skin_exchange::wait_out_netplay(std::time::Duration::from_secs(3600)) {
+            return;
+        }
+        let r = crate::skin_exchange::fetch_approved(&crate::ladder_api::base());
+        if let Some(l) = site_note(&r) {
+            eprintln!("{l}");
+        }
+        if let Ok(list) = r {
+            // the cached copy for the next launch, and the exchange (skin_exchange::approved_now) reads it too
+            if let Some(p) = &cache {
+                let _ = std::fs::create_dir_all(p.parent().unwrap_or(p));
+                let _ = crate::nucleus::queue::write_atomic(p, to_json(&list).as_bytes());
+            }
+            ST.with(|st| st.site = Some(list));
+        }
+    });
+}
+
+/// The list as the §4 document (the cached copy).
+pub fn to_json(l: &ApprovedList) -> String {
+    use crate::nucleus::catalog::q;
+    let h = skins_host::hex32;
+    let es: Vec<String> = l
+        .skins
+        .iter()
+        .map(|e| {
+            let (pf, ps) = match e.source.partner {
+                Some(p) => (p.nucleus_file.to_string(), q(&h(&p.sha256))),
+                None => ("null".into(), "null".into()),
+            };
+            format!(
+                "{{\"nucleus_mod\": {}, \"nucleus_file\": {}, \"sha256\": {}, \"partner_file\": {pf}, \"partner_sha256\": {ps}, \"character\": {}, \"colour\": {}, \"title\": {}, \"author\": {}, \"page_url\": {}, \"seed\": {}}}",
+                e.source.nucleus_mod,
+                e.source.nucleus_file,
+                q(&h(&e.source.sha256)),
+                e.character,
+                e.colour,
+                q(&e.title),
+                q(&e.author),
+                q(&e.page_url),
+                e.seed
+            )
+        })
+        .collect();
+    format!("{{\"v\": 1, \"list_version\": {}, \"skins\": [\n{}\n]}}\n", l.list_version, es.join(",\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use melee_engine::skins_host::{DrawerRow, PartnerSource};
+
+    fn src(n: u8) -> SkinSource {
+        SkinSource { nucleus_mod: 16967, nucleus_file: 14000 + n as i64, sha256: [n; 32], partner: None }
+    }
+    fn entry(n: u8, ck: u8, colour: u8) -> ApprovedEntry {
+        ApprovedEntry { source: src(n), character: ck, colour, title: format!("Skin {n}"), author: String::new(), page_url: String::new(), seed: true }
+    }
+    fn list(v: i64, es: Vec<ApprovedEntry>) -> ApprovedList {
+        ApprovedList { list_version: v, skins: es }
+    }
+
+    #[test]
+    fn builtin_list_is_the_owners_seven_posts() {
+        let l = builtin();
+        assert_eq!(l.list_version, 1);
+        // 137 entries, 137 distinct hashes (as of 652ad4761)
+        assert_eq!(l.skins.len(), 137);
+        let mut posts: Vec<i64> = l.skins.iter().map(|e| e.source.nucleus_mod).collect();
+        posts.sort();
+        posts.dedup();
+        assert_eq!(posts, [16054, 16086, 16284, 16421, 16967, 16969, 17331]);
+        assert_eq!(l.skins.iter().filter(|e| e.source.partner.is_some()).count(), 5);
+        // data only: no skin bytes in the repo's list
+        assert!(BUILTIN.len() < 200_000 && !BUILTIN.contains("base64"));
+    }
+
+    #[test]
+    fn the_sites_list_wins_then_the_cache_then_builtin() {
+        let (site, cached, b) = (list(9, vec![entry(1, 2, 1)]), list(5, vec![entry(2, 2, 1)]), list(1, vec![entry(3, 2, 1)]));
+        assert_eq!(pick_list(Some(site.clone()), Some(cached.clone()), b.clone()), (site, ListFrom::Site));
+        assert_eq!(pick_list(None, Some(cached.clone()), b.clone()), (cached, ListFrom::Cached));
+        assert_eq!(pick_list(None, None, b.clone()), (b, ListFrom::Builtin));
+    }
+
+    #[test]
+    fn a_404_is_quiet_other_errors_say_so() {
+        assert_eq!(site_note(&Err("approved list: HTTP 404".into())), None);
+        assert!(site_note(&Err("approved list: HTTP 500".into())).is_some());
+        assert!(site_note(&Err("connection refused".into())).is_some());
+        assert!(site_note(&Ok(list(2, vec![]))).unwrap().contains("version 2"));
+    }
+
+    #[test]
+    fn cached_copy_round_trips() {
+        let mut e = entry(4, 14, 2);
+        e.source.partner = Some(PartnerSource { nucleus_file: 99, sha256: [7; 32] });
+        e.title = "Quote \" and \\ back".into();
+        let l = list(3, vec![e, entry(5, 2, 0)]);
+        assert_eq!(ApprovedList::parse(&to_json(&l)).unwrap(), l);
+    }
+
+    #[test]
+    fn install_queue_states() {
+        let mut j = Jobs::default();
+        let s = src(1);
+        assert_eq!(j.row_state(&s, false), RowState::Get);
+        assert_eq!(j.row_state(&s, true), RowState::Staged, "already in the mods folder");
+        // never during a netplay session or from the online select
+        assert_eq!(j.request(&s, true), Ask::Online);
+        assert!(j.todo.is_empty());
+        assert_eq!(j.request(&s, false), Ask::Queued);
+        assert_eq!(j.row_state(&s, false), RowState::Installing);
+        assert_eq!(j.request(&s, false), Ask::Refused, "queued once");
+        assert_eq!(j.next(), Some(s));
+        assert_eq!(j.row_state(&s, false), RowState::Installing);
+        assert_eq!(j.next(), None);
+        j.finish(&s, Err("offline".into()));
+        assert_eq!(j.row_state(&s, false), RowState::Failed);
+        // a failed one can be asked again
+        assert_eq!(j.request(&s, false), Ask::Queued);
+        assert_eq!(j.next(), Some(s));
+        j.finish(&s, Ok(()));
+        assert_eq!(j.row_state(&s, false), RowState::Staged);
+        assert_eq!(j.request(&s, false), Ask::Refused, "done");
+    }
+
+    #[test]
+    fn rows_installed_first_then_approved_not_installed() {
+        let inst = vec![DrawerRow { costume: 6, name: "Skin 1".into(), shareable: true, like: 1, source: Some(src(1)) }, DrawerRow { costume: 7, name: "Local".into(), shareable: false, like: 0, source: None }];
+        // ck 2 = Fox (colours Nr, Or, La, Gr)
+        let l = list(1, vec![entry(1, 2, 1), entry(2, 2, 3), entry(3, 9, 0), entry(4, 2, 0)]);
+        let mut jobs = Jobs::default();
+        jobs.request(&src(4), false);
+        let r = rows_of(2, &inst, &l, &jobs, &[src(2)]);
+        let got: Vec<(String, RowState, bool)> = r.iter().map(|r| (r.name.clone(), r.state, r.safe)).collect();
+        assert_eq!(
+            got,
+            [
+                ("Skin 1 Orange".to_string(), RowState::Installed { costume: 6 }, true),
+                ("Local Default".to_string(), RowState::Installed { costume: 7 }, false),
+                ("Skin 2 Green".to_string(), RowState::Staged, false),
+                ("Skin 4 Default".to_string(), RowState::Installing, false),
+            ]
+        );
+        assert_eq!(r[2].key, key_of(&src(2)));
+        assert_eq!(r[1].key, 0);
+    }
+
+    #[test]
+    fn blocked_skin_is_not_offered_or_equipped() {
+        let bad = SkinSource { nucleus_mod: 17331, nucleus_file: 15904, sha256: SkinSource::parse_hex(crate::skin_exchange::BLOCKED[0].0).unwrap(), partner: None };
+        // installed already (an earlier run) and on the list: no row either way
+        let inst = vec![DrawerRow { costume: 5, name: "Funky".into(), shareable: false, like: 0, source: Some(bad) }];
+        let mut l = list(1, vec![entry(1, 1, 1)]);
+        l.skins.push(ApprovedEntry { source: bad, ..entry(2, 1, 0) });
+        let r = rows_of(1, &inst, &l, &Jobs::default(), &[]);
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].key, key_of(&src(1)));
+        // the built-in list names it (the crash skin is one of the owner's posts): the drawer drops it
+        let b = builtin();
+        assert!(b.skins.iter().any(|e| e.source.sha256 == bad.sha256));
+        assert!(rows_of(1, &[], &b, &Jobs::default(), &[]).iter().all(|r| r.key != key_of(&bad)));
+    }
+
+    #[test]
+    fn names_keep_their_colour() {
+        assert_eq!(row_name("Custom Funky Kong Costume with CSPs", "Default", 22), "Custom Funky K Default");
+        assert_eq!(row_name("Agent Spacies", "Purple", 22), "Agent Spacies Purple");
+        assert_eq!(row_name("Cloud \u{e9} Aerith", "", 10), "Cloud  Aer");
+        assert!(row_name("Monochrome Animelee", "Default", 22).chars().count() <= 22);
+    }
+}

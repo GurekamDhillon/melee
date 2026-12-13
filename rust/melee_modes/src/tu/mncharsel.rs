@@ -5865,7 +5865,7 @@ pub unsafe extern "C" fn mnCharSel_Scene_OnFrame() {
     if mnCharSel_804D6CF2 != 0 {
         mnCharSel_804D6CF2 -= 1;
     }
-    // the quick-vault drawer (MELEE_NUCLEUS_PROBE=1): after the soft reset above, before every pad reader below and the
+    // the quick-vault drawer (on unless MELEE_QUICK_VAULT=0): after the soft reset above, before every pad reader below and the
     // cursor procs (the scene's on_frame runs before the GObj procs); an open drawer owns its pad
     if super::nucleus_drawer::enabled() && mnCharSel_804D6CF6 == 0 {
         nd_frame();
@@ -6480,11 +6480,11 @@ mod skin_art_tests {
 }
 
 // ------------------------------------------------------------------------------------------
-// quick-vault drawer glue (MELEE_NUCLEUS_PROBE=1; nucleus_drawer.rs has the decisions)
+// quick-vault drawer glue (the player's skin UI; nucleus_drawer.rs has the decisions, melee skin_drawer.rs the data)
 // ------------------------------------------------------------------------------------------
 
-/// The drawer's texts and state. Everything is made in `nd_setup` (the select's text canvas) and only exists with the
-/// flag on.
+/// The drawer's texts and state. Everything is made in `nd_setup` (the select's text canvas) and only exists while
+/// the drawer is on (`nucleus_drawer::enabled`).
 struct Nd {
     frame: *mut HSD_Text,
     plate: *mut HSD_Text,
@@ -6499,8 +6499,6 @@ struct Nd {
     /// Per door: the small ONLINE SAFE / OFFLINE ONLY mark above the name plate, and the plate's own font size.
     mark: [*mut HSD_Text; 4],
     plate_font: [(f32, f32); 4],
-    /// Per door: the mock this door equipped (costume, name, safe), until its costume moves off it.
-    mock: [Option<(u8, String, bool)>; 4],
     open: Option<super::nucleus_drawer::Drawer>,
     /// Frames since the select's setup.
     age: u32,
@@ -6508,9 +6506,15 @@ struct Nd {
     /// until every button is up" after the drawer closed (a held B must not reach the select).
     prev: [u32; 4],
     hold: [bool; 4],
-    entries: std::vec::Vec<super::nucleus_drawer::Entry>,
+    rows: std::vec::Vec<super::nucleus_drawer::Row>,
+    /// The open drawer's fighter (ck).
+    ck: i32,
+    /// Frames since the rows were last asked for (an install in flight changes them).
+    since_rows: u32,
 }
-const ND_ROWS: usize = 7;
+const ND_ROWS: usize = super::nucleus_drawer::Drawer::SHOWN;
+/// While a row is installing, the rows are asked for again this often (frames).
+const ND_REFRESH: u32 = 30;
 static mut ND_CTX: i32 = -1;
 /// The list's row pitch and first row (px on 640x480), its font scale.
 const ND_ROW_Y0: f32 = 285.0;
@@ -6612,7 +6616,7 @@ unsafe fn nd_setup(ctx: i32) {
     let footer = [nd_text(ctx, 361.0, 424.0, 0.034, ND_WHITE), nd_text(ctx, 527.0, 424.0, 0.034, ND_DIM)];
     // DRAFT for the owner: "B/R: Close" was asked for, but the menu font has no '/' (the SIS encoder takes it as a
     // Shift-JIS lead byte and drops the next character), so the fallback the coordinator gave
-    nd_set(footer[0], "A: Equip   R: Close"); // PROVISIONAL string (owner review)
+    nd_set(footer[0], "A: Equip   R: Close"); // PROVISIONAL string (owner review); nd_draw sets it per row
     nd_set(footer[1], "SSBM NUCLEUS"); // PROVISIONAL string (owner review)
     // the approved hint (owner, Dec 12), under the doors
     let hint = nd_text(ctx, 45.0, 452.0, 0.034, ND_DIM);
@@ -6622,7 +6626,7 @@ unsafe fn nd_setup(ctx: i32) {
     for m in &mut mark {
         *m = nd_text(ctx, 0.0, 0.0, 0.030, ND_GOLD);
     }
-    ND = Some(Nd { frame, plate, card, hilite, title, list, info, footer, mark, plate_font: [(0.0, 0.0); 4], mock: Default::default(), open: None, age: 0, prev: [0; 4], hold: [false; 4], entries: std::vec::Vec::new() });
+    ND = Some(Nd { frame, plate, card, hilite, title, list, info, footer, mark, plate_font: [(0.0, 0.0); 4], open: None, age: 0, prev: [0; 4], hold: [false; 4], rows: std::vec::Vec::new(), ck: -1, since_rows: 0 });
 }
 
 /// The door a pad's R belongs to: in VS its own door (a human's); on a single-door select (1P, online) door 0 for the
@@ -6670,7 +6674,7 @@ unsafe fn nd_frame() {
 }
 
 unsafe fn nd_frame_inner() {
-    use super::nucleus_drawer::{may_open, Act, Drawer, Open};
+    use super::nucleus_drawer::{may_open, on_a, request_install, Act, Ask, Drawer, OnA, Open, RowState};
     if (*addr_of_mut!(ND)).is_none() && ND_CTX >= 0 {
         nd_setup(ND_CTX);
     }
@@ -6698,8 +6702,26 @@ unsafe fn nd_frame_inner() {
         let di = d.door as usize;
         let act = if (*door(di)).sel_icon as i32 >= MNCS_NUM() { Act::Closed } else { d.step(trig, sy) };
         nd_swallow(port);
+        // an install in flight: ask for the rows again now and then (the worker moves it to installed)
+        nd.since_rows += 1;
+        if act == Act::None && nd.since_rows >= ND_REFRESH && nd.rows.iter().any(|r| r.state == RowState::Installing) {
+            nd.since_rows = 0;
+            let rows = super::nucleus_drawer::rows(nd.ck);
+            if rows != nd.rows {
+                d.rows = rows.len().min(255) as u8;
+                if d.sel >= d.rows {
+                    d.sel = d.rows.saturating_sub(1);
+                }
+                d.scroll();
+                nd.rows = rows;
+                nd.open = Some(d);
+                nd_draw(nd);
+                return;
+            }
+        }
         match act {
             Act::Closed => {
+                eprintln!("css: quick vault: closed (door {}, port {})", di + 1, port + 1);
                 nd.open = None;
                 nd.hold[port] = true;
                 sfxBack();
@@ -6713,12 +6735,29 @@ unsafe fn nd_frame_inner() {
                 return;
             }
             Act::Equip(i) => {
-                if let Some(e) = nd.entries.get(i).cloned() {
-                    (*door(di)).costume = e.costume;
-                    nd.mock[di] = e.mock.then(|| (e.costume, e.name.clone(), e.safe));
-                    eprintln!("css: quick vault: door {} equips {:?} (costume {}{})", di + 1, e.name, e.costume, if e.mock { ", mock" } else { "" });
-                    mnCharSel_8025DB34(di as u8);
-                    sfxForward();
+                if let Some(e) = nd.rows.get(i).cloned() {
+                    match on_a(e.state) {
+                        OnA::Equip(costume) => {
+                            (*door(di)).costume = costume;
+                            eprintln!("css: quick vault: door {} equips {:?} (costume {costume})", di + 1, e.name);
+                            mnCharSel_8025DB34(di as u8);
+                            sfxForward();
+                        }
+                        // no download from the online select (nor during any netplay session: the host refuses)
+                        OnA::Install if !super::slippi_css::active() => match request_install(nd.ck, e.key) {
+                            Ask::Queued => {
+                                eprintln!("css: quick vault: door {} installs {:?}", di + 1, e.name);
+                                nd.rows[i].state = RowState::Installing;
+                                nd.since_rows = 0;
+                                sfxForward();
+                                nd.open = Some(d);
+                                nd_draw(nd);
+                                return;
+                            }
+                            Ask::Online | Ask::Refused => ext::lbAudioAx_80024030(3),
+                        },
+                        OnA::Install | OnA::Nothing => ext::lbAudioAx_80024030(3),
+                    }
                 }
             }
             Act::None => {}
@@ -6745,16 +6784,18 @@ unsafe fn nd_frame_inner() {
             }
             Open::Open => {
                 let ck = (*icon_at((*door(di)).sel_icon as usize)).char_kind;
-                let own = if (ck as usize) < super::gm_1601::LBL_803D51A0.len() { super::gm_1601::LBL_803D51A0[ck as usize][0] } else { ext::gm_GetNumCostumesForCKind(ck) };
-                nd.entries = super::nucleus_drawer::entries(ck as i32, own);
-                nd.entries.truncate(ND_ROWS);
+                nd.ck = ck as i32;
+                nd.rows = super::nucleus_drawer::rows(ck as i32);
+                nd.rows.truncate(255);
+                nd.since_rows = 0;
                 // the row the door wears, if any
-                let mut d = Drawer::new(di as u8, port as u8, nd.entries.len() as u8);
+                let mut d = Drawer::new(di as u8, port as u8, nd.rows.len() as u8);
                 let cur = (*door(di)).costume;
-                if let Some(i) = nd.entries.iter().position(|e| e.costume == cur && (!e.mock || nd.mock[di].as_ref().is_some_and(|m| m.1 == e.name))) {
+                if let Some(i) = nd.rows.iter().position(|e| e.state == RowState::Installed { costume: cur }) {
                     d.sel = i as u8;
+                    d.scroll();
                 }
-                eprintln!("css: quick vault: open for door {} (port {}), {} row(s){}", di + 1, port + 1, nd.entries.len(), if nd.entries.first().is_some_and(|e| e.mock) { " (mock)" } else { "" });
+                eprintln!("css: quick vault: open for door {} (port {}), {} row(s)", di + 1, port + 1, nd.rows.len());
                 nd.open = Some(d);
                 nd_swallow(port);
                 sfxForward();
@@ -6787,16 +6828,31 @@ unsafe fn nd_draw(nd: &mut Nd) {
     let Some(d) = nd.open else { return };
     text_clear(nd.list);
     let pitch = ND_ROW_DY / ND_PX_Y / ND_ROW_FONT; // a row in the text's own units
-    for (i, e) in nd.entries.iter().enumerate() {
-        let c = super::nucleus_drawer::sis_safe(&format!("{:02}  {}", i + 1, e.name));
-        text_add(nd.list, 0.0, i as f32 * pitch, c.as_ptr());
+    let top = d.top as usize;
+    for (i, e) in nd.rows.iter().enumerate().skip(top).take(ND_ROWS) {
+        let c = super::nucleus_drawer::sis_safe(&super::nucleus_drawer::row_text(i, &e.name, 22));
+        text_add(nd.list, 0.0, (i - top) as f32 * pitch, c.as_ptr());
     }
-    (*nd.hilite).pos_y = nd_y(ND_ROW_Y0 - 2.0 + d.sel as f32 * ND_ROW_DY);
-    if let Some(e) = nd.entries.get(d.sel as usize) {
-        nd_set(nd.info[0], if e.mock { "MOCK SKIN" } else { "INSTALLED" }); // PROVISIONAL string (owner review)
-        // the colour is taken when the string is set
-        (*nd.info[1]).text_color = if e.safe { ND_GOLD } else { ND_DIM };
-        nd_set(nd.info[1], if e.safe { "ONLINE SAFE" } else { "OFFLINE ONLY" });
+    if nd.rows.is_empty() {
+        text_add(nd.list, 0.0, 0.0, c"No skins for this fighter".as_ptr()); // PROVISIONAL string (owner review)
+    }
+    (*nd.hilite).hidden = nd.rows.is_empty() as u8;
+    (*nd.hilite).pos_y = nd_y(ND_ROW_Y0 - 2.0 + d.sel.saturating_sub(d.top) as f32 * ND_ROW_DY);
+    match nd.rows.get(d.sel as usize) {
+        Some(e) => {
+            // PROVISIONAL strings (owner review): nucleus_drawer::row_info
+            let (status, mark, footer) = super::nucleus_drawer::row_info(e.state, e.safe, super::slippi_css::active());
+            nd_set(nd.info[0], status);
+            // the colour is taken when the string is set
+            (*nd.info[1]).text_color = if mark == "ONLINE SAFE" { ND_GOLD } else { ND_DIM };
+            nd_set(nd.info[1], mark);
+            nd_set(nd.footer[0], footer);
+        }
+        None => {
+            nd_set(nd.info[0], " ");
+            nd_set(nd.info[1], " ");
+            nd_set(nd.footer[0], "R: Close"); // PROVISIONAL string (owner review)
+        }
     }
 }
 
@@ -6813,13 +6869,8 @@ unsafe fn nd_plate(a: usize) {
     let sel = (*door(a)).sel_icon;
     let skin = if (sel as i32) < MNCS_NUM() && (*(*tag_at(a)).data).use_tag == 0 {
         let ck = (*icon_at(sel as usize)).char_kind;
-        let c = (*door(a)).costume;
-        if nd.mock[a].as_ref().is_some_and(|m| m.0 != c) {
-            nd.mock[a] = None;
-        }
-        super::nucleus_drawer::plate_name_ck(ck as i32, c, nd.mock[a].as_ref())
+        super::nucleus_drawer::plate_name_ck(ck as i32, (*door(a)).costume)
     } else {
-        nd.mock[a] = None;
         None
     };
     let mark = nd.mark[a];

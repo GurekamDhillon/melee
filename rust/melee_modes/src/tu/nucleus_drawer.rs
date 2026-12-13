@@ -1,8 +1,12 @@
-//! The CSS quick-vault drawer (mod browser Phase 0, codex/mod-browser-probe only): R on any character select opens
-//! a list of the door's fighter's skins; up / down moves, A equips (the door's costume becomes that skin's X / Y cycle
-//! index), B or R closes. Opt-in: `MELEE_NUCLEUS_PROBE=1`, off by default, so the retail select is untouched.
+//! The CSS quick-vault drawer, the player's skin UI: R on any character select (offline and the online select) opens a
+//! list of the door's fighter's skins; up / down moves (the list scrolls), A equips an installed skin (the door's
+//! costume becomes that skin's X / Y cycle index) or installs an approved one, B or R closes. On by default;
+//! `MELEE_QUICK_VAULT=0` turns it off (the retail select untouched). The probe's own view (`melee nucleus-probe`) is
+//! separate and stays a dev tool.
 //!
-//! This file is the decision logic (pure, unit tested); mncharsel.rs holds the glue (texts, pads, doors).
+//! This file is the decision logic (pure, unit tested); mncharsel.rs holds the glue (texts, pads, doors) and the host
+//! (melee skin_drawer.rs) the data: the fighter's installed skins and the approved-list skins not installed yet, and
+//! the install queue (skin_store, off the game thread, never during a netplay session).
 //!
 //! The guards the owner approved (Dec 12 clash table):
 //! * only a plain digital R press opens: no L, A, B, X, Y, Z or Start held with it. The soft reset (L + R + Start,
@@ -11,10 +15,7 @@
 //! * not during the select's entry delay (its first 0x1E frames, the retail setup value), not while locked in online
 //!   (`slippi_css::block_unselect`); a door with no fighter buzzes.
 //! * on the 1P-family selects (match type >= REG_CLASSIC) the C-stick SMASH / CAMERA toggle takes L only while the
-//!   flag is on (retail: L or R).
-//!
-//! Skins: the real skins_host rows of the fighter when the host installed a provider ([`set_provider`]), else mock
-//! rows (no Nucleus data) that stand in with a retail colour.
+//!   drawer is on (retail: L or R).
 
 use melee_types::{HSD_PAD_A, HSD_PAD_B, HSD_PAD_DPADDOWN, HSD_PAD_DPADUP, HSD_PAD_L, HSD_PAD_R, HSD_PAD_START, HSD_PAD_X, HSD_PAD_Y, HSD_PAD_Z};
 
@@ -33,9 +34,14 @@ const NOT_WITH: u32 = L | A | B | X | Y | Z | START;
 
 static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
-/// `MELEE_NUCLEUS_PROBE=1`.
+/// The drawer is on unless `MELEE_QUICK_VAULT=0` (no probe flag needed: it is the player's skin UI).
 pub fn enabled() -> bool {
-    *ENABLED.get_or_init(|| std::env::var("MELEE_NUCLEUS_PROBE").is_ok_and(|v| v == "1"))
+    *ENABLED.get_or_init(|| enabled_from(std::env::var("MELEE_QUICK_VAULT").ok().as_deref()))
+}
+
+/// [`enabled`] on an explicit value (unit tests).
+pub fn enabled_from(v: Option<&str>) -> bool {
+    v.map(str::trim) != Some("0")
 }
 
 // ---- the chat guard: a port whose drawer is open is the drawer's, not chat's ----
@@ -61,7 +67,7 @@ pub fn set_busy_ports(mask: u8) {
 }
 
 /// Whether port `port` belongs to the drawer: chat (the controller keyboard's Z + D-pad Up, the online select's
-/// D-pad quick chat) asks this before it reads that port. False with the flag off (nothing ever marks a port).
+/// D-pad quick chat) asks this before it reads that port. False while no drawer is open (nothing marks a port).
 pub fn port_busy(port: usize) -> bool {
     busy_at(BUSY.load(std::sync::atomic::Ordering::Relaxed), BUSY_AT_MS.load(std::sync::atomic::Ordering::Relaxed), now_ms(), port)
 }
@@ -99,44 +105,116 @@ pub fn may_open(trigger: u32, held: u32, entry_delay: u8, has_fighter: bool, loc
     Open::Open
 }
 
-/// One drawer row.
+/// Where a drawer row's skin is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowState {
+    /// In this run's costume table: A equips it as costume `costume` (absolute index).
+    Installed { costume: u8 },
+    /// On the approved list, not installed: A queues the install.
+    Get,
+    /// Queued or downloading (the host's install worker).
+    Installing,
+    /// Installed during this run: the costume table is fixed while the game runs, so it shows from the next launch.
+    Staged,
+    /// The install did not finish (offline, Nucleus busy, a hash mismatch): A tries again.
+    Failed,
+}
+
+/// One drawer row, as the host reports it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Entry {
+pub struct Row {
     pub name: String,
-    /// The door's costume after A: a real skin's absolute costume index; a mock's stand-in retail colour.
-    pub costume: u8,
-    /// Online safe (a real row: shareable, its skeleton verdict passed; a mock: as declared).
+    pub state: RowState,
+    /// The ONLINE SAFE mark: the skeleton verdict passed under a rule that may light it (the host clamps it).
     pub safe: bool,
-    pub mock: bool,
+    /// The host's handle for an approved entry (an install request names it); 0 for a skin with no source.
+    pub key: u64,
 }
 
-/// A real skin row as the host reports it: (absolute costume index, name, shareable).
-pub type RealRow = (u8, String, bool);
-static PROVIDER: std::sync::OnceLock<fn(i32) -> Vec<RealRow>> = std::sync::OnceLock::new();
-
-/// The host's skins_host lookup (ck -> the fighter's skin rows in cycle order); installed once at startup.
-pub fn set_provider(f: fn(i32) -> Vec<RealRow>) {
-    let _ = PROVIDER.set(f);
+/// The host's answer to an install request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ask {
+    Queued,
+    /// A netplay session (or the online select) is up: nothing downloads now.
+    Online,
+    /// Not possible (no such entry, no mods folder): the error sound.
+    Refused,
 }
 
-/// Mock rows: names, the retail colour each stands in for, online safe.
-const MOCKS: [(&str, u8, bool); 3] = [("Cobalt Flight", 2, true), ("Sunset Pilot", 1, true), ("Arctic Signal", 0, false)];
+/// The host's side: the fighter's rows (ck), an install request (ck, key), and a door plate's skin name and mark
+/// (ck, costume). Installed once at startup.
+#[derive(Clone, Copy)]
+pub struct Host {
+    pub rows: fn(i32) -> Vec<Row>,
+    pub install: fn(i32, u64) -> Ask,
+    pub plate: fn(i32, u8) -> Option<(String, bool)>,
+}
+static HOST: std::sync::OnceLock<Host> = std::sync::OnceLock::new();
 
-/// The rows for fighter `ck` with `own` retail colours: the real skins, else the mocks (their colours clamped to
-/// the fighter's own).
-pub fn entries(ck: i32, own: u8) -> Vec<Entry> {
-    let real: Vec<RealRow> = PROVIDER.get().map_or_else(Vec::new, |f| f(ck));
-    entries_from(real, own)
+pub fn set_host(h: Host) {
+    let _ = HOST.set(h);
 }
 
-fn entries_from(real: Vec<RealRow>, own: u8) -> Vec<Entry> {
-    if !real.is_empty() {
-        return real.into_iter().map(|(costume, name, safe)| Entry { name, costume, safe, mock: false }).collect();
+/// The rows for fighter `ck` (none without a host).
+pub fn rows(ck: i32) -> Vec<Row> {
+    HOST.get().map_or_else(Vec::new, |h| (h.rows)(ck))
+}
+
+pub fn request_install(ck: i32, key: u64) -> Ask {
+    HOST.get().map_or(Ask::Refused, |h| (h.install)(ck, key))
+}
+
+/// The door plate's name for a fighter wearing `costume`: an installed skin's name and its mark. None: the fighter's
+/// own name.
+pub fn plate_name_ck(ck: i32, costume: u8) -> Option<(String, bool)> {
+    HOST.get().and_then(|h| (h.plate)(ck, costume))
+}
+
+/// What A does on a row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnA {
+    Equip(u8),
+    Install,
+    /// Installing or already staged: nothing to do (the error sound).
+    Nothing,
+}
+
+pub fn on_a(state: RowState) -> OnA {
+    match state {
+        RowState::Installed { costume } => OnA::Equip(costume),
+        RowState::Get | RowState::Failed => OnA::Install,
+        RowState::Installing | RowState::Staged => OnA::Nothing,
     }
-    MOCKS
-        .iter()
-        .map(|&(n, like, safe)| Entry { name: n.to_string(), costume: like.min(own.saturating_sub(1)), safe, mock: true })
-        .collect()
+}
+
+/// The selected row's two info lines (status, mark) and the footer's A hint. `online`: the online select is up (no
+/// downloads there).
+pub fn row_info(state: RowState, safe: bool, online: bool) -> (&'static str, &'static str, &'static str) {
+    // PROVISIONAL strings (owner review): every literal below
+    match state {
+        RowState::Installed { .. } => ("INSTALLED", if safe { "ONLINE SAFE" } else { "OFFLINE ONLY" }, "A: Equip   R: Close"),
+        RowState::Get if online => ("NOT INSTALLED", "INSTALL OFFLINE", "R: Close"),
+        RowState::Get => ("NOT INSTALLED", "OFFLINE ONLY", "A: Install   R: Close"),
+        RowState::Installing => ("INSTALLING...", "OFFLINE ONLY", "R: Close"),
+        RowState::Staged => ("INSTALLED", "NEXT LAUNCH", "R: Close"),
+        RowState::Failed if online => ("INSTALL FAILED", "INSTALL OFFLINE", "R: Close"),
+        RowState::Failed => ("INSTALL FAILED", "A: RETRY", "A: Install   R: Close"),
+    }
+}
+
+/// The list's first visible row for selection `sel` of `rows`, `shown` rows at a time, keeping `top` when it can.
+pub fn scroll_top(top: usize, sel: usize, rows: usize, shown: usize) -> usize {
+    if rows <= shown || shown == 0 {
+        return 0;
+    }
+    let top = if sel < top { sel } else if sel >= top + shown { sel + 1 - shown } else { top };
+    top.min(rows - shown)
+}
+
+/// The row text: its number and its name cut to `max` characters.
+pub fn row_text(i: usize, name: &str, max: usize) -> String {
+    let n: String = name.chars().take(max).collect();
+    format!("{:02}  {}", i + 1, n.trim_end())
 }
 
 /// What a frame of input did to an open drawer.
@@ -144,25 +222,34 @@ fn entries_from(real: Vec<RealRow>, own: u8) -> Vec<Entry> {
 pub enum Act {
     None,
     Moved,
-    /// A on row `n`.
+    /// A on row `n` (equip or install: [`on_a`]).
     Equip(usize),
     Closed,
 }
 
-/// An open drawer: its door and port, the row count and the selection.
+/// An open drawer: its door and port, the row count, the selection and the first row shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Drawer {
     pub door: u8,
     pub port: u8,
     pub rows: u8,
     pub sel: u8,
+    pub top: u8,
     /// The stick was past the threshold last frame (a flick moves once).
     stick_held: bool,
 }
 
 impl Drawer {
+    /// Rows shown at a time.
+    pub const SHOWN: usize = 7;
+
+    /// Keep the selection in the window.
+    pub fn scroll(&mut self) {
+        self.top = scroll_top(self.top as usize, self.sel as usize, self.rows as usize, Self::SHOWN) as u8;
+    }
+
     pub fn new(door: u8, port: u8, rows: u8) -> Self {
-        Drawer { door, port, rows, sel: 0, stick_held: false }
+        Drawer { door, port, rows, sel: 0, top: 0, stick_held: false }
     }
 
     /// One frame of the owner's pad: `trigger` new presses, `stick_y` the main stick.
@@ -195,23 +282,9 @@ impl Drawer {
             return Act::None;
         }
         self.sel = (self.sel as i32 + dir).rem_euclid(self.rows as i32) as u8;
+        self.scroll();
         Act::Moved
     }
-}
-
-/// The door plate's name for a fighter wearing `costume`: a real skin row's name, or the mock this door equipped
-/// (`mock`: the mock's costume and name), with its online-safe mark. None: the fighter's own name.
-pub fn plate_name(real: &[RealRow], costume: u8, mock: Option<&(u8, String, bool)>) -> Option<(String, bool)> {
-    if let Some((_, n, s)) = real.iter().find(|r| r.0 == costume) {
-        return Some((n.clone(), *s));
-    }
-    mock.filter(|m| m.0 == costume).map(|m| (m.1.clone(), m.2))
-}
-
-/// [`plate_name`] with the host's rows for `ck`.
-pub fn plate_name_ck(ck: i32, costume: u8, mock: Option<&(u8, String, bool)>) -> Option<(String, bool)> {
-    let real: Vec<RealRow> = PROVIDER.get().map_or_else(Vec::new, |f| f(ck));
-    plate_name(&real, costume, mock)
 }
 
 /// A string the SisLib encoder takes as a printf format with no arguments: '%' doubled out, ASCII only ('/' and
@@ -305,24 +378,83 @@ mod tests {
     }
 
     #[test]
-    fn mocks_fill_in_and_real_rows_win() {
-        let m = entries_from(Vec::new(), 4);
-        assert_eq!(m.iter().map(|e| (e.name.as_str(), e.costume, e.safe, e.mock)).collect::<Vec<_>>(), [("Cobalt Flight", 2, true, true), ("Sunset Pilot", 1, true, true), ("Arctic Signal", 0, false, true)]);
-        // a fighter with two colours: the mocks stay inside them
-        assert!(entries_from(Vec::new(), 2).iter().all(|e| e.costume < 2));
-        let r = entries_from(vec![(5, "Real One".into(), true), (6, "Local".into(), false)], 5);
-        assert_eq!(r.iter().map(|e| (e.costume, e.mock)).collect::<Vec<_>>(), [(5, false), (6, false)]);
+    fn on_without_the_probe_flag() {
+        // no variable at all (a fresh release install): on
+        assert!(enabled_from(None));
+        assert!(enabled_from(Some("1")));
+        assert!(enabled_from(Some("")));
+        assert!(!enabled_from(Some("0")));
+        assert!(!enabled_from(Some(" 0 ")));
+        // the probe flag plays no part
+        assert!(std::env::var("MELEE_NUCLEUS_PROBE").is_err() || enabled_from(None));
+    }
+
+    #[test]
+    fn a_equips_installs_or_waits() {
+        assert_eq!(on_a(RowState::Installed { costume: 7 }), OnA::Equip(7));
+        assert_eq!(on_a(RowState::Get), OnA::Install);
+        assert_eq!(on_a(RowState::Failed), OnA::Install);
+        assert_eq!(on_a(RowState::Installing), OnA::Nothing);
+        assert_eq!(on_a(RowState::Staged), OnA::Nothing);
+    }
+
+    #[test]
+    fn info_lines_never_claim_online_safe_for_a_new_install() {
+        for st in [RowState::Get, RowState::Installing, RowState::Staged, RowState::Failed] {
+            for safe in [false, true] {
+                for online in [false, true] {
+                    let (_, mark, _) = row_info(st, safe, online);
+                    assert_ne!(mark, "ONLINE SAFE", "{st:?}");
+                }
+            }
+        }
+        assert_eq!(row_info(RowState::Installed { costume: 6 }, true, false).1, "ONLINE SAFE");
+        assert_eq!(row_info(RowState::Installed { costume: 6 }, false, false).1, "OFFLINE ONLY");
+        // the online select offers no install
+        assert_eq!(row_info(RowState::Get, false, true).2, "R: Close");
+        assert_eq!(row_info(RowState::Get, false, false).2, "A: Install   R: Close");
+        assert_eq!(row_info(RowState::Installing, false, false).0, "INSTALLING...");
+        assert_eq!(row_info(RowState::Staged, false, false), ("INSTALLED", "NEXT LAUNCH", "R: Close"));
+        // every string is drawable by the menu font (no '/', '&', '%')
+        for st in [RowState::Installed { costume: 6 }, RowState::Get, RowState::Installing, RowState::Staged, RowState::Failed] {
+            for online in [false, true] {
+                let (a, b, c) = row_info(st, false, online);
+                for t in [a, b, c] {
+                    assert_eq!(sis_safe(t).to_str().unwrap(), t);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_list_scrolls() {
+        assert_eq!(scroll_top(0, 3, 5, 7), 0, "fits: no scroll");
+        assert_eq!(scroll_top(0, 6, 12, 7), 0);
+        assert_eq!(scroll_top(0, 7, 12, 7), 1);
+        assert_eq!(scroll_top(5, 11, 12, 7), 5);
+        assert_eq!(scroll_top(5, 4, 12, 7), 4);
+        assert_eq!(scroll_top(9, 11, 12, 7), 5, "clamped to the last page");
+        let mut d = Drawer::new(0, 0, 12);
+        assert_eq!(d.step(UP, 0), Act::Moved);
+        assert_eq!((d.sel, d.top), (11, 5), "wraps to the end and shows it");
+        assert_eq!(d.step(DOWN, 0), Act::Moved);
+        assert_eq!((d.sel, d.top), (0, 0));
+        assert_eq!(row_text(0, "Monochrome Animelee Blue and more", 22), "01  Monochrome Animelee Bl");
+        assert_eq!(row_text(10, "Fox ", 22), "11  Fox");
+    }
+
+    #[test]
+    fn no_host_no_rows() {
+        // the host is installed only by the game (main.rs): a test process has none
+        if HOST.get().is_none() {
+            assert!(rows(2).is_empty());
+            assert_eq!(request_install(2, 1), Ask::Refused);
+            assert_eq!(plate_name_ck(2, 6), None);
+        }
     }
 
     #[test]
     fn plate_names() {
-        let real = vec![(4u8, "Sky".to_string(), true)];
-        assert_eq!(plate_name(&real, 4, None), Some(("Sky".into(), true)));
-        assert_eq!(plate_name(&real, 1, None), None);
-        let mock = (2u8, "Cobalt Flight".to_string(), true);
-        assert_eq!(plate_name(&[], 2, Some(&mock)), Some(("Cobalt Flight".into(), true)));
-        // the door moved off the mock's colour (X / Y): its own name again
-        assert_eq!(plate_name(&[], 3, Some(&mock)), None);
         assert_eq!(sis_safe("50% A/B & C").to_str().unwrap(), "50- A-B - C");
     }
 }

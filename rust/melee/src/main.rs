@@ -46,6 +46,7 @@ mod skin_seed;
 use melee_ladder::skin_report;
 mod skin_art;
 mod skin_share;
+mod skin_drawer;
 mod skin_store;
 mod card_import;
 mod nucleus;
@@ -651,13 +652,13 @@ fn main_inner() -> ExitCode {
     melee_modes::tu::slippi_css::init_host_cells();
     // text chat: its host state made now, and its key hook on the window (chat.rs)
     crate::chat::init();
-    // MELEE_NUCLEUS_PROBE=1 (codex/mod-browser-probe): the CSS quick-vault drawer lists the installed skins_host rows
+    // the CSS quick-vault drawer, the player's skin UI (on unless MELEE_QUICK_VAULT=0): installed and approved skins,
+    // installs off the game thread (skin_drawer.rs)
+    crate::skin_drawer::init();
     if melee_modes::tu::nucleus_drawer::enabled() {
-        melee_modes::tu::nucleus_drawer::set_provider(melee_engine::skins_host::RowsCK);
         // the drawer's ~15 texts on top of the select's own: the scene's SisLib pool is retail-sized (x2 for 64-bit
-        // headers) and ran out ("Memory Empty"); twice that again, with the flag only
+        // headers) and ran out ("Memory Empty"); twice that again while the drawer is on
         unsafe { melee_runtime::tu::sislib::HSD_SISLIB_POOL_SCALE *= 2 };
-        eprintln!("css: quick vault on (MELEE_NUCLEUS_PROBE=1): R on the character select");
     }
     // the Slippi select's search, for this process only (its children get it only when they are the Slippi select's)
     crate::slippi_css_host::capture_inherited();

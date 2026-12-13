@@ -38,6 +38,26 @@ pub struct ApprovedList {
     pub skins: Vec<ApprovedEntry>,
 }
 
+/// Skins that must not be installed, offered, equipped or fetched, whatever list names them: (SHA-256 hex of the
+/// main file, why). Checked by the quick-vault drawer (skin_drawer.rs), the seed run (skin_seed.rs) and the exchange
+/// ([`decide`], [`ApprovedList::approves`]).
+pub const BLOCKED: &[(&str, &str)] = &[
+    // post 17331 file 15904 (Donkey Kong, "Custom Funky Kong Costume with CSPs", colour 0): reproducibly aborts the
+    // game at about tick 3038 of an items replay, a render assertion at pobj.rs:315 (`envelopemtx` null); found by
+    // the skins-judge-v4 lane, Dec 13, a crash lane is on it. Remove this row once that fix lands.
+    ("37f5d409832a55785ce2d46259a02f9fbc0272707bc832f25aa9b69d7029088d", "aborts the game in a match (pobj envelopemtx null)"),
+];
+
+/// Why `src` is blocked, if it is (its main file's hash is in [`BLOCKED`]).
+pub fn blocked(src: &SkinSource) -> Option<&'static str> {
+    blocked_in(BLOCKED, src)
+}
+
+pub fn blocked_in(list: &[(&'static str, &'static str)], src: &SkinSource) -> Option<&'static str> {
+    let h = src.hex();
+    list.iter().find(|b| b.0.eq_ignore_ascii_case(&h)).map(|b| b.1)
+}
+
 /// Whether a skin may be fetched for an opponent (the exchange asks by SHA-256, partner included).
 pub trait Approved {
     fn approves(&self, src: &SkinSource) -> bool;
@@ -45,7 +65,7 @@ pub trait Approved {
 
 impl Approved for ApprovedList {
     fn approves(&self, src: &SkinSource) -> bool {
-        self.skins.iter().any(|e| e.source.sha256 == src.sha256 && e.source.partner.map(|p| p.sha256) == src.partner.map(|p| p.sha256))
+        blocked(src).is_none() && self.skins.iter().any(|e| e.source.sha256 == src.sha256 && e.source.partner.map(|p| p.sha256) == src.partner.map(|p| p.sha256))
     }
 }
 
@@ -138,6 +158,9 @@ pub enum Decision {
 /// The decision for a peer's skin message.
 pub fn decide(msg: &SkinsMsg, installed: &dyn Fn(&SkinSource) -> bool, approved: &dyn Approved) -> Decision {
     let Some(src) = msg.skin.map(source_of) else { return Decision::Standard };
+    if blocked(&src).is_some() {
+        return Decision::Standard;
+    }
     if installed(&src) {
         Decision::Show
     } else if approved.approves(&src) {
@@ -293,6 +316,23 @@ mod tests {
     }
     fn list(entries: &[SkinSource]) -> ApprovedList {
         ApprovedList { list_version: 7, skins: entries.iter().map(|s| ApprovedEntry { source: *s, character: 14, colour: 2, title: String::new(), author: String::new(), page_url: String::new(), seed: false }).collect() }
+    }
+
+    #[test]
+    fn blocked_skins_are_never_shown_or_fetched() {
+        let bad = SkinSource { nucleus_mod: 17331, nucleus_file: 15904, sha256: SkinSource::parse_hex(BLOCKED[0].0).unwrap(), partner: None };
+        assert!(blocked(&bad).is_some());
+        assert!(blocked(&src(1, false)).is_none());
+        // installed and approved: still retail
+        assert_eq!(decide(&msg(Some(bad)), &|_| true, &list(&[bad])), Decision::Standard);
+        assert!(!list(&[bad]).approves(&bad));
+        // the table is data: any hash in it, either case
+        let up: &'static str = Box::leak(src(3, false).hex().to_uppercase().into_boxed_str());
+        assert_eq!(blocked_in(&[(up, "why")], &src(3, false)), Some("why"));
+        // every row is a full SHA-256
+        for b in BLOCKED {
+            assert!(SkinSource::parse_hex(b.0).is_some(), "{}", b.0);
+        }
     }
 
     #[test]

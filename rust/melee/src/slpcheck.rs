@@ -636,6 +636,7 @@ pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
     let wide_to: i32 = get("--wide-to").and_then(|v| v.parse().ok()).unwrap_or(i32::MAX);
     let mut rend: Option<melee_gx::render::Renderer> = None;
     let mut dropper: Option<std::sync::mpsc::Sender<Vec<melee_gx::draw::DrawCmd>>> = None;
+    let mut hash_out = get("--render-hash").and_then(|p| std::fs::File::create(p).ok()).map(std::io::BufWriter::new);
     if want_render {
         match melee_gx::render::Renderer::new(640, 480) {
             Ok(mut r) => {
@@ -765,6 +766,17 @@ pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
                             r.set_packed(pk);
                         }
                         r.render_frame(&melee_engine::gxbridge::shim().gx.state, &f);
+                        // `--render-hash FILE`: the EFB of every rendered frame, read back and hashed (pixel-identity
+                        // checks of renderer changes; the readback stalls, so never in a timed run)
+                        if let Some(h) = hash_out.as_mut() {
+                            use std::io::Write;
+                            let px = r.read_color();
+                            let mut x = 0xcbf29ce484222325u64;
+                            for c in px.chunks_exact(8) {
+                                x = (x ^ u64::from_le_bytes(c.try_into().unwrap())).wrapping_mul(0x100000001b3);
+                            }
+                            let _ = writeln!(h, "{fr} {x:016x}");
+                        }
                         // retire the frame as the presenter does (gfx.rs `Presenter::retire`): its Vecs go back to the
                         // decode thread from a helper thread, so this run's costs are play's (not a drop on this
                         // thread and fresh allocations on the decode thread)

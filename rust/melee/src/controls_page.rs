@@ -271,10 +271,10 @@ fn build(st: &State, pads: &PadSystem, device: Device) -> Vec<Row> {
 }
 
 /// The notice when the controller a view, Remap all or a press-to-bind reads is unplugged (DRAFT string).
-pub const GONE_NOTICE: &str = "Controller disconnected";
+pub const GONE_NOTICE: &str = "Controller disconnected"; // PROVISIONAL string (owner review)
 
 /// The notice when a live view, calibration or Remap all is asked for during an online fight (DRAFT string).
-pub const FIGHT_NOTICE: &str = "Not during an online match";
+pub const FIGHT_NOTICE: &str = "Not during an online match"; // PROVISIONAL string (owner review)
 
 /// The Input check row's line on a GameCube controller.
 pub const GC_NOTE: &str = "Live input. GC input reaches the game as read.";

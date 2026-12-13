@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 /// 4 (Dec 13): the fail-open gaps closed (cosmetics::check): every `*_joint` tree, constraint (RObj) chains, HIDDEN /
 /// MTX_DIRTY compared and PTCL refused, the archive's tables, pointers, externs and shared memory, HSD class names;
 /// CLASSICAL_SCALE free only on non-root joints of scale exactly 1 (MEP-1's rule, cosmetics::classical_scale_free).
-pub const SHARE_RULE: u32 = 4;
+pub const SHARE_RULE: u32 = 6;
 
 /// The oldest verdict rule that may light ONLINE SAFE (owner decision, Dec 12: the skins-judge-v4 rule). Under an older
 /// [`SHARE_RULE`] every sourced skin stays local only (OFFLINE ONLY on the select, never announced by the exchange,

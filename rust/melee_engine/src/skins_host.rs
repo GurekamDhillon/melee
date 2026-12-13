@@ -1826,6 +1826,103 @@ pub fn ArtOpenCK(ck: i32, what: i32, costume: i32) -> i32 {
 
 // ---- the costume load ----
 
+static CLASSICAL_CACHE: crate::arena::SysStatic<Vec<(String, Vec<bool>)>> = crate::arena::SysStatic::new(Vec::new);
+
+fn vanilla_classical_bits(dat_file: &str, joint_name: &str) -> Option<Vec<bool>> {
+    if dat_file.is_empty() || joint_name.is_empty() {
+        return None;
+    }
+    let key = format!("{dat_file}\0{joint_name}");
+    if let Some(hit) = CLASSICAL_CACHE.with(|c| c.iter().find(|(k, _)| k == &key).map(|(_, v)| v.clone())) {
+        return Some(hit);
+    }
+    let raw = crate::snap_host::host_heap(|| {
+        if !crate::host::Host::is_booted() {
+            return None;
+        }
+        let d = &mut crate::host::Host::get().disc;
+        if d.entry_for_path(dat_file) < 0 {
+            return None;
+        }
+        d.read(&format!("/{dat_file}")).ok()
+    })?;
+    let be32 = |o: usize| raw.get(o..o + 4).map(|b| u32::from_be_bytes(b.try_into().unwrap()));
+    let (file_sz, data_sz, nrel, nroot, nref) = (be32(0)? as usize, be32(4)? as usize, be32(8)? as usize, be32(12)? as usize, be32(16)? as usize);
+    if file_sz != raw.len() || raw.len() < 0x20 || data_sz > raw.len() - 0x20 {
+        return None;
+    }
+    let rel = 0x20 + data_sz;
+    let roots_off = rel.checked_add(nrel.checked_mul(4)?)?;
+    let strings_off = roots_off.checked_add(nroot.checked_add(nref)?.checked_mul(8)?)?;
+    if strings_off > raw.len() {
+        return None;
+    }
+    let body = &raw[0x20..rel];
+    let mut relocs = std::collections::HashSet::with_capacity(nrel);
+    for i in 0..nrel {
+        relocs.insert(be32(rel + i * 4)?);
+    }
+    let mut root_off = None;
+    for i in 0..nroot {
+        let off = be32(roots_off + i * 8)?;
+        let no = be32(roots_off + i * 8 + 4)? as usize;
+        let s = raw.get(strings_off.checked_add(no)?..)?;
+        let end = s.iter().position(|&c| c == 0)?;
+        if &s[..end] == joint_name.as_bytes() {
+            root_off = Some(off);
+            break;
+        }
+    }
+    let root = root_off?;
+    let mut bits = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut stack = vec![root];
+    let bword = |o: u32| body.get(o as usize..o as usize + 4).map(|b| u32::from_be_bytes(b.try_into().unwrap()));
+    while let Some(off) = stack.pop() {
+        if !seen.insert(off) {
+            continue;
+        }
+        let flags = bword(off + 4)?;
+        bits.push(flags & melee_runtime::jobj::JOBJ_CLASSICAL_SCALE != 0);
+        // Push next then child so child is popped first (DFS).
+        if relocs.contains(&(off + 0xC)) {
+            stack.push(bword(off + 0xC)?);
+        }
+        if relocs.contains(&(off + 0x8)) {
+            stack.push(bword(off + 0x8)?);
+        }
+    }
+    CLASSICAL_CACHE.with(|c| c.push((key, bits.clone())));
+    Some(bits)
+}
+
+/// Restores vanilla's `JOBJ_CLASSICAL_SCALE` (`0x8`) bits onto a loaded skin's `*_Share_joint` tree so
+/// HSDraw-exported skins match the retail skeleton's scaling behavior bit-for-bit.
+fn sync_classical_scale(root: *mut melee_types::HSD_Joint, dat_file: &str, joint_name: &str) {
+    let Some(bits) = vanilla_classical_bits(dat_file, joint_name) else { return };
+    let mut idx = 0usize;
+    let mut stack = vec![root];
+    while let Some(j) = stack.pop() {
+        if j.is_null() || idx >= bits.len() {
+            continue;
+        }
+        unsafe {
+            if bits[idx] {
+                (*j).flags |= melee_runtime::jobj::JOBJ_CLASSICAL_SCALE;
+            } else {
+                (*j).flags &= !melee_runtime::jobj::JOBJ_CLASSICAL_SCALE;
+            }
+            idx += 1;
+            if !(*j).next.is_null() {
+                stack.push((*j).next);
+            }
+            if !(*j).child.is_null() {
+                stack.push((*j).child);
+            }
+        }
+    }
+}
+
 /// The skin row a costume load is for (ftdata got `file` and `joint` from Skins_String): (fk, the retail colour it
 /// stands in for). None: not a skin's file (a retail, m-ex or define costume).
 fn row_for_load(file: &[u8], joint: &[u8]) -> Option<(i32, i32)> {
@@ -1871,6 +1968,12 @@ fn costume_load(
         unsafe { *out = mine };
     }
     if unsafe { !(*joint).joint.is_null() } {
+        let strings = unsafe { melee_fighter::tu::ftdata::ftData_803C2360.get(fk as usize).copied().unwrap_or(null_mut()) };
+        let like = like.max(0);
+        if !strings.is_null() {
+            let s = unsafe { &*strings.add(like as usize) };
+            sync_classical_scale(unsafe { (*joint).joint }, &txt(s.dat_filename), &txt(s.joint_name));
+        }
         if !matanim.is_null() && unsafe { (*matanim).is_null() } {
             eprintln!("skins: {}: no symbol {} - the costume is drawn without its material animation", txt(file), txt(mname));
         }

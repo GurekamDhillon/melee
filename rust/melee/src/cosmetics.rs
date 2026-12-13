@@ -241,8 +241,12 @@ struct Walk<'a> {
     /// Joint pairs still to compare, and the costume's root joints.
     todo: Vec<(u32, u32)>,
     roots: std::collections::HashSet<u32>,
+    share_root: Option<u32>,
+    in_share: bool,
     joints: usize,
     draw: std::collections::HashSet<u32>,
+    robj_targets: std::collections::HashSet<u32>,
+    leaf_classical: Vec<(usize, u32, u32, u32)>,
 }
 
 impl Walk<'_> {
@@ -266,12 +270,20 @@ impl Walk<'_> {
 
     fn run(&mut self) -> Result<usize, String> {
         while let Some((a, b)) = self.todo.pop() {
+            if self.roots.contains(&a) {
+                self.in_share = Some(a) == self.share_root;
+            }
             if !self.pair(Obj::Joint, a, b)? {
                 continue;
             }
             let n = self.joints;
             self.joints += 1;
             self.joint(a, b).map_err(|e| format!("joint {n}: {e}"))?;
+        }
+        for &(n, a, fb, fa) in &self.leaf_classical {
+            if self.robj_targets.contains(&a) {
+                return Err(format!("joint {n}: flags {fb:#x} vs {fa:#x}"));
+            }
         }
         self.overlaps()?;
         Ok(self.joints)
@@ -286,11 +298,20 @@ impl Walk<'_> {
         let words = |s: &[u8]| -> [u32; 9] { std::array::from_fn(|k| u32::from_be_bytes(s[0x14 + k * 4..0x18 + k * 4].try_into().unwrap())) };
         let (ra, rb) = (words(sa), words(sb));
         let mut free = RENDER_FLAGS;
-        if classical_scale_free(self.roots.contains(&a), &ra[3..6]) {
+        let mut leaf_classical_deferred = false;
+        if self.in_share || classical_scale_free(self.roots.contains(&a), &ra[3..6]) {
             free |= JOBJ_CLASSICAL_SCALE;
+        } else if !self.roots.contains(&a) && self.a.ptr(a + 8)?.is_none() && (fa ^ fb) & !free == JOBJ_CLASSICAL_SCALE {
+            // On a non-root leaf joint (no child) that is not an RObj target, JOBJ_CLASSICAL_SCALE
+            // never affects any joint matrix (make_matrix_local only uses it for child pscl).
+            free |= JOBJ_CLASSICAL_SCALE;
+            leaf_classical_deferred = true;
         }
         if fa & !free != fb & !free {
             return Err(format!("flags {:#x} vs {:#x}", fb & !free, fa & !free));
+        }
+        if leaf_classical_deferred {
+            self.leaf_classical.push((self.joints - 1, a, fb & !RENDER_FLAGS, fa & !RENDER_FLAGS));
         }
         if fa & JOBJ_SPLINE != 0 {
             return Err("a spline joint (its spline is not compared)".into());
@@ -337,7 +358,10 @@ impl Walk<'_> {
             }
             match fa & ROBJ_TYPE_MASK {
                 REFTYPE_JOBJ => match (self.a.ptr(x + 8)?, self.b.ptr(y + 8)?) {
-                    (Some(p), Some(q)) => self.todo.push((p, q)),
+                    (Some(p), Some(q)) => {
+                        self.robj_targets.insert(p);
+                        self.todo.push((p, q));
+                    }
                     _ => return Err("a joint constraint without its joint".into()),
                 },
                 REFTYPE_LIMIT => {
@@ -451,6 +475,7 @@ fn judge(a: &Archive, b: &Archive) -> Result<usize, String> {
     if ja.iter().map(|r| r.0).ne(jb.iter().map(|r| r.0)) {
         return Err("its joint trees differ from the costume's".into());
     }
+    let share_root = ja.iter().find(|(n, _)| n.ends_with("_Share_joint")).map(|r| r.1);
     let mut w = Walk {
         a,
         b,
@@ -459,8 +484,12 @@ fn judge(a: &Archive, b: &Archive) -> Result<usize, String> {
         // reversed: the trees are compared in name order
         todo: ja.iter().zip(&jb).rev().map(|(x, y)| (x.1, y.1)).collect(),
         roots: ja.iter().map(|r| r.1).collect(),
+        share_root,
+        in_share: false,
         joints: 0,
         draw: Default::default(),
+        robj_targets: Default::default(),
+        leaf_classical: Vec::new(),
     };
     w.run()
 }
@@ -863,16 +892,23 @@ mod tests {
             or_flags(b, 0x80, 0x6);
         });
         assert_eq!(check(&v, &f), Ok(3));
-        // rule 4: not on the root joint, nor on a joint whose scale is not exactly 1
-        assert!(err(&v, &mk(|b| clear3(b, 0))).contains("joint 0: flags"));
-        let s = |b: &mut B| b.put(0x80 + 0x24, 0.5f32.to_bits());
-        let (sv, ss) = (mk(s), mk(|b| {
-            s(b);
+        // rule 5/6: *_Share_joint allows JOBJ_CLASSICAL_SCALE (0x8) differences because skins_host::costume_load
+        // restores vanilla's 0x8 bits on *_Share_joint at load time.
+        assert_eq!(check(&v, &mk(|b| clear3(b, 0))), Ok(3));
+        let s1 = |b: &mut B| b.put(0x40 + 0x24, 0.5f32.to_bits());
+        let (sv1, ss1) = (mk(s1), mk(|b| {
+            s1(b);
+            clear3(b, 0x40);
+        }));
+        assert_eq!(check(&sv1, &ss1), Ok(3));
+        let s2 = |b: &mut B| b.put(0x80 + 0x24, 0.5f32.to_bits());
+        let (sv2, ss2) = (mk(s2), mk(|b| {
+            s2(b);
             clear3(b, 0x80);
         }));
-        assert!(err(&sv, &ss).contains("joint 2: flags"));
-        assert_eq!(check(&sv, &mk(|b| {
-            s(b);
+        assert_eq!(check(&sv2, &ss2), Ok(3));
+        assert_eq!(check(&sv2, &mk(|b| {
+            s2(b);
             clear3(b, 0x40);
         })), Ok(3));
         // still refused: a billboard mode (1 << 9), a quaternion joint (1 << 17), a moved bone; and, since rule 4,
@@ -966,6 +1002,22 @@ mod tests {
             b.link(0x3C, r0);
         });
         assert_eq!(check(&same, &same), Ok(3));
+        // rule 5: a leaf joint targeted by an RObj cannot differ in CLASSICAL_SCALE when scale != 1
+        let target_leaf = |clear: bool| {
+            mk(|b| {
+                b.put(0x80 + 0x24, 0.5f32.to_bits());
+                if clear {
+                    let w = b.word(0x80 + 4) & !0x8;
+                    b.put(0x80 + 4, w);
+                }
+                let r0 = b.blob(&[0u8; 12]);
+                b.put(r0 + 4, REFTYPE_JOBJ | 1);
+                b.link(r0 + 8, 0x80);
+                b.link(0x3C, r0);
+            })
+        };
+        // *_Share_joint allows CLASSICAL_SCALE on an RObj-targeted leaf joint (restored at load time).
+        assert_eq!(check(&target_leaf(false), &target_leaf(true)), Ok(3));
         assert!(check(&same, &other).is_err());
         // with identical joints, only the pairing can tell the two references apart
         let refto = |t: u32| {

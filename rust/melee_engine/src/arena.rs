@@ -227,6 +227,24 @@ pub fn contains(p: *const u8) -> bool {
     unsafe { BASE != 0 && (p as usize) >= BASE && (p as usize) < BASE + CAP }
 }
 
+/// Give back the physical pages under the whole pages of a zeroed arena block that nothing has written yet (ARAM at
+/// boot: the pre-faulter may have touched them): they stay committed and read back zero, and a page costs memory again
+/// only once something writes it. Outside the arena (or off Windows) nothing to do: a fresh system block is untouched.
+#[cfg(windows)]
+pub unsafe fn release_zero_pages(p: *mut u8, n: usize) {
+    if !contains(p) {
+        return;
+    }
+    let (a, b) = (p as usize, p as usize + n);
+    decommit(a, b);
+    let (a2, b2) = ((a + 0xFFF) & !0xFFF, b & !0xFFF);
+    if b2 > a2 && !recommit(a2, b2) {
+        panic!("arena: recommit of {} bytes failed", b2 - a2);
+    }
+}
+#[cfg(not(windows))]
+pub unsafe fn release_zero_pages(_p: *mut u8, _n: usize) {}
+
 /// Diagnostics (`MELEE_ASSET_LOG`): how many of the `pages` pages just past the bump pointer are in the working set
 /// (resident: a first write does not fault), and how many are committed at all. One system call.
 #[cfg(windows)]

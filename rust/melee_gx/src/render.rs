@@ -2124,6 +2124,10 @@ impl Renderer {
                 // MELEE_GX_GPUTIME (benchmarks): the frame's GPU time (gputime.rs)
                 | (adapter.features() & if crate::gputime::on() { wgpu::Features::TIMESTAMP_QUERY } else { wgpu::Features::empty() }),
             required_limits: limits,
+            // Performance (the default) has gpu-alloc start every memory type's free list at a 128 MB chunk: on
+            // Vulkan the host-visible one (uniform and vertex uploads, ~1.3 MB a frame) is a 128 MB block of system
+            // RAM with ~5 MB in use, plus 32 MB ones. MemoryUsage starts at 8 MB chunks (up to 64 MB).
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
             ..Default::default()
         }))
         .map_err(|e| format!("request_device: {e}"))?;

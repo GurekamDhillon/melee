@@ -1,6 +1,6 @@
 //! One decoded draw: what Aurora's `push_gx_draw` hands the renderer (`DrawData`), resolved
 //! against the state at the moment of the draw. Port of `command_processor.cpp`'s
-//! `prepare_idx_buffer`, `calc_vtx_size`, `max_index_for_attr` and the parts of `push_gx_draw`
+//! `prepare_idx_buffer`, `calc_vtx_size`, `max_index_for_attr` (as `index_maxima`) and the parts of `push_gx_draw`
 //! that are not caching.
 use crate::consts::*;
 use crate::resources::GxData;
@@ -138,23 +138,44 @@ fn attr_stream_offset(st: &GxState, attr: u32, fmt: u32) -> u32 {
     off
 }
 
-fn max_index_for_attr(st: &GxState, attr: u32, fmt: u32, verts: &[u8], n: u16) -> u32 {
+/// The largest index each indexed attribute (POS..TEX7, by `attr - GX_VA_POS`) reads in `verts` (`n` vertices of
+/// format `fmt`): Aurora's per-attribute `max_index_for_attr`, done in one pass over the vertices for all of them
+/// (the stream offsets as [`attr_stream_offset`] counts them). An attribute that is not indexed stays 0.
+fn index_maxima(st: &GxState, fmt: u32, verts: &[u8], n: u16) -> [u32; MAX_INDEX_ATTR] {
+    let mut max = [0u32; MAX_INDEX_ATTR];
+    // (slot, stream offset, 16-bit, index count: 3 for an NBT3 normal)
+    let mut at = [(0usize, 0usize, false, 0usize); MAX_INDEX_ATTR];
+    let mut k = 0;
+    let vf = &st.vtx_fmts[fmt as usize];
+    let mut off = 0usize;
+    for i in GX_VA_PNMTXIDX..=GX_VA_TEX7 {
+        let af = vf[i as usize];
+        let nbt3 = i == GX_VA_NRM && af.cnt == GX_NRM_NBT3;
+        let sub = if nbt3 { 3 } else { 1 };
+        match st.vtx_desc[i as usize] {
+            GX_DIRECT => off += shader::comp_type_size(i, af.ty) as usize * shader::comp_cnt_count(i, af.cnt) as usize,
+            t @ (GX_INDEX8 | GX_INDEX16) => {
+                if i >= GX_VA_POS {
+                    at[k] = ((i - GX_VA_POS) as usize, off, t == GX_INDEX16, sub);
+                    k += 1;
+                }
+                off += if t == GX_INDEX16 { 2 * sub } else { sub };
+            }
+            _ => {}
+        }
+    }
     let vs = calc_vtx_size(st, fmt) as usize;
-    let off = attr_stream_offset(st, attr, fmt) as usize;
-    let af = st.vtx_fmts[fmt as usize][attr as usize];
-    let nbt3 = attr == GX_VA_NRM && af.cnt == GX_NRM_NBT3;
-    let idx16 = st.vtx_desc[attr as usize] == GX_INDEX16;
-    let sub = if nbt3 { 3 } else { 1 };
-    let mut max = 0u32;
-    for v in 0..n as usize {
-        let p = v * vs + off;
-        for c in 0..sub {
-            let idx = if idx16 {
-                u16::from_be_bytes([verts[p + c * 2], verts[p + c * 2 + 1]]) as u32
-            } else {
-                verts[p + c] as u32
-            };
-            max = max.max(idx);
+    if k == 0 || vs == 0 {
+        return max;
+    }
+    let at = &at[..k];
+    for v in verts.chunks_exact(vs).take(n as usize) {
+        for &(slot, o, idx16, sub) in at {
+            let m = &mut max[slot];
+            for c in 0..sub {
+                let idx = if idx16 { u16::from_be_bytes([v[o + c * 2], v[o + c * 2 + 1]]) as u32 } else { v[o + c] as u32 };
+                *m = (*m).max(idx);
+            }
         }
     }
     max
@@ -310,6 +331,7 @@ pub fn build_draw(
         return None;
     }
     let mut arrays: [Option<ArraySnap>; MAX_INDEX_ATTR] = Default::default();
+    let maxima = index_maxima(st, fmt, &verts, vtx_count);
     for i in GX_VA_POS..=GX_VA_TEX7 {
         let t = st.vtx_desc[i as usize];
         if t != GX_INDEX8 && t != GX_INDEX16 {
@@ -317,7 +339,7 @@ pub fn build_draw(
         }
         let af = st.vtx_fmts[fmt as usize][i as usize];
         let a = &st.arrays[i as usize];
-        let needed = max_index_for_attr(st, i, fmt, &verts, vtx_count) * a.stride as u32
+        let needed = maxima[(i - GX_VA_POS) as usize] * a.stride as u32
             + shader::comp_type_size(i, af.ty) as u32 * shader::comp_cnt_count(i, af.cnt) as u32;
         let Some(data) = a.data.clone() else {
             st.warnings.push(format!("indexed attr {i} has no array"));

@@ -220,7 +220,11 @@ pub fn row_text(i: usize, label: &str) -> String {
 /// A row's whole name: the title and its colour word.
 pub fn full_name(title: &str, colour: &str) -> String {
     let t = title.trim();
-    if colour.is_empty() { t.to_string() } else { format!("{t} {colour}") }
+    match (t.is_empty(), colour.is_empty()) {
+        (_, true) => t.to_string(),
+        (true, false) => colour.to_string(),
+        (false, false) => format!("{t} {colour}"),
+    }
 }
 
 /// A row's name in at most `max` characters, as the disc's menus cut theirs: the title cut on a word boundary with
@@ -232,6 +236,10 @@ pub fn label(title: &str, colour: &str, max: usize) -> String {
         return full;
     }
     let tail = if colour.is_empty() { String::new() } else { format!(" {colour}") };
+    // no room for any title beside the colour word and the dots: the whole name cut plainly
+    if tail.chars().count() + 3 >= max {
+        return full.chars().take(max).collect();
+    }
     let room = max.saturating_sub(tail.chars().count() + 3);
     let t: Vec<char> = title.trim().chars().collect();
     // the longest run of whole words that fits, without a trailing separator
@@ -250,6 +258,10 @@ pub fn label(title: &str, colour: &str, max: usize) -> String {
     let mut head: String = if cut > 0 { t[..cut].iter().collect() } else { t.iter().take(room).collect() };
     while head.ends_with([' ', '-', '|', ',', ':', '&']) {
         head.pop();
+    }
+    // only separators fitted: the title cut inside its first characters instead
+    if head.is_empty() {
+        head = t.iter().take(room).collect::<String>().trim_end().to_string();
     }
     format!("{head}...{tail}")
 }
@@ -527,6 +539,16 @@ mod tests {
             assert!(s.is_ascii() && !s.contains('\u{2026}'));
         }
         assert_eq!(label("Supercalifragilistic", "", 10), "Superca...");
+        // edge inputs keep the width
+        assert_eq!(label("Monochrome Animelee", "Yellow", 8), "Monochro");
+        assert_eq!(label("& & & Foo Bar Baz Qux", "Blue", 12), "& &... Blue");
+        assert_eq!(full_name("", "Blue"), "Blue");
+        assert_eq!(label("", "", NAME_MAX), "");
+        for max in 0..24 {
+            for (t, c) in [("Monochrome Animelee", "Purple"), ("", "Yellow"), ("- - - - - - - - - -", "Red"), ("x", "")] {
+                assert!(label(t, c, max).chars().count() <= max.max(full_name(t, c).chars().count().min(max)), "{t} {c} {max}");
+            }
+        }
     }
 
     #[test]

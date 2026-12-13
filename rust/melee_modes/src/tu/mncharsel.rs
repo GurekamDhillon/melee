@@ -6738,8 +6738,10 @@ unsafe fn nd_frame_inner() {
         nd.since_rows += 1;
         if act == Act::None && nd.since_rows >= ND_REFRESH && nd.rows.iter().any(|r| r.state == RowState::Installing) {
             nd.since_rows = 0;
-            let rows = super::nucleus_drawer::rows(nd.ck);
+            let mut rows = super::nucleus_drawer::rows(nd.ck);
+            rows.truncate(255);
             if rows != nd.rows {
+                nd.marquee_t = 0;
                 d.rows = rows.len().min(255) as u8;
                 if d.sel >= d.rows {
                     d.sel = d.rows.saturating_sub(1);

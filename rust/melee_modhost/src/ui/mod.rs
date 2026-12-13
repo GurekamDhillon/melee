@@ -1855,6 +1855,24 @@ impl PresHost {
         }
     }
 
+    /// What [`PresHost::input`] takes from each port (an exclusive capture or a stack, offline only), as the host's
+    /// UiMask values (melee_platform::pad_read: low 16 bits the buttons taken, bit 16 the analog values, bit 17 the
+    /// main stick's X kept): the caller hands it to the early-input sampler and the offline input delay's queue.
+    pub fn port_masks(&self) -> [u32; 4] {
+        let sh = self.shared.borrow();
+        let m = sh.masked_ports();
+        let pass = sh.pass;
+        // `gd_ui_strip` takes its buttons from every port, captured or not (online too: the Envoy pause keeps the D-pad)
+        std::array::from_fn(|p| {
+            let strip = sh.strip[p] as u32;
+            if m >> p & 1 == 0 {
+                strip
+            } else {
+                (!pass & 0xFFFF) | strip | 1 << 16 | if pass & PASS_STICK_X != 0 { 1 << 17 } else { 0 }
+            }
+        })
+    }
+
     /// The input boundary (A4): before `set_pads` / the rollback submit. Captured pads are recorded, injections
     /// applied (offline), exclusive ports zeroed for the game, then the Lab extensions run.
     pub fn input(&mut self, pads: &mut [PADStatus; 4], frame: &PresFrame) {

@@ -102,6 +102,13 @@ F1 or D-pad Down + Start, page CONTROLS (controls_page.rs, data side melee_platf
     skips that button, a second time out in a row or Escape stops (what was bound stays). The rows stay editable one by one.
   - GameCube controller: Input check only (the game's bytes, the shield mark, the held buttons; no settings). Its
     B and Start are buttons to check: Escape, or B held a second, goes back.
+  - The device's port (`controls_view::device_port`): a gamepad of the family on a port the game reads from it (a
+    slot the GC adapter took over is skipped), the one in use when there are two; the GC check on the port that
+    opened the overlay, left by that port's B only. Its release (the B held at a view's exit, a press-to-bind's held
+    answer) is swallowed like the overlay's close (buttons until released, sticks until at rest), and the mask reaches
+    the early-input sampler and the offline delay queue (port/mask-leaks: `Overlay::masked`).
+  - Not during an online fight (the views, calibration and Remap all write controllers.ini on the game thread): the
+    rows say "Not during an online match", and a view or pass open when one starts closes.
   - Test hook: `MELEE_CONTROLS_DEMO=<family>[:<segments>]` puts a synthetic pad on port 1 in `--settings-window`
     only (settings_window.rs); a pad script's port stands in for an adapter port in the input check.
 - Files: `MELEE_PORT_SETTINGS` (the launcher's) else `port-controls.ini` beside settings.cfg (the launcher's

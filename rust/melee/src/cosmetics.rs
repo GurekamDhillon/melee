@@ -67,8 +67,8 @@ fn be32(b: &[u8], o: usize) -> Option<u32> {
 // envelope matrices and `*_matanim_joint` / `*_shapeanim_joint` trees only draw. The judge compares the skin's sim
 // part with the vanilla costume's, structure by structure, and fails closed on anything it cannot read: a header or
 // table out of bounds, a relocation site or target outside the data, a non-zero pointer word the relocation table does
-// not list, an external symbol, a constraint kind it cannot compare, or two sim structures that share memory where the
-// costume's do not.
+// not list (among the words it reads: the joints', constraints' and draw-object links), an external symbol, a
+// constraint kind it cannot compare, or two sim structures that share memory where the costume's do not.
 
 /// HSD_JObj flags a skin may change freely: they only change how the model draws. Lighting (0x80), texgen (0x100),
 /// specular (1 << 16), OPA / XLU / TEXEDGE (1 << 18..20) and their ROOT_ forms (1 << 28..30), and, since skins
@@ -91,12 +91,14 @@ const JOBJ_SPLINE: u32 = 1 << 14;
 
 /// Whether a joint's 0x8 CLASSICAL_SCALE bit may differ from the costume's (MEP-1's rule, since rule 4). The bit picks
 /// the scale a joint hands its children (melee_runtime::jobj::make_matrix_local): a classical joint passes its
-/// parent's on, any other its own times the parent's. With a rest scale of exactly 1 on a non-root joint the two are
-/// the same value bit for bit (x * 1.0 == x), so there the bit is a model tool's (HSDraw clears it on every joint).
-/// Any other scale changes every descendant's matrix, and the root joint's scale is the fighter's model scale (times a
-/// Mushroom's) at run time: there it must match. The skins-judge-v4 proof: the root bit cleared on Mario and DK
-/// diverged at frame 92 of a Mushroom replay (a vanilla-bytes control did not); the non-root bits cleared on every
-/// unit-scale joint did not.
+/// parent's on, any other its own times the parent's. While a non-root joint's scale is exactly 1 the children's
+/// matrices come out bit-identical on the Euler path (HSD_MtxSRT multiplies by 1.0; the quaternion flag must match
+/// anyway), so there the bit is a model tool's (HSDraw clears it on every joint). Any other rest scale changes every
+/// descendant's matrix, and the root joint's scale is the fighter's model scale (times a Mushroom's) at run time:
+/// there it must match. Not covered by that argument: a non-root joint an animation scale track or game code scales at
+/// run time. The skins-judge-v4 proof: the root bit cleared on Mario and DK diverged at frame 92 of a Mushroom
+/// replay (a vanilla-bytes control did not); the bit cleared on every unit-scale non-root joint (as HSDraw exports
+/// do) did not, through Super and Poison Mushrooms.
 fn classical_scale_free(root: bool, scale: &[u32]) -> bool {
     !root && scale.iter().all(|&w| w == 1f32.to_bits())
 }
@@ -201,15 +203,16 @@ impl<'a> Archive<'a> {
     }
 }
 
-/// A class name the port's HSD class registry could resolve (hsdSearchClassInfo): the sysdolphin and game class
-/// names (`hsd_jobj`, `ft_mobj`, `geno_pal_pobj_v1`, ...), which would swap a draw object's code. Model tools write
-/// free-form object names there ("SHELL", "Joint_0_Object_3"), which resolve to nothing and draw as the default
-/// class.
+/// A class name the port's HSD class registry could resolve (hsdSearchClassInfo), which would swap a draw object's
+/// code. The registered names follow sysdolphin's pattern: `hsd_jobj`, `ft_mobj`, `it_mobj`, `refract_dobj`,
+/// `sima_jobj`, `geno_pal_pobj_v1`, `hsd_class`, `sysdolphin_base_library`... so any name that ends in "obj" (or
+/// "obj_v<n>"), or that carries a library prefix or "class" / "library", is refused. Model tools write free-form object
+/// names there ("SHELL", "Joint_0_Object_3", "eyeR"), which resolve to nothing and draw as the default class.
 fn class_like(name: &[u8]) -> bool {
     let n = String::from_utf8_lossy(name).to_ascii_lowercase();
-    const PREFIX: [&str; 9] = ["hsd_", "had_", "ft_", "it_", "gr_", "ef_", "geno_", "fighter_", "sysdolphin"];
-    const BARE: [&str; 13] = ["aobj", "cobj", "dobj", "fobj", "gobj", "jobj", "lobj", "mobj", "pobj", "robj", "tobj", "wobj", "fog"];
-    PREFIX.iter().any(|p| n.starts_with(p)) || BARE.contains(&n.as_str())
+    const PREFIX: [&str; 8] = ["hsd_", "had_", "ft_", "it_", "gr_", "ef_", "geno_", "sysdolphin"];
+    let base = n.rsplit_once("_v").filter(|(_, v)| !v.is_empty() && v.bytes().all(|c| c.is_ascii_digit())).map_or(n.as_str(), |(b, _)| b);
+    PREFIX.iter().any(|p| n.starts_with(p)) || base.ends_with("obj") || base == "fog" || n.contains("class") || n.contains("library")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -356,8 +359,9 @@ impl Walk<'_> {
         }
     }
 
-    /// The skin's draw objects under a joint (DObj chain, each DObj's MObj and its TObj chain, its PObj chain): every
-    /// pointer must be one, and no class name may name a registered class ([`class_like`]).
+    /// The skin's draw objects under a joint (DObj chain, each DObj's MObj and its TObj chain, its PObj chain): the
+    /// class-name and link words read must be pointers the relocation table lists, and no class name may name a
+    /// registered class ([`class_like`]). The rest of the draw data is not read.
     fn draw_objs(&mut self, dobj: Option<u32>) -> Result<(), String> {
         let b = self.b;
         let mut todo: Vec<(u32, u32)> = dobj.map(|d| (d, 0)).into_iter().collect();
@@ -421,6 +425,9 @@ impl Walk<'_> {
 /// Every joint tree of a costume archive (its `*_Share_joint` and any other `*_joint` root), walked against itself:
 /// Ok(joints) when the archive is one the judge can read, else why not. Recognizes a costume file.
 pub fn skeleton(dat: &[u8]) -> Result<usize, String> {
+    if dat.len() > 64 << 20 {
+        return Err("larger than 64 MiB".into());
+    }
     let a = Archive::parse(dat)?;
     judge(&a, &a)
 }
@@ -461,6 +468,11 @@ fn judge(a: &Archive, b: &Archive) -> Result<usize, String> {
 /// Whether `skin` may replace `vanilla`: Ok(joints) when every joint tree and constraint the sim reads is identical,
 /// else why not.
 pub fn check(vanilla: &[u8], skin: &[u8]) -> Result<usize, String> {
+    // far past any costume (skins_host caps at 8 MiB); keeps every u32 offset sum in range
+    const MAX: usize = 64 << 20;
+    if vanilla.len() > MAX || skin.len() > MAX {
+        return Err(format!("larger than {} MiB", MAX >> 20));
+    }
     let a = Archive::parse(vanilla).map_err(|e| format!("vanilla: {e}"))?;
     if !a.externs.is_empty() {
         return Err("vanilla: the costume references outside symbols (not a costume file the judge knows)".into());
@@ -955,6 +967,17 @@ mod tests {
         });
         assert_eq!(check(&same, &same), Ok(3));
         assert!(check(&same, &other).is_err());
+        // with identical joints, only the pairing can tell the two references apart
+        let refto = |t: u32| {
+            let mut b = base(0.0, 3);
+            let r0 = b.blob(&[0u8; 12]);
+            b.put(r0 + 4, REFTYPE_JOBJ | 1);
+            b.link(r0 + 8, t);
+            b.link(0x3C, r0);
+            b.build()
+        };
+        let e = err(&refto(0x80), &refto(0x40));
+        assert!(e.contains("shared") || e.contains("tree shape"), "{e}");
     }
 
     /// Rule 4: the archive's tables are checked and a pointer must be one.
@@ -1043,14 +1066,18 @@ mod tests {
         };
         assert_eq!(check(&v, &draw("SHELL")), Ok(3));
         assert_eq!(check(&v, &draw("Joint_0_Object_3")), Ok(3));
-        for n in ["hsd_dobj", "ft_mobj", "geno_pal_pobj_v1", "JOBJ"] {
+        for n in ["hsd_dobj", "ft_mobj", "geno_pal_pobj_v1", "JOBJ", "refract_dobj", "sima_jobj", "hsd_class"] {
             assert!(err(&v, &draw(n)).contains("class"), "{n}");
         }
-        assert!(class_like(b"hsd_pobj") && !class_like(b"LO POLY") && !class_like(b"eyeR"));
+        assert!(class_like(b"hsd_pobj") && class_like(b"refract_pobj") && class_like(b"x_obj_v2"));
+        for n in ["LO POLY", "eyeR", "Joint_0_Object_3", "SHELL-ARM", "torso.lp", "Object_0", "o", "sh"] {
+            assert!(!class_like(n.as_bytes()), "{n}");
+        }
     }
 
     /// The tgg-hsd oracle (its MEP-1 Tier A `check_costume`; tgg-hsd =0.1.1, MIT, a dev-dependency only, never shipped)
-    /// over a local skin corpus: every costume it calls cosmetic-only must pass ours. Needs `MELEE_SKIN_CORPUS` (a
+    /// over a local skin corpus: ours must agree with it on every file (what it calls cosmetic-only passes ours, and
+    /// nothing it refuses passes ours). Needs `MELEE_SKIN_CORPUS` (a
     /// folder of costume .dat files; real skins are never committed) and `GW_ISO_VANILLA`:
     /// `cargo test -p melee --bin melee -- --ignored tgg_oracle --nocapture`. Prints one line per file and every
     /// disagreement either way; every vanilla costume on the disc must also pass both against itself.
@@ -1092,13 +1119,14 @@ mod tests {
                 }
             } else if ours.is_ok() {
                 println!("oracle DISAGREE ours passes, tgg refuses: {name} {slot}: ours {ours:?}, tgg {theirs:?}");
+                bad.push(format!("{name} {slot}: ours passes, tgg {theirs:?}"));
             }
         }
         for slot in &seen {
             let v = disc.read(slot).unwrap();
             assert!(check(&v, &v).is_ok() && check_costume(&v, &v).is_cosmetic(), "{slot} against itself");
         }
-        println!("oracle: {} files, ours {ok} pass / {refused} refused, tgg {theirs_ok} cosmetic, {} where tgg passes and ours refuses", files.len(), bad.len());
+        println!("oracle: {} files, ours {ok} pass / {refused} refused, tgg {theirs_ok} cosmetic, {} disagreements", files.len(), bad.len());
         assert!(bad.is_empty(), "{bad:#?}");
     }
 

@@ -119,7 +119,7 @@ mod slippi_css_host;
 mod slippi_link;
 mod slippi_np;
 mod agent_direct;
-// the TEST-ONLY pad bot: `--features pad-bot` builds only (slippi_np::no_pad_bot logs a request for it without)
+// the TEST-ONLY pad bot: `--features pad-bot` builds only (without it, slippi_np::no_pad_bot and retail_flow::attach_pad_bot log a request for it)
 #[cfg(feature = "pad-bot")]
 mod pad_bot;
 mod inputlat;

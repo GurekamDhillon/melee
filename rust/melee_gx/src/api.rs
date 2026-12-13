@@ -524,7 +524,7 @@ impl Gx {
         self.worker = Some(Worker { tx, frames, pool, sent: 0, got: 0, held: std::collections::VecDeque::new(), taken: 0 });
     }
     /// Replay a [`crate::gxbench::capture`] `iters` times with this Gx's pipeline cache (bench only).
-    pub fn bench_run(&self, iters: usize) -> Option<(usize, Vec<(f64, f64, f64)>)> {
+    pub fn bench_run(&self, iters: usize) -> Option<(usize, Vec<(f64, f64, f64, f64)>)> {
         let f = self.pipes.lock().unwrap().clone();
         crate::gxbench::run(f.as_ref(), iters)
     }

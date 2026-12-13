@@ -23,6 +23,7 @@ const TEXT_Z: f32 = 22.0;
 const WHITE: [u8; 4] = [222, 243, 255, 255];
 const GOLD: [u8; 4] = [255, 218, 94, 255];
 const DIM: [u8; 4] = [150, 190, 225, 255];
+const CYAN: [u8; 4] = [96, 220, 255, 255];
 
 /// One mock SisLib label: menu-camera position (the z = TEXT_Z plane, +y down) and font scale.
 struct Label {
@@ -70,14 +71,93 @@ fn vault_layout() -> Vec<Label> {
 
 fn css_layout() -> Vec<Label> {
     let mut v = vec![lb("FOX - QUICK VAULT", 1.9, 1.1, 0.020, WHITE)];
+    // The drawer lists the fighter's installed skins first, in the X / Y cycle order (FOX_SKINS), then Nucleus
+    // entries; installed rows carry cyan numbers. A equips (an installed row: the door jumps to that costume).
     list(&mut v, 1.9, 2.1, 0.85, 0.016, 1.2, GOLD);
+    for (i, s) in FOX_SKINS.iter().enumerate() {
+        debug_assert_eq!(TITLES[i], s.name);
+        v[1 + i * 2].color = CYAN;
+    }
     v.extend([
-        lb("ONLINE SAFE", 9.5, 5.6, 0.013, GOLD),
-        lb("by Demo Artist", 9.5, 6.5, 0.013, DIM),
+        lb("INSTALLED", 9.5, 5.6, 0.013, CYAN),
+        lb("ONLINE SAFE", 9.5, 6.5, 0.013, GOLD),
         lb("A: Equip   B: Close", 1.9, 8.4, 0.014, WHITE),
         lb("SSBM NUCLEUS", 9.5, 8.4, 0.014, DIM),
     ]);
     v
+}
+
+/// A mock installed skin (no Nucleus data): its name, the retail colour it stands in for (`like`, what a peer
+/// without it sees) and whether it is marked online-safe.
+struct MockSkin {
+    mod_id: &'static str,
+    name: &'static str,
+    like: usize,
+    safe: bool,
+}
+/// Fox's installed mock skins in the registry's cycle order (skins_host `sk_cmp`: fighter, partner row, mod.json
+/// `order`, then mod id): appended after the fighter's own colours.
+const FOX_SKINS: [MockSkin; 3] = [
+    MockSkin { mod_id: "nuc-16054", name: "Cobalt Flight", like: 2, safe: true },
+    MockSkin { mod_id: "nuc-16284", name: "Sunset Pilot", like: 1, safe: true },
+    MockSkin { mod_id: "nuc-16421", name: "Arctic Signal", like: 0, safe: false },
+];
+/// Fox's own colours, from the game's table (`lbl_803D51A0[ckind][0]`, what gm_GetNumCostumesForCKind falls back to).
+fn fox_vanilla() -> usize {
+    melee_modes::tu::gm_1601::LBL_803D51A0[melee_types::gen::CKind_Fox as usize][0] as usize
+}
+/// `gm_GetNumCostumesForCKind` with skins: own colours plus the skin rows (skins_host `total`).
+fn fox_total() -> usize {
+    // equal `order`s: the registry sorts by mod id
+    debug_assert!(FOX_SKINS.windows(2).all(|w| w[0].mod_id < w[1].mod_id));
+    fox_vanilla() + FOX_SKINS.len()
+}
+/// The skin row of absolute costume `c` (skins_host `row`), None for a retail colour.
+fn fox_skin(c: usize) -> Option<&'static MockSkin> {
+    c.checked_sub(fox_vanilla()).and_then(|i| FOX_SKINS.get(i))
+}
+
+/// Door 1 (mncharsel door table row 0) opened on Fox in costume `c`, through the joints mnCharSel uses:
+/// the door slide (0x85, opened), the P1 background (0x29, `mnCharSel_804D50D8[0]`), and the portrait (0x33) and
+/// emblem (0x2E) at `ft_hudindex + colour * 0x1E` (mnCharSel_8025D5AC). A skin row shows its `like` colour's
+/// portrait here: a real skin brings its own CSP, a mock has none.
+fn open_fox_door(sa: &mut StageAnim, c: usize) {
+    const MENU: u32 = 1;
+    let colour = fox_skin(c).map_or(c, |s| s.like);
+    let portrait = (melee_types::gen::ICONHUD_FOX as usize + colour * 0x1E) as f32;
+    let p1_bg = 2.0; // mnCharSel_804D50D8[0]
+    // 0xA6: the player indicator at `mnCharSel_804D50CC[p_kind 0]` (HMN), every track.
+    for (joint, frame, door) in [(0x85u32, 30.0f32, true), (0xA6, 1.0, true), (0x29, p1_bg, false), (0x33, portrait, false), (0x2E, portrait, false)] {
+        let Some(root) = sa.dfs_node(MENU, 0, joint) else { continue };
+        if door {
+            sa.req_joint(MENU, root, frame);
+            sa.anim_all_at(MENU, root);
+            continue;
+        }
+        let mut n = 0;
+        while let Some(j) = sa.dfs_node(MENU, root, n) {
+            sa.tobj_req(MENU, j, frame, 0.0);
+            n += 1;
+        }
+    }
+    // Free-for-all: the team box is hidden (door 1's team joint 0x38).
+    if let Some(j) = sa.dfs_node(MENU, 0, 0x38) {
+        sa.set_hidden_all(MENU, j, true);
+    }
+    // The table's third model is the 1P-mode door plate (HIGH SCORE / MAX COMBOS and its default fighter):
+    // not part of a VS CSS.
+    sa.set_hidden_all(2, 0, true);
+}
+
+/// Door 1's name plate: the fighter name, or for a skin its own name with a small online-safe mark.
+fn door_labels(out: &mut Vec<Label>, c: usize) {
+    match fox_skin(c) {
+        None => out.push(lb("FOX", -11.9, 7.0, 0.030, WHITE)),
+        Some(s) => {
+            out.push(lb(s.name, -11.9, 7.45, 0.016, WHITE));
+            out.push(if s.safe { lb("ONLINE SAFE", -11.9, 6.5, 0.012, GOLD) } else { lb("OFFLINE ONLY", -11.9, 6.5, 0.012, DIM) });
+        }
+    }
 }
 
 fn vec3(x: f32, y: f32, z: f32) -> Vec3 {
@@ -286,11 +366,17 @@ fn capture(args: &[String]) -> Result<(), String> {
     let iso = get("--iso")
         .or_else(|| std::env::var("GW_ISO_VANILLA").ok())
         .ok_or("use --iso DISC.iso or GW_ISO_VANILLA")?;
-    let css = match get("--view").as_deref().unwrap_or("vault") {
-        "vault" => false,
-        "css" => true,
-        _ => return Err("--view must be vault or css".into()),
-    };
+    let view = get("--view").unwrap_or_else(|| "vault".into());
+    if !matches!(view.as_str(), "vault" | "css" | "cycle") {
+        return Err("--view must be vault, css or cycle".into());
+    }
+    // css: the quick-vault drawer open over the CSS; cycle: the CSS after `--step` X presses on door 1.
+    let css = view != "vault";
+    let drawer = view == "css";
+    let step: usize = get("--step")
+        .as_deref()
+        .map_or(Ok(fox_vanilla()), str::parse)
+        .map_err(|_| "invalid --step")?;
     let frame: u32 = get("--frame")
         .as_deref()
         .unwrap_or("90")
@@ -300,7 +386,7 @@ fn capture(args: &[String]) -> Result<(), String> {
         return Err("--frame must be 0..3600".into());
     }
     let out = get("--out").unwrap_or_else(|| {
-        format!("nucleus-{}.png", if css { "css" } else { "vault" })
+        format!("nucleus-{view}.png")
     });
     let mut disc = crate::disc::Disc::open(&iso)?;
     let a = DatArchive::parse(&disc.read("MnMaAll.usd")?)
@@ -323,7 +409,7 @@ fn capture(args: &[String]) -> Result<(), String> {
     }
     let capsule = entries.len() as u32;
     entries.extend(retail::clone_model(&mut dat, &a, "MenMainConEv_Top", 1)?);
-    if css {
+    if drawer {
         // The quick-vault drawer plate: the same clean-room bevel in opaque navy, behind the list.
         entries.push(preview_card(&mut dat, PLATE_COLORS));
     }
@@ -346,7 +432,7 @@ fn capture(args: &[String]) -> Result<(), String> {
         sa.anim_all_at(id, 0);
     }
     let card = sa.groups.len() as u32 - 1;
-    if css {
+    if drawer {
         // Drawer slid in from the right edge over the lower-right door slots; the character grid stays clear.
         sa.set_translate(card - 1, 0, vec3(7.88, -5.2, TEXT_Z - 0.5));
         sa.set_scale(card - 1, 0, vec3(0.722, 0.73, 0.2));
@@ -355,7 +441,7 @@ fn capture(args: &[String]) -> Result<(), String> {
         sa.set_rotate_yz(card - 1, 0, Some(0.0), None);
         sa.set_translate(card, 0, vec3(11.75, -3.6, TEXT_Z));
         sa.set_scale(card, 0, vec3(0.256, 0.256, 0.256));
-    } else {
+    } else if !css {
         // Right column, above the metadata, on the text plane.
         sa.set_translate(card, 0, vec3(7.4, 3.2, TEXT_Z));
         sa.set_scale(card, 0, vec3(0.61, 0.61, 0.61));
@@ -400,6 +486,9 @@ fn capture(args: &[String]) -> Result<(), String> {
             sa.req_joint(id, 0, 0.0);
             sa.anim_all_at(id, 0);
         }
+        // Door 1 as a human player on Fox: the drawer view before an equip (colour 0), the cycle view
+        // after `step` X presses.
+        open_fox_door(&mut sa, if drawer { 0 } else { step % fox_total() });
         Some(Layer {
             dat,
             sa,
@@ -439,11 +528,21 @@ fn capture(args: &[String]) -> Result<(), String> {
     // record-time box (j9) and the SELECT CHARACTER button (j4).
     if css {
         front.sa.set_hidden_all(capsule, 0, true);
+        if !drawer {
+            front.sa.set_hidden_all(card, 0, true);
+        }
     } else {
         front.sa.set_hidden_all(capsule, 4, true);
         front.sa.set_hidden_all(capsule, 9, true);
     }
-    let layout = if css { css_layout() } else { vault_layout() };
+    let mut layout = match view.as_str() {
+        "css" => css_layout(),
+        "cycle" => Vec::new(),
+        _ => vault_layout(),
+    };
+    if css {
+        door_labels(&mut layout, if drawer { 0 } else { step % fox_total() });
+    }
     let atlas =
         disc.dol_bytes(retail::sis::ATLAS_ADDR, retail::sis::ATLAS_BYTES)?;
     let strings: Vec<&str> = layout.iter().map(|l| l.text).collect();
@@ -521,6 +620,14 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn x_cycles_through_the_colours_then_the_skins() {
+        // Fox's own four colours (lbl_803D51A0), then the skins in mod-id order, then back to colour 0.
+        assert_eq!(fox_vanilla(), 4);
+        let names: Vec<_> = (0..=fox_total()).map(|s| fox_skin(s % fox_total()).map(|k| k.name)).collect();
+        assert_eq!(names, [None, None, None, None, Some("Cobalt Flight"), Some("Sunset Pilot"), Some("Arctic Signal"), None]);
+    }
 
     #[test]
     fn procedural_card_traverses_hsd_into_gx_without_disc_or_gpu() {

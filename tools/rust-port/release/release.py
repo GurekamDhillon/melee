@@ -242,6 +242,9 @@ def package(v, plat, exe, out):
         "THIRD_PARTY_NOTICES.txt": third_party_notices().encode(),
         "README.txt": README.format(v=v).encode(),
     }
+    browser_wasm = os.path.join(REPO, "build", "mods", "browser.wasm")
+    if os.path.isfile(browser_wasm):
+        files["mods/browser.wasm"] = open(browser_wasm, "rb").read()
     files["MANIFEST.sha256"] = "".join(f"{sha256(files[k])}  {k}\n" for k in sorted(files)).encode()
     audit(files, FONTS_DIR)
     os.makedirs(out, exist_ok=True)

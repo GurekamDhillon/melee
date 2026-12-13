@@ -1163,7 +1163,8 @@ impl Overlay {
             // that held it (and the combo's) reach the game neutral this tick and keep their held buttons and sticks
             // from it until released, as a B close does (a held Start was a pause)
             for p in 0..4 {
-                if before.1 == Some(p) || combo == Some(p) {
+                // and the CONTROLS device a view or a press-to-bind was reading (its port is still masked this tick)
+                if before.1 == Some(p) || combo == Some(p) || (before.0 && mp == Some(p)) {
                     self.release(live, p);
                     if mask {
                         self.neutral(four, p);
@@ -2402,15 +2403,16 @@ mod tests {
         step(&mut o, &mut pads, &xbox, &[]);
         assert_eq!(o.controls.device, Some(Device::Pad(Family::XInput)));
         // the port pick: both Xbox pads idle -> the first; the second in use -> it; a slot the adapter took -> skipped
-        assert_eq!(device_port(&pads, Device::Pad(Family::XInput), None), Some(0));
+        assert_eq!(device_port(&pads, Device::Pad(Family::XInput), None, None), Some(0));
         step(&mut o, &mut pads, &press(NativeButton::North), &[]);
-        assert_eq!(device_port(&pads, Device::Pad(Family::XInput), Some(0)), Some(1), "the pad in use");
-        assert_eq!(device_port(&pads, Device::Pad(Family::XInput), Some(1)), Some(1));
+        assert_eq!(device_port(&pads, Device::Pad(Family::XInput), None, None), Some(1), "a first pick: the pad in use");
+        assert_eq!(device_port(&pads, Device::Pad(Family::XInput), None, Some(0)), Some(0), "or the overlay's owner");
+        assert_eq!(device_port(&pads, Device::Pad(Family::XInput), Some(0), None), Some(0), "once picked it stays (player 2 pressing)");
         let keep = pads.sources;
         pads.sources[1] = Source::Adapter;
-        assert_eq!(device_port(&pads, Device::Pad(Family::XInput), Some(1)), Some(0), "port 2 is the adapter's now");
+        assert_eq!(device_port(&pads, Device::Pad(Family::XInput), Some(1), None), Some(0), "port 2 is the adapter's now");
         pads.sources[0] = Source::Adapter;
-        assert_eq!(device_port(&pads, Device::Pad(Family::XInput), None), None);
+        assert_eq!(device_port(&pads, Device::Pad(Family::XInput), None, None), None);
         pads.sources = keep;
         // a press-to-bind on A, the keyboard driving: the Xbox in use (port 2) is masked while it listens; port 1 passes
         step(&mut o, &mut pads, &xbox, &[]);
@@ -2433,6 +2435,32 @@ mod tests {
         step(&mut o, &mut pads, &xbox, &[]);
         let (l, four, m) = step(&mut o, &mut pads, &press(NativeButton::East), &[]);
         assert_eq!((four[1].button, m[1]), (l[1].button, 0), "released, then a new press is the game's");
+        // F1 closes the overlay while a press-to-bind reads port 2 (not the owner): port 2 is neutral on that tick and
+        // its held buttons stay from the game after
+        step(&mut o, &mut pads, &xbox, &[]);
+        o.row = o.rows().iter().position(|r| r.key == format!("{}1", cp::BIND)).unwrap();
+        step(&mut o, &mut pads, &xbox, &[A]);
+        o.controls.view_port = Some(1);
+        step(&mut o, &mut pads, &xbox, &[]);
+        step(&mut o, &mut pads, &xbox, &[]);
+        assert_eq!(o.controls.mask_port, Some(1));
+        pads.gamepads = GamepadSource::Fixed([Some(xbox.clone()), Some(press(NativeButton::North)), None, None]);
+        let mut l = [PADStatus::zeroed(); 4];
+        pads.read(&mut l);
+        let mut four = l;
+        o.input(&l, &mut four, true, true, &[]);
+        assert!(!o.open);
+        assert!(l[1].button != 0 && four[1].button == 0 && o.masked[1] == MASK_FULL, "closing tick: the device is neutral");
+        let ch = o.take_changes();
+        cp::tick(&mut o, &mut pads, &l, &ch);
+        let mut four = l;
+        o.input(&l, &mut four, true, false, &[]);
+        assert_eq!(four[1].button, 0, "held over the close: kept");
+        // open again from the keyboard, port 4 the owner as before
+        o.input(&[PADStatus::zeroed(); 4], &mut [PADStatus::zeroed(); 4], true, true, &[]);
+        o.input(&[PADStatus::zeroed(); 4], &mut [PADStatus::zeroed(); 4], true, false, &[]);
+        o.owner = Some(3);
+        assert!(o.open && o.select_page("CONTROLS"));
         // Remap all: masked between its rows too
         step(&mut o, &mut pads, &xbox, &[]);
         o.row = o.rows().iter().position(|r| r.key == cp::REMAP).unwrap();
@@ -2461,7 +2489,7 @@ mod tests {
         std::fs::write(dir.join("controllers.ini"), "[profile XInput]\nmatch = xinput\nstick_deadzone = 0.20\n").unwrap();
         assert!(o.controls.own_profile(Family::XInput).is_some_and(|p| (p.stick_deadzone - 0.2).abs() < 1e-6));
         pads.profiles = Some(melee_platform::profiles::ProfileSet::parse_own(&std::fs::read_to_string(dir.join("controllers.ini")).unwrap()));
-        let snap = crate::controls_view::take_snap(&pads, &[PADStatus::zeroed(); 4], Device::Pad(Family::XInput), None);
+        let snap = crate::controls_view::take_snap(&pads, &[PADStatus::zeroed(); 4], Device::Pad(Family::XInput), None, None);
         assert!(!snap.other_profile);
         // the GC check: two adapter ports (1 and 3); opened by port 3, it shows port 3 and leaves on port 3's B only
         let mut o = Overlay::new(40);

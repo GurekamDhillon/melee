@@ -168,10 +168,11 @@ impl Default for Rings {
 }
 
 /// The port `device` plays on for the views, a press-to-bind and their mask: a gamepad of that family whose port the
-/// game reads from it (not a slot the GC adapter took over), the one being used when there are two (`prefer`, the last
-/// pick, while it is in use or nothing else is); a GC adapter port (`prefer`: the port that opened the check), a pad
-/// script's port standing in for one in test runs (the same console format).
-pub fn device_port(pads: &PadSystem, device: Device, prefer: Option<usize>) -> Option<usize> {
+/// game reads from it (not a slot the GC adapter took over); once picked (`prefer`) it stays while it is one, so another
+/// pad of the family (player 2) never takes the view, the measurement or the mask over; a first pick takes the
+/// overlay's owner if it is one, else the pad in use, else the first. A GC adapter port (`prefer`: the port that
+/// opened the check), a pad script's port standing in for one in test runs (the same console format).
+pub fn device_port(pads: &PadSystem, device: Device, prefer: Option<usize>, owner: Option<usize>) -> Option<usize> {
     match device {
         Device::Pad(f) => {
             let ours = |i: usize| pads.sources[i] == Source::Gamepad && pads.last_raw[i].as_ref().is_some_and(|r| r.family == f);
@@ -182,11 +183,11 @@ pub fn device_port(pads: &PadSystem, device: Device, prefer: Option<usize>) -> O
                 })
             };
             let cand: Vec<usize> = (0..4).filter(|&i| ours(i)).collect();
-            let keep = prefer.filter(|p| cand.contains(p));
-            match keep {
-                Some(p) if busy(p) || !cand.iter().any(|&i| busy(i)) => Some(p),
-                _ => cand.iter().copied().find(|&i| busy(i)).or(keep).or(cand.first().copied()),
-            }
+            prefer
+                .filter(|p| cand.contains(p))
+                .or(owner.filter(|p| cand.contains(p)))
+                .or_else(|| cand.iter().copied().find(|&i| busy(i)))
+                .or(cand.first().copied())
         }
         Device::GameCube => {
             let adapter: Vec<usize> = (0..4).filter(|&i| pads.sources[i] == Source::Adapter).collect();
@@ -198,9 +199,9 @@ pub fn device_port(pads: &PadSystem, device: Device, prefer: Option<usize>) -> O
 }
 
 /// The values the views show for `device` on its port ([`device_port`]).
-pub fn take_snap(pads: &PadSystem, live: &[PADStatus; 4], device: Device, prefer: Option<usize>) -> Snap {
+pub fn take_snap(pads: &PadSystem, live: &[PADStatus; 4], device: Device, prefer: Option<usize>, owner: Option<usize>) -> Snap {
     let mut s = Snap { device, port: None, raw: None, out: PADStatus::zeroed(), rings: Rings::default(), other_profile: false };
-    let port = device_port(pads, device, prefer);
+    let port = device_port(pads, device, prefer, owner);
     match device {
         Device::Pad(f) => {
             let Some(i) = port else { return s };
@@ -239,7 +240,7 @@ fn mag((x, y): (f32, f32)) -> f32 {
 /// One tick of the open view: its presses (`State::nav`, edges of PAD_* bits), its sampling, its writes.
 pub fn tick(o: &mut crate::settings_overlay::Overlay, pads: &mut PadSystem, live: &[PADStatus; 4]) {
     let dev = o.controls.device.unwrap_or(Device::Keyboard);
-    let snap = take_snap(pads, live, dev, o.controls.view_port);
+    let snap = take_snap(pads, live, dev, o.controls.view_port, o.owner_port());
     o.controls.snap = Some(snap);
     o.controls.view_port = snap.port;
     let nav = std::mem::take(&mut o.controls.nav);

@@ -343,7 +343,10 @@ pub fn tick(o: &mut Overlay, pads: &mut PadSystem, live: &[melee_types::PADStatu
     }
     // the device a view or a press-to-bind reads: masked from the game while it does (settings_overlay.rs input)
     o.controls.mask_port = if o.controls.view.is_some() || o.listening().is_some() || o.controls.remap.is_some() {
-        o.controls.device.and_then(|d| crate::controls_view::device_port(pads, d, o.controls.view_port))
+        let p = o.controls.device.and_then(|d| crate::controls_view::device_port(pads, d, o.controls.view_port, o.owner_port()));
+        // held from here on (the view and the press-to-bind read the same port)
+        o.controls.view_port = p;
+        p
     } else {
         o.controls.view_port = None;
         None
@@ -399,7 +402,12 @@ pub fn tick(o: &mut Overlay, pads: &mut PadSystem, live: &[melee_types::PADStatu
             o.finish_listen(None);
             o.controls.listen = None;
         }
-        o.controls.dirty = true;
+        o.set_notice(FIGHT_NOTICE);
+    }
+    if o.controls.online_fight && o.listening().is_some() {
+        // a press-to-bind writes its file too: not in an online fight
+        o.finish_listen(None);
+        o.controls.listen = None;
         o.set_notice(FIGHT_NOTICE);
     }
     if o.page_name() != PAGE {
@@ -408,7 +416,7 @@ pub fn tick(o: &mut Overlay, pads: &mut PadSystem, live: &[melee_types::PADStatu
     if o.controls.view.is_some() {
         o.controls.blink = o.controls.blink.wrapping_add(1);
         crate::controls_view::tick(o, pads, live);
-        if o.controls.view.is_none() {
+        if o.controls.view.is_none() && !o.controls.online_fight {
             o.controls.dirty = true;
         }
     } else {
@@ -419,7 +427,8 @@ pub fn tick(o: &mut Overlay, pads: &mut PadSystem, live: &[melee_types::PADStatu
         o.controls.names = names;
         o.controls.dirty = true;
     }
-    if o.controls.dirty && o.listening().is_none() {
+    // (a rebuild reads controllers.ini: not on the game thread in an online fight, it waits for the menus)
+    if o.controls.dirty && o.listening().is_none() && !o.controls.online_fight {
         o.controls.dirty = false;
         let dev = *o.controls.device.get_or_insert_with(|| first_device(pads));
         o.controls.own_section = matches!(dev, Device::Pad(f) if o.controls.own_profile(f).is_some());
@@ -464,7 +473,7 @@ fn listen_poll(o: &mut Overlay, pads: &mut PadSystem, armed: bool) -> Option<Res
         }
         Device::Pad(f) => {
             // the pad on the port the game reads from it (not one the adapter took over), the one in use of two
-            let port = crate::controls_view::device_port(pads, Device::Pad(f), o.controls.view_port);
+            let port = crate::controls_view::device_port(pads, Device::Pad(f), o.controls.view_port, o.owner_port());
             o.controls.view_port = port;
             let Some(raw) = port.and_then(|i| pads.last_raw[i].as_ref()) else {
                 return Some(Err("Not connected: pick with left / right"));

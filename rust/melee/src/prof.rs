@@ -28,6 +28,55 @@ mod imp {
         fn GetLastError() -> u32;
         fn SymFromAddr(p: *mut c_void, addr: u64, disp: *mut u64, sym: *mut u8) -> i32;
         fn GetModuleHandleW(n: *const u16) -> *mut c_void;
+        fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> isize;
+        fn Thread32First(h: isize, e: *mut [u32; 7]) -> i32;
+        fn Thread32Next(h: isize, e: *mut [u32; 7]) -> i32;
+        fn OpenThread(access: u32, inherit: i32, tid: u32) -> *mut c_void;
+        fn CloseHandle(h: *mut c_void) -> i32;
+        fn GetCurrentProcessId() -> u32;
+        fn GetThreadDescription(h: *mut c_void, d: *mut *mut u16) -> i32;
+        fn LocalFree(p: *mut u16) -> isize;
+    }
+
+    /// `MELEE_SAMPLE_THREAD=<name>`: the first thread of this process whose description is `name` (e.g. "gx decode"),
+    /// opened for suspend / get-context; null when there is none (yet).
+    fn find_thread(name: &str) -> *mut c_void {
+        unsafe {
+            let pid = GetCurrentProcessId();
+            let snap = CreateToolhelp32Snapshot(0x4, 0);
+            if snap == -1 {
+                return core::ptr::null_mut();
+            }
+            let mut e = [0u32; 7];
+            e[0] = 28;
+            let mut ok = Thread32First(snap, &mut e);
+            let mut found: *mut c_void = core::ptr::null_mut();
+            while ok != 0 && found.is_null() {
+                if e[3] == pid {
+                    let h = OpenThread(0x2 | 0x8 | 0x40 | 0x800, 0, e[2]);
+                    if !h.is_null() {
+                        let mut d: *mut u16 = core::ptr::null_mut();
+                        let mut keep = false;
+                        if GetThreadDescription(h, &mut d) >= 0 && !d.is_null() {
+                            let mut n = 0;
+                            while *d.add(n) != 0 {
+                                n += 1;
+                            }
+                            keep = String::from_utf16_lossy(std::slice::from_raw_parts(d, n)) == name;
+                            LocalFree(d);
+                        }
+                        if keep {
+                            found = h;
+                        } else {
+                            CloseHandle(h);
+                        }
+                    }
+                }
+                ok = Thread32Next(snap, &mut e);
+            }
+            CloseHandle(snap as *mut c_void);
+            found
+        }
     }
 
     pub struct Guard {
@@ -48,7 +97,22 @@ mod imp {
         let thv = th as usize;
         let (s2, d2) = (stop.clone(), data.clone());
         let join = std::thread::spawn(move || {
-            let th = thv as *mut c_void;
+            let mut th = thv as *mut c_void;
+            // another thread than the main one (sampled whenever it runs: the gate is the main thread's)
+            let other = std::env::var("MELEE_SAMPLE_THREAD").ok().filter(|v| !v.is_empty());
+            if let Some(name) = other.as_deref() {
+                loop {
+                    let h = find_thread(name);
+                    if !h.is_null() {
+                        th = h;
+                        break;
+                    }
+                    if s2.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+            }
             let mut ctx = Box::new(Ctx([0; 1232]));
             let mut frames = [0u64; 48];
             let hang_secs: Option<u64> = std::env::var("MELEE_HANG_SECS").ok().and_then(|v| v.parse().ok());
@@ -57,7 +121,7 @@ mod imp {
                 std::thread::sleep(std::time::Duration::from_millis(1));
                 // Only while the main thread is inside a gated region (play's Game::tick): suspended in a driver or
                 // the loader it can hold the function-table lock RtlLookupFunctionEntry takes, a deadlock at boot.
-                if super::GATED.load(Ordering::Relaxed) && !super::IN_GATE.load(Ordering::Acquire) {
+                if other.is_none() && super::GATED.load(Ordering::Relaxed) && !super::IN_GATE.load(Ordering::Acquire) {
                     continue;
                 }
                 let mut n = 0;
@@ -188,6 +252,17 @@ mod imp {
             // the exe's load address: when dbghelp names nothing (addresses only), symbolize offline against the PDB at
             // (address - base + the image base)
             eprintln!("prof: exe base {:#x}", unsafe { GetModuleHandleW(core::ptr::null()) } as u64);
+            // MELEE_SAMPLE_RAW=<file>: every sample's stack as hex return addresses, innermost first (offline trees)
+            if let Ok(raw) = std::env::var("MELEE_SAMPLE_RAW") {
+                let mut t = String::new();
+                for s in &data {
+                    for a in s {
+                        t += &format!("{a:x} ");
+                    }
+                    t.push('\n');
+                }
+                let _ = std::fs::write(raw, t);
+            }
             let names = symbolize(data.iter().flatten().copied());
             let data: Vec<Vec<u64>> = match std::env::var("MELEE_SAMPLE_ROOT") {
                 Ok(r) => data.into_iter().filter(|s| s.iter().any(|a| names[a].contains(&r))).collect(),

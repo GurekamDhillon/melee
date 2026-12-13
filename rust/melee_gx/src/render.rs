@@ -765,6 +765,8 @@ pub struct Renderer {
     pub ui_tilt: [f32; 2],
     /// The interpolated present's phase for the fx world layer (None: draw the adopted tick as is).
     pub fx_phase: Option<crate::fx::FxPhase>,
+    /// `MELEE_GX_GPUTIME`: timestamps around each frame's EFB passes (gputime.rs).
+    gputime: Option<crate::gputime::GpuTimer>,
 }
 
 /// The GPU texture an EFB copy writes (at the internal resolution: `dst_w * scale` x `dst_h * scale`).
@@ -2036,7 +2038,10 @@ impl Renderer {
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("melee_gx"),
             // the adapter's own format features (MSAA counts past WebGPU's guaranteed 1 / 4) when it has them
-            required_features: wgpu::Features::PUSH_CONSTANTS | (adapter.features() & (wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES | wgpu::Features::PIPELINE_CACHE)),
+            required_features: wgpu::Features::PUSH_CONSTANTS
+                | (adapter.features() & (wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES | wgpu::Features::PIPELINE_CACHE))
+                // MELEE_GX_GPUTIME (benchmarks): the frame's GPU time (gputime.rs)
+                | (adapter.features() & if crate::gputime::on() { wgpu::Features::TIMESTAMP_QUERY } else { wgpu::Features::empty() }),
             required_limits: limits,
             ..Default::default()
         }))
@@ -2189,7 +2194,9 @@ impl Renderer {
             fx_widen: 1.0,
             ui_tilt: [0.0; 2],
             fx_phase: None,
+            gputime: None,
         };
+        r.gputime = crate::gputime::GpuTimer::new(&r.device, &r.queue);
         // The EFB copy pipelines are built here, at boot, not at their first use: the first copy comes a few ticks
         // into the first fight, and building them there (shader + pipeline creation) took 18-27 ms of that frame's
         // draw (Windows, Vulkan).
@@ -3163,6 +3170,7 @@ impl Renderer {
         let color_view = self.color.create_view(&Default::default());
         let depth_view = self.depth.create_view(&Default::default());
         let msaa_view = self.msaa.as_ref().map(|t| t.create_view(&Default::default()));
+        let gslot = match self.gputime.as_mut() { Some(g) => Some(g.begin(&self.device)), None => None };
         let mut enc = self.device.create_command_encoder(&Default::default());
         let fc = &self.frames[slot];
         let dims = (self.width, self.height, self.width as f32 / self.base.0 as f32, self.height as f32 / self.base.1 as f32);
@@ -3196,7 +3204,11 @@ impl Renderer {
                         depth_ops: Some(wgpu::Operations { load: dload, store: wgpu::StoreOp::Store }),
                         stencil_ops: None,
                     }),
-                    timestamp_writes: None,
+                    timestamp_writes: self.gputime.as_ref().filter(|_| start == 0 || end == draws.len()).map(|g| wgpu::RenderPassTimestampWrites {
+                        query_set: &g.set,
+                        beginning_of_pass_write_index: (start == 0).then_some(0),
+                        end_of_pass_write_index: (end == draws.len()).then_some(1),
+                    }),
                     occlusion_query_set: None,
                 });
                 record_draws(&mut pass, fc, draws, start..end, dims);
@@ -3277,7 +3289,13 @@ impl Renderer {
             }
             start = end + 1;
         }
+        if let (Some(g), Some(i)) = (self.gputime.as_ref(), gslot) {
+            g.resolve(&mut enc, i);
+        }
         self.queue.submit([enc.finish()]);
+        if let (Some(g), Some(i)) = (self.gputime.as_mut(), gslot) {
+            g.submitted(i);
+        }
         if self.fx.is_some() && sil.is_none() {
             self.fx_world();
         }

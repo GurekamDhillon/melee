@@ -635,6 +635,7 @@ pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
     let wide_from: i32 = get("--wide-from").and_then(|v| v.parse().ok()).unwrap_or(i32::MIN);
     let wide_to: i32 = get("--wide-to").and_then(|v| v.parse().ok()).unwrap_or(i32::MAX);
     let mut rend: Option<melee_gx::render::Renderer> = None;
+    let mut dropper: Option<std::sync::mpsc::Sender<Vec<melee_gx::draw::DrawCmd>>> = None;
     if want_render {
         match melee_gx::render::Renderer::new(640, 480) {
             Ok(mut r) => {
@@ -764,6 +765,21 @@ pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
                             r.set_packed(pk);
                         }
                         r.render_frame(&melee_engine::gxbridge::shim().gx.state, &f);
+                        // retire the frame as the presenter does (gfx.rs `Presenter::retire`): its Vecs go back to the
+                        // decode thread from a helper thread, so this run's costs are play's (not a drop on this
+                        // thread and fresh allocations on the decode thread)
+                        r.forget(&f);
+                        let rc = r.pipe_factory().recycle.clone();
+                        let tx = dropper.get_or_insert_with(|| {
+                            let (tx, rx) = std::sync::mpsc::channel::<Vec<melee_gx::draw::DrawCmd>>();
+                            let _ = std::thread::Builder::new().name("gx frame drop".into()).spawn(move || {
+                                while let Ok(v) = rx.recv() {
+                                    rc.take_back(v);
+                                }
+                            });
+                            tx
+                        });
+                        let _ = tx.send(f);
                     }
                 }
                 t.push(fr, a, b, if rend.is_some() { crate::frametime::mark() } else { b });
@@ -852,6 +868,11 @@ pub fn slpcheck(args: &[String]) -> std::process::ExitCode {
     sm.per_field = per_field;
     if let Some(t) = timer.as_mut() {
         print!("{}", t.summary());
+        if melee_gx::gputime::on() {
+            // the last few frames' results are still in the readback ring and are not counted
+            drop(rend.take());
+            println!("TIMING {}", melee_gx::gputime::summary(&melee_gx::gputime::take_times()));
+        }
     }
     finish(args, &name, &sm)
 }

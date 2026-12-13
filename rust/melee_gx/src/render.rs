@@ -540,13 +540,18 @@ pub fn lowspec_from_env(device_type: wgpu::DeviceType, name: &str) -> bool {
 /// How the EFB picture is fitted to the window (settings.cfg `aspect`, env `MELEE_ASPECT`; presentation only: nothing
 /// the game computes sees it, so it cannot desync, and two players may pick different ones). It shapes 4:3 content
 /// only: a widescreen frame (the renderer-side widening or the camera mode) is already drawn at its own aspect with
-/// the camera corrected for it ([`crate::interp::Widen`]), so it keeps that aspect in both fitted modes.
-///   `FourThree`  the EFB at its own shape: 4:3, or the wide content's aspect (the port's default, as before).
+/// the camera corrected for it ([`crate::interp::Widen`]), so it keeps that aspect in every fitted mode.
+///   `Wide`       the "16:9" entry: widescreen on (`melee play` turns it on from this value, display.rs), every frame
+///                at its own shape: a match as wide as the window (Hor+, 4:3..32:9), the 4:3 menus at 4:3. `melee
+///                play`'s default; it fits exactly as `FourThree` (only the widescreen switch differs).
+///   `FourThree`  the EFB at its own shape: 4:3, or the wide content's aspect (this type's default: tools and
+///                headless runs that never resolve the setting keep their pixels).
 ///   `Melee`      a 4:3 frame at 73:60, the shape Melee's cameras are authored for (cm/camera.c 1.2173333; the
 ///                console's VI and Slippi Dolphin's "Force 73:60 (Melee)"): round things are round. Wide frames as above.
 ///   `Stretch`    the whole window, no bars, whatever the shape (the old `MELEE_ASPECT=stretch`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PresentAspect {
+    Wide,
     #[default]
     FourThree,
     Melee,
@@ -554,10 +559,11 @@ pub enum PresentAspect {
 }
 
 impl PresentAspect {
-    /// The settings.cfg / `MELEE_ASPECT` value: `4:3` (also `auto`, `4x3`, `43`), `73:60` (`73x60`, `melee`, `native`)
-    /// or `stretch`. None: not one of them.
+    /// The settings.cfg / `MELEE_ASPECT` value: `16:9` (also `16x9`, `169`, `wide`, `widescreen`), `4:3` (`auto`,
+    /// `4x3`, `43`), `73:60` (`73x60`, `melee`, `native`) or `stretch`. None: not one of them.
     pub fn parse(v: &str) -> Option<Self> {
         match v.trim().to_ascii_lowercase().as_str() {
+            "16:9" | "16x9" | "169" | "wide" | "widescreen" => Some(Self::Wide),
             "4:3" | "4x3" | "43" | "auto" | "default" => Some(Self::FourThree),
             "73:60" | "73x60" | "melee" | "native" => Some(Self::Melee),
             "stretch" | "fill" => Some(Self::Stretch),
@@ -568,10 +574,16 @@ impl PresentAspect {
     /// The stored form ([`PresentAspect::parse`] reads it back).
     pub fn name(self) -> &'static str {
         match self {
+            Self::Wide => "16:9",
             Self::FourThree => "4:3",
             Self::Melee => "73:60",
             Self::Stretch => "stretch",
         }
+    }
+
+    /// The "16:9" entry: widescreen on. The other three are a 4:3 frame (widescreen off), fitted their way.
+    pub fn wide(self) -> bool {
+        self == Self::Wide
     }
 
     /// The launch's choice ([`set_launch_aspect`]: `melee play` resolves settings.cfg `aspect` under `MELEE_ASPECT`),
@@ -601,13 +613,15 @@ mod present_aspect_tests {
 
     #[test]
     fn parse_and_names_round_trip() {
-        for a in [PresentAspect::FourThree, PresentAspect::Melee, PresentAspect::Stretch] {
+        for a in [PresentAspect::Wide, PresentAspect::FourThree, PresentAspect::Melee, PresentAspect::Stretch] {
             assert_eq!(PresentAspect::parse(a.name()), Some(a));
         }
         assert_eq!(PresentAspect::parse(" STRETCH "), Some(PresentAspect::Stretch));
         assert_eq!(PresentAspect::parse("auto"), Some(PresentAspect::FourThree));
         assert_eq!(PresentAspect::parse("73x60"), Some(PresentAspect::Melee));
-        assert_eq!(PresentAspect::parse("16:9"), None);
+        assert_eq!(PresentAspect::parse("16:9"), Some(PresentAspect::Wide));
+        assert_eq!(PresentAspect::parse("16:10"), None);
+        assert!(PresentAspect::Wide.wide() && !PresentAspect::FourThree.wide() && !PresentAspect::Stretch.wide());
         assert_eq!(PresentAspect::default(), PresentAspect::FourThree);
     }
 
@@ -629,6 +643,11 @@ mod present_aspect_tests {
         let wide = 16.0 / 9.0;
         assert_eq!(PresentAspect::Melee.fit(wide, 1920.0, 1080.0), PresentAspect::FourThree.fit(wide, 1920.0, 1080.0));
         assert_eq!(PresentAspect::FourThree.fit(wide, 1920.0, 1080.0), [0.0, 0.0, 1920.0, 1080.0]);
+        // the 16:9 entry fits as 4:3 does: a wide match fills a wide window, a 4:3 menu keeps 4:3
+        for (c, w, h) in [(wide, 1920.0, 1080.0), (wide, 2560.0, 1440.0), (four3, 1920.0, 1080.0), (950.0 / 577.0, 950.0, 577.0)] {
+            assert_eq!(PresentAspect::Wide.fit(c, w, h), PresentAspect::FourThree.fit(c, w, h));
+        }
+        assert_eq!(PresentAspect::Wide.fit(wide, 2560.0, 1440.0), [0.0, 0.0, 2560.0, 1440.0]);
         // a zero-sized window never divides by zero
         assert!(PresentAspect::Melee.fit(four3, 0.0, 0.0).iter().all(|v| v.is_finite()));
     }

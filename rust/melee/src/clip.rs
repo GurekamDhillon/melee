@@ -575,7 +575,15 @@ pub fn clip(args: &[String]) -> ExitCode {
     crate::crash::note_disc(&iso);
     // `melee play --replay`'s setup, in its order. The display first: widescreen in the renderer mode at the output's
     // shape (the session's sim view stays 4:3, as the viewer's; the presenter-side widening draws it wide).
-    let mut dargs: Vec<String> = vec!["--widescreen".into(), "--widescreen-mode".into(), "renderer".into(), "--window".into(), format!("{}x{}", size.0, size.1), "--render-scale".into(), scale.to_string()];
+    // `MELEE_WIDESCREEN=0`: a true 4:3 reference (no widening; the 4:3 picture fitted 4:3 into the output, never
+    // stretched or squeezed by a saved `aspect`); use a 4:3 `--size` for a frame without pillarbox bars.
+    let wide = std::env::var("MELEE_WIDESCREEN").map_or(true, |v| v.trim() != "0");
+    if !wide {
+        // SAFETY: single-threaded start-up, before the display reads it.
+        unsafe { std::env::set_var("MELEE_ASPECT", "4:3") };
+        log("display: MELEE_WIDESCREEN=0, a 4:3 reference render");
+    }
+    let mut dargs: Vec<String> = vec![if wide { "--widescreen" } else { "--no-widescreen" }.into(), "--widescreen-mode".into(), "renderer".into(), "--window".into(), format!("{}x{}", size.0, size.1), "--render-scale".into(), scale.to_string()];
     if let Some(m) = get("--msaa") {
         dargs.extend(["--msaa".into(), m]);
     }

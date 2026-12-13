@@ -253,6 +253,11 @@ impl Client {
         want(self.call("POST", "/ladder/api/link", Some(&body)), 204).map(drop)
     }
 
+    /// `POST /ladder/api/me/save-replays`: the account's "Save my replays" (204).
+    pub fn set_save_replays(&mut self, on: bool) -> Result<(), Refusal> {
+        want(self.call("POST", api::save_replays_path(), Some(&api::save_replays_body(on))), 204).map(drop)
+    }
+
     /// `POST /ladder/api/queue`: join the queue (204).
     pub fn join(&mut self) -> Result<(), Refusal> {
         want(self.call("POST", "/ladder/api/queue", None), 204).map(drop)
@@ -386,6 +391,20 @@ mod tests {
         c.set_account(acc).unwrap();
         assert!(Client::new(Base::loopback(port), None, c.account_file().to_path_buf()).signed_in(), "the account is kept");
         c
+    }
+
+    #[test]
+    fn save_replays_is_sent_to_the_account() {
+        let (port, seen) = site(vec![
+            ("POST /ladder/api/me/save-replays ", ans("204 No Content", "")),
+            ("POST /ladder/api/me/save-replays ", ans("400 Bad Request", r#"{"error":"x","code":"bad_settings"}"#)),
+        ]);
+        let mut c = signed_in(port, "save");
+        c.set_save_replays(false).unwrap();
+        assert_eq!(c.set_save_replays(true), Err(Refusal::Status(400, Some("bad_settings".into()))));
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen[0].1, br#"{"save_replays":false}"#);
+        assert!(seen[0].0.contains("\r\nAuthorization: Bearer "), "{}", seen[0].0);
     }
 
     #[test]

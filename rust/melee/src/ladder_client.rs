@@ -99,6 +99,14 @@ pub enum Cmd {
     StagePick { set: i64, rev: u32, game: u8, stage: u16 },
     /// A skin report was queued at Game Start ([`report_skin`]): post what is due (skin_report.rs).
     SkinReport,
+    /// The LADDER page's "Save my replays" changed: the account's setting (`POST /ladder/api/me/save-replays`), when
+    /// signed in. Signed out nothing is sent (the row says so); at the next sign-in [`Cmd::SaveReplaysSync`] resolves it.
+    /// A send that fails puts the row back (the view's `save_replays`).
+    SaveReplays(bool),
+    /// Read the account's "Save my replays" (`GET /ladder/api/me/save-replays`) against the row's value (`local`): after
+    /// a sign-in and when the LADDER page opens. A mismatch goes towards Off: the row goes Off, or the account is sent
+    /// Off.
+    SaveReplaysSync(bool),
 }
 
 /// A ladder fault (ladder-flow-proposal, error table): the code for the F1 Status and the log, the reason for the
@@ -410,11 +418,35 @@ pub struct View {
     pub procedure: Option<crate::ladder_proc::ProcState>,
     /// The site's answer to this player's last stage pick (a ladder set's stage rule; `seq` moves on with each).
     pub stage_pick: Option<crate::ladder_stage::PickAnswer>,
+    /// "Save my replays" as the account has it after the ladder thread's last read or write (`save_seq` moves on with
+    /// each answer; the game thread puts it on the row).
+    pub save_replays: Option<SaveRow>,
+    pub save_seq: u32,
+}
+
+/// The ladder thread's answer about the LADDER row "Save my replays": the value the row shows, and whether the
+/// account could not be read or written (the row's sub-line).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SaveRow {
+    pub on: bool,
+    pub failed: bool,
+}
+
+/// The row's sub-lines. PROVISIONAL (owner review pending, Dec 12 night): new on-screen text.
+pub const SAVE_SIGNED_OUT: &str = "Signed out: not saved to your account";
+/// PROVISIONAL (owner review pending, Dec 12 night): new on-screen text.
+pub const SAVE_FAILED: &str = "Not saved: melee.rs did not answer";
+
+/// What the row resolves to: the local row and the account's value, a mismatch towards Off (review H3). Returns the
+/// value to show and whether the account must be sent Off.
+pub fn resolve_save(local: bool, account: bool) -> (bool, bool) {
+    let on = local && account;
+    (on, account && !on)
 }
 
 impl Default for View {
     fn default() -> Self {
-        View { acct: Acct::SignedOut, queue: Queue::Idle, error: None, fault_seq: 0, connect: None, gate_out: GateOut::None, gate_seq: 0, sign_in_until: 0, verdict: None, procedure: None, stage_pick: None }
+        View { acct: Acct::SignedOut, queue: Queue::Idle, error: None, fault_seq: 0, connect: None, gate_out: GateOut::None, gate_seq: 0, sign_in_until: 0, verdict: None, procedure: None, stage_pick: None, save_replays: None, save_seq: 0 }
     }
 }
 
@@ -1317,6 +1349,13 @@ impl Worker {
             }
             Cmd::Upload => self.upload_all(),
             Cmd::SkinReport => self.reports_step(),
+            Cmd::SaveReplays(on) => {
+                let ok = self.save_replays(on);
+                if self.acc.is_some() {
+                    self.save_answer(SaveRow { on: if ok { on } else { !on }, failed: !ok });
+                }
+            }
+            Cmd::SaveReplaysSync(local) => self.save_sync(local),
             Cmd::Uploaded => {
                 let done: Vec<UpDone> = std::mem::take(&mut *UP_DONE.lock().unwrap_or_else(|e| e.into_inner()));
                 for d in done {
@@ -1490,6 +1529,62 @@ impl Worker {
         }
         BEARER.lock().unwrap_or_else(|e| e.into_inner()).clone_from(&t);
         t
+    }
+
+    /// "Save my replays" to the account (204); signed out, or on a refusal, the log says so and nothing else happens.
+    fn save_replays(&mut self, on: bool) -> bool {
+        if self.acc.is_none() {
+            log("save my replays: signed out, not sent");
+            return false;
+        }
+        match self.api("POST", ladder_api::save_replays_path(), Some(&ladder_api::save_replays_body(on))) {
+            Ok((204, _)) => {
+                log(&format!("save my replays: {}", if on { "on" } else { "off" }));
+                true
+            }
+            Ok((s, _)) => {
+                log(&format!("save my replays: refused ({s})"));
+                false
+            }
+            Err(e) => {
+                log(&format!("save my replays: network: {e}"));
+                false
+            }
+        }
+    }
+
+    fn save_answer(&mut self, row: SaveRow) {
+        self.set(|v| {
+            v.save_replays = Some(row);
+            v.save_seq = v.save_seq.wrapping_add(1);
+        });
+    }
+
+    /// [`Cmd::SaveReplaysSync`]: the account's value against the row's.
+    fn save_sync(&mut self, local: bool) {
+        if self.acc.is_none() {
+            return;
+        }
+        let account = match self.api("GET", ladder_api::save_replays_path(), None) {
+            Ok((200, Some(j))) => match j.get("save_replays") {
+                Some(Json::Bool(b)) => Some(*b),
+                _ => None,
+            },
+            Ok((s, _)) => {
+                log(&format!("save my replays: read refused ({s})"));
+                None
+            }
+            Err(e) => {
+                log(&format!("save my replays: read: network: {e}"));
+                None
+            }
+        };
+        let Some(account) = account else {
+            return self.save_answer(SaveRow { on: local, failed: true });
+        };
+        let (on, send_off) = resolve_save(local, account);
+        let ok = !send_off || self.save_replays(false);
+        self.save_answer(SaveRow { on, failed: !ok });
     }
 
     /// One API call with the token; a 401 refreshes once and tries again.
@@ -2061,6 +2156,35 @@ pub fn procedure() -> Option<crate::ladder_proc::ProcState> {
 thread_local! {
     /// The last view this thread read (the rows' actions decide from it when the lock is busy).
     static LAST: std::cell::RefCell<(View, bool)> = std::cell::RefCell::new((View { acct: Acct::NotSetUp, ..View::default() }, false));
+    /// The "Save my replays" row's last tick: signed in, the LADDER page open, the answer applied (`save_seq`).
+    static SAVE_TICK: std::cell::Cell<(bool, bool, u32)> = const { std::cell::Cell::new((false, false, 0)) };
+}
+
+/// The LADDER row "Save my replays", once per tick on the game thread: asks the ladder thread to read the account after
+/// a sign-in and when the page opens, puts its answer on the row (saved, no change reported), and the sub-line.
+pub fn save_row_tick(o: &mut crate::settings_overlay::Overlay, v: &View) {
+    use crate::settings_overlay::SAVE_MY_REPLAYS;
+    let Some((_, value, _)) = o.row_state(SAVE_MY_REPLAYS) else { return };
+    let local = value == "1";
+    let signed_in = matches!(v.acct, Acct::SignedIn { .. });
+    let page = o.open && o.page_name() == "LADDER";
+    let (was_in, was_page, seen) = SAVE_TICK.with(|t| t.get());
+    if signed_in && (!was_in || (page && !was_page)) {
+        send(Cmd::SaveReplaysSync(local));
+    }
+    let mut note = String::new();
+    if !signed_in {
+        note = SAVE_SIGNED_OUT.into();
+    } else if let Some(r) = v.save_replays {
+        if v.save_seq != seen {
+            o.set_saved(SAVE_MY_REPLAYS, r.on);
+        }
+        if r.failed {
+            note = SAVE_FAILED.into();
+        }
+    }
+    o.set_note(SAVE_MY_REPLAYS, note);
+    SAVE_TICK.with(|t| t.set((signed_in, page, v.save_seq)));
 }
 
 /// What the game is doing this tick, for the ladder (retail_flow.rs).
@@ -2108,6 +2232,7 @@ pub fn ui_tick(o: &mut crate::settings_overlay::Overlay, fight: Fight, notice: O
         _ => String::new(),
     });
     o.set_help(LADDER_STATUS, &text);
+    save_row_tick(o, &v);
     // the strip is on screen: the reason, never the code (owner Dec 6: codes in the F1 Status and the log only)
     o.ticker = ticker_for(fight, &v, notice, ticker_text(&v, auth::now_unix(), in_set(), on_results));
     LAST.with(|l| l.borrow_mut().0 = v);
@@ -2357,6 +2482,125 @@ mod tests {
 
     /// The ladder thread on the upload thread's answers: a timeout or a 5xx keeps the job (due again after the backoff,
     /// the set's note says "sending later"), a 4xx refusal drops it, a 2xx drops it and the note clears.
+    /// A loopback site answering each request in turn with `answers` (status line, body); the requests come back.
+    fn little_site(answers: Vec<(&'static str, &'static str)>) -> (u16, std::thread::JoinHandle<Vec<String>>) {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let t = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let mut seen = Vec::new();
+            for (status, body) in answers {
+                let (mut s, _) = l.accept().unwrap();
+                s.set_read_timeout(Some(Duration::from_secs(5))).ok();
+                let mut req = Vec::new();
+                let mut b = [0u8; 4096];
+                loop {
+                    let n = s.read(&mut b).unwrap_or(0);
+                    req.extend_from_slice(&b[..n]);
+                    let text = String::from_utf8_lossy(&req).to_string();
+                    let Some(head) = text.find("\r\n\r\n") else {
+                        if n == 0 { break } else { continue }
+                    };
+                    let len: usize = text[..head].lines().find_map(|l| l.strip_prefix("Content-Length: ")).and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+                    if n == 0 || text.len() >= head + 4 + len {
+                        break;
+                    }
+                }
+                let _ = s.write_all(format!("HTTP/1.0 {status}\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes());
+                seen.push(String::from_utf8_lossy(&req).to_string());
+            }
+            seen
+        });
+        (port, t)
+    }
+
+    fn signed_in_worker(port: u16) -> Worker {
+        let mut w = Worker::new(Arc::new(Mutex::new(View::default())), Arc::new(AtomicBool::new(false)));
+        w.base = Base::loopback(port);
+        w.oidc = Some(Oidc { issuer: auth::Issuer::parse("http://127.0.0.1:9").expect("issuer"), client_id: "native-test".into(), project_id: None });
+        w.acc = Some(Account { refresh_token: String::new(), access_token: "e2e-header.e2e-claims.e2e-signature".into(), id_token: String::new(), expires_at: auth::now_unix() + 86_400 });
+        w
+    }
+
+    /// "Save my replays" goes to the account while signed in, as `{"save_replays":bool}`; signed out nothing is sent.
+    #[test]
+    fn save_my_replays_goes_to_the_account() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _s = melee_engine::arena::SysScope::enter();
+        let (port, site) = little_site(vec![("204 No Content", ""), ("503 Service Unavailable", "")]);
+        let mut signed_out = Worker::new(Arc::new(Mutex::new(View::default())), Arc::new(AtomicBool::new(false)));
+        signed_out.base = Base::loopback(port);
+        assert!(!signed_out.save_replays(false), "signed out: not sent");
+        let mut w = signed_in_worker(port);
+        w.handle(Cmd::SaveReplays(false));
+        assert_eq!(w.get().save_replays, Some(SaveRow { on: false, failed: false }));
+        // A send that fails puts the row back, with the sub-line.
+        w.handle(Cmd::SaveReplays(true));
+        assert_eq!(w.get().save_replays, Some(SaveRow { on: false, failed: true }));
+        assert_eq!(w.get().save_seq, 2);
+        let req = site.join().unwrap();
+        assert!(req[0].starts_with("POST /ladder/api/me/save-replays "), "{}", req[0]);
+        assert!(req[0].ends_with(r#"{"save_replays":false}"#), "{}", req[0]);
+        assert!(req[0].contains("Authorization: Bearer e2e-header.e2e-claims.e2e-signature"), "{}", req[0]);
+        assert!(req[1].ends_with(r#"{"save_replays":true}"#), "{}", req[1]);
+    }
+
+    /// Review H3: the row and the account are read against each other, a mismatch towards Off.
+    #[test]
+    fn save_my_replays_sync_resolves_towards_off() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _s = melee_engine::arena::SysScope::enter();
+        assert_eq!(resolve_save(true, true), (true, false));
+        assert_eq!(resolve_save(true, false), (false, false), "the account is off: the row goes off");
+        assert_eq!(resolve_save(false, true), (false, true), "the row is off: the account is sent off");
+        assert_eq!(resolve_save(false, false), (false, false));
+        let (port, site) = little_site(vec![
+            ("200 OK", r#"{"save_replays":false}"#),
+            ("200 OK", r#"{"save_replays":true}"#),
+            ("204 No Content", ""),
+            ("500 Internal Server Error", ""),
+        ]);
+        let mut w = signed_in_worker(port);
+        w.handle(Cmd::SaveReplaysSync(true));
+        assert_eq!(w.get().save_replays, Some(SaveRow { on: false, failed: false }));
+        w.handle(Cmd::SaveReplaysSync(false));
+        assert_eq!(w.get().save_replays, Some(SaveRow { on: false, failed: false }));
+        // An unread account keeps the row and says so.
+        w.handle(Cmd::SaveReplaysSync(true));
+        assert_eq!(w.get().save_replays, Some(SaveRow { on: true, failed: true }));
+        let req = site.join().unwrap();
+        assert!(req[0].starts_with("GET /ladder/api/me/save-replays ") && req[1].starts_with("GET "), "{req:?}");
+        assert!(req[2].starts_with("POST ") && req[2].ends_with(r#"{"save_replays":false}"#), "{}", req[2]);
+        assert!(req[3].starts_with("GET "), "{}", req[3]);
+    }
+
+    /// The game thread's side: the sub-line signed out, the ladder thread's answer on the row (saved, no change sent).
+    #[test]
+    fn save_row_tick_shows_answers_and_sub_lines() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _s = melee_engine::arena::SysScope::enter();
+        use crate::settings_overlay::{Overlay, SAVE_MY_REPLAYS};
+        let mut o = Overlay::new(40);
+        o.save = false;
+        let note = |o: &Overlay| o.row_state(SAVE_MY_REPLAYS).unwrap().2;
+        let value = |o: &Overlay| o.row_state(SAVE_MY_REPLAYS).unwrap().1;
+        save_row_tick(&mut o, &View::default());
+        assert_eq!(note(&o), SAVE_SIGNED_OUT);
+        // Signed in already (no new sign-in, page closed: nothing to ask for), an answer arrives.
+        SAVE_TICK.with(|t| t.set((true, false, 0)));
+        let mut v = View { acct: Acct::SignedIn { name: "Me".into(), code: None }, ..View::default() };
+        v.save_replays = Some(SaveRow { on: false, failed: true });
+        v.save_seq = 1;
+        save_row_tick(&mut o, &v);
+        assert_eq!((value(&o), note(&o)), ("0".to_string(), SAVE_FAILED.to_string()));
+        assert!(o.take_changes().is_empty(), "the answer is not sent back");
+        v.save_replays = Some(SaveRow { on: true, failed: false });
+        v.save_seq = 2;
+        save_row_tick(&mut o, &v);
+        assert_eq!((value(&o), note(&o)), ("1".to_string(), String::new()));
+        SAVE_TICK.with(|t| t.set((false, false, 0)));
+    }
+
     #[test]
     fn upload_answers_keep_or_drop_the_job() {
         let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());

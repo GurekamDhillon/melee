@@ -421,8 +421,27 @@ pub fn lines(j: &Json, fallback: &str) -> (String, Vec<String>) {
     (clean(&title, MAX_COLS), out)
 }
 
+/// The account's "Save my replays" (the site's `accounts.save_replays`; the same setting as the account page's row
+/// and Moonwalk's "Analyse only, don't upload" box): `GET` answers `{"save_replays": bool}`, `POST` takes
+/// [`save_replays_body`] and answers 204.
+pub fn save_replays_path() -> &'static str {
+    "/ladder/api/me/save-replays"
+}
+
+/// The `POST` body of [`save_replays_path`].
+pub fn save_replays_body(on: bool) -> String {
+    format!("{{\"save_replays\":{on}}}")
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn save_replays_request() {
+        assert_eq!(super::save_replays_path(), "/ladder/api/me/save-replays");
+        assert_eq!(super::save_replays_body(true), r#"{"save_replays":true}"#);
+        assert_eq!(super::save_replays_body(false), r#"{"save_replays":false}"#);
+    }
+
     use super::*;
 
     /// One HTTP response on a loopback port; returns the address and the request the server saw.

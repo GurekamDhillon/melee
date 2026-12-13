@@ -598,14 +598,23 @@ pub struct GxState {
     /// materials, and a config met again reuses its Arc and shader info, so the presenter's pipeline lookup matches it
     /// by pointer.
     pub recent_configs: Vec<(std::sync::Arc<crate::shader::PipelineConfig>, crate::shader::ShaderInfo)>,
-    /// The uniform block of the last draw built (build_draw), its config and its id: while `uniform_dirty` is false no
-    /// command has run since (only draws and array-base loads, neither an input of `shader::fill_uniform_in`), so a
-    /// draw with the same config gets the same bytes; build_draw copies them instead of filling them again, under the
-    /// same id, and the packer's merge and share tests take an equal id for equal bytes.
+    /// Counts the commands that may change what build_draw reads: every one but a draw, a NOP or an array-base load
+    /// (`process`, `handle_aurora`), and every new decode job and frame end. While it stands still the state a draw
+    /// is built from is the last draw's, so build_draw reuses what it derived from it (below).
+    pub(crate) state_gen: u64,
+    /// The uniform block of the last draw built, its config, the `state_gen` it was filled at and its id: a draw
+    /// with the same config at the same generation gets the same bytes (`shader::fill_uniform_in` reads the state and
+    /// the config's shader info only), copied under the same id; the packer's merge and share tests take an equal id
+    /// for equal bytes.
     pub(crate) last_uniform: Vec<u8>,
     pub(crate) last_uniform_cfg: Option<std::sync::Arc<crate::shader::PipelineConfig>>,
     pub(crate) last_uniform_id: u64,
-    pub(crate) uniform_dirty: bool,
+    pub(crate) last_uniform_gen: u64,
+    /// `state_gen`, primitive and vertex format `last_config` was resolved for: the same three again resolve to it
+    /// (`shader::populate_pipeline_config` reads the state, the primitive and the format only). Generation 0: none.
+    pub(crate) last_config_key: (u64, u32, u32),
+    /// `loaded_tluts` as the draws of one `state_gen` share it (a draw's TLUT list; the table changes by command only).
+    pub(crate) shared_tluts: Option<(u64, std::sync::Arc<Vec<TlutObj>>)>,
     /// Warnings worth surfacing (unknown subcommands, unsupported features).
     pub warnings: Vec<String>,
     /// Emptied Vecs of retired frames to build draws from (async decode only; see [`crate::render::Recycle`]).
@@ -719,7 +728,10 @@ impl Default for GxState {
             last_uniform: Vec::new(),
             last_uniform_cfg: None,
             last_uniform_id: 0,
-            uniform_dirty: true,
+            state_gen: 1,
+            last_uniform_gen: 0,
+            last_config_key: (0, 0, 0),
+            shared_tluts: None,
             palette: None,
             warnings: Vec::new(),
             spares: Spares::default(),
@@ -812,14 +824,14 @@ impl GxState {
     /// Decode a command stream (FIFO contents or a display list); draws go to [`GxState::draws`].
     pub fn process(&mut self, data: &[u8], res: &Resources) {
         let mut r = Reader::new(data);
-        // (state may have been set from outside since the last job: never reuse a uniform block across one)
-        self.uniform_dirty = true;
+        // (state may have been set from outside since the last job: never reuse across one)
+        self.state_gen += 1;
         while !r.empty() {
             let cmd = r.u8();
             let opcode = cmd & GX_OPCODE_MASK;
             // every command but a draw, a NOP and GX_AURORA (which says per subcommand) may change a uniform input
             if cmd < 0x80 && opcode != GX_NOP && cmd != GX_AURORA {
-                self.uniform_dirty = true;
+                self.state_gen += 1;
             }
             match opcode {
                 GX_NOP => continue,
@@ -918,9 +930,10 @@ impl GxState {
         const SET_POLYGON_OFFSET: u16 = 0x1000;
         const COPY_TEX: u16 = 0x1100;
         let sub = r.u16();
-        // draws and array bases are no input of the uniform block; any other subcommand may be
+        // draws and array bases change nothing build_draw derives from the state (arrays are snapshot per draw); any
+        // other subcommand may
         if !matches!(sub, DRAW_SIZED | DRAW_INDEXED) && !(LOAD_ARRAYBASE..=LOAD_ARRAYBASE | 0xF).contains(&sub) {
-            self.uniform_dirty = true;
+            self.state_gen += 1;
         }
         match sub {
             LOAD_VIEWPORT_RENDER => {
@@ -1893,7 +1906,7 @@ impl GxState {
         self.reset_frame_scoped();
     }
     fn reset_frame_scoped(&mut self) {
-        self.uniform_dirty = true;
+        self.state_gen += 1;
         self.palette = None; // a palette never outlives the frame
         self.pose_tags = [0; 10];
         self.pose_cam = 0;

@@ -39,7 +39,8 @@ pub struct DrawCmd {
     pub current_pn_mtx: u32,
     /// Texture objects bound to each map at draw time (only sampled ones matter).
     pub textures: [TexObj; MAX_TEXTURES],
-    pub tluts: Vec<TlutObj>,
+    /// The TLUT table at draw time, shared by the draws of one `GxState::state_gen`.
+    pub tluts: std::sync::Arc<Vec<TlutObj>>,
     pub render_viewport: Viewport,
     pub render_scissor: ClipRect,
     /// Not a draw: GXCopyTex at this point of the frame (everything else in the record is a placeholder).
@@ -89,7 +90,7 @@ impl DrawCmd {
             arrays: Default::default(),
             current_pn_mtx: 0,
             textures: Default::default(),
-            tluts: Vec::new(),
+            tluts: Default::default(),
             render_viewport: Viewport::default(),
             render_scissor: ClipRect::default(),
             copy: Some(Box::new(c)),
@@ -209,6 +210,34 @@ pub fn prepare_idx_buffer_in(prim: u32, vtx_count: u16, mut b: Vec<u16>) -> Vec<
 /// Configs build_draw keeps besides the last one (see `GxState::recent_configs`).
 pub const RECENT_CONFIGS: usize = 6;
 
+/// The config and shader info a draw of `prim` / `fmt` resolves to in this state: the last one's, a recent one's
+/// (the same Arc again, so the pipeline lookup matches it by pointer) or a new one.
+fn resolve_config(st: &mut GxState, prim: u32, fmt: u32) -> (std::sync::Arc<PipelineConfig>, ShaderInfo) {
+    let config = shader::populate_pipeline_config(st, prim, fmt);
+    if let Some((c, info)) = st.last_config.as_ref() {
+        if shader::same_config(c, &config) {
+            return (c.clone(), *info);
+        }
+    }
+    // a config met a few draws ago: the same Arc and info again; else a new one. The last config moves
+    // to the front of the recent list either way.
+    let hit = st.recent_configs.iter().position(|(c, _)| shader::same_config(c, &config));
+    let e = match hit {
+        Some(k) => st.recent_configs.remove(k),
+        None => {
+            let info = shader::build_shader_info(&config.shader);
+            (std::sync::Arc::new(config), info)
+        }
+    };
+    if let Some(last) = st.last_config.replace(e.clone()) {
+        if st.recent_configs.len() >= RECENT_CONFIGS {
+            st.recent_configs.pop();
+        }
+        st.recent_configs.insert(0, last);
+    }
+    e
+}
+
 /// Build a draw from the current state (Aurora `push_gx_draw` + `handle_draw_unmerged`).
 pub fn build_draw(
     st: &mut GxState,
@@ -238,35 +267,19 @@ pub fn build_draw(
         assert!(needed <= a.size, "indexed attr {i} references {needed} bytes, array is {} bytes", a.size);
         arrays[(i - GX_VA_POS) as usize] = Some(ArraySnap { data, offset: a.offset, needed });
     }
-    let config = shader::populate_pipeline_config(st, prim, fmt);
+    // the same state, primitive and format as the last draw's: its config (`GxState::last_config_key`)
+    let fast = st.last_config_key == (st.state_gen, prim, fmt);
     let (config, info) = match st.last_config.as_ref() {
-        Some((c, info)) if shader::same_config(c, &config) => (c.clone(), *info),
-        _ => {
-            // a config met a few draws ago: the same Arc and info again; else a new one. The last config moves
-            // to the front of the recent list either way.
-            let hit = st.recent_configs.iter().position(|(c, _)| shader::same_config(c, &config));
-            let e = match hit {
-                Some(k) => st.recent_configs.remove(k),
-                None => {
-                    let info = shader::build_shader_info(&config.shader);
-                    (std::sync::Arc::new(config), info)
-                }
-            };
-            if let Some(last) = st.last_config.replace(e.clone()) {
-                if st.recent_configs.len() >= RECENT_CONFIGS {
-                    st.recent_configs.pop();
-                }
-                st.recent_configs.insert(0, last);
-            }
-            e
-        }
+        Some((c, info)) if fast => (c.clone(), *info),
+        _ => resolve_config(st, prim, fmt),
     };
+    st.last_config_key = (st.state_gen, prim, fmt);
     let palette = if config.shader.pn_palette { st.palette.clone() } else { None };
     let textures: [TexObj; MAX_TEXTURES] = st.loaded_textures.clone();
     let mut ub = st.spares.bytes(info.uniform_size as usize);
     // No command since the last draw built and the same config: its uniform block again, byte for byte (the block is
     // a function of the state and the config's shader info only; `GxState::last_uniform`).
-    let same = !st.uniform_dirty && st.last_uniform_cfg.as_ref().is_some_and(|c| std::sync::Arc::ptr_eq(c, &config));
+    let same = st.last_uniform_gen == st.state_gen && st.last_uniform_cfg.as_ref().is_some_and(|c| std::sync::Arc::ptr_eq(c, &config));
     let (uniform, uniform_id) = if same {
         ub.clear();
         ub.extend_from_slice(&st.last_uniform);
@@ -277,7 +290,7 @@ pub fn build_draw(
         st.last_uniform.extend_from_slice(&u);
         st.last_uniform_cfg = Some(config.clone());
         st.last_uniform_id += 1;
-        st.uniform_dirty = false;
+        st.last_uniform_gen = st.state_gen;
         (u, st.last_uniform_id)
     };
     let indices = match indices {
@@ -308,7 +321,7 @@ pub fn build_draw(
         arrays,
         current_pn_mtx: st.current_pn_mtx,
         textures,
-        tluts: st.loaded_tluts.to_vec(),
+        tluts: shared_tluts(st),
         render_viewport: st.render_viewport,
         render_scissor: st.render_scissor,
         copy: None,
@@ -317,4 +330,16 @@ pub fn build_draw(
         cam: st.pose_cam,
         class: st.draw_class,
     })
+}
+
+/// `loaded_tluts` as a shared list: the last one made while the state has not changed since (`GxState::shared_tluts`).
+fn shared_tluts(st: &mut GxState) -> std::sync::Arc<Vec<TlutObj>> {
+    match &st.shared_tluts {
+        Some((g, t)) if *g == st.state_gen => t.clone(),
+        _ => {
+            let t = std::sync::Arc::new(st.loaded_tluts.to_vec());
+            st.shared_tluts = Some((st.state_gen, t.clone()));
+            t
+        }
+    }
 }

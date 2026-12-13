@@ -360,14 +360,22 @@ pub unsafe fn _HSD_mkEnvelopeModelNodeMtx(m: *mut HSD_JObj, mtx: *mut [f32; 4]) 
         null_mut()
     } else {
         let x = HSD_JObjFindSkeleton(m);
-        assert!(!x.is_null(), "displayfunc.c:422 x");
+        // retail asserts (displayfunc.c:422); an untrusted skin's mesh under a joint with no skeleton above it is
+        // not drawn instead (crate::envelope_bind)
+        if x.is_null() {
+            crate::envelope_bind::skip(m.cast(), "its joint has no skeleton joint above it");
+            mtx.cast::<crate::mtx::Mtx>().write([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]);
+            return mtx;
+        }
+        // a skin may drop the skeleton joint's inverse bind matrix: its rest-pose inverse (crate::envelope_bind)
+        let mut eb = [[0.0f32; 4]; 3];
         if x == m {
-            ext::PSMTXInverse((*x).envelopemtx.cast(), mtx.cast());
+            ext::PSMTXInverse(crate::envelope_bind::bind(m.cast(), x, &mut eb).cast(), mtx.cast());
         } else if (*x).flags & JOBJ_SKELETON_ROOT != 0 {
             ext::HSD_MtxInverseConcat((*x).mtx.as_mut_ptr().cast(), (*m).mtx.as_mut_ptr().cast(), mtx.cast());
         } else {
             let mut n = [[0.0f32; 4]; 3];
-            ext::PSMTXConcat((*x).mtx.as_mut_ptr().cast(), (*x).envelopemtx.cast(), n.as_mut_ptr().cast());
+            ext::PSMTXConcat((*x).mtx.as_mut_ptr().cast(), crate::envelope_bind::bind(m.cast(), x, &mut eb).cast(), n.as_mut_ptr().cast());
             ext::HSD_MtxInverseConcat(n.as_mut_ptr().cast(), (*m).mtx.as_mut_ptr().cast(), mtx.cast());
         }
         mtx

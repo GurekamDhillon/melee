@@ -1848,7 +1848,8 @@ unsafe fn skin_csp_image(ck: i32, costume: i32) -> *mut HSD_ImageDesc {
         return null_mut();
     }
     let (w, ht, size, fmt) = (ext::GxTex_Width(h), ext::GxTex_Height(h), ext::GxTex_ImageSize(h), ext::GxTex_Format(h));
-    if !(0..8).contains(&fmt) || w < 1 || ht < 1 || w > 1024 || ht > 1024 || size < 1 {
+    // what HSD_TObj draws without a palette (tobj.rs: 0..=6 and CMPR)
+    if !matches!(fmt, 0..=6 | 0xE) || w < 1 || ht < 1 || w > 1024 || ht > 1024 || size < 1 {
         ext::OSReport(c"skins: ck %d costume %d: its portrait has an unusable format %d (a palette?): its colour's shows\n".as_ptr(), &[Va::I32(ck), Va::I32(costume), Va::I32(fmt)]);
         ext::GxTex_Close(h);
         return null_mut();
@@ -1951,6 +1952,10 @@ unsafe fn mnCharSel_SkinMarkInit(i: i32, ctx: i32, name: *mut HSD_Text, w: f32) 
         return;
     }
     let d = i as usize;
+    if d == 0 {
+        // a new CSS scene: the last scene's portrait images went with its heap (its root may sit at the same address)
+        SKIN_CSP = [(0, -1, -1, null_mut()); 8];
+    }
     PLATE_AT[d] = ((*name).pos_x, (*name).pos_y, (*name).pos_z, w / 2.0);
     SKIN_NAMED[d] = false;
     SKIN_SHOWN[d] = (-1, -1);
@@ -2984,6 +2989,8 @@ pub unsafe extern "C" fn mnCharSel_CursorThink(gobj: *mut HSD_GObj) {
                                                     (*(*td).text).hidden = 1;
                                                 }
                                             }
+                                            // skins: no fighter on the plate, so no skin name or mark either
+                                            mnCharSel_SkinPlate(door_i, -1, -1);
                                             (*door(door_i as usize)).sel_icon_prev = MNCS_NUM() as u8;
                                             if trigger & PAD_A != 0 {
                                                 ext::lbAudioAx_80024030(3);
@@ -6331,7 +6338,7 @@ pub unsafe fn mnCharSel_PcArtPortrait(mut ck: i32, mut costume: i32, img: *mut *
             if (*icon_at(i as usize)).char_kind as i32 == want {
                 // The retail CSP atlas holds the fighter's own colour rows only (Falco has four, not six): a skin
                 // costume draws its `like` colour's cell (skins_view::art_row), never another fighter's.
-                frame = (*icon_at(i as usize)).ft_hudindex as i32 + super::skins_view::art_row(want, costume) * 0x1E;
+                frame = (*icon_at(i as usize)).ft_hudindex as i32 + super::skins_view::art_row(ck, costume) * 0x1E;
                 break;
             }
             i += 1;

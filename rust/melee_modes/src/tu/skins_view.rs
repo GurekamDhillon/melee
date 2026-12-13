@@ -48,7 +48,8 @@ pub fn art_row(ck: i32, color: i32) -> i32 {
 
 /// Whether costume `color` of `ck` is one of the skin rows appended after the fighter's own colours.
 pub fn is_skin(ck: i32, color: i32) -> bool {
-    retail_count(ck).is_some_and(|n| color >= n) && name(ck, color).is_some()
+    // the registry row (its raw name), not the plate's filtered name: a title the font cannot draw still has its art
+    retail_count(ck).is_some_and(|n| color >= n) && unsafe { NAME }.and_then(|f| f(ck, color)).is_some()
 }
 
 /// A skin costume's .gxtex handle for `what` (1 portrait, 2 stock icon), -1 for none.

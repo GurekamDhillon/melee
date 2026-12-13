@@ -1252,6 +1252,9 @@ pub struct PipeFactory {
     samples: u32,
     pipelines: std::sync::Mutex<FxMap<PipelineKey, wgpu::RenderPipeline>>,
     wgsl_hashes: std::sync::Mutex<FxMap<crate::shader::ShaderConfig, u64>>,
+    /// [`PipeFactory::warm`]'s keys by config Arc (the Arc kept, so its address names that config while listed): the
+    /// decoder hands the same Arcs over frame after frame, and a key hashes the whole ~2.5 KB shader config.
+    warm_keys: std::sync::Mutex<FxMap<usize, (std::sync::Arc<crate::shader::PipelineConfig>, PipelineKey)>>,
     /// Async creation (Dolphin's "skip drawing" mode): a miss on the frame path queues the pipeline on the
     /// compile workers and the draw is left out until it exists (a frame or two), instead of the frame stalling
     /// 5-10 ms per new pipeline. Rendering only; the simulation never reads it. MELEE_PIPE_ASYNC=0 turns it off.
@@ -1390,13 +1393,44 @@ impl Recycle {
 impl PipeFactory {
     /// Create the pipelines `draws` need that do not exist yet (the decode thread, before handing the frame over).
     pub fn warm(self: &std::sync::Arc<Self>, draws: &[DrawCmd]) {
+        let Some(q) = self.queue() else {
+            // no compile thread: get_or_queue makes each new pipeline here
+            let mut last: Option<&std::sync::Arc<crate::shader::PipelineConfig>> = None;
+            for d in draws {
+                if d.copy.is_some() || d.config.cull_mode == GX_CULL_ALL || last.is_some_and(|l| std::sync::Arc::ptr_eq(l, &d.config)) {
+                    continue;
+                }
+                last = Some(&d.config);
+                let _ = self.get_or_queue(&d.config);
+            }
+            return;
+        };
+        let mut keys = self.warm_keys.lock().unwrap();
+        if keys.len() > 1024 {
+            keys.clear();
+        }
         let mut last: Option<&std::sync::Arc<crate::shader::PipelineConfig>> = None;
         for d in draws {
             if d.copy.is_some() || d.config.cull_mode == GX_CULL_ALL || last.is_some_and(|l| std::sync::Arc::ptr_eq(l, &d.config)) {
                 continue;
             }
             last = Some(&d.config);
-            let _ = self.get_or_queue(&d.config);
+            let key = match keys.get(&(std::sync::Arc::as_ptr(&d.config) as usize)) {
+                Some((_, k)) => k.clone(),
+                None => {
+                    let k = self.key(&d.config);
+                    keys.insert(std::sync::Arc::as_ptr(&d.config) as usize, (d.config.clone(), k.clone()));
+                    k
+                }
+            };
+            // get_or_queue with the key known
+            if self.pipelines.lock().unwrap().contains_key(&key) {
+                continue;
+            }
+            if self.pending.lock().unwrap().insert(key, ()).is_none() {
+                melee_core::frameprof::add(melee_core::frameprof::C::Pipes, 1);
+                let _ = q.send((*d.config).clone());
+            }
         }
     }
 
@@ -2148,7 +2182,7 @@ impl Renderer {
         let empty_view = empty.create_view(&Default::default());
         let empty_sampler = device.create_sampler(&wgpu::SamplerDescriptor::default());
         let (cache, cache_path) = warmlist::open_driver_cache(&device, &adapter_info);
-        let pipes = std::sync::Arc::new(PipeFactory { device: device.clone(), layout: layout.clone(), samples, pipelines: Default::default(), wgsl_hashes: Default::default(), asyncq: Default::default(), pending: Default::default(), cache, cache_path, unsaved: Default::default(), recycle: Default::default(), sil_pipelines: Default::default(), modules: Default::default() });
+        let pipes = std::sync::Arc::new(PipeFactory { device: device.clone(), layout: layout.clone(), samples, pipelines: Default::default(), wgsl_hashes: Default::default(), warm_keys: Default::default(), asyncq: Default::default(), pending: Default::default(), cache, cache_path, unsaved: Default::default(), recycle: Default::default(), sil_pipelines: Default::default(), modules: Default::default() });
         // compile every pipeline earlier runs needed, off the frame path, while the game boots
         pipes.start_warm();
         let mut r = Self {

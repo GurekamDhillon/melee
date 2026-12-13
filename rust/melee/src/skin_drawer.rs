@@ -169,6 +169,15 @@ fn row_colour(ck: i32, like: i32) -> String {
     if w == "Default" { String::new() } else { w.to_string() }
 }
 
+/// Whether an approved entry can install at all: a fighter whose costume needs its partner's (Ice Climbers -> Nana,
+/// Zelda -> Sheik: skin_store::partner_of, the rule Store::install enforces) needs a named partner file; without one
+/// the install is refused, so the drawer does not offer it (it would only ever show INSTALL FAILED).
+pub fn installable(ck: i32, src: &SkinSource) -> bool {
+    let fk = skins_host::ck_to_fk(ck);
+    let needs = usize::try_from(fk).ok().and_then(crate::skin_store::partner_of).is_some();
+    !needs || src.partner.is_some()
+}
+
 /// The rows of fighter `ck`: `installed` (this run's costume table, in cycle order), then the approved entries for
 /// `ck` not among them, in list order.
 pub fn rows_of(ck: i32, installed: &[skins_host::DrawerRow], list: &ApprovedList, jobs: &Jobs, on_disk: &[SkinSource]) -> Vec<Row> {
@@ -185,7 +194,7 @@ pub fn rows_of(ck: i32, installed: &[skins_host::DrawerRow], list: &ApprovedList
             continue;
         }
         seen.push(e.source);
-        if !ok(&e.source) {
+        if !ok(&e.source) || !installable(ck, &e.source) {
             continue;
         }
         let staged = on_disk.iter().any(|d| same(d, &e.source));
@@ -287,7 +296,7 @@ fn host_install(_ck: i32, key: u64) -> Ask {
         if st.mods.is_none() {
             return Ask::Refused;
         }
-        let Some(e) = entry_of(st, key).filter(|e| crate::skin_exchange::blocked(&e.source).is_none()) else { return Ask::Refused };
+        let Some(e) = entry_of(st, key).filter(|e| crate::skin_exchange::blocked(&e.source).is_none() && installable(i32::from(e.character), &e.source)) else { return Ask::Refused };
         let a = st.jobs.request(&e.source, on);
         if a == Ask::Queued && !st.worker {
             st.worker = true;
@@ -590,6 +599,24 @@ mod tests {
                 assert!(!l[i + 1..].contains(a), "ck {ck}: two rows read {a:?}");
             }
         }
+    }
+
+    #[test]
+    fn partner_fighters_without_a_partner_file_are_hidden() {
+        // ck 14 Ice Climbers (Popo needs Nana), ck 18 Zelda (needs Sheik), ck 2 Fox (no partner)
+        let mut with = entry(1, 14, 0);
+        with.source.partner = Some(PartnerSource { nucleus_file: 9, sha256: [9; 32] });
+        let l = list(1, vec![entry(2, 14, 1), with.clone(), entry(3, 18, 0), entry(4, 2, 0)]);
+        assert_eq!(rows_of(14, &[], &l, &Jobs::default(), &[]).iter().map(|r| r.key).collect::<Vec<_>>(), [key_of(&with.source)]);
+        assert!(rows_of(18, &[], &l, &Jobs::default(), &[]).is_empty());
+        assert_eq!(rows_of(2, &[], &l, &Jobs::default(), &[]).len(), 1);
+        assert!(!installable(14, &src(2)) && installable(14, &with.source) && installable(2, &src(4)));
+        // the built-in list: its four Ice Climbers entries have no Nana file (the owner's item): none offered; its
+        // Zelda entries name their Sheik files: all five offered
+        let b = builtin();
+        assert_eq!(b.skins.iter().filter(|e| e.character == 14 && e.source.partner.is_none()).count(), 4);
+        assert!(rows_of(14, &[], &b, &Jobs::default(), &[]).is_empty());
+        assert_eq!(rows_of(18, &[], &b, &Jobs::default(), &[]).len(), 5);
     }
 
     #[test]

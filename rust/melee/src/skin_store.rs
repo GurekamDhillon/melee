@@ -465,7 +465,7 @@ pub fn install_key(src: &SkinSource) -> String {
 }
 
 /// Popo -> Nana, Zelda -> Sheik (catalog FIGHTERS order).
-fn partner_of(f: usize) -> Option<usize> {
+pub(crate) fn partner_of(f: usize) -> Option<usize> {
     match f {
         10 => Some(11),
         19 => Some(7),

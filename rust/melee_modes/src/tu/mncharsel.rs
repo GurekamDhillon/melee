@@ -1772,14 +1772,206 @@ pub unsafe fn mnCharSel_8025DB34(arg0: u8) {
                 }
                 (*player_at(mnCharSel_804D6CB0, port as usize)).color = color as u8;
             }
-            hud_idx += color * 0x1E;
+            // The CSP atlas holds each fighter's own colour rows only (`ft_hudindex + row * 0x1E`): a skin costume,
+            // past them, draws its own portrait over its `like` colour's cell, never `color * 0x1E` (another
+            // fighter's cell: Falco's skins showed Zelda and Yoshi). skins_view::art_row.
+            let ck = (*icon_at(final_icon as usize)).char_kind as i32;
             if !mnCharSel_Mex.is_null() {
-                mnCharSel_MexPortrait(arg0 as i32, final_icon as i32, color, hud_idx);
+                mnCharSel_MexPortrait(arg0 as i32, final_icon as i32, color, hud_idx + color * 0x1E);
             } else {
+                hud_idx += super::skins_view::art_row(ck, color) * 0x1E;
                 mnCharSel_8025D5AC(arg0 as i32, hud_idx, 0);
+                mnCharSel_SkinPortrait(arg0 as i32, ck, color);
+            }
+            mnCharSel_SkinPlate(arg0 as i32, ck, color);
+        } else {
+            mnCharSel_SkinPlate(arg0 as i32, -1, -1);
+        }
+    }
+}
+
+// ---- skins (presentation only): a skin costume's own portrait and its name on the door plate ----
+
+/// A skin portrait's texture, made once per CSS scene (scene heap): (CSS model root, ck, costume) -> image.
+static mut SKIN_CSP: [(usize, i32, i32, *mut HSD_ImageDesc); 8] = [(0, -1, -1, null_mut()); 8];
+/// Each door's skin mark text ("ONLINE SAFE" / "OFFLINE ONLY"), made with the door's name text.
+static mut SKIN_MARK: [*mut HSD_Text; 4] = [null_mut(); 4];
+/// Each door's name text shows a skin name (its smaller font and moved origin are set; the fighter name restores them).
+static mut SKIN_NAMED: [bool; 4] = [false; 4];
+/// Each door's last (ck, costume) on its plate (-1: none), for a name-tag change that rewrites the name text.
+static mut SKIN_SHOWN: [(i32, i32); 4] = [(-1, -1); 4];
+/// Each door's name text as the tag setup made it: origin (x, y, z) and the x its string is centred on (text units).
+static mut PLATE_AT: [(f32, f32, f32, f32); 4] = [(0.0, 0.0, 0.0, 0.0); 4];
+/// The door name text's font (mnCharSel's tag setup), the skin name's and the mark's.
+const PLATE_FONT: (f32, f32) = (0.058, 0.055);
+const SKIN_NAME_FONT: (f32, f32) = (0.042, 0.042);
+const SKIN_MARK_FONT: (f32, f32) = (0.030, 0.030);
+/// The skin name sits this much lower than the fighter name's origin (world units, +y down), the mark this much above.
+const SKIN_NAME_DY: f32 = 0.35;
+const SKIN_MARK_DY: f32 = -0.85;
+/// The owner-approved marks (the mod browser probe's door plate): gold / dim blue.
+const MARK_SAFE: (&core::ffi::CStr, [u8; 4]) = (c"ONLINE SAFE", [255, 218, 94, 255]);
+const MARK_LOCAL: (&core::ffi::CStr, [u8; 4]) = (c"OFFLINE ONLY", [150, 190, 225, 255]);
+
+/// The portrait joint door `door_idx` draws its CSP on (mnCharSel_8025D5AC's joints).
+unsafe fn skin_portrait_joint(door_idx: i32) -> *mut HSD_JObj {
+    let mut j: *mut HSD_JObj = null_mut();
+    if mnCharSel_804D6CF5 == 1 {
+        let (root, cj) = if door_idx != 0 { (mnCharSel_804D6CC4, 6) } else { (mnCharSel_804D6CC0, 0x2D) };
+        if !root.is_null() {
+            lb_find(root, &mut j, cj);
+        }
+    } else if !mnCharSel_804D6CC0.is_null() {
+        lb_find(mnCharSel_804D6CC0, &mut j, (*door(door_idx as usize)).costume_joint as i32);
+    }
+    j
+}
+
+/// The image of skin costume `costume` of `ck`'s own portrait (skins_host's `csp`, a non-paletted .gxtex), made once
+/// per CSS scene; null when it has none (its `like` colour's cell stays).
+unsafe fn skin_csp_image(ck: i32, costume: i32) -> *mut HSD_ImageDesc {
+    let scene = mnCharSel_804D6CC0 as usize;
+    let mut free = None;
+    for (i, e) in SKIN_CSP.iter().enumerate() {
+        if e.0 == scene && e.1 == ck && e.2 == costume {
+            return e.3;
+        }
+        if free.is_none() && e.0 != scene {
+            free = Some(i);
+        }
+    }
+    let Some(slot) = free else { return null_mut() };
+    // remembered (null too) so a skin without art is asked once per scene
+    SKIN_CSP[slot] = (scene, ck, costume, null_mut());
+    let h = super::skins_view::art_open(ck, 1, costume);
+    if h < 0 {
+        return null_mut();
+    }
+    let (w, ht, size, fmt) = (ext::GxTex_Width(h), ext::GxTex_Height(h), ext::GxTex_ImageSize(h), ext::GxTex_Format(h));
+    if !(0..8).contains(&fmt) || w < 1 || ht < 1 || w > 1024 || ht > 1024 || size < 1 {
+        ext::OSReport(c"skins: ck %d costume %d: its portrait has an unusable format %d (a palette?): its colour's shows\n".as_ptr(), &[Va::I32(ck), Va::I32(costume), Va::I32(fmt)]);
+        ext::GxTex_Close(h);
+        return null_mut();
+    }
+    let allocation = ext::HSD_MemAlloc(size + 32) as *mut u8;
+    let desc = ext::HSD_MemAlloc(core::mem::size_of::<HSD_ImageDesc>() as i32) as *mut HSD_ImageDesc;
+    if allocation.is_null() || desc.is_null() {
+        ext::GxTex_Close(h);
+        return null_mut();
+    }
+    let pix = ((allocation as usize + 31) & !31usize) as *mut u8;
+    ext::GxTex_CopyImage(h, pix.cast());
+    ext::GxTex_Close(h);
+    (*desc).image_ptr = pix.cast();
+    (*desc).width = w as u16;
+    (*desc).height = ht as u16;
+    (*desc).format = fmt as _;
+    (*desc).mipmap = 0;
+    (*desc).minLOD = 0.0;
+    (*desc).maxLOD = 0.0;
+    ext::OSReport(c"skins: ck %d costume %d: its own portrait (%dx%d format %d)\n".as_ptr(), &[Va::I32(ck), Va::I32(costume), Va::I32(w), Va::I32(ht), Va::I32(fmt)]);
+    SKIN_CSP[slot].3 = desc;
+    desc
+}
+
+/// After mnCharSel_8025D5AC drew the `like` colour's cell: a skin costume with its own portrait shows that instead (the
+/// portrait TObj's current image; the next retail frame request puts the atlas image back).
+unsafe fn mnCharSel_SkinPortrait(door_idx: i32, ck: i32, costume: i32) {
+    if !super::skins_view::is_skin(ck, costume) {
+        return;
+    }
+    let img = skin_csp_image(ck, costume);
+    let j = skin_portrait_joint(door_idx);
+    if img.is_null() || j.is_null() {
+        return;
+    }
+    let mut t: *mut HSD_TObj = null_mut();
+    let mut area = 0;
+    mnCharSel_PcBestTex(j, &mut t, &mut area, 0);
+    if !t.is_null() {
+        (*t).imagedesc = img;
+    }
+}
+
+/// Door `door_idx`'s name plate for costume `costume` of `ck` (-1: no fighter): a skin shows its own name, smaller,
+/// with its mark above it; a retail colour (or a name tag) shows what the game wrote.
+unsafe fn mnCharSel_SkinPlate(door_idx: i32, ck: i32, costume: i32) {
+    if !(0..4).contains(&door_idx) {
+        return;
+    }
+    let d = door_idx as usize;
+    SKIN_SHOWN[d] = (ck, costume);
+    let td = (*tag_at(d)).data;
+    let mark = SKIN_MARK[d];
+    let text = if td.is_null() { null_mut() } else { (*td).text };
+    let name = if ck >= 0 && !td.is_null() && (*td).use_tag == 0 && (*door(d)).p_kind != 3 { super::skins_view::name(ck, costume) } else { None };
+    match name {
+        Some(n) if !text.is_null() => {
+            let n = std::ffi::CString::new(n).unwrap_or_default();
+            // same centre, smaller: the origin moves by the centre's offset at the two fonts
+            let (x, y, z, cx) = PLATE_AT[d];
+            text_font(text, SKIN_NAME_FONT.0, SKIN_NAME_FONT.1);
+            text_pos(text, x + cx * (PLATE_FONT.0 - SKIN_NAME_FONT.0), y + SKIN_NAME_DY, z);
+            ext::HSD_SisLib_803A70A0(text, 0, c"%s".as_ptr(), &[Va::P(n.as_ptr().cast())]);
+            SKIN_NAMED[d] = true;
+            if !mark.is_null() {
+                let (s, rgba) = if super::skins_view::online_safe(ck, costume) { MARK_SAFE } else { MARK_LOCAL };
+                ext::HSD_SisLib_803A70A0(mark, 0, s.as_ptr(), &[]);
+                let mut c = _GXColor { r: rgba[0], g: rgba[1], b: rgba[2], a: rgba[3] };
+                ext::HSD_SisLib_803A74F0(mark, 0, &mut c);
+                (*mark).hidden = (*text).hidden;
+            }
+        }
+        _ => {
+            if SKIN_NAMED[d] && !text.is_null() {
+                let (x, y, z, _) = PLATE_AT[d];
+                text_font(text, PLATE_FONT.0, PLATE_FONT.1);
+                text_pos(text, x, y, z);
+            }
+            SKIN_NAMED[d] = false;
+            if !mark.is_null() {
+                (*mark).hidden = 1;
             }
         }
     }
+}
+
+/// A name tag was picked or dropped on door `d` (the name text rewritten): its plate again.
+unsafe fn mnCharSel_SkinPlateAgain(d: i32) {
+    if (0..4).contains(&d) {
+        let (ck, c) = SKIN_SHOWN[d as usize];
+        mnCharSel_SkinPlate(d, ck, c);
+    }
+}
+
+/// The tag setup made door `i`'s name text in a box `w` text units wide, its string centred at `w / 2`: remember where,
+/// and make the skin mark (above it, the same centre, hidden until a skin is shown).
+unsafe fn mnCharSel_SkinMarkInit(i: i32, ctx: i32, name: *mut HSD_Text, w: f32) {
+    if !(0..4).contains(&i) || name.is_null() {
+        return;
+    }
+    let d = i as usize;
+    PLATE_AT[d] = ((*name).pos_x, (*name).pos_y, (*name).pos_z, w / 2.0);
+    SKIN_NAMED[d] = false;
+    SKIN_SHOWN[d] = (-1, -1);
+    let m = ext::HSD_SisLib_803A6754(0, ctx);
+    SKIN_MARK[d] = m;
+    if m.is_null() {
+        return;
+    }
+    (*m).x4C = 1;
+    (*m).default_fitting = 1;
+    (*m).default_alignment = 1;
+    // proportional, as the fighter name is drawn (mnCharSel_8025DB34 sets default_kerning before writing it)
+    (*m).default_kerning = 1;
+    text_font(m, SKIN_MARK_FONT.0, SKIN_MARK_FONT.1);
+    // the box in the mark's text units spans the same world width, so its centre is the name's
+    let mw = w * PLATE_FONT.0 / SKIN_MARK_FONT.0;
+    text_pos(m, (*name).pos_x, (*name).pos_y + SKIN_MARK_DY, (*name).pos_z);
+    (*m).box_size_x = mw;
+    (*m).box_size_y = 32.0;
+    text_add(m, mw / 2.0, 0.0, MARK_LOCAL.0.as_ptr());
+    (*m).hidden = 1;
 }
 
 /// Plays the mode name frame for `idx` and refreshes every door.
@@ -3876,6 +4068,7 @@ pub unsafe extern "C" fn fn_802633B0(gobj: *mut HSD_GObj) {
                         (*tag).use_tag = 0;
                         (*tag).state = 4;
                         sfxMove();
+                        mnCharSel_SkinPlateAgain((*tag).port as i32);
                         break 'check_cancel;
                     }
 
@@ -3927,6 +4120,7 @@ pub unsafe extern "C" fn fn_802633B0(gobj: *mut HSD_GObj) {
                                 (*tag).use_tag = 1;
                                 (*tag).state = 4;
                                 sfxMove();
+                                mnCharSel_SkinPlateAgain((*tag).port as i32);
                             }
                         }
                     }
@@ -5007,6 +5201,8 @@ pub unsafe fn mnCharSel_802640A0() -> i32 {
             (*text).box_size_y = 32.0f32;
             text_add((*td).text, 80.0f32, 0.0f32, c"\x81\x45\x81\x45\x81\x45\x81\x45".as_ptr());
         }
+        // skins: the door plate's mark text beside this name text
+        mnCharSel_SkinMarkInit(i, ctx, (*td).text, (*(*td).text).box_size_x);
         if mnCharSel_804D6CF5 == 1 {
             lb_find(mnCharSel_804D6CC0, &mut sp108, mnCharSel_803F0EBC.name_list_joint as i32);
         } else {
@@ -6133,8 +6329,9 @@ pub unsafe fn mnCharSel_PcArtPortrait(mut ck: i32, mut costume: i32, img: *mut *
         let mut i: i32 = 0;
         while i < SELKIND_COUNT as i32 {
             if (*icon_at(i as usize)).char_kind as i32 == want {
-                // The retail CSP atlas has six rows; extra skins use its default.
-                frame = (*icon_at(i as usize)).ft_hudindex as i32 + (if costume < 6 { costume } else { 0 }) * 0x1E;
+                // The retail CSP atlas holds the fighter's own colour rows only (Falco has four, not six): a skin
+                // costume draws its `like` colour's cell (skins_view::art_row), never another fighter's.
+                frame = (*icon_at(i as usize)).ft_hudindex as i32 + super::skins_view::art_row(want, costume) * 0x1E;
                 break;
             }
             i += 1;
@@ -6216,4 +6413,40 @@ pub fn mnCharSel_MexPackRows(row_cap: &[i32], rows: i32, n_avail: i32, take: &mu
         }
     }
     placed
+}
+
+#[cfg(test)]
+mod skin_art_tests {
+    use super::*;
+
+    /// The owner's Falco bug: a skin slot's CSP frame was `ft_hudindex + colour * 0x1E` past the fighter's own rows,
+    /// another fighter's cell of the packed atlas. Every CSS fighter, every costume slot a skin can take (up to the
+    /// registry's cap), with any `like` (sane, past the rows, negative): the frame is one of that fighter's own cells.
+    #[test]
+    fn every_fighter_every_skin_slot_stays_in_its_own_cells() {
+        let t = icons_init();
+        let rows: Vec<(i32, i32)> = t[..SELKIND_COUNT as usize].iter().map(|r| (r.char_kind as i32, r.ft_hudindex as i32)).collect();
+        // the cells of different fighters never meet (a hud index is a column of the 30-wide atlas)
+        for (i, a) in rows.iter().enumerate() {
+            assert!((0..0x1E).contains(&a.1), "ck {} hud {}", a.0, a.1);
+            for b in &rows[i + 1..] {
+                assert_ne!(a.1, b.1, "ck {} and ck {} share a hud index", a.0, b.0);
+            }
+        }
+        for &(ck, hud) in &rows {
+            let n = super::super::skins_view::retail_count(ck).expect("a CSS fighter is in the retail table");
+            let own: Vec<i32> = (0..n).map(|r| hud + r * 0x1E).collect();
+            for color in 0..255 {
+                for like in [-1, 0, 1, n - 1, n, 5, 6, color, 254] {
+                    let f = hud + super::super::skins_view::art_row_with(ck, color, &|_, _| like) * 0x1E;
+                    assert!(own.contains(&f), "ck {ck} costume {color} like {like}: frame {f} is not one of {own:?}");
+                    if color < n {
+                        assert_eq!(f, hud + color * 0x1E, "a retail colour keeps its own cell");
+                    } else if (0..n).contains(&like) {
+                        assert_eq!(f, hud + like * 0x1E, "a skin draws its like colour's cell");
+                    }
+                }
+            }
+        }
+    }
 }

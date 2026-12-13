@@ -510,11 +510,12 @@ impl Bot {
                     return Pad::stick(self.exc_side * 100, 0);
                 } else if self.exc == 2 && up_b(me.kind) == UpB::None {
                     self.exc = 0; // no up-B to come back with: never burn the jump
-                } else if self.exc == 2 && me.vy <= 0.0 && me.jumps_used < me.max_jumps && me.x.abs() > s.edge {
+                } else if self.exc == 2 && me.vy <= 0.0 && me.jumps_used < me.max_jumps && me.x.abs() > s.edge && me.y < s.ground - 15.0 {
+                    // (under the ledge's height first: the jump spent there leaves the up-B to make it)
                     self.exc = 0;
                     self.last_jump = Some(now);
                     return Pad::press(BTN_X, self.exc_side * 100, 0);
-                } else if self.exc == 2 && me.x.abs() <= s.edge {
+                } else if self.exc == 2 && (me.x.abs() <= s.edge || me.y >= s.ground - 15.0) {
                     return Pad::stick(self.exc_side * 100, 0);
                 } else {
                     self.exc = 0;
@@ -829,7 +830,12 @@ impl Bot {
                 let n = (dx * dx + dy * dy).sqrt().max(0.001);
                 Pad::stick((dx / n * 95.0) as i32, (dy / n * 95.0) as i32)
             }
-            _ => Pad::stick(home(me, s) * 45, 90),
+            // up and in, more in the farther out it starts (an up-B angled by the stick: Marth, Roy, Mario...)
+            _ => {
+                let gap = me.x.abs() - s.edge;
+                let sx = (45.0 + gap * 1.5).clamp(45.0, 85.0) as i32;
+                Pad::stick(home(me, s) * sx, if sx > 60 { 70 } else { 90 })
+            }
         }
     }
 }
@@ -1337,8 +1343,11 @@ mod tests {
             p = b.step(&view(f(40.0, 0.0), f(0.0, 0.0), GR_BATTLE)).unwrap();
         }
         assert_eq!(p.sx, 100, "toward the near edge");
-        // off the stage (the second excursion burns the double jump): the double jump burnt outward first, then back toward the stage
+        // off the stage (the second excursion burns the double jump outward once under the ledge's height), then back
         let me = Fighter { air: true, vy: -1.0, jumps_used: 1, ..f(s.edge + 5.0, s.ground - 1.0) };
+        let p = b.step(&view(me, f(0.0, 0.0), GR_BATTLE)).unwrap();
+        assert_eq!((p.buttons, p.sx), (0, 100), "drifting out: {p:?}");
+        let me = Fighter { y: s.ground - 20.0, ..me };
         let p = b.step(&view(me, f(0.0, 0.0), GR_BATTLE)).unwrap();
         assert_eq!((p.buttons, p.sx), (BTN_X, 100), "{p:?}");
         let me = Fighter { jumps_used: 2, ..me };

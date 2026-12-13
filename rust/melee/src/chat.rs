@@ -611,7 +611,9 @@ fn neutral(p: &mut PADStatus) {
 /// The controllers as the game is about to read them (once a tick, before the UI captures and the rollback submit): a
 /// controller's chord opens its keyboard, a typing controller is stepped, then reaches the game neutral; so does a
 /// controller whose keyboard just closed, until its buttons are let go.
-pub fn filter_pads(four: &mut [PADStatus; 4]) {
+/// Returns the ports it made neutral this tick (the caller tells the early-input sampler, retail_flow.rs).
+pub fn filter_pads(four: &mut [PADStatus; 4]) -> [bool; 4] {
+    let mut taken = [false; 4];
     S.with(|c| {
         let can = c.available();
         for s in 0..4 {
@@ -674,9 +676,11 @@ pub fn filter_pads(four: &mut [PADStatus; 4]) {
             c.prev[s] = now;
             if c.pads[s].open || c.guard[s] {
                 neutral(p);
+                taken[s] = true;
             }
         }
     });
+    taken
 }
 
 pub use melee_platform::main_loop::KeyVerdict;

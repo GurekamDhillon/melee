@@ -132,6 +132,9 @@ pub struct Change {
     pub live: bool,
 }
 
+/// Ticks (two seconds) a stick or trigger held over a close stays from the game at most (Overlay::release).
+pub const GUARD_TICKS: u32 = 120;
+
 /// Ticks (half a second) in which a pad that just (re)connected gives the overlay no presses.
 pub const RECONNECT_SETTLE: u8 = 30;
 
@@ -181,6 +184,15 @@ pub struct Overlay {
     pub controls: crate::controls_page::State,
     /// A press-to-bind on a CONTROLS row: the row's key and the ticks left before it gives up.
     listen: Option<(String, u32)>,
+    /// What the last `input` took from each port (melee_platform::pad_read::UiMask values: MASK_FULL or the swallowed
+    /// buttons): the caller hands it to the early-input sampler and the offline input delay's queue, which hold input
+    /// read before this mask (retail_flow.rs).
+    pub masked: [u32; 4],
+    /// Per port: ticks left in which a port let go by a close keeps its sticks and triggers from the game until they are
+    /// back at rest (0: none).
+    guard: [u32; 4],
+    /// Per port: the stick was past half last tick (a keyboard-opened menu's owner is a pad that pushes it now).
+    pushed: [bool; 4],
 }
 
 fn cfg_val(key: &str) -> Option<String> {
@@ -790,6 +802,9 @@ impl Overlay {
             voice_notice: "",
             controls: crate::controls_page::State::new(),
             listen: None,
+            masked: [0; 4],
+            guard: [0; 4],
+            pushed: [false; 4],
         }
     }
 
@@ -1015,6 +1030,8 @@ impl Overlay {
         }
         self.owner = if self.open { owner } else { None };
         self.held = 0;
+        // a stick already pushed when it opens is no step (it moved the cursor, or changed a row, on the opening tick)
+        self.stick_prev = 0x0F;
         self.listen = None;
         eprintln!("settings overlay: {}{}", if self.open { "open" } else { "closed" }, owner.map_or(String::new(), |p| format!(" (port {})", p + 1)));
     }
@@ -1092,6 +1109,7 @@ impl Overlay {
     /// on the owner's port while open when `mask` (never for a replay feed). `keys`: gd-ui keyboard events (F1 handled
     /// by the caller as `f1`). Returns whether the keyboard should be captured.
     pub fn input(&mut self, live: &[PADStatus; 4], four: &mut [PADStatus; 4], mask: bool, f1: bool, keys: &[u32]) -> bool {
+        self.masked = [0; 4];
         let mut edges = [0u16; 4];
         for p in 0..4 {
             // a pad that just (re)connected (the GC adapter reclaimed after Alt-Tab: every port reads "no
@@ -1114,22 +1132,37 @@ impl Overlay {
             self.settle[p] = self.settle[p].saturating_sub(1);
             self.prev[p] = live[p].button;
         }
+        let before = (self.open, self.owner);
         if f1 && !self.f1_prev {
             self.toggle_open(None);
         }
         self.f1_prev = f1;
         let mut opened_now = false;
+        let mut combo = None;
         for p in 0..4 {
             if live[p].err == PAD_ERR_NONE && edges[p] & PAD_BUTTON_START != 0 && live[p].button & PAD_BUTTON_DOWN != 0 {
                 self.toggle_open(Some(p));
                 opened_now = true;
+                combo = Some(p);
                 if mask {
                     // the Start of the combo never reaches the game (no pause)
-                    let err = four[p].err;
-                    four[p] = PADStatus::zeroed();
-                    four[p].err = err;
+                    self.neutral(four, p);
                 }
                 break;
+            }
+        }
+        if (before.0 && (!self.open || self.owner != before.1)) || (combo.is_some() && !self.open) {
+            // closed by F1 or the combo (or closed and opened again by another port's combo on the same tick, or opened by
+            // F1 and closed by a combo on one tick): the port
+            // that held it (and the combo's) reach the game neutral this tick and keep their held buttons and sticks
+            // from it until released, as a B close does (a held Start was a pause)
+            for p in 0..4 {
+                if before.1 == Some(p) || combo == Some(p) {
+                    self.release(live, p);
+                    if mask {
+                        self.neutral(four, p);
+                    }
+                }
             }
         }
         if let Some((_, t)) = self.notice.as_mut() {
@@ -1138,14 +1171,48 @@ impl Overlay {
                 self.notice = None;
             }
         }
+        let pushed: [bool; 4] = std::array::from_fn(|p| live[p].stickX.unsigned_abs() > 50 || live[p].stickY.unsigned_abs() > 50);
         for p in 0..4 {
+            // a port let go by a close (not the one holding it now, fully masked anyway): its held buttons, and its
+            // sticks and triggers until they are back at rest, stay from the game
             self.swallow[p] &= live[p].button;
-            if mask && self.swallow[p] != 0 && !self.open {
-                four[p].button &= !self.swallow[p];
+            let l = &live[p];
+            if self.guard[p] > 0 {
+                // back at rest (a worn stick or a trigger resting a little in still counts), or two seconds held: that
+                // is the player's own input by then
+                let rest = [l.stickX, l.stickY, l.substickX, l.substickY].iter().all(|v| v.unsigned_abs() < 40) && l.triggerLeft < 40 && l.triggerRight < 40;
+                self.guard[p] = if rest { 0 } else { self.guard[p] - 1 };
+            }
+            if mask && (!self.open || self.owner != Some(p)) {
+                let mut m = self.swallow[p] as u32;
+                if self.guard[p] > 0 {
+                    m |= melee_platform::pad_read::MASK_ANALOG;
+                }
+                if m != 0 {
+                    melee_platform::pad_read::apply_mask(&mut four[p], m);
+                    self.masked[p] = melee_platform::pad_read::merge_mask(self.masked[p], m);
+                }
             }
         }
+        let was_pushed = std::mem::replace(&mut self.pushed, pushed);
         if !self.open {
             return false;
+        }
+        if self.owner.is_none() && before.0 && mask {
+            // opened from the keyboard: the first pad that moves in it (a new press, or a stick pushed past half) becomes
+            // its owner, masked from the game from this tick and the only pad that navigates, so a pad's menu input
+            // never reaches the match. Not on the opening tick (a pad already moving is playing), nor in the launcher's
+            // settings window (mask off: every pad drives it)
+            if let Some(p) = (0..4).find(|&p| live[p].err == PAD_ERR_NONE && self.settle[p] == 0 && (edges[p] != 0 || (pushed[p] && !was_pushed[p]))) {
+                self.owner = Some(p);
+                eprintln!("settings overlay: port {} took it", p + 1);
+            }
+        }
+        if self.owner.is_none() && mask {
+            // still nobody's: any pad may take it at its next read, so the early-input sampler sends no hint for one
+            for p in 0..4 {
+                self.masked[p] |= melee_platform::pad_read::MASK_PENDING;
+            }
         }
         if let Some((_, t)) = self.listen.as_mut() {
             // a press-to-bind takes every press (controls_page.rs reads the device); Escape or the time out cancels
@@ -1155,9 +1222,7 @@ impl Overlay {
             }
             if mask {
                 if let Some(o) = self.owner {
-                    let err = four[o].err;
-                    four[o] = PADStatus::zeroed();
-                    four[o].err = err;
+                    self.neutral(four, o);
                 }
             }
             return true;
@@ -1168,7 +1233,9 @@ impl Overlay {
         let mut sy = 0i8;
         let mut sx = 0i8;
         for p in 0..4 {
-            if self.owner.is_none_or(|o| o == p) {
+            // the owner's pad; nobody's yet: the keyboard only in a game (a pad that moves in it took it above, and a
+            // held one is playing), every pad in the launcher's settings window (mask off)
+            if self.owner == Some(p) || (self.owner.is_none() && !mask) {
                 btn |= live[p].button;
                 ed |= edges[p];
                 if live[p].stickY.unsigned_abs() > sy.unsigned_abs() { sy = live[p].stickY }
@@ -1259,21 +1326,33 @@ impl Overlay {
         let owner = self.owner;
         if ed & (PAD_BUTTON_B | PAD_BUTTON_START) != 0 && self.open {
             self.toggle_open(None);
-            for p in 0..4 {
-                if owner.is_none_or(|o| o == p) {
-                    self.swallow[p] = live[p].button;
-                }
+            // the owner's pad only (a keyboard close of a menu no pad took leaves every pad alone)
+            if let Some(o) = owner {
+                self.release(live, o);
             }
         }
         // while open the owner's port is the overlay's (an exclusive capture); keyboard-opened: no port masked
         if mask {
             if let Some(o) = owner {
-                let err = four[o].err;
-                four[o] = PADStatus::zeroed();
-                four[o].err = err;
+                self.neutral(four, o);
             }
         }
         self.open
+    }
+
+    /// Port `p` was let go by a close: its held buttons stay from the game until released, its sticks and triggers
+    /// until back at rest (a stick held in the menu is no input for the match underneath).
+    fn release(&mut self, live: &[PADStatus; 4], p: usize) {
+        self.swallow[p] = live[p].button;
+        self.guard[p] = GUARD_TICKS;
+    }
+
+    /// Port `p` reaches the game neutral this tick (its connection state kept), and [`Overlay::masked`] says so.
+    fn neutral(&mut self, four: &mut [PADStatus; 4], p: usize) {
+        let err = four[p].err;
+        four[p] = PADStatus::zeroed();
+        four[p].err = err;
+        self.masked[p] = melee_platform::pad_read::MASK_FULL;
     }
 
     /// Draw into `b` (gd-ui-v1 batch, band space 640x480, layer MODAL).
@@ -1582,6 +1661,7 @@ mod tests {
         let mut four = l;
         assert!(o.input(&l, &mut four, true, false, &[]));
         assert_eq!(four[1].button, 0);
+        assert_eq!(o.masked, [0, melee_platform::pad_read::MASK_FULL, 0, 0], "the opening tick reports port 2 masked (sampler, delay queue)");
         // R four times (SESSION, LADDER, VIDEO, AUDIO): OVERLAYS; A toggles the HUD
         for b in [PAD_TRIGGER_R, 0, PAD_TRIGGER_R, 0, PAD_TRIGGER_R, 0, PAD_TRIGGER_R, 0, PAD_BUTTON_A, 0] {
             let mut l = idle;
@@ -1589,6 +1669,7 @@ mod tests {
             let mut four = l;
             o.input(&l, &mut four, true, false, &[]);
             assert_eq!(four[1].button, 0, "the owner's port is masked while open");
+            assert_eq!(o.masked, [0, melee_platform::pad_read::MASK_FULL, 0, 0]);
         }
         let c = o.take_changes();
         assert_eq!(c, vec![Change { key: "overlay".into(), value: "1".into(), live: true }]);
@@ -1604,6 +1685,7 @@ mod tests {
         let mut four = l;
         o.input(&l, &mut four, false, false, &[]);
         assert_eq!(four[1].button, PAD_BUTTON_X);
+        assert_eq!(o.masked, [0; 4], "nor reported");
         // draw: quads, then B closes
         let mut b = Batch::with_capacity(256);
         let mut a = Atlas::new();
@@ -1614,11 +1696,14 @@ mod tests {
         let mut four = l;
         assert!(!o.input(&l, &mut four, true, false, &[]));
         assert_eq!(four[1].button, 0, "the closing B never reaches the game");
+        assert_eq!(o.masked, [0, melee_platform::pad_read::MASK_FULL, 0, 0], "the closing tick is masked whole");
         let mut four = l;
         o.input(&l, &mut four, true, false, &[]);
         assert_eq!(four[1].button, 0, "nor while it stays held");
+        assert_eq!(o.masked, [0, PAD_BUTTON_B as u32, 0, 0], "then only the held B");
         let mut four = idle;
         o.input(&idle, &mut four, true, false, &[]);
+        assert_eq!(o.masked, [0; 4], "released: nothing masked");
         let mut l = idle;
         l[1] = pad(PAD_BUTTON_B);
         let mut four = l;
@@ -1629,6 +1714,157 @@ mod tests {
         assert!(o.open);
         o.input(&idle, &mut idle.clone(), true, false, &[1 << 24 | 2]);
         assert!(!o.open);
+    }
+
+    /// Every way the overlay closes keeps the owner's held buttons from the game until released (the closing tick
+    /// neutral); a keyboard-opened overlay hands its pad to the first port that moves in it; a press-to-bind masks the
+    /// owner. Other ports pass untouched throughout. `masked` says the same as `four` on every tick.
+    #[test]
+    fn every_close_and_owner_is_masked() {
+        use melee_platform::pad_read::{apply_mask, MASK_ANALOG, MASK_PENDING};
+        const F: u32 = melee_platform::pad_read::MASK_FULL;
+        let idle = [PADStatus::zeroed(); 4];
+        let same = |a: &PADStatus, b: &PADStatus| (a.button, a.stickX, a.stickY, a.substickX, a.substickY, a.triggerLeft, a.triggerRight, a.err) == (b.button, b.stickX, b.stickY, b.substickX, b.substickY, b.triggerLeft, b.triggerRight, b.err);
+        // one tick: port 2 (index 1) holds `b1` and the stick at `x1`, port 1 (index 0) holds A; returns what the game
+        // got and the mask, after checking the mask says exactly what was done to each port
+        let step_m = |o: &mut Overlay, b1: u16, x1: i8, f1: bool, keys: &[u32], mask: bool| {
+            let mut l = idle;
+            l[0] = pad(PAD_BUTTON_A);
+            l[1] = pad(b1);
+            l[1].stickX = x1;
+            let mut four = l;
+            o.input(&l, &mut four, mask, f1, keys);
+            for p in 0..4 {
+                let mut want = l[p];
+                apply_mask(&mut want, o.masked[p]);
+                assert!(same(&want, &four[p]), "port {p}: masked {:#x} does not describe what the game got", o.masked[p]);
+            }
+            (four, o.masked.map(|m| m & !MASK_PENDING))
+        };
+        let step = |o: &mut Overlay, b1: u16, x1: i8, f1: bool, keys: &[u32]| step_m(o, b1, x1, f1, keys, true);
+        // opened and closed with the combo on port 2: Start + Down held over the close never reach the game
+        let mut o = Overlay::new(40);
+        o.save = false;
+        step(&mut o, PAD_BUTTON_DOWN, 0, false, &[]);
+        step(&mut o, PAD_BUTTON_DOWN | PAD_BUTTON_START, 0, false, &[]);
+        assert!(o.open);
+        step(&mut o, PAD_BUTTON_DOWN, 0, false, &[]);
+        let (four, m) = step(&mut o, PAD_BUTTON_DOWN | PAD_BUTTON_START, 0, false, &[]);
+        assert!(!o.open);
+        assert_eq!((four[1].button, m[1]), (0, F), "the closing combo tick is neutral");
+        let (four, m) = step(&mut o, PAD_BUTTON_DOWN | PAD_BUTTON_START, 0, false, &[]);
+        assert_eq!((four[1].button, m[1] & 0xFFFF), (0, (PAD_BUTTON_DOWN | PAD_BUTTON_START) as u32), "held: still kept (no pause)");
+        assert_eq!((four[0].button, m[0]), (PAD_BUTTON_A, 0), "port 1 untouched");
+        let (four, _) = step(&mut o, 0, 0, false, &[]);
+        assert_eq!(four[1].button, 0);
+        assert_eq!(step(&mut o, PAD_BUTTON_START, 0, false, &[]).0[1].button, PAD_BUTTON_START, "a new press goes through");
+        // opened by port 2, closed with F1 while port 2 holds B and the stick: neutral, then B kept until released and
+        // the stick until it is back at rest
+        let mut o = Overlay::new(40);
+        o.save = false;
+        step(&mut o, PAD_BUTTON_DOWN, 0, false, &[]);
+        step(&mut o, PAD_BUTTON_DOWN | PAD_BUTTON_START, 0, false, &[]);
+        step(&mut o, 0, 0, false, &[]);
+        let (four, m) = step(&mut o, PAD_BUTTON_B, 90, true, &[]);
+        assert!(!o.open);
+        assert_eq!((four[1].button, four[1].stickX, m[1]), (0, 0, F));
+        let (four, m) = step(&mut o, PAD_BUTTON_B, 90, false, &[]);
+        assert_eq!((four[1].button, four[1].stickX, m[1]), (0, 0, PAD_BUTTON_B as u32 | MASK_ANALOG), "B and the stick kept");
+        let (four, m) = step(&mut o, 0, 10, false, &[]);
+        assert_eq!((four[1].stickX, m[1]), (10, 0), "at rest: the pad is the game's again");
+        assert_eq!(step(&mut o, 0, 90, false, &[]).0[1].stickX, 90);
+        // opened from the keyboard while port 2 already runs: nothing taken at the open, nor while the stick stays;
+        // the first new movement (a press, or the stick pushed again) makes that port the owner, masked from then on
+        let mut o = Overlay::new(40);
+        o.save = false;
+        step(&mut o, 0, 90, false, &[]);
+        let (four, m) = step(&mut o, 0, 90, true, &[]);
+        assert!(o.open);
+        assert_eq!((four[0].button, four[1].stickX, m), (PAD_BUTTON_A, 90, [0; 4]), "the opening tick takes nothing");
+        assert_eq!(o.masked[1] & MASK_PENDING, MASK_PENDING, "but the sampler sends no hint while nobody has it");
+        let r0 = o.row;
+        let (four, _) = step(&mut o, 0, 90, false, &[]);
+        assert_eq!((four[1].stickX, o.owner, o.row), (90, None, r0), "a held stick is no movement in it (and moved no row)");
+        step(&mut o, 0, 0, false, &[]);
+        let (four, m) = step(&mut o, 0, 90, false, &[]);
+        assert_eq!(o.owner, Some(1));
+        assert_eq!((four[1].stickX, m[1], four[0].button, m[0]), (0, F, PAD_BUTTON_A, 0), "port 2 took it: masked from this tick");
+        assert_eq!(o.masked[0] & MASK_PENDING, 0, "owned: no more pending");
+        // a press-to-bind keeps the owner masked
+        o.listen = Some(("ctl_bind_0".into(), 300));
+        let (four, m) = step(&mut o, PAD_BUTTON_X, 0, false, &[]);
+        assert_eq!((four[1].button, m[1], four[0].button), (0, F, PAD_BUTTON_A));
+        o.listen = None;
+        // B from the owner closes it
+        step(&mut o, PAD_BUTTON_B, 0, false, &[]);
+        assert!(!o.open);
+        // a pad press on the tick F1 opens it is the game's, not the menu's (it neither closes nor moves it)
+        let mut o = Overlay::new(40);
+        o.save = false;
+        step(&mut o, 0, 0, false, &[]);
+        let (four, m) = step(&mut o, PAD_BUTTON_B, 0, true, &[]);
+        assert!(o.open && o.owner.is_none());
+        assert_eq!((four[1].button, m[1]), (PAD_BUTTON_B, 0));
+        // nobody's: a held stick drives nothing however long it is held (no key repeat from an unowned pad)
+        let r0 = (o.page, o.row);
+        for _ in 0..40 {
+            let (four, _) = step(&mut o, PAD_BUTTON_B, 90, false, &[]);
+            assert_eq!(four[1].stickX, if o.owner.is_some() { 0 } else { 90 });
+        }
+        assert_eq!(o.owner, Some(1), "the stick pushed after the open took it");
+        o.owner = None;
+        o.pushed = [true; 4];
+        for _ in 0..40 {
+            step(&mut o, PAD_BUTTON_B, 90, false, &[]);
+        }
+        assert_eq!(((o.page, o.row), o.owner), (r0, None), "held all along: nothing moved, nobody took it");
+        // a pad that reconnects with its stick pushed does not take it during the reconnect settle
+        let mut gone = idle;
+        gone[1].err = PAD_ERR_NO_CONTROLLER;
+        o.input(&gone, &mut gone.clone(), true, false, &[]);
+        o.pushed = [false; 4];
+        step(&mut o, 0, 90, false, &[]);
+        assert_eq!(o.owner, None, "reconnected with the stick held: not a new push");
+        // F1 opens it and port 2's combo closes it on the same tick: port 2's held Start still never pauses
+        let mut o = Overlay::new(40);
+        o.save = false;
+        step(&mut o, PAD_BUTTON_DOWN, 0, false, &[]);
+        let (four, m) = step(&mut o, PAD_BUTTON_DOWN | PAD_BUTTON_START, 0, true, &[]);
+        assert!(!o.open);
+        assert_eq!((four[1].button, m[1]), (0, F));
+        assert_eq!(step(&mut o, PAD_BUTTON_DOWN | PAD_BUTTON_START, 0, false, &[]).0[1].button, 0, "held Start: no pause");
+        // a keyboard close of a menu nobody took leaves every pad alone
+        let mut o = Overlay::new(40);
+        o.save = false;
+        step(&mut o, PAD_BUTTON_B, 0, false, &[]);
+        step(&mut o, PAD_BUTTON_B, 0, true, &[]);
+        let (four, m) = step(&mut o, PAD_BUTTON_B, 0, false, &[1 << 24 | 2]);
+        assert!(!o.open);
+        let (four2, m2) = step(&mut o, PAD_BUTTON_B, 0, false, &[]);
+        assert_eq!((four[1].button, m[1], four2[1].button, m2), (PAD_BUTTON_B, 0, PAD_BUTTON_B, [0; 4]));
+        // the launcher's settings window (mask off): no pad is taken, nothing masked, a close swallows nothing
+        let mut o = Overlay::new(40).into_window(None);
+        o.save = false;
+        let (four, m) = step_m(&mut o, PAD_BUTTON_X, 90, false, &[], false);
+        assert_eq!((four[1].button, four[1].stickX, m, o.owner), (PAD_BUTTON_X, 90, [0; 4], None));
+        // another port's combo while port 2 owns it: closed and reopened by port 1; port 2 is let go
+        let mut o = Overlay::new(40);
+        o.save = false;
+        step(&mut o, PAD_BUTTON_DOWN, 0, false, &[]);
+        step(&mut o, PAD_BUTTON_DOWN | PAD_BUTTON_START, 0, false, &[]);
+        assert_eq!(o.owner, Some(1));
+        let mut l = idle;
+        l[0] = pad(PAD_BUTTON_DOWN);
+        l[1] = pad(PAD_BUTTON_Y);
+        o.input(&l, &mut l.clone(), true, false, &[]);
+        l[0] = pad(PAD_BUTTON_DOWN | PAD_BUTTON_START);
+        let mut four = l;
+        o.input(&l, &mut four, true, false, &[]);
+        assert!(!o.open, "port 1's combo closes it");
+        assert_eq!((four[0].button, four[1].button, o.masked[0], o.masked[1]), (0, 0, F, F));
+        let mut four = l;
+        o.input(&l, &mut four, true, false, &[]);
+        assert_eq!((four[0].button, four[1].button), (0, 0), "both keep their held buttons from the game");
     }
 
     /// Dec 7: Alt-Tab back into the game reclaimed the GC adapter ("resumed (window focused) - reclaiming"), and the

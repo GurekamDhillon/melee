@@ -1584,9 +1584,19 @@ impl PresHost {
         }
     }
 
-    /// `MELEE_WASM_MODS`: every presentation mod of the dir (None when off or there is none: zero cost).
+    /// `MELEE_WASM_MODS`, or `<exe dir>/mods` when unset: every presentation mod of the dir (None when off or missing).
     pub fn from_env() -> Result<Option<PresHost>, String> {
-        let Some(dir) = crate::dir_from_env() else { return Ok(None) };
+        let dir = if std::env::var_os("MELEE_WASM_MODS").is_some() {
+            match crate::dir_from_env() {
+                Some(d) => d,
+                None => return Ok(None),
+            }
+        } else {
+            let Some(d) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("mods"))).filter(|p| p.is_dir()) else {
+                return Ok(None);
+            };
+            d
+        };
         let mut files: Vec<_> = std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?
             .filter_map(|e| e.ok().map(|e| e.path()))
             .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("wasm")))

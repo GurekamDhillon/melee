@@ -132,6 +132,9 @@ pub struct Change {
     pub live: bool,
 }
 
+/// Ticks (two seconds) a stick or trigger held over a close stays from the game at most (Overlay::release).
+pub const GUARD_TICKS: u32 = 120;
+
 /// Ticks (half a second) in which a pad that just (re)connected gives the overlay no presses.
 pub const RECONNECT_SETTLE: u8 = 30;
 
@@ -185,8 +188,9 @@ pub struct Overlay {
     /// buttons): the caller hands it to the early-input sampler and the offline input delay's queue, which hold input
     /// read before this mask (retail_flow.rs).
     pub masked: [u32; 4],
-    /// Per port: let go by a close with its sticks or triggers off rest; masked from the game until they are back.
-    guard: [bool; 4],
+    /// Per port: ticks left in which a port let go by a close keeps its sticks and triggers from the game until they are
+    /// back at rest (0: none).
+    guard: [u32; 4],
     /// Per port: the stick was past half last tick (a keyboard-opened menu's owner is a pad that pushes it now).
     pushed: [bool; 4],
 }
@@ -798,7 +802,7 @@ impl Overlay {
             controls: crate::controls_page::State::new(),
             listen: None,
             masked: [0; 4],
-            guard: [false; 4],
+            guard: [0; 4],
             pushed: [false; 4],
         }
     }
@@ -1150,12 +1154,15 @@ impl Overlay {
             // sticks and triggers until they are back at rest, stay from the game
             self.swallow[p] &= live[p].button;
             let l = &live[p];
-            if self.guard[p] && [l.stickX, l.stickY, l.substickX, l.substickY].iter().all(|v| v.unsigned_abs() < 30) && l.triggerLeft < 30 && l.triggerRight < 30 {
-                self.guard[p] = false;
+            if self.guard[p] > 0 {
+                // back at rest (a worn stick or a trigger resting a little in still counts), or two seconds held: that
+                // is the player's own input by then
+                let rest = [l.stickX, l.stickY, l.substickX, l.substickY].iter().all(|v| v.unsigned_abs() < 40) && l.triggerLeft < 40 && l.triggerRight < 40;
+                self.guard[p] = if rest { 0 } else { self.guard[p] - 1 };
             }
             if mask && (!self.open || self.owner != Some(p)) {
                 let mut m = self.swallow[p] as u32;
-                if self.guard[p] {
+                if self.guard[p] > 0 {
                     m |= melee_platform::pad_read::MASK_ANALOG;
                 }
                 if m != 0 {
@@ -1173,7 +1180,7 @@ impl Overlay {
             // its owner, masked from the game from this tick and the only pad that navigates, so a pad's menu input
             // never reaches the match. Not on the opening tick (a pad already moving is playing), nor in the launcher's
             // settings window (mask off: every pad drives it)
-            if let Some(p) = (0..4).find(|&p| live[p].err == PAD_ERR_NONE && (edges[p] != 0 || (pushed[p] && !was_pushed[p]))) {
+            if let Some(p) = (0..4).find(|&p| live[p].err == PAD_ERR_NONE && self.settle[p] == 0 && (edges[p] != 0 || (pushed[p] && !was_pushed[p]))) {
                 self.owner = Some(p);
                 eprintln!("settings overlay: port {} took it", p + 1);
             }
@@ -1203,7 +1210,9 @@ impl Overlay {
         let mut sy = 0i8;
         let mut sx = 0i8;
         for p in 0..4 {
-            if self.owner.is_none_or(|o| o == p) {
+            // the owner's pad; nobody's yet: the keyboard only in a game (a pad that moves in it took it above, and a
+            // held one is playing), every pad in the launcher's settings window (mask off)
+            if self.owner == Some(p) || (self.owner.is_none() && !mask) {
                 btn |= live[p].button;
                 ed |= edges[p];
                 if live[p].stickY.unsigned_abs() > sy.unsigned_abs() { sy = live[p].stickY }
@@ -1312,7 +1321,7 @@ impl Overlay {
     /// until back at rest (a stick held in the menu is no input for the match underneath).
     fn release(&mut self, live: &[PADStatus; 4], p: usize) {
         self.swallow[p] = live[p].button;
-        self.guard[p] = true;
+        self.guard[p] = GUARD_TICKS;
     }
 
     /// Port `p` reaches the game neutral this tick (its connection state kept), and [`Overlay::masked`] says so.
@@ -1766,6 +1775,33 @@ mod tests {
         // B from the owner closes it
         step(&mut o, PAD_BUTTON_B, 0, false, &[]);
         assert!(!o.open);
+        // a pad press on the tick F1 opens it is the game's, not the menu's (it neither closes nor moves it)
+        let mut o = Overlay::new(40);
+        o.save = false;
+        step(&mut o, 0, 0, false, &[]);
+        let (four, m) = step(&mut o, PAD_BUTTON_B, 0, true, &[]);
+        assert!(o.open && o.owner.is_none());
+        assert_eq!((four[1].button, m[1]), (PAD_BUTTON_B, 0));
+        // nobody's: a held stick drives nothing however long it is held (no key repeat from an unowned pad)
+        let r0 = (o.page, o.row);
+        for _ in 0..40 {
+            let (four, _) = step(&mut o, PAD_BUTTON_B, 90, false, &[]);
+            assert_eq!(four[1].stickX, if o.owner.is_some() { 0 } else { 90 });
+        }
+        assert_eq!(o.owner, Some(1), "the stick pushed after the open took it");
+        o.owner = None;
+        o.pushed = [true; 4];
+        for _ in 0..40 {
+            step(&mut o, PAD_BUTTON_B, 90, false, &[]);
+        }
+        assert_eq!(((o.page, o.row), o.owner), (r0, None), "held all along: nothing moved, nobody took it");
+        // a pad that reconnects with its stick pushed does not take it during the reconnect settle
+        let mut gone = idle;
+        gone[1].err = PAD_ERR_NO_CONTROLLER;
+        o.input(&gone, &mut gone.clone(), true, false, &[]);
+        o.pushed = [false; 4];
+        step(&mut o, 0, 90, false, &[]);
+        assert_eq!(o.owner, None, "reconnected with the stick held: not a new push");
         // a keyboard close of a menu nobody took leaves every pad alone
         let mut o = Overlay::new(40);
         o.save = false;

@@ -16,6 +16,7 @@ pub mod geno_host;
 pub mod fighter_controls;
 pub mod geno_wasm;
 pub mod skins_host;
+pub mod skin_checks;
 pub mod script_host;
 pub mod snap_host;
 pub mod uigen;

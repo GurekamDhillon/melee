@@ -1,0 +1,14 @@
+# menu_drawer_chat.sh side A after game 1: back on the online select for game 2 (A lingers 5 s in its match, so B is
+# there first with its drawer open), quick chat Up, Up (0x88) while B's drawer is open, then pick a fighter, Start once
+until 8
+150 0000 0 0
+2 0008 0 0
+20 0000 0 0
+2 0008 0 0
+60 0000 0 0
+24 0000 0 100
+10 0000 0 0
+2 0100 0 0
+30 0000 0 0
+2 1000 0 0
+900 0000 0 0

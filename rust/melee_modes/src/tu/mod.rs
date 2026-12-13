@@ -177,6 +177,8 @@ pub mod lb_01F8;
 pub mod lb_0219;
 pub mod mncharsel;
 pub mod skins_view;
+pub mod nucleus_drawer;
+pub mod nucleus_card;
 pub mod lb_020A;
 pub mod mnhyaku;
 pub mod mninfo;

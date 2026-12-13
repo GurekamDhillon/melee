@@ -9,10 +9,11 @@
 //! * Choice: `skin_<slot>=<name>` in settings.cfg (`skin_plfxnr=green`), written by the settings overlay or `select`.
 //! * Sim safety (the rule: no setting may change a hash). A costume file is a model, but the fighter's skeleton comes
 //!   from it: the bones drive the ECB, the hurt bubbles and every bone-relative hitbox. So a skin is mounted only when
-//!   its `*_Share_joint` tree equals the vanilla costume's: same shape, same transform-relevant flags, bit-identical
-//!   rest pose (rotation, scale, translation). Meshes, textures and material / shape animations may differ freely. A
-//!   skin that fails is never mounted (offline or online), and the reason is logged and shown in the overlay. With
-//!   that rule a skin is a local choice: netplay peers need not agree on skins (nothing of it enters the handshake).
+//!   every `*_joint` tree equals the vanilla costume's: same shape, same transform-relevant flags, bit-identical rest
+//!   pose (rotation, scale, translation), same constraints (RObj) and class names, in a sound archive (rule 4, below).
+//!   Meshes, textures and material / shape animations may differ freely. A skin that fails is never mounted (offline
+//!   or online), and the reason is logged and shown in the overlay. With that rule a skin is a local choice: netplay
+//!   peers need not agree on skins (nothing of it enters the handshake).
 //! * Live: offline (no rollback session), a changed choice applies to the next match (the slot's cached file is
 //!   dropped from the disc and the overlay asked again). Under a rollback session the choices are fixed at boot.
 //!
@@ -59,119 +60,433 @@ fn be32(b: &[u8], o: usize) -> Option<u32> {
     b.get(o..o + 4).map(|s| u32::from_be_bytes(s.try_into().unwrap()))
 }
 
-/// One joint of a `*_Share_joint` tree: (depth, flags that matter to the sim, rotation / scale / translation bits).
-type Joint = (u16, u32, [u32; 9]);
+// ---- the skeleton judge (rule 4, Dec 13: skins-judge-v4) ----
+//
+// What the sim reads from a costume archive: every `*_joint` tree (shape, transform flags, rest pose, class names) and
+// the joints' reference objects (RObj constraints: IK hints, limits, joint references). Meshes, materials, textures,
+// envelope matrices and `*_matanim_joint` / `*_shapeanim_joint` trees only draw. The judge compares the skin's sim
+// part with the vanilla costume's, structure by structure, and fails closed on anything it cannot read: a header or
+// table out of bounds, a relocation site or target outside the data, a non-zero pointer word the relocation table does
+// not list (among the words it reads: the joints', constraints' and draw-object links), an external symbol, a
+// constraint kind it cannot compare, or two sim structures that share memory where the costume's do not.
 
-/// HSD_JObj flags a skin may change freely: hidden, particles, lighting, texgen, specular, OPA / XLU / TEXEDGE and
-/// their ROOT_ forms (they only change how the model draws), and, since skins everywhere's rule 2 (Dec 12, Melee
-/// Unlocked's kVisualFlags, port/runtime/host/cosmetic_mods.cpp:1539-1546):
-/// - 0x1 SKELETON, 0x2 SKELETON_ROOT, 0x4 ENVELOPE_MODEL: how the mesh is skinned for drawing (the envelope matrices
-///   displayfunc builds for the draw; the joints' own world matrices, which the hurtboxes and bone-relative hitboxes
-///   read, do not use them). Model tools rewrite them on export.
-/// - 0x8 CLASSICAL_SCALE: not the costume's to decide; every animation put on a fighter joint sets or clears it from
-///   the animation itself, so the file's value does not last. Model tools set it on every joint.
-/// - 0x40 MTX_DIRTY: the matrix cache's own runtime bit.
-/// Everything else (billboard modes, quaternion, user / independent matrices, spline, instance...) shapes the bone
-/// matrices and must match, and so must the rest pose, bit for bit (unlike Melee Unlocked, no tolerance: a peer
-/// without the skin computes the hurtboxes from the vanilla floats). The Task 3 proof covers a skin that differs only
-/// in these bits.
-const RENDER_FLAGS: u32 = 1 << 0 | 1 << 1 | 1 << 2 | 1 << 3 | 1 << 4 | 1 << 5 | 1 << 6 | 1 << 7 | 1 << 8 | 1 << 16 | 1 << 18 | 1 << 19 | 1 << 20 | 1 << 28 | 1 << 29 | 1 << 30;
+/// HSD_JObj flags a skin may change freely: they only change how the model draws. Lighting (0x80), texgen (0x100),
+/// specular (1 << 16), OPA / XLU / TEXEDGE (1 << 18..20) and their ROOT_ forms (1 << 28..30), and, since skins
+/// everywhere's rule 2 (Dec 12, Melee Unlocked's kVisualFlags, port/runtime/host/cosmetic_mods.cpp:1539-1546), 0x1
+/// SKELETON, 0x2 SKELETON_ROOT, 0x4 ENVELOPE_MODEL: how the mesh is skinned for drawing (the envelope matrices
+/// displayfunc builds for the draw; the joints' own world matrices, which the hurtboxes and bone-relative hitboxes
+/// read, do not use them). Model tools rewrite them on export.
+///
+/// Not here since rule 4: 0x10 HIDDEN and 0x40 MTX_DIRTY must equal the costume's (the dirty bit is a runtime bit the
+/// file can preset; HIDDEN is read by game code, not only the draw), and 0x20 PTCL is refused outright (the joint's
+/// 0x10 word is then a particle list, not meshes). 0x8 CLASSICAL_SCALE (exempt on every joint until rule 4): see
+/// [`classical_scale_free`].
+/// Everything else (billboard modes, quaternion, user / independent matrices, spline, instance, IK joint kinds...)
+/// shapes the bone matrices and must match, and so must the rest pose, bit for bit (unlike Melee Unlocked, no
+/// tolerance: a peer without the skin computes the hurtboxes from the vanilla floats).
+const RENDER_FLAGS: u32 = 1 << 0 | 1 << 1 | 1 << 2 | 1 << 7 | 1 << 8 | 1 << 16 | 1 << 18 | 1 << 19 | 1 << 20 | 1 << 28 | 1 << 29 | 1 << 30;
+const JOBJ_CLASSICAL_SCALE: u32 = 1 << 3;
+const JOBJ_PTCL: u32 = 1 << 5;
+const JOBJ_SPLINE: u32 = 1 << 14;
 
-/// The skeleton of a costume DAT (an HSD archive): its `*_Share_joint` root walked depth first.
-pub fn skeleton(dat: &[u8]) -> Result<Vec<Joint>, String> {
-    let file = be32(dat, 0).ok_or("too short for a DAT header")? as usize;
-    let data = be32(dat, 4).ok_or("bad header")? as usize;
-    let nrel = be32(dat, 8).ok_or("bad header")? as usize;
-    let nroot = be32(dat, 12).ok_or("bad header")? as usize;
-    let nref = be32(dat, 16).ok_or("bad header")? as usize;
-    if file != dat.len() || 0x20 + data > dat.len() {
-        return Err(format!("not an HSD archive (header size {file:#x}, file {:#x})", dat.len()));
+/// Whether a joint's 0x8 CLASSICAL_SCALE bit may differ from the costume's (MEP-1's rule, since rule 4). The bit picks
+/// the scale a joint hands its children (melee_runtime::jobj::make_matrix_local): a classical joint passes its
+/// parent's on, any other its own times the parent's. While a non-root joint's scale is exactly 1 the children's
+/// matrices come out bit-identical on the Euler path (HSD_MtxSRT multiplies by 1.0; the quaternion flag must match
+/// anyway), so there the bit is a model tool's (HSDraw clears it on every joint). Any other rest scale changes every
+/// descendant's matrix, and the root joint's scale is the fighter's model scale (times a Mushroom's) at run time:
+/// there it must match. Not covered by that argument: a non-root joint an animation scale track or game code scales at
+/// run time. The skins-judge-v4 proof: the root bit cleared on Mario and DK diverged at frame 92 of a Mushroom
+/// replay (a vanilla-bytes control did not); the bit cleared on every unit-scale non-root joint (as HSDraw exports
+/// do) did not, through Super and Poison Mushrooms.
+fn classical_scale_free(root: bool, scale: &[u32]) -> bool {
+    !root && scale.iter().all(|&w| w == 1f32.to_bits())
+}
+
+/// HSD_RObjDesc: `{next, flags, u}`; the type is `flags & 0x7000_0000` (melee_runtime::robj).
+const ROBJ_SIZE: u32 = 0xC;
+const ROBJ_TYPE_MASK: u32 = 0x7000_0000;
+const REFTYPE_JOBJ: u32 = 0x1000_0000;
+const REFTYPE_LIMIT: u32 = 0x2000_0000;
+const REFTYPE_IKHINT: u32 = 0x4000_0000;
+/// HSD_IKHintDesc: `{bone_length, rotate_x}`.
+const IKHINT_SIZE: u32 = 8;
+const JOINT_SIZE: u32 = 0x40;
+/// The most joints / constraints / draw objects one archive may hold (a cycle or a runaway chain stops here).
+const MAX_OBJS: usize = 1 << 16;
+
+/// A parsed HSD archive, its tables checked: the header sizes add up to the file, every relocation site is an aligned
+/// word inside the data whose pointer lands inside the data, and every root / extern entry and name is in bounds.
+struct Archive<'a> {
+    data: &'a [u8],
+    relocs: std::collections::HashSet<u32>,
+    roots: Vec<(String, u32)>,
+    externs: Vec<String>,
+}
+
+impl<'a> Archive<'a> {
+    fn parse(dat: &'a [u8]) -> Result<Archive<'a>, String> {
+        let h = |k: usize| be32(dat, k * 4).map(|v| v as usize).ok_or("too short for a DAT header");
+        let (file, data, nrel, nroot, nref) = (h(0)?, h(1)?, h(2)?, h(3)?, h(4)?);
+        if file != dat.len() || dat.len() < 0x20 || data > dat.len() - 0x20 {
+            return Err(format!("not an HSD archive (header size {file:#x}, file {:#x})", dat.len()));
+        }
+        let rel = 0x20 + data;
+        let roots = nrel.checked_mul(4).and_then(|n| n.checked_add(rel)).filter(|&e| e <= dat.len()).ok_or("relocation table past the end")?;
+        let strings = nroot.checked_add(nref).and_then(|n| n.checked_mul(8)).and_then(|n| n.checked_add(roots)).filter(|&e| e <= dat.len()).ok_or("root table past the end")?;
+        let body = &dat[0x20..rel];
+        let mut relocs = std::collections::HashSet::with_capacity(nrel);
+        for i in 0..nrel {
+            let at = be32(dat, rel + i * 4).unwrap_or(u32::MAX);
+            let to = be32(body, at as usize).unwrap_or(u32::MAX);
+            if at % 4 != 0 || to as usize >= body.len() {
+                return Err(format!("relocation {i} (site {at:#x}, target {to:#x}) is outside the data"));
+            }
+            relocs.insert(at);
+        }
+        let name = |no: u32| -> Result<String, String> {
+            let s = strings.checked_add(no as usize).and_then(|o| dat.get(o..)).ok_or("a symbol name past the end")?;
+            let n = s.iter().position(|&c| c == 0).ok_or("an unterminated symbol name")?;
+            Ok(String::from_utf8_lossy(&s[..n]).into_owned())
+        };
+        let entry = |i: usize| -> Result<(String, u32), String> {
+            let (off, no) = (be32(dat, roots + i * 8).unwrap_or(u32::MAX), be32(dat, roots + i * 8 + 4).unwrap_or(u32::MAX));
+            if off as usize >= body.len() {
+                return Err(format!("symbol {i} at {off:#x} is outside the data"));
+            }
+            Ok((name(no)?, off))
+        };
+        let roots_v = (0..nroot).map(entry).collect::<Result<Vec<_>, _>>()?;
+        let externs = (nroot..nroot + nref).map(|i| entry(i).map(|e| e.0)).collect::<Result<Vec<_>, _>>()?;
+        Ok(Archive { data: body, relocs, roots: roots_v, externs })
     }
-    let roots = 0x20 + data + nrel * 4;
-    let strings = roots + (nroot + nref) * 8;
-    if strings > dat.len() {
-        return Err("root table past the end".into());
+
+    fn word(&self, at: u32) -> Result<u32, String> {
+        be32(self.data, at as usize).ok_or_else(|| format!("a read at {at:#x} past the data"))
     }
-    let body = &dat[0x20..0x20 + data];
-    let mut top = None;
-    for i in 0..nroot {
-        let off = be32(dat, roots + i * 8).unwrap() as usize;
-        let no = be32(dat, roots + i * 8 + 4).unwrap() as usize;
-        let s = dat.get(strings + no..).ok_or("root name past the end")?;
-        let name = &s[..s.iter().position(|&c| c == 0).unwrap_or(s.len())];
-        if name.ends_with(b"_Share_joint") {
-            top = Some(off);
-            break;
-        }
-    }
-    let top = top.ok_or("no *_Share_joint root (not a costume file)")?;
-    let mut out = Vec::new();
-    // (offset, depth), explicit stack: child first, then next
-    let mut stack = vec![(top, 0u16)];
-    while let Some((o, d)) = stack.pop() {
-        if out.len() > 4096 {
-            return Err("joint tree too large or cyclic".into());
-        }
-        if o + 0x40 > body.len() {
-            return Err(format!("joint at {o:#x} past the data"));
-        }
-        let w = |k: usize| be32(body, o + k).unwrap();
-        let mut srt = [0u32; 9];
-        for (k, v) in srt.iter_mut().enumerate() {
-            *v = w(0x14 + k * 4);
-        }
-        out.push((d, w(4) & !RENDER_FLAGS, srt));
-        let (child, next) = (w(8) as usize, w(0xC) as usize);
-        if next != 0 {
-            stack.push((next, d));
-        }
-        if child != 0 {
-            stack.push((child, d + 1));
+
+    /// The pointer stored at `at`: Some(target) when the relocation table lists the site (a listed 0 is the data's
+    /// first byte, as the loader relocates it), None for a zero word it does not list; any other word is refused.
+    fn ptr(&self, at: u32) -> Result<Option<u32>, String> {
+        let v = self.word(at)?;
+        if self.relocs.contains(&at) {
+            Ok(Some(v))
+        } else if v == 0 {
+            Ok(None)
+        } else {
+            Err(format!("the word at {at:#x} is a pointer the relocation table does not list"))
         }
     }
-    Ok(out)
+
+    fn bytes(&self, at: u32, len: u32) -> Result<&'a [u8], String> {
+        (at as usize).checked_add(len as usize).and_then(|e| self.data.get(at as usize..e)).ok_or_else(|| format!("a {len:#x}-byte object at {at:#x} past the data"))
+    }
+
+    /// The NUL-terminated name a class-name pointer at `at` names (None for a null pointer).
+    fn class_name(&self, at: u32) -> Result<Option<&'a [u8]>, String> {
+        let Some(p) = self.ptr(at)? else { return Ok(None) };
+        let s = &self.data[p as usize..];
+        let n = s.iter().position(|&c| c == 0).ok_or("an unterminated class name")?;
+        Ok(Some(&s[..n]))
+    }
+
+    /// The `*_joint` roots that are joint trees (not `*_matanim_joint` / `*_shapeanim_joint`), by name.
+    fn joint_roots(&self) -> Vec<(&str, u32)> {
+        let mut v: Vec<(&str, u32)> = self
+            .roots
+            .iter()
+            .filter(|(n, _)| n.ends_with("_joint") && !n.ends_with("_matanim_joint") && !n.ends_with("_shapeanim_joint"))
+            .map(|(n, o)| (n.as_str(), *o))
+            .collect();
+        v.sort();
+        v
+    }
+}
+
+/// A class name the port's HSD class registry could resolve (hsdSearchClassInfo), which would swap a draw object's
+/// code. The registered names follow sysdolphin's pattern: `hsd_jobj`, `ft_mobj`, `it_mobj`, `refract_dobj`,
+/// `sima_jobj`, `geno_pal_pobj_v1`, `hsd_class`, `sysdolphin_base_library`... so any name that ends in "obj" (or
+/// "obj_v<n>"), or that carries a library prefix or "class" / "library", is refused. Model tools write free-form object
+/// names there ("SHELL", "Joint_0_Object_3", "eyeR"), which resolve to nothing and draw as the default class.
+fn class_like(name: &[u8]) -> bool {
+    let n = String::from_utf8_lossy(name).to_ascii_lowercase();
+    const PREFIX: [&str; 8] = ["hsd_", "had_", "ft_", "it_", "gr_", "ef_", "geno_", "sysdolphin"];
+    let base = n.rsplit_once("_v").filter(|(_, v)| !v.is_empty() && v.bytes().all(|c| c.is_ascii_digit())).map_or(n.as_str(), |(b, _)| b);
+    PREFIX.iter().any(|p| n.starts_with(p)) || base.ends_with("obj") || base == "fog" || n.contains("class") || n.contains("library")
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+enum Obj {
+    Joint,
+    RObj,
+    IkHint,
+}
+
+impl Obj {
+    fn size(self) -> u32 {
+        match self {
+            Obj::Joint => JOINT_SIZE,
+            Obj::RObj => ROBJ_SIZE,
+            Obj::IkHint => IKHINT_SIZE,
+        }
+    }
+}
+
+/// The side-by-side walk: every sim structure of the costume paired with the skin's, one to one.
+struct Walk<'a> {
+    a: &'a Archive<'a>,
+    b: &'a Archive<'a>,
+    fwd: HashMap<(Obj, u32), u32>,
+    rev: HashMap<(Obj, u32), u32>,
+    /// Joint pairs still to compare, and the costume's root joints.
+    todo: Vec<(u32, u32)>,
+    roots: std::collections::HashSet<u32>,
+    joints: usize,
+    draw: std::collections::HashSet<u32>,
+}
+
+impl Walk<'_> {
+    /// Pair costume object `a` with skin object `b`: Ok(true) the first time, Ok(false) when the same pair was met
+    /// before (a structure both files reach twice), Err when either is already paired with another (memory the skin
+    /// shares where the costume does not, or the reverse).
+    fn pair(&mut self, k: Obj, a: u32, b: u32) -> Result<bool, String> {
+        match (self.fwd.get(&(k, a)), self.rev.get(&(k, b))) {
+            (Some(&x), Some(&y)) if x == b && y == a => Ok(false),
+            (None, None) => {
+                if self.fwd.len() >= MAX_OBJS {
+                    return Err("too many joints and constraints (or a cycle)".into());
+                }
+                self.fwd.insert((k, a), b);
+                self.rev.insert((k, b), a);
+                Ok(true)
+            }
+            _ => Err(format!("its {k:?} at {b:#x} is shared in a way the costume's is not")),
+        }
+    }
+
+    fn run(&mut self) -> Result<usize, String> {
+        while let Some((a, b)) = self.todo.pop() {
+            if !self.pair(Obj::Joint, a, b)? {
+                continue;
+            }
+            let n = self.joints;
+            self.joints += 1;
+            self.joint(a, b).map_err(|e| format!("joint {n}: {e}"))?;
+        }
+        self.overlaps()?;
+        Ok(self.joints)
+    }
+
+    fn joint(&mut self, a: u32, b: u32) -> Result<(), String> {
+        let (sa, sb) = (self.a.bytes(a, JOINT_SIZE)?, self.b.bytes(b, JOINT_SIZE)?);
+        let (fa, fb) = (self.a.word(a + 4)?, self.b.word(b + 4)?);
+        if (fa | fb) & JOBJ_PTCL != 0 {
+            return Err("a particle joint (PTCL): its 0x10 word is a particle list".into());
+        }
+        let words = |s: &[u8]| -> [u32; 9] { std::array::from_fn(|k| u32::from_be_bytes(s[0x14 + k * 4..0x18 + k * 4].try_into().unwrap())) };
+        let (ra, rb) = (words(sa), words(sb));
+        let mut free = RENDER_FLAGS;
+        if classical_scale_free(self.roots.contains(&a), &ra[3..6]) {
+            free |= JOBJ_CLASSICAL_SCALE;
+        }
+        if fa & !free != fb & !free {
+            return Err(format!("flags {:#x} vs {:#x}", fb & !free, fa & !free));
+        }
+        if fa & JOBJ_SPLINE != 0 {
+            return Err("a spline joint (its spline is not compared)".into());
+        }
+        if !same_rest(&ra, &rb) {
+            return Err("rest pose differs".into());
+        }
+        if self.a.class_name(a)? != self.b.class_name(b)? {
+            return Err("its HSD class name differs from the costume's".into());
+        }
+        // the envelope matrix only skins the mesh; the pointer must still be one
+        self.a.ptr(a + 0x38)?;
+        self.b.ptr(b + 0x38)?;
+        self.a.ptr(a + 0x10)?;
+        let dobj = self.b.ptr(b + 0x10)?;
+        self.draw_objs(dobj)?;
+        // next first, so the child is compared first (the depth-first order the joint numbers follow)
+        for at in [0xC, 0x8] {
+            match (self.a.ptr(a + at)?, self.b.ptr(b + at)?) {
+                (Some(x), Some(y)) => self.todo.push((x, y)),
+                (None, None) => {}
+                _ => return Err("tree shape differs".into()),
+            }
+        }
+        self.robjs(self.a.ptr(a + 0x3C)?, self.b.ptr(b + 0x3C)?)
+    }
+
+    /// The joint's constraint chain (HSD_RObjDesc list), entry by entry.
+    fn robjs(&mut self, mut a: Option<u32>, mut b: Option<u32>) -> Result<(), String> {
+        loop {
+            let (x, y) = match (a, b) {
+                (None, None) => return Ok(()),
+                (Some(x), Some(y)) => (x, y),
+                _ => return Err("its constraints (RObj) differ from the costume's".into()),
+            };
+            if !self.pair(Obj::RObj, x, y)? {
+                return Ok(());
+            }
+            self.a.bytes(x, ROBJ_SIZE)?;
+            self.b.bytes(y, ROBJ_SIZE)?;
+            let (fa, fb) = (self.a.word(x + 4)?, self.b.word(y + 4)?);
+            if fa != fb {
+                return Err(format!("a constraint's flags {fb:#x} vs {fa:#x}"));
+            }
+            match fa & ROBJ_TYPE_MASK {
+                REFTYPE_JOBJ => match (self.a.ptr(x + 8)?, self.b.ptr(y + 8)?) {
+                    (Some(p), Some(q)) => self.todo.push((p, q)),
+                    _ => return Err("a joint constraint without its joint".into()),
+                },
+                REFTYPE_LIMIT => {
+                    if self.a.word(x + 8)? != self.b.word(y + 8)? {
+                        return Err("a limit constraint differs".into());
+                    }
+                }
+                REFTYPE_IKHINT => match (self.a.ptr(x + 8)?, self.b.ptr(y + 8)?) {
+                    (Some(p), Some(q)) => {
+                        if self.pair(Obj::IkHint, p, q)? && self.a.bytes(p, IKHINT_SIZE)? != self.b.bytes(q, IKHINT_SIZE)? {
+                            return Err("an IK hint differs".into());
+                        }
+                    }
+                    _ => return Err("an IK hint constraint without its hint".into()),
+                },
+                t => return Err(format!("an expression constraint (type {t:#x}), which the judge cannot compare")),
+            }
+            (a, b) = (self.a.ptr(x)?, self.b.ptr(y)?);
+        }
+    }
+
+    /// The skin's draw objects under a joint (DObj chain, each DObj's MObj and its TObj chain, its PObj chain): the
+    /// class-name and link words read must be pointers the relocation table lists, and no class name may name a
+    /// registered class ([`class_like`]). The rest of the draw data is not read.
+    fn draw_objs(&mut self, dobj: Option<u32>) -> Result<(), String> {
+        let b = self.b;
+        let mut todo: Vec<(u32, u32)> = dobj.map(|d| (d, 0)).into_iter().collect();
+        while let Some((o, kind)) = todo.pop() {
+            if !self.draw.insert(o) {
+                continue;
+            }
+            if self.draw.len() > MAX_OBJS {
+                return Err("too many draw objects (or a cycle)".into());
+            }
+            if let Some(n) = b.class_name(o)? {
+                if class_like(n) {
+                    return Err(format!("a draw object names the HSD class \"{}\"", String::from_utf8_lossy(n)));
+                }
+            }
+            // kind 0 DObj {class, next, mobj, pobj}; 1 MObj {class, flags, tobj}; 2 TObj / 3 PObj {class, next}
+            let mut push = |at: u32, k: u32| -> Result<(), String> {
+                if let Some(p) = b.ptr(at)? {
+                    todo.push((p, k));
+                }
+                Ok(())
+            };
+            match kind {
+                0 => {
+                    push(o + 4, 0)?;
+                    push(o + 8, 1)?;
+                    push(o + 0xC, 3)?;
+                }
+                1 => push(o + 8, 2)?,
+                k => push(o + 4, k)?,
+            }
+        }
+        Ok(())
+    }
+
+    /// Two different sim structures of the skin may overlap only where the costume's two do.
+    fn overlaps(&self) -> Result<(), String> {
+        let side = |pick: &dyn Fn(u32, u32) -> u32| -> std::collections::HashSet<((Obj, u32), (Obj, u32))> {
+            let mut v: Vec<(u32, u32, (Obj, u32))> = self.fwd.iter().map(|(&(k, a), &b)| (pick(a, b), k.size(), (k, a))).collect();
+            v.sort();
+            let mut out = std::collections::HashSet::new();
+            for i in 0..v.len() {
+                let end = v[i].0 as u64 + v[i].1 as u64;
+                for w in &v[i + 1..] {
+                    if w.0 as u64 >= end {
+                        break;
+                    }
+                    out.insert((v[i].2.min(w.2), v[i].2.max(w.2)));
+                }
+            }
+            out
+        };
+        let (ova, ovb) = (side(&|a, _| a), side(&|_, b| b));
+        match ovb.difference(&ova).next() {
+            Some(((k1, _), (k2, _))) => Err(format!("its {k1:?} and {k2:?} share memory where the costume's do not")),
+            None => Ok(()),
+        }
+    }
+}
+
+/// Every joint tree of a costume archive (its `*_Share_joint` and any other `*_joint` root), walked against itself:
+/// Ok(joints) when the archive is one the judge can read, else why not. Recognizes a costume file.
+pub fn skeleton(dat: &[u8]) -> Result<usize, String> {
+    if dat.len() > 64 << 20 {
+        return Err("larger than 64 MiB".into());
+    }
+    let a = Archive::parse(dat)?;
+    judge(&a, &a)
 }
 
 /// The archive's root symbol names, sorted (the game finds the costume's parts by these exact names).
 pub fn root_names(dat: &[u8]) -> Vec<String> {
-    let (Some(data), Some(nrel), Some(nroot), Some(nref)) = (be32(dat, 4), be32(dat, 8), be32(dat, 12), be32(dat, 16)) else { return vec![] };
-    let roots = 0x20 + data as usize + nrel as usize * 4;
-    let strings = roots + (nroot + nref) as usize * 8;
-    let mut v: Vec<String> = (0..nroot as usize)
-        .filter_map(|i| {
-            let no = be32(dat, roots + i * 8 + 4)? as usize;
-            let s = dat.get(strings + no..)?;
-            Some(String::from_utf8_lossy(&s[..s.iter().position(|&c| c == 0).unwrap_or(s.len())]).into_owned())
-        })
-        .collect();
+    let Ok(a) = Archive::parse(dat) else { return vec![] };
+    let mut v: Vec<String> = a.roots.into_iter().map(|r| r.0).collect();
     v.sort();
     v
 }
 
-/// Whether `skin` may replace `vanilla`: Ok(joints) when the skeletons are identical, else why not.
+fn judge(a: &Archive, b: &Archive) -> Result<usize, String> {
+    if !b.externs.is_empty() {
+        return Err(format!("it references outside symbols ({}...)", b.externs[0]));
+    }
+    let (ja, jb) = (a.joint_roots(), b.joint_roots());
+    if !ja.iter().any(|(n, _)| n.ends_with("_Share_joint")) {
+        return Err("no *_Share_joint root (not a costume file)".into());
+    }
+    if ja.iter().map(|r| r.0).ne(jb.iter().map(|r| r.0)) {
+        return Err("its joint trees differ from the costume's".into());
+    }
+    let mut w = Walk {
+        a,
+        b,
+        fwd: HashMap::new(),
+        rev: HashMap::new(),
+        // reversed: the trees are compared in name order
+        todo: ja.iter().zip(&jb).rev().map(|(x, y)| (x.1, y.1)).collect(),
+        roots: ja.iter().map(|r| r.1).collect(),
+        joints: 0,
+        draw: Default::default(),
+    };
+    w.run()
+}
+
+/// Whether `skin` may replace `vanilla`: Ok(joints) when every joint tree and constraint the sim reads is identical,
+/// else why not.
 pub fn check(vanilla: &[u8], skin: &[u8]) -> Result<usize, String> {
-    let a = skeleton(vanilla).map_err(|e| format!("vanilla: {e}"))?;
-    let b = skeleton(skin)?;
-    let (ra, rb) = (root_names(vanilla), root_names(skin));
+    // far past any costume (skins_host caps at 8 MiB); keeps every u32 offset sum in range
+    const MAX: usize = 64 << 20;
+    if vanilla.len() > MAX || skin.len() > MAX {
+        return Err(format!("larger than {} MiB", MAX >> 20));
+    }
+    let a = Archive::parse(vanilla).map_err(|e| format!("vanilla: {e}"))?;
+    if !a.externs.is_empty() {
+        return Err("vanilla: the costume references outside symbols (not a costume file the judge knows)".into());
+    }
+    let b = Archive::parse(skin)?;
+    let mut ra: Vec<&str> = a.roots.iter().map(|r| r.0.as_str()).collect();
+    let mut rb: Vec<&str> = b.roots.iter().map(|r| r.0.as_str()).collect();
+    ra.sort();
+    rb.sort();
     if ra != rb {
-        let miss = ra.iter().find(|n| !rb.contains(n)).cloned().unwrap_or_default();
-        return Err(format!("its symbols differ from the costume's (missing {miss}): a skin for another slot?"));
+        let miss = ra.iter().find(|n| !rb.contains(n)).or_else(|| rb.iter().find(|n| !ra.contains(n))).copied().unwrap_or_default();
+        return Err(format!("its symbols differ from the costume's ({miss}): a skin for another slot?"));
     }
-    if a.len() != b.len() {
-        return Err(format!("{} joints, the costume has {}", b.len(), a.len()));
-    }
-    for (i, (x, y)) in a.iter().zip(&b).enumerate() {
-        if x.0 != y.0 {
-            return Err(format!("joint {i}: tree shape differs"));
-        }
-        if x.1 != y.1 {
-            return Err(format!("joint {i}: flags {:#x} vs {:#x}", y.1, x.1));
-        }
-        if !same_rest(&x.2, &y.2) {
-            return Err(format!("joint {i}: rest pose differs"));
-        }
-    }
-    Ok(a.len())
+    judge(&a, &b)
 }
 
 /// The nine rest-pose words (rotation, scale, translation) bit for bit, except that -0.0 and +0.0 are the same value
@@ -432,71 +747,387 @@ pub fn cli(args: &[String]) -> std::process::ExitCode {
 mod tests {
     use super::*;
 
-    /// A minimal HSD archive: one `_Share_joint` root over `joints` (depth-first: (child?, srt)).
-    fn dat(trans: f32, three: bool) -> Vec<u8> {
-        let mut body = Vec::new();
-        let n = if three { 3 } else { 2 };
-        for i in 0..n {
-            let mut j = [0u8; 0x40];
-            let child = if i + 1 < n { (i + 1) * 0x40 } else { 0 };
-            j[8..12].copy_from_slice(&(child as u32).to_be_bytes());
-            j[4..8].copy_from_slice(&(1u32 | 1 << 18).to_be_bytes());
-            j[0x2C..0x30].copy_from_slice(&(trans * i as f32).to_bits().to_be_bytes());
-            body.extend_from_slice(&j);
+    /// A test HSD archive: data, relocation sites, root and extern symbols.
+    #[derive(Clone, Default)]
+    struct B {
+        body: Vec<u8>,
+        relocs: Vec<u32>,
+        roots: Vec<(String, u32)>,
+        externs: Vec<(String, u32)>,
+    }
+
+    impl B {
+        fn put(&mut self, at: u32, v: u32) {
+            self.body[at as usize..at as usize + 4].copy_from_slice(&v.to_be_bytes());
         }
-        let name = b"PlyTest5K_Share_joint\0";
-        let mut f = vec![0u8; 0x20];
-        let total = 0x20 + body.len() + 8 + name.len();
-        f[0..4].copy_from_slice(&(total as u32).to_be_bytes());
-        f[4..8].copy_from_slice(&(body.len() as u32).to_be_bytes());
-        f[12..16].copy_from_slice(&1u32.to_be_bytes());
-        f.extend_from_slice(&body);
-        f.extend_from_slice(&[0; 8]);
-        f.extend_from_slice(name);
-        f
+        fn word(&self, at: u32) -> u32 {
+            be32(&self.body, at as usize).unwrap()
+        }
+        /// A pointer at `at` to `to`, listed in the relocation table.
+        fn link(&mut self, at: u32, to: u32) {
+            self.put(at, to);
+            if !self.relocs.contains(&at) {
+                self.relocs.push(at);
+            }
+        }
+        fn blob(&mut self, b: &[u8]) -> u32 {
+            let at = self.body.len() as u32;
+            self.body.extend_from_slice(b);
+            while self.body.len() % 4 != 0 {
+                self.body.push(0);
+            }
+            at
+        }
+        /// A joint: `flags`, scale 1, translation x `tx`.
+        fn joint(&mut self, flags: u32, tx: f32) -> u32 {
+            let mut j = [0u8; 0x40];
+            j[4..8].copy_from_slice(&flags.to_be_bytes());
+            for k in 0..3 {
+                j[0x20 + k * 4..0x24 + k * 4].copy_from_slice(&1f32.to_bits().to_be_bytes());
+            }
+            j[0x2C..0x30].copy_from_slice(&tx.to_bits().to_be_bytes());
+            self.blob(&j)
+        }
+        fn build(&self) -> Vec<u8> {
+            let mut names = Vec::new();
+            let mut tab = Vec::new();
+            for (n, o) in self.roots.iter().chain(&self.externs) {
+                tab.extend_from_slice(&o.to_be_bytes());
+                tab.extend_from_slice(&(names.len() as u32).to_be_bytes());
+                names.extend_from_slice(n.as_bytes());
+                names.push(0);
+            }
+            let mut f = vec![0u8; 0x20];
+            let total = 0x20 + self.body.len() + self.relocs.len() * 4 + tab.len() + names.len();
+            for (k, v) in [total, self.body.len(), self.relocs.len(), self.roots.len(), self.externs.len()].into_iter().enumerate() {
+                f[k * 4..k * 4 + 4].copy_from_slice(&(v as u32).to_be_bytes());
+            }
+            f.extend_from_slice(&self.body);
+            for r in &self.relocs {
+                f.extend_from_slice(&r.to_be_bytes());
+            }
+            f.extend_from_slice(&tab);
+            f.extend_from_slice(&names);
+            f
+        }
+    }
+
+    /// The test costume: a `_Share_joint` root over a chain of `n` joints (offsets 0, 0x40, 0x80), joint i translated
+    /// by `trans * i`, then a matanim root (a stand-in: never walked).
+    fn base(trans: f32, n: u32) -> B {
+        let mut b = B::default();
+        for i in 0..n {
+            let j = b.joint(1 | 1 << 18 | 1 << 3, trans * i as f32);
+            if i > 0 {
+                b.link(j - 0x40 + 8, j);
+            }
+        }
+        b.roots.push(("PlyTest5K_Share_joint".into(), 0));
+        b
+    }
+
+    fn mk(f: impl FnOnce(&mut B)) -> Vec<u8> {
+        let mut b = base(1.0, 3);
+        f(&mut b);
+        b.build()
+    }
+
+    fn or_flags(b: &mut B, j: u32, bits: u32) {
+        let w = b.word(j + 4) | bits;
+        b.put(j + 4, w);
+    }
+
+    fn err(v: &[u8], s: &[u8]) -> String {
+        check(v, s).expect_err("refused")
     }
 
     #[test]
     fn skeleton_rule() {
-        let v = dat(1.0, true);
+        let v = mk(|_| {});
         assert_eq!(check(&v, &v), Ok(3));
+        assert_eq!(skeleton(&v), Ok(3));
         // a render-only flag difference is allowed
-        let mut x = v.clone();
-        x[0x20 + 5] |= 0x08; // bit 19 (XLU)
-        assert_eq!(check(&v, &x), Ok(3));
-        assert!(check(&v, &dat(1.5, true)).unwrap_err().contains("rest pose"));
-        // rule 2: the skinning bits (skeleton, skeleton root, envelope), classical scaling and the dirty bit are a
-        // model tool's, not the skeleton's: joint 1 with 0x9 against the vanilla 0x0 passes (DK 17331/15902 and Peach
-        // 16054/12125 failed on exactly this)
-        let mut f = v.clone();
-        f[0x20 + 0x40 + 7] |= 0x09; // joint 1's flags (big-endian low byte)
-        f[0x20 + 0x80 + 7] |= 0x46; // joint 2: skeleton root, envelope, dirty
+        assert_eq!(check(&v, &mk(|b| or_flags(b, 0, 1 << 19))), Ok(3));
+        assert!(err(&v, &base(1.5, 3).build()).contains("rest pose"));
+        // rule 2: the skinning bits (skeleton, skeleton root, envelope) are a model tool's, not the skeleton's (DK
+        // 17331/15902 and Peach 16054/12125 failed on exactly this), and so is classical scaling on a non-root joint
+        // of scale 1 (rule 4)
+        let clear3 = |b: &mut B, j: u32| {
+            let w = b.word(j + 4) & !0x8;
+            b.put(j + 4, w);
+        };
+        let f = mk(|b| {
+            clear3(b, 0x40);
+            clear3(b, 0x80);
+            or_flags(b, 0x40, 0x7);
+            or_flags(b, 0x80, 0x6);
+        });
         assert_eq!(check(&v, &f), Ok(3));
-        // still refused: a billboard mode (1 << 9), a quaternion joint (1 << 17), a moved bone
-        for bit in [1u32 << 9, 1 << 17, 1 << 27] {
-            let mut b = v.clone();
-            let o = 0x20 + 0x40 + 4;
-            let w = u32::from_be_bytes(b[o..o + 4].try_into().unwrap()) | bit;
-            b[o..o + 4].copy_from_slice(&w.to_be_bytes());
-            assert!(check(&v, &b).unwrap_err().contains("flags"), "bit {bit:#x}");
+        // rule 4: not on the root joint, nor on a joint whose scale is not exactly 1
+        assert!(err(&v, &mk(|b| clear3(b, 0))).contains("joint 0: flags"));
+        let s = |b: &mut B| b.put(0x80 + 0x24, 0.5f32.to_bits());
+        let (sv, ss) = (mk(s), mk(|b| {
+            s(b);
+            clear3(b, 0x80);
+        }));
+        assert!(err(&sv, &ss).contains("joint 2: flags"));
+        assert_eq!(check(&sv, &mk(|b| {
+            s(b);
+            clear3(b, 0x40);
+        })), Ok(3));
+        // still refused: a billboard mode (1 << 9), a quaternion joint (1 << 17), a moved bone; and, since rule 4,
+        // HIDDEN and MTX_DIRTY
+        for bit in [1u32 << 9, 1 << 17, 1 << 27, 1 << 4, 1 << 6] {
+            assert!(err(&v, &mk(|b| or_flags(b, 0x40, bit))).contains("flags"), "bit {bit:#x}");
         }
+        // rule 4: a particle joint is refused outright
+        assert!(err(&v, &mk(|b| or_flags(b, 0x80, 1 << 5))).contains("particle"));
         // rule 3: a signed zero is a zero (the root joint's rotation written as -0.0: Sunshine Mario, Cloud's Marth)
-        let mut z = v.clone();
-        z[0x20 + 0x14] = 0x80; // joint 0's rotation x: +0.0 -> -0.0
-        z[0x20 + 0x40 + 0x18] = 0x80; // joint 1's rotation y: -0.0
+        let z = mk(|b| {
+            b.put(0x14, 0x8000_0000); // joint 0's rotation x: +0.0 -> -0.0
+            b.put(0x40 + 0x18, 0x8000_0000); // joint 1's rotation y
+        });
         assert_eq!(check(&v, &z), Ok(3));
         assert_eq!(check(&z, &v), Ok(3));
         // but the smallest non-zero value is not zero, and neither is a NaN
         for bits in [0x0000_0001u32, 0x8000_0001, 0x7FC0_0000] {
-            let mut d = v.clone();
-            d[0x20 + 0x14..0x20 + 0x18].copy_from_slice(&bits.to_be_bytes());
-            assert!(check(&v, &d).unwrap_err().contains("rest pose"), "{bits:#x}");
+            assert!(err(&v, &mk(|b| b.put(0x14, bits))).contains("rest pose"), "{bits:#x}");
         }
-        let mut m = f.clone();
-        m[0x20 + 0x40 + 0x2C] ^= 1; // joint 1's translation x, one bit
-        assert!(check(&v, &m).unwrap_err().contains("rest pose"));
-        assert!(check(&v, &dat(1.0, false)).unwrap_err().contains("joints"));
+        let m = mk(|b| {
+            let w = b.word(0x40 + 0x2C) ^ 1;
+            b.put(0x40 + 0x2C, w); // joint 1's translation x, one bit
+        });
+        assert!(err(&v, &m).contains("rest pose"));
+        assert!(err(&v, &base(1.0, 2).build()).contains("tree shape"));
         assert!(skeleton(&v[..0x30]).is_err());
+    }
+
+    /// Rule 4: every `*_joint` root is walked, not only the first `*_Share_joint`; animation roots are not.
+    #[test]
+    fn every_joint_root() {
+        let two = |tx: f32, mat: u8| {
+            mk(|b| {
+                let t = b.joint(1, tx);
+                b.roots.push(("PlyTest5K_TopN_joint".into(), t));
+                let m = b.blob(&[mat; 16]);
+                b.roots.push(("PlyTest5K_Share_matanim_joint".into(), m));
+            })
+        };
+        let v = two(2.0, 7);
+        assert_eq!(check(&v, &v), Ok(4));
+        // the TopN tree sorts after the Share tree: its joint is the fourth
+        assert!(err(&v, &two(2.5, 7)).contains("joint 3: rest pose"));
+        // a matanim root differs freely
+        assert_eq!(check(&v, &two(2.0, 9)), Ok(4));
+    }
+
+    /// Rule 4: constraint (RObj) chains are compared: joint references, limits and IK hints; an expression refused.
+    #[test]
+    fn constraints() {
+        let with = |limit: f32, hint: f32, kind: u32| {
+            mk(|b| {
+                let h = b.blob(&[hint.to_bits().to_be_bytes(), 0f32.to_bits().to_be_bytes()].concat());
+                let r2 = b.blob(&[0u8; 12]);
+                b.put(r2 + 4, kind);
+                b.put(r2 + 8, limit.to_bits());
+                let r1 = b.blob(&[0u8; 12]);
+                b.put(r1 + 4, REFTYPE_IKHINT);
+                b.link(r1 + 8, h);
+                b.link(r1, r2);
+                b.link(0x40 + 0x3C, r1);
+                let r0 = b.blob(&[0u8; 12]);
+                b.put(r0 + 4, REFTYPE_JOBJ | 1);
+                b.link(r0 + 8, 0x80);
+                b.link(0x3C, r0);
+            })
+        };
+        let v = with(0.5, 3.0, REFTYPE_LIMIT | 2);
+        assert_eq!(check(&v, &v), Ok(3));
+        assert!(err(&v, &with(0.25, 3.0, REFTYPE_LIMIT | 2)).contains("limit"));
+        assert!(err(&v, &with(0.5, 3.5, REFTYPE_LIMIT | 2)).contains("IK hint"));
+        assert!(err(&v, &with(0.5, 3.0, REFTYPE_LIMIT | 3)).contains("constraint's flags"));
+        let x = with(0.5, 3.0, 0x3000_0000);
+        assert!(err(&x, &x).contains("expression"));
+        // a constraint the costume lacks, and the reverse
+        let plain = mk(|_| {});
+        assert!(err(&plain, &v).contains("constraints"));
+        assert!(err(&v, &plain).contains("constraints"));
+        // a joint reference to another joint than the costume's
+        let other = mk(|b| {
+            let r0 = b.blob(&[0u8; 12]);
+            b.put(r0 + 4, REFTYPE_JOBJ | 1);
+            b.link(r0 + 8, 0x40);
+            b.link(0x3C, r0);
+        });
+        let same = mk(|b| {
+            let r0 = b.blob(&[0u8; 12]);
+            b.put(r0 + 4, REFTYPE_JOBJ | 1);
+            b.link(r0 + 8, 0x80);
+            b.link(0x3C, r0);
+        });
+        assert_eq!(check(&same, &same), Ok(3));
+        assert!(check(&same, &other).is_err());
+        // with identical joints, only the pairing can tell the two references apart
+        let refto = |t: u32| {
+            let mut b = base(0.0, 3);
+            let r0 = b.blob(&[0u8; 12]);
+            b.put(r0 + 4, REFTYPE_JOBJ | 1);
+            b.link(r0 + 8, t);
+            b.link(0x3C, r0);
+            b.build()
+        };
+        let e = err(&refto(0x80), &refto(0x40));
+        assert!(e.contains("shared") || e.contains("tree shape"), "{e}");
+    }
+
+    /// Rule 4: the archive's tables are checked and a pointer must be one.
+    #[test]
+    fn archive_sanity() {
+        let v = mk(|_| {});
+        // an external symbol
+        assert!(err(&v, &mk(|b| b.externs.push(("HSD_Bogus".into(), 0x10)))).contains("outside symbols"));
+        // a relocation site past the data, a target past the data, a misaligned site
+        assert!(err(&v, &mk(|b| b.relocs.push(0xC0))).contains("relocation"));
+        assert!(err(&v, &mk(|b| b.link(0x10, 0x1000))).contains("relocation"));
+        assert!(err(&v, &mk(|b| b.relocs.push(0x11))).contains("relocation"));
+        // a child word the relocation table does not list
+        assert!(err(&v, &mk(|b| b.relocs.retain(|&r| r != 8))).contains("does not list"));
+        // a root past the data, a name table cut short, a header that lies
+        assert!(err(&v, &mk(|b| b.roots[0].1 = 0x400)).contains("outside the data"));
+        let mut cut = v.clone();
+        cut.truncate(cut.len() - 1);
+        let n = cut.len() as u32;
+        cut[0..4].copy_from_slice(&n.to_be_bytes());
+        assert!(check(&v, &cut).is_err());
+        let mut big = v.clone();
+        big[8..12].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert!(err(&v, &big).contains("relocation table"));
+        // a joint run off the end of the data
+        let short = mk(|b| b.body.truncate(0xA0));
+        assert!(check(&v, &short).is_err());
+    }
+
+    /// Rule 4: two sim structures sharing memory where the costume's do not.
+    #[test]
+    fn aliasing() {
+        // the skin's joint 2 is also joint 1's sibling: one joint reached twice where the costume has two
+        let v = mk(|b| {
+            let s = b.joint(1, 9.0);
+            b.link(0x40 + 0xC, s);
+        });
+        assert_eq!(check(&v, &v), Ok(4));
+        let s = mk(|b| {
+            b.joint(1, 9.0);
+            b.link(0x40 + 0xC, 0x80);
+        });
+        assert!(err(&v, &s).contains("shared"));
+        // a constraint laid over a joint's bytes (joint 2's translation z holds the same words, so only the
+        // sharing differs)
+        let c = |over: bool| {
+            mk(|b| {
+                b.put(0x80 + 0x34, REFTYPE_LIMIT);
+                let r = if over { 0x80 + 0x30 } else { b.blob(&[0u8; 12]) };
+                b.put(r + 4, REFTYPE_LIMIT);
+                b.link(0x3C, r);
+            })
+        };
+        let (cv, cs) = (c(false), c(true));
+        assert_eq!(check(&cv, &cv), Ok(3));
+        assert_eq!(check(&cs, &cs), Ok(3));
+        assert!(err(&cv, &cs).contains("share memory"));
+    }
+
+    /// Rule 4: HSD class names. A joint's must equal the costume's; a draw object's may be a tool's free-form name
+    /// but not a registered class.
+    #[test]
+    fn class_names() {
+        let v = mk(|_| {});
+        let named = |n: &str| {
+            let n = n.to_string();
+            mk(move |b| {
+                let s = b.blob(format!("{n}\0").as_bytes());
+                b.link(0x40, s);
+            })
+        };
+        assert!(err(&v, &named("hsd_jobj")).contains("class name"));
+        assert_eq!(check(&named("hsd_jobj"), &named("hsd_jobj")), Ok(3));
+        let draw = |n: &str| {
+            let n = n.to_string();
+            mk(move |b| {
+                let s = b.blob(format!("{n}\0").as_bytes());
+                let p = b.blob(&[0u8; 0x18]);
+                let m = b.blob(&[0u8; 0x18]);
+                let d = b.blob(&[0u8; 0x10]);
+                b.link(d, s);
+                b.link(d + 8, m);
+                b.link(d + 0xC, p);
+                b.link(0x40 + 0x10, d);
+            })
+        };
+        assert_eq!(check(&v, &draw("SHELL")), Ok(3));
+        assert_eq!(check(&v, &draw("Joint_0_Object_3")), Ok(3));
+        for n in ["hsd_dobj", "ft_mobj", "geno_pal_pobj_v1", "JOBJ", "refract_dobj", "sima_jobj", "hsd_class"] {
+            assert!(err(&v, &draw(n)).contains("class"), "{n}");
+        }
+        assert!(class_like(b"hsd_pobj") && class_like(b"refract_pobj") && class_like(b"x_obj_v2"));
+        for n in ["LO POLY", "eyeR", "Joint_0_Object_3", "SHELL-ARM", "torso.lp", "Object_0", "o", "sh"] {
+            assert!(!class_like(n.as_bytes()), "{n}");
+        }
+    }
+
+    /// The tgg-hsd oracle (its MEP-1 Tier A `check_costume`; tgg-hsd =0.1.1, MIT, a dev-dependency only, never shipped)
+    /// over a local skin corpus: ours must agree with it on every file (what it calls cosmetic-only passes ours, and
+    /// nothing it refuses passes ours). Needs `MELEE_SKIN_CORPUS` (a
+    /// folder of costume .dat files; real skins are never committed) and `GW_ISO_VANILLA`:
+    /// `cargo test -p melee --bin melee -- --ignored tgg_oracle --nocapture`. Prints one line per file and every
+    /// disagreement either way; every vanilla costume on the disc must also pass both against itself.
+    #[test]
+    #[ignore]
+    fn tgg_oracle() {
+        use tgg_hsd::safety::check_costume;
+        let (Some(dir), Some(iso)) = (std::env::var_os("MELEE_SKIN_CORPUS"), std::env::var("GW_ISO_VANILLA").ok()) else {
+            eprintln!("tgg_oracle: MELEE_SKIN_CORPUS / GW_ISO_VANILLA not set - skipped");
+            return;
+        };
+        let mut disc = melee_engine::gcm::Gcm::open(&iso).expect("the disc image");
+        let mut bad = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut files: Vec<PathBuf> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "dat")).collect();
+        files.sort();
+        let (mut ok, mut refused, mut theirs_ok) = (0, 0, 0);
+        for p in &files {
+            let d = std::fs::read(p).unwrap();
+            let name = p.file_stem().unwrap().to_string_lossy();
+            let Ok((fk, _, col)) = crate::nucleus::install::dat_costume(&d) else {
+                println!("oracle {name}: not a costume");
+                continue;
+            };
+            let col = if col.is_empty() { "Nr".to_string() } else { col };
+            let Some(slot) = crate::nucleus::catalog::colour_index(fk, &col).and_then(|c| crate::skin_share::slot_file(fk as i32, c as i32)) else {
+                println!("oracle {name}: colour {col} is not a retail slot");
+                continue;
+            };
+            let v = disc.read(&slot).expect("the vanilla costume");
+            seen.insert(slot.clone());
+            let (ours, theirs) = (check(&v, &d), check_costume(&v, &d));
+            println!("oracle {name} {slot}: ours {ours:?} | tgg {theirs:?}");
+            if ours.is_ok() { ok += 1 } else { refused += 1 }
+            if theirs.is_cosmetic() {
+                theirs_ok += 1;
+                if ours.is_err() {
+                    bad.push(format!("{name} {slot}: tgg cosmetic, ours {ours:?}"));
+                }
+            } else if ours.is_ok() {
+                println!("oracle DISAGREE ours passes, tgg refuses: {name} {slot}: ours {ours:?}, tgg {theirs:?}");
+                bad.push(format!("{name} {slot}: ours passes, tgg {theirs:?}"));
+            }
+        }
+        for slot in &seen {
+            let v = disc.read(slot).unwrap();
+            assert!(check(&v, &v).is_ok() && check_costume(&v, &v).is_cosmetic(), "{slot} against itself");
+        }
+        println!("oracle: {} files, ours {ok} pass / {refused} refused, tgg {theirs_ok} cosmetic, {} disagreements", files.len(), bad.len());
+        assert!(bad.is_empty(), "{bad:#?}");
     }
 
     #[test]

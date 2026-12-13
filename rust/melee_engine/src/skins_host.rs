@@ -106,6 +106,12 @@ pub fn hex32(h: &[u8; 32]) -> String {
 
 /// The largest costume file a sourced row hashes (a retail costume is well under 1 MiB).
 const SK_SOURCE_MAX: usize = 8 << 20;
+// one read cap for a costume file: the check cache's hash memo (skin_checks.rs) serves both readers
+const _: () = assert!(SK_SOURCE_MAX == COSTUME_FILE_MAX);
+
+/// The largest costume file the registry's symbol check reads (any skin row; over it the row is refused, logged), and
+/// the mods overlay's check of a retail costume replacement (melee mods.rs `guard_costumes`).
+pub const COSTUME_FILE_MAX: usize = 8 << 20;
 
 /// `sk_registry`.
 pub struct Reg {
@@ -117,10 +123,17 @@ pub struct Reg {
     pub finalized: bool,
     /// sk_sink: the messages (the engine logs them; the tests read them)
     pub log: Vec<String>,
+    /// The per-file check verdicts (skin_checks.rs) and the render check, while the registry is built; off (every
+    /// check runs, no render check) for a registry built by hand.
+    pub checks: crate::skin_checks::CheckStore,
+    pub guard: Option<&'static RenderGuard>,
+    /// The checks the last build answered from the cache / ran.
+    pub check_hits: u32,
+    pub check_runs: u32,
 }
 impl Default for Reg {
     fn default() -> Self {
-        Reg { c: Vec::new(), base: [0; SK_FK_MAX], first: [-1; SK_FK_MAX], added: [0; SK_FK_MAX], refused: 0, finalized: false, log: Vec::new() }
+        Reg { c: Vec::new(), base: [0; SK_FK_MAX], first: [-1; SK_FK_MAX], added: [0; SK_FK_MAX], refused: 0, finalized: false, log: Vec::new(), checks: Default::default(), guard: None, check_hits: 0, check_runs: 0 }
     }
 }
 
@@ -619,11 +632,11 @@ impl Rd<'_> {
     }
 
     /// Whether `payload/rel` hashes to `want` (read once, at most SK_SOURCE_MAX bytes); a refusal is logged with `key`.
-    fn hash_matches(&mut self, payload: &std::path::Path, rel: &str, want: &[u8; 32], what: &str, key: &str) -> bool {
+    fn hash_matches(&mut self, ck: &mut crate::skin_checks::CheckStore, payload: &std::path::Path, rel: &str, want: &[u8; 32], what: &str, key: &str) -> bool {
         let id = self.id;
-        match melee_core::inlimits::read_capped(&payload.join(rel), SK_SOURCE_MAX) {
-            Ok(b) => {
-                let got = melee_data::sysfiles::sha256(&b);
+        // the hash is read once a build per file (the check cache keys on it too)
+        match ck.sha(&payload.join(rel), SK_SOURCE_MAX) {
+            Ok(got) => {
                 if &got == want {
                     return true;
                 }
@@ -631,6 +644,28 @@ impl Rd<'_> {
             }
             Err(e) => self.say(format!("skins: {id}: {what} {rel} cannot be hashed for source.{key} ({e}) - refused")),
         }
+        false
+    }
+
+    /// Whether `payload/rel` is an archive the game's costume load takes and names every non-empty symbol in `syms`
+    /// ((mod.json key, symbol)): [`crate::archive::check_loadable`], the parse, symbol and decode-cap checks the load
+    /// (ftdata.c load_costume -> lbArchive_80017040) would otherwise assert on (lbarchive.c:24 / :87). A refused row
+    /// leaves the fighter its retail costumes. A refusal is logged.
+    /// The verdict is cached by the file's SHA-256 (skin_checks.rs; a change to what passes bumps CHECK_VERSION).
+    fn archive_has(&mut self, ck: &mut crate::skin_checks::CheckStore, payload: &std::path::Path, rel: &str, syms: &[(&str, &str)], what: &str) -> bool {
+        let id = self.id;
+        let f = payload.join(rel);
+        let check = std::iter::once("load".to_string()).chain(syms.iter().map(|(k, v)| format!("{k}={v}"))).collect::<Vec<_>>().join(" ");
+        let v = ck.verdict(&f, COSTUME_FILE_MAX, &check, || match melee_core::inlimits::read_capped(&f, COSTUME_FILE_MAX) {
+            // a read error is not a verdict on the bytes: not cached
+            Err(e) => (Err(format!("cannot be read ({e})")), false),
+            Ok(b) => (crate::archive::check_loadable(&b, syms).map(|()| 0), true),
+        });
+        let why = match v {
+            Ok(_) => return true,
+            Err(e) => e,
+        };
+        self.say(format!("skins: {id}: {what} {rel} {why} - refused, the fighter keeps its retail costumes"));
         false
     }
 
@@ -792,6 +827,10 @@ fn read_doc(r: &mut Rd, reg: &mut Reg, root: i32, payload: &std::path::Path, tg:
         if !bad && r.strkey(v, "matanim", &mut s.matanim, SK_SYM, &what, false) < 0 {
             bad = true;
         }
+        if !bad && !r.archive_has(&mut reg.checks, payload, &s.file, &[("joint", &s.joint), ("matanim", &s.matanim)], &what) {
+            reg.refused += 1;
+            bad = true;
+        }
         if !bad {
             let p = d.get(v, "team");
             if p >= 0 {
@@ -856,6 +895,9 @@ fn read_doc(r: &mut Rd, reg: &mut Reg, root: i32, payload: &std::path::Path, tg:
                     if !ok {
                         r.say(format!("skins: {id}: {what} partner needs file (inside files/), joint, optional matanim"));
                         bad = true;
+                    } else if !r.archive_has(&mut reg.checks, payload, &s.pfile, &[("partner joint", &s.pjoint), ("partner matanim", &s.pmat)], &what) {
+                        reg.refused += 1;
+                        bad = true;
                     } else {
                         s.partner = true;
                     }
@@ -870,7 +912,7 @@ fn read_doc(r: &mut Rd, reg: &mut Reg, root: i32, payload: &std::path::Path, tg:
                     Some(src) => {
                         // the hash of the bytes we hold, never the declared one alone (MU recomputes too:
                         // melee-unlocked docs/cosmetic-imports.md:332-333)
-                        let main_ok = r.hash_matches(payload, &s.file, &src.sha256, &what, "sha256");
+                        let main_ok = r.hash_matches(&mut reg.checks, payload, &s.file, &src.sha256, &what, "sha256");
                         // one unit: a named partner must be there and verify, or the whole row is refused; a sourced
                         // Popo / Zelda skin must name one (never a skinned Popo with a retail Nana, here or on the wire)
                         let partner_ok = match src.partner {
@@ -883,13 +925,35 @@ fn read_doc(r: &mut Rd, reg: &mut Reg, root: i32, payload: &std::path::Path, tg:
                                 r.say(format!("skins: {id}: {what} source.partner_sha256 needs a partner file - refused"));
                                 false
                             }
-                            Some(ps) => r.hash_matches(payload, &s.pfile, &ps.sha256, &what, "partner_sha256"),
+                            Some(ps) => r.hash_matches(&mut reg.checks, payload, &s.pfile, &ps.sha256, &what, "partner_sha256"),
                         };
                         if main_ok && partner_ok {
                             s.source = Some(src);
                         } else {
                             reg.refused += 1;
                             bad = true;
+                        }
+                    }
+                }
+            }
+        }
+        // the render check (melee skin_guard.rs), main file and partner: refuse only what cannot be drawn without
+        // the retail envelope halt; the retail costume stays. Never part of the skeleton verdict (judge_shareable).
+        if !bad {
+            if let Some(g) = reg.guard {
+                let mut files = vec![(fk, payload.join(&s.file), s.joint.clone())];
+                if s.partner && sk_partner_of(fk) >= 0 {
+                    files.push((sk_partner_of(fk), payload.join(&s.pfile), s.pjoint.clone()));
+                }
+                for (k, f, joint) in files {
+                    match reg.checks.verdict(&f, COSTUME_FILE_MAX, &format!("guard fk={k} joint={joint}"), || g(k, &f, &joint)) {
+                        Ok(0) => {}
+                        Ok(n) => r.say(format!("skins: {id}: {what}: {n} joint(s) the retail metal/cloak mesh weights lack an inverse bind matrix in {}; drawn with their rest-pose inverse", f.file_name().map_or(String::new(), |x| x.to_string_lossy().into_owned()))),
+                        Err(e) => {
+                            r.say(format!("skins: {id}: {what} refused by the render check: {e} - the retail costume stays"));
+                            reg.refused += 1;
+                            bad = true;
+                            break;
                         }
                     }
                 }
@@ -916,8 +980,20 @@ pub struct SkinMod {
 
 /// `gw_Skins_Build`'s body: every skin mod's mod.json, then sk_finalize. Returns the registry and the summary line.
 pub fn build(mods: &[SkinMod], base_fn: &dyn Fn(i32) -> i32, tg: &dyn Targets) -> Reg {
+    let (checks, guard) = unsafe {
+        let ck = match &*core::ptr::addr_of!(CHECK_CACHE) {
+            Some((p, v)) => crate::skin_checks::CheckStore::load(p, v),
+            None => crate::skin_checks::CheckStore::off(),
+        };
+        (ck, (*core::ptr::addr_of!(GUARD)).as_ref())
+    };
+    build_with(mods, base_fn, tg, checks, guard)
+}
+
+/// [`build`] with the check cache and the render check given (tests: a cache file of their own).
+pub fn build_with(mods: &[SkinMod], base_fn: &dyn Fn(i32) -> i32, tg: &dyn Targets, checks: crate::skin_checks::CheckStore, guard: Option<&'static RenderGuard>) -> Reg {
     let t0 = std::time::Instant::now();
-    let mut reg = Reg::default();
+    let mut reg = Reg { checks, guard, ..Reg::default() };
     let (mut read, mut bad) = (0, 0);
     for m in mods {
         read += 1;
@@ -934,6 +1010,21 @@ pub fn build(mods: &[SkinMod], base_fn: &dyn Fn(i32) -> i32, tg: &dyn Targets) -
             bad += 1;
         }
     }
+    let mut ck = std::mem::take(&mut reg.checks);
+    reg.guard = None;
+    if ck.enabled() {
+        ck.save();
+    }
+    if ck.hits + ck.runs > 0 {
+        reg.log.push(format!(
+            "skins: file checks: {} cached, {} run{}",
+            ck.hits,
+            ck.runs,
+            ck.discarded.as_ref().map(|d| format!(" (cache file not used: {d})")).unwrap_or_default()
+        ));
+    }
+    reg.check_hits = ck.hits;
+    reg.check_runs = ck.runs;
     reg.finalize(base_fn, &fighter_label);
     let (mut fighters, mut costumes) = (0, 0);
     for fk in 0..SK_FK_MAX {
@@ -975,6 +1066,31 @@ static mut MODS: Vec<SkinMod> = Vec::new();
 static mut REG: Option<Reg> = None;
 static mut SUSPENDED: bool = false;
 static mut JUDGE: Option<ShareJudge> = None;
+static mut GUARD: Option<RenderGuard> = None;
+static mut CHECK_CACHE: Option<(std::path::PathBuf, String)> = None;
+
+/// The per-file check cache (skin_checks.rs) at `path`, its version from melee's skeleton rule `share_rule` and
+/// [`crate::skin_checks::CHECK_VERSION`]; None: every check runs every build. Set with the mods, before the first query.
+pub fn set_check_cache(path: Option<std::path::PathBuf>, share_rule: u32) {
+    unsafe {
+        CHECK_CACHE = path.map(|p| (p, crate::skin_checks::version(share_rule)));
+        REG = None;
+    }
+}
+
+/// The render check of one costume file (melee skin_guard.rs): (fighter kind, file, its joint symbol) -> Ok(joints
+/// drawn through the rest-pose fallback) or Err(why it is refused), and whether that verdict may be cached by the file's
+/// hash (false when it rests on something else that failed, such as a disc file that could not be read).
+pub type RenderGuard = Box<dyn Fn(i32, &std::path::Path, &str) -> (Result<usize, String>, bool)>;
+
+/// The render check run on every skin costume when the registry is built (main.rs). Set with the mods, before the
+/// first query; None: no check (the draw-time fallback still stands).
+pub fn set_render_guard(g: Option<RenderGuard>) {
+    unsafe {
+        GUARD = g;
+        REG = None;
+    }
+}
 
 /// The mounted skin mods (main.rs, from the mods folder's active set, mount order). Before the first query.
 pub fn set_mods(mods: Vec<SkinMod>) {
@@ -1169,6 +1285,27 @@ pub fn NameCK(ck: i32, costume: i32) -> Option<&'static str> {
         return None;
     }
     live()?.row(fk, costume).map(|r| r.name.as_str())
+}
+/// One skin row of a fighter for the CSS quick-vault drawer (melee skin_drawer.rs).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DrawerRow {
+    /// The absolute costume index (the door's costume when worn).
+    pub costume: u8,
+    pub name: String,
+    /// The skeleton verdict (and its rule clamp, skin_share.rs): may leave this machine.
+    pub shareable: bool,
+    /// The retail colour it stands in for.
+    pub like: i32,
+    pub source: Option<SkinSource>,
+}
+
+/// The skin rows of `ck` in cycle order: the drawer's installed list. Empty without skins for that fighter.
+pub fn DrawerRowsCK(ck: i32) -> Vec<DrawerRow> {
+    let fk = sk_fk(ck);
+    let Some(r) = live().filter(|_| fk >= 0) else { return Vec::new() };
+    (0..r.total(fk))
+        .filter_map(|i| r.row(fk, i).map(|c| DrawerRow { costume: i.clamp(0, 255) as u8, name: c.name.clone(), shareable: c.shareable && c.source.is_some(), like: c.like, source: c.source }))
+        .collect()
 }
 pub fn ToWireCK(ck: i32, color: i32) -> i32 {
     let fk = sk_fk(ck);
@@ -1485,10 +1622,81 @@ pub fn ArtOpenCK(ck: i32, what: i32, costume: i32) -> i32 {
     crate::geno_host::GxTex_OpenBlob(raw, file)
 }
 
+// ---- the costume load ----
+
+/// The skin row a costume load is for (ftdata got `file` and `joint` from Skins_String): (fk, the retail colour it
+/// stands in for). None: not a skin's file (a retail, m-ex or define costume).
+fn row_for_load(file: &[u8], joint: &[u8]) -> Option<(i32, i32)> {
+    let r = reg()?;
+    let c = r.c.iter().find(|c| !c.file.is_empty() && c.file.as_bytes() == file && c.joint.as_bytes() == joint)?;
+    Some((c.fk, r.like(c.fk, c.index)))
+}
+
+/// ftdata.c load_costume's `lbArchive_80017040(&t->x14_archive, file, t, joint, matanim?, matanim_name?, 0)`. Any
+/// costume but a skin's loads exactly as melee_link::manual's hook does (the retail assert on a missing symbol). A skin
+/// row's file is a mod's: its symbols were checked when the registry was built ([`Rd::archive_has`]), but the mounted
+/// path can hold other bytes by now (another mod mounting the same path, the file changed on disk), and a mod must not
+/// abort the game (lbarchive.c:87 "Cannot find symbol"). So its symbols are looked up without the assert: a missing
+/// material animation leaves the costume without one (as a row that names none does), and a missing joint loads the
+/// retail colour the skin stands in for in its place (the mod's archive freed). Costumes are presentation only (no
+/// simulation state). A file that no longer parses still takes lbarchive.c:24's assert (the load parses first).
+fn costume_load(
+    out: *mut *mut melee_types::HSD_Archive,
+    file: *mut core::ffi::c_char,
+    joint: *mut melee_types::UnkCostumeStruct,
+    jname: *mut core::ffi::c_char,
+    matanim: *mut *mut melee_types::HSD_MatAnimJoint,
+    mname: *mut core::ffi::c_char,
+) {
+    use core::ffi::{c_void, CStr};
+    use core::ptr::null_mut;
+    use melee_runtime::tu::lbarchive as lb;
+    let v = |j: *mut c_void, jn: *mut core::ffi::c_char, m: *mut c_void, mn: *mut core::ffi::c_char| [j, jn as *mut c_void, m, mn as *mut c_void, null_mut()];
+    let rest = v(joint as *mut c_void, jname, matanim as *mut c_void, mname);
+    let txt = |p: *const core::ffi::c_char| if p.is_null() { String::new() } else { unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned() };
+    let row = if file.is_null() || jname.is_null() || joint.is_null() {
+        None
+    } else {
+        row_for_load(unsafe { CStr::from_ptr(file) }.to_bytes(), unsafe { CStr::from_ptr(jname) }.to_bytes())
+    };
+    let Some((fk, like)) = row else {
+        unsafe { lb::lbArchive_80017040(out, file, &rest) };
+        return;
+    };
+    let mut mine: *mut melee_types::HSD_Archive = null_mut();
+    let preloaded = unsafe { lb::lbArchive_800171CC(&mut mine, file, &rest) };
+    if !out.is_null() {
+        unsafe { *out = mine };
+    }
+    if unsafe { !(*joint).joint.is_null() } {
+        if !matanim.is_null() && unsafe { (*matanim).is_null() } {
+            eprintln!("skins: {}: no symbol {} - the costume is drawn without its material animation", txt(file), txt(mname));
+        }
+        return;
+    }
+    let strings = unsafe { melee_fighter::tu::ftdata::ftData_803C2360.get(fk as usize).copied().unwrap_or(null_mut()) };
+    let like = like.max(0);
+    assert!(!strings.is_null(), "skins: {}: no symbol {} and fighter kind {fk} has no retail costume to fall back to", txt(file), txt(jname));
+    let s = unsafe { &*strings.add(like as usize) };
+    eprintln!("skins: {}: no symbol {} - fighter kind {fk} draws its retail costume {like} in its place", txt(file), txt(jname));
+    if !matanim.is_null() {
+        unsafe { *matanim = null_mut() };
+    }
+    // nothing points into the mod's archive now (its joint is missing, its matanim dropped): free it, unless it is the
+    // DVD cache's preloaded copy (lbArchive_80016EFC: the data and header blocks of a plain load, heap 0)
+    if !mine.is_null() && !preloaded {
+        unsafe { lb::lbArchive_80016EFC(mine) };
+    }
+    let (m, mn) = if !matanim.is_null() && !s.matanim_joint_name.is_null() { (matanim as *mut c_void, s.matanim_joint_name) } else { (null_mut(), null_mut()) };
+    unsafe { lb::lbArchive_80017040(out, s.dat_filename, &v(joint as *mut c_void, s.joint_name, m, mn)) };
+}
+
 /// Point the game's skin callees at the registry (before seams_gen's "no skins" defaults).
 pub fn install() {
     unsafe {
         use melee_fighter::tu::ftdata::ext as fd;
+        // after melee_link::install (engine.rs): a skin's costume load never takes the missing-symbol assert
+        fd::LBARCHIVE_80017040_COSTUME = Some(costume_load);
         fd::SKINS_ADDED = Some(Added);
         fd::SKINS_BASE = Some(Base);
         fd::SKINS_STRING = Some(StringPtr);
@@ -1694,7 +1902,7 @@ mod tests {
     fn skins_parse() {
         let root = std::env::temp_dir().join(format!("gw_skins_test_{}", std::process::id()));
         std::fs::create_dir_all(root.join("skins/a")).unwrap();
-        std::fs::write(root.join("skins/a/x.dat"), "x").unwrap();
+        std::fs::write(root.join("skins/a/x.dat"), dat(&["J", "J1", "J2", "J3", "M1"], b"x")).unwrap();
         std::fs::write(root.join("skins/a/csp.gxtex"), "x").unwrap();
         let bad: &[(&str, &str)] = &[
             (r#"{"skin":{"format":1,"target":{"retail":"mario"},"costumes":[{"file":"skins/a/x.dat","joint":"J","bogus":1}]}}"#, "bogus"),
@@ -1752,13 +1960,30 @@ mod tests {
 
     // ---- the skin identity (skins everywhere, Task 1) ----
 
+    /// A synthetic archive (no disc data) with one public root per name; `tag` makes the bytes (and the hash) its own.
+    fn dat(names: &[&str], tag: &[u8]) -> Vec<u8> {
+        let mut b = melee_runtime::dat::DatBuilder::new();
+        let at = b.alloc(0x40, 4);
+        for n in names {
+            b.public(n, at);
+        }
+        let t = b.alloc(tag.len(), 1);
+        b.data[t as usize..t as usize + tag.len()].copy_from_slice(tag);
+        b.finish()
+    }
+    fn costume_a() -> Vec<u8> {
+        dat(&["J"], b"synthetic costume A")
+    }
+    fn partner_n() -> Vec<u8> {
+        dat(&["NJ"], b"synthetic partner")
+    }
     fn src_dir(tag: &str) -> std::path::PathBuf {
         let root = std::env::temp_dir().join(format!("gw_skins_src_{tag}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("s")).unwrap();
-        std::fs::write(root.join("s/a.dat"), b"synthetic costume A").unwrap();
-        std::fs::write(root.join("s/b.dat"), b"synthetic costume B").unwrap();
-        std::fs::write(root.join("s/n.dat"), b"synthetic partner").unwrap();
+        std::fs::write(root.join("s/a.dat"), costume_a()).unwrap();
+        std::fs::write(root.join("s/b.dat"), dat(&["J"], b"synthetic costume B")).unwrap();
+        std::fs::write(root.join("s/n.dat"), partner_n()).unwrap();
         root
     }
     fn h(b: &[u8]) -> String {
@@ -1773,7 +1998,7 @@ mod tests {
     #[test]
     fn source_key_parses_and_hash_is_checked() {
         let root = src_dir("parse");
-        let sha = h(b"synthetic costume A");
+        let sha = h(&costume_a());
         let mut r = Reg::default();
         assert_eq!(read_text(&mut r, "nuc", &root, sourced("s/a.dat", &sha, 12816, 7271, "").as_bytes(), &T), 1);
         fin(&mut r);
@@ -1813,24 +2038,24 @@ mod tests {
     #[test]
     fn partner_hash_mismatch_refuses_row() {
         let root = src_dir("partner");
-        let sha = h(b"synthetic costume A");
+        let sha = h(&costume_a());
         let partner = |ph: &str| sourced("s/a.dat", &sha, 1, 2, "").replace(
             r#""sha256":"#,
             &format!(r#""partner_file":3,"partner_sha256":"{ph}","sha256":"#),
         ).replace(r#""joint":"J","source""#, r#""joint":"J","partner":{"file":"s/n.dat","joint":"NJ"},"source""#);
         let mut r = Reg::default();
-        assert_eq!(read_text(&mut r, "ic", &root, partner(&h(b"synthetic partner")).as_bytes(), &T), 1, "{:?}", r.log);
-        assert_eq!(r.c[0].source.and_then(|s| s.partner).map(|p| (p.nucleus_file, hex32(&p.sha256))), Some((3, h(b"synthetic partner"))));
+        assert_eq!(read_text(&mut r, "ic", &root, partner(&h(&partner_n())).as_bytes(), &T), 1, "{:?}", r.log);
+        assert_eq!(r.c[0].source.and_then(|s| s.partner).map(|p| (p.nucleus_file, hex32(&p.sha256))), Some((3, h(&partner_n()))));
         let mut r = Reg::default();
         assert_eq!(read_text(&mut r, "ic", &root, partner(&h(b"another partner")).as_bytes(), &T), 0);
         assert!(r.refused == 1 && logged(&r, "partner_sha256"), "{:?}", r.log);
         // a partner hash with no partner file
         let mut r = Reg::default();
-        let j = sourced("s/a.dat", &sha, 1, 2, "").replace(r#""sha256":"#, &format!(r#""partner_file":3,"partner_sha256":"{}","sha256":"#, h(b"synthetic partner")));
+        let j = sourced("s/a.dat", &sha, 1, 2, "").replace(r#""sha256":"#, &format!(r#""partner_file":3,"partner_sha256":"{}","sha256":"#, h(&partner_n())));
         assert_eq!(read_text(&mut r, "ic", &root, j.as_bytes(), &T), 0);
         // partner_file and partner_sha256 go together
         let mut r = Reg::default();
-        let lone = partner(&h(b"synthetic partner")).replace(r#""partner_file":3,"#, "");
+        let lone = partner(&h(&partner_n())).replace(r#""partner_file":3,"#, "");
         assert_eq!(read_text(&mut r, "ic", &root, lone.as_bytes(), &T), 0);
         assert!(logged(&r, "go together"), "{:?}", r.log);
         let _ = std::fs::remove_dir_all(&root);
@@ -1840,7 +2065,7 @@ mod tests {
     fn find_by_sha_picks_lowest_index() {
         let root = src_dir("find");
         // two Nucleus files with identical bytes stay two identities (MU docs/cosmetic-imports.md:296-317)
-        let sha = h(b"synthetic costume A");
+        let sha = h(&costume_a());
         let mut r = Reg::default();
         assert_eq!(read_text(&mut r, "a-first", &root, sourced("s/a.dat", &sha, 10, 100, "").as_bytes(), &T), 1);
         assert_eq!(read_text(&mut r, "b-second", &root, sourced("s/a.dat", &sha, 10, 101, "").as_bytes(), &T), 1);
@@ -1850,6 +2075,188 @@ mod tests {
         assert_eq!((r.row(0, 5).unwrap().source.unwrap().nucleus_file, r.row(0, 6).unwrap().source.unwrap().nucleus_file), (100, 101));
         assert_eq!(r.find_by_sha(1, &hb), None);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The per-file check cache (skin_checks.rs) through [`build_with`]: two skin mods over synthetic archives, one
+    /// that loads and passes the render check, one with no archive at all.
+    mod check_cache {
+        use super::*;
+        use crate::skin_checks::{CheckStore, CHECK_VERSION};
+
+        struct Mods {
+            root: std::path::PathBuf,
+            mods: Vec<SkinMod>,
+            cache: std::path::PathBuf,
+        }
+        fn mods(tag: &str) -> Mods {
+            let root = src_dir(&format!("ck_{tag}"));
+            std::fs::write(root.join("s/junk.dat"), b"not an archive at all, but long enough for a header").unwrap();
+            let cos = |file: &str| format!(r#"{{"skin":{{"format":1,"target":{{"retail":"mario"}},"costumes":[{{"file":"{file}","joint":"J"}}]}}}}"#);
+            let mut mods = Vec::new();
+            for (id, file) in [("good", "s/b.dat"), ("junk", "s/junk.dat")] {
+                let dir = root.join(id);
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(dir.join("mod.json"), cos(file)).unwrap();
+                mods.push(SkinMod { id: id.into(), dir, payload: root.clone() });
+            }
+            let cache = root.join(".skins").join("checks.txt");
+            Mods { root, mods, cache }
+        }
+        /// A render check that passes everything (its runs are counted in Reg::check_runs).
+        fn guard() -> &'static RenderGuard {
+            Box::leak(Box::new(Box::new(|_: i32, _: &std::path::Path, _: &str| (Ok::<usize, String>(0), true)) as RenderGuard))
+        }
+        fn boot(m: &Mods, version: &str, g: &'static RenderGuard) -> Reg {
+            build_with(&m.mods, &base_fn, &T, CheckStore::load(&m.cache, version), Some(g))
+        }
+        fn taken(r: &Reg) -> i32 {
+            r.added.iter().sum()
+        }
+        const V: &str = "share4-checks1";
+
+        #[test]
+        fn warm_boot_checks_nothing_again() {
+            let m = mods("warm");
+            let g = guard();
+            let cold = boot(&m, V, g);
+            // good: load + render check; junk: load (refused before the render check)
+            assert_eq!((cold.check_runs, cold.check_hits, taken(&cold), cold.refused), (3, 0, 1, 1), "{:?}", cold.log);
+            assert!(m.cache.exists());
+            let warm = boot(&m, V, g);
+            assert_eq!((warm.check_runs, warm.check_hits, taken(&warm), warm.refused), (0, 3, 1, 1), "{:?}", warm.log);
+            assert!(logged(&warm, "file checks: 3 cached, 0 run"), "{:?}", warm.log);
+            // a changed file is a new hash: checked again, the other rows stay cached
+            std::fs::write(m.root.join("s/b.dat"), dat(&["J"], b"synthetic costume B, re-exported")).unwrap();
+            let again = boot(&m, V, g);
+            assert_eq!((again.check_runs, again.check_hits, taken(&again)), (2, 1, 1), "{:?}", again.log);
+            // the old bytes' verdicts are dropped from the file, only this build's are kept
+            assert!(std::fs::read_to_string(&m.cache).unwrap().ends_with("end 3\n"));
+            let _ = std::fs::remove_dir_all(&m.root);
+        }
+
+        #[test]
+        fn refused_stays_refused_warm() {
+            let m = mods("refused");
+            let g = guard();
+            let cold = boot(&m, V, g);
+            let warm = boot(&m, V, g);
+            assert_eq!(warm.check_runs, 0);
+            for r in [&cold, &warm] {
+                assert_eq!(r.refused, 1);
+                assert!(logged(r, "s/junk.dat is not an archive the game can load") && logged(r, "refused, the fighter keeps its retail costumes"), "{:?}", r.log);
+                assert!(r.c.iter().all(|c| !c.payload.join(&c.file).ends_with("junk.dat")));
+            }
+            // a cached render-check refusal too
+            let refuse: &'static RenderGuard = Box::leak(Box::new(Box::new(|_: i32, _: &std::path::Path, _: &str| (Err("a needed joint is past the skin's tree".to_string()), true)) as RenderGuard));
+            let _ = std::fs::remove_file(&m.cache);
+            let cold = boot(&m, V, refuse);
+            let warm = boot(&m, V, g);
+            assert_eq!((warm.check_runs, taken(&warm), warm.refused), (0, 0, 2), "{:?}", warm.log);
+            assert!(logged(&cold, "refused by the render check: a needed joint") && logged(&warm, "refused by the render check: a needed joint"), "{:?}", warm.log);
+            let _ = std::fs::remove_dir_all(&m.root);
+        }
+
+        #[test]
+        fn stale_version_is_rechecked() {
+            let m = mods("stale");
+            let g = guard();
+            boot(&m, V, g);
+            let next = format!("share4-checks{}", CHECK_VERSION + 1);
+            let r = boot(&m, &next, g);
+            assert_eq!((r.check_runs, r.check_hits, taken(&r), r.refused), (3, 0, 1, 1), "{:?}", r.log);
+            assert!(logged(&r, "cache file not used: version share4-checks1"), "{:?}", r.log);
+            // rewritten under the new version: warm again
+            let r = boot(&m, &next, g);
+            assert_eq!((r.check_runs, r.check_hits), (0, 3));
+            assert_eq!(crate::skin_checks::version(4), V.replace('1', &CHECK_VERSION.to_string()));
+            let _ = std::fs::remove_dir_all(&m.root);
+        }
+
+        #[test]
+        fn corrupt_cache_falls_back_to_a_full_check() {
+            let m = mods("corrupt");
+            let g = guard();
+            boot(&m, V, g);
+            let good = std::fs::read(&m.cache).unwrap();
+            let damaged: [Vec<u8>; 4] = [good[..good.len() / 2].to_vec(), vec![0xFF, 0xFE, 0, 7, 9], b"melee-skin-checks 1\nversion share4-checks1\nnonsense\n".to_vec(), Vec::new()];
+            for (i, bad) in damaged.iter().enumerate() {
+                std::fs::write(&m.cache, bad).unwrap();
+                let r = boot(&m, V, g);
+                assert_eq!((r.check_runs, r.check_hits, taken(&r), r.refused), (3, 0, 1, 1), "case {i}: {:?}", r.log);
+                assert!(logged(&r, "cache file not used"), "case {i}");
+                // rewritten whole
+                assert_eq!(std::fs::read(&m.cache).unwrap(), good, "case {i}");
+            }
+            // a cache path that cannot be read (a directory) is no refusal either, only every check run
+            let _ = std::fs::remove_file(&m.cache);
+            std::fs::create_dir_all(&m.cache).unwrap();
+            let r = boot(&m, V, g);
+            assert_eq!((r.check_runs, taken(&r), r.refused), (3, 1, 1), "{:?}", r.log);
+            let _ = std::fs::remove_dir_all(&m.root);
+        }
+    }
+
+    /// A mod.json naming a symbol its archive lacks (the Falcon skin that aborted the game in lbarchive.c:87), or a
+    /// file that is no archive at all, is refused when the registry is built: the fighter keeps its retail costumes.
+    #[test]
+    fn missing_symbol_refuses_row() {
+        let root = src_dir("symbols");
+        std::fs::write(root.join("s/ca.dat"), dat(&["PlyCaptain5K_Share_joint"], b"falcon")).unwrap();
+        std::fs::write(root.join("s/junk.dat"), b"not an archive at all, but long enough for a header").unwrap();
+        // parses, names its joint, but asks the engine decode for a 0x7FFFFFFF-vertex array (over its allocation caps:
+        // host_parse answers -1 and the load asserts at lbarchive.c:24)
+        {
+            let mut b = melee_runtime::dat::DatBuilder::new();
+            let c = b.alloc(0x30, 4);
+            let arr = b.alloc(0x40, 4);
+            b.put_ptr(c, arr);
+            b.put_u32(c + 4, 0x7FFF_FFFF);
+            b.public("coll_data", c);
+            let j = b.alloc(0x40, 4);
+            b.public("PlyCaptain5K_Share_joint", j);
+            std::fs::write(root.join("s/huge.dat"), b.finish()).unwrap();
+        }
+        let cos = |file: &str, joint: &str, extra: &str| {
+            format!(r#"{{"skin":{{"format":1,"target":{{"retail":"captain"}},"costumes":[{{"file":"{file}","joint":"{joint}"{extra}}}]}}}}"#)
+        };
+        let cases = [
+            (cos("s/ca.dat", "PlyCaptain5K_Share_joint", r#","matanim":"PlyCaptain5K_Share_matanim_joint""#), "has no symbol \"PlyCaptain5K_Share_matanim_joint\" (its matanim)"),
+            (cos("s/ca.dat", "PlyCaptain5KRe_Share_joint", ""), "has no symbol \"PlyCaptain5KRe_Share_joint\" (its joint)"),
+            (cos("s/junk.dat", "PlyCaptain5K_Share_joint", ""), "is not an archive the game can load"),
+            (cos("s/huge.dat", "PlyCaptain5K_Share_joint", ""), "is refused by the engine's archive decode"),
+            (cos("s/a.dat", "J", r#","partner":{"file":"s/n.dat","joint":"NJ","matanim":"NM"}"#), "(its partner matanim)"),
+            (cos("s/a.dat", "J", r#","partner":{"file":"s/junk.dat","joint":"NJ"}"#), "s/junk.dat is not an archive"),
+        ];
+        for (i, (j, say)) in cases.iter().enumerate() {
+            let mut r = Reg::default();
+            assert_eq!(read_text(&mut r, "ca-bad", &root, j.as_bytes(), &T), 0, "case {i}: {:?}", r.log);
+            assert!(r.refused == 1 && logged(&r, say) && logged(&r, "refused, the fighter keeps its retail costumes"), "case {i}: {:?}", r.log);
+        }
+        // the same costume naming only what its archive has is taken
+        let mut r = Reg::default();
+        assert_eq!(read_text(&mut r, "ca-good", &root, cos("s/ca.dat", "PlyCaptain5K_Share_joint", "").as_bytes(), &T), 1, "{:?}", r.log);
+        assert_eq!(r.refused, 0);
+        let mut r = Reg::default();
+        assert_eq!(read_text(&mut r, "ic", &root, cos("s/a.dat", "J", r#","partner":{"file":"s/n.dat","joint":"NJ"}"#).as_bytes(), &T), 1, "{:?}", r.log);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The costume load knows a skin's file by the row's (file, joint) pair, and nothing else as a skin's.
+    #[test]
+    fn row_for_load_finds_skin_rows_only() {
+        let mut r = Reg::default();
+        let mut c = Costume { fk: 2, mod_id: "m".into(), file: "skins/ca/main.dat".into(), joint: "PlyCaptain5K_Share_joint".into(), like: 3, ..Default::default() };
+        r.add(&c);
+        c.joint = "Other_joint".into();
+        c.like = 99;
+        r.add(&c);
+        r.finalize(&|fk| if fk == 2 { 6 } else { 0 }, &fighter_label);
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+        install_for_test(Some(r));
+        assert_eq!(row_for_load(b"skins/ca/main.dat", b"PlyCaptain5K_Share_joint"), Some((2, 3)));
+        assert_eq!(row_for_load(b"skins/ca/main.dat", b"Other_joint"), Some((2, 0)), "a like past the fighter's own costumes is colour 0");
+        assert_eq!(row_for_load(b"PlCaNr.dat", b"PlyCaptain5K_Share_joint"), None);
+        install_for_test(None);
     }
 
     #[test]
@@ -2026,7 +2433,7 @@ mod tests {
     #[test]
     fn sourced_popo_without_partner_is_refused() {
         let root = src_dir("popo");
-        let sha = h(b"synthetic costume A");
+        let sha = h(&costume_a());
         let mut r = Reg::default();
         let j = sourced("s/a.dat", &sha, 1, 2, "").replace("\"mario\"", "\"popo\"");
         assert_eq!(read_text(&mut r, "p", &root, j.as_bytes(), &T), 0);

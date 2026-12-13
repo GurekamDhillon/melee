@@ -250,6 +250,28 @@ pub unsafe fn decode(src: *mut u8, file_size: usize) -> Result<Decoded, String> 
     Ok(Decoded { dat, roots, arena, issues, reloc, public, externs, effects: Vec::new() })
 }
 
+/// Whether `file` is an archive the game's load takes: [`DatArchive::parse`] (the header, the tables, every relocation
+/// inside the file: lbarchive.c:24's parse error otherwise), a public symbol for every non-empty name in `syms`
+/// ((what names it, symbol): lbarchive.c:87's "Cannot find symbol" otherwise), and the engine [`decode`] itself, with
+/// its allocation caps (`GcDecoder`'s ARRAY_CAP_MIN / TOTAL_CAP_MIN: host_parse answers -1, lbarchive.c:24 again).
+/// The decode runs in prepare mode on the system heap and is dropped: no game state is written. Err: why not, as a
+/// phrase after the file's name.
+/// Its verdicts on skin costumes are cached by the file's SHA-256 (skin_checks.rs): a change to what passes here
+/// (or in [`decode`]'s caps) bumps [`crate::skin_checks::CHECK_VERSION`].
+pub fn check_loadable(file: &[u8], syms: &[(&str, &str)]) -> Result<(), String> {
+    let dat = DatArchive::parse(file).map_err(|e| format!("is not an archive the game can load ({e})"))?;
+    if let Some((what, n)) = syms.iter().find(|(_, n)| !n.is_empty() && dat.public_offset(n).is_none()) {
+        return Err(format!("has no symbol \"{n}\" (its {what})"));
+    }
+    drop(dat);
+    let _sys = crate::arena::SysScope::enter();
+    let mut buf = file.to_vec();
+    crate::dat_custom::begin_prepare(0, -1);
+    let d = unsafe { decode(buf.as_mut_ptr(), buf.len()) };
+    let _ = crate::dat_custom::end_prepare();
+    d.map(drop).map_err(|e| format!("is refused by the engine's archive decode ({e})"))
+}
+
 unsafe fn host_parse_timed(archive: *mut HSD_Archive, src: *mut u8, file_size: usize) -> i32 {
     if archive.is_null() {
         return -1;

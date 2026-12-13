@@ -46,6 +46,8 @@ mod skin_seed;
 use melee_ladder::skin_report;
 mod skin_art;
 mod skin_share;
+mod skin_guard;
+mod skin_drawer;
 mod skin_store;
 mod card_import;
 mod nucleus;
@@ -145,6 +147,7 @@ mod np_env;
 mod np_hud;
 mod input_delay;
 mod menu_support;
+mod mn_nucleus_probe;
 mod pads;
 mod practice;
 mod lab;
@@ -673,6 +676,14 @@ fn main_inner() -> ExitCode {
     melee_modes::tu::slippi_css::init_host_cells();
     // text chat: its host state made now, and its key hook on the window (chat.rs)
     crate::chat::init();
+    // the CSS quick-vault drawer, the player's skin UI (on unless MELEE_QUICK_VAULT=0): installed and approved skins,
+    // installs off the game thread (skin_drawer.rs)
+    crate::skin_drawer::init();
+    if melee_modes::tu::nucleus_drawer::enabled() {
+        // the drawer's ~15 texts on top of the select's own: the scene's SisLib pool is retail-sized (x2 for 64-bit
+        // headers) and ran out ("Memory Empty"); twice that again while the drawer is on
+        unsafe { melee_runtime::tu::sislib::HSD_SISLIB_POOL_SCALE *= 2 };
+    }
     // the Slippi select's search, for this process only (its children get it only when they are the Slippi select's)
     crate::slippi_css_host::capture_inherited();
     // MELEE_AGENT_SLIPPI_DIRECT: the one line saying an agent run may reach one opponent over real Slippi Direct
@@ -790,6 +801,7 @@ fn main_inner() -> ExitCode {
         return links::cli(&args);
     }
     match args.first().map(String::as_str) {
+        Some("nucleus-probe") => mn_nucleus_probe::run(&args[1..]),
         // The launcher's Settings button (and its standby copy): our settings overlay in a window of its own, editing
         // his port-settings.ini and our settings.cfg (settings_window.rs)
         Some(launcher_compat::SETTINGS_WINDOW) => settings_window::run(&args[1..]),
@@ -1130,6 +1142,19 @@ fn engine_gdmods_overlay(args: &[String]) -> Result<Option<melee_engine::gcm::Ov
         melee_fighter::script_override::install(Vec::new());
         return Ok(None);
     };
+    let mut m = m;
+    {
+        // a mounted retail costume replacement the costume load would abort on is refused (the disc's file loads)
+        let iso = iso_path(args).ok();
+        let mut disc: Option<Option<melee_engine::gcm::Gcm>> = None;
+        let lines = m.guard_costumes(&mut |name| {
+            let d = disc.get_or_insert_with(|| iso.as_deref().and_then(|p| melee_engine::gcm::Gcm::open(p).ok()));
+            d.as_mut().and_then(|d| d.read(name).ok())
+        });
+        for l in lines {
+            eprintln!("{l}");
+        }
+    }
     let ids: Vec<&str> = m.active.iter().map(|m| m.id.as_str()).collect();
     eprintln!("melee: mods mounted: {} ({} files)", ids.join(", "), m.files());
     // per-clip animation overrides (notes/anim-overrides.md): validated now, a bad file stops the boot with its name
@@ -1153,11 +1178,23 @@ fn engine_gdmods_overlay(args: &[String]) -> Result<Option<melee_engine::gcm::Ov
         .iter()
         .map(|&i| &m.set.mods[i])
         .filter(|x| x.kind_str() == "skin")
+        // a blocked skin (skin_exchange::BLOCKED) is not mounted, whatever installed it
+        .filter(|x| {
+            let blocked = skin_exchange::blocked_mod_ids().iter().any(|b| b.eq_ignore_ascii_case(&x.id_str()));
+            if blocked {
+                eprintln!("skins: {} not mounted: blocked (skin_exchange::BLOCKED)", x.id_str());
+            }
+            !blocked
+        })
         .map(|x| melee_engine::skins_host::SkinMod { id: x.id_str(), dir: m.dir.join(x.id_str()), payload: x.payload.clone() })
         .collect();
     melee_engine::skins_host::set_mods(skins);
     // the skeleton verdict of every sourced skin (skin_share.rs): judged against the disc when the registry is built
     skin_share::install(&m.dir, iso_path(args).ok());
+    // the render check of every skin costume (skin_guard.rs): refuses only what cannot be drawn without the retail halt
+    skin_guard::install(iso_path(args).ok());
+    // their per-file verdicts, cached by each file's SHA-256 beside the judge's (melee_engine skin_checks.rs)
+    melee_engine::skins_host::set_check_cache(Some(m.dir.join(".skins").join("checks.txt")), skin_share::SHARE_RULE);
     // the site's approved seed skins, once a process, on a background thread (skin_seed.rs; off until the site serves
     // the list: MELEE_SKIN_SEEDS=1)
     {

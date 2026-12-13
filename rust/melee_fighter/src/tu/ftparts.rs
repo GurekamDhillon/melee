@@ -676,11 +676,15 @@ pub unsafe extern "C" fn ftPartsSetupEnvelopeMtx(pobj: *mut HSD_PObj, vmtx: MP, 
             let mut envelope = (*envelope_list).data as *mut HSD_Envelope;
             assert!(!envelope.is_null(), "ftparts.c:328 envelope");
             if (*envelope).weight >= 1.0 {
-                gx::HSD_JObjSetupMatrix((*envelope).jobj);
+                if !(*envelope).jobj.is_null() {
+                    gx::HSD_JObjSetupMatrix((*envelope).jobj);
+                }
             } else {
                 while !envelope.is_null() {
-                    assert!(!(*envelope).jobj.is_null(), "ftparts.c:348 envelope->jobj");
-                    gx::HSD_JObjSetupMatrix((*envelope).jobj);
+                    // retail asserts the joint (ftparts.c:348); a skin's null one is skipped (envelope_bind)
+                    if !(*envelope).jobj.is_null() {
+                        gx::HSD_JObjSetupMatrix((*envelope).jobj);
+                    }
                     envelope = (*envelope).next;
                 }
             }
@@ -700,10 +704,16 @@ pub unsafe extern "C" fn ftPartsSetupEnvelopeMtx(pobj: *mut HSD_PObj, vmtx: MP, 
         let mut envelope_count = 0;
         assert!(!envelope.is_null(), "ftparts.c:328 envelope");
         let mtxp: M34;
-        if (*envelope).weight >= 1.0 {
+        // retail asserts a joint and its inverse bind matrix here; a skin may drop the matrix (its rest-pose inverse
+        // stands in) or leave no joint (the PObj is not drawn): melee_runtime::envelope_bind
+        let mut eb = [[0.0f32; 4]; 3];
+        if (*envelope).jobj.is_null() {
+            melee_runtime::envelope_bind::skip(pobj.cast(), "an envelope has no joint");
+            mtxp = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
+        } else if (*envelope).weight >= 1.0 {
             gx::HSD_JObjSetupMatrix((*envelope).jobj);
             if !node_mtxp.is_null() {
-                mtxp = melee_runtime::mtx::concat(&(*(*envelope).jobj).mtx, &mtx_at((*(*envelope).jobj).envelopemtx));
+                mtxp = melee_runtime::mtx::concat(&(*(*envelope).jobj).mtx, &mtx_at(melee_runtime::envelope_bind::bind(pobj.cast(), (*envelope).jobj, &mut eb).cast()));
             } else {
                 mtxp = (*(*envelope).jobj).mtx;
             }
@@ -711,10 +721,13 @@ pub unsafe extern "C" fn ftPartsSetupEnvelopeMtx(pobj: *mut HSD_PObj, vmtx: MP, 
             let mut mtx = [[0.0f32; 4]; 3];
             while !envelope.is_null() {
                 let jp = (*envelope).jobj;
-                assert!(!jp.is_null(), "ftparts.c:348 envelope->jobj");
+                if jp.is_null() {
+                    melee_runtime::envelope_bind::skip(pobj.cast(), "an envelope has no joint");
+                    envelope = (*envelope).next;
+                    continue;
+                }
                 gx::HSD_JObjSetupMatrix(jp);
-                assert!(!(*jp).envelopemtx.is_null(), "ftparts.c:352 jp->envelopemtx");
-                let tmp = melee_runtime::mtx::concat(&(*jp).mtx, &mtx_at((*jp).envelopemtx));
+                let tmp = melee_runtime::mtx::concat(&(*jp).mtx, &mtx_at(melee_runtime::envelope_bind::bind(pobj.cast(), jp, &mut eb).cast()));
                 mtx = melee_runtime::hsd_mtx::scaled_add(&tmp, &mtx, (*envelope).weight);
                 envelope = (*envelope).next;
                 envelope_count += 1;

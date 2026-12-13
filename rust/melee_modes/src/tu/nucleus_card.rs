@@ -91,8 +91,34 @@ pub fn card_display_list() -> Vec<u8> {
     dl
 }
 
+/// The quick-vault drawer's portrait: the card's inset quad alone, a little in front of it, its V flipped so an image
+/// (the skin's CSP, swapped in as the TObj's image at run time) stands upright; 4 vertices.
+pub fn portrait_display_list() -> Vec<u8> {
+    let mut dl = vec![GX_QUADS, 0, 4];
+    for (v, uv) in [[-8., -5., 1.05], [8., -5., 1.05], [8., 5., 1.05], [-8., 5., 1.05f32]].iter().zip([[0., 1.], [1., 1.], [1., 0.], [0., 0.0f32]]) {
+        for f in v.iter().chain(uv.iter()) {
+            dl.extend_from_slice(&f.to_be_bytes());
+        }
+    }
+    dl
+}
+
+/// Which mesh [`write_card_shape`] writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    /// The inset image and its four rim faces ([`card_display_list`]).
+    Card,
+    /// The inset alone, upright UVs ([`portrait_display_list`]).
+    Portrait,
+}
+
 /// Write the card into `d`; returns its root `HSD_Joint` (no translation; the caller places it).
 pub fn write_card<S: CardSink>(d: &mut S, colors: [u16; 2]) -> u32 {
+    write_card_shape(d, colors, Shape::Card)
+}
+
+/// [`write_card`] with the mesh `shape`.
+pub fn write_card_shape<S: CardSink>(d: &mut S, colors: [u16; 2], shape: Shape) -> u32 {
     let pixels = d.alloc(128);
     d.bytes(pixels, &card_texels(colors));
     // HSD_ImageDesc: image_ptr, width, height, format
@@ -131,7 +157,10 @@ pub fn write_card<S: CardSink>(d: &mut S, colors: [u16; 2]) -> u32 {
         }
     }
     d.word(verts + 48, GX_VA_NULL);
-    let dl = card_display_list();
+    let dl = match shape {
+        Shape::Card => card_display_list(),
+        Shape::Portrait => portrait_display_list(),
+    };
     let blocks = dl.len().div_ceil(32);
     let display = d.alloc(blocks * 32);
     d.bytes(display, &dl);
@@ -157,10 +186,15 @@ pub fn write_card<S: CardSink>(d: &mut S, colors: [u16; 2]) -> u32 {
 
 /// A complete archive holding one card under [`CARD_SYMBOL`].
 pub fn card_archive(colors: [u16; 2]) -> Vec<u8> {
+    card_archive_shape(colors, Shape::Card)
+}
+
+/// [`card_archive`] with the mesh `shape`.
+pub fn card_archive_shape(colors: [u16; 2], shape: Shape) -> Vec<u8> {
     let mut b = DatBuilder::new();
     // keep every descriptor off data offset 0
     let _ = DatBuilder::alloc(&mut b, 32, 32);
-    let j = write_card(&mut b, colors);
+    let j = write_card_shape(&mut b, colors, shape);
     b.public(CARD_SYMBOL, j);
     b.finish()
 }
@@ -169,7 +203,12 @@ pub fn card_archive(colors: [u16; 2]) -> Vec<u8> {
 /// and the raw block the texel and display-list pointers address are leaked on purpose, as the engine's loaded
 /// archives keep theirs).
 pub fn card_joint(colors: [u16; 2]) -> Option<*mut melee_types::HSD_Joint> {
-    let a = melee_runtime::dat::DatArchive::parse(&card_archive(colors)).ok()?;
+    card_joint_shape(colors, Shape::Card)
+}
+
+/// [`card_joint`] with the mesh `shape`.
+pub fn card_joint_shape(colors: [u16; 2], shape: Shape) -> Option<*mut melee_types::HSD_Joint> {
+    let a = melee_runtime::dat::DatArchive::parse(&card_archive_shape(colors, shape)).ok()?;
     let off = a.public_offset(CARD_SYMBOL)?;
     let raw: &'static [u8] = Box::leak(a.data.clone().into_boxed_slice());
     let mut d = a.decoder();
@@ -215,6 +254,21 @@ mod tests {
             let dl = (*pobj).display as *const u8;
             assert!(!dl.is_null());
             assert_eq!(core::slice::from_raw_parts(dl, 3), &[GX_QUADS, 0, 20]);
+        }
+    }
+
+    #[test]
+    fn portrait_is_the_inset_alone_upright() {
+        let dl = portrait_display_list();
+        assert_eq!((dl[0], dl[2], dl.len()), (GX_QUADS, 4, 3 + 4 * 5 * 4));
+        let f = |i: usize| f32::from_be_bytes(dl[3 + i * 4..7 + i * 4].try_into().unwrap());
+        // vertex 0: bottom-left (y -5) takes the image's bottom (v 1); vertex 3: top-left (y 5) its top (v 0)
+        assert_eq!((f(1), f(4)), (-5.0, 1.0));
+        assert_eq!((f(15 + 1), f(15 + 4)), (5.0, 0.0));
+        let j = card_joint_shape(CARD_COLORS, Shape::Portrait).expect("portrait joint");
+        unsafe {
+            let pobj = (*(*j).u.dobjdesc).pobjdesc;
+            assert_eq!(core::slice::from_raw_parts((*pobj).display as *const u8, 3), &[GX_QUADS, 0, 4]);
         }
     }
 

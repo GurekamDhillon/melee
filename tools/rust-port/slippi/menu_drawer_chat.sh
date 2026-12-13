@@ -67,6 +67,9 @@ if [ -z "$o" ] || [ -z "$c" ] || [ "$c" -le "$o" ]; then bad "b: the drawer did 
   after=$(sed -n "${c},\$p" "$LB")
   sid=$(echo "$after" | grep -m1 -o "online css: chat: send 0x[0-9a-f]*" | grep -o "0x[0-9a-f]*")
   [ -n "$sid" ] || bad "b: quick chat did not send after the drawer closed"
+  # (no positive control for the keyboard: on this harness the controller chat keyboard is never offered, the peer
+  # "has not said it takes chat"; its guard is the same nucleus_drawer::port_busy, unit tested per port)
+  grep -q "chat: controller [0-9] keyboard opened" "$LB" && echo "b: note: the keyboard was offered on this run"
   if [ -n "$sid" ]; then grep -q "online css: chat: bubble row [0-9]*: player [0-9] message $sid" "$LA" || bad "a: B's message $sid after the close not shown"; echo "b: sent $sid after the close"; fi
 fi
 grep -q "online css: chat: send 0x88" "$LA" || bad "a: its quick chat 0x88 not sent"

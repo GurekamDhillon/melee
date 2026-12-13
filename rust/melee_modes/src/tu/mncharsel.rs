@@ -6487,6 +6487,10 @@ struct Nd {
     plate: *mut HSD_Text,
     /// The preview: the probe's procedural textured card (nucleus_card), a JObj on the canvas's GX link.
     card: *mut HSD_JObj,
+    /// Over the card: the selected installed skin's own CSP (mncharsel's skin_csp_image), its width fitted to the
+    /// image's aspect from `portrait_scale`; hidden for a row without one.
+    portrait: *mut HSD_JObj,
+    portrait_scale: Vec3,
     hilite: *mut HSD_Text,
     title: *mut HSD_Text,
     /// Every row in one text (the select's SisLib heap is small: a text a row ran it out).
@@ -6572,16 +6576,22 @@ unsafe fn nd_set(t: *mut HSD_Text, s: &str) {
 /// The card's descriptors, decoded once from the archive nucleus_card builds (clean-room, no disc data) and kept for
 /// the process: every visit to the select loads its JObj from them.
 static mut ND_CARD_DESC: *mut HSD_Joint = core::ptr::null_mut();
+/// The portrait's (the card's inset alone): an installed skin's CSP is swapped in as its image.
+static mut ND_PORTRAIT_DESC: *mut HSD_Joint = core::ptr::null_mut();
 
 /// The preview card over `x0..x1`, `y0..y1` (px on 640x480), hidden; drawn between the plate and the texts (made
 /// after the plate, before them; depth-tested at a z between theirs).
-unsafe fn nd_card(x0: f32, y0: f32, x1: f32, y1: f32) -> *mut HSD_JObj {
-    if ND_CARD_DESC.is_null() {
-        let Some(j) = super::nucleus_card::card_joint(super::nucleus_card::CARD_COLORS) else { return core::ptr::null_mut() };
-        ND_CARD_DESC = j;
+unsafe fn nd_card(x0: f32, y0: f32, x1: f32, y1: f32, shape: super::nucleus_card::Shape) -> *mut HSD_JObj {
+    let desc = match shape {
+        super::nucleus_card::Shape::Card => addr_of_mut!(ND_CARD_DESC),
+        super::nucleus_card::Shape::Portrait => addr_of_mut!(ND_PORTRAIT_DESC),
+    };
+    if (*desc).is_null() {
+        let Some(j) = super::nucleus_card::card_joint_shape(super::nucleus_card::CARD_COLORS, shape) else { return core::ptr::null_mut() };
+        *desc = j;
     }
     let gobj = ext::GObj_Create(4, 5, 0x80);
-    let jobj = ext::HSD_JObjLoadJoint(ND_CARD_DESC);
+    let jobj = ext::HSD_JObjLoadJoint(*desc);
     ext::HSD_GObjObject_80390A70(gobj, HSD_GObj_JObjKind, jobj.cast());
     ext::GObj_SetupGXLink(gobj, Some(ext::HSD_GObj_JObjCallback), 1, 0x80);
     // the mesh spans 18 x 12 units around its origin; text space is world space with y flipped
@@ -6601,7 +6611,9 @@ unsafe fn nd_setup(ctx: i32) {
     // the drawer, slid in from the right over the lower-right doors (the probe's layout, px on 640x480)
     let frame = nd_box(ctx, 346.0, 254.0, 636.0, 452.0, _GXColor { r: 70, g: 170, b: 235, a: 255 });
     let plate = nd_box(ctx, 350.0, 258.0, 632.0, 448.0, _GXColor { r: 18, g: 44, b: 96, a: 245 });
-    let card = nd_card(527.0, 286.0, 622.0, 350.0);
+    let card = nd_card(527.0, 286.0, 622.0, 350.0, super::nucleus_card::Shape::Card);
+    let portrait = nd_card(527.0, 286.0, 622.0, 350.0, super::nucleus_card::Shape::Portrait);
+    let portrait_scale = if portrait.is_null() { Vec3 { x: 0.0, y: 0.0, z: 0.0 } } else { (*portrait).scale };
     let hilite = nd_box(ctx, 354.0, ND_ROW_Y0 - 2.0, 520.0, ND_ROW_Y0 + 15.0, _GXColor { r: 200, g: 150, b: 40, a: 200 });
     let title = nd_text(ctx, 361.0, 262.0, 0.049, ND_WHITE);
     let list = nd_text(ctx, 361.0, ND_ROW_Y0, ND_ROW_FONT, ND_WHITE);
@@ -6616,7 +6628,7 @@ unsafe fn nd_setup(ctx: i32) {
     let hint = nd_text(ctx, 45.0, 452.0, 0.034, ND_DIM);
     nd_set(hint, "R: Quick Vault");
     (*hint).hidden = 0;
-    ND = Some(Nd { frame, plate, card, hilite, title, list, info, footer, open: None, age: 0, prev: [0; 4], hold: [false; 4], rows: std::vec::Vec::new(), ck: -1, since_rows: 0 });
+    ND = Some(Nd { frame, plate, card, portrait, portrait_scale, hilite, title, list, info, footer, open: None, age: 0, prev: [0; 4], hold: [false; 4], rows: std::vec::Vec::new(), ck: -1, since_rows: 0 });
 }
 
 /// The door a pad's R belongs to: in VS its own door (a human's); on a single-door select (1P, online) door 0 for the
@@ -6811,6 +6823,37 @@ unsafe fn nd_show(nd: &mut Nd, on: bool) {
             ext::HSD_JObjSetFlagsAll(nd.card, JOBJ_HIDDEN as u32);
         }
     }
+    // the portrait is nd_draw's (shown only for a row with its own CSP)
+    if !on && !nd.portrait.is_null() {
+        ext::HSD_JObjSetFlagsAll(nd.portrait, JOBJ_HIDDEN as u32);
+    }
+}
+
+/// The preview: an installed skin's own CSP over the card, else the card alone.
+unsafe fn nd_portrait(nd: &mut Nd, state: Option<super::nucleus_drawer::RowState>) {
+    if nd.portrait.is_null() {
+        return;
+    }
+    let img = match state {
+        Some(super::nucleus_drawer::RowState::Installed { costume }) if super::skins_view::is_skin(nd.ck, costume as i32) => skin_csp_image(nd.ck, costume as i32),
+        _ => null_mut(),
+    };
+    let mut t: *mut HSD_TObj = null_mut();
+    let mut area = 0;
+    if !img.is_null() {
+        mnCharSel_PcBestTex(nd.portrait, &mut t, &mut area, 0);
+    }
+    if img.is_null() || t.is_null() {
+        ext::HSD_JObjSetFlagsAll(nd.portrait, JOBJ_HIDDEN as u32);
+        return;
+    }
+    (*t).imagedesc = img;
+    // the inset is 16 x 10 units: keep the image's own aspect (a portrait CSP is narrower), same height
+    let aspect = (*img).width as f32 / ((*img).height.max(1)) as f32;
+    let mut sc = nd.portrait_scale;
+    sc.x *= (aspect / 1.6).min(1.0);
+    super::hsd::HSD_JObjSetScale(nd.portrait, &sc);
+    ext::HSD_JObjClearFlagsAll(nd.portrait, JOBJ_HIDDEN as u32);
 }
 
 /// The rows, the selection and the selected row's marks.
@@ -6828,6 +6871,7 @@ unsafe fn nd_draw(nd: &mut Nd) {
     }
     (*nd.hilite).hidden = nd.rows.is_empty() as u8;
     (*nd.hilite).pos_y = nd_y(ND_ROW_Y0 - 2.0 + d.sel.saturating_sub(d.top) as f32 * ND_ROW_DY);
+    nd_portrait(nd, nd.rows.get(d.sel as usize).map(|e| e.state));
     match nd.rows.get(d.sel as usize) {
         Some(e) => {
             // PROVISIONAL strings (owner review): nucleus_drawer::row_info

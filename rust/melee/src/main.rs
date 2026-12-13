@@ -676,14 +676,6 @@ fn main_inner() -> ExitCode {
     melee_modes::tu::slippi_css::init_host_cells();
     // text chat: its host state made now, and its key hook on the window (chat.rs)
     crate::chat::init();
-    // the CSS quick-vault drawer, the player's skin UI (on unless MELEE_QUICK_VAULT=0): installed and approved skins,
-    // installs off the game thread (skin_drawer.rs)
-    crate::skin_drawer::init();
-    if melee_modes::tu::nucleus_drawer::enabled() {
-        // the drawer's ~15 texts on top of the select's own: the scene's SisLib pool is retail-sized (x2 for 64-bit
-        // headers) and ran out ("Memory Empty"); twice that again while the drawer is on
-        unsafe { melee_runtime::tu::sislib::HSD_SISLIB_POOL_SCALE *= 2 };
-    }
     // the Slippi select's search, for this process only (its children get it only when they are the Slippi select's)
     crate::slippi_css_host::capture_inherited();
     // MELEE_AGENT_SLIPPI_DIRECT: the one line saying an agent run may reach one opponent over real Slippi Direct
@@ -789,6 +781,12 @@ fn main_inner() -> ExitCode {
     // one data home for every build (data_home.rs): the card, settings.cfg, the ladder account and the Slippi login,
     // after the launcher's and YouGame's own choices (each default only where its variable is unset)
     data_home::apply(&args);
+    // the CSS quick-vault drawer, the player's skin UI (on unless MELEE_QUICK_VAULT=0): initialized after settings.txt
+    // and data_home so any user mods_dir configuration applies
+    crate::skin_drawer::init();
+    if melee_modes::tu::nucleus_drawer::enabled() {
+        unsafe { melee_runtime::tu::sislib::HSD_SISLIB_POOL_SCALE *= 2 };
+    }
     // the Slippi online menus are on by default in a player's play runs (slippi_menus.rs); agent and test runs keep
     // the disc's menus unless they ask (their goldens and determinism pairs are of those)
     slippi_menus::set_play_run(args.first().map(String::as_str) == Some("play") && !data_home::agent_run(&args, &|k| std::env::var(k).ok()));
@@ -1140,6 +1138,16 @@ fn engine_gdmods_overlay(args: &[String]) -> Result<Option<melee_engine::gcm::Ov
     let Some(m) = mods else {
         melee_fighter::anim_override::install(Vec::new());
         melee_fighter::script_override::install(Vec::new());
+        if get("--mods").is_none() {
+            if let Some(dir) = crate::skin_store::player_mods_dir() {
+                melee_engine::skins_host::set_mods(Vec::new());
+                skin_share::install(&dir, iso_path(args).ok());
+                skin_guard::install(iso_path(args).ok());
+                melee_engine::skins_host::set_check_cache(Some(dir.join(".skins").join("checks.txt")), skin_share::SHARE_RULE);
+                skin_seed::start_at_launch(Some(dir));
+                return Ok(Some(Box::new(|path: &str| melee_engine::skins_host::lookup_live_file(path))));
+            }
+        }
         return Ok(None);
     };
     let mut m = m;
@@ -1197,7 +1205,7 @@ fn engine_gdmods_overlay(args: &[String]) -> Result<Option<melee_engine::gcm::Ov
     melee_engine::skins_host::set_check_cache(Some(m.dir.join(".skins").join("checks.txt")), skin_share::SHARE_RULE);
     // the site's approved seed skins, once a process, on a background thread (skin_seed.rs; MELEE_SKIN_SEEDS=0 opts out)
     skin_seed::start_at_launch(Some(m.dir.clone()));
-    Ok(Some(Box::new(move |path: &str| m.lookup(path).and_then(|p| std::fs::read(p).ok()))))
+    Ok(Some(Box::new(move |path: &str| m.lookup(path).and_then(|p| std::fs::read(p).ok()).or_else(|| melee_engine::skins_host::lookup_live_file(path)))))
 }
 
 /// Route the fighter code's `Replay_*` platform hooks (gw_replay.c) to `pl`: the recorded inputs of the frame being simulated.

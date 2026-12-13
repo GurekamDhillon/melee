@@ -6520,6 +6520,8 @@ struct Nd {
     since_rows: u32,
     /// Frames since the focused row took focus (its name's marquee).
     marquee_t: u32,
+    /// Last seen `skins_view::generation()`, to live-refresh an open drawer when new skins mount.
+    skin_gen: u64,
 }
 const ND_ROWS: usize = super::nucleus_drawer::Drawer::SHOWN;
 /// While a row is installing, the rows are asked for again this often (frames).
@@ -6659,7 +6661,7 @@ unsafe fn nd_setup(ctx: i32) {
     let hint = nd_text(ctx, 45.0, 452.0, 0.034, ND_DIM);
     nd_set(hint, "R: Quick Vault");
     (*hint).hidden = 0;
-    ND = Some(Nd { frame, plate, card, cover, portrait, portrait_scale, hilite, title, list, info, footer, open: None, age: 0, prev: [0; 4], hold: [false; 4], rows: std::vec::Vec::new(), ck: -1, since_rows: 0, marquee_t: 0 });
+    ND = Some(Nd { frame, plate, card, cover, portrait, portrait_scale, hilite, title, list, info, footer, open: None, age: 0, prev: [0; 4], hold: [false; 4], rows: std::vec::Vec::new(), ck: -1, since_rows: 0, marquee_t: 0, skin_gen: super::skins_view::generation() });
 }
 
 /// The door a pad's R belongs to: in VS its own door (a human's); on a single-door select (1P, online) door 0 for the
@@ -6735,10 +6737,13 @@ unsafe fn nd_frame_inner() {
         let di = d.door as usize;
         let act = if (*door(di)).sel_icon as i32 >= MNCS_NUM() { Act::Closed } else { d.step(trig, sy) };
         nd_swallow(port);
-        // an install in flight: ask for the rows again now and then (the worker moves it to installed)
+        // an install in flight or newly live-mounted skin: refresh rows so Installing/Staged becomes Installed
         nd.since_rows += 1;
-        if act == Act::None && nd.since_rows >= ND_REFRESH && nd.rows.iter().any(|r| r.state == RowState::Installing) {
+        let cur_gen = super::skins_view::generation();
+        let gen_changed = cur_gen != nd.skin_gen;
+        if act == Act::None && (gen_changed || (nd.since_rows >= ND_REFRESH && nd.rows.iter().any(|r| matches!(r.state, RowState::Installing | RowState::Staged)))) {
             nd.since_rows = 0;
+            nd.skin_gen = cur_gen;
             let mut rows = super::nucleus_drawer::rows(nd.ck);
             rows.truncate(255);
             if rows != nd.rows {
@@ -6837,6 +6842,7 @@ unsafe fn nd_frame_inner() {
                 nd.rows.truncate(255);
                 nd.since_rows = 0;
                 nd.marquee_t = 0;
+                nd.skin_gen = super::skins_view::generation();
                 // the row the door wears, if any
                 let mut d = Drawer::new(di as u8, port as u8, nd.rows.len() as u8);
                 let cur = (*door(di)).costume;

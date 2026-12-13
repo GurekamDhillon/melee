@@ -12,9 +12,9 @@ use melee_engine::skins_host::{hex32, SkinSource};
 use std::path::Path;
 use std::time::Duration;
 
-pub const MAX_SKINS: usize = 64;
+pub const MAX_SKINS: usize = 256;
 pub const MAX_BYTES: u64 = 100 << 20;
-pub const PACE: Duration = Duration::from_secs(2);
+pub const PACE: Duration = Duration::from_millis(350);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SeedResult {
@@ -201,6 +201,7 @@ pub fn start_at_launch(mods: Option<std::path::PathBuf>) {
                     })?;
                     let n = std::fs::metadata(st.cached(&s.sha256)).map_or(0, |m| m.len());
                     st.install(s).map_err(SeedErr::Other)?;
+                    crate::skin_drawer::note_installed_on_disk(&mods);
                     Ok(n)
                 },
                 // between downloads; and never during a netplay session (nucleus/mod.rs): a match waits it out
@@ -327,7 +328,15 @@ mod tests {
     #[test]
     fn caps_per_run() {
         let m = marker("caps");
-        let es: Vec<ApprovedEntry> = (0..70u8).map(|n| e(n, true)).collect();
+        let es: Vec<ApprovedEntry> = (0..MAX_SKINS + 6)
+            .map(|n| {
+                let mut row = e(0, true);
+                row.source.nucleus_file = n as i64 + 1;
+                row.source.sha256[0] = (n & 0xFF) as u8;
+                row.source.sha256[1] = (n >> 8) as u8;
+                row
+            })
+            .collect();
         let mut n = 0;
         let r = seed_skins(&m, list(1, es.clone()), &|_| false, &mut |_| {
             n += 1;

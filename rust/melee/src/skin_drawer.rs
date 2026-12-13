@@ -327,7 +327,7 @@ fn start_worker() {
             let st = crate::skin_store::Store::from_env(mods.clone());
             let r = st.install(&src).map(|_| ()).map_err(|e| e.to_string());
             match &r {
-                Ok(()) => eprintln!("skins: {} installed from the quick vault: shows from the next launch", src.short()),
+                Ok(()) => eprintln!("skins: {} installed from the quick vault", src.short()),
                 Err(e) => eprintln!("skins: {} not installed: {e}", src.short()),
             }
             let disk = mods.as_deref().map(crate::skin_store::installed_sources).unwrap_or_default();
@@ -336,6 +336,14 @@ fn start_worker() {
                 s.on_disk = disk;
             });
         }
+    });
+}
+
+/// Refresh the on-disk installed source list (called after background seeding installs a skin).
+pub(crate) fn note_installed_on_disk(mods: &std::path::Path) {
+    let disk = crate::skin_store::installed_sources(mods);
+    ST.with(|s| {
+        s.on_disk = disk;
     });
 }
 

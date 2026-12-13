@@ -1270,6 +1270,10 @@ impl RetailPlay {
             self.profile_test_stage();
         }
         self.session_exit();
+        if melee_engine::skins_host::pending_skins() > 0 && !gameplay && self.net.is_none() && self.feed.is_none() && self.sync.is_none() && !melee_modes::tu::slippi_css::block_unselect() {
+            let _h = SysHeap::enter();
+            let _ = melee_engine::skins_host::drain_pending();
+        }
         // the online menu's ladder row and the ladder's select (ladder_ranked.rs; nothing in an online fight)
         let fight = self.ladder_fight();
         let notice = self.ladder_ranked_tick(fight);

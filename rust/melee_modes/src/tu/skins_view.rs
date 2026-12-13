@@ -16,6 +16,12 @@ pub static mut ART_OPEN: Option<fn(i32, i32, i32) -> i32> = None;
 pub static mut NAME: Option<fn(i32, i32) -> Option<&'static str>> = None;
 /// skins_host `ShownSourceCK(..).is_some()`: the skin may leave this machine (sourced, skeleton verdict shareable).
 pub static mut ONLINE_SAFE: Option<fn(i32, i32) -> bool> = None;
+/// skins_host `generation()`: monotonically incremented whenever skin rows change.
+pub static mut GENERATION: Option<fn() -> u64> = None;
+
+pub fn generation() -> u64 {
+    unsafe { GENERATION }.map_or(0, |f| f())
+}
 
 /// The fighter's own (retail) costume count, from the game's table (`lbl_803D51A0[ckind][0]`); None past the cast.
 pub fn retail_count(ck: i32) -> Option<i32> {

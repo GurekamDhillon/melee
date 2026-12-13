@@ -1170,6 +1170,39 @@ pub fn ftData_PcInstallRows(fk: i32, native: i32, have: i32, native_at: StringAt
     }
 }
 
+/// Whether `ftData_MexInitKinds` has run and installed the initial costume tables.
+pub fn ftData_MexInitDone() -> bool {
+    unsafe { MEX_INIT_DONE }
+}
+
+/// Append live-installed skin descriptors for fighter `fk`, preserving all already-installed rows.
+pub fn ftData_PcAppendSkins(fk: i32, new_total: i32) {
+    melee_core::ct!("ftData_PcAppendSkins");
+    let k = fk as usize;
+    unsafe {
+        if !MEX_INIT_DONE || fk < 0 || k >= KMAX || ftData_803C2360[k].is_null() {
+            return;
+        }
+        let have = CostumeListsForeachCharacter[k].numCostumes as i32;
+        if new_total <= have || new_total > 255 {
+            return;
+        }
+        fn append_string(internal: i32, c: i32, which: i32) -> *const c_char {
+            ext::Skins_String(internal, c, which)
+        }
+        ftData_PcInstallCostumes(fk, new_total, have, append_string, fk, pc_costume_alloc);
+        let rows = ftData_803C2360[k];
+        for c in have..new_total {
+            let row = &mut *rows.add(c as usize);
+            if row.dat_filename.is_null() {
+                row.dat_filename = (*rows).dat_filename;
+                row.joint_name = (*rows).joint_name;
+                row.matanim_joint_name = (*rows).matanim_joint_name;
+            }
+        }
+    }
+}
+
 
 /// The value `ftData_MexInitKinds` would install from m-ex `fighter_function` slot `idx` for retail kind `fk`
 /// (0..=26): the native table entry as a pointer. The host's m-ex bridge maps a vanilla guest address that MxDt.dat gives
@@ -1328,11 +1361,12 @@ pub fn ftData_MexInitKinds() {
             if ncost < have {
                 ncost = have;
             }
-            if ncost <= have && ext::Skins_Added(slot) == 0 {
+            let skins_added = ext::Skins_Added(slot);
+            if ncost <= have && skins_added == 0 {
                 continue;
             }
             ftData_PcInstallRows(slot, ncost, have, ext::Mex_FtCostumeString, slot);
-            report(format!("gw: retail kind {slot}: {} costumes ({have} preserved)\n", ncost + ext::Skins_Added(slot)));
+            report(format!("gw: retail kind {slot}: {} costumes ({have} preserved)\n", ncost + skins_added));
         }
         let count = ext::Skins255_TestCount();
         let have = CostumeListsForeachCharacter[Ft_Kind_Mario as usize].numCostumes as i32;

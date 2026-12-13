@@ -80,6 +80,9 @@ def build_exe(plat):
         for f in {frm, frm.replace("\\", "/")}:
             flags.append(f"--remap-path-prefix={f}={to}")
     env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
+    env.setdefault("MELEE_LADDER_ISSUER", "https://auth.gsd.sh")
+    env.setdefault("MELEE_LADDER_CLIENT_ID", "402799602538983427")
+    env.setdefault("MELEE_LADDER_PROJECT_ID", "399827040758411267")
     jobs = os.environ.get("MELEE_RELEASE_JOBS", "8")
     subprocess.check_call(["cargo", "build", "-j", jobs, "--release", "-p", "melee", "--features", "real-net"], cwd=os.path.join(REPO, "rust"), env=env)
     exe = os.path.join(target, "release", PLATFORMS[plat][1])

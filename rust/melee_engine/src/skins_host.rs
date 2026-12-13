@@ -1522,12 +1522,26 @@ pub fn pending_skins() -> usize {
     PENDING.with(|q| q.len())
 }
 
+/// Live-mounted skin generations (monotonically incremented whenever live rows are appended).
+static LIVE_GEN: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+/// Files from live-mounted skin mods (`rel lowercase -> host path`) so `Disc::read` resolves them without rebooting.
+static LIVE_FILES: crate::arena::SysStatic<Vec<(String, std::path::PathBuf)>> = crate::arena::SysStatic::new(Vec::new);
+
+pub fn generation() -> u64 {
+    LIVE_GEN.load(core::sync::atomic::Ordering::Relaxed)
+}
+
+/// Resolve a live-mounted skin payload file (`skins/<id>/skin.dat` or `partner.dat`) if staged during this run.
+pub fn lookup_live_file(path: &str) -> Option<Vec<u8>> {
+    let key = path.trim_start_matches(['/', '\\']).replace('\\', "/").to_ascii_lowercase();
+    let host = LIVE_FILES.with(|v| v.iter().rev().find(|(k, _)| k == &key).map(|(_, p)| p.clone()))?;
+    std::fs::read(host).ok()
+}
+
 /// The game thread's between-matches point (scene end, the menus' per-frame pump). Before the engine has its costume
 /// table (the CLI, replay and clip setup), queued skins join the mounted set and the registry is rebuilt. Once the
-/// engine runs, the costume descriptors (ftdata's per-kind file / joint rows, built once by ftData_MexInitKinds from
-/// this registry) are fixed for the process: re-indexing the registry then would point an index at another skin's
-/// files. So a skin installed in a running game is mounted by the next start, and the queue is cleared with one log
-/// line. Ok(n) = skins taken into the registry now; Err = not between matches, the queue is kept.
+/// engine runs, queued skins that pass validation are appended after each fighter's existing rows so no costume index
+/// moves (`drain_pending` returns the count added). Err = in a match or online rollback game; queue is kept.
 pub fn drain_pending() -> Result<usize, &'static str> {
     if pending_skins() == 0 {
         return Ok(0);
@@ -1536,8 +1550,7 @@ pub fn drain_pending() -> Result<usize, &'static str> {
     let taken: Vec<SkinMod> = PENDING.with(|q| q.drain(..).collect());
     let n = taken.len();
     if engine_has_costumes() {
-        eprintln!("skins: {n} installed skin(s) show from the next start (the costume table is fixed while the game runs)");
-        return Ok(0);
+        return Ok(append_pending_live(&taken));
     }
     for m in taken {
         add_session_skin(m);
@@ -1546,14 +1559,203 @@ pub fn drain_pending() -> Result<usize, &'static str> {
     Ok(n)
 }
 
+fn append_pending_live(taken: &[SkinMod]) -> usize {
+    unsafe {
+        let mut added_mods = 0usize;
+        let mut added_rows = 0usize;
+        let mut changed_fks: Vec<(i32, i32, i32)> = Vec::new();
+        crate::snap_host::host_heap(|| {
+            let new_mods: Vec<SkinMod> = taken
+                .iter()
+                .filter(|m| !MODS.iter().any(|x| x.id.eq_ignore_ascii_case(&m.id)))
+                .cloned()
+                .collect();
+            if new_mods.is_empty() {
+                return;
+            }
+            let (checks, guard) = {
+                let ck = match &*core::ptr::addr_of!(CHECK_CACHE) {
+                    Some((p, v)) => crate::skin_checks::CheckStore::load(p, v),
+                    None => crate::skin_checks::CheckStore::off(),
+                };
+                (ck, (*core::ptr::addr_of!(GUARD)).as_ref())
+            };
+            let mut tmp = Reg { checks, guard, ..Reg::default() };
+            let mut read_ok_mods: Vec<SkinMod> = Vec::new();
+            for m in &new_mods {
+                let text = melee_core::inlimits::read_capped(&m.dir.join("mod.json"), 1 << 20).ok();
+                let n = match text {
+                    Some(t) => read_text(&mut tmp, &m.id, &m.payload, &t, &HostTargets),
+                    None => {
+                        tmp.log.push(format!("skins: {}: mod.json cannot be read", m.id));
+                        0
+                    }
+                };
+                if n > 0 {
+                    read_ok_mods.push(m.clone());
+                }
+            }
+            let mut ck = std::mem::take(&mut tmp.checks);
+            tmp.guard = None;
+            if ck.enabled() {
+                ck.save();
+            }
+            for l in &tmp.log {
+                eprintln!("{l}");
+            }
+            if tmp.c.is_empty() {
+                return;
+            }
+            Ensure();
+            let Some(reg) = REG.as_mut() else { return };
+            let old_totals: [i32; SK_FK_MAX] = core::array::from_fn(|f| reg.total(f as i32));
+            let mut rows = core::mem::take(&mut tmp.c);
+            rows.sort_by(sk_cmp);
+            let mut added_share: Vec<ShareRow> = Vec::new();
+            let mut live_paths: Vec<(String, std::path::PathBuf)> = Vec::new();
+            for s in rows {
+                let fk = s.fk;
+                let f = fk as usize;
+                if fk < 0 || f >= SK_FK_MAX || sk_is_partner_kind(fk) {
+                    continue;
+                }
+                if reg.base[f] <= 0 {
+                    let b = costume_native_count(fk);
+                    if b <= 0 {
+                        continue;
+                    }
+                    reg.base[f] = b;
+                }
+                let idx = reg.base[f] + reg.added[f];
+                if idx >= SK_CAP {
+                    continue;
+                }
+                let mut r = s;
+                r.index = idx;
+                if let Some(src) = r.source {
+                    added_share.push(ShareRow {
+                        fk: r.fk,
+                        index: r.index,
+                        like: if r.like >= 0 && r.like < reg.base[f] { r.like } else { 0 },
+                        file: r.payload.join(&r.file),
+                        partner_fk: sk_partner_of(r.fk),
+                        pfile: r.partner.then(|| r.payload.join(&r.pfile)),
+                        source: src,
+                    });
+                }
+                if !r.file.is_empty() {
+                    live_paths.push((r.file.replace('\\', "/").to_ascii_lowercase(), r.payload.join(&r.file)));
+                }
+                if r.partner && !r.pfile.is_empty() {
+                    live_paths.push((r.pfile.replace('\\', "/").to_ascii_lowercase(), r.payload.join(&r.pfile)));
+                }
+                reg.added[f] += 1;
+                reg.c.push(r.clone());
+                added_rows += 1;
+                let partner = sk_partner_of(fk);
+                if partner >= 0 {
+                    if reg.base[partner as usize] <= 0 {
+                        reg.base[partner as usize] = costume_native_count(partner);
+                    }
+                    if reg.base[partner as usize] == reg.base[f] {
+                        let mut p = r;
+                        p.fk = partner;
+                        p.partner_row = true;
+                        p.team = -1;
+                        if p.partner {
+                            p.file = p.pfile.clone();
+                            p.joint = p.pjoint.clone();
+                            p.matanim = p.pmat.clone();
+                        } else {
+                            p.file.clear();
+                            p.joint.clear();
+                            p.matanim.clear();
+                        }
+                        p.csp.clear();
+                        p.stock.clear();
+                        reg.added[partner as usize] += 1;
+                        reg.c.push(p);
+                    }
+                }
+            }
+            if added_rows == 0 {
+                return;
+            }
+            reg.c.sort_by(|a, b| a.fk.cmp(&b.fk).then(a.index.cmp(&b.index)));
+            reg.first = [-1; SK_FK_MAX];
+            for (i, row) in reg.c.iter().enumerate() {
+                let f = row.fk as usize;
+                if reg.first[f] < 0 {
+                    reg.first[f] = i as i32;
+                }
+            }
+            if let Some(j) = JUDGE.as_ref() {
+                if !added_share.is_empty() {
+                    let verdicts = j(&added_share);
+                    for (sr, ok) in added_share.iter().zip(verdicts) {
+                        reg.set_shareable(sr.fk, sr.index, ok);
+                    }
+                }
+            }
+            melee_runtime::tu::mex_data::SKINS = Some(melee_runtime::tu::mex_data::SkinRegistry {
+                base: reg.base.to_vec(),
+                rows: reg.c.iter().map(|c| melee_runtime::tu::mex_data::SkinRow { fk: c.fk, index: c.index, like: c.like, kirby_hat: c.kirby_hat }).collect(),
+            });
+            for m in read_ok_mods {
+                if !MODS.iter().any(|x| x.id.eq_ignore_ascii_case(&m.id)) {
+                    MODS.push(m);
+                    added_mods += 1;
+                }
+            }
+            if !live_paths.is_empty() {
+                LIVE_FILES.with(|v| v.extend(live_paths));
+            }
+            for f in 0..SK_FK_MAX {
+                let new_t = reg.total(f as i32);
+                if new_t > old_totals[f] {
+                    changed_fks.push((f as i32, new_t, old_totals[f]));
+                }
+            }
+        });
+        if melee_fighter::tu::ftdata::ftData_MexInitDone() {
+            for &(fk, new_total, _old_total) in &changed_fks {
+                if fk >= 0 && (fk as usize) < melee_fighter::tu::ftdata::CostumeListsForeachCharacter.len()
+                    && melee_fighter::tu::ftdata::CostumeListsForeachCharacter[fk as usize].numCostumes > 0
+                {
+                    melee_fighter::tu::ftdata::ftData_PcAppendSkins(fk, new_total);
+                }
+            }
+        }
+        if added_rows > 0 {
+            LIVE_GEN.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+            eprintln!("skins: live-mounted {} skin(s) ({} mod(s)) across {} fighter(s)", added_rows, added_mods, changed_fks.len());
+        }
+        added_rows
+    }
+}
+
 /// The engine installed its costume table (ftdata): from then on the registry's indices are in use.
 fn engine_has_costumes() -> bool {
     unsafe { melee_fighter::tu::ftdata::CostumeListsForeachCharacter[0].numCostumes != 0 }
 }
 fn launched_or_loaded() -> bool {
     unsafe {
+        if LAUNCHED {
+            return true;
+        }
         let head = melee_runtime::tu::gobj_native::HSD_GObjPLinkHead;
-        (!head.is_null() && !(*head.add(melee_types::HSD_GOBJ_PLINK_FIGHTER as usize)).is_null()) || LAUNCHED
+        let max = melee_runtime::tu::gobj_native::HSD_GObjLibInitData.p_link_max as usize;
+        if head.is_null() || max < melee_types::HSD_GOBJ_PLINK_FIGHTER as usize {
+            return false;
+        }
+        let mut g = *head.add(melee_types::HSD_GOBJ_PLINK_FIGHTER as usize);
+        while !g.is_null() {
+            if (*g).classifier == melee_types::HSD_GOBJ_CLASS_FIGHTER as u16 {
+                return true;
+            }
+            g = (*g).next;
+        }
+        false
     }
 }
 fn rollback_live() -> bool {
@@ -1709,6 +1911,7 @@ pub fn install() {
         sv::ART_OPEN = Some(ArtOpenCK);
         sv::NAME = Some(NameCK);
         sv::ONLINE_SAFE = Some(|ck, c| ShownSourceCK(ck, c).is_some());
+        sv::GENERATION = Some(generation);
         melee_runtime::tu::mex_data::SKINS_ENSURE = Some(Ensure);
     }
 }
@@ -2431,6 +2634,72 @@ mod tests {
     }
 
     #[test]
+    fn live_append_mounts_valid_skin_after_boot() {
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+        let root = std::env::temp_dir().join(format!("skins_live_append_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mod_dir = root.join("skins-nucleus-live1");
+        let payload = mod_dir.join("files");
+        std::fs::create_dir_all(payload.join("s")).unwrap();
+        let dbytes = dat(&["J"], b"live_skin_payload");
+        std::fs::write(payload.join("s/live.dat"), &dbytes).unwrap();
+        std::fs::write(
+            mod_dir.join("mod.json"),
+            r#"{"skin":{"format":1,"target":{"retail":"mario"},"costumes":[{"name":"Live Skin","file":"s/live.dat","joint":"J","like":1}]}}"#,
+        )
+        .unwrap();
+
+        struct Restore {
+            prev_n: usize,
+            num: u8,
+            rows: *mut melee_types::Fighter_CostumeStrings,
+            list: *mut melee_types::UnkCostumeStruct,
+            root: std::path::PathBuf,
+        }
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                PENDING.with(|q| q.clear());
+                unsafe {
+                    melee_fighter::tu::ftdata::CostumeListsForeachCharacter[0].numCostumes = self.num;
+                    melee_fighter::tu::ftdata::CostumeListsForeachCharacter[0].costume_list = self.list;
+                    melee_fighter::tu::ftdata::ftData_803C2360[0] = self.rows;
+                    MODS.truncate(self.prev_n);
+                }
+                LIVE_FILES.with(|v| v.clear());
+                scene_ended();
+                install_for_test(None);
+                let _ = std::fs::remove_dir_all(&self.root);
+            }
+        }
+        let _restore = unsafe {
+            Restore {
+                prev_n: MODS.len(),
+                num: melee_fighter::tu::ftdata::CostumeListsForeachCharacter[0].numCostumes,
+                rows: melee_fighter::tu::ftdata::ftData_803C2360[0],
+                list: melee_fighter::tu::ftdata::CostumeListsForeachCharacter[0].costume_list,
+                root: root.clone(),
+            }
+        };
+        PENDING.with(|q| q.clear());
+        scene_ended();
+        unsafe {
+            melee_fighter::tu::ftdata::CostumeListsForeachCharacter[0].numCostumes = 5;
+            // null rows pointer keeps ftData_PcAppendSkins a safe no-op for the unit test without a boot heap
+            melee_fighter::tu::ftdata::ftData_803C2360[0] = core::ptr::null_mut();
+        }
+        let mut empty_reg = Reg::default();
+        empty_reg.finalize(&base_fn, &name_fn);
+        install_for_test(Some(empty_reg));
+        let gen0 = generation();
+        queue_session_skin(SkinMod { id: "skins-nucleus-live1".into(), dir: mod_dir.clone(), payload: payload.clone() });
+        assert_eq!(drain_pending(), Ok(1));
+        assert!(generation() > gen0);
+        assert_eq!(Total(0), 6);
+        assert_eq!(NameCK(8, 5), Some("Live Skin"));
+        assert_eq!(lookup_live_file("s/live.dat"), Some(dbytes));
+    }
+
+    #[test]
     fn sourced_popo_without_partner_is_refused() {
         let root = src_dir("popo");
         let sha = h(&costume_a());
@@ -2471,7 +2740,7 @@ mod tests {
         assert_eq!((scene_color(0, CK_FOX, 0), scene_color(1, CK_FOX, 0)), (5, 5));
         assert_eq!(Count(), before);
         assert_eq!(Total(1), 7);
-        set_port_override([None; 4]);
+        scene_ended();
         install_for_test(None);
     }
 

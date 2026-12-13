@@ -94,12 +94,26 @@ pub struct Oidc {
     pub project_id: Option<String>,
 }
 
+/// Default OIDC configuration for `https://melee.rs` (overrideable via environment or `settings.cfg`).
+pub const DEFAULT_ISSUER: &str = "https://auth.gsd.sh";
+pub const DEFAULT_CLIENT_ID: &str = "402799602538983427";
+pub const DEFAULT_PROJECT_ID: &str = "399827040758411267";
+
 /// Built-in values (set at build time for a release: `MELEE_LADDER_ISSUER`, `MELEE_LADDER_CLIENT_ID`,
 /// `MELEE_LADDER_PROJECT_ID`, in the environment cargo builds this crate in); the environment and the caller's settings
 /// (the game: settings.cfg's `ladder_issuer`, `ladder_client_id`, `ladder_project_id`) win over them.
-const BUILT_ISSUER: Option<&str> = option_env!("MELEE_LADDER_ISSUER");
-const BUILT_CLIENT_ID: Option<&str> = option_env!("MELEE_LADDER_CLIENT_ID");
-const BUILT_PROJECT_ID: Option<&str> = option_env!("MELEE_LADDER_PROJECT_ID");
+const BUILT_ISSUER: Option<&str> = match option_env!("MELEE_LADDER_ISSUER") {
+    Some(v) => Some(v),
+    None => Some(DEFAULT_ISSUER),
+};
+const BUILT_CLIENT_ID: Option<&str> = match option_env!("MELEE_LADDER_CLIENT_ID") {
+    Some(v) => Some(v),
+    None => Some(DEFAULT_CLIENT_ID),
+};
+const BUILT_PROJECT_ID: Option<&str> = match option_env!("MELEE_LADDER_PROJECT_ID") {
+    Some(v) => Some(v),
+    None => Some(DEFAULT_PROJECT_ID),
+};
 
 /// A configured value: the environment's `env`, else the caller's setting `key` (`settings(key)`: the raw stored
 /// value, None when the key is not there; asked only when the environment has no value), else the built-in one.

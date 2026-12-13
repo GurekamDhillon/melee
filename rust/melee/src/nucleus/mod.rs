@@ -950,6 +950,10 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
                 if u.is_empty() {
                     return None;
                 }
+                // the skin carries it (skin_store::write_mod): only the Nucleus media host's pictures
+                if !catalog::media_full(u).starts_with(catalog::MEDIA_BASE) {
+                    return None;
+                }
                 let path = sh.p("art").join(format!("{}_{kind}.png", f.id));
                 if let Ok(b) = std::fs::read(&path) {
                     return Some(b);

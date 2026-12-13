@@ -183,9 +183,12 @@ pub fn device_port(pads: &PadSystem, device: Device, prefer: Option<usize>, owne
                 })
             };
             let cand: Vec<usize> = (0..4).filter(|&i| ours(i)).collect();
-            prefer
+            if let Some(p) = prefer {
+                // the picked pad went away (unplugged, or the adapter took its port): no other pad takes its place
+                return cand.contains(&p).then_some(p);
+            }
+            owner
                 .filter(|p| cand.contains(p))
-                .or(owner.filter(|p| cand.contains(p)))
                 .or_else(|| cand.iter().copied().find(|&i| busy(i)))
                 .or(cand.first().copied())
         }

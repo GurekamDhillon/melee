@@ -2410,7 +2410,8 @@ mod tests {
         assert_eq!(device_port(&pads, Device::Pad(Family::XInput), Some(0), None), Some(0), "once picked it stays (player 2 pressing)");
         let keep = pads.sources;
         pads.sources[1] = Source::Adapter;
-        assert_eq!(device_port(&pads, Device::Pad(Family::XInput), Some(1), None), Some(0), "port 2 is the adapter's now");
+        assert_eq!(device_port(&pads, Device::Pad(Family::XInput), Some(1), None), None, "port 2 is the adapter's now: nobody takes its place");
+        assert_eq!(device_port(&pads, Device::Pad(Family::XInput), None, None), Some(0), "a new pick finds port 1");
         pads.sources[0] = Source::Adapter;
         assert_eq!(device_port(&pads, Device::Pad(Family::XInput), None, None), None);
         pads.sources = keep;
@@ -2484,6 +2485,16 @@ mod tests {
         o.controls.online_fight = true;
         step(&mut o, &mut pads, &xbox, &[]);
         assert!(o.controls.view.is_none());
+        // in a fight a row edit writes nothing, and a press-to-bind is cancelled without masking the pad in use
+        let before = std::fs::read_to_string(dir.join("controllers.ini")).ok();
+        assert!(o.step_row(&format!("{}2", cp::BIND), 1));
+        step(&mut o, &mut pads, &xbox, &[]);
+        assert_eq!(std::fs::read_to_string(dir.join("controllers.ini")).ok(), before);
+        o.row = o.rows().iter().position(|r| r.key == format!("{}0", cp::BIND)).unwrap();
+        step(&mut o, &mut pads, &press(NativeButton::North), &[A]);
+        let (_, _, m) = step(&mut o, &mut pads, &press(NativeButton::North), &[]);
+        assert!(o.listening().is_none() && o.controls.mask_port.is_none());
+        assert_eq!((m[0], m[1]), (0, 0), "the fighting pads are never masked");
         o.controls.online_fight = false;
         // a section written by hand as [profile XInput]: the family's own (no "other profile" refusal)
         std::fs::write(dir.join("controllers.ini"), "[profile XInput]\nmatch = xinput\nstick_deadzone = 0.20\n").unwrap();

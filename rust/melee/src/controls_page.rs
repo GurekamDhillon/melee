@@ -341,6 +341,23 @@ pub fn tick(o: &mut Overlay, pads: &mut PadSystem, live: &[melee_types::PADStatu
         o.controls.mask_port = None;
         return wrote;
     }
+    // an online fight: no view, remap pass or press-to-bind (they write controllers.ini); before the mask below, so a
+    // cancelled one never masks the fighter's pad
+    if o.controls.online_fight && (o.controls.view.is_some() || o.controls.remap.is_some()) {
+        // an online fight started with a view or a remap pass open: they wait for the menus
+        o.controls.view = None;
+        if o.controls.remap.take().is_some() && o.listening().is_some() {
+            o.finish_listen(None);
+            o.controls.listen = None;
+        }
+        o.set_notice(FIGHT_NOTICE);
+    }
+    if o.controls.online_fight && o.listening().is_some() {
+        // a press-to-bind writes its file too: not in an online fight
+        o.finish_listen(None);
+        o.controls.listen = None;
+        o.set_notice(FIGHT_NOTICE);
+    }
     // the device a view or a press-to-bind reads: masked from the game while it does (settings_overlay.rs input)
     o.controls.mask_port = if o.controls.view.is_some() || o.listening().is_some() || o.controls.remap.is_some() {
         let p = o.controls.device.and_then(|d| crate::controls_view::device_port(pads, d, o.controls.view_port, o.owner_port()));
@@ -394,21 +411,6 @@ pub fn tick(o: &mut Overlay, pads: &mut PadSystem, live: &[melee_types::PADStatu
             }
         }
         _ => {}
-    }
-    if o.controls.online_fight && (o.controls.view.is_some() || o.controls.remap.is_some()) {
-        // an online fight started with a view or a remap pass open: they wait for the menus
-        o.controls.view = None;
-        if o.controls.remap.take().is_some() && o.listening().is_some() {
-            o.finish_listen(None);
-            o.controls.listen = None;
-        }
-        o.set_notice(FIGHT_NOTICE);
-    }
-    if o.controls.online_fight && o.listening().is_some() {
-        // a press-to-bind writes its file too: not in an online fight
-        o.finish_listen(None);
-        o.controls.listen = None;
-        o.set_notice(FIGHT_NOTICE);
     }
     if o.page_name() != PAGE {
         return wrote;
@@ -505,7 +507,10 @@ fn apply(o: &mut Overlay, pads: &mut PadSystem, c: &Change) -> bool {
         o.set_notice("Let go of everything");
         return false;
     }
-    if o.controls.online_fight && [LIVE, CALIB, REMAP].iter().any(|k| key == format!("action:{k}")) {
+    if o.controls.online_fight && key != format!("action:{RECAL}") && (own_file(key) || key.starts_with("action:ctl_")) {
+        // every edit of this page reads or writes its files (controllers.ini, port-controls.ini): not in an online
+        // fight; the rows show the files' values again at the menus
+        o.controls.dirty = true;
         o.set_notice(FIGHT_NOTICE);
         return false;
     }

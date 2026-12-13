@@ -350,6 +350,8 @@ pub struct Bot {
     exc_t: u32,
     last_jump: Option<u64>,
     up_b_at: Option<u64>,
+    /// the aimed up-B's target, chosen at its press and kept through the charge (it must not flip mid-charge)
+    up_b_target: (f32, f32),
     ledge_t: u32,
     last_hit: u64,
     falls: i32,
@@ -384,6 +386,7 @@ impl Bot {
             exc_t: 0,
             last_jump: None,
             up_b_at: None,
+            up_b_target: (0.0, 0.0),
             ledge_t: 0,
             last_hit: 0,
             falls: -1,
@@ -569,6 +572,10 @@ impl Bot {
         }
         if self.wander > 0 {
             self.wander -= 1;
+            // on a platform (a centred one, Yoshi's Story's top, is all within the walk's |x| <= 8): drop through
+            if !me.air && me.y > s.ground + 10.0 {
+                return Pad::stick(0, if self.wander % 8 < 2 && (actionable(me.action) || me.iasa) { -100 } else { 0 });
+            }
             if !me.air && me.x.abs() > 8.0 {
                 return Pad::stick(center * 60, 0);
             }
@@ -784,7 +791,7 @@ impl Bot {
         // in the up-B (a special state since we pressed it): keep the aim, the charge reads it at its end
         if let Some(t0) = self.up_b_at {
             if me.action >= AS_SPECIAL_FIRST && now - t0 < 120 {
-                return self.aim(me, s, upb);
+                return self.aim(me, s, upb, Some(self.up_b_target));
             }
             if (AS_FALL_SPECIAL..=AS_FALL_SPECIAL_B).contains(&me.action) {
                 return Pad::stick(center * 100, 0);
@@ -800,17 +807,26 @@ impl Bot {
         if !jumps_left && self.up_b_at.is_none() && upb != UpB::None && falling {
             let (dx, dy) = (ledge_x - me.x, s.ground - me.y);
             let reach = (dx * dx + dy * dy).sqrt();
+            let _ = reach;
+            let target = aim_target(me, s);
             let go = match upb {
-                // (above the ledge's height it drifts in unless the stage is too far for that)
-                UpB::Aimed => (reach < up_b_reach(me.kind) && me.y < s.ground + 10.0) || me.y < s.ground - 25.0 || gap > up_b_reach(me.kind) * 0.8,
+                // the target it would aim at within the up-B's reach, and either low (at or under the ledge's height) or
+                // far enough out that drifting in will not do; else it drifts in and falls closer. Under 25 units
+                // below the stage's top it goes whatever the distance.
+                UpB::Aimed => {
+                    let (tdx, tdy) = (target.0 - me.x, target.1 - me.y);
+                    let d = (tdx * tdx + tdy * tdy).sqrt();
+                    (d < up_b_reach(me.kind) && (me.y < s.ground + 10.0 || gap > up_b_reach(me.kind) * 0.5)) || me.y < s.ground - 25.0
+                }
                 _ => me.y < s.ground + 8.0,
             };
             if go {
                 self.up_b_at = Some(now);
+                self.up_b_target = target;
                 self.c.up_bs += 1;
                 // the press itself straight up (a stick under the special threshold reads as side-B or down-B); the
                 // aim follows on the charge's frames (Fox / Falco read it at the charge's end, the teleports later)
-                let mut p = if upb == UpB::Aimed { Pad::stick(0, 90) } else { self.aim(me, s, upb) };
+                let mut p = if upb == UpB::Aimed { Pad::stick(0, 90) } else { self.aim(me, s, upb, None) };
                 p.buttons = BTN_B;
                 return p;
             }
@@ -819,13 +835,10 @@ impl Bot {
     }
 
     /// The up-B's stick: aimed at a point just above the ledge (from under the stage: out and up), else up and in.
-    fn aim(&self, me: &Fighter, s: Stage, upb: UpB) -> Pad {
-        let side = if me.x > 0.0 { 1.0 } else { -1.0 };
+    fn aim(&self, me: &Fighter, s: Stage, upb: UpB, target: Option<(f32, f32)>) -> Pad {
         match upb {
             UpB::Aimed => {
-                // from below the stage's top: just above the ledge; from above it: onto the stage, well inside (the
-                // ledge may be taken, and a dash down past it falls)
-                let (tx, ty) = if me.y > s.ground + 5.0 { (side * (s.edge - 20.0), s.ground + 5.0) } else { (side * (s.edge + 2.0), s.ground + 12.0) };
+                let (tx, ty) = target.unwrap_or_else(|| aim_target(me, s));
                 let (dx, dy) = (tx - me.x, ty - me.y);
                 let n = (dx * dx + dy * dy).sqrt().max(0.001);
                 Pad::stick((dx / n * 95.0) as i32, (dy / n * 95.0) as i32)
@@ -837,6 +850,17 @@ impl Bot {
                 Pad::stick(home(me, s) * sx, if sx > 60 { 70 } else { 90 })
             }
         }
+    }
+}
+
+/// The aimed up-B's target: from below the stage's top, just above the ledge; from above it, onto the stage well
+/// inside (the ledge may be taken, and a dash down past it falls).
+fn aim_target(me: &Fighter, s: Stage) -> (f32, f32) {
+    let side = if me.x > 0.0 { 1.0 } else { -1.0 };
+    if me.y > s.ground + 5.0 {
+        (side * (s.edge - 20.0), s.ground + 5.0)
+    } else {
+        (side * (s.edge + 2.0), s.ground + 12.0)
     }
 }
 
@@ -1376,13 +1400,60 @@ mod tests {
         let p = b.step(&view(me, f(0.0, 0.0), GR_BATTLE)).unwrap();
         assert_eq!(p.buttons & BTN_B, 0);
         assert!(p.sx > 0);
-        // high and far: the up-B, aimed down into the stage, not past the ledge
+        // high and far, the inside target out of reach (87 > 70): still drifting
         let me = Fighter { x: -(s.edge + 60.0), ..me };
+        assert_eq!(b.step(&view(me, f(0.0, 0.0), GR_BATTLE)).unwrap().buttons & BTN_B, 0);
+        // far out and above the stage with the target in reach (62): the up-B, aimed down into the stage
+        let me = Fighter { x: -(s.edge + 40.0), y: s.ground + 20.0, ..me };
         assert_eq!(b.step(&view(me, f(0.0, 0.0), GR_BATTLE)).unwrap().buttons, BTN_B);
         let p = b.step(&view(Fighter { action: 360, ..me }, f(0.0, 0.0), GR_BATTLE)).unwrap();
         assert!(p.sx > 0 && p.sy < 0, "{p:?}");
         let dx = -(s.edge - 20.0) - me.x;
         assert!((p.sx as f32 / p.sy as f32 - dx / (s.ground + 5.0 - me.y)).abs() < 0.1);
+    }
+
+    #[test]
+    fn high_and_out_it_waits_until_the_target_is_in_reach() {
+        let s = stage_of(GR_BATTLE, None);
+        // Falco 41 out and 60 up: the onto-the-stage target is 82 away (reach 50): no up-B yet
+        let mut b = Bot::new(0, 1, 3, None);
+        let me = Fighter { kind: FT_FALCO, air: true, vy: -1.0, jumps_used: 2, ..f(s.edge + 41.0, s.ground + 60.0) };
+        let p = b.step(&view(me, f(0.0, 0.0), GR_BATTLE)).unwrap();
+        assert_eq!(p.buttons & BTN_B, 0, "{p:?}");
+        assert!(p.sx < 0);
+        // Pikachu 28 out at any height: not while the target is out of reach
+        let mut b = Bot::new(0, 1, 3, None);
+        let me = Fighter { kind: FT_PIKACHU, air: true, vy: -1.0, jumps_used: 2, ..f(-(s.edge + 28.0), s.ground + 50.0) };
+        assert_eq!(b.step(&view(me, f(0.0, 0.0), GR_BATTLE)).unwrap().buttons & BTN_B, 0);
+        // falling to the ledge's height: it goes
+        let me = Fighter { y: s.ground + 2.0, ..me };
+        assert_eq!(b.step(&view(me, f(0.0, 0.0), GR_BATTLE)).unwrap().buttons, BTN_B);
+    }
+
+    #[test]
+    fn the_aim_is_latched_through_the_charge() {
+        let s = stage_of(GR_BATTLE, None);
+        let mut b = Bot::new(0, 1, 3, None);
+        let me = Fighter { air: true, vy: -1.0, jumps_used: 2, ..f(s.edge + 30.0, s.ground + 4.0) };
+        assert_eq!(b.step(&view(me, f(0.0, 0.0), GR_BATTLE)).unwrap().buttons, BTN_B);
+        // the charge lifts it over ground + 5: the target stays the ledge's (in and up), not the inside one (in and down)
+        let me = Fighter { action: 360, y: s.ground + 7.0, ..me };
+        let p = b.step(&view(me, f(0.0, 0.0), GR_BATTLE)).unwrap();
+        assert!(p.sx < 0 && p.sy > 0, "{p:?}");
+    }
+
+    #[test]
+    fn a_stall_on_a_centred_platform_drops_through() {
+        let s = stage_of(GR_STORY, None);
+        let mut b = Bot::new(0, 1, 3, None);
+        // the opponent past the ledge's x on the main stage's level (out of reach) and the bot on the top platform
+        let op = Fighter { air: true, ..f(s.edge + 20.0, s.ground) };
+        let mut down = false;
+        for _ in 0..400 {
+            let p = b.step(&view(f(2.0, 42.0), op, GR_STORY)).unwrap();
+            down |= p.sy <= -80;
+        }
+        assert!(down, "it never dropped");
     }
 
     #[test]

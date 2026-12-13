@@ -1129,8 +1129,9 @@ impl Overlay {
                 break;
             }
         }
-        if before.0 && (!self.open || self.owner != before.1) {
-            // closed by F1 or the combo (or closed and opened again by another port's combo on the same tick): the port
+        if (before.0 && (!self.open || self.owner != before.1)) || (combo.is_some() && !self.open) {
+            // closed by F1 or the combo (or closed and opened again by another port's combo on the same tick, or opened by
+            // F1 and closed by a combo on one tick): the port
             // that held it (and the combo's) reach the game neutral this tick and keep their held buttons and sticks
             // from it until released, as a B close does (a held Start was a pause)
             for p in 0..4 {
@@ -1802,6 +1803,14 @@ mod tests {
         o.pushed = [false; 4];
         step(&mut o, 0, 90, false, &[]);
         assert_eq!(o.owner, None, "reconnected with the stick held: not a new push");
+        // F1 opens it and port 2's combo closes it on the same tick: port 2's held Start still never pauses
+        let mut o = Overlay::new(40);
+        o.save = false;
+        step(&mut o, PAD_BUTTON_DOWN, 0, false, &[]);
+        let (four, m) = step(&mut o, PAD_BUTTON_DOWN | PAD_BUTTON_START, 0, true, &[]);
+        assert!(!o.open);
+        assert_eq!((four[1].button, m[1]), (0, F));
+        assert_eq!(step(&mut o, PAD_BUTTON_DOWN | PAD_BUTTON_START, 0, false, &[]).0[1].button, 0, "held Start: no pause");
         // a keyboard close of a menu nobody took leaves every pad alone
         let mut o = Overlay::new(40);
         o.save = false;

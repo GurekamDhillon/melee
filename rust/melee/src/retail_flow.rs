@@ -1200,6 +1200,9 @@ impl RetailPlay {
                 melee_platform::pad_read::apply_mask(&mut four[p], m);
             }
             self.ui_capture = now;
+        } else {
+            // no UI host: nothing captures, nothing held from one (a stale capture would fake a release later)
+            (self.ui_capture, self.ui_swallow, self.ui_guard) = ([0; 4], [0; 4], [0; 4]);
         }
         // the masks reach what holds input read before them (input_delay::compose_masks): the early-input sampler (its
         // hints carry what the confirmed input will, never a menu's presses) and the offline input delay's queue (a

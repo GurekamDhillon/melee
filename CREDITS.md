@@ -21,3 +21,18 @@ supplies the monochrome chat emoji fallback under the
 SIL Open Font License 1.1. The subset, source version and reproduction command are
 in `rust/melee_gx/assets/fonts/NotoEmoji-README.md`; the license is beside the font
 in `NotoEmoji-OFL.txt`.
+
+# Performance prior art
+
+[melee-hd](https://github.com/itsarahtonin/melee-hd) by `itsarahtonin` (GPL-3.0-or-later)
+heavily informed the simulation performance optimizations in the Rust port, including:
+
+- **Cold NaN paths** (`rust/melee_core/src/fp.rs`), inspired by `melee-hd/crates/gekko-fp`
+  moving NaN edge-case handling out-of-line (`#[cold]`) to keep the hot floating-point path
+  tight.
+- **Per-thread direct-mapped memoization tables** for `sinf`, `cosf` (`rust/melee_runtime/src/tu/gekko_fp.rs`)
+  and `HSD_MtxSRT` (`rust/melee_runtime/src/tu/mtx.rs`), inspired by `melee-hd`'s `melee-sim`
+  memo tables documented in `melee-hd/docs/performance.md`.
+
+These are acknowledgements of optimization techniques and design insights. No `melee-hd`
+source code was copied; all implementations in this repository are original.

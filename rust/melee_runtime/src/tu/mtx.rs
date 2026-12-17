@@ -173,12 +173,63 @@ pub unsafe fn HSD_MtxInverseTranspose(src: *mut [f32; 4], dest: *mut [f32; 4]) {
     dest.cast::<Mtx>().write(r);
 }
 
+#[derive(Clone, Copy)]
+struct SrtMemoEntry {
+    key: [u32; 13],
+    val: Mtx,
+}
+
+impl SrtMemoEntry {
+    const EMPTY: Self = Self {
+        key: [u32::MAX; 13],
+        val: [[0.0; 4]; 3],
+    };
+}
+
+#[inline(always)]
+fn srt_memo_key(s: &crate::mtx::Vec3, r: &crate::mtx::Vec3, t: &crate::mtx::Vec3, ps: Option<&crate::mtx::Vec3>) -> ([u32; 13], usize) {
+    let (has_ps, psx, psy, psz) = match ps {
+        Some(p) => (1u32, p.x.to_bits(), p.y.to_bits(), p.z.to_bits()),
+        None => (0u32, 0, 0, 0),
+    };
+    let key = [
+        s.x.to_bits(), s.y.to_bits(), s.z.to_bits(),
+        r.x.to_bits(), r.y.to_bits(), r.z.to_bits(),
+        t.x.to_bits(), t.y.to_bits(), t.z.to_bits(),
+        has_ps, psx, psy, psz,
+    ];
+    let mut h = 0x811c_9dc5u32;
+    for &w in &key {
+        h = (h ^ w).wrapping_mul(0x0100_0193);
+    }
+    (key, (h as usize) & 255)
+}
+
 /// `HSD_MtxSRT(mtx, scale, rotate, translate, parent_scale)`.
 pub unsafe fn HSD_MtxSRT(m: *mut [f32; 4], s: *mut melee_types::Vec, r: *mut melee_types::Vec, t: *mut melee_types::Vec, ps: *mut melee_types::Vec) {
     melee_core::ct!("HSD_MtxSRT");
     melee_core::referee_native!(HSD_MtxSRT, [P(m, 48), P(s, 12), P(r, 12), P(t, 12), P(ps, 12)], v, HSD_MtxSRT(m, s, r, t, ps)); // referee: entry hook (gen_entry_hooks.py)
-    let ps = if ps.is_null() { None } else { Some(v3(ps)) };
-    m.cast::<Mtx>().write(crate::hsd_mtx::srt(&v3(s), &v3(r), &v3(t), ps.as_ref()));
+    let sv = v3(s);
+    let rv = v3(r);
+    let tv = v3(t);
+    let psv = if ps.is_null() { None } else { Some(v3(ps)) };
+    let (key, idx) = srt_memo_key(&sv, &rv, &tv, psv.as_ref());
+    use core::cell::UnsafeCell;
+    thread_local! {
+        static SRT_MEMO: UnsafeCell<[SrtMemoEntry; 256]> = const { UnsafeCell::new([SrtMemoEntry::EMPTY; 256]) };
+    }
+    let res = SRT_MEMO.with(|c| {
+        // SAFETY: thread-local, no re-entrant access inside this block.
+        let table = unsafe { &mut *c.get() };
+        let entry = &mut table[idx];
+        if entry.key == key {
+            return entry.val;
+        }
+        let val = crate::hsd_mtx::srt(&sv, &rv, &tv, psv.as_ref());
+        *entry = SrtMemoEntry { key, val };
+        val
+    });
+    m.cast::<Mtx>().write(res);
 }
 
 /// `HSD_MtxSRTQuat(mtx, scale, quat, translate, parent_scale)`.

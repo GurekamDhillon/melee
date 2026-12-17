@@ -50,10 +50,38 @@ pub fn gk_fmadds(a: f32, c: f32, b: f32) -> f32 {
     fmadds(a, c, b)
 }
 
+const TRIG_MEMO_LEN: usize = 1024;
+
+#[inline(always)]
+fn trig_memo_idx(bits: u32) -> usize {
+    (bits.wrapping_mul(0x9E37_79B1) >> 22) as usize
+}
+
 /// MSL `sinf` as the retail binary computes it.
 pub fn sinf(x: f32) -> f32 {
     melee_core::ct!("sinf");
     melee_core::referee_leaf!(sinf, [F(x)], f, sinf(x));
+    use core::cell::UnsafeCell;
+    thread_local! {
+        static MEMO: UnsafeCell<[(u32, f32); TRIG_MEMO_LEN]> = const { UnsafeCell::new([(0, 0.0); TRIG_MEMO_LEN]) };
+    }
+    let bits = x.to_bits();
+    let idx = trig_memo_idx(bits);
+    MEMO.with(|c| {
+        // SAFETY: thread-local, no re-entrant access inside this block.
+        let table = unsafe { &mut *c.get() };
+        let entry = &mut table[idx];
+        if entry.0 == bits {
+            return entry.1;
+        }
+        let r = sinf_uncached(x);
+        *entry = (bits, r);
+        r
+    })
+}
+
+#[inline(never)]
+fn sinf_uncached(x: f32) -> f32 {
     let (y, n) = sincos_reduce_gekko(x);
     let n = n as usize;
     if fabs_lt(y) {
@@ -72,6 +100,27 @@ pub fn sinf(x: f32) -> f32 {
 pub fn cosf(x: f32) -> f32 {
     melee_core::ct!("cosf");
     melee_core::referee_leaf!(cosf, [F(x)], f, cosf(x));
+    use core::cell::UnsafeCell;
+    thread_local! {
+        static MEMO: UnsafeCell<[(u32, f32); TRIG_MEMO_LEN]> = const { UnsafeCell::new([(0, 1.0); TRIG_MEMO_LEN]) };
+    }
+    let bits = x.to_bits();
+    let idx = trig_memo_idx(bits);
+    MEMO.with(|c| {
+        // SAFETY: thread-local, no re-entrant access inside this block.
+        let table = unsafe { &mut *c.get() };
+        let entry = &mut table[idx];
+        if entry.0 == bits {
+            return entry.1;
+        }
+        let r = cosf_uncached(x);
+        *entry = (bits, r);
+        r
+    })
+}
+
+#[inline(never)]
+fn cosf_uncached(x: f32) -> f32 {
     let (y, n) = sincos_reduce_gekko(x);
     let n = n as usize;
     if fabs_lt(y) {

@@ -13,14 +13,26 @@ pub const DEFAULT_NAN64: u64 = 0x7FF8_0000_0000_0000;
 /// operation, and the console gives [`DEFAULT_NAN32`]. A NaN operand propagates as it is (sign and payload kept), on both.
 /// Known gap, not modelled: with two or more NaN operands Gekko returns the first (frA, then frB, then frC) and x86 the
 /// one its instruction order picks (referee rows 6, 7, 13, 14, 18, 20); NaN does not occur in normal play.
+#[cold]
+#[inline(never)]
+fn invalid_nan_slow(r: f32, a: f32, b: f32) -> f32 {
+    if !a.is_nan() && !b.is_nan() { f32::from_bits(DEFAULT_NAN32) } else { r }
+}
+
+#[cold]
+#[inline(never)]
+fn invalid_nan3_slow(r: f32, a: f32, c: f32, b: f32) -> f32 {
+    if !a.is_nan() && !c.is_nan() && !b.is_nan() { f32::from_bits(DEFAULT_NAN32) } else { r }
+}
+
 #[inline(always)]
 pub fn invalid_nan(r: f32, a: f32, b: f32) -> f32 {
-    if r.is_nan() && !a.is_nan() && !b.is_nan() { f32::from_bits(DEFAULT_NAN32) } else { r }
+    if r.is_nan() { invalid_nan_slow(r, a, b) } else { r }
 }
 
 #[inline(always)]
 fn invalid_nan3(r: f32, a: f32, c: f32, b: f32) -> f32 {
-    if r.is_nan() && !a.is_nan() && !c.is_nan() && !b.is_nan() { f32::from_bits(DEFAULT_NAN32) } else { r }
+    if r.is_nan() { invalid_nan3_slow(r, a, c, b) } else { r }
 }
 
 /// A single stored by `psq_st` (GQR type 0, float): Dolphin's ConvertToSingleFTZ, a value below the single normal

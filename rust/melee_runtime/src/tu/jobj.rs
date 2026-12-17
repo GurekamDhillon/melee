@@ -394,7 +394,7 @@ unsafe fn native_reparent(j:*mut HSD_JObj,p:*mut HSD_JObj){let(mut t,h)=snapshot
 unsafe extern "C" fn native_make_matrix(j:*mut HSD_JObj){if fast_matrix(j,false){return;}let(mut t,mut h)=snapshot(&[j]);t.make_matrix(&mut h,JObjId(0));finish(&t,h);}
 pub(crate) unsafe fn native_setup_sub(j:*mut HSD_JObj){ melee_core::ct!("native_setup_sub");melee_core::referee_native!(HSD_JObjSetupMatrixSub, [R(j, "HSD_JObj")], v, native_setup_sub(j));if !j.is_null(){if fast_matrix(j,true){return;}let(mut t,mut h)=snapshot(&[j]);t.setup_matrix_sub(&mut h,JObjId(0));finish(&t,h);}}
 pub(crate) unsafe fn native_make_matrix_pub(j:*mut HSD_JObj){ melee_core::ct!("native_make_matrix_pub");melee_core::referee_native!(HSD_JObjMakeMatrix, [R(j, "HSD_JObj")], v, native_make_matrix_pub(j));native_make_matrix(j)}
-unsafe fn native_setup(j:*mut HSD_JObj){if !j.is_null()&&raw_dirty(j){let(mut t,mut h)=snapshot(&[j]);t.setup_matrix(&mut h,Some(JObjId(0)));finish(&t,h);}}
+unsafe fn native_setup(j:*mut HSD_JObj){if !j.is_null()&&raw_dirty(j){if fast_matrix(j,true){return;}let(mut t,mut h)=snapshot(&[j]);t.setup_matrix(&mut h,Some(JObjId(0)));finish(&t,h);}}
 /// `v` may be NULL (C: use the current CObj view), so it is a raw pointer, never `&Mtx`:
 /// a NULL reference is UB and fat LTO folds the callee's `vmtx.is_null()` check away.
 pub unsafe fn HSD_JObjDispAll(j:*mut HSD_JObj,v:*const Mtx,flags:u32,mode:u32){

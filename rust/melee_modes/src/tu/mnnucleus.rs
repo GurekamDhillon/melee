@@ -51,15 +51,17 @@ const ROW_FONT: f32 = 0.035;
 const ROW_X: f32 = TABLE[0] + 0.8;
 const ROW_MAX: usize = 24;
 const ARROWS_X: f32 = 4.55;
-const CARD_X: f32 = 8.85;
+const CARD_X: f32 = 8.75;
 const CARD_Y: f32 = 0.1;
 /// In front of the panel's glass, or the card's far edge dips behind it.
 const CARD_Z: f32 = Z + 1.0;
 /// The picture is 16 x 10 units in the mesh and 4:3 on screen.
-const CARD_SCALE: Vec3 = Vec3 { x: 0.42, y: 0.504, z: 0.42 };
+const CARD_SCALE: Vec3 = Vec3 { x: 0.405, y: 0.486, z: 0.405 };
 const CARD_TILT: f32 = -0.12;
 /// A new picture turns in from here.
 const CARD_TURN: f32 = -1.1;
+/// How far left it stands while turned: its near edge would cross the panel's inner frame.
+const CARD_ASIDE: f32 = 1.2;
 const TABS_Y: f32 = 7.35;
 const TABS_X: f32 = -11.1;
 const COUNT_X: f32 = 11.2;
@@ -138,7 +140,26 @@ impl Picture {
         for (t, px) in self.tiles.iter_mut().zip(rgba_to_gx(rgba, PIC_W, PIC_H).chunks_exact(64)) {
             t.0.copy_from_slice(px);
         }
+        self.forget();
     }
+    /// The GX bridge copies a texture once per address and keeps the copy (`GXInvalidateTexAll` does nothing in this
+    /// port): drop it, or the next picture at this address shows the old one. The renderer only reads its own copies,
+    /// taken on this thread at the draw, so neither this nor freeing the buffer pulls anything from under it.
+    fn forget(&mut self) {
+        texels_changed(self.tiles.as_mut_ptr().cast(), self.tiles.len() * 64);
+    }
+}
+
+impl Drop for Picture {
+    fn drop(&mut self) {
+        self.forget();
+    }
+}
+
+/// Texture memory was written, or is about to be freed.
+fn texels_changed(at: *mut u8, len: usize) {
+    // `gxbridge::forget_range`, behind the hook the movie player uses
+    unsafe { melee_runtime::tu::lbmthp::ext::DCStoreRange(at.cast(), len as u32) };
 }
 
 fn image_desc(image_ptr: *mut u8, w: usize, h: usize, format: u32) -> HSD_ImageDesc {
@@ -178,6 +199,8 @@ struct View {
     built: bool,
     texts: Texts,
     shown: Shown,
+    /// The page may read differently than the texts do. Set by whatever changes `page` or `refused`.
+    dirty: bool,
     /// The disc's own description line, whose header `line_sis` copies.
     retail_line: *mut u8,
     status_buf: Box<[u8; STATUS_BUF]>,
@@ -245,6 +268,7 @@ pub unsafe fn open() {
         built: false,
         texts: Texts::default(),
         shown: Shown::default(),
+        dirty: true,
         retail_line: null_mut(),
         status_buf: Box::new([0; STATUS_BUF]),
         ends: None,
@@ -289,9 +313,13 @@ pub unsafe fn tick() {
     left.1 += 1;
     let live = GOBJS.iter().filter(|g| !g.is_null()).count();
     if live == 0 || left.1 > 60 {
-        eprintln!("nucleus page: closed, gobjs {live}, texts {}", left.0);
-        // the pictures go with it; nothing draws them any more
-        VIEW = None;
+        let texts = left.0;
+        eprintln!("nucleus page: closed, gobjs {live}, texts {texts}");
+        let view = VIEW.take();
+        if live != 0 || texts != 0 {
+            // something of ours is still there and may still draw: it keeps the pictures and the line buffer
+            core::mem::forget(view);
+        }
     }
 }
 
@@ -344,6 +372,7 @@ unsafe extern "C" fn think(_gobj: *mut HSD_GObj) {
         v.build();
     }
     if pad != 0 {
+        v.dirty = true;
         v.refused = false;
     }
     let pick = |a: _MenuInput, b: _MenuInput| on(b) as i32 - on(a) as i32;
@@ -384,6 +413,7 @@ impl View {
             self.ends = f.rows.first().zip(f.rows.last()).map(|(a, b)| (a.id, b.id));
         }
         self.page.take(f);
+        self.dirty = true;
     }
 
     /// The card follows the cursor: blank as soon as another picture is wanted, then the picture once it is here.
@@ -401,7 +431,6 @@ impl View {
                 let p = &mut self.pics[self.next_pic];
                 self.next_pic ^= 1;
                 p.write(&px);
-                super::lb_0192::ext::GXInvalidateTexAll();
                 set_card_image(part(PICTURE), &mut *p.desc);
                 self.lit = true;
                 self.turn = CARD_TURN;
@@ -440,6 +469,24 @@ impl View {
     }
 
     unsafe fn draw(&mut self) {
+        if core::mem::take(&mut self.dirty) {
+            self.draw_texts();
+        }
+        // the highlight, and an arrow for each way the list goes on
+        show(part(HILITE), self.page.selected().is_some());
+        super::hsd::HSD_JObjSetTranslateY(part(HILITE), ROW_Y - self.page.cursor() as f32 * ROW_STEP);
+        let ids = |i| self.page.line(i).map(|r| r.id);
+        let last = (0..LINES).rev().find_map(ids);
+        show(child(GOBJS[MODEL], 3), self.ends.is_some_and(|e| ids(0) != Some(e.0)));
+        show(child(GOBJS[MODEL], 2), self.ends.is_some_and(|e| last != Some(e.1)));
+        self.turn *= 0.8;
+        super::hsd::HSD_JObjSetRotationY(part(CARD), CARD_TILT + self.turn);
+        super::hsd::HSD_JObjSetTranslateX(part(CARD), CARD_X + self.turn.sin() * CARD_ASIDE);
+        // forward by as much as its left side turns back (see CARD_Z)
+        super::hsd::HSD_JObjSetTranslateZ(part(CARD), CARD_Z - self.turn.sin() * 9.0 * CARD_SCALE.x);
+    }
+
+    unsafe fn draw_texts(&mut self) {
         let (t, s) = (&self.texts, &mut self.shown);
         for (i, old) in s.rows.iter_mut().enumerate() {
             put(t.rows, i, old, self.page.line(i).map_or(String::new(), |r| fit(&r.title, ROW_MAX)));
@@ -458,17 +505,6 @@ impl View {
             (*t.status).sis_buffer = line_sis(self.retail_line, wrap(&status).as_bytes(), self.status_buf.as_mut_ptr());
             s.status = status;
         }
-        // the highlight, and an arrow for each way the list goes on
-        show(part(HILITE), self.page.selected().is_some());
-        super::hsd::HSD_JObjSetTranslateY(part(HILITE), ROW_Y - self.page.cursor() as f32 * ROW_STEP);
-        let ids = |i| self.page.line(i).map(|r| r.id);
-        let last = (0..LINES).rev().find_map(ids);
-        show(child(GOBJS[MODEL], 3), self.ends.is_some_and(|e| ids(0) != Some(e.0)));
-        show(child(GOBJS[MODEL], 2), self.ends.is_some_and(|e| last != Some(e.1)));
-        self.turn *= 0.8;
-        super::hsd::HSD_JObjSetRotationY(part(CARD), CARD_TILT + self.turn);
-        // forward by as much as its left side turns back (see CARD_Z)
-        super::hsd::HSD_JObjSetTranslateZ(part(CARD), CARD_Z - self.turn.sin() * 9.0 * CARD_SCALE.x);
     }
 }
 
@@ -571,8 +607,9 @@ unsafe fn part(n: i32) -> *mut HSD_JObj {
 /// The tree's descriptors: made once and kept, with the disc's two materials set again on each visit.
 struct Plates {
     root: *mut HSD_Joint,
-    table: *mut HSD_DObjDesc,
-    hilite: *mut HSD_DObjDesc,
+    /// The joints that wear the disc's materials, and their meshes.
+    table: (*mut HSD_Joint, *mut HSD_DObjDesc),
+    hilite: (*mut HSD_Joint, *mut HSD_DObjDesc),
 }
 static mut PLATES_DESC: Option<Plates> = None;
 
@@ -651,14 +688,14 @@ unsafe fn plates_desc() -> &'static mut Plates {
             (*card).child = picture;
         }
         let mut h = joint(XLU, 0.0, ROW_Y, Z + 0.1);
-        h.u.dobjdesc = hilite;
         h.next = card;
         let mut t = joint(XLU, 0.0, 0.0, Z);
-        t.u.dobjdesc = table;
-        t.next = keep(h);
+        let h = keep(h);
+        t.next = h;
+        let t = keep(t);
         let mut root = joint((JOBJ_ROOT_OPA | JOBJ_ROOT_XLU) as u32, 0.0, 0.0, 0.0);
-        root.child = keep(t);
-        Plates { root: keep(root), table, hilite }
+        root.child = t;
+        Plates { root: keep(root), table: (t, table), hilite: (h, hilite) }
     })
 }
 
@@ -667,9 +704,11 @@ impl View {
         let p = plates_desc();
         // the disc's table and highlight materials (panel joint 88, list joint 11)
         for (ours, joint) in [(p.table, desc_no(MenMainPanel_Top.joint, 88)), (p.hilite, desc_no(CON_EV.joint, 11))] {
-            if !joint.is_null() && !(*joint).u.dobjdesc.is_null() {
-                (*ours).mobjdesc = (*(*joint).u.dobjdesc).mobjdesc;
-            }
+            let theirs = if joint.is_null() { null_mut() } else { (*joint).u.dobjdesc };
+            let mat = if theirs.is_null() { null_mut() } else { (*theirs).mobjdesc };
+            // without one (a modded menu) the part is not drawn; the last visit's material is gone with its scene
+            (*ours.1).mobjdesc = mat;
+            (*ours.0).u.dobjdesc = if mat.is_null() { null_mut() } else { ours.1 };
         }
         let g = gobj_new(PLATES, 6, 7);
         HSD_GObjObject_80390A70(g, HSD_GObj_JObjKind, HSD_JObjLoadJoint(p.root).cast());
@@ -717,7 +756,7 @@ static mut PANEL: Option<Panel> = None;
 
 pub unsafe fn panel_before() {
     if let Some(p) = PANEL.take() {
-        for (j, flags) in p.parts {
+        for (j, flags) in p.parts.into_iter().filter(|p| !p.0.is_null()) {
             (*j).flags = (*j).flags & !(JOBJ_HIDDEN as u32) | flags & JOBJ_HIDDEN as u32;
         }
         for (t, i) in p.images {
@@ -742,6 +781,9 @@ pub unsafe fn panel_after(panel: *mut HSD_JObj, ours: bool) {
     let tex = |n| first_tobj(joint_no(panel, n));
     let parts = [75, 88, 89].map(|n| {
         let j = joint_no(panel, n);
+        if j.is_null() {
+            return (j, 0);
+        }
         let flags = (*j).flags;
         (*j).flags |= JOBJ_HIDDEN as u32;
         (j, flags)
@@ -827,8 +869,9 @@ unsafe fn title_image() -> *mut HSD_ImageDesc {
         for (t, px) in tiles.iter_mut().zip(texels.chunks_exact(64)) {
             t.0.copy_from_slice(px);
         }
-        IMAGE = keep(image_desc(Box::leak(tiles.into_boxed_slice()).as_mut_ptr().cast(), TITLE_W, TITLE_H, 0));
-        super::lb_0192::ext::GXInvalidateTexAll();
+        let at = Box::leak(tiles.into_boxed_slice()).as_mut_ptr().cast();
+        texels_changed(at, TITLE_BYTES);
+        IMAGE = keep(image_desc(at, TITLE_W, TITLE_H, 0));
     }
     IMAGE
 }
@@ -941,12 +984,15 @@ mod fake {
         "Neon Fox", "Crystal Marth (four colours & glow)", "Sunset Battlefield", "Quiet Final Destination", "Bigger, Brighter Hit Sparks for Everyone", "Clean Character Select",
         "Night Mode Menus", "Slow Waltz",
     ];
+    /// Pictures 1 to 4: red, green, blue, yellow.
+    const COLOURS: [[u8; 4]; 4] = [[0xe0, 0x40, 0x30, 0xff], [0x30, 0xb0, 0x50, 0xff], [0x30, 0x60, 0xe0, 0xff], [0xf0, 0xd0, 0x30, 0xff]];
     const KINDS: [(&str, Tab); 8] = [
         ("Fox skin", Tab::Fighters), ("Marth skin", Tab::Fighters), ("Stage", Tab::Stages), ("Stage", Tab::Stages), ("Effect", Tab::Effects), ("Menu", Tab::Menus),
         ("Menu", Tab::Menus), ("Music", Tab::Music),
     ];
 
-    /// 40 rows; every third has no picture, the others take turns with the two.
+    /// 40 rows; every fifth has no picture, the others take turns with the four: more than the page
+    /// has buffers, so going down the list uses each buffer again with another colour.
     pub fn rows(tab: Tab) -> Vec<Row> {
         (0..40usize)
             .filter(|i| tab == Tab::All || KINDS[i % 8].1 == tab)
@@ -956,7 +1002,7 @@ mod fake {
                 author: ["Example Author", "Somebody With A Rather Long Name"][i / 8 % 2].into(),
                 kind: KINDS[i % 8].0.into(),
                 downloads: (i as u32 * 7919) % 5000,
-                pic: i as u32 % 3,
+                pic: i as u32 % 5,
             })
             .collect()
     }
@@ -978,7 +1024,7 @@ mod fake {
     }
     fn pic() -> Option<(u32, Arc<Vec<u8>>)> {
         let key = due(&mut ASKED.lock().unwrap().1).filter(|&k| k != 0)?;
-        let c = if key == 1 { [0xe0, 0x40, 0x30, 0xff] } else { [0x30, 0xb0, 0x50, 0xff] };
+        let c = COLOURS[key as usize - 1];
         Some((key, Arc::new(c.repeat(PIC_W * PIC_H))))
     }
 }
@@ -1016,6 +1062,31 @@ mod tests {
         assert_eq!((two.lines().count(), two.replace('\n', " ")), (2, long.to_string()));
         assert!(two.lines().all(|l| width(l) <= LINE_W * 1.3));
         assert_eq!(wrap("Unbroken"), "Unbroken");
+    }
+
+    #[test]
+    fn a_line_too_long_keeps_its_end() {
+        // a retail line's header, up to its first kerned run
+        let mut retail = [0x07u8, 1, 2, 0x0c, 9, 9, 9, 0x18, 0];
+        let sis = |retail: &mut [u8], line: &str| {
+            let mut buf = [0xeeu8; STATUS_BUF + 8];
+            unsafe { line_sis(retail.as_mut_ptr(), line.as_bytes(), buf.as_mut_ptr()) };
+            assert!(buf[255..].iter().all(|&b| b == 0xee));
+            let end = buf.iter().rposition(|&b| b != 0xee).unwrap();
+            buf[..=end].to_vec()
+        };
+        let head = 8;
+        let short = sis(&mut retail, "A b\nc");
+        assert_eq!((&short[..head], short.len()), (&retail[..head], head + 3 * 2 + 2 + 4));
+        for n in 100..300 {
+            for lead in ["", " "] {
+                let s = sis(&mut retail, &format!("{lead}{}", "W".repeat(n)));
+                assert!(s.ends_with(&[0x19, 0x0f, 0x0d, 0]), "{n}");
+                // whole glyphs only
+                assert_eq!((s.len() - head - 4 - lead.len()) % 2, 0, "{n}");
+                assert_eq!(s.len(), (head + 4 + lead.len() + n * 2).min(255 - (255 - head - 4 - lead.len()) % 2));
+            }
+        }
     }
 
     #[test]
@@ -1062,7 +1133,7 @@ mod tests {
         assert_eq!(fake::rows(Tab::All).len(), 40);
         let fighters = fake::rows(Tab::Fighters);
         assert!(!fighters.is_empty() && fighters.iter().all(|r| r.kind.contains("skin")));
-        for key in 0..3 {
+        for key in 0..5 {
             assert!(fake::rows(Tab::All).iter().any(|r| r.pic == key));
         }
     }

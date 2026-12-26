@@ -1973,23 +1973,31 @@ pub unsafe extern "C" fn mn_80229A7C(
 /// A description line of our own as SIS data, in the disc's font: the header of the retail line it replaces (colour,
 /// scale; read from the disc's data at run time, up to its first kerned run 0x18), then `line`'s glyphs (codes from the
 /// game's encoder, the disc font's table), spaces 0x1A, and the retail tail (0x19 end of run, 0x0F, 0x0D, end); written
-/// into `buf` (256 bytes).
+/// into `buf` (256 bytes). A line that does not fit loses glyphs at its end, never the tail.
 pub(crate) unsafe fn line_sis(retail: *mut u8, line: &[u8], buf: *mut u8) -> *mut u8 {
     let mut n = 0usize;
-    let mut put = |b: u8| { if n < 255 { *buf.add(n) = b; n += 1; } };
+    // all of `b` or nothing, in the first `max` bytes
+    let mut put = |b: &[u8], max: usize| {
+        if n + b.len() <= max {
+            core::ptr::copy_nonoverlapping(b.as_ptr(), buf.add(n), b.len());
+            n += b.len();
+        }
+    };
+    const TAIL: [u8; 4] = [0x19, 0x0F, 0x0D, 0x00];
+    const BODY: usize = 255 - TAIL.len();
     let mut h = 0usize;
     while h < 32 && *retail.add(h) != 0x18 {
-        put(*retail.add(h));
+        put(&[*retail.add(h)], BODY);
         h += 1;
     }
-    put(0x18);
+    put(&[0x18], BODY);
     for &c in line {
         if c == b'\n' {
-            put(0x03);
+            put(&[0x03], BODY);
             continue;
         }
         if c == b' ' {
-            put(0x1A);
+            put(&[0x1A], BODY);
             continue;
         }
         let src = [c, 0u8];
@@ -2000,13 +2008,11 @@ pub(crate) unsafe fn line_sis(retail: *mut u8, line: &[u8], buf: *mut u8) -> *mu
             match out[i] {
                 0xA => i += 5,
                 0xB => i += 1,
-                g => { put(g); put(out[i + 1]); i += 2; }
+                g => { put(&[g, out[i + 1]], BODY); i += 2; }
             }
         }
     }
-    for b in [0x19u8, 0x0F, 0x0D, 0x00] {
-        put(b);
-    }
+    put(&TAIL, 255);
     buf
 }
 #[inline]
@@ -4850,6 +4856,7 @@ pub unsafe extern "C" fn mnMain_Scene_OnFrame() {
         gm_801603B0();
         lbCardNew_CompleteAllTasks(LbCardResult_Busy as ::core::ffi::c_int);
         lbMthp_8001F800();
+        super::mnnucleus::finish_now(); // port: while the Nucleus page's objects and texts are still its own
         mn_8022EBDC();
         HSD_SisLib_803A5E70();
         data = gm_GetCurrentSceneExitData() as *mut MenuExitData;

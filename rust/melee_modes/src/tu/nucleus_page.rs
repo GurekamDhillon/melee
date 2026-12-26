@@ -241,7 +241,8 @@ impl Page {
                 // port: the host's strings, filtered; one with no letter or digit is left out
                 let (kind, author) = (drawable(&r.kind), drawable(&r.author));
                 let by = if usable(&author) { fit(&author, 20) } else { String::new() };
-                let who = match (usable(&kind), by.is_empty()) {
+                let kind = if usable(&kind) { fit(&kind, 20) } else { String::new() };
+                let who = match (!kind.is_empty(), by.is_empty()) {
                     (true, false) => format!("{kind}, by {by}. "),
                     (true, true) => format!("{kind}. "),
                     (false, false) => format!("By {by}. "),
@@ -448,6 +449,9 @@ mod tests {
         assert_eq!(line("Fox", "Someone", 1), "Fox, by Someone. 1 download.");
         assert_eq!(line("Mr. Game & Watch", "A_B", 0), "Mr. Game and Watch, by A-B. 0 downloads.");
         assert_eq!(line("Fox", &"x".repeat(40), 2), format!("Fox, by {}.... 2 downloads.", "x".repeat(17)));
+        assert_eq!(line(&"k".repeat(300), "Someone", 2), format!("{}..., by Someone. 2 downloads.", "k".repeat(17)));
+        assert_eq!(line("Captain Falcon skin", "Someone", 2), "Captain Falcon skin, by Someone. 2 downloads.");
+        assert!(line(&"k".repeat(300), &"x".repeat(300), u32::MAX).len() <= 70);
     }
 
     #[test]

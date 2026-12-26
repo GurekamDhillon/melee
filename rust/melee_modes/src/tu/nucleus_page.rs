@@ -1,7 +1,6 @@
 //! port: the in-game Nucleus mod list page: its logic (pure, unit tested). Drawing is in the menu glue, the data comes
 //! from the host ([`Host`]). Nothing here touches the game, the network or the disk.
 
-use super::nucleus_drawer::sis_safe;
 use std::sync::{Arc, OnceLock};
 
 /// Rows on screen.
@@ -238,25 +237,58 @@ impl Page {
             return format!("SSBM Nucleus can't be reached.{saved}");
         }
         match self.selected() {
-            Some(r) => format!("{}, by {}. {} downloads.", r.kind, r.author, r.downloads),
+            Some(r) => {
+                // port: the host's strings, filtered; one with no letter or digit is left out
+                let (kind, author) = (drawable(&r.kind), drawable(&r.author));
+                let by = if usable(&author) { fit(&author, 20) } else { String::new() };
+                let who = match (usable(&kind), by.is_empty()) {
+                    (true, false) => format!("{kind}, by {by}. "),
+                    (true, true) => format!("{kind}. "),
+                    (false, false) => format!("By {by}. "),
+                    (false, true) => String::new(),
+                };
+                format!("{who}{} download{}.", r.downloads, if r.downloads == 1 { "" } else { "s" })
+            }
             None => "Nothing here yet.".into(),
         }
     }
 }
 
-/// A title as the menu font can draw it, at most `max` bytes: ASCII only, single spaces, [`sis_safe`].
+/// Only what the disc font's encoder draws (ASCII letters, digits, space and `"',-.:`), single spaces. It takes any
+/// other byte as a Shift-JIS lead byte and swallows the next character.
+fn drawable(s: &str) -> String {
+    let mut t = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => t.push_str(" and "),
+            '/' | '_' | '+' | '\u{2013}' | '\u{2014}' => t.push('-'),
+            '\u{2018}' | '\u{2019}' => t.push('\''),
+            '\u{201c}' | '\u{201d}' => t.push('"'),
+            c if c.is_ascii_alphanumeric() || "\"',-.:".contains(c) => t.push(c),
+            _ => t.push(' '),
+        }
+    }
+    let t = t.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
+    t.trim_matches([' ', '-']).to_string()
+}
+
+fn usable(s: &str) -> bool {
+    s.bytes().any(|b| b.is_ascii_alphanumeric())
+}
+
+/// A title as the menu font can draw it, at most `max` bytes.
 pub fn fit(s: &str, max: usize) -> String {
-    let ascii: String = s.chars().filter(|c| c.is_ascii_graphic() || c.is_ascii_whitespace()).collect();
-    let mut t = ascii.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
-    if !t.bytes().any(|b| b.is_ascii_alphanumeric()) {
+    let mut t = drawable(s);
+    if !usable(&t) {
         t = "Untitled".into();
     }
     if t.len() > max {
         t.truncate(max.saturating_sub(3));
         t.truncate(t.trim_end().len());
         t.push_str("...");
+        t.truncate(max);
     }
-    sis_safe(&t).to_string_lossy().into_owned()
+    t
 }
 
 /// Linear RGBA to GX RGBA8: 4x4 tiles of 64 bytes, the A R pairs then the G B pairs. Missing pixels are zero.
@@ -375,9 +407,47 @@ mod tests {
         for s in ["100% Fox/Falco & co", "ゼルダ skin", "Fox 🔥", ""] {
             let f = fit(s, 24);
             assert!(!f.is_empty() && f.len() <= 24, "{f:?}");
-            assert!(f.bytes().all(|b| (0x20..0x7f).contains(&b) && !b"%/&".contains(&b)), "{f:?}");
+            assert!(in_font(&f), "{f:?}");
         }
         assert_eq!(fit("ゼルダ", 24), "Untitled"); // nothing drawable is left
+    }
+
+    /// Everything the disc font's encoder can draw.
+    fn in_font(s: &str) -> bool { s.bytes().all(|b| b.is_ascii_alphanumeric() || b" \"',-.:".contains(&b)) }
+
+    #[test]
+    fn hostile_text_stays_drawable() {
+        let ascii: String = (' '..='~').collect();
+        for s in [ascii.as_str(), "a_b+c (d) [e] {f} <g> #1! ?*=;@$^`|~\\", "ゼルダ Link\u{3000}skin\u{a0}v2", "🔥Fox🔥", "“Fox” ‘B’ – C — D"] {
+            for max in [0, 1, 2, 3, 4, 24, 200] {
+                let f = fit(s, max);
+                assert!(f.len() <= max && in_font(&f), "{max} {f:?}");
+            }
+            let mut p = page();
+            p.take(Feed { rows: Arc::new(vec![Row { title: s.into(), author: s.into(), kind: s.into(), ..row(1) }]), ..feed(&p, 1..=1) });
+            assert!(in_font(&p.status()), "{:?}", p.status());
+        }
+        assert_eq!(fit("Fox (Blue) [v2]!", 24), "Fox Blue v2");
+        assert_eq!(fit("Mr. Game & Watch", 24), "Mr. Game and Watch");
+        assert_eq!(fit("100% Fox/Falco & co", 40), "100 Fox-Falco and co");
+        assert_eq!(fit("_Fox_Falco+Marth\u{2013}Roy\u{2014}", 40), "Fox-Falco-Marth-Roy");
+        assert_eq!(fit("“Fox” ‘B’", 24), "\"Fox\" 'B'");
+        assert_eq!(fit("Fox\u{3000}skin\u{a0}v2", 24), "Fox skin v2");
+    }
+
+    #[test]
+    fn status_leaves_out_what_cannot_be_drawn() {
+        let line = |kind: &str, author: &str, downloads| {
+            let mut p = page();
+            p.take(Feed { rows: Arc::new(vec![Row { kind: kind.into(), author: author.into(), downloads, ..row(1) }]), ..feed(&p, 1..=1) });
+            p.status()
+        };
+        assert_eq!(line("Fox", "ゼルダ", 1234), "Fox. 1234 downloads.");
+        assert_eq!(line("", "Someone", 1234), "By Someone. 1234 downloads.");
+        assert_eq!(line("!?", "", 1234), "1234 downloads.");
+        assert_eq!(line("Fox", "Someone", 1), "Fox, by Someone. 1 download.");
+        assert_eq!(line("Mr. Game & Watch", "A_B", 0), "Mr. Game and Watch, by A-B. 0 downloads.");
+        assert_eq!(line("Fox", &"x".repeat(40), 2), format!("Fox, by {}.... 2 downloads.", "x".repeat(17)));
     }
 
     #[test]

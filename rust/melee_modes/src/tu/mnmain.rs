@@ -2960,8 +2960,8 @@ unsafe fn main_rows(kind: ::core::ffi::c_int) -> Option<Rows> {
         Some(rows(envoy, nucleus))
     }
 }
-/// The menu model has the sixth plate anchor (`tree[mn_803EAE68[5]]`), checked when the menu is built: the Envoy row
-/// is native (its own plate in slot 2, the SIS label). Without it (a modded menu) the five retail rows keep their
+/// The menu model has a plate anchor for a sixth row (`tree[mn_803EAE68[5]]`), checked when the menu is built
+/// (`check_row_anchors`): the Envoy row is native (its own plate in slot 2, the SIS label). Without it (a modded menu) the five retail rows keep their
 /// slots, Envoy is a plateless sixth selection below Data and the envoy_ui mod draws its overlay (state bit 8).
 /// `MELEE_ENVOY_NATIVE_ROW=0` forces the fallback, for checks.
 pub static mut ENVOY_ROW_OK: i32 = 1;
@@ -2970,6 +2970,7 @@ static mut NUCLEUS_ROW_OK: bool = true;
 unsafe fn envoy_unplated() -> bool {
     crate::tu::envoy::DOOR_ON != 0 && ENVOY_ROW_OK == 0
 }
+/// Sets `ENVOY_ROW_OK` and `NUCLEUS_ROW_OK` from the plate anchors the built menu model has: n rows need n anchors.
 unsafe fn check_row_anchors(data: *mut MainMenuData) {
     let anchor = |slot: usize| !(*data).tree[mn_803EAE68[slot] as usize].is_null();
     let envoy = crate::tu::envoy::DOOR_ON != 0;
@@ -2991,15 +2992,16 @@ struct ExtraRow {
     sel: ::core::ffi::c_int,
     label: &'static str,
     /// Offsets from the plate face's point on the z 17 plane to the text box (menu world units) and the font size,
-    /// tuned on screenshots; the variable `tune_var` = "dx,dy,dz,font" overrides, for checks.
+    /// tuned on screenshots; the variable `tune_var` = "dx,dy,dz,font" overrides, for checks (read once).
     tune: [f32; 4],
     tune_var: &'static str,
+    tune_read: std::sync::Once,
     text: *mut HSD_Text,
     label_j: *mut HSD_JObj,
     owner: *mut MainMenuData,
 }
 const fn extra_row(sel: ::core::ffi::c_int, label: &'static str, tune: [f32; 4], tune_var: &'static str) -> ExtraRow {
-    ExtraRow { sel, label, tune, tune_var, text: ::core::ptr::null_mut(), label_j: ::core::ptr::null_mut(), owner: ::core::ptr::null_mut() }
+    ExtraRow { sel, label, tune, tune_var, tune_read: std::sync::Once::new(), text: ::core::ptr::null_mut(), label_j: ::core::ptr::null_mut(), owner: ::core::ptr::null_mut() }
 }
 static mut EXTRA_ROWS: [ExtraRow; 2] = [
     extra_row(ENVOY_SEL, "Envoy", [10.8, -0.8, 0.0, EXTRA_FONT], "MELEE_ENVOY_LABEL"),
@@ -3041,11 +3043,14 @@ unsafe fn extra_texts_place(data: *mut MainMenuData) {
 }
 unsafe fn extra_text_make(row: &mut ExtraRow, data: *mut MainMenuData, label: *mut HSD_JObj) {
     extra_text_free(row);
-    if let Ok(v) = std::env::var(row.tune_var) {
-        for (t, x) in row.tune.iter_mut().zip(v.split(',')) {
-            *t = x.trim().parse().unwrap_or(*t);
+    let (tune, tune_var) = (&mut row.tune, row.tune_var);
+    row.tune_read.call_once(|| {
+        if let Ok(v) = std::env::var(tune_var) {
+            for (t, x) in tune.iter_mut().zip(v.split(',')) {
+                *t = x.trim().parse().unwrap_or(*t);
+            }
         }
-    }
+    });
     // a text with its own SIS buffer (803A5ACC's has none to append to)
     let t = melee_runtime::tu::hsd_3A64::HSD_SisLib_803A6754(0, mn_804D6BB4 as i32);
     if t.is_null() {
@@ -3103,7 +3108,7 @@ fn menu_cstick() -> Option<(f32, f32)> {
 }
 /// An extra row's plate keeps the disc's plate and loses its label (an SIS text is drawn on it: extra_text_make):
 /// the cursor model's label part, hidden on that one instance. `MELEE_ENVOY_HIDEJ` (comma list of joint indices)
-/// overrides, for checks.
+/// overrides, for checks; it applies to every extra row, NUCLEUS too.
 unsafe fn extra_hide_label(cursor: *mut HSD_JObj, label: *mut HSD_JObj) {
     let Ok(list) = std::env::var("MELEE_ENVOY_HIDEJ") else {
         // the plate's part 1 (mn_803EAE7C) is the label strip (its frame is start + 2 * selection: none for 5 and 6)
@@ -4861,8 +4866,10 @@ pub unsafe extern "C" fn mn_8022DB10(mut gp: *mut HSD_GObj) {
         .selection_count as ::core::ffi::c_int & 0xff as ::core::ffi::c_int;
     buttons = mn_80229624(4 as u32_0);
     (*mf).buttons = buttons as u64_0;
-    // port: the extra rows (main_rows): up / down walk the display order
-    let extra = main_rows(MENU_KIND_MAIN as ::core::ffi::c_int).filter(|_| buttons & MenuInput_Back as ::core::ffi::c_int as u32_0 == 0);
+    // port: the extra rows (main_rows): up / down walk the display order. Back alone is retail's; with Confirm on the
+    // same frame Confirm wins, as in retail, and must reach an extra row's own branch
+    let retail_back = buttons & MenuInput_Back as ::core::ffi::c_int as u32_0 != 0 && buttons & MenuInput_Confirm as ::core::ffi::c_int as u32_0 == 0;
+    let extra = main_rows(MENU_KIND_MAIN as ::core::ffi::c_int).filter(|_| !retail_back);
     if let Some(rows) = extra {
         let on_envoy = (*mf).hovered_selection as ::core::ffi::c_int == ENVOY_SEL;
         if !on_envoy {

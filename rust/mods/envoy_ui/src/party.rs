@@ -295,7 +295,7 @@ const FB_Y: f32 = 365.0;
 pub unsafe fn menu(e: &mut E, st: i32, rec: Option<[i32; REC_WORDS]>) {
     let hover = st & 4 != 0;
     let miss = st & 32 != 0;
-    // the row itself (plate, "Envoy" label, description line) is the host's, native (mnmain envoy_text_make); on a
+    // the row itself (plate, "Envoy" label, description line) is the host's, native (mnmain extra_text_make); on a
     // menu model without the sixth plate anchor (state bit 8 clear) the row is plateless below Data and this draws it
     e.layer(LAYER_OVERLAY, 10);
     if st & 256 == 0 {

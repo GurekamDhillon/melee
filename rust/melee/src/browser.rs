@@ -36,6 +36,8 @@ pub struct State {
     modes: Vec<(String, Launch)>,
     /// The SSBM Nucleus engine (gd-ui-v1.3): threads start when the browser's Nucleus view first asks.
     nc: Option<crate::nucleus::Engine>,
+    /// Which of the two browsers, this one or the menu page, the engine answers.
+    turns: crate::nucleus_page_host::Turns,
     perf: Option<Perf>,
 }
 
@@ -111,8 +113,10 @@ fn code_ok(s: &str) -> bool {
 }
 
 impl RetailPlay {
-    /// After each present: the catalogs on first use, then this present's requests.
+    /// After each present: the Nucleus engine for whichever browser uses it, the catalogs on first use, then this
+    /// present's requests.
     pub(super) fn browser_tick(&mut self) {
+        self.nucleus_tick();
         let Some(u) = self.ui.as_mut() else { return };
         if !u.wants_host() {
             return;
@@ -125,8 +129,24 @@ impl RetailPlay {
         for r in reqs {
             self.browser_request(r.op, &r.arg);
         }
+    }
+
+    /// The Nucleus pump, when the panel's mod or the menu page is in use, and its perf log.
+    fn nucleus_tick(&mut self) {
+        let panel = self.ui.as_ref().is_some_and(|u| u.wants_host());
+        let page = crate::nucleus_page_host::wants_engine();
+        if !panel && !page {
+            return;
+        }
+        if page && self.browser.nc.is_none() && self.browser_offline() {
+            let _s = melee_engine::arena::SysScope::enter();
+            self.nucleus();
+        }
+        if self.browser.perf.is_none() && std::env::var("MELEE_NUCLEUS_PERF").is_ok_and(|v| v == "1") {
+            self.browser.perf = Some(Perf { pump_us: Vec::with_capacity(600), frame_ms: Vec::with_capacity(600), last: std::time::Instant::now() });
+        }
         let t0 = std::time::Instant::now();
-        self.nucleus_tick();
+        self.nucleus_pump(panel);
         if let Some(p) = self.browser.perf.as_mut() {
             let now = std::time::Instant::now();
             p.pump_us.push((now - t0).as_secs_f64() * 1e6);
@@ -148,8 +168,10 @@ impl RetailPlay {
     }
 
     /// The Nucleus engine's per-present work on the game thread: flags, log lines, pictures, and the lists when the
-    /// engine's version moved. Only `try_lock`s: never waits on a worker.
-    fn nucleus_tick(&mut self) {
+    /// engine's version moved. Only `try_lock`s: never waits on a worker. The engine hands each thing out once, so it is
+    /// taken here once and given to both browsers. `panel`: this mod host is loaded.
+    fn nucleus_pump(&mut self, panel: bool) {
+        use crate::nucleus_page_host as page;
         let offline = self.browser_offline();
         let Some(e) = self.browser.nc.as_mut() else { return };
         e.set_online(!offline);
@@ -159,15 +181,26 @@ impl RetailPlay {
         // skins a worker installed join the skin registry here, between matches on the game thread (skins_host refuses in a
         // match or a rollback game and keeps them queued)
         let _ = melee_engine::skins_host::drain_pending();
-        let u = self.ui.as_mut().unwrap();
-        let wants = u.take_pic_wants();
-        e.want_pics(&wants);
+        let mut u = self.ui.as_mut().filter(|_| panel);
+        // the panel holds the keyboard while it is open, over the menu page too
+        let covered = u.as_ref().is_some_and(|u| u.keyboard_wanted());
+        page::tick(e, &mut self.browser.turns, covered, panel);
+        if let Some(u) = u.as_mut() {
+            e.want_pics(&u.take_pic_wants());
+        }
         for (k, px) in e.ready_pics(2) {
-            u.offer_pic(k, px);
+            page::offer_pic(k, &px);
+            if let Some(u) = u.as_mut() {
+                u.offer_pic(k, px);
+            }
         }
         let Some(v) = e.view() else { return };
+        page::offer_view(&v);
+        let Some(u) = u else { return };
         let fresh = e.take_installed(&v);
-        u.set_list(mui::LIST_NC, v.results);
+        if self.browser.turns.panel_shows(&v) {
+            u.set_list(mui::LIST_NC, v.results);
+        }
         u.set_list(mui::LIST_NC_QUEUE, v.queue);
         u.set_list(mui::LIST_NC_STATE, vec![v.state]);
         if fresh {
@@ -188,9 +221,6 @@ impl RetailPlay {
     }
 
     fn browser_fill_all(&mut self) {
-        if self.browser.perf.is_none() && std::env::var("MELEE_NUCLEUS_PERF").is_ok_and(|v| v == "1") {
-            self.browser.perf = Some(Perf { pump_us: Vec::with_capacity(600), frame_ms: Vec::with_capacity(600), last: std::time::Instant::now() });
-        }
         self.browser_fill_mods();
         self.browser_fill_modes();
         self.browser_fill_replays();
@@ -418,7 +448,7 @@ impl RetailPlay {
                 let sort = f.next().and_then(|t| t.parse::<usize>().ok()).filter(|&t| t < crate::nucleus::catalog::SORT_LABEL.len()).unwrap_or(0);
                 let e = self.nucleus();
                 e.open();
-                e.search(crate::nucleus::catalog::Query { text: text.clone(), tab, sort, ..Default::default() });
+                self.browser.turns.ask_panel(crate::nucleus::catalog::Query { text: text.clone(), tab, sort, ..Default::default() });
                 log(&format!("nucleus: search '{text}' tab {} sort {}", tab.map_or("all", |t| crate::nucleus::catalog::TAB_LABEL[t]), crate::nucleus::catalog::SORT_LABEL[sort]));
             }
             mui::REQ_NC_QUEUE => {

@@ -51,6 +51,7 @@ mod skin_drawer;
 mod skin_store;
 mod card_import;
 mod nucleus;
+mod nucleus_page_host;
 mod settings_overlay;
 mod setflow;
 mod settings_window;
@@ -784,6 +785,7 @@ fn main_inner() -> ExitCode {
     // the CSS quick-vault drawer, the player's skin UI (on unless MELEE_QUICK_VAULT=0): initialized after settings.txt
     // and data_home so any user mods_dir configuration applies
     crate::skin_drawer::init();
+    crate::nucleus_page_host::init();
     if melee_modes::tu::nucleus_drawer::enabled() {
         unsafe { melee_runtime::tu::sislib::HSD_SISLIB_POOL_SCALE *= 2 };
     }

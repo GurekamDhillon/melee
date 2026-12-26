@@ -393,6 +393,10 @@ fn classify(f: &mut NcFile, file_type: &str) {
     } else if f.cat == FC_OTHER && slot.is_some() && ext_ok {
         f.cat = FC_FIGHTER;
     }
+    if f.fighter.is_none() && f.cat == FC_EFFECT {
+        // EfFxData.dat is Fox's
+        f.fighter = f.stem.get(2..4).and_then(fighter_by_pl);
+    }
     let col = slot.as_ref().map(|s| s.1.clone()).filter(|c| !c.is_empty());
     f.colour_idx = f.fighter.and_then(|g| colour_index(g, col.as_deref().or(want).unwrap_or("")));
     if let (Some(c), Some(w), Some(g)) = (col.as_deref(), want, f.fighter) {
@@ -507,10 +511,8 @@ impl Catalog {
                 if f.id <= 0 {
                     continue;
                 }
-                if f.costume {
-                    if let Some(g) = f.fighter {
-                        m.fmask |= 1 << g;
-                    }
+                if let Some(g) = f.fighter {
+                    m.fmask |= 1 << g;
                 }
                 m.cmask |= 1 << f.cat;
                 m.files.push(f);

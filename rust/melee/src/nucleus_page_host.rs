@@ -1,0 +1,381 @@
+//! The host behind the Nucleus menu page (`melee_modes::tu::nucleus_page`): its questions go to the mod catalogue engine
+//! (`nucleus::Engine`), the rows and pictures come back. The Z panel (the wasm browser mod) uses the same engine.
+//!
+//! The page calls its `Host` from inside the game's frame, where the engine is out of reach, so both sides meet in a
+//! small mailbox: the page writes what it asks and takes what is there, and `tick`, `offer_view` and `offer_pic` do the
+//! rest from `browser_tick`. All of it runs on the game thread, and nothing waits for a worker.
+use crate::nucleus::{catalog, Engine, View};
+use melee_modes::tu::nucleus_page::{self, Feed, Host, Net, PageQuery, Row, Sort, Tab};
+use std::sync::Arc;
+
+/// On the system heap: a rollback load must not rewind it (`melee_engine::arena::SysStatic`).
+static MAIL: melee_engine::arena::SysStatic<Mailbox> = melee_engine::arena::SysStatic::new(Mailbox::default);
+
+/// Give the page its host, when the page is on.
+pub fn init() {
+    if !melee_modes::tu::menu_rows::nucleus_enabled() {
+        return;
+    }
+    nucleus_page::set_host(Host {
+        open: |q| MAIL.with(|m| m.open(q)),
+        close: || MAIL.with(|m| m.close()),
+        ask: |q| MAIL.with(|m| m.ask(q)),
+        feed: || MAIL.with(|m| m.feed()),
+        want: |k| MAIL.with(|m| m.want(k)),
+        pic: || MAIL.with(|m| m.pic()),
+    });
+}
+
+/// The page is open, or has been this run.
+pub fn wants_engine() -> bool {
+    MAIL.with(|m| m.used)
+}
+
+/// Pass on what the browser in front asks. `covered`: the panel is open over whatever else is there; `panel`: its mod
+/// is loaded.
+pub fn tick(e: &mut Engine, turns: &mut Turns, covered: bool, panel: bool) {
+    MAIL.with(|m| turns.tick(e, m, covered, panel));
+}
+
+pub fn offer_view(v: &View) {
+    MAIL.with(|m| m.offer_view(v));
+}
+
+pub fn offer_pic(key: u32, px: &Arc<Vec<u8>>) {
+    MAIL.with(|m| m.offer_pic(key, px));
+}
+
+#[derive(Default)]
+struct Mailbox {
+    is_open: bool,
+    used: bool,
+    query: PageQuery,
+    /// Still to be passed on: the question, and that the page opened.
+    asking: bool,
+    opening: bool,
+    feed: Option<Feed>,
+    /// What the page was last given for `query`.
+    given: Option<(Arc<Vec<Row>>, Net)>,
+    /// The picture to fetch; 0 = none, or it arrived.
+    want: u32,
+    pic: Option<(u32, Arc<Vec<u8>>)>,
+}
+
+impl Mailbox {
+    fn open(&mut self, q: &PageQuery) {
+        (self.is_open, self.used, self.opening) = (true, true, true);
+        self.want(0);
+        self.ask(q);
+    }
+
+    fn close(&mut self) {
+        *self = Mailbox { used: self.used, ..Mailbox::default() };
+    }
+
+    fn ask(&mut self, q: &PageQuery) {
+        self.query = q.clone();
+        self.asking = true;
+        (self.feed, self.given) = (None, None);
+    }
+
+    fn feed(&mut self) -> Option<Feed> {
+        self.feed.take()
+    }
+
+    /// A new picture under the cursor; 0 when the row has none.
+    fn want(&mut self, key: u32) {
+        (self.want, self.pic) = (key, None);
+    }
+
+    fn pic(&mut self) -> Option<(u32, Arc<Vec<u8>>)> {
+        self.pic.take()
+    }
+
+    /// What does not get through is passed on at the next tick.
+    fn tick(&mut self, e: &mut Engine) {
+        if self.opening && e.open() {
+            self.opening = false;
+        }
+        if self.asking && e.try_search(&to_engine(&self.query)) {
+            self.asking = false;
+            e.resend();
+        }
+        if self.want != 0 {
+            e.want_pics(&[self.want]);
+        }
+    }
+
+    fn offer_view(&mut self, v: &View) {
+        if !self.is_open || v.query != to_engine(&self.query) {
+            return;
+        }
+        // the page takes an answer only to its own words, unused fighter filter and all
+        let f = Feed { query: Some(self.query.clone()), ..feed_of(v) };
+        if self.given.as_ref().is_some_and(|(rows, net)| Arc::ptr_eq(rows, &f.rows) && *net == f.net) {
+            return;
+        }
+        self.given = Some((f.rows.clone(), f.net));
+        self.feed = Some(f);
+    }
+
+    fn offer_pic(&mut self, key: u32, px: &Arc<Vec<u8>>) {
+        if key != 0 && key == self.want {
+            self.want = 0;
+            self.pic = Some((key, px.clone()));
+        }
+    }
+}
+
+/// The engine answers one question at a time, and two browsers ask: the panel when it is open or the page is not, else
+/// the page. Whichever comes to the front asks again.
+#[derive(Default)]
+pub struct Turns {
+    page_front: bool,
+    /// The panel's last question, and that it is still to be passed on.
+    panel: catalog::Query,
+    asking: bool,
+}
+
+impl Turns {
+    pub fn ask_panel(&mut self, q: catalog::Query) {
+        self.panel = q;
+        self.asking = true;
+    }
+
+    /// Whether these results are for the panel.
+    pub fn panel_shows(&self, v: &View) -> bool {
+        v.query == self.panel
+    }
+
+    fn tick(&mut self, e: &mut Engine, page: &mut Mailbox, covered: bool, panel: bool) {
+        let front = page.is_open && !covered;
+        if front != self.page_front {
+            self.page_front = front;
+            if front {
+                page.asking = true;
+            } else {
+                self.asking = panel;
+            }
+        }
+        if front {
+            page.tick(e);
+        } else if self.asking && e.try_search(&self.panel) {
+            self.asking = false;
+            e.resend();
+        }
+    }
+}
+
+fn to_engine(q: &PageQuery) -> catalog::Query {
+    catalog::Query {
+        text: q.text.clone(),
+        tab: match q.tab {
+            Tab::All => None,
+            Tab::Fighters => Some(catalog::TAB_COSTUMES),
+            Tab::Stages => Some(catalog::TAB_STAGES),
+            Tab::Effects => Some(catalog::TAB_EFFECTS),
+            Tab::Menus => Some(catalog::TAB_MENUS),
+            Tab::Music => Some(catalog::TAB_AUDIO),
+        },
+        fighter: q.used_fighter().map(usize::from),
+        sort: match q.sort {
+            Sort::Updated => catalog::SORT_UPDATED,
+            Sort::Newest => catalog::SORT_NEWEST,
+            Sort::Downloads => catalog::SORT_DOWNLOADS,
+            Sort::Likes => catalog::SORT_LIKES,
+            Sort::Title => catalog::SORT_TITLE,
+        },
+        installable_only: q.can_install,
+    }
+}
+
+/// None for a question the page cannot ask.
+fn from_engine(q: &catalog::Query) -> Option<PageQuery> {
+    Some(PageQuery {
+        text: q.text.clone(),
+        tab: match q.tab {
+            None => Tab::All,
+            Some(catalog::TAB_COSTUMES) => Tab::Fighters,
+            Some(catalog::TAB_STAGES) => Tab::Stages,
+            Some(catalog::TAB_EFFECTS) => Tab::Effects,
+            Some(catalog::TAB_MENUS) => Tab::Menus,
+            Some(catalog::TAB_AUDIO) => Tab::Music,
+            Some(_) => return None,
+        },
+        fighter: q.fighter.map(|f| f as u8),
+        sort: match q.sort {
+            catalog::SORT_UPDATED => Sort::Updated,
+            catalog::SORT_NEWEST => Sort::Newest,
+            catalog::SORT_DOWNLOADS => Sort::Downloads,
+            catalog::SORT_LIKES => Sort::Likes,
+            catalog::SORT_TITLE => Sort::Title,
+            _ => return None,
+        },
+        can_install: q.installable_only,
+    })
+}
+
+fn feed_of(v: &View) -> Feed {
+    let net = if v.sync_failed {
+        Net::Unreachable
+    } else if !v.loaded || (v.all.is_empty() && v.syncing) {
+        Net::Loading
+    } else {
+        Net::Ready
+    };
+    Feed { query: from_engine(&v.query), rows: v.all.clone(), net }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::nucleus::test_mod;
+
+    const TABS: [Tab; 6] = [Tab::All, Tab::Fighters, Tab::Stages, Tab::Effects, Tab::Menus, Tab::Music];
+    const SORTS: [Sort; 5] = [Sort::Updated, Sort::Newest, Sort::Downloads, Sort::Likes, Sort::Title];
+    const FOX: &str = r#"{"id":1,"filename":"PlFxNr.dat","file_type":"character_dat","character":"Fox"}"#;
+
+    fn engine() -> Engine {
+        Engine::for_test(&[test_mod(1, "costume", "Red Fox", FOX), test_mod(2, "costume", "Blue Fox", FOX), test_mod(3, "effects", "Sparks", "")])
+    }
+    fn text(t: &str) -> PageQuery {
+        PageQuery { text: t.into(), ..PageQuery::new() }
+    }
+    /// One game tick: the browser's order, with the view thread run in between. The panel's results if it got any.
+    fn turn(e: &mut Engine, b: &mut Mailbox, s: &mut Turns, covered: bool) -> Option<usize> {
+        s.tick(e, b, covered, true);
+        e.built();
+        for (k, px) in e.ready_pics(2) {
+            b.offer_pic(k, &px);
+        }
+        let v = e.view()?;
+        b.offer_view(&v);
+        s.panel_shows(&v).then_some(v.results.len())
+    }
+
+    #[test]
+    fn queries_round_trip() {
+        for tab in TABS {
+            for sort in SORTS {
+                for bits in 0..8 {
+                    let q = PageQuery { tab, sort, fighter: (bits & 1 != 0).then_some(26), text: if bits & 2 != 0 { "red fox".into() } else { String::new() }, can_install: bits & 4 != 0 };
+                    let used = PageQuery { fighter: q.used_fighter(), ..q.clone() };
+                    assert_eq!(from_engine(&to_engine(&q)), Some(used));
+                }
+            }
+        }
+        assert_eq!(from_engine(&catalog::Query { tab: Some(catalog::TAB_OTHER), ..Default::default() }), None);
+        assert_eq!(from_engine(&catalog::Query { sort: 9, ..Default::default() }), None);
+    }
+
+    #[test]
+    fn fighter_labels_agree() {
+        assert_eq!(nucleus_page::FIGHTERS.to_vec(), catalog::FIGHTERS.iter().map(|f| f.label).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn net_states() {
+        let mut v = engine().view().unwrap();
+        let mut net = |failed, loaded, rows: usize, syncing| {
+            (v.sync_failed, v.loaded, v.syncing) = (failed, loaded, syncing);
+            v.all = std::sync::Arc::new(vec![Row::default(); rows]);
+            feed_of(&v).net
+        };
+        assert!(net(true, false, 0, true) == Net::Unreachable && net(true, true, 3, true) == Net::Unreachable);
+        assert!(net(false, false, 0, false) == Net::Loading && net(false, false, 3, false) == Net::Loading);
+        assert!(net(false, true, 0, true) == Net::Loading);
+        assert!(net(false, true, 0, false) == Net::Ready && net(false, true, 3, true) == Net::Ready);
+    }
+
+    /// The fighter filter means nothing to stages, but the page only takes an answer to its own words.
+    #[test]
+    fn the_query_is_echoed_as_asked() {
+        let (mut e, mut b, mut s) = (engine(), Mailbox::default(), Turns::default());
+        let q = PageQuery { tab: Tab::Stages, fighter: Some(1), ..PageQuery::new() };
+        b.open(&q);
+        turn(&mut e, &mut b, &mut s, false);
+        assert_eq!(b.feed().unwrap().query, Some(q));
+        assert!(b.feed().is_none(), "handed out once");
+        e.resend();
+        turn(&mut e, &mut b, &mut s, false);
+        assert!(b.feed().is_none(), "nothing changed");
+    }
+
+    #[test]
+    fn opening_again_on_the_same_question_answers() {
+        let (mut e, mut b, mut s) = (engine(), Mailbox::default(), Turns::default());
+        for _ in 0..2 {
+            b.open(&PageQuery::new());
+            turn(&mut e, &mut b, &mut s, false);
+            assert_eq!(b.feed().unwrap().rows.len(), 3);
+            b.close();
+            turn(&mut e, &mut b, &mut s, false);
+        }
+    }
+
+    /// One engine question, two browsers: whoever is in front asks again, and neither sees the other's answers.
+    #[test]
+    fn page_and_panel_share_the_engine() {
+        let (mut e, mut b, mut s) = (engine(), Mailbox::default(), Turns::default());
+        s.ask_panel(catalog::Query { text: "red".into(), ..Default::default() });
+        assert_eq!(turn(&mut e, &mut b, &mut s, false), Some(1));
+        // the page opens on everything: the panel keeps its list
+        b.open(&PageQuery::new());
+        assert_eq!(turn(&mut e, &mut b, &mut s, false), None);
+        assert_eq!(b.feed().unwrap().rows.len(), 3);
+        // the panel opens over the page, and gets its own question back without asking
+        assert_eq!(turn(&mut e, &mut b, &mut s, true), Some(1));
+        assert!(b.feed().is_none());
+        s.ask_panel(catalog::Query { text: "blue".into(), ..Default::default() });
+        assert_eq!(turn(&mut e, &mut b, &mut s, true), Some(1));
+        // the panel closes: the page asks again
+        assert_eq!(turn(&mut e, &mut b, &mut s, false), None);
+        assert_eq!(b.feed().unwrap().rows.len(), 3);
+        // the page closes: the panel's question is back
+        b.close();
+        assert_eq!(turn(&mut e, &mut b, &mut s, false), Some(1));
+        assert!(b.feed().is_none());
+    }
+
+    #[test]
+    fn a_late_answer_waits_for_its_question() {
+        let (mut e, mut b, mut s) = (engine(), Mailbox::default(), Turns::default());
+        b.open(&PageQuery::new());
+        turn(&mut e, &mut b, &mut s, false);
+        let old = {
+            e.resend();
+            e.view().unwrap()
+        };
+        b.feed();
+        b.ask(&text("red"));
+        b.offer_view(&old);
+        assert!(b.feed().is_none());
+        turn(&mut e, &mut b, &mut s, false);
+        assert_eq!(b.feed().unwrap().rows.len(), 1);
+    }
+
+    /// One picture handed out once reaches both browsers, and is asked for only until it is here.
+    #[test]
+    fn a_picture_is_wanted_until_it_arrives() {
+        let (mut e, mut b, mut s) = (engine(), Mailbox::default(), Turns::default());
+        b.open(&PageQuery::new());
+        turn(&mut e, &mut b, &mut s, false);
+        let key = b.feed().unwrap().rows[0].pic;
+        b.want(key);
+        turn(&mut e, &mut b, &mut s, false);
+        assert!(b.pic().is_none());
+        e.has_pic(key);
+        turn(&mut e, &mut b, &mut s, false);
+        assert_eq!(b.pic().unwrap().0, key);
+        turn(&mut e, &mut b, &mut s, false);
+        assert!(b.pic().is_none() && e.ready_pics(2).is_empty());
+        // the page threw its copy away and asks again; another picture is not for it
+        b.want(key);
+        b.offer_pic(key ^ 1, &Default::default());
+        turn(&mut e, &mut b, &mut s, false);
+        assert_eq!(b.pic().unwrap().0, key);
+        b.want(0);
+        b.offer_pic(key, &Default::default());
+        assert!(b.pic().is_none());
+    }
+}

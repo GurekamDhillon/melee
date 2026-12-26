@@ -1924,6 +1924,7 @@ pub unsafe extern "C" fn mn_80229A04_dontinline(
     return mn_80229A04(kind, selection) as u8_0;
 }
 use super::menu_rows::{NUCLEUS_SEL, nucleus_enabled, rows};
+use super::mnnucleus::panel_kind;
 pub unsafe extern "C" fn mn_80229A7C(
     mut data: *mut MainMenuData,
     mut menu_kind: MenuKind,
@@ -1973,7 +1974,7 @@ pub unsafe extern "C" fn mn_80229A7C(
 /// scale; read from the disc's data at run time, up to its first kerned run 0x18), then `line`'s glyphs (codes from the
 /// game's encoder, the disc font's table), spaces 0x1A, and the retail tail (0x19 end of run, 0x0F, 0x0D, end); written
 /// into `buf` (256 bytes).
-unsafe fn line_sis(retail: *mut u8, line: &[u8], buf: *mut u8) -> *mut u8 {
+pub(crate) unsafe fn line_sis(retail: *mut u8, line: &[u8], buf: *mut u8) -> *mut u8 {
     let mut n = 0usize;
     let mut put = |b: u8| { if n < 255 { *buf.add(n) = b; n += 1; } };
     let mut h = 0usize;
@@ -1983,6 +1984,10 @@ unsafe fn line_sis(retail: *mut u8, line: &[u8], buf: *mut u8) -> *mut u8 {
     }
     put(0x18);
     for &c in line {
+        if c == b'\n' {
+            put(0x03);
+            continue;
+        }
         if c == b' ' {
             put(0x1A);
             continue;
@@ -2184,6 +2189,7 @@ pub unsafe extern "C" fn fn_80229BF4(mut gobj: *mut HSD_GObj) {
     data = (*gobj).user_data as *mut MainMenuPanelData;
     lb_80011E24(temp_r28 as *mut HSD_JObj, &raw mut sp20, &[(4 as ::core::ffi::c_int) as usize, (-(1 as ::core::ffi::c_int)) as usize]);
     lb_80011E24(temp_r28 as *mut HSD_JObj, &raw mut sp1C, &[(0x29 as ::core::ffi::c_int) as usize, (-(1 as ::core::ffi::c_int)) as usize]);
+    super::mnnucleus::panel_before(); // port: undo the Nucleus page's changes before the animation
     if (*data).cur_menu as ::core::ffi::c_int
         != mn_804A04F0.cur_menu as ::core::ffi::c_int
     {
@@ -2192,14 +2198,14 @@ pub unsafe extern "C" fn fn_80229BF4(mut gobj: *mut HSD_GObj) {
         if mn_804A04F0.entering_menu as ::core::ffi::c_int != 0 as ::core::ffi::c_int {
             HSD_JObjReqAnimAll(
                 sp1C,
-                mn_803EAE8C[(*data).cur_menu as usize][0 as ::core::ffi::c_int as usize]
+                mn_803EAE8C[panel_kind((*data).cur_menu as usize)][0 as ::core::ffi::c_int as usize]
                     .start_frame,
             );
             (*data).state = 0 as MenuState8;
         } else {
             HSD_JObjReqAnimAll(
                 sp1C,
-                mn_803EAE8C[(*data).prev_menu as usize][1 as ::core::ffi::c_int as usize]
+                mn_803EAE8C[panel_kind((*data).prev_menu as usize)][1 as ::core::ffi::c_int as usize]
                     .start_frame,
             );
             (*data).state = 1 as MenuState8;
@@ -2210,25 +2216,22 @@ pub unsafe extern "C" fn fn_80229BF4(mut gobj: *mut HSD_GObj) {
             mn_8022ED6C(
                 sp1C as *mut HSD_JObj,
                 (&raw mut *(&raw mut mn_803EAE8C as *mut [AnimLoopSettings; 3])
-                    .offset((*data).cur_menu as isize) as *mut AnimLoopSettings)
+                    .offset(panel_kind((*data).cur_menu as usize) as isize) as *mut AnimLoopSettings)
                     .offset(2 as ::core::ffi::c_int as isize) as *mut AnimLoopSettings,
             );
         }
         0 | 1 => {
             temp_f1 = mn_8022F298(sp1C as *mut HSD_JObj);
             if (*data).state as ::core::ffi::c_int == 0 as ::core::ffi::c_int {
-                sp10 = mn_803EAE8C[(*data).cur_menu
-                    as usize][0 as ::core::ffi::c_int as usize];
+                sp10 = mn_803EAE8C[panel_kind((*data).cur_menu as usize)][0 as ::core::ffi::c_int as usize];
             } else {
-                sp10 = mn_803EAE8C[(*data).prev_menu
-                    as usize][1 as ::core::ffi::c_int as usize];
+                sp10 = mn_803EAE8C[panel_kind((*data).prev_menu as usize)][1 as ::core::ffi::c_int as usize];
             }
             if temp_f1 >= sp10.end_frame {
                 (*data).state = 2 as MenuState8;
                 HSD_JObjReqAnimAll(
                     sp1C,
-                    mn_803EAE8C[(*data).cur_menu
-                            as usize][2 as ::core::ffi::c_int as usize]
+                    mn_803EAE8C[panel_kind((*data).cur_menu as usize)][2 as ::core::ffi::c_int as usize]
                         .start_frame,
                 );
             }
@@ -2236,6 +2239,9 @@ pub unsafe extern "C" fn fn_80229BF4(mut gobj: *mut HSD_GObj) {
         }
         _ => {}
     }
+    // port: the Nucleus page's title and table, while its windows play (its exit is the next menu's state 1)
+    let ours = if (*data).state as ::core::ffi::c_int == 1 { (*data).prev_menu } else { (*data).cur_menu };
+    super::mnnucleus::panel_after(temp_r28, nucleus_enabled() && ours as u8 == super::mnnucleus::MENU_KIND_NUCLEUS);
     mn_8022ED6C(sp20 as *mut HSD_JObj, &raw mut mn_803EB354);
 }
 pub unsafe extern "C" fn mn_80229DC0() -> *mut HSD_GObj {
@@ -2269,6 +2275,7 @@ pub unsafe extern "C" fn mn_80229DC0() -> *mut HSD_GObj {
         Some(fn_80229BF4 as unsafe extern "C" fn(*mut HSD_GObj) -> ()),
         0 as u8_0,
     );
+    super::mnnucleus::panel_forget(); // port
     HSD_JObjAddAnimAll(
         temp_r3,
         MenMainPanel_Top.animjoint,
@@ -3573,6 +3580,8 @@ pub unsafe extern "C" fn mn_8022C010(
         return selection;
     }
     match menu_kind {
+        // port: the Nucleus page keeps its row's light
+        10 if nucleus_enabled() => return NUCLEUS_SEL,
         1 | 6 | 7 | 8 | 9 | 10 | 33 => return 0 as ::core::ffi::c_int,
         2 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 => return 1 as ::core::ffi::c_int,
         3 => return 2 as ::core::ffi::c_int,
@@ -4739,9 +4748,10 @@ pub unsafe extern "C" fn mn_8022DB10(mut gp: *mut HSD_GObj) {
     if buttons & MenuInput_Confirm as ::core::ffi::c_int as u32_0 != 0
         && on_nucleus(MENU_KIND_MAIN as ::core::ffi::c_int, (*mf).hovered_selection as ::core::ffi::c_int)
     {
-        // port: NUCLEUS has no page yet: the refusal sound, and stay
-        mn_804D6BC8.cooldown = 5 as u16_0;
-        lbAudioAx_80024030(3 as ::core::ffi::c_int);
+        // port: the Nucleus page
+        sfxForward();
+        super::mnnucleus::open();
+        HSD_GObjFree(gp);
         return;
     }
     if buttons & MenuInput_Confirm as ::core::ffi::c_int as u32_0 != 0 {
@@ -4811,6 +4821,7 @@ pub unsafe extern "C" fn mn_8022DB10(mut gp: *mut HSD_GObj) {
 pub unsafe extern "C" fn mnMain_Scene_OnFrame() {
     melee_core::ct!("mnMain_Scene_OnFrame");
     let mut data: *mut MenuExitData = ::core::ptr::null_mut::<MenuExitData>();
+    super::mnnucleus::tick(); // port: the Nucleus page's clean-up report
     // port: the check scripts' way into the camp (it has no main-menu row)
     if mn_804A04F0.cur_menu as ::core::ffi::c_int == MENU_KIND_MAIN as ::core::ffi::c_int {
         crate::tu::envoy::check_open_camp();

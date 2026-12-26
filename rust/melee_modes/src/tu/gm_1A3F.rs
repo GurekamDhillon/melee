@@ -468,6 +468,7 @@ pub unsafe fn gm_801A4014_enter(mode: *mut GameMode) -> SceneRun {
 /// `gm_801A4014` after the scene loop: `on_exit`s, state advance, and the reset path.
 pub unsafe fn gm_801A4014_leave(run: SceneRun) {
     melee_core::ct!("gm_801A4014_leave");
+    super::mnnucleus::finish_now(); // port: the scene can end under the Nucleus page
     let SceneRun { mode, state, scene, info, .. } = run;
     ext::SceneReport_State(1, (*mode).kind as i32, (*state).id as i32, (*info).scene_kind as i32);
     if !ext::gmMainLib_8046B0F0_resetting() {

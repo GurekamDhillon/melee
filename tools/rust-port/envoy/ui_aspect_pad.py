@@ -31,8 +31,7 @@ if kind == "pause":
     idle(60)
 elif kind == "lab":
     idle(300); press(START, 0); idle(200); press(START, 0); idle(60)
-    press(D, 20); press(D, 60); press(R, 0); mark("menu_lab_cell", 30)
-    press(A, 120); mark("lab_setup")
+    idle(242); mark("lab_setup")  # MELEE_ENVOY_CAMP=lab opens it
     press(A, 0); idle(1100); mark("lab_hud")
     press(U, 20); mark("lab_items")
     press(D); press(D); press(D); mark("lab_items_card")
@@ -53,12 +52,11 @@ elif kind == "lab":
     press(D); press(D); press(D); press(D); press(D); press(D); press(D); mark("lab_items_scrolled")
     idle(60)
 elif kind == "camp":
-    # boot -> main menu -> the Envoy row -> the camp; its rows, the fighter picker, How to play, then Start run
+    # boot -> main menu -> the camp (MELEE_ENVOY_CAMP=1); its rows, the fighter picker, How to play, then Start run
     # (the road and the map before fight 1)
     B = 0x200
     idle(300); press(START, 0); idle(200); press(START, 0); idle(60)
-    press(D, 20); press(D, 60); mark("menu_envoy_row", 30)
-    press(A, 150); mark("camp")
+    idle(270); mark("camp")
     press(D, 30); mark("camp_fighters_row")
     press(A, 60); mark("picker")
     press(R, 10); press(D, 10); press(A, 40); mark("picker_main_picked")

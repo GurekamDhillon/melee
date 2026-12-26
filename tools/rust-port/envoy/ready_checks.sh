@@ -35,7 +35,7 @@ play() {
   local d="$out/$name"
   [ "$keep" = 1 ] || rm -rf "$d"
   mkdir -p "$d/save"; [ -d "$d/card" ] || cp -r "$card" "$d/card"
-  (cd "$d" && env -u MELEE_ENVOY_ARM -u MELEE_ENVOY_START_FIGHT -u MELEE_ENVOY_COOP -u MELEE_ENVOY_SEED MELEE_ENVOY_TEST_DRIVES=autotake \
+  (cd "$d" && env -u MELEE_ENVOY_ARM -u MELEE_ENVOY_START_FIGHT -u MELEE_ENVOY_COOP -u MELEE_ENVOY_SEED MELEE_ENVOY_TEST_DRIVES=autotake MELEE_ENVOY_CAMP=1 \
     MELEE_VOLUME=0 MELEE_FULLSCREEN=off MELEE_WINDOW_TITLE="ready_checks $name (${BRANCH_TAG:-envoy})" MELEE_WASM_MODS="$mods" \
     MELEE_ENVOY_DIR="$d/save" MELEE_CARD_PATH="$d/card" MELEE_PAD_SCRIPT="$pad" MELEE_PAD_CHANNELS=03 MELEE_TURBO=1 \
     MELEE_CRASH_STACK=200 MELEE_HANG_DUMP=60 MELEE_PAD_IGNORE_ADAPTER=1 "${envs[@]}" \
@@ -84,7 +84,7 @@ for r in "${rows[@]}"; do
     ;;
   acecss)
     if [ -z "${GW_ISO_ACE:-}" ]; then echo "skip acecss: GW_ISO_ACE is not set"; continue; fi
-    play acecss 4000 "$repo/tools/rust-port/play/retail_full.txt" "$GW_ISO_ACE" 0 -- --skip-intro --time-secs 30
+    play acecss 4000 "$repo/tools/rust-port/play/retail_full.txt" "$GW_ISO_ACE" 0 MELEE_ENVOY_CAMP=0 -- --skip-intro --time-secs 30
     l="$out/acecss/run.log"
     grep -q "panicked\|crash report" "$l" && bad "acecss: the game stopped ($(grep -m1 -o 'archive symbol .[A-Za-z_]*. has no type\|panicked at [^:]*' "$l"))" || ok "acecss: no panic"
     grep -q "scene vs" "$l" && ok "acecss: a VS match started from the character select" || bad "acecss: no VS match (see $l)"

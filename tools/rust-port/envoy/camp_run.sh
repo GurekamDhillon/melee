@@ -2,8 +2,8 @@
 export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are invisible (MELEE_WINDOW_HIDDEN=0 shows them)
 # Envoy from the camp door, fights 1 -> 3 (the run must never fall out to plain VS between fights).
 #
-# Boots the game with no MELEE_ENVOY_ARM (the camp arms the run), walks title > main menu > the Envoy row (V3: the
-# main menu's sixth row, Down twice) > A > the camp's Start (Start run) with a pad script
+# Boots the game with no MELEE_ENVOY_ARM (the camp arms the run), walks title > main menu > the camp (opened
+# by MELEE_ENVOY_CAMP: the main menu has no Envoy row) > the camp's Start (Start run) with a pad script
 # (camp_pad.txt; MELEE_ENVOY_TEST_P1CPU makes the player's fighters level-9 CPUs so the fights are won headless),
 # and checks the log: every VS match is a rewritten Envoy match, fights 1, 2 and 3 are fought and won, the run is
 # never disarmed or over before fight 3.
@@ -42,6 +42,7 @@ if [ "${ACE:-0}" = 1 ]; then
   . "$here/exe_check.sh"; iso=$GW_ISO_ACE; pad=$(pad_for_disc "$pad" "$out")
 fi
 unset MELEE_ENVOY_ARM MELEE_ENVOY_START_FIGHT MELEE_ENVOY_COOP
+export MELEE_ENVOY_CAMP=1  # the way into the camp: it opens on the main menu's first frame (no main-menu row)
 # slice 2: rooms wait for the player (no timers); the pad script does not walk to pedestals or pick rooms, so the
 # test knob takes the cursor's choice after a wait, and the first room choice goes to the shop
 export MELEE_ENVOY_TEST_DRIVES=autotake,forkshop

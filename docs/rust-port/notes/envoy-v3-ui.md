@@ -58,13 +58,13 @@ Built overnight from `menu/out_envoy/UI-SPEC.md` (the authority) and its referen
 
 | piece | where | notes |
 |---|---|---|
-| **Envoy on the main menu** | `melee_modes::tu::mnmain` (`main_rows`, `ExtraRow`, `ENVOY_LIGHT`) and `menu_rows` (`rows`, `slot`, `step`) | a real sixth row between Vs. Mode and Trophies. Selection 5 is virtual and shown in display slot 2 (retail rows 2-4 move down one); the disc's own 6-row layout frame (`CountUnlockedSelections` = 6) and a sixth `MenMainCursor` instance; up / down walk 1-P, Vs., Envoy, Trophies, Options, Data; A opens the camp (`envoy::door_main_open`), or with the Brawl files missing shows the "needs your Brawl disc" message and never loads the camp. While it is hovered the retail right-hand panel (tree joint 14) is hidden and the retail description text too; the mod draws the stickers and its own description. The light is sunny. Everything is behind `envoy::DOOR_ON`: with no Envoy mod the menu is the retail five rows, byte for byte (every helper returns the retail value) |
+| **Envoy on the main menu** | gone (owner, 2026-12-26) | the main menu has no Envoy row, label, light, stickers or Item Lab cell, and `envoy_ui` draws nothing there; a player has no way into Envoy. The check scripts open the camp with `MELEE_ENVOY_CAMP=1` on the main menu's first frame, or `=lab` on the Item Lab's setup (`envoy::check_open_camp`, called from `mnMain_Scene_OnFrame`). "Back to camp" after a run still reopens the camp (`envoy::BACK_TO_CAMP`) |
 | removed | `mnmain` 1-P think, `melee/src/browser.rs` | the phantom row under the 1-P menu and the browser's Envoy row |
 | host: rotation | `melee_gx::ui` (`UiQuad.rot/piv`, WGSL), `melee_modhost::ui::cmd` (`OP_ROT` 11), `gd_ui_enc::Enc::rot` | quads rotate about a pivot; everything after `rot(a, x, y)` until `rot(0, ..)`. `UiQuad` is 80 bytes |
 | host: fonts | `melee_gx::ui_font` (`FACE_DISPLAY`, `FACE_BODY`), style bits `TEXT_DISPLAY` (1 << 11) and `TEXT_BODY` (1 << 12) | Bricolage Grotesque ExtraBold (a static instance of the variable font, wght 800 / opsz 24) and Source Sans 3 Bold, both SIL OFL, licences beside them in `rust/melee_gx/assets/fonts` |
 | host: atlas | `melee_gx::ui::ATLAS` 2048 | the stickers need room; `gd_ui_tex_load` takes PNGs up to 1024 and logs when the atlas is full |
 | host: co-op join | `gd_ui_envoy_coop(on)` (UI), `envoy::COOP_JOIN`, `gd_envoy_coop` | player 2 presses Start at the camp to join (hold B to leave); a run started after is co-op. `MELEE_ENVOY_COOP=1` still forces it |
-| host: state | `gd_ui_envoy_state` bits | 2 = the main menu is up (was: the 1-P menu), 4 = its cursor is on Envoy, 64 = A was pressed there without the Brawl files |
+| host: state | `gd_ui_envoy_state` bits | bits 2, 4, 64, 256 and 1024 belonged to the main menu's Envoy row and stay clear; 1 (armed) is clear on the main menu |
 | sticker kit | `tools/rust-port/envoy/bake_stickers.py` -> `rust/mods/envoy_ui/art/*.png` (77 sprites); `envoy_ui/src/kit.rs` | baked with headless Chromium from the design generators' own SVG (original art): sticker faces as 48 px 9-slices (white, sunny, coral, lagoon, faded, lilac, ink, cream-dashed, hovered), discs, stocks, coin, stars, spark, lock, bursts, rays, four flames, pointers, D-pad, emblem, no-disc mark, swap, head, the menu label in three states, 8 families x 3 tiers of badges, 6 keystone emblems, the wedges, two backdrops (half size). The kit draws faces, rotated stickers, outlined text (eight ink copies), charge rings (dots), the strip and the hint line, the "enter" and burst motions |
 | main menu stickers | `envoy_ui/src/party.rs` `menu` | saved run (run card with each fighter's chips, punch card, stocks, keystone pills), no run yet (with a "New!" burst), Brawl disc missing (dashed card with the three steps; A shows the message) |
 | camp C1 | `envoy_ui/src/camp.rs` | one sticker list, one cursor (P1 reads its own pad: `gd_ui_pad`): Continue / Start run, New run (asks to abandon a saved run), Fighters, Run length, Team attack, NG+ level, Collection, Back; the status board (fighters, P2 seat, run strip, stocks, keystones, "set for this run"); Start starts or continues from any row; P2 Start joins with a "P2 joined" burst |
@@ -94,9 +94,6 @@ Built overnight from `menu/out_envoy/UI-SPEC.md` (the authority) and its referen
 
 ## Decisions made overnight
 
-- The Envoy label is ours, drawn on the disc's plate over a pill in the plate's colour (the plate's own label art
-  could not be hidden: the label joints are animated). It reads as the plate's face.
-- Envoy's menu light is sunny (#FFD84A).
 - Families: V2 / V3 families map to the spec's badges RED fire, GREEN wind, BLUE clay hexagon (defence), YELLOW
   lightning, PURPLE frost, WHITE utility; the tier (common / rare / epic) is the rim.
 - Twin Soul and Echo Oath share the two-ring emblem; Overclock uses the fuse emblem.
@@ -109,14 +106,13 @@ Built overnight from `menu/out_envoy/UI-SPEC.md` (the authority) and its referen
 - Long fighter names cut at the sticker edge.
 - The HUD corner for P2 is anchored to the right edge; in a 4-player co-op fight it can sit over a CPU's retail
   percent.
-- `MELEE_ENVOY_HIDEJ` (a comma list of cursor joint indices to hide on the Envoy plate) is a leftover check knob;
-  no index hid the label.
 
 ## How to run
 
 `E:\Projects\Melee Workspace\scratch\envoy-demo\play-v3-solo.cmd` (solo) or `play-v3.cmd` (P2 can join at the camp
-with Start). Title, main menu, Down twice to Envoy, A, Start.
+with Start). The main menu has no Envoy row since 2026-12-26: builds from then on need `MELEE_ENVOY_CAMP=1` to open the
+camp from the main menu; older exes still have the row.
 
-Checks: `tools/rust-port/envoy/camp_run.sh` (title > main menu > Envoy row > camp > Start run > three fights, picks
+Checks: `tools/rust-port/envoy/camp_run.sh` (title > main menu > camp, by `MELEE_ENVOY_CAMP=1` > Start run > three fights, picks
 between); `tools/rust-port/envoy/v2_drives.sh`, `v3_slice.sh`; the gate and the replay sets.
 Sprites: `python tools/rust-port/envoy/bake_stickers.py` (needs the design folder and playwright).

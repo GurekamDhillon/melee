@@ -185,7 +185,7 @@ pub mod mninfo;
 pub mod mninfobonus;
 pub mod mnitemsw;
 pub mod mnlanguage;
-/// port: the main menu's rows (retail plus Envoy and NUCLEUS)
+/// port: the main menu's rows (retail plus NUCLEUS)
 pub mod menu_rows;
 pub mod mnmain;
 pub mod mnmainrule;

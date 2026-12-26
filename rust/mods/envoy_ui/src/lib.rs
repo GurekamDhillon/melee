@@ -9,8 +9,7 @@
 //!   the cursor and the 20 s timer.
 //! * tag cinematic (transition kind 1, the record's length) and the stage shift's wipe and flash (kind 2).
 //! * between fights: the run line; RUN CLEAR / RUN OVER.
-//! * the door (envoy-redesign.md 1.2-1.5): the main menu's Envoy row (the host draws it natively; this mod adds its hover
-//!   stickers), and the Envoy camp scene (kit nodes): Continue / New run / Party / Abandon / Back on the main menu, and after
+//! * the door (envoy-redesign.md 1.2-1.5): the Envoy camp scene (kit nodes; the main menu has no row for it): Continue / New run / Party / Abandon / Back on the main menu, and after
 //!   a fight (the camp replaces the VS CSS while the run is armed) the run's line with Continue / Party / Abandon /
 //!   Leave, or RUN CLEAR / RUN OVER. Placeholder look only: kit panels and text.
 #![no_std]
@@ -78,7 +77,6 @@ const SCENE_RETAIL: u32 = 0x8000_0000;
 const GM_VS: i32 = 2;
 const GS_CSS: i32 = 8;
 const ST_ARMED: i32 = 1;
-const ST_1P: i32 = 2;
 /// The player's Brawl files are missing: Envoy is blocked (full-game plan Q3).
 const ST_NO_BRAWL: i32 = 32;
 /// Envoy's select is in the CSS state (the retail select confirms itself under the cover).
@@ -631,7 +629,7 @@ pub extern "C" fn gd_ui_frame(_present: u32) {
             send(e);
             return;
         }
-        if CAMP.open || st & ST_1P != 0 {
+        if CAMP.open {
             let mut b = [0f32; 6];
             gd_ui_band_rect(b.as_mut_ptr());
             let sc = (b[5] / 720.0).max(0.25);
@@ -639,12 +637,12 @@ pub extern "C" fn gd_ui_frame(_present: u32) {
             let e = &mut *core::ptr::addr_of_mut!(ENC);
             e.clear();
             e.space(SPACE_WINDOW, sc);
-            if CAMP.open && CAMP.closing {
+            if CAMP.closing {
                 if !camp::any_held(0) && !camp::any_held(1) {
                     CAMP.closing = false;
                     camp_close();
                 }
-            } else if CAMP.open {
+            } else {
                 CAMP.age += 1;
                 e.space(SPACE_BAND, 1.0);
                 let v: &mut [i32; VW] = &mut *core::ptr::addr_of_mut!(VBUF);
@@ -699,9 +697,6 @@ pub extern "C" fn gd_ui_frame(_present: u32) {
                         camp_close();
                     }
                 }
-            } else {
-                e.space(SPACE_BAND, 1.0);
-                party::menu(e, st, saved());
             }
             send(e);
             return;

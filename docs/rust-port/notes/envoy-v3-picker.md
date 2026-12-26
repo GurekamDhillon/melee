@@ -2,7 +2,7 @@
 
 ## What Envoy shows
 
-After the main menu's Envoy row, nothing retail is shown: the camp's fighter picker (envoy_ui `picker.rs`) is
+After the camp, nothing retail is shown: the camp's fighter picker (envoy_ui `picker.rs`) is
 Envoy's character select, and the run's stage comes from the plan. The VS mode's CSS state still runs (the mode's
 state machine needs it), but `envoy::bypass_css` (called from gmvsmode `onEnterCss`) fills it, so no
 character-select scene is created:

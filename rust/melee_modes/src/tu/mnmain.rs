@@ -1904,9 +1904,6 @@ pub unsafe extern "C" fn mn_80229A04(
     mut selection: ::core::ffi::c_int,
 ) -> ::core::ffi::c_int {
     melee_core::ct!("mn_80229A04");
-    if let Some(slot) = main_rows(kind as ::core::ffi::c_int).and_then(|r| r.slot(selection)) {
-        return slot as ::core::ffi::c_int;
-    }
     let mut i: ::core::ffi::c_int = 0;
     let mut count: ::core::ffi::c_int = 0 as ::core::ffi::c_int;
     i = 0 as ::core::ffi::c_int;
@@ -1926,6 +1923,7 @@ pub unsafe extern "C" fn mn_80229A04_dontinline(
     melee_core::ct!("mn_80229A04_dontinline");
     return mn_80229A04(kind, selection) as u8_0;
 }
+use super::menu_rows::{NUCLEUS_SEL, nucleus_enabled, rows};
 pub unsafe extern "C" fn mn_80229A7C(
     mut data: *mut MainMenuData,
     mut menu_kind: MenuKind,
@@ -1953,14 +1951,11 @@ pub unsafe extern "C" fn mn_80229A7C(
         (*data).description = text;
         (*text).font_size.x = 0.0521f32 as f32_0;
         (*text).font_size.y = 0.0521f32 as f32_0;
-        HSD_SisLib_803A6368(text, *sis_idx.offset(extra_anim_sel(menu_kind as ::core::ffi::c_int, selection) as isize) as s32);
-        if main_rows(menu_kind as ::core::ffi::c_int).is_some() {
-            // port: an extra row's own line, in the disc's font: retail's text and line header, our glyphs
-            if selection == ENVOY_SEL {
-                (*text).sis_buffer = envoy_desc_sis((*text).sis_buffer);
-            } else if selection == NUCLEUS_SEL {
-                (*text).sis_buffer = nucleus_desc_sis((*text).sis_buffer);
-            }
+        HSD_SisLib_803A6368(text, *sis_idx.offset(nucleus_anim_sel(menu_kind as ::core::ffi::c_int, selection) as isize) as s32);
+        if on_nucleus(menu_kind as ::core::ffi::c_int, selection) {
+            // port: the NUCLEUS row's own line, in the disc's font: retail's text and line header, our glyphs
+            static mut NUCLEUS_BUF: [u8; 256] = [0; 256];
+            (*text).sis_buffer = line_sis((*text).sis_buffer, b"Browse mods from SSBM Nucleus.", &raw mut NUCLEUS_BUF as *mut u8);
         }
         // port: the ladder gate sent the player back with a reason (slippi_online.rs): it stands in the ladder row's
         // description bar while the cursor stays there (SdMenu's text ids cannot hold run-time text)
@@ -1974,20 +1969,10 @@ pub unsafe extern "C" fn mn_80229A7C(
         }
     }
 }
-/// The Envoy row's description as SIS data: the header of the retail line it replaces (colour, scale; read from the
-/// disc's data at run time, up to its first kerned run 0x18), then our glyphs (codes from the game's encoder, the
-/// disc font's table), spaces 0x1A, and the retail tail (0x19 end of run, 0x0F, 0x0D, end).
-unsafe fn envoy_desc_sis(retail: *mut u8) -> *mut u8 {
-    static mut BUF: [u8; 256] = [0; 256];
-    line_sis(retail, b"A co-op run of fights, picks and a boss.", &raw mut BUF as *mut u8)
-}
-/// The NUCLEUS row's description (`envoy_desc_sis`'s recipe).
-unsafe fn nucleus_desc_sis(retail: *mut u8) -> *mut u8 {
-    static mut BUF: [u8; 256] = [0; 256];
-    line_sis(retail, b"Browse mods from SSBM Nucleus.", &raw mut BUF as *mut u8)
-}
-/// A description line of our own in the disc's font (`envoy_desc_sis`'s recipe): the retail line's header, `line`'s
-/// glyphs, the retail tail; written into `buf` (256 bytes).
+/// A description line of our own as SIS data, in the disc's font: the header of the retail line it replaces (colour,
+/// scale; read from the disc's data at run time, up to its first kerned run 0x18), then `line`'s glyphs (codes from the
+/// game's encoder, the disc font's table), spaces 0x1A, and the retail tail (0x19 end of run, 0x0F, 0x0D, end); written
+/// into `buf` (256 bytes).
 unsafe fn line_sis(retail: *mut u8, line: &[u8], buf: *mut u8) -> *mut u8 {
     let mut n = 0usize;
     let mut put = |b: u8| { if n < 255 { *buf.add(n) = b; n += 1; } };
@@ -2347,10 +2332,6 @@ pub unsafe extern "C" fn mn_80229F60(
     mut selection: MainMenuSelection,
 ) {
     melee_core::ct!("mn_80229F60");
-    // port: the fallback Envoy row (ENVOY_ROW_OK 0) has no plate
-    if root.is_null() {
-        return;
-    }
     let mut temp_f31: ::core::ffi::c_float = 0.;
     let mut data: *mut MainMenuData = ::core::ptr::null_mut::<MainMenuData>();
     let mut flow: *mut MenuFlow = ::core::ptr::null_mut::<MenuFlow>();
@@ -2439,10 +2420,6 @@ pub unsafe extern "C" fn mn_8022A440(
     mut selection: MainMenuSelection,
 ) {
     melee_core::ct!("mn_8022A440");
-    // port: the fallback Envoy row (ENVOY_ROW_OK 0) has no plate
-    if root.is_null() {
-        return;
-    }
     let mut sp24: [*mut HSD_JObj; 7] = [::core::ptr::null_mut::<HSD_JObj>(); 7];
     let mut r29: *mut HSD_JObj = ::core::ptr::null_mut::<HSD_JObj>();
     let mut flow: *mut MenuFlow = ::core::ptr::null_mut::<MenuFlow>();
@@ -2531,30 +2508,23 @@ pub unsafe extern "C" fn mn_8022A5D0(
     }
     var_r26 = 0 as ::core::ffi::c_int;
     while var_r26 < option_count {
-        // port: the loop walks the screen slots; `row` is the selection shown there (retail: the same number)
-        let row = row_sel((*data).menu_kind as ::core::ffi::c_int, var_r26);
-        if mn_80229938(mn_804A04F0.cur_menu as MenuKind, row as s32)
+        if mn_80229938(mn_804A04F0.cur_menu as MenuKind, var_r26 as s32)
             != 0 as ::core::ffi::c_int
         {
-            var_r24 = mn_80229A04(mn_804A04F0.cur_menu as MenuKind, row);
-            // port: the fallback Envoy row has no plate
-            if spA0[var_r24 as usize].is_null() {
-                var_r26 += 1;
-                continue;
-            }
+            var_r24 = mn_80229A04(mn_804A04F0.cur_menu as MenuKind, var_r26);
             lb_8001204C(
                 spA0[var_r24 as usize],
                 &raw mut sp84 as *mut *mut HSD_JObj,
                 &raw mut mn_803EAE7C as *mut u16_0,
                 7 as ::core::ffi::c_int,
             );
-            temp_r22_2 = (selection as ::core::ffi::c_int == row)
+            temp_r22_2 = (selection as ::core::ffi::c_int == var_r26)
                 as ::core::ffi::c_int * 0xc as ::core::ffi::c_int;
             mn_8022ED6C(
                 sp84[0 as ::core::ffi::c_int as usize],
                 (&raw mut mn_803EB360 as *mut AnimLoopSettings)
                     .offset(
-                        (row == selection as ::core::ffi::c_int)
+                        (var_r26 == selection as ::core::ffi::c_int)
                             as ::core::ffi::c_int as isize,
                     ) as *mut AnimLoopSettings,
             );
@@ -2562,7 +2532,7 @@ pub unsafe extern "C" fn mn_8022A5D0(
                 sp84[2 as ::core::ffi::c_int as usize],
                 (&raw mut mn_803EB378 as *mut AnimLoopSettings)
                     .offset(
-                        (row == selection as ::core::ffi::c_int)
+                        (var_r26 == selection as ::core::ffi::c_int)
                             as ::core::ffi::c_int as isize,
                     ) as *mut AnimLoopSettings,
             );
@@ -2574,7 +2544,7 @@ pub unsafe extern "C" fn mn_8022A5D0(
                     JOBJ_HIDDEN as u32_0,
                 );
             }
-            if selection as ::core::ffi::c_int == row {
+            if selection as ::core::ffi::c_int == var_r26 {
                 if HSD_JObjGetScaleY(sp84[6 as ::core::ffi::c_int as usize]) == 2.0f32 {
                     lb_8000B1CC(
                         sp84[5 as ::core::ffi::c_int as usize],
@@ -2699,7 +2669,7 @@ pub unsafe extern "C" fn mn_8022ADD8(
                 {
                     anim_loop = &raw mut mn_803EB480;
                 } else {
-                    anim_loop = anim_loop2.offset(extra_anim_sel((*data).menu_kind as ::core::ffi::c_int, (*data).hovered_selection as ::core::ffi::c_int) as isize)
+                    anim_loop = anim_loop2.offset(nucleus_anim_sel((*data).menu_kind as ::core::ffi::c_int, (*data).hovered_selection as ::core::ffi::c_int) as isize)
                         as *mut AnimLoopSettings;
                 }
                 cur_frame = mn_8022F298(jobj as *mut HSD_JObj);
@@ -2710,9 +2680,9 @@ pub unsafe extern "C" fn mn_8022ADD8(
                     HSD_JObjReqAnimAll(jobj, GetAnimStartFrame(anim_loop));
                 }
                 mn_8022ED6C(jobj as *mut HSD_JObj, anim_loop);
-                if main_rows((*data).menu_kind as ::core::ffi::c_int).is_some() {
-                    // port: an extra row hovered: the retail right-hand panel is hidden (Envoy's mod draws its stickers there)
-                    if is_extra_sel((*data).hovered_selection as ::core::ffi::c_int) {
+                if nucleus_row((*data).menu_kind as ::core::ffi::c_int) {
+                    // port: NUCLEUS hovered: the retail right-hand panel is hidden
+                    if (*data).hovered_selection as ::core::ffi::c_int == NUCLEUS_SEL {
                         HSD_JObjSetFlagsAll(jobj, JOBJ_HIDDEN as u32_0);
                     } else {
                         HSD_JObjClearFlagsAll(jobj, JOBJ_HIDDEN as u32_0);
@@ -2923,7 +2893,9 @@ pub unsafe extern "C" fn fn_8022AFEC(mut gp: *mut HSD_GObj) {
                 HSD_SisLib_803A5CC4((*final_data).description);
                 (*final_data).description = ::core::ptr::null_mut::<HSD_Text>();
             }
-            extra_texts_free(final_data);
+            if NUCLEUS_OWNER == final_data {
+                nucleus_text_free();
+            }
         }
         0 => {
             if state as s32 != false_0 {
@@ -2943,161 +2915,89 @@ pub unsafe extern "C" fn fn_8022AFEC(mut gp: *mut HSD_GObj) {
     if selection_changed as u8_0 as ::core::ffi::c_int != false_0 {
         (*data).hovered_selection = mn_804A04F0.hovered_selection as MenuKind8;
     }
-    extra_texts_place(data);
-}
-pub use super::menu_rows::{ENVOY_SEL, NUCLEUS_SEL};
-use super::menu_rows::{Rows, nucleus_enabled, rows};
-/// port: the main menu's rows when it has extra ones (menu_rows.rs), else None and every helper returns the retail
-/// value. Envoy (envoy-v3-ui.md): between Vs. Mode and Trophies, while an Envoy mod registered its door
-/// (`envoy::DOOR_ON`). NUCLEUS: last, with `MELEE_NUCLEUS_PAGE=1`.
-unsafe fn main_rows(kind: ::core::ffi::c_int) -> Option<Rows> {
-    let (envoy, nucleus) = (crate::tu::envoy::DOOR_ON != 0, nucleus_enabled() && NUCLEUS_ROW_OK);
-    if kind != MENU_KIND_MAIN as ::core::ffi::c_int || !(envoy || nucleus) {
-        None
-    } else if envoy_unplated() {
-        Some(Rows { order: [0, 1, 2, 3, 4, ENVOY_SEL, -1], n: 6 })
-    } else {
-        Some(rows(envoy, nucleus))
+    if !NUCLEUS_OWNER.is_null() && NUCLEUS_OWNER == data {
+        nucleus_text_place();
     }
 }
-/// The menu model has a plate anchor for a sixth row (`tree[mn_803EAE68[5]]`), checked when the menu is built
-/// (`check_row_anchors`): the Envoy row is native (its own plate in slot 2, the SIS label). Without it (a modded menu) the five retail rows keep their
-/// slots, Envoy is a plateless sixth selection below Data and the envoy_ui mod draws its overlay (state bit 8).
-/// `MELEE_ENVOY_NATIVE_ROW=0` forces the fallback, for checks.
-pub static mut ENVOY_ROW_OK: i32 = 1;
-/// The menu model has an anchor for the NUCLEUS row's slot, checked with `ENVOY_ROW_OK`; without it the row is left out.
+/// port: the NUCLEUS row, the main menu's sixth and last (menu_rows.rs; `MELEE_NUCLEUS_PAGE=1`). Off, every helper
+/// returns the retail value.
+unsafe fn nucleus_row(kind: ::core::ffi::c_int) -> bool {
+    kind == MENU_KIND_MAIN as ::core::ffi::c_int && nucleus_enabled() && NUCLEUS_ROW_OK
+}
+unsafe fn on_nucleus(kind: ::core::ffi::c_int, sel: ::core::ffi::c_int) -> bool {
+    nucleus_row(kind) && sel == NUCLEUS_SEL
+}
+/// The menu model has a plate anchor for the row (`tree[mn_803EAE68[5]]`), checked when the menu is built; without it
+/// (a modded menu) the row is left out.
 static mut NUCLEUS_ROW_OK: bool = true;
-unsafe fn envoy_unplated() -> bool {
-    crate::tu::envoy::DOOR_ON != 0 && ENVOY_ROW_OK == 0
-}
-/// Sets `ENVOY_ROW_OK` and `NUCLEUS_ROW_OK` from the plate anchors the built menu model has: n rows need n anchors.
-unsafe fn check_row_anchors(data: *mut MainMenuData) {
-    let anchor = |slot: usize| !(*data).tree[mn_803EAE68[slot] as usize].is_null();
-    let envoy = crate::tu::envoy::DOOR_ON != 0;
-    if envoy {
-        ENVOY_ROW_OK = (anchor(5) && std::env::var("MELEE_ENVOY_NATIVE_ROW").map_or(true, |v| v.trim() != "0")) as i32;
-    }
-    NUCLEUS_ROW_OK = !envoy_unplated() && rows(envoy, true).slot(NUCLEUS_SEL).is_some_and(anchor);
-}
-fn is_extra_sel(sel: ::core::ffi::c_int) -> bool {
-    sel == ENVOY_SEL || sel == NUCLEUS_SEL
-}
-/// The selection shown in screen slot `i` of a menu (retail: the same number).
-unsafe fn row_sel(kind: ::core::ffi::c_int, i: ::core::ffi::c_int) -> ::core::ffi::c_int {
-    main_rows(kind).map_or(i, |r| r.order[i as usize])
-}
-/// An extra row's label: an SIS text in the disc's font on the menu's text canvas, placed each frame on the row's
-/// face joint, part 0 (so it follows the plate's slide and the C-stick tilt). Owned by the main menu's user data `owner`.
-struct ExtraRow {
-    sel: ::core::ffi::c_int,
-    label: &'static str,
-    /// Offsets from the plate face's point on the z 17 plane to the text box (menu world units) and the font size,
-    /// tuned on screenshots; the variable `tune_var` = "dx,dy,dz,font" overrides, for checks (read once).
-    tune: [f32; 4],
-    tune_var: &'static str,
-    tune_read: std::sync::Once,
-    text: *mut HSD_Text,
-    label_j: *mut HSD_JObj,
-    owner: *mut MainMenuData,
-}
-const fn extra_row(sel: ::core::ffi::c_int, label: &'static str, tune: [f32; 4], tune_var: &'static str) -> ExtraRow {
-    ExtraRow { sel, label, tune, tune_var, tune_read: std::sync::Once::new(), text: ::core::ptr::null_mut(), label_j: ::core::ptr::null_mut(), owner: ::core::ptr::null_mut() }
-}
-static mut EXTRA_ROWS: [ExtraRow; 2] = [
-    extra_row(ENVOY_SEL, "Envoy", [10.8, -0.8, 0.0, EXTRA_FONT], "MELEE_ENVOY_LABEL"),
-    extra_row(NUCLEUS_SEL, "Nucleus", [10.65, -0.8, 0.0, EXTRA_FONT], "MELEE_NUCLEUS_LABEL"),
-];
-/// The menu camera's eye (mn_8022BA1C, with the C-stick tilt): a label is drawn on its plate's line of sight.
+/// The row's label: an SIS text in the disc's font on the menu's text canvas, placed each frame on the row's face
+/// joint, part 0 (so it follows the plate's slide and the C-stick tilt). Owned by the main menu's user data `NUCLEUS_OWNER`.
+static mut NUCLEUS_TEXT: *mut HSD_Text = ::core::ptr::null_mut();
+static mut NUCLEUS_LABEL_J: *mut HSD_JObj = ::core::ptr::null_mut();
+static mut NUCLEUS_OWNER: *mut MainMenuData = ::core::ptr::null_mut();
+/// The menu camera's eye (mn_8022BA1C, with the C-stick tilt): the label is drawn on the plate's line of sight.
 static mut MENU_EYE: Option<Vec3> = None;
-const EXTRA_BOX_W: f32 = 400.0;
-const EXTRA_FONT: f32 = 0.056;
-unsafe fn extra_rows() -> &'static mut [ExtraRow; 2] {
-    &mut *(&raw mut EXTRA_ROWS)
+const NUCLEUS_BOX_W: f32 = 400.0;
+const NUCLEUS_FONT: f32 = 0.056;
+/// Offsets from the plate face's point on the z 17 plane to the text box (menu world units), tuned on screenshots.
+const NUCLEUS_DX: f32 = 10.65;
+const NUCLEUS_DY: f32 = -0.8;
+unsafe fn nucleus_text_forget() {
+    NUCLEUS_TEXT = ::core::ptr::null_mut();
+    NUCLEUS_LABEL_J = ::core::ptr::null_mut();
+    NUCLEUS_OWNER = ::core::ptr::null_mut();
 }
-unsafe fn extra_text_forget(row: &mut ExtraRow) {
-    row.text = ::core::ptr::null_mut();
-    row.label_j = ::core::ptr::null_mut();
-    row.owner = ::core::ptr::null_mut();
-}
-unsafe fn extra_text_free(row: &mut ExtraRow) {
-    if !row.text.is_null() {
-        HSD_SisLib_803A5CC4(row.text);
+unsafe fn nucleus_text_free() {
+    if !NUCLEUS_TEXT.is_null() {
+        HSD_SisLib_803A5CC4(NUCLEUS_TEXT);
     }
-    extra_text_forget(row);
+    nucleus_text_forget();
 }
-/// The labels `data` owns: dropped without freeing (the scene's texts are gone), freed, or placed.
-unsafe fn extra_texts_forget(data: *mut MainMenuData) {
-    for row in extra_rows().iter_mut().filter(|r| r.owner == data) {
-        extra_text_forget(row);
-    }
-}
-unsafe fn extra_texts_free(data: *mut MainMenuData) {
-    for row in extra_rows().iter_mut().filter(|r| r.owner == data) {
-        extra_text_free(row);
-    }
-}
-unsafe fn extra_texts_place(data: *mut MainMenuData) {
-    for row in extra_rows().iter().filter(|r| r.owner == data) {
-        extra_text_place(row);
-    }
-}
-unsafe fn extra_text_make(row: &mut ExtraRow, data: *mut MainMenuData, label: *mut HSD_JObj) {
-    extra_text_free(row);
-    let (tune, tune_var) = (&mut row.tune, row.tune_var);
-    row.tune_read.call_once(|| {
-        if let Ok(v) = std::env::var(tune_var) {
-            for (t, x) in tune.iter_mut().zip(v.split(',')) {
-                *t = x.trim().parse().unwrap_or(*t);
-            }
-        }
-    });
+unsafe fn nucleus_text_make(data: *mut MainMenuData, label: *mut HSD_JObj) {
+    nucleus_text_free();
     // a text with its own SIS buffer (803A5ACC's has none to append to)
     let t = melee_runtime::tu::hsd_3A64::HSD_SisLib_803A6754(0, mn_804D6BB4 as i32);
     if t.is_null() {
         return;
     }
     (*t).pos_z = 17.0;
-    (*t).box_size_x = EXTRA_BOX_W;
+    (*t).box_size_x = NUCLEUS_BOX_W;
     (*t).box_size_y = 80.0;
-    (*t).font_size.x = EXTRA_FONT;
-    (*t).font_size.y = EXTRA_FONT;
+    (*t).font_size.x = NUCLEUS_FONT;
+    (*t).font_size.y = NUCLEUS_FONT;
     (*t).default_alignment = 1;
     (*t).default_kerning = 1;
     (*t).text_color = _GXColor { r: 0xff, g: 0xff, b: 0xff, a: 0xff };
-    melee_runtime::tu::hsd_3A64::HSD_SisLib_803A6B98(t, 0.0, 0.0, Some(row.label));
-    row.text = t;
-    row.label_j = label;
-    row.owner = data;
+    melee_runtime::tu::hsd_3A64::HSD_SisLib_803A6B98(t, 0.0, 0.0, Some("Nucleus"));
+    NUCLEUS_TEXT = t;
+    NUCLEUS_LABEL_J = label;
+    NUCLEUS_OWNER = data;
     // placed from the next think on (setting up the plate's matrices before it is attached would freeze them)
     (*t).hidden = 1;
 }
-unsafe fn extra_text_place(row: &ExtraRow) {
-    let t = row.text;
-    if t.is_null() || row.label_j.is_null() {
+unsafe fn nucleus_text_place() {
+    let t = NUCLEUS_TEXT;
+    if t.is_null() || NUCLEUS_LABEL_J.is_null() {
         return;
     }
     // the plate face's world position (per frame, from the menu's think: the plate is attached by then)
     let mut p = Vec3 { x: 0., y: 0., z: 0. };
-    lb_8000B1CC(row.label_j, ::core::ptr::null_mut(), &raw mut p);
+    lb_8000B1CC(NUCLEUS_LABEL_J, ::core::ptr::null_mut(), &raw mut p);
     (*t).hidden = 0;
     // the retail labels' colours: gold at rest, ink on the hovered (yellow) plate
-    let hov = mn_804A04F0.hovered_selection as ::core::ffi::c_int == row.sel;
+    let hov = mn_804A04F0.hovered_selection as ::core::ffi::c_int == NUCLEUS_SEL;
     let c = if hov { _GXColor { r: 0x10, g: 0x10, b: 0x10, a: 0xff } } else { _GXColor { r: 0xf0, g: 0xc0, b: 0x50, a: 0xff } };
     melee_runtime::tu::hsd_3A64::HSD_SisLib_803A74F0(t, 0, &c);
     // the plate's own depth hides a text drawn there: pull the point toward the eye along its line of sight to the
     // description's depth plane (z 17), so it stays on the plate under any tilt
     let Some(e) = MENU_EYE else { return };
-    let [dx, dy, dz, fs] = row.tune;
-    let zt = 17.0 + dz;
-    let k = if (p.z - e.z).abs() > 1e-3 { (zt - e.z) / (p.z - e.z) } else { 1.0 };
-    let q = Vec3 { x: e.x + (p.x - e.x) * k, y: e.y + (p.y - e.y) * k, z: zt };
-    (*t).font_size.x = fs;
-    (*t).font_size.y = fs;
-    (*t).pos_x = q.x - 0.5 * EXTRA_BOX_W * fs + dx;
-    (*t).pos_y = -q.y + dy;
+    let k = if (p.z - e.z).abs() > 1e-3 { (17.0 - e.z) / (p.z - e.z) } else { 1.0 };
+    let q = Vec3 { x: e.x + (p.x - e.x) * k, y: e.y + (p.y - e.y) * k, z: 17.0 };
+    (*t).pos_x = q.x - 0.5 * NUCLEUS_BOX_W * NUCLEUS_FONT + NUCLEUS_DX;
+    (*t).pos_y = -q.y + NUCLEUS_DY;
     (*t).pos_z = q.z;
 }
-/// Test knob for the C-stick tilt (`MELEE_MENU_CSTICK=x,y`, -1..1), only with an extra row: pad scripts carry no C-stick.
+/// Test knob for the C-stick tilt (`MELEE_MENU_CSTICK=x,y`, -1..1), only with the NUCLEUS row: pad scripts carry no C-stick.
 fn menu_cstick() -> Option<(f32, f32)> {
     static V: std::sync::OnceLock<Option<(f32, f32)>> = std::sync::OnceLock::new();
     *V.get_or_init(|| {
@@ -3106,34 +3006,14 @@ fn menu_cstick() -> Option<(f32, f32)> {
         Some((it.next()??, it.next()??))
     })
 }
-/// An extra row's plate keeps the disc's plate and loses its label (an SIS text is drawn on it: extra_text_make):
-/// the cursor model's label part, hidden on that one instance. `MELEE_ENVOY_HIDEJ` (comma list of joint indices)
-/// overrides, for checks; it applies to every extra row, NUCLEUS too.
-unsafe fn extra_hide_label(cursor: *mut HSD_JObj, label: *mut HSD_JObj) {
-    let Ok(list) = std::env::var("MELEE_ENVOY_HIDEJ") else {
-        // the plate's part 1 (mn_803EAE7C) is the label strip (its frame is start + 2 * selection: none for 5 and 6)
-        if !label.is_null() {
-            HSD_JObjSetFlagsAll(label, JOBJ_HIDDEN as u32_0);
-        }
-        return;
-    };
-    for t in list.split(',') {
-        let Ok(idx) = t.trim().parse::<usize>() else { continue };
-        let mut j: *mut HSD_JObj = ::core::ptr::null_mut();
-        lb_80011E24(cursor, &raw mut j, &[idx, (-(1 as ::core::ffi::c_int)) as usize]);
-        if !j.is_null() {
-            HSD_JObjSetFlagsAll(j, JOBJ_HIDDEN as u32_0);
-        }
-    }
-}
 #[inline]
 unsafe fn sel_count(kind: ::core::ffi::c_int) -> ::core::ffi::c_int {
-    main_rows(kind).map_or(mn_803EB6B0[kind as usize].selection_count as ::core::ffi::c_int & 0xff, |r| r.n as ::core::ffi::c_int)
+    if nucleus_row(kind) { rows(true) } else { mn_803EB6B0[kind as usize].selection_count as ::core::ffi::c_int & 0xff }
 }
-/// The anim-loop / description index for a selection: the extra rows borrow Vs. Mode's (the panel is hidden).
+/// The anim-loop / description index for a selection: NUCLEUS borrows Vs. Mode's (its panel is hidden).
 #[inline]
-unsafe fn extra_anim_sel(kind: ::core::ffi::c_int, sel: ::core::ffi::c_int) -> ::core::ffi::c_int {
-    if main_rows(kind).is_some() && is_extra_sel(sel) { 1 } else { sel }
+unsafe fn nucleus_anim_sel(kind: ::core::ffi::c_int, sel: ::core::ffi::c_int) -> ::core::ffi::c_int {
+    if on_nucleus(kind, sel) { 1 } else { sel }
 }
 #[inline]
 pub unsafe extern "C" fn GetSelectionFrameOffset(
@@ -3145,13 +3025,10 @@ pub unsafe extern "C" fn GetSelectionFrameOffset(
 #[inline]
 pub unsafe extern "C" fn CountUnlockedSelections(mut kind: MenuKind) -> u8_0 {
     melee_core::ct!("CountUnlockedSelections");
-    if let Some(r) = main_rows(kind as ::core::ffi::c_int).filter(|_| !envoy_unplated()) {
-        return r.n as u8_0;
-    }
     let mut i: ::core::ffi::c_int = 0;
     let mut count: u8_0 = 0 as u8_0;
     i = 0 as ::core::ffi::c_int;
-    while i < mn_803EB6B0[kind as usize].selection_count as ::core::ffi::c_int {
+    while i < sel_count(kind as ::core::ffi::c_int) {
         if mn_80229938(kind, i as s32) != 0 as ::core::ffi::c_int {
             count = count.wrapping_add(1);
         }
@@ -3260,9 +3137,9 @@ pub unsafe extern "C" fn mn_8022B3A0(mut state: u8_0) -> *mut HSD_GObj {
                 as *mut *mut HSD_JObj, &[(idx) as usize, (-(1 as ::core::ffi::c_int)) as usize]);
         idx += 1;
     }
-    // port: the extra rows need the model's plate anchors for their slots
-    if crate::tu::envoy::DOOR_ON != 0 || nucleus_enabled() {
-        check_row_anchors(user_data);
+    // port: the NUCLEUS row needs the model's sixth plate anchor
+    if nucleus_enabled() {
+        NUCLEUS_ROW_OK = !(*user_data).tree[mn_803EAE68[NUCLEUS_SEL as usize] as usize].is_null();
         option_count = sel_count(cur_menu as ::core::ffi::c_int) as u8_0;
         unlocked_count = CountUnlockedSelections(cur_menu as MenuKind) as u32_0;
     }
@@ -3294,15 +3171,11 @@ pub unsafe extern "C" fn mn_8022B3A0(mut state: u8_0) -> *mut HSD_GObj {
     i = 0 as ::core::ffi::c_int;
     while i < option_count as ::core::ffi::c_int {
         model = &raw mut MenMainCursor_Top;
-        // port: the loop walks the screen slots; `row` is the selection shown there (retail: the same number)
-        let row = row_sel(cur_menu as ::core::ffi::c_int, i);
-        // port: the fallback Envoy row (ENVOY_ROW_OK 0) has no plate
-        if mn_80229938(mn_804A04F0.cur_menu as MenuKind, row as s32)
+        if mn_80229938(mn_804A04F0.cur_menu as MenuKind, i as s32)
             != 0 as ::core::ffi::c_int
-            && !option_jobjs[mn_80229A04(mn_804A04F0.cur_menu as MenuKind, row) as usize].is_null()
         {
             menu_kind = mn_804A04F0.cur_menu as MenuKind;
-            unlocked_index = mn_80229A04(menu_kind, row) as u8_0;
+            unlocked_index = mn_80229A04(menu_kind, i) as u8_0;
             HSD_JObjReqAnim(
                 option_jobjs[unlocked_index as usize],
                 unlocked_count as f32_0,
@@ -3325,7 +3198,7 @@ pub unsafe extern "C" fn mn_8022B3A0(mut state: u8_0) -> *mut HSD_GObj {
             );
             HSD_JObjReqAnim(
                 cursor_parts[0 as ::core::ffi::c_int as usize],
-                mn_803EB360[(row == hovered_selection as ::core::ffi::c_int)
+                mn_803EB360[(i == hovered_selection as ::core::ffi::c_int)
                         as ::core::ffi::c_int as usize]
                     .start_frame,
             );
@@ -3333,14 +3206,14 @@ pub unsafe extern "C" fn mn_8022B3A0(mut state: u8_0) -> *mut HSD_GObj {
             jobj.value = cursor_parts[1 as ::core::ffi::c_int as usize];
             HSD_JObjReqAnimAll(
                 jobj.value,
-                (row == hovered_selection as ::core::ffi::c_int) as ::core::ffi::c_int
+                (i == hovered_selection as ::core::ffi::c_int) as ::core::ffi::c_int
                     as f32_0,
             );
             HSD_JObjAnimAll(jobj.value);
             HSD_JObjReqAnim(
                 jobj.value,
                 mn_803EB6B0[mn_804A04F0.cur_menu as usize].start_frame as f32_0
-                    + GetSelectionFrameOffset(row) as f32_0,
+                    + GetSelectionFrameOffset(i) as f32_0,
             );
             mn_8022F3D8(jobj.value as *mut HSD_JObj, 0xc as u8_0, TOBJ_MASK);
             mn_8022F3D8(jobj.value as *mut HSD_JObj, 0xd as u8_0, TOBJ_MASK);
@@ -3352,26 +3225,26 @@ pub unsafe extern "C" fn mn_8022B3A0(mut state: u8_0) -> *mut HSD_GObj {
             mn_8022F3D8(jobj.value as *mut HSD_JObj, 0x13 as u8_0, TOBJ_MASK);
             HSD_JObjAnim(jobj.value);
             // port: the Slippi online menu's Ranked row is our ladder: its label art reads Ladder (slippi_online.rs)
-            if menu_kind as ::core::ffi::c_int == MENU_KIND_8 as ::core::ffi::c_int && row == super::slippi_online::row_of(super::slippi_online::MODE_RANKED) as ::core::ffi::c_int {
+            if menu_kind as ::core::ffi::c_int == MENU_KIND_8 as ::core::ffi::c_int && i == super::slippi_online::row_of(super::slippi_online::MODE_RANKED) as ::core::ffi::c_int {
                 super::slippi_online::ranked_label(jobj.value);
             }
-            if row == hovered_selection as ::core::ffi::c_int {
+            if i == hovered_selection as ::core::ffi::c_int {
                 HSD_JObjReqAnimAll(
                     cursor_parts[2 as ::core::ffi::c_int as usize],
-                    mn_803EB378[(row == hovered_selection as ::core::ffi::c_int)
+                    mn_803EB378[(i == hovered_selection as ::core::ffi::c_int)
                             as ::core::ffi::c_int as usize]
                         .start_frame,
                 );
             } else {
                 HSD_JObjReqAnimAll(
                     cursor_parts[2 as ::core::ffi::c_int as usize],
-                    mn_803EB378[(row == hovered_selection as ::core::ffi::c_int)
+                    mn_803EB378[(i == hovered_selection as ::core::ffi::c_int)
                             as ::core::ffi::c_int as usize]
                         .end_frame,
                 );
             }
             HSD_JObjAnimAll(cursor_parts[2 as ::core::ffi::c_int as usize]);
-            if row == hovered_selection as ::core::ffi::c_int {
+            if i == hovered_selection as ::core::ffi::c_int {
                 HSD_JObjReqAnim(
                     cursor_parts[3 as ::core::ffi::c_int as usize],
                     mn_803EB390.start_frame,
@@ -3383,17 +3256,17 @@ pub unsafe extern "C" fn mn_8022B3A0(mut state: u8_0) -> *mut HSD_GObj {
                 );
             }
             HSD_JObjAnim(cursor_parts[3 as ::core::ffi::c_int as usize]);
-            if row != hovered_selection as ::core::ffi::c_int {
+            if i != hovered_selection as ::core::ffi::c_int {
                 HSD_JObjSetFlagsAll(
                     cursor_parts[4 as ::core::ffi::c_int as usize],
                     JOBJ_HIDDEN as u32_0,
                 );
             }
-            if main_rows(cur_menu as ::core::ffi::c_int).is_some() && !envoy_unplated() {
-                if let Some(extra) = extra_rows().iter_mut().find(|r| r.sel == row) {
-                    extra_hide_label(cursor_jobj, cursor_parts[1]);
-                    extra_text_make(extra, user_data, cursor_parts[0]);
-                }
+            if on_nucleus(cur_menu as ::core::ffi::c_int, i) {
+                // port: the row keeps the disc's plate and loses its label strip (part 1; no retail label for this
+                // selection): an SIS text is drawn on it
+                HSD_JObjSetFlagsAll(cursor_parts[1], JOBJ_HIDDEN as u32_0);
+                nucleus_text_make(user_data, cursor_parts[0]);
             }
             HSD_JObjAddChild(option_jobjs[unlocked_index as usize], cursor_jobj);
         }
@@ -3415,7 +3288,7 @@ pub unsafe extern "C" fn mn_8022B3A0(mut state: u8_0) -> *mut HSD_GObj {
     {
         hover_anim = &raw mut mn_803EB480;
     } else {
-        hover_anim = anim_loop.offset(extra_anim_sel((*user_data).menu_kind as ::core::ffi::c_int, (*user_data).hovered_selection as ::core::ffi::c_int) as isize)
+        hover_anim = anim_loop.offset(nucleus_anim_sel((*user_data).menu_kind as ::core::ffi::c_int, (*user_data).hovered_selection as ::core::ffi::c_int) as isize)
             as *mut AnimLoopSettings;
     }
     HSD_JObjReqAnimAll(hover_jobj, (*hover_anim).start_frame);
@@ -3460,8 +3333,8 @@ pub unsafe extern "C" fn mn_8022BA1C(mut gp: *mut HSD_GObj) {
         }
         i += 1;
     }
-    let extra_rows_on = main_rows(MENU_KIND_MAIN as ::core::ffi::c_int).is_some(); // port
-    if extra_rows_on {
+    let nucleus_on = nucleus_row(MENU_KIND_MAIN as ::core::ffi::c_int); // port
+    if nucleus_on {
         if let Some((cx, cy)) = menu_cstick() {
             x = cx;
             y = cy;
@@ -3513,7 +3386,7 @@ pub unsafe extern "C" fn mn_8022BA1C(mut gp: *mut HSD_GObj) {
     PSVECScale(&raw mut sp48, &raw mut sp48, HSD_CObjGetEyeDistance(cobj));
     PSVECSubtract(&raw mut sp18, &raw mut sp48, &raw mut sp24);
     HSD_CObjSetEyePosition(cobj, &raw mut sp24);
-    if extra_rows_on {
+    if nucleus_on {
         MENU_EYE = Some(sp24);
     }
 }
@@ -3684,14 +3557,12 @@ pub unsafe extern "C" fn mn_8022BFBC(mut arg0: ::core::ffi::c_int) -> *mut GXCol
         2 => return &raw mut mn_804D4B58,
         3 => return &raw mut mn_804D4B5C,
         4 => return &raw mut mn_804D4B60,
-        // port: the extra rows' lights: Envoy's Party pack sunny, NUCLEUS's teal
-        ENVOY_SEL => return &raw mut ENVOY_LIGHT,
+        // port: the NUCLEUS row's light, teal
         NUCLEUS_SEL => return &raw mut NUCLEUS_LIGHT,
         _ => {}
     }
     panic!("Reached end of non-void function without returning");
 }
-pub static mut ENVOY_LIGHT: GXColor = _GXColor { r: 0xff as u8_0, g: 0xd8 as u8_0, b: 0x4a as u8_0, a: 0xff as u8_0 };
 pub static mut NUCLEUS_LIGHT: GXColor = _GXColor { r: 0x30 as u8_0, g: 0xd0 as u8_0, b: 0xc8 as u8_0, a: 0xff as u8_0 };
 pub unsafe extern "C" fn mn_8022C010(
     mut menu_kind: ::core::ffi::c_int,
@@ -4862,65 +4733,16 @@ pub unsafe extern "C" fn mn_8022DB10(mut gp: *mut HSD_GObj) {
     let mut selection_ptr: *mut u16_0 = ::core::ptr::null_mut::<u16_0>();
     let mut buttons: u32_0 = 0;
     let mut _pad: [::core::ffi::c_uchar; 8] = [0; 8];
-    selection_count = mn_803EB6B0[MENU_KIND_MAIN as ::core::ffi::c_int as usize]
-        .selection_count as ::core::ffi::c_int & 0xff as ::core::ffi::c_int;
+    selection_count = sel_count(MENU_KIND_MAIN as ::core::ffi::c_int); // port: with the NUCLEUS row
     buttons = mn_80229624(4 as u32_0);
     (*mf).buttons = buttons as u64_0;
-    // port: the extra rows (main_rows): up / down walk the display order. Back alone is retail's; with Confirm on the
-    // same frame Confirm wins, as in retail, and must reach an extra row's own branch
-    let retail_back = buttons & MenuInput_Back as ::core::ffi::c_int as u32_0 != 0 && buttons & MenuInput_Confirm as ::core::ffi::c_int as u32_0 == 0;
-    let extra = main_rows(MENU_KIND_MAIN as ::core::ffi::c_int).filter(|_| !retail_back);
-    if let Some(rows) = extra {
-        let on_envoy = (*mf).hovered_selection as ::core::ffi::c_int == ENVOY_SEL;
-        if !on_envoy {
-            crate::tu::envoy::LAB_HOVER = 0;
-        }
-        // the Item Lab cell, right of the Envoy row (envoy_ui draws it): Right / Left move between them
-        if on_envoy && buttons & MenuInput_Right as ::core::ffi::c_int as u32_0 != 0 && crate::tu::envoy::LAB_HOVER == 0 {
-            sfxMove();
-            crate::tu::envoy::LAB_HOVER = 1;
-            return;
-        }
-        if on_envoy && buttons & MenuInput_Left as ::core::ffi::c_int as u32_0 != 0 && crate::tu::envoy::LAB_HOVER != 0 {
-            sfxMove();
-            crate::tu::envoy::LAB_HOVER = 0;
-            return;
-        }
-        if on_envoy && crate::tu::envoy::LAB_HOVER != 0 && buttons & MenuInput_Confirm as ::core::ffi::c_int as u32_0 != 0 {
-            mn_804D6BC8.cooldown = 5 as u16_0;
-            crate::tu::envoy::LAB_DOOR = 1;
-            crate::tu::envoy::DOOR_OPEN = 1;
-            sfxForward();
-            return;
-        }
-        if buttons & (MenuInput_Up | MenuInput_Down) as ::core::ffi::c_int as u32_0 != 0 {
-            crate::tu::envoy::LAB_HOVER = 0;
-        }
-        if buttons & MenuInput_Confirm as ::core::ffi::c_int as u32_0 != 0 {
-            if (*mf).hovered_selection as ::core::ffi::c_int == ENVOY_SEL {
-                mn_804D6BC8.cooldown = 5 as u16_0;
-                if crate::tu::envoy::door_main_open() {
-                    sfxForward();
-                } else {
-                    sfxBack();
-                }
-                return;
-            }
-            if (*mf).hovered_selection as ::core::ffi::c_int == NUCLEUS_SEL {
-                // no page yet: the refusal sound, and stay
-                mn_804D6BC8.cooldown = 5 as u16_0;
-                lbAudioAx_80024030(3 as ::core::ffi::c_int);
-                return;
-            }
-        } else if buttons & MenuInput_Up as ::core::ffi::c_int as u32_0 != 0 {
-            sfxMove();
-            (*mf).hovered_selection = rows.step((*mf).hovered_selection as ::core::ffi::c_int, -1) as u16_0;
-            return;
-        } else if buttons & MenuInput_Down as ::core::ffi::c_int as u32_0 != 0 {
-            sfxMove();
-            (*mf).hovered_selection = rows.step((*mf).hovered_selection as ::core::ffi::c_int, 1) as u16_0;
-            return;
-        }
+    if buttons & MenuInput_Confirm as ::core::ffi::c_int as u32_0 != 0
+        && on_nucleus(MENU_KIND_MAIN as ::core::ffi::c_int, (*mf).hovered_selection as ::core::ffi::c_int)
+    {
+        // port: NUCLEUS has no page yet: the refusal sound, and stay
+        mn_804D6BC8.cooldown = 5 as u16_0;
+        lbAudioAx_80024030(3 as ::core::ffi::c_int);
+        return;
     }
     if buttons & MenuInput_Confirm as ::core::ffi::c_int as u32_0 != 0 {
         mn_804D6BC8.cooldown = 5 as u16_0;
@@ -4989,6 +4811,10 @@ pub unsafe extern "C" fn mn_8022DB10(mut gp: *mut HSD_GObj) {
 pub unsafe extern "C" fn mnMain_Scene_OnFrame() {
     melee_core::ct!("mnMain_Scene_OnFrame");
     let mut data: *mut MenuExitData = ::core::ptr::null_mut::<MenuExitData>();
+    // port: the check scripts' way into the camp (it has no main-menu row)
+    if mn_804A04F0.cur_menu as ::core::ffi::c_int == MENU_KIND_MAIN as ::core::ffi::c_int {
+        crate::tu::envoy::check_open_camp();
+    }
     // port: the Envoy camp started the run (melee_modes::tu::envoy::LAUNCH_VS): the menu's own VS pick
     if crate::tu::envoy::BACK_TO_CAMP == 2 {
         crate::tu::envoy::BACK_TO_CAMP = 0;
@@ -4996,7 +4822,6 @@ pub unsafe extern "C" fn mnMain_Scene_OnFrame() {
     }
     if crate::tu::envoy::LAUNCH_VS != 0 {
         crate::tu::envoy::LAUNCH_VS = 0;
-        crate::tu::envoy::DOOR_HOVER = 0;
         if !crate::menuguard::deny(GM_VS as i32) {
             data = gm_GetCurrentSceneExitData() as *mut MenuExitData;
             (*data).pending_mode = GM_VS as ::core::ffi::c_int as s8;
@@ -5174,7 +4999,6 @@ pub unsafe extern "C" fn mnMain_Scene_OnEnter(mut user_data: *mut ::core::ffi::c
     let mut pc_native_kind: u8_0 = 0 as u8_0;
     let mut pc_native_sel: u8_0 = 0 as u8_0;
     let mut _pad: [u8_0; 20] = [0; 20];
-    crate::tu::envoy::DOOR_HOVER = 0; // port: the Envoy row starts unhovered
     mn_804D6BC8.cooldown = 0x14 as u16_0;
     mn_804D6BC8.x2 = 0 as u16_0;
     mn_804D6BC8.x4 = 0 as ::core::ffi::c_int as s32;
@@ -5366,8 +5190,10 @@ pub unsafe extern "C" fn mn_8022EAE0(mut gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn mn_8022EB04(mut user_data: *mut ::core::ffi::c_void) {
     core::hint::black_box(0x9D8D26A0u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("mn_8022EB04");
-    // port: the extra rows' labels die with the scene's texts (freed in-scene at the menu's exit: fn_8022AFEC)
-    extra_texts_forget(user_data as *mut MainMenuData);
+    // port: the NUCLEUS label dies with the scene's texts (freed in-scene at the menu's exit: fn_8022AFEC)
+    if user_data as *mut MainMenuData == NUCLEUS_OWNER {
+        nucleus_text_forget();
+    }
     HSD_Free(user_data);
 }
 pub unsafe extern "C" fn mn_GetDigitAt(mut arg0: s32, mut arg1: s32) -> s32 {

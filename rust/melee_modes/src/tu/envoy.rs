@@ -246,8 +246,7 @@ pub unsafe fn lab_tick_runs(tick: u64) -> bool {
     }
 }
 
-/// The main menu's Item Lab cell, right of the Envoy row (mnmain): hovered, and chosen (the camp opens on the Lab).
-pub static mut LAB_HOVER: i32 = 0;
+/// The camp opens on the Item Lab's setup (`check_open_camp`; the camp clears it).
 pub static mut LAB_DOOR: i32 = 0;
 
 /// The Lab dummy (L_DUMMY) for a CPU-controlled foe's fighter, after its input proc: Stand holds nothing, Shield
@@ -331,14 +330,12 @@ pub fn new_run_salt() -> i32 {
 
 /// A rewritten fight has started since the run was armed: the camp replaces the VS CSS (the results land in it).
 pub static mut CAMP_DUE: i32 = 0;
-/// The main menu's extra Envoy row exists (a presentation mod registered the camp scene with `gd_ui_envoy_door`).
+/// The camp scene exists (a presentation mod registered it with `gd_ui_envoy_door`).
 pub static mut DOOR_ON: i32 = 0;
 #[allow(non_snake_case)]
 pub fn DOOR_ON_now() -> bool {
     unsafe { DOOR_ON != 0 }
 }
-/// The main menu cursor is on the Envoy row (below the retail rows).
-pub static mut DOOR_HOVER: i32 = 0;
 /// Envoy Quick Tag: the tag button (the camp's switch, `gd_ui_envoy_set_tag_button`; MELEE_ENVOY_TAG_BUTTON=y|x|dpad
 /// sets the start value): Y (default), X, or D-pad down with the classic cinematic tag.
 pub const TAG_BTN_Y: i32 = 0;
@@ -359,8 +356,23 @@ pub fn tag_button() -> i32 {
     }
 }
 
-/// The Envoy row (or the browser's Envoy mode) was chosen: the host opens the camp scene at the next present.
+/// The host opens the camp scene at the next present.
 pub static mut DOOR_OPEN: i32 = 0;
+/// Check-only (the main menu has no Envoy row): `MELEE_ENVOY_CAMP=1` opens the camp on the main menu's first frame,
+/// once per launch; `=lab` opens it on the Item Lab's setup. Called from the main menu's frame (mnmain).
+pub unsafe fn check_open_camp() {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    if DOOR_ON == 0 {
+        return;
+    }
+    DONE.call_once(|| {
+        let v = std::env::var("MELEE_ENVOY_CAMP").unwrap_or_default();
+        if v == "1" || v == "lab" {
+            LAB_DOOR = (v == "lab") as i32;
+            DOOR_OPEN = 1;
+        }
+    });
+}
 /// The camp asked for the VS mode (its Continue / New run on the main menu): the menu scene starts it next frame.
 pub static mut LAUNCH_VS: i32 = 0;
 /// Envoy V3: player 2 joined at the camp (envoy_ui, `gd_ui_envoy_coop`): a new run starts in co-op (`gd_envoy_coop`).
@@ -436,11 +448,6 @@ pub unsafe fn session_continue() -> bool {
     armed() != 0 && VIEW[0] == 0x454E_5633 && VIEW[1] == 1 && (VIEW[760] == 1 || VIEW[766] == 1)
 }
 
-/// The main menu's input with the Envoy row (mnmain `mn_8022D7F4`, after the retail read): what the retail code must
-/// do. `at_last`: the retail cursor is on the last unlocked row.
-/// The main menu's Envoy row was chosen with the Brawl files missing: presents left of the "needs your Brawl disc"
-/// message the mod draws (the camp never loads).
-pub static mut DOOR_NO_DISC: i32 = 0;
 /// The run ended and the player chose "Back to camp" on the road: 1 = the VS character select backs out to the main
 /// menu (as a held B does), 2 = the main menu opens the camp. Never leaves the player on the character select.
 pub static mut BACK_TO_CAMP: i32 = 0;
@@ -461,51 +468,6 @@ pub fn skip_select_on() -> bool {
     static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     !*V.get_or_init(|| std::env::var("MELEE_ENVOY_SELECT").is_ok_and(|v| v == "1"))
 }
-/// A on the main menu's Envoy row (mnmain `mn_8022DB10`): open the camp, or refuse when the Brawl files are missing.
-pub unsafe fn door_main_open() -> bool {
-    if !crate::tu::petey_model::brawl_present() {
-        DOOR_NO_DISC = 240;
-        return false;
-    }
-    DOOR_OPEN = 1;
-    true
-}
-pub const DOOR_RETAIL: i32 = 0;
-pub const DOOR_EAT: i32 = 1;
-pub const DOOR_MOVE: i32 = 2;
-pub const DOOR_OPENED: i32 = 3;
-pub const DOOR_TO_TOP: i32 = 4;
-pub unsafe fn door_1p(confirm: bool, back: bool, up: bool, down: bool, at_last: bool) -> i32 {
-    if DOOR_ON == 0 {
-        DOOR_HOVER = 0;
-        return DOOR_RETAIL;
-    }
-    if DOOR_HOVER != 0 {
-        if confirm {
-            DOOR_OPEN = 1;
-            return DOOR_OPENED;
-        }
-        if back {
-            DOOR_HOVER = 0;
-            return DOOR_RETAIL;
-        }
-        if up {
-            DOOR_HOVER = 0;
-            return DOOR_MOVE;
-        }
-        if down {
-            DOOR_HOVER = 0;
-            return DOOR_TO_TOP;
-        }
-        return DOOR_EAT;
-    }
-    if down && at_last && !confirm && !back {
-        DOOR_HOVER = 1;
-        return DOOR_MOVE;
-    }
-    DOOR_RETAIL
-}
-
 const CK_ICS: i32 = 0x0E;
 const CK_ZELDA: i32 = 0x12;
 const CK_SHEIK: i32 = 0x13;

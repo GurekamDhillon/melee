@@ -1,16 +1,17 @@
-# camp_run.sh (V3): boot -> title -> main menu -> Down, Down (the Envoy row) -> A (the camp) -> Start (Start run) -> CSS
+# camp_run.sh (V3): boot -> title -> main menu -> the camp -> Start (Start run) -> CSS
 # (the hands pick: P1 the main, P2 the partner slot), then a loop of Start / A through the stage select, the picks,
 # the results and the road between fights.
+# MELEE_ENVOY_CAMP=1 (the scripts set it) opens the camp on the main menu's first frame; the idle rows after the menu keep the timing.
 300 0000 0 0
 3 1000 0 0
 200 0000 0 0
 3 1000 0 0
 60 0000 0 0
-3 0004 0 0
+3 0000 0 0
 20 0000 0 0
-3 0004 0 0
+3 0000 0 0
 60 0000 0 0
-3 0100 0 0
+3 0000 0 0
 60 0000 0 0
 3 1000 0 0
 280 0000 0 0

@@ -144,7 +144,7 @@ pub struct Shared {
     pub replace: Vec<((i32, i32), u32)>,
     /// `gd_ui_scene_replace_when` rows: (retail scene, custom scene, condition); entered only while the condition holds.
     pub replace_when: Vec<((i32, i32), u32, u32)>,
-    /// The Envoy camp scene (`gd_ui_envoy_door`): opened by the main menu's Envoy row and the browser's Envoy mode.
+    /// The Envoy camp scene (`gd_ui_envoy_door`): opened by `envoy::DOOR_OPEN`; the main menu has no row for it.
     pub door: u32,
     /// Custom scenes on top of the retail flow, innermost last.
     pub stack: Vec<u32>,
@@ -1107,7 +1107,7 @@ fn linker(engine: &Engine, exts: &[Box<dyn PresExtension>]) -> Result<Linker<Pre
         GD_OK
     });
     // ---- the Envoy door (envoy-redesign.md 1.2-1.3; melee_modes::tu::envoy). Offline only.
-    // register the camp scene: the main menu grows its Envoy row, and the row / the browser's Envoy mode open the scene
+    // register the camp scene: `envoy::DOOR_OPEN` opens it (the main menu has no row for it)
     f!("gd_ui_envoy_door", |c: Caller<'_, PresData>, scene: u32| -> i32 {
         if !first_party(&c) {
             return GD_ECAP;
@@ -1122,29 +1122,21 @@ fn linker(engine: &Engine, exts: &[Box<dyn PresExtension>]) -> Result<Linker<Pre
         unsafe { melee_modes::tu::envoy::DOOR_ON = 1 };
         GD_OK
     });
-    // bits: 1 armed, 2 the main menu is up with no custom scene on it (its Envoy row is shown, envoy-v3-ui.md), 4 its
-    // cursor is on the Envoy row, 8 a run record is saved, 16 a fight was played since arming, 32 the player's Brawl
-    // files are missing (Envoy is blocked), 64 the Envoy row was chosen without them (show the message)
+    // bits: 1 armed, 8 a run record is saved, 16 a fight was played since arming, 32 the player's Brawl files are missing
+    // (Envoy is blocked), 128 Envoy's select is in the CSS state, 512 Petey, 2048 the camp opens on the Item Lab, 4096
+    // a Lab session. 1 is clear on the main menu, so the mod draws nothing there. The others were the main menu's
+    // Envoy row (gone) and stay clear: an older envoy_ui drew it from them.
     f!("gd_ui_envoy_state", |c: Caller<'_, PresData>| -> i32 {
         use melee_modes::tu::envoy as ev;
         let sh = c.data().ui().borrow();
         let main = sh.retail == (melee_types::GM_MENU as i32, 1)
             && sh.stack.is_empty()
-            && ev::DOOR_ON_now()
             && unsafe { melee_modes::tu::mnmain::mn_804A04F0.cur_menu } as i32 == melee_types::MENU_KIND_MAIN as i32;
-        let hover = main && unsafe { melee_modes::tu::mnmain::mn_804A04F0.hovered_selection } as i32 == melee_modes::tu::mnmain::ENVOY_SEL;
         unsafe {
-            if !hover {
-                ev::DOOR_NO_DISC = 0;
-            } else if ev::DOOR_NO_DISC > 0 {
-                ev::DOOR_NO_DISC -= 1;
-            }
-            (ev::armed() != 0) as i32 | (main as i32) << 1 | (hover as i32) << 2 | ((ev::SAVED_LEN > 0) as i32) << 3 | ((ev::CAMP_DUE != 0) as i32) << 4
-                | (!melee_modes::tu::petey_model::brawl_present() as i32) << 5 | ((hover && ev::DOOR_NO_DISC > 0) as i32) << 6
+            (ev::armed() != 0 && !main) as i32 | ((ev::SAVED_LEN > 0) as i32) << 3 | ((ev::CAMP_DUE != 0) as i32) << 4
+                | (!melee_modes::tu::petey_model::brawl_present() as i32) << 5
                 | ((ev::BYPASSED && !ev::SEL_HOLD) as i32) << 7
-                | ((main && melee_modes::tu::mnmain::ENVOY_ROW_OK != 0) as i32) << 8
                 | (melee_modes::tu::petey::selected() as i32) << 9
-                | ((hover && ev::LAB_HOVER != 0) as i32) << 10
                 | ((ev::LAB_DOOR != 0) as i32) << 11
                 | ((ev::lab_on()) as i32) << 12
         }
@@ -1220,7 +1212,7 @@ fn linker(engine: &Engine, exts: &[Box<dyn PresExtension>]) -> Result<Linker<Pre
         GD_OK
     });
     // the Item Lab's time (envoy_data::lab TIME_*) and frame-advance steps to add; returns the steps still queued
-    // the camp took the main menu's Item Lab door (gd_ui_envoy_state bit 11): clear it
+    // the camp took the Item Lab door (gd_ui_envoy_state bit 11): clear it
     f!("gd_ui_envoy_lab_door_taken", |c: Caller<'_, PresData>| -> i32 {
         if !first_party(&c) {
             return GD_ECAP;
@@ -1931,7 +1923,7 @@ impl PresHost {
     }
 
     fn scene_switch(&mut self) {
-        // the Envoy door: the main menu's row or the browser chose Envoy (melee_modes::tu::envoy::DOOR_OPEN)
+        // the Envoy door (melee_modes::tu::envoy::DOOR_OPEN): back from a run, or the check-only MELEE_ENVOY_CAMP
         unsafe {
             if melee_modes::tu::envoy::DOOR_OPEN != 0 {
                 melee_modes::tu::envoy::DOOR_OPEN = 0;

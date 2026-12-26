@@ -10,6 +10,7 @@ exe=${EXE:?EXE}; mods=${MODS:?MODS}; card=${CARD:?CARD}; out=${OUT:?OUT}
 [ -n "${GW_ISO_VANILLA:-}" ] || { echo "session_shots: GW_ISO_VANILLA is not set"; exit 2; }
 rm -rf "$out"; mkdir -p "$out/shots" "$out/save"; cp -r "$card" "$out/card"
 unset MELEE_ENVOY_ARM MELEE_ENVOY_START_FIGHT MELEE_ENVOY_COOP
+export MELEE_ENVOY_CAMP=1  # the way into the camp: it opens on the main menu's first frame (no main-menu row)
 (cd "$out" && env MELEE_VOLUME=0 MELEE_WINDOW_TITLE="${TITLE:-v3g agent: session_shots, windowed run with screenshots (port/v3g)}" \
   MELEE_WASM_MODS="$mods" MELEE_ENVOY_DIR="$out/save" MELEE_CARD_PATH="$out/card" MELEE_PAD_SCRIPT="$here/camp_pad.txt" \
   MELEE_PAD_CHANNELS=03 MELEE_ENVOY_TEST_P1CPU=1 MELEE_ENVOY_BOSS=petey MELEE_TURBO=1 MELEE_PAD_NO_PAUSE=1 \

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Envoy camp: B backs out of the camp to the main menu, never to the title (flaw "B in camp drops to the title").
-# Boots with no run armed, opens the camp from the main menu's Envoy row (campback_pad.txt), presses B once, and checks
+# Boots with no run armed, opens the camp from the main menu (MELEE_ENVOY_CAMP; campback_pad.txt), presses B once, and checks
 # the scene sequence in the log: the main menu must be the last scene, with no title scene after the camp opened.
 #   GW_ISO_VANILLA=... EXE=... MODS=... CARD=... OUT=... bash tools/rust-port/envoy/campback.sh
 set -u
@@ -11,6 +11,7 @@ mods=${MODS:?MODS}; card=${CARD:?CARD}; out=${OUT:?OUT}
 [ -n "${GW_ISO_VANILLA:-}" ] || { echo "campback: GW_ISO_VANILLA is not set"; exit 2; }
 rm -rf "$out"; mkdir -p "$out/save"; cp -r "$card" "$out/card"
 unset MELEE_ENVOY_ARM MELEE_ENVOY_START_FIGHT MELEE_ENVOY_COOP MELEE_ENVOY_TEST_DRIVES
+export MELEE_ENVOY_CAMP=1  # the way into the camp: it opens on the main menu's first frame (no main-menu row)
 env MELEE_VOLUME=0 MELEE_FULLSCREEN=off MELEE_WINDOW_TITLE="${TITLE:-envoy campback: B in the camp}" MELEE_WASM_MODS="$mods" \
   MELEE_ENVOY_DIR="$out/save" MELEE_CARD_PATH="$out/card" MELEE_PAD_SCRIPT="$(pad_for_disc "${PAD:-$here/campback_pad.txt}" "$out")" MELEE_PAD_CHANNELS=0 \
   MELEE_PAD_IGNORE_ADAPTER=1 ${EXTRA_ENV:-} \

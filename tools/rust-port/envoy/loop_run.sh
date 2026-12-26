@@ -22,6 +22,7 @@ mkdir -p "$out"
 . "$here/exe_check.sh"   # pad_for_disc: ACE=1 for an m-ex disc (it boots straight to the title)
 pad=$(pad_for_disc "$here/camp_pad.txt" "$out")
 unset MELEE_ENVOY_ARM MELEE_ENVOY_START_FIGHT MELEE_ENVOY_COOP
+export MELEE_ENVOY_CAMP=1  # the way into the camp: it opens on the main menu's first frame (no main-menu row)
 play() { # name save frames title
   rm -rf "$out/$1.card"; cp -r "$card" "$out/$1.card"; mkdir -p "$2"
   (cd "$out" && env MELEE_VOLUME=0 MELEE_WINDOW_TITLE="${LOOP_TITLE:-v3g agent}: loop_run $1 ($4)" MELEE_WASM_MODS="$mods" \

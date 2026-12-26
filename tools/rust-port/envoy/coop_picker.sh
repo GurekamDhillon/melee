@@ -12,6 +12,7 @@ mods=${MODS:?MODS}; card=${CARD:?CARD}; out=${OUT:?OUT}
 [ -n "${GW_ISO_VANILLA:-}" ] || { echo "coop_picker: GW_ISO_VANILLA is not set"; exit 2; }
 rm -rf "$out"; mkdir -p "$out/save" "$out/shots"; cp -r "$card" "$out/card"
 unset MELEE_ENVOY_ARM MELEE_ENVOY_START_FIGHT MELEE_ENVOY_COOP MELEE_ENVOY_TEST_DRIVES
+export MELEE_ENVOY_CAMP=1  # the way into the camp: it opens on the main menu's first frame (no main-menu row)
 if [ "${SHOTS:-1}" = 1 ]; then view=(--widescreen --windowed --window "${WINDOW:-1280x720}" --shots --shot-dir "$out/shots" --shot-ages "${AGES:-300,420,470,520,640}"); else view=(--headless); fi
 env MELEE_VOLUME=0 MELEE_FULLSCREEN=off MELEE_WINDOW_UNFOCUSED=1 MELEE_WINDOW_TITLE="${TITLE:-envoy coop_picker}" MELEE_WASM_MODS="$mods" \
   MELEE_ENVOY_DIR="$out/save" MELEE_CARD_PATH="$out/card" MELEE_PAD_IGNORE_ADAPTER=1 \

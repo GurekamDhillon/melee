@@ -1,6 +1,6 @@
 #!/usr/bin/env python
-"""Envoy pad-script generator (the readiness checks, ready_checks.sh): title -> main menu -> the Envoy row -> the
-camp -> (the Fighters row: the picker, main and partner by grid cell) -> Start run -> then Start / A alternately
+"""Envoy pad-script generator (the readiness checks, ready_checks.sh): title -> main menu -> the
+camp (MELEE_ENVOY_CAMP=1 opens it) -> (the Fighters row: the picker, main and partner by grid cell) -> Start run -> then Start / A alternately
 (the picks, the shop, the road, the results). One line per segment: frames, buttons (hex), stick x, stick y.
   ready_pad.py OUT MAIN_CELL PARTNER_CELL [--nopick] [--n CELLS] [--gap 40] [--mid "line;line"] [--loop 1000,0100]
                [--segs 8000] [--ace]
@@ -35,11 +35,11 @@ def path(a_, b, n):
             if x not in seen: seen.add(x); q.append((x, p + d))
     raise SystemExit('no path')
 BTN = {'L': '0001', 'R': '0002', 'D': '0004', 'U': '0008'}
-L = ['300 0000 0 0', '3 1000 0 0', '200 0000 0 0', '3 1000 0 0', '60 0000 0 0', '3 0004 0 0', '20 0000 0 0', '3 0004 0 0',
-     '60 0000 0 0', '3 0100 0 0', '60 0000 0 0', '3 1000 0 0', '280 0000 0 0']
+L = ['300 0000 0 0', '3 1000 0 0', '200 0000 0 0', '3 1000 0 0', '60 0000 0 0', '3 0000 0 0', '20 0000 0 0', '3 0000 0 0',
+     '60 0000 0 0', '3 0000 0 0', '60 0000 0 0', '3 1000 0 0', '280 0000 0 0']
 if a.ace:  # the ACE disc has no opening movie: the title is up at once, one Start reaches the menu
-    L = ['300 0000 0 0', '3 1000 0 0', '260 0000 0 0', '3 0004 0 0', '20 0000 0 0', '3 0004 0 0',
-         '60 0000 0 0', '3 0100 0 0', '60 0000 0 0', '3 1000 0 0', '280 0000 0 0']
+    L = ['300 0000 0 0', '3 1000 0 0', '260 0000 0 0', '3 0000 0 0', '20 0000 0 0', '3 0000 0 0',
+         '60 0000 0 0', '3 0000 0 0', '60 0000 0 0', '3 1000 0 0', '280 0000 0 0']
 def nav(p):
     for d in p: L.extend([f'3 {BTN[d]} 0 0', '10 0000 0 0'])
 if not a.nopick:

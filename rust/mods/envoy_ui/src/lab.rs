@@ -1,7 +1,6 @@
 //! The Envoy Item Lab, presentation half (envoy_data::lab; owner request 2026-11-13: "SEE all the effects for
 //! refining and redesigning"). Three parts:
-//! * the setup (in the camp scene, opened by the camp's Item Lab row or the main menu's Item Lab cell right of the
-//!   Envoy row): fighter and partner (every taggable fighter, retail and m-ex), stage, foes (none, a dummy that
+//! * the setup (in the camp scene, opened by the camp's Item Lab row): fighter and partner (every taggable fighter, retail and m-ex), stage, foes (none, a dummy that
 //!   stands / jumps / shields / plays at a CPU level, a CPU fighter, a 1v3 crowd, a gauntlet, Subspace enemies when
 //!   the Brawl files are there), then Start;
 //! * the panel, in the Envoy pause style (stickers, D-pad only): over Melee's pause in a Lab session, or mid-fight

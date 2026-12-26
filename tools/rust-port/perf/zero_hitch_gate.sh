@@ -70,14 +70,14 @@ for s in "${scen[@]}"; do
                  for st in fd bf ps ys dl fod; do  # play/fastpick_<stage>.txt: real menus, A the frame after the cursor lands
                    NEED_MODS= run "vzl_$st" 1900 MELEE_BRAWL_ABSENT=1 MELEE_PAD_SCRIPT="$repo/tools/rust-port/play/fastpick_$st.txt" MELEE_PAD_IGNORE_ADAPTER=1 --
                  done;;
-    envoy)       NEED_MODS=1 run envoy ${ENVOY_TICKS:-9000} MELEE_PAD_SCRIPT="$repo/tools/rust-port/envoy/camp_pad.txt" MELEE_PAD_CHANNELS=03 \
+    envoy)       NEED_MODS=1 run envoy ${ENVOY_TICKS:-9000} MELEE_ENVOY_CAMP=1 MELEE_PAD_SCRIPT="$repo/tools/rust-port/envoy/camp_pad.txt" MELEE_PAD_CHANNELS=03 \
                    MELEE_ENVOY_TEST_P1CPU=1 MELEE_ENVOY_BOSS=petey "MELEE_ENVOY_TEST_DRIVES=ember,bolt,tagauto,wave2,shift,dropall/ember,bolt" --;;
     items)       all=$(python -c "import re,sys;print(','.join(re.findall(r'Item \{ id: \w+, key: \"([a-z_]+)\"',open(sys.argv[1],encoding='utf-8').read())))" "$repo/rust/mods/envoy_data/src/items.rs")
-                 NEED_MODS=1 run items ${ENVOY_TICKS:-9000} MELEE_PAD_SCRIPT="$repo/tools/rust-port/envoy/camp_pad.txt" MELEE_PAD_CHANNELS=03 \
+                 NEED_MODS=1 run items ${ENVOY_TICKS:-9000} MELEE_ENVOY_CAMP=1 MELEE_PAD_SCRIPT="$repo/tools/rust-port/envoy/camp_pad.txt" MELEE_PAD_CHANNELS=03 \
                    MELEE_ENVOY_TEST_P1CPU=1 MELEE_ENVOY_BOSS=petey MELEE_MOD_FUEL_LOG=1 "MELEE_ENVOY_TEST_DRIVES=$all,tagauto,wave2,shift,dropall/ember,bolt" --;;
     lab)         mkdir -p "$out/lab.pad"; python "$repo/tools/rust-port/envoy/lab_pad.py" > "$out/lab.pad/lab_pad.txt"
                  lf=$(head -1 "$out/lab.pad/lab_pad.txt" | grep -oE "[0-9]+ frames" | grep -oE "[0-9]+")
-                 TIMEOUT1=900 NEED_MODS=1 run lab $((lf + 200)) MELEE_PAD_SCRIPT="$out/lab.pad/lab_pad.txt" MELEE_PAD_IGNORE_ADAPTER=1 MELEE_PAD_CHANNELS=01 \
+                 TIMEOUT1=900 NEED_MODS=1 run lab $((lf + 200)) MELEE_ENVOY_CAMP=lab MELEE_PAD_SCRIPT="$out/lab.pad/lab_pad.txt" MELEE_PAD_IGNORE_ADAPTER=1 MELEE_PAD_CHANNELS=01 \
                    MELEE_WIDESCREEN=1 MELEE_WINDOW=1280x720 --;;
     *) echo "gate: unknown scenario $s"; fail=1;;
   esac

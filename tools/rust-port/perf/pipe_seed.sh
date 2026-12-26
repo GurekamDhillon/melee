@@ -38,7 +38,7 @@ if [ -n "${MODS:-}" ] && [ -n "${CARD_MASTER:-}" ]; then
   o="$out/envoy"; rm -rf "$o"; mkdir -p "$o/save" "$o/card/USA/Card A"; cp "$CARD_MASTER/"* "$o/card/USA/Card A/"
   echo "-- envoy"
   (cd "$o" && env MELEE_WINDOW_HIDDEN=1 MELEE_VOLUME=0 MELEE_FULLSCREEN=off MELEE_TURBO=1 MELEE_WINDOW_TITLE="pipe_seed: envoy" \
-    MELEE_WASM_MODS="$MODS" MELEE_ENVOY_DIR="$o/save" MELEE_CARD_PATH="$o/card" MELEE_PAD_SCRIPT="$here/envoy/camp_pad.txt" \
+    MELEE_WASM_MODS="$MODS" MELEE_ENVOY_DIR="$o/save" MELEE_CARD_PATH="$o/card" MELEE_ENVOY_CAMP=1 MELEE_PAD_SCRIPT="$here/envoy/camp_pad.txt" \
     MELEE_PAD_CHANNELS=03 MELEE_ENVOY_TEST_P1CPU=1 MELEE_ENVOY_BOSS=petey MELEE_PAD_NO_PAUSE=1 \
     "MELEE_ENVOY_TEST_DRIVES=ember,bolt,spark_ring,glide_wake,shine_bell,hop_shot,ledge_spikes,whiff_echo,roll_mines,smash_quake,moon_drops,coin_magnet,homing_ink,fire_lace,tagauto,wave2,shift,dropall/ember,bolt" \
     timeout "${RUN_TIMEOUT:-600}" "$EXE" play --iso "$GW_ISO_VANILLA" --widescreen --windowed --window 1280x720 \

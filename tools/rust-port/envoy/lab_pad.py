@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The Item Lab check's pad script (lab_check.sh): boot -> main menu -> the Envoy row -> Right (the Item Lab cell)
--> A (the Lab setup) -> A (Start the Lab, a standing dummy on Battlefield) -> the match, then the Lab panel by D-pad
+"""The Item Lab check's pad script (lab_check.sh): boot -> main menu -> the Lab setup (MELEE_ENVOY_CAMP=lab
+opens it) -> A (Start the Lab, a standing dummy on Battlefield) -> the match, then the Lab panel by D-pad
 up mid-fight, driven with the D-pad only (as a player would):
   1. fire every item on demand (Triggers page, item rows), no item held;
   2. equip every item one at a time (Items page +1) and fire its trigger at once (Triggers page, trigger row);
@@ -75,13 +75,9 @@ def stream(n):
     idle(26 * n + 6)
 
 
-# boot to the main menu (as camp_pad.txt), the Envoy row, the Item Lab cell, the setup, Start
+# boot to the main menu (as camp_pad.txt), the setup, Start
 idle(300); press(0x1000, 0); idle(200); press(0x1000, 0); idle(60)
-press(D, 20); press(D, 60)
-press(R, 0)
-mark("menu_cell")
-idle(30)
-press(0x0100, 120)
+idle(238)
 mark("setup")
 press(0x0100, 0)
 idle(1100)

@@ -54,9 +54,9 @@ run() { # config scenario
   case "$s" in
   pause) marks pause; need="envoy pause: page Run|envoy pause: page Fight|envoy pause: page Options|envoy pause: abandon asked|envoy pause: page Words|envoy pause: page Combos"
     envs=(MELEE_ENVOY_ARM=1 MELEE_ENVOY_START_FIGHT=1 "MELEE_ENVOY_TEST_DRIVES=spark_ring,hop_shot,hop_shot,moon_drops,coin_magnet,fire_lace,ember_seed,static_coil,frost_bud,brimstone_jab,chain_spark,big_bang,noshop") ;;
-  lab) marks lab; args=(); envs=(MELEE_PAD_CHANNELS=01)
+  lab) marks lab; args=(); envs=(MELEE_ENVOY_CAMP=lab MELEE_PAD_CHANNELS=01)
     need="envoy lab: setup open|envoy lab: panel open|envoy lab: page Loadout|envoy lab: page Triggers|envoy lab: page Effects|envoy lab: page Sandbox|envoy lab: page Synergy" ;;
-  camp) marks camp; args=(); envs=(MELEE_PAD_CHANNELS=01); need="ui_aspect: tex bg_camp.png|ui_aspect: tex fighter art" ;;
+  camp) marks camp; args=(); envs=(MELEE_ENVOY_CAMP=1 MELEE_PAD_CHANNELS=01); need="ui_aspect: tex bg_camp.png|ui_aspect: tex fighter art" ;;
   room)    shots=$(every 150 4200 75); need="envoy: map room choice open|envoy: item room open|envoy: item taken"
     envs+=(MELEE_ENVOY_START_FIGHT=2 "MELEE_ENVOY_TEST_DRIVES=forkitem,autotake,*4000") ;;
   shop)    shots=$(every 150 4200 75); need="envoy: shop open|envoy: shop bought"
@@ -74,7 +74,7 @@ run() { # config scenario
   pickup)  frames=1500; shots=$(every 150 1500 30); pad="$here/pickup_pad.txt"; need="envoy: item taken"
     envs=(MELEE_ENVOY_ARM=1 MELEE_ENVOY_START_FIGHT=1 "MELEE_ENVOY_TEST_DRIVES=pedfloor,noshop") ;;
   run)     frames=${RUN_FRAMES:-9000}; args=(--shot-ages "20,60,150,260,420,700,1100"); pad="$here/camp_pad.txt"; need="envoy: RUN OVER"
-    envs=(MELEE_PAD_CHANNELS=03 MELEE_TURBO=1 MELEE_PAD_NO_PAUSE=1 "MELEE_ENVOY_TEST_DRIVES=lim:1,pool:1,autotake") ;;
+    envs=(MELEE_ENVOY_CAMP=1 MELEE_PAD_CHANNELS=03 MELEE_TURBO=1 MELEE_PAD_NO_PAUSE=1 "MELEE_ENVOY_TEST_DRIVES=lim:1,pool:1,autotake") ;;
   *) echo "ui_aspect: unknown scenario $s"; exit 2 ;;
   esac
   (cd "$d" && env MELEE_VOLUME=0 MELEE_WINDOW_TITLE="${CHECK_TAG:-uiremake} agent: ui_aspect $s $c (${CHECK_BRANCH:-port/uiremake})" \

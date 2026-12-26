@@ -1,7 +1,7 @@
 #!/bin/bash
 export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are invisible (MELEE_WINDOW_HIDDEN=0 shows them)
 # The Envoy Item Lab (envoy_data lab.rs, envoy_sim lab.rs, envoy_ui lab.rs), driven by a pad script (lab_pad.py) from
-# the title screen: the main menu's Item Lab cell, the setup, then the panel mid-fight (D-pad only):
+# the title screen: the Item Lab's setup (MELEE_ENVOY_CAMP=lab opens it), then the panel mid-fight (D-pad only):
 #   1. flow: every item fired on demand; every item equipped one at a time with its trigger fired; every trigger with
 #      all held; 10 of one item; every modifier and category off and on; preset 1 saved, cleared, loaded; slow motion,
 #      pause and frame advance; reset; then everything at once. Checks the logs for each, no crash, nothing written
@@ -37,7 +37,7 @@ run() { # name extra-env...
   cp -r "${CARD:?CARD (the test card files: copied to <card>/USA/Card A)}"/. "$d/card/USA/Card A/"
   (cd "$d" && env MELEE_VOLUME=0 MELEE_WINDOW_TITLE="itemlab agent: lab_check $name $size (port/envoy-itemlab)" \
     MELEE_WASM_MODS="$mods" MELEE_ENVOY_DIR="$d/save" MELEE_CARD_PATH="$d/card" \
-    MELEE_PAD_SCRIPT="$out/lab_pad.txt" MELEE_PAD_IGNORE_ADAPTER=1 MELEE_PAD_CHANNELS=01 MELEE_WIDESCREEN=1 MELEE_FULLSCREEN=off \
+    MELEE_ENVOY_CAMP=lab MELEE_PAD_SCRIPT="$out/lab_pad.txt" MELEE_PAD_IGNORE_ADAPTER=1 MELEE_PAD_CHANNELS=01 MELEE_WIDESCREEN=1 MELEE_FULLSCREEN=off \
     MELEE_WINDOW="$size" MELEE_UI_LOG=1 MELEE_UI_ASPECT=1 "$@" \
     timeout 1800 "$exe" play --iso "$GW_ISO_VANILLA" --max-frames $((frames + 200)) ${XARGS:-} >"$d/run.log" 2>&1)
   echo "$name: exit $? ($(ls "$d/shots" 2>/dev/null | wc -l) shots)"
@@ -48,7 +48,7 @@ if on flow; then
   exe_banner "lab_check flow"
   XARGS="--shots --shot-dir shots" run flow MELEE_RETAIL_SHOT_TICKS="$shots"
   miss=""
-  has flow "envoy lab: setup open" || miss="$miss (setup never opened from the menu cell)"
+  has flow "envoy lab: setup open" || miss="$miss (setup never opened)"
   has flow "envoy: lab session armed" || miss="$miss (no lab session)"
   has flow "envoy lab: panel open" || miss="$miss (panel never opened)"
   # the aspect audit (ui_aspect.sh; notes/ui-remake.md): nothing in the Lab out of proportion, cut or overlapping

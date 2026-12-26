@@ -1,0 +1,393 @@
+//! port: the in-game Nucleus mod list page: its logic (pure, unit tested). Drawing is in the menu glue, the data comes
+//! from the host ([`Host`]). Nothing here touches the game, the network or the disk.
+
+use super::nucleus_drawer::sis_safe;
+use std::sync::{Arc, OnceLock};
+
+/// Rows on screen.
+pub const LINES: usize = 9;
+pub const PIC_W: usize = 96;
+pub const PIC_H: usize = 72;
+/// The fighter filter's labels, in the order of melee `nucleus/catalog.rs` FIGHTERS (this crate cannot depend on it).
+pub const FIGHTERS: [&str; 27] = [
+    "Mario", "Fox", "Captain Falcon", "Donkey Kong", "Kirby", "Bowser", "Link", "Sheik", "Ness", "Peach", "Ice Climbers", "Nana", "Pikachu", "Samus", "Yoshi", "Jigglypuff", "Mewtwo",
+    "Luigi", "Marth", "Zelda", "Young Link", "Dr. Mario", "Falco", "Pichu", "Mr. Game & Watch", "Ganondorf", "Roy",
+];
+
+/// The page's categories (L / R, wraps).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tab {
+    All,
+    Fighters,
+    Stages,
+    Effects,
+    Menus,
+    Music,
+}
+
+const TABS: [Tab; 6] = [Tab::All, Tab::Fighters, Tab::Stages, Tab::Effects, Tab::Menus, Tab::Music];
+
+/// In the engine's SORT_* order.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Sort {
+    Updated,
+    Newest,
+    Downloads,
+    Likes,
+    Title,
+}
+
+/// What the page asks the host for.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct PageQuery {
+    pub tab: Tab,
+    pub sort: Sort,
+    /// Index into [`FIGHTERS`].
+    pub fighter: Option<u8>,
+    pub can_install: bool,
+    pub text: String,
+}
+
+impl PageQuery {
+    pub fn new() -> PageQuery {
+        PageQuery { tab: Tab::All, sort: Sort::Updated, fighter: None, can_install: false, text: String::new() }
+    }
+
+    /// The fighter filter, on the categories where it means something.
+    pub fn used_fighter(&self) -> Option<u8> {
+        match self.tab {
+            Tab::Stages | Tab::Menus | Tab::Music => None,
+            _ => self.fighter,
+        }
+    }
+
+    /// Whether a filter can be hiding mods.
+    pub fn narrowed(&self) -> bool {
+        !self.text.is_empty() || self.used_fighter().is_some() || self.can_install
+    }
+
+    /// Back to no filters and the default order, on the same category.
+    pub fn clear(&mut self) {
+        *self = PageQuery { tab: self.tab, ..PageQuery::new() };
+    }
+}
+
+impl Default for PageQuery {
+    fn default() -> PageQuery {
+        PageQuery::new()
+    }
+}
+
+/// One mod, as the host reports it.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Row {
+    pub id: i64,
+    pub title: String,
+    pub author: String,
+    pub kind: String,
+    pub downloads: u32,
+    /// The picture's key; 0 = none.
+    pub pic: u32,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum Net {
+    #[default]
+    Loading,
+    Ready,
+    Unreachable,
+}
+
+/// The host's answer to a query.
+#[derive(Clone, Default)]
+pub struct Feed {
+    /// The query these rows answer.
+    pub query: Option<PageQuery>,
+    pub rows: Arc<Vec<Row>>,
+    pub net: Net,
+}
+
+/// The data side. None of these may block the game thread.
+pub struct Host {
+    pub open: fn(&PageQuery),
+    pub close: fn(),
+    pub ask: fn(&PageQuery),
+    /// Some only when something changed.
+    pub feed: fn() -> Option<Feed>,
+    /// The picture under the cursor.
+    pub want: fn(u32),
+    /// Its key and RGBA pixels, PIC_W x PIC_H.
+    pub pic: fn() -> Option<(u32, Arc<Vec<u8>>)>,
+}
+
+static HOST: OnceLock<Host> = OnceLock::new();
+
+/// Installed once by the game at start; the first caller wins.
+pub fn set_host(h: Host) {
+    let _ = HOST.set(h);
+}
+
+pub fn host() -> Option<&'static Host> {
+    HOST.get()
+}
+
+/// The page's state: the query, its rows and where the cursor is.
+pub struct Page {
+    pub query: PageQuery,
+    rows: Arc<Vec<Row>>,
+    net: Net,
+    /// The first row on screen.
+    top: usize,
+    /// The selected row, an index into `rows`.
+    cur: usize,
+    /// No answer to `query` yet.
+    waiting: bool,
+}
+
+impl Page {
+    pub fn new(query: PageQuery) -> Page {
+        Page { query, rows: Arc::default(), net: Net::Loading, top: 0, cur: 0, waiting: true }
+    }
+
+    fn go(&mut self, to: usize) -> bool {
+        let moved = to != self.cur;
+        self.cur = to;
+        self.scroll();
+        moved
+    }
+
+    fn scroll(&mut self) {
+        self.top = self.top.min(self.cur).max((self.cur + 1).saturating_sub(LINES)).min(self.rows.len().saturating_sub(LINES));
+    }
+
+    fn moved_by(&self, n: isize) -> usize {
+        self.cur.saturating_add_signed(n).min(self.rows.len().saturating_sub(1))
+    }
+
+    /// One row; false = did not move, so no sound.
+    pub fn step(&mut self, dir: i32) -> bool {
+        self.go(self.moved_by(dir.signum() as isize))
+    }
+
+    /// [`LINES`] rows at a time, stopping at the ends.
+    pub fn jump(&mut self, dir: i32) -> bool {
+        self.go(self.moved_by(dir.signum() as isize * LINES as isize))
+    }
+
+    /// The next category.
+    pub fn turn(&mut self, dir: i32) {
+        let at = TABS.iter().position(|&t| t == self.query.tab).unwrap_or(0);
+        let tab = TABS[(at as i32 + dir).rem_euclid(TABS.len() as i32) as usize];
+        self.set_query(PageQuery { tab, ..self.query.clone() });
+    }
+
+    /// A different query clears the rows and starts waiting.
+    pub fn set_query(&mut self, q: PageQuery) {
+        if q != self.query {
+            *self = Page::new(q);
+        }
+    }
+
+    /// Every match, for the header.
+    pub fn count(&self) -> usize {
+        self.rows.len()
+    }
+
+    /// Takes the answer to this query (a late one is dropped); the selected mod stays selected if it is still there.
+    pub fn take(&mut self, f: Feed) {
+        if f.query.as_ref() != Some(&self.query) {
+            return;
+        }
+        let at = self.selected().and_then(|s| f.rows.iter().position(|r| r.id == s.id));
+        self.rows = f.rows;
+        self.net = f.net;
+        self.waiting = false;
+        self.cur = at.unwrap_or_else(|| self.moved_by(0));
+        self.scroll();
+    }
+
+    pub fn selected(&self) -> Option<&Row> {
+        self.rows.get(self.cur)
+    }
+
+    /// The row on screen line `i` (0..LINES).
+    pub fn line(&self, i: usize) -> Option<&Row> {
+        if i < LINES { self.rows.get(self.top + i) } else { None }
+    }
+
+    /// The screen line of the selected row.
+    pub fn cursor(&self) -> usize {
+        self.cur - self.top
+    }
+
+    /// Whether a picture that arrived is still the selected row's.
+    pub fn accepts_pic(&self, key: u32) -> bool {
+        key != 0 && self.selected().is_some_and(|r| r.pic == key)
+    }
+
+    /// The description line.
+    pub fn status(&self) -> String {
+        if self.waiting || self.net == Net::Loading {
+            return "Loading mods...".into();
+        }
+        if self.rows.is_empty() && self.query.narrowed() {
+            return "No mods match. Press Y to change the filters.".into();
+        }
+        if self.net == Net::Unreachable {
+            let saved = if self.rows.is_empty() { "" } else { " Showing saved mods." };
+            return format!("SSBM Nucleus can't be reached.{saved}");
+        }
+        match self.selected() {
+            Some(r) => format!("{}, by {}. {} downloads.", r.kind, r.author, r.downloads),
+            None => "Nothing here yet.".into(),
+        }
+    }
+}
+
+/// A title as the menu font can draw it, at most `max` bytes: ASCII only, single spaces, [`sis_safe`].
+pub fn fit(s: &str, max: usize) -> String {
+    let ascii: String = s.chars().filter(|c| c.is_ascii_graphic() || c.is_ascii_whitespace()).collect();
+    let mut t = ascii.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
+    if !t.bytes().any(|b| b.is_ascii_alphanumeric()) {
+        t = "Untitled".into();
+    }
+    if t.len() > max {
+        t.truncate(max.saturating_sub(3));
+        t.truncate(t.trim_end().len());
+        t.push_str("...");
+    }
+    sis_safe(&t).to_string_lossy().into_owned()
+}
+
+/// Linear RGBA to GX RGBA8: 4x4 tiles of 64 bytes, the A R pairs then the G B pairs. Missing pixels are zero.
+pub fn rgba_to_gx(px: &[u8], w: usize, h: usize) -> Vec<u8> {
+    let across = w.div_ceil(4);
+    let mut out = vec![0u8; across * h.div_ceil(4) * 64];
+    for y in 0..h {
+        for x in 0..w {
+            let at = (y * w + x) * 4;
+            let Some(&[r, g, b, a]) = px.get(at..at + 4) else { continue };
+            let o = (y / 4 * across + x / 4) * 64 + (y % 4 * 4 + x % 4) * 2;
+            out[o..o + 2].copy_from_slice(&[a, r]);
+            out[o + 32..o + 34].copy_from_slice(&[g, b]);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(id: i64) -> Row { Row { id, title: format!("Mod {id}"), author: "Someone".into(), kind: "Fox".into(), downloads: 1234, pic: id as u32 } }
+    fn feed(p: &Page, ids: std::ops::RangeInclusive<i64>) -> Feed { Feed { query: Some(p.query.clone()), rows: ids.map(row).collect::<Vec<_>>().into(), net: Net::Ready } }
+    fn page() -> Page { Page::new(PageQuery::new()) }
+
+    #[test]
+    fn moves_scrolls_and_stops_at_the_ends() {
+        let mut p = page();
+        assert!(!p.step(1) && !p.jump(1)); // empty
+        p.take(feed(&p, 1..=12));
+        assert!(!p.step(-1));
+        for _ in 0..11 {
+            assert!(p.step(1));
+        }
+        assert!(!p.step(1));
+        assert_eq!((p.selected().unwrap().id, p.cursor(), p.line(0).unwrap().id), (12, 8, 4));
+        assert!(p.jump(-1));
+        assert_eq!(p.selected().unwrap().id, 3);
+        assert!(p.jump(-1) && !p.jump(-1));
+        assert_eq!(p.selected().unwrap().id, 1);
+    }
+
+    #[test]
+    fn a_changed_list_keeps_the_selected_mod() {
+        let mut p = page();
+        p.take(feed(&p, 5..=20));
+        p.step(1); // id 6
+        p.take(feed(&p, 1..=20));
+        assert_eq!(p.selected().unwrap().id, 6);
+        p.take(feed(&p, 1..=3)); // gone: clamp
+        assert_eq!(p.selected().unwrap().id, 3);
+        p.take(Feed { rows: Default::default(), ..feed(&p, 1..=1) });
+        assert!(p.selected().is_none());
+    }
+
+    #[test]
+    fn late_answers_are_dropped() {
+        let mut p = page();
+        p.take(feed(&p, 1..=3));
+        assert!(p.accepts_pic(1));
+        p.step(1);
+        assert!(!p.accepts_pic(1) && !p.accepts_pic(0));
+        let old = feed(&p, 1..=3);
+        p.turn(1);
+        assert_eq!(p.query.tab, Tab::Fighters);
+        p.take(old); // still the All rows
+        assert!(p.selected().is_none());
+        p.turn(-1);
+        p.turn(-1);
+        assert_eq!(p.query.tab, Tab::Music); // wraps
+        p.take(feed(&p, 1..=3));
+        p.set_query(p.query.clone()); // the same question: nothing is lost
+        assert_eq!(p.count(), 3);
+        p.set_query(PageQuery { text: "fox".into(), ..p.query.clone() });
+        assert_eq!(p.count(), 0);
+    }
+
+    #[test]
+    fn queries() {
+        let mut q = PageQuery { fighter: Some(1), ..PageQuery::new() };
+        assert_eq!((q.used_fighter(), q.narrowed()), (Some(1), true));
+        q.tab = Tab::Stages; // a fighter means nothing here
+        assert_eq!((q.used_fighter(), q.narrowed()), (None, false));
+        q.text = "snow".into();
+        q.can_install = true;
+        q.sort = Sort::Title;
+        q.clear();
+        assert_eq!(q, PageQuery { tab: Tab::Stages, ..PageQuery::new() });
+    }
+
+    #[test]
+    fn status_lines() {
+        let mut p = page();
+        let none = |p: &Page, net| Feed { rows: Default::default(), net, ..feed(p, 1..=1) };
+        assert_eq!(p.status(), "Loading mods...");
+        p.take(feed(&p, 1..=1));
+        assert_eq!(p.status(), "Fox, by Someone. 1234 downloads.");
+        p.take(Feed { net: Net::Unreachable, ..feed(&p, 1..=1) });
+        assert_eq!(p.status(), "SSBM Nucleus can't be reached. Showing saved mods.");
+        p.take(none(&p, Net::Unreachable));
+        assert_eq!(p.status(), "SSBM Nucleus can't be reached.");
+        p.take(none(&p, Net::Ready));
+        assert_eq!(p.status(), "Nothing here yet.");
+        p.set_query(PageQuery { text: "zzz".into(), ..PageQuery::new() });
+        p.take(none(&p, Net::Ready));
+        assert_eq!(p.status(), "No mods match. Press Y to change the filters.");
+        p.take(none(&p, Net::Unreachable)); // the saved list was searched
+        assert_eq!(p.status(), "No mods match. Press Y to change the filters.");
+    }
+
+    #[test]
+    fn titles_fit_and_only_use_drawable_letters() {
+        assert_eq!(fit("RuneScape Luigi", 24), "RuneScape Luigi");
+        assert_eq!(fit(&"x".repeat(80), 24), format!("{}...", "x".repeat(21)));
+        for s in ["100% Fox/Falco & co", "ゼルダ skin", "Fox 🔥", ""] {
+            let f = fit(s, 24);
+            assert!(!f.is_empty() && f.len() <= 24, "{f:?}");
+            assert!(f.bytes().all(|b| (0x20..0x7f).contains(&b) && !b"%/&".contains(&b)), "{f:?}");
+        }
+        assert_eq!(fit("ゼルダ", 24), "Untitled"); // nothing drawable is left
+    }
+
+    #[test]
+    fn pictures_become_gx_rgba8() {
+        let mut px = vec![0u8; 8 * 4 * 4];
+        px[..4].copy_from_slice(&[1, 2, 3, 4]); // texel (0,0)
+        px[4 * 4..4 * 4 + 4].copy_from_slice(&[5, 6, 7, 8]); // texel (4,0): the second tile
+        let g = rgba_to_gx(&px, 8, 4);
+        assert_eq!(g.len(), 128);
+        assert_eq!((&g[0..2], &g[32..34]), (&[4, 1][..], &[2, 3][..])); // A R, then G B
+        assert_eq!((&g[64..66], &g[96..98]), (&[8, 5][..], &[6, 7][..]));
+    }
+}

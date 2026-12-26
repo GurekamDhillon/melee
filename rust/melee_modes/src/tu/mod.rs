@@ -179,6 +179,7 @@ pub mod mncharsel;
 pub mod skins_view;
 pub mod nucleus_drawer;
 pub mod nucleus_card;
+pub mod nucleus_page;
 pub mod lb_020A;
 pub mod mnhyaku;
 pub mod mninfo;

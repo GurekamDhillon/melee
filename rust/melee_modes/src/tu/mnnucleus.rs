@@ -75,6 +75,8 @@ const WHITE: GXColor = GXColor { r: 0xff, g: 0xff, b: 0xff, a: 0xff };
 const BLACK: GXColor = GXColor { r: 0, g: 0, b: 0, a: 0xff };
 const TABS: [(Tab, &str); 6] =
     [(Tab::All, "All"), (Tab::Fighters, "Fighters"), (Tab::Stages, "Stages"), (Tab::Effects, "Effects"), (Tab::Menus, "Menus"), (Tab::Music, "Music")];
+/// How long the page waits before it says "Loading mods...".
+const WAIT_FRAMES: u32 = 20;
 const REFUSED: &str = "Installing comes in the next build.";
 
 // ---- the page's objects
@@ -201,6 +203,8 @@ struct View {
     shown: Shown,
     /// The page may read differently than the texts do. Set by whatever changes `page` or `refused`.
     dirty: bool,
+    /// Frames without an answer.
+    waited: u32,
     /// The disc's own description line, whose header `line_sis` copies.
     retail_line: *mut u8,
     status_buf: Box<[u8; STATUS_BUF]>,
@@ -269,6 +273,7 @@ pub unsafe fn open() {
         texts: Texts::default(),
         shown: Shown::default(),
         dirty: true,
+        waited: 0,
         retail_line: null_mut(),
         status_buf: Box::new([0; STATUS_BUF]),
         ends: None,
@@ -344,6 +349,7 @@ pub unsafe fn finish_now() {
 unsafe extern "C" fn think(_gobj: *mut HSD_GObj) {
     let Some(v) = VIEW.as_mut() else { return };
     v.pull();
+    v.count_wait();
     if mn_804D6BC8.cooldown != 0 {
         mn_804D6BC8.cooldown -= 1;
         mn_804D6BC8.x2 = 0;
@@ -414,6 +420,12 @@ impl View {
         }
         self.page.take(f);
         self.dirty = true;
+    }
+
+    /// Keeps counting over a category change: a slow site's line does not blink.
+    fn count_wait(&mut self) {
+        self.waited = if self.page.loading() { self.waited + 1 } else { 0 };
+        self.dirty |= self.waited == WAIT_FRAMES;
     }
 
     /// The card follows the cursor: blank as soon as another picture is wanted, then the picture once it is here.
@@ -500,12 +512,17 @@ impl View {
         let n = self.page.count();
         put(t.count, 0, &mut s.count, if n == 0 { String::new() } else { n.to_string() });
         put(t.title, 0, &mut s.title, self.page.selected().map_or(String::new(), |r| fit(&r.title, 40)));
-        let status = if self.refused { REFUSED.to_string() } else { self.page.status() };
+        let status = if self.refused { REFUSED.to_string() } else { waiting_line(&self.page, self.waited) };
         if status != s.status {
             (*t.status).sis_buffer = line_sis(self.retail_line, wrap(&status).as_bytes(), self.status_buf.as_mut_ptr());
             s.status = status;
         }
     }
+}
+
+/// The description line, but blank while an answer may still be on its way: saved mods take a few frames.
+fn waiting_line(page: &Page, waited: u32) -> String {
+    if page.loading() && waited < WAIT_FRAMES { String::new() } else { page.status() }
 }
 
 unsafe fn text(x: f32, y: f32, font: f32, color: GXColor) -> *mut HSD_Text {
@@ -1062,6 +1079,15 @@ mod tests {
         assert_eq!((two.lines().count(), two.replace('\n', " ")), (2, long.to_string()));
         assert!(two.lines().all(|l| width(l) <= LINE_W * 1.3));
         assert_eq!(wrap("Unbroken"), "Unbroken");
+    }
+
+    #[test]
+    fn a_short_wait_is_blank() {
+        let mut p = Page::new(PageQuery::new());
+        assert_eq!((waiting_line(&p, 0), waiting_line(&p, 19)), (String::new(), String::new()));
+        assert_eq!(waiting_line(&p, 20), "Loading mods...");
+        p.take(Feed { query: Some(p.query.clone()), net: Net::Ready, ..Feed::default() });
+        assert_eq!(waiting_line(&p, 0), "Nothing here yet.");
     }
 
     #[test]

@@ -300,6 +300,15 @@ fn capture_rules() {
     s.session = Session::LabNetplay;
     assert!(s.capture(0, 0, CAP_KEYBOARD).is_ok());
     assert!(s.keyboard_wanted());
+    // the Z panel is open when the browser holds the keyboard, not another mod
+    assert!(!s.host_panel_open());
+    s.features.push(FEATURE_UI_INPUT | FEATURE_UI_HOST | crate::trust::FIRST_PARTY);
+    s.capture(2, 0xF, CAP_SHARED).unwrap();
+    assert!(!s.host_panel_open());
+    s.capture(2, 0, CAP_KEYBOARD).unwrap();
+    assert!(s.host_panel_open());
+    s.caps.last_mut().unwrap().released = true;
+    assert!(!s.host_panel_open());
     s.session = Session::Synctest;
     assert_eq!(s.capture(0, 0, CAP_KEYBOARD), Err(GD_EOFFLINE));
 }

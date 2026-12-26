@@ -34,7 +34,20 @@ pub fn wants_engine() -> bool {
 /// Pass on what the browser in front asks. `covered`: the panel is open over whatever else is there; `panel`: its mod
 /// is loaded.
 pub fn tick(e: &mut Engine, turns: &mut Turns, covered: bool, panel: bool) {
-    MAIL.with(|m| turns.tick(e, m, covered, panel));
+    MAIL.with(|m| {
+        m.waited = m.waited.map(|n| n + 1);
+        turns.tick(e, m, covered, panel)
+    });
+}
+
+/// For the perf log: how many frames the page's last question took, once per answer.
+pub fn take_wait() -> Option<u32> {
+    MAIL.with(|m| m.took.take())
+}
+
+/// There is no engine, because the player is online.
+pub fn no_engine() {
+    MAIL.with(|m| m.no_engine());
 }
 
 pub fn offer_view(v: &View) {
@@ -56,6 +69,9 @@ struct Mailbox {
     feed: Option<Feed>,
     /// What the page was last given for `query`.
     given: Option<(Arc<Vec<Row>>, Net)>,
+    /// Ticks since the question, until its first real answer is taken; then that number, for the perf log.
+    waited: Option<u32>,
+    took: Option<u32>,
     /// The picture to fetch; 0 = none, or it arrived.
     want: u32,
     pic: Option<(u32, Arc<Vec<u8>>)>,
@@ -76,10 +92,15 @@ impl Mailbox {
         self.query = q.clone();
         self.asking = true;
         (self.feed, self.given) = (None, None);
+        self.waited = Some(0);
     }
 
     fn feed(&mut self) -> Option<Feed> {
-        self.feed.take()
+        let f = self.feed.take()?;
+        if f.net != Net::Loading {
+            self.took = self.waited.take().or(self.took);
+        }
+        Some(f)
     }
 
     /// A new picture under the cursor; 0 when the row has none.
@@ -102,6 +123,15 @@ impl Mailbox {
         }
         if self.want != 0 {
             e.want_pics(&[self.want]);
+        }
+    }
+
+    /// Say so once per question, which stays to be asked.
+    fn no_engine(&mut self) {
+        if self.is_open && self.given.is_none() {
+            let f = Feed { query: Some(self.query.clone()), net: Net::Unreachable, ..Feed::default() };
+            self.given = Some((f.rows.clone(), f.net));
+            self.feed = Some(f);
         }
     }
 
@@ -311,6 +341,22 @@ mod tests {
             b.close();
             turn(&mut e, &mut b, &mut s, false);
         }
+    }
+
+    /// No engine (the page was opened online): the page says so instead of loading forever, and the rows still come later.
+    #[test]
+    fn without_an_engine_the_page_is_told() {
+        let (mut e, mut b, mut s) = (engine(), Mailbox::default(), Turns::default());
+        b.no_engine();
+        assert!(b.feed().is_none(), "not open");
+        b.open(&PageQuery::new());
+        b.no_engine();
+        let f = b.feed().unwrap();
+        assert!(f.net == Net::Unreachable && f.query == Some(PageQuery::new()));
+        b.no_engine();
+        assert!(b.feed().is_none(), "told once");
+        turn(&mut e, &mut b, &mut s, false);
+        assert_eq!(b.feed().unwrap().rows.len(), 3);
     }
 
     /// One engine question, two browsers: whoever is in front asks again, and neither sees the other's answers.

@@ -39,6 +39,8 @@ pub struct State {
     /// Which of the two browsers, this one or the menu page, the engine answers.
     turns: crate::nucleus_page_host::Turns,
     perf: Option<Perf>,
+    /// `MELEE_NUCLEUS_PERF=1`, looked up once.
+    perf_on: Option<bool>,
 }
 
 /// `MELEE_NUCLEUS_PERF=1`: the game-thread cost of the Nucleus pump and the present-to-present interval, logged every
@@ -142,12 +144,19 @@ impl RetailPlay {
             let _s = melee_engine::arena::SysScope::enter();
             self.nucleus();
         }
-        if self.browser.perf.is_none() && std::env::var("MELEE_NUCLEUS_PERF").is_ok_and(|v| v == "1") {
+        if self.browser.nc.is_none() {
+            crate::nucleus_page_host::no_engine();
+        }
+        let perf_on = *self.browser.perf_on.get_or_insert_with(|| std::env::var("MELEE_NUCLEUS_PERF").is_ok_and(|v| v == "1"));
+        if self.browser.perf.is_none() && perf_on {
             self.browser.perf = Some(Perf { pump_us: Vec::with_capacity(600), frame_ms: Vec::with_capacity(600), last: std::time::Instant::now() });
         }
         let t0 = std::time::Instant::now();
         self.nucleus_pump(panel);
         if let Some(p) = self.browser.perf.as_mut() {
+            if let Some(n) = crate::nucleus_page_host::take_wait() {
+                log(&format!("nucleus perf: the page had its answer {n} frames after asking"));
+            }
             let now = std::time::Instant::now();
             p.pump_us.push((now - t0).as_secs_f64() * 1e6);
             p.frame_ms.push((now - p.last).as_secs_f64() * 1e3);
@@ -182,8 +191,8 @@ impl RetailPlay {
         // match or a rollback game and keeps them queued)
         let _ = melee_engine::skins_host::drain_pending();
         let mut u = self.ui.as_mut().filter(|_| panel);
-        // the panel holds the keyboard while it is open, over the menu page too
-        let covered = u.as_ref().is_some_and(|u| u.keyboard_wanted());
+        // the panel can be open over the menu page
+        let covered = u.as_ref().is_some_and(|u| u.host_panel_open());
         page::tick(e, &mut self.browser.turns, covered, panel);
         if let Some(u) = u.as_mut() {
             e.want_pics(&u.take_pic_wants());

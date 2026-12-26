@@ -864,6 +864,8 @@ impl SyncState {
 /// under its lock.
 pub trait SyncIo {
     fn fetch(&self, url: &str) -> crate::nucleus::http::Resp;
+    /// Told at every answer to a list request: whether the site is there. Not for one mod's record.
+    fn reached(&self, _ok: bool) {}
     fn now(&self) -> i64;
     fn sleep_ms(&self, ms: u64);
     fn stop(&self) -> bool;
@@ -874,7 +876,7 @@ pub trait SyncIo {
 
 /// GET with the API's back-off: 429 / 5xx / no answer wait (Retry-After when given, else 5, 15, 45, 135 s capped at
 /// 120) and retry up to 5 times; another 4xx stops. Ok(body) on a 200.
-fn get_backoff(io: &impl SyncIo, url: &str) -> Result<Vec<u8>, (String, u32)> {
+fn get_backoff(io: &impl SyncIo, url: &str, list: bool) -> Result<Vec<u8>, (String, u32)> {
     let mut wait = 5u64;
     let mut last = 0;
     for attempt in 0..5 {
@@ -883,6 +885,9 @@ fn get_backoff(io: &impl SyncIo, url: &str) -> Result<Vec<u8>, (String, u32)> {
         }
         let r = io.fetch(url);
         last = r.status;
+        if list && (r.status == 0 || r.status == 200 || r.status >= 500) {
+            io.reached(r.status == 200);
+        }
         if r.status == 200 {
             return Ok(r.body);
         }
@@ -942,7 +947,7 @@ fn recheck_empty(io: &impl SyncIo, base: &str) {
             break;
         }
         io.sleep_ms(700);
-        match get_backoff(io, &format!("{base}/mods/{id}")) {
+        match get_backoff(io, &format!("{base}/mods/{id}"), false) {
             Ok(b) => {
                 apply_one(io, &b);
             }
@@ -989,7 +994,7 @@ pub fn sync_run(s: &mut SyncState, io: &impl SyncIo, base: &str, force: bool) ->
         }
         loop {
             let url = if s.cursor.is_empty() { format!("{base}/mods?limit={PAGE_LIMIT}") } else { format!("{base}/mods?limit={PAGE_LIMIT}&cursor={}", urlenc(&s.cursor)) };
-            let body = match get_backoff(io, &url) {
+            let body = match get_backoff(io, &url, true) {
                 Ok(b) => b,
                 Err((m, _)) => fail!(m),
             };
@@ -1017,7 +1022,7 @@ pub fn sync_run(s: &mut SyncState, io: &impl SyncIo, base: &str, force: bool) ->
     let mut next = String::new();
     loop {
         let cur = if next.is_empty() { String::new() } else { format!("&cursor={}", urlenc(&next)) };
-        let body = match get_backoff(io, &format!("{base}/mods?limit={PAGE_LIMIT}&updated_since={enc}{cur}")) {
+        let body = match get_backoff(io, &format!("{base}/mods?limit={PAGE_LIMIT}&updated_since={enc}{cur}"), true) {
             Ok(b) => b,
             Err((m, _)) => fail!(m),
         };
@@ -1033,7 +1038,7 @@ pub fn sync_run(s: &mut SyncState, io: &impl SyncIo, base: &str, force: bool) ->
     loop {
         let cur = if next.is_empty() { String::new() } else { format!("&cursor={}", urlenc(&next)) };
         io.sleep_ms(700);
-        let body = match get_backoff(io, &format!("{base}/mods/removed?limit=1000&since={enc}{cur}")) {
+        let body = match get_backoff(io, &format!("{base}/mods/removed?limit=1000&since={enc}{cur}"), true) {
             Ok(b) => b,
             Err((m, _)) => fail!(m),
         };

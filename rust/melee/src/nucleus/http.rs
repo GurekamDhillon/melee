@@ -21,6 +21,7 @@
 use melee_core::inlimits::HttpCaps;
 use std::sync::OnceLock;
 
+#[derive(Default)]
 pub struct Resp {
     /// 0: no answer (network, refused address); else the HTTP status.
     pub status: u32,

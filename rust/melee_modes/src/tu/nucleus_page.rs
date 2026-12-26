@@ -141,17 +141,20 @@ pub struct Page {
     cur: usize,
     /// No answer to `query` yet.
     waiting: bool,
+    /// The site just stopped answering: the description line says so until the cursor moves.
+    notice: bool,
 }
 
 impl Page {
     pub fn new(query: PageQuery) -> Page {
-        Page { query, rows: Arc::default(), net: Net::Loading, top: 0, cur: 0, waiting: true }
+        Page { query, rows: Arc::default(), net: Net::Loading, top: 0, cur: 0, waiting: true, notice: false }
     }
 
     fn go(&mut self, to: usize) -> bool {
         let moved = to != self.cur;
         self.cur = to;
         self.scroll();
+        self.notice &= !moved;
         moved
     }
 
@@ -180,10 +183,10 @@ impl Page {
         self.set_query(PageQuery { tab, ..self.query.clone() });
     }
 
-    /// A different query clears the rows and starts waiting.
+    /// A different query clears the rows and starts waiting. What the site last did, and whether that was read, stays.
     pub fn set_query(&mut self, q: PageQuery) {
         if q != self.query {
-            *self = Page::new(q);
+            *self = Page { net: self.net, notice: self.notice, ..Page::new(q) };
         }
     }
 
@@ -199,6 +202,8 @@ impl Page {
         }
         let at = self.selected().and_then(|s| f.rows.iter().position(|r| r.id == s.id));
         self.rows = f.rows;
+        // news only when the site did answer before
+        self.notice = f.net == Net::Unreachable && (self.notice || self.net != Net::Unreachable);
         self.net = f.net;
         self.waiting = false;
         self.cur = at.unwrap_or_else(|| self.moved_by(0));
@@ -224,15 +229,20 @@ impl Page {
         key != 0 && self.selected().is_some_and(|r| r.pic == key)
     }
 
+    /// No answer yet.
+    pub fn loading(&self) -> bool {
+        self.waiting || self.net == Net::Loading
+    }
+
     /// The description line.
     pub fn status(&self) -> String {
-        if self.waiting || self.net == Net::Loading {
+        if self.loading() {
             return "Loading mods...".into();
         }
         if self.rows.is_empty() && self.query.narrowed() {
             return "No mods match. Press Y to change the filters.".into();
         }
-        if self.net == Net::Unreachable {
+        if self.net == Net::Unreachable && (self.notice || self.rows.is_empty()) {
             let saved = if self.rows.is_empty() { "" } else { " Showing saved mods." };
             return format!("SSBM Nucleus can't be reached.{saved}");
         }
@@ -399,6 +409,37 @@ mod tests {
         assert_eq!(p.status(), "No mods match. Press Y to change the filters.");
         p.take(none(&p, Net::Unreachable)); // the saved list was searched
         assert_eq!(p.status(), "No mods match. Press Y to change the filters.");
+    }
+
+    /// The site's silence is told once; then every row names its author again.
+    #[test]
+    fn the_unreachable_notice_gives_way_to_the_rows() {
+        const AWAY: &str = "SSBM Nucleus can't be reached. Showing saved mods.";
+        const ROW: &str = "Fox, by Someone. 1234 downloads.";
+        let mut p = page();
+        let away = |p: &Page| Feed { net: Net::Unreachable, ..feed(p, 1..=20) };
+        p.take(away(&p));
+        assert!(!p.step(-1)); // did not move
+        assert_eq!(p.status(), AWAY);
+        p.step(1);
+        assert_eq!(p.status(), ROW);
+        p.take(away(&p)); // the same state again
+        assert_eq!(p.status(), ROW);
+        p.turn(1); // another category, still the same state
+        assert_eq!(p.status(), "Loading mods...");
+        p.take(away(&p));
+        assert_eq!(p.status(), ROW);
+        p.take(feed(&p, 1..=20));
+        assert_eq!(p.status(), ROW);
+        p.take(away(&p)); // it failed again
+        assert_eq!(p.status(), AWAY);
+        p.turn(1); // not read yet
+        p.take(away(&p));
+        assert_eq!(p.status(), AWAY);
+        p.jump(1);
+        assert_eq!(p.status(), ROW);
+        p.take(Feed { rows: Default::default(), ..away(&p) }); // no row to show instead
+        assert_eq!(p.status(), "SSBM Nucleus can't be reached.");
     }
 
     #[test]

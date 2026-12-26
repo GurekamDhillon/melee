@@ -349,6 +349,11 @@ impl Shared {
         self.caps.iter().any(|c| !c.released && c.flags & CAP_KEYBOARD != 0)
     }
 
+    /// The in-game browser is open: a UI_HOST mod holds the keyboard.
+    pub fn host_panel_open(&self) -> bool {
+        self.caps.iter().any(|c| !c.released && c.flags & CAP_KEYBOARD != 0 && self.features[c.module as usize] & FEATURE_UI_HOST != 0)
+    }
+
     /// Ports the game must not see this frame: exclusive captures (local ports only, not in an online match) and a
     /// custom scene on top.
     pub fn masked_ports(&self) -> u32 {
@@ -1822,6 +1827,11 @@ impl PresHost {
 
     pub fn keyboard_wanted(&self) -> bool {
         self.shared.borrow().keyboard_wanted()
+    }
+
+    /// Whether the in-game browser (Z) is open; another mod's keyboard capture does not count.
+    pub fn host_panel_open(&self) -> bool {
+        self.shared.borrow().host_panel_open()
     }
 
     /// Key events from the platform for this present (kind << 24 | value).

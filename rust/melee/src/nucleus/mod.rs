@@ -32,7 +32,7 @@ use queue::Queue;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
-use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, TryLockError};
 
 /// Pictures: fitted inside a fixed canvas (aspect kept, centred, transparent around): what the browser's slots hold.
 pub const PIC_W: u32 = 96;
@@ -62,7 +62,7 @@ struct Inner {
     cache_stale: bool,
     sync_want: u8,
     syncing: bool,
-    /// The site did not answer the last request, or a failed sync's wait is not over; cleared by the next good answer.
+    /// The site did not answer the last list request, or the last sync failed; a sync that was skipped or stopped keeps it.
     sync_failed: bool,
     sync_ok: bool,
     sync_what: String,
@@ -79,11 +79,16 @@ struct Inner {
     installed: u64,
     query: Query,
     query_ver: u64,
-    view_built: (u64, u64),
+    view_built: ViewKey,
     view: Vec<Vec<u8>>,
     /// The question `view` and `all` answer.
     view_query: Query,
     all: Arc<Vec<Row>>,
+    /// The catalog places of `all`'s rows, and what both were built from.
+    idx: Vec<usize>,
+    list_built: (u64, u64),
+    /// Replaced lists the game thread may still hold: the view thread frees them.
+    old: Vec<Arc<Vec<Row>>>,
     /// The picture address of every row in `all`.
     pic_urls: HashMap<u32, String>,
     pics: HashMap<u32, Pic>,
@@ -91,8 +96,16 @@ struct Inner {
     logq: Vec<String>,
 }
 
+/// The question's, the catalog's and the queue's versions.
+type ViewKey = (u64, u64, u64);
+
 struct Shared {
     st: Mutex<Inner>,
+    /// Wakes the view thread: a new question, or the end.
+    wake: Condvar,
+    /// The sync's transport and waits (the tests' own there).
+    get: Box<dyn Fn(&Shared, &str) -> http::Resp + Send + Sync>,
+    sleep: fn(&Shared, u64),
     ver: AtomicU64,
     quit: AtomicBool,
     online: AtomicBool,
@@ -104,9 +117,18 @@ struct Shared {
 }
 
 impl Inner {
-    /// What a built view depends on: the question, the catalog and the queue.
-    fn view_key(&self) -> (u64, u64) {
-        (self.query_ver, self.cat.version ^ self.dq.ver.rotate_left(32))
+    /// What the panel's records depend on.
+    fn view_key(&self) -> ViewKey {
+        (self.query_ver, self.cat.version, self.dq.ver)
+    }
+    /// What the list of matches depends on.
+    fn list_key(&self) -> (u64, u64) {
+        (self.query_ver, self.cat.version)
+    }
+    /// The last session's sync state: its failure still counts while the wait after it is not over.
+    fn saved_state(&mut self, s: &SyncState) {
+        self.sync = s.clone();
+        self.sync_failed = catalog::now() < s.next_ok;
     }
     /// True when this changed it.
     fn set_failed(&mut self, on: bool) -> bool {
@@ -195,7 +217,7 @@ impl Engine {
             http::set_override(&api);
         }
         let cache_cap = std::env::var("MELEE_NUCLEUS_CACHE_MB").ok().and_then(|v| v.parse::<u64>().ok()).filter(|&v| v > 0).unwrap_or(200) << 20;
-        let sh = Arc::new(Shared { st: Mutex::new(Inner::default()), ver: AtomicU64::new(1), quit: AtomicBool::new(false), online: AtomicBool::new(false), dir, mods, iso, api, cache_cap });
+        let sh = Arc::new(Shared { st: Mutex::new(Inner::default()), wake: Condvar::new(), get: Box::new(site_get), sleep: sleep_unless, ver: AtomicU64::new(1), quit: AtomicBool::new(false), online: AtomicBool::new(false), dir, mods, iso, api, cache_cap });
         Engine { sh, network: false, seen_ver: 0, seen_installed: 0 }
     }
 
@@ -285,7 +307,7 @@ impl Engine {
         ]);
         let installed = g.installed;
         // a list not built yet from what was loaded is not an empty catalog
-        let loaded = g.loaded && !(g.all.is_empty() && g.view_built != g.view_key());
+        let loaded = g.loaded && !(g.all.is_empty() && g.list_built != g.list_key());
         let (syncing, sync_failed) = (g.syncing || g.sync_want != 0, g.sync_failed);
         Some(View { results: g.view.clone(), queue, state, installed, query: g.view_query.clone(), all: g.all.clone(), loaded, syncing, sync_failed })
     }
@@ -309,6 +331,8 @@ impl Engine {
             let _s = melee_engine::arena::SysScope::enter();
             g.query = q.clone();
             g.query_ver += 1;
+            drop(g);
+            self.sh.wake.notify_one();
         }
         true
     }
@@ -403,6 +427,7 @@ impl Engine {
 impl Drop for Engine {
     fn drop(&mut self) {
         self.sh.quit.store(true, Relaxed);
+        self.sh.wake.notify_one();
         if self.network {
             save_queue(&self.sh, true);
         }
@@ -462,25 +487,30 @@ fn sleep_unless(sh: &Shared, ms: u64) {
 
 // ---------------------------------------------------------------- the catalog thread
 
+fn site_get(sh: &Shared, url: &str) -> http::Resp {
+    let r = http::get(url, &HTTP_NUCLEUS_API, &mut |_, _| sh.quit.load(Relaxed));
+    if r.status == 0 {
+        sh.log(format!("net: {}", if r.err.is_empty() { "no answer" } else { &r.err }));
+    }
+    r
+}
+
 struct Io<'a>(&'a Shared);
 impl catalog::SyncIo for Io<'_> {
     fn fetch(&self, url: &str) -> http::Resp {
-        let r = http::get(url, &HTTP_NUCLEUS_API, &mut |_, _| self.0.quit.load(Relaxed));
-        if r.status == 0 {
-            self.0.log(format!("net: {}", if r.err.is_empty() { "no answer" } else { &r.err }));
-        }
-        // told at once: the retries can take minutes
-        let failed = r.status == 0 || r.status >= 500;
-        if (failed || r.status == 200) && self.0.lock().set_failed(failed) {
+        (self.0.get)(self.0, url)
+    }
+    /// Told at once: the retries can take minutes.
+    fn reached(&self, ok: bool) {
+        if self.0.lock().set_failed(!ok) {
             self.0.bump();
         }
-        r
     }
     fn now(&self) -> i64 {
         catalog::now()
     }
     fn sleep_ms(&self, ms: u64) {
-        sleep_unless(self.0, ms)
+        (self.0.sleep)(self.0, ms)
     }
     fn stop(&self) -> bool {
         self.0.stopped()
@@ -520,7 +550,7 @@ fn sync_thread(sh: Arc<Shared>) {
     {
         let mut g = sh.lock();
         if let Some(s) = &state {
-            g.sync = s.clone();
+            g.saved_state(s);
         }
         g.cache_stale = stale || !state.as_ref().is_some_and(|s| s.full);
         if let Some(c) = cat {
@@ -528,7 +558,9 @@ fn sync_thread(sh: Arc<Shared>) {
             g.cat = c;
         }
         g.loaded = true;
+        g.query_ver += 1; // the view thread lists it now, as for a new question
     }
+    sh.wake.notify_one();
     sh.bump();
     trim(&sh.p("thumbs"), sh.cache_cap);
     trim(&sh.p("dl"), DL_CAP);
@@ -546,41 +578,35 @@ fn sync_thread(sh: Arc<Shared>) {
             w
         };
         if want > 0 {
-            sh.bump();
-            let mut s = sh.lock().sync.clone();
-            let rc = catalog::sync_run(&mut s, &Io(&sh), &sh.api, want == 2);
-            let n = {
-                let mut g = sh.lock();
-                g.syncing = false;
-                match rc {
-                    Err(()) => {
-                        g.sync_failed = true;
-                        g.sync_msg = s.msg.clone();
-                    }
-                    Ok(true) => {
-                        g.sync_ok = true;
-                        g.sync_msg.clear();
-                    }
-                    Ok(false) => {
-                        g.sync_msg = s.msg.clone();
-                        if catalog::now() < s.next_ok {
-                            g.sync_failed = true; // still waiting after a failure
-                        }
-                    }
-                }
-                if rc.is_ok() && s.full {
-                    g.cache_stale = false;
-                }
-                g.sync = s.clone();
-                g.cat.m.len()
-            };
-            sh.bump();
-            sh.log(format!("sync {}: {n} mods{}{}", match rc { Ok(true) => "done", Ok(false) => "skipped", Err(()) => "failed" }, if s.msg.is_empty() { "" } else { " - " }, s.msg));
-            if rc.is_ok() {
-                save_catalog(&sh);
-            }
+            sync_once(&sh, want == 2);
         }
         std::thread::sleep(std::time::Duration::from_millis(150));
+    }
+}
+
+fn sync_once(sh: &Shared, force: bool) {
+    sh.bump();
+    let mut s = sh.lock().sync.clone();
+    let rc = catalog::sync_run(&mut s, &Io(sh), &sh.api, force);
+    let n = {
+        let mut g = sh.lock();
+        g.syncing = false;
+        g.sync_msg = if rc == Ok(true) { String::new() } else { s.msg.clone() };
+        match rc {
+            Ok(true) => (g.sync_ok, g.sync_failed) = (true, false),
+            Err(()) if !sh.stopped() => g.sync_failed = true,
+            _ => {} // skipped or stopped: the last outcome stands
+        }
+        if rc.is_ok() && s.full {
+            g.cache_stale = false;
+        }
+        g.sync = s.clone();
+        g.cat.m.len()
+    };
+    sh.bump();
+    sh.log(format!("sync {}: {n} mods{}{}", match rc { Ok(true) => "done", Ok(false) => "skipped", Err(()) => "failed" }, if s.msg.is_empty() { "" } else { " - " }, s.msg));
+    if rc.is_ok() {
+        save_catalog(sh);
     }
 }
 
@@ -591,64 +617,77 @@ fn view_thread(sh: Arc<Shared>) {
         build_view(&sh);
         // a cooldown: a sync that changes the catalog every page re-filters at most 4 times a second; a new question
         // does not wait for it
-        for _ in 0..10 {
-            std::thread::sleep(std::time::Duration::from_millis(25));
-            let g = sh.lock();
-            if g.view_built.0 != g.query_ver {
+        let until = std::time::Instant::now() + std::time::Duration::from_millis(250);
+        let mut g = sh.lock();
+        while g.view_built.0 == g.query_ver && !sh.quit.load(Relaxed) {
+            let left = until.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
                 break;
             }
+            g = sh.wake.wait_timeout(g, left).map_or_else(|e| e.into_inner().0, |r| r.0);
         }
     }
 }
 
-/// Filter, sort and write out the lists if anything they depend on changed.
+/// Filter, sort and write out the list if the question or the catalog changed, and the panel's records if the queue did.
 fn build_view(sh: &Shared) -> bool {
+    let _freed: Vec<_>; // dropped after the lock
     // under the lock (the game thread only try_locks: it skips a frame, never waits)
     let mut g = sh.lock();
+    let g = &mut *g;
+    _freed = g.old.extract_if(.., |o| Arc::strong_count(o) == 1).collect();
     let key = g.view_key();
     if g.view_built == key {
         return false;
     }
-    let idx = g.cat.filter(&g.query);
+    if g.list_built != g.list_key() {
+        build_list(g);
+    }
     let mut recs = Vec::new();
+    for (r, &i) in g.all.iter().zip(&g.idx).take(VIEW_MAX) {
+        let m = &g.cat.m[i];
+        let (qs, pct) = match g.dq.find(m.id) {
+            Some(a) => (g.dq.it[a].state.name(), g.dq.it[a].pct),
+            None => ("", 0),
+        };
+        let why = catalog::why_not(m);
+        recs.push(rec(&[&m.id.to_string(), &m.title, &m.author, &r.kind, qs, &pct.to_string(), &r.pic.to_string(), if why.is_empty() { "1" } else { "0" }, why, &m.downloads.to_string(), &m.desc]));
+    }
+    if g.idx.len() > VIEW_MAX {
+        recs.push(rec(&["0", &format!("... {} more: type more words to narrow it", g.idx.len() - VIEW_MAX), "", "", "", "0", "0", "0", "", "0", ""]));
+    }
+    g.view = recs;
+    g.view_built = key;
+    sh.bump();
+    true
+}
+
+/// Every match, and the pictures of the first ones.
+fn build_list(g: &mut Inner) {
+    let idx = g.cat.filter(&g.query);
     let mut all = Vec::with_capacity(idx.len());
     let mut urls = HashMap::with_capacity(idx.len());
-    let mut first = Vec::new();
     for (n, &i) in idx.iter().enumerate() {
         let m = &g.cat.m[i];
         let url = pic_url(m);
-        let key = if url.is_empty() { 0 } else { fnv32(&url) };
+        let pic = if url.is_empty() { 0 } else { fnv32(&url) };
         let what = if m.typ == catalog::T_COSTUME { m.files.iter().find_map(|f| f.fighter.filter(|_| f.costume)).map_or("Costume", |f| catalog::FIGHTERS[f].label) } else { catalog::TYPE_LABEL[m.typ] };
-        if n < VIEW_MAX {
-            let (qs, pct) = match g.dq.find(m.id) {
-                Some(a) => (g.dq.it[a].state.name(), g.dq.it[a].pct),
-                None => ("", 0),
-            };
-            let why = catalog::why_not(m);
-            recs.push(rec(&[&m.id.to_string(), &m.title, &m.author, what, qs, &pct.to_string(), &key.to_string(), if why.is_empty() { "1" } else { "0" }, why, &m.downloads.to_string(), &m.desc]));
-            if key != 0 {
-                first.push((key, url.clone()));
+        if pic != 0 {
+            if n < VIEW_MAX {
+                g.pics.entry(pic).or_insert_with(|| Pic { url: url.clone(), state: 4, ..Default::default() });
             }
+            urls.insert(pic, url);
         }
-        if key != 0 {
-            urls.insert(key, url);
-        }
-        all.push(Row { id: m.id, title: m.title.clone(), author: m.author.clone(), kind: what.into(), downloads: m.downloads.clamp(0, u32::MAX as i64) as u32, pic: key });
+        all.push(Row { id: m.id, title: m.title.clone(), author: m.author.clone(), kind: what.into(), downloads: m.downloads.clamp(0, u32::MAX as i64) as u32, pic });
     }
-    if idx.len() > VIEW_MAX {
-        recs.push(rec(&["0", &format!("... {} more: type more words to narrow it", idx.len() - VIEW_MAX), "", "", "", "0", "0", "0", "", "0", ""]));
+    // the same rows again (a sync that brought nothing new) stay the same list
+    if all != *g.all {
+        g.old.push(std::mem::replace(&mut g.all, Arc::new(all)));
     }
-    for (k, u) in first {
-        g.pics.entry(k).or_insert_with(|| Pic { url: u, state: 4, ..Default::default() });
-    }
-    g.view = recs;
-    g.all = Arc::new(all);
+    g.idx = idx;
     g.pic_urls = urls;
     g.view_query = g.query.clone();
-    g.view_built = key;
-    drop(g);
-    sh.bump();
-    true
+    g.list_built = g.list_key();
 }
 
 // ---------------------------------------------------------------- pictures
@@ -1076,6 +1115,9 @@ impl Engine {
     pub fn for_test(mods: &[String]) -> Engine {
         let sh = Shared {
             st: Mutex::new(Inner { loaded: true, ..Default::default() }),
+            wake: Condvar::new(),
+            get: Box::new(|_, _| http::Resp::default()),
+            sleep: |_, _| {},
             ver: AtomicU64::new(1),
             quit: AtomicBool::new(false),
             online: AtomicBool::new(false),
@@ -1149,6 +1191,8 @@ mod tests {
             ("effects", r#"{"id":1,"filename":"PlFx.dat","file_type":"effect_dat"}"#),
             ("effects", r#"{"id":1,"filename":"lasers.dat","file_type":"effect_dat","character":"Fox"}"#),
             ("effects", r#"{"id":1,"filename":"EfFxData.dat","file_type":"effect_dat"}"#),
+            ("effects", r#"{"id":1,"filename":"EfFxData.dat","file_type":"other"}"#),
+            ("other", r#"{"id":1,"filename":"EfFxData.dat","file_type":"other"}"#),
         ] {
             let mut e = Engine::for_test(&[test_mod(1, typ, "Green lasers", file)]);
             assert!(e.try_search(&Query { fighter: fox, ..Default::default() }));
@@ -1209,6 +1253,126 @@ mod tests {
         e.want_pics(&[key]);
         let g = e.sh.lock();
         assert_eq!((g.pics[&key].state, g.pics[&key].url.as_str()), (0, "https://media.ssbmnucleus.net/posts/200.png"));
+    }
+
+    /// The site for a sync: `status` answers each address, and the flag is noted as each request goes out.
+    fn site(e: &mut Engine, status: impl Fn(&str) -> u32 + Send + Sync + 'static) -> Arc<Mutex<Vec<(String, bool)>>> {
+        let seen: Arc<Mutex<Vec<(String, bool)>>> = Arc::default();
+        let (s, new) = (seen.clone(), catalog::iso(catalog::now()));
+        let sh = Arc::get_mut(&mut e.sh).unwrap();
+        sh.sleep = |_, _| {};
+        sh.get = Box::new(move |sh, url| {
+            s.lock().unwrap().push((url.into(), sh.lock().sync_failed));
+            // a new post without files, which the sync asks for again by itself
+            let list = !url.contains("updated_since") && !url.contains("/removed");
+            let data = if list { format!(r#"{{"id":9,"type":"costume","title":"New","created_at":"{new}","files":[]}}"#) } else { String::new() };
+            http::Resp { status: status(url), body: format!(r#"{{"data":[{data}],"next_cursor":null}}"#).into_bytes(), retry_after: 0, err: String::new() }
+        });
+        seen
+    }
+
+    fn sync_later(e: &mut Engine) -> bool {
+        let mut g = e.sh.lock();
+        (g.sync.last_poll, g.sync.next_ok) = (g.sync.last_poll.min(1), 0);
+        drop(g);
+        sync_once(&e.sh, false);
+        e.resend();
+        e.view().unwrap().sync_failed
+    }
+
+    #[test]
+    fn one_mod_failing_is_not_the_site_failing() {
+        let mut e = Engine::for_test(&[]);
+        let seen = site(&mut e, |u| if u.contains("/mods/9") { 500 } else { 200 });
+        assert!(!sync_later(&mut e));
+        let n = seen.lock().unwrap().len();
+        assert!(seen.lock().unwrap().iter().filter(|s| s.0.ends_with("/mods/9")).count() == 5 && seen.lock().unwrap().iter().all(|s| !s.1));
+        // opened again within the ten minutes: nothing is asked, nothing changes
+        sync_once(&e.sh, false);
+        assert_eq!((seen.lock().unwrap().len(), e.sh.lock().sync_failed), (n, false));
+    }
+
+    #[test]
+    fn a_silent_site_is_told_at_once_and_until_it_answers() {
+        let mut e = Engine::for_test(&[]);
+        let seen = site(&mut e, |_| 0);
+        assert!(sync_later(&mut e));
+        assert_eq!(seen.lock().unwrap().iter().map(|s| s.1).collect::<Vec<_>>(), [false, true, true, true, true]);
+        sync_once(&e.sh, false); // too soon to ask again: still the last outcome
+        assert_eq!((seen.lock().unwrap().len(), e.sh.lock().sync_failed), (5, true));
+        let seen = site(&mut e, |_| 200);
+        assert!(!sync_later(&mut e));
+        assert_eq!(seen.lock().unwrap().iter().map(|s| s.1).collect::<Vec<_>>()[..2], [true, false]);
+        // the player went online: the sync stopped, the site did not fail
+        e.set_online(true);
+        assert!(!sync_later(&mut e));
+    }
+
+    /// Closed and started again while the wait after a failure is not over.
+    #[test]
+    fn a_saved_failure_is_still_one() {
+        let mut g = Inner::default();
+        g.saved_state(&SyncState { next_ok: catalog::now() + 300, ..Default::default() });
+        assert!(g.sync_failed);
+        g.saved_state(&SyncState::default());
+        assert!(!g.sync_failed);
+    }
+
+    /// A download moving on is news for the panel's records, not a new list; neither is a sync that brought the same.
+    #[test]
+    fn the_same_rows_stay_the_same_list() {
+        let mods = [test_mod(1, "costume", "Red Fox", FOX), test_mod(2, "costume", "Blue Fox", FOX)];
+        let mut e = Engine::for_test(&mods);
+        let all = e.view().unwrap().all;
+        e.toggle(1);
+        assert!(e.built());
+        let v = e.view().unwrap();
+        assert!(Arc::ptr_eq(&all, &v.all));
+        assert_eq!(fields(&v.results[0])[4], "queued");
+        e.add_mods(&mods);
+        assert!(Arc::ptr_eq(&all, &e.view().unwrap().all));
+        e.add_mods(&[test_mod(1, "costume", "Redder Fox", FOX)]);
+        assert!(!Arc::ptr_eq(&all, &e.view().unwrap().all));
+    }
+
+    /// The game thread is never the last to let go of a list.
+    #[test]
+    fn old_lists_are_freed_by_the_worker() {
+        let mut e = Engine::for_test(&[test_mod(1, "costume", "Red Fox", FOX)]);
+        let v = e.view().unwrap();
+        let old = Arc::downgrade(&v.all);
+        assert!(e.try_search(&Query { text: "zzz".into(), ..Default::default() }) && e.built());
+        e.built();
+        drop(v);
+        assert!(old.upgrade().is_some());
+        e.built();
+        assert!(old.upgrade().is_none());
+    }
+
+    /// The view thread wakes for a new question instead of finishing its nap.
+    #[test]
+    fn a_new_question_is_answered_promptly() {
+        let mut e = Engine::for_test(&[test_mod(1, "costume", "Red Fox", FOX)]);
+        let sh = e.sh.clone();
+        let t = std::thread::spawn(move || view_thread(sh));
+        let mut waits = Vec::new();
+        for i in 0..9 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            let q = Query { text: format!("red{}", " ".repeat(i)), ..Default::default() };
+            let t0 = std::time::Instant::now();
+            while !e.try_search(&q) {}
+            while e.view().is_none_or(|v| v.query != q) {
+                std::thread::yield_now();
+                assert!(t0.elapsed().as_secs() < 10);
+            }
+            waits.push(t0.elapsed().as_millis());
+        }
+        waits.sort();
+        assert!(waits[4] < 15, "{waits:?} ms");
+        let sh = e.sh.clone();
+        drop(e);
+        t.join().unwrap();
+        assert!(sh.quit.load(Relaxed));
     }
 
     /// Before the first list is built from a loaded cache, the view does not claim an empty catalogue.

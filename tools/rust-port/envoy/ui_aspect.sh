@@ -13,7 +13,7 @@ export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are
 # Scenarios (each a hidden `play` run; the fights start straight in the armed match, MELEE_ENVOY_ARM):
 #   pause    the fight HUD, then the pause overlay: every page (Items with a card, Run, Fight, Options with the
 #            abandon question, Words scrolled, Combos with an entry)
-#   lab      the menu's Item Lab cell, the Lab setup, then every page of the Lab panel, empty and with every item
+#   lab      the Lab setup (MELEE_ENVOY_CAMP=lab), then every page of the Lab panel, empty and with every item
 #   camp     the Envoy camp: its rows, the fighter picker, How to play, the road and the map before fight 1
 #   room     fight 2 to its item room: the room choice, the pedestal banner, the new-item card
 #   shop     the room choice steered to the shop: the counter, an item's card, the messages

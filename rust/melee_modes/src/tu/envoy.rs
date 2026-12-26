@@ -332,10 +332,6 @@ pub fn new_run_salt() -> i32 {
 pub static mut CAMP_DUE: i32 = 0;
 /// The camp scene exists (a presentation mod registered it with `gd_ui_envoy_door`).
 pub static mut DOOR_ON: i32 = 0;
-#[allow(non_snake_case)]
-pub fn DOOR_ON_now() -> bool {
-    unsafe { DOOR_ON != 0 }
-}
 /// Envoy Quick Tag: the tag button (the camp's switch, `gd_ui_envoy_set_tag_button`; MELEE_ENVOY_TAG_BUTTON=y|x|dpad
 /// sets the start value): Y (default), X, or D-pad down with the classic cinematic tag.
 pub const TAG_BTN_Y: i32 = 0;

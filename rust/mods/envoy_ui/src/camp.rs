@@ -263,7 +263,7 @@ pub unsafe fn frame(e: &mut E, after_fight: bool, view: Option<&[i32; VW]>, rec:
         }
     }
     let has = rec.is_some();
-    // the Item Lab's setup (lab.rs), opened by its row or the main menu's Item Lab cell
+    // the Item Lab's setup (lab.rs), opened by its row (or MELEE_ENVOY_CAMP=lab)
     if !after_fight && crate::lab::setup_is_open() {
         let pad = read_pad(0);
         let r = crate::lab::setup_frame(e, &pad, !no_brawl);

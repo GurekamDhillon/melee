@@ -55,6 +55,7 @@ pub mod gcm;
 pub mod gxbridge;
 pub mod gxbridge_gen;
 pub mod host;
+pub mod swaps;
 pub mod install;
 pub mod lowmem;
 pub mod os;

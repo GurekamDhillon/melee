@@ -707,7 +707,7 @@ fn view_thread(sh: Arc<Shared>) {
 fn rescan(sh: &Shared) {
     let _one = sh.scan.lock();
     let loaded = sh.lock().loaded_mods.clone();
-    let mods = installed::scan(&sh.mods, &loaded);
+    let mods = installed::scan(&sh.mods, &loaded, &sh.iso);
     let mut g = sh.lock();
     if g.mods != mods {
         g.mods = mods;
@@ -1160,7 +1160,7 @@ fn queue_step(sh: &Shared, disc: &mut Option<melee_engine::gcm::Gcm>) -> bool {
     if ok {
         g.note = Some((id, note)).filter(|n| !n.1.is_empty());
         g.mods_ver += 1;
-        g.restart = true;
+        g.restart |= msg.contains("Restart");
         g.installed += 1;
     }
     if g.dq.next().is_none() {

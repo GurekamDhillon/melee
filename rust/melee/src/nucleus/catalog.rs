@@ -298,6 +298,11 @@ fn file_category(file_type: &str, filename: &str) -> (usize, String, bool) {
     (FC_OTHER, String::new(), false)
 }
 
+/// A file that only shows or sounds: music, sounds, menu files, pictures and texts.
+pub fn shows_or_sounds(path: &str) -> bool {
+    matches!(file_category("other", path).0, FC_AUDIO | FC_MENU | FC_IMAGE) || has_ext(path, ".txt") || has_ext(path, ".md")
+}
+
 pub fn cat_why_not(cat: usize, supported: bool) -> &'static str {
     match cat {
         FC_STAGE => if supported { "" } else { "Not a standard stage file." },

@@ -4983,6 +4983,7 @@ pub unsafe extern "C" fn mnStageSel_Scene_OnExit(
     if (*sss).start_game != 0 {
         let mut cache: *mut PreloadedGameModeState = lbDvd_GetPreloadCacheScene();
         (*cache).game_cache.stkind = (*sss).vs.start.rules.stkind as StKind;
+        if let Some(f) = super::ext_hook::NEW_MATCH { f() } // port: a look for the stage may come next
         lbDvd_80018254();
     }
 }

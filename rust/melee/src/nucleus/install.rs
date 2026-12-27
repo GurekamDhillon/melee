@@ -17,6 +17,7 @@
 //! * Custom stages and MexManager fighter zips need the m-ex runtime (parity.md: not ported): refused with a reason.
 use super::installed::{at_launch, keep, pending, turned_off};
 use super::catalog::{self, has_ext, basename, stage_name, q, FIGHTERS, FC_AUDIO, FC_EFFECT, FC_MENU, FC_STAGE};
+use crate::live_mods::{self, is_look, Kind};
 use std::path::Path;
 
 /// The game's own files, read off the game thread (the worker's own disc handle).
@@ -263,13 +264,18 @@ pub fn enabled_edit(mods: &Path, on: &[String], off: &[String]) -> std::io::Resu
     let old = enabled_text(mods)?;
     on.iter().try_for_each(|id| keep(mods, id).map(|_| ()))?;
     let old = match old {
-        None if off.is_empty() => return Ok(()),
+        None if off.is_empty() => {
+            crate::stage_looks::changed(mods);
+            return Ok(());
+        }
         t => t.unwrap_or_else(|| subdirs(mods).iter().filter(|n| !n.eq_ignore_ascii_case("targettest")).map(|n| format!("{n}\n")).collect()),
     };
     // a comment outlives the mod it stood behind
     let mut lines: Vec<&str> = old.lines().map(|l| if has(off, line_id(l)) { l.find('#').map_or("", |h| &l[h..]) } else { l }).filter(|l| !l.is_empty()).collect();
     lines.extend(on.iter().map(String::as_str).filter(|id| !old.lines().any(|l| line_id(l).eq_ignore_ascii_case(id))));
-    super::queue::write_atomic(&mods.join("enabled.txt"), (lines.join("\n") + "\n").as_bytes())
+    super::queue::write_atomic(&mods.join("enabled.txt"), (lines.join("\n") + "\n").as_bytes())?;
+    crate::stage_looks::changed(mods);
+    Ok(())
 }
 
 /// Turn a mod on; the others that replace the same files (`over`, from [`conflicts`]) go off: the newest wins. Returns
@@ -287,12 +293,15 @@ pub fn turn_on(mods: &Path, id: &str, over: Vec<String>) -> std::io::Result<Vec<
 
 /// The mods that cannot be on with an installed one.
 pub fn conflicts(mods: &Path, id: &str) -> Vec<String> {
+    if is_look(id) {
+        return Vec::new();
+    }
     let (targets, own) = replaces(mods, id);
     let theirs = find_conflicts(mods, id, &targets);
-    subdirs(mods).into_iter().filter(|n| has(&own, n) || has(&theirs, n)).collect()
+    subdirs(mods).into_iter().filter(|n| !is_look(n) && has(&own, n) || has(&theirs, n)).collect()
 }
 
-fn list_files(dir: &Path, pre: &str, depth: usize, out: &mut Vec<String>) {
+pub(crate) fn list_files(dir: &Path, pre: &str, depth: usize, out: &mut Vec<String>) {
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = format!("{pre}{}", e.file_name().to_string_lossy());
         if !e.path().is_dir() {
@@ -324,11 +333,12 @@ fn replaces(mods: &Path, id: &str) -> (Vec<String>, Vec<String>) {
     (files, arr(j.get("conflicts")))
 }
 
-/// Other mod folders that replace any of `targets`, whatever the capitals, or that list `id` as a conflict.
+/// Other mod folders that replace any of `targets`, whatever the capitals, or that list `id` as a conflict. Never a
+/// stage's look: those take turns, and go before what is mounted.
 fn find_conflicts(mods: &Path, id: &str, targets: &[String]) -> Vec<String> {
     subdirs(mods)
         .into_iter()
-        .filter(|n| !n.eq_ignore_ascii_case(id))
+        .filter(|n| !n.eq_ignore_ascii_case(id) && !is_look(n))
         .filter(|n| {
             let (theirs, conf) = replaces(mods, n);
             targets.iter().any(|t| has(&theirs, t)) || has(&conf, id)
@@ -522,6 +532,11 @@ struct Plan {
 const SIM_MIN: u32 = 55;
 const STAGE_PROBE: [&str; 6] = ["GrNBa", "GrNLa", "GrSt", "GrOp", "GrPs", "GrIz"];
 
+/// The game has room for the file.
+fn fits(bn: &str, target: &str, retail: usize, len: usize) -> Result<(), String> {
+    if len <= live_mods::limit(target, retail) { Ok(()) } else { Err(format!("{bn} is too big for the game.")) }
+}
+
 /// Identify one file by content (`nc_loose_plan_file`).
 fn plan_file(f: &LooseIn, env: &mut Env) -> Result<Plan, String> {
     let bn = basename(&f.filename).to_string();
@@ -546,7 +561,7 @@ fn plan_file(f: &LooseIn, env: &mut Env) -> Result<Plan, String> {
         }
         let stem = f.stem.split('.').next().unwrap_or("").to_string();
         let ext = if has_ext(&f.stem, ".usd") { ".usd" } else { ".dat" };
-        let (mut best, mut bsim, mut hint) = (String::new(), -1i64, -1i64);
+        let (mut best, mut bsim, mut hint, mut size) = (String::new(), -1i64, -1i64, 0);
         let cands: Vec<&str> = std::iter::once(stem.as_str()).chain(STAGE_PROBE.iter().copied().filter(|c| *c != stem)).filter(|c| !c.is_empty()).collect();
         for (i, cand) in cands.iter().enumerate() {
             let Some(rb) = (env.reference)(&format!("{cand}.dat")) else { continue };
@@ -559,6 +574,7 @@ fn plan_file(f: &LooseIn, env: &mut Env) -> Result<Plan, String> {
             if miss == 0 && sim as i64 > bsim {
                 bsim = sim as i64;
                 best = cand.to_string();
+                size = rb.len();
             }
             if first && miss == 0 && sim >= SIM_MIN {
                 break; // the name told the truth
@@ -567,6 +583,7 @@ fn plan_file(f: &LooseIn, env: &mut Env) -> Result<Plan, String> {
         if bsim < SIM_MIN as i64 {
             return Err(if stem.is_empty() { format!("{bn}: could not tell which stage this is") } else { format!("{bn} does not look like {} (it matches {}% of the game's own file)", stage_name(&stem), hint.max(0)) });
         }
+        fits(&bn, &format!("{best}{ext}"), size, f.data.len())?;
         let note = if !stem.is_empty() && stem != best { format!("{bn} is named {stem} but is really {} - installed as {}", stage_name(&best), stage_name(&best)) } else { String::new() };
         let fam = if best.starts_with("GrPs") && best.len() == 5 { "GrPs".to_string() } else { best.clone() };
         return Ok(Plan { input: 0, group: format!("stage-{}", fam.to_ascii_lowercase()), kind: "stage", targets: vec![format!("{best}{ext}")], what: stage_name(&best).chars().take(47).collect(), note });
@@ -585,6 +602,7 @@ fn plan_file(f: &LooseIn, env: &mut Env) -> Result<Plan, String> {
     if sim < SIM_MIN {
         return Err(format!("{bn} does not look like the game's {target} ({sim}% alike)"));
     }
+    fits(&bn, &target, rb.len(), f.data.len())?;
     let note = if f.cat == FC_MENU { format!("menu files are global: only one mod can replace {target}") } else { String::new() };
     Ok(Plan { input: 0, group: if f.cat == FC_EFFECT { "fx" } else { "menu" }.into(), kind: "misc", targets: vec![target.clone()], what: target, note })
 }
@@ -626,9 +644,9 @@ pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env,
             groups.push(p.group.clone());
         }
     }
-    let (mut installed, mut off, wanted) = (0, Vec::<String>::new(), groups.len());
-    for g in groups {
-        let sub: Vec<&Plan> = plans.iter().filter(|p| p.group == g).take(64).collect();
+    let (mut installed, mut ids, mut off, wanted) = (0, Vec::<String>::new(), Vec::<String>::new(), groups.len());
+    for g in &groups {
+        let sub: Vec<&Plan> = plans.iter().filter(|p| p.group == *g).take(64).collect();
         // prefix-named stages (GrPs ...) read the .usd on an American disc: the .dat is mirrored there unless the post has one
         let mut extra: Vec<(usize, String)> = Vec::new();
         for (k, p) in sub.iter().enumerate() {
@@ -660,14 +678,13 @@ pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env,
                 targets.push(t);
             }
         }
-        let conf = find_conflicts(mods, &mod_id, &targets);
+        let conf = if cat == "stage" { Vec::new() } else { find_conflicts(mods, &mod_id, &targets) };
         let desc = format!(
             "By {}. From SSBM Nucleus: {}/post/{}.{}",
             if post.author.is_empty() { "unknown" } else { post.author },
             catalog::SITE,
             post.id,
             match cat {
-                "stage" => " Online, both players need the same skin for the stage to be offered.",
                 "menu" => " Menu files are global: one active per file.",
                 _ => "",
             }
@@ -699,14 +716,27 @@ pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env,
                 continue;
             }
         }
+        for t in targets.iter().filter(|_| cat == "stage") {
+            let v = crate::stage_check::verdict(mods, t, &mods.join(&mod_id).join("files").join(t), env.reference);
+            log(format!("install {}: {t}: {}", post.id, v.why.unwrap_or("it changes only the look")));
+        }
         installed += 1;
+        ids.push(mod_id.clone());
         log(format!("install {}: {mod_id}: {} file(s) for {grp_name}", post.id, targets.len()));
     }
     if installed == 0 {
         return Err(if first_err.is_empty() { "Nothing in this post could be installed.".into() } else { first_err });
     }
     let note = turned_off(&off);
-    let msg = format!("Installed {installed} mod{}. Restart the game to use {}. {note}", if installed == 1 { "" } else { "s" }, if installed == 1 { "it" } else { "them" });
+    let set = melee_data::modreg::ModSet::load(mods, false);
+    let when = |id: &String| set.find(id.as_bytes()).and_then(|i| live_mods::kind(&set.mods[i])).map(live_mods::when);
+    let when = match ids.iter().map(when).collect::<Option<Vec<_>>>() {
+        Some(w) if w.iter().all(|x| *x == w[0]) => w[0],
+        Some(_) => "No restart needed.",
+        None if installed == 1 => "Restart the game to use it.",
+        None => "Restart the game to use them.",
+    };
+    let msg = format!("Installed {installed} mod{}. {when} {note}", if installed == 1 { "" } else { "s" });
     Ok(Done { msg: msg.trim_end().into(), note, good: installed, bad: input.len() - plans.len() + wanted - installed })
 }
 
@@ -873,6 +903,22 @@ pub mod tests {
         let r = install_bundle(&t.0, &post(3), crate::cosmetics_import::Zip::parse(zip).unwrap(), &mut env, &mut |_| {}).unwrap();
         assert_eq!((r.note.as_str(), r.good), ("Turned off Fast Waltz: it replaces the same file.", 1));
         assert!(!enabled_query(&t.0, "nucleus-2-audio").unwrap() && enabled_query(&t.0, "pack").unwrap());
+    }
+    #[test]
+    fn stage_looks_stay_on_together() {
+        let t = super::super::installed::tests::Tmp::new("looks");
+        let game = dat(&["map_head", "coll_data", "grGroundParam"]);
+        let look = |id| install_loose(&t.0, &post(id), &[LooseIn { file_id: 1, cat: FC_STAGE, filename: "GrOp.dat".into(), stem: "GrOp.dat".into(), data: game.clone() }], &mut Env { reference: &mut |p| (p == "GrOp.dat").then(|| game.clone()), gate: &|_| Ok(()) }, &mut |_| {}).unwrap();
+        // one from an older install names the other as a conflict; one is mounted by hand
+        t.put("by-hand/files/GrOp.dat", "x");
+        t.put("nucleus-1-stage-grop/mod.json", r#"{"kind":"stage","conflicts":["nucleus-2-stage-grop"],"nucleus":{"id":1}}"#);
+        t.put("nucleus-1-stage-grop/files/GrOp.dat", "x");
+        t.put("enabled.txt", "by-hand\nnucleus-1-stage-grop\n");
+        assert_eq!((look(2).note, look(3).msg.contains("Restart")), (String::new(), false));
+        for id in ["nucleus-1-stage-grop", "nucleus-3-stage-grop", "by-hand"] {
+            assert!(turn_on(&t.0, id, conflicts(&t.0, id)).unwrap().is_empty());
+        }
+        assert_eq!(t.on(), ["by-hand", "nucleus-1-stage-grop", "nucleus-2-stage-grop", "nucleus-3-stage-grop"]);
     }
     #[test]
     fn a_crash_between_renames_loses_nothing() {

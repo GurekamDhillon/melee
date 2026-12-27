@@ -179,6 +179,9 @@ impl<'a> Model<'a> {
                 // refuses a list that runs in a circle: the game would never finish loading it
                 for mesh in f.list(f.ptr(at + 0x10)?, 4)? {
                     f.list(f.ptr(mesh + 0xC)?, 4)?;
+                    if let Some(material) = f.ptr(mesh + 8)? {
+                        f.list(f.ptr(material + 8)?, 4)?;
+                    }
                 }
             }
             let step = |k: u32| -> Result<Vec<[Option<u32>; 3]>, Why> {
@@ -397,14 +400,19 @@ impl<'a> Pair<'a> {
     /// Joint `i` of one model and `j` of the other are always in the same place: they and all joints above them are the
     /// same. So it is when neither model has the joint. `ground`: only its x and y count.
     fn place(&mut self, m: &Model, i: usize, n: &Model, j: usize, ground: bool) -> Result<bool, Why> {
-        let (mut i, mut j, mut flat, mut same) = (m.joints.get(i), n.joints.get(j), ground, m.loops == n.loops);
+        let (mut i, mut j, mut same) = (m.joints.get(i), n.joints.get(j), m.loops == n.loops);
+        // `flat`: the ground is still at z = 0. `tilted`: its z can differ, so no joint further up may turn that into x or y
+        let (mut flat, mut tilted) = (ground, false);
         while let (Some(p), Some(q)) = (i, j) {
-            let (still, w) = (p.moves(m.f)?.is_empty(), |k: u32| m.f.word(p.at + k));
-            flat = flat && still && w(4)? & JOBJ_USE_QUATERNION == 0;
-            let unit = still && classical_scale_free(false, &[w(0x20)?, w(0x24)?, w(0x28)?]);
-            same = same && self.joint(p, q, if unit { RENDER_FLAGS | JOBJ_CLASSICAL_SCALE } else { RENDER_FLAGS }, flat)?;
-            // both joints keep what is on them at z = 0: no turn about x or y, no z of their own
-            flat = flat && [0x14, 0x18, 0x34].iter().all(|k| (m.f.word(p.at + k).unwrap_or(1) | n.f.word(q.at + k).unwrap_or(1)) << 1 == 0);
+            let w = |k: u32| m.f.word(p.at + k);
+            let zero = |k: u32| (m.f.word(p.at + k).unwrap_or(1) | n.f.word(q.at + k).unwrap_or(1)) << 1 == 0;
+            let fixed = p.moves(m.f)?.is_empty() && w(4)? & JOBJ_USE_QUATERNION == 0;
+            let upright = fixed && zero(0x14) && zero(0x18);
+            let unit = fixed && classical_scale_free(false, &[w(0x20)?, w(0x24)?, w(0x28)?]);
+            flat = flat && fixed && zero(0x34);
+            same = same && (upright || !tilted) && self.joint(p, q, if unit { RENDER_FLAGS | JOBJ_CLASSICAL_SCALE } else { RENDER_FLAGS }, flat)?;
+            tilted |= flat && !upright;
+            flat &= upright;
             (i, j) = (p.above.map(|i| &m.joints[i]), q.above.map(|j| &n.joints[j]));
         }
         Ok(same && i.is_none() && j.is_none())
@@ -847,6 +855,10 @@ mod tests {
         assert_eq!(turned(&disc, "m0", 1e-8), Ok(()), "x and y stay the same to the last bit");
         assert_eq!(turned(&disc, "m0", 0.1), Err(PARTS));
         assert_eq!(turned(&disc, "m2", -0.0), Ok(()));
+        assert_eq!(turned(&disc, "m2", 1e-8), Ok(()));
+        let mut askew = disc.clone();
+        askew.put("m0", 0x18, f32::to_bits(0.5));
+        assert_eq!(turned(&askew, "m2", 1e-8), Err(PARTS), "the joint above it turns z into x");
         assert_eq!(turned(&disc, "p0", 1e-8), Err(POINTS), "a point has a z too");
         let classical = |s: &mut Stage| s.put("m0", 4, JOBJ_CLASSICAL_SCALE);
         assert_eq!(answer(Some(&row), &disc, classical), Ok(()));
@@ -854,7 +866,9 @@ mod tests {
         disc.put("m0", 0x20, f32::to_bits(2.0));
         assert_eq!(answer(Some(&row), &disc, classical), Err(PARTS), "it matters for a scale");
         disc.put("m2", 0x34, f32::to_bits(1000.0));
-        assert_eq!(turned(&disc, "m0", 1e-8), Err(PARTS), "ground that is not at z = 0");
+        for joint in ["m0", "m2"] {
+            assert_eq!(turned(&disc, joint, 1e-8), Err(PARTS), "{joint}: it is not at z = 0");
+        }
     }
 
     #[test]
@@ -950,7 +964,9 @@ mod tests {
     fn unknown_content_fails() {
         assert_eq!(after(|s| s.names.push(("extra", "script"))), Err(UNKNOWN));
         assert_eq!(after(|s| s.names.retain(|n| n.0 != "map_texg")), Err(UNKNOWN));
-        assert_eq!(answer(Some(&FREE), &Stage::new(), |s| s.lead("mesh", 4, "mesh")), Err(UNKNOWN), "a list in a circle");
+        for list in ["mesh", "polygons", "picture"] {
+            assert_eq!(answer(Some(&FREE), &Stage::new(), |s| s.lead(list, 4, list)), Err(UNKNOWN), "{list} in a circle");
+        }
         assert_eq!(after(|s| s.lead("m1", 0xC, "m1")), Err(UNKNOWN), "joints in a circle");
         for (at, to) in [(0x3C, "keys"), (0, "class")] {
             assert_eq!(answer(Some(&FREE), &Stage::new(), |s| s.lead("m2", at, to)), Err(UNKNOWN), "a joint with a {to}");

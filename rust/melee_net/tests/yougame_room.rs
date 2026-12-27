@@ -8,6 +8,11 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+/// The clock the room code gets: eight times as fast, so its 30 s wait for an opponent takes four.
+fn now_ms() -> u64 {
+    melee_net::yougame_room::now_ms() * 8
+}
+
 #[derive(Default)]
 struct Conn {
     inbox: VecDeque<String>,

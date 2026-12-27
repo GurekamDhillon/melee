@@ -124,7 +124,7 @@ whole multiple of the window (the smallest that reaches 2160 lines, at least 2: 
 filters it down (an exact area average) and blends it over the game. It changes how edges, glyphs and minified
 sprites are sampled. It does not move or reshape anything: squished pieces are the layout's business, above.
 
-Measured (`cargo test -p melee_gx --test ui_quality supersampled -- --nocapture`: a frame the size of the pause
+Measured (`cargo test -p melee_gx --test all ui_quality::supersampled -- --nocapture`: a frame the size of the pause
 overlay, timed to GPU completion, RTX 5070):
 
 | Window | Factor, target | Target memory | Straight | Supersampled | Added |
@@ -154,7 +154,7 @@ more texels. Crops: `scratch/morning/uiremake/supersampling.png`.
   inside the Lab session; the leg still exits non-zero on frames before the Lab opens (a 23 ms OS/loop frame in the
   boot scene on one run; match-setup engine steps on a second run the check itself marked "not quiet, re-run").
 - `items_check.sh` depth 4: 27 ok. `gate.sh`: GATE OK (13 ok).
-- `cargo test -p melee_modhost --lib ui::`: 20 passed. `cargo test -p melee_gx --test ui_quality`: 7 passed.
+- `cargo test -p melee_modhost --lib ui::`: 20 passed. `cargo test -p melee_gx --test all ui_quality::`: 7 passed.
 - Sheets: `scratch/morning/uiremake/index.md` (local).
 
 ## Limits

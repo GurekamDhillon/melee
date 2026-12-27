@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+autotests = false
 
 # Consolidation plan 1.1: the host side the C gets from the OS and the dolphin SDK (heap arenas, DVD, archive
 # images). Game logic stays in the leaf crates' tu/ modules; this crate holds seams only.
@@ -49,6 +50,12 @@ layout-walk = []
 name = "layout_walk"
 path = "../../tools/rust-port/layout/walk.rs"
 required-features = ["layout-walk"]
+
+[[test]]
+name = "all"
+
+[[test]]
+name = "script_host"
 
 [lints]
 workspace = true

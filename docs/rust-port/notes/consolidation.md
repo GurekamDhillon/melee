@@ -848,7 +848,7 @@ Seams for steps 8, 9 and 10 (develop in separate worktrees; each touches only it
 * Shared state rule (traps.md): a global is one `pub static mut` in its canonical module; ext copies are `pub use`. `tools/rust-port/engine/audit_ext_statics.py` lists the copies
   that are still private zeroed duplicates (split-brain risks, e.g. `gmMainLib_8046B0F0` in the gm* ext blocks); `fix_ext_statics.py NAME CRATE MODULE` repairs one.
 * Debugging aids: `MELEE_CRASH_TRACE=1` (vectored handler: fault address plus backtrace), `MELEE_DAT_ISSUES=1` / `MELEE_DAT_LIST=1` (decode issues, public names per archive), the
-  `guard` feature of melee_engine (canary allocator, `cargo test -p melee_engine --features guard --test vs_boot`), `--features melee_core/calltrace` for the `ct` sequence.
+  `guard` feature of melee_engine (canary allocator, `cargo test -p melee_engine --features guard --test all vs_boot::`), `--features melee_core/calltrace` for the `ct` sequence.
 
 Step 8 result (pad_falcon_fox_fd 64 -> 269 frames on `--engine tu`, pad_marth_sheik_bf 74 -> 276; both stop at the first `Item_Create` (Fox blaster, Sheik needles: the article data of `ft_data->x48_items` is not decoded, step 13)):
 the fighter phase procs (`Fighter_8006A1BC/8006A360/8006ABA0/8006AD10/...`) were already registered and run by `Fighter_Create` + `HSD_GObj_RunProcs`; what stopped them was data and glue. Fixed, each at its cause:

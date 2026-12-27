@@ -67,7 +67,7 @@ stem keeps the same ink wherever it falls on the pixel grid.
 
 ## Checks
 
-- `cargo test -p melee_gx --test ui_quality` renders on the real pipeline, offscreen, at the band scales of 720p,
+- `cargo test -p melee_gx --test all ui_quality::` renders on the real pipeline, offscreen, at the band scales of 720p,
   1080p, 1440p and 4K, and reads the pixels back:
   - circles and rings from 2 to 32 units: area within 2% of pi r^2 (10% under 6 px across), width equals height
     within 2% (5% under 6 px), centroid within 0.08 px, every edge pixel within 0.3 px of the circle;

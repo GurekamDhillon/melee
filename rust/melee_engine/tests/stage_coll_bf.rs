@@ -1,6 +1,5 @@
 //! Step 9: BF platforms on the engine (needs GW_ISO_VANILLA; vacuous without).
-mod stage_common;
-use stage_common::{boot, drop_box};
+use crate::stage_common::{boot, drop_box};
 
 #[test]
 fn battlefield_platforms_catch_a_falling_box() {

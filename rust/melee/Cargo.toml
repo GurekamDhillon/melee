@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+autotests = false
 
 [features]
 calltrace = ["melee_core/calltrace"]
@@ -79,6 +80,9 @@ wat = "1"
 # the skin judge's oracle test (cosmetics::tests::tgg_oracle): tgg-hsd's MEP-1 costume check. MIT (Saavylab LLC);
 # a dev-dependency only, never in a shipped build; pinned exactly.
 tgg-hsd = { version = "=0.1.1", features = ["safety"] }
+
+[[test]]
+name = "all"
 
 [lints]
 workspace = true

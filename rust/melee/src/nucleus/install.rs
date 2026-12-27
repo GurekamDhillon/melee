@@ -414,7 +414,11 @@ pub fn install_costumes(mods: &Path, post: &Post, files: Vec<CostumeIn>, gate: G
     // type every file by its content: (file, fighter, colour index)
     let mut typed: Vec<(CostumeIn, usize, usize)> = Vec::new();
     for f in files {
-        let t = dat_costume(&f.data).map_err(|e| format!("Not a plain costume file: {e}.")).and_then(|(fighter, tok, col)| {
+        let read = dat_costume(&f.data).map_err(|e| {
+            log(format!("install {}: file {}: {e}", post.id, f.file_id));
+            "This file is not a skin the game can load.".to_string()
+        });
+        let t = read.and_then(|(fighter, tok, col)| {
             let col = if col.is_empty() { "Nr".to_string() } else { col };
             catalog::colour_index(fighter, &col).map(|c| (fighter, c)).ok_or_else(|| format!("{tok} colour {col} is not a retail costume slot."))
         });

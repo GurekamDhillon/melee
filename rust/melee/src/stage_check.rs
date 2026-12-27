@@ -69,7 +69,7 @@ const MAX_LIGHTS: usize = 64;
 const MAX_ATTRS: usize = 64;
 /// The points that a mesh with shapes can have: the game's buffer (`drawShapeAnim`).
 const MAX_SHAPED: usize = 2000;
-/// The animation sets of a model that are read. The stages' code asks for none past them: the disc's have up to 22.
+/// The most animation sets of a model. The disc's have up to 22. The engine decodes each of them.
 const MAX_SETS: usize = 64;
 const JOBJ_INSTANCE: u32 = 1 << 12;
 /// `grGroundParam`: the shadow's strength (`lbshadow.c`) and the magnifier's nine colours (`ifmagnify.c`) are only drawn.
@@ -394,7 +394,8 @@ impl<'a> Model<'a> {
         for (t, k) in [4, 8, 0xC].into_iter().enumerate() {
             let Some(table) = f.ptr(at + k)? else { continue };
             // the engine's table ends with its first empty place, wherever the next block starts (`ptr_table_arrays`)
-            let full = (0..MAX_SETS as u32).take_while(|s| f.arc.relocs.contains(&(table + 4 * s))).count();
+            let full = (0..=MAX_SETS as u32).take_while(|s| f.arc.relocs.contains(&(table + 4 * s))).count();
+            need(full <= MAX_SETS, UNKNOWN)?;
             need(least <= (f.len(table) as usize / 4).max(1).min(full + 1), PARTS)?;
             for s in 0..full {
                 sets[s][t] = f.ptr(table + 4 * s as u32)?;
@@ -1881,6 +1882,13 @@ pub(crate) mod tests {
         assert!(counts(&s.dat()).1);
         s.lead("circle", 0, "circle");
         assert!(!counts(&s.dat()).1);
+        let long = |n: usize| {
+            let mut s = Stage::new();
+            s.resize("anims", 4 * (n + 1));
+            (0..n).for_each(|k| s.lead("anims", 4 * k, "records"));
+            counts(&s.dat()).1
+        };
+        assert_eq!([long(MAX_SETS), long(MAX_SETS + 1)], [true, false]);
     }
 
     /// The check itself ends too: what many entries name counts for each of them, and an item has as many states as the

@@ -2,7 +2,7 @@
 //! `melee` would be compiled again each time.
 
 /// The commit's short hash.
-pub fn hash() -> &'static str {
+pub fn id() -> &'static str {
     env!("MELEE_GIT_HASH")
 }
 

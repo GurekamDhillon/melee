@@ -1335,7 +1335,7 @@ pub fn build_hash() -> u64 {
     if let Some(h) = std::env::var("MELEE_NP_BUILD_HASH").ok().and_then(|v| u64::from_str_radix(&v, 16).ok()) {
         return h; // test hook: pretend to be another build
     }
-    let mut h = u64::from_str_radix(&melee_commit::hash().chars().filter(|c| c.is_ascii_hexdigit()).take(15).collect::<String>(), 16).unwrap_or(0);
+    let mut h = u64::from_str_radix(&melee_commit::id().chars().filter(|c| c.is_ascii_hexdigit()).take(15).collect::<String>(), 16).unwrap_or(0);
     if let Ok(d) = u64::from_str_radix(melee_commit::dirty(), 16) {
         // keep it within the 15 hex digits the log prints; the top bit of those marks a dirty build
         h = (h ^ d.rotate_left(17)) & 0x0FFF_FFFF_FFFF_FFFF | 0x0800_0000_0000_0000;

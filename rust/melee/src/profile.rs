@@ -58,7 +58,7 @@ pub fn start(display: &crate::display::Display, args: &[String]) {
                 let where_ = shown(&dir, &exe_dir);
                 eprintln!("profile: recording; the report is {where_}/{stem}.txt (beside the game), rewritten every 5 s");
                 use melee_core::frameprof::info;
-                info("build", &format!("{} {}{}", melee_commit::place(), melee_commit::hash(), melee_commit::dirty_suffix()));
+                info("build", &format!("{} {}{}", melee_commit::place(), melee_commit::id(), melee_commit::dirty_suffix()));
                 info("display", &display.summary());
                 info("command", &args.iter().filter(|a| !a.contains('/') && !a.contains('\\') && !a.to_ascii_lowercase().ends_with(".iso")).cloned().collect::<Vec<_>>().join(" "));
                 let mods = std::env::var("MELEE_WASM_MODS").ok().filter(|v| !v.is_empty()).map(|v| {

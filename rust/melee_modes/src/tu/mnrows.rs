@@ -351,7 +351,7 @@ impl View {
             let at = self.at.top + i;
             let (line, on) = self.lines.get(at).map_or((&none, false), |l| (l, at == self.at.cur));
             let lit = on && !line.off;
-            // no line, no row: as `preview_hide` (mnmain.rs), which leaves its parts' own visibility alone
+            // no line, no row: its parts' own visibility stays as it is
             (*r.holder).flags = if at < self.lines.len() { (*r.holder).flags | DRAW_BITS } else { (*r.holder).flags & !DRAW_BITS };
             let well = line.step || !line.value.is_empty();
             let window = &raw mut (*if well { &raw mut option_anims } else { &raw mut submenu_anims })[on as usize];

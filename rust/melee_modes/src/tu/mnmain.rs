@@ -2691,12 +2691,7 @@ pub unsafe extern "C" fn mn_8022ADD8(
                 {
                     anim_loop = &raw mut mn_803EB480;
                 } else {
-                    anim_loop = anim_loop2.offset(nucleus_anim_sel((*data).menu_kind as ::core::ffi::c_int, (*data).hovered_selection as ::core::ffi::c_int) as isize)
-                        as *mut AnimLoopSettings;
-                }
-                let ours = menu_rows::at((*data).menu_kind as i32, (*data).hovered_selection as i32).is_some();
-                if !ours {
-                    preview_show(jobj as *mut HSD_JObj); // port: before the animation sets its own flags
+                    anim_loop = menu_rows::panel((*data).menu_kind as i32, (*data).hovered_selection as i32, anim_loop2); // port: or ours
                 }
                 cur_frame = mn_8022F298(jobj as *mut HSD_JObj);
                 if selection_changed as u8_0 as ::core::ffi::c_int != false_0
@@ -2706,9 +2701,6 @@ pub unsafe extern "C" fn mn_8022ADD8(
                     HSD_JObjReqAnimAll(jobj, GetAnimStartFrame(anim_loop));
                 }
                 mn_8022ED6C(jobj as *mut HSD_JObj, anim_loop);
-                if ours {
-                    preview_hide(jobj as *mut HSD_JObj); // port: a row of ours has no retail right-hand panel
-                }
             }
         }
         _ => {}
@@ -2935,32 +2927,14 @@ pub unsafe extern "C" fn fn_8022AFEC(mut gp: *mut HSD_GObj) {
     }
     menu_rows::labels(data); // port
 }
-/// port: on a row of ours the retail right-hand panel is not drawn. Its root loses the bits that make the draw walk draw it
-/// and go on into its children (jobj.h JOBJ_OPA.. and JOBJ_ROOT_OPA..), so no joint's own visibility is touched.
+/// port: the bits that make the draw walk draw a joint and go on into its children (jobj.h JOBJ_OPA.. and JOBJ_ROOT_OPA..).
 pub(super) const DRAW_BITS: u32 = 7 << 18 | 7 << 28;
-/// The root `preview_hide` took them from, and what it took: the same in every menu, they are one model.
-static mut PREVIEW_OFF: (*mut HSD_JObj, u32) = (::core::ptr::null_mut(), 0);
-unsafe fn preview_hide(root: *mut HSD_JObj) {
-    if root.is_null() {
-        return;
-    }
-    if PREVIEW_OFF.0 != root {
-        PREVIEW_OFF = (root, (*root).flags as u32 & DRAW_BITS);
-    }
-    (*root).flags &= !(DRAW_BITS as u32_0);
-}
-unsafe fn preview_show(root: *mut HSD_JObj) {
-    if PREVIEW_OFF.0 == root && !root.is_null() {
-        (*root).flags |= PREVIEW_OFF.1 as u32_0;
-    }
-    PREVIEW_OFF.0 = ::core::ptr::null_mut();
-}
 /// port: a menu's rows, with ours.
 #[inline]
 unsafe fn sel_count(kind: ::core::ffi::c_int) -> ::core::ffi::c_int {
     menu_rows::count(kind, mn_803EB6B0[kind as usize].selection_count as ::core::ffi::c_int)
 }
-/// port: the anim-loop / description index for a selection: a row of ours borrows its menu's second (its panel is hidden).
+/// port: the description index for a selection: a row of ours borrows its menu's second, and puts its own line in.
 #[inline]
 unsafe fn nucleus_anim_sel(kind: ::core::ffi::c_int, sel: ::core::ffi::c_int) -> ::core::ffi::c_int {
     if menu_rows::at(kind, sel).is_some() { 1 } else { sel }
@@ -3222,14 +3196,10 @@ pub unsafe extern "C" fn mn_8022B3A0(mut state: u8_0) -> *mut HSD_GObj {
     {
         hover_anim = &raw mut mn_803EB480;
     } else {
-        hover_anim = anim_loop.offset(nucleus_anim_sel((*user_data).menu_kind as ::core::ffi::c_int, (*user_data).hovered_selection as ::core::ffi::c_int) as isize)
-            as *mut AnimLoopSettings;
+        hover_anim = menu_rows::panel((*user_data).menu_kind as i32, (*user_data).hovered_selection as i32, anim_loop); // port: or ours
     }
     HSD_JObjReqAnimAll(hover_jobj, (*hover_anim).start_frame);
     HSD_JObjAnimAll(hover_jobj);
-    if menu_rows::at(cur_menu as i32, (*user_data).hovered_selection as i32).is_some() {
-        preview_hide(hover_jobj); // port: from the first frame on, or it flashes
-    }
     mn_80229A7C(
         user_data,
         (*user_data).menu_kind as MenuKind,

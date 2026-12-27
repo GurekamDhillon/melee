@@ -5,11 +5,12 @@ It browses them, installs them, turns them on and off and removes them.
 
 ## The switch
 
-Off by default. `MELEE_NUCLEUS_PAGE=1` turns it on. Off, the main menu is the retail one: five rows, no host work.
+A player's game has our rows (`menu_rows::PLAYER`, set by the host before the menus). Every other run has the disc's menus and does no
+work for ours: headless, agent and test runs, playback, spectating, clips. `MELEE_NUCLEUS_PAGE=1` or `=0` decides for any run.
 
 | Variable | Use |
 |---|---|
-| `MELEE_NUCLEUS_PAGE=1` | our rows on the menus, and the pages behind them |
+| `MELEE_NUCLEUS_PAGE` | `1`: our rows on the menus, and the pages behind them; `0`: the disc's |
 | `MELEE_NUCLEUS_API`, `MELEE_NUCLEUS_DIR` | the site and the catalogue folder. Tests use a 127.0.0.1 address (`tools/rust-port/nucleus/fixture.py` is a made-up site) and a fresh folder, never the real site |
 | `MELEE_NUCLEUS_PERF=1` | pump and frame times in the log, every 600 frames |
 | `MELEE_TEST_TYPE=<tick>:<text>` | types into the open search on that tick, a line end is Enter; not in real-net builds |
@@ -23,7 +24,7 @@ Off by default. `MELEE_NUCLEUS_PAGE=1` turns it on. Off, the main menu is the re
   matches, which a worker in `melee/src/replays.rs` reads.
 - `mnnucleus_search.rs` and `name_keyboard.rs`: the retail name-entry keyboard for a page of ours (`Typing`): Search (Z),
   and the addresses of Direct Connection (`mndirect.rs`).
-- `melee_modes/src/tu/menu_rows.rs`: the table of our rows on the game's own menus (NUCLEUS, LAB, Replays, Direct Connection), and what a row asks the
+- `melee_modes/src/tu/menu_rows.rs`: the table of our rows on the game's own menus (Nucleus, LAB, Game Settings, Replays, Direct Connection), and what a row asks the
   host to start (`Host`, answered by `browser.rs`). A row that cannot start now is dim and says why. Its words are painted
   into the plate's own label picture, in the letters of the disc's text font (`labels`).
 - A real keyboard types into the search: `retail_flow.rs` hands it `PadSystem::ui_keys` while neither the settings overlay
@@ -42,8 +43,8 @@ Off by default. `MELEE_NUCLEUS_PAGE=1` turns it on. Off, the main menu is the re
 - The page never calls `HSD_Rand`, so replays keep their hashes.
 - Every close logs `<nucleus page|nucleus options|nucleus mode|keyboard|replays|direct|settings page>: closed, gobjs 0, texts 0`. Any other number is a leak.
 - Look joints up with `lb_80011E24` directly, not through the slice helper: that one allocates on every call.
-- The main menu's preview hides its own parts from its animation. Hiding it for the NUCLEUS row must remember which
-  joints it hid (`preview_hide`, `preview_show`); clearing the flag everywhere draws every picture at once.
+- The panel at the right of a menu ("Next Screen") is one animation with every picture in it. A row of ours names the frame of one of the
+  disc's (`Extra::panel`).
 
 ## Installing
 

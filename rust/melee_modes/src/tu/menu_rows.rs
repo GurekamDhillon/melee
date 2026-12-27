@@ -49,6 +49,7 @@ pub struct Extra {
     /// A row may turn grey, but not come or go, while its menu is up: the plates are built with the menu.
     pub shown: fn() -> Shown,
     pub open: unsafe fn() -> bool, // A. true: a page of ours has the menu now
+    panel: AnimLoopSettings,       // the picture under "Next Screen", one of the disc's
 }
 
 #[derive(PartialEq, Debug)]
@@ -70,7 +71,7 @@ fn restarts() -> Shown {
 }
 
 static EXTRAS: [Extra; 6] = [
-    Extra { kind: MENU_KIND_MAIN as i32, sel: NUCLEUS_SEL, label: "Nucleus", line: || "Browse mods from SSBM Nucleus.", shown: || Shown::On, open: super::mnnucleus::open },
+    Extra { kind: MENU_KIND_MAIN as i32, sel: NUCLEUS_SEL, label: "Nucleus", line: || "Browse mods from SSBM Nucleus.", shown: || Shown::On, open: super::mnnucleus::open, panel: picture(3250.0) },
     Extra {
         kind: MENU_KIND_1P as i32,
         sel: 5,
@@ -81,11 +82,12 @@ static EXTRAS: [Extra; 6] = [
             let _ = host().map(|h| (h.start)(Start::Lab)); // On: nothing refuses it
             false
         },
+        panel: picture(600.0),
     },
-    Extra { kind: MENU_KIND_SETTINGS as i32, sel: 3, label: "Game Settings", line: || "Video, audio, controls and more.", shown: || Shown::On, open: mnsettings::open },
-    Extra { kind: MENU_KIND_DATA as i32, sel: 5, label: "Replays", line: || line_or_closed("Watch your saved matches."), shown: restarts, open: super::mnreplays::open },
+    Extra { kind: MENU_KIND_SETTINGS as i32, sel: 3, label: "Game Settings", line: || "Video, audio, controls and more.", shown: || Shown::On, open: mnsettings::open, panel: picture(1350.0) },
+    Extra { kind: MENU_KIND_DATA as i32, sel: 5, label: "Replays", line: || line_or_closed("Watch your saved matches."), shown: restarts, open: super::mnreplays::open, panel: picture(3200.0) },
     // the last of the Online menu, which only Slippi's files make; without them where retail's 1-P menu has an empty place
-    Extra { kind: MENU_KIND_8 as i32, sel: 5, label: "Direct Connection", line: || line_or_closed("Play by address, without Slippi."), shown: restarts, open: super::mndirect::open },
+    Extra { kind: MENU_KIND_8 as i32, sel: 5, label: "Direct Connection", line: || line_or_closed("Play by address, without Slippi."), shown: restarts, open: super::mndirect::open, panel: picture(900.0) },
     Extra {
         kind: MENU_KIND_1P as i32,
         sel: SEL_1P_2 as i32,
@@ -93,12 +95,23 @@ static EXTRAS: [Extra; 6] = [
         line: || line_or_closed("Play by address."),
         shown: || if enabled() { Shown::Hidden } else { restarts() },
         open: super::mndirect::open,
+        panel: picture(900.0),
     },
 ];
 
 /// Our row at this number of this menu. None: it is retail's, or ours is hidden.
 pub fn at(kind: i32, sel: i32) -> Option<&'static Extra> {
     EXTRAS.iter().find(|e| nucleus_enabled() && (e.kind, e.sel) == (kind, sel) && (e.shown)() != Shown::Hidden)
+}
+
+/// The disc's picture that begins at this frame of the panel's animation: 20 frames of coming in, then its loop.
+const fn picture(start_frame: f32) -> AnimLoopSettings {
+    AnimLoopSettings { start_frame, end_frame: start_frame + 49.0, loop_frame: start_frame + 20.0 }
+}
+
+/// The picture of a menu's row; `disc`: the menu's own, one for each of retail's rows.
+pub unsafe fn panel(kind: i32, sel: i32, disc: *mut AnimLoopSettings) -> *mut AnimLoopSettings {
+    at(kind, sel).map_or(disc.offset(sel as isize), |e| &raw const e.panel as *mut _)
 }
 
 /// How many numbers a menu's cursor goes through.

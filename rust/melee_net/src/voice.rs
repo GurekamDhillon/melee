@@ -17,7 +17,7 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 /// `NP_MSG_MU_VOICE`: one 20 ms Opus frame, unreliable on the pads' channel (1).
 pub const MSG_MU_VOICE: u8 = 0xED;
@@ -153,6 +153,7 @@ static SINK: OnceLock<Sink> = OnceLock::new();
 /// Where received voice frames go (the game binary sets it once at start). Without one they are dropped.
 pub fn set_sink(f: Sink) {
     let _ = SINK.set(f);
+    drop(out());
 }
 
 /// A received frame for the voice engine (from [`crate::slippi::Client`]).
@@ -163,15 +164,19 @@ pub(crate) fn deliver(player: u8, sequence: u16, flags: u8, opus: &[u8]) {
 }
 
 /// Outbound frames (the payload after the id byte), oldest first. Bounded: frames older than [`OUT_MAX`] are dropped
-/// (a link nobody polls for a moment loses voice, never holds it).
-static OUT: Mutex<VecDeque<Vec<u8>>> = Mutex::new(VecDeque::new());
+/// (a link nobody polls for a moment loses voice, never holds it). The static is only the pointer, set at start
+/// ([`set_sink`]): a rollback load restores the statics, and the queue in one brought back frames sent and freed.
+static OUT: OnceLock<Box<Mutex<VecDeque<Vec<u8>>>>> = OnceLock::new();
+fn out() -> MutexGuard<'static, VecDeque<Vec<u8>>> {
+    OUT.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
 /// 120 ms.
 pub const OUT_MAX: usize = 6;
 
 /// One frame this player said, already in wire form ([`wire::encode`]); the link sends it at its next poll. Capture
 /// thread.
 pub fn queue_outbound(payload: Vec<u8>) {
-    let mut q = OUT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut q = out();
     while q.len() >= OUT_MAX {
         q.pop_front();
     }
@@ -180,8 +185,7 @@ pub fn queue_outbound(payload: Vec<u8>) {
 
 /// Every queued frame (the link's poll).
 pub fn take_outbound() -> Vec<Vec<u8>> {
-    let mut q = OUT.lock().unwrap_or_else(|e| e.into_inner());
-    q.drain(..).collect()
+    out().drain(..).collect()
 }
 
 fn now_ms() -> u64 {
@@ -221,7 +225,7 @@ pub fn session_port() -> i32 {
 pub fn session_reset() {
     LAST_POLL_MS.store(0, Ordering::Relaxed);
     LOCAL_PORT.store(-1, Ordering::Relaxed);
-    OUT.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    out().clear();
 }
 
 #[cfg(test)]
@@ -316,7 +320,7 @@ mod tests {
     }
 
     #[test]
-    fn outbound_is_bounded() {
+    fn outbound_is_bounded_and_never_wound_back() {
         session_reset();
         for i in 0..10u8 {
             queue_outbound(vec![i]);
@@ -325,5 +329,12 @@ mod tests {
         assert_eq!(v.len(), OUT_MAX);
         assert_eq!(v[0], vec![10 - OUT_MAX as u8]);
         assert!(take_outbound().is_empty());
+        // a rollback load puts this crate's statics back as they were at the save: a frame sent since stays sent
+        queue_outbound(vec![1]);
+        let (at, n) = (&raw const OUT as *mut u8, size_of_val(&OUT));
+        let saved = unsafe { std::slice::from_raw_parts(at, n) }.to_vec();
+        assert_eq!(take_outbound().len(), 1);
+        unsafe { std::ptr::copy_nonoverlapping(saved.as_ptr(), at, n) };
+        assert_eq!(std::mem::ManuallyDrop::new(take_outbound()).len(), 0, "a sent (freed) frame came back");
     }
 }

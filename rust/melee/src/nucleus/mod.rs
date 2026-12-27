@@ -287,6 +287,10 @@ impl Engine {
         if !self.network {
             self.network = true;
             let sh = self.sh.clone();
+            if !crate::data_home::may_write(&sh.mods) {
+                sh.log("not started: this run only reads the mods folder (MELEE_MODS_DIR gives it one of its own)".into());
+                return true;
+            }
             sh.log(format!("browser started; cache {}, api {}, user agent {}", sh.dir.display(), sh.api, http::user_agent()));
             for (name, f) in [("nucleus-sync", sync_thread as fn(Arc<Shared>)), ("nucleus-files", files_thread), ("nucleus-view", view_thread), ("nucleus-pic0", pic_thread), ("nucleus-pic1", pic_thread)] {
                 let s = sh.clone();

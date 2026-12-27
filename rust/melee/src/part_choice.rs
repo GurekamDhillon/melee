@@ -137,7 +137,6 @@ pub fn load(mods: &Path) -> BTreeMap<Place, String> {
 }
 
 pub fn write(mods: &Path, text: &str) -> std::io::Result<()> {
-    std::fs::create_dir_all(mods.join(".looks"))?;
     crate::nucleus::queue::write_atomic(&file(mods), text.as_bytes())
 }
 

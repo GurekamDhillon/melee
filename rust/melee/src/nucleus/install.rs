@@ -131,6 +131,9 @@ pub fn dat_costume(raw: &[u8]) -> Result<(usize, String, String), String> {
 // ---------------------------------------------------------------- folders, enabled.txt
 
 fn lock_file(mods: &Path) -> Option<std::fs::File> {
+    if !crate::data_home::may_write(mods) {
+        return None;
+    }
     if !mods.is_dir() {
         std::fs::create_dir_all(mods).ok()?;
         at_launch(mods); // there was no folder to hold then, and skins are used from it at once

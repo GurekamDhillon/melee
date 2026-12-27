@@ -254,7 +254,6 @@ pub fn pending(mods: &Path) -> Vec<String> {
 }
 
 fn set_pending(mods: &Path, lines: &[String]) -> io::Result<()> {
-    std::fs::create_dir_all(mods.join(".removed"))?;
     queue::write_atomic(&pending_file(mods), lines.iter().map(|l| format!("{l}\n")).collect::<String>().as_bytes())
 }
 
@@ -329,11 +328,15 @@ fn finish_removals(mods: &Path) -> usize {
     n
 }
 
-/// Every start that mounts mods, before anything else reads them: [`at_launch`] for the folder they are in.
+/// Every start that mounts mods, before anything else reads them: [`at_launch`] for the folder they are in, if this run may
+/// change it.
 pub fn start(args: &[String]) {
     let dir = args.iter().position(|a| a == "--mods").and_then(|i| args.get(i + 1)).map(PathBuf::from);
     if let Some(d) = dir.or_else(crate::skin_store::player_mods_dir) {
-        at_launch(&d);
+        crate::data_home::settle_mods(&d, args, true);
+        if crate::data_home::may_write(&d) {
+            at_launch(&d);
+        }
     }
 }
 

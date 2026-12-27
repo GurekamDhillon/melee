@@ -171,6 +171,12 @@ impl Queue {
 /// Write `path` so that a crash leaves the old file or the new one, never half: a flushed sibling .tmp renamed over.
 pub fn write_atomic(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
+    if !crate::data_home::may_write(path) {
+        return Err(std::io::Error::other("this run only reads the mods folder"));
+    }
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d)?;
+    }
     let tmp = path.with_extension(format!("{}.tmp", path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default()));
     {
         let mut f = std::fs::File::create(&tmp)?;

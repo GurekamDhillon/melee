@@ -68,7 +68,6 @@ impl Record {
             format!("{{\"sha\": {}, \"file\": {}, \"{k}\": {}, \"pick\": {}}}", q(&i.sha), q(&i.file), q(v), i.pick)
         };
         let text = format!("{{\"items\": [\n{}\n]}}\n", r.items.iter().map(line).collect::<Vec<_>>().join(",\n"));
-        std::fs::create_dir_all(mods.join(".skins"))?;
         queue::write_atomic(&Record::path(mods), text.as_bytes())
     }
 }

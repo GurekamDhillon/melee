@@ -387,9 +387,6 @@ fn touch(p: &Path) {
 }
 
 fn write_atomic(p: &Path, b: &[u8]) -> Result<(), String> {
-    if let Some(d) = p.parent() {
-        std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
-    }
     crate::nucleus::queue::write_atomic(p, b).map_err(|e| format!("{}: {e}", p.display()))
 }
 

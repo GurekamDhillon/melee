@@ -60,9 +60,6 @@ impl Marker {
     }
     pub fn save(&self, p: &Path) {
         let t = format!("{{\"list_version\": {}, \"done\": [{}]}}\n", self.list_version, self.done.iter().map(|h| format!("\"{h}\"")).collect::<Vec<_>>().join(", "));
-        if let Some(d) = p.parent() {
-            let _ = std::fs::create_dir_all(d);
-        }
         let _ = crate::nucleus::queue::write_atomic(p, t.as_bytes());
     }
 }
@@ -156,9 +153,6 @@ pub(crate) fn resolve_seed_list(mods: &Path, site: Result<ApprovedList, String>)
     let cache = mods.join(".skins").join("approved.json");
     match site {
         Ok(l) => {
-            if let Some(p) = cache.parent() {
-                let _ = std::fs::create_dir_all(p);
-            }
             let _ = crate::nucleus::queue::write_atomic(&cache, crate::skin_drawer::to_json(&l).as_bytes());
             Ok(l)
         }
@@ -180,7 +174,7 @@ pub fn start_at_launch(mods: Option<std::path::PathBuf>) {
     if !crate::cfg::flag("skin_seeds", true) {
         return;
     }
-    let Some(mods) = mods.or_else(crate::skin_store::player_mods_dir) else { return };
+    let Some(mods) = mods.or_else(crate::skin_store::player_mods_dir).filter(|m| crate::data_home::may_write(m)) else { return };
     static STARTED: std::sync::Once = std::sync::Once::new();
     STARTED.call_once(move || {
         let _ = std::thread::Builder::new().name("skin seeds".into()).spawn(move || {

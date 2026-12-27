@@ -121,13 +121,7 @@ impl Cache {
             );
         }
         t += "\n}}\n";
-        if let Some(d) = path.parent() {
-            let _ = std::fs::create_dir_all(d);
-        }
-        let tmp = path.with_extension("json.tmp");
-        if std::fs::write(&tmp, t).is_ok() {
-            let _ = std::fs::rename(&tmp, path);
-        }
+        let _ = crate::nucleus::queue::write_atomic(path, t.as_bytes());
     }
 }
 

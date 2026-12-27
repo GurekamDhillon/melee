@@ -14,6 +14,8 @@ export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are
 #            exe, on a quiet machine
 #   match    a visit, then the real menus to a VS match on Final Destination: 600 frames of it run
 #   norand   the sources of the page and the list never call the game's random numbers
+#   hidden   a hidden run that was given no folder of its own, beside a copy of the exe with a mods and a Cosmetics folder:
+#            both stay as they were, byte for byte (needs COSTUMES, see below)
 # The looks list of the character select (MELEE_LOOKS=1). These need COSTUMES=<folder with PlFxNr.dat, PlMsBk.dat,
 # PlCaBu.dat and PlMrNr.dat from your own disc>:
 #   looks    50 rounds of looks_rounds_pad.txt: both players' lists opened, skins installed and put on, a match and back;
@@ -35,7 +37,7 @@ card=${CARD:-$(dirname "$exe")/card}
 [ -d "$card/USA" ] || { echo "page_check: no memory card at CARD (a folder with USA/Card A)"; exit 2; }
 out=${OUT:-$repo/build/nucleus-page}
 mkdir -p "$out"; out=$(cd "$out" && pwd)
-checks=("$@"); [ ${#checks[@]} -gt 0 ] || checks=(rounds frames match norand looks start convert pair)
+checks=("$@"); [ ${#checks[@]} -gt 0 ] || checks=(rounds frames match norand hidden looks start convert pair)
 rounds=${ROUNDS:-50}
 fast=--headless; [ "${WINDOWED:-0}" = 1 ] && fast=
 exe_banner page_check
@@ -54,12 +56,12 @@ start_site() { # DIR MODS SLOW_MS: sets $port
 }
 play() { # NAME MODS SLOW_MS FRAMES --headless|"" ENV...: with $out/NAME/pad.txt
   local d="$out/$1" mods=$2 slow=$3 frames=$4 head=$5; shift 5
-  mkdir -p "$d/nucleus"; cp -r "$card" "$d/card"
+  mkdir -p "$d/nucleus" "$d/mods"; cp -r "$card" "$d/card"
   start_site "$d" "$mods" "$slow"
   (cd "$d" && env -u MELEE_WASM_MODS -u MELEE_ENVOY_CAMP MELEE_NUCLEUS_PAGE=1 MELEE_VOLUME=0 MELEE_FULLSCREEN=off MELEE_WINDOW_UNFOCUSED=1 \
     MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_TITLE="nucleus-page agent: page_check $(basename "$d")" MELEE_NUCLEUS_API="http://127.0.0.1:$port" \
     MELEE_NUCLEUS_DIR="$d/nucleus" MELEE_NUCLEUS_PERF=1 MELEE_NETPLAY_BIND=127.0.0.1 MELEE_LADDER_API_LOOPBACK=9 MELEE_LADDER_ACCOUNT="$d/ladder-account.json" MELEE_LADDER_NO_BROWSER=1 \
-    MELEE_LADDER_ISSUER=http://127.0.0.1:9 MELEE_SKIN_SEEDS=0 MELEE_CARD_PATH="$d/card" MELEE_PAD_SCRIPT="$d/pad.txt" MELEE_PAD_CHANNELS=01 "$@" \
+    MELEE_LADDER_ISSUER=http://127.0.0.1:9 MELEE_SKIN_SEEDS=0 MELEE_MODS_DIR="$d/mods" MELEE_CARD_PATH="$d/card" MELEE_PAD_SCRIPT="$d/pad.txt" MELEE_PAD_CHANNELS=01 "$@" \
     timeout "${RUN_TIMEOUT:-900}" "$exe" play --iso "$GW_ISO_VANILLA" --skip-intro --no-audio $head --max-frames "$frames" >"$d/run.log" 2>&1)
   local rc=$?
   stop_site
@@ -78,13 +80,13 @@ closed_clean() { # LOG WHAT WANT, WHAT as in "WHAT: closed"
 to_portrait() { printf '90 0000 0 0\n18 0000 0 100\n20 0000 0 0\n3 0100 0 0\n30 0000 0 0\n6 0000 100 0\n10 0000 0 100\n20 0000 0 0\n3 0100 0 0\n60 0000 0 0\n19 0000 0 -100\n20 0000 0 0\n'; }
 play_looks() { # NAME FRAMES --headless|"" ENV...
   local n=$1 frames=$2 head=$3; shift 3
-  play "$n" 40 0 "$frames" "$head" MELEE_NUCLEUS_PAGE=0 MELEE_LOOKS=1 MELEE_RETAIL_FIRST=2 MELEE_MODS_DIR="$out/$n/mods" "$@"
+  play "$n" 40 0 "$frames" "$head" MELEE_NUCLEUS_PAGE=0 MELEE_LOOKS=1 MELEE_RETAIL_FIRST=2 "$@"
 }
 costumes() { local f; for f in PlFxNr PlMsBk PlCaBu PlMrNr; do [ -f "${COSTUMES:-}/$f.dat" ] || { bad "$1: no $f.dat in COSTUMES"; return 1; }; done; }
 stamp() { python -I -c "import sys; d = bytearray(open(sys.argv[1], 'rb').read()); d[0x14:0x18] = int(sys.argv[2]).to_bytes(4, 'big'); open(sys.argv[3], 'wb').write(d)" "$@"; } # a copy of its own
 
 for c in "${checks[@]}"; do
-  case "$c" in rounds|frames|match|looks|start|convert|pair) rm -rf "${out:?}/$c" ;; esac
+  case "$c" in rounds|frames|match|hidden|looks|start|convert|pair) rm -rf "${out:?}/$c" ;; esac
   case "$c" in
   rounds)
     d="$out/rounds"; mkdir -p "$d"; l="$d/run.log"
@@ -120,6 +122,18 @@ for c in "${checks[@]}"; do
     grep -aq "^nucleus page: closed, gobjs 0, texts 0" "$l" && ok "a visit before the match" || bad "no clean visit before the match"
     n=$(grep -aoE "scene vs age [0-9]+" "$l" | awk '{if ($4 > m) m = $4} END {print m + 0}')
     [ "$n" -ge 600 ] && ok "the match ran $n frames" || bad "the match ran $n frames, want 600"
+    ;;
+  hidden)
+    costumes hidden || continue
+    d="$out/hidden"; h="$d/player"; mkdir -p "$h/mods/.removed" "$h/mods/gone/files" "$h/mods/.staging-new-x" "$h/Cosmetics/skins/plfxnr"
+    cp "$exe" "$h/"; printf 'x' >"$h/mods/gone/files/x.dat"; printf 'gone\n' >"$h/mods/.removed/pending.txt"; printf 'other\n' >"$h/mods/enabled.txt"
+    for n in 1 2; do stamp "$COSTUMES/PlFxNr.dat" $n "$h/Cosmetics/skins/plfxnr/Old$n.dat"; done
+    { to_portrait; printf '3 0100 0 0\n300 0000 0 0\n'; } >"$d/pad.txt"
+    tree() { (cd "$h" && find mods Cosmetics -printf '%p %y %T@\n' && find mods Cosmetics -type f -exec sha256sum {} +) | sort; }
+    before=$(tree)
+    exe="$h/$(basename "$exe")" play_looks hidden 900 --headless MELEE_MODS_DIR= MELEE_NUCLEUS_DIR= MELEE_SKIN_SEEDS=1 MELEE_SKIN_PLFXNR=Old1
+    grep -aq "^looks: open" "$d/run.log" && ok "the list was used" || bad "no list opened"
+    [ "$(tree)" = "$before" ] && ok "the player's folders are as they were" || bad "the player's folders changed: $(diff <(echo "$before") <(tree) | grep '^[<>]' | cut -d' ' -f2,3 | sort -u | head -5 | tr '\n' ' ')"
     ;;
   norand)
     src="$repo/rust/melee_modes/src/tu"

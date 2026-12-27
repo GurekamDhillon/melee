@@ -104,7 +104,6 @@ pub fn save(mods: &Path, bags: &BTreeMap<String, Bag>) -> std::io::Result<()> {
         let shown: Vec<String> = b.shown.iter().map(|l| q(l)).collect();
         format!("{}: {{\"disc\": {}, \"shown\": [{}]}}", q(stem), b.disc, shown.join(", "))
     };
-    std::fs::create_dir_all(mods.join(".looks"))?;
     write_atomic(&file(mods), format!("{{\n{}\n}}\n", bags.iter().map(line).collect::<Vec<_>>().join(",\n")).as_bytes())
 }
 

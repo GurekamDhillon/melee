@@ -1139,10 +1139,23 @@ pub(crate) fn iso_path(args: &[String]) -> Result<String, String> {
 /// The skins a launch adds, each once a process on its own thread: the old Cosmetics skins (cosmetics_convert.rs; into
 /// the player's own mods folder, not a `--mods` one) and the site's approved seeds (skin_seed.rs).
 fn start_skins(mods: std::path::PathBuf, args: &[String]) {
+    if !data_home::may_write(&mods) {
+        return;
+    }
     if !args.iter().any(|a| a == "--mods") {
         cosmetics_convert::start_at_launch(mods.clone(), iso_path(args).ok());
     }
     skin_seed::start_at_launch(Some(mods));
+}
+
+/// Point the skin registry's judges at the disc: whose skeleton passes (skin_share.rs: every sourced skin, judged when the
+/// registry is built) and what can be drawn without the retail halt (skin_guard.rs); with their verdicts of each file.
+fn judge_skins(mods: &std::path::Path, args: &[String]) {
+    data_home::settle_mods(mods, args, false);
+    skin_share::install(mods, iso_path(args).ok());
+    skin_guard::install(iso_path(args).ok());
+    let cache = Some(mods.join(".skins").join("checks.txt")).filter(|p| data_home::may_write(p));
+    melee_engine::skins_host::set_check_cache(cache, skin_share::SHARE_RULE);
 }
 
 fn engine_gdmods_overlay(args: &[String]) -> Result<Option<melee_engine::gcm::Overlay>, String> {
@@ -1154,9 +1167,7 @@ fn engine_gdmods_overlay(args: &[String]) -> Result<Option<melee_engine::gcm::Ov
         if get("--mods").is_none() {
             if let Some(dir) = crate::skin_store::player_mods_dir() {
                 melee_engine::skins_host::set_mods(Vec::new());
-                skin_share::install(&dir, iso_path(args).ok());
-                skin_guard::install(iso_path(args).ok());
-                melee_engine::skins_host::set_check_cache(Some(dir.join(".skins").join("checks.txt")), skin_share::SHARE_RULE);
+                judge_skins(&dir, args);
                 stage_looks::start(&dir, None, iso_path(args).ok(), 0, Vec::new());
                 start_skins(dir, args);
                 return Ok(Some(Box::new(|path: &str| melee_engine::skins_host::lookup_live_file(path))));
@@ -1211,12 +1222,7 @@ fn engine_gdmods_overlay(args: &[String]) -> Result<Option<melee_engine::gcm::Ov
         .map(|x| melee_engine::skins_host::SkinMod { id: x.id_str(), dir: m.dir.join(x.id_str()), payload: x.payload.clone() })
         .collect();
     melee_engine::skins_host::set_mods(skins);
-    // the skeleton verdict of every sourced skin (skin_share.rs): judged against the disc when the registry is built
-    skin_share::install(&m.dir, iso_path(args).ok());
-    // the render check of every skin costume (skin_guard.rs): refuses only what cannot be drawn without the retail halt
-    skin_guard::install(iso_path(args).ok());
-    // their per-file verdicts, cached by each file's SHA-256 beside the judge's (melee_engine skin_checks.rs)
-    melee_engine::skins_host::set_check_cache(Some(m.dir.join(".skins").join("checks.txt")), skin_share::SHARE_RULE);
+    judge_skins(&m.dir, args);
     start_skins(m.dir.clone(), args);
     stage_looks::start(&m.dir, mods::enabled_arg(args), iso_path(args).ok(), m.stages(), m.sounds());
     Ok(Some(Box::new(move |path: &str| m.lookup(path).and_then(|p| std::fs::read(p).ok()).or_else(|| melee_engine::skins_host::lookup_live_file(path)))))

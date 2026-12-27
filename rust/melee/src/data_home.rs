@@ -11,7 +11,7 @@
 //! - a portable install: `portable.txt` next to the exe, or `MELEE_PORTABLE=1`;
 //! - the YouGame sandbox (its data folder is the app's);
 //! - agent and test runs (`MELEE_INPUT=n`, a hidden window, a pad script, `--headless`): never the owner's card,
-//!   settings or Slippi login.
+//!   settings or Slippi login; and the player's mods folder is read, never changed ([`settle_mods`]).
 //!
 //! Nothing is moved or copied: an existing card or settings file next to an exe stays where it is.
 use std::path::{Path, PathBuf};
@@ -195,6 +195,24 @@ pub fn agent_run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> bool 
     input_none || marker || args.iter().any(|a| a == "--headless" || a == "--max-frames")
 }
 
+/// Whether a run may change its mods folder. Only a start of the game (`start`; tools and checks are none) by a player may,
+/// and any run its own: one it was given, by `--mods` or `MELEE_MODS_DIR`.
+fn may_change_mods(args: &[String], env: &dyn Fn(&str) -> Option<String>, start: bool) -> bool {
+    args.iter().any(|a| a == "--mods") || env("MELEE_MODS_DIR").is_some_and(|v| !v.is_empty()) || start && !agent_run(args, env)
+}
+
+/// The player's mods folder in a run that may not change it.
+static READ_ONLY: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+
+/// Settle that for this run and its mods folder. The first call counts: a start of the game comes before anything mounts.
+pub fn settle_mods(mods: &Path, args: &[String], start: bool) {
+    READ_ONLY.get_or_init(|| (!may_change_mods(args, &|k| std::env::var(k).ok(), start)).then(|| mods.to_path_buf()));
+}
+
+pub fn may_write(p: &Path) -> bool {
+    !matches!(READ_ONLY.get(), Some(Some(d)) if p.starts_with(d))
+}
+
 /// The defaults for a run under `home` (`login`: the Slippi Launcher's user.json when it exists), as (name, value).
 pub fn defaults(home: &Path, login: Option<&Path>) -> Vec<(&'static str, String)> {
     let mut v = vec![
@@ -255,6 +273,23 @@ mod tests {
 
     fn a(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn who_may_change_the_mods_folder() {
+        let none = |_: &str| None::<String>;
+        let given = |k: &str| (k == "MELEE_MODS_DIR").then(|| "x".to_string());
+        let script = |k: &str| (k == "MELEE_PAD_SCRIPT").then(|| "p.txt".to_string());
+        for (args, env, start, may) in [
+            (&["play"][..], &none as &dyn Fn(&str) -> Option<String>, true, true),
+            (&["play", "--headless"], &none, true, false),
+            (&["play"], &script, true, false),
+            (&["golden"], &none, false, false),
+            (&["play", "--headless"], &given, true, true),
+            (&["golden", "--mods", "x"], &none, false, true),
+        ] {
+            assert_eq!(may_change_mods(&a(args), env, start), may, "{args:?}");
+        }
     }
 
     #[test]

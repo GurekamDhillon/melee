@@ -3036,15 +3036,6 @@ unsafe fn nucleus_text_place() {
     (*t).pos_y = -q.y + NUCLEUS_DY;
     (*t).pos_z = q.z;
 }
-/// Test knob for the C-stick tilt (`MELEE_MENU_CSTICK=x,y`, -1..1), only with the NUCLEUS row: pad scripts carry no C-stick.
-fn menu_cstick() -> Option<(f32, f32)> {
-    static V: std::sync::OnceLock<Option<(f32, f32)>> = std::sync::OnceLock::new();
-    *V.get_or_init(|| {
-        let s = std::env::var("MELEE_MENU_CSTICK").ok()?;
-        let mut it = s.split(',').map(|x| x.trim().parse::<f32>().ok());
-        Some((it.next()??, it.next()??))
-    })
-}
 #[inline]
 unsafe fn sel_count(kind: ::core::ffi::c_int) -> ::core::ffi::c_int {
     if nucleus_row(kind) { NUCLEUS_SEL + 1 } else { mn_803EB6B0[kind as usize].selection_count as ::core::ffi::c_int & 0xff }
@@ -3372,13 +3363,6 @@ pub unsafe extern "C" fn mn_8022BA1C(mut gp: *mut HSD_GObj) {
         }
         i += 1;
     }
-    let nucleus_on = nucleus_row(MENU_KIND_MAIN as ::core::ffi::c_int); // port
-    if nucleus_on {
-        if let Some((cx, cy)) = menu_cstick() {
-            x = cx;
-            y = cy;
-        }
-    }
     if -0.4f32 < x && x < 0.4f32 && -0.4f32 < y && y < 0.4f32 {
         var_f30 = 0.0f32;
         var_f31 = 0.0f32;
@@ -3425,8 +3409,8 @@ pub unsafe extern "C" fn mn_8022BA1C(mut gp: *mut HSD_GObj) {
     PSVECScale(&raw mut sp48, &raw mut sp48, HSD_CObjGetEyeDistance(cobj));
     PSVECSubtract(&raw mut sp18, &raw mut sp48, &raw mut sp24);
     HSD_CObjSetEyePosition(cobj, &raw mut sp24);
-    if nucleus_on {
-        MENU_EYE = Some(sp24);
+    if nucleus_row(MENU_KIND_MAIN as ::core::ffi::c_int) {
+        MENU_EYE = Some(sp24); // port
     }
 }
 pub unsafe extern "C" fn fn_8022BCD4(

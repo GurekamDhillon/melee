@@ -10,7 +10,7 @@ check goes into the table below only if it finds something the others cannot, an
 
 The exe under test is the `fast` profile's (incremental; its output is byte-identical to release, notes/buildspeed.md).
 --exe runs the game checks and the rollback speed guard on a finished exe: `release.py ship` does, in the unpacked package."""
-import argparse, fnmatch, json, os, random, re, shutil, signal, subprocess, sys, time
+import argparse, fnmatch, json, os, random, re, shutil, signal, subprocess, sys, threading, time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -29,6 +29,8 @@ OFFLINE = {"MELEE_LADDER_CLIENT_ID": "?", "MELEE_LADDER_ISSUER": "http://127.0.0
            "MELEE_SPEED": "4"}  # and their clock runs four times as fast: in real time a match mostly waits (--exe: real time)
 KEEP_MB = int(os.environ.get("GATE_KEEP_MB", 2000))  # left free for the machine's other programs
 GAMES = int(os.environ.get("GATE_GAMES", 99))        # game checks at a time, of one or two games each
+# several checkouts on one machine: a command that prints a line once our games may run, and ends their turn when its input closes
+TURN = os.environ.get("GATE_TURN")
 # builds through a compiler wrapper (notes/fastbuild.md): it starts more than one compile, for all of them, only into free memory
 WRAPPED = os.environ.get("RUSTC_WORKSPACE_WRAPPER", (REPO / "rust/.cargo/config.toml").is_file())
 
@@ -199,6 +201,7 @@ def main():
         sys.exit("gate: GW_ISO_VANILLA not set")
 
     t0, live, done, tests, programs = time.monotonic(), [], [], 0, set()
+    turn, answer, idle = None, [], 0.0
     ports = 20000 + 256 * random.randrange(100)  # eight per step, below the ports the system hands out
     # a commit marked as not ready must not reach rust-port: 05170ab54 did (2026-11-23) and online fights flickered
     git = lambda *c: subprocess.run(["git", *c], cwd=REPO, capture_output=True, text=True).stdout
@@ -230,6 +233,8 @@ def main():
                     print(f"FAIL {s.name}: cargo names no test program")
                 elif s.name.startswith("unit-"):
                     tests += sum(int(l.split()[3]) for l in text.splitlines() if l.startswith("test result: ok."))
+            if turn and not any(s.env is OFFLINE for s in todo + live):
+                turn.stdin.close()
             failed = {s.name for s in done if not s.ok}
             waiting = {s.name for s in todo + live}
             for s in list(todo):
@@ -241,6 +246,15 @@ def main():
                     continue
                 if "*" in s.after and waiting != {s.name} or waiting & set(s.after):
                     continue
+                if TURN and s.env is OFFLINE:
+                    if not turn:
+                        turn = subprocess.Popen([BASH, "-c", TURN], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                                creationflags=0x08000000 if WIN else 0)  # no window
+                        threading.Thread(target=lambda: answer.append(turn.stdout.readline()), daemon=True).start()
+                    if not answer:
+                        continue
+                    if not answer[0]:
+                        sys.exit(f"gate: the games got no turn from {TURN}")
                 # a game takes its memory in its first seconds; a compiler's peak comes late, so a build's stays reserved.
                 # Two builds at once, or games beside one, only when there is room for all of it
                 coming = sum(x.mb for x in live if x.name.startswith("build") or time.monotonic() - x.t0 < 8)
@@ -250,16 +264,20 @@ def main():
                 ports += 8
                 todo.remove(s)
                 live.append(s)
+            idle += 0 if live or not todo else 0.05  # nothing to do but wait for the games' turn
             time.sleep(0.05)
     finally:
         for s in live:
             s.stop()
+        if turn:
+            turn.stdin.close()
     if tests:
         print(f"ok   {'unit':<20} {tests} tests pass")
-    took = time.monotonic() - t0
+    took = time.monotonic() - t0 - idle
     slow = ", ".join(f"{s.name} {s.s:.0f} s" for s in sorted((s for s in done if hasattr(s, "s")), key=lambda s: -s.s)[:5])
     ok = not wip and not lost and all(s.ok for s in done)
-    print(f"{'GATE OK' if ok else 'GATE FAILED'} in {took:.0f} s" + (f", over its {BUDGET} s (slowest: {slow})" if took > BUDGET else ""))
+    print(f"{'GATE OK' if ok else 'GATE FAILED'} in {took:.0f} s" + (f", over its {BUDGET} s (slowest: {slow})" if took > BUDGET else "")
+          + (f", after {idle:.0f} s of waiting for the games' turn" if idle > 1 else ""))
     return 0 if ok else 1
 
 

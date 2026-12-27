@@ -7,7 +7,7 @@
 //! AUDIO, OVERLAYS, GAME, CONTROLS (controls_page.rs: layouts, ports, rumble, the adapter; its own files), CHAT. Every
 //! change is written to settings.cfg at once (`MELEE_SETTINGS_CFG` moves the file; a `MELEE_<KEY>` in the environment
 //! still wins, and the row says so). Rows marked LIVE apply on the spot (volume, the practice overlays, the performance
-//! HUD, skins offline); the others say "next launch". Every text is one the disc's font can draw, and short: a label has
+//! HUD); the others say "next launch". Every text is one the disc's font can draw, and short: a label has
 //! 18 letters, a value 16, a help two lines of 35.
 //!
 //! Drawing: the gd-ui-v1 host renderer (melee_modhost `Batch` over the shared `Atlas`, melee_gx ui.rs): with UI mods
@@ -29,7 +29,7 @@ use melee_gx::ui::Atlas;
 use melee_modhost::ui::cmd::{self as cmd, Batch, Pen};
 use melee_modhost::ui::theme;
 use melee_modes::tu::mnrows::Line;
-use melee_modes::tu::nucleus_page::fit;
+use melee_modes::tu::nucleus_page::{drawable, fit};
 use melee_platform::pad::*;
 use melee_types::PADStatus;
 
@@ -769,25 +769,6 @@ impl Overlay {
             toggle("chat_css_show", "Chat on the select", true, true, "Show chat on the online character select."),
             choice("chat_pad_layout", "Pad keyboard", &[("Wheel", "0"), ("Grid", "1")], "0", true, "The keyboard that Z and D-pad Up open first."),
         ];
-        // the looks lists on the character select have them
-        let skins: Vec<crate::cosmetics::Skin> = Vec::new();
-        let pick = crate::cosmetics::chosen(&skins);
-        let mut slots: Vec<String> = skins.iter().map(|s| s.slot.clone()).collect();
-        slots.dedup();
-        for slot in slots {
-            let mut opts = vec![("Vanilla".to_string(), "none".to_string())];
-            opts.extend(skins.iter().filter(|s| s.slot == slot).map(|s| (s.name.clone(), s.name.clone())));
-            let value = pick.get(&slot).and_then(|n| opts.iter().position(|o| o.1.eq_ignore_ascii_case(n))).unwrap_or(0) as i32;
-            video.push(Row {
-                key: format!("skin_{slot}"),
-                label: format!("Skin {}", crate::cosmetics::slot_file(&slot).trim_end_matches(".dat")),
-                kind: Kind::Choice(opts),
-                value,
-                live: true,
-                help: "Exact-skeleton skins only: hashes cannot change.".into(),
-                note: String::new(),
-            });
-        }
         crate::cosmetics::portrait_rows(&mut video);
         // SESSION: the exits that work in every scene and mode, whatever owns START (the game's pause, a mod)
         let act = |key: &str, label: &str, help: &str| Row { key: key.into(), label: label.into(), kind: Kind::Action, value: 0, live: true, help: help.into(), note: String::new() };
@@ -969,6 +950,10 @@ impl Overlay {
         };
         // 90: the owner's sentence about replays, the one text longer than two lines
         let mut help = text(if now.is_empty() { &r.help } else { &now }, 90);
+        if [LADDER_ACCOUNT, LADDER_STATUS].contains(&&*r.key) {
+            // a connect code keeps its #, in the form that the disc's encoder knows
+            help = r.help.split('#').map(drawable).collect::<Vec<_>>().join("\u{ff03}");
+        }
         let step = matches!(r.kind, Kind::Toggle | Kind::Choice(_) | Kind::Slider { .. });
         if let Some(said) = said {
             help = fit(said, 70);
@@ -1803,7 +1788,6 @@ mod tests {
     /// The menu's font has every letter of the rows, and they have room there. What comes from outside is cut.
     #[test]
     fn every_text_can_be_drawn_and_fits() {
-        use melee_modes::tu::nucleus_page::drawable;
         let o = Overlay::new(40);
         let controls = melee_platform::controls::DEVICES.into_iter().flat_map(crate::controls_page::rows_of);
         for r in o.pages.into_iter().flat_map(|p| p.rows).chain(controls).filter(|r| !matches!(r.kind, Kind::Header)) {
@@ -2075,7 +2059,7 @@ mod tests {
         o.set_note(LADDER_STATUS, "Zest ZEST#2 1-0  N01".into());
         o.set_help(LADDER_STATUS, "Zest ZEST#2 1-0  No connection");
         let l = o.lines("LADDER").remove(1);
-        assert_eq!((&*l.value, &*l.help), ("Zest ZEST 2 1...", "Zest ZEST 2 1-0 No connection"));
+        assert_eq!((&*l.value, &*l.help), ("Zest ZEST 2 1...", "Zest ZEST\u{ff03}2 1-0 No connection"));
     }
 
     /// The ladder's strip and voice chat's notice, while the list is closed.

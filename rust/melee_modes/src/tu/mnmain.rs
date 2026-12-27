@@ -1995,7 +1995,11 @@ pub(crate) unsafe fn line_sis(retail: *mut u8, line: &[u8], buf: *mut u8) -> *mu
         h += 1;
     }
     put(&[0x18], BODY);
-    for &c in line {
+    let mut rest = line;
+    while let Some(&c) = rest.first() {
+        // a letter of three bytes is a full width one (U+FF03)
+        let (one, more) = rest.split_at(if c < 0x80 { 1 } else { rest.len().min(3) });
+        rest = more;
         if c == b'\n' {
             put(&[0x03], BODY);
             continue;
@@ -2004,7 +2008,8 @@ pub(crate) unsafe fn line_sis(retail: *mut u8, line: &[u8], buf: *mut u8) -> *mu
             put(&[0x1A], BODY);
             continue;
         }
-        let src = [c, 0u8];
+        let mut src = [0u8; 4];
+        src[..one.len()].copy_from_slice(one);
         let mut out = [0u8; 16];
         let k = melee_runtime::tu::hsd_3A64::HSD_SisLib_803A67EC(out.as_mut_ptr(), src.as_ptr()) as usize;
         let mut i = 0;

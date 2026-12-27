@@ -411,24 +411,25 @@ pub fn next_threshold(cur: i32, d: i32) -> i32 {
 pub fn hint(st: &State) -> String {
     match st.view.as_ref() {
         Some(View::Live(_)) if st.device == Some(Device::GameCube) => "Hold B or press Esc to go back".into(),
-        Some(View::Live(_)) => "Up/down pick  Left/right change  B back".into(),
+        Some(View::Live(_)) => "Up, down: pick. Left, right: change. B: back.".into(),
         Some(View::Calib(c)) => match c.step {
-            Step::Rest => "A start  B back".into(),
+            Step::Rest => "A: start. B: back.".into(),
             Step::Settle(_) => "Hold still...".into(),
-            Step::Dir(_) | Step::Rim => "A next  B back".into(),
-            Step::Done(_) => "A save  B redo the rim".into(),
+            Step::Dir(_) | Step::Rim => "A: next. B: back.".into(),
+            Step::Done(_) => "A: save. B: the rim again.".into(),
         },
         None => String::new(),
     }
 }
 
-/// The theme's colours the views use.
+/// The colours the views use, and the font of their words (a role's bits).
 #[derive(Clone, Copy)]
 pub struct Ink {
     pub text: u32,
     pub muted: u32,
     pub accent: u32,
     pub div: u32,
+    pub font: i32,
 }
 
 fn with_alpha(c: u32, a: u32) -> u32 {
@@ -531,7 +532,7 @@ fn draw_trigger(b: &mut Batch, a: &Atlas, p: &Pen, k: Ink, x: f32, y: f32, w: f3
     if let Some(cl) = click.filter(|&c| c > 0.0) {
         b.rect(p, a, x - 3.0, y + h - cl * h - 1.0, w + 6.0, 2.0, YELLOW, 0.0);
     }
-    b.text(p, a, x + w * 0.5, y + h + 4.0, cmd::ROLE_LABEL, k.text, cmd::ALIGN_CENTER, 0.0, label);
+    b.text(p, a, x + w * 0.5, y + h + 4.0, cmd::ROLE_LABEL | k.font, k.text, cmd::ALIGN_CENTER, 0.0, label);
 }
 
 /// A stick dot's colour: grey while the game reads it as neutral, yellow past the full-push ring, else the text colour.
@@ -574,8 +575,8 @@ pub fn draw(st: &State, b: &mut Batch, a: &Atlas, p: &Pen, k: Ink, x: f32, y: f3
     let mut clip = *p;
     clip.push_clip(x, y - 4.0, w, h + 4.0);
     let p = &clip;
-    let small = |b: &mut Batch, tx: f32, ty: f32, c: u32, align: i32, t: &str| b.text(p, a, tx, ty, SMALL, c, align, 0.0, t);
-    let cap = |b: &mut Batch, tx: f32, ty: f32, c: u32, t: &str| b.text(p, a, tx, ty, cmd::ROLE_LABEL, c, cmd::ALIGN_LEFT, 0.0, t);
+    let small = |b: &mut Batch, tx: f32, ty: f32, c: u32, align: i32, t: &str| b.text(p, a, tx, ty, SMALL | k.font, c, align, 0.0, t);
+    let cap = |b: &mut Batch, tx: f32, ty: f32, c: u32, t: &str| b.text(p, a, tx, ty, cmd::ROLE_LABEL | k.font, c, cmd::ALIGN_LEFT, 0.0, t);
     let mono = |b: &mut Batch, tx: f32, ty: f32, c: u32, t: &str| b.text(p, a, tx, ty, MONO, c, cmd::ALIGN_LEFT, 0.0, t);
     let name = s.device.label();
     match view {
@@ -664,9 +665,9 @@ pub fn draw(st: &State, b: &mut Batch, a: &Atlas, p: &Pen, k: Ink, x: f32, y: f3
                         b.rect(p, a, x + 8.0, ly - 3.0, 3.0, 18.0, k.accent, 0.0);
                     }
                     disc(b, p, x + 22.0, ly + 6.5, 4.0, *sw);
-                    b.text(p, a, x + 34.0, ly, ROLE_BODY, if sel { k.text } else { with_alpha(k.text, 0xC0) }, cmd::ALIGN_LEFT, 0.0, label);
+                    b.text(p, a, x + 34.0, ly, ROLE_BODY | k.font, if sel { k.text } else { with_alpha(k.text, 0xC0) }, cmd::ALIGN_LEFT, 0.0, label);
                     let shown = if sel { format!("◀ {val}{tag} ▶") } else { val.clone() };
-                    b.text(p, a, x + w - 16.0, ly, ROLE_VALUE, if sel { k.accent } else { k.text }, cmd::ALIGN_RIGHT, 0.0, &shown);
+                    b.text(p, a, x + w - 16.0, ly, ROLE_VALUE | k.font, if sel { k.accent } else { k.text }, cmd::ALIGN_RIGHT, 0.0, &shown);
                     ly += 18.0;
                 }
                 ly += 4.0;
@@ -687,9 +688,9 @@ pub fn draw(st: &State, b: &mut Batch, a: &Atlas, p: &Pen, k: Ink, x: f32, y: f3
                 let line = if v.reach.iter().filter(|&&m| m > 0.5).count() >= TRACE - 2 {
                     format!("Least reach around the rim: {}%", ctl::pct(reach))
                 } else {
-                    "Roll the stick around the rim to see its reach.".into()
+                    "Roll the stick to see its reach.".into()
                 };
-                small(b, x + 14.0, ly + 28.0, k.muted, cmd::ALIGN_LEFT, &line);
+                small(b, x + w - 14.0, ly - 14.0, k.muted, cmd::ALIGN_RIGHT, &line);
             } else {
                 mono(b, x + 14.0, ly, k.text, &format!("Stick {:+4} {:+4}   C {:+4} {:+4}   L {:3}  R {:3}", o.stickX, o.stickY, o.substickX, o.substickY, o.triggerLeft, o.triggerRight));
                 let held: Vec<&str> = PRESS_NAMES.iter().filter(|(bit, _)| o.button & bit != 0).map(|(_, n)| *n).collect();
@@ -743,7 +744,7 @@ pub fn draw(st: &State, b: &mut Batch, a: &Atlas, p: &Pen, k: Ink, x: f32, y: f3
             }
             // the step's words, right of the gate
             let tx = x + 194.0;
-            b.text(p, a, tx, top + 30.0, ROLE_VALUE, k.text, cmd::ALIGN_LEFT, w - 204.0, &title);
+            b.text(p, a, tx, top + 30.0, ROLE_VALUE | k.font, k.text, cmd::ALIGN_LEFT, w - 204.0, &title);
             for (i, l) in body.iter().enumerate() {
                 small(b, tx, top + 50.0 + i as f32 * 14.0, k.muted, cmd::ALIGN_LEFT, l);
             }
@@ -755,7 +756,7 @@ pub fn draw(st: &State, b: &mut Batch, a: &Atlas, p: &Pen, k: Ink, x: f32, y: f3
                 }
                 Step::Rim => {
                     let n = c.m.rim.iter().filter(|&&m| m > 0.5).count();
-                    small(b, tx, top + 84.0, k.muted, cmd::ALIGN_LEFT, &format!("Traced {}/{}", n, ctl::RIM_SECTORS));
+                    small(b, tx, top + 84.0, k.muted, cmd::ALIGN_LEFT, &format!("Traced {} of {}", n, ctl::RIM_SECTORS));
                 }
                 Step::Done(r) => {
                     small(b, tx, top + 84.0, k.text, cmd::ALIGN_LEFT, &format!("Deadzone {}%", r.deadzone));

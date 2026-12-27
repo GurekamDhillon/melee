@@ -5,6 +5,7 @@
 use super::menu_parts::{text, DIM, WHITE, Z};
 use super::mnmain::ext::{lbAudioAx_80024030, lb_8000B1CC, HSD_GObjFree, HSD_SisLib_803A5CC4};
 use super::mnmain::{mn_804A04F0, sfxForward, MainMenuData};
+use super::mnsettings;
 use core::ptr::null_mut;
 use melee_runtime::tu::hsd_3A64::{HSD_SisLib_803A6B98, HSD_SisLib_803A74F0};
 use melee_types::*;
@@ -41,7 +42,7 @@ pub enum Shown {
     On,
 }
 
-static EXTRAS: [Extra; 2] = [
+static EXTRAS: [Extra; 3] = [
     Extra { kind: MENU_KIND_MAIN as i32, sel: NUCLEUS_SEL, label: "Nucleus", line: || "Browse mods from SSBM Nucleus.", shown: || Shown::On, open: super::mnnucleus::open },
     Extra {
         kind: MENU_KIND_1P as i32,
@@ -57,6 +58,7 @@ static EXTRAS: [Extra; 2] = [
             false
         },
     },
+    Extra { kind: MENU_KIND_SETTINGS as i32, sel: 3, label: "Game Settings", line: || "Video, audio, controls and more.", shown: || Shown::On, open: mnsettings::open },
 ];
 
 /// Our row at this number of this menu. None: it is retail's, or ours is hidden.
@@ -69,12 +71,16 @@ pub fn count(kind: i32, retail: i32) -> i32 {
     retail + at(kind, retail).is_some() as i32
 }
 
-/// Each menu's think, once it has read its buttons: A on a row of ours. true: return at once.
+/// Each menu's think, once it has read its buttons: A on a row of ours, or F1 for Game Settings. true: return at once.
 pub unsafe fn take(gp: *mut HSD_GObj, kind: i32, buttons: u32) -> bool {
-    if buttons & MenuInput_Confirm as u32 == 0 {
-        return false;
-    }
-    let Some(row) = at(kind, mn_804A04F0.hovered_selection as i32) else { return false };
+    let row = if mnsettings::asked() {
+        at(MENU_KIND_SETTINGS as i32, 3)
+    } else if buttons & MenuInput_Confirm as u32 != 0 {
+        at(kind, mn_804A04F0.hovered_selection as i32)
+    } else {
+        None
+    };
+    let Some(row) = row else { return false };
     if (row.shown)() == Shown::Grey {
         lbAudioAx_80024030(3);
     } else {

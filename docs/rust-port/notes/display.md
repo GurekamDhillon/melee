@@ -118,7 +118,7 @@ the EFB), frame hashes and the simulation never see it, so it cannot desync and 
   off keeps a saved 73:60 / stretch, written only when it changes the entry). An older settings.txt's
   `MELEE_WIDESCREEN` line is read once (it was the picture that player had), then dropped from settings.txt and
   ignored by dblclick.rs. A real `MELEE_WIDESCREEN` / `MELEE_ASPECT` still wins, as any environment value does, and
-  the row then says so when the pick disagrees ("MELEE_WIDESCREEN is set: it wins over settings.cfg").
+  the row then says so when the pick disagrees ("A launch option sets this one.").
 - Melee Unlocked: his port-settings.ini's widescreen is a `MELEE_DEFAULT_WIDESCREEN` (launcher_compat.rs), so a game he
   starts follows it until a shape is saved in ours; our row writes his `widescreen` back (port_ini.rs).
 - 73:60 is the shape Melee's cameras are authored for (cm/camera.c `1.2173333`; the console's VI paints the 640
@@ -133,7 +133,7 @@ the EFB), frame hashes and the simulation never see it, so it cannot desync and 
   is a little wider than the squeezed picture; with stretch it is the window's 4:3 band, as before; at 16:9 the 4:3
   band of the wide picture.
 - With `widescreen_mode=camera` (fixed for the run) the 16:9 on / off part of a change waits for the next launch (the
-  row says "saved: next launch").
+  row says "Saved. Next launch.").
 - `melee_gx::render::PresentAspect`'s own default stays `4:3`: headless runs and tools that never resolve the setting
   keep their pixels (16:9 fits exactly as 4:3 does; only the widescreen switch differs, and that is display.rs's).
 

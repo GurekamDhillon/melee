@@ -14,6 +14,7 @@ thread_local! {
     static LADDER_NOTICE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
+use crate::settings_overlay::Opens;
 use melee_platform::gfx::{write_png, Presenter};
 use melee_platform::pad::*;
 use melee_platform::{Game, PadSystem};
@@ -432,6 +433,21 @@ fn test_type(tick: u64, q: &mut Vec<u32>) {
     if let Some((_, text)) = v.split_once(':').filter(|(at, _)| at.parse() == Ok(tick)) {
         q.extend(text.chars().map(|c| if c == '\n' { 1 << 24 | 1 } else { 3 << 24 | c as u32 }));
     }
+}
+
+/// The game's settings pages are up: a real keyboard's keys press port 1's buttons there, except keys that are a pad's.
+fn page_keys(pads: &PadSystem, port: &mut melee_types::PADStatus) {
+    use winit::keyboard::KeyCode::*;
+    let keys = [(Enter, PAD_BUTTON_A), (Escape, PAD_BUTTON_B), (Tab, PAD_TRIGGER_R), (ArrowUp, PAD_BUTTON_UP), (ArrowDown, PAD_BUTTON_DOWN), (ArrowLeft, PAD_BUTTON_LEFT), (ArrowRight, PAD_BUTTON_RIGHT)];
+    for (_, b) in keys.into_iter().filter(|&(k, _)| pads.keys_down.contains(&k) && !pads.key_bound(k)) {
+        (port.button, port.err) = (port.button | b, PAD_ERR_NONE);
+    }
+}
+
+/// What F1 and the combo open in `scene`. `menu`: it is one made of plates; that value outlives the menus, so the scene
+/// comes first.
+fn opens(scene: u32, menu: impl Fn() -> bool) -> Opens {
+    if scene == melee_types::GS_MENU && menu() { Opens::Page } else { Opens::List }
 }
 
 impl RetailPlay {
@@ -1165,6 +1181,9 @@ impl RetailPlay {
         let link_owns = self.link_owns_pads();
         self.link_input(pads, &live_pads, &mut four);
         let overlay_keys = self.settings_input(pads, &live_pads, &mut four);
+        if self.feed.is_none() && !link_owns && !overlay_keys && pads.focused && melee_modes::tu::mnsettings::up() {
+            page_keys(pads, &mut four[0]);
+        }
         let overlay_mask = self.settings.as_ref().map_or([0; 4], |o| o.masked);
         let mut chat_taken = [false; 4];
         // text chat (chat.rs): a controller typing reaches the game neutral, before the UI captures and the rollback
@@ -1693,6 +1712,7 @@ impl RetailPlay {
             // the search holds the keyboard, so its F1 is not among the pads' keys
             || (searching && !was_open && pads.ui_keys.is_some() && pads.ui_key_pressed.take_if(|k| *k == f1_key).is_some());
         let keys: Vec<u32> = if was_open { pads.ui_keys.as_mut().map(std::mem::take).unwrap_or_default() } else { Vec::new() };
+        o.opens = opens(self.cur.1 as u32, melee_modes::tu::mnsettings::takes_f1);
         let held = o.input(live, four, self.feed.is_none(), f1, &keys);
         if held {
             // not F1 itself: its held state is the overlay's toggle edge, and its auto-repeat would reopen it
@@ -2837,6 +2857,37 @@ pub fn frame_dump() -> Option<(PathBuf, u32)> {
         Some((PathBuf::from(dir), every))
     })
     .clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_menus_last_value_does_not_count_in_a_match() {
+        assert_eq!(opens(melee_types::GS_MENU, || true), Opens::Page);
+        assert_eq!(opens(melee_types::GS_MENU, || false), Opens::List, "a page of ours, the name entry");
+        assert_eq!(opens(melee_types::GS_CSS, || panic!("asked outside the menus")), Opens::List);
+    }
+
+    #[test]
+    fn keys_that_are_no_pads_press_port_one() {
+        use winit::keyboard::KeyCode;
+        let mut pads = PadSystem::build(melee_platform::pad_read::InputMode::Devices, None, melee_platform::pad_read::GamepadSource::Fixed(Default::default()), None);
+        pads.keyboard[0] = melee_platform::aurora::KeyboardBindings::preset_default();
+        let mut press = |k| {
+            pads.key_event(k, true);
+            let mut port = melee_types::PADStatus { err: PAD_ERR_NO_CONTROLLER, ..melee_types::PADStatus::zeroed() };
+            page_keys(&pads, &mut port);
+            pads.key_event(k, false);
+            (port.button, port.err)
+        };
+        assert_eq!(press(KeyCode::Escape), (PAD_BUTTON_B, PAD_ERR_NONE));
+        assert_eq!(press(KeyCode::Tab), (PAD_TRIGGER_R, PAD_ERR_NONE));
+        // that preset's Start, and its D-pad
+        assert_eq!(press(KeyCode::Enter), (0, PAD_ERR_NO_CONTROLLER));
+        assert_eq!(press(KeyCode::ArrowUp), (0, PAD_ERR_NO_CONTROLLER));
+    }
 }
 
 #[cfg(test)]

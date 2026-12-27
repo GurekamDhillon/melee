@@ -109,7 +109,7 @@ while [ $# -gt 0 ]; do
     [ "$n" -ge 600 ] && ok "the match ran $n frames" || bad "the match ran $n frames, want 600"
     ;;
   norand)
-    src="$repo/rust/melee_modes/src/tu"; files=("$src"/mnnucleus*.rs "$src"/{nucleus_page,menu_parts,menu_rows,mnrows}.rs)
+    src="$repo/rust/melee_modes/src/tu"; files=("$src"/mnnucleus*.rs "$src"/{nucleus_page,menu_parts,menu_rows,mnrows,mnsettings}.rs)
     grep -n "HSD_Rand" "${files[@]}"
     case $? in
     1) ok "no HSD_Rand in ${#files[@]} files" ;;

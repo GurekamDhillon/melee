@@ -170,7 +170,7 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
     mn_804A04F0.buttons = pad as u64;
     let on = |b: _MenuInput| pad & b as u32 != 0;
     let pick = |a: _MenuInput, b: _MenuInput| on(b) as i32 - on(a) as i32;
-    if on(MenuInput_Back) || on(MenuInput_StartButton) {
+    if on(MenuInput_Back) || on(MenuInput_StartButton) || super::mnsettings::asked() {
         sfxBack();
         let back = v.s.back;
         leave();

@@ -86,6 +86,7 @@ melee_engine/src/skins_host.rs	POOL	grows only through StringPtr, which only gam
 melee_engine/src/snap_host.rs	REPLAY_CURSOR	a pair of fn pointers, no heap
 melee_platform/src/log.rs	CAPTURE	test-only capture mode: outside it no line takes this lock (CAPTURING flag)
 melee/src/anim_hot.rs	SEEN	the developer's animation hot reload (MELEE_ANIM_HOT): never in a rollback session
+melee/src/audio.rs	NAME	OnceLock set once, when the game opens its output or the settings are first built (system heap); a rewind to empty only refills
 melee/src/crash.rs	ISO_PATH	OnceLock set once at start-up
 melee/src/crash.rs	LOG_PATH	OnceLock set once at start-up
 melee/src/retail_flow.rs	FRAME_DUMP	OnceLock of the MELEE_FRAME_DUMP folder, read from the env at boot (outside the tick); the sim never reads it

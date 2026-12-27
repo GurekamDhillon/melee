@@ -4,7 +4,7 @@
 use crate::settings_overlay::Overlay;
 use melee_engine::arena::SysStatic;
 use melee_modes::tu::mnrows::Line;
-use melee_modes::tu::mnsettings::{set_host, Ask, Host};
+use melee_modes::tu::mnsettings::{self, set_host, Ask, Host};
 use std::sync::Arc;
 
 /// The pages in the menu's order, by the model's names, and the row of SESSION that ends one.
@@ -13,13 +13,28 @@ const PAGES: [(&str, &str); 7] = [("VIDEO", ""), ("AUDIO", ""), ("OVERLAYS", "")
 static MAIL: SysStatic<Mailbox> = SysStatic::new(Mailbox::default);
 
 pub fn init() {
-    // a copy of what it asks: the page's own strings are in the game's memory
-    set_host(Host { ask: |a| MAIL.with(|m| m.asks.push(a.clone())), lines: || MAIL.with(|m| m.lines.clone()) });
+    set_host(Host {
+        ask: |a| {
+            MAIL.with(|m| {
+                if let Ask::Show(_) = a {
+                    m.lines = Arc::default(); // the rows of the page before are gone at once
+                }
+                m.asks.push(a.clone()); // a copy: the page's own strings are in the game's memory
+            })
+        },
+        lines: || MAIL.with(|m| m.lines.clone()),
+    });
 }
 
 /// After the overlay's own input, before its changes are taken.
 pub fn tick(o: &mut Overlay) {
-    MAIL.with(|m| m.tick(o));
+    mnsettings::tick();
+    MAIL.with(|m| {
+        if m.page.is_some() && !mnsettings::up() {
+            m.asks.push(Ask::Show(None)); // B, F1, the end of the scene: whatever closed it
+        }
+        m.tick(o);
+    });
 }
 
 #[derive(Default)]
@@ -38,8 +53,9 @@ impl Mailbox {
                     self.page = p;
                     o.show(p.map(|i| PAGES[i].0));
                 }
+                _ if o.open => {} // another pad's press, while one row reads a controller
                 Ask::Step(key, d) => _ = o.step_row(&key, d),
-                Ask::Press(key, _) => o.press_row(&key),
+                Ask::Press(key, port) => o.press_row(&key, port as usize),
             }
         }
         let Some((page, end)) = self.page.map(|i| PAGES[i]) else { return };

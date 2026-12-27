@@ -182,6 +182,14 @@ impl State {
     pub fn new() -> State {
         State { dirty: true, ..Default::default() }
     }
+    /// A view or a remap pass runs.
+    pub fn busy(&self) -> bool {
+        self.view.is_some() || self.remap.is_some()
+    }
+    /// Nothing reads a controller any more.
+    pub fn stop(&mut self) {
+        (self.listen, self.view, self.remap, self.mask_port) = Default::default();
+    }
     fn bindings(&self) -> PathBuf {
         self.bindings_file.clone().unwrap_or_else(bindings_path)
     }
@@ -338,10 +346,7 @@ pub fn tick(o: &mut Overlay, pads: &mut PadSystem, live: &[melee_types::PADStatu
         }
     }
     if !o.active() {
-        o.controls.listen = None;
-        o.controls.view = None;
-        o.controls.remap = None;
-        o.controls.mask_port = None;
+        o.controls.stop();
         return wrote;
     }
     // an online fight: no view, remap pass or press-to-bind (they write controllers.ini); before the mask below, so a
@@ -482,7 +487,7 @@ fn listen_poll(o: &mut Overlay, pads: &mut PadSystem, armed: bool) -> Option<Res
         // no binding rows for a GameCube controller
         Device::GameCube => Some(Err("Cancelled")),
         Device::Keyboard => {
-            let k = pads.ui_key_pressed.take()?;
+            let k = pads.ui_key_pressed?; // it stays: held on, it does not repeat into the pads afterwards
             if k == KeyCode::Escape {
                 return Some(Err("Cancelled"));
             }
@@ -493,7 +498,7 @@ fn listen_poll(o: &mut Overlay, pads: &mut PadSystem, armed: bool) -> Option<Res
             let port = crate::controls_view::device_port(pads, Device::Pad(f), o.controls.view_port, o.owner_port());
             o.controls.view_port = port;
             let Some(raw) = port.and_then(|i| pads.last_raw[i].as_ref()) else {
-                return Some(Err("Not connected: pick with left / right"));
+                return Some(Err("Not connected: pick with left or right"));
             };
             if !armed {
                 if raw.buttons.is_empty() {
@@ -642,8 +647,8 @@ pub fn remap_prompt(st: &State, listening: Option<&str>) -> Option<String> {
         Device::Keyboard => KEY_ACTIONS.get(a)?,
         _ => PAD_ACTIONS.get(a)?.0,
     };
-    let stop = if dev == Device::Keyboard { "Esc stops" } else { "Wait to skip" };
-    Some(format!("Remap all {}/{}: press {name}. {stop}.", i + 1, keys.len()))
+    let stop = if dev == Device::Keyboard { "Esc stops" } else if st.remap_skipped { "Wait to stop" } else { "Wait to skip" };
+    Some(format!("Remap all, {} of {}: press {name}. {stop}.", i + 1, keys.len()))
 }
 
 /// The binding rows Remap all asks for, in page order.

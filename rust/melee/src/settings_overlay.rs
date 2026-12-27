@@ -1,5 +1,6 @@
 //! The settings, one model for three screens: the pages of the game's own menu (settings_page_host.rs), the launcher's
-//! window (settings_window.rs) and the overlay in game (F1, or hold D-pad Down and press Start on any controller).
+//! window (settings_window.rs) and the overlay in game. F1, or Start while D-pad Down is held on any controller, opens the
+//! pages from a menu made of plates and the overlay everywhere else ([`Opens`]).
 //!
 //! Pages: SESSION ("Return to main menu", "Quit game": the exits that work in every scene and mode, whatever owns
 //! START; retail_flow / browser.rs `session_exit` runs them), LADDER, VIDEO (costume skins and pictures at its end),
@@ -136,6 +137,18 @@ pub struct Change {
     pub live: bool,
 }
 
+/// What F1 and the pad combo do. The caller sets it before each `input`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Opens {
+    #[default]
+    List,
+    /// The pages of the game's menu: open them, or go back from them.
+    Page,
+}
+
+/// What a row and a change say when `MELEE_<KEY>` or the command line decides.
+const BY_LAUNCH: &str = "A launch option sets this one.";
+
 /// Ticks (two seconds) a stick or trigger held over a close stays from the game at most (Overlay::release).
 pub const GUARD_TICKS: u32 = 120;
 
@@ -144,7 +157,9 @@ pub const RECONNECT_SETTLE: u8 = 30;
 
 pub struct Overlay {
     pub open: bool,
-    /// A page of the game's menu shows its rows ([`Overlay::show`]).
+    pub opens: Opens,
+    /// A page of the game's menu shows its rows ([`Overlay::show`]). It is `open` as well while a view or a press-to-bind
+    /// started there runs, with the pad that started it as its owner.
     menu: bool,
     /// The device row was built while the device prefetch was running (filled at the first open).
     devices_pending: bool,
@@ -784,6 +799,7 @@ impl Overlay {
         let controls = vec![Row::toggle_row(crate::controls_page::RUMBLE, "Rumble", true, "")];
         Overlay {
             open: false,
+            opens: Opens::default(),
             menu: false,
             pages: vec![Page { name: "SESSION", rows: session }, Page { name: "LADDER", rows: ladder }, Page { name: "VIDEO", rows: video }, Page { name: "AUDIO", rows: audio }, Page { name: "OVERLAYS", rows: overlays }, Page { name: "GAME", rows: game }, Page { name: crate::controls_page::PAGE, rows: controls }, Page { name: "CHAT", rows: chat }],
             page: 0,
@@ -834,14 +850,14 @@ impl Overlay {
         let cur = self.row_mut(QUALITY).map_or(n, |q| q.value);
         let next = if cur >= n { if d > 0 { 0 } else { n - 1 } } else { (cur + d).rem_euclid(n) };
         let p = QUALITY_PRESETS[next as usize];
-        let (mut later, mut env) = (false, None);
+        let (mut later, mut env) = (false, false);
         for (key, want) in [("render_scale", p.1), ("msaa", p.2), ("anisotropy", p.3)] {
             let Some(r) = self.row_mut(key) else { continue };
             let Some(v) = preset_option(r, want) else { continue };
             if r.value != v {
                 r.value = v;
                 later |= !r.live;
-                env = self.commit(key).or(env);
+                env |= self.commit(key);
             }
         }
         self.sync_quality();
@@ -852,12 +868,8 @@ impl Overlay {
                 q.value = next;
             }
         }
-        let n = match env {
-            Some(e) => format!("{e} is set: it wins over settings.cfg"),
-            None if later => "anti-aliasing next launch".into(),
-            None => "applied".into(),
-        };
-        self.notice = Some((format!("{}: {n}", p.0), 150));
+        let n = if later { "anti-aliasing next launch" } else { "applied" };
+        self.set_notice(&if env { BY_LAUNCH.into() } else { format!("{}: {n}", p.0) });
     }
 
     /// The launcher's settings window: no game to return to, so SESSION holds only "Close settings" (`action:quit`);
@@ -908,20 +920,36 @@ impl Overlay {
 
     /// The game's menu shows the rows of `page` from now on, or none.
     pub fn show(&mut self, page: Option<&str>) {
+        self.stop();
+        self.notice = None;
         self.menu = page.is_some_and(|p| self.select_page(p));
-        self.listen = None;
         if self.menu {
             self.fill_devices();
         }
     }
 
-    /// The rows of `page` as the menu shows them: only what the disc's font draws, no section titles.
-    pub fn lines(&self, page: &str) -> Vec<Line> {
-        let rows = self.pages.iter().filter(|p| p.name == page).flat_map(|p| &p.rows);
-        rows.filter(|r| !matches!(r.kind, Kind::Header)).map(|r| self.line(r)).collect()
+    /// Whatever a page of the menu started is over: a view, a press-to-bind, a remap pass. The rest is as after a close.
+    fn stop(&mut self) {
+        self.listen = None;
+        self.controls.stop();
+        if self.menu && std::mem::take(&mut self.open) {
+            self.owner.take().into_iter().for_each(|p| self.release(p));
+        }
     }
 
-    fn line(&self, r: &Row) -> Line {
+    /// The rows of `page` as the menu shows them: only what the disc's font draws, no section titles. None while a live
+    /// view has their place.
+    pub fn lines(&self, page: &str) -> Vec<Line> {
+        if self.controls.view.is_some() && page == crate::controls_page::PAGE {
+            return Vec::new();
+        }
+        let said = crate::controls_page::remap_prompt(&self.controls, self.listening()).or_else(|| self.notice.as_ref().map(|n| n.0.clone()));
+        let rows = self.pages.iter().filter(|p| p.name == page).flat_map(|p| &p.rows);
+        rows.filter(|r| !matches!(r.kind, Kind::Header)).map(|r| self.line(r, said.as_deref())).collect()
+    }
+
+    /// `said`: the notice of the moment, in place of every row's help.
+    fn line(&self, r: &Row, said: Option<&str>) -> Line {
         let text = |s: &str, max| if s.is_empty() { String::new() } else { fit(s, max) };
         let (value, now) = match r.key.as_str() {
             k if self.listening() == Some(k) => (self.prompt().into(), String::new()),
@@ -930,12 +958,14 @@ impl Overlay {
         };
         // 90: the owner's sentence about replays, the one text longer than two lines
         let mut help = text(if now.is_empty() { &r.help } else { &now }, 90);
-        if crate::display::launch_env(&r.key).is_some() {
-            help = "A launch option sets this one.".into();
+        let step = matches!(r.kind, Kind::Toggle | Kind::Choice(_) | Kind::Slider { .. });
+        if let Some(said) = said {
+            help = fit(said, 70);
+        } else if step && crate::display::launch_env(&r.key).is_some() {
+            help = BY_LAUNCH.into();
         } else if !r.live && !help.contains("Next launch") {
             help += " Next launch.";
         }
-        let step = matches!(r.kind, Kind::Toggle | Kind::Choice(_) | Kind::Slider { .. });
         Line { key: r.key.clone(), label: text(&r.label, 18), value: text(&value, 16), step, off: false, help }
     }
 
@@ -1073,9 +1103,14 @@ impl Overlay {
         found
     }
 
-    /// A on a row.
-    pub fn press_row(&mut self, key: &str) {
+    /// A on a row of the menu's page, on `port`. What reads a controller from then on has the overlay's masks: it is open
+    /// until that ends.
+    pub fn press_row(&mut self, key: &str, port: usize) {
+        use crate::controls_page::{BIND, CALIB, LIVE, REMAP};
         if self.select_row(key) {
+            if key.starts_with(BIND) || [LIVE, CALIB, REMAP].contains(&key) {
+                (self.open, self.owner) = (true, Some(port));
+            }
             self.press();
         }
     }
@@ -1126,6 +1161,16 @@ impl Overlay {
         }
     }
 
+    /// F1, or the combo on port `owner`.
+    fn call(&mut self, owner: Option<usize>) {
+        if self.opens == Opens::Page && (self.menu || !self.open) {
+            self.stop();
+            melee_modes::tu::mnsettings::request();
+        } else {
+            self.toggle_open(owner);
+        }
+    }
+
     fn toggle_open(&mut self, owner: Option<usize>) {
         self.open = !self.open;
         if self.open {
@@ -1159,21 +1204,16 @@ impl Overlay {
         }
     }
 
-    /// Save and report the row `key`'s new value (its notice, the caller's change).
-    /// Returns the `MELEE_<KEY>` that overrides the saved value, if one is set.
-    fn commit(&mut self, key: &str) -> Option<String> {
-        let Some(r) = self.pages.iter().flat_map(|p| p.rows.iter()).find(|r| r.key == key) else { return None };
+    /// Save and report the row `key`'s new value (its notice, the caller's change). True: a launch option overrides it.
+    fn commit(&mut self, key: &str) -> bool {
+        let Some(r) = self.pages.iter().flat_map(|p| p.rows.iter()).find(|r| r.key == key) else { return false };
         let (key, value, live) = (r.key.clone(), r.stored(), r.live);
-        let mut env = format!("MELEE_{}", key.to_ascii_uppercase());
-        let mut env_set = crate::display::launch_env(&key).is_some();
+        let mut env = crate::display::launch_env(&key).is_some();
         // Aspect ratio: its 16:9 is widescreen, so a launcher's MELEE_WIDESCREEN decides that part at the next launch when
         // it disagrees with the pick (display.rs resolve_aspect)
         let aspect = (key == "aspect").then(|| melee_gx::render::PresentAspect::parse(&value).unwrap_or_default());
-        if let (Some(a), Some(w), false) = (aspect, crate::display::launch_env("widescreen"), env_set) {
-            if matches!(w.trim().to_ascii_lowercase().as_str(), "1" | "on" | "yes" | "true") != a.wide() {
-                env = "MELEE_WIDESCREEN".into();
-                env_set = true;
-            }
+        if let (Some(a), Some(w)) = (aspect, crate::display::launch_env("widescreen")) {
+            env |= matches!(w.trim().to_ascii_lowercase().as_str(), "1" | "on" | "yes" | "true") != a.wide();
         }
         // the CONTROLS page's own rows live in its files (controls_page.rs), not settings.cfg
         // (a CONTROLS port row in an online fight is refused: not saved either, controls_page::apply)
@@ -1189,13 +1229,12 @@ impl Overlay {
         // the camera widescreen mode is fixed for the run: 16:9 on / off waits for the next launch (the fit is live)
         let later = aspect.is_some_and(|a| melee_engine::view::camera_mode() && a.wide() != melee_engine::view::widescreen());
         // a live change shows itself; only a change that waits (or that the environment overrides) gets a notice
-        if env_set || !live || later {
-            let n = if env_set { format!("{env} is set: it wins over settings.cfg") } else { "saved: next launch".into() };
-            self.notice = Some((n, 150));
+        if env || !live || later {
+            self.set_notice(if env { BY_LAUNCH } else { "Saved. Next launch." });
         }
         eprintln!("settings overlay: {key} = {value}{}", if live { " (live)" } else { " (next launch)" });
         self.changes.push(Change { key, value, live });
-        env_set.then_some(env)
+        env
     }
 
     /// The input boundary. `live`: this tick's controller pads (not a replay's); `four`: what the game gets, masked
@@ -1226,22 +1265,25 @@ impl Overlay {
             self.prev[p] = live[p].button;
         }
         let before = (self.open, self.owner);
+        if self.menu && self.listen.is_none() && !self.controls.busy() {
+            self.stop();
+        }
         // a CONTROLS view / press-to-bind let its device go (B held at its exit, the input check's held B): that port
         // keeps its held buttons and sticks from the game until released, as a close does (not the owner: masked)
         let mp = self.controls.mask_port;
         if let Some(p) = self.last_mask_port.filter(|&p| mp != Some(p) && self.owner != Some(p)) {
-            self.release(live, p);
+            self.release(p);
         }
         self.last_mask_port = mp;
         if f1 && !self.f1_prev {
-            self.toggle_open(None);
+            self.call(None);
         }
         self.f1_prev = f1;
         let mut opened_now = false;
         let mut combo = None;
         for p in 0..4 {
             if live[p].err == PAD_ERR_NONE && edges[p] & PAD_BUTTON_START != 0 && live[p].button & PAD_BUTTON_DOWN != 0 {
-                self.toggle_open(Some(p));
+                self.call(Some(p));
                 opened_now = true;
                 combo = Some(p);
                 if mask {
@@ -1259,7 +1301,7 @@ impl Overlay {
             for p in 0..4 {
                 // and the CONTROLS device a view or a press-to-bind was reading (its port is still masked this tick)
                 if before.1 == Some(p) || combo == Some(p) || (before.0 && mp == Some(p)) {
-                    self.release(live, p);
+                    self.release(p);
                     if mask {
                         self.neutral(four, p);
                     }
@@ -1419,7 +1461,7 @@ impl Overlay {
             self.toggle_open(None);
             // the owner's pad only (a keyboard close of a menu no pad took leaves every pad alone)
             if let Some(o) = owner {
-                self.release(live, o);
+                self.release(o);
             }
         }
         // while open the owner's port is the overlay's (an exclusive capture), and the device a CONTROLS view, a
@@ -1434,8 +1476,8 @@ impl Overlay {
 
     /// Port `p` was let go by a close: its held buttons stay from the game until released, its sticks and triggers
     /// until back at rest (a stick held in the menu is no input for the match underneath).
-    fn release(&mut self, live: &[PADStatus; 4], p: usize) {
-        self.swallow[p] = live[p].button;
+    fn release(&mut self, p: usize) {
+        self.swallow[p] = self.prev[p];
         self.guard[p] = GUARD_TICKS;
     }
 
@@ -1451,8 +1493,21 @@ impl Overlay {
     pub fn draw(&mut self, b: &mut Batch, a: &mut Atlas) {
         let a = &*a;
         let t = &theme::THEMES[0];
-        if !self.open {
+        if !self.open || self.menu {
             self.last_quads = 0;
+            if self.menu && self.controls.view.is_some() {
+                // in the page's frame and its colours; what the page would say about a row is said here
+                let mut p = Pen::new(0xFFFF);
+                p.layer = cmd::LAYER_MODAL;
+                let ink = crate::controls_view::Ink { text: 0xFFFFFFFF, muted: 0xCABC9FFF, accent: 0xFFC828FF, div: 0x202438FF, font: cmd::TEXT_SIS };
+                crate::controls_view::draw(&self.controls, b, a, &p, ink, 145.0, 108.0, 350.0, 272.0);
+                let said = self.notice.as_ref().map_or_else(|| crate::controls_view::hint(&self.controls), |n| n.0.clone());
+                let said = said.replacen(". ", ".\n", 1); // on two lines, as the page has its own (menu_parts.rs `wrap`)
+                for (i, l) in said.lines().enumerate() {
+                    let y = 410.0 - 10.65 * said.lines().count() as f32 + 21.3 * i as f32;
+                    b.text(&p, a, 144.0, y, ROLE_VALUE | cmd::TEXT_SIS | 19 << 16, 0xAAAAAAFF, cmd::ALIGN_LEFT, 0.0, l);
+                }
+            }
             if !self.voice_notice.is_empty() {
                 // Hero's muted notice: bottom left, one line, the theme's panel with a warm mark
                 let mut p = Pen::new(0xFFFF);
@@ -1516,7 +1571,7 @@ impl Overlay {
         b.rect(&p, a, x + 10.0, y + 62.0, w - 20.0, 1.0, div, 0.0);
         if self.controls.view.is_some() && self.page_name() == crate::controls_page::PAGE {
             // a CONTROLS live view in place of the rows (controls_view.rs), its own line in the help's place
-            let ink = crate::controls_view::Ink { text, muted, accent, div };
+            let ink = crate::controls_view::Ink { text, muted, accent, div, font: 0 };
             crate::controls_view::draw(&self.controls, b, a, &p, ink, x, y + 70.0, w, h - 70.0 - 50.0);
             b.rect(&p, a, x + 10.0, y + h - 46.0, w - 20.0, 1.0, div, 0.0);
             b.text(&p, a, x + 14.0, y + h - 38.0, cmd::ROLE_LABEL, muted, cmd::ALIGN_LEFT, w - 28.0, &crate::controls_view::hint(&self.controls));
@@ -1731,11 +1786,11 @@ mod tests {
         for (r, l) in o.pages.iter().flat_map(|p| p.rows.iter().zip(o.lines(p.name))) {
             assert_eq!(l.help.ends_with(" Next launch."), !r.live, "{}", r.key);
         }
-        for (page, key, name) in [("GAME", "ledge_grab_limit", "MELEE_LEDGE_GRAB_LIMIT"), ("VIDEO", "interp_mode", "MELEE_INTERP_MODE")] {
+        for (page, key, name, decides) in [("GAME", "ledge_grab_limit", "MELEE_LEDGE_GRAB_LIMIT", true), ("VIDEO", "interp_mode", "MELEE_INTERP_MODE", true), ("SESSION", "quit", "MELEE_QUIT", false)] {
             std::env::set_var(name, "1");
             let l = o.lines(page).into_iter().find(|l| l.key == key).unwrap();
             std::env::remove_var(name);
-            assert_eq!(l.help, "A launch option sets this one.");
+            assert_eq!(l.help == "A launch option sets this one.", decides, "{key}");
         }
     }
 
@@ -1752,7 +1807,7 @@ mod tests {
         for key in ["vsync", "fps_cap", "interp", "render_scale", "aspect", "msaa"] {
             o.notice = None;
             assert!(o.step_row(key, 1));
-            assert!(o.notice.iter().all(|n| n.0 == "saved: next launch"), "{key}: {:?}", o.notice);
+            assert!(o.notice.iter().all(|n| n.0 == "Saved. Next launch."), "{key}: {:?}", o.notice);
         }
     }
 
@@ -2073,6 +2128,113 @@ mod tests {
         assert_eq!((four[0].button, four[1].button), (0, 0), "both keep their held buttons from the game");
     }
 
+    /// `mnsettings::asked` is the whole program's: one test at a time.
+    static ASKED: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// The combo and F1 with `opens`. One tick each: whether the overlay is open, whether the pages are asked for, and
+    /// what the game gets of port 2's buttons.
+    fn calls(opens: Opens) -> impl FnMut(u16, bool) -> (bool, bool, u16) {
+        let mut o = Overlay::new(40);
+        o.opens = opens;
+        move |b, f1| {
+            let live = [pad(0), pad(b), pad(0), pad(0)];
+            let mut four = live;
+            assert_eq!(o.input(&live, &mut four, true, f1, &[]), o.open);
+            (o.open, melee_modes::tu::mnsettings::asked(), four[1].button)
+        }
+    }
+    const COMBO: u16 = PAD_BUTTON_DOWN | PAD_BUTTON_START;
+
+    #[test]
+    fn f1_on_a_menu_asks_for_the_page() {
+        let _one = ASKED.lock();
+        let mut tick = calls(Opens::Page);
+        assert_eq!(tick(PAD_BUTTON_DOWN, false), (false, false, PAD_BUTTON_DOWN));
+        assert_eq!(tick(COMBO, false), (false, true, 0));
+        assert_eq!(tick(COMBO, false), (false, false, 0), "held: not the menu's, and no second request");
+        tick(0, false);
+        assert_eq!(tick(PAD_BUTTON_START, false), (false, false, PAD_BUTTON_START), "a new press goes through");
+        assert_eq!(tick(PAD_BUTTON_START, true), (false, true, PAD_BUTTON_START));
+        assert_eq!(tick(0, true), (false, false, 0), "F1 held");
+    }
+
+    #[test]
+    fn f1_elsewhere_opens_the_list() {
+        let _one = ASKED.lock();
+        let mut tick = calls(Opens::List);
+        assert_eq!(tick(0, true), (true, false, 0));
+        tick(0, false);
+        assert_eq!(tick(0, true), (false, false, 0));
+        tick(PAD_BUTTON_DOWN, false);
+        assert_eq!(tick(COMBO, false), (true, false, 0));
+    }
+
+    /// What a page of the menu starts has the pad that started it, until it ends by itself, after its time, with B or
+    /// with the page. Another pad plays on all the while, and nothing is held back later.
+    #[test]
+    fn a_binding_from_the_page_masks_and_ends_clean() {
+        use crate::controls_page::{self as cp, CALIB, LISTEN_TICKS, LIVE, REMAP};
+        use melee_platform::aurora::{NativeButton as N, RawGamepad};
+        use melee_platform::pad_read::{GamepadSource, InputMode};
+        use melee_platform::profiles::Family;
+        let dir = std::env::temp_dir().join(format!("page_bind_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut pads = melee_platform::PadSystem::build(InputMode::Devices, None, GamepadSource::Fixed(Default::default()), None);
+        pads.set_ignore_adapter(true);
+        let mut o = Overlay::new(40);
+        o.save = false;
+        o.controls.bindings_file = Some(dir.join("port-settings.ini"));
+        o.controls.profiles_file = Some(dir.join("controllers.ini"));
+        // one tick in the game's order: port 1 holds `button`, its stick at `x`, and presses A on the row `row`; port 2
+        // holds up. Returns port 1's button and stick, before and after the masks
+        let mut tick = |o: &mut Overlay, button: Option<N>, x: i16, row: Option<&str>| {
+            let pad = |b: Option<N>, left_x| Some(RawGamepad { family: Family::XInput, name: "Xbox".into(), buttons: b.into_iter().collect(), left_x, ..Default::default() });
+            pads.gamepads = GamepadSource::Fixed([pad(button, x), pad(Some(N::DpadUp), 0), None, None]);
+            let mut live = [PADStatus::zeroed(); 4];
+            pads.read(&mut live);
+            let mut four = live;
+            o.input(&live, &mut four, true, false, &[]);
+            row.into_iter().for_each(|r| o.press_row(r, 0));
+            let changes = o.take_changes();
+            cp::tick(o, &mut pads, &live, &changes);
+            assert_eq!((four[1].button, live[1].button != 0), (live[1].button, true), "port 2");
+            [live, four].map(|p| (p[0].button, p[0].stickX))
+        };
+        let bind = &*format!("{}0", cp::BIND);
+        let wait = LISTEN_TICKS as usize;
+        // the row, the button held soon after, the tick the page goes, and the ticks it all takes
+        for (row, button, leave, ticks) in [
+            (bind, Some(N::West), 0, 6),
+            (bind, None, 0, wait + 2),
+            (LIVE, Some(N::East), 0, 6),
+            (CALIB, Some(N::East), 0, 6),
+            (REMAP, None, 0, 2 * wait + 6),
+            (bind, None, 4, 5),
+            (LIVE, None, 4, 5),
+            (CALIB, None, 4, 5),
+            (REMAP, None, 4, 5),
+        ] {
+            o.show(Some(cp::PAGE));
+            tick(&mut o, None, 0, None);
+            tick(&mut o, None, 30000, Some(row));
+            assert!(o.open, "{row}");
+            for t in 1..=ticks {
+                if t == leave {
+                    o.show(None);
+                }
+                let [live, game] = tick(&mut o, button.filter(|_| t > 2), 30000, None);
+                assert!(live.1 > 50 && game == (0, 0), "{row}, tick {t}: {game:?}");
+                assert_eq!(o.lines(cp::PAGE).is_empty(), o.controls.view.is_some());
+            }
+            assert!(!o.open && o.owner.is_none() && o.listening().is_none() && !o.controls.busy() && o.controls.mask_port.is_none(), "{row}");
+            tick(&mut o, None, 0, None);
+            let [live, game] = tick(&mut o, Some(N::North), 30000, None);
+            assert!(live.0 != 0 && game == live, "{row}: held back {game:?}");
+            tick(&mut o, None, 0, None);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Dec 7: Alt-Tab back into the game reclaimed the GC adapter ("resumed (window focused) - reclaiming"), and the
     /// overlay opened on its own: the ports read "no controller" while the adapter was suspended, and the first reports
     /// after the reopen counted as a D-pad Down + Start press. A pad that just reconnected gives no presses for a
@@ -2280,6 +2442,7 @@ mod tests {
         pads.ui_key_pressed = Some(KeyCode::KeyM);
         tick(&mut o, &mut pads, 0, &[]);
         assert_eq!(pads.keyboard[0].buttons.iter().find(|b| b.1 == PAD_BUTTON_X).map(|b| b.0), Some(KeyCode::KeyM));
+        assert_eq!(pads.ui_key_pressed, Some(KeyCode::KeyM), "held on, it does not repeat into the pads");
         let ps = std::fs::read_to_string(dir.join("port-settings.ini")).unwrap();
         assert!(ps.contains("key_X 77") && ps.contains("key_A 32"), "{ps}");
         // no keyboard table yet (the settings window, a pad-script run): the page starts from the default layout, so one
@@ -2474,7 +2637,7 @@ mod tests {
         step(&mut o, &mut pads, &base, &[A]);
         step(&mut o, &mut pads, &base, &[]);
         assert_eq!(o.listening(), Some(format!("{}0", cp::BIND).as_str()));
-        assert!(cp::remap_prompt(&o.controls, o.listening()).is_some_and(|p| p.contains("1/12") && p.contains("press A")));
+        assert!(cp::remap_prompt(&o.controls, o.listening()).is_some_and(|p| p.contains("1 of 12") && p.contains("press A")));
         let press = |b: NativeButton| {
             let mut g = base.clone();
             g.buttons.insert(b);

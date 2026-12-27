@@ -9,15 +9,20 @@ Off by default. `MELEE_NUCLEUS_PAGE=1` turns it on. Off, the main menu is the re
 
 | Variable | Use |
 |---|---|
-| `MELEE_NUCLEUS_PAGE=1` | the row and the page |
+| `MELEE_NUCLEUS_PAGE=1` | our rows on the menus, and the pages behind them |
 | `MELEE_NUCLEUS_API`, `MELEE_NUCLEUS_DIR` | the site and the catalogue folder. Tests use a 127.0.0.1 address (`tools/rust-port/nucleus/fixture.py` is a made-up site) and a fresh folder, never the real site |
 | `MELEE_NUCLEUS_PERF=1` | pump and frame times in the log, every 600 frames |
 
 ## How it fits together
 
-- `melee_modes/src/tu/mnnucleus.rs`: the list. `mnnucleus_options.rs`: Sort and filter (Y). `mnnucleus_search.rs` and
-  `name_keyboard.rs`: Search (Z), the retail name-entry keyboard. `menu_rows.rs`: the main menu's row.
+- `melee_modes/src/tu/mnnucleus.rs`: the list, and the menu's own panel behind every page of ours (`ours`: light, title).
+- `melee_modes/src/tu/mnrows.rs`: a page of rows on the rules page's plates, four or seven at a time. A `Screen` says what
+  its rows read and do; `mnnucleus_options.rs` is the one for Sort and filter (Y).
+- `mnnucleus_search.rs` and `name_keyboard.rs`: Search (Z), the retail name-entry keyboard.
+- `melee_modes/src/tu/menu_rows.rs`: the table of our rows on the game's own menus (NUCLEUS, LAB), and what a row asks the
+  host to start (`Host`, answered by `browser.rs`). A row that cannot start now is dim and says why.
 - `melee_modes/src/tu/nucleus_page.rs`: what the page asks for and what it is given. Plain data, no game or host types.
+- `melee_modes/src/tu/menu_parts.rs`: what every menu screen of ours draws with, and the list's cursor.
 - `melee/src/nucleus_page_host.rs`: answers the page from the engine (`melee/src/nucleus/`).
 - Network, disk and picture decoding run on the engine's threads. The game thread only uses `try_lock`; if the engine
   is busy the page keeps what it has and asks again next frame.
@@ -49,7 +54,7 @@ A installs; on a mod that waits or loads it cancels; on an installed one it turn
 ## The check
 
 ```
-EXE=<melee.exe> CARD=<folder with USA/Card A> OUT=<folder outside the repo> bash tools/rust-port/nucleus/page_check.sh [rounds|frames|match|norand]
+EXE=<melee.exe> CARD=<folder with USA/Card A> OUT=<folder outside the repo> bash tools/rust-port/nucleus/page_check.sh [rounds|frames|match|norand|visit NAME]
 ```
 
 `GW_ISO_VANILLA` must be set. It starts its own made-up site on 127.0.0.1 and stops it by PID. It prints
@@ -61,6 +66,9 @@ EXE=<melee.exe> CARD=<folder with USA/Card A> OUT=<folder outside the repo> bash
   interval p99 within 16.7 ms plus the plain menu's own jitter in the same run plus 0.5 ms (`SLACK_MS`);
 - a match after a visit loads and runs 600 frames;
 - no `HSD_Rand` in the page's files.
+
+`visit NAME` is for one screen at a time and only runs when asked for: it plays `NAME_pad.txt` and looks for that file's
+`# want:` lines in the log.
 
 Use a release build for `frames`, on a PC that is not busy. Screenshots cost about 190 ms each, so take none while timing.
 The frames check compares p99, so it does not catch one long frame.

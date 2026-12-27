@@ -13,32 +13,29 @@
 
 use super::gm_1A36::gm_GetButtonsTriggered;
 use super::hsd::{sfxBack, sfxForward, sfxMove};
+use super::menu_parts::{desc_at, drop_left, gobj_free, gobj_new, joint_no, load, places, proc_new, put, show, swap_proc, text, texts_free, width, Bar, Left, Picture, CREAM, DIM, GOLD, WHITE, Z};
 use super::menu_rows::NUCLEUS_SEL;
 use super::mnevent::ext::{
-    lbArchive_LoadSections, lbAudioAx_80024030, mn_80229624, mn_80229894, mn_8022EC18, mn_8022ED6C, GObj_Create, GObj_InitUserData, GObj_SetupGXLink,
-    HSD_GObjFree, HSD_GObjObject_80390A70, HSD_GObjProc_RemoveProc, HSD_GObj_JObjCallback, HSD_GObj_SetupProc, HSD_JObjAddAnimAll, HSD_JObjAnimAll,
-    HSD_JObjClearFlagsAll, HSD_JObjLoadJoint, HSD_JObjReqAnimAll, HSD_JObjSetFlagsAll,
+    lbArchive_LoadSections, lbAudioAx_80024030, mn_80229624, mn_80229894, mn_8022EC18, mn_8022ED6C, GObj_SetupGXLink, HSD_GObjFree,
+    HSD_GObjObject_80390A70, HSD_GObj_JObjCallback, HSD_JObjLoadJoint,
 };
-use super::mnmain::{line_sis, mn_804A04F0, mn_804D6BB4, mn_804D6BB8, mn_804D6BC8, MenMainPanel_Top};
+use super::mnmain::{mn_804A04F0, mn_804D6BB8, mn_804D6BC8, MenMainPanel_Top};
+use super::mnrows::{self, MENU_KIND_ROWS};
 use super::nucleus_card::{card_joint, card_joint_shape, first_tobj, set_card_image, Shape};
 use super::nucleus_page::{fit, host, rgba_to_gx, Feed, Host, Net, Page, PageQuery, Tab, LINES, PIC_H, PIC_W, TABS};
 use core::ptr::{addr_of, addr_of_mut, null, null_mut};
 use core::sync::atomic::{AtomicBool, Ordering};
-use melee_runtime::tu::gobj_native::{HSD_GObj_804D783C, HSD_GObj_CurrentInvokedProc, HSD_GObj_JObjKind};
-use melee_runtime::tu::hsd_3A64::{HSD_SisLib_803A6754, HSD_SisLib_803A67EC, HSD_SisLib_803A6B98, HSD_SisLib_803A70A0, HSD_SisLib_803A74F0};
-use melee_runtime::tu::hsd_3A76::HSD_SisLib_8040CB00;
-use melee_runtime::tu::sislib::{HSD_SisLib_803A5ACC, HSD_SisLib_803A5CC4, HSD_SisLib_803A6368, HSD_SisLib_804D7978};
+use melee_runtime::tu::gobj_native::HSD_GObj_JObjKind;
+use melee_runtime::tu::hsd_3A64::{HSD_SisLib_803A6B98, HSD_SisLib_803A74F0};
 use melee_types::*;
 use std::vec::Vec;
 
 /// The page's `cur_menu`: a kind the retail menu never enters (row 10 of `mn_803EB6B0` is empty).
 pub const MENU_KIND_NUCLEUS: u8 = 10;
-/// The Sort and filter page's: also empty, and never entered.
-pub const MENU_KIND_OPTIONS: u8 = 11;
+/// The replay list's, empty as well.
+const MENU_KIND_REPLAYS: u8 = 14;
 /// The name-entry keyboard's own, while the search has it.
 const MENU_KIND_NAMES: u8 = 0x12;
-/// Whose panel windows the page plays.
-const MENU_KIND_EVENT: usize = 7;
 
 // Event Match's animation settings (mnEvent_803EF740, 74C, 758): our copies
 static mut ENTER: AnimLoopSettings = AnimLoopSettings { start_frame: 0.0, end_frame: 0.0, loop_frame: -0.1 };
@@ -46,7 +43,6 @@ static mut LEAVE: AnimLoopSettings = AnimLoopSettings { start_frame: 0.0, end_fr
 static mut IDLE: AnimLoopSettings = AnimLoopSettings { start_frame: 0.0, end_frame: 199.0, loop_frame: 0.0 };
 
 // ---- layout, in menu units (y up; SIS texts take -y). All of it is on Event Match's z 17 plane.
-pub(super) const Z: f32 = 17.0;
 /// The table: Event Match's height, narrower.
 const TABLE: [f32; 4] = [-12.45, -5.89, 4.0, 6.12];
 /// The width of its frame, and of the texture's.
@@ -87,13 +83,6 @@ const HINT_STEP: f32 = 0.95;
 /// Small enough to end clear of the panel's inner frame, which slants in here.
 const HINT_FONT: f32 = 0.0205;
 const HINTS: [&str; 2] = ["Y: Sort and filter", "Z: Search"];
-const STATUS_BUF: usize = 256;
-
-pub(super) const CREAM: GXColor = GXColor { r: 0xca, g: 0xbc, b: 0x9f, a: 0xff };
-pub(super) const GOLD: GXColor = GXColor { r: 0xff, g: 0xc8, b: 0x28, a: 0xff };
-pub(super) const DIM: GXColor = GXColor { r: 0x86, g: 0x8a, b: 0xa8, a: 0xff };
-pub(super) const WHITE: GXColor = GXColor { r: 0xff, g: 0xff, b: 0xff, a: 0xff };
-pub(super) const BLACK: GXColor = GXColor { r: 0, g: 0, b: 0, a: 0xff };
 /// How long the page waits before it says "Loading mods...".
 const WAIT_FRAMES: u32 = 20;
 /// `gm_GetButtonsTriggered`'s Z (the menu's own input bits have none).
@@ -108,86 +97,6 @@ const THINK: usize = 0;
 const MODEL: usize = 1;
 const PLATES: usize = 2;
 
-unsafe extern "C" fn gobj_gone(slot: *mut core::ffi::c_void) {
-    *slot.cast::<*mut HSD_GObj>() = null_mut();
-}
-
-pub(super) unsafe fn gobj_new(slot: *mut *mut HSD_GObj, class: u16, p_link: u8) -> *mut HSD_GObj {
-    let g = GObj_Create(class, p_link, 0x80);
-    *slot = g;
-    GObj_InitUserData(g, 0, Some(gobj_gone), slot.cast());
-    g
-}
-
-pub(super) unsafe fn gobj_free(g: *mut HSD_GObj) {
-    if !g.is_null() {
-        HSD_GObjFree(g);
-    }
-}
-
-pub(super) unsafe fn proc_new(g: *mut HSD_GObj, f: unsafe extern "C" fn(*mut HSD_GObj)) {
-    let p = HSD_GObj_SetupProc(g, Some(f), 0);
-    (*p).set_flags_3(HSD_GObj_804D783C as u8);
-}
-
-/// The menu's texts are a linked list: is `t` still on it?
-pub(super) unsafe fn text_alive(t: *mut HSD_Text) -> bool {
-    let mut p = HSD_SisLib_804D7978;
-    while !p.is_null() {
-        if p == t {
-            return true;
-        }
-        p = (*p).next;
-    }
-    false
-}
-
-/// A picture in GX RGBA8, on a texture's alignment.
-#[repr(C, align(32))]
-#[derive(Clone, Copy)]
-struct Tile([u8; 64]);
-
-struct Picture {
-    tiles: Vec<Tile>,
-    desc: Box<HSD_ImageDesc>,
-}
-
-impl Picture {
-    fn new() -> Picture {
-        let mut tiles = vec![Tile([0; 64]); PIC_W * PIC_H / 16];
-        let image_ptr = tiles.as_mut_ptr().cast();
-        Picture { tiles, desc: Box::new(image_desc(image_ptr, PIC_W, PIC_H, 6)) }
-    }
-    fn write(&mut self, rgba: &[u8]) {
-        for (t, px) in self.tiles.iter_mut().zip(rgba_to_gx(rgba, PIC_W, PIC_H).chunks_exact(64)) {
-            t.0.copy_from_slice(px);
-        }
-        self.forget();
-    }
-    /// The GX bridge copies a texture once per address and keeps the copy (`GXInvalidateTexAll` does nothing in this
-    /// port): drop it, or the next picture at this address shows the old one. The renderer only reads its own copies,
-    /// taken on this thread at the draw, so neither this nor freeing the buffer pulls anything from under it.
-    fn forget(&mut self) {
-        texels_changed(self.tiles.as_mut_ptr().cast(), self.tiles.len() * 64);
-    }
-}
-
-impl Drop for Picture {
-    fn drop(&mut self) {
-        self.forget();
-    }
-}
-
-/// Texture memory was written, or is about to be freed.
-fn texels_changed(at: *mut u8, len: usize) {
-    // `gxbridge::forget_range`, behind the hook the movie player uses
-    melee_runtime::tu::lbmthp::ext::DCStoreRange(at.cast(), len as u32);
-}
-
-fn image_desc(image_ptr: *mut u8, w: usize, h: usize, format: u32) -> HSD_ImageDesc {
-    HSD_ImageDesc { image_ptr, width: w as u16, height: h as u16, format: format as _, mipmap: 0, minLOD: 0.0, maxLOD: 0.0 }
-}
-
 #[derive(Default)]
 struct Texts {
     rows: *mut HSD_Text,
@@ -196,50 +105,6 @@ struct Texts {
     count: *mut HSD_Text,
     filters: *mut HSD_Text,
     hints: *mut HSD_Text,
-}
-
-/// Free these texts; how many are still there afterwards.
-pub(super) unsafe fn texts_free(texts: &[*mut HSD_Text]) -> usize {
-    for &t in texts.iter().filter(|t| !t.is_null()) {
-        HSD_SisLib_803A5CC4(t);
-    }
-    texts.iter().filter(|&&t| !t.is_null() && text_alive(t)).count()
-}
-
-/// The description bar: a name in its grey header and up to two lines below.
-pub(super) struct Bar {
-    pub title: *mut HSD_Text,
-    pub status: *mut HSD_Text,
-    /// The disc's own description line, whose header `line_sis` copies.
-    retail_line: *mut u8,
-    buf: Box<[u8; STATUS_BUF]>,
-    shown: (String, String),
-}
-
-impl Bar {
-    pub fn new() -> Bar {
-        Bar { title: null_mut(), status: null_mut(), retail_line: null_mut(), buf: Box::new([0; STATUS_BUF]), shown: Default::default() }
-    }
-
-    pub unsafe fn build(&mut self) {
-        // Event Match's two lines, and the name where it has the event's record
-        self.title = text(-9.3, 6.9, 0.03, BLACK);
-        (*self.title).default_fitting = 1;
-        (*self.title).box_size_x = 18.6 / 0.03;
-        HSD_SisLib_803A6B98(self.title, 0.0, 0.0, Some(""));
-        self.status = HSD_SisLib_803A5ACC(0, mn_804D6BB4 as i32, -9.5, 8.0, Z, 364.68332, 38.38772);
-        (*self.status).font_size = Vec2 { x: 0.0521, y: 0.0521 };
-        HSD_SisLib_803A6368(self.status, 0x155);
-        self.retail_line = (*self.status).sis_buffer;
-    }
-
-    pub unsafe fn set(&mut self, title: String, line: String) {
-        put(self.title, 0, &mut self.shown.0, title);
-        if line != self.shown.1 {
-            (*self.status).sis_buffer = line_sis(self.retail_line, wrap(&line).as_bytes(), self.buf.as_mut_ptr());
-            self.shown.1 = line;
-        }
-    }
 }
 
 /// What the texts read now, so only a change is written.
@@ -277,28 +142,6 @@ struct View {
     left: Option<Left>,
 }
 
-/// A screen that was left: how many of its texts outlived it, and the frames spent waiting for its objects to go.
-pub(super) struct Left {
-    pub texts: usize,
-    pub frames: u32,
-}
-
-/// Once the engine has destroyed the objects of a screen that was left (or after a second), drop its `view` and report.
-pub(super) unsafe fn drop_left<V>(name: &str, view: &mut Option<V>, left: fn(&mut V) -> &mut Option<Left>, gobjs: &[*mut HSD_GObj], now: bool) {
-    let Some(l) = view.as_mut().and_then(|v| left(v).as_mut()) else { return };
-    l.frames += 1;
-    let live = gobjs.iter().filter(|g| !g.is_null()).count();
-    if live == 0 || l.frames > 60 || now {
-        let texts = l.texts;
-        eprintln!("nucleus {name}: closed, gobjs {live}, texts {texts}");
-        let gone = view.take();
-        if live != 0 || texts != 0 {
-            // something of ours is still there and may still draw: it keeps the pictures and the line buffer
-            core::mem::forget(gone);
-        }
-    }
-}
-
 static mut VIEW: Option<View> = None;
 /// From the page's opening until the main menu takes input again, whichever of its screens is up.
 static UP: AtomicBool = AtomicBool::new(false);
@@ -312,7 +155,7 @@ static mut AWAY: Option<Page> = None;
 static mut CON_EV: StaticModelDesc = StaticModelDesc { joint: null_mut(), animjoint: null_mut(), matanim_joint: null_mut(), shapeanim_joint: null_mut() };
 
 /// The main menu's NUCLEUS row was picked. The caller frees its own think object, as for any page.
-pub unsafe fn open() {
+pub unsafe fn open() -> bool {
     finish_now();
     UP.store(true, Ordering::Relaxed);
     let page = Page::new(LAST.clone().unwrap_or_default());
@@ -321,6 +164,7 @@ pub unsafe fn open() {
     }
     start(page, 0x14);
     eprintln!("nucleus page: open");
+    true
 }
 
 /// Back from the Sort and filter page or the keyboard, which frees its own objects. The list is as it was left; another
@@ -370,7 +214,7 @@ unsafe fn start(page: Page, delay: u8) {
         waited: 0,
         want: 0,
         lit: false,
-        pics: [Picture::new(), Picture::new()],
+        pics: [Picture::new(PIC_W, PIC_H, 6), Picture::new(PIC_W, PIC_H, 6)],
         next_pic: 0,
         neutral: null_mut(),
         turn: 0.0,
@@ -409,19 +253,19 @@ pub unsafe fn tick() {
     if mn_804A04F0.cur_menu as i32 == MENU_KIND_MAIN as i32 && mn_804D6BC8.cooldown == 0 {
         UP.store(false, Ordering::Relaxed);
     }
-    super::mnnucleus_options::tick();
+    mnrows::tick();
     super::mnnucleus_search::tick();
     tick_list(false);
 }
 
 unsafe fn tick_list(now: bool) {
-    drop_left("page", &mut VIEW, |v| &mut v.left, &*addr_of!(GOBJS), now);
+    drop_left("nucleus page", &mut VIEW, |v| &mut v.left, &*addr_of!(GOBJS), now);
 }
 
 /// The scene is ending, or the page is opened again before the last visit was cleared away: free everything now.
 pub unsafe fn finish_now() {
     UP.store(false, Ordering::Relaxed);
-    super::mnnucleus_options::finish_now();
+    mnrows::finish_now();
     super::mnnucleus_search::finish_now();
     if let Some(h) = AWAY.take().and(host()) {
         (h.close)();
@@ -557,8 +401,8 @@ impl View {
             if !self.lit && self.page.accepts_pic(key) {
                 let p = &mut self.pics[self.next_pic];
                 self.next_pic ^= 1;
-                p.write(&px);
-                set_card_image(part(PICTURE), &mut *p.desc);
+                p.write(&rgba_to_gx(&px, PIC_W, PIC_H));
+                set_card_image(part(PICTURE), p.desc());
                 self.lit = true;
                 self.turn = CARD_TURN;
             }
@@ -662,64 +506,23 @@ fn waiting_line(page: &Page, waited: u32) -> String {
     if page.loading() && waited < WAIT_FRAMES { String::new() } else { page.status() }
 }
 
-pub(super) unsafe fn text(x: f32, y: f32, font: f32, color: GXColor) -> *mut HSD_Text {
-    let t = HSD_SisLib_803A6754(0, mn_804D6BB4 as i32);
-    (*t).pos_x = x;
-    (*t).pos_y = y;
-    (*t).pos_z = Z;
-    (*t).font_size = Vec2 { x: font, y: font };
-    (*t).default_kerning = 1;
-    (*t).text_color = color;
-    t
-}
-
-pub(super) unsafe fn put(t: *mut HSD_Text, entry: usize, old: &mut String, new: String) {
-    if *old != new {
-        HSD_SisLib_803A70A0(t, entry as i32, Some(&new));
-        *old = new;
-    }
-}
-
-pub(super) unsafe fn show(j: *mut HSD_JObj, on: bool) {
-    if on {
-        HSD_JObjClearFlagsAll(j, JOBJ_HIDDEN as u32);
-    } else {
-        HSD_JObjSetFlagsAll(j, JOBJ_HIDDEN as u32);
-    }
-}
-
 /// Joint `n` of a GObj's model, depth first (the numbers Event Match uses).
 unsafe fn child(g: *mut HSD_GObj, n: i32) -> *mut HSD_JObj {
     joint_no((*g).hsd_obj.cast(), n)
 }
-pub(super) unsafe fn joint_no(tree: *mut HSD_JObj, n: i32) -> *mut HSD_JObj {
-    let mut j = null_mut();
-    // straight to the walk: the variadic way in allocates, and this runs for every part on every frame
-    melee_runtime::tu::lbspdisplay::lb_80011E24(tree, &raw mut j, &[n, -1]);
-    j
-}
-
 // ---- the models
 
 /// Event Match's list model, only for its scroll arrows: its character icon, score and row marks are hidden.
 unsafe fn build_arrows() {
     let g = gobj_new(addr_of_mut!(GOBJS[MODEL]), 6, 7);
-    let tree = HSD_JObjLoadJoint(CON_EV.joint);
+    let tree = load(addr_of!(CON_EV));
     HSD_GObjObject_80390A70(g, HSD_GObj_JObjKind, tree.cast());
     GObj_SetupGXLink(g, Some(HSD_GObj_JObjCallback), 4, 0x80);
-    HSD_JObjAddAnimAll(tree, CON_EV.animjoint, CON_EV.matanim_joint, CON_EV.shapeanim_joint);
-    HSD_JObjReqAnimAll(tree, 0.0);
-    HSD_JObjAnimAll(tree);
     for n in [4, 6, 10, 12] {
         show(joint_no(tree, n), false);
     }
     super::hsd::HSD_JObjSetTranslateX(joint_no(tree, 1), ARROWS_X);
     proc_new(g, model_enter);
-}
-
-pub(super) unsafe fn swap_proc(g: *mut HSD_GObj, f: unsafe extern "C" fn(*mut HSD_GObj)) {
-    HSD_GObjProc_RemoveProc(HSD_GObj_CurrentInvokedProc);
-    proc_new(g, f);
 }
 
 /// Whether the menu has moved on; the model then starts its exit.
@@ -873,29 +676,17 @@ impl View {
     }
 }
 
-/// Joint `left` of a model, depth first (as [`joint_no`]), with its material animation where the model has one.
-unsafe fn desc_at(mut j: *mut HSD_Joint, mut m: *mut HSD_MatAnimJoint, left: &mut usize) -> Option<(*mut HSD_Joint, *mut HSD_MatAnimJoint)> {
-    while !j.is_null() {
-        if *left == 0 {
-            return Some((j, m));
-        }
-        *left -= 1;
-        if (*j).flags & JOBJ_INSTANCE as u32 == 0 {
-            let c = desc_at((*j).child, if m.is_null() { m } else { (*m).child }, left);
-            if c.is_some() {
-                return c;
-            }
-        }
-        j = (*j).next;
-        m = if m.is_null() { m } else { (*m).next };
-    }
-    None
-}
-
 // ---- the menu's panel, from mnmain's fn_80229BF4
 
-fn ours(kind: u8) -> bool {
-    matches!(kind, MENU_KIND_NUCLEUS | MENU_KIND_OPTIONS) && super::menu_rows::nucleus_enabled()
+/// A page of ours: the main menu row it is behind, whose light and title it has, and the menu whose panel windows it plays.
+unsafe fn ours(kind: u8) -> Option<(i32, MenuKind)> {
+    match kind {
+        _ if !super::menu_rows::nucleus_enabled() => None,
+        MENU_KIND_NUCLEUS => Some((NUCLEUS_SEL, MENU_KIND_EVENT)),
+        MENU_KIND_ROWS => mnrows::SCREEN.map(|s| (s.light, if s.shown == 7 { MENU_KIND_RULES } else { MENU_KIND_EVENT })),
+        MENU_KIND_REPLAYS => Some((SEL_MAIN_DATA as i32, MENU_KIND_EVENT)),
+        _ => None,
+    }
 }
 
 /// The search has the name-entry keyboard, its panel and its light.
@@ -903,9 +694,9 @@ unsafe fn searching(kind: u8) -> bool {
     kind == MENU_KIND_NAMES && super::mnnucleus_search::active()
 }
 
-/// The panel window a menu kind plays: our pages take Event Match's.
-pub fn panel_kind(kind: usize) -> usize {
-    if ours(kind as u8) { MENU_KIND_EVENT } else { kind }
+/// The panel window a menu kind plays.
+pub unsafe fn panel_kind(kind: usize) -> usize {
+    ours(kind as u8).map_or(kind, |p| p.1 as usize)
 }
 
 /// Our pages follow each other without the panel's enter and exit windows, which come from and go to a list of plates.
@@ -918,7 +709,7 @@ pub enum Cut {
     Idle,
 }
 pub unsafe fn panel_cut(from: u8, to: u8) -> Cut {
-    match (ours(from), ours(to)) {
+    match (ours(from).is_some(), ours(to).is_some()) {
         (true, true) => Cut::Same,
         (true, false) if searching(to) => Cut::Idle,
         // retail never goes from the names to a page of ours
@@ -927,9 +718,9 @@ pub unsafe fn panel_cut(from: u8, to: u8) -> Cut {
     }
 }
 
-/// Whether a menu kind has the page's light.
-pub unsafe fn lights(kind: u8) -> bool {
-    ours(kind) || searching(kind)
+/// The main menu row whose light a page of ours has.
+pub unsafe fn light(kind: u8) -> Option<i32> {
+    ours(kind).map(|p| p.0).or(searching(kind).then_some(NUCLEUS_SEL))
 }
 
 /// What we changed on the panel this frame, put back before its next animation step, so the menu's own animation always
@@ -959,12 +750,10 @@ pub unsafe fn panel_forget() {
 }
 
 /// `kind`: whose window the panel is in. On our pages: no "subject" strip, no Event Match table or side plate; the tab
-/// reads Main Menu, then Nucleus. The search's keyboard gets the tab only.
+/// reads Main Menu, then the row's title. The search's keyboard gets the tab only.
 pub unsafe fn panel_after(panel: *mut HSD_JObj, kind: u8) {
-    let list = ours(kind);
-    if !list && !searching(kind) {
-        return;
-    }
+    let list = ours(kind).is_some();
+    let Some(row) = light(kind) else { return };
     let tex = |n| first_tobj(joint_no(panel, n));
     let parts = [75, 88, 89].map(|n| {
         let j = joint_no(panel, n);
@@ -981,12 +770,12 @@ pub unsafe fn panel_after(panel: *mut HSD_JObj, kind: u8) {
         (*over).imagedesc = (*main).imagedesc;
     }
     if !title.is_null() {
-        (*title).imagedesc = title_image();
+        (*title).imagedesc = title_image(row);
     }
     PANEL = Some(Panel { parts, images });
 }
 
-// ---- the title: "Nucleus" in the letters of the disc's own title plates
+// ---- the title: the disc's own, or "Nucleus" in the letters of its title plates
 
 const TITLE_W: usize = 168;
 const TITLE_H: usize = 28;
@@ -1039,28 +828,25 @@ fn title_texels(title: impl Fn(usize) -> Option<Vec<u8>>) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Made on the first visit and kept. Blank when the letters are not there: no title rather than a wrong one.
-unsafe fn title_image() -> *mut HSD_ImageDesc {
-    static mut IMAGE: *mut HSD_ImageDesc = null_mut();
-    if IMAGE.is_null() {
-        let texels = title_texels(|k| disc_title(k)).unwrap_or_else(|| {
-            eprintln!("nucleus page: the menu's title letters are not the disc's, the title stays blank");
+/// A main menu row's. Made on the first visit and kept. Blank when the disc's are not there: no title rather than a wrong one.
+unsafe fn title_image(row: i32) -> *mut HSD_ImageDesc {
+    static mut IMAGES: [*mut HSD_ImageDesc; NUCLEUS_SEL as usize + 1] = [null_mut(); NUCLEUS_SEL as usize + 1];
+    let image = &mut IMAGES[row as usize];
+    if image.is_null() {
+        let texels = if row == NUCLEUS_SEL { title_texels(|k| disc_title(85, k)) } else { disc_title(84, row as usize) };
+        let p = Box::leak(Box::new(Picture::new(TITLE_W, TITLE_H, 0)));
+        p.write(&texels.unwrap_or_else(|| {
+            eprintln!("nucleus page: the menu's titles are not the disc's, the tab stays blank");
             vec![0; TITLE_BYTES]
-        });
-        let mut tiles = vec![Tile([0; 64]); TITLE_BYTES / 64];
-        for (t, px) in tiles.iter_mut().zip(texels.chunks_exact(64)) {
-            t.0.copy_from_slice(px);
-        }
-        let at = Box::leak(tiles.into_boxed_slice()).as_mut_ptr().cast();
-        texels_changed(at, TITLE_BYTES);
-        IMAGE = keep(image_desc(at, TITLE_W, TITLE_H, 0));
+        }));
+        *image = p.desc();
     }
-    IMAGE
+    *image
 }
 
-/// Title `k` of the panel's table (joint 85's texture animation).
-unsafe fn disc_title(k: usize) -> Option<Vec<u8>> {
-    let (_, m) = desc_at(MenMainPanel_Top.joint, MenMainPanel_Top.matanim_joint, &mut 85)?;
+/// Title `k` of a table of the panel's: the texture animation of joint 85, or of 84 (the main menu's rows).
+unsafe fn disc_title(mut joint: usize, k: usize) -> Option<Vec<u8>> {
+    let (_, m) = desc_at(MenMainPanel_Top.joint, MenMainPanel_Top.matanim_joint, &mut joint)?;
     if m.is_null() || (*m).matanim.is_null() || (*(*m).matanim).texanim.is_null() {
         return None;
     }
@@ -1075,78 +861,15 @@ unsafe fn disc_title(k: usize) -> Option<Vec<u8>> {
     Some(core::slice::from_raw_parts((*i).image_ptr, TITLE_BYTES).to_vec())
 }
 
-// ---- text widths, in the font's own units (a full glyph is 32)
-
-/// The width of `s` as the kerned disc font draws it (as `HSD_SisLib_803A8134` measures it).
-pub(super) fn width(s: &str) -> f32 {
-    let mut src = [0u8; 0x80];
-    let n = s.len().min(0x7f);
-    src[..n].copy_from_slice(&s.as_bytes()[..n]);
-    let mut out = [0u8; 0x80 * 7 + 2];
-    let len = unsafe { HSD_SisLib_803A67EC(out.as_mut_ptr(), src.as_ptr()) } as usize;
-    let (mut at, mut w) = (0, 0);
-    while at < len {
-        match out[at] {
-            0xa => at += 5,
-            0xb => at += 1,
-            hi => {
-                let g = (u16::from_be_bytes([hi, out[at + 1]]) as usize).saturating_sub(0x2000) * 2;
-                let k = HSD_SisLib_8040CB00.get(g..g + 2).map_or(0, |k| k[0] as i32 + k[1] as i32);
-                w += 34 - k;
-                at += 2;
-            }
-        }
-    }
-    w as f32
-}
-
-/// Where each category starts on the strip, evenly spaced and clear of the count.
-fn tab_places() -> [f32; TABS.len()] {
-    let room = (COUNT_X - TABS_X) / TABS_FONT - width("99999") - 40.0;
-    let names: f32 = TABS.iter().map(|t| width(t.1)).sum();
-    let gap = ((room - names) / (TABS.len() - 1) as f32).min(40.0); // semantics: allow(menu drawing)
-    let mut x = 0.0;
-    TABS.map(|t| {
-        let at = x;
-        x += width(t.1) + gap;
-        at
-    })
-}
-
-/// The description bar's line, in the scale of its text.
-const LINE_W: f32 = 364.68332 * 256.0 / 179.0;
-
-/// `s` on one or two lines of the description bar: a new line for the second sentence, as the menu's own texts have it,
-/// or else in the middle. The bar squeezes a line that is a little too long, as it does the disc's.
-fn wrap(s: &str) -> String {
-    if s.contains('\n') {
-        return s.into();
-    }
-    let longest = |at: usize| width(&s[..at]).max(width(&s[at + 1..])); // semantics: allow(menu drawing)
-    let breaks = || s.match_indices(' ').map(|(at, _)| at);
-    let sentence = breaks().filter(|&at| s[..at].ends_with('.')).last().filter(|&at| longest(at) <= LINE_W * 1.3);
-    let at = match sentence {
-        Some(at) => at,
-        None if width(s) <= LINE_W => return s.into(),
-        None => match breaks().min_by(|&a, &b| longest(a).total_cmp(&longest(b))) {
-            Some(at) => at,
-            None => return s.into(),
-        },
-    };
-    format!("{}\n{}", &s[..at], &s[at + 1..])
+/// Where each category starts on the strip, clear of the count.
+fn tab_places() -> Vec<f32> {
+    places(&TABS.map(|t| t.1), (COUNT_X - TABS_X) / TABS_FONT - width("99999") - 40.0)
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::menu_parts::{wrap, LINE_W};
     use super::*;
-
-    #[test]
-    fn width_is_the_kerned_advance() {
-        assert_eq!(width(""), 0.0);
-        assert_eq!(width("AA"), 2.0 * width("A"));
-        assert!(width("i") < width("W"));
-        assert!(width("Fighters") < 8.0 * 32.0);
-    }
 
     #[test]
     fn categories_do_not_meet_the_count() {
@@ -1157,19 +880,6 @@ mod tests {
         let last = TABS.len() - 1;
         let end = TABS_X + (at[last] + width(TABS[last].1)) * TABS_FONT;
         assert!(end + 0.5 < COUNT_X - width("99999") * TABS_FONT, "{end}");
-    }
-
-    #[test]
-    fn wrap_at_the_sentence_or_the_middle() {
-        assert_eq!(wrap("Loading mods..."), "Loading mods...");
-        assert_eq!(wrap("SSBM Nucleus can't be reached. Showing saved mods."), "SSBM Nucleus can't be reached.\nShowing saved mods.");
-        assert_eq!(wrap("Fox skin, by Someone. 12 downloads."), "Fox skin, by Someone.\n12 downloads.");
-        // too long for that: in the middle, and nothing is lost
-        let long = "Fighter skin, by Somebody With A Rat... 1234 downloads.";
-        let two = wrap(long);
-        assert_eq!((two.lines().count(), two.replace('\n', " ")), (2, long.to_string()));
-        assert!(two.lines().all(|l| width(l) <= LINE_W * 1.3));
-        assert_eq!(wrap("Unbroken"), "Unbroken");
     }
 
     #[test]
@@ -1214,31 +924,6 @@ mod tests {
         assert_eq!(waiting_line(&p, 20), "Loading mods...");
         p.take(Feed { query: Some(p.query.clone()), net: Net::Ready, ..Feed::default() });
         assert_eq!(waiting_line(&p, 0), "Nothing here yet.");
-    }
-
-    #[test]
-    fn a_line_too_long_keeps_its_end() {
-        // a retail line's header, up to its first kerned run
-        let mut retail = [0x07u8, 1, 2, 0x0c, 9, 9, 9, 0x18, 0];
-        let sis = |retail: &mut [u8], line: &str| {
-            let mut buf = [0xeeu8; STATUS_BUF + 8];
-            unsafe { line_sis(retail.as_mut_ptr(), line.as_bytes(), buf.as_mut_ptr()) };
-            assert!(buf[255..].iter().all(|&b| b == 0xee));
-            let end = buf.iter().rposition(|&b| b != 0xee).unwrap();
-            buf[..=end].to_vec()
-        };
-        let head = 8;
-        let short = sis(&mut retail, "A b\nc");
-        assert_eq!((&short[..head], short.len()), (&retail[..head], head + 3 * 2 + 2 + 4));
-        for n in 100..300 {
-            for lead in ["", " "] {
-                let s = sis(&mut retail, &format!("{lead}{}", "W".repeat(n)));
-                assert!(s.ends_with(&[0x19, 0x0f, 0x0d, 0]), "{n}");
-                // whole glyphs only
-                assert_eq!((s.len() - head - 4 - lead.len()) % 2, 0, "{n}");
-                assert_eq!(s.len(), (head + 4 + lead.len() + n * 2).min(255 - (255 - head - 4 - lead.len()) % 2));
-            }
-        }
     }
 
     #[test]

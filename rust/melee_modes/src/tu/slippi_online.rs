@@ -17,10 +17,11 @@
 use core::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use melee_types::*;
 use super::mnmain::ext::{lbAudioAx_80024030, HSD_GObjFree, HSD_SisLib_803A5CC4};
+use super::menu_rows;
 use super::name_keyboard::{Press, Typist};
 
 use super::mnmain::{
-    mn_803EB444, mn_803EB57C, mn_803EB5A0, mn_803EB5C4, mn_803EB66C, mn_803EB6B0, mn_804A04F0, mn_80229624, mn_80229894, sfxBack,
+    mn_803EB444, mn_803EB57C, mn_803EB5A0, mn_803EB5C4, mn_803EB66C, mn_803EB6B0, mn_804A04F0, mn_80229624, mn_80229894, mn_80229938, sfxBack,
     sfxForward, sfxMove,
 };
 
@@ -226,11 +227,11 @@ pub unsafe fn open_from_1p() {
 
 /// The online submenu's think (Hero `mu_slippi_online_menu_think`, trimmed to cursor, back and confirm).
 pub unsafe extern "C" fn online_menu_think(_gp: *mut HSD_GObj) {
-    let count = ROWS.len() as i32;
+    let count = menu_rows::count(MENU_KIND_8 as i32, ROWS.len() as i32);
     let buttons = mn_80229624(4);
     mn_804A04F0.buttons = buttons as u64;
     let cur = mn_804A04F0.hovered_selection as i32;
-    if gate_think(buttons) {
+    if gate_think(buttons) || menu_rows::take(_gp, MENU_KIND_8 as i32, buttons) {
         return;
     }
     if buttons & MenuInput_Confirm as u32 != 0 {
@@ -277,8 +278,8 @@ pub unsafe extern "C" fn online_menu_think(_gp: *mut HSD_GObj) {
         let step = if buttons & MenuInput_Up as u32 != 0 { count - 1 } else { 1 };
         let mut s = cur;
         for _ in 0..count {
-            s = (s + step) % count;
-            if row_unlocked(s) {
+            s = (s + step) % count; // semantics: allow(count is 5 or 6)
+            if mn_80229938(MENU_KIND_8, s) != 0 {
                 break;
             }
         }

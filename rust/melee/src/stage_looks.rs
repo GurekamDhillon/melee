@@ -3,6 +3,7 @@
 //! Which looks are ticked is in enabled.txt. What a stage has shown, and whether the disc's own look is ticked too, is
 //! in `<mods>/.looks/stages.json`. Looks are named by their mod's folder; the disc's is "".
 use crate::cosmetics_import::Json;
+use crate::live_mods::{self, Disc, Kind, ROOM};
 use crate::nucleus::{catalog::q, install, queue::write_atomic};
 use crate::stage_check;
 use melee_data::modreg::{skin_file_retail, Mod, ModSet, RETAIL};
@@ -107,13 +108,8 @@ pub fn save(mods: &Path, bags: &BTreeMap<String, Bag>) -> std::io::Result<()> {
 
 // ---- the running game: the hook's side is the game thread, the reading and checking a worker's
 
-/// For the player, about a look that is on.
-pub const WHEN: &str = "On from your next match. Only you see it.";
-/// How much larger than the disc's file a look may be. The preload heap it goes to has 16 MiB more than the console's,
-/// and the fighters' skins share them.
-const ROOM: u64 = 4 << 20;
 /// What Pokemon Stadium reads a transformation into in mid-match (`grStadium_801D511C`).
-const TRANSFORM_MAX: u64 = 0x5_0000;
+const TRANSFORM_MAX: usize = 0x5_0000;
 /// The longest a load waits for the worker.
 const WAIT: Duration = Duration::from_secs(2);
 
@@ -149,6 +145,15 @@ struct State {
     shown: Option<(Ask, bool, Vec<String>)>,
     /// The last match that was set up.
     last: Option<Ask>,
+    /// The songs that are on. They need no table: the sound asks for a file when it starts one.
+    songs: Vec<(String, PathBuf)>,
+    /// The effect banks and menu files that are on, and the names of those in the table.
+    banks: Vec<(String, ModFile)>,
+    menus: Vec<(String, ModFile)>,
+    bank_rows: Vec<String>,
+    menu_rows: Vec<String>,
+    /// The table has these menu files, or none because they are not allowed.
+    menus_put: Option<bool>,
     rescan: bool,
     quit: bool,
 }
@@ -169,12 +174,11 @@ struct Game {
     iso: Option<String>,
     /// The stages that a mounted mod replaces, a bit per row: online both sides have agreed on that file.
     mounted: u32,
+    /// The mounted mods' sound files.
+    sounds: Vec<(String, PathBuf)>,
     s: Mutex<State>,
     cv: Condvar,
 }
-
-/// Reads one of the disc's own files.
-type Disc<'a> = &'a mut dyn FnMut(&str) -> Option<Vec<u8>>;
 
 static GAME: SysStatic<Option<Arc<Game>>> = SysStatic::new(|| None);
 /// The run has a peer, a spectated match or a replay. Until the menus say otherwise, yes.
@@ -182,19 +186,13 @@ static STRICT: AtomicBool = AtomicBool::new(true);
 /// The title's demo matches use no turn.
 static DEMO: AtomicBool = AtomicBool::new(false);
 
-/// A look that is installed from Nucleus as loose files: this table's. Hand-made mods and zips mount at boot.
-pub fn is_look(id: &str) -> bool {
-    id.strip_prefix("nucleus-").and_then(|r| r.split_once("-stage-")).is_some_and(|(post, _)| post.parse::<u32>().is_ok())
-}
-
-pub fn owned(m: &Mod) -> bool {
-    m.skin_mask != 0 && is_look(&m.id_str())
+fn owned(m: &Mod) -> bool {
+    live_mods::kind(m) == Some(Kind::Stage)
 }
 
 /// The files of a mod for stage `row`: disc names and paths.
 fn files_of(m: &Mod, row: usize) -> Vec<(String, PathBuf)> {
-    let all = std::fs::read_dir(&m.payload).into_iter().flatten().flatten();
-    all.map(|e| (e.file_name().to_string_lossy().into_owned(), e.path())).filter(|(n, _)| skin_file_retail(n.as_bytes()) == row as i32).collect()
+    live_mods::files(m).into_iter().filter(|(n, _)| skin_file_retail(n.as_bytes()) == row as i32).collect()
 }
 
 /// The check's answer for one file, asked once while the file stays as it is. Reads and hashes: a worker's.
@@ -225,8 +223,13 @@ pub fn why_not(mods: &Path, m: &Mod, disc: Disc) -> Option<&'static str> {
 
 /// A mod that is mounted at boot replaces only stage files, and only their looks. Not for the game thread in a match.
 pub fn mod_is_looks_only(mods: &Path, id: &str, iso: Option<&str>) -> bool {
+    stage_check::mod_is_looks_only(mods, id, &mut disc_of(iso))
+}
+
+/// Reads the disc's own files.
+pub fn disc_of(iso: Option<&str>) -> impl FnMut(&str) -> Option<Vec<u8>> {
     let mut disc = iso.and_then(|i| Gcm::open(i).ok());
-    stage_check::mod_is_looks_only(mods, id, &mut |n| disc.as_mut()?.read_vanilla(n).ok())
+    move |n| disc.as_mut()?.read_vanilla(n).ok()
 }
 
 fn roll(n: usize) -> usize {
@@ -235,10 +238,8 @@ fn roll(n: usize) -> usize {
 }
 
 impl Game {
-    fn new(mods: &Path, enabled: Option<Vec<String>>, iso: Option<String>, mounted: u32) -> Game {
-        let g = Game { mods: mods.to_path_buf(), enabled, iso, mounted, s: Mutex::default(), cv: Condvar::new() };
-        g.lock().rows = g.rows();
-        g
+    fn new(mods: &Path, enabled: Option<Vec<String>>, iso: Option<String>, mounted: u32, sounds: Vec<(String, PathBuf)>) -> Game {
+        Game { mods: mods.to_path_buf(), enabled, iso, mounted, sounds, s: Mutex::default(), cv: Condvar::new() }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -249,25 +250,39 @@ impl Game {
         ModSet::load_with(&self.mods, false, self.enabled.as_deref())
     }
 
-    fn rows(&self) -> u32 {
+    fn changed(&self) {
+        let mut s = self.lock();
+        // until the worker has looked, every stage may have a look
+        (s.rows, s.rescan) = (!0, true);
+        s.ready.clear();
+        self.cv.notify_all();
+    }
+
+    /// What is on now.
+    fn scan(&self, disc: Disc) {
         let set = self.set();
         let rows = set.order.iter().map(|&i| &set.mods[i]).filter(|m| owned(m)).fold(0, |r, m| r | m.skin_mask);
-        if rows != 0 {
+        let songs = live_mods::on(&set, Kind::Song).flat_map(live_mods::files).collect();
+        let (banks, menus) = (live_mods::read_all(&set, Kind::Bank, disc), live_mods::read_all(&set, Kind::Menu, disc));
+        if rows != 0 || !banks.is_empty() {
             swaps::in_use();
         }
-        rows
+        let mut s = self.lock();
+        (s.rows, s.songs, s.banks, s.menus, s.menus_put) = (rows, songs, banks, menus, None);
     }
 
     fn work(&self, disc: Disc) {
         let mut turns = HashMap::<usize, Turn>::new();
+        let stamp = || std::fs::metadata(self.mods.join("enabled.txt")).and_then(|m| m.modified()).ok();
+        let mut seen = stamp();
         loop {
             let mut s = self.lock();
             if s.quit {
                 return;
             } else if std::mem::take(&mut s.rescan) {
                 drop(s);
-                let rows = self.rows();
-                self.lock().rows = rows;
+                seen = stamp();
+                self.scan(disc);
             } else if let Some(u) = s.used.pop_front() {
                 drop(s);
                 let _lock = install::lock(&self.mods);
@@ -285,11 +300,15 @@ impl Game {
                 if s.rescan {
                     continue;
                 }
-                s.asks.retain(|a| *a != ask);
+                s.asks.retain(|a| (a.row, a.no, a.strict) != (ask.row, ask.no, ask.strict));
                 s.ready.push(Ready { ask, id, files, hinted: false });
                 self.cv.notify_all();
             } else {
-                drop(self.cv.wait(s));
+                // the launcher and other games write enabled.txt too
+                let idle = self.cv.wait_timeout(s, Duration::from_secs(1)).is_ok_and(|(_, t)| t.timed_out());
+                if idle && stamp() != seen {
+                    self.changed();
+                }
             }
         }
     }
@@ -307,9 +326,9 @@ impl Game {
             let files = files_of(m, ask.row);
             let why = files.iter().find_map(|(n, p)| {
                 let Some(retail) = disc(n) else { return Some("the disc has no such file") };
-                let max = if n.len() > stem(ask.row).len() + 4 { TRANSFORM_MAX } else { retail.len() as u64 + ROOM };
+                let max = if n.len() > stem(ask.row).len() + 4 { TRANSFORM_MAX } else { retail.len() + ROOM };
                 match std::fs::metadata(p) {
-                    Ok(m) if m.len() <= max => ask.strict.then(|| check(&self.mods, n, p, disc).why).flatten(),
+                    Ok(m) if m.len() <= max as u64 => ask.strict.then(|| check(&self.mods, n, p, disc).why).flatten(),
                     _ => Some("it is gone or too big"),
                 }
             });
@@ -322,13 +341,11 @@ impl Game {
         let on: Vec<String> = looks.keys().cloned().chain(bag.disc.then(String::new)).collect();
         let id = turns.entry(ask.row).or_default().show(ask.no, &bag, &on, &|l| looks[l].1, &mut roll).to_string();
         let read = looks.get(&id).into_iter().flat_map(|l| &l.0).map(|(name, path)| {
-            let bytes = melee_core::inlimits::read_capped(path, 64 << 20).map_err(|e| e.to_string())?;
-            let sha256 = melee_data::sysfiles::sha256(&bytes);
-            if ask.strict && check(&self.mods, name, path, disc).sha256 != sha256 {
+            let file = live_mods::read(&id, name, path, 64 << 20)?;
+            if ask.strict && check(&self.mods, name, path, disc).sha256 != file.sha256 {
                 return Err(format!("{name} is not the file that was checked"));
             }
-            melee_runtime::dat::DatArchive::parse(&bytes).map_err(|e| format!("{name}: {e}"))?;
-            Ok((name.clone(), ModFile { mod_id: id.clone(), sha256, bytes: bytes.into() }))
+            Ok((name.clone(), file))
         });
         match read.collect::<Result<Vec<_>, String>>() {
             Ok(files) => (id, files),
@@ -359,6 +376,13 @@ impl Game {
         }
     }
 
+    /// A mod's sound file: a song that is on, else a mounted one.
+    fn sound(&self, path: &str) -> Option<Vec<u8>> {
+        let name = path.trim_start_matches('/');
+        let file = self.lock().songs.iter().chain(&self.sounds).find(|f| f.0.eq_ignore_ascii_case(name)).map(|f| f.1.clone())?;
+        std::fs::read(file).ok()
+    }
+
     /// The match is set up with what the last load showed.
     fn commit(&self) {
         let mut s = self.lock();
@@ -382,14 +406,12 @@ fn stem(row: usize) -> &'static str {
     RETAIL[row].1.trim_end_matches(".dat")
 }
 
-/// The mods folder of this run: its looks answer for the stages from now on.
-pub fn start(mods: &Path, enabled: Option<Vec<String>>, iso: Option<String>, mounted: u32) {
-    let new = Arc::new(Game::new(mods, enabled, iso, mounted));
+/// The mods folder of this run: its live mods answer from now on.
+pub fn start(mods: &Path, enabled: Option<Vec<String>>, iso: Option<String>, mounted: u32, sounds: Vec<(String, PathBuf)>) {
+    let new = Arc::new(Game::new(mods, enabled, iso, mounted, sounds));
     let g = new.clone();
-    let _ = std::thread::Builder::new().name("stage-looks".into()).spawn(move || {
-        let mut disc = g.iso.as_ref().and_then(|i| Gcm::open(i).ok());
-        g.work(&mut |n| disc.as_mut()?.read_vanilla(n).ok())
-    });
+    g.scan(&mut disc_of(g.iso.as_deref()));
+    let _ = std::thread::Builder::new().name("live-mods".into()).spawn(move || g.work(&mut disc_of(g.iso.as_deref())));
     if let Some(old) = GAME.with(|g| g.replace(new)) {
         old.lock().quit = true;
         old.cv.notify_all();
@@ -409,21 +431,33 @@ pub fn run_mods() -> Option<(PathBuf, Option<String>)> {
     game().map(|g| (g.mods.clone(), g.iso.clone()))
 }
 
+/// What `DiscFs` asks before the disc. A song that plays keeps its bytes.
+pub fn sound(path: &str) -> Option<Vec<u8>> {
+    game()?.sound(path)
+}
+
 /// enabled.txt was written, or a mod came or went.
 pub fn changed(mods: &Path) {
     if let Some(g) = game().filter(|g| g.mods == mods) {
-        let mut s = g.lock();
-        // until the worker has looked, every stage may have a look
-        (s.rows, s.rescan) = (!0, true);
-        s.ready.clear();
-        g.cv.notify_all();
+        g.changed();
     }
 }
 
-/// Every tick, before the game's: what kind of match a load would be for.
-pub fn set_run(strict: bool, demo: bool) {
+/// Every tick, before the game's: what kind of match a load would be for, and whether mods may bring menu files. Those
+/// go in the table here, before a screen can ask for them.
+pub fn set_run(strict: bool, demo: bool, menus: bool) {
     STRICT.store(strict, Relaxed);
     DEMO.store(demo, Relaxed);
+    let _h = SysScope::enter();
+    let Some(g) = game() else { return };
+    let Ok(mut s) = g.s.try_lock() else { return };
+    if s.menus_put != Some(menus) {
+        // Slippi's own menu files go before a mod's
+        let files = s.menus.iter().filter(|f| menus && !crate::slippi_menus::owns(&f.0)).cloned().collect();
+        if live_mods::put(&mut s.menu_rows, files, false).is_ok() {
+            s.menus_put = Some(menus);
+        }
+    }
 }
 
 /// The stage may be loaded soon. True: its look is being read, and [`tick`] hints it when it is there.
@@ -483,7 +517,15 @@ fn row(file: *const i8) -> Option<usize> {
 /// than once; phase 2 just before the stage opens them. The cache's file and the table's must be the same one, so only
 /// phase 1 changes the table.
 fn apply(file: *const i8, phase: i32) {
-    let (Some(g), Some(row)) = (game(), row(file)) else { return };
+    let Some(g) = game() else { return };
+    if phase == 1 {
+        // the fighters' effect banks are registered right after the stage. Their particles draw from the match's random
+        // numbers, so online the disc's answer
+        let mut s = g.lock();
+        let banks = if STRICT.load(Relaxed) { Vec::new() } else { s.banks.clone() };
+        let _ = live_mods::put(&mut s.bank_rows, banks, true);
+    }
+    let Some(row) = row(file) else { return };
     let shown = g.lock().shown.as_ref().map(|s| s.0);
     if phase == 1 || shown.is_none_or(|s| s.row != row) {
         // the one-player modes choose no stage: the next one they load is a new match
@@ -492,13 +534,9 @@ fn apply(file: *const i8, phase: i32) {
         }
         let ask = Ask { row, no: swaps::match_no(), strict: STRICT.load(Relaxed), low: false };
         let (id, files, answered) = g.show(ask);
-        if let Err(e) = melee_engine::skins_host::no_session() {
+        let mut names = g.lock().shown.as_ref().map_or(Vec::new(), |s| s.2.clone());
+        if let Err(e) = live_mods::put(&mut names, files, true) {
             return eprintln!("stage looks: {} stays as it is: {e}", stem(row));
-        }
-        let old = g.lock().shown.take().map_or(Vec::new(), |s| s.2);
-        let names = files.iter().map(|f| f.0.clone()).collect();
-        for (name, file) in old.into_iter().map(|n| (n, None)).chain(files.into_iter().map(|(n, f)| (n, Some(f)))) {
-            let _ = swaps::set(&name, file, true);
         }
         if answered && shown != Some(ask) {
             eprintln!("stage looks: match {}, {}: {}", ask.no, stem(row), if id.is_empty() { "the disc's" } else { &id });
@@ -667,7 +705,9 @@ mod tests {
     }
     const ROW: usize = 27;
     fn game_of(t: &Tmp) -> Game {
-        Game::new(&t.0, None, None, 0)
+        let g = Game::new(&t.0, None, None, 0, vec![("audio/x.hps".into(), t.0.join("mounted"))]);
+        g.scan(&mut |_| None);
+        g
     }
     fn pick(g: &Game, turns: &mut HashMap<usize, Turn>, no: u32, strict: bool) -> (String, Vec<(String, ModFile)>) {
         g.pick(Ask { row: ROW, no, strict, low: false }, turns, &mut |n| (n == "GrNBa.dat").then(|| vec![0; 64]))
@@ -689,7 +729,7 @@ mod tests {
         assert_eq!(files[0].1.sha256, melee_data::sysfiles::sha256(&files[0].1.bytes));
         assert_eq!(pick(&g, &mut turns, 1, false).0, first);
         // too big, cut short or gone: the other one, always
-        for bad in [&|p: &Path| std::fs::write(p, vec![0; 65 + ROOM as usize]).unwrap(), &|p: &Path| std::fs::remove_file(p).unwrap()] as [&dyn Fn(&Path); 2] {
+        for bad in [&|p: &Path| std::fs::write(p, vec![0; 65 + ROOM]).unwrap(), &|p: &Path| std::fs::remove_file(p).unwrap()] as [&dyn Fn(&Path); 2] {
             put_look(&t, 1, 64);
             bad(&t.0.join(&a).join("files/GrNBa.dat"));
             assert!((2..6).all(|no| pick(&g, &mut HashMap::new(), no, false).0 == b));
@@ -708,10 +748,10 @@ mod tests {
         std::fs::write(t.0.join("nucleus-3-stage-grps/files/GrPs.usd"), &good).unwrap();
         for (n, want) in [(TRANSFORM_MAX, "nucleus-3-stage-grps"), (TRANSFORM_MAX + 0x20, "")] {
             let mut b = melee_runtime::dat::DatBuilder::new();
-            let at = b.alloc(n as usize - 0x40, 4); // and 49 bytes around it
+            let at = b.alloc(n - 0x40, 4); // and 49 bytes around it
             b.public("map_head", at);
             let shape = b.finish();
-            assert!(shape.len() as u64 <= n && shape.len() as u64 + 0x20 > n);
+            assert!(shape.len() <= n && shape.len() + 0x20 > n);
             std::fs::write(t.0.join("nucleus-3-stage-grps/files/GrPs1.dat"), shape).unwrap();
             let ask = Ask { row: 1, no: 1, strict: false, low: false };
             assert_eq!(g.pick(ask, &mut HashMap::new(), &mut |_| Some(vec![0; 1 << 20])).0, want);
@@ -746,7 +786,7 @@ mod tests {
         offline.sort();
         assert_eq!((two(true), offline), ([look.clone(), look.clone()], [look, ground]));
         // online both sides play on the file that is mounted
-        let mounted = Game::new(&t.0, None, None, 1 << 4);
+        let mounted = Game::new(&t.0, None, None, 1 << 4, vec![]);
         let ask = |strict| mounted.pick(Ask { row: 4, no: 1, strict, low: false }, &mut HashMap::new(), &mut |_| Some(Stage::new().dat())).0;
         assert!(ask(true).is_empty() && !ask(false).is_empty());
         // another file in its place, which nobody can tell without reading it
@@ -761,7 +801,13 @@ mod tests {
     fn the_games_calls_move_the_shuffle() {
         let t = Tmp::new("stage-calls");
         (put_look(&t, 1, 64), put_look(&t, 2, 64));
-        let g = Arc::new(game_of(&t));
+        for (id, name) in [("nucleus-3-fx", "EfFxData.dat"), ("nucleus-4-menu", "MnSlMap.usd")] {
+            t.put(&format!("{id}/files/mod.txt"), "");
+            std::fs::rename(t.0.join(id).join("files/mod.txt"), t.0.join(id).join("files").join(name)).unwrap();
+            std::fs::write(t.0.join(id).join("files").join(name), melee_runtime::dat::DatBuilder::new().finish()).unwrap();
+        }
+        let g = Arc::new(Game::new(&t.0, None, None, 0, vec![]));
+        g.scan(&mut |_| Some(vec![0; 64]));
         let w = g.clone();
         let work = std::thread::spawn(move || w.work(&mut |_| Some(vec![0; 64])));
         GAME.with(|s| *s = Some(g.clone()));
@@ -777,32 +823,55 @@ mod tests {
             assert_eq!(swaps::entry("GrNBa.dat"), Some(entry));
             entry
         };
-        set_run(false, false);
+        let live = || [swaps::entry("/EfFxData.dat").is_some(), swaps::entry("/MnSlMap.usd").is_some()];
+        assert_eq!(live(), [false, false]);
+        // a menu file answers at once, a bank from the next load
+        set_run(false, false, true);
+        assert_eq!(live(), [false, true]);
         match_set_up();
         let first = load();
+        assert_eq!(live(), [true, true]);
         assert_eq!(load(), first, "a restart");
         match_set_up();
         let second = load();
         assert_ne!(second, first);
         // the title's demo shows the look that waits and leaves it waiting
         match_set_up();
-        set_run(false, true);
+        set_run(false, true, true);
         let demo = load();
-        set_run(false, false);
+        set_run(false, false, true);
         match_set_up();
         assert_eq!((demo, load()), (first, first));
         // a mode that chooses no stage goes on to another one, and back
         (apply(c"/GrSt.dat".as_ptr(), 1), apply(c"/GrSt.dat".as_ptr(), 2));
         assert_eq!((swaps::entry("GrNBa.dat"), load()), (None, second));
-        // nothing here was checked
-        set_run(true, false);
+        // online: nothing here was checked, and no banks; menu files too are the disc's where both run the same select
+        set_run(true, false, true);
         match_set_up();
         apply(c"/GrNBa.dat".as_ptr(), 1);
-        assert_eq!(swaps::entry("GrNBa.dat"), None);
+        assert_eq!((swaps::entry("GrNBa.dat"), live()), (None, [false, true]));
+        set_run(true, false, false);
+        assert_eq!(live(), [false, false]);
         GAME.with(|s| *s = None);
         g.lock().quit = true;
         g.cv.notify_all();
         work.join().unwrap();
+    }
+
+    #[test]
+    fn a_song_changes_at_its_next_start() {
+        let t = Tmp::new("live-songs");
+        t.put("mounted", "by hand");
+        t.put("nucleus-1-audio/files/audio/X.hps", "one");
+        t.put("nucleus-2-audio/files/audio/x.hps", "two");
+        let g = game_of(&t);
+        let song = || g.sound("/audio/x.hps").map(|b| String::from_utf8(b).unwrap());
+        assert_eq!((song().as_deref(), g.sound("/audio/y.hps")), (Some("two"), None));
+        for (on, want) in [("nucleus-1-audio", "one"), ("", "by hand")] {
+            t.put("enabled.txt", on);
+            g.scan(&mut |_| None);
+            assert_eq!(song().as_deref(), Some(want));
+        }
     }
 
     #[test]
@@ -834,10 +903,7 @@ mod tests {
         let v: Vec<String> = (1..=6).map(load).collect();
         assert!(v.windows(2).all(|w| w[0] != w[1]) && v.chunks(2).all(|c| on.iter().all(|l| c.contains(l))), "{v:?}");
         t.put("enabled.txt", &on[0]);
-        let mut s = g.lock();
-        (s.rescan, s.quit) = (true, false);
-        s.ready.clear();
-        drop(s);
+        g.changed();
         assert!([load(7), load(8)].iter().all(|l| *l == on[0]));
         g.lock().quit = true;
         g.cv.notify_all();

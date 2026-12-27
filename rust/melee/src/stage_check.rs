@@ -17,7 +17,7 @@ use std::ops::Range;
 use std::path::Path;
 
 /// The rule's version. Raise it when the check changes what passes: every file is then checked again.
-pub const STAGE_RULE: u32 = 1;
+pub const STAGE_RULE: u32 = 2;
 
 /// Why a file is refused, as the player reads it.
 type Why = &'static str;
@@ -629,7 +629,12 @@ pub(crate) fn same_graph(a: &Archive, at_a: u32, b: &Archive, at_b: u32) -> bool
 /// Everything the match reads from a stage file is the same in both. `name`: the disc's ("GrPs.usd"). Err: what the
 /// player is told.
 pub fn looks_only(name: &str, disc: &[u8], file: &[u8]) -> Check {
-    compare(ROWS.iter().find(|row| name.split('.').next().is_some_and(|stem| stem.eq_ignore_ascii_case(row.stage))), disc, file)
+    let stem = name.split('.').next().unwrap_or(name);
+    // Stadium's other shapes: nobody has played a changed one against the disc's yet
+    if stem.len() == 5 && stem.get(..4).is_some_and(|s| s.eq_ignore_ascii_case("GrPs")) && disc != file {
+        return Err(UNKNOWN);
+    }
+    compare(ROWS.iter().find(|row| stem.eq_ignore_ascii_case(row.stage)), disc, file)
 }
 
 fn compare(row: Option<&Row>, disc: &[u8], file: &[u8]) -> Check {
@@ -855,6 +860,13 @@ pub(crate) mod tests {
     fn a_moved_collision_vertex_fails() {
         assert_eq!(after(|s| s.put("vertices", 8, 0)), Err(GROUND));
         assert_eq!(after(|s| s.put("links", 4, 0)), Err(GROUND), "the ground on another joint");
+    }
+
+    #[test]
+    fn stadiums_other_shapes_are_the_discs() {
+        let (disc, mut look) = (Stage::new().dat(), Stage::new());
+        look.put("pixels", 0, 0xF00D);
+        assert_eq!([("GrPs1.dat", &disc), ("GrPs4.dat", &look.dat()), ("GrXx.dat", &look.dat())].map(|(n, f)| looks_only(n, &disc, f)), [Ok(()), Err(UNKNOWN), Ok(())]);
     }
 
     #[test]

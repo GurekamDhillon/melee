@@ -68,6 +68,11 @@ impl Mods {
         }
     }
 
+    /// The sound files of the mounted mods.
+    pub fn sounds(&self) -> Vec<(String, PathBuf)> {
+        self.overlay.files.iter().filter(|f| f.disc.to_ascii_lowercase().starts_with("audio/")).map(|f| (f.disc.clone(), f.host.clone())).collect()
+    }
+
     /// The stages that a mounted mod replaces, a bit for each row of `modreg::RETAIL`.
     pub fn stages(&self) -> u32 {
         self.overlay.files.iter().map(|f| melee_data::modreg::skin_file_retail(f.disc.as_bytes())).filter(|r| *r >= 0).fold(0, |m, r| m | 1 << r)
@@ -77,8 +82,8 @@ impl Mods {
     pub fn open(dir: &Path, enabled: Option<&[String]>) -> Result<Mods, String> {
         std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let mut set = ModSet::load_with(dir, false, enabled);
-        // looks for stages change between matches (stage_looks.rs): they are never mounted
-        set.order.retain(|&i| !crate::stage_looks::owned(&set.mods[i]));
+        // the live ones change without a restart: they are never mounted
+        set.order.retain(|&i| crate::live_mods::kind(&set.mods[i]).is_none());
         let overlay = Overlay::mount(&mut set);
         let active = set.order.iter().map(|&i| ModInfo { id: set.mods[i].id_str(), kind: set.mods[i].kind_str() }).collect();
         let mut by_name = HashMap::new();

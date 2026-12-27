@@ -643,7 +643,9 @@ impl RetailPlay {
     /// What a stage that loads now is for, before every step.
     fn stage_look_rules(&self) {
         let demo = matches!(self.cur.0 as u32, melee_types::GM_TITLE | melee_types::GM_OPENING_MV);
-        crate::stage_looks::set_run(self.net.is_some() || self.feed.is_some() || self.spec_client.is_some(), demo);
+        // another machine runs the same menus, or a replay does: the cursors find the icons by their places in the file
+        let shared_menus = self.feed.is_some() || self.net.as_ref().is_some_and(|n| n.css());
+        crate::stage_looks::set_run(self.net.is_some() || self.feed.is_some() || self.spec_client.is_some(), demo, !shared_menus);
     }
 
     /// One engine tick with these pads: the mode loop, or the match frame(s) under the netplay / synctest session.

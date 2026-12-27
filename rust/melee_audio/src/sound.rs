@@ -1209,25 +1209,44 @@ pub fn default_delay() -> Vec<u8> {
 pub struct DiscFs {
     pub iso: String,
     pub disc: crate::disc::Disc,
+    /// Asked before the disc: the bytes of a mod's file for a path.
+    pub over: Option<fn(&str) -> Option<Vec<u8>>>,
 }
 
 impl DiscFs {
     pub fn open(iso: &str) -> Result<Self, String> {
-        Ok(DiscFs { iso: iso.to_string(), disc: crate::disc::Disc::open(iso)? })
+        Ok(DiscFs { iso: iso.to_string(), disc: crate::disc::Disc::open(iso)?, over: None })
     }
+
+    fn modded(&self, path: &str) -> Option<Vec<u8>> {
+        let v = self.over?(path)?;
+        if bank_fits(path, &v) {
+            return Some(v);
+        }
+        eprintln!("audio: {path}: the mod's bank is too big for its room, the disc's loads");
+        None
+    }
+}
+
+/// A sound bank has a room of fixed size in ARAM. A larger one would take its neighbour's.
+fn bank_fits(path: &str, file: &[u8]) -> bool {
+    use crate::lbaudio::{BANK_SIZE, SSM_FILES};
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let Some(i) = SSM_FILES.iter().position(|f| f.eq_ignore_ascii_case(name)) else { return true };
+    file.len() >= 8 && crate::layout::r32(file, 4) <= BANK_SIZE[i] as u32
 }
 
 impl AudioFs for DiscFs {
     fn read(&mut self, path: &str) -> Option<(i32, Vec<u8>)> {
         let e = self.disc.find(path)?;
-        Some((e.entrynum, self.disc.read(path).ok()?))
+        Some((e.entrynum, self.modded(path).or_else(|| self.disc.read(path).ok())?))
     }
     fn open_stream(&mut self, path: &str) -> Option<(i32, Box<dyn StreamSource>)> {
         // The whole file now, on the game thread: the stream's refills run on the device's mixer thread under the sound's
         // lock, and a disc read there (a cold cache: the YouGame app had just unpacked a 7 GB disc) starved the device.
         // The same bytes either way (a read past the end is zeros in both), so the mix is unchanged.
         let e = self.disc.find(path)?;
-        match self.disc.read(path) {
+        match self.modded(path).map_or_else(|| self.disc.read(path), Ok) {
             Ok(v) => Some((e.entrynum, Box::new(v))),
             Err(_) => {
                 let disc = crate::disc::Disc::open(&self.iso).ok()?;
@@ -1239,6 +1258,14 @@ impl AudioFs for DiscFs {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_oversized_bank_is_refused() {
+        let bank = |samples: i32| [0, samples].map(i32::to_be_bytes).concat();
+        let room = crate::lbaudio::BANK_SIZE[11];
+        assert_eq!([room, room + 1].map(|n| super::bank_fits("/audio/us/fox.ssm", &bank(n))), [true, false]);
+        assert!(super::bank_fits("/audio/menu01.hps", &bank(i32::MAX)) && !super::bank_fits("fox.ssm", b""));
+    }
+
     use melee_types::melee_core::gc::GcLayout;
     use melee_types::{HSD_SynthSFXNode, HSD_SM};
 

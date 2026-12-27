@@ -17,7 +17,7 @@
 //! * Custom stages and MexManager fighter zips need the m-ex runtime (parity.md: not ported): refused with a reason.
 use super::installed::{at_launch, keep, pending, turned_off};
 use super::catalog::{self, has_ext, basename, stage_name, q, FIGHTERS, FC_AUDIO, FC_EFFECT, FC_MENU, FC_STAGE};
-use crate::stage_looks::is_look;
+use crate::live_mods::{self, is_look, Kind};
 use std::path::Path;
 
 /// The game's own files, read off the game thread (the worker's own disc handle).
@@ -646,8 +646,8 @@ pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env,
         }
     }
     let (mut installed, mut off, wanted) = (0, Vec::<String>::new(), groups.len());
-    for g in groups {
-        let sub: Vec<&Plan> = plans.iter().filter(|p| p.group == g).take(64).collect();
+    for g in &groups {
+        let sub: Vec<&Plan> = plans.iter().filter(|p| p.group == *g).take(64).collect();
         // prefix-named stages (GrPs ...) read the .usd on an American disc: the .dat is mirrored there unless the post has one
         let mut extra: Vec<(usize, String)> = Vec::new();
         for (k, p) in sub.iter().enumerate() {
@@ -728,10 +728,13 @@ pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env,
         return Err(if first_err.is_empty() { "Nothing in this post could be installed.".into() } else { first_err });
     }
     let note = turned_off(&off);
-    let when = match installed {
-        _ if plans.iter().all(|p| p.kind == "stage") => crate::stage_looks::WHEN,
-        1 => "Restart the game to use it.",
-        _ => "Restart the game to use them.",
+    let set = melee_data::modreg::ModSet::load(mods, false);
+    let when = |g: &String| set.find(format!("nucleus-{}-{g}", post.id).as_bytes()).and_then(|i| live_mods::kind(&set.mods[i])).map(live_mods::when);
+    let when = match groups.iter().map(when).collect::<Option<Vec<_>>>() {
+        Some(w) if w.iter().all(|x| *x == w[0]) => w[0],
+        Some(_) => "No restart needed.",
+        None if installed == 1 => "Restart the game to use it.",
+        None => "Restart the game to use them.",
     };
     let msg = format!("Installed {installed} mod{}. {when} {note}", if installed == 1 { "" } else { "s" });
     Ok(Done { msg: msg.trim_end().into(), note, good: installed, bad: input.len() - plans.len() + wanted - installed })

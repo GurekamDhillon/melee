@@ -104,7 +104,7 @@ pub struct Look {
 /// The skins of `fighter`: the installed ones by name, a pack's by colour; then the posts that bring more, then the
 /// player's own that failed. `have` is every fighter's, because a post can be for several.
 pub fn looks(fighter: u8, worn: u8, have: &[Have], posts: &[nucleus_page::Row], states: &HashMap<i64, Status>, broken: &[(String, String)]) -> Vec<Look> {
-    let mut mine: Vec<(String, &Have)> = have.iter().filter(|h| h.fighter == fighter).map(|h| (without_colour(h).into(), h)).collect();
+    let mut mine: Vec<(String, &Have)> = have.iter().filter(|h| h.fighter == fighter).map(|h| (plain_name(h).into(), h)).collect();
     mine.sort_by_key(|(name, h)| (name.to_lowercase(), h.like, h.costume));
     let alone = |name: &str| mine.iter().filter(|m| m.0.eq_ignore_ascii_case(name)).count() == 1;
     let mut out: Vec<Look> = mine
@@ -140,11 +140,16 @@ fn site_state(s: Option<&Status>) -> State {
     }
 }
 
-/// An installed skin's name without the colour some installers put behind it, which may be cut off: they keep 23 letters.
-fn without_colour(h: &Have) -> &str {
-    match h.name.rsplit_once(' ') {
+/// An installed skin's name without the colour some installers put behind it and without a post's "(26 skins)". Either may be cut
+/// off: they keep 23 letters.
+fn plain_name(h: &Have) -> &str {
+    let name: &str = match h.name.rsplit_once(' ') {
         Some((name, end)) if !name.is_empty() && (end == h.colour || (end, h.colour) == ("Gray", "Grey") || h.name.len() == 23 && h.colour.starts_with(end)) => name,
         _ => &h.name,
+    };
+    match name.rsplit_once(" (") {
+        Some((title, n)) if n.trim_start_matches(|c: char| c.is_ascii_digit()).starts_with(" skin") => title,
+        _ => name,
     }
 }
 
@@ -1009,10 +1014,12 @@ mod tests {
     }
 
     #[test]
-    fn a_name_loses_its_colour() {
-        let n = |name: &str, colour| without_colour(&Have { name: name.into(), colour, ..have(FOX, 4, 0, [0, 0]) }).to_string();
+    fn a_name_loses_its_colour_and_count() {
+        let n = |name: &str, colour| plain_name(&Have { name: name.into(), colour, ..have(FOX, 4, 0, [0, 0]) }).to_string();
         assert_eq!(n("Monochrome Animelee Lav", "Lavender"), "Monochrome Animelee");
         assert_eq!((n("Suit Gray", "Grey"), n("Plan B", "Blue"), n("Red", "Red")), ("Suit".into(), "Plan B".into(), "Red".into()));
+        assert_eq!((n("Heatwave (26 skins, the", "Default"), n("Lanternkeepers (26 skin", "Default"), n("Duo (2 skins) Red", "Red")), ("Heatwave".into(), "Lanternkeepers".into(), "Duo".into()));
+        assert_eq!(n("Marth (skin by Ann)", "Default"), "Marth (skin by Ann)");
     }
 
     /// Left and right go a screen, the way they point.

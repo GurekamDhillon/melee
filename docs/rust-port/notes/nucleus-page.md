@@ -80,7 +80,7 @@ and mods with a file the game keeps from its boot on (`.ssm`, `EfCoData`, `EfMnD
 **What still waits for a launch, and why:** `.ssm` sounds (their banks have rooms of fixed size), `EfCoData`, `EfMnData` and
 `IfAll` (they stay in a heap that outlives the scenes, and other code keeps pointers into them), and every mod that has one.
 
-## The lists on the select screens (`MELEE_LOOKS=1`)
+## The lists on the select screens
 
 A on a portrait of the character select opens the list, with the pages Skins, Effects and Stages on L and R. Y on the stage
 select opens the page of the stage under the cursor. `looks.rs` decides (pure, unit tested), `mnlooks.rs` draws,
@@ -98,6 +98,31 @@ the plate, at the first Y.
 - `stage_check::STAGE_RULE` numbers the check. Raise it with every change of the rule: `.looks/stage-checks.json` then starts afresh.
 - The proof that a part's look changes nothing was made with made-up looks for every part (`MELEE_PART_TEST`), which are gone:
   `rust/melee_engine/src/part_looks/made.rs` in 28f33496d.
+
+## Old skins
+
+Skins of the older system, in `Cosmetics/skins/<slot>/`, are no longer put over a colour. At a launch each one becomes a skin of its own
+(`mods/skins-local-<sha16>`), once, and the one that was chosen for a colour stays that colour's pick: X and Y stop on it instead
+(`cosmetics_convert.rs`). Nothing in `Cosmetics/` and no setting is changed or deleted.
+
+- `mods/.skins/converted.json` has one line per file: the skin it became, or why it could not. Such a file is listed with its
+  reason under the fighter's skins. A skin the player removes is not made again.
+- Undo: `melee cosmetics unconvert` moves the made skins to `mods/.removed/`. Older versions of the game still use `Cosmetics/` as before.
+- Only the wearer sees such a skin: online the other player gets the colour. It is no longer on everyone who has that colour.
+- Not converted: with `--mods DIR`, with `mods=0`, and in runs that are not a player's.
+
+## Where the player's choices are
+
+| File in the mods folder | What |
+|---|---|
+| `enabled.txt` | which mods are on, stage looks included |
+| `.looks/stages.json`, `.looks/parts.json` | the disc's stages that are ticked and the shuffle; the look of each fighter's parts, by port |
+| `.skins/converted.json` | old skins and their picks |
+| `.removed/` | what was removed. Move a folder back to have it again |
+
+**Only a player's game changes the mods folder.** A headless, agent or test run, `clip`, `spectate-follow` and the tools read the player's
+and write nothing in it, unless they were given one (`--mods`, `MELEE_MODS_DIR`): `data_home::settle_mods`, asked by every
+writer through `may_write`. In such a run the page's engine does not start. `page_check.sh hidden` checks it.
 
 ## The check
 

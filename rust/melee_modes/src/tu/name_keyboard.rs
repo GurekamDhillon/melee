@@ -21,7 +21,7 @@ pub enum Press {
 
 /// Who types, and what a key does to their text. The sounds are played here.
 pub struct Typist {
-    /// A key's glyph (UTF-8, zero ended).
+    /// A key's glyph (fullwidth Shift-JIS, zero ended).
     pub key: unsafe fn(&[u8]) -> Press,
     /// False when there was nothing to erase.
     pub erase: unsafe fn() -> bool,
@@ -87,11 +87,7 @@ pub(super) unsafe fn show(data: *mut NameNewEntry) {
     for slot in 0..4 {
         let p = text.add(slot * 3);
         match shown.get(slot) {
-            Some(&c) => {
-                let mut buf = [0u8; 4];
-                let e = fullwidth(c).encode_utf8(&mut buf);
-                core::ptr::copy_nonoverlapping(e.as_ptr(), p, 3);
-            }
+            Some(&c) => core::ptr::copy_nonoverlapping(glyph(c).as_ptr(), p, 3),
             None => *p = mnNameNew_NullCharacter[0] as u8,
         }
     }
@@ -99,7 +95,18 @@ pub(super) unsafe fn show(data: *mut NameNewEntry) {
     mnNameNew_8023CE4C();
 }
 
-/// The fullwidth form, as the keyboard types it (U+FF03 '#', U+FF10.. digits, U+FF21.. letters, U+3000 space).
+/// The fullwidth Shift-JIS form, as the keyboard types it, zero ended.
+fn glyph(c: u8) -> [u8; 3] {
+    let [hi, lo] = match c {
+        b' ' => 0x8140,
+        _ if c.is_ascii_alphanumeric() => 0x8200 | (c.to_ascii_uppercase() + 0x1F) as u16,
+        _ => super::slippi_chat::sjis_punct(c).unwrap_or(0x8140),
+    }
+    .to_be_bytes();
+    [hi, lo, 0]
+}
+
+/// The fullwidth form for the text draw, which takes UTF-8 (U+FF03 '#', U+FF10.. digits, U+FF21.. letters, U+3000 space).
 fn fullwidth(c: u8) -> char {
     if c == b' ' { '\u{3000}' } else { char::from_u32(0xFF00 + (c as u32 - 0x20)).unwrap() }
 }
@@ -180,7 +187,7 @@ pub(super) unsafe fn typed(who: &Typist, hov: *mut u16) -> bool {
                 }
             }
             (3, Some(c)) if c.is_ascii_alphanumeric() || " -.".contains(c) => {
-                press(who, fullwidth(c.to_ascii_uppercase() as u8).encode_utf8(&mut [0; 4]).as_bytes(), hov);
+                press(who, &glyph(c as u8), hov);
             }
             _ => {}
         }

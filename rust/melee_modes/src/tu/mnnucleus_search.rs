@@ -42,11 +42,10 @@ fn type_key(text: &mut String, k: Key) -> bool {
 /// What a key of the keyboard types, by its glyph; None: nothing the search can use. A blank key is a space, as in a
 /// name tag.
 fn glyph_key(glyph: &[u8]) -> Option<Key> {
-    let c = core::str::from_utf8(glyph.split(|&b| b == 0).next()?).ok()?.chars().next()?;
-    match c {
-        '\u{3000}' => Some(Key::Space),
-        '\u{ff0d}' => Some(Key::Char('-')),
-        '\u{ff0e}' => Some(Key::Char('.')),
+    match *glyph {
+        [0x81, 0x40, ..] => Some(Key::Space),
+        [0x81, 0x7C, ..] => Some(Key::Char('-')),
+        [0x81, 0x44, ..] => Some(Key::Char('.')),
         _ => super::slippi_online::glyph_to_code_char(glyph).map(|c| Key::Char(c as char)),
     }
 }
@@ -249,13 +248,19 @@ mod tests {
     /// The US keyboard's keys: what the search has no use for is refused.
     #[test]
     fn keys() {
-        let key = |s: &str| glyph_key(s.as_bytes());
-        assert_eq!(key("\u{ff21}\0"), Some(Key::Char('A')));
-        assert_eq!(key("\u{ff19}"), Some(Key::Char('9')));
-        assert_eq!((key("\u{ff0d}"), key("\u{ff0e}")), (Some(Key::Char('-')), Some(Key::Char('.'))));
-        assert_eq!(key("\u{3000}"), Some(Key::Space));
-        for s in ["\u{ff01}", "\u{ff1f}", "\u{ff06}", "\u{ff04}", "\u{ff20}", "\u{ff1d}", "\u{ff0b}", "\u{ff05}", "\u{3042}", "\u{30a2}", "\0", ""] {
-            assert_eq!(key(s), None, "{s:?}");
+        let typed: String = (0..50)
+            .filter_map(|n| {
+                let mut g = [0u8; 8];
+                unsafe { super::super::mnnamenew::AddCharacterToName(g.as_mut_ptr().cast(), n, 0, 2) };
+                glyph_key(&g)
+            })
+            .map(|k| if let Key::Char(c) = k { c } else { ' ' })
+            .collect();
+        for c in ('A'..='Z').chain('0'..='9').chain("-. ".chars()) {
+            assert!(typed.contains(c), "{c:?} in {typed:?}");
+        }
+        for s in [&b"\x81\x49"[..], b"\x81\x90", b"\x82\xA0", b"\x83\x41", b"\0", b""] {
+            assert_eq!(glyph_key(s), None, "{s:x?}");
         }
     }
 

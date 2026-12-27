@@ -96,7 +96,7 @@ pub fn chat_press(trigger: u32, window_open: bool) -> Option<u32> {
 
 /// Shift-JIS fullwidth form of an ASCII punctuation mark (Slippi Dolphin's `ConvertNarrowSpecialSHIFTJIS`): the
 /// menu font has no narrow punctuation.
-fn sjis_punct(c: u8) -> Option<u16> {
+pub(super) fn sjis_punct(c: u8) -> Option<u16> {
     Some(match c {
         b'!' => 0x8149,
         b'"' => 0x8168,

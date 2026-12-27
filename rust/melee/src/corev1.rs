@@ -232,8 +232,8 @@ extern "C" fn run() -> i32 {
     let (hv11, gv11) = unsafe { (HOST_V11, GAME_V11) };
     hlog(&format!(
         "engine {} ({}), host API {}, core v1 host table {} bytes ({}), game table {}",
-        env!("MELEE_GIT_HASH"),
-        env!("MELEE_GIT_WHERE"),
+        melee_commit::hash(),
+        melee_commit::place(),
         h.host_version,
         h.struct_size,
         if hv11 { "v1.1: audio_out" } else { "v1" },

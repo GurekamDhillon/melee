@@ -1406,6 +1406,7 @@ dependencies = [
  "font8x8",
  "melee_audio",
  "melee_chara",
+ "melee_commit",
  "melee_core",
  "melee_data",
  "melee_engine",
@@ -1460,6 +1461,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "melee_commit"
+version = "0.1.0"
+
+[[package]]
 name = "melee_core"
 version = "0.1.0"
 dependencies = [
@@ -1473,6 +1478,7 @@ dependencies = [
  "font8x8",
  "melee_audio",
  "melee_chara",
+ "melee_commit",
  "melee_core",
  "melee_data",
  "melee_engine",

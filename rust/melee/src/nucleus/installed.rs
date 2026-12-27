@@ -151,19 +151,46 @@ pub fn set_on(mods: &Path, ids: &[String], on: bool) -> Result<String, String> {
     turn(mods, ids, on).map(|[up, down]| came_along(on, &up, &down)).map_err(|e| io_reason(&e).to_string())
 }
 
-/// Mods on, with all they need, or off, with all that needs them, in one edit of enabled.txt. The newest wins: what
-/// replaces the same files as one that goes on goes off, unless that needs it. Returns the names of the others that went
-/// on and off. The caller holds the lock.
+/// A mod and all it needs.
+fn with_needs(set: &ModSet, m: usize) -> Vec<usize> {
+    let (mut all, mut at) = (vec![m], 0);
+    while let Some(&m) = all.get(at) {
+        for r in set.mods[m].req.iter().filter_map(|r| set.find(r)) {
+            if !all.contains(&r) {
+                all.push(r);
+            }
+        }
+        at += 1;
+    }
+    all
+}
+
+/// What replaces the same files as a mod, unless it needs that one.
+fn rivals(mods: &Path, set: &ModSet, m: usize) -> Vec<usize> {
+    let all = conflicts(mods, &set.mods[m].id_str());
+    all.iter().filter_map(|r| set.find(r.as_bytes())).filter(|&r| !with_needs(set, r).contains(&m)).collect()
+}
+
+/// Mods on, with all they need, or off, with all that needs them, in one edit of enabled.txt. The newest wins: the
+/// [`rivals`] of one that goes on go off. Of rivals given together only the first goes on. Returns the names of the
+/// others that went on and off. The caller holds the lock.
 pub fn turn(mods: &Path, ids: &[String], on: bool) -> io::Result<[Vec<String>; 2]> {
     let mut set = ModSet::load(mods, false);
+    let mut first = Vec::new();
     for at in ids.iter().filter_map(|id| set.find(id.as_bytes())).collect::<Vec<_>>() {
-        let was: Vec<bool> = set.mods.iter().map(|m| m.enabled).collect();
-        set.set_enable(at, on);
-        let new = (0..was.len()).filter(|&i| on && (i == at || set.mods[i].enabled && !was[i])).map(|i| set.mods[i].id_str());
-        for over in new.flat_map(|n| conflicts(mods, &n)).collect::<Vec<_>>() {
-            set.find(over.as_bytes()).map(|i| set.set_enable(i, false));
+        let new = with_needs(&set, at);
+        let over: Vec<usize> = new.iter().filter(|_| on).flat_map(|&m| rivals(mods, &set, m)).filter(|r| !new.contains(r)).collect();
+        if !on || over.iter().any(|r| first.contains(r)) {
+            set.set_enable(at, false);
+            continue;
         }
-        set.set_enable(at, on); // and what it needs, if that has just gone off
+        for r in over {
+            set.set_enable(r, false);
+        }
+        for m in new {
+            set.mods[m].enabled = true; // not `set_enable`: that one turns looks off, too
+            first.push(m);
+        }
     }
     let along: Vec<&Mod> = set.mods.iter().filter(|m| m.enabled != m.enabled_boot && !has(ids, &m.id_str())).collect();
     let goes_on = |id: &String| set.find(id.as_bytes()).map_or(on, |i| set.mods[i].enabled);
@@ -177,11 +204,10 @@ pub fn came_along(on: bool, up: &[String], down: &[String]) -> String {
     let some = |names: &[String]| if let [one] = names { fit(one, 20) } else { format!("{} mods", names.len()) };
     match (up, down) {
         ([], []) => String::new(),
-        ([], [one]) if on => format!("Turned off {}: it replaces the same file.", fit(one, 24)),
-        ([], _) if on => format!("Turned off {} that replace the same files.", some(down)),
+        ([], _) if on => format!("Turned off {}: not usable with this mod.", some(down)),
         ([], _) => format!("Turned off {} too: not usable without it.", some(down)),
         (_, []) => format!("Turned on {} too: needed by this mod.", some(up)),
-        _ => format!("Turned on {} and off {} with it.", some(up), some(down)),
+        _ => format!("Turned on {} and off {}.", some(up), some(down)),
     }
 }
 
@@ -633,15 +659,18 @@ pub(crate) mod tests {
         t.put("a/mod.json", r#"{"name":"Slow Waltz","nucleus":{"id":1,"targets":["audio/x.hps"]}}"#);
         t.put("b/files/audio/X.hps", "by hand");
         t.put("c/files/audio/z.hps", "another file");
-        assert_eq!(set_on(&t.0, &ids(&["b"]), true).unwrap(), "Turned off Slow Waltz: it replaces the same file.");
+        assert_eq!(set_on(&t.0, &ids(&["b"]), true).unwrap(), "Turned off Slow Waltz: not usable with this mod.");
         assert_eq!(t.on(), ["b", "c"]);
         // the other way round, and an off one is not named
-        assert_eq!(set_on(&t.0, &ids(&["a"]), true).unwrap(), "Turned off b: it replaces the same file.");
+        assert_eq!(set_on(&t.0, &ids(&["a"]), true).unwrap(), "Turned off b: not usable with this mod.");
         assert_eq!(t.on(), ["c", "a"]);
         assert_eq!(set_on(&t.0, &ids(&["a"]), true).unwrap(), "");
         t.put("d/files/audio/x.hps", "a third");
         t.put("enabled.txt", "a\nb\n");
-        assert_eq!(set_on(&t.0, &ids(&["d"]), true).unwrap(), "Turned off 2 mods that replace the same files.");
+        assert_eq!(set_on(&t.0, &ids(&["d"]), true).unwrap(), "Turned off 2 mods: not usable with this mod.");
+        // of two given together the first goes on, and the other is not named
+        assert_eq!(set_on(&t.0, &ids(&["b", "a"]), true).unwrap(), "Turned off d: not usable with this mod.");
+        assert_eq!(t.on(), ["b"]);
     }
 
     #[test]
@@ -649,20 +678,39 @@ pub(crate) mod tests {
         let t = Tmp::new("needs");
         t.put("a/mod.json", r#"{"requires":["b"]}"#);
         t.put("b/mod.json", r#"{"name":"Big Blue","requires":["c"]}"#);
+        t.put("e/mod.json", r#"{"requires":["f"]}"#);
+        t.put("f/mod.json", r#"{"requires":["e"]}"#);
         // a changes a file of b, which stays; d and c have the same one
         for file in ["a/files/x.dat", "b/files/x.dat", "c/files/y.dat", "d/files/y.dat"] {
             t.put(file, "x");
         }
         t.put("enabled.txt", "# mine\nd\n");
         for (id, on, note, now) in [
-            ("a", true, "Turned on 2 mods and off d with it.", &["# mine", "a", "b", "c"][..]),
+            ("a", true, "Turned on 2 mods and off d.", &["# mine", "a", "b", "c"][..]),
             ("a", false, "", &["# mine", "b", "c"]),
             ("c", false, "Turned off Big Blue too: not usable without it.", &["# mine"]),
             ("a", true, "Turned on 2 mods too: needed by this mod.", &["# mine", "a", "b", "c"]),
-            ("d", true, "Turned off 3 mods that replace the same files.", &["# mine", "d"]),
+            ("d", true, "Turned off 3 mods: not usable with this mod.", &["# mine", "d"]),
+            ("e", true, "Turned on f too: needed by this mod.", &["# mine", "d", "e", "f"]),
+            ("f", false, "Turned off e too: not usable without it.", &["# mine", "d"]),
         ] {
             assert_eq!(set_on(&t.0, &ids(&[id]), on).unwrap(), note);
             assert_eq!(t.on(), now);
+        }
+    }
+
+    /// `two` replaces a file of `base` and needs it: turned on after it, and on before it is there.
+    #[test]
+    fn add_ons_stay_on_together() {
+        let t = Tmp::new("add-ons");
+        t.put("base/files/x.dat", "x");
+        for (id, file) in [("one", "y"), ("two", "x")] {
+            t.put(&format!("{id}/mod.json"), r#"{"requires":["base"]}"#);
+            t.put(&format!("{id}/files/{file}.dat"), "x");
+        }
+        for (before, id) in [("base\none\n", "two"), ("one\ntwo\n", "base")] {
+            t.put("enabled.txt", before);
+            assert_eq!((set_on(&t.0, &ids(&[id]), true).unwrap().as_str(), t.on().len()), ("", 3));
         }
     }
 

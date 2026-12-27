@@ -906,11 +906,11 @@ pub mod tests {
             let input = [LooseIn { file_id: 1, cat: FC_AUDIO, filename: "x.hps".into(), stem: String::new(), data: tune() }];
             install_loose(&t.0, &Post { id, title, author: "a", page: "", updated: "", installed_at: String::new() }, &input, &mut env, &mut |_| {}).unwrap().note
         };
-        assert_eq!((loose(1, "Slow Waltz"), loose(2, "Fast Waltz")), (String::new(), "Turned off Slow Waltz: it replaces the same file.".to_string()));
+        assert_eq!((loose(1, "Slow Waltz"), loose(2, "Fast Waltz")), (String::new(), "Turned off Slow Waltz: not usable with this mod.".to_string()));
         assert!(!enabled_query(&t.0, "nucleus-1-audio").unwrap() && enabled_query(&t.0, "nucleus-2-audio").unwrap());
         let zip = crate::cosmetics_import::tests::zip(&[("mods/pack/mod.json", b"{}"), ("mods/pack/files/audio/x.hps", &tune())]);
         let r = install_bundle(&t.0, &post(3), crate::cosmetics_import::Zip::parse(zip).unwrap(), &mut env, &mut |_| {}).unwrap();
-        assert_eq!((r.note.as_str(), r.good), ("Turned off Fast Waltz: it replaces the same file.", 1));
+        assert_eq!((r.note.as_str(), r.good), ("Turned off Fast Waltz: not usable with this mod.", 1));
         assert!(!enabled_query(&t.0, "nucleus-2-audio").unwrap() && enabled_query(&t.0, "pack").unwrap());
     }
     #[test]
@@ -918,9 +918,9 @@ pub mod tests {
         let t = super::super::installed::tests::Tmp::new("looks");
         let game = dat(&["map_head", "coll_data", "grGroundParam"]);
         let look = |id| install_loose(&t.0, &post(id), &[LooseIn { file_id: 1, cat: FC_STAGE, filename: "GrOp.dat".into(), stem: "GrOp.dat".into(), data: game.clone() }], &mut Env { reference: &mut |p| (p == "GrOp.dat").then(|| game.clone()), gate: &|_| Ok(()) }, &mut |_| {}).unwrap();
-        // one from an older install names the other as a conflict; one is mounted by hand
+        // one from an older install names the others as conflicts; one is mounted by hand
         t.put("by-hand/files/GrOp.dat", "x");
-        t.put("nucleus-1-stage-grop/mod.json", r#"{"kind":"stage","conflicts":["nucleus-2-stage-grop"],"nucleus":{"id":1}}"#);
+        t.put("nucleus-1-stage-grop/mod.json", r#"{"kind":"stage","conflicts":["nucleus-2-stage-grop","by-hand"],"nucleus":{"id":1}}"#);
         t.put("nucleus-1-stage-grop/files/GrOp.dat", "x");
         t.put("enabled.txt", "by-hand\nnucleus-1-stage-grop\n");
         assert_eq!((look(2).note, look(3).msg.contains("Restart")), (String::new(), false));

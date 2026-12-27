@@ -49,10 +49,12 @@ Off by default. `MELEE_NUCLEUS_PAGE=1` turns it on. Off, the main menu is the re
 
 A installs; on a mod that waits or loads it cancels; on an installed one it turns it off or on. X twice removes.
 
-- A mod goes on with all it needs, and off with all that needs it; what replaces the same files as one that goes on goes
-  off (`installed::turn`, one edit of `enabled.txt`). The mod's row names the others.
+- A mod goes on with all it needs, and off with all that needs it. What replaces the same files as one that goes on goes
+  off, unless it needs that one; of several turned on together that replace the same files, only the first goes on
+  (`installed::turn`, one edit of `enabled.txt`). The mod's row names the others.
 - A mod of the kind `mode`, `gamemode` or `game_mode` adds a mode (`Mod::mode`; to the mount it is a misc mod). A on it
-  opens a page of two rows (`CHOICE`): Start turns it on and restarts the game with the same options.
+  opens a page of two rows (`CHOICE`), on the second: Start turns it on and restarts the game with the same options, "Use
+  this mod" turns it on or off for the next launch.
 - The page says "Installed" only for what the running game has: a folder it mounted when it started, a skin the registry
   took (`skins_host::verdicts`), or a mod that needs no launch (below). Everything else is "Next launch", "Turning off" or "Not loaded".
 - Files are written into `.staging-*` and renamed into place under `mods/.write-lock`, an OS file lock that covers every

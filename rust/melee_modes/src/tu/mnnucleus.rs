@@ -287,8 +287,8 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
         } else if search {
             super::mnnucleus_search::open(&q);
         } else {
-            CHOSEN = mode.unwrap_or_default();
-            mnrows::open(&CHOICE, 0, 0);
+            CHOSEN = (mode.unwrap_or_default(), false);
+            mnrows::open(&CHOICE, 1, 0); // on the second row: a second A in the list restarts nothing
         }
         HSD_GObjFree(gobj);
         return;
@@ -325,8 +325,8 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
 
 // ---- the choice
 
-/// The mod it is about.
-static mut CHOSEN: i64 = 0;
+/// The mod it is about, and whether Start was the last row pressed.
+static mut CHOSEN: (i64, bool) = (0, false);
 
 static CHOICE: Screen = Screen {
     name: "nucleus mode",
@@ -335,8 +335,8 @@ static CHOICE: Screen = Screen {
     head: || Head::Words(unsafe { AWAY.as_ref() }.and_then(Page::selected).map_or(String::new(), |r| fit(&r.title, 30)), String::new()),
     lines: || Arc::new(unsafe { choices() }.unwrap_or_default()),
     press: |_, line| {
-        let act = if line.step { Act::Press } else { Act::Start };
-        host().map_or(Then::Refused, |h| { (h.act)(act(unsafe { CHOSEN })); Then::Stay })
+        let id = unsafe { CHOSEN = (CHOSEN.0, !line.step); CHOSEN.0 };
+        host().map_or(Then::Refused, |h| { (h.act)(if line.step { Act::Press(id) } else { Act::Start(id) }); Then::Stay })
     },
     back: Some(|| unsafe { reopen(LAST.clone().unwrap_or_default(), 12) }),
 };
@@ -347,14 +347,17 @@ unsafe fn choices() -> Option<Vec<Line>> {
     if let Some(f) = (host()?.feed)() {
         page.take(f); // what came of a press
     }
-    let s = page.status_of(page.selected().filter(|r| r.id == CHOSEN)?)?;
-    let line = |label: &str, value: &str, help: &str| {
-        let help = if s.note.is_empty() { help.into() } else { drawable(&s.note) };
-        Line { key: label.into(), label: label.into(), value: value.into(), step: !value.is_empty(), help, ..Line::default() }
-    };
-    let closed = super::menu_rows::host().is_some_and(|h| (h.closed)().is_some());
+    let s = page.status_of(page.selected().filter(|r| r.id == CHOSEN.0)?)?;
+    let line = |label: &str, value: &str, help: String| Line { key: label.into(), label: label.into(), value: value.into(), step: !value.is_empty(), help, ..Line::default() };
+    let note = |else_: &str| if s.note.is_empty() { else_.into() } else { drawable(&s.note) };
+    let closed = super::menu_rows::host().and_then(|h| (h.closed)());
     let on = if matches!(s.state, State::Off | State::OffNext) { "Off" } else { "On" };
-    Some(vec![Line { off: closed, ..line("Start", "", "Restarts the game with this mod.") }, line("Use this mod", on, "From the next launch.")])
+    let start = "Restarts the game with this mod.";
+    Some(vec![
+        Line { off: closed.is_some(), ..line("Start", "", if CHOSEN.1 { note(start) } else { start.into() }) },
+        // Start is stepped over while it is grey: the reason stands here
+        line("Use this mod", on, closed.map_or_else(|| note("From the next launch."), |why| format!("Start: {why}"))),
+    ])
 }
 
 impl View {
@@ -709,7 +712,8 @@ mod tests {
         for s in [Waiting, Running(100), Failed, On, Offline, OnNext, Off, OffNext, Removing, Refused] {
             show("", Some((s, "")));
         }
-        show("", Some((OnNext, "Turned off Sunset Battlefield 3: it replaces the same file.")));
+        show("", Some((OnNext, "Turned off Sunset Battlefield 3: not usable with this mod.")));
+        show("", Some((OnNext, "Turned on Custom Stage Library and off Sunset Battlefield 3.")));
         show("", Some((Failed, "The game takes 256 mods. Remove one first.")));
         show("", Some((Failed, "Mods can't be changed while you are online.")));
         show("", None);

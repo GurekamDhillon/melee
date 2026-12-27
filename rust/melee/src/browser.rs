@@ -284,7 +284,8 @@ impl RetailPlay {
         for l in e.pump() {
             log(&format!("nucleus: {l}"));
         }
-        if e.take_start() {
+        // a late one is dropped: the player has left the page
+        if e.take_start() && melee_modes::tu::mnnucleus::up() {
             let _ = MENUS.with(|m| m.ask(&Start::Again)); // as a menu's row asks: not where nothing may restart
         }
         // skins a worker installed join the skin registry here, between matches on the game thread (skins_host refuses in a

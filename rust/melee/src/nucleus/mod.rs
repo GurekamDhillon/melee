@@ -755,8 +755,8 @@ fn run_acts(sh: &Shared) {
         };
         rescan(sh);
         let mut g = sh.lock();
-        // not for a mod the game would refuse
-        g.start |= matches!(a, Act::Start(_)) && r.is_ok() && g.mods.iter().any(|m| m.post == id && m.refused.is_none());
+        // not for a mod the game would refuse, nor for one that another press has turned off again
+        g.start = matches!(a, Act::Start(_)) && r.is_ok() && g.mods.iter().any(|m| m.post == id && m.on && m.refused.is_none());
         let (Ok(note) | Err(note)) = r;
         g.note = Some((id, note)).filter(|n| !n.1.is_empty());
         g.mods_ver += 1;
@@ -1827,8 +1827,8 @@ mod tests {
         // installed over both, then one of them turned on again, then the other
         e.act(Act::Press(1));
         queue_step(&e.sh, &mut None);
-        assert_eq!(state(&mut e, 1).unwrap(), (State::OnNext, "Turned off 2 mods that replace the same files.".into()));
-        for (m, over, note) in [("m1", 1, "Turned off Pack 1: it replaces the same file."), ("m2", id("m1"), "Turned off m1: it replaces the same file.")] {
+        assert_eq!(state(&mut e, 1).unwrap(), (State::OnNext, "Turned off 2 mods: not usable with this mod.".into()));
+        for (m, over, note) in [("m1", 1, "Turned off Pack 1: not usable with this mod."), ("m2", id("m1"), "Turned off m1: not usable with this mod.")] {
             e.act(Act::Press(id(m)));
             assert_eq!(state(&mut e, id(m)).unwrap(), (State::OnNext, note.into()));
             assert_eq!(state(&mut e, over).unwrap(), (State::Off, String::new()));
@@ -1886,6 +1886,10 @@ mod tests {
         t.put("mods/enabled.txt", "");
         assert_eq!(start("m"), (true, NEXT.unwrap(), true, false));
         assert_eq!(start("n"), (true, (State::Refused, "It needs gone, not installed.".into()), false, false));
+        // turned off again before the game restarts
+        e.act(Act::Start(id("m")));
+        e.act(Act::Press(id("m")));
+        assert_eq!((state(&mut e, id("m")).unwrap().0, e.take_start()), (State::Off, false));
     }
 
     /// A queued or restored entry never swaps a folder the game reads from.

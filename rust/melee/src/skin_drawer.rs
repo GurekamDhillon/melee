@@ -269,7 +269,7 @@ fn entry_of(st: &mut St, key: u64) -> Option<ApprovedEntry> {
     st.site.as_ref().and_then(find).or_else(|| st.cached.as_ref().and_then(find)).or_else(|| if st.site.is_none() && st.cached.is_none() { st.builtin.as_ref().and_then(find) } else { None })
 }
 
-fn online() -> bool {
+pub fn online() -> bool {
     melee_modes::tu::slippi_css::rollback_is_live() || melee_modes::tu::slippi_css::active()
 }
 

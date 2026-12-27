@@ -38,6 +38,8 @@ pub struct State {
     nc: Option<crate::nucleus::Engine>,
     /// Which of the two browsers, this one or the menu page, the engine answers.
     turns: crate::nucleus_page_host::Turns,
+    /// The skin registry's state the engine was last told about.
+    told: Option<(bool, u64)>,
     perf: Option<Perf>,
     /// `MELEE_NUCLEUS_PERF=1`, looked up once.
     perf_on: Option<bool>,
@@ -181,7 +183,8 @@ impl RetailPlay {
     /// taken here once and given to both browsers. `panel`: this mod host is loaded.
     fn nucleus_pump(&mut self, panel: bool) {
         use crate::nucleus_page_host as page;
-        let offline = self.browser_offline();
+        // the online character select counts too: a match may start from it any moment
+        let offline = self.browser_offline() && !crate::skin_drawer::online();
         let Some(e) = self.browser.nc.as_mut() else { return };
         e.set_online(!offline);
         for l in e.pump() {
@@ -189,7 +192,17 @@ impl RetailPlay {
         }
         // skins a worker installed join the skin registry here, between matches on the game thread (skins_host refuses in a
         // match or a rollback game and keeps them queued)
-        let _ = melee_engine::skins_host::drain_pending();
+        use melee_engine::skins_host;
+        let _ = skins_host::drain_pending();
+        let now = (skins_host::built(), skins_host::generation());
+        if self.browser.told != Some(now) {
+            let _s = melee_engine::arena::SysScope::enter();
+            if let Some(skins) = skins_host::verdicts() {
+                if e.set_loaded(crate::nucleus::installed::Loaded { boot: melee_engine::geno_host::boot_mods().to_vec(), skins }) {
+                    self.browser.told = Some(now);
+                }
+            }
+        }
         let mut u = self.ui.as_mut().filter(|_| panel);
         // the panel can be open over the menu page
         let covered = u.as_ref().is_some_and(|u| u.host_panel_open());
@@ -206,7 +219,8 @@ impl RetailPlay {
         let Some(v) = e.view() else { return };
         page::offer_view(&v);
         let Some(u) = u else { return };
-        let fresh = e.take_installed(&v);
+        // reading the mods folder takes a while: not under the menu page, whose installs end while it is on screen
+        let fresh = !self.browser.turns.page_front() && e.take_installed(&v);
         if self.browser.turns.panel_shows(&v) {
             u.set_list(mui::LIST_NC, v.results);
         }

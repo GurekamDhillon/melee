@@ -5,8 +5,15 @@
     MELEE_NUCLEUS_API=http://127.0.0.1:8791 MELEE_NUCLEUS_DIR=<empty dir> melee play ...
 
 Serves what rust/melee/src/nucleus asks for: /mods (limit, cursor, updated_since), /mods/removed, /mods/<id> and the
-pictures. Every title, name and picture is generated here. No downloads: installing a mod gets a 404. Pictures carry the
-mod's number, so a card can be checked against its row. --slow-ms delays every answer.
+pictures and downloads. Every title, name, picture and file is generated here. Pictures carry the mod's number, so a card
+can be checked against its row. --slow-ms delays every answer.
+
+Downloads, by the number after the title:
+  Slow Waltz (6, 14, 22...)  a silent music file. 6 and 22 replace ending.hps, the rest howto.hps, so two of them can't
+                             both be on. 14 takes about eight seconds. 22 breaks off half way the first time.
+  Clean Character Select 13  a zip with a GD mod in it (mods/fixture-13), which replaces nothing.
+  costumes                   a file with a costume's name and no model: it installs, and the game does not take it.
+  everything else            404, so it fails. Patches can't be installed at all.
 
 The first rows in the default order (recently updated): 1 an 80-character title, 2 a Japanese title, 3 no picture,
 4 a broken picture. The rest go round the categories. Searching "cool" finds 9, 21 and 41;
@@ -14,10 +21,12 @@ The first rows in the default order (recently updated): 1 an 80-character title,
 """
 import argparse
 import http.server
+import io
 import json
 import struct
 import time
 import urllib.parse
+import zipfile
 import zlib
 
 LONG = "A Title Of Exactly Eighty Characters, Which Is As Long As The Catalogue Lets One"
@@ -65,8 +74,29 @@ def png(n, w, h):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
 
 
+def costume(who):
+    """An archive with one name in it, that of the fighter's costume, and 32 bytes for a model."""
+    name = f"Ply{who.split()[0]}5KNr_Share_joint\0".encode().replace(b"Marth", b"Mars")
+    return struct.pack(">8I", 0x20 + 32 + 8 + len(name), 32, 0, 1, 0, 0, 0, 0) + bytes(32) + struct.pack(">II", 0, 0) + name
+
+
+def download(n):
+    typ, _, _, name, who = KINDS[(n - 1) % len(KINDS)]
+    if typ == "costume":
+        return costume(who)
+    if name == "waltz.hps":
+        return b" HALPST\0" + bytes(400_000)
+    if n == 13:
+        z = io.BytesIO()
+        with zipfile.ZipFile(z, "w") as f:
+            f.writestr("mods/fixture-13/mod.json", json.dumps({"id": "fixture-13", "name": "Clean Character Select 13", "version": "1.0"}))
+        return z.getvalue()
+
+
 def mod(n, base):
     typ, title, ftype, name, who = KINDS[(n - 1) % len(KINDS)]
+    if name == "waltz.hps":
+        name = "ending.hps" if n in (6, 22) else "howto.hps"
     title = {1: LONG, 2: JAPANESE, 9: "Cool Fox", 21: "Cool Menus", 41: "A Very Cool Fox"}.get(n, f"{title} {n}")
     pic = f"{base}/pic/{n}.png"
     f = {"id": 10000 + n, "filename": name, "file_type": ftype, "character": who, "color": None, "csp_url": None, "stock_url": None}
@@ -78,6 +108,7 @@ def mod(n, base):
     return {
         "id": n, "type": typ, "title": title, "author": AUTHORS[n % len(AUTHORS)], "description": "Made up by fixture.py.", "stage": None, "tags": [],
         "created_at": t, "updated_at": t, "download_count": n * 7919 % 5000, "like_count": n * 31 % 97, "page_url": f"{base}/post/{n}", "screenshots": shots, "files": [f],
+        "archive_files": ["mods/fixture-13/mod.json"] if n == 13 else [],
     }
 
 
@@ -96,6 +127,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.json({"data": [mod(n, base) for n in ids[at:at + limit]], "next_cursor": str(at + limit) if more else None, "total": len(ids)})
         if part == ["mods", "removed"]:
             return self.json({"data": [], "next_cursor": None})
+        if len(part) == 3 and part[0] == "mods" and part[2] == "download" and part[1].isdigit():
+            data = download(int(part[1]))
+            if data:
+                return self.stream(int(part[1]), data)
         n = part[-1].removesuffix(".png")
         if len(part) == 2 and n.isdigit() and 0 < int(n) <= a.mods:
             n = int(n)
@@ -109,6 +144,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def json(self, v):
         self.send(200, "application/json", json.dumps(v).encode())
+
+    def stream(self, n, data):
+        broken = n == 22 and n not in self.server.asked
+        self.server.asked.add(n)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        step = len(data) // 40 + 1
+        try:
+            for i in range(0, len(data) // 2 if broken else len(data), step):
+                self.wfile.write(data[i:i + step])
+                time.sleep(0.2 if n == 14 else 0)
+        except ConnectionError:
+            print(f"download {n} stopped by the game", flush=True)
 
     def send(self, code, kind, data):
         self.send_response(code)
@@ -126,6 +176,6 @@ if __name__ == "__main__":
     p.add_argument("--mods", type=int, default=120)
     p.add_argument("--slow-ms", type=int, default=0)
     s = http.server.ThreadingHTTPServer(("127.0.0.1", p.parse_args().port), Handler)
-    s.args = p.parse_args()
+    s.args, s.asked = p.parse_args(), set()
     print(f"fixture: {s.args.mods} mods on http://127.0.0.1:{s.args.port}", flush=True)
     s.serve_forever()

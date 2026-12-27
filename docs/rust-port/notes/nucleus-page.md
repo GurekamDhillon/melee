@@ -1,7 +1,7 @@
 # The Nucleus menu page
 
 A NUCLEUS row on the main menu opens a list of the mods on SSBM Nucleus, drawn with the game's own menu parts and font.
-This step only browses. It installs nothing.
+It browses them, installs them, turns them on and off and removes them.
 
 ## The switch
 
@@ -21,11 +21,26 @@ Off by default. `MELEE_NUCLEUS_PAGE=1` turns it on. Off, the main menu is the re
 - `melee/src/nucleus_page_host.rs`: answers the page from the engine (`melee/src/nucleus/`).
 - Network, disk and picture decoding run on the engine's threads. The game thread only uses `try_lock`; if the engine
   is busy the page keeps what it has and asks again next frame.
+- `melee/src/nucleus/installed.rs`: what is in the mods folder, and each mod's state. `Engine::act` takes the page's A and X.
 - The page never calls `HSD_Rand`, so replays keep their hashes.
 - Every close logs `nucleus <page|options|search>: closed, gobjs 0, texts 0`. Any other number is a leak.
 - Look joints up with `lb_80011E24` directly, not through the slice helper: that one allocates on every call.
 - The main menu's preview hides its own parts from its animation. Hiding it for the NUCLEUS row must remember which
   joints it hid (`preview_hide`, `preview_show`); clearing the flag everywhere draws every picture at once.
+
+## Installing
+
+A installs; on a mod that waits or loads it cancels; on an installed one it turns it off or on. X twice removes.
+
+- The page says "Installed" only for what the running game has: a folder it mounted when it started, or a skin the registry
+  took (`skins_host::verdicts`). Everything else is "Next launch", "Turning off" or "Not loaded".
+- Files are written into `.staging-*` and renamed into place under `mods/.write-lock`, an OS file lock that covers every
+  thread and every running game. A second installer of the same files finds them there and writes nothing.
+- X only lists the mod in `mods/.removed/pending.txt`. The next start moves the folder into `mods/.removed/` before
+  anything is mounted, and only if no other game has the folder open (`mods/.in-use`, held shared while a game runs).
+  Nothing is deleted.
+- Nothing starts or changes while online; a running install goes back in line.
+- A post that failed, or went in only in part, is downloaded again on the next try.
 
 ## The check
 
@@ -55,7 +70,6 @@ does it too. A fix belongs in the arena: do not take the lock when there is noth
 
 ## What step 2 still owes
 
-- installing a mod, and the Installed list;
 - WebP and JPEG pictures;
 - typing a search on a real keyboard;
 - shader pipelines: the first visit on a new PC builds 4, which can leave the table and card out for a moment. Releases

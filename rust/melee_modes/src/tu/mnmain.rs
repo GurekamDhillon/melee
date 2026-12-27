@@ -2960,50 +2960,28 @@ const NUCLEUS_FONT: f32 = 0.056;
 /// Offsets from the plate face's point on the z 17 plane to the text box (menu world units), tuned on screenshots.
 const NUCLEUS_DX: f32 = 10.65;
 const NUCLEUS_DY: f32 = -0.8;
-/// The preview joints `preview_hide` hid (the preview's root first). The preview's own animation hides joints too, so
-/// showing it again must clear only these: clearing all of them draws every row's picture at once.
-static mut HIDDEN_BY_US: [*mut HSD_JObj; 256] = [::core::ptr::null_mut(); 256];
-static mut HIDDEN_N: usize = 0;
-static mut HIDDEN_ROOT: *mut HSD_JObj = ::core::ptr::null_mut();
+/// NUCLEUS hovered: the retail right-hand panel is not drawn. Its root loses the bits that make the draw walk draw it
+/// and go on into its children (jobj.h JOBJ_OPA.. and JOBJ_ROOT_OPA..), so no joint's own visibility is touched.
+const DRAW_BITS: u32 = 7 << 18 | 7 << 28;
+/// The root `preview_hide` took them from, and what it took.
+static mut PREVIEW_OFF: (*mut HSD_JObj, u32) = (::core::ptr::null_mut(), 0);
 unsafe fn preview_hide(root: *mut HSD_JObj) {
-    unsafe fn walk(j: *mut HSD_JObj) {
-        if (*j).flags as u32 & JOBJ_HIDDEN as u32 == 0 {
-            (*j).flags |= JOBJ_HIDDEN as u32_0;
-            // once each: the animation can show a joint again every frame
-            if HIDDEN_N < 256 && !HIDDEN_BY_US[..HIDDEN_N].contains(&j) {
-                HIDDEN_BY_US[HIDDEN_N] = j;
-                HIDDEN_N += 1;
-            }
-        }
-        if (*j).flags as u32 & (1 << 12) != 0 {
-            return; // an instance's child is another tree
-        }
-        let mut c = (*j).child;
-        while !c.is_null() {
-            walk(c);
-            c = (*c).next;
-        }
+    if root.is_null() {
+        return;
     }
-    if HIDDEN_ROOT != root {
-        HIDDEN_ROOT = root;
-        HIDDEN_N = 0;
+    if PREVIEW_OFF.0 != root {
+        PREVIEW_OFF = (root, (*root).flags as u32 & DRAW_BITS);
     }
-    if !root.is_null() {
-        walk(root);
-    }
+    (*root).flags &= !(DRAW_BITS as u32_0);
 }
 unsafe fn preview_show(root: *mut HSD_JObj) {
-    if HIDDEN_ROOT == root {
-        for i in 0..HIDDEN_N {
-            (*HIDDEN_BY_US[i]).flags &= !(JOBJ_HIDDEN as u32_0);
-        }
+    if PREVIEW_OFF.0 == root && !root.is_null() {
+        (*root).flags |= PREVIEW_OFF.1 as u32_0;
     }
-    HIDDEN_ROOT = ::core::ptr::null_mut();
-    HIDDEN_N = 0;
+    PREVIEW_OFF.0 = ::core::ptr::null_mut();
 }
 unsafe fn nucleus_text_forget() {
-    HIDDEN_ROOT = ::core::ptr::null_mut(); // the joints go with the menu
-    HIDDEN_N = 0;
+    PREVIEW_OFF.0 = ::core::ptr::null_mut(); // the joints go with the menu
     NUCLEUS_TEXT = ::core::ptr::null_mut();
     NUCLEUS_LABEL_J = ::core::ptr::null_mut();
     NUCLEUS_OWNER = ::core::ptr::null_mut();
@@ -3057,15 +3035,6 @@ unsafe fn nucleus_text_place() {
     (*t).pos_x = q.x - 0.5 * NUCLEUS_BOX_W * NUCLEUS_FONT + NUCLEUS_DX;
     (*t).pos_y = -q.y + NUCLEUS_DY;
     (*t).pos_z = q.z;
-}
-/// Test knob for the C-stick tilt (`MELEE_MENU_CSTICK=x,y`, -1..1), only with the NUCLEUS row: pad scripts carry no C-stick.
-fn menu_cstick() -> Option<(f32, f32)> {
-    static V: std::sync::OnceLock<Option<(f32, f32)>> = std::sync::OnceLock::new();
-    *V.get_or_init(|| {
-        let s = std::env::var("MELEE_MENU_CSTICK").ok()?;
-        let mut it = s.split(',').map(|x| x.trim().parse::<f32>().ok());
-        Some((it.next()??, it.next()??))
-    })
 }
 #[inline]
 unsafe fn sel_count(kind: ::core::ffi::c_int) -> ::core::ffi::c_int {
@@ -3394,13 +3363,6 @@ pub unsafe extern "C" fn mn_8022BA1C(mut gp: *mut HSD_GObj) {
         }
         i += 1;
     }
-    let nucleus_on = nucleus_row(MENU_KIND_MAIN as ::core::ffi::c_int); // port
-    if nucleus_on {
-        if let Some((cx, cy)) = menu_cstick() {
-            x = cx;
-            y = cy;
-        }
-    }
     if -0.4f32 < x && x < 0.4f32 && -0.4f32 < y && y < 0.4f32 {
         var_f30 = 0.0f32;
         var_f31 = 0.0f32;
@@ -3447,8 +3409,8 @@ pub unsafe extern "C" fn mn_8022BA1C(mut gp: *mut HSD_GObj) {
     PSVECScale(&raw mut sp48, &raw mut sp48, HSD_CObjGetEyeDistance(cobj));
     PSVECSubtract(&raw mut sp18, &raw mut sp48, &raw mut sp24);
     HSD_CObjSetEyePosition(cobj, &raw mut sp24);
-    if nucleus_on {
-        MENU_EYE = Some(sp24);
+    if nucleus_row(MENU_KIND_MAIN as ::core::ffi::c_int) {
+        MENU_EYE = Some(sp24); // port
     }
 }
 pub unsafe extern "C" fn fn_8022BCD4(

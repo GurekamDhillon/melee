@@ -3,6 +3,7 @@
 //! plain-words reason. `queue.json` is written atomically after every change (a sibling .tmp flushed, then renamed
 //! over), so a crash or a power cut leaves the last complete queue. On load a RUNNING entry is QUEUED again (its
 //! install left only a `.staging-*` folder, which the engine removes), a DONE one is dropped, a FAILED one stays.
+//! The menu page has no Start: its A also begins processing, and A on a running entry takes it out (the worker sees it).
 //! The `processing` flag is saved too: a restart picks the downloads up where they were. Same JSON as the C client.
 use super::catalog::{ascii, q};
 use crate::cosmetics_import::Json;
@@ -73,6 +74,10 @@ impl Queue {
                 1
             }
         }
+    }
+    pub fn remove(&mut self, id: i64) {
+        self.it.retain(|t| t.id != id);
+        self.ver += 1;
     }
     pub fn next(&self) -> Option<usize> {
         self.it.iter().position(|t| t.state == St::Queued)

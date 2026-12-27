@@ -12,7 +12,7 @@
 #![allow(non_snake_case, non_upper_case_globals, static_mut_refs, clippy::missing_safety_doc)]
 
 use super::gm_1A36::gm_GetButtonsTriggered;
-use super::hsd::{sfxBack, sfxMove};
+use super::hsd::{sfxBack, sfxForward, sfxMove};
 use super::menu_rows::NUCLEUS_SEL;
 use super::mnevent::ext::{
     lbArchive_LoadSections, lbAudioAx_80024030, mn_80229624, mn_80229894, mn_8022EC18, mn_8022ED6C, GObj_Create, GObj_InitUserData, GObj_SetupGXLink,
@@ -55,7 +55,12 @@ const ROW_Y: f32 = 5.35;
 const ROW_STEP: f32 = 1.32;
 const ROW_FONT: f32 = 0.035;
 const ROW_X: f32 = TABLE[0] + 0.8;
+/// Its right end: a title's box, and where the tags stand.
+const ROW_END: f32 = TABLE[2] - EDGE - 0.35;
 const ROW_MAX: usize = 24;
+/// "Installed", "Next launch"...
+const TAG_FONT: f32 = 0.026;
+const TAG_GAP: f32 = 0.6;
 const ARROWS_X: f32 = 4.55;
 const CARD_X: f32 = 8.75;
 const CARD_Y: f32 = 0.1;
@@ -71,7 +76,7 @@ const CARD_ASIDE: f32 = 1.2;
 pub(super) const TABS_Y: f32 = 7.35;
 pub(super) const TABS_X: f32 = -11.1;
 pub(super) const COUNT_X: f32 = 11.2;
-pub(super) const TABS_FONT: f32 = 0.0235;
+pub(super) const TABS_FONT: f32 = 0.0212;
 /// The active filters: up to three lines over the card.
 const FILTERS_Y: f32 = 5.75;
 const FILTERS_MAX: usize = 20;
@@ -93,7 +98,6 @@ pub(super) const BLACK: GXColor = GXColor { r: 0, g: 0, b: 0, a: 0xff };
 const WAIT_FRAMES: u32 = 20;
 /// `gm_GetButtonsTriggered`'s Z (the menu's own input bits have none).
 const PAD_TRIGGER_Z: u64 = 0x10;
-const REFUSED: &str = "Installing comes in the next build.";
 
 // ---- the page's objects
 
@@ -187,6 +191,7 @@ fn image_desc(image_ptr: *mut u8, w: usize, h: usize, format: u32) -> HSD_ImageD
 #[derive(Default)]
 struct Texts {
     rows: *mut HSD_Text,
+    tags: *mut HSD_Text,
     tabs: *mut HSD_Text,
     count: *mut HSD_Text,
     filters: *mut HSD_Text,
@@ -241,6 +246,8 @@ impl Bar {
 #[derive(Default)]
 struct Shown {
     rows: [String; LINES],
+    dim: [bool; LINES],
+    tags: [String; LINES],
     tab: Option<Tab>,
     count: String,
     filters: [String; 3],
@@ -255,7 +262,7 @@ struct View {
     texts: Texts,
     bar: Bar,
     shown: Shown,
-    /// The page may read differently than the texts do. Set by whatever changes `page` or `refused`.
+    /// The page may read differently than the texts do. Set by whatever changes `page`.
     dirty: bool,
     /// Frames without an answer.
     waited: u32,
@@ -267,8 +274,6 @@ struct View {
     neutral: *mut HSD_ImageDesc,
     /// The card's turn while a new picture comes in.
     turn: f32,
-    /// A was pressed: the refusal line, until the next input.
-    refused: bool,
     left: Option<Left>,
 }
 
@@ -369,7 +374,6 @@ unsafe fn start(page: Page, delay: u8) {
         next_pic: 0,
         neutral: null_mut(),
         turn: 0.0,
-        refused: false,
         left: None,
     };
     v.no_host();
@@ -392,7 +396,7 @@ unsafe fn leave(away: bool) {
         (h.close)();
     }
     let t = core::mem::take(&mut v.texts);
-    v.left = Some(Left { texts: texts_free(&[t.rows, t.tabs, t.count, t.filters, t.hints, v.bar.title, v.bar.status]), frames: 0 });
+    v.left = Some(Left { texts: texts_free(&[t.rows, t.tags, t.tabs, t.count, t.filters, t.hints, v.bar.title, v.bar.status]), frames: 0 });
 }
 
 /// The page or one of its own pages has the menu, and Z.
@@ -473,11 +477,11 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
     }
     if pad != 0 {
         v.dirty = true;
-        v.refused = false;
     }
     let (sort, search) = (on(MenuInput_YButton), gm_GetButtonsTriggered(4) & PAD_TRIGGER_Z != 0);
     if sort || search {
         lbAudioAx_80024030(1);
+        v.page.unask();
         let q = v.page.query.clone();
         leave(true);
         if sort {
@@ -490,8 +494,16 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
     }
     let pick = |a: _MenuInput, b: _MenuInput| on(b) as i32 - on(a) as i32;
     if on(MenuInput_Confirm) {
-        lbAudioAx_80024030(3);
-        v.refused = true;
+        match v.host.and_then(|h| Some((h.act)(v.page.press()?))) {
+            Some(()) => sfxForward(),
+            None => lbAudioAx_80024030(3),
+        }
+    } else if on(MenuInput_XButton) {
+        match v.host.and_then(|h| Some((h.act)(v.page.remove()?))) {
+            Some(()) => sfxBack(),
+            None if v.page.asking() => sfxMove(),
+            None => lbAudioAx_80024030(3),
+        }
     } else if pick(MenuInput_LTrigger, MenuInput_RTrigger) != 0 {
         v.page.turn(pick(MenuInput_LTrigger, MenuInput_RTrigger));
         if let Some(h) = v.host {
@@ -560,9 +572,12 @@ impl View {
         let t = &mut self.texts;
         t.rows = text(ROW_X, -ROW_Y - 16.0 * ROW_FONT, ROW_FONT, WHITE);
         (*t.rows).default_fitting = 1;
-        (*t.rows).box_size_x = (TABLE[2] - EDGE - 0.35 - ROW_X) / ROW_FONT;
+        (*t.rows).box_size_x = (ROW_END - ROW_X) / ROW_FONT;
+        t.tags = text(ROW_END, -ROW_Y - 16.0 * TAG_FONT, TAG_FONT, CREAM);
+        (*t.tags).default_alignment = 2;
         for i in 0..LINES {
             HSD_SisLib_803A6B98(t.rows, 0.0, i as f32 * ROW_STEP / ROW_FONT, Some(""));
+            HSD_SisLib_803A6B98(t.tags, 0.0, i as f32 * ROW_STEP / TAG_FONT, Some(""));
         }
         let y = -TABS_Y - 16.0 * TABS_FONT;
         t.tabs = text(TABS_X, y, TABS_FONT, DIM);
@@ -597,15 +612,25 @@ impl View {
         show(child(GOBJS[MODEL], 2), below);
         self.turn *= 0.8;
         super::hsd::HSD_JObjSetRotationY(part(CARD), CARD_TILT + self.turn);
-        super::hsd::HSD_JObjSetTranslateX(part(CARD), CARD_X + self.turn.sin() * CARD_ASIDE);
+        super::hsd::HSD_JObjSetTranslateX(part(CARD), CARD_X + self.turn.sin() * CARD_ASIDE); // semantics: allow(menu drawing)
         // forward by as much as its left side turns back (see CARD_Z)
-        super::hsd::HSD_JObjSetTranslateZ(part(CARD), CARD_Z - self.turn.sin() * 9.0 * CARD_SCALE.x);
+        super::hsd::HSD_JObjSetTranslateZ(part(CARD), CARD_Z - self.turn.sin() * 9.0 * CARD_SCALE.x); // semantics: allow(menu drawing)
     }
 
     unsafe fn draw_texts(&mut self) {
         let (t, s) = (&self.texts, &mut self.shown);
-        for (i, old) in s.rows.iter_mut().enumerate() {
-            put(t.rows, i, old, self.page.line(i).map_or(String::new(), |r| fit(&r.title, ROW_MAX)));
+        for i in 0..LINES {
+            let r = self.page.line(i);
+            let status = r.and_then(|r| self.page.status_of(r));
+            let tag = status.map_or(String::new(), |s| s.tag());
+            put(t.rows, i, &mut s.rows[i], r.map_or(String::new(), |r| row_title(&r.title, &tag)));
+            put(t.tags, i, &mut s.tags[i], tag);
+            // dimmed: it can't be installed
+            let dim = status.is_none() && r.is_some_and(|r| !r.why.is_empty());
+            if dim != s.dim[i] {
+                s.dim[i] = dim;
+                HSD_SisLib_803A74F0(t.rows, i as i32, if dim { &DIM } else { &WHITE });
+            }
         }
         if s.tab != Some(self.page.query.tab) {
             s.tab = Some(self.page.query.tab);
@@ -619,9 +644,17 @@ impl View {
         for (i, old) in s.filters.iter_mut().enumerate() {
             put(t.filters, i, old, filters.next().unwrap_or_default());
         }
-        let status = if self.refused { REFUSED.to_string() } else { waiting_line(&self.page, self.waited) };
-        self.bar.set(self.page.selected().map_or(String::new(), |r| fit(&r.title, 40)), status);
+        self.bar.set(self.page.selected().map_or(String::new(), |r| fit(&r.title, 40)), waiting_line(&self.page, self.waited));
     }
+}
+
+/// A row's title, cut to end clear of its tag.
+fn row_title(title: &str, tag: &str) -> String {
+    if tag.is_empty() {
+        return fit(title, ROW_MAX);
+    }
+    let room = (ROW_END - ROW_X - TAG_GAP - width(tag) * TAG_FONT) / ROW_FONT;
+    (1..=ROW_MAX).rev().map(|n| fit(title, n)).find(|t| width(t) <= room).unwrap_or_default()
 }
 
 /// The description line, but blank while an answer may still be on its way: saved mods take a few frames.
@@ -964,7 +997,7 @@ const LETTER_GAP: usize = 3;
 
 /// The slant of the title letters: how far row `y` is moved right.
 fn slant(y: usize) -> i32 {
-    ((14.0 - y as f32) * 0.25).round() as i32
+    ((14.0 - y as f32) * 0.25).round() as i32 // semantics: allow(menu drawing)
 }
 
 fn i4(img: &[u8], x: usize, y: usize) -> (usize, u32) {
@@ -986,7 +1019,7 @@ fn title_texels(title: impl Fn(usize) -> Option<Vec<u8>>) -> Option<Vec<u8>> {
                 return 0;
             }
             let (at, sh) = i4(&src, x as usize, y);
-            src[at] >> sh & 15
+            src[at] >> sh & 15 // semantics: allow(sh is 0 or 4)
         };
         let ink = |c: usize| (0..TITLE_H).map(|y| px(c as i32 + slant(y), y) as u32).sum::<u32>();
         if ink(a - 1) > 24 || ink(b + 1) > 24 || (a..=b).map(ink).sum::<u32>() < 300 {
@@ -997,7 +1030,7 @@ fn title_texels(title: impl Fn(usize) -> Option<Vec<u8>>) -> Option<Vec<u8>> {
                 let x = (x0 + c - a) as i32 + slant(y);
                 if (0..TITLE_W as i32).contains(&x) {
                     let (at, sh) = i4(&out, x as usize, y);
-                    out[at] |= px(c as i32 + slant(y), y) << sh;
+                    out[at] |= px(c as i32 + slant(y), y) << sh; // semantics: allow(sh is 0 or 4)
                 }
             }
         }
@@ -1071,7 +1104,7 @@ pub(super) fn width(s: &str) -> f32 {
 fn tab_places() -> [f32; TABS.len()] {
     let room = (COUNT_X - TABS_X) / TABS_FONT - width("99999") - 40.0;
     let names: f32 = TABS.iter().map(|t| width(t.1)).sum();
-    let gap = ((room - names) / (TABS.len() - 1) as f32).min(40.0);
+    let gap = ((room - names) / (TABS.len() - 1) as f32).min(40.0); // semantics: allow(menu drawing)
     let mut x = 0.0;
     TABS.map(|t| {
         let at = x;
@@ -1086,7 +1119,10 @@ const LINE_W: f32 = 364.68332 * 256.0 / 179.0;
 /// `s` on one or two lines of the description bar: a new line for the second sentence, as the menu's own texts have it,
 /// or else in the middle. The bar squeezes a line that is a little too long, as it does the disc's.
 fn wrap(s: &str) -> String {
-    let longest = |at: usize| width(&s[..at]).max(width(&s[at + 1..]));
+    if s.contains('\n') {
+        return s.into();
+    }
+    let longest = |at: usize| width(&s[..at]).max(width(&s[at + 1..])); // semantics: allow(menu drawing)
     let breaks = || s.match_indices(' ').map(|(at, _)| at);
     let sentence = breaks().filter(|&at| s[..at].ends_with('.')).last().filter(|&at| longest(at) <= LINE_W * 1.3);
     let at = match sentence {
@@ -1118,7 +1154,8 @@ mod tests {
         for i in 1..TABS.len() {
             assert!(at[i] >= at[i - 1] + width(TABS[i - 1].1) + 16.0, "{} touches {}", TABS[i].1, TABS[i - 1].1);
         }
-        let end = TABS_X + (at[5] + width(TABS[5].1)) * TABS_FONT;
+        let last = TABS.len() - 1;
+        let end = TABS_X + (at[last] + width(TABS[last].1)) * TABS_FONT;
         assert!(end + 0.5 < COUNT_X - width("99999") * TABS_FONT, "{end}");
     }
 
@@ -1133,6 +1170,41 @@ mod tests {
         assert_eq!((two.lines().count(), two.replace('\n', " ")), (2, long.to_string()));
         assert!(two.lines().all(|l| width(l) <= LINE_W * 1.3));
         assert_eq!(wrap("Unbroken"), "Unbroken");
+    }
+
+    #[test]
+    fn titles_end_clear_of_their_tags() {
+        for tag in ["Next launch", "Turning off", "Not loaded", "100"] {
+            for title in [&"W".repeat(40), &"i".repeat(40), "Sunset Battlefield 3"] {
+                let t = row_title(title, tag);
+                assert!(t.len() > 6 && ROW_X + width(&t) * ROW_FONT + TAG_GAP <= ROW_END - width(tag) * TAG_FONT + 0.01, "{t} {tag}");
+            }
+        }
+        assert_eq!(row_title("Sunset Battlefield 3", ""), "Sunset Battlefield 3");
+    }
+
+    /// Every sentence is whole: two lines, hardly squeezed.
+    #[test]
+    fn sentences_fit_the_bar() {
+        use super::super::nucleus_page::{Row, State, Status};
+        let mut p = Page::new(PageQuery::default());
+        let mut show = |why: &'static str, st: Option<(State, &str)>| {
+            let row = Row { id: 1, title: "T".into(), author: "Somebody".into(), kind: "Captain Falcon".into(), downloads: 12345, pic: 0, why };
+            let states = st.map(|(state, note)| (1, Status { state, note: note.into() })).into_iter().collect::<std::collections::HashMap<_, _>>();
+            p.take(Feed { query: Some(p.query.clone()), rows: vec![row].into(), net: Net::Ready, states: states.into() });
+            let s = wrap(&p.status());
+            assert!((1..=2).contains(&s.lines().count()) && s.lines().all(|l| width(l) <= LINE_W * 1.3), "{s:?} {:?}", s.lines().map(|l| width(l) / LINE_W).collect::<Vec<_>>());
+        };
+        use State::*;
+        for s in [Waiting, Running(100), Failed, On, Offline, OnNext, Off, OffNext, Removing, Refused] {
+            show("", Some((s, "")));
+        }
+        show("", Some((OnNext, "Turned off Sunset Battlefield 3: it replaces the same file.")));
+        show("", Some((Failed, "The game takes 256 mods. Remove one first.")));
+        show("", Some((Failed, "Mods can't be changed while you are online.")));
+        show("", None);
+        show("The download is on another site.", None);
+        show("This menu file doesn't work yet.", None);
     }
 
     #[test]

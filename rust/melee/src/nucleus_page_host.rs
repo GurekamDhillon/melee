@@ -5,7 +5,7 @@
 //! small mailbox: the page writes what it asks and takes what is there, and `tick`, `offer_view` and `offer_pic` do the
 //! rest from `browser_tick`. All of it runs on the game thread, and nothing waits for a worker.
 use crate::nucleus::{catalog, Engine, View};
-use melee_modes::tu::nucleus_page::{self, Feed, Host, Net, PageQuery, Row, Sort, Tab};
+use melee_modes::tu::nucleus_page::{self, Act, Feed, Host, Net, PageQuery, Row, Sort, Tab};
 use std::sync::Arc;
 
 /// On the system heap: a rollback load must not rewind it (`melee_engine::arena::SysStatic`).
@@ -23,6 +23,7 @@ pub fn init() {
         feed: || MAIL.with(|m| m.feed()),
         want: |k| MAIL.with(|m| m.want(k)),
         pic: || MAIL.with(|m| m.pic()),
+        act: |a| MAIL.with(|m| m.acts.push(a)),
     });
 }
 
@@ -36,6 +37,7 @@ pub fn wants_engine() -> bool {
 pub fn tick(e: &mut Engine, turns: &mut Turns, covered: bool, panel: bool) {
     MAIL.with(|m| {
         m.waited = m.waited.map(|n| n + 1);
+        m.pass_acts(e);
         turns.tick(e, m, covered, panel)
     });
 }
@@ -68,7 +70,9 @@ struct Mailbox {
     opening: bool,
     feed: Option<Feed>,
     /// What the page was last given for `query`.
-    given: Option<(Arc<Vec<Row>>, Net)>,
+    given: Option<Feed>,
+    /// Presses still to be passed on, also after the page closed.
+    acts: Vec<Act>,
     /// Ticks since the question, until its first real answer is taken; then that number, for the perf log.
     waited: Option<u32>,
     took: Option<u32>,
@@ -85,7 +89,7 @@ impl Mailbox {
     }
 
     fn close(&mut self) {
-        *self = Mailbox { used: self.used, ..Mailbox::default() };
+        *self = Mailbox { used: self.used, acts: std::mem::take(&mut self.acts), ..Mailbox::default() };
     }
 
     fn ask(&mut self, q: &PageQuery) {
@@ -112,6 +116,12 @@ impl Mailbox {
         self.pic.take()
     }
 
+    fn pass_acts(&mut self, e: &mut Engine) {
+        while self.acts.first().is_some_and(|a| e.act(*a)) {
+            self.acts.remove(0);
+        }
+    }
+
     /// What does not get through is passed on at the next tick.
     fn tick(&mut self, e: &mut Engine) {
         if self.opening && e.open() {
@@ -128,9 +138,10 @@ impl Mailbox {
 
     /// Say so once per question, which stays to be asked.
     fn no_engine(&mut self) {
+        self.acts.clear();
         if self.is_open && self.given.is_none() {
             let f = Feed { query: Some(self.query.clone()), net: Net::Unreachable, ..Feed::default() };
-            self.given = Some((f.rows.clone(), f.net));
+            self.given = Some(f.clone());
             self.feed = Some(f);
         }
     }
@@ -140,11 +151,11 @@ impl Mailbox {
             return;
         }
         // the page takes an answer only to its own words, unused fighter filter and all
-        let f = Feed { query: Some(self.query.clone()), rows: v.all.clone(), net: net_of(v) };
-        if self.given.as_ref().is_some_and(|(rows, net)| Arc::ptr_eq(rows, &f.rows) && *net == f.net) {
+        let f = Feed { query: Some(self.query.clone()), rows: v.all.clone(), net: net_of(v), states: v.states.clone() };
+        if self.given.as_ref().is_some_and(|g| Arc::ptr_eq(&g.rows, &f.rows) && g.states == f.states && g.net == f.net) {
             return;
         }
-        self.given = Some((f.rows.clone(), f.net));
+        self.given = Some(f.clone());
         self.feed = Some(f);
     }
 
@@ -170,6 +181,11 @@ impl Turns {
     pub fn ask_panel(&mut self, q: catalog::Query) {
         self.panel = q;
         self.asking = true;
+    }
+
+    /// The page is what the player sees.
+    pub fn page_front(&self) -> bool {
+        self.page_front
     }
 
     /// Whether these results are for the panel.
@@ -206,6 +222,7 @@ fn to_engine(q: &PageQuery) -> catalog::Query {
             Tab::Effects => Some(catalog::TAB_EFFECTS),
             Tab::Menus => Some(catalog::TAB_MENUS),
             Tab::Music => Some(catalog::TAB_AUDIO),
+            Tab::Installed => Some(catalog::TAB_INSTALLED),
         },
         fighter: q.used_fighter().map(usize::from),
         sort: match q.sort {
@@ -215,7 +232,7 @@ fn to_engine(q: &PageQuery) -> catalog::Query {
             Sort::Likes => catalog::SORT_LIKES,
             Sort::Title => catalog::SORT_TITLE,
         },
-        installable_only: q.can_install,
+        installable_only: q.used_can_install(),
     }
 }
 
@@ -258,7 +275,7 @@ mod tests {
     #[test]
     fn queries_reach_the_engine() {
         let tabs = nucleus_page::TABS.map(|t| to_engine(&PageQuery { tab: t.0, ..Default::default() }).tab);
-        assert_eq!(tabs, [None, Some(catalog::TAB_COSTUMES), Some(catalog::TAB_STAGES), Some(catalog::TAB_EFFECTS), Some(catalog::TAB_MENUS), Some(catalog::TAB_AUDIO)]);
+        assert_eq!(tabs, [None, Some(catalog::TAB_COSTUMES), Some(catalog::TAB_STAGES), Some(catalog::TAB_EFFECTS), Some(catalog::TAB_MENUS), Some(catalog::TAB_AUDIO), Some(catalog::TAB_INSTALLED)]);
         let sorts = SORTS.map(|sort| to_engine(&PageQuery { sort, ..Default::default() }).sort);
         assert_eq!(sorts, [catalog::SORT_UPDATED, catalog::SORT_NEWEST, catalog::SORT_DOWNLOADS, catalog::SORT_LIKES, catalog::SORT_TITLE]);
         for (tab, fighter) in [(Tab::All, Some(26)), (Tab::Stages, None)] {
@@ -310,6 +327,21 @@ mod tests {
             b.close();
             turn(&mut e, &mut b, &mut s, false);
         }
+    }
+
+    /// A press just before B still counts, and the states come with the next answer.
+    #[test]
+    fn a_press_is_passed_on() {
+        let (mut e, mut b, mut s) = (engine(), Mailbox::default(), Turns::default());
+        b.open(&PageQuery::default());
+        turn(&mut e, &mut b, &mut s, false);
+        assert!(b.feed().unwrap().states.is_empty());
+        b.acts.push(Act::Press(1));
+        b.close();
+        b.open(&PageQuery::default());
+        b.pass_acts(&mut e);
+        turn(&mut e, &mut b, &mut s, false);
+        assert_eq!(b.feed().unwrap().states[&1].state, nucleus_page::State::Waiting);
     }
 
     /// No engine (the page was opened online): the page says so instead of loading forever, and the rows still come later.

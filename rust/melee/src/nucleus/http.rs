@@ -358,6 +358,10 @@ mod imp {
             if late() {
                 return Ok(Resp::fail("the answer took too long"));
             }
+            // WinHTTP takes a connection that closes early for the end of the answer
+            if body.len() < expect {
+                return Ok(Resp::fail(format!("the answer broke off ({} of {expect} bytes)", body.len())));
+            }
             Ok(Resp { status, body, retry_after, err: String::new() })
         }
     }
@@ -538,6 +542,14 @@ mod tests {
         let r = fetch(a, &HTTP_NUCLEUS_API);
         th.join().unwrap();
         assert_eq!((r.status, r.body.as_slice(), r.retry_after, r.err.as_str()), (200, &b"hello"[..], 7, ""));
+    }
+
+    #[test]
+    fn half_an_answer_is_none() {
+        let (a, th) = answers(vec!["HTTP/1.1 200 OK\r\nContent-Length: 9\r\nConnection: close\r\n\r\nhalf"]);
+        let r = fetch(a, &HTTP_NUCLEUS_FILE);
+        th.join().unwrap();
+        assert!(r.status == 0 && !r.err.is_empty(), "{} {}", r.status, r.err);
     }
 
     /// A loopback server answering each connection with the next of `answers`; returns its address and how many

@@ -1,6 +1,7 @@
 //! port: the in-game Nucleus mod list page: its logic (pure, unit tested). Drawing is in the menu glue, the data comes
 //! from the host ([`Host`]). Nothing here touches the game, the network or the disk.
 
+use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 /// Rows on screen.
@@ -26,10 +27,12 @@ pub enum Tab {
     Effects,
     Menus,
     Music,
+    /// What is in the mods folder.
+    Installed,
 }
 
-pub const TABS: [(Tab, &str); 6] =
-    [(Tab::All, "All"), (Tab::Fighters, "Fighters"), (Tab::Stages, "Stages"), (Tab::Effects, "Effects"), (Tab::Menus, "Menus"), (Tab::Music, "Music")];
+pub const TABS: [(Tab, &str); 7] =
+    [(Tab::All, "All"), (Tab::Fighters, "Fighters"), (Tab::Stages, "Stages"), (Tab::Effects, "Effects"), (Tab::Menus, "Menus"), (Tab::Music, "Music"), (Tab::Installed, "Installed")];
 
 /// In the engine's SORT_* order.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -54,9 +57,18 @@ pub struct PageQuery {
 }
 
 impl PageQuery {
+    /// The installed mods: only the search narrows them, and they have one order.
+    pub fn local(&self) -> bool {
+        self.tab == Tab::Installed
+    }
+
     /// Whether the fighter filter means something on this category.
     pub fn takes_fighter(&self) -> bool {
-        !matches!(self.tab, Tab::Stages | Tab::Menus | Tab::Music)
+        !matches!(self.tab, Tab::Stages | Tab::Menus | Tab::Music | Tab::Installed)
+    }
+
+    pub fn used_can_install(&self) -> bool {
+        self.can_install && !self.local()
     }
 
     /// The fighter filter, where it means something.
@@ -72,7 +84,7 @@ impl PageQuery {
             parts.push(format!("Search: {}", self.text.to_ascii_uppercase()));
         }
         parts.extend(self.used_fighter().and_then(|f| FIGHTERS.get(f as usize)).map(|f| f.to_string()));
-        if self.can_install {
+        if self.used_can_install() {
             parts.push(CAN_INSTALL.into());
         }
         parts.iter().map(|p| fit(p, max)).collect()
@@ -80,7 +92,7 @@ impl PageQuery {
 
     /// Whether a filter can be hiding mods.
     pub fn narrowed(&self) -> bool {
-        !self.text.is_empty() || self.used_fighter().is_some() || self.can_install
+        !self.text.is_empty() || self.used_fighter().is_some() || self.used_can_install()
     }
 
     /// Back to no filters and the default order, on the same category.
@@ -99,6 +111,82 @@ pub struct Row {
     pub downloads: u32,
     /// The picture's key; 0 = none.
     pub pic: u32,
+    /// Why it can't be installed; "" when it can.
+    pub why: &'static str,
+}
+
+/// Where a mod stands between the site and the running game.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum State {
+    Waiting,
+    /// Percent.
+    Running(u8),
+    Failed,
+    /// On and in use; `Offline`: a skin the other player isn't shown.
+    On,
+    Offline,
+    /// On and off from the next launch.
+    OnNext,
+    Off,
+    OffNext,
+    Removing,
+    /// On, but the game would not load it.
+    Refused,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Status {
+    pub state: State,
+    /// The host's own sentence for it, or "".
+    pub note: String,
+}
+
+impl Status {
+    /// At the right end of the row.
+    pub fn tag(&self) -> String {
+        match self.state {
+            State::Waiting => "Waiting",
+            State::Running(p) => return p.to_string(),
+            State::Failed => "Failed",
+            State::On | State::Offline => "Installed",
+            State::OnNext => "Next launch",
+            State::Off => "Off",
+            State::OffNext => "Turning off",
+            State::Removing => "Removing",
+            State::Refused => "Not loaded",
+        }
+        .into()
+    }
+
+    /// What it means and what A and X do.
+    fn sentence(&self) -> String {
+        let (is, keys) = match self.state {
+            State::Waiting => ("Waiting to install.", "A: cancel."),
+            State::Running(p) => return format!("Installing, {p} percent. A: stop."),
+            State::Failed => ("It could not be installed.", "Press A to try again."),
+            State::On => ("Installed.", "A: turn off. X: remove."),
+            State::Offline => ("Offline only.", "A: turn off. X: remove."),
+            State::OnNext => ("Next launch.", "A: turn off. X: remove."),
+            State::Off => ("Off.", "A: turn on. X: remove."),
+            State::OffNext => ("Off next launch.", "A: keep on."),
+            State::Removing => ("Removed next launch.", "A: keep it."),
+            State::Refused => ("The game can't use it.", "X: remove."),
+        };
+        let note = drawable(&self.note);
+        if note.is_empty() {
+            return format!("{is} {keys}");
+        }
+        // two lines are all there is
+        let s = format!("{note} {keys}");
+        if s.len() <= NOTE_MAX { s } else { fit(&note, NOTE_MAX) }
+    }
+}
+
+/// What the player asks for, by the row's id: A, and X pressed twice.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Act {
+    Press(i64),
+    Remove(i64),
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -116,6 +204,8 @@ pub struct Feed {
     pub query: Option<PageQuery>,
     pub rows: Arc<Vec<Row>>,
     pub net: Net,
+    /// By row id; none: not installed.
+    pub states: Arc<HashMap<i64, Status>>,
 }
 
 /// The data side. None of these may block the game thread.
@@ -129,6 +219,7 @@ pub struct Host {
     pub want: fn(u32),
     /// Its key and RGBA pixels, PIC_W x PIC_H.
     pub pic: fn() -> Option<(u32, Arc<Vec<u8>>)>,
+    pub act: fn(Act),
 }
 
 static HOST: OnceLock<Host> = OnceLock::new();
@@ -146,6 +237,7 @@ pub fn host() -> Option<&'static Host> {
 pub struct Page {
     pub query: PageQuery,
     rows: Arc<Vec<Row>>,
+    states: Arc<HashMap<i64, Status>>,
     net: Net,
     /// The first row on screen.
     top: usize,
@@ -155,17 +247,20 @@ pub struct Page {
     waiting: bool,
     /// The site just stopped answering: the description line says so until a direction is pressed.
     notice: bool,
+    /// X was pressed once on this mod.
+    asked: Option<i64>,
 }
 
 impl Page {
     pub fn new(query: PageQuery) -> Page {
-        Page { query, rows: Arc::default(), net: Net::Loading, top: 0, cur: 0, waiting: true, notice: false }
+        Page { query, rows: Arc::default(), states: Arc::default(), net: Net::Loading, top: 0, cur: 0, waiting: true, notice: false, asked: None }
     }
 
     fn go(&mut self, to: usize) -> bool {
         let moved = to != self.cur;
         self.cur = to;
         self.scroll();
+        self.asked = None;
         self.notice = false; // also where the cursor cannot move, as in a list of one
         moved
     }
@@ -213,13 +308,55 @@ impl Page {
             return;
         }
         let at = self.selected().and_then(|s| f.rows.iter().position(|r| r.id == s.id));
-        self.rows = f.rows;
+        (self.rows, self.states) = (f.rows, f.states);
         // news only when the site did answer before
         self.notice = f.net == Net::Unreachable && (self.notice || self.net != Net::Unreachable);
         self.net = f.net;
         self.waiting = false;
         self.cur = at.unwrap_or_else(|| self.moved_by(0));
+        self.asked = self.asked.filter(|id| self.selected().is_some_and(|r| r.id == *id));
         self.scroll();
+    }
+
+    pub fn status_of(&self, r: &Row) -> Option<&Status> {
+        self.states.get(&r.id)
+    }
+
+    /// A on the selected mod. None: there is nothing A does.
+    pub fn press(&mut self) -> Option<Act> {
+        self.unask();
+        self.notice = false;
+        let r = self.selected()?;
+        match self.status_of(r).map(|s| s.state) {
+            None if !r.why.is_empty() => None,
+            Some(State::Refused) => None,
+            _ => Some(Act::Press(r.id)),
+        }
+    }
+
+    /// X on the selected mod: the first press asks (see [`Page::asking`]), the second removes.
+    pub fn remove(&mut self) -> Option<Act> {
+        self.notice = false;
+        let asked = self.asked.take();
+        let r = self.selected()?;
+        if !matches!(self.status_of(r)?.state, State::On | State::Offline | State::OnNext | State::Off | State::OffNext | State::Refused) {
+            return None;
+        }
+        let id = r.id;
+        if asked == Some(id) {
+            return Some(Act::Remove(id));
+        }
+        self.asked = Some(id);
+        None
+    }
+
+    pub fn asking(&self) -> bool {
+        self.asked.is_some()
+    }
+
+    /// Another button takes the question back.
+    pub fn unask(&mut self) {
+        self.asked = None;
     }
 
     pub fn selected(&self) -> Option<&Row> {
@@ -259,6 +396,9 @@ impl Page {
         if self.rows.is_empty() && self.query.narrowed() {
             return "No mods match. Press Y to change the filters.".into();
         }
+        if self.rows.is_empty() && self.query.local() {
+            return "No mods installed yet.".into();
+        }
         if self.net == Net::Unreachable && (self.notice || self.rows.is_empty()) {
             let saved = if self.rows.is_empty() { "" } else { " Showing saved mods." };
             return format!("SSBM Nucleus can't be reached.{saved}");
@@ -270,17 +410,35 @@ impl Page {
                 let by = if usable(&author) { fit(&author, 20) } else { String::new() };
                 let kind = if usable(&kind) { fit(&kind, 20) } else { String::new() };
                 let who = match (!kind.is_empty(), by.is_empty()) {
-                    (true, false) => format!("{kind}, by {by}. "),
-                    (true, true) => format!("{kind}. "),
-                    (false, false) => format!("By {by}. "),
+                    (true, false) => format!("{kind}, by {by}."),
+                    (true, true) => format!("{kind}."),
+                    (false, false) => format!("By {by}."),
                     (false, true) => String::new(),
                 };
-                format!("{who}{} download{}.", r.downloads, if r.downloads == 1 { "" } else { "s" })
+                // below zero: not from the site
+                let count = if r.id > 0 { format!(" {} download{}.", r.downloads, if r.downloads == 1 { "" } else { "s" }) } else { String::new() };
+                let s = self.status_of(r);
+                let line = match s {
+                    _ if self.asking() => "Press X again to remove it.".into(),
+                    // these need both lines
+                    Some(s) if !s.note.is_empty() || s.state == State::Failed => return s.sentence(),
+                    Some(s) => s.sentence(),
+                    None if r.why.is_empty() => "Press A to install.".into(),
+                    None => return format!("Can't be installed.\n{}", r.why),
+                };
+                // the count only where the bar has room for it
+                let who = if who.len() + count.len() <= WHO_MAX { who + &count } else { fit(&who, WHO_MAX) };
+                format!("{}\n{line}", who.trim()).trim_start().into()
             }
             None => "Nothing here yet.".into(),
         }
     }
 }
+
+/// Letters of the description bar's first line.
+const WHO_MAX: usize = 35;
+/// Letters of a note, on both lines.
+const NOTE_MAX: usize = 70;
 
 /// Only what the disc font's encoder draws (ASCII letters, digits, space and `"',-.:`), single spaces. It takes any
 /// other byte as a Shift-JIS lead byte and swallows the next character.
@@ -339,9 +497,112 @@ pub fn rgba_to_gx(px: &[u8], w: usize, h: usize) -> Vec<u8> {
 mod tests {
     use super::*;
 
-    fn row(id: i64) -> Row { Row { id, title: format!("Mod {id}"), author: "Someone".into(), kind: "Fox".into(), downloads: 1234, pic: id as u32 } }
-    fn feed(p: &Page, ids: std::ops::RangeInclusive<i64>) -> Feed { Feed { query: Some(p.query.clone()), rows: ids.map(row).collect::<Vec<_>>().into(), net: Net::Ready } }
+    fn row(id: i64) -> Row { Row { id, title: format!("Mod {id}"), author: "Someone".into(), kind: "Fox".into(), downloads: 1234, pic: id as u32, why: "" } }
+    fn feed(p: &Page, ids: std::ops::RangeInclusive<i64>) -> Feed { Feed { query: Some(p.query.clone()), rows: ids.map(row).collect::<Vec<_>>().into(), net: Net::Ready, states: Arc::default() } }
     fn page() -> Page { Page::new(PageQuery::default()) }
+    fn line1(p: &Page) -> String { p.status().lines().next().unwrap_or_default().into() }
+
+    const STATES: [State; 10] =
+        [State::Waiting, State::Running(45), State::Failed, State::On, State::Offline, State::OnNext, State::Off, State::OffNext, State::Removing, State::Refused];
+    fn with(p: &Page, state: State, note: &str) -> Feed {
+        Feed { states: Arc::new(HashMap::from([(1, Status { state, note: note.into() })])), ..feed(p, 1..=3) }
+    }
+
+    #[test]
+    fn every_state_reads_as_agreed() {
+        let mut p = page();
+        let mut seen = vec![];
+        for s in STATES {
+            p.take(with(&p, s, ""));
+            seen.push((p.status_of(p.selected().unwrap()).unwrap().tag(), p.status().replace("Fox, by Someone. 1234 downloads.\n", "")));
+        }
+        let want = [
+            ("Waiting", "Waiting to install. A: cancel."),
+            ("45", "Installing, 45 percent. A: stop."),
+            ("Failed", "It could not be installed. Press A to try again."),
+            ("Installed", "Installed. A: turn off. X: remove."),
+            ("Installed", "Offline only. A: turn off. X: remove."),
+            ("Next launch", "Next launch. A: turn off. X: remove."),
+            ("Off", "Off. A: turn on. X: remove."),
+            ("Turning off", "Off next launch. A: keep on."),
+            ("Removing", "Removed next launch. A: keep it."),
+            ("Not loaded", "The game can't use it. X: remove."),
+        ];
+        assert_eq!(seen, want.map(|(a, b)| (a.to_string(), b.to_string())));
+        p.take(with(&p, State::Failed, "The disk is full."));
+        assert_eq!(p.status(), "The disk is full. Press A to try again.");
+        p.take(with(&p, State::OnNext, "2 of 3 (100%) installed."));
+        assert_eq!(p.status(), "2 of 3 100 installed. A: turn off. X: remove.");
+        p.take(feed(&p, 1..=3));
+        assert_eq!(p.status(), "Fox, by Someone. 1234 downloads.\nPress A to install.");
+        p.take(Feed { rows: Arc::new(vec![Row { why: "It patches the whole disc.", ..row(-1) }]), ..feed(&p, 1..=1) });
+        assert_eq!(p.status(), "Can't be installed.\nIt patches the whole disc.");
+        assert!(p.press().is_none());
+    }
+
+    #[test]
+    fn a_and_x_on_each_state() {
+        let mut p = page();
+        assert!(p.press().is_none() && p.remove().is_none());
+        p.take(feed(&p, 1..=3));
+        assert_eq!((p.press(), p.remove(), p.asking()), (Some(Act::Press(1)), None, false));
+        for s in STATES {
+            p.take(with(&p, s, ""));
+            assert_eq!(p.press(), (s != State::Refused).then_some(Act::Press(1)));
+            let can = !matches!(s, State::Waiting | State::Running(_) | State::Failed | State::Removing);
+            assert_eq!((p.remove(), p.asking()), (None, can));
+            if can {
+                assert!(p.status().ends_with("\nPress X again to remove it."));
+                p.take(with(&p, s, "")); // the same mod in a new list is still asked about
+                assert_eq!((p.remove(), p.asking()), (Some(Act::Remove(1)), false));
+            }
+        }
+    }
+
+    #[test]
+    fn the_question_is_taken_back() {
+        let others: [fn(&mut Page); 6] = [
+            |p| { p.step(1); p.step(-1); },
+            |p| { p.step(-1); },
+            |p| { p.press(); },
+            |p| p.unask(),
+            |p| { p.turn(1); p.turn(-1); p.take(with(p, State::On, "")); },
+            |p| { p.take(feed(p, 2..=3)); p.take(Feed { rows: Arc::new(vec![row(1)]), ..with(p, State::On, "") }); },
+        ];
+        for other in others {
+            let mut p = page();
+            p.take(with(&p, State::On, ""));
+            p.remove();
+            assert!(p.asking());
+            other(&mut p);
+            assert!(!p.asking() && p.remove().is_none());
+        }
+    }
+
+    #[test]
+    fn states_do_not_move_the_cursor() {
+        let mut p = page();
+        p.take(feed(&p, 1..=30));
+        (0..15).for_each(|_| { p.step(1); });
+        let at = (p.cursor(), p.line(0).unwrap().id);
+        p.take(Feed { states: with(&p, State::Running(5), "").states, ..feed(&p, 1..=30) });
+        assert_eq!((p.cursor(), p.line(0).unwrap().id), at);
+    }
+
+    #[test]
+    fn installed_is_the_last_tab() {
+        let mut p = page();
+        p.turn(-1);
+        assert!(p.query.local());
+        for net in [Net::Ready, Net::Unreachable] {
+            p.take(Feed { rows: Arc::default(), net, ..feed(&p, 1..=1) });
+            assert_eq!(p.status(), "No mods installed yet.");
+        }
+        p.query.can_install = true;
+        assert!(!p.query.narrowed() && p.query.filters(20).is_empty());
+        p.turn(1);
+        assert_eq!(p.query.tab, Tab::All);
+    }
 
     #[test]
     fn moves_scrolls_and_stops_at_the_ends() {
@@ -387,7 +648,7 @@ mod tests {
         assert!(p.selected().is_none());
         p.turn(-1);
         p.turn(-1);
-        assert_eq!(p.query.tab, Tab::Music); // wraps
+        assert_eq!(p.query.tab, Tab::Installed); // wraps
         p.take(feed(&p, 1..=3));
         p.set_query(p.query.clone()); // the same question: nothing is lost
         assert_eq!(p.count(), 3);
@@ -414,7 +675,7 @@ mod tests {
         let none = |p: &Page, net| Feed { rows: Default::default(), net, ..feed(p, 1..=1) };
         assert_eq!(p.status(), "Loading mods...");
         p.take(feed(&p, 1..=1));
-        assert_eq!(p.status(), "Fox, by Someone. 1234 downloads.");
+        assert_eq!(line1(&p), "Fox, by Someone. 1234 downloads.");
         p.take(Feed { net: Net::Unreachable, ..feed(&p, 1..=1) });
         assert_eq!(p.status(), "SSBM Nucleus can't be reached. Showing saved mods.");
         p.take(none(&p, Net::Unreachable));
@@ -438,22 +699,22 @@ mod tests {
         p.take(away(&p));
         assert_eq!(p.status(), AWAY);
         p.step(1);
-        assert_eq!(p.status(), ROW);
+        assert_eq!(line1(&p), ROW);
         p.take(away(&p)); // the same state again
-        assert_eq!(p.status(), ROW);
+        assert_eq!(line1(&p), ROW);
         p.turn(1); // another category, still the same state
         assert_eq!(p.status(), "Loading mods...");
         p.take(away(&p));
-        assert_eq!(p.status(), ROW);
+        assert_eq!(line1(&p), ROW);
         p.take(feed(&p, 1..=20));
-        assert_eq!(p.status(), ROW);
+        assert_eq!(line1(&p), ROW);
         p.take(away(&p)); // it failed again
         assert_eq!(p.status(), AWAY);
         p.turn(1); // not read yet
         p.take(away(&p));
         assert_eq!(p.status(), AWAY);
         p.jump(1);
-        assert_eq!(p.status(), ROW);
+        assert_eq!(line1(&p), ROW);
         p.take(Feed { rows: Default::default(), ..away(&p) }); // no row to show instead
         assert_eq!(p.status(), "SSBM Nucleus can't be reached.");
     }
@@ -467,7 +728,7 @@ mod tests {
             p.take(Feed { net: Net::Unreachable, ..feed(&p, 1..=1) });
             assert_eq!(p.status(), "SSBM Nucleus can't be reached. Showing saved mods.");
             assert!(!press(&mut p));
-            assert_eq!(p.status(), "Fox, by Someone. 1234 downloads.");
+            assert_eq!(line1(&p), "Fox, by Someone. 1234 downloads.");
         }
     }
 
@@ -514,7 +775,10 @@ mod tests {
             }
             let mut p = page();
             p.take(Feed { rows: Arc::new(vec![Row { title: s.into(), author: s.into(), kind: s.into(), ..row(1) }]), ..feed(&p, 1..=1) });
-            assert!(in_font(&p.status()), "{:?}", p.status());
+            p.states = with(&p, State::Off, s).states;
+            for l in p.status().lines() {
+                assert!(in_font(l), "{l:?}");
+            }
         }
         assert_eq!(fit("Fox (Blue) [v2]!", 24), "Fox Blue v2");
         assert_eq!(fit("Mr. Game & Watch", 24), "Mr. Game and Watch");
@@ -529,17 +793,17 @@ mod tests {
         let line = |kind: &str, author: &str, downloads| {
             let mut p = page();
             p.take(Feed { rows: Arc::new(vec![Row { kind: kind.into(), author: author.into(), downloads, ..row(1) }]), ..feed(&p, 1..=1) });
-            p.status()
+            line1(&p)
         };
         assert_eq!(line("Fox", "ゼルダ", 1234), "Fox. 1234 downloads.");
         assert_eq!(line("", "Someone", 1234), "By Someone. 1234 downloads.");
         assert_eq!(line("!?", "", 1234), "1234 downloads.");
         assert_eq!(line("Fox", "Someone", 1), "Fox, by Someone. 1 download.");
-        assert_eq!(line("Mr. Game & Watch", "A_B", 0), "Mr. Game and Watch, by A-B. 0 downloads.");
-        assert_eq!(line("Fox", &"x".repeat(40), 2), format!("Fox, by {}.... 2 downloads.", "x".repeat(17)));
-        assert_eq!(line(&"k".repeat(300), "Someone", 2), format!("{}..., by Someone. 2 downloads.", "k".repeat(17)));
-        assert_eq!(line("Captain Falcon skin", "Someone", 2), "Captain Falcon skin, by Someone. 2 downloads.");
-        assert!(line(&"k".repeat(300), &"x".repeat(300), u32::MAX).len() <= 70);
+        assert_eq!(line("Mr. Game & Watch", "A_B", 0), "Mr. Game and Watch, by A-B.");
+        assert_eq!(line("Fox", &"x".repeat(40), 2), format!("Fox, by {}....", "x".repeat(17)));
+        assert_eq!(line(&"k".repeat(300), "Someone", 2), format!("{}..., by Someone.", "k".repeat(17)));
+        assert_eq!(line("Captain Falcon skin", "Someone", 2), "Captain Falcon skin, by Someone.");
+        assert!(line(&"k".repeat(300), &"x".repeat(300), u32::MAX).len() <= WHO_MAX);
     }
 
     #[test]

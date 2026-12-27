@@ -1612,7 +1612,32 @@ pub fn pending_skins() -> usize {
     PENDING.with(|q| q.len())
 }
 
-/// Live-mounted skin generations (monotonically incremented whenever live rows are appended).
+/// Every skin mod offered to the running game, taken or not.
+static OFFERED: crate::arena::SysStatic<Vec<String>> = crate::arena::SysStatic::new(Vec::new);
+
+/// What became of a skin mod: no row in the registry, a row, a row other players can see.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Verdict {
+    Refused,
+    Offline,
+    Online,
+}
+
+/// The verdict on every skin mod mounted or offered since, by mod id. None: the registry is not built yet.
+pub fn verdicts() -> Option<Vec<(String, Verdict)>> {
+    if !built() && has_mods() {
+        return None;
+    }
+    let (rows, mods) = unsafe { ((*core::ptr::addr_of!(REG)).as_ref().map_or(&[][..], |r| &r.c), &*core::ptr::addr_of!(MODS)) };
+    let of = |id: &str| match rows.iter().find(|r| !r.partner_row && r.mod_id == id) {
+        None => Verdict::Refused,
+        Some(r) => if r.shareable { Verdict::Online } else { Verdict::Offline },
+    };
+    let offered = OFFERED.with(|v| v.clone());
+    Some(mods.iter().map(|m| m.id.clone()).chain(offered).map(|id| { let v = of(&id); (id, v) }).collect())
+}
+
+/// Counts the times skins were offered to the running game (its rows and [`verdicts`] may have changed).
 static LIVE_GEN: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 /// Files from live-mounted skin mods (`rel lowercase -> host path`) so `Disc::read` resolves them without rebooting.
 static LIVE_FILES: crate::arena::SysStatic<Vec<(String, std::path::PathBuf)>> = crate::arena::SysStatic::new(Vec::new);
@@ -1640,7 +1665,11 @@ pub fn drain_pending() -> Result<usize, &'static str> {
     let taken = PENDING.with(std::mem::take);
     let n = taken.len();
     if engine_has_costumes() {
-        return Ok(append_pending_live(taken));
+        let ids: Vec<String> = taken.iter().map(|p| p.m.id.clone()).collect();
+        let added = append_pending_live(taken);
+        OFFERED.with(|v| v.extend(ids));
+        LIVE_GEN.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        return Ok(added);
     }
     for p in taken {
         add_session_skin(p.m);
@@ -1768,7 +1797,6 @@ fn append_pending_live(taken: Vec<Prepared>) -> usize {
             }
         }
         if added_rows > 0 {
-            LIVE_GEN.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
             eprintln!("skins: live-mounted {} skin(s) ({} mod(s)) across {} fighter(s)", added_rows, added_mods, changed_fks.len());
         }
         added_rows

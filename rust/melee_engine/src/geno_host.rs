@@ -62,6 +62,11 @@ fn dir_of_boot() -> std::path::PathBuf {
     unsafe { BOOT_MODS.as_ref().map(|b| b.0.clone()).unwrap_or_default() }
 }
 
+/// The mods mounted at boot, by id.
+pub fn boot_mods() -> &'static [String] {
+    unsafe { BOOT_MODS.as_ref().map_or(&[], |b| &b.1) }
+}
+
 /// The mounted mods whose geno.json the boot registry reads (the folder and the active ids). Before the first query.
 pub fn set_boot_mods(dir: &std::path::Path, ids: &[&str]) {
     unsafe {

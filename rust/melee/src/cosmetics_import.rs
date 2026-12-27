@@ -281,12 +281,14 @@ pub fn decode_png_up_to(bytes: &[u8], max: u32) -> Result<melee_gx::tex_override
     let mut d = png::Decoder::new(std::io::Cursor::new(bytes));
     d.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut r = d.read_info().map_err(|e| format!("not a PNG: {e}"))?;
-    let mut buf = vec![0; r.output_buffer_size().ok_or("PNG too large")?];
-    let info = r.next_frame(&mut buf).map_err(|e| format!("bad PNG: {e}"))?;
-    let (w, h) = (info.width, info.height);
+    // the header's size, before anything is allocated for it
+    let (w, h) = r.info().size();
     if w == 0 || h == 0 || w > max || h > max {
         return Err(format!("picture {w}x{h} (at most {max}x{max})"));
     }
+    let mut buf = vec![0; r.output_buffer_size().ok_or("PNG too large")?];
+    let info = r.next_frame(&mut buf).map_err(|e| format!("bad PNG: {e}"))?;
+    let (w, h) = (info.width, info.height);
     let n = (w * h) as usize;
     let rgba = match info.color_type {
         png::ColorType::Rgba => buf[..n * 4].to_vec(),
@@ -866,8 +868,16 @@ pub fn apply_pictures(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// A few bytes claiming a huge picture are refused before anything is allocated for it.
+    #[test]
+    fn a_huge_png_header_is_refused() {
+        let png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\x0f\x42\x40\0\x0f\x42\x40\x08\x06\0\0\0\x5c\x6d\x38\x7d\0\0\0\0IDAT\x35\xaf\x06\x1e";
+        let e = decode_png_up_to(png, 4096).err().expect("refused");
+        assert!(e.contains("at most"), "{e}");
+    }
 
     /// A stored (method 0) ZIP of `files`.
     pub fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {

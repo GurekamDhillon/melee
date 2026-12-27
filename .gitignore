@@ -227,3 +227,81 @@ docs/rust-port/shots/play_*.png
 
 # Brawl data the owner extracts from their own disc (notes/petey-extract.md): never commit
 /local/brawl/
+
+# ---- THE ATTIC ------------------------------------------------------------
+# The retired C build left the branch. It is in git, whole, and this puts it back byte for byte:
+#   python tools/rust-port/attic.py restore c
+# These rules are also the list that script reads, so keep them last in this file. A restored file stays out of
+# `git status`; `git add -f` brings one back for good. docs/rust-port/notes/attic.md
+# >>> attic: c
+/src/
+/libs/
+/extern/
+/cmake/
+/.nix/
+/CMakeLists.txt
+/CMakePresets.json
+/Cargo.lock
+/Cargo.toml
+/Doxyfile
+/configure.py
+/default.nix
+/flake.lock
+/flake.nix
+/tools/changes_fmt.py
+/tools/cleanup-index-template.html
+/tools/cleanup_index.py
+/tools/ctx_template.html
+/tools/dat-cli/
+/tools/decomp.py
+/tools/decompctx.py
+/tools/dep_graph.py
+/tools/diff_symbols.py
+/tools/download_tool.py
+/tools/doxygen-awesome-css/
+/tools/fix.py
+/tools/flags/
+/tools/functions.sh
+/tools/git_catchup.py
+/tools/m2ctx/
+/tools/motion-flags.sh
+/tools/ninja_syntax.py
+/tools/progress-redirect.html
+/tools/project.py
+/tools/replace-symbols/
+/tools/rust-utils/
+/tools/sort-declarations.sh
+/tools/table-typer/
+/tools/transform_dep.py
+/tools/vimrc
+/tools/wiki_tu.py
+/pc/*
+# still in use: the licence, the README's logos, the LAB mods and their tools, the Envoy art, test fixtures, two tools
+!/pc/LICENSE
+!/pc/docs/
+/pc/docs/*
+!/pc/docs/readme/
+/pc/docs/readme/*
+!/pc/docs/readme/brand/
+!/pc/geno/
+/pc/geno/*
+!/pc/geno/LICENSE-MIT
+!/pc/geno/mods/
+!/pc/geno/presentation.schema.json
+!/pc/geno/tools/
+!/pc/scripts/
+/pc/scripts/*
+!/pc/scripts/examples/
+/pc/scripts/examples/*
+!/pc/scripts/examples/envoy_drives/
+!/pc/scripts/examples/envoy_models/
+!/pc/tests/
+/pc/tests/*
+!/pc/tests/fixtures/
+/pc/tests/fixtures/*
+!/pc/tests/fixtures/controls-fighter/
+!/pc/tools/
+/pc/tools/*
+!/pc/tools/gdlp_export.py
+!/pc/tools/png2gx.py
+# <<< attic

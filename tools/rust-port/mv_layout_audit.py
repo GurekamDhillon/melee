@@ -149,6 +149,8 @@ def port_accesses(holders):
 
 def main():
     import clang.cindex as ci
+    import attic
+    attic.need("c")
     lib = os.environ.get("LIBCLANG") or (sys.argv[sys.argv.index("--libclang") + 1] if "--libclang" in sys.argv else
                                          str(Path(chref.CLANG).parent / "libclang.dll"))
     ci.Config.set_library_file(lib)

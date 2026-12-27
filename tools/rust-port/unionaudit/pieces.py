@@ -8,6 +8,7 @@ import sys, re, pickle
 from pathlib import Path
 from collections import defaultdict
 WT = Path(sys.argv[1]); OUT = Path(sys.argv[2])
+sys.path.insert(0, str(WT / "tools/rust-port")); import attic; attic.need("c")  # reads the retired C tree (notes/attic.md)
 sys.path.insert(0, str(WT / "tools/rust-port/unionaudit"))
 import unionaudit as ua
 txt = ua.GEN_RS.read_text(encoding="utf8")

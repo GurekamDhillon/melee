@@ -6,6 +6,7 @@
   python tools/rust-port/lint_logic.py --write-baseline [--allow-growth]
   python tools/rust-port/lint_logic.py --dedupe-table       print the canonical home / extra bodies per C name
   python tools/rust-port/lint_logic.py --list RULE          print every violation of one rule (R1..R5)
+  python tools/rust-port/lint_logic.py --write-c-index      rebuild c_index.tsv from the C tree (`attic.py restore c` first)
 
 Rules (reported as `rule<TAB>path<TAB>name`, paths relative to the repo root):
   R1 logic outside tu   a fn named like a C-defined function, with a real body, in a file outside */src/tu/ and not
@@ -17,9 +18,10 @@ Rules (reported as `rule<TAB>path<TAB>name`, paths relative to the repo root):
                         for a name that is not a host seam
   R5 driver logic       in allowlisted glue files (rust/melee/src/*), a write to a Fighter/Item/Ground field or an
                         HSD_Rand draw (heuristic regex)
-The C definition index is every function defined in src/melee/**/*.c, src/sysdolphin/**/*.c and pc/gameworld/*.c, minus
-static names defined in more than one file. Skipped bodies: declarations, `todo!`/`unimplemented!` in the first five
-lines, hook forwarders. Rust files under raw/, c2r/, tests/ and gen.rs are not scanned."""
+The C definition index (c_index.tsv; the C tree is archived, docs/rust-port/notes/attic.md) is every function defined in
+src/melee/**/*.c, src/sysdolphin/**/*.c and pc/gameworld/*.c, minus static names defined in more than one file. Skipped
+bodies: declarations, `todo!`/`unimplemented!` in the first five lines, hook forwarders. Rust files under raw/, c2r/,
+tests/ and gen.rs are not scanned."""
 import re, sys, fnmatch, argparse
 from pathlib import Path
 from collections import defaultdict, Counter
@@ -27,6 +29,7 @@ from collections import defaultdict, Counter
 REPO = Path(__file__).resolve().parents[2]
 ALLOW = REPO / 'tools/rust-port/lint_allow.txt'
 BASE = REPO / 'tools/rust-port/lint_baseline.txt'
+CIDX = REPO / 'tools/rust-port/c_index.tsv'
 SEAMS = ('lbAudioAx_', 'HSD_DVD', 'DVDRead', 'DVDOpen', 'GXDraw', 'GX', 'OSReport', 'ScriptGame_', 'Mex_', 'Geno_', 'OS', 'Replay_', 'SceneLaunch_', 'ftUcf_', 'diag_')
 KW = {'if', 'while', 'for', 'switch', 'return', 'sizeof', 'else', 'do', 'defined', 'main'}  # `main`: the program entry points of tools / tests, not game logic
 
@@ -41,7 +44,18 @@ CDEF = re.compile(r'^(?P<pre>[A-Za-z_][\w \t\*]*?)\b(?P<name>[A-Za-z_]\w*)\s*\((
 
 
 def c_index():
-    """lower(name) -> (name, c file stem, all defining stems); static names shared by several files only static are dropped."""
+    """lower(name) -> (name, c file stem, all defining stems)"""
+    out = {}
+    for l in CIDX.read_text().splitlines():
+        if not l.startswith('#'):
+            n, stems = l.split('\t')
+            stems = stems.split(',')
+            out[n.lower()] = (n, stems[0], frozenset(x.lower() for x in stems))
+    return out
+
+
+def scan_c():
+    """The rows of c_index.tsv, name -> defining stems; static names shared by several files only static are dropped."""
     defs = defaultdict(list)
     files = list((REPO / 'src/melee').rglob('*.c')) + list((REPO / 'src/sysdolphin').rglob('*.c')) + list((REPO / 'pc/gameworld').glob('*.c'))
     for f in sorted(files, key=path_order):
@@ -59,8 +73,8 @@ def c_index():
         stems = {s for s, _ in v}
         if len(stems) > 1 and all(st for _, st in v):
             continue  # static name shared by several files
-        out[n.lower()] = (n, sorted(stems)[0], frozenset(x.lower() for x in stems))
-    return out
+        out[n.lower()] = (n, sorted(stems))
+    return sorted(out.values())
 
 
 def allow_patterns():
@@ -300,7 +314,17 @@ def main():
     ap.add_argument('--allow-growth', action='store_true')
     ap.add_argument('--dedupe-table', action='store_true')
     ap.add_argument('--list')
+    ap.add_argument('--write-c-index', action='store_true')
     a = ap.parse_args()
+    if a.write_c_index:
+        rows = scan_c()
+        if not rows:
+            sys.exit('lint: no C functions found; restore the C tree first: python tools/rust-port/attic.py restore c')
+        with open(CIDX, 'w', newline='\n') as fh:
+            fh.write('# C function<TAB>stems of the files that define it (lint_logic.py --write-c-index)\n')
+            fh.writelines('%s\t%s\n' % (n, ','.join(stems)) for n, stems in rows)
+        print('lint: wrote %d C functions' % len(rows))
+        return 0
     pats = allow_patterns()
     v, canon, bodies = violations(pats)
     if a.dedupe_table:

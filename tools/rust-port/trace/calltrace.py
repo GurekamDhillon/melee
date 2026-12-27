@@ -127,6 +127,9 @@ def index_rust(root):
 
 
 def tested_names(root):
+    sys.path.insert(0, str(REPO / "tools/rust-port"))
+    import attic
+    attic.need("oracles")
     words = set()
     for t in (root / "rust").glob("*/tests/**/*.rs"):
         # generated recording stubs / field fill+hash only name the callees and fields of an oracle; they verify nothing

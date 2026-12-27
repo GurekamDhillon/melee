@@ -131,6 +131,8 @@ def mark(text, pat, path_prefix, ids):
 
 def registered():
     """{src file: names}: the extern "C" fns a harness registers."""
+    import attic
+    attic.need("oracles")
     reg = set()
     for crate in REGISTERED_CRATES:
         for f in (RUST / crate / "tests").rglob("*.rs"):

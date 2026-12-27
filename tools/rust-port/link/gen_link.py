@@ -645,6 +645,9 @@ _CSRC = {}
 def c_source_stem(name):
     """Stem (lowercase) of the C file under src/ that DEFINES `name`, scanned once; None when not found."""
     if not _CSRC:
+        sys.path.insert(0, os.path.join(ROOT, 'tools', 'rust-port'))
+        import attic
+        attic.need('c')
         pat = re.compile(r'(?m)^[A-Za-z_][\w 	*]*?\b(\w+)\s*\([^;{}]*\)\s*\n?\{')
         for f in glob.glob(os.path.join(ROOT, 'src', '**', '*.c'), recursive=True):
             stem = os.path.splitext(os.path.basename(f))[0].lower()
